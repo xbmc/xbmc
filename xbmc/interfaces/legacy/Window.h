@@ -247,6 +247,13 @@ namespace XBMCAddon
       // before the script can run: it may read ListItem labels straight away
       SWIGHIDDENVIRTUAL void PublishListItem();
       SWIGHIDDENVIRTUAL bool WaitForActionEvent(unsigned int milliseconds);
+
+      //! \brief Font scope key of this window, empty unless it is a WindowXML.
+      //! Read from the GUI window, so a Window(id) wrapping an open WindowXML
+      //! finds it too. Call with the graphics lock held.
+      virtual String GetFontScopeKey() const;
+      //! \brief Load this window's font scope. Call with the graphics lock held.
+      virtual void LoadFontScope() {}
 #endif
 
     public:
