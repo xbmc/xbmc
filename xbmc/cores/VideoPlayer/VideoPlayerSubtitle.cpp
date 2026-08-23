@@ -91,6 +91,8 @@ void CVideoPlayerSubtitle::SendMessage(std::shared_ptr<CDVDMsg> pMsg, int priori
       if (pSPUInfo)
       {
         CLog::Log(LOGDEBUG, "CVideoPlayer::ProcessSubData: Got complete SPU packet");
+        // A forced SPU (FSTA_DSP) is a button highlight in a menu, a forced subtitle line in a film
+        pSPUInfo->SetBitmapSubtitle(!pSPUInfo->bForced || !m_inMenu);
         m_pOverlayContainer->ProcessAndAddOverlayIfValid(pSPUInfo);
       }
     }
