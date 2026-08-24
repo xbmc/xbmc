@@ -126,7 +126,7 @@ bool CWinSystemGbmGLContext::SetFullScreen(bool fullScreen,
   if (!m_eglContext.TrySwapBuffers())
   {
     CEGLUtils::Log(LOGERROR, "eglSwapBuffers failed");
-    throw std::runtime_error("eglSwapBuffers failed");
+    return false;
   }
 
   CWinSystemGbm::SetFullScreen(fullScreen, res, blankOtherDisplays);
@@ -143,6 +143,7 @@ void CWinSystemGbmGLContext::PresentRender(bool rendered, bool videoLayer)
   {
     // A frame committed without waiting reaches the screen a vblank later
     bool async = !videoLayer && m_eglFence && !m_lowLatencyPresentation;
+    bool swapped = true;
     if (rendered)
     {
 #if defined(EGL_ANDROID_native_fence_sync) && defined(EGL_KHR_fence_sync)
@@ -160,23 +161,27 @@ void CWinSystemGbmGLContext::PresentRender(bool rendered, bool videoLayer)
       if (!m_eglContext.TrySwapBuffers())
       {
         CEGLUtils::Log(LOGERROR, "eglSwapBuffers failed");
-        throw std::runtime_error("eglSwapBuffers failed");
+        swapped = false;
       }
 
 #if defined(EGL_ANDROID_native_fence_sync) && defined(EGL_KHR_fence_sync)
       if (async)
       {
-        if (m_eglFence->CreateGPUFence())
-          glFlush();
-        int fd = m_eglFence->FlushFence();
-        m_DRM->SetInFenceFd(fd);
+        if (swapped)
+        {
+          if (m_eglFence->CreateGPUFence())
+            glFlush();
+          int fd = m_eglFence->FlushFence();
+          m_DRM->SetInFenceFd(fd);
+        }
 
         m_eglFence->WaitSyncCPU();
       }
 #endif
     }
 
-    CWinSystemGbm::FlipPage(rendered, videoLayer, async);
+    if (swapped)
+      CWinSystemGbm::FlipPage(rendered, videoLayer, async);
   }
   else
   {
