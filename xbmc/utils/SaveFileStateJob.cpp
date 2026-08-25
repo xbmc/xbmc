@@ -127,6 +127,16 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
         // Whether the item moves below to the file it was played from
         const bool updateNeeded{CVideoDatabase::PlayedItemMovesFile(item)};
 
+        // scope per-version data to the played media item, so other items
+        // sharing the same file (eg. multi-episode files) keep theirs
+        int idVersion{-1};
+        if (item.HasVideoInfoTag())
+        {
+          const CVideoInfoTag* playedTag{item.GetVideoInfoTag()};
+          idVersion = videodatabase.GetVideoVersionId(playedTag->m_iFileId, playedTag->m_iDbId,
+                                                      playedTag->GetMediaType());
+        }
+
         bool updateListing = false;
         // Whether a resume point was written, so that the item can move to the file below
         bool resumePointWritten{true};
@@ -188,16 +198,6 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
           if (!item.HasVideoInfoTag() || updateNeeded ||
               item.GetVideoInfoTag()->GetResumePoint().timeInSeconds != bookmark.timeInSeconds)
           {
-            // scope the resume point to the played media item, so other items
-            // sharing the same file (eg. multi-episode files) keep theirs
-            int idVersion{-1};
-            if (item.HasVideoInfoTag())
-            {
-              const CVideoInfoTag* tag{item.GetVideoInfoTag()};
-              idVersion = videodatabase.GetVideoVersionId(tag->m_iFileId, tag->m_iDbId,
-                                                          tag->GetMediaType());
-            }
-
             videodatabase.BeginTransaction();
             bool success{true};
             // A finished playback clears the resume point with a negative position
@@ -252,7 +252,7 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
             videodatabase.BeginTransaction();
 
             if (videodatabase.SetStreamDetailsForFile(item.GetVideoInfoTag()->m_streamDetails,
-                                                      progressTrackingFile))
+                                                      progressTrackingFile, idVersion))
             {
               videodatabase.CommitTransaction();
               updateListing = true;
