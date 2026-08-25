@@ -599,15 +599,17 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
           discFile = filePath;
 
         // A disc holding another movie too is found as that movie once this one is removed, so
-        // this one is refreshed from its own file alone
+        // this one is refreshed from its own file alone. The disc's movies share its file.
         if (!discFile.empty())
         {
-          const int playlistPathId{db.GetPathId(URIUtils::GetBlurayPlaylistPath(discFile))};
-          if (playlistPathId >= 0 &&
+          const int discFileId{db.GetFileId(CFileItem{discFile, false})};
+          const int dbId{m_item->GetVideoInfoTag()->m_iDbId};
+          if (discFileId >= 0 &&
               db.GetSingleValueInt(db.PrepareSQL(
-                  "SELECT COUNT(1) FROM movie JOIN files ON files.idFile = movie.idFile "
-                  "WHERE files.idPath = %i AND movie.idMovie <> %i",
-                  playlistPathId, m_item->GetVideoInfoTag()->m_iDbId)) > 0)
+                  "SELECT COUNT(1) FROM videoversion WHERE idFile = %i AND media_type = '%s' AND "
+                  "itemType = %i AND idMedia <> %i",
+                  discFileId, MEDIA::NameOf(MEDIA::TYPE::MOVIE).c_str(),
+                  static_cast<int>(VideoAssetType::VERSION), dbId)) > 0)
             discFile.clear();
         }
       }
@@ -786,15 +788,14 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     if (scraper->Content() == ADDON::ContentType::MOVIES)
     {
       // the disc's main playlist may differ from the one refreshed, so the movie is found by the
-      // disc's playlists, as a file left by an older version's disc entry shadows the disc itself
-      const int playlistPathId{
-          discFile.empty() ? -1 : db.GetPathId(URIUtils::GetBlurayPlaylistPath(discFile))};
-      const int idMovie{playlistPathId < 0
+      // disc's playlists, which its file holds, rather than by the disc as a whole
+      const int discFileId{discFile.empty() ? -1 : db.GetFileId(CFileItem{discFile, false})};
+      const int idMovie{discFileId < 0
                             ? 0
                             : db.GetSingleValueInt(db.PrepareSQL(
-                                  "SELECT idMovie FROM movie JOIN files ON files.idFile = "
-                                  "movie.idFile WHERE files.idPath = %i",
-                                  playlistPathId))};
+                                  "SELECT idMedia FROM videoversion WHERE idFile = %i AND "
+                                  "filePath <> '' AND media_type = '%s' AND isDefault = 1",
+                                  discFileId, MEDIA::NameOf(MEDIA::TYPE::MOVIE).c_str()))};
       if (idMovie > 0 && db.GetMovieInfo({}, *m_item->GetVideoInfoTag(), idMovie))
       {
         const CVideoInfoTag& tag{*m_item->GetVideoInfoTag()};
@@ -802,11 +803,10 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
         // it is only known which playlist was watched when the disc has just the one
         if (discFileState.m_idFile > 0 && tag.m_iFileId != discFileState.m_idFile &&
             db.GetSingleValueInt(db.PrepareSQL(
-                "SELECT COUNT(1) FROM videoversion "
-                "JOIN files ON files.idFile = videoversion.idFile "
-                "WHERE files.idPath = %i AND videoversion.media_type = '%s' AND "
-                "videoversion.itemType = %i",
-                playlistPathId, MEDIA::NameOf(MEDIA::TYPE::MOVIE).c_str(), static_cast<int>(VideoAssetType::VERSION))) == 1)
+                "SELECT COUNT(1) FROM videoversion WHERE idFile = %i AND filePath <> '' AND "
+                "media_type = '%s' AND itemType = %i",
+                discFileId, MEDIA::NameOf(MEDIA::TYPE::MOVIE).c_str(),
+                static_cast<int>(VideoAssetType::VERSION))) == 1)
         {
           // UNKNOWN, as with MOVIES SetFileForMovie() keeps the old file and its settings when the
           // new one is already a version of the movie, which the playlist is. This moves the file's

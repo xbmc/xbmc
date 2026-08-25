@@ -1305,11 +1305,12 @@ TEST_F(TestVideoDatabase, DeleteMovieRemovesTheAssetsOfADeletedMovie)
   const std::string version{"/movies/Movie (2010)/Movie (2010) Extended Edition.mkv"};
   ASSERT_GT(AddAsset(idMovie, version), 0);
 
+  // The version is left on the movie, which, gone, is no longer found by it
   ASSERT_TRUE(m_db.DeleteMovie(idMovie, DeleteMovieCascadeAction::DEFAULT_VERSION));
-  ASSERT_EQ(idMovie, m_db.GetMovieId(version));
+  ASSERT_EQ(idMovie, m_db.GetVideoVersionInfo(version).m_idMedia);
 
   ASSERT_TRUE(m_db.DeleteMovie(idMovie, DeleteMovieCascadeAction::ALL_ASSETS));
-  EXPECT_EQ(-1, m_db.GetMovieId(version));
+  EXPECT_FALSE(m_db.GetVideoVersionInfo(version).IsAsset());
 }
 
 // The clean finds the source of a movie through its parent path, which must follow the default

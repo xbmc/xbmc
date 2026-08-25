@@ -82,7 +82,10 @@ bool GetDetailsOfItem(const CVideoInfoTag& item,
 
 bool GetDiscResumeBookMark(const std::string& discId, CBookmark& bookmark);
 
-bool GetEpisodeMap(int idShow, EpisodeFileMap& fileMap, int idFile = -1);
+bool GetEpisodeMap(int idShow,
+                   EpisodeFileMap& fileMap,
+                   int idFile = -1,
+                   const std::string& filePath = {});
 
 void GetEpisodesByBasePath(const std::string& path,
                            std::vector<CVideoInfoTag>& episodes,

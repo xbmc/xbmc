@@ -99,10 +99,10 @@ bool GetDiscResumeBookMark(const std::string& discId, CBookmark& bookmark)
                       { return db.GetDiscResumeBookMark(discId, bookmark); });
 }
 
-bool GetEpisodeMap(int idShow, EpisodeFileMap& fileMap, int idFile)
+bool GetEpisodeMap(int idShow, EpisodeFileMap& fileMap, int idFile, const std::string& filePath)
 {
   return WithDatabase([&](CVideoDatabase& db)
-                      { return db.GetEpisodeMap(idShow, fileMap, idFile); });
+                      { return db.GetEpisodeMap(idShow, fileMap, idFile, filePath); });
 }
 
 void GetEpisodesByBasePath(const std::string& path,

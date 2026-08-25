@@ -43,7 +43,8 @@ CEdlParserResult CMultipleEpisodeEdlParser::Parse(const CFileItem& item,
   const CVideoInfoTag* tag{item.GetVideoInfoTag()};
 
   EpisodeFileMap fileMap;
-  if (!KODI::VIDEO::LIBRARY::GetEpisodeMap(tag->m_iIdShow, fileMap, tag->m_iFileId))
+  if (!KODI::VIDEO::LIBRARY::GetEpisodeMap(tag->m_iIdShow, fileMap, tag->m_iFileId,
+                                           item.GetDynPath()))
     return result;
 
   result = Process(item, fps, duration, fileMap);

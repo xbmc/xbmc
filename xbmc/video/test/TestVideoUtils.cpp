@@ -824,11 +824,17 @@ TEST_F(TestDiscMainTitleSave, AMovieStaysOnItsImageWhenItsResumePointCannotBeWri
   before.totalTimeInSeconds = 7461.0;
   ASSERT_TRUE(m_db.AddBookMarkToFile(m_image, before, CBookmark::RESUME));
 
-  // A new resume point fails to be written, as on a database error
-  ASSERT_TRUE(m_db.ExecuteQuery("CREATE TRIGGER test_fail_bookmark BEFORE INSERT ON bookmark "
-                                "BEGIN SELECT RAISE(ABORT, 'test'); END"));
+  // The resume point fails to be written, as on a database error. The movie's version keeps its
+  // state on the image's file, so the new one would replace the one it has.
+  for (const char* write : {"INSERT", "UPDATE"})
+    ASSERT_TRUE(m_db.ExecuteQuery(
+        StringUtils::Format("CREATE TRIGGER test_fail_bookmark_{0} BEFORE {0} ON bookmark "
+                            "BEGIN SELECT RAISE(ABORT, 'test'); END",
+                            write)));
   PlayMainTitle(VideoDbContentType::MOVIES, m_idMovie, 664.0);
-  ASSERT_TRUE(m_db.ExecuteQuery("DROP TRIGGER test_fail_bookmark"));
+  for (const char* write : {"INSERT", "UPDATE"})
+    ASSERT_TRUE(
+        m_db.ExecuteQuery(StringUtils::Format("DROP TRIGGER test_fail_bookmark_{}", write)));
 
   const CFileItem relisted{Listed(VideoDbContentType::MOVIES, m_idMovie)};
   EXPECT_EQ(m_image, relisted.GetVideoInfoTag()->m_strFileNameAndPath);
