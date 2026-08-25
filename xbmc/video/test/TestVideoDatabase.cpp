@@ -1109,23 +1109,23 @@ TEST_F(TestVideoDatabase, GetPathsForCleaningMatchesADirectoryGivenWithoutItsSep
   EXPECT_EQ((std::set<int>{idSource, idFilm}), paths);
 }
 
+// A disc's playlists are stored on the disc's own file, so cleaning its folder reaches them
 TEST_F(TestVideoDatabase, GetPathsForCleaningIncludesDiscPaths)
 {
   ASSERT_GT(m_db.AddPath("/movies/"), 0);
 
   const std::string disc{"/movies/Film/BDMV/index.bdmv"};
   const std::string playlist{URIUtils::GetBlurayPlaylistPath(disc, 800)};
-  ASSERT_GT(m_db.AddFile(disc), 0);
-  ASSERT_GT(m_db.AddFile(playlist), 0);
+  const int idFile{m_db.AddFile(disc)};
+  ASSERT_GT(idFile, 0);
+  EXPECT_EQ(idFile, m_db.AddFile(playlist));
   const int idDisc{m_db.GetPathId(URIUtils::GetDirectory(disc))};
-  const int idPlaylist{m_db.GetPathId(URIUtils::GetDirectory(playlist))};
   ASSERT_GT(idDisc, 0);
-  ASSERT_GT(idPlaylist, 0);
+  EXPECT_EQ(-1, m_db.GetPathId(URIUtils::GetDirectory(playlist)));
 
   std::set<int> paths;
   ASSERT_TRUE(m_db.GetPathsForCleaning("/movies", "", paths));
   EXPECT_TRUE(paths.contains(idDisc));
-  EXPECT_TRUE(paths.contains(idPlaylist));
 }
 
 TEST_F(TestVideoDatabase, GetPathsForCleaningResolvesNothingForAnUnknownDirectory)
@@ -2172,7 +2172,8 @@ TEST_F(TestVideoDatabaseClean, KeepsThePathOfMediaNotCleaned)
   EXPECT_GT(m_db.GetMovieId(gone), 0);
 }
 
-// An archive's entry hangs off the folder holding it, which is still there
+// An archive's entry hangs off the folder holding it, which is still there. A video in it is held on
+// the archive's own file, with no path of the archive's inside.
 TEST_F(TestVideoDatabaseClean, RemovesThePathOfAnArchiveThatHasGone)
 {
   const std::string movies{Folder(m_root, "movies")};
@@ -2182,13 +2183,15 @@ TEST_F(TestVideoDatabaseClean, RemovesThePathOfAnArchiveThatHasGone)
   const std::string archive{File(film, "Film (2010).zip")};
   const std::string video{ArchivePath("zip", archive, "Film (2010).mkv")};
   ASSERT_GT(AddMovie(video), 0);
+  const int idArchive{m_db.GetFileId(CFileItem{archive, false})};
+  ASSERT_EQ(idArchive, m_db.GetFileIdByMovie(m_db.GetMovieId(video)));
   const std::string archived{URIUtils::GetDirectory(video)};
-  ASSERT_GT(m_db.GetPathId(archived), 0);
 
   ASSERT_TRUE(XFILE::CFile::Delete(archive));
   Clean();
 
   EXPECT_EQ(-1, m_db.GetMovieId(video));
+  EXPECT_EQ(0, Rows("files", "idFile", idArchive));
   EXPECT_EQ(-1, m_db.GetPathId(archived));
 }
 

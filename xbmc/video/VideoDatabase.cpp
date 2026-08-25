@@ -529,31 +529,6 @@ bool CVideoDatabase::GetSubPaths(const std::string& basepath,
              "   (SELECT idPath FROM files WHERE strFileName LIKE 'VIDEO|_TS.IFO' ESCAPE '|')"
              " AND idPath NOT IN (SELECT idPath FROM files WHERE strFileName LIKE 'index.bdmv')";
     }
-    else
-    {
-      // Generate encoded paths
-      // Terminal slashes removed as there is an encoded slash immediately prior
-      //  eg. zip://D%3a%5cMovies%5c'
-      CURL url("udf://");
-      url.SetHostName(path);
-      std::string filePath{url.Get()};
-      URIUtils::RemoveSlashAtEnd(filePath);
-      url = CURL("bluray://");
-      url.SetHostName(filePath);
-      std::string blurayIsoPath{url.Get()};
-      URIUtils::RemoveSlashAtEnd(blurayIsoPath);
-      constexpr size_t udfPrefixLength = 6; // length of "udf://"
-      filePath = filePath.substr(udfPrefixLength); // Remove udf://
-
-      // Return encoded media paths for content removal
-      // clang-format off
-      for (const std::string& prefix : {blurayIsoPath, "bluray://" + filePath, "zip://" + filePath,
-                                        "rar://" + filePath, "archive://" + filePath})
-      {
-        sql += " OR " + startsWith(prefix);
-      }
-      // clang-format on
-    }
 
     m_pDS->query(sql);
     while (!m_pDS->eof())
@@ -4089,32 +4064,9 @@ bool CVideoDatabase::DeleteFile(int idFile)
     m_pDS->query(sql);
     if (m_pDS->eof())
     {
-      // Get idPath
-      sql = PrepareSQL("SELECT path.idPath, path.strPath FROM path "
-                       "JOIN files ON path.idPath = files.idPath "
-                       "WHERE idFile = %i",
-                       idFile);
-      m_pDS->query(sql);
-      int idPath{-1};
-      std::string strPath;
-      if (!m_pDS->eof())
-      {
-        idPath = m_pDS->fv("idPath").get_asInt();
-        strPath = m_pDS->fv("strPath").get_asString();
-      }
-
       // Associated bookmarks and streamdetails deleted by delete trigger
       sql = PrepareSQL("DELETE FROM files WHERE idFile = %i", idFile);
       m_pDS->exec(sql);
-
-      // Delete path if orphan (and not base directory - needs to remain to prevent re-adding on library update)
-      if (idPath >= 0 && URIUtils::IsBlurayPath(strPath))
-      {
-        sql = PrepareSQL("DELETE FROM path WHERE idPath = %i "
-                         "AND NOT EXISTS (SELECT 1 FROM files WHERE files.idPath = %i)",
-                         idPath, idPath);
-        m_pDS->exec(sql);
-      }
     }
     return true;
   }
@@ -12700,9 +12652,15 @@ std::vector<int> CVideoDatabase::CleanMediaType(MEDIA::TYPE mediaType,
         sourcePath = parentPath;
 
       int sourcePathID = GetPathId(sourcePath);
-      // A disc's playlists are never a folder that exists, so a loose one's is the disc's folder
-      if (looseAsset && URIUtils::IsBlurayPath(sourcePath))
-        sourcePath = URIUtils::GetDiscBasePath(sourcePath);
+      // A disc's own folders (BDMV, a drive's playlists) go with it, so a loose one's is the folder
+      // holding the disc
+      if (looseAsset)
+      {
+        std::string file;
+        ConstructPath(file, m_pDS2->fv(4).get_asString(), m_pDS2->fv(5).get_asString());
+        if (URIUtils::IsBDFile(file) || URIUtils::IsBlurayPath(file))
+          sourcePath = URIUtils::GetDiscBasePath(file);
+      }
       auto sourcePathsDeleteDecision = sourcePathsDeleteDecisions.find(sourcePathID);
       // A loose asset's decision is its own, not one for a default version in the same folder
       if (looseAsset || sourcePathsDeleteDecision == sourcePathsDeleteDecisions.end())
