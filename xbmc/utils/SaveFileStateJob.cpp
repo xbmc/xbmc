@@ -129,12 +129,14 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
 
         // scope per-version data to the played media item, so other items
         // sharing the same file (eg. multi-episode files) keep theirs
-        int idVersion{-1};
-        if (item.HasVideoInfoTag())
+        int idVersion{videodatabase.GetVideoVersionIdByPath(progressTrackingFile)};
+        if (idVersion < 0 && item.HasVideoInfoTag())
         {
           const CVideoInfoTag* playedTag{item.GetVideoInfoTag()};
-          idVersion = videodatabase.GetVideoVersionId(playedTag->m_iFileId, playedTag->m_iDbId,
-                                                      playedTag->GetMediaType());
+          idVersion = playedTag->GetAssetInfo().GetVersionId();
+          if (idVersion < 0)
+            idVersion = videodatabase.GetVideoVersionId(playedTag->m_iFileId, playedTag->m_iDbId,
+                                                        playedTag->GetMediaType());
         }
 
         bool updateListing = false;

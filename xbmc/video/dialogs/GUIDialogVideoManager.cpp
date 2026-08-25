@@ -633,11 +633,13 @@ bool CGUIDialogVideoManager::ChoosePlaylist(const std::shared_ptr<CFileItem>& it
             m_videoAsset->GetVideoInfoTag()->m_iDbId, m_videoAsset->GetVideoContentType(),
             m_database);
 
-      // New disc video version will not have any art so use the art from the disc
-      m_database.SetArtForItem(m_database.GetVideoVersionId(idFile,
-                                                            owner.GetVideoInfoTag()->m_iDbId,
-                                                            KODI::MEDIA::TYPE::MOVIE),
-                               KODI::MEDIA::TYPE::VIDEO_VERSION, item->GetArt());
+      // New disc video version will not have any art so use the art from the disc. The playlist
+      // path identifies the version: versions on one disc share its file
+      int idVersion{m_database.GetVideoVersionIdByPath(item->GetDynPath())};
+      if (idVersion < 0)
+        idVersion = m_database.GetVideoVersionId(idFile, owner.GetVideoInfoTag()->m_iDbId,
+                                                 KODI::MEDIA::TYPE::MOVIE);
+      m_database.SetArtForItem(idVersion, KODI::MEDIA::TYPE::VIDEO_VERSION, item->GetArt());
 
       m_database.CommitTransaction();
 

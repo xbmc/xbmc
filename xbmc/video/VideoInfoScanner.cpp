@@ -1843,8 +1843,14 @@ CVideoInfoScanner::~CVideoInfoScanner()
       // Look for default version
       int defaultVersionId{-1};
       if (tag->IsDefaultVideoVersion())
-        defaultVersionId =
-            m_database.GetVideoVersionId(tag->m_iFileId, movieId, MEDIA::TYPE::MOVIE);
+      {
+        defaultVersionId = tag->GetAssetInfo().GetVersionId();
+        if (defaultVersionId < 0)
+          defaultVersionId = m_database.GetVideoVersionIdByPath(tag->GetPath());
+        if (defaultVersionId < 0)
+          defaultVersionId =
+              m_database.GetVideoVersionId(tag->m_iFileId, movieId, MEDIA::TYPE::MOVIE);
+      }
 
       // The files of the movie and of the entries placed on its stack
       std::set<std::string> stackEntryFiles{item.GetDynPath()};
@@ -2820,10 +2826,16 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
       if ((libraryImport || m_advancedSettings->m_bVideoLibraryImportResumePoint) &&
           movieDetails.GetResumePoint().IsSet())
+      {
+        int idVersion{movieDetails.GetAssetInfo().GetVersionId()};
+        if (idVersion < 0)
+          idVersion = m_database.GetVideoVersionIdByPath(path);
+        if (idVersion < 0)
+          idVersion = m_database.GetVideoVersionId(
+              movieDetails.m_iFileId, movieDetails.m_iDbId, movieDetails.GetMediaType());
         m_database.AddBookMarkToFile(path, movieDetails.GetResumePoint(), CBookmark::RESUME,
-                                     m_database.GetVideoVersionId(movieDetails.m_iFileId,
-                                                                  movieDetails.m_iDbId,
-                                                                  movieDetails.GetMediaType()));
+                                     idVersion);
+      }
     }
 
     if (unread && lResult > -1)

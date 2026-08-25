@@ -491,6 +491,8 @@ bool CGUIDialogVideoBookmarks::AddBookmark(CVideoInfoTag* tag)
   CVideoInfoTag episodeTag;
   if (episode)
     episodeTag = *tag;
+  else if (g_application.CurrentFileItem().HasVideoInfoTag())
+    episodeTag = *g_application.CurrentFileItem().GetVideoInfoTag();
 
   // convert (HDR tonemap), encode and the DB write run on the capture service
   // worker, off the render thread; the render thread pays only the readback tap
@@ -519,7 +521,18 @@ bool CGUIDialogVideoBookmarks::AddBookmark(CVideoInfoTag* tag)
         if (episode)
           LIBRARY::AddBookMarkForEpisode(episodeTag, bookmark);
         else
-          LIBRARY::AddBookMarkToFile(dynPath, bookmark, CBookmark::STANDARD);
+          LIBRARY::WithDatabase(
+              [&](CVideoDatabase& db)
+              {
+                // the played version, as the container may hold several
+                int idVersion{episodeTag.GetAssetInfo().GetVersionId()};
+                if (idVersion < 0)
+                  idVersion = db.GetVideoVersionIdByPath(dynPath);
+                if (idVersion < 0)
+                  idVersion = db.GetVideoVersionId(episodeTag.m_iFileId, episodeTag.m_iDbId,
+                                                   episodeTag.GetMediaType());
+                return db.AddBookMarkToFile(dynPath, bookmark, CBookmark::STANDARD, idVersion);
+              });
 
         // an open bookmarks dialog reloads the now-written thumb on the app thread
         if (auto* gui = CServiceBroker::GetGUI())
