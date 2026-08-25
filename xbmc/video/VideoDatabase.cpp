@@ -14641,11 +14641,13 @@ bool CVideoDatabase::ConvertVideoToVersion(VideoDbContentType itemType,
   // Rename the default version when provided
   std::string query;
   if (idVideoVersion < 0)
-    query =
-        PrepareSQL("UPDATE videoversion SET itemType = %i WHERE idFile = %i", assetType, idFile);
+    query = PrepareSQL("UPDATE videoversion SET itemType = %i WHERE idFile = %i AND "
+                       "media_type = '%s'",
+                       assetType, idFile, NameOf(mediaType).c_str());
   else
-    query = PrepareSQL("UPDATE videoversion SET idType = %i, itemType = %i WHERE idFile = %i",
-                       idVideoVersion, assetType, idFile);
+    query = PrepareSQL("UPDATE videoversion SET idType = %i, itemType = %i WHERE idFile = %i AND "
+                       "media_type = '%s'",
+                       idVideoVersion, assetType, idFile, NameOf(mediaType).c_str());
 
   if (!ExecuteQuery(query))
     return fail();
@@ -14668,19 +14670,19 @@ bool CVideoDatabase::LinkVideoAsset(VideoDbContentType itemType,
   std::string sql;
   try
   {
-    sql = PrepareSQL("SELECT 1 FROM videoversion WHERE idFile=%i", idFile);
+    const std::string& mediaType{NameOf(DatabaseUtils::MediaTypeFromVideoContentType(itemType))};
+
+    sql = PrepareSQL("SELECT 1 FROM videoversion WHERE idFile=%i AND media_type='%s'", idFile,
+                     mediaType.c_str());
     m_pDS->query(sql);
     if (m_pDS->num_rows() > 0)
     {
       m_pDS->close();
 
       sql = PrepareSQL("UPDATE videoversion "
-                       "SET idMedia = %i, media_type = '%s', itemType = %i, idType = %i "
-                       "WHERE idFile=%i",
-                       dbIdSource,
-                       NameOf(DatabaseUtils::MediaTypeFromVideoContentType(itemType)).c_str(),
-                       assetType,
-                       idVideoVersion, idFile);
+                       "SET idMedia = %i, itemType = %i, idType = %i "
+                       "WHERE idFile=%i AND media_type='%s'",
+                       dbIdSource, assetType, idVideoVersion, idFile, mediaType.c_str());
 
       m_pDS->exec(sql);
 
@@ -14691,10 +14693,7 @@ bool CVideoDatabase::LinkVideoAsset(VideoDbContentType itemType,
 
     sql = PrepareSQL("INSERT INTO videoversion (idFile, idMedia, media_type, itemType, idType) "
                      "VALUES(%i, %i, '%s', %i, %i)",
-                     idFile, dbIdSource,
-                     NameOf(DatabaseUtils::MediaTypeFromVideoContentType(itemType)).c_str(),
-                     assetType,
-                     idVideoVersion);
+                     idFile, dbIdSource, mediaType.c_str(), assetType, idVideoVersion);
 
     m_pDS->exec(sql);
 
@@ -14838,20 +14837,17 @@ bool CVideoDatabase::IsDefaultVideoVersion(int idFile)
   try
   {
     m_pDS->query(
-        PrepareSQL("SELECT idMedia, media_type FROM videoversion WHERE idFile = %i", idFile));
+        PrepareSQL("SELECT idMedia FROM videoversion WHERE idFile = %i AND media_type = '%s'",
+                   idFile, NameOf(MEDIA::TYPE::MOVIE).c_str()));
     if (m_pDS->num_rows() > 0)
     {
       int idMedia = m_pDS->fv("idMedia").get_asInt();
-      const MEDIA::TYPE mediaType{MediaTypeFromName(m_pDS->fv("media_type").get_asString())};
 
-      if (mediaType == MEDIA::TYPE::MOVIE)
+      m_pDS->query(PrepareSQL("SELECT idFile FROM movie WHERE idMovie = %i", idMedia));
+      if (m_pDS->num_rows() > 0)
       {
-        m_pDS->query(PrepareSQL("SELECT idFile FROM movie WHERE idMovie = %i", idMedia));
-        if (m_pDS->num_rows() > 0)
-        {
-          if (m_pDS->fv("idFile").get_asInt() == idFile)
-            return true;
-        }
+        if (m_pDS->fv("idFile").get_asInt() == idFile)
+          return true;
       }
     }
   }
@@ -14888,7 +14884,8 @@ bool CVideoDatabase::UnlinkVideoAsset(int idFile,
         InvalidatePathHash(path);
     }
 
-    m_pDS->exec(PrepareSQL("DELETE FROM videoversion WHERE idFile=%i", idFile));
+    m_pDS->exec(PrepareSQL("DELETE FROM videoversion WHERE idFile=%i AND media_type='%s'", idFile,
+                           NameOf(MEDIA::TYPE::MOVIE).c_str()));
 
     if (!inTransaction)
       CommitTransaction();
@@ -14943,7 +14940,9 @@ bool CVideoDatabase::CanAddVideoAsset(int idFile)
   CFileItemList versions;
   GetVideoVersions(
       VideoDbContentType::MOVIES,
-      GetSingleValueInt(PrepareSQL("SELECT idMedia FROM videoversion WHERE idFile = %i", idFile)),
+      GetSingleValueInt(
+          PrepareSQL("SELECT idMedia FROM videoversion WHERE idFile = %i AND media_type = '%s'",
+                     idFile, NameOf(MEDIA::TYPE::MOVIE).c_str())),
       versions, VideoAssetType::VERSION);
   return versions.Size() <= 1;
 }
@@ -15130,7 +15129,8 @@ std::optional<CVideoDatabase::PlayedFileMove> CVideoDatabase::MoveFileOfPlayedIt
   {
     move.mediaType = MEDIA::TYPE::MOVIE;
     move.idMedia = GetSingleValueInt(
-        PrepareSQL("SELECT idMedia FROM videoversion WHERE idFile = %i", tag->m_iFileId));
+        PrepareSQL("SELECT idMedia FROM videoversion WHERE idFile = %i AND media_type = '%s'",
+                   tag->m_iFileId, NameOf(MEDIA::TYPE::MOVIE).c_str()));
     if (move.idMedia <= 0)
       move.idMedia = -1;
   }
@@ -15167,8 +15167,9 @@ void CVideoDatabase::SetVideoVersion(int idFile, int idVideoVersion)
 
   try
   {
-    m_pDS->exec(PrepareSQL("UPDATE videoversion SET idType = %i WHERE idFile = %i", idVideoVersion,
-                           idFile));
+    m_pDS->exec(
+        PrepareSQL("UPDATE videoversion SET idType = %i WHERE idFile = %i AND media_type = '%s'",
+                   idVideoVersion, idFile, NameOf(MEDIA::TYPE::MOVIE).c_str()));
   }
   catch (...)
   {
@@ -15192,7 +15193,8 @@ bool CVideoDatabase::AddVideoAsset(VideoDbContentType itemType,
       idExisting >= 0 && IsDefaultVideoVersion(idExisting))
   {
     const int idMovie{GetSingleValueInt(
-        PrepareSQL("SELECT idMedia FROM videoversion WHERE idFile = %i", idExisting))};
+        PrepareSQL("SELECT idMedia FROM videoversion WHERE idFile = %i AND media_type = '%s'",
+                   idExisting, NameOf(MEDIA::TYPE::MOVIE).c_str()))};
     if (idMovie > 0 && idMovie != dbId)
       return CanAddVideoAsset(idExisting) &&
              ConvertVideoToVersion(itemType, idMovie, dbId, idVideoAsset, videoAssetType);
