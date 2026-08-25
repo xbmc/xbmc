@@ -3101,7 +3101,7 @@ TEST_F(TestVideoDatabase, SetFileForMediaRepointsAnExtra)
   EXPECT_EQ(art["thumb"], "thumb.jpg");
 }
 
-// The search's path for an extra ends in its file id, so the extra is played from its file
+// The search's path for an extra ends in its version id, so the extra is played from its file
 TEST_F(TestVideoDatabase, AnExtraFoundBySearchPlaysItsFile)
 {
   const std::string disc{"/movies/Movie (2000)/BDMV/index.bdmv"};

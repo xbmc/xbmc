@@ -11589,7 +11589,8 @@ void CVideoDatabase::GetMovieExtrasByName(const std::string& name, CFileItemList
       return;
 
     strSQL =
-        PrepareSQL("SELECT movie.idMovie, vvt.name, path.strPath, files.idFile, files.strFilename "
+        PrepareSQL("SELECT movie.idMovie, vvt.name, path.strPath, vv.idVersion, vv.filePath, "
+                   "files.strFilename "
                    "FROM movie "
                    "  JOIN videoversion vv ON "
                    "    vv.idMedia = movie.idMovie AND vv.media_type = '%s' AND vv.itemType = %i "
@@ -11605,10 +11606,12 @@ void CVideoDatabase::GetMovieExtrasByName(const std::string& name, CFileItemList
     static const int idxMovieId = m_pDS->fieldIndex("idMovie");
     static const int idxName = m_pDS->fieldIndex("name");
     static const int idxPath = m_pDS->fieldIndex("strPath");
-    static const int idxFileId = m_pDS->fieldIndex("idFile");
+    static const int idxVersionId = m_pDS->fieldIndex("idVersion");
+    static const int idxFilePath = m_pDS->fieldIndex("filePath");
     static const int idxFileName = m_pDS->fieldIndex("strFilename");
 
-    if (idxMovieId == -1 || idxName == -1 || idxPath == -1 || idxFileId == -1 || idxFileName == -1)
+    if (idxMovieId == -1 || idxName == -1 || idxPath == -1 || idxVersionId == -1 ||
+        idxFilePath == -1 || idxFileName == -1)
     {
       CLog::LogF(LOGERROR, "column index not found");
       m_pDS->close();
@@ -11628,15 +11631,18 @@ void CVideoDatabase::GetMovieExtrasByName(const std::string& name, CFileItemList
         }
 
       const int movieId = m_pDS->fv(idxMovieId).get_asInt();
-      const int fileId = m_pDS->fv(idxFileId).get_asInt();
+      const int idVersion = m_pDS->fv(idxVersionId).get_asInt();
       std::string path = StringUtils::Format("{}{}/{}/{}", VIDEO::DB_PATH::MOVIE_TITLES, movieId,
-                                             VideoAssetType::EXTRA, fileId);
+                                             VideoAssetType::EXTRA, idVersion);
 
       auto pItem = std::make_shared<CFileItem>(m_pDS->fv(idxName).get_asString());
       pItem->SetPath(std::move(path));
-      // The path ends in a file id, not a movie id, so the extra is played from its file
-      std::string file;
-      ConstructPath(file, m_pDS->fv(idxPath).get_asString(), m_pDS->fv(idxFileName).get_asString());
+      // The path ends in a version id, not a movie id, so the extra is played from its file: the
+      // version's own path where it has one, else the file's
+      std::string file{m_pDS->fv(idxFilePath).get_asString()};
+      if (file.empty())
+        ConstructPath(file, m_pDS->fv(idxPath).get_asString(),
+                      m_pDS->fv(idxFileName).get_asString());
       pItem->SetDynPath(file);
       pItem->SetFolder(false);
       items.Add(std::move(pItem));
