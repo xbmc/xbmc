@@ -1796,6 +1796,7 @@ private:
    \sa SetPlayCount, IncrementPlayCount, GetPlayCounts
    */
   int GetPlayCount(int iFileId);
+  int GetPlayCount(int iFileId, int idVersion);
 
   /*! \brief Get the last played time of a file id
    \param iFileId file id to get the last played time for
