@@ -175,7 +175,7 @@ void CVideoInfoScannerExtras::AddVideoExtras(int dbId, const std::string& path)
             // An older version added the disc as a whole, before its extras were known
             if (const VideoAssetInfo whole{m_database.GetVideoVersionInfo(item->GetPath())};
                 whole.IsAsset(VideoAssetType::EXTRA) && whole.m_idMedia == dbId &&
-                (!m_database.UnlinkVideoAsset(whole.m_idFile) ||
+                (!m_database.UnlinkVideoAsset(whole.m_idVersion) ||
                  !m_database.DeleteFile(whole.m_idFile)))
               CLog::LogF(LOGERROR, "Failed to remove the whole disc {} for its extras",
                          CURL::GetRedacted(item->GetPath()));

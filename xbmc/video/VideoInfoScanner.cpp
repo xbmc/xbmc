@@ -1110,8 +1110,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
           // A disc without a file of its own holds its movie's default version
           if (type == ScanSummary::Type::MOVIE)
           {
-            const int idFile{m_database.GetVideoVersionInfo(pItem->GetDynPath()).m_idFile};
-            if (idFile > -1 && !m_database.IsDefaultVideoVersion(idFile))
+            const int idVersion{m_database.GetVideoVersionInfo(pItem->GetDynPath()).m_idVersion};
+            if (idVersion > -1 && !m_database.IsDefaultVideoVersion(idVersion))
               type = ScanSummary::Type::VERSION;
           }
           m_summary.existing.push_back({type, pItem->GetPath(), {}});
@@ -1841,9 +1841,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
       }
 
       // Look for default version
-      int defaultVersionFileId{-1};
+      int defaultVersionId{-1};
       if (tag->IsDefaultVideoVersion())
-        defaultVersionFileId = tag->m_iFileId; // Updated in AddMovie()
+        defaultVersionId =
+            m_database.GetVideoVersionId(tag->m_iFileId, movieId, MEDIA::TYPE::MOVIE);
 
       // The files of the movie and of the entries placed on its stack
       std::set<std::string> stackEntryFiles{item.GetDynPath()};
@@ -1904,13 +1905,12 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
         // Look for default version
         if (tag->IsDefaultVideoVersion())
-          defaultVersionFileId = tag->m_iFileId; // Updated in AddVideoAsset()
+          defaultVersionId = tag->GetAssetInfo().GetVersionId(); // Updated in AddVideoAsset()
       }
 
       // Set default version
-      if (defaultVersionFileId > -1)
-        m_database.SetDefaultVideoVersion(VideoDbContentType::MOVIES, movieId,
-                                          defaultVersionFileId);
+      if (defaultVersionId > -1)
+        m_database.SetDefaultVideoVersion(VideoDbContentType::MOVIES, movieId, defaultVersionId);
 
       // For the rest of the scan the movie's extras are those its nfos record
       if (restoring)

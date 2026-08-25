@@ -139,6 +139,12 @@ protected:
                                                  std::chrono::hours{48});
   }
 
+  //! The id of the version of the movie \p idMovie that is the file \p idFile
+  int VersionId(int idMovie, int idFile) const
+  {
+    return m_db.GetVideoVersionId(idFile, idMovie, KODI::MEDIA::TYPE::MOVIE);
+  }
+
   // A movie with the given art, and a second movie with the given art converted into a version
   // of it
   struct MovieWithVersion
@@ -745,7 +751,8 @@ TEST_F(TestVideoDatabase, AMovieWithVersionsListsAsAFolderOfThemOrAsEachVersion)
   ASSERT_EQ(2, versions.Size());
   for (const auto& item : versions)
   {
-    EXPECT_EQ(moviePath + "/1/" + std::to_string(item->GetVideoInfoTag()->m_iFileId) +
+    EXPECT_EQ(moviePath + "/1/" +
+                  std::to_string(item->GetVideoInfoTag()->GetAssetInfo().GetVersionId()) +
                   "?assetType=1",
               item->GetPath());
     EXPECT_FALSE(item->IsFolder());
@@ -776,7 +783,8 @@ TEST_F(TestVideoDatabase, AMoviesAssetsListAsTheAssetsUnderTheMoviesTitle)
     EXPECT_EQ(asset.GetAssetInfo().GetTitle(), item->GetLabel());
     EXPECT_EQ(asset.m_iFileId != idExtended, item->IsSelected());
     EXPECT_NE(std::string::npos,
-              item->GetPath().find("videodb://movies/titles/" + std::to_string(asset.m_iFileId)))
+              item->GetPath().find("videodb://movies/titles/" +
+                                   std::to_string(asset.GetAssetInfo().GetVersionId())))
         << item->GetPath();
     if (asset.m_iFileId == idExtended)
     {
@@ -1283,7 +1291,8 @@ TEST_F(TestVideoDatabase, ConvertVideoToVersionKeepsStreamDetailsAndArt)
   EXPECT_TRUE(m_db.GetStreamDetails(source, details));
   EXPECT_EQ(6019, details.GetVideoDuration());
   KODI::ART::Artwork versionArt;
-  ASSERT_TRUE(m_db.GetArtForItem(sourceFileId, KODI::MEDIA::TYPE::VIDEO_VERSION, versionArt));
+  ASSERT_TRUE(m_db.GetArtForItem(VersionId(targetId, sourceFileId),
+                                 KODI::MEDIA::TYPE::VIDEO_VERSION, versionArt));
   EXPECT_EQ(sourceArt, versionArt);
 }
 
@@ -1314,7 +1323,8 @@ TEST_F(TestVideoDatabase, SetDefaultVideoVersionMovesTheParentPath)
       AddAsset(idMovie, "/more movies/Movie (2010)/Movie (2010) Extended Edition.mkv")};
   ASSERT_GT(idFile, 0);
 
-  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idFile));
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie,
+                                          VersionId(idMovie, idFile)));
 
   CFileItemList newParent;
   EXPECT_TRUE(m_db.GetItemsForPath("movies", "/more movies/", newParent));
@@ -1342,7 +1352,8 @@ TEST_F(TestVideoDatabase, SetDefaultVideoVersionKeepsTheArtTheVersionLacks)
   ASSERT_GT(idExtended, 0);
   const int idOriginal{m_db.GetFileIdByMovie(idMovie)};
 
-  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idExtended));
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie,
+                                          VersionId(idMovie, idExtended)));
 
   KODI::ART::Artwork art;
   ASSERT_TRUE(m_db.GetArtForItem(idMovie, KODI::MEDIA::TYPE::MOVIE, art));
@@ -1352,7 +1363,8 @@ TEST_F(TestVideoDatabase, SetDefaultVideoVersionKeepsTheArtTheVersionLacks)
             art);
 
   KODI::ART::Artwork originalArt;
-  ASSERT_TRUE(m_db.GetArtForItem(idOriginal, KODI::MEDIA::TYPE::VIDEO_VERSION, originalArt));
+  ASSERT_TRUE(m_db.GetArtForItem(VersionId(idMovie, idOriginal), KODI::MEDIA::TYPE::VIDEO_VERSION,
+                                 originalArt));
   EXPECT_EQ(movieArt, originalArt);
 }
 
@@ -1376,7 +1388,8 @@ TEST_F(TestVideoDatabase, SetDefaultVideoVersionTakesAFrameOfTheNewDefaultWhereI
     const int idDefault{AddAsset(idMovie, newDefault)};
     ASSERT_GT(idDefault, 0) << newDefault;
 
-    ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idDefault));
+    ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie,
+                                            VersionId(idMovie, idDefault)));
 
     KODI::ART::Artwork expected{{"fanart", "movie-fanart"}};
     if (framed)
@@ -2025,7 +2038,8 @@ TEST_F(TestVideoDatabaseClean, KeepsADefaultVersionOutsideTheSourcesBesideAnExtr
   const int idVersion{AddAsset(idMovie, File(outside, "Film (2010) Extended.mkv"))};
   ASSERT_GT(idExtra, 0);
   ASSERT_GT(idVersion, idExtra);
-  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idVersion));
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie,
+                                          VersionId(idMovie, idVersion)));
 
   ASSERT_TRUE(XFILE::CFile::Delete(extra));
   Clean();
@@ -2048,7 +2062,8 @@ TEST_F(TestVideoDatabaseClean, SwitchingDefaultsInASourceRootKeepsTheParentPath)
   const std::string gone{File(movies, "Film (2010) Extended.mkv")};
   const int idVersion{AddAsset(idMovie, gone)};
   ASSERT_GT(idVersion, 0);
-  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idVersion));
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie,
+                                          VersionId(idMovie, idVersion)));
 
   CFileItemList items;
   EXPECT_TRUE(m_db.GetItemsForPath("movies", movies, items));
@@ -2074,7 +2089,8 @@ TEST_F(TestVideoDatabaseClean, KeepsAMovieWhoseDefaultVersionIsInAnUnavailableSo
       AddAsset(idMovie, URIUtils::AddFileToFolder(Folder(offline, "Film (2010)", false),
                                                   "Film (2010) Extended.mkv"))};
   ASSERT_GT(idVersion, 0);
-  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idVersion));
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie,
+                                          VersionId(idMovie, idVersion)));
 
   Clean();
 
@@ -2229,9 +2245,10 @@ TEST_F(TestVideoDatabase, SetDefaultVideoVersionKeepsArtTheVersionHasNoneOf)
   const auto [movieId, movieFileId, versionFileId] = AddMovieWithVersion(
       {{"poster", "old-poster.jpg"}, {"fanart", "old-fanart.jpg"}}, {{"poster", "new-poster.jpg"}});
   ASSERT_GT(versionFileId, 0);
-  ASSERT_TRUE(m_db.SetArtForItem(versionFileId, KODI::MEDIA::TYPE::VIDEO_VERSION, "fanart", ""));
+  const int versionId{VersionId(movieId, versionFileId)};
+  ASSERT_TRUE(m_db.SetArtForItem(versionId, KODI::MEDIA::TYPE::VIDEO_VERSION, "fanart", ""));
 
-  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, movieId, versionFileId));
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, movieId, versionId));
 
   EXPECT_EQ("old-fanart.jpg", m_db.GetArtForItem(movieId, KODI::MEDIA::TYPE::MOVIE, "fanart"));
 }
@@ -2242,10 +2259,11 @@ TEST_F(TestVideoDatabase, SetDefaultVideoVersionKeepsOnlyTheMovieArt)
   const auto [movieId, movieFileId, versionFileId] = AddMovieWithVersion(
       {{"poster", "old-poster.jpg"}, {"fanart", "old-fanart.jpg"}}, {{"poster", "new-poster.jpg"}});
   ASSERT_GT(versionFileId, 0);
-  ASSERT_TRUE(m_db.SetArtForItem(movieFileId, KODI::MEDIA::TYPE::VIDEO_VERSION, "fanart",
-                                 "version-fanart.jpg"));
+  ASSERT_TRUE(m_db.SetArtForItem(VersionId(movieId, movieFileId), KODI::MEDIA::TYPE::VIDEO_VERSION,
+                                 "fanart", "version-fanart.jpg"));
 
-  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, movieId, versionFileId));
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, movieId,
+                                          VersionId(movieId, versionFileId)));
 
   EXPECT_EQ(1, m_db.GetSingleValueInt(
                    "SELECT COUNT(*) FROM art WHERE media_id = " + std::to_string(movieId) +
@@ -2525,8 +2543,8 @@ TEST_F(TestVideoDatabase, RemovingAVersionOnADiscPlaylistRemovesItsFileToo)
 {
   const MovieWithVersion movie{AddMovieWithVersion(KODI::ART::Artwork{}, KODI::ART::Artwork{})};
   ASSERT_GT(movie.versionFileId, 0);
-  EXPECT_FALSE(m_db.RemoveVideoAsset(movie.movieFileId));
-  EXPECT_TRUE(m_db.RemoveVideoAsset(movie.versionFileId));
+  EXPECT_FALSE(m_db.RemoveVideoAsset(VersionId(movie.movieId, movie.movieFileId)));
+  EXPECT_TRUE(m_db.RemoveVideoAsset(VersionId(movie.movieId, movie.versionFileId)));
   CVideoInfoTag file;
   EXPECT_TRUE(m_db.GetFileInfo("", file, movie.versionFileId));
 
@@ -2536,7 +2554,7 @@ TEST_F(TestVideoDatabase, RemovingAVersionOnADiscPlaylistRemovesItsFileToo)
   const int idFile{m_db.GetFileIdByMovie(idSource)};
   ASSERT_TRUE(m_db.ConvertVideoToVersion(VideoDbContentType::MOVIES, idSource, movie.movieId, -1,
                                          VideoAssetType::VERSION));
-  EXPECT_TRUE(m_db.RemoveVideoAsset(idFile));
+  EXPECT_TRUE(m_db.RemoveVideoAsset(VersionId(movie.movieId, idFile)));
   EXPECT_FALSE(m_db.GetFileInfo("", file, idFile));
 }
 
@@ -2549,7 +2567,7 @@ TEST_F(TestVideoDatabase, AVersionConvertedToAVideoIsAMovieOfItsOwn)
   ASSERT_TRUE(m_db.GetMovieInfo("", details, movie.movieId));
   // As Manage versions lists it
   CVideoInfoTag version{Tag("/movies/Movie (2010)/Movie (2010) Standard Edition.mkv")};
-  version.m_iDbId = movie.versionFileId;
+  version.m_iDbId = VersionId(movie.movieId, movie.versionFileId);
   version.m_iFileId = movie.versionFileId;
 
   const int idMovie{m_db.ConvertVersionToVideo(details, version)};
@@ -2596,7 +2614,7 @@ TEST_F(TestVideoDatabase, AddingAnotherMoviesFileAsAVersionBringsThatMovie)
   const int idOther{AddMovie("/movies/Other.mkv")};
   ASSERT_GT(idTarget, 0);
   ASSERT_GT(idOther, 0);
-  ASSERT_TRUE(m_db.CanAddVideoAsset(m_db.GetFileIdByMovie(idOther)));
+  ASSERT_TRUE(m_db.CanAddVideoAsset(VersionId(idOther, m_db.GetFileIdByMovie(idOther))));
 
   ASSERT_GT(AddAsset(idTarget, "/movies/Other.mkv", VideoAssetType::VERSION, "Other cut"), 0);
   CVideoInfoTag gone;
@@ -2606,7 +2624,8 @@ TEST_F(TestVideoDatabase, AddingAnotherMoviesFileAsAVersionBringsThatMovie)
   // A movie with versions would be left without a file of its own
   const MovieWithVersion withVersions{
       AddMovieWithVersion(KODI::ART::Artwork{}, KODI::ART::Artwork{})};
-  EXPECT_FALSE(m_db.CanAddVideoAsset(withVersions.movieFileId));
+  EXPECT_FALSE(
+      m_db.CanAddVideoAsset(VersionId(withVersions.movieId, withVersions.movieFileId)));
 }
 
 // Choosing a disc playlist adds the asset inside a transaction of the dialog's own
@@ -2716,7 +2735,8 @@ TEST_F(TestVideoDatabase, DeleteVideoAssetCanKeepTheHashOfItsFolder)
   ASSERT_GT(idFile, 0);
   ASSERT_TRUE(m_db.SetPathHash(folder, "hash"));
 
-  ASSERT_TRUE(m_db.UnlinkVideoAsset(idFile, DeleteMovieHashAction::HASH_PRESERVE));
+  ASSERT_TRUE(
+      m_db.UnlinkVideoAsset(VersionId(idMovie, idFile), DeleteMovieHashAction::HASH_PRESERVE));
 
   std::string hash;
   ASSERT_TRUE(m_db.GetPathHash(folder, hash));
@@ -2961,7 +2981,7 @@ TEST_F(TestVideoDatabase, AnExtrasTypeGoesWithItsLastExtra)
                         CFileItem extra{path, false};
                         EXPECT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, idType,
                                                        VideoAssetType::EXTRA, extra));
-                        return m_db.GetVideoVersionInfo(path).m_idFile;
+                        return m_db.GetVideoVersionInfo(path).m_idVersion;
                       }};
   const int first{addExtra("/movies/Movie (2020)/Extras/gag reel 1.mkv", made)};
   const int second{addExtra("/movies/Movie (2020)/Extras/gag reel 2.mkv", made)};
@@ -3047,7 +3067,8 @@ TEST_F(TestVideoDatabase, SetFileForMediaRepointsAnExtra)
 
   const std::string disc{"/movies/Movie (2020)/Extras/Disc 1/BDMV/index.bdmv"};
   ASSERT_GT(AddAsset(idMovie, disc, VideoAssetType::EXTRA, "Disc 1", VideoAssetTypeOwner::AUTO), 0);
-  const int oldFile{m_db.GetVideoVersionInfo(disc).m_idFile};
+  const VideoAssetInfo before{m_db.GetVideoVersionInfo(disc)};
+  const int oldFile{before.m_idFile};
   ASSERT_GT(oldFile, 0);
 
   CStreamDetails streams;
@@ -3055,7 +3076,8 @@ TEST_F(TestVideoDatabase, SetFileForMediaRepointsAnExtra)
   video->m_iDuration = 600;
   streams.AddStream(video);
   ASSERT_TRUE(m_db.SetStreamDetailsForFileId(streams, oldFile));
-  ASSERT_TRUE(m_db.SetArtForItem(oldFile, KODI::MEDIA::TYPE::VIDEO_VERSION, "thumb", "thumb.jpg"));
+  ASSERT_TRUE(m_db.SetArtForItem(before.m_idVersion, KODI::MEDIA::TYPE::VIDEO_VERSION, "thumb",
+                                 "thumb.jpg"));
 
   const std::string playlist{URIUtils::GetBlurayPlaylistPath(disc, 12)};
   m_db.BeginTransaction();
@@ -3067,13 +3089,15 @@ TEST_F(TestVideoDatabase, SetFileForMediaRepointsAnExtra)
   const VideoAssetInfo asset{m_db.GetVideoVersionInfo(playlist)};
   EXPECT_EQ(asset.m_idMedia, idMovie);
   EXPECT_EQ(asset.m_assetType, VideoAssetType::EXTRA);
+  // The extra keeps its version id, so its art stays with it
+  EXPECT_EQ(asset.m_idVersion, before.m_idVersion);
   EXPECT_LT(m_db.GetVideoVersionInfo(disc).m_idFile, 0);
 
   CStreamDetails moved;
   EXPECT_TRUE(m_db.GetStreamDetails(playlist, moved));
   EXPECT_EQ(moved.GetVideoDuration(), 600);
   KODI::ART::Artwork art;
-  EXPECT_TRUE(m_db.GetArtForItem(newFile, KODI::MEDIA::TYPE::VIDEO_VERSION, art));
+  EXPECT_TRUE(m_db.GetArtForItem(asset.m_idVersion, KODI::MEDIA::TYPE::VIDEO_VERSION, art));
   EXPECT_EQ(art["thumb"], "thumb.jpg");
 }
 
@@ -3293,7 +3317,7 @@ TEST_F(TestLibraryAnnouncements, RemovingAnExtraAnnouncesItsMovie)
   ASSERT_GT(idExtra, 0);
   const long before{Updated(idMovie)};
 
-  ASSERT_TRUE(m_db.RemoveVideoAsset(idExtra));
+  ASSERT_TRUE(m_db.RemoveVideoAsset(VersionId(idMovie, idExtra)));
 
   EXPECT_EQ(before + 1, Updated(idMovie));
 }
@@ -3302,12 +3326,11 @@ TEST_F(TestLibraryAnnouncements, ChangingTheDefaultVersionAnnouncesTheMovieOnce)
 {
   const MovieWithVersion movie{AddMovieWithVersion(KODI::ART::Artwork{}, KODI::ART::Artwork{})};
   ASSERT_GT(movie.versionFileId, 0);
+  const int idVersion{VersionId(movie.movieId, movie.versionFileId)};
   const long before{Updated(movie.movieId)};
 
-  ASSERT_TRUE(
-      m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, movie.movieId, movie.versionFileId));
-  ASSERT_TRUE(
-      m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, movie.movieId, movie.versionFileId));
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, movie.movieId, idVersion));
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, movie.movieId, idVersion));
 
   EXPECT_EQ(before + 1, Updated(movie.movieId));
 }

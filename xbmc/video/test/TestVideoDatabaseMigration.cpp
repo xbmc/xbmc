@@ -77,18 +77,19 @@ protected:
     ASSERT_TRUE(m_db.ExecuteQuery(
         StringUtils::Format("INSERT INTO movie (idMovie, idFile, c00) VALUES ({}, {}, 'Movie {}')",
                             idMovie, idFile, idMovie)));
-    AddAsset(idMovie, idFile, itemType, idType);
+    AddAsset(idMovie, idFile, itemType, idType, true);
   }
 
-  void AddAsset(int idMovie, int idFile, int itemType, int idType)
+  //! \param isDefault whether the asset is on the movie's own file, as the upgrade to 159 sets it
+  void AddAsset(int idMovie, int idFile, int itemType, int idType, bool isDefault = false)
   {
     ASSERT_TRUE(m_db.ExecuteQuery(StringUtils::Format(
         "INSERT INTO files (idFile, idPath, strFilename) VALUES ({}, 1, 'file{}.mkv')", idFile,
         idFile)));
     ASSERT_TRUE(m_db.ExecuteQuery(StringUtils::Format(
-        "INSERT INTO videoversion (idFile, idMedia, media_type, itemType, idType) "
-        "VALUES ({}, {}, 'movie', {}, {})",
-        idFile, idMovie, itemType, idType)));
+        "INSERT INTO videoversion (idFile, idMedia, media_type, itemType, idType, filePath, "
+        "isDefault) VALUES ({}, {}, 'movie', {}, {}, '', {})",
+        idFile, idMovie, itemType, idType, isDefault ? 1 : 0)));
   }
 
   void AddUserType(int id, const std::string& name)

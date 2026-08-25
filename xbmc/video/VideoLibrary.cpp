@@ -294,9 +294,9 @@ bool LookupByFolders(const std::string& path, bool shows)
   return WithDatabase([&](CVideoDatabase& db) { return db.LookupByFolders(path, shows); });
 }
 
-bool RemoveVideoAsset(int idFile)
+bool RemoveVideoAsset(int idVersion)
 {
-  return WithDatabase([&](CVideoDatabase& db) { return db.RemoveVideoAsset(idFile); });
+  return WithDatabase([&](CVideoDatabase& db) { return db.RemoveVideoAsset(idVersion); });
 }
 
 bool RemoveTagFromItems(int idTag, const std::vector<int>& idItems, KODI::MEDIA::TYPE type)
@@ -347,13 +347,13 @@ CDatabase::GetResult TryGetDetailsByTypeAndId(KODI::MEDIA::TYPE type,
                                               CFileItem* item,
                                               int getDetails,
                                               int idVersion,
-                                              int idFile)
+                                              int idAsset)
 {
   return WithDatabase(
              [&](CVideoDatabase& db) -> std::optional<CDatabase::GetResult>
              {
                return db.TryGetDetailsByTypeAndId(type, id, details, item, getDetails, idVersion,
-                                                  idFile);
+                                                  idAsset);
              })
       .value_or(CDatabase::GetResult::Error);
 }

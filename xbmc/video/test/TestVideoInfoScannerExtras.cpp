@@ -137,7 +137,7 @@ TEST_F(TestVideoInfoScannerExtrasOfMovies, ExtrasBesideADiscNoticeANewVideo)
 
   const int renamed{
       m_db.AddVideoVersionType("Renamed", VideoAssetTypeOwner::USER, VideoAssetType::EXTRA)};
-  m_db.SetVideoVersion(m_db.GetVideoVersionInfo(first).m_idFile, renamed);
+  m_db.SetVideoVersion(m_db.GetVideoVersionInfo(first).m_idVersion, renamed);
 
   const std::string second{File(folder, "Second.mkv")};
   EXPECT_GT(AddMovie(second), 0);

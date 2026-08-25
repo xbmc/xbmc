@@ -299,7 +299,7 @@ public:
                     CVideoInfoTag& details,
                     int idMovie = -1,
                     int idVersion = -1,
-                    int idFile = -1,
+                    int idAsset = -1,
                     int getDetails = VideoDbDetailsAll);
   bool GetTvShowInfo(const std::string& strPath,
                      CVideoInfoTag& details,
@@ -320,12 +320,13 @@ public:
   // Asked by path, these answer NotFound for a path they cannot resolve to an id, even when it
   // is that lookup which failed.
 
-  //! With idMovie given, the path only picks the version, when neither idVersion nor idFile does.
+  //! With idMovie given, the path only picks the version, when neither idVersion nor idAsset does.
+  //! idAsset is the id of the version (idVersion of videoversion), idVersion its type.
   GetResult TryGetMovieInfo(const std::string& strFilenameAndPath,
                             CVideoInfoTag& details,
                             int idMovie = -1,
                             int idVersion = -1,
-                            int idFile = -1,
+                            int idAsset = -1,
                             int getDetails = VideoDbDetailsAll);
 
   //! The path is ignored when idTvShow is given.
@@ -756,7 +757,7 @@ public:
                               std::map<std::string, CVideoInfoTag>& metadata);
   /*! \brief The details of the library item of \p type with \p id.
    \param item when given, filled as the library lists a set, show or season
-   \param idVersion, idFile for a movie, the version to read, as TryGetMovieInfo takes them
+   \param idVersion, idAsset for a movie, the version to read, as TryGetMovieInfo takes them
    */
   GetResult TryGetDetailsByTypeAndId(KODI::MEDIA::TYPE type,
                                      int id,
@@ -764,7 +765,7 @@ public:
                                      CFileItem* item = nullptr,
                                      int getDetails = VideoDbDetailsAll,
                                      int idVersion = -1,
-                                     int idFile = -1);
+                                     int idAsset = -1);
   bool GetDetailsByTypeAndId(CFileItem& item, VideoDbContentType type, int id);
   CVideoInfoTag GetDetailsByTypeAndId(VideoDbContentType type, int id);
 
@@ -1199,7 +1200,7 @@ public:
   /*!
    * \brief Retrieve all art for the given video asset, with optional fallback to the art of the
    * parent/owner of the asset
-   * \param assetId id of the file of the asset
+   * \param assetId version id of the asset
    * \param fallback optionally request fallback to the art of the parent/owner for each art type
      that is not defined for the asset
    * \param art collection of the retrieved art
@@ -1349,10 +1350,10 @@ public:
    */
   int ConvertVersionToVideo(const CVideoInfoTag& movie, const CVideoInfoTag& version);
 
-  //! \brief Make a file the default version of a video. Outside a caller's transaction a change
+  //! \brief Make a version the default version of a video. Outside a caller's transaction a change
   //! is announced.
-  bool SetDefaultVideoVersion(VideoDbContentType itemType, int dbId, int idFile);
-  void SetVideoVersion(int idFile, int idVideoVersion);
+  bool SetDefaultVideoVersion(VideoDbContentType itemType, int dbId, int idVersion);
+  void SetVideoVersion(int idVersion, int idVideoVersion);
   int AddOrValidateVideoVersionType(const std::string& typeVideoVersion, VideoAssetType itemType);
   int AddVideoVersionType(const std::string& typeVideoVersion,
                           VideoAssetTypeOwner owner,
@@ -1376,14 +1377,14 @@ public:
                      CFileItem& item);
 
   /*!
-   * \brief Whether a file can become another movie's version or extra: not the default version of
-   * a movie with other versions, which would be left without a file of its own.
+   * \brief Whether a version can become another movie's version or extra: not the default version
+   * of a movie with other versions, which would be left without a file of its own.
    */
-  bool CanAddVideoAsset(int idFile);
+  bool CanAddVideoAsset(int idVersion);
 
   //! \brief Unlink a version or an extra from its movie, keeping its file and that file's state.
   //! \sa LinkVideoAsset, RemoveVideoAsset
-  bool UnlinkVideoAsset(int idFile,
+  bool UnlinkVideoAsset(int idVersion,
                         DeleteMovieHashAction hashAction = DeleteMovieHashAction::HASH_DELETE);
 
   /*!
@@ -1393,7 +1394,7 @@ public:
    * \return false for a movie's default version, or if it could not be removed
    * \sa AddVideoAsset
    */
-  bool RemoveVideoAsset(int idFile);
+  bool RemoveVideoAsset(int idVersion);
 
   //! A movie or an episode RevertPlaylistsToDisc moved off a disc playlist onto the disc
   struct PlaylistRevert
@@ -1443,7 +1444,7 @@ public:
    */
   std::optional<PlayedFileMove> MoveFileOfPlayedItem(const CFileItem& item,
                                                      const std::string& file);
-  bool IsDefaultVideoVersion(int idFile);
+  bool IsDefaultVideoVersion(int idVersion);
   bool GetVideoVersionTypes(VideoDbContentType idContent,
                             VideoAssetType assetType,
                             CFileItemList& items);
@@ -1728,6 +1729,7 @@ private:
 
   //! \brief Fill details for a version or extra of owner, as its asset list shows it
   bool GetVideoAssetInfo(int idFile,
+                         int idVersion,
                          int idType,
                          const std::string& name,
                          VideoAssetType type,

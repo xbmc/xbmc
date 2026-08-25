@@ -673,7 +673,7 @@ TEST_F(TestVideoInfoScannerArt, AMovieAndItsExtraOnADiscHaveTheirArtAgainAfterAn
   ASSERT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM movie"));
   const int idMovie{m_db.GetSingleValueInt("SELECT idMovie FROM movie")};
   const int idExtra{
-      m_db.GetSingleValueInt(m_db.PrepareSQL("SELECT idFile FROM videoversion WHERE itemType=%i",
+      m_db.GetSingleValueInt(m_db.PrepareSQL("SELECT idVersion FROM videoversion WHERE itemType=%i",
                                              static_cast<int>(VideoAssetType::EXTRA)))};
   ASSERT_GT(idExtra, 0);
 

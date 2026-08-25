@@ -38,7 +38,8 @@ void RetypeAsVersion(CFileItem& item)
 {
   CVideoInfoTag* tag{item.GetVideoInfoTag()};
   tag->SetMediaType(MEDIA::TYPE::VIDEO_VERSION);
-  tag->m_iDbId = tag->m_iFileId;
+  // A version item's db id is its version id, which stays when its file is replaced
+  tag->m_iDbId = tag->GetAssetInfo().GetVersionId();
   tag->m_strTitle = tag->GetAssetInfo().GetTitle();
   item.SetTitle(tag->m_strTitle);
   item.SetLabel(tag->m_strTitle);

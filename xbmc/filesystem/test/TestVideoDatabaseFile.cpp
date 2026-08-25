@@ -62,7 +62,7 @@ protected:
   }
 
   //! A movie whose own file is missing, with a version whose file exists
-  //! \return the file id of the version
+  //! \return the version id of the version
   int AddMovieWithVersion()
   {
     CVideoInfoTag movie;
@@ -77,9 +77,9 @@ protected:
         VideoDbContentType::MOVIES, m_idMovie,
         m_db.AddVideoVersionType("Extended", VideoAssetTypeOwner::USER, VideoAssetType::VERSION),
         VideoAssetType::VERSION, version));
-    const int idFile{m_db.GetFileId(version)};
-    EXPECT_GT(idFile, 0);
-    return idFile;
+    const int idVersion{m_db.GetVideoVersionInfo(version.GetPath()).m_idVersion};
+    EXPECT_GT(idVersion, 0);
+    return idVersion;
   }
 
   const std::string m_root{CSpecialProtocol::TranslatePath("special://temp/VideoDatabaseFile/")};
@@ -89,14 +89,14 @@ protected:
 };
 } // namespace
 
-// The path of a version ends in its file id, not the movie's id
+// The path of a version ends in its version id, not the movie's id
 TEST_F(TestVideoDatabaseFile, VersionPathFindsItsOwnFile)
 {
-  const int idFile{AddMovieWithVersion()};
-  ASSERT_GT(idFile, 0);
+  const int idVersion{AddMovieWithVersion()};
+  ASSERT_GT(idVersion, 0);
 
   const std::string path{"videodb://movies/titles/" + std::to_string(m_idMovie) + "/-2/" +
-                         std::to_string(idFile) + "?assetType=-2"};
+                         std::to_string(idVersion) + "?assetType=-2"};
   EXPECT_TRUE(XFILE::CFile::Exists(path, false));
 }
 

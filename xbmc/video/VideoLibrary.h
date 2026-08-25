@@ -170,7 +170,7 @@ bool LoadVideoInfo(const std::string& strFilenameAndPath, CVideoInfoTag& details
 
 bool LookupByFolders(const std::string& path, bool shows = false);
 
-bool RemoveVideoAsset(int idFile);
+bool RemoveVideoAsset(int idVersion);
 
 bool RemoveTagFromItems(int idTag, const std::vector<int>& idItems, KODI::MEDIA::TYPE type);
 
@@ -196,7 +196,7 @@ CDatabase::GetResult TryGetDetailsByTypeAndId(KODI::MEDIA::TYPE type,
                                               CFileItem* item,
                                               int getDetails,
                                               int idVersion,
-                                              int idFile);
+                                              int idAsset);
 
 bool UpdateVideoSortTitle(int idDb, const std::string& strNewSortTitle, VideoDbContentType iType);
 } // namespace KODI::VIDEO::LIBRARY
