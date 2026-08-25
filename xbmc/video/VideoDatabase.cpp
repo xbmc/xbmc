@@ -1594,6 +1594,12 @@ int CVideoDatabase::AddNewEpisode(int idShow, CVideoInfoTag& details)
     m_pDS->exec(strSQL);
     details.m_iDbId = static_cast<int>(m_pDS->lastinsertid());
 
+    m_pDS->exec(
+        PrepareSQL("INSERT INTO videoversion (idFile, idMedia, media_type, itemType, idType) "
+                   "VALUES(%i, %i, '%s', %i, %i)",
+                   details.m_iFileId, details.m_iDbId, NameOf(MEDIA::TYPE::EPISODE).c_str(),
+                   VideoAssetType::VERSION, VIDEO_VERSION_ID_DEFAULT));
+
     return details.m_iDbId;
   }
   catch (...)
@@ -1625,6 +1631,12 @@ int CVideoDatabase::AddNewMusicVideo(CVideoInfoTag& details)
                                     details.m_iFileId);
     m_pDS->exec(strSQL);
     details.m_iDbId = static_cast<int>(m_pDS->lastinsertid());
+
+    m_pDS->exec(
+        PrepareSQL("INSERT INTO videoversion (idFile, idMedia, media_type, itemType, idType) "
+                   "VALUES(%i, %i, '%s', %i, %i)",
+                   details.m_iFileId, details.m_iDbId, NameOf(MEDIA::TYPE::MUSIC_VIDEO).c_str(),
+                   VideoAssetType::VERSION, VIDEO_VERSION_ID_DEFAULT));
 
     return details.m_iDbId;
   }
@@ -3813,6 +3825,9 @@ int CVideoDatabase::SetFileForEpisode(const std::string& fileAndPath,
   {
     m_pDS->exec(
         PrepareSQL("UPDATE episode SET idFile=%i WHERE idEpisode=%i", newIdFile, idEpisode));
+    m_pDS->exec(PrepareSQL("UPDATE videoversion SET idFile=%i WHERE idFile=%i AND "
+                           "media_type='%s' AND idMedia=%i",
+                           newIdFile, oldIdFile, NameOf(MEDIA::TYPE::EPISODE).c_str(), idEpisode));
     m_pDS->exec(PrepareSQL("UPDATE settings SET idFile=%i WHERE idFile=%i", newIdFile, oldIdFile));
     return DeleteFile(oldIdFile) ? newIdFile : -1;
   }
@@ -11360,8 +11375,10 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
 
       // Versions and extras, which can be added from outside the video sources
       std::unordered_set<int> assetFiles;
-      m_pDS->query("SELECT idFile FROM videoversion WHERE NOT EXISTS "
-                   "(SELECT 1 FROM movie WHERE movie.idFile = videoversion.idFile)");
+      m_pDS->query(PrepareSQL("SELECT idFile FROM videoversion WHERE media_type = '%s' AND "
+                              "NOT EXISTS (SELECT 1 FROM movie WHERE movie.idFile = "
+                              "videoversion.idFile)",
+                              NameOf(MEDIA::TYPE::MOVIE).c_str()));
       while (!m_pDS->eof())
       {
         assetFiles.insert(m_pDS->fv(0).get_asInt());
@@ -11519,9 +11536,11 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
 
         // The movie of a default version is dealt with above, so only its row goes here
         std::string assetsWithoutFile;
-        m_pDS->query("SELECT idMedia, idFile FROM videoversion WHERE NOT EXISTS (SELECT 1 FROM "
-                     "files JOIN path ON path.idPath = files.idPath "
-                     "WHERE files.idFile = videoversion.idFile)");
+        // Episode and music video rows go with their own items above
+        m_pDS->query(PrepareSQL("SELECT idMedia, idFile FROM videoversion WHERE media_type = '%s' "
+                                "AND NOT EXISTS (SELECT 1 FROM files JOIN path ON "
+                                "path.idPath = files.idPath WHERE files.idFile = videoversion.idFile)",
+                                NameOf(MEDIA::TYPE::MOVIE).c_str()));
         while (!m_pDS->eof())
         {
           videoVersionIDs.emplace_back(m_pDS->fv(0).get_asInt());
@@ -11532,7 +11551,8 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
                     m_pDS->num_rows());
         m_pDS->close();
         if (!assetsWithoutFile.empty())
-          m_pDS->exec("DELETE FROM videoversion WHERE idFile IN (" +
+          m_pDS->exec(PrepareSQL("DELETE FROM videoversion WHERE media_type = '%s' AND idFile IN (",
+                                 NameOf(MEDIA::TYPE::MOVIE).c_str()) +
                       StringUtils::TrimRight(assetsWithoutFile, ",") + ")");
       }
 
@@ -12098,6 +12118,10 @@ std::vector<int> CVideoDatabase::CleanMediaType(MEDIA::TYPE mediaType,
                     "WHERE %s.idFile IN (%s)",
                     parentPathIdField.c_str(),
                     table.c_str(), cleanableFileIDs.c_str());
+
+  // episode and musicvideo version rows are handled through their own media type sweeps
+  if (mediaType == MEDIA::TYPE::VIDEO_VERSION)
+    sql += PrepareSQL(" AND videoversion.media_type = '%s'", NameOf(MEDIA::TYPE::MOVIE).c_str());
 
   std::vector<CMediaSource> videoSources(
       CMediaSourceSettings::GetInstance().GetSources(MediaSection::VIDEO));
@@ -15273,6 +15297,8 @@ VideoAssetInfo CVideoDatabase::GetVideoVersionInfo(const std::string& filenameAn
 
   try
   {
+    // a file can be linked to several media items; the consumers manage movie assets,
+    // so a movie row is preferred when present
     m_pDS->query(PrepareSQL("SELECT videoversiontype.name,"
                             "  videoversiontype.id,"
                             "  videoversion.idMedia,"
@@ -15281,8 +15307,9 @@ VideoAssetInfo CVideoDatabase::GetVideoVersionInfo(const std::string& filenameAn
                             "FROM videoversion"
                             "  JOIN videoversiontype ON "
                             "    videoversiontype.id = videoversion.idType "
-                            "WHERE videoversion.idFile = %i",
-                            info.m_idFile));
+                            "WHERE videoversion.idFile = %i "
+                            "ORDER BY videoversion.media_type = '%s' DESC",
+                            info.m_idFile, NameOf(MEDIA::TYPE::MOVIE).c_str()));
 
     if (m_pDS->num_rows() > 0)
     {
