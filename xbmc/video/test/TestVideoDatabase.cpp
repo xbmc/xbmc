@@ -2581,6 +2581,27 @@ TEST_F(TestVideoDatabase, ABlurayInADriveResumesFromThePlaylistLastPlayed)
   EXPECT_FALSE(m_db.GetDiscResumeBookMark("removable://OTHER_5678", found));
 }
 
+// A disc in a drive keeps a file for each of its playlists played, so its episodes are found by
+// the playlist one of them was played from
+TEST_F(TestVideoDatabase, TheEpisodesOfABlurayInADriveAreFoundOnceOneIsPlayed)
+{
+  CURL disc{"bluray://"};
+  disc.SetHostName("removable://SHOW_1234");
+  CURL playlist{disc};
+  playlist.SetFileName("BDMV/PLAYLIST/00001.mpls");
+  const int idShow{AddTvShow("/shows/Show/")};
+  ASSERT_GT(idShow, 0);
+  ASSERT_GT(AddEpisode(idShow, playlist.Get(), 1), 0);
+  CURL episode{disc};
+  episode.SetFileName("root/episode/1/1");
+
+  std::vector<CVideoInfoTag> episodes;
+  m_db.GetEpisodesByBlurayPath(episode.Get(), episodes);
+
+  ASSERT_EQ(1u, episodes.size());
+  EXPECT_EQ(1, episodes.front().m_iEpisode);
+}
+
 TEST_F(TestVideoDatabase, RemovingAVersionOnADiscPlaylistRemovesItsFileToo)
 {
   const MovieWithVersion movie{AddMovieWithVersion(KODI::ART::Artwork{}, KODI::ART::Artwork{})};
