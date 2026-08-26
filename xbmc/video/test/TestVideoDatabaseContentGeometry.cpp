@@ -486,10 +486,13 @@ TEST(TestVideoDatabaseContentGeometryMigration, UpgradingFrom154AddsTheTableAndI
   // Started at 154 rather than earlier because replaying upstream's upgrades, such as 153 adding
   // the hue and saturation columns, over tables the current schema already built adds a
   // duplicate column and aborts. This test is about the 155 upgrade.
+  int schema{0};
   {
     CVideoDatabase old;
     ASSERT_EQ(CDatabase::ConnectionState::STATE_CONNECTED,
               old.Connect("MyVideosMigration154", settings, true));
+    // Connect() built the current schema, which the upgrade ends at
+    schema = old.GetSingleValueInt("SELECT idVersion FROM version");
     RestateVideo154(old);
     ASSERT_TRUE(
         old.ExecuteQuery("INSERT INTO settings (idFile, ViewMode, ZoomAmount) VALUES (1, 6, 1.2)"));
@@ -502,9 +505,9 @@ TEST(TestVideoDatabaseContentGeometryMigration, UpgradingFrom154AddsTheTableAndI
 
   CVideoDatabase migrated;
   ASSERT_EQ(CDatabase::ConnectionState::STATE_CONNECTED,
-            migrated.Connect("MyVideosMigration157", settings, false));
+            migrated.Connect(StringUtils::Format("MyVideosMigration{}", schema), settings, false));
 
-  EXPECT_EQ(157, migrated.GetSingleValueInt("SELECT idVersion FROM version"));
+  EXPECT_EQ(schema, migrated.GetSingleValueInt("SELECT idVersion FROM version"));
 
   // 157 drops the zoom the custom view mode no longer has, and keeps the rest of the row.
   EXPECT_EQ(0, migrated.GetSingleValueInt(

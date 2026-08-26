@@ -1616,142 +1616,183 @@ void CVideoDatabase::UpdateTables(int iVersion)
     KODI::DATABASE::MIGRATION::StoreStreamLanguagesAsTagsV157(*this, *m_pDS, *m_pDS2);
   }
 
+  // The upgrades from 157 can be run again over their own work: on MySQL every DDL statement
+  // commits the open transaction first, and CDatabaseManager runs the upgrade again, in place, on
+  // the copy an interrupted one left behind. Each step therefore adds only the columns not yet
+  // there, runs its data statements after all its DDL, so that they are committed together, and
+  // runs them only when no committed run of them is found.
+  const auto hasColumn = [this](const char* table, const char* column)
+  {
+    if (m_sqlite)
+      m_pDS->query(PrepareSQL("SELECT count(*) FROM pragma_table_info('%s') WHERE name = '%s'",
+                              table, column));
+    else
+      m_pDS->query(PrepareSQL("SELECT count(*) FROM information_schema.columns "
+                              "WHERE table_schema = DATABASE() AND table_name = '%s' "
+                              "AND column_name = '%s'",
+                              table, column));
+    const bool has{m_pDS->fv(0).get_asInt() > 0};
+    m_pDS->close();
+    return has;
+  };
+  const auto addColumn = [this, &hasColumn](const char* table, const char* column, const char* type)
+  {
+    if (!hasColumn(table, column))
+      m_pDS->exec(PrepareSQL("ALTER TABLE %s ADD %s %s", table, column, type));
+  };
+
   if (iVersion < 158)
   {
     // idVersion uniquely identifies a (media item, file) pair so that one file can hold
     // several media items (eg. multi-episode files) and one media item several files (versions)
 
-    // MySQL DDL is not transactional: a run interrupted between the drop of the old table
-    // and the rename leaves the rebuilt table as the only copy of the version links,
-    // which the retry must rename rather than discard
-    bool hasVersionTable{true};
-    try
+    // A run interrupted between the drop of the old table and the rename leaves the rebuilt
+    // table as the only copy of the version links, which this run renames rather than discards
+    if (!hasColumn("videoversion", "idVersion"))
     {
-      m_pDS->query("SELECT 1 FROM videoversion WHERE 1=0");
-      m_pDS->close();
-    }
-    catch (...)
-    {
-      // only resume when the rebuilt table actually exists; a transient error on the
-      // probe must take the rebuild path and surface there
-      try
+      if (hasColumn("videoversion", "idFile"))
       {
-        m_pDS->query("SELECT 1 FROM videoversion_new WHERE 1=0");
-        m_pDS->close();
-        hasVersionTable = false;
+        m_pDS->exec("DROP TABLE IF EXISTS videoversion_new");
+        m_pDS->exec("CREATE TABLE videoversion_new "
+                    "(idVersion INTEGER PRIMARY KEY, idFile INTEGER, idMedia INTEGER, "
+                    "media_type TEXT, itemType INTEGER, idType INTEGER)");
+        m_pDS->exec("INSERT INTO videoversion_new (idFile, idMedia, media_type, itemType, idType) "
+                    "SELECT idFile, idMedia, media_type, itemType, idType FROM videoversion "
+                    "ORDER BY idFile");
+        m_pDS->exec("DROP TABLE videoversion");
       }
-      catch (...)
-      {
-      }
+      m_pDS->exec("ALTER TABLE videoversion_new RENAME TO videoversion");
     }
 
-    if (hasVersionTable)
+    // Bookmarks, stream details and playback settings become owned by a (media item, file) pair
+    // instead of a file alone
+    addColumn("bookmark", "idVersion", "INTEGER");
+    addColumn("streamdetails", "idVersion", "INTEGER");
+    addColumn("settings", "idVersion", "INTEGER");
+
+    // The data below runs until the next step adds videoversion.filePath, which commits it on
+    // MySQL. Run after that step, it would give the versions collapsed onto a container the
+    // container's own rows. A run interrupted between the commit and the column runs it again,
+    // which changes nothing.
+    if (!hasColumn("videoversion", "filePath"))
     {
-      m_pDS->exec("DROP TABLE IF EXISTS videoversion_new");
-      m_pDS->exec("CREATE TABLE videoversion_new "
-                  "(idVersion INTEGER PRIMARY KEY, idFile INTEGER, idMedia INTEGER, "
-                  "media_type TEXT, itemType INTEGER, idType INTEGER)");
-      m_pDS->exec("INSERT INTO videoversion_new (idFile, idMedia, media_type, itemType, idType) "
-                  "SELECT idFile, idMedia, media_type, itemType, idType FROM videoversion");
-      m_pDS->exec("DROP TABLE videoversion");
+      constexpr int VideoAssetType_VERSION = 1;
+      constexpr int VIDEO_VERSION_ID_DEFAULT = 40400;
+      constexpr int LOCAL_VIDEODB_ID_EPISODE_BOOKMARK = 17;
+      constexpr int CBookmark_STANDARD = 0;
+      constexpr int CBookmark_RESUME = 1;
+      constexpr int CBookmark_EPISODE = 2;
+
+      // Temporary indices for the seeding guards and correlated backfills below
+      // (indices are offline during migration - CVideoDatabaseDDL::CreateIndices() runs after)
+      m_pDS->exec("CREATE INDEX ix_migration_videoversion ON videoversion (idFile)");
+      m_pDS->exec(PrepareSQL("CREATE INDEX ix_migration_episode_bookmark ON episode (c%02d)",
+                             LOCAL_VIDEODB_ID_EPISODE_BOOKMARK));
+
+      // Remove rows whose owning movie or file no longer exists, so per-file version
+      // resolution cannot pick up a stale row
+      m_pDS->exec("DELETE FROM videoversion WHERE media_type='movie' "
+                  "AND idMedia NOT IN (SELECT idMovie FROM movie)");
+      m_pDS->exec("DELETE FROM videoversion WHERE idFile NOT IN (SELECT idFile FROM files)");
+
+      m_pDS->exec(
+          PrepareSQL("INSERT INTO videoversion (idFile, idMedia, media_type, itemType, idType) "
+                     "SELECT idFile, idEpisode, 'episode', %i, %i FROM episode "
+                     "WHERE NOT EXISTS (SELECT 1 FROM videoversion vv WHERE "
+                     "vv.idFile=episode.idFile AND vv.idMedia=episode.idEpisode AND "
+                     "vv.media_type='episode')",
+                     VideoAssetType_VERSION, VIDEO_VERSION_ID_DEFAULT));
+      m_pDS->exec(
+          PrepareSQL("INSERT INTO videoversion (idFile, idMedia, media_type, itemType, idType) "
+                     "SELECT idFile, idMVideo, 'musicvideo', %i, %i FROM musicvideo "
+                     "WHERE NOT EXISTS (SELECT 1 FROM videoversion vv WHERE "
+                     "vv.idFile=musicvideo.idFile AND vv.idMedia=musicvideo.idMVideo AND "
+                     "vv.media_type='musicvideo')",
+                     VideoAssetType_VERSION, VIDEO_VERSION_ID_DEFAULT));
+
+      // Episode bookmarks were linked to their episode through the episode's bookmark id column,
+      // which the version link replaces. The column is cleared below, so a bookmark attributed
+      // by an earlier run keeps its version.
+      m_pDS->exec(PrepareSQL("UPDATE bookmark SET idVersion="
+                             "(SELECT vv.idVersion FROM videoversion vv"
+                             " JOIN episode e ON e.idEpisode=vv.idMedia AND vv.media_type='episode'"
+                             " AND vv.idFile=bookmark.idFile"
+                             " WHERE e.c%02d=bookmark.idBookmark LIMIT 1) "
+                             "WHERE type=%i AND idVersion IS NULL",
+                             LOCAL_VIDEODB_ID_EPISODE_BOOKMARK, CBookmark_EPISODE));
+      m_pDS->exec(PrepareSQL("UPDATE episode SET c%02d=NULL", LOCAL_VIDEODB_ID_EPISODE_BOOKMARK));
+
+      // Bookmarks of files holding a single media item
+      m_pDS->exec("UPDATE bookmark SET idVersion="
+                  "(SELECT vv.idVersion FROM videoversion vv WHERE vv.idFile=bookmark.idFile) "
+                  "WHERE idVersion IS NULL "
+                  "AND (SELECT COUNT(1) FROM videoversion vv2 WHERE vv2.idFile=bookmark.idFile)=1");
+
+      // A resume point of a file holding several media items cannot be attributed to any one
+      // of them: its player state names a disc title or playlist, not the media item. Copying
+      // it to each would leave every item but one resuming into another item's content, with
+      // nothing to tell them apart, so it is dropped instead - the item that was watched
+      // restarts from the beginning. Files not linked to any media item keep theirs.
+      m_pDS->exec(PrepareSQL("DELETE FROM bookmark WHERE idVersion IS NULL AND type=%i "
+                             "AND idFile IN (SELECT idFile FROM videoversion)",
+                             CBookmark_RESUME));
+
+      // Stream details of a file become owned by each media item on it, as a scan records
+      // them. Files not linked to any media item keep theirs.
+      m_pDS->exec(
+          "UPDATE streamdetails SET idVersion="
+          "(SELECT vv.idVersion FROM videoversion vv WHERE vv.idFile=streamdetails.idFile) "
+          "WHERE (SELECT COUNT(1) FROM videoversion vv2 WHERE vv2.idFile=streamdetails.idFile)=1");
+      m_pDS->exec(
+          "INSERT INTO streamdetails (idFile, iStreamType, strVideoCodec, fVideoAspect, "
+          "iVideoWidth, iVideoHeight, strAudioCodec, iAudioChannels, strAudioLanguage, "
+          "strSubtitleLanguage, iVideoDuration, strStereoMode, strVideoLanguage, strHdrType, "
+          "strHdrDetail, iSource, iVersion, iFlags, idVersion) "
+          "SELECT sd.idFile, sd.iStreamType, sd.strVideoCodec, sd.fVideoAspect, sd.iVideoWidth, "
+          "sd.iVideoHeight, sd.strAudioCodec, sd.iAudioChannels, sd.strAudioLanguage, "
+          "sd.strSubtitleLanguage, sd.iVideoDuration, sd.strStereoMode, sd.strVideoLanguage, "
+          "sd.strHdrType, sd.strHdrDetail, sd.iSource, sd.iVersion, sd.iFlags, vv.idVersion "
+          "FROM streamdetails sd JOIN videoversion vv ON vv.idFile=sd.idFile "
+          "WHERE sd.idVersion IS NULL");
+      m_pDS->exec("DELETE FROM streamdetails WHERE idVersion IS NULL "
+                  "AND idFile IN (SELECT idFile FROM videoversion)");
+
+      // Playback settings follow the same ownership model as stream details
+      m_pDS->exec(
+          "UPDATE settings SET idVersion="
+          "(SELECT vv.idVersion FROM videoversion vv WHERE vv.idFile=settings.idFile) "
+          "WHERE (SELECT COUNT(1) FROM videoversion vv2 WHERE vv2.idFile=settings.idFile)=1");
+
+      // The settings and chapter bookmarks of a file holding several media items were used by
+      // each of them, and a version reads only its own: each takes a copy. The file keeps its
+      // own, for when it is played as itself. A version that has its copy is not given another.
+      constexpr const char* settingsColumns{
+          "Deinterlace, ViewMode, PixelRatio, VerticalShift, AudioStream, SubtitleStream, "
+          "SubtitleDelay, SubtitlesOn, Brightness, Contrast, Gamma, VolumeAmplification, "
+          "AudioDelay, ResumeTime, Sharpness, NoiseReduction, NonLinStretch, PostProcess, "
+          "ScalingMethod, DeinterlaceMode, StereoMode, StereoInvert, VideoStream, TonemapMethod, "
+          "TonemapParam, Orientation, CenterMixLevel, Hue, Saturation, DeclaredAspect, "
+          "DeclaredOn, DetectedWhenDeclared"};
+      m_pDS->exec(PrepareSQL("INSERT INTO settings (idFile, %s, idVersion) "
+                             "SELECT s.idFile, %s, vv.idVersion FROM settings s "
+                             "JOIN videoversion vv ON vv.idFile=s.idFile "
+                             "WHERE s.idVersion IS NULL AND NOT EXISTS "
+                             "(SELECT 1 FROM settings own WHERE own.idVersion=vv.idVersion)",
+                             settingsColumns, settingsColumns));
+      m_pDS->exec(PrepareSQL(
+          "INSERT INTO bookmark (idFile, timeInSeconds, totalTimeInSeconds, thumbNailImage, "
+          "player, playerState, type, idVersion) "
+          "SELECT b.idFile, b.timeInSeconds, b.totalTimeInSeconds, b.thumbNailImage, b.player, "
+          "b.playerState, b.type, vv.idVersion FROM bookmark b "
+          "JOIN videoversion vv ON vv.idFile=b.idFile "
+          "WHERE b.idVersion IS NULL AND b.type=%i AND NOT EXISTS "
+          "(SELECT 1 FROM bookmark own WHERE own.idVersion=vv.idVersion AND own.type=b.type "
+          "AND own.timeInSeconds=b.timeInSeconds)",
+          CBookmark_STANDARD));
+
+      m_pDS->dropIndex("videoversion", "ix_migration_videoversion");
+      m_pDS->dropIndex("episode", "ix_migration_episode_bookmark");
     }
-    m_pDS->exec("ALTER TABLE videoversion_new RENAME TO videoversion");
-
-    // Remove rows whose owning movie or file no longer exists, so per-file version
-    // resolution cannot pick up a stale row
-    m_pDS->exec("DELETE FROM videoversion WHERE media_type='movie' "
-                "AND idMedia NOT IN (SELECT idMovie FROM movie)");
-    m_pDS->exec("DELETE FROM videoversion WHERE idFile NOT IN (SELECT idFile FROM files)");
-
-    constexpr int VideoAssetType_VERSION = 1;
-    constexpr int VIDEO_VERSION_ID_DEFAULT = 40400;
-    constexpr int LOCAL_VIDEODB_ID_EPISODE_BOOKMARK = 17;
-    constexpr int CBookmark_RESUME = 1;
-    constexpr int CBookmark_EPISODE = 2;
-
-    // Temporary indices for the seeding guards and correlated backfills below
-    // (indices are offline during migration - CVideoDatabaseDDL::CreateIndices() runs after)
-    m_pDS->exec("CREATE INDEX ix_migration_videoversion ON videoversion (idFile)");
-    m_pDS->exec(PrepareSQL("CREATE INDEX ix_migration_episode_bookmark ON episode (c%02d)",
-                           LOCAL_VIDEODB_ID_EPISODE_BOOKMARK));
-
-    // NOT EXISTS keeps the seeding idempotent for a retried run on MySQL,
-    // where earlier statements are already committed
-    m_pDS->exec(
-        PrepareSQL("INSERT INTO videoversion (idFile, idMedia, media_type, itemType, idType) "
-                   "SELECT idFile, idEpisode, 'episode', %i, %i FROM episode "
-                   "WHERE NOT EXISTS (SELECT 1 FROM videoversion vv WHERE "
-                   "vv.idFile=episode.idFile AND vv.idMedia=episode.idEpisode AND "
-                   "vv.media_type='episode')",
-                   VideoAssetType_VERSION, VIDEO_VERSION_ID_DEFAULT));
-    m_pDS->exec(
-        PrepareSQL("INSERT INTO videoversion (idFile, idMedia, media_type, itemType, idType) "
-                   "SELECT idFile, idMVideo, 'musicvideo', %i, %i FROM musicvideo "
-                   "WHERE NOT EXISTS (SELECT 1 FROM videoversion vv WHERE "
-                   "vv.idFile=musicvideo.idFile AND vv.idMedia=musicvideo.idMVideo AND "
-                   "vv.media_type='musicvideo')",
-                   VideoAssetType_VERSION, VIDEO_VERSION_ID_DEFAULT));
-
-    // Bookmarks become owned by a (media item, file) pair instead of a file alone
-    m_pDS->exec("ALTER TABLE bookmark ADD idVersion INTEGER");
-
-    // Episode bookmarks were linked to their episode through the episode's bookmark id column,
-    // which the version link replaces
-    m_pDS->exec(PrepareSQL(
-        "UPDATE bookmark SET idVersion="
-        "(SELECT vv.idVersion FROM videoversion vv"
-        " JOIN episode e ON e.idEpisode=vv.idMedia AND vv.media_type='episode'"
-        " AND vv.idFile=bookmark.idFile"
-        " WHERE e.c%02d=bookmark.idBookmark LIMIT 1) "
-        "WHERE type=%i",
-        LOCAL_VIDEODB_ID_EPISODE_BOOKMARK, CBookmark_EPISODE));
-    m_pDS->exec(PrepareSQL("UPDATE episode SET c%02d=NULL", LOCAL_VIDEODB_ID_EPISODE_BOOKMARK));
-
-    // Bookmarks of files holding a single media item
-    m_pDS->exec("UPDATE bookmark SET idVersion="
-                "(SELECT vv.idVersion FROM videoversion vv WHERE vv.idFile=bookmark.idFile) "
-                "WHERE idVersion IS NULL "
-                "AND (SELECT COUNT(1) FROM videoversion vv2 WHERE vv2.idFile=bookmark.idFile)=1");
-
-    // A resume point of a file holding several media items cannot be attributed to any one
-    // of them: its player state names a disc title or playlist, not the media item. Copying
-    // it to each would leave every item but one resuming into another item's content, with
-    // nothing to tell them apart, so it is dropped instead - the item that was watched
-    // restarts from the beginning. Files not linked to any media item keep theirs.
-    m_pDS->exec(PrepareSQL("DELETE FROM bookmark WHERE idVersion IS NULL AND type=%i "
-                           "AND idFile IN (SELECT idFile FROM videoversion)",
-                           CBookmark_RESUME));
-
-    // Stream details of a file become owned by each media item on it, as a scan records
-    // them. Files not linked to any media item keep theirs.
-    m_pDS->exec("ALTER TABLE streamdetails ADD idVersion INTEGER");
-    m_pDS->exec(
-        "UPDATE streamdetails SET idVersion="
-        "(SELECT vv.idVersion FROM videoversion vv WHERE vv.idFile=streamdetails.idFile) "
-        "WHERE (SELECT COUNT(1) FROM videoversion vv2 WHERE vv2.idFile=streamdetails.idFile)=1");
-    m_pDS->exec(
-        "INSERT INTO streamdetails (idFile, iStreamType, strVideoCodec, fVideoAspect, "
-        "iVideoWidth, iVideoHeight, strAudioCodec, iAudioChannels, strAudioLanguage, "
-        "strSubtitleLanguage, iVideoDuration, strStereoMode, strVideoLanguage, strHdrType, "
-        "strHdrDetail, iSource, iVersion, iFlags, idVersion) "
-        "SELECT sd.idFile, sd.iStreamType, sd.strVideoCodec, sd.fVideoAspect, sd.iVideoWidth, "
-        "sd.iVideoHeight, sd.strAudioCodec, sd.iAudioChannels, sd.strAudioLanguage, "
-        "sd.strSubtitleLanguage, sd.iVideoDuration, sd.strStereoMode, sd.strVideoLanguage, "
-        "sd.strHdrType, sd.strHdrDetail, sd.iSource, sd.iVersion, sd.iFlags, vv.idVersion "
-        "FROM streamdetails sd JOIN videoversion vv ON vv.idFile=sd.idFile "
-        "WHERE sd.idVersion IS NULL");
-    m_pDS->exec("DELETE FROM streamdetails WHERE idVersion IS NULL "
-                "AND idFile IN (SELECT idFile FROM videoversion)");
-
-    // Playback settings follow the same ownership model as stream details
-    m_pDS->exec("ALTER TABLE settings ADD idVersion INTEGER");
-    m_pDS->exec(
-        "UPDATE settings SET idVersion="
-        "(SELECT vv.idVersion FROM videoversion vv WHERE vv.idFile=settings.idFile) "
-        "WHERE (SELECT COUNT(1) FROM videoversion vv2 WHERE vv2.idFile=settings.idFile)=1");
-
-    m_pDS->dropIndex("videoversion", "ix_migration_videoversion");
-    m_pDS->dropIndex("episode", "ix_migration_episode_bookmark");
   }
 
   if (iVersion < 159)
@@ -1761,204 +1802,269 @@ void CVideoDatabase::UpdateTables(int iVersion)
 
     // filePath will hold the vfs path of a media item within its physical file
     // (eg. a bluray:// playlist or archive member). Empty rather than NULL, so
-    // lookups by filePath match plain files.
-    m_pDS->exec("ALTER TABLE videoversion ADD filePath TEXT");
-    m_pDS->exec("UPDATE videoversion SET filePath=''");
-
+    // lookups by filePath match plain files. Added first, as the step above tests for it.
+    addColumn("videoversion", "filePath", "TEXT");
     // The default version of a media item, replacing the movie table's file id
     // as the discriminator once several versions can share one physical file
-    m_pDS->exec("ALTER TABLE videoversion ADD isDefault bool");
-    m_pDS->exec("UPDATE videoversion SET isDefault=0");
-    m_pDS->exec("UPDATE videoversion SET isDefault=1 "
-                "WHERE media_type IN ('episode','musicvideo')");
-    m_pDS->exec("UPDATE videoversion SET isDefault=1 WHERE media_type='movie' AND EXISTS "
-                "(SELECT 1 FROM movie WHERE movie.idMovie=videoversion.idMedia AND "
-                "movie.idFile=videoversion.idFile)");
-    // safety net: a movie whose file id matched no version row would otherwise have no
-    // default version and disappear from the default view queries
-    m_pDS->exec(PrepareSQL(
-        "UPDATE videoversion SET isDefault=1 WHERE idVersion IN "
-        "(SELECT idVersion FROM (SELECT MIN(idVersion) AS idVersion FROM videoversion "
-        "WHERE media_type='movie' AND itemType=%i GROUP BY idMedia HAVING SUM(isDefault)=0) "
-        "AS sub)",
-        VideoAssetType_VERSION));
-    // the default version's file is the movie's file
-    m_pDS->exec("UPDATE movie SET idFile=(SELECT vv.idFile FROM videoversion vv WHERE "
-                "vv.idMedia=movie.idMovie AND vv.media_type='movie' AND vv.isDefault=1 LIMIT 1) "
-                "WHERE EXISTS (SELECT 1 FROM videoversion vv WHERE vv.idMedia=movie.idMovie "
-                "AND vv.media_type='movie' AND vv.isDefault=1 AND vv.idFile<>movie.idFile)");
+    addColumn("videoversion", "isDefault", "bool");
+    // Per-version watched state, see below
+    addColumn("videoversion", "playCount", "INTEGER");
+    addColumn("videoversion", "lastPlayed", "TEXT");
 
-    // Per-version watched state, materialized from the file so that versions sharing a
-    // physical file do not inherit each other's state through the file afterwards:
-    // for a version, NULL means unwatched, not unknown. A play count is worth keeping even
-    // where it cannot be attributed to one media item on the file, since that is the state
-    // every one of them displayed before. lastPlayed is carried over for the media item a
-    // file belongs to alone, and otherwise only alongside a play count: on a file holding
-    // several items it preserves no watched state of its own and would date all of them to
-    // the one that was played. The collapse below has not run yet, so a version row still
-    // points at its own vfs file and a count of one means the file belongs to it alone.
-    m_pDS->exec("ALTER TABLE videoversion ADD playCount INTEGER");
-    m_pDS->exec("ALTER TABLE videoversion ADD lastPlayed TEXT");
-    m_pDS->exec("UPDATE videoversion SET playCount="
-                "(SELECT f.playCount FROM files f WHERE f.idFile=videoversion.idFile)");
-    m_pDS->exec("UPDATE videoversion SET lastPlayed="
-                "(SELECT f.lastPlayed FROM files f WHERE f.idFile=videoversion.idFile) "
-                "WHERE playCount IS NOT NULL OR idFile IN (SELECT idFile FROM (SELECT idFile "
-                "FROM videoversion GROUP BY idFile HAVING COUNT(1)=1) AS single)");
-
-    // Version art becomes keyed by the version id: the file id stops identifying
-    // a version once several versions can share one physical file
-    m_pDS->exec("DELETE FROM art WHERE media_type='videoversion' AND media_id NOT IN "
-                "(SELECT idFile FROM videoversion WHERE media_type='movie')");
-    m_pDS->exec("UPDATE art SET media_id="
-                "(SELECT vv.idVersion FROM videoversion vv WHERE vv.idFile=art.media_id AND "
-                "vv.media_type='movie' LIMIT 1) "
-                "WHERE media_type='videoversion'");
-
-    // Collapse vfs file rows onto their physical containers: the vfs path of each media
-    // item moves to its version row and the file's watched state to the version columns,
-    // so one disc or archive is one file regardless of how many media items it holds. An
-    // archive member outside the library keeps a row of its own, as at runtime.
-    // The collapse depends on live path handling (AddPath, SplitPath, GetDiscFile,
-    // CURL) against this file's minimal-dependency policy: deriving physical
-    // containers without the vfs machinery is not practical, and these mappings are
-    // stable by design
-    m_pDS->query("SELECT f.idFile, f.strFilename, p.strPath, f.dateAdded "
-                 "FROM files f JOIN path p ON p.idPath=f.idPath "
-                 "WHERE (p.strPath LIKE 'bluray://%' OR ((p.strPath LIKE 'rar://%' OR "
-                 "p.strPath LIKE 'zip://%' OR p.strPath LIKE 'apk://%' OR "
-                 "p.strPath LIKE 'archive://%') AND "
-                 "EXISTS (SELECT 1 FROM videoversion vv WHERE vv.idFile=f.idFile))) "
-                 "AND f.strFilename NOT LIKE 'stack://%'");
-
-    struct VfsFile
-    {
-      int idFile;
-      std::string vfsPath;
-      std::string dateAdded;
-    };
-    std::vector<VfsFile> vfsFiles;
-    while (!m_pDS->eof())
-    {
-      vfsFiles.emplace_back(m_pDS->fv(0).get_asInt(),
-                            m_pDS->fv(2).get_asString() + m_pDS->fv(1).get_asString(),
-                            m_pDS->fv(3).get_asString());
-      m_pDS->next();
-    }
+    // The data below gives every version a filePath, and is committed as one unit. A version
+    // with a filePath shows that it ran: what it leaves can't tell which play counts, art ids
+    // and files it has already moved.
+    m_pDS->query("SELECT COUNT(1) FROM videoversion WHERE filePath IS NOT NULL");
+    const bool migrated{m_pDS->fv(0).get_asInt() > 0};
     m_pDS->close();
-
-    for (const auto& file : vfsFiles)
+    if (!migrated)
     {
-      // a removable disc keeps a files row per playlist
-      if (URIUtils::IsBlurayPath(file.vfsPath) &&
-          CURL(CURL(file.vfsPath).GetHostName()).IsProtocol("removable"))
-        continue;
+      // Temporary indices for the correlated statements below (indices are offline during
+      // migration - CVideoDatabaseDDL::CreateIndices() runs after)
+      m_pDS->exec("CREATE INDEX ix_migration_vvfile ON videoversion (idFile)");
+      m_pDS->exec("CREATE INDEX ix_migration_vvmedia ON videoversion (idMedia, media_type(20))");
 
-      const std::string physical{URIUtils::IsBlurayPath(file.vfsPath)
-                                     ? URIUtils::GetDiscFile(file.vfsPath)
-                                     : CURL(file.vfsPath).GetHostName()};
-      if (physical.empty())
-        continue;
+      // The vfs file rows (a bluray:// playlist or an archive member) that a media item has, which
+      // the collapse below moves onto their physical containers. One that no media item has keeps
+      // a row of its own, with the playback state the Files view reads, as at runtime. In file
+      // order, so that a container the collapse adds is dated by its first member on any database.
+      m_pDS->query("SELECT f.idFile, f.strFilename, p.strPath, f.dateAdded, f.playCount, "
+                   "f.lastPlayed FROM files f JOIN path p ON p.idPath=f.idPath "
+                   "WHERE (p.strPath LIKE 'bluray://%' OR p.strPath LIKE 'rar://%' OR "
+                   "p.strPath LIKE 'zip://%' OR p.strPath LIKE 'apk://%' OR "
+                   "p.strPath LIKE 'archive://%') "
+                   "AND EXISTS (SELECT 1 FROM videoversion vv WHERE vv.idFile=f.idFile) "
+                   "AND f.strFilename NOT LIKE 'stack://%' ORDER BY f.idFile");
 
-      std::string physPath;
-      std::string physName;
-      SplitPath(physical, physPath, physName);
-
-      const int idPhysPath{AddPath(physPath, URIUtils::GetParentPath(physPath))};
-      if (idPhysPath < 0)
-        continue;
-
-      int idPhysFile{-1};
-      m_pDS2->query(PrepareSQL("SELECT idFile FROM files WHERE strFileName='%s' AND idPath=%i",
-                               physName.c_str(), idPhysPath));
-      if (!m_pDS2->eof())
-        idPhysFile = m_pDS2->fv(0).get_asInt();
-      m_pDS2->close();
-      if (idPhysFile < 0)
+      struct VfsFile
       {
-        m_pDS2->exec(PrepareSQL("INSERT INTO files (idFile, idPath, strFileName, dateAdded) "
-                                "VALUES(NULL, %i, '%s', '%s')",
-                                idPhysPath, physName.c_str(), file.dateAdded.c_str()));
-        idPhysFile = static_cast<int>(m_pDS2->lastinsertid());
+        int idFile;
+        std::string vfsPath;
+        std::string dateAdded;
+        std::string playCount;
+        std::string lastPlayed;
+      };
+      std::vector<VfsFile> vfsFiles;
+      while (!m_pDS->eof())
+      {
+        vfsFiles.emplace_back(m_pDS->fv(0).get_asInt(),
+                              m_pDS->fv(2).get_asString() + m_pDS->fv(1).get_asString(),
+                              m_pDS->fv(3).get_asString(),
+                              m_pDS->fv(4).get_isNull() ? "" : m_pDS->fv(4).get_asString(),
+                              m_pDS->fv(5).get_asString());
+        m_pDS->next();
+      }
+      m_pDS->close();
+
+      // The collapse looks rows up by file a dozen times per vfs row, and its containers by path
+      struct MigrationIndex
+      {
+        const char* name;
+        const char* table;
+        const char* columns;
+      };
+      constexpr MigrationIndex collapseIndices[]{
+          {"ix_migration_path", "path", "strPath(255)"},
+          {"ix_migration_files", "files", "idPath, strFilename(255)"},
+          {"ix_migration_bookmark", "bookmark", "idFile"},
+          {"ix_migration_streamdetails", "streamdetails", "idFile"},
+          {"ix_migration_settings", "settings", "idFile"},
+          {"ix_migration_stacktimes", "stacktimes", "idFile"},
+          {"ix_migration_movie", "movie", "idFile"},
+          {"ix_migration_episode", "episode", "idFile"},
+          {"ix_migration_musicvideo", "musicvideo", "idFile"},
+      };
+      if (!vfsFiles.empty())
+      {
+        for (const auto& index : collapseIndices)
+          m_pDS->exec(
+              PrepareSQL("CREATE INDEX %s ON %s (%s)", index.name, index.table, index.columns));
       }
 
-      // the versions' watched state was already materialized from their files above
-      m_pDS2->exec(PrepareSQL("UPDATE videoversion SET idFile=%i, filePath='%s' WHERE idFile=%i",
-                              idPhysFile, file.vfsPath.c_str(), file.idFile));
+      // No DDL from here until the indices are dropped, so that MySQL commits the data as one unit
 
-      m_pDS2->exec(
-          PrepareSQL("UPDATE bookmark SET idFile=%i WHERE idFile=%i", idPhysFile, file.idFile));
-      // as for settings below: at most one unowned fallback set per physical file
-      m_pDS2->query(PrepareSQL(
-          "SELECT 1 FROM streamdetails WHERE idFile=%i AND idVersion IS NULL", idPhysFile));
-      const bool physHasStreamFallback{m_pDS2->num_rows() > 0};
-      m_pDS2->close();
-      if (physHasStreamFallback)
-        m_pDS2->exec(PrepareSQL(
-            "DELETE FROM streamdetails WHERE idFile=%i AND idVersion IS NULL", file.idFile));
-      m_pDS2->exec(PrepareSQL("UPDATE streamdetails SET idFile=%i WHERE idFile=%i", idPhysFile,
-                              file.idFile));
-      // the unique settings index does not constrain unowned rows (NULLs compare
-      // distinct); keep at most one unowned fallback row per physical file
-      m_pDS2->query(PrepareSQL(
-          "SELECT 1 FROM settings WHERE idFile=%i AND idVersion IS NULL", idPhysFile));
-      const bool physHasFallback{m_pDS2->num_rows() > 0};
-      m_pDS2->close();
-      if (physHasFallback)
-        m_pDS2->exec(PrepareSQL("DELETE FROM settings WHERE idFile=%i AND idVersion IS NULL",
-                                file.idFile));
-      m_pDS2->exec(
-          PrepareSQL("UPDATE settings SET idFile=%i WHERE idFile=%i", idPhysFile, file.idFile));
-      // stacktimes is unique on idFile; a container cannot receive a second row
-      m_pDS2->query(PrepareSQL("SELECT 1 FROM stacktimes WHERE idFile=%i", idPhysFile));
-      const bool physHasStackTimes{m_pDS2->num_rows() > 0};
-      m_pDS2->close();
-      if (physHasStackTimes)
-        m_pDS2->exec(PrepareSQL("DELETE FROM stacktimes WHERE idFile=%i", file.idFile));
-      else
-        m_pDS2->exec(PrepareSQL("UPDATE stacktimes SET idFile=%i WHERE idFile=%i", idPhysFile,
-                                file.idFile));
-      m_pDS2->exec(
-          PrepareSQL("UPDATE movie SET idFile=%i WHERE idFile=%i", idPhysFile, file.idFile));
-      m_pDS2->exec(
-          PrepareSQL("UPDATE episode SET idFile=%i WHERE idFile=%i", idPhysFile, file.idFile));
-      m_pDS2->exec(
-          PrepareSQL("UPDATE musicvideo SET idFile=%i WHERE idFile=%i", idPhysFile, file.idFile));
-      // content geometry is per file and is not carried to the container (no triggers run
-      // during the update, so the row would be left behind)
-      m_pDS2->exec(PrepareSQL("DELETE FROM contentgeometry WHERE idFile=%i", file.idFile));
+      m_pDS->exec("UPDATE videoversion SET filePath='' WHERE filePath IS NULL");
 
-      m_pDS2->exec(PrepareSQL("DELETE FROM files WHERE idFile=%i", file.idFile));
+      m_pDS->exec("UPDATE videoversion SET isDefault=1 "
+                  "WHERE isDefault IS NULL AND media_type IN ('episode','musicvideo')");
+      m_pDS->exec("UPDATE videoversion SET isDefault=1 "
+                  "WHERE isDefault IS NULL AND media_type='movie' AND EXISTS "
+                  "(SELECT 1 FROM movie WHERE movie.idMovie=videoversion.idMedia AND "
+                  "movie.idFile=videoversion.idFile)");
+      m_pDS->exec("UPDATE videoversion SET isDefault=0 WHERE isDefault IS NULL");
+      // safety net: a movie whose file id matched no version row would otherwise have no
+      // default version and disappear from the default view queries
+      m_pDS->exec(PrepareSQL(
+          "UPDATE videoversion SET isDefault=1 WHERE idVersion IN "
+          "(SELECT idVersion FROM (SELECT MIN(idVersion) AS idVersion FROM videoversion "
+          "WHERE media_type='movie' AND itemType=%i GROUP BY idMedia HAVING SUM(isDefault)=0) "
+          "AS sub)",
+          VideoAssetType_VERSION));
+      // the default version's file is the movie's file
+      m_pDS->exec("UPDATE movie SET idFile=(SELECT vv.idFile FROM videoversion vv WHERE "
+                  "vv.idMedia=movie.idMovie AND vv.media_type='movie' AND vv.isDefault=1 LIMIT 1) "
+                  "WHERE EXISTS (SELECT 1 FROM videoversion vv WHERE vv.idMedia=movie.idMovie "
+                  "AND vv.media_type='movie' AND vv.isDefault=1 AND vv.idFile<>movie.idFile)");
+
+      // Per-version watched state, materialized from the file so that versions sharing a
+      // physical file do not inherit each other's state through the file afterwards:
+      // for a version, NULL means unwatched, not unknown. A play count is worth keeping even
+      // where it cannot be attributed to one media item on the file, since that is the state
+      // every one of them displayed before. lastPlayed is carried over for the media item a
+      // file belongs to alone, and otherwise only alongside a play count: on a file holding
+      // several items it preserves no watched state of its own and would date all of them to
+      // the one that was played. The collapse below has not run yet, so a version row still
+      // points at its own vfs file and a count of one means the file belongs to it alone.
+      m_pDS->exec("UPDATE videoversion SET playCount="
+                  "(SELECT f.playCount FROM files f WHERE f.idFile=videoversion.idFile)");
+      m_pDS->exec("UPDATE videoversion SET lastPlayed="
+                  "(SELECT f.lastPlayed FROM files f WHERE f.idFile=videoversion.idFile) "
+                  "WHERE playCount IS NOT NULL OR idFile IN (SELECT idFile FROM (SELECT idFile "
+                  "FROM videoversion GROUP BY idFile HAVING COUNT(1)=1) AS single)");
+
+      // Version art becomes keyed by the version id: the file id stops identifying
+      // a version once several versions can share one physical file
+      m_pDS->exec("DELETE FROM art WHERE media_type='videoversion' AND media_id NOT IN "
+                  "(SELECT idFile FROM videoversion WHERE media_type='movie')");
+      m_pDS->exec("UPDATE art SET media_id="
+                  "(SELECT vv.idVersion FROM videoversion vv WHERE vv.idFile=art.media_id AND "
+                  "vv.media_type='movie' LIMIT 1) "
+                  "WHERE media_type='videoversion'");
+
+      // Collapse the vfs file rows of media items onto their physical containers: the vfs path of
+      // each media item moves to its version row and the file's watched state to the version
+      // columns, so one disc or archive is one file regardless of how many media items it holds.
+      // A removable disc keeps a files row per playlist.
+      // The collapse depends on live path handling (AddPath, SplitPath, GetDiscFile,
+      // CURL) against this file's minimal-dependency policy: deriving physical
+      // containers without the vfs machinery is not practical, and these mappings are
+      // stable by design
+      for (const auto& file : vfsFiles)
+      {
+        if (URIUtils::IsBlurayPath(file.vfsPath) &&
+            CURL(CURL(file.vfsPath).GetHostName()).IsProtocol("removable"))
+          continue;
+
+        const std::string physical{URIUtils::IsBlurayPath(file.vfsPath)
+                                       ? URIUtils::GetDiscFile(file.vfsPath)
+                                       : CURL(file.vfsPath).GetHostName()};
+        if (physical.empty())
+          continue;
+
+        std::string physPath;
+        std::string physName;
+        SplitPath(physical, physPath, physName);
+
+        const int idPhysPath{AddPath(physPath, URIUtils::GetParentPath(physPath))};
+        if (idPhysPath < 0)
+          continue;
+
+        int idPhysFile{-1};
+        m_pDS2->query(PrepareSQL("SELECT idFile FROM files WHERE strFileName='%s' AND idPath=%i",
+                                 physName.c_str(), idPhysPath));
+        if (!m_pDS2->eof())
+          idPhysFile = m_pDS2->fv(0).get_asInt();
+        m_pDS2->close();
+        if (idPhysFile < 0)
+        {
+          // the container keeps the file-level watched state for file-level listings
+          std::string insertSql{PrepareSQL(
+              "INSERT INTO files (idFile, idPath, strFileName, dateAdded, playCount, lastPlayed) "
+              "VALUES(NULL, %i, '%s', '%s', ",
+              idPhysPath, physName.c_str(), file.dateAdded.c_str())};
+          insertSql +=
+              file.playCount.empty() ? "NULL" : PrepareSQL("%i", std::atoi(file.playCount.c_str()));
+          insertSql += ", ";
+          insertSql +=
+              file.lastPlayed.empty() ? "NULL" : PrepareSQL("'%s'", file.lastPlayed.c_str());
+          insertSql += ")";
+          m_pDS2->exec(insertSql);
+          idPhysFile = static_cast<int>(m_pDS2->lastinsertid());
+        }
+        else if (!file.playCount.empty() || !file.lastPlayed.empty())
+        {
+          // several vfs rows can fold onto one container: any watched wins, latest play wins
+          std::string mergeSql{"UPDATE files SET "};
+          if (!file.playCount.empty())
+            mergeSql +=
+                PrepareSQL("playCount=CASE WHEN COALESCE(playCount, 0) < %i THEN %i ELSE "
+                           "playCount END",
+                           std::atoi(file.playCount.c_str()), std::atoi(file.playCount.c_str()));
+          if (!file.lastPlayed.empty())
+          {
+            if (!file.playCount.empty())
+              mergeSql += ", ";
+            mergeSql += PrepareSQL("lastPlayed=CASE WHEN COALESCE(lastPlayed, '') < '%s' THEN "
+                                   "'%s' ELSE lastPlayed END",
+                                   file.lastPlayed.c_str(), file.lastPlayed.c_str());
+          }
+          mergeSql += PrepareSQL(" WHERE idFile=%i", idPhysFile);
+          m_pDS2->exec(mergeSql);
+        }
+
+        // The vfs row's own state goes with the row: the step above gave its media items theirs,
+        // and on the container it would become the state the container is played with as itself
+        for (const char* table : {"settings", "bookmark", "streamdetails"})
+          m_pDS2->exec(PrepareSQL("DELETE FROM %s WHERE idFile=%i AND idVersion IS NULL", table,
+                                  file.idFile));
+
+        // the versions' watched state was already materialized from their files above
+        m_pDS2->exec(PrepareSQL("UPDATE videoversion SET idFile=%i, filePath='%s' WHERE idFile=%i",
+                                idPhysFile, file.vfsPath.c_str(), file.idFile));
+        for (const char* table : {"bookmark", "streamdetails", "settings"})
+          m_pDS2->exec(PrepareSQL("UPDATE %s SET idFile=%i WHERE idFile=%i", table, idPhysFile,
+                                  file.idFile));
+        // stacktimes is unique on idFile; a container cannot receive a second row
+        m_pDS2->query(PrepareSQL("SELECT 1 FROM stacktimes WHERE idFile=%i", idPhysFile));
+        const bool physHasStackTimes{m_pDS2->num_rows() > 0};
+        m_pDS2->close();
+        if (physHasStackTimes)
+          m_pDS2->exec(PrepareSQL("DELETE FROM stacktimes WHERE idFile=%i", file.idFile));
+        else
+          m_pDS2->exec(PrepareSQL("UPDATE stacktimes SET idFile=%i WHERE idFile=%i", idPhysFile,
+                                  file.idFile));
+        for (const char* table : {"movie", "episode", "musicvideo"})
+          m_pDS2->exec(PrepareSQL("UPDATE %s SET idFile=%i WHERE idFile=%i", table, idPhysFile,
+                                  file.idFile));
+        // content geometry is per file and is not carried to the container (no triggers run
+        // during the update, so the row would be left behind)
+        m_pDS2->exec(PrepareSQL("DELETE FROM contentgeometry WHERE idFile=%i", file.idFile));
+
+        m_pDS2->exec(PrepareSQL("DELETE FROM files WHERE idFile=%i", file.idFile));
+      }
+
+      // Each list is read once: the base path columns have no index here, and compared row by
+      // row they took most of the step on a large library
+      if (!vfsFiles.empty())
+        m_pDS->exec("DELETE FROM path WHERE (strPath LIKE 'bluray://%' OR strPath LIKE 'rar://%' "
+                    "OR strPath LIKE 'zip://%' OR strPath LIKE 'apk://%' OR "
+                    "strPath LIKE 'archive://%') "
+                    "AND (strContent IS NULL OR strContent = '') "
+                    "AND (strSettings IS NULL OR strSettings = '') "
+                    "AND idPath NOT IN (SELECT idPath FROM files WHERE idPath IS NOT NULL) "
+                    "AND idPath NOT IN "
+                    "(SELECT idPath FROM tvshowlinkpath WHERE idPath IS NOT NULL) "
+                    "AND idPath NOT IN (SELECT c23 FROM movie WHERE c23 IS NOT NULL) "
+                    "AND idPath NOT IN (SELECT c19 FROM episode WHERE c19 IS NOT NULL) "
+                    "AND idPath NOT IN (SELECT c14 FROM musicvideo WHERE c14 IS NOT NULL)");
+
+      // Remove duplicate resume points, keeping the newest. Storing a resume point replaces the
+      // one before it, so a second one was added by something that missed the first, and the
+      // newer one is where playback last stopped.
+      m_pDS->exec(
+          PrepareSQL("DELETE FROM bookmark WHERE type=%i AND idBookmark NOT IN "
+                     "(SELECT idBookmark FROM (SELECT MAX(idBookmark) AS idBookmark FROM bookmark "
+                     "WHERE type=%i GROUP BY idFile, idVersion) AS sub)",
+                     CBookmark_RESUME, CBookmark_RESUME));
+
+      if (!vfsFiles.empty())
+      {
+        for (const auto& index : collapseIndices)
+          m_pDS->dropIndex(index.table, index.name);
+      }
+      m_pDS->dropIndex("videoversion", "ix_migration_vvfile");
+      m_pDS->dropIndex("videoversion", "ix_migration_vvmedia");
     }
-
-    if (!vfsFiles.empty())
-      m_pDS->exec("DELETE FROM path WHERE (strPath LIKE 'bluray://%' OR strPath LIKE 'rar://%' "
-                  "OR strPath LIKE 'zip://%' OR strPath LIKE 'apk://%' OR "
-                  "strPath LIKE 'archive://%') "
-                  "AND idPath NOT IN (SELECT idPath FROM files) "
-                  "AND (strContent IS NULL OR strContent = '') "
-                  "AND (strSettings IS NULL OR strSettings = '') "
-                  "AND NOT EXISTS (SELECT 1 FROM tvshowlinkpath t WHERE t.idPath = path.idPath) "
-                  "AND NOT EXISTS (SELECT 1 FROM movie WHERE movie.c23 = path.idPath) "
-                  "AND NOT EXISTS (SELECT 1 FROM episode WHERE episode.c19 = path.idPath) "
-                  "AND NOT EXISTS (SELECT 1 FROM musicvideo WHERE musicvideo.c14 = path.idPath)");
-
-    // Unowned state from a collapsed playlist cannot be attributed to a library version.
-    m_pDS->exec(PrepareSQL(
-        "DELETE FROM bookmark WHERE idVersion IS NULL AND type=%i "
-        "AND idFile IN (SELECT idFile FROM videoversion)",
-        CBookmark_RESUME));
-    m_pDS->exec("DELETE FROM streamdetails WHERE idVersion IS NULL "
-                "AND idFile IN (SELECT idFile FROM videoversion)");
-
-    // Remove duplicate resume points: updates that stamped the unowned fallback row of a
-    // file after the version had already received its own copy, and unowned rows folded
-    // together by the collapse
-    m_pDS->exec(PrepareSQL(
-        "DELETE FROM bookmark WHERE type=%i AND idBookmark NOT IN "
-        "(SELECT idBookmark FROM (SELECT MIN(idBookmark) AS idBookmark FROM bookmark "
-        "WHERE type=%i GROUP BY idFile, idVersion) AS sub)",
-        CBookmark_RESUME, CBookmark_RESUME));
   }
 }
 
