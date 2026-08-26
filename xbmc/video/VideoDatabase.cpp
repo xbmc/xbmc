@@ -3906,16 +3906,14 @@ int CVideoDatabase::SetFileForEpisode(const std::string& fileAndPath,
   if (newIdFile < 0)
     return -1;
 
-  if (newIdFile == oldIdFile && !IsVfsMediaPath(fileAndPath))
-    return newIdFile; // Nothing to do, and the file must not be deleted below
-
   try
   {
     const std::string filePath{GetVersionFilePath(fileAndPath)};
 
     if (newIdFile == oldIdFile)
     {
-      // same physical container: only the episode's vfs path changes
+      // same physical container: only the episode's vfs path changes, cleared when
+      // reverting to the container base
       m_pDS->exec(PrepareSQL("UPDATE videoversion SET filePath='%s' WHERE idFile=%i AND "
                              "media_type='%s' AND idMedia=%i",
                              filePath.c_str(), oldIdFile, NameOf(MEDIA::TYPE::EPISODE).c_str(),
@@ -3986,12 +3984,18 @@ int CVideoDatabase::SetFileForMovie(const std::string& fileAndPath,
   if (newIdFile < 0)
     return -1;
 
-  if (newIdFile == oldIdFile && !IsVfsMediaPath(fileAndPath))
-    return newIdFile; // Nothing to do
-
   try
   {
     const std::string filePath{GetVersionFilePath(fileAndPath)};
+
+    if (newIdFile == oldIdFile && filePath.empty())
+    {
+      // reverting to the container base: clear the default version's vfs path
+      m_pDS->exec(PrepareSQL("UPDATE videoversion SET filePath='' WHERE idFile=%i AND "
+                             "media_type='movie' AND idMedia=%i AND isDefault=1",
+                             oldIdFile, idMovie));
+      return newIdFile;
+    }
 
     // The file played may already be a version of the movie in its own right
     // eg. selecting a known version playlist through the bluray menu
@@ -15740,8 +15744,13 @@ CVideoDatabase::PlaylistRevertResult CVideoDatabase::RevertPlaylistsToDisc(
                  it.playlist);
       return fail(PlaylistRevertResult::FAILED);
     }
+    // A playlist stored on the disc's own file keeps that file, which the disc's other playlists
+    // share: the playlist is then still in use where a version still has its path
     if (CVideoInfoTag oldFile;
-        it.mediaType == VideoDbContentType::MOVIES && GetFileInfo("", oldFile, it.idFile))
+        it.mediaType == VideoDbContentType::MOVIES &&
+        (newIdFile == it.idFile
+             ? GetVideoVersionIdByPath(URIUtils::GetBlurayPlaylistPath(disc, it.playlist)) >= 0
+             : GetFileInfo("", oldFile, it.idFile)))
     {
       CLog::LogF(LOGERROR, "File {} is still in use after moving {} {} to file {}", it.idFile,
                  mediaType, it.idMedia, newIdFile);
