@@ -452,7 +452,8 @@ public:
   int SetFileForMedia(const std::string& fileAndPath,
                       VideoDbContentType type,
                       int mediaId,
-                      const FileRecord& oldFile);
+                      const FileRecord& oldFile,
+                      int idVersion = -1);
 
   int SetDetailsForMusicVideo(CVideoInfoTag& details,
                               const KODI::ART::Artwork& artwork,
@@ -1445,6 +1446,7 @@ public:
     CVideoInfoTag details; //!< as it is now
     int oldIdFile{-1};
     int playlist{-1};
+    int idVersion{-1}; //!< the version moved off the playlist
   };
 
   enum class PlaylistRevertResult
@@ -1738,7 +1740,11 @@ protected:
                         int idEpisode,
                         int oldIdFile,
                         int newIdFile);
-  int SetFileForMovie(const std::string& fileAndPath, int idMovie, int oldIdFile, int newIdFile);
+  int SetFileForMovie(const std::string& fileAndPath,
+                      int idMovie,
+                      int oldIdFile,
+                      int newIdFile,
+                      int idVersion = -1);
   int SetFileForUnknown(const std::string& fileAndPath, int oldIdFile, int newIdFile);
 
 private:
@@ -1809,9 +1815,9 @@ private:
 
   /*! \brief Create a videoversion row linking a media item and a file.
    The only version on a file, played as the file itself, takes the state the file
-   had of its own: its bookmarks, stream details, settings and watched state. An
-   archive member's own files row, from play before it entered the library, is folded
-   into the new version. Callers derive filePath from the
+   had of its own: its bookmarks, stream details, settings and watched state. A disc
+   playlist's or archive member's own files row, from play before it entered the
+   library, is folded into the new version. Callers derive filePath from the
    media item's playable path (m_strFileNameAndPath / dynpath), which must hold the
    vfs path (playlist, archive member) for media within a physical container.
    \return the new version id
@@ -1828,6 +1834,20 @@ private:
    disc or of an archive member in the library, the path itself otherwise
    */
   std::string GetStoragePath(const std::string& fileNameAndPath) const;
+
+  /*! \brief The files row an item stored on the file \p idItemFile keeps its state on when played
+   by \p fileAndPath: a vfs path no version has keeps a row of its own, unless it is within that
+   file, as a playlist of a disc stored as its image is.
+   \param idItemFile the item's file, -1 to take the file of \p idVersion
+   \param add whether a missing row is added
+   */
+  int GetPlayedFileId(const std::string& fileAndPath, int idVersion, int idItemFile, bool add);
+
+  /*! \brief The version \p idVersion on file \p idFile takes the vfs path \p filePath, whose own
+   files row, from play before any version had the path, goes: what the version has none of of its
+   resume point, bookmarks, stream details, settings and watched state becomes its own.
+   */
+  void AdoptPathState(const std::string& filePath, int idFile, int idVersion);
 
   /*! \brief Hand the resume point and settings of a file's only version back to the file,
    for the version that replaces it to adopt.

@@ -227,3 +227,34 @@ TEST_F(TestVideoInfoScannerExtrasOfMovies, ARefreshAddsTheExtrasOfAnUnchangedFol
   EXPECT_EQ(extra.m_idMedia, idMovie);
   EXPECT_EQ(m_db.GetVideoVersionInfo(elsewhereExtra).m_assetTypeId, -1);
 }
+
+// An extra a better copy is found for on another disc of the movie moves there alone, with the
+// streams read from the copy: the movie, on the extra's first disc, stays where it is
+TEST_F(TestVideoInfoScannerExtrasOfMovies, AnExtraMovedToItsBetterCopyLeavesTheMovieOnItsDisc)
+{
+  const std::string hd{URIUtils::AddFileToFolder(m_root, "Film", "Film.iso")};
+  const std::string uhd{URIUtils::AddFileToFolder(m_root, "Film", "Film 4K.iso")};
+  const std::string movie{URIUtils::GetBlurayPlaylistPath(hd, 800)};
+  const std::string extra{URIUtils::GetBlurayPlaylistPath(hd, 805)};
+  const int idMovie{AddMovie(movie)};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_GT(AddAsset(idMovie, extra, VideoAssetType::EXTRA), 0);
+  CFileItemList extras;
+  m_db.GetVideoVersions(VideoDbContentType::MOVIES, idMovie, extras, VideoAssetType::EXTRA);
+  ASSERT_EQ(1, extras.Size());
+  CFileItem better{URIUtils::GetBlurayPlaylistPath(uhd, 805), false};
+  auto* video{new CStreamDetailVideo()};
+  video->m_iHeight = 2160;
+  better.GetVideoInfoTag()->m_streamDetails.AddStream(video);
+
+  ASSERT_TRUE(
+      KODI::VIDEO::MoveExtraToItsBetterCopy(m_db, idMovie, better, *extras[0]->GetVideoInfoTag()));
+
+  EXPECT_EQ(idMovie, m_db.GetMovieId(movie));
+  EXPECT_FALSE(m_db.GetVideoVersionInfo(extra).IsAsset());
+  CFileItemList moved;
+  m_db.GetVideoVersions(VideoDbContentType::MOVIES, idMovie, moved, VideoAssetType::EXTRA);
+  ASSERT_EQ(1, moved.Size());
+  EXPECT_EQ(better.GetDynPath(), moved[0]->GetDynPath());
+  EXPECT_EQ(2160, moved[0]->GetVideoInfoTag()->m_streamDetails.GetVideoHeight());
+}

@@ -17,11 +17,14 @@
 #include "filesystem/SpecialProtocol.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
+#include "interfaces/AnnouncementEvents.h"
 #include "interfaces/AnnouncementManager.h"
+#include "interfaces/IAnnouncer.h"
 #include "platform/Filesystem.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
 #include "test/TestUtils.h"
+#include "threads/Event.h"
 #include "utils/Artwork.h"
 #include "utils/ItemProperties.h"
 #include "utils/SaveFileStateJob.h"
@@ -34,11 +37,14 @@
 #include "video/dialogs/GUIDialogVideoManagerExtras.h"
 
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <fstream>
 #include <memory>
 #include <set>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -701,6 +707,41 @@ public:
 
   ~DiscTestGUI() override { m_pWindowManager.reset(); }
 };
+
+//! Counts the library updates announced for one item
+class ItemUpdateCounter : public ANNOUNCEMENT::IAnnouncer
+{
+public:
+  ItemUpdateCounter(MEDIA::TYPE type, int id) : m_type(type), m_id(id) {}
+
+  void OnVideoLibraryEvent(const ANNOUNCEMENT::VideoLibraryEvent& event) override
+  {
+    const auto* update{std::get_if<ANNOUNCEMENT::EVENT::LIBRARY::Update>(&event)};
+    if (update && update->type == m_type && update->id == m_id)
+      ++m_updates;
+  }
+
+  void OnOtherEvent(const ANNOUNCEMENT::OtherEvent& event) override
+  {
+    if (event.message == MARKER)
+      m_marked.Set();
+  }
+
+  //! The updates announced since the last call, once all announced before this call are delivered
+  int Updates(ANNOUNCEMENT::CAnnouncementManager& announcements)
+  {
+    announcements.Announce(ANNOUNCEMENT::OtherEvent{.sender = "test", .message = MARKER});
+    EXPECT_TRUE(m_marked.Wait(std::chrono::seconds(10)));
+    return m_updates.exchange(0);
+  }
+
+private:
+  static constexpr const char* MARKER{"UpdatesCounted"};
+  const MEDIA::TYPE m_type;
+  const int m_id;
+  std::atomic<int> m_updates{0};
+  CEvent m_marked;
+};
 } // namespace
 
 //! A disc in a library scanned before playlists were picked at scan time, stored as the disc
@@ -890,6 +931,33 @@ TEST_F(TestDiscMainTitleSave, AnEpisodeMovesToItsPlaylistLeavingTheOtherOnTheIma
   EXPECT_EQ(664.0, first.GetVideoInfoTag()->GetResumePoint().timeInSeconds);
   const CFileItem second{Listed(VideoDbContentType::EPISODES, idEpisodes[1])};
   EXPECT_EQ(m_image, second.GetVideoInfoTag()->m_strFileNameAndPath);
+}
+
+TEST_F(TestDiscMainTitleSave, AMovieMovedWithinItsImageIsAnnouncedOnceMore)
+{
+  // The image and its playlists are one file, which the move keeps. Widgets reload on the
+  // announcement, so one has to follow the move, as the others are made before it.
+  ASSERT_GT(AddMovie(), 0);
+  const auto announcements{CServiceBroker::GetAnnouncementManager()};
+  ItemUpdateCounter counter{MEDIA::TYPE::MOVIE, m_idMovie};
+  announcements->AddAnnouncer(&counter, ANNOUNCEMENT::VideoLibrary | ANNOUNCEMENT::Other);
+  announcements->Start();
+
+  PlayMainTitle(VideoDbContentType::MOVIES, m_idMovie);
+  const int moving{counter.Updates(*announcements)};
+
+  // Stopped again on the playlist it is now listed with, which moves nothing
+  CFileItem item{Listed(VideoDbContentType::MOVIES, m_idMovie)};
+  ASSERT_EQ(Playlist(), item.GetDynPath());
+  CBookmark bookmark;
+  bookmark.timeInSeconds = 900.0;
+  bookmark.totalTimeInSeconds = 7461.0;
+  bookmark.player = "VideoPlayer";
+  CSaveFileState::DoWork(item, bookmark, false);
+  const int staying{counter.Updates(*announcements)};
+
+  announcements->RemoveAnnouncer(&counter);
+  EXPECT_EQ(staying + 1, moving);
 }
 
 // A bookmark added while the main title plays is written to the movie's version, which the

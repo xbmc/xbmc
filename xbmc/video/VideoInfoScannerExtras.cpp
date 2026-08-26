@@ -625,6 +625,45 @@ const CFileItem* FindExtraOnAnotherDisc(const CFileItemList& existing, const CFi
   return same != existing.end() ? same->get() : nullptr;
 }
 
+bool MoveExtraToItsBetterCopy(CVideoDatabase& db,
+                              int dbId,
+                              const CFileItem& extra,
+                              const CVideoInfoTag& other)
+{
+  const std::string& path{extra.GetDynPath()};
+  // The extra moves, not whichever of the movie's items shares its disc
+  const int idVersion{other.GetAssetInfo().GetVersionId()};
+
+  db.BeginTransaction();
+
+  // Deleting the old file deletes its bookmarks, so they are carried over
+  VECBOOKMARKS bookmarks;
+  db.GetBookMarksForFile(other.m_strFileNameAndPath, bookmarks);
+  db.GetBookMarksForFile(other.m_strFileNameAndPath, bookmarks, CBookmark::RESUME, true);
+  const int idFile{
+      db.SetFileForMedia(path, VideoDbContentType::MOVIES, dbId,
+                         CVideoDatabase::FileRecord{.m_idFile = other.m_iFileId,
+                                                    .m_playCount = other.GetPlayCount(),
+                                                    .m_lastPlayed = other.m_lastPlayed,
+                                                    .m_dateAdded = other.m_dateAdded},
+                         idVersion)};
+  if (idFile > 0 &&
+      db.SetStreamDetailsForFileId(extra.GetVideoInfoTag()->m_streamDetails, idFile, idVersion) &&
+      std::ranges::all_of(bookmarks, [&db, &path](const CBookmark& bookmark)
+                          { return db.AddBookMarkToFile(path, bookmark, bookmark.type); }))
+  {
+    db.CommitTransaction();
+    CLog::LogF(LOGDEBUG, "Extra '{}' moved to its better copy on this disc ({})",
+               other.GetAssetInfo().GetTitle(), CURL::GetRedacted(path));
+    return true;
+  }
+
+  db.RollbackTransaction();
+  CLog::LogF(LOGERROR, "Failed to move extra '{}' to its better copy ({})",
+             other.GetAssetInfo().GetTitle(), CURL::GetRedacted(path));
+  return false;
+}
+
 bool CVideoInfoScannerExtras::AddDiscExtras(const std::string& disc, int dbId)
 {
   // Only a disc's project names its extras
@@ -678,36 +717,7 @@ bool CVideoInfoScannerExtras::AddDiscExtras(const std::string& disc, int dbId)
         continue;
       }
 
-      m_database.BeginTransaction();
-
-      // Deleting the old file deletes its bookmarks, so they are carried over
-      VECBOOKMARKS bookmarks;
-      m_database.GetBookMarksForFile(other.m_strFileNameAndPath, bookmarks);
-      m_database.GetBookMarksForFile(other.m_strFileNameAndPath, bookmarks, CBookmark::RESUME,
-                                     true);
-      const int idFile{
-          m_database.SetFileForMedia(path, VideoDbContentType::MOVIES, dbId,
-                                     CVideoDatabase::FileRecord{.m_idFile = other.m_iFileId,
-                                                                .m_playCount = other.GetPlayCount(),
-                                                                .m_lastPlayed = other.m_lastPlayed,
-                                                                .m_dateAdded = other.m_dateAdded})};
-      if (idFile > 0 &&
-          m_database.SetStreamDetailsForFileId(extra->GetVideoInfoTag()->m_streamDetails, idFile) &&
-          std::ranges::all_of(bookmarks,
-                              [this, &path](const CBookmark& bookmark) {
-                                return m_database.AddBookMarkToFile(path, bookmark, bookmark.type);
-                              }))
-      {
-        m_database.CommitTransaction();
-        CLog::LogF(LOGDEBUG, "Extra '{}' moved to its better copy on this disc ({})",
-                   other.GetAssetInfo().GetTitle(), CURL::GetRedacted(path));
-      }
-      else
-      {
-        m_database.RollbackTransaction();
-        CLog::LogF(LOGERROR, "Failed to move extra '{}' to its better copy ({})",
-                   other.GetAssetInfo().GetTitle(), CURL::GetRedacted(path));
-      }
+      MoveExtraToItsBetterCopy(m_database, dbId, *extra, other);
       continue;
     }
 

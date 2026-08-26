@@ -281,14 +281,16 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
         else if (const auto move{videodatabase.MoveFileOfPlayedItem(item, progressTrackingFile)})
         {
           item.GetVideoInfoTag()->m_iFileId = move->idFile;
+          // The listing is updated even when the file did not change: a playlist within one disc
+          // is a new path of the same file
+          updateListing = true;
+          mediaType = move->mediaType;
+          idMedia = move->idMedia;
           if (move->replacedIdFile > 0)
           {
             CLog::LogF(LOGDEBUG, "{} {} now uses file {} ({}) instead of file {}", move->mediaType,
                        move->idMedia, move->idFile, redactPath, move->replacedIdFile);
             replacedFileId = move->replacedIdFile;
-            mediaType = move->mediaType;
-            idMedia = move->idMedia;
-            updateListing = true;
           }
         }
 
@@ -312,8 +314,8 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
                               GUI_MSG_UPDATE_ITEM, updateFlags, msgItem);
           CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(message);
 
-          // Widgets reload on the announcement, which must follow the file change
-          if (replacedFileId > 0)
+          // Widgets reload on the announcement, which must follow the move
+          if (idMedia > 0)
             CVideoDatabase::AnnounceUpdate(mediaType, idMedia);
         }
 

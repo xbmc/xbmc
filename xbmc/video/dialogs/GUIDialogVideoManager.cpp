@@ -553,11 +553,12 @@ bool CGUIDialogVideoManager::ChoosePlaylist(const std::shared_ptr<CFileItem>& it
   const CFileItem& owner{item->GetVideoInfoTag()->GetMediaType() == KODI::MEDIA::TYPE::VIDEO_VERSION
                              ? *m_videoAsset
                              : *item};
+  // Versions on one disc share its file, so the version tells whether the playlist is this one's
   const VideoAssetInfo existing{m_database.GetVideoVersionInfo(chosen.GetDynPath())};
-  if (existing.m_idFile >= 0 && existing.m_mediaType == KODI::MEDIA::TYPE::MOVIE &&
+  if (existing.m_idVersion >= 0 && existing.m_mediaType == KODI::MEDIA::TYPE::MOVIE &&
       existing.m_idMedia == owner.GetVideoInfoTag()->m_iDbId &&
       (replaceExistingFile == ReplaceExistingFile::NO ||
-       existing.m_idFile != item->GetVideoInfoTag()->m_iFileId))
+       existing.m_idVersion != item->GetVideoInfoTag()->GetAssetInfo().GetVersionId()))
   {
     CGUIDialogOK::ShowAndGetInput(
         CVariant{257}, CVariant{GetVideoAssetType() == VideoAssetType::EXTRA ? 40055 : 40047});
@@ -598,6 +599,10 @@ bool CGUIDialogVideoManager::ChoosePlaylist(const std::shared_ptr<CFileItem>& it
       videoDbSuccess = idFile > 0;
       if (videoDbSuccess)
       {
+        // The resume point belongs to the playlist replaced
+        if (const int idVersion{original.GetVideoInfoTag()->GetAssetInfo().GetVersionId()};
+            idVersion >= 0)
+          m_database.ClearBookMarksOfFile(idFile, CBookmark::RESUME, idVersion);
         // A version keeps its id (m_iDbId of a version item) when its file is replaced
         CVideoInfoTag* tag{item->GetVideoInfoTag()};
         const int oldFileId{tag->m_iFileId};
