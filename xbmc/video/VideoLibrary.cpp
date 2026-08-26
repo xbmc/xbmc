@@ -127,10 +127,13 @@ void GetEpisodesByFile(const std::string& strFilenameAndPath, std::vector<CVideo
   WithDatabase([&](CVideoDatabase& db) { db.GetEpisodesByFile(strFilenameAndPath, episodes); });
 }
 
-bool GetFileInfo(const std::string& strFilenameAndPath, CVideoInfoTag& details, int idFile)
+bool GetFileInfo(const std::string& strFilenameAndPath,
+                 CVideoInfoTag& details,
+                 int idFile,
+                 int idVersion)
 {
   return WithDatabase([&](CVideoDatabase& db)
-                      { return db.GetFileInfo(strFilenameAndPath, details, idFile); });
+                      { return db.GetFileInfo(strFilenameAndPath, details, idFile, idVersion); });
 }
 
 void GetFilePathById(int idMovie, std::string& filePath, VideoDbContentType iType)

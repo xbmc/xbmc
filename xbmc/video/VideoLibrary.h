@@ -96,7 +96,11 @@ void GetEpisodesByBlurayPath(const std::string& path, std::vector<CVideoInfoTag>
 
 void GetEpisodesByFile(const std::string& strFilenameAndPath, std::vector<CVideoInfoTag>& episodes);
 
-bool GetFileInfo(const std::string& strFilenameAndPath, CVideoInfoTag& details, int idFile);
+//! Given idVersion, the version's own state and the path it plays, as CVideoDatabase reads them
+bool GetFileInfo(const std::string& strFilenameAndPath,
+                 CVideoInfoTag& details,
+                 int idFile,
+                 int idVersion = -1);
 
 void GetFilePathById(int idMovie, std::string& filePath, VideoDbContentType iType);
 

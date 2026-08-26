@@ -21,6 +21,7 @@
 #include "settings/MediaSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "test/TestLibrary.h"
 #include "test/TestUtils.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
@@ -32,7 +33,6 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -995,11 +995,9 @@ protected:
   void TearDown() override
   {
     CVideoDatabase db;
-    if (!m_storedFiles.empty() && db.Open())
-    {
-      for (const int idFile : m_storedFiles)
-        db.DeleteFile(idFile);
-    }
+    if (m_idMovie > 0 && db.Open())
+      db.DeleteMovie(m_idMovie, DeleteMovieCascadeAction::ALL_ASSETS,
+                     DeleteMovieHashAction::HASH_DELETE);
     XFILE::CDirectory::RemoveRecursive(m_root);
   }
 
@@ -1012,14 +1010,12 @@ protected:
     {
       EXPECT_TRUE(CServiceBroker::GetDatabaseManager().Initialize());
     }
-    CVideoInfoTag tag;
-    tag.GetAssetInfo().SetType(VideoAssetType::EXTRA);
     CVideoDatabase db;
     EXPECT_TRUE(db.Open());
-    tag.m_iFileId = db.AddFile(stored);
-    EXPECT_GT(tag.m_iFileId, 0);
-    m_storedFiles.insert(tag.m_iFileId);
-    return tag;
+    if (m_idMovie <= 0)
+      m_idMovie = KODI::TEST::AddMovie(db, URIUtils::AddFileToFolder(m_folder, "M3GAN.mkv"));
+    EXPECT_GT(m_idMovie, 0);
+    return KODI::TEST::AddExtra(db, m_idMovie, stored);
   }
 
   //! A folder in the movie's
@@ -1049,8 +1045,8 @@ protected:
   const std::string m_root{URIUtils::AddFileToFolder(
       CSpecialProtocol::TranslatePath("special://temp/"), "TestVersionSubtitles")};
   const std::string m_folder{URIUtils::AddFileToFolder(m_root, "M3GAN")};
-  //! The files of the extras stored in the library
-  std::set<int> m_storedFiles;
+  //! The movie the extras stored in the library are of
+  int m_idMovie{-1};
 };
 
 // The version of a folder rip has the subtitles named after the folder holding BDMV, and those

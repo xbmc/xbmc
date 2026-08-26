@@ -15,7 +15,9 @@
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "video/VideoDatabase.h"
+#include "video/VideoDbContentType.h"
 #include "video/VideoInfoTag.h"
+#include "video/VideoManagerTypes.h"
 
 #include <string>
 #include <vector>
@@ -51,6 +53,26 @@ inline int AddMovie(CVideoDatabase& db,
   if (!set.empty())
     tag.SetSet(set);
   return db.SetDetailsForMovie(tag, ART::Artwork{});
+}
+
+/*!
+ * \brief Adds \p fileAndPath to the movie \p idMovie as an extra named after its file, as a scan
+ * adds one, unless it already is one: one of a disc's playlists, a whole disc, or a video file.
+ * \return the extra's info as the library gives it, as one of the movie's extras
+ */
+inline CVideoInfoTag AddExtra(CVideoDatabase& db, int idMovie, const std::string& fileAndPath)
+{
+  if (!db.GetVideoVersionInfo(fileAndPath).IsAsset(VideoAssetType::EXTRA))
+  {
+    CFileItem extra{fileAndPath, false};
+    const int idType{db.AddVideoVersionType(URIUtils::GetFileName(fileAndPath),
+                                            VideoAssetTypeOwner::AUTO, VideoAssetType::EXTRA)};
+    EXPECT_TRUE(db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, idType, VideoAssetType::EXTRA,
+                                 extra));
+  }
+  CVideoInfoTag tag;
+  EXPECT_TRUE(db.LoadVideoInfo(fileAndPath, tag));
+  return tag;
 }
 
 //! \return the id of the show in \p folders, the first its own, with whatever else \p details holds

@@ -315,7 +315,10 @@ public:
   bool GetEpisodeInfo(const std::string& strFilenameAndPath, CVideoInfoTag& details, int idEpisode = -1, int getDetails = VideoDbDetailsAll);
   bool GetMusicVideoInfo(const std::string& strFilenameAndPath, CVideoInfoTag& details, int idMVideo = -1, int getDetails = VideoDbDetailsAll);
   bool GetSetInfo(int idSet, CVideoInfoTag& details, CFileItem* item = nullptr);
-  bool GetFileInfo(const std::string& strFilenameAndPath, CVideoInfoTag& details, int idFile = -1);
+  bool GetFileInfo(const std::string& strFilenameAndPath,
+                   CVideoInfoTag& details,
+                   int idFile = -1,
+                   int idVersion = -1);
 
   // Asked by path, these answer NotFound for a path they cannot resolve to an id, even when it
   // is that lookup which failed.
@@ -356,10 +359,13 @@ public:
 
   GetResult TryGetSetInfo(int idSet, CVideoInfoTag& details, CFileItem* item = nullptr);
 
-  //! The path is ignored when idFile is given. Adds to details rather than replacing them.
+  //! The path is ignored when idFile is given. Adds to details rather than replacing them. Given
+  //! idVersion, the version's own watched state and resume point are read instead of the file's,
+  //! and the path it plays within the file (a disc playlist, an archive member) where it has one.
   GetResult TryGetFileInfo(const std::string& strFilenameAndPath,
                            CVideoInfoTag& details,
-                           int idFile = -1);
+                           int idFile = -1,
+                           int idVersion = -1);
 
   int GetPathId(const std::string& strPath);
 
