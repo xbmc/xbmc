@@ -840,6 +840,21 @@ std::string GetVersionFilePath(const std::string& fileNameAndPath)
 {
   return IsVfsMediaPath(fileNameAndPath) ? fileNameAndPath : "";
 }
+
+//! Removes a file a library removal leaves unused, as DeleteFile() does, unless it has state of its
+//! own that the Files view shows: a play count, a resume point or bookmarks, settings. It stays, as
+//! a file that never was in the library does.
+bool DeleteUnusedFile(CVideoDatabase& db, int idFile)
+{
+  if (db.GetSingleValueInt(
+          db.PrepareSQL("SELECT (SELECT COUNT(1) FROM files WHERE idFile=%i AND "
+                        "(playCount IS NOT NULL OR lastPlayed IS NOT NULL)) + "
+                        "(SELECT COUNT(1) FROM bookmark WHERE idFile=%i AND idVersion IS NULL) + "
+                        "(SELECT COUNT(1) FROM settings WHERE idFile=%i AND idVersion IS NULL)",
+                        idFile, idFile, idFile)) > 0)
+    return true;
+  return db.DeleteFile(idFile);
+}
 } // namespace
 
 int CVideoDatabase::AddOrUpdateFile(const std::string& fileAndPath,
@@ -4213,23 +4228,55 @@ int CVideoDatabase::SetFileForUnknown(const std::string& fileAndPath, int oldIdF
 
 bool CVideoDatabase::DeleteFile(int idFile)
 {
+  if (idFile < 0)
+    return false;
+
   try
   {
-    // First check no other references to file (eg. other episodes)
+    // First check no other references to file (eg. other episodes, other versions of a movie
+    // or another media item sharing the physical container)
     std::string sql{PrepareSQL("SELECT idFile FROM movie WHERE idFile = %i "
                                "UNION SELECT idFile FROM episode WHERE idFile = %i "
+                               "UNION SELECT idFile FROM musicvideo WHERE idFile = %i "
                                "UNION SELECT idFile FROM videoversion WHERE idFile = %i",
-                               idFile, idFile, idFile)};
+                               idFile, idFile, idFile, idFile)};
     m_pDS->query(sql);
     const bool referenced{!m_pDS->eof()};
     m_pDS->close();
     if (!referenced)
     {
+      const int idPath{GetDbId(PrepareSQL("SELECT idPath FROM files WHERE idFile = %i", idFile))};
+
       // Associated bookmarks and streamdetails deleted by delete trigger
       sql = PrepareSQL("DELETE FROM files WHERE idFile = %i", idFile);
       m_pDS->exec(sql);
       // not LogF: winbase.h rewrites DeleteFile to DeleteFileW, and so the name it would print
       CLog::Log(LOGDEBUG, "CVideoDatabase::DeleteFile: Removed file id {}", idFile);
+
+      // The folder a container was found in - a disc's BDMV directory above all - is of no
+      // use once the last file in it is gone, and the cleaner only reaches such a row when
+      // its parent has gone too. A path describing a source, holding a scan hash, or named
+      // by another row is left alone; the same conditions the cleaner applies.
+      if (idPath >= 0)
+      {
+        sql = StringUtils::Format(
+            "DELETE FROM path WHERE idPath = {0} "
+            "AND (strContent IS NULL OR strContent = '') "
+            "AND (strSettings IS NULL OR strSettings = '') "
+            "AND (strHash IS NULL OR strHash = '') "
+            "AND (exclude IS NULL OR exclude != 1) "
+            "AND NOT EXISTS (SELECT 1 FROM files WHERE idPath = {0}) "
+            // the derived table keeps MySQL from rejecting the self reference (#5007)
+            "AND NOT EXISTS (SELECT 1 FROM (SELECT idParentPath FROM path) AS child "
+            "WHERE child.idParentPath = {0}) "
+            "AND NOT EXISTS (SELECT 1 FROM tvshowlinkpath WHERE idPath = {0}) "
+            "AND NOT EXISTS (SELECT 1 FROM movie WHERE c{1:02} = {0}) "
+            "AND NOT EXISTS (SELECT 1 FROM episode WHERE c{2:02} = {0}) "
+            "AND NOT EXISTS (SELECT 1 FROM musicvideo WHERE c{3:02} = {0})",
+            idPath, VIDEODB_ID_PARENTPATHID, VIDEODB_ID_EPISODE_PARENTPATHID,
+            VIDEODB_ID_MUSICVIDEO_PARENTPATHID);
+        m_pDS->exec(sql);
+      }
     }
     else
       CLog::Log(LOGDEBUG, "CVideoDatabase::DeleteFile: File id {} is still referenced - kept",
@@ -5420,7 +5467,8 @@ void CVideoDatabase::DeleteBookMarkForEpisode(int idEpisode)
 //********************************************************************************************************************************
 bool CVideoDatabase::DeleteMovie(int idMovie,
                                  DeleteMovieCascadeAction ca /* = ALL_ASSETS */,
-                                 DeleteMovieHashAction hashAction /* = HASH_DELETE */)
+                                 DeleteMovieHashAction hashAction /* = HASH_DELETE */,
+                                 DeleteFileAction fileAction /* = KEEP */)
 {
   if (idMovie < 0)
     return false;
@@ -5453,9 +5501,9 @@ bool CVideoDatabase::DeleteMovie(int idMovie,
                                       idFile)) == 0))
       DeleteStreamDetails(idFile, idVersion);
 
-    // a refresh re-adds the movie on the same file
-    if (ca == DeleteMovieCascadeAction::DEFAULT_VERSION)
-      ReleaseVersionState(idFile, idVersion);
+    // its state goes back to its file, which a refresh adds it on again and a removal leaves as it
+    // was before
+    ReleaseVersionState(idFile, idVersion);
 
     if (hashAction == DeleteMovieHashAction::HASH_DELETE)
     {
@@ -5478,13 +5526,14 @@ bool CVideoDatabase::DeleteMovie(int idMovie,
       // need local dataset due to nested UnlinkVideoAsset query
       const std::unique_ptr<Dataset> pDS{m_pDB->CreateDataset()};
 
-      pDS->query(
-          PrepareSQL("SELECT idVersion FROM videoversion WHERE idMedia=%i AND media_type='%s'",
-                     idMovie, NameOf(MEDIA::TYPE::MOVIE).c_str()));
+      pDS->query(PrepareSQL(
+          "SELECT idVersion, idFile FROM videoversion WHERE idMedia=%i AND media_type='%s'",
+          idMovie, NameOf(MEDIA::TYPE::MOVIE).c_str()));
 
       while (!pDS->eof())
       {
-        if (!UnlinkVideoAsset(pDS->fv(0).get_asInt()))
+        if (!UnlinkVideoAsset(pDS->fv(0).get_asInt()) ||
+            !DeleteUnusedFile(*this, pDS->fv(1).get_asInt()))
         {
           if (!inTransaction)
             RollbackTransaction();
@@ -5499,6 +5548,10 @@ bool CVideoDatabase::DeleteMovie(int idMovie,
 
     CLog::LogF(LOGDEBUG, "Removed movie id {} (file id {}) and {} other asset(s)", idMovie,
                idFile, otherAssets);
+
+    // the default version's rows went with the movie; the other assets pruned their own files
+    if (fileAction == DeleteFileAction::DELETE_IF_UNUSED)
+      DeleteUnusedFile(*this, idFile);
 
     //! @todo move this below CommitTransaction() once UPnP doesn't rely on this anymore
     AnnounceRemove(MEDIA::TYPE::MOVIE, idMovie);
@@ -5617,7 +5670,8 @@ void CVideoDatabase::DeleteSeason(int idSeason, bool bKeepId /* = false */)
 
 void CVideoDatabase::DeleteEpisode(int idEpisode,
                                    bool bKeepId /* = false */,
-                                   DeleteMovieHashAction hashAction /* = HASH_DELETE */)
+                                   DeleteMovieHashAction hashAction /* = HASH_DELETE */,
+                                   DeleteFileAction fileAction /* = KEEP */)
 {
   if (idEpisode < 0)
     return;
@@ -5652,14 +5706,17 @@ void CVideoDatabase::DeleteEpisode(int idEpisode,
       // Removed first to avoid being orphaned
       DeleteBookMarkForEpisode(idEpisode);
 
-      // a refresh re-adds the episode on the same file
-      // (every removal keeps the file for now)
+      // its state goes back to its file, which a refresh adds it on again and a removal leaves as
+      // it was before
       ReleaseVersionState(idFile, GetVideoVersionId(idFile, idEpisode, MEDIA::TYPE::EPISODE));
 
       std::string strSQL = PrepareSQL("delete from episode where idEpisode=%i", idEpisode);
       m_pDS->exec(strSQL);
 
       CLog::LogF(LOGDEBUG, "Removed episode id {} (file id {})", idEpisode, idFile);
+
+      if (fileAction == DeleteFileAction::DELETE_IF_UNUSED)
+        DeleteUnusedFile(*this, idFile);
     }
 
   }
@@ -5669,7 +5726,9 @@ void CVideoDatabase::DeleteEpisode(int idEpisode,
   }
 }
 
-void CVideoDatabase::DeleteMusicVideo(int idMVideo, bool bKeepId /* = false */)
+void CVideoDatabase::DeleteMusicVideo(int idMVideo,
+                                      bool bKeepId /* = false */,
+                                      DeleteFileAction fileAction /* = KEEP */)
 {
   if (idMVideo < 0)
     return;
@@ -5697,14 +5756,17 @@ void CVideoDatabase::DeleteMusicVideo(int idMVideo, bool bKeepId /* = false */)
       if (!path.empty())
         InvalidatePathHash(path);
 
-      // a refresh re-adds the music video on the same file
-      // (every removal keeps the file for now)
+      // its state goes back to its file, which a refresh adds it on again and a removal leaves as
+      // it was before
       ReleaseVersionState(idFile, GetVideoVersionId(idFile, idMVideo, MEDIA::TYPE::MUSIC_VIDEO));
 
       std::string strSQL = PrepareSQL("delete from musicvideo where idMVideo=%i", idMVideo);
       m_pDS->exec(strSQL);
 
       CLog::LogF(LOGDEBUG, "Removed music video id {} (file id {})", idMVideo, idFile);
+
+      if (fileAction == DeleteFileAction::DELETE_IF_UNUSED)
+        DeleteUnusedFile(*this, idFile);
     }
 
     //! @todo move this below CommitTransaction() once UPnP doesn't rely on this anymore
@@ -5772,7 +5834,8 @@ bool CVideoDatabase::DeleteItem(VideoDbContentType type, int id)
   {
     using enum VideoDbContentType;
     case MOVIES:
-      return DeleteMovie(id);
+      return DeleteMovie(id, DeleteMovieCascadeAction::ALL_ASSETS,
+                         DeleteMovieHashAction::HASH_DELETE, DeleteFileAction::DELETE_IF_UNUSED);
     case MOVIE_SETS:
       DeleteSet(id);
       return true;
@@ -5780,10 +5843,11 @@ bool CVideoDatabase::DeleteItem(VideoDbContentType type, int id)
       DeleteTvShow(id);
       return true;
     case EPISODES:
-      DeleteEpisode(id);
+      DeleteEpisode(id, false, DeleteMovieHashAction::HASH_DELETE,
+                    DeleteFileAction::DELETE_IF_UNUSED);
       return true;
     case MUSICVIDEOS:
-      DeleteMusicVideo(id);
+      DeleteMusicVideo(id, false, DeleteFileAction::DELETE_IF_UNUSED);
       return true;
     default:
       return false;
@@ -7979,12 +8043,13 @@ void CVideoDatabase::RemoveContentForPath(const std::string& strPath,
           ConstructPath(strMoviePath, path, strFileName);
           const auto movieId = GetMovieId(strMoviePath);
           if (movieId > 0)
-            DeleteMovie(movieId);
+            DeleteMovie(movieId, DeleteMovieCascadeAction::ALL_ASSETS,
+                        DeleteMovieHashAction::HASH_DELETE, DeleteFileAction::DELETE_IF_UNUSED);
           else
           {
             const auto musicvideoId = GetMusicVideoId(strMoviePath);
             if (musicvideoId > 0)
-              DeleteMusicVideo(musicvideoId);
+              DeleteMusicVideo(musicvideoId, false, DeleteFileAction::DELETE_IF_UNUSED);
           }
           m_pDS2->next();
           if (m_pDS2->eof() && !bMvidsChecked)
@@ -12425,33 +12490,28 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
           moviesToDelete += StringUtils::Format("{},", i);
         moviesToDelete = "(" + StringUtils::TrimRight(moviesToDelete, ",") + ")";
 
-        // Any asset still attached to the movie goes with it. The delete_movie trigger only
-        // takes the default version, so remove the files of the rest first and let their own
-        // trigger clear the assets, rather than leaving either behind.
-        // Collect the files before deleting them: deleting a file fires a trigger that
-        // deletes from videoversion, which MySQL refuses to do while the statement that
-        // invoked it reads that same table.
-        std::string assetsToDelete;
-        m_pDS->query(PrepareSQL("SELECT idFile FROM videoversion "
-                                "WHERE media_type='%s' AND idMedia IN %s",
-                                NameOf(MEDIA::TYPE::MOVIE).c_str(), moviesToDelete.c_str()));
-        while (!m_pDS->eof())
-        {
-          assetsToDelete += m_pDS->fv(0).get_asString() + ",";
-          m_pDS->next();
-        }
-        m_pDS->close();
-
-        if (!assetsToDelete.empty())
-        {
-          CLog::LogFC(LOGDEBUG, LOGDATABASE, "Cleaning assets of removed movies");
-          m_pDS->exec("DELETE FROM files WHERE idFile IN (" +
-                      StringUtils::TrimRight(assetsToDelete, ",") + ")");
-        }
-
         CLog::LogFC(LOGDEBUG, LOGDATABASE, "Cleaning movie table");
         sql = "DELETE FROM movie WHERE idMovie IN " + moviesToDelete;
         m_pDS->exec(sql);
+
+        // Any asset still attached to the movie goes with it. The delete_movie trigger only
+        // takes the versions on the movie's own file, so remove the rest as assets. Their files
+        // are not deleted outright: a physical container can hold other media items, whose
+        // version rows the file's delete trigger would take with it.
+        // need local dataset due to nested UnlinkVideoAsset query
+        const std::unique_ptr<Dataset> pDS{m_pDB->CreateDataset()};
+        pDS->query(PrepareSQL("SELECT idVersion, idFile FROM videoversion "
+                              "WHERE media_type='%s' AND idMedia IN %s",
+                              NameOf(MEDIA::TYPE::MOVIE).c_str(), moviesToDelete.c_str()));
+        if (!pDS->eof())
+          CLog::LogFC(LOGDEBUG, LOGDATABASE, "Cleaning assets of removed movies");
+        while (!pDS->eof())
+        {
+          if (UnlinkVideoAsset(pDS->fv(0).get_asInt()))
+            DeleteFile(pDS->fv(1).get_asInt());
+          pDS->next();
+        }
+        pDS->close();
       }
 
       if (!episodeIDs.empty())
@@ -15693,6 +15753,9 @@ bool CVideoDatabase::UnlinkVideoAsset(int idVersion,
     if (hashAction == DeleteMovieHashAction::HASH_DELETE && !path.empty())
       InvalidatePathHash(path);
 
+    // the file is kept, for the item made of it again (a video of its own, a refresh)
+    ReleaseVersionState(idFile, idVersion);
+
     m_pDS->exec(PrepareSQL("DELETE FROM videoversion WHERE idVersion=%i", idVersion));
 
     CLog::LogF(LOGDEBUG, "Removed version id {} of {} id {} (file id {})", idVersion, mediaType,
@@ -15723,13 +15786,18 @@ bool CVideoDatabase::RemoveVideoAsset(int idVersion)
 
   const int idFile{
       GetDbId(PrepareSQL("SELECT idFile FROM videoversion WHERE idVersion = %i", idVersion))};
-  const std::string path{GetSingleValue(PrepareSQL(
-      "SELECT strPath FROM path JOIN files ON files.idPath = path.idPath WHERE files.idFile = %i",
-      idFile))};
   const int idMovie{GetSingleValueInt(
       PrepareSQL("SELECT idMedia FROM videoversion WHERE idVersion = %i AND media_type = '%s'",
                  idVersion, NameOf(MEDIA::TYPE::MOVIE).c_str()))};
-  if (!UnlinkVideoAsset(idVersion) || (URIUtils::IsBlurayPath(path) && !DeleteFile(idFile)))
+  const std::string filePath{GetSingleValue(
+      PrepareSQL("SELECT filePath FROM videoversion WHERE idVersion = %i", idVersion))};
+  // the file goes too once nothing else references it, as does the row of the path within it that
+  // unlinking hands the version's state to
+  bool removed{UnlinkVideoAsset(idVersion) && DeleteFile(idFile)};
+  if (const int idPathFile{removed && !filePath.empty() ? GetFileId(filePath) : -1};
+      idPathFile >= 0)
+    removed = DeleteFile(idPathFile);
+  if (!removed)
   {
     if (!inTransaction)
       RollbackTransaction();
@@ -16371,9 +16439,50 @@ void CVideoDatabase::AdoptPathState(const std::string& filePath, int idFile, int
 
 void CVideoDatabase::ReleaseVersionState(int idFile, int idVersion)
 {
-  if (idVersion < 0 ||
-      GetSingleValueInt(PrepareSQL("SELECT COUNT(1) FROM videoversion WHERE idFile=%i",
-                                   idFile)) != 1)
+  if (idVersion < 0)
+    return;
+
+  // A version played by a path within the file (a disc playlist, an archive member) hands its
+  // state to a row of that path's own, as a path no version has keeps one, which AdoptPathState()
+  // takes back for the item made of it again. The file's own state is the file's.
+  if (const std::string filePath{GetSingleValue(
+          PrepareSQL("SELECT filePath FROM videoversion WHERE idVersion=%i", idVersion))};
+      !filePath.empty())
+  {
+    if (GetSingleValueInt(PrepareSQL("SELECT (SELECT COUNT(1) FROM bookmark WHERE idVersion=%i) + "
+                                     "(SELECT COUNT(1) FROM settings WHERE idVersion=%i) + "
+                                     "(SELECT COUNT(1) FROM videoversion WHERE idVersion=%i AND "
+                                     "(playCount IS NOT NULL OR lastPlayed IS NOT NULL))",
+                                     idVersion, idVersion, idVersion)) == 0)
+      return;
+
+    std::string path;
+    std::string name;
+    SplitPath(filePath, path, name);
+    const int idPath{AddPath(path)};
+    if (idPath < 0)
+      return;
+    int idPathFile{GetDbId(PrepareSQL("SELECT idFile FROM files WHERE idPath=%i AND "
+                                      "strFilename='%s'",
+                                      idPath, name.c_str()))};
+    if (idPathFile < 0)
+    {
+      m_pDS->exec(PrepareSQL("INSERT INTO files (idFile, idPath, strFilename, playCount, "
+                             "lastPlayed, dateAdded) "
+                             "SELECT NULL, %i, '%s', vv.playCount, vv.lastPlayed, files.dateAdded "
+                             "FROM videoversion vv JOIN files ON files.idFile = vv.idFile "
+                             "WHERE vv.idVersion=%i",
+                             idPath, name.c_str(), idVersion));
+      idPathFile = static_cast<int>(m_pDS->lastinsertid());
+    }
+    for (const char* table : {"bookmark", "settings"})
+      m_pDS->exec(PrepareSQL("UPDATE %s SET idFile=%i, idVersion=NULL WHERE idVersion=%i", table,
+                             idPathFile, idVersion));
+    return;
+  }
+
+  if (GetSingleValueInt(
+          PrepareSQL("SELECT COUNT(1) FROM videoversion WHERE idFile = %i", idFile)) != 1)
     return;
 
   // one unowned row each, so the replacing version adopts this version's

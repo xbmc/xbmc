@@ -114,6 +114,21 @@ enum class DeleteMovieHashAction
   HASH_PRESERVE
 };
 
+/*!
+ * \brief Whether removing a media item also removes the file row it leaves behind.
+ * KEEP is for callers that remove an item only to add it back, such as a refresh: the file
+ * row carries state that must outlive the media item (date added, file-level watched state).
+ * DELETE_IF_UNUSED removes the row once nothing references it, so that removing an item from
+ * the library does not leave one behind. Either way the item's state goes back to its file where
+ * it was the file's only item, and a row with state of its own that the Files view shows (a play
+ * count, a resume point or bookmarks, settings) is kept.
+ */
+enum class DeleteFileAction
+{
+  KEEP,
+  DELETE_IF_UNUSED
+};
+
 #define COMPARE_PERCENTAGE     0.90f // 90%
 #define COMPARE_PERCENTAGE_MIN 0.50f // 50%
 
@@ -589,11 +604,13 @@ public:
    * \param[in] idMovie The id of the movie
    * \param[in] action Versions of the movie to be deleted
    * \param[in] hashAction Preserve or invalidate the hash of the movie path
+   * \param[in] fileAction Whether the file rows left unused by the removal are deleted
    * \return operation success. true for success, false for failure
    */
   bool DeleteMovie(int idMovie,
                    DeleteMovieCascadeAction action = DeleteMovieCascadeAction::ALL_ASSETS,
-                   DeleteMovieHashAction hashAction = DeleteMovieHashAction::HASH_DELETE);
+                   DeleteMovieHashAction hashAction = DeleteMovieHashAction::HASH_DELETE,
+                   DeleteFileAction fileAction = DeleteFileAction::KEEP);
   void DeleteTvShow(int idTvShow, bool bKeepId = false);
   void DeleteTvShow(const std::string& strPath);
   void DeleteSeason(int idSeason, bool bKeepId = false);
@@ -603,11 +620,15 @@ public:
    * \param[in] idEpisode The id of the episode
    * \param[in] bKeepId Keep the episode's entry, so that its details are updated in place
    * \param[in] hashAction Preserve or invalidate the hash of the episode's path, and its show's
+   * \param[in] fileAction Whether the file row left unused by the removal is deleted
    */
   void DeleteEpisode(int idEpisode,
                      bool bKeepId = false,
-                     DeleteMovieHashAction hashAction = DeleteMovieHashAction::HASH_DELETE);
-  void DeleteMusicVideo(int idMusicVideo, bool bKeepId = false);
+                     DeleteMovieHashAction hashAction = DeleteMovieHashAction::HASH_DELETE,
+                     DeleteFileAction fileAction = DeleteFileAction::KEEP);
+  void DeleteMusicVideo(int idMusicVideo,
+                        bool bKeepId = false,
+                        DeleteFileAction fileAction = DeleteFileAction::KEEP);
   void DeleteDetailsForTvShow(int idTvShow);
   void DeleteStreamDetails(int idFile, int idVersion = -1);
   void RemoveContentForPath(const std::string& strPath, CGUIDialogProgress* progress = nullptr);
@@ -1427,13 +1448,15 @@ public:
   bool CanAddVideoAsset(int idVersion);
 
   //! \brief Unlink a version or an extra from its movie, keeping its file and that file's state.
+  //! The file's only version hands it its resume point and settings, for the item made of it again.
+  //! One played by a path within the file hands its state to a row of that path's own.
   //! \sa LinkVideoAsset, RemoveVideoAsset
   bool UnlinkVideoAsset(int idVersion,
                         DeleteMovieHashAction hashAction = DeleteMovieHashAction::HASH_DELETE);
 
   /*!
-   * \brief Remove a version or an extra from its movie. The file of one on a disc playlist goes too,
-   * as nothing else lists it.
+   * \brief Remove a version or an extra from its movie. Its file goes too once nothing else
+   * references it.
    * Outside a caller's transaction the movie's change is announced.
    * \return false for a movie's default version, or if it could not be removed
    * \sa AddVideoAsset
@@ -1850,7 +1873,9 @@ private:
   void AdoptPathState(const std::string& filePath, int idFile, int idVersion);
 
   /*! \brief Hand the resume point and settings of a file's only version back to the file,
-   for the version that replaces it to adopt.
+   for the version that replaces it to adopt. A version played by a path within the file (a disc
+   playlist, an archive member) hands its resume point, bookmarks, settings and watched state to a
+   row of that path's own instead, as one no version has keeps, for AdoptPathState() to take back.
    */
   void ReleaseVersionState(int idFile, int idVersion);
 

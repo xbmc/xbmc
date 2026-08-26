@@ -1181,7 +1181,7 @@ protected:
     CVideoDatabase db;
     if (m_idMovie > 0 && db.Open())
       db.DeleteMovie(m_idMovie, DeleteMovieCascadeAction::ALL_ASSETS,
-                     DeleteMovieHashAction::HASH_DELETE);
+                     DeleteMovieHashAction::HASH_DELETE, DeleteFileAction::DELETE_IF_UNUSED);
     XFILE::CDirectory::RemoveRecursive(m_root);
   }
 

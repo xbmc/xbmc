@@ -2513,6 +2513,52 @@ TEST_F(TestVideoDatabase, DeleteItemRemovesTheKindItIsGiven)
   EXPECT_FALSE(m_db.DeleteItem(VideoDbContentType::MUSICALBUMS, 1));
 }
 
+// Removing a video from the library leaves its file as the Files view showed it before: watched,
+// with its resume point and settings. A disc's playlist keeps them on a row of its own, as one
+// played outside the library does. A file with nothing of its own goes.
+TEST_F(TestVideoDatabase, RemovingFromTheLibraryKeepsTheStateOfTheFile)
+{
+  const std::string film{"/movies/Film (2010)/Film (2010).mkv"};
+  const std::string playlist{
+      URIUtils::GetBlurayPlaylistPath("/movies/Other (2011)/Other.iso", 800)};
+  const std::string episode{"/shows/Show/S01E01.mkv"};
+  const std::string unplayed{"/movies/Unplayed (2012)/Unplayed (2012).mkv"};
+  const int idFilm{AddMovie(film)};
+  const int idOther{AddMovie(playlist)};
+  const int idEpisode{AddEpisode(AddTvShow("/shows/Show/"), episode, 1)};
+  const int idUnplayed{AddMovie(unplayed)};
+  ASSERT_GT(idFilm, 0);
+  ASSERT_GT(idOther, 0);
+  ASSERT_GT(idEpisode, 0);
+  ASSERT_GT(idUnplayed, 0);
+  CVideoSettings settings;
+  settings.m_AudioDelay = 0.5f;
+  for (const std::string& path : {film, playlist, episode})
+  {
+    MarkPlayed(path, 1, 600.0);
+    m_db.SetVideoSettings(CFileItem{path, false}, settings);
+  }
+
+  ASSERT_TRUE(m_db.DeleteItem(VideoDbContentType::MOVIES, idFilm));
+  ASSERT_TRUE(m_db.DeleteItem(VideoDbContentType::MOVIES, idOther));
+  ASSERT_TRUE(m_db.DeleteItem(VideoDbContentType::EPISODES, idEpisode));
+  ASSERT_TRUE(m_db.DeleteItem(VideoDbContentType::MOVIES, idUnplayed));
+
+  for (const std::string& path : {film, playlist, episode})
+  {
+    CVideoInfoTag file;
+    ASSERT_TRUE(m_db.GetFileInfo(path, file)) << path;
+    EXPECT_EQ(path, file.m_strFileNameAndPath);
+    EXPECT_EQ(1, file.GetPlayCount()) << path;
+    EXPECT_EQ(600.0, file.GetResumePoint().timeInSeconds) << path;
+    CVideoSettings kept;
+    ASSERT_TRUE(m_db.GetVideoSettings(path, kept)) << path;
+    EXPECT_EQ(0.5f, kept.m_AudioDelay) << path;
+  }
+  CVideoInfoTag gone;
+  EXPECT_FALSE(m_db.GetFileInfo(unplayed, gone));
+}
+
 TEST_F(TestVideoDatabase, AShowIsWatchedWhileAnyOfItsEpisodesIs)
 {
   const int idShow{AddTvShow("/tv/Show/")};
@@ -2608,8 +2654,9 @@ TEST_F(TestVideoDatabase, RemovingAVersionOnADiscPlaylistRemovesItsFileToo)
   ASSERT_GT(movie.versionFileId, 0);
   EXPECT_FALSE(m_db.RemoveVideoAsset(VersionId(movie.movieId, movie.movieFileId)));
   EXPECT_TRUE(m_db.RemoveVideoAsset(VersionId(movie.movieId, movie.versionFileId)));
+  // a version's own file goes as well, once nothing references it
   CVideoInfoTag file;
-  EXPECT_TRUE(m_db.GetFileInfo("", file, movie.versionFileId));
+  EXPECT_FALSE(m_db.GetFileInfo("", file, movie.versionFileId));
 
   const int idSource{
       AddMovie(URIUtils::GetBlurayPlaylistPath("/movies/Movie (2010)/BDMV/index.bdmv", 801))};
@@ -2643,6 +2690,49 @@ TEST_F(TestVideoDatabase, AVersionConvertedToAVideoIsAMovieOfItsOwn)
   m_db.GetVideoVersions(VideoDbContentType::MOVIES, movie.movieId, versions,
                         VideoAssetType::VERSION);
   EXPECT_EQ(1, versions.Size());
+}
+
+// A version made a movie of its own keeps its watched state, resume point and settings, though its
+// disc holds the movie's other version too
+TEST_F(TestVideoDatabase, AVersionOnASharedDiscMadeAMovieOfItsOwnKeepsItsState)
+{
+  const std::string disc{"/movies/Film (2010)/Film.iso"};
+  const std::string extended{URIUtils::GetBlurayPlaylistPath(disc, 801)};
+  const int idMovie{AddMovie(URIUtils::GetBlurayPlaylistPath(disc, 800))};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_GT(AddAsset(idMovie, extended), 0);
+  MarkPlayed(extended, 1, 600.0);
+  CVideoSettings settings;
+  settings.m_AudioDelay = 0.5f;
+  m_db.SetVideoSettings(CFileItem{extended, false}, settings);
+  CVideoInfoTag details;
+  ASSERT_TRUE(m_db.GetMovieInfo("", details, idMovie));
+  // As Manage versions lists it
+  CFileItemList versions;
+  m_db.GetVideoVersions(VideoDbContentType::MOVIES, idMovie, versions, VideoAssetType::VERSION);
+  CVideoInfoTag version;
+  for (const auto& item : versions)
+  {
+    if (item->GetDynPath() == extended)
+      version = *item->GetVideoInfoTag();
+  }
+  ASSERT_GT(version.m_iDbId, 0);
+
+  const int idConverted{m_db.ConvertVersionToVideo(details, version)};
+
+  ASSERT_GT(idConverted, 0);
+  CVideoInfoTag converted;
+  ASSERT_TRUE(m_db.GetMovieInfo("", converted, idConverted));
+  EXPECT_EQ(1, converted.GetPlayCount());
+  EXPECT_EQ(600.0, converted.GetResumePoint().timeInSeconds);
+  CVideoSettings kept;
+  ASSERT_TRUE(m_db.GetVideoSettings(extended, kept));
+  EXPECT_EQ(0.5f, kept.m_AudioDelay);
+  // the movie it was a version of keeps none of it
+  CVideoInfoTag original;
+  ASSERT_TRUE(m_db.GetMovieInfo("", original, idMovie));
+  EXPECT_EQ(0, original.GetPlayCount());
+  EXPECT_FALSE(original.GetResumePoint().IsSet());
 }
 
 TEST_F(TestVideoDatabase, AnExtrasFileLoadsAsTheExtrasListShowsIt)
