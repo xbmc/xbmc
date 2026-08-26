@@ -149,6 +149,10 @@ void CVideoThumbLoader::Prefetch(const std::vector<CFileItem*>& items)
       auto& loaded{m_prefetched[item]};
       loaded = std::make_unique<CVideoInfoTag>();
       loaded->m_iFileId = tag.m_iFileId;
+      // the item's own version, as a file may hold several
+      loaded->m_iDbId = tag.m_iDbId;
+      loaded->SetMediaType(tag.GetMediaType());
+      loaded->GetAssetInfo().SetVersionId(tag.GetAssetInfo().GetVersionId());
       streamTags.push_back(loaded.get());
     }
 

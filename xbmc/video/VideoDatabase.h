@@ -685,14 +685,26 @@ public:
   void SetStackTimes(const std::string& filePath,
                      const std::vector<std::chrono::milliseconds>& times);
 
-  void GetBookMarksForFile(const std::string& strFilenameAndPath, VECBOOKMARKS& bookmarks, CBookmark::EType type = CBookmark::STANDARD, bool bAppend=false, long partNumber=0);
+  /*!
+   * \brief Gets the bookmarks of a type of a version, or of a file that names none.
+   * \param idVersion the version played, -1 for the version the path names or the file's only one.
+   * Without one, only the file's own bookmarks are read, never those of an item on it.
+   */
+  void GetBookMarksForFile(const std::string& strFilenameAndPath,
+                           VECBOOKMARKS& bookmarks,
+                           CBookmark::EType type = CBookmark::STANDARD,
+                           bool bAppend = false,
+                           long partNumber = 0,
+                           int idVersion = -1);
 
   //! \brief Writing a resume point announces it as Files.OnResumePointChanged.
   bool AddBookMarkToFile(const std::string& strFilenameAndPath,
                          const CBookmark& bookmark,
                          CBookmark::EType type = CBookmark::STANDARD,
                          int idVersion = -1);
-  bool GetResumeBookMark(const std::string& strFilenameAndPath, CBookmark &bookmark);
+  bool GetResumeBookMark(const std::string& strFilenameAndPath,
+                         CBookmark& bookmark,
+                         int idVersion = -1);
 
   /*!
    * \brief Moves a file's resume point, or clears it at a position of 0 or less.
@@ -706,7 +718,8 @@ public:
   void DeleteResumeBookMark(const CFileItem& item);
   void ClearBookMarkOfFile(const std::string& strFilenameAndPath,
                            const CBookmark& bookmark,
-                           CBookmark::EType type = CBookmark::STANDARD);
+                           CBookmark::EType type = CBookmark::STANDARD,
+                           int idVersion = -1);
 
   /*!
    * \brief Clears the bookmarks of a type from a file. Clearing a resume point the database held
@@ -724,7 +737,7 @@ public:
 
   //! \brief Clears every bookmark of a file, its resume point included, as ClearBookMarksOfFile
   //! does for each type
-  bool ClearAllBookMarksOfFile(const std::string& strFilenameAndPath);
+  bool ClearAllBookMarksOfFile(const std::string& strFilenameAndPath, int idVersion = -1);
   bool GetBookMarkForEpisode(int dbId, CBookmark& bookmark) const;
   bool GetBookMarkForEpisode(const CVideoInfoTag& tag, CBookmark& bookmark) const;
   void AddBookMarkForEpisode(const CVideoInfoTag& tag, const CBookmark& bookmark);
@@ -1342,6 +1355,12 @@ public:
    */
   int GetVideoVersionIdByPath(const std::string& fileNameAndPath) const;
 
+  /*! \brief The version an item plays: the one its path names, the one it carries or its media
+   item's on its file, else its file's only one
+   \return the version id, -1 if none is found
+   */
+  int GetVideoVersionIdOfItem(const CFileItem& item);
+
   /*!
    * \brief Remove a video from the library and transfer all of its assets to another video of the
    * same type.
@@ -1774,18 +1793,21 @@ private:
    */
   int GetDbId(const std::string& query) const;
 
-  /*! \brief Get the version id of a file that maps to exactly one media item
+  /*! \brief Get the version id of a file that maps to exactly one media item, played as the file
+   itself
    \param idFile id of the file
-   \return the version id, -1 if the file has no version rows or more than one
+   \return the version id, -1 if the file has no version rows or more than one, or its version is
+   played by a path within it
    */
   int GetVideoVersionIdByFile(int idFile) const;
 
   /*! \brief Create a videoversion row linking a media item and a file.
-   Bookmarks recorded for the file before it was linked to any media item are
-   adopted by the new version. An archive member's own files row, from play before
-   it entered the library, is folded into the new version. Callers derive filePath
-   from the media item's playable path (m_strFileNameAndPath / dynpath), which must
-   hold the vfs path (playlist, archive member) for media within a physical container.
+   The only version on a file, played as the file itself, takes the state the file
+   had of its own: its bookmarks, stream details, settings and watched state. An
+   archive member's own files row, from play before it entered the library, is folded
+   into the new version. Callers derive filePath from the
+   media item's playable path (m_strFileNameAndPath / dynpath), which must hold the
+   vfs path (playlist, archive member) for media within a physical container.
    \return the new version id
    */
   int AddVideoVersion(int idFile,
@@ -1800,6 +1822,11 @@ private:
    disc or of an archive member in the library, the path itself otherwise
    */
   std::string GetStoragePath(const std::string& fileNameAndPath) const;
+
+  /*! \brief Hand the resume point and settings of a file's only version back to the file,
+   for the version that replaces it to adopt.
+   */
+  void ReleaseVersionState(int idFile, int idVersion);
 
   /*! \brief Run a query on the main dataset and return the number of rows
    If no rows are found we close the dataset and return 0.
@@ -1876,8 +1903,15 @@ private:
 
   static CDateTime GetDateAdded(const std::string& filename, CDateTime dateAdded = CDateTime());
 
-  //! \brief Store \p edit on a file, against the play state it holds
-  bool StorePlayStateEdit(const std::string& file, const PlayStateEdit& edit, int idVersion = -1);
+  /*!
+   * \brief Store \p edit on a file, against the play state it holds. Given the library item edited
+   * (\p type, \p idMedia), the play state of that item's own version is edited and compared, so
+   * other items on the file keep theirs; without one the edit is the file's.
+   */
+  bool StorePlayStateEdit(const std::string& file,
+                          const PlayStateEdit& edit,
+                          KODI::MEDIA::TYPE type = KODI::MEDIA::TYPE::NONE,
+                          int idMedia = -1);
 
   //! \brief Give each episode of a show the play state its edit sets
   bool StoreEpisodesPlayState(int idShow, const PlayStateEdit& showEdit);

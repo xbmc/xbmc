@@ -44,6 +44,7 @@
 #include "video/VideoInfoScanner.h"
 #include "video/VideoInfoTag.h"
 #include "video/VideoManagerTypes.h"
+#include "video/VideoThumbLoader.h"
 #include "video/jobs/VideoLibraryMarkWatchedJob.h"
 #include "video/jobs/VideoLibraryResetResumePointJob.h"
 #include "video/test/VideoDatabaseTestBase.h"
@@ -64,6 +65,30 @@
 
 namespace
 {
+//! A thumb loader reading a database it does not own
+class CTestVideoThumbLoader : public CVideoThumbLoader
+{
+public:
+  explicit CTestVideoThumbLoader(CVideoDatabase& db)
+  {
+    delete m_videoDatabase;
+    m_videoDatabase = &db;
+  }
+  ~CTestVideoThumbLoader() override { m_videoDatabase = nullptr; }
+};
+
+//! Stream details of one video stream \p width wide
+CStreamDetails VideoOfWidth(int width)
+{
+  CStreamDetails details;
+  auto* video{new CStreamDetailVideo()};
+  video->m_iWidth = width;
+  video->m_iHeight = 720;
+  video->m_iDuration = 1200;
+  details.AddStream(video);
+  return details;
+}
+
 class TestVideoDatabase : public VideoDatabaseTestBase
 {
 protected:
@@ -119,6 +144,19 @@ protected:
   int AddEpisode(int idShow, const std::string& fileAndPath, int episode)
   {
     return KODI::TEST::AddEpisode(m_db, idShow, fileAndPath, episode);
+  }
+
+  //! Adds episode \p episode of season 1 as a scan adds each episode of a file holding several,
+  //! so that it doesn't replace another episode on \p fileAndPath
+  int AddEpisodeSharingItsFile(int idShow, const std::string& fileAndPath, int episode)
+  {
+    CVideoInfoTag tag{Tag(fileAndPath)};
+    tag.m_iSeason = 1;
+    tag.m_iEpisode = episode;
+    const int idEpisode{m_db.AddNewEpisode(idShow, tag)};
+    if (idEpisode < 0)
+      return idEpisode;
+    return m_db.SetDetailsForEpisode(tag, KODI::ART::Artwork{}, idShow, idEpisode);
   }
 
   //! The number of rows of \p table whose \p column is \p id
@@ -3707,6 +3745,41 @@ TEST_F(TestVideoDatabase, EditingAShowsPlayCountGivesItToEachEpisode)
   }
 }
 
+// The episodes of a multi-episode file each own their play state, which an edit of one of them
+// leaves alone for the other
+TEST_F(TestVideoDatabase, EditingAnEpisodesPlayCountLeavesTheOtherEpisodeOfItsFile)
+{
+  const int idShow{AddTvShow("/shows/Show/")};
+  ASSERT_GT(idShow, 0);
+  const std::string file{"/shows/Show/Show S01E01E02.mkv"};
+  const int idFirst{AddEpisodeSharingItsFile(idShow, file, 1)};
+  const int idSecond{AddEpisodeSharingItsFile(idShow, file, 2)};
+  ASSERT_GT(idFirst, 0);
+  ASSERT_GT(idSecond, 0);
+  CVideoInfoTag details;
+  ASSERT_TRUE(m_db.GetEpisodeInfo("", details, idFirst));
+
+  ASSERT_EQ(CVideoDatabase::EditResult::DONE,
+            m_db.EditItem(KODI::MEDIA::TYPE::EPISODE, idFirst, details, {}, {}, {},
+                          PlayStateEdit(2, DateTime("2026-09-02 20:00:00"))));
+
+  CVideoInfoTag first;
+  ASSERT_TRUE(m_db.GetEpisodeInfo("", first, idFirst));
+  EXPECT_EQ(2, first.GetPlayCount());
+  EXPECT_EQ(DateTime("2026-09-02 20:00:00"), first.m_lastPlayed);
+  CVideoInfoTag second;
+  ASSERT_TRUE(m_db.GetEpisodeInfo("", second, idSecond));
+  EXPECT_EQ(0, second.GetPlayCount());
+  EXPECT_FALSE(second.m_lastPlayed.IsValid());
+
+  // and editing the other one does not read the first one's state as its own
+  ASSERT_EQ(CVideoDatabase::EditResult::DONE,
+            m_db.EditItem(KODI::MEDIA::TYPE::EPISODE, idSecond, second, {}, {}, {},
+                          PlayStateEdit(2, DateTime("2026-09-02 20:00:00"))));
+  ASSERT_TRUE(m_db.GetEpisodeInfo("", second, idSecond));
+  EXPECT_EQ(2, second.GetPlayCount());
+}
+
 TEST_F(TestVideoDatabase, AnItemIsAddedOnlyWhereTheLibraryHasNone)
 {
   const std::string film{"/movies/Film.mkv"};
@@ -3745,4 +3818,252 @@ TEST_F(TestVideoDatabase, AFilesPlayStateEditIsRefusedOrStoredWhole)
   ASSERT_EQ(CVideoDatabase::EditResult::DONE, m_db.EditFilePlayState(film, watchedAgain, details));
   EXPECT_EQ(3, details.GetPlayCount());
   EXPECT_EQ(600.0, details.GetResumePoint().timeInSeconds);
+}
+
+// A file played before items were added to it gives its resume point to the only item on it, and
+// to none when it holds several, as the point may be in any of them
+TEST_F(TestVideoDatabase, OnlyTheOnlyItemOnAFileTakesTheResumePointItHadBefore)
+{
+  const std::string film{"/movies/Film.mkv"};
+  MarkPlayed(film, 0, 600.0);
+  const int idMovie{AddMovie(film)};
+  ASSERT_GT(idMovie, 0);
+  CVideoInfoTag movie;
+  ASSERT_TRUE(m_db.GetMovieInfo("", movie, idMovie));
+  EXPECT_EQ(600.0, movie.GetResumePoint().timeInSeconds);
+
+  const int idShow{AddTvShow("/shows/Show/")};
+  ASSERT_GT(idShow, 0);
+  const std::string file{"/shows/Show/Show S01E01E02.mkv"};
+  MarkPlayed(file, 0, 1800.0);
+  ASSERT_GT(AddEpisodeSharingItsFile(idShow, file, 1), 0);
+  const int idSecond{AddEpisodeSharingItsFile(idShow, file, 2)};
+  ASSERT_GT(idSecond, 0);
+  CVideoInfoTag second;
+  ASSERT_TRUE(m_db.GetEpisodeInfo("", second, idSecond));
+  EXPECT_FALSE(second.GetResumePoint().IsSet());
+}
+
+// A version reads no state but its own, not that of the disc it is a playlist of, which the files
+// view keeps for the disc
+TEST_F(TestVideoDatabase, AVersionReadsNoStateButItsOwn)
+{
+  const std::string image{"/movies/disc.iso"};
+  const std::string playlist{URIUtils::GetBlurayPlaylistPath(image, 800)};
+  MarkPlayed(image, 0, 600.0);
+  CVideoSettings settings;
+  settings.m_AudioStream = 5;
+  m_db.SetVideoSettings(CFileItem(image, false), settings);
+  ASSERT_TRUE(m_db.SetStreamDetailsForFile(VideoOfWidth(1920), image));
+
+  const int idMovie{AddMovie(playlist)};
+  ASSERT_GT(idMovie, 0);
+
+  CVideoInfoTag movie;
+  ASSERT_TRUE(m_db.GetMovieInfo("", movie, idMovie));
+  EXPECT_FALSE(movie.GetResumePoint().IsSet());
+  EXPECT_FALSE(movie.HasStreamDetails());
+  CBookmark resume;
+  EXPECT_FALSE(m_db.GetResumeBookMark(playlist, resume));
+  CVideoSettings stored;
+  EXPECT_FALSE(m_db.GetVideoSettings(CFileItem(movie), stored));
+
+  ASSERT_TRUE(m_db.GetResumeBookMark(image, resume));
+  EXPECT_EQ(600.0, resume.timeInSeconds);
+  ASSERT_TRUE(m_db.GetVideoSettings(image, stored));
+  EXPECT_EQ(5, stored.m_AudioStream);
+}
+
+// Each episode of a file holding two is listed with its own stream details
+TEST_F(TestVideoDatabase, AListedEpisodeOfAFileHoldingTwoHasItsOwnStreamDetails)
+{
+  const int idShow{AddTvShow("/shows/Show/")};
+  ASSERT_GT(idShow, 0);
+  const std::string file{"/shows/Show/Show S01E01E02.mkv"};
+  const int idFirst{AddEpisodeSharingItsFile(idShow, file, 1)};
+  const int idSecond{AddEpisodeSharingItsFile(idShow, file, 2)};
+  ASSERT_GT(idFirst, 0);
+  ASSERT_GT(idSecond, 0);
+  const int idFile{m_db.AddFile(file)};
+  ASSERT_TRUE(m_db.SetStreamDetailsForFile(
+      VideoOfWidth(1280), file,
+      m_db.GetVideoVersionId(idFile, idFirst, KODI::MEDIA::TYPE::EPISODE)));
+  ASSERT_TRUE(m_db.SetStreamDetailsForFile(
+      VideoOfWidth(1920), file,
+      m_db.GetVideoVersionId(idFile, idSecond, KODI::MEDIA::TYPE::EPISODE)));
+
+  // as a listing has it before its stream details are loaded, with its art filled so that loading
+  // it reads no texture cache
+  CVideoInfoTag second;
+  ASSERT_TRUE(m_db.GetEpisodeInfo("", second, idSecond));
+  CFileItem item{second};
+  CVideoInfoTag& tag{*item.GetVideoInfoTag()};
+  tag.m_streamDetails.Reset();
+  tag.m_parsedDetails = VideoDbDetailsRating | VideoDbDetailsTag | VideoDbDetailsUniqueID;
+  item.SetProperty(KODI::ITEM::PROPERTY::LIBRARY_ART_FILLED, true);
+  item.SetArt("thumb", "/shows/Show/thumb.jpg");
+
+  CTestVideoThumbLoader loader{m_db};
+  loader.Prefetch({&item});
+  loader.LoadItemCached(&item);
+
+  ASSERT_TRUE(item.GetVideoInfoTag()->HasStreamDetails());
+  EXPECT_EQ(1920, item.GetVideoInfoTag()->m_streamDetails.GetVideoWidth(1));
+}
+
+// Two cuts of a movie on one disc share the movie and the disc's file, so a listed one is told
+// by its version
+TEST_F(TestVideoDatabase, AListedVersionHasTheStreamDetailsOfItsOwnPlaylist)
+{
+  const std::string first{URIUtils::GetBlurayPlaylistPath("/movies/disc.iso", 1)};
+  const std::string second{URIUtils::GetBlurayPlaylistPath("/movies/disc.iso", 2)};
+  const int idMovie{AddMovie(first)};
+  ASSERT_GT(idMovie, 0);
+  CFileItem secondItem{Tag(second)};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, secondItem));
+  const int idSecond{secondItem.GetVideoInfoTag()->GetAssetInfo().GetVersionId()};
+  ASSERT_GT(idSecond, 0);
+  ASSERT_TRUE(m_db.SetStreamDetailsForFile(VideoOfWidth(1280), first));
+  ASSERT_TRUE(m_db.SetStreamDetailsForFile(VideoOfWidth(1920), second));
+
+  CVideoInfoTag listed;
+  listed.m_iFileId = m_db.AddFile(second);
+  listed.m_iDbId = idMovie;
+  listed.SetMediaType(KODI::MEDIA::TYPE::MOVIE);
+  listed.GetAssetInfo().SetVersionId(idSecond);
+  ASSERT_TRUE(m_db.AddStreamDetailsForList({&listed}));
+  EXPECT_EQ(1920, listed.m_streamDetails.GetVideoWidth(1));
+}
+
+// An episode played by its file's path alone, as JSON-RPC Player.Open does, resumes at no other
+// episode's point
+TEST_F(TestVideoDatabase, AnEpisodeOfAFileHoldingTwoReadsOnlyItsOwnResumePoint)
+{
+  const int idShow{AddTvShow("/shows/Show/")};
+  ASSERT_GT(idShow, 0);
+  const std::string file{"/shows/Show/Show S01E01E02.mkv"};
+  const int idFirst{AddEpisodeSharingItsFile(idShow, file, 1)};
+  const int idSecond{AddEpisodeSharingItsFile(idShow, file, 2)};
+  ASSERT_GT(idFirst, 0);
+  ASSERT_GT(idSecond, 0);
+  const int idFile{m_db.AddFile(file)};
+  const int first{m_db.GetVideoVersionId(idFile, idFirst, KODI::MEDIA::TYPE::EPISODE)};
+  const int second{m_db.GetVideoVersionId(idFile, idSecond, KODI::MEDIA::TYPE::EPISODE)};
+  CBookmark bookmark;
+  bookmark.timeInSeconds = 600.0;
+  bookmark.totalTimeInSeconds = 3600.0;
+  ASSERT_TRUE(m_db.AddBookMarkToFile(file, bookmark, CBookmark::RESUME, first));
+
+  CBookmark read;
+  EXPECT_FALSE(m_db.GetResumeBookMark(file, read));
+  EXPECT_FALSE(m_db.GetResumeBookMark(file, read, second));
+  ASSERT_TRUE(m_db.GetResumeBookMark(file, read, first));
+  EXPECT_EQ(600.0, read.timeInSeconds);
+}
+
+// Clearing the bookmarks while an episode of a file holding two plays leaves the other's
+TEST_F(TestVideoDatabase, ClearingTheBookmarksOfAnEpisodeLeavesThoseOfTheOtherEpisodeOfItsFile)
+{
+  const int idShow{AddTvShow("/shows/Show/")};
+  ASSERT_GT(idShow, 0);
+  const std::string file{"/shows/Show/Show S01E01E02.mkv"};
+  const int idFirst{AddEpisodeSharingItsFile(idShow, file, 1)};
+  const int idSecond{AddEpisodeSharingItsFile(idShow, file, 2)};
+  ASSERT_GT(idFirst, 0);
+  ASSERT_GT(idSecond, 0);
+  const int idFile{m_db.AddFile(file)};
+  const int first{m_db.GetVideoVersionId(idFile, idFirst, KODI::MEDIA::TYPE::EPISODE)};
+  const int second{m_db.GetVideoVersionId(idFile, idSecond, KODI::MEDIA::TYPE::EPISODE)};
+  CBookmark bookmark;
+  bookmark.timeInSeconds = 600.0;
+  bookmark.totalTimeInSeconds = 3600.0;
+  ASSERT_TRUE(m_db.AddBookMarkToFile(file, bookmark, CBookmark::RESUME, first));
+  bookmark.timeInSeconds = 900.0;
+  ASSERT_TRUE(m_db.AddBookMarkToFile(file, bookmark, CBookmark::RESUME, second));
+
+  // by the path alone the file's own are cleared, not the episodes'
+  ASSERT_TRUE(m_db.ClearAllBookMarksOfFile(file));
+  CBookmark read;
+  EXPECT_TRUE(m_db.GetResumeBookMark(file, read, first));
+  ASSERT_TRUE(m_db.GetResumeBookMark(file, read, second));
+  EXPECT_EQ(900.0, read.timeInSeconds);
+
+  ASSERT_TRUE(m_db.ClearAllBookMarksOfFile(file, first));
+  EXPECT_FALSE(m_db.GetResumeBookMark(file, read, first));
+  ASSERT_TRUE(m_db.GetResumeBookMark(file, read, second));
+  EXPECT_EQ(900.0, read.timeInSeconds);
+}
+
+// An episode whose settings are reset plays with the defaults, not with the settings its file has
+// of its own
+TEST_F(TestVideoDatabase, AnEpisodesSettingsResetLeaveItNoneRatherThanItsFilesOwn)
+{
+  const int idShow{AddTvShow("/shows/Show/")};
+  ASSERT_GT(idShow, 0);
+  const std::string file{"/shows/Show/Show S01E01E02.mkv"};
+  const int idFirst{AddEpisodeSharingItsFile(idShow, file, 1)};
+  ASSERT_GT(idFirst, 0);
+  ASSERT_GT(AddEpisodeSharingItsFile(idShow, file, 2), 0);
+  // the file's own, as the files view stores them for a file holding several items
+  CVideoSettings fileSettings;
+  fileSettings.m_AudioDelay = 1.5f;
+  m_db.SetVideoSettings(CFileItem(file, false), fileSettings);
+
+  CVideoInfoTag first;
+  ASSERT_TRUE(m_db.GetEpisodeInfo("", first, idFirst));
+  const CFileItem firstItem{first};
+  CVideoSettings own;
+  own.m_AudioDelay = 0.5f;
+  m_db.SetVideoSettings(firstItem, own);
+  CVideoSettings stored;
+  ASSERT_TRUE(m_db.GetVideoSettings(firstItem, stored));
+  EXPECT_FLOAT_EQ(0.5f, stored.m_AudioDelay);
+
+  m_db.EraseVideoSettings(firstItem);
+  EXPECT_FALSE(m_db.GetVideoSettings(firstItem, stored));
+  ASSERT_TRUE(m_db.GetVideoSettings(file, stored));
+  EXPECT_FLOAT_EQ(1.5f, stored.m_AudioDelay);
+}
+
+// Resetting the settings of a file holding two episodes, from the files view, leaves the episodes'
+TEST_F(TestVideoDatabase, ResettingTheSettingsOfAFileHoldingTwoEpisodesLeavesTheirOwn)
+{
+  const int idShow{AddTvShow("/shows/Show/")};
+  ASSERT_GT(idShow, 0);
+  const std::string file{"/shows/Show/Show S01E01E02.mkv"};
+  ASSERT_GT(AddEpisodeSharingItsFile(idShow, file, 1), 0);
+  const int idSecond{AddEpisodeSharingItsFile(idShow, file, 2)};
+  ASSERT_GT(idSecond, 0);
+  CVideoSettings fileSettings;
+  fileSettings.m_AudioDelay = 1.5f;
+  m_db.SetVideoSettings(CFileItem(file, false), fileSettings);
+  CVideoInfoTag second;
+  ASSERT_TRUE(m_db.GetEpisodeInfo("", second, idSecond));
+  const CFileItem secondItem{second};
+  CVideoSettings own;
+  own.m_AudioDelay = 0.5f;
+  m_db.SetVideoSettings(secondItem, own);
+
+  m_db.EraseVideoSettings(CFileItem(file, false));
+
+  CVideoSettings stored;
+  EXPECT_FALSE(m_db.GetVideoSettings(file, stored));
+  ASSERT_TRUE(m_db.GetVideoSettings(secondItem, stored));
+  EXPECT_FLOAT_EQ(0.5f, stored.m_AudioDelay);
+}
+
+// The files view shows a disc watched for what it is, which its extras are not
+TEST_F(TestVideoDatabase, PlayingAnExtraOnADiscLeavesTheDiscUnwatched)
+{
+  const std::string image{"/movies/disc.iso"};
+  const std::string extra{URIUtils::GetBlurayPlaylistPath(image, 2)};
+  const int idMovie{AddMovie(URIUtils::GetBlurayPlaylistPath(image, 1))};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_GT(AddAsset(idMovie, extra, VideoAssetType::EXTRA), 0);
+
+  ASSERT_TRUE(m_db.SetPlayCount(CFileItem(extra, false), 1).IsValid());
+
+  EXPECT_EQ(1, m_db.GetPlayCount(extra));
+  EXPECT_EQ(0, m_db.GetPlayCount(image));
 }

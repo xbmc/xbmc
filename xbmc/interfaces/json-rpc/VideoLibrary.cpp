@@ -1408,7 +1408,8 @@ void CVideoLibrary::UpdateResumePoint(const CVariant &parameterObject, CVideoInf
     {
       CBookmark bookmark;
       double total = (double)parameterObject["resume"]["total"].asDouble();
-      if (total <= 0.0 && !videodatabase.GetResumeBookMark(details.m_strFileNameAndPath, bookmark))
+      if (total <= 0.0 &&
+          !videodatabase.GetResumeBookMark(details.m_strFileNameAndPath, bookmark, idVersion))
         bookmark.totalTimeInSeconds = details.m_streamDetails.GetVideoDuration();
       else
         bookmark.totalTimeInSeconds = total;

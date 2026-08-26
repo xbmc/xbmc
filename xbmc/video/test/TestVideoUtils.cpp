@@ -891,3 +891,28 @@ TEST_F(TestDiscMainTitleSave, AnEpisodeMovesToItsPlaylistLeavingTheOtherOnTheIma
   const CFileItem second{Listed(VideoDbContentType::EPISODES, idEpisodes[1])};
   EXPECT_EQ(m_image, second.GetVideoInfoTag()->m_strFileNameAndPath);
 }
+
+// A bookmark added while the main title plays is written to the movie's version, which the
+// bookmarks dialog and the player's markers then read, and deleting it deletes it there
+TEST_F(TestDiscMainTitleSave, ABookmarkAddedWhileTheMainTitlePlaysIsReadAndDeletedThere)
+{
+  ASSERT_GT(AddMovie(), 0);
+  CFileItem item{Listed(VideoDbContentType::MOVIES, m_idMovie)};
+  PickPlaylist(item, Playlist());
+  const int idVersion{m_db.GetVideoVersionIdOfItem(item)};
+  ASSERT_GT(idVersion, 0);
+
+  CBookmark bookmark;
+  bookmark.timeInSeconds = 300.0;
+  bookmark.totalTimeInSeconds = 7461.0;
+  ASSERT_TRUE(m_db.AddBookMarkToFile(item.GetDynPath(), bookmark, CBookmark::STANDARD, idVersion));
+
+  VECBOOKMARKS bookmarks;
+  ASSERT_TRUE(CBookmark::GetBookmarksForFile(item, bookmarks, {CBookmark::STANDARD}));
+  ASSERT_EQ(1u, bookmarks.size());
+  EXPECT_EQ(300.0, bookmarks[0].timeInSeconds);
+
+  m_db.ClearBookMarkOfFile(item.GetDynPath(), bookmarks[0], CBookmark::STANDARD, idVersion);
+  ASSERT_TRUE(CBookmark::GetBookmarksForFile(item, bookmarks, {CBookmark::STANDARD}));
+  EXPECT_TRUE(bookmarks.empty());
+}

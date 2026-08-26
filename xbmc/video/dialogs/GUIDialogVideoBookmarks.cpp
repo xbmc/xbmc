@@ -236,11 +236,13 @@ void CGUIDialogVideoBookmarks::Delete(int item)
 
 void CGUIDialogVideoBookmarks::Delete(const CBookmark& bm)
 {
-  const std::string path{g_application.CurrentFileItem().GetDynPath()};
+  const CFileItem& played{g_application.CurrentFileItem()};
   if (!LIBRARY::WithDatabase(
-          [&path, &bm](CVideoDatabase& db)
+          [&played, &bm](CVideoDatabase& db)
           {
-            db.ClearBookMarkOfFile(path, bm, bm.type);
+            // of the version played, which they are read from and written to
+            db.ClearBookMarkOfFile(played.GetDynPath(), bm, bm.type,
+                                   db.GetVideoVersionIdOfItem(played));
             return true;
           }))
     return;
@@ -255,7 +257,7 @@ void CGUIDialogVideoBookmarks::OnRefreshList()
   // open the d/b and retrieve the bookmarks for the current movie
   m_filePath = g_application.CurrentFileItem().GetDynPath();
 
-  if (!CBookmark::GetBookmarksForFile(m_filePath, m_bookmarks,
+  if (!CBookmark::GetBookmarksForFile(g_application.CurrentFileItem(), m_bookmarks,
                                       {CBookmark::STANDARD, CBookmark::EPISODE}))
     return;
 
@@ -388,7 +390,8 @@ void CGUIDialogVideoBookmarks::GotoBookmark(int item)
 
 void CGUIDialogVideoBookmarks::ClearBookmarks()
 {
-  LIBRARY::ClearAllBookMarksOfFile(g_application.CurrentFileItem().GetDynPath());
+  // only the version played has them cleared, not the other items of its file
+  LIBRARY::ClearAllBookMarksOfFile(g_application.CurrentFileItem());
   Update();
 }
 
@@ -491,8 +494,7 @@ bool CGUIDialogVideoBookmarks::AddBookmark(CVideoInfoTag* tag)
   CVideoInfoTag episodeTag;
   if (episode)
     episodeTag = *tag;
-  else if (g_application.CurrentFileItem().HasVideoInfoTag())
-    episodeTag = *g_application.CurrentFileItem().GetVideoInfoTag();
+  const CFileItem played{g_application.CurrentFileItem()};
 
   // convert (HDR tonemap), encode and the DB write run on the capture service
   // worker, off the render thread; the render thread pays only the readback tap
@@ -505,7 +507,8 @@ bool CGUIDialogVideoBookmarks::AddBookmark(CVideoInfoTag* tag)
 
   auto handle = captureService->Submit(
       spec,
-      [bookmark, width, height, dynPath, episode, episodeTag](const CaptureResult& result) mutable
+      [bookmark, width, height, dynPath, episode, episodeTag,
+       played](const CaptureResult& result) mutable
       {
         std::vector<uint8_t> pixels(static_cast<size_t>(height) * width * 4);
         const bool converted = CaptureToBGRA(result, width, height, pixels.data());
@@ -525,13 +528,8 @@ bool CGUIDialogVideoBookmarks::AddBookmark(CVideoInfoTag* tag)
               [&](CVideoDatabase& db)
               {
                 // the played version, as the container may hold several
-                int idVersion{episodeTag.GetAssetInfo().GetVersionId()};
-                if (idVersion < 0)
-                  idVersion = db.GetVideoVersionIdByPath(dynPath);
-                if (idVersion < 0)
-                  idVersion = db.GetVideoVersionId(episodeTag.m_iFileId, episodeTag.m_iDbId,
-                                                   episodeTag.GetMediaType());
-                return db.AddBookMarkToFile(dynPath, bookmark, CBookmark::STANDARD, idVersion);
+                return db.AddBookMarkToFile(dynPath, bookmark, CBookmark::STANDARD,
+                                            db.GetVideoVersionIdOfItem(played));
               });
 
         // an open bookmarks dialog reloads the now-written thumb on the app thread

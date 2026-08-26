@@ -3222,8 +3222,7 @@ CVideoDatabase::EditResult CVideoDatabase::EditItem(
   {
     case MEDIA::TYPE::MOVIE:
       stored = UpdateDetailsForMovie(id, details, artwork, updatedDetails) > 0 &&
-               StorePlayStateEdit(details.m_strFileNameAndPath, playState,
-                                  GetVideoVersionId(details.m_iFileId, id, type));
+               StorePlayStateEdit(details.m_strFileNameAndPath, playState, type, id);
       break;
     case MEDIA::TYPE::VIDEO_COLLECTION:
       stored = SetDetailsForMovieSet(details, artwork, id) > 0;
@@ -3247,14 +3246,12 @@ CVideoDatabase::EditResult CVideoDatabase::EditItem(
       break;
     case MEDIA::TYPE::EPISODE:
       stored = SetDetailsForEpisode(details, artwork, idShow, id) > 0 &&
-               StorePlayStateEdit(details.m_strFileNameAndPath, playState,
-                                  GetVideoVersionId(details.m_iFileId, id, type));
+               StorePlayStateEdit(details.m_strFileNameAndPath, playState, type, id);
       break;
     case MEDIA::TYPE::MUSIC_VIDEO:
       RemoveTagsFromItem(id, MEDIA::TYPE::MUSIC_VIDEO);
       stored = SetDetailsForMusicVideo(details, artwork, id) > 0 &&
-               StorePlayStateEdit(details.m_strFileNameAndPath, playState,
-                                  GetVideoVersionId(details.m_iFileId, id, type));
+               StorePlayStateEdit(details.m_strFileNameAndPath, playState, type, id);
       break;
     default:
       break;
@@ -3357,7 +3354,7 @@ CVideoDatabase::AddResult CVideoDatabase::AddItem(MEDIA::TYPE type,
       id = SetDetailsForMusicVideo(details, artwork);
       break;
   }
-  const bool added{id > 0 && (isShow || StorePlayStateEdit(itemPath, playState))};
+  const bool added{id > 0 && (isShow || StorePlayStateEdit(itemPath, playState, type, id))};
   m_announceUpdates = announceUpdates;
 
   if (!added || (!inTransaction && !CommitTransaction()))
@@ -3477,11 +3474,30 @@ void CVideoDatabase::AddFilePlayState(const CVideoInfoTag& file, CVideoInfoTag& 
 
 bool CVideoDatabase::StorePlayStateEdit(const std::string& file,
                                         const PlayStateEdit& edit,
-                                        int idVersion /* = -1 */)
+                                        MEDIA::TYPE type /* = MEDIA::TYPE::NONE */,
+                                        int idMedia /* = -1 */)
 {
   CVideoInfoTag stored;
   GetFileInfo(file, stored);
   stored.m_strFileNameAndPath = file;
+
+  // The edited item's own version owns its play state, so other items on the file (eg. the
+  // episodes of a multi-episode file) keep theirs. Its id is carried as the asset's version id,
+  // not as a db id: the caller announces the item, so the play count write must not as well.
+  int idVersion{-1};
+  if (type != MEDIA::TYPE::NONE && idMedia > 0)
+  {
+    idVersion = GetVideoVersionIdByPath(file);
+    if (idVersion < 0)
+      idVersion = GetVideoVersionId(stored.m_iFileId, idMedia, type);
+  }
+  if (idVersion >= 0)
+  {
+    stored.GetAssetInfo().SetVersionId(idVersion);
+    stored.SetPlayCount(GetPlayCount(stored.m_iFileId, idVersion));
+    stored.m_lastPlayed.SetFromDBDateTime(GetSingleValue(
+        PrepareSQL("SELECT lastPlayed FROM videoversion WHERE idVersion=%i", idVersion)));
+  }
 
   const int playCount{edit.playCount.value_or(stored.GetPlayCount())};
   const CDateTime lastPlayed{edit.lastPlayed.value_or(stored.m_lastPlayed)};
@@ -4373,8 +4389,7 @@ bool CVideoDatabase::SetStreamDetailsForFileId(const CStreamDetails& details,
 
   try
   {
-    // scoped to this version's own rows: the unowned rows remain as the fallback for
-    // other versions sharing the file that have no rows of their own yet
+    // scoped to this version's own rows: the unowned rows remain the file's
     if (idVersion >= 0)
       m_pDS->exec(PrepareSQL("DELETE FROM streamdetails WHERE idFile = %i AND idVersion = %i",
                              idFile, idVersion));
@@ -4595,7 +4610,12 @@ void CVideoDatabase::GetFilePathById(int idMovie, std::string& filePath, VideoDb
 }
 
 //********************************************************************************************************************************
-void CVideoDatabase::GetBookMarksForFile(const std::string& strFilenameAndPath, VECBOOKMARKS& bookmarks, CBookmark::EType type /*= CBookmark::STANDARD*/, bool bAppend, long partNumber)
+void CVideoDatabase::GetBookMarksForFile(const std::string& strFilenameAndPath,
+                                         VECBOOKMARKS& bookmarks,
+                                         CBookmark::EType type /*= CBookmark::STANDARD*/,
+                                         bool bAppend /*= false*/,
+                                         long partNumber /*= 0*/,
+                                         int idVersion /*= -1*/)
 {
   try
   {
@@ -4609,27 +4629,19 @@ void CVideoDatabase::GetBookMarksForFile(const std::string& strFilenameAndPath, 
     if (nullptr == m_pDS)
       return;
 
-    // a vfs media path identifies the exact version within a shared physical file
-    const int idVersion{GetVideoVersionIdByPath(strFilenameAndPath)};
+    // A version reads its own bookmarks only. Without one, the file's own are read, never those
+    // of the items on it. An episode bookmark is the file's, and names the episode it starts.
+    if (idVersion < 0)
+      idVersion = GetVideoVersionIdByPath(strFilenameAndPath);
+    if (idVersion < 0 && !IsVfsMediaPath(strFilenameAndPath))
+      idVersion = GetVideoVersionIdByFile(idFile);
 
     std::string strSQL = PrepareSQL("select * from bookmark where idFile=%i and type=%i", idFile,
                                     static_cast<int>(type));
-    if (idVersion >= 0)
-      strSQL += PrepareSQL(" and (idVersion=%i or idVersion is NULL)", idVersion);
-    else if (IsVfsMediaPath(strFilenameAndPath))
-    {
-      if (type == CBookmark::RESUME)
-        strSQL += " and idVersion is NULL";
-      else
-        strSQL += PrepareSQL(
-            " and (idVersion is NULL or idVersion in "
-            "(SELECT idVersion FROM videoversion WHERE filePath='%s'))",
-            strFilenameAndPath.c_str());
-    }
-    // resume reads prefer a version's own point over the unowned original it was copied
-    // from; chapter bookmarks keep plain time order
-    strSQL += type == CBookmark::RESUME ? " order by idVersion is NULL, timeInSeconds"
-                                        : " order by timeInSeconds";
+    if (type != CBookmark::EPISODE)
+      strSQL +=
+          idVersion >= 0 ? PrepareSQL(" and idVersion=%i", idVersion) : " and idVersion is NULL";
+    strSQL += " order by timeInSeconds";
     m_pDS->query(strSQL);
     while (!m_pDS->eof())
     {
@@ -4667,10 +4679,12 @@ void CVideoDatabase::GetBookMarksForFile(const std::string& strFilenameAndPath, 
   }
 }
 
-bool CVideoDatabase::GetResumeBookMark(const std::string& strFilenameAndPath, CBookmark &bookmark)
+bool CVideoDatabase::GetResumeBookMark(const std::string& strFilenameAndPath,
+                                       CBookmark& bookmark,
+                                       int idVersion /* = -1 */)
 {
   VECBOOKMARKS bookmarks;
-  GetBookMarksForFile(strFilenameAndPath, bookmarks, CBookmark::RESUME);
+  GetBookMarksForFile(strFilenameAndPath, bookmarks, CBookmark::RESUME, false, 0, idVersion);
   if (!bookmarks.empty())
   {
     bookmark = bookmarks[0];
@@ -5031,11 +5045,9 @@ bool CVideoDatabase::AddBookMarkToFile(const std::string& strFilenameAndPath,
     if (type == CBookmark::RESUME) // get the same resume mark bookmark each time type
     {
       strSQL=PrepareSQL("select idBookmark from bookmark where idFile=%i and type=1", idFile);
-      // prefer the version's own resume point over the unowned fallback, so updating it
-      // cannot stamp the fallback and leave two rows for one version
+      // the version's own, never the file's, which another item on it may read
       if (idVersion >= 0)
-        strSQL += PrepareSQL(" and (idVersion=%i or idVersion is NULL) order by idVersion is NULL",
-                             idVersion);
+        strSQL += PrepareSQL(" and idVersion=%i", idVersion);
       else
         strSQL += " and idVersion is NULL";
     }
@@ -5049,7 +5061,7 @@ bool CVideoDatabase::AddBookMarkToFile(const std::string& strFilenameAndPath,
                           idFile, static_cast<int>(type), mintime, maxtime,
                           bookmark.playerState.c_str());
       if (idVersion >= 0)
-        strSQL += PrepareSQL(" and (idVersion=%i or idVersion is NULL)", idVersion);
+        strSQL += PrepareSQL(" and idVersion=%i", idVersion);
       else
         strSQL += " and idVersion is NULL";
     }
@@ -5104,7 +5116,8 @@ bool CVideoDatabase::AddBookMarkToFile(const std::string& strFilenameAndPath,
 
 void CVideoDatabase::ClearBookMarkOfFile(const std::string& strFilenameAndPath,
                                          const CBookmark& bookmark,
-                                         CBookmark::EType type /*= CBookmark::STANDARD*/)
+                                         CBookmark::EType type /*= CBookmark::STANDARD*/,
+                                         int idVersion /*= -1*/)
 {
   try
   {
@@ -5120,14 +5133,14 @@ void CVideoDatabase::ClearBookMarkOfFile(const std::string& strFilenameAndPath,
     double mintime = bookmark.timeInSeconds - 0.5;
     double maxtime = bookmark.timeInSeconds + 0.5;
     std::string strSQL = PrepareSQL("select idBookmark from bookmark where idFile=%i and type=%i and playerState like '%s' and player like '%s' and (timeInSeconds between %f and %f)", idFile, type, bookmark.playerState.c_str(), bookmark.player.c_str(), mintime, maxtime);
-    const int idVersion{GetVideoVersionIdByPath(strFilenameAndPath)};
-    if (idVersion >= 0)
-      strSQL += PrepareSQL(" and (idVersion=%i or idVersion is NULL)", idVersion);
-    else if (IsVfsMediaPath(strFilenameAndPath))
-      strSQL += PrepareSQL(
-          " and (idVersion is NULL or idVersion in "
-          "(SELECT idVersion FROM videoversion WHERE filePath='%s'))",
-          strFilenameAndPath.c_str());
+    // as GetBookMarksForFile() reads them
+    if (idVersion < 0)
+      idVersion = GetVideoVersionIdByPath(strFilenameAndPath);
+    if (idVersion < 0 && !IsVfsMediaPath(strFilenameAndPath))
+      idVersion = GetVideoVersionIdByFile(idFile);
+    if (type != CBookmark::EPISODE)
+      strSQL +=
+          idVersion >= 0 ? PrepareSQL(" and idVersion=%i", idVersion) : " and idVersion is NULL";
 
     m_pDS->query( strSQL );
     if (m_pDS->num_rows() != 0)
@@ -5154,25 +5167,17 @@ bool CVideoDatabase::ClearBookMarksOfFile(const std::string& strFilenameAndPath,
                                           int idVersion /*= -1*/)
 {
   const int idFile{GetFileId(strFilenameAndPath)};
+  // as GetBookMarksForFile() reads them: a version's own, else the file's, never those of the
+  // other items on it
   if (idVersion < 0)
     idVersion = GetVideoVersionIdByPath(strFilenameAndPath);
+  if (idVersion < 0 && idFile >= 0 && !IsVfsMediaPath(strFilenameAndPath))
+    idVersion = GetVideoVersionIdByFile(idFile);
   CBookmark resumePoint;
   const bool held{type == CBookmark::RESUME && idFile >= 0 &&
-                  GetResumeBookMark(strFilenameAndPath, resumePoint)};
-  if (idFile >= 0)
-  {
-    // a vfs path with no version of its own clears only the file's unowned rows, not those of
-    // the container's other items
-    const bool cleared{
-        idVersion < 0 && IsVfsMediaPath(strFilenameAndPath)
-            ? ExecuteQuery(PrepareSQL("DELETE FROM bookmark WHERE idFile=%i AND type=%i AND "
-                                      "(idVersion IS NULL OR idVersion IN "
-                                      "(SELECT idVersion FROM videoversion WHERE filePath='%s'))",
-                                      idFile, static_cast<int>(type), strFilenameAndPath.c_str()))
-            : ClearBookMarksOfFile(idFile, type, idVersion)};
-    if (!cleared)
-      return false;
-  }
+                  GetResumeBookMark(strFilenameAndPath, resumePoint, idVersion)};
+  if (idFile >= 0 && !ClearBookMarksOfFile(idFile, type, idVersion))
+    return false;
 
   if (type == CBookmark::RESUME && (held || shownResumePoint) && m_announceFileChanges)
     AnnounceResumePointChanged(strFilenameAndPath, {});
@@ -5193,10 +5198,12 @@ bool CVideoDatabase::ClearBookMarksOfFile(int idFile,
     if (nullptr == m_pDS)
       return false;
 
+    // a version's own, else the file's; episode bookmarks are the file's
     std::string strSQL = PrepareSQL("delete from bookmark where idFile=%i and type=%i", idFile,
                                     static_cast<int>(type));
-    if (idVersion >= 0)
-      strSQL += PrepareSQL(" and (idVersion=%i or idVersion is NULL)", idVersion);
+    if (type != CBookmark::EPISODE)
+      strSQL +=
+          idVersion >= 0 ? PrepareSQL(" and idVersion=%i", idVersion) : " and idVersion is NULL";
     m_pDS->exec(strSQL);
   }
   catch (...)
@@ -5207,7 +5214,8 @@ bool CVideoDatabase::ClearBookMarksOfFile(int idFile,
   return true;
 }
 
-bool CVideoDatabase::ClearAllBookMarksOfFile(const std::string& strFilenameAndPath)
+bool CVideoDatabase::ClearAllBookMarksOfFile(const std::string& strFilenameAndPath,
+                                             int idVersion /* = -1 */)
 {
   if (!m_pDB)
     return false;
@@ -5219,7 +5227,7 @@ bool CVideoDatabase::ClearAllBookMarksOfFile(const std::string& strFilenameAndPa
   // The resume point goes last, as clearing it is announced
   for (const CBookmark::EType type : {CBookmark::STANDARD, CBookmark::EPISODE, CBookmark::RESUME})
   {
-    if (!ClearBookMarksOfFile(strFilenameAndPath, type))
+    if (!ClearBookMarksOfFile(strFilenameAndPath, type, false, idVersion))
     {
       if (!inTransaction)
         RollbackTransaction();
@@ -5345,6 +5353,10 @@ bool CVideoDatabase::DeleteMovie(int idMovie,
          GetSingleValueInt(PrepareSQL("SELECT COUNT(1) FROM videoversion WHERE idFile=%i",
                                       idFile)) == 0))
       DeleteStreamDetails(idFile, idVersion);
+
+    // a refresh re-adds the movie on the same file
+    if (ca == DeleteMovieCascadeAction::DEFAULT_VERSION)
+      ReleaseVersionState(idFile, idVersion);
 
     if (hashAction == DeleteMovieHashAction::HASH_DELETE)
     {
@@ -5537,6 +5549,10 @@ void CVideoDatabase::DeleteEpisode(int idEpisode,
       // Removed first to avoid being orphaned
       DeleteBookMarkForEpisode(idEpisode);
 
+      // a refresh re-adds the episode on the same file
+      // (every removal keeps the file for now)
+      ReleaseVersionState(idFile, GetVideoVersionId(idFile, idEpisode, MEDIA::TYPE::EPISODE));
+
       std::string strSQL = PrepareSQL("delete from episode where idEpisode=%i", idEpisode);
       m_pDS->exec(strSQL);
     }
@@ -5575,6 +5591,10 @@ void CVideoDatabase::DeleteMusicVideo(int idMVideo, bool bKeepId /* = false */)
       std::string path = GetSingleValue(PrepareSQL("SELECT strPath FROM path JOIN files ON files.idPath=path.idPath WHERE files.idFile=%i", idFile));
       if (!path.empty())
         InvalidatePathHash(path);
+
+      // a refresh re-adds the music video on the same file
+      // (every removal keeps the file for now)
+      ReleaseVersionState(idFile, GetVideoVersionId(idFile, idMVideo, MEDIA::TYPE::MUSIC_VIDEO));
 
       std::string strSQL = PrepareSQL("delete from musicvideo where idMVideo=%i", idMVideo);
       m_pDS->exec(strSQL);
@@ -6140,27 +6160,13 @@ bool CVideoDatabase::GetStreamDetails(CVideoInfoTag& tag)
     if (idVersion < 0)
       idVersion = GetVideoVersionIdByFile(fileId);
 
-    // prefer details owned by this version, fall back to the file's unowned details
-    std::string strSQL;
-    if (idVersion >= 0)
-    {
-      strSQL = PrepareSQL("SELECT * FROM streamdetails WHERE idFile = %i AND idVersion = %i",
-                          fileId, idVersion);
-      pDS->query(strSQL);
-      if (pDS->eof())
-      {
-        pDS->close();
-        strSQL = PrepareSQL(
-            "SELECT * FROM streamdetails WHERE idFile = %i AND idVersion IS NULL", fileId);
-        pDS->query(strSQL);
-      }
-    }
-    else
-    {
-      strSQL = PrepareSQL("SELECT * FROM streamdetails WHERE idFile = %i AND idVersion IS NULL",
-                          fileId);
-      pDS->query(strSQL);
-    }
+    // a version's own details, else the file's, never another item's on it
+    pDS->query(
+        idVersion >= 0
+            ? PrepareSQL("SELECT * FROM streamdetails WHERE idFile = %i AND idVersion = %i", fileId,
+                         idVersion)
+            : PrepareSQL("SELECT * FROM streamdetails WHERE idFile = %i AND idVersion IS NULL",
+                         fileId));
 
     while (!pDS->eof())
     {
@@ -6294,19 +6300,21 @@ bool CVideoDatabase::GetResumePoint(CVideoInfoTag& tag)
     }
     else
     {
+      // a version's own resume point, else the file's, never another item's on it
       int idVersion{GetVideoVersionIdByPath(tag.m_strFileNameAndPath)};
+      if (idVersion < 0)
+        idVersion = tag.GetAssetInfo().GetVersionId();
       if (idVersion < 0 && tag.m_iDbId >= 0)
         idVersion = GetVideoVersionId(tag.m_iFileId, tag.m_iDbId, tag.GetMediaType());
+      if (idVersion < 0 && !IsVfsMediaPath(tag.m_strFileNameAndPath))
+        idVersion = GetVideoVersionIdByFile(tag.m_iFileId);
 
       std::string strSQL =
           PrepareSQL("select timeInSeconds, totalTimeInSeconds from bookmark where idFile=%i and "
                      "type=%i",
                      tag.m_iFileId, CBookmark::RESUME);
-      if (idVersion >= 0)
-        strSQL += PrepareSQL(" and (idVersion=%i or idVersion is NULL) order by idVersion is NULL",
-                             idVersion);
-      else
-        strSQL += " order by timeInSeconds";
+      strSQL +=
+          idVersion >= 0 ? PrepareSQL(" and idVersion=%i", idVersion) : " and idVersion is NULL";
       m_pDS2->query( strSQL );
       if (!m_pDS2->eof())
       {
@@ -7002,29 +7010,25 @@ bool CVideoDatabase::AddStreamDetailsForList(const std::vector<CVideoInfoTag*>& 
         list += std::to_string(it->first);
       }
 
-      // As GetStreamDetails() reads them, a tag takes the rows of its version on the file (the
-      // file's only version when the tag names none) where that version has rows of its own, and
-      // otherwise the file's rows no version owns
+      // As GetStreamDetails() reads them, a tag takes the rows of its version on the file: the
+      // one it carries, else its media item's, else the file's only one. Without one it takes
+      // the file's rows no version owns, never another item's.
       struct FileVersion
       {
         int idVersion;
         int idMedia;
         std::string mediaType;
-        bool hasRows;
       };
       std::map<int, std::vector<FileVersion>> versions;
-      m_pDS2->query(PrepareSQL("SELECT idVersion, idFile, idMedia, media_type, "
-                               "EXISTS (SELECT 1 FROM streamdetails "
-                               "WHERE streamdetails.idVersion = videoversion.idVersion) "
-                               "FROM videoversion WHERE idFile IN (%s)",
-                               list.c_str()));
+      m_pDS2->query(PrepareSQL(
+          "SELECT idVersion, idFile, idMedia, media_type FROM videoversion WHERE idFile IN (%s)",
+          list.c_str()));
       while (!m_pDS2->eof())
       {
         versions[m_pDS2->fv(1).get_asInt()].emplace_back(
             FileVersion{.idVersion = m_pDS2->fv(0).get_asInt(),
                         .idMedia = m_pDS2->fv(2).get_asInt(),
-                        .mediaType = m_pDS2->fv(3).get_asString(),
-                        .hasRows = m_pDS2->fv(4).get_asInt() != 0});
+                        .mediaType = m_pDS2->fv(3).get_asString()});
         m_pDS2->next();
       }
       m_pDS2->close();
@@ -7035,14 +7039,22 @@ bool CVideoDatabase::AddStreamDetailsForList(const std::vector<CVideoInfoTag*>& 
         const std::vector<FileVersion>& fileVersions{versions[file->first]};
         for (const CVideoInfoTag* tag : file->second)
         {
-          const auto version{std::ranges::find_if(
-              fileVersions, [tag](const FileVersion& v)
-              { return tag->m_iDbId >= 0 && v.idMedia == tag->m_iDbId &&
-                       v.mediaType == NameOf(tag->GetMediaType()); })};
+          const int idVersion{tag->GetAssetInfo().GetVersionId()};
+          auto version{
+              std::ranges::find_if(fileVersions, [idVersion](const FileVersion& v)
+                                   { return idVersion >= 0 && v.idVersion == idVersion; })};
+          if (version == fileVersions.end())
+            version = std::ranges::find_if(fileVersions,
+                                           [tag](const FileVersion& v)
+                                           {
+                                             return tag->m_iDbId >= 0 &&
+                                                    v.idMedia == tag->m_iDbId &&
+                                                    v.mediaType == NameOf(tag->GetMediaType());
+                                           });
           const FileVersion* own{version != fileVersions.end() ? &*version
                                  : fileVersions.size() == 1    ? &fileVersions.front()
                                                                : nullptr};
-          rowsOf[tag] = own && own->hasRows ? own->idVersion : -1;
+          rowsOf[tag] = own ? own->idVersion : -1;
         }
       }
 
@@ -7165,12 +7177,11 @@ bool CVideoDatabase::GetVideoSettings(int idFile, CVideoSettings& settings, int 
     if (nullptr == m_pDS)
       return false;
 
-    // prefer settings owned by this version, fall back to the file's unowned settings
+    // a version's own settings, else the file's, never another item's on it
     std::string strSQL;
     if (idVersion >= 0)
-      strSQL = PrepareSQL("select * from settings where idFile = %i and (idVersion = %i or "
-                          "idVersion is NULL) order by idVersion is NULL",
-                          idFile, idVersion);
+      strSQL = PrepareSQL("select * from settings where idFile = %i and idVersion = %i", idFile,
+                          idVersion);
     else
       strSQL = PrepareSQL("select * from settings where idFile = %i and idVersion is NULL", idFile);
     m_pDS->query( strSQL );
@@ -7251,9 +7262,8 @@ void CVideoDatabase::SetVideoSettings(int idFile,
     if (idFile < 0)
       return;
 
-    // only the version's own row is updated in place; the file's unowned row stays
-    // untouched as the fallback for other versions sharing the file, and a version
-    // storing settings for the first time gets its own copy inserted below
+    // only the version's own row is updated in place; the file's unowned row stays the
+    // file's, and a version storing settings for the first time gets its own inserted below
     std::string strSQL;
     if (idVersion >= 0)
       strSQL = PrepareSQL("select idVersion from settings where idFile=%i and idVersion=%i",
@@ -8158,12 +8168,13 @@ int CVideoDatabase::GetPlayCount(int iFileId)
 
 int CVideoDatabase::GetPlayCount(int iFileId, int idVersion)
 {
+  // a version owns its watched state: NULL means unwatched, so versions sharing a
+  // physical file cannot inherit each other's state through the file
   if (idVersion >= 0)
   {
     const std::string value{GetSingleValue(
         PrepareSQL("SELECT playCount FROM videoversion WHERE idVersion=%i", idVersion))};
-    if (!value.empty())
-      return std::atoi(value.c_str());
+    return value.empty() ? 0 : std::atoi(value.c_str());
   }
   return GetPlayCount(iFileId);
 }
@@ -8394,6 +8405,20 @@ CDateTime CVideoDatabase::WritePlayCount(const CFileItem& item, int count, const
       m_pDS->exec("update videoversion set " + setClause +
                   PrepareSQL(" where idVersion=%i", idVersion));
 
+    // A file holding several versions is watched while any of them is. Its extras are not what
+    // the file is, so they count only on a file holding nothing else.
+    if (idVersion >= 0 &&
+        GetSingleValueInt(PrepareSQL("SELECT COUNT(1) FROM videoversion WHERE idFile=%i", id)) > 1)
+    {
+      const std::string counted{PrepareSQL(
+          "FROM videoversion WHERE idFile=%i AND (itemType<>%i OR NOT EXISTS (SELECT 1 FROM "
+          "videoversion other WHERE other.idFile=%i AND other.itemType<>%i))",
+          id, VideoAssetType::EXTRA, id, VideoAssetType::EXTRA)};
+      m_pDS->exec("UPDATE files SET playCount=(SELECT MAX(playCount) " + counted +
+                  "), lastPlayed=(SELECT MAX(lastPlayed) " + counted + ")" +
+                  PrepareSQL(" WHERE idFile=%i", id));
+    }
+
     // We only need to announce changes to video items in the library
     if (item.HasVideoInfoTag() && item.GetVideoInfoTag()->m_iDbId > 0)
     {
@@ -8535,13 +8560,13 @@ void CVideoDatabase::EraseVideoSettings(const CFileItem &item)
       if (idVersion < 0)
         idVersion = GetVideoVersionId(idFile, tag->m_iDbId, tag->GetMediaType());
     }
+    if (idVersion < 0 && !IsVfsMediaPath(item.GetDynPath()))
+      idVersion = GetVideoVersionIdByFile(idFile);
 
+    // as GetVideoSettings() reads them: the version's own, else the file's, so that the other
+    // items on the file keep theirs and the version is left with none
     std::string sql = PrepareSQL("DELETE FROM settings WHERE idFile=%i", idFile);
-    // when the file is shared by several media items, keep their rows and the unowned fallback
-    if (idVersion >= 0 && GetVideoVersionIdByFile(idFile) != idVersion)
-      sql += PrepareSQL(" AND idVersion=%i", idVersion);
-    else if (idVersion < 0 && IsVfsMediaPath(item.GetDynPath()))
-      sql += " AND idVersion IS NULL";
+    sql += idVersion >= 0 ? PrepareSQL(" AND idVersion=%i", idVersion) : " AND idVersion IS NULL";
 
     CLog::Log(LOGINFO, "Deleting settings information for files {}",
               CURL::GetRedacted(item.GetPath()));
@@ -16044,6 +16069,21 @@ int CVideoDatabase::GetVideoVersionIdByPath(const std::string& fileNameAndPath) 
   return -1;
 }
 
+int CVideoDatabase::GetVideoVersionIdOfItem(const CFileItem& item)
+{
+  const std::string& path{item.GetDynPath()};
+  int idVersion{GetVideoVersionIdByPath(path)};
+  const CVideoInfoTag* tag{item.HasVideoInfoTag() ? item.GetVideoInfoTag() : nullptr};
+  if (idVersion < 0 && tag)
+    idVersion = tag->GetAssetInfo().GetVersionId();
+  if (idVersion < 0 && tag && tag->m_iDbId >= 0)
+    idVersion = GetVideoVersionId(tag->m_iFileId >= 0 ? tag->m_iFileId : GetFileId(item),
+                                  tag->m_iDbId, tag->GetMediaType());
+  if (idVersion < 0 && !IsVfsMediaPath(path))
+    idVersion = GetVideoVersionIdByFile(GetFileId(item));
+  return idVersion;
+}
+
 int CVideoDatabase::GetVideoVersionIdByFile(int idFile) const
 {
   if (idFile < 0 || !m_pDB)
@@ -16052,9 +16092,12 @@ int CVideoDatabase::GetVideoVersionIdByFile(int idFile) const
   try
   {
     // local dataset: often called while m_pDS/m_pDS2 hold results being iterated
+    // A version played by a path within the file (a disc playlist, an archive member) is not the
+    // file, whose state stays its own
     const std::unique_ptr<Dataset> pDS{m_pDB->CreateDataset()};
-    pDS->query(PrepareSQL("SELECT idVersion FROM videoversion WHERE idFile=%i", idFile));
-    const int idVersion{pDS->num_rows() == 1 ? pDS->fv(0).get_asInt() : -1};
+    pDS->query(PrepareSQL("SELECT idVersion, filePath FROM videoversion WHERE idFile=%i", idFile));
+    const int idVersion{
+        pDS->num_rows() == 1 && pDS->fv(1).get_asString().empty() ? pDS->fv(0).get_asInt() : -1};
     pDS->close();
     return idVersion;
   }
@@ -16080,14 +16123,21 @@ int CVideoDatabase::AddVideoVersion(int idFile,
       isDefault ? 1 : 0));
   const int idVersion{static_cast<int>(m_pDS->lastinsertid())};
 
-  // A resume point recorded before the file was linked to any media item is copied to the
-  // new version. The unowned original remains for media items linked to the file later.
-  m_pDS->exec(PrepareSQL(
-      "INSERT INTO bookmark (idFile, timeInSeconds, totalTimeInSeconds, thumbNailImage, "
-      "player, playerState, type, idVersion) "
-      "SELECT idFile, timeInSeconds, totalTimeInSeconds, thumbNailImage, player, playerState, "
-      "type, %i FROM bookmark WHERE idFile=%i AND idVersion IS NULL AND type=%i",
-      idVersion, idFile, CBookmark::RESUME));
+  // The only item on a file, played as the file itself, takes the state the file had before any
+  // item was on it, as it did before versions owned it. An item sharing the file, or played by a
+  // path within it, takes none of it, as that may be another's.
+  if (filePath.empty() && GetSingleValueInt(PrepareSQL(
+                              "SELECT COUNT(1) FROM videoversion WHERE idFile=%i", idFile)) == 1)
+  {
+    for (const char* table : {"bookmark", "streamdetails", "settings"})
+      m_pDS->exec(PrepareSQL("UPDATE %s SET idVersion=%i WHERE idFile=%i AND idVersion IS NULL",
+                             table, idVersion, idFile));
+    m_pDS->exec(PrepareSQL("UPDATE videoversion SET "
+                           "playCount=(SELECT playCount FROM files WHERE idFile=%i), "
+                           "lastPlayed=(SELECT lastPlayed FROM files WHERE idFile=%i) "
+                           "WHERE idVersion=%i",
+                           idFile, idFile, idVersion));
+  }
 
   // an archive member played before it entered the library has a files row of its own,
   // whose state becomes the version's
@@ -16135,6 +16185,21 @@ std::string CVideoDatabase::GetStoragePath(const std::string& fileNameAndPath) c
       return fileNameAndPath;
   }
   return GetPhysicalPath(fileNameAndPath);
+}
+
+void CVideoDatabase::ReleaseVersionState(int idFile, int idVersion)
+{
+  if (idVersion < 0 ||
+      GetSingleValueInt(PrepareSQL("SELECT COUNT(1) FROM videoversion WHERE idFile=%i",
+                                   idFile)) != 1)
+    return;
+
+  // one unowned row each, so the replacing version adopts this version's
+  m_pDS->exec(PrepareSQL("DELETE FROM bookmark WHERE idFile=%i AND idVersion IS NULL AND type=%i",
+                         idFile, CBookmark::RESUME));
+  m_pDS->exec(PrepareSQL("UPDATE bookmark SET idVersion=NULL WHERE idVersion=%i", idVersion));
+  m_pDS->exec(PrepareSQL("DELETE FROM settings WHERE idFile=%i AND idVersion IS NULL", idFile));
+  m_pDS->exec(PrepareSQL("UPDATE settings SET idVersion=NULL WHERE idVersion=%i", idVersion));
 }
 
 bool CVideoDatabase::GetVideoVersionsNav(const std::string& strBaseDir,

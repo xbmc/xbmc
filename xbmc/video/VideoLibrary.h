@@ -59,7 +59,8 @@ int AddTag(const std::string& tag);
 
 bool AddTagToItems(int idTag, const std::vector<int>& idItems, KODI::MEDIA::TYPE type);
 
-bool ClearAllBookMarksOfFile(const std::string& strFilenameAndPath);
+//! \brief Clears every bookmark of the version \p played plays, as CVideoDatabase does for a file
+bool ClearAllBookMarksOfFile(const CFileItem& played);
 
 bool DeleteItem(VideoDbContentType type, int id);
 

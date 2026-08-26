@@ -8,6 +8,8 @@
 
 #include "VideoLibrary.h"
 
+#include "FileItem.h"
+
 #include <optional>
 
 namespace KODI::VIDEO::LIBRARY
@@ -42,10 +44,13 @@ bool AddTagToItems(int idTag, const std::vector<int>& idItems, KODI::MEDIA::TYPE
   return WithDatabase([&](CVideoDatabase& db) { return db.AddTagToItems(idTag, idItems, type); });
 }
 
-bool ClearAllBookMarksOfFile(const std::string& strFilenameAndPath)
+bool ClearAllBookMarksOfFile(const CFileItem& played)
 {
-  return WithDatabase([&](CVideoDatabase& db)
-                      { return db.ClearAllBookMarksOfFile(strFilenameAndPath); });
+  return WithDatabase(
+      [&](CVideoDatabase& db)
+      {
+        return db.ClearAllBookMarksOfFile(played.GetDynPath(), db.GetVideoVersionIdOfItem(played));
+      });
 }
 
 bool DeleteItem(VideoDbContentType type, int id)
