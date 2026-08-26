@@ -681,15 +681,17 @@ public:
   //! \brief Writing a resume point announces it as Files.OnResumePointChanged.
   bool AddBookMarkToFile(const std::string& strFilenameAndPath,
                          const CBookmark& bookmark,
-                         CBookmark::EType type = CBookmark::STANDARD);
+                         CBookmark::EType type = CBookmark::STANDARD,
+                         int idVersion = -1);
   bool GetResumeBookMark(const std::string& strFilenameAndPath, CBookmark &bookmark);
 
   /*!
    * \brief Moves a file's resume point, or clears it at a position of 0 or less.
    * \param total the file's length; 0 or less keeps the stored length, else takes the length of its
    * video stream
+   * \param idVersion the version the resume point belongs to, -1 for the file's only version
    */
-  bool SetResumePoint(const std::string& file, double position, double total);
+  bool SetResumePoint(const std::string& file, double position, double total, int idVersion = -1);
 
   //! \brief Clears the resume point of an item's file, as ClearBookMarksOfFile does.
   void DeleteResumeBookMark(const CFileItem& item);
@@ -705,8 +707,11 @@ public:
    */
   bool ClearBookMarksOfFile(const std::string& strFilenameAndPath,
                             CBookmark::EType type = CBookmark::STANDARD,
-                            bool shownResumePoint = false);
-  bool ClearBookMarksOfFile(int idFile, CBookmark::EType type = CBookmark::STANDARD);
+                            bool shownResumePoint = false,
+                            int idVersion = -1);
+  bool ClearBookMarksOfFile(int idFile,
+                            CBookmark::EType type = CBookmark::STANDARD,
+                            int idVersion = -1);
 
   //! \brief Clears every bookmark of a file, its resume point included, as ClearBookMarksOfFile
   //! does for each type
@@ -1309,6 +1314,15 @@ public:
   void GetDefaultVideoVersion(VideoDbContentType itemType, int dbId, CFileItem& item);
 
   /*!
+   * \brief Get the id of the videoversion row linking a media item and a file
+   * \param idFile id of the file
+   * \param idMedia id of the media item (movie/episode/musicvideo)
+   * \param mediaType type of the media item
+   * \return the version id, -1 if not found
+   */
+  int GetVideoVersionId(int idFile, int idMedia, KODI::MEDIA::TYPE mediaType) const;
+
+  /*!
    * \brief Remove a video from the library and transfer all of its assets to another video of the
    * same type.
    * \param[in] itemType Type of the video being converted
@@ -1735,6 +1749,20 @@ private:
    */
   int GetDbId(const std::string& query) const;
 
+  /*! \brief Get the version id of a file that maps to exactly one media item
+   \param idFile id of the file
+   \return the version id, -1 if the file has no version rows or more than one
+   */
+  int GetVideoVersionIdByFile(int idFile) const;
+
+  /*! \brief Create a videoversion row linking a media item and a file.
+   Bookmarks recorded for the file before it was linked to any media item are
+   adopted by the new version.
+   \return the new version id
+   */
+  int AddVideoVersion(
+      int idFile, int idMedia, KODI::MEDIA::TYPE mediaType, VideoAssetType assetType, int idType);
+
   /*! \brief Run a query on the main dataset and return the number of rows
    If no rows are found we close the dataset and return 0.
    \param sql the sql query to run
@@ -1810,7 +1838,7 @@ private:
   static CDateTime GetDateAdded(const std::string& filename, CDateTime dateAdded = CDateTime());
 
   //! \brief Store \p edit on a file, against the play state it holds
-  bool StorePlayStateEdit(const std::string& file, const PlayStateEdit& edit);
+  bool StorePlayStateEdit(const std::string& file, const PlayStateEdit& edit, int idVersion = -1);
 
   //! \brief Give each episode of a show the play state its edit sets
   bool StoreEpisodesPlayState(int idShow, const PlayStateEdit& showEdit);

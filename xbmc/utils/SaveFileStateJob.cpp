@@ -188,17 +188,28 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
           if (!item.HasVideoInfoTag() || updateNeeded ||
               item.GetVideoInfoTag()->GetResumePoint().timeInSeconds != bookmark.timeInSeconds)
           {
+            // scope the resume point to the played media item, so other items
+            // sharing the same file (eg. multi-episode files) keep theirs
+            int idVersion{-1};
+            if (item.HasVideoInfoTag())
+            {
+              const CVideoInfoTag* tag{item.GetVideoInfoTag()};
+              idVersion = videodatabase.GetVideoVersionId(tag->m_iFileId, tag->m_iDbId,
+                                                          tag->GetMediaType());
+            }
+
             videodatabase.BeginTransaction();
             bool success{true};
             // A finished playback clears the resume point with a negative position
             if (bookmark.timeInSeconds <= 0.0)
               success = videodatabase.ClearBookMarksOfFile(
                   progressTrackingFile, CBookmark::RESUME,
-                  item.HasVideoInfoTag() && item.GetVideoInfoTag()->GetResumePoint().IsPartWay());
+                  item.HasVideoInfoTag() && item.GetVideoInfoTag()->GetResumePoint().IsPartWay(),
+                  idVersion);
             else
             {
               success = videodatabase.AddBookMarkToFile(progressTrackingFile, bookmark,
-                                                        CBookmark::RESUME);
+                                                        CBookmark::RESUME, idVersion);
               resumePointWritten = success;
             }
             if (success)
