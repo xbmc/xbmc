@@ -24,9 +24,9 @@ bool CVideoPlayerAudioWebOS::OpenStream(CDVDStreamInfo hints)
   return m_mediaPipeline.OpenAudioStream(hints);
 }
 
-void CVideoPlayerAudioWebOS::CloseStream(const bool waitForBuffers)
+void CVideoPlayerAudioWebOS::CloseStream(bool)
 {
-  m_mediaPipeline.CloseAudioStream(waitForBuffers);
+  m_mediaPipeline.CloseAudioStream();
 }
 
 void CVideoPlayerAudioWebOS::SetSpeed(const int speed)
