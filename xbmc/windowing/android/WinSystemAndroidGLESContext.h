@@ -9,6 +9,7 @@
 #pragma once
 
 #include "WinSystemAndroid.h"
+#include "rendering/gles/GuiCompositeGLES.h"
 #include "rendering/gles/RenderSystemGLES.h"
 #include "utils/EGLUtils.h"
 #include "utils/GlobalsHandling.h"
@@ -28,6 +29,7 @@ public:
   // Implementation of CWinSystemBase via CWinSystemAndroid
   CRenderSystemBase *GetRenderSystem() override { return this; }
   bool InitWindowSystem() override;
+  bool DestroyRenderSystem() override;
   bool CreateNewWindow(const std::string& name,
                        bool fullScreen,
                        RESOLUTION_INFO& res) override;
@@ -38,10 +40,18 @@ public:
   std::unique_ptr<CVideoSync> GetVideoSync(CVideoReferenceClock* clock) override;
 
   float GetFrameLatencyAdjustment() override;
+  bool SetVideoOutput(const VideoPicture* videoPicture) override;
   bool SetHDR(const VideoPicture* videoPicture) override;
   int GetOutputBitDepth() const override;
   KODI::UTILS::Eotf GetEotf() const override;
   KODI::UTILS::Colorimetry GetColorimetry() const override;
+
+  // GUI compositing for HDR
+  bool SetGuiCompositing(int colorTransfer) override;
+  bool BeginGuiComposite(bool guiWillRender) override;
+  void EndGuiComposite() override;
+  void CompositeGui() override;
+  bool IsHdrComposite() const override { return m_guiComposite.IsActive(); }
 
   EGLDisplay GetEGLDisplay() const;
   EGLSurface GetEGLSurface() const;
@@ -56,6 +66,7 @@ private:
   bool CreateSurface();
 
   CEGLContextUtils m_pGLContext;
+  CGuiCompositeGLES m_guiComposite;
   EGLint m_renderableType = 0;
   bool m_hasHDRConfig = false;
 
@@ -64,4 +75,7 @@ private:
   EGLint m_HDRColorSpace = EGL_NONE;
   bool m_hasEGL_ST2086_Extension = false;
   bool m_hasEGL_BT2020_PQ_Colorspace_Extension = false;
+  // True while the MediaCodec surface renderer posts the video to its own
+  // SurfaceView, which the system compositor blends the GUI surface over.
+  bool m_videoOnSeparateSurface = false;
 };
