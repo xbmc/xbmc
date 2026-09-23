@@ -60,6 +60,7 @@ private:
 
 
   CCriticalSection    m_section;
+  unsigned int m_subtitleStream{0};
   bool m_inMenu{false};
 };
 
