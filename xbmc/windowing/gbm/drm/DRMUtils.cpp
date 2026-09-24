@@ -746,10 +746,32 @@ bool CDRMUtils::FindCrtc()
 
 bool CDRMUtils::RestoreOriginalMode()
 {
+  if (!m_mode_set)
+    return false;
+
   if (!m_orig_crtc)
   {
-    return false;
+    // Nothing had driven the connector before us, so there is no mode to
+    // put back. Leaving ours up would leak the last frame to whatever
+    // comes next, so switch the output off. A crtc that had a mode when
+    // we started belongs to another output and is left alone.
+    if (!m_crtc || m_crtc->GetModeValid())
+      return false;
+
+    if (drmModeSetCrtc(m_fd, m_crtc->GetCrtcId(), 0, 0, 0, nullptr, 0, nullptr))
+    {
+      CLog::LogF(LOGERROR, "Failed to disable crtc {}", m_crtc->GetCrtcId());
+      return false;
+    }
+
+    CLog::LogF(LOGDEBUG, "Disabled crtc {}, nothing to restore", m_crtc->GetCrtcId());
+    return true;
   }
+
+  // A mode found without a framebuffer cannot be set again, and closing
+  // the device leaves the crtc in that state anyway.
+  if (m_orig_crtc->GetBufferId() == 0)
+    return false;
 
   auto ret = drmModeSetCrtc(m_fd, m_orig_crtc->GetCrtcId(), m_orig_crtc->GetBufferId(),
                             m_orig_crtc->GetX(), m_orig_crtc->GetY(), m_connector->GetConnectorId(),
@@ -780,6 +802,7 @@ void CDRMUtils::DestroyDrm()
   m_encoder = nullptr;
   m_crtc = nullptr;
   m_orig_crtc = nullptr;
+  m_mode_set = false;
   m_video_plane = nullptr;
   m_gui_plane = nullptr;
 }
