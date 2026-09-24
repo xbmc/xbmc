@@ -803,7 +803,33 @@ bool CDRMUtils::RestoreOriginalMode()
 {
   if (!m_orig_crtc)
   {
-    return false;
+    // Nothing drove this output before Kodi, so leave it off as found
+    if (!m_display_changed)
+      return false;
+
+    if (drmModeSetCrtc(m_fd, m_crtc->GetCrtcId(), 0, 0, 0, nullptr, 0, nullptr))
+    {
+      CLog::LogF(LOGERROR, "Failed to disable crtc {}", m_crtc->GetCrtcId());
+      return false;
+    }
+
+    CLog::LogF(LOGDEBUG, "Disabled crtc {}, nothing to restore", m_crtc->GetCrtcId());
+    return true;
+  }
+
+  if (m_orig_crtc->GetBufferId() == 0)
+  {
+    if (!m_display_changed)
+      return false;
+
+    if (drmModeSetCrtc(m_fd, m_orig_crtc->GetCrtcId(), 0, 0, 0, nullptr, 0, nullptr))
+    {
+      CLog::LogF(LOGERROR, "Failed to disable crtc {}", m_orig_crtc->GetCrtcId());
+      return false;
+    }
+
+    CLog::LogF(LOGDEBUG, "Disabled crtc {}, no framebuffer to restore", m_orig_crtc->GetCrtcId());
+    return true;
   }
 
   auto ret = drmModeSetCrtc(m_fd, m_orig_crtc->GetCrtcId(), m_orig_crtc->GetBufferId(),
@@ -835,6 +861,7 @@ void CDRMUtils::DestroyDrm()
   m_encoder = nullptr;
   m_crtc = nullptr;
   m_orig_crtc = nullptr;
+  m_display_changed = false;
   m_video_plane = nullptr;
   m_gui_plane = nullptr;
 }

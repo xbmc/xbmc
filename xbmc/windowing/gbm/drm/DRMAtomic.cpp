@@ -87,6 +87,8 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
 
     if (!AddProperty(m_crtc, "ACTIVE", m_active ? 1 : 0))
       return;
+
+    m_req->SetCarriesMode();
   }
 
   // In Direct-To-Plane (dual plane) mode m_gui_plane is the output
@@ -162,6 +164,9 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     if (rendered || videoLayer)
       m_lastFlipNonBlocking.store((flags & DRM_MODE_ATOMIC_NONBLOCK) != 0,
                                   std::memory_order_relaxed);
+
+    if (rendered || videoLayer || ((flags & DRM_MODE_ATOMIC_ALLOW_MODESET) && m_req->CarriesMode()))
+      m_display_changed = true;
 
     // Sync the property cache with values the kernel accepted.
     // This must happen after a successful commit so that

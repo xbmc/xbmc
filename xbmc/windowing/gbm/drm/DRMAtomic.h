@@ -71,6 +71,8 @@ private:
 
     bool AddProperty(CDRMObject* object, const char* name, uint64_t value);
     void HoldBlob(std::shared_ptr<CDRMPropertyBlob> blob) { m_blobs.push_back(std::move(blob)); }
+    void SetCarriesMode() { m_carriesMode = true; }
+    bool CarriesMode() const { return m_carriesMode; }
     void CacheProperties();
     void LogAtomicRequest();
 
@@ -83,6 +85,7 @@ private:
     std::map<CDRMObject*, std::map<uint32_t, uint64_t>> m_atomicRequestItems;
     // blobs referenced by id in this request, must outlive it
     std::vector<std::shared_ptr<CDRMPropertyBlob>> m_blobs;
+    bool m_carriesMode{false};
 
     struct DrmModeAtomicReqDeleter
     {
