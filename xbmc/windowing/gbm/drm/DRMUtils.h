@@ -105,6 +105,7 @@ protected:
   CDRMCrtc* m_crtc{nullptr};
   CDRMCrtc* m_old_crtc{nullptr};
   CDRMCrtc* m_orig_crtc{nullptr};
+  std::vector<std::pair<CDRMCrtc*, CDRMConnector*>> m_orig_connectors{};
   CDRMPlane* m_video_plane{nullptr};
   CDRMPlane* m_gui_plane{nullptr};
   drmModeModeInfo* m_mode = nullptr;
@@ -121,6 +122,7 @@ private:
   bool FindConnector();
   bool FindEncoder();
   bool FindCrtc();
+  void RefreshDisplacedRoutes();
   bool FindPreferredMode();
   bool RestoreOriginalMode();
   RESOLUTION_INFO GetResolutionInfo(drmModeModeInfoPtr mode);
