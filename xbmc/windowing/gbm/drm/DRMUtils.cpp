@@ -855,30 +855,54 @@ bool CDRMUtils::FindCrtc()
 
 bool CDRMUtils::RestoreOriginalMode()
 {
-  if (!m_orig_crtc)
+  std::vector<CDRMCrtc*> restored;
+
+  // restore every displaced route, grouped by crtc
+  for (const auto& [crtc, conn] : m_orig_connectors)
   {
-    return false;
+    if (std::ranges::find(restored, crtc) != restored.end())
+      continue;
+    restored.push_back(crtc);
+
+    std::vector<uint32_t> connectors;
+    for (const auto& [c, cconn] : m_orig_connectors)
+      if (c == crtc)
+        connectors.push_back(*cconn->GetConnectorId());
+
+    if (drmModeSetCrtc(m_fd, crtc->GetCrtcId(), crtc->GetBufferId(), crtc->GetX(), crtc->GetY(),
+                       connectors.data(), static_cast<int>(connectors.size()), crtc->GetMode()))
+    {
+      CLog::LogF(LOGERROR, "Failed to restore crtc {}", crtc->GetCrtcId());
+      return false;
+    }
   }
 
-  std::vector<uint32_t> connectors;
-  if (m_orig_connectors.empty())
-    connectors.push_back(*m_connector->GetConnectorId());
-  else
-    for (auto* conn : m_orig_connectors)
-      connectors.push_back(*conn->GetConnectorId());
-
-  auto ret = drmModeSetCrtc(m_fd, m_orig_crtc->GetCrtcId(), m_orig_crtc->GetBufferId(),
-                            m_orig_crtc->GetX(), m_orig_crtc->GetY(), connectors.data(),
-                            static_cast<int>(connectors.size()), m_orig_crtc->GetMode());
-
-  if (ret)
+  if (m_orig_crtc && std::ranges::find(restored, m_orig_crtc) == restored.end())
   {
-    CLog::LogF(LOGERROR, "Failed to set original crtc mode");
-    return false;
+    // our own original route: put our connector back on its crtc
+    uint32_t connectorId = *m_connector->GetConnectorId();
+    if (drmModeSetCrtc(m_fd, m_orig_crtc->GetCrtcId(), m_orig_crtc->GetBufferId(),
+                       m_orig_crtc->GetX(), m_orig_crtc->GetY(), &connectorId, 1,
+                       m_orig_crtc->GetMode()))
+    {
+      CLog::LogF(LOGERROR, "Failed to set original crtc mode");
+      return false;
+    }
+    restored.push_back(m_orig_crtc);
+  }
+
+  // a crtc nothing drove before goes back to idle instead of leaking the
+  // last frame to whatever comes next
+  if (m_crtc && std::ranges::find(restored, m_crtc) == restored.end())
+  {
+    if (drmModeSetCrtc(m_fd, m_crtc->GetCrtcId(), 0, 0, 0, nullptr, 0, nullptr))
+    {
+      CLog::LogF(LOGERROR, "Failed to disable crtc {}", m_crtc->GetCrtcId());
+      return false;
+    }
   }
 
   CLog::LogF(LOGDEBUG, "Set original crtc mode");
-
   return true;
 }
 
