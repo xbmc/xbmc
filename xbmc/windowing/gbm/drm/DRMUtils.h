@@ -131,8 +131,11 @@ protected:
   std::vector<std::unique_ptr<CDRMPlane>> m_planes;
 
 private:
-  bool FindConnector();
+  bool OpenDrmDevice(bool needConnector, bool driven);
+  bool FindConnector(bool driven);
   bool FindEncoder();
+  CDRMCrtc* FindCrtcForEncoder(const CDRMEncoder& encoder) const;
+  bool IsCrtcUsable(const CDRMCrtc* crtc) const;
   bool FindCrtc();
   bool FindPreferredMode();
   bool RestoreOriginalMode();
