@@ -11,6 +11,7 @@
 #include "DBusUtil.h"
 #include "storage/IStorageProvider.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -46,7 +47,7 @@ class CUDisks2Provider : public IStorageProvider
     std::string m_label;
     std::string m_device;
     bool m_isSystem = false;
-    u_int64_t m_size = 0;
+    uint64_t m_size = 0;
 
     explicit Block(const char *object);
     ~Block() = default;
