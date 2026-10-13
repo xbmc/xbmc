@@ -80,22 +80,28 @@ CThread::~CThread()
 
 void CThread::Create(bool bAutoDelete)
 {
-  if (m_thread != nullptr)
+  bool exited = false;
   {
-    // if the thread exited on it's own, without a call to StopThread, then we can get here
-    // incorrectly. We should be able to determine this by checking the promise.
-    std::future_status stat = m_future.wait_for(std::chrono::milliseconds(0));
-    // a status of 'ready' means the future contains the value so the thread has exited
-    // since the thread can't exit without setting the future.
-    if (stat == std::future_status::ready) // this is an indication the thread has exited.
-      StopThread(true);  // so let's just clean up
-    else
-    { // otherwise we have a problem.
-      CLog::Log(LOGERROR, "{} - fatal error creating thread {} - old thread id not null",
-                __FUNCTION__, m_ThreadName);
-      exit(1);
+    std::unique_lock l(m_CriticalSection);
+    if (m_thread != nullptr)
+    {
+      // if the thread exited on it's own, without a call to StopThread, then we can get here
+      // incorrectly. We should be able to determine this by checking the promise.
+      std::future_status stat = m_future.wait_for(std::chrono::milliseconds(0));
+      // a status of 'ready' means the future contains the value so the thread has exited
+      // since the thread can't exit without setting the future.
+      if (stat == std::future_status::ready) // this is an indication the thread has exited.
+        exited = true;
+      else
+      { // otherwise we have a problem.
+        CLog::Log(LOGERROR, "{} - fatal error creating thread {} - old thread id not null",
+                  __FUNCTION__, m_ThreadName);
+        exit(1);
+      }
     }
   }
+  if (exited)
+    StopThread(true); // so let's just clean up
 
   m_bAutoDelete = bAutoDelete;
   m_bStop = false;
@@ -181,6 +187,7 @@ void CThread::Create(bool bAutoDelete)
 
 bool CThread::IsRunning() const
 {
+  std::unique_lock l(m_CriticalSection);
   if (m_thread != nullptr) {
     // it's possible that the thread exited on it's own without a call to StopThread. If so then
     // the promise should be fulfilled.

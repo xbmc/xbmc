@@ -139,7 +139,7 @@ private:
   CEvent m_StopEvent;
   CEvent m_StopWaitEvent{true};
   CEvent m_StartEvent;
-  CCriticalSection m_CriticalSection;
+  mutable CCriticalSection m_CriticalSection;
   IRunnable* m_pRunnable;
 
   std::string m_ThreadName;
