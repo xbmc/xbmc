@@ -26744,6 +26744,12 @@ msgctxt "#40869"
 msgid "The repository does not support this version of Kodi."
 msgstr ""
 
+#. Context menu item for navigating to an artist from a music library album or song
+#: xbmc/music/ContextMenus.cpp
+msgctxt "#40870"
+msgid "Go to artist"
+msgstr ""
+
 #. Context menu item for navigating to the full album from a music library album or song
 #: xbmc/music/ContextMenus.cpp
 msgctxt "#40871"
