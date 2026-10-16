@@ -1,5 +1,6 @@
 if(TARGET ${APP_NAME_LC}::Python)
-  set(SOURCES TestPythonBindings.cpp
+  set(SOURCES TestLanguageHook.cpp
+              TestPythonBindings.cpp
               TestWindowControls.cpp
               TestWindowGetControl.cpp)
 
