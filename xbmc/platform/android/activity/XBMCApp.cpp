@@ -117,6 +117,7 @@
 #include <unistd.h>
 
 #define ACTION_XBMC_RESUME "android.intent.XBMC_RESUME"
+#define ACTION_XBMC_HOME "android.intent.XBMC_HOME"
 
 #define PLAYBACK_STATE_STOPPED  0x0000
 #define PLAYBACK_STATE_PLAYING  0x0001
@@ -1580,6 +1581,13 @@ void CXBMCApp::HandleIntent(CJNIIntent intent)
                                                    static_cast<void*>(item.release()));
       }
     }
+  }
+  else if (action == ACTION_XBMC_HOME)
+  {
+    if (const auto messenger = CServiceBroker::GetAppMessenger())
+      messenger->PostMsg(
+          TMSG_GUI_ACTION, WINDOW_INVALID, -1,
+          static_cast<void*>(new CAction(ACTION_BUILT_IN_FUNCTION, "ActivateWindow(Home)")));
   }
   else if (action == ACTION_XBMC_RESUME)
   {
