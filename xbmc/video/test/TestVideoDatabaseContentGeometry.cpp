@@ -476,6 +476,12 @@ void RestateVideo154(CDatabase& db)
       "Hue float, Saturation float)"));
 }
 
+//! The migrated database, with the schema version the upgrade must reach.
+struct MigratedVideoDatabase : CVideoDatabase
+{
+  using CDatabase::GetSchemaVersion;
+};
+
 } // unnamed namespace
 
 //! The real 154 to 155 upgrade, driven through CDatabaseManager to the current schema.
@@ -500,11 +506,12 @@ TEST(TestVideoDatabaseContentGeometryMigration, UpgradingFrom154AddsTheTableAndI
   ASSERT_TRUE(UpgradeThroughManager(&CAdvancedSettings::m_databaseVideo, "MyVideosMigration"))
       << "the database manager could not migrate the video database";
 
-  CVideoDatabase migrated;
+  MigratedVideoDatabase migrated;
+  const int schema{migrated.GetSchemaVersion()};
   ASSERT_EQ(CDatabase::ConnectionState::STATE_CONNECTED,
-            migrated.Connect("MyVideosMigration157", settings, false));
+            migrated.Connect("MyVideosMigration" + std::to_string(schema), settings, false));
 
-  EXPECT_EQ(157, migrated.GetSingleValueInt("SELECT idVersion FROM version"));
+  EXPECT_EQ(schema, migrated.GetSingleValueInt("SELECT idVersion FROM version"));
 
   // 157 drops the zoom the custom view mode no longer has, and keeps the rest of the row.
   EXPECT_EQ(0, migrated.GetSingleValueInt(
