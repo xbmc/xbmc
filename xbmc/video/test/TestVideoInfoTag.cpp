@@ -20,6 +20,7 @@
 #include "utils/StreamDetails.h"
 #include "utils/Variant.h"
 #include "utils/XBMCTinyXML.h"
+#include "utils/XBMCTinyXML2.h"
 #include "utils/XMLUtils.h"
 #include "video/VideoInfoTag.h"
 #include "video/VideoManagerTypes.h"
@@ -37,33 +38,47 @@
 
 using KODI::LANGUAGE::CLanguageTag;
 
+namespace
+{
+// Loading still uses TinyXML1
+bool LoadSaved(CVideoInfoTag& details, const CXBMCTinyXML2& saved)
+{
+  CXBMCTinyXML doc;
+  doc.Parse(XMLUtils::NodeStringSerialization(saved.RootElement(),
+                                              XMLUtils::SerializationFormat::COMPACT));
+  return details.Load(doc.RootElement(), true, false);
+}
+} // namespace
+
 TEST(TestVideoInfoTag, SaveNfoVersion)
 {
   for (const auto* root : {"movie", "tvshow", "episodedetails", "musicvideo"})
   {
     SCOPED_TRACE(root);
     CVideoInfoTag details;
-    CXBMCTinyXML doc;
+    CXBMCTinyXML2 doc;
     ASSERT_TRUE(details.Save(&doc, root));
     ASSERT_NE(nullptr, doc.RootElement());
     EXPECT_STREQ(root, doc.RootElement()->Value());
     EXPECT_STREQ("0", doc.RootElement()->Attribute("version"));
     int version = -1;
-    EXPECT_EQ(TIXML_SUCCESS, doc.RootElement()->QueryIntAttribute("version", &version));
+    EXPECT_EQ(tinyxml2::XML_SUCCESS, doc.RootElement()->QueryIntAttribute("version", &version));
     EXPECT_EQ(0, version);
 
-    TiXmlElement container("videodb");
-    ASSERT_TRUE(details.Save(&container, root));
-    EXPECT_EQ(nullptr, container.Attribute("version"));
+    CXBMCTinyXML2 containerDoc;
+    tinyxml2::XMLElement* container = containerDoc.NewElement("videodb");
+    containerDoc.InsertEndChild(container);
+    ASSERT_TRUE(details.Save(container, root));
+    EXPECT_EQ(nullptr, container->Attribute("version"));
     EXPECT_TRUE(
-        XMLUtils::AreNodesSerializationsEqual(doc.RootElement(), container.FirstChildElement()));
+        XMLUtils::AreNodesSerializationsEqual(doc.RootElement(), container->FirstChildElement()));
   }
 }
 
 TEST(TestVideoInfoTag, SaveUnrelatedRootWithoutNfoVersion)
 {
   CVideoInfoTag details;
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   ASSERT_TRUE(details.Save(&doc, "details"));
   ASSERT_NE(nullptr, doc.RootElement());
   EXPECT_EQ(nullptr, doc.RootElement()->Attribute("version"));
@@ -306,8 +321,8 @@ constexpr std::string_view POPULATED_TVSHOW{R"(<tvshow version="0">
 
 std::string Normalized(std::string_view xml)
 {
-  CXBMCTinyXML doc;
-  doc.Parse(std::string{xml});
+  CXBMCTinyXML2 doc;
+  doc.Parse(xml);
   return XMLUtils::NodeStringSerialization(doc.RootElement(),
                                            XMLUtils::SerializationFormat::COMPACT);
 }
@@ -315,16 +330,17 @@ std::string Normalized(std::string_view xml)
 
 TEST(TestVideoInfoTag, SavePopulated)
 {
-  TiXmlElement art("art");
-  XMLUtils::SetString(&art, "poster", "poster.jpg");
+  CXBMCTinyXML2 artDoc;
+  tinyxml2::XMLElement* art = artDoc.NewElement("art");
+  XMLUtils::SetString(art, "poster", "poster.jpg");
 
-  CXBMCTinyXML doc;
-  ASSERT_TRUE(PopulatedTag().Save(&doc, "tvshow", true, &art));
+  CXBMCTinyXML2 doc;
+  ASSERT_TRUE(PopulatedTag().Save(&doc, "tvshow", true, art));
   EXPECT_EQ(
       Normalized(POPULATED_TVSHOW),
       XMLUtils::NodeStringSerialization(doc.RootElement(), XMLUtils::SerializationFormat::COMPACT));
   // The caller keeps its node
-  EXPECT_NE(nullptr, art.FirstChildElement("poster"));
+  EXPECT_NE(nullptr, art->FirstChildElement("poster"));
 }
 
 TEST(TestVideoInfoTag, SaveTextEpisodeGuide)
@@ -332,7 +348,7 @@ TEST(TestVideoInfoTag, SaveTextEpisodeGuide)
   CVideoInfoTag details;
   details.SetEpisodeGuide(R"({"tmdb": "1234"})");
 
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   ASSERT_TRUE(details.Save(&doc, "tvshow"));
   EXPECT_EQ(R"({"tmdb": "1234"})", XMLUtils::GetString(doc.RootElement(), "episodeguide"));
 }
@@ -361,7 +377,7 @@ TEST(TestVideoInfoTag, NfoVersionZeroPreservesLoadAndRoundTrip)
       EXPECT_FLOAT_EQ(7.5f, details.GetRating().rating);
       EXPECT_EQ(123, details.GetRating().votes);
 
-      CXBMCTinyXML saved;
+      CXBMCTinyXML2 saved;
       ASSERT_TRUE(details.Save(&saved, root));
       const std::string exported = XMLUtils::NodeStringSerialization(
           saved.RootElement(), XMLUtils::SerializationFormat::COMPACT);
@@ -371,8 +387,8 @@ TEST(TestVideoInfoTag, NfoVersionZeroPreservesLoadAndRoundTrip)
         EXPECT_EQ(unversionedExport, exported);
 
       CVideoInfoTag reloaded;
-      ASSERT_TRUE(reloaded.Load(saved.RootElement(), true, false));
-      CXBMCTinyXML resaved;
+      ASSERT_TRUE(LoadSaved(reloaded, saved));
+      CXBMCTinyXML2 resaved;
       ASSERT_TRUE(reloaded.Save(&resaved, root));
       EXPECT_EQ(exported, XMLUtils::NodeStringSerialization(
                               resaved.RootElement(), XMLUtils::SerializationFormat::COMPACT));
@@ -504,11 +520,11 @@ TEST(TestVideoInfoTag, WriteStreamDetailFlags)
   details.m_streamDetails.AddStream(new CStreamDetailSubtitle(subtitleInfo, CStreamDetail::MEDIA));
   details.m_streamDetails.DetermineBestStreams();
 
-  CXBMCTinyXML xmlDoc;
+  CXBMCTinyXML2 xmlDoc;
   ASSERT_TRUE(details.Save(&xmlDoc, "movie"));
 
   CVideoInfoTag reloaded;
-  ASSERT_TRUE(reloaded.Load(xmlDoc.RootElement(), true, false));
+  ASSERT_TRUE(LoadSaved(reloaded, xmlDoc));
 
   EXPECT_EQ(audioInfo.flags, reloaded.m_streamDetails.GetAudioFlags(1));
   EXPECT_EQ(subtitleInfo.flags, reloaded.m_streamDetails.GetSubtitleFlags(1));
@@ -524,18 +540,18 @@ TEST(TestVideoInfoTag, SaveRuntime)
   details.m_streamDetails.AddStream(video);
   details.m_streamDetails.DetermineBestStreams();
 
-  CXBMCTinyXML xmlDoc;
+  CXBMCTinyXML2 xmlDoc;
   ASSERT_TRUE(details.Save(&xmlDoc, "episodedetails"));
   int runtime{0};
   EXPECT_TRUE(XMLUtils::GetInt(xmlDoc.RootElement(), "runtime", runtime));
   EXPECT_EQ(22, runtime);
 
   CVideoInfoTag reloaded;
-  ASSERT_TRUE(reloaded.Load(xmlDoc.RootElement(), true, false));
+  ASSERT_TRUE(LoadSaved(reloaded, xmlDoc));
   EXPECT_EQ(1320u, reloaded.GetStaticDuration());
 
   CVideoInfoTag noRuntime;
-  CXBMCTinyXML noRuntimeDoc;
+  CXBMCTinyXML2 noRuntimeDoc;
   ASSERT_TRUE(noRuntime.Save(&noRuntimeDoc, "episodedetails"));
   EXPECT_EQ(nullptr, noRuntimeDoc.RootElement()->FirstChildElement("runtime"));
 }
@@ -553,11 +569,11 @@ TEST(TestVideoInfoTag, WriteVideoStreamDetails)
   details.m_streamDetails.AddStream(video);
   details.m_streamDetails.DetermineBestStreams();
 
-  CXBMCTinyXML xmlDoc;
+  CXBMCTinyXML2 xmlDoc;
   ASSERT_TRUE(details.Save(&xmlDoc, "movie"));
 
   CVideoInfoTag reloaded;
-  ASSERT_TRUE(reloaded.Load(xmlDoc.RootElement(), true, false));
+  ASSERT_TRUE(LoadSaved(reloaded, xmlDoc));
 
   EXPECT_EQ("eng", reloaded.m_streamDetails.GetVideoLanguage(1).AsIso6392B());
   EXPECT_EQ("7MEL", reloaded.m_streamDetails.GetVideoHdrDetail(1));
@@ -581,10 +597,10 @@ TEST(TestVideoInfoTag, WriteStreamLanguagesAsTheirWholeTag)
   details.m_streamDetails.AddStream(subtitle);
   details.m_streamDetails.DetermineBestStreams();
 
-  CXBMCTinyXML xmlDoc;
+  CXBMCTinyXML2 xmlDoc;
   ASSERT_TRUE(details.Save(&xmlDoc, "movie"));
 
-  const TiXmlElement* streams{
+  const tinyxml2::XMLElement* streams{
       xmlDoc.RootElement()->FirstChildElement("fileinfo")->FirstChildElement("streamdetails")};
   EXPECT_STREQ("en-AU",
                streams->FirstChildElement("video")->FirstChildElement("language")->GetText());
@@ -609,7 +625,7 @@ TEST(TestVideoInfoTag, EpisodeBookmarkAbsentIsNotExported)
     CVideoInfoTag details;
     ASSERT_TRUE(details.Load(source.RootElement()));
     EXPECT_FALSE(details.HasEpisodeBookmark());
-    CXBMCTinyXML saved;
+    CXBMCTinyXML2 saved;
     ASSERT_TRUE(details.Save(&saved, "episodedetails"));
     EXPECT_EQ(nullptr, saved.RootElement()->FirstChildElement("episodebookmark"));
   }
@@ -633,11 +649,11 @@ TEST(TestVideoInfoTag, EpisodeBookmarkZeroRoundTripsWithPlayerState)
     EXPECT_DOUBLE_EQ(0.0, details.m_EpBookmark.totalTimeInSeconds);
     EXPECT_EQ(state, details.m_EpBookmark.playerState);
 
-    CXBMCTinyXML saved;
+    CXBMCTinyXML2 saved;
     ASSERT_TRUE(details.Save(&saved, "episodedetails"));
     ASSERT_NE(nullptr, saved.RootElement()->FirstChildElement("episodebookmark"));
     CVideoInfoTag reloaded;
-    ASSERT_TRUE(reloaded.Load(saved.RootElement()));
+    ASSERT_TRUE(LoadSaved(reloaded, saved));
     ASSERT_TRUE(reloaded.HasEpisodeBookmark());
     EXPECT_DOUBLE_EQ(std::stod(time), reloaded.m_EpBookmark.timeInSeconds);
     EXPECT_EQ(state, reloaded.m_EpBookmark.playerState);
@@ -656,7 +672,7 @@ TEST(TestVideoInfoTag, EpisodeBookmarkZeroWithoutPlayerState)
     ASSERT_TRUE(details.Load(source.RootElement()));
     EXPECT_TRUE(details.HasEpisodeBookmark());
     EXPECT_DOUBLE_EQ(0.0, details.m_EpBookmark.timeInSeconds);
-    CXBMCTinyXML saved;
+    CXBMCTinyXML2 saved;
     ASSERT_TRUE(details.Save(&saved, "episodedetails"));
     EXPECT_NE(nullptr, saved.RootElement()->FirstChildElement("episodebookmark"));
   }
@@ -678,7 +694,7 @@ TEST(TestVideoInfoTag, EpisodeBookmarkRejectsInvalidPosition)
       CVideoInfoTag details;
       ASSERT_TRUE(details.Load(source.RootElement()));
       EXPECT_FALSE(details.HasEpisodeBookmark());
-      CXBMCTinyXML saved;
+      CXBMCTinyXML2 saved;
       ASSERT_TRUE(details.Save(&saved, "episodedetails"));
       EXPECT_EQ(nullptr, saved.RootElement()->FirstChildElement("episodebookmark"));
     }
@@ -711,11 +727,11 @@ TEST(TestVideoInfoTag, EpisodeBookmarkRoundTrip)
   details.m_EpBookmark.timeInSeconds = 5479.0;
   details.m_EpBookmark.totalTimeInSeconds = 16066.5;
 
-  CXBMCTinyXML xmlDoc;
+  CXBMCTinyXML2 xmlDoc;
   ASSERT_TRUE(details.Save(&xmlDoc, "episodedetails"));
 
   CVideoInfoTag reloaded;
-  ASSERT_TRUE(reloaded.Load(xmlDoc.RootElement(), true, false));
+  ASSERT_TRUE(LoadSaved(reloaded, xmlDoc));
 
   EXPECT_DOUBLE_EQ(5479.0, reloaded.m_EpBookmark.timeInSeconds);
   EXPECT_DOUBLE_EQ(16066.5, reloaded.m_EpBookmark.totalTimeInSeconds);
@@ -792,10 +808,10 @@ TEST(TestVideoInfoTag, ReadTextEpisodeGuide)
   ASSERT_TRUE(details.Load(doc.RootElement(), true, false));
   EXPECT_EQ(R"(<episodeguide>{"tmdb": "1234"}</episodeguide>)", details.m_strEpisodeGuide);
 
-  CXBMCTinyXML saved;
+  CXBMCTinyXML2 saved;
   ASSERT_TRUE(details.Save(&saved, "tvshow"));
   CVideoInfoTag reloaded;
-  ASSERT_TRUE(reloaded.Load(saved.RootElement(), true, false));
+  ASSERT_TRUE(LoadSaved(reloaded, saved));
   EXPECT_EQ(details.m_strEpisodeGuide, reloaded.m_strEpisodeGuide);
 }
 
@@ -803,7 +819,7 @@ TEST(TestVideoInfoTag, ReadTextEpisodeGuide)
 class CVideoInfoTagTest : public CVideoInfoTag
 {
 public:
-  bool ForwardSaveTvShowSeasons(TiXmlNode* node) { return SaveTvShowSeasons(node); }
+  bool ForwardSaveTvShowSeasons(tinyxml2::XMLNode* node) { return SaveTvShowSeasons(node); }
 };
 
 TEST(TestVideoInfoTag, SaveTVShowSeasons)
@@ -811,20 +827,19 @@ TEST(TestVideoInfoTag, SaveTVShowSeasons)
   const std::map<int, CVideoInfoTag::SeasonAttributes> reference = {
       {1, {"season 1", "plot 1"}}, {2, {"", "plot 2"}}, {3, {"season 3", ""}}, {4, {"", ""}}};
 
-  const std::string referenceXml = R"(<namedseason number="1">season 1</namedseason>
-<seasonplot number="1">plot 1</seasonplot>
-<seasonplot number="2">plot 2</seasonplot>
-<namedseason number="3">season 3</namedseason>
-)";
+  const std::string referenceXml = R"(<namedseason number="1">season 1</namedseason>)"
+                                   R"(<seasonplot number="1">plot 1</seasonplot>)"
+                                   R"(<seasonplot number="2">plot 2</seasonplot>)"
+                                   R"(<namedseason number="3">season 3</namedseason>)";
 
   CVideoInfoTagTest details;
   details.SetSeasons(reference);
 
-  CXBMCTinyXML xmlDoc;
+  CXBMCTinyXML2 xmlDoc;
   details.ForwardSaveTvShowSeasons(&xmlDoc);
 
-  EXPECT_EQ(referenceXml, XMLUtils::NodeStringSerialization(xmlDoc.RootElement(),
-                                                            XMLUtils::SerializationFormat::PRETTY));
+  EXPECT_EQ(referenceXml, XMLUtils::NodeStringSerialization(
+                              xmlDoc.RootElement(), XMLUtils::SerializationFormat::COMPACT));
 }
 
 TEST(TestVideoInfoTag, SetUniqueIDs)
@@ -1096,17 +1111,15 @@ TEST(TestVideoInfoTag, ContentGeometryRoundTripsThroughNfo)
       {.aspects = {2.35f, 1.78f}, .identity = FileIdentity{68'719'476'736, 1'700'000'000}});
   ASSERT_TRUE(written.HasContentGeometry());
 
-  CXBMCTinyXML doc;
-  doc.InsertEndChild(TiXmlElement("root"));
-  ASSERT_TRUE(written.Save(doc.RootElement(), "movie", true));
+  CXBMCTinyXML2 doc;
+  ASSERT_TRUE(written.Save(&doc, "movie", true));
 
-  const TiXmlElement* block{
-      doc.RootElement()->FirstChildElement("movie")->FirstChildElement("contentgeometry")};
+  const tinyxml2::XMLElement* block{doc.RootElement()->FirstChildElement("contentgeometry")};
   ASSERT_NE(nullptr, block);
 
   // Only what describes the picture is written: each ratio, human readable, dominant first.
   std::vector<std::string> written_;
-  for (const TiXmlElement* child = block->FirstChildElement(); child;
+  for (const tinyxml2::XMLElement* child = block->FirstChildElement(); child;
        child = child->NextSiblingElement())
   {
     EXPECT_STREQ("aspect", child->Value());
@@ -1115,7 +1128,7 @@ TEST(TestVideoInfoTag, ContentGeometryRoundTripsThroughNfo)
   EXPECT_EQ((std::vector<std::string>{"2.35", "1.78"}), written_);
 
   CVideoInfoTag read;
-  ASSERT_TRUE(read.Load(doc.RootElement()->FirstChildElement("movie"), true, false));
+  ASSERT_TRUE(LoadSaved(read, doc));
 
   ASSERT_TRUE(read.HasContentGeometry());
   const ContentGeometryRecord loaded{read.m_contentGeometry.Get()};
@@ -1133,12 +1146,10 @@ TEST(TestVideoInfoTag, NoReadingWritesNoContentGeometry)
   CVideoInfoTag written;
   written.m_contentGeometry.Set({.aspects = {}, .identity = {8'000'000'000, 1'700'000'000}});
 
-  CXBMCTinyXML doc;
-  doc.InsertEndChild(TiXmlElement("root"));
-  ASSERT_TRUE(written.Save(doc.RootElement(), "movie", true));
+  CXBMCTinyXML2 doc;
+  ASSERT_TRUE(written.Save(&doc, "movie", true));
 
-  EXPECT_EQ(nullptr,
-            doc.RootElement()->FirstChildElement("movie")->FirstChildElement("contentgeometry"));
+  EXPECT_EQ(nullptr, doc.RootElement()->FirstChildElement("contentgeometry"));
 }
 
 //! An NFO with no geometry leaves the tag reporting none, not an empty rectangle.
