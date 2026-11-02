@@ -7,6 +7,7 @@
  */
 
 #include "ServiceBroker.h"
+#include "XBDateTime.h"
 #include "filesystem/File.h"
 #include "language/Language.h"
 #include "language/LanguageTag.h"
@@ -21,12 +22,14 @@
 #include "utils/XBMCTinyXML.h"
 #include "utils/XMLUtils.h"
 #include "video/VideoInfoTag.h"
+#include "video/VideoManagerTypes.h"
 #include "video/geometry/EffectiveGeometry.h"
 #include "video/geometry/GeometrySettings.h"
 #include "video/geometry/test/GeometryTestHelpers.h"
 
 #include <map>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -64,6 +67,274 @@ TEST(TestVideoInfoTag, SaveUnrelatedRootWithoutNfoVersion)
   ASSERT_TRUE(details.Save(&doc, "details"));
   ASSERT_NE(nullptr, doc.RootElement());
   EXPECT_EQ(nullptr, doc.RootElement()->Attribute("version"));
+}
+
+namespace
+{
+CVideoInfoTag PopulatedTag()
+{
+  CVideoInfoTag details;
+  details.SetTitle("Tom & Jerry's \"Café\"");
+  details.SetOriginalTitle("Original title");
+  details.SetShowTitle("Show title");
+  details.SetSortTitle("Sort title");
+  details.SetRating(7.5f, 100, "imdb", true);
+  details.SetRating(8.0f, 50, "tmdb");
+  details.SetUserrating(9);
+  details.m_EpBookmark.timeInSeconds = 60.0;
+  details.m_EpBookmark.totalTimeInSeconds = 120.0;
+  details.m_EpBookmark.playerState = "<state><subtitle>1</subtitle></state>";
+  details.m_iTop250 = 12;
+  details.m_iSeason = 2;
+  details.m_iEpisode = 3;
+  details.m_iSpecialSortSeason = 4;
+  details.m_iSpecialSortEpisode = 5;
+  details.SetPlotOutline("Outline");
+  details.SetPlot("Plot");
+  details.SetTagLine("Tagline");
+  details.SetDuration(1320);
+  details.m_strPictureURL.SetData(R"(<thumb aspect="poster" preview="p1.jpg">1.jpg</thumb>)"
+                                  R"(<thumb aspect="banner">2.jpg</thumb>)");
+  details.m_fanart.m_xml =
+      R"(<fanart url="http://f/"><thumb preview="p.jpg">f.jpg</thumb></fanart>)";
+  details.SetMPAARating("Rated R");
+  details.SetPlayCount(2);
+  details.m_lastPlayed = CDateTime(2020, 1, 2, 3, 4, 5);
+  details.SetFile("file.mkv");
+  details.SetPath("/videos/");
+  details.SetFileNameAndPath("/videos/file.mkv");
+  details.SetBasePath("/videos/file.mkv");
+  details.SetEpisodeGuide(R"(<episodeguide><url cache="e.json">http://e/</url></episodeguide>)");
+  details.SetUniqueID("tt0000001", "imdb", true);
+  details.SetUniqueID("42", "tmdb");
+  details.SetGenre({"Drama", "Comedy"});
+  details.SetCountry({"Germany"});
+  details.SetSet("A set");
+  details.SetSetOverview("Set overview");
+  details.SetTags({"Tag"});
+  details.GetAssetInfo().SetTitle("Director's cut");
+  details.GetAssetInfo().SetId(40400);
+  details.GetAssetInfo().SetType(VideoAssetType::VERSION);
+  details.SetHasVideoVersions(true);
+  details.SetIsDefaultVideoVersion(true);
+  details.SetWritingCredits({"Writer"});
+  details.SetDirector({"Director"});
+  details.SetPremiered(CDateTime(2001, 2, 3, 0, 0, 0));
+  details.SetStatus("Ended");
+  details.SetProductionCode("P1");
+  details.m_firstAired = CDateTime(2001, 2, 4, 0, 0, 0);
+  details.SetStudio({"Studio"});
+  details.SetTrailer("trailer.mkv");
+
+  auto* video = new CStreamDetailVideo();
+  video->m_strCodec = "hevc";
+  video->m_fAspect = 1.78f;
+  video->m_iWidth = 1920;
+  video->m_iHeight = 1080;
+  video->m_iDuration = 1319;
+  video->m_strStereoMode = "left_right";
+  video->m_language = CLanguageTag::Parse("eng");
+  video->m_strHdrType = "dolbyvision";
+  video->m_strHdrDetail = "7MEL";
+  video->SetSource(CStreamDetail::MEDIA);
+  details.m_streamDetails.AddStream(video);
+  AudioStreamInfo audioInfo;
+  audioInfo.codecName = "dts";
+  audioInfo.language = CLanguageTag::Parse("eng");
+  audioInfo.channels = 6;
+  audioInfo.flags = StreamFlags::FLAG_DEFAULT;
+  details.m_streamDetails.AddStream(new CStreamDetailAudio(audioInfo, CStreamDetail::MEDIA));
+  SubtitleStreamInfo subtitleInfo;
+  subtitleInfo.language = CLanguageTag::Parse("ger");
+  subtitleInfo.flags = StreamFlags::FLAG_FORCED;
+  details.m_streamDetails.AddStream(new CStreamDetailSubtitle(subtitleInfo, CStreamDetail::MEDIA));
+  details.m_streamDetails.DetermineBestStreams();
+
+  for (const auto* name : {"Actor 1", "Actor 2"})
+  {
+    SActorInfo actor;
+    actor.strName = name;
+    actor.strRole = std::string{"Role of "} + name;
+    actor.order = static_cast<int>(details.m_cast.size());
+    actor.thumbUrl.ParseFromData(std::string{"<thumb>"} + name + ".jpg</thumb>");
+    details.m_cast.emplace_back(std::move(actor));
+  }
+  details.SetArtist({"Artist"});
+  details.SetShowLink({"Show link"});
+  details.SetSeasons({{1, {"Season 1", "Season plot 1"}}});
+  details.SetResumePoint(30.0, 1320.0, "<state><audio>2</audio></state>");
+  details.m_dateAdded = CDateTime(2020, 1, 1, 10, 11, 12);
+  details.SetOriginalLanguage("en");
+  return details;
+}
+
+constexpr std::string_view POPULATED_TVSHOW{R"(<tvshow version="0">
+  <title>Tom &amp; Jerry&apos;s &quot;Café&quot;</title>
+  <originaltitle>Original title</originaltitle>
+  <showtitle>Show title</showtitle>
+  <sorttitle>Sort title</sorttitle>
+  <ratings>
+    <rating name="imdb" max="10" default="true">
+      <value>7.500000</value>
+      <votes>100</votes>
+    </rating>
+    <rating name="tmdb" max="10">
+      <value>8.000000</value>
+      <votes>50</votes>
+    </rating>
+  </ratings>
+  <userrating>9</userrating>
+  <episodebookmark>
+    <position>60.000000</position>
+    <total>120.000000</total>
+    <playerstate>
+      <state>
+        <subtitle>1</subtitle>
+      </state>
+    </playerstate>
+  </episodebookmark>
+  <top250>12</top250>
+  <season>2</season>
+  <episode>3</episode>
+  <displayseason>4</displayseason>
+  <displayepisode>5</displayepisode>
+  <outline>Outline</outline>
+  <plot>Plot</plot>
+  <tagline>Tagline</tagline>
+  <runtime>22</runtime>
+  <thumb aspect="poster" preview="p1.jpg">1.jpg</thumb>
+  <thumb aspect="banner">2.jpg</thumb>
+  <fanart url="http://f/">
+    <thumb preview="p.jpg">f.jpg</thumb>
+  </fanart>
+  <mpaa>Rated R</mpaa>
+  <playcount>2</playcount>
+  <lastplayed>2020-01-02</lastplayed>
+  <file>file.mkv</file>
+  <path>/videos/</path>
+  <filenameandpath>/videos/file.mkv</filenameandpath>
+  <basepath>/videos/file.mkv</basepath>
+  <episodeguide>
+    <url cache="e.json">http://e/</url>
+  </episodeguide>
+  <id>tt0000001</id>
+  <uniqueid type="imdb" default="true">tt0000001</uniqueid>
+  <uniqueid type="tmdb">42</uniqueid>
+  <genre>Drama</genre>
+  <genre>Comedy</genre>
+  <country>Germany</country>
+  <set>
+    <name>A set</name>
+    <overview>Set overview</overview>
+  </set>
+  <tag>Tag</tag>
+  <videoassettitle>Director&apos;s cut</videoassettitle>
+  <videoassetid>40400</videoassetid>
+  <videoassettype>1</videoassettype>
+  <hasvideoversions>true</hasvideoversions>
+  <hasvideoextras>false</hasvideoextras>
+  <isdefaultvideoversion>true</isdefaultvideoversion>
+  <credits>Writer</credits>
+  <director>Director</director>
+  <premiered>2001-02-03</premiered>
+  <year>2001</year>
+  <status>Ended</status>
+  <code>P1</code>
+  <aired>2001-02-04</aired>
+  <studio>Studio</studio>
+  <trailer>trailer.mkv</trailer>
+  <fileinfo>
+    <streamdetails>
+      <video>
+        <codec>hevc</codec>
+        <aspect>1.780000</aspect>
+        <width>1920</width>
+        <height>1080</height>
+        <durationinseconds>1319</durationinseconds>
+        <stereomode>left_right</stereomode>
+        <language>en</language>
+        <hdrtype>dolbyvision</hdrtype>
+        <hdrdetail>7MEL</hdrdetail>
+      </video>
+      <audio>
+        <codec>dts</codec>
+        <language>en</language>
+        <channels>6</channels>
+        <flags>
+          <flag>default</flag>
+        </flags>
+      </audio>
+      <subtitle>
+        <language>de</language>
+        <flags>
+          <flag>forced</flag>
+        </flags>
+      </subtitle>
+    </streamdetails>
+  </fileinfo>
+  <actor>
+    <name>Actor 1</name>
+    <role>Role of Actor 1</role>
+    <order>0</order>
+    <thumb>Actor 1.jpg</thumb>
+  </actor>
+  <actor>
+    <name>Actor 2</name>
+    <role>Role of Actor 2</role>
+    <order>1</order>
+    <thumb>Actor 2.jpg</thumb>
+  </actor>
+  <artist>Artist</artist>
+  <showlink>Show link</showlink>
+  <namedseason number="1">Season 1</namedseason>
+  <seasonplot number="1">Season plot 1</seasonplot>
+  <resume>
+    <position>30.000000</position>
+    <total>1320.000000</total>
+    <playerstate>
+      <state>
+        <audio>2</audio>
+      </state>
+    </playerstate>
+  </resume>
+  <dateadded>2020-01-01 10:11:12</dateadded>
+  <originallanguage>en</originallanguage>
+  <art>
+    <poster>poster.jpg</poster>
+  </art>
+</tvshow>)"};
+
+std::string Normalized(std::string_view xml)
+{
+  CXBMCTinyXML doc;
+  doc.Parse(std::string{xml});
+  return XMLUtils::NodeStringSerialization(doc.RootElement(),
+                                           XMLUtils::SerializationFormat::COMPACT);
+}
+} // namespace
+
+TEST(TestVideoInfoTag, SavePopulated)
+{
+  TiXmlElement art("art");
+  XMLUtils::SetString(&art, "poster", "poster.jpg");
+
+  CXBMCTinyXML doc;
+  ASSERT_TRUE(PopulatedTag().Save(&doc, "tvshow", true, &art));
+  EXPECT_EQ(
+      Normalized(POPULATED_TVSHOW),
+      XMLUtils::NodeStringSerialization(doc.RootElement(), XMLUtils::SerializationFormat::COMPACT));
+  // The caller keeps its node
+  EXPECT_NE(nullptr, art.FirstChildElement("poster"));
+}
+
+TEST(TestVideoInfoTag, SaveTextEpisodeGuide)
+{
+  CVideoInfoTag details;
+  details.SetEpisodeGuide(R"({"tmdb": "1234"})");
+
+  CXBMCTinyXML doc;
+  ASSERT_TRUE(details.Save(&doc, "tvshow"));
+  EXPECT_EQ(R"({"tmdb": "1234"})", XMLUtils::GetString(doc.RootElement(), "episodeguide"));
 }
 
 TEST(TestVideoInfoTag, NfoVersionZeroPreservesLoadAndRoundTrip)
