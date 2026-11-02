@@ -106,18 +106,20 @@ void CSetInfoTag::Merge(const CSetInfoTag& other)
     m_art = other.m_art;
 }
 
-bool CSetInfoTag::Save(TiXmlNode* node,
+bool CSetInfoTag::Save(tinyxml2::XMLNode* node,
                        const std::string& tag,
-                       const TiXmlElement* additionalNode /* =nullptr */) const
+                       const tinyxml2::XMLElement* additionalNode /* =nullptr */) const
 {
   if (!node)
     return false;
 
+  tinyxml2::XMLDocument* document = node->GetDocument();
+
   // we start with a <tag> tag
-  TiXmlElement setElement(tag.c_str());
+  tinyxml2::XMLElement* setElement = document->NewElement(tag.c_str());
   if (tag == "set")
-    setElement.SetAttribute("version", 0);
-  TiXmlNode* set = node->InsertEndChild(setElement);
+    setElement->SetAttribute("version", 0);
+  tinyxml2::XMLNode* set = node->InsertEndChild(setElement);
   if (!set)
     return false;
 
@@ -131,16 +133,16 @@ bool CSetInfoTag::Save(TiXmlNode* node,
 
   if (HasArt())
   {
-    TiXmlElement art("art");
+    tinyxml2::XMLElement* art = document->NewElement("art");
     for (const auto& [type, url] : m_art)
     {
-      XMLUtils::SetString(&art, type.c_str(), url);
+      XMLUtils::SetString(art, type.c_str(), url);
     }
     set->InsertEndChild(art);
   }
 
   if (additionalNode)
-    set->InsertEndChild(*additionalNode);
+    set->InsertEndChild(additionalNode->DeepClone(document));
 
   return true;
 }

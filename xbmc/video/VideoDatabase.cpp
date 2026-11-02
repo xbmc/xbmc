@@ -62,6 +62,7 @@
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
+#include "utils/XBMCTinyXML2.h"
 #include "utils/XMLUtils.h"
 #include "utils/log.h"
 #include "video/VideoDatabaseColumns.h"
@@ -12378,16 +12379,15 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
     int current = 0;
 
     // create our xml document
-    CXBMCTinyXML xmlDoc;
-    TiXmlDeclaration decl("1.0", "UTF-8", "yes");
-    xmlDoc.InsertEndChild(decl);
-    TiXmlNode* pMain = nullptr;
+    constexpr const char* declaration{R"(xml version="1.0" encoding="UTF-8" standalone="yes")"};
+    CXBMCTinyXML2 xmlDoc;
+    xmlDoc.InsertEndChild(xmlDoc.NewDeclaration(declaration));
+    tinyxml2::XMLNode* pMain = nullptr;
     if (!singleFile)
       pMain = &xmlDoc;
     else
     {
-      TiXmlElement xmlMainElement("videodb");
-      pMain = xmlDoc.InsertEndChild(xmlMainElement);
+      pMain = xmlDoc.InsertEndChild(xmlDoc.NewElement("videodb"));
       XMLUtils::SetInt(pMain,"version", GetExportVersion());
     }
 
@@ -12455,8 +12455,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
       bool multiMovie{false};
       if (!singleFile && fileHashMap[versions[order[current]].hash] > 1)
       {
-        TiXmlElement xmlMainElement("movies");
-        pMain = xmlDoc.InsertEndChild(xmlMainElement);
+        pMain = xmlDoc.InsertEndChild(xmlDoc.NewElement("movies"));
         multiMovie = true;
         CLog::Log(LOGDEBUG, "Exporting multiple movies for file {}", versions[order[current]].path);
       }
@@ -12481,26 +12480,28 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
                            artwork) &&
             !artwork.empty() && singleFile)
         {
-          TiXmlElement additionalNode("art");
+          CXBMCTinyXML2 additionalDoc;
+          tinyxml2::XMLElement* additionalNode = additionalDoc.NewElement("art");
           for (const auto& [type, url] : artwork)
-            XMLUtils::SetString(&additionalNode, type.c_str(), url);
-          movie.Save(pMain, VIDEO::NFO_ROOT::MOVIE, true, &additionalNode);
+            XMLUtils::SetString(additionalNode, type.c_str(), url);
+          movie.Save(pMain, VIDEO::NFO_ROOT::MOVIE, true, additionalNode);
         }
         else if (!singleFile && URIUtils::IsStack(movie.m_strFileNameAndPath))
         {
           // Separate nfos have no paths and <playlist> holds one, so record each part's playlist
-          TiXmlElement stackNode("stack");
+          CXBMCTinyXML2 stackDoc;
+          tinyxml2::XMLElement* stackNode = stackDoc.NewElement("stack");
           const std::vector<XFILE::StackPartPlaylist> parts{
               XFILE::CStackDirectory::GetRelativePartPlaylists(movie.m_strFileNameAndPath)};
           for (const auto& [file, playlist] : parts)
           {
-            TiXmlElement part("part");
-            XMLUtils::SetString(&part, "file", file);
-            XMLUtils::SetInt(&part, "playlist", playlist);
-            stackNode.InsertEndChild(part);
+            tinyxml2::XMLElement* part = stackDoc.NewElement("part");
+            XMLUtils::SetString(part, "file", file);
+            XMLUtils::SetInt(part, "playlist", playlist);
+            stackNode->InsertEndChild(part);
           }
           movie.Save(pMain, VIDEO::NFO_ROOT::MOVIE, singleFile,
-                     parts.empty() ? nullptr : &stackNode);
+                     parts.empty() ? nullptr : stackNode);
         }
         else
           movie.Save(pMain, VIDEO::NFO_ROOT::MOVIE, singleFile);
@@ -12513,7 +12514,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
           std::vector<std::string> ends;
           for (const auto time : times)
             ends.emplace_back(std::to_string(time.count()));
-          XMLUtils::SetString(pMain->LastChild("movie"), "stacktimes",
+          XMLUtils::SetString(pMain->LastChildElement("movie"), "stacktimes",
                               StringUtils::Join(ends, ","));
         }
 
@@ -12621,8 +12622,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
           }
         }
         xmlDoc.Clear();
-        TiXmlDeclaration decl1("1.0", "UTF-8", "yes");
-        xmlDoc.InsertEndChild(decl1);
+        xmlDoc.InsertEndChild(xmlDoc.NewDeclaration(declaration));
         pMain = &xmlDoc;
       }
     }
@@ -12696,8 +12696,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
           if (!singleFile)
           {
             xmlDoc.Clear();
-            TiXmlDeclaration decl1("1.0", "UTF-8", "yes");
-            xmlDoc.InsertEndChild(decl1);
+            xmlDoc.InsertEndChild(xmlDoc.NewDeclaration(declaration));
           }
 
           // Write images to MSIF
@@ -12740,10 +12739,11 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
       KODI::ART::Artwork artwork;
       if (GetArtForItem(movie.m_iDbId, movie.m_type, artwork) && !artwork.empty() && singleFile)
       {
-        TiXmlElement additionalNode("art");
+        CXBMCTinyXML2 additionalDoc;
+        tinyxml2::XMLElement* additionalNode = additionalDoc.NewElement("art");
         for (const auto& [type, url] : artwork)
-          XMLUtils::SetString(&additionalNode, type.c_str(), url);
-        movie.Save(pMain, VIDEO::NFO_ROOT::MUSIC_VIDEO, true, &additionalNode);
+          XMLUtils::SetString(additionalNode, type.c_str(), url);
+        movie.Save(pMain, VIDEO::NFO_ROOT::MUSIC_VIDEO, true, additionalNode);
       }
       else
         movie.Save(pMain, VIDEO::NFO_ROOT::MUSIC_VIDEO, singleFile);
@@ -12797,8 +12797,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
       if (!singleFile)
       {
         xmlDoc.Clear();
-        TiXmlDeclaration decl2("1.0", "UTF-8", "yes");
-        xmlDoc.InsertEndChild(decl2);
+        xmlDoc.InsertEndChild(xmlDoc.NewDeclaration(declaration));
       }
       if (images && !bSkip)
       {
@@ -12842,18 +12841,19 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
       KODI::ART::Artwork artwork;
       if (GetArtForItem(tvshow.m_iDbId, tvshow.m_type, artwork) && !artwork.empty() && singleFile)
       {
-        TiXmlElement additionalNode("art");
+        CXBMCTinyXML2 additionalDoc;
+        tinyxml2::XMLElement* additionalNode = additionalDoc.NewElement("art");
         for (const auto& [type, url] : artwork)
-          XMLUtils::SetString(&additionalNode, type.c_str(), url);
+          XMLUtils::SetString(additionalNode, type.c_str(), url);
         for (const auto& [seasonNumber, art] : seasonArt)
         {
-          TiXmlElement seasonNode("season");
-          seasonNode.SetAttribute("num", seasonNumber);
+          tinyxml2::XMLElement* seasonNode = additionalDoc.NewElement("season");
+          seasonNode->SetAttribute("num", seasonNumber);
           for (const auto& [type, url] : art)
-            XMLUtils::SetString(&seasonNode, type.c_str(), url);
-          additionalNode.InsertEndChild(seasonNode);
+            XMLUtils::SetString(seasonNode, type.c_str(), url);
+          additionalNode->InsertEndChild(seasonNode);
         }
-        tvshow.Save(pMain, "tvshow", true, &additionalNode);
+        tvshow.Save(pMain, "tvshow", true, additionalNode);
       }
       else
         tvshow.Save(pMain, "tvshow", singleFile);
@@ -12909,8 +12909,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
       if (!singleFile)
       {
         xmlDoc.Clear();
-        TiXmlDeclaration decl2("1.0", "UTF-8", "yes");
-        xmlDoc.InsertEndChild(decl2);
+        xmlDoc.InsertEndChild(xmlDoc.NewDeclaration(declaration));
       }
       std::string tvshowDir;
       if (images && !bSkip)
@@ -13033,8 +13032,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
 
           // Reset XML for next episode
           xmlDoc.Clear();
-          TiXmlDeclaration decl2("1.0", "UTF-8", "yes");
-          xmlDoc.InsertEndChild(decl2);
+          xmlDoc.InsertEndChild(xmlDoc.NewDeclaration(declaration));
         }
         else
         {
@@ -13042,10 +13040,11 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
           // Include art (if present) in XML and save
           if (!episodeArtwork.empty())
           {
-            TiXmlElement additionalNode("art");
+            CXBMCTinyXML2 additionalDoc;
+            tinyxml2::XMLElement* additionalNode = additionalDoc.NewElement("art");
             for (const auto& [artType, artPath] : episodeArtwork)
-              XMLUtils::SetString(&additionalNode, artType.c_str(), artPath);
-            episode.Save(pMain->LastChild(), VIDEO::NFO_ROOT::EPISODE, true, &additionalNode);
+              XMLUtils::SetString(additionalNode, artType.c_str(), artPath);
+            episode.Save(pMain->LastChild(), VIDEO::NFO_ROOT::EPISODE, true, additionalNode);
           }
           else
             episode.Save(pMain->LastChild(), VIDEO::NFO_ROOT::EPISODE, singleFile);
@@ -13082,8 +13081,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
       // now dump path info
       std::set<std::string, std::less<>> paths;
       GetPaths(paths);
-      TiXmlElement xmlPathElement("paths");
-      TiXmlNode *pPaths = pMain->InsertEndChild(xmlPathElement);
+      tinyxml2::XMLNode* pPaths = pMain->InsertEndChild(xmlDoc.NewElement("paths"));
       for (const auto &i : paths)
       {
         bool foundDirectly = false;
@@ -13091,8 +13089,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
         ScraperPtr info = GetScraperForPath(i, settings, foundDirectly);
         if (info && foundDirectly)
         {
-          TiXmlElement xmlPathElement2("path");
-          TiXmlNode *pPath = pPaths->InsertEndChild(xmlPathElement2);
+          tinyxml2::XMLNode* pPath = pPaths->InsertEndChild(xmlDoc.NewElement("path"));
           XMLUtils::SetString(pPath,"url", i);
           XMLUtils::SetInt(pPath,"scanrecursive", settings.recurse);
           XMLUtils::SetBoolean(pPath,"usefoldernames", settings.parent_name);
