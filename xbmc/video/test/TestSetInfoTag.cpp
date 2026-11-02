@@ -127,6 +127,30 @@ TEST(TestSetInfoTag, SaveSortTitle)
                             "</set>");
 }
 
+TEST(TestSetInfoTag, SavePopulated)
+{
+  CSetInfoTag tag;
+  tag.SetTitle("A Set");
+  tag.SetOriginalTitle("Original title");
+  tag.SetSortTitle("Set, A");
+  tag.SetOverview("An overview.");
+  tag.SetArt({{"fanart", "fanart.jpg"}, {"poster", "poster.jpg"}});
+
+  TiXmlElement additional("additional");
+  XMLUtils::SetString(&additional, "value", "1");
+
+  CXBMCTinyXML doc;
+  ASSERT_TRUE(tag.Save(&doc, "set", &additional));
+  EXPECT_EQ(
+      R"(<set version="0"><title>A Set</title><originaltitle>Original title</originaltitle>)"
+      R"(<sorttitle>Set, A</sorttitle><overview>An overview.</overview>)"
+      R"(<art><fanart>fanart.jpg</fanart><poster>poster.jpg</poster></art>)"
+      R"(<additional><value>1</value></additional></set>)",
+      XMLUtils::NodeStringSerialization(doc.RootElement(), XMLUtils::SerializationFormat::COMPACT));
+  // The caller keeps its node
+  EXPECT_NE(nullptr, additional.FirstChildElement("value"));
+}
+
 TEST(TestSetInfoTag, SaveOmitsEmptySortTitle)
 {
   CSetInfoTag tag;
