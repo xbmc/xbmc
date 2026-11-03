@@ -727,6 +727,9 @@ bool CAddonsDirectory::GetDirectory(const CURL& url, CFileItemList &items)
   }
   else if (endpoint == ADDONS::EndpointOf(ADDONS::MORE))
   {
+    if (path.GetFileName() == "webapp")
+      return Browse(CURL(ADDONS::ALL + CAddonInfo::TranslateType(AddonType::WEBAPP)), items);
+
     const AddonType type{CAddonInfo::TranslateSubContent(path.GetFileName())};
     if (type == AddonType::UNKNOWN)
       return false;
@@ -870,6 +873,12 @@ CFileItemPtr CAddonsDirectory::FileItemFromAddon(const AddonPtr &addon,
 
 bool CAddonsDirectory::GetScriptsAndPlugins(const std::string &content, VECADDONS &addons)
 {
+  if (content == "webapp")
+  {
+    CServiceBroker::GetAddonMgr().GetAddons(addons, AddonType::WEBAPP);
+    return true;
+  }
+
   CPluginSource::Content type = CPluginSource::Translate(content);
   if (type == CPluginSource::Content::UNKNOWN)
     return false;
@@ -937,13 +946,17 @@ bool CAddonsDirectory::GetScriptsAndPlugins(const std::string &content, CFileIte
       // Kodi fails to launch games with empty path from home screen
       path = "game://" + addon->ID();
     }
+    else if (addon->HasType(AddonType::WEBAPP))
+    {
+      path = "webapp://" + addon->ID();
+    }
 
     items.Add(FileItemFromAddon(addon, path, bIsFolder));
   }
 
   items.SetContent(MEDIA::CONTENT::ADDONS);
-  items.SetLabel(
-      CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(24001)); // Add-ons
+  items.SetLabel(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(
+      content == "webapp" ? 40243 : 24001));
 
   return true;
 }

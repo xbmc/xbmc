@@ -26158,6 +26158,12 @@ msgctxt "#40243"
 msgid "Web apps"
 msgstr ""
 
+#. Notification when a web app is run while Kodi cannot show web apps
+#: xbmc/interfaces/builtins/AddonBuiltins.cpp
+msgctxt "#40244"
+msgid "Web apps are not available."
+msgstr ""
+
 
 #. Web OSD button going back in the page's history
 #: addons/skin.estuary/xml/DialogWebOSD.xml
