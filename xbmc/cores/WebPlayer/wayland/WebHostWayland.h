@@ -57,6 +57,16 @@ public:
   void SetActive(const std::string& profile, bool active) override;
   void SetOutputMode(const WebOutputMode& mode) override;
   void FrameDone() override;
+  void Key(const XBMC_keysym& key, bool pressed) override;
+  void PointerMotion(int32_t x, int32_t y) override;
+  void PointerButton(MOUSE::BUTTON_ID button, bool pressed) override;
+  void PointerAxis(int32_t value120) override;
+  void PointerLeave() override;
+  void TouchDown(int32_t id, int32_t x, int32_t y) override;
+  void TouchMotion(int32_t id, int32_t x, int32_t y) override;
+  void TouchUp(int32_t id) override;
+  void TouchFrame() override;
+  void TouchCancel() override;
 
   // implementation of IWaylandHostObserver
   void OnSurfaceMapped(WAYLANDHOST::CWaylandSurface& surface) override;

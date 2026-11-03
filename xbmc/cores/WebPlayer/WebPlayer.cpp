@@ -12,6 +12,7 @@
 #include "ServiceBroker.h"
 #include "WebPlayerDefs.h"
 #include "application/ApplicationComponents.h"
+#include "application/ApplicationPowerHandling.h"
 #include "cores/DataCacheCore.h"
 #include "cores/VideoPlayer/Buffers/VideoBufferDRMPRIME.h"
 #include "cores/VideoPlayer/Interface/TimingConstants.h"
@@ -20,11 +21,18 @@
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/WindowIDs.h"
+#include "input/InputManager.h"
+#include "input/actions/Action.h"
+#include "input/actions/ActionIDs.h"
+#include "input/keyboard/Key.h"
+#include "input/keyboard/XBMC_keyboard.h"
+#include "input/touch/generic/GenericTouchInputHandler.h"
 #include "messaging/ApplicationMessenger.h"
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#include <cmath>
 #include <mutex>
 
 using namespace KODI::WEB;
@@ -33,6 +41,42 @@ namespace
 {
 
 constexpr int RENDER_BUFFERS = 3;
+
+// The web window's keymap section claims keys for Kodi outright. Of the
+// others, a key bound globally to a Kodi command or to the volume stays
+// with Kodi as well, unless it types a character into the page or is one of
+// the colour keys, which TV pages use for their own menus.
+bool IsKodiKey(const XBMC_keysym& keysym, const CKey& key)
+{
+  CInputManager& input = CServiceBroker::GetInputManager();
+  if (input.GetAction(WINDOW_FULLSCREEN_WEB, key, false).GetID() != ACTION_NONE)
+    return true;
+
+  if (keysym.unicode >= 0x20 && keysym.unicode != 0x7f)
+    return false;
+
+  switch (keysym.sym)
+  {
+    case XBMCK_RED:
+    case XBMCK_GREEN:
+    case XBMCK_YELLOW:
+    case XBMCK_BLUE:
+      return false;
+    default:
+      break;
+  }
+
+  switch (input.GetAction(WINDOW_FULLSCREEN_WEB, key, true).GetID())
+  {
+    case ACTION_BUILT_IN_FUNCTION:
+    case ACTION_VOLUME_UP:
+    case ACTION_VOLUME_DOWN:
+    case ACTION_MUTE:
+      return true;
+    default:
+      return false;
+  }
+}
 
 } // unnamed namespace
 
@@ -102,6 +146,9 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
   }
 
   CServiceBroker::GetWinSystem()->RegisterRenderLoop(this);
+  CServiceBroker::GetInputManager().RegisterKeyboardEventHandler(this);
+  CServiceBroker::GetInputManager().RegisterMouseDriverHandler(this);
+  CGenericTouchInputHandler::GetInstance().RegisterEventHandler(this);
 
   playLock.lock();
   m_opening = false;
@@ -135,12 +182,23 @@ bool CWebPlayer::CloseFile(bool reopen)
   if (!m_manager)
     return true;
 
+  // before m_manager goes: the touch input thread reaches the client through it
+  CGenericTouchInputHandler::GetInstance().UnregisterEventHandler(this);
+  m_touchInput = false;
+  m_touchPoints.clear();
+  m_droppedTouches.clear();
+
   const bool wasPlaying = m_playing.exchange(false);
   m_stop = true;
   m_manager->ReleaseView(*this);
   m_viewAvailable = false;
   m_manager.reset();
 
+  CServiceBroker::GetInputManager().UnregisterKeyboardEventHandler(this);
+  CServiceBroker::GetInputManager().UnregisterMouseDriverHandler(this);
+  m_inputActive = false;
+  m_pointerOnPage = false;
+  m_pressedKeys.clear();
   CServiceBroker::GetWinSystem()->UnregisterRenderLoop(this);
   m_renderManager.UnInit();
   m_host = nullptr;
@@ -223,6 +281,7 @@ void CWebPlayer::SetVideoSettings(CVideoSettings& settings)
 void CWebPlayer::FrameMove()
 {
   m_renderManager.FrameMove();
+  UpdateInputRouting();
   UpdateVisibility();
 }
 
@@ -236,6 +295,257 @@ void CWebPlayer::UpdateVisibility()
 
   m_shown = shown;
   m_manager->SetActive(m_profile, shown);
+}
+
+void CWebPlayer::UpdateInputRouting()
+{
+  const bool active = m_configured && m_manager &&
+                      CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindowOrDialog() ==
+                          WINDOW_FULLSCREEN_WEB;
+  // a touch on a sleeping display wakes it through Kodi
+  m_touchInput = active && !DisplayAsleep();
+  if (m_touchActivity.exchange(false))
+    InputWakesDisplay();
+
+  if (active == m_inputActive)
+    return;
+
+  m_inputActive = active;
+  m_pointerX = -1;
+  m_pointerY = -1;
+  if (active)
+  {
+    // the page saw nothing of the pointer while Kodi had the input
+    auto& input = CServiceBroker::GetInputManager();
+    if (input.IsMouseActive())
+    {
+      const MousePosition position = input.GetMousePosition();
+      OnPosition(position.x, position.y);
+    }
+    return;
+  }
+
+  // a key still held when Kodi takes the input back must not stay down
+  // for the client
+  for (const auto& [scancode, keysym] : m_pressedKeys)
+    m_manager->GetHost()->Key(keysym, false);
+  m_pressedKeys.clear();
+  for (const auto button : m_pressedButtons)
+    m_manager->GetHost()->PointerButton(button, false);
+  m_pressedButtons.clear();
+  if (std::exchange(m_pointerOnPage, false))
+    m_manager->GetHost()->PointerLeave();
+
+  std::unique_lock lock(m_touchLock);
+  if (!m_touchPoints.empty() && !m_touchCancelled)
+    m_manager->GetHost()->TouchCancel();
+  m_touchCancelled = true;
+}
+
+// input the page takes never reaches CInputManager, which counts it as
+// activity and lets it wake the display; true when it woke the display
+bool CWebPlayer::InputWakesDisplay() const
+{
+  const auto appPower =
+      CServiceBroker::GetAppComponents().GetComponent<CApplicationPowerHandling>();
+  appPower->ResetSystemIdleTimer();
+  appPower->ResetScreenSaver();
+  return appPower->WakeUpScreenSaverAndDPMS();
+}
+
+bool CWebPlayer::DisplayAsleep() const
+{
+  const auto appPower =
+      CServiceBroker::GetAppComponents().GetComponent<CApplicationPowerHandling>();
+  return appPower->IsDPMSActive() || appPower->IsInScreenSaver();
+}
+
+bool CWebPlayer::OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& key, bool pressed)
+{
+  if (!m_inputActive || IsKodiKey(keysym, key))
+    return false;
+
+  // the key that wakes the display does nothing else, its release included
+  if (pressed)
+  {
+    if (InputWakesDisplay())
+      return true;
+    m_pressedKeys.emplace(keysym.scancode, keysym);
+  }
+  else if (m_pressedKeys.erase(keysym.scancode) == 0)
+    return true;
+  m_manager->GetHost()->Key(keysym, pressed);
+  return true;
+}
+
+bool CWebPlayer::OnPosition(int x, int y)
+{
+  // whether motion wakes the display is Kodi's decision
+  if (!m_inputActive || DisplayAsleep())
+    return false;
+
+  // an air mouse lying still keeps reporting the same position
+  if (x == m_pointerX && y == m_pointerY)
+    return false;
+  m_pointerX = x;
+  m_pointerY = y;
+
+  // Kodi keeps drawing the pointer, so the event goes on to the GUI
+  const PagePoint mapped = ToPage(static_cast<float>(x), static_cast<float>(y));
+  if (mapped.inside)
+  {
+    m_pointerOnPage = true;
+    m_manager->GetHost()->PointerMotion(static_cast<int32_t>(mapped.point.x),
+                                        static_cast<int32_t>(mapped.point.y));
+    return false;
+  }
+
+  if (!std::exchange(m_pointerOnPage, false))
+    return false;
+
+  // the page never sees the release of a button held past its edge
+  m_pressedButtons.clear();
+  m_manager->GetHost()->PointerLeave();
+  return false;
+}
+
+PagePoint CWebPlayer::ToPage(float x, float y) const
+{
+  CRect page;
+  CRect dest;
+  CRect view;
+  m_renderManager.GetVideoRect(page, dest, view);
+
+  const RESOLUTION_INFO info = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
+  const float scaleX = static_cast<float>(info.iScreenWidth) / static_cast<float>(info.iWidth);
+  const float scaleY = static_cast<float>(info.iScreenHeight) / static_cast<float>(info.iHeight);
+  dest = CRect(dest.x1 * scaleX, dest.y1 * scaleY, dest.x2 * scaleX, dest.y2 * scaleY);
+
+  return MapToPage(CPoint(x * scaleX, y * scaleY), dest, CSize(page.Width(), page.Height()));
+}
+
+bool CWebPlayer::OnButtonPress(MOUSE::BUTTON_ID button)
+{
+  if (!m_inputActive)
+    return false;
+
+  if (InputWakesDisplay())
+    return true;
+
+  // a press without motion acts where Kodi has the pointer
+  if (!m_pointerOnPage)
+  {
+    const MousePosition position = CServiceBroker::GetInputManager().GetMousePosition();
+    OnPosition(position.x, position.y);
+  }
+  if (!m_pointerOnPage)
+    return true;
+  m_pressedButtons.insert(button);
+
+  switch (button)
+  {
+    case MOUSE::BUTTON_ID::LEFT:
+    case MOUSE::BUTTON_ID::RIGHT:
+    case MOUSE::BUTTON_ID::MIDDLE:
+    case MOUSE::BUTTON_ID::BUTTON4:
+    case MOUSE::BUTTON_ID::BUTTON5:
+      m_manager->GetHost()->PointerButton(button, true);
+      return true;
+    case MOUSE::BUTTON_ID::WHEEL_UP:
+      m_manager->GetHost()->PointerAxis(-120);
+      return true;
+    case MOUSE::BUTTON_ID::WHEEL_DOWN:
+      m_manager->GetHost()->PointerAxis(120);
+      return true;
+    default:
+      return false;
+  }
+}
+
+void CWebPlayer::OnButtonRelease(MOUSE::BUTTON_ID button)
+{
+  if (!m_inputActive || m_pressedButtons.erase(button) == 0)
+    return;
+
+  switch (button)
+  {
+    case MOUSE::BUTTON_ID::LEFT:
+    case MOUSE::BUTTON_ID::RIGHT:
+    case MOUSE::BUTTON_ID::MIDDLE:
+    case MOUSE::BUTTON_ID::BUTTON4:
+    case MOUSE::BUTTON_ID::BUTTON5:
+      m_manager->GetHost()->PointerButton(button, false);
+      break;
+    default:
+      break;
+  }
+}
+
+bool CWebPlayer::OnTouchEvent(TouchInput event, float x, float y, int64_t time, int32_t pointer)
+{
+  const PagePoint mapped = ToPage(x, y);
+  std::unique_lock lock(m_touchLock);
+  IWebHost* host = m_manager->GetHost();
+  const auto surfaceX = static_cast<int32_t>(std::lround(mapped.point.x));
+  const auto surfaceY = static_cast<int32_t>(std::lround(mapped.point.y));
+
+  switch (event)
+  {
+    case TouchInputDown:
+      if (m_touchPoints.empty())
+      {
+        if (!m_touchInput)
+          return false;
+        m_touchCancelled = false;
+      }
+      if (!mapped.inside)
+      {
+        m_droppedTouches.insert(pointer);
+        return true;
+      }
+      m_touchPoints.insert(pointer);
+      if (m_touchCancelled)
+        return true;
+      host->TouchDown(pointer, surfaceX, surfaceY);
+      break;
+    case TouchInputMove:
+      if (m_droppedTouches.contains(pointer))
+        return true;
+      if (!m_touchPoints.contains(pointer))
+        return false;
+      if (m_touchCancelled)
+        return true;
+      host->TouchMotion(pointer, surfaceX, surfaceY);
+      break;
+    case TouchInputUp:
+      if (m_droppedTouches.erase(pointer) > 0)
+        return true;
+      if (m_touchPoints.erase(pointer) == 0)
+        return false;
+      if (m_touchCancelled)
+        return true;
+      host->TouchUp(pointer);
+      break;
+    case TouchInputAbort:
+      if (!m_droppedTouches.empty())
+      {
+        m_droppedTouches.clear();
+        if (m_touchPoints.empty())
+          return true;
+      }
+      if (m_touchPoints.empty())
+        return false;
+      m_touchPoints.clear();
+      if (!m_touchCancelled)
+        host->TouchCancel();
+      return true;
+    default:
+      return false;
+  }
+
+  host->TouchFrame();
+  m_touchActivity = true;
+  return true;
 }
 
 void CWebPlayer::OnWebViewAvailable(const std::string& profile)

@@ -39,6 +39,7 @@
 #include <utility>
 
 #include <fcntl.h>
+#include <linux/input-event-codes.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <xf86drm.h>
@@ -81,6 +82,25 @@ std::string FirstRenderNode()
   if (count > 0)
     drmFreeDevices(devices, count);
   return path;
+}
+
+uint32_t EvdevButton(KODI::MOUSE::BUTTON_ID button)
+{
+  switch (button)
+  {
+    case KODI::MOUSE::BUTTON_ID::LEFT:
+      return BTN_LEFT;
+    case KODI::MOUSE::BUTTON_ID::RIGHT:
+      return BTN_RIGHT;
+    case KODI::MOUSE::BUTTON_ID::MIDDLE:
+      return BTN_MIDDLE;
+    case KODI::MOUSE::BUTTON_ID::BUTTON4:
+      return BTN_SIDE;
+    case KODI::MOUSE::BUTTON_ID::BUTTON5:
+      return BTN_EXTRA;
+    default:
+      return 0;
+  }
 }
 
 } // unnamed namespace
@@ -307,6 +327,57 @@ void CWebHostWayland::SetOutputMode(const WebOutputMode& mode)
 void CWebHostWayland::FrameDone()
 {
   m_host->FrameDone();
+}
+
+void CWebHostWayland::Key(const XBMC_keysym& key, bool pressed)
+{
+  m_host->KeyboardKey(key.scancode, pressed);
+}
+
+void CWebHostWayland::PointerMotion(int32_t x, int32_t y)
+{
+  m_host->PointerMotion(x, y);
+}
+
+void CWebHostWayland::PointerButton(MOUSE::BUTTON_ID button, bool pressed)
+{
+  if (const uint32_t evdevButton = EvdevButton(button))
+    m_host->PointerButton(evdevButton, pressed);
+}
+
+void CWebHostWayland::PointerAxis(int32_t value120)
+{
+  m_host->PointerAxis(value120);
+}
+
+void CWebHostWayland::PointerLeave()
+{
+  m_host->PointerLeave();
+}
+
+void CWebHostWayland::TouchDown(int32_t id, int32_t x, int32_t y)
+{
+  m_host->TouchDown(id, x, y);
+}
+
+void CWebHostWayland::TouchMotion(int32_t id, int32_t x, int32_t y)
+{
+  m_host->TouchMotion(id, x, y);
+}
+
+void CWebHostWayland::TouchUp(int32_t id)
+{
+  m_host->TouchUp(id);
+}
+
+void CWebHostWayland::TouchFrame()
+{
+  m_host->TouchFrame();
+}
+
+void CWebHostWayland::TouchCancel()
+{
+  m_host->TouchCancel();
 }
 
 void CWebHostWayland::OnSurfaceMapped(CWaylandSurface& surface)

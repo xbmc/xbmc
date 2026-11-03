@@ -8,6 +8,9 @@
 
 #pragma once
 
+#include "input/keyboard/XBMC_keyboard.h"
+#include "input/mouse/MouseTypes.h"
+
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -159,6 +162,18 @@ public:
    * \brief A display refresh has passed
    */
   virtual void FrameDone() = 0;
+
+  // input to the active view, positions in the view's pixels
+  virtual void Key(const XBMC_keysym& key, bool pressed) = 0;
+  virtual void PointerMotion(int32_t x, int32_t y) = 0;
+  virtual void PointerButton(MOUSE::BUTTON_ID button, bool pressed) = 0;
+  virtual void PointerAxis(int32_t value120) = 0;
+  virtual void PointerLeave() = 0;
+  virtual void TouchDown(int32_t id, int32_t x, int32_t y) = 0;
+  virtual void TouchMotion(int32_t id, int32_t x, int32_t y) = 0;
+  virtual void TouchUp(int32_t id) = 0;
+  virtual void TouchFrame() = 0;
+  virtual void TouchCancel() = 0;
 };
 
 /*!
