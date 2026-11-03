@@ -33,6 +33,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include <text-input-unstable-v3-server-protocol.h>
 #include <unistd.h>
 #include <wayland-server-core.h>
 #include <wayland-server-protocol.h>
@@ -52,6 +53,7 @@ constexpr uint32_t SEAT_VERSION = 7;
 constexpr uint32_t XDG_WM_BASE_VERSION = 1;
 constexpr uint32_t LINUX_DMABUF_VERSION = 4;
 constexpr uint32_t PRESENTATION_VERSION = 1;
+constexpr uint32_t TEXT_INPUT_VERSION = 1;
 // a client blocked in teardown, e.g. on a stale network mount, is killed after this
 constexpr std::chrono::seconds CLIENT_EXIT_TIMEOUT{25};
 
@@ -634,6 +636,84 @@ const struct wp_presentation_interface PRESENTATION_IMPL = {
     PresentationFeedback,
 };
 
+// zwp_text_input_v3
+
+CWaylandHost::TextInput* TextInputOf(wl_resource* resource)
+{
+  return static_cast<CWaylandHost::TextInput*>(wl_resource_get_user_data(resource));
+}
+
+void TextInputEnable(wl_client*, wl_resource* resource)
+{
+  if (auto* input = TextInputOf(resource))
+    input->host->OnTextInputEnable(*input, true);
+}
+
+void TextInputDisable(wl_client*, wl_resource* resource)
+{
+  if (auto* input = TextInputOf(resource))
+    input->host->OnTextInputEnable(*input, false);
+}
+
+void TextInputSetSurroundingText(
+    wl_client*, wl_resource* resource, const char* text, int32_t cursor, int32_t anchor)
+{
+  if (auto* input = TextInputOf(resource))
+    input->host->OnTextInputSurroundingText(*input, text, cursor, anchor);
+}
+
+void TextInputSetContentType(wl_client*, wl_resource* resource, uint32_t hint, uint32_t purpose)
+{
+  if (auto* input = TextInputOf(resource))
+    input->host->OnTextInputContentType(*input, hint, purpose);
+}
+
+void TextInputSetCursorRectangle(
+    wl_client*, wl_resource* resource, int32_t x, int32_t y, int32_t width, int32_t height)
+{
+  if (auto* input = TextInputOf(resource))
+    input->host->OnTextInputCursorRectangle(*input, x, y, width, height);
+}
+
+void TextInputCommit(wl_client*, wl_resource* resource)
+{
+  if (auto* input = TextInputOf(resource))
+    input->host->OnTextInputCommit(*input);
+}
+
+constexpr struct zwp_text_input_v3_interface TEXT_INPUT_IMPL = []
+{
+  struct zwp_text_input_v3_interface impl = {};
+  impl.destroy = DestroyResource;
+  impl.enable = TextInputEnable;
+  impl.disable = TextInputDisable;
+  impl.set_surrounding_text = TextInputSetSurroundingText;
+  impl.set_text_change_cause = Ignore;
+  impl.set_content_type = TextInputSetContentType;
+  impl.set_cursor_rectangle = TextInputSetCursorRectangle;
+  impl.commit = TextInputCommit;
+  return impl;
+}();
+
+void TextInputResourceDestroyed(wl_resource* resource)
+{
+  if (auto* input = TextInputOf(resource))
+    input->host->OnTextInputResourceDestroyed(*input);
+}
+
+void TextInputManagerGetTextInput(wl_client* client,
+                                  wl_resource* resource,
+                                  uint32_t id,
+                                  wl_resource*)
+{
+  HostOf(resource).AddTextInput(client, wl_resource_get_version(resource), id);
+}
+
+const struct zwp_text_input_manager_v3_interface TEXT_INPUT_MANAGER_IMPL = {
+    DestroyResource,
+    TextInputManagerGetTextInput,
+};
+
 wl_resource* BindGlobal(wl_client* client,
                         const wl_interface& interface,
                         uint32_t version,
@@ -943,6 +1023,8 @@ bool CWaylandHost::CreateGlobals()
                                        LINUX_DMABUF_VERSION, this, BindLinuxDmabuf));
   m_globals.push_back(wl_global_create(m_display, &wp_presentation_interface, PRESENTATION_VERSION,
                                        this, BindPresentation));
+  m_globals.push_back(wl_global_create(m_display, &zwp_text_input_manager_v3_interface,
+                                       TEXT_INPUT_VERSION, this, BindTextInputManager));
 
   return std::all_of(m_globals.begin(), m_globals.end(), [](wl_global* g) { return g; });
 }
@@ -962,6 +1044,7 @@ void CWaylandHost::DestroyAll()
       close(client.pidfd);
   }
   m_clients.clear();
+  m_textInputs.clear();
 
   for (wl_global* global : m_globals)
   {
@@ -1323,6 +1406,15 @@ void CWaylandHost::BindPresentation(wl_client* client, void* data, uint32_t vers
     wp_presentation_send_clock_id(resource, CLOCK_MONOTONIC);
 }
 
+void CWaylandHost::BindTextInputManager(wl_client* client,
+                                        void* data,
+                                        uint32_t version,
+                                        uint32_t id)
+{
+  BindGlobal(client, zwp_text_input_manager_v3_interface, version, TEXT_INPUT_VERSION, id,
+             &TEXT_INPUT_MANAGER_IMPL, data);
+}
+
 void CWaylandHost::AddDmabufFeedback(wl_client* client, uint32_t version, uint32_t id)
 {
   wl_resource* feedback =
@@ -1473,6 +1565,11 @@ void CWaylandHost::OnSurfaceCreated(CWaylandSurface* surface)
 void CWaylandHost::OnSurfaceDestroyed(CWaylandSurface* surface)
 {
   m_surfaces.remove(surface);
+  for (TextInput& input : m_textInputs)
+  {
+    if (input.surface == surface)
+      ResetTextInput(input);
+  }
   if (m_keyboardFocus == surface)
     m_keyboardFocus = nullptr;
   if (m_pointerFocus == surface)
@@ -1533,6 +1630,174 @@ void CWaylandHost::SendKeyboardEnter(CWaylandSurface& surface)
     if (wl_resource_get_client(keyboard) == client)
       SendKeyboardEnterTo(keyboard, surface);
   }
+  SendTextInputFocus(&surface, true);
+}
+
+void CWaylandHost::SendTextInputFocus(CWaylandSurface* surface, bool entered)
+{
+  if (!surface)
+    return;
+
+  wl_client* client = wl_resource_get_client(surface->GetResource());
+  for (TextInput& input : m_textInputs)
+  {
+    if (wl_resource_get_client(input.resource) != client)
+      continue;
+    if (entered)
+    {
+      OnTextInputEnable(input, false);
+      input.surface = surface;
+      zwp_text_input_v3_send_enter(input.resource, surface->GetResource());
+    }
+    else
+    {
+      zwp_text_input_v3_send_leave(input.resource, surface->GetResource());
+      ResetTextInput(input);
+    }
+  }
+}
+
+void CWaylandHost::AddTextInput(wl_client* client, uint32_t version, uint32_t id)
+{
+  wl_resource* resource = wl_resource_create(client, &zwp_text_input_v3_interface, version, id);
+  if (!resource)
+  {
+    wl_client_post_no_memory(client);
+    return;
+  }
+
+  TextInput input;
+  input.host = this;
+  input.resource = resource;
+  m_textInputs.push_back(std::move(input));
+  wl_resource_set_implementation(resource, &TEXT_INPUT_IMPL, &m_textInputs.back(),
+                                 TextInputResourceDestroyed);
+  if (m_keyboardFocus && wl_resource_get_client(m_keyboardFocus->GetResource()) == client)
+  {
+    m_textInputs.back().surface = m_keyboardFocus;
+    zwp_text_input_v3_send_enter(resource, m_keyboardFocus->GetResource());
+  }
+}
+
+void CWaylandHost::OnTextInputEnable(TextInput& input, bool enable)
+{
+  if (!enable)
+  {
+    input.pending = {};
+    return;
+  }
+
+  input.pending.enabled = true;
+}
+
+void CWaylandHost::OnTextInputSurroundingText(TextInput& input,
+                                              const char* text,
+                                              int32_t cursor,
+                                              int32_t anchor)
+{
+  input.pending.surrounding = text ? text : "";
+  input.pending.cursor = cursor;
+  input.pending.anchor = anchor;
+}
+
+void CWaylandHost::OnTextInputContentType(TextInput& input, uint32_t hint, uint32_t purpose)
+{
+  input.pending.hint = hint;
+  input.pending.purpose = purpose;
+}
+
+void CWaylandHost::OnTextInputCursorRectangle(
+    TextInput& input, int32_t x, int32_t y, int32_t width, int32_t height)
+{
+  input.pending.caretX = x;
+  input.pending.caretY = y;
+  input.pending.caretWidth = width;
+  input.pending.caretHeight = height;
+}
+
+void CWaylandHost::OnTextInputCommit(TextInput& input)
+{
+  ++input.serial;
+  if (!input.surface)
+  {
+    // state set without focus is ignored by the protocol
+    input.pending = {};
+    return;
+  }
+
+  input.current = input.pending;
+  CLog::Log(LOGDEBUG, "CWaylandHost::{}: text input {}, caret {},{} {}x{}", __FUNCTION__,
+            input.current.enabled ? "enabled" : "disabled", input.current.caretX,
+            input.current.caretY, input.current.caretWidth, input.current.caretHeight);
+  if (!input.current.enabled)
+  {
+    if (input.keyboardShown)
+      m_observer.OnTextInputDisabled();
+    input.keyboardShown = false;
+    return;
+  }
+
+  if (input.keyboardShown)
+  {
+    m_observer.OnTextInputUpdated(input.current);
+    return;
+  }
+
+  input.keyboardShown = true;
+  m_observer.OnTextInputEnabled(input.current);
+}
+
+void CWaylandHost::OnTextInputResourceDestroyed(TextInput& input)
+{
+  const bool keyboardShown = input.keyboardShown;
+  m_textInputs.remove_if([&input](const TextInput& entry) { return &entry == &input; });
+  if (keyboardShown)
+    m_observer.OnTextInputDisabled();
+}
+
+void CWaylandHost::ResetTextInput(TextInput& input)
+{
+  input.current = {};
+  input.pending = {};
+  input.surface = nullptr;
+  if (input.keyboardShown)
+  {
+    input.keyboardShown = false;
+    m_observer.OnTextInputDisabled();
+  }
+}
+
+bool TextInputState::IsHidden() const
+{
+  return (hint & ZWP_TEXT_INPUT_V3_CONTENT_HINT_HIDDEN_TEXT) != 0 ||
+         purpose == ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_PASSWORD ||
+         purpose == ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_PIN;
+}
+
+void CWaylandHost::TextInputCommit(std::string text)
+{
+  Post(
+      [this, text = std::move(text)]()
+      {
+        if (!m_keyboardFocus)
+          return;
+        for (TextInput& input : m_textInputs)
+        {
+          if (!input.current.enabled || input.surface != m_keyboardFocus)
+            continue;
+          const auto size = static_cast<uint32_t>(input.current.surrounding.size());
+          const uint32_t cursor =
+              std::min(static_cast<uint32_t>(std::max<int32_t>(input.current.cursor, 0)), size);
+          const uint32_t anchor =
+              std::min(static_cast<uint32_t>(std::max<int32_t>(input.current.anchor, 0)), size);
+          const uint32_t before = std::min(cursor, anchor);
+          const uint32_t after = size - std::max(cursor, anchor);
+          if (before || after)
+            zwp_text_input_v3_send_delete_surrounding_text(input.resource, before, after);
+          zwp_text_input_v3_send_commit_string(input.resource, text.c_str());
+          zwp_text_input_v3_send_done(input.resource, input.serial);
+        }
+      });
 }
 
 void CWaylandHost::SendKeyboardEnterTo(wl_resource* keyboard, CWaylandSurface& surface)
@@ -1554,6 +1819,7 @@ void CWaylandHost::SendKeyboardLeave(CWaylandSurface& surface)
     if (wl_resource_get_client(keyboard) == client)
       wl_keyboard_send_leave(keyboard, serial, surface.GetResource());
   }
+  SendTextInputFocus(&surface, false);
 }
 
 void CWaylandHost::SendPointerEnter(CWaylandSurface& surface)

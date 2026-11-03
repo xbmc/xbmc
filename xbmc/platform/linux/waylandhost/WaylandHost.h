@@ -43,6 +43,27 @@ class CWaylandBuffer;
 class CWaylandSurface;
 
 /*!
+ * \brief What the focused page tells about its text input: the text around
+ * the caret with the byte offsets of the caret and of the selection anchor,
+ * the content type and the caret rectangle in surface coordinates
+ */
+struct TextInputState
+{
+  bool enabled{false};
+  std::string surrounding;
+  int32_t cursor{0};
+  int32_t anchor{0};
+  uint32_t hint{0};
+  uint32_t purpose{0};
+  int32_t caretX{0};
+  int32_t caretY{0};
+  int32_t caretWidth{0};
+  int32_t caretHeight{0};
+
+  bool IsHidden() const;
+};
+
+/*!
  * \brief Receives what the clients do. All methods run on the host thread.
  */
 class IWaylandHostObserver
@@ -71,6 +92,12 @@ public:
    * and none is seen to end; the running ones were asked to terminate
    */
   virtual void OnHostEnded() = 0;
+
+  // zwp_text_input_v3: a text field of the focused page takes the focus,
+  // then reports its text and caret after every change
+  virtual void OnTextInputEnabled(const TextInputState& state) {}
+  virtual void OnTextInputUpdated(const TextInputState& state) {}
+  virtual void OnTextInputDisabled() {}
 };
 
 struct WaylandHostConfig
@@ -196,8 +223,36 @@ public:
    */
   void FrameDone();
 
+  /*!
+   * \brief Replace the surrounding text the enabled text input last reported;
+   * any thread
+   */
+  void TextInputCommit(std::string text);
+
+  struct TextInput
+  {
+    CWaylandHost* host{nullptr};
+    wl_resource* resource{nullptr};
+    CWaylandSurface* surface{nullptr};
+    TextInputState current;
+    TextInputState pending;
+    uint32_t serial{0};
+    bool keyboardShown{false};
+  };
+
   // host thread only
   wl_display* GetDisplay() const { return m_display; }
+  void AddTextInput(wl_client* client, uint32_t version, uint32_t id);
+  void OnTextInputEnable(TextInput& input, bool enable);
+  void OnTextInputSurroundingText(TextInput& input,
+                                  const char* text,
+                                  int32_t cursor,
+                                  int32_t anchor);
+  void OnTextInputContentType(TextInput& input, uint32_t hint, uint32_t purpose);
+  void OnTextInputCursorRectangle(
+      TextInput& input, int32_t x, int32_t y, int32_t width, int32_t height);
+  void OnTextInputCommit(TextInput& input);
+  void OnTextInputResourceDestroyed(TextInput& input);
   const WaylandHostConfig& GetConfig() const { return m_config; }
   const std::shared_ptr<CWaylandTaskQueue>& GetTaskQueue() const { return m_tasks; }
   uint32_t NextSerial();
@@ -286,6 +341,10 @@ private:
   static void BindXdgWmBase(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void BindLinuxDmabuf(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void BindPresentation(wl_client* client, void* data, uint32_t version, uint32_t id);
+  static void BindTextInputManager(wl_client* client, void* data, uint32_t version, uint32_t id);
+
+  void SendTextInputFocus(CWaylandSurface* surface, bool entered);
+  void ResetTextInput(TextInput& input);
 
   IWaylandHostObserver& m_observer;
   // changed only on the host thread
@@ -301,6 +360,7 @@ private:
 
   std::list<Client> m_clients;
   std::list<CWaylandSurface*> m_surfaces;
+  std::list<TextInput> m_textInputs;
   std::list<wl_resource*> m_outputs;
   std::list<wl_resource*> m_keyboards;
   std::list<wl_resource*> m_pointers;
