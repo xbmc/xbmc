@@ -28,10 +28,18 @@
 #include "input/keyboard/XBMC_keyboard.h"
 #include "input/touch/generic/GenericTouchInputHandler.h"
 #include "messaging/ApplicationMessenger.h"
+#include "rendering/capture/CapturePixels.h"
+#include "rendering/capture/CaptureRequest.h"
+#include "rendering/capture/CaptureService.h"
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#if defined(HAS_GLES)
+#include "cores/VideoPlayer/VideoRenderers/HwDecRender/DRMPRIMECaptureGLES.h"
+#endif
+
+#include <algorithm>
 #include <cmath>
 #include <mutex>
 
@@ -41,6 +49,68 @@ namespace
 {
 
 constexpr int RENDER_BUFFERS = 3;
+
+void UnpremultiplyRow(const uint8_t* src, uint8_t* dst, unsigned int width)
+{
+  for (unsigned int x = 0; x < width; ++x, src += 4, dst += 4)
+  {
+    const unsigned int alpha = src[3];
+    for (unsigned int channel = 0; channel < 3; ++channel)
+      dst[channel] =
+          alpha ? static_cast<uint8_t>(std::min(255U, (src[channel] * 255U + alpha / 2) / alpha))
+                : 0;
+    dst[3] = src[3];
+  }
+}
+
+// Wayland buffers carry premultiplied alpha, image files straight alpha
+class CStraightAlphaPixels : public KODI::RENDERING::CAPTURE::ICapturePixels
+{
+public:
+  explicit CStraightAlphaPixels(KODI::RENDERING::CAPTURE::CaptureResult capture)
+    : m_capture(std::move(capture))
+  {
+  }
+
+  const uint8_t* Lock() override
+  {
+    std::call_once(m_once, [this] { Convert(); });
+    return m_pixels.get();
+  }
+
+private:
+  void Convert()
+  {
+    using namespace KODI::RENDERING::CAPTURE;
+
+    CScopedCapturePixels lock(*m_capture.pixels);
+    if (!lock.data())
+      return;
+
+    const uint8_t* src0 = CaptureSrcRow0(lock.data(), m_capture.stride, m_capture.height);
+    const size_t row = static_cast<size_t>(m_capture.width) * 4;
+    auto pixels = std::make_unique<uint8_t[]>(row * m_capture.height);
+    for (unsigned int y = 0; y < m_capture.height; ++y)
+      UnpremultiplyRow(src0 + static_cast<ptrdiff_t>(y) * m_capture.stride, pixels.get() + y * row,
+                       m_capture.width);
+    m_pixels = std::move(pixels);
+  }
+
+  KODI::RENDERING::CAPTURE::CaptureResult m_capture;
+  std::once_flag m_once;
+  std::unique_ptr<uint8_t[]> m_pixels;
+};
+
+bool CapturePage(CVideoBufferDRMPRIME* page,
+                 const KODI::RENDERING::CAPTURE::CaptureSpec& spec,
+                 KODI::RENDERING::CAPTURE::CaptureResult& result)
+{
+#if defined(HAS_GLES)
+  return page && CaptureDRMPRIMEVideo(page, spec, result);
+#else
+  return false;
+#endif
+}
 
 // The web window's keymap section claims keys for Kodi outright. Of the
 // others, a key bound globally to a Kodi command or to the volume stays
@@ -225,6 +295,7 @@ bool CWebPlayer::CloseFile(bool reopen)
   CVideoBufferDRMPRIME* page = nullptr;
   {
     std::unique_lock lock(m_frameLock);
+    std::unique_lock pageLock(m_pageLock);
     page = std::exchange(m_page, nullptr);
     m_videoFrames = false;
   }
@@ -243,11 +314,59 @@ bool CWebPlayer::CloseFile(bool reopen)
 void CWebPlayer::Render(bool clear, uint32_t alpha, bool gui)
 {
   m_renderManager.Render(clear, 0, alpha, gui);
+  ServiceWebCaptures();
 }
 
 bool CWebPlayer::CompositeVideoCapture(RENDERING::CAPTURE::CaptureResult& result)
 {
   return m_renderManager.CompositeVideoCapture(result);
+}
+
+CVideoBufferDRMPRIME* CWebPlayer::LatestPage()
+{
+  std::unique_lock lock(m_pageLock);
+  CVideoBufferDRMPRIME* page = m_page;
+  if (!page || !m_host)
+    return nullptr;
+
+  page->Acquire();
+  lock.unlock();
+  CVideoBufferDRMPRIME* latest = PageBuffer(SharePage(page));
+  page->Release();
+  return latest;
+}
+
+void CWebPlayer::ServiceWebCaptures()
+{
+  using namespace RENDERING::CAPTURE;
+
+  const auto captureService = CServiceBroker::GetCaptureService();
+  if (!captureService)
+    return;
+
+  const auto requests = captureService->TakeActive(CaptureContent::WEB);
+  if (requests.empty())
+    return;
+
+  CVideoBufferDRMPRIME* page = LatestPage();
+  for (const auto& request : requests)
+  {
+    CaptureResult result;
+    if (!CapturePage(page, request->spec, result))
+    {
+      captureService->Fail(request);
+      continue;
+    }
+    result.content = CaptureContent::WEB;
+    if (result.format == AV_PIX_FMT_RGBA || result.format == AV_PIX_FMT_BGRA)
+    {
+      result.pixels = std::make_shared<CStraightAlphaPixels>(result);
+      result.stride = static_cast<int>(result.width * 4);
+    }
+    captureService->Complete(request, std::move(result));
+  }
+  if (page)
+    page->Release();
 }
 
 void CWebPlayer::FlushRenderer()
@@ -737,7 +856,9 @@ CVideoBufferDRMPRIME* CWebPlayer::SharePage(CVideoBufferDRMPRIME* page)
 void CWebPlayer::KeepPage(CVideoBufferDRMPRIME* page)
 {
   CVideoBufferDRMPRIME* kept = SharePage(page);
+  std::unique_lock lock(m_pageLock);
   std::swap(m_page, kept);
+  lock.unlock();
   if (kept)
     kept->Release();
 }
