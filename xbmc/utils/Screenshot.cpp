@@ -92,8 +92,10 @@ bool WriteCapture(const KODI::RENDERING::CAPTURE::CaptureResult& result,
     return false;
   }
 
-  // OPAQUE: the encoder drops the framebuffer alpha through an X-variant source
-  const unsigned int format = CaptureXbFormat(result.format) | XB_FMT_OPAQUE;
+  // OPAQUE: the encoder drops the framebuffer alpha through an X-variant source;
+  // a web page's alpha is where the video below it shows through
+  const unsigned int format =
+      CaptureXbFormat(result.format) | (result.content == CaptureContent::WEB ? 0 : XB_FMT_OPAQUE);
   const uint8_t* src0 = CaptureSrcRow0(lock.data(), result.stride, result.height);
 
   if (!CPicture::CreateThumbnailFromSurface(src0, result.width, result.height,

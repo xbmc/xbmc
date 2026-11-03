@@ -138,6 +138,8 @@ private:
   CVideoBufferDRMPRIME* PageBuffer(CVideoBufferDRMPRIME* page);
   void ShowPage(CVideoBufferDRMPRIME* page);
   CVideoBufferDRMPRIME* SharePage(CVideoBufferDRMPRIME* page);
+  CVideoBufferDRMPRIME* LatestPage();
+  void ServiceWebCaptures();
   void KeepPage(CVideoBufferDRMPRIME* page);
   void DeclineUnshownVideo();
   void UpdateInputRouting();
@@ -165,6 +167,9 @@ private:
   bool m_openFailed{false};
   volatile std::atomic_bool m_stop{false};
   CCriticalSection m_frameLock;
+  // a frame holds m_frameLock while the main thread configures the renderer
+  // for it, so the main thread reads m_page under a lock of its own
+  CCriticalSection m_pageLock;
   CVideoBufferDRMPRIME* m_page{nullptr};
   bool m_videoFrames{false};
   bool m_videoDeclined{false};
