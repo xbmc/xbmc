@@ -17,6 +17,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -145,6 +146,36 @@ public:
    */
   void SetOutputMode(int32_t width, int32_t height, int32_t refreshMilliHz);
 
+  // input injection; any thread
+  void KeyboardKey(uint32_t evdevCode, bool pressed);
+  void PointerMotion(int32_t x, int32_t y);
+  void PointerButton(uint32_t evdevButton, bool pressed);
+  void PointerAxis(int32_t value120);
+
+  /*!
+   * \brief The pointer left the focused surface, which it enters again with
+   * its next motion; any thread
+   */
+  void PointerLeave();
+
+  /*!
+   * \brief Scroll the content under a point of the focused surface by a
+   * number of pixels, as a touchpad would; a pointer that had left the
+   * surface has left it again afterwards; any thread
+   */
+  void PointerScroll(int32_t x, int32_t y, int32_t pixels);
+
+  /*!
+   * \brief Touch points of the focused surface in surface coordinates; a
+   * touch stays with the surface it went down on until its last point is
+   * up; TouchFrame() ends a set of changes; any thread
+   */
+  void TouchDown(int32_t id, int32_t x, int32_t y);
+  void TouchMotion(int32_t id, int32_t x, int32_t y);
+  void TouchUp(int32_t id);
+  void TouchFrame();
+  void TouchCancel();
+
   /*!
    * \brief A display refresh has passed; any thread
    */
@@ -162,6 +193,12 @@ public:
   void OnSurfaceReleased(CWaylandSurface& surface);
   void OnSurfaceFrame(CWaylandSurface& surface, std::shared_ptr<CWaylandBuffer> buffer);
   void SendDmabufFeedback(wl_resource* feedback);
+  void AddKeyboard(wl_client* client, uint32_t version, uint32_t id);
+  void RemoveKeyboard(wl_resource* keyboard);
+  void AddPointer(wl_client* client, uint32_t version, uint32_t id);
+  void RemovePointer(wl_resource* pointer);
+  void AddTouch(wl_client* client, uint32_t version, uint32_t id);
+  void RemoveTouch(wl_resource* touch);
 
 protected:
   void Process() override;
@@ -186,9 +223,28 @@ private:
                      const std::map<std::string, std::string>& env);
   void DoTerminateClients();
   static void ReapClient(const Client& client);
+  void DoKeyboardKey(uint32_t evdevCode, bool pressed);
+  void DoPointerMotion(int32_t x, int32_t y);
+  void DoPointerButton(uint32_t evdevButton, bool pressed);
+  void DoPointerAxis(int32_t value120);
+  void DoPointerScroll(int32_t x, int32_t y, int32_t pixels);
+  void DoTouchDown(int32_t id, int32_t x, int32_t y);
+  void DoTouchMotion(int32_t id, int32_t x, int32_t y);
+  void DoTouchUp(int32_t id);
+  void DoTouchFrame();
+  void DoTouchCancel();
   void DoFrameDone();
   void DoSetOutputMode(int32_t width, int32_t height, int32_t refreshMilliHz);
   void SendOutputMode(wl_resource* output) const;
+  void SetKeyboardFocus(CWaylandSurface* surface);
+  void SendKeyboardEnter(CWaylandSurface& surface);
+  void SendKeyboardEnterTo(wl_resource* keyboard, CWaylandSurface& surface);
+  void SendKeyboardLeave(CWaylandSurface& surface);
+  void SendPointerEnter(CWaylandSurface& surface);
+  void SendPointerEnterTo(wl_resource* pointer, CWaylandSurface& surface);
+  void SendPointerLeave();
+  std::vector<wl_resource*> TouchesOfFocus() const;
+  void SendModifiers();
   void OnClientExit(Client& client);
 
   static int OnWake(int fd, uint32_t mask, void* data);
@@ -199,6 +255,7 @@ private:
   static void BindCompositor(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void BindOutput(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void OutputDestroyed(wl_resource* resource);
+  static void BindSeat(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void BindXdgWmBase(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void BindLinuxDmabuf(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void BindPresentation(wl_client* client, void* data, uint32_t version, uint32_t id);
@@ -218,12 +275,25 @@ private:
   std::list<Client> m_clients;
   std::list<CWaylandSurface*> m_surfaces;
   std::list<wl_resource*> m_outputs;
+  std::list<wl_resource*> m_keyboards;
+  std::list<wl_resource*> m_pointers;
+  std::list<wl_resource*> m_touches;
+  CWaylandSurface* m_keyboardFocus{nullptr};
+  CWaylandSurface* m_pointerFocus{nullptr};
+  int32_t m_pointerX{0};
+  int32_t m_pointerY{0};
+  CWaylandSurface* m_touchFocus{nullptr};
+  std::set<int32_t> m_touchIds;
 
   xkb_context* m_xkbContext{nullptr};
   xkb_keymap* m_xkbKeymap{nullptr};
   xkb_state* m_xkbState{nullptr};
   int m_keymapFd{-1};
   size_t m_keymapSize{0};
+  uint32_t m_modsDepressed{0};
+  uint32_t m_modsLatched{0};
+  uint32_t m_modsLocked{0};
+  uint32_t m_modsGroup{0};
 
   int m_formatTableFd{-1};
   size_t m_formatTableSize{0};
