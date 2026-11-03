@@ -163,7 +163,7 @@ public:
   enum class PlaybackWindow
   {
     SlideShow,
-    Video, // full-screen video, or a game
+    Video, // full-screen video, a game or a web app
     Visualisation
   };
 

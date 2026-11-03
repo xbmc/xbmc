@@ -38,12 +38,14 @@ namespace CAPTURE
 //!   compositing, before the swap.
 //! VIDEO is served by the first, COMPOSITE by the second, and BOTH by each in
 //! turn in one frame, yielding a video-only and a composite capture told apart
-//! by CaptureResult::content.
+//! by CaptureResult::content. WEB is served by the web player as it renders: the
+//! page of the running web app alone, its transparency kept as straight alpha.
 enum class CaptureContent
 {
   COMPOSITE,
   VIDEO,
   BOTH,
+  WEB,
 };
 
 enum class CaptureCadence

@@ -70,6 +70,13 @@ std::vector<KODI::LANGUAGE::CLanguageTag> ParseLanguages(const std::string& text
 
   return languages;
 }
+
+std::string GetAssetPath(const std::string& basePath, const std::string& asset)
+{
+  if (URIUtils::IsHTTP(asset))
+    return asset;
+  return URIUtils::AddFileToFolder(basePath, asset);
+}
 }
 
 namespace ADDON
@@ -457,33 +464,33 @@ bool CAddonInfoBuilder::ParseXML(const AddonInfoPtr& addon,
           if (value == KODI::ART::TYPE::ICON)
           {
             if (elementsAssets->GetText() != nullptr)
-              addon->m_icon = URIUtils::AddFileToFolder(assetBasePath, elementsAssets->GetText());
+              addon->m_icon = GetAssetPath(assetBasePath, elementsAssets->GetText());
           }
           else if (value == "screenshot")
           {
             if (elementsAssets->GetText() != nullptr)
-              addon->m_screenshots.emplace_back(URIUtils::AddFileToFolder(assetBasePath, elementsAssets->GetText()));
+              addon->m_screenshots.emplace_back(
+                  GetAssetPath(assetBasePath, elementsAssets->GetText()));
           }
           else if (value == KODI::ART::TYPE::FANART)
           {
             if (elementsAssets->GetText() != nullptr)
-              addon->m_art[value] = URIUtils::AddFileToFolder(assetBasePath, elementsAssets->GetText());
+              addon->m_art[value] = GetAssetPath(assetBasePath, elementsAssets->GetText());
           }
           else if (value == KODI::ART::TYPE::BANNER)
           {
             if (elementsAssets->GetText() != nullptr)
-              addon->m_art[value] = URIUtils::AddFileToFolder(assetBasePath, elementsAssets->GetText());
+              addon->m_art[value] = GetAssetPath(assetBasePath, elementsAssets->GetText());
           }
           else if (value == "clearlogo")
           {
             if (elementsAssets->GetText() != nullptr)
-              addon->m_art[value] = URIUtils::AddFileToFolder(assetBasePath, elementsAssets->GetText());
+              addon->m_art[value] = GetAssetPath(assetBasePath, elementsAssets->GetText());
           }
           else if (value == KODI::ART::TYPE::THUMB)
           {
             if (elementsAssets->GetText() != nullptr)
-              addon->m_art[value] =
-                  URIUtils::AddFileToFolder(assetBasePath, elementsAssets->GetText());
+              addon->m_art[value] = GetAssetPath(assetBasePath, elementsAssets->GetText());
           }
         }
       }

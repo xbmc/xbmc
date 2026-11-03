@@ -45,6 +45,9 @@
 #include "application/ApplicationPowerHandling.h"
 #include "application/ApplicationSkinHandling.h"
 #include "application/ApplicationStackHelper.h"
+#if defined(HAVE_WAYLAND_SERVER)
+#include "cores/WebPlayer/WebClientManager.h"
+#endif
 #include "application/ApplicationVolumeHandling.h"
 #include "application/PlayListsGUIListener.h"
 #include "application/PlayListsMessageHandler.h"
@@ -229,6 +232,7 @@ std::optional<CApplication::PlaybackWindow> AsPlaybackWindow(int window)
       return SlideShow;
     case WINDOW_FULLSCREEN_VIDEO:
     case WINDOW_FULLSCREEN_GAME:
+    case WINDOW_FULLSCREEN_WEB:
       return Video;
     case WINDOW_VISUALISATION:
       return Visualisation;
@@ -267,6 +271,9 @@ CApplication::CApplication(void)
   RegisterComponent(std::make_shared<CPlaybackAnnouncer>(playLists));
   RegisterComponent(std::make_shared<CPlayListsGUIListener>(playLists));
   RegisterComponent(std::make_shared<CPlayListsMessageHandler>(*playLists));
+#if defined(HAVE_WAYLAND_SERVER)
+  RegisterComponent(std::make_shared<KODI::WEB::CWebClientManager>());
+#endif
 }
 
 CApplication::~CApplication(void)
@@ -836,6 +843,10 @@ bool CApplication::Initialize()
       // the startup window is considered part of the initialization as it most likely switches to the final window
       uiInitializationFinished = firstWindow != WINDOW_STARTUP_ANIM;
     }
+
+#if defined(HAVE_WAYLAND_SERVER)
+    GetComponent<KODI::WEB::CWebClientManager>()->Start();
+#endif
   }
 
   g_sysinfo.Refresh();
@@ -1067,6 +1078,7 @@ bool PlayerSeesActionFirst(int windowId, int actionId, bool playingPVRChannel)
   {
     case WINDOW_FULLSCREEN_VIDEO:
     case WINDOW_FULLSCREEN_GAME:
+    case WINDOW_FULLSCREEN_WEB:
       return true;
     case WINDOW_VISUALISATION:
       if (playingPVRChannel)
@@ -1586,6 +1598,10 @@ bool CApplication::Cleanup()
   {
     ResetCurrentItem();
     StopPlaying();
+
+#if defined(HAVE_WAYLAND_SERVER)
+    GetComponent<KODI::WEB::CWebClientManager>()->Stop();
+#endif
 
     if (m_ServiceManager)
       m_ServiceManager->DeinitStageThree();
@@ -2272,7 +2288,7 @@ void CApplication::ProcessSlow()
   int currentWindow = CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow();
   if (VIDEO::IsVideo(CurrentFileItem()) || CurrentFileItem().IsPicture() ||
       currentWindow == WINDOW_FULLSCREEN_VIDEO || currentWindow == WINDOW_FULLSCREEN_GAME ||
-      currentWindow == WINDOW_SLIDESHOW)
+      currentWindow == WINDOW_FULLSCREEN_WEB || currentWindow == WINDOW_SLIDESHOW)
   {
     CServiceBroker::GetJobManager()->PauseJobs();
   }

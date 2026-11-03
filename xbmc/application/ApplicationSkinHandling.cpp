@@ -85,6 +85,7 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
     NONE,
     VIDEO,
     GAME,
+    WEB,
   } previousRenderingState = RENDERING_STATE::NONE;
 
   auto& components = CServiceBroker::GetAppComponents();
@@ -101,6 +102,12 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
       windowManager.ActivateWindow(WINDOW_HOME);
       previousRenderingState =
           activeWindow == WINDOW_FULLSCREEN_VIDEO ? RENDERING_STATE::VIDEO : RENDERING_STATE::GAME;
+    }
+    else if (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() ==
+             WINDOW_FULLSCREEN_WEB)
+    {
+      CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_HOME);
+      previousRenderingState = RENDERING_STATE::WEB;
     }
   }
 
@@ -228,6 +235,9 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
         break;
       case RENDERING_STATE::GAME:
         windowManager.ActivateWindow(WINDOW_FULLSCREEN_GAME);
+        break;
+      case RENDERING_STATE::WEB:
+        CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_FULLSCREEN_WEB);
         break;
       default:
         break;

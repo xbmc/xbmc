@@ -152,16 +152,17 @@ JSONRPC_STATUS CGUIOperations::TakeScreenshot(const CVariant& parameterObject, C
 
   const std::string content = parameterObject["content"].asString();
 
-  if (content == "video" || content == "both")
-  {
-    const auto& components = CServiceBroker::GetAppComponents();
-    const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-    if (!appPlayer->IsRenderingVideo())
-      return FailedToExecute;
-  }
+  const auto& components = CServiceBroker::GetAppComponents();
+  const auto appPlayer = components.GetComponent<CApplicationPlayer>();
+  if ((content == "video" || content == "both") && !appPlayer->IsRenderingVideo())
+    return FailedToExecute;
+  if (content == "web" && !appPlayer->IsWebPlaying())
+    return FailedToExecute;
 
   if (content == "video")
     CScreenShot::TakeScreenshot(CaptureContent::VIDEO);
+  else if (content == "web")
+    CScreenShot::TakeScreenshot(CaptureContent::WEB);
   else if (content == "both")
     CScreenShot::TakeScreenshotBoth();
   else

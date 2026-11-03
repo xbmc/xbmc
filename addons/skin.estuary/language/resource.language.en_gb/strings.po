@@ -1010,3 +1010,8 @@ msgstr ""
 msgctxt "#31616"
 msgid "Waiting for audio"
 msgstr ""
+
+#: /xml/Home.xml
+msgctxt "#31617"
+msgid "Open streaming services and other web pages inside Kodi. Install web apps from your add-on repositories."
+msgstr ""
