@@ -1,5 +1,6 @@
 set(SOURCES TestWebAudioSink.cpp
             TestWebClientManager.cpp
+            TestWebFilterLists.cpp
             TestWebPlayerDefs.cpp)
 set(HEADERS)
 

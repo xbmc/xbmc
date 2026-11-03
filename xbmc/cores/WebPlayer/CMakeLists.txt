@@ -4,6 +4,7 @@ if(TARGET ${APP_NAME_LC}::WaylandServer)
               GUIWindowFullScreenWeb.cpp
               WebAudioSink.cpp
               WebClientManager.cpp
+              WebFilterLists.cpp
               WebPlayer.cpp)
 
   set(HEADERS GUIDialogWebKeyboard.h
@@ -13,6 +14,7 @@ if(TARGET ${APP_NAME_LC}::WaylandServer)
               WebApp.h
               WebAudioSink.h
               WebClientManager.h
+              WebFilterLists.h
               WebPlayer.h
               WebPlayerDefs.h)
 

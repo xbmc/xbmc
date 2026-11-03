@@ -55,6 +55,8 @@ public:
   bool AddContentFilter(const std::string& profile,
                         const std::string& name,
                         const std::string& path) override;
+  void AddContentFilterList(const std::string& profile, const std::string& name) override;
+  void SetContentFilterList(const std::string& name, const std::string& path) override;
   void SetLayoutDirection(bool rightToLeft) override;
   void LoadUrl(const std::string& profile, const std::string& url) override;
   void Navigate(const std::string& profile, WebNavigation action) override;
@@ -88,6 +90,7 @@ public:
   void OnWebClientReady() override;
   void OnWebViewCreated(const std::string& profile, WAYLANDHOST::CWaylandSurface& surface) override;
   void OnWebViewUnavailable(const std::string& profile, const std::string& message) override;
+  void OnWebFilterListPrepared(const std::string& name, bool prepared) override;
   void OnWebViewUrl(const std::string& profile, const std::string& url) override;
   void OnWebViewTitle(const std::string& profile, const std::string& title) override;
   void OnWebViewProgress(const std::string& profile, uint32_t percent) override;

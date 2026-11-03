@@ -148,6 +148,7 @@ private:
   bool InputWakesDisplay() const;
   bool DisplayAsleep() const;
   void StopFromClient(bool error = false);
+  bool AwaitFilterLists();
 
   std::unique_ptr<CProcessInfo> m_processInfo;
   CDVDClock m_clock;
@@ -165,6 +166,7 @@ private:
   CCriticalSection m_playLock;
   bool m_opening{false};
   bool m_openFailed{false};
+  bool m_closedWhileOpening{false};
   volatile std::atomic_bool m_stop{false};
   CCriticalSection m_frameLock;
   // a frame holds m_frameLock while the main thread configures the renderer

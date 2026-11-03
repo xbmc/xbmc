@@ -9,17 +9,24 @@
 #pragma once
 
 #include "IWebHost.h"
+#include "WebFilterLists.h"
 #include "application/IApplicationComponent.h"
 #include "guilib/DispResource.h"
 #include "jobs/Job.h"
 #include "settings/lib/ISettingCallback.h"
 #include "threads/Condition.h"
 #include "threads/CriticalSection.h"
+#include "threads/Event.h"
 
 #include <map>
 #include <memory>
 #include <set>
 #include <string>
+
+namespace ADDON
+{
+struct AddonEvent;
+}
 
 namespace KODI
 {
@@ -140,6 +147,23 @@ public:
    */
   void SetVideoObserver(IWebVideoObserver* observer);
 
+  /*!
+   * \brief The shared content filter lists a web app uses, fetched now if
+   * they are not yet
+   */
+  std::set<std::string> WantFilterLists(const std::string& profile);
+  CWebFilterLists::ListState FilterListState(const std::string& name) const;
+
+  /*!
+   * \brief Set whenever a filter list's state changes
+   */
+  CEvent& FilterListsChanged() { return m_filterListsChanged; }
+
+  /*!
+   * \brief Tell the user that a web app cannot open without a filter list
+   */
+  void NotifyFilterListMissing(const std::string& profile, const std::string& list);
+
   void LoadUrl(const std::string& profile, const std::string& url);
   void Navigate(const std::string& profile, WebNavigation action);
   void SetActive(const std::string& profile, bool active);
@@ -185,6 +209,7 @@ public:
                    const std::string& message) override;
   void OnViewExit(const std::string& profile) override;
   void OnViewMediaState(const std::string& profile, bool video, bool audio, bool paused) override;
+  void OnFilterListPrepared(const std::string& name, bool prepared) override;
   void OnTextInputEnabled(const TextInputState& state) override;
   void OnTextInputUpdated(const TextInputState& state) override;
   void OnTextInputDisabled() override;
@@ -214,6 +239,7 @@ private:
     IWebViewObserver* m_observer;
   };
 
+  void OnAddonEvent(const ADDON::AddonEvent& event);
   void Spawn();
   void SpawnIfPreloaded();
   void RestartClientForVideo();
@@ -240,6 +266,8 @@ private:
 
   std::unique_ptr<IWebHost> m_host;
   bool m_registered{false};
+  std::unique_ptr<CWebFilterLists> m_filterLists;
+  CEvent m_filterListsChanged;
   mutable CCriticalSection m_lock;
   State m_state{State::ABSENT};
   bool m_restarting{false};
