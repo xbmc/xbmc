@@ -38,6 +38,9 @@ namespace KODI
 namespace WAYLANDHOST
 {
 
+class CWaylandBuffer;
+class CWaylandSurface;
+
 /*!
  * \brief Receives what the clients do. All methods run on the host thread.
  */
@@ -45,6 +48,16 @@ class IWaylandHostObserver
 {
 public:
   virtual ~IWaylandHostObserver() = default;
+
+  virtual void OnSurfaceMapped(CWaylandSurface& surface) = 0;
+  virtual void OnSurfaceUnmapped(CWaylandSurface& surface) = 0;
+  virtual void OnSurfaceDestroyed(CWaylandSurface& surface) = 0;
+
+  /*!
+   * \brief The surface shows new content; the buffer is locked for the
+   * observer, which unlocks it when it no longer needs the pixels
+   */
+  virtual void OnSurfaceFrame(CWaylandSurface& surface, std::shared_ptr<CWaylandBuffer> buffer) = 0;
 
   /*!
    * \brief A client ended, or could not be started (pid -1); status is -1
@@ -135,14 +148,26 @@ public:
 
   /*!
    * \brief Tell the clients the output's new mode and resize their surfaces
-   * to it; any thread
+   * that have no size of their own to it; any thread
    */
   void SetOutputMode(int32_t width, int32_t height, int32_t refreshMilliHz);
+
+  /*!
+   * \brief A display refresh has passed; any thread
+   */
+  void FrameDone();
 
   // host thread only
   wl_display* GetDisplay() const { return m_display; }
   const WaylandHostConfig& GetConfig() const { return m_config; }
   const std::shared_ptr<CWaylandTaskQueue>& GetTaskQueue() const { return m_tasks; }
+  uint32_t NextSerial();
+  void OnSurfaceCreated(CWaylandSurface* surface);
+  void OnSurfaceDestroyed(CWaylandSurface* surface);
+  void OnSurfaceMapped(CWaylandSurface& surface);
+  void OnSurfaceUnmapped(CWaylandSurface& surface);
+  void OnSurfaceReleased(CWaylandSurface& surface);
+  void OnSurfaceFrame(CWaylandSurface& surface, std::shared_ptr<CWaylandBuffer> buffer);
 
 protected:
   void Process() override;
@@ -172,6 +197,7 @@ private:
   void TerminateClient(Client& client);
   static bool HasExited(const Client& client);
   static void ReapClient(const Client& client);
+  void DoFrameDone();
   void DoSetOutputMode(int32_t width, int32_t height, int32_t refreshMilliHz);
   void SendOutputMode(wl_resource* output) const;
   void OnClientExit(Client& client);
@@ -183,8 +209,11 @@ private:
   static int OnExitTimeout(void* data);
 
   // globals
+  static void BindCompositor(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void BindOutput(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void OutputDestroyed(wl_resource* resource);
+  static void BindXdgWmBase(wl_client* client, void* data, uint32_t version, uint32_t id);
+  static void BindPresentation(wl_client* client, void* data, uint32_t version, uint32_t id);
 
   IWaylandHostObserver& m_observer;
   // changed only on the host thread
@@ -199,6 +228,7 @@ private:
   const std::shared_ptr<CWaylandTaskQueue> m_tasks{std::make_shared<CWaylandTaskQueue>()};
 
   std::list<Client> m_clients;
+  std::list<CWaylandSurface*> m_surfaces;
   std::list<wl_resource*> m_outputs;
 
   xkb_context* m_xkbContext{nullptr};
@@ -210,6 +240,8 @@ private:
   int m_formatTableFd{-1};
   size_t m_formatTableSize{0};
   dev_t m_renderDevice{0};
+
+  uint32_t m_serial{0};
 };
 
 } // namespace WAYLANDHOST
