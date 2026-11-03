@@ -4,6 +4,15 @@
   <xs:element name="extension">
     <xs:complexType>
       <xs:choice minOccurs="0" maxOccurs="unbounded">
+        <xs:element name="starturl">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="xs:anyURI">
+                <xs:attribute name="id" type="xs:string"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
         <xs:element name="useragent">
           <xs:complexType>
             <xs:simpleContent>
@@ -23,6 +32,7 @@
         </xs:element>
       </xs:choice>
       <xs:attribute name="point" type="simpleIdentifier" use="required"/>
+      <xs:attribute name="starturl" type="xs:anyURI"/>
     </xs:complexType>
   </xs:element>
   <xs:simpleType name="simpleIdentifier">
