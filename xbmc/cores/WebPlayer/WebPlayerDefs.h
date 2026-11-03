@@ -21,6 +21,11 @@ namespace WEB
 //! \brief Name under which the web player is registered with the player factory
 constexpr const char* PLAYER_NAME = "WebPlayer";
 
+//! \brief The web video frames Kodi keeps while it waits for the next one: the frame on the
+//! video plane, the frame it replaced until the plane has moved on, and a late frame the render
+//! manager skipped
+constexpr unsigned int VIDEO_FRAMES_HELD = 3;
+
 //! \brief Item property naming the web profile a page opens in; a web add-on's id or "default"
 constexpr const char* PROPERTY_PROFILE = "web.profile";
 
