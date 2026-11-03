@@ -9,6 +9,7 @@
 #pragma once
 
 #include "URL.h"
+#include "utils/Geometry.h"
 
 #include <string>
 
@@ -30,6 +31,26 @@ constexpr const char* DEFAULT_PROFILE = "default";
 inline std::string UrlForLog(const std::string& url)
 {
   return CURL::GetRedacted(CURL(url.substr(0, url.find_first_of("?#"))).GetWithoutOptions());
+}
+
+//! \brief A point of the page, in the page's pixels, and whether the page holds it
+struct PagePoint
+{
+  CPoint point;
+  bool inside{false};
+};
+
+//! \brief The point of a page of \p pageSize shown at \p pageDest that is at \p point, both in
+//! the same pixels
+inline PagePoint MapToPage(const CPoint& point, const CRect& pageDest, const CSize& pageSize)
+{
+  if (pageDest.IsEmpty())
+    return {};
+
+  return {CPoint((point.x - pageDest.x1) * pageSize.Width() / pageDest.Width(),
+                 (point.y - pageDest.y1) * pageSize.Height() / pageDest.Height()),
+          point.x >= pageDest.x1 && point.x < pageDest.x2 && point.y >= pageDest.y1 &&
+              point.y < pageDest.y2};
 }
 
 } // namespace WEB

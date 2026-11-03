@@ -13,10 +13,15 @@
 #include "cores/VideoPlayer/DVDClock.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderManager.h"
 #include "guilib/DispResource.h"
+#include "input/keyboard/interfaces/IKeyboardEventHandler.h"
+#include "input/mouse/interfaces/IMouseDriverHandler.h"
+#include "input/touch/ITouchEventHandler.h"
 #include "threads/CriticalSection.h"
 
 #include <atomic>
+#include <map>
 #include <memory>
+#include <set>
 
 class CFileItem;
 class CProcessInfo;
@@ -27,13 +32,22 @@ namespace KODI
 namespace WEB
 {
 
+struct PagePoint;
+
 /*!
  * \brief Plays a web page: the view the client manager provides for the
  * item's profile loads the URL, and the frames the client commits go
  * through Kodi's video renderers, so the GUI composes over them like over
- * any other video.
+ * any other video. While the web window is up, keys the keymap does not
+ * claim, the pointer and touch go to the client.
  */
-class CWebPlayer : public IPlayer, public IRenderLoop, public IRenderMsg, public IWebViewObserver
+class CWebPlayer : public IPlayer,
+                   public IRenderLoop,
+                   public IRenderMsg,
+                   public IWebViewObserver,
+                   public KEYBOARD::IKeyboardEventHandler,
+                   public MOUSE::IMouseDriverHandler,
+                   public ITouchEventHandler
 {
 public:
   explicit CWebPlayer(IPlayerCallback& callback);
@@ -88,6 +102,17 @@ public:
                            bool audio,
                            bool paused) override;
 
+  // implementation of IKeyboardEventHandler
+  bool OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& key, bool pressed) override;
+
+  // implementation of IMouseDriverHandler
+  bool OnPosition(int x, int y) override;
+  bool OnButtonPress(MOUSE::BUTTON_ID button) override;
+  void OnButtonRelease(MOUSE::BUTTON_ID button) override;
+
+  // implementation of ITouchEventHandler
+  bool OnTouchEvent(TouchInput event, float x, float y, int64_t time, int32_t pointer) override;
+
 protected:
   // implementation of IRenderMsg
   void VideoParamsChange() override {}
@@ -103,7 +128,11 @@ private:
   void ShowPicture(VideoPicture& picture);
   void PagePicture(CVideoBufferDRMPRIME* page, VideoPicture& picture);
   void ShowPage(CVideoBufferDRMPRIME* page);
+  void UpdateInputRouting();
+  PagePoint ToPage(float x, float y) const;
   void UpdateVisibility();
+  bool InputWakesDisplay() const;
+  bool DisplayAsleep() const;
   void StopFromClient(bool error = false);
 
   std::unique_ptr<CProcessInfo> m_processInfo;
@@ -128,10 +157,24 @@ private:
   unsigned int m_configuredWidth{0};
   unsigned int m_configuredHeight{0};
   float m_fps{0.0f};
+  bool m_inputActive{false};
   bool m_shown{false};
   std::atomic<bool> m_mediaVideo{false};
   std::atomic<bool> m_mediaAudio{false};
   bool m_mediaPlaying{false};
+  std::map<uint32_t, XBMC_keysym> m_pressedKeys;
+  std::set<MOUSE::BUTTON_ID> m_pressedButtons;
+  int m_pointerX{-1};
+  int m_pointerY{-1};
+  bool m_pointerOnPage{false};
+  // touch arrives on the input thread; a touch the page took stays with it
+  // until its last point is up
+  std::atomic<bool> m_touchInput{false};
+  std::atomic<bool> m_touchActivity{false};
+  CCriticalSection m_touchLock;
+  std::set<int32_t> m_touchPoints;
+  std::set<int32_t> m_droppedTouches;
+  bool m_touchCancelled{false};
 };
 
 } // namespace WEB

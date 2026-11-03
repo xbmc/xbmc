@@ -70,6 +70,16 @@ public:
   void SetActive(const std::string&, bool) override {}
   void SetOutputMode(const WebOutputMode&) override {}
   void FrameDone() override {}
+  void Key(const XBMC_keysym&, bool) override {}
+  void PointerMotion(int32_t, int32_t) override {}
+  void PointerButton(KODI::MOUSE::BUTTON_ID, bool) override {}
+  void PointerAxis(int32_t) override {}
+  void PointerLeave() override {}
+  void TouchDown(int32_t, int32_t, int32_t) override {}
+  void TouchMotion(int32_t, int32_t, int32_t) override {}
+  void TouchUp(int32_t) override {}
+  void TouchFrame() override {}
+  void TouchCancel() override {}
 
   bool showsFrames{true};
   bool opensScripts{true};

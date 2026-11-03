@@ -90,6 +90,10 @@ bool CGUIWindowFullScreenWeb::OnAction(const CAction& action)
       break;
   }
 
+  // the pointer belongs to the page while this window is up
+  if (action.IsMouse())
+    return true;
+
   return CGUIWindow::OnAction(action);
 }
 
