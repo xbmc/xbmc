@@ -66,6 +66,7 @@ bool CaptureDRMPRIMEVideo(CVideoBufferDRMPRIME* buffer,
   GLint prevViewport[4] = {};
   glGetIntegerv(GL_VIEWPORT, prevViewport);
   const GLboolean prevScissor = glIsEnabled(GL_SCISSOR_TEST);
+  const GLboolean prevBlend = glIsEnabled(GL_BLEND);
 
   GLuint fbo = 0;
   GLuint fboTexture = 0;
@@ -95,6 +96,7 @@ bool CaptureDRMPRIMEVideo(CVideoBufferDRMPRIME* buffer,
   {
     glViewport(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
     glDisable(GL_SCISSOR_TEST); // no stale GUI clip on the capture draw
+    glDisable(GL_BLEND); // the buffer's alpha is copied, not blended into the empty FBO
 
     glMatrixModview.Push();
     glMatrixModview->LoadIdentity();
@@ -141,6 +143,8 @@ bool CaptureDRMPRIMEVideo(CVideoBufferDRMPRIME* buffer,
   glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
   if (prevScissor)
     glEnable(GL_SCISSOR_TEST);
+  if (prevBlend)
+    glEnable(GL_BLEND);
   glDeleteFramebuffers(1, &fbo);
   glDeleteTextures(1, &fboTexture);
   texture.Reset();
