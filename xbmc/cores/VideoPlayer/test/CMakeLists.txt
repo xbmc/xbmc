@@ -4,6 +4,7 @@ set(SOURCES TestContentGeometrySampler.cpp
             TestDVDSubtitlesLibass.cpp
             TestLiveGeometryMonitor.cpp
             TestOverlayRendererUtil.cpp
+            TestPlaneDestination.cpp
             TestProcessInfo.cpp
             TestRadioRDSCountries.cpp
             TestRadioRDSLanguages.cpp

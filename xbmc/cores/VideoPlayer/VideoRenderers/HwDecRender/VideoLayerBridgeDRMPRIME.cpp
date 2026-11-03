@@ -9,6 +9,7 @@
 #include "VideoLayerBridgeDRMPRIME.h"
 
 #include "DRMPRIMECaptureGLES.h"
+#include "PlaneDestination.h"
 #include "ServiceBroker.h"
 #include "cores/VideoPlayer/Buffers/VideoBufferDRMPRIME.h"
 #include "rendering/capture/CaptureComposite.h"
@@ -233,12 +234,19 @@ void CVideoLayerBridgeDRMPRIME::AddPlaneProperties(CDRMPlane* plane, const CRect
   m_DRM->AddProperty(plane, "SRC_Y", 0);
   m_DRM->AddProperty(plane, "SRC_W", m_buffer->GetWidth() << 16);
   m_DRM->AddProperty(plane, "SRC_H", m_buffer->GetHeight() << 16);
-  m_DRM->AddProperty(plane, "CRTC_X", static_cast<int32_t>(destRect.x1) & ~1);
-  m_DRM->AddProperty(plane, "CRTC_Y", static_cast<int32_t>(destRect.y1) & ~1);
-  m_DRM->AddProperty(plane, "CRTC_W", (static_cast<uint32_t>(destRect.Width()) + 1) & ~1);
-  m_DRM->AddProperty(plane, "CRTC_H", (static_cast<uint32_t>(destRect.Height()) + 1) & ~1);
+  AddPlaneDestination(plane, destRect);
   m_destRect = destRect;
   m_shown = true;
+}
+
+void CVideoLayerBridgeDRMPRIME::AddPlaneDestination(CDRMPlane* plane, const CRect& destRect)
+{
+  const CRect aligned = AlignPlaneDestination(destRect);
+
+  m_DRM->AddProperty(plane, "CRTC_X", static_cast<int32_t>(aligned.x1));
+  m_DRM->AddProperty(plane, "CRTC_Y", static_cast<int32_t>(aligned.y1));
+  m_DRM->AddProperty(plane, "CRTC_W", static_cast<uint32_t>(aligned.Width()));
+  m_DRM->AddProperty(plane, "CRTC_H", static_cast<uint32_t>(aligned.Height()));
 }
 
 void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane(const CRect& destRect)
