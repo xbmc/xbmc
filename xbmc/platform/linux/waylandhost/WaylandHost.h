@@ -161,6 +161,7 @@ public:
   void OnSurfaceUnmapped(CWaylandSurface& surface);
   void OnSurfaceReleased(CWaylandSurface& surface);
   void OnSurfaceFrame(CWaylandSurface& surface, std::shared_ptr<CWaylandBuffer> buffer);
+  void SendDmabufFeedback(wl_resource* feedback);
 
 protected:
   void Process() override;
@@ -199,6 +200,7 @@ private:
   static void BindOutput(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void OutputDestroyed(wl_resource* resource);
   static void BindXdgWmBase(wl_client* client, void* data, uint32_t version, uint32_t id);
+  static void BindLinuxDmabuf(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void BindPresentation(wl_client* client, void* data, uint32_t version, uint32_t id);
 
   IWaylandHostObserver& m_observer;
