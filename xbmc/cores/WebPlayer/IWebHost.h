@@ -1,0 +1,170 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+
+class CVideoBuffer;
+
+namespace KODI
+{
+namespace WEB
+{
+
+enum class WebNavigation
+{
+  BACK,
+  FORWARD,
+  RELOAD,
+  STOP,
+};
+
+enum class WebViewError
+{
+  LOAD_FAILED,
+  TLS_FAILED,
+  ENGINE_CRASHED,
+  UNRESPONSIVE,
+  CONFIG_FAILED,
+};
+
+enum class WebCapability
+{
+  //! Kodi's windowing shows the frames the host hands over
+  VIEW_FRAMES,
+};
+
+struct WebOutputMode
+{
+  int32_t width{0};
+  int32_t height{0};
+  int32_t refreshMilliHz{0};
+};
+
+/*!
+ * \brief Receives what the web engine and its views do. All methods run on
+ * one thread of the host.
+ */
+class IWebHostObserver
+{
+public:
+  virtual ~IWebHostObserver() = default;
+
+  virtual void OnEngineReady() = 0;
+
+  /*!
+   * \brief The engine ended, or could not be started; description tells
+   * how a started one ended
+   */
+  virtual void OnEngineExited(bool started, const std::string& description) = 0;
+
+  virtual void OnViewCreated(const std::string& profile) = 0;
+  virtual void OnViewUnavailable(const std::string& profile, const std::string& message) = 0;
+  virtual void OnViewDestroyed(const std::string& profile) = 0;
+
+  /*!
+   * \brief The view shows new content; the observer takes over one reference
+   * to the frame
+   */
+  virtual void OnViewFrame(const std::string& profile, CVideoBuffer* frame) = 0;
+  virtual void OnViewUnmapped(const std::string& profile) = 0;
+
+  /*!
+   * \brief The view hands over no frame any more; it stays until it is closed
+   */
+  virtual void OnViewLost(const std::string& profile) = 0;
+
+  virtual void OnViewUrl(const std::string& profile, const std::string& url) = 0;
+  virtual void OnViewTitle(const std::string& profile, const std::string& title) = 0;
+  virtual void OnViewProgress(const std::string& profile, uint32_t percent) = 0;
+  virtual void OnViewNavigationState(const std::string& profile,
+                                     bool canGoBack,
+                                     bool canGoForward) = 0;
+  virtual void OnViewError(const std::string& profile,
+                           WebViewError code,
+                           const std::string& message) = 0;
+  virtual void OnViewExit(const std::string& profile) = 0;
+  virtual void OnViewMediaState(const std::string& profile,
+                                bool video,
+                                bool audio,
+                                bool paused) = 0;
+};
+
+/*!
+ * \brief A web engine and what carries its views to Kodi. Views are named by
+ * their profile. The methods may be called on any thread; the engine and
+ * capability methods are not serialised by the host, CWebClientManager calls
+ * them under its lock.
+ */
+class IWebHost
+{
+public:
+  virtual ~IWebHost() = default;
+
+  virtual bool Start(IWebHostObserver& observer, const WebOutputMode& mode) = 0;
+  virtual void Stop() = 0;
+  virtual bool HasCapability(WebCapability capability) const = 0;
+
+  /*!
+   * \brief Whether a string can name a profile, a file of a view or a shared
+   * content filter list
+   */
+  virtual bool IsValidName(const std::string& name) const = 0;
+
+  /*!
+   * \brief Start the engine; pages load a CDM from cdmDirectory unless it is
+   * empty
+   */
+  virtual void StartEngine(const std::string& cdmDirectory) = 0;
+  virtual void StopEngine() = 0;
+
+  /*!
+   * \brief Ask the engine for a view of the profile; a request made while no
+   * engine is connected is dropped, and the engine's exit ends it
+   */
+  virtual void WantView(const std::string& profile, const std::string& uplink) = 0;
+  virtual void CloseView(const std::string& profile) = 0;
+
+  // configuration of a view before it loads its first page
+  virtual void SetUserAgent(const std::string& profile, const std::string& userAgent) = 0;
+  virtual void SetViewport(const std::string& profile, uint32_t width, uint32_t height) = 0;
+
+  /*!
+   * \brief Give a view a script or filter; false if the file could not be
+   * opened, and the engine does not get it
+   */
+  virtual bool AddUserScript(const std::string& profile,
+                             const std::string& name,
+                             const std::string& path) = 0;
+  virtual bool AddContentFilter(const std::string& profile,
+                                const std::string& name,
+                                const std::string& path) = 0;
+  virtual void SetLayoutDirection(bool rightToLeft) = 0;
+
+  virtual void LoadUrl(const std::string& profile, const std::string& url) = 0;
+  virtual void Navigate(const std::string& profile, WebNavigation action) = 0;
+  virtual void SetActive(const std::string& profile, bool active) = 0;
+
+  virtual void SetOutputMode(const WebOutputMode& mode) = 0;
+
+  /*!
+   * \brief A display refresh has passed
+   */
+  virtual void FrameDone() = 0;
+};
+
+/*!
+ * \brief The web host of this build
+ */
+std::unique_ptr<IWebHost> CreateWebHost();
+
+} // namespace WEB
+} // namespace KODI

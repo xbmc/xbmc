@@ -26078,7 +26078,63 @@ msgctxt "#40232"
 msgid "When exporting the library with images, retrieve art that isn't cached yet. Turn off to only export art that is already cached."
 msgstr ""
 
-#empty strings from id 40233 to 40242
+#. Settings category for pages shown inside Kodi
+#: system/settings/settings.xml
+msgctxt "#40233"
+msgid "Web"
+msgstr ""
+
+#empty string with id 40234
+
+#. Help for the Web settings category
+#: system/settings/settings.xml
+msgctxt "#40235"
+msgid "This category contains the settings of the web client Kodi starts to show pages."
+msgstr ""
+
+#. Settings group with the web client's settings
+#: system/settings/settings.xml
+msgctxt "#40236"
+msgid "Web client"
+msgstr ""
+
+#. Name of the setting holding the web client's executable
+#: system/settings/settings.xml
+msgctxt "#40237"
+msgid "Client command"
+msgstr ""
+
+#. Help for setting Client command
+#: system/settings/settings.xml
+msgctxt "#40238"
+msgid "The program Kodi starts as its web client. It connects to Kodi as a Wayland client over an inherited socket and shows the requested page."
+msgstr ""
+
+#. Name of the setting that turns the web client on
+#: system/settings/settings.xml
+msgctxt "#40239"
+msgid "Show web pages"
+msgstr ""
+
+#. Help for setting Show web pages
+#: system/settings/settings.xml
+msgctxt "#40240"
+msgid "Start a web client and show web pages inside Kodi. Turning this off removes every web entry point. A change takes effect when Kodi is started again."
+msgstr ""
+
+#. Name of the setting that starts the web client with Kodi
+#: system/settings/settings.xml
+msgctxt "#40241"
+msgid "Start the web client with Kodi"
+msgstr ""
+
+#. Help for setting Start the web client with Kodi
+#: system/settings/settings.xml
+msgctxt "#40242"
+msgid "Keep the web client running from start-up so that pages open at once. Turn off to start it on first use and save memory."
+msgstr ""
+
+
 
 #. Add-on type: a web application shown through Kodi's web view
 #: xbmc/addons/addoninfo/AddonInfo.cpp
@@ -26086,7 +26142,41 @@ msgctxt "#40243"
 msgid "Web apps"
 msgstr ""
 
-#empty strings from id 40244 to 40399
+#empty strings from id 40244 to 40248
+
+#. Name of the setting that keeps the files web apps download on disk
+#: system/settings/settings.xml
+msgctxt "#40249"
+msgid "Cache web apps on disk"
+msgstr ""
+
+#. Help for setting Cache web apps on disk
+#: system/settings/settings.xml
+msgctxt "#40250"
+msgid "Keep the files web apps download in Kodi's profile, so that apps start faster on a slow connection after a restart. Off caches them in memory only, which spares the storage the writes."
+msgstr ""
+
+#empty strings from id 40251 to 40273
+
+#. Notification text when the web client could not be started
+#: xbmc/cores/WebPlayer/WebClientManager.cpp
+msgctxt "#40274"
+msgid "The web client could not be started."
+msgstr ""
+
+#. Notification text when the web client stopped unexpectedly
+#: xbmc/cores/WebPlayer/WebClientManager.cpp
+msgctxt "#40275"
+msgid "The web client stopped unexpectedly."
+msgstr ""
+
+#. Notification text when the web client cannot open a web app
+#: xbmc/cores/WebPlayer/WebClientManager.cpp
+msgctxt "#40276"
+msgid "The web client cannot open this web app: {0:s}"
+msgstr ""
+
+#empty strings from id 40277 to 40399
 
 # Video versions
 

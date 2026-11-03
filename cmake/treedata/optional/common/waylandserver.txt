@@ -1,1 +1,3 @@
 xbmc/platform/linux/waylandhost platform/linux/waylandhost # WAYLANDSERVER
+xbmc/cores/WebPlayer cores/webplayer # WAYLANDSERVER
+xbmc/cores/WebPlayer/wayland cores/webplayer/wayland # WAYLANDSERVER
