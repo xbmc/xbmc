@@ -10,10 +10,16 @@
 
 #include "input/keyboard/XBMC_keyboard.h"
 #include "input/mouse/MouseTypes.h"
+#include "utils/Geometry.h"
 
 #include <cstdint>
 #include <memory>
 #include <string>
+
+extern "C"
+{
+#include <libavutil/pixfmt.h>
+}
 
 class CVideoBuffer;
 
@@ -121,6 +127,42 @@ public:
   virtual void OnTextInputUpdated(const TextInputState& state) = 0;
   virtual void OnTextInputDisabled() = 0;
   virtual void OnTextFieldActivated(const std::string& profile, const std::string& text) = 0;
+};
+
+struct WebVideoFormat
+{
+  uint32_t parN{1};
+  uint32_t parD{1};
+  AVColorSpace colorSpace{AVCOL_SPC_UNSPECIFIED};
+  bool fullRange{false};
+  AVColorPrimaries primaries{AVCOL_PRI_UNSPECIFIED};
+  AVColorTransferCharacteristic transfer{AVCOL_TRC_UNSPECIFIED};
+};
+
+/*!
+ * \brief Receives the frames of the web client's video
+ */
+class IWebVideoObserver
+{
+public:
+  virtual ~IWebVideoObserver() = default;
+
+  /*!
+   * \brief A frame is due; the observer takes over one reference to it
+   */
+  virtual void OnWebVideoFrame(CVideoBuffer* frame, const WebVideoFormat& format) = 0;
+
+  /*!
+   * \brief The video has ended, as the sink of its last frame said so or
+   * closed, and shows nothing until its next frame
+   */
+  virtual void OnWebVideoClear() = 0;
+
+  /*!
+   * \brief Where on the view the video shows, in the view's pixels; an empty
+   * rectangle leaves the placement to the renderer
+   */
+  virtual void OnWebVideoRect(const CRect& rect) = 0;
 };
 
 /*!
