@@ -26078,7 +26078,15 @@ msgctxt "#40232"
 msgid "When exporting the library with images, retrieve art that isn't cached yet. Turn off to only export art that is already cached."
 msgstr ""
 
-#empty strings from id 40233 to 40399
+#empty strings from id 40233 to 40242
+
+#. Add-on type: a web application shown through Kodi's web view
+#: xbmc/addons/addoninfo/AddonInfo.cpp
+msgctxt "#40243"
+msgid "Web apps"
+msgstr ""
+
+#empty strings from id 40244 to 40399
 
 # Video versions
 

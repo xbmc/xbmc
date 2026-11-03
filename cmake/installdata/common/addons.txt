@@ -11,6 +11,7 @@ addons/kodi.inputstream/*
 addons/kodi.peripheral/*
 addons/kodi.resource/*
 addons/kodi.vfs/*
+addons/kodi.webapp/*
 addons/metadata.generic.albums/*
 addons/metadata.generic.artists/*
 addons/metadata.local/*
