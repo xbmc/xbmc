@@ -145,6 +145,7 @@ This page shows the window names, the window definition, the window ID and the s
 | VideoMenu               | WINDOW_VIDEO_MENU                    | 12902     | none                                |                                    |
 | VideoTimeSeek           | WINDOW_VIDEO_TIME_SEEK               | 12905     | none                                |                                    |
 | FullscreenGame          | WINDOW_FULLSCREEN_GAME               | 12906     | none                                |                                    |
+| FullscreenWeb           | WINDOW_FULLSCREEN_WEB                | 12907     | WebFullScreen.xml                   |                                    |
 | Splash                  | WINDOW_SPLASH                        | 12997     | none                                |                                    |
 | StartWindow             | WINDOW_START                         | 12998     | shortcut to the current startwindow |                                    |
 | Startup                 | WINDOW_STARTUP_ANIM                  | 12999     | Startup.xml                         |                                    |

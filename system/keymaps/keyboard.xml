@@ -479,6 +479,11 @@
       <escape>OSD</escape>
     </keyboard>
   </FullscreenGame>
+  <FullscreenWeb>
+    <keyboard>
+      <home>ActivateWindow(Home)</home>
+    </keyboard>
+  </FullscreenWeb>
   <GameOSD>
     <keyboard>
       <m>OSD</m>
