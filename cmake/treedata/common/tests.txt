@@ -59,6 +59,7 @@ xbmc/network/test                 test/network
 xbmc/pictures/metadata/test       test/pictures/metadata
 xbmc/pictures/test                test/pictures
 xbmc/peripherals/test             test/peripherals
+xbmc/platform/linux/waylandhost/test test/platform/linux/waylandhost
 xbmc/playlists/test               test/playlists
 xbmc/pvr/channels/test            test/pvrchannels
 xbmc/pvr/epg/test                 test/pvrepg
