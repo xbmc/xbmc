@@ -1,6 +1,7 @@
 if(TARGET ${APP_NAME_LC}::WaylandServer)
   set(SOURCES GUIDialogWebOSD.cpp
               GUIWindowFullScreenWeb.cpp
+              WebAudioSink.cpp
               WebClientManager.cpp
               WebPlayer.cpp)
 
@@ -8,6 +9,7 @@ if(TARGET ${APP_NAME_LC}::WaylandServer)
               GUIWindowFullScreenWeb.h
               IWebHost.h
               WebApp.h
+              WebAudioSink.h
               WebClientManager.h
               WebPlayer.h
               WebPlayerDefs.h)

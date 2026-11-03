@@ -9,9 +9,11 @@
 #include "WebHostWayland.h"
 
 #include "ServiceBroker.h"
+#include "WebAudioServer.h"
 #include "WebVideoBuffer.h"
 #include "filesystem/Directory.h"
 #include "filesystem/SpecialProtocol.h"
+#include "kodi-web-audio.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/StringUtils.h"
@@ -50,6 +52,7 @@ using namespace KODI::WAYLANDHOST;
 namespace
 {
 
+constexpr const char* AUDIO_SOCKET = "special://temp/webaudio.sock";
 constexpr const char* CACHE_TEMP = "special://temp/webcache";
 constexpr const char* CACHE_KEPT = "special://profile/webcache";
 
@@ -155,6 +158,10 @@ bool CWebHostWayland::Start(IWebHostObserver& observer, const WebOutputMode& mod
     m_host.reset();
     return false;
   }
+
+  m_audio = std::make_unique<CWebAudioServer>();
+  if (!m_audio->Start(CSpecialProtocol::TranslatePath(AUDIO_SOCKET)))
+    m_audio.reset();
   return true;
 }
 
@@ -165,6 +172,7 @@ void CWebHostWayland::Stop()
 
   m_host->Stop();
   m_host.reset();
+  m_audio.reset();
   m_views.clear();
   m_surfaces.clear();
 }
@@ -199,6 +207,9 @@ void CWebHostWayland::StartEngine(const std::string& cdmDirectory)
       {"XDG_DATA_HOME", CSpecialProtocol::TranslatePath("special://profile/webdata")},
       {"XDG_CACHE_HOME", CSpecialProtocol::TranslatePath(diskCache ? CACHE_KEPT : CACHE_TEMP)},
       {"KODI_WEBVIEW_DISK_CACHE", diskCache ? "1" : "0"}};
+  // the client's audio sinks play through Kodi's audio engine
+  if (m_audio)
+    env.emplace(KODI_WEB_AUDIO_ENV, m_audio->GetPath());
   // pages decrypt with the CDM that inputstream.adaptive installed
   if (!cdmDirectory.empty())
     env.emplace("KODI_WEB_CDM_DIR", cdmDirectory);
