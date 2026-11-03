@@ -43,6 +43,8 @@ enum class WebCapability
 {
   //! Kodi's windowing shows the frames the host hands over
   VIEW_FRAMES,
+  //! a keyboard to type into a page with is attached
+  PHYSICAL_KEYBOARD,
 };
 
 struct WebOutputMode
@@ -50,6 +52,21 @@ struct WebOutputMode
   int32_t width{0};
   int32_t height{0};
   int32_t refreshMilliHz{0};
+};
+
+/*!
+ * \brief What the focused page tells about its text input: the text around
+ * the caret, whether Kodi may show it, and the caret rectangle in the view's
+ * pixels
+ */
+struct TextInputState
+{
+  std::string surrounding;
+  bool hidden{false};
+  int32_t caretX{0};
+  int32_t caretY{0};
+  int32_t caretWidth{0};
+  int32_t caretHeight{0};
 };
 
 /*!
@@ -99,6 +116,11 @@ public:
                                 bool video,
                                 bool audio,
                                 bool paused) = 0;
+
+  virtual void OnTextInputEnabled(const TextInputState& state) = 0;
+  virtual void OnTextInputUpdated(const TextInputState& state) = 0;
+  virtual void OnTextInputDisabled() = 0;
+  virtual void OnTextFieldActivated(const std::string& profile, const std::string& text) = 0;
 };
 
 /*!
@@ -168,12 +190,18 @@ public:
   virtual void PointerMotion(int32_t x, int32_t y) = 0;
   virtual void PointerButton(MOUSE::BUTTON_ID button, bool pressed) = 0;
   virtual void PointerAxis(int32_t value120) = 0;
+  virtual void PointerScroll(int32_t x, int32_t y, int32_t pixels) = 0;
   virtual void PointerLeave() = 0;
   virtual void TouchDown(int32_t id, int32_t x, int32_t y) = 0;
   virtual void TouchMotion(int32_t id, int32_t x, int32_t y) = 0;
   virtual void TouchUp(int32_t id) = 0;
   virtual void TouchFrame() = 0;
   virtual void TouchCancel() = 0;
+
+  /*!
+   * \brief Replace the text of the focused text field
+   */
+  virtual void TextInputCommit(const std::string& text) = 0;
 };
 
 /*!

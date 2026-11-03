@@ -10,17 +10,25 @@
 
 #include "FileItem.h"
 #include "FileItemList.h"
+#include "GUIDialogWebKeyboard.h"
 #include "ServiceBroker.h"
 #include "WebApp.h"
+#include "WebPlayerDefs.h"
 #include "addons/Addon.h"
 #include "addons/AddonManager.h"
 #include "addons/LanguageResource.h"
 #include "addons/addoninfo/AddonType.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPlayer.h"
 #include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
+#include "guilib/GUIComponent.h"
+#include "guilib/GUIWindowManager.h"
+#include "guilib/WindowIDs.h"
+#include "jobs/JobManager.h"
 #include "language/Language.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
@@ -37,6 +45,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <mutex>
 #include <utility>
 
@@ -48,6 +57,27 @@ namespace
 {
 
 constexpr const char* PROFILE_ROOT = "special://profile/webprofiles/";
+
+void OnWebKeyboardText(CGUIKeyboard*, const std::string& text)
+{
+  if (auto manager = CServiceBroker::GetAppComponents().GetComponent<CWebClientManager>())
+    manager->OnKeyboardText(text);
+}
+
+// the line of the page that is shown at a line of the GUI
+int PageLine(int y)
+{
+  CRect page;
+  CRect dest;
+  CRect view;
+  CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->GetRects(page, dest, view);
+  if (dest.IsEmpty())
+    return y;
+
+  const CPoint point(dest.x1, static_cast<float>(y));
+  const CSize pageSize(page.Width(), page.Height());
+  return static_cast<int>(std::lround(MapToPage(point, dest, pageSize).point.y));
+}
 
 std::string CdmDirectory()
 {
@@ -777,4 +807,134 @@ void CWebClientManager::OnViewDestroyed(const std::string& profile)
     NotifyViewLost(profile);
     observer->OnWebViewGone(profile);
   }
+}
+
+void CWebClientManager::OnTextInputEnabled(const TextInputState& state)
+{
+  std::unique_lock lock(m_lock);
+  m_textInputActive = true;
+  m_textInput = state;
+}
+
+// m_lock held
+bool CWebClientManager::HasPhysicalKeyboard() const
+{
+  return m_host && m_host->HasCapability(WebCapability::PHYSICAL_KEYBOARD);
+}
+
+bool CWebClientManager::WantsKeyboard() const
+{
+  std::unique_lock lock(m_lock);
+  // a typist with a real keyboard types into the page directly
+  return m_textInputActive && !HasPhysicalKeyboard();
+}
+
+bool CWebClientManager::OpenKeyboard()
+{
+  std::unique_lock lock(m_lock);
+  return OpenKeyboard(lock, m_textInput.surrounding);
+}
+
+void CWebClientManager::OnTextFieldActivated(const std::string& profile, const std::string& text)
+{
+  std::unique_lock lock(m_lock);
+  OpenKeyboard(lock, text);
+}
+
+bool CWebClientManager::OpenKeyboard(std::unique_lock<CCriticalSection>& lock,
+                                     const std::string& fieldText)
+{
+  if (!m_textInputActive || HasPhysicalKeyboard())
+    return false;
+  if (m_keyboardOpen)
+    return true;
+
+  const bool hidden = m_textInput.hidden;
+  const std::string text = hidden ? std::string() : fieldText;
+  m_keyboardOpen = true;
+  m_keyboardText = text;
+  m_coveredTop = std::numeric_limits<int32_t>::max();
+  m_scrolledCaretY = std::numeric_limits<int32_t>::min();
+  lock.unlock();
+
+  CServiceBroker::GetJobManager()->AddJob(new CWebKeyboardJob(*this, text, hidden), nullptr);
+  return true;
+}
+
+void CWebClientManager::OnTextInputUpdated(const TextInputState& state)
+{
+  std::unique_lock lock(m_lock);
+  m_textInput = state;
+  lock.unlock();
+  EnsureCaretVisible();
+}
+
+void CWebClientManager::OnTextInputDisabled()
+{
+  std::unique_lock lock(m_lock);
+  m_textInputActive = false;
+  const bool open = m_keyboardOpen;
+  lock.unlock();
+  if (!open)
+    return;
+
+  auto* dialog = CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogWebKeyboard>(
+      WINDOW_DIALOG_WEB_KEYBOARD);
+  if (dialog)
+    dialog->Close(false, 0, true, false);
+}
+
+void CWebClientManager::OnKeyboardOpening(int coveredTop)
+{
+  std::unique_lock lock(m_lock);
+  m_coveredTop = coveredTop;
+  lock.unlock();
+  EnsureCaretVisible();
+}
+
+void CWebClientManager::OnKeyboardText(const std::string& text)
+{
+  std::unique_lock lock(m_lock);
+  if (!m_keyboardOpen || text == m_keyboardText)
+    return;
+  m_keyboardText = text;
+  if (m_host)
+    m_host->TextInputCommit(text);
+}
+
+void CWebClientManager::OnKeyboardDone()
+{
+  std::unique_lock lock(m_lock);
+  m_keyboardOpen = false;
+}
+
+void CWebClientManager::EnsureCaretVisible()
+{
+  std::unique_lock lock(m_lock);
+  if (!m_keyboardOpen || !m_textInputActive || m_textInput.caretHeight <= 0)
+    return;
+
+  // keep one caret height of the page visible above the keys; scroll once
+  // per caret position, as a page that cannot scroll reports the same one
+  const int32_t limit = m_coveredTop - m_textInput.caretHeight;
+  const int32_t caretBottom = m_textInput.caretY + m_textInput.caretHeight;
+  if (caretBottom <= limit || m_textInput.caretY == m_scrolledCaretY)
+    return;
+  m_scrolledCaretY = m_textInput.caretY;
+  if (m_host)
+    m_host->PointerScroll(m_textInput.caretX, m_textInput.caretY, caretBottom - limit);
+}
+
+bool CWebKeyboardJob::DoWork()
+{
+  auto* dialog = CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogWebKeyboard>(
+      WINDOW_DIALOG_WEB_KEYBOARD);
+  if (dialog && dialog->Initialize())
+  {
+    m_manager.OnKeyboardOpening(PageLine(dialog->GetCoveredTop()));
+    std::string typed;
+    dialog->ShowAndGetInput(OnWebKeyboardText, m_text, typed, "", m_hidden);
+  }
+  m_manager.OnKeyboardDone();
+  return true;
 }

@@ -163,6 +163,7 @@ private:
   std::atomic<bool> m_mediaAudio{false};
   bool m_mediaPlaying{false};
   std::map<uint32_t, XBMC_keysym> m_pressedKeys;
+  std::set<uint32_t> m_selectKeys;
   std::set<MOUSE::BUTTON_ID> m_pressedButtons;
   int m_pointerX{-1};
   int m_pointerY{-1};

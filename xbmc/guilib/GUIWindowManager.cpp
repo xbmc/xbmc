@@ -155,6 +155,7 @@ constexpr int MAX_BUFFER_AGE = 10;
 /* Game related include files */
 #include "cores/RetroPlayer/guiwindows/GameWindowFullScreen.h"
 #if defined(HAVE_WAYLAND_SERVER)
+#include "cores/WebPlayer/GUIDialogWebKeyboard.h"
 #include "cores/WebPlayer/GUIDialogWebOSD.h"
 #include "cores/WebPlayer/GUIWindowFullScreenWeb.h"
 #endif
@@ -380,6 +381,7 @@ void CGUIWindowManager::CreateWindows()
   Add(new RETRO::CGameWindowFullScreen);
 #if defined(HAVE_WAYLAND_SERVER)
   Add(new WEB::CGUIWindowFullScreenWeb);
+  Add(new WEB::CGUIDialogWebKeyboard);
   Add(new WEB::CGUIDialogWebOSD);
 #endif
 }
@@ -516,6 +518,7 @@ bool CGUIWindowManager::DestroyWindows()
     DestroyWindow(WINDOW_DIALOG_GAME_CHEATS);
     DestroyWindow(WINDOW_FULLSCREEN_GAME);
     DestroyWindow(WINDOW_FULLSCREEN_WEB);
+    DestroyWindow(WINDOW_DIALOG_WEB_KEYBOARD);
     DestroyWindow(WINDOW_DIALOG_WEB_OSD);
 
     Remove(WINDOW_SETTINGS_SERVICE);

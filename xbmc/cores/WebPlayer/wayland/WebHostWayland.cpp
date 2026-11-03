@@ -56,6 +56,16 @@ constexpr const char* AUDIO_SOCKET = "special://temp/webaudio.sock";
 constexpr const char* CACHE_TEMP = "special://temp/webcache";
 constexpr const char* CACHE_KEPT = "special://profile/webcache";
 
+bool HasPhysicalKeyboard()
+{
+#if defined(HAVE_GBM)
+  if (auto* gbm =
+          dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbm*>(CServiceBroker::GetWinSystem()))
+    return gbm->HasKeyboard();
+#endif
+  return false;
+}
+
 // web frames are DRM PRIME buffers, which only the GLES renderers of GBM and Wayland take
 bool WindowingShowsWebFrames()
 {
@@ -104,6 +114,12 @@ uint32_t EvdevButton(KODI::MOUSE::BUTTON_ID button)
     default:
       return 0;
   }
+}
+
+KODI::WEB::TextInputState TextInputOf(const KODI::WAYLANDHOST::TextInputState& state)
+{
+  return {state.surrounding, state.IsHidden(), state.caretX,
+          state.caretY,      state.caretWidth, state.caretHeight};
 }
 
 } // unnamed namespace
@@ -183,6 +199,8 @@ bool CWebHostWayland::HasCapability(WebCapability capability) const
   {
     case WebCapability::VIEW_FRAMES:
       return WindowingShowsWebFrames();
+    case WebCapability::PHYSICAL_KEYBOARD:
+      return HasPhysicalKeyboard();
   }
   return false;
 }
@@ -361,6 +379,11 @@ void CWebHostWayland::PointerAxis(int32_t value120)
   m_host->PointerAxis(value120);
 }
 
+void CWebHostWayland::PointerScroll(int32_t x, int32_t y, int32_t pixels)
+{
+  m_host->PointerScroll(x, y, pixels);
+}
+
 void CWebHostWayland::PointerLeave()
 {
   m_host->PointerLeave();
@@ -389,6 +412,11 @@ void CWebHostWayland::TouchFrame()
 void CWebHostWayland::TouchCancel()
 {
   m_host->TouchCancel();
+}
+
+void CWebHostWayland::TextInputCommit(const std::string& text)
+{
+  m_host->TextInputCommit(text);
 }
 
 void CWebHostWayland::OnSurfaceMapped(CWaylandSurface& surface)
@@ -525,4 +553,25 @@ void CWebHostWayland::OnWebViewDestroyed(const std::string& profile)
 {
   ForgetView(profile);
   m_observer->OnViewDestroyed(profile);
+}
+
+void CWebHostWayland::OnWebViewTextFieldActivated(const std::string& profile,
+                                                  const std::string& text)
+{
+  m_observer->OnTextFieldActivated(profile, text);
+}
+
+void CWebHostWayland::OnTextInputEnabled(const WAYLANDHOST::TextInputState& state)
+{
+  m_observer->OnTextInputEnabled(TextInputOf(state));
+}
+
+void CWebHostWayland::OnTextInputUpdated(const WAYLANDHOST::TextInputState& state)
+{
+  m_observer->OnTextInputUpdated(TextInputOf(state));
+}
+
+void CWebHostWayland::OnTextInputDisabled()
+{
+  m_observer->OnTextInputDisabled();
 }

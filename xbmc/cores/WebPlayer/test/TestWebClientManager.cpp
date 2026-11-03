@@ -74,12 +74,14 @@ public:
   void PointerMotion(int32_t, int32_t) override {}
   void PointerButton(KODI::MOUSE::BUTTON_ID, bool) override {}
   void PointerAxis(int32_t) override {}
+  void PointerScroll(int32_t, int32_t, int32_t) override {}
   void PointerLeave() override {}
   void TouchDown(int32_t, int32_t, int32_t) override {}
   void TouchMotion(int32_t, int32_t, int32_t) override {}
   void TouchUp(int32_t) override {}
   void TouchFrame() override {}
   void TouchCancel() override {}
+  void TextInputCommit(const std::string&) override {}
 
   bool showsFrames{true};
   bool opensScripts{true};
