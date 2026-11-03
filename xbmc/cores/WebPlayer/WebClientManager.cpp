@@ -185,7 +185,8 @@ void CWebClientManager::Start()
 
   CServiceBroker::GetWinSystem()->RegisterRenderLoop(this);
   CServiceBroker::GetWinSystem()->Register(this);
-  settings->RegisterCallback(this, {CSettings::SETTING_LOCALE_LANGUAGE});
+  settings->RegisterCallback(
+      this, {CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER, CSettings::SETTING_LOCALE_LANGUAGE});
   lock.lock();
   if (m_state == State::ABSENT)
     SpawnIfPreloaded();
@@ -256,10 +257,25 @@ void CWebClientManager::Stop()
 
   lock.lock();
   m_state = State::ABSENT;
+  m_restarting = false;
+  m_restartWhenIdle = false;
   m_wantPending = false;
   m_views.clear();
   m_closing.clear();
   m_observer = nullptr;
+}
+
+bool CWebClientManager::ShowsVideoOnPlane() const
+{
+  std::unique_lock lock(m_lock);
+  return m_host && m_host->HasCapability(WebCapability::VIDEO_ON_PLANE);
+}
+
+void CWebClientManager::DeclineVideo()
+{
+  std::unique_lock lock(m_lock);
+  if (m_host)
+    m_host->DeclineVideo();
 }
 
 void CWebClientManager::OnSettingChanged(const std::shared_ptr<const CSetting>& setting)
@@ -283,6 +299,32 @@ void CWebClientManager::OnSettingChanged(const std::shared_ptr<const CSetting>& 
       m_host->SetLayoutDirection(rightToLeft);
     return;
   }
+
+  if (setting->GetId() != CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER)
+    return;
+
+  std::unique_lock lock(m_lock);
+  // a client not running picks the setting up when it starts
+  if (!m_host || (m_state != State::READY && m_state != State::STARTING) ||
+      !m_host->EngineOutdated())
+    return;
+
+  if (m_observer)
+  {
+    m_restartWhenIdle = true;
+    return;
+  }
+  RestartClientForVideo();
+}
+
+// m_lock held
+void CWebClientManager::RestartClientForVideo()
+{
+  CLog::Log(LOGINFO, "CWebClientManager::{}: restarting the web client for the video setting",
+            __FUNCTION__);
+  m_restartWhenIdle = false;
+  m_restarting = true;
+  m_host->StopEngine();
 }
 
 // m_lock held
@@ -333,6 +375,14 @@ bool CWebClientManager::RequestView(const std::string& profile, IWebViewObserver
   m_shown.profile = profile;
   m_wantPending = false;
 
+  // the client restarting asks for the view once it is up again
+  if (m_restarting)
+  {
+    m_uplinks[profile] = uplink;
+    m_wantPending = true;
+    return true;
+  }
+
   const auto view = m_views.find(profile);
   if (view != m_views.end() && view->second && m_uplinks[profile] == uplink)
   {
@@ -380,6 +430,18 @@ void CWebClientManager::ReleaseView(IWebViewObserver& observer)
   // the observer is torn down next: calls into it still running finish first
   m_observerCallsDone.wait(lock, [this] { return m_observerCalls == 0; });
   CloseView(m_observedProfile);
+  RestartIfDue();
+}
+
+// m_lock held
+bool CWebClientManager::RestartIfDue()
+{
+  if (!m_host || m_state != State::READY || m_observer || !m_restartWhenIdle ||
+      !m_host->EngineOutdated())
+    return false;
+
+  RestartClientForVideo();
+  return true;
 }
 
 // the client destroys the view later; a request for the profile waits for that
@@ -402,6 +464,13 @@ bool CWebClientManager::GetShownView(ViewState& state) const
 
   state = m_shown;
   return true;
+}
+
+void CWebClientManager::SetVideoObserver(IWebVideoObserver* observer)
+{
+  std::unique_lock lock(m_lock);
+  if (m_host)
+    m_host->SetVideoObserver(observer);
 }
 
 void CWebClientManager::LoadUrl(const std::string& profile, const std::string& url)
@@ -514,12 +583,25 @@ void CWebClientManager::OnEngineExited(bool started, const std::string& descript
   if (!started)
     CLog::Log(LOGERROR, "CWebClientManager::{}: the web client could not be started", __FUNCTION__);
   else
-    CLog::Log(LOGWARNING, "CWebClientManager::{}: the web client {}", __FUNCTION__, description);
+    CLog::Log(m_restarting ? LOGINFO : LOGWARNING, "CWebClientManager::{}: the web client {}",
+              __FUNCTION__, description);
   const bool waiting =
       m_observer && !m_viewLost && m_views.find(m_observedProfile) == m_views.end();
   const bool starting = !started || m_state == State::STARTING;
   m_views.clear();
   m_closing.clear();
+  if (m_restarting)
+  {
+    m_restarting = false;
+    m_state = State::ABSENT;
+    if (m_wantPending)
+    {
+      Spawn();
+      return;
+    }
+    SpawnIfPreloaded();
+    return;
+  }
 
   const std::string profile = m_observedProfile;
   CObserverCall observer = ObserverLosingView(profile);
@@ -545,6 +627,8 @@ void CWebClientManager::OnEngineReady()
 {
   std::unique_lock lock(m_lock);
   m_state = State::READY;
+  if (RestartIfDue())
+    return;
   // a view the client created on its own before ready answers the request
   const bool want = m_wantPending && m_views.find(m_observedProfile) == m_views.end();
   m_wantPending = false;

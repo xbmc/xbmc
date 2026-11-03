@@ -14,6 +14,8 @@
 #include "language/LanguageLoader.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
+#include "settings/Settings.h"
+#include "settings/lib/Setting.h"
 #include "utils/StringUtils.h"
 
 #include <filesystem>
@@ -47,6 +49,7 @@ public:
   bool IsValidName(const std::string&) const override { return true; }
   void StartEngine(const std::string&) override { ++startEngine; }
   void StopEngine() override {}
+  bool EngineOutdated() const override { return outdated; }
   void WantView(const std::string& profile, const std::string&) override
   {
     wanted.push_back(profile);
@@ -70,6 +73,7 @@ public:
   void SetActive(const std::string&, bool) override {}
   void SetOutputMode(const WebOutputMode&) override {}
   void FrameDone() override {}
+  CVideoBuffer* ShareFrame(CVideoBuffer*) override { return nullptr; }
   void Key(const XBMC_keysym&, bool) override {}
   void PointerMotion(int32_t, int32_t) override {}
   void PointerButton(KODI::MOUSE::BUTTON_ID, bool) override {}
@@ -82,8 +86,12 @@ public:
   void TouchFrame() override {}
   void TouchCancel() override {}
   void TextInputCommit(const std::string&) override {}
+  void SetVideoObserver(IWebVideoObserver*) override {}
+  void DeclineVideo() override {}
+  std::shared_ptr<IWebPresenter> CreatePresenter() override { return nullptr; }
 
   bool showsFrames{true};
+  bool outdated{false};
   bool opensScripts{true};
   bool opensFilters{true};
   int startEngine{0};
@@ -294,6 +302,24 @@ TEST_F(TestWebClientManager, AHostStoppedUnderAnOpenViewQueuesNoNotification)
 
   EXPECT_EQ(m_player.gone, 1);
   EXPECT_TRUE(ToastQueue::TakeNotifications().empty());
+}
+
+TEST_F(TestWebClientManager, AHostStoppedDuringARestartLeavesNoRestartBehind)
+{
+  OpenView();
+  m_manager.ReleaseView(m_player);
+  m_host->outdated = true;
+  m_manager.OnSettingChanged(
+      std::make_shared<CSettingBool>(CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER));
+  m_manager.Stop();
+
+  auto host = std::make_unique<CFakeHost>();
+  m_host = host.get();
+  ASSERT_TRUE(m_manager.StartHost(std::move(host), WebOutputMode{}));
+  ASSERT_TRUE(m_manager.RequestView(PROFILE, m_player));
+
+  EXPECT_EQ(m_host->startEngine, 1);
+  m_manager.ReleaseView(m_player);
 }
 
 TEST_F(TestWebClientManager, AnEngineExitWithoutAViewEndsTheRequest)

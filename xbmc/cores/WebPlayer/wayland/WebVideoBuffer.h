@@ -38,6 +38,7 @@ public:
 
   void SetBuffer(std::shared_ptr<WAYLANDHOST::CWaylandBuffer> buffer);
   void ClearBuffer();
+  const std::shared_ptr<WAYLANDHOST::CWaylandBuffer>& GetBuffer() const { return m_buffer; }
 
   // implementation of CVideoBufferDRMPRIME
   uint32_t GetWidth() const override;

@@ -122,6 +122,8 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
   m_stop = false;
   m_configured = false;
   m_started = false;
+  m_videoFrames = false;
+  m_videoDeclined = false;
   m_shown = false;
   m_mediaVideo = false;
   m_mediaAudio = false;
@@ -157,6 +159,11 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
     CloseFile();
     return false;
   }
+
+  if (m_manager->ShowsVideoOnPlane())
+    m_bridge = m_host->CreatePresenter();
+  if (m_bridge)
+    m_manager->SetVideoObserver(this);
 
   CServiceBroker::GetWinSystem()->RegisterRenderLoop(this);
   CServiceBroker::GetInputManager().RegisterKeyboardEventHandler(this);
@@ -203,6 +210,7 @@ bool CWebPlayer::CloseFile(bool reopen)
 
   const bool wasPlaying = m_playing.exchange(false);
   m_stop = true;
+  m_manager->SetVideoObserver(nullptr);
   m_manager->ReleaseView(*this);
   m_viewAvailable = false;
   m_manager.reset();
@@ -214,6 +222,16 @@ bool CWebPlayer::CloseFile(bool reopen)
   m_pressedKeys.clear();
   CServiceBroker::GetWinSystem()->UnregisterRenderLoop(this);
   m_renderManager.UnInit();
+  CVideoBufferDRMPRIME* page = nullptr;
+  {
+    std::unique_lock lock(m_frameLock);
+    page = std::exchange(m_page, nullptr);
+    m_videoFrames = false;
+  }
+  if (page)
+    page->Release();
+  m_renderManager.SetPictureGeometry(0, 0);
+  m_bridge.reset();
   m_host = nullptr;
   CServiceBroker::GetDataCacheCore().Reset();
 
@@ -294,8 +312,22 @@ void CWebPlayer::SetVideoSettings(CVideoSettings& settings)
 void CWebPlayer::FrameMove()
 {
   m_renderManager.FrameMove();
+  DeclineUnshownVideo();
   UpdateInputRouting();
   UpdateVisibility();
+}
+
+// a page that got no plane above its video is invisible; drawing its video
+// itself, the client brings both back in one buffer
+void CWebPlayer::DeclineUnshownVideo()
+{
+  if (m_videoDeclined || !m_manager || !m_bridge || !m_bridge->LacksPagePlane())
+    return;
+
+  CLog::Log(LOGWARNING, "CWebPlayer::{}: the display planes cannot show the page above its video",
+            __FUNCTION__);
+  m_videoDeclined = true;
+  m_manager->DeclineVideo();
 }
 
 void CWebPlayer::UpdateVisibility()
@@ -448,6 +480,10 @@ PagePoint CWebPlayer::ToPage(float x, float y) const
   const float scaleX = static_cast<float>(info.iScreenWidth) / static_cast<float>(info.iWidth);
   const float scaleY = static_cast<float>(info.iScreenHeight) / static_cast<float>(info.iHeight);
   dest = CRect(dest.x1 * scaleX, dest.y1 * scaleY, dest.x2 * scaleX, dest.y2 * scaleY);
+
+  const CRect planes = m_bridge ? m_bridge->PageRect() : CRect();
+  if (!planes.IsEmpty())
+    dest = planes;
 
   return MapToPage(CPoint(x * scaleX, y * scaleY), dest, CSize(page.Width(), page.Height()));
 }
@@ -680,7 +716,30 @@ void CWebPlayer::OnWebViewFrame(const std::string& profile, CVideoBuffer* frame)
   }
 
   auto* page = static_cast<CVideoBufferDRMPRIME*>(frame);
+  std::unique_lock lock(m_frameLock);
+  KeepPage(page);
+  if (m_videoFrames && m_bridge)
+  {
+    m_renderManager.SetPictureGeometry(page->GetWidth(), page->GetHeight());
+    m_bridge->SetPage(PageBuffer(page));
+    return;
+  }
+
   ShowPage(page);
+}
+
+CVideoBufferDRMPRIME* CWebPlayer::SharePage(CVideoBufferDRMPRIME* page)
+{
+  return static_cast<CVideoBufferDRMPRIME*>(m_host->ShareFrame(page));
+}
+
+// the last page is kept, to be shown again when its video leaves the video plane
+void CWebPlayer::KeepPage(CVideoBufferDRMPRIME* page)
+{
+  CVideoBufferDRMPRIME* kept = SharePage(page);
+  std::swap(m_page, kept);
+  if (kept)
+    kept->Release();
 }
 
 // a page described as a picture, which takes over the caller's reference to it
@@ -703,11 +762,80 @@ void CWebPlayer::PagePicture(CVideoBufferDRMPRIME* page, VideoPicture& picture)
   page->SetPictureParams(picture);
 }
 
+CVideoBufferDRMPRIME* CWebPlayer::PageBuffer(CVideoBufferDRMPRIME* page)
+{
+  VideoPicture picture;
+  PagePicture(page, picture);
+  page->Acquire();
+  return page;
+}
+
 void CWebPlayer::ShowPage(CVideoBufferDRMPRIME* page)
 {
   VideoPicture picture;
   PagePicture(page, picture);
   ShowPicture(picture);
+}
+
+void CWebPlayer::OnWebVideoFrame(CVideoBuffer* frame, const WebVideoFormat& format)
+{
+  std::unique_lock lock(m_frameLock);
+  if (m_stop || !m_host || !m_bridge)
+  {
+    frame->Release();
+    return;
+  }
+
+  if (!m_videoFrames)
+  {
+    CLog::Log(LOGINFO, "CWebPlayer::{}: the page's video goes to the video plane", __FUNCTION__);
+    m_videoFrames = true;
+    if (m_page)
+    {
+      m_renderManager.SetPictureGeometry(m_page->GetWidth(), m_page->GetHeight());
+      m_bridge->SetPage(PageBuffer(SharePage(m_page)));
+    }
+  }
+
+  auto* video = static_cast<CVideoBufferDRMPRIME*>(frame);
+  VideoPicture picture;
+  picture.Reset();
+  picture.videoBuffer = video;
+  picture.iWidth = video->GetWidth();
+  picture.iHeight = video->GetHeight();
+  picture.iDisplayWidth = DisplayWidth(picture.iWidth, format.parN, format.parD);
+  picture.iDisplayHeight = picture.iHeight;
+  picture.pixelFormat = AV_PIX_FMT_DRM_PRIME;
+  picture.color_space = format.colorSpace;
+  picture.color_range = format.fullRange ? 1 : 0;
+  picture.color_primaries = format.primaries;
+  picture.color_transfer = format.transfer;
+  picture.chroma_position = AVCHROMA_LOC_UNSPECIFIED;
+  picture.pts = m_clock.GetClock();
+  picture.dts = DVD_NOPTS_VALUE;
+  video->SetPictureParams(picture);
+  ShowPicture(picture);
+}
+
+void CWebPlayer::OnWebVideoClear()
+{
+  std::unique_lock lock(m_frameLock);
+  if (!m_videoFrames)
+    return;
+
+  CLog::Log(LOGINFO, "CWebPlayer::{}: the page's video leaves the video plane", __FUNCTION__);
+  m_videoFrames = false;
+  m_bridge->ClearPage();
+  if (m_page && !m_stop && m_host)
+    ShowPage(SharePage(m_page));
+  m_renderManager.SetPictureGeometry(0, 0);
+}
+
+void CWebPlayer::OnWebVideoRect(const CRect& rect)
+{
+  std::unique_lock lock(m_frameLock);
+  if (m_bridge)
+    m_bridge->SetVideoRect(rect);
 }
 
 void CWebPlayer::ShowPicture(VideoPicture& picture)
@@ -716,14 +844,15 @@ void CWebPlayer::ShowPicture(VideoPicture& picture)
   const AVDRMFrameDescriptor* descriptor = buffer->GetDescriptor();
   const uint32_t format = descriptor->layers[0].format;
 
+  const float dar = static_cast<float>(picture.iDisplayWidth) / picture.iDisplayHeight;
   if (!m_configured || format != m_configuredFormat || picture.iWidth != m_configuredWidth ||
-      picture.iHeight != m_configuredHeight)
+      picture.iHeight != m_configuredHeight || dar != m_configuredDar)
   {
     CLog::Log(LOGINFO, "CWebPlayer::{}: frames {}x{} format {:#x} modifier {:#x} planes {}",
               __FUNCTION__, picture.iWidth, picture.iHeight, format,
               descriptor->objects[0].format_modifier, descriptor->layers[0].nb_planes);
     m_processInfo->SetVideoDimensions(picture.iWidth, picture.iHeight);
-    m_processInfo->SetVideoDAR(static_cast<float>(picture.iWidth) / picture.iHeight);
+    m_processInfo->SetVideoDAR(dar);
     m_processInfo->SetVideoDecoderName("wayland", true);
     m_processInfo->SetVideoPixelFormat("drm_prime");
     m_processInfo->SetVideoFps(m_fps);
@@ -732,6 +861,7 @@ void CWebPlayer::ShowPicture(VideoPicture& picture)
     m_configuredFormat = format;
     m_configuredWidth = picture.iWidth;
     m_configuredHeight = picture.iHeight;
+    m_configuredDar = dar;
   }
 
   // the renderer may also give way to another one for pictures of the same kind

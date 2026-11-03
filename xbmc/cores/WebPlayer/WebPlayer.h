@@ -38,13 +38,16 @@ struct PagePoint;
  * \brief Plays a web page: the view the client manager provides for the
  * item's profile loads the URL, and the frames the client commits go
  * through Kodi's video renderers, so the GUI composes over them like over
- * any other video. While the web window is up, keys the keymap does not
- * claim, the pointer and touch go to the client.
+ * any other video. While a page's video hands its frames to Kodi, those go
+ * to the video plane instead and the page to a plane above it. While the
+ * web window is up, keys the keymap does not claim, the pointer and touch
+ * go to the client.
  */
 class CWebPlayer : public IPlayer,
                    public IRenderLoop,
                    public IRenderMsg,
                    public IWebViewObserver,
+                   public IWebVideoObserver,
                    public KEYBOARD::IKeyboardEventHandler,
                    public MOUSE::IMouseDriverHandler,
                    public ITouchEventHandler
@@ -102,6 +105,11 @@ public:
                            bool audio,
                            bool paused) override;
 
+  // implementation of IWebVideoObserver
+  void OnWebVideoFrame(CVideoBuffer* frame, const WebVideoFormat& format) override;
+  void OnWebVideoClear() override;
+  void OnWebVideoRect(const CRect& rect) override;
+
   // implementation of IKeyboardEventHandler
   bool OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& key, bool pressed) override;
 
@@ -127,7 +135,11 @@ private:
   bool ConfigureRenderer(const VideoPicture& picture);
   void ShowPicture(VideoPicture& picture);
   void PagePicture(CVideoBufferDRMPRIME* page, VideoPicture& picture);
+  CVideoBufferDRMPRIME* PageBuffer(CVideoBufferDRMPRIME* page);
   void ShowPage(CVideoBufferDRMPRIME* page);
+  CVideoBufferDRMPRIME* SharePage(CVideoBufferDRMPRIME* page);
+  void KeepPage(CVideoBufferDRMPRIME* page);
+  void DeclineUnshownVideo();
   void UpdateInputRouting();
   PagePoint ToPage(float x, float y) const;
   void UpdateVisibility();
@@ -143,6 +155,7 @@ private:
   std::string m_url;
   std::atomic<bool> m_viewAvailable{false};
   IWebHost* m_host{nullptr};
+  std::shared_ptr<IWebPresenter> m_bridge;
   std::unique_ptr<CFileItem> m_item;
   CPlayerOptions m_options;
   std::atomic<bool> m_playing{false};
@@ -151,11 +164,16 @@ private:
   bool m_opening{false};
   bool m_openFailed{false};
   volatile std::atomic_bool m_stop{false};
+  CCriticalSection m_frameLock;
+  CVideoBufferDRMPRIME* m_page{nullptr};
+  bool m_videoFrames{false};
+  bool m_videoDeclined{false};
   bool m_configured{false};
   bool m_started{false};
   uint32_t m_configuredFormat{0};
   unsigned int m_configuredWidth{0};
   unsigned int m_configuredHeight{0};
+  float m_configuredDar{0.0f};
   float m_fps{0.0f};
   bool m_inputActive{false};
   bool m_shown{false};

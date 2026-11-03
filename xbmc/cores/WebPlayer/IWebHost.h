@@ -51,6 +51,8 @@ enum class WebCapability
   VIEW_FRAMES,
   //! a keyboard to type into a page with is attached
   PHYSICAL_KEYBOARD,
+  //! the running engine hands the video of its pages to Kodi's video path
+  VIDEO_ON_PLANE,
 };
 
 struct WebOutputMode
@@ -166,10 +168,47 @@ public:
 };
 
 /*!
+ * \brief Shows a page above its video while the video is on Kodi's video
+ * path. All methods may be called on any thread.
+ */
+class IWebPresenter
+{
+public:
+  virtual ~IWebPresenter() = default;
+
+  /*!
+   * \brief Show the page from the next flip on; takes over the caller's
+   * reference to the page
+   */
+  virtual void SetPage(CVideoBuffer* page) = 0;
+
+  /*!
+   * \brief Forget a page not yet shown once the video path shows a page
+   */
+  virtual void ClearPage() = 0;
+
+  /*!
+   * \brief Show the video at a rectangle of the page, in the page's pixels; an
+   * empty one is the whole page
+   */
+  virtual void SetVideoRect(const CRect& rect) = 0;
+
+  /*!
+   * \brief Where the page is shown, in screen pixels; empty while nothing is
+   */
+  virtual CRect PageRect() = 0;
+
+  /*!
+   * \brief Whether a page could not be shown above its video
+   */
+  virtual bool LacksPagePlane() const = 0;
+};
+
+/*!
  * \brief A web engine and what carries its views to Kodi. Views are named by
- * their profile. The methods may be called on any thread; the engine and
- * capability methods are not serialised by the host, CWebClientManager calls
- * them under its lock.
+ * their profile. The methods may be called on any thread; the engine, video
+ * and capability methods are not serialised by the host, CWebClientManager
+ * calls them under its lock.
  */
 class IWebHost
 {
@@ -192,6 +231,12 @@ public:
    */
   virtual void StartEngine(const std::string& cdmDirectory) = 0;
   virtual void StopEngine() = 0;
+
+  /*!
+   * \brief Whether an engine started now would show the video of its pages
+   * another way than the engine started last
+   */
+  virtual bool EngineOutdated() const = 0;
 
   /*!
    * \brief Ask the engine for a view of the profile; a request made while no
@@ -227,6 +272,12 @@ public:
    */
   virtual void FrameDone() = 0;
 
+  /*!
+   * \brief Another buffer of the content of a frame the host handed over;
+   * the caller gets one reference to it
+   */
+  virtual CVideoBuffer* ShareFrame(CVideoBuffer* frame) = 0;
+
   // input to the active view, positions in the view's pixels
   virtual void Key(const XBMC_keysym& key, bool pressed) = 0;
   virtual void PointerMotion(int32_t x, int32_t y) = 0;
@@ -244,6 +295,22 @@ public:
    * \brief Replace the text of the focused text field
    */
   virtual void TextInputCommit(const std::string& text) = 0;
+
+  /*!
+   * \brief Send the frames of pages' video to the observer, none with nullptr
+   */
+  virtual void SetVideoObserver(IWebVideoObserver* observer) = 0;
+
+  /*!
+   * \brief Pages draw their video themselves from now on
+   */
+  virtual void DeclineVideo() = 0;
+
+  /*!
+   * \brief What shows a page above its video, or nullptr where the video of
+   * pages does not go to Kodi's video path
+   */
+  virtual std::shared_ptr<IWebPresenter> CreatePresenter() = 0;
 };
 
 /*!
