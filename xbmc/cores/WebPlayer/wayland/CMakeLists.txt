@@ -11,6 +11,11 @@ if(TARGET ${APP_NAME_LC}::WaylandServer)
               kodi-web-audio.h
               kodi-web-video.h)
 
+  if("gbm" IN_LIST CORE_PLATFORM_NAME_LC AND TARGET ${APP_NAME_LC}::OpenGLES)
+    list(APPEND SOURCES WebLayerBridge.cpp)
+    list(APPEND HEADERS WebLayerBridge.h)
+  endif()
+
   include_directories(${CMAKE_BINARY_DIR}/${CORE_BUILD_DIR}/platform/linux/waylandhost)
 
   core_add_library(webplayer_wayland)

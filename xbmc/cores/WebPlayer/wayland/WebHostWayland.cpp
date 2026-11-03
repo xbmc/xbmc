@@ -8,37 +8,58 @@
 
 #include "WebHostWayland.h"
 
+#include "FileItem.h"
+#include "FileItemList.h"
 #include "ServiceBroker.h"
 #include "WebAudioServer.h"
 #include "WebVideoBuffer.h"
+#include "WebVideoServer.h"
 #include "filesystem/Directory.h"
 #include "filesystem/SpecialProtocol.h"
 #include "kodi-web-audio.h"
+#include "kodi-web-video.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/StringUtils.h"
+#include "utils/URIUtils.h"
 #include "utils/log.h"
+#include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
 #include "platform/linux/waylandhost/WaylandBuffer.h"
 #include "platform/linux/waylandhost/WaylandSurface.h"
 
+#if defined(HAVE_GBM) && defined(HAS_GLES)
+#include "WebLayerBridge.h"
+#endif
+
 #if defined(HAVE_GBM)
 #include "windowing/gbm/WinSystemGbm.h"
+#include "windowing/gbm/drm/DRMAtomic.h"
 #include "windowing/gbm/drm/DRMUtils.h"
 
 #include "platform/linux/input/LibInputSettings.h"
+#endif
+
+#if defined(HAVE_GBM) && defined(HAS_GLES) && defined(HAVE_LINUX_DMA_HEAP)
+#include "utils/DMAHeapBufferObject.h"
+
+#include <drm_fourcc.h>
+#include <xf86drmMode.h>
 #endif
 
 #if defined(HAVE_WAYLAND)
 #include "windowing/wayland/WinSystemWayland.h"
 #endif
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
@@ -53,6 +74,7 @@ namespace
 {
 
 constexpr const char* AUDIO_SOCKET = "special://temp/webaudio.sock";
+constexpr const char* VIDEO_SOCKET = "special://temp/webvideo.sock";
 constexpr const char* CACHE_TEMP = "special://temp/webcache";
 constexpr const char* CACHE_KEPT = "special://profile/webcache";
 
@@ -96,6 +118,78 @@ std::string FirstRenderNode()
     drmFreeDevices(devices, count);
   return path;
 }
+
+// pages show their video on a display plane where Kodi shows its own video on one
+bool VideoOnPlane()
+{
+  constexpr int PRIME_RENDER_DIRECT = 0;
+  return CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+             CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER) == PRIME_RENDER_DIRECT;
+}
+
+#if defined(HAVE_GBM) && defined(HAS_GLES) && defined(HAVE_LINUX_DMA_HEAP)
+constexpr const char* DMA_HEAP_DIR = "/dev/dma_heap/";
+constexpr const char* SYSTEM_DMA_HEAP = "system";
+
+// the system heap first, which leaves contiguous memory to the devices that need it
+std::vector<std::string> DmaHeaps()
+{
+  CFileItemList items;
+  std::vector<std::string> heaps;
+  if (!XFILE::CDirectory::GetDirectory(DMA_HEAP_DIR, items, "", XFILE::DIR_FLAG_NO_FILE_DIRS))
+    return heaps;
+
+  for (const auto& item : items)
+    heaps.push_back(URIUtils::GetFileName(item->GetPath()));
+  std::ranges::sort(heaps, {}, [](const std::string& heap)
+                    { return std::make_pair(heap != SYSTEM_DMA_HEAP, heap); });
+  return heaps;
+}
+
+// a screen-sized NV12 frame, as web video brings: a smaller one may be contiguous from any heap
+bool HeapScansOut(int drmFd, const std::string& heap, uint32_t width, uint32_t height)
+{
+  CDMAHeapBufferObject buffer(DMA_HEAP_DIR + heap);
+  const uint32_t lumaSize = width * height;
+  if (!buffer.CreateBufferObject(static_cast<uint64_t>(lumaSize) + lumaSize / 2))
+    return false;
+
+  uint32_t handle = 0;
+  if (drmPrimeFDToHandle(drmFd, buffer.GetFd(), &handle) < 0)
+  {
+    CLog::Log(LOGDEBUG, "CWebHostWayland::{}: cannot import from {}: {}", __FUNCTION__, heap,
+              strerror(errno));
+    return false;
+  }
+
+  const uint32_t handles[4] = {handle, handle};
+  const uint32_t pitches[4] = {width, width};
+  const uint32_t offsets[4] = {0, lumaSize};
+  uint32_t fbId = 0;
+  const bool added = drmModeAddFB2(drmFd, width, height, DRM_FORMAT_NV12, handles, pitches, offsets,
+                                   &fbId, 0) == 0;
+  if (added)
+    drmModeRmFB(drmFd, fbId);
+  else
+    CLog::Log(LOGDEBUG, "CWebHostWayland::{}: no framebuffer from {}: {}", __FUNCTION__, heap,
+              strerror(errno));
+
+  drm_gem_close close{};
+  close.handle = handle;
+  drmIoctl(drmFd, DRM_IOCTL_GEM_CLOSE, &close);
+  return added;
+}
+
+std::string ScanoutDmaHeap(int drmFd, uint32_t width, uint32_t height)
+{
+  for (const std::string& heap : DmaHeaps())
+  {
+    if (HeapScansOut(drmFd, heap, width, height))
+      return heap;
+  }
+  return {};
+}
+#endif
 
 uint32_t EvdevButton(KODI::MOUSE::BUTTON_ID button)
 {
@@ -189,6 +283,7 @@ void CWebHostWayland::Stop()
   m_host->Stop();
   m_host.reset();
   m_audio.reset();
+  m_video.reset();
   m_views.clear();
   m_surfaces.clear();
 }
@@ -201,6 +296,8 @@ bool CWebHostWayland::HasCapability(WebCapability capability) const
       return WindowingShowsWebFrames();
     case WebCapability::PHYSICAL_KEYBOARD:
       return HasPhysicalKeyboard();
+    case WebCapability::VIDEO_ON_PLANE:
+      return m_video != nullptr && !m_video->HasDeclined();
   }
   return false;
 }
@@ -210,9 +307,46 @@ bool CWebHostWayland::IsValidName(const std::string& name) const
   return CWaylandHost::IsValidWebProfile(name);
 }
 
+// the client finds a video socket only while pages' video goes to a display plane
+void CWebHostWayland::UpdateVideo()
+{
+  if (!VideoOnPlane())
+  {
+    m_video.reset();
+    return;
+  }
+  if (m_video)
+    return;
+
+#if defined(HAVE_GBM) && defined(HAS_GLES)
+  // display planes take part in atomic commits only
+  auto* gbm = dynamic_cast<WINDOWING::GBM::CWinSystemGbm*>(CServiceBroker::GetWinSystem());
+  if (!gbm || !std::dynamic_pointer_cast<WINDOWING::GBM::CDRMAtomic>(gbm->GetDrm()))
+    return;
+
+  std::function<std::string()> dmaHeap;
+#if defined(HAVE_LINUX_DMA_HEAP)
+  const RESOLUTION_INFO mode = gbm->GetDrm()->GetCurrentMode();
+  dmaHeap = [drm = gbm->GetDrm(), width = static_cast<uint32_t>(mode.iScreenWidth),
+             height = static_cast<uint32_t>(mode.iScreenHeight)]
+  { return ScanoutDmaHeap(drm->GetFileDescriptor(), width, height); };
+#endif
+
+  m_video = std::make_unique<CWebVideoServer>();
+  if (!m_video->Start(CSpecialProtocol::TranslatePath(VIDEO_SOCKET),
+                      gbm->GetDrm()->GetVideoFormats(), std::move(dmaHeap)))
+  {
+    m_video.reset();
+    return;
+  }
+  m_video->SetObserver(m_videoObserver);
+#endif
+}
+
 void CWebHostWayland::StartEngine(const std::string& cdmDirectory)
 {
   const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  UpdateVideo();
   // a disk cache in Kodi's profile writes to its storage as pages load, so
   // it is kept only while the user asks for one
   const bool diskCache = settings->GetBool(CSettings::SETTING_WEB_DISKCACHE);
@@ -228,6 +362,9 @@ void CWebHostWayland::StartEngine(const std::string& cdmDirectory)
   // the client's audio sinks play through Kodi's audio engine
   if (m_audio)
     env.emplace(KODI_WEB_AUDIO_ENV, m_audio->GetPath());
+  // the client's video sinks show their frames on a display plane
+  if (m_video)
+    env.emplace(KODI_WEB_VIDEO_ENV, m_video->GetPath());
   // pages decrypt with the CDM that inputstream.adaptive installed
   if (!cdmDirectory.empty())
     env.emplace("KODI_WEB_CDM_DIR", cdmDirectory);
@@ -237,6 +374,11 @@ void CWebHostWayland::StartEngine(const std::string& cdmDirectory)
 void CWebHostWayland::StopEngine()
 {
   m_host->TerminateClients();
+}
+
+bool CWebHostWayland::EngineOutdated() const
+{
+  return (m_video != nullptr) != VideoOnPlane();
 }
 
 void CWebHostWayland::WantView(const std::string& profile, const std::string& uplink)
@@ -358,6 +500,16 @@ void CWebHostWayland::FrameDone()
   m_host->FrameDone();
 }
 
+CVideoBuffer* CWebHostWayland::ShareFrame(CVideoBuffer* frame)
+{
+  std::shared_ptr<CWaylandBuffer> buffer = static_cast<CWebVideoBuffer*>(frame)->GetBuffer();
+  buffer->Lock();
+
+  auto* shared = static_cast<CWebVideoBuffer*>(m_pool->Get());
+  shared->SetBuffer(std::move(buffer));
+  return shared;
+}
+
 void CWebHostWayland::Key(const XBMC_keysym& key, bool pressed)
 {
   m_host->KeyboardKey(key.scancode, pressed);
@@ -417,6 +569,35 @@ void CWebHostWayland::TouchCancel()
 void CWebHostWayland::TextInputCommit(const std::string& text)
 {
   m_host->TextInputCommit(text);
+}
+
+void CWebHostWayland::SetVideoObserver(IWebVideoObserver* observer)
+{
+  m_videoObserver = observer;
+  if (m_video)
+    m_video->SetObserver(observer);
+}
+
+void CWebHostWayland::DeclineVideo()
+{
+  if (m_video)
+    m_video->Decline();
+}
+
+std::shared_ptr<IWebPresenter> CWebHostWayland::CreatePresenter()
+{
+#if defined(HAVE_GBM) && defined(HAS_GLES)
+  auto* gbm = dynamic_cast<WINDOWING::GBM::CWinSystemGbm*>(CServiceBroker::GetWinSystem());
+  auto drm = gbm ? std::dynamic_pointer_cast<WINDOWING::GBM::CDRMAtomic>(gbm->GetDrm()) : nullptr;
+  if (!drm)
+    return nullptr;
+
+  auto bridge = std::make_shared<CWebLayerBridge>(drm);
+  gbm->RegisterVideoLayerBridge(bridge);
+  return bridge;
+#else
+  return nullptr;
+#endif
 }
 
 void CWebHostWayland::OnSurfaceMapped(CWaylandSurface& surface)

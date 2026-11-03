@@ -124,6 +124,22 @@ public:
    */
   bool GetShownView(ViewState& state) const;
 
+  /*!
+   * \brief Whether the running client shows pages' video on a display plane
+   */
+  bool ShowsVideoOnPlane() const;
+
+  /*!
+   * \brief The display planes cannot show a page together with its video:
+   * pages draw their video themselves until the video setting changes
+   */
+  void DeclineVideo();
+
+  /*!
+   * \brief Send the frames of pages' video to the observer, none with nullptr
+   */
+  void SetVideoObserver(IWebVideoObserver* observer);
+
   void LoadUrl(const std::string& profile, const std::string& url);
   void Navigate(const std::string& profile, WebNavigation action);
   void SetActive(const std::string& profile, bool active);
@@ -200,6 +216,8 @@ private:
 
   void Spawn();
   void SpawnIfPreloaded();
+  void RestartClientForVideo();
+  bool RestartIfDue();
   bool ConfigureView(const std::string& profile, bool webApp, std::string& failed);
   bool ConfigureViewFromAddon(const std::string& profile, std::string& failed);
   std::string UplinkOf(const std::string& profile) const;
@@ -224,6 +242,8 @@ private:
   bool m_registered{false};
   mutable CCriticalSection m_lock;
   State m_state{State::ABSENT};
+  bool m_restarting{false};
+  bool m_restartWhenIdle{false};
   IWebViewObserver* m_observer{nullptr};
   int m_observerCalls{0};
   XbmcThreads::ConditionVariable m_observerCallsDone;

@@ -23,12 +23,13 @@ namespace WEB
 
 class CWebAudioServer;
 class CWebVideoBufferPool;
+class CWebVideoServer;
 
 /*!
  * \brief The web host of Linux: the web client is a process spawned under a
  * Wayland host and speaks kodi_web_v1, its views are surfaces whose dmabufs
- * become DRM PRIME pictures, and its audio sinks connect to a socket Kodi
- * serves.
+ * become DRM PRIME pictures, and its audio and video sinks connect to
+ * sockets Kodi serves.
  */
 class CWebHostWayland : public IWebHost, public WAYLANDHOST::IWaylandHostObserver
 {
@@ -43,6 +44,7 @@ public:
   bool IsValidName(const std::string& name) const override;
   void StartEngine(const std::string& cdmDirectory) override;
   void StopEngine() override;
+  bool EngineOutdated() const override;
   void WantView(const std::string& profile, const std::string& uplink) override;
   void CloseView(const std::string& profile) override;
   void SetUserAgent(const std::string& profile, const std::string& userAgent) override;
@@ -59,6 +61,7 @@ public:
   void SetActive(const std::string& profile, bool active) override;
   void SetOutputMode(const WebOutputMode& mode) override;
   void FrameDone() override;
+  CVideoBuffer* ShareFrame(CVideoBuffer* frame) override;
   void Key(const XBMC_keysym& key, bool pressed) override;
   void PointerMotion(int32_t x, int32_t y) override;
   void PointerButton(MOUSE::BUTTON_ID button, bool pressed) override;
@@ -71,6 +74,9 @@ public:
   void TouchFrame() override;
   void TouchCancel() override;
   void TextInputCommit(const std::string& text) override;
+  void SetVideoObserver(IWebVideoObserver* observer) override;
+  void DeclineVideo() override;
+  std::shared_ptr<IWebPresenter> CreatePresenter() override;
 
   // implementation of IWaylandHostObserver
   void OnSurfaceMapped(WAYLANDHOST::CWaylandSurface& surface) override;
@@ -103,6 +109,7 @@ public:
   void OnTextInputDisabled() override;
 
 private:
+  void UpdateVideo();
   void ForgetView(const std::string& profile);
   bool AddFile(const std::string& profile,
                const std::string& name,
@@ -112,6 +119,8 @@ private:
   IWebHostObserver* m_observer{nullptr};
   std::unique_ptr<WAYLANDHOST::CWaylandHost> m_host;
   std::unique_ptr<CWebAudioServer> m_audio;
+  std::unique_ptr<CWebVideoServer> m_video;
+  IWebVideoObserver* m_videoObserver{nullptr};
   const std::shared_ptr<CWebVideoBufferPool> m_pool;
   // host thread only
   std::map<std::string, WAYLANDHOST::CWaylandSurface*> m_views;

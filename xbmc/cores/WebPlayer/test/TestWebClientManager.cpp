@@ -47,6 +47,7 @@ public:
   bool IsValidName(const std::string&) const override { return true; }
   void StartEngine(const std::string&) override { ++startEngine; }
   void StopEngine() override {}
+  bool EngineOutdated() const override { return false; }
   void WantView(const std::string& profile, const std::string&) override
   {
     wanted.push_back(profile);
@@ -70,6 +71,7 @@ public:
   void SetActive(const std::string&, bool) override {}
   void SetOutputMode(const WebOutputMode&) override {}
   void FrameDone() override {}
+  CVideoBuffer* ShareFrame(CVideoBuffer*) override { return nullptr; }
   void Key(const XBMC_keysym&, bool) override {}
   void PointerMotion(int32_t, int32_t) override {}
   void PointerButton(KODI::MOUSE::BUTTON_ID, bool) override {}
@@ -82,6 +84,9 @@ public:
   void TouchFrame() override {}
   void TouchCancel() override {}
   void TextInputCommit(const std::string&) override {}
+  void SetVideoObserver(IWebVideoObserver*) override {}
+  void DeclineVideo() override {}
+  std::shared_ptr<IWebPresenter> CreatePresenter() override { return nullptr; }
 
   bool showsFrames{true};
   bool opensScripts{true};
