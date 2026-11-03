@@ -48,6 +48,10 @@ std::string RenderDevicePath()
 class CConnectionObserver : public IWaylandHostObserver
 {
 public:
+  void OnSurfaceMapped(CWaylandSurface&) override {}
+  void OnSurfaceUnmapped(CWaylandSurface&) override {}
+  void OnSurfaceDestroyed(CWaylandSurface&) override {}
+  void OnSurfaceFrame(CWaylandSurface&, std::shared_ptr<CWaylandBuffer>) override {}
   void OnClientConnectionEnded() override { m_ended.Set(); }
   void OnHostEnded() override {}
 
