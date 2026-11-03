@@ -67,6 +67,8 @@ public:
     filters.push_back(name);
     return opensFilters;
   }
+  void AddContentFilterList(const std::string&, const std::string&) override {}
+  void SetContentFilterList(const std::string&, const std::string&) override {}
   void SetLayoutDirection(bool) override {}
   void LoadUrl(const std::string&, const std::string& url) override { loaded.push_back(url); }
   void Navigate(const std::string&, WebNavigation) override {}

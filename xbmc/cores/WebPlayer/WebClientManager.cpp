@@ -15,6 +15,7 @@
 #include "WebApp.h"
 #include "WebPlayerDefs.h"
 #include "addons/Addon.h"
+#include "addons/AddonEvents.h"
 #include "addons/AddonManager.h"
 #include "addons/LanguageResource.h"
 #include "addons/addoninfo/AddonType.h"
@@ -47,6 +48,7 @@
 #include <cstdlib>
 #include <limits>
 #include <mutex>
+#include <typeinfo>
 #include <utility>
 
 #include <unistd.h>
@@ -122,6 +124,45 @@ bool IsWebApp(const std::string& profile)
                                                 ADDON::OnlyEnabled::CHOICE_YES);
 }
 
+const ADDON::CAddonType* WebAppType(const std::shared_ptr<ADDON::CAddon>& webapp)
+{
+  return webapp ? webapp->Type(ADDON::AddonType::WEBAPP) : nullptr;
+}
+
+void AddFilterListsOf(const ADDON::AddonPtr& addon, std::set<std::string>& lists)
+{
+  const ADDON::CAddonType* type = WebAppType(std::dynamic_pointer_cast<ADDON::CAddon>(addon));
+  if (!type)
+    return;
+
+  for (const auto& [element, values] : type->GetValues())
+  {
+    const std::string list = values.GetValue("contentfilter@list").asString();
+    if (element == "contentfilter" && !list.empty())
+      lists.insert(list);
+  }
+}
+
+std::set<std::string> FilterListsOfEnabledWebApps()
+{
+  std::set<std::string> lists;
+  ADDON::VECADDONS addons;
+  CServiceBroker::GetAddonMgr().GetAddons(addons, ADDON::AddonType::WEBAPP);
+  for (const auto& addon : addons)
+    AddFilterListsOf(addon, lists);
+  return lists;
+}
+
+std::set<std::string> FilterListsOfWebApp(const std::string& id)
+{
+  std::set<std::string> lists;
+  ADDON::AddonPtr addon;
+  if (CServiceBroker::GetAddonMgr().GetAddon(id, addon, ADDON::AddonType::WEBAPP,
+                                             ADDON::OnlyEnabled::CHOICE_YES))
+    AddFilterListsOf(addon, lists);
+  return lists;
+}
+
 // the command is run as execvpe() runs it: a name with a slash as a path,
 // any other through PATH
 bool ClientCommandExists(const std::string& command)
@@ -179,9 +220,16 @@ void CWebClientManager::Start()
     return;
 
   m_registered = true;
+  const std::set<std::string> lists = FilterListsOfEnabledWebApps();
   std::unique_lock lock(m_lock);
   m_host->SetLayoutDirection(KODI::LANGUAGE::CLanguage::GetInstance().UI().IsRightToLeft());
+
+  m_filterLists = std::make_unique<CWebFilterLists>(*m_host, m_filterListsChanged);
+  m_filterLists->Start(lists);
   lock.unlock();
+  // a web app's lists are fetched when it is installed, not when it opens
+  CServiceBroker::GetAddonMgr().Events().Subscribe(this, [this](const ADDON::AddonEvent& event)
+                                                   { OnAddonEvent(event); });
 
   CServiceBroker::GetWinSystem()->RegisterRenderLoop(this);
   CServiceBroker::GetWinSystem()->Register(this);
@@ -235,6 +283,7 @@ void CWebClientManager::Stop()
   std::unique_lock lock(m_lock);
   // other threads find no host from here on
   std::unique_ptr<IWebHost> host = std::move(m_host);
+  std::unique_ptr<CWebFilterLists> filterLists = std::move(m_filterLists);
   // a view that goes with the host is no loss to notify of
   const std::string profile = m_observedProfile;
   CObserverCall observer = ObserverLosingView(profile);
@@ -246,10 +295,13 @@ void CWebClientManager::Stop()
   {
     if (const auto settingsComponent = CServiceBroker::GetSettingsComponent())
       settingsComponent->GetSettings()->UnregisterCallback(this);
+    CServiceBroker::GetAddonMgr().Events().Unsubscribe(this);
     CServiceBroker::GetWinSystem()->Unregister(this);
     CServiceBroker::GetWinSystem()->UnregisterRenderLoop(this);
     m_registered = false;
   }
+  // destroyed while the host still runs: its fetch thread posts to the host
+  filterLists.reset();
   host->Stop();
   host.reset();
   if (observer)
@@ -263,6 +315,53 @@ void CWebClientManager::Stop()
   m_views.clear();
   m_closing.clear();
   m_observer = nullptr;
+}
+
+void CWebClientManager::OnAddonEvent(const ADDON::AddonEvent& event)
+{
+  if (typeid(event) != typeid(ADDON::AddonEvents::ReInstalled) &&
+      typeid(event) != typeid(ADDON::AddonEvents::Enabled))
+    return;
+
+  const std::set<std::string> lists = FilterListsOfWebApp(event.addonId);
+  std::unique_lock lock(m_lock);
+  if (!m_filterLists)
+    return;
+  for (const auto& list : lists)
+    m_filterLists->Want(list);
+  if (m_state == State::ABSENT)
+    SpawnIfPreloaded();
+}
+
+std::set<std::string> CWebClientManager::WantFilterLists(const std::string& profile)
+{
+  const std::set<std::string> lists = FilterListsOfWebApp(profile);
+  std::unique_lock lock(m_lock);
+  if (m_filterLists)
+  {
+    for (const auto& list : lists)
+      m_filterLists->Want(list);
+  }
+  return lists;
+}
+
+CWebFilterLists::ListState CWebClientManager::FilterListState(const std::string& name) const
+{
+  std::unique_lock lock(m_lock);
+  return m_filterLists ? m_filterLists->State(name) : CWebFilterLists::ListState::UNKNOWN;
+}
+
+void CWebClientManager::NotifyFilterListMissing(const std::string& profile, const std::string& list)
+{
+  const auto& localizeStrings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  NotifyOpenError(profile, StringUtils::Format(localizeStrings.Get(40253), list));
+}
+
+void CWebClientManager::OnFilterListPrepared(const std::string& name, bool prepared)
+{
+  std::unique_lock lock(m_lock);
+  if (m_filterLists)
+    m_filterLists->OnPrepared(name, prepared);
 }
 
 bool CWebClientManager::ShowsVideoOnPlane() const
@@ -590,6 +689,8 @@ void CWebClientManager::OnEngineExited(bool started, const std::string& descript
   const bool starting = !started || m_state == State::STARTING;
   m_views.clear();
   m_closing.clear();
+  if (m_filterLists)
+    m_filterLists->ClientGone();
   if (m_restarting)
   {
     m_restarting = false;
@@ -652,7 +753,7 @@ bool CWebClientManager::ConfigureViewFromAddon(const std::string& profile, std::
   const bool found = CServiceBroker::GetAddonMgr().GetAddon(
       profile, addon, ADDON::AddonType::WEBAPP, ADDON::OnlyEnabled::CHOICE_YES);
   const auto webapp = found ? std::dynamic_pointer_cast<ADDON::CAddon>(addon) : nullptr;
-  const ADDON::CAddonType* type = webapp ? webapp->Type(ADDON::AddonType::WEBAPP) : nullptr;
+  const ADDON::CAddonType* type = WebAppType(webapp);
   if (!type)
   {
     CLog::Log(LOGERROR, "CWebClientManager::{}: the web app {} is gone", __FUNCTION__, profile);
@@ -676,8 +777,17 @@ bool CWebClientManager::ConfigureViewFromAddon(const std::string& profile, std::
       continue;
     }
 
+    const std::string list = values.GetValue("contentfilter@list").asString();
+    if (element == "contentfilter" && !list.empty())
+    {
+      if (m_filterLists)
+        m_filterLists->Want(list);
+      m_host->AddContentFilterList(profile, list);
+      continue;
+    }
+
     const bool script = element == "userscript";
-    if (!script && (element != "contentfilter" || !values.GetValue("contentfilter@list").empty()))
+    if (!script && element != "contentfilter")
       continue;
 
     const std::string file = values.GetValue(element).asString();

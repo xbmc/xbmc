@@ -125,6 +125,8 @@ public:
                                 bool audio,
                                 bool paused) = 0;
 
+  virtual void OnFilterListPrepared(const std::string& name, bool prepared) = 0;
+
   virtual void OnTextInputEnabled(const TextInputState& state) = 0;
   virtual void OnTextInputUpdated(const TextInputState& state) = 0;
   virtual void OnTextInputDisabled() = 0;
@@ -259,6 +261,13 @@ public:
   virtual bool AddContentFilter(const std::string& profile,
                                 const std::string& name,
                                 const std::string& path) = 0;
+  virtual void AddContentFilterList(const std::string& profile, const std::string& name) = 0;
+
+  /*!
+   * \brief Keep a shared content filter list, in Adblock Plus syntax, for the
+   * engine; an empty path drops the list
+   */
+  virtual void SetContentFilterList(const std::string& name, const std::string& path) = 0;
   virtual void SetLayoutDirection(bool rightToLeft) = 0;
 
   virtual void LoadUrl(const std::string& profile, const std::string& url) = 0;

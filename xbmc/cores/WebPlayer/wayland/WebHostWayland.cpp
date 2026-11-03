@@ -456,6 +456,16 @@ bool CWebHostWayland::AddFile(const std::string& profile,
   return true;
 }
 
+void CWebHostWayland::AddContentFilterList(const std::string& profile, const std::string& name)
+{
+  m_host->WebViewAddContentFilterList(profile, name);
+}
+
+void CWebHostWayland::SetContentFilterList(const std::string& name, const std::string& path)
+{
+  m_host->WebSetContentFilterList(name, path);
+}
+
 void CWebHostWayland::SetLayoutDirection(bool rightToLeft)
 {
   m_host->WebSetLayoutDirection(rightToLeft);
@@ -667,6 +677,11 @@ void CWebHostWayland::OnWebViewCreated(const std::string& profile, CWaylandSurfa
 void CWebHostWayland::OnWebViewUnavailable(const std::string& profile, const std::string& message)
 {
   m_observer->OnViewUnavailable(profile, message);
+}
+
+void CWebHostWayland::OnWebFilterListPrepared(const std::string& name, bool prepared)
+{
+  m_observer->OnFilterListPrepared(name, prepared);
 }
 
 void CWebHostWayland::OnWebViewUrl(const std::string& profile, const std::string& url)
