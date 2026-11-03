@@ -81,6 +81,8 @@ struct WaylandHostConfig
   int32_t physicalWidth{0};
   int32_t physicalHeight{0};
   std::string renderDevicePath;
+  // the display's KMS device, which scans out buffers on its planes; 0 when there is none
+  dev_t scanoutDevice{0};
   std::string keyboardLayout;
 };
 
@@ -153,6 +155,12 @@ public:
   void SetOutputMode(int32_t width, int32_t height, int32_t refreshMilliHz);
 
   /*!
+   * \brief Tell the clients to allocate their buffers for scanout by the display's KMS device
+   * first, as a display plane shows them, or no longer; any thread
+   */
+  void SetScanout(bool scanout);
+
+  /*!
    * \brief A display refresh has passed; any thread
    */
   void FrameDone();
@@ -168,6 +176,8 @@ public:
   void OnSurfaceUnmapped(CWaylandSurface& surface);
   void OnSurfaceReleased(CWaylandSurface& surface);
   void OnSurfaceFrame(CWaylandSurface& surface, std::shared_ptr<CWaylandBuffer> buffer);
+  void AddDmabufFeedback(wl_client* client, uint32_t version, uint32_t id);
+  void RemoveDmabufFeedback(wl_resource* feedback);
 
 protected:
   void Process() override;
@@ -200,6 +210,9 @@ private:
   void DoFrameDone();
   void DoSetOutputMode(int32_t width, int32_t height, int32_t refreshMilliHz);
   void SendOutputMode(wl_resource* output) const;
+  void DoSetScanout(bool scanout);
+  void SendDmabufFeedback(wl_resource* feedback);
+  void SendDmabufTranche(wl_resource* feedback, dev_t target, uint32_t flags) const;
   void OnClientExit(Client& client);
   void OnClientConnectionEnded(Client& client);
 
@@ -213,6 +226,7 @@ private:
   static void BindOutput(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void OutputDestroyed(wl_resource* resource);
   static void BindXdgWmBase(wl_client* client, void* data, uint32_t version, uint32_t id);
+  static void BindLinuxDmabuf(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void BindPresentation(wl_client* client, void* data, uint32_t version, uint32_t id);
 
   IWaylandHostObserver& m_observer;
@@ -240,6 +254,8 @@ private:
   int m_formatTableFd{-1};
   size_t m_formatTableSize{0};
   dev_t m_renderDevice{0};
+  std::list<wl_resource*> m_dmabufFeedbacks;
+  bool m_scanout{false};
 
   uint32_t m_serial{0};
 };

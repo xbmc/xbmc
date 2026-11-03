@@ -24,6 +24,7 @@
 
 #include <drm_fourcc.h>
 #include <fcntl.h>
+#include <linux-dmabuf-v1-server-protocol.h>
 #include <poll.h>
 #include <presentation-time-server-protocol.h>
 #include <sys/eventfd.h>
@@ -48,6 +49,7 @@ namespace
 constexpr uint32_t COMPOSITOR_VERSION = 5;
 constexpr uint32_t OUTPUT_VERSION = 2;
 constexpr uint32_t XDG_WM_BASE_VERSION = 1;
+constexpr uint32_t LINUX_DMABUF_VERSION = 4;
 constexpr uint32_t PRESENTATION_VERSION = 1;
 // a client blocked in teardown, e.g. on a stale network mount, is killed after this
 constexpr std::chrono::seconds CLIENT_EXIT_TIMEOUT{25};
@@ -321,6 +323,221 @@ const struct xdg_wm_base_interface WM_BASE_IMPL = {
     WmBaseCreatePositioner,
     WmBaseGetXdgSurface,
     Ignore,
+};
+
+// zwp_linux_dmabuf_v1
+
+struct BufferParams
+{
+  CWaylandHost* host{nullptr};
+  std::array<DmaBufPlane, CWaylandBuffer::MAX_PLANES> planes;
+  uint64_t modifier{DRM_FORMAT_MOD_INVALID};
+  unsigned int planeCount{0};
+  bool used{false};
+};
+
+void BufferResourceDestroyed(wl_resource* resource)
+{
+  auto* holder = static_cast<std::shared_ptr<CWaylandBuffer>*>(wl_resource_get_user_data(resource));
+  if (!holder)
+    return;
+
+  (*holder)->SetResource(nullptr);
+  delete holder;
+}
+
+const struct wl_buffer_interface BUFFER_IMPL = {
+    DestroyResource,
+};
+
+void ParamsAdd(wl_client*,
+               wl_resource* resource,
+               int32_t fd,
+               uint32_t planeIdx,
+               uint32_t offset,
+               uint32_t stride,
+               uint32_t modifierHi,
+               uint32_t modifierLo)
+{
+  auto* params = static_cast<BufferParams*>(wl_resource_get_user_data(resource));
+  if (params->used)
+  {
+    close(fd);
+    wl_resource_post_error(resource, ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_ALREADY_USED,
+                           "params were already used to create a wl_buffer");
+    return;
+  }
+  if (planeIdx >= CWaylandBuffer::MAX_PLANES)
+  {
+    close(fd);
+    wl_resource_post_error(resource, ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_PLANE_IDX,
+                           "plane index %u is too large", planeIdx);
+    return;
+  }
+  if (params->planes[planeIdx].fd >= 0)
+  {
+    close(fd);
+    wl_resource_post_error(resource, ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_PLANE_SET,
+                           "plane %u was already set", planeIdx);
+    return;
+  }
+
+  params->planes[planeIdx] = {fd, offset, stride};
+  params->modifier = (static_cast<uint64_t>(modifierHi) << 32) | modifierLo;
+  if (planeIdx >= params->planeCount)
+    params->planeCount = planeIdx + 1;
+}
+
+bool FormatSupported(uint32_t format)
+{
+  return std::find(std::begin(DMABUF_FORMATS), std::end(DMABUF_FORMATS), format) !=
+         std::end(DMABUF_FORMATS);
+}
+
+wl_resource* ParamsCreateBuffer(wl_client* client,
+                                wl_resource* resource,
+                                uint32_t bufferId,
+                                int32_t width,
+                                int32_t height,
+                                uint32_t format,
+                                uint32_t flags)
+{
+  auto* params = static_cast<BufferParams*>(wl_resource_get_user_data(resource));
+  if (params->used)
+  {
+    wl_resource_post_error(resource, ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_ALREADY_USED,
+                           "params were already used to create a wl_buffer");
+    return nullptr;
+  }
+  params->used = true;
+
+  for (unsigned int i = 0; i < params->planeCount; ++i)
+  {
+    if (params->planes[i].fd < 0)
+    {
+      wl_resource_post_error(resource, ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_INCOMPLETE,
+                             "plane %u is missing", i);
+      return nullptr;
+    }
+  }
+  if (params->planeCount == 0)
+  {
+    wl_resource_post_error(resource, ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_INCOMPLETE,
+                           "no planes were added");
+    return nullptr;
+  }
+  if (width <= 0 || height <= 0)
+  {
+    wl_resource_post_error(resource, ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_INVALID_DIMENSIONS,
+                           "invalid buffer size %dx%d", width, height);
+    return nullptr;
+  }
+  if (!FormatSupported(format) || flags != 0)
+  {
+    zwp_linux_buffer_params_v1_send_failed(resource);
+    return nullptr;
+  }
+
+  wl_resource* buffer = wl_resource_create(client, &wl_buffer_interface, 1, bufferId);
+  if (!buffer)
+  {
+    wl_client_post_no_memory(client);
+    return nullptr;
+  }
+
+  auto* holder = new std::shared_ptr<CWaylandBuffer>(
+      std::make_shared<CWaylandBuffer>(params->host->GetTaskQueue(), width, height, format,
+                                       params->modifier, params->planes, params->planeCount));
+  for (auto& plane : params->planes)
+    plane.fd = -1;
+  (*holder)->SetResource(buffer);
+  wl_resource_set_implementation(buffer, &BUFFER_IMPL, holder, BufferResourceDestroyed);
+  return buffer;
+}
+
+void ParamsCreate(wl_client* client,
+                  wl_resource* resource,
+                  int32_t width,
+                  int32_t height,
+                  uint32_t format,
+                  uint32_t flags)
+{
+  wl_resource* buffer = ParamsCreateBuffer(client, resource, 0, width, height, format, flags);
+  if (buffer)
+    zwp_linux_buffer_params_v1_send_created(resource, buffer);
+}
+
+void ParamsCreateImmed(wl_client* client,
+                       wl_resource* resource,
+                       uint32_t bufferId,
+                       int32_t width,
+                       int32_t height,
+                       uint32_t format,
+                       uint32_t flags)
+{
+  ParamsCreateBuffer(client, resource, bufferId, width, height, format, flags);
+}
+
+constexpr struct zwp_linux_buffer_params_v1_interface PARAMS_IMPL = []
+{
+  struct zwp_linux_buffer_params_v1_interface impl = {};
+  impl.destroy = DestroyResource;
+  impl.add = ParamsAdd;
+  impl.create = ParamsCreate;
+  impl.create_immed = ParamsCreateImmed;
+  return impl;
+}();
+
+void ParamsResourceDestroyed(wl_resource* resource)
+{
+  auto* params = static_cast<BufferParams*>(wl_resource_get_user_data(resource));
+  for (auto& plane : params->planes)
+  {
+    if (plane.fd >= 0)
+      close(plane.fd);
+  }
+  delete params;
+}
+
+void DmabufCreateParams(wl_client* client, wl_resource* resource, uint32_t id)
+{
+  wl_resource* params = wl_resource_create(client, &zwp_linux_buffer_params_v1_interface,
+                                           wl_resource_get_version(resource), id);
+  if (!params)
+  {
+    wl_client_post_no_memory(client);
+    return;
+  }
+
+  auto* state = new BufferParams;
+  state->host = &HostOf(resource);
+  wl_resource_set_implementation(params, &PARAMS_IMPL, state, ParamsResourceDestroyed);
+}
+
+const struct zwp_linux_dmabuf_feedback_v1_interface FEEDBACK_IMPL = {
+    DestroyResource,
+};
+
+void DmabufFeedbackResourceDestroyed(wl_resource* resource)
+{
+  HostOf(resource).RemoveDmabufFeedback(resource);
+}
+
+void DmabufGetFeedback(wl_client* client, wl_resource* resource, uint32_t id, wl_resource*)
+{
+  HostOf(resource).AddDmabufFeedback(client, wl_resource_get_version(resource), id);
+}
+
+void DmabufGetDefaultFeedback(wl_client* client, wl_resource* resource, uint32_t id)
+{
+  DmabufGetFeedback(client, resource, id, nullptr);
+}
+
+const struct zwp_linux_dmabuf_v1_interface DMABUF_IMPL = {
+    DestroyResource,
+    DmabufCreateParams,
+    DmabufGetDefaultFeedback,
+    DmabufGetFeedback,
 };
 
 // wp_presentation
@@ -601,6 +818,8 @@ bool CWaylandHost::CreateGlobals()
       wl_global_create(m_display, &wl_output_interface, OUTPUT_VERSION, this, BindOutput));
   m_globals.push_back(wl_global_create(m_display, &xdg_wm_base_interface, XDG_WM_BASE_VERSION, this,
                                        BindXdgWmBase));
+  m_globals.push_back(wl_global_create(m_display, &zwp_linux_dmabuf_v1_interface,
+                                       LINUX_DMABUF_VERSION, this, BindLinuxDmabuf));
   m_globals.push_back(wl_global_create(m_display, &wp_presentation_interface, PRESENTATION_VERSION,
                                        this, BindPresentation));
 
@@ -948,12 +1167,103 @@ void CWaylandHost::BindXdgWmBase(wl_client* client, void* data, uint32_t version
   BindGlobal(client, xdg_wm_base_interface, version, XDG_WM_BASE_VERSION, id, &WM_BASE_IMPL, data);
 }
 
+void CWaylandHost::BindLinuxDmabuf(wl_client* client, void* data, uint32_t version, uint32_t id)
+{
+  wl_resource* resource = BindGlobal(client, zwp_linux_dmabuf_v1_interface, version,
+                                     LINUX_DMABUF_VERSION, id, &DMABUF_IMPL, data);
+  if (!resource)
+    return;
+
+  if (wl_resource_get_version(resource) < ZWP_LINUX_DMABUF_V1_GET_DEFAULT_FEEDBACK_SINCE_VERSION)
+  {
+    for (uint32_t format : DMABUF_FORMATS)
+      zwp_linux_dmabuf_v1_send_format(resource, format);
+  }
+}
+
 void CWaylandHost::BindPresentation(wl_client* client, void* data, uint32_t version, uint32_t id)
 {
   wl_resource* resource = BindGlobal(client, wp_presentation_interface, version,
                                      PRESENTATION_VERSION, id, &PRESENTATION_IMPL, data);
   if (resource)
     wp_presentation_send_clock_id(resource, CLOCK_MONOTONIC);
+}
+
+void CWaylandHost::AddDmabufFeedback(wl_client* client, uint32_t version, uint32_t id)
+{
+  wl_resource* feedback =
+      wl_resource_create(client, &zwp_linux_dmabuf_feedback_v1_interface, version, id);
+  if (!feedback)
+  {
+    wl_client_post_no_memory(client);
+    return;
+  }
+
+  wl_resource_set_implementation(feedback, &FEEDBACK_IMPL, this, DmabufFeedbackResourceDestroyed);
+  m_dmabufFeedbacks.push_back(feedback);
+  SendDmabufFeedback(feedback);
+}
+
+void CWaylandHost::RemoveDmabufFeedback(wl_resource* feedback)
+{
+  m_dmabufFeedbacks.remove(feedback);
+}
+
+void CWaylandHost::SetScanout(bool scanout)
+{
+  Post([this, scanout] { DoSetScanout(scanout); });
+}
+
+void CWaylandHost::DoSetScanout(bool scanout)
+{
+  if (scanout == m_scanout || !m_config.scanoutDevice)
+    return;
+
+  CLog::Log(LOGINFO, "CWaylandHost::{}: buffers for scanout {}", __FUNCTION__,
+            scanout ? "first" : "no longer");
+  m_scanout = scanout;
+  for (wl_resource* feedback : m_dmabufFeedbacks)
+    SendDmabufFeedback(feedback);
+  wl_display_flush_clients(m_display);
+}
+
+void CWaylandHost::SendDmabufTranche(wl_resource* feedback, dev_t target, uint32_t flags) const
+{
+  wl_array device;
+  wl_array_init(&device);
+  memcpy(wl_array_add(&device, sizeof(target)), &target, sizeof(target));
+  zwp_linux_dmabuf_feedback_v1_send_tranche_target_device(feedback, &device);
+  wl_array_release(&device);
+
+  zwp_linux_dmabuf_feedback_v1_send_tranche_flags(feedback, flags);
+
+  wl_array indices;
+  wl_array_init(&indices);
+  const size_t count = m_formatTableSize / sizeof(FormatTableEntry);
+  auto* index = static_cast<uint16_t*>(wl_array_add(&indices, count * sizeof(uint16_t)));
+  for (size_t i = 0; i < count; ++i)
+    index[i] = static_cast<uint16_t>(i);
+  zwp_linux_dmabuf_feedback_v1_send_tranche_formats(feedback, &indices);
+  wl_array_release(&indices);
+
+  zwp_linux_dmabuf_feedback_v1_send_tranche_done(feedback);
+}
+
+void CWaylandHost::SendDmabufFeedback(wl_resource* feedback)
+{
+  zwp_linux_dmabuf_feedback_v1_send_format_table(feedback, m_formatTableFd, m_formatTableSize);
+
+  wl_array device;
+  wl_array_init(&device);
+  memcpy(wl_array_add(&device, sizeof(m_renderDevice)), &m_renderDevice, sizeof(m_renderDevice));
+  zwp_linux_dmabuf_feedback_v1_send_main_device(feedback, &device);
+  wl_array_release(&device);
+
+  if (m_scanout)
+    SendDmabufTranche(feedback, m_config.scanoutDevice,
+                      ZWP_LINUX_DMABUF_FEEDBACK_V1_TRANCHE_FLAGS_SCANOUT);
+  SendDmabufTranche(feedback, m_renderDevice, 0);
+  zwp_linux_dmabuf_feedback_v1_send_done(feedback);
 }
 
 void CWaylandHost::OnSurfaceCreated(CWaylandSurface* surface)
