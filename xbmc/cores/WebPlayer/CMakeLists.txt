@@ -1,11 +1,13 @@
 if(TARGET ${APP_NAME_LC}::WaylandServer)
-  set(SOURCES GUIDialogWebOSD.cpp
+  set(SOURCES GUIDialogWebKeyboard.cpp
+              GUIDialogWebOSD.cpp
               GUIWindowFullScreenWeb.cpp
               WebAudioSink.cpp
               WebClientManager.cpp
               WebPlayer.cpp)
 
-  set(HEADERS GUIDialogWebOSD.h
+  set(HEADERS GUIDialogWebKeyboard.h
+              GUIDialogWebOSD.h
               GUIWindowFullScreenWeb.h
               IWebHost.h
               WebApp.h

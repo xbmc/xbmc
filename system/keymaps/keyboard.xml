@@ -491,6 +491,11 @@
       <menu>OSD</menu>
     </keyboard>
   </WebOSD>
+  <WebKeyboard>
+    <keyboard>
+      <browser_back>Back</browser_back>
+    </keyboard>
+  </WebKeyboard>
   <GameOSD>
     <keyboard>
       <m>OSD</m>

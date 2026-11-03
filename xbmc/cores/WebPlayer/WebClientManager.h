@@ -11,6 +11,7 @@
 #include "IWebHost.h"
 #include "application/IApplicationComponent.h"
 #include "guilib/DispResource.h"
+#include "jobs/Job.h"
 #include "settings/lib/ISettingCallback.h"
 #include "threads/Condition.h"
 #include "threads/CriticalSection.h"
@@ -127,6 +128,18 @@ public:
   void Navigate(const std::string& profile, WebNavigation action);
   void SetActive(const std::string& profile, bool active);
 
+  /*!
+   * \brief Whether Select belongs to Kodi's keyboard: a text field of the
+   * page has the focus and no keyboard to type on is attached
+   */
+  bool WantsKeyboard() const;
+
+  /*!
+   * \brief Open Kodi's keyboard on the focused text field; false when
+   * Select belongs to the page
+   */
+  bool OpenKeyboard();
+
   // implementation of IRenderLoop
   void FrameMove() override;
 
@@ -156,6 +169,15 @@ public:
                    const std::string& message) override;
   void OnViewExit(const std::string& profile) override;
   void OnViewMediaState(const std::string& profile, bool video, bool audio, bool paused) override;
+  void OnTextInputEnabled(const TextInputState& state) override;
+  void OnTextInputUpdated(const TextInputState& state) override;
+  void OnTextInputDisabled() override;
+  void OnTextFieldActivated(const std::string& profile, const std::string& text) override;
+
+  // the keyboard dialog's life, off the host thread
+  void OnKeyboardOpening(int coveredTop);
+  void OnKeyboardText(const std::string& text);
+  void OnKeyboardDone();
 
 private:
   // a call into the observer in progress, counted for ReleaseView(); made
@@ -194,6 +216,9 @@ private:
   CObserverCall ObserverOfFrames(const std::string& profile);
   CObserverCall ObserverLosingView(const std::string& profile);
   void CloseView(const std::string& profile);
+  bool OpenKeyboard(std::unique_lock<CCriticalSection>& lock, const std::string& fieldText);
+  bool HasPhysicalKeyboard() const;
+  void EnsureCaretVisible();
 
   std::unique_ptr<IWebHost> m_host;
   bool m_registered{false};
@@ -211,6 +236,35 @@ private:
   std::map<std::string, bool> m_views;
   std::map<std::string, std::string> m_uplinks;
   std::set<std::string> m_closing;
+  bool m_keyboardOpen{false};
+  bool m_textInputActive{false};
+  TextInputState m_textInput;
+  std::string m_keyboardText;
+  int32_t m_coveredTop{0};
+  int32_t m_scrolledCaretY{0};
+};
+
+/*!
+ * \brief Shows Kodi's keyboard dialog for a page's text input on a job
+ * thread, so neither the host nor the GUI thread waits on it
+ */
+class CWebKeyboardJob : public CJob
+{
+public:
+  CWebKeyboardJob(CWebClientManager& manager, std::string text, bool hidden)
+    : m_manager(manager),
+      m_text(std::move(text)),
+      m_hidden(hidden)
+  {
+  }
+
+  bool DoWork() override;
+  const char* GetType() const override { return "webkeyboard"; }
+
+private:
+  CWebClientManager& m_manager;
+  std::string m_text;
+  const bool m_hidden;
 };
 
 } // namespace WEB

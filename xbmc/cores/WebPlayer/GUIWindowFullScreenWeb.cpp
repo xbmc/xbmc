@@ -9,6 +9,7 @@
 #include "GUIWindowFullScreenWeb.h"
 
 #include "ServiceBroker.h"
+#include "WebClientManager.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
 #include "guilib/GUIComponent.h"
@@ -91,6 +92,14 @@ bool CGUIWindowFullScreenWeb::OnAction(const CAction& action)
     case ACTION_SHOW_GUI:
       CServiceBroker::GetGUI()->GetWindowManager().PreviousWindow();
       return true;
+    case ACTION_SELECT_ITEM:
+    case ACTION_ENTER:
+    {
+      const auto manager = CServiceBroker::GetAppComponents().GetComponent<CWebClientManager>();
+      if (manager && manager->OpenKeyboard())
+        return true;
+      break;
+    }
     default:
       break;
   }

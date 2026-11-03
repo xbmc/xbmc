@@ -63,12 +63,14 @@ public:
   void PointerMotion(int32_t x, int32_t y) override;
   void PointerButton(MOUSE::BUTTON_ID button, bool pressed) override;
   void PointerAxis(int32_t value120) override;
+  void PointerScroll(int32_t x, int32_t y, int32_t pixels) override;
   void PointerLeave() override;
   void TouchDown(int32_t id, int32_t x, int32_t y) override;
   void TouchMotion(int32_t id, int32_t x, int32_t y) override;
   void TouchUp(int32_t id) override;
   void TouchFrame() override;
   void TouchCancel() override;
+  void TextInputCommit(const std::string& text) override;
 
   // implementation of IWaylandHostObserver
   void OnSurfaceMapped(WAYLANDHOST::CWaylandSurface& surface) override;
@@ -95,6 +97,10 @@ public:
                            bool audio,
                            bool paused) override;
   void OnWebViewDestroyed(const std::string& profile) override;
+  void OnWebViewTextFieldActivated(const std::string& profile, const std::string& text) override;
+  void OnTextInputEnabled(const WAYLANDHOST::TextInputState& state) override;
+  void OnTextInputUpdated(const WAYLANDHOST::TextInputState& state) override;
+  void OnTextInputDisabled() override;
 
 private:
   void ForgetView(const std::string& profile);

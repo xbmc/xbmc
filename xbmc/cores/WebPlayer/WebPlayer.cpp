@@ -78,6 +78,19 @@ bool IsKodiKey(const XBMC_keysym& keysym, const CKey& key)
   }
 }
 
+bool IsSelectKey(const CKey& key)
+{
+  CInputManager& input = CServiceBroker::GetInputManager();
+  switch (input.GetAction(WINDOW_FULLSCREEN_WEB, key, true).GetID())
+  {
+    case ACTION_SELECT_ITEM:
+    case ACTION_ENTER:
+      return true;
+    default:
+      return false;
+  }
+}
+
 } // unnamed namespace
 
 CWebPlayer::CWebPlayer(IPlayerCallback& callback)
@@ -325,6 +338,7 @@ void CWebPlayer::UpdateInputRouting()
   for (const auto& [scancode, keysym] : m_pressedKeys)
     m_manager->GetHost()->Key(keysym, false);
   m_pressedKeys.clear();
+  m_selectKeys.clear();
   for (const auto button : m_pressedButtons)
     m_manager->GetHost()->PointerButton(button, false);
   m_pressedButtons.clear();
@@ -363,7 +377,21 @@ bool CWebPlayer::OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& key, boo
   {
     if (InputWakesDisplay())
       return true;
+    if (m_selectKeys.contains(keysym.scancode))
+      return true;
+    // the keyboard opens on release, so that the dialog sees nothing of
+    // the key that opened it
+    if (!m_pressedKeys.contains(keysym.scancode) && IsSelectKey(key) && m_manager->WantsKeyboard())
+    {
+      m_selectKeys.insert(keysym.scancode);
+      return true;
+    }
     m_pressedKeys.emplace(keysym.scancode, keysym);
+  }
+  else if (m_selectKeys.erase(keysym.scancode) > 0)
+  {
+    m_manager->OpenKeyboard();
+    return true;
   }
   else if (m_pressedKeys.erase(keysym.scancode) == 0)
     return true;
