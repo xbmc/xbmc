@@ -48,11 +48,19 @@ namespace
 
 constexpr uint32_t COMPOSITOR_VERSION = 5;
 constexpr uint32_t OUTPUT_VERSION = 2;
+constexpr uint32_t SEAT_VERSION = 7;
 constexpr uint32_t XDG_WM_BASE_VERSION = 1;
 constexpr uint32_t LINUX_DMABUF_VERSION = 4;
 constexpr uint32_t PRESENTATION_VERSION = 1;
 // a client blocked in teardown, e.g. on a stale network mount, is killed after this
 constexpr std::chrono::seconds CLIENT_EXIT_TIMEOUT{25};
+
+// evdev key codes map to xkb key codes with this offset (xkbcommon convention)
+constexpr uint32_t XKB_KEYCODE_OFFSET = 8;
+
+// one wheel click is 120 in axis_value120 units and 15 on the wl_pointer axis
+// (the libinput convention every compositor follows)
+constexpr int32_t AXIS_UNITS_PER_VALUE120 = 8;
 
 constexpr uint32_t DMABUF_FORMATS[] = {DRM_FORMAT_ARGB8888, DRM_FORMAT_XRGB8888,
                                        DRM_FORMAT_ABGR8888, DRM_FORMAT_XBGR8888};
@@ -128,6 +136,10 @@ void Ignore(wl_client*, wl_resource*, wl_resource*, uint32_t, uint32_t)
 }
 
 void Ignore(wl_client*, wl_resource*, wl_resource*, uint32_t, int32_t, int32_t)
+{
+}
+
+void Ignore(wl_client*, wl_resource*, uint32_t, wl_resource*, int32_t, int32_t)
 {
 }
 
@@ -540,6 +552,58 @@ const struct zwp_linux_dmabuf_v1_interface DMABUF_IMPL = {
     DmabufGetFeedback,
 };
 
+// wl_seat
+
+const struct wl_pointer_interface POINTER_IMPL = {
+    Ignore,
+    DestroyResource,
+};
+
+const struct wl_keyboard_interface KEYBOARD_IMPL = {
+    DestroyResource,
+};
+
+const struct wl_touch_interface TOUCH_IMPL = {
+    DestroyResource,
+};
+
+void PointerResourceDestroyed(wl_resource* resource)
+{
+  HostOf(resource).RemovePointer(resource);
+}
+
+void KeyboardResourceDestroyed(wl_resource* resource)
+{
+  HostOf(resource).RemoveKeyboard(resource);
+}
+
+void TouchResourceDestroyed(wl_resource* resource)
+{
+  HostOf(resource).RemoveTouch(resource);
+}
+
+void SeatGetPointer(wl_client* client, wl_resource* resource, uint32_t id)
+{
+  HostOf(resource).AddPointer(client, wl_resource_get_version(resource), id);
+}
+
+void SeatGetKeyboard(wl_client* client, wl_resource* resource, uint32_t id)
+{
+  HostOf(resource).AddKeyboard(client, wl_resource_get_version(resource), id);
+}
+
+void SeatGetTouch(wl_client* client, wl_resource* resource, uint32_t id)
+{
+  HostOf(resource).AddTouch(client, wl_resource_get_version(resource), id);
+}
+
+const struct wl_seat_interface SEAT_IMPL = {
+    SeatGetPointer,
+    SeatGetKeyboard,
+    SeatGetTouch,
+    DestroyResource,
+};
+
 // wp_presentation
 
 void PresentationFeedback(wl_client* client,
@@ -709,6 +773,61 @@ void CWaylandHost::TerminateClients()
   Post([this]() { DoTerminateClients(); });
 }
 
+void CWaylandHost::KeyboardKey(uint32_t evdevCode, bool pressed)
+{
+  Post([this, evdevCode, pressed]() { DoKeyboardKey(evdevCode, pressed); });
+}
+
+void CWaylandHost::PointerMotion(int32_t x, int32_t y)
+{
+  Post([this, x, y]() { DoPointerMotion(x, y); });
+}
+
+void CWaylandHost::PointerButton(uint32_t evdevButton, bool pressed)
+{
+  Post([this, evdevButton, pressed]() { DoPointerButton(evdevButton, pressed); });
+}
+
+void CWaylandHost::PointerAxis(int32_t value120)
+{
+  Post([this, value120]() { DoPointerAxis(value120); });
+}
+
+void CWaylandHost::PointerLeave()
+{
+  Post([this]() { SendPointerLeave(); });
+}
+
+void CWaylandHost::PointerScroll(int32_t x, int32_t y, int32_t pixels)
+{
+  Post([this, x, y, pixels]() { DoPointerScroll(x, y, pixels); });
+}
+
+void CWaylandHost::TouchDown(int32_t id, int32_t x, int32_t y)
+{
+  Post([this, id, x, y]() { DoTouchDown(id, x, y); });
+}
+
+void CWaylandHost::TouchMotion(int32_t id, int32_t x, int32_t y)
+{
+  Post([this, id, x, y]() { DoTouchMotion(id, x, y); });
+}
+
+void CWaylandHost::TouchUp(int32_t id)
+{
+  Post([this, id]() { DoTouchUp(id); });
+}
+
+void CWaylandHost::TouchFrame()
+{
+  Post([this]() { DoTouchFrame(); });
+}
+
+void CWaylandHost::TouchCancel()
+{
+  Post([this]() { DoTouchCancel(); });
+}
+
 void CWaylandHost::FrameDone()
 {
   Post([this]() { DoFrameDone(); });
@@ -816,6 +935,8 @@ bool CWaylandHost::CreateGlobals()
                                        this, BindCompositor));
   m_globals.push_back(
       wl_global_create(m_display, &wl_output_interface, OUTPUT_VERSION, this, BindOutput));
+  m_globals.push_back(
+      wl_global_create(m_display, &wl_seat_interface, SEAT_VERSION, this, BindSeat));
   m_globals.push_back(wl_global_create(m_display, &xdg_wm_base_interface, XDG_WM_BASE_VERSION, this,
                                        BindXdgWmBase));
   m_globals.push_back(wl_global_create(m_display, &zwp_linux_dmabuf_v1_interface,
@@ -1162,6 +1283,19 @@ void CWaylandHost::DoSetOutputMode(int32_t width, int32_t height, int32_t refres
   wl_display_flush_clients(m_display);
 }
 
+void CWaylandHost::BindSeat(wl_client* client, void* data, uint32_t version, uint32_t id)
+{
+  wl_resource* resource =
+      BindGlobal(client, wl_seat_interface, version, SEAT_VERSION, id, &SEAT_IMPL, data);
+  if (!resource)
+    return;
+
+  wl_seat_send_capabilities(resource, WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD |
+                                          WL_SEAT_CAPABILITY_TOUCH);
+  if (wl_resource_get_version(resource) >= WL_SEAT_NAME_SINCE_VERSION)
+    wl_seat_send_name(resource, "seat0");
+}
+
 void CWaylandHost::BindXdgWmBase(wl_client* client, void* data, uint32_t version, uint32_t id)
 {
   BindGlobal(client, xdg_wm_base_interface, version, XDG_WM_BASE_VERSION, id, &WM_BASE_IMPL, data);
@@ -1266,6 +1400,71 @@ void CWaylandHost::SendDmabufFeedback(wl_resource* feedback)
   zwp_linux_dmabuf_feedback_v1_send_done(feedback);
 }
 
+void CWaylandHost::AddKeyboard(wl_client* client, uint32_t version, uint32_t id)
+{
+  wl_resource* keyboard = wl_resource_create(client, &wl_keyboard_interface, version, id);
+  if (!keyboard)
+  {
+    wl_client_post_no_memory(client);
+    return;
+  }
+
+  wl_resource_set_implementation(keyboard, &KEYBOARD_IMPL, this, KeyboardResourceDestroyed);
+  m_keyboards.push_back(keyboard);
+
+  wl_keyboard_send_keymap(keyboard, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, m_keymapFd, m_keymapSize);
+  // Kodi delivers its own key repeats, the client must not add any
+  if (version >= WL_KEYBOARD_REPEAT_INFO_SINCE_VERSION)
+    wl_keyboard_send_repeat_info(keyboard, 0, 0);
+
+  if (m_keyboardFocus && wl_resource_get_client(m_keyboardFocus->GetResource()) == client)
+    SendKeyboardEnterTo(keyboard, *m_keyboardFocus);
+}
+
+void CWaylandHost::RemoveKeyboard(wl_resource* keyboard)
+{
+  m_keyboards.remove(keyboard);
+}
+
+void CWaylandHost::AddPointer(wl_client* client, uint32_t version, uint32_t id)
+{
+  wl_resource* pointer = wl_resource_create(client, &wl_pointer_interface, version, id);
+  if (!pointer)
+  {
+    wl_client_post_no_memory(client);
+    return;
+  }
+
+  wl_resource_set_implementation(pointer, &POINTER_IMPL, this, PointerResourceDestroyed);
+  m_pointers.push_back(pointer);
+
+  if (m_pointerFocus && wl_resource_get_client(m_pointerFocus->GetResource()) == client)
+    SendPointerEnterTo(pointer, *m_pointerFocus);
+}
+
+void CWaylandHost::RemovePointer(wl_resource* pointer)
+{
+  m_pointers.remove(pointer);
+}
+
+void CWaylandHost::AddTouch(wl_client* client, uint32_t version, uint32_t id)
+{
+  wl_resource* touch = wl_resource_create(client, &wl_touch_interface, version, id);
+  if (!touch)
+  {
+    wl_client_post_no_memory(client);
+    return;
+  }
+
+  wl_resource_set_implementation(touch, &TOUCH_IMPL, this, TouchResourceDestroyed);
+  m_touches.push_back(touch);
+}
+
+void CWaylandHost::RemoveTouch(wl_resource* touch)
+{
+  m_touches.remove(touch);
+}
+
 void CWaylandHost::OnSurfaceCreated(CWaylandSurface* surface)
 {
   m_surfaces.push_back(surface);
@@ -1274,15 +1473,31 @@ void CWaylandHost::OnSurfaceCreated(CWaylandSurface* surface)
 void CWaylandHost::OnSurfaceDestroyed(CWaylandSurface* surface)
 {
   m_surfaces.remove(surface);
+  if (m_keyboardFocus == surface)
+    m_keyboardFocus = nullptr;
+  if (m_pointerFocus == surface)
+    m_pointerFocus = nullptr;
+  if (m_touchFocus == surface)
+  {
+    m_touchFocus = nullptr;
+    m_touchIds.clear();
+  }
 }
 
 void CWaylandHost::OnSurfaceMapped(CWaylandSurface& surface)
 {
+  SetKeyboardFocus(&surface);
   m_observer.OnSurfaceMapped(surface);
 }
 
 void CWaylandHost::OnSurfaceUnmapped(CWaylandSurface& surface)
 {
+  if (m_keyboardFocus == &surface)
+    SetKeyboardFocus(nullptr);
+  if (m_pointerFocus == &surface)
+    SendPointerLeave();
+  if (m_touchFocus == &surface)
+    DoTouchCancel();
   m_observer.OnSurfaceUnmapped(surface);
 }
 
@@ -1294,6 +1509,299 @@ void CWaylandHost::OnSurfaceReleased(CWaylandSurface& surface)
 void CWaylandHost::OnSurfaceFrame(CWaylandSurface& surface, std::shared_ptr<CWaylandBuffer> buffer)
 {
   m_observer.OnSurfaceFrame(surface, std::move(buffer));
+}
+
+void CWaylandHost::SetKeyboardFocus(CWaylandSurface* surface)
+{
+  if (surface == m_keyboardFocus)
+    return;
+
+  if (m_keyboardFocus)
+    SendKeyboardLeave(*m_keyboardFocus);
+  // the pointer follows the keyboard focus with its next event
+  SendPointerLeave();
+  m_keyboardFocus = surface;
+  if (surface)
+    SendKeyboardEnter(*surface);
+}
+
+void CWaylandHost::SendKeyboardEnter(CWaylandSurface& surface)
+{
+  wl_client* client = wl_resource_get_client(surface.GetResource());
+  for (wl_resource* keyboard : m_keyboards)
+  {
+    if (wl_resource_get_client(keyboard) == client)
+      SendKeyboardEnterTo(keyboard, surface);
+  }
+}
+
+void CWaylandHost::SendKeyboardEnterTo(wl_resource* keyboard, CWaylandSurface& surface)
+{
+  wl_array keys;
+  wl_array_init(&keys);
+  wl_keyboard_send_enter(keyboard, NextSerial(), surface.GetResource(), &keys);
+  wl_array_release(&keys);
+  wl_keyboard_send_modifiers(keyboard, NextSerial(), m_modsDepressed, m_modsLatched, m_modsLocked,
+                             m_modsGroup);
+}
+
+void CWaylandHost::SendKeyboardLeave(CWaylandSurface& surface)
+{
+  wl_client* client = wl_resource_get_client(surface.GetResource());
+  const uint32_t serial = NextSerial();
+  for (wl_resource* keyboard : m_keyboards)
+  {
+    if (wl_resource_get_client(keyboard) == client)
+      wl_keyboard_send_leave(keyboard, serial, surface.GetResource());
+  }
+}
+
+void CWaylandHost::SendPointerEnter(CWaylandSurface& surface)
+{
+  m_pointerFocus = &surface;
+  wl_client* client = wl_resource_get_client(surface.GetResource());
+  for (wl_resource* pointer : m_pointers)
+  {
+    if (wl_resource_get_client(pointer) == client)
+      SendPointerEnterTo(pointer, surface);
+  }
+}
+
+void CWaylandHost::SendPointerEnterTo(wl_resource* pointer, CWaylandSurface& surface)
+{
+  wl_pointer_send_enter(pointer, NextSerial(), surface.GetResource(), wl_fixed_from_int(m_pointerX),
+                        wl_fixed_from_int(m_pointerY));
+  if (wl_resource_get_version(pointer) >= WL_POINTER_FRAME_SINCE_VERSION)
+    wl_pointer_send_frame(pointer);
+}
+
+void CWaylandHost::SendPointerLeave()
+{
+  if (!m_pointerFocus)
+    return;
+
+  wl_client* client = wl_resource_get_client(m_pointerFocus->GetResource());
+  const uint32_t serial = NextSerial();
+  for (wl_resource* pointer : m_pointers)
+  {
+    if (wl_resource_get_client(pointer) != client)
+      continue;
+    wl_pointer_send_leave(pointer, serial, m_pointerFocus->GetResource());
+    if (wl_resource_get_version(pointer) >= WL_POINTER_FRAME_SINCE_VERSION)
+      wl_pointer_send_frame(pointer);
+  }
+  m_pointerFocus = nullptr;
+}
+
+void CWaylandHost::SendModifiers()
+{
+  const uint32_t depressed = xkb_state_serialize_mods(m_xkbState, XKB_STATE_MODS_DEPRESSED);
+  const uint32_t latched = xkb_state_serialize_mods(m_xkbState, XKB_STATE_MODS_LATCHED);
+  const uint32_t locked = xkb_state_serialize_mods(m_xkbState, XKB_STATE_MODS_LOCKED);
+  const uint32_t group = xkb_state_serialize_layout(m_xkbState, XKB_STATE_LAYOUT_EFFECTIVE);
+  if (depressed == m_modsDepressed && latched == m_modsLatched && locked == m_modsLocked &&
+      group == m_modsGroup)
+    return;
+
+  m_modsDepressed = depressed;
+  m_modsLatched = latched;
+  m_modsLocked = locked;
+  m_modsGroup = group;
+  if (!m_keyboardFocus)
+    return;
+
+  wl_client* client = wl_resource_get_client(m_keyboardFocus->GetResource());
+  const uint32_t serial = NextSerial();
+  for (wl_resource* keyboard : m_keyboards)
+  {
+    if (wl_resource_get_client(keyboard) == client)
+      wl_keyboard_send_modifiers(keyboard, serial, depressed, latched, locked, group);
+  }
+}
+
+void CWaylandHost::DoKeyboardKey(uint32_t evdevCode, bool pressed)
+{
+  xkb_state_update_key(m_xkbState, evdevCode + XKB_KEYCODE_OFFSET,
+                       pressed ? XKB_KEY_DOWN : XKB_KEY_UP);
+  if (m_keyboardFocus)
+  {
+    wl_client* client = wl_resource_get_client(m_keyboardFocus->GetResource());
+    const uint32_t serial = NextSerial();
+    const uint32_t time = Milliseconds(Now());
+    const uint32_t state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED;
+    for (wl_resource* keyboard : m_keyboards)
+    {
+      if (wl_resource_get_client(keyboard) == client)
+        wl_keyboard_send_key(keyboard, serial, time, evdevCode, state);
+    }
+  }
+  SendModifiers();
+}
+
+bool CWaylandHost::FollowKeyboardFocus()
+{
+  if (!m_keyboardFocus)
+    return false;
+  if (m_pointerFocus != m_keyboardFocus)
+    SendPointerEnter(*m_keyboardFocus);
+  return true;
+}
+
+void CWaylandHost::DoPointerMotion(int32_t x, int32_t y)
+{
+  m_pointerX = x;
+  m_pointerY = y;
+  // the enter carries the position
+  const bool entering = m_pointerFocus != m_keyboardFocus;
+  if (!FollowKeyboardFocus() || entering)
+    return;
+
+  wl_client* client = wl_resource_get_client(m_pointerFocus->GetResource());
+  const uint32_t time = Milliseconds(Now());
+  for (wl_resource* pointer : m_pointers)
+  {
+    if (wl_resource_get_client(pointer) != client)
+      continue;
+    wl_pointer_send_motion(pointer, time, wl_fixed_from_int(x), wl_fixed_from_int(y));
+    if (wl_resource_get_version(pointer) >= WL_POINTER_FRAME_SINCE_VERSION)
+      wl_pointer_send_frame(pointer);
+  }
+}
+
+void CWaylandHost::DoPointerButton(uint32_t evdevButton, bool pressed)
+{
+  if (!FollowKeyboardFocus())
+    return;
+
+  wl_client* client = wl_resource_get_client(m_pointerFocus->GetResource());
+  const uint32_t serial = NextSerial();
+  const uint32_t time = Milliseconds(Now());
+  const uint32_t state =
+      pressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED;
+  for (wl_resource* pointer : m_pointers)
+  {
+    if (wl_resource_get_client(pointer) != client)
+      continue;
+    wl_pointer_send_button(pointer, serial, time, evdevButton, state);
+    if (wl_resource_get_version(pointer) >= WL_POINTER_FRAME_SINCE_VERSION)
+      wl_pointer_send_frame(pointer);
+  }
+}
+
+void CWaylandHost::DoPointerAxis(int32_t value120)
+{
+  if (!FollowKeyboardFocus())
+    return;
+
+  wl_client* client = wl_resource_get_client(m_pointerFocus->GetResource());
+  const uint32_t time = Milliseconds(Now());
+  for (wl_resource* pointer : m_pointers)
+  {
+    if (wl_resource_get_client(pointer) != client)
+      continue;
+    const uint32_t version = wl_resource_get_version(pointer);
+    if (version >= WL_POINTER_AXIS_SOURCE_SINCE_VERSION)
+      wl_pointer_send_axis_source(pointer, WL_POINTER_AXIS_SOURCE_WHEEL);
+    if (version >= WL_POINTER_AXIS_DISCRETE_SINCE_VERSION)
+      wl_pointer_send_axis_discrete(pointer, WL_POINTER_AXIS_VERTICAL_SCROLL, value120 / 120);
+    wl_pointer_send_axis(pointer, time, WL_POINTER_AXIS_VERTICAL_SCROLL,
+                         wl_fixed_from_int(value120 / AXIS_UNITS_PER_VALUE120));
+    if (version >= WL_POINTER_FRAME_SINCE_VERSION)
+      wl_pointer_send_frame(pointer);
+  }
+}
+
+void CWaylandHost::DoPointerScroll(int32_t x, int32_t y, int32_t pixels)
+{
+  // a pointer that is off the surface enters it for the scroll alone
+  const bool visiting = !m_pointerFocus;
+  DoPointerMotion(x, y);
+  if (!m_pointerFocus)
+    return;
+
+  wl_client* client = wl_resource_get_client(m_pointerFocus->GetResource());
+  const uint32_t time = Milliseconds(Now());
+  for (wl_resource* pointer : m_pointers)
+  {
+    if (wl_resource_get_client(pointer) != client)
+      continue;
+    const uint32_t version = wl_resource_get_version(pointer);
+    // without a discrete step the client takes the value as pixels
+    if (version >= WL_POINTER_AXIS_SOURCE_SINCE_VERSION)
+      wl_pointer_send_axis_source(pointer, WL_POINTER_AXIS_SOURCE_FINGER);
+    wl_pointer_send_axis(pointer, time, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(pixels));
+    if (version >= WL_POINTER_FRAME_SINCE_VERSION)
+      wl_pointer_send_frame(pointer);
+  }
+
+  if (visiting)
+    SendPointerLeave();
+}
+
+std::vector<wl_resource*> CWaylandHost::TouchesOfFocus() const
+{
+  std::vector<wl_resource*> touches;
+  if (!m_touchFocus)
+    return touches;
+
+  wl_client* client = wl_resource_get_client(m_touchFocus->GetResource());
+  for (wl_resource* touch : m_touches)
+  {
+    if (wl_resource_get_client(touch) == client)
+      touches.push_back(touch);
+  }
+  return touches;
+}
+
+void CWaylandHost::DoTouchDown(int32_t id, int32_t x, int32_t y)
+{
+  if (m_touchIds.empty())
+    m_touchFocus = m_keyboardFocus;
+  if (!m_touchFocus || !m_touchIds.insert(id).second)
+    return;
+
+  const uint32_t serial = NextSerial();
+  const uint32_t time = Milliseconds(Now());
+  for (wl_resource* touch : TouchesOfFocus())
+    wl_touch_send_down(touch, serial, time, m_touchFocus->GetResource(), id, wl_fixed_from_int(x),
+                       wl_fixed_from_int(y));
+}
+
+void CWaylandHost::DoTouchMotion(int32_t id, int32_t x, int32_t y)
+{
+  if (!m_touchIds.contains(id))
+    return;
+
+  const uint32_t time = Milliseconds(Now());
+  for (wl_resource* touch : TouchesOfFocus())
+    wl_touch_send_motion(touch, time, id, wl_fixed_from_int(x), wl_fixed_from_int(y));
+}
+
+void CWaylandHost::DoTouchUp(int32_t id)
+{
+  if (m_touchIds.erase(id) == 0)
+    return;
+
+  const uint32_t serial = NextSerial();
+  const uint32_t time = Milliseconds(Now());
+  for (wl_resource* touch : TouchesOfFocus())
+    wl_touch_send_up(touch, serial, time, id);
+}
+
+void CWaylandHost::DoTouchFrame()
+{
+  for (wl_resource* touch : TouchesOfFocus())
+    wl_touch_send_frame(touch);
+  if (m_touchIds.empty())
+    m_touchFocus = nullptr;
+}
+
+void CWaylandHost::DoTouchCancel()
+{
+  for (wl_resource* touch : TouchesOfFocus())
+    wl_touch_send_cancel(touch);
+  m_touchIds.clear();
+  m_touchFocus = nullptr;
 }
 
 void CWaylandHost::DoFrameDone()
