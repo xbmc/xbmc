@@ -8,6 +8,8 @@
 
 #include "WaylandHost.h"
 
+#include "WaylandBuffer.h"
+#include "WaylandSurface.h"
 #include "utils/log.h"
 
 #include "platform/posix/utils/Descriptors.h"
@@ -23,6 +25,7 @@
 #include <drm_fourcc.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <presentation-time-server-protocol.h>
 #include <sys/eventfd.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
@@ -32,6 +35,7 @@
 #include <unistd.h>
 #include <wayland-server-core.h>
 #include <wayland-server-protocol.h>
+#include <xdg-shell-server-protocol.h>
 #include <xkbcommon/xkbcommon.h>
 
 extern char** environ;
@@ -41,7 +45,10 @@ using namespace KODI::WAYLANDHOST;
 namespace
 {
 
+constexpr uint32_t COMPOSITOR_VERSION = 5;
 constexpr uint32_t OUTPUT_VERSION = 2;
+constexpr uint32_t XDG_WM_BASE_VERSION = 1;
+constexpr uint32_t PRESENTATION_VERSION = 1;
 // a client blocked in teardown, e.g. on a stale network mount, is killed after this
 constexpr std::chrono::seconds CLIENT_EXIT_TIMEOUT{25};
 
@@ -53,6 +60,297 @@ struct FormatTableEntry
   uint32_t format;
   uint32_t padding;
   uint64_t modifier;
+};
+
+timespec Now()
+{
+  timespec now{};
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return now;
+}
+
+uint32_t Milliseconds(const timespec& now)
+{
+  return static_cast<uint32_t>(now.tv_sec * 1000 + now.tv_nsec / 1000000);
+}
+
+CWaylandHost& HostOf(wl_resource* resource)
+{
+  return *static_cast<CWaylandHost*>(wl_resource_get_user_data(resource));
+}
+
+CWaylandSurface* SurfaceOf(wl_resource* resource)
+{
+  return static_cast<CWaylandSurface*>(wl_resource_get_user_data(resource));
+}
+
+void DestroyResource(wl_client*, wl_resource* resource)
+{
+  wl_resource_destroy(resource);
+}
+
+void Ignore(wl_client*, wl_resource*)
+{
+}
+
+void Ignore(wl_client*, wl_resource*, uint32_t)
+{
+}
+
+void Ignore(wl_client*, wl_resource*, int32_t)
+{
+}
+
+void Ignore(wl_client*, wl_resource*, int32_t, int32_t)
+{
+}
+
+void Ignore(wl_client*, wl_resource*, wl_resource*)
+{
+}
+
+void Ignore(wl_client*, wl_resource*, const char*)
+{
+}
+
+void Ignore(wl_client*, wl_resource*, int32_t, int32_t, int32_t, int32_t)
+{
+}
+
+void Ignore(wl_client*, wl_resource*, wl_resource*, uint32_t)
+{
+}
+
+void Ignore(wl_client*, wl_resource*, wl_resource*, uint32_t, uint32_t)
+{
+}
+
+void Ignore(wl_client*, wl_resource*, wl_resource*, uint32_t, int32_t, int32_t)
+{
+}
+
+// wl_surface
+
+void SurfaceAttach(wl_client*, wl_resource* resource, wl_resource* buffer, int32_t, int32_t)
+{
+  if (auto* surface = SurfaceOf(resource))
+    surface->Attach(buffer);
+}
+
+void SurfaceFrame(wl_client* client, wl_resource* resource, uint32_t id)
+{
+  wl_resource* callback = wl_resource_create(client, &wl_callback_interface, 1, id);
+  if (!callback)
+  {
+    wl_client_post_no_memory(client);
+    return;
+  }
+
+  if (auto* surface = SurfaceOf(resource))
+    surface->Frame(callback);
+  else
+    wl_resource_destroy(callback);
+}
+
+void SurfaceCommit(wl_client*, wl_resource* resource)
+{
+  if (auto* surface = SurfaceOf(resource))
+    surface->Commit();
+}
+
+// filled by name: newer protocol headers add requests above the version advertised
+constexpr struct wl_surface_interface SURFACE_IMPL = []
+{
+  struct wl_surface_interface impl = {};
+  impl.destroy = DestroyResource;
+  impl.attach = SurfaceAttach;
+  impl.damage = Ignore;
+  impl.frame = SurfaceFrame;
+  impl.set_opaque_region = Ignore;
+  impl.set_input_region = Ignore;
+  impl.commit = SurfaceCommit;
+  impl.set_buffer_transform = Ignore;
+  impl.set_buffer_scale = Ignore;
+  impl.damage_buffer = Ignore;
+  impl.offset = Ignore;
+  return impl;
+}();
+
+void SurfaceResourceDestroyed(wl_resource* resource)
+{
+  auto* surface = SurfaceOf(resource);
+  if (!surface)
+    return;
+
+  surface->OnResourceDestroyed();
+  delete surface;
+}
+
+const struct wl_region_interface REGION_IMPL = {
+    DestroyResource,
+    Ignore,
+    Ignore,
+};
+
+// wl_compositor
+
+void CompositorCreateSurface(wl_client* client, wl_resource* resource, uint32_t id)
+{
+  wl_resource* surfaceResource =
+      wl_resource_create(client, &wl_surface_interface, wl_resource_get_version(resource), id);
+  if (!surfaceResource)
+  {
+    wl_client_post_no_memory(client);
+    return;
+  }
+
+  auto* surface = new CWaylandSurface(HostOf(resource), surfaceResource);
+  wl_resource_set_implementation(surfaceResource, &SURFACE_IMPL, surface, SurfaceResourceDestroyed);
+}
+
+void CompositorCreateRegion(wl_client* client, wl_resource* resource, uint32_t id)
+{
+  wl_resource* region =
+      wl_resource_create(client, &wl_region_interface, wl_resource_get_version(resource), id);
+  if (!region)
+  {
+    wl_client_post_no_memory(client);
+    return;
+  }
+
+  wl_resource_set_implementation(region, &REGION_IMPL, nullptr, nullptr);
+}
+
+constexpr struct wl_compositor_interface COMPOSITOR_IMPL = []
+{
+  struct wl_compositor_interface impl = {};
+  impl.create_surface = CompositorCreateSurface;
+  impl.create_region = CompositorCreateRegion;
+  return impl;
+}();
+
+// xdg_wm_base
+
+const struct xdg_positioner_interface POSITIONER_IMPL = {
+    DestroyResource, Ignore, Ignore, Ignore, Ignore, Ignore, Ignore, Ignore, Ignore, Ignore,
+};
+
+const struct xdg_toplevel_interface TOPLEVEL_IMPL = {
+    DestroyResource, Ignore, Ignore, Ignore, Ignore, Ignore, Ignore,
+    Ignore,          Ignore, Ignore, Ignore, Ignore, Ignore, Ignore,
+};
+
+void ToplevelResourceDestroyed(wl_resource* resource)
+{
+  if (auto* surface = SurfaceOf(resource))
+    surface->SetXdgToplevel(nullptr);
+}
+
+void XdgSurfaceGetToplevel(wl_client* client, wl_resource* resource, uint32_t id)
+{
+  auto* surface = SurfaceOf(resource);
+  wl_resource* toplevel =
+      wl_resource_create(client, &xdg_toplevel_interface, wl_resource_get_version(resource), id);
+  if (!toplevel)
+  {
+    wl_client_post_no_memory(client);
+    return;
+  }
+
+  wl_resource_set_implementation(toplevel, &TOPLEVEL_IMPL, surface, ToplevelResourceDestroyed);
+  if (surface)
+    surface->SetXdgToplevel(toplevel);
+}
+
+void XdgSurfaceGetPopup(wl_client*, wl_resource* resource, uint32_t, wl_resource*, wl_resource*)
+{
+  wl_resource_post_error(resource, XDG_WM_BASE_ERROR_ROLE, "popups are not supported");
+}
+
+void XdgSurfaceAckConfigure(wl_client*, wl_resource* resource, uint32_t serial)
+{
+  if (auto* surface = SurfaceOf(resource))
+    surface->AckConfigure(serial);
+}
+
+const struct xdg_surface_interface XDG_SURFACE_IMPL = {
+    DestroyResource, XdgSurfaceGetToplevel, XdgSurfaceGetPopup, Ignore, XdgSurfaceAckConfigure,
+};
+
+void XdgSurfaceResourceDestroyed(wl_resource* resource)
+{
+  if (auto* surface = SurfaceOf(resource))
+    surface->SetXdgSurface(nullptr);
+}
+
+void WmBaseCreatePositioner(wl_client* client, wl_resource* resource, uint32_t id)
+{
+  wl_resource* positioner =
+      wl_resource_create(client, &xdg_positioner_interface, wl_resource_get_version(resource), id);
+  if (!positioner)
+  {
+    wl_client_post_no_memory(client);
+    return;
+  }
+
+  wl_resource_set_implementation(positioner, &POSITIONER_IMPL, nullptr, nullptr);
+}
+
+void WmBaseGetXdgSurface(wl_client* client,
+                         wl_resource* resource,
+                         uint32_t id,
+                         wl_resource* surfaceResource)
+{
+  auto* surface = SurfaceOf(surfaceResource);
+  wl_resource* xdgSurface =
+      wl_resource_create(client, &xdg_surface_interface, wl_resource_get_version(resource), id);
+  if (!xdgSurface)
+  {
+    wl_client_post_no_memory(client);
+    return;
+  }
+
+  wl_resource_set_implementation(xdgSurface, &XDG_SURFACE_IMPL, surface,
+                                 XdgSurfaceResourceDestroyed);
+  if (surface)
+    surface->SetXdgSurface(xdgSurface);
+}
+
+const struct xdg_wm_base_interface WM_BASE_IMPL = {
+    DestroyResource,
+    WmBaseCreatePositioner,
+    WmBaseGetXdgSurface,
+    Ignore,
+};
+
+// wp_presentation
+
+void PresentationFeedback(wl_client* client,
+                          wl_resource* resource,
+                          wl_resource* surfaceResource,
+                          uint32_t id)
+{
+  wl_resource* feedback = wl_resource_create(client, &wp_presentation_feedback_interface,
+                                             wl_resource_get_version(resource), id);
+  if (!feedback)
+  {
+    wl_client_post_no_memory(client);
+    return;
+  }
+
+  auto* surface = SurfaceOf(surfaceResource);
+  if (surface)
+    surface->AddPresentationFeedback(feedback);
+  else
+  {
+    wp_presentation_feedback_send_discarded(feedback);
+    wl_resource_destroy(feedback);
+  }
+}
+
+const struct wp_presentation_interface PRESENTATION_IMPL = {
+    DestroyResource,
+    PresentationFeedback,
 };
 
 wl_resource* BindGlobal(wl_client* client,
@@ -194,6 +492,16 @@ void CWaylandHost::TerminateClients()
   Post([this]() { DoTerminateClients(); });
 }
 
+void CWaylandHost::FrameDone()
+{
+  Post([this]() { DoFrameDone(); });
+}
+
+uint32_t CWaylandHost::NextSerial()
+{
+  return ++m_serial;
+}
+
 void CWaylandHost::Process()
 {
   while (!m_bStop)
@@ -279,8 +587,17 @@ int CWaylandHost::SealedMemfd(const char* name, const void* data, size_t size)
 
 bool CWaylandHost::CreateGlobals()
 {
+  if (wl_display_init_shm(m_display) != 0)
+    return false;
+
+  m_globals.push_back(wl_global_create(m_display, &wl_compositor_interface, COMPOSITOR_VERSION,
+                                       this, BindCompositor));
   m_globals.push_back(
       wl_global_create(m_display, &wl_output_interface, OUTPUT_VERSION, this, BindOutput));
+  m_globals.push_back(wl_global_create(m_display, &xdg_wm_base_interface, XDG_WM_BASE_VERSION, this,
+                                       BindXdgWmBase));
+  m_globals.push_back(wl_global_create(m_display, &wp_presentation_interface, PRESENTATION_VERSION,
+                                       this, BindPresentation));
 
   return std::all_of(m_globals.begin(), m_globals.end(), [](wl_global* g) { return g; });
 }
@@ -515,6 +832,12 @@ int CWaylandHost::OnExitTimeout(void* data)
   return 0;
 }
 
+void CWaylandHost::BindCompositor(wl_client* client, void* data, uint32_t version, uint32_t id)
+{
+  BindGlobal(client, wl_compositor_interface, version, COMPOSITOR_VERSION, id, &COMPOSITOR_IMPL,
+             data);
+}
+
 void CWaylandHost::BindOutput(wl_client* client, void* data, uint32_t version, uint32_t id)
 {
   auto* host = static_cast<CWaylandHost*>(data);
@@ -564,5 +887,61 @@ void CWaylandHost::DoSetOutputMode(int32_t width, int32_t height, int32_t refres
   m_config.refreshMilliHz = refreshMilliHz;
   for (wl_resource* output : m_outputs)
     SendOutputMode(output);
+  for (CWaylandSurface* surface : m_surfaces)
+    surface->SendConfigure(width, height);
   wl_display_flush_clients(m_display);
+}
+
+void CWaylandHost::BindXdgWmBase(wl_client* client, void* data, uint32_t version, uint32_t id)
+{
+  BindGlobal(client, xdg_wm_base_interface, version, XDG_WM_BASE_VERSION, id, &WM_BASE_IMPL, data);
+}
+
+void CWaylandHost::BindPresentation(wl_client* client, void* data, uint32_t version, uint32_t id)
+{
+  wl_resource* resource = BindGlobal(client, wp_presentation_interface, version,
+                                     PRESENTATION_VERSION, id, &PRESENTATION_IMPL, data);
+  if (resource)
+    wp_presentation_send_clock_id(resource, CLOCK_MONOTONIC);
+}
+
+void CWaylandHost::OnSurfaceCreated(CWaylandSurface* surface)
+{
+  m_surfaces.push_back(surface);
+}
+
+void CWaylandHost::OnSurfaceDestroyed(CWaylandSurface* surface)
+{
+  m_surfaces.remove(surface);
+}
+
+void CWaylandHost::OnSurfaceMapped(CWaylandSurface& surface)
+{
+  m_observer.OnSurfaceMapped(surface);
+}
+
+void CWaylandHost::OnSurfaceUnmapped(CWaylandSurface& surface)
+{
+  m_observer.OnSurfaceUnmapped(surface);
+}
+
+void CWaylandHost::OnSurfaceReleased(CWaylandSurface& surface)
+{
+  m_observer.OnSurfaceDestroyed(surface);
+}
+
+void CWaylandHost::OnSurfaceFrame(CWaylandSurface& surface, std::shared_ptr<CWaylandBuffer> buffer)
+{
+  m_observer.OnSurfaceFrame(surface, std::move(buffer));
+}
+
+void CWaylandHost::DoFrameDone()
+{
+  const timespec now = Now();
+  const uint32_t time = Milliseconds(now);
+  const uint32_t refreshNs = m_config.refreshMilliHz > 0
+                                 ? static_cast<uint32_t>(1000000000000ULL / m_config.refreshMilliHz)
+                                 : 0;
+  for (CWaylandSurface* surface : m_surfaces)
+    surface->FrameDone(time, now, refreshNs);
 }
