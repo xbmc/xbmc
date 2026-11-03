@@ -222,6 +222,18 @@
       <info>Info</info>
     </remote>
   </FullscreenGame>
+  <FullscreenWeb>
+    <remote>
+      <menu>OSD</menu>
+      <contentsmenu>OSD</contentsmenu>
+      <rootmenu>OSD</rootmenu>
+    </remote>
+  </FullscreenWeb>
+  <WebOSD>
+    <remote>
+      <menu>OSD</menu>
+    </remote>
+  </WebOSD>
   <VideoTimeSeek>
     <remote>
       <select>Select</select>

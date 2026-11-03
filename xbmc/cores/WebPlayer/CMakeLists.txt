@@ -1,9 +1,11 @@
 if(TARGET ${APP_NAME_LC}::WaylandServer)
-  set(SOURCES GUIWindowFullScreenWeb.cpp
+  set(SOURCES GUIDialogWebOSD.cpp
+              GUIWindowFullScreenWeb.cpp
               WebClientManager.cpp
               WebPlayer.cpp)
 
-  set(HEADERS GUIWindowFullScreenWeb.h
+  set(HEADERS GUIDialogWebOSD.h
+              GUIWindowFullScreenWeb.h
               IWebHost.h
               WebApp.h
               WebClientManager.h

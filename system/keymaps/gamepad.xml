@@ -99,6 +99,11 @@
       <dpadright>StepForward</dpadright>
     </gamepad>
   </FullscreenGame>
+  <FullscreenWeb>
+    <gamepad>
+      <start>OSD</start>
+    </gamepad>
+  </FullscreenWeb>
   <FullscreenLiveTV>
     <gamepad>
       <dpadleft>StepBack</dpadleft>

@@ -26158,7 +26158,24 @@ msgctxt "#40243"
 msgid "Web apps"
 msgstr ""
 
-#empty strings from id 40244 to 40248
+
+#. Web OSD button going back in the page's history
+#: addons/skin.estuary/xml/DialogWebOSD.xml
+msgctxt "#40246"
+msgid "Back"
+msgstr ""
+
+#. Web OSD button going forward in the page's history
+#: addons/skin.estuary/xml/DialogWebOSD.xml
+msgctxt "#40247"
+msgid "Forward"
+msgstr ""
+
+#. Web OSD button loading the page again
+#: addons/skin.estuary/xml/DialogWebOSD.xml
+msgctxt "#40248"
+msgid "Reload"
+msgstr ""
 
 #. Name of the setting that keeps the files web apps download on disk
 #: system/settings/settings.xml
