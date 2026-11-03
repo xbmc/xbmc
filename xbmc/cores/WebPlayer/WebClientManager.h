@@ -1,0 +1,221 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#pragma once
+
+#include "IWebHost.h"
+#include "application/IApplicationComponent.h"
+#include "guilib/DispResource.h"
+#include "settings/lib/ISettingCallback.h"
+#include "threads/Condition.h"
+#include "threads/CriticalSection.h"
+
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+
+namespace KODI
+{
+namespace WEB
+{
+
+/*!
+ * \brief What a player wants to know about the view it asked for. All
+ * methods run on the host thread.
+ */
+class IWebViewObserver
+{
+public:
+  virtual ~IWebViewObserver() = default;
+
+  virtual void OnWebViewAvailable(const std::string& profile) = 0;
+  virtual void OnWebViewUnavailable(const std::string& profile, const std::string& message) = 0;
+  virtual void OnWebViewGone(const std::string& profile) = 0;
+
+  /*!
+   * \brief The view shows new content; the observer takes over one reference
+   * to the frame
+   */
+  virtual void OnWebViewFrame(const std::string& profile, CVideoBuffer* frame) = 0;
+  virtual void OnWebViewUnmapped(const std::string& profile) = 0;
+  virtual void OnWebViewUrl(const std::string& profile, const std::string& url) = 0;
+  virtual void OnWebViewTitle(const std::string& profile, const std::string& title) = 0;
+  virtual void OnWebViewProgress(const std::string& profile, uint32_t percent) = 0;
+  virtual void OnWebViewNavigationState(const std::string& profile,
+                                        bool canGoBack,
+                                        bool canGoForward) = 0;
+  virtual void OnWebViewError(const std::string& profile,
+                              WebViewError code,
+                              const std::string& message) = 0;
+  virtual void OnWebViewExit(const std::string& profile) = 0;
+  virtual void OnWebViewMediaState(const std::string& profile,
+                                   bool video,
+                                   bool audio,
+                                   bool paused) = 0;
+};
+
+/*!
+ * \brief Runs the web host for Kodi's lifetime and the web client
+ * alongside: the client is started once the GUI is up, a view lives as long
+ * as the player that shows it, and a client that exits on its own stays down
+ * until the next request.
+ */
+class CWebClientManager : public IApplicationComponent,
+                          public IWebHostObserver,
+                          public IRenderLoop,
+                          public IDispResource,
+                          public ISettingCallback
+{
+public:
+  enum class State
+  {
+    ABSENT,
+    STARTING,
+    READY,
+    FAILED,
+  };
+
+  struct ViewState
+  {
+    std::string profile;
+    std::string url;
+    std::string title;
+    bool canGoBack{false};
+    bool canGoForward{false};
+  };
+
+  CWebClientManager() = default;
+  ~CWebClientManager() override;
+
+  void Start();
+
+  /*!
+   * \brief Run a host that shows its frames; Start() does so with the web
+   * host of this build
+   */
+  bool StartHost(std::unique_ptr<IWebHost> host, const WebOutputMode& mode);
+  void Stop();
+
+  bool IsEnabled() const;
+  State GetState() const;
+
+  /*!
+   * \brief The host, for a player with a view: Stop() runs after it closed
+   */
+  IWebHost* GetHost() const;
+
+  /*!
+   * \brief Ask for the view of a profile on behalf of an observer; the
+   * answer comes through the observer, at once if the view exists
+   */
+  bool RequestView(const std::string& profile, IWebViewObserver& observer);
+
+  /*!
+   * \brief The observer is done with its view, which closes; returns once no
+   * call into the observer runs any more, so never from such a call
+   */
+  void ReleaseView(IWebViewObserver& observer);
+
+  /*!
+   * \brief What the view a player asked for reports; false without one
+   */
+  bool GetShownView(ViewState& state) const;
+
+  void LoadUrl(const std::string& profile, const std::string& url);
+  void Navigate(const std::string& profile, WebNavigation action);
+  void SetActive(const std::string& profile, bool active);
+
+  // implementation of IRenderLoop
+  void FrameMove() override;
+
+  // implementation of IDispResource
+  void OnResetDisplay() override;
+
+  // implementation of ISettingCallback
+  void OnSettingChanged(const std::shared_ptr<const CSetting>& setting) override;
+
+  // implementation of IWebHostObserver
+  void OnEngineReady() override;
+  void OnEngineExited(bool started, const std::string& description) override;
+  void OnViewCreated(const std::string& profile) override;
+  void OnViewUnavailable(const std::string& profile, const std::string& message) override;
+  void OnViewDestroyed(const std::string& profile) override;
+  void OnViewFrame(const std::string& profile, CVideoBuffer* frame) override;
+  void OnViewUnmapped(const std::string& profile) override;
+  void OnViewLost(const std::string& profile) override;
+  void OnViewUrl(const std::string& profile, const std::string& url) override;
+  void OnViewTitle(const std::string& profile, const std::string& title) override;
+  void OnViewProgress(const std::string& profile, uint32_t percent) override;
+  void OnViewNavigationState(const std::string& profile,
+                             bool canGoBack,
+                             bool canGoForward) override;
+  void OnViewError(const std::string& profile,
+                   WebViewError code,
+                   const std::string& message) override;
+  void OnViewExit(const std::string& profile) override;
+  void OnViewMediaState(const std::string& profile, bool video, bool audio, bool paused) override;
+
+private:
+  // a call into the observer in progress, counted for ReleaseView(); made
+  // under m_lock
+  class CObserverCall
+  {
+  public:
+    CObserverCall(CWebClientManager& manager, IWebViewObserver* observer);
+    ~CObserverCall();
+    CObserverCall(const CObserverCall&) = delete;
+    CObserverCall& operator=(const CObserverCall&) = delete;
+
+    explicit operator bool() const { return m_observer != nullptr; }
+    IWebViewObserver* operator->() const { return m_observer; }
+
+  private:
+    CWebClientManager& m_manager;
+    IWebViewObserver* m_observer;
+  };
+
+  void Spawn();
+  void SpawnIfPreloaded();
+  bool ConfigureView(const std::string& profile, bool webApp, std::string& failed);
+  bool ConfigureViewFromAddon(const std::string& profile, std::string& failed);
+  std::string UplinkOf(const std::string& profile) const;
+  bool SendProfileFiles(const std::string& profile,
+                        const std::string& path,
+                        const std::string& extension,
+                        bool scripts,
+                        std::string& failed);
+  bool SendProfileFile(const std::string& profile,
+                       const std::string& file,
+                       bool script,
+                       std::string& failed);
+  CObserverCall ObserverOf(const std::string& profile);
+  CObserverCall ObserverOfFrames(const std::string& profile);
+  CObserverCall ObserverLosingView(const std::string& profile);
+  void CloseView(const std::string& profile);
+
+  std::unique_ptr<IWebHost> m_host;
+  bool m_registered{false};
+  mutable CCriticalSection m_lock;
+  State m_state{State::ABSENT};
+  IWebViewObserver* m_observer{nullptr};
+  int m_observerCalls{0};
+  XbmcThreads::ConditionVariable m_observerCallsDone;
+  std::string m_observedProfile;
+  bool m_observedWebApp{false};
+  ViewState m_shown;
+  bool m_wantPending{false};
+  bool m_viewLost{false};
+  // the views of the client, true while one hands over frames
+  std::map<std::string, bool> m_views;
+  std::map<std::string, std::string> m_uplinks;
+  std::set<std::string> m_closing;
+};
+
+} // namespace WEB
+} // namespace KODI

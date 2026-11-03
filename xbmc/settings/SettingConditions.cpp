@@ -409,6 +409,9 @@ void CSettingConditions::Initialize()
 #ifdef HAVE_NVDEC
   m_simpleConditions.emplace("have_nvdec");
 #endif
+#ifdef HAVE_WAYLAND_SERVER
+  m_simpleConditions.emplace("have_wayland_server");
+#endif
 #ifdef TARGET_ANDROID
   m_simpleConditions.emplace("has_mediacodec");
   m_simpleConditions.emplace("have_android");

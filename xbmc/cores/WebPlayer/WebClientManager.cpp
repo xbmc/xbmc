@@ -1,0 +1,780 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#include "WebClientManager.h"
+
+#include "FileItem.h"
+#include "FileItemList.h"
+#include "ServiceBroker.h"
+#include "WebApp.h"
+#include "addons/Addon.h"
+#include "addons/AddonManager.h"
+#include "addons/LanguageResource.h"
+#include "addons/addoninfo/AddonType.h"
+#include "cores/VideoPlayer/Buffers/VideoBuffer.h"
+#include "dialogs/GUIDialogKaiToast.h"
+#include "filesystem/Directory.h"
+#include "filesystem/File.h"
+#include "filesystem/SpecialProtocol.h"
+#include "language/Language.h"
+#include "resources/LocalizeStrings.h"
+#include "resources/ResourcesComponent.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
+#include "settings/lib/Setting.h"
+#include "utils/StringUtils.h"
+#include "utils/URIUtils.h"
+#include "utils/Variant.h"
+#include "utils/log.h"
+#include "windowing/GraphicContext.h"
+#include "windowing/WinSystem.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <mutex>
+#include <utility>
+
+#include <unistd.h>
+
+using namespace KODI::WEB;
+
+namespace
+{
+
+constexpr const char* PROFILE_ROOT = "special://profile/webprofiles/";
+
+std::string CdmDirectory()
+{
+  ADDON::AddonPtr addon;
+  if (!CServiceBroker::GetAddonMgr().GetAddon("inputstream.adaptive", addon,
+                                              ADDON::AddonType::INPUTSTREAM,
+                                              ADDON::OnlyEnabled::CHOICE_YES))
+    return {};
+
+  const std::string path = addon->GetSetting("DECRYPTERPATH");
+  return path.empty() ? path : CSpecialProtocol::TranslatePath(path);
+}
+
+std::string WebAppName(const std::string& profile)
+{
+  ADDON::AddonPtr addon;
+  return CServiceBroker::GetAddonMgr().GetAddon(profile, addon, ADDON::OnlyEnabled::CHOICE_YES)
+             ? addon->Name()
+             : profile;
+}
+
+void NotifyOpenError(const std::string& profile, const std::string& reason)
+{
+  const auto& localizeStrings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  // "Error opening {0:s}"
+  CGUIDialogKaiToast::QueueNotification(
+      CGUIDialogKaiToast::Error,
+      StringUtils::Format(localizeStrings.Get(13329), WebAppName(profile)), reason);
+}
+
+void NotifyViewLost(const std::string& profile)
+{
+  const auto& localizeStrings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Error, WebAppName(profile),
+                                        localizeStrings.Get(40275));
+}
+
+bool IsWebApp(const std::string& profile)
+{
+  ADDON::AddonPtr addon;
+  return CServiceBroker::GetAddonMgr().GetAddon(profile, addon, ADDON::AddonType::WEBAPP,
+                                                ADDON::OnlyEnabled::CHOICE_YES);
+}
+
+// the command is run as execvpe() runs it: a name with a slash as a path,
+// any other through PATH
+bool ClientCommandExists(const std::string& command)
+{
+  if (command.empty())
+    return false;
+  if (command.find('/') != std::string::npos)
+    return access(command.c_str(), X_OK) == 0;
+
+  // without PATH, execvpe() searches a default of the C library's own
+  const char* path = getenv("PATH");
+  if (!path)
+    return true;
+  for (const auto& dir : StringUtils::Split(path, ':'))
+  {
+    if (!dir.empty() && access((dir + "/" + command).c_str(), X_OK) == 0)
+      return true;
+  }
+  return false;
+}
+
+bool WebAppsEnabled()
+{
+  ADDON::VECADDONS addons;
+  return CServiceBroker::GetAddonMgr().GetAddons(addons, ADDON::AddonType::WEBAPP) &&
+         !addons.empty();
+}
+
+// web apps run at the screen's resolution, whatever size the GUI renders at
+WebOutputMode OutputMode()
+{
+  CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+  const RESOLUTION_INFO res = gfx.GetResInfo();
+  WebOutputMode mode;
+  mode.width = res.iScreenWidth;
+  mode.height = res.iScreenHeight;
+  mode.refreshMilliHz = static_cast<int32_t>(std::lround(gfx.GetFPS() * 1000.0f));
+  return mode;
+}
+
+} // unnamed namespace
+
+CWebClientManager::~CWebClientManager()
+{
+  Stop();
+}
+
+void CWebClientManager::Start()
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  if (!settings->GetBool(CSettings::SETTING_WEB_ENABLED) || IsEnabled())
+    return;
+
+  if (!StartHost(CreateWebHost(), OutputMode()))
+    return;
+
+  m_registered = true;
+  std::unique_lock lock(m_lock);
+  m_host->SetLayoutDirection(KODI::LANGUAGE::CLanguage::GetInstance().UI().IsRightToLeft());
+  lock.unlock();
+
+  CServiceBroker::GetWinSystem()->RegisterRenderLoop(this);
+  CServiceBroker::GetWinSystem()->Register(this);
+  settings->RegisterCallback(this, {CSettings::SETTING_LOCALE_LANGUAGE});
+  lock.lock();
+  if (m_state == State::ABSENT)
+    SpawnIfPreloaded();
+}
+
+bool CWebClientManager::StartHost(std::unique_ptr<IWebHost> host, const WebOutputMode& mode)
+{
+  if (!host->HasCapability(WebCapability::VIEW_FRAMES))
+  {
+    CLog::Log(LOGINFO, "CWebClientManager::{}: web apps need the GBM or Wayland windowing",
+              __FUNCTION__);
+    return false;
+  }
+
+  if (!host->Start(*this, mode))
+    return false;
+
+  std::unique_lock lock(m_lock);
+  m_host = std::move(host);
+  return true;
+}
+
+bool CWebClientManager::IsEnabled() const
+{
+  std::unique_lock lock(m_lock);
+  return m_host != nullptr;
+}
+
+IWebHost* CWebClientManager::GetHost() const
+{
+  std::unique_lock lock(m_lock);
+  return m_host.get();
+}
+
+void CWebClientManager::SpawnIfPreloaded()
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  // a preloaded client is wasted memory where no web app could use it
+  if (settings->GetBool(CSettings::SETTING_WEB_PRELOAD) && WebAppsEnabled() &&
+      ClientCommandExists(settings->GetString(CSettings::SETTING_WEB_CLIENTCOMMAND)))
+    Spawn();
+}
+
+void CWebClientManager::Stop()
+{
+  std::unique_lock lock(m_lock);
+  // other threads find no host from here on
+  std::unique_ptr<IWebHost> host = std::move(m_host);
+  // a view that goes with the host is no loss to notify of
+  const std::string profile = m_observedProfile;
+  CObserverCall observer = ObserverLosingView(profile);
+  lock.unlock();
+  if (!host)
+    return;
+
+  if (m_registered)
+  {
+    if (const auto settingsComponent = CServiceBroker::GetSettingsComponent())
+      settingsComponent->GetSettings()->UnregisterCallback(this);
+    CServiceBroker::GetWinSystem()->Unregister(this);
+    CServiceBroker::GetWinSystem()->UnregisterRenderLoop(this);
+    m_registered = false;
+  }
+  host->Stop();
+  host.reset();
+  if (observer)
+    observer->OnWebViewGone(profile);
+
+  lock.lock();
+  m_state = State::ABSENT;
+  m_wantPending = false;
+  m_views.clear();
+  m_closing.clear();
+  m_observer = nullptr;
+}
+
+void CWebClientManager::OnSettingChanged(const std::shared_ptr<const CSetting>& setting)
+{
+  if (!setting)
+    return;
+
+  // CLanguage may learn of the new language after this callback, so ask its language pack
+  if (setting->GetId() == CSettings::SETTING_LOCALE_LANGUAGE)
+  {
+    const std::string& language =
+        std::static_pointer_cast<const CSettingString>(setting)->GetValue();
+    ADDON::AddonPtr addon;
+    const bool rightToLeft =
+        CServiceBroker::GetAddonMgr().GetAddon(ADDON::CLanguageResource::GetAddonId(language),
+                                               addon, ADDON::AddonType::RESOURCE_LANGUAGE,
+                                               ADDON::OnlyEnabled::CHOICE_YES) &&
+        std::static_pointer_cast<ADDON::CLanguageResource>(addon)->GetLanguage().IsRightToLeft();
+    std::unique_lock lock(m_lock);
+    if (m_host)
+      m_host->SetLayoutDirection(rightToLeft);
+    return;
+  }
+}
+
+// m_lock held
+void CWebClientManager::Spawn()
+{
+  if (!m_host)
+    return;
+
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const std::string command = settings->GetString(CSettings::SETTING_WEB_CLIENTCOMMAND);
+  CLog::Log(LOGINFO, "CWebClientManager::{}: starting {}", __FUNCTION__, command);
+  m_state = State::STARTING;
+  m_host->StartEngine(CdmDirectory());
+}
+
+CWebClientManager::State CWebClientManager::GetState() const
+{
+  std::unique_lock lock(m_lock);
+  return m_state;
+}
+
+bool CWebClientManager::RequestView(const std::string& profile, IWebViewObserver& observer)
+{
+  std::unique_lock lock(m_lock);
+  if (!m_host)
+    return false;
+
+  if (!m_host->IsValidName(profile))
+  {
+    CLog::Log(LOGERROR, "CWebClientManager::{}: \"{}\" cannot name a web profile", __FUNCTION__,
+              profile);
+    return false;
+  }
+  lock.unlock();
+
+  const bool webApp = IsWebApp(profile);
+  const std::string uplink = UplinkOf(profile);
+
+  lock.lock();
+  if (!m_host)
+    return false;
+
+  m_observer = &observer;
+  m_observedProfile = profile;
+  m_observedWebApp = webApp;
+  m_viewLost = false;
+  m_shown = ViewState{};
+  m_shown.profile = profile;
+  m_wantPending = false;
+
+  const auto view = m_views.find(profile);
+  if (view != m_views.end() && view->second && m_uplinks[profile] == uplink)
+  {
+    lock.unlock();
+    observer.OnWebViewAvailable(profile);
+    return true;
+  }
+
+  m_uplinks[profile] = uplink;
+  if (m_closing.count(profile))
+    return true;
+
+  // the uplink is fixed when the client creates the view's session
+  if (view != m_views.end())
+  {
+    CloseView(profile);
+    return true;
+  }
+
+  switch (m_state)
+  {
+    case State::READY:
+      m_host->WantView(profile, uplink);
+      break;
+    case State::STARTING:
+      m_wantPending = true;
+      break;
+    case State::ABSENT:
+    case State::FAILED:
+      m_wantPending = true;
+      Spawn();
+      break;
+  }
+  return true;
+}
+
+void CWebClientManager::ReleaseView(IWebViewObserver& observer)
+{
+  std::unique_lock lock(m_lock);
+  if (m_observer != &observer)
+    return;
+
+  m_observer = nullptr;
+  m_wantPending = false;
+  // the observer is torn down next: calls into it still running finish first
+  m_observerCallsDone.wait(lock, [this] { return m_observerCalls == 0; });
+  CloseView(m_observedProfile);
+}
+
+// the client destroys the view later; a request for the profile waits for that
+void CWebClientManager::CloseView(const std::string& profile)
+{
+  const auto view = m_views.find(profile);
+  if (view == m_views.end() || !m_host)
+    return;
+
+  m_closing.insert(profile);
+  m_views.erase(view);
+  m_host->CloseView(profile);
+}
+
+bool CWebClientManager::GetShownView(ViewState& state) const
+{
+  std::unique_lock lock(m_lock);
+  if (!m_observer)
+    return false;
+
+  state = m_shown;
+  return true;
+}
+
+void CWebClientManager::LoadUrl(const std::string& profile, const std::string& url)
+{
+  std::unique_lock lock(m_lock);
+  if (m_host)
+    m_host->LoadUrl(profile, url);
+}
+
+void CWebClientManager::Navigate(const std::string& profile, WebNavigation action)
+{
+  std::unique_lock lock(m_lock);
+  if (m_host)
+    m_host->Navigate(profile, action);
+}
+
+void CWebClientManager::SetActive(const std::string& profile, bool active)
+{
+  std::unique_lock lock(m_lock);
+  if (m_host)
+    m_host->SetActive(profile, active);
+}
+
+void CWebClientManager::FrameMove()
+{
+  std::unique_lock lock(m_lock);
+  if (m_host)
+    m_host->FrameDone();
+}
+
+void CWebClientManager::OnResetDisplay()
+{
+  std::unique_lock lock(m_lock);
+  if (m_host)
+    m_host->SetOutputMode(OutputMode());
+}
+
+CWebClientManager::CObserverCall::CObserverCall(CWebClientManager& manager,
+                                                IWebViewObserver* observer)
+  : m_manager(manager),
+    m_observer(observer)
+{
+  if (m_observer)
+    ++m_manager.m_observerCalls;
+}
+
+CWebClientManager::CObserverCall::~CObserverCall()
+{
+  if (!m_observer)
+    return;
+
+  std::unique_lock lock(m_manager.m_lock);
+  if (--m_manager.m_observerCalls == 0)
+    m_manager.m_observerCallsDone.notifyAll();
+}
+
+CWebClientManager::CObserverCall CWebClientManager::ObserverOf(const std::string& profile)
+{
+  return CObserverCall(*this, m_observer && m_observedProfile == profile ? m_observer : nullptr);
+}
+
+CWebClientManager::CObserverCall CWebClientManager::ObserverLosingView(const std::string& profile)
+{
+  if (m_viewLost || !m_observer || m_observedProfile != profile)
+    return CObserverCall(*this, nullptr);
+
+  m_viewLost = true;
+  return CObserverCall(*this, m_observer);
+}
+
+// m_lock held
+CWebClientManager::CObserverCall CWebClientManager::ObserverOfFrames(const std::string& profile)
+{
+  const auto view = m_views.find(profile);
+  return view != m_views.end() && view->second ? ObserverOf(profile)
+                                               : CObserverCall(*this, nullptr);
+}
+
+void CWebClientManager::OnViewLost(const std::string& profile)
+{
+  std::unique_lock lock(m_lock);
+  const auto view = m_views.find(profile);
+  if (view != m_views.end())
+    view->second = false;
+}
+
+void CWebClientManager::OnViewUnmapped(const std::string& profile)
+{
+  std::unique_lock lock(m_lock);
+  CObserverCall observer = ObserverOfFrames(profile);
+  lock.unlock();
+  if (observer)
+    observer->OnWebViewUnmapped(profile);
+}
+
+void CWebClientManager::OnViewFrame(const std::string& profile, CVideoBuffer* frame)
+{
+  std::unique_lock lock(m_lock);
+  CObserverCall observer = ObserverOfFrames(profile);
+  lock.unlock();
+  if (observer)
+    observer->OnWebViewFrame(profile, frame);
+  else
+    frame->Release();
+}
+
+void CWebClientManager::OnEngineExited(bool started, const std::string& description)
+{
+  std::unique_lock lock(m_lock);
+  if (!started)
+    CLog::Log(LOGERROR, "CWebClientManager::{}: the web client could not be started", __FUNCTION__);
+  else
+    CLog::Log(LOGWARNING, "CWebClientManager::{}: the web client {}", __FUNCTION__, description);
+  const bool waiting =
+      m_observer && !m_viewLost && m_views.find(m_observedProfile) == m_views.end();
+  const bool starting = !started || m_state == State::STARTING;
+  m_views.clear();
+  m_closing.clear();
+
+  const std::string profile = m_observedProfile;
+  CObserverCall observer = ObserverLosingView(profile);
+  m_wantPending = false;
+  m_state = State::FAILED;
+  lock.unlock();
+
+  if (!observer)
+    return;
+
+  if (waiting)
+  {
+    const auto& localizeStrings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+    NotifyOpenError(profile, localizeStrings.Get(starting ? 40274 : 40275));
+    observer->OnWebViewUnavailable(profile, description);
+    return;
+  }
+  NotifyViewLost(profile);
+  observer->OnWebViewGone(profile);
+}
+
+void CWebClientManager::OnEngineReady()
+{
+  std::unique_lock lock(m_lock);
+  m_state = State::READY;
+  // a view the client created on its own before ready answers the request
+  const bool want = m_wantPending && m_views.find(m_observedProfile) == m_views.end();
+  m_wantPending = false;
+  if (want && m_host)
+    m_host->WantView(m_observedProfile, m_uplinks[m_observedProfile]);
+}
+
+std::string CWebClientManager::UplinkOf(const std::string& profile) const
+{
+  ADDON::AddonPtr addon;
+  if (!CServiceBroker::GetAddonMgr().GetAddon(profile, addon, ADDON::AddonType::WEBAPP,
+                                              ADDON::OnlyEnabled::CHOICE_YES))
+    return {};
+
+  return addon->GetSetting("uplinkaddress");
+}
+
+bool CWebClientManager::ConfigureViewFromAddon(const std::string& profile, std::string& failed)
+{
+  ADDON::AddonPtr addon;
+  const bool found = CServiceBroker::GetAddonMgr().GetAddon(
+      profile, addon, ADDON::AddonType::WEBAPP, ADDON::OnlyEnabled::CHOICE_YES);
+  const auto webapp = found ? std::dynamic_pointer_cast<ADDON::CAddon>(addon) : nullptr;
+  const ADDON::CAddonType* type = webapp ? webapp->Type(ADDON::AddonType::WEBAPP) : nullptr;
+  if (!type)
+  {
+    CLog::Log(LOGERROR, "CWebClientManager::{}: the web app {} is gone", __FUNCTION__, profile);
+    failed = "addon.xml";
+    return false;
+  }
+
+  const std::string identity = webapp->GetSetting("identity");
+  const std::string userAgent = identity == "custom"
+                                    ? webapp->GetSetting("useragent")
+                                    : KODI::WEB::WebAppElement(*type, "useragent", identity);
+  if (!userAgent.empty())
+    m_host->SetUserAgent(profile, userAgent);
+
+  for (const auto& [element, values] : type->GetValues())
+  {
+    if (element == "viewport")
+    {
+      m_host->SetViewport(profile, std::max(values.GetValue("viewport@width").asInteger(), 0),
+                          std::max(values.GetValue("viewport@height").asInteger(), 0));
+      continue;
+    }
+
+    const bool script = element == "userscript";
+    if (!script && (element != "contentfilter" || !values.GetValue("contentfilter@list").empty()))
+      continue;
+
+    const std::string file = values.GetValue(element).asString();
+    if (!SendProfileFile(profile, URIUtils::AddFileToFolder(webapp->Path(), file), script, failed))
+      return false;
+  }
+  return true;
+}
+
+// m_lock held
+bool CWebClientManager::ConfigureView(const std::string& profile, bool webApp, std::string& failed)
+{
+  if (webApp || IsWebApp(profile))
+    return ConfigureViewFromAddon(profile, failed);
+
+  const std::string root = PROFILE_ROOT + profile + "/";
+  if (!XFILE::CDirectory::Exists(root))
+    return true;
+
+  std::vector<uint8_t> userAgent;
+  if (XFILE::CFile().LoadFile(root + "user-agent", userAgent) > 0)
+  {
+    std::string value(userAgent.begin(), userAgent.end());
+    m_host->SetUserAgent(profile, StringUtils::Trim(value));
+  }
+  return SendProfileFiles(profile, root + "scripts/", ".js", true, failed) &&
+         SendProfileFiles(profile, root + "filters/", ".txt", false, failed);
+}
+
+bool CWebClientManager::SendProfileFiles(const std::string& profile,
+                                         const std::string& path,
+                                         const std::string& extension,
+                                         bool scripts,
+                                         std::string& failed)
+{
+  if (!XFILE::CDirectory::Exists(path))
+    return true;
+
+  CFileItemList items;
+  if (!XFILE::CDirectory::GetDirectory(path, items, extension, XFILE::DIR_FLAG_NO_FILE_DIRS))
+  {
+    CLog::Log(LOGERROR, "CWebClientManager::{}: cannot list {}", __FUNCTION__, path);
+    failed = path;
+    return false;
+  }
+
+  std::vector<std::string> files;
+  for (const auto& item : items)
+  {
+    if (!item->IsFolder())
+      files.push_back(item->GetPath());
+  }
+  std::sort(files.begin(), files.end());
+
+  for (const std::string& file : files)
+  {
+    if (!SendProfileFile(profile, file, scripts, failed))
+      return false;
+  }
+  return true;
+}
+
+bool CWebClientManager::SendProfileFile(const std::string& profile,
+                                        const std::string& file,
+                                        bool script,
+                                        std::string& failed)
+{
+  const std::string name = URIUtils::GetFileName(file);
+  if (script ? m_host->AddUserScript(profile, name, file)
+             : m_host->AddContentFilter(profile, name, file))
+    return true;
+
+  failed = name;
+  return false;
+}
+
+void CWebClientManager::OnViewCreated(const std::string& profile)
+{
+  std::unique_lock lock(m_lock);
+  if (!m_host)
+    return;
+
+  m_views[profile] = true;
+  CObserverCall observer = ObserverOf(profile);
+  // the player that asked for the view has stopped since
+  if (!observer)
+  {
+    CloseView(profile);
+    return;
+  }
+  m_wantPending = false;
+  std::string failed;
+  const bool configured = ConfigureView(profile, m_observedWebApp, failed);
+  lock.unlock();
+
+  if (configured)
+  {
+    observer->OnWebViewAvailable(profile);
+    return;
+  }
+
+  OnViewError(profile, WebViewError::CONFIG_FAILED, failed + " is missing or cannot be used");
+}
+
+void CWebClientManager::OnViewUnavailable(const std::string& profile, const std::string& message)
+{
+  std::unique_lock lock(m_lock);
+  CObserverCall observer = ObserverLosingView(profile);
+  lock.unlock();
+  if (!observer)
+    return;
+
+  const auto& localizeStrings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  NotifyOpenError(profile, StringUtils::Format(localizeStrings.Get(40276), message));
+  observer->OnWebViewUnavailable(profile, message);
+}
+
+void CWebClientManager::OnViewUrl(const std::string& profile, const std::string& url)
+{
+  std::unique_lock lock(m_lock);
+  CObserverCall observer = ObserverOf(profile);
+  if (observer)
+    m_shown.url = url;
+  lock.unlock();
+  if (observer)
+    observer->OnWebViewUrl(profile, url);
+}
+
+void CWebClientManager::OnViewTitle(const std::string& profile, const std::string& title)
+{
+  std::unique_lock lock(m_lock);
+  CObserverCall observer = ObserverOf(profile);
+  if (observer)
+    m_shown.title = title;
+  lock.unlock();
+  if (observer)
+    observer->OnWebViewTitle(profile, title);
+}
+
+void CWebClientManager::OnViewProgress(const std::string& profile, uint32_t percent)
+{
+  std::unique_lock lock(m_lock);
+  CObserverCall observer = ObserverOf(profile);
+  lock.unlock();
+  if (observer)
+    observer->OnWebViewProgress(profile, percent);
+}
+
+void CWebClientManager::OnViewNavigationState(const std::string& profile,
+                                              bool canGoBack,
+                                              bool canGoForward)
+{
+  std::unique_lock lock(m_lock);
+  CObserverCall observer = ObserverOf(profile);
+  if (observer)
+  {
+    m_shown.canGoBack = canGoBack;
+    m_shown.canGoForward = canGoForward;
+  }
+  lock.unlock();
+  if (observer)
+    observer->OnWebViewNavigationState(profile, canGoBack, canGoForward);
+}
+
+void CWebClientManager::OnViewError(const std::string& profile,
+                                    WebViewError code,
+                                    const std::string& message)
+{
+  if (code == WebViewError::CONFIG_FAILED)
+    NotifyOpenError(profile, message);
+
+  std::unique_lock lock(m_lock);
+  CObserverCall observer = ObserverOf(profile);
+  lock.unlock();
+  if (observer)
+    observer->OnWebViewError(profile, code, message);
+}
+
+void CWebClientManager::OnViewExit(const std::string& profile)
+{
+  std::unique_lock lock(m_lock);
+  CObserverCall observer = ObserverOf(profile);
+  lock.unlock();
+  if (observer)
+    observer->OnWebViewExit(profile);
+}
+
+void CWebClientManager::OnViewMediaState(const std::string& profile,
+                                         bool video,
+                                         bool audio,
+                                         bool paused)
+{
+  std::unique_lock lock(m_lock);
+  CObserverCall observer = ObserverOf(profile);
+  lock.unlock();
+  if (observer)
+    observer->OnWebViewMediaState(profile, video, audio, paused);
+}
+
+void CWebClientManager::OnViewDestroyed(const std::string& profile)
+{
+  std::unique_lock lock(m_lock);
+  m_views.erase(profile);
+  const bool closed = m_closing.erase(profile) > 0;
+  CObserverCall observer = closed ? ObserverOf(profile) : ObserverLosingView(profile);
+  if (closed && observer && m_host)
+    m_host->WantView(profile, m_uplinks[profile]);
+  lock.unlock();
+  if (!closed && observer)
+  {
+    NotifyViewLost(profile);
+    observer->OnWebViewGone(profile);
+  }
+}
