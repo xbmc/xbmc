@@ -21,12 +21,14 @@ namespace KODI
 namespace WEB
 {
 
+class CWebAudioServer;
 class CWebVideoBufferPool;
 
 /*!
  * \brief The web host of Linux: the web client is a process spawned under a
- * Wayland host and speaks kodi_web_v1, and its views are surfaces whose
- * dmabufs become DRM PRIME pictures.
+ * Wayland host and speaks kodi_web_v1, its views are surfaces whose dmabufs
+ * become DRM PRIME pictures, and its audio sinks connect to a socket Kodi
+ * serves.
  */
 class CWebHostWayland : public IWebHost, public WAYLANDHOST::IWaylandHostObserver
 {
@@ -103,6 +105,7 @@ private:
 
   IWebHostObserver* m_observer{nullptr};
   std::unique_ptr<WAYLANDHOST::CWaylandHost> m_host;
+  std::unique_ptr<CWebAudioServer> m_audio;
   const std::shared_ptr<CWebVideoBufferPool> m_pool;
   // host thread only
   std::map<std::string, WAYLANDHOST::CWaylandSurface*> m_views;
