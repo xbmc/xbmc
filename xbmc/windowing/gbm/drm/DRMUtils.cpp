@@ -217,6 +217,7 @@ bool CDRMUtils::FindGuiPlane(uint32_t format, uint64_t modifier)
         CLog::LogF(LOGWARNING, "gui plane moved, releasing live D2P video plane reservation");
       m_video_plane = nullptr;
       m_gui_plane = plane.get();
+      ReleaseTakenOverlayPlane();
       CLog::LogF(LOGINFO, "Using gui plane [{}x{}] id:{}, format:{}, modifier:{}, crtc id:{}",
                  res.iWidth, res.iHeight, m_gui_plane->GetId(), DRMHELPERS::FourCCToString(format),
                  DRMHELPERS::ModifierToString(modifier), m_crtc->GetId());
@@ -274,6 +275,7 @@ bool CDRMUtils::FindVideoPlane(uint32_t format, uint64_t modifier)
       m_crtc = crtc;
       m_gui_plane = nullptr;
       m_video_plane = plane.get();
+      ReleaseTakenOverlayPlane();
       CLog::LogF(LOGINFO, "Using video plane [{}x{}] id:{}, format:{}, modifier:{}, crtc id:{}",
                  res.iWidth, res.iHeight, m_video_plane->GetId(),
                  DRMHELPERS::FourCCToString(format), DRMHELPERS::ModifierToString(modifier),
@@ -301,6 +303,25 @@ bool CDRMUtils::StackPlanes(CDRMPlane* bottom, CDRMPlane* top)
 {
   PlaneLevels levels = m_plane_levels;
   return top->MoveOnTopOf(bottom, levels) && SetPlaneLevels(std::move(levels));
+}
+
+bool CDRMUtils::StackPlanes(CDRMPlane* bottom, CDRMPlane* middle, CDRMPlane* top)
+{
+  const std::optional<PlaneLevels> moved =
+      StackPlaneLevels(bottom->GetZpos(m_plane_levels), middle->GetZpos(m_plane_levels),
+                       top->GetZpos(m_plane_levels));
+  if (!moved)
+    return false;
+
+  PlaneLevels levels = *moved;
+  levels.insert(m_plane_levels.begin(), m_plane_levels.end());
+  return SetPlaneLevels(std::move(levels));
+}
+
+void CDRMUtils::ReleaseTakenOverlayPlane()
+{
+  if (m_overlay_plane == m_gui_plane || m_overlay_plane == m_video_plane)
+    m_overlay_plane = nullptr;
 }
 
 bool CDRMUtils::GuiPlaneBlends() const
@@ -388,6 +409,7 @@ bool CDRMUtils::FindVideoAndGuiPlane(uint32_t format,
 
     m_gui_plane = gui_plane;
     m_video_plane = video_plane;
+    ReleaseTakenOverlayPlane();
 
     CLog::LogF(LOGINFO,
                "Using gui plane [{}x{}] id:{}, video plane [{}x{}] id:{} on "
@@ -448,6 +470,32 @@ std::vector<std::pair<uint32_t, uint64_t>> CDRMUtils::GetVideoFormats()
   { return std::make_pair(!CDRMPlane::IsYUV(entry.first), entry.second != DRM_FORMAT_MOD_LINEAR); };
   std::ranges::stable_sort(formats, {}, order);
   return formats;
+}
+
+CDRMPlane* CDRMUtils::FindOverlayPlane(uint32_t format,
+                                       uint64_t modifier,
+                                       uint64_t width,
+                                       uint64_t height)
+{
+  if (!m_video_plane || !m_gui_plane)
+    return nullptr;
+
+  for (auto& plane : m_planes)
+  {
+    if (plane.get() == m_video_plane || plane.get() == m_gui_plane ||
+        !plane->Check(width, height, format, modifier, m_crtc, PLANE_TYPE_ANY) ||
+        !StackPlanes(m_video_plane, plane.get(), m_gui_plane))
+      continue;
+
+    plane->SetFormat(format);
+    plane->SetModifier(modifier);
+    CLog::LogF(LOGINFO,
+               "Using overlay plane [{}x{}] id:{} between video plane id:{} and gui plane id:{}",
+               width, height, plane->GetId(), m_video_plane->GetId(), m_gui_plane->GetId());
+    m_overlay_plane = plane.get();
+    return m_overlay_plane;
+  }
+  return nullptr;
 }
 
 void CDRMUtils::PrintDrmDeviceInfo(drmDevicePtr device)
@@ -842,6 +890,7 @@ void CDRMUtils::DestroyDrm()
   m_orig_crtc = nullptr;
   m_video_plane = nullptr;
   m_gui_plane = nullptr;
+  m_overlay_plane = nullptr;
   m_plane_levels.clear();
 }
 

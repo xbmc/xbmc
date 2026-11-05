@@ -48,11 +48,11 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
       flags |= DRM_MODE_ATOMIC_ALLOW_MODESET;
     }
 
+    const auto id = [](const CDRMPlane* plane) { return plane ? plane->GetId() : 0; };
+
     for (const auto& plane : m_planes)
     {
-      if (m_gui_plane != nullptr && m_gui_plane->GetId() == plane->GetId())
-        continue;
-      if (m_video_plane != nullptr && m_video_plane->GetId() == plane->GetId())
+      if (IsStackedPlane(plane->GetId(), id(m_gui_plane), id(m_video_plane), id(m_overlay_plane)))
         continue;
 
       uint64_t planeid = plane->GetPropertyValue("CRTC_ID").value_or(0);
