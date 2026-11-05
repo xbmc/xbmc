@@ -14,8 +14,26 @@
 #include "utils/log.h"
 
 #include <algorithm>
+#include <array>
 
 using namespace KODI::WINDOWING::GBM;
+
+namespace
+{
+
+constexpr std::array YuvFormats = {
+    DRM_FORMAT_YUYV,   DRM_FORMAT_YVYU,     DRM_FORMAT_UYVY,        DRM_FORMAT_VYUY,
+    DRM_FORMAT_AYUV,   DRM_FORMAT_XYUV8888, DRM_FORMAT_VUY888,      DRM_FORMAT_VUY101010,
+    DRM_FORMAT_Y210,   DRM_FORMAT_Y212,     DRM_FORMAT_Y216,        DRM_FORMAT_Y410,
+    DRM_FORMAT_Y412,   DRM_FORMAT_Y416,     DRM_FORMAT_YUV420_8BIT, DRM_FORMAT_YUV420_10BIT,
+    DRM_FORMAT_NV12,   DRM_FORMAT_NV21,     DRM_FORMAT_NV16,        DRM_FORMAT_NV61,
+    DRM_FORMAT_NV24,   DRM_FORMAT_NV42,     DRM_FORMAT_NV15,        DRM_FORMAT_NV20,
+    DRM_FORMAT_NV30,   DRM_FORMAT_P210,     DRM_FORMAT_P010,        DRM_FORMAT_P012,
+    DRM_FORMAT_P016,   DRM_FORMAT_P030,     DRM_FORMAT_Q410,        DRM_FORMAT_Q401,
+    DRM_FORMAT_YUV410, DRM_FORMAT_YVU410,   DRM_FORMAT_YUV411,      DRM_FORMAT_YVU411,
+    DRM_FORMAT_YUV420, DRM_FORMAT_YVU420,   DRM_FORMAT_YUV422,      DRM_FORMAT_YVU422,
+    DRM_FORMAT_YUV444, DRM_FORMAT_YVU444};
+}
 
 CDRMPlane::CDRMPlane(int fd, uint32_t plane) : CDRMObject(fd), m_plane(drmModeGetPlane(m_fd, plane))
 {
@@ -75,6 +93,11 @@ bool CDRMPlane::SupportsFormatAndModifier(uint32_t format, uint64_t modifier)
              DRMHELPERS::FourCCToString(format), DRMHELPERS::ModifierToString(modifier));
 
   return true;
+}
+
+bool CDRMPlane::IsYUV(uint32_t format)
+{
+  return std::ranges::find(YuvFormats, format) != YuvFormats.end();
 }
 
 void CDRMPlane::FindModifiers()

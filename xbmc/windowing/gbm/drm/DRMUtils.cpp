@@ -408,6 +408,48 @@ bool CDRMUtils::FindVideoAndGuiPlane(uint32_t format,
   return false;
 }
 
+std::vector<std::pair<uint32_t, uint64_t>> CDRMUtils::GetVideoFormats()
+{
+  std::vector<std::pair<uint32_t, uint64_t>> formats;
+  const auto add = [&formats](uint32_t format, uint64_t modifier)
+  {
+    if (std::ranges::find(formats, std::make_pair(format, modifier)) == formats.end())
+      formats.emplace_back(format, modifier);
+  };
+
+  const std::vector<PlanePair> pairs = GetPlanePairs();
+  std::vector<CDRMPlane*> planes;
+  for (auto& plane : m_planes)
+  {
+    if (std::ranges::find(pairs, plane.get(), &PlanePair::video) != pairs.end())
+      planes.emplace_back(plane.get());
+  }
+
+  // a plane without IN_FORMATS scans out each of its formats in the linear layout only
+  const auto modifiers = [](CDRMPlane* plane, uint32_t format)
+  {
+    if (!plane->SupportsProperty("IN_FORMATS"))
+      return std::vector<uint64_t>{DRM_FORMAT_MOD_LINEAR};
+    return plane->GetModifiersForFormat(format);
+  };
+
+  for (auto* plane : planes)
+  {
+    for (uint32_t format : plane->GetFormats())
+    {
+      for (uint64_t modifier : modifiers(plane, format))
+        add(format, modifier);
+    }
+  }
+
+  // YUV before RGB and the linear layout first within each, so that a client
+  // taking only so many entries still gets every YUV layout a plane shows
+  const auto order = [](const std::pair<uint32_t, uint64_t>& entry)
+  { return std::make_pair(!CDRMPlane::IsYUV(entry.first), entry.second != DRM_FORMAT_MOD_LINEAR); };
+  std::ranges::stable_sort(formats, {}, order);
+  return formats;
+}
+
 void CDRMUtils::PrintDrmDeviceInfo(drmDevicePtr device)
 {
   std::string message;

@@ -80,6 +80,8 @@ public:
   // FindGuiPlane never releases a D2P video plane reservation; a caller that
   // means "video is over" states it here before revalidating the gui plane.
   void ReleaseVideoPlane() { m_video_plane = nullptr; }
+  //! \brief The formats and modifiers of the planes FindVideoAndGuiPlane() can take for video
+  std::vector<std::pair<uint32_t, uint64_t>> GetVideoFormats();
   bool HasQuirk(int quirk) const { return m_drm_quirks & quirk; }
 
   std::vector<std::string> GetConnectedConnectorNames();
