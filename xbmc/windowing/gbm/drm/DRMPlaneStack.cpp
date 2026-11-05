@@ -8,6 +8,8 @@
 
 #include "DRMPlaneStack.h"
 
+#include <algorithm>
+
 using namespace KODI::WINDOWING::GBM;
 
 namespace
@@ -52,4 +54,21 @@ std::optional<PlaneLevels> KODI::WINDOWING::GBM::StackPlaneLevels(const PlaneZpo
   }
 
   return {};
+}
+
+std::optional<PlaneLevels> KODI::WINDOWING::GBM::StackPlaneLevels(const PlaneZpos& bottom,
+                                                                  const PlaneZpos& middle,
+                                                                  const PlaneZpos& top)
+{
+  const uint64_t low = bottom.immutable ? bottom.level : bottom.min;
+  const uint64_t high = top.immutable ? top.level : top.max;
+  const uint64_t mid = middle.immutable ? middle.level : std::max(middle.min, low + 1);
+  if (mid <= low || mid >= high || (!middle.immutable && mid > middle.max))
+    return {};
+
+  PlaneLevels levels;
+  MovePlane(levels, bottom, low);
+  MovePlane(levels, middle, mid);
+  MovePlane(levels, top, high);
+  return levels;
 }

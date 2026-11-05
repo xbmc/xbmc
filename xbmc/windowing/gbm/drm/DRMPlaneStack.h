@@ -42,6 +42,25 @@ using PlaneLevels = std::map<uint32_t, uint64_t>;
  */
 std::optional<PlaneLevels> StackPlaneLevels(const PlaneZpos& bottom, const PlaneZpos& top);
 
+/*!
+ * \brief The levels that stack three planes: the lowest, a middle and the highest
+ *        level of their ranges, around any plane whose level is fixed
+ * \return the levels to set, none for a plane that keeps its level, or nullopt
+ *         when the planes cannot be stacked that way
+ */
+std::optional<PlaneLevels> StackPlaneLevels(const PlaneZpos& bottom,
+                                            const PlaneZpos& middle,
+                                            const PlaneZpos& top);
+
+/*!
+ * \brief Whether a plane is one of the planes with a role, each given by its
+ *        id or 0 for none
+ */
+constexpr bool IsStackedPlane(uint32_t plane, uint32_t gui, uint32_t video, uint32_t overlay)
+{
+  return plane != 0 && (plane == gui || plane == video || plane == overlay);
+}
+
 } // namespace GBM
 } // namespace WINDOWING
 } // namespace KODI
