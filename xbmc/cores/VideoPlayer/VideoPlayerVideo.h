@@ -93,7 +93,7 @@ protected:
   void OnExit() override;
   void Process() override;
 
-  bool ProcessDecoderOutput(double &frametime, double &pts);
+  bool ProcessDecoderOutput(double& frametime, double& pts, bool recover = true);
   void UpdatePlayerInfo();
   void SendMessageBack(const std::shared_ptr<CDVDMsg>& pMsg, int priority = 0);
   MsgQueueReturnCode GetMessage(std::shared_ptr<CDVDMsg>& pMsg,

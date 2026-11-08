@@ -25,6 +25,9 @@ extern "C"
 //! \brief Decode keyframes only, without the loop filter: for a picture's metadata.
 #define CODEC_KEYFRAMES_ONLY 0x08
 
+//! \brief Leave out the platform specific video decoders.
+#define CODEC_SKIP_HW_CODECS 0x10
+
 class CDemuxStream;
 struct DemuxCryptoSession;
 
