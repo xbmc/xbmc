@@ -22,11 +22,20 @@
             </xs:simpleContent>
           </xs:complexType>
         </xs:element>
-        <xs:element name="userscript" type="xs:string"/>
+        <xs:element name="userscript">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="xs:string">
+                <xs:attribute name="addon" type="xs:string"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
         <xs:element name="contentfilter">
           <xs:complexType>
             <xs:simpleContent>
               <xs:extension base="xs:string">
+                <xs:attribute name="addon" type="xs:string"/>
                 <xs:attribute name="list" type="xs:string"/>
               </xs:extension>
             </xs:simpleContent>
