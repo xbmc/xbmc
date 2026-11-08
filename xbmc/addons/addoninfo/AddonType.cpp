@@ -20,6 +20,7 @@ namespace
 constexpr CSet dependencyTypes{
     AddonType::SCRIPT_LIBRARY,
     AddonType::SCRIPT_MODULE,
+    AddonType::WEBAPP_MODULE,
 };
 }
 
