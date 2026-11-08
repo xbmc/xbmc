@@ -10,6 +10,7 @@
 #include "music/Artist.h"
 #include "music/tags/MusicInfoTag.h"
 #include "utils/XBMCTinyXML.h"
+#include "utils/XBMCTinyXML2.h"
 #include "utils/XMLUtils.h"
 
 #include <string>
@@ -20,30 +21,41 @@
 
 namespace
 {
+// Loading still uses TinyXML1
+template<typename T>
+bool LoadSaved(T& details, const tinyxml2::XMLElement* saved)
+{
+  CXBMCTinyXML doc;
+  doc.Parse(XMLUtils::NodeStringSerialization(saved, XMLUtils::SerializationFormat::COMPACT));
+  return details.Load(doc.RootElement());
+}
+
 template<typename T>
 void CheckNfoVersion(T& details, const char* root)
 {
-  CXBMCTinyXML saved;
+  CXBMCTinyXML2 saved;
   ASSERT_TRUE(details.Save(&saved, root, "/music/"));
   ASSERT_NE(nullptr, saved.RootElement());
   EXPECT_STREQ(root, saved.RootElement()->Value());
   EXPECT_STREQ("0", saved.RootElement()->Attribute("version"));
   int version = -1;
-  EXPECT_EQ(TIXML_SUCCESS, saved.RootElement()->QueryIntAttribute("version", &version));
+  EXPECT_EQ(tinyxml2::XML_SUCCESS, saved.RootElement()->QueryIntAttribute("version", &version));
   EXPECT_EQ(0, version);
 
   T reloaded;
-  ASSERT_TRUE(reloaded.Load(saved.RootElement()));
-  TiXmlElement container("musicdb");
-  ASSERT_TRUE(reloaded.Save(&container, root, "/music/"));
-  EXPECT_EQ(nullptr, container.Attribute("version"));
+  ASSERT_TRUE(LoadSaved(reloaded, saved.RootElement()));
+  CXBMCTinyXML2 containerDoc;
+  tinyxml2::XMLElement* container = containerDoc.NewElement("musicdb");
+  containerDoc.InsertEndChild(container);
+  ASSERT_TRUE(reloaded.Save(container, root, "/music/"));
+  EXPECT_EQ(nullptr, container->Attribute("version"));
   EXPECT_TRUE(
-      XMLUtils::AreNodesSerializationsEqual(saved.RootElement(), container.FirstChildElement()));
+      XMLUtils::AreNodesSerializationsEqual(saved.RootElement(), container->FirstChildElement()));
 
-  saved.RootElement()->RemoveAttribute("version");
+  saved.RootElement()->DeleteAttribute("version");
   T unversioned;
-  ASSERT_TRUE(unversioned.Load(saved.RootElement()));
-  CXBMCTinyXML unrelated;
+  ASSERT_TRUE(LoadSaved(unversioned, saved.RootElement()));
+  CXBMCTinyXML2 unrelated;
   ASSERT_TRUE(unversioned.Save(&unrelated, "details", "/music/"));
   EXPECT_EQ(nullptr, unrelated.RootElement()->Attribute("version"));
   unrelated.RootElement()->SetValue(root);
@@ -66,7 +78,7 @@ TEST(TestMusicInfoTag, ArtistNfoVersionZero)
   EXPECT_EQ("Test album", artist.discography.front().strAlbum);
   CheckNfoVersion(artist, "artist");
 
-  CXBMCTinyXML saved;
+  CXBMCTinyXML2 saved;
   ASSERT_TRUE(artist.Save(&saved, "artist", ""));
   ASSERT_NE(nullptr, saved.RootElement()->FirstChildElement("album"));
   EXPECT_EQ(nullptr, saved.RootElement()->FirstChildElement("album")->Attribute("version"));
@@ -91,13 +103,13 @@ namespace
 {
 std::string Normalized(std::string_view xml)
 {
-  CXBMCTinyXML doc;
-  doc.Parse(std::string{xml});
+  CXBMCTinyXML2 doc;
+  doc.Parse(xml);
   return XMLUtils::NodeStringSerialization(doc.RootElement(),
                                            XMLUtils::SerializationFormat::COMPACT);
 }
 
-std::string Saved(CXBMCTinyXML& doc)
+std::string Saved(CXBMCTinyXML2& doc)
 {
   return XMLUtils::NodeStringSerialization(doc.RootElement(),
                                            XMLUtils::SerializationFormat::COMPACT);
@@ -132,7 +144,7 @@ TEST(TestMusicInfoTag, SaveAlbumPopulated)
   album.artistCredits = {CArtistCredit("Artist 1", "artist1-mbid"),
                          CArtistCredit("Artist 2", "artist2-mbid")};
 
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   ASSERT_TRUE(album.Save(&doc, "album", "/music/album/"));
   EXPECT_EQ(Normalized(R"(<album version="0">
   <title>Tom &amp; Jerry's "Café"</title>
@@ -197,7 +209,7 @@ TEST(TestMusicInfoTag, SaveArtistPopulated)
   artist.discography = {{"Album 1", "2001", "group1-mbid"}, {"Album 2", "2002", "group2-mbid"}};
   artist.videolinks = {{"Song", "track-mbid", "http://video/", "http://thumb/"}};
 
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   ASSERT_TRUE(artist.Save(&doc, "artist", "/music/artist/"));
   EXPECT_EQ(Normalized(R"(<artist version="0">
   <name>Tom &amp; Jerry's "Band"</name>

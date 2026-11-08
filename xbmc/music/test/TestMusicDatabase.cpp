@@ -11,7 +11,7 @@
 #include "filesystem/SpecialProtocol.h"
 #include "music/MusicDatabase.h"
 #include "settings/AdvancedSettings.h"
-#include "utils/XBMCTinyXML.h"
+#include "utils/XBMCTinyXML2.h"
 #include "utils/XMLUtils.h"
 
 #include <gtest/gtest.h>
@@ -102,8 +102,9 @@ TEST_F(TestMusicDatabase, ExportSongHistory)
       "10, 8), "
       "(2, 1, 1, 'Artist', 'Not played', 4, 'unplayed.mp3', '', 0, NULL, 0, 0, 0)"));
 
-  CXBMCTinyXML doc;
-  TiXmlElement* root = static_cast<TiXmlElement*>(doc.InsertEndChild(TiXmlElement("musicdb")));
+  CXBMCTinyXML2 doc;
+  tinyxml2::XMLElement* root = doc.NewElement("musicdb");
+  doc.InsertEndChild(root);
   ASSERT_TRUE(m_db.ExportSongHistory(root));
   EXPECT_EQ(
       "<musicdb><song><idsong>1</idsong><artistdesc>Artist</artistdesc>"

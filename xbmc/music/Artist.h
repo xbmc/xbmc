@@ -18,9 +18,13 @@
 #include <vector>
 
 class TiXmlElement;
-class TiXmlNode;
 class CAlbum;
 class CMusicDatabase;
+
+namespace tinyxml2
+{
+class XMLNode;
+} // namespace tinyxml2
 
 class CDiscoAlbum
 {
@@ -96,7 +100,7 @@ public:
    \sa CVideoInfoTag::Load
    */
   bool Load(const TiXmlElement *element, bool append = false, bool prioritise = false);
-  bool Save(TiXmlNode *node, const std::string &tag, const std::string& strPath);
+  bool Save(tinyxml2::XMLNode* node, const std::string& tag, const std::string& strPath);
 
   void SetDateAdded(const std::string& strDateAdded);
   void SetDateUpdated(const std::string& strDateUpdated);

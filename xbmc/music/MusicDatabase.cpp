@@ -69,6 +69,7 @@
 #include "utils/Random.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
+#include "utils/XBMCTinyXML2.h"
 #include "utils/XMLUtils.h"
 #include "utils/log.h"
 
@@ -11967,16 +11968,15 @@ void CMusicDatabase::ExportToXML(const CLibExportSettings& settings,
       return;
 
     // Create our xml document
-    CXBMCTinyXML xmlDoc;
-    TiXmlDeclaration decl("1.0", "UTF-8", "yes");
-    xmlDoc.InsertEndChild(decl);
-    TiXmlNode* pMain = nullptr;
+    constexpr const char* declaration{R"(xml version="1.0" encoding="UTF-8" standalone="yes")"};
+    CXBMCTinyXML2 xmlDoc;
+    xmlDoc.InsertEndChild(xmlDoc.NewDeclaration(declaration));
+    tinyxml2::XMLNode* pMain = nullptr;
     if ((settings.IsToLibFolders() || settings.IsSeparateFiles()) && !artistfoldersonly)
       pMain = &xmlDoc;
     else if (settings.IsSingleFile())
     {
-      TiXmlElement xmlMainElement("musicdb");
-      pMain = xmlDoc.InsertEndChild(xmlMainElement);
+      pMain = xmlDoc.InsertEndChild(xmlDoc.NewElement("musicdb"));
     }
 
     if (settings.IsItemExported(ELIBEXPORT_ALBUMS) && !artistfoldersonly)
@@ -12109,7 +12109,7 @@ void CMusicDatabase::ExportToXML(const CLibExportSettings& settings,
               }
             }
             xmlDoc.Clear();
-            xmlDoc.InsertEndChild(decl); // TiXmlDeclaration ("1.0", "UTF-8", "yes")
+            xmlDoc.InsertEndChild(xmlDoc.NewDeclaration(declaration));
           }
         }
 
@@ -12192,9 +12192,9 @@ void CMusicDatabase::ExportToXML(const CLibExportSettings& settings,
 
           if (GetArtForItem(artist.idArtist, MEDIA::TYPE::ARTIST, artwork))
           { // append to the XML
-            TiXmlElement additionalNode("art");
+            tinyxml2::XMLElement* additionalNode = xmlDoc.NewElement("art");
             for (const auto& [type, url] : artwork)
-              XMLUtils::SetString(&additionalNode, type.c_str(), url);
+              XMLUtils::SetString(additionalNode, type.c_str(), url);
             pMain->LastChild()->InsertEndChild(additionalNode);
           }
         }
@@ -12250,7 +12250,7 @@ void CMusicDatabase::ExportToXML(const CLibExportSettings& settings,
                 }
               }
               xmlDoc.Clear();
-              xmlDoc.InsertEndChild(decl); // TiXmlDeclaration ("1.0", "UTF-8", "yes")
+              xmlDoc.InsertEndChild(xmlDoc.NewDeclaration(declaration));
             }
           }
         }
@@ -12297,7 +12297,7 @@ void CMusicDatabase::ExportToXML(const CLibExportSettings& settings,
             CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(15011), iFailCount)});
 }
 
-bool CMusicDatabase::ExportSongHistory(TiXmlNode* pNode, CGUIDialogProgress* progressDialog)
+bool CMusicDatabase::ExportSongHistory(tinyxml2::XMLNode* pNode, CGUIDialogProgress* progressDialog)
 {
   try
   {
@@ -12317,8 +12317,7 @@ bool CMusicDatabase::ExportSongHistory(TiXmlNode* pNode, CGUIDialogProgress* pro
     int current = 0;
     while (!m_pDS->eof())
     {
-      TiXmlElement songElement("song");
-      TiXmlNode* song = pNode->InsertEndChild(songElement);
+      tinyxml2::XMLNode* song = pNode->InsertEndChild(pNode->GetDocument()->NewElement("song"));
 
       XMLUtils::SetInt(song, "idsong", m_pDS->fv("idSong").get_asInt());
       XMLUtils::SetString(song, "artistdesc", m_pDS->fv("strArtistDisp").get_asString());
