@@ -250,6 +250,7 @@ public:
   // configuration of a view before it loads its first page
   virtual void SetUserAgent(const std::string& profile, const std::string& userAgent) = 0;
   virtual void SetViewport(const std::string& profile, uint32_t width, uint32_t height) = 0;
+  virtual void SetSoftwareVideoDecoding(const std::string& profile, bool allowed) = 0;
 
   /*!
    * \brief Give a view a script or filter; false if the file could not be

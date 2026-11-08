@@ -49,6 +49,7 @@ public:
   void CloseView(const std::string& profile) override;
   void SetUserAgent(const std::string& profile, const std::string& userAgent) override;
   void SetViewport(const std::string& profile, uint32_t width, uint32_t height) override;
+  void SetSoftwareVideoDecoding(const std::string& profile, bool allowed) override;
   bool AddUserScript(const std::string& profile,
                      const std::string& name,
                      const std::string& path) override;
