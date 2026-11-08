@@ -124,6 +124,14 @@ bool IsWebApp(const std::string& profile)
                                                 ADDON::OnlyEnabled::CHOICE_YES);
 }
 
+bool WebAppSettingsLoad(const std::string& profile)
+{
+  ADDON::AddonPtr addon;
+  return !CServiceBroker::GetAddonMgr().GetAddon(profile, addon, ADDON::AddonType::WEBAPP,
+                                                 ADDON::OnlyEnabled::CHOICE_YES) ||
+         addon->HasSettings();
+}
+
 const ADDON::CAddonType* WebAppType(const std::shared_ptr<ADDON::CAddon>& webapp)
 {
   return webapp ? webapp->Type(ADDON::AddonType::WEBAPP) : nullptr;
@@ -459,7 +467,17 @@ bool CWebClientManager::RequestView(const std::string& profile, IWebViewObserver
   }
   lock.unlock();
 
+  // looked up before the checks, which pass for a profile that is no web app
   const bool webApp = IsWebApp(profile);
+
+  // a web app opened without its settings would ignore the uplink it is meant to use
+  if (!WebAppSettingsLoad(profile))
+  {
+    const auto& localizeStrings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+    NotifyOpenError(profile, localizeStrings.Get(40258));
+    return false;
+  }
+
   const std::string uplink = UplinkOf(profile);
 
   lock.lock();
