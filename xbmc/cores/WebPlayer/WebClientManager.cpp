@@ -563,6 +563,7 @@ bool CWebClientManager::RequestView(const std::string& profile, IWebViewObserver
   if (view != m_views.end() && view->second && m_uplinks[profile] == uplink)
   {
     lock.unlock();
+    SendSoftwareVideoDecoding(profile);
     observer.OnWebViewAvailable(profile);
     return true;
   }
@@ -821,6 +822,16 @@ std::string CWebClientManager::UplinkOf(const std::string& profile) const
   return addon->GetSetting("uplinkaddress");
 }
 
+void CWebClientManager::SendSoftwareVideoDecoding(const std::string& profile)
+{
+  ADDON::AddonPtr addon;
+  bool allowed = false;
+  if (CServiceBroker::GetAddonMgr().GetAddon(profile, addon, ADDON::AddonType::WEBAPP,
+                                             ADDON::OnlyEnabled::CHOICE_YES) &&
+      addon->GetSettingBool("softwarevideodecoding", allowed))
+    m_host->SetSoftwareVideoDecoding(profile, allowed);
+}
+
 bool CWebClientManager::ConfigureViewFromAddon(const std::string& profile, std::string& failed)
 {
   ADDON::AddonPtr addon;
@@ -841,6 +852,8 @@ bool CWebClientManager::ConfigureViewFromAddon(const std::string& profile, std::
                                     : KODI::WEB::WebAppElement(*type, "useragent", identity);
   if (!userAgent.empty())
     m_host->SetUserAgent(profile, userAgent);
+
+  SendSoftwareVideoDecoding(profile);
 
   std::vector<WebAppFile> files;
   if (!WebAppFilesOf(*m_host, addon, *type, files, failed))

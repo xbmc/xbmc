@@ -55,6 +55,7 @@ public:
   void CloseView(const std::string&) override {}
   void SetUserAgent(const std::string&, const std::string&) override {}
   void SetViewport(const std::string&, uint32_t, uint32_t) override {}
+  void SetSoftwareVideoDecoding(const std::string&, bool) override {}
   bool AddUserScript(const std::string&, const std::string& name, const std::string&) override
   {
     scripts.push_back(name);

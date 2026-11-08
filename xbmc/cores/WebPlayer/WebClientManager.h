@@ -247,6 +247,7 @@ private:
   bool ConfigureView(const std::string& profile, bool webApp, std::string& failed);
   bool ConfigureViewFromAddon(const std::string& profile, std::string& failed);
   std::string UplinkOf(const std::string& profile) const;
+  void SendSoftwareVideoDecoding(const std::string& profile);
   bool SendProfileFiles(const std::string& profile,
                         const std::string& path,
                         const std::string& extension,

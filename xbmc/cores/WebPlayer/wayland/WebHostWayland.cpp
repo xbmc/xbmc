@@ -412,6 +412,11 @@ void CWebHostWayland::SetViewport(const std::string& profile, uint32_t width, ui
   m_host->WebViewSetViewport(profile, width, height);
 }
 
+void CWebHostWayland::SetSoftwareVideoDecoding(const std::string& profile, bool allowed)
+{
+  m_host->WebViewSetSoftwareVideoDecoding(profile, allowed);
+}
+
 bool CWebHostWayland::AddUserScript(const std::string& profile,
                                     const std::string& name,
                                     const std::string& path)
