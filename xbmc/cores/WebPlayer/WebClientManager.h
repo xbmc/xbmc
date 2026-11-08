@@ -258,6 +258,7 @@ private:
                         std::string& failed);
   bool SendProfileFile(const std::string& profile,
                        const std::string& file,
+                       const std::string& name,
                        bool script,
                        std::string& failed);
   CObserverCall ObserverOf(const std::string& profile);
