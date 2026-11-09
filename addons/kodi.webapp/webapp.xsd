@@ -47,6 +47,12 @@
             <xs:attribute name="height" type="xs:nonNegativeInteger" use="required"/>
           </xs:complexType>
         </xs:element>
+        <xs:element name="redbutton">
+          <xs:complexType>
+            <xs:attribute name="on" type="xs:string"/>
+            <xs:attribute name="off" type="xs:string"/>
+          </xs:complexType>
+        </xs:element>
       </xs:choice>
       <xs:attribute name="point" type="simpleIdentifier" use="required"/>
       <xs:attribute name="starturl" type="xs:anyURI"/>
