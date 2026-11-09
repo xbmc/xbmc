@@ -35,6 +35,9 @@ constexpr const char* PROPERTY_PROFILE = "web.profile";
 //! \brief The profile of plain browsing
 constexpr const char* DEFAULT_PROFILE = "default";
 
+//! \brief The add-on that installs the Widevine CDM for a web app importing it
+constexpr const char* INPUTSTREAMHELPER = "script.module.inputstreamhelper";
+
 //! \brief \p url as the log shows it: without credentials, query, fragment and inline data
 inline std::string UrlForLog(const std::string& url)
 {

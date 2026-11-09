@@ -94,6 +94,20 @@ std::string CdmDirectory()
   return path.empty() ? path : CSpecialProtocol::TranslatePath(path);
 }
 
+// the directory if it holds a CDM the client loads, the names it looks for
+std::string CdmIn(const std::string& directory)
+{
+  if (directory.empty())
+    return {};
+
+  for (const char* name : {"libwidevinecdm-vendor.so", "libwidevinecdm.so"})
+  {
+    if (XFILE::CFile::Exists(URIUtils::AddFileToFolder(directory, name)))
+      return directory;
+  }
+  return {};
+}
+
 std::string WebAppName(const std::string& profile)
 {
   ADDON::AddonPtr addon;
@@ -482,14 +496,14 @@ void CWebClientManager::OnSettingChanged(const std::shared_ptr<const CSetting>& 
     m_restartWhenIdle = true;
     return;
   }
-  RestartClientForVideo();
+  RestartClient("the video setting");
 }
 
 // m_lock held
-void CWebClientManager::RestartClientForVideo()
+void CWebClientManager::RestartClient(std::string_view reason)
 {
-  CLog::Log(LOGINFO, "CWebClientManager::{}: restarting the web client for the video setting",
-            __FUNCTION__);
+  CLog::Log(LOGINFO, "CWebClientManager::{}: restarting the web client for {}", __FUNCTION__,
+            reason);
   m_restartWhenIdle = false;
   m_restarting = true;
   m_host->StopEngine();
@@ -501,7 +515,9 @@ void CWebClientManager::Spawn()
   const std::string command = settings->GetString(CSettings::SETTING_WEB_CLIENTCOMMAND);
   CLog::Log(LOGINFO, "CWebClientManager::{}: starting {}", __FUNCTION__, command);
   m_state = State::STARTING;
-  m_host->StartEngine(CdmDirectory());
+  const std::string cdm = CdmDirectory();
+  m_clientCdm = CdmIn(cdm);
+  m_host->StartEngine(cdm);
 }
 
 CWebClientManager::State CWebClientManager::GetState() const
@@ -616,7 +632,7 @@ bool CWebClientManager::RestartIfDue()
   if (m_state != State::READY || m_observer || !m_restartWhenIdle || !m_host->EngineOutdated())
     return false;
 
-  RestartClientForVideo();
+  RestartClient("the video setting");
   return true;
 }
 
@@ -820,6 +836,36 @@ std::string CWebClientManager::UplinkOf(const std::string& profile) const
     return {};
 
   return addon->GetSetting("uplinkaddress");
+}
+
+bool CWebClientManager::WantsCdm(const std::string& profile) const
+{
+  ADDON::AddonPtr webapp;
+  if (!CServiceBroker::GetAddonMgr().GetAddon(profile, webapp, ADDON::AddonType::WEBAPP,
+                                              ADDON::OnlyEnabled::CHOICE_YES))
+    return false;
+
+  const auto& dependencies = webapp->GetDependencies();
+  if (std::none_of(dependencies.begin(), dependencies.end(),
+                   [](const auto& dependency) { return dependency.id == INPUTSTREAMHELPER; }))
+    return false;
+
+  ADDON::AddonPtr helper;
+  if (!CServiceBroker::GetAddonMgr().GetAddon(INPUTSTREAMHELPER, helper,
+                                              ADDON::OnlyEnabled::CHOICE_YES))
+    return false;
+
+  return CdmIn(CdmDirectory()).empty();
+}
+
+void CWebClientManager::UseCdm()
+{
+  std::unique_lock lock(m_lock);
+  if (!m_host || m_restarting || (m_state != State::READY && m_state != State::STARTING))
+    return;
+
+  if (CdmIn(CdmDirectory()) != m_clientCdm)
+    RestartClient("the Widevine CDM");
 }
 
 void CWebClientManager::SendSoftwareVideoDecoding(const std::string& profile)
