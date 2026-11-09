@@ -7,6 +7,7 @@
  */
 
 #include "ServiceBroker.h"
+#include "addons/AddonManager.h"
 #include "cores/WebPlayer/IWebHost.h"
 #include "cores/WebPlayer/WebClientManager.h"
 #include "dialogs/GUIDialogKaiToast.h"
@@ -36,6 +37,7 @@ namespace
 
 constexpr const char* PROFILE = "manager-test";
 constexpr const char* URL = "https://example.invalid/app";
+constexpr const char* CDM_ADDON = "special://home/addons/inputstream.adaptive/";
 
 class CFakeHost : public IWebHost
 {
@@ -47,8 +49,12 @@ public:
     return capability == WebCapability::VIEW_FRAMES && showsFrames;
   }
   bool IsValidName(const std::string&) const override { return true; }
-  void StartEngine(const std::string&) override { ++startEngine; }
-  void StopEngine() override {}
+  void StartEngine(const std::string& cdm) override
+  {
+    ++startEngine;
+    startEngineCdm.push_back(cdm);
+  }
+  void StopEngine() override { ++stopEngine; }
   bool EngineOutdated() const override { return outdated; }
   void WantView(const std::string& profile, const std::string&) override
   {
@@ -98,6 +104,8 @@ public:
   bool opensScripts{true};
   bool opensFilters{true};
   int startEngine{0};
+  int stopEngine{0};
+  std::vector<std::string> startEngineCdm;
   std::vector<std::string> scripts;
   std::vector<std::string> filters;
   std::vector<std::string> wanted;
@@ -186,6 +194,12 @@ protected:
     m_manager.Stop();
     chmod((m_root + "filters").c_str(), S_IRWXU);
     std::filesystem::remove_all(m_root);
+    const std::string addon = CSpecialProtocol::TranslatePath(CDM_ADDON);
+    if (std::filesystem::exists(addon))
+    {
+      std::filesystem::remove_all(addon);
+      CServiceBroker::GetAddonMgr().FindAddons();
+    }
     ToastQueue::TakeNotifications();
     CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Clear();
   }
@@ -210,7 +224,47 @@ protected:
     EXPECT_EQ(notifications.front().description, m_player.errorMessage);
   }
 
+  void InstallCdm()
+  {
+    m_cdmDir = m_root + "cdm/";
+    std::filesystem::create_directories(m_cdmDir);
+    std::ofstream(m_cdmDir + "libwidevinecdm.so") << "the widevine CDM";
+
+    const std::string addon = CSpecialProtocol::TranslatePath(CDM_ADDON);
+    std::filesystem::remove_all(addon);
+    std::filesystem::create_directories(addon + "resources");
+    std::ofstream(addon + "addon.xml") << R"(<addon id="inputstream.adaptive" name="Adaptive"
+      version="21.0.0" provider-name="test">
+  <extension point="kodi.inputstream" library="libinputstream.adaptive.so"/>
+  <extension point="kodi.addon.metadata">
+    <platform>all</platform>
+  </extension>
+</addon>)";
+    std::ofstream(addon + "resources/settings.xml") << R"(<settings version="1">
+  <section id="adaptive">
+    <category id="adaptive">
+      <group id="1">
+        <setting id="DECRYPTERPATH" type="string">
+          <default></default>
+          <control type="edit" format="string"/>
+        </setting>
+      </group>
+    </category>
+  </section>
+</settings>)";
+    const std::string profile =
+        CSpecialProtocol::TranslatePath("special://profile/addon_data/inputstream.adaptive/");
+    std::filesystem::create_directories(profile);
+    std::ofstream(profile + "settings.xml")
+        << "<settings version=\"1\">\n"
+        << "  <setting id=\"DECRYPTERPATH\">" << m_cdmDir << "</setting>\n"
+        << "</settings>\n";
+
+    CServiceBroker::GetAddonMgr().FindAddons();
+  }
+
   std::string m_root;
+  std::string m_cdmDir;
   CWebClientManager m_manager;
   CFakeHost* m_host{nullptr};
   CFakePlayer m_player{m_manager};
@@ -490,4 +544,27 @@ TEST_F(TestWebClientManager, AViewTheEngineRefusesIsToldOnce)
   EXPECT_EQ(m_host->startEngine, 1);
   EXPECT_EQ(m_manager.GetState(), CWebClientManager::State::FAILED);
   EXPECT_TRUE(ToastQueue::TakeNotifications().empty());
+}
+
+TEST_F(TestWebClientManager, AReplacedCdmLibraryRestartsTheClient)
+{
+  InstallCdm();
+
+  OpenView();
+  EXPECT_EQ(m_host->startEngine, 1);
+  EXPECT_EQ(m_host->startEngineCdm, std::vector<std::string>{m_cdmDir});
+
+  std::ofstream(m_cdmDir + "libwidevinecdm.so") << "an updated widevine CDM";
+
+  m_manager.UseCdm();
+
+  EXPECT_EQ(m_host->stopEngine, 1);
+
+  m_manager.OnEngineExited(true, "exited with status 1");
+  ASSERT_TRUE(m_manager.RequestView(PROFILE, m_player));
+  EXPECT_EQ(m_host->startEngine, 2);
+
+  m_manager.OnEngineReady();
+  m_manager.OnViewCreated(PROFILE);
+  EXPECT_EQ(m_player.available, 2);
 }

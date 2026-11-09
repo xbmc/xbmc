@@ -150,6 +150,7 @@ private:
   bool DisplayAsleep() const;
   void StopFromClient(bool error = false);
   void EndFilterListWait();
+  void CheckCdm();
   bool AwaitFilterLists();
 
   std::unique_ptr<CProcessInfo> m_processInfo;
