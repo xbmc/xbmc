@@ -57,6 +57,7 @@ public:
 private:
   void DrmAtomicCommit(int fb_id, int flags, bool rendered, bool videoLayer);
   bool UseLastRequest();
+  void AddFences(CDRMPlane* plane);
 
   bool m_need_modeset{true};
   bool m_active = true;
@@ -72,6 +73,7 @@ private:
 
     bool AddProperty(CDRMObject* object, const char* name, uint64_t value);
     void HoldBlob(std::shared_ptr<CDRMPropertyBlob> blob) { m_blobs.push_back(std::move(blob)); }
+    void RemoveProperty(const char* name);
     void CacheProperties();
     void LogAtomicRequest();
 
