@@ -120,6 +120,12 @@ public:
   const CRect &GetScissors() const;
   const CRect GetViewWindow() const;
   void SetViewWindow(float left, float top, float right, float bottom);
+  /*!
+   * \brief Restrict fullscreen video to a part of the screen, e.g. for interactive
+   * applications that scale the broadcast.
+   * \param fraction Rectangle in 0..1 screen fractions. Empty rectangle removes the restriction.
+   */
+  void SetFullScreenVideoWindow(const CRect& fraction);
   //! \brief Confine the GUI to \p rect, empty for the whole screen. Not persisted, unlike the
   //! overscan calibration. \return whether the confinement changed
   bool SetGuiContentRect(const CRect& rect);
@@ -322,6 +328,7 @@ protected:
   int m_iScreenWidth = 720;
   std::string m_strMediaDir;
   CRect m_videoRect;
+  CRect m_fullScreenVideoWindow; // screen fractions, empty if unused
   CRect m_guiContentRect;
   float m_rasterAspect{0.0f};
   bool m_guiKeepShape{false};

@@ -331,7 +331,17 @@ const CRect CGraphicContext::GetViewWindow() const
   if (m_bCalibrating || m_bFullScreenVideo)
   {
     RESOLUTION_INFO adjusted;
-    return ComputeViewWindow(GetResInfo(adjusted), RasterAspectInForce());
+    const CRect rect = ComputeViewWindow(GetResInfo(adjusted), RasterAspectInForce());
+    if (!m_bCalibrating && !m_fullScreenVideoWindow.IsEmpty())
+    {
+      const float width = rect.Width();
+      const float height = rect.Height();
+      return CRect(rect.x1 + m_fullScreenVideoWindow.x1 * width,
+                   rect.y1 + m_fullScreenVideoWindow.y1 * height,
+                   rect.x1 + m_fullScreenVideoWindow.x2 * width,
+                   rect.y1 + m_fullScreenVideoWindow.y2 * height);
+    }
+    return rect;
   }
   return m_videoRect;
 }
@@ -415,6 +425,12 @@ RESOLUTION_INFO CGraphicContext::GetRasterResInfo() const
   info.iWidth = static_cast<int>(raster.Width() + 0.5f);
   info.iHeight = static_cast<int>(raster.Height() + 0.5f);
   return info;
+}
+
+void CGraphicContext::SetFullScreenVideoWindow(const CRect& fraction)
+{
+  std::unique_lock lock(*this);
+  m_fullScreenVideoWindow = fraction;
 }
 
 void CGraphicContext::SetFullScreenVideo(bool bOnOff)
