@@ -22,6 +22,7 @@ set(SOURCES AudioSinkAE.cpp
             VideoFileGeometry.cpp
             VideoHdrBitstream.cpp
             VideoPlayer.cpp
+            VideoPlayerAIT.cpp
             VideoPlayerAudio.cpp
             VideoPlayerAudioID3.cpp
             VideoPlayerRadioRDS.cpp
@@ -57,6 +58,7 @@ set(HEADERS AudioSinkAE.h
             VideoFileGeometry.h
             VideoHdrBitstream.h
             VideoPlayer.h
+            VideoPlayerAIT.h
             VideoPlayerAudio.h
             VideoPlayerAudioID3.h
             VideoPlayerRadioRDS.h
