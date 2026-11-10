@@ -1,0 +1,484 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#include "ServiceBroker.h"
+#include "application/ApplicationComponents.h"
+#include "language/LangInfo.h"
+#include "language/Language.h"
+#include "language/LanguageTag.h"
+#include "language/Territory.h"
+#include "pvr/guilib/hbbtv/PVRGUIHbbTVBridge.h"
+#include "pvr/hbbtv/PVRHbbTV.h"
+#include "pvr/hbbtv/PVRHbbTVKeys.h"
+#include "resources/ResourcesComponent.h"
+#include "utils/JSONVariantParser.h"
+#include "utils/JSONVariantWriter.h"
+#include "utils/StringUtils.h"
+#include "utils/Variant.h"
+#include "web/WebViewManager.h"
+#include "web/test/FakePageLayer.h"
+#include "web/test/FakeWebBackend.h"
+#include "web/test/LogText.h"
+
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include <gtest/gtest.h>
+
+using namespace PVR;
+using namespace KODI::WEB;
+using KODI::LANGUAGE::CLanguage;
+using KODI::LANGUAGE::CLanguageTag;
+using KODI::LANGUAGE::CTerritory;
+
+namespace
+{
+constexpr const char* APP_URL = "http://hbbtv.example.org/app/index.html";
+
+class TestPVRGUIHbbTVApplication : public ::testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    auto backend = std::make_unique<CFakeWebBackend>();
+    backend->m_createViews = true;
+    m_backend = backend.get();
+    ASSERT_TRUE(Views().Start(std::move(backend), m_pageLayers));
+  }
+
+  void TearDown() override { Views().Stop(); }
+
+  static CWebViewManager& Views()
+  {
+    return *CServiceBroker::GetAppComponents().GetComponent<CWebViewManager>();
+  }
+
+  WebViewId Open()
+  {
+    m_view = Views().OpenView(m_application->Setup("hbbtv.00000011"), m_application);
+    return m_view;
+  }
+
+  std::string Request(const std::string& json)
+  {
+    return Request(json, m_application->BridgeSecret());
+  }
+
+  std::string Request(const std::string& json, const std::string& secret)
+  {
+    return PageRequest(WithSecret(json, secret));
+  }
+
+  std::string PageRequest(const std::string& body)
+  {
+    m_backend->m_observer->OnViewPageRequest(m_view, ++m_request, body);
+    return m_backend->m_pageAnswers[m_request];
+  }
+
+  void ReportKeySystems(const std::string& entries)
+  {
+    PageRequest(KeySystemsReport(m_backend->m_opened[m_view], entries));
+  }
+
+  static std::string WithSecret(const std::string& json, const std::string& secret)
+  {
+    CVariant request;
+    if (!CJSONVariantParser::Parse(json, request) || !request.isObject())
+      return json;
+    request["token"]["secret"] = secret;
+    std::string body;
+    CJSONVariantWriter::Write(request, body, true);
+    return body;
+  }
+
+  CFakeWebBackend* m_backend{nullptr};
+  std::shared_ptr<CFakePageLayers> m_pageLayers{std::make_shared<CFakePageLayers>()};
+  std::shared_ptr<CPVRGUIHbbTVApplication> m_application{
+      std::make_shared<CPVRGUIHbbTVApplication>(APP_URL)};
+  WebViewId m_view{INVALID_WEB_VIEW};
+  WebRequestId m_request{0};
+};
+} // unnamed namespace
+
+TEST_F(TestPVRGUIHbbTVApplication, SetsUpAnOverlayViewForTheApplicationPlane)
+{
+  const WebViewSetup setup = m_application->Setup("hbbtv.00000011");
+
+  EXPECT_EQ(setup.storageProfile, "hbbtv.00000011");
+  EXPECT_TRUE(setup.transparent);
+  EXPECT_EQ(setup.viewportWidth, 1280U);
+  EXPECT_EQ(setup.viewportHeight, 720U);
+  EXPECT_EQ(setup.pageRequestPrompt, "__orb_bridge__");
+  EXPECT_EQ(setup.ownedSchemes, std::vector<std::string>{"orb"});
+  EXPECT_TRUE(setup.documentRequests);
+  EXPECT_TRUE(StringUtils::StartsWith(setup.userAgent, "HbbTV/1.6.1 ("));
+  EXPECT_TRUE(StringUtils::EndsWith(setup.userAgent, " FakeWebKit/1.0"));
+  ASSERT_EQ(setup.loadHeaders.size(), 1U);
+  EXPECT_EQ(setup.loadHeaders.front().first, "Accept");
+  EXPECT_TRUE(StringUtils::StartsWith(setup.loadHeaders.front().second,
+                                      "application/vnd.hbbtv.xhtml+xml,"));
+  ASSERT_FALSE(setup.documentStartScripts.empty());
+  EXPECT_TRUE(setup.documentStartScripts.front().allFrames);
+}
+
+// The polyfill loads its player page where the engine serves it, at a secure origin where the
+// engine keeps encrypted media from a scheme of Kodi's
+TEST_F(TestPVRGUIHbbTVApplication, NamesThePlayerPageWhereTheEngineServesIt)
+{
+#if !defined(HAS_WEB_BACKEND)
+  GTEST_SKIP() << "the polyfill is part of a build with a web backend";
+#endif
+  ASSERT_EQ(m_application->Setup("hbbtv.00000011").documentStartScripts.size(), 2U);
+  EXPECT_NE(m_application->Setup("hbbtv.00000011")
+                .documentStartScripts.back()
+                .source.find(R"(document.kodiPlayerUrl="orb://player";)"),
+            std::string::npos);
+
+  m_backend->m_ownedSchemeOrigin = "https://kodi.test";
+  const WebViewSetup setup = m_application->Setup("hbbtv.00000011");
+  ASSERT_EQ(setup.documentStartScripts.size(), 2U);
+  EXPECT_FALSE(setup.documentStartScripts.back().allFrames);
+  EXPECT_NE(setup.documentStartScripts.back().source.find(
+                R"(document.kodiPlayerUrl="https://kodi.test/orb/player";)"),
+            std::string::npos);
+  EXPECT_EQ(setup.ownedSchemes, std::vector<std::string>{"orb"});
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, LoadsTheApplicationOnceTheViewIsCreated)
+{
+  const WebViewId view = Open();
+
+  ASSERT_EQ(m_backend->m_urls.size(), 1U);
+  EXPECT_EQ(m_backend->m_urls.front(), std::make_pair(view, std::string(APP_URL)));
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, AcceptsTheKeysOfTheRequestedKeySet)
+{
+  Open();
+  EXPECT_FALSE(m_application->AcceptsKey(HBBTV::KEYCODE_RED));
+
+  EXPECT_EQ(Request(R"({"method":"Manager.setKeyValue","params":{"value":17}})"),
+            R"({"result":17})");
+
+  EXPECT_TRUE(m_application->AcceptsKey(HBBTV::KEYCODE_RED));
+  EXPECT_TRUE(m_application->AcceptsKey(HBBTV::KEYCODE_UP));
+  EXPECT_FALSE(m_application->AcceptsKey(HBBTV::KEYCODE_GREEN));
+  EXPECT_FALSE(m_application->AcceptsKey('1'));
+  EXPECT_EQ(Request(R"({"method":"Manager.getKeyValues"})"), R"({"result":17})");
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, KeepsTheKeySetForAnUndefinedValue)
+{
+  Open();
+  Request(R"({"method":"Manager.setKeyValue","params":{"value":1}})");
+
+  EXPECT_EQ(Request(R"({"method":"Manager.setKeyValue","params":{}})"), R"({"result":1})");
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, StartsEveryDocumentWithoutKeys)
+{
+  Open();
+  Request(R"({"method":"Manager.setKeyValue","params":{"value":1}})");
+
+  m_backend->m_observer->OnViewNewDocument(m_view, APP_URL);
+
+  EXPECT_FALSE(m_application->AcceptsKey(HBBTV::KEYCODE_RED));
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, KeepsTheViewWhenTheApplicationHandsOver)
+{
+  Open();
+  const std::string next = "http://hbbtv.example.org/other/";
+
+  EXPECT_EQ(Request(R"({"method":"Manager.createApplication","params":{"url":")" + next + R"("}})"),
+            R"({"result":true})");
+  Request(R"({"method":"Manager.destroyApplication"})");
+
+  EXPECT_EQ(m_backend->m_urls.back(), std::make_pair(m_view, next));
+  EXPECT_TRUE(m_backend->m_closed.empty());
+  EXPECT_TRUE(Views().IsViewOpen(m_view));
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, ShowsAndHidesTheView)
+{
+  Open();
+
+  Request(R"({"method":"Manager.hideApplication"})");
+  ASSERT_TRUE(m_backend->m_visible.contains(m_view));
+  EXPECT_FALSE(m_backend->m_visible[m_view]);
+  Request(R"({"method":"Manager.showApplication"})");
+  EXPECT_TRUE(m_backend->m_visible[m_view]);
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, SendsKeysAsKeyEvents)
+{
+  Open();
+  m_application->SendKey(HBBTV::KEYCODE_BLUE);
+
+  ASSERT_EQ(m_backend->m_scripts.size(), 2U);
+  EXPECT_NE(m_backend->m_scripts[0].second.find("'keydown'"), std::string::npos);
+  EXPECT_NE(m_backend->m_scripts[1].second.find("'keyup'"), std::string::npos);
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, AnswersAnInvalidRequestWithAnError)
+{
+  Open();
+
+  EXPECT_EQ(Request("{"), R"({"error":"InvalidRequest"})");
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, LogsOnlyKodisOwnFactsOfARequest)
+{
+  Open();
+  const CLogText log;
+
+  Request(R"({"method":"Manager.getKeyValues"})");
+  Request(R"({"method":"pagetext1"})");
+  Request(R"({"pagetext2":1})");
+  Request(
+      R"({"method":"Manager.createApplication","params":{"url":"dvb://current.ait/pagetext3"}})");
+  Request(R"({"method":"Manager.setKeyValue","params":{"value":1445}})");
+  PageRequest(R"({"method":"Manager.getKeyValues","token":{"secret":"pagetext4"}})");
+  PageRequest("pagetext5");
+  const std::string text = log.Text();
+
+  EXPECT_NE(text.find("Manager.getKeyValues"), std::string::npos);
+  EXPECT_NE(text.find("Manager.createApplication"), std::string::npos);
+  EXPECT_NE(text.find("unhandled method"), std::string::npos);
+  EXPECT_NE(text.find("invalid request"), std::string::npos);
+  EXPECT_EQ(text.find("pagetext"), std::string::npos);
+  EXPECT_EQ(text.find("5a5"), std::string::npos);
+  EXPECT_EQ(text.find(m_application->BridgeSecret()), std::string::npos);
+}
+
+namespace
+{
+bool IsRandomToken(const std::string& token)
+{
+  return token.size() == 32 && token.find_first_not_of("0123456789abcdef") == std::string::npos;
+}
+
+size_t Occurrences(const std::string& text, const std::string& part)
+{
+  size_t count = 0;
+  for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + 1))
+    ++count;
+  return count;
+}
+
+std::string SecretMember(const std::string& secret)
+{
+  return R"("secret":")" + secret + R"(")";
+}
+
+std::string ParentOriginScript(const std::string& origin)
+{
+  return R"(document.kodiParentOrigin=")" + origin + R"(";)";
+}
+
+constexpr const char* SET_KEY_VALUE = R"({"method":"Manager.setKeyValue","params":{"value":1}})";
+constexpr const char* SECURITY_ERROR = R"({"error":"SecurityError"})";
+} // unnamed namespace
+
+TEST_F(TestPVRGUIHbbTVApplication, AnswersARequestOnlyWithTheSecretOfThisStart)
+{
+  Open();
+  const std::string other = CPVRGUIHbbTVApplication(APP_URL).BridgeSecret();
+  const std::string shortened = m_application->BridgeSecret().substr(1);
+
+  EXPECT_EQ(PageRequest(SET_KEY_VALUE), SECURITY_ERROR);
+  EXPECT_EQ(Request(SET_KEY_VALUE, other), SECURITY_ERROR);
+  EXPECT_EQ(Request(SET_KEY_VALUE, ""), SECURITY_ERROR);
+  EXPECT_EQ(Request(SET_KEY_VALUE, shortened), SECURITY_ERROR);
+  EXPECT_EQ(PageRequest(R"({"token":"x","method":"Manager.setKeyValue","params":{"value":1}})"),
+            SECURITY_ERROR);
+  EXPECT_FALSE(m_application->AcceptsKey(HBBTV::KEYCODE_RED));
+
+  EXPECT_EQ(Request(SET_KEY_VALUE), R"({"result":1})");
+  EXPECT_TRUE(m_application->AcceptsKey(HBBTV::KEYCODE_RED));
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, EveryApplicationHasASecretOfItsOwn)
+{
+  const CPVRGUIHbbTVApplication again(APP_URL);
+
+  EXPECT_TRUE(IsRandomToken(m_application->BridgeSecret()));
+  EXPECT_TRUE(IsRandomToken(again.BridgeSecret()));
+  EXPECT_NE(m_application->BridgeSecret(), again.BridgeSecret());
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, ThePolyfillAloneCarriesTheSecret)
+{
+#if !defined(HAS_WEB_BACKEND)
+  GTEST_SKIP() << "the polyfill is part of a build with a web backend";
+#endif
+  m_backend->m_ownedSchemeOrigin = "https://kodi.test";
+  const WebViewSetup setup = m_application->Setup("hbbtv.00000011");
+  const std::string& secret = m_application->BridgeSecret();
+  ASSERT_EQ(setup.documentStartScripts.size(), 2U);
+
+  const std::string& polyfill = setup.documentStartScripts.back().source;
+  EXPECT_FALSE(setup.documentStartScripts.back().allFrames);
+  EXPECT_EQ(Occurrences(polyfill, secret), 1U);
+  EXPECT_EQ(Occurrences(polyfill, SecretMember(secret)), 1U);
+  EXPECT_EQ(Occurrences(setup.documentStartScripts.front().source, secret), 0U);
+  EXPECT_EQ(Occurrences(setup.userAgent, secret), 0U);
+  for (const auto& [name, value] : setup.loadHeaders)
+    EXPECT_EQ(Occurrences(name + value, secret), 0U);
+  EXPECT_EQ(Occurrences(Views().GetOwnedSchemeUrl("orb", "player"), secret), 0U);
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, ThePlayerPageCarriesTheSecretWithTheOriginOfTheMainDocument)
+{
+#if !defined(HAS_WEB_BACKEND)
+  GTEST_SKIP() << "the polyfill is part of a build with a web backend";
+#endif
+  Open();
+  const std::string& secret = m_application->BridgeSecret();
+  const std::string player = "orb://player?base=https://elsewhere.example.com/";
+
+  const std::optional<WebResource> early = m_application->OnViewResourceRequest(m_view, player);
+  ASSERT_TRUE(early);
+  EXPECT_EQ(Occurrences(early->body, secret), 0U);
+  EXPECT_EQ(Occurrences(early->body, "document.kodiParentOrigin="), 0U);
+
+  m_backend->m_observer->OnViewNewDocument(m_view, "https://hbbtv.example.org:8443/app/a.html?x=1");
+  const std::optional<WebResource> page = m_application->OnViewResourceRequest(m_view, player);
+  ASSERT_TRUE(page);
+  EXPECT_EQ(Occurrences(page->body, SecretMember(secret)), 1U);
+  EXPECT_EQ(Occurrences(page->body, secret), 1U);
+  EXPECT_EQ(Occurrences(page->body, ParentOriginScript("https://hbbtv.example.org:8443")), 1U);
+  EXPECT_EQ(Occurrences(page->body, ParentOriginScript("https://elsewhere.example.com")), 0U);
+
+  m_backend->m_observer->OnViewNewDocument(m_view, "http://other.example.net/index.html");
+  const std::optional<WebResource> next = m_application->OnViewResourceRequest(m_view, player);
+  ASSERT_TRUE(next);
+  EXPECT_EQ(Occurrences(next->body, ParentOriginScript("http://other.example.net")), 1U);
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, ThePlayerPageIsServedForNoStore)
+{
+#if !defined(HAS_WEB_BACKEND)
+  GTEST_SKIP() << "the polyfill is part of a build with a web backend";
+#endif
+  Open();
+  m_backend->m_observer->OnViewNewDocument(m_view, "https://hbbtv.example.org/app/a.html");
+
+  const std::optional<WebResource> page =
+      m_application->OnViewResourceRequest(m_view, "orb://player?base=https://hbbtv.example.org/");
+  ASSERT_TRUE(page);
+  EXPECT_TRUE(page->noStore);
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, LogsOncePerStartThatRequestsWithoutTheSecretAreRefused)
+{
+  Open();
+  const CLogText log;
+
+  PageRequest(R"({"method":"Manager.getKeyValues","token":{"secret":"pagetext1"}})");
+  PageRequest(R"({"method":"Manager.getKeyValues"})");
+  const std::string text = log.Text();
+
+  EXPECT_EQ(Occurrences(text, "requests without the application's secret"), 1U);
+  EXPECT_EQ(text.find("pagetext"), std::string::npos);
+}
+
+TEST(TestPVRGUIHbbTVLocale, AnswersWithTheLanguagesAndCountryChosen)
+{
+  CLanguage language;
+  language.SetUI(CLanguageTag::Parse("en-GB"));
+  ASSERT_TRUE(language.SetAudio("de"));
+  ASSERT_TRUE(language.SetSubtitle("fr"));
+  const CTerritory country{CTerritory::FromCode("AT")};
+  const auto answer = [&](const std::string& method)
+  { return CPVRGUIHbbTVApplication::LocaleResult(method, language, country); };
+
+  EXPECT_EQ(answer("Configuration.getPreferredAudioLanguage").asString(), "deu");
+  EXPECT_EQ(answer("Configuration.getPreferredAudioLanguage47").asString(), "de");
+  EXPECT_EQ(answer("Configuration.getPreferredSubtitleLanguage").asString(), "fra");
+  EXPECT_EQ(answer("Configuration.getPreferredSubtitleLanguage47").asString(), "fr");
+  EXPECT_EQ(answer("Configuration.getPreferredUILanguage").asString(), "eng");
+  EXPECT_EQ(answer("Configuration.getCountryId").asString(), "AUT");
+  EXPECT_TRUE(answer("Configuration.getSubtitlesEnabled").isNull());
+}
+
+TEST(TestPVRGUIHbbTVLocale, AnswersWithTheInterfaceLanguageWhereNoneIsChosen)
+{
+  CLanguage language;
+  language.SetUI(CLanguageTag::Parse("de-AT"));
+  ASSERT_TRUE(language.SetAudio("mediadefault"));
+  ASSERT_TRUE(language.SetSubtitle("none"));
+  const auto answer = [&](const std::string& method)
+  { return CPVRGUIHbbTVApplication::LocaleResult(method, language, CTerritory{}); };
+
+  EXPECT_EQ(answer("Configuration.getPreferredAudioLanguage").asString(), "deu");
+  EXPECT_EQ(answer("Configuration.getPreferredSubtitleLanguage47").asString(), "de-AT");
+  EXPECT_EQ(answer("Configuration.getCountryId").asString(), "");
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, AnswersLocaleRequestsFromKodisLanguageAndRegion)
+{
+  const auto& region = CServiceBroker::GetResourcesComponent().GetLangInfo();
+  const std::string language{CLanguage::GetInstance().UI().AsIso6392T()};
+  const std::string country{region.GetRegionTerritory().AsIso3166_1Alpha3()};
+  Open();
+
+  EXPECT_EQ(Request(R"({"method":"Configuration.getPreferredUILanguage"})"),
+            R"({"result":")" + language + R"("})");
+  EXPECT_EQ(Request(R"({"method":"Configuration.getCountryId"})"),
+            R"({"result":")" + country + R"("})");
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, RunsTheApplicationOfAComponentInAViewOfItsOwn)
+{
+  CPVRHbbTV hbbtv;
+
+  ASSERT_TRUE(hbbtv.LaunchApplication(APP_URL));
+  const WebViewId view = hbbtv.GetApplicationView();
+  ASSERT_NE(view, INVALID_WEB_VIEW);
+  EXPECT_EQ(m_backend->m_opened[view].storageProfile, CPVRHbbTV::StorageProfile(0));
+  EXPECT_TRUE(hbbtv.IsApplicationRunning());
+  EXPECT_NE(hbbtv.GetApplication(), nullptr);
+
+  ASSERT_TRUE(hbbtv.LaunchApplication(APP_URL));
+  EXPECT_EQ(m_backend->m_closed, std::vector<WebViewId>{view});
+  EXPECT_NE(hbbtv.GetApplicationView(), view);
+
+  hbbtv.CloseApplication();
+  EXPECT_FALSE(hbbtv.IsApplicationRunning());
+  EXPECT_EQ(hbbtv.GetApplication(), nullptr);
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, ForgetsAnApplicationTheEngineClosed)
+{
+  CPVRHbbTV hbbtv;
+  ASSERT_TRUE(hbbtv.LaunchApplication(APP_URL));
+
+  m_backend->m_observer->OnViewClosed(hbbtv.GetApplicationView());
+
+  EXPECT_FALSE(hbbtv.IsApplicationRunning());
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, AnApplicationEndsWithItsChannelWhereNoAITSignalledIt)
+{
+  CPVRHbbTV hbbtv;
+  ASSERT_TRUE(hbbtv.LaunchApplication(APP_URL));
+  const WebViewId view = hbbtv.GetApplicationView();
+
+  hbbtv.OnPlaybackStopped();
+
+  EXPECT_FALSE(hbbtv.IsApplicationRunning());
+  EXPECT_EQ(m_backend->m_closed, std::vector<WebViewId>{view});
+}
+
+TEST(TestPVRHbbTVStorageProfile, NamesTheBroadcasterOrganisation)
+{
+  EXPECT_EQ(CPVRHbbTV::StorageProfile(0x17), "hbbtv.00000017");
+}

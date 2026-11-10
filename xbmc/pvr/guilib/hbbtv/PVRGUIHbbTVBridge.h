@@ -1,0 +1,118 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#pragma once
+
+#include "threads/CriticalSection.h"
+#include "utils/Geometry.h"
+#include "web/IWebViewOwner.h"
+#include "web/WebTypes.h"
+
+#include <optional>
+#include <string>
+
+class CVariant;
+
+namespace KODI::LANGUAGE
+{
+class CLanguage;
+class CTerritory;
+} // namespace KODI::LANGUAGE
+
+namespace PVR
+{
+
+/*!
+ * An HbbTV application in its web view: the native side of the ORB polyfill bridge.
+ *
+ * Takes the JSON requests the polyfill sends through window.prompt() and returns the JSON
+ * responses. Broadcast related calls are mapped onto Kodi's PVR manager, everything else gets a
+ * static default answer.
+ */
+class CPVRGUIHbbTVApplication : public KODI::WEB::IWebViewOwner
+{
+public:
+  explicit CPVRGUIHbbTVApplication(std::string url);
+
+  //! The setup of the application's view.
+  KODI::WEB::WebViewSetup Setup(const std::string& storageProfile) const;
+
+  //! The secret the polyfill's requests carry, made for this application alone; empty where no
+  //! random token could be made, which leaves every request refused.
+  const std::string& BridgeSecret() const { return m_secret; }
+
+  //! Whether the application asked for the key set the given HbbTV VK_* code belongs to.
+  bool AcceptsKey(int virtualKey) const;
+
+  //! Kodi's keyboard dialog is collecting text for the application; keys stay with Kodi.
+  bool IsTextInputActive() const;
+
+  //! Deliver an HbbTV VK_* key to the focused element of the application.
+  void SendKey(int virtualKey) const;
+
+  //! Collect text for the focused input field of the application with Kodi's keyboard dialog,
+  //! if the application asked for it. Runs on the GUI thread, where the dialog is modal.
+  void ShowKeyboard();
+
+  //! Broadcast back to full screen and audible, if the application changed it.
+  void ResetBroadcastPresentation();
+
+  /*!
+   * The answer to a Configuration method naming the viewer's languages or country.
+   *
+   * Languages are ISO 639-2/T codes, as the components of the broadcast are, or BCP 47 tags for
+   * the methods ending in 47; the country is an ISO 3166-1 alpha-3 code.
+   *
+   * \return The answer, or a null variant for any other method.
+   */
+  static CVariant LocaleResult(const std::string& method,
+                               const KODI::LANGUAGE::CLanguage& language,
+                               const KODI::LANGUAGE::CTerritory& country);
+
+  void OnViewCreated(KODI::WEB::WebViewId view) override;
+  void OnViewUnavailable(KODI::WEB::WebViewId view, const std::string& reason) override;
+  void OnViewClosed(KODI::WEB::WebViewId view) override;
+  void OnViewNewDocument(KODI::WEB::WebViewId view, const std::string& url) override;
+  std::string OnViewPageRequest(KODI::WEB::WebViewId view, const std::string& body) override;
+  std::optional<KODI::WEB::WebDocument> OnViewDocumentRequest(
+      KODI::WEB::WebViewId view, const KODI::WEB::WebDocumentRequest& document) override;
+  std::optional<KODI::WEB::WebResource> OnViewResourceRequest(KODI::WEB::WebViewId view,
+                                                              const std::string& url) override;
+
+private:
+  // Returns true if the call produced a result (possibly null), false if it is void.
+  bool HandleMethod(const std::string& method,
+                    const CVariant& params,
+                    CVariant& result,
+                    bool& known);
+  void SetVideoRectangle(float x, float y, float width, float height);
+  void SetPresentationSuspended(bool suspended);
+  void NotifyBroadcastPresenting() const;
+  void ApplyBroadcastPresentation() const;
+  void RunScript(const std::string& script) const;
+  KODI::WEB::WebViewId View() const;
+
+  const std::string m_url;
+  const std::string m_secret;
+  mutable CCriticalSection m_critSection;
+  KODI::WEB::WebViewId m_view{KODI::WEB::INVALID_WEB_VIEW};
+  //! The origin of the main document the view started last, the origin the player page expects of
+  //! the document that embeds it
+  std::string m_documentOrigin;
+  //! A request without the secret was refused, which is logged once per start
+  bool m_refusedWithoutSecret{false};
+  int m_keySet{0};
+  // Set while the application replaces itself by another one through createApplication.
+  bool m_handover{false};
+  bool m_textInputActive{false};
+  // Broadcast presentation requested by the application.
+  CRect m_videoWindow; // screen fractions, empty = full screen
+  bool m_presentationSuspended{false};
+};
+
+} // namespace PVR

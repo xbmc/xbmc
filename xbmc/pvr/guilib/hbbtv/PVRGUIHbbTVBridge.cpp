@@ -1,0 +1,1023 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#include "PVRGUIHbbTVBridge.h"
+
+#include "CompileInfo.h"
+#include "FileItem.h"
+#include "ServiceBroker.h"
+#include "URL.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPlayer.h"
+#include "application/ApplicationVolumeHandling.h"
+#include "filesystem/CurlFile.h"
+#include "filesystem/File.h"
+#include "guilib/GUIKeyboardFactory.h"
+#include "language/LangInfo.h"
+#include "language/Language.h"
+#include "language/Territory.h"
+#include "messaging/ApplicationMessenger.h"
+#include "pvr/PVRManager.h"
+#include "pvr/PVRPlaybackState.h"
+#include "pvr/channels/PVRChannel.h"
+#include "pvr/channels/PVRChannelGroup.h"
+#include "pvr/channels/PVRChannelGroupMember.h"
+#include "pvr/channels/PVRChannelGroupsContainer.h"
+#include "pvr/guilib/PVRGUIActionsPlayback.h"
+#include "pvr/hbbtv/PVRHbbTV.h"
+#include "pvr/hbbtv/PVRHbbTVKeys.h"
+#include "resources/LocalizeStrings.h"
+#include "resources/ResourcesComponent.h"
+#include "utils/HttpHeader.h"
+#include "utils/JSONVariantParser.h"
+#include "utils/JSONVariantWriter.h"
+#include "utils/RandomToken.h"
+#include "utils/StringUtils.h"
+#include "utils/SystemInfo.h"
+#include "utils/Variant.h"
+#include "utils/log.h"
+#include "web/WebViewManager.h"
+#include "windowing/GraphicContext.h"
+#include "windowing/WinSystem.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <utility>
+#include <vector>
+
+using namespace PVR;
+using namespace KODI::WEB;
+using KODI::LANGUAGE::CLanguage;
+using KODI::LANGUAGE::CTerritory;
+
+namespace
+{
+// OIPF key set bits (hbbtv.objects.keyset).
+constexpr int KEYSET_RED = 0x1;
+constexpr int KEYSET_GREEN = 0x2;
+constexpr int KEYSET_YELLOW = 0x4;
+constexpr int KEYSET_BLUE = 0x8;
+constexpr int KEYSET_NAVIGATION = 0x10;
+constexpr int KEYSET_VCR = 0x20;
+constexpr int KEYSET_NUMERIC = 0x100;
+constexpr int KEYSET_MAXIMUM = 0x7FF;
+
+// OIPF component types (hbbtv.objects.videobroadcast).
+constexpr int COMPONENT_TYPE_VIDEO = 0;
+constexpr int COMPONENT_TYPE_AUDIO = 1;
+constexpr int COMPONENT_TYPE_SUBTITLE = 2;
+constexpr int COMPONENT_TYPE_ALL = -1;
+constexpr int ASPECT_RATIO_4_3 = 0;
+constexpr int ASPECT_RATIO_16_9 = 1;
+
+// Negative channel change result means success in the polyfill.
+constexpr int CHANNEL_CHANGE_OK = -1;
+constexpr int CHANNEL_STATUS_UNKNOWN_CHANNEL = 5;
+// OIPF channel status reported through the ChannelStatusChanged event.
+constexpr int CHANNEL_STATUS_PRESENTING = -3;
+
+// HbbTV applications address the video in a 1280x720 plane.
+constexpr float APP_PLANE_WIDTH = 1280.0f;
+constexpr float APP_PLANE_HEIGHT = 720.0f;
+
+constexpr const char* POLYFILL_DIR = "special://xbmc/system/hbbtv/";
+
+// The message of window.prompt() the polyfill sends its requests with.
+constexpr const char* BRIDGE_PROMPT = "__orb_bridge__";
+
+// The polyfill's internal player page, see PlayerPage().
+constexpr const char* ORB_SCHEME = "orb";
+constexpr const char* ORB_PLAYER = "player";
+
+// Accept header for requests of application documents.
+constexpr const char* ACCEPT_HEADER =
+    "application/vnd.hbbtv.xhtml+xml,application/xhtml+xml,text/html;q=0.9,*/*;q=0.8";
+
+constexpr const char* HIDE_SCROLL_BARS_SCRIPT =
+    "(function(){const style=document.createElement('style');"
+    "style.textContent='::-webkit-scrollbar{display:none}';"
+    "document.documentElement.appendChild(style);})();";
+
+CWebViewManager& Views()
+{
+  return *CServiceBroker::GetAppComponents().GetComponent<CWebViewManager>();
+}
+
+// A file of the polyfill, empty if it cannot be loaded.
+std::string LoadPolyfillFile(const std::string& name)
+{
+  std::vector<uint8_t> content;
+  if (XFILE::CFile().LoadFile(POLYFILL_DIR + name, content) <= 0)
+  {
+    CLog::Log(LOGERROR, "HbbTV bridge: cannot load '{}{}'", POLYFILL_DIR, name);
+    return {};
+  }
+  return std::string(content.begin(), content.end());
+}
+
+struct Polyfill
+{
+  std::string script = LoadPolyfillFile("hbbtv.js");
+  std::string playerPage = LoadPolyfillFile("playerpage.html");
+  std::string iframeScript = LoadPolyfillFile("iframe.js");
+  std::string dashScript = LoadPolyfillFile("dash.all.min.js");
+};
+
+// The files are read once, by the first engine thread that needs them.
+const Polyfill& GetPolyfill()
+{
+  static const Polyfill polyfill;
+  return polyfill;
+}
+
+std::string OriginOf(const std::string& url)
+{
+  const CURL parsed(url);
+  std::string origin = parsed.GetProtocol() + "://" + parsed.GetHostName();
+  if (parsed.HasPort())
+    origin += StringUtils::Format(":{}", parsed.GetPort());
+  return origin;
+}
+
+std::string Quoted(const std::string& text)
+{
+  std::string quoted;
+  CJSONVariantWriter::Write(CVariant{text}, quoted, true);
+  return quoted;
+}
+
+// Script that tells the polyfill which application the document at the given URL belongs to, and
+// the secret its requests carry, none if empty.
+std::string TokenScript(const std::string& url, const std::string& secret)
+{
+  CVariant token(CVariant::VariantTypeObject);
+  token["appId"] = 1;
+  token["uri"] = url;
+  token["origin"] = OriginOf(url);
+  if (!secret.empty())
+    token["secret"] = secret;
+  std::string json;
+  CJSONVariantWriter::Write(token, json, true);
+  return "document.token=" + json + ";\n";
+}
+
+// Script that delivers a bridge event with the given properties to the polyfill.
+std::string EventScript(const std::string& type, const CVariant& properties)
+{
+  std::string json;
+  CJSONVariantWriter::Write(properties, json, true);
+  return StringUtils::Format("document.dispatchBridgeEvent('{}',{})", type, json);
+}
+
+// Script that cuts a hole for the broadcast video out of the page, in 1280x720 plane
+// coordinates. A zero size removes the hole. The clip sits on the body: WebKit paints
+// some pages (RTL Digitaltext) black with a clip-path on the root element.
+std::string VideoHoleScript(float x, float y, float width, float height)
+{
+  if (width <= 0.0f || height <= 0.0f)
+    return "if(document.body)document.body.style.clipPath='';"
+           "document.documentElement.style.backgroundColor=''";
+
+  const long left = std::lround(x);
+  const long top = std::lround(y);
+  const long right = std::lround(x + width);
+  const long bottom = std::lround(y + height);
+  // A transparent root background would let the body background propagate to the canvas,
+  // which the clip does not cover. A nearly invisible own background keeps it in the body.
+  // Polygon coordinates are relative to the body box, which may be inset by its margin.
+  return StringUtils::Format(
+      "(function(){{var b=document.body;if(!b)return;var r=b.getBoundingClientRect();"
+      "var l={}-r.left,t={}-r.top,rt={}-r.left,bt={}-r.top;"
+      "b.style.clipPath='polygon(evenodd,-9999px -9999px,9999px -9999px,9999px 9999px,"
+      "-9999px 9999px,-9999px -9999px,'+l+'px '+t+'px,'+l+'px '+bt+'px,'+rt+'px '+bt+'px,'"
+      "+rt+'px '+t+'px,'+l+'px '+t+'px)';"
+      "document.documentElement.style.backgroundColor='rgba(0,0,0,0.004)'}})()",
+      left, top, right, bottom);
+}
+
+// Script that puts the text into the focused input field of the page.
+std::string TextInputScript(const std::string& text)
+{
+  std::string quoted;
+  CJSONVariantWriter::Write(CVariant{text}, quoted, true);
+  return StringUtils::Format(
+      "(function(){{var e=document.activeElement;if(!e)return;"
+      "var t=e.tagName.toLowerCase();if(t==='input'||t==='textarea'){{e.value={};"
+      "e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'));}}}})()",
+      quoted);
+}
+
+// Runs on the GUI thread for the application running then.
+void ShowKeyboard(void*)
+{
+  if (const auto application = CServiceBroker::GetPVRManager().Get<CPVRHbbTV>().GetApplication())
+    application->ShowKeyboard();
+}
+
+KODI::MESSAGING::ThreadMessageCallback s_showKeyboard{ShowKeyboard, nullptr};
+
+// Resolves dvb://current.ait/<orgId>.<appId>[?query] against the signalled applications.
+// Any other URL is returned unchanged. Empty if the application is not signalled.
+std::string ResolveApplicationUrl(const std::string& url)
+{
+  static const std::string prefix = "dvb://current.ait/";
+  if (!StringUtils::StartsWith(url, prefix))
+    return url;
+
+  std::string ids = url.substr(prefix.size());
+  std::string query;
+  const size_t queryPos = ids.find('?');
+  if (queryPos != std::string::npos)
+  {
+    query = ids.substr(queryPos + 1);
+    ids.resize(queryPos);
+  }
+
+  unsigned int orgId = 0;
+  unsigned int appId = 0;
+  if (std::sscanf(ids.c_str(), "%x.%x", &orgId, &appId) != 2)
+    return {};
+
+  for (const auto& app : CServiceBroker::GetPVRManager().Get<CPVRHbbTV>().GetApplications())
+  {
+    if (app.organisationId != orgId || app.applicationId != appId || app.url.empty())
+      continue;
+    if (query.empty())
+      return app.url;
+    return app.url + (app.url.find('?') == std::string::npos ? "?" : "&") + query;
+  }
+  return {};
+}
+
+CVariant EmptyArray()
+{
+  return CVariant(CVariant::VariantTypeArray);
+}
+
+CVariant ChannelToVariant(const std::shared_ptr<CPVRChannelGroupMember>& member)
+{
+  CVariant c(CVariant::VariantTypeObject);
+  if (!member)
+  {
+    c["valid"] = false;
+    return c;
+  }
+
+  const auto channel = member->Channel();
+  c["valid"] = true;
+  c["channelType"] = 0; // TV
+  c["idType"] = 10; // DVB-C; Kodi does not know the delivery system
+  c["ccid"] = StringUtils::Format("ccid:{}.{}", channel->ClientID(), channel->UniqueID());
+  c["onid"] = 0;
+  c["tsid"] = 0;
+  c["sid"] = channel->UniqueID();
+  c["name"] = channel->ChannelName();
+  c["majorChannel"] = member->ChannelNumber().GetChannelNumber();
+  c["hidden"] = channel->IsHidden();
+  c["sourceID"] = 0;
+  c["ipBroadcastID"] = "";
+  return c;
+}
+
+CVariant ComponentToVariant(int type, int index, const StreamInfo& info, bool active)
+{
+  CVariant c(CVariant::VariantTypeObject);
+  c["id"] = StringUtils::Format("{}:{}", type, index);
+  c["type"] = type;
+  c["componentTag"] = index;
+  c["pid"] = 0;
+  c["encoding"] = info.codecName;
+  c["encrypted"] = false;
+  c["active"] = active;
+  c["hidden"] = false;
+  c["language"] = info.language.AsIso6392T();
+  return c;
+}
+
+// The streams of the playing channel as Kodi's player sees them. Applications read audio
+// and subtitle tracks from here, e.g. to offer subtitles.
+CVariant Components(int type)
+{
+  CVariant result(CVariant::VariantTypeArray);
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+
+  if (type == COMPONENT_TYPE_ALL || type == COMPONENT_TYPE_VIDEO)
+  {
+    for (int i = 0; i < player->GetVideoStreamCount(); ++i)
+    {
+      VideoStreamInfo info;
+      player->GetVideoStreamInfo(i, info);
+      CVariant c = ComponentToVariant(COMPONENT_TYPE_VIDEO, i, info, i == player->GetVideoStream());
+      c["aspectRatio"] = info.videoAspectRatio > 1.5f ? ASPECT_RATIO_16_9 : ASPECT_RATIO_4_3;
+      result.push_back(c);
+    }
+  }
+  if (type == COMPONENT_TYPE_ALL || type == COMPONENT_TYPE_AUDIO)
+  {
+    for (int i = 0; i < player->GetAudioStreamCount(); ++i)
+    {
+      AudioStreamInfo info;
+      player->GetAudioStreamInfo(i, info);
+      CVariant c = ComponentToVariant(COMPONENT_TYPE_AUDIO, i, info, i == player->GetAudioStream());
+      c["audioDescription"] = (info.flags & StreamFlags::FLAG_VISUAL_IMPAIRED) != 0;
+      c["audioChannels"] = info.channels;
+      result.push_back(c);
+    }
+  }
+  if (type == COMPONENT_TYPE_ALL || type == COMPONENT_TYPE_SUBTITLE)
+  {
+    const bool visible = player->GetSubtitleVisible();
+    for (int i = 0; i < player->GetSubtitleCount(); ++i)
+    {
+      SubtitleStreamInfo info;
+      player->GetSubtitleStreamInfo(i, info);
+      CVariant c = ComponentToVariant(COMPONENT_TYPE_SUBTITLE, i, info,
+                                      visible && i == player->GetSubtitle());
+      c["hearingImpaired"] = (info.flags & StreamFlags::FLAG_HEARING_IMPAIRED) != 0;
+      c["label"] = info.name;
+      result.push_back(c);
+    }
+  }
+  return result;
+}
+
+std::vector<std::shared_ptr<CPVRChannelGroupMember>> AllTVChannels()
+{
+  const auto group = CServiceBroker::GetPVRManager().ChannelGroups()->GetGroupAllTV();
+  if (!group)
+    return {};
+  return group->GetMembers(CPVRChannelGroup::Include::ONLY_VISIBLE);
+}
+
+std::shared_ptr<CPVRChannelGroupMember> FindByCcid(const std::string& ccid)
+{
+  int clientId = 0;
+  int uid = 0;
+  if (std::sscanf(ccid.c_str(), "ccid:%d.%d", &clientId, &uid) != 2)
+    return {};
+
+  for (const auto& member : AllTVChannels())
+  {
+    const auto channel = member->Channel();
+    if (channel->ClientID() == clientId && channel->UniqueID() == uid)
+      return member;
+  }
+  return {};
+}
+
+CVariant Capabilities()
+{
+  CVariant c(CVariant::VariantTypeObject);
+  c["optionStrings"] = EmptyArray();
+  c["optionStrings"].push_back("+DRM");
+  c["profileNameFragments"] = EmptyArray();
+  c["profileNameFragments"].push_back("+TRICKMODE");
+  c["parentalSchemes"] = EmptyArray();
+  c["graphicsLevels"] = EmptyArray();
+  c["broadcastUrns"] = EmptyArray();
+  c["displaySizeWidth"] = "";
+  c["displaySizeHeight"] = "";
+  c["displaySizeMeasurementType"] = "";
+  c["audioOutputFormat"] = "";
+  c["passThroughStatus"] = false;
+  c["html5MediaVariableRateMin"] = "";
+  c["html5MediaVariableRateMax"] = "";
+  c["jsonRpcServerUrl"] = "";
+  c["jsonRpcServerVersion"] = "";
+  return c;
+}
+
+CVariant LocalSystem()
+{
+  CVariant c(CVariant::VariantTypeObject);
+  c["vendorName"] = "Kodi";
+  c["modelName"] = "Kodi";
+  c["softwareVersion"] = "22.0";
+  c["hardwareVersion"] = "1";
+  c["serialNumber"] = "0";
+  return c;
+}
+
+// Calls that always get the same answer. A null value means "void" (no result member).
+const std::map<std::string, CVariant>& StaticResults()
+{
+  static const std::map<std::string, CVariant> results = {
+      {"Broadcast.setChannelToTriplet", 0},
+      {"Broadcast.setChannelToDsd", 0},
+      {"Broadcast.setChannelToNull", CHANNEL_CHANGE_OK},
+      {"Broadcast.getProgrammes", EmptyArray()},
+      {"Broadcast.getPrivateAudioComponent", CVariant()},
+      {"Broadcast.getPrivateVideoComponent", CVariant()},
+      {"Broadcast.overrideComponentSelection", CVariant()},
+      {"Broadcast.restoreComponentSelection", CVariant()},
+      {"Broadcast.startSearch", false},
+      {"Broadcast.abortSearch", false},
+      {"Broadcast.addStreamEventListener", -1},
+      {"Broadcast.removeStreamEventListener", CVariant()},
+      {"Programme.getParentalRating", CVariant()},
+      {"Programme.getSIDescriptors", EmptyArray()},
+      {"Manager.getFreeMem", 256 * 1024 * 1024},
+      {"Manager.getOtherKeyValues", EmptyArray()},
+      {"Manager.getKeyMaximumValue", KEYSET_MAXIMUM},
+      {"Manager.getKeyMaximumOtherKeys", 0},
+      {"Manager.getKeyIcon", ""},
+      {"Manager.getApplicationScheme", ""},
+      {"Manager.getApplicationHowRelatedHref", ""},
+      {"ParentalControl.getRatingSchemes", EmptyArray()},
+      {"ParentalControl.getThreshold", CVariant()},
+      {"ParentalControl.isRatingBlocked", false},
+      {"ParentalControl.getPINLength", 4},
+      {"ParentalControl.verifyPIN", false},
+      {"ParentalControl.requestApproval", false},
+      {"Configuration.getCapabilities", Capabilities()},
+      {"Configuration.getAudioProfiles", EmptyArray()},
+      {"Configuration.getVideoProfiles", EmptyArray()},
+      {"Configuration.getVideoDisplayFormats", EmptyArray()},
+      {"Configuration.getExtraSDVideoDecodes", 0},
+      {"Configuration.getExtraHDVideoDecodes", 0},
+      {"Configuration.getExtraUHDVideoDecodes", 0},
+      {"Configuration.getBroadbandCapabilities", EmptyArray()},
+      {"Configuration.getBroadcastCapabilities", EmptyArray()},
+      {"Configuration.getLocalSystem", LocalSystem()},
+      {"Configuration.getSubtitlesEnabled", false},
+      {"Configuration.getAudioDescriptionEnabled", false},
+      {"Configuration.getCleanAudioEnabled", false},
+      {"Configuration.getDttNetworkIds", EmptyArray()},
+      {"Configuration.getDeviceId", ""},
+      {"Configuration.requestAccessToDistinctiveIdentifier", false},
+      {"Drm.getSupportedDRMSystemIDs", EmptyArray()},
+      {"Drm.sendDRMMessage", ""},
+      {"Drm.canPlayContent", false},
+      {"Drm.canRecordContent", false},
+      {"Drm.setActiveDRM", false},
+      {"Network.resolveHostAddress", ""},
+  };
+  return results;
+}
+
+// The OIPF key set the given HbbTV VK_* code belongs to, 0 for none.
+int KeySetOf(int virtualKey)
+{
+  switch (virtualKey)
+  {
+    case HBBTV::KEYCODE_RED:
+      return KEYSET_RED;
+    case HBBTV::KEYCODE_GREEN:
+      return KEYSET_GREEN;
+    case HBBTV::KEYCODE_YELLOW:
+      return KEYSET_YELLOW;
+    case HBBTV::KEYCODE_BLUE:
+      return KEYSET_BLUE;
+    case HBBTV::KEYCODE_ENTER:
+    case HBBTV::KEYCODE_LEFT:
+    case HBBTV::KEYCODE_UP:
+    case HBBTV::KEYCODE_RIGHT:
+    case HBBTV::KEYCODE_DOWN:
+    case HBBTV::KEYCODE_BACK:
+      return KEYSET_NAVIGATION;
+    case HBBTV::KEYCODE_PAUSE:
+    case HBBTV::KEYCODE_PLAY_PAUSE:
+    case HBBTV::KEYCODE_REWIND:
+    case HBBTV::KEYCODE_STOP:
+    case HBBTV::KEYCODE_PLAY:
+    case HBBTV::KEYCODE_FAST_FWD:
+      return KEYSET_VCR;
+    default:
+      return virtualKey >= '0' && virtualKey <= '9' ? KEYSET_NUMERIC : 0;
+  }
+}
+
+// Script that dispatches a key event with the given HbbTV VK_* code to the focused element.
+std::string KeyEventScript(int virtualKey, const std::string& type)
+{
+  // Constructed KeyboardEvents ignore keyCode, so define it. The polyfill's KeyEvent
+  // handler translates events without a 'code' into the proper HbbTV key.
+  return StringUtils::Format("(function(){{var t=document.activeElement||document;"
+                             "var e=new KeyboardEvent('{}',{{bubbles:true,cancelable:true}});"
+                             "Object.defineProperty(e,'keyCode',{{value:{}}});"
+                             "Object.defineProperty(e,'which',{{value:{}}});"
+                             "t.dispatchEvent(e);}})()",
+                             type, virtualKey, virtualKey);
+}
+
+// User-Agent for the application's requests, ending with the given browser engine product.
+std::string UserAgent(const std::string& engine)
+{
+  // HbbTV token: (capabilities;vendor;model;software version;hardware version;family)
+  return StringUtils::Format("HbbTV/1.6.1 (+DRM;{};{};{};;) Mozilla/5.0 (Linux; SmartTV) {}",
+                             CCompileInfo::GetAppName(), CSysInfo::GetOsName(),
+                             CSysInfo::GetVersionShort(), engine);
+}
+
+// Fetches an application document with Kodi's HTTP client, as XHTML for the HbbTV type, which
+// web views refuse. The cookies are the value of the Cookie header, empty for none.
+std::optional<WebDocument> FetchDocument(const std::string& url,
+                                         const std::string& userAgent,
+                                         const std::string& cookies)
+{
+  XFILE::CCurlFile file;
+  file.SetUserAgent(userAgent);
+  file.SetRequestHeader("Accept", ACCEPT_HEADER);
+  if (!cookies.empty())
+    file.SetCookie(cookies);
+
+  WebDocument document;
+  if (!file.Open(CURL(url)) || !file.ReadData(document.body))
+  {
+    CLog::Log(LOGERROR, "HbbTV bridge: fetching a document failed");
+    return {};
+  }
+
+  const CHttpHeader& header = file.GetHttpHeader();
+  document.url = file.GetURL();
+  document.setCookies = header.GetValues("set-cookie");
+  document.mimeType = header.GetMimeType();
+  document.charset = header.GetCharset();
+  if (document.mimeType.empty())
+    document.mimeType = "text/html";
+  else if (document.mimeType == "application/vnd.hbbtv.xhtml+xml")
+    document.mimeType = "application/xhtml+xml";
+  if (document.charset.empty())
+    document.charset = "UTF-8";
+  return document;
+}
+
+// The polyfill for the document at the given URL, to run before the scripts of the document, with
+// its player page at the URL the engine loads it from. Empty if the polyfill is not available.
+std::string PolyfillScript(const std::string& url,
+                           const std::string& playerUrl,
+                           const std::string& secret)
+{
+  const Polyfill& polyfill = GetPolyfill();
+  if (polyfill.script.empty())
+    return {};
+
+  return TokenScript(url, secret) + "document.kodiPlayerUrl=" + Quoted(playerUrl) + ";\n" +
+         polyfill.script;
+}
+
+// The polyfill's internal player page (orb://player) for the given URL. The polyfill loads
+// broadband media in an iframe with this page, which hosts the actual video element. The page gets
+// the secret only together with the origin of the main document that is to embed it, and neither
+// while no main document is known. Empty if the polyfill is not available.
+std::string PlayerPage(const std::string& url,
+                       const std::string& secret,
+                       const std::string& parentOrigin)
+{
+  const Polyfill& polyfill = GetPolyfill();
+  if (polyfill.playerPage.empty() || polyfill.iframeScript.empty() || polyfill.dashScript.empty())
+    return {};
+
+  std::string token = TokenScript(url, parentOrigin.empty() ? std::string() : secret);
+  if (!parentOrigin.empty())
+    token += "document.kodiParentOrigin=" + Quoted(parentOrigin) + ";\n";
+
+  // Like ORB on Android: token and media manager scripts go right after <head>.
+  std::string page = polyfill.playerPage;
+  StringUtils::Replace(page, "<head>",
+                       "<head><script>//<![CDATA[\n" + token + polyfill.iframeScript + "\n" +
+                           polyfill.dashScript + "\n//]]></script>");
+  return page;
+}
+} // unnamed namespace
+
+CPVRGUIHbbTVApplication::CPVRGUIHbbTVApplication(std::string url)
+  : m_url(std::move(url)),
+    m_secret(KODI::UTILITY::RandomToken())
+{
+}
+
+WebViewSetup CPVRGUIHbbTVApplication::Setup(const std::string& storageProfile) const
+{
+  WebViewSetup setup;
+  setup.storageProfile = storageProfile;
+  setup.userAgent = UserAgent(Views().GetEngineProduct());
+  setup.loadHeaders.emplace_back("Accept", ACCEPT_HEADER);
+  setup.viewportWidth = static_cast<unsigned int>(APP_PLANE_WIDTH);
+  setup.viewportHeight = static_cast<unsigned int>(APP_PLANE_HEIGHT);
+  setup.documentStartScripts.push_back({HIDE_SCROLL_BARS_SCRIPT, true});
+  if (std::string polyfill =
+          PolyfillScript(m_url, Views().GetOwnedSchemeUrl(ORB_SCHEME, ORB_PLAYER), m_secret);
+      !polyfill.empty())
+    setup.documentStartScripts.push_back({std::move(polyfill), false});
+  setup.transparent = true;
+  setup.pageRequestPrompt = BRIDGE_PROMPT;
+  setup.ownedSchemes.emplace_back(ORB_SCHEME);
+  setup.documentRequests = true;
+  return setup;
+}
+
+WebViewId CPVRGUIHbbTVApplication::View() const
+{
+  std::unique_lock lock(m_critSection);
+  return m_view;
+}
+
+void CPVRGUIHbbTVApplication::RunScript(const std::string& script) const
+{
+  if (const WebViewId view = View(); view != INVALID_WEB_VIEW)
+    Views().RunScript(view, script);
+}
+
+// Tell the application that the broadcast of the playing channel is presented. The
+// polyfill keeps the video/broadcast object in the connecting state until it hears this.
+void CPVRGUIHbbTVApplication::NotifyBroadcastPresenting() const
+{
+  const auto member =
+      CServiceBroker::GetPVRManager().PlaybackState()->GetPlayingChannelGroupMember();
+  if (!member)
+    return;
+
+  CVariant event(CVariant::VariantTypeObject);
+  event["onetId"] = 0;
+  event["transId"] = 0;
+  event["servId"] = member->Channel()->UniqueID();
+  event["statusCode"] = CHANNEL_STATUS_PRESENTING;
+  event["permanentError"] = false;
+  RunScript(EventScript("ChannelStatusChanged", event));
+}
+
+void CPVRGUIHbbTVApplication::ApplyBroadcastPresentation() const
+{
+  CRect videoWindow;
+  bool suspended = false;
+  {
+    std::unique_lock lock(m_critSection);
+    videoWindow = m_videoWindow;
+    suspended = m_presentationSuspended;
+  }
+
+  // While suspended the broadcast is parked outside the screen and muted.
+  const CRect window = suspended ? CRect(-1.0f, -1.0f, -0.5f, -0.5f) : videoWindow;
+  CGraphicContext& context = CServiceBroker::GetWinSystem()->GetGfxContext();
+  const RESOLUTION_INFO info = context.GetResInfo();
+  const float width = static_cast<float>(info.iScreenWidth);
+  const float height = static_cast<float>(info.iScreenHeight);
+  context.SetPlacedVideoWindow(
+      CRect(window.x1 * width, window.y1 * height, window.x2 * width, window.y2 * height));
+
+  const auto appVolume =
+      CServiceBroker::GetAppComponents().GetComponent<CApplicationVolumeHandling>();
+  if (appVolume->IsMuted() != suspended)
+    appVolume->SetMute(suspended);
+}
+
+void CPVRGUIHbbTVApplication::SetVideoRectangle(float x, float y, float width, float height)
+{
+  CRect videoWindow;
+  const bool fullScreen =
+      x == 0.0f && y == 0.0f && width == APP_PLANE_WIDTH && height == APP_PLANE_HEIGHT;
+  if (!fullScreen)
+  {
+    // The application plane is the largest centred 16:9 area of the view, and Kodi's full
+    // screen video window covers the view.
+    float viewWidth;
+    float viewHeight;
+    if (!Views().GetViewSize(View(), viewWidth, viewHeight))
+      return;
+    const float scale = std::min(viewWidth / APP_PLANE_WIDTH, viewHeight / APP_PLANE_HEIGHT);
+    const float offsetX = (viewWidth - APP_PLANE_WIDTH * scale) / 2;
+    const float offsetY = (viewHeight - APP_PLANE_HEIGHT * scale) / 2;
+    videoWindow = CRect((offsetX + x * scale) / viewWidth, (offsetY + y * scale) / viewHeight,
+                        (offsetX + (x + width) * scale) / viewWidth,
+                        (offsetY + (y + height) * scale) / viewHeight);
+  }
+  {
+    std::unique_lock lock(m_critSection);
+    m_videoWindow = videoWindow;
+  }
+  CLog::Log(LOGDEBUG, "HbbTV bridge: broadcast video {}", fullScreen ? "in full screen" : "scaled");
+  ApplyBroadcastPresentation();
+
+  // A scaled video sits behind page content; cut it free. Full screen video is overlaid
+  // by the page as a whole, so no hole is needed there.
+  if (fullScreen || x < 0.0f || y < 0.0f)
+    RunScript(VideoHoleScript(0.0f, 0.0f, 0.0f, 0.0f));
+  else
+    RunScript(VideoHoleScript(x, y, width, height));
+}
+
+void CPVRGUIHbbTVApplication::SetPresentationSuspended(bool suspended)
+{
+  CLog::Log(LOGDEBUG, "HbbTV bridge: broadcast presentation {}",
+            suspended ? "suspended" : "resumed");
+  {
+    std::unique_lock lock(m_critSection);
+    m_presentationSuspended = suspended;
+  }
+  ApplyBroadcastPresentation();
+  if (!suspended)
+    NotifyBroadcastPresenting();
+}
+
+bool CPVRGUIHbbTVApplication::HandleMethod(const std::string& method,
+                                           const CVariant& params,
+                                           CVariant& result,
+                                           bool& known)
+{
+  if (method == "Broadcast.getCurrentChannel" || method == "Broadcast.getCurrentChannelForEvent")
+  {
+    result = ChannelToVariant(
+        CServiceBroker::GetPVRManager().PlaybackState()->GetPlayingChannelGroupMember());
+    return true;
+  }
+  if (method == "Broadcast.getChannelList")
+  {
+    result = EmptyArray();
+    for (const auto& member : AllTVChannels())
+      result.push_back(ChannelToVariant(member));
+    return true;
+  }
+  if (method == "Broadcast.setChannelToCcid")
+  {
+    const auto member = FindByCcid(params["ccid"].asString());
+    if (member && CServiceBroker::GetPVRManager().Get<PVR::GUI::Playback>().SwitchToChannel(
+                      CFileItem(member)))
+      result = CHANNEL_CHANGE_OK;
+    else
+      result = CHANNEL_STATUS_UNKNOWN_CHANNEL;
+    return true;
+  }
+  if (method == "Broadcast.getComponents")
+  {
+    result = Components(static_cast<int>(params["type"].asInteger(COMPONENT_TYPE_ALL)));
+    return true;
+  }
+  if (method == "Broadcast.setVideoRectangle")
+  {
+    SetVideoRectangle(params["x"].asFloat(), params["y"].asFloat(), params["width"].asFloat(),
+                      params["height"].asFloat());
+    return false;
+  }
+  if (method == "Broadcast.setPresentationSuspended")
+  {
+    SetPresentationSuspended(params["presentationSuspended"].asBoolean());
+    return false;
+  }
+  if (method == "Broadcast.getVolume" || method == "Broadcast.setVolume")
+  {
+    const auto appVolume =
+        CServiceBroker::GetAppComponents().GetComponent<CApplicationVolumeHandling>();
+    if (method == "Broadcast.setVolume")
+    {
+      appVolume->SetVolume(static_cast<float>(params["volume"].asInteger()));
+      result = true;
+    }
+    else
+      result = static_cast<int>(appVolume->GetVolumePercent());
+    return true;
+  }
+  if (method == "Manager.createApplication")
+  {
+    const std::string url = ResolveApplicationUrl(params["url"].asString());
+    if (url.empty())
+    {
+      CLog::Log(LOGWARNING, "HbbTV bridge: cannot resolve the application to create");
+      result = false;
+      return true;
+    }
+    {
+      std::unique_lock lock(m_critSection);
+      m_handover = true;
+    }
+    Views().LoadUrl(View(), url);
+    result = true;
+    return true;
+  }
+  if (method == "Manager.destroyApplication")
+  {
+    {
+      std::unique_lock lock(m_critSection);
+      if (m_handover)
+      {
+        // The application replaced itself by the one just created and now quits.
+        CLog::Log(LOGDEBUG, "HbbTV bridge: application handed over, keeping the view");
+        m_handover = false;
+        return false;
+      }
+    }
+    // The application quits, like after the exit key.
+    CServiceBroker::GetPVRManager().Get<CPVRHbbTV>().CloseApplication();
+    return false;
+  }
+  if (method == "Manager.showApplication" || method == "Manager.hideApplication")
+  {
+    Views().SetViewVisible(View(), method == "Manager.showApplication");
+    return false;
+  }
+  if (method == "Manager.getKeyValues")
+  {
+    std::unique_lock lock(m_critSection);
+    result = m_keySet;
+    return true;
+  }
+  if (method == "Manager.setKeyValue")
+  {
+    std::unique_lock lock(m_critSection);
+    // Applications pass undefined at times (RTL launch bar). Keep the current set then,
+    // as TV sets do.
+    if (params["value"].isInteger() || params["value"].isDouble())
+      m_keySet = static_cast<int>(params["value"].asInteger()) & KEYSET_MAXIMUM;
+    result = m_keySet;
+    return true;
+  }
+  if (method == "SoftKeyboard.show")
+  {
+    std::unique_lock lock(m_critSection);
+    // The request arrives on the browser's thread; the dialog must run on Kodi's GUI thread.
+    if (!m_textInputActive)
+    {
+      m_textInputActive = true;
+      CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1,
+                                                 static_cast<void*>(&s_showKeyboard));
+    }
+    return false;
+  }
+
+  result = LocaleResult(method, CLanguage::GetInstance(),
+                        CServiceBroker::GetResourcesComponent().GetLangInfo().GetRegionTerritory());
+  if (!result.isNull())
+    return true;
+
+  const auto& statics = StaticResults();
+  const auto it = statics.find(method);
+  if (it == statics.end())
+  {
+    CLog::Log(LOGWARNING, "HbbTV bridge: unhandled method of {} characters", method.size());
+    known = false;
+    return false;
+  }
+  result = it->second;
+  return !result.isNull();
+}
+
+CVariant CPVRGUIHbbTVApplication::LocaleResult(const std::string& method,
+                                               const CLanguage& language,
+                                               const CTerritory& country)
+{
+  if (method == "Configuration.getPreferredAudioLanguage")
+    return language.Audio().AsIso6392T();
+  if (method == "Configuration.getPreferredAudioLanguage47")
+    return language.Audio().ToString();
+  if (method == "Configuration.getPreferredSubtitleLanguage")
+    return language.Subtitle().AsIso6392T();
+  if (method == "Configuration.getPreferredSubtitleLanguage47")
+    return language.Subtitle().ToString();
+  if (method == "Configuration.getPreferredUILanguage")
+    return language.UI().AsIso6392T();
+  if (method == "Configuration.getCountryId")
+    return country.AsIso3166_1Alpha3();
+  return {};
+}
+
+std::string CPVRGUIHbbTVApplication::OnViewPageRequest(WebViewId view, const std::string& body)
+{
+  CVariant request;
+  CVariant response(CVariant::VariantTypeObject);
+
+  const bool parsed = CJSONVariantParser::Parse(body, request);
+  if (parsed && !KODI::UTILITY::RandomTokenMatches(
+                    m_secret, std::as_const(request)["token"]["secret"].asString()))
+  {
+    bool first;
+    {
+      std::unique_lock lock(m_critSection);
+      first = !std::exchange(m_refusedWithoutSecret, true);
+    }
+    if (first)
+      CLog::Log(LOGDEBUG, "HbbTV bridge: refusing requests without the application's secret");
+    response["error"] = "SecurityError";
+  }
+  else if (!parsed || !request.isMember("method"))
+  {
+    CLog::Log(LOGERROR, "HbbTV bridge: invalid request of {} bytes", body.size());
+    response["error"] = "InvalidRequest";
+  }
+  else
+  {
+    const std::string method = request["method"].asString();
+    CVariant result;
+    bool known = true;
+    if (HandleMethod(method, request["params"], result, known))
+      response["result"] = result;
+    if (known)
+      CLog::Log(LOGDEBUG, "HbbTV bridge: {}", method);
+  }
+
+  std::string output;
+  CJSONVariantWriter::Write(response, output, true);
+  return output;
+}
+
+bool CPVRGUIHbbTVApplication::AcceptsKey(int virtualKey) const
+{
+  std::unique_lock lock(m_critSection);
+  return (m_keySet & KeySetOf(virtualKey)) != 0;
+}
+
+bool CPVRGUIHbbTVApplication::IsTextInputActive() const
+{
+  std::unique_lock lock(m_critSection);
+  return m_textInputActive;
+}
+
+void CPVRGUIHbbTVApplication::SendKey(int virtualKey) const
+{
+  RunScript(KeyEventScript(virtualKey, "keydown"));
+  RunScript(KeyEventScript(virtualKey, "keyup"));
+}
+
+void CPVRGUIHbbTVApplication::ShowKeyboard()
+{
+  if (!IsTextInputActive())
+    return;
+
+  std::string text;
+  const bool ok = CGUIKeyboardFactory::ShowAndGetInput(
+      text, CVariant{CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(29998)},
+      true);
+  {
+    std::unique_lock lock(m_critSection);
+    m_textInputActive = false;
+  }
+  if (ok)
+    RunScript(TextInputScript(text));
+}
+
+void CPVRGUIHbbTVApplication::ResetBroadcastPresentation()
+{
+  {
+    std::unique_lock lock(m_critSection);
+    if (m_videoWindow.IsEmpty() && !m_presentationSuspended)
+      return;
+    m_videoWindow = CRect();
+    m_presentationSuspended = false;
+  }
+  ApplyBroadcastPresentation();
+}
+
+void CPVRGUIHbbTVApplication::OnViewCreated(WebViewId view)
+{
+  {
+    std::unique_lock lock(m_critSection);
+    m_view = view;
+  }
+  Views().LoadUrl(view, m_url);
+}
+
+void CPVRGUIHbbTVApplication::OnViewUnavailable(WebViewId view, const std::string& reason)
+{
+  ResetBroadcastPresentation();
+}
+
+void CPVRGUIHbbTVApplication::OnViewClosed(WebViewId view)
+{
+  ResetBroadcastPresentation();
+}
+
+void CPVRGUIHbbTVApplication::OnViewNewDocument(WebViewId view, const std::string& url)
+{
+  // A new document starts with a fresh key set and the broadcast in full screen until it asks
+  // otherwise.
+  {
+    std::unique_lock lock(m_critSection);
+    m_handover = false;
+    m_keySet = 0;
+    m_documentOrigin = OriginOf(url);
+  }
+  ResetBroadcastPresentation();
+}
+
+std::optional<WebDocument> CPVRGUIHbbTVApplication::OnViewDocumentRequest(
+    WebViewId view, const WebDocumentRequest& document)
+{
+  return FetchDocument(document.url, UserAgent(Views().GetEngineProduct()), document.cookies);
+}
+
+std::optional<WebResource> CPVRGUIHbbTVApplication::OnViewResourceRequest(WebViewId view,
+                                                                          const std::string& url)
+{
+  std::string documentOrigin;
+  {
+    std::unique_lock lock(m_critSection);
+    documentOrigin = m_documentOrigin;
+  }
+  WebResource resource;
+  resource.body = PlayerPage(url, m_secret, documentOrigin);
+  if (resource.body.empty())
+    return {};
+
+  resource.mimeType = "text/html";
+  resource.charset = "UTF-8";
+  resource.noStore = true;
+  return resource;
+}
