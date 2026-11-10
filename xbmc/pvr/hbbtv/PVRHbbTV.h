@@ -25,6 +25,7 @@ class CEvent;
 namespace PVR
 {
 struct CAITSection;
+class CPVRGUIHbbTVApplication;
 
 /*!
  * Interactive applications signalled for the channel currently being played. Fed by the
@@ -72,6 +73,9 @@ public:
   //! The view of the running application, KODI::WEB::INVALID_WEB_VIEW without one.
   KODI::WEB::WebViewId GetApplicationView() const;
 
+  //! The running application, nullptr without one.
+  std::shared_ptr<CPVRGUIHbbTVApplication> GetApplication() const;
+
   //! Cookies, storage and cache of the applications of one broadcaster organisation.
   static std::string StorageProfile(uint32_t organisationId);
 
@@ -85,6 +89,7 @@ private:
   bool m_avStarted{false};
   std::map<uint8_t, std::vector<CPVRHbbTVApplication>> m_sections;
   KODI::WEB::WebViewId m_view{KODI::WEB::INVALID_WEB_VIEW};
+  std::shared_ptr<CPVRGUIHbbTVApplication> m_application;
 };
 
 } // namespace PVR

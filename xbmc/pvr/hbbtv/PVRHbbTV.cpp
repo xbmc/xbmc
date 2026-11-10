@@ -12,12 +12,12 @@
 #include "application/ApplicationComponents.h"
 #include "jobs/JobManager.h"
 #include "pvr/PVRManager.h"
+#include "pvr/guilib/hbbtv/PVRGUIHbbTVBridge.h"
 #include "pvr/hbbtv/AITParser.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
-#include "web/IWebViewOwner.h"
 #include "web/WebViewManager.h"
 
 #include <mutex>
@@ -32,17 +32,6 @@ CWebViewManager& Views()
 {
   return *CServiceBroker::GetAppComponents().GetComponent<CWebViewManager>();
 }
-
-class CApplicationView : public IWebViewOwner
-{
-public:
-  explicit CApplicationView(std::string url) : m_url(std::move(url)) {}
-
-  void OnViewCreated(WebViewId view) override { Views().LoadUrl(view, m_url); }
-
-private:
-  const std::string m_url;
-};
 } // namespace
 
 void CPVRHbbTV::OnSection(const CAITSection& section)
@@ -197,16 +186,15 @@ bool CPVRHbbTV::Launch(const std::string& url, uint32_t organisationId)
 
   CloseApplication();
 
-  WebViewSetup setup;
-  setup.storageProfile = StorageProfile(organisationId);
-  setup.transparent = true;
-
-  const WebViewId view = Views().OpenView(setup, std::make_shared<CApplicationView>(url));
+  auto application = std::make_shared<CPVRGUIHbbTVApplication>(url);
+  const WebViewId view =
+      Views().OpenView(application->Setup(StorageProfile(organisationId)), application);
   if (view == INVALID_WEB_VIEW)
     return false;
 
   std::unique_lock lock(m_critSection);
   m_view = view;
+  m_application = std::move(application);
   return true;
 }
 
@@ -225,12 +213,16 @@ bool CPVRHbbTV::LaunchAutostartApplication()
 void CPVRHbbTV::CloseApplication()
 {
   WebViewId view = INVALID_WEB_VIEW;
+  std::shared_ptr<CPVRGUIHbbTVApplication> application;
   {
     std::unique_lock lock(m_critSection);
     std::swap(view, m_view);
+    std::swap(application, m_application);
   }
   if (view != INVALID_WEB_VIEW)
     Views().CloseView(view);
+  if (application)
+    application->ResetBroadcastPresentation();
 }
 
 bool CPVRHbbTV::IsApplicationRunning() const
@@ -242,6 +234,12 @@ WebViewId CPVRHbbTV::GetApplicationView() const
 {
   std::unique_lock lock(m_critSection);
   return Views().IsViewOpen(m_view) ? m_view : INVALID_WEB_VIEW;
+}
+
+std::shared_ptr<CPVRGUIHbbTVApplication> CPVRHbbTV::GetApplication() const
+{
+  std::unique_lock lock(m_critSection);
+  return Views().IsViewOpen(m_view) ? m_application : nullptr;
 }
 
 std::string CPVRHbbTV::StorageProfile(uint32_t organisationId)

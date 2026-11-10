@@ -1,0 +1,61 @@
+Observe the document for elements added to it
+
+The object manager, the A/V control object and the text input and
+media element extensions watch document.documentElement, or
+document.body without it, for the elements a page adds. WebView2 runs
+a script added with AddScriptToExecuteOnDocumentCreated() before the
+document has an element, so both are null there, observe() throws a
+TypeError and the polyfill stops before hbbtv.core.initialise(). The
+document exists from the start, and with subtree set its observer
+sees the same additions, the document element itself included.
+
+diff --git a/src/extensions/mediaelementextension.js b/src/extensions/mediaelementextension.js
+index b76b9ab..4ec760d 100644
+--- a/src/extensions/mediaelementextension.js
++++ b/src/extensions/mediaelementextension.js
+@@ -723,7 +723,7 @@ hbbtv.objects.MediaElementExtension = (function() {
+             childList: true,
+             subtree: true,
+         };
+-        observer.observe(document.documentElement || document.body, config);
++        observer.observe(document, config);
+     }
+ 
+     addSourceSetterIntercept();
+diff --git a/src/extensions/textinputextension.js b/src/extensions/textinputextension.js
+index b397dcf..f94ac2f 100644
+--- a/src/extensions/textinputextension.js
++++ b/src/extensions/textinputextension.js
+@@ -36,5 +36,5 @@
+         childList: true,
+         subtree: true,
+     };
+-    observer.observe(document.documentElement || document.body, config);
++    observer.observe(document, config);
+ })();
+diff --git a/src/objectmanager.js b/src/objectmanager.js
+index 72bfed0..402c9c8 100644
+--- a/src/objectmanager.js
++++ b/src/objectmanager.js
+@@ -134,7 +134,7 @@ hbbtv.objectManager = (function() {
+             childList: true,
+             subtree: true,
+         };
+-        observer.observe(document.documentElement || document.body, config);
++        observer.observe(document, config);
+     }
+ 
+     // Override createElement install a proxy to monitor and intercept objects. Needed for the
+diff --git a/src/objects/avcontrol.js b/src/objects/avcontrol.js
+index 45e233b..87ebc55 100644
+--- a/src/objects/avcontrol.js
++++ b/src/objects/avcontrol.js
+@@ -64,7 +64,7 @@ hbbtv.objects.AVControl = (function() {
+             }
+         }
+     });
+-    observer.observe(document.documentElement || document.body, {
++    observer.observe(document, {
+         childList: true,
+         subtree: true,
+     });

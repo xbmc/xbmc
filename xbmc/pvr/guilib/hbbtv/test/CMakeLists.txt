@@ -1,0 +1,3 @@
+set(SOURCES TestPVRGUIHbbTVApplication.cpp)
+
+core_add_test_library(pvr_guilib_hbbtv_test)
