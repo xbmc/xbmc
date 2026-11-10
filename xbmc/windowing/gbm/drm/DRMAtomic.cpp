@@ -31,12 +31,6 @@ using namespace KODI::WINDOWING::GBM;
 
 void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool videoLayer)
 {
-  // Declared at function scope so the blob outlives drmModeAtomicCommit.
-  // DRM requires the blob to remain alive for the duration of the commit;
-  // destroying it before the commit returns leaves the atomic request
-  // referencing an invalid id and the kernel rejects with EINVAL.
-  CDRMPropertyBlob modeBlob;
-
   if (m_old_crtc != nullptr)
   {
     if (m_old_crtc->GetId() != m_crtc->GetId())
@@ -78,11 +72,8 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     if (!AddProperty(m_connector, "CRTC_ID", m_crtc->GetCrtcId()))
       return;
 
-    modeBlob = CDRMPropertyBlob(m_fd, m_mode, sizeof(*m_mode));
-    if (!modeBlob.IsValid())
-      return;
-
-    if (!AddProperty(m_crtc, "MODE_ID", modeBlob.Get()))
+    auto modeBlob = std::make_shared<CDRMPropertyBlob>(m_fd, m_mode, sizeof(*m_mode));
+    if (!AddBlobProperty(m_crtc, "MODE_ID", modeBlob))
       return;
 
     if (!AddProperty(m_crtc, "ACTIVE", m_active ? 1 : 0))
