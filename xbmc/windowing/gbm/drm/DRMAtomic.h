@@ -16,6 +16,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace KODI
@@ -50,6 +51,13 @@ public:
   //! Commit one property on its own, for when no frame follows to carry it
   bool CommitProperty(CDRMObject* object, const char* name, uint64_t value);
 
+  //! \brief Whether the kernel accepts these properties of the object on top of its current state
+  bool TestProperties(CDRMObject* object,
+                      const std::vector<std::pair<const char*, uint64_t>>& properties);
+
+  //! \brief Whether the last FlipPage request was refused and passes without the video plane
+  bool VideoPlaneRefused() const { return m_videoPlaneRefused; }
+
   // Probe whether any DRM device supports atomic modesetting, with no
   // connector required. Used to decide atomic-vs-legacy before falling back.
   static bool SupportsAtomicModesetting();
@@ -58,9 +66,11 @@ private:
   void DrmAtomicCommit(int fb_id, int flags, bool rendered, bool videoLayer);
   bool UseLastRequest();
   void AddFences(CDRMPlane* plane);
+  bool PassesWithout(CDRMObject* object, int flags);
 
   bool m_need_modeset{true};
   bool m_active = true;
+  bool m_videoPlaneRefused{false};
 
   class CDRMAtomicRequest
   {
@@ -72,6 +82,8 @@ private:
     drmModeAtomicReqPtr Get() const { return m_atomicRequest.get(); }
 
     bool AddProperty(CDRMObject* object, const char* name, uint64_t value);
+    //! \brief Take over the items of the source, leaving out the object's; false if it has none
+    bool CopyWithout(const CDRMAtomicRequest& source, CDRMObject* object);
     void HoldBlob(std::shared_ptr<CDRMPropertyBlob> blob) { m_blobs.push_back(std::move(blob)); }
     void RemoveProperty(const char* name);
     void CacheProperties();
@@ -80,6 +92,7 @@ private:
     static void LogAtomicDiff(CDRMAtomicRequest* current, CDRMAtomicRequest* old);
 
   private:
+    bool AddItem(CDRMObject* object, uint32_t propertyId, uint64_t value);
     static void LogAtomicRequest(
         uint8_t logLevel, std::map<CDRMObject*, std::map<uint32_t, uint64_t>>& atomicRequestItems);
 
