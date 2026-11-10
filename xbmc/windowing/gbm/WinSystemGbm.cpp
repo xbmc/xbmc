@@ -617,6 +617,11 @@ void CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async)
   // the commit switched its video plane off
   m_releasedVideoLayerBridge.reset();
 
+  // only the render thread flips with videoLayer set, so the bridge's state stays on its thread
+  auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
+  if (drm && videoLayer && m_videoLayerBridge && drm->VideoPlaneRefused())
+    m_videoLayerBridge->CommitRefused();
+
   UpdateDriverLimitedRange();
   RetryBroadcastRange();
 
