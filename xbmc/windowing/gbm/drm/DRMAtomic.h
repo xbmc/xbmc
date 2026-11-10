@@ -16,6 +16,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace KODI
@@ -50,6 +51,13 @@ public:
   //! Commit one property on its own, for when no frame follows to carry it
   bool CommitProperty(CDRMObject* object, const char* name, uint64_t value);
 
+  //! \brief Whether the kernel accepts these properties of the object on top of its current state
+  bool TestProperties(CDRMObject* object,
+                      const std::vector<std::pair<const char*, uint64_t>>& properties);
+
+  //! \brief Whether the last FlipPage request failed its TEST_ONLY commit
+  bool CommitTestRefused() const { return m_commitTestRefused; }
+
   // Probe whether any DRM device supports atomic modesetting, with no
   // connector required. Used to decide atomic-vs-legacy before falling back.
   static bool SupportsAtomicModesetting();
@@ -59,6 +67,7 @@ private:
 
   bool m_need_modeset{true};
   bool m_active = true;
+  bool m_commitTestRefused{false};
 
   class CDRMAtomicRequest
   {
