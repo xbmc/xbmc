@@ -15,6 +15,7 @@
 #include "addons/Skin.h"
 #include "addons/addoninfo/AddonType.h"
 #include "application/AppParams.h"
+#include "application/ApplicationComponents.h"
 #include "cores/AudioEngine/Engines/ActiveAE/ActiveAESettings.h"
 #if defined(HAS_WEB_SERVER)
 #include "network/WebServer.h"
@@ -25,6 +26,7 @@
 #include "settings/SettingsComponent.h"
 #include "utils/FontUtils.h"
 #include "utils/StringUtils.h"
+#include "web/WebViewManager.h"
 #include "windowing/WinSystem.h"
 
 #ifdef TARGET_WASM
@@ -141,6 +143,15 @@ bool IsHDRDisplay(const std::string& /*condition*/,
                   const SettingConstPtr& /*setting*/)
 {
   return CServiceBroker::GetWinSystem()->IsHDRDisplay();
+}
+
+bool HasWebBackend(const std::string& /*condition*/,
+                   const std::string& /*value*/,
+                   const SettingConstPtr& /*setting*/)
+{
+  return CServiceBroker::GetAppComponents()
+      .GetComponent<KODI::WEB::CWebViewManager>()
+      ->HasBackend();
 }
 
 bool IsMasterUser(const std::string& /*condition*/,
@@ -491,6 +502,7 @@ void CSettingConditions::Initialize()
   m_complexConditions.try_emplace("supportsvideosuperresolution", SupportsVideoSuperResolution);
   m_complexConditions.try_emplace("supportsdolbyvision", SupportsDolbyVision);
   m_complexConditions.try_emplace("ishdrdisplay", IsHDRDisplay);
+  m_complexConditions.try_emplace("haswebbackend", HasWebBackend);
   m_complexConditions.try_emplace("ismasteruser", IsMasterUser);
   m_complexConditions.try_emplace("hassubtitlesfontextensions", HasSubtitlesFontExtensions);
   m_complexConditions.try_emplace("profilecanwritedatabase", ProfileCanWriteDatabase);

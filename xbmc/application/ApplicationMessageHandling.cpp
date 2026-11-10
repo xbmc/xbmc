@@ -863,6 +863,7 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
           ANNOUNCEMENT::PlayerEvent{ANNOUNCEMENT::EVENT::PLAYER::AVStart{
               m_app.CurrentFileItemPtr(), PlayingStreams(m_app.CurrentFileItem())}});
       m_app.m_playerEvent.Set();
+      CServiceBroker::GetPVRManager().OnAVStarted();
 #ifdef HAS_PYTHON
       // informs python script currently running playback has started
       // (does nothing if python is not loaded)

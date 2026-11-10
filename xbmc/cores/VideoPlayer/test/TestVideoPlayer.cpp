@@ -228,6 +228,7 @@ public:
     m_CurrentTeletext.syncState = IDVDStreamPlayer::SYNC_INSYNC;
     m_CurrentRadioRDS.syncState = IDVDStreamPlayer::SYNC_INSYNC;
     m_CurrentAudioID3.syncState = IDVDStreamPlayer::SYNC_INSYNC;
+    m_CurrentAIT.syncState = IDVDStreamPlayer::SYNC_INSYNC;
   }
   double GetOffsetPts() const { return m_offset_pts; }
   IDVDStreamPlayer::ESyncState GetVideoSyncState() const { return m_CurrentVideo.syncState; }
@@ -236,6 +237,7 @@ public:
   IDVDStreamPlayer::ESyncState GetTeletextSyncState() const { return m_CurrentTeletext.syncState; }
   IDVDStreamPlayer::ESyncState GetRadioRDSSyncState() const { return m_CurrentRadioRDS.syncState; }
   IDVDStreamPlayer::ESyncState GetAudioID3SyncState() const { return m_CurrentAudioID3.syncState; }
+  IDVDStreamPlayer::ESyncState GetAITSyncState() const { return m_CurrentAIT.syncState; }
 
   //! Whether settings are kept for \p item as it closes
   bool InvokeUpdateClosingItem(CFileItem& item)
@@ -1524,6 +1526,7 @@ TEST_F(TestVideoPlayer, AReopenedLiveSourceStartsLikeANewlyOpenedOne)
   EXPECT_EQ(IDVDStreamPlayer::SYNC_STARTING, player.GetTeletextSyncState());
   EXPECT_EQ(IDVDStreamPlayer::SYNC_STARTING, player.GetRadioRDSSyncState());
   EXPECT_EQ(IDVDStreamPlayer::SYNC_STARTING, player.GetAudioID3SyncState());
+  EXPECT_EQ(IDVDStreamPlayer::SYNC_STARTING, player.GetAITSyncState());
 }
 
 TEST_F(TestVideoPlayer, AReleasedStoredSourceKeepsItsSubtitleStreamOpen)
