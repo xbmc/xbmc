@@ -764,6 +764,14 @@
       <blue>Blue</blue>
     </keyboard>
   </Teletext>
+  <PVRRemoteKeys>
+    <keyboard>
+      <red>Red</red>
+      <green>Green</green>
+      <yellow>Yellow</yellow>
+      <blue>Blue</blue>
+    </keyboard>
+  </PVRRemoteKeys>
   <FavouritesBrowser>
     <keyboard>
       <u>MoveItemUp</u>
