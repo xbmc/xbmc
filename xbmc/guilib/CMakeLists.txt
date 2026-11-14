@@ -152,6 +152,7 @@ set(HEADERS AspectRatio.h
             IAudioDeviceChangedCallback.h
             IDirtyRegionSolver.h
             IGUIContainer.h
+            IGUIMediaOverlay.h
             iimage.h
             imagefactory.h
             ImageSettings.h

@@ -13,6 +13,7 @@
 #include "GUIInfoManager.h"
 #include "GUIPassword.h"
 #include "GUITexture.h"
+#include "IGUIMediaOverlay.h"
 #include "ServiceBroker.h"
 #include "WindowIDs.h"
 #include "addons/Skin.h"
@@ -75,6 +76,11 @@ namespace
 {
 // buffers older than this are fully redrawn
 constexpr int MAX_BUFFER_AGE = 10;
+
+bool IsMediaWindow(int window)
+{
+  return window == WINDOW_FULLSCREEN_VIDEO || window == WINDOW_VISUALISATION;
+}
 } // namespace
 
 // Dialog includes
@@ -1295,12 +1301,19 @@ void CGUIWindowManager::Process(unsigned int currentTime)
 
   m_dirtyregions.clear();
 
-  CGUIWindow* pWindow = GetWindow(GetActiveWindow());
+  const int activeWindow = GetActiveWindow();
+  m_mediaWindowWithInput =
+      IsMediaWindow(activeWindow) && !HasModalDialog(true) ? activeWindow : WINDOW_INVALID;
+
+  CGUIWindow* pWindow = GetWindow(activeWindow);
   if (pWindow)
   {
     pWindow->DoProcess(currentTime, m_dirtyregions);
     m_guiSurround.Process(currentTime, m_dirtyregions);
   }
+
+  if (m_mediaOverlay && IsMediaWindow(activeWindow))
+    m_mediaOverlay->Process(currentTime, m_dirtyregions);
 
   // process all dialogs - visibility may change etc.
   // copy shared_ptrs to ensure windows stay alive during iteration even if map is modified
@@ -1330,6 +1343,13 @@ void CGUIWindowManager::Process(unsigned int currentTime)
 
   for (auto& itr : m_dirtyregions)
     m_tracker.MarkDirtyRegion(itr);
+}
+
+void CGUIWindowManager::SetMediaOverlay(IGUIMediaOverlay* overlay)
+{
+  std::unique_lock lock(CServiceBroker::GetWinSystem()->GetGfxContext());
+  m_mediaOverlay = overlay;
+  MarkDirty();
 }
 
 void CGUIWindowManager::MarkDirty()
@@ -1375,24 +1395,53 @@ void CGUIWindowManager::RenderPass() const
 
 void CGUIWindowManager::RenderPassSingle() const
 {
-  CGUIWindow* pWindow = GetWindow(GetActiveWindow());
+  // The GUI goes to the top layer if there is one, e.g. above an HbbTV application. Only the
+  // window presenting the playing media stays beneath it.
+  CWinSystemBase* winSystem = CServiceBroker::GetWinSystem();
+  const int activeWindow = GetActiveWindow();
+  const bool mediaWindow = IsMediaWindow(activeWindow);
+  bool topLayer = false;
+
+  CGUIWindow* pWindow = GetWindow(activeWindow);
   if (pWindow)
+  {
+    if (!mediaWindow)
+      topLayer = winSystem->BeginTopLayer();
     pWindow->DoRender();
+  }
+
+  if (m_mediaOverlay && mediaWindow)
+    m_mediaOverlay->Render();
 
   // we render the dialogs based on their render order.
   auto renderList = m_activeDialogs;
   stable_sort(renderList.begin(), renderList.end(), RenderOrderSortFunction);
+
+  if (!topLayer)
+    topLayer = winSystem->BeginTopLayer();
 
   for (const auto& window : renderList)
   {
     if (window->IsDialogRunning())
       window->DoRender();
   }
+
+  if (topLayer)
+    winSystem->EndTopLayer();
 }
 
 void CGUIWindowManager::RenderPassDual() const
 {
-  CGUIWindow* pWindow = GetWindow(GetActiveWindow());
+  // The GUI goes to the top layer if there is one, e.g. above an HbbTV application. Only the
+  // window presenting the playing media stays beneath it.
+  CWinSystemBase* winSystem = CServiceBroker::GetWinSystem();
+  const int activeWindow = GetActiveWindow();
+
+  CGUIWindow* pWindow = GetWindow(activeWindow);
+
+  const bool topLayer = winSystem->BeginTopLayer();
+  const bool mediaWindow = IsMediaWindow(activeWindow);
+  const bool windowBeneath = topLayer && mediaWindow;
 
   auto renderList = m_activeDialogs;
   stable_sort(renderList.begin(), renderList.end(), RenderOrderSortFunction);
@@ -1405,6 +1454,9 @@ void CGUIWindowManager::RenderPassDual() const
       (*it)->DoRender();
   }
 
+  if (windowBeneath)
+    winSystem->SuspendTopLayer();
+
   if (pWindow)
     pWindow->DoRender();
 
@@ -1415,11 +1467,20 @@ void CGUIWindowManager::RenderPassDual() const
     pWindow->DoRender();
   }
 
+  if (m_mediaOverlay && mediaWindow)
+    m_mediaOverlay->Render();
+
+  if (windowBeneath)
+    winSystem->ResumeTopLayer();
+
   for (const auto& window : renderList)
   {
     if (window->IsDialogRunning())
       window->DoRender();
   }
+
+  if (topLayer)
+    winSystem->EndTopLayer();
 }
 
 void CGUIWindowManager::RenderEx() const
