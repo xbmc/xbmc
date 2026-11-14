@@ -73,6 +73,11 @@ public:
 
   void DoProcess(unsigned int currentTime, CDirtyRegionList &dirtyregions) override;
 
+  //! Record a visible video control in the current processing pass.
+  void NotifyVideoControlVisible() { m_videoControlVisible = true; }
+  //! Whether the last processing pass found a visible video control.
+  bool HasVisibleVideoControl() const { return m_videoControlVisible; }
+
   /*! \brief Main render function, called every frame.
    Window classes should override this only if they need to alter how something is rendered.
    General updating on a per-frame basis should be handled in FrameMove instead, as DoRender
@@ -302,6 +307,7 @@ protected:
   bool m_custom;
 
 private:
+  bool m_videoControlVisible{false};
   std::map<std::string, CVariant, icompare> m_mapProperties;
   std::map<INFO::InfoPtr, bool> m_xmlIncludeConditions; ///< \brief used to store conditions used to resolve includes for this window
 };

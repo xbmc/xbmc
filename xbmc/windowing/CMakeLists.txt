@@ -8,6 +8,7 @@ set(SOURCES GraphicContext.cpp
 set(HEADERS GraphicContext.h
             GuiGeometry.h
             OSScreenSaver.h
+            PageLayer.h
             Resolution.h
             WinEvents.h
             WindowSystemFactory.h

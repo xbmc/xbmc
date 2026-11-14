@@ -8,10 +8,14 @@
 
 #include "ServiceBroker.h"
 #include "guilib/GUIMessage.h"
+#include "guilib/GUIVideoControl.h"
 #include "guilib/GUIWindow.h"
+#include "guilib/IGUIMediaOverlay.h"
 #include "guilib/VisibleEffect.h"
 #include "guilib/test/TestGUIStubs.h"
 #include "messaging/ApplicationMessenger.h"
+#include "settings/AdvancedSettings.h"
+#include "settings/SettingsComponent.h"
 
 #include <memory>
 #include <thread>
@@ -109,4 +113,99 @@ TEST_F(TestGUIWindowAnimations, ReinitializationRestoresAnimatedCloseAfterForced
   EXPECT_TRUE(window.IsWindowActive());
   ProcessFrame(window, 2000 + CLOSE_DURATION);
   EXPECT_FALSE(window.IsWindowActive());
+}
+
+namespace
+{
+class CVideoTestWindow : public CGUIWindow
+{
+public:
+  explicit CVideoTestWindow(int id) : CGUIWindow(id, "") { m_needsScaling = false; }
+  bool IsDialog() const override { return true; }
+};
+
+class CCountingVideoControl : public CGUIVideoControl
+{
+public:
+  explicit CCountingVideoControl(int parent) : CGUIVideoControl(parent, 2, 0, 0, 100, 100) {}
+  void Process(unsigned int currentTime, CDirtyRegionList& dirtyRegions) override
+  {
+    ++passes;
+    CGUIVideoControl::Process(currentTime, dirtyRegions);
+  }
+  unsigned int passes{0};
+};
+
+class CCountingOverlay : public IGUIMediaOverlay
+{
+public:
+  void Process(unsigned int, CDirtyRegionList&) override {}
+  void ProcessVideoControl(unsigned int) override { ++passes; }
+  void Render() override {}
+  unsigned int passes{0};
+};
+} // namespace
+
+TEST_F(TestGUIWindowAnimations, VideoControlVisibilityFollowsProcessedWindowPasses)
+{
+  auto settings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
+  const bool previousSmartRedraw = settings->m_guiSmartRedraw;
+  auto& manager = CServiceBroker::GetGUI()->GetWindowManager();
+  CCountingOverlay overlay;
+  auto* window = new CVideoTestWindow(5000);
+  auto* group = new CGUIControlGroup(5000, 1, 0, 0, 100, 100);
+  auto* video = new CCountingVideoControl(5000);
+  group->AddControl(video);
+  window->AddControl(group);
+  ASSERT_TRUE(manager.Add(window));
+  settings->m_guiSmartRedraw = true;
+  manager.SetMediaOverlay(&overlay);
+
+  unsigned int time = 0;
+  do
+  {
+    manager.Process(time++);
+  } while (window->IsControlDirty());
+
+  EXPECT_TRUE(window->HasVisibleVideoControl());
+  const unsigned int videoPasses = video->passes;
+  const unsigned int overlayPasses = overlay.passes;
+  EXPECT_GT(videoPasses, 0);
+  EXPECT_EQ(overlayPasses, videoPasses);
+  manager.Process(time++);
+  EXPECT_TRUE(window->HasVisibleVideoControl());
+  EXPECT_EQ(video->passes, videoPasses);
+  EXPECT_EQ(overlay.passes, overlayPasses + 1);
+
+  group->SetVisible(false);
+  EXPECT_TRUE(window->IsControlDirty());
+  manager.Process(time++);
+  EXPECT_FALSE(window->HasVisibleVideoControl());
+  EXPECT_EQ(video->passes, videoPasses);
+  EXPECT_EQ(overlay.passes, overlayPasses + 1);
+
+  group->SetVisible(true);
+  window->MarkDirtyRegion();
+  manager.Process(time++);
+  EXPECT_TRUE(window->HasVisibleVideoControl());
+  EXPECT_EQ(overlay.passes, overlayPasses + 2);
+
+  video->SetVisible(false);
+  EXPECT_TRUE(window->IsControlDirty());
+  manager.Process(time++);
+  EXPECT_FALSE(window->HasVisibleVideoControl());
+  EXPECT_EQ(overlay.passes, overlayPasses + 2);
+
+  video->SetVisible(true);
+  window->MarkDirtyRegion();
+  manager.Process(time++);
+  EXPECT_TRUE(window->HasVisibleVideoControl());
+  EXPECT_EQ(overlay.passes, overlayPasses + 3);
+  window->OnDeinitWindow(0);
+  EXPECT_FALSE(window->HasVisibleVideoControl());
+  manager.Remove(5000);
+  manager.Process(time++);
+  EXPECT_EQ(overlay.passes, overlayPasses + 3);
+  manager.SetMediaOverlay(nullptr);
+  settings->m_guiSmartRedraw = previousSmartRedraw;
 }

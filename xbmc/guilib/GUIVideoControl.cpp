@@ -10,6 +10,7 @@
 
 #include "GUIComponent.h"
 #include "GUITexture.h"
+#include "GUIWindow.h"
 #include "GUIWindowManager.h"
 #include "ServiceBroker.h"
 #include "application/ApplicationComponents.h"
@@ -36,6 +37,17 @@ void CGUIVideoControl::Process(unsigned int currentTime, CDirtyRegionList &dirty
   //! @todo Proper processing which marks when its actually changed. Just mark always for now.
   const auto& components = CServiceBroker::GetAppComponents();
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
+  if (IsVisible())
+  {
+    for (CGUIControl* parent = GetParentControl(); parent; parent = parent->GetParentControl())
+    {
+      if (auto* window = dynamic_cast<CGUIWindow*>(parent))
+      {
+        window->NotifyVideoControlVisible();
+        break;
+      }
+    }
+  }
   // Only fire for single-plane renderers where video draws via the GUI walk.
   // See CGUIWindowFullScreen::Process for full rationale.
   const bool renderingVideo = appPlayer->IsRenderingVideo();
@@ -89,8 +101,18 @@ void CGUIVideoControl::Render()
 
     KODI::UTILS::COLOR::Color alpha =
         CServiceBroker::GetWinSystem()->GetGfxContext().MergeAlpha(0xFF000000) >> 24;
-    // The HDR composite also draws the video behind the GUI, so it needs the same hole.
-    if (appPlayer->IsRenderingVideoLayer() || CServiceBroker::GetWinSystem()->IsHdrComposite())
+    // With the GUI redirected to the top layer, the video goes to the window beneath and
+    // the layer gets a hole for it.
+    const bool guiLayer =
+        !appPlayer->IsRenderingVideoLayer() && CServiceBroker::GetWinSystem()->SuspendTopLayer();
+    if (guiLayer)
+    {
+      appPlayer->Render(false, alpha);
+      CServiceBroker::GetWinSystem()->ResumeTopLayer();
+    }
+
+    if (appPlayer->IsRenderingVideoLayer() || CServiceBroker::GetWinSystem()->IsHdrComposite() ||
+        guiLayer)
     {
       CRect old = CServiceBroker::GetWinSystem()->GetGfxContext().GetScissors();
       CRect region = GetRenderRegion();

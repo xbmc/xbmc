@@ -16,6 +16,7 @@
 #include "guilib/WindowIDs.h"
 #include "messaging/IMessageTarget.h"
 
+#include <atomic>
 #include <list>
 #include <memory>
 #include <unordered_map>
@@ -24,6 +25,7 @@
 
 class CGUIDialog;
 class CGUIMediaWindow;
+class IGUIMediaOverlay;
 
 #ifdef TARGET_WINDOWS_STORE
 #pragma pack(push, 8)
@@ -104,6 +106,11 @@ public:
   /*! \brief Tell the surround its settings moved, so the next frame paints the new ones.
    */
   void InvalidateSurround() { m_guiSurround.Invalidate(); }
+
+  /*! \brief Draw an overlay above the media window, nullptr for none. Once this returned, the
+   *   overlay it replaced is called no more.
+   */
+  void SetMediaOverlay(IGUIMediaOverlay* overlay);
 
   /*! \brief True if Process() collected any dirty regions this frame.
    *   Callable after Process() to decide whether the render pass needs
@@ -224,6 +231,12 @@ public:
   int GetActiveWindow() const;
   int GetActiveWindowOrDialog() const;
   bool HasModalDialog(bool ignoreClosing) const;
+
+  /*!
+   * \brief The window presenting the playing media if it takes the input: it is the active
+   * window and no modal dialog is open. WINDOW_INVALID otherwise. Can be called from any thread.
+   */
+  int GetMediaWindowWithInput() const { return m_mediaWindowWithInput; }
   bool HasVisibleModalDialog() const;
   bool IsDialogTopmost(int id, bool modal = false) const;
   bool IsDialogTopmost(const std::string &xmlFile, bool modal = false) const;
@@ -306,10 +319,12 @@ private:
 
   int  m_iNested;
   bool m_initialized;
+  std::atomic<int> m_mediaWindowWithInput{WINDOW_INVALID};
   mutable bool m_touchGestureActive{false};
   mutable bool m_inhibitTouchGestureEvents{false};
 
   mutable CGUISurroundRenderer m_guiSurround;
+  IGUIMediaOverlay* m_mediaOverlay{nullptr};
 
   CDirtyRegionList m_dirtyregions;
   CDirtyRegionTracker m_tracker;

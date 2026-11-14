@@ -10,6 +10,7 @@
 
 #include "HDRStatus.h"
 #include "OSScreenSaver.h"
+#include "PageLayer.h"
 #include "Resolution.h"
 #include "VideoSync.h"
 #include "WinEvents.h"
@@ -82,6 +83,30 @@ public:
   virtual bool SetFullScreen(bool fullScreen, RESOLUTION_INFO& res, bool blankOtherDisplays) = 0;
   virtual void SetDirtyRegions(const CDirtyRegionList& dirtyRegionsList) {}
   virtual int GetBufferAge() { return 2; }
+  /*!
+   * \brief Redirect GUI rendering to a layer the platform shows above its own windows on top
+   * of Kodi, e.g. an HbbTV application.
+   * \return true if redirected, EndTopLayer must be called then
+   */
+  virtual bool BeginTopLayer() { return false; }
+  virtual void EndTopLayer() {}
+  /*!
+   * \brief Render to the window again while GUI rendering is redirected, e.g. to draw the
+   * video beneath the layer.
+   * \return true if rendering was redirected, ResumeTopLayer must be called then
+   */
+  virtual bool SuspendTopLayer() { return false; }
+  virtual void ResumeTopLayer() {}
+  //! \brief What this window system's page layers take and how they show a page; nothing by
+  //! default, so that no web view is shown.
+  virtual KODI::WINDOWING::PageLayerCaps GetPageLayerCaps() const { return {}; }
+  //! \brief A page layer for the page a backend hands over as \p source; nullptr where no page
+  //! layer takes it.
+  virtual std::shared_ptr<KODI::WINDOWING::IPageLayer> CreatePageLayer(
+      const KODI::WINDOWING::PageSource& source)
+  {
+    return nullptr;
+  }
   //! \brief Bits per color channel of the presented output.
   virtual int GetOutputBitDepth() const { return 8; }
   virtual bool MoveWindow(int topLeft, int topRight){return false;}
