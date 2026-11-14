@@ -6,6 +6,7 @@ set(SOURCES android_main.cpp
             AndroidTouch.cpp
             EventLoop.cpp
             JNIMainActivity.cpp
+            JNIXBMCHbbTVView.cpp
             JNIXBMCMainView.cpp
             JNIXBMCMediaSession.cpp
             JNIXBMCNativeKeyboard.cpp
@@ -34,6 +35,7 @@ set(HEADERS AndroidJoyStick.h
             EventLoop.h
             IActivityHandler.h
             JNIMainActivity.h
+            JNIXBMCHbbTVView.h
             JNIXBMCMainView.h
             JNIXBMCMediaSession.h
             JNIXBMCNativeKeyboard.h

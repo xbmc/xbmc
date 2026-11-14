@@ -433,7 +433,7 @@ void CSettingConditions::Initialize()
     m_simpleConditions.emplace("has_browser_video_player");
 #endif
   // Platforms with an HbbTV application engine
-#if defined(TARGET_DARWIN_OSX)
+#if defined(TARGET_DARWIN_OSX) || defined(TARGET_ANDROID)
   m_simpleConditions.emplace("has_hbbtv");
 #endif
 #if defined(TARGET_WINDOWS)
