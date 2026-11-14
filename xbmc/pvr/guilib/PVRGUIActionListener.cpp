@@ -18,8 +18,10 @@
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/WindowIDs.h"
+#include "input/InputManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "input/keyboard/Key.h"
 #include "messaging/ApplicationMessenger.h"
 #include "pvr/PVRManager.h"
 #include "pvr/PVRPlaybackState.h"
@@ -30,6 +32,7 @@
 #include "pvr/channels/PVRChannelGroupsContainer.h"
 #include "pvr/guilib/PVRGUIActionsChannels.h"
 #include "pvr/guilib/PVRGUIActionsDatabase.h"
+#include "pvr/guilib/PVRGUIActionsHbbTV.h"
 #include "pvr/guilib/PVRGUIActionsPlayback.h"
 #include "pvr/guilib/PVRGUIActionsTimers.h"
 #include "resources/LocalizeStrings.h"
@@ -109,6 +112,29 @@ bool CPVRGUIActionListener::OnAction(const CAction& action)
 
   switch (action.GetID())
   {
+    case ACTION_TELETEXT_RED:
+    case ACTION_TELETEXT_GREEN:
+    case ACTION_TELETEXT_YELLOW:
+    case ACTION_TELETEXT_BLUE:
+    {
+      // Only reached if no window or dialog consumed the action, e.g. the teletext.
+      if (!CServiceBroker::GetGUI()->GetWindowManager().IsWindowActive(WINDOW_FULLSCREEN_VIDEO) &&
+          !CServiceBroker::GetGUI()->GetWindowManager().IsWindowActive(WINDOW_VISUALISATION))
+        return false;
+
+      if (CServiceBroker::GetPVRManager().Get<PVR::GUI::HbbTV>().OnColourKey(action.GetID()))
+        return true;
+
+      // Without an application for the key, it keeps the action of the global keymap.
+      CInputManager& inputManager = CServiceBroker::GetInputManager();
+      const CAction global = inputManager.GetAction(-1, CKey(action.GetButtonCode()));
+      if (global.GetID() == ACTION_NONE || global.GetID() == action.GetID())
+        return false;
+
+      inputManager.QueueAction(global);
+      return true;
+    }
+
     case ACTION_PVR_PLAY:
     case ACTION_PVR_PLAY_TV:
     case ACTION_PVR_PLAY_RADIO:
