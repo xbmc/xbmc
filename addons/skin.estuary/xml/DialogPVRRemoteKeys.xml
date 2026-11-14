@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<window>
+	<defaultcontrol always="true">1</defaultcontrol>
+	<depth>DepthOSD</depth>
+	<controls>
+		<control type="group">
+			<include>Animation_BottomSlide</include>
+			<centerleft>50%</centerleft>
+			<width>940</width>
+			<bottom>40</bottom>
+			<height>268</height>
+			<!-- The background follows the visible rows: wide with the digits, one row high
+			     per visible row. -->
+			<control type="image">
+				<centerleft>50%</centerleft>
+				<width>980</width>
+				<bottom>-20</bottom>
+				<height>308</height>
+				<texture colordiffuse="E6FFFFFF">dialogs/dialog-bg-nobo.png</texture>
+				<visible>Control.IsVisible(102) + Control.IsVisible(103)</visible>
+			</control>
+			<control type="image">
+				<centerleft>50%</centerleft>
+				<width>980</width>
+				<bottom>-20</bottom>
+				<height>212</height>
+				<texture colordiffuse="E6FFFFFF">dialogs/dialog-bg-nobo.png</texture>
+				<visible>Control.IsVisible(102) + !Control.IsVisible(103)</visible>
+			</control>
+			<control type="image">
+				<centerleft>50%</centerleft>
+				<width>580</width>
+				<bottom>-20</bottom>
+				<height>212</height>
+				<texture colordiffuse="E6FFFFFF">dialogs/dialog-bg-nobo.png</texture>
+				<visible>!Control.IsVisible(102) + Control.IsVisible(103)</visible>
+			</control>
+			<control type="image">
+				<centerleft>50%</centerleft>
+				<width>580</width>
+				<bottom>-20</bottom>
+				<height>116</height>
+				<texture colordiffuse="E6FFFFFF">dialogs/dialog-bg-nobo.png</texture>
+				<visible>!Control.IsVisible(102) + !Control.IsVisible(103)</visible>
+			</control>
+			<control type="grouplist" id="100">
+				<orientation>vertical</orientation>
+				<!-- For a vertical list, right alignment keeps the visible rows at the bottom. -->
+				<align>right</align>
+				<itemgap>20</itemgap>
+				<width>940</width>
+				<height>268</height>
+				<control type="grouplist" id="101">
+					<orientation>horizontal</orientation>
+					<align>center</align>
+					<itemgap>20</itemgap>
+					<width>940</width>
+					<height>76</height>
+					<onleft>101</onleft>
+					<onright>101</onright>
+					<include content="ColourKeyButton">
+						<param name="id" value="1" />
+						<param name="colour" value="FFE53935" />
+					</include>
+					<include content="ColourKeyButton">
+						<param name="id" value="2" />
+						<param name="colour" value="FF43A047" />
+					</include>
+					<include content="ColourKeyButton">
+						<param name="id" value="3" />
+						<param name="colour" value="FFFDD835" />
+					</include>
+					<include content="ColourKeyButton">
+						<param name="id" value="4" />
+						<param name="colour" value="FF1E88E5" />
+					</include>
+					<control type="button" id="30">
+						<width>136</width>
+						<height>76</height>
+						<label>$LOCALIZE[39224]</label>
+						<font>font37</font>
+						<align>center</align>
+						<aligny>center</aligny>
+						<texturefocus border="20">osd/fullscreen/buttons/key-fo.png</texturefocus>
+						<texturenofocus border="20" colordiffuse="1FFFFFFF">osd/fullscreen/buttons/key-nofo.png</texturenofocus>
+						<animation center="68,38" effect="zoom" end="100" reversible="false" start="95" time="480" tween="back">Focus</animation>
+					</control>
+				</control>
+				<control type="grouplist" id="102">
+					<orientation>horizontal</orientation>
+					<align>center</align>
+					<itemgap>20</itemgap>
+					<width>940</width>
+					<height>76</height>
+					<onleft>102</onleft>
+					<onright>102</onright>
+					<include content="RemoteKeyLabelButton">
+						<param name="id" value="11" />
+						<param name="label" value="1" />
+					</include>
+					<include content="RemoteKeyLabelButton">
+						<param name="id" value="12" />
+						<param name="label" value="2" />
+					</include>
+					<include content="RemoteKeyLabelButton">
+						<param name="id" value="13" />
+						<param name="label" value="3" />
+					</include>
+					<include content="RemoteKeyLabelButton">
+						<param name="id" value="14" />
+						<param name="label" value="4" />
+					</include>
+					<include content="RemoteKeyLabelButton">
+						<param name="id" value="15" />
+						<param name="label" value="5" />
+					</include>
+					<include content="RemoteKeyLabelButton">
+						<param name="id" value="16" />
+						<param name="label" value="6" />
+					</include>
+					<include content="RemoteKeyLabelButton">
+						<param name="id" value="17" />
+						<param name="label" value="7" />
+					</include>
+					<include content="RemoteKeyLabelButton">
+						<param name="id" value="18" />
+						<param name="label" value="8" />
+					</include>
+					<include content="RemoteKeyLabelButton">
+						<param name="id" value="19" />
+						<param name="label" value="9" />
+					</include>
+					<include content="RemoteKeyLabelButton">
+						<param name="id" value="10" />
+						<param name="label" value="0" />
+					</include>
+				</control>
+				<control type="grouplist" id="103">
+					<orientation>horizontal</orientation>
+					<align>center</align>
+					<itemgap>20</itemgap>
+					<width>940</width>
+					<height>76</height>
+					<onleft>103</onleft>
+					<onright>103</onright>
+					<include content="RemoteKeyIconButton">
+						<param name="id" value="20" />
+						<param name="texture" value="osd/fullscreen/buttons/rewind.png" />
+					</include>
+					<include content="RemoteKeyIconButton">
+						<param name="id" value="21" />
+						<param name="texture" value="osd/fullscreen/buttons/play.png" />
+					</include>
+					<include content="RemoteKeyIconButton">
+						<param name="id" value="22" />
+						<param name="texture" value="osd/fullscreen/buttons/pause.png" />
+					</include>
+					<include content="RemoteKeyIconButton">
+						<param name="id" value="23" />
+						<param name="texture" value="osd/fullscreen/buttons/stop.png" />
+					</include>
+					<include content="RemoteKeyIconButton">
+						<param name="id" value="24" />
+						<param name="texture" value="osd/fullscreen/buttons/forward.png" />
+					</include>
+				</control>
+			</control>
+		</control>
+	</controls>
+</window>
