@@ -16,6 +16,8 @@
 #include "messaging/ApplicationMessenger.h"
 #include "utils/log.h"
 
+#include "platform/darwin/osx/HbbTVWebView.h"
+
 #include <mutex>
 #include <optional>
 #include <queue>
@@ -334,6 +336,12 @@
     // handle keyboard events and transform them into the xbmc event world
     case NSEventTypeKeyUp:
     {
+      if (CHbbTVWebView::HandleKeyEvent(nsEvent))
+      {
+        passEvent = false;
+        break;
+      }
+
       newEvent = [self keyPressEvent:nsEvent];
       newEvent.type = XBMC_KEYUP;
 
@@ -343,6 +351,12 @@
     }
     case NSEventTypeKeyDown:
     {
+      if (CHbbTVWebView::HandleKeyEvent(nsEvent))
+      {
+        passEvent = false;
+        break;
+      }
+
       newEvent = [self keyPressEvent:nsEvent];
       newEvent.type = XBMC_KEYDOWN;
 
