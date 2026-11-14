@@ -388,15 +388,15 @@
 		<content>
 			<item>
 				<label>$LOCALIZE[31146]</label>
-				<onclick>ActivateWindow(videos,plugin://script.embuary.info/movie/now_playing,return)</onclick>
+				<onclick>ActivateWindow(videos,plugin://script.skin.info.service/?action=tmdb_now_playing,return)</onclick>
 				<thumb>DefaultStudios.png</thumb>
-				<visible>System.AddonIsEnabled(script.embuary.info)</visible>
+				<visible>System.AddonIsEnabled(script.skin.info.service)</visible>
 			</item>
 			<item>
 				<label>$LOCALIZE[31147]</label>
-				<onclick>ActivateWindow(videos,plugin://script.embuary.info/movie/upcoming,return)</onclick>
+				<onclick>ActivateWindow(videos,plugin://script.skin.info.service/?action=tmdb_upcoming,return)</onclick>
 				<thumb>DefaultYear.png</thumb>
-				<visible>System.AddonIsEnabled(script.embuary.info)</visible>
+				<visible>System.AddonIsEnabled(script.skin.info.service)</visible>
 			</item>
 		</content>
 	</include>
@@ -404,9 +404,9 @@
 		<content>
 			<item>
 				<label>$LOCALIZE[31027]</label>
-				<onclick>ActivateWindow(videos,plugin://script.embuary.info/nextaired,return)</onclick>
+				<onclick>ActivateWindow(videos,plugin://script.skin.info.service/?action=next_aired&amp;days=7,return)</onclick>
 				<thumb>DefaultYear.png</thumb>
-				<visible>System.AddonIsEnabled(script.embuary.info)</visible>
+				<visible>System.AddonIsEnabled(script.skin.info.service)</visible>
 			</item>
 		</content>
 	</include>
