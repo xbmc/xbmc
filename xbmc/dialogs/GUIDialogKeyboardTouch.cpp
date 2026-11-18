@@ -11,12 +11,16 @@
 #include "ServiceBroker.h"
 #include "guilib/GUIMessage.h"
 #include "messaging/ApplicationMessenger.h"
+#include "windowing/GraphicContext.h"
+#include "windowing/WinSystem.h"
 #if defined(TARGET_DARWIN_EMBEDDED)
 #include "platform/darwin/ios-common/DarwinEmbedKeyboard.h"
 #elif defined(TARGET_ANDROID)
 #include "platform/android/activity/AndroidKeyboard.h"
 #elif defined(TARGET_WASM)
 #include "windowing/wasm/WasmKeyboard.h"
+#elif defined(TARGET_WEBOS)
+#include "windowing/wayland/WebOSKeyboard.h"
 #endif
 
 CGUIDialogKeyboardTouch::CGUIDialogKeyboardTouch()
@@ -58,6 +62,8 @@ bool CGUIDialogKeyboardTouch::ShowAndGetInput(char_callback_t pCallback, const s
   m_keyboard.reset(new CAndroidKeyboard(*this));
 #elif defined(TARGET_WASM)
   m_keyboard = std::make_unique<KODI::WINDOWING::WASM::CWasmKeyboard>();
+#elif defined(TARGET_WEBOS)
+  m_keyboard = std::make_unique<KODI::WINDOWING::WAYLAND::CWebOSKeyboard>(*this);
 #endif
 
   if (!m_keyboard)
@@ -131,4 +137,24 @@ void CGUIDialogKeyboardTouch::Process()
   // like Close(), but StopThread() ends the wait
   CServiceBroker::GetAppMessenger()->SendMsgAbortable(
       TMSG_GUI_WINDOW_CLOSE, 0, 0, static_cast<CGUIWindow*>(this), GetStopEvent());
+}
+
+void CGUIDialogKeyboardTouch::DoProcess(unsigned int currentTime, CDirtyRegionList& dirtyregions)
+{
+  // the keyboard renders outside of our render region, which stays empty without controls. Check
+  // it before the base class skips windows that are not dirty.
+  const bool closed = !m_active && m_wasRunning;
+  if (closed || (m_active && m_keyboard && m_keyboard->ConsumeRenderDirty()))
+  {
+    const auto& context = CServiceBroker::GetWinSystem()->GetGfxContext();
+    dirtyregions.emplace_back(CRect(0, 0, context.GetWidth(), context.GetHeight()));
+  }
+  CGUIDialog::DoProcess(currentTime, dirtyregions);
+}
+
+void CGUIDialogKeyboardTouch::Render()
+{
+  CGUIDialog::Render();
+  if (m_keyboard)
+    m_keyboard->Render();
 }
