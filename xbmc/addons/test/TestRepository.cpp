@@ -119,6 +119,23 @@ AddonInfoPtr TwoDirRepository(const std::string& dirA, const std::string& dirB)
   return CAddonInfoBuilder::Generate(doc.RootElement(), RepositoryDirInfo{});
 }
 
+AddonInfoPtr RepositoryWithoutChecksum()
+{
+  const std::string xml{
+      R"(<addon id="repository.test.nochecksum" name="Test" version="1.0.0" provider-name="Team Kodi">
+  <extension point="xbmc.addon.repository">
+    <dir>
+      <info>http://example.com/addons.xml</info>
+      <datadir>http://example.com/</datadir>
+    </dir>
+  </extension>
+  <extension point="xbmc.addon.metadata"><platform>all</platform></extension>
+</addon>)"};
+  CXBMCTinyXML2 doc;
+  EXPECT_TRUE(doc.Parse(xml));
+  return CAddonInfoBuilder::Generate(doc.RootElement(), RepositoryDirInfo{});
+}
+
 std::vector<std::string> AddonIds(const std::vector<AddonInfoPtr>& addons)
 {
   std::vector<std::string> ids;
@@ -139,6 +156,76 @@ TEST(TestRepository, AProblemWithARepositoryIsLoggedOncePerVersion)
 
   EXPECT_EQ(2, PlainHttpWarnings({version1, version1, version2, version2}));
   EXPECT_EQ(0, PlainHttpWarnings({version1, version2}));
+}
+
+TEST(TestRepository, FetchIfChangedWithoutChecksumDirectoryReturnsOK)
+{
+  const AddonInfoPtr repoInfo = RepositoryWithoutChecksum();
+  ASSERT_NE(nullptr, repoInfo);
+  CRepository repository(repoInfo);
+
+  std::string checksum;
+  std::vector<AddonInfoPtr> addons;
+  int recheckAfter = 0;
+  ASSERT_EQ(CRepository::FetchStatus::OK,
+            repository.FetchIfChanged("", checksum, addons, recheckAfter));
+  EXPECT_TRUE(checksum.empty());
+  EXPECT_TRUE(addons.empty());
+  EXPECT_EQ(24 * 60 * 60, recheckAfter);
+}
+
+TEST(TestRepository, FetchIfChangedRecoversDirectoryAfterOutage)
+{
+  const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+  const fs::path root = fs::temp_directory_path() / ("kodi-test-repo-" + std::to_string(stamp));
+  fs::remove_all(root);
+  ASSERT_TRUE(fs::create_directories(root));
+
+  const fs::path dira = WriteRepoDir(root, "dira", "digestA");
+  const fs::path dirb = WriteRepoDir(root, "dirb", "digestB");
+
+  const AddonInfoPtr repoInfo = TwoDirRepository(DirBody(dira), DirBody(dirb));
+  ASSERT_NE(nullptr, repoInfo);
+  CRepository repository(repoInfo);
+
+  std::string checksum;
+  std::vector<AddonInfoPtr> addons;
+  int recheckAfter = 0;
+
+  // first check: both directories fetched
+  ASSERT_EQ(CRepository::FetchStatus::OK,
+            repository.FetchIfChanged("", checksum, addons, recheckAfter));
+  ASSERT_EQ("digestA\ndigestB", checksum);
+  ASSERT_EQ((std::vector<std::string>{"dira.test", "dirb.test"}), AddonIds(addons));
+
+  // dira becomes unreachable while dirb changes
+  fs::remove(dira / "addons.xml.md5");
+  {
+    std::ofstream sum(dirb / "addons.xml.md5", std::ios::binary);
+    sum << "digestB2\n";
+  }
+
+  const std::string storedChecksum = checksum;
+  checksum.clear();
+  addons.clear();
+  ASSERT_EQ(CRepository::FetchStatus::OK,
+            repository.FetchIfChanged(storedChecksum, checksum, addons, recheckAfter));
+  // the stored checksum records an empty digest for the unreachable directory
+  ASSERT_EQ("\ndigestB2", checksum);
+  ASSERT_EQ((std::vector<std::string>{"dirb.test"}), AddonIds(addons));
+  const std::string outageChecksum = checksum;
+
+  // dira responds again, unchanged: its content must be fetched, not skipped
+  WriteRepoDir(root, "dira", "digestA");
+
+  checksum.clear();
+  addons.clear();
+  ASSERT_EQ(CRepository::FetchStatus::OK,
+            repository.FetchIfChanged(outageChecksum, checksum, addons, recheckAfter));
+  ASSERT_EQ("digestA\ndigestB2", checksum);
+  ASSERT_EQ((std::vector<std::string>{"dira.test", "dirb.test"}), AddonIds(addons));
+
+  fs::remove_all(root);
 }
 
 TEST(TestRepository, InvalidHashTypeSkipsDirectory)
