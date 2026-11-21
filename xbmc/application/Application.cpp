@@ -2064,6 +2064,8 @@ bool CApplication::PlayFile(CFileItem item, const std::string& player, bool bRes
   if (item.HasPVRChannelInfoTag())
     CServiceBroker::GetPlaylistPlayer().SetCurrentPlaylist(PLAYLIST::Id::TYPE_NONE);
 
+  // another start can have been cancelled while a dialog of this one was open
+  m_cancelPlayback = false;
   return true;
 }
 

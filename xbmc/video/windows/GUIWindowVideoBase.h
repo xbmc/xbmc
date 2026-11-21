@@ -142,6 +142,8 @@ protected:
 
   CVideoThumbLoader m_thumbLoader;
   bool m_restartThumbLoader{false}; //!< stopped for playback, restarted if the window stays active
+  bool m_waitForPlaybackStart{false}; //!< restart only once the opened file has started or ended
+  bool m_startingPlayback{false}; //!< inside Play(), whose dialogs run the message loop
   KODI::MESSAGING::ThreadMessageCallback m_restartThumbLoaderCallback{
       [](void* window) { static_cast<CGUIWindowVideoBase*>(window)->RestartThumbLoader(); }, this};
   bool m_stackingAvailable;
