@@ -113,6 +113,7 @@
 #include <cstdlib>
 #include <iomanip>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <random>
 #include <ranges>
@@ -2390,6 +2391,10 @@ void CUtil::ScanForExternalSubtitles(const std::string& strMovie,
         TagConv.LoadHead(&stream);
         if (TagConv.m_Langclass.size() >= 2)
         {
+          // The copies' names are those of any other video's, and Windows opens no file for writing
+          // while another thread writes it, so the copy that couldn't be made would be left out
+          static std::mutex copying;
+          std::unique_lock lock(copying);
           for (const auto &lang : TagConv.m_Langclass)
           {
             std::string strDest =
