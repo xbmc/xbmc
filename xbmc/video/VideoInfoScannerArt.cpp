@@ -170,7 +170,10 @@ void CVideoInfoScannerArt::Cache(std::vector<ArtToCache> art) const
       if (a.priority == ArtPriority::LIST)
         CacheArtwork(a.url, false, a.hash);
       else
+      {
+        std::unique_lock lock(m_deferredArtLock);
         m_deferredArt.push_back(std::move(a));
+      }
     }
     return;
   }
@@ -218,6 +221,7 @@ void CVideoInfoScannerArt::Cache(std::vector<ArtToCache> art) const
 
 void CVideoInfoScannerArt::FlushDeferred()
 {
+  std::unique_lock lock(m_deferredArtLock);
   DedupeArt(m_deferredArt);
   if (m_deferredArt.empty())
     return;
@@ -566,23 +570,39 @@ void CVideoInfoScannerArt::GetSeasonThumbs(const CVideoInfoTag& show,
 const CVideoInfoScannerArt::ActorThumbs& CVideoInfoScannerArt::GetActorThumbs(
     const std::string& actorsDir) const
 {
-  if (const auto listed{m_actorThumbs.find(actorsDir)}; listed != m_actorThumbs.end())
-    return listed->second;
-
-  CFileItemList items;
-  // don't try to fetch anything local with plugin source
-  if (!URIUtils::IsPlugin(actorsDir) && CDirectory::Exists(actorsDir))
+  ListedActorThumbs* folder{nullptr};
   {
-    if (!CDirectory::GetDirectory(actorsDir, items, ".png|.jpg|.tbn", DIR_FLAG_NO_FILE_DIRS))
+    std::unique_lock lock(m_actorThumbsLock);
+    folder = &m_actorThumbs.try_emplace(actorsDir).first->second;
+  }
+  std::unique_lock lock(folder->lock);
+  if (!folder->listed)
+  {
+    // One that couldn't be listed is listed again by the next video, rather than taken as holding
+    // no thumbs for the rest of the scan
+    ActorThumbs thumbs;
+    if (!ListActorThumbs(actorsDir, thumbs))
     {
       static const ActorThumbs none;
       return none;
     }
+    folder->thumbs = std::move(thumbs);
+    folder->listed = true;
   }
+  // Not changed once listed
+  return folder->thumbs;
+}
+
+bool CVideoInfoScannerArt::ListActorThumbs(const std::string& actorsDir, ActorThumbs& actorThumbs)
+{
+  CFileItemList items;
+  // don't try to fetch anything local with plugin source
+  if (!URIUtils::IsPlugin(actorsDir) && CDirectory::Exists(actorsDir) &&
+      !CDirectory::GetDirectory(actorsDir, items, ".png|.jpg|.tbn", DIR_FLAG_NO_FILE_DIRS))
+    return false;
 
   // Index the thumbs by filename (without extension), and the hashes taken from the directory
   // listing by url
-  ActorThumbs& thumbs{m_actorThumbs[actorsDir]};
   for (const auto& item : items)
   {
     if (item->IsFolder())
@@ -590,11 +610,11 @@ const CVideoInfoScannerArt::ActorThumbs& CVideoInfoScannerArt::GetActorThumbs(
 
     std::string name{URIUtils::GetFileName(item->GetPath())};
     URIUtils::RemoveExtension(name);
-    thumbs.thumbs.try_emplace(std::move(name), item->GetPath());
+    actorThumbs.thumbs.try_emplace(std::move(name), item->GetPath());
     if (std::string hash{CTextureCacheJob::GetImageHash(*item)}; !hash.empty())
-      thumbs.listedHashes.emplace(item->GetPath(), std::move(hash));
+      actorThumbs.listedHashes.emplace(item->GetPath(), std::move(hash));
   }
-  return thumbs;
+  return true;
 }
 
 void CVideoInfoScannerArt::FetchActorThumbs(
