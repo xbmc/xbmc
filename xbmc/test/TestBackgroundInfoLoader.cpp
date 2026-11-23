@@ -28,7 +28,12 @@ namespace
 class CRecordingLoader : public CBackgroundInfoLoader
 {
 public:
-  ~CRecordingLoader() override { StopThread(); }
+  ~CRecordingLoader() override
+  {
+    // a test that failed early can leave the lookup blocked
+    m_continueLookup.Set();
+    StopThread();
+  }
 
   bool LoadItemCached(CFileItem* item) override { return Record("cached:", *item); }
   bool LoadItemLookup(CFileItem* item) override
@@ -36,7 +41,13 @@ public:
     if (item == m_blockLookupOf)
     {
       m_lookupStarted.Set();
-      m_continueLookup.Wait();
+      if (m_blockUntilStop)
+      {
+        while (!StopRequested())
+          std::this_thread::sleep_for(10ms);
+      }
+      else
+        m_continueLookup.Wait();
     }
     return Record("lookup:", *item);
   }
@@ -48,10 +59,18 @@ public:
   }
 
   const CFileItem* m_blockLookupOf{nullptr};
+  bool m_blockUntilStop{false};
   CEvent m_lookupStarted;
   CEvent m_continueLookup;
 
 private:
+  bool StopRequested()
+  {
+    // StopAsync() sets m_bStop under m_itemLock
+    std::unique_lock lock(m_itemLock);
+    return m_bStop;
+  }
+
   bool Record(const std::string& stage, const CFileItem& item)
   {
     std::unique_lock lock(m_callsLock);
@@ -147,4 +166,54 @@ TEST(TestBackgroundInfoLoader, ItemHeldTwiceIsLoadedAfterBothHolds)
   ASSERT_TRUE(ConditionPoll::poll([&loader] { return !loader.IsLoading(); }));
   EXPECT_EQ(loader.Calls(),
             (std::vector<std::string>{"cached:b", "lookup:b", "cached:a", "lookup:a"}));
+}
+
+TEST(TestBackgroundInfoLoader, CallWhenDoneWaitsForStoppedThread)
+{
+  // destroyed after the loader, which joins its thread first
+  CEvent done;
+  std::atomic<bool> onLoaderThread{false};
+  std::atomic<bool> loadingWhenCalled{true};
+  const std::thread::id caller{std::this_thread::get_id()};
+
+  CFileItemList items;
+  AddItems(items);
+  CRecordingLoader loader;
+  EXPECT_FALSE(loader.CallWhenDone([] {}));
+
+  loader.m_blockLookupOf = items[0].get();
+  loader.Load(items);
+  ASSERT_TRUE(loader.m_lookupStarted.Wait(5s));
+  loader.StopAsync();
+
+  ASSERT_TRUE(loader.CallWhenDone(
+      [&]
+      {
+        onLoaderThread = std::this_thread::get_id() != caller;
+        loadingWhenCalled = loader.IsLoading();
+        done.Set();
+      }));
+  EXPECT_FALSE(done.Wait(200ms));
+
+  loader.m_continueLookup.Set();
+  ASSERT_TRUE(done.Wait(5s));
+  EXPECT_TRUE(onLoaderThread);
+  // a restart from the function must not be deferred again
+  EXPECT_FALSE(loadingWhenCalled);
+}
+
+TEST(TestBackgroundInfoLoader, StopThreadDropsCallWhenDone)
+{
+  CFileItemList items;
+  AddItems(items);
+  CRecordingLoader loader;
+  loader.m_blockLookupOf = items[0].get();
+  loader.m_blockUntilStop = true;
+  loader.Load(items);
+  ASSERT_TRUE(loader.m_lookupStarted.Wait(5s));
+
+  std::atomic<bool> called{false};
+  ASSERT_TRUE(loader.CallWhenDone([&called] { called = true; }));
+  loader.StopThread();
+  EXPECT_FALSE(called);
 }
