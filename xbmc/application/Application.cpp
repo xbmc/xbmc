@@ -300,6 +300,12 @@ bool CApplication::Create()
   appMessenger->RegisterReceiver(&CServiceBroker::GetPlaylistPlayer());
   appMessenger->SetGUIThread(CThread::GetCurrentThreadId());
   appMessenger->SetProcessThread(CThread::GetCurrentThreadId());
+  appMessenger->SetMessageHandledCallback(
+      []
+      {
+        if (CGUIComponent* gui = CServiceBroker::GetGUI())
+          gui->GetInfoManager().PublishCurrentListItem();
+      });
 
   // copy required files
   CUtil::CopyUserDataIfNeeded("special://masterprofile/", "RssFeeds.xml");
@@ -1403,6 +1409,8 @@ void CApplication::FrameMove(bool processEvents, bool processGUI)
       m_pInertialScrollingHandler->ProcessInertialScroll(frameTime);
       appPlayer->GetSeekHandler().FrameMove();
     }
+    // for ListItem labels read from other threads
+    CServiceBroker::GetGUI()->GetInfoManager().PublishCurrentListItem();
 
     // Open the door for external calls e.g python exactly here.
     // Window size can be between 2 and 10ms and depends on number of continuous requests
