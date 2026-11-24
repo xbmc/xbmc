@@ -24,6 +24,8 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <future>
 #include <memory>
@@ -64,6 +66,8 @@ struct SRuns
   std::function<void()> stopping;
   //! Whether a stop is counted but leaves the run waiting for finish
   bool ignoreStops{false};
+  //! Whether a run waits without a timeout for a stop or finish
+  bool untimedWait{false};
 };
 
 //! Runs a script by waiting until it may finish
@@ -87,6 +91,8 @@ protected:
     m_runs.changed.notify_all();
     if (m_runs.ignoreStops)
       m_runs.changed.wait(lock, [this] { return m_runs.finish; });
+    else if (m_runs.untimedWait)
+      m_runs.changed.wait(lock, [this] { return m_runs.finish || m_stopped; });
     else
       m_runs.changed.wait_for(lock, TIMEOUT, [this] { return m_runs.finish || m_stopped; });
     if (m_runs.ended && arguments.size() > 1)
@@ -904,4 +910,35 @@ TEST_F(TestScriptInvocationManager, WaitForScriptDoesNotWaitForAFinishedRun)
   ASSERT_TRUE(Eventually([id] { return !Manager().IsRunning(id); }));
   EXPECT_TRUE(Manager().WaitForScript(id, std::chrono::milliseconds::max()));
   EXPECT_TRUE(Manager().WaitForScript(id, 0ms));
+}
+
+// Stopping a running script with wait = true must not deadlock on m_critSection when OnExit()
+// calls OnExecutionDone()
+TEST_F(TestScriptInvocationManager, StoppingARunAndWaitingDoesNotDeadlock)
+{
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    m_handler.m_runs.untimedWait = true;
+  }
+  const int id{Manager().ExecuteAsync(m_script, nullptr, {}, false)};
+  ASSERT_GE(id, 0);
+  m_started.push_back(id);
+  ASSERT_TRUE(RunningAtOnce(1));
+
+  auto stopFuture{std::async(std::launch::async, [id] { return Manager().Stop(id, true); })};
+  if (stopFuture.wait_for(TIMEOUT) != std::future_status::ready)
+  {
+    // Terminate immediately instead of returning from the test body: ~future() would block
+    // forever waiting on a deadlocked Stop() before TearDown() can run, and detaching the
+    // worker would leave it touching the fixture's handler after teardown.
+    std::fprintf(stderr,
+                 "Timed out waiting for CScriptInvocationManager::Stop(%d, true) "
+                 "(possible deadlock)\n",
+                 id);
+    std::fflush(stderr);
+    std::_Exit(EXIT_FAILURE);
+  }
+
+  EXPECT_TRUE(stopFuture.get());
+  EXPECT_FALSE(Manager().IsRunning(id));
 }
