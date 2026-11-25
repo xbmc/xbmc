@@ -9576,6 +9576,11 @@ std::string CMusicDatabase::GetArtistsLastModified() const
   return GetSingleValue("SELECT MAX(dateModified) FROM artist");
 }
 
+int CMusicDatabase::GetAlbumNamesCount() const
+{
+  return std::atoi(GetSingleValue("songview", "count(distinct strAlbum)").c_str());
+}
+
 int CMusicDatabase::GetSongsCount(const Filter& filter)
 {
   try
