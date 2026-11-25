@@ -237,6 +237,8 @@ bool CRetroPlayer::CloseFile(bool reopen /* = false */)
 {
   CLog::Log(LOGDEBUG, "RetroPlayer[PLAYER]: Closing file");
 
+  CServiceBroker::GetWinSystem()->SetVariableRefresh(false);
+
   const bool autosaveEligible = m_autoSave && m_autoSave->HasInitialDelayElapsed();
   m_autoSave.reset();
 
@@ -504,6 +506,19 @@ bool CRetroPlayer::OnAction(const CAction& action)
 
 void CRetroPlayer::FrameMove()
 {
+  if (m_processInfo)
+  {
+    CWinSystemBase* winSystem = CServiceBroker::GetWinSystem();
+    winSystem->SetVariableRefresh(m_gameServices.GameSettings().VariableRefreshRate());
+    const auto range = winSystem->GetVariableRefreshRange();
+    CDisplayPacing& displayPacing = m_processInfo->GetDisplayPacing();
+    displayPacing.SetVariableRefreshRange(range ? range->first : 0.0, range ? range->second : 0.0);
+
+    // A display that follows the game refreshes when a frame is drawn, so
+    // drawing waits for the game's next one
+    displayPacing.WaitForNextFrame();
+  }
+
   if (m_renderManager)
     m_renderManager->FrameMove();
 
@@ -538,8 +553,18 @@ void CRetroPlayer::TriggerUpdateResolution()
 
   const double fps = m_gameClient ? m_gameClient->GetFrameRate() : 0.0;
   m_displayModeFps = fps;
-  if (fps <= 0.0 ||
-      m_gameServices.GameSettings().AdjustRefreshRate() == ADJUST_REFRESHRATE_OFF)
+  if (fps <= 0.0)
+    return;
+
+  // The display follows a game only up to its mode's rate, so a film rate left by a
+  // video gives way to the GUI's mode
+  if (m_gameServices.GameSettings().VariableRefreshRate())
+  {
+    gfx.SetVideoResolution(CDisplaySettings::GetInstance().GetCurrentResolution(), false);
+    return;
+  }
+
+  if (m_gameServices.GameSettings().AdjustRefreshRate() == ADJUST_REFRESHRATE_OFF)
     return;
 
   // The mode closest to the game's own rate, as long as the game can be kept in step

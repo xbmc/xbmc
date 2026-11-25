@@ -19366,7 +19366,7 @@ msgstr ""
 #. Help text for setting "Games -> General -> Adjust display refresh rate" of label #170
 #: system/settings/settings.xml
 msgctxt "#35244"
-msgid "Allow the refresh rate of the display to be changed to the one closest to the game's frame rate. \"On start / stop\" changes it back when the game stops."
+msgid "Allow the refresh rate of the display to be changed to the one closest to the game's frame rate. \"On start / stop\" changes it back when the game stops. \"Use variable refresh rate\" uses the GUI's mode and lets a display with a variable refresh rate (VRR) refresh with the game instead; without VRR it works as \"Off\"."
 msgstr ""
 
 #empty strings from id 35245 to 35248
@@ -20083,7 +20083,13 @@ msgctxt "#35382"
 msgid "{0:d} frames"
 msgstr ""
 
-#empty strings from id 35383 to 35399
+#. Option of setting "Games -> General -> Adjust display refresh rate" to let a display with a variable refresh rate follow the game
+#: system/settings/settings.xml
+msgctxt "#35383"
+msgid "Use variable refresh rate"
+msgstr ""
+
+#empty strings from id 35384 to 35399
 
 #. Heading of the notification when a player's controller disconnects during a game
 #: xbmc/games/agents/input/AgentInput.cpp
