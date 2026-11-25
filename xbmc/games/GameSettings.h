@@ -42,12 +42,22 @@ public:
   unsigned int MaxRewindTimeSec();
 
   /*!
+   * \brief The "Adjust display refresh rate" value that lets a display with a
+   * variable refresh rate follow the game instead
+   */
+  static constexpr int ADJUST_REFRESHRATE_VARIABLE = 4;
+
+  /*!
    * \brief When to change the display mode for a game, as an AdjustRefreshRate value
    */
   int AdjustRefreshRate() const;
 
   bool SyncPlaybackToDisplay();
   double SyncToDisplayLimit();
+  /*!
+   * \brief Whether a display with a variable refresh rate should follow the game
+   */
+  bool VariableRefreshRate() const;
   bool RunaheadEnabled() const;
   unsigned int RunaheadFrames() const;
   /*!
