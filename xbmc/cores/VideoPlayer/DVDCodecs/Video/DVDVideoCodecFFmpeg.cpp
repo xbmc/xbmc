@@ -853,7 +853,7 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
   {
     int frames = 300;
     if (m_dropCtrl.m_state == CDropControl::VALID)
-      frames = static_cast<int>(6000000 / m_dropCtrl.m_diffPTS);
+      frames = std::min(frames, static_cast<int>(6000000 / m_dropCtrl.m_diffPTS));
     if (m_iLastKeyframe >= frames && m_pDecodedFrame->pict_type == AV_PICTURE_TYPE_I)
     {
       m_started = true;
