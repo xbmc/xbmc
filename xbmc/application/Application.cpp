@@ -151,6 +151,7 @@
 #include "utils/Variant.h"
 #include "utils/log.h"
 #include "video/PlayerController.h"
+#include "video/VideoInfoScannerStreams.h"
 #include "video/VideoLibrary.h"
 #include "video/VideoLibraryQueue.h"
 #include "video/dialogs/GUIDialogVideoBookmarks.h"
@@ -2679,6 +2680,10 @@ void CApplication::UpdateLibraries()
     CVideoLibraryQueue::GetInstance().ScanLibrary(
         "", false, !settings->GetBool(CSettings::SETTING_VIDEOLIBRARY_BACKGROUNDUPDATE));
   }
+
+  // The streams the scans left to read once they were done, and that Kodi didn't get to before it
+  // exited or logged off, read once the startup scan is done
+  KODI::VIDEO::CStreamsAfterScan::GetInstance().ReadLibrary();
 
   if (settings->GetBool(CSettings::SETTING_MUSICLIBRARY_UPDATEONSTARTUP))
   {

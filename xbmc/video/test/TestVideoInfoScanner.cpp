@@ -28,6 +28,7 @@
 #if defined(HAS_UDFREAD)
 #include "filesystem/UDFContext.h"
 #endif
+#include "imagefiles/ImageFileURL.h"
 #include "interfaces/AnnouncementManager.h"
 #include "interfaces/generic/ILanguageInvocationHandler.h"
 #include "interfaces/generic/ILanguageInvoker.h"
@@ -54,14 +55,18 @@
 #include "video/SetInfoTag.h"
 #include "video/VideoDatabase.h"
 #include "video/VideoInfoScanner.h"
+#include "video/VideoInfoScannerArt.h"
+#include "video/VideoInfoScannerStreams.h"
 #include "video/VideoInfoTag.h"
 #include "video/VideoManagerTypes.h"
+#include "video/VideoThumbLoader.h"
 #include "video/jobs/VideoLibraryRefreshingJob.h"
 #include "video/jobs/VideoLibraryRefreshingSourceJob.h"
 #include "video/jobs/VideoLibraryScanningJob.h"
 #include "video/tags/IVideoInfoTagLoader.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -336,12 +341,18 @@ public:
     m_similarVideoAction = SimilarVideoScanAction::NONE;
     m_ignoreVideoExtras = ignoreVideoExtras;
     m_bClean = clean;
+    // As Process() has a scan read the streams
+    m_streams.ReadAfterScan(m_advancedSettings->m_bVideoLibraryExtractStreamDetailsAfterScrape);
   }
 
   using CVideoInfoScanner::CanLookUpMovieAlongside;
   using CVideoInfoScanner::ReadEpisodeDisc;
   using CVideoInfoScanner::ReadExtrasDiscs;
   using CVideoInfoScanner::ReadMovieDisc;
+
+  //! Has the library's files without streams read in the background, as Process() does once the
+  //! scan is done
+  void ReadLeftStreams() { ReadDeferredStreams(); }
 
   //! Keeps a show's episodes in one transaction while the scan waits for the next, so that a test
   //! knows which of them it holds
@@ -557,6 +568,9 @@ protected:
         m_fastHash;
     CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_moviesExcludeFromScanRegExps =
         m_excludes;
+    CServiceBroker::GetSettingsComponent()
+        ->GetAdvancedSettings()
+        ->m_bVideoLibraryExtractStreamDetailsAfterScrape = m_streamsAfterScrape;
     CServiceBroker::GetSettingsComponent()->GetSettings()->SetBool(
         CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, m_extractFlags);
     if (m_standIn)
@@ -634,6 +648,43 @@ protected:
     Nfo(folder, "movie.nfo", URIUtils::GetFileName(folder.substr(0, folder.size() - 1)));
     return File(folder, file);
   }
+
+  //! A video file that can be probed, of one video stream 320 pixels wide
+  static std::string Video(const std::string& folder, const std::string& name)
+  {
+    const std::string path{URIUtils::AddFileToFolder(folder, name)};
+    EXPECT_TRUE(XFILE::CFile::Copy(
+        XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/test/testdata/h264_8bit_320x240.mkv"), path));
+    return path;
+  }
+
+  //! An English subtitle for a video, named by it
+  static void Subtitle(const std::string& video)
+  {
+    File(URIUtils::GetDirectory(video),
+         URIUtils::ReplaceExtension(URIUtils::GetFileName(video), ".en.srt"),
+         "1\n00:00:00,000 --> 00:00:01,000\nHello\n");
+  }
+
+  //! Has a scan read the streams of the videos it adds once it is done
+  static void ReadStreamsAfterScrape()
+  {
+    CServiceBroker::GetSettingsComponent()
+        ->GetAdvancedSettings()
+        ->m_bVideoLibraryExtractStreamDetailsAfterScrape = true;
+  }
+
+  //! The streams the library holds for a file, none where it holds none
+  CStreamDetails Streams(const std::string& file)
+  {
+    CStreamDetails streams;
+    m_db.GetStreamDetails(file, streams);
+    return streams;
+  }
+
+  //! The files of the library whose streams are left to read, as the reads in the background list
+  //! them
+  std::vector<StreamsToRead> StreamsLeftToRead() { return CStreamsAfterScan::FilesToRead(m_db); }
 
   //! A dvd folder rip
   //! \return the rip's VIDEO_TS.IFO
@@ -1123,6 +1174,9 @@ protected:
                                                 ->m_moviesExcludeFromScanRegExps};
   const bool m_extractFlags{CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
       CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS)};
+  const bool m_streamsAfterScrape{CServiceBroker::GetSettingsComponent()
+                                      ->GetAdvancedSettings()
+                                      ->m_bVideoLibraryExtractStreamDetailsAfterScrape};
   CSiteHandler m_handler;
   bool m_standIn{false};
   std::vector<std::pair<std::string, std::string>> m_installedScrapers;
@@ -1856,6 +1910,204 @@ TEST_F(TestVideoInfoScanner, AnNfoEntryOfAStackOnTheMoviesFileIsSkipped)
   EXPECT_EQ(0, CountExtras());
 }
 #endif
+
+// A scan reading the streams once it is done adds its videos without them, and reading their files
+// then writes what a scan probing them as it adds the videos does, their subtitles too. The file of
+// a movie's extra is read then too.
+TEST_F(TestVideoInfoScanner, StreamsReadOnceTheScanIsDoneAreThoseReadAsAVideoIsAdded)
+{
+  CServiceBroker::GetSettingsComponent()->GetSettings()->SetBool(
+      CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, true);
+  const std::string first{Folder(m_root, "First (2010)")};
+  Nfo(first, "movie.nfo", "First");
+  const std::string firstMovie{Video(first, "First (2010).mkv")};
+  Subtitle(firstMovie);
+  Scan();
+  const CStreamDetails probedAsAdded{Streams(firstMovie)};
+  ASSERT_EQ(320, probedAsAdded.GetVideoWidth());
+  ASSERT_EQ(1, probedAsAdded.GetSubtitleStreamCount());
+
+  ReadStreamsAfterScrape();
+  const std::string second{Folder(m_root, "Second (2011)")};
+  Nfo(second, "movie.nfo", "Second");
+  const std::string secondMovie{Video(second, "Second (2011).mkv")};
+  Subtitle(secondMovie);
+  const std::string trailer{Video(Folder(second, "Extras"), "Trailer.mkv")};
+  Touch(m_root);
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+
+  const int idMovie{m_db.GetMovieId(secondMovie)};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_TRUE(IsExtraOf(trailer, idMovie));
+  EXPECT_FALSE(Streams(secondMovie).HasItems());
+  EXPECT_FALSE(Streams(trailer).HasItems());
+
+  const std::vector<StreamsToRead> files{StreamsLeftToRead()};
+  ASSERT_EQ(2U, files.size());
+  for (const StreamsToRead& file : files)
+    EXPECT_TRUE(CStreamsAfterScan::Read(file)) << file.file;
+
+  EXPECT_TRUE(probedAsAdded == Streams(secondMovie));
+  EXPECT_EQ(320, Streams(trailer).GetVideoWidth());
+  // Read once
+  EXPECT_FALSE(CStreamsAfterScan::Read(files.front()));
+}
+
+// The streams an nfo gives are written as the scan adds the movie, and its file is left alone
+TEST_F(TestVideoInfoScanner, AScanReadingTheStreamsOnceDoneWritesAnNfosAsItAddsTheMovie)
+{
+  CServiceBroker::GetSettingsComponent()->GetSettings()->SetBool(
+      CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, true);
+  ReadStreamsAfterScrape();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  File(folder, "movie.nfo",
+       "<movie><title>Film</title><fileinfo><streamdetails><video><codec>hevc</codec>"
+       "<width>3840</width><height>2160</height></video></streamdetails></fileinfo></movie>");
+  const std::string movie{Video(folder, "Film (2010).mkv")};
+
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+
+  EXPECT_EQ(3840, Streams(movie).GetVideoWidth());
+  EXPECT_TRUE(StreamsLeftToRead().empty());
+}
+
+// A bluray's streams are read from its playlist as the scan chooses it, and are written as the scan
+// adds the movie, with the subtitle beside it
+TEST_F(TestVideoInfoScanner, AScanReadingTheStreamsOnceDoneWritesABlurayPlaylistsAsItAddsTheMovie)
+{
+  CServiceBroker::GetSettingsComponent()->GetSettings()->SetBool(
+      CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, true);
+  ReadStreamsAfterScrape();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string disc{BlurayRip(folder)};
+  File(folder, "Film (2010).en.srt", "1\n00:00:00,000 --> 00:00:01,000\nHello\n");
+  const auto playlist{std::make_shared<CFileItem>(URIUtils::GetBlurayPlaylistPath(disc, 0), false)};
+  playlist->GetVideoInfoTag()->SetTitle("Film");
+  auto* video{new CStreamDetailVideo()};
+  video->m_iWidth = 1920;
+  playlist->GetVideoInfoTag()->m_streamDetails.AddStream(video);
+  CFileItemList playlists;
+  playlists.Add(playlist);
+
+  TestScanner scanner{m_settings};
+  ASSERT_EQ(CInfoScanner::InfoRet::ADDED, scanner.AddPlaylists(playlists));
+
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetMovieId(playlist->GetDynPath())));
+  ASSERT_TRUE(m_db.GetStreamDetails(tag));
+  EXPECT_EQ(1920, tag.m_streamDetails.GetVideoWidth());
+  EXPECT_EQ(1, tag.m_streamDetails.GetSubtitleStreamCount());
+  EXPECT_TRUE(StreamsLeftToRead().empty());
+}
+
+// The library holds no streams for a dvd rip, whose files can't be read for them, and none for a
+// file only played, which is no video of the library: neither is listed to be read
+TEST_F(TestVideoInfoScanner, OnlyFilesAScanWouldProbeAreLeftToReadForTheirStreams)
+{
+  CServiceBroker::GetSettingsComponent()->GetSettings()->SetBool(
+      CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, true);
+  ReadStreamsAfterScrape();
+  const std::string disc{Folder(m_root, "Disc (2010)")};
+  Nfo(disc, "movie.nfo", "Disc");
+  const std::string ifo{DvdRip(disc)};
+  const std::string film{Folder(m_root, "Film (2011)")};
+  Nfo(film, "movie.nfo", "Film");
+  const std::string movie{Video(film, "Film (2011).mkv")};
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+  ASSERT_GT(m_db.GetMovieId(ifo), 0);
+  ASSERT_GT(m_db.AddFile(URIUtils::AddFileToFolder(m_root, "Played.mkv")), 0);
+
+  std::vector<StreamsToRead> unknown;
+  ASSERT_TRUE(m_db.GetFilesWithoutStreamDetails(unknown));
+  ASSERT_EQ(2U, unknown.size());
+  EXPECT_EQ(ifo, unknown[0].file);
+  EXPECT_EQ(movie, unknown[1].file);
+  EXPECT_EQ(-1, unknown[1].season);
+
+  const std::vector<StreamsToRead> files{StreamsLeftToRead()};
+  ASSERT_EQ(1U, files.size());
+  EXPECT_EQ(movie, files[0].file);
+  // The source holding it, looked at for whether it can be reached
+  EXPECT_EQ(m_root, files[0].source);
+}
+
+namespace
+{
+//! Streams of one video stream of the width given
+CStreamDetails StreamsOfWidth(int width)
+{
+  CStreamDetails streams;
+  auto* video{new CStreamDetailVideo()};
+  video->m_iWidth = width;
+  streams.AddStream(video);
+  return streams;
+}
+
+//! A file's streams are written by the read where it has none, and those it has are kept
+void ExpectStreamsWrittenOnlyWhereNone(CVideoDatabase& db, const std::string& file)
+{
+  const int idFile{db.AddFile(file, URIUtils::GetDirectory(file))};
+  ASSERT_GE(idFile, 0);
+  EXPECT_TRUE(db.SetStreamDetailsForFileIdWithoutAny(StreamsOfWidth(320), idFile));
+  CStreamDetails stored;
+  ASSERT_TRUE(db.GetStreamDetails(file, stored));
+  EXPECT_EQ(320, stored.GetVideoWidth());
+
+  // As a refresh from an nfo writes them
+  ASSERT_TRUE(db.SetStreamDetailsForFileId(StreamsOfWidth(1920), idFile));
+  EXPECT_FALSE(db.SetStreamDetailsForFileIdWithoutAny(StreamsOfWidth(320), idFile));
+  ASSERT_TRUE(db.GetStreamDetails(file, stored));
+  EXPECT_EQ(1920, stored.GetVideoWidth());
+  EXPECT_FALSE(db.InTransaction());
+}
+} // namespace
+
+TEST_F(TestVideoInfoScanner, AFilesStreamsAreWrittenOnlyWhereItHasNone)
+{
+  ExpectStreamsWrittenOnlyWhereNone(m_db, URIUtils::AddFileToFolder(m_root, "Film.mkv"));
+}
+
+/*!
+ The same against a real MySQL server, whose locking read the SQLite test can't cover. Skipped
+ unless pointed at one, as KODI_TEST_MYSQL_HOST, KODI_TEST_MYSQL_USER and KODI_TEST_MYSQL_PASS do.
+ */
+TEST(TestVideoInfoScannerStreamsMySQL, AFilesStreamsAreWrittenOnlyWhereItHasNone)
+{
+  const char* const host{std::getenv("KODI_TEST_MYSQL_HOST")};
+  const char* const user{std::getenv("KODI_TEST_MYSQL_USER")};
+  const char* const pass{std::getenv("KODI_TEST_MYSQL_PASS")};
+  if (!host || !user || !pass)
+    GTEST_SKIP() << "KODI_TEST_MYSQL_HOST, KODI_TEST_MYSQL_USER and KODI_TEST_MYSQL_PASS name no "
+                    "MySQL server";
+
+  DatabaseSettings settings;
+  settings.type = "mysql";
+  settings.host = host;
+  settings.user = user;
+  settings.pass = pass;
+  if (const char* const port{std::getenv("KODI_TEST_MYSQL_PORT")})
+    settings.port = port;
+  // MySQL's statements, as Kodi takes from advancedsettings.xml where its library is on MySQL, which
+  // a database connected to directly doesn't
+  class CMySqlVideoDatabase : public CVideoDatabase
+  {
+  public:
+    CMySqlVideoDatabase() { m_sqlite = false; }
+  } db;
+  ASSERT_EQ(CDatabase::ConnectionState::STATE_CONNECTED,
+            db.Connect("kodi_test_streamsafterscan", settings, true));
+
+  const std::string file{
+      StringUtils::Format("/test/streamsafterscan/{}.mkv", StringUtils::CreateUUID())};
+  ExpectStreamsWrittenOnlyWhereNone(db, file);
+  // the file's own id, as it is in the library
+  const int idFile{db.AddFile(file, URIUtils::GetDirectory(file))};
+  EXPECT_TRUE(db.ExecuteQuery(db.PrepareSQL("DELETE FROM files WHERE idFile = %i", idFile)));
+  db.Close();
+}
 
 TEST_F(TestVideoInfoScanner, PlaylistsOfADiscAlreadyInTheLibraryKeepTheirMovie)
 {
@@ -3580,6 +3832,9 @@ protected:
   {
     if (m_textureCache)
     {
+      // The streams left to read once the scans are done first, as they are read with the job
+      // manager
+      CStreamsAfterScan::GetInstance().Stop();
       // First, as its jobs are cancelled with the job manager
       CServiceBroker::UnregisterTextureCache();
       CServiceBroker::GetJobManager()->CancelJobs();
@@ -3638,6 +3893,91 @@ protected:
     CServiceBroker::RegisterJobManager(std::make_shared<CJobManager>());
     CServiceBroker::RegisterTextureCache(std::make_shared<CTextureCache>());
     m_textureCache = true;
+  }
+
+  //! A show of one file of two episodes that can be probed, each with an nfo of its own, and the
+  //! file's subtitle
+  //! \return the file
+  std::string ShowOfAFileOfTwoEpisodes()
+  {
+    const std::string season{Folder(Show("Show"), "Season 1")};
+    const std::string episodes{Video(season, "Show S01E01E02.mkv")};
+    File(season, "Show S01E01E02-S01E01.nfo", "<episodedetails><title>1</title></episodedetails>");
+    File(season, "Show S01E01E02-S01E02.nfo", "<episodedetails><title>2</title></episodedetails>");
+    Subtitle(episodes);
+    return episodes;
+  }
+
+  //! Holds every probe's turn for as long as it lives, or until released, so that a read waits for
+  //! its turn to probe
+  class CProbesHeld
+  {
+  public:
+    CProbesHeld()
+    {
+      const std::shared_future<void> release{m_release.get_future().share()};
+      for (size_t probe = 0; probe < CScanProbe::ProbesAtOnce(); ++probe)
+        m_holders.emplace_back(
+            [this, release]
+            {
+              CScanProbe::Run({},
+                              [this, &release]
+                              {
+                                ++m_held;
+                                release.wait();
+                                return true;
+                              });
+            });
+      for (int i = 0; i < 500 && m_held < CScanProbe::ProbesAtOnce(); ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    ~CProbesHeld()
+    {
+      Release();
+      for (std::thread& holder : m_holders)
+        holder.join();
+    }
+    CProbesHeld(const CProbesHeld&) = delete;
+    CProbesHeld& operator=(const CProbesHeld&) = delete;
+
+    bool Held() const { return m_held == CScanProbe::ProbesAtOnce(); }
+    void Release()
+    {
+      if (!m_released.exchange(true))
+        m_release.set_value();
+    }
+
+  private:
+    std::promise<void> m_release;
+    std::atomic<bool> m_released{false};
+    std::atomic<size_t> m_held{0};
+    std::vector<std::thread> m_holders;
+  };
+
+  //! Waits for a probe to wait for its turn
+  static bool AProbeWaits()
+  {
+    for (int i = 0; i < 500 && CScanProbe::Waiting() == 0; ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    return CScanProbe::Waiting() == 1;
+  }
+
+  //! Waits for the reads' jobs to be done, those cancelled while running too
+  static bool ReadsDone()
+  {
+    const auto jobManager{CServiceBroker::GetJobManager()};
+    for (int i = 0; i < 1000 && jobManager->IsProcessing(CJob::PRIORITY_LOW_PAUSABLE); ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    return !jobManager->IsProcessing(CJob::PRIORITY_LOW_PAUSABLE);
+  }
+
+  //! Waits for the streams left to read once the scans are done to be read
+  static bool StreamsRead()
+  {
+    const CStreamsAfterScan& reads{CStreamsAfterScan::GetInstance()};
+    for (int i = 0; i < 1000 && !reads.IsIdle(); ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    return reads.IsIdle();
   }
 
   //! A refresh of a show with all its episodes removes it before adding it again, so one whose
@@ -4167,6 +4507,326 @@ TEST_F(TestVideoInfoScannerTvShows, AnExcludedFolderIsNoFolderOfItsShowToScan)
   const std::optional<FolderRecord> record{FolderRecord::Parse(Record(show))};
   ASSERT_TRUE(record);
   EXPECT_FALSE(record->hasSubfolders);
+}
+
+// Read once the scan is done, the file is read once, and its episodes have its streams and
+// subtitles, as when it is probed as they are added
+TEST_F(TestVideoInfoScannerTvShows, TheEpisodesOfAFileHaveItsStreamsAndSubtitlesOnceTheScanIsDone)
+{
+  UseTextureCache();
+  Settings()->SetBool(CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, true);
+  ReadStreamsAfterScrape();
+  const std::string episodes{ShowOfAFileOfTwoEpisodes()};
+
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+
+  ASSERT_GT(m_db.GetEpisodeId(episodes, 2, 1), 0);
+  EXPECT_FALSE(Streams(episodes).HasItems());
+  const std::vector<StreamsToRead> files{StreamsLeftToRead()};
+  ASSERT_EQ(1U, files.size());
+  EXPECT_EQ(episodes, files[0].file);
+  // Its last episode, whose subtitles the scan probing it writes
+  EXPECT_EQ(1, files[0].season);
+  EXPECT_EQ(2, files[0].episode);
+
+  scanner.ReadLeftStreams();
+  ASSERT_TRUE(StreamsRead());
+
+  for (const int episode : {1, 2})
+  {
+    CVideoInfoTag tag;
+    ASSERT_TRUE(m_db.GetEpisodeInfo(episodes, tag, m_db.GetEpisodeId(episodes, episode, 1)));
+    ASSERT_TRUE(m_db.GetStreamDetails(tag));
+    EXPECT_EQ(320, tag.m_streamDetails.GetVideoWidth()) << episode;
+    EXPECT_EQ(1, tag.m_streamDetails.GetSubtitleStreamCount()) << episode;
+  }
+}
+
+// The streams are read alongside the images queued to the texture cache, those a scan queued as it
+// finished among them, not after them: a read is handed to the job manager with an image still queued
+TEST_F(TestVideoInfoScannerTvShows, StreamsAreReadAlongsideTheImagesQueued)
+{
+  UseTextureCache();
+  Settings()->SetBool(CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, true);
+  ReadStreamsAfterScrape();
+  const std::string episodes{ShowOfAFileOfTwoEpisodes()};
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+  ASSERT_EQ(1U, StreamsLeftToRead().size());
+
+  // A thumb made from a frame of the file, as a scan queues it, held in the queue as pausable jobs
+  // are paused, as the read is once handed to the job manager. An image in special://temp, where the
+  // test's files are, isn't cached.
+  const auto jobManager{CServiceBroker::GetJobManager()};
+  const auto textureCache{CServiceBroker::GetTextureCache()};
+  jobManager->PauseJobs();
+  textureCache->BackgroundCacheImage(IMAGE_FILES::URLFromFile(episodes, "video"));
+  ASSERT_TRUE(textureCache->IsCaching());
+
+  scanner.ReadLeftStreams();
+  const CStreamsAfterScan& reads{CStreamsAfterScan::GetInstance()};
+  for (int i = 0; i < 500 && !reads.IsReading(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  EXPECT_TRUE(reads.IsReading());
+  EXPECT_EQ(0U, reads.Pending());
+  EXPECT_TRUE(textureCache->IsCaching());
+
+  jobManager->UnPauseJobs();
+  ASSERT_TRUE(StreamsRead());
+  EXPECT_EQ(320, Streams(episodes).GetVideoWidth());
+  // Done before the test's texture cache goes, which a job still running would use
+  for (int i = 0; i < 1000 && textureCache->IsCaching(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  EXPECT_FALSE(textureCache->IsCaching());
+}
+
+// A read is a job of the priority playback pauses, so none starts while a video plays
+TEST_F(TestVideoInfoScannerTvShows, StreamsAreNotReadWhilePlaybackPausesTheirJobs)
+{
+  UseTextureCache();
+  Settings()->SetBool(CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, true);
+  ReadStreamsAfterScrape();
+  const std::string episodes{ShowOfAFileOfTwoEpisodes()};
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+
+  const auto jobManager{CServiceBroker::GetJobManager()};
+  jobManager->PauseJobs();
+  scanner.ReadLeftStreams();
+  const CStreamsAfterScan& reads{CStreamsAfterScan::GetInstance()};
+  for (int i = 0; i < 500 && !reads.IsReading(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  ASSERT_TRUE(reads.IsReading());
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  EXPECT_FALSE(Streams(episodes).HasItems());
+  EXPECT_FALSE(reads.IsIdle());
+
+  jobManager->UnPauseJobs();
+  ASSERT_TRUE(StreamsRead());
+  EXPECT_EQ(320, Streams(episodes).GetVideoWidth());
+}
+
+// No file is read while a scan runs, nor is the library looked at for them, so that what the scan
+// adds is among them
+TEST_F(TestVideoInfoScannerTvShows, StreamsAreNotReadWhileAScanRuns)
+{
+  UseTextureCache();
+  Settings()->SetBool(CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, true);
+  ReadStreamsAfterScrape();
+  const std::string episodes{ShowOfAFileOfTwoEpisodes()};
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+
+  const CStreamsAfterScan& reads{CStreamsAfterScan::GetInstance()};
+  {
+    const CScanProbe::CScanning scanning;
+    scanner.ReadLeftStreams();
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    EXPECT_EQ(0U, reads.Pending());
+    EXPECT_FALSE(reads.IsReading());
+    EXPECT_FALSE(reads.IsIdle());
+    EXPECT_FALSE(Streams(episodes).HasItems());
+  }
+  ASSERT_TRUE(StreamsRead());
+  EXPECT_EQ(320, Streams(episodes).GetVideoWidth());
+}
+
+// A stopped scan has no streams read once it is done, as Kodi may be exiting or logging off: what
+// it left is read the next time
+TEST_F(TestVideoInfoScannerTvShows, AStoppedScanReadsNoStreamsOnceItIsDone)
+{
+  UseTextureCache();
+  Settings()->SetBool(CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, true);
+  ReadStreamsAfterScrape();
+  ShowOfAFileOfTwoEpisodes();
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+
+  scanner.Stop();
+  scanner.ReadLeftStreams();
+
+  EXPECT_TRUE(CStreamsAfterScan::GetInstance().IsIdle());
+  EXPECT_EQ(1U, StreamsLeftToRead().size());
+}
+
+// The streams Kodi didn't get to before it exited are read the next time it starts, as the library
+// says which files have none
+TEST_F(TestVideoInfoScannerTvShows, StreamsLeftUnreadAreReadTheNextTimeKodiStarts)
+{
+  UseTextureCache();
+  Settings()->SetBool(CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, true);
+  ReadStreamsAfterScrape();
+  const std::string episodes{ShowOfAFileOfTwoEpisodes()};
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+
+  // Kodi exits while the read waits for its turn, as pausable jobs are paused
+  const auto jobManager{CServiceBroker::GetJobManager()};
+  jobManager->PauseJobs();
+  scanner.ReadLeftStreams();
+  CStreamsAfterScan& reads{CStreamsAfterScan::GetInstance()};
+  for (int i = 0; i < 500 && !reads.IsReading(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  ASSERT_TRUE(reads.IsReading());
+  reads.Stop();
+  jobManager->UnPauseJobs();
+  EXPECT_FALSE(Streams(episodes).HasItems());
+  ASSERT_EQ(1U, StreamsLeftToRead().size());
+
+  // As Kodi starts again
+  reads.ReadLibrary();
+  ASSERT_TRUE(StreamsRead());
+  EXPECT_EQ(320, Streams(episodes).GetVideoWidth());
+  EXPECT_TRUE(StreamsLeftToRead().empty());
+}
+
+// The files of a source that can't be reached are left to the next time, once the first of them
+// finds it so
+TEST_F(TestVideoInfoScannerTvShows, TheStreamsOfASourceThatCantBeReachedAreLeftUnread)
+{
+  UseTextureCache();
+  Settings()->SetBool(CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, true);
+  ReadStreamsAfterScrape();
+  const std::string episodes{ShowOfAFileOfTwoEpisodes()};
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+  const std::vector<StreamsToRead> files{StreamsLeftToRead()};
+  ASSERT_EQ(1U, files.size());
+  ASSERT_EQ(m_root, files[0].source);
+
+  std::string root{m_root};
+  URIUtils::RemoveSlashAtEnd(root);
+  const std::string away{root + " away"};
+  ASSERT_TRUE(XFILE::CFile::Rename(root, away));
+  CStreamsAfterScan& reads{CStreamsAfterScan::GetInstance()};
+  reads.ReadLibrary();
+  const bool read{StreamsRead()};
+  ASSERT_TRUE(XFILE::CFile::Rename(away, root));
+  ASSERT_TRUE(read);
+  EXPECT_EQ(1U, reads.LeftUnreachable());
+  EXPECT_FALSE(Streams(episodes).HasItems());
+
+  reads.ReadLibrary();
+  ASSERT_TRUE(StreamsRead());
+  EXPECT_EQ(0U, reads.LeftUnreachable());
+  EXPECT_EQ(320, Streams(episodes).GetVideoWidth());
+}
+
+// A read probing a file as the reads are stopped, as Kodi logging off stops them, writes nothing,
+// as the next profile's library may hold the same file: the file is read the next time
+TEST_F(TestVideoInfoScannerTvShows, AReadProbingAsTheReadsAreStoppedWritesNothing)
+{
+  UseTextureCache();
+  Settings()->SetBool(CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, true);
+  ReadStreamsAfterScrape();
+  const std::string episodes{ShowOfAFileOfTwoEpisodes()};
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+  CStreamsAfterScan& reads{CStreamsAfterScan::GetInstance()};
+
+  {
+    CProbesHeld held;
+    ASSERT_TRUE(held.Held());
+    scanner.ReadLeftStreams();
+    ASSERT_TRUE(AProbeWaits());
+    reads.Stop();
+    held.Release();
+    ASSERT_TRUE(ReadsDone());
+  }
+  EXPECT_FALSE(Streams(episodes).HasItems());
+  EXPECT_EQ(1U, StreamsLeftToRead().size());
+
+  reads.ReadLibrary();
+  ASSERT_TRUE(StreamsRead());
+  EXPECT_EQ(320, Streams(episodes).GetVideoWidth());
+}
+
+// Streams another writer stores while the file is probed, as a refresh from an nfo giving them does,
+// are kept rather than replaced by those probed
+TEST_F(TestVideoInfoScannerTvShows, StreamsStoredWhileAFileIsProbedAreKept)
+{
+  Settings()->SetBool(CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, true);
+  ReadStreamsAfterScrape();
+  const std::string episodes{ShowOfAFileOfTwoEpisodes()};
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+  const std::vector<StreamsToRead> files{StreamsLeftToRead()};
+  ASSERT_EQ(1U, files.size());
+
+  std::future<bool> written;
+  {
+    CProbesHeld held;
+    ASSERT_TRUE(held.Held());
+    written =
+        std::async(std::launch::async, [&files] { return CStreamsAfterScan::Read(files[0]); });
+    ASSERT_TRUE(AProbeWaits());
+    CStreamDetails nfo;
+    auto* video{new CStreamDetailVideo()};
+    video->m_iWidth = 1920;
+    video->m_iHeight = 1080;
+    nfo.AddStream(video);
+    ASSERT_TRUE(m_db.SetStreamDetailsForFile(nfo, episodes));
+  }
+  EXPECT_FALSE(written.get());
+  EXPECT_EQ(1920, Streams(episodes).GetVideoWidth());
+}
+
+// The library is read for streams only where the scans leave them to once they are done, and a
+// video's file is to be probed at all
+TEST_F(TestVideoInfoScannerTvShows, NoStreamsAreReadWithoutBothSettings)
+{
+  UseTextureCache();
+  Settings()->SetBool(CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, true);
+  ReadStreamsAfterScrape();
+  const std::string episodes{ShowOfAFileOfTwoEpisodes()};
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+  ASSERT_EQ(1U, StreamsLeftToRead().size());
+  CStreamsAfterScan& reads{CStreamsAfterScan::GetInstance()};
+  const auto advanced{CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()};
+
+  advanced->m_bVideoLibraryExtractStreamDetailsAfterScrape = false;
+  reads.ReadLibrary();
+  EXPECT_TRUE(reads.IsIdle());
+
+  advanced->m_bVideoLibraryExtractStreamDetailsAfterScrape = true;
+  Settings()->SetBool(CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, false);
+  reads.ReadLibrary();
+  EXPECT_TRUE(reads.IsIdle());
+  EXPECT_FALSE(Streams(episodes).HasItems());
+}
+
+// A thumb made from a frame of the video is held back until the scan is done where frames are
+// extracted after the scrape
+TEST_F(TestVideoInfoScannerTvShows, AThumbMadeFromAFrameIsCachedOnceTheScanIsDone)
+{
+  UseTextureCache();
+  // What is queued stays queued while the texture cache's jobs are paused
+  CServiceBroker::GetJobManager()->PauseJobs();
+  const auto advanced{CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()};
+  const bool framesAfterScrape{advanced->m_bVideoLibraryExtractFramesAfterScrape};
+  const int timing{Settings()->GetInt(CSettings::SETTING_VIDEOLIBRARY_ARTRETRIEVALTIMING)};
+  // In the background, after the scrape
+  Settings()->SetInt(CSettings::SETTING_VIDEOLIBRARY_ARTRETRIEVALTIMING, 1);
+  advanced->m_bVideoLibraryExtractFramesAfterScrape = true;
+  const auto textureCache{CServiceBroker::GetTextureCache()};
+  {
+    const KODI::ART::Artwork thumb{
+        {"thumb", CVideoThumbLoader::GetEmbeddedThumbURL(CFileItem{"/videos/frame.mkv", false})}};
+    CVideoInfoScannerArt art;
+    art.Cache(thumb);
+    EXPECT_FALSE(textureCache->IsCaching());
+    art.FlushDeferred();
+    EXPECT_TRUE(textureCache->IsCaching());
+  }
+  advanced->m_bVideoLibraryExtractFramesAfterScrape = framesAfterScrape;
+  Settings()->SetInt(CSettings::SETTING_VIDEOLIBRARY_ARTRETRIEVALTIMING, timing);
+  // Done before the test's texture cache goes, which a job still running would use
+  CServiceBroker::GetJobManager()->UnPauseJobs();
+  for (int i = 0; i < 1000 && textureCache->IsCaching(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  EXPECT_FALSE(textureCache->IsCaching());
 }
 
 TEST_F(TestVideoInfoScannerTvShows, ASpecialIsInSeasonZero)
