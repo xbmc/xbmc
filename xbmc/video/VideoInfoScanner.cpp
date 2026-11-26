@@ -46,7 +46,6 @@
 #include "settings/MediaSourceSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
-#include "tags/SetInfoTagLoaderFactory.h"
 #include "tags/VideoInfoTagLoaderFactory.h"
 #include "tags/VideoTagLoaderNFO.h"
 #include "utils/ArtTypes.h"
@@ -1966,6 +1965,19 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
   bool CVideoInfoScanner::UpdateSetInTag(CVideoInfoTag& tag)
   {
+    return tag.m_set.HasTitle() &&
+           UpdateSetInTag(tag, CVideoInfoScannerArt::ReadMovieSetFolder(tag.m_set.GetTitle()));
+  }
+
+  bool CVideoInfoScanner::UpdateMovieSet(CVideoInfoTag& tag) const
+  {
+    return tag.m_set.HasTitle() &&
+           UpdateSetInTag(tag, m_art.GetMovieSetFolder(tag.m_set.GetTitle()));
+  }
+
+  bool CVideoInfoScanner::UpdateSetInTag(CVideoInfoTag& tag,
+                                         const CVideoInfoScannerArt::MovieSetFolder& folder)
+  {
     // Uses the set information in m_set from a tag of a movie
     // If there is a set, see if the details need to be updated from the
     // Movie Set Information Folder
@@ -1983,33 +1995,28 @@ CVideoInfoScanner::~CVideoInfoScanner()
     const bool exactName{artLevel == CSettings::VIDEOLIBRARY_ARTWORK_LEVEL_BASIC};
     const std::vector<std::string> movieSetArtTypes{
         CVideoThumbLoader::GetArtTypes(MEDIA::TYPE::VIDEO_COLLECTION)};
-    const auto isWanted = [addAll, exactName, &movieSetArtTypes](const std::string& artType) {
+    const auto isWanted = [addAll, exactName, &movieSetArtTypes](const std::string& artType)
+    {
       return addAll ||
              CVideoThumbLoader::IsArtTypeInWhitelist(artType, movieSetArtTypes, exactName);
     };
 
-    const std::string movieSetInfoPath{GetMovieSetInfoFolder(tag.m_set.GetTitle())};
+    const std::string& movieSetInfoPath{folder.path};
     if (!movieSetInfoPath.empty())
     {
-      // Look for set.nfo
-      if (const std::unique_ptr setLoader{
-              CSetInfoTagLoaderFactory::CreateLoader(tag.m_set.GetTitle())};
-          setLoader)
+      // From set.nfo
+      if (folder.nfo)
       {
-        CSetInfoTag setTag;
-        InfoType result{setLoader->Load(setTag, false)};
-        if (result != InfoType::NONE && !setTag.IsEmpty())
-        {
-          tag.m_set.SetOriginalTitle(tag.m_set.GetTitle());
-          if (!setTag.GetTitle().empty())
-            tag.m_set.SetTitle(setTag.GetTitle());
-          if (setTag.HasSortTitle())
-            tag.m_set.SetSortTitle(setTag.GetSortTitle());
-          if (!setTag.GetOverview().empty())
-            tag.m_set.SetOverview(setTag.GetOverview());
-          setNfoArt = setTag.GetArt();
-          setUpdated = true;
-        }
+        const CSetInfoTag& setTag{*folder.nfo};
+        tag.m_set.SetOriginalTitle(tag.m_set.GetTitle());
+        if (!setTag.GetTitle().empty())
+          tag.m_set.SetTitle(setTag.GetTitle());
+        if (setTag.HasSortTitle())
+          tag.m_set.SetSortTitle(setTag.GetSortTitle());
+        if (!setTag.GetOverview().empty())
+          tag.m_set.SetOverview(setTag.GetOverview());
+        setNfoArt = setTag.GetArt();
+        setUpdated = true;
       }
 
       // Now look for art
@@ -2932,7 +2939,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     {
       // A look-up has read the set and the movie's art and streams already, but for a disc's
       const bool prepared{lookup->prepared.has_value()};
-      if ((prepared ? lookup->setUpdated : UpdateSetInTag(*pItem->GetVideoInfoTag())) &&
+      if ((prepared ? lookup->setUpdated : UpdateMovieSet(*pItem->GetVideoInfoTag())) &&
           !AddSet(pItem->GetVideoInfoTag()->m_set))
         return InfoRet::INFO_ERROR;
 
@@ -3040,7 +3047,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
           return InfoRet::INFO_ERROR;
 
         // Deal with set
-        if (UpdateSetInTag(*item.GetVideoInfoTag()) && !AddSet(item.GetVideoInfoTag()->m_set))
+        if (UpdateMovieSet(*item.GetVideoInfoTag()) && !AddSet(item.GetVideoInfoTag()->m_set))
           return InfoRet::INFO_ERROR;
       }
 
@@ -3349,7 +3356,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       lookup.item = std::move(movie);
       return;
     }
-    lookup.setUpdated = UpdateSetInTag(*movie.GetVideoInfoTag());
+    lookup.setUpdated = UpdateMovieSet(*movie.GetVideoInfoTag());
     ApplyEdition(&movie, lookup.edition);
     lookup.prepared = PrepareVideo(&movie, info2, bDirNames, useLocal, nullptr, false,
                                    ContentType::NONE, regexps, lastProbed);
