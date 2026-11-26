@@ -152,6 +152,11 @@ public:
    lock since \p since, as a writer waits for a transaction to end. Known of SQLite only.
    */
   bool OthersWaitedSince(std::chrono::steady_clock::time_point since) const;
+  /*!
+   \brief Whether other connections can write while this one's transaction is open, as those to a MySQL
+   server can. The transaction goes on reading the database as it was when it began.
+   */
+  bool OthersWriteMeanwhile() const { return !m_sqlite; }
   void CopyDB(const std::string& latestDb);
   void DropAnalytics();
 
