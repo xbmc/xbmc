@@ -8,22 +8,38 @@
 
 #include "VideoInfoScannerLookups.h"
 
+#include "FileItem.h"
 #include "URL.h"
+#include "cores/VideoPlayer/DVDFileInfo.h"
+#include "filesystem/IFileTypes.h"
+#include "filesystem/StackDirectory.h"
 #include "interfaces/generic/ScriptRunner.h"
 #include "threads/Thread.h"
+#include "utils/StreamDetails.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 #include "video/Episode.h"
+#include "video/VideoInfoTag.h"
 
 #ifdef HAVE_LIBBLURAY
 #include "filesystem/BlurayDiscCache.h"
+#endif
+
+#if defined(TARGET_POSIX) && defined(HAS_FILESYSTEM_SMB)
+#include "filesystem/SpecialProtocol.h"
+
+#include "platform/posix/filesystem/SMBFile.h"
 #endif
 
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <iterator>
+#include <map>
 #include <mutex>
+#include <optional>
+#include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -50,6 +66,24 @@ protected:
 
 private:
   const std::function<void()> m_work;
+};
+
+//! The stop flag of the scan whose video the thread looks up, for as long as it does
+thread_local const std::atomic<bool>* lookUpStop{nullptr};
+
+//! A look-up of a run, on the calling thread, for as long as it lives
+class CLookingUp
+{
+public:
+  explicit CLookingUp(const std::atomic<bool>& stop) : m_previous(std::exchange(lookUpStop, &stop))
+  {
+  }
+  ~CLookingUp() { lookUpStop = m_previous; }
+  CLookingUp(const CLookingUp&) = delete;
+  CLookingUp& operator=(const CLookingUp&) = delete;
+
+private:
+  const std::atomic<bool>* const m_previous;
 };
 
 //! Reads a disc, keeping what the read caches of it for as long as what is returned lives
@@ -228,6 +262,7 @@ void CVideoLookups::CRun::LookUp(size_t index)
   try
   {
     const CScriptRunner::CAbandonWhen abandonOnStop{m_stop};
+    const CLookingUp lookingUp{m_stop};
     added->lookUp(index - added->first, index);
   }
   catch (...)
@@ -265,6 +300,306 @@ CVideoLookups::CPlace::~CPlace()
 size_t CVideoLookups::Place()
 {
   return lookUpPlace;
+}
+
+namespace
+{
+/*!
+ \brief The turns of the scan's probes to read a server that takes a few calls at once: as many as
+ the server's SMB client has connections to it, which take one call at a time each
+ */
+class CServerTurns
+{
+public:
+  //! \brief A turn, held for as long as it lives, unless the thread's look-up stopped while it waited
+  class CTurn
+  {
+  public:
+    CTurn(CServerTurns& turns, std::string server, size_t atOnce, size_t place)
+      : m_turns(turns),
+        m_server(std::move(server)),
+        m_taken(m_turns.Take(m_server, atOnce, place))
+    {
+    }
+    ~CTurn()
+    {
+      if (m_taken)
+        m_turns.Give(m_server);
+    }
+    CTurn(const CTurn&) = delete;
+    CTurn& operator=(const CTurn&) = delete;
+
+    bool Taken() const { return m_taken; }
+
+  private:
+    CServerTurns& m_turns;
+    const std::string m_server;
+    const bool m_taken;
+  };
+
+  size_t Waiting()
+  {
+    std::unique_lock lock(m_lock);
+    size_t waiting{0};
+    for (const auto& [server, places] : m_waiting)
+      waiting += places.size();
+    return waiting;
+  }
+
+private:
+  bool Take(const std::string& server, size_t atOnce, size_t place)
+  {
+    std::unique_lock lock(m_lock);
+    std::multiset<size_t>& waiting{m_waiting[server]};
+    const auto mine{waiting.insert(place)};
+    // As for a probe's slot, the probe needed soonest goes first, only a look-up gives up, and its
+    // stop flag is set without waking anyone, so it is looked at again now and then
+    bool taken{true};
+    while (m_reading[server] >= atOnce || place > *waiting.begin())
+    {
+      if (lookUpStop && *lookUpStop)
+      {
+        taken = false;
+        break;
+      }
+      m_freed.wait_for(lock, std::chrono::milliseconds(100));
+    }
+    waiting.erase(mine);
+    if (taken)
+      ++m_reading[server];
+    // The next in line may go too, where the server takes another
+    const bool next{!waiting.empty() && m_reading[server] < atOnce};
+    if (waiting.empty())
+      m_waiting.erase(server);
+    lock.unlock();
+    if (next)
+      m_freed.notify_all();
+    return taken;
+  }
+
+  void Give(const std::string& server)
+  {
+    {
+      std::unique_lock lock(m_lock);
+      if (--m_reading[server] == 0)
+        m_reading.erase(server);
+    }
+    m_freed.notify_all();
+  }
+
+  std::mutex m_lock;
+  std::condition_variable m_freed;
+  //! server -> the probes reading it
+  std::map<std::string, size_t> m_reading;
+  //! server -> the places of the probes waiting for it, 0 for those of the video being added
+  std::map<std::string, std::multiset<size_t>> m_waiting;
+};
+
+CServerTurns serverTurns;
+std::atomic<int> scansRunning{0};
+
+/*!
+ \brief The SMB server a probe of a file reads, as the SMB client pools its connections, where the
+ file, or the first file of a stack read through libsmbclient, is read through libsmbclient
+ */
+std::string SmbServerOf(const std::string& path)
+{
+#if defined(TARGET_POSIX) && defined(HAS_FILESYSTEM_SMB)
+  // A stack of files on a share has no protocol of its own: its files are what are read
+  if (URIUtils::IsStack(path))
+  {
+    std::vector<std::string> files;
+    if (!XFILE::CStackDirectory::GetPaths(path, files))
+      return {};
+    for (const std::string& file : files)
+      if (std::string server{SmbServerOf(file)}; !server.empty())
+        return server;
+    return {};
+  }
+  // The path as the file is opened: substituted first, as a special:// path may be substituted to
+  // a share, and only then translated
+  const CURL opened{URIUtils::SubstitutePath(path)};
+  if (opened.IsProtocol("special"))
+    return SmbServerOf(CSpecialProtocol::TranslatePath(opened));
+  // as a bluray:// playlist path, whose host is the disc's path
+  if (opened.HasParentInHostname())
+    return SmbServerOf(opened.GetHostName());
+  // Its server as the SMB client keys its connections: by the address the server's name resolves to
+  if (opened.IsProtocol("smb"))
+    return CSMB::GetServerKey(CSMB::GetResolvedUrl(opened));
+#endif
+  return {};
+}
+
+//! The probes at once: enough to keep reading while a probe waits on its file, few enough that the
+//! files open, and the buffers they are read into, stay few
+constexpr size_t PROBES_AT_ONCE{4};
+
+/*!
+ \brief The probes' turns, given in the scan's order as its scraper calls are: of those waiting, the
+ probe of the video the scan needs soonest goes first
+ */
+class CProbeSlots
+{
+public:
+  //! \brief A turn, held for as long as it lives, unless the thread's scan stopped while it waited
+  class CSlot
+  {
+  public:
+    CSlot(CProbeSlots& slots, size_t place) : m_slots(slots), m_taken(slots.Take(place)) {}
+    ~CSlot()
+    {
+      if (m_taken)
+        m_slots.Give();
+    }
+    CSlot(const CSlot&) = delete;
+    CSlot& operator=(const CSlot&) = delete;
+
+    bool Taken() const { return m_taken; }
+
+  private:
+    CProbeSlots& m_slots;
+    const bool m_taken;
+  };
+
+  size_t Waiting()
+  {
+    std::unique_lock lock(m_lock);
+    return m_waiting.size();
+  }
+
+private:
+  bool Take(size_t place)
+  {
+    const size_t slots{CScanProbe::ProbesAtOnce()};
+    std::unique_lock lock(m_lock);
+    const auto waiting{m_waiting.insert(place)};
+    // The stop flag is set without waking anyone, so it is looked at again now and then
+    bool taken{true};
+    while (m_taken >= slots || place > *m_waiting.begin())
+    {
+      // Only a look-up gives up, as the scan adds no video looked up once it stopped, where it
+      // may add one whose file it probes itself
+      if (lookUpStop && *lookUpStop)
+      {
+        taken = false;
+        break;
+      }
+      m_freed.wait_for(lock, std::chrono::milliseconds(100));
+    }
+    m_waiting.erase(waiting);
+    if (taken)
+      ++m_taken;
+    // The next in line may go too, where a slot is left
+    const bool next{!m_waiting.empty() && m_taken < slots};
+    lock.unlock();
+    if (next)
+      m_freed.notify_all();
+    return taken;
+  }
+
+  void Give()
+  {
+    {
+      std::unique_lock lock(m_lock);
+      --m_taken;
+    }
+    // All, as only the probe next in line may go
+    m_freed.notify_all();
+  }
+
+  std::mutex m_lock;
+  std::condition_variable m_freed;
+  //! The places of the probes waiting, 0 for those of the video being added
+  std::multiset<size_t> m_waiting;
+  size_t m_taken{0};
+};
+
+CProbeSlots probeSlots;
+} // namespace
+
+CScanProbe::CScanning::CScanning()
+{
+  ++scansRunning;
+}
+
+CScanProbe::CScanning::~CScanning()
+{
+  --scansRunning;
+}
+
+bool CScanProbe::Scanning()
+{
+  return scansRunning > 0;
+}
+
+bool CScanProbe::GetFileStreamDetails(CFileItem* item,
+                                      int listingFlags /* = 0 */,
+                                      CStreamDetails* probed /* = nullptr */)
+{
+  if (!item)
+    return false;
+
+  std::string path{item->HasVideoInfoTag() ? item->GetVideoInfoTag()->m_strFileNameAndPath : ""};
+  if (path.empty())
+    path = item->GetDynPath();
+
+  return Run(path,
+             [&]
+             {
+               return CDVDFileInfo::GetFileStreamDetails(item, listingFlags, probed,
+                                                         XFILE::READ_NO_CACHE);
+             });
+}
+
+bool CScanProbe::GetFileDuration(const std::string& path, int& duration)
+{
+  return Run(path,
+             [&] { return CDVDFileInfo::GetFileDuration(path, duration, XFILE::READ_NO_CACHE); });
+}
+
+size_t CScanProbe::ProbesOfItsServerAtOnce(const std::string& path)
+{
+#if defined(TARGET_POSIX) && defined(HAS_FILESYSTEM_SMB)
+  // libsmbclient makes the server's calls on its contexts for it, one call at a time on each
+  if (!SmbServerOf(path).empty())
+    return CSMB::MaxContextsPerServer();
+#endif
+  return 0;
+}
+
+bool CScanProbe::Run(const std::string& path, const std::function<bool()>& probe)
+{
+  const size_t place{CVideoLookups::Place()};
+  // Its server's turn first, so that the probes waiting for a busy server hold no slot that the
+  // probe of another file could take meanwhile
+  std::optional<CServerTurns::CTurn> turn;
+  // But none where the server takes as many at once as there are slots, which hold its probes to
+  // that: a probe holding a turn while it waits for a slot would keep the one the scan needs sooner
+  // waiting for the turn
+  if (const size_t atOnce{ProbesOfItsServerAtOnce(path)}; atOnce > 0 && atOnce < ProbesAtOnce())
+  {
+    turn.emplace(serverTurns, SmbServerOf(path), atOnce, place);
+    if (!turn->Taken())
+      return false;
+  }
+
+  const CProbeSlots::CSlot slot{probeSlots, place};
+  // A look-up of a scan that has stopped gives up: taking a turn or a slot looks at the stop only
+  // while it waits, not where one is free or is freed for it
+  if (!slot.Taken() || (lookUpStop && *lookUpStop))
+    return false;
+  return probe();
+}
+
+size_t CScanProbe::ProbesAtOnce()
+{
+  return PROBES_AT_ONCE;
+}
+
+size_t CScanProbe::Waiting()
+{
+  return probeSlots.Waiting() + serverTurns.Waiting();
 }
 
 bool IsDiscByName(const std::string& path)
