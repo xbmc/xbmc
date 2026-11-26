@@ -86,6 +86,17 @@ bool CRPBaseRenderer::IsVisible() const
   return m_renderFrameCount <= m_lastRender + VISIBLE_DURATION_FRAME_COUNT;
 }
 
+bool CRPBaseRenderer::IsAnimated() const
+{
+  return m_bUseShaderPreset && m_shaderPreset && m_shaderPreset->IsAnimated();
+}
+
+void CRPBaseRenderer::KeepAlive()
+{
+  m_lastRender = m_renderFrameCount;
+  SetUsed();
+}
+
 void CRPBaseRenderer::SetUsed()
 {
   m_lastUse = m_renderFrameCount;

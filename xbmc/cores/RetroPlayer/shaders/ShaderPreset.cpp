@@ -18,6 +18,7 @@
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 
+#include <algorithm>
 #include <cmath>
 
 using namespace KODI::SHADER;
@@ -72,9 +73,15 @@ bool CShaderPreset::RenderUpdate(IShaderTexture& sourceTexture, IShaderTexture& 
   m_context.SetViewPort(viewPort);
   m_context.SetScissors(viewPort);
 
-  // Frames played in reverse still pass
-  m_frameCount += static_cast<float>(std::abs(m_speed));
+  // Frames played in reverse still pass, and a filter keeps animating while paused
+  m_frameCount += m_speed == 0.0 ? 1.0f : static_cast<float>(std::abs(m_speed));
   return true;
+}
+
+bool CShaderPreset::IsAnimated() const
+{
+  return std::ranges::any_of(m_pShaders,
+                             [](const auto& shader) { return shader->UsesFrameCount(); });
 }
 
 void CShaderPreset::SetVideoSize(unsigned int videoWidth, unsigned int videoHeight)

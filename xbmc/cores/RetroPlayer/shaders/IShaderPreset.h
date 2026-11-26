@@ -52,6 +52,13 @@ public:
   virtual void SetSpeed(double speed) = 0;
 
   /*!
+   * \brief Whether a pass of the preset reads the frame count, so it animates
+   *
+   * Known once the preset has rendered.
+   */
+  virtual bool IsAnimated() const { return false; }
+
+  /*!
    * \brief Size of the input/source frame in pixels
    *
    * \param videoWidth Height of the source frame in pixels
