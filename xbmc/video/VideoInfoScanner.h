@@ -17,14 +17,18 @@
 #include "utils/StreamDetails.h"
 #include "video/VideoInfoScannerArt.h"
 #include "video/VideoInfoScannerExtras.h"
+#include "video/VideoInfoScannerWalk.h"
 
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -38,26 +42,6 @@ namespace KODI::VIDEO
 class CFilenameAttributes;
 class IVideoInfoTagLoader;
 class ISetInfoTagLoader;
-
-typedef struct SScanSettings
-{
-  SScanSettings()
-  {
-    parent_name = false;
-    parent_name_root = false;
-    noupdate = false;
-    exclude = false;
-    m_allExtAudio = false;
-    recurse = 1;
-  }
-  bool parent_name; /* use the parent dirname as name of lookup */
-  bool
-      parent_name_root; /* use the name of directory where scan started as name for files in that dir */
-  int recurse; /* recurse into sub folders (indicate levels) */
-  bool noupdate; /* exclude from update library function */
-  bool exclude; /* exclude this path from scraping */
-  bool m_allExtAudio; /* treat all audio files in video directory as external tracks */
-} SScanSettings;
 
   class CVideoInfoScanner : public CInfoScanner
   {
@@ -290,28 +274,6 @@ typedef struct SScanSettings
      */
     bool GetEpisodeTitleFromRegExp(CRegExp& reg, EPISODE& episodeInfo);
 
-    /*! \brief Retrieve a "fast" hash of the given directory recursively (if available)
-     Performs a stat() on the directory, and uses modified time to create a "fast"
-     hash of each folder. If no modified time is available, the create time is used,
-     and if neither are available, an empty hash is returned.
-     In case exclude from scan expressions are present, the string array will be appended
-     to the md5 hash to ensure we're doing a re-scan whenever the user modifies those.
-     \param directory folder to hash (recursively)
-     \param excludes string array of exclude expressions
-     \return the md5 hash of the folder
-     */
-    std::string GetRecursiveFastHash(const std::string &directory, const std::vector<std::string> &excludes) const;
-
-    /*! \brief Decide whether a folder listing could use the "fast" hash
-     Fast hashing can be done whenever the folder contains no scannable subfolders, as the
-     fast hash technique uses modified time to determine when folder content changes, which
-     is generally not propagated up the directory tree.
-     \param items the directory listing
-     \param excludes string array of exclude expressions
-     \return true if this directory listing can be fast hashed, false otherwise
-     */
-    bool CanFastHash(const CFileItemList &items, const std::vector<std::string> &excludes) const;
-
     /*! \brief Queue a scanned directory to be cleaned, along with the paths holding its media
      A disc rip or archive is not anchored in the folder that was scanned but under a
      bluray:// or zip:// path of its own. Those are queued too, otherwise the clean never
@@ -344,11 +306,129 @@ typedef struct SScanSettings
       NO_MEDIA, //!< .nomedia file is present
       NO_FILES, //!< No episode candidate files found
       NO_EPISODES, //!< Episode candidate files found, but none could be parsed
-      NOT_CHANGED, //!< No new episodes found (directory hash unchanged)
+      NOT_CHANGED, //!< No new episodes found (its folders' records unchanged)
       FOUND_EPISODES //!< Episodes found
     };
 
     EpisodeResult EnumerateSeriesFolder(CFileItem* item, EPISODELIST& episodeList);
+
+    //! \brief As CVideoDatabase::GetScraperForPath(), from the rows of the path table the scan read
+    ADDON::ScraperPtr ScraperForPath(const std::string& path,
+                                     SScanSettings& settings,
+                                     bool& foundDirectly);
+    ADDON::ScraperPtr ScraperForPath(const std::string& path)
+    {
+      SScanSettings settings;
+      bool foundDirectly{false};
+      return ScraperForPath(path, settings, foundDirectly);
+    }
+    bool IsContentRoot(const std::string& folder);
+
+    /*! \brief A digest of everything that changes what a folder is scanned for, which its record is
+     stored with, so that a folder scanned otherwise before is scanned again
+     \param folder the folder, with a slash at its end
+     \return the digest, empty where the folder has no content
+     */
+    std::string FolderSettings(const std::string& folder) { return FolderSettingsOf(folder).scan; }
+
+    //! The digests of a folder's settings: as this scan has them, and as one adding extras has them
+    struct FolderSettingsDigests
+    {
+      std::string scan;
+      std::string addingExtras;
+    };
+    //! \brief The digests of a folder's settings, each empty where the folder has no content
+    const FolderSettingsDigests& FolderSettingsOf(const std::string& folder);
+    //! \brief The digest of a folder's settings, given whether extras are ignored
+    std::string FolderSettingsDigest(const ADDON::CScraper& scraper,
+                                     const SScanSettings& settings,
+                                     bool extrasIgnored) const;
+
+    //! \brief The listing of a folder, taken unless the scan took it already. Virtual, so that a
+    //! test can fail one.
+    virtual std::shared_ptr<const CDirectorySnapshot> Snapshot(const std::string& folder);
+
+    //! \brief The modified time of a folder, as its parent's listing gave it or read now
+    std::optional<int64_t> FolderTime(const std::string& folder);
+    static std::optional<int64_t> ReadModifiedTime(const std::string& path);
+
+    //! \brief Whether a folder is an extras folder, or is below one
+    static bool IsInVideoExtrasFolder(const std::string& folder);
+    //! \brief Whether a folder of this name is part of the disc structure of the folder holding it
+    static bool IsDiscStructureFolder(std::string_view name);
+    //! \brief Whether a file of this name is a disc's index: INDEX.BDMV on a Blu-ray, INDEX.BDM on
+    //! an AVCHD disc
+    static bool IsDiscIndex(std::string_view name);
+    //! \brief Whether a folder is a show's disc structure folder holding the disc's index, below
+    //! which are only the disc's playlists and streams
+    bool HoldsDiscIndex(const CDirectorySnapshot& snapshot) const;
+
+    /*! \brief The folders of a listing that a scan looks into: neither hidden, nor an extras folder
+     a scan for movies ignores, nor part of a disc structure (but in an extras folder, whose extras
+     are added from every folder below it), nor excluded.
+     \param tvShow whether the listing is of a show's folder, whose walk looks into a disc structure
+     down to the disc's index, and none of whose folders is excluded, as its episodes are tested by
+     their own paths
+     */
+    std::vector<std::string> ScannedSubfolders(const CDirectorySnapshot& snapshot,
+                                               const std::vector<std::string>& excludes,
+                                               bool tvShow = false);
+
+    //! \brief A record of a folder from its listing
+    FolderRecord RecordOf(const std::string& folder,
+                          const CDirectorySnapshot& snapshot,
+                          const std::vector<std::string>& excludes,
+                          bool tvShow = false);
+    /*! \brief The record stored of a folder. Where this scan ignores extras, one stored by a scan
+     adding them is taken for its own.
+     */
+    std::optional<FolderRecord> StoredRecord(const std::string& folder);
+    //! \brief The record of a folder, where it shows the folder unchanged without listing it
+    std::optional<FolderRecord> UnchangedRecord(const std::string& folder);
+    /*! \brief Whether a folder's record shows it unchanged, by its time or else by its listing
+     \param listing [out] the listing, where the folder had to be listed
+     */
+    bool FolderUnchanged(const std::string& folder,
+                         std::shared_ptr<const CDirectorySnapshot>& listing);
+
+    /*! \brief Whether a folder holds .nomedia, from its record where it is unchanged
+     \param list whether to list the folder, which a scan is about to, rather than look into it
+     */
+    bool FolderHasNoMedia(const std::string& folder, bool list = false);
+
+    /*! \brief Whether anything in a folder, or in a folder below it, has changed since their records
+     were stored. Only the folders with folders of their own to look into are listed.
+     */
+    bool FolderChanged(const std::string& folder, bool tvShow = false);
+
+    //! \brief The records of an extras folder and of the folders below it
+    FolderRecords ListFolderRecords(const std::string& folder);
+    /*! \brief Add the extras of an extras folder to the one movie of \p parent, and record its
+     folders once all of them could be listed, as they were listed before its extras were read, so
+     that their records show nothing added since
+     \return false where \p parent holds no single movie
+     */
+    bool AddExtrasFolder(const std::string& parent, const std::string& folder);
+
+    /*! \brief Add the extras folders beside a movie's disc that have changed since they were added
+     \param discFolder the listing of the folder holding the disc structure
+     \return whether an extras folder was added again, so may have lost an extra
+     */
+    bool AddExtrasBesideDisc(const CDirectorySnapshot& discFolder);
+
+    /*! \brief The files of a show that has changed, from a listing of each of its folders, and the
+     records of those folders
+     \return false where a folder of it couldn't be listed
+     */
+    bool CollectShowFiles(const std::string& folder,
+                          CFileItemList& files,
+                          FolderRecords& records,
+                          bool recorded = true);
+
+    void StoreShowRecords(const std::string& show);
+
+    //! \brief Forget the listings of a folder and of those below it, once the scan has left them
+    void ForgetListings(const std::string& folder);
     bool ProcessItemByVideoInfoTag(const CFileItem *item, EPISODELIST &episodeList);
 
     std::pair<VersionConversionResult, int> ProcessVideoVersion(VideoDbContentType itemType,
@@ -381,8 +461,10 @@ typedef struct SScanSettings
     bool m_scanSubtree{false};
 
     //! Lookups so far that failed, rather than finding nothing. A directory in which one failed
-    //! isn't hashed, so that the next scan tries it again.
+    //! isn't recorded, so that the next scan tries it again.
     unsigned int m_failedLookups{0};
+    //! The archives (eg. rar://) the scan couldn't list
+    unsigned int m_unlistedArchives{0};
 
     //! What the scan did, logged once it has finished
     struct ScanSummary
@@ -413,6 +495,8 @@ typedef struct SScanSettings
 
     SimilarVideoScanAction m_similarVideoAction{SimilarVideoScanAction::NONE};
     bool m_ignoreVideoExtras{false};
+    //! Whether hidden files are shown, which a scan reads once
+    bool m_showHidden{false};
 
     //! Whether RetrieveVideoInfo() leaves a movie's extras to AddMovieExtras()
     bool m_deferMovieExtras{false};
@@ -432,19 +516,28 @@ typedef struct SScanSettings
     CVideoInfoScannerArt m_art;
     CVideoInfoScannerExtras m_extras{m_database, m_art};
 
+    CScanPathTable m_pathTable{m_database};
+    //! Listings taken of folders the scan has yet to leave
+    std::unordered_map<std::string, std::shared_ptr<const CDirectorySnapshot>> m_snapshots;
+    //! The modified time of each folder as its parent's listing gave it
+    std::map<std::string, std::optional<int64_t>, std::less<>> m_listedTimes;
     //! The file probed last, and its own streams, which its other episodes have too
     std::optional<std::pair<std::string, CStreamDetails>> m_lastProbed;
-    //! The folders of the files the scan has listed itself, whose listings the directory cache holds
-    //! as they were then \sa NoteListed()
+    //! The folders the scan has listed itself, whose listings the directory cache holds as they were
+    //! then, so that a video's subtitles are looked for in them
     std::set<std::string, std::less<>> m_listedFolders;
 
-  private:
-    /*!
-     * \brief Note the folders of the files a listing the scan has just taken holds, so that the
-     * subtitles of a video in one are looked for in that listing, from the directory cache
-     */
-    void NoteListed(const CFileItemList& items);
+    //! \brief The listing the scan took of a folder, where it still holds it, else nullptr
+    std::shared_ptr<const CDirectorySnapshot> TakenSnapshot(const std::string& folder) const
+    {
+      const auto taken{m_snapshots.find(folder)};
+      return taken != m_snapshots.end() ? taken->second : nullptr;
+    }
+    std::unordered_map<std::string, FolderSettingsDigests> m_folderSettings;
+    //! The records of the folders of each show, stored once its episodes are added
+    std::unordered_map<std::string, FolderRecords> m_showRecords;
 
+  private:
     /*!
      * \brief Count an item that wasn't added in the summary, and log it as an event
      * \param[in] type What the item is
