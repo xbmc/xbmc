@@ -55,6 +55,7 @@
 #include "video/test/VideoDatabaseTestBase.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <iterator>
@@ -2568,6 +2569,23 @@ TEST_F(TestPlayStateAnnouncements, APlayCountUpdateNamesTheItemsTypeAndId)
   ASSERT_TRUE(m_db.SetPlayCount(film, 1).IsValid());
 
   EXPECT_EQ(1, m_announcements->CountUpdated(KODI::MEDIA::TYPE::MOVIE, 7));
+}
+
+// A clean stopped before it starts, as with the scan it is part of, removes nothing
+TEST_F(TestVideoDatabaseClean, AStoppedCleanRemovesNothing)
+{
+  const std::string movies{Folder(m_root, "movies")};
+  AddSource(movies, "movies");
+  const std::string gone{File(Folder(movies, "Film (2010)"), "Film (2010).mkv")};
+  const int idMovie{AddMovie(gone)};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_TRUE(XFILE::CFile::Delete(gone));
+
+  const std::atomic<bool> stop{true};
+  m_db.CleanDatabase(nullptr, {}, false, &stop);
+
+  EXPECT_FALSE(m_db.InTransaction());
+  EXPECT_EQ(idMovie, m_db.GetMovieId(gone));
 }
 
 // Writes made later on the connection would otherwise never be committed

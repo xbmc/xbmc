@@ -1117,9 +1117,13 @@ public:
   Totals GetTotals() const;
   bool HasSets() const;
 
+  /*!
+   \param stop if given, whether to give the clean up, as its progress dialog's cancel does
+   */
   void CleanDatabase(CGUIDialogProgressBarHandle* handle = nullptr,
                      const std::set<int>& paths = std::set<int>(),
-                     bool showProgress = true);
+                     bool showProgress = true,
+                     const std::atomic<bool>* stop = nullptr);
 
   enum class FileExistsAction
   {
