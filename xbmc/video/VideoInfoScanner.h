@@ -464,22 +464,38 @@ class ISetInfoTagLoader;
      */
     InfoRet LookupNotFound(const VideoLookup& lookup, CGUIDialogProgress* pDlgProgress);
 
+    //! \brief A show's episode guide as it was fetched with the show
+    struct FetchedGuide
+    {
+      EPISODELIST episodes;
+      //! The seasons it was asked for, those of the show's files then; all where none
+      std::set<int> seasons;
+    };
+
     //! \brief What looking a show up found on a thread of its own, for RetrieveInfoForTvShow() to add
     struct ShowLookup : VideoLookup
     {
       //! The show's episode guide, where it could be fetched
-      std::optional<EPISODELIST> guide;
+      std::optional<FetchedGuide> guide;
     };
 
     /*! \brief The part of RetrieveInfoForTvShow() that reads the show's nfo, asks the scraper for it
-     and fetches its episode guide, which neither writes to the database nor shows a dialog.
+     and fetches its episode guide, which neither writes to the database nor shows a dialog. The
+     guide is asked for the seasons of the show's files, which are listed for it.
      */
     void LookUpShow(const CFileItem& source,
                     bool bDirNames,
                     const ADDON::ScraperPtr& info2,
                     bool useLocal,
                     const LookupRequest& request,
-                    ShowLookup& lookup) const;
+                    ShowLookup& lookup);
+    /*! \brief The seasons a show's guide is asked for: those of the episodes its files are, as its
+     episodes ask for, from listings kept for them
+     \return all seasons (none) where an episode is matched by its date or title, nothing where no
+     file is an episode
+     */
+    std::optional<std::set<int>> SeasonsOnDisk(const std::string& show,
+                                               KODI::REGEXP::RegExpCache& regexps);
 
     /*! \brief The part of RetrieveInfoForMusicVideo() that reads the music video's nfo and asks the
      scraper for it, which neither writes to the database nor shows a dialog.
@@ -545,7 +561,7 @@ class ISetInfoTagLoader;
     //! \brief Which of the items are looked up, and with which scraper, before any is
     void PlanLookups(ItemLookups& batch);
     //! \brief Look an item up, on any thread \param place its place in the run looking it up
-    void LookUpItem(ItemLookups& batch, size_t i, size_t place) const;
+    void LookUpItem(ItemLookups& batch, size_t i, size_t place);
     //! \brief Add an item once it is looked up \return false to look up no more
     bool HandBackItem(ItemLookups& batch, size_t i);
     void EndLookups(ItemLookups& batch);
@@ -575,7 +591,7 @@ class ISetInfoTagLoader;
                                     bool useLocal,
                                     CGUIDialogProgress* progress = nullptr,
                                     bool alreadyHasArt = false,
-                                    const EPISODELIST* guide = nullptr);
+                                    const FetchedGuide* guide = nullptr);
 
     /*! \brief Update the progress bar with the heading and line and check for cancellation
      \param progress CGUIDialogProgress bar
@@ -633,7 +649,7 @@ class ISetInfoTagLoader;
                                   bool useLocal,
                                   const CVideoInfoTag& showInfo,
                                   CGUIDialogProgress* pDlgProgress = nullptr,
-                                  const EPISODELIST* fetchedGuide = nullptr);
+                                  const FetchedGuide* fetchedGuide = nullptr);
 
     //! \brief A show's episode guide, fetched by the first of its episodes that needs it, unless it
     //! was fetched with the show
@@ -675,6 +691,8 @@ class ISetInfoTagLoader;
       const CVideoInfoTag& showInfo;
       //! How many of the episodes looked for each file holds
       const std::unordered_map<std::string, int>& episodesOfFile;
+      //! The seasons the guide is fetched for, all where empty
+      const std::set<int>& seasons;
       EpisodeGuide& guide;
       CGUIDialogProgress* pDlgProgress;
     };
@@ -702,7 +720,14 @@ class ISetInfoTagLoader;
     /*! \brief The episodes of the files listed for a show, of which a disc structure gives its index
      \return whether any of the files could hold an episode
      */
-    bool EnumerateShowFiles(CFileItemList& items, EPISODELIST& episodeList);
+    bool EnumerateShowFiles(CFileItemList& items, EPISODELIST& episodeList)
+    {
+      return EnumerateShowFiles(items, episodeList, m_regexpCache);
+    }
+    //! \brief As above, with a cache of the regular expressions of its own, as a look-up's thread has
+    bool EnumerateShowFiles(CFileItemList& items,
+                            EPISODELIST& episodeList,
+                            KODI::REGEXP::RegExpCache& regexps);
 
     //! \brief As CVideoDatabase::GetScraperForPath(), from the rows of the path table the scan read
     ADDON::ScraperPtr ScraperForPath(const std::string& path,
@@ -738,10 +763,12 @@ class ISetInfoTagLoader;
 
     //! \brief The listing of a folder, taken unless the scan took it already. Where the listing
     //! gives a subfolder its own time (ListedTimeIsOwn()), that time is kept for FolderTime().
-    //! Virtual, so that a test can fail one.
+    //! Taken on the scan's thread, and on a look-up's for a show looked up ahead. Virtual, so that a
+    //! test can fail one.
     virtual std::shared_ptr<const CDirectorySnapshot> Snapshot(const std::string& folder);
 
-    //! \brief The modified time of a folder, as its parent's listing gave it or read now
+    //! \brief The modified time of a folder, as its parent's listing gave it or read now: the first
+    //! kept, where two threads read it at once
     std::optional<int64_t> FolderTime(const std::string& folder);
     static std::optional<int64_t> ReadModifiedTime(const std::string& path);
 
@@ -942,6 +969,8 @@ class ISetInfoTagLoader;
     mutable std::mutex m_snapshotsLock;
     //! The modified time of each folder, read before its listing
     std::map<std::string, std::optional<int64_t>, std::less<>> m_listedTimes;
+    //! Held over the times, as a show looked up ahead is listed on a look-up's thread
+    std::mutex m_listedTimesLock;
     //! The file probed last, and its own streams, which its other episodes have too
     std::optional<std::pair<std::string, CStreamDetails>> m_lastProbed;
     //! The folders the scan has listed itself, whose listings the directory cache holds as they were
