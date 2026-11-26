@@ -35,10 +35,13 @@
 #include "video/VideoInfoTag.h"
 #include "video/VideoManagerTypes.h"
 #include "video/VideoThumbLoader.h"
+#include "video/tags/SetInfoTagLoaderFactory.h"
 
 #include <algorithm>
 #include <chrono>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <ranges>
 #include <string>
 #include <utility>
@@ -369,8 +372,7 @@ void CVideoInfoScannerArt::GetArtwork(CFileItem* pItem,
 
     if (moviePartOfSet)
     {
-      std::string movieSetInfoPath =
-          CVideoInfoScanner::GetMovieSetInfoFolder(movieDetails.m_set.GetTitle());
+      const std::string movieSetInfoPath{GetMovieSetFolder(movieDetails.m_set.GetTitle())->path};
       if (!movieSetInfoPath.empty())
       {
         KODI::ART::Artwork movieSetArt;
@@ -591,6 +593,55 @@ const CVideoInfoScannerArt::ActorThumbs& CVideoInfoScannerArt::GetActorThumbs(
   }
   // Not changed once listed
   return folder->thumbs;
+}
+
+std::shared_ptr<const CVideoInfoScannerArt::MovieSetFolder> CVideoInfoScannerArt::GetMovieSetFolder(
+    const std::string& setTitle) const
+{
+  ReadMovieSet* set{nullptr};
+  {
+    std::unique_lock lock(m_movieSetsLock);
+    set = &m_movieSets.try_emplace(setTitle).first->second;
+  }
+  std::unique_lock lock(set->lock);
+  if (set->folder)
+    return set->folder;
+
+  auto folder{std::make_shared<const MovieSetFolder>(ReadMovieSetFolder(setTitle))};
+  // One that couldn't be read is read again for the set's next movie, rather than taken as empty for
+  // the rest of the scan
+  if (folder->read)
+    set->folder = folder;
+  return folder;
+}
+
+CVideoInfoScannerArt::MovieSetFolder CVideoInfoScannerArt::ReadMovieSetFolder(
+    const std::string& setTitle)
+{
+  MovieSetFolder folder;
+  // That a set has no folder can only be told where the folder of them all is found. That one is asked
+  // for first, as its share may be waking up, and not from the directory cache.
+  const std::string sets{CServiceBroker::GetSettingsComponent()->GetSettings()->GetString(
+      CSettings::SETTING_VIDEOLIBRARY_MOVIESETSFOLDER)};
+  folder.read = sets.empty() || CDirectory::Exists(sets, false);
+  folder.path = CVideoInfoScanner::GetMovieSetInfoFolder(setTitle);
+  if (folder.path.empty())
+    return folder;
+
+  // Nor that there is no set.nfo, where the set's folder can't be listed
+  CFileItemList items;
+  folder.read = CDirectory::GetDirectory(folder.path, items, ".nfo", DIR_FLAG_NO_FILE_DIRS);
+  if (std::ranges::none_of(
+          items, [](const auto& item)
+          { return StringUtils::EqualsNoCase(URIUtils::GetFileName(item->GetPath()), "set.nfo"); }))
+    return folder;
+
+  CSetInfoTag setTag;
+  const std::unique_ptr setLoader{CSetInfoTagLoaderFactory::CreateLoader(setTitle)};
+  folder.read = setLoader && setLoader->Load(setTag, false) != CInfoScanner::InfoType::NONE;
+  if (folder.read && !setTag.IsEmpty())
+    folder.nfo = std::move(setTag);
+  return folder;
 }
 
 bool CVideoInfoScannerArt::ListActorThumbs(const std::string& actorsDir, ActorThumbs& actorThumbs)
