@@ -37,9 +37,11 @@ struct VideoDecodeSession
 
 //! \brief Open \p fileItem for decoding: input stream, demuxer with every stream but the first
 //! real video one disabled, and a codec for it opened with \p codecOptions.
+//! \param fileFlags added to the flags (XFILE::READ_*) the file is opened with
 std::optional<VideoDecodeSession> OpenVideoDecodeSession(const CFileItem& fileItem,
                                                          int codecOptions,
-                                                         const std::string& redactPath);
+                                                         const std::string& redactPath,
+                                                         unsigned int fileFlags = 0);
 
 //! \brief Seek to a position in milliseconds and hand \p take the video stream's packets from the
 //! first keyframe there, until it returns false or the packets read reach a limit.
