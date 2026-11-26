@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "Util.h"
 #include "addons/Scraper.h"
 #include "utils/Artwork.h"
 #include "utils/RegExp.h"
@@ -16,6 +17,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -163,6 +165,9 @@ public:
   //! A movie set's information folder, read each time \sa GetMovieSetFolder
   static MovieSetFolder ReadMovieSetFolder(const std::string& setTitle);
 
+  //! \brief Drop the listings of \p folder and of the folders below it, which the scan has left
+  void ForgetFolder(const std::string& folder);
+
 private:
   enum class ArtRetrievalTiming : uint8_t
   {
@@ -188,10 +193,9 @@ private:
     std::map<std::string, std::string, std::less<>> listedHashes;
   };
 
-  //! Each actors folder looked in, listed once rather than for each video, as the episodes of a
-  //! show all look in the show's. Different folders are listed at once, and one being listed is
-  //! waited for. One that couldn't be listed has no thumbs, and is listed again by the next to ask.
-  const ActorThumbs& GetActorThumbs(const std::string& actorsDir) const;
+  //! Each actors folder's thumbs, listed once; thread-safe. One that couldn't be listed has no
+  //! thumbs, and is listed again by the next to ask.
+  std::shared_ptr<const ActorThumbs> GetActorThumbs(const std::string& actorsDir) const;
   //! \return false where the folder is there but couldn't be listed
   static bool ListActorThumbs(const std::string& actorsDir, ActorThumbs& actorThumbs);
   struct ListedActorThumbs
@@ -200,7 +204,7 @@ private:
     bool listed{false};
     ActorThumbs thumbs;
   };
-  mutable std::map<std::string, ListedActorThumbs, std::less<>> m_actorThumbs;
+  mutable std::map<std::string, std::shared_ptr<ListedActorThumbs>, std::less<>> m_actorThumbs;
   //! Held only to find a folder's entry, not while the folder is listed
   mutable std::mutex m_actorThumbsLock;
 
@@ -213,6 +217,8 @@ private:
   mutable std::map<std::string, ReadMovieSet, std::less<>> m_movieSets;
   //! Held only to find a set's entry, not while its folder is read
   mutable std::mutex m_movieSetsLock;
+
+  mutable CFolderListings m_artFolders;
 };
 
 } // namespace KODI::VIDEO
