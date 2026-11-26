@@ -69,6 +69,7 @@
 #include "video/VideoDbPaths.h"
 #include "video/VideoDbUrl.h"
 #include "video/VideoFileItemClassify.h"
+#include "video/VideoInfoScannerStreams.h"
 #include "video/VideoInfoTag.h"
 #include "video/VideoLibraryQueue.h"
 #include "video/VideoManagerTypes.h"
@@ -5690,6 +5691,103 @@ bool CVideoDatabase::GetStreamDetails(const std::string& filenameAndPath, CStrea
     details = tag.m_streamDetails;
     return true;
   }
+  return false;
+}
+
+bool CVideoDatabase::GetFilesWithoutStreamDetails(std::vector<KODI::VIDEO::StreamsToRead>& files)
+{
+  try
+  {
+    if (m_pDB == nullptr || m_pDS == nullptr)
+      return false;
+
+    // A file of several episodes comes once for each, one after the other
+    const std::string sql{PrepareSQL(
+        "SELECT files.idFile, path.strPath, files.strFilename, episode.c%02d, episode.c%02d "
+        "FROM files JOIN path ON path.idPath = files.idPath "
+        "LEFT JOIN episode ON episode.idFile = files.idFile "
+        "WHERE NOT EXISTS (SELECT 1 FROM streamdetails WHERE streamdetails.idFile = files.idFile) "
+        "AND (episode.idEpisode IS NOT NULL "
+        "OR EXISTS (SELECT 1 FROM movie WHERE movie.idFile = files.idFile) "
+        "OR EXISTS (SELECT 1 FROM videoversion WHERE videoversion.idFile = files.idFile) "
+        "OR EXISTS (SELECT 1 FROM musicvideo WHERE musicvideo.idFile = files.idFile)) "
+        "ORDER BY path.strPath, files.strFilename, files.idFile",
+        VIDEODB_ID_EPISODE_SEASON, VIDEODB_ID_EPISODE_EPISODE)};
+    if (!m_pDS->query(sql))
+      return false;
+
+    int lastFile{-1};
+    while (!m_pDS->eof())
+    {
+      const int idFile{m_pDS->fv(0).get_asInt()};
+      const bool episode{!m_pDS->fv(3).get_isNull()};
+      const int season{episode ? m_pDS->fv(3).get_asInt() : -1};
+      const int number{episode ? m_pDS->fv(4).get_asInt() : -1};
+      if (idFile != lastFile)
+      {
+        std::string file;
+        ConstructPath(file, m_pDS->fv(1).get_asString(), m_pDS->fv(2).get_asString());
+        files.push_back(
+            {.file = std::move(file), .season = season, .episode = number, .source = {}});
+        lastFile = idFile;
+      }
+      // Its subtitles are those of the last of its episodes, as the scan probing it adds them
+      else if (std::pair{season, number} > std::pair{files.back().season, files.back().episode})
+      {
+        files.back().season = season;
+        files.back().episode = number;
+      }
+      m_pDS->next();
+    }
+    m_pDS->close();
+    return true;
+  }
+  catch (...)
+  {
+    CLog::LogF(LOGERROR, "failed");
+  }
+  return false;
+}
+
+bool CVideoDatabase::SetStreamDetailsForFileIdWithoutAny(const CStreamDetails& details, int idFile)
+{
+  if (idFile < 0 || m_pDB == nullptr || m_pDS == nullptr)
+    return false;
+
+  // SQLite begins the transaction holding its write lock. MySQL locks the file's rows, and the gap
+  // they would be in where it has none, with a locking read, which sees what was committed last.
+  if (!BeginTransaction())
+    return false;
+  try
+  {
+    std::string sql{
+        PrepareSQL("SELECT idFile FROM streamdetails WHERE idFile = %i LIMIT 1", idFile)};
+    if (!m_sqlite)
+      sql += " FOR UPDATE";
+    if (!m_pDS->query(sql))
+    {
+      RollbackTransaction();
+      return false;
+    }
+    const bool known{!m_pDS->eof()};
+    m_pDS->close();
+    if (known)
+    {
+      RollbackTransaction();
+      return false;
+    }
+    if (!SetStreamDetailsForFileId(details, idFile))
+    {
+      RollbackTransaction();
+      return false;
+    }
+    return CommitTransaction();
+  }
+  catch (...)
+  {
+    CLog::LogF(LOGERROR, "({}) failed", idFile);
+  }
+  RollbackTransaction();
   return false;
 }
 
