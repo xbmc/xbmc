@@ -11498,7 +11498,8 @@ void CVideoDatabase::GetMovieExtrasByName(const std::string& name, CFileItemList
 
 void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
                                    const std::set<int>& paths,
-                                   bool showProgress)
+                                   bool showProgress,
+                                   const std::atomic<bool>* stop /* = nullptr */)
 {
   CGUIDialogProgress* progress = nullptr;
   try
@@ -11508,6 +11509,9 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
     if (nullptr == m_pDS)
       return;
     if (nullptr == m_pDS2)
+      return;
+
+    if (stop && *stop)
       return;
 
     auto start = std::chrono::steady_clock::now();
@@ -11634,6 +11638,17 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
         }
         if (del)
           filesToTestForDelete += m_pDS2->fv("files.idFile").get_asString() + ",";
+
+        if (stop && *stop)
+        {
+          if (progress)
+            progress->Close();
+          m_pDS2->close();
+          RollbackTransaction();
+          CServiceBroker::GetAnnouncementManager()->Announce(
+              ANNOUNCEMENT::VideoLibraryEvent{ANNOUNCEMENT::EVENT::LIBRARY::CleanFinished{}});
+          return;
+        }
 
         if (!handle && progress)
         {
@@ -11953,7 +11968,8 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
       m_pDS2->query(sql);
       std::string strIds;
       std::map<std::string, bool> sourcesReachable;
-      while (!m_pDS2->eof())
+      // A stop is rolled back before the commit, so the folders left aren't looked at
+      while (!m_pDS2->eof() && !(stop && *stop))
       {
         auto pathsDeleteDecision = pathsDeleteDecisions.find(m_pDS2->fv(0).get_asInt());
         // Check if we have a decision for the parent path
@@ -12053,6 +12069,8 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
         std::map<int, int> linkCount; // idShow -> number of links
         for (const auto& link : showLinks)
         {
+          if (stop && *stop)
+            break;
           bool isSource;
           if (URIUtils::IsPlugin(link.path) || URIUtils::IsOnDVD(link.path))
             continue;
@@ -12200,6 +12218,15 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
                              "AND id NOT IN (SELECT idType FROM videoversion)",
                              VideoAssetType::EXTRA, VideoAssetTypeOwner::SYSTEM));
 
+      if (stop && *stop)
+      {
+        if (progress)
+          progress->Close();
+        RollbackTransaction();
+        CServiceBroker::GetAnnouncementManager()->Announce(
+            ANNOUNCEMENT::VideoLibraryEvent{ANNOUNCEMENT::EVENT::LIBRARY::CleanFinished{}});
+        return;
+      }
       CommitTransaction();
 
       if (handle)
