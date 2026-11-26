@@ -63,6 +63,7 @@
 #include "video/tags/IVideoInfoTagLoader.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -77,6 +78,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -4738,8 +4740,9 @@ constexpr const char* PYTHON_SHOW_SCRAPER_ADDON = R"(<?xml version="1.0" encodin
 
 /*!
  \brief Answers as a tv show scraper: a search finds the show, whose guide lists episodes 1 and 2
- of season 1. Asked for the episodes' details with the list, it gives the first's there, marked
- complete; the second's are given only when asked for on their own.
+ of season 1 and episode 1 of season 2. Asked for the episodes' details with the list, it gives the
+ first's there, marked complete; the others' are given only when asked for on their own. It has no
+ art to give.
  */
 void AnswerAsAShowScraper(int handle, const CURL& call)
 {
@@ -4755,24 +4758,26 @@ void AnswerAsAShowScraper(int handle, const CURL& call)
   {
     CFileItem show{"show", false};
     show.GetVideoInfoTag()->SetTitle("Show");
+    show.GetVideoInfoTag()->SetUniqueID("1", "tmdb", true);
     show.GetVideoInfoTag()->SetEpisodeGuide("guide");
     XFILE::CPluginDirectory::SetResolvedUrl(handle, true, &show);
   }
   else if (action == "getepisodelist")
   {
-    for (const int number : {1, 2})
+    for (const auto& [path, season, number] :
+         {std::tuple{"first", 1, 1}, std::tuple{"second", 1, 2}, std::tuple{"third", 2, 1}})
     {
-      CFileItem episode{number == 1 ? "first" : "second", false};
+      CFileItem episode{path, false};
       CVideoInfoTag& tag{*episode.GetVideoInfoTag()};
-      tag.m_iSeason = 1;
+      tag.m_iSeason = season;
       tag.m_iEpisode = number;
-      tag.SetTitle(episode.GetPath());
-      if (number == 1 && call.GetOption("complete") == "1")
+      tag.SetTitle(path);
+      if (episode.GetPath() == "first" && call.GetOption("complete") == "1")
       {
         tag.SetPlot("Listed with the episodes");
         episode.SetProperty("video.complete", true);
       }
-      XFILE::CPluginDirectory::AddItem(handle, &episode, 2);
+      XFILE::CPluginDirectory::AddItem(handle, &episode, 3);
     }
     XFILE::CPluginDirectory::EndOfDirectory(handle, true, false, false);
   }
@@ -4808,13 +4813,27 @@ protected:
         "UPDATE path SET strContent='tvshows', strScraper='%s', strSettings='', useFolderNames=0, "
         "scanRecursive=0 WHERE idPath=%i",
         PYTHON_SHOW_SCRAPER_ID, m_db.GetPathId(m_root))));
-    // An episode is given a thumbnail generated from the video, and a test has no texture cache to
-    // cache it in
+    // An episode is given a thumbnail generated from the video, which a test has no use for
     Settings()->SetBool(CSettings::SETTING_MYVIDEOS_EXTRACTTHUMB, false);
+    // A show's season art is cached as it is written
+    m_previousJobManager = CServiceBroker::GetJobManager();
+    CServiceBroker::RegisterJobManager(std::make_shared<CJobManager>());
+    CServiceBroker::RegisterTextureCache(std::make_shared<CTextureCache>());
+    m_textureCache = true;
   }
 
   void TearDown() override
   {
+    if (m_textureCache)
+    {
+      // First, as its jobs are cancelled with the job manager
+      CServiceBroker::UnregisterTextureCache();
+      CServiceBroker::GetJobManager()->CancelJobs();
+      CServiceBroker::GetJobManager()->Restart();
+      CServiceBroker::UnregisterJobManager();
+      if (m_previousJobManager)
+        CServiceBroker::RegisterJobManager(m_previousJobManager);
+    }
     if (!m_showScraper.empty())
     {
       Settings()->SetBool(CSettings::SETTING_MYVIDEOS_EXTRACTTHUMB, m_extractThumb);
@@ -4842,8 +4861,23 @@ protected:
                                  });
   }
 
+  //! The seasons each episode list was asked for, in the order asked: empty for all
+  std::vector<std::string> ListedSeasons()
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    std::vector<std::string> seasons;
+    for (const std::string& call : m_handler.m_runs.calls)
+    {
+      if (const CURL url{"plugin://scraper/" + call}; url.GetOption("action") == "getepisodelist")
+        seasons.push_back(url.GetOption("seasons"));
+    }
+    return seasons;
+  }
+
   const bool m_extractThumb{Settings()->GetBool(CSettings::SETTING_MYVIDEOS_EXTRACTTHUMB)};
   std::string m_showScraper;
+  bool m_textureCache{false};
+  std::shared_ptr<CJobManager> m_previousJobManager;
 };
 } // namespace
 
@@ -5298,6 +5332,216 @@ TEST_F(TestVideoInfoScannerPython, AScanStoppedBetweenBatchesKeepsTheFoldersAdde
   EXPECT_FALSE(Record(m_root));
 }
 
+// A scraper that lists an episode with its details, marked complete, isn't asked for them again,
+// and the episode is added with them. One listed without them is asked for them on its own.
+TEST_F(TestVideoInfoScannerPythonShows, AnEpisodeListedCompleteIsAddedWithoutACallForItsDetails)
+{
+  const std::string season{Folder(Folder(m_root, "Show"), "Season 1")};
+  const std::string first{File(season, "Show S01E01.mkv")};
+  const std::string second{File(season, "Show S01E02.mkv")};
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    m_handler.m_runs.answer = AnswerAsAShowScraper;
+  }
+  LetRunsEnd();
+
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+
+  CVideoInfoTag episode;
+  ASSERT_TRUE(m_db.GetEpisodeInfo(first, episode, m_db.GetEpisodeId(first, 1, 1)));
+  EXPECT_EQ("Listed with the episodes", episode.m_strPlot);
+  ASSERT_TRUE(m_db.GetEpisodeInfo(second, episode, m_db.GetEpisodeId(second, 2, 1)));
+  EXPECT_EQ("Asked for on its own", episode.m_strPlot);
+  EXPECT_EQ(1u, Calls({"action=getepisodelist", "complete=1"}));
+  EXPECT_EQ(0u, Calls({"action=getepisodedetails", "url=first"}));
+  EXPECT_EQ(1u, Calls({"action=getepisodedetails", "url=second"}));
+}
+
+// A show just added keeps the season art it was added with: the scraper isn't asked for its art
+// again, though a season of its episodes has none
+TEST_F(TestVideoInfoScannerPythonShows, AShowJustAddedIsNotAskedForItsArtAgain)
+{
+  File(Folder(Folder(m_root, "Show"), "Season 1"), "Show S01E01.mkv");
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    m_handler.m_runs.answer = AnswerAsAShowScraper;
+  }
+  LetRunsEnd();
+
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+
+  ASSERT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM episode"));
+  EXPECT_EQ(0u, Calls({"action=getartwork"}));
+}
+
+// A known show given an episode is asked for art again only where a season it has episodes of has
+// none, not for the row for all seasons, which scrapers seldom give any
+TEST_F(TestVideoInfoScannerPythonShows, AKnownShowIsAskedForArtOnlyForASeasonOfItsEpisodesWithout)
+{
+  const std::string show{Folder(m_root, "Show")};
+  // The first season has art of its own, in the show's folder
+  File(show, "season01-poster.jpg");
+  const std::string season{Folder(show, "Season 1")};
+  File(season, "Show S01E01.mkv");
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    m_handler.m_runs.answer = AnswerAsAShowScraper;
+  }
+  LetRunsEnd();
+  TestScanner first{m_settings};
+  first.Scan(m_root);
+  const int idShow{m_db.GetSingleValueInt("SELECT idShow FROM tvshow")};
+  ASSERT_GT(idShow, 0);
+  // The first season has its art, and the row for all seasons none
+  const auto hasArt{[this, idShow](int season)
+                    {
+                      KODI::ART::Artwork art;
+                      return m_db.GetArtForItem(m_db.GetSeasonId(idShow, season),
+                                                KODI::MEDIA::TYPE::SEASON, art) &&
+                             !art.empty();
+                    }};
+  ASSERT_TRUE(hasArt(1));
+  ASSERT_FALSE(hasArt(-1));
+
+  const std::string second{File(season, "Show S01E02.mkv")};
+  Touch(season);
+  TestScanner again{m_settings};
+  again.Scan(m_root);
+  ASSERT_GT(m_db.GetEpisodeId(second, 2, 1), 0);
+  EXPECT_EQ(0u, Calls({"action=getartwork"}));
+
+  const std::string third{File(Folder(show, "Season 2"), "Show S02E01.mkv")};
+  Touch(show);
+  TestScanner later{m_settings};
+  later.Scan(m_root);
+  ASSERT_GT(m_db.GetEpisodeId(third, 1, 2), 0);
+  EXPECT_EQ(1u, Calls({"action=getartwork"}));
+}
+
+// A known show's episode list is asked for the seasons of the episodes the scan looks up
+TEST_F(TestVideoInfoScannerPythonShows, AKnownShowsListIsAskedForTheSeasonsOfItsNewEpisodes)
+{
+  const std::string show{Folder(m_root, "Show")};
+  File(Folder(show, "Season 1"), "Show S01E01.mkv");
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    m_handler.m_runs.answer = AnswerAsAShowScraper;
+  }
+  LetRunsEnd();
+  TestScanner first{m_settings};
+  first.Scan(m_root);
+  ASSERT_EQ(1u, Calls({"action=getepisodelist"}));
+
+  const std::string third{File(Folder(show, "Season 2"), "Show S02E01.mkv")};
+  Touch(show);
+  TestScanner again{m_settings};
+  again.Scan(m_root);
+
+  ASSERT_GT(m_db.GetEpisodeId(third, 1, 2), 0);
+  EXPECT_EQ(1u, Calls({"action=getepisodelist", "seasons=2"}));
+
+  // One named by its date may be of any season
+  File(show, "Show 2021-05-04.mkv");
+  Touch(show);
+  TestScanner later{m_settings};
+  later.Scan(m_root);
+
+  EXPECT_EQ((std::vector<std::string>{"1", "2", ""}), ListedSeasons());
+}
+
+// A show looked up ahead of its episodes asks for the seasons its files are of, as they would, as
+// a scraper listing complete episodes reads each of every season it lists
+TEST_F(TestVideoInfoScannerPythonShows, AShowLookedUpAheadAsksForTheSeasonsOfItsFiles)
+{
+  const std::string episode{File(Folder(Folder(m_root, "Show"), "Season 2"), "Show S02E01.mkv")};
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    m_handler.m_runs.answer = AnswerAsAShowScraper;
+  }
+  LetRunsEnd();
+
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+
+  EXPECT_EQ((std::vector<std::string>{"2"}), ListedSeasons());
+  EXPECT_GT(m_db.GetEpisodeId(episode, 1, 2), 0);
+}
+
+// A show looked up ahead with an episode named by its date, which may be of any season, asks for
+// every season
+TEST_F(TestVideoInfoScannerPythonShows, AShowLookedUpAheadWithADatedEpisodeAsksForEverySeason)
+{
+  const std::string show{Folder(m_root, "Show")};
+  File(Folder(show, "Season 1"), "Show S01E01.mkv");
+  File(show, "Show 2021-05-04.mkv");
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    m_handler.m_runs.answer = AnswerAsAShowScraper;
+  }
+  LetRunsEnd();
+
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+
+  EXPECT_EQ((std::vector<std::string>{""}), ListedSeasons());
+}
+
+// A guide fetched ahead for fewer seasons than the show's episodes are of, as a folder of them
+// couldn't be listed then, is fetched again by the episodes, for theirs
+TEST_F(TestVideoInfoScannerPythonShows, AGuideFetchedAheadForFewerSeasonsIsFetchedAgain)
+{
+  const std::string show{Folder(m_root, "Show")};
+  const std::string first{File(Folder(show, "Season 1"), "Show S01E01.mkv")};
+  const std::string third{File(Folder(show, "Season 2"), "Show S02E01.mkv")};
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    m_handler.m_runs.answer = AnswerAsAShowScraper;
+  }
+  LetRunsEnd();
+
+  // The second season isn't listed the first time, as the show is looked up ahead
+  HookedScanner scanner{m_settings};
+  std::atomic<bool> failed{false};
+  scanner.beforeListing = [&failed](const std::string& folder)
+  { return URIUtils::GetFileOrFolderName(folder) != "Season 2" || failed.exchange(true); };
+  scanner.Scan(m_root);
+
+  ASSERT_TRUE(failed);
+  EXPECT_EQ((std::vector<std::string>{"1", "1,2"}), ListedSeasons());
+  EXPECT_GT(m_db.GetEpisodeId(first, 1, 1), 0);
+  EXPECT_GT(m_db.GetEpisodeId(third, 1, 2), 0);
+}
+
+// An episode of a season the scraper lists none of is not found, rather than its guide failing
+TEST_F(TestVideoInfoScannerPythonShows, AnEpisodeOfASeasonTheScraperHasNoneOfIsNotFound)
+{
+  const std::string show{Folder(m_root, "Show")};
+  File(Folder(show, "Season 1"), "Show S01E01.mkv");
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    m_handler.m_runs.answer = [](int handle, const CURL& call)
+    {
+      if (call.GetOption("action") == "getepisodelist" && call.GetOption("seasons") == "3")
+        XFILE::CPluginDirectory::EndOfDirectory(handle, true, false, false);
+      else
+        AnswerAsAShowScraper(handle, call);
+    };
+  }
+  LetRunsEnd();
+  TestScanner first{m_settings};
+  first.Scan(m_root);
+  File(Folder(show, "Season 3"), "Show S03E01.mkv");
+  Touch(show);
+
+  TestScanner again{m_settings};
+  again.Scan(m_root);
+
+  EXPECT_TRUE(again.Summary().failed.empty());
+  EXPECT_EQ(1u, again.Summary().notFound.size());
+}
+
 // A show's folder holding no episode is recorded, and a later scan doesn't look the show up again
 TEST_F(TestVideoInfoScannerPythonShows, AShowWithoutEpisodesIsNotLookedUpAgain)
 {
@@ -5310,6 +5554,8 @@ TEST_F(TestVideoInfoScannerPythonShows, AShowWithoutEpisodesIsNotLookedUpAgain)
   TestScanner first{m_settings};
   first.Scan(m_root);
   const size_t calls{Calls({"action="})};
+  // Looked up ahead, it asks for no episode list, as no file is an episode
+  EXPECT_EQ(0u, Calls({"action=getepisodelist"}));
 
   TestScanner again{m_settings};
   again.Scan(m_root);

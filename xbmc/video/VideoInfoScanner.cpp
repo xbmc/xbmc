@@ -198,6 +198,15 @@ void OnDirectoryScanned(const std::string& strDirectory)
   CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg);
 }
 
+//! \brief The seasons a show's guide is asked for, given those of its episodes: all (none named)
+//! where an episode is matched by its date or title
+std::set<int> GuideSeasons(std::set<int> seasons)
+{
+  if (!seasons.empty() && *seasons.begin() < 0)
+    seasons.clear();
+  return seasons;
+}
+
 } // namespace
 
 namespace KODI::VIDEO
@@ -643,7 +652,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
             // A folder is decided by its time as this listing gave it, but an extras folder by its
             // own, which this listing may give late
             if (entry.mtime && !IsVideoExtrasFolderName(entry.name))
+            {
+              std::unique_lock lock(m_listedTimesLock);
               m_listedTimes.try_emplace(folder, entry.mtime);
+            }
             if (const auto member{stackMember(entry.label) ? Snapshot(folder) : nullptr}; member)
               newRecord->digest += member->Digest();
           }
@@ -1526,12 +1538,18 @@ CVideoInfoScanner::~CVideoInfoScanner()
   std::optional<int64_t> CVideoInfoScanner::FolderTime(const std::string& folder)
   {
     // Once read, even where it couldn't be, as a time read later may be newer than the listing
-    // taken in between
-    if (const auto listed{m_listedTimes.find(folder)}; listed != m_listedTimes.end())
-      return listed->second;
+    // taken in between. One read meanwhile on another thread is kept rather than this one, as
+    // that thread may have listed the folder since.
+    {
+      std::unique_lock lock(m_listedTimesLock);
+      if (const auto listed{m_listedTimes.find(folder)}; listed != m_listedTimes.end())
+        return listed->second;
+    }
     if (URIUtils::IsPlugin(folder))
       return std::nullopt;
-    return m_listedTimes.insert_or_assign(folder, ReadModifiedTime(folder)).first->second;
+    const std::optional<int64_t> time{ReadModifiedTime(folder)};
+    std::unique_lock lock(m_listedTimesLock);
+    return m_listedTimes.try_emplace(folder, time).first->second;
   }
 
   std::optional<int64_t> CVideoInfoScanner::ReadModifiedTime(const std::string& path)
@@ -1778,6 +1796,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
                     [&folder](const std::string& path) { return path.starts_with(folder); });
     }
     // The times of the folders below it, which sort together from it
+    std::unique_lock lock(m_listedTimesLock);
     auto time{m_listedTimes.lower_bound(folder)};
     while (time != m_listedTimes.end() && time->first.starts_with(folder))
       time = m_listedTimes.erase(time);
@@ -2026,7 +2045,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     }
   }
 
-  void CVideoInfoScanner::LookUpItem(ItemLookups& batch, size_t i, size_t place) const
+  void CVideoInfoScanner::LookUpItem(ItemLookups& batch, size_t i, size_t place)
   {
     const std::optional<ItemLookups::Candidate>& candidate{batch.candidates[i]};
     if (!candidate || m_bStop)
@@ -3430,7 +3449,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                      bool bDirNames,
                                      const ScraperPtr& info2,
                                      bool useLocal,
-                                     ShowLookup& lookup) const
+                                     ShowLookup& lookup)
   {
     KODI::REGEXP::RegExpCache regexps;
 
@@ -3448,17 +3467,43 @@ CVideoInfoScanner::~CVideoInfoScanner()
       return;
 
     lookup.found = true;
-    // A guide that can't be fetched now is fetched by the show's episodes, which report it
+    // A guide that can't be fetched now is fetched by the show's episodes, which report it. Asked
+    // for the seasons of the show's files, as its episodes would ask, as a scraper listing complete
+    // episodes reads each of every season it lists. A show without episodes needs none.
     if (const std::string & episodeGuide{show.GetVideoInfoTag()->m_strEpisodeGuide};
         !episodeGuide.empty() && !info2->IsLocalInformationOnly() && !m_bStop)
     {
-      CScraperUrl guideUrl;
-      guideUrl.ParseAndAppendUrlsFromEpisodeGuide(episodeGuide);
-      const CScraperCalls::CRegistration call{m_scraperCalls};
-      if (EPISODELIST episodes{info2->GetEpisodeList(guideUrl)}; !episodes.empty())
-        lookup.guide = std::move(episodes);
+      std::optional<std::set<int>> seasons{SeasonsOnDisk(source.GetPath(), regexps)};
+      if (seasons && !m_bStop)
+      {
+        CScraperUrl guideUrl;
+        guideUrl.ParseAndAppendUrlsFromEpisodeGuide(episodeGuide);
+        const CScraperCalls::CRegistration call{m_scraperCalls};
+        // One that lists none of the seasons is left to the episodes, which ask again for all
+        if (EPISODELIST episodes{info2->GetEpisodeList(guideUrl, *seasons)}; !episodes.empty())
+          lookup.guide =
+              FetchedGuide{.episodes = std::move(episodes), .seasons = std::move(*seasons)};
+      }
     }
     lookup.item = std::move(show);
+  }
+
+  std::optional<std::set<int>> CVideoInfoScanner::SeasonsOnDisk(const std::string& show,
+                                                                KODI::REGEXP::RegExpCache& regexps)
+  {
+    // Listed as the show's episodes list it once it is added, which then take these listings. Its
+    // records are made then too.
+    CFileItemList items;
+    FolderRecords records;
+    static_cast<void>(CollectShowFiles(show, items, records, false));
+    EPISODELIST files;
+    EnumerateShowFiles(items, files, regexps);
+    if (files.empty())
+      return std::nullopt;
+    std::set<int> seasons;
+    for (const EPISODE& file : files)
+      seasons.insert(file.iSeason);
+    return GuideSeasons(std::move(seasons));
   }
 
   CInfoScanner::InfoRet CVideoInfoScanner::RetrieveInfoForMusicVideo(
@@ -3560,7 +3605,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       bool useLocal,
       CGUIDialogProgress* progress,
       bool alreadyHasArt /* = false */,
-      const EPISODELIST* guide /* = nullptr */)
+      const FetchedGuide* guide /* = nullptr */)
   {
     if (m_bStop || (progress && progress->IsCanceled()))
       return InfoRet::CANCELLED;
@@ -3739,7 +3784,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
     return episodeList.empty() ? EpisodeResult::NO_EPISODES : EpisodeResult::FOUND_EPISODES;
   }
 
-  bool CVideoInfoScanner::EnumerateShowFiles(CFileItemList& items, EPISODELIST& episodeList)
+  bool CVideoInfoScanner::EnumerateShowFiles(CFileItemList& items,
+                                             EPISODELIST& episodeList,
+                                             KODI::REGEXP::RegExpCache& regexpCache)
   {
     const std::vector<std::string>& regexps = m_advancedSettings->m_tvshowExcludeFromScanRegExps;
 
@@ -3808,7 +3855,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
         continue;
 
       // Discard all exclude files defined by regExExcludes
-      if (CUtil::ExcludeFileOrFolder(items[i]->GetPath(), regexps, &m_regexpCache))
+      if (CUtil::ExcludeFileOrFolder(items[i]->GetPath(), regexps, &regexpCache))
         continue;
 
       hasEpisodeCandidates = true;
@@ -3821,7 +3868,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       if (ProcessItemByVideoInfoTag(items[i].get(), episodeList))
         continue;
 
-      if (!CEpisodeUtils::EnumerateEpisodeItem(items[i].get(), episodeList, &m_regexpCache))
+      if (!CEpisodeUtils::EnumerateEpisodeItem(items[i].get(), episodeList, &regexpCache))
         CLog::Log(LOGDEBUG, "VideoInfoScanner: Could not enumerate file {}",
                   CURL::GetRedacted(items[i]->GetPath()));
     }
@@ -4478,7 +4525,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       bool useLocal,
       const CVideoInfoTag& showInfo,
       CGUIDialogProgress* pDlgProgress /* = NULL */,
-      const EPISODELIST* fetchedGuide /* = nullptr */)
+      const FetchedGuide* fetchedGuide /* = nullptr */)
   {
     if (pDlgProgress)
     {
@@ -4542,8 +4589,15 @@ CVideoInfoScanner::~CVideoInfoScanner()
       ReadEpisodeDiscsAhead(EpisodeDiscs(toAdd));
     }
 
+    std::set<int> seasonsOfFiles;
+    for (const auto& lookup : lookups)
+      for (const auto& file : lookup)
+        seasonsOfFiles.insert(file->iSeason);
+    const std::set<int> seasons{GuideSeasons(std::move(seasonsOfFiles))};
+
     // The show's episode guide, fetched by the first episode that needs it, unless it was with the
-    // show
+    // show for every season the episodes are of. A file listed only now, as one that couldn't be
+    // listed then, may be of another.
     struct
     {
       std::mutex lock;
@@ -4551,10 +4605,12 @@ CVideoInfoScanner::~CVideoInfoScanner()
       bool failed{false};
       EPISODELIST episodes;
     } guide;
-    if (fetchedGuide)
+    if (fetchedGuide &&
+        (fetchedGuide->seasons.empty() ||
+         (!seasons.empty() && std::ranges::includes(fetchedGuide->seasons, seasons))))
     {
       guide.fetched = true;
-      guide.episodes = *fetchedGuide;
+      guide.episodes = fetchedGuide->episodes;
     }
 
     struct FoundEpisode
@@ -4647,7 +4703,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
                 }
 
                 const CScraperCalls::CRegistration call{m_scraperCalls};
-                guide.episodes = scraper->GetEpisodeList(url);
+                guide.episodes = scraper->GetEpisodeList(url, seasons);
+                // A scraper may list none of the seasons named, which isn't a failure
+                if (guide.episodes.empty() && !seasons.empty())
+                  guide.episodes = scraper->GetEpisodeList(url);
                 if (guide.episodes.empty())
                 {
                   CLog::Log(LOGWARNING,
@@ -4786,6 +4845,13 @@ CVideoInfoScanner::~CVideoInfoScanner()
             CFileItem scraperItem;
             scraperItem.SetPath(file->strPath);
             bool fetched{false};
+            if (guideEntry->item && guideEntry->item->HasVideoInfoTag())
+            {
+              *scraperItem.GetVideoInfoTag() = *guideEntry->item->GetVideoInfoTag();
+              scraperItem.GetVideoInfoTag()->m_streamDetails.Reset();
+              fetched = true;
+            }
+            else
             {
               const CScraperCalls::CRegistration call{m_scraperCalls};
               fetched = scraper->GetVideoDetails({}, guideEntry->cScraperUrl, false /*fMovie*/,
