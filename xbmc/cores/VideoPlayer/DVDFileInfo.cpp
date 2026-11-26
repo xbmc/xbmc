@@ -470,9 +470,10 @@ bool CDVDFileInfo::CanExtract(const CFileItem& fileItem)
 
 bool CDVDFileInfo::IsExtractableLocation(const std::string& path)
 {
-  // For HTTP/FTP we only allow extraction when on a LAN
-  return !URIUtils::IsRemote(path) || URIUtils::IsOnLAN(path) ||
-         (!URIUtils::IsFTP(path) && !URIUtils::IsHTTP(path));
+  // For HTTP/FTP we only allow extraction when on a LAN. That is asked last, as it may wait on DNS:
+  // the reads after a scan list their files by this, on a thread that logging off waits for
+  return !URIUtils::IsRemote(path) || (!URIUtils::IsFTP(path) && !URIUtils::IsHTTP(path)) ||
+         URIUtils::IsOnLAN(path);
 }
 
 /**
