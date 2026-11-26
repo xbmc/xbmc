@@ -20534,7 +20534,13 @@ msgctxt "#36059"
 msgid "Step size of the brightness, contrast, hue and saturation sliders in the video settings."
 msgstr ""
 
-#empty strings from id 36060 to 36095
+#. Label of CEC setting standby_tv_on_app_exit: whether the devices listed in setting #36008 are powered off when Kodi itself is quit, as opposed to when the system is shut down or put into standby
+#: system/peripherals.xml
+msgctxt "#36060"
+msgid "Power off devices when quitting Kodi"
+msgstr ""
+
+#empty strings from id 36061 to 36095
 
 #. Label of setting "System / Display / Use system HDR/SDR brightness balance"
 #: system/settings/settings.xml
