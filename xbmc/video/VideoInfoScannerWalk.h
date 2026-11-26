@@ -42,6 +42,8 @@ typedef struct SScanSettings
   bool noupdate; /* exclude from update library function */
   bool exclude; /* exclude this path from scraping */
   bool m_allExtAudio; /* treat all audio files in video directory as external tracks */
+
+  bool operator==(const SScanSettings&) const = default;
 } SScanSettings;
 
 /*!
