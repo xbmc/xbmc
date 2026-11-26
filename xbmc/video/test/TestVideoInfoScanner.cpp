@@ -20,7 +20,9 @@
 #include "events/EventLog.h"
 #include "filesystem/BlurayDiscCache.h"
 #include "filesystem/Directory.h"
+#include "filesystem/DirectoryCache.h"
 #include "filesystem/File.h"
+#include "filesystem/MultiPathDirectory.h"
 #include "filesystem/PluginDirectory.h"
 #include "filesystem/SpecialProtocol.h"
 #include "interfaces/AnnouncementManager.h"
@@ -39,6 +41,7 @@
 #include "test/TestUtils.h"
 #include "utils/Artwork.h"
 #include "utils/JSONVariantParser.h"
+#include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
 #include "utils/XBMCTinyXML.h"
@@ -56,6 +59,7 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -69,6 +73,10 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+
+#ifdef TARGET_WINDOWS
+#include <windows.h>
+#endif
 
 #include <gtest/gtest.h>
 
@@ -323,8 +331,15 @@ public:
     m_bClean = clean;
   }
 
-  //! As Start() and Process() do
-  void Scan(const std::string& directory)
+  using CVideoInfoScanner::FolderTime;
+  using CVideoInfoScanner::ForgetListings;
+  using CVideoInfoScanner::ReadModifiedTime;
+  using CVideoInfoScanner::ScannedSubfolders;
+  using CVideoInfoScanner::ScraperForPath;
+  using CVideoInfoScanner::Snapshot;
+
+  //! As Start() and Process() do, but for the clean where \p stoppedBeforeTheClean
+  void Scan(const std::string& directory, bool stoppedBeforeTheClean = false)
   {
     m_pathsToScan.insert(directory);
     std::vector<std::pair<int, std::string>> subPaths;
@@ -348,7 +363,7 @@ public:
                     });
     }
 
-    if (m_bClean)
+    if (m_bClean && !stoppedBeforeTheClean)
       m_database.CleanDatabase(nullptr, m_pathsToClean, false);
   }
 
@@ -369,7 +384,9 @@ public:
     return ProcessVideoVersion(VideoDbContentType::MOVIES, dbId);
   }
 
+  using CVideoInfoScanner::CollectShowFiles;
   using CVideoInfoScanner::EnumerateSeriesFolder;
+  using CVideoInfoScanner::FolderSettings;
   using CVideoInfoScanner::GetMovieIdentifier;
   using EpisodeResult = CVideoInfoScanner::EpisodeResult;
   using ScanSummary = CVideoInfoScanner::ScanSummary;
@@ -377,6 +394,21 @@ public:
   const ScanSummary& Summary() const { return m_summary; }
 
   CVideoDatabase& Database() { return m_database; }
+};
+
+//! A scan whose listings a test steps in on
+class HookedScanner : public TestScanner
+{
+public:
+  using TestScanner::TestScanner;
+
+  //! Called each time the scan asks for a folder's listing: false fails it
+  std::function<bool(const std::string& folder)> beforeListing;
+
+  std::shared_ptr<const CDirectorySnapshot> Snapshot(const std::string& folder) override
+  {
+    return beforeListing && !beforeListing(folder) ? nullptr : TestScanner::Snapshot(folder);
+  }
 };
 
 class TestVideoInfoScanner : public ::testing::Test
@@ -435,8 +467,10 @@ protected:
   {
     std::erase_if(CMediaSourceSettings::GetInstance().GetSources(KODI::MEDIA::MediaSection::VIDEO),
                   [this](const CMediaSource& source) { return source.strPath == m_root; });
-    CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_bVideoLibraryUseFastHash =
-        m_fastHash;
+    AdvancedSettings()->m_bVideoLibraryUseFastHash = m_fastHash;
+    AdvancedSettings()->m_moviesExcludeFromScanRegExps = m_excludes;
+    AdvancedSettings()->m_tvshowExcludeFromScanRegExps = m_tvExcludes;
+    AdvancedSettings()->m_tvshowEnumRegExps = m_tvRules;
     CServiceBroker::GetSettingsComponent()->GetSettings()->SetBool(
         CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, m_extractFlags);
     if (m_standIn)
@@ -479,6 +513,11 @@ protected:
     m_db.Close();
     XFILE::CFile::Delete(m_settings.host + m_settings.name + ".db");
     XFILE::CDirectory::RemoveRecursive(m_root);
+  }
+
+  static std::shared_ptr<CAdvancedSettings> AdvancedSettings()
+  {
+    return CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
   }
 
   static std::string Folder(const std::string& parent, const std::string& name)
@@ -538,14 +577,16 @@ protected:
       BlurayRip(folder);
     Scan();
     ASSERT_EQ(1, CountMovies());
-    std::string first;
-    ASSERT_TRUE(m_db.GetPathHash(m_root, first));
+    const std::optional<FolderRecord> first{Record(m_root)};
+    ASSERT_TRUE(first);
 
     Scan();
 
-    std::string second;
-    ASSERT_TRUE(m_db.GetPathHash(m_root, second));
-    EXPECT_EQ(first, second);
+    // What the listing held. The folder's time is read again where the file system updated it late.
+    const std::optional<FolderRecord> second{Record(m_root)};
+    ASSERT_TRUE(second);
+    EXPECT_EQ(first->digest, second->digest);
+    EXPECT_EQ(first->cfg, second->cfg);
   }
 
   //! A bluray folder rip, with the backup copy of its index that a BDMV folder holds
@@ -581,12 +622,86 @@ protected:
   //! Moves a folder's modified time on, as adding or removing a file does, a second or more later.
   //! A day on, as an hour on in the hour before the clocks go back is the same local time, which
   //! the hash of the folder holding it uses.
-  static void Touch(const std::string& folder)
+  static void Touch(const std::string& folder) { MoveTime(folder, std::chrono::days{1}); }
+
+  //! Sets a folder's modified time explicitly, a day back. Windows gives the time a folder's parent
+  //! lists it with from the parent's index, which it updates late after a file is added, but at
+  //! once when the time is set.
+  static void Settle(const std::string& folder) { MoveTime(folder, -std::chrono::days{1}); }
+
+  static std::filesystem::path FsPath(const std::string& path)
   {
-    const std::filesystem::path path{
-        std::u8string{reinterpret_cast<const char8_t*>(folder.data()), folder.size()}};
-    std::filesystem::last_write_time(path,
-                                     std::filesystem::last_write_time(path) + std::chrono::days{1});
+    return std::u8string{reinterpret_cast<const char8_t*>(path.data()), path.size()};
+  }
+
+  static void MoveTime(const std::string& folder, std::chrono::days days)
+  {
+    std::filesystem::last_write_time(FsPath(folder),
+                                     std::filesystem::last_write_time(FsPath(folder)) + days);
+  }
+
+  //! Makes a change in a folder and puts the folder's modified time back, as it was before the
+  //! change, so that the folder looks as it did to a scan deciding from its time alone
+  static void KeepingItsTime(const std::string& folder, const std::function<void()>& change)
+  {
+    const auto time{std::filesystem::last_write_time(FsPath(folder))};
+    change();
+    std::filesystem::last_write_time(FsPath(folder), time);
+  }
+
+  //! A zip of an empty Film.srt, which holds nothing of the video extensions
+  static std::string ZipOfSubtitles()
+  {
+    std::string zip{ZipOfAFilm()};
+    StringUtils::Replace(zip, "Film.mkv", "Film.srt");
+    return zip;
+  }
+
+  //! A zip of an empty Film.mkv, compressed: an archive of one stored video is listed as the video
+  static std::string ZipOfAFilm()
+  {
+    constexpr unsigned char zip[]{
+        0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x21, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00,
+        0x46, 0x69, 0x6c, 0x6d, 0x2e, 0x6d, 0x6b, 0x76, 0x03, 0x00, 0x50, 0x4b, 0x01, 0x02, 0x14,
+        0x00, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x21, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x01, 0x00, 0x00, 0x00, 0x00, 0x46, 0x69, 0x6c, 0x6d,
+        0x2e, 0x6d, 0x6b, 0x76, 0x50, 0x4b, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01,
+        0x00, 0x36, 0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x00, 0x00};
+    return {reinterpret_cast<const char*>(zip), sizeof(zip)};
+  }
+
+  //! What the scan recorded for a folder
+  std::optional<FolderRecord> Record(const std::string& folder)
+  {
+    return FolderRecord::Parse(m_db.GetSingleValue(
+        m_db.PrepareSQL("SELECT strHash FROM path WHERE strPath='%s'", folder.c_str())));
+  }
+
+  //! Scans the source holding a movie, makes \p change, adds a second movie without moving the
+  //! source's time, and scans again
+  //! \return the second movie's file
+  std::string MovieAddedKeepingItsTime(const std::function<void()>& change = {})
+  {
+    Nfo(m_root, "First.nfo", "First");
+    File(m_root, "First.mkv");
+    Settle(m_root);
+    Scan();
+    EXPECT_EQ(1, CountMovies());
+    EXPECT_TRUE(Record(m_root));
+    if (change)
+      change();
+
+    std::string second;
+    KeepingItsTime(m_root,
+                   [this, &second]
+                   {
+                     Nfo(m_root, "Second.nfo", "Second");
+                     second = File(m_root, "Second.mkv");
+                   });
+    Scan();
+    return second;
   }
 
   //! \return What the scan did
@@ -636,6 +751,19 @@ protected:
   }
 
   void InstallOtherScraper() { InstallScraper(OTHER_SCRAPER_ID, OTHER_SCRAPER_ADDON); }
+
+  //! Scans as a scan stopped before its clean, which cleans nothing, then with a clean in which only
+  //! \p other has changed, so that the clean is of the folders the first queued, not of all
+  void CleanAfterAScanStoppedBeforeItsClean(const std::string& other,
+                                            const std::function<int()>& count)
+  {
+    const int before{count()};
+    TestScanner{m_settings, false, true}.Scan(m_root, true);
+    ASSERT_EQ(before, count());
+    File(other, "Notes.txt");
+    Touch(other);
+    Scan(false, true);
+  }
 
   static void Page(const std::string& url,
                    const std::string& content,
@@ -746,8 +874,9 @@ protected:
   }
 
   //! A file added or deleted below an extras folder changes only the folder holding it. The movie
-  //! is a file in its folder, or a disc structure the folder holds.
-  void ScanChangesBelowTheExtras(bool disc = false)
+  //! is a file in its folder, or a disc structure the folder holds. The file is in a folder \p below
+  //! the extras folder, or in the extras folder itself.
+  void ScanChangesBelowTheExtras(bool disc = false, const std::string& below = "Featurettes")
   {
     const std::string folder{Folder(m_root, "Film (2010)")};
     if (disc)
@@ -757,21 +886,23 @@ protected:
     }
     else
       FolderMovie(folder, "Film (2010).mkv");
-    const std::string featurettes{Folder(Folder(folder, "Extras"), "Featurettes")};
-    File(featurettes, "Trailer.mkv");
+    const std::string extras{Folder(folder, "Extras")};
+    const std::string changed{below.empty() ? extras : Folder(extras, below)};
+    File(changed, "Trailer.mkv");
+    Settle(extras);
     Scan();
     ASSERT_EQ(1, CountMovies());
     ASSERT_EQ(1, CountExtras());
     const int idMovie{m_db.GetSingleValueInt("SELECT idMovie FROM movie")};
 
-    const std::string interview{File(featurettes, "Interview.mkv")};
-    Touch(featurettes);
+    const std::string interview{File(changed, "Interview.mkv")};
+    Touch(changed);
     Scan();
     EXPECT_TRUE(IsExtraOf(interview, idMovie));
     EXPECT_EQ(2, CountExtras());
 
     ASSERT_TRUE(XFILE::CFile::Delete(interview));
-    Touch(featurettes);
+    Touch(changed);
     Scan(false, true);
     EXPECT_EQ(1, CountExtras());
     EXPECT_EQ(-1, m_db.GetVideoVersionInfo(interview).m_assetTypeId);
@@ -836,10 +967,13 @@ protected:
   TestDatabase m_db;
   std::shared_ptr<ANNOUNCEMENT::CAnnouncementManager> m_previousAnnouncementManager;
   std::shared_ptr<XFILE::CBlurayDiscCache> m_previousDiscCache;
-  const bool m_fastHash{
-      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_bVideoLibraryUseFastHash};
+  const bool m_fastHash{AdvancedSettings()->m_bVideoLibraryUseFastHash};
+  const std::vector<std::string> m_excludes{AdvancedSettings()->m_moviesExcludeFromScanRegExps};
+  const std::vector<std::string> m_tvExcludes{AdvancedSettings()->m_tvshowExcludeFromScanRegExps};
+  const SETTINGS_TVSHOWLIST m_tvRules{AdvancedSettings()->m_tvshowEnumRegExps};
   const bool m_extractFlags{CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
       CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS)};
+  const CScopedSetting m_showHidden{CSettings::SETTING_FILELISTS_SHOWHIDDEN};
   CSiteHandler m_handler;
   bool m_standIn{false};
   std::vector<std::pair<std::string, std::string>> m_installedScrapers;
@@ -863,8 +997,7 @@ TEST_F(TestVideoInfoScanner, ABlurayRipOfADatedEpisodeIsOneEpisode)
   EXPECT_EQ(1U, episodes.size());
 }
 
-// The backup copy of the index is matched too by the date in its path, so it is passed over as a
-// Blu-ray's is
+// The rip's index and movie object are both dated by its folder
 TEST_F(TestVideoInfoScanner, AnAvchdRipOfADatedEpisodeIsOneEpisode)
 {
   const std::string show{Folder(m_root, "Show")};
@@ -962,6 +1095,246 @@ TEST_F(TestVideoInfoScanner, AnUnchangedFolderAddsNothingAgain)
   EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
 }
 
+// A folder without folders to scan is decided by its modified time, without listing it
+TEST_F(TestVideoInfoScanner, AFolderWhoseTimeHasNotMovedIsNotListedAgain)
+{
+  // Passed over by its time, which only the fast hash does
+  AdvancedSettings()->m_bVideoLibraryUseFastHash = true;
+  EXPECT_EQ(-1, m_db.GetMovieId(MovieAddedKeepingItsTime()));
+}
+
+TEST_F(TestVideoInfoScanner, AFolderHashedBeforeRecordsIsListedAgain)
+{
+  const std::string second{MovieAddedKeepingItsTime(
+      [this] { ASSERT_TRUE(m_db.SetPathHash(m_root, "0123456789abcdef0123456789abcdef")); })};
+
+  EXPECT_GT(m_db.GetMovieId(second), 0);
+  EXPECT_TRUE(Record(m_root));
+}
+
+// A source's recursion made deeper takes effect on the folders already recorded, though it isn't one of
+// a folder's settings: a folder holding folders is always listed, and each folder it holds is decided
+// by its own record, or scanned where it has none
+TEST_F(TestVideoInfoScanner, AMovieBeyondTheSourcesRecursionIsFoundOnceItGoesDeeper)
+{
+  const auto recurse{
+      [this](int depth)
+      {
+        ASSERT_TRUE(m_db.ExecuteQuery(m_db.PrepareSQL(
+            "UPDATE path SET scanRecursive=%i WHERE strPath='%s'", depth, m_root.c_str())));
+      }};
+  const std::string group{Folder(m_root, "Group")};
+  const std::string folder{Folder(group, "Film (2010)")};
+  const std::string movie{FolderMovie(folder, "Film (2010).mkv")};
+  Settle(folder);
+  Settle(group);
+  recurse(1);
+  Scan();
+  ASSERT_EQ(0, CountMovies());
+
+  recurse(2147483647);
+  Scan();
+
+  EXPECT_GT(m_db.GetMovieId(movie), 0);
+}
+
+// An extras folder a scan ignores isn't a folder of its movie's to scan, so the movie's folder can be
+// passed over by its time. Extras switched on take effect on the folders already recorded, as
+// whether they are ignored is one of a folder's settings.
+TEST_F(TestVideoInfoScanner, ExtrasIgnoredBeforeAreAddedOnceTheyAreNot)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  FolderMovie(folder, "Film (2010).mkv");
+  const std::string extras{Folder(folder, "Extras")};
+  const std::string trailer{File(extras, "Trailer.mkv")};
+  Settle(extras);
+  Settle(folder);
+  Scan(true);
+  ASSERT_EQ(1, CountMovies());
+  ASSERT_EQ(0, CountExtras());
+  std::optional<FolderRecord> record{Record(folder)};
+  ASSERT_TRUE(record);
+  EXPECT_FALSE(record->hasSubfolders);
+
+  Scan();
+
+  EXPECT_TRUE(IsExtraOf(trailer, m_db.GetSingleValueInt("SELECT idMovie FROM movie")));
+  record = Record(folder);
+  ASSERT_TRUE(record);
+  EXPECT_TRUE(record->hasSubfolders);
+}
+
+// A scan ignoring extras adds a part of what one adding them does, and has no folder to scan that such
+// a scan hasn't, so it takes the records of one for its own: switching extras off lists no folder
+// again. Nor does switching them back on, as the records are still those of a scan adding extras.
+TEST_F(TestVideoInfoScanner, SwitchingExtrasOffListsNoFolderAgain)
+{
+  // Passed over by its time, which only the fast hash does
+  AdvancedSettings()->m_bVideoLibraryUseFastHash = true;
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  FolderMovie(folder, "Film (2010).mkv");
+  Settle(folder);
+  Scan();
+  ASSERT_EQ(1, CountMovies());
+  const std::optional<FolderRecord> added{Record(folder)};
+  ASSERT_TRUE(added);
+
+  const auto listings{[this, &folder](bool ignoreVideoExtras)
+                      {
+                        HookedScanner scanner{m_settings, ignoreVideoExtras};
+                        int listed{0};
+                        scanner.beforeListing = [&folder, &listed](const std::string& path)
+                        {
+                          if (path == folder)
+                            ++listed;
+                          return true;
+                        };
+                        scanner.Scan(m_root);
+                        return listed;
+                      }};
+  EXPECT_EQ(0, listings(true));
+  const std::optional<FolderRecord> record{Record(folder)};
+  ASSERT_TRUE(record);
+  EXPECT_EQ(added->cfg, record->cfg);
+  EXPECT_EQ(0, listings(false));
+}
+
+// The fast hash and the recursion aren't a folder's settings, so that changing either doesn't list
+// every folder again. Showing hidden files is, as it changes which are scanned, though not the
+// listings they are in, and so is whether extras are ignored, for a folder of movies.
+TEST_F(TestVideoInfoScanner, OnlySettingsThatChangeWhatIsAddedAreAFoldersSettings)
+{
+  const auto settings{[this] { return TestScanner{m_settings}.FolderSettings(m_root); }};
+  const std::string before{settings()};
+  ASSERT_FALSE(before.empty());
+  EXPECT_NE(before, TestScanner(m_settings, true).FolderSettings(m_root));
+
+  AdvancedSettings()->m_bVideoLibraryUseFastHash = !m_fastHash;
+  EXPECT_EQ(before, settings());
+  ASSERT_TRUE(m_db.ExecuteQuery(
+      m_db.PrepareSQL("UPDATE path SET scanRecursive=5 WHERE strPath='%s'", m_root.c_str())));
+  EXPECT_EQ(before, settings());
+  const auto guiSettings{CServiceBroker::GetSettingsComponent()->GetSettings()};
+  guiSettings->SetBool(CSettings::SETTING_FILELISTS_SHOWHIDDEN,
+                       !guiSettings->GetBool(CSettings::SETTING_FILELISTS_SHOWHIDDEN));
+  EXPECT_NE(before, settings());
+}
+
+// An extras folder holding .nomedia adds nothing, also once its movie's folder has changed while it
+// hasn't, which passes it over by its record
+TEST_F(TestVideoInfoScanner, AnExtrasFolderHoldingNomediaAddsNothingOnceItsMoviesFolderChanges)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  FolderMovie(folder, "Film (2010).mkv");
+  const std::string extras{Folder(folder, "Extras")};
+  File(extras, ".nomedia");
+  File(extras, "Interview.mkv");
+  Settle(extras);
+  Settle(folder);
+  Scan();
+  ASSERT_EQ(1, CountMovies());
+  ASSERT_EQ(0, CountExtras());
+
+  File(folder, "fanart.jpg");
+  Touch(folder);
+  Scan();
+
+  EXPECT_EQ(0, CountExtras());
+}
+
+// Content set on an extras folder once its movie's folder has been recorded clears that folder's
+// record, so that the next update lists it and scans the extras folder, now a source of its own. An
+// extras folder with content set on it is scanned with extras ignored, so its movie's folder isn't
+// passed over by its time while a movie is added to it.
+TEST_F(TestVideoInfoScanner, AMovieAddedToAnExtrasFolderMadeASourceIsFoundWithExtrasIgnored)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  FolderMovie(folder, "Film (2010).mkv");
+  const std::string extras{Folder(folder, "Extras")};
+  Nfo(extras, "Other.nfo", "Other");
+  File(extras, "Other.mkv");
+  Settle(extras);
+  Settle(folder);
+  Scan(true);
+  ASSERT_EQ(1, CountMovies());
+
+  // As setting content on a folder does, which then scans that folder
+  const ADDON::ScraperPtr scraper{m_db.GetScraperForPath(m_root)};
+  ASSERT_TRUE(scraper);
+  KODI::VIDEO::SScanSettings settings;
+  settings.recurse = 0;
+  m_db.SetScraperForPath(extras, scraper, settings);
+  Scan(true, false, extras);
+  ASSERT_EQ(2, CountMovies());
+
+  Nfo(extras, "Third.nfo", "Third");
+  const std::string third{File(extras, "Third.mkv")};
+  Scan(true);
+  EXPECT_GT(m_db.GetMovieId(third), 0);
+
+  Nfo(extras, "Fourth.nfo", "Fourth");
+  const std::string fourth{File(extras, "Fourth.mkv")};
+  Touch(extras);
+  Scan(true);
+  EXPECT_GT(m_db.GetMovieId(fourth), 0);
+  EXPECT_EQ(4, CountMovies());
+}
+
+// A disc's folder whose time has moved, its listing unchanged, is recorded with its new time, so that
+// the next update passes it over by its time rather than listing it again
+TEST_F(TestVideoInfoScanner, ADiscsFolderWhoseTimeMovedIsRecordedWithIt)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  Nfo(folder, "movie.nfo", "Film");
+  DvdRip(folder);
+  Settle(folder);
+  Scan();
+  ASSERT_EQ(1, CountMovies());
+  const std::optional<FolderRecord> before{Record(folder)};
+  ASSERT_TRUE(before);
+  ASSERT_TRUE(before->mtime);
+
+  Touch(folder);
+  Scan();
+
+  const std::optional<FolderRecord> after{Record(folder)};
+  ASSERT_TRUE(after);
+  EXPECT_EQ(TestScanner::ReadModifiedTime(folder), after->mtime);
+  EXPECT_NE(before->mtime, after->mtime);
+}
+
+TEST_F(TestVideoInfoScanner, AFolderScannedWithOtherSettingsIsListedAgain)
+{
+  auto& excludes{AdvancedSettings()->m_moviesExcludeFromScanRegExps};
+  std::optional<FolderRecord> before;
+  const std::string second{MovieAddedKeepingItsTime(
+      [this, &before, &excludes]
+      {
+        before = Record(m_root);
+        excludes.emplace_back("matches-nothing-in-this-test");
+      })};
+
+  EXPECT_GT(m_db.GetMovieId(second), 0);
+  const std::optional<FolderRecord> after{Record(m_root)};
+  ASSERT_TRUE(before && after);
+  EXPECT_NE(before->cfg, after->cfg);
+}
+
+// A folder is recorded before the folder holding it, and is linked to it all the same
+TEST_F(TestVideoInfoScanner, AFolderIsLinkedToTheFolderHoldingIt)
+{
+  const std::string collection{Folder(m_root, "Collection")};
+  const std::string empty{Folder(collection, "Empty")};
+
+  Scan();
+
+  const int idCollection{m_db.GetPathId(collection)};
+  ASSERT_GT(idCollection, 0);
+  ASSERT_GT(m_db.GetPathId(empty), 0);
+  EXPECT_EQ(idCollection, m_db.GetSingleValueInt(m_db.PrepareSQL(
+                              "SELECT idParentPath FROM path WHERE strPath='%s'", empty.c_str())));
+}
+
 TEST_F(TestVideoInfoScanner, AMovieDeletedIsCleanedOnUpdate)
 {
   const std::string folder{Folder(m_root, "Film (2010)")};
@@ -976,6 +1349,100 @@ TEST_F(TestVideoInfoScanner, AMovieDeletedIsCleanedOnUpdate)
   EXPECT_EQ(0, CountMovies());
 }
 
+// So that it is looked at again once it can be, rather than passed over by its time
+TEST_F(TestVideoInfoScanner, AFolderThatCantBeListedLosesItsRecord)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  FolderMovie(folder, "Film (2010).mkv");
+  Scan();
+  ASSERT_TRUE(Record(folder));
+
+  ASSERT_TRUE(XFILE::CDirectory::RemoveRecursive(folder));
+  Scan(false, false, folder);
+
+  EXPECT_FALSE(Record(folder));
+}
+
+// A folder's time is the one read before it was listed, so that its record never holds a later
+// time than its listing: a video added between the two would otherwise be passed over by its time
+TEST_F(TestVideoInfoScanner, AFoldersTimeIsTheOneReadBeforeItWasListed)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  Settle(folder);
+  const std::optional<int64_t> before{TestScanner::ReadModifiedTime(folder)};
+  ASSERT_TRUE(before);
+
+  TestScanner scanner{m_settings};
+  ASSERT_TRUE(scanner.Snapshot(folder));
+  Touch(folder);
+
+  EXPECT_EQ(before, scanner.FolderTime(folder));
+}
+
+// A folder whose time couldn't be read has none for the rest of the scan, rather than a time read
+// later, which a listing taken in between may not show
+TEST_F(TestVideoInfoScanner, AFolderWhoseTimeCouldntBeReadHasNoneForTheRestOfTheScan)
+{
+  std::string folder{URIUtils::AddFileToFolder(m_root, "Film (2010)")};
+  URIUtils::AddSlashAtEnd(folder);
+  TestScanner scanner{m_settings};
+  ASSERT_FALSE(scanner.FolderTime(folder));
+
+  Folder(m_root, "Film (2010)");
+
+  EXPECT_FALSE(scanner.FolderTime(folder));
+}
+
+// The times read below a folder the scan has left are read again, but not those of the folders
+// beside it
+TEST_F(TestVideoInfoScanner, OnlyTheTimesBelowAFolderTheScanHasLeftAreReadAgain)
+{
+  const std::string left{Folder(m_root, "Film")};
+  const std::string below{Folder(left, "Extras")};
+  // After the others by name
+  const std::string beside{Folder(m_root, "Film2")};
+  TestScanner scanner{m_settings};
+  const std::optional<int64_t> leftTime{scanner.FolderTime(left)};
+  const std::optional<int64_t> belowTime{scanner.FolderTime(below)};
+  const std::optional<int64_t> besideTime{scanner.FolderTime(beside)};
+  for (const std::string& folder : {left, below, beside})
+    Touch(folder);
+
+  scanner.ForgetListings(left);
+
+  EXPECT_NE(leftTime, scanner.FolderTime(left));
+  EXPECT_NE(belowTime, scanner.FolderTime(below));
+  EXPECT_EQ(besideTime, scanner.FolderTime(beside));
+}
+
+TEST_F(TestVideoInfoScanner, AnExcludeOfTwoAlternativesIsNotTheSameSettingAsTwoExcludes)
+{
+  auto& excludes{AdvancedSettings()->m_moviesExcludeFromScanRegExps};
+  excludes = {"-trailer", "-sample"};
+  const std::string two{TestScanner{m_settings}.FolderSettings(m_root)};
+  excludes = {"-trailer|-sample"};
+  const std::string one{TestScanner{m_settings}.FolderSettings(m_root)};
+
+  ASSERT_FALSE(two.empty());
+  EXPECT_NE(two, one);
+}
+
+TEST_F(TestVideoInfoScanner, AMovieDeletedIsCleanedByTheScanAfterOneStoppedBeforeItsClean)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string movie{FolderMovie(folder, "Film (2010).mkv")};
+  const std::string other{Folder(m_root, "Other (2011)")};
+  FolderMovie(other, "Other (2011).mkv");
+  Scan();
+  ASSERT_EQ(2, CountMovies());
+
+  ASSERT_TRUE(XFILE::CFile::Delete(movie));
+  Touch(folder);
+  CleanAfterAScanStoppedBeforeItsClean(other, [this] { return CountMovies(); });
+
+  EXPECT_EQ(1, CountMovies());
+}
+
 TEST_F(TestVideoInfoScanner, AFileStackIsOneMovie)
 {
   const std::string folder{Folder(m_root, "Film (2010)")};
@@ -986,6 +1453,20 @@ TEST_F(TestVideoInfoScanner, AFileStackIsOneMovie)
 
   ASSERT_EQ(1, CountMovies());
   EXPECT_TRUE(m_db.GetSingleValue("SELECT strFileName FROM movie_view").starts_with("stack://"));
+}
+
+// A zip holding no video, as one of subtitles, isn't an archive that couldn't be read, so the folder
+// holding it is recorded
+TEST_F(TestVideoInfoScanner, AFolderHoldingAZipOfSubtitlesIsRecorded)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  FolderMovie(folder, "Film (2010).mkv");
+  File(folder, "Subtitles.zip", ZipOfSubtitles());
+  Settle(folder);
+  Scan();
+  ASSERT_EQ(1, CountMovies());
+
+  EXPECT_TRUE(Record(folder));
 }
 
 TEST_F(TestVideoInfoScanner, AFolderStackIsOneMovie)
@@ -1001,6 +1482,64 @@ TEST_F(TestVideoInfoScanner, AFolderStackIsOneMovie)
   EXPECT_TRUE(m_db.GetSingleValue("SELECT strFileName FROM movie_view").starts_with("stack://"));
 }
 
+// A part added to a folder of a folder stack changes the stack, though not the listing of the folder
+// holding the parts
+TEST_F(TestVideoInfoScanner, APartAddedToAFolderStackIsFound)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  Nfo(folder, "movie.nfo", "Film");
+  File(Folder(folder, "Film CD1"), "Film.mkv");
+  File(Folder(folder, "Film CD2"), "Film.mkv");
+  const std::string third{Folder(folder, "Film CD3")};
+  Settle(folder);
+  Scan();
+  ASSERT_EQ(1, CountMovies());
+
+  KeepingItsTime(third, [&third] { File(third, "Film.mkv"); });
+  Scan();
+
+  EXPECT_EQ(1, m_db.GetSingleValueInt(
+                   "SELECT COUNT(*) FROM movie_view WHERE strFileName LIKE '%Film CD3%'"));
+}
+
+// A folder-stack part is told by the label its listing gives it, as Stack() tells it, where the
+// listing names the folder otherwise, as a UPnP one names it by its object id
+TEST_F(TestVideoInfoScanner, APartAddedToAFolderStackLabelledAsOneIsFound)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  Nfo(folder, "movie.nfo", "Film");
+  CFileItemList listing;
+  listing.Add(std::make_shared<CFileItem>(URIUtils::AddFileToFolder(folder, "movie.nfo"), false));
+  std::vector<std::string> parts;
+  for (const char* const label : {"Film CD1", "Film CD2", "Film CD3"})
+  {
+    parts.emplace_back(Folder(folder, std::to_string(parts.size() + 1)));
+    const auto part{std::make_shared<CFileItem>(parts.back(), true)};
+    part->SetLabel(label);
+    listing.Add(part);
+  }
+  File(parts[0], "Film.mkv");
+  File(parts[1], "Film.mkv");
+  Settle(folder);
+  // The folder's listing from the directory cache, as its server gave it
+  const auto scan{[this, &folder, &listing]
+                  {
+                    g_directoryCache.SetDirectory(CURL{folder}, listing, XFILE::CacheType::ALWAYS);
+                    Scan();
+                    g_directoryCache.ClearDirectory(CURL{folder});
+                  }};
+  scan();
+  ASSERT_EQ(1, CountMovies());
+
+  KeepingItsTime(parts[2], [&parts] { File(parts[2], "Film.mkv"); });
+  scan();
+
+  // By the part's own path, as Windows separates it by backslashes
+  EXPECT_EQ(1, m_db.GetSingleValueInt(m_db.PrepareSQL(
+                   "SELECT COUNT(*) FROM movie_view WHERE strFileName LIKE '%%%s%%'",
+                   URIUtils::AddFileToFolder(parts[2], "Film.mkv").c_str())));
+}
+
 #ifdef HAVE_LIBBLURAY
 TEST_F(TestVideoInfoScanner, AFolderHoldingADiscRipKeepsItsHash)
 {
@@ -1011,6 +1550,227 @@ TEST_F(TestVideoInfoScanner, AFolderHoldingADiscRipKeepsItsHash)
 TEST_F(TestVideoInfoScanner, AFolderHoldingADvdRipKeepsItsHash)
 {
   FolderHoldingADiscRipKeepsItsHash(true);
+}
+
+namespace
+{
+//! An archive whose movie the scraper didn't know, alone in its folder or beside a movie it found
+class TestVideoInfoScannerArchiveMovie : public TestVideoInfoScanner,
+                                         public ::testing::WithParamInterface<bool>
+{
+};
+
+std::string BesideAFoundMovieName(const ::testing::TestParamInfo<bool>& info)
+{
+  return info.param ? "BesideAMovieFound" : "Alone";
+}
+} // namespace
+
+// An archive whose movie the scraper didn't know leaves the folder holding it unrecorded, though a
+// movie beside it was found, so that the next scan looks the movie up again, as it does a movie file
+// the scraper didn't know
+TEST_P(TestVideoInfoScannerArchiveMovie, AMovieInAnArchiveTheScraperDidntKnowIsLookedUpAgain)
+{
+  UseTestScraper();
+  Page("search-Film", "<results></results>");
+  const std::string folder{Folder(m_root, "Film")};
+  File(folder, "Film.zip", ZipOfAFilm());
+  const int found{GetParam() ? 1 : 0};
+  if (GetParam())
+  {
+    // A folder of several movies, each looked up by its file's name
+    ASSERT_TRUE(m_db.ExecuteQuery(m_db.PrepareSQL(
+        "UPDATE path SET useFolderNames=0 WHERE idPath=%i", m_db.GetPathId(m_root))));
+    Found("Other");
+    Details("Other", "<details><title>Other</title></details>");
+    File(folder, "Other.mkv");
+  }
+  Settle(folder);
+  Scan();
+  ASSERT_EQ(found, CountMovies());
+
+  Found("Film");
+  Details("Film", "<details><title>Film</title></details>");
+  Scan();
+
+  EXPECT_EQ(found + 1, CountMovies());
+}
+
+INSTANTIATE_TEST_SUITE_P(TestVideoInfoScanner,
+                         TestVideoInfoScannerArchiveMovie,
+                         ::testing::Bool(),
+                         BesideAFoundMovieName);
+
+// An archive that couldn't be listed leaves the folder holding it unrecorded, though the movie beside
+// it was found, so that the next scan looks in the archive again
+TEST_F(TestVideoInfoScanner, AFolderHoldingAnArchiveThatCouldntBeListedIsNotRecorded)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  FolderMovie(folder, "Film (2010).mkv");
+  File(folder, "Bonus.zip", ZipOfAFilm());
+  Settle(folder);
+
+  // As one not yet readable
+  HookedScanner scanner{m_settings};
+  scanner.beforeListing = [](const std::string& folder)
+  { return !URIUtils::IsArchive(CURL(folder)); };
+  scanner.Scan(m_root);
+
+  ASSERT_EQ(1, CountMovies());
+  EXPECT_FALSE(Record(folder));
+}
+
+// An archive that can't be read as the folder holding it is listed leaves the folder unrecorded, so
+// that the next scan looks in the archive again
+TEST_F(TestVideoInfoScanner, AMovieInAnArchiveThatCouldntBeReadAtFirstIsFound)
+{
+  AdvancedSettings()->m_bVideoLibraryUseFastHash = false;
+  UseTestScraper();
+  Found("Film");
+  Details("Film", "<details><title>Film</title></details>");
+  const std::string folder{Folder(m_root, "Film")};
+  const std::string zip{ZipOfAFilm()};
+  const std::string archive{File(folder, "Film.zip", std::string(zip.size(), '\0'))};
+  Settle(folder);
+  Scan();
+  ASSERT_EQ(0, CountMovies());
+
+  KeepingItsTime(folder, [&] { KeepingItsTime(archive, [&] { File(folder, "Film.zip", zip); }); });
+  Scan();
+
+  EXPECT_EQ(1, CountMovies());
+}
+
+namespace
+{
+//! A test whose rule both settings of the fast hash take a branch of their own for
+class TestVideoInfoScannerFastHash : public TestVideoInfoScanner,
+                                     public ::testing::WithParamInterface<bool>
+{
+protected:
+  void SetUp() override
+  {
+    TestVideoInfoScanner::SetUp();
+    AdvancedSettings()->m_bVideoLibraryUseFastHash = GetParam();
+  }
+};
+
+std::string FastHashName(const ::testing::TestParamInfo<bool>& info)
+{
+  return info.param ? "WithTheFastHash" : "WithoutTheFastHash";
+}
+} // namespace
+
+// A folder holding a movie in an archive, scanned again with nothing changed, then once another
+// archive is added to it
+TEST_P(TestVideoInfoScannerFastHash, MoviesInArchivesAreFound)
+{
+  UseTestScraper();
+  Found("Film");
+  Details("Film", "<details><title>Film</title></details>");
+  const std::string folder{Folder(m_root, "Film")};
+  File(folder, "Film.zip", ZipOfAFilm());
+  Settle(folder);
+  Scan();
+  ASSERT_EQ(1, CountMovies());
+
+  EXPECT_GE(Scan().unchangedDirectories, 1u);
+  EXPECT_EQ(1, CountMovies());
+
+  File(folder, "Other.zip", ZipOfAFilm());
+  Touch(folder);
+  Scan();
+  EXPECT_EQ(2, CountMovies());
+}
+
+// The folder holding .nomedia is the only folder of its parent. Deleting the file changes the
+// folder's time, not its parent's.
+TEST_P(TestVideoInfoScannerFastHash, AFolderWhoseNomediaFileIsDeletedIsScanned)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  FolderMovie(folder, "Film (2010).mkv");
+  const std::string noMedia{File(folder, ".nomedia")};
+  Scan();
+  ASSERT_EQ(0, CountMovies());
+
+  KeepingItsTime(m_root,
+                 [&noMedia, &folder]
+                 {
+                   ASSERT_TRUE(XFILE::CFile::Delete(noMedia));
+                   Touch(folder);
+                 });
+  Scan();
+
+  EXPECT_EQ(1, CountMovies());
+}
+
+INSTANTIATE_TEST_SUITE_P(TestVideoInfoScanner,
+                         TestVideoInfoScannerFastHash,
+                         ::testing::Bool(),
+                         FastHashName);
+
+// An extras folder's records are listed before its extras are read, so that a video arriving between
+// the two is added by the scan whose record shows it, rather than recorded as if it had been
+TEST_F(TestVideoInfoScanner, AnExtraArrivingAsItsFolderIsReadIsAdded)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  FolderMovie(folder, "Film (2010).mkv");
+  const std::string extras{Folder(folder, "Extras")};
+  File(extras, "Trailer.mkv");
+  Settle(extras);
+  Settle(folder);
+  Scan();
+  ASSERT_EQ(1, CountExtras());
+
+  // The movie's folder changes, and its extras folder only as the scan comes to read it
+  File(folder, "fanart.jpg");
+  Touch(folder);
+  HookedScanner scanner{m_settings};
+  scanner.beforeListing = [&extras, arrived = false](const std::string& folder) mutable
+  {
+    if (!arrived && folder == extras)
+      arrived = !File(extras, "Interview.mkv").empty();
+    return true;
+  };
+  scanner.Scan(m_root);
+
+  EXPECT_EQ(2, CountExtras());
+}
+
+TEST_F(TestVideoInfoScanner, AFolderWhoseRowCouldntBeReadIsLookedUpAgain)
+{
+  TestScanner scanner{m_settings};
+  ASSERT_TRUE(m_db.ExecuteQuery("ALTER TABLE path RENAME TO path_away"));
+  const bool found{scanner.ScraperForPath(m_root) != nullptr};
+  ASSERT_TRUE(m_db.ExecuteQuery("ALTER TABLE path_away RENAME TO path"));
+  ASSERT_FALSE(found);
+
+  EXPECT_TRUE(scanner.ScraperForPath(m_root));
+}
+
+// A multipath's folders are those its listing gives, as it merges a folder of each of its paths,
+// rather than its path with a folder's name after it
+TEST_F(TestVideoInfoScanner, AMultipathsFolderIsTheOneItsListingGives)
+{
+  const std::string first{Folder(m_root, "First")};
+  const std::string second{Folder(m_root, "Second")};
+  Folder(first, "Season 1");
+  Folder(second, "Season 1");
+  const std::string multipath{
+      XFILE::CMultiPathDirectory::ConstructMultiPath(std::vector<std::string>{first, second})};
+  CFileItemList items;
+  ASSERT_TRUE(XFILE::CDirectory::GetDirectory(multipath, items, "", XFILE::DIR_FLAG_DEFAULTS));
+  ASSERT_EQ(1, items.Size());
+  std::string season{items[0]->GetPath()};
+  URIUtils::AddSlashAtEnd(season);
+
+  TestScanner scanner{m_settings};
+  const auto snapshot{scanner.Snapshot(multipath)};
+  ASSERT_TRUE(snapshot);
+  const std::vector<std::string> subfolders{scanner.ScannedSubfolders(*snapshot, {}, true)};
+
+  ASSERT_EQ(1U, subfolders.size());
+  EXPECT_EQ(season, subfolders[0]);
 }
 
 // A disc joining the movie of another disc of it makes the movie span the discs, so it isn't
@@ -1518,11 +2278,6 @@ protected:
     TestVideoInfoScanner::TearDown();
   }
 
-  static std::shared_ptr<CAdvancedSettings> AdvancedSettings()
-  {
-    return CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
-  }
-
   bool GetMovieIdentifier(const std::string& path, bool bDirNames)
   {
     const TestScanner scanner{m_settings};
@@ -1652,16 +2407,15 @@ TEST_F(TestVideoInfoScanner, ARefreshKeepsTheHashesOfTheMoviesFolders)
   Scan();
   CVideoInfoTag tag;
   ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetMovieId(film)));
-  std::string root;
-  ASSERT_TRUE(m_db.GetPathHash(m_root, root));
-  ASSERT_FALSE(root.empty());
+  const std::optional<FolderRecord> root{Record(m_root)};
+  ASSERT_TRUE(root);
 
   ASSERT_TRUE(Refresh(tag));
 
   EXPECT_GT(m_db.GetMovieId(film), 0);
-  std::string hash;
-  EXPECT_TRUE(m_db.GetPathHash(m_root, hash));
-  EXPECT_EQ(root, hash);
+  const std::optional<FolderRecord> again{Record(m_root)};
+  ASSERT_TRUE(again);
+  EXPECT_EQ(root->Format(), again->Format());
 }
 
 // A refresh, which hasn't listed the movie's folder itself, lists it afresh to find the movie's
@@ -1903,9 +2657,7 @@ TEST_F(TestVideoInfoScanner, AnExtrasFolderAddedWithItsMovieIsHashed)
 
   Scan();
 
-  std::string hash;
-  EXPECT_TRUE(m_db.GetPathHash(extras, hash));
-  EXPECT_FALSE(hash.empty());
+  EXPECT_TRUE(Record(extras));
 }
 
 TEST_F(TestVideoInfoScanner, AVideoAddedBesideTheExtrasOfABonusDiscIsAdded)
@@ -2078,7 +2830,55 @@ TEST_F(TestVideoInfoScanner, AVideoAddedOrDeletedBelowTheExtrasIsSeenWithFastHas
   ScanChangesBelowTheExtras();
 }
 
+namespace
+{
+struct ExtrasFolder
+{
+  std::string name;
+  //! What a scan for movies leaves out
+  std::string exclude;
+  //! The folder of the extras the video is added to, or empty for the extras folder itself
+  std::string below;
+};
+
+class TestVideoInfoScannerExtrasFolder : public TestVideoInfoScanner,
+                                         public ::testing::WithParamInterface<ExtrasFolder>
+{
+};
+} // namespace
+
+// An extras folder's extras are added from every folder below it, whatever a scan for movies leaves
+// out, and whatever they are named
+TEST_P(TestVideoInfoScannerExtrasFolder, AVideoAddedOrDeletedIsSeen)
+{
+  if (!GetParam().exclude.empty())
+    AdvancedSettings()->m_moviesExcludeFromScanRegExps.emplace_back(GetParam().exclude);
+  ScanChangesBelowTheExtras(false, GetParam().below);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    TestVideoInfoScanner,
+    TestVideoInfoScannerExtrasFolder,
+    ::testing::Values(ExtrasFolder{"InAnExcludedFolderOfTheExtras", "[/\\\\]Featurettes[/\\\\]",
+                                   "Featurettes"},
+                      ExtrasFolder{"InAnExcludedExtrasFolder", "[/\\\\]Extras[/\\\\]", ""},
+                      ExtrasFolder{"InABdmvFolderOfAnExtrasFolder", "", "BDMV"}),
+    [](const ::testing::TestParamInfo<ExtrasFolder>& info) { return info.param.name; });
+
 #ifdef HAVE_LIBBLURAY
+TEST_F(TestVideoInfoScanner, AnExcludedExtrasFolderBesideADiscGoesToItsMovie)
+{
+  AdvancedSettings()->m_moviesExcludeFromScanRegExps.emplace_back("[/\\\\]Extras[/\\\\]");
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  Nfo(folder, "movie.nfo", "Film");
+  BlurayRip(folder);
+  const std::string trailer{File(Folder(folder, "Extras"), "Trailer.mkv")};
+
+  Scan();
+
+  EXPECT_TRUE(IsExtraOf(trailer, m_db.GetSingleValueInt("SELECT idMovie FROM movie")));
+}
+
 // A folder holding a disc structure is listed as the disc's file, so its extras folders are found
 // beside the disc
 TEST_F(TestVideoInfoScanner, ExtrasBesideADiscGoToItsMovie)
@@ -2199,6 +2999,30 @@ TEST_F(TestVideoInfoScanner, ARefreshOfAMovieWithAnExportedNfoAddsItsExtras)
   EXPECT_TRUE(IsExtraOf(trailer, idRefreshed));
 }
 
+#ifdef TARGET_WINDOWS
+// A file that stops being hidden, its size and time unchanged, changes the listing of its folder,
+// which an update without the fast hash then looks at again
+TEST_F(TestVideoInfoScanner, AMovieThatStopsBeingHiddenIsAddedOnUpdate)
+{
+  AdvancedSettings()->m_bVideoLibraryUseFastHash = false;
+  Nfo(m_root, "First.nfo", "First");
+  File(m_root, "First.mkv");
+  Nfo(m_root, "Second.nfo", "Second");
+  const std::string movie{File(m_root, "Second.mkv")};
+  const std::filesystem::path path{FsPath(movie)};
+  ASSERT_TRUE(SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_HIDDEN));
+
+  CServiceBroker::GetSettingsComponent()->GetSettings()->SetBool(
+      CSettings::SETTING_FILELISTS_SHOWHIDDEN, false);
+  Scan();
+  EXPECT_EQ(-1, m_db.GetMovieId(movie));
+  EXPECT_TRUE(SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL));
+  Scan();
+
+  EXPECT_GT(m_db.GetMovieId(movie), 0);
+}
+#endif
+
 // Music videos
 
 TEST_F(TestVideoInfoScanner, AFolderOfAMusicVideoSourceIsNotReportedAsNotFound)
@@ -2216,6 +3040,36 @@ TEST_F(TestVideoInfoScanner, AFolderOfAMusicVideoSourceIsNotReportedAsNotFound)
   ASSERT_EQ(1u, summary.added.size());
   EXPECT_EQ(TestScanner::ScanSummary::Type::MUSIC_VIDEO, summary.added[0].type);
   EXPECT_TRUE(summary.notFound.empty());
+}
+
+// Only a scan for movies ignores extras: one for music videos scans a folder named like an extras
+// folder as any other, so the folder holding it isn't passed over by its time while a video is added
+// to it
+TEST_F(TestVideoInfoScanner, AMusicVideoAddedToAFolderNamedLikeExtrasIsFoundWithExtrasIgnored)
+{
+  ASSERT_TRUE(m_db.ExecuteQuery(
+      m_db.PrepareSQL("UPDATE path SET strContent='musicvideos', useFolderNames=0 WHERE idPath=%i",
+                      m_db.GetPathId(m_root))));
+  const auto musicVideo{
+      [](const std::string& folder, const std::string& title)
+      {
+        File(folder, title + ".nfo",
+             "<musicvideo><title>" + title + "</title><artist>Artist</artist></musicvideo>");
+        return File(folder, title + ".mkv");
+      }};
+  const std::string artist{Folder(m_root, "Artist")};
+  musicVideo(artist, "Video");
+  const std::string bonus{Folder(artist, "Bonus Disc")};
+  musicVideo(bonus, "Live");
+  Settle(bonus);
+  Settle(artist);
+  Scan(true);
+  ASSERT_EQ(2, m_db.GetSingleValueInt("SELECT COUNT(*) FROM musicvideo"));
+
+  musicVideo(bonus, "Encore");
+  Scan(true);
+
+  EXPECT_EQ(3, m_db.GetSingleValueInt("SELECT COUNT(*) FROM musicvideo"));
 }
 
 // TV shows
@@ -2266,6 +3120,23 @@ protected:
     const std::string show{Folder(m_root, name)};
     File(show, "tvshow.nfo", "<tvshow><title>" + name + "</title></tvshow>");
     return show;
+  }
+
+  //! A zip of an empty Show S01E02.mkv, compressed. Its nfo is beside the archive, where it is
+  //! looked for.
+  static std::string ZipOfAnEpisode()
+  {
+    constexpr unsigned char zip[]{
+        0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x21, 0x5c, 0x00,
+        0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00, 0x00,
+        0x53, 0x68, 0x6f, 0x77, 0x20, 0x53, 0x30, 0x31, 0x45, 0x30, 0x32, 0x2e, 0x6d, 0x6b, 0x76,
+        0x03, 0x00, 0x50, 0x4b, 0x01, 0x02, 0x14, 0x00, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00,
+        0x00, 0x21, 0x5c, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x01, 0x00,
+        0x00, 0x00, 0x00, 0x53, 0x68, 0x6f, 0x77, 0x20, 0x53, 0x30, 0x31, 0x45, 0x30, 0x32, 0x2e,
+        0x6d, 0x6b, 0x76, 0x50, 0x4b, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00,
+        0x3d, 0x00, 0x00, 0x00, 0x2f, 0x00, 0x00, 0x00, 0x00, 0x00};
+    return {reinterpret_cast<const char*>(zip), sizeof(zip)};
   }
 
   //! An episode with a full nfo
@@ -2321,6 +3192,15 @@ protected:
   std::shared_ptr<CJobManager> m_previousJobManager;
 };
 } // namespace
+
+// Whether extras are ignored changes only what a scan for movies adds, so switching it doesn't list
+// every show again
+TEST_F(TestVideoInfoScannerTvShows, WhetherExtrasAreIgnoredIsntAShowFoldersSetting)
+{
+  const std::string ignored{TestScanner{m_settings, true}.FolderSettings(m_root)};
+  ASSERT_FALSE(ignored.empty());
+  EXPECT_EQ(ignored, TestScanner{m_settings}.FolderSettings(m_root));
+}
 
 TEST_F(TestVideoInfoScannerTvShows, AShowIsAddedWithItsEpisodes)
 {
@@ -2383,6 +3263,92 @@ TEST_F(TestVideoInfoScannerTvShows, AnUnchangedShowAddsNothingAgain)
   EXPECT_TRUE(summary.added.empty());
 }
 
+// A season is decided by its own time, not the one its show's listing gives it, which Windows
+// updates late after a file is added
+TEST_F(TestVideoInfoScannerTvShows, AnEpisodeIsFoundWhileItsShowListsTheSeasonsOldTime)
+{
+  const std::string show{Show("Show")};
+  const std::string season{Folder(show, "Season 1")};
+  Episode(season, "Show S01E01.mkv");
+  Settle(season);
+  Scan();
+  CFileItemList stale;
+  ASSERT_TRUE(XFILE::CDirectory::GetDirectory(show, stale, "", XFILE::DIR_FLAG_GET_HIDDEN));
+
+  Episode(season, "Show S01E02.mkv");
+  Touch(season);
+  g_directoryCache.SetDirectory(CURL{show}, stale, XFILE::CacheType::ALWAYS);
+  Scan();
+  g_directoryCache.ClearDirectory(CURL{show});
+
+  EXPECT_EQ(2, CountEpisodes());
+}
+
+// Each folder of a show is recorded, as is the source holding the shows. A season, and a show folder
+// without episodes, is decided by its own time rather than by listing it.
+TEST_F(TestVideoInfoScannerTvShows, AFolderOfAShowWhoseTimeHasNotMovedIsNotListedAgain)
+{
+  // Passed over by its time, which only the fast hash does
+  AdvancedSettings()->m_bVideoLibraryUseFastHash = true;
+  const std::string show{Show("Show")};
+  const std::string season{Folder(show, "Season 1")};
+  Episode(season, "Show S01E01.mkv");
+  Settle(season);
+  const std::string other{Show("Other")};
+  File(other, "Interview.mkv");
+  Settle(other);
+  Scan();
+  ASSERT_EQ(1, CountEpisodes());
+  EXPECT_TRUE(Record(m_root));
+  EXPECT_TRUE(Record(show));
+  EXPECT_TRUE(Record(season));
+  EXPECT_TRUE(Record(other));
+
+  std::string second;
+  KeepingItsTime(season, [&second, &season] { second = Episode(season, "Show S01E02.mkv"); });
+  std::string first;
+  KeepingItsTime(other, [&first, &other] { first = Episode(other, "Other S01E01.mkv"); });
+  Scan();
+
+  EXPECT_EQ(-1, m_db.GetEpisodeId(second, 2, 1));
+  EXPECT_EQ(-1, m_db.GetEpisodeId(first, 1, 1));
+  EXPECT_EQ(1, CountEpisodes());
+}
+
+TEST_F(TestVideoInfoScannerTvShows, AnEpisodeDeletedIsCleanedByTheScanAfterOneStoppedBeforeItsClean)
+{
+  const std::string show{Show("Show")};
+  const std::string episode{Episode(show, "Show S01E01.mkv")};
+  File(show, "Interview.mkv");
+  const std::string other{Show("Other")};
+  Episode(other, "Other S01E01.mkv");
+  Scan();
+  ASSERT_EQ(2, CountEpisodes());
+
+  ASSERT_TRUE(XFILE::CFile::Delete(episode));
+  Touch(show);
+  CleanAfterAScanStoppedBeforeItsClean(other, [this] { return CountEpisodes(); });
+
+  EXPECT_EQ(1, CountEpisodes());
+}
+
+// As a Blu-ray rip's, an AVCHD rip's playlists, streams and backup copies are below its index, so
+// aren't listed. Its episodes don't show it, as the rip is one episode on its index either way.
+TEST_F(TestVideoInfoScannerTvShows, AnAvchdRipInAShowIsNotListedBelowItsIndex)
+{
+  const std::string show{Show("Show")};
+  const std::string index{AvchdRip(Folder(show, "Show.S01E01"))};
+
+  TestScanner scanner{m_settings};
+  CFileItemList files;
+  std::vector<std::pair<std::string, FolderRecord>> records;
+  scanner.CollectShowFiles(show, files, records);
+
+  ASSERT_FALSE(files.IsEmpty());
+  for (const auto& file : files)
+    EXPECT_EQ(URIUtils::GetDirectory(index), URIUtils::GetDirectory(file->GetPath()));
+}
+
 TEST_F(TestVideoInfoScannerTvShows, AFileOfTwoEpisodesIsTwoEpisodes)
 {
   const std::string episodes{Episode(Folder(Show("Show"), "Season 1"), "Show S01E01E02.mkv")};
@@ -2421,6 +3387,137 @@ TEST_F(TestVideoInfoScannerTvShows, TheEpisodesOfAFileHaveItsStreamsAndSubtitles
   }
 }
 
+// Only an index file stops a show's walk at a disc structure folder, not a folder named as one
+TEST_F(TestVideoInfoScannerTvShows, AFolderNamedAsADiscsIndexDoesNotHideEpisodes)
+{
+  const std::string bdmv{Folder(Show("Show"), "BDMV")};
+  Folder(bdmv, "index.bdmv");
+  const std::string episode{Episode(Folder(bdmv, "Season 1"), "Show S01E01.mkv")};
+
+  Scan();
+
+  EXPECT_GT(m_db.GetEpisodeId(episode, 1, 1), 0);
+}
+
+TEST_F(TestVideoInfoScannerTvShows, AShowRulesDefaultSeasonIsKeptApartFromItsPattern)
+{
+  auto& rules{AdvancedSettings()->m_tvshowEnumRegExps};
+  rules = {TVShowRegexp{false, "2.*s([0-9]+)e([0-9]+)", 1}};
+  const std::string first{TestScanner{m_settings}.FolderSettings(m_root)};
+  rules = {TVShowRegexp{false, ".*s([0-9]+)e([0-9]+)", 12}};
+  const std::string second{TestScanner{m_settings}.FolderSettings(m_root)};
+
+  ASSERT_FALSE(first.empty());
+  EXPECT_NE(first, second);
+}
+
+// A show holding an archive that couldn't be listed isn't recorded, though its other episodes were
+// added, so that the next scan looks in the archive again
+TEST_F(TestVideoInfoScannerTvShows, AShowHoldingAnArchiveThatCouldntBeListedIsNotRecorded)
+{
+  const std::string show{Show("Show")};
+  Episode(show, "Show S01E01.mkv");
+  File(show, "Episodes.zip", ZipOfAnEpisode());
+
+  // As one not yet readable
+  HookedScanner scanner{m_settings};
+  scanner.beforeListing = [](const std::string& folder)
+  { return !URIUtils::IsArchive(CURL(folder)); };
+  scanner.Scan(m_root);
+
+  ASSERT_EQ(1, CountEpisodes());
+  EXPECT_FALSE(Record(show));
+}
+
+// An archive that can't be read as its show is listed leaves the show unrecorded, though the
+// episode beside it was added, so that the next scan looks in the archive again
+TEST_F(TestVideoInfoScannerTvShows, AShowHoldingAZipOfSubtitlesIsRecorded)
+{
+  const std::string show{Show("Show")};
+  Episode(show, "Show S01E01.mkv");
+  File(show, "Subtitles.zip", ZipOfSubtitles());
+  Settle(show);
+  Scan();
+  ASSERT_EQ(1, CountEpisodes());
+
+  EXPECT_TRUE(Record(show));
+}
+
+TEST_F(TestVideoInfoScannerTvShows, AnEpisodeInAnArchiveThatCouldntBeReadAtFirstIsFound)
+{
+  AdvancedSettings()->m_bVideoLibraryUseFastHash = false;
+  const std::string show{Show("Show")};
+  Episode(show, "Show S01E01.mkv");
+  File(show, "Show S01E02.nfo", "<episodedetails><title>Show S01E02.mkv</title></episodedetails>");
+  const std::string zip{ZipOfAnEpisode()};
+  const std::string archive{File(show, "Episodes.zip", std::string(zip.size(), '\0'))};
+  Settle(show);
+  Scan();
+  ASSERT_EQ(1, CountEpisodes());
+
+  KeepingItsTime(show, [&] { KeepingItsTime(archive, [&] { File(show, "Episodes.zip", zip); }); });
+  Scan();
+
+  EXPECT_EQ(2, CountEpisodes());
+}
+
+namespace
+{
+class TestVideoInfoScannerTvShowsFastHash : public TestVideoInfoScannerTvShows,
+                                            public ::testing::WithParamInterface<bool>
+{
+protected:
+  void SetUp() override
+  {
+    TestVideoInfoScannerTvShows::SetUp();
+    AdvancedSettings()->m_bVideoLibraryUseFastHash = GetParam();
+  }
+};
+} // namespace
+
+// A show holding an episode in an archive, scanned again with nothing changed
+TEST_P(TestVideoInfoScannerTvShowsFastHash, EpisodesInArchivesAreFound)
+{
+  const std::string show{Show("Show")};
+  Episode(show, "Show S01E01.mkv");
+  File(show, "Episodes.zip", ZipOfAnEpisode());
+  File(show, "Show S01E02.nfo", "<episodedetails><title>Show S01E02.mkv</title></episodedetails>");
+  Settle(show);
+  Scan();
+  ASSERT_EQ(2, CountEpisodes());
+
+  EXPECT_GE(Scan().unchangedDirectories, 1u);
+  EXPECT_EQ(2, CountEpisodes());
+}
+
+INSTANTIATE_TEST_SUITE_P(TestVideoInfoScannerTvShows,
+                         TestVideoInfoScannerTvShowsFastHash,
+                         ::testing::Bool(),
+                         FastHashName);
+
+// A show's files are collected from every folder of it and each tested by its own path, so an
+// episode added to a folder an exclusion matches by the folder's path alone, or by a name the folder
+// doesn't hold, is found by the next update
+TEST_F(TestVideoInfoScannerTvShows, AnEpisodeAddedToAFolderOnlyAnExclusionOfItsPathMatchesIsFound)
+{
+  auto& excludes{AdvancedSettings()->m_tvshowExcludeFromScanRegExps};
+  excludes.emplace_back(R"(Season 2[/\\]$)");
+  excludes.emplace_back(R"([/\\]file$)");
+  // Passed over by its time, which only the fast hash does
+  AdvancedSettings()->m_bVideoLibraryUseFastHash = true;
+  const std::string season{Folder(Show("Show"), "Season 2")};
+  Episode(season, "Show S02E01.mkv");
+  Settle(season);
+  Scan();
+  ASSERT_EQ(1, CountEpisodes());
+
+  Episode(season, "Show S02E02.mkv");
+  Touch(season);
+  Scan();
+
+  EXPECT_EQ(2, CountEpisodes());
+}
+
 TEST_F(TestVideoInfoScannerTvShows, ASpecialIsInSeasonZero)
 {
   const std::string special{Episode(Folder(Show("Show"), "Specials"), "Show S00E01.mkv")};
@@ -2446,8 +3543,7 @@ TEST_F(TestVideoInfoScannerTvShows, ABlurayRipInAShowIsOneEpisode)
   EXPECT_EQ(1, episodes[0].iEpisode);
 }
 
-// Read file by file, the rip's index and movie object were each the episode, and its playlists and
-// stream were specials
+// Below the rip's BDMV folder only its index and movie object are listed, and each was the episode
 TEST_F(TestVideoInfoScannerTvShows, AnAvchdRipOfAnEpisodeIsOneEpisode)
 {
   const std::string show{Show("Show")};
@@ -2463,6 +3559,28 @@ TEST_F(TestVideoInfoScannerTvShows, AnAvchdRipOfAnEpisodeIsOneEpisode)
   EXPECT_EQ(1, episodes[0].iSeason);
   EXPECT_EQ(1, episodes[0].iEpisode);
   EXPECT_EQ(index, episodes[0].strPath);
+}
+
+// A disc put in a disc structure folder already there changes the time of that folder only
+TEST_F(TestVideoInfoScannerTvShows, ADiscPutInADiscFolderOfAScannedShowIsFound)
+{
+  const std::string show{Show("Show")};
+  Episode(show, "Show S01E01.mkv");
+  const std::string rip{Folder(show, "Show.S01E02")};
+  const std::string bdmv{Folder(rip, "BDMV")};
+  Settle(rip);
+  Scan();
+  ASSERT_TRUE(Record(rip));
+
+  const std::string index{BlurayRip(rip)};
+  Touch(bdmv);
+  TestScanner scanner{m_settings};
+  CFileItem item{show, true};
+  EPISODELIST episodes;
+  ASSERT_EQ(TestScanner::EpisodeResult::FOUND_EPISODES,
+            scanner.EnumerateSeriesFolder(&item, episodes));
+
+  EXPECT_NE(episodes.end(), std::ranges::find(episodes, index, &EPISODE::strPath));
 }
 
 TEST_F(TestVideoInfoScannerTvShows, AShowsCastHaveTheThumbsInItsActorsFolder)
@@ -2531,9 +3649,8 @@ TEST_F(TestVideoInfoScannerTvShows, ARefreshOfAnEpisodeKeepsTheHashOfItsShowsFol
   Scan();
   const int idEpisode{m_db.GetEpisodeId(episode, 1, 1)};
   ASSERT_GT(idEpisode, 0);
-  std::string hash;
-  ASSERT_TRUE(m_db.GetPathHash(show, hash));
-  ASSERT_FALSE(hash.empty());
+  const std::optional<FolderRecord> record{Record(show)};
+  ASSERT_TRUE(record);
 
   CVideoInfoTag tag;
   ASSERT_TRUE(m_db.GetEpisodeInfo({}, tag, idEpisode));
@@ -2541,9 +3658,9 @@ TEST_F(TestVideoInfoScannerTvShows, ARefreshOfAnEpisodeKeepsTheHashOfItsShowsFol
   ASSERT_TRUE(refresh.Work(m_db));
 
   EXPECT_GT(m_db.GetEpisodeId(episode, 1, 1), 0);
-  std::string after;
-  EXPECT_TRUE(m_db.GetPathHash(show, after));
-  EXPECT_EQ(hash, after);
+  const std::optional<FolderRecord> again{Record(show)};
+  ASSERT_TRUE(again);
+  EXPECT_EQ(record->Format(), again->Format());
 }
 
 TEST_F(TestVideoInfoScannerTvShows, AnEpisodeWithAnNfoIsAddedWhenTheEpisodeGuideFails)
