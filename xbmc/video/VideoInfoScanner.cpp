@@ -38,6 +38,7 @@
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/AdvancedSettings.h"
+#include "settings/MediaSourceSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "tags/SetInfoTagLoaderFactory.h"
@@ -278,6 +279,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
          * occurs.
          */
         std::string directory = *m_pathsToScan.begin();
+        m_progress.Start(m_pathsToScan, directory);
         if (m_bStop)
         {
           bCancelled = true;
@@ -292,6 +294,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
           CLog::LogF(LOGWARNING, "directory '{}' does not exist - skipping scan{}.",
                      CURL::GetRedacted(directory), m_bClean ? " and clean" : "");
           m_pathsToScan.erase(directory);
+          m_progress.Finished();
 
           SkipRelatedDirectories(directory);
         }
@@ -314,6 +317,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
             const bool countMissing{CServiceBroker::GetLogging().IsLogLevelLogged(LOGDEBUG)};
             auto f{[this, &missing, countMissing](const std::string& dir)
                    {
+                     m_progress.Finished();
                      if (m_bClean)
                        m_pathsToClean.insert(m_database.GetPathId(dir));
 
@@ -325,6 +329,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
                    }};
 
             RemoveSubDirectories(m_pathsToScan, directory, f);
+            // The folders the bar counted and the scan passed over are finished only now
+            ReportProgress();
             if (missing)
               CLog::Log(LOGDEBUG, "VideoInfoScanner: Skipped {} missing sub directories of {}.",
                         missing, directory);
@@ -402,11 +408,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
       for (std::vector<std::string>::const_iterator it = rootDirs.begin(); it < rootDirs.end(); ++it)
       {
-        m_pathsToScan.insert(*it);
-        std::vector<std::pair<int, std::string>> subpaths;
-        m_database.GetSubPaths(*it, subpaths);
-        for (std::vector<std::pair<int, std::string>>::iterator it = subpaths.begin(); it < subpaths.end(); ++it)
-          m_pathsToScan.insert(it->second);
+        AddPathsToScan(*it);
       }
     }
     m_database.Close();
@@ -414,6 +416,27 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
     m_bRunning = true;
     Process();
+  }
+
+  void CVideoInfoScanner::AddPathsToScan(const std::string& folder)
+  {
+    // As the library stores it, with a slash at its end, which AddSlashAtEnd() doesn't add to a path
+    // naming only a server or an add-on
+    std::string stored{folder};
+    URIUtils::AddSlashAtEnd(stored);
+    if (const CURL url{stored}; !URIUtils::HasSlashAtEnd(stored) && url.GetFileName().empty())
+      stored = url.Get();
+
+    std::vector<std::pair<int, std::string>> subpaths;
+    m_database.GetSubPaths(stored, subpaths);
+    for (const auto& [_, path] : subpaths)
+      m_pathsToScan.insert(path);
+
+    // One the library doesn't know is scanned as it was asked for. Outside any source it has
+    // nothing to scan itself, so it is left out where folders below it are scanned.
+    if (!m_pathsToScan.contains(stored) &&
+        (subpaths.empty() || m_database.GetScraperForPath(folder)))
+      m_pathsToScan.insert(folder);
   }
 
   void CVideoInfoScanner::Stop()
@@ -436,7 +459,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
     const std::unique_ptr<DirectoryScan> scan{PlanDirectory(strDirectory, true)};
     if (!scan)
+    {
+      FolderFinished();
       return std::make_pair(ScanComplete::Completed, ContentFound::None);
+    }
 
     RetrieveDirectory(*scan);
     return FinishDirectory(*scan);
@@ -500,7 +526,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     {
       CLog::Log(LOGDEBUG, "VideoInfoScanner: Skipping extras dir '{}'",
                 CURL::GetRedacted(strDirectory));
-      RemoveSubDirectories(m_pathsToScan, strDirectory, {});
+      m_progress.Finished(RemoveSubDirectories(m_pathsToScan, strDirectory, {}));
       return nullptr;
     }
 
@@ -721,7 +747,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
         CLog::Log(LOGDEBUG, "VideoInfoScanner: Ignoring extras item '{}'",
                   CURL::GetRedacted(items[i]->GetPath()));
-        RemoveSubDirectories(m_pathsToScan, extrasFolder, {});
+        m_progress.Finished(RemoveSubDirectories(m_pathsToScan, extrasFolder, {}));
         items.Remove(i);
       }
     }
@@ -729,37 +755,6 @@ CVideoInfoScanner::~CVideoInfoScanner()
     // Video extras folders whose movie is found once this listing has been scanned. Stack() lists
     // an extras folder holding a disc structure as the disc's file, which is taken out here rather
     // than scraped as a movie.
-    std::vector<std::string>& extrasFolders{scan->extrasFolders};
-    // Whether extras folders of an unchanged listing were added again, which may have lost extras
-    bool& extrasAddedAgain{scan->extrasAddedAgain};
-    // As Process() does for the folders a scan leaves
-    const auto removeExtrasFolder{
-        [this](const std::string& folder)
-        {
-          RemoveSubDirectories(m_pathsToScan, folder,
-                               [this](const std::string& dir)
-                               {
-                                 if (m_bClean)
-                                   m_pathsToClean.insert(m_database.GetPathId(dir));
-                               });
-        }};
-    // An extras folder of a listing that has changed is looked at again, as its movie may be new.
-    // One of an unchanged listing is looked at only where something below it has changed. Its
-    // extras are added from every folder below it, whatever a scan for movies excludes.
-    const auto addExtrasFolder{
-        [this, bSkip, &extrasFolders, &extrasAddedAgain](const std::string& folder)
-        {
-          // One holding .nomedia adds nothing, as its record says where it hasn't changed
-          if (FolderHasNoMedia(folder, true))
-            return;
-          if (!bSkip)
-            extrasFolders.emplace_back(folder);
-          else if (FolderChanged(folder))
-          {
-            extrasFolders.emplace_back(folder);
-            extrasAddedAgain = true;
-          }
-        }};
     if (!m_ignoreVideoExtras && content == ContentType::MOVIES && settings.parent_name)
     {
       for (int i = items.Size() - 1; i >= 0; --i)
@@ -774,12 +769,13 @@ CVideoInfoScanner::~CVideoInfoScanner()
         if (IsContentRoot(extrasFolder))
           continue;
 
-        removeExtrasFolder(extrasFolder);
-        addExtrasFolder(extrasFolder);
+        RemoveExtrasFolder(extrasFolder);
+        QueueExtrasFolder(*scan, extrasFolder);
         items.Remove(i);
       }
     }
 
+    CountFoldersFound(*scan);
     return scan;
   }
 
@@ -797,6 +793,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
   {
     if (scan.skip && scan.newRecord)
       --m_summary.unchangedDirectories;
+    m_progress.NotFound(scan.found);
+    if (scan.leftOut)
+      m_progress.Found();
     for (const auto& [path, planned] : scan.plannedAhead)
     {
       if (!planned)
@@ -806,6 +805,57 @@ CVideoInfoScanner::~CVideoInfoScanner()
         m_pathsToScan.insert(path);
       TakeBackPlan(*planned);
     }
+  }
+
+  void CVideoInfoScanner::CountFoldersFound(DirectoryScan& scan)
+  {
+    if (scan.content != ContentType::TVSHOWS && scan.settings.recurse <= 0)
+      return;
+
+    size_t listed{0};
+    size_t counted{0};
+    for (const auto& item : scan.items)
+    {
+      const std::string& path{item->GetPath()};
+      if (!item->IsParentFolder())
+        ++listed;
+      if (!item->IsFolder() || item->IsParentFolder() || PLAYLIST::IsPlayList(*item) ||
+          path == scan.path)
+        continue;
+      // An extras folder is added with its movie, rather than scanned
+      if (scan.content == ContentType::MOVIES && scan.settings.parent_name &&
+          !m_ignoreVideoExtras && IsVideoExtrasFolder(*item))
+        continue;
+
+      ++counted;
+      if (!m_pathsToScan.contains(path))
+      {
+        m_progress.Found();
+        ++scan.found;
+      }
+      if (scan.content == ContentType::TVSHOWS)
+        m_progressShows.insert(path);
+    }
+
+    // A tv source's folders are shows, which it looks up itself
+    if (scan.content != ContentType::TVSHOWS && counted > 0 && counted == listed)
+    {
+      scan.leftOut = true;
+      m_progress.LeaveOut();
+    }
+  }
+
+  void CVideoInfoScanner::FolderFinished()
+  {
+    m_progress.Finished();
+    ReportProgress();
+  }
+
+  void CVideoInfoScanner::ReportProgress(float share /* = 0.f */)
+  {
+    const float percentage{m_progress.Percentage(share)};
+    if (m_handle)
+      m_handle->SetPercentage(percentage);
   }
 
   void CVideoInfoScanner::RetrieveDirectory(DirectoryScan& scan)
@@ -833,8 +883,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
       str = 20317;
     else if (scan.content == ContentType::MUSICVIDEOS)
       str = 20318;
-    m_handle->SetTitle(StringUtils::Format(
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(str), scan.info->Name()));
+    m_handle->SetTitle(
+        StringUtils::Format(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(str),
+                            scan.info->Name(), SourceName(scan.path)));
   }
 
   void CVideoInfoScanner::EndRetrieve(DirectoryScan& scan,
@@ -881,34 +932,6 @@ CVideoInfoScanner::~CVideoInfoScanner()
     bool& extrasAddedAgain{scan.extrasAddedAgain};
     const bool foundSomething{scan.foundSomething};
     bool& lookupFailed{scan.lookupFailed};
-    // As Process() does for the folders a scan leaves
-    const auto removeExtrasFolder{
-        [this](const std::string& folder)
-        {
-          RemoveSubDirectories(m_pathsToScan, folder,
-                               [this](const std::string& dir)
-                               {
-                                 if (m_bClean)
-                                   m_pathsToClean.insert(m_database.GetPathId(dir));
-                               });
-        }};
-    // An extras folder of a listing that has changed is looked at again, as its movie may be new.
-    // One of an unchanged listing is looked at only where something below it has changed. Its
-    // extras are added from every folder below it, whatever a scan for movies excludes.
-    const auto addExtrasFolder{
-        [this, bSkip, &extrasFolders, &extrasAddedAgain](const std::string& folder)
-        {
-          // One holding .nomedia adds nothing, as its record says where it hasn't changed
-          if (FolderHasNoMedia(folder, true))
-            return;
-          if (!bSkip)
-            extrasFolders.emplace_back(folder);
-          else if (FolderChanged(folder, {}))
-          {
-            extrasFolders.emplace_back(folder);
-            extrasAddedAgain = true;
-          }
-        }};
 
     if (m_handle)
       OnDirectoryScanned(strDirectory);
@@ -987,9 +1010,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
       if (addAsExtras)
       {
-        removeExtrasFolder(pItem->GetPath());
+        RemoveExtrasFolder(pItem->GetPath());
         // Added once the folders beside it (eg. Disc 1, Disc 2) are scanned, to the one movie there
-        addExtrasFolder(pItem->GetPath());
+        QueueExtrasFolder(scan, pItem->GetPath());
 
         // no further processing required
         continue;
@@ -1048,7 +1071,16 @@ CVideoInfoScanner::~CVideoInfoScanner()
           CLog::Log(LOGDEBUG, "VideoInfoScanner: Skipping dir '{}' due to no change (fasthash)",
                     CURL::GetRedacted(pItem->GetPath()));
           m_pathsToScan.erase(pItem->GetPath());
+          // Nor is a folder below it scanned, such as its extras, which the bar counted
+          m_progress.Finished(RemoveSubDirectories(m_pathsToScan, pItem->GetPath(),
+                                                   [this](const std::string& dir)
+                                                   {
+                                                     if (m_bClean)
+                                                       m_pathsToClean.insert(
+                                                           m_database.GetPathId(dir));
+                                                   }));
           ++m_summary.unchangedDirectories;
+          FolderFinished();
           continue;
         }
         if (alongside)
@@ -1069,6 +1101,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
           if (!subfolder)
           {
             ForgetListings(pItem->GetPath());
+            FolderFinished();
             continue;
           }
           if (CanScanAlongside(*subfolder))
@@ -1176,6 +1209,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
                    CURL::GetRedacted(strDirectory));
     }
 
+    if (!scan.leftOut)
+      FolderFinished();
     return std::make_pair(m_bStop ? ScanComplete::Stopped : ScanComplete::Completed,
                           foundSomething || foundSomethingInArchive ? ContentFound::NewContentFound
                                                                     : ContentFound::None);
@@ -1381,6 +1416,35 @@ CVideoInfoScanner::~CVideoInfoScanner()
     bool foundDirectly{false};
     ScraperForPath(folder, settings, foundDirectly);
     return foundDirectly;
+  }
+
+  void CVideoInfoScanner::RemoveExtrasFolder(const std::string& folder)
+  {
+    // As Process() does for the folders a scan leaves
+    RemoveSubDirectories(m_pathsToScan, folder,
+                         [this](const std::string& dir)
+                         {
+                           m_progress.Finished();
+                           if (m_bClean)
+                             m_pathsToClean.insert(m_database.GetPathId(dir));
+                         });
+  }
+
+  void CVideoInfoScanner::QueueExtrasFolder(DirectoryScan& scan, const std::string& folder)
+  {
+    // An extras folder of a listing that has changed is looked at again, as its movie may be new.
+    // One of an unchanged listing is looked at only where something below it has changed. Its
+    // extras are added from every folder below it, whatever a scan for movies excludes. One holding
+    // .nomedia adds nothing, as its record says where it hasn't changed.
+    if (FolderHasNoMedia(folder, true))
+      return;
+    if (!scan.skip)
+      scan.extrasFolders.emplace_back(folder);
+    else if (FolderChanged(folder))
+    {
+      scan.extrasFolders.emplace_back(folder);
+      scan.extrasAddedAgain = true;
+    }
   }
 
   const CVideoInfoScanner::FolderSettingsDigests& CVideoInfoScanner::FolderSettingsOf(
@@ -2058,10 +2122,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     }
 
     if (info2->Content() == ContentType::MOVIES || info2->Content() == ContentType::MUSICVIDEOS)
-    {
-      if (m_handle)
-        m_handle->SetPercentage(i * 100.f / items.Size());
-    }
+      ReportProgress(static_cast<float>(i) / static_cast<float>(items.Size()));
 
     // A movie already in the library had its discs read when added, or by a refresh
     bool knownMovie{false};
@@ -2075,8 +2136,23 @@ CVideoInfoScanner::~CVideoInfoScanner()
       type = ScanSummary::Type::MUSIC_VIDEO;
     InfoRet ret = InfoRet::CANCELLED;
     if (info2->Content() == ContentType::TVSHOWS)
+    {
       ret = RetrieveInfoForTvShow(pItem.get(), batch.bDirNames, info2, batch.useLocal, batch.pURL,
                                   batch.fetchEpisodes, batch.pDlgProgress);
+      if (m_progressShows.erase(pItem->GetPath()))
+      {
+        // A plugin's show, as plugin://plugin.video.x/?show=1, has no folders below it to pass over
+        if (URIUtils::HasSlashAtEnd(pItem->GetPath()))
+          m_progress.Finished(RemoveSubDirectories(m_pathsToScan, pItem->GetPath(),
+                                                   [this](const std::string& dir)
+                                                   {
+                                                     if (m_bClean)
+                                                       m_pathsToClean.insert(
+                                                           m_database.GetPathId(dir));
+                                                   }));
+        FolderFinished();
+      }
+    }
     else if (info2->Content() == ContentType::MOVIES)
     {
       knownMovie = m_database.GetMovieId(pItem->GetDynPath(), batch.folderMovies) > 0;
@@ -2159,6 +2235,14 @@ CVideoInfoScanner::~CVideoInfoScanner()
   void CVideoInfoScanner::EndLookups(ItemLookups& batch)
   {
     m_folderMovies = nullptr;
+
+    // A show left out, or not reached as the scan stopped, is finished too
+    for (const auto& item : *batch.items)
+    {
+      if (m_progressShows.erase(item->GetPath()))
+        FolderFinished();
+    }
+
     if (batch.content == ContentType::TVSHOWS && !batch.seenPaths.empty())
     {
       std::vector<std::pair<int, std::string>> libPaths;
@@ -4085,6 +4169,22 @@ CVideoInfoScanner::~CVideoInfoScanner()
     return {InfoType::NONE, nullptr};
   }
 
+  std::string CVideoInfoScanner::SourceName(const std::string& folder)
+  {
+    std::string name{CMediaSourceSettings::GetInstance().GetMatchingSourceName(
+        MEDIA::MediaSection::VIDEO, folder)};
+    if (!name.empty())
+      return name;
+
+    name = folder;
+    URIUtils::RemoveSlashAtEnd(name);
+    name = URIUtils::GetFileName(name);
+    // A whole server or add-on is named by its host
+    if (name.empty())
+      name = CURL{folder}.GetHostName();
+    return name.empty() ? CURL::GetRedacted(folder) : name;
+  }
+
   std::string CVideoInfoScanner::GetMovieSetInfoFolder(const std::string& setTitle)
   {
     if (setTitle.empty())
@@ -4218,8 +4318,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     const auto handBack{
         [&](size_t index)
         {
-          if (m_handle)
-            m_handle->SetPercentage(100.f * (index + 1) / lookups.size());
+          ReportProgress(static_cast<float>(index + 1) / static_cast<float>(lookups.size()));
 
           if ((pDlgProgress && pDlgProgress->IsCanceled()) || m_bStop)
           {
@@ -4821,7 +4920,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
     }
 
     if (auto count = RemoveSubDirectories(m_pathsToScan, directory, nullptr))
+    {
+      m_progress.Finished(count);
       CLog::LogF(LOGWARNING, "skipped {} sub directories.", count);
+    }
   }
 
   size_t CVideoInfoScanner::RemoveSubDirectories(std::set<std::string, std::less<>>& directories,
