@@ -74,6 +74,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -361,9 +362,20 @@ public:
     return CountPlanned(*scan);
   }
 
+  //! The progress shown once \p directory, which the scan was asked to scan, is listed and \p share
+  //! of the first folder it holds is done
+  float ProgressOnceListed(const std::string& directory, float share)
+  {
+    m_progress.Start({directory}, directory);
+    const std::unique_ptr<DirectoryScan> scan{PlanDirectory(directory)};
+    return m_progress.Percentage(share);
+  }
+
+  using CVideoInfoScanner::AddPathsToScan;
   using CVideoInfoScanner::FolderTime;
   using CVideoInfoScanner::ForgetListings;
   using CVideoInfoScanner::ListedTimeIsOwn;
+  using CVideoInfoScanner::m_pathsToScan;
   using CVideoInfoScanner::ReadModifiedTime;
   using CVideoInfoScanner::ScannedSubfolders;
   using CVideoInfoScanner::ScraperForPath;
@@ -373,16 +385,13 @@ public:
   void Scan(const std::string& directory, bool stoppedBeforeTheClean = false)
   {
     const CScriptRunner::CAbandonWhen abandonOnStop{m_bStop};
-    m_pathsToScan.insert(directory);
-    std::vector<std::pair<int, std::string>> subPaths;
-    m_database.GetSubPaths(directory, subPaths);
-    for (const auto& [_, path] : subPaths)
-      m_pathsToScan.insert(path);
+    AddPathsToScan(directory);
 
     while (!m_pathsToScan.empty())
     {
       // A copy, as DoScan() first removes the path from the set
       const std::string folder{*m_pathsToScan.begin()};
+      m_progress.Start(m_pathsToScan, folder);
       DoScan(folder);
       std::erase_if(m_pathsToScan,
                     [this, &folder](const std::string& path)
@@ -421,6 +430,7 @@ public:
   using CVideoInfoScanner::FolderSettings;
   using CVideoInfoScanner::FolderUnchanged;
   using CVideoInfoScanner::GetMovieIdentifier;
+  using CVideoInfoScanner::SourceName;
   using CVideoInfoScanner::StoreShowRecords;
   using EpisodeResult = CVideoInfoScanner::EpisodeResult;
   using ScanSummary = CVideoInfoScanner::ScanSummary;
@@ -428,6 +438,8 @@ public:
   const ScanSummary& Summary() const { return m_summary; }
 
   CVideoDatabase& Database() { return m_database; }
+
+  float Progress() { return m_progress.Percentage(); }
 };
 
 //! A scan whose listings a test steps in on
@@ -3329,6 +3341,30 @@ TEST_F(TestVideoInfoScanner, AnUpdateFindsEachFolderOfATreeUnchangedOnce)
   EXPECT_EQ(5u, summary.unchangedDirectories);
 }
 
+TEST_F(TestVideoInfoScanner, TheProgressOfAScanEndsAtItsEnd)
+{
+  for (const std::string name : {"Film1", "Film2", "Film3"})
+    FolderMovie(Folder(m_root, name), name + ".mkv");
+  FolderMovie(Folder(Folder(m_root, "Collection"), "Film4"), "Film4.mkv");
+
+  for (int scan = 0; scan < 2; ++scan)
+  {
+    TestScanner scanner{m_settings};
+    scanner.Scan(m_root);
+    EXPECT_FLOAT_EQ(100.f, scanner.Progress()) << scan;
+  }
+  EXPECT_EQ(4, CountMovies());
+}
+
+TEST_F(TestVideoInfoScanner, AFolderOfFoldersTakesNoShareOfTheProgress)
+{
+  const std::string collection{Folder(m_root, "Collection")};
+  File(collection, "Film1 (2001).mkv");
+  File(collection, "Film2 (2002).mkv");
+
+  EXPECT_FLOAT_EQ(50.f, TestScanner{m_settings}.ProgressOnceListed(m_root, 0.5f));
+}
+
 TEST_F(TestVideoInfoScanner, AFailedSearchDoesNotStopTheScan)
 {
   UseTestScraper();
@@ -4864,6 +4900,8 @@ TEST_F(TestVideoInfoScanner, FoldersPlannedBeforeTheirSourceIsGivenFolderNamesAr
   ASSERT_EQ(0, addedBefore);
   EXPECT_EQ(3, CountMovies());
   EXPECT_EQ(3, CountExtras());
+  // Planned twice, each was counted once
+  EXPECT_FLOAT_EQ(100.f, scanner.Progress());
 
   // What was planned with the old settings isn't recorded as scanned with the new
   Scan();
@@ -4906,6 +4944,7 @@ TEST_F(TestVideoInfoScanner, AFolderOfManyMoviesPlannedAheadIsScannedWithTheSett
   scanner.Scan(m_root);
 
   ASSERT_EQ(0, addedBefore);
+  EXPECT_FLOAT_EQ(100.f, scanner.Progress());
   EXPECT_EQ(9, CountMovies());
   EXPECT_EQ("0", m_db.GetSingleValue("SELECT COUNT(*) FROM movie WHERE c00='Trailer'"));
 }
@@ -4940,6 +4979,7 @@ TEST_F(TestVideoInfoScanner, FoldersPlannedBeforeTheirSourceIsLeftOutOfUpdatesAr
   scanner.Scan(m_root);
 
   ASSERT_EQ(0, addedBefore);
+  EXPECT_FLOAT_EQ(100.f, scanner.Progress());
   EXPECT_EQ(0, CountMovies());
   for (const std::string& folder : folders)
     EXPECT_FALSE(Record(folder)) << folder;
@@ -5039,6 +5079,52 @@ TEST_F(TestVideoInfoScanner, AFolderExcludedAsItIsPlannedIsScannedOnceLetBackIn)
 
   ASSERT_EQ(2u, letBackIn);
   EXPECT_EQ(6, CountMovies());
+  EXPECT_FLOAT_EQ(100.f, scanner.Progress());
+}
+
+// A folder the library knows is left alone as it is planned with the folder holding it. Planned again
+// with that one, whose source was given other settings, it isn't counted as found.
+TEST_F(TestVideoInfoScanner, AFolderLeftAloneIsCountedOnceWhereItsFolderIsPlannedAgain)
+{
+  SScanSettings settings;
+  const ADDON::ScraperPtr scraper{m_db.GetScraperForPath(m_root, settings)};
+  ASSERT_TRUE(scraper);
+  settings.parent_name = false;
+  m_db.SetScraperForPath(m_root, scraper, settings);
+  const std::string collection{Folder(m_root, "Collection")};
+  std::string lastExtras;
+  for (const std::string title : {"A Film", "B Film", "C Film"})
+  {
+    const std::string folder{Folder(collection, title + " (2010)")};
+    Nfo(folder, title + ".nfo", title);
+    File(folder, title + ".mkv");
+    // Its turn comes once the first is added
+    if (title == "B Film")
+    {
+      SScanSettings exclude;
+      exclude.exclude = true;
+      m_db.SetScraperForPath(folder, nullptr, exclude);
+    }
+    lastExtras = Folder(folder, "Extras");
+  }
+
+  HookedScanner scanner{m_settings};
+  bool done{false};
+  scanner.beforeListing = [&](const std::string& path)
+  {
+    if (!done && path == lastExtras)
+    {
+      settings.parent_name = true;
+      m_db.SetScraperForPath(m_root, scraper, settings);
+      done = true;
+    }
+    return true;
+  };
+  scanner.Scan(m_root);
+
+  ASSERT_TRUE(done);
+  EXPECT_EQ(2, CountMovies());
+  EXPECT_FLOAT_EQ(100.f, scanner.Progress());
 }
 
 // Shows planned for movies are left to the scan of the tv shows their source is given before their turn
@@ -5070,6 +5156,7 @@ TEST_F(TestVideoInfoScanner, ShowsPlannedForMoviesAreLeftAloneOnceTheirSourceIsG
   ASSERT_TRUE(done);
   EXPECT_EQ("0", m_db.GetSingleValue("SELECT COUNT(*) FROM tvshow"));
   EXPECT_FALSE(Record(last));
+  EXPECT_FLOAT_EQ(100.f, scanner.Progress());
 }
 
 // A season holding a folder for each of more episodes than are planned with it was scanned for movies as
@@ -5111,6 +5198,7 @@ TEST_F(TestVideoInfoScanner, AnEpisodesFolderIsNotAShowOnceItsSourceIsGivenTvSho
   EXPECT_EQ("0", m_db.GetSingleValue("SELECT COUNT(*) FROM tvshow"));
   EXPECT_FALSE(Record(season));
   EXPECT_FALSE(Record(next));
+  EXPECT_FLOAT_EQ(100.f, scanner.Progress());
 }
 
 // The nfo gives the set no overview, so its movie's path is asked for a scraper to look it up with
@@ -5521,6 +5609,73 @@ TEST_F(TestVideoInfoScanner, ARefreshOfAMovieWithAnExportedNfoAddsItsExtras)
   EXPECT_TRUE(IsExtraOf(trailer, idRefreshed));
 }
 
+// Not once as asked for and once as stored, each of which would have a bar of its own
+TEST_F(TestVideoInfoScanner, ASourceAskedForWithoutItsSlashIsScannedOnce)
+{
+  using PathSet = std::set<std::string, std::less<>>;
+  std::string source{m_root};
+  URIUtils::RemoveSlashAtEnd(source);
+  TestScanner scanner{m_settings};
+  scanner.AddPathsToScan(source);
+  EXPECT_EQ((PathSet{m_root}), scanner.m_pathsToScan);
+
+  // One the library doesn't know is scanned as it was asked for
+  scanner.m_pathsToScan.clear();
+  scanner.AddPathsToScan("/elsewhere/films");
+  EXPECT_EQ((PathSet{"/elsewhere/films"}), scanner.m_pathsToScan);
+
+  // A folder holding the source has nothing to scan itself
+  std::string above{URIUtils::GetParentPath(m_root)};
+  URIUtils::RemoveSlashAtEnd(above);
+  scanner.m_pathsToScan.clear();
+  scanner.AddPathsToScan(above);
+  EXPECT_EQ((PathSet{m_root}), scanner.m_pathsToScan);
+}
+
+// Nor one that is a whole server or add-on, whose path has no file name to add a slash to
+TEST_F(TestVideoInfoScanner, AServerAskedForWithoutItsSlashIsScannedOnce)
+{
+  using PathSet = std::set<std::string, std::less<>>;
+  for (const std::string path : {"smb://NAS/", "smb://NAS2/Films/", "plugin://plugin.video.x/"})
+    ASSERT_GT(m_db.AddPath(path), 0);
+  TestScanner scanner{m_settings};
+  for (const std::string path : {"smb://NAS", "smb://NAS/"})
+  {
+    scanner.m_pathsToScan.clear();
+    scanner.AddPathsToScan(path);
+    EXPECT_EQ((PathSet{"smb://NAS/"}), scanner.m_pathsToScan) << path;
+  }
+  scanner.m_pathsToScan.clear();
+  scanner.AddPathsToScan("plugin://plugin.video.x");
+  EXPECT_EQ((PathSet{"plugin://plugin.video.x/"}), scanner.m_pathsToScan);
+}
+
+TEST_F(TestVideoInfoScanner, AFolderIsNamedAfterTheSourceHoldingIt)
+{
+  std::vector<CMediaSource>& sources{
+      CMediaSourceSettings::GetInstance().GetSources(KODI::MEDIA::MediaSection::VIDEO)};
+  const auto source{std::ranges::find(sources, m_root, &CMediaSource::strPath)};
+  ASSERT_NE(sources.end(), source);
+  source->strName = "Test Films";
+
+  EXPECT_EQ("Test Films", TestScanner::SourceName(m_root));
+  EXPECT_EQ("Test Films", TestScanner::SourceName(URIUtils::AddFileToFolder(m_root, "Film/")));
+  // A folder of no source is named after itself
+  EXPECT_EQ("Elsewhere", TestScanner::SourceName("smb://host/Elsewhere/"));
+  EXPECT_EQ("My Movies", TestScanner::SourceName("davs://nas/My%20Movies/"));
+  // as is a folder of the skin, matched as a second source the test doesn't have
+  EXPECT_EQ("Skin Folder", TestScanner::SourceName("special://skin/Skin Folder/"));
+  // A whole server or add-on is named by its host
+  EXPECT_EQ("NAS", TestScanner::SourceName("smb://user:pass@NAS/"));
+  EXPECT_EQ("plugin.video.x", TestScanner::SourceName("plugin://plugin.video.x/"));
+  // An archive, whose host is the path of its file, by that file
+  const auto archive{[](const std::string& path)
+                     { return URIUtils::CreateArchivePath("zip", CURL{path}).Get(); }};
+  EXPECT_EQ("film.zip", TestScanner::SourceName(archive("smb://user:pass@NAS/Movies/film.zip")));
+  EXPECT_EQ("My film.zip",
+            TestScanner::SourceName(archive("davs://user:pass@nas/Movies/My%20film.zip")));
+}
+
 #ifdef TARGET_WINDOWS
 // A file that stops being hidden, its size and time unchanged, changes the listing of its folder,
 // which an update without the fast hash then looks at again
@@ -5904,6 +6059,7 @@ TEST_F(TestVideoInfoScannerTvShows, ASeasonListedForMoviesIsNotAShowOnceItsSourc
   EXPECT_EQ("0", m_db.GetSingleValue("SELECT COUNT(*) FROM tvshow WHERE c00 LIKE '%Season%'"));
   EXPECT_FALSE(Record(show));
   EXPECT_FALSE(Record(m_root));
+  EXPECT_FLOAT_EQ(100.f, scanner.Progress());
 
   Scan();
   EXPECT_EQ("2", m_db.GetSingleValue("SELECT COUNT(*) FROM tvshow"));
