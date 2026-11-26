@@ -61,6 +61,7 @@ namespace KODI::VIDEO
 {
   class IVideoInfoScannerObserver;
   struct SScanSettings;
+  struct StreamsToRead;
 }
 
 /*!
@@ -721,6 +722,21 @@ public:
   bool GetStreamDetails(CFileItem& item);
   bool GetStreamDetails(CVideoInfoTag& tag);
   bool GetStreamDetails(const std::string& filenameAndPath, CStreamDetails& details);
+  /*!
+   \brief The files of the library's videos that have no stream details: those of its movies, their
+   versions and extras, episodes and music videos, by path, each once. A file of several episodes
+   gives the season and episode of its last.
+   \param files [out] the files, their sources left empty
+   \return false on a database error
+   */
+  bool GetFilesWithoutStreamDetails(std::vector<KODI::VIDEO::StreamsToRead>& files);
+  /*!
+   \brief Write a file's stream details where it still has none, in a transaction of its own. Its
+   details are looked for under the lock the write holds to its end, so none another connection
+   writes meanwhile, as a refresh from an nfo giving them does, is replaced.
+   \return whether they were written: false where the file has details already, or on an error
+   */
+  bool SetStreamDetailsForFileIdWithoutAny(const CStreamDetails& details, int idFile);
   /*! \brief Get requested details for a whole list at once, as the per-item loaders fill them. */
   void GetDetailsForList(const std::vector<CVideoInfoTag*>& tags,
                          KODI::MEDIA::TYPE media_type,
