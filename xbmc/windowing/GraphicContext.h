@@ -15,6 +15,7 @@
 #include "utils/Geometry.h" // for CRect/CPoint
 #include "utils/TransformMatrix.h" // for the members m_guiTransform etc.
 
+#include <optional>
 #include <stack>
 #include <string>
 #include <vector>
@@ -88,10 +89,22 @@ public:
   bool IsFullScreenRoot() const;
   void ToggleFullScreen();
   /*!
-   * \brief Enter or leave full screen video, switching the video resolution if needed
+   * \brief Set whether video is shown full screen, changing the display mode as the video
+   * setting says. Leaving full screen follows the setting it was entered with.
    * \param abortEvent see SetVideoResolution()
    */
   void SetFullScreenVideo(bool bOnOff, CEvent* abortEvent = nullptr);
+  /*!
+   * \brief As SetFullScreenVideo(bool), changing the display mode as adjustRefreshRate says
+   * \param abortEvent see SetVideoResolution()
+   */
+  void SetFullScreenVideo(bool bOnOff,
+                          AdjustRefreshRate adjustRefreshRate,
+                          CEvent* abortEvent = nullptr);
+  /*!
+   * \brief Set whether video is rendered full screen, without changing the display mode
+   */
+  void SetFullScreenVideoRendering(bool bOnOff);
   bool IsFullScreenVideo() const;
   bool IsValidResolution(RESOLUTION res);
   /*!
@@ -347,6 +360,7 @@ protected:
 
   bool m_bFullScreenRoot = true;
   bool m_bFullScreenVideo = false;
+  std::optional<AdjustRefreshRate> m_fullScreenVideoAdjustRefreshRate;
   bool m_bCalibrating = false;
   RESOLUTION m_Resolution = RES_INVALID;
   float m_fFPSOverride = 0.0f;
