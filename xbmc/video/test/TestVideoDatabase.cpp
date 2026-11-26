@@ -1400,6 +1400,19 @@ TEST_F(TestVideoDatabase, APathBelowAFolderWhoseScraperIsNotInstalledHasNoScrape
   EXPECT_TRUE(m_db.GetScraperForPath("/movies/Other/Film/"));
 }
 
+// A path's row that couldn't be read is an error, not a path without a row, which
+// GetScraperForPath() would look past to the scraper of a folder above an excluded one
+TEST_F(TestVideoDatabase, APathsRowThatCouldntBeReadIsAnError)
+{
+  ASSERT_GE(m_db.AddPath("/movies/"), 0);
+  ASSERT_TRUE(m_db.GetPathScanRow("/movies/"));
+  ASSERT_TRUE(m_db.ExecuteQuery("ALTER TABLE path RENAME TO path_away"));
+
+  EXPECT_ANY_THROW(m_db.GetPathScanRow("/movies/"));
+
+  ASSERT_TRUE(m_db.ExecuteQuery("ALTER TABLE path_away RENAME TO path"));
+}
+
 TEST_F(TestVideoDatabase, RemoveContentForPathRemovesDiscRips)
 {
   ASSERT_GT(m_db.AddPath("/movies/"), 0);
@@ -1504,9 +1517,8 @@ protected:
 
   std::string PathHash(const std::string& path)
   {
-    std::string hash;
-    m_db.GetPathHash(path, hash);
-    return hash;
+    return m_db.GetSingleValue(
+        m_db.PrepareSQL("SELECT strHash FROM path WHERE strPath='%s'", path.c_str()));
   }
 
   void Clean() { m_db.CleanDatabase(nullptr, {}, false); }
@@ -2657,9 +2669,8 @@ TEST_F(TestVideoDatabase, DeleteVideoAssetCanKeepTheHashOfItsFolder)
 
   ASSERT_TRUE(m_db.UnlinkVideoAsset(idFile, DeleteMovieHashAction::HASH_PRESERVE));
 
-  std::string hash;
-  ASSERT_TRUE(m_db.GetPathHash(folder, hash));
-  EXPECT_EQ("hash", hash);
+  EXPECT_EQ("hash", m_db.GetSingleValue(m_db.PrepareSQL(
+                        "SELECT strHash FROM path WHERE strPath='%s'", folder.c_str())));
 }
 
 // An actor, genre, studio, country or tag is the one of that name, whatever its case, and _ and %
