@@ -374,6 +374,28 @@ TEST_F(TestDirectorySnapshot, ADiscsFileIsFoundBesideAFolderOfItsNameInAnotherCa
 }
 #endif
 
+TEST(TestVideoInfoScannerWalk, ProgressRunsOnceOverASource)
+{
+  CScanProgress progress;
+  progress.Start({"smb://host/Movies/"}, "smb://host/Movies/");
+  progress.Found(3);
+  EXPECT_FLOAT_EQ(0.f, progress.Percentage());
+
+  progress.Finished();
+  EXPECT_FLOAT_EQ(25.f, progress.Percentage());
+
+  // Folders found make the whole larger, which holds the bar where it is
+  progress.Found(4);
+  EXPECT_FLOAT_EQ(25.f, progress.Percentage());
+
+  progress.Finished(3);
+  EXPECT_FLOAT_EQ(50.f, progress.Percentage());
+  EXPECT_FLOAT_EQ(56.25f, progress.Percentage(0.5f));
+
+  progress.Finished(4);
+  EXPECT_FLOAT_EQ(100.f, progress.Percentage());
+}
+
 // A file listed without its stat has the time the listing reports, but not a folder, whose time
 // decides whether it is listed again
 TEST_F(TestDirectorySnapshot, AFileListedWithoutItsStatHasTheTimeTheListingReports)
@@ -397,4 +419,47 @@ TEST_F(TestDirectorySnapshot, AFileListedWithoutItsStatHasTheTimeTheListingRepor
   EXPECT_EQ(items[0]->GetDateTime().GetAsSecondsSinceEpoch(), film->mtime);
   EXPECT_EQ(100, stat->mtime);
   EXPECT_FALSE(folder->mtime);
+}
+
+TEST(TestVideoInfoScannerWalk, EachSourceHasABarOfItsOwn)
+{
+  CScanProgress progress;
+  progress.Start({"smb://host/Films/", "smb://host/Movies/"}, "smb://host/Films/");
+  progress.Found(99);
+  progress.Finished(100);
+  EXPECT_FLOAT_EQ(100.f, progress.Percentage());
+
+  // The next source starts again, its folders found as it is listed
+  progress.Start({"smb://host/Movies/"}, "smb://host/Movies/");
+  EXPECT_FLOAT_EQ(0.f, progress.Percentage());
+  progress.Found(9);
+  progress.Finished(5);
+  EXPECT_FLOAT_EQ(50.f, progress.Percentage());
+  progress.Finished(5);
+  EXPECT_FLOAT_EQ(100.f, progress.Percentage());
+}
+
+TEST(TestVideoInfoScannerWalk, TheFoldersBelowASourceTheScanWasAskedToScanAreKnown)
+{
+  CScanProgress progress;
+  // A source of the library, rescanned with the folders of it the library holds
+  progress.Start({"smb://host/Movies/", "smb://host/Movies/A/", "smb://host/Movies/B/",
+                  "smb://host/Movies/B/Disc 1/", "smb://host/TV/"},
+                 "smb://host/Movies/");
+  progress.Finished(2);
+  EXPECT_FLOAT_EQ(50.f, progress.Percentage());
+  progress.Finished(2);
+  EXPECT_FLOAT_EQ(100.f, progress.Percentage());
+}
+
+TEST(TestVideoInfoScannerWalk, AFolderLeftOutTakesNoShareOfTheBar)
+{
+  CScanProgress progress;
+  progress.Start({"smb://host/Collections/"}, "smb://host/Collections/");
+  progress.Found();
+  progress.LeaveOut();
+  EXPECT_FLOAT_EQ(50.f, progress.Percentage(0.5f));
+
+  progress.Finished();
+  EXPECT_FLOAT_EQ(100.f, progress.Percentage());
 }
