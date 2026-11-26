@@ -1428,26 +1428,29 @@ void CPeripheralCecAdapter::SetConfigurationFromLibCEC(const CEC::libcec_configu
   SetSettingVisible("connected_device", !bPAAutoDetected);
   SetSettingVisible("cec_hdmi_port", !bPAAutoDetected);
 
-  // set the connected device
+  // set the connected device. libCEC reports CECDEVICE_UNKNOWN when it is using a physical
+  // address instead of a base device and port, which this setting cannot express, so keep the
+  // configured value rather than reporting it as a TV
   m_configuration.baseDevice = config.baseDevice;
-  bChanged |= SetSetting(
-      "connected_device",
-      config.baseDevice == CECDEVICE_AUDIOSYSTEM ? LOCALISED_ID_AVR : LOCALISED_ID_TV, false);
+  if (config.baseDevice == CECDEVICE_TV || config.baseDevice == CECDEVICE_AUDIOSYSTEM)
+    bChanged |= SetSetting(
+        "connected_device",
+        config.baseDevice == CECDEVICE_AUDIOSYSTEM ? LOCALISED_ID_AVR : LOCALISED_ID_TV, false);
 
-  // set the HDMI port number
+  // set the HDMI port number, when libCEC reports one this setting can hold
   m_configuration.iHDMIPort = config.iHDMIPort;
-  bChanged |= SetSetting("cec_hdmi_port", config.iHDMIPort, false);
+  if (config.iHDMIPort >= CEC_MIN_HDMI_PORTNUMBER && config.iHDMIPort <= CEC_MAX_HDMI_PORTNUMBER)
+    bChanged |= SetSetting("cec_hdmi_port", config.iHDMIPort, false);
 
   // set the physical address, when baseDevice or iHDMIPort are not set
-  std::string strPhysicalAddress("0");
   if (!bPAAutoDetected && (m_configuration.baseDevice == CECDEVICE_UNKNOWN ||
                            m_configuration.iHDMIPort < CEC_MIN_HDMI_PORTNUMBER ||
                            m_configuration.iHDMIPort > CEC_MAX_HDMI_PORTNUMBER))
   {
     m_configuration.iPhysicalAddress = config.iPhysicalAddress;
-    strPhysicalAddress = StringUtils::Format("{:x}", config.iPhysicalAddress);
+    bChanged |= SetSetting("physical_address",
+                           StringUtils::Format("{:x}", config.iPhysicalAddress), false);
   }
-  bChanged |= SetSetting("physical_address", strPhysicalAddress, false);
 
   // set the devices to wake when starting
   m_configuration.wakeDevices = config.wakeDevices;
