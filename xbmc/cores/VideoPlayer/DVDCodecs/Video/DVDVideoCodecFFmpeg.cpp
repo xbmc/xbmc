@@ -449,6 +449,13 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
     m_pCodecContext->skip_loop_filter = static_cast<AVDiscard>(iSkipLoopFilter);
   }
 
+  m_keyframesOnly = (hints.codecOptions & CODEC_KEYFRAMES_ONLY) != 0;
+  if (m_keyframesOnly)
+  {
+    m_pCodecContext->skip_frame = AVDISCARD_NONKEY;
+    m_pCodecContext->skip_loop_filter = AVDISCARD_ALL;
+  }
+
   // set any special options
   for(std::vector<CDVDCodecOption>::iterator it = options.m_keys.begin(); it != options.m_keys.end(); ++it)
   {
@@ -1560,9 +1567,9 @@ void CDVDVideoCodecFFmpeg::SetCodecControl(int flags)
     }
     else
     {
-      m_pCodecContext->skip_frame = AVDISCARD_DEFAULT;
+      m_pCodecContext->skip_frame = m_keyframesOnly ? AVDISCARD_NONKEY : AVDISCARD_DEFAULT;
       m_pCodecContext->skip_idct = AVDISCARD_DEFAULT;
-      m_pCodecContext->skip_loop_filter = AVDISCARD_DEFAULT;
+      m_pCodecContext->skip_loop_filter = m_keyframesOnly ? AVDISCARD_ALL : AVDISCARD_DEFAULT;
     }
   }
 

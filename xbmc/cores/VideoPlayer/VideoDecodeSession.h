@@ -10,11 +10,13 @@
 
 #include "DVDStreamInfo.h"
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 
 class CDVDDemux;
+struct DemuxPacket;
 class CDVDInputStream;
 class CDVDVideoCodec;
 class CFileItem;
@@ -39,6 +41,16 @@ std::optional<VideoDecodeSession> OpenVideoDecodeSession(const CFileItem& fileIt
                                                          int codecOptions,
                                                          const std::string& redactPath);
 
+//! \brief Seek to a position in milliseconds and hand \p take the video stream's packets from the
+//! first keyframe there, until it returns false or the packets read reach a limit.
+//! \return false if the seek failed
+bool SeekAndReadVideoPackets(CDVDDemux& demuxer,
+                             int videoStream,
+                             int64_t seekToMs,
+                             const std::string& redactPath,
+                             int& packetsTried,
+                             const std::function<bool(const DemuxPacket&)>& take);
+
 //! \brief Seek to a position in milliseconds and decode the first usable picture there.
 bool SeekAndDecodePictureAt(CDVDDemux& demuxer,
                             CDVDVideoCodec& codec,
@@ -47,3 +59,24 @@ bool SeekAndDecodePictureAt(CDVDDemux& demuxer,
                             const std::string& redactPath,
                             VideoPicture& picture,
                             int& packetsTried);
+
+//! Opens a codec for a video stream with the CODEC_* options given, or gives nullptr.
+using VideoCodecOpener = std::function<std::unique_ptr<CDVDVideoCodec>(int codecOptions)>;
+
+//! \brief Seek to a position in milliseconds and decode the first keyframe there, alone.
+//!
+//! The codec is opened with CODEC_KEYFRAMES_ONLY. It holds the keyframe back for the pictures it
+//! would be reordered with, which it now skips, so it is drained once it has the keyframe. A demuxer
+//! that doesn't report keyframes is read until a picture comes out. When that gives no picture, as
+//! the decoder skipped the packet as not a keyframe of its own (H.264 without an IDR picture or a
+//! recovery point) or doesn't show the keyframe (AV1), a codec opened without CODEC_KEYFRAMES_ONLY
+//! decodes the first usable picture there, as SeekAndDecodePictureAt() does.
+//! \param[out] codec the codec that decoded the picture, which must outlive it
+bool SeekAndDecodeKeyframeAt(CDVDDemux& demuxer,
+                             const VideoCodecOpener& openCodec,
+                             int videoStream,
+                             int64_t seekToMs,
+                             const std::string& redactPath,
+                             std::unique_ptr<CDVDVideoCodec>& codec,
+                             VideoPicture& picture,
+                             int& packetsTried);

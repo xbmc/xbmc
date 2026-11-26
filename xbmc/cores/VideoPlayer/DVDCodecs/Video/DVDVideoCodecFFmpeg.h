@@ -92,6 +92,7 @@ protected:
   int m_iLastKeyframe = 0;
   double m_dts = DVD_NOPTS_VALUE;
   bool m_started = false;
+  bool m_keyframesOnly = false;
   bool m_startedInput = false;
   std::vector<AVPixelFormat> m_formats;
   double m_decoderPts = DVD_NOPTS_VALUE;

@@ -22,6 +22,9 @@ extern "C"
 //! \brief Export film grain parameters as side data instead of applying them.
 #define CODEC_EXPORT_FILM_GRAIN 0x04
 
+//! \brief Decode keyframes only, without the loop filter: for a picture's metadata.
+#define CODEC_KEYFRAMES_ONLY 0x08
+
 class CDemuxStream;
 struct DemuxCryptoSession;
 
