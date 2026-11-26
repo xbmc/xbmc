@@ -176,3 +176,14 @@ TEST_F(TestAdvancedSettingsNetwork, LoadingAgainWithoutItResetsSmbMaxConnections
 
   EXPECT_EQ(4u, m_settings.m_smbMaxConnections);
 }
+
+// A profile's advancedsettings.xml that doesn't set them leaves them off, whatever the last set
+TEST(TestAdvancedSettings, LoadingAgainResetsWhatAScanLeavesUntilItIsDone)
+{
+  CAdvancedSettings settings;
+  settings.m_bVideoLibraryExtractFramesAfterScrape = true;
+
+  ASSERT_TRUE(settings.Load(*CServiceBroker::GetSettingsComponent()->GetProfileManager()));
+
+  EXPECT_FALSE(settings.m_bVideoLibraryExtractFramesAfterScrape);
+}
