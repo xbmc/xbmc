@@ -64,6 +64,22 @@ std::optional<NETWORK::MacAddress> CKernelNetworkNetlink::LookupNeighbour(
   return {};
 }
 
+CFileHandle CKernelNetworkNetlink::OpenWatchSocket() const
+{
+  CFileHandle fd(socket(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE));
+  if (!fd)
+    return fd;
+
+  sockaddr_nl address{};
+  address.nl_family = AF_NETLINK;
+  address.nl_groups =
+      RTMGRP_LINK | RTMGRP_IPV4_IFADDR | RTMGRP_IPV4_ROUTE | RTMGRP_IPV6_IFADDR | RTMGRP_IPV6_ROUTE;
+  if (bind(fd, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0)
+    return CFileHandle();
+
+  return fd;
+}
+
 std::optional<NETWORK::MacAddress> CKernelNetworkNetlink::ReadMacAddress(
     const sockaddr* address) const
 {
@@ -80,14 +96,14 @@ std::optional<NETWORK::MacAddress> CKernelNetworkNetlink::ReadMacAddress(
   return mac;
 }
 
-std::vector<std::pair<unsigned int, NETWORK::CIpAddress>> CKernelNetworkNetlink::
+std::optional<std::vector<std::pair<unsigned int, NETWORK::CIpAddress>>> CKernelNetworkNetlink::
     GetDefaultGateways() const
 {
   std::vector<std::pair<unsigned int, NETWORK::CIpAddress>> gateways;
 
   CFileHandle fd(socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE));
   if (!fd)
-    return gateways;
+    return {};
 
   struct
   {
@@ -99,20 +115,22 @@ std::vector<std::pair<unsigned int, NETWORK::CIpAddress>> CKernelNetworkNetlink:
   request.header.nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP;
   request.message.rtm_family = AF_UNSPEC;
   if (send(fd, &request, sizeof(request), 0) < 0)
-    return gateways;
+    return {};
 
   alignas(nlmsghdr) std::array<char, 32768> buffer;
   while (true)
   {
     ssize_t size = recv(fd, buffer.data(), buffer.size(), 0);
     if (size <= 0)
-      return gateways;
+      return {};
 
     for (auto* header = reinterpret_cast<nlmsghdr*>(buffer.data()); NLMSG_OK(header, size);
          header = NLMSG_NEXT(header, size))
     {
-      if (header->nlmsg_type == NLMSG_DONE || header->nlmsg_type == NLMSG_ERROR)
+      if (header->nlmsg_type == NLMSG_DONE)
         return gateways;
+      if (header->nlmsg_type == NLMSG_ERROR)
+        return {};
       if (header->nlmsg_type != RTM_NEWROUTE)
         continue;
 

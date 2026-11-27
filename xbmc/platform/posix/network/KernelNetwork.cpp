@@ -19,16 +19,38 @@
 #include <string>
 #include <string_view>
 
+#include <fcntl.h>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
+#include <unistd.h>
 
 using namespace KODI;
 using namespace KODI::PLATFORM::POSIX;
 
-std::optional<std::vector<NETWORK::InterfaceInfo>> CKernelNetwork::QueryInterfaces() const
+namespace
 {
+bool SetNonBlockingAndCloseOnExec(int fd)
+{
+  const int flags = fcntl(fd, F_GETFL);
+  return flags != -1 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 &&
+         fcntl(fd, F_SETFD, FD_CLOEXEC) == 0;
+}
+} // namespace
+
+CKernelNetwork::~CKernelNetwork()
+{
+  StopWatching();
+}
+
+std::optional<std::vector<NETWORK::InterfaceInfo>> CKernelNetwork::QueryInterfaces(
+    bool* complete) const
+{
+  if (complete)
+    *complete = false;
+
   ifaddrs* list;
   if (getifaddrs(&list) < 0)
   {
@@ -62,7 +84,13 @@ std::optional<std::vector<NETWORK::InterfaceInfo>> CKernelNetwork::QueryInterfac
   }
   freeifaddrs(list);
 
-  for (const auto& [index, gateway] : GetDefaultGateways())
+  const auto gateways = GetDefaultGateways();
+  if (!gateways)
+    return interfaces;
+  if (complete)
+    *complete = true;
+
+  for (const auto& [index, gateway] : *gateways)
   {
     std::array<char, IF_NAMESIZE> name{};
     if (!if_indextoname(index, name.data()))
@@ -74,6 +102,81 @@ std::optional<std::vector<NETWORK::InterfaceInfo>> CKernelNetwork::QueryInterfac
   }
 
   return interfaces;
+}
+
+bool CKernelNetwork::StartWatching(std::function<void()> onChange)
+{
+  m_onChange = std::move(onChange);
+  m_watchSocket = OpenWatchSocket();
+
+  int stop[2];
+  if (pipe(stop) == 0)
+  {
+    m_stopReader.attach(stop[0]);
+    m_stopWriter.attach(stop[1]);
+  }
+
+  if (!m_watchSocket || !m_stopReader || !SetNonBlockingAndCloseOnExec(m_watchSocket) ||
+      !SetNonBlockingAndCloseOnExec(m_stopReader) || !SetNonBlockingAndCloseOnExec(m_stopWriter))
+  {
+    CLog::LogF(LOGWARNING, "Unable to watch for interface changes: {}", strerror(errno));
+    return false;
+  }
+
+  m_watching = true;
+  m_watcher = std::thread([this] { Watch(); });
+  return true;
+}
+
+void CKernelNetwork::StopWatching()
+{
+  if (!m_watcher.joinable())
+    return;
+
+  const char stop = 0;
+  if (write(m_stopWriter, &stop, sizeof(stop)) != sizeof(stop))
+    CLog::LogF(LOGERROR, "Unable to stop watching for interface changes: {}", strerror(errno));
+  m_watcher.join();
+  m_watching = false;
+}
+
+void CKernelNetwork::Watch()
+{
+  std::array<pollfd, 2> fds{};
+  fds[0] = {m_watchSocket, POLLIN, 0};
+  fds[1] = {m_stopReader, POLLIN, 0};
+  std::array<char, 8192> buffer;
+
+  while (true)
+  {
+    if (poll(fds.data(), fds.size(), -1) < 0)
+    {
+      if (errno == EINTR)
+        continue;
+
+      CLog::LogF(LOGERROR, "Stopped watching for interface changes: {}", strerror(errno));
+      m_watching = false;
+      return;
+    }
+
+    if (fds[1].revents != 0)
+      return;
+
+    if (fds[0].revents == 0)
+      continue;
+
+    // Read every queued notification first, so that a burst of them causes a single requery.
+    // Linux and FreeBSD report dropped notifications with ENOBUFS, so requery then too.
+    bool changed = false;
+    ssize_t size;
+    while ((size = recv(m_watchSocket, buffer.data(), buffer.size(), 0)) > 0)
+      changed = changed || IsChange(std::span(buffer.data(), static_cast<size_t>(size)));
+    if (size < 0 && errno == ENOBUFS)
+      changed = true;
+
+    if (changed)
+      m_onChange();
+  }
 }
 
 std::optional<NETWORK::CIpAddress> CKernelNetwork::ReadAddress(const sockaddr* address) const
