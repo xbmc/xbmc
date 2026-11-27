@@ -391,7 +391,7 @@ public:
    */
   Step PlayOffset(KODI::PLAYLIST::Type type, int offset);
 
-  //! The application opened a file the playlists did not choose, so nothing is handed on.
+  //! Forget the entry handed to the player; a newly opened file replaces it.
   void ClearQueued();
 
   /*!

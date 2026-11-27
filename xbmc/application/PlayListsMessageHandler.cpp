@@ -11,7 +11,6 @@
 #include "FileItem.h"
 #include "FileItemList.h"
 #include "GUIPassword.h"
-#include "PartyMode.h"
 #include "ServiceBroker.h"
 #include "application/Application.h"
 #include "application/ApplicationComponents.h"
@@ -142,18 +141,6 @@ void CPlayListsMessageHandler::OnApplicationMessage(ThreadMessage* pMsg)
       }
       break;
     }
-
-    case TMSG_PLAYLISTPLAYER_PARTYMODE:
-      PARTYMODE::Stop();
-      if (pMsg->param1 == 0)
-        break;
-      if (const std::optional<Type> type = TypeFromInt(pMsg->param2); type)
-        PARTYMODE::Start(*type);
-      else if (!pMsg->strParam.empty())
-        PARTYMODE::Start(pMsg->strParam);
-      else
-        PARTYMODE::Start(PLAYLIST::Audio);
-      break;
 
     default:
       break;

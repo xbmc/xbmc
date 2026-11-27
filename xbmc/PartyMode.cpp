@@ -46,7 +46,7 @@ namespace
 using PARTYMODE::Library;
 using PARTYMODE::Match;
 
-//! The library party mode plays a source of a smart playlist type from, if it plays it
+//! The library a smart playlist source is fed from, if party mode can feed from it
 std::optional<Library> LibraryOf(const LIBRARY_QUERY::Source& source)
 {
   if (source.itemType == MEDIA::TYPE::SONG)

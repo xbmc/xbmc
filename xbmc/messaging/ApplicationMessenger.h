@@ -48,9 +48,6 @@
 // once it plays, or empty. payload: the APPLICATION::PlayOptions to play with, owned by the
 // handler, or nullptr.
 #define TMSG_MEDIA_PLAY_PLAYLIST          TMSG_MASK_PLAYLISTPLAYER + 7
-// param1: 1 starts party mode afresh, 0 ends it. param2: the PLAYLIST::Type to fill, or -1 for
-// the one strParam's smart playlist names, or with no strParam the Audio playlist.
-#define TMSG_PLAYLISTPLAYER_PARTYMODE     TMSG_MASK_PLAYLISTPLAYER + 8
 
 #define TMSG_SHUTDOWN                     TMSG_MASK_APPLICATION + 0
 #define TMSG_POWERDOWN                    TMSG_MASK_APPLICATION + 1
