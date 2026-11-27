@@ -15,6 +15,7 @@
 #include "FileItem.h"
 #include "GUIInfoManager.h"
 #include "LanguageHook.h"
+#include "PlayList.h"
 #include "ServiceBroker.h"
 #include "Util.h"
 #include "addons/Skin.h"
@@ -33,7 +34,6 @@
 #include "network/Network.h"
 #include "network/NetworkServices.h"
 #include "peripherals/Peripherals.h"
-#include "playlists/PlayListTypes.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/Settings.h"
@@ -540,11 +540,11 @@ namespace XBMCAddon
 
     int getPLAYLIST_MUSIC()
     {
-      return static_cast<int>(PLAYLIST::Id::TYPE_MUSIC);
+      return PLAYLIST_MUSIC_ID;
     }
     int getPLAYLIST_VIDEO()
     {
-      return static_cast<int>(PLAYLIST::Id::TYPE_VIDEO);
+      return PLAYLIST_VIDEO_ID;
     }
     int getTRAY_OPEN()
     {
