@@ -222,6 +222,7 @@ void CPlaybackAnnouncer::PublishListChange(std::optional<PLAYLIST::Type> playLis
       break;
     case PlayListChange::Type::Moved:
     case PlayListChange::Type::Shuffled:
+    case PlayListChange::Type::Order:
     case PlayListChange::Type::Repeat:
     case PlayListChange::Type::Wrap:
     case PlayListChange::Type::Current:

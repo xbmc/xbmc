@@ -214,6 +214,12 @@ std::optional<Type> CApplicationPlayLists::GetPlayingType() const
   return m_playingType;
 }
 
+bool CApplicationPlayLists::IsRunning(Type type) const
+{
+  std::unique_lock lock(m_critSection);
+  return m_playingType == type && m_playbackStarted;
+}
+
 std::optional<Type> CApplicationPlayLists::GetTypeToShow(std::optional<Type> preferred) const
 {
   if (const std::optional<Type> playing = GetPlayingType(); playing)
@@ -349,8 +355,7 @@ bool CApplicationPlayLists::IsSingleItemNonRepeatPlaylist() const
     return true;
 
   const CPlayList& playList = GetPlayList(*type);
-  return IsPlayingChannel() ||
-         (playList.Size() <= 1 && !playList.IsRepeatCurrent() && playList.GetWrap() == Wrap::Off);
+  return IsPlayingChannel() || (playList.Size() <= 1 && playList.GetWrap() == Wrap::Off);
 }
 
 bool CApplicationPlayLists::IsPlayingChannel() const
@@ -481,7 +486,7 @@ bool CApplicationPlayLists::StartPlaying(Type type,
 
   // on the playlist already playing, the play order is kept unless the contents are new, and
   // the screen stays as the user is watching
-  const bool playing = GetPlayingType() == type;
+  const bool playing = IsRunning(type);
   const bool newOrder = newContents || !playing;
   if (newOrder && options.inOrder)
     SetShuffle(type, false, Persist::No);
@@ -511,6 +516,10 @@ bool CApplicationPlayLists::PlayItems(Type type,
 {
   CFileItemList entries;
   const std::optional<int> start = EntriesOf(items, position, entries);
+  if (entries.IsEmpty())
+  {
+    return false;
+  }
   EditPlayList(type).Assign(entries, sourcePath);
   return StartPlaying(type, start, options, true);
 }
@@ -576,7 +585,8 @@ private:
       for (const auto& child : items)
         Expand(child, *child);
     }
-    else if (IsPlayList(*item))
+    // a .strm is expanded when it plays, so it keeps its path and library item
+    else if (IsPlayList(*item) && !item->GetDynURL().HasExtension(".strm"))
     {
       if (!m_opened.insert(item->GetPath()).second)
         return;
@@ -730,11 +740,6 @@ std::vector<EntryId> CApplicationPlayLists::GetKeptEntries(Type type) const
 void CApplicationPlayLists::ReplaceItem(Type type, EntryId entry, const CFileItem& item)
 {
   EditPlayList(type).ReplaceItem(entry, item);
-}
-
-void CApplicationPlayLists::UpdateItem(Type type, const CFileItem& item)
-{
-  EditPlayList(type).UpdateItem(item);
 }
 
 void CApplicationPlayLists::RemoveDiscItems()
@@ -920,14 +925,14 @@ CApplicationPlayLists::Step CApplicationPlayLists::PlayNextEntry(
 
 CApplicationPlayLists::Step CApplicationPlayLists::PlayNext(Type type)
 {
-  const StartsRun startsRun = GetPlayingType() != type ? StartsRun::Yes : StartsRun::No;
+  const StartsRun startsRun = IsRunning(type) ? StartsRun::No : StartsRun::Yes;
   SetPlayingType(type);
   return PlayNextEntry(Advance::User, startsRun);
 }
 
 CApplicationPlayLists::Step CApplicationPlayLists::PlayPrevious(Type type)
 {
-  const StartsRun startsRun = GetPlayingType() != type ? StartsRun::Yes : StartsRun::No;
+  const StartsRun startsRun = IsRunning(type) ? StartsRun::No : StartsRun::Yes;
   SetPlayingType(type);
   return PlayPreviousEntry(startsRun);
 }
@@ -998,26 +1003,35 @@ void CApplicationPlayLists::QueueNextEntry()
   const EntryId next = type ? GetPlayList(*type).PeekNext(Advance::Automatic) : NO_ENTRY;
   const std::shared_ptr<CFileItem> nextItem = type ? GetPlayList(*type).GetItem(next) : nullptr;
 
-  // the player only moves on by itself to the same kind of media
+  if (!nextItem)
+  {
+    m_playback->NothingToQueue();
+    return;
+  }
+
+  CFileItem file(*nextItem);
+  if (!m_playback->Resolve(file))
+  {
+    return;
+  }
+
+  // the player only moves on by itself to the same kind of media, as the resolved file holds it
   const MEDIA::Streams playing =
       m_playback->IsPlayingVideo() ? MEDIA::Streams::VideoAndAudio : MEDIA::Streams::Audio;
-  if (!nextItem || GetStreams(*type, next) != playing)
+  if (PLAYLIST::StreamsOf(file).value_or(GetStreams(*type, next)) != playing)
   {
     m_playback->NothingToQueue();
     return;
   }
 
   // a refused entry is still moved past, so the player can be offered the one after it
-  switch (m_playback->QueueNext(*nextItem))
+  if (m_playback->QueueNext(file))
   {
-    case IPlayback::Queued::Yes:
-      OnNextQueued(next);
-      break;
-    case IPlayback::Queued::Refused:
-      SkipQueued(next);
-      break;
-    case IPlayback::Queued::Unresolved:
-      break;
+    OnNextQueued(next);
+  }
+  else
+  {
+    SkipQueued(next);
   }
 }
 
@@ -1198,7 +1212,7 @@ std::optional<Type> CApplicationPlayLists::GetFedType() const
 void CApplicationPlayLists::DropFeed()
 {
   if (const std::optional<Type> type = GetFedType(); type)
-    EditPlayList(*type).Clear();
+    EditPlayList(*type).SetFeed(nullptr);
 }
 
 std::shared_ptr<IFeed> CApplicationPlayLists::GetFeed() const

@@ -9,6 +9,8 @@
 #include "AnnouncementV14.h"
 
 #include "FileItem.h"
+#include "ServiceBroker.h"
+#include "application/ApplicationPlayLists.h"
 #include "interfaces/AnnouncementEvents.h"
 #include "interfaces/json-rpc/JSONUtils.h"
 #include "music/tags/MusicInfoTag.h"
@@ -42,8 +44,15 @@ struct Overloaded : Ts...
 template<class... Ts>
 Overloaded(Ts...) -> Overloaded<Ts...>;
 
+// Temporary: a v14 playerid is the id of the playing playlist, as CPlayerOperations::GetPlaylist
+// gives it; the streams decide only while no playlist is playing
 int PlayerIdOf(KODI::MEDIA::Streams streams)
 {
+  if (const Id playing = IdFromPlayList(CServiceBroker::GetPlayLists()->GetPlayingType());
+      playing != Id::TYPE_NONE)
+  {
+    return static_cast<int>(playing);
+  }
   return static_cast<int>(KODI::MEDIA::HasVideo(streams) ? Id::TYPE_VIDEO : Id::TYPE_MUSIC);
 }
 

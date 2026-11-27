@@ -606,7 +606,9 @@ std::optional<PLAYLIST::Type> CGUIViewStateFromItems::GetPlayListType() const
   const bool audio = plugin->Provides(CPluginSource::Content::AUDIO);
   const bool video = plugin->Provides(CPluginSource::Content::VIDEO);
   if (audio == video)
-    return std::nullopt;
+  {
+    return audio ? std::optional(PLAYLIST::TypeFor(m_items)) : std::nullopt;
+  }
   return audio ? PLAYLIST::Audio : PLAYLIST::Video;
 }
 

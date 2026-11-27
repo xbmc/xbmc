@@ -43,7 +43,8 @@ struct PlayListEntry
 
 /*!
  * \brief What changed, reported to the observer once the playlist has released its lock: an edit
- * to the entries, or a change to the shuffle, the repeat, the wrap, the cursor or the feed.
+ * to the entries, or a change to the shuffle, the play order, the repeat, the wrap, the cursor or
+ * the feed.
  */
 struct PlayListChange
 {
@@ -54,6 +55,8 @@ struct PlayListChange
     Moved,
     Cleared,
     Shuffled,
+    //! The play order changed, with the shuffle as it was.
+    Order,
     Repeat,
     Wrap,
     Current,
@@ -212,7 +215,7 @@ public:
   /*!
    * \brief Insert a new item directly after the current entry, or after the last queued insert,
    * and play it next. Requests are served first in, first out, and one whose entry is gone is
-   * dropped.
+   * dropped; one that an insert, move or swap stops from playing next is withdrawn.
    */
   EntryId QueueNext(const std::shared_ptr<CFileItem>& item);
   /*!
@@ -274,6 +277,8 @@ private:
   void MoveLocked(int from, int to, Changes& changes);
   //! Put the play-next requests, in turn, straight after the current entry.
   void PlaceRequestsLocked(Changes& changes);
+  void DropDisplacedRequestsLocked();
+  void ResetShuffleLocked();
   //! Where an item asked to play next goes: its list position, and the entry it plays after.
   struct NextPlace
   {

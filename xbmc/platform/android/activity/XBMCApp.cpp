@@ -268,18 +268,24 @@ void CXBMCApp::onStart()
 
 namespace
 {
-// Whether what plays holds video and audio: from what the playing entry holds, or, for playback
-// started outside the playlists, from what the player has opened.
+// Whether what plays holds video and audio: from what the player has opened, or, while it has
+// nothing open, from what the playing entry holds.
 std::pair<bool, bool> PlayingVideoAndAudio()
 {
   const auto& components = CServiceBroker::GetAppComponents();
+  const auto appPlayer = components.GetComponent<CApplicationPlayer>();
+  if (appPlayer->HasVideo() || appPlayer->HasAudio())
+  {
+    return {appPlayer->HasVideo(), appPlayer->HasAudio()};
+  }
+
   const auto playLists = CServiceBroker::GetPlayLists();
   if (const std::optional<KODI::MEDIA::Streams> streams = playLists->GetPlayingStreams(); streams)
+  {
     return {KODI::MEDIA::HasVideo(*streams),
             KODI::MEDIA::HasAudio(*streams) || playLists->IsAudioFollowingVideo()};
-
-  const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-  return {appPlayer->HasVideo(), appPlayer->HasAudio()};
+  }
+  return {false, false};
 }
 
 bool isHeadsetPlugged()

@@ -1069,17 +1069,25 @@ bool PlayerSeesActionFirst(int windowId, int actionId, bool playingPVRChannel)
     case WINDOW_FULLSCREEN_GAME:
       return true;
     case WINDOW_VISUALISATION:
-      return playingPVRChannel;
+      if (playingPVRChannel)
+      {
+        return true;
+      }
+      break;
     case WINDOW_DIALOG_MUSIC_OSD:
       if (!playingPVRChannel)
-        return false;
+      {
+        break;
+      }
       [[fallthrough]];
     case WINDOW_DIALOG_VIDEO_OSD:
       return actionId == ACTION_NEXT_ITEM || actionId == ACTION_PREV_ITEM ||
              actionId == ACTION_CHANNEL_UP || actionId == ACTION_CHANNEL_DOWN;
     default:
-      return false;
+      break;
   }
+  // stop reaches the player first everywhere else
+  return actionId == ACTION_STOP;
 }
 } // namespace
 
@@ -1883,8 +1891,14 @@ bool CApplication::PlayMedia(const CFileItem& item, const std::string& player /*
     return playLists->PlayItem(type, playable, {.player = player});
 
   CFileItemList entries;
-  if (!APPLICATION::ExpandAsListed(playable, entries) || entries.IsEmpty())
+  if (!APPLICATION::ExpandAsListed(playable, entries))
+  {
+    return true; // cancelled
+  }
+  if (entries.IsEmpty())
+  {
     return false;
+  }
   return playLists->PlayItems(type ? *type : PLAYLIST::TypeFor(entries, *playable), entries,
                               position, {.player = player}, playable->GetPath());
 }

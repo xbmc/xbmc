@@ -1371,13 +1371,7 @@ bool CGUIWindowVideoBase::PlayItem(const std::shared_ptr<CFileItem>& pItem,
   if (pItem->IsFolder() && !pItem->IsPlugin() &&
       !(pItem->HasVideoInfoTag() && pItem->GetVideoInfoTag()->IsDefaultVideoVersion()))
   {
-    // recursively add items to list
-    CFileItemList queuedItems;
-    VIDEO::UTILS::GetItemsForPlayList(pItem, queuedItems,
-                                      ContentUtils::PlayMode::CHECK_AUTO_PLAY_NEXT_ITEM);
-
-    const auto playLists = CServiceBroker::GetPlayLists();
-    playLists->PlayItems(PLAYLIST::Video, queuedItems);
+    VIDEO::UTILS::PlayItem(pItem, player);
     return true;
   }
   else if (PLAYLIST::IsPlayList(*pItem) && !pItem->IsType(".strm"))

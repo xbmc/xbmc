@@ -52,6 +52,7 @@
 #include "video/VideoUtils.h"
 #include "view/GUIViewState.h"
 
+#include <algorithm>
 #include <optional>
 
 using KODI::MEDIA::MediaSection;
@@ -61,6 +62,12 @@ namespace KODI
 
 namespace
 {
+bool IsMusicVideo(const CFileItem& item)
+{
+  return item.HasVideoInfoTag() &&
+         item.GetVideoInfoTag()->GetMediaType() == MEDIA::TYPE::MUSIC_VIDEO;
+}
+
 class CAsyncGetItemsForPlaylist : public IRunnable, private PLAYLIST::IEntryRules
 {
 public:
@@ -415,11 +422,17 @@ void QueueItem(const std::shared_ptr<CFileItem>& item, QueuePosition pos)
 {
   const auto playLists = CServiceBroker::GetPlayLists();
 
-  // Determine the proper list to queue this element
-  const PLAYLIST::Type type = playLists->GetQueueType(PLAYLIST::Video);
-
   CFileItemList queuedItems;
   GetItemsForPlayList(item, queuedItems, ContentUtils::PlayMode::CHECK_AUTO_PLAY_NEXT_ITEM);
+
+  // music videos join the music that is playing; other video waits on the Video playlist
+  PLAYLIST::Type type = playLists->GetQueueType(PLAYLIST::Video);
+  if (playLists->GetPlayingType() == PLAYLIST::Audio && !queuedItems.IsEmpty() &&
+      std::all_of(queuedItems.begin(), queuedItems.end(),
+                  [](const auto& queued) { return IsMusicVideo(*queued); }))
+  {
+    type = PLAYLIST::Audio;
+  }
 
   playLists->Queue(type, queuedItems,
                    pos == QueuePosition::POSITION_BEGIN ? CApplicationPlayLists::Placement::Next

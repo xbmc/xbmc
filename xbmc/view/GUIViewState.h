@@ -135,8 +135,8 @@ public:
   bool AutoPlayNextItem() override;
 
   /*!
-   * \return For a plugin that provides only audio or only video, that playlist; otherwise none, so
-   * the items decide.
+   * \return For a plugin that provides only audio or only video, that playlist; for one that
+   * provides both, the playlist its items say; otherwise none.
    */
   std::optional<KODI::PLAYLIST::Type> GetPlayListType() const override;
 

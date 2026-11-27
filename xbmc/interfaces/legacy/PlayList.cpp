@@ -13,6 +13,8 @@
 #include "application/ApplicationPlayLists.h"
 #include "playlists/PlayList.h"
 #include "playlists/PlayListEntryRules.h"
+#include "playlists/PlayListFactory.h"
+#include "playlists/PlayListFile.h"
 #include "playlists/PlayListFileItemClassify.h"
 #include "utils/URIUtils.h"
 
@@ -79,15 +81,19 @@ namespace XBMCAddon
         PLAYLIST::CEntriesAsListed asListed;
         CFileItemList items;
         CApplicationPlayLists::ExpandToEntries(item, asListed, nullptr, items);
-        if (items.IsEmpty())
+        // a file that yields nothing is a failure only when it cannot be read
+        if (items.IsEmpty() && !PLAYLIST::CPlayListFactory::Load(*item))
+        {
           return false;
+        }
 
         for (const auto& entry : items)
         {
           if (entry->GetLabel().empty())
             entry->SetLabel(URIUtils::GetFileName(entry->GetPath()));
         }
-        CServiceBroker::GetPlayLists()->Replace(m_type, items);
+        CServiceBroker::GetPlayLists()->Clear(m_type);
+        CServiceBroker::GetPlayLists()->Insert(m_type, items, -1);
       }
       else
         // filename is not a valid playlist

@@ -203,9 +203,13 @@ void CGUIWindowSlideShow::OnPlayerEvent(const ANNOUNCEMENT::PlayerEvent& event)
   else if (const auto* resume = std::get_if<PLAYER::Resume>(&event))
     started.emplace(resume->item.get(), resume->streams);
 
-  // video playback takes over the screen from the slideshow
-  if (started && KODI::MEDIA::HasVideo(started->second) && !PLAYER::IsPicture(started->first))
-    Close();
+  // Process() decides on the GUI thread whether the video takes over the screen
+  if (started && started->first && KODI::MEDIA::HasVideo(started->second) &&
+      !PLAYER::IsPicture(started->first))
+  {
+    std::unique_lock lock(m_startedVideoSection);
+    m_startedVideo = started->first->GetPath();
+  }
 }
 
 void CGUIWindowSlideShow::AnnouncePlayerPlay(const CFileItemPtr& item)
@@ -488,6 +492,19 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
     m_showHdr = ShowsHdr();
   }
   ReplacePicturesIfPending();
+  std::optional<std::string> startedVideo;
+  {
+    std::unique_lock lock(m_startedVideoSection);
+    startedVideo = std::exchange(m_startedVideo, std::nullopt);
+  }
+  // video playback takes over the screen, unless it is the slideshow's own slide or clip
+  if (startedVideo && *startedVideo != m_motionClip &&
+      !(m_iCurrentSlide >= 0 && m_iCurrentSlide < static_cast<int>(m_slides.size()) &&
+        m_slides.at(m_iCurrentSlide)->GetPath() == *startedVideo))
+  {
+    Close();
+    return;
+  }
   int iSlides = m_slides.size();
   if (!iSlides)
     return;
@@ -1212,6 +1229,10 @@ bool CGUIWindowSlideShow::OnMessage(CGUIMessage& message)
       m_showHdr = ShowsHdr();
       m_hdrEntered = false;
       m_hdrStale = false;
+      {
+        std::unique_lock lock(m_startedVideoSection);
+        m_startedVideo.reset();
+      }
       ReplacePicturesIfPending();
 
       CGUIDialog::OnMessage(message);

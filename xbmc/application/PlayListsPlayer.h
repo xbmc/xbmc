@@ -23,7 +23,8 @@ public:
             const CApplicationPlayLists::PlayOptions& options,
             KODI::APPLICATION::StartsRun startsRun) override;
   bool LoadLibraryTag(CFileItem& item) const override;
-  Queued QueueNext(const CFileItem& item) override;
+  bool Resolve(CFileItem& item) override;
+  bool QueueNext(const CFileItem& item) override;
   void NothingToQueue() override;
   void Stop() override;
   void Close() override;

@@ -14,6 +14,7 @@
 #include "guilib/GUIMessage.h"
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -23,13 +24,17 @@
 namespace KODI::APPLICATION::TEST
 {
 
-//! What the fake playback was asked to open, and the paths it is to fail.
+//! What the fake playback was asked to open and to queue, the paths it is to fail, and what it
+//! resolves a path to.
 struct CPlayerLog
 {
   std::vector<std::string> opened;
   std::vector<StartsRun> startsRun;
   std::vector<std::string> players;
   std::set<std::string, std::less<>> failing;
+  std::vector<std::string> queued;
+  int nothingToQueue{0};
+  std::map<std::string, CFileItem, std::less<>> resolved;
 };
 
 //! Stands in for the player: records the files it is asked to open, and fails the paths it is told to.
@@ -48,8 +53,22 @@ public:
     return !m_log->failing.contains(item.GetPath());
   }
   bool LoadLibraryTag(CFileItem& item) const override { return false; }
-  Queued QueueNext(const CFileItem& item) override { return Queued::Yes; }
-  void NothingToQueue() override {}
+  bool Resolve(CFileItem& item) override
+  {
+    // as a plugin's result does: the file to play, and its mime type
+    if (const auto it = m_log->resolved.find(item.GetDynPath()); it != m_log->resolved.end())
+    {
+      item.SetDynPath(it->second.GetPath());
+      item.SetMimeType(it->second.GetMimeType());
+    }
+    return true;
+  }
+  bool QueueNext(const CFileItem& item) override
+  {
+    m_log->queued.push_back(item.GetDynPath());
+    return true;
+  }
+  void NothingToQueue() override { ++m_log->nothingToQueue; }
   void Stop() override {}
   void Close() override {}
   bool IsPlaying() const override { return false; }
@@ -93,6 +112,9 @@ public:
   std::vector<StartsRun>& m_startsRun{m_log->startsRun};
   std::set<std::string, std::less<>>& m_failing{m_log->failing};
   std::vector<std::string>& m_players{m_log->players};
+  std::vector<std::string>& m_handedOn{m_log->queued};
+  int& m_nothingToQueue{m_log->nothingToQueue};
+  std::map<std::string, CFileItem, std::less<>>& m_resolved{m_log->resolved};
 };
 
 } // namespace KODI::APPLICATION::TEST

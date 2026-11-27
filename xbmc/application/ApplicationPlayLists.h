@@ -212,15 +212,6 @@ public:
   class IPlayback
   {
   public:
-    enum class Queued
-    {
-      Yes,
-      //! The player would not take it.
-      Refused,
-      //! It could not be made ready for the player.
-      Unresolved
-    };
-
     virtual ~IPlayback() = default;
     /*!
      * \brief Open a file.
@@ -231,8 +222,16 @@ public:
                       KODI::APPLICATION::StartsRun startsRun) = 0;
     //! Fill in a library item's tag. \return false if there was nothing to fill in.
     virtual bool LoadLibraryTag(CFileItem& item) const = 0;
-    //! Offer the player the file to start by itself once the current one ends.
-    virtual Queued QueueNext(const CFileItem& item) = 0;
+    /*!
+     * \brief Make a file ready for the player: a plugin's result, a UPnP resource.
+     * \return false if it cannot be made ready.
+     */
+    virtual bool Resolve(CFileItem& item) = 0;
+    /*!
+     * \brief Offer the player a resolved file to start by itself once the current one ends.
+     * \return Whether the player took it.
+     */
+    virtual bool QueueNext(const CFileItem& item) = 0;
     //! Tell the player nothing follows for it to queue.
     virtual void NothingToQueue() = 0;
     virtual void Stop() = 0;
@@ -331,11 +330,6 @@ public:
    */
   void Remove(KODI::PLAYLIST::Type type, const std::string& path);
 
-  /*!
-   * \brief Replace the item of every entry for this item's path with a copy of it. Items on a
-   * playlist are shared with whoever reads them, so none is changed in place.
-   */
-  void UpdateItem(KODI::PLAYLIST::Type type, const CFileItem& item);
   //! Give one entry a copy of the item, leaving other entries for the same path alone.
   void ReplaceItem(KODI::PLAYLIST::Type type, KODI::PLAYLIST::EntryId entry, const CFileItem& item);
 
@@ -438,7 +432,7 @@ public:
   std::optional<KODI::PLAYLIST::Type> GetFedType() const;
 
   /*!
-   * \brief Drop the feed and clear its playlist. What is playing from it plays on.
+   * \brief Drop the feed. Its playlist keeps the entries it holds, and what is playing plays on.
    */
   void DropFeed();
 
@@ -496,7 +490,7 @@ protected:
                                       std::optional<int> position,
                                       CFileItemList& entries);
 
-  //! Whether previous and next have nowhere to go: a channel, or one entry that does not repeat.
+  //! Whether previous and next have nowhere to go: a channel, or one entry that does not wrap.
   bool IsSingleItemNonRepeatPlaylist() const;
 
   /*!
@@ -510,6 +504,9 @@ protected:
   void SkipQueued(KODI::PLAYLIST::EntryId entry);
 
 private:
+  //! Whether the player works through this playlist and its run has started.
+  bool IsRunning(KODI::PLAYLIST::Type type) const;
+
   //! The entries of a playlist nothing may remove: the one playing and the one handed on.
   std::vector<KODI::PLAYLIST::EntryId> GetKeptEntries(KODI::PLAYLIST::Type type) const;
 

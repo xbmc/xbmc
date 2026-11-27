@@ -159,7 +159,7 @@ public:
       {
         CFileItem songitem(*entry.item);
         songitem.ClearArt();
-        playLists->UpdateItem(PLAYLIST::Audio, songitem);
+        playLists->ReplaceItem(PLAYLIST::Audio, entry.id, songitem);
         clearcache = true;
       }
     }
