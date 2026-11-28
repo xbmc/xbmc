@@ -394,7 +394,7 @@ std::string CUtil::GetTitleFromPath(const CURL& url, bool bIsFolder /* = false *
     }
   }
 
-  // Folder of this device chosen in the browser (wasm)
+  // Folder or USB storage of this device (wasm)
   else if (url.IsProtocol("device") && strFilename.empty())
   {
     std::vector<CMediaSource> drives;

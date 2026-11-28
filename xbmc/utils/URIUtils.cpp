@@ -1160,7 +1160,7 @@ bool URIUtils::IsRemote(const std::string& strFile)
   if (url.IsLibraryFolder())
     return false;
 
-  // Folder of this device chosen in the browser (wasm)
+  // Folder or USB storage of this device (wasm)
   if (url.IsProtocol("device"))
     return false;
 
