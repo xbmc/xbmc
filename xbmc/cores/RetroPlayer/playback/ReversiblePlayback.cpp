@@ -36,6 +36,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 using namespace KODI;
@@ -403,6 +404,17 @@ bool CReversiblePlayback::CommitSavestate(const Snapshot& snapshot)
   return success;
 }
 
+bool CReversiblePlayback::LoadSavestateAtStart(const std::string& savestatePath)
+{
+  // The game loop loads it after the client's first frame. Some clients give no
+  // savestate size until they've run one, and the frame isn't run here so that
+  // every frame comes from the game loop thread: Dolphin takes the thread of its
+  // first frame as its emulation thread.
+  std::unique_lock lock(m_mutex);
+  m_startSavestatePath = savestatePath;
+  return true;
+}
+
 bool CReversiblePlayback::LoadSavestate(const std::string& savestatePath)
 {
   // Every route that loads a state comes through here - the in-game dialog,
@@ -548,7 +560,16 @@ void CReversiblePlayback::FrameEvent()
   // The rewind preview has already run and updated the frame rate.
   if (!m_rewindFrameRendered)
   {
-    if (const unsigned int runaheadFrames = PrepareRunahead(); runaheadFrames > 0)
+    if (!m_startSavestatePath.empty())
+    {
+      // The frame the save replaces isn't shown or heard
+      m_streamManager.SuppressAudio(true);
+      m_streamManager.EnableVideo(false);
+      m_gameClient->RunFrame(false);
+      m_streamManager.SuppressAudio(false);
+      m_streamManager.EnableVideo(true);
+    }
+    else if (const unsigned int runaheadFrames = PrepareRunahead(); runaheadFrames > 0)
     {
       if (m_runaheadHeld)
         RunHeldFrame();
@@ -566,6 +587,17 @@ void CReversiblePlayback::FrameEvent()
   }
 
   InitializeSaveWorker();
+
+  // Loaded between frames, as from the game OSD, so this frame isn't recorded
+  if (!m_startSavestatePath.empty() && m_gameClient->HasRunFrame())
+  {
+    const std::string savestatePath = std::exchange(m_startSavestatePath, {});
+    CLog::Log(LOGDEBUG, "RetroPlayer[SAVE]: Loading savestate after the client's first frame");
+    if (!LoadSavestate(savestatePath))
+      CLog::Log(LOGERROR, "RetroPlayer[SAVE]: Failed to load savestate");
+    return;
+  }
+
   AddFrame(runaheadState);
 }
 

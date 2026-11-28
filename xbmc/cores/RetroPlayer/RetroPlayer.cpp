@@ -739,7 +739,7 @@ void CRetroPlayer::CreatePlayback(const std::string& savestatePath)
                                               strings.Get(35306));
       }
 
-      if (!LoadSavestate(savestatePath))
+      if (!m_playback->LoadSavestateAtStart(savestatePath))
         CLog::Log(LOGERROR, "RetroPlayer[SAVE]: Failed to load savestate");
     }
   }
