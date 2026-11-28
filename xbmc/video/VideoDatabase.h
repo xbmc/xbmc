@@ -668,7 +668,11 @@ public:
    */
   bool EraseAllForFile(const std::string& fileNameAndPath);
 
+  /*! \brief Get any saved video times for the stacked file
+   \return true if the stack times exist, false otherwise
+   */
   bool GetStackTimes(const std::string& filePath, std::vector<std::chrono::milliseconds>& times);
+  /*! \brief Set the stack times for a particular video file */
   void SetStackTimes(const std::string& filePath,
                      const std::vector<std::chrono::milliseconds>& times);
 
