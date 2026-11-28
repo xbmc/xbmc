@@ -1160,6 +1160,10 @@ bool URIUtils::IsRemote(const std::string& strFile)
   if (url.IsLibraryFolder())
     return false;
 
+  // Folder of this device chosen in the browser (wasm)
+  if (url.IsProtocol("device"))
+    return false;
+
   if (url.IsPlugin())
     return false;
 
@@ -1278,7 +1282,10 @@ bool URIUtils::IsHostOnLAN(const std::string& host, LanCheckMode lanCheckMode)
 bool URIUtils::IsLocalOrLAN(const std::string& path)
 {
   // Check if item is on local drive or network share
-  return (IsHD(path) || IsOnLAN(path, LanCheckMode::ANY_PRIVATE_SUBNET)) && !IsInternetStream(path);
+  // device:// is a folder of this device chosen in the browser (wasm)
+  return (IsHD(path) || IsProtocol(path, "device") ||
+          IsOnLAN(path, LanCheckMode::ANY_PRIVATE_SUBNET)) &&
+         !IsInternetStream(path);
 }
 
 bool URIUtils::IsMultiPath(const std::string& strPath)
