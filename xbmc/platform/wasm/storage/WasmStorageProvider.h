@@ -8,7 +8,9 @@
 
 #pragma once
 
+#include "filesystem/wasm/DeviceFolder.h"
 #include "storage/IStorageProvider.h"
+#include "threads/CriticalSection.h"
 
 #include <string>
 #include <vector>
@@ -19,11 +21,11 @@ public:
   CWasmStorageProvider() = default;
   ~CWasmStorageProvider() override = default;
 
-  void Initialize() override {}
+  void Initialize() override;
   void Stop() override {}
 
   void GetLocalDrives(std::vector<CMediaSource>& localDrives) override;
-  void GetRemovableDrives(std::vector<CMediaSource>& removableDrives) override {}
+  void GetRemovableDrives(std::vector<CMediaSource>& removableDrives) override;
 
   bool Eject(const std::string& mountpath) override { return false; }
 
@@ -32,5 +34,10 @@ public:
 
   std::vector<std::string> GetDiskUsage() override;
 
-  bool PumpDriveChangeEvents(IStorageEventsCallback* callback) override { return false; }
+  bool PumpDriveChangeEvents(IStorageEventsCallback* callback) override;
+
+private:
+  // Asked for often, and listing the storages is a round trip to the browser thread
+  std::vector<XFILE::DeviceFolder> m_storages;
+  CCriticalSection m_storagesLock;
 };
