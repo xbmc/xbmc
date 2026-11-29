@@ -8,11 +8,9 @@ endif
 # configuration settings
 CONFIGURE=cp -f $(CONFIG_SUB) $(CONFIG_GUESS) build-aux/; \
     ./configure --prefix=$(PREFIX) \
-    --disable-csharp --disable-native-java --disable-java --without-emacs \
+    --disable-csharp --disable-java --without-emacs \
     --disable-libasprintf --disable-openmp \
     --with-included-libintl \
-    --with-included-glib \
-    --with-included-libcroco \
     --with-included-libxml \
     --without-git --without-cvs --disable-shared --disable-curses \
 
