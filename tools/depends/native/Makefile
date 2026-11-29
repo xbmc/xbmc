@@ -14,7 +14,6 @@ NATIVE= \
   gas-preprocessor \
   gettext \
   giflib \
-  heimdal \
   libjpeg-turbo \
   liblzo2 \
   libpng \
@@ -25,7 +24,6 @@ NATIVE= \
   ninja \
   openssl \
   pcre2 \
-  perlmodule-parseyapp \
   pythonmodule-pybind11 \
   pythonmodule-setuptools \
   pkg-config \
@@ -33,6 +31,13 @@ NATIVE= \
   swig \
   TexturePacker \
   zlib
+
+# only needed by samba-gplv3
+ifeq ($(ENABLE_GPLV3),yes)
+  ifneq ($(OS),wasm)
+    NATIVE += heimdal perlmodule-parseyapp
+  endif
+endif
 
 ifneq ($(NATIVE_OS),osx)
   NATIVE += libffi
@@ -47,8 +52,11 @@ ifeq ($(OS),linux)
   NATIVE += expat wayland-scanner pugixml waylandpp-scanner
   EXPAT = expat
 
+  # mesa is not built for webOS
   ifeq ($(RENDER_SYSTEM),gles)
-    NATIVE += MarkupSafe Mako
+    ifneq ($(TARGET_PLATFORM),webos)
+      NATIVE += MarkupSafe Mako
+    endif
   endif
 
   ifeq ($(TARGET_PLATFORM),webos)
