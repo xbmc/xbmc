@@ -98,7 +98,7 @@ std::tuple<bool, int64_t> GetTimezoneBias(const SystemTime& time)
                                        static_cast<unsigned>(tms.tm_mon) + 1,
                                        static_cast<unsigned>(tms.tm_mday));
   const int64_t asIfUtc = days * 86400 + tms.tm_hour * 3600 + tms.tm_min * 60 + tms.tm_sec;
-  return {true, (static_cast<int64_t>(t) - asIfUtc) / 60};
+  return {true, (static_cast<int64_t>(*t) - asIfUtc) / 60};
 #else
   return {true, -tms.tm_gmtoff / 60};
 #endif
