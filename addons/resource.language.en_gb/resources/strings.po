@@ -26710,3 +26710,15 @@ msgstr ""
 msgctxt "#40866"
 msgid "What to report for a title whose picture changes shape partway through."
 msgstr ""
+
+#. A disc playlist's default audio language in its description, eg. 'English Audio'
+#: xbmc/filesystem/DiscDirectoryHelper.cpp
+msgctxt "#40867"
+msgid "{0:s} Audio"
+msgstr ""
+
+#. A disc playlist's default subtitle language in its description, eg. 'English Subtitles'
+#: xbmc/filesystem/DiscDirectoryHelper.cpp
+msgctxt "#40868"
+msgid "{0:s} Subtitles"
+msgstr ""
