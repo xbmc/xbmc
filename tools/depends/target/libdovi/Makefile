@@ -1,7 +1,7 @@
 include ../../Makefile.include LIBDOVI-VERSION ../../download-files.include
 DEPS = ../../Makefile.include Makefile LIBDOVI-VERSION ../../download-files.include
 
-LIBDYLIB=$(PLATFORM)/target/$(HOST)/release/$(BYPRODUCT)
+LIBDYLIB=$(PLATFORM)/dolby_vision/target/$(RUST_TARGET)/release/$(BYPRODUCT)
 
 CARGO_ENV_VARS = RUSTUP_HOME=$(NATIVEPREFIX)/.rustup \
 	               CARGO_HOME=$(NATIVEPREFIX)/.cargo
