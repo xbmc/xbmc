@@ -183,7 +183,7 @@ openssl: $(ZLIB)
 python3: expat gettext libxml2 sqlite3 openssl libffi bzip2 xz $(ICONV)
 pythonmodule-pil: bzip2 $(PYMODULE_DEPS) $(ZLIB) libjpeg-turbo libpng freetype2 python3
 pythonmodule-pycryptodome: $(PYMODULE_DEPS) python3
-samba-gplv3: gnutls $(ZLIB)
+samba-gplv3: gnutls $(ZLIB) $(ICONV)
 taglib: utf8-cpp $(ZLIB)
 wayland: expat libffi
 waylandpp: wayland $(WAYLANDPP_DEPS)
