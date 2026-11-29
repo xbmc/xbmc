@@ -27,6 +27,9 @@ public:
 
   bool Eject(const std::string& mountpath) override { return false; }
 
+  bool CanAddLocalDrive() override;
+  bool AddLocalDrive(CMediaSource& drive) override;
+
   std::vector<std::string> GetDiskUsage() override;
 
   bool PumpDriveChangeEvents(IStorageEventsCallback* callback) override { return false; }
