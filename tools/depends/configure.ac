@@ -45,7 +45,7 @@ AC_ARG_ENABLE([debug],
 AC_ARG_ENABLE([ccache],
   [AS_HELP_STRING([--disable-ccache],
   [disable ccache])],
-  [use_ccache=no],
+  [use_ccache=$enableval],
   [use_ccache=yes])
 
 AC_ARG_WITH([linker],
