@@ -61,6 +61,16 @@ CDRMConnector::CDRMConnector(int fd, uint32_t connector)
                              std::to_string(m_connector->connector_id));
 }
 
+bool CDRMConnector::RefreshConnected()
+{
+  auto* refreshed = drmModeGetConnector(m_fd, m_connector->connector_id);
+  if (!refreshed)
+    return false; // keep the connector we have rather than dropping it
+
+  m_connector.reset(refreshed);
+  return m_connector->connection == DRM_MODE_CONNECTED;
+}
+
 bool CDRMConnector::CheckConnector()
 {
   unsigned retryCnt = 7;

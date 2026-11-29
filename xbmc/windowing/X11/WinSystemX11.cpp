@@ -85,11 +85,15 @@ bool CWinSystemX11::InitWindowSystem()
 
 bool CWinSystemX11::IsDisplayReady()
 {
-  // CXRandR::IsOutputConnected re-queries the server, so the answer tracks a
-  // display that is still coming back rather than repeating what was found
-  // at startup.
-  if (m_userOutput.empty())
-    return true; // nothing recorded to ask about
+  // "No Output" is what UpdateResolutions settles on when it cannot read any
+  // output at all, so there is no name here worth asking about.
+  if (m_userOutput.empty() || m_userOutput == "No Output")
+    return true;
+
+  // Force the query. CXRandR::Query() returns the outputs it found the first
+  // time unless asked to look again, and the whole point here is that the
+  // answer is expected to change while a display comes back.
+  g_xrandr.Query(true);
 
   return g_xrandr.IsOutputConnected(m_userOutput);
 }

@@ -229,9 +229,6 @@ bool CWinSystemGbm::InitWindowSystem()
 
 bool CWinSystemGbm::IsDisplayReady()
 {
-  // Re-reads the connector state from the kernel rather than trusting what
-  // was cached at setup, which is the point: this is asked while the display
-  // is still coming back and the answer is expected to change.
   if (!m_DRM)
     return true; // nothing to ask
 
@@ -239,7 +236,7 @@ bool CWinSystemGbm::IsDisplayReady()
   if (!connector)
     return true;
 
-  return connector->IsConnected();
+  return connector->RefreshConnected();
 }
 
 bool CWinSystemGbm::DestroyWindowSystem()

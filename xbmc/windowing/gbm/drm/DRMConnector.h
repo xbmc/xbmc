@@ -39,6 +39,15 @@ public:
   bool IsConnected() { return m_connector->connection == DRM_MODE_CONNECTED; }
   bool CheckConnector();
 
+  /*!
+   \brief Re-read the connector from the kernel and report whether it is connected.
+
+   IsConnected() reports what was found when this object was built, which does
+   not change afterwards. CheckConnector() does re-read, but retries for
+   several seconds, which is too long for a caller that is already polling.
+   */
+  bool RefreshConnected();
+
   std::vector<uint8_t> GetEDID() const;
 
 private:
