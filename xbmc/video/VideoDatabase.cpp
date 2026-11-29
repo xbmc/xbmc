@@ -111,6 +111,31 @@ constexpr int LIST_DETAILS{VideoDbDetailsCast | VideoDbDetailsTag | VideoDbDetai
 // IN lists stay below the sizes where MariaDB and MySQL switch query plans
 constexpr size_t LIST_DETAILS_CHUNK{500};
 
+// The table a browse kind's names are in, linked to media by <table>_link. People are all in
+// actor, so for them it names only the link: director_link.
+const char* NavTableOf(MEDIA::TYPE kind)
+{
+  switch (kind)
+  {
+    case MEDIA::TYPE::GENRE:
+      return "genre";
+    case MEDIA::TYPE::COUNTRY:
+      return "country";
+    case MEDIA::TYPE::STUDIO:
+      return "studio";
+    case MEDIA::TYPE::TAG:
+      return "tag";
+    case MEDIA::TYPE::ACTOR:
+      return "actor";
+    case MEDIA::TYPE::DIRECTOR:
+      return "director";
+    case MEDIA::TYPE::WRITER:
+      return "writer";
+    default:
+      return "";
+  }
+}
+
 // The file a play count is kept for, as SetPlayCount and AddFile find it
 std::string PlayCountFileOf(const CFileItem& item)
 {
@@ -1921,7 +1946,7 @@ int CVideoDatabase::AddActor(const std::string& name, const std::string& thumbUR
     }
     // add artwork
     if (!thumb.empty())
-      SetArtForItem(idActor, "actor", ART::TYPE::THUMB, thumb);
+      SetArtForItem(idActor, NameOf(MEDIA::TYPE::ACTOR), ART::TYPE::THUMB, thumb);
     return idActor;
   }
   catch (...)
@@ -5367,7 +5392,8 @@ void CVideoDatabase::GetSameVideoItems(const CFileItem& item,
         for (const auto& [type, value] : tag->GetUniqueIDs())
         {
           // A nondefault 'unknown' id does not identify the kind of id
-          if (!value.empty() && (type != "unknown" || type == tag->GetDefaultUniqueID()))
+          if (!value.empty() &&
+              (type != VIDEO::UNIQUE_ID::UNKNOWN || type == tag->GetDefaultUniqueID()))
             conditions.emplace_back(
                 PrepareSQL("(value = '%s' AND type = '%s')", value.c_str(), type.c_str()));
         }
@@ -7993,7 +8019,7 @@ bool CVideoDatabase::GetGenresNav(const std::string& strBaseDir,
                                   const Filter& filter /* = Filter() */,
                                   bool countOnly /* = false */)
 {
-  return GetNavCommon(strBaseDir, items, "genre", idContent, filter, countOnly);
+  return GetNavCommon(strBaseDir, items, MEDIA::TYPE::GENRE, idContent, filter, countOnly);
 }
 
 bool CVideoDatabase::GetCountriesNav(const std::string& strBaseDir,
@@ -8002,7 +8028,7 @@ bool CVideoDatabase::GetCountriesNav(const std::string& strBaseDir,
                                      const Filter& filter /* = Filter() */,
                                      bool countOnly /* = false */)
 {
-  return GetNavCommon(strBaseDir, items, "country", idContent, filter, countOnly);
+  return GetNavCommon(strBaseDir, items, MEDIA::TYPE::COUNTRY, idContent, filter, countOnly);
 }
 
 bool CVideoDatabase::GetStudiosNav(const std::string& strBaseDir,
@@ -8011,16 +8037,17 @@ bool CVideoDatabase::GetStudiosNav(const std::string& strBaseDir,
                                    const Filter& filter /* = Filter() */,
                                    bool countOnly /* = false */)
 {
-  return GetNavCommon(strBaseDir, items, "studio", idContent, filter, countOnly);
+  return GetNavCommon(strBaseDir, items, MEDIA::TYPE::STUDIO, idContent, filter, countOnly);
 }
 
 bool CVideoDatabase::GetNavCommon(const std::string& strBaseDir,
                                   CFileItemList& items,
-                                  const char* type,
+                                  MEDIA::TYPE kind,
                                   VideoDbContentType idContent /* = UNKNOWN */,
                                   const Filter& filter /* = Filter() */,
                                   bool countOnly /* = false */)
 {
+  const char* type{NavTableOf(kind)};
   try
   {
     if (nullptr == m_pDB)
@@ -8048,7 +8075,7 @@ bool CVideoDatabase::GetNavCommon(const std::string& strBaseDir,
       {
         view       = NameOf(MEDIA::TYPE::EPISODE);
         // in order to make use of FieldPlaycount in smart playlists we need an extra join
-        if (StringUtils::EqualsNoCase(type, "tag"))
+        if (kind == MEDIA::TYPE::TAG)
           extraJoin  = PrepareSQL("JOIN tvshow_view ON tvshow_view.idShow = tag_link.media_id AND tag_link.media_type='tvshow'");
       }
       else if (idContent == VideoDbContentType::MUSICVIDEOS)
@@ -8163,7 +8190,7 @@ bool CVideoDatabase::GetNavCommon(const std::string& strBaseDir,
 
         auto pItem = std::make_shared<CFileItem>(label);
         pItem->GetVideoInfoTag()->m_iDbId = dbId;
-        pItem->GetVideoInfoTag()->m_type = type;
+        pItem->GetVideoInfoTag()->SetMediaType(kind);
 
         CVideoDbUrl itemUrl = videoUrl;
         const std::string path = StringUtils::Format("{}/", dbId);
@@ -8186,7 +8213,7 @@ bool CVideoDatabase::GetNavCommon(const std::string& strBaseDir,
       {
         auto pItem = std::make_shared<CFileItem>(m_pDS->fv(1).get_asString());
         pItem->GetVideoInfoTag()->m_iDbId = m_pDS->fv(0).get_asInt();
-        pItem->GetVideoInfoTag()->m_type = type;
+        pItem->GetVideoInfoTag()->SetMediaType(kind);
 
         CVideoDbUrl itemUrl = videoUrl;
         std::string path = StringUtils::Format("{}/", m_pDS->fv(0).get_asInt());
@@ -8220,7 +8247,7 @@ bool CVideoDatabase::GetTagsNav(const std::string& strBaseDir,
                                 const Filter& filter /* = Filter() */,
                                 bool countOnly /* = false */)
 {
-  return GetNavCommon(strBaseDir, items, "tag", idContent, filter, countOnly);
+  return GetNavCommon(strBaseDir, items, MEDIA::TYPE::TAG, idContent, filter, countOnly);
 }
 
 bool CVideoDatabase::GetSetsNav(const std::string& strBaseDir,
@@ -8449,7 +8476,7 @@ bool CVideoDatabase::GetWritersNav(const std::string& strBaseDir,
                                    const Filter& filter /* = Filter() */,
                                    bool countOnly /* = false */)
 {
-  return GetPeopleNav(strBaseDir, items, "writer", idContent, filter, countOnly);
+  return GetPeopleNav(strBaseDir, items, MEDIA::TYPE::WRITER, idContent, filter, countOnly);
 }
 
 bool CVideoDatabase::GetDirectorsNav(const std::string& strBaseDir,
@@ -8458,7 +8485,7 @@ bool CVideoDatabase::GetDirectorsNav(const std::string& strBaseDir,
                                      const Filter& filter /* = Filter() */,
                                      bool countOnly /* = false */)
 {
-  return GetPeopleNav(strBaseDir, items, "director", idContent, filter, countOnly);
+  return GetPeopleNav(strBaseDir, items, MEDIA::TYPE::DIRECTOR, idContent, filter, countOnly);
 }
 
 bool CVideoDatabase::GetActorsNav(const std::string& strBaseDir,
@@ -8467,7 +8494,7 @@ bool CVideoDatabase::GetActorsNav(const std::string& strBaseDir,
                                   const Filter& filter /* = Filter() */,
                                   bool countOnly /* = false */)
 {
-  if (GetPeopleNav(strBaseDir, items, "actor", idContent, filter, countOnly))
+  if (GetPeopleNav(strBaseDir, items, MEDIA::TYPE::ACTOR, idContent, filter, countOnly))
   { // set thumbs - ideally this should be in the normal thumb setting routines
     for (int i = 0; i < items.Size() && !countOnly; i++)
     {
@@ -8484,11 +8511,12 @@ bool CVideoDatabase::GetActorsNav(const std::string& strBaseDir,
 
 bool CVideoDatabase::GetPeopleNav(const std::string& strBaseDir,
                                   CFileItemList& items,
-                                  const char* type,
+                                  MEDIA::TYPE kind,
                                   VideoDbContentType idContent /* = UNKNOWN */,
                                   const Filter& filter /* = Filter() */,
                                   bool countOnly /* = false */)
 {
+  const char* type{NavTableOf(kind)};
   if (nullptr == m_pDB)
     return false;
   if (nullptr == m_pDS)
@@ -8702,7 +8730,7 @@ bool CVideoDatabase::GetPeopleNav(const std::string& strBaseDir,
         pItem->GetVideoInfoTag()->SetPlayCount(actor.playcount);
         pItem->GetVideoInfoTag()->m_strPictureURL.ParseFromData(actor.thumb);
         pItem->GetVideoInfoTag()->m_iDbId = actorId;
-        pItem->GetVideoInfoTag()->m_type = type;
+        pItem->GetVideoInfoTag()->SetMediaType(kind);
         pItem->GetVideoInfoTag()->m_relevance = actor.appearances;
         if (idContent == VideoDbContentType::MUSICVIDEOS)
         {
@@ -8729,7 +8757,7 @@ bool CVideoDatabase::GetPeopleNav(const std::string& strBaseDir,
           pItem->SetFolder(true);
           pItem->GetVideoInfoTag()->m_strPictureURL.ParseFromData(m_pDS->fv(2).get_asString());
           pItem->GetVideoInfoTag()->m_iDbId = m_pDS->fv(0).get_asInt();
-          pItem->GetVideoInfoTag()->m_type = type;
+          pItem->GetVideoInfoTag()->SetMediaType(kind);
           if (idContent != VideoDbContentType::TVSHOWS)
           {
             // fv(4) is the number of videos watched, fv(3) is the total number.  We set the playcount
@@ -12456,7 +12484,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
           TiXmlElement additionalNode("art");
           for (const auto& [type, url] : artwork)
             XMLUtils::SetString(&additionalNode, type.c_str(), url);
-          movie.Save(pMain, "movie", true, &additionalNode);
+          movie.Save(pMain, VIDEO::NFO_ROOT::MOVIE, true, &additionalNode);
         }
         else if (!singleFile && URIUtils::IsStack(movie.m_strFileNameAndPath))
         {
@@ -12471,10 +12499,11 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
             XMLUtils::SetInt(&part, "playlist", playlist);
             stackNode.InsertEndChild(part);
           }
-          movie.Save(pMain, "movie", singleFile, parts.empty() ? nullptr : &stackNode);
+          movie.Save(pMain, VIDEO::NFO_ROOT::MOVIE, singleFile,
+                     parts.empty() ? nullptr : &stackNode);
         }
         else
-          movie.Save(pMain, "movie", singleFile);
+          movie.Save(pMain, VIDEO::NFO_ROOT::MOVIE, singleFile);
 
         // A resolved bluray:// playlist cannot be demuxed for its duration
         if (std::vector<std::chrono::milliseconds> times;
@@ -12714,10 +12743,10 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
         TiXmlElement additionalNode("art");
         for (const auto& [type, url] : artwork)
           XMLUtils::SetString(&additionalNode, type.c_str(), url);
-        movie.Save(pMain, "musicvideo", true, &additionalNode);
+        movie.Save(pMain, VIDEO::NFO_ROOT::MUSIC_VIDEO, true, &additionalNode);
       }
       else
-        movie.Save(pMain, "musicvideo", singleFile);
+        movie.Save(pMain, VIDEO::NFO_ROOT::MUSIC_VIDEO, singleFile);
 
       // reset old skip state
       bool bSkip = false;
@@ -12960,7 +12989,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
         {
           // Separate files
           // Save details in XML
-          episode.Save(pMain, "episodedetails", singleFile);
+          episode.Save(pMain, VIDEO::NFO_ROOT::EPISODE, singleFile);
 
           std::string nfoFile;
           if (const bool multipleEpisodes{
@@ -13016,10 +13045,10 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
             TiXmlElement additionalNode("art");
             for (const auto& [artType, artPath] : episodeArtwork)
               XMLUtils::SetString(&additionalNode, artType.c_str(), artPath);
-            episode.Save(pMain->LastChild(), "episodedetails", true, &additionalNode);
+            episode.Save(pMain->LastChild(), VIDEO::NFO_ROOT::EPISODE, true, &additionalNode);
           }
           else
-            episode.Save(pMain->LastChild(), "episodedetails", singleFile);
+            episode.Save(pMain->LastChild(), VIDEO::NFO_ROOT::EPISODE, singleFile);
 
           // Arbitrary name for art
           const std::string epName{
@@ -13481,7 +13510,7 @@ void CVideoDatabase::ImportFromXML(const std::string &path)
         }
         current++;
         // now load the episodes
-        TiXmlElement *episode = movie->FirstChildElement("episodedetails");
+        TiXmlElement* episode = movie->FirstChildElement(VIDEO::NFO_ROOT::EPISODE);
         while (episode)
         {
           // no need to delete the episode info, due to the above deletion
@@ -13498,7 +13527,7 @@ void CVideoDatabase::ImportFromXML(const std::string &path)
           CopyActorThumbs(artItem2, item);
           scanner.AddVideo(&item, nullptr, false, false, showItem.GetVideoInfoTag(), true,
                            ContentType::TVSHOWS);
-          episode = episode->NextSiblingElement("episodedetails");
+          episode = episode->NextSiblingElement(VIDEO::NFO_ROOT::EPISODE);
         }
       }
       else if (StringUtils::StartsWithNoCase(movie->Value(), NameOf(MEDIA::TYPE::VIDEO_COLLECTION)))
@@ -14162,7 +14191,7 @@ bool CVideoDatabase::SetVideoUserRating(int dbId, int rating, MEDIA::TYPE mediaT
     if (nullptr == m_pDS)
       return false;
 
-    if (mediaType == MEDIA::TYPE::NONE)
+    if (!MEDIA::IsMedia(mediaType))
       return false;
 
     std::string sql;
