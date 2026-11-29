@@ -15,7 +15,6 @@ CMAKE_ARGS=-DCMAKE_BUILD_TYPE=$(BUILD_TYPE) \
            -DCMAKE_MODULE_PATH="$(CMAKE_SOURCE_DIR)/cmake/modules;$(CMAKE_SOURCE_DIR)/cmake/modules/buildtools" \
            -DPKG_CONFIG_PATH=$(PREFIX)/lib/pkgconfig \
            -DCMAKE_INSTALL_PREFIX=$(PREFIX) \
-           -DFFMPEG_VER=$(VERSION) \
            -DENABLE_DAV1D=ON \
            -DEXTRA_FLAGS="$(FFMPEG_CONFIGURE_OPTIONS)"
 
@@ -27,7 +26,7 @@ endif
 ifeq ($(CROSS_COMPILING), yes)
   DEPS += ../../Makefile.include
   CMAKE_ARGS+= -DPKG_CONFIG_EXECUTABLE=$(NATIVEPREFIX)/bin/pkg-config \
-               -DCROSSCOMPILING=$(CROSS_COMPILING)
+               -DCROSSCOMPILING=$(CROSS_COMPILING) \
                -DCMAKE_AR=$(AR) \
                -DCMAKE_RANLIB=$(RANLIB) \
                -DCMAKE_STRIP=$(STRIP)
