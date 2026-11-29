@@ -220,23 +220,18 @@ bool CSmartPlaylistDirectory::GetDirectory(const MEDIA::CLibraryQuery& playlist,
     items.SetProperty(ITEM::PROPERTY::GROUP_MIXED, playlist.IsGroupMixed());
   }
 
-  // sort grouped list by label unless random was specified for musicvideo artists
+  // The database can't order the groups of a grouped list by the order of the playlist.
+  // So sort them by label, or randomly if the playlist asks for it.
   // A playlist with a group setting that is not applied ("none" or a mixed group) is not grouped,
   // so the order of the database is kept, unless the playlist has no order.
   if (items.Size() > 1 && (playlist.IsGrouped() || (group != LIBRARY_QUERY::GROUP::DEFAULT &&
                                                     playlist.GetOrder() == SortBy::NONE)))
   {
-    if (playlist.GetOrder() == SortBy::RANDOM && group == LIBRARY_QUERY::GROUP::PERFORMER &&
-        type == LIBRARY_QUERY::TYPE::MUSIC_VIDEOS)
-      items.Sort(SortBy::RANDOM, SortOrder::ASCENDING,
-                 settings->GetBool(CSettings::SETTING_FILELISTS_IGNORETHEWHENSORTING)
-                     ? SortAttributeIgnoreArticle
-                     : SortAttributeNone);
-    else
-      items.Sort(SortBy::LABEL, SortOrder::ASCENDING,
-                 settings->GetBool(CSettings::SETTING_FILELISTS_IGNORETHEWHENSORTING)
-                     ? SortAttributeIgnoreArticle
-                     : SortAttributeNone);
+    items.Sort(playlist.GetOrder() == SortBy::RANDOM ? SortBy::RANDOM : SortBy::LABEL,
+               SortOrder::ASCENDING,
+               settings->GetBool(CSettings::SETTING_FILELISTS_IGNORETHEWHENSORTING)
+                   ? SortAttributeIgnoreArticle
+                   : SortAttributeNone);
   }
 
   if (auto watchedMode = playlist.GetWatchedMode(); watchedMode.has_value())
