@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <mutex>
 #include <stdio.h>
@@ -345,6 +346,9 @@ bool CWSDiscoveryListenerUDP::DispatchCommand()
     {
       ret = sendto(fd, sendCommand.commandMsg.c_str(), sendCommand.commandMsg.size(), 0,
                    (struct sockaddr*)&sendCommand.address, sizeof(sendCommand.address));
+      // Persistent failure, e.g. no local network access yet
+      if (ret == -1 && errno != EINTR)
+        CThread::Sleep(std::chrono::seconds(1));
     } while (ret == -1 && !m_bStop);
     std::chrono::seconds sec(1);
     CThread::Sleep(sec);
