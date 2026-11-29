@@ -49,12 +49,15 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
       endif()
       find_program(MAKE_EXECUTABLE make REQUIRED)
 
-      if(ARCH STREQUAL x86_64)
-        find_program(NASM nasm HINTS "${NATIVEPREFIX}/bin")
-        if(NOT NASM_FOUND)
+      if(ARCH MATCHES "^x86_64" OR ARCH STREQUAL x86-osx)
+        find_package(NASM)
+        if(NASM_EXECUTABLE)
+          # libass configure hardcodes AS=nasm, which may not be in PATH at build time
+          set(ASM_MAKE_ARGS "AS=${NASM_EXECUTABLE}")
+        else()
           set(DISABLE_ASM "--disable-asm")
         endif()
-      elseif(NOT ARCH STREQUAL aarch64)
+      elseif(NOT ARCH MATCHES "^aarch64")
           set(DISABLE_ASM "--disable-asm")
       endif()
 
@@ -66,7 +69,7 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
                               --enable-fontconfig
                               ${DISABLE_ASM})
 
-      set(BUILD_COMMAND ${MAKE_EXECUTABLE})
+      set(BUILD_COMMAND ${MAKE_EXECUTABLE} ${ASM_MAKE_ARGS})
       set(INSTALL_COMMAND ${MAKE_EXECUTABLE} install)
       set(BUILD_IN_SOURCE 1)
     endif()
