@@ -37,7 +37,10 @@ int64_t CurrentHostCounter(void)
   return( (int64_t)PerformanceCount.QuadPart );
 #else
   struct timespec now = {};
-#if !defined(CLOCK_MONOTONIC_RAW) || defined(TARGET_ANDROID) || defined(TARGET_WASM)
+#if !defined(CLOCK_MONOTONIC_RAW) || defined(TARGET_ANDROID) || defined(TARGET_WASM) || defined(TARGET_SWITCH)
+  // Horizon/newlib has no CLOCK_MONOTONIC_RAW: clock_gettime() fails and leaves
+  // the timespec zeroed, which freezes Kodi's video reference clock (playback
+  // never advances past the first frame). Use CLOCK_MONOTONIC instead.
   clock_gettime(CLOCK_MONOTONIC, &now);
 #else
   clock_gettime(CLOCK_MONOTONIC_RAW, &now);

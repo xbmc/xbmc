@@ -22,5 +22,15 @@ public:
   bool CanSuspend() override {return false; }
   bool CanHibernate() override {return false; }
   bool CanReboot() override {return true; }
-  int  BatteryLevel() override {return 0; }
+  int  BatteryLevel() override
+  {
+#if defined(TARGET_SWITCH)
+    // libnx exposes the charge percentage through psm; the generic fallback has no
+    // battery at all, which made System info report "Battery level: 0%".
+    extern "C" int SwitchBatteryLevel();
+    return SwitchBatteryLevel();
+#else
+    return 0;
+#endif
+  }
 };

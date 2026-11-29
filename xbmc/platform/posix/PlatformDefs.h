@@ -30,7 +30,7 @@
 #elif defined(TARGET_FREEBSD)
 #include <stdio.h>
 #include <sys/sysctl.h>
-#else
+#elif !defined(TARGET_SWITCH)
 #include <sys/sysinfo.h>
 #endif
 
@@ -100,18 +100,25 @@ typedef int SOCKET;
 typedef int (*LPTHREAD_START_ROUTINE)(void *);
 
 // File
+#ifndef O_BINARY
 #define O_BINARY 0
+#endif
 #define _O_TRUNC O_TRUNC
 #define _O_RDONLY O_RDONLY
 #define _O_WRONLY O_WRONLY
 
-#if defined(TARGET_DARWIN) || defined(TARGET_FREEBSD)
+#if defined(TARGET_DARWIN) || defined(TARGET_FREEBSD) || defined(TARGET_SWITCH)
   #define stat64 stat
   #define __stat64 stat
   #define fstat64 fstat
   typedef int64_t off64_t;
   #if defined(TARGET_FREEBSD)
     #define statfs64 statfs
+  #endif
+  #if defined(TARGET_SWITCH)
+    // newlib's off_t is already 64-bit and has no lseek64/fseeko64 aliases.
+    #define lseek64 lseek
+    #define fseeko64 fseeko
   #endif
 #else
   #define __stat64 stat64

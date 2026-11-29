@@ -23,6 +23,12 @@ typedef off_t __off_t;
 typedef int64_t off64_t;
 typedef off64_t __off64_t;
 typedef fpos_t fpos64_t;
+#elif defined(TARGET_SWITCH)
+typedef off_t __off_t;
+typedef int64_t off64_t;
+typedef off64_t __off64_t;
+// newlib has no fpos64_t when fpos_t is already 64-bit; use a plain integer.
+typedef int64_t fpos64_t;
 #endif
 
 #ifdef TARGET_WINDOWS

@@ -18,6 +18,9 @@
 #endif
 
 #ifdef TARGET_POSIX
+#if defined(TARGET_SWITCH)
+#include <alloca.h>
+#endif
 #include <dirent.h>
 #include <sys/types.h>
 #include <sys/wait.h>

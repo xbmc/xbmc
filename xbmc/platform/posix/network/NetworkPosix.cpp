@@ -18,6 +18,9 @@
 #include <netinet/in.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#if defined(TARGET_SWITCH)
+#include <sys/sockio.h>
+#endif
 
 CNetworkInterfacePosix::CNetworkInterfacePosix(CNetworkPosix* network,
                                                std::string interfaceName,

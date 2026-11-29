@@ -91,7 +91,17 @@ std::tuple<bool, int64_t> GetTimezoneBias(const SystemTime& time)
   if (!localtime_r(&*t, &tms))
     return {false, 0}; // error
 
+#if defined(TARGET_SWITCH)
+  // newlib's struct tm has no tm_gmtoff. Interpret the broken-down local fields
+  // as UTC, then compare that epoch with the real epoch to derive the offset.
+  const int64_t days = days_from_civil(static_cast<int64_t>(tms.tm_year) + 1900,
+                                       static_cast<unsigned>(tms.tm_mon) + 1,
+                                       static_cast<unsigned>(tms.tm_mday));
+  const int64_t asIfUtc = days * 86400 + tms.tm_hour * 3600 + tms.tm_min * 60 + tms.tm_sec;
+  return {true, (static_cast<int64_t>(t) - asIfUtc) / 60};
+#else
   return {true, -tms.tm_gmtoff / 60};
+#endif
 }
 
 void GetLocalTime(SystemTime* systemTime)
@@ -121,7 +131,9 @@ int FileTimeToLocalFileTime(const FileTime* fileTime, FileTime* localFileTime)
   FileTimeToTimeT(fileTime, &ft);
   localtime_r(&ft, &tm_ft);
 
+#if !defined(TARGET_SWITCH)
   l.QuadPart += static_cast<unsigned long long>(tm_ft.tm_gmtoff) * 10000000;
+#endif
 
   localFileTime->lowDateTime = l.u.LowPart;
   localFileTime->highDateTime = l.u.HighPart;
@@ -210,7 +222,9 @@ int LocalFileTimeToFileTime(const FileTime* localFileTime, FileTime* fileTime)
   FileTimeToTimeT(localFileTime, &ft);
   localtime_r(&ft, &tm_ft);
 
+#if !defined(TARGET_SWITCH)
   l.QuadPart -= static_cast<unsigned long long>(tm_ft.tm_gmtoff) * 10000000;
+#endif
 
   fileTime->lowDateTime = l.u.LowPart;
   fileTime->highDateTime = l.u.HighPart;
