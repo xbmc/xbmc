@@ -206,7 +206,11 @@ bool CZipManager::GetZipList(const CURL& url, std::vector<SZipEntry>& items)
     if ((ze.flags & ZC_FLAG_EFS) == 0)
     {
       std::string tmp(strName);
-      g_charsetConverter.ToUtf8("CP437", tmp, strName);
+      // Some libiconv builds omit the DOS encoding tables; customConvert()
+      // clears the destination on failure. Keep the raw name instead, since
+      // CP437 and ASCII agree for every byte below 0x80.
+      if (!g_charsetConverter.ToUtf8("CP437", tmp, strName))
+        strName = tmp;
     }
     memset(ze.name, 0, 255);
     const size_t copyLen = std::min(strName.size(), size_t{254});
