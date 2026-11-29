@@ -329,7 +329,8 @@ TEST(TestVideoInfoTag, EpisodeBookmarkAbsentIsNotExported)
        {"<episodedetails/>", "<episodedetails><episodebookmark/></episodedetails>",
         "<episodedetails><episodebookmark><playerstate><libbluraystate version=\"1\">"
         "<playlistId>800</playlistId></libbluraystate></playerstate>"
-        "</episodebookmark></episodedetails>"})
+        "</episodebookmark></episodedetails>",
+        "<episodedetails><epbookmark>0.000000</epbookmark></episodedetails>"})
   {
     SCOPED_TRACE(xml);
     CXBMCTinyXML source;
@@ -372,15 +373,14 @@ TEST(TestVideoInfoTag, EpisodeBookmarkZeroRoundTripsWithPlayerState)
   }
 }
 
-TEST(TestVideoInfoTag, EpisodeBookmarkZeroWithoutPlayerStateAndLegacyTag)
+TEST(TestVideoInfoTag, EpisodeBookmarkZeroWithoutPlayerState)
 {
-  for (const std::string bookmark :
-       {"<episodebookmark><position>0</position></episodebookmark>", "<epbookmark>0</epbookmark>",
-        "<epbookmark> 0 </epbookmark>", "<epbookmark>+0</epbookmark>"})
+  for (const std::string position : {"0", " 0 ", "+0"})
   {
-    SCOPED_TRACE(bookmark);
+    SCOPED_TRACE(position);
     CXBMCTinyXML source;
-    source.Parse("<episodedetails>" + bookmark + "</episodedetails>");
+    source.Parse("<episodedetails><episodebookmark><position>" + position +
+                 "</position></episodebookmark></episodedetails>");
     CVideoInfoTag details;
     ASSERT_TRUE(details.Load(source.RootElement()));
     EXPECT_TRUE(details.HasEpisodeBookmark());

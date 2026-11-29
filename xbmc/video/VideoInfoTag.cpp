@@ -1359,7 +1359,13 @@ void CVideoInfoTag::ParseNative(const TiXmlElement* movie, bool prioritise)
     }
   }
   else
-    ReadEpisodeBookmarkPosition(movie->FirstChildElement("epbookmark"), m_EpBookmark.timeInSeconds);
+  {
+    // Kodi 16 and earlier exported <epbookmark>0.000000</epbookmark> for every video
+    double position;
+    if (ReadEpisodeBookmarkPosition(movie->FirstChildElement("epbookmark"), position) &&
+        position > 0.0)
+      m_EpBookmark.timeInSeconds = position;
+  }
 
   int max_value = 10;
   const TiXmlElement* urElement = movie->FirstChildElement("userrating");
