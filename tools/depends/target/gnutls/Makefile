@@ -1,5 +1,5 @@
 include ../../Makefile.include GNUTLS-VERSION ../../download-files.include
-DEPS = ../../Makefile.include Makefile ../../download-files.include \
+DEPS = ../../Makefile.include Makefile GNUTLS-VERSION ../../download-files.include \
                               0002-makefile-am-wasm-fix.patch \
                               0003-counted-by-clang-19.patch
 
