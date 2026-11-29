@@ -3,7 +3,6 @@ DEPS = ../../Makefile.include SQLITE3-VERSION Makefile ../../download-files.incl
                                 sqlite3.c.patch
 
 # configuration settings
-export CXXFLAGS+=-DSQLITE_ENABLE_COLUMN_METADATA=1
 export CFLAGS+=-DSQLITE_TEMP_STORE=3 -DSQLITE_DEFAULT_MMAP_SIZE=0x10000000
 # autosetup does not read config.site, so pass the toolchain explicitly
 CONFIGURE=./configure --prefix=$(PREFIX) --host=$(HOST) \
