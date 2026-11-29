@@ -16,6 +16,7 @@
 
 #include <inttypes.h>
 #include <mutex>
+#include <vector>
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -40,10 +41,11 @@ namespace
         numValues = CFDictionaryGetCount(dict);
         if (numValues > 0)
         {
-          CFStringRef keys[numValues];
-          CFDataRef values[numValues];
+          std::vector<CFStringRef> keys(numValues);
+          std::vector<CFDataRef> values(numValues);
 
-          CFDictionaryGetKeysAndValues(dict, (const void **)&keys,  (const void **)&values);
+          CFDictionaryGetKeysAndValues(dict, (const void**)keys.data(),
+                                       (const void**)values.data());
 
           for(idx = 0; idx < numValues; idx++)
           {
