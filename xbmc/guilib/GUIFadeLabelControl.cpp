@@ -112,7 +112,9 @@ void CGUIFadeLabelControl::Process(unsigned int currentTime, CDirtyRegionList &d
     bool moveToNextLabel = false;
     if (!m_scrollOut)
     {
-      if (m_scrollInfo.m_pixelPos + m_width > m_scrollInfo.m_textWidth)
+      // A new scrolling label has no text width until it is drawn
+      if ((m_scrollInfo.m_widthValid || m_shortText || !m_scroll) &&
+          m_scrollInfo.m_pixelPos + m_width > m_scrollInfo.m_textWidth)
       {
         if (m_fadeAnim.GetProcess() != ANIM_PROCESS_NORMAL)
           m_fadeAnim.QueueAnimation(ANIM_PROCESS_NORMAL);
@@ -125,6 +127,8 @@ void CGUIFadeLabelControl::Process(unsigned int currentTime, CDirtyRegionList &d
     // Track if any animation/scrolling is active for dirty marking
     const bool animating =
         m_scrollInfo.m_pixelSpeed || m_fadeAnim.GetState() == ANIM_STATE_IN_PROCESS;
+    // A delayed fade (pause at end) changes nothing on screen, but needs processing
+    const bool waiting = m_fadeAnim.GetState() == ANIM_STATE_DELAYED;
 
     // apply the fading animation
     TransformMatrix matrix;
@@ -158,6 +162,8 @@ void CGUIFadeLabelControl::Process(unsigned int currentTime, CDirtyRegionList &d
     // Mark dirty once if any animation or scrolling is active
     if (animating)
       MarkDirtyRegion();
+    else if (waiting)
+      MarkDirtyRegion(DIRTY_STATE_CHILD);
 
     CServiceBroker::GetWinSystem()->GetGfxContext().RemoveTransform();
   }
