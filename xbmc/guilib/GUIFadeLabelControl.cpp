@@ -15,10 +15,23 @@
 
 using namespace KODI::GUILIB;
 
-CGUIFadeLabelControl::CGUIFadeLabelControl(int parentID, int controlID, float posX, float posY, float width, float height, const CLabelInfo& labelInfo, bool scrollOut, unsigned int timeToDelayAtEnd, bool resetOnLabelChange, bool randomized)
-    : CGUIControl(parentID, controlID, posX, posY, width, height), m_label(labelInfo), m_scrollInfo(50, labelInfo.offsetX, labelInfo.scrollSpeed)
-    , m_textLayout(labelInfo.font, false)
-    , m_fadeAnim(CAnimation::CreateFader(100, 0, timeToDelayAtEnd, 200))
+CGUIFadeLabelControl::CGUIFadeLabelControl(int parentID,
+                                           int controlID,
+                                           float posX,
+                                           float posY,
+                                           float width,
+                                           float height,
+                                           const CLabelInfo& labelInfo,
+                                           bool scrollOut,
+                                           unsigned int timeToDelayAtEnd,
+                                           bool resetOnLabelChange,
+                                           bool randomized)
+  : CGUIControl(parentID, controlID, posX, posY, width, height),
+    m_label(labelInfo),
+    m_scrollInfo(timeToDelayAtEnd ? 0 : 50, labelInfo.offsetX, labelInfo.scrollSpeed),
+    m_textLayout(labelInfo.font, false),
+    m_fadeAnim(CAnimation::CreateFader(100, 0, timeToDelayAtEnd, 200)),
+    m_pauseAtStart(timeToDelayAtEnd)
 {
   m_currentLabel = 0;
   ControlType = GUICONTROL_FADELABEL;
@@ -48,6 +61,7 @@ CGUIFadeLabelControl::CGUIFadeLabelControl(const CGUIFadeLabelControl &from)
   m_scroll = from.m_scroll;
   m_randomized = from.m_randomized;
   m_allLabelsShown = from.m_allLabelsShown;
+  m_pauseAtStart = from.m_pauseAtStart;
 }
 
 CGUIFadeLabelControl::~CGUIFadeLabelControl(void) = default;
@@ -92,18 +106,25 @@ void CGUIFadeLabelControl::Process(unsigned int currentTime, CDirtyRegionList &d
     {
       m_scrollInfo.Reset();
       m_fadeAnim.ResetAnimation();
+      m_labelStartTime = currentTime;
     }
     MarkDirtyRegion();
   }
 
   if (m_shortText && m_infoLabels.size() == 1)
+  {
     m_allLabelsShown = true;
+    // without a reset, time the start pause from when the text turns long
+    if (!m_scrollInfo.m_widthValid)
+      m_labelStartTime = currentTime;
+  }
 
   if (m_currentLabel != m_lastLabel)
   { // new label - reset scrolling
     m_scrollInfo.Reset();
     m_fadeAnim.QueueAnimation(ANIM_PROCESS_REVERSE);
     m_lastLabel = m_currentLabel;
+    m_labelStartTime = currentTime;
     MarkDirtyRegion();
   }
 
@@ -124,11 +145,14 @@ void CGUIFadeLabelControl::Process(unsigned int currentTime, CDirtyRegionList &d
     else if (m_scrollInfo.m_pixelPos > m_scrollInfo.m_textWidth)
       moveToNextLabel = true;
 
+    // Hold the start of the text as long as its end, so it can be read first
+    const bool pausingAtStart = currentTime - m_labelStartTime < m_pauseAtStart;
+
     // Track if any animation/scrolling is active for dirty marking
     const bool animating =
         m_scrollInfo.m_pixelSpeed || m_fadeAnim.GetState() == ANIM_STATE_IN_PROCESS;
-    // A delayed fade (pause at end) changes nothing on screen, but needs processing
-    const bool waiting = m_fadeAnim.GetState() == ANIM_STATE_DELAYED;
+    // A delayed fade or the pause at start changes nothing on screen, but needs processing
+    const bool waiting = pausingAtStart || m_fadeAnim.GetState() == ANIM_STATE_DELAYED;
 
     // apply the fading animation
     TransformMatrix matrix;
@@ -140,7 +164,8 @@ void CGUIFadeLabelControl::Process(unsigned int currentTime, CDirtyRegionList &d
     if (m_fadeAnim.GetState() == ANIM_STATE_APPLIED)
       m_fadeAnim.ResetAnimation();
 
-    m_scrollInfo.SetSpeed((m_fadeAnim.GetProcess() == ANIM_PROCESS_NONE) ? m_scrollSpeed : 0);
+    m_scrollInfo.SetSpeed(
+        (m_fadeAnim.GetProcess() == ANIM_PROCESS_NONE && !pausingAtStart) ? m_scrollSpeed : 0);
 
     if (moveToNextLabel)
     { // increment the label and reset scrolling
@@ -152,15 +177,18 @@ void CGUIFadeLabelControl::Process(unsigned int currentTime, CDirtyRegionList &d
           m_allLabelsShown = true;
         }
         m_scrollInfo.Reset();
+        // with no initial wait the reset text would already move on this frame
+        m_scrollInfo.SetSpeed(0);
         m_fadeAnim.QueueAnimation(ANIM_PROCESS_REVERSE);
+        m_labelStartTime = currentTime;
       }
     }
 
     if (m_scroll)
       m_textLayout.UpdateScrollinfo(m_scrollInfo);
 
-    // Mark dirty once if any animation or scrolling is active
-    if (animating)
+    // Mark dirty once if any animation or scrolling is active, also when scrolling resumes
+    if (animating || m_scrollInfo.m_pixelSpeed)
       MarkDirtyRegion();
     else if (waiting)
       MarkDirtyRegion(DIRTY_STATE_CHILD);
