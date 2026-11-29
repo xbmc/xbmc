@@ -17,7 +17,7 @@ public:
   CWinSystemSwitchGLESContext() = default;
   ~CWinSystemSwitchGLESContext() override = default;
 
-  static void Register();
+  static void RegisterWindowSystem();
   static std::unique_ptr<CWinSystemBase> CreateWinSystem();
 
   // CWinSystemBase via CWinSystemSwitch

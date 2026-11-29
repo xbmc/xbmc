@@ -438,7 +438,7 @@ bool CPlatformSwitch::InitStageOne()
   CAESinkSwitch::Register();
   switch_trace("audio sink registered");
 
-  CWinSystemSwitchGLESContext::Register();
+  CWinSystemSwitchGLESContext::RegisterWindowSystem();
   switch_trace("InitStageOne done");
   return true;
 }

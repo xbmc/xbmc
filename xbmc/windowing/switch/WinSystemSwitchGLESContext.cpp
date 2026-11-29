@@ -11,7 +11,7 @@
 #include "utils/log.h"
 #include "windowing/WindowSystemFactory.h"
 
-void CWinSystemSwitchGLESContext::Register()
+void CWinSystemSwitchGLESContext::RegisterWindowSystem()
 {
   KODI::WINDOWING::CWindowSystemFactory::RegisterWindowSystem(CreateWinSystem, "switch");
 }

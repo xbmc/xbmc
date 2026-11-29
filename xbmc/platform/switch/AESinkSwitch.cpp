@@ -99,9 +99,6 @@ bool CAESinkSwitch::OpenOutput(AEAudioFormat& format)
   u32 rate = kSampleRate;
   u32 channels = 2;
   PcmFormat pcm = PcmFormat_Int16;
-  AudioOutState state{};
-  char nameOut[128] = {};
-
   // audoutInitialize() already opened the default device at 48 kHz stereo S16.
   // libnx passes the channel count as (channels << 16); re-opening it here with
   // a plain "2" is rejected by the service (0xd401 = NotSupported), so use the
