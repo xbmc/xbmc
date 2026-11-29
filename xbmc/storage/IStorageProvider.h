@@ -87,6 +87,16 @@ public:
 
   virtual bool Eject(const std::string& mountpath) = 0;
 
+  //! \return whether AddLocalDrive() can ask the user
+  virtual bool CanAddLocalDrive() { return false; }
+
+  /*! \brief Asks the user for a folder of the device and adds it to the local drives
+   *
+   * Blocks until the user has answered, so it must not be called from the GUI thread.
+   * @param drive the added drive
+   */
+  virtual bool AddLocalDrive(CMediaSource& drive) { return false; }
+
   virtual std::vector<std::string> GetDiskUsage() = 0;
 
   virtual bool PumpDriveChangeEvents(IStorageEventsCallback *callback) = 0;
