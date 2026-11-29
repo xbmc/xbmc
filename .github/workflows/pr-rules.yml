@@ -6,6 +6,7 @@ on:
 
 permissions:
   pull-requests: read
+  statuses: write
 
 # Labelling a PR sends one event per label; only the newest run judges the finished state.
 concurrency:
@@ -35,21 +36,32 @@ jobs:
               .filter(file => file.status === 'added' || file.status === 'modified')
               .map(file => file.filename)
 
-            const errors = []
+            const waiting = []
             if (!pr.milestone)
-              errors.push('Milestone must be set')
+              waiting.push('Milestone must be set')
             else if (/Abandoned/i.test(pr.milestone.title))
-              errors.push('Milestone must not be "Abandoned"')
+              waiting.push('Milestone must not be "Abandoned"')
             if (!labels.some(label => /^v|Infrastructure/i.test(label)))
-              errors.push('At least version label must be set')
+              waiting.push('At least version label must be set')
             const blocking = labels.filter(label =>
               /^(Don't merge|On hold|Jenkins: Ignore|RFC|WIP)$/i.test(label))
             if (blocking.length)
-              errors.push(`Label must be removed: ${blocking.join(', ')}`)
+              waiting.push(`Label must be removed: ${blocking.join(', ')}`)
             if (/\[(RFC|WIP)\]/i.test(pr.title))
-              errors.push('Title must not contain [RFC] or [WIP]')
+              waiting.push('Title must not contain [RFC] or [WIP]')
+
+            const errors = []
             if (files.includes('version.txt') && !files.includes('tools/Linux/kodi.metainfo.xml.in'))
               errors.push('version.txt is changed, so tools/Linux/kodi.metainfo.xml.in must be changed too')
 
-            if (errors.length)
-              core.setFailed(errors.join('\n'))
+            // A failed run emails whoever triggered it, so the result is a commit status and
+            // the job only fails when it cannot judge the PR
+            await github.rest.repos.createCommitStatus({
+              ...context.repo,
+              sha: pr.head.sha,
+              context: 'Pull request rules',
+              state: errors.length ? 'failure' : waiting.length ? 'pending' : 'success',
+              // The API rejects a description over 140 characters
+              description: [...errors, ...waiting].join('; ').slice(0, 140),
+              target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            })
