@@ -50,6 +50,7 @@ private:
   void Draw(Graph graph, float scale);
 
   std::chrono::steady_clock::time_point m_lastSample;
+  std::chrono::steady_clock::time_point m_nextSample;
   //! Per core, oldest first, at most one minute
   std::vector<std::vector<float>> m_history;
   int m_total{0};

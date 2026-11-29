@@ -21,6 +21,9 @@ namespace
 constexpr auto UPDATE_INTERVAL = std::chrono::seconds(1);
 // Longer gaps mean the overlay was hidden, so the old sample would average over that time
 constexpr auto MAX_SAMPLE_GAP = std::chrono::seconds(3);
+// Read at whole seconds, and the Cores line a third of a second later, so that both don't read
+// every thread's stat file in the same frame
+constexpr auto UPDATE_PHASE = std::chrono::milliseconds(0);
 
 struct ThreadGroup
 {
@@ -34,9 +37,11 @@ const std::string& CDebugThreadUsage::GetSummary(int maxEntries)
 {
   // Also limit attempts that return nothing, e.g. where the platform cannot tell
   const auto now = std::chrono::steady_clock::now();
-  if (now - m_lastAttempt < UPDATE_INTERVAL)
+  if (now < m_nextAttempt)
     return m_summary;
-  m_lastAttempt = now;
+  m_nextAttempt = now - (now.time_since_epoch() - UPDATE_PHASE) % UPDATE_INTERVAL + UPDATE_INTERVAL;
+  if (2 * (m_nextAttempt - now) < UPDATE_INTERVAL)
+    m_nextAttempt += UPDATE_INTERVAL;
 
   if (now - m_lastRead > MAX_SAMPLE_GAP)
   {
