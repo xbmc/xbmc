@@ -221,7 +221,10 @@ bool CSmartPlaylistDirectory::GetDirectory(const MEDIA::CLibraryQuery& playlist,
   }
 
   // sort grouped list by label unless random was specified for musicvideo artists
-  if (items.Size() > 1 && group != LIBRARY_QUERY::GROUP::DEFAULT)
+  // A playlist with a group setting that is not applied ("none" or a mixed group) is not grouped,
+  // so the order of the database is kept, unless the playlist has no order.
+  if (items.Size() > 1 && (playlist.IsGrouped() || (group != LIBRARY_QUERY::GROUP::DEFAULT &&
+                                                    playlist.GetOrder() == SortBy::NONE)))
   {
     if (playlist.GetOrder() == SortBy::RANDOM && group == LIBRARY_QUERY::GROUP::PERFORMER &&
         type == LIBRARY_QUERY::TYPE::MUSIC_VIDEOS)
