@@ -14,6 +14,7 @@
 #include "VideoSyncGbm.h"
 #include "cores/VideoPlayer/VideoReferenceClock.h"
 #include "drm/DRMAtomic.h"
+#include "drm/DRMConnector.h"
 #include "drm/DRMLegacy.h"
 #include "drm/OffScreenModeSetting.h"
 #include "messaging/ApplicationMessenger.h"
@@ -224,6 +225,21 @@ bool CWinSystemGbm::InitWindowSystem()
 
   CLog::Log(LOGDEBUG, "CWinSystemGbm::{} - initialized DRM", __FUNCTION__);
   return CWinSystemBase::InitWindowSystem();
+}
+
+bool CWinSystemGbm::IsDisplayReady()
+{
+  // Re-reads the connector state from the kernel rather than trusting what
+  // was cached at setup, which is the point: this is asked while the display
+  // is still coming back and the answer is expected to change.
+  if (!m_DRM)
+    return true; // nothing to ask
+
+  CDRMConnector* connector = m_DRM->GetConnector();
+  if (!connector)
+    return true;
+
+  return connector->IsConnected();
 }
 
 bool CWinSystemGbm::DestroyWindowSystem()

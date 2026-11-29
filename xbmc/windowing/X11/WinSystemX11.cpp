@@ -83,6 +83,17 @@ bool CWinSystemX11::InitWindowSystem()
   return false;
 }
 
+bool CWinSystemX11::IsDisplayReady()
+{
+  // CXRandR::IsOutputConnected re-queries the server, so the answer tracks a
+  // display that is still coming back rather than repeating what was found
+  // at startup.
+  if (m_userOutput.empty())
+    return true; // nothing recorded to ask about
+
+  return g_xrandr.IsOutputConnected(m_userOutput);
+}
+
 bool CWinSystemX11::DestroyWindowSystem()
 {
   //restore desktop resolution on exit

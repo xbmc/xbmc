@@ -88,6 +88,19 @@ public:
   virtual void FinishWindowResize(int newWidth, int newHeight) {ResizeWindow(newWidth, newHeight, -1, -1);}
   virtual bool CenterWindow(){return false;}
   virtual bool IsCreated(){ return m_bWindowCreated; }
+
+  /*!
+   rief Whether the display is attached and usable.
+
+   Used after a system resume to tell whether the display has finished coming
+   back before the rest of the wake sequence runs. On a setup where resuming
+   is what powers the display on, the two race, and work that asks the display
+   about itself can run while there is nothing to ask.
+
+   Returning true means "usable, or no way to tell", so a windowing system
+   that does not override this behaves exactly as it did before.
+   */
+  virtual bool IsDisplayReady() { return true; }
   virtual void NotifyAppFocusChange(bool bGaining) {}
   virtual void NotifyAppActiveChange(bool bActivated) {}
   virtual void ShowOSMouse(bool show) {}
