@@ -79,6 +79,7 @@ automake: autoconf
 bison: gettext
 cargo-c: pkg-config openssl rustup
 dpkg: automake gettext libtool pkg-config tar
+expat: automake
 heimdal: libtool
 JsonSchemaBuilder: cmake
 libjpeg-turbo: cmake nasm
@@ -95,7 +96,7 @@ python3: $(EXPAT) $(LIBFFI) pkg-config zlib openssl autoconf-archive
 pythonmodule-pybind11: pythonmodule-setuptools python3
 pythonmodule-setuptools: python3
 swig: bison cmake pcre2
-tar: xz automake
+tar: xz automake gettext
 TexturePacker: cmake libpng liblzo2 giflib libjpeg-turbo
 wayland-scanner: expat ninja pkg-config
 waylandpp-scanner: cmake pugixml
