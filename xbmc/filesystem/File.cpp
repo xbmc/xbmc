@@ -29,6 +29,12 @@
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 
+#include <cstdio>
+
+#if defined(TARGET_SWITCH)
+extern "C" void switch_trace(const char* msg);
+#endif
+
 using namespace XFILE;
 
 //////////////////////////////////////////////////////////////////////
@@ -252,6 +258,9 @@ bool CFile::Open(const CURL& file, const unsigned int flags)
     if ((flags & READ_REOPEN) == 0)
     {
       CLog::Log(LOGERROR, "File::Open - already open: {}", file.GetRedacted());
+#if defined(TARGET_SWITCH)
+      switch_trace("CFile::Open -> already open");
+#endif
       return false;
     }
     else
@@ -273,8 +282,19 @@ bool CFile::Open(const CURL& file, const unsigned int flags)
 
     if (!g_directoryCache.FileExists(url2, bPathInCache))
     {
+#if defined(TARGET_SWITCH)
+      // Kodi caches "this path does not exist" for HTTP paths too. On this platform
+      // a directory listing can fail while the console is busy streaming (the media
+      // server is occupied), and the negative entry then makes every open of that
+      // file fail instantly without touching the network - measured on hardware as
+      // "play a big file, stop, the next one fails; wait ~30 s and it works", which
+      // is the cache entry expiring. For internet streams, let the server answer.
+      if (bPathInCache && !URIUtils::IsInternetStream(url2.Get(), true))
+        return false;
+#else
       if (bPathInCache)
         return false;
+#endif
     }
 
     /*
@@ -318,21 +338,39 @@ bool CFile::Open(const CURL& file, const unsigned int flags)
         if (!m_pFile)
           return false;
 
+#if defined(TARGET_SWITCH)
+        {
+          const bool ok = m_pFile->Open(url);
+          switch_trace(ok ? "CFile::Open cached OK" : "CFile::Open cached FAILED");
+          return ok;
+        }
+#else
         return m_pFile->Open(url);
+#endif
       }
     }
 
     m_pFile.reset(CFileFactory::CreateLoader(url));
 
     if (!m_pFile)
+    {
+#if defined(TARGET_SWITCH)
+      switch_trace("CFile::Open -> no loader for protocol");
+#endif
       return false;
+    }
 
     CURL authUrl = URIUtils::AddCredentials(url);
 
     try
     {
       if (!m_pFile->Open(authUrl))
+      {
+#if defined(TARGET_SWITCH)
+        switch_trace("CFile::Open -> loader open FAILED");
+#endif
         return false;
+      }
     }
     catch (CRedirectException *pRedirectEx)
     {
@@ -382,6 +420,9 @@ bool CFile::Open(const CURL& file, const unsigned int flags)
   XBMCCOMMONS_HANDLE_UNCHECKED
   catch (...) { CLog::Log(LOGERROR, "{} - Unhandled exception", __FUNCTION__); }
   CLog::Log(LOGERROR, "{} - Error opening {}", __FUNCTION__, file.GetRedacted());
+#if defined(TARGET_SWITCH)
+  switch_trace("CFile::Open -> EXCEPTION / fell through");
+#endif
   return false;
 }
 
