@@ -18,6 +18,9 @@ CONFIGURE = $(NATIVEPREFIX)/bin/python3 $(NATIVEPREFIX)/bin/meson setup \
 	-Dintrospection=disabled \
 	-Dutilities=disabled \
 	-Dgpu=disabled \
+	-Draster=disabled \
+	-Dvector=disabled \
+	-Dsubset=disabled \
 	-Ddefault_library=static
 
 ifeq ($(CROSS_COMPILING), yes)
