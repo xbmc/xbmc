@@ -107,15 +107,13 @@ class CAAudioUnitSink
     void         deactivateAudioSession();
 
     // callbacks
-    static void sessionPropertyCallback(void *inClientData,
-                  AudioSessionPropertyID inID, UInt32 inDataSize, const void *inData);
-
     static OSStatus renderCallback(void *inRefCon, AudioUnitRenderActionFlags *ioActionFlags,
                   const AudioTimeStamp *inTimeStamp, UInt32 inOutputBusNumber, UInt32 inNumberFrames,
                   AudioBufferList *ioData);
 
     bool                m_setup;
     bool m_activated = false;
+    id m_routeChangeObserver = nil;
     AudioUnit           m_audioUnit;
     AudioStreamBasicDescription m_outputFormat;
     AERingBuffer* m_buffer = nullptr;
@@ -331,11 +329,17 @@ bool CAAudioUnitSink::setupAudio()
   if (m_setup && m_audioUnit)
     return true;
 
-  AudioSessionAddPropertyListener(kAudioSessionProperty_AudioRouteChange,
-    sessionPropertyCallback, this);
-
-  AudioSessionAddPropertyListener(kAudioSessionProperty_CurrentHardwareOutputVolume,
-    sessionPropertyCallback, this);
+  if (!m_routeChangeObserver)
+  {
+    m_routeChangeObserver =
+        [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionRouteChangeNotification
+                                                        object:nil
+                                                         queue:nil
+                                                    usingBlock:^(NSNotification* notification) {
+                                                      if (checkAudioRoute())
+                                                        checkSessionProperties();
+                                                    }];
+  }
 
   // Audio Unit Setup
   // Describe a default output unit.
@@ -411,12 +415,7 @@ bool CAAudioUnitSink::setupAudio()
 bool CAAudioUnitSink::checkAudioRoute()
 {
   // why do we need to know the audio route ?
-  CFStringRef route;
-  UInt32 propertySize = sizeof(CFStringRef);
-  if (AudioSessionGetProperty(kAudioSessionProperty_AudioRoute, &propertySize, &route) != noErr)
-    return false;
-
-  return true;
+  return [AVAudioSession sharedInstance].currentRoute != nil;
 }
 
 bool CAAudioUnitSink::checkSessionProperties()
@@ -452,30 +451,15 @@ void CAAudioUnitSink::deactivateAudioSession()
     pause();
     AudioUnitUninitialize(m_audioUnit);
     AudioComponentInstanceDispose(m_audioUnit), m_audioUnit = NULL;
-    AudioSessionRemovePropertyListenerWithUserData(kAudioSessionProperty_AudioRouteChange,
-      sessionPropertyCallback, this);
-    AudioSessionRemovePropertyListenerWithUserData(kAudioSessionProperty_CurrentHardwareOutputVolume,
-      sessionPropertyCallback, this);
 
     m_setup = false;
     m_activated = false;
   }
-}
 
-void CAAudioUnitSink::sessionPropertyCallback(void *inClientData,
-  AudioSessionPropertyID inID, UInt32 inDataSize, const void *inData)
-{
-  CAAudioUnitSink *sink = (CAAudioUnitSink*)inClientData;
-
-  if (inID == kAudioSessionProperty_AudioRouteChange)
+  if (m_routeChangeObserver)
   {
-    if (sink->checkAudioRoute())
-      sink->checkSessionProperties();
-  }
-  else if (inID == kAudioSessionProperty_CurrentHardwareOutputVolume)
-  {
-    if (inData && inDataSize == 4)
-      sink->m_outputVolume = *(float*)inData;
+    [NSNotificationCenter.defaultCenter removeObserver:m_routeChangeObserver];
+    m_routeChangeObserver = nil;
   }
 }
 
