@@ -37,3 +37,20 @@ std::vector<std::string> CWasmStorageProvider::GetDiskUsage()
 {
   return {};
 }
+
+bool CWasmStorageProvider::CanAddLocalDrive()
+{
+  return XFILE::CDeviceFolderDirectory::IsPickerAvailable();
+}
+
+bool CWasmStorageProvider::AddLocalDrive(CMediaSource& drive)
+{
+  XFILE::DeviceFolder folder;
+  if (!XFILE::CDeviceFolderDirectory::PickFolder(folder))
+    return false;
+
+  drive.strPath = folder.path;
+  drive.strName = folder.name;
+  drive.m_iDriveType = SourceType::LOCAL;
+  return true;
+}
