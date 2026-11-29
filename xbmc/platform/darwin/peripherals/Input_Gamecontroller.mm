@@ -42,6 +42,7 @@ struct PlayerControllerState
   // State for each controller
   struct PlayerControllerState controllerState[4];
   CBPeripheralBusGCControllerManager* cbmanager;
+  GCControllerMotionSamples m_motionSamples;
   CCriticalSection m_GCMutex;
   CCriticalSection m_controllerMutex;
 }
@@ -154,6 +155,30 @@ struct PlayerControllerState
     CLog::Log(LOGDEBUG, "INPUT - GAMECONTROLLER: microGamepad changehandler added");
     [self microValueChangeHandler:controller];
   }
+  if (@available(iOS 14.0, tvOS 14.0, macOS 11.0, *))
+  {
+    GCMotion* motion = controller.motion;
+    if (motion)
+    {
+      const int player = static_cast<int>(controller.playerIndex);
+      motion.valueChangedHandler = ^(GCMotion* sample) {
+        const GCAcceleration a = sample.acceleration;
+        const GCRotationRate g = sample.hasRotationRate ? sample.rotationRate : GCRotationRate{};
+        // Apple axes point right, forward, up. Kodi uses right, up, back.
+        // Apple reports gravity in g; Kodi expects specific force in m/s².
+        constexpr double gravity = 9.80665;
+        std::unique_lock lock(m_GCMutex);
+        m_motionSamples[player] = {static_cast<float>(-a.x * gravity),
+                                   static_cast<float>(-a.z * gravity),
+                                   static_cast<float>(a.y * gravity),
+                                   static_cast<float>(g.x),
+                                   static_cast<float>(g.z),
+                                   static_cast<float>(-g.y)};
+      };
+      if (motion.sensorsRequireManualActivation)
+        motion.sensorsActive = YES;
+    }
+  }
   if (@available(iOS 13.0, tvOS 13.0, macOS 10.15, *))
   {
     // Do Nothing - Cant negate @available
@@ -164,6 +189,14 @@ struct PlayerControllerState
     CLog::Log(LOGDEBUG, "INPUT - GAMECONTROLLER: pauseValueChangeHandler added");
     [self pauseValueChangeHandler:controller];
   }
+}
+
+- (GCControllerMotionSamples)TakeMotionSamples
+{
+  GCControllerMotionSamples samples;
+  std::unique_lock lock(m_GCMutex);
+  samples.swap(m_motionSamples);
+  return samples;
 }
 
 #pragma mark - Controller disconnection
@@ -191,6 +224,15 @@ struct PlayerControllerState
 
   CLog::Log(LOGINFO, "INPUT - GAMECONTROLLER: input device \"{}\" removed",
             [controller.vendorName UTF8String]);
+
+  if (@available(iOS 14.0, tvOS 14.0, macOS 11.0, *))
+  {
+    controller.motion.valueChangedHandler = nil;
+    if (controller.motion.sensorsRequireManualActivation)
+      controller.motion.sensorsActive = NO;
+    std::unique_lock motionLock(m_GCMutex);
+    m_motionSamples.erase(static_cast<int>(controller.playerIndex));
+  }
 
   [controllerArray removeObjectAtIndex:i];
   [cbmanager DeviceRemoved:static_cast<int>(controller.playerIndex)];
