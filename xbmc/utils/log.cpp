@@ -8,6 +8,8 @@
 
 #include "log.h"
 
+#include <chrono>
+
 #include "CompileInfo.h"
 #include "ServiceBroker.h"
 #include "filesystem/File.h"
@@ -98,8 +100,17 @@ CLog::CLog()
   // set the formatting pattern globally
   spdlog::set_pattern(LogPattern);
 
+#if defined(TARGET_SWITCH)
+  // Horizon: spdlog flushes through newlib stdio, and the flush path
+  // (_lseek_r from the file sink) intermittently data-aborts at null+0x30 when
+  // it runs on a worker thread - see the crash reports. Flushing on every
+  // single message made that path run constantly. Flush periodically instead;
+  // the log still reaches the SD card within a couple of seconds.
+  spdlog::flush_every(std::chrono::seconds(2));
+#else
   // flush on debug logs
   spdlog::flush_on(spdlog::level::debug);
+#endif
 
   // set the log level
   SetLogLevel(m_logLevel);
