@@ -1451,8 +1451,8 @@ void CPeripheralCecAdapter::SetConfigurationFromLibCEC(const CEC::libcec_configu
                            m_configuration.iHDMIPort > CEC_MAX_HDMI_PORTNUMBER))
   {
     m_configuration.iPhysicalAddress = config.iPhysicalAddress;
-    bChanged |= SetSetting("physical_address",
-                           StringUtils::Format("{:x}", config.iPhysicalAddress), false);
+    bChanged |=
+        SetSetting("physical_address", StringUtils::Format("{:x}", config.iPhysicalAddress), false);
   }
 
   // set the devices to wake when starting
