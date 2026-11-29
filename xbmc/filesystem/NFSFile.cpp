@@ -88,7 +88,14 @@ struct nfs_context* InitNfsContext()
 {
   static std::mutex lock;
   std::unique_lock initLock(lock);
-  return nfs_init_context();
+  struct nfs_context* context{nfs_init_context()};
+  // A folder's listing is read from the server each time. libnfs would serve it from its cache for
+  // as long as the folder's own time is unchanged, which a file added to one of its subfolders, or
+  // one of its files growing as it is copied, doesn't change: the cached entries' times and sizes
+  // would be old.
+  if (context)
+    nfs_set_dircache(context, 0);
+  return context;
 }
 
 // Whether a call's result means the server has dropped the context's NFSv4 client, as when its
