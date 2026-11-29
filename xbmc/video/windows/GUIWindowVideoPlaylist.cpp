@@ -61,7 +61,9 @@ public:
                             int itemIndex,
                             const std::string& player)
     : VIDEO::GUILIB::CVideoPlayActionProcessor(item),
-      m_playLists(playLists), m_itemIndex(itemIndex), m_player(player)
+      m_playLists(playLists),
+      m_itemIndex(itemIndex),
+      m_player(player)
   {
   }
 

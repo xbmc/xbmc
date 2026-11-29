@@ -140,14 +140,14 @@ bool StartFeed(std::optional<PLAYLIST::Type> named, const std::string& xspPath)
 
   const auto matches = std::make_shared<const std::vector<Match>>(std::move(*found));
   const auto feed = std::make_shared<PLAYLIST::CSmartFeed>(static_cast<int>(matches->size()),
-                                                 [matches](const std::vector<int>& slice)
-                                                 {
-                                                   std::vector<Match> taken;
-                                                   taken.reserve(slice.size());
-                                                   for (const int entry : slice)
-                                                     taken.push_back((*matches)[entry]);
-                                                   return Fetch(taken);
-                                                 });
+                                                           [matches](const std::vector<int>& slice)
+                                                           {
+                                                             std::vector<Match> taken;
+                                                             taken.reserve(slice.size());
+                                                             for (const int entry : slice)
+                                                               taken.push_back((*matches)[entry]);
+                                                             return Fetch(taken);
+                                                           });
 
   dialog->SetLine(0, CVariant{isVideo ? 20252 : 20124});
   dialog->Progress();

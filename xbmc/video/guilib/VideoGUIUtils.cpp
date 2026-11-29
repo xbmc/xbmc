@@ -167,7 +167,8 @@ SortDescription GetSortDescription(const CGUIViewState& state, const CFileItemLi
     return state.GetSortMethod(); // last resort
 }
 
-std::shared_ptr<CFileItem> CAsyncGetItemsForPlaylist::Redirect(const std::shared_ptr<CFileItem>& folder)
+std::shared_ptr<CFileItem> CAsyncGetItemsForPlaylist::Redirect(
+    const std::shared_ptr<CFileItem>& folder)
 {
   if (folder->IsPlugin())
     return folder;

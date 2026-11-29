@@ -67,7 +67,6 @@ TEST(TestPlayListXSPF, Load)
   EXPECT_STREQ((*it++).c_str(), "jane");
   EXPECT_STREQ((*it++).c_str(), "home");
 
-
   ASSERT_GT(playlist.Size(), 4);
   EXPECT_STREQ(playlist[4]->GetLabel().c_str(), "");
   EXPECT_STREQ(playlist[4]->GetURL().Get().c_str(), "http://example.com/song_2.mp3");
