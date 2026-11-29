@@ -254,8 +254,8 @@ bool CNFSDirectory::GetDirectory(const CURL& url, CFileItemList &items)
     return false;
   }
   // nfs_readdir() only walks the entries nfs_opendir() read, in an nfsdir that nothing else on the
-  // context touches until nfs_closedir() returns it to the context's cache. So the context is
-  // locked only for the calls that use it, and other users of a shared context get in between.
+  // context touches until nfs_closedir() frees it. So the context is locked only for the calls
+  // that use it, and other users of a shared context get in between.
   lock.unlock();
 
   std::string myStrPath(url.Get());

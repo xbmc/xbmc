@@ -6,12 +6,20 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "FileItem.h"
+#include "FileItemList.h"
 #include "URL.h"
+#include "filesystem/Directory.h"
+#include "filesystem/File.h"
+#include "filesystem/IDirectory.h"
 #include "filesystem/NFSFile.h"
 #include "test/TestUtils.h"
+#include "utils/URIUtils.h"
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
+#include <cstdlib>
 #include <errno.h>
 #include <map>
 #include <memory>
@@ -264,4 +272,95 @@ TEST_F(TestNfsContextPool, RetiredContextIsDestroyedWithItsLastLease)
   EXPECT_FALSE(created.expired());
   second.Reset();
   EXPECT_TRUE(created.expired());
+}
+
+/*!
+ A folder on an NFS export, listed through NFS and written through another protocol that reaches the
+ same folder, from KODI_TEST_NFS_ROOT and KODI_TEST_NFS_WRITE_ROOT, eg.
+   KODI_TEST_NFS_ROOT=nfs://192.168.1.25/volume1/Media/KodiTest/
+   KODI_TEST_NFS_WRITE_ROOT=smb://MediaMaster/Media/KodiTest/
+ Each test works in a folder of its own below them, removed once it is done.
+ */
+class TestNfsListing : public Test
+{
+protected:
+  void SetUp() override
+  {
+    const char* const nfs{std::getenv("KODI_TEST_NFS_ROOT")};
+    const char* const write{std::getenv("KODI_TEST_NFS_WRITE_ROOT")};
+    if (!nfs || !write)
+      GTEST_SKIP() << "set KODI_TEST_NFS_ROOT and KODI_TEST_NFS_WRITE_ROOT to run against an NFS "
+                      "export";
+
+    const std::string name{::testing::UnitTest::GetInstance()->current_test_info()->name()};
+    m_nfs = URIUtils::AddFileToFolder(nfs, name);
+    URIUtils::AddSlashAtEnd(m_nfs);
+    m_write = URIUtils::AddFileToFolder(write, name);
+    URIUtils::AddSlashAtEnd(m_write);
+    RemoveTree(m_write);
+    ASSERT_TRUE(XFILE::CDirectory::Create(m_write));
+  }
+
+  void TearDown() override
+  {
+    if (!m_write.empty())
+      RemoveTree(m_write);
+  }
+
+  //! Removes a folder and all it holds, which CDirectory::RemoveRecursive() doesn't over every
+  //! protocol
+  static void RemoveTree(const std::string& folder)
+  {
+    CFileItemList items;
+    if (XFILE::CDirectory::GetDirectory(folder, items, "",
+                                        XFILE::DIR_FLAG_NO_FILE_DIRS | XFILE::DIR_FLAG_GET_HIDDEN |
+                                            XFILE::DIR_FLAG_BYPASS_CACHE))
+    {
+      for (const auto& item : items)
+      {
+        if (item->IsFolder())
+          RemoveTree(item->GetPath());
+        else
+          XFILE::CFile::Delete(item->GetPath());
+      }
+    }
+    XFILE::CDirectory::Remove(folder);
+  }
+
+  //! The modified time a listing of the test's folder over NFS gives \p name, 0 where it gives none
+  int64_t ListedTime(const std::string& name) const
+  {
+    CFileItemList items;
+    if (!XFILE::CDirectory::GetDirectory(
+            m_nfs, items, "", XFILE::DIR_FLAG_NO_FILE_DIRS | XFILE::DIR_FLAG_BYPASS_CACHE))
+      return 0;
+    for (const auto& item : items)
+    {
+      if (item->GetLabel() == name)
+        return item->GetProperty(XFILE::DIR_PROPERTY_STAT_MTIME).asInteger(0);
+    }
+    return 0;
+  }
+
+  //! The test's folder through NFS, which is listed, and through the protocol that writes to it
+  std::string m_nfs;
+  std::string m_write;
+};
+
+// A file added to a subfolder moves the subfolder's time in its parent's next listing, though the
+// parent's own time doesn't move. libnfs would give that listing from its cache, with the
+// subfolder's old time, where its directory cache is on.
+TEST_F(TestNfsListing, AListingGivesASubfoldersTimeAsTheServerHasItNow)
+{
+  ASSERT_TRUE(XFILE::CDirectory::Create(URIUtils::AddFileToFolder(m_write, "Folder/")));
+  const int64_t before{ListedTime("Folder")};
+  ASSERT_NE(0, before);
+
+  // The time listed has a second's resolution
+  std::this_thread::sleep_for(1100ms);
+  XFILE::CFile file;
+  ASSERT_TRUE(file.OpenForWrite(URIUtils::AddFileToFolder(m_write, "Folder/added.txt"), true));
+  file.Close();
+
+  EXPECT_GT(ListedTime("Folder"), before);
 }
