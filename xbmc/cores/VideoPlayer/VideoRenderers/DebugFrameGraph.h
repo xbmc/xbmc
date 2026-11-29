@@ -44,7 +44,7 @@ public:
 
 private:
   //! Redraw columns x1 to x2, both included and x1 <= x2
-  void Draw(int x1, int x2);
+  void Draw(int x1, int x2, double linearMax, double audioMax);
   void DrawChanged();
   unsigned int AverageWindow() const;
   size_t VisibleCount() const;

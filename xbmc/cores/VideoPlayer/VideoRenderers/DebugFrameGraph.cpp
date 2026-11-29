@@ -320,7 +320,7 @@ void CDebugFrameGraph::DrawChanged()
   if (m_redrawAll || linearMax != m_drawnLinearMax || audioMax != m_drawnAudioMax ||
       count - m_drawnCount + SWEEP_GAP + LabelColumns(m_width) + 5 >= m_width)
   {
-    Draw(0, w - 1);
+    Draw(0, w - 1, linearMax, audioMax);
   }
   else
   {
@@ -331,9 +331,9 @@ void CDebugFrameGraph::DrawChanged()
     const int length = static_cast<int>(count - m_drawnCount) + 5 +
                        (m_sweep ? static_cast<int>(SWEEP_GAP) : LabelColumns(m_width));
     const int last = first + length - 1;
-    Draw(first, std::min(last, w - 1));
+    Draw(first, std::min(last, w - 1), linearMax, audioMax);
     if (last >= w)
-      Draw(0, last - w);
+      Draw(0, last - w, linearMax, audioMax);
   }
 
   m_redrawAll = false;
@@ -342,7 +342,7 @@ void CDebugFrameGraph::DrawChanged()
   m_drawnAudioMax = audioMax;
 }
 
-void CDebugFrameGraph::Draw(int x1, int x2)
+void CDebugFrameGraph::Draw(int x1, int x2, double linearMax, double audioMax)
 {
   const int w = static_cast<int>(m_width);
   const int h = static_cast<int>(m_height);
@@ -372,25 +372,38 @@ void CDebugFrameGraph::Draw(int x1, int x2)
   const size_t first = frames.size() - count;
 
   // In band mode the video uses the upper part and the audio gets its own band below
-  const double audioMax = AudioScaleMax();
   const bool band = audioMax > 0.0 && m_audioMode == 2;
   const int videoHeight =
       band ? std::max(1, static_cast<int>(std::lround(h * AUDIO_BAND_SPLIT))) : h;
 
-  const double linearMax = m_logScale ? 0.0 : LinearMax();
-
+  const double logMin = std::log(LOG_MIN);
+  const double logRange = std::log(LOG_MAX) - logMin;
   const auto toY = [&](double size)
   {
-    double ratio = m_logScale ? (std::log(std::max(size, LOG_MIN)) - std::log(LOG_MIN)) /
-                                    (std::log(LOG_MAX) - std::log(LOG_MIN))
-                              : size / linearMax;
+    double ratio =
+        m_logScale ? (std::log(std::max(size, LOG_MIN)) - logMin) / logRange : size / linearMax;
     ratio = std::clamp(ratio, 0.0, 1.0);
     return videoHeight - 1 - static_cast<int>(std::lround(ratio * (videoHeight - 1)));
   };
   const auto toX = [&](size_t i)
   { return static_cast<int>((m_frames.count - frames.size() + i) % m_width); };
-  // Columns next to each other, also where the texture wraps around
-  const auto adjacent = [&](int prevX, int x) { return prevX >= 0 && (prevX + 1) % w == x; };
+
+  // Only the shown packets in columns x1 to x2 and those whose dots reach into them are drawn.
+  // A column holds at most one shown packet.
+  constexpr int DOT_REACH = 2;
+  std::vector<size_t> indices;
+  if (count > 0)
+  {
+    const bool all = x2 - x1 + 1 + 2 * DOT_REACH >= w;
+    const int firstX = toX(first);
+    indices.reserve(all ? count : static_cast<size_t>(x2 - x1 + 1 + 2 * DOT_REACH));
+    for (int x = all ? 0 : x1 - DOT_REACH; x <= (all ? w - 1 : x2 + DOT_REACH); ++x)
+    {
+      const size_t i = first + static_cast<size_t>((x - firstX + 2 * w) % w);
+      if (i < frames.size())
+        indices.push_back(i);
+    }
+  }
 
   std::vector<double> gridSizes;
   if (m_logScale)
@@ -411,7 +424,7 @@ void CDebugFrameGraph::Draw(int x1, int x2)
     const int radius = type == 'I' ? 2 : 1;
     const uint32_t color =
         type == 'I' ? COLOR_I_FRAME : (type == 'B' ? COLOR_B_FRAME : COLOR_FRAME);
-    for (size_t i = first; i < frames.size(); ++i)
+    for (const size_t i : indices)
     {
       // Frames of unknown type are drawn like P-frames
       const char frameType = frames[i].type ? frames[i].type : 'P';
@@ -431,25 +444,38 @@ void CDebugFrameGraph::Draw(int x1, int x2)
     }
   }
 
+  // The sum of the window up to packet i, carried on from packet i - 1 where possible. The sizes
+  // are integers, so the sums are exact either way.
   const size_t window = AverageWindow();
   double sum = 0.0;
-  int prevX = -1;
-  int prevY = 0;
-  for (size_t i = 0; i < frames.size(); ++i)
+  size_t summed = frames.size();
+  for (const size_t i : indices)
   {
-    sum += frames[i].size;
-    if (i >= window)
-      sum -= frames[i - window].size;
-    if (i < first || i + 1 < window)
+    if (summed + 1 == i)
+    {
+      sum += frames[i].size;
+      if (i >= window)
+        sum -= frames[i - window].size;
+    }
+    else
+    {
+      sum = 0.0;
+      for (size_t j = i + 1 - std::min(i + 1, window); j <= i; ++j)
+        sum += frames[j].size;
+    }
+    summed = i;
+    if (i + 1 < window)
       continue;
 
-    const int x = toX(i);
     const int y = toY(sum / static_cast<double>(window));
-    const int fromY = adjacent(prevX, x) ? prevY : y;
+    // Join the line of the previous packet, if it has one
+    const int fromY =
+        i > first && i >= window
+            ? toY((sum - frames[i].size + frames[i - window].size) / static_cast<double>(window))
+            : y;
+    const int x = toX(i);
     vline(x, fromY, y, COLOR_AVERAGE);
     vline(x, fromY + 1, y + 1, COLOR_AVERAGE);
-    prevX = x;
-    prevY = y;
   }
 
   if (audioMax > 0.0)
@@ -462,23 +488,20 @@ void CDebugFrameGraph::Draw(int x1, int x2)
     }
 
     const auto& rates = m_frames.audioRates;
-    int prevAudioX = -1;
-    int prevAudioY = 0;
-    for (size_t i = first; i < frames.size(); ++i)
+    const auto toAudioY = [&](size_t i)
+    {
+      const double ratio = std::clamp(static_cast<double>(rates[i]) / audioMax, 0.0, 1.0);
+      return h - 1 - static_cast<int>(std::lround(ratio * (h - 1 - audioTop)));
+    };
+    for (const size_t i : indices)
     {
       if (std::isnan(rates[i]))
-      {
-        prevAudioX = -1;
         continue;
-      }
-      const double ratio = std::clamp(static_cast<double>(rates[i]) / audioMax, 0.0, 1.0);
+      const int y = toAudioY(i);
+      const int fromY = i > first && !std::isnan(rates[i - 1]) ? toAudioY(i - 1) : y;
       const int x = toX(i);
-      const int y = h - 1 - static_cast<int>(std::lround(ratio * (h - 1 - audioTop)));
-      const int fromY = adjacent(prevAudioX, x) ? prevAudioY : y;
       vline(x, fromY, y, COLOR_AUDIO);
       vline(x, fromY - 1, y - 1, COLOR_AUDIO);
-      prevAudioX = x;
-      prevAudioY = y;
     }
   }
 
