@@ -536,14 +536,34 @@ TEST_F(TestVideoDatabase, RecentlyAddedListsTheNewestFirstUpToTheLimit)
   {
     CVideoInfoTag movie{Tag(std::string{"/movies/"} + name)};
     movie.m_dateAdded.SetFromDBDateTime(added);
+    movie.SetTags({"Tag"});
     ASSERT_GT(m_db.SetDetailsForMovie(movie, KODI::ART::Artwork{}), 0);
   }
 
   CFileItemList items;
-  ASSERT_TRUE(m_db.GetRecentlyAdded(KODI::MEDIA::TYPE::MOVIE, items, 2));
+  ASSERT_TRUE(m_db.GetRecentlyAdded(KODI::MEDIA::TYPE::MOVIE, items, 2, VideoDbDetailsTag));
   ASSERT_EQ(2, items.Size());
   EXPECT_EQ("Newest.mkv", items[0]->GetVideoInfoTag()->m_strTitle);
   EXPECT_EQ("Newer.mkv", items[1]->GetVideoInfoTag()->m_strTitle);
+  EXPECT_EQ(std::vector<std::string>{"Tag"}, items[0]->GetVideoInfoTag()->m_tags);
+
+  const int idShow{AddTvShow("/tv/Show/")};
+  ASSERT_GT(AddEpisode(idShow, "/tv/Show/S01E01.mkv", 1), 0);
+  ASSERT_GT(AddEpisode(idShow, "/tv/Show/S01E02.mkv", 2), 0);
+  CFileItemList episodes;
+  ASSERT_TRUE(m_db.GetRecentlyAdded(KODI::MEDIA::TYPE::EPISODE, episodes, 1));
+  ASSERT_EQ(1, episodes.Size());
+  EXPECT_EQ(2, episodes[0]->GetVideoInfoTag()->m_iEpisode);
+
+  for (const std::string name : {"one", "two"})
+  {
+    CVideoInfoTag tag{Tag("/musicvideos/" + name + ".mkv")};
+    ASSERT_GT(m_db.SetDetailsForMusicVideo(tag, KODI::ART::Artwork{}), 0);
+  }
+  CFileItemList musicVideos;
+  ASSERT_TRUE(m_db.GetRecentlyAdded(KODI::MEDIA::TYPE::MUSIC_VIDEO, musicVideos, 1));
+  ASSERT_EQ(1, musicVideos.Size());
+  EXPECT_EQ("two.mkv", musicVideos[0]->GetVideoInfoTag()->m_strTitle);
 
   CFileItemList shows;
   EXPECT_FALSE(m_db.GetRecentlyAdded(KODI::MEDIA::TYPE::TV_SHOW, shows));

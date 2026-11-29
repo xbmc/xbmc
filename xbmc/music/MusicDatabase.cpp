@@ -9578,7 +9578,7 @@ std::string CMusicDatabase::GetArtistsLastModified() const
 
 int CMusicDatabase::GetAlbumNamesCount() const
 {
-  return std::atoi(GetSingleValue("songview", "count(distinct strAlbum)").c_str());
+  return GetSingleValueInt("songview", "count(distinct strAlbum)");
 }
 
 int CMusicDatabase::GetSongsCount(const Filter& filter)
