@@ -2,7 +2,7 @@
 include WAYLANDPP-VERSION ../../download-files.include
 DEPS =Makefile ../../download-files.include WAYLANDPP-VERSION 001-fix-gcc14-build.patch
 
-LIBDYLIB=$(PLATFORM)/build/libwayland-client++.so
+LIBDYLIB=$(PLATFORM)/build/libwayland-client++.a
 
 ifeq ($(PLATFORM),)
 	# Building stand-alone
