@@ -440,6 +440,7 @@ void CPeripheralCecAdapter::Process(void)
   m_queryThread->StopThread(true);
 
   bool bSendStandbyCommands(false);
+  bool bStandbyOnExitAllowed(true);
   {
     std::unique_lock lock(m_critSection);
     // quitting Kodi and shutting the system down both end up here with m_bGoingToStandby unset,
@@ -449,8 +450,12 @@ void CPeripheralCecAdapter::Process(void)
     bSendStandbyCommands = m_iExitCode != EXITCODE_REBOOT && m_iExitCode != EXITCODE_RESTARTAPP &&
                            !m_bDeviceRemoved &&
                            (!m_bGoingToStandby || GetSettingBool("standby_tv_on_pc_standby")) &&
-                           (!bQuittingApp || GetSettingBool("standby_tv_on_app_exit")) &&
                            GetSettingBool("enabled");
+
+    // Only the standby commands are held back on exit. Telling the devices we
+    // are no longer the active source is governed by its own setting and says
+    // nothing about powering anything off, so it is still sent.
+    bStandbyOnExitAllowed = !bQuittingApp || GetSettingBool("standby_tv_on_app_exit");
 
     if (m_bGoingToStandby)
       m_bActiveSourceBeforeStandby = m_cecAdapter->IsLibCECActiveSource();
@@ -460,7 +465,7 @@ void CPeripheralCecAdapter::Process(void)
   {
     if (m_cecAdapter->IsLibCECActiveSource())
     {
-      if (!m_configuration.powerOffDevices.IsEmpty())
+      if (!m_configuration.powerOffDevices.IsEmpty() && bStandbyOnExitAllowed)
       {
         CLog::Log(LOGDEBUG, "{} - sending standby commands", __FUNCTION__);
         m_standbySent = CDateTime::GetCurrentDateTime();
