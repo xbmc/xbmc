@@ -13,6 +13,8 @@
 #include <chrono>
 #include <string>
 
+class CDVDClock;
+
 #define FLOFSIZE 4
 #define SUBTITLE_CACHESIZE 50
 #define TELETEXT_PAGE_SIZE (40 * 25)
@@ -408,6 +410,10 @@ typedef struct TextCacheStruct_t
   int               Page;
   int               SubPage;
   bool              PageUpdate;
+  bool PageUpdateHasPts;
+  double PageUpdatePts;
+  int PageUpdatePage;
+  CDVDClock* Clock; // player clock, null once the owning player is gone
   int               NationalSubset;
   int               NationalSubsetSecondary;
   bool              ZapSubpageManual;
