@@ -18,6 +18,7 @@
 #include "filesystem/IFile.h"
 #include "threads/CriticalSection.h"
 
+#include <atomic>
 #include <cerrno>
 #include <cstdint>
 #include <string>
@@ -30,6 +31,8 @@
 
 struct _SMBCCTX;
 typedef _SMBCCTX SMBCCTX;
+struct _SMBCFILE;
+typedef _SMBCFILE SMBCFILE;
 
 class CSMB : public CCriticalSection
 {
@@ -40,6 +43,10 @@ public:
   void Deinit();
   /* Makes sense to be called after acquiring the lock */
   bool IsSmbValid() const { return m_context != nullptr; }
+  //! The context every call is made on, null until Init(). Call it with the lock held.
+  SMBCCTX* GetContext() const { return m_context; }
+  //! Whether libsmbclient may take calls on several threads at once, each on its own context
+  bool HasThreadSupport() const { return m_threadSupport; }
   void CheckIfIdle();
   void SetActivityTime();
   void AddActiveConnection();
@@ -54,6 +61,7 @@ private:
   SMBCCTX *m_context;
   int m_OpenConnections;
   unsigned int m_IdleTimeout;
+  std::atomic<bool> m_threadSupport{false};
   static bool IsFirstInit;
 };
 
@@ -76,17 +84,20 @@ public:
   virtual CCriticalSection& GetCriticalSection() = 0;
   virtual CURL Resolve(const CURL& url) = 0;
   virtual std::string URLEncode(const CURL& url) = 0;
+  //! The context to make the calls below on. Call it with GetCriticalSection() held.
+  virtual SMBCCTX* GetContext() = 0;
 
-  virtual int Open(const std::string& path, int flags) = 0;
-  virtual int Create(const std::string& path) = 0;
-  virtual int Close(int fd) = 0;
-  virtual ssize_t Read(int fd, void* buffer, size_t size) = 0;
-  virtual ssize_t Write(int fd, const void* buffer, size_t size) = 0;
-  virtual int64_t Seek(int fd, int64_t offset, int whence) = 0;
-  virtual int Stat(const std::string& path, struct stat* buffer) = 0;
-  virtual int FStat(int fd, struct stat* buffer) = 0;
-  virtual int Unlink(const std::string& path) = 0;
-  virtual int Rename(const std::string& from, const std::string& to) = 0;
+  // A file is used on the context it was opened on
+  virtual SMBCFILE* Open(SMBCCTX* context, const std::string& path, int flags) = 0;
+  virtual SMBCFILE* Create(SMBCCTX* context, const std::string& path) = 0;
+  virtual int Close(SMBCCTX* context, SMBCFILE* file) = 0;
+  virtual ssize_t Read(SMBCCTX* context, SMBCFILE* file, void* buffer, size_t size) = 0;
+  virtual ssize_t Write(SMBCCTX* context, SMBCFILE* file, const void* buffer, size_t size) = 0;
+  virtual int64_t Seek(SMBCCTX* context, SMBCFILE* file, int64_t offset, int whence) = 0;
+  virtual int Stat(SMBCCTX* context, const std::string& path, struct stat* buffer) = 0;
+  virtual int FStat(SMBCCTX* context, SMBCFILE* file, struct stat* buffer) = 0;
+  virtual int Unlink(SMBCCTX* context, const std::string& path) = 0;
+  virtual int Rename(SMBCCTX* context, const std::string& from, const std::string& to) = 0;
 };
 
 constexpr bool IsReconnectableReadError(int error) noexcept
@@ -117,7 +128,7 @@ class CSMBFile : public IFile
 {
 public:
   CSMBFile();
-  int OpenFile(const CURL &url, std::string& strAuth);
+  SMBCFILE* OpenFile(const CURL& url, std::string& strAuth);
   ~CSMBFile() override;
   void Close() override;
   int64_t Seek(int64_t iFilePosition, int iWhence = SEEK_SET) override;
@@ -143,10 +154,12 @@ protected:
   bool IsValidFile(const std::string& strFileName);
   std::string GetAuthenticatedPath(const CURL &url);
   int64_t m_fileSize;
-  int m_fd;
+  SMBCFILE* m_file{nullptr};
   bool m_allowRetry;
 
 private:
+  //! The context to make a call on, with the operations' lock held
+  SMBCCTX* Context() { return m_fileOperations.GetContext(); }
   bool CanAttemptRecoveryLocked();
   bool BeginRecoveryAttemptLocked();
   void ResetRecoveryStateLocked();

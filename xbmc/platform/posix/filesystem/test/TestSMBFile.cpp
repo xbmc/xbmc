@@ -15,6 +15,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstring>
 #include <future>
 #include <unordered_map>
@@ -73,8 +74,9 @@ public:
     return url;
   }
   std::string URLEncode(const CURL& url) override { return url.Get(); }
+  SMBCCTX* GetContext() override { return reinterpret_cast<SMBCCTX*>(this); }
 
-  int Open(const std::string& path, int flags) override
+  SMBCFILE* Open(SMBCCTX* context, const std::string& path, int flags) override
   {
     ++m_openCount;
     m_openPaths.emplace_back(path);
@@ -82,25 +84,29 @@ public:
     {
       errno = m_nextOpenError;
       m_nextOpenError = 0;
-      return -1;
+      return nullptr;
     }
 
-    const int fd = m_nextFd++;
-    m_handles.emplace(fd, Handle{});
-    return fd;
+    // a handle is never dereferenced, only told apart
+    SMBCFILE* const file = reinterpret_cast<SMBCFILE*>(m_nextHandle++);
+    m_handles.emplace(file, Handle{});
+    return file;
   }
 
-  int Create(const std::string& path) override { return Open(path, 0); }
+  SMBCFILE* Create(SMBCCTX* context, const std::string& path) override
+  {
+    return Open(context, path, 0);
+  }
 
-  int Stat(const std::string& path, struct stat* buffer) override
+  int Stat(SMBCCTX* context, const std::string& path, struct stat* buffer) override
   {
     buffer->st_size = m_fileSize;
     return 0;
   }
 
-  int FStat(int fd, struct stat* buffer) override
+  int FStat(SMBCCTX* context, SMBCFILE* file, struct stat* buffer) override
   {
-    if (!m_handles.contains(fd))
+    if (!m_handles.contains(file))
     {
       errno = EBADF;
       return -1;
@@ -110,9 +116,9 @@ public:
     return 0;
   }
 
-  ssize_t Read(int fd, void* buffer, size_t size) override
+  ssize_t Read(SMBCCTX* context, SMBCFILE* file, void* buffer, size_t size) override
   {
-    auto it = m_handles.find(fd);
+    auto it = m_handles.find(file);
     if (it == m_handles.end())
     {
       errno = EBADF;
@@ -148,9 +154,9 @@ public:
     return static_cast<ssize_t>(count);
   }
 
-  int64_t Seek(int fd, int64_t offset, int whence) override
+  int64_t Seek(SMBCCTX* context, SMBCFILE* file, int64_t offset, int whence) override
   {
-    auto it = m_handles.find(fd);
+    auto it = m_handles.find(file);
     if (it == m_handles.end())
     {
       errno = EBADF;
@@ -200,11 +206,14 @@ public:
     return target;
   }
 
-  int Close(int fd) override { return m_handles.erase(fd) == 1 ? 0 : -1; }
-
-  ssize_t Write(int fd, const void* buffer, size_t size) override
+  int Close(SMBCCTX* context, SMBCFILE* file) override
   {
-    auto it = m_handles.find(fd);
+    return m_handles.erase(file) == 1 ? 0 : -1;
+  }
+
+  ssize_t Write(SMBCCTX* context, SMBCFILE* file, const void* buffer, size_t size) override
+  {
+    auto it = m_handles.find(file);
     if (it == m_handles.end())
     {
       errno = EBADF;
@@ -216,8 +225,11 @@ public:
     return static_cast<ssize_t>(size);
   }
 
-  int Unlink(const std::string& path) override { return 0; }
-  int Rename(const std::string& from, const std::string& to) override { return 0; }
+  int Unlink(SMBCCTX* context, const std::string& path) override { return 0; }
+  int Rename(SMBCCTX* context, const std::string& from, const std::string& to) override
+  {
+    return 0;
+  }
 
 private:
   struct Handle
@@ -226,7 +238,7 @@ private:
     bool unexpectedEof{false};
   };
 
-  int m_nextFd{100};
+  uintptr_t m_nextHandle{100};
   int m_openCount{0};
   int m_nextOpenError{0};
   int m_nextReadError{0};
@@ -240,7 +252,7 @@ private:
   CEvent m_resolveEntered{true};
   CEvent m_allowResolve{true};
   CCriticalSection m_criticalSection;
-  std::unordered_map<int, Handle> m_handles;
+  std::unordered_map<SMBCFILE*, Handle> m_handles;
   std::vector<std::string> m_openPaths;
 };
 
