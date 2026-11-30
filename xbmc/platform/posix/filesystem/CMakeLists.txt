@@ -5,11 +5,13 @@ set(HEADERS PosixDirectory.h
             PosixFile.h)
 
 if(TARGET ${APP_NAME_LC}::SmbClient)
-  list(APPEND SOURCES SMBDirectory.cpp
+  list(APPEND SOURCES SMBContextPool.cpp
+                      SMBDirectory.cpp
                       SMBFile.cpp
                       SMBWSDiscovery.cpp
                       SMBWSDiscoveryListener.cpp)
-  list(APPEND HEADERS SMBDirectory.h
+  list(APPEND HEADERS SMBContextPool.h
+                      SMBDirectory.h
                       SMBFile.h
                       SMBWSDiscovery.h
                       SMBWSDiscoveryListener.h)

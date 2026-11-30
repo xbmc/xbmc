@@ -18,6 +18,8 @@
 #include "Util.h"
 #include "commons/Exception.h"
 #include "filesystem/SpecialProtocol.h"
+#include "jobs/Job.h"
+#include "jobs/JobManager.h"
 #include "network/DNSNameCache.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
@@ -27,18 +29,23 @@
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <inttypes.h>
 #include <limits>
 #include <list>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <regex>
 #include <thread>
 #include <unordered_map>
 
+#include <arpa/inet.h>
 #include <dlfcn.h>
 #include <libsmbclient.h>
 #include <pthread.h>
@@ -172,9 +179,10 @@ bool TurnOnThreadSupport()
 // quickly exhausts that limit when more than 20 shares exist.
 //
 // This implementation overrides all four libsmbclient cache hooks
-// (get / add / remove / purge) so that a single LRU-based cache
-// is the sole, authoritative owner of every server connection.
-// MAX_CACHED_SERVERS (15) caps the number of tracked sessions.
+// (get / add / remove / purge) so that an LRU-based cache of each
+// context is the sole, authoritative owner of that context's server
+// connections. MAX_CACHED_SERVERS (15) caps the number of sessions
+// a server's contexts track between them.
 //
 // Eviction is synchronous - when the cache is full, the least recently
 // used entry is torn down immediately via remove_unused_server().
@@ -194,61 +202,82 @@ namespace
 // 15 is a safe value - the total stays under 20 even with the library's
 // additional overhead.
 constexpr size_t MAX_CACHED_SERVERS = 15;
+// SMB over TCP, which libsmbclient tries first where a URL gives no port
+constexpr int SMB_TCP_PORT = 445;
 constexpr std::array<std::chrono::milliseconds, 3> SMB_RECONNECT_BACKOFF{
     std::chrono::milliseconds{100}, std::chrono::milliseconds{250}, std::chrono::milliseconds{500}};
 
 class CLibsmbFileOperations final : public SMBFileRecovery::ISMBFileOperations
 {
 public:
-  void Init() override { smb.Init(); }
-  void AddActiveConnection() override { smb.AddActiveConnection(); }
-  void AddIdleConnection() override { smb.AddIdleConnection(); }
-  void SetActivityTime() override { smb.SetActivityTime(); }
-  bool IsValid() const override { return smb.IsSmbValid(); }
-  CCriticalSection& GetCriticalSection() override { return smb; }
+  CSmbContextLease GetContext(const CURL& url) override { return smb.GetContext(url); }
   CURL Resolve(const CURL& url) override { return CSMB::GetResolvedUrl(url); }
   std::string URLEncode(const CURL& url) override { return smb.URLEncode(url); }
-  SMBCCTX* GetContext() override { return smb.GetContext(); }
 
-  SMBCFILE* Open(SMBCCTX* context, const std::string& path, int flags) override
+  SMBCFILE* Open(CSmbContext& context, const std::string& path, int flags) override
   {
-    return smbc_getFunctionOpen(context)(context, path.c_str(), flags, 0);
+    SMBCFILE* file = nullptr;
+    smb.Call(context,
+             [&](SMBCCTX* c) { file = smbc_getFunctionOpen(c)(c, path.c_str(), flags, 0); });
+    return file;
   }
-  SMBCFILE* Create(SMBCCTX* context, const std::string& path) override
+  SMBCFILE* Create(CSmbContext& context, const std::string& path) override
   {
-    return smbc_getFunctionCreat(context)(context, path.c_str(), 0);
+    SMBCFILE* file = nullptr;
+    smb.Call(context, [&](SMBCCTX* c) { file = smbc_getFunctionCreat(c)(c, path.c_str(), 0); });
+    return file;
   }
-  int Close(SMBCCTX* context, SMBCFILE* file) override
+  int Close(CSmbContext& context, SMBCFILE* file) override
   {
-    return smbc_getFunctionClose(context)(context, file);
+    int result = -1;
+    smb.Call(context, [&](SMBCCTX* c) { result = smbc_getFunctionClose(c)(c, file); });
+    return result;
   }
-  ssize_t Read(SMBCCTX* context, SMBCFILE* file, void* buffer, size_t size) override
+  ssize_t Read(CSmbContext& context, SMBCFILE* file, void* buffer, size_t size) override
   {
-    return smbc_getFunctionRead(context)(context, file, buffer, size);
+    ssize_t result = -1;
+    smb.Call(context, [&](SMBCCTX* c) { result = smbc_getFunctionRead(c)(c, file, buffer, size); });
+    return result;
   }
-  ssize_t Write(SMBCCTX* context, SMBCFILE* file, const void* buffer, size_t size) override
+  ssize_t Write(CSmbContext& context, SMBCFILE* file, const void* buffer, size_t size) override
   {
-    return smbc_getFunctionWrite(context)(context, file, buffer, size);
+    ssize_t result = -1;
+    smb.Call(context,
+             [&](SMBCCTX* c) { result = smbc_getFunctionWrite(c)(c, file, buffer, size); });
+    return result;
   }
-  int64_t Seek(SMBCCTX* context, SMBCFILE* file, int64_t offset, int whence) override
+  int64_t Seek(CSmbContext& context, SMBCFILE* file, int64_t offset, int whence) override
   {
-    return smbc_getFunctionLseek(context)(context, file, offset, whence);
+    int64_t result = -1;
+    smb.Call(context,
+             [&](SMBCCTX* c) { result = smbc_getFunctionLseek(c)(c, file, offset, whence); });
+    return result;
   }
-  int Stat(SMBCCTX* context, const std::string& path, struct stat* buffer) override
+  int Stat(CSmbContext& context, const std::string& path, struct stat* buffer) override
   {
-    return smbc_getFunctionStat(context)(context, path.c_str(), buffer);
+    int result = -1;
+    smb.Call(context,
+             [&](SMBCCTX* c) { result = smbc_getFunctionStat(c)(c, path.c_str(), buffer); });
+    return result;
   }
-  int FStat(SMBCCTX* context, SMBCFILE* file, struct stat* buffer) override
+  int FStat(CSmbContext& context, SMBCFILE* file, struct stat* buffer) override
   {
-    return smbc_getFunctionFstat(context)(context, file, buffer);
+    int result = -1;
+    smb.Call(context, [&](SMBCCTX* c) { result = smbc_getFunctionFstat(c)(c, file, buffer); });
+    return result;
   }
-  int Unlink(SMBCCTX* context, const std::string& path) override
+  int Unlink(CSmbContext& context, const std::string& path) override
   {
-    return smbc_getFunctionUnlink(context)(context, path.c_str());
+    int result = -1;
+    smb.Call(context, [&](SMBCCTX* c) { result = smbc_getFunctionUnlink(c)(c, path.c_str()); });
+    return result;
   }
-  int Rename(SMBCCTX* context, const std::string& from, const std::string& to) override
+  int Rename(CSmbContext& context, const std::string& from, const std::string& to) override
   {
-    return smbc_getFunctionRename(context)(context, from.c_str(), context, to.c_str());
+    int result = -1;
+    smb.Call(context, [&](SMBCCTX* c)
+             { result = smbc_getFunctionRename(c)(c, from.c_str(), c, to.c_str()); });
+    return result;
   }
 };
 
@@ -257,6 +286,20 @@ SMBFileRecovery::ISMBFileOperations& GetDefaultFileOperations()
   static CLibsmbFileOperations operations;
   return operations;
 }
+
+//! Runs a function as it goes
+template<typename Function>
+class CAtExit
+{
+public:
+  explicit CAtExit(Function function) : m_function(std::move(function)) {}
+  ~CAtExit() { m_function(); }
+  CAtExit(const CAtExit&) = delete;
+  CAtExit& operator=(const CAtExit&) = delete;
+
+private:
+  Function m_function;
+};
 
 bool AddOffset(int64_t base, int64_t offset, int64_t& result)
 {
@@ -276,7 +319,7 @@ enum class SeekStatus
 };
 
 SeekStatus SeekFileExactly(SMBFileRecovery::ISMBFileOperations& fileOperations,
-                           SMBCCTX* context,
+                           CSmbContext& context,
                            SMBCFILE* file,
                            int64_t offset,
                            int whence,
@@ -324,9 +367,6 @@ SeekStatus SeekFileExactly(SMBFileRecovery::ISMBFileOperations& fileOperations,
   return SeekStatus::SUCCESS;
 }
 
-// Cached remove_unused_server function pointer, obtained once during Init.
-smbc_remove_unused_server_fn g_removeUnusedFn = nullptr;
-
 // Build a cache key from the four components that libsmbclient uses
 // internally. Backslashes are used as separators because they cannot
 // appear in share names or workgroup / user names.
@@ -352,67 +392,100 @@ struct CacheEntry
   SMBCSRV* srv = nullptr;
 };
 
-// LRU list - front is most-recently-used, back is least-recently-used.
-std::list<CacheEntry> g_lru;
-// Map from key to LRU iterator for O(1) lookup.
-std::unordered_map<std::string, std::list<CacheEntry>::iterator> g_map;
-// Reverse index: remove_cached_srv_fn only gives us an SMBCSRV*,
-// so we need to map back to a key to clean up g_lru/g_map.
-std::unordered_map<SMBCSRV*, std::string> g_srvToKey;
-// g_cacheMutex protects g_lru, g_map, and g_srvToKey. In practice
-// every caller already holds the global CSMB mutex, so this mutex
-// is not doing independent serialisation work - it is kept as cheap
-// future-proofing in case a code path ever calls the cache hooks
-// without the outer lock.
-std::mutex g_cacheMutex;
+// The connections a server's contexts keep between them, up to MAX_CACHED_SERVERS. One context may
+// keep all of them, so that browsing, which mostly runs on one, keeps as many shares connected as
+// when a server had one context.
+struct CServerBudget
+{
+  explicit CServerBudget(size_t limit) : m_limit(limit) {}
+
+  const size_t m_limit;
+  std::atomic<size_t> m_tracked{0};
+};
+
+// server key -> its budget, while it has contexts. Guarded by the CSMB lock.
+std::map<std::string, std::weak_ptr<CServerBudget>> g_budgets;
+
+// The servers of one context, kept in the context's user data. libsmbclient's remove_unused_server()
+// looks for a server's open files among those of the context it is called for, so a context may
+// only be handed, and may only evict, servers it made itself.
+class CServerCache
+{
+public:
+  explicit CServerCache(std::shared_ptr<CServerBudget> budget) : m_budget(std::move(budget)) {}
+
+  // shared with the server's other contexts
+  const std::shared_ptr<CServerBudget> m_budget;
+  // m_lock protects the members below. In practice every caller already
+  // holds the context's lock, so this mutex is not doing independent
+  // serialisation work - it is kept as cheap future-proofing in case a code
+  // path ever calls the cache hooks without the outer lock.
+  std::mutex m_lock;
+  // LRU list - front is most-recently-used, back is least-recently-used.
+  std::list<CacheEntry> m_lru;
+  // Map from key to LRU iterator for O(1) lookup.
+  std::unordered_map<std::string, std::list<CacheEntry>::iterator> m_map;
+  // Reverse index: remove_cached_srv_fn only gives us an SMBCSRV*,
+  // so we need to map back to a key to clean up m_lru/m_map.
+  std::unordered_map<SMBCSRV*, std::string> m_srvToKey;
+};
+
+CServerCache* GetServerCache(SMBCCTX* c)
+{
+  return c ? static_cast<CServerCache*>(smbc_getOptionUserData(c)) : nullptr;
+}
 
 // -----------------------------------------------------------------
 // get_cached_srv_fn - pure lookup against our own tracking.
-// Because we own all four hooks, an entry that is not in g_map
+// Because we own all four hooks, an entry that is not in the map
 // genuinely does not exist yet; libsmbclient's SMBC_server()
 // will create a new connection and report it back via
 // xb_smbc_cache_add(). No network call happens here, ever.
 // -----------------------------------------------------------------
-SMBCSRV* xb_smbc_cache_get(SMBCCTX* /*c*/,
-                           const char* server,
-                           const char* share,
-                           const char* workgroup,
-                           const char* username)
+SMBCSRV* xb_smbc_cache_get(
+    SMBCCTX* c, const char* server, const char* share, const char* workgroup, const char* username)
 {
-  std::lock_guard<std::mutex> lock(g_cacheMutex);
+  CServerCache* cache = GetServerCache(c);
+  if (!cache)
+    return nullptr;
+  std::lock_guard<std::mutex> lock(cache->m_lock);
 
   const std::string key = MakeKey(server ? server : "", share ? share : "",
                                   username ? username : "", workgroup ? workgroup : "");
 
-  auto it = g_map.find(key);
-  if (it == g_map.end())
+  auto it = cache->m_map.find(key);
+  if (it == cache->m_map.end())
     return nullptr;
 
   // Move to front (most recently used)
-  g_lru.splice(g_lru.begin(), g_lru, it->second);
+  cache->m_lru.splice(cache->m_lru.begin(), cache->m_lru, it->second);
   return it->second->srv;
 }
 
 // -----------------------------------------------------------------
 // remove_cached_srv_fn - called whenever a server is actually torn
 // down: either by our own synchronous eviction, or by libsmbclient's
-// built-in staleness check. This keeps g_map/g_lru accurate.
+// built-in staleness check. This keeps the map and LRU list accurate.
 // -----------------------------------------------------------------
-int xb_smbc_cache_remove(SMBCCTX* /*c*/, SMBCSRV* srv)
+int xb_smbc_cache_remove(SMBCCTX* c, SMBCSRV* srv)
 {
-  std::lock_guard<std::mutex> lock(g_cacheMutex);
+  CServerCache* cache = GetServerCache(c);
+  if (!cache)
+    return 0;
+  std::lock_guard<std::mutex> lock(cache->m_lock);
 
-  auto keyIt = g_srvToKey.find(srv);
-  if (keyIt == g_srvToKey.end())
+  auto keyIt = cache->m_srvToKey.find(srv);
+  if (keyIt == cache->m_srvToKey.end())
     return 0; // not tracked - already gone, or never entered our cache
 
-  auto mapIt = g_map.find(keyIt->second);
-  if (mapIt != g_map.end())
+  auto mapIt = cache->m_map.find(keyIt->second);
+  if (mapIt != cache->m_map.end())
   {
-    g_lru.erase(mapIt->second);
-    g_map.erase(mapIt);
+    cache->m_lru.erase(mapIt->second);
+    cache->m_map.erase(mapIt);
+    --cache->m_budget->m_tracked;
   }
-  g_srvToKey.erase(keyIt);
+  cache->m_srvToKey.erase(keyIt);
   return 0;
 }
 
@@ -422,24 +495,37 @@ int xb_smbc_cache_remove(SMBCCTX* /*c*/, SMBCSRV* srv)
 // it falls back to force-closing every remaining live server
 // itself - a safety net we must not silently disable.
 // -----------------------------------------------------------------
-int xb_smbc_cache_purge(SMBCCTX* /*c*/)
+int xb_smbc_cache_purge(SMBCCTX* c)
 {
-  std::lock_guard<std::mutex> lock(g_cacheMutex);
-  return g_lru.empty() ? 0 : 1;
+  CServerCache* cache = GetServerCache(c);
+  if (!cache)
+    return 0;
+  std::lock_guard<std::mutex> lock(cache->m_lock);
+  return cache->m_lru.empty() ? 0 : 1;
 }
 
 // -----------------------------------------------------------------
 // Evict the LRU tail immediately.
 // remove_unused_server() is a synchronous network call (tree
-// disconnect + socket close), so it must run WITHOUT g_cacheMutex
+// disconnect + socket close), so it must run WITHOUT the cache's mutex
 // held: on success it calls back into xb_smbc_cache_remove(),
-// which needs to take g_cacheMutex itself - holding it here too
+// which needs to take that mutex itself - holding it here too
 // would self-deadlock (std::mutex isn't recursive).
-// Must be called with the CSMB lock held, same as any other
-// libsmbclient call.
+// Must be called with the context's lock held, same as any other
+// libsmbclient call on it.
+// The budget is the server's, shared by its contexts, but a context
+// can only evict its own servers, and never the one just added,
+// which the call that added it is about to use. Where that leaves
+// none, the server stays over its budget until another of its
+// contexts adds a server, or closes.
 // -----------------------------------------------------------------
-void EvictIfOverCapacity(SMBCCTX* c)
+void EvictIfOverCapacity(SMBCCTX* c, const SMBCSRV* added)
 {
+  CServerCache* cache = GetServerCache(c);
+  const smbc_remove_unused_server_fn removeUnused = smbc_getFunctionRemoveUnusedServer(c);
+  if (!cache)
+    return;
+
   // Try a few candidates - busy checks are cheap (no network I/O),
   // so we can skip over busy entries to keep the tracked count tight.
   constexpr int kMaxCandidates = 5;
@@ -449,18 +535,23 @@ void EvictIfOverCapacity(SMBCCTX* c)
     SMBCSRV* victim = nullptr;
     std::string victimKey;
     {
-      std::lock_guard<std::mutex> lock(g_cacheMutex);
-      if (g_lru.size() <= MAX_CACHED_SERVERS)
+      std::lock_guard<std::mutex> lock(cache->m_lock);
+      if (cache->m_budget->m_tracked <= cache->m_budget->m_limit)
         return;
-      victim = g_lru.back().srv;
-      victimKey = g_lru.back().key;
+      const auto oldest =
+          std::find_if(cache->m_lru.rbegin(), cache->m_lru.rend(),
+                       [added](const CacheEntry& entry) { return entry.srv != added; });
+      if (oldest == cache->m_lru.rend())
+        return;
+      victim = oldest->srv;
+      victimKey = oldest->key;
     }
 
-    if (!g_removeUnusedFn || !victim)
+    if (!removeUnused || !victim)
       return;
 
     auto start = std::chrono::steady_clock::now(); // measures elapsed time
-    int rc = g_removeUnusedFn(c, victim);
+    int rc = removeUnused(c, victim);
     auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                          std::chrono::steady_clock::now() - start)
                          .count();
@@ -478,10 +569,10 @@ void EvictIfOverCapacity(SMBCCTX* c)
 
     // Still busy - rotate to front and try the next candidate.
     {
-      std::lock_guard<std::mutex> lock(g_cacheMutex);
-      auto it = g_map.find(victimKey);
-      if (it != g_map.end() && it->second->srv == victim)
-        g_lru.splice(g_lru.begin(), g_lru, it->second);
+      std::lock_guard<std::mutex> lock(cache->m_lock);
+      auto it = cache->m_map.find(victimKey);
+      if (it != cache->m_map.end() && it->second->srv == victim)
+        cache->m_lru.splice(cache->m_lru.begin(), cache->m_lru, it->second);
     }
     CLog::LogF(LOGDEBUG, "[SMB_SESSION_LIMIT] '{}' still busy, trying next candidate", victimKey);
   }
@@ -500,46 +591,57 @@ int xb_smbc_cache_add(SMBCCTX* c,
                       const char* workgroup,
                       const char* username)
 {
+  CServerCache* cache = GetServerCache(c);
+  if (!cache)
+    return 0;
   {
-    std::lock_guard<std::mutex> lock(g_cacheMutex);
+    std::lock_guard<std::mutex> lock(cache->m_lock);
     const std::string key = MakeKey(server ? server : "", share ? share : "",
                                     username ? username : "", workgroup ? workgroup : "");
-    g_lru.push_front({key, srv});
-    g_map[key] = g_lru.begin();
-    g_srvToKey[srv] = key;
-    CLog::LogF(LOGDEBUG, "[SMB_SESSION_LIMIT] Server cache ADD '{}' (total cached: {})", key,
-               g_lru.size());
+    cache->m_lru.push_front({key, srv});
+    cache->m_map[key] = cache->m_lru.begin();
+    cache->m_srvToKey[srv] = key;
+    ++cache->m_budget->m_tracked;
+    CLog::LogF(LOGDEBUG,
+               "[SMB_SESSION_LIMIT] Server cache ADD '{}' (cached for the server: {}, on this "
+               "context: {})",
+               key, cache->m_budget->m_tracked.load(), cache->m_lru.size());
   }
 
-  EvictIfOverCapacity(c);
+  EvictIfOverCapacity(c, srv);
   return 0;
 }
 
 // -----------------------------------------------------------------
-// Called from CSMB::Deinit() - synchronously close everything
-// we still track before the context is freed.
+// Called as a context is freed - synchronously close everything
+// it still tracks before the context goes.
 // Snapshot the servers first, then call remove_unused_server()
-// WITHOUT g_cacheMutex held to avoid the deadlock described
+// WITHOUT the cache's mutex held to avoid the deadlock described
 // in EvictIfOverCapacity. Entries that still fail (busy)
 // are left tracked; purge will then report "not fully purged" and
 // smbc_free_context()'s own force-close fallback will finish them.
 // -----------------------------------------------------------------
 void ClearServerCache(SMBCCTX* c)
 {
+  CServerCache* cache = GetServerCache(c);
+  if (!cache)
+    return;
+
   std::list<SMBCSRV*> toClose;
   {
-    std::lock_guard<std::mutex> lock(g_cacheMutex);
-    for (const auto& entry : g_lru)
+    std::lock_guard<std::mutex> lock(cache->m_lock);
+    for (const auto& entry : cache->m_lru)
       toClose.push_back(entry.srv);
   }
 
-  if (g_removeUnusedFn)
+  const smbc_remove_unused_server_fn removeUnused = smbc_getFunctionRemoveUnusedServer(c);
+  if (removeUnused)
   {
     for (SMBCSRV* srv : toClose)
     {
       if (!srv)
         continue;
-      int rc = g_removeUnusedFn(c, srv);
+      int rc = removeUnused(c, srv);
       if (rc != 0)
         CLog::LogF(LOGWARNING,
                    "[SMB_SESSION_LIMIT] ClearServerCache: remove_unused_server failed (rc={}) - "
@@ -589,12 +691,7 @@ void xb_smbc_auth(
 // directory is accepted only during the first initialization.
 bool CSMB::IsFirstInit = true;
 
-CSMB::CSMB()
-{
-  m_context = NULL;
-  m_OpenConnections = 0;
-  m_IdleTimeout = 0;
-}
+CSMB::CSMB() = default;
 
 CSMB::~CSMB()
 {
@@ -603,196 +700,348 @@ CSMB::~CSMB()
 
 void CSMB::Deinit()
 {
-  std::unique_lock lock(*this);
-
-  // Close everything we're still tracking before the context goes
-  // away. Our hooks are safe to leave installed: once cleared,
-  // they are inert no-ops.
-  if (m_context)
-    ClearServerCache(m_context);
-
-  /* samba goes loco if deinited while it has some files opened */
-  if (m_context)
-  {
-    smbc_free_context(m_context, 1);
-    m_context = NULL;
-  }
-
-  // The cached remove function pointer is no longer valid.
-  g_removeUnusedFn = nullptr;
+  // The contexts without users are closed now, the others as their last user releases them
+  m_pool.RetireAll();
 }
 
-void CSMB::Init()
+std::string CSMB::GetServerKey(const CURL& url)
+{
+  const std::string& host = url.GetHostName();
+  std::string key = StringUtils::ToLower(host);
+  // an IPv6 address in brackets, so that its last group isn't taken for the port, and in one
+  // spelling, so that its others share its contexts; its scope, an interface's name, is kept as
+  // given
+  if (host.find(':') != std::string::npos)
+  {
+    const size_t scope = host.find('%');
+    const std::string zone = scope == std::string::npos ? "" : host.substr(scope);
+    key = StringUtils::ToLower(host.substr(0, scope));
+    in6_addr address{};
+    std::array<char, INET6_ADDRSTRLEN> spelling{};
+    if (inet_pton(AF_INET6, key.c_str(), &address) == 1 &&
+        inet_ntop(AF_INET6, &address, spelling.data(), spelling.size()))
+      key = spelling.data();
+    key = "[" + key + zone + "]";
+  }
+  // without SMB's own port, which libsmbclient connects to where a URL gives none, so that the server
+  // has the one budget however its URLs are written
+  if (url.HasPort() && url.GetPort() != SMB_TCP_PORT)
+    key += StringUtils::Format(":{}", url.GetPort());
+  return key;
+}
+
+CSmbContextLease CSMB::GetContext(const CURL& url)
+{
+  // By the address the name resolves to, which libsmbclient connects to: a server's name and its
+  // address share its contexts, and so its budget
+  const std::string key = GetServerKey(GetResolvedUrl(url));
+  return m_pool.Checkout(key, 1, [this, &key] { return NewContext(key); });
+}
+
+bool CSMB::CallsOneAtATime() const
+{
+  return !m_threadSupport || m_loggingContexts > 0 || m_sambaLogLevel > 0;
+}
+
+void CSMB::Call(CSmbContext& context, const std::function<void(SMBCCTX*)>& call)
+{
+  std::unique_lock serial(*this, std::defer_lock);
+  if (CallsOneAtATime())
+    serial.lock();
+  std::unique_lock lock(context);
+
+  call(context.Get());
+
+  const int error = errno;
+  lock.unlock();
+  if (serial.owns_lock())
+    serial.unlock();
+  errno = error;
+}
+
+void CSMB::WriteConfig(const std::string& home)
+{
+  const std::shared_ptr<CSettings> settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+
+  // Create ~/.kodi/.smb/smb.conf. This file is used by libsmbclient.
+  // http://us1.samba.org/samba/docs/man/manpages-3/libsmbclient.7.html
+  // http://us1.samba.org/samba/docs/man/manpages-3/smb.conf.5.html
+  std::string smb_conf = home + "/.smb";
+  int result = mkdir(smb_conf.c_str(), 0755);
+  if (result == 0 || (errno == EEXIST && IsFirstInit))
+  {
+    smb_conf += "/smb.conf";
+    FILE* f = fopen(smb_conf.c_str(), "w");
+    if (f != NULL)
+    {
+      fprintf(f, "[global]\n");
+
+      fprintf(f, "\tlock directory = %s/.smb/\n", home.c_str());
+
+      // set minimum smbclient protocol version
+      switch (settings->GetInt(CSettings::SETTING_SMB_MINPROTOCOL))
+      {
+        case 0:
+        default:
+          break;
+        case 1:
+          fprintf(f, "\tclient min protocol = NT1\n");
+          break;
+        case 2:
+          fprintf(f, "\tclient min protocol = SMB2_02\n");
+          break;
+        case 21:
+          fprintf(f, "\tclient min protocol = SMB2_10\n");
+          break;
+        case 3:
+          fprintf(f, "\tclient min protocol = SMB3\n");
+          break;
+      }
+
+      // set maximum smbclient protocol version
+      switch (settings->GetInt(CSettings::SETTING_SMB_MAXPROTOCOL))
+      {
+        case 0:
+        default:
+          break;
+        case 1:
+          fprintf(f, "\tclient max protocol = NT1\n");
+          break;
+        case 2:
+          fprintf(f, "\tclient max protocol = SMB2_02\n");
+          break;
+        case 21:
+          fprintf(f, "\tclient max protocol = SMB2_10\n");
+          break;
+        case 3:
+          fprintf(f, "\tclient max protocol = SMB3\n");
+          break;
+      }
+
+      // set legacy security options
+      if (settings->GetBool(CSettings::SETTING_SMB_LEGACYSECURITY) &&
+          (settings->GetInt(CSettings::SETTING_SMB_MAXPROTOCOL) == 1))
+      {
+        fprintf(f, "\tclient NTLMv2 auth = no\n");
+        fprintf(f, "\tclient use spnego = no\n");
+      }
+
+      // set wins server if there's one. name resolve order defaults to 'lmhosts host wins bcast'.
+      // if no WINS server has been specified the wins method will be ignored.
+      if (!settings->GetString(CSettings::SETTING_SMB_WINSSERVER).empty() &&
+          !StringUtils::EqualsNoCase(settings->GetString(CSettings::SETTING_SMB_WINSSERVER),
+                                     "0.0.0.0"))
+      {
+        fprintf(f, "\twins server = %s\n",
+                settings->GetString(CSettings::SETTING_SMB_WINSSERVER).c_str());
+        fprintf(f, "\tname resolve order = bcast wins host\n");
+      }
+      else
+        fprintf(f, "\tname resolve order = bcast host\n");
+
+      // use user-configured charset. if no charset is specified,
+      // samba tries to use charset 850 but falls back to ASCII in case it is not available
+      if (!CServiceBroker::GetSettingsComponent()
+               ->GetAdvancedSettings()
+               ->m_sambadoscodepage.empty())
+        fprintf(f, "\tdos charset = %s\n",
+                CServiceBroker::GetSettingsComponent()
+                    ->GetAdvancedSettings()
+                    ->m_sambadoscodepage.c_str());
+
+      // include users configuration if available
+      fprintf(f, "\tinclude = %s/.smb/user.conf\n", home.c_str());
+
+      fclose(f);
+    }
+  }
+}
+
+std::shared_ptr<CSmbContext> CSMB::NewContext(const std::string& key)
 {
   std::unique_lock lock(*this);
 
-  if (!m_context)
+  // before libsmbclient's first call
+  static const bool threadSupport = TurnOnThreadSupport();
+  m_threadSupport = threadSupport;
+
+  const std::shared_ptr<CSettings> settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+
+  // libsmbclient sets itself up as its first context is made, from the smb.conf in $HOME/.smb,
+  // so force it to use our own by overriding HOME then
+  const bool first = m_contexts == 0;
+  std::string truehome;
+  if (first)
   {
-    const std::shared_ptr<CSettings> settings =
-        CServiceBroker::GetSettingsComponent()->GetSettings();
-
-    // force libsmbclient to use our own smb.conf by overriding HOME
-    std::string truehome(getenv("HOME"));
+    truehome = getenv("HOME");
     setenv("HOME", CSpecialProtocol::TranslatePath("special://home").c_str(), 1);
-
-    // Create ~/.kodi/.smb/smb.conf. This file is used by libsmbclient.
-    // http://us1.samba.org/samba/docs/man/manpages-3/libsmbclient.7.html
-    // http://us1.samba.org/samba/docs/man/manpages-3/smb.conf.5.html
-    std::string smb_conf;
     std::string home(getenv("HOME"));
     URIUtils::RemoveSlashAtEnd(home);
-    smb_conf = home + "/.smb";
-    int result = mkdir(smb_conf.c_str(), 0755);
-    if (result == 0 || (errno == EEXIST && IsFirstInit))
-    {
-      smb_conf += "/smb.conf";
-      FILE* f = fopen(smb_conf.c_str(), "w");
-      if (f != NULL)
-      {
-        fprintf(f, "[global]\n");
+    WriteConfig(home);
+  }
 
-        fprintf(f, "\tlock directory = %s/.smb/\n", home.c_str());
+  // setup our context
+  SMBCCTX* context = smbc_new_context();
 
-        // set minimum smbclient protocol version
-        switch (settings->GetInt(CSettings::SETTING_SMB_MINPROTOCOL))
-        {
-          case 0:
-          default:
-            break;
-          case 1:
-            fprintf(f, "\tclient min protocol = NT1\n");
-            break;
-          case 2:
-            fprintf(f, "\tclient min protocol = SMB2_02\n");
-            break;
-          case 21:
-            fprintf(f, "\tclient min protocol = SMB2_10\n");
-            break;
-          case 3:
-            fprintf(f, "\tclient min protocol = SMB3\n");
-            break;
-        }
-
-        // set maximum smbclient protocol version
-        switch (settings->GetInt(CSettings::SETTING_SMB_MAXPROTOCOL))
-        {
-          case 0:
-          default:
-            break;
-          case 1:
-            fprintf(f, "\tclient max protocol = NT1\n");
-            break;
-          case 2:
-            fprintf(f, "\tclient max protocol = SMB2_02\n");
-            break;
-          case 21:
-            fprintf(f, "\tclient max protocol = SMB2_10\n");
-            break;
-          case 3:
-            fprintf(f, "\tclient max protocol = SMB3\n");
-            break;
-        }
-
-        // set legacy security options
-        if (settings->GetBool(CSettings::SETTING_SMB_LEGACYSECURITY) &&
-            (settings->GetInt(CSettings::SETTING_SMB_MAXPROTOCOL) == 1))
-        {
-          fprintf(f, "\tclient NTLMv2 auth = no\n");
-          fprintf(f, "\tclient use spnego = no\n");
-        }
-
-        // set wins server if there's one. name resolve order defaults to 'lmhosts host wins bcast'.
-        // if no WINS server has been specified the wins method will be ignored.
-        if (!settings->GetString(CSettings::SETTING_SMB_WINSSERVER).empty() &&
-            !StringUtils::EqualsNoCase(settings->GetString(CSettings::SETTING_SMB_WINSSERVER),
-                                       "0.0.0.0"))
-        {
-          fprintf(f, "\twins server = %s\n",
-                  settings->GetString(CSettings::SETTING_SMB_WINSSERVER).c_str());
-          fprintf(f, "\tname resolve order = bcast wins host\n");
-        }
-        else
-          fprintf(f, "\tname resolve order = bcast host\n");
-
-        // use user-configured charset. if no charset is specified,
-        // samba tries to use charset 850 but falls back to ASCII in case it is not available
-        if (!CServiceBroker::GetSettingsComponent()
-                 ->GetAdvancedSettings()
-                 ->m_sambadoscodepage.empty())
-          fprintf(f, "\tdos charset = %s\n",
-                  CServiceBroker::GetSettingsComponent()
-                      ->GetAdvancedSettings()
-                      ->m_sambadoscodepage.c_str());
-
-        // include users configuration if available
-        fprintf(f, "\tinclude = %s/.smb/user.conf\n", home.c_str());
-
-        fclose(f);
-      }
-    }
-
-    // before libsmbclient's first call
-    static const bool threadSupport = TurnOnThreadSupport();
-    m_threadSupport = threadSupport;
-
-    // setup our context
-    m_context = smbc_new_context();
-    if (!m_context)
-    {
-      CLog::LogF(LOGERROR, "smbc_new_context() failed");
-      setenv("HOME", truehome.c_str(), 1);
-      return;
-    }
-
-    // restore HOME
+  // restore HOME
+  if (first)
     setenv("HOME", truehome.c_str(), 1);
 
-    // Use the modern Samba 4 API (non-deprecated setter functions).
-    smbc_setDebug(m_context, CServiceBroker::GetLogging().CanLogComponent(LOGSAMBA) ? 10 : 0);
-    smbc_setLogCallback(m_context, this, xb_smbc_log);
-    smbc_setFunctionAuthData(m_context, xb_smbc_auth);
-    // Install our cache hooks: get, add, remove, purge - we are
-    // the sole authoritative owner of server caching.
-    smbc_setFunctionGetCachedServer(m_context, xb_smbc_cache_get);
-    smbc_setFunctionAddCachedServer(m_context, xb_smbc_cache_add);
-    smbc_setFunctionRemoveCachedServer(m_context, xb_smbc_cache_remove);
-    smbc_setFunctionPurgeCachedServers(m_context, xb_smbc_cache_purge);
-    smbc_setOptionOneSharePerServer(m_context, false);
-    smbc_setOptionBrowseMaxLmbCount(m_context, 0);
-    smbc_setTimeout(
-        m_context,
-        CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_sambaclienttimeout * 1000);
-
-    // Some older Samba 4.x headers (pre-4.9 / 4.8) still declare these functions
-    // with non-const char* parameters, so a const_cast is needed for compatibility.
-    if (!settings->GetString(CSettings::SETTING_SMB_WORKGROUP).empty())
-      smbc_setWorkgroup(
-          m_context,
-          const_cast<char*>(settings->GetString(CSettings::SETTING_SMB_WORKGROUP).c_str()));
-    smbc_setUser(m_context, const_cast<char*>("guest"));
-
-    // initialize samba and do some hacking into the settings
-    if (smbc_init_context(m_context))
-    {
-      // Every call is made on the context itself, through its smbc_getFunction*() functions,
-      // rather than through the compatibility interface (smbc_open() and the rest).
-      IsFirstInit = false;
-
-      // Cache the remove_unused_server function pointer.
-      g_removeUnusedFn = smbc_getFunctionRemoveUnusedServer(m_context);
-      if (!g_removeUnusedFn)
-      {
-        CLog::LogF(LOGWARNING, "[SMB_SESSION_LIMIT] remove_unused_server function not available; "
-                               "sessions may not be closed on eviction");
-      }
-    }
-    else
-    {
-      smbc_free_context(m_context, 1);
-      m_context = NULL;
-    }
+  if (!context)
+  {
+    CLog::LogF(LOGERROR, "smbc_new_context() failed");
+    return {};
   }
-  m_IdleTimeout = 180;
+
+  // Use the modern Samba 4 API (non-deprecated setter functions).
+  // Samba formats what it logs in one buffer of the process's, without a lock, so calls are made one
+  // at a time from before the level is set until the last context that logs more than errors is
+  // freed, and a context that logs errors only is made (CallsOneAtATime())
+  const int logLevel = CServiceBroker::GetLogging().CanLogComponent(LOGSAMBA) ? 10 : 0;
+  if (logLevel > 0)
+    ++m_loggingContexts;
+  m_sambaLogLevel = logLevel;
+  smbc_setDebug(context, logLevel);
+  smbc_setLogCallback(context, this, xb_smbc_log);
+  smbc_setFunctionAuthData(context, xb_smbc_auth);
+  // Install our cache hooks: get, add, remove, purge - we are
+  // the sole authoritative owner of server caching.
+  // the server's budget of cached connections, shared with its other contexts
+  std::erase_if(g_budgets, [](const auto& entry) { return entry.second.expired(); });
+  std::shared_ptr<CServerBudget> budget = g_budgets[key].lock();
+  if (!budget)
+  {
+    budget = std::make_shared<CServerBudget>(MAX_CACHED_SERVERS);
+    g_budgets[key] = budget;
+  }
+  smbc_setOptionUserData(context, new CServerCache(budget));
+  smbc_setFunctionGetCachedServer(context, xb_smbc_cache_get);
+  smbc_setFunctionAddCachedServer(context, xb_smbc_cache_add);
+  smbc_setFunctionRemoveCachedServer(context, xb_smbc_cache_remove);
+  smbc_setFunctionPurgeCachedServers(context, xb_smbc_cache_purge);
+  smbc_setOptionOneSharePerServer(context, false);
+  smbc_setOptionBrowseMaxLmbCount(context, 0);
+  smbc_setTimeout(
+      context,
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_sambaclienttimeout * 1000);
+
+  // Some older Samba 4.x headers (pre-4.9 / 4.8) still declare these functions
+  // with non-const char* parameters, so a const_cast is needed for compatibility.
+  if (!settings->GetString(CSettings::SETTING_SMB_WORKGROUP).empty())
+    smbc_setWorkgroup(
+        context, const_cast<char*>(settings->GetString(CSettings::SETTING_SMB_WORKGROUP).c_str()));
+  smbc_setUser(context, const_cast<char*>("guest"));
+
+  // initialize samba and do some hacking into the settings
+  if (!smbc_init_context(context))
+  {
+    CLog::LogF(LOGERROR, "smbc_init_context() failed for {}", key);
+    if (logLevel > 0)
+      --m_loggingContexts;
+    delete GetServerCache(context);
+    smbc_setOptionUserData(context, nullptr);
+    // smbc_free_context() takes one off libsmbclient's count of the contexts set up whether or not
+    // this one was, and libsmbclient tears itself down as that comes to none, so the context is
+    // freed only where no other is set up, else once none is
+    if (m_contexts == 0)
+      smbc_free_context(context, 1);
+    else
+      m_failedContexts.push_back(context);
+    return {};
+  }
+
+  IsFirstInit = false;
+  ++m_contexts;
+  CLog::Log(LOGDEBUG, "SMB: Made a context for {} ({} now)", key, m_contexts);
+  return std::make_shared<CSmbContext>(key, context, [this](SMBCCTX* c) { FreeContext(c); });
+}
+
+void CSMB::FreeContext(SMBCCTX* context)
+{
+  // Closing its servers waits on them. Where libsmbclient takes calls on several threads, the lock
+  // isn't needed for that, as the context has no users left.
+  std::unique_lock lock(*this, std::defer_lock);
+  if (CallsOneAtATime())
+    lock.lock();
+  ClearServerCache(context);
+  if (!lock.owns_lock())
+    lock.lock();
+
+  CServerCache* cache = GetServerCache(context);
+  const bool logged = smbc_getDebug(context) > 0;
+  /* samba goes loco if deinited while it has some files opened */
+  smbc_free_context(context, 1);
+  if (logged)
+    --m_loggingContexts;
+  if (cache)
+    cache->m_budget->m_tracked -= cache->m_lru.size();
+  delete cache;
+  --m_contexts;
+
+  // those that failed to set up, now that freeing them can count none down
+  if (m_contexts == 0)
+  {
+    for (SMBCCTX* failed : m_failedContexts)
+      smbc_free_context(failed, 1);
+    m_failedContexts.clear();
+  }
+}
+
+class CSMB::CMaintenanceJob : public CJob
+{
+public:
+  explicit CMaintenanceJob(CSMB& smb) : m_smb(smb) {}
+  // also where the job is cancelled before it ran
+  ~CMaintenanceJob() override { m_smb.m_maintenancePending = false; }
+
+  bool DoWork() override
+  {
+    m_smb.CloseIdleContexts();
+    return true;
+  }
+  const char* GetType() const override { return "smbmaintenance"; }
+
+private:
+  CSMB& m_smb;
+};
+
+void CSMB::CheckIfIdle()
+{
+  // This is called from CApplication::ProcessSlow(), on the UI thread, which waits neither for the
+  // pool, whose lock a checkout holds while it makes a context, nor for the servers a context logs
+  // off from as it closes. A job takes the idle contexts and closes them.
+  if (m_maintenancePending || !m_pool.HasExpired(std::chrono::steady_clock::now()))
+    return;
+  const auto jobManager = CServiceBroker::GetJobManager();
+  if (!jobManager)
+    return;
+  m_maintenancePending = true;
+  jobManager->AddJob(new CMaintenanceJob(*this), nullptr, CJob::PRIORITY_LOW);
+}
+
+void CSMB::CloseIdleContexts()
+{
+  // One at a time, each as it is about to close, so that the others stay in the pool, to be used
+  // again, while one logs off from its servers
+  while (std::shared_ptr<CSmbContext> unused =
+             m_pool.TakeOneUnused(std::chrono::steady_clock::now()))
+  {
+    const std::string key = unused->GetKey();
+    CLog::Log(LOGDEBUG, "SMB: Closing a context of {} unused for a while", key);
+    unused.reset();
+    m_pool.Closed(key);
+  }
+}
+
+size_t CSMB::GetCachedServers(const CURL& url)
+{
+  const std::string key = GetServerKey(GetResolvedUrl(url));
+  std::unique_lock lock(*this);
+  const auto entry = g_budgets.find(key);
+  if (entry == g_budgets.end())
+    return 0;
+  const std::shared_ptr<CServerBudget> budget = entry->second.lock();
+  return budget ? budget->m_tracked.load() : 0;
 }
 
 std::string CSMB::URLEncode(const CURL& url)
@@ -846,58 +1095,14 @@ std::string CSMB::URLEncode(const std::string& value)
   return CURL::Encode(value);
 }
 
-/* This is called from CApplication::ProcessSlow() and is used to tell if smbclient have been idle for too long */
-void CSMB::CheckIfIdle()
-{
-  /* We check if there are open connections. This is done without a lock to not halt the mainthread. It should be thread safe as
-   worst case scenario is that m_OpenConnections could read 0 and then changed to 1 if this happens it will enter the if which will lead to another check, which is locked.  */
-  if (m_OpenConnections == 0)
-  { /* I've set the the maximum IDLE time to be 1 min and 30 sec. */
-    std::unique_lock lock(*this);
-    if (m_OpenConnections == 0 /* check again - when locked */ && m_context != NULL)
-    {
-      if (m_IdleTimeout > 0)
-      {
-        m_IdleTimeout--;
-      }
-      else
-      {
-        CLog::Log(LOGINFO, "Samba is idle. Closing the remaining connections");
-        Deinit();
-      }
-    }
-  }
-}
-
-void CSMB::SetActivityTime()
-{
-  /* Since we get called every 500ms from ProcessSlow we limit the tick count to 180 */
-  /* That means we have 2 ticks per second which equals 180/2 == 90 seconds */
-  m_IdleTimeout = 180;
-}
-
-/* The following two function is used to keep track on how many Opened files/directories there are.
-   This makes the idle timer not count if a movie is paused for example */
-void CSMB::AddActiveConnection()
-{
-  std::unique_lock lock(*this);
-  m_OpenConnections++;
-}
-void CSMB::AddIdleConnection()
-{
-  std::unique_lock lock(*this);
-  m_OpenConnections--;
-  /* If we close a file we reset the idle timer so that we don't have any weird behaviours if a user
-     leaves the movie paused for a long while and then press stop */
-  m_IdleTimeout = 180;
-}
-
 CURL CSMB::GetResolvedUrl(const CURL& url)
 {
   CURL tmpUrl(url);
   std::string resolvedHostName;
 
-  if (CServiceBroker::GetDNSNameCache()->Lookup(tmpUrl.GetHostName(), resolvedHostName))
+  // a name is left as it is where no name cache is registered, as in kodi-test
+  const std::shared_ptr<CDNSNameCache> names = CServiceBroker::GetDNSNameCache();
+  if (names && names->Lookup(tmpUrl.GetHostName(), resolvedHostName))
     tmpUrl.SetHostName(resolvedHostName);
 
   return tmpUrl;
@@ -912,28 +1117,25 @@ CSMBFile::CSMBFile() : CSMBFile(GetDefaultFileOperations())
 CSMBFile::CSMBFile(SMBFileRecovery::ISMBFileOperations& fileOperations)
   : m_fileOperations(fileOperations)
 {
-  m_fileOperations.Init();
-  m_fileOperations.AddActiveConnection();
   m_allowRetry = true;
 }
 
 CSMBFile::~CSMBFile()
 {
   Close();
-  m_fileOperations.AddIdleConnection();
 }
 
 int64_t CSMBFile::GetPosition()
 {
-  std::unique_lock lock(m_fileOperations.GetCriticalSection());
-  if (!m_file || !m_fileOperations.IsValid())
+  std::unique_lock lock(m_lock);
+  if (!m_file)
     return -1;
-  return m_fileOperations.Seek(Context(), m_file, 0, SEEK_CUR);
+  return m_fileOperations.Seek(*m_context, m_file, 0, SEEK_CUR);
 }
 
 int64_t CSMBFile::GetLength()
 {
-  std::unique_lock lock(m_fileOperations.GetCriticalSection());
+  std::unique_lock lock(m_lock);
   if (!m_file && !m_reopenOnNextRead)
     return -1;
   return m_fileSize;
@@ -950,6 +1152,9 @@ bool CSMBFile::Open(const CURL& url)
     CLog::Log(LOGINFO, "SMBFile->Open: Bad URL : '{}'", url.GetRedacted());
     return false;
   }
+
+  std::unique_lock lock(m_lock);
+
   // Keep the URL used for reconnects password-free. Explicit credentials are
   // copied to the password manager after the initial open succeeds.
   m_url = CURL(url.GetWithoutUserDetails());
@@ -960,9 +1165,12 @@ bool CSMBFile::Open(const CURL& url)
   // when opening smb://server xbms will try to find folder.jpg in all shares
   // listed, which will create lot's of open sessions.
 
-  std::string strFileName;
-  m_file = OpenFile(url, strFileName);
-  const int openErrno = errno;
+  const std::string strFileName = GetAuthenticatedPath(m_fileOperations.Resolve(url));
+  // the file stays on this context until it is closed
+  CSmbContextLease context = m_fileOperations.GetContext(url);
+  if (context)
+    m_file = m_fileOperations.Open(*context, strFileName, O_RDONLY);
+  const int openErrno = context ? errno : ENOTCONN;
 
   CLog::Log(LOGDEBUG, "CSMBFile::Open - opened {}, file {}", url.GetRedacted(),
             static_cast<const void*>(m_file));
@@ -973,6 +1181,7 @@ bool CSMBFile::Open(const CURL& url)
               CURL::GetRedacted(strFileName), openErrno, strerror(openErrno));
     return false;
   }
+  m_context = std::move(context);
 
   if (!url.GetPassWord().empty())
   {
@@ -984,29 +1193,23 @@ bool CSMBFile::Open(const CURL& url)
       passwordManager.SaveAuthenticatedURL(resolvedUrl, false);
   }
 
-  std::unique_lock lock(m_fileOperations.GetCriticalSection());
-  if (!m_fileOperations.IsValid())
-  {
-    // Deinit() closes open files when destroying the SMB context, so only
-    // the now-invalid handle needs to be reset here.
-    m_file = nullptr;
-    return false;
-  }
   struct stat tmpBuffer;
-  if (m_fileOperations.Stat(Context(), strFileName, &tmpBuffer) < 0)
+  if (m_fileOperations.Stat(*m_context, strFileName, &tmpBuffer) < 0)
   {
-    m_fileOperations.Close(Context(), m_file);
+    m_fileOperations.Close(*m_context, m_file);
     m_file = nullptr;
+    m_context.Reset();
     return false;
   }
 
   m_fileSize = tmpBuffer.st_size;
 
-  int64_t ret = m_fileOperations.Seek(Context(), m_file, 0, SEEK_SET);
+  int64_t ret = m_fileOperations.Seek(*m_context, m_file, 0, SEEK_SET);
   if (ret < 0)
   {
-    m_fileOperations.Close(Context(), m_file);
+    m_fileOperations.Close(*m_context, m_file);
     m_file = nullptr;
+    m_context.Reset();
     return false;
   }
 
@@ -1021,27 +1224,6 @@ bool CSMBFile::Open(const CURL& url)
   return true;
 }
 
-SMBCFILE* CSMBFile::OpenFile(const CURL& url, std::string& strAuth)
-{
-  SMBCFILE* file = nullptr;
-  m_fileOperations.Init();
-
-  strAuth = GetAuthenticatedPath(m_fileOperations.Resolve(url));
-  std::string strPath = strAuth;
-
-  {
-    std::unique_lock lock(m_fileOperations.GetCriticalSection());
-    if (!m_fileOperations.IsValid())
-      return nullptr;
-    file = m_fileOperations.Open(Context(), strPath, O_RDONLY);
-  }
-
-  if (file)
-    strAuth = strPath;
-
-  return file;
-}
-
 bool CSMBFile::Exists(const CURL& url)
 {
   // we can't open files like smb://file.f or smb://server/file.f
@@ -1049,15 +1231,14 @@ bool CSMBFile::Exists(const CURL& url)
   if (!IsValidFile(url.GetFileName()))
     return false;
 
-  m_fileOperations.Init();
   std::string strFileName = GetAuthenticatedPath(m_fileOperations.Resolve(url));
 
   struct stat info;
 
-  std::unique_lock lock(m_fileOperations.GetCriticalSection());
-  if (!m_fileOperations.IsValid())
+  const CSmbContextLease context = m_fileOperations.GetContext(url);
+  if (!context)
     return false;
-  int iResult = m_fileOperations.Stat(Context(), strFileName, &info);
+  int iResult = m_fileOperations.Stat(*context, strFileName, &info);
 
   if (iResult < 0)
     return false;
@@ -1068,10 +1249,10 @@ int CSMBFile::Stat(struct __stat64* buffer)
 {
   struct stat tmpBuffer = {};
 
-  std::unique_lock lock(m_fileOperations.GetCriticalSection());
-  if (!m_file || !m_fileOperations.IsValid())
+  std::unique_lock lock(m_lock);
+  if (!m_file)
     return -1;
-  int iResult = m_fileOperations.FStat(Context(), m_file, &tmpBuffer);
+  int iResult = m_fileOperations.FStat(*m_context, m_file, &tmpBuffer);
   if (iResult == 0)
     m_fileSize = tmpBuffer.st_size;
   CUtil::StatToStat64(buffer, &tmpBuffer);
@@ -1080,14 +1261,13 @@ int CSMBFile::Stat(struct __stat64* buffer)
 
 int CSMBFile::Stat(const CURL& url, struct __stat64* buffer)
 {
-  m_fileOperations.Init();
   std::string strFileName = GetAuthenticatedPath(m_fileOperations.Resolve(url));
-  std::unique_lock lock(m_fileOperations.GetCriticalSection());
 
-  if (!m_fileOperations.IsValid())
+  const CSmbContextLease context = m_fileOperations.GetContext(url);
+  if (!context)
     return -1;
   struct stat tmpBuffer = {};
-  int iResult = m_fileOperations.Stat(Context(), strFileName, &tmpBuffer);
+  int iResult = m_fileOperations.Stat(*context, strFileName, &tmpBuffer);
   CUtil::StatToStat64(buffer, &tmpBuffer);
   return iResult;
 }
@@ -1144,20 +1324,25 @@ bool CSMBFile::ReopenAtPositionLocked(int64_t offset,
                                       const std::string& reopenPath,
                                       int64_t& resolvedPosition)
 {
-  if (!m_fileOperations.IsValid())
-  {
-    errno = ENOTCONN;
-    return false;
-  }
-
   if (!m_reopenEnabled)
   {
     errno = EINVAL;
     return false;
   }
 
+  // A context the pool no longer hands out, as after Deinit(), is left for another of the server's
+  if (!m_context || m_context->IsRetired())
+  {
+    m_context = m_fileOperations.GetContext(m_url);
+    if (!m_context)
+    {
+      errno = ENOTCONN;
+      return false;
+    }
+  }
+
   errno = 0;
-  SMBCFILE* const newFile = m_fileOperations.Open(Context(), reopenPath, O_RDONLY);
+  SMBCFILE* const newFile = m_fileOperations.Open(*m_context, reopenPath, O_RDONLY);
   if (!newFile)
   {
     if (errno == 0)
@@ -1167,15 +1352,15 @@ bool CSMBFile::ReopenAtPositionLocked(int64_t offset,
 
   struct stat tmpBuffer = {};
   errno = 0;
-  const bool fileSizeAvailable = m_fileOperations.FStat(Context(), newFile, &tmpBuffer) == 0;
+  const bool fileSizeAvailable = m_fileOperations.FStat(*m_context, newFile, &tmpBuffer) == 0;
   if (fileSizeAvailable)
     m_fileSize = tmpBuffer.st_size;
 
-  if (SeekFileExactly(m_fileOperations, Context(), newFile, offset, whence, resolvedPosition) !=
+  if (SeekFileExactly(m_fileOperations, *m_context, newFile, offset, whence, resolvedPosition) !=
       SeekStatus::SUCCESS)
   {
     const int seekErrno = errno;
-    m_fileOperations.Close(Context(), newFile);
+    m_fileOperations.Close(*m_context, newFile);
     errno = seekErrno;
     return false;
   }
@@ -1184,8 +1369,16 @@ bool CSMBFile::ReopenAtPositionLocked(int64_t offset,
   return true;
 }
 
+void CSMBFile::ReleaseContextIfDone()
+{
+  std::unique_lock lock(m_lock);
+  if (!m_file && !m_reopenEnabled)
+    m_context.Reset();
+}
+
 ssize_t CSMBFile::Read(void* lpBuf, size_t uiBufSize)
 {
+  const CAtExit releaseIfDone{[this] { ReleaseContextIfDone(); }};
   if (uiBufSize > SSIZE_MAX)
     uiBufSize = SSIZE_MAX;
 
@@ -1194,11 +1387,9 @@ ssize_t CSMBFile::Read(void* lpBuf, size_t uiBufSize)
   // libsmbclient always return "-1" if called with null buffer
   // regardless of buffer size.
   // To overcome this, force return "0" in that case.
-  std::unique_lock lock(m_fileOperations.GetCriticalSection());
+  std::unique_lock lock(m_lock);
   if (uiBufSize == 0 && lpBuf == NULL)
     return !m_file ? -1 : 0;
-  if (!m_fileOperations.IsValid())
-    return -1;
 
   if (!m_file)
   {
@@ -1245,13 +1436,11 @@ ssize_t CSMBFile::Read(void* lpBuf, size_t uiBufSize)
     m_reopenInProgressGeneration = 0;
   }
 
-  m_fileOperations.SetActivityTime();
-
   const int64_t failedReadOffset = m_readPosition;
   auto readLocked = [&]()
   {
     errno = 0;
-    ssize_t result = m_fileOperations.Read(Context(), m_file, lpBuf, uiBufSize);
+    ssize_t result = m_fileOperations.Read(*m_context, m_file, lpBuf, uiBufSize);
     int readErrno = result < 0 ? errno : 0;
 
     if (m_allowRetry && result < 0 && readErrno == EINVAL)
@@ -1259,7 +1448,7 @@ ssize_t CSMBFile::Read(void* lpBuf, size_t uiBufSize)
       CLog::Log(LOGERROR, "{} - Error( {}, {}, {} ) - Retrying", __FUNCTION__, result, readErrno,
                 strerror(readErrno));
       errno = 0;
-      result = m_fileOperations.Read(Context(), m_file, lpBuf, uiBufSize);
+      result = m_fileOperations.Read(*m_context, m_file, lpBuf, uiBufSize);
       readErrno = result < 0 ? errno : 0;
     }
 
@@ -1303,7 +1492,7 @@ ssize_t CSMBFile::Read(void* lpBuf, size_t uiBufSize)
     m_file = nullptr;
     m_reopenOnNextRead = true;
     m_reopenInProgressGeneration = 0;
-    m_fileOperations.Close(Context(), failedFile);
+    m_fileOperations.Close(*m_context, failedFile);
     errno = originalReadErrno;
     return bytesRead;
   }
@@ -1314,7 +1503,7 @@ ssize_t CSMBFile::Read(void* lpBuf, size_t uiBufSize)
   m_file = nullptr;
   m_reopenOnNextRead = true;
   m_reopenInProgressGeneration = recoveryGeneration;
-  m_fileOperations.Close(Context(), failedFile);
+  m_fileOperations.Close(*m_context, failedFile);
   errno = originalReadErrno;
   lock.unlock();
 
@@ -1402,7 +1591,7 @@ ssize_t CSMBFile::Read(void* lpBuf, size_t uiBufSize)
     m_lastRecoveryError = finalErrno;
     SMBCFILE* const replacementFile = m_file;
     m_file = nullptr;
-    m_fileOperations.Close(Context(), replacementFile);
+    m_fileOperations.Close(*m_context, replacementFile);
     errno = finalErrno;
     lock.unlock();
 
@@ -1434,13 +1623,10 @@ ssize_t CSMBFile::Read(void* lpBuf, size_t uiBufSize)
 
 int64_t CSMBFile::Seek(int64_t iFilePosition, int iWhence)
 {
-  std::unique_lock lock(m_fileOperations.GetCriticalSection());
-  if (!m_fileOperations.IsValid())
-    return -1;
-  m_fileOperations.SetActivityTime();
-
+  const CAtExit releaseIfDone{[this] { ReleaseContextIfDone(); }};
+  std::unique_lock lock(m_lock);
   if (m_file && !m_reopenEnabled)
-    return m_fileOperations.Seek(Context(), m_file, iFilePosition, iWhence);
+    return m_fileOperations.Seek(*m_context, m_file, iFilePosition, iWhence);
 
   const bool seekFromEnd = iWhence == SEEK_END;
   int64_t target = iFilePosition;
@@ -1468,7 +1654,7 @@ int64_t CSMBFile::Seek(int64_t iFilePosition, int iWhence)
   {
     int64_t resolvedPosition = -1;
     const SeekStatus seekStatus =
-        SeekFileExactly(m_fileOperations, Context(), m_file, seekFromEnd ? iFilePosition : target,
+        SeekFileExactly(m_fileOperations, *m_context, m_file, seekFromEnd ? iFilePosition : target,
                         seekFromEnd ? SEEK_END : SEEK_SET, resolvedPosition);
     if (seekStatus == SeekStatus::SUCCESS)
     {
@@ -1476,7 +1662,7 @@ int64_t CSMBFile::Seek(int64_t iFilePosition, int iWhence)
       if (seekFromEnd)
       {
         struct stat tmpBuffer = {};
-        if (m_fileOperations.FStat(Context(), m_file, &tmpBuffer) == 0)
+        if (m_fileOperations.FStat(*m_context, m_file, &tmpBuffer) == 0)
           m_fileSize = tmpBuffer.st_size;
       }
       m_readPosition = target;
@@ -1496,7 +1682,7 @@ int64_t CSMBFile::Seek(int64_t iFilePosition, int iWhence)
       m_reopenInProgressGeneration = 0;
       m_lastRecoveryError = seekErrno;
       ++m_positionGeneration;
-      m_fileOperations.Close(Context(), failedFile);
+      m_fileOperations.Close(*m_context, failedFile);
       errno = seekErrno;
       return -1;
     }
@@ -1513,7 +1699,7 @@ int64_t CSMBFile::Seek(int64_t iFilePosition, int iWhence)
     m_lastRecoveryError = seekErrno;
     m_file = nullptr;
     m_reopenOnNextRead = true;
-    m_fileOperations.Close(Context(), failedFile);
+    m_fileOperations.Close(*m_context, failedFile);
   }
   else if (!m_reopenEnabled || !m_reopenOnNextRead)
   {
@@ -1593,7 +1779,7 @@ int64_t CSMBFile::Seek(int64_t iFilePosition, int iWhence)
 
 void CSMBFile::Close()
 {
-  std::unique_lock lock(m_fileOperations.GetCriticalSection());
+  std::unique_lock lock(m_lock);
 
   SMBCFILE* const file = m_file;
   m_file = nullptr;
@@ -1604,32 +1790,32 @@ void CSMBFile::Close()
   ++m_positionGeneration;
   ResetRecoveryStateLocked();
 
-  if (file && m_fileOperations.IsValid())
+  if (file && m_context)
   {
     CLog::Log(LOGDEBUG, "CSMBFile::Close closing file {}", static_cast<const void*>(file));
-    m_fileOperations.Close(Context(), file);
+    m_fileOperations.Close(*m_context, file);
   }
+  m_context.Reset();
 }
 
 ssize_t CSMBFile::Write(const void* lpBuf, size_t uiBufSize)
 {
-  std::unique_lock lock(m_fileOperations.GetCriticalSection());
-  if (!m_file || !m_fileOperations.IsValid())
+  std::unique_lock lock(m_lock);
+  if (!m_file)
     return -1;
 
-  return m_fileOperations.Write(Context(), m_file, lpBuf, uiBufSize);
+  return m_fileOperations.Write(*m_context, m_file, lpBuf, uiBufSize);
 }
 
 bool CSMBFile::Delete(const CURL& url)
 {
-  m_fileOperations.Init();
   std::string strFile = GetAuthenticatedPath(m_fileOperations.Resolve(url));
 
-  std::unique_lock lock(m_fileOperations.GetCriticalSection());
-  if (!m_fileOperations.IsValid())
+  const CSmbContextLease context = m_fileOperations.GetContext(url);
+  if (!context)
     return false;
 
-  int result = m_fileOperations.Unlink(Context(), strFile);
+  int result = m_fileOperations.Unlink(*context, strFile);
 
   if (result != 0)
     CLog::Log(LOGERROR, "{} - Error( {} )", __FUNCTION__, strerror(errno));
@@ -1639,14 +1825,13 @@ bool CSMBFile::Delete(const CURL& url)
 
 bool CSMBFile::Rename(const CURL& url, const CURL& urlnew)
 {
-  m_fileOperations.Init();
   std::string strFile = GetAuthenticatedPath(m_fileOperations.Resolve(url));
   std::string strFileNew = GetAuthenticatedPath(m_fileOperations.Resolve(urlnew));
-  std::unique_lock lock(m_fileOperations.GetCriticalSection());
-  if (!m_fileOperations.IsValid())
+  const CSmbContextLease context = m_fileOperations.GetContext(url);
+  if (!context)
     return false;
 
-  int result = m_fileOperations.Rename(Context(), strFile, strFileNew);
+  int result = m_fileOperations.Rename(*context, strFile, strFileNew);
 
   if (result != 0)
     CLog::Log(LOGERROR, "{} - Error( {} )", __FUNCTION__, strerror(errno));
@@ -1666,19 +1851,20 @@ bool CSMBFile::OpenForWrite(const CURL& url, bool bOverWrite)
     return false;
 
   std::string strFileName = GetAuthenticatedPath(m_fileOperations.Resolve(url));
-  std::unique_lock lock(m_fileOperations.GetCriticalSection());
-  if (!m_fileOperations.IsValid())
+  std::unique_lock lock(m_lock);
+  CSmbContextLease context = m_fileOperations.GetContext(url);
+  if (!context)
     return false;
 
   if (bOverWrite)
   {
     CLog::Log(LOGWARNING, "SMBFile::OpenForWrite() called with overwriting enabled! - {}",
               CURL::GetRedacted(strFileName));
-    m_file = m_fileOperations.Create(Context(), strFileName);
+    m_file = m_fileOperations.Create(*context, strFileName);
   }
   else
   {
-    m_file = m_fileOperations.Open(Context(), strFileName, O_RDWR);
+    m_file = m_fileOperations.Open(*context, strFileName, O_RDWR);
   }
 
   if (!m_file)
@@ -1690,6 +1876,8 @@ bool CSMBFile::OpenForWrite(const CURL& url, bool bOverWrite)
     return false;
   }
 
+  // the file stays on this context until it is closed
+  m_context = std::move(context);
   // We've successfully opened the file!
   return true;
 }

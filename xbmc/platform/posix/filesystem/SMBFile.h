@@ -14,6 +14,7 @@
 
 //////////////////////////////////////////////////////////////////////
 
+#include "SMBContextPool.h"
 #include "URL.h"
 #include "filesystem/IFile.h"
 #include "threads/CriticalSection.h"
@@ -21,7 +22,10 @@
 #include <atomic>
 #include <cerrno>
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <string>
+#include <vector>
 
 #define NT_STATUS_CONNECTION_REFUSED long(0xC0000000 | 0x0236)
 #define NT_STATUS_INVALID_HANDLE long(0xC0000000 | 0x0008)
@@ -34,23 +38,45 @@ typedef _SMBCCTX SMBCCTX;
 struct _SMBCFILE;
 typedef _SMBCFILE SMBCFILE;
 
+/*!
+ \brief Kodi's libsmbclient contexts, one for each server. Its lock is held to set libsmbclient up
+ (smb.conf, and making and freeing contexts, as libsmbclient's configuration is global), and,
+ where calls are made one at a time (CallsOneAtATime()), around every call.
+ */
 class CSMB : public CCriticalSection
 {
 public:
   CSMB();
   ~CSMB();
-  void Init();
+  //! \brief Closes every context once its users have released it
   void Deinit();
-  /* Makes sense to be called after acquiring the lock */
-  bool IsSmbValid() const { return m_context != nullptr; }
-  //! The context every call is made on, null until Init(). Call it with the lock held.
-  SMBCCTX* GetContext() const { return m_context; }
+  //! \brief Closes the contexts that have been unused for long enough, on a job
+  void CheckIfIdle();
+
+  //! \brief A use of a context of url's server, empty where none could be made
+  CSmbContextLease GetContext(const CURL& url);
+  //! \brief The key the contexts of url's server are pooled under: its host in lower case, an IPv6
+  //! address in brackets, and its port where it has one other than 445, SMB's own
+  static std::string GetServerKey(const CURL& url);
+  //! \brief The connections the contexts of url's server keep between them
+  size_t GetCachedServers(const CURL& url);
+
+  /*!
+   \brief Runs call on context, with what a call needs held: the context's lock, and where calls
+   are made one at a time (CallsOneAtATime()), this lock too. errno is as call left it.
+   */
+  void Call(CSmbContext& context, const std::function<void(SMBCCTX*)>& call);
+
+  /*!
+   \brief Whether libsmbclient's calls are made one at a time, whatever their context: where it has
+   no thread support, and while Samba logs more than its errors, as Kodi's SMB component logging has
+   it. Samba formats each message in one buffer of the process's, without a lock.
+   */
+  bool CallsOneAtATime() const;
+
   //! Whether libsmbclient may take calls on several threads at once, each on its own context
   bool HasThreadSupport() const { return m_threadSupport; }
-  void CheckIfIdle();
-  void SetActivityTime();
-  void AddActiveConnection();
-  void AddIdleConnection();
+
   std::string URLEncode(const std::string &value);
   std::string URLEncode(const CURL &url);
 
@@ -58,10 +84,25 @@ public:
   static CURL GetResolvedUrl(const CURL& url);
 
 private:
-  SMBCCTX *m_context;
-  int m_OpenConnections;
-  unsigned int m_IdleTimeout;
+  class CMaintenanceJob;
+  void CloseIdleContexts();
+  std::shared_ptr<CSmbContext> NewContext(const std::string& key);
+  void FreeContext(SMBCCTX* context);
+  void WriteConfig(const std::string& home);
+
+  CSmbContextPool m_pool;
+  //! The contexts set up and not yet freed, under the lock. libsmbclient sets itself up, reading
+  //! smb.conf, as the first is made, and tears that down as the last is freed.
+  unsigned int m_contexts = 0;
+  //! Contexts that failed to set up, freed once none is, under the lock
+  std::vector<SMBCCTX*> m_failedContexts;
   std::atomic<bool> m_threadSupport{false};
+  //! The contexts set up to log more than Samba's errors, and the level the last one made set, as
+  //! Samba keeps one for the process
+  std::atomic<unsigned int> m_loggingContexts{0};
+  std::atomic<int> m_sambaLogLevel{0};
+  //! A maintenance job, which closes idle contexts, is queued or running
+  std::atomic<bool> m_maintenancePending{false};
   static bool IsFirstInit;
 };
 
@@ -76,28 +117,22 @@ class ISMBFileOperations
 public:
   virtual ~ISMBFileOperations() = default;
 
-  virtual void Init() = 0;
-  virtual void AddActiveConnection() = 0;
-  virtual void AddIdleConnection() = 0;
-  virtual void SetActivityTime() = 0;
-  virtual bool IsValid() const = 0;
-  virtual CCriticalSection& GetCriticalSection() = 0;
+  //! A use of a context of url's server, for a call, or for as long as a file is open on it
+  virtual CSmbContextLease GetContext(const CURL& url) = 0;
   virtual CURL Resolve(const CURL& url) = 0;
   virtual std::string URLEncode(const CURL& url) = 0;
-  //! The context to make the calls below on. Call it with GetCriticalSection() held.
-  virtual SMBCCTX* GetContext() = 0;
 
-  // A file is used on the context it was opened on
-  virtual SMBCFILE* Open(SMBCCTX* context, const std::string& path, int flags) = 0;
-  virtual SMBCFILE* Create(SMBCCTX* context, const std::string& path) = 0;
-  virtual int Close(SMBCCTX* context, SMBCFILE* file) = 0;
-  virtual ssize_t Read(SMBCCTX* context, SMBCFILE* file, void* buffer, size_t size) = 0;
-  virtual ssize_t Write(SMBCCTX* context, SMBCFILE* file, const void* buffer, size_t size) = 0;
-  virtual int64_t Seek(SMBCCTX* context, SMBCFILE* file, int64_t offset, int whence) = 0;
-  virtual int Stat(SMBCCTX* context, const std::string& path, struct stat* buffer) = 0;
-  virtual int FStat(SMBCCTX* context, SMBCFILE* file, struct stat* buffer) = 0;
-  virtual int Unlink(SMBCCTX* context, const std::string& path) = 0;
-  virtual int Rename(SMBCCTX* context, const std::string& from, const std::string& to) = 0;
+  // Calls on a context, which take its lock. A file is used on the context it was opened on.
+  virtual SMBCFILE* Open(CSmbContext& context, const std::string& path, int flags) = 0;
+  virtual SMBCFILE* Create(CSmbContext& context, const std::string& path) = 0;
+  virtual int Close(CSmbContext& context, SMBCFILE* file) = 0;
+  virtual ssize_t Read(CSmbContext& context, SMBCFILE* file, void* buffer, size_t size) = 0;
+  virtual ssize_t Write(CSmbContext& context, SMBCFILE* file, const void* buffer, size_t size) = 0;
+  virtual int64_t Seek(CSmbContext& context, SMBCFILE* file, int64_t offset, int whence) = 0;
+  virtual int Stat(CSmbContext& context, const std::string& path, struct stat* buffer) = 0;
+  virtual int FStat(CSmbContext& context, SMBCFILE* file, struct stat* buffer) = 0;
+  virtual int Unlink(CSmbContext& context, const std::string& path) = 0;
+  virtual int Rename(CSmbContext& context, const std::string& from, const std::string& to) = 0;
 };
 
 constexpr bool IsReconnectableReadError(int error) noexcept
@@ -128,7 +163,6 @@ class CSMBFile : public IFile
 {
 public:
   CSMBFile();
-  SMBCFILE* OpenFile(const CURL& url, std::string& strAuth);
   ~CSMBFile() override;
   void Close() override;
   int64_t Seek(int64_t iFilePosition, int iWhence = SEEK_SET) override;
@@ -158,17 +192,21 @@ protected:
   bool m_allowRetry;
 
 private:
-  //! The context to make a call on, with the operations' lock held
-  SMBCCTX* Context() { return m_fileOperations.GetContext(); }
   bool CanAttemptRecoveryLocked();
   bool BeginRecoveryAttemptLocked();
   void ResetRecoveryStateLocked();
+  //! Lets go of the file's context once it can't be read any more, as after a recovery that failed
+  void ReleaseContextIfDone();
   bool ReopenAtPositionLocked(int64_t offset,
                               int whence,
                               const std::string& reopenPath,
                               int64_t& resolvedPosition);
 
   SMBFileRecovery::ISMBFileOperations& m_fileOperations;
+  //! Guards the file's state. Taken before a context's lock, never after it.
+  CCriticalSection m_lock;
+  //! The context m_file is open on, kept while a reopen is due
+  CSmbContextLease m_context;
   bool m_reopenEnabled{false};
   bool m_reopenOnNextRead{false};
   int64_t m_readPosition{0};
