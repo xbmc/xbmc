@@ -1,5 +1,6 @@
 set(SOURCES TestFFmpegImage.cpp
             TestGUIColorManager.cpp
+            TestGUIControl.cpp
             TestGUIControlFactory.cpp
             TestGUIControlProfiler.cpp
             TestGUIControlGroup.cpp
