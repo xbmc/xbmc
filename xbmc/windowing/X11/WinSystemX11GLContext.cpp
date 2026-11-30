@@ -28,7 +28,7 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WindowSystemFactory.h"
 
-#if defined(HAVE_NVDEC)
+#if defined(HAVE_NVDEC) && defined(HAVE_NVDEC_X11)
 #include "cores/VideoPlayer/DVDCodecs/Video/NVDEC.h"
 #include "cores/VideoPlayer/VideoRenderers/HwDecRender/RendererNVDECGL.h"
 #endif
@@ -382,7 +382,7 @@ bool CWinSystemX11GLContext::RefreshGLContext(
   {
     VDPAURegister();
     VDPAURegisterRender();
-#if defined(HAVE_NVDEC)
+#if defined(HAVE_NVDEC) && defined(HAVE_NVDEC_X11)
     if (NVDEC::CDecoder::Register())
       CRendererNVDECGL::Register();
 #endif
