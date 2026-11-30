@@ -41,7 +41,15 @@ protected:
 private:
   int GetSocket() { return m_sock; }
   void queryInterfaceList();
+
+  template<typename Row>
+  static void CALLBACK OnChange(PVOID context, Row* row, MIB_NOTIFICATION_TYPE type);
+
   int m_sock;
   CStopWatch m_netrefreshTimer;
   CCriticalSection m_critSection;
+  HANDLE m_interfaceChange{nullptr};
+  HANDLE m_addressChange{nullptr};
+  HANDLE m_routeChange{nullptr};
+  bool m_watching{false};
 };

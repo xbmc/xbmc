@@ -9,8 +9,10 @@
 #pragma once
 
 #include "network/Network.h"
+#include "utils/Stopwatch.h"
 
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -29,10 +31,16 @@ public:
         unsigned long host,
         const std::chrono::milliseconds timeout = std::chrono::milliseconds(2000)) override;
 
-private:
+  protected:
+    void UpdateInterfaces() override;
+
+  private:
     int GetSocket() { return m_sock; }
     void queryInterfaceList();
+    void queryInterfaceListLocked();
 
     int m_sock;
+    std::mutex m_queryMutex;
+    CStopWatch m_refreshTimer;
 };
 

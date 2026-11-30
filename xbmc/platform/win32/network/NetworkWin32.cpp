@@ -45,18 +45,51 @@ std::unique_ptr<CNetworkBase> CNetworkBase::GetNetwork()
 CNetworkWin32::CNetworkWin32()
  : CNetworkBase()
 {
-  queryInterfaceList();
+  m_watching = NotifyIpInterfaceChange(AF_UNSPEC, OnChange<MIB_IPINTERFACE_ROW>, this, FALSE,
+                                       &m_interfaceChange) == NO_ERROR &&
+               NotifyUnicastIpAddressChange(AF_UNSPEC, OnChange<MIB_UNICASTIPADDRESS_ROW>, this,
+                                            FALSE, &m_addressChange) == NO_ERROR &&
+               NotifyRouteChange2(AF_UNSPEC, OnChange<MIB_IPFORWARD_ROW2>, this, FALSE,
+                                  &m_routeChange) == NO_ERROR;
+
+  // Query after subscribing, so that a change in between isn't missed.
+  {
+    std::unique_lock lock(m_critSection);
+    queryInterfaceList();
+  }
+
+  if (!m_watching)
+    CLog::LogF(LOGWARNING, "Unable to watch for interface changes, polling instead");
 }
 
 CNetworkWin32::~CNetworkWin32(void)
 {
+  // Waits for running callbacks to return.
+  for (HANDLE notification : {m_interfaceChange, m_addressChange, m_routeChange})
+  {
+    if (notification)
+      CancelMibChangeNotify2(notification);
+  }
+
   m_netrefreshTimer.Stop();
 }
 
+template<typename Row>
+void CALLBACK CNetworkWin32::OnChange(PVOID context, Row*, MIB_NOTIFICATION_TYPE)
+{
+  auto* network = static_cast<CNetworkWin32*>(context);
+  std::unique_lock lock(network->m_critSection);
+  network->queryInterfaceList();
+}
+
+// Without notifications, requery at most every 5 s while connected, and on every lookup while not
+// connected. An empty list, as after a failed query, is requeried on every lookup either way.
 void CNetworkWin32::UpdateInterfaces()
 {
   std::unique_lock lock(m_critSection);
-  if (m_netrefreshTimer.GetElapsedSeconds() >= 5.0f || !GetInterfaces().IsConnected())
+  if (!GetInterfaces().IsAvailable() ||
+      (!m_watching &&
+       (m_netrefreshTimer.GetElapsedSeconds() >= 5.0f || !GetInterfaces().IsConnected())))
     queryInterfaceList();
 }
 
