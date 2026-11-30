@@ -126,6 +126,7 @@ public:
   GLint ShaderGetCoord1();
   GLint ShaderGetDepth();
   GLint ShaderGetUniCol();
+  GLint ShaderGetSqrtAlpha();
   GLint ShaderGetModel();
   GLint ShaderGetMatrix();
   GLint ShaderGetClip();
