@@ -580,11 +580,32 @@ bool CGUIMediaWindow::OnMessage(CGUIMessage& message)
       // application is already shutting down.
       if (g_application.IsStopping())
         return true;
+
+      const bool handled{CGUIWindow::OnMessage(message)};
+      // A third parameter names the item of the folder to select
+      SelectItem(message.GetStringParam(2));
+      return handled;
     }
-    break;
   }
 
   return CGUIWindow::OnMessage(message);
+}
+
+void CGUIMediaWindow::SelectItem(const std::string& path)
+{
+  if (path.empty())
+    return;
+
+  for (int i = 0; i < m_vecItems->Size(); ++i)
+  {
+    // The parent folder item can lead back to the same path
+    const CFileItem& item{*m_vecItems->Get(i)};
+    if (!item.IsParentFolder() && URIUtils::PathEquals(item.GetPath(), path, true))
+    {
+      m_viewControl.SetSelectedItem(i);
+      return;
+    }
+  }
 }
 
 /*!

@@ -157,6 +157,8 @@ protected:
   void RestoreSelectedItemFromHistory();
   void GetDirectoryHistoryString(const CFileItem* pItem, std::string& strHistoryString) const;
   void SetHistoryForPath(const std::string& strDirectory);
+  //! \brief Select the item at \p path, if the listing holds it
+  void SelectItem(const std::string& path);
   virtual void LoadPlayList(const std::string& strFileName) {}
   virtual bool OnPlayMedia(int iItem, const std::string &player = "");
   virtual bool OnPlayAndQueueMedia(const CFileItemPtr& item, const std::string& player = "");
