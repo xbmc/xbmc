@@ -1,0 +1,11 @@
+--- a/Lib/urllib/request.py
++++ b/Lib/urllib/request.py
+@@ -2045,7 +2045,7 @@
+     return False
+ 
+ 
+-if sys.platform == 'darwin':
++if False:  # no _scproxy on tvOS
+     from _scproxy import _get_proxy_settings, _get_proxies
+ 
+     def proxy_bypass_macosx_sysconf(host):
