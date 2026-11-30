@@ -55,12 +55,6 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   // Never reset: once the activity goes away, the native side exits the process.
   private static boolean mShuttingDown = false;
 
-  // Launchers that support the Recommended Content API
-  private final Set<String> mRecommendedLaunchers = new HashSet<String>() {{
-    add("com.google.android.tvlauncher"); // Android TV Stock
-    add("com.spocky.projengmenu"); // Projectivy Launcher
-  }};
-
   native void _onNewIntent(Intent intent);
 
   native void _onActivityResult(int requestCode, int resultCode, Intent resultData);
@@ -143,7 +137,7 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
     if (getPackageManager().hasSystemFeature(FEATURE_LEANBACK))
     {
       if (Build.VERSION.SDK_INT >= VERSION_CODES.O
-          && mRecommendedLaunchers.contains(getLauncherName()))
+          && hasRecommendedLauncher())
       {
         TvUtil.scheduleSyncingChannel(this);
       }
@@ -287,7 +281,7 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
 
     if (getPackageManager().hasSystemFeature(FEATURE_LEANBACK)
         && Build.VERSION.SDK_INT >= VERSION_CODES.O
-        && mRecommendedLaunchers.contains(getLauncherName())) {
+        && hasRecommendedLauncher()) {
       TvUtil.scheduleSyncingChannel(this);
     }
 
@@ -383,5 +377,26 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
       name = res.activityInfo.packageName;
     }
     return name;
+  }
+
+  /**
+   * Whether a launcher that supports the Recommended Content API is installed. It need not be the
+   * one the home intent resolves to: a system launcher can outrank the launcher in use.
+   */
+  private boolean hasRecommendedLauncher() {
+    // Launchers that support the Recommended Content API
+    final Set<String> recommendedLaunchers = new HashSet<String>() {{
+      add("com.google.android.tvlauncher"); // Android TV Stock
+      add("com.spocky.projengmenu"); // Projectivy Launcher
+    }};
+
+    final Intent intent = new Intent(Intent.ACTION_MAIN);
+    intent.addCategory(Intent.CATEGORY_HOME);
+    for (final ResolveInfo res : getPackageManager().queryIntentActivities(intent, 0)) {
+      if (recommendedLaunchers.contains(res.activityInfo.packageName)) {
+        return true;
+      }
+    }
+    return false;
   }
 }
