@@ -15,10 +15,13 @@ set(WASM_PACKAGE_DIR ${CMAKE_BINARY_DIR}/wasm_packaging)
 
 add_custom_target(package
   DEPENDS ${APP_NAME_LC}
-  COMMAND ${CMAKE_COMMAND} -E make_directory ${WASM_PACKAGE_DIR}
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${WASM_PACKAGE_DIR}/media
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
           ${CMAKE_SOURCE_DIR}/tools/wasm/kodi.html
           ${WASM_PACKAGE_DIR}/index.html
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+          ${CMAKE_SOURCE_DIR}/media/splash.jpg
+          ${WASM_PACKAGE_DIR}/media/splash.jpg
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
           ${CMAKE_BINARY_DIR}/${APP_NAME_LC}.js
           ${CMAKE_BINARY_DIR}/${APP_NAME_LC}.wasm
