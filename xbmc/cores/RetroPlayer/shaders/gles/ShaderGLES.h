@@ -43,6 +43,7 @@ public:
   void SetSizes(const float2& nextSize,
                 const float2& prevSize = float2{},
                 const float2& prevTextureSize = float2{}) override;
+  void SetParameterValues(const ShaderParameterMap& values) override;
   bool PrepareParameters(IShaderTexture& sourceTexture,
                          const std::vector<std::unique_ptr<IShaderTexture>>& pShaderTextures,
                          const std::vector<std::unique_ptr<IShader>>& pShaders,
@@ -94,6 +95,7 @@ private:
 
   // Struct with all parameters pertaining to the shader
   ShaderParameterMap m_shaderParameters;
+  ShaderParameterMap m_presetParameters;
 
   // Look-up textures pertaining to the shader
   std::vector<std::shared_ptr<IShaderLut>> m_luts;

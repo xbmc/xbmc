@@ -1,5 +1,6 @@
 set(SOURCES TestDialogInGameSaves.cpp
             TestLeaderboardUtils.cpp
+            TestVideoFilterList.cpp
 )
 
 # Cleared explicitly: this directory is entered from the one above, which has

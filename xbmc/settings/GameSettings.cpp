@@ -8,6 +8,8 @@
 
 #include "GameSettings.h"
 
+#include <utility>
+
 using namespace KODI;
 
 CGameSettings &CGameSettings::operator=(const CGameSettings &rhs)
@@ -15,6 +17,8 @@ CGameSettings &CGameSettings::operator=(const CGameSettings &rhs)
   if (this != &rhs)
   {
     m_videoFilter = rhs.m_videoFilter;
+    m_shaderParameters = rhs.m_shaderParameters;
+    m_videoFilterRevision = rhs.m_videoFilterRevision;
     m_stretchMode = rhs.m_stretchMode;
     m_rotationDegCCW = rhs.m_rotationDegCCW;
     m_bezelEnabled = rhs.m_bezelEnabled;
@@ -25,6 +29,7 @@ CGameSettings &CGameSettings::operator=(const CGameSettings &rhs)
 void CGameSettings::Reset()
 {
   m_videoFilter.clear();
+  m_shaderParameters.clear();
   m_stretchMode = RETRO::STRETCHMODE::Normal;
   m_rotationDegCCW = 0;
   m_bezelEnabled = true;
@@ -41,6 +46,22 @@ void CGameSettings::SetVideoFilter(std::string_view videoFilter)
   if (videoFilter != m_videoFilter)
   {
     m_videoFilter = videoFilter;
+    m_shaderParameters.clear();
+    SetChanged();
+  }
+}
+
+void CGameSettings::ReloadVideoFilter()
+{
+  ++m_videoFilterRevision;
+  SetChanged();
+}
+
+void CGameSettings::SetShaderParameters(std::map<std::string, float, std::less<>> parameters)
+{
+  if (parameters != m_shaderParameters)
+  {
+    m_shaderParameters = std::move(parameters);
     SetChanged();
   }
 }

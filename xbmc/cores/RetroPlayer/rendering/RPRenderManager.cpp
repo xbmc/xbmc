@@ -1023,7 +1023,9 @@ std::shared_ptr<CRPBaseRenderer> CRPRenderManager::GetRendererForSettings(
     renderer->SetScalingMethod(effectiveRenderSettings.VideoSettings().GetScalingMethod());
     renderer->SetStretchMode(effectiveRenderSettings.VideoSettings().GetRenderStretchMode());
     renderer->SetRenderRotation(effectiveRenderSettings.VideoSettings().GetRenderRotation());
-    renderer->SetShaderPreset(effectiveRenderSettings.VideoSettings().GetShaderPreset());
+    renderer->SetShaderPreset(effectiveRenderSettings.VideoSettings().GetShaderPreset(),
+                              effectiveRenderSettings.VideoSettings().GetShaderPresetRevision());
+    renderer->SetShaderParameters(effectiveRenderSettings.VideoSettings().GetShaderParameters());
   }
 
   return renderer;
@@ -1069,6 +1071,11 @@ std::shared_ptr<CRPBaseRenderer> CRPRenderManager::GetRendererForPool(
   if (!renderer)
   {
     const std::string& shaderPreset = renderSettings.VideoSettings().GetShaderPreset();
+
+    // Renderers that loaded presets before a file changed aren't used again
+    std::erase_if(
+        m_renderers, [&renderSettings](const std::shared_ptr<CRPBaseRenderer>& it)
+        { return it->IsOutdated(renderSettings.VideoSettings().GetShaderPresetRevision()); });
 
     CLog::Log(LOGDEBUG, "RetroPlayer[RENDER]: Creating renderer for {}",
               m_processInfo.GetRenderSystemName(bufferPool));

@@ -48,6 +48,7 @@ public:
   const std::string& GetShaderPreset() const override;
   std::vector<ShaderPass>& GetPasses() override { return m_passes; }
   void ReleaseTextures() override;
+  void SetParameterValues(const ShaderParameterMap& values) override;
 
 protected:
   // Shader interface
@@ -86,6 +87,8 @@ protected:
 
   // All video shader passes of the currently loaded preset
   std::vector<ShaderPass> m_passes;
+
+  ShaderParameterMap m_parameterValues;
 
   // Video shaders for the shader passes
   std::vector<std::unique_ptr<IShader>> m_pShaders;

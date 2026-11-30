@@ -9,19 +9,24 @@
 #include "DialogGameVideoFilter.h"
 
 #include "ServiceBroker.h"
-#include "URL.h"
 #include "addons/AddonInstaller.h"
 #include "addons/AddonManager.h"
+#include "addons/IAddon.h"
 #include "addons/addoninfo/AddonType.h"
 #include "cores/RetroPlayer/guibridge/GUIGameVideoHandle.h"
 #include "cores/RetroPlayer/rendering/RenderVideoSettings.h"
 #include "cores/RetroPlayer/shaders/ShaderPresetFactory.h"
+#include "dialogs/GUIDialogContextMenu.h"
+#include "dialogs/GUIDialogFileBrowser.h"
+#include "dialogs/GUIDialogKaiToast.h"
+#include "dialogs/GUIDialogYesNo.h"
 #include "filesystem/File.h"
-#include "filesystem/SpecialProtocol.h"
 #include "games/GameServices.h"
 #include "games/dialogs/DialogGameDefines.h"
+#include "games/dialogs/osd/DialogGameShaderParameters.h"
 #include "guilib/GUIBaseContainer.h"
 #include "guilib/GUIComponent.h"
+#include "guilib/GUIKeyboardFactory.h"
 #include "guilib/GUIMessage.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/WindowIDs.h"
@@ -32,17 +37,20 @@
 #include "resources/ResourcesComponent.h"
 #include "settings/GameSettings.h"
 #include "settings/MediaSettings.h"
+#include "settings/MediaSourceSettings.h"
+#include "storage/MediaManager.h"
 #include "threads/SystemClock.h"
 #include "utils/ArtTypes.h"
 #include "utils/DefaultArt.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
-#include "utils/XBMCTinyXML2.h"
 #include "utils/log.h"
 
 #include <algorithm>
+#include <optional>
 #include <stdlib.h>
+#include <utility>
 
 using namespace KODI;
 using namespace GAME;
@@ -57,6 +65,18 @@ constexpr const char* ICON_VIDEO = "";
 // Window property telling the skin which way the filters moved to another
 // category: "next" or "previous"
 constexpr const char* PROPERTY_CATEGORY_MOVE = "categorymove";
+
+// Item properties: a filter's place in the list of filters, and the action of
+// an item that isn't a filter
+constexpr const char* PROPERTY_LIST_INDEX = "game.videofilter.listindex";
+constexpr const char* PROPERTY_ACTION = "game.videofilter.action";
+constexpr const char* ACTION_ADD = "add";
+
+#if defined(HAS_GL) || defined(HAS_GLES)
+constexpr const char* PRESET_MASK = ".glslp";
+#else
+constexpr const char* PRESET_MASK = ".cgp";
+#endif
 
 // Long enough for a skin to slide the new filters in, as Kodi resets an
 // animation whose condition ends before it does
@@ -74,6 +94,12 @@ const std::vector<ScalingMethodProperties> scalingMethods = {
     {16302, 16297, RETRO::SCALINGMETHOD::LINEAR},
 };
 
+// Kodi's own strings, as GetLocalizedString() gives the shader add-on's
+std::string Localize(uint32_t code)
+{
+  return CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(code);
+}
+
 // Helper function
 void GetProperties(const CFileItem& item, std::string& videoFilter)
 {
@@ -82,6 +108,10 @@ void GetProperties(const CFileItem& item, std::string& videoFilter)
 
 std::string GetCategory(const CFileItem& item)
 {
+  // An item that adds a filter ends the category it adds to
+  if (item.HasProperty(PROPERTY_ACTION))
+    return item.GetLabel2();
+
   RETRO::CRenderVideoSettings videoSettings;
   videoSettings.SetVideoFilter(item.GetProperty("game.videofilter").asString());
 
@@ -91,6 +121,30 @@ std::string GetCategory(const CFileItem& item)
     return item.GetLabel2();
 
   return CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(16298); // "Built-in"
+}
+
+std::string GetCategoryLabel(const VideoFilterEntry& entry)
+{
+  return entry.category.empty() ? Localize(128) : entry.category; // "General"
+}
+
+// Add a filter after the last one shown in a category
+void AddToCategory(std::vector<VideoFilterEntry>& entries,
+                   VideoFilterEntry entry,
+                   const std::string& category)
+{
+  entry.category = category == Localize(128) ? "" : category; // "General"
+
+  auto position = entries.end();
+  for (auto it = entries.begin(); it != entries.end(); ++it)
+  {
+    if (GetCategoryLabel(*it) == category)
+    {
+      position = it + 1;
+      entry.category = it->category;
+    }
+  }
+  entries.insert(position, std::move(entry));
 }
 
 } // namespace
@@ -254,10 +308,12 @@ void CDialogGameVideoFilter::OnInitWindow()
 void CDialogGameVideoFilter::PreInit()
 {
   m_items.Clear();
+  m_videoFilterList.Load();
 
   InitScalingMethods();
   InitVideoFilters();
   InitGetMoreButton();
+  InitAddButtons();
 
   if (m_items.Size() == 0)
   {
@@ -293,134 +349,19 @@ void CDialogGameVideoFilter::InitScalingMethods()
   }
 }
 
-namespace
-{
-const tinyxml2::XMLNode* GetFirstChildOfNode(const tinyxml2::XMLNode& node, const char* childName)
-{
-  const tinyxml2::XMLNode* ret{node.FirstChildElement(childName)};
-  if (ret)
-    return ret->FirstChild();
-
-  return ret;
-}
-} // unnamed namespace
-
 void CDialogGameVideoFilter::InitVideoFilters()
 {
-
-  std::vector<VideoFilterProperties> videoFilters;
-
-  std::string xmlPath;
-  std::unique_ptr<CXBMCTinyXML2> xml;
-
-  //! @todo Have the add-on give us the xml as a string (or parse it)
-  std::string xmlFilename;
-#if defined(HAS_GLES)
-  xmlFilename = "ShaderPresetsGLSLP_GLES.xml";
-#elif defined(HAS_GL)
-  xmlFilename = "ShaderPresetsGLSLP.xml";
-#else
-  xmlFilename = "ShaderPresetsHLSLP.xml";
-#endif
-
-  const std::string homeAddonPath = CSpecialProtocol::TranslatePath(
-      URIUtils::AddFileToFolder("special://home", "addons", PRESETS_ADDON_NAME));
-  const std::string systemAddonPath = CSpecialProtocol::TranslatePath(
-      URIUtils::AddFileToFolder("special://xbmc", "addons", PRESETS_ADDON_NAME));
-  const std::string binAddonPath = CSpecialProtocol::TranslatePath(
-      URIUtils::AddFileToFolder("special://xbmcbinaddons", PRESETS_ADDON_NAME));
-
-  // A list in the add-on's user data, which updates leave alone, replaces the add-on's own
-  const std::string userXmlPath = CSpecialProtocol::TranslatePath(
-      URIUtils::AddFileToFolder("special://profile/addon_data", PRESETS_ADDON_NAME, xmlFilename));
-  std::unique_ptr<CXBMCTinyXML2> userXml;
-  if (XFILE::CFile::Exists(userXmlPath))
+  const std::vector<VideoFilterEntry>& entries = m_videoFilterList.GetEntries();
+  for (size_t i = 0; i < entries.size(); ++i)
   {
-    userXml = std::make_unique<CXBMCTinyXML2>();
-    if (!userXml->LoadFile(userXmlPath) || !userXml->RootElement())
-    {
-      CLog::LogF(LOGERROR, "Couldn't load shader presets from XML, {}",
-                 CURL::GetRedacted(userXmlPath));
-      userXml.reset();
-    }
-  }
-
-  std::string presetsPath;
-  for (const auto& basePath : {homeAddonPath, systemAddonPath, binAddonPath})
-  {
-    const std::string addonXmlPath = URIUtils::AddFileToFolder(basePath, "resources", xmlFilename);
-
-    CLog::LogF(LOGDEBUG, "Looking for shader preset XML at {}", CURL::GetRedacted(addonXmlPath));
-
-    if (!XFILE::CFile::Exists(addonXmlPath))
+    const std::string presetPath = m_videoFilterList.GetPresetPath(entries[i]);
+    if (!CServiceBroker::GetGameServices().VideoShaders().CanLoadPreset(presetPath))
       continue;
 
-    // The user's list has paths relative to the add-on's presets too
-    if (userXml)
-    {
-      xml = std::move(userXml);
-      xmlPath = userXmlPath;
-      presetsPath = URIUtils::GetBasePath(addonXmlPath);
-      break;
-    }
-
-    xml = std::make_unique<CXBMCTinyXML2>();
-    if (xml->LoadFile(addonXmlPath))
-    {
-      xmlPath = addonXmlPath;
-      presetsPath = URIUtils::GetBasePath(addonXmlPath);
-      break;
-    }
-
-    CLog::LogF(LOGERROR, "Couldn't load shader presets from XML, {}",
-               CURL::GetRedacted(addonXmlPath));
-    xml.reset();
-  }
-
-  if (!xml)
-    return;
-
-  const auto* root = xml->RootElement();
-
-  for (const tinyxml2::XMLNode* child = root->FirstChild(); child; child = child->NextSibling())
-  {
-    VideoFilterProperties videoFilter;
-
-    if (child->FirstChild() == nullptr)
-      continue;
-
-    const tinyxml2::XMLNode* pathNode{GetFirstChildOfNode(*child, "path")};
-    if (pathNode)
-      videoFilter.path = URIUtils::AddFileToFolder(presetsPath, pathNode->Value());
-
-    const tinyxml2::XMLNode* nameNode{GetFirstChildOfNode(*child, "name")};
-    if (nameNode)
-      videoFilter.name = nameNode->Value();
-
-    // Presets named their category "folder" before
-    const tinyxml2::XMLNode* categoryNode{GetFirstChildOfNode(*child, "category")};
-    if (!categoryNode)
-      categoryNode = GetFirstChildOfNode(*child, "folder");
-    if (categoryNode)
-      videoFilter.category = categoryNode->Value();
-
-    videoFilters.emplace_back(videoFilter);
-  }
-
-  CLog::Log(LOGDEBUG, "Loaded {} shader presets from XML, {}", videoFilters.size(),
-            CURL::GetRedacted(xmlPath));
-
-  for (const auto& videoFilter : videoFilters)
-  {
-    bool canLoadPreset =
-        CServiceBroker::GetGameServices().VideoShaders().CanLoadPreset(videoFilter.path);
-
-    if (!canLoadPreset)
-      continue;
-
-    auto item{std::make_shared<CFileItem>(videoFilter.name)};
-    item->SetLabel2(videoFilter.category);
-    item->SetProperty("game.videofilter", CVariant{videoFilter.path});
+    auto item{std::make_shared<CFileItem>(entries[i].name)};
+    item->SetLabel2(GetCategoryLabel(entries[i]));
+    item->SetProperty("game.videofilter", CVariant{presetPath});
+    item->SetProperty(PROPERTY_LIST_INDEX, CVariant{static_cast<uint64_t>(i)});
     item->SetArt(ART::TYPE::ICON, ICON_VIDEO);
 
     m_items.Add(std::move(item));
@@ -458,6 +399,37 @@ void CDialogGameVideoFilter::InitGetMoreButton()
   }
 }
 
+void CDialogGameVideoFilter::InitAddButtons()
+{
+  std::vector<std::string> categories = GetFilterCategories();
+
+  // With no filters left, "General" holds the item that adds one
+  if (categories.empty() && !m_videoFilterList.GetPresetsFolder().empty())
+    categories.emplace_back(Localize(128)); // "General"
+
+  for (const std::string& category : categories)
+  {
+    auto addItem = std::make_shared<CFileItem>(Localize(35491)); // "Add filter..."
+    addItem->SetLabel2(category);
+    addItem->SetProperty(PROPERTY_ACTION, CVariant{ACTION_ADD});
+    addItem->SetArt(ART::TYPE::ICON, ART::DEFAULT::ADD_SOURCE);
+    m_items.Add(std::move(addItem));
+  }
+}
+
+std::vector<std::string> CDialogGameVideoFilter::GetFilterCategories() const
+{
+  std::vector<std::string> categories;
+  for (const auto& item : m_items)
+  {
+    if (item->HasProperty(PROPERTY_LIST_INDEX) &&
+        std::ranges::find(categories, item->GetLabel2()) == categories.end())
+      categories.emplace_back(item->GetLabel2());
+  }
+
+  return categories;
+}
+
 void CDialogGameVideoFilter::InitCategories()
 {
   m_categories.clear();
@@ -472,6 +444,10 @@ void CDialogGameVideoFilter::InitCategories()
     auto it = std::ranges::find(m_categories, category);
     if (it == m_categories.end())
       it = m_categories.insert(m_categories.end(), std::move(category));
+
+    // An item that adds a filter has no filter, like the game's default
+    if (item->HasProperty(PROPERTY_ACTION))
+      continue;
 
     std::string videoFilter;
     GetProperties(*item, videoFilter);
@@ -503,12 +479,15 @@ void CDialogGameVideoFilter::GetItems(CFileItemList& items)
 {
   m_shownItems.clear();
 
-  // Skins without a category list show every filter in one row
+  // Skins without a category list show every filter in one row, and the last
+  // item that adds a filter
   const bool showAll = !HasCategories();
 
-  for (const auto& item : m_items)
+  for (int i = 0; i < m_items.Size(); ++i)
   {
-    if (showAll || GetCategory(*item) == m_categories[m_categoryIndex])
+    const CFileItemPtr item = m_items[i];
+    if (showAll ? !item->HasProperty(PROPERTY_ACTION) || i == m_items.Size() - 1
+                : GetCategory(*item) == m_categories[m_categoryIndex])
     {
       items.Add(item);
       m_shownItems.push_back(item);
@@ -550,6 +529,9 @@ unsigned int CDialogGameVideoFilter::GetFocusedItem() const
 
   for (unsigned int i = 0; i < m_shownItems.size(); i++)
   {
+    if (m_shownItems[i]->HasProperty(PROPERTY_ACTION))
+      continue;
+
     std::string videoFilter;
     GetProperties(*m_shownItems[i], videoFilter);
 
@@ -580,6 +562,15 @@ bool CDialogGameVideoFilter::OnClickAction()
     const auto focusedItem =
         std::const_pointer_cast<const CFileItem>(m_shownItems[m_focusedItemIndex]);
 
+    if (focusedItem)
+    {
+      if (focusedItem->GetProperty(PROPERTY_ACTION).asString() == ACTION_ADD)
+      {
+        OnAddFilter(focusedItem->GetLabel2());
+        return true;
+      }
+    }
+
     // "Get more..." button has an empty string for the video filter
     if (focusedItem && focusedItem->GetProperty("game.videofilter").empty())
     {
@@ -593,6 +584,453 @@ bool CDialogGameVideoFilter::OnClickAction()
 
   Close();
   return true;
+}
+
+bool CDialogGameVideoFilter::OnMenuAction()
+{
+  if (m_focusedItemIndex >= m_shownItems.size())
+    return false;
+
+  // Held here, as the game can close this dialog while an option's own is open
+  const CFileItemPtr focusedItem = m_shownItems[m_focusedItemIndex];
+  const CFileItem& item = *focusedItem;
+
+  // The scaling methods, "Get more..." and the items that add filters have no options
+  if (!item.HasProperty(PROPERTY_LIST_INDEX))
+    return false;
+
+  enum class Option
+  {
+    ADJUST,
+    RENAME,
+    DUPLICATE,
+    SET_CATEGORY,
+    RENAME_CATEGORY,
+    REMOVE_CATEGORY,
+    MOVE_UP,
+    MOVE_DOWN,
+    REMOVE,
+  };
+
+  CContextButtons buttons;
+  buttons.Add(static_cast<int>(Option::ADJUST), 35489); // "Edit parameters"
+  buttons.Add(static_cast<int>(Option::RENAME), 118); // "Rename"
+  buttons.Add(static_cast<int>(Option::DUPLICATE), 19355); // "Duplicate"
+  buttons.Add(static_cast<int>(Option::SET_CATEGORY), Localize(35499)); // "Set category"
+  // "General" only labels the filters that have no category
+  if (item.GetLabel2() != Localize(128)) // "General"
+    buttons.Add(static_cast<int>(Option::RENAME_CATEGORY), 35492); // "Rename category"
+  buttons.Add(static_cast<int>(Option::REMOVE_CATEGORY), 35493); // "Remove category"
+  if (GetNeighbour(item, false))
+    buttons.Add(static_cast<int>(Option::MOVE_UP), 13332); // "Move up"
+  if (GetNeighbour(item, true))
+    buttons.Add(static_cast<int>(Option::MOVE_DOWN), 13333); // "Move down"
+  buttons.Add(static_cast<int>(Option::REMOVE), 15015); // "Remove"
+
+  switch (CGUIDialogContextMenu::ShowAndGetChoice(buttons))
+  {
+    case static_cast<int>(Option::ADJUST):
+      OnAdjust(item);
+      break;
+    case static_cast<int>(Option::RENAME):
+      OnRename(item);
+      break;
+    case static_cast<int>(Option::DUPLICATE):
+      OnDuplicate(item);
+      break;
+    case static_cast<int>(Option::SET_CATEGORY):
+      OnSetCategory(item);
+      break;
+    case static_cast<int>(Option::RENAME_CATEGORY):
+      OnRenameCategory(item.GetLabel2());
+      break;
+    case static_cast<int>(Option::REMOVE_CATEGORY):
+      OnRemoveCategory(item.GetLabel2());
+      break;
+    case static_cast<int>(Option::MOVE_UP):
+      OnMove(item, false);
+      break;
+    case static_cast<int>(Option::MOVE_DOWN):
+      OnMove(item, true);
+      break;
+    case static_cast<int>(Option::REMOVE):
+      OnRemove(item);
+      break;
+    default:
+      break;
+  }
+
+  return true;
+}
+
+void CDialogGameVideoFilter::OnAdjust(const CFileItem& item)
+{
+  RETRO::CRenderVideoSettings videoSettings;
+  videoSettings.SetVideoFilter(item.GetProperty("game.videofilter").asString());
+  const std::string& presetPath = videoSettings.GetShaderPreset();
+
+  std::optional<std::vector<SHADER::ShaderParameter>> parameters =
+      CDialogGameShaderParameters::GetParameters(presetPath);
+  if (!parameters)
+  {
+    CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Error, item.GetLabel(),
+                                          Localize(35496)); // "Couldn't load that filter"
+    return;
+  }
+  if (parameters->empty())
+  {
+    CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Info, item.GetLabel(),
+                                          Localize(35490)); // "This filter has no parameters"
+    return;
+  }
+
+  // The filter being adjusted is the one the game uses
+  ApplyVideoFilter(item);
+
+  auto* dialog =
+      CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CDialogGameShaderParameters>(
+          WINDOW_DIALOG_GAME_SHADER_PARAMETERS);
+  if (dialog == nullptr)
+    return;
+
+  dialog->SetVideoFilter(item.GetLabel(), presetPath, std::move(*parameters));
+  dialog->Open();
+
+  std::vector<VideoFilterEntry>& entries = m_videoFilterList.GetEntries();
+  const auto index = item.GetProperty(PROPERTY_LIST_INDEX).asUnsignedInteger();
+  if (index >= entries.size())
+    return;
+
+  const std::string& copyPresetPath = dialog->GetCopyPresetPath();
+  if (copyPresetPath.empty())
+    return;
+
+  // The adjusted copy of a filter that wasn't the player's own takes its place
+  entries[index].path = m_videoFilterList.GetListPath(copyPresetPath);
+
+  SaveVideoFilterList();
+  RegenerateList();
+}
+
+void CDialogGameVideoFilter::OnAddFilter(const std::string& category)
+{
+  std::vector<CMediaSource> shares;
+
+  // The browser starts in the add-on's presets, which include some it doesn't list
+  std::string presetPath = m_videoFilterList.GetPresetsFolder();
+  if (!presetPath.empty())
+  {
+    CMediaSource presets;
+    presets.strName = PRESETS_ADDON_NAME;
+    ADDON::AddonPtr addon;
+    if (CServiceBroker::GetAddonMgr().GetAddon(PRESETS_ADDON_NAME, addon,
+                                               ADDON::OnlyEnabled::CHOICE_YES))
+      presets.strName = addon->Name();
+    presets.strPath = presetPath;
+    presets.m_iDriveType = SourceType::LOCAL;
+    shares.emplace_back(std::move(presets));
+  }
+
+  const std::vector<CMediaSource>& sources =
+      CMediaSourceSettings::GetInstance().GetSources(KODI::MEDIA::MediaSection::FILES);
+  shares.insert(shares.end(), sources.begin(), sources.end());
+  CServiceBroker::GetMediaManager().GetLocalDrives(shares);
+  CServiceBroker::GetMediaManager().GetNetworkLocations(shares);
+
+  if (!CGUIDialogFileBrowser::ShowAndGetFile(shares, PRESET_MASK,
+                                             Localize(35498), // "Choose a filter"
+                                             presetPath))
+    return;
+
+  if (!CDialogGameShaderParameters::GetParameters(presetPath))
+  {
+    CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Error,
+                                          URIUtils::GetFileName(presetPath),
+                                          Localize(35496)); // "Couldn't load that filter"
+    return;
+  }
+
+  std::string name = URIUtils::ReplaceExtension(URIUtils::GetFileName(presetPath), "");
+  if (!CGUIKeyboardFactory::ShowAndGetInput(name, CVariant{Localize(551)}, // "Name"
+                                            false))
+    return;
+
+  StringUtils::Trim(name);
+  if (name.empty())
+    return;
+
+  VideoFilterEntry entry{m_videoFilterList.GetListPath(presetPath), std::move(name), {}};
+  const std::string videoFilter = m_videoFilterList.GetPresetPath(entry);
+  AddToCategory(m_videoFilterList.GetEntries(), std::move(entry), category);
+
+  if (SaveVideoFilterList())
+  {
+    // The game shows the filter that was added
+    ::CGameSettings& gameSettings = CMediaSettings::GetInstance().GetCurrentGameSettings();
+    gameSettings.SetVideoFilter(videoFilter);
+    gameSettings.NotifyObservers(ObservableMessageSettingsChanged);
+  }
+
+  RegenerateList();
+}
+
+void CDialogGameVideoFilter::OnRename(const CFileItem& item)
+{
+  std::vector<VideoFilterEntry>& entries = m_videoFilterList.GetEntries();
+  const auto index = item.GetProperty(PROPERTY_LIST_INDEX).asUnsignedInteger();
+  if (index >= entries.size())
+    return;
+
+  std::string name = item.GetLabel();
+  if (!CGUIKeyboardFactory::ShowAndGetInput(name, CVariant{Localize(118)}, // "Rename"
+                                            false))
+    return;
+
+  StringUtils::Trim(name);
+  if (name.empty() || name == item.GetLabel())
+    return;
+
+  entries[index].name = std::move(name);
+  SaveVideoFilterList();
+  RegenerateList();
+}
+
+void CDialogGameVideoFilter::OnDuplicate(const CFileItem& item)
+{
+  std::vector<VideoFilterEntry>& entries = m_videoFilterList.GetEntries();
+  const auto index = item.GetProperty(PROPERTY_LIST_INDEX).asUnsignedInteger();
+  if (index >= entries.size())
+    return;
+
+  std::string name;
+  unsigned int number = 2;
+  do
+    name = StringUtils::Format("{} {}", item.GetLabel(), number++);
+  while (std::ranges::any_of(entries, [&name](const VideoFilterEntry& entry)
+                             { return entry.name == name; }));
+
+  if (!CGUIKeyboardFactory::ShowAndGetInput(name, CVariant{Localize(551)}, // "Name"
+                                            false))
+    return;
+
+  StringUtils::Trim(name);
+  if (name.empty())
+    return;
+
+  const std::string sourcePresetPath = item.GetProperty("game.videofilter").asString();
+  const std::string presetPath = CVideoFilterList::MakePresetPath(name, sourcePresetPath);
+  if (!CVideoFilterList::CopyPreset(presetPath, sourcePresetPath))
+  {
+    CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Error, item.GetLabel(),
+                                          Localize(35495)); // "Couldn't save the filter"
+    return;
+  }
+
+  VideoFilterEntry entry{m_videoFilterList.GetListPath(presetPath), std::move(name),
+                         entries[index].category};
+  entries.insert(entries.begin() + index + 1, std::move(entry));
+
+  if (SaveVideoFilterList())
+  {
+    ::CGameSettings& gameSettings = CMediaSettings::GetInstance().GetCurrentGameSettings();
+    gameSettings.SetVideoFilter(presetPath);
+    gameSettings.NotifyObservers(ObservableMessageSettingsChanged);
+  }
+
+  RegenerateList();
+}
+
+void CDialogGameVideoFilter::OnSetCategory(const CFileItem& item)
+{
+  std::vector<VideoFilterEntry>& entries = m_videoFilterList.GetEntries();
+  const auto index = item.GetProperty(PROPERTY_LIST_INDEX).asUnsignedInteger();
+  if (index >= entries.size())
+    return;
+
+  std::vector<std::string> categories = GetFilterCategories();
+  std::erase(categories, item.GetLabel2());
+
+  CContextButtons buttons;
+  for (size_t i = 0; i < categories.size(); ++i)
+    buttons.Add(static_cast<unsigned int>(i), categories[i]);
+  buttons.Add(static_cast<unsigned int>(categories.size()),
+              Localize(35500)); // "Create new category"
+
+  const int choice = CGUIDialogContextMenu::ShowAndGetChoice(buttons);
+  if (choice < 0)
+    return;
+
+  std::string category;
+  if (static_cast<size_t>(choice) < categories.size())
+  {
+    category = categories[choice];
+  }
+  else
+  {
+    if (!CGUIKeyboardFactory::ShowAndGetInput(category, CVariant{Localize(21866)}, // "Category"
+                                              false))
+      return;
+
+    StringUtils::Trim(category);
+    if (category.empty())
+      return;
+  }
+
+  VideoFilterEntry entry = std::move(entries[index]);
+  entries.erase(entries.begin() + index);
+  AddToCategory(entries, std::move(entry), category);
+
+  SaveVideoFilterList();
+  RegenerateList();
+}
+
+void CDialogGameVideoFilter::OnMove(const CFileItem& item, bool forward)
+{
+  const CFileItemPtr neighbour = GetNeighbour(item, forward);
+  if (!neighbour)
+    return;
+
+  std::vector<VideoFilterEntry>& entries = m_videoFilterList.GetEntries();
+  const auto index = item.GetProperty(PROPERTY_LIST_INDEX).asUnsignedInteger();
+  const auto neighbourIndex = neighbour->GetProperty(PROPERTY_LIST_INDEX).asUnsignedInteger();
+  if (index >= entries.size() || neighbourIndex >= entries.size())
+    return;
+
+  std::swap(entries[index], entries[neighbourIndex]);
+  SaveVideoFilterList();
+  RegenerateList();
+}
+
+void CDialogGameVideoFilter::OnRemove(const CFileItem& item)
+{
+  std::vector<VideoFilterEntry>& entries = m_videoFilterList.GetEntries();
+  const auto index = item.GetProperty(PROPERTY_LIST_INDEX).asUnsignedInteger();
+  if (index >= entries.size())
+    return;
+
+  if (!CGUIDialogYesNo::ShowAndGetInput(
+          CVariant{15015}, // "Remove"
+          CVariant{StringUtils::Format(Localize(35494), item.GetLabel())})) // "Remove {0:s}?"
+    return;
+
+  const std::string presetPath = item.GetProperty("game.videofilter").asString();
+  entries.erase(entries.begin() + index);
+
+  if (SaveVideoFilterList())
+    OnPresetsRemoved({presetPath});
+
+  RegenerateList();
+}
+
+void CDialogGameVideoFilter::OnRenameCategory(const std::string& category)
+{
+  std::string name = category;
+  if (!CGUIKeyboardFactory::ShowAndGetInput(name, CVariant{Localize(35492)}, // "Rename category"
+                                            false))
+    return;
+
+  StringUtils::Trim(name);
+  if (name.empty() || name == category)
+    return;
+
+  for (VideoFilterEntry& entry : m_videoFilterList.GetEntries())
+  {
+    if (GetCategoryLabel(entry) == category)
+      entry.category = name == Localize(128) ? "" : name; // "General"
+  }
+
+  SaveVideoFilterList();
+  RegenerateList();
+}
+
+void CDialogGameVideoFilter::OnRemoveCategory(const std::string& category)
+{
+  // "This removes the category {0:s} and all its filters."
+  const std::string text = StringUtils::Format(Localize(35501), category);
+  if (!CGUIDialogYesNo::ShowAndGetInput(CVariant{750}, // "Are you sure?"
+                                        CVariant{text}))
+    return;
+
+  std::vector<std::string> presetPaths;
+  std::erase_if(m_videoFilterList.GetEntries(),
+                [this, &category, &presetPaths](const VideoFilterEntry& entry)
+                {
+                  if (GetCategoryLabel(entry) != category)
+                    return false;
+
+                  presetPaths.emplace_back(m_videoFilterList.GetPresetPath(entry));
+                  return true;
+                });
+
+  if (SaveVideoFilterList())
+    OnPresetsRemoved(presetPaths);
+
+  RegenerateList();
+}
+
+void CDialogGameVideoFilter::OnPresetsRemoved(const std::vector<std::string>& presetPaths)
+{
+  const std::vector<VideoFilterEntry>& entries = m_videoFilterList.GetEntries();
+  ::CGameSettings& gameSettings = CMediaSettings::GetInstance().GetCurrentGameSettings();
+
+  for (const std::string& presetPath : presetPaths)
+  {
+    if (std::ranges::any_of(entries, [this, &presetPath](const VideoFilterEntry& entry)
+                            { return m_videoFilterList.GetPresetPath(entry) == presetPath; }))
+      continue;
+
+    // A saved preset goes with the last filter that uses it. Another one can be
+    // saved under its name later.
+    if (CVideoFilterList::IsSavedPreset(presetPath))
+    {
+      XFILE::CFile::Delete(presetPath);
+      gameSettings.ReloadVideoFilter();
+    }
+
+    // The game goes back to the default filter
+    if (gameSettings.VideoFilter() == presetPath)
+      gameSettings.SetVideoFilter("");
+  }
+
+  gameSettings.NotifyObservers(ObservableMessageSettingsChanged);
+}
+
+CFileItemPtr CDialogGameVideoFilter::GetNeighbour(const CFileItem& item, bool forward) const
+{
+  const int count = m_items.Size();
+  int index = 0;
+  while (index < count && m_items[index].get() != &item)
+    ++index;
+
+  if (index == count)
+    return {};
+
+  const int step = forward ? 1 : -1;
+  for (int i = index + step; i >= 0 && i < count; i += step)
+  {
+    const CFileItemPtr other = m_items[i];
+    if (other->HasProperty(PROPERTY_LIST_INDEX) && other->GetLabel2() == item.GetLabel2())
+      return other;
+  }
+
+  return {};
+}
+
+void CDialogGameVideoFilter::RegenerateList()
+{
+  m_regenerateList = true;
+  RefreshList();
+}
+
+bool CDialogGameVideoFilter::SaveVideoFilterList()
+{
+  if (m_videoFilterList.Save())
+    return true;
+
+  CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Error,
+                                        Localize(35225), // "Video filter"
+                                        Localize(35495)); // "Couldn't save the filter"
+  return false;
 }
 
 void CDialogGameVideoFilter::RefreshList()
