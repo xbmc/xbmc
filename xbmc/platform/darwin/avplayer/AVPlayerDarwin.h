@@ -41,6 +41,8 @@ public:
   bool SeekTimeRelative(int64_t iTime) override;
   void SetSpeed(float speed) override;
   bool IsRenderingVideo() const override { return IsPlaying(); }
+  void Render(bool clear, uint32_t alpha = 255, bool gui = true) override;
+  void AddSubtitle(const std::string& strSubPath) override;
   bool OnAction(const CAction& action) override;
 
   int GetAudioStreamCount() const override;
@@ -58,6 +60,10 @@ public:
   void GetSubtitleStreamInfo(int index, SubtitleStreamInfo& info) const override;
   bool GetSubtitleVisible() const override;
   void SetSubtitleVisible(bool bVisible) override;
+  void SetSubTitleDelay(float fValue = 0.0f) override;
+  float GetSubTitleDelay() override;
+  void SetSubtitleVerticalPosition(int value, bool save) override;
+  CVideoSettings GetVideoSettings() const override;
 
 private:
   struct Impl;

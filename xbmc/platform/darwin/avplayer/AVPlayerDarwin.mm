@@ -8,6 +8,7 @@
 
 #include "AVPlayerDarwin.h"
 
+#include "AVPlayerSubtitles.h"
 #include "FairPlayConfig.h"
 #import "FairPlayKeySession.h"
 #include "FileItem.h"
@@ -432,6 +433,8 @@ std::vector<MediaOption> ToOptions(AVMediaSelectionGroup* group)
 struct CAVPlayerDarwin::Impl
 {
   KODIAVPlayerController* controller{nil};
+  CAVPlayerSubtitles subtitleFiles;
+  std::string path;
   std::atomic<bool> playing{false};
   std::atomic<bool> paused{false};
   std::atomic<int64_t> time{0};
@@ -442,7 +445,9 @@ struct CAVPlayerDarwin::Impl
   std::vector<MediaOption> subtitles;
   StreamDetails details;
   int audioIndex{-1};
+  // Counts the streams of the item first, then the subtitle files
   int subtitleIndex{-1};
+  bool subtitleVisible{false};
 
   void Update(const StreamDetails& current)
   {
@@ -467,6 +472,22 @@ struct CAVPlayerDarwin::Impl
         option = group.options[index];
       [target.item selectMediaOption:option inMediaSelectionGroup:group];
     });
+  }
+
+  void ShowSubtitle()
+  {
+    int stream = -1;
+    int file = -1;
+    {
+      std::unique_lock lock(optionsMutex);
+      const int streams = static_cast<int>(subtitles.size());
+      if (subtitleVisible && subtitleIndex >= streams)
+        file = subtitleIndex - streams;
+      else if (subtitleVisible)
+        stream = subtitleIndex;
+    }
+    Select(AVMediaCharacteristicLegible, stream);
+    subtitleFiles.Select(file);
   }
 
   void SeekTo(int64_t ms)
@@ -564,14 +585,27 @@ bool CAVPlayerDarwin::OpenFile(const CFileItem& file, const CPlayerOptions& opti
           subtitles ? [selection selectedMediaOptionInMediaSelectionGroup:subtitles] : nil;
       {
         std::unique_lock lock(impl->optionsMutex);
+        const int file = impl->subtitleIndex - static_cast<int>(impl->subtitles.size());
         impl->audio = ToOptions(audio);
         impl->subtitles = ToOptions(subtitles);
         impl->audioIndex =
             audioOption ? static_cast<int>([audio.options indexOfObject:audioOption]) : -1;
-        impl->subtitleIndex =
-            subtitleOption ? static_cast<int>([subtitles.options indexOfObject:subtitleOption])
-                           : -1;
+        if (impl->subtitleVisible && file >= 0)
+        {
+          impl->subtitleIndex = static_cast<int>(impl->subtitles.size()) + file;
+          subtitleOption = nil;
+        }
+        else
+        {
+          impl->subtitleIndex =
+              subtitleOption ? static_cast<int>([subtitles.options indexOfObject:subtitleOption])
+                             : -1;
+          impl->subtitleVisible = subtitleOption != nil;
+        }
       }
+      // A subtitle file takes the place of what the system chose
+      if (subtitles && !subtitleOption)
+        [ready.item selectMediaOption:nil inMediaSelectionGroup:subtitles];
       CDataCacheCore& cache = CServiceBroker::GetDataCacheCore();
       cache.SetVideoDecoderName("AVPlayer (FairPlay)", true);
       cache.SetAudioDecoderName("AVPlayer");
@@ -620,6 +654,20 @@ bool CAVPlayerDarwin::OpenFile(const CFileItem& file, const CPlayerOptions& opti
     [controller start];
   });
 
+  m_impl->path = file.GetDynPath();
+  std::string key = "subtitle:1";
+  for (int i = 1; file.HasProperty(key); key = StringUtils::Format("subtitle:{}", ++i))
+    m_impl->subtitleFiles.Add(m_impl->path, file.GetProperty(key).asString());
+  if (m_impl->subtitleFiles.Count() > 0)
+  {
+    {
+      std::unique_lock lock(m_impl->optionsMutex);
+      m_impl->subtitleIndex = static_cast<int>(m_impl->subtitles.size());
+      m_impl->subtitleVisible = true;
+    }
+    m_impl->ShowSubtitle();
+  }
+
   m_impl->playing = true;
   m_impl->paused = false;
   // The video is a layer of its own, so the GUI has to be drawn over it with a clear background.
@@ -647,13 +695,36 @@ bool CAVPlayerDarwin::CloseFile(bool reopen)
     m_impl->subtitles.clear();
     m_impl->audioIndex = -1;
     m_impl->subtitleIndex = -1;
+    m_impl->subtitleVisible = false;
     m_impl->details = {};
   }
 
+  m_impl->subtitleFiles.Clear();
   CServiceBroker::GetDataCacheCore().Reset();
   if (m_impl->playing.exchange(false))
     m_callback.OnPlayBackStopped();
   return true;
+}
+
+void CAVPlayerDarwin::AddSubtitle(const std::string& strSubPath)
+{
+  const int file = m_impl->subtitleFiles.Add(m_impl->path, strSubPath);
+  {
+    std::unique_lock lock(m_impl->optionsMutex);
+    m_impl->subtitleIndex = static_cast<int>(m_impl->subtitles.size()) + file;
+    m_impl->subtitleVisible = true;
+  }
+  m_impl->ShowSubtitle();
+}
+
+void CAVPlayerDarwin::Render(bool clear, uint32_t alpha, bool gui)
+{
+  KODIAVPlayerController* controller = m_impl->controller;
+  if (!gui || !m_impl->playing || !controller)
+    return;
+  const CGSize size = controller.item.presentationSize;
+  m_impl->subtitleFiles.Render(CMTimeGetSeconds(controller.player.currentTime),
+                               static_cast<float>(size.width), static_cast<float>(size.height));
 }
 
 bool CAVPlayerDarwin::IsPlaying() const
@@ -806,7 +877,7 @@ void CAVPlayerDarwin::GetVideoStreamInfo(int streamId, VideoStreamInfo& info) co
 int CAVPlayerDarwin::GetSubtitleCount() const
 {
   std::unique_lock lock(m_impl->optionsMutex);
-  return static_cast<int>(m_impl->subtitles.size());
+  return static_cast<int>(m_impl->subtitles.size()) + m_impl->subtitleFiles.Count();
 }
 
 int CAVPlayerDarwin::GetSubtitle()
@@ -817,13 +888,13 @@ int CAVPlayerDarwin::GetSubtitle()
 
 void CAVPlayerDarwin::SetSubtitle(int iStream)
 {
+  if (iStream < 0 || iStream >= GetSubtitleCount())
+    return;
   {
     std::unique_lock lock(m_impl->optionsMutex);
-    if (iStream < 0 || iStream >= static_cast<int>(m_impl->subtitles.size()))
-      return;
     m_impl->subtitleIndex = iStream;
   }
-  m_impl->Select(AVMediaCharacteristicLegible, iStream);
+  m_impl->ShowSubtitle();
 }
 
 void CAVPlayerDarwin::GetSubtitleStreamInfo(int index, SubtitleStreamInfo& info) const
@@ -831,7 +902,13 @@ void CAVPlayerDarwin::GetSubtitleStreamInfo(int index, SubtitleStreamInfo& info)
   std::unique_lock lock(m_impl->optionsMutex);
   if (index == CURRENT_STREAM)
     index = m_impl->subtitleIndex;
-  if (index < 0 || index >= static_cast<int>(m_impl->subtitles.size()))
+  const int streams = static_cast<int>(m_impl->subtitles.size());
+  if (index >= streams)
+  {
+    m_impl->subtitleFiles.GetInfo(index - streams, info);
+    return;
+  }
+  if (index < 0)
     return;
   info.valid = true;
   info.name = m_impl->subtitles[index].name;
@@ -841,19 +918,42 @@ void CAVPlayerDarwin::GetSubtitleStreamInfo(int index, SubtitleStreamInfo& info)
 bool CAVPlayerDarwin::GetSubtitleVisible() const
 {
   std::unique_lock lock(m_impl->optionsMutex);
-  return m_impl->subtitleIndex >= 0;
+  return m_impl->subtitleVisible;
 }
 
 void CAVPlayerDarwin::SetSubtitleVisible(bool bVisible)
 {
-  int index = -1;
+  const bool any = GetSubtitleCount() > 0;
   {
     std::unique_lock lock(m_impl->optionsMutex);
-    if (bVisible && !m_impl->subtitles.empty())
-      index = 0;
-    m_impl->subtitleIndex = index;
+    m_impl->subtitleVisible = bVisible;
+    if (bVisible && m_impl->subtitleIndex < 0 && any)
+      m_impl->subtitleIndex = 0;
   }
-  m_impl->Select(AVMediaCharacteristicLegible, index);
+  m_impl->ShowSubtitle();
+}
+
+void CAVPlayerDarwin::SetSubTitleDelay(float fValue)
+{
+  m_impl->subtitleFiles.SetDelay(fValue);
+}
+
+float CAVPlayerDarwin::GetSubTitleDelay()
+{
+  return m_impl->subtitleFiles.GetDelay();
+}
+
+void CAVPlayerDarwin::SetSubtitleVerticalPosition(int value, bool save)
+{
+  m_impl->subtitleFiles.SetVerticalPosition(value, save);
+}
+
+CVideoSettings CAVPlayerDarwin::GetVideoSettings() const
+{
+  CVideoSettings settings;
+  settings.m_SubtitleDelay = m_impl->subtitleFiles.GetDelay();
+  settings.m_SubtitleOn = GetSubtitleVisible();
+  return settings;
 }
 
 bool CAVPlayerDarwin::OnAction(const CAction& action)
