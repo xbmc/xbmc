@@ -58,6 +58,7 @@ void CGLESShader::OnCompiledAndLinked()
   m_hCoordStep = glGetUniformLocation(ProgramHandle(), "m_cordStep");
   m_hDepth = glGetUniformLocation(ProgramHandle(), "m_depth");
   m_hPma = glGetUniformLocation(ProgramHandle(), "m_pma");
+  m_hSqrtAlpha = glGetUniformLocation(ProgramHandle(), "m_sqrtAlpha");
   m_hGUIMatrix = glGetUniformLocation(ProgramHandle(), "m_gui");
   m_hSnap = glGetUniformLocation(ProgramHandle(), "m_snap");
   m_hQuadRect = glGetUniformLocation(ProgramHandle(), "m_quadRect");
@@ -192,6 +193,7 @@ bool CGLESShader::OnEnabled()
   // premultiplied-alpha textures (COverlayTextureGLES) overrides this to 1.0
   // before drawing so the limited-range conversion offset scales by alpha.
   glUniform1f(m_hPma, 0.0f);
+  glUniform1f(m_hSqrtAlpha, 0.0f);
 
   const float sdrPeak = CServiceBroker::GetWinSystem()->GetGuiSdrPeakLuminance();
   glUniform1f(m_sdrPeak, sdrPeak);

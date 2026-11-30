@@ -30,6 +30,28 @@
 
 using namespace OVERLAY;
 
+namespace
+{
+// The HDR composite squares the GUI FBO alpha: blend the colour as authored, then store sqrt(a).
+template<typename Draw>
+void DrawWithCompositeAlpha(bool hdrComposite, GLint sqrtAlphaLoc, const Draw& draw)
+{
+  if (!hdrComposite)
+  {
+    draw();
+    return;
+  }
+
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+  draw();
+  glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+  glUniform1f(sqrtAlphaLoc, 1.0f);
+  draw();
+  glUniform1f(sqrtAlphaLoc, 0.0f);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+}
+} // namespace
+
 static void LoadTexture(GLenum target
                       , GLsizei width, GLsizei height, GLsizei stride
                       , GLfloat* u, GLfloat* v
@@ -333,7 +355,9 @@ void COverlayGlyphGL::Render(SRenderState& state)
 
   glUniform1f(depthLoc, -1.0f);
 
-  glDrawArrays(GL_TRIANGLES, 0, vecVertices.size());
+  DrawWithCompositeAlpha(CServiceBroker::GetWinSystem()->IsHdrComposite(),
+                         renderSystem->ShaderGetSqrtAlpha(),
+                         [&] { glDrawArrays(GL_TRIANGLES, 0, vecVertices.size()); });
   CRenderSystemBase::m_GUIElementCount++;
 
   glDisableVertexAttribArray(posLoc);
@@ -463,7 +487,9 @@ void COverlayTextureGL::Render(SRenderState& state)
 
   glUniform1f(depthLoc, -1.0f);
 
-  glDrawElements(GL_TRIANGLE_STRIP, 4, GL_UNSIGNED_BYTE, nullptr);
+  DrawWithCompositeAlpha(CServiceBroker::GetWinSystem()->IsHdrComposite(),
+                         renderSystem->ShaderGetSqrtAlpha(),
+                         [] { glDrawElements(GL_TRIANGLE_STRIP, 4, GL_UNSIGNED_BYTE, nullptr); });
   CRenderSystemBase::m_GUIElementCount++;
 
   glDisableVertexAttribArray(posLoc);

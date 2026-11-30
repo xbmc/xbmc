@@ -25,6 +25,7 @@ uniform sampler2D m_samp0;
 varying vec4 m_cord0;
 uniform float m_sdrPeak;
 uniform float m_pma;
+uniform float m_sqrtAlpha;
 
 void main ()
 {
@@ -40,6 +41,8 @@ void main ()
 #if defined(KODI_TRANSFER_PQ)
   rgb.rgb *= m_sdrPeak;
 #endif
+
+  rgb.a = mix(rgb.a, sqrt(rgb.a), m_sqrtAlpha);
 
   gl_FragColor = rgb;
 }

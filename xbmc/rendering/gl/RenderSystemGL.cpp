@@ -950,6 +950,14 @@ GLint CRenderSystemGL::ShaderGetUniCol()
   return -1;
 }
 
+GLint CRenderSystemGL::ShaderGetSqrtAlpha()
+{
+  if (Shader(m_method))
+    return Shader(m_method)->GetSqrtAlphaLoc();
+
+  return -1;
+}
+
 GLint CRenderSystemGL::ShaderGetModel()
 {
   if (Shader(m_method))
