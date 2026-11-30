@@ -30,7 +30,18 @@ constexpr auto KEY = "server";
 class TestSmbContextPool : public testing::Test
 {
 protected:
+  // As CSMB::GetContext() checks out, where the server takes every context
   CSmbContextLease Checkout(const std::string& key = KEY, unsigned int maxContexts = MAX_CONTEXTS)
+  {
+    CSmbContextLease lease = CheckoutUnconfirmed(key, maxContexts);
+    if (lease)
+      m_pool.Confirm(*lease);
+    return lease;
+  }
+
+  // An extra context made is left to be confirmed
+  CSmbContextLease CheckoutUnconfirmed(const std::string& key = KEY,
+                                       unsigned int maxContexts = MAX_CONTEXTS)
   {
     return m_pool.Checkout(key, maxContexts,
                            [this, &key]
@@ -90,7 +101,13 @@ TEST_F(TestSmbContextPool, ConcurrentCheckoutsTakeDistinctContexts)
 
 TEST_F(TestSmbContextPool, SaturatedPoolSharesContextsEvenly)
 {
-  const auto leases = CheckoutConcurrently(MAX_CONTEXTS * 3);
+  // the contexts made and confirmed first, as an extra one goes to no other call until then
+  std::vector<CSmbContextLease> leases;
+  for (unsigned int i = 0; i < MAX_CONTEXTS; ++i)
+    leases.push_back(Checkout());
+  for (auto& lease : CheckoutConcurrently(MAX_CONTEXTS * 2))
+    leases.push_back(std::move(lease));
+
   const auto users = CountUsers(leases);
   EXPECT_EQ(MAX_CONTEXTS, users.size());
   for (const auto& [context, count] : users)
@@ -362,4 +379,130 @@ TEST(TestSmbContext, ItsLibsmbclientContextIsFreedWithIt)
   }
   ASSERT_EQ(1u, freed.size());
   EXPECT_EQ(handle, freed.front());
+}
+
+TEST_F(TestSmbContextPool, AServersFirstContextIsNotExtraItsOthersAre)
+{
+  const CSmbContextLease first = Checkout();
+  const CSmbContextLease second = Checkout();
+  EXPECT_FALSE(first->IsExtra());
+  EXPECT_TRUE(second->IsExtra());
+}
+
+// As a server does that limits the sessions it takes
+TEST_F(TestSmbContextPool, ARefusedContextLeavesItsServerAtTheContextsItHas)
+{
+  std::vector<CSmbContextLease> leases;
+  for (unsigned int i = 0; i < 3; ++i)
+    leases.push_back(Checkout());
+  m_pool.Refused(*leases.back());
+  EXPECT_TRUE(leases.back()->IsRetired());
+  leases.pop_back();
+
+  for (unsigned int i = 0; i < MAX_CONTEXTS * 2; ++i)
+    leases.push_back(Checkout());
+  EXPECT_EQ(2u, CountUsers(leases).size());
+  EXPECT_EQ(3u, m_created);
+}
+
+TEST_F(TestSmbContextPool, AServerTakesMoreContextsOnceItsLastHasClosed)
+{
+  {
+    CSmbContextLease first = Checkout();
+    CSmbContextLease refused = Checkout();
+    m_pool.Refused(*refused);
+  }
+  m_pool.TakeUnused(std::chrono::steady_clock::now(), true);
+
+  const auto leases = CheckoutConcurrently(MAX_CONTEXTS);
+  EXPECT_EQ(MAX_CONTEXTS, CountUsers(leases).size());
+}
+
+// As the idle job closes them, one at a time
+TEST_F(TestSmbContextPool, AServerTakesMoreContextsOnceTheIdleJobHasClosedItsLast)
+{
+  {
+    CSmbContextLease first = Checkout();
+    CSmbContextLease refused = Checkout();
+    m_pool.Refused(*refused);
+  }
+  const auto later = std::chrono::steady_clock::now() + 1h;
+  while (const std::shared_ptr<CSmbContext> unused = m_pool.TakeOneUnused(later))
+    m_pool.Closed(unused->GetKey());
+
+  const auto leases = CheckoutConcurrently(MAX_CONTEXTS);
+  EXPECT_EQ(MAX_CONTEXTS, CountUsers(leases).size());
+}
+
+// It belongs to the call that made it until its server has taken it
+TEST_F(TestSmbContextPool, AnExtraContextGoesToNoOtherCallUntilConfirmed)
+{
+  const CSmbContextLease first = Checkout(KEY, 2);
+  const CSmbContextLease extra = CheckoutUnconfirmed(KEY, 2);
+  ASSERT_TRUE(extra->IsExtra());
+
+  // at the limit: the first is shared, not the extra
+  const CSmbContextLease shared = CheckoutUnconfirmed(KEY, 2);
+  EXPECT_EQ(&*first, &*shared);
+  EXPECT_EQ(&*first, &*m_pool.ShareConfirmed(KEY));
+
+  m_pool.Confirm(*extra);
+  EXPECT_EQ(&*extra, &*CheckoutUnconfirmed(KEY, 2));
+  EXPECT_EQ(2u, m_created);
+}
+
+TEST_F(TestSmbContextPool, AnExtraContextThatCantBeMadeLeavesTheCallToTheServersOwn)
+{
+  const CSmbContextLease first = Checkout(KEY, 2);
+  const CSmbContextLease lease =
+      m_pool.Checkout(KEY, 2, [] { return std::shared_ptr<CSmbContext>(); });
+  ASSERT_TRUE(lease);
+  EXPECT_EQ(&*first, &*lease);
+  EXPECT_EQ(1u, m_pool.Count(KEY));
+}
+
+// As for the share a call is for, where one context holds a session on it
+TEST_F(TestSmbContextPool, ASharedContextIsOneTheCallerPrefersWhereAnyIs)
+{
+  const CSmbContextLease first = Checkout();
+  const CSmbContextLease second = Checkout();
+  const CSmbContextLease third = Checkout();
+  CSmbContext* const preferred = &*second;
+  const CSmbContextLease shared = m_pool.ShareConfirmed(KEY, [preferred](const CSmbContext& context)
+                                                        { return &context == preferred; });
+  EXPECT_EQ(preferred, &*shared);
+  const CSmbContextLease any = m_pool.ShareConfirmed(KEY, [](const CSmbContext&) { return false; });
+  EXPECT_TRUE(any);
+}
+
+TEST_F(TestSmbContextPool, NoContextIsSharedForAServerWithout)
+{
+  EXPECT_FALSE(m_pool.ShareConfirmed(KEY));
+  EXPECT_EQ(0u, m_pool.Count(KEY));
+}
+
+// As RetireAll() can run while a server is asked whether it takes an extra context
+TEST_F(TestSmbContextPool, TheRefusalOfARetiredContextLimitsNoneOfTheNewOnes)
+{
+  const CSmbContextLease first = Checkout();
+  const CSmbContextLease extra = CheckoutUnconfirmed();
+  m_pool.RetireAll();
+
+  const CSmbContextLease next = Checkout();
+  m_pool.Refused(*extra);
+  // the server isn't held to the one it has
+  EXPECT_NE(&*next, &*Checkout());
+  EXPECT_EQ(2u, m_pool.Count(KEY));
+}
+
+TEST_F(TestSmbContextPool, ARefusedContextLimitsOnlyItsServer)
+{
+  CSmbContextLease first = Checkout();
+  CSmbContextLease refused = Checkout();
+  m_pool.Refused(*refused);
+
+  std::vector<CSmbContextLease> leases;
+  for (unsigned int i = 0; i < MAX_CONTEXTS; ++i)
+    leases.push_back(Checkout("other"));
+  EXPECT_EQ(MAX_CONTEXTS, CountUsers(leases).size());
 }

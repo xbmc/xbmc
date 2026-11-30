@@ -53,13 +53,27 @@ public:
   //! \brief Closes the contexts that have been unused for long enough, on a job
   void CheckIfIdle();
 
-  //! \brief A use of a context of url's server, empty where none could be made
+  /*!
+   \brief A use of a context of url's server, empty where none could be made. A server gets up to
+   <network><smbmaxconnections> contexts, where libsmbclient takes calls on several threads at
+   once, and one where it doesn't.
+   */
   CSmbContextLease GetContext(const CURL& url);
   //! \brief The key the contexts of url's server are pooled under: its host in lower case, an IPv6
   //! address in brackets, and its port where it has one other than 445, SMB's own
   static std::string GetServerKey(const CURL& url);
-  //! \brief The connections the contexts of url's server keep between them
+  /*!
+   \brief The most contexts a server is given: <network><smbmaxconnections> where libsmbclient
+   takes calls on several threads at once, else one
+   */
+  static unsigned int MaxContextsPerServer();
+  //! \brief The contexts url's server has
+  size_t GetContexts(const CURL& url);
+  //! \brief The connections the contexts of url's server hold between them
   size_t GetCachedServers(const CURL& url);
+  //! \brief The most connections the contexts of url's server held at once, those being made
+  //! included, since it got its first
+  size_t GetMostConnections(const CURL& url);
 
   /*!
    \brief Runs call on context, with what a call needs held: the context's lock, and where calls
@@ -74,7 +88,8 @@ public:
    */
   bool CallsOneAtATime() const;
 
-  //! Whether libsmbclient may take calls on several threads at once, each on its own context
+  //! Whether libsmbclient may take calls on several threads at once, each on its own context, as
+  //! known once a context has been asked for
   bool HasThreadSupport() const { return m_threadSupport; }
 
   std::string URLEncode(const std::string &value);
@@ -87,6 +102,8 @@ private:
   class CMaintenanceJob;
   void CloseIdleContexts();
   std::shared_ptr<CSmbContext> NewContext(const std::string& key);
+  //! Whether context's server takes it, as a session of its own, on url's share
+  bool TakesSession(CSmbContext& context, const CURL& url);
   void FreeContext(SMBCCTX* context);
   void WriteConfig(const std::string& home);
 

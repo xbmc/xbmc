@@ -44,6 +44,8 @@ public:
   const std::string& GetKey() const { return m_key; }
   //! Whether the pool has stopped handing it out
   bool IsRetired() const { return m_retired; }
+  //! Whether it was made while its server had others, rather than as its first
+  bool IsExtra() const { return m_extra; }
 
 private:
   friend class CSmbContextPool;
@@ -56,6 +58,9 @@ private:
   unsigned int m_users = 0;
   std::chrono::steady_clock::time_point m_lastUsed;
   std::atomic<bool> m_retired{false};
+  bool m_extra = false;
+  //! An extra context is handed out only once its server has taken it
+  bool m_confirmed = true;
 };
 
 /*!
@@ -105,8 +110,10 @@ public:
 
   /*!
    \brief Takes a use of a context of a server: one without users, else a new one from create(),
-   called with the pool's lock held, while the server has fewer than maxContexts, else the one
-   with the fewest users, whose calls then take turns.
+   or the least used where create() makes none,
+   called with the pool's lock held, while the server has fewer than maxContexts, or than it took
+   before it Refused() one, else the one with the fewest users, whose calls then take turns. An
+   extra context, one made while its server had others, goes to no other call until Confirm().
    \return the use, empty where create() made none
    */
   CSmbContextLease Checkout(const std::string& key,
@@ -117,6 +124,25 @@ public:
   void Retire(const CSmbContext& context);
   //! \brief Retires every context
   void RetireAll();
+
+  /*!
+   \brief Retires a context its server wouldn't take, as a server does that limits its sessions,
+   and gives the server no more contexts than it has left, until it has none. The caller holds a
+   use of the context.
+   */
+  void Refused(const CSmbContext& context);
+
+  //! \brief Lets an extra context, which its server has taken, go to other calls too
+  void Confirm(CSmbContext& context);
+
+  //! \brief A use of the context of a server that goes to other calls with the fewest users, if any
+  //! \param preferred where given, the least used of the contexts it picks, if any, rather than
+  //! of all; called with the pool's lock held
+  CSmbContextLease ShareConfirmed(const std::string& key,
+                                  const std::function<bool(const CSmbContext&)>& preferred = {});
+
+  //! \brief The contexts a server has
+  size_t Count(const std::string& key) const;
 
   /*!
    \brief Takes out the contexts without users that were last used longer ago than their timeout,
@@ -144,6 +170,9 @@ public:
 private:
   friend class CSmbContextLease;
   void Release(CSmbContext& context);
+  //! The confirmed context with the fewest users, the oldest of those with as few, if any
+  static std::shared_ptr<CSmbContext> LeastUsedConfirmed(
+      const std::vector<std::shared_ptr<CSmbContext>>& contexts);
 
   mutable CCriticalSection m_lock;
   // server -> contexts, oldest first
@@ -152,5 +181,7 @@ private:
   std::map<std::string, unsigned int> m_closing;
   size_t m_waitingForClose = 0;
   XbmcThreads::ConditionVariable m_closed;
+  // server -> the most contexts it takes, where it refused one
+  std::map<std::string, unsigned int> m_limits;
   std::vector<std::shared_ptr<CSmbContext>> m_retired; // until their last user leaves
 };

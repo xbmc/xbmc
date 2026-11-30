@@ -9,6 +9,7 @@
 #include "SMBContextPool.h"
 
 #include <algorithm>
+#include <iterator>
 #include <mutex>
 #include <utility>
 
@@ -80,23 +81,40 @@ CSmbContextLease CSmbContextPool::Checkout(const std::string& key,
   }
 
   auto& contexts = m_contexts[key];
+  if (const auto limit = m_limits.find(key); limit != m_limits.end())
+    maxContexts = std::min(maxContexts, limit->second);
   std::shared_ptr<CSmbContext> context;
-  const auto leastUsed = std::ranges::min_element(contexts, {}, [](const auto& candidate)
-                                                  { return candidate->m_users; });
-  if (leastUsed != contexts.end() && ((*leastUsed)->m_users == 0 || contexts.size() >= maxContexts))
+  const std::shared_ptr<CSmbContext> leastUsed = LeastUsedConfirmed(contexts);
+  if (leastUsed && (leastUsed->m_users == 0 || contexts.size() >= maxContexts))
   {
-    context = *leastUsed;
+    context = leastUsed;
   }
-  else
+  else if (contexts.size() < maxContexts)
   {
     context = create();
-    if (!context)
+    if (context)
+    {
+      context->m_extra = !contexts.empty();
+      context->m_confirmed = !context->m_extra;
+      contexts.push_back(context);
+    }
+    // where another can't be made, the server's own takes the call
+    else if (leastUsed)
+    {
+      context = leastUsed;
+    }
+    else
     {
       if (contexts.empty())
         m_contexts.erase(key);
       return {};
     }
-    contexts.push_back(context);
+  }
+  else
+  {
+    // at its limit with none confirmed: the least used, rather than none
+    context = *std::ranges::min_element(contexts, {},
+                                        [](const auto& candidate) { return candidate->m_users; });
   }
 
   context->m_users++;
@@ -145,7 +163,78 @@ void CSmbContextPool::Retire(const CSmbContext& context)
     unused = std::move(*it);
   contexts.erase(it);
   if (contexts.empty())
+  {
+    m_limits.erase(entry->first);
     m_contexts.erase(entry);
+  }
+}
+
+void CSmbContextPool::Refused(const CSmbContext& context)
+{
+  std::unique_lock lock(m_lock);
+  const auto entry = m_contexts.find(context.m_key);
+  if (entry == m_contexts.end())
+    return;
+  // One retired meanwhile, as by RetireAll(), says nothing of the contexts its server has now
+  if (std::ranges::find_if(entry->second, [&context](const auto& candidate)
+                           { return candidate.get() == &context; }) == entry->second.end())
+    return;
+  const auto others = std::ranges::count_if(entry->second, [&context](const auto& candidate)
+                                            { return candidate.get() != &context; });
+
+  // The lock is recursive, and the caller's use keeps the context from being closed in there
+  Retire(context);
+  if (others > 0)
+    m_limits[context.m_key] = static_cast<unsigned int>(others);
+}
+
+void CSmbContextPool::Confirm(CSmbContext& context)
+{
+  std::unique_lock lock(m_lock);
+  context.m_confirmed = true;
+}
+
+CSmbContextLease CSmbContextPool::ShareConfirmed(
+    const std::string& key, const std::function<bool(const CSmbContext&)>& preferred)
+{
+  std::unique_lock lock(m_lock);
+  const auto entry = m_contexts.find(key);
+  if (entry == m_contexts.end())
+    return {};
+  std::shared_ptr<CSmbContext> context;
+  if (preferred)
+  {
+    std::vector<std::shared_ptr<CSmbContext>> picked;
+    std::ranges::copy_if(entry->second, std::back_inserter(picked),
+                         [&preferred](const auto& candidate) { return preferred(*candidate); });
+    context = LeastUsedConfirmed(picked);
+  }
+  if (!context)
+    context = LeastUsedConfirmed(entry->second);
+  if (!context)
+    return {};
+  context->m_users++;
+  context->m_lastUsed = std::chrono::steady_clock::now();
+  return CSmbContextLease(*this, std::move(context));
+}
+
+size_t CSmbContextPool::Count(const std::string& key) const
+{
+  std::unique_lock lock(m_lock);
+  const auto entry = m_contexts.find(key);
+  return entry == m_contexts.end() ? 0 : entry->second.size();
+}
+
+std::shared_ptr<CSmbContext> CSmbContextPool::LeastUsedConfirmed(
+    const std::vector<std::shared_ptr<CSmbContext>>& contexts)
+{
+  std::shared_ptr<CSmbContext> leastUsed;
+  for (const auto& candidate : contexts)
+  {
+    if (candidate->m_confirmed && (!leastUsed || candidate->m_users < leastUsed->m_users))
+      leastUsed = candidate;
+  }
+  return leastUsed;
 }
 
 void CSmbContextPool::RetireAll()
@@ -153,6 +242,7 @@ void CSmbContextPool::RetireAll()
   decltype(m_contexts) contexts; // the unused ones are closed after m_lock is released
   std::unique_lock lock(m_lock);
   contexts.swap(m_contexts);
+  m_limits.clear();
 
   for (auto& entry : contexts)
   {
@@ -218,7 +308,10 @@ std::shared_ptr<CSmbContext> CSmbContextPool::TakeOneUnused(TimePoint now)
         ++m_closing[entry->first];
         contexts.erase(it);
         if (contexts.empty())
+        {
+          m_limits.erase(entry->first);
           m_contexts.erase(entry);
+        }
         return unused;
       }
     }
@@ -248,7 +341,10 @@ std::vector<std::shared_ptr<CSmbContext>> CSmbContextPool::TakeUnused(TimePoint 
     }
 
     if (contexts.empty())
+    {
+      m_limits.erase(entry->first);
       entry = m_contexts.erase(entry);
+    }
     else
       ++entry;
   }
