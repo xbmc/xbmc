@@ -87,7 +87,8 @@ public:
 
   /*!
    * @brief Inform that the backend of a client changed the channel it is playing by itself.
-   * Starts playback of that channel if another channel of the client is playing.
+   * Starts playback of that channel if another channel of the client is playing. Does nothing if
+   * a channel of another client, or anything else, is playing, or if nothing is playing.
    * @param clientId The id of the client.
    * @param channelUid The unique id of the channel on the client.
    */
@@ -283,6 +284,14 @@ public:
 
 private:
   void ClearData();
+
+  /*!
+   * @brief Start playback of a channel if another channel of the same client is playing.
+   * Must be called on the application thread.
+   * @param clientId The id of the client.
+   * @param channelUid The unique id of the channel on the client.
+   */
+  void FollowBackendChannelChange(int clientId, int channelUid) const;
 
   /*!
    * @brief Return the next item to play automatically, if any.

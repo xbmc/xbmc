@@ -473,6 +473,26 @@ void CPVRPlaybackState::StartPlayback(std::unique_ptr<CFileItem>& item,
 
 void CPVRPlaybackState::OnBackendChannelChange(int clientId, int channelUid) const
 {
+  struct Change
+  {
+    KODI::MESSAGING::ThreadMessageCallback message;
+    const CPVRPlaybackState* state;
+    int clientId;
+    int channelUid;
+  };
+  auto change{std::make_unique<Change>(Change{{}, this, clientId, channelUid})};
+  change->message.userptr = change.get();
+  change->message.callback = [](void* data)
+  {
+    const std::unique_ptr<Change> posted{static_cast<Change*>(data)};
+    posted->state->FollowBackendChannelChange(posted->clientId, posted->channelUid);
+  };
+  // The decision reads GUI state, so it runs on the application thread.
+  CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &change.release()->message);
+}
+
+void CPVRPlaybackState::FollowBackendChannelChange(int clientId, int channelUid) const
+{
   const std::shared_ptr<const CPVRChannel> playing{GetPlayingChannel()};
   if (!playing || playing->ClientID() != clientId || playing->UniqueID() == channelUid)
     return;

@@ -1104,7 +1104,9 @@ public:
   /// for example by its own remote control.
   ///
   /// Kodi switches to that channel if it is playing another channel of this
-  /// add-on, and does nothing otherwise.
+  /// add-on instance, and does nothing otherwise: if it is playing a channel of
+  /// another add-on or of another instance of this add-on, anything else, or
+  /// nothing.
   ///
   /// @param[in] channelUid The unique id of the channel for this add-on
   ///
