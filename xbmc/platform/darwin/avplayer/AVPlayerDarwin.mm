@@ -589,7 +589,7 @@ bool CAVPlayerDarwin::Handles(const CFileItem& item)
 
 bool CAVPlayerDarwin::OpenFile(const CFileItem& file, const CPlayerOptions& options)
 {
-  CloseFile();
+  CloseFile(true);
 
   const auto config = KODI::DARWIN::FairPlayConfig::FromItem(file);
   if (!config)
@@ -776,7 +776,8 @@ bool CAVPlayerDarwin::CloseFile(bool reopen)
 
   m_impl->subtitleFiles.Clear();
   CServiceBroker::GetDataCacheCore().Reset();
-  if (m_impl->playing.exchange(false))
+  // A stop reported for a replaced item is handled once the new item plays, and can stop it.
+  if (m_impl->playing.exchange(false) && !reopen)
     m_callback.OnPlayBackStopped();
   return true;
 }
