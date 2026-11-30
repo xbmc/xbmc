@@ -527,14 +527,9 @@ void CGraphicContext::SetVideoResolutionInternal(RESOLUTION res, bool forceUpdat
 
   std::unique_lock lock(*this);
 
-  // FIXME Wayland windowing needs some way to "deny" resolution updates since what Kodi
-  // requests might not get actually set by the compositor.
-  // So in theory, m_iScreenWidth etc. would not need to be updated at all before the
-  // change is confirmed.
-  // But other windowing code expects these variables to be already set when
-  // SetFullScreen() is called, so set them anyway and remember the old values.
-  int origScreenWidth = m_iScreenWidth;
-  int origScreenHeight = m_iScreenHeight;
+  // FIXME Wayland windowing needs some way to "deny" resolution updates, since what Kodi
+  // requests might not get set by the compositor. Other windowing code expects the new
+  // state to be set when SetFullScreen() is called, so it is set before the switch anyway.
   float origFPSOverride = m_fFPSOverride;
 
   UpdateInternalStateWithResolution(res);
@@ -571,23 +566,10 @@ void CGraphicContext::SetVideoResolutionInternal(RESOLUTION res, bool forceUpdat
   }
   else
   {
-    // Reset old state
-    m_iScreenWidth = origScreenWidth;
-    m_iScreenHeight = origScreenHeight;
+    // FIXME: switching to a monitor with fewer resolutions can leave the last one invalid,
+    // and RES_DESKTOP is a guess until a real resolution arrives.
+    UpdateInternalStateWithResolution(IsValidResolution(lastRes) ? lastRes : RES_DESKTOP);
     m_fFPSOverride = origFPSOverride;
-    if (IsValidResolution(lastRes))
-    {
-      m_Resolution = lastRes;
-    }
-    else
-    {
-      // FIXME Resolution has become invalid
-      // This happens e.g. when switching monitors and the new monitor has fewer
-      // resolutions than the old one. Fall back to RES_DESKTOP and hope that
-      // the real resolution is set soon.
-      // Again, must be fixed as part of a greater refactor.
-      m_Resolution = RES_DESKTOP;
-    }
   }
 }
 
