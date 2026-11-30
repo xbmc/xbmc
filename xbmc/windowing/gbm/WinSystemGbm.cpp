@@ -591,6 +591,9 @@ void CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async)
 
   m_DRM->FlipPage(bo, rendered, videoLayer, async);
 
+  // the commit switched its video plane off
+  m_releasedVideoLayerBridge.reset();
+
   UpdateDriverLimitedRange();
   RetryBroadcastRange();
 
@@ -601,12 +604,27 @@ void CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async)
   {
     // delete video layer bridge when video layer no longer is active
     m_videoLayerBridge.reset();
-
-    //! @todo unify D2P and single-plane teardown behind one winsystem plane API
-    m_DRM->ReleaseVideoPlane();
-    auto* gui = m_DRM->GetGuiPlane();
-    m_DRM->FindGuiPlane(gui->GetFormat(), gui->GetModifier());
+    ReturnPlanesToGui();
   }
+}
+
+void CWinSystemGbm::ReturnPlanesToGui()
+{
+  //! @todo unify D2P and single-plane teardown behind one winsystem plane API
+  m_DRM->ReleaseVideoPlane();
+  auto* gui = m_DRM->GetGuiPlane();
+  m_DRM->FindGuiPlane(gui->GetFormat(), gui->GetModifier());
+}
+
+void CWinSystemGbm::ReleaseUnheldVideoLayerBridge()
+{
+  if (!m_videoLayerBridge || m_videoLayerBridge.use_count() != 1)
+    return;
+
+  // the framebuffer on screen has to outlive the commit that switches the plane off
+  m_videoLayerBridge->Disable();
+  m_releasedVideoLayerBridge = std::move(m_videoLayerBridge);
+  ReturnPlanesToGui();
 }
 
 bool CWinSystemGbm::UseLimitedColor()
