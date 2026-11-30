@@ -378,11 +378,13 @@ bool CPVRRecordings::DeleteRecording(const std::shared_ptr<CPVRRecording>& recor
 CVideoDatabase& CPVRRecordings::GetVideoDatabase()
 {
   if (!m_database)
+  {
     m_database = std::make_unique<CVideoDatabase>();
+    m_database->Open();
 
-  // The database may not be reachable yet when PVR starts
-  if (!m_database->IsOpen() && !m_database->Open())
-    CLog::LogF(LOGERROR, "Failed to open the video database");
+    if (!m_database->IsOpen())
+      CLog::LogF(LOGERROR, "Failed to open the video database");
+  }
 
   return *m_database;
 }
