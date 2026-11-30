@@ -7,10 +7,13 @@
  */
 
 #include "FileItem.h"
+#include "ServiceBroker.h"
 #include "cores/VideoPlayer/DVDFileInfo.h"
 #include "guilib/Texture.h"
 #include "imagefiles/ImageFileURL.h"
 #include "interfaces/generic/ScriptRunner.h"
+#include "settings/AdvancedSettings.h"
+#include "settings/SettingsComponent.h"
 #include "test/TestUtils.h"
 #include "utils/StreamDetails.h"
 #include "utils/URIUtils.h"
@@ -18,6 +21,10 @@
 #include "video/VideoGeneratedImageFileLoader.h"
 #include "video/VideoInfoScannerLookups.h"
 #include "video/VideoInfoTag.h"
+
+#if defined(TARGET_POSIX) && defined(HAS_FILESYSTEM_SMB)
+#include "platform/posix/filesystem/SMBFile.h"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -780,26 +787,57 @@ TEST(TestVideoInfoScannerLookups, AScanProbeFindsTheStreamsAnotherProbeFinds)
   EXPECT_EQ(plainDuration, scannedDuration);
 }
 
-TEST(TestVideoInfoScannerLookups, AFileReadThroughAClientOfOneCallAtATimeIsKnown)
+#if defined(TARGET_POSIX) && defined(HAS_FILESYSTEM_SMB)
+namespace
 {
-  EXPECT_FALSE(CScanProbe::ReadsOneAtATime("nfs://server/export/Film.mkv"));
-  EXPECT_FALSE(CScanProbe::ReadsOneAtATime("stack:///videos/Film CD1.mkv , /videos/Film CD2.mkv"));
-  EXPECT_FALSE(CScanProbe::ReadsOneAtATime("/videos/Film.mkv"));
-#if defined(TARGET_POSIX)
-  EXPECT_TRUE(CScanProbe::ReadsOneAtATime("smb://server/share/Film.mkv"));
-  EXPECT_TRUE(CScanProbe::ReadsOneAtATime(
-      URIUtils::GetBlurayPlaylistPath("smb://server/share/Film/BDMV/index.bdmv", 800)));
+//! <network><smbmaxconnections> for as long as it lives
+class CSmbMaxConnections
+{
+public:
+  explicit CSmbMaxConnections(unsigned int connections)
+    : m_settings(CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()),
+      m_was(m_settings->m_smbMaxConnections)
+  {
+    m_settings->m_smbMaxConnections = connections;
+  }
+  ~CSmbMaxConnections() { m_settings->m_smbMaxConnections = m_was; }
+  CSmbMaxConnections(const CSmbMaxConnections&) = delete;
+  CSmbMaxConnections& operator=(const CSmbMaxConnections&) = delete;
+
+private:
+  const std::shared_ptr<CAdvancedSettings> m_settings;
+  const unsigned int m_was;
+};
+} // namespace
+#endif
+
+TEST(TestVideoInfoScannerLookups, AServerTakesAsManyProbesAtOnceAsItsSmbClientHasContexts)
+{
+  EXPECT_EQ(0u, CScanProbe::ProbesOfItsServerAtOnce("nfs://server/export/Film.mkv"));
+  EXPECT_EQ(0u, CScanProbe::ProbesOfItsServerAtOnce(
+                    "stack:///videos/Film CD1.mkv , /videos/Film CD2.mkv"));
+  EXPECT_EQ(0u, CScanProbe::ProbesOfItsServerAtOnce("/videos/Film.mkv"));
+#if defined(TARGET_POSIX) && defined(HAS_FILESYSTEM_SMB)
+  const CSmbMaxConnections connections{3};
+  // one where libsmbclient takes a call at a time
+  const size_t contexts{CSMB::MaxContextsPerServer()};
+  EXPECT_EQ(smb.HasThreadSupport() ? 3u : 1u, contexts);
+  EXPECT_EQ(contexts, CScanProbe::ProbesOfItsServerAtOnce("smb://server/share/Film.mkv"));
+  EXPECT_EQ(contexts, CScanProbe::ProbesOfItsServerAtOnce(URIUtils::GetBlurayPlaylistPath(
+                          "smb://server/share/Film/BDMV/index.bdmv", 800)));
   // A stack is read through the clients of its files
-  EXPECT_TRUE(CScanProbe::ReadsOneAtATime(
-      "stack:///videos/Film CD1.mkv , smb://server/share/Film CD2.mkv"));
+  EXPECT_EQ(contexts, CScanProbe::ProbesOfItsServerAtOnce(
+                          "stack:///videos/Film CD1.mkv , smb://server/share/Film CD2.mkv"));
 #else
-  EXPECT_FALSE(CScanProbe::ReadsOneAtATime("smb://server/share/Film.mkv"));
+  EXPECT_EQ(0u, CScanProbe::ProbesOfItsServerAtOnce("smb://server/share/Film.mkv"));
 #endif
 }
 
-#if defined(TARGET_POSIX)
-TEST(TestVideoInfoScannerLookups, ProbesOfFilesReadOneCallAtATimeTakeTurns)
+#if defined(TARGET_POSIX) && defined(HAS_FILESYSTEM_SMB)
+TEST(TestVideoInfoScannerLookups, ProbesOfAServerRunNoMoreAtOnceThanItsSmbClientHasContexts)
 {
+  const CSmbMaxConnections connections{2};
+  const int contexts{static_cast<int>(CSMB::MaxContextsPerServer())};
   std::atomic<int> inside{0};
   std::atomic<int> most{0};
   const auto probe{[&]
@@ -809,26 +847,60 @@ TEST(TestVideoInfoScannerLookups, ProbesOfFilesReadOneCallAtATimeTakeTurns)
                      while (now > seen && !most.compare_exchange_weak(seen, now))
                      {
                      }
-                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                     std::this_thread::sleep_for(std::chrono::milliseconds(100));
                      --inside;
                      return true;
                    }};
 
-  std::thread other{[&] { CScanProbe::Run("smb://server/share/a.mkv", probe); }};
-  CScanProbe::Run("smb://server/share/b.mkv", probe);
+  std::vector<std::thread> others;
+  for (const char* name : {"a", "b", "c"})
+    others.emplace_back(
+        [&, name] { CScanProbe::Run(std::string{"smb://server/share/"} + name + ".mkv", probe); });
+  CScanProbe::Run("smb://server/share/d.mkv", probe);
+  for (auto& other : others)
+    other.join();
+
+  EXPECT_EQ(contexts, most);
+}
+
+TEST(TestVideoInfoScannerLookups, ProbesOfOtherSmbServersRunAtOnce)
+{
+  const CSmbMaxConnections connections{1};
+  std::mutex lock;
+  std::condition_variable changed;
+  int entered{0};
+  // Each waits for the other to be inside too
+  const auto probe{[&]
+                   {
+                     std::unique_lock guard(lock);
+                     ++entered;
+                     changed.notify_all();
+                     return changed.wait_for(guard, std::chrono::seconds(5),
+                                             [&] { return entered == 2; });
+                   }};
+
+  bool otherMet{false};
+  std::thread other{[&] { otherMet = CScanProbe::Run("smb://one/share/a.mkv", probe); }};
+  const bool met{CScanProbe::Run("smb://two/share/b.mkv", probe)};
   other.join();
 
-  EXPECT_EQ(1, most);
+  EXPECT_TRUE(met);
+  EXPECT_TRUE(otherMet);
 }
 
 // A look-up that has its turn to probe, and waits for another probe's calls through libsmbclient,
-// gives up without probing where its scan stopped meanwhile
+// gives up without probing where its scan stopped meanwhile, without waiting for the other probe to
+// be done
 TEST(TestVideoInfoScannerLookups, AStoppedLookupDoesNotStartAnotherSmbProbe)
 {
+  // a server of one context, whose probes take turns
+  const CSmbMaxConnections connections{1};
   std::atomic<bool> stop{false};
   std::atomic<bool> probed{false};
   std::promise<void> ownerEntered;
   std::promise<void> lookupEntered;
+  std::promise<void> lookupLeft;
+  const std::future<void> left{lookupLeft.get_future()};
   std::promise<void> releaseOwner;
   const std::future<void> release{releaseOwner.get_future()};
   std::thread owner{[&]
@@ -851,15 +923,18 @@ TEST(TestVideoInfoScannerLookups, AStoppedLookupDoesNotStartAnotherSmbProbe)
                              lookupEntered.set_value();
                              CScanProbe::Run("smb://server/share/b.mkv",
                                              [&] { return probed = true; });
+                             lookupLeft.set_value();
                            },
                            [](size_t) { return true; }, stop);
                      }};
   lookupEntered.get_future().wait();
   stop = true;
+  const bool gaveUp{left.wait_for(std::chrono::seconds(5)) == std::future_status::ready};
   releaseOwner.set_value();
   owner.join();
   lookup.join();
 
+  EXPECT_TRUE(gaveUp);
   EXPECT_FALSE(probed);
 }
 #endif

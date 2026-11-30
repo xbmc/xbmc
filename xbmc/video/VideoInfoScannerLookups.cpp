@@ -21,12 +21,20 @@
 #include "video/Episode.h"
 #include "video/VideoInfoTag.h"
 
+#if defined(TARGET_POSIX) && defined(HAS_FILESYSTEM_SMB)
+#include "filesystem/SpecialProtocol.h"
+
+#include "platform/posix/filesystem/SMBFile.h"
+#endif
+
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <iterator>
+#include <map>
 #include <mutex>
 #include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -293,9 +301,102 @@ size_t CVideoLookups::Place()
 
 namespace
 {
-//! Held by a scan's probe of a file read through a client that makes one network call at a time
-std::mutex probeTurn;
+/*!
+ \brief The turns of the scan's probes to read a server that takes a few calls at once: as many as
+ the server's SMB client has connections to it, which take one call at a time each
+ */
+class CServerTurns
+{
+public:
+  //! \brief A turn, held for as long as it lives, unless the thread's look-up stopped while it waited
+  class CTurn
+  {
+  public:
+    CTurn(CServerTurns& turns, std::string server, size_t atOnce)
+      : m_turns(turns),
+        m_server(std::move(server)),
+        m_taken(m_turns.Take(m_server, atOnce))
+    {
+    }
+    ~CTurn()
+    {
+      if (m_taken)
+        m_turns.Give(m_server);
+    }
+    CTurn(const CTurn&) = delete;
+    CTurn& operator=(const CTurn&) = delete;
+
+    bool Taken() const { return m_taken; }
+
+  private:
+    CServerTurns& m_turns;
+    const std::string m_server;
+    const bool m_taken;
+  };
+
+private:
+  bool Take(const std::string& server, size_t atOnce)
+  {
+    std::unique_lock lock(m_lock);
+    // As for a probe's slot, only a look-up gives up, and its stop flag is set without waking
+    // anyone, so it is looked at again now and then
+    while (m_reading[server] >= atOnce)
+    {
+      if (lookUpStop && *lookUpStop)
+        return false;
+      m_freed.wait_for(lock, std::chrono::milliseconds(100));
+    }
+    ++m_reading[server];
+    return true;
+  }
+
+  void Give(const std::string& server)
+  {
+    {
+      std::unique_lock lock(m_lock);
+      if (--m_reading[server] == 0)
+        m_reading.erase(server);
+    }
+    m_freed.notify_all();
+  }
+
+  std::mutex m_lock;
+  std::condition_variable m_freed;
+  //! server -> the probes reading it
+  std::map<std::string, size_t> m_reading;
+};
+
+CServerTurns serverTurns;
 std::atomic<int> scansRunning{0};
+
+/*!
+ \brief The SMB server a probe of a file reads, as the SMB client pools its connections, where the
+ file, or the first file of a stack read through libsmbclient, is read through libsmbclient
+ */
+std::string SmbServerOf(const std::string& path)
+{
+#if defined(TARGET_POSIX) && defined(HAS_FILESYSTEM_SMB)
+  // A stack of files on a share has no protocol of its own: its files are what are read
+  if (URIUtils::IsStack(path))
+  {
+    std::vector<std::string> files;
+    if (!XFILE::CStackDirectory::GetPaths(path, files))
+      return {};
+    for (const std::string& file : files)
+      if (std::string server{SmbServerOf(file)}; !server.empty())
+        return server;
+    return {};
+  }
+  if (URIUtils::IsSpecial(path))
+    return SmbServerOf(CSpecialProtocol::TranslatePath(path));
+  // as a bluray:// playlist path, whose host is the disc's path
+  if (const CURL url{path}; url.HasParentInHostname())
+    return SmbServerOf(url.GetHostName());
+  if (URIUtils::IsProtocol(path, "smb"))
+    return CSMB::GetServerKey(CURL{path});
+#endif
+  return {};
+}
 
 //! The probes at once: enough to keep reading while a probe waits on its file, few enough that the
 //! files open, and the buffers they are read into, stay few
@@ -425,23 +526,14 @@ bool CScanProbe::GetFileDuration(const std::string& path, int& duration)
              [&] { return CDVDFileInfo::GetFileDuration(path, duration, XFILE::READ_NO_CACHE); });
 }
 
-bool CScanProbe::ReadsOneAtATime(const std::string& path)
+size_t CScanProbe::ProbesOfItsServerAtOnce(const std::string& path)
 {
-  // A stack of files on a share has no protocol of its own: its files are what are read
-  if (URIUtils::IsStack(path))
-  {
-    std::vector<std::string> files;
-    return XFILE::CStackDirectory::GetPaths(path, files) &&
-           std::ranges::any_of(files,
-                               [](const std::string& file) { return ReadsOneAtATime(file); });
-  }
-
-#if defined(TARGET_POSIX)
-  // libsmbclient makes one call at a time
-  return URIUtils::IsSmb(path);
-#else
-  return false;
+#if defined(TARGET_POSIX) && defined(HAS_FILESYSTEM_SMB)
+  // libsmbclient makes the server's calls on its contexts for it, one call at a time on each
+  if (!SmbServerOf(path).empty())
+    return CSMB::MaxContextsPerServer();
 #endif
+  return 0;
 }
 
 bool CScanProbe::Run(const std::string& path, const std::function<bool()>& probe)
@@ -450,12 +542,13 @@ bool CScanProbe::Run(const std::string& path, const std::function<bool()>& probe
   if (!slot.Taken())
     return false;
 
-  if (!ReadsOneAtATime(path))
+  const size_t atOnce{ProbesOfItsServerAtOnce(path)};
+  if (atOnce == 0)
     return probe();
 
-  std::unique_lock turn(probeTurn);
+  const CServerTurns::CTurn turn{serverTurns, SmbServerOf(path), atOnce};
   // As for a slot, a look-up gives up where its scan stopped while it waited
-  if (lookUpStop && *lookUpStop)
+  if (!turn.Taken() || (lookUpStop && *lookUpStop))
     return false;
   return probe();
 }

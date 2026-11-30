@@ -147,8 +147,9 @@ public:
  ahead of that into buffers of its own for as long as the file is open.
 
  No more than ProbesAtOnce() run at once, as each holds a file open and reads it into buffers of its
- own, the probe of the video the scan needs soonest first. Where the file's client makes one network
- call at a time, the probes take turns.
+ own, the probe of the video the scan needs soonest first. Where the file's client makes a server's
+ calls on a few connections, a call at a time on each, no more of the server's probes run at once
+ than it has connections.
  */
 class CScanProbe
 {
@@ -161,12 +162,17 @@ public:
   //! CDVDFileInfo::GetFileDuration(), as a scan probes
   static bool GetFileDuration(const std::string& path, int& duration);
 
-  //! Whether a file, or any file of a stack, is read through libsmbclient
-  static bool ReadsOneAtATime(const std::string& path);
+  /*!
+   \brief How many of the scan's probes may read the server of a file, or of the first file of a
+   stack read through libsmbclient, at once: as many as the SMB client gives the server contexts,
+   which take one call at a time each
+   \return the probes, or 0 where the file's client sets no such limit
+   */
+  static size_t ProbesOfItsServerAtOnce(const std::string& path);
 
   /*!
-   \brief Runs a probe of the file at path once it has its turn, alone among the scan's probes where
-   it ReadsOneAtATime()
+   \brief Runs a probe of the file at path once it has its turn, among no more of the scan's probes
+   of the file's server than ProbesOfItsServerAtOnce()
    \return what the probe returns, or false, without probing, where it waited for its turn in a
    look-up of a scan that stopped meanwhile, whose video the scan won't add
    */
