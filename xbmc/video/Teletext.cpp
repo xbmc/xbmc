@@ -713,7 +713,20 @@ bool CTeletextDecoder::InitDecoder()
   m_RenderInfo.TranspMode = false;
   m_LastPage              = 0x100;
 
+  std::unique_lock lock(m_txtCache->m_critSection);
+  m_SubtitleFlushGeneration = m_txtCache->FlushGeneration;
+
   return true;
+}
+
+void CTeletextDecoder::InvalidateSubtitleCache()
+{
+  for (TextSubtitleCache_t* const entry : m_RenderInfo.SubtitleCache)
+  {
+    if (entry)
+      entry->Valid = false;
+  }
+  m_RenderInfo.DelayStarted = false;
 }
 
 void CTeletextDecoder::QueueSubtitle(double pts)
@@ -1247,6 +1260,12 @@ void CTeletextDecoder::RenderCatchedPage()
 void CTeletextDecoder::RenderPage()
 {
   std::unique_lock lock(m_txtCache->m_critSection);
+
+  if (m_txtCache->FlushGeneration != m_SubtitleFlushGeneration)
+  {
+    m_SubtitleFlushGeneration = m_txtCache->FlushGeneration;
+    InvalidateSubtitleCache();
+  }
 
   // Without a player clock there is no timeline to wait on, so pages render as they arrive
   const bool hasClock = m_txtCache->Clock != nullptr;
