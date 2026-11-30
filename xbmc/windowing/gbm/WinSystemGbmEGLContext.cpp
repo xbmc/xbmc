@@ -205,6 +205,12 @@ bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
   // when needed (amdgpu), on other drivers it is a fast flip."
   const int bitDepth = videoPicture ? videoPicture->colorBits : 8;
 
+  // a direct to plane video directly followed by one rendered with EGL, which shows gui and video
+  // on a single plane: the previous video's plane has to be released to the gui before the output
+  // surface and the plane roles change
+  if (videoPicture)
+    ReleaseUnheldVideoLayerBridge();
+
   // Pick an EGL config matching the target bit depth, then rebuild
   // the surface only if that pick changed the native visual ID.
   uint32_t currentFormat = m_eglContext.GetConfigAttrib(EGL_NATIVE_VISUAL_ID);
