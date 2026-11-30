@@ -42,9 +42,9 @@ const char* CDarwinUtils::getIosPlatformString(void)
     // Gets a string with the device model
     size_t size;
     sysctlbyname("hw.machine", nullptr, &size, nullptr, 0);
-    char machine[size];
-    if (sysctlbyname("hw.machine", machine, &size, nullptr, 0) == 0 && machine[0])
-      iOSPlatformString.assign(machine, size-1);
+    std::string machine(size, '\0');
+    if (sysctlbyname("hw.machine", machine.data(), &size, nullptr, 0) == 0 && machine[0])
+      iOSPlatformString.assign(machine.c_str(), size - 1);
     else
 #endif
       iOSPlatformString = "unknown0,0";
@@ -60,9 +60,9 @@ const char *CDarwinUtils::GetOSReleaseString(void)
   {
     size_t size;
     sysctlbyname("kern.osrelease", nullptr, &size, nullptr, 0);
-    char osrelease[size];
-    sysctlbyname("kern.osrelease", osrelease, &size, nullptr, 0);
-    osreleaseStr.assign(osrelease);
+    std::string osrelease(size, '\0');
+    sysctlbyname("kern.osrelease", osrelease.data(), &size, nullptr, 0);
+    osreleaseStr.assign(osrelease.c_str());
   });
   return osreleaseStr.c_str();
 }

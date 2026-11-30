@@ -19,6 +19,7 @@
 #include "utils/log.h"
 #include "windowing/WinSystem.h"
 
+#include <memory>
 #include <mutex>
 #include <sstream>
 
@@ -100,22 +101,26 @@ class CAAudioUnitSink
     void         setCoreAudioBuffersize();
     bool         setCoreAudioInputFormat();
     void         setCoreAudioPreferredSampleRate();
-    bool         setupAudio();
-    bool         checkAudioRoute();
+    bool setupAudio();
     bool         checkSessionProperties();
     bool         activateAudioSession();
     void         deactivateAudioSession();
 
     // callbacks
-    static void sessionPropertyCallback(void *inClientData,
-                  AudioSessionPropertyID inID, UInt32 inDataSize, const void *inData);
-
     static OSStatus renderCallback(void *inRefCon, AudioUnitRenderActionFlags *ioActionFlags,
                   const AudioTimeStamp *inTimeStamp, UInt32 inOutputBusNumber, UInt32 inNumberFrames,
                   AudioBufferList *ioData);
 
     bool                m_setup;
     bool m_activated = false;
+    // Outlives the sink so a late route change notification never touches a deleted sink
+    struct RouteChangeContext
+    {
+      std::mutex lock;
+      CAAudioUnitSink* sink = nullptr;
+    };
+    std::shared_ptr<RouteChangeContext> m_routeChangeContext;
+    id m_routeChangeObserver = nil;
     AudioUnit           m_audioUnit;
     AudioStreamBasicDescription m_outputFormat;
     AERingBuffer* m_buffer = nullptr;
@@ -331,11 +336,21 @@ bool CAAudioUnitSink::setupAudio()
   if (m_setup && m_audioUnit)
     return true;
 
-  AudioSessionAddPropertyListener(kAudioSessionProperty_AudioRouteChange,
-    sessionPropertyCallback, this);
-
-  AudioSessionAddPropertyListener(kAudioSessionProperty_CurrentHardwareOutputVolume,
-    sessionPropertyCallback, this);
+  if (!m_routeChangeObserver)
+  {
+    auto context = std::make_shared<RouteChangeContext>();
+    context->sink = this;
+    m_routeChangeContext = context;
+    m_routeChangeObserver = [[NSNotificationCenter defaultCenter]
+        addObserverForName:AVAudioSessionRouteChangeNotification
+                    object:nil
+                     queue:nil
+                usingBlock:^(NSNotification*) {
+                  std::lock_guard<std::mutex> lock(context->lock);
+                  if (context->sink)
+                    context->sink->checkSessionProperties();
+                }];
+  }
 
   // Audio Unit Setup
   // Describe a default output unit.
@@ -408,21 +423,8 @@ bool CAAudioUnitSink::setupAudio()
   return m_setup;
 }
 
-bool CAAudioUnitSink::checkAudioRoute()
-{
-  // why do we need to know the audio route ?
-  CFStringRef route;
-  UInt32 propertySize = sizeof(CFStringRef);
-  if (AudioSessionGetProperty(kAudioSessionProperty_AudioRoute, &propertySize, &route) != noErr)
-    return false;
-
-  return true;
-}
-
 bool CAAudioUnitSink::checkSessionProperties()
 {
-  checkAudioRoute();
-
   AVAudioSession* session = [AVAudioSession sharedInstance];
 
   m_outputVolume = [session outputVolume];
@@ -438,7 +440,7 @@ bool CAAudioUnitSink::activateAudioSession()
 {
   if (!m_activated)
   {
-    if (checkAudioRoute() && setupAudio())
+    if (setupAudio())
       m_activated = true;
   }
 
@@ -447,35 +449,24 @@ bool CAAudioUnitSink::activateAudioSession()
 
 void CAAudioUnitSink::deactivateAudioSession()
 {
+  if (m_routeChangeObserver)
+  {
+    [[NSNotificationCenter defaultCenter] removeObserver:m_routeChangeObserver];
+    m_routeChangeObserver = nil;
+
+    // waits for a notification block that is still running
+    std::lock_guard<std::mutex> lock(m_routeChangeContext->lock);
+    m_routeChangeContext->sink = nullptr;
+  }
+
   if (m_activated)
   {
     pause();
     AudioUnitUninitialize(m_audioUnit);
     AudioComponentInstanceDispose(m_audioUnit), m_audioUnit = NULL;
-    AudioSessionRemovePropertyListenerWithUserData(kAudioSessionProperty_AudioRouteChange,
-      sessionPropertyCallback, this);
-    AudioSessionRemovePropertyListenerWithUserData(kAudioSessionProperty_CurrentHardwareOutputVolume,
-      sessionPropertyCallback, this);
 
     m_setup = false;
     m_activated = false;
-  }
-}
-
-void CAAudioUnitSink::sessionPropertyCallback(void *inClientData,
-  AudioSessionPropertyID inID, UInt32 inDataSize, const void *inData)
-{
-  CAAudioUnitSink *sink = (CAAudioUnitSink*)inClientData;
-
-  if (inID == kAudioSessionProperty_AudioRouteChange)
-  {
-    if (sink->checkAudioRoute())
-      sink->checkSessionProperties();
-  }
-  else if (inID == kAudioSessionProperty_CurrentHardwareOutputVolume)
-  {
-    if (inData && inDataSize == 4)
-      sink->m_outputVolume = *(float*)inData;
   }
 }
 
