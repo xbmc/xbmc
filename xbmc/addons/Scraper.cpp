@@ -13,6 +13,7 @@
 #include "ServiceBroker.h"
 #include "URL.h"
 #include "Util.h"
+#include "addons/ScraperCalls.h"
 #include "addons/addoninfo/AddonInfo.h"
 #include "addons/addoninfo/AddonType.h"
 #include "addons/settings/AddonSettings.h"
@@ -641,6 +642,7 @@ std::string SerialiseUniqueIDs(const ADDON::CScraper::UniqueIDs& uniqueIDs)
 
 std::vector<CScraperUrl> CScraper::FindMovie(const std::string& movieTitle, int movieYear)
 {
+  const CScraperCalls::CTurn turn;
   std::unique_lock lock(m_callSection);
   // The title is cleaned below, so the arguments as given identify the search
   const std::string key{StringUtils::Format("{}\n{}", movieTitle, movieYear)};
@@ -703,6 +705,7 @@ std::vector<CScraperUrl> CScraper::FindMovieUncached(const std::string& movieTit
 std::vector<CMusicAlbumInfo> CScraper::FindAlbum(const std::string& sAlbum,
                                                  const std::string& sArtist)
 {
+  const CScraperCalls::CTurn turn;
   std::unique_lock lock(m_callSection);
   CLog::LogF(LOGDEBUG,
              "Searching for '{} - {}' using {} scraper (path: '{}', content: '{}', version: '{}')",
@@ -718,6 +721,7 @@ std::vector<CMusicAlbumInfo> CScraper::FindAlbum(const std::string& sAlbum,
 
 std::vector<CMusicArtistInfo> CScraper::FindArtist(const std::string& sArtist)
 {
+  const CScraperCalls::CTurn turn;
   std::unique_lock lock(m_callSection);
   CLog::LogF(LOGDEBUG,
              "Searching for '{}' using {} scraper (file: '{}', content: '{}', version: '{}')",
@@ -732,6 +736,7 @@ std::vector<CMusicArtistInfo> CScraper::FindArtist(const std::string& sArtist)
 // fetch list of episodes from URL (from video database)
 VIDEO::EPISODELIST CScraper::GetEpisodeList(const CScraperUrl& scurl)
 {
+  const CScraperCalls::CTurn turn;
   std::unique_lock lock(m_callSection);
   VIDEO::EPISODELIST vcep;
   if (!scurl.HasUrls())
@@ -771,6 +776,7 @@ bool CScraper::GetVideoDetails(const UniqueIDs& uniqueIDs,
                                bool fMovie /*else episode*/,
                                CVideoInfoTag& video)
 {
+  const CScraperCalls::CTurn turn;
   std::unique_lock lock(m_callSection);
   const std::string key{Keyed(scurl.GetFirstThumbUrl()) + (fMovie ? "m" : "e") +
                         SerialiseUniqueIDs(uniqueIDs)};
@@ -815,6 +821,7 @@ bool CScraper::GetVideoDetailsUncached(const UniqueIDs& uniqueIDs,
 // takes a URL; returns true and populates album on success, false otherwise
 bool CScraper::GetAlbumDetails(const CScraperUrl& scurl, CAlbum& album)
 {
+  const CScraperCalls::CTurn turn;
   std::unique_lock lock(m_callSection);
   CLog::LogF(LOGDEBUG, "Reading '{}' using {} scraper (file: '{}', content: '{}', version: '{}')",
              scurl.GetFirstThumbUrl(), Name(), Path(), Content(), Version().asString());
@@ -825,6 +832,7 @@ bool CScraper::GetAlbumDetails(const CScraperUrl& scurl, CAlbum& album)
 
 bool CScraper::GetArtistDetails(const CScraperUrl& scurl, CArtist& artist)
 {
+  const CScraperCalls::CTurn turn;
   std::unique_lock lock(m_callSection);
   if (!scurl.HasUrls())
     return false;
@@ -838,6 +846,7 @@ bool CScraper::GetArtistDetails(const CScraperUrl& scurl, CArtist& artist)
 
 bool CScraper::GetArtwork(CVideoInfoTag& details)
 {
+  const CScraperCalls::CTurn turn;
   std::unique_lock lock(m_callSection);
   if (!details.HasUniqueID())
     return false;
