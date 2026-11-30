@@ -15,6 +15,7 @@
 #include "VideoManagerTypes.h"
 #include "XBDateTime.h"
 #include "addons/Scraper.h"
+#include "addons/ScraperCalls.h"
 #include "settings/VideoVersionsSettings.h"
 #include "utils/RegExp.h"
 #include "utils/StreamDetails.h"
@@ -527,8 +528,8 @@ class ISetInfoTagLoader;
 
     //! \brief Which of the items are looked up, and with which scraper, before any is
     void PlanLookups(ItemLookups& batch);
-    //! \brief Look an item up, on any thread
-    void LookUpItem(ItemLookups& batch, size_t i) const;
+    //! \brief Look an item up, on any thread \param place its place in the run looking it up
+    void LookUpItem(ItemLookups& batch, size_t i, size_t place) const;
     //! \brief Add an item once it is looked up \return false to look up no more
     bool HandBackItem(ItemLookups& batch, size_t i);
     void EndLookups(ItemLookups& batch);
@@ -902,6 +903,13 @@ class ISetInfoTagLoader;
     //! The artwork side of the scan
     CVideoInfoScannerArt m_art;
     CVideoInfoScannerExtras m_extras{m_database, m_art};
+
+    /*!
+     \brief The gate the scan's calls to its scrapers go through, put on each of the scan's threads:
+     the call for the video being added goes first, then those of the videos looked up ahead of it,
+     in the order the scan adds them (see CVideoLookups::CPlace). Stop() lets those waiting through.
+     */
+    mutable ADDON::CScraperCalls m_scraperCalls{&CVideoLookups::Place};
 
     //! The progress of the whole scan, by folder
     CScanProgress m_progress;

@@ -224,6 +224,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
   {
     // A scraper's call in flight is given up once the scan stops
     const CScriptRunner::CAbandonWhen abandonOnStop{m_bStop};
+    const ADDON::CScraperCalls::CScope gate{m_scraperCalls};
     try
     {
       const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
@@ -454,6 +455,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     if (!m_bStop)
       CLog::Log(LOGINFO, "VideoInfoScanner: Stopping the scan");
     m_bStop = true;
+    m_scraperCalls.CancelAll();
     m_discReadAhead.Abandon();
   }
 
@@ -884,7 +886,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     ReadDiscsAhead(batch);
     CVideoLookups::Run(
         static_cast<size_t>(scan.items.Size()), LookUpThreads(),
-        [this, &batch](size_t i) { LookUpItem(batch, i); },
+        [this, &batch](size_t i) { LookUpItem(batch, i, i); },
         [this, &batch](size_t i) { return HandBackItem(batch, i); }, m_bStop);
     EndLookups(batch);
     m_database.Close();
@@ -1379,11 +1381,11 @@ CVideoInfoScanner::~CVideoInfoScanner()
     batch.failedLookups.resize(folders.size());
     // Looked up in the order of the run, the batches before first
     batch.first = run.Add(entries.size(),
-                          [this, &entries](size_t e, size_t)
+                          [this, &entries](size_t e, size_t place)
                           {
                             const Entry& entry{entries[e]};
                             if (entry.item)
-                              LookUpItem(*entry.scan->lookups, *entry.item);
+                              LookUpItem(*entry.scan->lookups, *entry.item, place);
                           });
   }
 
@@ -2032,6 +2034,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                             bool fetchEpisodes,
                                             CGUIDialogProgress* pDlgProgress)
   {
+    // The calls to scrapers go through the scan's gate, those of a refresh too, which Process()
+    // doesn't run
+    const ADDON::CScraperCalls::CScope gate{m_scraperCalls};
+
     if (pDlgProgress)
     {
       if (items.Size() > 1 || (items[0]->IsFolder() && fetchEpisodes))
@@ -2061,7 +2067,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     // A dialog is updated from this thread, so each item is looked up in turn
     CVideoLookups::Run(
         static_cast<size_t>(items.Size()), pDlgProgress ? 1 : LookUpThreads(),
-        [this, &batch](size_t i) { LookUpItem(batch, i); },
+        [this, &batch](size_t i) { LookUpItem(batch, i, i); },
         [this, &batch](size_t i) { return HandBackItem(batch, i); }, m_bStop);
 
     EndLookups(batch);
@@ -2137,11 +2143,13 @@ CVideoInfoScanner::~CVideoInfoScanner()
     }
   }
 
-  void CVideoInfoScanner::LookUpItem(ItemLookups& batch, size_t i) const
+  void CVideoInfoScanner::LookUpItem(ItemLookups& batch, size_t i, size_t place) const
   {
+    const ADDON::CScraperCalls::CScope gate{m_scraperCalls};
     if (const std::optional<ItemLookups::Candidate>& candidate{batch.candidates[i]};
         candidate && candidate->lookUpAlongside && !batch.lookups[i].done && !m_bStop)
     {
+      const CVideoLookups::CPlace turn{place};
       LookUpMovie(*(*batch.items)[static_cast<int>(i)], batch.bDirNames, candidate->info2,
                   batch.useLocal, batch.useFolderNames, {}, batch.lookups[i]);
       batch.lookups[i].done = true;
@@ -4439,6 +4447,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     const auto lookUp{
         [&](size_t index)
         {
+          const ADDON::CScraperCalls::CScope gate{m_scraperCalls};
           // With a dialog each is looked up in its turn, on this thread, so the dialog names it
           // while its details are fetched
           if (pDlgProgress)
