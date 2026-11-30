@@ -21,6 +21,7 @@
 #include "filesystem/MultiPathDirectory.h"
 #include "filesystem/SpecialProtocol.h"
 #include "imagefiles/ImageFileURL.h"
+#include "profiles/ProfileManager.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/MediaSourceSettings.h"
 #include "settings/Settings.h"
@@ -815,6 +816,40 @@ TEST_F(TestVideoDatabase, AMusicVideosCastIsLoadedOnlyWhenAskedFor)
   ASSERT_TRUE(m_db.GetMusicVideoInfo("", cast, idVideo, VideoDbDetailsCast));
   ASSERT_EQ(1u, cast.m_cast.size());
   EXPECT_EQ("Singer", cast.m_cast[0].strName);
+}
+
+// With a master lock the video's path decides whether it may be named
+TEST_F(TestVideoDatabase, AMusicVideoIsMatchedWithTheMasterLockSet)
+{
+  CProfile& profile{*CServiceBroker::GetSettingsComponent()->GetProfileManager()->GetProfile(0)};
+  std::vector<CMediaSource>& sources{
+      CMediaSourceSettings::GetInstance().GetSources(KODI::MEDIA::MediaSection::VIDEO)};
+  const CProfile::CLock locks{profile.GetLocks()};
+  const std::vector<CMediaSource> restoreSources{sources};
+  const auto restore{[&]
+                     {
+                       profile.SetLocks(locks);
+                       sources = restoreSources;
+                     }};
+
+  CVideoInfoTag tag{Tag("/musicvideos/Song.mkv")};
+  tag.m_artist = {"Singer"};
+  tag.m_strTitle = "Song";
+  tag.m_strAlbum = "Album";
+  const int idVideo{m_db.SetDetailsForMusicVideo(tag, KODI::ART::Artwork{})};
+  ASSERT_GT(idVideo, 0);
+
+  CMediaSource source;
+  source.FromNameAndPaths("musicvideos", {"/musicvideos/"});
+  sources = {source};
+  profile.SetLocks(CProfile::CLock(LockMode::NUMERIC, "1234"));
+  const int unlocked{m_db.GetMatchingMusicVideo("Singer", "Album", "Song")};
+  sources.clear();
+  const int outsideTheSources{m_db.GetMatchingMusicVideo("Singer", "Album", "Song")};
+  restore();
+
+  EXPECT_EQ(idVideo, unlocked);
+  EXPECT_EQ(-1, outsideTheSources);
 }
 
 TEST_F(TestVideoDatabase, AMusicVideoListedIsItsIdAndAnArtistsListIsTitledWithTheirName)
