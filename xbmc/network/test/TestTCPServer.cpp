@@ -77,6 +77,21 @@ JSONRPC_STATUS Record(const CVariant& parameterObject, CVariant& result)
 }
 
 CEvent stoppedFromRequest{true};
+CEvent largeReplyStarted{true};
+constexpr size_t LARGE_REPLY_SIZE = 8 * 1024 * 1024;
+
+JSONRPC_STATUS LargeReply(const CVariant& parameterObject, CVariant& result)
+{
+  result = std::string(LARGE_REPLY_SIZE, 'x');
+  largeReplyStarted.Set();
+  return OK;
+}
+
+class CTestAnnouncementManager : public ANNOUNCEMENT::CAnnouncementManager
+{
+public:
+  using CAnnouncementManager::DoAnnounce;
+};
 
 JSONRPC_STATUS Stop(const CVariant& parameterObject, CVariant& result)
 {
@@ -312,6 +327,27 @@ protected:
     return false;
   }
 
+  static bool ReadToEOF(SOCKET client, std::string& received)
+  {
+    const auto deadline = std::chrono::steady_clock::now() + 10s;
+    while (std::chrono::steady_clock::now() < deadline)
+    {
+      fd_set readable;
+      FD_ZERO(&readable);
+      FD_SET(client, &readable);
+      timeval timeout = {0, 100000};
+      if (select(static_cast<int>(client) + 1, &readable, nullptr, nullptr, &timeout) != 1)
+        continue;
+
+      char buffer[65536];
+      const int count = recv(client, buffer, sizeof(buffer), 0);
+      if (count <= 0)
+        return count == 0;
+      received.append(buffer, count);
+    }
+    return false;
+  }
+
   static bool WaitForNoWorkers()
   {
     for (auto waited = 0ms; waited < 5s; waited += 10ms)
@@ -508,4 +544,188 @@ TEST_F(TestTCPServer, StopWaitsForRequestsAfterTheServerThreadHasExited)
   CTCPServer::StopServer(true);
 
   EXPECT_TRUE(returned) << "StopJSONRPCServer(true) did not wait for a running request";
+}
+
+TEST_F(TestTCPServer, WriteHalfCloseDrainsOutputWithoutAWorker)
+{
+  CTCPServer::StopServer(true);
+  m_previousAnnouncementManager = CServiceBroker::GetAnnouncementManager();
+  const auto manager = std::make_shared<CTestAnnouncementManager>();
+  m_announcementManager = manager;
+  CServiceBroker::RegisterAnnouncementManager(manager);
+  ASSERT_NO_FATAL_FAILURE(StartServer());
+
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+  ASSERT_TRUE(Exchange(client, R"({"jsonrpc":"2.0","method":"JSONRPC.Ping","id":1})"));
+  ASSERT_TRUE(WaitForNoWorkers());
+
+  const std::string payload(LARGE_REPLY_SIZE, 'x');
+  manager->DoAnnounce(ANNOUNCEMENT::OtherEvent{"test", "queued", CVariant{payload}});
+  ASSERT_EQ(0, shutdown(client, SHUT_WR));
+  std::this_thread::sleep_for(200ms);
+  std::string received;
+  EXPECT_TRUE(ReadToEOF(client, received));
+  CVariant announcement;
+  ASSERT_TRUE(CJSONVariantParser::Parse(received, announcement));
+  EXPECT_TRUE(WaitForNoWorkers());
+}
+
+TEST_F(TestTCPServer, WriteHalfClosePreservesRunningAndQueuedRequests)
+{
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+  const std::string first = R"({"jsonrpc":"2.0","method":"Test.Block","id":1})";
+  ASSERT_EQ(static_cast<int>(first.size()),
+            send(client, first.data(), static_cast<int>(first.size()), 0));
+  ASSERT_TRUE(requestBlocked.Wait(5s));
+
+  const std::string second = R"({"jsonrpc":"2.0","method":"Test.Record","id":2})";
+  ASSERT_EQ(static_cast<int>(second.size()),
+            send(client, second.data(), static_cast<int>(second.size()), 0));
+  ASSERT_EQ(0, shutdown(client, SHUT_WR));
+
+  // Give the server a chance to observe EOF while the first request is still running.
+  fd_set readable;
+  FD_ZERO(&readable);
+  FD_SET(client, &readable);
+  timeval timeout = {0, 200000};
+  EXPECT_EQ(0, select(static_cast<int>(client) + 1, &readable, nullptr, nullptr, &timeout));
+  const auto releasedAt = std::chrono::steady_clock::now();
+  releaseRequest.Set();
+
+  std::string received;
+  EXPECT_TRUE(ReadToEOF(client, received));
+  EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
+                                                                  releasedAt)
+                .count(),
+            500)
+      << "EOF waited for the idle select timeout after the replies were sent";
+  EXPECT_TRUE(WaitForNoWorkers());
+  EXPECT_TRUE(laterRequestStarted.Wait(5s));
+
+  // These two replies contain only scalar fields.
+  const auto end = received.find('}');
+  ASSERT_NE(std::string::npos, end);
+  CVariant reply;
+  ASSERT_TRUE(CJSONVariantParser::Parse(received.substr(0, end + 1), reply));
+  EXPECT_EQ(1, reply["id"].asInteger());
+  EXPECT_EQ("OK", reply["result"].asString());
+  ASSERT_TRUE(CJSONVariantParser::Parse(received.substr(end + 1), reply));
+  EXPECT_EQ(2, reply["id"].asInteger());
+  EXPECT_EQ("OK", reply["result"].asString());
+}
+
+TEST_F(TestTCPServer, WriteHalfCloseDrainsALargeReply)
+{
+  largeReplyStarted.Reset();
+  ASSERT_TRUE(CJSONServiceDescription::AddMethod(
+      R"("Test.LargeReply": {"type":"method", "description":"", "transport":"Response",
+                             "permission":"ReadData", "params":[], "returns":"string"})",
+      LargeReply));
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+  const std::string request = R"({"jsonrpc":"2.0","method":"Test.LargeReply","id":1})";
+  ASSERT_EQ(static_cast<int>(request.size()),
+            send(client, request.data(), static_cast<int>(request.size()), 0));
+  ASSERT_TRUE(largeReplyStarted.Wait(5s));
+  ASSERT_EQ(0, shutdown(client, SHUT_WR));
+  std::this_thread::sleep_for(200ms);
+  EXPECT_GT(CTCPServer::GetActiveWorkers(), 0u) << "the unread reply should still be draining";
+
+  std::string received;
+  EXPECT_TRUE(ReadToEOF(client, received));
+  EXPECT_TRUE(WaitForNoWorkers());
+  CVariant reply;
+  ASSERT_TRUE(CJSONVariantParser::Parse(received, reply));
+  EXPECT_EQ(1, reply["id"].asInteger());
+  EXPECT_EQ(std::string(LARGE_REPLY_SIZE, 'x'), reply["result"].asString());
+}
+
+TEST_F(TestTCPServer, WebSocketWriteHalfClosePreservesARunningRequest)
+{
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+  const std::string handshake = "GET /jsonrpc HTTP/1.1\r\nHost: localhost\r\n"
+                                "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                                "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                                "Sec-WebSocket-Version: 13\r\n\r\n";
+  ASSERT_EQ(static_cast<int>(handshake.size()),
+            send(client, handshake.data(), static_cast<int>(handshake.size()), 0));
+  ASSERT_TRUE(ReadUntil(client, "101 Switching Protocols", 5s));
+
+  const std::string request = R"({"jsonrpc":"2.0","method":"Test.Block","id":1})";
+  // A final text frame with a four-byte, all-zero client mask.
+  std::string frame{static_cast<char>(0x81), static_cast<char>(0x80 | request.size())};
+  frame.append(4, '\0');
+  frame += request;
+  ASSERT_EQ(static_cast<int>(frame.size()),
+            send(client, frame.data(), static_cast<int>(frame.size()), 0));
+  ASSERT_TRUE(requestBlocked.Wait(5s));
+  ASSERT_EQ(0, shutdown(client, SHUT_WR));
+  std::this_thread::sleep_for(200ms);
+  releaseRequest.Set();
+
+  std::string received;
+  EXPECT_TRUE(ReadToEOF(client, received));
+  EXPECT_TRUE(WaitForNoWorkers());
+  ASSERT_GE(received.size(), 2u);
+  EXPECT_EQ(0x81, static_cast<unsigned char>(received[0]));
+  const auto length = static_cast<unsigned char>(received[1]);
+  ASSERT_LT(length, 126u);
+  ASSERT_GE(received.size(), 2u + length);
+  CVariant reply;
+  ASSERT_TRUE(CJSONVariantParser::Parse(received.substr(2, length), reply));
+  EXPECT_EQ(1, reply["id"].asInteger());
+  EXPECT_EQ("OK", reply["result"].asString());
+}
+
+TEST_F(TestTCPServer, WriteHalfCloseWithNoCompleteRequestCloses)
+{
+  for (const std::string& request : {std::string{}, std::string{R"({"jsonrpc":"2.0","method":)"}})
+  {
+    const SOCKET client = Connect();
+    ASSERT_NE(INVALID_SOCKET, client);
+    if (!request.empty())
+    {
+      ASSERT_EQ(static_cast<int>(request.size()),
+                send(client, request.data(), static_cast<int>(request.size()), 0));
+    }
+    ASSERT_EQ(0, shutdown(client, SHUT_WR));
+    std::string received;
+    EXPECT_TRUE(ReadToEOF(client, received));
+    EXPECT_TRUE(received.empty());
+    EXPECT_TRUE(WaitForNoWorkers());
+  }
+}
+
+TEST_F(TestTCPServer, StopAbortsAWriteHalfClosedNonreadingPeer)
+{
+  largeReplyStarted.Reset();
+  ASSERT_TRUE(CJSONServiceDescription::AddMethod(
+      R"("Test.LargeReply": {"type":"method", "description":"", "transport":"Response",
+                             "permission":"ReadData", "params":[], "returns":"string"})",
+      LargeReply));
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+  const std::string request = R"({"jsonrpc":"2.0","method":"Test.LargeReply","id":1})";
+  ASSERT_EQ(static_cast<int>(request.size()),
+            send(client, request.data(), static_cast<int>(request.size()), 0));
+  ASSERT_TRUE(largeReplyStarted.Wait(5s));
+  ASSERT_EQ(0, shutdown(client, SHUT_WR));
+  std::this_thread::sleep_for(200ms);
+
+  std::promise<void> stopped;
+  auto done = stopped.get_future();
+  std::thread stopper(
+      [&stopped]
+      {
+        CTCPServer::StopServer(true);
+        stopped.set_value();
+      });
+  const bool stoppedInTime = done.wait_for(5s) == std::future_status::ready;
+  closesocket(client);
+  m_clients.clear();
+  stopper.join();
+  EXPECT_TRUE(stoppedInTime);
 }
