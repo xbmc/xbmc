@@ -39,10 +39,6 @@ export EMCONFIG
 
 NATIVE_ROOT=@prefix@/@tool_dir@
 
-#curl
-ac_cv_file__dev_urandom=yes
-ac_cv_lib_ssl_SSL_connect=yes
-
 #gettext and libiconv
 gl_cv_header_working_stdint_h=yes
 
@@ -58,13 +54,6 @@ ac_cv_file__dev_ptc=no
 #gnutls
 gl_cv_func_gettimeofday_clobber=no
 
-#wayland
-if test "${PACKAGE_NAME}" = "wayland"; then
-  # wayland insists on building tests which rely on assert, which cannot work with -DNDEBUG
-  # Maybe it would be better not to define -DNDEBUG globally for release builds?
-  export CPPFLAGS=`echo ${CPPFLAGS} | sed 's/-DNDEBUG=1//g'`
-fi
-
 
 if test "@platform_os@" = "android"; then
   ac_cv_func_srand=yes
@@ -74,12 +63,6 @@ fi
 if test "@platform_os@" = "darwin_embedded"; then
   # there is no clock_settime on iOS/tvOS as of latest version 13.X
   ac_cv_func_clock_settime=no
-
-  # tweaks for flac
-  if test "${ac_unique_file}" = "src/flac/main.c" ; then
-    # compiler barfs if we use -O3/O2 for flac
-    export CFLAGS=`echo ${CFLAGS} | sed 's/-O3/-Os/'`
-  fi
 fi
 
 case "@target_platform@" in
@@ -90,24 +73,8 @@ case "@target_platform@" in
     ;;
 esac
 
-#Fix for older, broken android toolchains
-if test "${PACKAGE_NAME}" = "FreeType" -a "@platform_os@" = "android"; then
-  CFLAGS="$CFLAGS -std=gnu99"
-fi
-
-# These libs do not correctly export their symbols. Force them in case
-# -fvisibility=hidden is set.
-if test "${ac_unique_file}" = "src/flac/main.c" || \
-   test "${ac_unique_file}" = "src/framing.c" || \
-   test "${ac_unique_file}" = "src/libdvdcss.c" || \
-   test "${PACKAGE_NAME}" = "libssh2" ; then
-     CFLAGS="$CFLAGS -fvisibility=default"
-fi
-
 if test "@platform_os@" = "wasm"; then
   ac_cv_func_fork=no
   ac_cv_func_vfork=no
   ac_cv_func_sigaltstack=no
-  ac_cv_file__dev_urandom=no
-  ac_cv_lib_ssl_SSL_connect=yes
 fi
