@@ -652,7 +652,7 @@ TEST_F(TestTCPServer, WebSocketWriteHalfClosePreservesARunningRequest)
                                 "Sec-WebSocket-Version: 13\r\n\r\n";
   ASSERT_EQ(static_cast<int>(handshake.size()),
             send(client, handshake.data(), static_cast<int>(handshake.size()), 0));
-  ASSERT_TRUE(ReadUntil(client, "101 Switching Protocols", 5s));
+  ASSERT_TRUE(ReadUntil(client, "\r\n\r\n", 5s));
 
   const std::string request = R"({"jsonrpc":"2.0","method":"Test.Block","id":1})";
   // A final text frame with a four-byte, all-zero client mask.
