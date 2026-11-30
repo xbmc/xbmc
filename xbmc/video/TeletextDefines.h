@@ -412,6 +412,7 @@ typedef struct TextCacheStruct_t
   bool PageUpdateHasPts;
   double PageUpdatePts;
   int PageUpdatePage;
+  unsigned int FlushGeneration;
   CDVDClock* Clock; // player clock, null once the owning player is gone
   int               NationalSubset;
   int               NationalSubsetSecondary;
