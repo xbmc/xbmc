@@ -41,8 +41,12 @@ protected:
 public:
   void onAvailable(const CJNINetwork network) override;
   void onLost(const CJNINetwork network) override;
+  void onLinkPropertiesChanged(const CJNINetwork network,
+                               const CJNILinkProperties linkProperties) override;
 
 private:
+  void SetDefaultInterface(const CJNILinkProperties& linkProperties);
+
   // Name from the last reverse lookup, so that it is not repeated on every call
   std::mutex m_hostNameMutex;
   std::string m_hostNameAddress;

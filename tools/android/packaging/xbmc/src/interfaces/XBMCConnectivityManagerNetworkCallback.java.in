@@ -1,12 +1,14 @@
 package @APP_PACKAGE@.interfaces;
 
 import android.net.ConnectivityManager;
+import android.net.LinkProperties;
 import android.net.Network;
 
 public class XBMCConnectivityManagerNetworkCallback extends ConnectivityManager.NetworkCallback
 {
   native void _onAvailable(Network network);
   native void _onLost(Network network);
+  native void _onLinkPropertiesChanged(Network network, LinkProperties linkProperties);
 
   @Override
   public void onAvailable(Network network) {
@@ -16,5 +18,10 @@ public class XBMCConnectivityManagerNetworkCallback extends ConnectivityManager.
   @Override
   public void onLost(Network network) {
     _onLost(network);
+  }
+
+  @Override
+  public void onLinkPropertiesChanged(Network network, LinkProperties linkProperties) {
+    _onLinkPropertiesChanged(network, linkProperties);
   }
 }
