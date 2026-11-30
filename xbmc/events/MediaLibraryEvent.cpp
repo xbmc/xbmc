@@ -61,6 +61,13 @@ std::optional<Destination> DestinationFor(KODI::MEDIA::TYPE type)
       return Destination{WINDOW_MUSIC_NAV, KODI::MUSIC::DB_PATH::SONGS, true};
     case KODI::MEDIA::TYPE::NONE:
     case KODI::MEDIA::TYPE::VIDEO_VERSION:
+    case KODI::MEDIA::TYPE::GENRE:
+    case KODI::MEDIA::TYPE::COUNTRY:
+    case KODI::MEDIA::TYPE::STUDIO:
+    case KODI::MEDIA::TYPE::TAG:
+    case KODI::MEDIA::TYPE::ACTOR:
+    case KODI::MEDIA::TYPE::DIRECTOR:
+    case KODI::MEDIA::TYPE::WRITER:
       break;
   }
   return {};
