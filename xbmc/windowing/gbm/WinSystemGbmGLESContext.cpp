@@ -40,6 +40,11 @@ extern "C"
 
 #include <gbm.h>
 
+#if defined(HAVE_NVDEC)
+#include "cores/VideoPlayer/DVDCodecs/Video/NVDEC.h"
+#include "cores/VideoPlayer/VideoRenderers/HwDecRender/RendererNVDECGLES.h"
+#endif
+
 using namespace KODI::WINDOWING::GBM;
 
 using namespace std::chrono_literals;
@@ -88,6 +93,11 @@ bool CWinSystemGbmGLESContext::InitWindowSystem()
   {
     GBM::VAAPIRegister(m_vaapiProxy.get(), deepColor);
   }
+
+#if defined(HAVE_NVDEC)
+  if (NVDEC::CDecoder::Register(m_eglContext.GetEGLDisplay()))
+    CRendererNVDECGLES::Register();
+#endif
 
   CRendererDRMPRIMEGLES::Register();
   CRendererDRMPRIME::Register();
