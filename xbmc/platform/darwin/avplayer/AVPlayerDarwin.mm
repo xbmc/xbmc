@@ -69,7 +69,7 @@ struct StreamDetails
 };
 
 // Name of a codec as FFmpeg has it, which is what skins and JSON-RPC clients know.
-// Protected tracks report types of their own, with a leading q.
+// Protected tracks report types of their own, with a leading q or z.
 std::string CodecName(FourCharCode type)
 {
   switch (type)
@@ -77,12 +77,14 @@ std::string CodecName(FourCharCode type)
     case kCMVideoCodecType_H264:
     case 'avc3':
     case 'qavc':
+    case 'zavc':
       return "h264";
     case kCMVideoCodecType_HEVC:
     case 'hev1':
     case kCMVideoCodecType_DolbyVisionHEVC:
     case 'dvhe':
     case 'qhvc':
+    case 'qdh1':
       return "hevc";
     case kCMVideoCodecType_AV1:
       return "av1";
@@ -90,10 +92,13 @@ std::string CodecName(FourCharCode type)
     case kAudioFormatMPEG4AAC_HE:
     case kAudioFormatMPEG4AAC_HE_V2:
     case 'qaac':
+    case 'zaac':
       return "aac";
     case kAudioFormatAC3:
       return "ac3";
     case kAudioFormatEnhancedAC3:
+    case 'qec3':
+    case 'zec3':
       return "eac3";
     default:
       break;
