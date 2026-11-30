@@ -37,6 +37,18 @@ public:
   void Select(int index);
   int Selected() const;
 
+  /*!
+   * \brief Show what Cue() is given, in place of a file
+   */
+  void SelectCues();
+
+  /*!
+   * \brief Replace the text shown from a play time on
+   * \param text the text with ASS override tags, empty for none
+   */
+  void Cue(double seconds, const std::string& text);
+  void FlushCues();
+
   void SetDelay(float seconds);
   float GetDelay() const;
   void SetVerticalPosition(int value, bool save);

@@ -15,6 +15,7 @@
 #include "cores/VideoPlayer/DVDStreamInfo.h"
 #include "cores/VideoPlayer/DVDSubtitles/DVDFactorySubtitle.h"
 #include "cores/VideoPlayer/DVDSubtitles/DVDSubtitleParser.h"
+#include "cores/VideoPlayer/DVDSubtitles/SubtitlesAdapter.h"
 #include "cores/VideoPlayer/Interface/StreamInfo.h"
 #include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "cores/VideoPlayer/VideoRenderers/OverlayRenderer.h"
@@ -30,6 +31,11 @@
 namespace
 {
 using Overlays = std::vector<std::shared_ptr<CDVDOverlay>>;
+
+constexpr int NONE = -1;
+constexpr int CUES = -2;
+// A cue ends when the next one is given. This is for one that is never followed.
+constexpr double CUE_SECONDS_MAX = 30.0;
 
 struct Track
 {
@@ -60,7 +66,10 @@ struct CAVPlayerSubtitles::State
   std::mutex mutex;
   std::vector<Track> tracks;
   Overlays overlays;
-  int selected{-1};
+  int selected{NONE};
+  CSubtitlesAdapter cues;
+  std::shared_ptr<CDVDOverlay> cueOverlay;
+  int cue{NO_SUBTITLE_ID};
   // Counts selections, so that a file that finishes loading late is not shown
   unsigned int selection{0};
   bool changed{false};
@@ -115,7 +124,7 @@ void CAVPlayerSubtitles::Select(int index)
     std::unique_lock lock(m_state->mutex);
     if (index >= static_cast<int>(m_state->tracks.size()))
       return;
-    index = std::max(index, -1);
+    index = std::max(index, NONE);
     if (index == m_state->selected)
       return;
     m_state->selected = index;
@@ -143,7 +152,46 @@ void CAVPlayerSubtitles::Select(int index)
 int CAVPlayerSubtitles::Selected() const
 {
   std::unique_lock lock(m_state->mutex);
-  return m_state->selected;
+  return std::max(m_state->selected, NONE);
+}
+
+void CAVPlayerSubtitles::SelectCues()
+{
+  std::unique_lock lock(m_state->mutex);
+  if (m_state->selected == CUES)
+    return;
+  if (!m_state->cueOverlay && m_state->cues.Initialize())
+    m_state->cueOverlay = m_state->cues.CreateOverlay();
+  m_state->selected = CUES;
+  m_state->overlays.clear();
+  if (m_state->cueOverlay)
+    m_state->overlays.emplace_back(m_state->cueOverlay);
+  m_state->changed = true;
+  ++m_state->selection;
+}
+
+void CAVPlayerSubtitles::Cue(double seconds, const std::string& text)
+{
+  std::unique_lock lock(m_state->mutex);
+  if (!m_state->cueOverlay)
+    return;
+  const double pts = DVD_SEC_TO_TIME(seconds);
+  if (m_state->cue != NO_SUBTITLE_ID)
+    m_state->cues.ChangeSubtitleStopTime(m_state->cue, pts);
+  m_state->cue = NO_SUBTITLE_ID;
+  if (text.empty())
+    return;
+  std::string line = text;
+  m_state->cue = m_state->cues.AddSubtitle(line, pts, pts + DVD_SEC_TO_TIME(CUE_SECONDS_MAX));
+}
+
+void CAVPlayerSubtitles::FlushCues()
+{
+  std::unique_lock lock(m_state->mutex);
+  if (!m_state->cueOverlay)
+    return;
+  m_state->cues.FlushSubtitles();
+  m_state->cue = NO_SUBTITLE_ID;
 }
 
 void CAVPlayerSubtitles::SetDelay(float seconds)
@@ -210,9 +258,12 @@ void CAVPlayerSubtitles::Clear()
     std::unique_lock lock(m_state->mutex);
     m_state->tracks.clear();
     m_state->overlays.clear();
-    m_state->selected = -1;
+    m_state->selected = NONE;
     ++m_state->selection;
     m_state->changed = false;
+    if (m_state->cueOverlay)
+      m_state->cues.FlushSubtitles();
+    m_state->cue = NO_SUBTITLE_ID;
     m_state->delay = 0.0f;
   }
   m_renderer->overlays.Flush();

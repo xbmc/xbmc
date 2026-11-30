@@ -138,7 +138,45 @@ std::vector<MediaOption> ToOptions(AVMediaSelectionGroup* group)
 @end
 #endif
 
-@interface KODIAVPlayerController : NSObject
+// Text of the cues to show together, with ASS override tags for their styles
+static std::string ToAss(NSArray<NSAttributedString*>* strings)
+{
+  std::string text;
+  for (NSAttributedString* string in strings)
+  {
+    __block std::string line;
+    [string
+        enumerateAttributesInRange:NSMakeRange(0, string.length)
+                           options:0
+                        usingBlock:^(NSDictionary<NSAttributedStringKey, id>* attributes,
+                                     NSRange range, BOOL* stop) {
+                          std::string run = [string.string substringWithRange:range].UTF8String;
+                          StringUtils::Replace(run, "{", "\\{");
+                          const bool italic =
+                              [attributes[(__bridge NSString*)kCMTextMarkupAttribute_ItalicStyle]
+                                  boolValue];
+                          const bool bold =
+                              [attributes[(__bridge NSString*)kCMTextMarkupAttribute_BoldStyle]
+                                  boolValue];
+                          if (italic)
+                            run = "{\\i1}" + run + "{\\i0}";
+                          if (bold)
+                            run = "{\\b1}" + run + "{\\b0}";
+                          line += run;
+                        }];
+    StringUtils::Trim(line);
+    if (line.empty())
+      continue;
+    if (!text.empty())
+      text += "\n";
+    text += line;
+  }
+  StringUtils::Replace(text, "\r", "");
+  StringUtils::Replace(text, "\n", "\\N");
+  return text;
+}
+
+@interface KODIAVPlayerController : NSObject <AVPlayerItemLegibleOutputPushDelegate>
 
 @property(nonatomic, readonly) AVPlayer* player;
 @property(nonatomic, readonly) AVPlayerItem* item;
@@ -146,6 +184,8 @@ std::vector<MediaOption> ToOptions(AVMediaSelectionGroup* group)
 @property(nonatomic, copy) void (^onEnded)(void);
 @property(nonatomic, copy) void (^onFailed)(NSError* error);
 @property(nonatomic, copy) void (^onTime)(int64_t current, int64_t total);
+@property(nonatomic, copy) void (^onCue)(double seconds, NSArray<NSAttributedString*>* strings);
+@property(nonatomic, copy) void (^onCueFlush)(void);
 
 - (instancetype)initWithURL:(NSURL*)url
                     headers:(NSDictionary<NSString*, NSString*>*)headers
@@ -160,6 +200,7 @@ std::vector<MediaOption> ToOptions(AVMediaSelectionGroup* group)
 @implementation KODIAVPlayerController
 {
   KODIFairPlayKeySession* m_keySession;
+  AVPlayerItemLegibleOutput* m_legible;
   AVPlayerLayer* m_layer;
   id m_timeObserver;
   bool m_observing;
@@ -187,9 +228,29 @@ std::vector<MediaOption> ToOptions(AVMediaSelectionGroup* group)
     AVURLAsset* asset = [AVURLAsset URLAssetWithURL:url options:options];
     [m_keySession addAsset:asset];
     _item = [AVPlayerItem playerItemWithAsset:asset];
+    // Kodi draws the subtitles, so that its subtitle settings apply
+    m_legible = [[AVPlayerItemLegibleOutput alloc] init];
+    m_legible.suppressesPlayerRendering = YES;
+    [m_legible setDelegate:self queue:dispatch_get_main_queue()];
+    [_item addOutput:m_legible];
     _player = [AVPlayer playerWithPlayerItem:_item];
   }
   return self;
+}
+
+- (void)legibleOutput:(AVPlayerItemLegibleOutput*)output
+    didOutputAttributedStrings:(NSArray<NSAttributedString*>*)strings
+           nativeSampleBuffers:(NSArray*)nativeSampleBuffers
+                   forItemTime:(CMTime)itemTime
+{
+  if (self.onCue)
+    self.onCue(CMTimeGetSeconds(itemTime), strings);
+}
+
+- (void)outputSequenceWasFlushed:(AVPlayerItemOutput*)output
+{
+  if (self.onCueFlush)
+    self.onCueFlush();
 }
 
 - (void)start
@@ -290,6 +351,8 @@ std::vector<MediaOption> ToOptions(AVMediaSelectionGroup* group)
   self.onEnded = nil;
   self.onFailed = nil;
   self.onTime = nil;
+  self.onCue = nil;
+  self.onCueFlush = nil;
 
   [_player pause];
   [_player replaceCurrentItemWithPlayerItem:nil];
@@ -487,7 +550,11 @@ struct CAVPlayerDarwin::Impl
         stream = subtitleIndex;
     }
     Select(AVMediaCharacteristicLegible, stream);
-    subtitleFiles.Select(file);
+    subtitleFiles.FlushCues();
+    if (stream >= 0)
+      subtitleFiles.SelectCues();
+    else
+      subtitleFiles.Select(file);
   }
 
   void SeekTo(int64_t ms)
@@ -593,7 +660,6 @@ bool CAVPlayerDarwin::OpenFile(const CFileItem& file, const CPlayerOptions& opti
         if (impl->subtitleVisible && file >= 0)
         {
           impl->subtitleIndex = static_cast<int>(impl->subtitles.size()) + file;
-          subtitleOption = nil;
         }
         else
         {
@@ -603,9 +669,7 @@ bool CAVPlayerDarwin::OpenFile(const CFileItem& file, const CPlayerOptions& opti
           impl->subtitleVisible = subtitleOption != nil;
         }
       }
-      // A subtitle file takes the place of what the system chose
-      if (subtitles && !subtitleOption)
-        [ready.item selectMediaOption:nil inMediaSelectionGroup:subtitles];
+      impl->ShowSubtitle();
       CDataCacheCore& cache = CServiceBroker::GetDataCacheCore();
       cache.SetVideoDecoderName("AVPlayer (FairPlay)", true);
       cache.SetAudioDecoderName("AVPlayer");
@@ -614,6 +678,12 @@ bool CAVPlayerDarwin::OpenFile(const CFileItem& file, const CPlayerOptions& opti
         [ready.player seekToTime:CMTimeMakeWithSeconds(startTime, 1000)];
       [ready.player play];
       callback->OnAVStarted(item);
+    };
+    controller.onCue = ^(double seconds, NSArray<NSAttributedString*>* strings) {
+      impl->subtitleFiles.Cue(seconds, ToAss(strings));
+    };
+    controller.onCueFlush = ^{
+      impl->subtitleFiles.FlushCues();
     };
     controller.onEnded = ^{
       impl->playing = false;
