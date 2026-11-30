@@ -22,6 +22,9 @@
 #ifdef TARGET_WASM
 #include "VideoPlayerWasm.h"
 #endif
+#ifdef TARGET_DARWIN
+#include "platform/darwin/avplayer/AVPlayerDarwin.h"
+#endif
 #include "utils/StringUtils.h"
 #include "utils/XBMCTinyXML2.h"
 #include "utils/log.h"
@@ -78,6 +81,12 @@ std::shared_ptr<IPlayer> CPlayerCoreConfig::CreatePlayer(IPlayerCallback& callba
     player = std::make_shared<CExternalPlayer>(callback);
   }
 
+#if defined(TARGET_DARWIN)
+  else if (m_type.compare("avplayer") == 0)
+  {
+    player = std::make_shared<CAVPlayerDarwin>(callback);
+  }
+#endif
 #if defined(HAS_UPNP)
   else if (m_type.compare("remote") == 0)
   {
