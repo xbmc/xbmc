@@ -59,6 +59,8 @@ public:
   bool HandleAction(const CAction &action);
 
 private:
+  void QueueSubtitle(double pts);
+  bool RenderDueSubtitle(double clock, int startRow, int nationalSubset);
   void PageInput(int Number);
   void GetNextPageOne(bool up);
   void GetNextSubPage(int offset);
