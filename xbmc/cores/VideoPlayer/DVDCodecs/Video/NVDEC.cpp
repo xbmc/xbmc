@@ -112,8 +112,19 @@ std::optional<int> ToDeviceIndex(CUdevice device)
 
 bool IsSupportedSwFormat(AVPixelFormat fmt)
 {
-  // Two-plane layouts the GL renderer handles with its NV12 shader.
+  // Two-plane layouts the renderers handle with their NV12 shader.
   return fmt == AV_PIX_FMT_NV12 || fmt == AV_PIX_FMT_P010 || fmt == AV_PIX_FMT_P016;
+}
+
+//! The 16-bit textures for more than 8 bits are an extension in OpenGL ES.
+bool IsSupportedByRenderer(AVPixelFormat fmt)
+{
+#if defined(HAS_GLES)
+  return fmt == AV_PIX_FMT_NV12 ||
+         CServiceBroker::GetRenderSystem()->IsExtSupported("GL_EXT_texture_norm16");
+#else
+  return true;
+#endif
 }
 
 CuvidFunctions* GetCuvidFunctions()
@@ -456,7 +467,7 @@ bool CDecoder::Open(AVCodecContext* avctx, AVCodecContext* mainctx, const enum A
   }
 
   auto* frames = reinterpret_cast<AVHWFramesContext*>(framesRef->data);
-  if (!IsSupportedSwFormat(frames->sw_format))
+  if (!IsSupportedSwFormat(frames->sw_format) || !IsSupportedByRenderer(frames->sw_format))
   {
     CLog::Log(LOGINFO, "NVDEC: unsupported surface format {}",
               av_get_pix_fmt_name(frames->sw_format));

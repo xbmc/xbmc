@@ -24,6 +24,11 @@
 #include "utils/log.h"
 #include "windowing/WindowSystemFactory.h"
 
+#if defined(HAVE_NVDEC)
+#include "cores/VideoPlayer/DVDCodecs/Video/NVDEC.h"
+#include "cores/VideoPlayer/VideoRenderers/HwDecRender/RendererNVDECGLES.h"
+#endif
+
 using namespace KODI::WINDOWING::WAYLAND;
 
 void CWinSystemWaylandEGLContextGLES::Register()
@@ -61,6 +66,11 @@ bool CWinSystemWaylandEGLContextGLES::InitWindowSystem()
   {
     WAYLAND::VAAPIRegister(m_vaapiProxy.get(), deepColor);
   }
+
+#if defined(HAVE_NVDEC)
+  if (NVDEC::CDecoder::Register(m_eglContext.GetEGLDisplay()))
+    CRendererNVDECGLES::Register();
+#endif
 
   CBufferObjectFactory::ClearBufferObjects();
 #if defined(HAVE_LINUX_MEMFD) && defined(HAVE_LINUX_UDMABUF)
