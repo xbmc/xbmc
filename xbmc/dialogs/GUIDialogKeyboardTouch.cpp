@@ -7,6 +7,10 @@
  */
 
 #include "GUIDialogKeyboardTouch.h"
+
+#include "ServiceBroker.h"
+#include "guilib/GUIMessage.h"
+#include "messaging/ApplicationMessenger.h"
 #if defined(TARGET_DARWIN_EMBEDDED)
 #include "platform/darwin/ios-common/DarwinEmbedKeyboard.h"
 #elif defined(TARGET_ANDROID)
@@ -23,8 +27,31 @@ CGUIDialogKeyboardTouch::CGUIDialogKeyboardTouch()
 {
 }
 
+CGUIDialogKeyboardTouch::~CGUIDialogKeyboardTouch()
+{
+  // the thread uses members that are gone by the time ~CThread stops it
+  Cancel();
+  StopThread(true);
+}
+
+bool CGUIDialogKeyboardTouch::OnMessage(CGUIMessage& message)
+{
+  // our thread closes the dialog once it has left the native keyboard
+  if (message.GetMessage() == GUI_MSG_WINDOW_DEINIT && m_inputPending)
+  {
+    Cancel();
+    return true;
+  }
+
+  return CGUIDialog::OnMessage(message);
+}
+
 bool CGUIDialogKeyboardTouch::ShowAndGetInput(char_callback_t pCallback, const std::string &initialString, std::string &typedString, const std::string &heading, bool bHiddenInput)
 {
+  // the keyboard of the last input is still up
+  if (IsDialogRunning())
+    return false;
+
 #if defined(TARGET_DARWIN_EMBEDDED)
   m_keyboard.reset(new CDarwinEmbedKeyboard());
 #elif defined(TARGET_ANDROID)
@@ -46,7 +73,13 @@ bool CGUIDialogKeyboardTouch::ShowAndGetInput(char_callback_t pCallback, const s
   Initialize();
   Open();
 
-  m_keyboard.reset();
+  // the render loop ended first, as Kodi goes to the background or exits. Our thread still closes
+  // the dialog.
+  if (m_inputPending)
+  {
+    Cancel();
+    return false;
+  }
 
   if (m_confirmed)
   {
@@ -80,7 +113,10 @@ void CGUIDialogKeyboardTouch::OnInitWindow()
 {
   CGUIDialog::OnInitWindow();
   m_windowLoaded = true;
-  m_active = true;
+
+  // the last thread closed the dialog before it ended
+  StopThread(true);
+  m_inputPending = true;
   Create();
 }
 
@@ -90,5 +126,9 @@ void CGUIDialogKeyboardTouch::Process()
   {
     m_confirmed = m_keyboard->ShowAndGetInput(m_pCharCallback, m_initialString, m_typedString, m_heading, m_bHiddenInput);
   }
-  Close();
+  m_inputPending = false;
+
+  // like Close(), but StopThread() ends the wait
+  CServiceBroker::GetAppMessenger()->SendMsgAbortable(
+      TMSG_GUI_WINDOW_CLOSE, 0, 0, static_cast<CGUIWindow*>(this), GetStopEvent());
 }

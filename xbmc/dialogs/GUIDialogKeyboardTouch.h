@@ -19,6 +19,8 @@ class CGUIDialogKeyboardTouch : public CGUIDialog, public CGUIKeyboard, public C
 {
 public:
   CGUIDialogKeyboardTouch();
+  ~CGUIDialogKeyboardTouch() override;
+  bool OnMessage(CGUIMessage& message) override;
   bool ShowAndGetInput(char_callback_t pCallback, const std::string &initialString, std::string &typedString, const std::string &heading, bool bHiddenInput) override;
   bool SetTextToKeyboard(const std::string &text, bool closeKeyboard = false) override;
   void Cancel() override;
@@ -36,6 +38,7 @@ protected:
   bool m_bHiddenInput;
 
   std::unique_ptr<CGUIKeyboard> m_keyboard;
-  std::atomic_bool m_active;
+  //! Set while our thread may be in the native keyboard
+  std::atomic_bool m_inputPending{false};
   bool m_confirmed;
 };

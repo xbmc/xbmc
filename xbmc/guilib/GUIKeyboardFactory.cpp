@@ -105,7 +105,7 @@ bool CGUIKeyboardFactory::ShowAndGetInput(std::string& aTextString,
   if (useKodiKeyboard)
     kb = winManager.GetWindow<CGUIDialogKeyboardGeneric>(WINDOW_DIALOG_KEYBOARD);
 #if defined(TARGET_DARWIN_EMBEDDED) || defined(TARGET_ANDROID) || defined(TARGET_WASM)
-  else
+  else if (!g_activeKeyboard) // one input at a time
     kb = winManager.GetWindow<CGUIDialogKeyboardTouch>(WINDOW_DIALOG_KEYBOARD_TOUCH);
 #endif // defined(TARGET_DARWIN_EMBEDDED) || defined(TARGET_ANDROID) || defined(TARGET_WASM)
 
@@ -150,9 +150,10 @@ bool CGUIKeyboardFactory::ShowAndGetNewPassword(std::string& newPassword, unsign
 
 bool CGUIKeyboardFactory::ShowAndGetFilter(std::string &filter, bool searching, unsigned int autoCloseMs /* = 0 */)
 {
+  const FILTERING previous = m_filtering;
   m_filtering = searching ? FILTERING_SEARCH : FILTERING_CURRENT;
   bool ret = ShowAndGetInput(filter, searching ? 16017 : 16028, true, false, autoCloseMs);
-  m_filtering = FILTERING_NONE;
+  m_filtering = previous;
   return ret;
 }
 

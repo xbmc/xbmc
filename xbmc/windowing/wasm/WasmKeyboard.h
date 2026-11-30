@@ -7,6 +7,7 @@
 
 #include "guilib/GUIKeyboard.h"
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 
@@ -55,5 +56,6 @@ private:
 
   Shared m_shared{};
   bool m_shown{false};
+  std::atomic<bool> m_cancelled{false};
 };
 } // namespace KODI::WINDOWING::WASM

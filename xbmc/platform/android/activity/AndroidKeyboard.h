@@ -55,6 +55,7 @@ private:
   CEvent m_inputFinishedEvent;
   std::string m_text;
   bool m_confirmed{false};
+  bool m_canceled{false};
 
   //! \brief Set by SetTextToKeyboard() when closeKeyboard is true.
   //!
