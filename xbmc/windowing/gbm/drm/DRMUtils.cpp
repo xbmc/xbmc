@@ -201,27 +201,33 @@ bool CDRMUtils::FindGuiPlane(uint32_t format, uint64_t modifier)
 
   for (auto& crtc : m_encoder->GetPossibleCrtcs(m_crtcs, m_crtc))
   {
-    for (auto& plane : m_planes)
+    const auto fits = [&](const std::unique_ptr<CDRMPlane>& plane)
     {
-      if (m_video_plane && m_video_plane->GetId() == plane.get()->GetId())
-        continue;
+      return !(m_video_plane && m_video_plane->GetId() == plane->GetId()) &&
+             plane->Check(res.iWidth, res.iHeight, format, modifier, crtc, plane_type);
+    };
+    const auto fits_without_yuv = [&](const std::unique_ptr<CDRMPlane>& plane)
+    { return fits(plane) && !plane->SupportsYUV(); };
 
-      if (!plane->Check(res.iWidth, res.iHeight, format, modifier, crtc, plane_type))
-        continue;
+    // some display engines have few planes that scan out YUV, keep those for video
+    auto plane = std::ranges::find_if(m_planes, fits_without_yuv);
+    if (plane == m_planes.end())
+      plane = std::ranges::find_if(m_planes, fits);
+    if (plane == m_planes.end())
+      continue;
 
-      plane->SetFormat(format);
-      plane->SetModifier(modifier);
-      m_old_crtc = m_crtc;
-      m_crtc = crtc;
-      if (m_video_plane)
-        CLog::LogF(LOGWARNING, "gui plane moved, releasing live D2P video plane reservation");
-      m_video_plane = nullptr;
-      m_gui_plane = plane.get();
-      CLog::LogF(LOGINFO, "Using gui plane [{}x{}] id:{}, format:{}, modifier:{}, crtc id:{}",
-                 res.iWidth, res.iHeight, m_gui_plane->GetId(), DRMHELPERS::FourCCToString(format),
-                 DRMHELPERS::ModifierToString(modifier), m_crtc->GetId());
-      return true;
-    }
+    (*plane)->SetFormat(format);
+    (*plane)->SetModifier(modifier);
+    m_old_crtc = m_crtc;
+    m_crtc = crtc;
+    if (m_video_plane)
+      CLog::LogF(LOGWARNING, "gui plane moved, releasing live D2P video plane reservation");
+    m_video_plane = nullptr;
+    m_gui_plane = plane->get();
+    CLog::LogF(LOGINFO, "Using gui plane [{}x{}] id:{}, format:{}, modifier:{}, crtc id:{}",
+               res.iWidth, res.iHeight, m_gui_plane->GetId(), DRMHELPERS::FourCCToString(format),
+               DRMHELPERS::ModifierToString(modifier), m_crtc->GetId());
+    return true;
   }
 
   CLog::LogF(LOGERROR, "Requested format {} and modifier {} for gui plane is not supported",
