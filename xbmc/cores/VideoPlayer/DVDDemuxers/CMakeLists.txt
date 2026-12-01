@@ -3,8 +3,6 @@ set(SOURCES DemuxMultiSource.cpp
             DVDDemuxBXA.cpp
             DVDDemuxCC.cpp
             DVDDemuxCC/CCBitstreamParserFactory.cpp
-            DVDDemuxCC/H264AnnexBBitstreamParser.cpp
-            DVDDemuxCC/H264AVCCBitstreamParser.cpp
             DVDDemuxCC/H264CCBitstreamParser.cpp
             DVDDemuxCC/MPEG2CCBitstreamParser.cpp
             DVDDemuxCDDA.cpp
@@ -20,8 +18,6 @@ set(HEADERS DemuxMultiSource.h
             DVDDemuxCC.h
             DVDDemuxCC/CaptionBlock.h
             DVDDemuxCC/CCBitstreamParserFactory.h
-            DVDDemuxCC/H264AnnexBBitstreamParser.h
-            DVDDemuxCC/H264AVCCBitstreamParser.h
             DVDDemuxCC/H264CCBitstreamParser.h
             DVDDemuxCC/ICCBitstreamParser.h
             DVDDemuxCC/MPEG2CCBitstreamParser.h

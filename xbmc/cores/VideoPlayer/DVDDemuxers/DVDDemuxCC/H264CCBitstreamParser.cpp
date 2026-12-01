@@ -12,73 +12,99 @@
 #include "cores/VideoPlayer/Interface/DemuxPacket.h"
 #include "utils/BitStream/BitReader.h"
 #include "utils/BitStream/ItuT35.h"
+#include "utils/BitStream/NalUnits.h"
+#include "utils/BitStream/SeiMessages.h"
 #include "utils/log.h"
 
 #include <algorithm>
-#include <limits>
+#include <iterator>
+#include <ranges>
+
+using namespace KODI::UTILS::BITSTREAM;
+
+CCPictureType CH264CCBitstreamParser::ParsePacket(DemuxPacket* pPacket,
+                                                  std::vector<CCaptionBlock>& tempBuffer,
+                                                  std::vector<CCaptionBlock>& reorderBuffer)
+{
+  CCPictureType picType = CCPictureType::OTHER;
+  if (!pPacket->pData || pPacket->iSize <= 0)
+    return picType;
+
+  CNalUnitReader reader(NalCodec::H264, {pPacket->pData, static_cast<size_t>(pPacket->iSize)},
+                        m_lengthSize);
+  NalUnit unit;
+  while (reader.Next(unit))
+  {
+    if (unit.data.empty())
+    {
+      // A size of 0 ends a length-prefixed packet
+      if (m_lengthSize > 0)
+      {
+        CLog::LogF(LOGDEBUG, "NAL size 0 at position {}, packet size {}", unit.offset,
+                   pPacket->iSize);
+        break;
+      }
+      continue;
+    }
+
+    // FFmpeg's decoder skips a unit with the forbidden bit set
+    if (unit.forbiddenBit)
+      continue;
+
+    // Process slice NAL units (types 1-5) to determine picture type
+    if (unit.type >= 1 && unit.type <= 5)
+    {
+      if (unit.data.size() > 1) // Need at least NAL header + RBSP data
+      {
+        CCPictureType slicePicType = DetectSliceType(unit.data);
+
+        // If parsing failed due to corrupted Golomb codes, mark entire packet as invalid
+        if (slicePicType == CCPictureType::INVALID)
+        {
+          CLog::LogF(LOGDEBUG, "Corrupted slice header detected, marking packet as invalid");
+          // Flush any CC data from tempBuffer to reorderBuffer before returning
+          std::ranges::move(std::views::reverse(tempBuffer), std::back_inserter(reorderBuffer));
+          return CCPictureType::INVALID;
+        }
+
+        // Update picture type (prefer I-frame > P-frame > OTHER)
+        if (slicePicType == CCPictureType::I_FRAME)
+          picType = CCPictureType::I_FRAME;
+        else if (slicePicType == CCPictureType::P_FRAME && picType == CCPictureType::OTHER)
+          picType = CCPictureType::P_FRAME;
+
+        // If this is a B-frame, move CC data from temp to reorder buffer
+        if (picType == CCPictureType::OTHER)
+        {
+          std::ranges::move(std::views::reverse(tempBuffer), std::back_inserter(reorderBuffer));
+        }
+      }
+    }
+    // Process SEI NAL unit (type 6) for closed caption data
+    else if (unit.type == 6)
+      ParseSEINALUnit(unit.data, pPacket->pts, tempBuffer);
+  }
+
+  if (reader.Error() && m_lengthSize > 0)
+    CLog::LogF(LOGDEBUG, "Invalid NAL size at position {}, packet size {}", reader.Position(),
+               pPacket->iSize);
+
+  return picType;
+}
 
 void CH264CCBitstreamParser::ParseSEINALUnit(std::span<const uint8_t> buf,
                                              double pts,
                                              std::vector<CCaptionBlock>& tempBuffer)
 {
-  // SEI payload structure: [payload_type] [payload_size] [payload_data] [repeat...]
-  // payload_type and payload_size use 0xFF for values >= 255
+  // Payload sizes count the bytes of the RBSP, so remove the emulation prevention bytes first
+  RemoveEmulationPrevention(buf, NalHeaderSize(NalCodec::H264), m_rbsp);
 
-  if (buf.empty())
-    return;
-
-  // Payload sizes count the bytes of the RBSP, so remove the emulation prevention bytes (a 0x03
-  // after two zero bytes) from the unit after its NAL header byte first
-  m_rbsp.clear();
-  int zeros = 0;
-  for (const uint8_t byte : buf.subspan(1))
+  for (const SeiMessage& message : ReadSeiMessages(m_rbsp, NalHeaderSize(NalCodec::H264)))
   {
-    if (zeros >= 2 && byte == 0x03)
-    {
-      zeros = 0;
-      continue;
-    }
-    zeros = byte == 0 ? zeros + 1 : 0;
-    m_rbsp.push_back(byte);
-  }
-  buf = m_rbsp;
-
-  size_t seiPos = 0;
-
-  // A value coded as 0xFF bytes, each adding 255, and a last byte: false where the unit ends first,
-  // or where the value would overflow a size_t
-  const auto readValue{[&buf, &seiPos](size_t& value)
-                       {
-                         value = 0;
-                         while (seiPos < buf.size())
-                         {
-                           const uint8_t byte{buf[seiPos++]};
-                           if (value > std::numeric_limits<size_t>::max() - byte)
-                             return false;
-                           value += byte;
-                           if (byte != 0xFF)
-                             return true;
-                         }
-                         return false;
-                       }};
-
-  while (seiPos < buf.size())
-  {
-    // Read payload type and size (supports extended values with 0xFF bytes)
-    size_t payloadType = 0;
-    size_t payloadSize = 0;
-    if (!readValue(payloadType) || !readValue(payloadSize))
-      break;
-
-    // A payload past the end of the unit ends it
-    if (payloadSize > buf.size() - seiPos)
-      break;
-
     // Check if this is user_data_registered_itu_t_t35 (type 4) with GA94 CC data
-    if (payloadType == 4)
-      ProcessSEIPayload(buf.subspan(seiPos, payloadSize), pts, tempBuffer);
-
-    seiPos += payloadSize;
+    if (message.payloadType == 4)
+      ProcessSEIPayload(std::span(m_rbsp).subspan(message.payloadOffset, message.payloadSize), pts,
+                        tempBuffer);
   }
 }
 
@@ -86,8 +112,6 @@ void CH264CCBitstreamParser::ProcessSEIPayload(std::span<const uint8_t> buf,
                                                double pts,
                                                std::vector<CCaptionBlock>& tempBuffer)
 {
-  using namespace KODI::UTILS::BITSTREAM;
-
   // ITU-T T.35 user data of ATSC A/53: country code 0xB5, provider code 0x0031, "GA94"
   const T35Message message{ReadT35(buf)};
   if (message.kind != T35Kind::ATSC_A53)

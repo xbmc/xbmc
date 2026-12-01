@@ -8,9 +8,9 @@
 
 #include "CCBitstreamParserFactory.h"
 
-#include "H264AVCCBitstreamParser.h"
-#include "H264AnnexBBitstreamParser.h"
+#include "H264CCBitstreamParser.h"
 #include "MPEG2CCBitstreamParser.h"
+#include "utils/BitStream/NalUnits.h"
 #include "utils/log.h"
 
 std::unique_ptr<ICCBitstreamParser> CCBitstreamParserFactory::CreateParser(
@@ -30,18 +30,18 @@ std::unique_ptr<ICCBitstreamParser> CCBitstreamParserFactory::CreateParser(
       if (extradata[0] == 1)
       {
         // NAL unit lengths are lengthSizeMinusOne + 1 bytes long
-        const int lengthSize = (extradata[4] & 0x03) + 1;
+        const unsigned int lengthSize{
+            KODI::UTILS::BITSTREAM::AvcCLengthSize(extradata).value_or(4)};
         CLog::Log(LOGDEBUG,
-                  "CCBitstreamParserFactory: Creating H264AVCCBitstreamParser (detected AVCC "
+                  "CCBitstreamParserFactory: Creating H264CCBitstreamParser (detected AVCC "
                   "format, {} byte NAL unit lengths)",
                   lengthSize);
-        return std::make_unique<CH264AVCCBitstreamParser>(lengthSize);
+        return std::make_unique<CH264CCBitstreamParser>(lengthSize);
       }
     }
-    CLog::Log(
-        LOGDEBUG,
-        "CCBitstreamParserFactory: Creating H264AnnexBBitstreamParser (detected Annex B format)");
-    return std::make_unique<CH264AnnexBBitstreamParser>();
+    CLog::Log(LOGDEBUG,
+              "CCBitstreamParserFactory: Creating H264CCBitstreamParser (detected Annex B format)");
+    return std::make_unique<CH264CCBitstreamParser>(0);
   }
 
   CLog::Log(LOGWARNING, "CCBitstreamParserFactory: Unsupported codec for CC parsing: {}", codec);
