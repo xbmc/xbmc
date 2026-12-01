@@ -352,10 +352,11 @@ static std::string ToAss(NSArray<NSAttributedString*>* strings)
                                              name:AVPlayerItemFailedToPlayToEndTimeNotification
                                            object:_item];
 #if !defined(TARGET_DARWIN_OSX)
-  [NSNotificationCenter.defaultCenter addObserver:self
-                                         selector:@selector(rateDidChange:)
-                                             name:AVPlayerRateDidChangeNotification
-                                           object:_player];
+  if (@available(iOS 15.0, tvOS 15.0, *))
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(rateDidChange:)
+                                               name:AVPlayerRateDidChangeNotification
+                                             object:_player];
 #endif
 
   __weak KODIAVPlayerController* weakSelf = self;
@@ -545,10 +546,13 @@ static std::string ToAss(NSArray<NSAttributedString*>* strings)
 // example, and the system pauses the player for that without naming a reason.
 - (void)rateDidChange:(NSNotification*)notification
 {
-  NSString* reason = notification.userInfo[AVPlayerRateDidChangeReasonKey];
-  if ([reason isEqualToString:AVPlayerRateDidChangeReasonSetRateFailed] ||
-      [reason isEqualToString:AVPlayerRateDidChangeReasonAppBackgrounded])
-    return;
+  if (@available(iOS 15.0, tvOS 15.0, *))
+  {
+    NSString* reason = notification.userInfo[AVPlayerRateDidChangeReasonKey];
+    if ([reason isEqualToString:AVPlayerRateDidChangeReasonSetRateFailed] ||
+        [reason isEqualToString:AVPlayerRateDidChangeReasonAppBackgrounded])
+      return;
+  }
   // Not before the sink is open, it cannot deactivate the session of a playing player
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
     if (self->m_rate == 0 || self.player.rate != 0)
