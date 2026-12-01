@@ -14,8 +14,6 @@
 #include <utility>
 #include <vector>
 
-class CBitReader;
-
 /*!
  * \brief Parses HEVC SEI messages for supplemental video information.
  *
@@ -61,8 +59,5 @@ public:
                                                                           const size_t inDataLen);
 
 private:
-  // Parses single SEI message from the reader and pushes it to the list
-  static int ParseSeiMessage(CBitReader& br, std::vector<CHevcSei>& messages);
-
   static std::vector<CHevcSei> ParseSeiRbspInternal(const uint8_t* buf, const size_t len);
 };

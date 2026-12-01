@@ -109,3 +109,24 @@ TEST(TestHevcSei, PayloadTypePast255)
   EXPECT_EQ(messages[0].m_payloadType, 260u);
   EXPECT_EQ(messages[0].m_payloadSize, 1u);
 }
+
+TEST(TestHevcSei, PayloadTypePastUnsignedInt)
+{
+  // 16,843,009 0xFF bytes and 0x07 code type 4,294,967,302, which narrowed to 32 bits would read
+  // as 6, a recovery point
+  std::vector<uint8_t> nal{SEI_HEADER_0, SEI_HEADER_1};
+  nal.insert(nal.end(), 16843009, 0xFF);
+  nal.insert(nal.end(), {0x07, 0x01, 0xAA, 0x80});
+
+  const auto messages{CHevcSei::ParseSeiRbsp(nal.data(), nal.size())};
+
+  // A 64-bit size_t keeps the type; with a 32-bit one the walk ends where the sum would wrap
+  if constexpr (sizeof(size_t) > sizeof(uint32_t))
+  {
+    ASSERT_EQ(messages.size(), 1u);
+    EXPECT_EQ(messages[0].m_payloadType, size_t{16843009} * 255 + 7);
+    EXPECT_EQ(messages[0].m_payloadSize, 1u);
+  }
+  else
+    EXPECT_TRUE(messages.empty());
+}
