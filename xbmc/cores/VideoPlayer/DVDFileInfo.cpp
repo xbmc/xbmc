@@ -383,6 +383,8 @@ std::unique_ptr<CTexture> CDVDFileInfo::ExtractThumbToTexture(const CFileItem& f
   const std::string redactPath = CURL::GetRedacted(fileItem.GetPath());
   auto start = std::chrono::steady_clock::now();
 
+  const CMetadataFrameDecodeLock lock;
+
   std::optional<VideoDecodeSession> session =
       OpenVideoDecodeSession(fileItem, CODEC_FORCE_SOFTWARE, redactPath);
   if (!session)
@@ -458,7 +460,8 @@ bool CDVDFileInfo::IsExtractableLocation(const std::string& path)
 bool CDVDFileInfo::GetFileStreamDetails(CFileItem* pItem,
                                         int listingFlags /* = 0 */,
                                         CStreamDetails* probed /* = nullptr */,
-                                        unsigned int fileFlags /* = 0 */)
+                                        unsigned int fileFlags /* = 0 */,
+                                        bool mayWait /* = true */)
 {
   if (!pItem)
     return false;
@@ -493,15 +496,19 @@ bool CDVDFileInfo::GetFileStreamDetails(CFileItem* pItem,
   {
     // Filled locally and published once, as the item may be shown while its streams are probed
     CStreamDetails details;
-    bool retVal =
-        DemuxerToStreamDetails(pInputStream, pDemuxer, details, strFileNameAndPath, fileFlags);
+    bool retVal = DemuxerToStreamDetails(pInputStream, pDemuxer, details, strFileNameAndPath,
+                                         fileFlags, mayWait);
     if (probed)
       *probed = details;
 
-    if (!pInputStream->IsStreamType(DVDSTREAM_TYPE_PVRMANAGER))
-      ProcessExternalSubtitles(*pItem, details, listingFlags);
+    // Incomplete details are not published, a later probe reads them completely
+    if (mayWait || retVal)
+    {
+      if (!pInputStream->IsStreamType(DVDSTREAM_TYPE_PVRMANAGER))
+        ProcessExternalSubtitles(*pItem, details, listingFlags);
 
-    pItem->GetVideoInfoTag()->m_streamDetails = details;
+      pItem->GetVideoInfoTag()->m_streamDetails = details;
+    }
 
     delete pDemuxer;
     return retVal;
@@ -530,6 +537,7 @@ bool CDVDFileInfo::DemuxerToStreamDetails(const std::shared_ptr<CDVDInputStream>
   return result;
 }
 
+//! The caller holds CMetadataFrameDecodeLock.
 static bool GetDetailsFromFrame(CDemuxStreamVideo* stream,
                                 CDVDDemux* demuxer,
                                 const std::string& redactPath,
@@ -571,9 +579,11 @@ bool CDVDFileInfo::DemuxerToStreamDetails(const std::shared_ptr<CDVDInputStream>
                                           CDVDDemux* pDemux,
                                           CStreamDetails& details,
                                           const std::string& path,
-                                          unsigned int fileFlags)
+                                          unsigned int fileFlags,
+                                          bool mayWait)
 {
   bool retVal = false;
+  bool incomplete = false;
   details.Reset();
 
   const CURL pathToUrl(path);
@@ -615,7 +625,15 @@ bool CDVDFileInfo::DemuxerToStreamDetails(const std::shared_ptr<CDVDInputStream>
           vstream->hdr_type != StreamHdrType::HDR_TYPE_HLG && vstream->dovi.dv_profile != 5 &&
           vstream->dovi.dv_profile <= 10 && p->m_strHdrTypeAlt != "hlg")
       {
-        if (!GetDetailsFromFrame(vstream, pDemux, CURL::GetRedacted(path), *p))
+        // When it must not wait, the HDR details of a frame are skipped while another decode
+        // runs, and the details are reported as incomplete
+        const CMetadataFrameDecodeLock lock(mayWait);
+        if (!lock.OwnsLock())
+        {
+          CLog::LogF(LOGDEBUG, "another decode is running, skipping the HDR details from a frame");
+          incomplete = true;
+        }
+        else if (!GetDetailsFromFrame(vstream, pDemux, CURL::GetRedacted(path), *p))
           CLog::LogF(LOGERROR, "Failed to get HDR details from frame");
       }
       p->SetSource(CStreamDetail::MEDIA);
@@ -701,7 +719,7 @@ bool CDVDFileInfo::DemuxerToStreamDetails(const std::shared_ptr<CDVDInputStream>
     }
   }
 #endif
-  return retVal;
+  return retVal && !incomplete;
 }
 
 void CDVDFileInfo::AddExternalSubtitles(CFileItem& item,

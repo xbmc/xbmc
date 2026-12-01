@@ -18,9 +18,77 @@
 #include "FileItem.h"
 #include "Process/ProcessInfo.h"
 #include "filesystem/IFileTypes.h"
+#include "utils/MemUtils.h"
 #include "utils/log.h"
 
+#include <algorithm>
+#include <condition_variable>
+#include <cstdint>
+#include <mutex>
 #include <vector>
+
+namespace
+{
+//! Counted for one decode: enough for a 4K 10 bit stream whose demuxer reads many attachments
+constexpr uint64_t DECODE_BYTES = 300 * 1024 * 1024;
+//! Kept available for the system and the GUI
+constexpr uint64_t RESERVE_BYTES = 200 * 1024 * 1024;
+
+std::mutex s_decodeMutex;
+std::condition_variable s_decodeCondition;
+uint64_t s_runningDecodes{0};
+
+//! How many decodes the available memory accommodates, at least one
+uint64_t DecodesThatFit()
+{
+  KODI::MEMORY::MemoryStatus status{};
+  KODI::MEMORY::GetMemoryStatus(&status);
+#if defined(TARGET_DARWIN_OSX) || defined(TARGET_DARWIN_IOS)
+  // The available memory is not reliable there, inactive pages count as used. Go by the total.
+  status.availPhys = status.totalPhys;
+#endif
+  if (status.availPhys <= RESERVE_BYTES)
+    return 1;
+  return std::max<uint64_t>(1, (status.availPhys - RESERVE_BYTES) / DECODE_BYTES);
+}
+} // namespace
+
+CMetadataFrameDecodeLock::CMetadataFrameDecodeLock(bool wait)
+{
+  uint64_t limit = 1;
+  uint64_t running = 0;
+  while (!m_owns)
+  {
+    // Read outside of the mutex, as it is a Binder call on Android
+    if (wait)
+      limit = DecodesThatFit();
+
+    std::unique_lock<std::mutex> lock(s_decodeMutex);
+    if (s_runningDecodes < limit)
+    {
+      running = ++s_runningDecodes;
+      m_owns = true;
+    }
+    else if (wait)
+      s_decodeCondition.wait(lock);
+    else
+      return;
+  }
+
+  CLog::LogF(LOGDEBUG, "{} of {} metadata decode(s) running", running, limit);
+}
+
+CMetadataFrameDecodeLock::~CMetadataFrameDecodeLock()
+{
+  if (!m_owns)
+    return;
+
+  {
+    const std::lock_guard<std::mutex> lock(s_decodeMutex);
+    --s_runningDecodes;
+  }
+  s_decodeCondition.notify_all();
+}
 
 std::optional<VideoDecodeSession> OpenVideoDecodeSession(const CFileItem& fileItem,
                                                          int codecOptions,

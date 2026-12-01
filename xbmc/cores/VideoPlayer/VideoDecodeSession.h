@@ -33,6 +33,28 @@ struct VideoDecodeSession
   std::unique_ptr<CDVDVideoCodec> codec;
 };
 
+//! \brief Limits how many of the software frame decodes that extract metadata from video files
+//! run at once to what the available memory accommodates.
+//!
+//! One such decode takes hundreds of megabytes on 4K files: a device with little available memory
+//! runs one at a time, a device with room several. Hold an instance for the whole decode.
+class CMetadataFrameDecodeLock
+{
+public:
+  //! \param wait Wait until the decode fits. If false, give up unless no other decode runs,
+  //!             see OwnsLock().
+  explicit CMetadataFrameDecodeLock(bool wait = true);
+  ~CMetadataFrameDecodeLock();
+  CMetadataFrameDecodeLock(const CMetadataFrameDecodeLock&) = delete;
+  CMetadataFrameDecodeLock& operator=(const CMetadataFrameDecodeLock&) = delete;
+
+  //! \brief Whether the decode may run. Always true when waiting for it.
+  bool OwnsLock() const { return m_owns; }
+
+private:
+  bool m_owns{false};
+};
+
 //! \brief Open \p fileItem for decoding: input stream, demuxer with every stream but the first
 //! real video one disabled, and a codec for it opened with \p codecOptions.
 std::optional<VideoDecodeSession> OpenVideoDecodeSession(const CFileItem& fileItem,

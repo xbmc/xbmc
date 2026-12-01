@@ -44,11 +44,14 @@ public:
    * another video of the same file (eg. another episode of it) can be given by AddExternalSubtitles()
    * @param fileFlags added to the flags (XFILE::READ_*) the file, and each part of a stack, is
    * opened with
+   * @param mayWait if false, the HDR details of a frame are skipped when another probe is decoding
+   * a frame, instead of waiting for it. The item then keeps its stream details and false is returned
    */
   static bool GetFileStreamDetails(CFileItem* pItem,
                                    int listingFlags = 0,
                                    CStreamDetails* probed = nullptr,
-                                   unsigned int fileFlags = 0);
+                                   unsigned int fileFlags = 0,
+                                   bool mayWait = true);
 
   /*!
    * @brief Store streams probed already in an item's tag, with the item's own external subtitles
@@ -60,12 +63,13 @@ public:
   static bool GetFileDuration(const std::string& path, int& duration, unsigned int fileFlags = 0);
 
 private:
-  //! \param fileFlags as for GetFileStreamDetails()
+  //! \param fileFlags, mayWait as for GetFileStreamDetails()
   static bool DemuxerToStreamDetails(const std::shared_ptr<CDVDInputStream>& pInputStream,
                                      CDVDDemux* pDemux,
                                      CStreamDetails& details,
                                      const std::string& path = "",
-                                     unsigned int fileFlags = 0);
+                                     unsigned int fileFlags = 0,
+                                     bool mayWait = true);
 
   /** \brief Probe the file's internal and external streams and store the info in the StreamDetails parameter.
   *   \param[out] details The file's StreamDetails consisting of internal streams and external subtitle streams.
