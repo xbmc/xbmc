@@ -230,6 +230,7 @@ std::string ToAss(NSArray<NSAttributedString*>* strings)
 - (void)start;
 - (void)stop;
 - (void)setRate:(float)rate;
+- (void)setCueAdvance:(double)seconds;
 - (AVMediaSelectionGroup*)groupForCharacteristic:(AVMediaCharacteristic)characteristic;
 - (StreamDetails)publishStreamInfo;
 
@@ -290,6 +291,11 @@ std::string ToAss(NSArray<NSAttributedString*>* strings)
 {
   if (self.onCueFlush)
     self.onCueFlush();
+}
+
+- (void)setCueAdvance:(double)seconds
+{
+  m_legible.advanceIntervalForDelegateInvocation = seconds;
 }
 
 - (void)start
@@ -1085,6 +1091,12 @@ void CAVPlayerDarwin::SetSubtitleVisible(bool bVisible)
 void CAVPlayerDarwin::SetSubTitleDelay(float fValue)
 {
   m_impl->subtitleFiles.SetDelay(fValue);
+  // The item gives a cue when it is due, which is too late for one that is shown early
+  const double advance = fValue > 0 ? static_cast<double>(fValue) + 1.0 : 0.0;
+  KODIAVPlayerController* controller = m_impl->controller;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [controller setCueAdvance:advance];
+  });
 }
 
 float CAVPlayerDarwin::GetSubTitleDelay()
