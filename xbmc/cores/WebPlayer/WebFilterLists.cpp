@@ -303,11 +303,10 @@ bool CWebFilterLists::Hand(const std::string& name)
   if (!XFILE::CFile::Exists(path, false))
     return false;
 
-  // a new generation is prepared again before a web app opens with it; reset
-  // before it is sent, as the client's answer may come right after
+  // the client applies the generation it prepared last until it has prepared
+  // this one; reset before it is sent, as the client's answer may come right after
   std::unique_lock lock(m_lock);
   m_handed.insert(name);
-  m_prepared.erase(name);
   m_prepareFailed.erase(name);
   lock.unlock();
   m_host.WebSetContentFilterList(name, path);
