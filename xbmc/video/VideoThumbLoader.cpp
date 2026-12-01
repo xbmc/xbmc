@@ -567,7 +567,9 @@ bool CVideoThumbLoader::LoadItemLookup(CFileItem* pItem)
       // No tag or no details set, so extract them
       CLog::LogF(LOGDEBUG, "trying to extract filestream details from video file {}",
                  CURL::GetRedacted(pItem->GetPath()));
-      if (CDVDFileInfo::GetFileStreamDetails(pItem))
+      // Uncached, as the scanner's probes are: a probe reads a file's headers and a few blocks and
+      // closes it again, so a read-ahead cache would only fetch what it never reads
+      if (CDVDFileInfo::GetFileStreamDetails(pItem, 0, nullptr, XFILE::READ_NO_CACHE))
       {
         CVideoInfoTag* info = pItem->GetVideoInfoTag();
         m_videoDatabase->BeginTransaction();
