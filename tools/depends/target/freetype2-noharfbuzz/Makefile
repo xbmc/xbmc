@@ -1,6 +1,7 @@
 include ../../Makefile.include FREETYPE2-NOHARFBUZZ-VERSION ../../download-files.include
 DEPS = ../../Makefile.include Makefile FREETYPE2-NOHARFBUZZ-VERSION ../../download-files.include \
-                                        01-darwinembedded-incorrecttoolchain.patch
+                                        01-darwinembedded-incorrecttoolchain.patch \
+                                        02-darwinembedded-exec-program.patch
 
 # Freetype has a circular dependency with harfbuzz.
 # To enable harfbuzz support in freetype, we build this first to bootstrap harfbuzz
