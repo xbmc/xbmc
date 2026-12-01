@@ -58,7 +58,7 @@ public class XBMCFileContentProvider extends XBMCContentProvider
     String xbmcURL = uri.getFragment();
 
     List<File> files = mJsonRPC.getFiles(xbmcURL);
-    if (files.isEmpty())
+    if (files == null || files.isEmpty())
       return null;
 
     String[] fileCols = new String[]
