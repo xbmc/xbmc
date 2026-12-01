@@ -10,10 +10,10 @@
 
 #include "cores/VideoPlayer/Interface/DemuxPacket.h"
 #include "utils/BitStream/HevcSei.h"
+#include "utils/BitStream/ItuT35.h"
 
 #include <algorithm>
 #include <array>
-#include <memory>
 #include <optional>
 #include <ranges>
 #include <vector>
@@ -21,8 +21,6 @@
 extern "C"
 {
 #include <libavcodec/packet.h>
-#include <libavutil/hdr_dynamic_metadata.h>
-#include <libavutil/mem.h>
 }
 
 namespace
@@ -107,32 +105,8 @@ std::span<const uint8_t> WithoutTrailingZeros(std::span<const uint8_t> data)
 }
 
 /*!
- * \brief Tells whether FFmpeg's decoders take an ITU-T T.35 message for HDR10+ metadata
- * (libavcodec/itut35.c): SMPTE ST 2094-40 application 4 from Samsung, of any version, that
- * libavutil parses.
- * \param message the message after its country code
- * \return nothing when it is HDR10+ metadata that libavutil rejects
- */
-std::optional<bool> IsHdr10Plus(uint8_t countryCode, std::span<const uint8_t> message)
-{
-  constexpr uint8_t UNITED_STATES{0xB5};
-  // Samsung's provider code, the provider oriented code 1 and the application identifier 4
-  constexpr std::array<uint8_t, 5> HDR10PLUS{0x00, 0x3C, 0x00, 0x01, 0x04};
-  if (countryCode != UNITED_STATES || message.size() < HDR10PLUS.size() ||
-      !std::ranges::equal(message.first(HDR10PLUS.size()), HDR10PLUS))
-    return false;
-
-  const std::span<const uint8_t> payload{message.subspan(HDR10PLUS.size())};
-  size_t size{0};
-  const std::unique_ptr<AVDynamicHDRPlus, decltype(&av_free)> metadata{
-      av_dynamic_hdr_plus_alloc(&size), &av_free};
-  if (!metadata || av_dynamic_hdr_plus_from_t35(metadata.get(), payload.data(), payload.size()) < 0)
-    return {};
-  return true;
-}
-
-/*!
- * \brief Reads an HEVC prefix SEI unit for HDR10+ metadata, as FFmpeg's decoder takes it.
+ * \brief Reads an HEVC prefix SEI unit for HDR10+ metadata, as FFmpeg's decoder takes it:
+ * SMPTE ST 2094-40 application 4 from Samsung, of any version, that libavutil parses.
  *
  * FFmpeg reads the messages of a unit in turn, and stops at the first it fails to read. Rather
  * than follow how it reads each kind, the metadata is believed only as the unit's first message,
@@ -146,19 +120,20 @@ bool ReadHevcSei(std::span<const uint8_t> nal, bool& hdr10Plus)
   std::vector<uint8_t> buffer;
   const std::vector<CHevcSei> messages{
       CHevcSei::ParseSeiRbspUnclearedEmulation(nal.data(), nal.size(), buffer)};
+  using namespace KODI::UTILS::BITSTREAM;
+
   for (size_t i = 0; i < messages.size(); ++i)
   {
     // User data registered by ITU-T T.35
     const CHevcSei& message{messages[i]};
-    if (message.m_payloadType != 4 || message.m_payloadSize == 0)
+    if (message.m_payloadType != 4)
       continue;
 
-    const std::span<const uint8_t> payload{buffer.data() + message.m_payloadOffset,
-                                           message.m_payloadSize};
-    const std::optional<bool> isHdr10Plus{IsHdr10Plus(payload[0], payload.subspan(1))};
-    if (isHdr10Plus == false)
+    const T35Message t35{ReadT35({buffer.data() + message.m_payloadOffset, message.m_payloadSize})};
+    if (t35.kind != T35Kind::HDR10_PLUS)
       continue;
-    if (!isHdr10Plus || i > 0)
+    // Metadata libavutil rejects is left to the decoder, as is metadata after another message
+    if (!Hdr10PlusParses(t35) || i > 0)
       return false;
     hdr10Plus = true;
   }

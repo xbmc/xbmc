@@ -206,3 +206,16 @@ TEST(TestCCBitstreamParser, AvccNalUnitLengthsAreOfTheSizeTheRecordGives)
     ExpectCaptionsOnce(ReadCaptions(*parser, Sized(units, lengthSize)));
   }
 }
+
+TEST(TestCCBitstreamParser, CaptionsAreOfAtsc)
+{
+  // GA94 user data needs ATSC's country and provider codes before it, as FFmpeg's decoders read it
+  for (const size_t byte : {2, 3, 4})
+  {
+    Bytes message{CAPTIONS_MESSAGE};
+    message[byte] ^= 0x01;
+    const std::vector<Bytes> units{Sei({message}), I_SLICE};
+    EXPECT_TRUE(ReadCaptions<CH264AnnexBBitstreamParser>(AnnexB(units)).empty()) << byte;
+    EXPECT_TRUE(ReadCaptions<CH264AVCCBitstreamParser>(Sized(units)).empty()) << byte;
+  }
+}

@@ -11,6 +11,7 @@
 #include "CaptionBlock.h"
 #include "cores/VideoPlayer/Interface/DemuxPacket.h"
 #include "utils/BitStream/BitReader.h"
+#include "utils/BitStream/ItuT35.h"
 #include "utils/log.h"
 
 #include <algorithm>
@@ -85,58 +86,34 @@ void CH264CCBitstreamParser::ProcessSEIPayload(std::span<const uint8_t> buf,
                                                double pts,
                                                std::vector<CCaptionBlock>& tempBuffer)
 {
-  if (buf.size() < 8)
-  {
-    CLog::LogF(LOGDEBUG, "SEI payload too small ({})", buf.size());
+  using namespace KODI::UTILS::BITSTREAM;
+
+  // ITU-T T.35 user data of ATSC A/53: country code 0xB5, provider code 0x0031, "GA94"
+  const T35Message message{ReadT35(buf)};
+  if (message.kind != T35Kind::ATSC_A53)
     return;
-  }
 
-  // SEI user data may have ITU-T T.35 prefix or direct GA94 format
-  // ITU-T T.35 format: country_code(1 byte) + provider_code(2 bytes) + user_data
-  // Example: B5 00 31 47 41 39 34 03 ... (0xB5=USA, 0x0031=ATSC, "GA94"...)
-  //
-  // Direct GA94 format: 47 41 39 34 03 ... ("GA94"...)
-
-  int gaOffset = -1;
-
-  // Check for ITU-T T.35 format with GA94 at offset 3
-  if (buf.size() >= 11 && buf[3] == 'G' && buf[4] == 'A' && buf[5] == '9' && buf[6] == '4' &&
-      buf[7] == 3)
-  {
-    gaOffset = 3;
-  }
-  // Check for direct GA94 format at offset 0
-  else if (buf.size() >= 8 && buf[0] == 'G' && buf[1] == 'A' && buf[2] == '9' && buf[3] == '4' &&
-           buf[4] == 3)
-  {
-    gaOffset = 0;
-  }
-
-  if (gaOffset == -1)
-  {
-    CLog::LogF(LOGDEBUG, "GA94 marker not found in SEI payload");
+  // GA94 user data: user_data_type_code 3 (cc_data), flags, em_data, then the cc_data triplets
+  const std::span<const uint8_t> userdata{message.payload};
+  if (userdata.empty() || userdata[0] != 3)
     return;
-  }
-
-  // GA94 format: 'G' 'A' '9' '4' 0x03 flags ccData...
-  std::span<const uint8_t> userdata = buf.subspan(gaOffset);
 
   // Check process_ccData_flag (bit 6 of flags byte)
-  if (userdata.size() < 5 || !(userdata[5] & 0x40))
+  if (userdata.size() < 3 || !(userdata[1] & 0x40))
   {
     CLog::LogF(LOGDEBUG, "Invalid GA94 flags or payload too small");
     return;
   }
 
-  unsigned ccCount = userdata[5] & 0x1f;
-  if (ccCount == 0 || userdata.size() < 7 + ccCount * 3)
+  unsigned ccCount = userdata[1] & 0x1f;
+  if (ccCount == 0 || userdata.size() < 3 + ccCount * 3)
   {
     CLog::LogF(LOGDEBUG, "Invalid ccCount ({}) or insufficient data", ccCount);
     return;
   }
 
   CCaptionBlock& cb = tempBuffer.emplace_back(ccCount * 3);
-  std::copy_n(userdata.begin() + 7, ccCount * 3, cb.m_data.begin());
+  std::copy_n(userdata.begin() + 3, ccCount * 3, cb.m_data.begin());
   cb.m_pts = pts;
 }
 

@@ -9,6 +9,7 @@
 #include "HevcSei.h"
 
 #include "utils/BitStream/BitReader.h"
+#include "utils/BitStream/ItuT35.h"
 
 #include <utility>
 
@@ -128,27 +129,17 @@ std::vector<CHevcSei> CHevcSei::ParseSeiRbspUnclearedEmulation(const uint8_t* in
 std::optional<const CHevcSei*> CHevcSei::FindHdr10PlusSeiMessage(
     const std::vector<uint8_t>& buf, const std::vector<CHevcSei>& messages)
 {
+  using namespace KODI::UTILS::BITSTREAM;
+
   for (const CHevcSei& sei : messages)
   {
-    // User Data Registered ITU-T T.35
-    if (sei.m_payloadType == 4 && sei.m_payloadSize >= 7)
-    {
-      CBitReader br({buf.data() + sei.m_payloadOffset, sei.m_payloadSize});
-      const auto itu_t_t35_country_code = br.ReadBits(8);
-      const auto itu_t_t35_terminal_provider_code = br.ReadBits(16);
-      const auto itu_t_t35_terminal_provider_oriented_code = br.ReadBits(16);
-
-      // United States, Samsung Electronics America, ST 2094-40
-      if (itu_t_t35_country_code == 0xB5 && itu_t_t35_terminal_provider_code == 0x003C &&
-          itu_t_t35_terminal_provider_oriented_code == 0x0001)
-      {
-        const auto application_identifier = br.ReadBits(8);
-        const auto application_version = br.ReadBits(8);
-
-        if (application_identifier == 4 && application_version <= 1)
-          return &sei;
-      }
-    }
+    // User Data Registered ITU-T T.35: SMPTE ST 2094-40 of application version 0 or 1
+    if (sei.m_payloadType != 4)
+      continue;
+    const T35Message message{ReadT35({buf.data() + sei.m_payloadOffset, sei.m_payloadSize})};
+    if (message.kind == T35Kind::HDR10_PLUS && message.applicationVersion &&
+        *message.applicationVersion <= 1)
+      return &sei;
   }
 
   return {};

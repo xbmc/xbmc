@@ -19,8 +19,8 @@
  * Information) payloads containing CEA-608/708 closed caption data.
  *
  * H.264 CC data is embedded in SEI NAL units (type 6) with payload type 4
- * (user_data_registered_itu_t_t35). The data may be prefixed with ITU-T T.35
- * country/provider codes or contain GA94 data directly.
+ * (user_data_registered_itu_t_t35), after the ITU-T T.35 country and provider
+ * codes of ATSC and the GA94 identifier.
  */
 class CH264CCBitstreamParser : public ICCBitstreamParser
 {
@@ -28,13 +28,10 @@ protected:
   /*!
    * \brief Process SEI payload containing closed caption data
    *
-   * Searches for GA94 closed caption payload within SEI user data.
-   * Handles both:
-   * - ITU-T T.35 format: country_code(1) + provider_code(2) + 'GA94'...
-   * - Direct GA94 format: 'GA94'...
+   * Reads ATSC A/53 closed captions from SEI user data registered by ITU-T T.35:
+   * country_code(1) + provider_code(2) + 'GA94'...
    *
-   * \param buf Pointer to SEI payload data
-   * \param len Length of SEI payload
+   * \param buf The SEI payload, from its country code on
    * \param pts Presentation timestamp for CC data
    * \param tempBuffer Temporary buffer for CC data (for reordering)
    */
