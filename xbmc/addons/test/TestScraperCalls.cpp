@@ -91,7 +91,7 @@ TEST(TestScraperCalls, AStopLetsTheWaitingCallsThrough)
 // Of the calls waiting, the one with the lowest place goes first
 TEST(TestScraperCalls, TheCallWithTheLowestPlaceGoesFirst)
 {
-  CScraperCalls calls{&Place};
+  CScraperCalls calls{&Place, nullptr};
   const CScraperCalls::CScope gate{calls};
   std::optional<CScraperCalls::CTurn> made{std::in_place};
   std::mutex lock;
@@ -130,21 +130,29 @@ TEST(TestScraperCalls, TheCallWithTheLowestPlaceGoesFirst)
   EXPECT_EQ((std::vector<std::string>{"first", "second", "sixth"}), turns);
 }
 
+// The gate's observer is told of a call made, and not of one a stop let through
+TEST(TestScraperCalls, TheObserverIsToldOfTheCallsMade)
+{
+  int told{0};
+  CScraperCalls calls{nullptr, [&told](auto, auto) { ++told; }};
+  const CScraperCalls::CScope gate{calls};
+  {
+    const CScraperCalls::CTurn call;
+  }
+  calls.CancelAll();
+  {
+    const CScraperCalls::CTurn call;
+  }
+  EXPECT_EQ(1, told);
+}
+
 // A gate put on a thread inside another is the thread's until it goes, and then the other is
 TEST(TestScraperCalls, AGateInsideAnotherIsTheThreadsUntilItGoes)
 {
   int outerCalls{0};
   int innerCalls{0};
-  CScraperCalls outer{[&outerCalls]
-                      {
-                        ++outerCalls;
-                        return size_t{0};
-                      }};
-  CScraperCalls inner{[&innerCalls]
-                      {
-                        ++innerCalls;
-                        return size_t{0};
-                      }};
+  CScraperCalls outer{nullptr, [&outerCalls](auto, auto) { ++outerCalls; }};
+  CScraperCalls inner{nullptr, [&innerCalls](auto, auto) { ++innerCalls; }};
   {
     const CScraperCalls::CScope outerGate{outer};
     {
