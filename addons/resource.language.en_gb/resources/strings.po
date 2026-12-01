@@ -26294,7 +26294,25 @@ msgctxt "#40270"
 msgid "Let the app play protected video through the DRM module, such as Widevine. Off offers the app no DRM, and a service such as YouTube then serves its free video in the clear, which the hardware decodes. On also plays protected video, but the DRM module decodes it in software, which on small devices may be too slow for high resolutions."
 msgstr ""
 
-#empty strings from id 40271 to 40399
+#. Progress text while the web client converts a content filter list to the engine's rules
+#: xbmc/cores/WebPlayer/WebPlayer.cpp
+msgctxt "#40271"
+msgid "Converting the content filter list {0:s}"
+msgstr ""
+
+#. Progress text while the web engine compiles a content filter list
+#: xbmc/cores/WebPlayer/WebPlayer.cpp
+msgctxt "#40272"
+msgid "Compiling the content filter list {0:s}"
+msgstr ""
+
+#. Progress text naming which of a web app's content filter lists the dialog is about
+#: xbmc/cores/WebPlayer/WebPlayer.cpp
+msgctxt "#40273"
+msgid "List {0:d} of {1:d}"
+msgstr ""
+
+#empty strings from id 40274 to 40399
 
 # Video versions
 

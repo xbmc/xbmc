@@ -90,6 +90,12 @@ public:
   virtual void OnWebViewCreated(const std::string& profile, CWaylandSurface& surface) {}
   virtual void OnWebViewUnavailable(const std::string& profile, const std::string& message) {}
   virtual void OnWebFilterListPrepared(const std::string& name, bool prepared) {}
+  virtual void OnWebFilterListProgress(const std::string& name,
+                                       uint32_t stage,
+                                       uint32_t done,
+                                       uint32_t total)
+  {
+  }
   virtual void OnWebViewUrl(const std::string& profile, const std::string& url) {}
   virtual void OnWebViewTitle(const std::string& profile, const std::string& title) {}
   virtual void OnWebViewProgress(const std::string& profile, uint32_t percent) {}
@@ -129,6 +135,12 @@ enum class WebViewError
   ENGINE_CRASHED,
   UNRESPONSIVE,
   CONFIG_FAILED,
+};
+
+enum class WebFilterListStage
+{
+  CONVERT,
+  COMPILE,
 };
 
 struct WaylandHostConfig
@@ -314,6 +326,7 @@ public:
                        wl_resource* surfaceResource);
   void OnWebViewUnavailable(const char* profile, const char* message);
   void OnWebFilterListPrepared(const char* name, bool prepared);
+  void OnWebFilterListProgress(const char* name, uint32_t stage, uint32_t done, uint32_t total);
   void OnWebViewUrl(WebView& view, const char* url);
   void OnWebViewTitle(WebView& view, const char* title);
   void OnWebViewFavicon(WebView& view, wl_resource* buffer);

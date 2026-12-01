@@ -255,6 +255,21 @@ FilterListWait NextFilterListWait(const CWebClientManager& manager,
   return wait;
 }
 
+uint32_t FilterListStageMessage(uint32_t message, CWebFilterLists::Stage stage)
+{
+  switch (stage)
+  {
+    case CWebFilterLists::Stage::CONVERT:
+      // "Converting the content filter list {0:s}"
+      return 40271;
+    case CWebFilterLists::Stage::COMPILE:
+      // "Compiling the content filter list {0:s}"
+      return 40272;
+    default:
+      return message;
+  }
+}
+
 // inputstreamhelper's Widevine check, run to its end
 class CCdmCheck : public IRunnable
 {
@@ -1101,7 +1116,20 @@ bool CWebPlayer::AwaitFilterLists()
       dialog->SetCanCancel(true);
       dialog->Open();
     }
-    dialog->SetLine(0, CVariant{StringUtils::Format(localizeStrings.Get(wait.message), wait.list)});
+    const CWebFilterLists::Progress progress = m_manager->FilterListProgress(wait.list);
+    const uint32_t message = FilterListStageMessage(wait.message, progress.stage);
+    dialog->SetLine(0, CVariant{StringUtils::Format(localizeStrings.Get(message), wait.list)});
+    if (lists.size() > 1)
+    {
+      const auto position = std::distance(lists.begin(), lists.find(wait.list)) + 1;
+      // "List {0:d} of {1:d}"
+      const std::string count =
+          StringUtils::Format(localizeStrings.Get(40273), position, lists.size());
+      dialog->SetLine(1, CVariant{count});
+    }
+    dialog->ShowProgressBar(progress.total > 0);
+    if (progress.total > 0)
+      dialog->SetPercentage(static_cast<int>(progress.done * 100 / progress.total));
     if (!dialog->WaitOnEvent(m_manager->FilterListsChanged()))
       break;
   }

@@ -557,6 +557,30 @@ void CWebClientManager::OnWebFilterListPrepared(const std::string& name, bool pr
     m_filterLists->OnPrepared(name, prepared);
 }
 
+CWebFilterLists::Progress CWebClientManager::FilterListProgress(const std::string& name) const
+{
+  std::unique_lock lock(m_lock);
+  return m_filterLists ? m_filterLists->GetProgress(name) : CWebFilterLists::Progress{};
+}
+
+void CWebClientManager::OnWebFilterListProgress(const std::string& name,
+                                                uint32_t stage,
+                                                uint32_t done,
+                                                uint32_t total)
+{
+  CWebFilterLists::Stage listStage;
+  if (stage == static_cast<uint32_t>(WebFilterListStage::CONVERT))
+    listStage = CWebFilterLists::Stage::CONVERT;
+  else if (stage == static_cast<uint32_t>(WebFilterListStage::COMPILE))
+    listStage = CWebFilterLists::Stage::COMPILE;
+  else
+    return;
+
+  std::unique_lock lock(m_lock);
+  if (m_filterLists)
+    m_filterLists->OnProgress(name, listStage, done, total);
+}
+
 // the client finds a video socket only while pages' video goes to a display plane
 void CWebClientManager::UpdateVideo()
 {

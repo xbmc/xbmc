@@ -55,7 +55,7 @@
     the protocol and interface names and resetting the interface version.
   </description>
 
-  <interface name="kodi_web_manager_v1" version="1">
+  <interface name="kodi_web_manager_v1" version="2">
     <description summary="create and announce web views">
       The global through which the browser announces itself and creates
       views. A browser binds it once.
@@ -203,6 +203,26 @@
       </description>
       <arg name="direction" type="uint" enum="layout_direction"/>
     </event>
+
+    <enum name="content_filter_list_stage" since="2">
+      <entry name="convert" value="0" summary="the list is translated into the engine's rules"/>
+      <entry name="compile" value="1" summary="the engine compiles the rules"/>
+    </enum>
+
+    <request name="content_filter_list_progress" since="2">
+      <description summary="how far a shared content filter list is prepared">
+        The browser reports how much of a stage of preparing the list a
+        content_filter_list event handed it is done: done of total units
+        of work the stage counts, such as lines read or rules compiled.
+        The units belong to the stage and are not comparable across
+        stages. A stage may go unreported, and the outcome is still
+        reported with content_filter_list_prepared.
+      </description>
+      <arg name="name" type="string" summary="list identifier"/>
+      <arg name="stage" type="uint" enum="content_filter_list_stage"/>
+      <arg name="done" type="uint" summary="units of work done"/>
+      <arg name="total" type="uint" summary="units of work in the stage"/>
+    </request>
   </interface>
 
   <interface name="kodi_web_view_v1" version="1">

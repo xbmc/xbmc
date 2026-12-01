@@ -54,7 +54,7 @@ constexpr uint32_t XDG_WM_BASE_VERSION = 1;
 constexpr uint32_t LINUX_DMABUF_VERSION = 4;
 constexpr uint32_t PRESENTATION_VERSION = 1;
 constexpr uint32_t TEXT_INPUT_VERSION = 1;
-constexpr uint32_t WEB_MANAGER_VERSION = 1;
+constexpr uint32_t WEB_MANAGER_VERSION = 2;
 // kodi_web_manager_v1: a profile identifier is 1 to 255 bytes
 constexpr size_t WEB_PROFILE_MAX = 255;
 // a client blocked in teardown, e.g. on a stale network mount, is killed after this
@@ -828,12 +828,23 @@ void WebManagerContentFilterListPrepared(wl_client*,
   HostOf(resource).OnWebFilterListPrepared(name, prepared != 0);
 }
 
+void WebManagerContentFilterListProgress(wl_client*,
+                                         wl_resource* resource,
+                                         const char* name,
+                                         uint32_t stage,
+                                         uint32_t done,
+                                         uint32_t total)
+{
+  HostOf(resource).OnWebFilterListProgress(name, stage, done, total);
+}
+
 const struct kodi_web_manager_v1_interface WEB_MANAGER_IMPL = {
     DestroyResource,
     WebManagerCreateView,
     WebManagerReady,
     WebManagerViewUnavailable,
     WebManagerContentFilterListPrepared,
+    WebManagerContentFilterListProgress,
 };
 
 void WebManagerResourceDestroyed(wl_resource* resource)
@@ -1549,6 +1560,14 @@ void CWaylandHost::OnWebFilterListPrepared(const char* name, bool prepared)
   CLog::Log(prepared ? LOGINFO : LOGWARNING, "CWaylandHost::{}: content filter list {} {}",
             __FUNCTION__, name, prepared ? "is prepared" : "cannot be prepared");
   m_observer.OnWebFilterListPrepared(name, prepared);
+}
+
+void CWaylandHost::OnWebFilterListProgress(const char* name,
+                                           uint32_t stage,
+                                           uint32_t done,
+                                           uint32_t total)
+{
+  m_observer.OnWebFilterListProgress(name, stage, done, total);
 }
 
 void CWaylandHost::OnWebViewUrl(WebView& view, const char* url)

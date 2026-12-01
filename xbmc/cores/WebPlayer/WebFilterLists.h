@@ -12,6 +12,7 @@
 #include "threads/Event.h"
 #include "threads/Thread.h"
 
+#include <cstdint>
 #include <map>
 #include <set>
 #include <string>
@@ -51,8 +52,27 @@ public:
     PREPARE_FAILED,
   };
 
+  enum class Stage
+  {
+    NONE,
+    FETCH,
+    CONVERT,
+    COMPILE,
+  };
+
   /*!
-   * \brief changed is set whenever a list's state changes
+   * \brief Units of work done in a stage of a list's way to the web client;
+   * total is 0 when the stage does not know it
+   */
+  struct Progress
+  {
+    Stage stage{Stage::NONE};
+    uint64_t done{0};
+    uint64_t total{0};
+  };
+
+  /*!
+   * \brief changed is set whenever a list's state or progress changes
    */
   CWebFilterLists(WAYLANDHOST::CWaylandHost& host, CEvent& changed);
   ~CWebFilterLists() override;
@@ -70,9 +90,19 @@ public:
   ListState State(const std::string& name) const;
 
   /*!
+   * \brief How far the stage a list is in has got; any thread
+   */
+  Progress GetProgress(const std::string& name) const;
+
+  /*!
    * \brief The web client has prepared a list, or cannot
    */
   void OnPrepared(const std::string& name, bool prepared);
+
+  /*!
+   * \brief The web client reports how far it has prepared a list
+   */
+  void OnProgress(const std::string& name, Stage stage, uint64_t done, uint64_t total);
 
   /*!
    * \brief The web client is gone; the next one prepares the lists again
@@ -102,6 +132,7 @@ private:
   bool Track(const std::string& name);
   bool FetchAll(bool all);
   Result Fetch(const std::string& name, const std::string& url);
+  void SetProgress(const std::string& name, const Progress& progress);
   bool Hand(const std::string& name);
   void ArmClockChange();
   Wakeup Wait(bool retry);
@@ -120,6 +151,7 @@ private:
   std::set<std::string> m_fetchFailed;
   std::set<std::string> m_prepared;
   std::set<std::string> m_prepareFailed;
+  std::map<std::string, Progress> m_progress;
   bool m_started{false};
 };
 
