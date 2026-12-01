@@ -25,6 +25,10 @@
 #include "platform/win32/WIN32Util.h"
 
 #ifdef TARGET_WINDOWS_STORE
+#include "platform/win10/ViewThread.h"
+
+#include <optional>
+
 #include <winrt/Windows.Graphics.Display.Core.h>
 
 extern "C"
@@ -211,11 +215,17 @@ void DX::DeviceResources::GetDisplayMode(DXGI_MODE_DESC* mode) const
 #else
   using namespace winrt::Windows::Graphics::Display::Core;
 
-  auto hdmiInfo = HdmiDisplayInformation::GetForCurrentView();
-  if (hdmiInfo) // Xbox only
+  const std::optional<double> refreshRate = KODI::PLATFORM::WINDOWS10::RunOnViewThread(
+      []() -> std::optional<double>
+      {
+        auto hdmiInfo = HdmiDisplayInformation::GetForCurrentView();
+        if (!hdmiInfo) // HDMI API is only available on Xbox
+          return {};
+        return hdmiInfo.GetCurrentDisplayMode().RefreshRate();
+      });
+  if (refreshRate)
   {
-    auto currentMode = hdmiInfo.GetCurrentDisplayMode();
-    AVRational refresh = av_d2q(currentMode.RefreshRate(), 120000);
+    AVRational refresh = av_d2q(*refreshRate, 120000);
     mode->RefreshRate.Numerator = refresh.num;
     mode->RefreshRate.Denominator = refresh.den;
   }
@@ -1366,7 +1376,8 @@ void DX::DeviceResources::SetWindow(const winrt::Windows::UI::Core::CoreWindow& 
   using namespace winrt::Windows::Graphics::Display;
 
   m_coreWindow = window;
-  auto dispatcher = m_coreWindow.Dispatcher();
+  auto dispatcher =
+      winrt::Windows::ApplicationModel::Core::CoreApplication::MainView().Dispatcher();
   DispatchedHandler handler([&]()
   {
     auto coreWindow = CoreWindow::GetForCurrentThread();
