@@ -456,6 +456,26 @@ void CWebClientManager::OnFilterListPrepared(const std::string& name, bool prepa
     m_filterLists->OnPrepared(name, prepared);
 }
 
+CWebFilterLists::Progress CWebClientManager::FilterListProgress(const std::string& name) const
+{
+  std::unique_lock lock(m_lock);
+  return m_filterLists ? m_filterLists->GetProgress(name) : CWebFilterLists::Progress{};
+}
+
+void CWebClientManager::OnFilterListProgress(const std::string& name,
+                                             WebFilterListStage stage,
+                                             uint32_t done,
+                                             uint32_t total)
+{
+  const CWebFilterLists::Stage listStage = stage == WebFilterListStage::CONVERT
+                                               ? CWebFilterLists::Stage::CONVERT
+                                               : CWebFilterLists::Stage::COMPILE;
+
+  std::unique_lock lock(m_lock);
+  if (m_filterLists)
+    m_filterLists->OnProgress(name, listStage, done, total);
+}
+
 bool CWebClientManager::ShowsVideoOnPlane() const
 {
   std::unique_lock lock(m_lock);

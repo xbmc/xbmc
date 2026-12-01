@@ -45,6 +45,12 @@ enum class WebViewError
   CONFIG_FAILED,
 };
 
+enum class WebFilterListStage
+{
+  CONVERT,
+  COMPILE,
+};
+
 enum class WebCapability
 {
   //! Kodi's windowing shows the frames the host hands over
@@ -126,6 +132,10 @@ public:
                                 bool paused) = 0;
 
   virtual void OnFilterListPrepared(const std::string& name, bool prepared) = 0;
+  virtual void OnFilterListProgress(const std::string& name,
+                                    WebFilterListStage stage,
+                                    uint32_t done,
+                                    uint32_t total) = 0;
 
   virtual void OnTextInputEnabled(const TextInputState& state) = 0;
   virtual void OnTextInputUpdated(const TextInputState& state) = 0;

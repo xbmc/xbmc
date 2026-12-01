@@ -92,6 +92,10 @@ public:
   void OnWebViewCreated(const std::string& profile, WAYLANDHOST::CWaylandSurface& surface) override;
   void OnWebViewUnavailable(const std::string& profile, const std::string& message) override;
   void OnWebFilterListPrepared(const std::string& name, bool prepared) override;
+  void OnWebFilterListProgress(const std::string& name,
+                               uint32_t stage,
+                               uint32_t done,
+                               uint32_t total) override;
   void OnWebViewUrl(const std::string& profile, const std::string& url) override;
   void OnWebViewTitle(const std::string& profile, const std::string& title) override;
   void OnWebViewProgress(const std::string& profile, uint32_t percent) override;

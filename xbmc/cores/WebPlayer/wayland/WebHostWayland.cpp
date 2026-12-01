@@ -689,6 +689,17 @@ void CWebHostWayland::OnWebFilterListPrepared(const std::string& name, bool prep
   m_observer->OnFilterListPrepared(name, prepared);
 }
 
+void CWebHostWayland::OnWebFilterListProgress(const std::string& name,
+                                              uint32_t stage,
+                                              uint32_t done,
+                                              uint32_t total)
+{
+  if (stage == static_cast<uint32_t>(WAYLANDHOST::WebFilterListStage::CONVERT))
+    m_observer->OnFilterListProgress(name, WebFilterListStage::CONVERT, done, total);
+  else if (stage == static_cast<uint32_t>(WAYLANDHOST::WebFilterListStage::COMPILE))
+    m_observer->OnFilterListProgress(name, WebFilterListStage::COMPILE, done, total);
+}
+
 void CWebHostWayland::OnWebViewUrl(const std::string& profile, const std::string& url)
 {
   m_observer->OnViewUrl(profile, url);

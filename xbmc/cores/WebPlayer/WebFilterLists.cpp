@@ -354,6 +354,9 @@ bool CWebFilterLists::FetchAll()
     const FetchResult result = Fetch(name, m_lists.at(name));
     m_deadlines[name] = After(Boottime(), result.seconds);
     lock.lock();
+    const auto progress = m_progress.find(name);
+    if (progress != m_progress.end() && progress->second.stage == Stage::FETCH)
+      m_progress.erase(progress);
     if (result.result == Result::FAILED)
       fetched = false;
     else
@@ -384,6 +387,7 @@ bool CWebFilterLists::Hand(const std::string& name)
   std::unique_lock lock(m_lock);
   m_handed.insert(name);
   m_prepareFailed.erase(name);
+  m_progress.erase(name);
   lock.unlock();
   m_host.SetContentFilterList(name, path);
   return true;
@@ -405,9 +409,34 @@ CWebFilterLists::ListState CWebFilterLists::State(const std::string& name) const
   return ListState::FETCHING;
 }
 
+CWebFilterLists::Progress CWebFilterLists::GetProgress(const std::string& name) const
+{
+  std::unique_lock lock(m_lock);
+  const auto progress = m_progress.find(name);
+  return progress == m_progress.end() ? Progress{} : progress->second;
+}
+
+void CWebFilterLists::SetProgress(const std::string& name, const Progress& progress)
+{
+  std::unique_lock lock(m_lock);
+  m_progress[name] = progress;
+  lock.unlock();
+  m_changed.Set();
+}
+
+void CWebFilterLists::OnProgress(const std::string& name,
+                                 Stage stage,
+                                 uint64_t done,
+                                 uint64_t total)
+{
+  if (m_lists.count(name))
+    SetProgress(name, {stage, done, total});
+}
+
 void CWebFilterLists::OnPrepared(const std::string& name, bool prepared)
 {
   std::unique_lock lock(m_lock);
+  m_progress.erase(name);
   if (prepared)
   {
     m_prepared.insert(name);
@@ -427,6 +456,7 @@ void CWebFilterLists::ClientGone()
   std::unique_lock lock(m_lock);
   m_prepared.clear();
   m_prepareFailed.clear();
+  std::erase_if(m_progress, [](const auto& entry) { return entry.second.stage != Stage::FETCH; });
   lock.unlock();
   m_changed.Set();
 }
@@ -485,17 +515,23 @@ CWebFilterLists::FetchResult CWebFilterLists::Fetch(const std::string& name, con
     return {Result::UNCHANGED, NextCheckSeconds(stored)};
   }
 
+  // CCurlFile gives no length for an encoded body, whose decoded size is unknown
+  const int64_t length = http.GetLength();
+  const uint64_t total = length > 0 ? length : 0;
   std::string list;
   char buffer[65536];
   ssize_t read;
   while ((read = http.Read(buffer, sizeof(buffer))) > 0)
+  {
     list.append(buffer, read);
+    SetProgress(name, {Stage::FETCH, list.size(), total});
+  }
   const std::string etag = http.GetHttpHeader().GetValue("etag");
   const std::string modified = http.GetHttpHeader().GetValue("last-modified");
   const std::string fetched = http.GetHttpHeader().GetValue("date");
   http.Close();
 
-  if (status != 200 || read < 0 || list.empty())
+  if (status != 200 || read < 0 || list.empty() || list.size() < total)
   {
     CLog::Log(LOGWARNING,
               "CWebFilterLists::{}: {}: HTTP status {}, {} bytes, keeping what is stored",
