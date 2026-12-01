@@ -66,7 +66,7 @@ Several different strategies are used to draw your attention to certain pieces o
 ## 2. Prerequisites
 * **[Java Development Kit (JDK)](http://www.oracle.com/technetwork/java/javase/downloads/index.html)**
 * **[Xcode](https://developer.apple.com/xcode/)**. Install it from the AppStore or from the **[Apple Developer Homepage](https://developer.apple.com/)**.
-* Device with **tvOS 11.0 or newer** to install Kodi after build.
+* Device with **tvOS 15.0 or newer** to install Kodi after build.
 
 HDR10 and HLG playback through the system video layer requires an HDR-capable
 Apple TV and display, tvOS 17 or newer, and a build made with the tvOS 17 SDK
@@ -77,7 +77,6 @@ metadata are not supported by this path. HDR10+ content is displayed using
 its HDR10 base layer.
 
 Building for tvOS should work with the following combinations of Xcode and macOS versions:
-  * Xcode 12.4 against tvOS SDK 14.3 on 10.15.7 (Catalina)(recommended)(CI)
   * Xcode 13.x against tvOS SDK 15.4 on 12.x (Monterey)(recommended)
 
 Team Kodi CI infrastructure is limited, and therefore we only have the single combination tested. Newer xcode/macos combinations generally should work, however the team does not actively test/use pre-release versions, so use with caution. Earlier versions may work, however we dont actively support them, so use with caution.
