@@ -500,6 +500,26 @@ void CPeripheralJoystick::OnInputFrame(void)
     it.handler->OnInputFrame();
 }
 
+bool CPeripheralJoystick::WantsInputReports()
+{
+  std::unique_lock lock(m_handlerMutex);
+  return std::ranges::any_of(m_driverHandlers, [](const DriverHandler& it)
+                             { return it.handler->WantsInputReports(); });
+}
+
+void CPeripheralJoystick::OnInputReport(const JoystickInputReport& report)
+{
+  if (!m_manager.GetInputManager().IsControllerEnabled() || !g_application.IsAppFocused())
+    return;
+
+  std::unique_lock lock(m_handlerMutex);
+  for (const auto& it : m_driverHandlers)
+  {
+    if (it.handler->WantsInputReports())
+      it.handler->OnInputReport(report);
+  }
+}
+
 bool CPeripheralJoystick::SetMotorState(unsigned int motorIndex, float magnitude)
 {
   bool bHandled = false;

@@ -29,6 +29,7 @@ class CRumbleGenerator;
 class IButtonMap;
 class IDriverHandler;
 class IInputHandler;
+struct JoystickInputReport;
 } // namespace JOYSTICK
 
 namespace KEYMAP
@@ -75,6 +76,8 @@ public:
   bool OnAxisMotion(unsigned int axisIndex, float position);
   void OnMotion(unsigned int motionAxis, float value);
   void OnInputFrame(void);
+  bool WantsInputReports();
+  void OnInputReport(const KODI::JOYSTICK::JoystickInputReport& report);
 
   // implementation of IDriverReceiver
   bool SetMotorState(unsigned int motorIndex, float magnitude) override;
