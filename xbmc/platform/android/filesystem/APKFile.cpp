@@ -226,7 +226,7 @@ int CAPKFile::Stat(const CURL& url, struct __stat64* buffer)
     if (!URIUtils::HasSlashAtEnd(path))
       URIUtils::AddSlashAtEnd(path);
 
-    int numFiles = zip_get_num_files(zip_archive);
+    int numFiles = zip_get_num_entries(zip_archive, 0);
     for (int i = 0; i < numFiles; i++)
     {
       std::string name = zip_get_name(zip_archive, i, zip_flags);

@@ -41,7 +41,7 @@ bool CAPKDirectory::GetDirectory(const CURL& url, CFileItemList &items)
   }
 
   std::string test_name;
-  int numFiles = zip_get_num_files(zip_archive);
+  int numFiles = zip_get_num_entries(zip_archive, 0);
   for (int zip_index = 0; zip_index < numFiles; zip_index++)
   {
     test_name = zip_get_name(zip_archive, zip_index, zip_flags);
