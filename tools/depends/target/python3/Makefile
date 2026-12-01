@@ -9,6 +9,7 @@ DEPS = ../../Makefile.include Makefile PYTHON3-VERSION ../../download-files.incl
                                  15-wasm-static-hacl.patch \
                                  16-ios-static-nonframework.patch \
                                  19-tvos-disable-fork-exec.patch \
+                                 20-tvos-no-scproxy.patch \
                                  21-wasm-em-js-deps.patch \
                                  22-wasm-trampoline-static.patch \
                                  23-wasm-static-linking.patch \
@@ -163,6 +164,7 @@ endif
 ifeq ($(findstring appletv,$(TARGET_PLATFORM)),appletv)
 	# TODO: drop once tvOS is built as a real Python platform
 	cd $(PLATFORM); patch -p1 -i ../19-tvos-disable-fork-exec.patch
+	cd $(PLATFORM); patch -p1 -i ../20-tvos-no-scproxy.patch
 endif
 	cd $(PLATFORM); $(AUTORECONF)
 	cd $(PLATFORM); $(CONFIGURE)
