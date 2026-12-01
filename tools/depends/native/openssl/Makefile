@@ -3,7 +3,7 @@ PLATFORM=$(NATIVEPLATFORM)
 DEPS = ../../Makefile.include Makefile OPENSSL-VERSION ../../download-files.include
 
 # configuration settings
-CONFIGURE=MACHINE=$(PLATFORM) ./config no-shared zlib no-asm --prefix=$(NATIVEPREFIX) --with-zlib-include=$(NATIVEPREFIX)/include --with-zlib-lib=$(NATIVEPREFIX)/lib
+CONFIGURE=./config no-shared zlib no-asm --prefix=$(NATIVEPREFIX) --with-zlib-include=$(NATIVEPREFIX)/include --with-zlib-lib=$(NATIVEPREFIX)/lib
 
 ifeq ($(NATIVE_OS), osx)
   ifeq ($(BUILD_CPU), x86_64)

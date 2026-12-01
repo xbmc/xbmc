@@ -5,7 +5,7 @@ DEPS =../../Makefile.include LIBUDEV-VERSION Makefile ../../download-files.inclu
 # the static libudev exports eudev's internal helpers; rename those that
 # clash with other static libs such as libsmbclient
 export CFLAGS+=-Dparse_time=eudev_parse_time -Dstrv_find=eudev_strv_find
-CONFIGURE=./configure --prefix=$(PREFIX) --disable-shared --enable-static --enable-introspection=no --disable-programs --disable-blkid --disable-selinux --disable-manpages --disable-kmod --disable-mtd_probe
+CONFIGURE=./configure --prefix=$(PREFIX) --disable-shared --enable-static --disable-programs --disable-blkid --disable-selinux --disable-manpages --disable-kmod --disable-mtd_probe
 
 LIBDYLIB=$(PLATFORM)/src/libudev/.libs/libudev.la
 

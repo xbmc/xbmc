@@ -5,7 +5,6 @@ LIBDYLIB=$(PLATFORM)/build/libjpeg.a
 
 CMAKE_OPTIONS=-DENABLE_SHARED:BOOL=OFF \
               -DWITH_JPEG8:BOOL=ON \
-              -DWITH_JAVA=OFF \
               -DWITH_TOOLS=OFF \
               -DWITH_TESTS=OFF \
               -DWITH_TURBOJPEG=OFF

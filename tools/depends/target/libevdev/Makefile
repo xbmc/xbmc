@@ -2,7 +2,7 @@ include ../../Makefile.include LIBEVDEV-VERSION ../../download-files.include
 DEPS =../../Makefile.include LIBEVDEV-VERSION Makefile ../../download-files.include
 
 # configuration settings
-CONFIGURE=./configure --prefix=$(PREFIX) --disable-shared --enable-static --disable-tests
+CONFIGURE=./configure --prefix=$(PREFIX) --disable-shared --enable-static
 
 LIBDYLIB=$(PLATFORM)/libevdev/.libs/libevdev.la
 

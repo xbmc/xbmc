@@ -6,7 +6,6 @@ DEPS = ../../Makefile.include LIBJPEG-TURBO-VERSION  Makefile ../../download-fil
 CMAKE_OPTIONS := -DCMAKE_TOOLCHAIN_FILE= \
                  -DENABLE_SHARED:BOOL=OFF \
                  -DWITH_JPEG8:BOOL=ON \
-                 -DWITH_JAVA=OFF \
                  -DWITH_TOOLS=OFF \
                  -DWITH_TESTS=OFF \
                  -DCMAKE_C_COMPILER="$(CC_BINARY_FOR_BUILD)" \

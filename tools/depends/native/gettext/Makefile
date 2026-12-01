@@ -7,7 +7,6 @@ DEPS = ../../Makefile.include Makefile GETTEXT-VERSION ../../download-files.incl
 # configuration settings
 CONFIGURE=./configure --prefix=$(PREFIX) \
                       --disable-csharp \
-                      --disable-native-java \
                       --disable-java \
                       --disable-c++ \
                       --without-emacs \
@@ -16,9 +15,6 @@ CONFIGURE=./configure --prefix=$(PREFIX) \
                       --disable-curses \
                       --disable-acl  \
                       --disable-nls \
-                      --with-included-gettext \
-                      --with-included-glib \
-                      --with-included-libcroco \
                       --with-included-libxml \
                       --without-git \
                       --without-cvs \
