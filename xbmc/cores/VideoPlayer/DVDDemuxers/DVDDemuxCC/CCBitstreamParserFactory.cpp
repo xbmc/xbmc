@@ -29,10 +29,13 @@ std::unique_ptr<ICCBitstreamParser> CCBitstreamParserFactory::CreateParser(
       // AVCC format: first byte is 0x01 (AVCC version)
       if (extradata[0] == 1)
       {
-        CLog::Log(
-            LOGDEBUG,
-            "CCBitstreamParserFactory: Creating H264AVCCBitstreamParser (detected AVCC format)");
-        return std::make_unique<CH264AVCCBitstreamParser>();
+        // NAL unit lengths are lengthSizeMinusOne + 1 bytes long
+        const int lengthSize = (extradata[4] & 0x03) + 1;
+        CLog::Log(LOGDEBUG,
+                  "CCBitstreamParserFactory: Creating H264AVCCBitstreamParser (detected AVCC "
+                  "format, {} byte NAL unit lengths)",
+                  lengthSize);
+        return std::make_unique<CH264AVCCBitstreamParser>(lengthSize);
       }
     }
     CLog::Log(

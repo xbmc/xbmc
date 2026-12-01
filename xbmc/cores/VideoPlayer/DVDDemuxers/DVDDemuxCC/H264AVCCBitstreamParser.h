@@ -17,7 +17,7 @@
  *
  * Parses H.264 streams in AVCC (AVC1) format used by MP4/MKV containers.
  * AVCC uses length-prefixed NAL units:
- * - 4-byte big-endian length prefix
+ * - big-endian length prefix of 1 to 4 bytes, the size the avcC record gives
  * - NAL unit data (length bytes)
  * - Repeat for each NAL unit
  *
@@ -26,7 +26,10 @@
 class CH264AVCCBitstreamParser : public CH264CCBitstreamParser
 {
 public:
-  CH264AVCCBitstreamParser() = default;
+  /*!
+   * \param lengthSize The size of the NAL unit lengths, lengthSizeMinusOne + 1 of the avcC record
+   */
+  explicit CH264AVCCBitstreamParser(int lengthSize = 4) : m_lengthSize(lengthSize) {}
   ~CH264AVCCBitstreamParser() override = default;
 
   /*!
@@ -45,4 +48,7 @@ public:
                             std::vector<CCaptionBlock>& reorderBuffer) override;
 
   const char* GetName() const override { return "H264AVCCBitstreamParser"; }
+
+private:
+  int m_lengthSize;
 };

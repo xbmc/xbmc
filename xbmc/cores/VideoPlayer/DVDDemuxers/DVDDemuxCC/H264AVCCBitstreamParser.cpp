@@ -24,20 +24,18 @@ CCPictureType CH264AVCCBitstreamParser::ParsePacket(DemuxPacket* pPacket,
   int p = 0;
 
   // Iterate through length-prefixed NAL units
-  while (pPacket->iSize >= 4 && p <= pPacket->iSize - 4)
+  while (pPacket->iSize >= m_lengthSize && p <= pPacket->iSize - m_lengthSize)
   {
-    // Read 4-byte big-endian length prefix
-    uint32_t nalSize = (static_cast<uint32_t>(pPacket->pData[p]) << 24) |
-                       (static_cast<uint32_t>(pPacket->pData[p + 1]) << 16) |
-                       (static_cast<uint32_t>(pPacket->pData[p + 2]) << 8) |
-                       static_cast<uint32_t>(pPacket->pData[p + 3]);
-    p += 4;
+    // Read the big-endian length prefix
+    uint32_t nalSize = 0;
+    for (int i = 0; i < m_lengthSize; ++i)
+      nalSize = (nalSize << 8) | pPacket->pData[p++];
 
     // Check if we have enough data for this NAL unit
     if (nalSize == 0 || nalSize > INT_MAX || nalSize > static_cast<uint32_t>(pPacket->iSize - p))
     {
-      CLog::LogF(LOGDEBUG, "Invalid NAL size {} at position {}, packet size {}", nalSize, p - 4,
-                 pPacket->iSize);
+      CLog::LogF(LOGDEBUG, "Invalid NAL size {} at position {}, packet size {}", nalSize,
+                 p - m_lengthSize, pPacket->iSize);
       break;
     }
 
