@@ -197,7 +197,6 @@ macro(buildFFMPEG)
     endif()
 
     set(CMAKE_ARGS -DCMAKE_MODULE_PATH=${FFMPEG_MODULE_PATH}
-                   -DFFMPEG_VER=${FFMPEG_VER}
                    -DCORE_SYSTEM_NAME=${CORE_SYSTEM_NAME}
                    -DCORE_PLATFORM_NAME=${CORE_PLATFORM_NAME_LC}
                    -DCPU=${CPU}

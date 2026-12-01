@@ -172,7 +172,6 @@ externalproject_add(ffmpeg
                     ${sourceplugin_patch}
                     CONFIGURE_COMMAND ${env_vars} <SOURCE_DIR>/configure
                       --prefix=${CMAKE_INSTALL_PREFIX}
-                      --extra-version="kodi-${FFMPEG_VER}"
                       ${ffmpeg_conf}
                     BUILD_COMMAND ${MAKE_COMMAND})
 
