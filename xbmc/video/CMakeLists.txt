@@ -30,6 +30,7 @@ set(SOURCES Bookmark.cpp
             VideoInfoScannerArt.cpp
             VideoInfoScannerExtras.cpp
             VideoInfoScannerLookups.cpp
+            VideoInfoScannerStats.cpp
             VideoInfoScannerStreams.cpp
             VideoInfoScannerWalk.cpp
             VideoInfoTag.cpp
@@ -81,6 +82,7 @@ set(HEADERS Bookmark.h
             VideoInfoScannerArt.h
             VideoInfoScannerExtras.h
             VideoInfoScannerLookups.h
+            VideoInfoScannerStats.h
             VideoInfoScannerStreams.h
             VideoInfoScannerWalk.h
             VideoInfoTag.h

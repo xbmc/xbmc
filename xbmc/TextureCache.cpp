@@ -35,6 +35,7 @@
 #include <cstring>
 #include <mutex>
 #include <optional>
+#include <utility>
 #include <vector>
 
 using namespace XFILE;
@@ -42,6 +43,9 @@ using namespace std::chrono_literals;
 
 namespace
 {
+//! A backlog of this many images queued in the background is logged once it is cached
+constexpr size_t BACKLOG_LOGGED{100};
+
 //! \brief Images to cache at once in the background
 unsigned int BackgroundJobsAtOnce()
 {
@@ -62,11 +66,38 @@ CTextureCache::CCachingQueue::CCachingQueue(CTextureCache& cache)
 {
 }
 
+void CTextureCache::CCachingQueue::Queue(CJob* job)
+{
+  {
+    std::unique_lock lock(m_backlogLock);
+    if (!IsProcessing())
+    {
+      m_backlog = 0;
+      m_backlogSince = std::chrono::steady_clock::now();
+    }
+  }
+  AddJob(job);
+}
+
 void CTextureCache::CCachingQueue::OnJobComplete(unsigned int jobID, bool success, CJob* job)
 {
   if (strcmp(job->GetType(), CTextureCacheJob::JOB_TYPE_CACHE_IMAGE) == 0)
     m_cache.OnCachingComplete(success, static_cast<CTextureCacheJob*>(job));
-  return CJobQueue::OnJobComplete(jobID, success, job);
+  CJobQueue::OnJobComplete(jobID, success, job);
+
+  // A backlog as a scan leaves is logged as it is cached, a few images as browsing finds them not
+  size_t cached{0};
+  std::chrono::steady_clock::duration took{};
+  {
+    std::unique_lock lock(m_backlogLock);
+    ++m_backlog;
+    if (IsProcessing() || m_backlog < BACKLOG_LOGGED)
+      return;
+    cached = std::exchange(m_backlog, 0);
+    took = std::chrono::steady_clock::now() - m_backlogSince;
+  }
+  CLog::Log(LOGINFO, "CTextureCache: Cached {} images queued in the background, in {:.1f} s",
+            cached, std::chrono::duration<double>(took).count());
 }
 
 void CTextureCache::Initialize()
@@ -158,7 +189,7 @@ void CTextureCache::BackgroundCacheImage(const std::string& url, const std::stri
     return;
 
   // needs (re)caching
-  m_cachingQueue.AddJob(new CTextureCacheJob(path, details, knownHash));
+  m_cachingQueue.Queue(new CTextureCacheJob(path, details, knownHash));
 }
 
 bool CTextureCache::IsCaching() const
