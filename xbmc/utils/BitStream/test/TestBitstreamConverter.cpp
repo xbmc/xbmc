@@ -156,6 +156,8 @@ const RecoveryPacketTest recoveryPackets[] = {
     {AV_CODEC_ID_H264, {0x67, 66, 0, 30}, true},
     {AV_CODEC_ID_H264, {0x65, 0x80}, true},
     {AV_CODEC_ID_H264, {0x06, 6, 1, 0x80, 0x80}, true},
+    // After a pic_timing message of 00 00 01, coded with an emulation prevention byte
+    {AV_CODEC_ID_H264, {0x06, 1, 3, 0, 0, 3, 1, 6, 1, 0x80, 0x80}, true},
     {AV_CODEC_ID_HEVC, {0x44, 1, 0x80}, false},
     {AV_CODEC_ID_HEVC, {0x42, 1, 0x80}, true},
     {AV_CODEC_ID_HEVC, {0x26, 1, 0x80}, true},
