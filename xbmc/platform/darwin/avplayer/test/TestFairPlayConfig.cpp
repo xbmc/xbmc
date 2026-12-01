@@ -108,7 +108,7 @@ TEST(TestFairPlayConfig, FromItem)
   CFileItem item;
   EXPECT_FALSE(FairPlayConfig::FromItem(item));
 
-  item.SetProperty("inputstream.adaptive.drm", Drm("com.apple.fps", MINIMAL));
+  item.SetProperty("avplayer.drm", Drm("com.apple.fps", MINIMAL));
   const std::optional<FairPlayConfig> config = FairPlayConfig::FromItem(item);
   ASSERT_TRUE(config);
   EXPECT_EQ("https://license.example.com/cert", config->certificateUrl);

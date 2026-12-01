@@ -48,8 +48,8 @@
 
 namespace
 {
-constexpr const char* PROP_MANIFEST_HEADERS = "inputstream.adaptive.manifest_headers";
-constexpr const char* PROP_STREAM_HEADERS = "inputstream.adaptive.stream_headers";
+constexpr const char* PROP_MANIFEST_HEADERS = "avplayer.manifest_headers";
+constexpr const char* PROP_STREAM_HEADERS = "avplayer.stream_headers";
 
 struct MediaOption
 {

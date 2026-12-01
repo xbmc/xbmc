@@ -23,11 +23,11 @@ else:
 A Kodi that does not know the condition answers false.
 
 ## 2. The item
-The path is the HLS playlist. The license is described in the `inputstream.adaptive.drm` property, with the same JSON layout inputstream.adaptive uses for other key systems. The key system is `com.apple.fps`; `com.apple.fairplay` is accepted too.
+The path is the HLS playlist. The license is described in the `avplayer.drm` property, with the same JSON layout inputstream.adaptive uses for other key systems. The key system is `com.apple.fps`; `com.apple.fairplay` is accepted too.
 
 ```python
 li = xbmcgui.ListItem(path=hls_playlist_url)
-li.setProperty('inputstream.adaptive.drm', json.dumps({
+li.setProperty('avplayer.drm', json.dumps({
     'com.apple.fps': {'license': {
         'server_url': license_url,
         'server_certificate_url': certificate_url,
@@ -38,7 +38,7 @@ xbmcplugin.setResolvedUrl(handle, True, li)
 
 Kodi plays an item that has such an entry itself. inputstream.adaptive does not have to be installed, and the `inputstream` property is not needed.
 
-Headers for the playlist and the segments are read from `inputstream.adaptive.manifest_headers` and `inputstream.adaptive.stream_headers`, written as `name=value&name2=value2` with URL encoded values.
+Headers for the playlist and the segments are read from `avplayer.manifest_headers` and `avplayer.stream_headers`, written as `name=value&name2=value2` with URL encoded values.
 
 All requests are made with a Safari user agent, because FairPlay streams are made for Safari and some services refuse other clients. A `User-Agent` in `req_headers` replaces it for the license request.
 

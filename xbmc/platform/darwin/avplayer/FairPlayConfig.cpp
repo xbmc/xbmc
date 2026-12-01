@@ -23,7 +23,7 @@
 
 namespace
 {
-constexpr const char* PROP_DRM = "inputstream.adaptive.drm";
+constexpr const char* PROP_DRM = "avplayer.drm";
 // EME name, which may carry a version suffix
 constexpr const char* KEY_SYSTEM_PREFIX = "com.apple.fps";
 // Name inputstream.adaptive uses
