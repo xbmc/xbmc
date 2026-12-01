@@ -127,6 +127,14 @@ public:
        */
       CGBMSurfaceBuffer& LockFrontBuffer();
 
+      /**
+       * @brief The buffer locked last, nullptr if none was locked since the surface was created.
+       */
+      gbm_bo* GetFrontBuffer() const
+      {
+        return m_buffers.empty() ? nullptr : m_buffers.back()->Get();
+      }
+
     private:
       static constexpr size_t BUFFERS_HELD{2};
 

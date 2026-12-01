@@ -50,6 +50,15 @@ public:
 
   using PropertyAdder = std::function<bool(CDRMObject* object, const char* name, uint64_t value)>;
 
+  /*!
+   * \brief Test whether the kernel accepts the pending request with the video plane properties
+   * added and the gui plane enabled on top, the way the next commit does it. Nothing is committed.
+   * \param guiBuffer The gui surface's current buffer; without one the video plane is tested alone.
+   * \param addVideoPlane Adds the video plane properties to the test request.
+   */
+  bool TestVideoPlane(gbm_bo* guiBuffer,
+                      const std::function<bool(const PropertyAdder& addProperty)>& addVideoPlane);
+
   // Probe whether any DRM device supports atomic modesetting, with no
   // connector required. Used to decide atomic-vs-legacy before falling back.
   static bool SupportsAtomicModesetting();

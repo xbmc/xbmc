@@ -199,6 +199,61 @@ void CDRMAtomic::AddOutputPlaneProperties(const PropertyAdder& addProperty,
   addProperty(plane, "CRTC_H", m_mode->vdisplay);
 }
 
+bool CDRMAtomic::TestVideoPlane(
+    gbm_bo* guiBuffer, const std::function<bool(const PropertyAdder& addProperty)>& addVideoPlane)
+{
+  std::unique_lock lock(m_reqLock);
+
+  if (!m_req || !m_video_plane || !m_gui_plane || !m_crtc || !m_connector || !m_mode)
+    return false;
+
+  std::unique_ptr<drmModeAtomicReq, decltype(&drmModeAtomicFree)> req(
+      drmModeAtomicDuplicate(m_req->Get()), drmModeAtomicFree);
+  if (!req)
+    return false;
+
+  const PropertyAdder addProperty = [&req](CDRMObject* object, const char* name, uint64_t value)
+  {
+    const uint32_t propertyId = object->GetPropertyId(name);
+    return propertyId &&
+           drmModeAtomicAddProperty(req.get(), object->GetId(), propertyId, value) >= 0;
+  };
+
+  // the modeset of the next commit matters: after an output surface rebuild the crtc can be off
+  // in the current state, and the kernel only checks the planes against the hardware on an
+  // active crtc
+  bool modeset = m_need_modeset;
+  if (m_old_crtc != nullptr && AddOldCrtcCleanup(addProperty))
+    modeset = true;
+
+  CDRMPropertyBlob modeBlob;
+  if (modeset)
+  {
+    modeBlob = CDRMPropertyBlob(m_fd, m_mode, sizeof(*m_mode));
+    if (!modeBlob.IsValid() || !AddModesetProperties(addProperty, modeBlob))
+      return false;
+  }
+
+  if (!addVideoPlane(addProperty))
+    return false;
+
+  // the gui plane may be disabled in the current state, and the kernel has to see both planes
+  const drm_fb* guiFb = guiBuffer ? DrmFbGetFromBo(guiBuffer) : nullptr;
+  if (guiFb)
+    AddOutputPlaneProperties(addProperty, m_gui_plane, guiFb->fb_id);
+  else
+    CLog::LogF(LOGDEBUG, "no gui framebuffer, testing the video plane alone");
+
+  const uint32_t flags = DRM_MODE_ATOMIC_TEST_ONLY | (modeset ? DRM_MODE_ATOMIC_ALLOW_MODESET : 0);
+  if (drmModeAtomicCommit(m_fd, req.get(), flags, nullptr) < 0)
+  {
+    CLog::LogF(LOGDEBUG, "test commit failed: {}", strerror(errno));
+    return false;
+  }
+
+  return true;
+}
+
 void CDRMAtomic::FlipPage(struct gbm_bo* bo, bool rendered, bool videoLayer, bool async)
 {
   std::unique_lock lock(m_reqLock);

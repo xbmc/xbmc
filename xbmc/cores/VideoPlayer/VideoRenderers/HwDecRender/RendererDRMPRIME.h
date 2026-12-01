@@ -11,7 +11,13 @@
 #include "cores/VideoPlayer/VideoRenderers/BaseRenderer.h"
 
 class CVideoBuffer;
+class CVideoBufferDRMPRIME;
 class CVideoLayerBridgeDRMPRIME;
+
+namespace KODI::WINDOWING::GBM
+{
+class CWinSystemGbm;
+}
 
 class CRendererDRMPRIME : public CBaseRenderer
 {
@@ -51,6 +57,9 @@ protected:
   void ManageRenderArea() override;
 
 private:
+  //! \brief Whether the kernel accepts the buffer on the video plane in the default view.
+  bool TestVideoPlane(KODI::WINDOWING::GBM::CWinSystemGbm& winSystem, CVideoBufferDRMPRIME& buffer);
+
   bool m_bConfigured = false;
   int m_iLastRenderBuffer = -1;
   CRect m_planeDestRect;
