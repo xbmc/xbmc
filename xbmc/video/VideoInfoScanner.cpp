@@ -699,8 +699,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
             const std::string& subfolder{items[i]->GetPath()};
             if (URIUtils::IsArchive(CURL(subfolder)))
               continue;
-            // An extras folder is decided by its own time, which this listing may give late
-            if (!IsVideoExtrasFolder(*items[i]))
+            // A folder is decided by its own time, read from the folder, as this listing may give an
+            // old one, but where the listing gives the folder's own (ListedTimeIsOwn())
+            if (ListedTimeIsOwn(subfolder))
             {
               if (const std::optional<int64_t> listed{ListedModifiedTime(*items[i])}; listed)
                 m_listedTimes.try_emplace(subfolder, listed);
@@ -1589,6 +1590,11 @@ CVideoInfoScanner::~CVideoInfoScanner()
     return m_listedTimes.insert_or_assign(folder, ReadModifiedTime(folder)).first->second;
   }
 
+  bool CVideoInfoScanner::ListedTimeIsOwn(const std::string& folder) const
+  {
+    return URIUtils::IsNfs(folder);
+  }
+
   bool CVideoInfoScanner::HasScannedSubfolders(const CDirectorySnapshot& snapshot,
                                                const std::vector<std::string>& excludes)
   {
@@ -1631,6 +1637,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
       if ((tvShow || !IsVideoExtrasFolderName(entry.name)) &&
           CUtil::ExcludeFileOrFolder(subfolder, excludes, &m_regexpCache))
         continue;
+      // Kept for FolderTime(), which wants a time read before the subfolder's own listing, as this
+      // one, its parent's, is
+      if (entry.mtime && ListedTimeIsOwn(subfolder))
+        m_listedTimes.try_emplace(subfolder, entry.mtime);
       subfolders.emplace_back(std::move(subfolder));
     }
     return subfolders;
