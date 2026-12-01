@@ -23,8 +23,12 @@
 #include "utils/log.h"
 
 #if defined(HAVE_GBM)
+#include "utils/DRMHelpers.h"
 #include "windowing/gbm/WinSystemGbm.h"
+#include "windowing/gbm/drm/DRMAtomic.h"
 #endif
+
+#include <string_view>
 
 extern "C"
 {
@@ -84,6 +88,41 @@ bool SupportsDRM()
 
   return false;
 }
+
+#if defined(HAVE_GBM)
+// asks the V4L2 request decoder for the AFBC layouts a video plane shows
+void SetV4L2RequestDrmFormats(AVDictionary** options)
+{
+  constexpr int PRIME_RENDER_DIRECT = 0;
+  if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+          CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER) != PRIME_RENDER_DIRECT)
+    return;
+
+  auto* winSystem =
+      dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbm*>(CServiceBroker::GetWinSystem());
+  if (!winSystem)
+    return;
+
+  auto drm = std::dynamic_pointer_cast<KODI::WINDOWING::GBM::CDRMAtomic>(winSystem->GetDrm());
+  if (!drm)
+    return;
+
+  std::vector<std::string> formats;
+  for (const auto& [format, modifier] : drm->GetVideoFormats())
+  {
+    // DRM_FORMAT_MOD_ARM_AFBC() keeps the AFBC mode bits only
+    if (modifier == DRM_FORMAT_MOD_ARM_AFBC(modifier))
+      formats.emplace_back(
+          StringUtils::Format("{}:{:#x}", DRMHELPERS::FourCCToString(format), modifier));
+  }
+  if (formats.empty())
+    return;
+
+  const std::string drmFormats = StringUtils::Join(formats, "+");
+  CLog::Log(LOGDEBUG, "CDVDVideoCodecDRMPRIME::{} - preferring {}", __FUNCTION__, drmFormats);
+  av_dict_set(options, "drm_formats", drmFormats.c_str(), 0);
+}
+#endif
 
 } // namespace
 
@@ -338,12 +377,21 @@ bool CDVDVideoCodecDRMPRIME::Open(CDVDStreamInfo& hints, CDVDCodecOptions& optio
         device = "/dev/dri/renderD128";
     }
 
+    AVDictionary* deviceOptions = nullptr;
+#if defined(HAVE_GBM)
+    // only an FFmpeg with the V4L2 request API knows the device type
+    if (type && std::string_view(type) == "v4l2request")
+      SetV4L2RequestDrmFormats(&deviceOptions);
+#endif
+
     CLog::Log(LOGDEBUG,
               "CDVDVideoCodecDRMPRIME::{} - creating {} hwdevice context using device: {}",
               __FUNCTION__, type ? type : "unknown", device ? device : "(null)");
 
-    if (av_hwdevice_ctx_create(&m_pCodecContext->hw_device_ctx, pConfig->device_type,
-                               device, nullptr, 0) < 0)
+    const int ret = av_hwdevice_ctx_create(&m_pCodecContext->hw_device_ctx, pConfig->device_type,
+                                           device, deviceOptions, 0);
+    av_dict_free(&deviceOptions);
+    if (ret < 0)
     {
       CLog::Log(
           LOGERROR,
