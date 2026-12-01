@@ -31,6 +31,7 @@ set(SOURCES TestActorProtocol.cpp
             TestHttpParser.cpp
             TestHttpRangeUtils.cpp
             TestHttpResponse.cpp
+            TestItuT35.cpp
             TestJobManager.cpp
             TestJobQueue.cpp
             TestJSONVariantParser.cpp

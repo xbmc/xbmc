@@ -39,6 +39,7 @@ set(SOURCES ActorProtocol.cpp
             HttpRangeUtils.cpp
             HttpResponse.cpp
             InfoLoader.cpp
+            ItuT35.cpp
             JSONVariantParser.cpp
             JSONVariantWriter.cpp
             LabelFormatter.cpp
@@ -144,6 +145,7 @@ set(HEADERS ActorProtocol.h
             ISortable.h
             IXmlDeserializable.h
             ItemProperties.h
+            ItuT35.h
             JSONVariantParser.h
             JSONVariantWriter.h
             LabelFormatter.h
