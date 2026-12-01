@@ -46,10 +46,10 @@ typedef struct SScanSettings
 
 /*!
  \brief What a scan stores in the path table for a folder it has visited, so that the next scan can
- tell from the folder's parent listing alone whether anything in it has changed.
+ tell whether anything in it has changed.
 
  Stored as 2|cfg|mtime|digest|flags. cfg stands for the settings the folder was scanned with, mtime
- is the folder's modified time as its parent listed it (? where unknown), digest is that of the
+ is the folder's modified time, read before its listing (? where unknown), digest is that of the
  folder's own listing, followed, for a movie or music video folder, by that of each folder-stack part
  it holds (eg. Film CD1), and the flags are S (it has subfolders a scan visits) and N (it holds a
  .nomedia file).

@@ -534,15 +534,11 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                  }};
           for (const DirectoryEntry& entry : snapshot->Entries())
           {
-            if (!entry.isFolder)
+            if (!entry.isFolder || !stackMember(entry.label))
               continue;
             std::string folder{entry.path};
             URIUtils::AddSlashAtEnd(folder);
-            // A folder is decided by its time as this listing gave it, but an extras folder by its
-            // own, which this listing may give late
-            if (entry.mtime && !IsVideoExtrasFolderName(entry.name))
-              m_listedTimes.try_emplace(folder, entry.mtime);
-            if (const auto member{stackMember(entry.label) ? Snapshot(folder) : nullptr}; member)
+            if (const auto member{Snapshot(folder)}; member)
               newRecord->digest += member->Digest();
           }
           unchanged = record && record->UnchangedListing(cfg, newRecord->digest);
@@ -551,7 +547,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
           archiveLeftOut = !snapshot->GetItems(
               items, CServiceBroker::GetFileExtensionProvider().GetVideoExtensions(), !unchanged);
 
-          // mark subfolders whose record shows them unchanged since their parent listed them;
+          // mark subfolders whose record shows them unchanged;
           // the disc structure probes in Stack() and the recursion loop (which also drops them
           // from m_pathsToScan) skip marked items. A folder that has folders of its own to scan
           // is never marked, so is still visited. A marked folder-stack member stays a folder in
@@ -1023,9 +1019,22 @@ CVideoInfoScanner::~CVideoInfoScanner()
     // listing
     FolderTime(folder);
     auto snapshot{CDirectorySnapshot::Take(folder, m_showHidden)};
-    // Its listing is now in the directory cache, where a video's subtitles are looked for
     if (snapshot)
+    {
+      // Its listing is now in the directory cache, where a video's subtitles are looked for
       m_listedFolders.insert(folder);
+      // Kept for FolderTime(), which wants a subfolder's time read before the subfolder's own
+      // listing, as this one, its parent's, is
+      for (const DirectoryEntry& entry : snapshot->Entries())
+      {
+        if (!entry.isFolder || !entry.mtime)
+          continue;
+        std::string subfolder{entry.path};
+        URIUtils::AddSlashAtEnd(subfolder);
+        if (ListedTimeIsOwn(subfolder))
+          m_listedTimes.try_emplace(subfolder, entry.mtime);
+      }
+    }
     return m_snapshots.try_emplace(folder, std::move(snapshot)).first->second;
   }
 
@@ -1038,6 +1047,11 @@ CVideoInfoScanner::~CVideoInfoScanner()
     if (URIUtils::IsPlugin(folder))
       return std::nullopt;
     return m_listedTimes.insert_or_assign(folder, ReadModifiedTime(folder)).first->second;
+  }
+
+  bool CVideoInfoScanner::ListedTimeIsOwn(const std::string& folder) const
+  {
+    return URIUtils::IsNfs(folder);
   }
 
   std::optional<int64_t> CVideoInfoScanner::ReadModifiedTime(const std::string& path)
