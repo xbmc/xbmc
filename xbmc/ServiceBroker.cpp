@@ -16,6 +16,7 @@
 #include "utils/log.h"
 #include "windowing/WinSystem.h"
 
+#include <mutex>
 #include <stdexcept>
 #include <utility>
 
@@ -351,15 +352,21 @@ void CServiceBroker::UnregisterAE()
 // application
 std::shared_ptr<CAppInboundProtocol> CServiceBroker::GetAppPort()
 {
+  std::unique_lock lock(g_serviceBroker.m_appPortMutex);
   return g_serviceBroker.m_pAppPort;
 }
 void CServiceBroker::RegisterAppPort(std::shared_ptr<CAppInboundProtocol> port)
 {
+  std::unique_lock lock(g_serviceBroker.m_appPortMutex);
   g_serviceBroker.m_pAppPort = std::move(port);
 }
 void CServiceBroker::UnregisterAppPort()
 {
-  g_serviceBroker.m_pAppPort.reset();
+  std::shared_ptr<CAppInboundProtocol> port;
+  {
+    std::unique_lock lock(g_serviceBroker.m_appPortMutex);
+    port.swap(g_serviceBroker.m_pAppPort);
+  }
 }
 
 void CServiceBroker::RegisterDecoderFilterManager(CDecoderFilterManager* manager)

@@ -19,37 +19,30 @@ using namespace winrt::Windows::UI::Core;
 
 void CWinIdleTimer::StartZero()
 {
-  static DisplayRequest displayRequest = nullptr;
   const auto& components = CServiceBroker::GetAppComponents();
   const auto appPower = components.GetComponent<CApplicationPowerHandling>();
   if (!appPower->IsDPMSActive())
   {
-    if (!displayRequest)
-    {
-      try
-      {
-        // this may throw an exception
-        displayRequest = DisplayRequest();
-      }
-      catch (const winrt::hresult_error&) 
-      {
-        return;
-      }
-    }
+    // DisplayRequest can only be used on the view's thread, Kodi runs on one of its own
+    auto workItem = DispatchedHandler(
+        []
+        {
+          static DisplayRequest displayRequest = nullptr;
+          try
+          {
+            if (!displayRequest)
+              displayRequest = DisplayRequest();
 
-    auto workItem = DispatchedHandler([&]()
-    {
-      try
-      {
-        // this couple of calls activate and deactivate a display-required
-        // request in other words they reset display idle timer
-        displayRequest.RequestActive();
-        displayRequest.RequestRelease();
-      }
-      catch (const winrt::hresult_error&) { }
-    });
-    CoreWindow window = CoreApplication::MainView().CoreWindow();
-    window.Dispatcher().RunAsync(CoreDispatcherPriority::High, workItem);
+            // this couple of calls activate and deactivate a display-required
+            // request in other words they reset display idle timer
+            displayRequest.RequestActive();
+            displayRequest.RequestRelease();
+          }
+          catch (const winrt::hresult_error&)
+          {
+          }
+        });
+    CoreApplication::MainView().Dispatcher().RunAsync(CoreDispatcherPriority::High, workItem);
   }
   CStopWatch::StartZero();
 }
