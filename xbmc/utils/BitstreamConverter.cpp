@@ -10,6 +10,7 @@
 
 #include "HevcSei.h"
 #include "NalUnits.h"
+#include "SeiMessages.h"
 #include "utils/BitReader.h"
 #include "utils/log.h"
 
@@ -128,38 +129,16 @@ static FFmpegExtraData hevc_parameter_sets(const uint8_t* data, int size)
 
 static bool has_sei_recovery_point(const uint8_t* p, const uint8_t* end, int headerSize = 1)
 {
-  if (end - p <= headerSize)
-    return false;
-  p += headerSize;
-  while (p < end)
+  using namespace KODI::UTILS::BITSTREAM;
+
+  // Payload sizes count the bytes of the RBSP, without the emulation prevention bytes
+  std::vector<uint8_t> rbsp;
+  RemoveEmulationPrevention({p, static_cast<size_t>(end - p)}, headerSize, rbsp);
+  for (const SeiMessage& message : ReadSeiMessages(rbsp, headerSize))
   {
-    size_t pt = 0;
-    uint8_t byte;
-    do
-    {
-      if (p == end)
-        return false;
-      byte = *p++;
-      pt += byte;
-    } while (byte == 0xFF);
-
-    size_t ps = 0;
-    do
-    {
-      if (p == end)
-        return false;
-      byte = *p++;
-      ps += byte;
-    } while (byte == 0xFF);
-
-    if (ps > static_cast<size_t>(end - p))
-      return false;
-
-    if (pt == SEI_RECOVERY_POINT)
-      return ps != 0;
-    p += ps;
+    if (message.payloadType == SEI_RECOVERY_POINT)
+      return message.payloadSize != 0;
   }
-
   return false;
 }
 

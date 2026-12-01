@@ -61,6 +61,7 @@ set(SOURCES ActorProtocol.cpp
             SaveFileStateJob.cpp
             ScraperUrl.cpp
             Screenshot.cpp
+            SeiMessages.cpp
             SortUtils.cpp
             Speed.cpp
             StreamDetails.cpp
@@ -176,6 +177,7 @@ set(HEADERS ActorProtocol.h
             ScopeGuard.h
             ScraperUrl.h
             Screenshot.h
+            SeiMessages.h
             Set.h
             SortUtils.h
             Speed.h
