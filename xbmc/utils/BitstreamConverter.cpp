@@ -15,7 +15,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <limits>
-#include <memory>
 #include <tuple>
 #include <vector>
 
@@ -270,8 +269,9 @@ void CBitstreamConverter::Close()
 {
   av_bsf_free(&m_bitstreamFilter);
 
-  if (m_convertBuffer)
-    av_free(m_convertBuffer), m_convertBuffer = NULL;
+  av_packet_free(&m_convertPacket);
+  m_rewrittenPacket = {};
+  m_convertBuffer = nullptr;
   m_convertSize = 0;
 
   m_extraData = {};
@@ -281,11 +281,10 @@ void CBitstreamConverter::Close()
 
 bool CBitstreamConverter::Convert(uint8_t* pData, int iSize)
 {
-  if (m_convertBuffer)
-  {
-    av_free(m_convertBuffer);
-    m_convertBuffer = NULL;
-  }
+  // The previous packet's buffer is given up
+  if (m_convertPacket)
+    av_packet_unref(m_convertPacket);
+  m_convertBuffer = nullptr;
   m_convertSize = 0;
 
   return pData && iSize > 0 && m_convert_bitstream && BitstreamConvert(pData, iSize);
@@ -431,19 +430,19 @@ bool CBitstreamConverter::HasRecoveryPoint(const uint8_t* data, int size)
 
 bool CBitstreamConverter::BitstreamConvert(const uint8_t* pData, int iSize)
 {
-  const auto freePacket = [](AVPacket* packetToFree) { av_packet_free(&packetToFree); };
-  std::unique_ptr<AVPacket, decltype(freePacket)> packet{av_packet_alloc(), freePacket};
-  if (!packet)
+  // The filter's output packet is kept, to be handed out when it isn't rewritten
+  if (!m_convertPacket && !(m_convertPacket = av_packet_alloc()))
     return false;
+  AVPacket* const packet{m_convertPacket};
 
-  int result{av_new_packet(packet.get(), iSize)};
+  int result{av_new_packet(packet, iSize)};
   if (result >= 0)
   {
     std::copy_n(pData, iSize, packet->data);
-    result = av_bsf_send_packet(m_bitstreamFilter, packet.get());
+    result = av_bsf_send_packet(m_bitstreamFilter, packet);
   }
   if (result >= 0)
-    result = av_bsf_receive_packet(m_bitstreamFilter, packet.get());
+    result = av_bsf_receive_packet(m_bitstreamFilter, packet);
 
   if (result < 0)
   {
@@ -462,6 +461,18 @@ bool CBitstreamConverter::BitstreamConvert(const uint8_t* pData, int iSize)
 
 bool CBitstreamConverter::ProcessAnnexB(uint8_t* data, int size)
 {
+  if (size <= 0)
+    return false;
+
+  // Without Dolby Vision or HDR10+ changes, the filter's output is handed out as it is
+  const bool rewrite{m_removeDovi || m_removeHdr10Plus || m_convert_dovi || m_setDoviZeroLevel5};
+  if (!rewrite)
+  {
+    m_convertBuffer = data;
+    m_convertSize = size;
+    return true;
+  }
+
   const uint8_t* const bufferEnd{data + size};
   const uint8_t* nalStart{avc_find_startcode(data, bufferEnd)};
 
@@ -470,8 +481,9 @@ bool CBitstreamConverter::ProcessAnnexB(uint8_t* data, int size)
 #endif
 
   std::vector<uint8_t> finalPrefixSeiNalu;
-  std::vector<uint8_t> output;
-  const bool rewrite{m_removeDovi || m_removeHdr10Plus || m_convert_dovi || m_setDoviZeroLevel5};
+  // Reused from packet to packet, so it is allocated once it is large enough
+  std::vector<uint8_t>& output{m_rewrittenPacket};
+  output.clear();
   while (nalStart < bufferEnd)
   {
     while (nalStart < bufferEnd && !*nalStart)
@@ -534,7 +546,7 @@ bool CBitstreamConverter::ProcessAnnexB(uint8_t* data, int size)
       }
     }
 
-    if (rewrite && writeBuffer)
+    if (writeBuffer)
     {
       const size_t startCodeSize{output.empty() || unitType == HEVC_NAL_UNSPEC62 ? 4U : 3U};
       if (output.size() > static_cast<size_t>(std::numeric_limits<int>::max()) - startCodeSize ||
@@ -568,16 +580,11 @@ bool CBitstreamConverter::ProcessAnnexB(uint8_t* data, int size)
     nalStart = nalEnd;
   }
 
-  const uint8_t* outputData{rewrite ? output.data() : data};
-  const size_t outputSize{rewrite ? output.size() : static_cast<size_t>(size)};
-  if (outputSize == 0)
+  if (output.empty())
     return false;
 
-  m_convertBuffer = static_cast<uint8_t*>(av_memdup(outputData, outputSize));
-  if (!m_convertBuffer)
-    return false;
-
-  m_convertSize = static_cast<int>(outputSize);
+  m_convertBuffer = output.data();
+  m_convertSize = static_cast<int>(output.size());
   return true;
 }
 
