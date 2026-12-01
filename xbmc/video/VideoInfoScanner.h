@@ -332,9 +332,15 @@ class ISetInfoTagLoader;
                                   bool fetchEpisodes,
                                   CGUIDialogProgress* pDlgProgress,
                                   ShowLookup* lookup = nullptr);
-    //! \brief How many threads a scan looks videos up on: enough to keep a scraper busy while up to
-    //! CScanProbe::ProbesAtOnce() of them probe, and others read
-    static size_t LookUpThreads() { return 8; }
+    /*!
+     \brief How many threads a scan looks videos up on: enough to keep a scraper busy while up to
+     CScanProbe::ProbesAtOnce() of them probe, and others read. <videoscanner><lookupthreads> in
+     advancedsettings.xml, else 8.
+     */
+    static size_t LookUpThreads();
+    //! \brief How many shows of a source are looked up ahead of their episodes:
+    //! <videoscanner><showsahead> in advancedsettings.xml, else 8
+    static size_t ShowsLookedUpAhead();
 
     //! \brief What looking a video up found on a thread of its own, for the scan thread to add
     struct VideoLookup

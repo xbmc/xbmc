@@ -344,6 +344,8 @@ public:
   }
 
   using CVideoInfoScanner::CanLookUpMovieAlongside;
+  using CVideoInfoScanner::LookUpThreads;
+  using CVideoInfoScanner::ShowsLookedUpAhead;
 
   //! Has the library's files without streams read in the background, as Process() does once the
   //! scan is done
@@ -3645,6 +3647,24 @@ TEST_F(TestVideoInfoScanner, AFolderScannedOnItsOwnWaitsForEveryBatchBeforeIt)
                                       "D Film (2004).mkv", "E Film (2005).mkv", "Video.mkv",
                                       "G Film (2007).mkv"}),
             added);
+}
+
+// advancedsettings.xml's <videoscanner> sets the threads a scan looks videos up on and the shows it
+// looks up ahead, else eight of each
+TEST_F(TestVideoInfoScanner, TheLookUpThreadsAndShowsAheadAreTheSettings)
+{
+  const auto advanced{CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()};
+  const int threads{advanced->m_videoScannerLookUpThreads};
+  const int ahead{advanced->m_videoScannerShowsAhead};
+  EXPECT_EQ(8u, TestScanner::LookUpThreads());
+  EXPECT_EQ(8u, TestScanner::ShowsLookedUpAhead());
+
+  advanced->m_videoScannerLookUpThreads = 3;
+  advanced->m_videoScannerShowsAhead = 0;
+  EXPECT_EQ(3u, TestScanner::LookUpThreads());
+  EXPECT_EQ(0u, TestScanner::ShowsLookedUpAhead());
+  advanced->m_videoScannerLookUpThreads = threads;
+  advanced->m_videoScannerShowsAhead = ahead;
 }
 
 // However many folders are looked up together, the library is written in the same order, so is the
