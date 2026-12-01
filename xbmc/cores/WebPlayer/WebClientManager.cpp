@@ -522,6 +522,8 @@ void CWebClientManager::OnAddonEvent(const ADDON::AddonEvent& event)
     return;
   for (const auto& list : lists)
     m_filterLists->Want(list);
+  if (m_state == State::ABSENT)
+    SpawnIfPreloaded();
 }
 
 std::set<std::string> CWebClientManager::WantFilterLists(const std::string& profile)
