@@ -170,6 +170,7 @@ public:
    */
   std::set<std::string> WantFilterLists(const std::string& profile);
   CWebFilterLists::ListState FilterListState(const std::string& name) const;
+  CWebFilterLists::Progress FilterListProgress(const std::string& name) const;
 
   /*!
    * \brief Set whenever a filter list's state changes
@@ -227,6 +228,10 @@ public:
   void OnViewExit(const std::string& profile) override;
   void OnViewMediaState(const std::string& profile, bool video, bool audio, bool paused) override;
   void OnFilterListPrepared(const std::string& name, bool prepared) override;
+  void OnFilterListProgress(const std::string& name,
+                            WebFilterListStage stage,
+                            uint32_t done,
+                            uint32_t total) override;
   void OnTextInputEnabled(const TextInputState& state) override;
   void OnTextInputUpdated(const TextInputState& state) override;
   void OnTextInputDisabled() override;
