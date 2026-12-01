@@ -154,16 +154,6 @@ struct PlayerControllerState
     CLog::Log(LOGDEBUG, "INPUT - GAMECONTROLLER: microGamepad changehandler added");
     [self microValueChangeHandler:controller];
   }
-  if (@available(iOS 13.0, tvOS 13.0, macOS 10.15, *))
-  {
-    // Do Nothing - Cant negate @available
-  }
-  else
-  {
-    // pausevaluechangehandler only required for <= *os12/macos10.14
-    CLog::Log(LOGDEBUG, "INPUT - GAMECONTROLLER: pauseValueChangeHandler added");
-    [self pauseValueChangeHandler:controller];
-  }
 }
 
 #pragma mark - Controller disconnection
@@ -234,17 +224,14 @@ struct PlayerControllerState
                 withInputInfo:InputValueInfo{GCCONTROLLER_TYPE::MICRO}
               withplayerIndex:static_cast<int>(controllerInBlock.playerIndex)];
         }
-        if (@available(iOS 13.0, tvOS 13.0, macOS 10.15, *))
+        // buttonMenu
+        if (gamepad.buttonMenu == element)
         {
-          // buttonMenu
-          if (gamepad.buttonMenu == element)
-          {
-            [self setButtonState:static_cast<GCControllerButtonInput*>(element)
-                       withEvent:&newEvent
-                     withMessage:@"Menu Button"
-                   withInputInfo:InputValueInfo{GCCONTROLLER_TYPE::MICRO,
-                                                GCCONTROLLER_MICRO_GAMEPAD_BUTTON::MENU}];
-          }
+          [self setButtonState:static_cast<GCControllerButtonInput*>(element)
+                     withEvent:&newEvent
+                   withMessage:@"Menu Button"
+                 withInputInfo:InputValueInfo{GCCONTROLLER_TYPE::MICRO,
+                                              GCCONTROLLER_MICRO_GAMEPAD_BUTTON::MENU}];
         }
 
         [cbmanager SetDigitalEvent:newEvent];
@@ -371,52 +358,45 @@ struct PlayerControllerState
                              withAxis:GCCONTROLLER_EXTENDED_GAMEPAD_AXIS::RIGHT
                       withplayerIndex:playerIndex];
     }
-    if (@available(iOS 12.1, tvOS 12.1, macOS 10.14.1, *))
+    // Left Thumbstick Button
+    if (gamepad.leftThumbstickButton == element)
     {
-      // Left Thumbstick Button
-      if (gamepad.leftThumbstickButton == element)
-      {
-        message =
-            [self setButtonState:gamepad.leftThumbstickButton
-                       withEvent:&newEvent
-                     withMessage:@"Left Thumbstick Button"
-                   withInputInfo:InputValueInfo{
-                                     GCCONTROLLER_TYPE::EXTENDED,
-                                     GCCONTROLLER_EXTENDED_GAMEPAD_BUTTON::LEFTTHUMBSTICKBUTTON}];
-      }
-      // Right Thumbstick Button
-      if (gamepad.rightThumbstickButton == element)
-      {
-        message =
-            [self setButtonState:gamepad.rightThumbstickButton
-                       withEvent:&newEvent
-                     withMessage:@"Right Thumbstick Button"
-                   withInputInfo:InputValueInfo{
-                                     GCCONTROLLER_TYPE::EXTENDED,
-                                     GCCONTROLLER_EXTENDED_GAMEPAD_BUTTON::RIGHTTHUMBSTICKBUTTON}];
-      }
+      message =
+          [self setButtonState:gamepad.leftThumbstickButton
+                     withEvent:&newEvent
+                   withMessage:@"Left Thumbstick Button"
+                 withInputInfo:InputValueInfo{
+                                   GCCONTROLLER_TYPE::EXTENDED,
+                                   GCCONTROLLER_EXTENDED_GAMEPAD_BUTTON::LEFTTHUMBSTICKBUTTON}];
     }
-    if (@available(iOS 13.0, tvOS 13.0, macOS 10.15, *))
+    // Right Thumbstick Button
+    if (gamepad.rightThumbstickButton == element)
     {
-      // buttonMenu
-      if (gamepad.buttonMenu == element)
-      {
-        message = [self setButtonState:static_cast<GCControllerButtonInput*>(element)
-                             withEvent:&newEvent
-                           withMessage:@"Menu Button"
-                         withInputInfo:InputValueInfo{GCCONTROLLER_TYPE::EXTENDED,
-                                                      GCCONTROLLER_EXTENDED_GAMEPAD_BUTTON::MENU}];
-      }
-      // buttonOptions
-      else if (gamepad.buttonOptions == element)
-      {
-        message =
-            [self setButtonState:static_cast<GCControllerButtonInput*>(element)
-                       withEvent:&newEvent
-                     withMessage:@"Option Button"
-                   withInputInfo:InputValueInfo{GCCONTROLLER_TYPE::EXTENDED,
-                                                GCCONTROLLER_EXTENDED_GAMEPAD_BUTTON::OPTION}];
-      }
+      message =
+          [self setButtonState:gamepad.rightThumbstickButton
+                     withEvent:&newEvent
+                   withMessage:@"Right Thumbstick Button"
+                 withInputInfo:InputValueInfo{
+                                   GCCONTROLLER_TYPE::EXTENDED,
+                                   GCCONTROLLER_EXTENDED_GAMEPAD_BUTTON::RIGHTTHUMBSTICKBUTTON}];
+    }
+    // buttonMenu
+    if (gamepad.buttonMenu == element)
+    {
+      message = [self setButtonState:static_cast<GCControllerButtonInput*>(element)
+                           withEvent:&newEvent
+                         withMessage:@"Menu Button"
+                       withInputInfo:InputValueInfo{GCCONTROLLER_TYPE::EXTENDED,
+                                                    GCCONTROLLER_EXTENDED_GAMEPAD_BUTTON::MENU}];
+    }
+    // buttonOptions
+    else if (gamepad.buttonOptions == element)
+    {
+      message = [self setButtonState:static_cast<GCControllerButtonInput*>(element)
+                           withEvent:&newEvent
+                         withMessage:@"Option Button"
+                       withInputInfo:InputValueInfo{GCCONTROLLER_TYPE::EXTENDED,
+                                                    GCCONTROLLER_EXTENDED_GAMEPAD_BUTTON::OPTION}];
     }
     if (@available(iOS 14.0, tvOS 14.0, macOS 11.0, *))
     {
@@ -435,32 +415,6 @@ struct PlayerControllerState
     //! @todo Debug Purposes only - excessive log spam
     // utilise spdlog for input compononent logging
     // [cbmanager displayMessage:message controllerID:static_cast<int>(controller.playerIndex)];
-  };
-}
-
-- (void)pauseValueChangeHandler:(GCController*)controller
-{
-  controller.controllerPausedHandler = ^(GCController* controller) {
-    // check if we're currently paused or not
-    // then bring up or remove the paused view controller
-
-    kodi::addon::PeripheralEvent newEvent;
-    newEvent.SetPeripheralIndex(static_cast<unsigned int>(controller.playerIndex));
-    newEvent.SetType(PERIPHERAL_EVENT_TYPE_DRIVER_BUTTON);
-
-    if (controller.extendedGamepad)
-      newEvent.SetDriverIndex(
-          static_cast<unsigned int>(GCCONTROLLER_EXTENDED_GAMEPAD_BUTTON::MENU));
-    else if (controller.microGamepad)
-      newEvent.SetDriverIndex(static_cast<unsigned int>(GCCONTROLLER_MICRO_GAMEPAD_BUTTON::MENU));
-
-    // Button Down event
-    newEvent.SetButtonState(JOYSTICK_STATE_BUTTON_PRESSED);
-    [cbmanager SetDigitalEvent:newEvent];
-
-    // Button Up Event
-    newEvent.SetButtonState(JOYSTICK_STATE_BUTTON_UNPRESSED);
-    [cbmanager SetDigitalEvent:newEvent];
   };
 }
 
@@ -572,16 +526,12 @@ struct PlayerControllerState
 
     // Check if optional buttons exist on mapped controller
     // button object is nil if button doesn't exist
-    if (@available(iOS 12.1, tvOS 12.1, macOS 10.14.1, *))
-    {
-      if (controller.extendedGamepad.leftThumbstickButton)
-        ++optionalButtonCount;
-      if (controller.extendedGamepad.rightThumbstickButton)
-        ++optionalButtonCount;
-    }
-    if (@available(iOS 13.0, tvOS 13.0, macOS 10.15, *))
-      if (controller.extendedGamepad.buttonOptions != nil)
-        ++optionalButtonCount;
+    if (controller.extendedGamepad.leftThumbstickButton)
+      ++optionalButtonCount;
+    if (controller.extendedGamepad.rightThumbstickButton)
+      ++optionalButtonCount;
+    if (controller.extendedGamepad.buttonOptions != nil)
+      ++optionalButtonCount;
   }
   return optionalButtonCount;
 }

@@ -124,7 +124,5 @@ void CDarwinEmbedKeyboard::invalidateCallback()
 
 bool CDarwinEmbedKeyboard::hasExternalKeyboard()
 {
-  if (@available(iOS 14.0, tvOS 14.0, *))
-    return GCKeyboard.coalescedKeyboard != nil;
-  return false;
+  return GCKeyboard.coalescedKeyboard != nil;
 }
