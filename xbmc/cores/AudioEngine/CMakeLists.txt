@@ -144,6 +144,8 @@ if(CORE_SYSTEM_NAME STREQUAL darwin_embedded)
   list(APPEND HEADERS Sinks/darwin/CoreAudioHelpers.h)
   list(APPEND SOURCES Sinks/AESinkDarwinEmbedded.mm)
   list(APPEND HEADERS Sinks/AESinkDarwinEmbedded.h)
+  list(APPEND SOURCES Sinks/darwin/EAC3Dec3Box.cpp)
+  list(APPEND HEADERS Sinks/darwin/EAC3Dec3Box.h)
 endif()
 
 if(CORE_SYSTEM_NAME STREQUAL android)

@@ -11,6 +11,7 @@
 #include "ServiceBroker.h"
 #include "cores/AudioEngine/AESinkFactory.h"
 #include "cores/AudioEngine/Sinks/darwin/CoreAudioHelpers.h"
+#include "cores/AudioEngine/Sinks/darwin/EAC3Dec3Box.h"
 #include "cores/AudioEngine/Utils/AERingBuffer.h"
 #include "cores/AudioEngine/Utils/AEUtil.h"
 #include "threads/Condition.h"
@@ -21,11 +22,14 @@
 
 #include "platform/darwin/DarwinUtils.h"
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <mutex>
 #include <sstream>
+#include <vector>
 
-#import <AVFoundation/AVAudioSession.h>
+#import <AVFoundation/AVFoundation.h>
 #include <AudioToolbox/AudioToolbox.h>
 #include <unistd.h>
 
@@ -602,6 +606,258 @@ OSStatus CAAudioUnitSink::renderCallback(void* inRefCon,
   return noErr;
 }
 
+#pragma mark - CAAudioRendererSink
+// tvOS has no bitstream output. Compressed AC-3 and E-AC-3 packets are handed
+// to the system renderer instead, which decodes them for the current route.
+class CAAudioRendererSink
+{
+public:
+  ~CAAudioRendererSink() { close(); }
+
+  bool open(const AEAudioFormat& format);
+  void close();
+  unsigned int write(const uint8_t* data, unsigned int size);
+  void pause(unsigned int millis);
+  double delay();
+  void drain();
+  void flush();
+
+  static constexpr double MAX_QUEUED_SECONDS = 0.5;
+
+private:
+  bool createFormatDescription(const uint8_t* data, unsigned int size);
+  void skipUnderrun();
+  void advance(CMTime duration);
+  double queued();
+
+  AVSampleBufferAudioRenderer* m_renderer = nil;
+  AVSampleBufferRenderSynchronizer* m_synchronizer = nil;
+  // set on a route change that dropped the queue, read on the next write
+  std::shared_ptr<std::atomic<bool>> m_flushedAutomatically;
+  id m_flushObserver = nil;
+  AudioStreamBasicDescription m_description = {};
+  CMAudioFormatDescriptionRef m_formatDescription = nullptr;
+  CMTime m_packetDuration = kCMTimeZero;
+  CMTime m_written = kCMTimeZero;
+  bool m_started = false;
+};
+
+bool CAAudioRendererSink::open(const AEAudioFormat& format)
+{
+  const CAEStreamInfo& info = format.m_streamInfo;
+
+  m_description = {};
+  m_description.mFormatID =
+      info.m_type == CAEStreamInfo::STREAM_TYPE_EAC3 ? kAudioFormatEnhancedAC3 : kAudioFormatAC3;
+  m_description.mSampleRate = info.m_sampleRate;
+  m_description.mChannelsPerFrame = info.m_channels;
+  m_description.mFramesPerPacket =
+      static_cast<UInt32>(std::lround(info.GetDuration() * info.m_sampleRate / 1000.0));
+  // a packet is one syncframe, which can hold fewer than the six blocks GetDuration assumes
+  if (info.m_type == CAEStreamInfo::STREAM_TYPE_EAC3 && info.m_repeat > 1)
+    m_description.mFramesPerPacket /= info.m_repeat;
+
+  m_packetDuration = CMTimeMake(m_description.mFramesPerPacket, info.m_sampleRate);
+  m_written = kCMTimeZero;
+  m_started = false;
+
+  m_renderer = [AVSampleBufferAudioRenderer new];
+  m_synchronizer = [AVSampleBufferRenderSynchronizer new];
+  [m_synchronizer addRenderer:m_renderer];
+
+  auto flushed = std::make_shared<std::atomic<bool>>(false);
+  m_flushedAutomatically = flushed;
+  m_flushObserver = [[NSNotificationCenter defaultCenter]
+      addObserverForName:AVSampleBufferAudioRendererWasFlushedAutomaticallyNotification
+                  object:m_renderer
+                   queue:nil
+              usingBlock:^(NSNotification*) {
+                flushed->store(true);
+              }];
+
+  return true;
+}
+
+// Needs a packet, as the dec3 box is built from one
+bool CAAudioRendererSink::createFormatDescription(const uint8_t* data, unsigned int size)
+{
+  std::vector<uint8_t> cookie;
+  if (m_description.mFormatID == kAudioFormatEnhancedAC3)
+  {
+    cookie = BuildEAC3Dec3Box(data, size, static_cast<int>(m_description.mSampleRate));
+    if (cookie.empty())
+    {
+      CLog::LogF(LOGERROR, "error building the dec3 box");
+      return false;
+    }
+  }
+
+  OSStatus status = CMAudioFormatDescriptionCreate(
+      kCFAllocatorDefault, &m_description, 0, nullptr, cookie.size(),
+      cookie.empty() ? nullptr : cookie.data(), nullptr, &m_formatDescription);
+  if (status != noErr)
+  {
+    CLog::LogF(LOGERROR, "error creating the format description (error: {})",
+               static_cast<int>(status));
+    return false;
+  }
+
+  std::string formatString;
+  CLog::LogF(LOGINFO, "raw audio format: {}, dec3 box of {} bytes",
+             StreamDescriptionToString(m_description, formatString), cookie.size());
+  return true;
+}
+
+void CAAudioRendererSink::close()
+{
+  if (m_flushObserver)
+  {
+    [[NSNotificationCenter defaultCenter] removeObserver:m_flushObserver];
+    m_flushObserver = nil;
+  }
+
+  if (m_synchronizer)
+  {
+    [m_synchronizer setRate:0.0];
+    [m_renderer flush];
+    [m_synchronizer removeRenderer:m_renderer atTime:kCMTimeInvalid completionHandler:nil];
+    m_synchronizer = nil;
+  }
+  m_renderer = nil;
+
+  if (m_formatDescription)
+  {
+    CFRelease(m_formatDescription);
+    m_formatDescription = nullptr;
+  }
+}
+
+double CAAudioRendererSink::queued()
+{
+  if (!m_started || m_flushedAutomatically->load())
+    return 0.0;
+
+  const double seconds =
+      CMTimeGetSeconds(CMTimeSubtract(m_written, CMTimebaseGetTime(m_synchronizer.timebase)));
+  return std::max(seconds, 0.0);
+}
+
+// After an underrun the clock is ahead of what was written, and after an
+// automatic flush what was written is no longer queued
+void CAAudioRendererSink::skipUnderrun()
+{
+  const bool flushed = m_flushedAutomatically->exchange(false);
+  // drops a packet that was queued while the renderer flushed
+  if (flushed)
+    [m_renderer flush];
+
+  const CMTime now = CMTimebaseGetTime(m_synchronizer.timebase);
+  if (m_started && (flushed || CMTimeCompare(now, m_written) > 0))
+    m_written = now;
+}
+
+// Moves the write position on, after waiting for room in the queue
+void CAAudioRendererSink::advance(CMTime duration)
+{
+  if (!m_started)
+  {
+    [m_synchronizer setRate:1.0 time:kCMTimeZero];
+    m_started = true;
+  }
+
+  m_written = CMTimeAdd(m_written, duration);
+
+  // ends well inside ActiveAE's 2 s wait for a flush sent meanwhile
+  XbmcThreads::EndTime<> timer(1000ms);
+  while (queued() > MAX_QUEUED_SECONDS && !timer.IsTimePast())
+    usleep(5 * 1000);
+}
+
+unsigned int CAAudioRendererSink::write(const uint8_t* data, unsigned int size)
+{
+  @autoreleasepool
+  {
+    if (m_renderer.status == AVQueuedSampleBufferRenderingStatusFailed)
+    {
+      CLog::LogF(LOGERROR, "renderer failed: {}",
+                 m_renderer.error.localizedDescription.UTF8String ?: "unknown");
+      return INT_MAX;
+    }
+
+    if (!m_formatDescription && !createFormatDescription(data, size))
+      return INT_MAX;
+
+    skipUnderrun();
+
+    CMBlockBufferRef block = nullptr;
+    OSStatus status = CMBlockBufferCreateWithMemoryBlock(kCFAllocatorDefault, nullptr, size,
+                                                         kCFAllocatorDefault, nullptr, 0, size,
+                                                         kCMBlockBufferAssureMemoryNowFlag, &block);
+    if (status == noErr)
+      status = CMBlockBufferReplaceDataBytes(data, block, 0, size);
+
+    CMSampleBufferRef sample = nullptr;
+    if (status == noErr)
+    {
+      const size_t sampleSize = size;
+      const CMSampleTimingInfo timing = {m_packetDuration, m_written, kCMTimeInvalid};
+      status = CMSampleBufferCreateReady(kCFAllocatorDefault, block, m_formatDescription, 1, 1,
+                                         &timing, 1, &sampleSize, &sample);
+    }
+
+    if (status == noErr)
+      [m_renderer enqueueSampleBuffer:sample];
+
+    if (sample)
+      CFRelease(sample);
+    if (block)
+      CFRelease(block);
+
+    if (status != noErr)
+    {
+      CLog::LogF(LOGERROR, "error creating the sample buffer (error: {})",
+                 static_cast<int>(status));
+      return INT_MAX;
+    }
+
+    advance(m_packetDuration);
+  }
+  return size;
+}
+
+void CAAudioRendererSink::pause(unsigned int millis)
+{
+  skipUnderrun();
+  advance(CMTimeMake(millis, 1000));
+}
+
+double CAAudioRendererSink::delay()
+{
+  return queued() + [[AVAudioSession sharedInstance] outputLatency];
+}
+
+void CAAudioRendererSink::drain()
+{
+  skipUnderrun();
+  XbmcThreads::EndTime<> timer(2000ms);
+  while (queued() > 0.0 && !timer.IsTimePast())
+    usleep(5 * 1000);
+}
+
+void CAAudioRendererSink::flush()
+{
+  [m_renderer flush];
+  if (m_started)
+    m_written = CMTimebaseGetTime(m_synchronizer.timebase);
+
+  // the next packet can belong to another track, with another dec3 box
+  if (m_formatDescription)
+  {
+    CFRelease(m_formatDescription);
+    m_formatDescription = nullptr;
+  }
+}
+
 #pragma mark - EnumerateDevices
 /***************************************************************************************/
 /***************************************************************************************/
@@ -616,15 +872,11 @@ static void EnumerateDevices(AEDeviceInfoList& list)
 #if defined(TARGET_DARWIN_TVOS)
   // if not hdmi,  CAESinkDarwinEmbedded::Initialize will kick back to 2 channel PCM
   device.m_deviceType = AE_DEVTYPE_HDMI;
-  device.m_wantsIECPassthrough = true;
 
-  // Passthrough only working < tvos 11.2??
+  // only the formats the system can decode, see CAAudioRendererSink
+  device.m_wantsIECPassthrough = false;
   device.m_streamTypes.push_back(CAEStreamInfo::STREAM_TYPE_AC3);
   device.m_streamTypes.push_back(CAEStreamInfo::STREAM_TYPE_EAC3);
-  device.m_streamTypes.push_back(CAEStreamInfo::STREAM_TYPE_DTS_512);
-  device.m_streamTypes.push_back(CAEStreamInfo::STREAM_TYPE_DTS_1024);
-  device.m_streamTypes.push_back(CAEStreamInfo::STREAM_TYPE_DTS_2048);
-  device.m_streamTypes.push_back(CAEStreamInfo::STREAM_TYPE_DTSHD_CORE);
   device.m_dataFormats.push_back(AE_FMT_RAW);
 
   // add channel info
@@ -642,7 +894,6 @@ static void EnumerateDevices(AEDeviceInfoList& list)
   device.m_sampleRates.push_back(44100);
   device.m_sampleRates.push_back(48000);
 
-  device.m_dataFormats.push_back(AE_FMT_S16LE);
   device.m_dataFormats.push_back(AE_FMT_FLOAT);
 
   CLog::Log(LOGDEBUG, "EnumerateDevices:Device({})", device.m_deviceName);
@@ -661,6 +912,7 @@ CAESinkDarwinEmbedded::CAESinkDarwinEmbedded()
 
 CAESinkDarwinEmbedded::~CAESinkDarwinEmbedded()
 {
+  delete m_rawSink;
   delete m_audioSink;
 }
 
@@ -706,36 +958,32 @@ bool CAESinkDarwinEmbedded::Initialize(AEAudioFormat& format, std::string& devic
   if (!found)
     return false;
 
+#if defined(TARGET_DARWIN_TVOS)
+  if (format.m_dataFormat == AE_FMT_RAW)
+  {
+    m_rawSink = new CAAudioRendererSink;
+    if (!m_rawSink->open(format))
+    {
+      Deinitialize();
+      return false;
+    }
+
+    // one AddPackets call carries one packet, sized in bytes
+    format.m_frameSize = 1;
+    format.m_frames = 16384;
+    m_format = format;
+    return true;
+  }
+#endif
+
   AudioStreamBasicDescription audioFormat = {};
   audioFormat.mFormatID = kAudioFormatLinearPCM;
 
-  // check if are we dealing with raw formats or pcm
-  bool passthrough = false;
-  switch (format.m_dataFormat)
-  {
-    case AE_FMT_RAW:
-      // this will be selected when AE wants AC3 or DTS or anything other then float
-      format.m_dataFormat = AE_FMT_S16LE;
-      audioFormat.mFormatFlags |= kLinearPCMFormatFlagIsSignedInteger;
-      if (route.find("HDMI") != std::string::npos)
-        passthrough = true;
-      else
-      {
-        // this should never happen but we cover it just in case
-        // for iOS/tvOS, if we are not hdmi, we cannot do raw
-        // so kick back to pcm.
-        format.m_dataFormat = AE_FMT_FLOAT;
-        audioFormat.mFormatFlags |= kLinearPCMFormatFlagIsFloat;
-      }
-      break;
-    default:
-      // AE lies, even when we register formats we can handle,
-      // it shoves everything down and it is up to the sink
-      // to check/verify and kick back to what the sink supports
-      format.m_dataFormat = AE_FMT_FLOAT;
-      audioFormat.mFormatFlags |= kLinearPCMFormatFlagIsFloat;
-      break;
-  }
+  // AE lies, even when we register formats we can handle,
+  // it shoves everything down and it is up to the sink
+  // to check/verify and kick back to what the sink supports
+  format.m_dataFormat = AE_FMT_FLOAT;
+  audioFormat.mFormatFlags |= kLinearPCMFormatFlagIsFloat;
 
   // check and correct sample rates to what we support,
   // remember, AE is a lier and we need to check/verify
@@ -766,107 +1014,59 @@ bool CAESinkDarwinEmbedded::Initialize(AEAudioFormat& format, std::string& devic
       break;
   }
 
-  if (passthrough)
+#if defined(TARGET_DARWIN_TVOS)
+  NSInteger maxChannels = [[AVAudioSession sharedInstance] maximumOutputNumberOfChannels];
+#else
+  // iOS is limited to stereo
+  NSInteger maxChannels = 2;
+  format.m_channelLayout = AE_CH_LAYOUT_2_0;
+#endif
+  audioFormat.mFramesPerPacket = 1; // must be 1
+
+  // tvos supports up to 8 channels
+  audioFormat.mChannelsPerFrame = format.m_channelLayout.Count();
+  // clamp number of channels to what tvOS reports
+  if (audioFormat.mChannelsPerFrame > static_cast<UInt32>(maxChannels))
+    audioFormat.mChannelsPerFrame = (UInt32)maxChannels;
+
+  audioFormat.mBitsPerChannel = CAEUtil::DataFormatToBits(format.m_dataFormat);
+  audioFormat.mBytesPerFrame = audioFormat.mChannelsPerFrame * (audioFormat.mBitsPerChannel >> 3);
+  audioFormat.mBytesPerPacket = audioFormat.mBytesPerFrame * audioFormat.mFramesPerPacket;
+  audioFormat.mFormatFlags |= kLinearPCMFormatFlagIsPacked;
+
+  // the map follows the clamped count, so a clamped 7.1 gets the same map as 5.1
+  const size_t channels = audioFormat.mChannelsPerFrame;
+  CAEChannelInfo channel_info;
+  CAChannelIndex channel_index = CAChannel_PCM_6CHAN;
+  if (maxChannels == 6 && channels == 6)
   {
-    // passthrough is special, PCM encapsulated IEC61937 packets.
-    // make sure input and output samplerate match for preventing resampling
-    audioFormat.mSampleRate = [[AVAudioSession sharedInstance] sampleRate];
-    audioFormat.mFramesPerPacket = 1; // must be 1
-    audioFormat.mChannelsPerFrame = 2; // passthrough needs 2 channels
-    audioFormat.mBitsPerChannel = 16;
-    audioFormat.mBytesPerFrame = audioFormat.mChannelsPerFrame * (audioFormat.mBitsPerChannel >> 3);
-    audioFormat.mBytesPerPacket = audioFormat.mBytesPerFrame * audioFormat.mFramesPerPacket;
-    audioFormat.mFormatFlags |= kLinearPCMFormatFlagIsPacked;
+    // if 6, then audio is set to Digital Dolby 5.1, need to use DD mapping
+    channel_index = CAChannel_PCM_DD5_1;
+  }
+  else if (channels == 5)
+  {
+    // if 5, then audio is set to Digital Dolby 5.0, need to use DD mapping
+    channel_index = CAChannel_PCM_DD5_1;
   }
   else
   {
-#if defined(TARGET_DARWIN_TVOS)
-    NSInteger maxChannels = [[AVAudioSession sharedInstance] maximumOutputNumberOfChannels];
-#else
-    // iOS is limited to stereo
-    NSInteger maxChannels = 2;
-    format.m_channelLayout = AE_CH_LAYOUT_2_0;
-#endif
-    audioFormat.mFramesPerPacket = 1; // must be 1
-
-    // tvos supports up to 8 channels
-    audioFormat.mChannelsPerFrame = format.m_channelLayout.Count();
-    // clamp number of channels to what tvOS reports
-    if (maxChannels == 2)
-      audioFormat.mChannelsPerFrame = (UInt32)maxChannels;
-
-    audioFormat.mBitsPerChannel = CAEUtil::DataFormatToBits(format.m_dataFormat);
-    audioFormat.mBytesPerFrame = audioFormat.mChannelsPerFrame * (audioFormat.mBitsPerChannel >> 3);
-    audioFormat.mBytesPerPacket = audioFormat.mBytesPerFrame * audioFormat.mFramesPerPacket;
-    audioFormat.mFormatFlags |= kLinearPCMFormatFlagIsPacked;
-
-    CAEChannelInfo channel_info;
-    CAChannelIndex channel_index = CAChannel_PCM_6CHAN;
-    if (maxChannels == 6 && format.m_channelLayout.Count() == 6)
-    {
-      // if 6, then audio is set to Digital Dolby 5.1, need to use DD mapping
-      channel_index = CAChannel_PCM_DD5_1;
-    }
-    else if (format.m_channelLayout.Count() == 5)
-    {
-      // if 5, then audio is set to Digital Dolby 5.0, need to use DD mapping
-      channel_index = CAChannel_PCM_DD5_1;
-    }
-    else
-    {
-      if (format.m_channelLayout.Count() > 6)
-        channel_index = CAChannel_PCM_8CHAN;
-    }
-    for (size_t chan = 0; chan < format.m_channelLayout.Count(); ++chan)
-    {
-      if (chan < static_cast<size_t>(maxChannels))
-        channel_info += CAChannelMap[channel_index][chan];
-    }
-    format.m_channelLayout = channel_info;
+    if (channels > 6)
+      channel_index = CAChannel_PCM_8CHAN;
   }
+  for (size_t chan = 0; chan < channels; ++chan)
+    channel_info += CAChannelMap[channel_index][chan];
+  format.m_channelLayout = channel_info;
 
   std::string formatString;
-  CLog::Log(LOGDEBUG, "{}: AudioStreamBasicDescription: {} {}", __PRETTY_FUNCTION__,
-            StreamDescriptionToString(audioFormat, formatString),
-            passthrough ? "passthrough" : "pcm");
+  CLog::Log(LOGDEBUG, "{}: AudioStreamBasicDescription: {}", __PRETTY_FUNCTION__,
+            StreamDescriptionToString(audioFormat, formatString));
 
 #if DO_440HZ_TONE_TEST
   SineWaveGeneratorInitWithFrequency(&m_SineWaveGenerator, 440.0, audioFormat.mSampleRate);
 #endif
 
-  size_t buffer_size;
-  switch (format.m_streamInfo.m_type)
-  {
-    case CAEStreamInfo::STREAM_TYPE_AC3:
-      if (!format.m_streamInfo.m_frameSize)
-        format.m_streamInfo.m_frameSize = 1536;
-      format.m_frames = format.m_streamInfo.m_frameSize;
-      buffer_size = format.m_frames * 8;
-      break;
-    case CAEStreamInfo::STREAM_TYPE_EAC3:
-      if (!format.m_streamInfo.m_frameSize)
-        format.m_streamInfo.m_frameSize = 1536;
-      format.m_frames = format.m_streamInfo.m_frameSize;
-      buffer_size = format.m_frames * 8;
-      break;
-    case CAEStreamInfo::STREAM_TYPE_DTS_512:
-    case CAEStreamInfo::STREAM_TYPE_DTSHD_CORE:
-      format.m_frames = 512;
-      buffer_size = 16384;
-      break;
-    case CAEStreamInfo::STREAM_TYPE_DTS_1024:
-      format.m_frames = 1024;
-      buffer_size = 16384;
-      break;
-    case CAEStreamInfo::STREAM_TYPE_DTS_2048:
-      format.m_frames = 2048;
-      buffer_size = 16384;
-      break;
-    default:
-      format.m_frames = 1024;
-      buffer_size = (512 * audioFormat.mBytesPerFrame) * 8;
-      break;
-  }
+  format.m_frames = 1024;
+  const size_t buffer_size = (512 * audioFormat.mBytesPerFrame) * 8;
   m_audioSink = new CAAudioUnitSink;
   m_audioSink->open(audioFormat, buffer_size);
   // reset to the realised samplerate
@@ -884,13 +1084,17 @@ bool CAESinkDarwinEmbedded::Initialize(AEAudioFormat& format, std::string& devic
 
 void CAESinkDarwinEmbedded::Deinitialize()
 {
+  delete m_rawSink;
+  m_rawSink = nullptr;
   delete m_audioSink;
   m_audioSink = nullptr;
 }
 
 void CAESinkDarwinEmbedded::GetDelay(AEDelayStatus& status)
 {
-  if (m_audioSink)
+  if (m_rawSink)
+    status.SetDelay(m_rawSink->delay());
+  else if (m_audioSink)
     m_audioSink->updatedelay(status);
   else
     status.SetDelay(0.0);
@@ -898,6 +1102,8 @@ void CAESinkDarwinEmbedded::GetDelay(AEDelayStatus& status)
 
 double CAESinkDarwinEmbedded::GetCacheTotal()
 {
+  if (m_rawSink)
+    return CAAudioRendererSink::MAX_QUEUED_SECONDS;
   if (m_audioSink)
     return m_audioSink->buffertime();
   return 0.0;
@@ -908,6 +1114,8 @@ unsigned int CAESinkDarwinEmbedded::AddPackets(uint8_t** data,
                                                unsigned int offset)
 {
   uint8_t* buffer = data[0] + (offset * m_format.m_frameSize);
+  if (m_rawSink)
+    return m_rawSink->write(buffer, frames);
 #if DO_440HZ_TONE_TEST
   if (m_format.m_dataFormat == AE_FMT_FLOAT)
   {
@@ -935,10 +1143,24 @@ unsigned int CAESinkDarwinEmbedded::AddPackets(uint8_t** data,
   return 0;
 }
 
+void CAESinkDarwinEmbedded::AddPause(unsigned int millis)
+{
+  if (m_rawSink)
+    m_rawSink->pause(millis);
+}
+
 void CAESinkDarwinEmbedded::Drain()
 {
+  if (m_rawSink)
+    m_rawSink->drain();
   if (m_audioSink)
     m_audioSink->drain();
+}
+
+void CAESinkDarwinEmbedded::Flush()
+{
+  if (m_rawSink)
+    m_rawSink->flush();
 }
 
 bool CAESinkDarwinEmbedded::HasVolume()

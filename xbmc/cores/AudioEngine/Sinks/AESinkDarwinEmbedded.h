@@ -23,6 +23,7 @@ typedef struct
 
 class AERingBuffer;
 class CAAudioUnitSink;
+class CAAudioRendererSink;
 
 class CAESinkDarwinEmbedded : public IAESink
 {
@@ -42,7 +43,9 @@ public:
   void GetDelay(AEDelayStatus& status) override;
   double GetCacheTotal() override;
   unsigned int AddPackets(uint8_t** data, unsigned int frames, unsigned int offset) override;
+  void AddPause(unsigned int millis) override;
   void Drain() override;
+  void Flush() override;
   bool HasVolume() override;
 
 private:
@@ -57,6 +60,7 @@ private:
   AEAudioFormat m_format;
 
   CAAudioUnitSink* m_audioSink = nullptr;
+  CAAudioRendererSink* m_rawSink = nullptr;
 #if DO_440HZ_TONE_TEST
   SineWaveGenerator m_SineWaveGenerator;
 #endif
