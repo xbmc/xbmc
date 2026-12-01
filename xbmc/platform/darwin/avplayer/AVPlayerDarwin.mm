@@ -21,6 +21,7 @@
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
 #include "interfaces/AnnouncementManager.h"
+#include "language/Language.h"
 #include "messaging/ApplicationMessenger.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
@@ -811,14 +812,25 @@ bool CAVPlayerDarwin::OpenFile(const CFileItem& file, const CPlayerOptions& opti
   std::string key = "subtitle:1";
   for (int i = 1; file.HasProperty(key); key = StringUtils::Format("subtitle:{}", ++i))
     m_impl->subtitleFiles.Add(m_impl->path, file.GetProperty(key).asString());
-  if (m_impl->subtitleFiles.Count() > 0)
+  // A file is shown from the start when it is in the preferred subtitle language. Otherwise the
+  // selection the system makes among the streams of the item stands.
+  const KODI::LANGUAGE::CLanguage& language = KODI::LANGUAGE::CLanguage::GetInstance();
+  const KODI::LANGUAGE::CLanguagePreference& preference = language.SubtitlePreference();
+  const bool wanted = !preference.Is(KODI::LANGUAGE::CLanguagePreference::Kind::Off) &&
+                      !preference.Is(KODI::LANGUAGE::CLanguagePreference::Kind::ForcedOnly);
+  for (int i = 0; wanted && i < m_impl->subtitleFiles.Count(); ++i)
   {
+    SubtitleStreamInfo info;
+    m_impl->subtitleFiles.GetInfo(i, info);
+    if (!info.language.Matches(language.Subtitle()))
+      continue;
     {
       std::unique_lock lock(m_impl->optionsMutex);
-      m_impl->subtitleIndex = static_cast<int>(m_impl->subtitles.size());
+      m_impl->subtitleIndex = static_cast<int>(m_impl->subtitles.size()) + i;
       m_impl->subtitleVisible = true;
     }
     m_impl->ShowSubtitle();
+    break;
   }
 
   m_impl->playing = true;
