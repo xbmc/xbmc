@@ -204,7 +204,6 @@ public class SyncChannelJobService extends JobService
                           TvContractCompat.buildChannelUri(chanid),
                           null,
                           null);
-          XBMCDatabase.removeMedias(mContext, chanid);
           iterator.remove();
 
           JobScheduler scheduler =
@@ -220,7 +219,6 @@ public class SyncChannelJobService extends JobService
       XBMCDatabase.saveSubscriptions(mContext, freshsubscriptions);
 
       // Kick off a job to update default programs.
-      // The program job should verify if the channel is visible before updating programs.
       for (Subscription channel : subscriptions)
       {
         TvUtil.scheduleTriggeredSyncingProgramsForChannel(mContext, channel.getChannelId());
