@@ -20,7 +20,7 @@ all: .installed-$(PLATFORM)
 $(LIBDYLIB): .configured-$(PLATFORM)
 	$(MAKE) -C $(PLATFORM) install
 # patch autoreconf to not use gtkdocize. Details: https://savannah.gnu.org/support/?110503
-	cd $(NATIVEPREFIX); sed -ie 's|$uses_gtkdoc = 1              if \$$macro eq "GTK_DOC_CHECK";|$uses_gtkdoc = 0;  #            if \$$macro eq "GTK_DOC_CHECK";|' bin/autoreconf
+	cd $(NATIVEPREFIX); sed $(SED_FLAG) -e 's|$uses_gtkdoc = 1              if \$$macro eq "GTK_DOC_CHECK";|$uses_gtkdoc = 0;  #            if \$$macro eq "GTK_DOC_CHECK";|' bin/autoreconf
 
 .installed-$(PLATFORM): $(LIBDYLIB)
 	touch $@

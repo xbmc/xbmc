@@ -45,7 +45,7 @@ ifeq ($(findstring apple-darwin, $(HOST)), apple-darwin)
 	cd $(PLATFORM); patch -p1 -i ../01-darwin-arm64-cfi_endproc.patch
 endif
 	# do not build the tests or docs
-	sed -ie "s|\$$(doc) tests||" "$(PLATFORM)/Makefile.am"
+	sed $(SED_FLAG) -e "s|\$$(doc) tests||" "$(PLATFORM)/Makefile.am"
 	cd $(PLATFORM); $(AUTORECONF) -vif
 	cd $(PLATFORM); $(CONFIGURE)
 	touch $@
