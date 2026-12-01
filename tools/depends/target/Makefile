@@ -187,7 +187,6 @@ samba-gplv3: gnutls $(ZLIB)
 taglib: utf8-cpp $(ZLIB)
 wayland: expat libffi
 waylandpp: wayland $(WAYLANDPP_DEPS)
-xz: gettext
 
 .installed-$(PLATFORM): $(DEPENDS)
 	touch $@
