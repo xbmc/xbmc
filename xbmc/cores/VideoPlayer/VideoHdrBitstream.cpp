@@ -148,11 +148,9 @@ bool ReadHevcSei(std::span<const uint8_t> nal, bool& hdr10Plus)
       CHevcSei::ParseSeiRbspUnclearedEmulation(nal.data(), nal.size(), buffer)};
   for (size_t i = 0; i < messages.size(); ++i)
   {
-    // User data registered by ITU-T T.35. CHevcSei keeps 8 bits of the payload type, so check its
-    // one byte too.
+    // User data registered by ITU-T T.35
     const CHevcSei& message{messages[i]};
-    if (message.m_payloadType != 4 || buffer[message.m_msgOffset] != 4 ||
-        message.m_payloadSize == 0)
+    if (message.m_payloadType != 4 || message.m_payloadSize == 0)
       continue;
 
     const std::span<const uint8_t> payload{buffer.data() + message.m_payloadOffset,
