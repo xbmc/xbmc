@@ -10,6 +10,13 @@ set_property(TARGET ${APP_NAME_LC} APPEND PROPERTY LINK_DEPENDS
   ${CMAKE_SOURCE_DIR}/xbmc/platform/wasm/mse_bridge.js
   ${CMAKE_SOURCE_DIR}/xbmc/platform/wasm/tizen_emss.js)
 
+# The link packs these directories into ${APP_NAME_LC}.data.
+file(GLOB_RECURSE _preload_sources CONFIGURE_DEPENDS
+     ${CMAKE_SOURCE_DIR}/addons/* ${CMAKE_SOURCE_DIR}/media/*
+     ${CMAKE_SOURCE_DIR}/system/* ${CMAKE_SOURCE_DIR}/userdata/*
+     ${CMAKE_SOURCE_DIR}/tools/wasm/keymaps/*)
+set_property(TARGET ${APP_NAME_LC} APPEND PROPERTY LINK_DEPENDS ${_preload_sources})
+
 # The AudioWorklet module is fetched at run time from next to ${APP_NAME_LC}.js.
 configure_file(${CMAKE_SOURCE_DIR}/xbmc/platform/wasm/audio_worklet_processor.js
                ${CMAKE_BINARY_DIR}/audio_worklet_processor.js COPYONLY)
