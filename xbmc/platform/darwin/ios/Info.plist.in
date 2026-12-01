@@ -390,6 +390,15 @@
 	<string>Used for speech recognition</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Discover and use sources on the local network</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_airplay._tcp</string>
+		<string>_http._tcp</string>
+		<string>_raop._tcp</string>
+		<string>_xbmc-events._udp</string>
+		<string>_xbmc-jsonrpc._tcp</string>
+		<string>_xbmc-jsonrpc-h._tcp</string>
+	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>
