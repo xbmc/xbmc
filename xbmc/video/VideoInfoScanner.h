@@ -346,13 +346,22 @@ class ISetInfoTagLoader;
                                      const SScanSettings& settings,
                                      bool extrasIgnored) const;
 
-    //! \brief The listing of a folder, taken unless the scan took it already. Virtual, so that a
-    //! test can fail one.
+    //! \brief The listing of a folder, taken unless the scan took it already. Where the listing
+    //! gives a subfolder its own time (ListedTimeIsOwn()), that time is kept for FolderTime().
+    //! Virtual, so that a test can fail one.
     virtual std::shared_ptr<const CDirectorySnapshot> Snapshot(const std::string& folder);
 
     //! \brief The modified time of a folder, as its parent's listing gave it or read now
     std::optional<int64_t> FolderTime(const std::string& folder);
     static std::optional<int64_t> ReadModifiedTime(const std::string& path);
+
+    /*!
+     \brief Whether a listing gives each of its folders the folder's own modified time, so that
+     FolderTime() needn't read it again: an NFS listing does (with libnfs's directory cache off).
+     Elsewhere a folder's time in its parent's listing can lag behind its own, as on NTFS after a
+     file is added to it, so it is read from the folder itself.
+     */
+    virtual bool ListedTimeIsOwn(const std::string& folder) const;
 
     //! \brief Whether a folder is an extras folder, or is below one
     static bool IsInVideoExtrasFolder(const std::string& folder);
@@ -523,7 +532,7 @@ class ISetInfoTagLoader;
     std::unordered_map<std::string, std::shared_ptr<const CDirectorySnapshot>> m_snapshots;
     //! The order the listings were taken in, the oldest let go of first
     std::deque<std::string> m_snapshotOrder;
-    //! The modified time of each folder as its parent's listing gave it
+    //! The modified time of each folder, read before its listing
     std::map<std::string, std::optional<int64_t>, std::less<>> m_listedTimes;
     //! The file probed last, and its own streams, which its other episodes have too
     std::optional<std::pair<std::string, CStreamDetails>> m_lastProbed;
