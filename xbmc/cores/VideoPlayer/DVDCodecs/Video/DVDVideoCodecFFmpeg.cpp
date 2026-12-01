@@ -316,7 +316,7 @@ CDVDVideoCodecFFmpeg::CDVDVideoCodecFFmpeg(CProcessInfo& processInfo)
     m_videoBufferPool(std::make_shared<CVideoBufferPoolFFmpeg>())
 #ifdef HAVE_LIBPOSTPROC
     ,
-    m_postProc(std::make_unique<CDVDVideoPPFFmpeg>(processInfo))
+    m_postProc(std::make_unique<CDVDVideoPPFFmpeg>())
 #endif
 {
   m_decoderState = STATE_NONE;
