@@ -469,6 +469,7 @@ public:
   using CVideoInfoScanner::FolderSettings;
   using CVideoInfoScanner::FolderUnchanged;
   using CVideoInfoScanner::GetMovieIdentifier;
+  using CVideoInfoScanner::ScraperCallMade;
   using CVideoInfoScanner::ShowDiscs;
   using CVideoInfoScanner::SourceName;
   using CVideoInfoScanner::StoreShowRecords;
@@ -4751,9 +4752,31 @@ namespace
 class CScansGate : public ADDON::CScraperCalls
 {
 public:
-  CScansGate() : CScraperCalls(&CVideoLookups::Place) {}
+  CScansGate() : CScraperCalls(&CVideoLookups::Place, &TestScanner::ScraperCallMade) {}
 };
 } // unnamed namespace
+
+// A scraper call made at a scan's gate counts to the scan's statistics, and one a stop let through
+// doesn't
+TEST(TestVideoInfoScannerScraperCalls, ACallMadeCountsToTheScansStatistics)
+{
+  CScanStats stats;
+  stats.Start();
+  const CScanStats::CScope scope{&stats};
+  {
+    CScansGate calls;
+    const ADDON::CScraperCalls::CScope gate{calls};
+    const ADDON::CScraperCalls::CTurn call;
+  }
+  {
+    CScansGate calls;
+    const ADDON::CScraperCalls::CScope gate{calls};
+    calls.CancelAll();
+    const ADDON::CScraperCalls::CTurn call;
+  }
+  EXPECT_NE(std::string::npos,
+            stats.Report(std::chrono::seconds(1)).front().find("scraper calls: 1 taking"));
+}
 
 // Of the calls waiting at a scan's gate, the one for the video being added goes first, then those of
 // the videos looked up ahead of it in the order the scan adds them

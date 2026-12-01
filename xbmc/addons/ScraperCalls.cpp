@@ -20,7 +20,9 @@ namespace
 thread_local CScraperCalls* t_gate{nullptr};
 } // unnamed namespace
 
-CScraperCalls::CScraperCalls(PlaceOf placeOf) : m_placeOf(std::move(placeOf))
+CScraperCalls::CScraperCalls(PlaceOf placeOf, Observer observer)
+  : m_placeOf(std::move(placeOf)),
+    m_observer(std::move(observer))
 {
 }
 
@@ -69,6 +71,7 @@ CScraperCalls::CTurn::CTurn() : m_calls(t_gate)
   {
     m_calls->m_calling = true;
     m_placed = true;
+    m_placedAt = Clock::now();
   }
 }
 
@@ -77,6 +80,8 @@ CScraperCalls::CTurn::~CTurn()
   if (!m_calls)
     return;
 
+  // Before the turn is handed on, so that the times of calls made in turn don't overlap
+  const Clock::time_point ended{Clock::now()};
   {
     std::unique_lock lock(m_calls->m_lock);
     if (m_placed)
@@ -84,6 +89,9 @@ CScraperCalls::CTurn::~CTurn()
   }
   // All, as only the call next in line may go
   m_calls->m_freed.notify_all();
+
+  if (m_placed && m_calls->m_observer)
+    m_calls->m_observer(ended - m_placedAt, m_placedAt - m_asked);
 }
 
 bool CShowOrder::WaitFor(size_t show, const std::atomic<bool>& stop)

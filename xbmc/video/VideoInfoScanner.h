@@ -23,6 +23,7 @@
 #include "video/VideoInfoScannerArt.h"
 #include "video/VideoInfoScannerExtras.h"
 #include "video/VideoInfoScannerLookups.h"
+#include "video/VideoInfoScannerStats.h"
 #include "video/VideoInfoScannerStreams.h"
 #include "video/VideoInfoScannerWalk.h"
 
@@ -1069,12 +1070,18 @@ class ISetInfoTagLoader;
     CVideoInfoScannerStreams m_streams;
     CVideoInfoScannerExtras m_extras{m_database, m_art, &m_streams};
 
+    //! \brief Tells the scan's statistics of a call made at its scraper gate, and logs a slow one
+    static void ScraperCallMade(ADDON::CScraperCalls::Clock::duration call,
+                                ADDON::CScraperCalls::Clock::duration waited);
+
     /*!
      \brief The gate the scan's calls to its scrapers go through, put on each of the scan's threads:
      the call for the video being added goes first, then those of the videos looked up ahead of it,
      in the order the scan adds them (see CVideoLookups::CPlace). Stop() lets those waiting through.
      */
-    mutable ADDON::CScraperCalls m_scraperCalls{&CVideoLookups::Place};
+    mutable ADDON::CScraperCalls m_scraperCalls{&CVideoLookups::Place, &ScraperCallMade};
+    //! Where the scan's time and memory went, for its summary
+    CScanStats m_stats;
 
     //! The progress of the whole scan, by folder
     CScanProgress m_progress;
@@ -1133,7 +1140,11 @@ class ISetInfoTagLoader;
      * \param[in] failed Whether its lookup failed, rather than found nothing
      */
     void NotAdded(ScanSummary::Type type, const std::string& path, bool failed);
-    void ReportSummary() const;
+    /*!
+     \brief Log what the scan added and didn't, and where its time and memory went
+     \param took how long the scan took
+     */
+    void ReportSummary(std::chrono::steady_clock::duration took);
 
     /*!
      * \brief Remove paths that share missing ancestors with \p directory from the list of paths

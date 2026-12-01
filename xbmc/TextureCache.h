@@ -20,6 +20,7 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <vector>
@@ -217,10 +218,19 @@ private:
   {
   public:
     explicit CCachingQueue(CTextureCache& cache);
+    //! \brief Queue an image to cache, counted among those queued since the queue was last empty
+    void Queue(CJob* job);
     void OnJobComplete(unsigned int jobID, bool success, CJob* job) override;
 
   private:
     CTextureCache& m_cache;
+    //! The images handled since the queue was last empty, and since when, so that a backlog, as a
+    //! scan leaves, logs how long it took once it is handled. One whose queue runs empty in between,
+    //! as while images cached already are passed over, is counted in parts, and a part of fewer than
+    //! BACKLOG_LOGGED isn't logged.
+    std::mutex m_backlogLock;
+    size_t m_backlog{0};
+    std::chrono::steady_clock::time_point m_backlogSince;
   };
 
   CCachingQueue m_cachingQueue{*this};
