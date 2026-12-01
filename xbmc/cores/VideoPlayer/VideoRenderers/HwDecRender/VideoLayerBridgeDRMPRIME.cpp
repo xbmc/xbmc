@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <utility>
+#include <vector>
 
 using namespace KODI::WINDOWING::GBM;
 using namespace DRMPRIME;
@@ -189,6 +190,25 @@ uint32_t CVideoLayerBridgeDRMPRIME::CreateFramebuffer(CVideoBufferDRMPRIME* buff
   return fbId;
 }
 
+auto CVideoLayerBridgeDRMPRIME::GetColorProperties(CDRMPlane* plane,
+                                                   CVideoBufferDRMPRIME* buffer) const
+{
+  const VideoPicture& picture = buffer->GetPicture();
+  std::vector<CDRMAtomic::Property> properties;
+
+  std::optional<uint64_t> colorEncoding =
+      plane->GetPropertyEnumValue("COLOR_ENCODING", GetColorEncoding(picture));
+  if (colorEncoding)
+    properties.push_back({plane, "COLOR_ENCODING", colorEncoding.value()});
+
+  std::optional<uint64_t> colorRange =
+      plane->GetPropertyEnumValue("COLOR_RANGE", GetColorRange(picture));
+  if (colorRange)
+    properties.push_back({plane, "COLOR_RANGE", colorRange.value()});
+
+  return properties;
+}
+
 void CVideoLayerBridgeDRMPRIME::Configure(CVideoBufferDRMPRIME* buffer)
 {
   // a new renderer generation brings a new buffer pool; old entries can never match again
@@ -200,17 +220,8 @@ void CVideoLayerBridgeDRMPRIME::Configure(CVideoBufferDRMPRIME* buffer)
   if (!plane)
     return;
 
-  const VideoPicture& picture = buffer->GetPicture();
-
-  std::optional<uint64_t> colorEncoding =
-      plane->GetPropertyEnumValue("COLOR_ENCODING", GetColorEncoding(picture));
-  if (colorEncoding)
-    m_DRM->AddProperty(plane, "COLOR_ENCODING", colorEncoding.value());
-
-  std::optional<uint64_t> colorRange =
-      plane->GetPropertyEnumValue("COLOR_RANGE", GetColorRange(picture));
-  if (colorRange)
-    m_DRM->AddProperty(plane, "COLOR_RANGE", colorRange.value());
+  for (const auto& [object, name, value] : GetColorProperties(plane, buffer))
+    m_DRM->AddProperty(object, name, value);
 }
 
 auto CVideoLayerBridgeDRMPRIME::GetVideoPlaneProperties(CDRMPlane* plane,
@@ -274,6 +285,42 @@ void CVideoLayerBridgeDRMPRIME::SetVideoPlane(CVideoBufferDRMPRIME* buffer,
   for (const auto& [object, name, value] :
        GetVideoPlaneProperties(plane, m_fb_id, buffer, srcRect, destRect))
     m_DRM->AddProperty(object, name, value);
+}
+
+bool CVideoLayerBridgeDRMPRIME::TestVideoPlane(gbm_bo* guiBuffer,
+                                               CVideoBufferDRMPRIME* buffer,
+                                               const CRect& destRect)
+{
+  auto plane = m_DRM->GetVideoPlane();
+  if (!plane)
+    return false;
+
+  if (!buffer->AcquireDescriptor())
+    return false;
+
+  const uint32_t fbId = CreateFramebuffer(buffer);
+  buffer->ReleaseDescriptor();
+  if (!fbId)
+    return false;
+
+  std::vector<CDRMAtomic::Property> properties;
+  // the colours are unknown until the buffer has its picture parameters
+  if (buffer->GetPicture().iWidth)
+    properties = GetColorProperties(plane, buffer);
+
+  const CRect srcRect(0.0f, 0.0f, static_cast<float>(buffer->GetWidth()),
+                      static_cast<float>(buffer->GetHeight()));
+  const auto planeProperties = GetVideoPlaneProperties(plane, fbId, buffer, srcRect, destRect);
+  properties.insert(properties.end(), planeProperties.begin(), planeProperties.end());
+
+  const bool accepted = m_DRM->TestVideoPlane(guiBuffer, properties);
+  if (!accepted)
+    CLog::Log(LOGINFO, "CVideoLayerBridgeDRMPRIME::{} - video plane rejected {}x{} -> {}x{}",
+              __FUNCTION__, buffer->GetWidth(), buffer->GetHeight(), destRect.Width(),
+              destRect.Height());
+
+  drmModeRmFB(m_DRM->GetFileDescriptor(), fbId);
+  return accepted;
 }
 
 void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane()

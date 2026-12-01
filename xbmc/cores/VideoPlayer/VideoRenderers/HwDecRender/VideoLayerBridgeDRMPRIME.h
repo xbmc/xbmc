@@ -29,6 +29,7 @@ class CDRMPlane;
 } // namespace KODI
 
 class CVideoBufferDRMPRIME;
+struct gbm_bo;
 
 class CVideoLayerBridgeDRMPRIME : public KODI::WINDOWING::GBM::CVideoLayerBridge
 {
@@ -43,6 +44,8 @@ public:
                              const CRect& srcRect,
                              const CRect& destRect);
   virtual void UpdateVideoPlane();
+  //! \brief Whether the video plane can show the whole buffer at destRect; nothing is committed.
+  bool TestVideoPlane(gbm_bo* guiBuffer, CVideoBufferDRMPRIME* buffer, const CRect& destRect);
 
 protected:
   std::shared_ptr<KODI::WINDOWING::GBM::CDRMAtomic> m_DRM;
@@ -53,6 +56,9 @@ private:
   bool PrepareBuffer(CVideoBufferDRMPRIME* buffer);
   //! \brief Convert the buffer's descriptor to a framebuffer; 0 on failure.
   uint32_t CreateFramebuffer(CVideoBufferDRMPRIME* buffer);
+  //! \brief The colour properties the video plane supports, with the values for the buffer.
+  auto GetColorProperties(KODI::WINDOWING::GBM::CDRMPlane* plane,
+                          CVideoBufferDRMPRIME* buffer) const;
   //! \brief The video plane properties that show srcRect of the framebuffer at destRect.
   auto GetVideoPlaneProperties(KODI::WINDOWING::GBM::CDRMPlane* plane,
                                uint32_t fbId,

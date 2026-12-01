@@ -16,6 +16,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace KODI
@@ -57,6 +58,14 @@ public:
   //! Commit one property on its own, for when no frame follows to carry it
   bool CommitProperty(CDRMObject* object, const char* name, uint64_t value);
 
+  /*!
+   * \brief Test whether the kernel accepts the pending request with the video plane properties
+   * added and the gui plane enabled on top, the way the next commit does it. Nothing is committed.
+   * \param guiBuffer The gui surface's current buffer; without one the video plane is tested alone.
+   * \param videoPlaneProperties The properties of the video plane.
+   */
+  bool TestVideoPlane(gbm_bo* guiBuffer, std::span<const Property> videoPlaneProperties);
+
   // Probe whether any DRM device supports atomic modesetting, with no
   // connector required. Used to decide atomic-vs-legacy before falling back.
   static bool SupportsAtomicModesetting();
@@ -75,6 +84,9 @@ private:
     CDRMAtomicRequest(const CDRMAtomicRequest& right) = delete;
 
     drmModeAtomicReqPtr Get() const { return m_atomicRequest.get(); }
+
+    //! \brief A copy with the same properties, e.g. to test the request without changing it.
+    std::unique_ptr<CDRMAtomicRequest> Duplicate() const;
 
     bool AddProperty(CDRMObject* object, const char* name, uint64_t value);
     void HoldBlob(std::shared_ptr<CDRMPropertyBlob> blob) { m_blobs.push_back(std::move(blob)); }
