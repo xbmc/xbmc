@@ -352,6 +352,7 @@ void CPVREpgContainer::Process()
   {
     time_t iLastEpgCleanup = 0;
     bool bUpdateEpg = true;
+    bool bUsedTimesliceForTagChanges = false;
 
     CDateTime::GetCurrentDateTime().GetAsUTCDateTime().GetAsTime(iNow);
     {
@@ -464,6 +465,7 @@ void CPVREpgContainer::Process()
       }
 
       flushBatch();
+      bUsedTimesliceForTagChanges = (iProcessed > 0) && processTimeslice.IsTimePast();
 
       if (iProcessed > 0)
         CLog::LogFC(LOGDEBUG, LOGEPG, "Processed {} queued epg event changes.", iProcessed);
@@ -505,7 +507,21 @@ void CPVREpgContainer::Process()
     }
 
     if (!m_bStop)
-      CThread::Sleep(1000ms);
+    {
+      // Continue right away if the last cycle used its full time slice for tag changes and tag
+      // changes are still queued. Such a cycle takes at least one second, so the other work of this
+      // loop, including the update notification, still happens about once per second. Changes that
+      // can't be processed yet (channel not loaded) don't count, so this can't spin.
+      bool bHasQueuedTagChanges = false;
+      if (bUsedTimesliceForTagChanges && !InterruptUpdate())
+      {
+        std::unique_lock lock(m_epgTagChangesLock);
+        bHasQueuedTagChanges = !m_epgTagChanges.empty();
+      }
+
+      if (!bHasQueuedTagChanges)
+        CThread::Sleep(1000ms);
+    }
   }
 
   if (!IsSleeping())
