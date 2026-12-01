@@ -20,7 +20,12 @@
 #include "utils/log.h"
 #include "windowing/win10/WinEventsWin10.h"
 
+#include "platform/win10/ViewThread.h"
 #include "platform/win32/CharsetConverter.h"
+
+#include <atomic>
+#include <stdexcept>
+#include <thread>
 
 #include <ppltasks.h>
 #include <winrt/Windows.Storage.AccessCache.h>
@@ -92,10 +97,51 @@ void App::Run()
     if (CSysInfo::GetWindowsDeviceFamily() == CSysInfo::Xbox)
       params->SetStandAlone(true);
 
-    // Create and run the app
-    CAppEnvironment::SetUp(params);
-    XBMC_Run(true);
-    CAppEnvironment::TearDown();
+    // Kodi runs on a thread of its own and this, the view's thread, only dispatches the window's
+    // events, so that they are never held up by Kodi. Kodi reaches the window through
+    // RunOnViewThread().
+    const CoreDispatcher dispatcher = CoreWindow::GetForCurrentThread().Dispatcher();
+    std::atomic<bool> stopped{false};
+    std::thread kodi(
+        [&params, &stopped, dispatcher]
+        {
+          winrt::init_apartment(winrt::apartment_type::multi_threaded);
+
+          CAppEnvironment::SetUp(params);
+          XBMC_Run(true);
+          CAppEnvironment::TearDown();
+
+          stopped = true;
+          // wake the view's thread up so it sees that Kodi stopped
+          try
+          {
+            dispatcher.RunAsync(CoreDispatcherPriority::Normal, [] {});
+          }
+          catch (const winrt::hresult_error&)
+          {
+            // the view's thread stopped dispatching already
+          }
+          winrt::uninit_apartment();
+        });
+
+    while (!stopped)
+    {
+      try
+      {
+        dispatcher.ProcessEvents(CoreProcessEventsOption::ProcessOneAndAllPending);
+      }
+      catch (const winrt::hresult_error& error)
+      {
+        // Kodi may be waiting for this thread, so there is nothing to recover. Unwinding with
+        // Kodi's thread still joinable terminates the app.
+        CLog::Log(LOGERROR, "App::Run: the view's thread stopped dispatching: {:#010x} {}",
+                  static_cast<uint32_t>(error.code()),
+                  KODI::PLATFORM::WINDOWS::FromW(error.message().c_str()));
+        std::throw_with_nested(std::runtime_error("the view's thread stopped dispatching"));
+      }
+    }
+
+    kodi.join();
   }
 
   WSACleanup();

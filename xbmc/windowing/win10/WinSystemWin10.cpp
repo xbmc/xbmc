@@ -27,6 +27,7 @@
 #include "windowing/windows/VideoSyncD3D.h"
 
 #include "platform/win10/AsyncHelpers.h"
+#include "platform/win10/ViewThread.h"
 #include "platform/win32/CharsetConverter.h"
 
 #include <cmath>
@@ -49,6 +50,7 @@ using namespace winrt::Windows::UI::Core;
 using namespace winrt::Windows::UI::ViewManagement;
 
 using namespace std::chrono_literals;
+using KODI::PLATFORM::WINDOWS10::RunOnViewThread;
 
 CWinSystemWin10::CWinSystemWin10()
   : CWinSystemBase()
@@ -75,8 +77,9 @@ CWinSystemWin10::~CWinSystemWin10()
 
 bool CWinSystemWin10::InitWindowSystem()
 {
-  m_coreWindow = CoreWindow::GetForCurrentThread();
-  dynamic_cast<CWinEventsWin10&>(*m_winEvents).InitEventHandlers(m_coreWindow);
+  m_coreWindow = RunOnViewThread([] { return CoreWindow::GetForCurrentThread(); });
+  RunOnViewThread(
+      [this] { dynamic_cast<CWinEventsWin10&>(*m_winEvents).InitEventHandlers(m_coreWindow); });
 
   if (!CWinSystemBase::InitWindowSystem())
     return false;
@@ -116,12 +119,11 @@ bool CWinSystemWin10::CreateNewWindow(const std::string& name, bool fullScreen, 
   m_bWindowCreated = true;
   m_state = state;
 
-  m_coreWindow.Activate();
+  RunOnViewThread([this] { m_coreWindow.Activate(); });
 
   AdjustWindow();
-  // dispatch all events currently pending in the queue to show window's content
-  // and hide UWP splash, without this the Kodi's splash will not be shown
-  m_coreWindow.Dispatcher().ProcessEvents(CoreProcessEventsOption::ProcessOneAndAllPending);
+  // apply the window's size before the splash is rendered
+  dynamic_cast<CWinEventsWin10&>(*m_winEvents).ProcessPendingWindowEvents();
 
   return true;
 }
@@ -151,8 +153,14 @@ void CWinSystemWin10::FinishWindowResize(int newWidth, int newHeight)
   int dipsWidth = round(DX::ConvertPixelsToDips(m_nWidth, dpi));
   int dipsHeight = round(DX::ConvertPixelsToDips(m_nHeight, dpi));
 
-  ApplicationView::PreferredLaunchViewSize(winrt::Windows::Foundation::Size(dipsWidth, dipsHeight));
-  ApplicationView::PreferredLaunchWindowingMode(ApplicationViewWindowingMode::PreferredLaunchViewSize);
+  RunOnViewThread(
+      [dipsWidth, dipsHeight]
+      {
+        ApplicationView::PreferredLaunchViewSize(
+            winrt::Windows::Foundation::Size(dipsWidth, dipsHeight));
+        ApplicationView::PreferredLaunchWindowingMode(
+            ApplicationViewWindowingMode::PreferredLaunchViewSize);
+      });
 }
 
 void CWinSystemWin10::ForceFullScreen(const RESOLUTION_INFO& resInfo)
@@ -164,42 +172,49 @@ void CWinSystemWin10::AdjustWindow()
 {
   CLog::Log(LOGDEBUG, __FUNCTION__": adjusting window if required.");
 
-  auto appView = ApplicationView::GetForCurrentView();
-  bool isInFullscreen = appView.IsFullScreenMode();
-
-  if (m_state == WINDOW_STATE_FULLSCREEN_WINDOW || m_state == WINDOW_STATE_FULLSCREEN)
-  {
-    if (!isInFullscreen)
-    {
-      if (appView.TryEnterFullScreenMode())
-        ApplicationView::PreferredLaunchWindowingMode(ApplicationViewWindowingMode::FullScreen);
-    }
-  }
-  else // m_state == WINDOW_STATE_WINDOWED
-  {
-    if (isInFullscreen)
-    {
-      appView.ExitFullScreenMode();
-    }
-
-    int viewWidth = appView.VisibleBounds().Width;
-    int viewHeight = appView.VisibleBounds().Height;
-
-    float dpi = DX::DeviceResources::Get()->GetDpi();
-    int dipsWidth = round(DX::ConvertPixelsToDips(m_nWidth, dpi));
-    int dipsHeight = round(DX::ConvertPixelsToDips(m_nHeight, dpi));
-
-    if (viewHeight != dipsHeight || viewWidth != dipsWidth)
-    {
-      if (!appView.TryResizeView(winrt::Windows::Foundation::Size(dipsWidth, dipsHeight)))
+  RunOnViewThread(
+      [this]
       {
-        CLog::LogF(LOGDEBUG, "Resizing ApplicationView failed.");
-      }
-    }
+        auto appView = ApplicationView::GetForCurrentView();
+        bool isInFullscreen = appView.IsFullScreenMode();
 
-    ApplicationView::PreferredLaunchViewSize(winrt::Windows::Foundation::Size(dipsWidth, dipsHeight));
-    ApplicationView::PreferredLaunchWindowingMode(ApplicationViewWindowingMode::PreferredLaunchViewSize);
-  }
+        if (m_state == WINDOW_STATE_FULLSCREEN_WINDOW || m_state == WINDOW_STATE_FULLSCREEN)
+        {
+          if (!isInFullscreen)
+          {
+            if (appView.TryEnterFullScreenMode())
+              ApplicationView::PreferredLaunchWindowingMode(
+                  ApplicationViewWindowingMode::FullScreen);
+          }
+        }
+        else // m_state == WINDOW_STATE_WINDOWED
+        {
+          if (isInFullscreen)
+          {
+            appView.ExitFullScreenMode();
+          }
+
+          int viewWidth = appView.VisibleBounds().Width;
+          int viewHeight = appView.VisibleBounds().Height;
+
+          float dpi = DX::DeviceResources::Get()->GetDpi();
+          int dipsWidth = round(DX::ConvertPixelsToDips(m_nWidth, dpi));
+          int dipsHeight = round(DX::ConvertPixelsToDips(m_nHeight, dpi));
+
+          if (viewHeight != dipsHeight || viewWidth != dipsWidth)
+          {
+            if (!appView.TryResizeView(winrt::Windows::Foundation::Size(dipsWidth, dipsHeight)))
+            {
+              CLog::LogF(LOGDEBUG, "Resizing ApplicationView failed.");
+            }
+          }
+
+          ApplicationView::PreferredLaunchViewSize(
+              winrt::Windows::Foundation::Size(dipsWidth, dipsHeight));
+          ApplicationView::PreferredLaunchWindowingMode(
+              ApplicationViewWindowingMode::PreferredLaunchViewSize);
+        }
+      });
 }
 
 bool CWinSystemWin10::SetFullScreen(bool fullScreen, RESOLUTION_INFO& res, bool blankOtherDisplays)
@@ -235,8 +250,9 @@ bool CWinSystemWin10::SetFullScreen(bool fullScreen, RESOLUTION_INFO& res, bool 
   {
     if (m_coreWindow)
     {
-      m_nLeft = m_coreWindow.Bounds().X;
-      m_nTop = m_coreWindow.Bounds().Y;
+      const auto bounds = RunOnViewThread([this] { return m_coreWindow.Bounds(); });
+      m_nLeft = bounds.X;
+      m_nTop = bounds.Y;
       m_ValidWindowedPosition = true;
     }
   }
@@ -315,28 +331,32 @@ CHDRCapabilities CWinSystemWin10::GetDisplayHDRCapabilities() const
                                          L"IsDolbyVisionLowLatencySupported"))
     return caps;
 
-  try
-  {
-    const auto hdmiInfo = HdmiDisplayInformation::GetForCurrentView();
-    if (!hdmiInfo)
-      return caps;
-
-    for (const auto& mode : hdmiInfo.GetSupportedDisplayModes())
-    {
-      if (mode.IsDolbyVisionLowLatencySupported())
+  return RunOnViewThread(
+      [&]() -> CHDRCapabilities
       {
-        caps.SetDolbyVision();
-        break;
-      }
-    }
-  }
-  catch (const winrt::hresult_error& e)
-  {
-    CLog::LogF(LOGERROR, "unable to query HDMI display modes: {:#x}",
-               static_cast<uint32_t>(e.code()));
-    return {};
-  }
-  return caps;
+        try
+        {
+          const auto hdmiInfo = HdmiDisplayInformation::GetForCurrentView();
+          if (!hdmiInfo)
+            return caps;
+
+          for (const auto& mode : hdmiInfo.GetSupportedDisplayModes())
+          {
+            if (mode.IsDolbyVisionLowLatencySupported())
+            {
+              caps.SetDolbyVision();
+              break;
+            }
+          }
+        }
+        catch (const winrt::hresult_error& e)
+        {
+          CLog::LogF(LOGERROR, "unable to query HDMI display modes: {:#x}",
+                     static_cast<uint32_t>(e.code()));
+          return {};
+        }
+        return caps;
+      });
 }
 
 bool CWinSystemWin10::SetDolbyVisionOutput(bool enabled)
@@ -347,59 +367,65 @@ bool CWinSystemWin10::SetDolbyVisionOutput(bool enabled)
     return false;
 
   // also called from the renderer's destructor
-  try
-  {
-    const auto hdmiInfo = HdmiDisplayInformation::GetForCurrentView();
-    if (!hdmiInfo)
-      return false;
-
-    const auto hdrOption = enabled ? HdmiDisplayHdrOption::DolbyVisionLowLatency
-                                   : (m_dolbyVisionPreviousHdrState ? HdmiDisplayHdrOption::Eotf2084
-                                                                    : HdmiDisplayHdrOption::None);
-    const auto currentMode = hdmiInfo.GetCurrentDisplayMode();
-    const auto isCurrentMode = [&](const UnsupportedDolbyVisionMode& mode)
-    {
-      return mode.width == currentMode.ResolutionWidthInRawPixels() &&
-             mode.height == currentMode.ResolutionHeightInRawPixels() &&
-             fabs(mode.refreshRate - currentMode.RefreshRate()) <= 0.00001;
-    };
-    if (enabled && isCurrentMode(m_unsupportedDolbyVisionMode))
-      return false;
-
-    for (const auto& mode : hdmiInfo.GetSupportedDisplayModes())
-    {
-      const bool supportsOption =
-          hdrOption == HdmiDisplayHdrOption::DolbyVisionLowLatency
-              ? mode.IsDolbyVisionLowLatencySupported()
-              : hdrOption != HdmiDisplayHdrOption::Eotf2084 || mode.IsSmpte2084Supported();
-      if (mode.ResolutionWidthInRawPixels() == currentMode.ResolutionWidthInRawPixels() &&
-          mode.ResolutionHeightInRawPixels() == currentMode.ResolutionHeightInRawPixels() &&
-          fabs(mode.RefreshRate() - currentMode.RefreshRate()) <= 0.00001 && supportsOption)
+  return RunOnViewThread(
+      [&]() -> bool
       {
-        const bool hdrWasOn = DX::DeviceResources::Get()->IsHDROutput();
-        const bool success = Wait(hdmiInfo.RequestSetCurrentDisplayModeAsync(mode, hdrOption));
-        if (success)
-          m_dolbyVisionPreviousHdrState = enabled && hdrWasOn;
-        return success;
-      }
-    }
+        try
+        {
+          const auto hdmiInfo = HdmiDisplayInformation::GetForCurrentView();
+          if (!hdmiInfo)
+            return false;
 
-    if (enabled)
-    {
-      m_unsupportedDolbyVisionMode = {currentMode.ResolutionWidthInRawPixels(),
-                                      currentMode.ResolutionHeightInRawPixels(),
-                                      currentMode.RefreshRate()};
-      CLog::LogF(LOGINFO, "no Dolby Vision output mode for {}x{} @ {:.3f}Hz",
-                 m_unsupportedDolbyVisionMode.width, m_unsupportedDolbyVisionMode.height,
-                 m_unsupportedDolbyVisionMode.refreshRate);
-    }
-  }
-  catch (const winrt::hresult_error& e)
-  {
-    CLog::LogF(LOGERROR, "unable to {} Dolby Vision output: {:#x}", enabled ? "enable" : "disable",
-               static_cast<uint32_t>(e.code()));
-  }
-  return false;
+          const auto hdrOption =
+              enabled ? HdmiDisplayHdrOption::DolbyVisionLowLatency
+                      : (m_dolbyVisionPreviousHdrState ? HdmiDisplayHdrOption::Eotf2084
+                                                       : HdmiDisplayHdrOption::None);
+          const auto currentMode = hdmiInfo.GetCurrentDisplayMode();
+          const auto isCurrentMode = [&](const UnsupportedDolbyVisionMode& mode)
+          {
+            return mode.width == currentMode.ResolutionWidthInRawPixels() &&
+                   mode.height == currentMode.ResolutionHeightInRawPixels() &&
+                   fabs(mode.refreshRate - currentMode.RefreshRate()) <= 0.00001;
+          };
+          if (enabled && isCurrentMode(m_unsupportedDolbyVisionMode))
+            return false;
+
+          for (const auto& mode : hdmiInfo.GetSupportedDisplayModes())
+          {
+            const bool supportsOption =
+                hdrOption == HdmiDisplayHdrOption::DolbyVisionLowLatency
+                    ? mode.IsDolbyVisionLowLatencySupported()
+                    : hdrOption != HdmiDisplayHdrOption::Eotf2084 || mode.IsSmpte2084Supported();
+            if (mode.ResolutionWidthInRawPixels() == currentMode.ResolutionWidthInRawPixels() &&
+                mode.ResolutionHeightInRawPixels() == currentMode.ResolutionHeightInRawPixels() &&
+                fabs(mode.RefreshRate() - currentMode.RefreshRate()) <= 0.00001 && supportsOption)
+            {
+              const bool hdrWasOn = DX::DeviceResources::Get()->IsHDROutput();
+              const bool success =
+                  Wait(hdmiInfo.RequestSetCurrentDisplayModeAsync(mode, hdrOption));
+              if (success)
+                m_dolbyVisionPreviousHdrState = enabled && hdrWasOn;
+              return success;
+            }
+          }
+
+          if (enabled)
+          {
+            m_unsupportedDolbyVisionMode = {currentMode.ResolutionWidthInRawPixels(),
+                                            currentMode.ResolutionHeightInRawPixels(),
+                                            currentMode.RefreshRate()};
+            CLog::LogF(LOGINFO, "no Dolby Vision output mode for {}x{} @ {:.3f}Hz",
+                       m_unsupportedDolbyVisionMode.width, m_unsupportedDolbyVisionMode.height,
+                       m_unsupportedDolbyVisionMode.refreshRate);
+          }
+        }
+        catch (const winrt::hresult_error& e)
+        {
+          CLog::LogF(LOGERROR, "unable to {} Dolby Vision output: {:#x}",
+                     enabled ? "enable" : "disable", static_cast<uint32_t>(e.code()));
+        }
+        return false;
+      });
 }
 
 bool CWinSystemWin10::ChangeResolution(const RESOLUTION_INFO& res, bool forceChange /*= false*/)
@@ -411,64 +437,72 @@ bool CWinSystemWin10::ChangeResolution(const RESOLUTION_INFO& res, bool forceCha
 
   if (ApiInformation::IsTypePresent(L"Windows.Graphics.Display.Core.HdmiDisplayInformation"))
   {
-    bool changed = false;
-    auto hdmiInfo = HdmiDisplayInformation::GetForCurrentView();
     const bool needHDR = DX::DeviceResources::Get()->IsHDROutput();
-
-    if (hdmiInfo != nullptr)
-    {
-      // default mode not in list of supported display modes
-      // TO DO: is still necessary? (or now all modes are listed?)
-      if (!needHDR && res.iScreenWidth == details->ScreenWidth &&
-          res.iScreenHeight == details->ScreenHeight &&
-          fabs(res.fRefreshRate - details->RefreshRate) <= 0.00001)
-      {
-        Wait(hdmiInfo.SetDefaultDisplayModeAsync());
-        changed = true;
-      }
-      else
-      {
-        bool needStereo = CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoMode() ==
-                          RenderStereoMode::HARDWAREBASED;
-        auto hdmiModes = hdmiInfo.GetSupportedDisplayModes();
-
-        // For backward compatibility (also old Xbox models) only match color space for HDR modes
-        // and keep SDR modes selection as it is (any color space). Assumes SDR modes listed first.
-        // TO DO: for HDR modes make use of IsSmpte2084Supported() but has issues with current code.
-        // TO DO: for SDR implement preference for BT.709 color space but also fallback to sRGB.
-        HdmiDisplayMode selected = nullptr;
-        for (const auto& mode : hdmiModes)
+    const bool needStereo = CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoMode() ==
+                            RenderStereoMode::HARDWAREBASED;
+    const bool changed = RunOnViewThread(
+        [&]
         {
-          if ((!needHDR || (needHDR && mode.ColorSpace() == HdmiDisplayColorSpace::BT2020)) &&
-              res.iScreenWidth == mode.ResolutionWidthInRawPixels() &&
-              res.iScreenHeight == mode.ResolutionHeightInRawPixels() &&
-              fabs(res.fRefreshRate - mode.RefreshRate()) <= 0.00001)
+          bool modeChanged = false;
+          auto hdmiInfo = HdmiDisplayInformation::GetForCurrentView();
+
+          if (hdmiInfo != nullptr)
           {
-            selected = mode;
-            if (needStereo == mode.StereoEnabled())
-              break;
-          }
-        }
+            // default mode not in list of supported display modes
+            // TO DO: is still necessary? (or now all modes are listed?)
+            if (!needHDR && res.iScreenWidth == details->ScreenWidth &&
+                res.iScreenHeight == details->ScreenHeight &&
+                fabs(res.fRefreshRate - details->RefreshRate) <= 0.00001)
+            {
+              Wait(hdmiInfo.SetDefaultDisplayModeAsync());
+              modeChanged = true;
+            }
+            else
+            {
+              auto hdmiModes = hdmiInfo.GetSupportedDisplayModes();
 
-        if (selected != nullptr)
-        {
-          changed = Wait(hdmiInfo.RequestSetCurrentDisplayModeAsync(
-              selected, needHDR ? HdmiDisplayHdrOption::Eotf2084 : HdmiDisplayHdrOption::None));
-        }
-      }
-    }
+              // For backward compatibility (also old Xbox models) only match color space for HDR modes
+              // and keep SDR modes selection as it is (any color space). Assumes SDR modes listed first.
+              // TO DO: for HDR modes make use of IsSmpte2084Supported() but has issues with current code.
+              // TO DO: for SDR implement preference for BT.709 color space but also fallback to sRGB.
+              HdmiDisplayMode selected = nullptr;
+              for (const auto& mode : hdmiModes)
+              {
+                if ((!needHDR || (needHDR && mode.ColorSpace() == HdmiDisplayColorSpace::BT2020)) &&
+                    res.iScreenWidth == mode.ResolutionWidthInRawPixels() &&
+                    res.iScreenHeight == mode.ResolutionHeightInRawPixels() &&
+                    fabs(res.fRefreshRate - mode.RefreshRate()) <= 0.00001)
+                {
+                  selected = mode;
+                  if (needStereo == mode.StereoEnabled())
+                    break;
+                }
+              }
+
+              if (selected != nullptr)
+              {
+                modeChanged = Wait(hdmiInfo.RequestSetCurrentDisplayModeAsync(
+                    selected,
+                    needHDR ? HdmiDisplayHdrOption::Eotf2084 : HdmiDisplayHdrOption::None));
+              }
+            }
+          }
+          return modeChanged;
+        });
 
     // changing display mode doesn't fire CoreWindow::SizeChanged event
     if (changed && m_bWindowCreated)
     {
-      // dispatch all events currently pending in the queue to change window's content
-      m_coreWindow.Dispatcher().ProcessEvents(CoreProcessEventsOption::ProcessOneAndAllPending);
+      auto& winEvents = dynamic_cast<CWinEventsWin10&>(*m_winEvents);
+      // apply the events the mode change caused, such as a new DPI, before resizing
+      winEvents.ProcessPendingWindowEvents();
 
-      float dpi = DisplayInformation::GetForCurrentView().LogicalDpi();
+      const float dpi =
+          RunOnViewThread([] { return DisplayInformation::GetForCurrentView().LogicalDpi(); });
       float dipsW = DX::ConvertPixelsToDips(m_nWidth, dpi);
       float dipsH = DX::ConvertPixelsToDips(m_nHeight, dpi);
 
-      dynamic_cast<CWinEventsWin10&>(*m_winEvents).OnResize(dipsW, dipsH);
+      winEvents.OnResize(dipsW, dipsH);
     }
     return changed;
   }
@@ -507,31 +541,35 @@ void CWinSystemWin10::UpdateResolutions()
 
   if (ApiInformation::IsTypePresent(L"Windows.Graphics.Display.Core.HdmiDisplayInformation"))
   {
-    auto hdmiInfo = HdmiDisplayInformation::GetForCurrentView();
-    if (hdmiInfo != nullptr)
-    {
-      auto hdmiModes = hdmiInfo.GetSupportedDisplayModes();
-      for (const auto& mode : hdmiModes)
-      {
-        RESOLUTION_INFO res;
-        res.iWidth = mode.ResolutionWidthInRawPixels();
-        res.iHeight = mode.ResolutionHeightInRawPixels();
-        res.bFullScreen = true;
-        res.dwFlags = 0;
-        res.fRefreshRate = mode.RefreshRate();
-        res.fPixelRatio = 1.0f;
-        res.iScreenWidth = res.iWidth;
-        res.iScreenHeight = res.iHeight;
-        res.iSubtitles = res.iHeight;
-        res.strMode = StringUtils::Format("Default: {}x{} @ {:.2f}Hz", res.iWidth, res.iHeight,
-                                          res.fRefreshRate);
-        GetGfxContext().ResetOverscan(res);
+    RunOnViewThread(
+        [this]
+        {
+          auto hdmiInfo = HdmiDisplayInformation::GetForCurrentView();
+          if (hdmiInfo != nullptr)
+          {
+            auto hdmiModes = hdmiInfo.GetSupportedDisplayModes();
+            for (const auto& mode : hdmiModes)
+            {
+              RESOLUTION_INFO res;
+              res.iWidth = mode.ResolutionWidthInRawPixels();
+              res.iHeight = mode.ResolutionHeightInRawPixels();
+              res.bFullScreen = true;
+              res.dwFlags = 0;
+              res.fRefreshRate = mode.RefreshRate();
+              res.fPixelRatio = 1.0f;
+              res.iScreenWidth = res.iWidth;
+              res.iScreenHeight = res.iHeight;
+              res.iSubtitles = res.iHeight;
+              res.strMode = StringUtils::Format("Default: {}x{} @ {:.2f}Hz", res.iWidth,
+                                                res.iHeight, res.fRefreshRate);
+              GetGfxContext().ResetOverscan(res);
 
-        if (AddResolution(res))
-          CLog::Log(LOGINFO, "Additional mode: {} {}", res.strMode,
-                    mode.Is2086MetadataSupported() ? "(HDR)" : "");
-      }
-    }
+              if (AddResolution(res))
+                CLog::Log(LOGINFO, "Additional mode: {} {}", res.strMode,
+                          mode.Is2086MetadataSupported() ? "(HDR)" : "");
+            }
+          }
+        });
   }
 
   CDisplaySettings::GetInstance().ApplyCalibrations();
@@ -557,7 +595,8 @@ bool CWinSystemWin10::AddResolution(const RESOLUTION_INFO &res)
 
 void CWinSystemWin10::GetConnectedDisplays(std::vector<MONITOR_DETAILS>& outputs)
 {
-  auto dispatcher = m_coreWindow.Dispatcher();
+  auto dispatcher =
+      winrt::Windows::ApplicationModel::Core::CoreApplication::MainView().Dispatcher();
   DispatchedHandler handler([&]()
   {
     MONITOR_DETAILS md = {};
@@ -629,18 +668,22 @@ void CWinSystemWin10::ShowOSMouse(bool show)
   if (!m_coreWindow)
     return;
 
-  DispatchedHandler handler([this, show]()
-  {
-    CoreCursor cursor = nullptr;
-    if (show)
-      cursor = CoreCursor(CoreCursorType::Arrow, 1);
-    m_coreWindow.PointerCursor(cursor);
-  });
+  // may run after this object is gone, so it holds the window itself
+  DispatchedHandler handler(
+      [window = m_coreWindow, show]()
+      {
+        CoreCursor cursor = nullptr;
+        if (show)
+          cursor = CoreCursor(CoreCursorType::Arrow, 1);
+        window.PointerCursor(cursor);
+      });
 
-  if (m_coreWindow.Dispatcher().HasThreadAccess())
+  const CoreDispatcher dispatcher =
+      winrt::Windows::ApplicationModel::Core::CoreApplication::MainView().Dispatcher();
+  if (dispatcher.HasThreadAccess())
     handler();
   else
-    m_coreWindow.Dispatcher().RunAsync(CoreDispatcherPriority::Normal, handler);
+    dispatcher.RunAsync(CoreDispatcherPriority::Normal, handler);
 }
 
 bool CWinSystemWin10::Minimize()
@@ -730,7 +773,9 @@ std::string CWinSystemWin10::GetClipboardText()
 {
   std::wstring unicode_text;
 
-  auto contentView = Clipboard::GetContent();
+  // the clipboard only works on the view's thread, but the text is waited for here so that thread
+  // stays free to complete it
+  auto contentView = RunOnViewThread([] { return Clipboard::GetContent(); });
   if (contentView.Contains(StandardDataFormats::Text()))
   {
     auto text = Wait(contentView.GetTextAsync());

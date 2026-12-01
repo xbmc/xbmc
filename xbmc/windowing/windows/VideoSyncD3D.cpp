@@ -23,6 +23,10 @@
 #include <mutex>
 
 #ifdef TARGET_WINDOWS_STORE
+#include "platform/win10/ViewThread.h"
+
+#include <optional>
+
 #include <winrt/Windows.Graphics.Display.Core.h>
 #endif
 
@@ -168,12 +172,16 @@ float CVideoSyncD3D::GetFps()
 #else
   using namespace winrt::Windows::Graphics::Display::Core;
 
-  auto hdmiInfo = HdmiDisplayInformation::GetForCurrentView();
-  if (hdmiInfo) // Xbox only
-  {
-    auto currentMode = hdmiInfo.GetCurrentDisplayMode();
-    m_fps = static_cast<float>(currentMode.RefreshRate());
-  }
+  const std::optional<double> refreshRate = KODI::PLATFORM::WINDOWS10::RunOnViewThread(
+      []() -> std::optional<double>
+      {
+        auto hdmiInfo = HdmiDisplayInformation::GetForCurrentView();
+        if (!hdmiInfo) // Xbox only
+          return {};
+        return hdmiInfo.GetCurrentDisplayMode().RefreshRate();
+      });
+  if (refreshRate)
+    m_fps = static_cast<float>(*refreshRate);
 #endif
 
   if (m_fps == 0.0)
