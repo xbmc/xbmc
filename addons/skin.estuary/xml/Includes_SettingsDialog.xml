@@ -244,10 +244,10 @@
 		<control type="radiobutton" id="22111">
 			<label>- $LOCALIZE[31178]</label>
 			<include>DialogSettingButton</include>
-			<visible>System.HasAddon(script.embuary.info)</visible>
-			<onclick condition="System.AddonIsEnabled(script.embuary.info)">Skin.ToggleSetting(home_no_Embuary_movies_categories)</onclick>
-			<onclick condition="System.HasAddon(script.embuary.info) + !System.AddonIsEnabled(script.embuary.info)">EnableAddon(script.embuary.info)</onclick>
-			<selected>System.AddonIsEnabled(script.embuary.info) + !Skin.HasSetting(home_no_Embuary_movies_categories)</selected>	
+			<visible>System.HasAddon(script.skin.info.service)</visible>
+			<onclick condition="System.AddonIsEnabled(script.skin.info.service)">Skin.ToggleSetting(home_no_skin_info_service_movies_categories)</onclick>
+			<onclick condition="System.HasAddon(script.skin.info.service) + !System.AddonIsEnabled(script.skin.info.service)">EnableAddon(script.skin.info.service)</onclick>
+			<selected>System.AddonIsEnabled(script.skin.info.service) + !Skin.HasSetting(home_no_skin_info_service_movies_categories)</selected>	
 			<enable>!Skin.HasSetting(home_no_movies_categories_widget)</enable>
 		</control>
 		<control type="button" id="22108">
@@ -306,10 +306,10 @@
 		<control type="radiobutton" id="22112">
 			<label>- $LOCALIZE[31179]</label>
 			<include>DialogSettingButton</include>
-			<visible>System.HasAddon(script.embuary.info)</visible>
-			<onclick condition="System.AddonIsEnabled(script.embuary.info)">Skin.ToggleSetting(home_no_Embuary_tvshows_categories)</onclick>
-			<onclick condition="System.HasAddon(script.embuary.info) + !System.AddonIsEnabled(script.embuary.info)">EnableAddon(script.embuary.info)</onclick>
-			<selected>System.AddonIsEnabled(script.embuary.info) + !Skin.HasSetting(home_no_Embuary_tvshows_categories)</selected>
+			<visible>System.HasAddon(script.skin.info.service)</visible>
+			<onclick condition="System.AddonIsEnabled(script.skin.info.service)">Skin.ToggleSetting(home_no_skin_info_service_tvshows_categories)</onclick>
+			<onclick condition="System.HasAddon(script.skin.info.service) + !System.AddonIsEnabled(script.skin.info.service)">EnableAddon(script.skin.info.service)</onclick>
+			<selected>System.AddonIsEnabled(script.skin.info.service) + !Skin.HasSetting(home_no_skin_info_service_tvshows_categories)</selected>
 			<enable>!Skin.HasSetting(home_no_tvshows_categories_widget)</enable>
 		</control>
 		<control type="button" id="22108">
