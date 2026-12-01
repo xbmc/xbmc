@@ -45,20 +45,4 @@ public:
                             std::vector<CCaptionBlock>& reorderBuffer) override;
 
   const char* GetName() const override { return "H264AVCCBitstreamParser"; }
-
-private:
-  /*!
-   * \brief Parse SEI NAL unit for closed caption data
-   *
-   * SEI structure: [payload_type] [payload_size] [payload_data] [repeat...]
-   * Looks for payload type 4 (user_data_registered_itu_t_t35) containing GA94 CC data.
-   *
-   * \param buf Pointer to SEI NAL unit data
-   * \param len Length of SEI NAL unit
-   * \param pts Presentation timestamp
-   * \param tempBuffer Temporary buffer for CC data
-   */
-  void ParseSEINALUnit(std::span<const uint8_t> buf,
-                       double pts,
-                       std::vector<CCaptionBlock>& tempBuffer);
 };

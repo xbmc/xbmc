@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cstdint>
+#include <initializer_list>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -20,6 +21,75 @@
 namespace
 {
 using SlicePayload = std::array<uint8_t, 4>;
+using Bytes = std::vector<uint8_t>;
+
+// SEI messages: user_data_registered_itu_t_t35 with ATSC A/53 captions (GA94) of two cc_data
+// triplets, and those triplets
+const Bytes CAPTIONS_MESSAGE{0x04, 0x11, 0xB5, 0x00, 0x31, 'G',  'A',  '9',  '4', 0x03,
+                             0x42, 0xFF, 0xFC, 0x94, 0x2C, 0xFD, 0x80, 0x80, 0xFF};
+const Bytes CAPTIONS{0xFC, 0x94, 0x2C, 0xFD, 0x80, 0x80};
+// pic_timing of two bytes
+const Bytes PIC_TIMING_MESSAGE{0x01, 0x02, 0x12, 0x34};
+// user_data_unregistered whose UUID happens to start as captions do
+const Bytes UNREGISTERED_MESSAGE{0x05, 0x10, 0xB5, 0x00, 0x31, 'G',  'A',  '9',  '4',
+                                 0x03, 0x42, 0xFF, 0xFC, 0x94, 0x2C, 0xFD, 0x80, 0x80};
+const Bytes I_SLICE{0x65, 0x88, 0x80, 0x80, 0x80};
+
+// An SEI NAL unit of messages, with its trailing bits
+Bytes Sei(std::initializer_list<Bytes> messages)
+{
+  Bytes unit{0x06};
+  for (const Bytes& message : messages)
+    unit.insert(unit.end(), message.begin(), message.end());
+  unit.push_back(0x80);
+  return unit;
+}
+
+// NAL units with start codes, four bytes long for the first
+Bytes AnnexB(const std::vector<Bytes>& units)
+{
+  Bytes data{0x00};
+  for (const Bytes& unit : units)
+  {
+    data.insert(data.end(), {0x00, 0x00, 0x01});
+    data.insert(data.end(), unit.begin(), unit.end());
+  }
+  return data;
+}
+
+// NAL units with big-endian sizes of lengthSize bytes
+Bytes Sized(const std::vector<Bytes>& units, int lengthSize = 4)
+{
+  Bytes data;
+  for (const Bytes& unit : units)
+  {
+    for (int i = lengthSize - 1; i >= 0; --i)
+      data.push_back(static_cast<uint8_t>(unit.size() >> (8 * i)));
+    data.insert(data.end(), unit.begin(), unit.end());
+  }
+  return data;
+}
+
+// The caption blocks a parser reads from a packet
+template<typename Parser>
+std::vector<CCaptionBlock> ReadCaptions(Bytes data, Parser parser = {})
+{
+  DemuxPacket packet;
+  packet.pData = data.data();
+  packet.iSize = static_cast<int>(data.size());
+
+  std::vector<CCaptionBlock> tempBuffer;
+  std::vector<CCaptionBlock> reorderBuffer;
+  parser.ParsePacket(&packet, tempBuffer, reorderBuffer);
+  tempBuffer.insert(tempBuffer.end(), reorderBuffer.begin(), reorderBuffer.end());
+  return tempBuffer;
+}
+
+void ExpectCaptionsOnce(const std::vector<CCaptionBlock>& blocks)
+{
+  ASSERT_EQ(blocks.size(), 1u);
+  EXPECT_EQ(blocks[0].m_data, CAPTIONS);
+}
 
 template<typename Parser>
 CCPictureType Parse(std::vector<uint8_t>& data)
@@ -77,4 +147,31 @@ TEST(TestCCBitstreamParser, MalformedSlice)
   const SlicePayload payload{0x00, 0x00, 0x00, 0x00}; // no Exp-Golomb stop bit
   EXPECT_EQ(ParseAnnexB(0x41, payload), CCPictureType::INVALID);
   EXPECT_EQ(ParseAvcc(0x41, payload), CCPictureType::INVALID);
+}
+
+TEST(TestCCBitstreamParser, CaptionsAreReadOnce)
+{
+  // In an SEI unit of their own after another SEI unit, and in one unit with the other message
+  const std::vector<std::vector<Bytes>> accessUnits{
+      {Sei({PIC_TIMING_MESSAGE}), Sei({CAPTIONS_MESSAGE}), I_SLICE},
+      {Sei({PIC_TIMING_MESSAGE, CAPTIONS_MESSAGE}), I_SLICE}};
+  for (const std::vector<Bytes>& units : accessUnits)
+  {
+    ExpectCaptionsOnce(ReadCaptions<CH264AnnexBBitstreamParser>(AnnexB(units)));
+    ExpectCaptionsOnce(ReadCaptions<CH264AVCCBitstreamParser>(Sized(units)));
+  }
+}
+
+TEST(TestCCBitstreamParser, CaptionsAreReadFromRegisteredUserDataOnly)
+{
+  // Bytes that look like captions in another kind of SEI message, or in a slice, aren't captions
+  Bytes slice{I_SLICE};
+  slice.insert(slice.end(), CAPTIONS_MESSAGE.begin() + 2, CAPTIONS_MESSAGE.end());
+  const std::vector<std::vector<Bytes>> accessUnits{{Sei({UNREGISTERED_MESSAGE}), I_SLICE},
+                                                    {Sei({PIC_TIMING_MESSAGE}), slice}};
+  for (const std::vector<Bytes>& units : accessUnits)
+  {
+    EXPECT_TRUE(ReadCaptions<CH264AnnexBBitstreamParser>(AnnexB(units)).empty());
+    EXPECT_TRUE(ReadCaptions<CH264AVCCBitstreamParser>(Sized(units)).empty());
+  }
 }

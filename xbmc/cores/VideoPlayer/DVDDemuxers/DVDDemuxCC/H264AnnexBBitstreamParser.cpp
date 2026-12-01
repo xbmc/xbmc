@@ -13,8 +13,10 @@
 #include "utils/log.h"
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <ranges>
+#include <span>
 
 CCPictureType CH264AnnexBBitstreamParser::ParsePacket(DemuxPacket* pPacket,
                                                       std::vector<CCaptionBlock>& tempBuffer,
@@ -70,24 +72,13 @@ CCPictureType CH264AnnexBBitstreamParser::ParsePacket(DemuxPacket* pPacket,
       // SEI NAL unit (type 6) - extract closed caption data
       else if (scode == 0x06)
       {
-        std::span<const uint8_t> buf(pPacket->pData + p, len);
-
-        // Simplified check for GA94 closed caption data in SEI
-        // Search for GA94 marker and pass to ProcessSEIPayload for full validation
-        // ProcessSEIPayload handles both ITU-T T.35 format and direct GA94 format
-        for (int i = 0; i <= len - 8; i++)
-        {
-          if (buf[i] == 'G' && buf[i + 1] == 'A' && buf[i + 2] == '9' && buf[i + 3] == '4' &&
-              buf[i + 4] == 3)
-          {
-            // Pass from start of potential ITU-T T.35 prefix (3 bytes before GA94)
-            // or from GA94 itself if no prefix exists
-            int startOffset = (i >= 3) ? i - 3 : i;
-            ProcessSEIPayload(buf.subspan(startOffset, len - startOffset), pPacket->pts,
-                              tempBuffer);
-            break;
-          }
-        }
+        // The unit runs from its header, the last byte of startcode, to the next start code
+        constexpr std::array<uint8_t, 3> START_CODE{0x00, 0x00, 0x01};
+        const uint8_t* const unit = pPacket->pData + p - 1;
+        const uint8_t* const unitEnd =
+            std::search(pPacket->pData + p, pPacket->pData + pPacket->iSize, START_CODE.begin(),
+                        START_CODE.end());
+        ParseSEINALUnit(std::span(unit, unitEnd), pPacket->pts, tempBuffer);
       }
     }
 
