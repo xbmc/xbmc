@@ -339,12 +339,21 @@ class ISetInfoTagLoader;
     //! \brief The modified time of a folder, as its parent's listing gave it or read now
     std::optional<int64_t> FolderTime(const std::string& folder);
 
+    /*!
+     \brief Whether a listing gives each of its folders the folder's own modified time, so that
+     FolderTime() needn't read it again: an NFS listing does (with libnfs's directory cache off).
+     Elsewhere a folder's time in its parent's listing can lag behind its own, as on NTFS after a
+     file is added to it, so it is read from the folder itself.
+     */
+    virtual bool ListedTimeIsOwn(const std::string& folder) const;
+
     //! \brief Whether a folder is an extras folder, or is below one
     static bool IsInVideoExtrasFolder(const std::string& folder);
 
     /*! \brief The folders of a listing that a scan looks into: neither hidden, nor part of the disc
      it holds (but in an extras folder, whose extras are added from every folder below it), nor
-     excluded.
+     excluded. Where the listing gives a folder its own time (ListedTimeIsOwn()), that time is
+     kept for FolderTime().
      \param tvShow whether the listing is of a show's folder, whose walk looks into a disc structure
      down to the disc's index
      */
