@@ -1,4 +1,5 @@
-set(SOURCES TestCaptureConvert.cpp
+set(SOURCES TestCaptureComposite.cpp
+            TestCaptureConvert.cpp
             TestCaptureMetadata.cpp
             TestCaptureReadback.cpp
             TestCaptureReadbackGLES.cpp
