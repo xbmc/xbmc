@@ -185,8 +185,7 @@ public class SyncChannelJobService extends JobService
         freshsubscriptions.add(sub);
       }
 
-      // Kick off a job to update default programs.
-      // The program job should verify if the channel is visible before updating programs.
+      // Delete the channels that are gone while the saved list has them, or an interrupted sync leaves them.
       for (Iterator<Subscription> iterator = subscriptions.iterator(); iterator.hasNext();)
       {
         Subscription channel = iterator.next();
@@ -214,13 +213,19 @@ public class SyncChannelJobService extends JobService
             scheduler.cancel(TvUtil.getTriggeredJobIdForChannelId(chanid));
           if (scheduler.getPendingJob(TvUtil.getTimedJobIdForChannelId(chanid)) != null)
             scheduler.cancel(TvUtil.getTimedJobIdForChannelId(chanid));
-
-          continue;
         }
+      }
+
+      // The program jobs look their channel up in the saved list.
+      XBMCDatabase.saveSubscriptions(mContext, freshsubscriptions);
+
+      // Kick off a job to update default programs.
+      // The program job should verify if the channel is visible before updating programs.
+      for (Subscription channel : subscriptions)
+      {
         TvUtil.scheduleTriggeredSyncingProgramsForChannel(mContext, channel.getChannelId());
         TvUtil.scheduleTimedSyncingProgramsForChannel(mContext, channel.getChannelId());
       }
-      XBMCDatabase.saveSubscriptions(mContext, freshsubscriptions);
 
       return true;
     }
