@@ -14,6 +14,7 @@
 #include "windowing/WinSystem.h"
 #include "windowing/gbm/drm/DRMAtomic.h"
 
+#include <algorithm>
 #include <utility>
 
 using namespace KODI::WINDOWING::GBM;
@@ -219,16 +220,33 @@ void CVideoLayerBridgeDRMPRIME::SetVideoPlane(CVideoBufferDRMPRIME* buffer, cons
   if (!PrepareBuffer(buffer))
     return;
 
-  m_DRM->AddProperty(plane, "FB_ID", m_fb_id);
-  m_DRM->AddProperty(plane, "CRTC_ID", m_DRM->GetCrtc()->GetCrtcId());
-  m_DRM->AddProperty(plane, "SRC_X", 0);
-  m_DRM->AddProperty(plane, "SRC_Y", 0);
-  m_DRM->AddProperty(plane, "SRC_W", buffer->GetWidth() << 16);
-  m_DRM->AddProperty(plane, "SRC_H", buffer->GetHeight() << 16);
-  m_DRM->AddProperty(plane, "CRTC_X", static_cast<int32_t>(destRect.x1) & ~1);
-  m_DRM->AddProperty(plane, "CRTC_Y", static_cast<int32_t>(destRect.y1) & ~1);
-  m_DRM->AddProperty(plane, "CRTC_W", (static_cast<uint32_t>(destRect.Width()) + 1) & ~1);
-  m_DRM->AddProperty(plane, "CRTC_H", (static_cast<uint32_t>(destRect.Height()) + 1) & ~1);
+  AddVideoPlaneProperties([this](CDRMObject* object, const char* name, uint64_t value)
+                          { return m_DRM->AddProperty(object, name, value); }, plane, m_fb_id,
+                          buffer, destRect);
+}
+
+bool CVideoLayerBridgeDRMPRIME::AddVideoPlaneProperties(
+    const CDRMAtomic::PropertyAdder& addProperty,
+    CDRMPlane* plane,
+    uint32_t fbId,
+    CVideoBufferDRMPRIME* buffer,
+    const CRect& destRect) const
+{
+  const std::pair<const char*, uint64_t> properties[] = {
+      {"FB_ID", fbId},
+      {"CRTC_ID", m_DRM->GetCrtc()->GetCrtcId()},
+      {"SRC_X", 0},
+      {"SRC_Y", 0},
+      {"SRC_W", static_cast<uint64_t>(buffer->GetWidth()) << 16},
+      {"SRC_H", static_cast<uint64_t>(buffer->GetHeight()) << 16},
+      {"CRTC_X", static_cast<uint64_t>(static_cast<int32_t>(destRect.x1) & ~1)},
+      {"CRTC_Y", static_cast<uint64_t>(static_cast<int32_t>(destRect.y1) & ~1)},
+      {"CRTC_W", (static_cast<uint32_t>(destRect.Width()) + 1) & ~1},
+      {"CRTC_H", (static_cast<uint32_t>(destRect.Height()) + 1) & ~1},
+  };
+
+  return std::ranges::all_of(properties, [&](const auto& property)
+                             { return addProperty(plane, property.first, property.second); });
 }
 
 void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane()

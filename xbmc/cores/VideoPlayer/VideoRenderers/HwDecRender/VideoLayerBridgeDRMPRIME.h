@@ -11,21 +11,11 @@
 #include "cores/VideoPlayer/Buffers/DmaBufIdentityCache.h"
 #include "cores/VideoPlayer/Interface/StreamInfo.h"
 #include "windowing/gbm/VideoLayerBridge.h"
+#include "windowing/gbm/drm/DRMAtomic.h"
 
 #include <memory>
 
 #include <drm_mode.h>
-
-namespace KODI
-{
-namespace WINDOWING
-{
-namespace GBM
-{
-class CDRMAtomic;
-}
-} // namespace WINDOWING
-} // namespace KODI
 
 class CVideoBufferDRMPRIME;
 
@@ -49,6 +39,11 @@ private:
   bool PrepareBuffer(CVideoBufferDRMPRIME* buffer);
   //! \brief Convert the buffer's descriptor to a framebuffer; 0 on failure.
   uint32_t CreateFramebuffer(CVideoBufferDRMPRIME* buffer);
+  bool AddVideoPlaneProperties(const KODI::WINDOWING::GBM::CDRMAtomic::PropertyAdder& addProperty,
+                               KODI::WINDOWING::GBM::CDRMPlane* plane,
+                               uint32_t fbId,
+                               CVideoBufferDRMPRIME* buffer,
+                               const CRect& destRect) const;
 
   static constexpr size_t MAX_FB_CACHE = 32;
 
