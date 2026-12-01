@@ -636,6 +636,7 @@ struct CAVPlayerDarwin::Impl
       subtitleFiles.SelectCues();
     else
       subtitleFiles.Select(file);
+    CServiceBroker::GetDataCacheCore().SignalSubtitleInfoChange();
     RedrawGUI();
   }
 
