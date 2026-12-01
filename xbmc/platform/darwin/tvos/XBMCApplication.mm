@@ -15,27 +15,43 @@
 
 #import <AVFoundation/AVFoundation.h>
 
-@implementation XBMCApplicationDelegate
+@implementation XBMCSceneDelegate
+{
+  BOOL m_wasInBackground;
+}
 
 - (XBMCController*)xbmcController
 {
   return static_cast<XBMCController*>(self.window.rootViewController);
 }
 
+- (void)handleURLContexts:(NSSet<UIOpenURLContext*>*)URLContexts
+{
+  for (UIOpenURLContext* context in URLContexts)
+  {
+    NSURL* url = context.URL;
+    NSArray* urlComponents = [url.absoluteString componentsSeparatedByString:@"/"];
+    NSString* action = urlComponents[2];
+    if ([action isEqualToString:@"display"] || [action isEqualToString:@"play"])
+      CTVOSTopShelf::GetInstance().HandleTopShelfUrl(url.absoluteString.UTF8String, true);
+  }
+}
+
 #pragma mark - Shutdown Procedures
 
-- (void)applicationWillResignActive:(UIApplication*)application
+- (void)sceneWillResignActive:(UIScene*)scene
 {
   // Occurs when Kodi is interrupted by something
   // (e.g. Siri triggered by user, Control center opened by user, Mutlitask opened by user ...)
 }
 
-- (void)applicationDidEnterBackground:(UIApplication*)application
+- (void)sceneDidEnterBackground:(UIScene*)scene
 {
   // Occurs when Kodi has been backgrounded
   // (e.g. when user uses remote to go to tvOS homescreen)
-  // applicationWillResignActive() will always be called before this method
-  if (application.applicationState == UIApplicationStateBackground)
+  // sceneWillResignActive() will always be called before this method
+  m_wasInBackground = YES;
+  if (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground)
   {
     // the app is turn into background, not in by screen lock which has app state inactive.
     [self.xbmcController pauseAnimation];
@@ -43,26 +59,57 @@
   }
 }
 
-- (void)applicationWillTerminate:(UIApplication*)application
-{
-  [self.xbmcController stopAnimation];
-}
-
 #pragma mark - Startup Procedures
 
-- (void)applicationDidBecomeActive:(UIApplication*)application
+- (void)sceneDidBecomeActive:(UIScene*)scene
 {
   // This function occurs:
   //  * on the first start of Kodi
-  //  * when Kodi has been activated after being suspended by applicationWillResignActive()
-  //  * when Kodi has been foregrounded after applicationDidEnterBackground()
+  //  * when Kodi has been activated after being suspended by sceneWillResignActive()
+  //  * when Kodi has been foregrounded after sceneDidEnterBackground()
 }
 
-- (void)applicationWillEnterForeground:(UIApplication*)application
+- (void)sceneWillEnterForeground:(UIScene*)scene
 {
-  // Occurs only after an applicationDidEnterBackground()
+  // Unlike applicationWillEnterForeground this also occurs on the first start
+  // of Kodi, where there is nothing to resume
+  if (!m_wasInBackground)
+    return;
+  m_wasInBackground = NO;
+
   [self.xbmcController resumeAnimation];
   [self.xbmcController enterForeground];
+}
+
+- (void)scene:(UIScene*)scene
+    willConnectToSession:(UISceneSession*)session
+                 options:(UISceneConnectionOptions*)connectionOptions
+{
+  if (![scene isKindOfClass:UIWindowScene.class])
+    return;
+
+  self.window = [[UIWindow alloc] initWithWindowScene:static_cast<UIWindowScene*>(scene)];
+  // UIKit can disconnect the scene in the background and reconnect it later
+  // with a new delegate. Kodi keeps running meanwhile, reuse its controller.
+  m_wasInBackground = g_xbmcController != nil;
+  self.window.rootViewController = g_xbmcController ?: [XBMCController new];
+  [self.window makeKeyAndVisible];
+  [self.xbmcController startAnimation];
+
+  [self handleURLContexts:connectionOptions.URLContexts];
+}
+
+- (void)scene:(UIScene*)scene openURLContexts:(NSSet<UIOpenURLContext*>*)URLContexts
+{
+  [self handleURLContexts:URLContexts];
+}
+@end
+
+@implementation XBMCApplicationDelegate
+
+- (void)applicationWillTerminate:(UIApplication*)application
+{
+  [g_xbmcController stopAnimation];
 }
 
 - (BOOL)application:(UIApplication*)application
@@ -76,12 +123,6 @@
   // as they will directly cause guisetting to get accessed/created
   // via debug log settings.
   CPreflightHandler::MigrateUserdataXMLToNSUserDefaults();
-
-  // UI setup
-  self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-  self.window.rootViewController = [XBMCController new];
-  [self.window makeKeyAndVisible];
-  [self.xbmcController startAnimation];
 
   // audio session setup
   auto audioSession = AVAudioSession.sharedInstance;
@@ -97,17 +138,6 @@
   if (![audioSession setActive:YES error:&err])
     NSLog(@"audioSession setActive failed: %@", err);
 
-  return YES;
-}
-
-- (BOOL)application:(UIApplication*)app
-            openURL:(NSURL*)url
-            options:(NSDictionary<NSString*, id>*)options
-{
-  NSArray* urlComponents = [url.absoluteString componentsSeparatedByString:@"/"];
-  NSString* action = urlComponents[2];
-  if ([action isEqualToString:@"display"] || [action isEqualToString:@"play"])
-    CTVOSTopShelf::GetInstance().HandleTopShelfUrl(url.absoluteString.UTF8String, true);
   return YES;
 }
 @end
