@@ -50,6 +50,7 @@ using namespace MEDIA_DETECT;
 
 #ifdef TARGET_WINDOWS_STORE
 #include "platform/win10/AsyncHelpers.h"
+#include "platform/win10/ViewThread.h"
 
 #include <ppltasks.h>
 #include <winrt/Windows.Devices.Display.Core.h>
@@ -63,6 +64,7 @@ using namespace winrt::Windows::Devices::Display::Core;
 using namespace winrt::Windows::Graphics::Display;
 using namespace winrt::Windows::Graphics::Display::Core;
 using namespace winrt::Windows::Storage;
+using KODI::PLATFORM::WINDOWS10::RunOnViewThread;
 #endif
 
 void VideoDriverInfo::Log()
@@ -316,20 +318,24 @@ bool CWIN32Util::XBMCShellExecute(const std::string &strPath, bool bWaitForScrip
 std::string CWIN32Util::GetResInfoString()
 {
 #ifdef TARGET_WINDOWS_STORE
-  auto hdmiInfo = HdmiDisplayInformation::GetForCurrentView();
-  if (hdmiInfo) // Xbox
-  {
-    auto mode = hdmiInfo.GetCurrentDisplayMode();
-    return StringUtils::Format(
-        "Desktop Resolution: {}x{} {}Bit at {:.2f}Hz", mode.ResolutionWidthInRawPixels(),
-        mode.ResolutionHeightInRawPixels(), mode.BitsPerPixel(), mode.RefreshRate());
-  }
-  else // Windows 10 UWP
-  {
-    auto info = DisplayInformation::GetForCurrentView();
-    return StringUtils::Format("Desktop Resolution: {}x{}", info.ScreenWidthInRawPixels(),
-                               info.ScreenHeightInRawPixels());
-  }
+  return RunOnViewThread(
+      [&]() -> std::string
+      {
+        auto hdmiInfo = HdmiDisplayInformation::GetForCurrentView();
+        if (hdmiInfo) // Xbox
+        {
+          auto mode = hdmiInfo.GetCurrentDisplayMode();
+          return StringUtils::Format(
+              "Desktop Resolution: {}x{} {}Bit at {:.2f}Hz", mode.ResolutionWidthInRawPixels(),
+              mode.ResolutionHeightInRawPixels(), mode.BitsPerPixel(), mode.RefreshRate());
+        }
+        else // Windows 10 UWP
+        {
+          auto info = DisplayInformation::GetForCurrentView();
+          return StringUtils::Format("Desktop Resolution: {}x{}", info.ScreenWidthInRawPixels(),
+                                     info.ScreenHeightInRawPixels());
+        }
+      });
 #else
   DEVMODE devmode = {};
   devmode.dmSize = sizeof(devmode);
@@ -1229,36 +1235,42 @@ HDR_STATUS CWIN32Util::ToggleWindowsHDR()
   HDR_STATUS status = HDR_STATUS::HDR_TOGGLE_FAILED;
 
 #ifdef TARGET_WINDOWS_STORE
-  auto hdmi = HdmiDisplayInformation::GetForCurrentView();
-
-  if (!hdmi)
-    return status;
-
-  const auto current = hdmi.GetCurrentDisplayMode();
-
-  for (const auto& mode : hdmi.GetSupportedDisplayModes())
-  {
-    if (mode.IsSmpte2084Supported() != current.IsSmpte2084Supported() &&
-        mode.ResolutionHeightInRawPixels() == current.ResolutionHeightInRawPixels() &&
-        mode.ResolutionWidthInRawPixels() == current.ResolutionWidthInRawPixels() &&
-        mode.StereoEnabled() == false &&
-        fabs(mode.RefreshRate() - current.RefreshRate()) <= 0.00001)
-    {
-      if (current.IsSmpte2084Supported()) // HDR is ON
+  status = RunOnViewThread(
+      [&]() -> HDR_STATUS
       {
-        CLog::LogF(LOGINFO, "Toggle Windows HDR Off (ON => OFF).");
-        if (Wait(hdmi.RequestSetCurrentDisplayModeAsync(mode, HdmiDisplayHdrOption::None)))
-          status = HDR_STATUS::HDR_OFF;
-      }
-      else // HDR is OFF
-      {
-        CLog::LogF(LOGINFO, "Toggle Windows HDR On (OFF => ON).");
-        if (Wait(hdmi.RequestSetCurrentDisplayModeAsync(mode, HdmiDisplayHdrOption::Eotf2084)))
-          status = HDR_STATUS::HDR_ON;
-      }
-      break;
-    }
-  }
+        auto hdmi = HdmiDisplayInformation::GetForCurrentView();
+
+        if (!hdmi)
+          return status;
+
+        const auto current = hdmi.GetCurrentDisplayMode();
+
+        for (const auto& mode : hdmi.GetSupportedDisplayModes())
+        {
+          if (mode.IsSmpte2084Supported() != current.IsSmpte2084Supported() &&
+              mode.ResolutionHeightInRawPixels() == current.ResolutionHeightInRawPixels() &&
+              mode.ResolutionWidthInRawPixels() == current.ResolutionWidthInRawPixels() &&
+              mode.StereoEnabled() == false &&
+              fabs(mode.RefreshRate() - current.RefreshRate()) <= 0.00001)
+          {
+            if (current.IsSmpte2084Supported()) // HDR is ON
+            {
+              CLog::LogF(LOGINFO, "Toggle Windows HDR Off (ON => OFF).");
+              if (Wait(hdmi.RequestSetCurrentDisplayModeAsync(mode, HdmiDisplayHdrOption::None)))
+                status = HDR_STATUS::HDR_OFF;
+            }
+            else // HDR is OFF
+            {
+              CLog::LogF(LOGINFO, "Toggle Windows HDR On (OFF => ON).");
+              if (Wait(
+                      hdmi.RequestSetCurrentDisplayModeAsync(mode, HdmiDisplayHdrOption::Eotf2084)))
+                status = HDR_STATUS::HDR_ON;
+            }
+            break;
+          }
+        }
+        return status;
+      });
 #else
   std::wstring gdiDeviceName{CDisplayUtilsWin32::GetCurrentDisplayName()};
   if (gdiDeviceName.empty())
@@ -1310,53 +1322,56 @@ HDR_STATUS CWIN32Util::GetWindowsHDRStatus()
 {
   HDR_STATUS status = HDR_STATUS::HDR_UNSUPPORTED;
 #ifdef TARGET_WINDOWS_STORE
-
-  bool hdrSupported = false;
-  bool hdrEnabled = false;
-
-  auto displayInformation = DisplayInformation::GetForCurrentView();
-
-  if (displayInformation)
-  {
-    auto advancedColorInfo = displayInformation.GetAdvancedColorInfo();
-
-    if (advancedColorInfo)
-    {
-      if (advancedColorInfo.CurrentAdvancedColorKind() == AdvancedColorKind::HighDynamicRange)
+  status = RunOnViewThread(
+      [&]() -> HDR_STATUS
       {
-        hdrSupported = true;
-        hdrEnabled = true;
-      }
-    }
-  }
-  // Try to find out if the display supports HDR even if Windows HDR switch is OFF
-  if (!hdrEnabled)
-  {
-    auto displayManager = DisplayManager::Create(DisplayManagerOptions::None);
+        bool hdrSupported = false;
+        bool hdrEnabled = false;
 
-    if (displayManager)
-    {
-      auto targets = displayManager.GetCurrentTargets();
+        auto displayInformation = DisplayInformation::GetForCurrentView();
 
-      for (const auto& target : targets)
-      {
-        if (target.IsConnected())
+        if (displayInformation)
         {
-          auto displayMonitor = target.TryGetMonitor();
-          if (displayMonitor.MaxLuminanceInNits() >= 400.0f)
+          auto advancedColorInfo = displayInformation.GetAdvancedColorInfo();
+
+          if (advancedColorInfo)
           {
-            hdrSupported = true;
-            break;
+            if (advancedColorInfo.CurrentAdvancedColorKind() == AdvancedColorKind::HighDynamicRange)
+            {
+              hdrSupported = true;
+              hdrEnabled = true;
+            }
           }
         }
-      }
-      displayManager.Close();
-    }
-  }
+        // Try to find out if the display supports HDR even if Windows HDR switch is OFF
+        if (!hdrEnabled)
+        {
+          auto displayManager = DisplayManager::Create(DisplayManagerOptions::None);
 
-  if (hdrSupported)
-    status = hdrEnabled ? HDR_STATUS::HDR_ON : HDR_STATUS::HDR_OFF;
+          if (displayManager)
+          {
+            auto targets = displayManager.GetCurrentTargets();
 
+            for (const auto& target : targets)
+            {
+              if (target.IsConnected())
+              {
+                auto displayMonitor = target.TryGetMonitor();
+                if (displayMonitor.MaxLuminanceInNits() >= 400.0f)
+                {
+                  hdrSupported = true;
+                  break;
+                }
+              }
+            }
+            displayManager.Close();
+          }
+        }
+
+        if (hdrSupported)
+          status = hdrEnabled ? HDR_STATUS::HDR_ON : HDR_STATUS::HDR_OFF;
+        return status;
+      });
 #else
 
   if (g_hWnd != NULL)
@@ -1414,26 +1429,30 @@ HDR_STATUS CWIN32Util::GetWindowsHDRStatus()
 bool CWIN32Util::GetSystemSdrWhiteLevel(const std::wstring& gdiDeviceName, float* sdrWhiteLevel)
 {
 #ifdef TARGET_WINDOWS_STORE
-  auto displayInformation = DisplayInformation::GetForCurrentView();
-
-  if (displayInformation)
-  {
-    auto advancedColorInfo = displayInformation.GetAdvancedColorInfo();
-
-    if (advancedColorInfo)
-    {
-      const float sdrNits = advancedColorInfo.SdrWhiteLevelInNits();
-      if (sdrWhiteLevel)
+  return RunOnViewThread(
+      [&]() -> bool
       {
-        if (sdrNits > 10000.0f)
-          *sdrWhiteLevel = 10000.0f;
-        else
-          *sdrWhiteLevel = sdrNits;
-      }
-      return true;
-    }
-  }
-  return false;
+        auto displayInformation = DisplayInformation::GetForCurrentView();
+
+        if (displayInformation)
+        {
+          auto advancedColorInfo = displayInformation.GetAdvancedColorInfo();
+
+          if (advancedColorInfo)
+          {
+            const float sdrNits = advancedColorInfo.SdrWhiteLevelInNits();
+            if (sdrWhiteLevel)
+            {
+              if (sdrNits > 10000.0f)
+                *sdrWhiteLevel = 10000.0f;
+              else
+                *sdrWhiteLevel = sdrNits;
+            }
+            return true;
+          }
+        }
+        return false;
+      });
 #else
   // DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL was added in Windows 10 1709
 

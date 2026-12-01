@@ -36,8 +36,10 @@ public:
 
   void OnMove(int x, int y) override;
   void OnResize(int width, int height);
-  winrt::Windows::Foundation::Size GetOutputSize() const { return m_deviceResources->GetOutputSize(); }
-  void TrimDevice() const { m_deviceResources->Trim(); }
+  winrt::Windows::Foundation::Size GetOutputSize() const
+  {
+    return m_deviceResources->GetOutputSize();
+  }
 
   /*!
   \brief Register as a dependent of the DirectX Render System

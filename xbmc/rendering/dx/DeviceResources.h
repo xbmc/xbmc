@@ -15,6 +15,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <mutex>
 
 #include <concrt.h>
 #include <dxgi1_6.h>
@@ -121,6 +122,7 @@ namespace DX
 #if defined(TARGET_WINDOWS_DESKTOP)
     void SetWindow(HWND window);
 #elif defined(TARGET_WINDOWS_STORE)
+    //! \brief Trims the device if there is one, may run on any thread
     void Trim() const;
     void SetWindow(const winrt::Windows::UI::Core::CoreWindow& window);
     void SetWindowPos(winrt::Windows::Foundation::Rect rect);
@@ -174,6 +176,8 @@ namespace DX
     bool m_crossAdapter{false};
 
     Microsoft::WRL::ComPtr<ID3D11Device1> m_d3dDevice;
+    //! Guards changes of m_d3dDevice against Trim()
+    mutable std::mutex m_deviceMutex;
     Microsoft::WRL::ComPtr<ID3D11DeviceContext1> m_d3dContext;
     Microsoft::WRL::ComPtr<ID3D11DeviceContext1> m_deferrContext;
     Microsoft::WRL::ComPtr<IDXGISwapChain1> m_swapChain;

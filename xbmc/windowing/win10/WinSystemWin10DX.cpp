@@ -14,7 +14,9 @@
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
 #include "windowing/WindowSystemFactory.h"
+#include "windowing/win10/WinEventsWin10.h"
 
+#include "platform/win10/ViewThread.h"
 #include "platform/win32/WIN32Util.h"
 
 using namespace std::chrono_literals;
@@ -91,9 +93,9 @@ void CWinSystemWin10DX::ShowSplash(const std::string & message)
 {
   CRenderSystemBase::ShowSplash(message);
 
-  // this will prevent killing the app by watchdog timeout during loading
+  // apply the window events that arrived during loading
   if (m_coreWindow != nullptr)
-    m_coreWindow.Dispatcher().ProcessEvents(winrt::Windows::UI::Core::CoreProcessEventsOption::ProcessAllIfPresent);
+    dynamic_cast<CWinEventsWin10&>(*m_winEvents).ProcessPendingWindowEvents();
 }
 
 void CWinSystemWin10DX::SetDeviceFullScreen(bool fullScreen, RESOLUTION_INFO& res)
@@ -111,7 +113,8 @@ bool CWinSystemWin10DX::ResizeWindow(int newWidth, int newHeight, int newLeft, i
 
 void CWinSystemWin10DX::OnMove(int x, int y)
 {
-  m_deviceResources->SetWindowPos(m_coreWindow.Bounds());
+  m_deviceResources->SetWindowPos(
+      KODI::PLATFORM::WINDOWS10::RunOnViewThread([this] { return m_coreWindow.Bounds(); }));
 }
 
 bool CWinSystemWin10DX::DPIChanged(WORD dpi, RECT windowRect) const

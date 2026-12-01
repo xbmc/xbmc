@@ -11,6 +11,7 @@
 #include "utils/GlobalsHandling.h"
 
 #include <memory>
+#include <mutex>
 
 namespace ADDON
 {
@@ -267,6 +268,7 @@ private:
   CWinSystemBase* m_pWinSystem = nullptr;
   IAE* m_pActiveAE = nullptr;
   std::shared_ptr<CAppInboundProtocol> m_pAppPort;
+  std::mutex m_appPortMutex; // other threads than the application's read the port
   std::shared_ptr<CSettingsComponent> m_pSettingsComponent;
   CDecoderFilterManager* m_decoderFilterManager = nullptr;
   std::shared_ptr<CCPUInfo> m_cpuInfo;
