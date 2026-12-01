@@ -548,14 +548,24 @@ case $host in
           AC_MSG_ERROR(invalid architecture (--with-cpu=$use_cpu))
         fi
 
-        target_minver="10.15"
+        case $platform_os in
+          darwin_embedded)
+            target_minver="15.0"
+          ;;
+          osx)
+            target_minver="10.15"
+          ;;
+          *)
+            AC_MSG_ERROR(invalid platform for architecture ($host))
+          ;;
+        esac
       ;;
       aarch64-apple-darwin*)
         MC_CHECK_NOT_CPU([$use_cpu], "*86")
 
         case $platform_os in
           darwin_embedded)
-            target_minver="12.0"
+            target_minver="15.0"
           ;;
           osx)
             target_minver="11.0"
