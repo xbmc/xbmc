@@ -50,6 +50,14 @@ public:
   bool UpdateEntry(const std::shared_ptr<CPVREpgInfoTag>& tag);
 
   /*!
+   * @brief Update several entries. Same result as calling UpdateEntry() for each tag in the given
+   * order, but the existing tags are read from the database with a single query.
+   * @param tags The tags to update.
+   * @return True if it was updated successfully, false otherwise.
+   */
+  bool UpdateEntries(const std::vector<std::shared_ptr<CPVREpgInfoTag>>& tags);
+
+  /*!
    * @brief Delete an entry.
    * @param tag The tag to delete.
    * @return True if it was deleted successfully, false otherwise.

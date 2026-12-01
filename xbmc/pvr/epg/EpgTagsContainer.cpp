@@ -15,6 +15,7 @@
 #include "utils/log.h"
 
 #include <algorithm>
+#include <map>
 #include <ranges>
 
 using namespace PVR;
@@ -286,6 +287,59 @@ bool CPVREpgTagsContainer::UpdateEntry(const std::shared_ptr<CPVREpgInfoTag>& ta
     m_changedTags.try_emplace(tag->StartAsUTC(), tag);
     m_tagsCache->Reset();
   }
+
+  return true;
+}
+
+bool CPVREpgTagsContainer::UpdateEntries(const std::vector<std::shared_ptr<CPVREpgInfoTag>>& tags)
+{
+  if (tags.empty())
+    return false;
+
+  // Existing tags as UpdateEntry() would find them via GetTag(startTime): a pending changed tag
+  // first, else the database row with exactly this start time. One range query covers all of
+  // them, as a tag starting at s (minStart <= s <= maxStart) also ends at or after minStart.
+  std::map<CDateTime, std::shared_ptr<CPVREpgInfoTag>> databaseTags;
+  if (m_database)
+  {
+    const auto [minIt, maxIt] = std::ranges::minmax_element(
+        tags, [](const auto& a, const auto& b) { return a->StartAsUTC() < b->StartAsUTC(); });
+    for (const auto& dbTag : m_database->GetEpgTagsByMinEndMaxStartTime(
+             m_iEpgID, (*minIt)->StartAsUTC(), (*maxIt)->StartAsUTC()))
+      databaseTags.try_emplace(dbTag->StartAsUTC(), dbTag);
+  }
+
+  bool bResetCache = false;
+  for (const auto& tag : tags)
+  {
+    tag->SetChannelData(m_channelData);
+    tag->SetEpgID(m_iEpgID);
+
+    std::shared_ptr<CPVREpgInfoTag> existingTag;
+    if (const auto it = m_changedTags.find(tag->StartAsUTC()); it != m_changedTags.cend())
+      existingTag = (*it).second;
+    else if (const auto dbIt = databaseTags.find(tag->StartAsUTC()); dbIt != databaseTags.cend())
+      existingTag = CreateEntry((*dbIt).second);
+
+    if (existingTag)
+    {
+      if (existingTag->Update(*tag, false))
+      {
+        // tag differs from existing tag and must be persisted
+        m_changedTags.try_emplace(existingTag->StartAsUTC(), existingTag);
+        bResetCache = true;
+      }
+    }
+    else
+    {
+      // new tags must always be persisted
+      m_changedTags.try_emplace(tag->StartAsUTC(), tag);
+      bResetCache = true;
+    }
+  }
+
+  if (bResetCache)
+    m_tagsCache->Reset();
 
   return true;
 }

@@ -189,6 +189,14 @@ public:
   bool UpdateEntry(const std::shared_ptr<CPVREpgInfoTag>& tag, EPG_EVENT_STATE newState);
 
   /*!
+   * @brief Create or update several entries in this EPG. Same result as calling UpdateEntry() with
+   * EPG_EVENT_UPDATED for each tag in the given order, but with one database read for all tags.
+   * @param tags The tags to create or update.
+   * @return True if at least one tag was applied, false otherwise.
+   */
+  bool UpdateEntries(const std::vector<std::shared_ptr<CPVREpgInfoTag>>& tags);
+
+  /*!
    * @brief Update the EPG from 'start' till 'end'.
    * @param start The start time.
    * @param end The end time.

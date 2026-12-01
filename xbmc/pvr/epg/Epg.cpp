@@ -23,6 +23,8 @@
 #include "utils/StringUtils.h"
 #include "utils/log.h"
 
+#include <algorithm>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -249,6 +251,29 @@ bool CPVREpg::UpdateEntry(const std::shared_ptr<CPVREpgInfoTag>& tag, EPG_EVENT_
   }
 
   if (bRet && bNotify)
+    m_events.Publish(PVREvent::EpgItemUpdate);
+
+  return bRet;
+}
+
+bool CPVREpg::UpdateEntries(const std::vector<std::shared_ptr<CPVREpgInfoTag>>& tags)
+{
+  std::vector<std::shared_ptr<CPVREpgInfoTag>> current;
+  current.reserve(tags.size());
+  std::ranges::copy_if(tags, std::back_inserter(current),
+                       [](const auto& tag) { return !IsTagExpired(tag); });
+
+  if (current.empty())
+    return false;
+
+  bool bRet = false;
+  {
+    std::unique_lock lock(m_critSection);
+    bRet = m_tags.UpdateEntries(current);
+  }
+
+  // one notification for the whole batch; receivers only set a "pending" flag
+  if (bRet)
     m_events.Publish(PVREvent::EpgItemUpdate);
 
   return bRet;
