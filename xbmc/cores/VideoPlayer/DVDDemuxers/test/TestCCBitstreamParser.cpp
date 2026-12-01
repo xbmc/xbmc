@@ -6,6 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "cores/VideoPlayer/DVDDemuxers/DVDDemuxCC/CCBitstreamParserFactory.h"
 #include "cores/VideoPlayer/DVDDemuxers/DVDDemuxCC/CaptionBlock.h"
 #include "cores/VideoPlayer/DVDDemuxers/DVDDemuxCC/H264AVCCBitstreamParser.h"
 #include "cores/VideoPlayer/DVDDemuxers/DVDDemuxCC/H264AnnexBBitstreamParser.h"
@@ -14,6 +15,7 @@
 #include <array>
 #include <cstdint>
 #include <initializer_list>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -71,8 +73,7 @@ Bytes Sized(const std::vector<Bytes>& units, int lengthSize = 4)
 }
 
 // The caption blocks a parser reads from a packet
-template<typename Parser>
-std::vector<CCaptionBlock> ReadCaptions(Bytes data, Parser parser = {})
+std::vector<CCaptionBlock> ReadCaptions(ICCBitstreamParser& parser, Bytes data)
 {
   DemuxPacket packet;
   packet.pData = data.data();
@@ -83,6 +84,13 @@ std::vector<CCaptionBlock> ReadCaptions(Bytes data, Parser parser = {})
   parser.ParsePacket(&packet, tempBuffer, reorderBuffer);
   tempBuffer.insert(tempBuffer.end(), reorderBuffer.begin(), reorderBuffer.end());
   return tempBuffer;
+}
+
+template<typename Parser>
+std::vector<CCaptionBlock> ReadCaptions(Bytes data)
+{
+  Parser parser;
+  return ReadCaptions(parser, std::move(data));
 }
 
 void ExpectCaptionsOnce(const std::vector<CCaptionBlock>& blocks)
@@ -183,4 +191,18 @@ TEST(TestCCBitstreamParser, CaptionsAfterAnEmulationPreventionByteAreRead)
   const std::vector<Bytes> units{Sei({picTiming, CAPTIONS_MESSAGE}), I_SLICE};
   ExpectCaptionsOnce(ReadCaptions<CH264AnnexBBitstreamParser>(AnnexB(units)));
   ExpectCaptionsOnce(ReadCaptions<CH264AVCCBitstreamParser>(Sized(units)));
+}
+
+TEST(TestCCBitstreamParser, AvccNalUnitLengthsAreOfTheSizeTheRecordGives)
+{
+  const std::vector<Bytes> units{Sei({PIC_TIMING_MESSAGE, CAPTIONS_MESSAGE}), I_SLICE};
+  for (const int lengthSize : {1, 2, 4})
+  {
+    // An avcC record without parameter sets, lengthSizeMinusOne in the low bits of its fifth byte
+    const Bytes avcC{0x01, 0x64, 0x00, 0x28, static_cast<uint8_t>(0xFC | (lengthSize - 1)),
+                     0xE0, 0x00};
+    const auto parser{CCBitstreamParserFactory::CreateParser(AV_CODEC_ID_H264, avcC)};
+    ASSERT_NE(parser, nullptr);
+    ExpectCaptionsOnce(ReadCaptions(*parser, Sized(units, lengthSize)));
+  }
 }
