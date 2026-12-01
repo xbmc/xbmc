@@ -1,7 +1,6 @@
 include ../../Makefile.include LIBPLIST-VERSION ../../download-files.include
 DEPS = ../../Makefile.include Makefile LIBPLIST-VERSION ../../download-files.include
 
-CFLAGS+=-fvisibility=default
 all: .installed-$(PLATFORM)
 
 # configuration settings
