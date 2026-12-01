@@ -226,6 +226,7 @@ static std::string ToAss(NSArray<NSAttributedString*>* strings)
                  keySession:(KODIFairPlayKeySession*)keySession;
 - (void)start;
 - (void)stop;
+- (void)setRate:(float)rate;
 - (AVMediaSelectionGroup*)groupForCharacteristic:(AVMediaCharacteristic)characteristic;
 - (StreamDetails)publishStreamInfo;
 
@@ -238,6 +239,7 @@ static std::string ToAss(NSArray<NSAttributedString*>* strings)
   AVPlayerLayer* m_layer;
   id m_timeObserver;
   bool m_observing;
+  float m_rate;
 #if defined(TARGET_DARWIN_OSX)
   NSWindow* m_window; // Kodi's window
   KODIAVPlayerView* m_view;
@@ -349,6 +351,12 @@ static std::string ToAss(NSArray<NSAttributedString*>* strings)
                                          selector:@selector(itemDidFail:)
                                              name:AVPlayerItemFailedToPlayToEndTimeNotification
                                            object:_item];
+#if !defined(TARGET_DARWIN_OSX)
+  [NSNotificationCenter.defaultCenter addObserver:self
+                                         selector:@selector(rateDidChange:)
+                                             name:AVPlayerRateDidChangeNotification
+                                           object:_player];
+#endif
 
   __weak KODIAVPlayerController* weakSelf = self;
   m_timeObserver = [_player
@@ -381,6 +389,7 @@ static std::string ToAss(NSArray<NSAttributedString*>* strings)
     m_observing = false;
   }
   [NSNotificationCenter.defaultCenter removeObserver:self];
+  m_rate = 0;
   self.onReady = nil;
   self.onEnded = nil;
   self.onFailed = nil;
@@ -524,6 +533,31 @@ static std::string ToAss(NSArray<NSAttributedString*>* strings)
   if (self.onFailed)
     self.onFailed(notification.userInfo[AVPlayerItemFailedToPlayToEndTimeErrorKey]);
 }
+
+- (void)setRate:(float)rate
+{
+  m_rate = rate;
+  _player.rate = rate;
+}
+
+#if !defined(TARGET_DARWIN_OSX)
+// Kodi's audio sink deactivates the audio session of the app while it opens, for a GUI sound for
+// example, and the system pauses the player for that without naming a reason.
+- (void)rateDidChange:(NSNotification*)notification
+{
+  NSString* reason = notification.userInfo[AVPlayerRateDidChangeReasonKey];
+  if ([reason isEqualToString:AVPlayerRateDidChangeReasonSetRateFailed] ||
+      [reason isEqualToString:AVPlayerRateDidChangeReasonAppBackgrounded])
+    return;
+  // Not before the sink is open, it cannot deactivate the session of a playing player
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    if (self->m_rate == 0 || self.player.rate != 0)
+      return;
+    CLog::Log(LOGINFO, "CAVPlayerDarwin: resuming after the system paused playback");
+    self.player.rate = self->m_rate;
+  });
+}
+#endif
 
 @end
 
@@ -711,7 +745,7 @@ bool CAVPlayerDarwin::OpenFile(const CFileItem& file, const CPlayerOptions& opti
       impl->Update([ready publishStreamInfo]);
       if (startTime > 0)
         [ready.player seekToTime:CMTimeMakeWithSeconds(startTime, 1000)];
-      [ready.player play];
+      [ready setRate:1.0f];
       callback->OnAVStarted(item);
     };
     controller.onCue = ^(double seconds, NSArray<NSAttributedString*>* strings) {
@@ -853,7 +887,7 @@ void CAVPlayerDarwin::SetSpeed(float speed)
   const bool wasPaused = m_impl->paused.exchange(speed == 0.0f);
   KODIAVPlayerController* controller = m_impl->controller;
   dispatch_async(dispatch_get_main_queue(), ^{
-    controller.player.rate = speed;
+    [controller setRate:speed];
   });
   CServiceBroker::GetDataCacheCore().SetSpeed(1.0f, speed);
 
