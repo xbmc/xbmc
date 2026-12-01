@@ -14,6 +14,8 @@
 #include "filesystem/File.h"
 #include "utils/BitStream/BitReader.h"
 #include "utils/BitStream/ItuT35.h"
+#include "utils/BitStream/NalUnits.h"
+#include "utils/BitStream/SeiMessages.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
@@ -23,7 +25,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <map>
 #include <optional>
 #include <ranges>
@@ -156,8 +157,6 @@ enum class VideoCodec : uint8_t
 
 constexpr unsigned int H264_PROFILE_HIGH = 100;
 constexpr unsigned int H264_PROFILE_MAIN = 77;
-
-inline constexpr std::array NAL_START_CODE_3 = {std::byte{0}, std::byte{0}, std::byte{1}};
 
 constexpr unsigned int H264_NAL_SEI = 6;
 constexpr unsigned int H264_NAL_SPS = 7;
@@ -1632,59 +1631,32 @@ bool ParseITUT35UserData(const std::span<std::byte>& buffer,
   return true;
 }
 
-std::optional<unsigned int> GetCumulativeNumber(const std::span<std::byte>& buffer,
-                                                unsigned int& offset)
+void CheckPayloadForDolbyVision(const std::span<std::byte>& payload, TSVideoStreamInfo* streamInfo)
 {
-  unsigned int length{static_cast<unsigned int>(buffer.size())};
-  unsigned int cumulative{0};
-  while (offset < length && GetByte(buffer, offset) == 0xFF)
-  {
-    cumulative += 255;
-    offset++;
-  }
-  if (offset >= length)
-    return std::nullopt;
-  cumulative += GetByte(buffer, offset);
-  offset++;
-  return cumulative;
-}
-
-void CheckPayloadForDolbyVision(const std::span<std::byte>& buffer,
-                                unsigned int offset,
-                                TSVideoStreamInfo* streamInfo)
-{
-  auto uuid{buffer.subspan(offset, 16)};
-  if (std::ranges::equal(uuid, DOLBY_VISION_PROFILE_7_UUID))
+  const bool profile7Uuid{payload.size() >= DOLBY_VISION_PROFILE_7_UUID.size() &&
+                          std::ranges::equal(payload.first(DOLBY_VISION_PROFILE_7_UUID.size()),
+                                             DOLBY_VISION_PROFILE_7_UUID)};
+  if (profile7Uuid)
     streamInfo->dolbyVision = true;
 }
 
 bool ParseSEI(const std::span<std::byte>& buffer, bool prefixSei, TSVideoStreamInfo* streamInfo)
 {
-  unsigned int length{static_cast<unsigned int>(buffer.size())};
-  if (length < 2)
+  using namespace KODI::UTILS::BITSTREAM;
+
+  if (buffer.size() < 2)
     return false;
 
-  unsigned int offset{0};
-  while (offset < length - 2)
+  // The unit's messages, after its NAL unit header, which the caller has left out
+  for (const SeiMessage& message :
+       ReadSeiMessages({reinterpret_cast<const uint8_t*>(buffer.data()), buffer.size()}, 0))
   {
-    // Read payload type
-    unsigned int payloadType{0};
-    if (const auto i{GetCumulativeNumber(buffer, offset)}; !i.has_value())
-      break;
-    else
-      payloadType = *i;
+    CLog::LogFC(LOGDEBUG, LOGBLURAY, "Parsing SEI - payload type {}", message.payloadType);
 
-    // Read payload size
-    unsigned int payloadSize;
-    if (const auto i{GetCumulativeNumber(buffer, offset)}; !i.has_value())
-      break;
-    else
-      payloadSize = *i;
-
-    CLog::LogFC(LOGDEBUG, LOGBLURAY, "Parsing SEI - payload type {}", payloadType);
+    const std::span<std::byte> payload{buffer.subspan(message.payloadOffset, message.payloadSize)};
 
     // Check for HDR SEI messages
-    switch (payloadType)
+    switch (message.payloadType)
     {
       case SEI_PAYLOAD_MASTERING_DISPLAY_COLOUR_VOLUME:
       case SEI_PAYLOAD_CONTENT_LIGHT_LEVEL_INFO:
@@ -1695,123 +1667,30 @@ bool ParseSEI(const std::span<std::byte>& buffer, bool prefixSei, TSVideoStreamI
       case SEI_PAYLOAD_UNREGISTERED:
       {
         // User data unregistered - check for Dolby Vision
-        if (offset + 16 <= length)
-          CheckPayloadForDolbyVision(buffer, offset, streamInfo);
+        CheckPayloadForDolbyVision(payload, streamInfo);
         break;
       }
       case SEI_PAYLOAD_REGISTERED_ITU_T_T35:
       {
-        ParseITUT35UserData(buffer.subspan(offset, std::min(payloadSize, length - offset)),
-                            prefixSei, streamInfo);
+        ParseITUT35UserData(payload, prefixSei, streamInfo);
         break;
       }
       default:
         break;
     }
-
-    offset += payloadSize;
   }
 
   return true;
 }
 
-std::vector<std::byte> RemoveEmulationPreventionBytes(const std::span<std::byte>& buffer,
-                                                      VideoCodec videoCodec)
-{
-  if (buffer.size() < 3)
-    return {buffer.begin(), buffer.end()};
-
-  std::vector<std::byte> unit;
-  unit.reserve(buffer.size());
-
-  // Copy NAL unit header
-  unsigned int offset{1};
-  unit.push_back(buffer[0]);
-  if (videoCodec == VideoCodec::H265)
-  {
-    unit.push_back(buffer[1]);
-    offset += 1;
-  }
-
-  const std::byte* data{buffer.data()};
-  const std::byte* end{data + buffer.size()};
-  const std::byte* pos{data + offset};
-
-  while (pos < end)
-  {
-    const void* zero_ptr{std::memchr(pos, 0x00, end - pos)};
-    if (!zero_ptr)
-    {
-      // No more zeros, copy remaining bytes
-      unit.insert(unit.end(), pos, end);
-      break;
-    }
-    const std::byte* zero{static_cast<const std::byte*>(zero_ptr)};
-
-    // Copy all bytes before the zero
-    unit.insert(unit.end(), pos, zero);
-
-    // Check for 0x000003 pattern
-    if (zero + 2 < end && zero[1] == std::byte{0x00} && zero[2] == std::byte{0x03})
-    {
-      // Emulation prevention sequence found
-      unit.push_back(std::byte{0x00});
-      unit.push_back(std::byte{0x00});
-      pos = zero + 3; // Skip 0x00, 0x00, 0x03
-    }
-    else
-    {
-      // Not an emulation sequence, copy the zero and continue
-      unit.push_back(std::byte{0x00});
-      pos = zero + 1;
-    }
-  }
-
-  return unit;
-}
-
-bool GetNALType(const std::span<std::byte>& data,
-                unsigned int& relativeOffset,
-                VideoCodec videoCodec,
-                unsigned int& nal_unit_type,
-                unsigned int& header,
-                TSVideoStreamInfo* streamInfo)
-{
-  switch (videoCodec)
-  {
-    using enum VideoCodec;
-    case H264:
-    {
-      header = GetByte(data, relativeOffset);
-      relativeOffset += 1;
-      nal_unit_type = GetBits(header, 5, 5);
-      break;
-    }
-    case H265:
-    {
-      header = GetWord(data, relativeOffset);
-      relativeOffset += 2;
-      nal_unit_type = GetBits(header, 15, 6);
-      if (unsigned int nuh_layer_id{GetBits(header, 9, 6)}; nuh_layer_id > 0)
-        streamInfo->isEnhancementLayer = true;
-      break;
-    }
-    default:
-      return false;
-  }
-
-  return true;
-}
-
-void CheckFor3D(const std::span<std::byte>& data,
-                unsigned int& relativeOffset,
+void CheckFor3D(std::span<const uint8_t> payload,
                 VideoCodec videoCodec,
                 unsigned int nal_unit_type,
                 TSVideoStreamInfo* streamInfo)
 {
   // 3D bluray (MVC/AVC 3D) is H264 only. The NAL unit types below overlap with HEVC types
   // (eg. IDR_N_LP is 20) so checking them for any other codec gives false positives.
-  if (videoCodec != VideoCodec::H264)
+  if (videoCodec != VideoCodec::H264 || payload.empty())
     return;
 
   switch (nal_unit_type)
@@ -1820,22 +1699,14 @@ void CheckFor3D(const std::span<std::byte>& data,
     case H264_CODED_SLICE_EXTENSION:
     case H264_CODED_SLICE_EXTENSION_FOR_DEPTH_VIEW:
     {
-      const unsigned int extension{GetByte(data, relativeOffset)};
+      const unsigned int extension{payload[0]};
       if (const bool svc_or_avc_3d_extension_flag{GetBits(extension, 8, 1) == 1};
           nal_unit_type == H264_CODED_SLICE_EXTENSION_FOR_DEPTH_VIEW &&
           svc_or_avc_3d_extension_flag)
-      {
-        relativeOffset += 2;
         streamInfo->is3d = true; // AVC 3D
-      }
       else if (nal_unit_type != H264_CODED_SLICE_EXTENSION_FOR_DEPTH_VIEW &&
                !svc_or_avc_3d_extension_flag)
-      {
-        relativeOffset += 3;
         streamInfo->is3d = true; // MVC
-      }
-      else
-        relativeOffset += 3;
 
       break;
     }
@@ -1844,7 +1715,7 @@ void CheckFor3D(const std::span<std::byte>& data,
   }
 }
 
-void ProcessNALUnit(std::vector<std::byte>& unit,
+void ProcessNALUnit(const std::span<std::byte>& unit,
                     VideoCodec videoCodec,
                     unsigned int nal_unit_type,
                     unsigned int header,
@@ -1904,43 +1775,39 @@ bool ParseNAL(const std::span<std::byte>& buffer,
               VideoCodec videoCodec,
               TSVideoStreamInfo* streamInfo)
 {
+  using namespace KODI::UTILS::BITSTREAM;
+
   if (buffer.size() < 4 || !streamInfo)
     return false;
+  if (videoCodec != VideoCodec::H264 && videoCodec != VideoCodec::H265)
+    return false; // Not H264/5
 
-  unsigned int offset{0};
-  while (true)
+  const NalCodec codec{videoCodec == VideoCodec::H264 ? NalCodec::H264 : NalCodec::HEVC};
+  const size_t headerSize{NalHeaderSize(codec)};
+  CNalUnitReader reader(codec, {reinterpret_cast<const uint8_t*>(buffer.data()), buffer.size()}, 0);
+  NalUnit unit;
+  std::vector<uint8_t> rbsp;
+  while (reader.Next(unit))
   {
-    const auto data{buffer.subspan(offset)};
-    const auto result{std::ranges::search(data, NAL_START_CODE_3)};
-    if (result.empty() || data.end() - result.begin() < 5)
-      break;
+    // Without the zero byte of a four byte start code after it
+    const std::span<const uint8_t> nal{WithoutTrailingZeros(unit.data)};
+    if (nal.size() < headerSize)
+      continue;
 
-    // See if the end of the NAL unit is within the buffer
-    unsigned int relativeOffset{
-        static_cast<unsigned int>(std::distance(data.begin(), result.begin())) + 3};
-    const auto end{std::ranges::search(data.subspan(relativeOffset), NAL_START_CODE_3)};
+    CLog::LogFC(LOGDEBUG, LOGBLURAY, "Parsing NAL - type {}", unit.type);
 
-    // Extract NAL unit type from header
-    unsigned int nal_unit_type{0};
-    unsigned int header;
-    if (!GetNALType(data, relativeOffset, videoCodec, nal_unit_type, header, streamInfo))
-      return false; // Not H264/5
-
-    CLog::LogFC(LOGDEBUG, LOGBLURAY, "Parsing NAL - type {}", nal_unit_type);
+    // A unit of a layer above the base layer is of an enhancement layer
+    if (codec == NalCodec::HEVC && unit.layerId > 0)
+      streamInfo->isEnhancementLayer = true;
 
     // Look for markers of a 3D stream
-    CheckFor3D(data, relativeOffset, videoCodec, nal_unit_type, streamInfo);
+    CheckFor3D(nal.subspan(headerSize), videoCodec, unit.type, streamInfo);
 
-    const size_t length{end.empty() ? data.size() - relativeOffset
-                                    : end.data() - data.data() - relativeOffset};
-    std::vector<std::byte> unit{
-        RemoveEmulationPreventionBytes(data.subspan(relativeOffset, length), videoCodec)};
-
-    ProcessNALUnit(unit, videoCodec, nal_unit_type, header, streamInfo);
-
-    if (end.empty())
-      break;
-    offset += end.data() - data.data();
+    const unsigned int header{
+        codec == NalCodec::H264 ? nal[0] : static_cast<unsigned int>(nal[0] << 8 | nal[1])};
+    RemoveEmulationPrevention(nal, headerSize, rbsp);
+    ProcessNALUnit(std::as_writable_bytes(std::span(rbsp)).subspan(headerSize), videoCodec,
+                   unit.type, header, streamInfo);
   }
 
   return false;
