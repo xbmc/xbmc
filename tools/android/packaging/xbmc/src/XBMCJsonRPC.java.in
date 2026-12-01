@@ -1299,98 +1299,84 @@ public class XBMCJsonRPC
     return medias;
   }
 
+  private String getDetailsRequest(String mediaType)
+  {
+    if (mediaType == null)
+      return null;
+
+    switch (mediaType)
+    {
+      case Media.MEDIA_TYPE_MOVIE:
+        return RETRIEVE_MOVIE_DETAILS;
+      case Media.MEDIA_TYPE_TVEPISODE:
+        return RETRIEVE_EPISODE_DETAILS;
+      case Media.MEDIA_TYPE_TVSHOW:
+        return RETRIEVE_TVSHOW_DETAILS;
+      case Media.MEDIA_TYPE_ALBUM:
+        return RETRIEVE_ALBUM_DETAILS;
+      case Media.MEDIA_TYPE_SONG:
+        return RETRIEVE_SONG_DETAILS;
+      case Media.MEDIA_TYPE_MUSICVIDEO:
+        return RETRIEVE_MUSICVIDEO_DETAILS;
+      default:
+        return null;
+    }
+  }
+
   public List<Media> getMedias(List<File> files)
   {
     List<Media> medias = new ArrayList<Media>();
 
     try
     {
-      int nbItems = 0;
+      // The files with details to request, in the order of the responses
+      List<File> requested = new ArrayList<File>();
       String strReq = "[";
-      for (int i = 0; i < files.size()  && nbItems < MAX_ITEMS; ++i)
+      for (int i = 0; i < files.size() && requested.size() < MAX_ITEMS; ++i)
       {
         File file = files.get(i);
-        String mediaType = file.getMediatype();
-        long mediaId = file.getId();
-        if (mediaType.equals("movie"))
-          strReq += String.format(RETRIEVE_MOVIE_DETAILS, mediaId, String.valueOf(++nbItems));
-        else if (mediaType.equals("episode"))
-          strReq += String.format(RETRIEVE_EPISODE_DETAILS, mediaId, String.valueOf(++nbItems));
-        else if (mediaType.equals("tvshow"))
-          strReq += String.format(RETRIEVE_TVSHOW_DETAILS, mediaId, String.valueOf(++nbItems));
-        else if (mediaType.equals("album"))
-          strReq += String.format(RETRIEVE_ALBUM_DETAILS, mediaId, String.valueOf(++nbItems));
-        else if (mediaType.equals("song"))
-          strReq += String.format(RETRIEVE_SONG_DETAILS, mediaId, String.valueOf(++nbItems));
-        else if (mediaType.equals("musicvideo"))
-          strReq += String.format(RETRIEVE_MUSICVIDEO_DETAILS, mediaId, String.valueOf(++nbItems));
+        String request = getDetailsRequest(file.getMediatype());
+        if (request == null)
+          continue;
 
-        if (i+1 < files.size()  && nbItems < MAX_ITEMS)
+        if (!requested.isEmpty())
           strReq += ",";
+        requested.add(file);
+        strReq += String.format(request, file.getId(), String.valueOf(requested.size()));
       }
       strReq += "]";
+
+      if (requested.isEmpty())
+        return medias;
 
       JsonArray reqBatch = request_array(strReq);
       if (reqBatch == null)
         return medias;
 
-      nbItems = 0;
       for (int i = 0; i < reqBatch.size(); ++i)
       {
         JsonObject req = reqBatch.get(i).getAsJsonObject();
         if (req == null || !req.has("result"))
           continue;
 
-        File file = files.get(i);
-        String mediaType = file.getMediatype();
-        if (mediaType.equals("movie"))
-        {
-          JsonObject details = req.getAsJsonObject("result").getAsJsonObject("moviedetails");
-          Movie med = createMovieFromJson(details);
-          if (med != null)
-          {
-            medias.add(med);
-            nbItems++;
-          }
-        }
-        else if (mediaType.equals("episode"))
-        {
-          JsonObject details = req.getAsJsonObject("result").getAsJsonObject("episodedetails");
-          TVEpisode med = createTVEpisodeFromJson(details);
-          if (med != null)
-          {
-            medias.add(med);
-            nbItems++;
-          }
-        }
-        else if (mediaType.equals("tvshow"))
-        {
-          JsonObject details = req.getAsJsonObject("result").getAsJsonObject("tvshowdetails");
-          TVShow med = createTVShowFromJson(details);
+        JsonObject result = req.getAsJsonObject("result");
+        String mediaType = requested.get(i).getMediatype();
+        Media med = null;
+        if (mediaType.equals(Media.MEDIA_TYPE_MOVIE))
+          med = createMovieFromJson(result.getAsJsonObject("moviedetails"));
+        else if (mediaType.equals(Media.MEDIA_TYPE_TVEPISODE))
+          med = createTVEpisodeFromJson(result.getAsJsonObject("episodedetails"));
+        else if (mediaType.equals(Media.MEDIA_TYPE_TVSHOW))
+          med = createTVShowFromJson(result.getAsJsonObject("tvshowdetails"));
+        else if (mediaType.equals(Media.MEDIA_TYPE_ALBUM))
+          med = createAlbumFromJson(result.getAsJsonObject("albumdetails"));
+        else if (mediaType.equals(Media.MEDIA_TYPE_SONG))
+          med = createSongFromJson(result.getAsJsonObject("songdetails"));
+        else if (mediaType.equals(Media.MEDIA_TYPE_MUSICVIDEO))
+          med = createMusicvideoFromJson(result.getAsJsonObject("musicvideodetails"));
+
+        if (med != null)
           medias.add(med);
-          nbItems++;
-        }
-        else if (mediaType.equals("album"))
-        {
-          JsonObject details = req.getAsJsonObject("result").getAsJsonObject("albumdetails");
-          Album med = createAlbumFromJson(details);
-          medias.add(med);
-          nbItems++;
-        }
-        else if (mediaType.equals("song"))
-        {
-          JsonObject details = req.getAsJsonObject("result").getAsJsonObject("songdetails");
-          Song med = createSongFromJson(details);
-          medias.add(med);
-          nbItems++;
-        }
-        else if (mediaType.equals("musicvideo"))
-        {
-          JsonObject details = req.getAsJsonObject("result").getAsJsonObject("musicvideodetails");
-          MusicVideo med = createMusicvideoFromJson(details);
-          medias.add(med);
-          nbItems++;
-        }
       }
     } catch (Exception e)
     {
