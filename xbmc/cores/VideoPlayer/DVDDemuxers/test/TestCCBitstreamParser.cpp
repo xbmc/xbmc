@@ -8,8 +8,7 @@
 
 #include "cores/VideoPlayer/DVDDemuxers/DVDDemuxCC/CCBitstreamParserFactory.h"
 #include "cores/VideoPlayer/DVDDemuxers/DVDDemuxCC/CaptionBlock.h"
-#include "cores/VideoPlayer/DVDDemuxers/DVDDemuxCC/H264AVCCBitstreamParser.h"
-#include "cores/VideoPlayer/DVDDemuxers/DVDDemuxCC/H264AnnexBBitstreamParser.h"
+#include "cores/VideoPlayer/DVDDemuxers/DVDDemuxCC/H264CCBitstreamParser.h"
 #include "cores/VideoPlayer/Interface/DemuxPacket.h"
 
 #include <array>
@@ -86,10 +85,13 @@ std::vector<CCaptionBlock> ReadCaptions(ICCBitstreamParser& parser, Bytes data)
   return tempBuffer;
 }
 
-template<typename Parser>
-std::vector<CCaptionBlock> ReadCaptions(Bytes data)
+// The NAL unit size of the parsers: 0 for start codes
+constexpr unsigned int START_CODES{0};
+constexpr unsigned int FOUR_BYTE_SIZES{4};
+
+std::vector<CCaptionBlock> ReadCaptions(unsigned int lengthSize, Bytes data)
 {
-  Parser parser;
+  CH264CCBitstreamParser parser(lengthSize);
   return ReadCaptions(parser, std::move(data));
 }
 
@@ -99,8 +101,7 @@ void ExpectCaptionsOnce(const std::vector<CCaptionBlock>& blocks)
   EXPECT_EQ(blocks[0].m_data, CAPTIONS);
 }
 
-template<typename Parser>
-CCPictureType Parse(std::vector<uint8_t>& data)
+CCPictureType Parse(std::vector<uint8_t>& data, unsigned int lengthSize)
 {
   DemuxPacket packet;
   packet.pData = data.data();
@@ -108,7 +109,7 @@ CCPictureType Parse(std::vector<uint8_t>& data)
 
   std::vector<CCaptionBlock> tempBuffer;
   std::vector<CCaptionBlock> reorderBuffer;
-  Parser parser;
+  CH264CCBitstreamParser parser(lengthSize);
   return parser.ParsePacket(&packet, tempBuffer, reorderBuffer);
 }
 
@@ -116,14 +117,14 @@ CCPictureType ParseAnnexB(uint8_t nalHeader, const SlicePayload& payload)
 {
   std::vector<uint8_t> data{0x00, 0x00, 0x01, nalHeader};
   data.insert(data.end(), payload.begin(), payload.end());
-  return Parse<CH264AnnexBBitstreamParser>(data);
+  return Parse(data, START_CODES);
 }
 
 CCPictureType ParseAvcc(uint8_t nalHeader, const SlicePayload& payload)
 {
   std::vector<uint8_t> data{0x00, 0x00, 0x00, 0x05, nalHeader};
   data.insert(data.end(), payload.begin(), payload.end());
-  return Parse<CH264AVCCBitstreamParser>(data);
+  return Parse(data, FOUR_BYTE_SIZES);
 }
 } // namespace
 
@@ -157,6 +158,21 @@ TEST(TestCCBitstreamParser, MalformedSlice)
   EXPECT_EQ(ParseAvcc(0x41, payload), CCPictureType::INVALID);
 }
 
+TEST(TestCCBitstreamParser, ASliceAtTheEndOfAPacketIsRead)
+{
+  // With start codes, a slice header of two bytes at the very end of the packet
+  Bytes slice{0x00, 0x00, 0x01, 0x65, 0x88, 0x80}; // slice_type 7
+  EXPECT_EQ(Parse(slice, START_CODES), CCPictureType::I_FRAME);
+}
+
+TEST(TestCCBitstreamParser, AUnitWithTheForbiddenBitIsSkipped)
+{
+  // An I slice but for its forbidden_zero_bit, which FFmpeg's decoder skips, with either framing
+  const SlicePayload payload{0x88, 0x80, 0x80, 0x80}; // slice_type 7
+  EXPECT_EQ(ParseAnnexB(0xE5, payload), CCPictureType::OTHER);
+  EXPECT_EQ(ParseAvcc(0xE5, payload), CCPictureType::OTHER);
+}
+
 TEST(TestCCBitstreamParser, CaptionsAreReadOnce)
 {
   // In an SEI unit of their own after another SEI unit, and in one unit with the other message
@@ -165,8 +181,8 @@ TEST(TestCCBitstreamParser, CaptionsAreReadOnce)
       {Sei({PIC_TIMING_MESSAGE, CAPTIONS_MESSAGE}), I_SLICE}};
   for (const std::vector<Bytes>& units : accessUnits)
   {
-    ExpectCaptionsOnce(ReadCaptions<CH264AnnexBBitstreamParser>(AnnexB(units)));
-    ExpectCaptionsOnce(ReadCaptions<CH264AVCCBitstreamParser>(Sized(units)));
+    ExpectCaptionsOnce(ReadCaptions(START_CODES, AnnexB(units)));
+    ExpectCaptionsOnce(ReadCaptions(FOUR_BYTE_SIZES, Sized(units)));
   }
 }
 
@@ -179,8 +195,8 @@ TEST(TestCCBitstreamParser, CaptionsAreReadFromRegisteredUserDataOnly)
                                                     {Sei({PIC_TIMING_MESSAGE}), slice}};
   for (const std::vector<Bytes>& units : accessUnits)
   {
-    EXPECT_TRUE(ReadCaptions<CH264AnnexBBitstreamParser>(AnnexB(units)).empty());
-    EXPECT_TRUE(ReadCaptions<CH264AVCCBitstreamParser>(Sized(units)).empty());
+    EXPECT_TRUE(ReadCaptions(START_CODES, AnnexB(units)).empty());
+    EXPECT_TRUE(ReadCaptions(FOUR_BYTE_SIZES, Sized(units)).empty());
   }
 }
 
@@ -189,8 +205,8 @@ TEST(TestCCBitstreamParser, CaptionsAfterAnEmulationPreventionByteAreRead)
   // A pic_timing payload of 00 00 01 is coded 00 00 03 01; its size counts three bytes
   const Bytes picTiming{0x01, 0x03, 0x00, 0x00, 0x03, 0x01};
   const std::vector<Bytes> units{Sei({picTiming, CAPTIONS_MESSAGE}), I_SLICE};
-  ExpectCaptionsOnce(ReadCaptions<CH264AnnexBBitstreamParser>(AnnexB(units)));
-  ExpectCaptionsOnce(ReadCaptions<CH264AVCCBitstreamParser>(Sized(units)));
+  ExpectCaptionsOnce(ReadCaptions(START_CODES, AnnexB(units)));
+  ExpectCaptionsOnce(ReadCaptions(FOUR_BYTE_SIZES, Sized(units)));
 }
 
 TEST(TestCCBitstreamParser, AvccNalUnitLengthsAreOfTheSizeTheRecordGives)
@@ -215,7 +231,7 @@ TEST(TestCCBitstreamParser, CaptionsAreOfAtsc)
     Bytes message{CAPTIONS_MESSAGE};
     message[byte] ^= 0x01;
     const std::vector<Bytes> units{Sei({message}), I_SLICE};
-    EXPECT_TRUE(ReadCaptions<CH264AnnexBBitstreamParser>(AnnexB(units)).empty()) << byte;
-    EXPECT_TRUE(ReadCaptions<CH264AVCCBitstreamParser>(Sized(units)).empty()) << byte;
+    EXPECT_TRUE(ReadCaptions(START_CODES, AnnexB(units)).empty()) << byte;
+    EXPECT_TRUE(ReadCaptions(FOUR_BYTE_SIZES, Sized(units)).empty()) << byte;
   }
 }
