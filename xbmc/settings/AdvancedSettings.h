@@ -316,6 +316,18 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     bool m_bVideoLibraryExtractStreamDetailsAfterScrape{false};
 
     bool m_bVideoScannerIgnoreErrors;
+    //! The threads a scan looks movies, shows and episodes up on (<videoscanner><lookupthreads>, 1
+    //! to 16, 8 by default)
+    int m_videoScannerLookUpThreads{8};
+    //! The shows of a source a scan looks up ahead of their episodes (<videoscanner><showsahead>, 0
+    //! to 16, 8 by default)
+    int m_videoScannerShowsAhead{8};
+    //! The files a scan probes at once (<videoscanner><probes>, 1 to 16), or 0 for the device's
+    //! default (CScanProbe::ProbesAtOnce())
+    int m_videoScannerProbes{0};
+    //! The discs a scan reads at once, ahead of its coming to them (<videoscanner><discreaders>, 1
+    //! to 16, 2 by default)
+    int m_videoScannerDiscReaders{2};
     int m_iVideoLibraryDateAdded;
     std::unordered_set<std::string> m_videoScannerMetadataSources;
 

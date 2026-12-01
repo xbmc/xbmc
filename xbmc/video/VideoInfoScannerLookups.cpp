@@ -9,12 +9,16 @@
 #include "VideoInfoScannerLookups.h"
 
 #include "FileItem.h"
+#include "ServiceBroker.h"
 #include "URL.h"
 #include "cores/VideoPlayer/DVDFileInfo.h"
 #include "filesystem/IFileTypes.h"
 #include "filesystem/StackDirectory.h"
 #include "interfaces/generic/ScriptRunner.h"
+#include "settings/AdvancedSettings.h"
+#include "settings/SettingsComponent.h"
 #include "threads/Thread.h"
+#include "utils/MemUtils.h"
 #include "utils/StreamDetails.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
@@ -34,11 +38,13 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <iterator>
 #include <map>
 #include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -417,8 +423,15 @@ std::string SmbServerOf(const std::string& path)
 }
 
 //! The probes at once: enough to keep reading while a probe waits on its file, few enough that the
-//! files open, and the buffers they are read into, stay few
+//! files open, and the buffers they are read into, stay few, and a small device's cores free
 constexpr size_t PROBES_AT_ONCE{4};
+//! The probes at once where the device has the cores and the memory for more, as a probe that
+//! mostly waits on the network reads more files with more at once
+constexpr size_t PROBES_AT_ONCE_WITH_ROOM{6};
+//! What a device needs for PROBES_AT_ONCE_WITH_ROOM: 8 cores, and 8 GB, of which a little less is
+//! reported
+constexpr unsigned int CORES_FOR_MORE_PROBES{8};
+constexpr uint64_t MEMORY_FOR_MORE_PROBES{7ULL * 1024 * 1024 * 1024};
 
 /*!
  \brief The probes' turns, given in the scan's order as its scraper calls are: of those waiting, the
@@ -573,7 +586,26 @@ bool CScanProbe::Run(const std::string& path, const std::function<bool()>& probe
 
 size_t CScanProbe::ProbesAtOnce()
 {
-  return PROBES_AT_ONCE;
+  const auto settings{CServiceBroker::GetSettingsComponent()};
+  const auto advanced{settings ? settings->GetAdvancedSettings() : nullptr};
+  if (advanced && advanced->m_videoScannerProbes > 0)
+    return static_cast<size_t>(advanced->m_videoScannerProbes);
+
+  static const size_t probes{[]
+                             {
+                               KODI::MEMORY::MemoryStatus memory{};
+                               KODI::MEMORY::GetMemoryStatus(&memory);
+                               return ProbesAtOnceFor(std::thread::hardware_concurrency(),
+                                                      memory.totalPhys);
+                             }()};
+  return probes;
+}
+
+size_t CScanProbe::ProbesAtOnceFor(unsigned int cores, uint64_t memory)
+{
+  return cores >= CORES_FOR_MORE_PROBES && memory >= MEMORY_FOR_MORE_PROBES
+             ? PROBES_AT_ONCE_WITH_ROOM
+             : PROBES_AT_ONCE;
 }
 
 size_t CScanProbe::Waiting()
