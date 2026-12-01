@@ -173,19 +173,24 @@ public class SyncProgramsJobService extends JobService
         if (cursor != null && cursor.moveToNext())
         {
           XBMCJsonRPC jsonrpc = new XBMCJsonRPC(mContext);
+          List<Media> medias;
           if (uri.isEmpty())
           {
             // Suggestion channel
-            replacePrograms(channelId, jsonrpc.getSuggestions());
+            medias = jsonrpc.getSuggestions();
           }
           else
           {
             String xbmcURL = Uri.parse(uri).getFragment();
             List<File> files = jsonrpc.getFiles(xbmcURL);
 
-            replacePrograms(channelId, jsonrpc.getMedias(files));
+            medias = jsonrpc.getMedias(files);
           }
           jsonrpc = null;
+
+          // Programs that can't be read are kept
+          if (medias != null)
+            replacePrograms(channelId, medias);
         }
       }
     }
