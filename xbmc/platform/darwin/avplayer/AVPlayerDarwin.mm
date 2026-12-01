@@ -16,6 +16,8 @@
 #include "URL.h"
 #include "cores/DataCacheCore.h"
 #include "dialogs/GUIDialogKaiToast.h"
+#include "guilib/GUIComponent.h"
+#include "guilib/GUIWindowManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
 #include "interfaces/AnnouncementManager.h"
@@ -127,6 +129,33 @@ std::vector<MediaOption> ToOptions(AVMediaSelectionGroup* group)
     options.emplace_back(std::move(mediaOption));
   }
   return options;
+}
+
+// With the video in a layer of its own the GUI is only drawn when it changed, and it does not
+// know when a subtitle did.
+void RedrawGUI()
+{
+  static KODI::MESSAGING::ThreadMessageCallback callback{[](void*)
+                                                         {
+                                                           if (CGUIComponent* gui =
+                                                                   CServiceBroker::GetGUI())
+                                                             gui->GetWindowManager().MarkDirty();
+                                                         },
+                                                         nullptr};
+  if (const auto messenger = CServiceBroker::GetAppMessenger())
+    messenger->PostMsg(TMSG_CALLBACK, -1, -1, &callback);
+}
+
+// Paced for a 60 Hz display, because drawing the GUI is not always held back by the display
+void RedrawGUILater()
+{
+  static std::atomic<bool> pending{false};
+  if (pending.exchange(true))
+    return;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 60), dispatch_get_main_queue(), ^{
+    pending = false;
+    RedrawGUI();
+  });
 }
 } // namespace
 
@@ -560,6 +589,7 @@ struct CAVPlayerDarwin::Impl
       subtitleFiles.SelectCues();
     else
       subtitleFiles.Select(file);
+    RedrawGUI();
   }
 
   void SeekTo(int64_t ms)
@@ -801,6 +831,8 @@ void CAVPlayerDarwin::Render(bool clear, uint32_t alpha, bool gui)
   const CGSize size = controller.item.presentationSize;
   m_impl->subtitleFiles.Render(CMTimeGetSeconds(controller.player.currentTime),
                                static_cast<float>(size.width), static_cast<float>(size.height));
+  if (GetSubtitleVisible())
+    RedrawGUILater();
 }
 
 bool CAVPlayerDarwin::IsPlaying() const
