@@ -196,6 +196,56 @@ void CDRMAtomic::AddOutputPlaneProperties(CDRMAtomicRequest& req,
   req.AddProperty(plane, "CRTC_H", m_mode->vdisplay);
 }
 
+bool CDRMAtomic::TestVideoPlane(gbm_bo* guiBuffer, std::span<const Property> videoPlaneProperties)
+{
+  std::unique_lock lock(m_reqLock);
+
+  if (!m_req || !m_video_plane || !m_gui_plane || !m_crtc || !m_connector || !m_mode)
+    return false;
+
+  // the pending request can already hold properties for the next commit, e.g. the colorspace
+  const auto req = m_req->Duplicate();
+  if (!req)
+    return false;
+
+  // the modeset of the next commit matters: after an output surface rebuild the crtc can be off
+  // in the current state, and the kernel only checks the planes against the hardware on an
+  // active crtc
+  bool modeset = m_need_modeset;
+  if (m_old_crtc != nullptr && AddOldCrtcCleanup(*req))
+    modeset = true;
+
+  CDRMPropertyBlob modeBlob;
+  if (modeset)
+  {
+    modeBlob = CDRMPropertyBlob(m_fd, m_mode, sizeof(*m_mode));
+    if (!modeBlob.IsValid() || !AddModesetProperties(*req, modeBlob))
+      return false;
+  }
+
+  for (const auto& [object, name, value] : videoPlaneProperties)
+  {
+    if (!req->AddProperty(object, name, value))
+      return false;
+  }
+
+  // the gui plane may be disabled in the current state, and the kernel has to see both planes
+  const drm_fb* guiFb = guiBuffer ? DrmFbGetFromBo(guiBuffer) : nullptr;
+  if (guiFb)
+    AddOutputPlaneProperties(*req, m_gui_plane, guiFb->fb_id);
+  else
+    CLog::LogF(LOGDEBUG, "no gui framebuffer, testing the video plane alone");
+
+  const uint32_t flags = DRM_MODE_ATOMIC_TEST_ONLY | (modeset ? DRM_MODE_ATOMIC_ALLOW_MODESET : 0);
+  if (drmModeAtomicCommit(m_fd, req->Get(), flags, nullptr) < 0)
+  {
+    CLog::LogF(LOGDEBUG, "test commit failed: {}", strerror(errno));
+    return false;
+  }
+
+  return true;
+}
+
 void CDRMAtomic::FlipPage(struct gbm_bo* bo, bool rendered, bool videoLayer, bool async)
 {
   std::unique_lock lock(m_reqLock);
@@ -382,6 +432,18 @@ bool CDRMAtomic::CommitProperty(CDRMObject* object, const char* name, uint64_t v
 
 CDRMAtomic::CDRMAtomicRequest::CDRMAtomicRequest() : m_atomicRequest(drmModeAtomicAlloc())
 {
+}
+
+std::unique_ptr<CDRMAtomic::CDRMAtomicRequest> CDRMAtomic::CDRMAtomicRequest::Duplicate() const
+{
+  auto copy = std::make_unique<CDRMAtomicRequest>();
+  copy->m_atomicRequest.reset(drmModeAtomicDuplicate(m_atomicRequest.get()));
+  if (!copy->m_atomicRequest)
+    return nullptr;
+
+  copy->m_atomicRequestItems = m_atomicRequestItems;
+  copy->m_blobs = m_blobs;
+  return copy;
 }
 
 bool CDRMAtomic::CDRMAtomicRequest::AddProperty(CDRMObject* object,

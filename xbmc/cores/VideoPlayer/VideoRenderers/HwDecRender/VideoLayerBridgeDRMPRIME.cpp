@@ -244,6 +244,29 @@ void CVideoLayerBridgeDRMPRIME::SetVideoPlane(CVideoBufferDRMPRIME* buffer, cons
     m_DRM->AddProperty(object, name, value);
 }
 
+bool CVideoLayerBridgeDRMPRIME::TestVideoPlane(gbm_bo* guiBuffer,
+                                               CVideoBufferDRMPRIME* buffer,
+                                               const CRect& destRect)
+{
+  if (!buffer->AcquireDescriptor())
+    return false;
+
+  const uint32_t fbId = CreateFramebuffer(buffer);
+  buffer->ReleaseDescriptor();
+  if (!fbId)
+    return false;
+
+  const bool accepted = m_DRM->TestVideoPlane(
+      guiBuffer, GetVideoPlaneProperties(m_DRM->GetVideoPlane(), fbId, buffer, destRect));
+  if (!accepted)
+    CLog::Log(LOGINFO, "CVideoLayerBridgeDRMPRIME::{} - video plane rejected {}x{} -> {}x{}",
+              __FUNCTION__, buffer->GetWidth(), buffer->GetHeight(), destRect.Width(),
+              destRect.Height());
+
+  drmModeRmFB(m_DRM->GetFileDescriptor(), fbId);
+  return accepted;
+}
+
 void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane()
 {
   if (!m_buffer || !m_fb_id)
