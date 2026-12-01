@@ -29,6 +29,7 @@ class CDRMPlane;
 } // namespace KODI
 
 class CVideoBufferDRMPRIME;
+struct gbm_bo;
 
 class CVideoLayerBridgeDRMPRIME : public KODI::WINDOWING::GBM::CVideoLayerBridge
 {
@@ -40,6 +41,8 @@ public:
   virtual void Configure(CVideoBufferDRMPRIME* buffer);
   virtual void SetVideoPlane(CVideoBufferDRMPRIME* buffer, const CRect& destRect);
   virtual void UpdateVideoPlane();
+  //! \brief Whether the video plane can show the buffer at destRect; nothing is committed.
+  bool TestVideoPlane(gbm_bo* guiBuffer, CVideoBufferDRMPRIME* buffer, const CRect& destRect);
 
 protected:
   std::shared_ptr<KODI::WINDOWING::GBM::CDRMAtomic> m_DRM;
