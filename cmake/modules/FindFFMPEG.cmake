@@ -377,7 +377,7 @@ if(ENABLE_INTERNAL_FFMPEG)
 else()
   # external FFMPEG
   if(FFMPEG_PATH)
-    list(APPEND CMAKE_PREFIX_PATH ${FFMPEG_PATH})
+    list(PREPEND CMAKE_PREFIX_PATH ${FFMPEG_PATH})
   endif()
 
   # macro for find_library usage
