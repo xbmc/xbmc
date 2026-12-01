@@ -175,3 +175,12 @@ TEST(TestCCBitstreamParser, CaptionsAreReadFromRegisteredUserDataOnly)
     EXPECT_TRUE(ReadCaptions<CH264AVCCBitstreamParser>(Sized(units)).empty());
   }
 }
+
+TEST(TestCCBitstreamParser, CaptionsAfterAnEmulationPreventionByteAreRead)
+{
+  // A pic_timing payload of 00 00 01 is coded 00 00 03 01; its size counts three bytes
+  const Bytes picTiming{0x01, 0x03, 0x00, 0x00, 0x03, 0x01};
+  const std::vector<Bytes> units{Sei({picTiming, CAPTIONS_MESSAGE}), I_SLICE};
+  ExpectCaptionsOnce(ReadCaptions<CH264AnnexBBitstreamParser>(AnnexB(units)));
+  ExpectCaptionsOnce(ReadCaptions<CH264AVCCBitstreamParser>(Sized(units)));
+}
