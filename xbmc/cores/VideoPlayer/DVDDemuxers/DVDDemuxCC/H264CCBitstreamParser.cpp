@@ -23,7 +23,26 @@ void CH264CCBitstreamParser::ParseSEINALUnit(std::span<const uint8_t> buf,
   // SEI payload structure: [payload_type] [payload_size] [payload_data] [repeat...]
   // payload_type and payload_size use 0xFF for values >= 255
 
-  size_t seiPos = 1; // Skip NAL header byte
+  if (buf.empty())
+    return;
+
+  // Payload sizes count the bytes of the RBSP, so remove the emulation prevention bytes (a 0x03
+  // after two zero bytes) from the unit after its NAL header byte first
+  m_rbsp.clear();
+  int zeros = 0;
+  for (const uint8_t byte : buf.subspan(1))
+  {
+    if (zeros >= 2 && byte == 0x03)
+    {
+      zeros = 0;
+      continue;
+    }
+    zeros = byte == 0 ? zeros + 1 : 0;
+    m_rbsp.push_back(byte);
+  }
+  buf = m_rbsp;
+
+  size_t seiPos = 0;
 
   // A value coded as 0xFF bytes, each adding 255, and a last byte: false where the unit ends first,
   // or where the value would overflow a size_t
