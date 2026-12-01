@@ -56,6 +56,7 @@ struct MediaOption
 {
   std::string name;
   std::string language;
+  int flags{StreamFlags::FLAG_NONE};
 };
 
 struct StreamDetails
@@ -127,6 +128,12 @@ std::vector<MediaOption> ToOptions(AVMediaSelectionGroup* group)
     MediaOption mediaOption;
     mediaOption.name = option.displayName.UTF8String ?: "";
     mediaOption.language = option.extendedLanguageTag.UTF8String ?: "";
+    if ([option hasMediaCharacteristic:AVMediaCharacteristicContainsOnlyForcedSubtitles])
+      mediaOption.flags |= StreamFlags::FLAG_FORCED;
+    if ([option
+            hasMediaCharacteristic:AVMediaCharacteristicTranscribesSpokenDialogForAccessibility] &&
+        [option hasMediaCharacteristic:AVMediaCharacteristicDescribesMusicAndSoundForAccessibility])
+      mediaOption.flags |= StreamFlags::FLAG_HEARING_IMPAIRED;
     options.emplace_back(std::move(mediaOption));
   }
   return options;
@@ -1081,6 +1088,7 @@ void CAVPlayerDarwin::GetSubtitleStreamInfo(int index, SubtitleStreamInfo& info)
   info.valid = true;
   info.name = m_impl->subtitles[index].name;
   info.language = KODI::LANGUAGE::CLanguageTag::Parse(m_impl->subtitles[index].language);
+  info.flags = static_cast<StreamFlags>(m_impl->subtitles[index].flags);
 }
 
 bool CAVPlayerDarwin::GetSubtitleVisible() const
