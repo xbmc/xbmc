@@ -43,6 +43,7 @@ set(SOURCES TestActorProtocol.cpp
             TestMathUtils.cpp
             TestMime.cpp
             TestMp4ChplReader.cpp
+            TestNalUnits.cpp
             TestPlaceholderPaths.cpp
             TestPOUtils.cpp
             TestRegExp.cpp
