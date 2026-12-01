@@ -37,55 +37,20 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
   // referencing an invalid id and the kernel rejects with EINVAL.
   CDRMPropertyBlob modeBlob;
 
+  const PropertyAdder addProperty = [this](CDRMObject* object, const char* name, uint64_t value)
+  { return AddProperty(object, name, value); };
+
   if (m_old_crtc != nullptr)
   {
-    if (m_old_crtc->GetId() != m_crtc->GetId())
-    {
-      AddProperty(m_old_crtc, "ACTIVE", 0);
-      AddProperty(m_old_crtc, "MODE_ID", 0);
+    if (AddOldCrtcCleanup(addProperty))
       flags |= DRM_MODE_ATOMIC_ALLOW_MODESET;
-    }
-
-    for (const auto& plane : m_planes)
-    {
-      if (m_gui_plane != nullptr && m_gui_plane->GetId() == plane->GetId())
-        continue;
-      if (m_video_plane != nullptr && m_video_plane->GetId() == plane->GetId())
-        continue;
-
-      uint64_t planeid = plane->GetPropertyValue("CRTC_ID").value_or(0);
-      if (planeid == m_crtc->GetId() || planeid == m_old_crtc->GetId())
-      {
-        AddProperty(plane.get(), "CRTC_ID", 0);
-        AddProperty(plane.get(), "FB_ID", 0);
-      }
-
-      // below disables the planes which are not in our crtcs, in other words
-      // crts attached to other connectors (ie: 2nd monitor), amdgpu requires at least
-      // one primary plane to enable crtcs, if we disable rest of the planes in amdgpu
-      // atomic commit will fail
-      if (!(HasQuirk(QUIRK_NEEDSPRIMARY)))
-      {
-        AddProperty(plane.get(), "CRTC_ID", 0);
-        AddProperty(plane.get(), "FB_ID", 0);
-      }
-    }
     m_old_crtc = nullptr;
   }
 
   if (flags & DRM_MODE_ATOMIC_ALLOW_MODESET)
   {
-    if (!AddProperty(m_connector, "CRTC_ID", m_crtc->GetCrtcId()))
-      return;
-
     modeBlob = CDRMPropertyBlob(m_fd, m_mode, sizeof(*m_mode));
-    if (!modeBlob.IsValid())
-      return;
-
-    if (!AddProperty(m_crtc, "MODE_ID", modeBlob.Get()))
-      return;
-
-    if (!AddProperty(m_crtc, "ACTIVE", m_active ? 1 : 0))
+    if (!modeBlob.IsValid() || !AddModesetProperties(addProperty, modeBlob))
       return;
   }
 
@@ -97,16 +62,7 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
 
   if (rendered)
   {
-    AddProperty(outputPlane, "FB_ID", fb_id);
-    AddProperty(outputPlane, "CRTC_ID", m_crtc->GetCrtcId());
-    AddProperty(outputPlane, "SRC_X", 0);
-    AddProperty(outputPlane, "SRC_Y", 0);
-    AddProperty(outputPlane, "SRC_W", m_width << 16);
-    AddProperty(outputPlane, "SRC_H", m_height << 16);
-    AddProperty(outputPlane, "CRTC_X", 0);
-    AddProperty(outputPlane, "CRTC_Y", 0);
-    AddProperty(outputPlane, "CRTC_W", m_mode->hdisplay);
-    AddProperty(outputPlane, "CRTC_H", m_mode->vdisplay);
+    AddOutputPlaneProperties(addProperty, outputPlane, fb_id);
 
     if (m_inFenceFd != -1)
     {
@@ -178,6 +134,69 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
 
   m_atomicRequestQueue.emplace_back(std::make_unique<CDRMAtomicRequest>());
   m_req = m_atomicRequestQueue.back().get();
+}
+
+bool CDRMAtomic::AddOldCrtcCleanup(const PropertyAdder& addProperty) const
+{
+  bool switchOff = false;
+
+  if (m_old_crtc->GetId() != m_crtc->GetId())
+  {
+    addProperty(m_old_crtc, "ACTIVE", 0);
+    addProperty(m_old_crtc, "MODE_ID", 0);
+    switchOff = true;
+  }
+
+  for (const auto& plane : m_planes)
+  {
+    if (m_gui_plane != nullptr && m_gui_plane->GetId() == plane->GetId())
+      continue;
+    if (m_video_plane != nullptr && m_video_plane->GetId() == plane->GetId())
+      continue;
+
+    uint64_t planeid = plane->GetPropertyValue("CRTC_ID").value_or(0);
+    if (planeid == m_crtc->GetId() || planeid == m_old_crtc->GetId())
+    {
+      addProperty(plane.get(), "CRTC_ID", 0);
+      addProperty(plane.get(), "FB_ID", 0);
+    }
+
+    // below disables the planes which are not in our crtcs, in other words
+    // crtcs attached to other connectors (ie: 2nd monitor), amdgpu requires at least
+    // one primary plane to enable crtcs, if we disable rest of the planes in amdgpu
+    // atomic commit will fail
+    if (!(HasQuirk(QUIRK_NEEDSPRIMARY)))
+    {
+      addProperty(plane.get(), "CRTC_ID", 0);
+      addProperty(plane.get(), "FB_ID", 0);
+    }
+  }
+
+  return switchOff;
+}
+
+bool CDRMAtomic::AddModesetProperties(const PropertyAdder& addProperty,
+                                      const CDRMPropertyBlob& modeBlob) const
+{
+  return addProperty(m_connector, "CRTC_ID", m_crtc->GetCrtcId()) &&
+         addProperty(m_crtc, "MODE_ID", modeBlob.Get()) &&
+         addProperty(m_crtc, "ACTIVE", m_active ? 1 : 0);
+}
+
+void CDRMAtomic::AddOutputPlaneProperties(const PropertyAdder& addProperty,
+                                          CDRMPlane* plane,
+                                          uint32_t fbId) const
+{
+  addProperty(plane, "FB_ID", fbId);
+  addProperty(plane, "CRTC_ID", m_crtc->GetCrtcId());
+  addProperty(plane, "SRC_X", 0);
+  addProperty(plane, "SRC_Y", 0);
+  addProperty(plane, "SRC_W", m_width << 16);
+  addProperty(plane, "SRC_H", m_height << 16);
+  addProperty(plane, "CRTC_X", 0);
+  addProperty(plane, "CRTC_Y", 0);
+  addProperty(plane, "CRTC_W", m_mode->hdisplay);
+  addProperty(plane, "CRTC_H", m_mode->vdisplay);
 }
 
 void CDRMAtomic::FlipPage(struct gbm_bo* bo, bool rendered, bool videoLayer, bool async)
