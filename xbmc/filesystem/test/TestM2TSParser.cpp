@@ -636,3 +636,43 @@ TEST(TestM2TSParser, Hdr10PlusIsTakenAsFromAFile)
   t35[7] = 0x00;
   EXPECT_FALSE(IsHdr10Plus(PREFIX_SEI, {T35Message(t35)}));
 }
+
+namespace
+{
+// The details the parser reads from a clip of one PES of these NAL units
+TSVideoStreamInfo VideoOf(ENCODING_TYPE type, const std::vector<std::vector<uint8_t>>& nals)
+{
+  std::vector<uint8_t> pes;
+  for (const auto& nal : nals)
+    pes.insert(pes.end(), nal.begin(), nal.end());
+
+  CClipBuilder clip({{type, VIDEO_PID}});
+  clip.AddPES(VIDEO_PID, pes);
+
+  StreamMap streams;
+  EXPECT_TRUE(CTempDisc().GetStreams(clip.Finish(), streams));
+  const auto* video{GetVideo(streams, VIDEO_PID)};
+  EXPECT_NE(video, nullptr);
+  return video ? *video : TSVideoStreamInfo{};
+}
+} // namespace
+
+TEST(TestM2TSParser, NalUnitHeadersTellTheStream)
+{
+  using enum ENCODING_TYPE;
+
+  // An HEVC unit of a layer above the base layer is of an enhancement layer
+  EXPECT_TRUE(VideoOf(VIDEO_HEVC, {MakeNal({0x02, 0x09}, {0xAF, 0x80})}).isEnhancementLayer);
+  EXPECT_FALSE(VideoOf(VIDEO_HEVC, {MakeNal({0x02, 0x01}, {0xAF, 0x80})}).isEnhancementLayer);
+
+  // Dolby Vision's RPU and enhancement layer units, after another unit
+  EXPECT_TRUE(VideoOf(VIDEO_HEVC, {MakeNal({0x02, 0x01}, {0xAF, 0x80}),
+                                   MakeNal({0x7C, 0x01}, {0x19, 0x08, 0x09})})
+                  .dolbyVision);
+  EXPECT_TRUE(VideoOf(VIDEO_HEVC, {MakeNal({0x7E, 0x01}, {0x0C, 0x08, 0x09})}).dolbyVision);
+  EXPECT_FALSE(VideoOf(VIDEO_HEVC, {MakeNal({0x02, 0x01}, {0xAF, 0x80})}).dolbyVision);
+
+  // An H.264 MVC slice extension, whose svc_extension_flag is 0, and not an SVC one
+  EXPECT_TRUE(VideoOf(VIDEO_H264, {MakeNal({0x74}, {0x00, 0x00, 0x00, 0x88})}).is3d);
+  EXPECT_FALSE(VideoOf(VIDEO_H264, {MakeNal({0x74}, {0x80, 0x00, 0x00, 0x88})}).is3d);
+}
