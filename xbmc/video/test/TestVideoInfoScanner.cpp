@@ -349,9 +349,12 @@ public:
   }
 
   using CVideoInfoScanner::CanLookUpMovieAlongside;
+  using CVideoInfoScanner::DiscReaders;
+  using CVideoInfoScanner::LookUpThreads;
   using CVideoInfoScanner::ReadEpisodeDisc;
   using CVideoInfoScanner::ReadExtrasDiscs;
   using CVideoInfoScanner::ReadMovieDisc;
+  using CVideoInfoScanner::ShowsLookedUpAhead;
 
   //! Has the library's files without streams read in the background, as Process() does once the
   //! scan is done
@@ -3963,6 +3966,27 @@ TEST_F(TestVideoInfoScanner, AFolderScannedOnItsOwnWaitsForEveryBatchBeforeIt)
                                       "D Film (2004).mkv", "E Film (2005).mkv", "Video.mkv",
                                       "G Film (2007).mkv"}),
             added);
+}
+
+// advancedsettings.xml's <videoscanner> sets the threads a scan looks videos up on, the shows it
+// looks up ahead and the discs it reads at once. Their defaults are tested on settings of their
+// own (TestAdvancedSettingsVideoScanner), as the advanced settings of a test run may set them.
+TEST_F(TestVideoInfoScanner, TheLookUpThreadsShowsAheadAndDiscReadersAreTheSettings)
+{
+  const auto advanced{CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()};
+  const int threads{advanced->m_videoScannerLookUpThreads};
+  const int ahead{advanced->m_videoScannerShowsAhead};
+  const int readers{advanced->m_videoScannerDiscReaders};
+
+  advanced->m_videoScannerLookUpThreads = 3;
+  advanced->m_videoScannerShowsAhead = 0;
+  advanced->m_videoScannerDiscReaders = 4;
+  EXPECT_EQ(3u, TestScanner::LookUpThreads());
+  EXPECT_EQ(0u, TestScanner::ShowsLookedUpAhead());
+  EXPECT_EQ(4u, TestScanner::DiscReaders());
+  advanced->m_videoScannerLookUpThreads = threads;
+  advanced->m_videoScannerShowsAhead = ahead;
+  advanced->m_videoScannerDiscReaders = readers;
 }
 
 #if defined(HAS_UDFREAD) && defined(HAVE_LIBBLURAY)

@@ -344,9 +344,18 @@ class ISetInfoTagLoader;
                                   bool fetchEpisodes,
                                   CGUIDialogProgress* pDlgProgress,
                                   ShowLookup* lookup = nullptr);
-    //! \brief How many threads a scan looks videos up on: enough to keep a scraper busy while up to
-    //! CScanProbe::ProbesAtOnce() of them probe, and others read
-    static size_t LookUpThreads() { return 8; }
+    /*!
+     \brief How many threads a scan looks videos up on: enough to keep a scraper busy while up to
+     CScanProbe::ProbesAtOnce() of them probe, and others read. <videoscanner><lookupthreads> in
+     advancedsettings.xml, else 8.
+     */
+    static size_t LookUpThreads();
+    //! \brief How many shows of a source are looked up ahead of their episodes:
+    //! <videoscanner><showsahead> in advancedsettings.xml, else 8
+    static size_t ShowsLookedUpAhead();
+    //! \brief How many discs are read at once ahead of the scan: <videoscanner><discreaders> in
+    //! advancedsettings.xml, else 2. Twice as many may be read and not yet reached.
+    static size_t DiscReaders();
 
     /*! \brief What looking a video up found, for the scan thread to add. A video is looked up ahead
      on a thread of its own, or in its turn on the scan thread, by the same functions.
@@ -1136,6 +1145,6 @@ class ISetInfoTagLoader;
 
     //! Last, so that its threads are joined before the members they use go. Mutable, as a look-up
     //! drops a disc the scan turns out not to need.
-    mutable CDiscReadAhead m_discReadAhead{4, 2};
+    mutable CDiscReadAhead m_discReadAhead{2 * DiscReaders(), DiscReaders()};
   };
   } // namespace KODI::VIDEO
