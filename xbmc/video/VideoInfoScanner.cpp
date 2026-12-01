@@ -102,8 +102,12 @@ namespace
 //! doesn't list and hold every folder before its first movie is added
 constexpr size_t FOLDERS_LOOKED_UP_TOGETHER{64};
 //! Shows looked up ahead of the one being added, so that the scraper has calls to make while a
-//! show's episodes are probed and added
+//! show's episodes are probed and added, unless advancedsettings.xml says otherwise
 constexpr size_t SHOWS_LOOKED_UP_AHEAD{8};
+//! The threads a scan looks videos up on, unless advancedsettings.xml says otherwise
+constexpr size_t LOOK_UP_THREADS{8};
+//! The discs a scan reads at once, unless advancedsettings.xml says otherwise
+constexpr size_t DISC_READERS{2};
 //! The savepoint a video of a batch is written after (CWriteBatch)
 constexpr const char* SAVEPOINT{"video"};
 //! How long a batch leaves the database to a writer that waited for its transaction, which tries
@@ -295,8 +299,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
       CLog::Log(LOGINFO, "VideoInfoScanner: Starting scan .. (grouping of similar videos is {})",
                 SimilarVideoScanActionToStr(m_similarVideoAction));
       CLog::Log(LOGINFO,
-                "VideoInfoScanner: Looking videos up on {} threads, at most {} probing at once",
-                LookUpThreads(), CScanProbe::ProbesAtOnce());
+                "VideoInfoScanner: Looking videos up on {} threads, at most {} probing at once, {} "
+                "shows looked up ahead, {} discs read at once",
+                LookUpThreads(), CScanProbe::ProbesAtOnce(), ShowsLookedUpAhead(), DiscReaders());
       CServiceBroker::GetAnnouncementManager()->Announce(
           ANNOUNCEMENT::VideoLibraryEvent{ANNOUNCEMENT::EVENT::LIBRARY::ScanStarted{}});
 
@@ -931,7 +936,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     SetUpLookups(scan, batch);
     PlanLookups(batch);
     ReadDiscsAhead(batch);
-    const size_t window{scan.content == ContentType::TVSHOWS ? SHOWS_LOOKED_UP_AHEAD + 1 : 0};
+    const size_t window{scan.content == ContentType::TVSHOWS ? ShowsLookedUpAhead() + 1 : 0};
     CVideoLookups::Run(
         static_cast<size_t>(scan.items.Size()), LookUpThreads(),
         [this, &batch](size_t i) { LookUpItem(batch, i, i); },
@@ -4013,6 +4018,28 @@ CVideoInfoScanner::~CVideoInfoScanner()
     }
 
     return false;
+  }
+
+  size_t CVideoInfoScanner::LookUpThreads()
+  {
+    const auto settings{CServiceBroker::GetSettingsComponent()};
+    const auto advanced{settings ? settings->GetAdvancedSettings() : nullptr};
+    return advanced ? static_cast<size_t>(advanced->m_videoScannerLookUpThreads) : LOOK_UP_THREADS;
+  }
+
+  size_t CVideoInfoScanner::ShowsLookedUpAhead()
+  {
+    const auto settings{CServiceBroker::GetSettingsComponent()};
+    const auto advanced{settings ? settings->GetAdvancedSettings() : nullptr};
+    return advanced ? static_cast<size_t>(advanced->m_videoScannerShowsAhead)
+                    : SHOWS_LOOKED_UP_AHEAD;
+  }
+
+  size_t CVideoInfoScanner::DiscReaders()
+  {
+    const auto settings{CServiceBroker::GetSettingsComponent()};
+    const auto advanced{settings ? settings->GetAdvancedSettings() : nullptr};
+    return advanced ? static_cast<size_t>(advanced->m_videoScannerDiscReaders) : DISC_READERS;
   }
 
   bool CVideoInfoScanner::AddSet(const CSetInfoTag& set)

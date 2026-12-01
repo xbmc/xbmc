@@ -189,3 +189,79 @@ TEST(TestAdvancedSettings, LoadingAgainResetsWhatAScanLeavesUntilItIsDone)
   EXPECT_FALSE(settings.m_bVideoLibraryExtractFramesAfterScrape);
   EXPECT_FALSE(settings.m_bVideoLibraryExtractStreamDetailsAfterScrape);
 }
+
+namespace
+{
+class TestAdvancedSettingsVideoScanner : public TestAdvancedSettingsMetadataSources
+{
+};
+} // namespace
+
+TEST_F(TestAdvancedSettingsVideoScanner, WithoutThemAScanUsesItsDefaults)
+{
+  Load({"<advancedsettings><videoscanner></videoscanner></advancedsettings>"});
+  EXPECT_EQ(8, m_settings.m_videoScannerLookUpThreads);
+  EXPECT_EQ(8, m_settings.m_videoScannerShowsAhead);
+  // the device's default (CScanProbe::ProbesAtOnce())
+  EXPECT_EQ(0, m_settings.m_videoScannerProbes);
+  EXPECT_EQ(2, m_settings.m_videoScannerDiscReaders);
+}
+
+TEST_F(TestAdvancedSettingsVideoScanner, AScansThreadsShowsAheadProbesAndDiscReadersAreRead)
+{
+  Load({"<advancedsettings><videoscanner><lookupthreads>4</lookupthreads>"
+        "<showsahead>2</showsahead><probes>6</probes><discreaders>3</discreaders>"
+        "</videoscanner></advancedsettings>"});
+  EXPECT_EQ(4, m_settings.m_videoScannerLookUpThreads);
+  EXPECT_EQ(2, m_settings.m_videoScannerShowsAhead);
+  EXPECT_EQ(6, m_settings.m_videoScannerProbes);
+  EXPECT_EQ(3, m_settings.m_videoScannerDiscReaders);
+}
+
+TEST_F(TestAdvancedSettingsVideoScanner, AScansSettingsAreKeptWithinTheirRange)
+{
+  Load({"<advancedsettings><videoscanner><lookupthreads>0</lookupthreads>"
+        "<showsahead>-3</showsahead><probes>40</probes><discreaders>0</discreaders>"
+        "</videoscanner></advancedsettings>"});
+  EXPECT_EQ(1, m_settings.m_videoScannerLookUpThreads);
+  EXPECT_EQ(0, m_settings.m_videoScannerShowsAhead);
+  EXPECT_EQ(16, m_settings.m_videoScannerProbes);
+  EXPECT_EQ(1, m_settings.m_videoScannerDiscReaders);
+}
+
+TEST_F(TestAdvancedSettingsVideoScanner, TheDiscReadersAreKeptToSixteen)
+{
+  Load({"<advancedsettings><videoscanner><discreaders>17</discreaders>"
+        "</videoscanner></advancedsettings>"});
+  EXPECT_EQ(16, m_settings.m_videoScannerDiscReaders);
+}
+
+TEST_F(TestAdvancedSettingsVideoScanner, ASettingThatIsntANumberLeavesTheOneBefore)
+{
+  Load({"<advancedsettings><videoscanner><probes>5</probes></videoscanner></advancedsettings>",
+        "<advancedsettings><videoscanner><probes>six</probes></videoscanner></advancedsettings>"});
+  EXPECT_EQ(5, m_settings.m_videoScannerProbes);
+}
+
+// A profile's advancedsettings.xml that doesn't set them leaves them at their defaults
+TEST_F(TestAdvancedSettingsVideoScanner, LoadingAgainWithoutThemResetsThem)
+{
+  Load({"<advancedsettings><videoscanner><lookupthreads>2</lookupthreads>"
+        "<showsahead>1</showsahead><probes>2</probes><discreaders>5</discreaders>"
+        "</videoscanner></advancedsettings>"});
+  ASSERT_EQ(2, m_settings.m_videoScannerProbes);
+  ASSERT_EQ(5, m_settings.m_videoScannerDiscReaders);
+
+  XFILE::CFile file;
+  const std::string xml{"<advancedsettings></advancedsettings>"};
+  ASSERT_TRUE(file.OpenForWrite(XBMC_TEMPFILEPATH(m_files.back()), true));
+  ASSERT_EQ(static_cast<ssize_t>(xml.size()), file.Write(xml.data(), xml.size()));
+  file.Close();
+  m_settings.OnSettingsUnloaded();
+  ASSERT_TRUE(m_settings.Load(*CServiceBroker::GetSettingsComponent()->GetProfileManager()));
+
+  EXPECT_EQ(8, m_settings.m_videoScannerLookUpThreads);
+  EXPECT_EQ(8, m_settings.m_videoScannerShowsAhead);
+  EXPECT_EQ(0, m_settings.m_videoScannerProbes);
+  EXPECT_EQ(2, m_settings.m_videoScannerDiscReaders);
+}

@@ -1066,6 +1066,37 @@ private:
 };
 } // namespace
 
+// Six probes at once by default where the device has 8 cores and 8 GB, four elsewhere, as on a
+// Raspberry Pi, whose cores a probe keeps busy
+TEST(TestVideoInfoScannerLookups, ADeviceWithTheCoresAndTheMemoryProbesSixFilesAtOnce)
+{
+  constexpr uint64_t GB{1024ULL * 1024 * 1024};
+  EXPECT_EQ(6u, CScanProbe::ProbesAtOnceFor(16, 32 * GB));
+  // an 8 GB machine reports a little less
+  EXPECT_EQ(6u, CScanProbe::ProbesAtOnceFor(8, 7 * GB + GB / 2));
+  // a Raspberry Pi 4B of 8 GB, and a Pi 3B
+  EXPECT_EQ(4u, CScanProbe::ProbesAtOnceFor(4, 8 * GB));
+  EXPECT_EQ(4u, CScanProbe::ProbesAtOnceFor(4, 1 * GB));
+  // eight small cores without the memory, as some TV boxes have
+  EXPECT_EQ(4u, CScanProbe::ProbesAtOnceFor(8, 4 * GB));
+  // unknown
+  EXPECT_EQ(4u, CScanProbe::ProbesAtOnceFor(0, 0));
+}
+
+// advancedsettings.xml's <videoscanner><probes> sets the probes at once, else the device's default
+TEST(TestVideoInfoScannerLookups, TheProbesAtOnceAreTheSettingsElseTheDevicesDefault)
+{
+  const auto advanced{CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()};
+  const int setting{advanced->m_videoScannerProbes};
+  advanced->m_videoScannerProbes = 0;
+  const size_t byDefault{CScanProbe::ProbesAtOnce()};
+  EXPECT_TRUE(byDefault == 4 || byDefault == 6) << byDefault;
+
+  advanced->m_videoScannerProbes = 2;
+  EXPECT_EQ(2u, CScanProbe::ProbesAtOnce());
+  advanced->m_videoScannerProbes = setting;
+}
+
 TEST(TestVideoInfoScannerLookups, NoMoreProbesRunAtOnceThanThereAreTurns)
 {
   const size_t turns{CScanProbe::ProbesAtOnce()};
