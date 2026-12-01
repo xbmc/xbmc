@@ -15,6 +15,7 @@
 #include "cores/VideoPlayer/VideoRenderers/HwDecRender/VideoLayerBridgeDRMPRIME.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderFactory.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderFlags.h"
+#include "rendering/capture/CaptureComposite.h"
 #include "settings/DisplaySettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
@@ -219,6 +220,21 @@ bool CRendererDRMPRIME::CaptureVideoFrame(const KODI::RENDERING::CAPTURE::Captur
     return false;
 
   return CaptureDRMPRIMEVideo(buffer, spec, result);
+}
+
+bool CRendererDRMPRIME::CompositeVideoCapture(KODI::RENDERING::CAPTURE::CaptureResult& result)
+{
+  using namespace KODI::RENDERING::CAPTURE;
+
+  if (m_iLastRenderBuffer < 0 || !m_videoLayerBridge)
+    return true;
+
+  std::vector<CaptureLayer> layers;
+  if (!m_videoLayerBridge->CaptureLayers(result, layers))
+    return false;
+  if (layers.empty())
+    return true;
+  return CaptureComposite(result, std::move(layers));
 }
 
 CRenderInfo CRendererDRMPRIME::GetRenderInfo()
