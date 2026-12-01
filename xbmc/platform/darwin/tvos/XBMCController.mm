@@ -339,6 +339,10 @@ XBMCController* g_xbmcController;
 
 - (void)enterBackground
 {
+  // UIKit can deliver this while Kodi is still starting up or already shutting down
+  if (!g_application.IsInitialized() || g_application.m_bStop)
+    return;
+
   CLog::Log(LOGDEBUG, "{}", __PRETTY_FUNCTION__);
   [self beginEnterBackgroundTask];
 
@@ -367,6 +371,10 @@ XBMCController* g_xbmcController;
 
 - (void)enterForeground
 {
+  // UIKit can deliver this while Kodi is still starting up or already shutting down
+  if (!g_application.IsInitialized() || g_application.m_bStop)
+    return;
+
   CLog::Log(LOGDEBUG, "{}", __PRETTY_FUNCTION__);
 
   // If enterBackground task is still running, wait
