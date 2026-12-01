@@ -112,3 +112,41 @@ TEST(TestCaptureComposite, ScaleRectToCaptureSize)
   EXPECT_EQ(area.x2, 965);
   EXPECT_EQ(area.y2, 490);
 }
+
+TEST(TestCaptureComposite, HDROutputBlendsAsCoded)
+{
+  CaptureResult result = MakeFilled(2, 1, {0, 0, 0, 0});
+  result.color = {AVCOL_PRI_BT2020, AVCOL_TRC_SMPTE2084, AVCOL_RANGE_JPEG};
+  CaptureResult video = MakeFilled(1, 1, {100, 150, 200, 255});
+  video.color = {AVCOL_PRI_BT2020, AVCOL_TRC_SMPTE2084, AVCOL_RANGE_JPEG};
+  video.hasLightMetadata = true;
+  video.lightMetadata.MaxCLL = 1000;
+  ASSERT_TRUE(CaptureComposite(result, {{std::move(video), 0, 0}}));
+
+  EXPECT_EQ(result.color.transfer, AVCOL_TRC_SMPTE2084);
+  EXPECT_EQ(result.color.primaries, AVCOL_PRI_BT2020);
+  EXPECT_TRUE(result.hasLightMetadata);
+  EXPECT_EQ(result.lightMetadata.MaxCLL, 1000U);
+  EXPECT_FALSE(result.hasDisplayMetadata);
+  EXPECT_EQ(At(result, 0, 0), (Pixel{100, 150, 200, 255}));
+  EXPECT_EQ(At(result, 1, 0), (Pixel{0, 0, 0, 255}));
+}
+
+TEST(TestCaptureComposite, SDROutputIsTaggedSDR)
+{
+  CaptureResult result = MakeFilled(1, 1, {0, 0, 0, 0});
+  CaptureResult video = MakeFilled(1, 1, {100, 150, 200, 255});
+  video.color = {AVCOL_PRI_BT2020, AVCOL_TRC_SMPTE2084, AVCOL_RANGE_JPEG};
+  video.hasLightMetadata = true;
+  ASSERT_TRUE(CaptureComposite(result, {{std::move(video), 0, 0}}));
+
+  EXPECT_EQ(result.color.transfer, AVCOL_TRC_BT709);
+  EXPECT_EQ(result.color.primaries, AVCOL_PRI_BT709);
+  EXPECT_FALSE(result.hasLightMetadata);
+}
+
+TEST(TestCaptureComposite, RejectsEmptyCapture)
+{
+  CaptureResult result;
+  EXPECT_FALSE(CaptureComposite(result, {}));
+}
