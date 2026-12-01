@@ -15,6 +15,7 @@
 #include "utils/log.h"
 #include "windowing/WindowSystemFactory.h"
 
+#include "platform/win10/ViewThread.h"
 #include "platform/win32/WIN32Util.h"
 
 using namespace std::chrono_literals;
@@ -58,8 +59,12 @@ bool CWinSystemWin10DX::CreateNewWindow(const std::string& name, bool fullScreen
   if (!monitor)
     return false;
 
-  m_deviceResources = DX::DeviceResources::Get();
-  m_deviceResources->SetWindow(m_coreWindow);
+  auto deviceResources = DX::DeviceResources::Get();
+  deviceResources->SetWindow(m_coreWindow);
+  {
+    std::unique_lock lock(m_deviceMutex);
+    m_deviceResources = deviceResources;
+  }
 
   // saves threadId of current thread (UI thread)
   m_uiThreadId = GetCurrentThreadId();
@@ -82,18 +87,30 @@ bool CWinSystemWin10DX::DestroyRenderSystem()
 {
   CRenderSystemDX::DestroyRenderSystem();
 
+  std::unique_lock lock(m_deviceMutex);
   m_deviceResources->Release();
   m_deviceResources.reset();
   return true;
+}
+
+void CWinSystemWin10DX::TrimDevice() const
+{
+  std::unique_lock lock(m_deviceMutex);
+  if (m_deviceResources)
+    m_deviceResources->Trim();
 }
 
 void CWinSystemWin10DX::ShowSplash(const std::string & message)
 {
   CRenderSystemBase::ShowSplash(message);
 
-  // this will prevent killing the app by watchdog timeout during loading
-  if (m_coreWindow != nullptr)
-    m_coreWindow.Dispatcher().ProcessEvents(winrt::Windows::UI::Core::CoreProcessEventsOption::ProcessAllIfPresent);
+  // this will prevent killing the app by watchdog timeout during loading, unless the view's
+  // thread is free to dispatch its events itself
+  const auto dispatcher =
+      winrt::Windows::ApplicationModel::Core::CoreApplication::MainView().Dispatcher();
+  if (m_coreWindow != nullptr && dispatcher.HasThreadAccess())
+    dispatcher.ProcessEvents(
+        winrt::Windows::UI::Core::CoreProcessEventsOption::ProcessAllIfPresent);
 }
 
 void CWinSystemWin10DX::SetDeviceFullScreen(bool fullScreen, RESOLUTION_INFO& res)
@@ -111,7 +128,8 @@ bool CWinSystemWin10DX::ResizeWindow(int newWidth, int newHeight, int newLeft, i
 
 void CWinSystemWin10DX::OnMove(int x, int y)
 {
-  m_deviceResources->SetWindowPos(m_coreWindow.Bounds());
+  m_deviceResources->SetWindowPos(
+      KODI::PLATFORM::WINDOWS10::RunOnViewThread([this] { return m_coreWindow.Bounds(); }));
 }
 
 bool CWinSystemWin10DX::DPIChanged(WORD dpi, RECT windowRect) const

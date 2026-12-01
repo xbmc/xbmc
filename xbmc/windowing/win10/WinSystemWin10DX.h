@@ -12,6 +12,8 @@
 #include "WinSystemWin10.h"
 #include "rendering/dx/RenderSystemDX.h"
 
+#include <mutex>
+
 class CWinSystemWin10DX : public CWinSystemWin10, public CRenderSystemDX
 {
 public:
@@ -37,7 +39,8 @@ public:
   void OnMove(int x, int y) override;
   void OnResize(int width, int height);
   winrt::Windows::Foundation::Size GetOutputSize() const { return m_deviceResources->GetOutputSize(); }
-  void TrimDevice() const { m_deviceResources->Trim(); }
+  //! \brief Trims the device unless it is released already, it may run on any thread
+  void TrimDevice() const;
 
   /*!
   \brief Register as a dependent of the DirectX Render System
@@ -89,5 +92,8 @@ protected:
   void CreateBackBuffer() override;
   void ResizeDeviceBuffers() override;
   bool IsStereoEnabled() override;
+
+private:
+  mutable std::mutex m_deviceMutex;
 };
 

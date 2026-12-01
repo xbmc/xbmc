@@ -10,9 +10,11 @@
 
 #include "interfaces/IAnnouncer.h"
 #include "threads/SystemClock.h"
+#include "utils/Observer.h"
 #include "windowing/WinEvents.h"
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -24,8 +26,7 @@
 
 class CRemoteControlXbox;
 
-class CWinEventsWin10 : public IWinEvents
-                      , public ANNOUNCEMENT::IAnnouncer
+class CWinEventsWin10 : public IWinEvents, public ANNOUNCEMENT::IAnnouncer, public Observer
 {
 public:
   CWinEventsWin10();
@@ -79,13 +80,19 @@ private:
   friend class CWinSystemWin10;
 
   void OnResize(float width, float height);
+  //! Lets the view's thread dispatch the window's pending events and runs the work they hand over
+  void ProcessPendingWindowEvents();
   void UpdateWindowSize();
   void Kodi_KeyEvent(unsigned int vkey, uint32_t scancode, unsigned keycode, bool isDown);
   void HandleWindowSizeChanged();
+  void Notify(const Observable& obs, const ObservableMessage msg) override;
   bool HasJoystickPeripheral() const;
   void TriggerGamepadScan();
 
   Concurrency::concurrent_queue<XBMC_Event> m_events;
+  //! Work for the thread that pumps Kodi's events, which owns the window system and the device,
+  //! handed over by the window's event handlers that run on the view's thread.
+  Concurrency::concurrent_queue<std::function<void()>> m_pumpWork;
   winrt::Windows::Media::SystemMediaTransportControls m_smtc{ nullptr };
   bool m_bResized{ false };
   bool m_bMoved{ false };
@@ -96,11 +103,17 @@ private:
   float m_logicalPosY{ 0 };
   std::unique_ptr<CRemoteControlXbox> m_remote;
   std::shared_ptr<std::atomic<bool>> m_gamepadScanRequested;
+  //! Whether a joystick peripheral is registered, for the key handler on the view's thread, which
+  //! must not use the peripherals itself
+  std::atomic<bool> m_hasJoystickPeripheral{false};
+  std::atomic<bool> m_peripheralsChanged{true};
+  bool m_observingPeripherals{false};
   XbmcThreads::EndTime<> m_gamepadInputScanTimeout;
   winrt::Windows::Gaming::Input::Gamepad::GamepadAdded_revoker m_gamepadAddedRevoker;
   winrt::Windows::Gaming::Input::Gamepad::GamepadRemoved_revoker m_gamepadRemovedRevoker;
 
-  //! The handlers that call into this object, revoked before it goes away.
+  //! The handlers that call into this object. The view's thread dispatches them, so
+  //! they are revoked there before this object goes away.
   struct WindowHandlers
   {
     winrt::Windows::UI::Core::CoreWindow::SizeChanged_revoker sizeChanged;
