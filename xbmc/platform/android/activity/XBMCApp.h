@@ -144,6 +144,7 @@ public:
 
   bool Stop(int exitCode);
   void Quit();
+  bool IsExiting() const { return m_exiting; }
 
   std::shared_ptr<CNativeWindow> GetNativeWindow(int timeout) const;
 

@@ -147,8 +147,10 @@ bool CWasmKeyboard::ShowAndGetInput(char_callback_t pCallback,
 {
   InstallJs();
 
-  m_shared = {};
-  __atomic_store_n(&m_shared.state, SHOWN, __ATOMIC_RELEASE);
+  __atomic_store_n(&m_shared.state, SHOWN, __ATOMIC_SEQ_CST);
+  if (m_cancelled)
+    return false;
+
   m_shown = true;
   g_activeKeyboards.fetch_add(1, std::memory_order_acq_rel);
 
@@ -184,7 +186,8 @@ bool CWasmKeyboard::ShowAndGetInput(char_callback_t pCallback,
 
 void CWasmKeyboard::Cancel()
 {
-  if (Load(m_shared.state) != SHOWN)
+  m_cancelled = true;
+  if (__atomic_load_n(&m_shared.state, __ATOMIC_SEQ_CST) != SHOWN)
     return;
   __atomic_store_n(&m_shared.state, static_cast<int32_t>(CANCELLED), __ATOMIC_RELEASE);
   __atomic_add_fetch(&m_shared.signal, 1, __ATOMIC_ACQ_REL);

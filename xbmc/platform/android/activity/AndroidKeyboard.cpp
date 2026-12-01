@@ -8,6 +8,8 @@
 
 #include "AndroidKeyboard.h"
 
+#include "platform/android/activity/XBMCApp.h"
+
 bool CAndroidKeyboard::ShowAndGetInput(char_callback_t pCallback,
                                        const std::string& initialString,
                                        std::string& typedString,
@@ -16,15 +18,17 @@ bool CAndroidKeyboard::ShowAndGetInput(char_callback_t pCallback,
 {
   {
     std::unique_lock<CCriticalSection> lock(m_critSection);
+    if (m_canceled)
+      return false;
+
     m_pCallback = pCallback;
     m_text = initialString;
     m_confirmed = false;
     m_confirmOnCancel = false;
     m_inputFinishedEvent.Reset();
     m_keyboard = std::make_unique<jni::CJNIXBMCNativeKeyboard>(this);
+    m_keyboard->show(heading, initialString, hiddenInput);
   }
-
-  m_keyboard->show(heading, initialString, hiddenInput);
 
   // block until either OnInputFinished() or OnInputCanceled() fires (always exactly
   // one of the two, guaranteed by the Java bridge), both coming from the Android UI thread
@@ -44,8 +48,13 @@ bool CAndroidKeyboard::ShowAndGetInput(char_callback_t pCallback,
 void CAndroidKeyboard::Cancel()
 {
   std::unique_lock<CCriticalSection> lock(m_critSection);
+  m_canceled = true;
   if (m_keyboard)
     m_keyboard->hide();
+
+  // on exit the UI thread waits for Kodi, so it runs neither hide() nor the callback
+  if (CXBMCApp::Get().IsExiting())
+    m_inputFinishedEvent.Set();
 }
 
 bool CAndroidKeyboard::SetTextToKeyboard(const std::string& text, bool closeKeyboard /* = false */)
