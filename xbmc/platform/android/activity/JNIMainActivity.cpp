@@ -113,6 +113,11 @@ void CJNIMainActivity::runNativeOnUiThread(void (*callback)(void*), void* varian
                     "runNativeOnUiThread", "(JJ)V", (jlong)callback, (jlong)variant);
 }
 
+void CJNIMainActivity::syncChannels(int delayMillis)
+{
+  call_method<void>(m_context, "syncChannels", "(I)V", delayMillis);
+}
+
 void CJNIMainActivity::_onVolumeChanged(JNIEnv *env, jobject context, jint volume)
 {
   (void)env;

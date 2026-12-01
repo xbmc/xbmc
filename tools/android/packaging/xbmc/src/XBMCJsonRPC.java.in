@@ -133,6 +133,9 @@ public class XBMCJsonRPC
 
   public String request_string(String jsonRequest)
   {
+    if (Main.isShuttingDown())
+      return null;
+
     try
     {
       return _requestJSON(jsonRequest);

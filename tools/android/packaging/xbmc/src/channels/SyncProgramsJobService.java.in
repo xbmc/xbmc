@@ -200,28 +200,59 @@ public class SyncProgramsJobService extends JobService
      */
     private void replacePrograms(long channelId, List<Media> medias)
     {
-      ArrayList<ContentProviderOperation> operations = new ArrayList<>(medias.size() + 1);
-      operations.add(
-              ContentProviderOperation.newDelete(
-                              TvContractCompat.buildPreviewProgramsUriForChannel(channelId))
-                      .build());
+      List<PreviewProgram> programs = new ArrayList<>(medias.size());
       for (Media media : medias)
+        programs.add(buildProgram(channelId, media));
+
+      Uri programsUri = TvContractCompat.buildPreviewProgramsUriForChannel(channelId);
+      if (hasPrograms(programsUri, programs))
+        return;
+
+      ArrayList<ContentProviderOperation> operations = new ArrayList<>(programs.size() + 1);
+      operations.add(ContentProviderOperation.newDelete(programsUri).build());
+      for (PreviewProgram program : programs)
       {
         operations.add(
                 ContentProviderOperation.newInsert(TvContractCompat.PreviewPrograms.CONTENT_URI)
-                        .withValues(buildProgram(channelId, media).toContentValues())
+                        .withValues(program.toContentValues())
                         .build());
       }
 
       try
       {
         getContentResolver().applyBatch(TvContractCompat.AUTHORITY, operations);
-        Log.d(TAG, "SyncProgramsJobService: Channel " + channelId + " has " + medias.size() + " programs");
+        Log.d(TAG, "SyncProgramsJobService: Channel " + channelId + " now has " + programs.size() + " programs");
       }
       catch (RemoteException | OperationApplicationException e)
       {
         Log.e(TAG, "SyncProgramsJobService: Failed to replace the programs of channel " + channelId, e);
       }
+    }
+
+    /*
+     * Whether the programs at the given URI are those listed, in that order.
+     */
+    private boolean hasPrograms(Uri programsUri, List<PreviewProgram> programs)
+    {
+      try (Cursor cursor =
+                   getContentResolver()
+                           .query(
+                                   programsUri,
+                                   null,
+                                   null,
+                                   null,
+                                   TvContractCompat.PreviewPrograms._ID))
+      {
+        if (cursor == null || cursor.getCount() != programs.size())
+          return false;
+
+        for (PreviewProgram program : programs)
+        {
+          if (!cursor.moveToNext() || PreviewProgram.fromCursor(cursor).hasAnyUpdatedValues(program))
+            return false;
+        }
+      }
+      return true;
     }
 
     @NonNull
@@ -232,10 +263,14 @@ public class SyncProgramsJobService extends JobService
       detailsIntent.setData(Uri.parse(media.getXbmcUrl()));
 
       PreviewProgram.Builder builder = new PreviewProgram.Builder();
+      // hasAnyUpdatedValues() compares only the values that are set, so set those the media may not have
       builder.setChannelId(channelId)
               .setTitle(media.getTitle())
               .setDescription(media.getDescription())
-              .setIntent(detailsIntent);
+              .setIntent(detailsIntent)
+              .setPosterArtUri(null)
+              .setPreviewVideoUri(null)
+              .setReviewRating(null);
 
       if(media.getCategory().equals(Media.MEDIA_TYPE_MOVIE))
         builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_MOVIE);

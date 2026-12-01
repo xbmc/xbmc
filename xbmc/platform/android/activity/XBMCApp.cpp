@@ -223,6 +223,8 @@ void CXBMCApp::OnPlayerEvent(const ANNOUNCEMENT::PlayerEvent& event)
   {
     m_mediaSessionUpdated = false;
     UpdateSessionState();
+    if (m_playback_state & PLAYBACK_STATE_VIDEO)
+      syncChannels(10000);
   }
 }
 
@@ -934,6 +936,9 @@ void CXBMCApp::OnPlayBackPaused()
 void CXBMCApp::OnPlayBackStopped()
 {
   CLog::Log(LOGDEBUG, "CXBMCApp::{}", __FUNCTION__);
+
+  if (m_playback_state & PLAYBACK_STATE_VIDEO)
+    syncChannels(1000);
 
   m_playback_state = PLAYBACK_STATE_STOPPED;
   m_mediaSessionUpdated = false;

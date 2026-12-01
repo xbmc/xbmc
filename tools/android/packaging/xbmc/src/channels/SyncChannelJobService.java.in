@@ -213,7 +213,9 @@ public class SyncChannelJobService extends JobService
       for (Subscription channel : subscriptions)
       {
         TvUtil.scheduleTriggeredSyncingProgramsForChannel(mContext, channel.getChannelId());
-        TvUtil.scheduleTimedSyncingProgramsForChannel(mContext, channel.getChannelId());
+        // The suggestions are random, so each sync changes them
+        boolean isSuggestions = channel.getUri().isEmpty();
+        TvUtil.scheduleTimedSyncingProgramsForChannel(mContext, channel.getChannelId(), !isSuggestions);
       }
 
       return true;
