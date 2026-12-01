@@ -16,6 +16,7 @@
 #include "windowing/gbm/drm/DRMAtomic.h"
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 using namespace KODI::WINDOWING::GBM;
@@ -212,6 +213,30 @@ void CVideoLayerBridgeDRMPRIME::Configure(CVideoBufferDRMPRIME* buffer)
     m_DRM->AddProperty(plane, "COLOR_RANGE", colorRange.value());
 }
 
+auto CVideoLayerBridgeDRMPRIME::GetVideoPlaneProperties(CDRMPlane* plane,
+                                                        uint32_t fbId,
+                                                        CVideoBufferDRMPRIME* buffer,
+                                                        const CRect& destRect) const
+{
+  const int32_t dstX1 = MathUtils::round_int(destRect.x1);
+  const int32_t dstY1 = MathUtils::round_int(destRect.y1);
+  const int32_t dstX2 = MathUtils::round_int(destRect.x2);
+  const int32_t dstY2 = MathUtils::round_int(destRect.y2);
+
+  return std::to_array<CDRMAtomic::Property>({
+      {plane, "FB_ID", fbId},
+      {plane, "CRTC_ID", m_DRM->GetCrtc()->GetCrtcId()},
+      {plane, "SRC_X", 0},
+      {plane, "SRC_Y", 0},
+      {plane, "SRC_W", static_cast<uint64_t>(buffer->GetWidth()) << 16},
+      {plane, "SRC_H", static_cast<uint64_t>(buffer->GetHeight()) << 16},
+      {plane, "CRTC_X", static_cast<uint64_t>(dstX1)},
+      {plane, "CRTC_Y", static_cast<uint64_t>(dstY1)},
+      {plane, "CRTC_W", static_cast<uint32_t>(std::max(0, dstX2 - dstX1))},
+      {plane, "CRTC_H", static_cast<uint32_t>(std::max(0, dstY2 - dstY1))},
+  });
+}
+
 void CVideoLayerBridgeDRMPRIME::SetVideoPlane(CVideoBufferDRMPRIME* buffer, const CRect& destRect)
 {
   auto plane = m_DRM->GetVideoPlane();
@@ -221,21 +246,9 @@ void CVideoLayerBridgeDRMPRIME::SetVideoPlane(CVideoBufferDRMPRIME* buffer, cons
   if (!PrepareBuffer(buffer))
     return;
 
-  m_DRM->AddProperty(plane, "FB_ID", m_fb_id);
-  m_DRM->AddProperty(plane, "CRTC_ID", m_DRM->GetCrtc()->GetCrtcId());
-  m_DRM->AddProperty(plane, "SRC_X", 0);
-  m_DRM->AddProperty(plane, "SRC_Y", 0);
-  m_DRM->AddProperty(plane, "SRC_W", buffer->GetWidth() << 16);
-  m_DRM->AddProperty(plane, "SRC_H", buffer->GetHeight() << 16);
-  const int32_t dstX1 = MathUtils::round_int(destRect.x1);
-  const int32_t dstY1 = MathUtils::round_int(destRect.y1);
-  const int32_t dstX2 = MathUtils::round_int(destRect.x2);
-  const int32_t dstY2 = MathUtils::round_int(destRect.y2);
-
-  m_DRM->AddProperty(plane, "CRTC_X", dstX1);
-  m_DRM->AddProperty(plane, "CRTC_Y", dstY1);
-  m_DRM->AddProperty(plane, "CRTC_W", static_cast<uint32_t>(std::max(0, dstX2 - dstX1)));
-  m_DRM->AddProperty(plane, "CRTC_H", static_cast<uint32_t>(std::max(0, dstY2 - dstY1)));
+  for (const auto& [object, name, value] :
+       GetVideoPlaneProperties(plane, m_fb_id, buffer, destRect))
+    m_DRM->AddProperty(object, name, value);
 }
 
 void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane()

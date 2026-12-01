@@ -28,6 +28,13 @@ namespace GBM
 class CDRMAtomic : public CDRMUtils
 {
 public:
+  struct Property
+  {
+    CDRMObject* object;
+    const char* name;
+    uint64_t value;
+  };
+
   CDRMAtomic() = default;
   ~CDRMAtomic() override = default;
   void FlipPage(struct gbm_bo* bo, bool rendered, bool videoLayer, bool async) override;
