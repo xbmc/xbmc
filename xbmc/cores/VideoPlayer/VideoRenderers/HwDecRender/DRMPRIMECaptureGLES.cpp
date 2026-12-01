@@ -27,9 +27,11 @@ bool CaptureDRMPRIMEVideo(CVideoBufferDRMPRIME* buffer,
 {
 #if HAS_GLES != 3
   // the capture FBO uses GLES 3 sized formats (GL_RGB10_A2 for the HDR case)
-  (void)buffer;
   (void)spec;
   (void)result;
+  CLog::Log(LOGWARNING,
+            "CaptureDRMPRIMEVideo: built without GLES 3 ({}x{}); video screenshot unavailable",
+            buffer->GetWidth(), buffer->GetHeight());
   return false;
 #else
   using namespace KODI::RENDERING::CAPTURE;
