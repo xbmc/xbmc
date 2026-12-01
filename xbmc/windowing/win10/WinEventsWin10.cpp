@@ -116,29 +116,45 @@ void CWinEventsWin10::InitEventHandlers(const CoreWindow& window)
 
   //window->SetPointerCapture();
 
+  auto& handlers = m_windowHandlers.emplace();
   // window
-  window.SizeChanged({ this, &CWinEventsWin10::OnWindowSizeChanged });
-  window.ResizeStarted({ this, &CWinEventsWin10::OnWindowResizeStarted });
-  window.ResizeCompleted({ this, &CWinEventsWin10::OnWindowResizeCompleted });
-  window.Closed({ this, &CWinEventsWin10::OnWindowClosed});
-  window.VisibilityChanged(CWinEventsWin10::OnVisibilityChanged);
-  window.Activated(CWinEventsWin10::OnWindowActivationChanged);
+  handlers.sizeChanged =
+      window.SizeChanged(winrt::auto_revoke, {this, &CWinEventsWin10::OnWindowSizeChanged});
+  handlers.resizeStarted =
+      window.ResizeStarted(winrt::auto_revoke, {this, &CWinEventsWin10::OnWindowResizeStarted});
+  handlers.resizeCompleted =
+      window.ResizeCompleted(winrt::auto_revoke, {this, &CWinEventsWin10::OnWindowResizeCompleted});
+  handlers.closed = window.Closed(winrt::auto_revoke, {this, &CWinEventsWin10::OnWindowClosed});
+  handlers.visibilityChanged =
+      window.VisibilityChanged(winrt::auto_revoke, {this, &CWinEventsWin10::OnVisibilityChanged});
+  handlers.activated =
+      window.Activated(winrt::auto_revoke, {this, &CWinEventsWin10::OnWindowActivationChanged});
   // mouse, touch and pen
-  window.PointerPressed({ this, &CWinEventsWin10::OnPointerPressed });
-  window.PointerMoved({ this, &CWinEventsWin10::OnPointerMoved });
-  window.PointerReleased({ this, &CWinEventsWin10::OnPointerReleased });
-  window.PointerExited({ this, &CWinEventsWin10::OnPointerExited });
-  window.PointerWheelChanged({ this, &CWinEventsWin10::OnPointerWheelChanged });
+  handlers.pointerPressed =
+      window.PointerPressed(winrt::auto_revoke, {this, &CWinEventsWin10::OnPointerPressed});
+  handlers.pointerMoved =
+      window.PointerMoved(winrt::auto_revoke, {this, &CWinEventsWin10::OnPointerMoved});
+  handlers.pointerReleased =
+      window.PointerReleased(winrt::auto_revoke, {this, &CWinEventsWin10::OnPointerReleased});
+  handlers.pointerExited =
+      window.PointerExited(winrt::auto_revoke, {this, &CWinEventsWin10::OnPointerExited});
+  handlers.pointerWheelChanged = window.PointerWheelChanged(
+      winrt::auto_revoke, {this, &CWinEventsWin10::OnPointerWheelChanged});
   // keyboard
-  window.Dispatcher().AcceleratorKeyActivated({ this, &CWinEventsWin10::OnAcceleratorKeyActivated });
+  handlers.acceleratorKeyActivated = window.Dispatcher().AcceleratorKeyActivated(
+      winrt::auto_revoke, {this, &CWinEventsWin10::OnAcceleratorKeyActivated});
   // display
   DisplayInformation currentDisplayInformation = DisplayInformation::GetForCurrentView();
-  currentDisplayInformation.DpiChanged(CWinEventsWin10::OnDpiChanged);
-  currentDisplayInformation.OrientationChanged(CWinEventsWin10::OnOrientationChanged);
-  DisplayInformation::DisplayContentsInvalidated(CWinEventsWin10::OnDisplayContentsInvalidated);
+  handlers.dpiChanged = currentDisplayInformation.DpiChanged(
+      winrt::auto_revoke, {this, &CWinEventsWin10::OnDpiChanged});
+  handlers.orientationChanged = currentDisplayInformation.OrientationChanged(
+      winrt::auto_revoke, {this, &CWinEventsWin10::OnOrientationChanged});
+  handlers.displayContentsInvalidated = DisplayInformation::DisplayContentsInvalidated(
+      winrt::auto_revoke, {this, &CWinEventsWin10::OnDisplayContentsInvalidated});
   // system
   SystemNavigationManager sysNavManager = SystemNavigationManager::GetForCurrentView();
-  sysNavManager.BackRequested(CWinEventsWin10::OnBackRequested);
+  handlers.backRequested =
+      sysNavManager.BackRequested(winrt::auto_revoke, {this, &CWinEventsWin10::OnBackRequested});
 
   // requirement for backgroup playback
   m_smtc = SystemMediaTransportControls::GetForCurrentView();
@@ -156,7 +172,8 @@ void CWinEventsWin10::InitEventHandlers(const CoreWindow& window)
     m_smtc.IsChannelDownEnabled(true);
     if (CSysInfo::GetWindowsDeviceFamily() != CSysInfo::WindowsDeviceFamily::Xbox)
     {
-      m_smtc.ButtonPressed(CWinEventsWin10::OnSystemMediaButtonPressed);
+      handlers.systemMediaButtonPressed = m_smtc.ButtonPressed(
+          winrt::auto_revoke, {this, &CWinEventsWin10::OnSystemMediaButtonPressed});
     }
     m_smtc.IsEnabled(true);;
     CServiceBroker::GetAnnouncementManager()->AddAnnouncer(this, ANNOUNCEMENT::Player);
