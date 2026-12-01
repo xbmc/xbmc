@@ -333,6 +333,7 @@ public:
 
   using CVideoInfoScanner::FolderTime;
   using CVideoInfoScanner::ForgetListings;
+  using CVideoInfoScanner::ListedTimeIsOwn;
   using CVideoInfoScanner::ReadModifiedTime;
   using CVideoInfoScanner::ScannedSubfolders;
   using CVideoInfoScanner::ScraperForPath;
@@ -407,9 +408,17 @@ public:
   //! Called each time the scan asks for a folder's listing: false fails it
   std::function<bool(const std::string& folder)> beforeListing;
 
+  //! Whether a listing gives \p folder its own time, in place of the protocol's answer
+  std::function<bool(const std::string& folder)> listedTimeIsOwn;
+
   std::shared_ptr<const CDirectorySnapshot> Snapshot(const std::string& folder) override
   {
     return beforeListing && !beforeListing(folder) ? nullptr : TestScanner::Snapshot(folder);
+  }
+
+  bool ListedTimeIsOwn(const std::string& folder) const override
+  {
+    return listedTimeIsOwn ? listedTimeIsOwn(folder) : TestScanner::ListedTimeIsOwn(folder);
   }
 };
 
@@ -1763,9 +1772,12 @@ TEST_F(TestVideoInfoScanner, AFoldersTimeIsTheOneReadBeforeItWasListed)
   const std::optional<int64_t> before{TestScanner::ReadModifiedTime(folder)};
   ASSERT_TRUE(before);
 
-  TestScanner scanner{m_settings};
+  HookedScanner scanner{m_settings};
+  scanner.listedTimeIsOwn = [](const std::string&) { return true; };
   ASSERT_TRUE(scanner.Snapshot(folder));
   Touch(folder);
+  // Nor is it the time a listing of its parent taken since gives
+  ASSERT_TRUE(scanner.Snapshot(m_root));
 
   EXPECT_EQ(before, scanner.FolderTime(folder));
 }
@@ -1830,6 +1842,59 @@ TEST_F(TestVideoInfoScanner, AnExcludeOfTwoAlternativesIsNotTheSameSettingAsTwoE
 
   ASSERT_FALSE(two.empty());
   EXPECT_NE(two, one);
+}
+
+// A movie's folder is decided by its own time, read from the folder, rather than the one its parent's
+// listing gave it, which can be old
+TEST_F(TestVideoInfoScanner, AMoviesFolderIsDecidedByItsOwnTimeNotItsParentsListing)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  Nfo(folder, "movie.nfo", "Film");
+  Settle(folder);
+  Scan();
+  ASSERT_TRUE(Record(folder));
+  CFileItemList stale;
+  ASSERT_TRUE(XFILE::CDirectory::GetDirectory(m_root, stale, "", XFILE::DIR_FLAG_GET_HIDDEN));
+
+  File(folder, "Film (2010).mkv");
+  Touch(folder);
+  g_directoryCache.SetDirectory(CURL{m_root}, stale, XFILE::CacheType::ALWAYS);
+  Scan();
+  g_directoryCache.ClearDirectory(CURL{m_root});
+
+  EXPECT_EQ(1, CountMovies());
+}
+
+TEST_F(TestVideoInfoScanner, OnlyAnNfsListingGivesEachFolderItsOwnTime)
+{
+  TestScanner scanner{m_settings};
+  EXPECT_TRUE(scanner.ListedTimeIsOwn("nfs://server/export/Movies/Film (2010)/"));
+  EXPECT_FALSE(scanner.ListedTimeIsOwn("smb://server/share/Movies/Film (2010)/"));
+  EXPECT_FALSE(scanner.ListedTimeIsOwn(m_root));
+}
+
+// A substituted folder is listed through its substitute, whose protocol says whether the listing
+// gives each folder its own time. The folder a substitution starts at is in no listing of it.
+TEST_F(TestVideoInfoScanner, ASubstitutedFolderIsListedWithItsSubstitutesTimes)
+{
+  auto& substitutions{AdvancedSettings()->m_pathSubstitutions};
+  substitutions.emplace_back("nfs://server/export/Movies/", m_root);
+  substitutions.emplace_back("smb://server/share/Movies/", "nfs://server/export/Movies/");
+  // By a folder beside it, so that both are in the folder listed
+  substitutions.emplace_back("nfs://server/other/Kids/", "nfs://server/other/Family/");
+  TestScanner scanner{m_settings};
+  const bool nfsReadLocally{scanner.ListedTimeIsOwn("nfs://server/export/Movies/Film (2010)/")};
+  const bool smbReadOverNfs{scanner.ListedTimeIsOwn("smb://server/share/Movies/Film (2010)/")};
+  const bool listedOverSmb{scanner.ListedTimeIsOwn("smb://server/share/Movies/")};
+  const bool listedAsKids{scanner.ListedTimeIsOwn("nfs://server/other/Kids/")};
+  const bool belowKids{scanner.ListedTimeIsOwn("nfs://server/other/Kids/Film (2010)/")};
+  substitutions.resize(substitutions.size() - 3);
+
+  EXPECT_FALSE(nfsReadLocally);
+  EXPECT_TRUE(smbReadOverNfs);
+  EXPECT_FALSE(listedOverSmb);
+  EXPECT_FALSE(listedAsKids);
+  EXPECT_TRUE(belowKids);
 }
 
 TEST_F(TestVideoInfoScanner, AMovieDeletedIsCleanedByTheScanAfterOneStoppedBeforeItsClean)
@@ -4185,6 +4250,27 @@ TEST_F(TestVideoInfoScannerTvShows, AnEpisodeAddedToAFolderOnlyAnExclusionOfItsP
   Scan();
 
   EXPECT_EQ(2, CountEpisodes());
+}
+
+// Where a listing gives each folder its own time, as an NFS listing does, a season's time is the one
+// its show's listing gave, read before the season is listed
+TEST_F(TestVideoInfoScannerTvShows, ASeasonsTimeIsItsShowListingsOnlyWhereThatIsItsOwn)
+{
+  const std::string show{Show("Show")};
+  const std::string season{Folder(show, "Season 1")};
+  Episode(season, "Show S01E01.mkv");
+  Settle(season);
+  const std::optional<int64_t> listed{TestScanner::ReadModifiedTime(season)};
+  ASSERT_TRUE(listed);
+
+  HookedScanner scanner{m_settings};
+  scanner.listedTimeIsOwn = [](const std::string&) { return true; };
+  ASSERT_TRUE(scanner.Snapshot(show));
+  // The season moves on once its show is listed
+  Touch(season);
+  ASSERT_NE(listed, TestScanner::ReadModifiedTime(season));
+
+  EXPECT_EQ(listed, scanner.FolderTime(season));
 }
 
 TEST_F(TestVideoInfoScannerTvShows, ASpecialIsInSeasonZero)
