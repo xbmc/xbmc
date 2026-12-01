@@ -11,6 +11,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <list>
@@ -178,8 +179,16 @@ public:
    */
   static bool Run(const std::string& path, const std::function<bool()>& probe);
 
-  //! \brief How many probes run at once
+  /*!
+   \brief How many probes run at once: <videoscanner><probes> in advancedsettings.xml, else the
+   device's default (ProbesAtOnceFor())
+   */
   static size_t ProbesAtOnce();
+  /*!
+   \brief The probes at once by default on a device with the logical cores and the physical memory
+   (bytes) given: 6 with 8 cores and 8 GB, else 4
+   */
+  static size_t ProbesAtOnceFor(unsigned int cores, uint64_t memory);
   //! \brief The probes waiting for their turn
   static size_t Waiting();
 
