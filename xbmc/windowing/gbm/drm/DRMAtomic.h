@@ -92,6 +92,15 @@ private:
     std::unique_ptr<drmModeAtomicReq, DrmModeAtomicReqDeleter> m_atomicRequest;
   };
 
+  /*!
+   * \brief Disable the planes and the crtc a plane search left behind.
+   * \return Whether the old crtc is switched off, which needs a modeset.
+   */
+  bool AddOldCrtcCleanup(CDRMAtomicRequest& req) const;
+  bool AddModesetProperties(CDRMAtomicRequest& req, const CDRMPropertyBlob& modeBlob) const;
+  //! \brief Show the gui surface's framebuffer full screen on the plane.
+  void AddOutputPlaneProperties(CDRMAtomicRequest& req, CDRMPlane* plane, uint32_t fbId) const;
+
   CDRMAtomicRequest* m_req = nullptr;
   // Guards m_req: properties may be queued from the video thread (e.g. live HDR metadata
   // refresh) while the render thread builds and commits the request in FlipPage().
