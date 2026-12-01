@@ -212,9 +212,12 @@ bool CVideoLookups::CRun::HandBack(size_t end,
         }
         if (goOn)
         {
+          const auto waiting{CScanStats::Clock::now()};
           while (!m_changed.wait_for(guard, std::chrono::milliseconds(100), ready))
             ;
           lookedUp = m_done[index];
+          if (m_stats)
+            m_stats->AddLookUpWait(CScanStats::Clock::now() - waiting);
         }
       }
       if (!lookedUp || !handBack(index))
@@ -286,6 +289,7 @@ void CVideoLookups::CRun::LookUp(size_t index)
   {
     const CScriptRunner::CAbandonWhen abandonOnStop{m_stop};
     const CLookingUp lookingUp{m_stop};
+    const CScanStats::CScope stats{m_stats};
     added->lookUp(index - added->first, index);
   }
   catch (...)
@@ -601,6 +605,7 @@ size_t CScanProbe::ProbesOfItsServerAtOnce(const std::string& path)
 
 bool CScanProbe::Run(const std::string& path, const std::function<bool()>& probe)
 {
+  const auto asked{CScanStats::Clock::now()};
   const size_t place{CVideoLookups::Place()};
   // Its server's turn first, so that the probes waiting for a busy server hold no slot that the
   // probe of another file could take meanwhile
@@ -620,7 +625,16 @@ bool CScanProbe::Run(const std::string& path, const std::function<bool()>& probe
   // while it waits, not where one is free or is freed for it
   if (!slot.Taken() || (lookUpStop && *lookUpStop))
     return false;
-  return probe();
+
+  const auto started{CScanStats::Clock::now()};
+  const bool probed{probe()};
+  const auto took{CScanStats::Clock::now() - started};
+  if (auto* stats{CScanStats::Current()})
+    stats->AddProbe(took, started - asked);
+  if (CScanStats::Slow(took))
+    CLog::Log(LOGINFO, "VideoInfoScanner: Probing {} took {:.1f} s", CURL::GetRedacted(path),
+              std::chrono::duration<double>(took).count());
+  return probed;
 }
 
 size_t CScanProbe::ProbesAtOnce()
@@ -727,7 +741,10 @@ bool CDiscReadAhead::Take(const std::string& disc)
   taken->passed = false;
   // Those let go of above leave room for another to be read meanwhile
   m_changed.notify_all();
+  const auto waiting{CScanStats::Clock::now()};
   m_changed.wait(lock, [&taken] { return taken->state == State::READ; });
+  if (auto* stats{CScanStats::Current()})
+    stats->AddDiscWait(CScanStats::Clock::now() - waiting);
   return true;
 }
 

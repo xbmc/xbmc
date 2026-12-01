@@ -10,6 +10,7 @@
 
 #include "interfaces/generic/ScriptInvocationManager.h"
 
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <functional>
@@ -29,12 +30,16 @@ namespace ADDON
 class CScraperCalls
 {
 public:
+  using Clock = std::chrono::steady_clock;
   //! \brief The place in line of the calls made on the calling thread; the lowest goes first
   using PlaceOf = std::function<size_t()>;
+  //! \brief Told, on the calling thread, of a call made at the gate: how long it took, and how
+  //! long it waited for its turn
+  using Observer = std::function<void(Clock::duration call, Clock::duration waited)>;
 
-  //! \brief Calls one at a time, in no set order, as they all have the same place
+  //! \brief Calls one at a time, in no set order, as they all have the same place, told to no one
   CScraperCalls() = default;
-  explicit CScraperCalls(PlaceOf placeOf);
+  CScraperCalls(PlaceOf placeOf, Observer observer);
   CScraperCalls(const CScraperCalls&) = delete;
   CScraperCalls& operator=(const CScraperCalls&) = delete;
 
@@ -73,10 +78,14 @@ public:
     CScraperCalls* const m_calls;
     //! Whether it took its turn, which one a stop let through doesn't
     bool m_placed{false};
+    //! When it asked for its turn, and when it took it
+    const Clock::time_point m_asked{Clock::now()};
+    Clock::time_point m_placedAt;
   };
 
 private:
   const PlaceOf m_placeOf;
+  const Observer m_observer;
   std::mutex m_lock;
   std::condition_variable m_freed;
   //! The places of the calls waiting

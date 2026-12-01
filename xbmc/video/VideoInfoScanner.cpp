@@ -281,6 +281,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
       auto start = std::chrono::steady_clock::now();
       const CScanProbe::CScanning scanning;
+      // The scan's look-up threads take it from this one
+      m_stats.Start();
+      const CScanStats::CScope stats{&m_stats};
       // Only a scan leaves the probes of its videos' files to once it is done, not a refresh
       m_streams.ReadAfterScan(m_advancedSettings->m_bVideoLibraryExtractStreamDetailsAfterScrape);
 
@@ -400,7 +403,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       else
         CLog::Log(LOGINFO, "VideoInfoScanner: Finished scan. Scanning for video info took {} ms",
                   duration.count());
-      ReportSummary();
+      ReportSummary(end - start);
 
       // Deliberately after the scan is timed and the library is browsable, so that fetching the
       // art doesn't hold either back
@@ -479,6 +482,16 @@ CVideoInfoScanner::~CVideoInfoScanner()
     m_bStop = true;
     m_scraperCalls.CancelAll();
     m_discReadAhead.Abandon();
+  }
+
+  void CVideoInfoScanner::ScraperCallMade(ADDON::CScraperCalls::Clock::duration call,
+                                          ADDON::CScraperCalls::Clock::duration waited)
+  {
+    if (auto* stats{CScanStats::Current()})
+      stats->AddScraperCall(call, waited);
+    if (CScanStats::Slow(call))
+      CLog::Log(LOGINFO, "VideoInfoScanner: A scraper call took {:.1f} s",
+                std::chrono::duration<double>(call).count());
   }
 
   std::pair<CInfoScanner::ScanComplete, CInfoScanner::ContentFound> CVideoInfoScanner::DoScan(
@@ -847,6 +860,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
   void CVideoInfoScanner::FolderFinished()
   {
+    // Once a folder, for the peak the scan's summary gives: here, as a show's folder is finished as
+    // the show is added, not by FinishDirectory()
+    if (auto* stats{CScanStats::Current()})
+      stats->SampleMemory();
     m_progress.Finished();
     ReportProgress();
   }
@@ -5323,7 +5340,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
         EventLevel::Warning));
   }
 
-  void CVideoInfoScanner::ReportSummary() const
+  void CVideoInfoScanner::ReportSummary(std::chrono::steady_clock::duration took)
   {
     using enum ScanSummary::Type;
     const auto count{[](const std::vector<ScanSummary::Item>& items, ScanSummary::Type type)
@@ -5370,6 +5387,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
               "videos: {}",
               count(failed, MOVIE), count(failed, TV_SHOW), count(failed, EPISODE),
               count(failed, MUSIC_VIDEO));
+    for (const std::string& line : m_stats.Report(took))
+      CLog::Log(LOGINFO, "VideoInfoScanner:   {}", line);
 
     // There can be very many of these on a first scan
     for (const auto& item : added)
