@@ -657,9 +657,7 @@ public:
   // this should make ios call prefersHomeIndicatorAutoHidden and
   // hide the home indicator on iPhoneX and other devices without
   // home button
-  if ([self respondsToSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)]) {
-    [self performSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)];
-  }
+  [self setNeedsUpdateOfHomeIndicatorAutoHidden];
 }
 //--------------------------------------------------------------
 - (BOOL)prefersHomeIndicatorAutoHidden
