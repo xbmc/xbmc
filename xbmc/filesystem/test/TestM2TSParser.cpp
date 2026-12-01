@@ -558,3 +558,81 @@ TEST(TestM2TSParser, DTSCoreWithTruncatedExtension)
   EXPECT_EQ(audio->seen, 2u);
   EXPECT_TRUE(audio->completed);
 }
+
+namespace
+{
+// clang-format off
+// FATE's hevc/hdr10_plus_h265_sample.hevc (https://fate-suite.ffmpeg.org): the HDR10+ metadata of
+// its prefix SEI, from the country code on
+const std::vector<uint8_t> HDR10PLUS_T35 = {
+    0xB5, 0x00, 0x3C, 0x00, 0x01, 0x04, 0x01, 0x40, 0x00, 0x0C, 0x80, 0x1A,
+    0x18, 0x0B, 0x36, 0x05, 0x50, 0x00, 0x7F, 0xA4, 0x08, 0x00, 0x78, 0x28,
+    0x2D, 0xF0, 0x50, 0x03, 0xFC, 0xC8, 0x01, 0x19, 0x90, 0x14, 0xF2, 0x58,
+    0x19, 0x02, 0xD0, 0x1C, 0xEA, 0xF8, 0x1E, 0x7B, 0x18, 0x2D, 0xF0, 0x01,
+    0x40, 0x00, 0x00, 0x24, 0x66, 0x33, 0x53, 0x36, 0x6A, 0x00, 0x99, 0xAC,
+    0xDC, 0xCF, 0x9A, 0x40,
+};
+// clang-format on
+
+// SEI messages: an ITU-T T.35 one, and mastering display colour volume (type 137) of 24 bytes
+std::vector<uint8_t> T35Message(const std::vector<uint8_t>& t35)
+{
+  std::vector<uint8_t> message{0x04, static_cast<uint8_t>(t35.size())};
+  message.insert(message.end(), t35.begin(), t35.end());
+  return message;
+}
+std::vector<uint8_t> MasteringDisplayMessage()
+{
+  std::vector<uint8_t> message{0x89, 0x18};
+  message.insert(message.end(), 24, 0x10);
+  return message;
+}
+
+// Whether the parser takes an HEVC clip of one SEI unit of these messages for HDR10+
+bool IsHdr10Plus(const std::vector<uint8_t>& header,
+                 const std::vector<std::vector<uint8_t>>& messages)
+{
+  std::vector<uint8_t> rbsp;
+  for (const auto& message : messages)
+    rbsp.insert(rbsp.end(), message.begin(), message.end());
+  rbsp.push_back(0x80);
+
+  CClipBuilder clip({{ENCODING_TYPE::VIDEO_HEVC, VIDEO_PID}});
+  clip.AddPES(VIDEO_PID, MakeNal(header, rbsp));
+
+  StreamMap streams;
+  EXPECT_TRUE(CTempDisc().GetStreams(clip.Finish(), streams));
+  const auto* video{GetVideo(streams, VIDEO_PID)};
+  EXPECT_NE(video, nullptr);
+  return video && video->hdr10Plus;
+}
+
+const std::vector<uint8_t> PREFIX_SEI{0x4E, 0x01};
+const std::vector<uint8_t> SUFFIX_SEI{0x50, 0x01};
+} // namespace
+
+TEST(TestM2TSParser, Hdr10PlusIsTakenAsFromAFile)
+{
+  // As FFmpeg's decoders take it for the same stream in a file: from a prefix SEI, at any position
+  EXPECT_TRUE(IsHdr10Plus(PREFIX_SEI, {T35Message(HDR10PLUS_T35)}));
+  EXPECT_TRUE(IsHdr10Plus(PREFIX_SEI, {MasteringDisplayMessage(), T35Message(HDR10PLUS_T35)}));
+
+  // not from a suffix SEI
+  EXPECT_FALSE(IsHdr10Plus(SUFFIX_SEI, {T35Message(HDR10PLUS_T35)}));
+
+  // nor from a prefix SEI whose header FFmpeg's decoder rejects: of temporal id plus 1 of 0, with
+  // the forbidden bit, or of layer 63
+  EXPECT_FALSE(IsHdr10Plus({0x4E, 0x00}, {T35Message(HDR10PLUS_T35)}));
+  EXPECT_FALSE(IsHdr10Plus({0xCE, 0x01}, {T35Message(HDR10PLUS_T35)}));
+  EXPECT_FALSE(IsHdr10Plus({0x4F, 0xF9}, {T35Message(HDR10PLUS_T35)}));
+
+  // nor another of Samsung's applications
+  std::vector<uint8_t> t35{HDR10PLUS_T35};
+  t35[5] = 0x05;
+  EXPECT_FALSE(IsHdr10Plus(PREFIX_SEI, {T35Message(t35)}));
+
+  // nor metadata libavutil doesn't read: here, without processing windows
+  t35 = HDR10PLUS_T35;
+  t35[7] = 0x00;
+  EXPECT_FALSE(IsHdr10Plus(PREFIX_SEI, {T35Message(t35)}));
+}
