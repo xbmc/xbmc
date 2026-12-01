@@ -14,6 +14,7 @@
 #include "FileItemList.h"
 #include "ServiceBroker.h"
 #include "VideoDecodeSession.h"
+#include "VideoHdrBitstream.h"
 #include "filesystem/StackDirectory.h"
 #include "guilib/Texture.h"
 #include "network/NetworkFileItemClassify.h"
@@ -530,30 +531,33 @@ bool CDVDFileInfo::DemuxerToStreamDetails(const std::shared_ptr<CDVDInputStream>
   return result;
 }
 
-static bool GetDetailsFromFrame(CDemuxStreamVideo* stream,
-                                CDVDDemux* demuxer,
-                                const std::string& redactPath,
-                                CStreamDetailVideo& vDetail)
+//! Decodes the first keyframe at the probe's place, the decoder skipping every other picture, or the
+//! first usable picture when the keyframe gives none.
+//! \param hint the stream's, taken before any of its packets are read
+static bool GetDetailsFromKeyframe(CDVDStreamInfo& hint,
+                                   int videoStream,
+                                   CDVDDemux* demuxer,
+                                   const std::string& redactPath,
+                                   CStreamDetailVideo& vDetail)
 {
   std::unique_ptr<CProcessInfo> processInfo(CProcessInfo::CreateInstance());
-  std::vector<AVPixelFormat> pixFmts{AV_PIX_FMT_YUV420P};
+  // Only the picture's side data is read, so it is taken in the decoder's own format
+  std::vector<AVPixelFormat> pixFmts{AV_PIX_FMT_YUV420P, AV_PIX_FMT_YUV420P10,
+                                     AV_PIX_FMT_YUV422P, AV_PIX_FMT_YUV422P10,
+                                     AV_PIX_FMT_YUV444P, AV_PIX_FMT_YUV444P10};
   processInfo->SetPixFormats(pixFmts);
 
-  CDVDStreamInfo hint(*stream, true);
-  hint.codecOptions = CODEC_FORCE_SOFTWARE;
-
-  std::unique_ptr<CDVDVideoCodec> videoCodec =
-      CDVDFactoryCodec::CreateVideoCodec(hint, *processInfo);
-  if (!videoCodec)
+  const auto openCodec = [&](int codecOptions)
   {
-    CLog::LogF(LOGERROR, "Unable to create video codec to retrieve HDR details");
-    return false;
-  }
+    hint.codecOptions = CODEC_FORCE_SOFTWARE | codecOptions;
+    return CDVDFactoryCodec::CreateVideoCodec(hint, *processInfo);
+  };
 
+  std::unique_ptr<CDVDVideoCodec> videoCodec;
   VideoPicture picture = {};
   int packetsTried = 0;
-  if (!SeekAndDecodePictureAt(*demuxer, *videoCodec, stream->uniqueId,
-                              demuxer->GetStreamLength() / 5, redactPath, picture, packetsTried))
+  if (!SeekAndDecodeKeyframeAt(*demuxer, openCodec, videoStream, demuxer->GetStreamLength() / 5,
+                               redactPath, videoCodec, picture, packetsTried))
   {
     CLog::LogF(LOGERROR, "no picture decoded after {} packets", packetsTried);
     return false;
@@ -564,6 +568,97 @@ static bool GetDetailsFromFrame(CDemuxStreamVideo* stream,
   if (vDetail.m_strHdrDetail.find("7") != std::string::npos)
     vDetail.m_strHdrDetail += picture.strDVELType;
   return true;
+}
+
+bool CDVDFileInfo::SetStreamHdrDetails(const CDemuxStreamVideo& stream, CStreamDetailVideo& details)
+{
+  details.m_strHdrType = CStreamDetails::HdrTypeToString(stream.hdr_type);
+  if (stream.hdr_type == StreamHdrType::HDR_TYPE_DOLBYVISION)
+  {
+    details.m_strHdrDetail =
+        stream.dovi.dv_profile == 0 ? "" : std::to_string(static_cast<int>(stream.dovi.dv_profile));
+    // distinguish HDR10 from HLG base
+    if (stream.dovi.dv_profile == 8)
+    {
+      details.m_strHdrDetail += ".";
+      details.m_strHdrDetail +=
+          std::to_string(static_cast<int>(stream.dovi.dv_bl_signal_compatibility_id));
+      if (stream.dovi.dv_bl_signal_compatibility_id == 4)
+        details.m_strHdrTypeAlt = "hlg";
+    }
+  }
+  return stream.hdr_type != StreamHdrType::HDR_TYPE_NONE &&
+         stream.hdr_type != StreamHdrType::HDR_TYPE_HLG && stream.dovi.dv_profile != 5 &&
+         stream.dovi.dv_profile <= 10 && details.m_strHdrTypeAlt != "hlg";
+}
+
+bool CDVDFileInfo::SetPictureHdrDetails(const CDemuxStreamVideo& stream,
+                                        const std::string& redactPath,
+                                        const VideoPacketReader& readPackets,
+                                        CStreamDetailVideo& details)
+{
+  // The enhancement layer of profile 7 is told by the decoded keyframe, from its RPU
+  if (details.m_strHdrDetail.find("7") != std::string::npos ||
+      !KODI::VIDEO::CanReadKeyframeHdr10Plus(stream.codec))
+    return false;
+
+  // The demuxer may replace the stream while its packets are read (CDVDDemuxFFmpeg::Read(), when
+  // its size changes), so nothing of it is used once they are
+  const StreamHdrType streamHdrType = stream.hdr_type;
+  const AVCodecID codec = stream.codec;
+  const std::vector<uint8_t> extraData(stream.extraData.GetData(),
+                                       stream.extraData.GetData() + stream.extraData.GetSize());
+  std::optional<bool> hdr10Plus;
+  readPackets(
+      [&](const DemuxPacket& keyframe)
+      {
+        hdr10Plus = KODI::VIDEO::KeyframeHasHdr10Plus(codec, extraData, keyframe);
+        return false;
+      });
+  if (!hdr10Plus)
+  {
+    CLog::LogF(LOGDEBUG, "the keyframe's packet of {} doesn't tell its HDR details, decoding it",
+               redactPath);
+    return false;
+  }
+
+  // The decoder's picture has the stream's HDR type, and HDR10+ from its metadata
+  StreamHdrType hdrType = streamHdrType;
+  StreamHdrType hdrTypeAlt = StreamHdrType::HDR_TYPE_NONE;
+  if (*hdr10Plus && hdrType == StreamHdrType::HDR_TYPE_HDR10)
+    hdrType = StreamHdrType::HDR_TYPE_HDR10PLUS;
+  else if (*hdr10Plus && hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION)
+    hdrTypeAlt = StreamHdrType::HDR_TYPE_HDR10PLUS;
+
+  details.m_strHdrType = CStreamDetails::HdrTypeToString(hdrType);
+  details.m_strHdrTypeAlt = CStreamDetails::HdrTypeToString(hdrTypeAlt);
+  CLog::LogF(LOGDEBUG, "read the HDR details of {} from its keyframe's packet", redactPath);
+  return true;
+}
+
+//! Reads what GetDetailsFromKeyframe() tells from the keyframe's packet, without decoding it.
+//! False when the packet doesn't tell.
+static bool GetDetailsFromBitstream(CDemuxStreamVideo* stream,
+                                    CDVDDemux* demuxer,
+                                    const std::string& redactPath,
+                                    CStreamDetailVideo& vDetail)
+{
+#if defined(TARGET_DARWIN_TVOS)
+  // The decoder gives a picture of Dolby Vision with an HDR10 base layer the HDR10 type
+  // (CDVDVideoCodecFFmpeg::GetPictureCommon()), so such a stream is decoded
+  if (stream->hdr_type == StreamHdrType::HDR_TYPE_DOLBYVISION && stream->dovi.dv_profile == 8 &&
+      stream->dovi.dv_bl_signal_compatibility_id == 1)
+    return false;
+#endif
+
+  const int videoStream = stream->uniqueId;
+  const auto readPackets = [&](const std::function<bool(const DemuxPacket&)>& take)
+  {
+    int packetsTried = 0;
+    SeekAndReadVideoPackets(*demuxer, videoStream, demuxer->GetStreamLength() / 5, redactPath,
+                            packetsTried, take);
+  };
+  return CDVDFileInfo::SetPictureHdrDetails(*stream, redactPath, readPackets, vDetail);
 }
 
 /* returns true if details have been added */
@@ -594,29 +689,16 @@ bool CDVDFileInfo::DemuxerToStreamDetails(const std::shared_ptr<CDVDInputStream>
       p->m_iDuration = pDemux->GetStreamLength();
       p->m_strStereoMode = vstream->stereo_mode;
       p->m_language = vstream->language;
-      p->m_strHdrType = CStreamDetails::HdrTypeToString(vstream->hdr_type);
-      if (vstream->hdr_type == StreamHdrType::HDR_TYPE_DOLBYVISION)
-      {
-        p->m_strHdrDetail = vstream->dovi.dv_profile == 0
-                                ? ""
-                                : std::to_string(static_cast<int>(vstream->dovi.dv_profile));
-        // distinguish HDR10 from HLG base
-        if (vstream->dovi.dv_profile == 8)
-        {
-          p->m_strHdrDetail += ".";
-          p->m_strHdrDetail +=
-              std::to_string(static_cast<int>(vstream->dovi.dv_bl_signal_compatibility_id));
-          if (vstream->dovi.dv_bl_signal_compatibility_id == 4)
-            p->m_strHdrTypeAlt = "hlg";
-        }
-      }
       // look for DV EL type and/or hdr10+
-      if (vstream->hdr_type != StreamHdrType::HDR_TYPE_NONE &&
-          vstream->hdr_type != StreamHdrType::HDR_TYPE_HLG && vstream->dovi.dv_profile != 5 &&
-          vstream->dovi.dv_profile <= 10 && p->m_strHdrTypeAlt != "hlg")
+      if (SetStreamHdrDetails(*vstream, *p))
       {
-        if (!GetDetailsFromFrame(vstream, pDemux, CURL::GetRedacted(path), *p))
-          CLog::LogF(LOGERROR, "Failed to get HDR details from frame");
+        const std::string redactPath = CURL::GetRedacted(path);
+        // Reading the packets may replace the stream, so the decoder's hint is taken first
+        CDVDStreamInfo hint(*vstream, true);
+        const int videoStream = vstream->uniqueId;
+        if (!GetDetailsFromBitstream(vstream, pDemux, redactPath, *p) &&
+            !GetDetailsFromKeyframe(hint, videoStream, pDemux, redactPath, *p))
+          CLog::LogF(LOGERROR, "Failed to get HDR details from the keyframe");
       }
       p->SetSource(CStreamDetail::MEDIA);
 
