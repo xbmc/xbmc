@@ -44,14 +44,23 @@ void BlendOver(uint8_t* dst, const uint8_t* src)
         std::min(255U, src[channel] + (dst[channel] * (255U - src[3]) + 127U) / 255U));
 }
 
+bool IsHDR(const ImageColorMetadata& color)
+{
+  return color.transfer == AVCOL_TRC_SMPTE2084 || color.transfer == AVCOL_TRC_ARIB_STD_B67;
+}
+
 void BlendLayer(uint8_t* canvas,
                 unsigned int canvasWidth,
                 unsigned int canvasHeight,
-                const CaptureLayer& layer)
+                const CaptureLayer& layer,
+                bool coded)
 {
   const CaptureResult& capture = layer.capture;
   std::vector<uint8_t> pixels(static_cast<size_t>(capture.width) * capture.height * 4);
-  if (!CaptureToBGRA(capture, capture.width, capture.height, pixels.data()))
+  const bool converted =
+      coded ? CaptureCopyBGRA8(capture, capture.width, capture.height, pixels.data())
+            : CaptureToBGRA(capture, capture.width, capture.height, pixels.data());
+  if (!converted)
     return;
 
   const int x0 = std::max(layer.x, 0);
@@ -77,9 +86,10 @@ void BlendLayer(uint8_t* canvas,
 class CCompositeCapturePixels : public ICapturePixels
 {
 public:
-  CCompositeCapturePixels(CaptureResult gui, std::vector<CaptureLayer> layers)
+  CCompositeCapturePixels(CaptureResult gui, std::vector<CaptureLayer> layers, bool coded)
     : m_gui(std::move(gui)),
-      m_layers(std::move(layers))
+      m_layers(std::move(layers)),
+      m_coded(coded)
   {
   }
 
@@ -98,7 +108,7 @@ public:
                      for (size_t i = 3; i < size; i += 4)
                        canvas[i] = 255;
                      for (const auto& layer : m_layers)
-                       BlendLayer(canvas.get(), m_gui.width, m_gui.height, layer);
+                       BlendLayer(canvas.get(), m_gui.width, m_gui.height, layer, m_coded);
                      for (size_t i = 0; i < size; i += 4)
                        BlendOver(canvas.get() + i, gui.data() + i);
 
@@ -110,6 +120,7 @@ public:
 private:
   CaptureResult m_gui;
   std::vector<CaptureLayer> m_layers;
+  bool m_coded;
   std::once_flag m_once;
   std::unique_ptr<uint8_t[]> m_pixels;
 };
@@ -135,15 +146,34 @@ bool CaptureComposite(CaptureResult& result, std::vector<CaptureLayer> layers)
       result.width > std::numeric_limits<int>::max() / 4)
     return false;
 
-  result.pixels = std::make_shared<CCompositeCapturePixels>(result, std::move(layers));
-  result.stride = static_cast<int>(result.width * 4);
-  result.format = AV_PIX_FMT_BGRA;
-  result.color = {AVCOL_PRI_BT709, AVCOL_TRC_BT709, AVCOL_RANGE_JPEG};
-  result.content = CaptureContent::COMPOSITE;
+  // an HDR output scans the planes out in its own coding, blended as coded
+  const bool coded = IsHDR(result.color);
   result.hasDisplayMetadata = false;
   result.displayMetadata = {};
   result.hasLightMetadata = false;
   result.lightMetadata = {};
+  for (const auto& layer : layers)
+  {
+    if (!coded || !IsHDR(layer.capture.color))
+      continue;
+    if (!result.hasDisplayMetadata && layer.capture.hasDisplayMetadata)
+    {
+      result.hasDisplayMetadata = true;
+      result.displayMetadata = layer.capture.displayMetadata;
+    }
+    if (!result.hasLightMetadata && layer.capture.hasLightMetadata)
+    {
+      result.hasLightMetadata = true;
+      result.lightMetadata = layer.capture.lightMetadata;
+    }
+  }
+
+  result.pixels = std::make_shared<CCompositeCapturePixels>(result, std::move(layers), coded);
+  result.stride = static_cast<int>(result.width * 4);
+  result.format = AV_PIX_FMT_BGRA;
+  if (!coded)
+    result.color = {AVCOL_PRI_BT709, AVCOL_TRC_BT709, AVCOL_RANGE_JPEG};
+  result.content = CaptureContent::COMPOSITE;
   return true;
 }
 
