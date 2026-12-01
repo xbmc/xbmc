@@ -705,14 +705,24 @@ class ISetInfoTagLoader;
                                      const SScanSettings& settings,
                                      bool extrasIgnored) const;
 
-    //! \brief The listing of a folder, taken unless the scan took it already: on the scan's thread,
-    //! and on a look-up's for a show looked up ahead. Virtual, so that a test can fail one.
+    //! \brief The listing of a folder, taken unless the scan took it already. Where the listing
+    //! gives a subfolder its own time (ListedTimeIsOwn()), that time is kept for FolderTime().
+    //! Taken on the scan's thread, and on a look-up's for a show looked up ahead. Virtual, so that a
+    //! test can fail one.
     virtual std::shared_ptr<const CDirectorySnapshot> Snapshot(const std::string& folder);
 
     //! \brief The modified time of a folder, as its parent's listing gave it or read now: the first
     //! kept, where two threads read it at once
     std::optional<int64_t> FolderTime(const std::string& folder);
     static std::optional<int64_t> ReadModifiedTime(const std::string& path);
+
+    /*!
+     \brief Whether a listing gives each of its folders the folder's own modified time, so that
+     FolderTime() needn't read it again: an NFS listing does (with libnfs's directory cache off).
+     Elsewhere a folder's time in its parent's listing can lag behind its own, as on NTFS after a
+     file is added to it, so it is read from the folder itself.
+     */
+    virtual bool ListedTimeIsOwn(const std::string& folder) const;
 
     //! \brief Whether a folder is an extras folder, or is below one
     static bool IsInVideoExtrasFolder(const std::string& folder);
@@ -1019,7 +1029,7 @@ class ISetInfoTagLoader;
     std::deque<std::string> m_snapshotOrder;
     //! Held over the listings taken, which a look-up reads on its own thread \sa TakenSnapshot()
     mutable std::mutex m_snapshotsLock;
-    //! The modified time of each folder as its parent's listing gave it
+    //! The modified time of each folder, read before its listing
     std::map<std::string, std::optional<int64_t>, std::less<>> m_listedTimes;
     //! Held over the times, as a show looked up ahead is listed on a look-up's thread
     std::mutex m_listedTimesLock;
