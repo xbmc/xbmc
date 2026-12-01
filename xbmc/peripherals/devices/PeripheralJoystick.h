@@ -76,6 +76,7 @@ public:
   bool OnAxisMotion(unsigned int axisIndex, float position);
   void OnMotion(unsigned int motionAxis, float value);
   void OnInputFrame(void);
+  float FilterAxis(unsigned int axisIndex, float position, int& center, unsigned int& range) const;
   bool WantsInputReports();
   void OnInputReport(const KODI::JOYSTICK::JoystickInputReport& report);
 

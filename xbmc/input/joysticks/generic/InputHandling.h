@@ -52,6 +52,7 @@ public:
                     int center,
                     unsigned int range) override;
   void OnInputFrame() override;
+  void ProcessMotions();
 
 private:
   bool OnDigitalMotion(const CDriverPrimitive& source, bool bPressed);

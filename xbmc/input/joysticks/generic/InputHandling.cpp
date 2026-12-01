@@ -89,12 +89,14 @@ bool CInputHandling::OnAxisMotion(unsigned int axisIndex,
 
 void CInputHandling::OnInputFrame(void)
 {
-  // Handle driver input
+  ProcessMotions();
+  m_handler->OnInputFrame();
+}
+
+void CInputHandling::ProcessMotions()
+{
   for (auto& it : m_features)
     it.second->ProcessMotions();
-
-  // Handle higher-level controller input
-  m_handler->OnInputFrame();
 }
 
 bool CInputHandling::OnDigitalMotion(const CDriverPrimitive& source, bool bPressed)
