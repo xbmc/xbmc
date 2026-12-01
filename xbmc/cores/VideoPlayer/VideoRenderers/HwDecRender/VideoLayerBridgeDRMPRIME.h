@@ -13,11 +13,22 @@
 #include "windowing/gbm/VideoLayerBridge.h"
 
 #include <memory>
+#include <vector>
 
 #include <drm_mode.h>
 
 namespace KODI
 {
+namespace RENDERING
+{
+namespace CAPTURE
+{
+enum class CaptureFormat;
+struct CaptureLayer;
+struct CaptureResult;
+} // namespace CAPTURE
+} // namespace RENDERING
+
 namespace WINDOWING
 {
 namespace GBM
@@ -41,7 +52,22 @@ public:
   virtual void SetVideoPlane(CVideoBufferDRMPRIME* buffer, const CRect& destRect);
   virtual void UpdateVideoPlane(const CRect& destRect);
 
+  /*!
+   * \brief Capture what this bridge shows on its planes as layers of a capture
+   * of the screen, bottom first; a plane whose buffer cannot be read is left
+   * out; render thread, GL context current
+   */
+  virtual void CaptureLayers(const KODI::RENDERING::CAPTURE::CaptureResult& screen,
+                             std::vector<KODI::RENDERING::CAPTURE::CaptureLayer>& layers);
+
 protected:
+  //! \brief Add a buffer shown at rect, in screen pixels, to the layers.
+  void CaptureLayer(CVideoBufferDRMPRIME* buffer,
+                    const CRect& rect,
+                    KODI::RENDERING::CAPTURE::CaptureFormat format,
+                    const KODI::RENDERING::CAPTURE::CaptureResult& screen,
+                    std::vector<KODI::RENDERING::CAPTURE::CaptureLayer>& layers);
+
   std::shared_ptr<KODI::WINDOWING::GBM::CDRMAtomic> m_DRM;
 
 private:
@@ -59,4 +85,6 @@ private:
   CVideoBufferDRMPRIME* m_prev_buffer = nullptr;
   uint32_t m_fb_id{0};
   uint32_t m_prev_fb_id{0};
+  CRect m_destRect;
+  bool m_shown{false};
 };
