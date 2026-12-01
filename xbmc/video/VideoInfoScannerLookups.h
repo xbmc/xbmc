@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "video/VideoInfoScannerStats.h"
+
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
@@ -108,6 +110,8 @@ public:
     const size_t m_workers;
     const std::atomic<bool>& m_stop;
     const size_t m_window;
+    //! The statistics of the scan the run looks up for, which its threads count to
+    CScanStats* const m_stats{CScanStats::Current()};
     std::mutex m_lock;
     std::condition_variable m_changed;
     //! In the order added, so by the index of their first videos. A deque, so that a look-up
