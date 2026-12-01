@@ -20,7 +20,8 @@ namespace CAPTURE
 {
 
 //! \brief H.273 description of what the display output shows right now.
-ImageColorMetadata GetOutputColorMetadata(CWinSystemBase& winSystem);
+//! \param isVideo true while a video plays, so SDR is tagged as video
+ImageColorMetadata GetOutputColorMetadata(CWinSystemBase& winSystem, bool isVideo);
 
 } // namespace CAPTURE
 } // namespace RENDERING
