@@ -3907,6 +3907,25 @@ TEST_F(TestVideoInfoScanner, TheLibraryIsTheSameHoweverManyFoldersAreLookedUpTog
   EXPECT_EQ(together, scanned(1));
 }
 
+// A scraper call counts to the scan's statistics once made, and one a stop let through doesn't
+TEST(TestVideoInfoScannerScraperCalls, ACallMadeCountsToTheScansStatistics)
+{
+  CScanStats stats;
+  stats.Start();
+  const CScanStats::CScope scope{&stats};
+  {
+    TestScanner::CScraperCalls calls;
+    const TestScanner::CScraperCalls::CRegistration call{calls};
+  }
+  {
+    TestScanner::CScraperCalls calls;
+    calls.CancelAll();
+    const TestScanner::CScraperCalls::CRegistration call{calls};
+  }
+  EXPECT_NE(std::string::npos,
+            stats.Report(std::chrono::seconds(1)).front().find("scraper calls: 1 taking"));
+}
+
 // A scraper call waits while another is being made
 TEST(TestVideoInfoScannerScraperCalls, ACallWaitsForAPlace)
 {

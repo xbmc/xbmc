@@ -23,6 +23,7 @@
 #include "video/VideoInfoScannerArt.h"
 #include "video/VideoInfoScannerExtras.h"
 #include "video/VideoInfoScannerLookups.h"
+#include "video/VideoInfoScannerStats.h"
 #include "video/VideoInfoScannerStreams.h"
 #include "video/VideoInfoScannerWalk.h"
 
@@ -1013,6 +1014,9 @@ class ISetInfoTagLoader;
         const CInterpreter m_interpreter;
         //! Whether it took its turn, which one a stop let through doesn't
         bool m_placed{false};
+        //! When it asked for its turn, and when it took it, for the scan's statistics
+        const CScanStats::Clock::time_point m_asked{CScanStats::Clock::now()};
+        CScanStats::Clock::time_point m_placedAt;
       };
 
     private:
@@ -1025,6 +1029,8 @@ class ISetInfoTagLoader;
       CScriptInvocationManager::CAffinity m_affinity;
     };
     mutable CScraperCalls m_scraperCalls;
+    //! Where the scan's time and memory went, for its summary
+    CScanStats m_stats;
 
     //! The progress of the whole scan, by folder
     CScanProgress m_progress;
@@ -1084,7 +1090,11 @@ class ISetInfoTagLoader;
      * \param[in] failed Whether its lookup failed, rather than found nothing
      */
     void NotAdded(ScanSummary::Type type, const std::string& path, bool failed);
-    void ReportSummary() const;
+    /*!
+     \brief Log what the scan added and didn't, and where its time and memory went
+     \param took how long the scan took
+     */
+    void ReportSummary(std::chrono::steady_clock::duration took);
 
     /*!
      * \brief Remove paths that share missing ancestors with \p directory from the list of paths
