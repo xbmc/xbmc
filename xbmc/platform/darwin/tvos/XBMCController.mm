@@ -571,6 +571,10 @@ int KODI_Run(bool renderGUI)
 
   CAnnounceReceiver::GetInstance()->Initialize();
 
+  // The GL context can not be made current while the app is in the background
+  while (g_xbmcController->m_pause)
+    usleep(50 * 1000);
+
   if (renderGUI && !g_application.CreateGUI())
   {
     CLog::Log(LOGERROR, "ERROR: Unable to create GUI. Exiting");
