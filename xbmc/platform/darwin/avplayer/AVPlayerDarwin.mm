@@ -172,8 +172,10 @@ void RedrawGUILater()
 @end
 #endif
 
+namespace
+{
 // Text of the cues to show together, with ASS override tags for their styles
-static std::string ToAss(NSArray<NSAttributedString*>* strings)
+std::string ToAss(NSArray<NSAttributedString*>* strings)
 {
   std::string text;
   for (NSAttributedString* string in strings)
@@ -209,6 +211,7 @@ static std::string ToAss(NSArray<NSAttributedString*>* strings)
   StringUtils::Replace(text, "\n", "\\N");
   return text;
 }
+} // namespace
 
 @interface KODIAVPlayerController : NSObject <AVPlayerItemLegibleOutputPushDelegate>
 
