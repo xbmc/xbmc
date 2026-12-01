@@ -9,9 +9,11 @@
 #include "filesystem/DiscDirectoryHelper.h"
 #include "filesystem/bluray/PlaylistStructure.h"
 #include "filesystem/bluray/StreamParser.h"
+#include "utils/StreamDetails.h"
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -274,4 +276,83 @@ TEST(TestStreamParser, TheM2TSDisplayAspectRatioIsPreferredToTheClipsFrameFlag)
 
   ASSERT_EQ(unsignalled.videoStreams.size(), 1U);
   EXPECT_FLOAT_EQ(unsignalled.videoStreams[0].videoAspectRatio, 16.0f / 9.0f);
+}
+
+namespace
+{
+// The video stream of a playlist whose m2ts analysis found these kinds of HDR metadata
+VideoStreamInfo AnalysedVideo(bool hdr10, bool hdr10Plus, bool dolbyVision)
+{
+  const auto analysis{std::make_shared<TSVideoStreamInfo>()};
+  analysis->pid = 0x1011;
+  analysis->streamType = ENCODING_TYPE::VIDEO_HEVC;
+  analysis->hdr10 = hdr10;
+  analysis->hdr10Plus = hdr10Plus;
+  analysis->dolbyVision = dolbyVision;
+
+  PlaylistInformation p;
+  CStreamParser::ConvertBlurayPlaylistInformation(MakePlaylist(1, 30, {}, {}), p,
+                                                  {{0x1011, analysis}}, StreamDetails::INCLUDE);
+  EXPECT_EQ(p.videoStreams.size(), 1u);
+  return p.videoStreams.empty() ? VideoStreamInfo{} : p.videoStreams[0];
+}
+
+std::pair<StreamHdrType, StreamHdrType> HdrTypes(const VideoStreamInfo& video)
+{
+  return {video.hdrType, video.hdrTypeAlt};
+}
+} // namespace
+
+TEST(TestStreamParser, Hdr10PlusIsReportedAsForAFile)
+{
+  using enum StreamHdrType;
+
+  // As the scan of the same stream in a file stores it: HDR10+ is the HDR type of an HDR10
+  // stream, and the second HDR type of a Dolby Vision one
+  EXPECT_EQ(HdrTypes(AnalysedVideo(true, true, false)),
+            std::pair(HDR_TYPE_HDR10PLUS, HDR_TYPE_NONE));
+  EXPECT_EQ(HdrTypes(AnalysedVideo(true, true, true)),
+            std::pair(HDR_TYPE_DOLBYVISION, HDR_TYPE_HDR10PLUS));
+
+  // HDR10+ metadata alone made the stream HDR10 before, and makes it HDR10+ now
+  EXPECT_EQ(HdrTypes(AnalysedVideo(false, true, false)),
+            std::pair(HDR_TYPE_HDR10PLUS, HDR_TYPE_NONE));
+
+  // Without it nothing changes
+  EXPECT_EQ(HdrTypes(AnalysedVideo(true, false, false)), std::pair(HDR_TYPE_HDR10, HDR_TYPE_NONE));
+  EXPECT_EQ(HdrTypes(AnalysedVideo(false, false, true)),
+            std::pair(HDR_TYPE_DOLBYVISION, HDR_TYPE_NONE));
+  EXPECT_EQ(HdrTypes(AnalysedVideo(false, false, false)), std::pair(HDR_TYPE_NONE, HDR_TYPE_NONE));
+}
+
+TEST(TestStreamParser, StreamDetailsKeepTheSecondHdrType)
+{
+  PlaylistInformation p;
+  p.duration = 2h;
+  p.videoStreams.emplace_back(AnalysedVideo(true, true, true));
+  AudioStreamInfo audio;
+  audio.valid = true;
+  audio.codecName = "truehd";
+  p.audioStreams.emplace_back(audio);
+
+  CStreamDetails details;
+  CStreamParser::SetStreamDetails(p, details);
+
+  EXPECT_EQ(details.GetVideoHdrType(), "dolbyvision");
+  EXPECT_EQ(details.GetVideoHdrType(0, true), "hdr10plus");
+  EXPECT_EQ(details.GetVideoDuration(), 7200);
+  EXPECT_EQ(details.GetAudioCodec(), "truehd");
+
+  // The database keeps one HDR type for each video stream, so the second type is a virtual stream
+  // of its own too, after the first, as for a file
+  ASSERT_EQ(details.GetVideoStreamCount(), 2);
+  EXPECT_EQ(details.GetVideoHdrType(1), "dolbyvision");
+  EXPECT_EQ(details.GetVideoHdrType(2), "hdr10plus");
+  EXPECT_EQ(details.GetVideoDuration(2), 7200);
+
+  // and without a second type there is one video stream
+  p.videoStreams = {AnalysedVideo(true, true, false)};
+  CStreamParser::SetStreamDetails(p, details);
+  EXPECT_EQ(details.GetVideoStreamCount(), 1);
+  EXPECT_EQ(details.GetVideoHdrType(1), "hdr10plus");
 }
