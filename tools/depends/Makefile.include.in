@@ -27,9 +27,7 @@ NATIVE_ARCH_DEFINES=@NATIVE_ARCH_DEFINES@
 TARGET_PLATFORM=@target_platform@
 RENDER_SYSTEM=@app_rendersystem@
 SHA512SUM=@SHA512SUM@
-SHA256SUM=@SHA256SUM@
 SHASUM=@SHASUM@
-HASH_TOOL_FLAGS=-c --status
 
 ifeq ($(findstring apple-darwin,@use_host@),apple-darwin)
   APPLE_DEPLOYMENT_TARGET=@target_minver@

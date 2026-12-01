@@ -66,11 +66,6 @@ AC_ARG_WITH([platform],
   [use_platform=$withval],
   [use_platform=auto])
 
-AC_ARG_WITH([firmware],
-  [AS_HELP_STRING([--with-firmware],
-  [platform specific firmware []])],
-  [use_firmware=$withval])
-
 AC_ARG_WITH([tarballs],
   [AS_HELP_STRING([--with-tarballs],
   [path where tarballs will be saved [prefix/xbmc-tarballs]])],
@@ -168,10 +163,8 @@ use_host=$host_alias
 use_build=$build_cpu-$build_vendor-$build_os
 use_buildcpu=$build_cpu
 
-cross_compiling="yes"
 if test "x$host" = "x$build"; then
   use_host=$build_cpu-$build_os
-  cross_compiling="no"
 fi
 
 deps_dir=$use_host-$build_type
@@ -235,11 +228,6 @@ else
   AC_PATH_PROG(SHA512SUM,sha512sum,"no")
   if test "x$SHA512SUM" = "xno" ; then
     AC_MSG_ERROR("Missing program: sha512sum")
-  fi
-
-  AC_PATH_PROG(SHA256SUM,sha256sum,"no")
-  if test "x$SHA256SUM" = "xno" ; then
-    AC_MSG_ERROR("Missing program: sha256sum")
   fi
 fi
 
@@ -812,7 +800,6 @@ AC_SUBST(use_build_toolchain)
 AC_SUBST(use_tarballs)
 AC_SUBST(target_platform)
 AC_SUBST(target_minver)
-AC_SUBST(use_firmware)
 AC_SUBST(cross_compiling)
 AC_SUBST(platform_asflags)
 AC_SUBST(platform_cflags)
