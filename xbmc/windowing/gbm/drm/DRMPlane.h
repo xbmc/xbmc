@@ -58,6 +58,8 @@ public:
   PlaneZpos GetZpos(const PlaneLevels& levels);
   //! \brief Add to levels what puts this plane above the other one
   bool MoveOnTopOf(CDRMPlane* other, PlaneLevels& levels);
+  //! \brief Whether MoveOnTopOf() finds levels that put this plane above the other one
+  bool CanMoveOnTopOf(CDRMPlane* other, const PlaneLevels& levels);
 
 private:
   struct DrmModePlaneDeleter

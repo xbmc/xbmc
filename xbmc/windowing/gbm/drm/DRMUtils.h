@@ -122,9 +122,19 @@ protected:
   std::vector<std::unique_ptr<CDRMPlane>> m_planes;
 
 private:
+  struct PlanePair
+  {
+    CDRMCrtc* crtc;
+    CDRMPlane* gui;
+    CDRMPlane* video;
+  };
+
   //! \brief Keep the levels for the next commit when the display takes them
   bool SetPlaneLevels(PlaneLevels levels);
   bool StackPlanes(CDRMPlane* bottom, CDRMPlane* top);
+  bool GuiPlaneBlends() const;
+  //! \brief Each plane that fits the GUI with each plane it can be stacked above
+  std::vector<PlanePair> GetPlanePairs();
   bool FindConnector();
   bool FindEncoder();
   bool FindCrtc();

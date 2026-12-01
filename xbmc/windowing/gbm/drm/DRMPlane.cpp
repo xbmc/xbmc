@@ -192,3 +192,8 @@ bool CDRMPlane::MoveOnTopOf(CDRMPlane* other, PlaneLevels& levels)
 
   return true;
 }
+
+bool CDRMPlane::CanMoveOnTopOf(CDRMPlane* other, const PlaneLevels& levels)
+{
+  return other != nullptr && StackPlaneLevels(other->GetZpos(levels), GetZpos(levels)).has_value();
+}
