@@ -340,8 +340,21 @@ XBMCController* g_xbmcController;
 - (void)enterBackground
 {
   // UIKit can deliver this while Kodi is still starting up or already shutting down
-  if (!g_application.IsInitialized() || g_application.m_bStop)
+  if (g_application.m_bStop)
     return;
+
+  if (!g_application.IsInitialized())
+  {
+    // Apply the background state once startup has finished, unless a later
+    // foreground or background event has superseded this one
+    const NSUInteger transition = ++m_appFocusTransition;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(),
+                   ^{
+                     if (self->m_pause && transition == self->m_appFocusTransition)
+                       [self enterBackground];
+                   });
+    return;
+  }
 
   CLog::Log(LOGDEBUG, "{}", __PRETTY_FUNCTION__);
   [self beginEnterBackgroundTask];
@@ -371,6 +384,8 @@ XBMCController* g_xbmcController;
 
 - (void)enterForeground
 {
+  ++m_appFocusTransition;
+
   // UIKit can deliver this while Kodi is still starting up or already shutting down
   if (!g_application.IsInitialized() || g_application.m_bStop)
     return;
