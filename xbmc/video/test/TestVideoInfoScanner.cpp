@@ -70,6 +70,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -398,6 +399,7 @@ public:
   }
 
   using CVideoInfoScanner::FolderTime;
+  using CVideoInfoScanner::ListedTimeIsOwn;
   using CVideoInfoScanner::ScannedSubfolders;
   using CVideoInfoScanner::ScraperForPath;
   using CVideoInfoScanner::Snapshot;
@@ -505,6 +507,30 @@ public:
     if (URIUtils::IsArchive(CURL(folder)))
       return nullptr;
     return TestScanner::Snapshot(folder);
+  }
+};
+
+//! A scan whose listings give each folder its own time, as an NFS listing does
+class OwnTimeScanner : public TestScanner
+{
+public:
+  using TestScanner::TestScanner;
+  bool ListedTimeIsOwn(const std::string& /* folder */) const override { return true; }
+};
+
+//! A scan in which a folder's time moves on once its parent has listed it, before the scan decides
+//! the folder, as a listing on NTFS gives a folder's old time after a file is added to it
+class MovedOnceListedScanner : public TestScanner
+{
+public:
+  using TestScanner::TestScanner;
+  bool ListedTimeIsOwn(const std::string& folder) const override
+  {
+    const std::filesystem::path path{
+        std::u8string{reinterpret_cast<const char8_t*>(folder.data()), folder.size()}};
+    std::filesystem::last_write_time(path,
+                                     std::filesystem::last_write_time(path) + std::chrono::days{1});
+    return false;
   }
 };
 
@@ -1585,6 +1611,34 @@ TEST_F(TestVideoInfoScanner, AnExcludeOfTwoAlternativesIsNotTheSameSettingAsTwoE
 
   ASSERT_FALSE(two.empty());
   EXPECT_NE(two, one);
+}
+
+// A movie's folder is decided by its own time, read from the folder, rather than the one its parent's
+// listing gave it, which can be old
+TEST_F(TestVideoInfoScanner, AMoviesFolderIsDecidedByItsOwnTimeNotItsParentsListing)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  FolderMovie(folder, "Film (2010).mkv");
+  Settle(folder);
+  Scan();
+  const std::vector<std::string> before{StringUtils::Split(Record(folder), '|')};
+  ASSERT_EQ(5U, before.size());
+
+  MovedOnceListedScanner{m_settings}.Scan(m_root);
+
+  // Listed again, as its time has moved on, and recorded with that time
+  const std::vector<std::string> after{StringUtils::Split(Record(folder), '|')};
+  ASSERT_EQ(5U, after.size());
+  EXPECT_NE(before[2], after[2]);
+}
+
+// Only an NFS listing gives each folder its own time, rather than one its parent may give late
+TEST_F(TestVideoInfoScanner, OnlyAnNfsListingGivesEachFolderItsOwnTime)
+{
+  TestScanner scanner{m_settings};
+  EXPECT_TRUE(scanner.ListedTimeIsOwn("nfs://server/export/Movies/Film (2010)/"));
+  EXPECT_FALSE(scanner.ListedTimeIsOwn("smb://server/share/Movies/Film (2010)/"));
+  EXPECT_FALSE(scanner.ListedTimeIsOwn(m_root));
 }
 
 // A movie deleted from a folder, leaving it without a video, is cleaned by the scan after one
@@ -4827,6 +4881,127 @@ TEST_F(TestVideoInfoScannerTvShows, AThumbMadeFromAFrameIsCachedOnceTheScanIsDon
   for (int i = 0; i < 1000 && textureCache->IsCaching(); ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   EXPECT_FALSE(textureCache->IsCaching());
+}
+
+// Where a listing gives each folder its own time, as an NFS listing does, a season's time is the one
+// its show's listing gave, read before the season is listed; elsewhere it is read from the season
+// itself, as its show's listing may give it late
+TEST_F(TestVideoInfoScannerTvShows, ASeasonsTimeIsItsShowListingsOnlyWhereThatIsItsOwn)
+{
+  const std::string show{Show("Show")};
+  const std::string season{Folder(show, "Season 1")};
+  Episode(season, "Show S01E01.mkv");
+  Settle(season);
+  const std::optional<int64_t> listed{ReadModifiedTime(season)};
+  ASSERT_TRUE(listed);
+
+  OwnTimeScanner own{m_settings};
+  TestScanner elsewhere{m_settings};
+  for (TestScanner* scanner : std::initializer_list<TestScanner*>{&own, &elsewhere})
+  {
+    const auto snapshot{scanner->Snapshot(show)};
+    ASSERT_TRUE(snapshot);
+    ASSERT_EQ(1U, scanner->ScannedSubfolders(*snapshot, {}, true).size());
+  }
+  // The season moves on once its show is listed
+  Touch(season);
+  const std::optional<int64_t> moved{ReadModifiedTime(season)};
+  ASSERT_NE(listed, moved);
+
+  EXPECT_EQ(listed, own.FolderTime(season));
+  EXPECT_EQ(moved, elsewhere.FolderTime(season));
+}
+
+/*!
+ A library on an NFS export, scanned through it and written through another protocol that reaches
+ the same folder, from KODI_TEST_NFS_ROOT and KODI_TEST_NFS_WRITE_ROOT, eg.
+   KODI_TEST_NFS_ROOT=nfs://192.168.1.25/volume1/Media/KodiTest/
+   KODI_TEST_NFS_WRITE_ROOT=smb://MediaMaster/Media/KodiTest/
+ Each test works in a folder of its own below them, removed once it is done.
+ */
+class TestVideoInfoScannerNfs : public TestVideoInfoScannerTvShows
+{
+protected:
+  void SetUp() override
+  {
+    TestVideoInfoScannerTvShows::SetUp();
+    const char* const nfs{std::getenv("KODI_TEST_NFS_ROOT")};
+    const char* const write{std::getenv("KODI_TEST_NFS_WRITE_ROOT")};
+    if (!nfs || !write)
+      GTEST_SKIP() << "set KODI_TEST_NFS_ROOT and KODI_TEST_NFS_WRITE_ROOT to run against an NFS "
+                      "export";
+
+    const std::string name{::testing::UnitTest::GetInstance()->current_test_info()->name()};
+    m_nfs = URIUtils::AddFileToFolder(nfs, name);
+    URIUtils::AddSlashAtEnd(m_nfs);
+    m_write = URIUtils::AddFileToFolder(write, name);
+    URIUtils::AddSlashAtEnd(m_write);
+    RemoveTree(m_write);
+    ASSERT_TRUE(XFILE::CDirectory::Create(m_write));
+
+    // NFSv3, whose listings libnfs keeps in its directory cache
+    m_nfsVersion = Settings()->GetInt("nfs.version");
+    Settings()->SetInt("nfs.version", 3);
+    ASSERT_TRUE(m_db.ExecuteQuery(m_db.PrepareSQL(
+        "UPDATE path SET strContent='tvshows', strScraper='metadata.local', useFolderNames=0, "
+        "scanRecursive=0 WHERE idPath=%i",
+        m_db.AddPath(m_nfs))));
+  }
+
+  void TearDown() override
+  {
+    if (!m_write.empty())
+    {
+      RemoveTree(m_write);
+      Settings()->SetInt("nfs.version", m_nfsVersion);
+    }
+    TestVideoInfoScannerTvShows::TearDown();
+  }
+
+  //! Removes a folder and all it holds, which CDirectory::RemoveRecursive() doesn't over every
+  //! protocol
+  static void RemoveTree(const std::string& folder)
+  {
+    CFileItemList items;
+    if (XFILE::CDirectory::GetDirectory(folder, items, "",
+                                        XFILE::DIR_FLAG_NO_FILE_DIRS | XFILE::DIR_FLAG_GET_HIDDEN |
+                                            XFILE::DIR_FLAG_BYPASS_CACHE))
+    {
+      for (const auto& item : items)
+      {
+        if (item->IsFolder())
+          RemoveTree(item->GetPath());
+        else
+          XFILE::CFile::Delete(item->GetPath());
+      }
+    }
+    XFILE::CDirectory::Remove(folder);
+  }
+
+  //! The test's folder through NFS, which is scanned, and through the protocol that writes to it
+  std::string m_nfs;
+  std::string m_write;
+  int m_nfsVersion{0};
+};
+
+// An episode added to a season is found by the next update, though the show's own time hasn't
+// moved: the season's time is the one the show's listing gives, read from the server each time
+TEST_F(TestVideoInfoScannerNfs, AnEpisodeAddedToASeasonIsFoundByTheNextUpdate)
+{
+  const std::string show{Folder(m_write, "Show")};
+  File(show, "tvshow.nfo", "<tvshow><title>Show</title></tvshow>");
+  const std::string season{Folder(show, "Season 1")};
+  Episode(season, "Show S01E01.mkv");
+
+  TestScanner{m_settings}.Scan(m_nfs);
+  ASSERT_EQ(1, CountEpisodes());
+
+  // The times compared have a second's resolution
+  std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+  Episode(season, "Show S01E02.mkv");
+  TestScanner{m_settings}.Scan(m_nfs);
+
+  EXPECT_EQ(2, CountEpisodes());
 }
 
 TEST_F(TestVideoInfoScannerTvShows, ASpecialIsInSeasonZero)
