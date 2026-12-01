@@ -19,7 +19,7 @@ Usage:
   python3 ../tools/wasm/serve.py          # http://127.0.0.1:8080
   python3 ../tools/wasm/serve.py 9000
   python3 ../tools/wasm/serve.py 0.0.0.0:8080  # serve media to a Kodi on the LAN
-  python3 ../tools/wasm/serve.py 0.0.0.0:8443 --cert cert.pem --key key.pem
+  python3 ../tools/wasm/serve.py 0.0.0.0:8443 --cert ~/kodi-wasm-tls/cert.pem --key ~/kodi-wasm-tls/key.pem
 
 Over plain http the launcher only works from 127.0.0.1 or localhost: a page
 loaded from any other address is not a secure context, so the browser
@@ -38,6 +38,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import Optional
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -186,12 +187,12 @@ class ThreadingServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     allow_reuse_address = True
 
 
-def take_option(args: list[str], name: str) -> str | None:
+def take_option(args: list[str], name: str) -> Optional[str]:
     """Remove `name <value>` from args and return the value."""
     if name not in args:
         return None
     index = args.index(name)
-    if index + 1 >= len(args):
+    if index + 1 >= len(args) or not args[index + 1]:
         sys.exit(f"{name} needs a file")
     value = args[index + 1]
     del args[index : index + 2]
@@ -216,7 +217,7 @@ if __name__ == "__main__":
         port = int(port_arg)
     server = ThreadingServer((bind, port), Handler)
     scheme = "http"
-    if cert:
+    if cert is not None:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(certfile=cert, keyfile=key)

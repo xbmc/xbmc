@@ -280,13 +280,14 @@ python3 ../tools/wasm/serve.py 0.0.0.0:8080
 
 Keep opening the launcher from `127.0.0.1` or `localhost`: over plain http, any other address is not a secure context, so the browser withholds `SharedArrayBuffer`.
 
-To open Kodi on another device, such as a phone or a tablet, serve it over https. Create a self-signed certificate once and pass it with `--cert` and `--key`:
+To open Kodi on another device, such as a phone or a tablet, serve it over https. Create a self-signed certificate once and pass it with `--cert` and `--key`. Keep both files outside the build directory, as the server serves everything in it:
 ```
-openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=kodi-wasm" -keyout key.pem -out cert.pem
-python3 ../tools/wasm/serve.py 0.0.0.0:8443 --cert cert.pem --key key.pem
+mkdir -p $HOME/kodi-wasm-tls
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=kodi-wasm" -keyout $HOME/kodi-wasm-tls/key.pem -out $HOME/kodi-wasm-tls/cert.pem
+python3 ../tools/wasm/serve.py 0.0.0.0:8443 --cert $HOME/kodi-wasm-tls/cert.pem --key $HOME/kodi-wasm-tls/key.pem
 ```
 
-Then open `https://<this machine's address>:8443/kodi.html` on the device and accept the browser's certificate warning.
+Then open `https://<this machine's address>:8443/kodi.html` on the device and accept the browser's certificate warning. With `-DENABLE_WASM_DEV_PROXY=ON`, the proxy only answers requests from this machine; add `--allow-lan-proxy` so the device can use it, which lets any client on the LAN use it too.
 
 > [!NOTE]
 > WebGL 2 is required. Audio only starts after a first user interaction (keyboard, mouse or touch), which is the browser's autoplay policy rather than a Kodi limitation.
