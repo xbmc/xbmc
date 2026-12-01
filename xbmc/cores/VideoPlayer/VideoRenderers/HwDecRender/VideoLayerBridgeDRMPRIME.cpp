@@ -8,8 +8,10 @@
 
 #include "VideoLayerBridgeDRMPRIME.h"
 
+#include "DRMPRIMECaptureGLES.h"
 #include "ServiceBroker.h"
 #include "cores/VideoPlayer/Buffers/VideoBufferDRMPRIME.h"
+#include "rendering/capture/CaptureComposite.h"
 #include "utils/log.h"
 #include "windowing/WinSystem.h"
 #include "windowing/gbm/drm/DRMAtomic.h"
@@ -43,6 +45,7 @@ void CVideoLayerBridgeDRMPRIME::Disable()
   // disable video plane
   m_DRM->AddProperty(plane, "FB_ID", 0);
   m_DRM->AddProperty(plane, "CRTC_ID", 0);
+  m_shown = false;
 }
 
 void CVideoLayerBridgeDRMPRIME::Acquire(CVideoBufferDRMPRIME* buffer, uint32_t fbId)
@@ -234,6 +237,8 @@ void CVideoLayerBridgeDRMPRIME::AddPlaneProperties(CDRMPlane* plane, const CRect
   m_DRM->AddProperty(plane, "CRTC_Y", static_cast<int32_t>(destRect.y1) & ~1);
   m_DRM->AddProperty(plane, "CRTC_W", (static_cast<uint32_t>(destRect.Width()) + 1) & ~1);
   m_DRM->AddProperty(plane, "CRTC_H", (static_cast<uint32_t>(destRect.Height()) + 1) & ~1);
+  m_destRect = destRect;
+  m_shown = true;
 }
 
 void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane(const CRect& destRect)
@@ -246,4 +251,41 @@ void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane(const CRect& destRect)
     return;
 
   AddPlaneProperties(plane, destRect);
+}
+
+void CVideoLayerBridgeDRMPRIME::CaptureLayers(
+    const KODI::RENDERING::CAPTURE::CaptureResult& screen,
+    std::vector<KODI::RENDERING::CAPTURE::CaptureLayer>& layers)
+{
+  if (!m_buffer || !m_shown)
+    return;
+
+  CaptureLayer(m_buffer, m_destRect, KODI::RENDERING::CAPTURE::CaptureFormat::NATIVE, screen,
+               layers);
+}
+
+void CVideoLayerBridgeDRMPRIME::CaptureLayer(
+    CVideoBufferDRMPRIME* buffer,
+    const CRect& rect,
+    KODI::RENDERING::CAPTURE::CaptureFormat format,
+    const KODI::RENDERING::CAPTURE::CaptureResult& screen,
+    std::vector<KODI::RENDERING::CAPTURE::CaptureLayer>& layers)
+{
+  using namespace KODI::RENDERING::CAPTURE;
+
+  const RESOLUTION_INFO mode = m_DRM->GetCurrentMode();
+  const CRectGen<int> area = CaptureScaleRect(screen, rect, mode.iScreenWidth, mode.iScreenHeight);
+  const CRectGen<int> bounds{0, 0, static_cast<int>(screen.width), static_cast<int>(screen.height)};
+  if (area.IsEmpty() || !area.Intersects(bounds))
+    return;
+
+  // the plane shows the whole buffer at rect; the composite clips it
+  CaptureSpec spec;
+  spec.format = format;
+  spec.width = static_cast<unsigned int>(area.Width());
+  spec.height = static_cast<unsigned int>(area.Height());
+
+  KODI::RENDERING::CAPTURE::CaptureLayer layer{{}, area.x1, area.y1};
+  if (CaptureDRMPRIMEVideo(buffer, spec, layer.capture))
+    layers.push_back(std::move(layer));
 }
