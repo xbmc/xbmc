@@ -80,6 +80,23 @@ public:
   // FindGuiPlane never releases a D2P video plane reservation; a caller that
   // means "video is over" states it here before revalidating the gui plane.
   void ReleaseVideoPlane() { m_video_plane = nullptr; }
+
+  struct PlaneSelection
+  {
+    struct Plane
+    {
+      CDRMPlane* plane{nullptr};
+      uint32_t format{0};
+      uint64_t modifier{0};
+    };
+    Plane gui;
+    Plane video;
+    CDRMCrtc* crtc{nullptr};
+    CDRMCrtc* oldCrtc{nullptr};
+  };
+  PlaneSelection GetPlaneSelection() const;
+  //! \brief Undo a plane search, e.g. FindVideoAndGuiPlane; zpos changes stay.
+  void RestorePlaneSelection(const PlaneSelection& selection);
   bool HasQuirk(int quirk) const { return m_drm_quirks & quirk; }
 
   std::vector<std::string> GetConnectedConnectorNames();
