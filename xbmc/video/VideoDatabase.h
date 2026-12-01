@@ -896,6 +896,14 @@ public:
                    std::vector<std::pair<int, std::string>>& subpaths,
                    bool excludeDiscPaths = true);
 
+  /*! \brief The paths at or below a path that are excluded from library scans, as "Set content"
+   excludes a folder
+   \param basepath The path
+   \param paths The excluded paths
+   \return true if they were retrieved (may be none), false on error
+   */
+  bool GetExcludedPaths(const std::string& basepath, std::set<std::string, std::less<>>& paths);
+
   /*! \brief Normalise a directory to the form the path table stores it in.
    \param directory the directory as it was given
    \return the same directory with platform separators and a trailing separator

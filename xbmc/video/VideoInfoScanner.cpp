@@ -376,6 +376,220 @@ CVideoInfoScanner::~CVideoInfoScanner()
     m_bStop = true;
   }
 
+  void CVideoInfoScanner::AddEpisodeNumbers(const CFileItem& item,
+                                            std::set<EpisodeNumber>& episodes)
+  {
+    EPISODELIST found;
+    CEpisodeUtils::EnumerateEpisodeItem(&item, found, &m_regexpCache);
+    for (const auto& episode : found)
+    {
+      // Only a number tells whether two shows hold the same episode
+      if (episode.iSeason > -1 && episode.iEpisode > 0)
+        episodes.emplace(episode.iSeason, episode.iEpisode);
+    }
+  }
+
+  bool CVideoInfoScanner::IsSkippedShowFolder(const std::string& folder)
+  {
+    return m_excludedFolders.contains(folder) ||
+           CUtil::ExcludeFileOrFolder(folder, m_advancedSettings->m_tvshowExcludeFromScanRegExps,
+                                      &m_regexpCache) ||
+           HasNoMedia(folder);
+  }
+
+  CVideoInfoScanner::ShowFolderSearch CVideoInfoScanner::FindShowFolders(const std::string& folder,
+                                                                         bool episodes)
+  {
+    ShowFolderSearch search;
+    if (m_bStop)
+    {
+      search.folder = ShowFolder::FAILED;
+      return search;
+    }
+    if (IsSkippedShowFolder(folder))
+    {
+      search.folder = ShowFolder::IGNORED;
+      return search;
+    }
+
+    // Listed as a scan lists it, so with hidden files only where they are shown
+    CFileItemList items;
+    if (!CDirectory::GetDirectory(folder, items, "",
+                                  DIR_FLAG_NO_FILE_DIRS | DIR_FLAG_NO_FILE_INFO))
+    {
+      search.folder = ShowFolder::FAILED;
+      return search;
+    }
+
+    const std::vector<std::string>& regexps{m_advancedSettings->m_tvshowExcludeFromScanRegExps};
+    const std::string& videoExtensions{
+        CServiceBroker::GetFileExtensionProvider().GetVideoExtensions()};
+    const auto seasonFolder{KODI::REGEXP::GetRegExp("^(?:season[ ._-]*[0-9]+|specials)$",
+                                                    &m_regexpCache, true, CRegExp::autoUtf8)};
+    bool showInfo{false};
+    bool seasons{false};
+    bool disc{false};
+    std::vector<CFileItemPtr> videos;
+    std::vector<std::string> subfolders;
+    for (const auto& item : items)
+    {
+      const std::string& path{item->GetPath()};
+      const std::string name{URIUtils::GetFileOrFolderName(path)};
+      if (item->IsFolder())
+      {
+        if (URIUtils::IsDiscPath(path))
+          disc = true;
+        else if (seasonFolder && seasonFolder->RegFind(name) >= 0)
+          seasons = seasons || !IsSkippedShowFolder(path);
+        else
+          subfolders.emplace_back(path);
+      }
+      else if (StringUtils::EqualsNoCase(name, "tvshow.nfo"))
+        showInfo = true;
+      else if (StringUtils::EqualsNoCase(name, "VIDEO_TS.IFO"))
+        disc = true;
+      else if (URIUtils::HasExtension(path, videoExtensions) &&
+               !CUtil::ExcludeFileOrFolder(path, regexps, &m_regexpCache))
+        videos.emplace_back(item);
+    }
+
+    // A disc is an episode, named by its folder as the episode's file would be
+    if (disc)
+    {
+      search.folder = ShowFolder::DISC;
+      if (episodes)
+      {
+        std::string path{folder};
+        URIUtils::RemoveSlashAtEnd(path);
+        AddEpisodeNumbers(CFileItem{path, false}, search.episodes);
+      }
+      return search;
+    }
+
+    // Everything below a show's folder is the show's
+    if (showInfo || seasons)
+    {
+      search.folder = ShowFolder::SHOW;
+      search.known = true;
+      return search;
+    }
+    if (!videos.empty() && !episodes)
+    {
+      search.folder = ShowFolder::SHOW;
+      return search;
+    }
+
+    bool discs{false};
+    bool failed{false};
+    std::vector<std::pair<std::string, ShowFolderSearch>> found;
+    for (const auto& subfolder : subfolders)
+    {
+      ShowFolderSearch child{FindShowFolders(subfolder, true)};
+      if (m_bStop)
+      {
+        search.folder = ShowFolder::FAILED;
+        return search;
+      }
+      if (child.folder == ShowFolder::IGNORED)
+        continue;
+      if (child.folder == ShowFolder::FAILED)
+      {
+        failed = true;
+        continue;
+      }
+      if (child.folder == ShowFolder::DISC)
+      {
+        // A disc is held by the folder, as a video is
+        discs = true;
+        search.episodes.merge(child.episodes);
+        continue;
+      }
+      found.emplace_back(subfolder, std::move(child));
+    }
+
+    // A folder holding videos of its own is a show's, so whatever is below it is the show's
+    const bool holdsVideos{discs || !videos.empty()};
+    if (!holdsVideos)
+    {
+      const auto groups{[&search, &found, &folder](std::string_view reason)
+                        {
+                          CLog::Log(LOGDEBUG, "VideoInfoScanner: '{}' groups tv shows, as {}",
+                                    CURL::GetRedacted(folder), reason);
+                          search.folder = ShowFolder::GROUPING;
+                          search.known = true;
+                          search.episodes.clear();
+                          for (auto& [path, show] : found)
+                          {
+                            if (show.folder == ShowFolder::GROUPING)
+                              search.shows.insert(search.shows.end(), show.shows.begin(),
+                                                  show.shows.end());
+                            else
+                              search.shows.emplace_back(path);
+                          }
+                          return search;
+                        }};
+
+      if (std::ranges::any_of(found, [](const auto& show) { return show.second.known; }))
+        return groups("a show's folder is below it");
+
+      // One show can't hold an episode twice, so folders holding the same one are two shows'
+      std::map<EpisodeNumber, size_t> holders;
+      for (size_t i = 0; i < found.size(); ++i)
+      {
+        for (const auto& episode : found[i].second.episodes)
+        {
+          if (!holders.try_emplace(episode, i).second)
+            return groups("the same episode is in two folders below it");
+        }
+      }
+    }
+
+    // A show's folder, or not known to be one
+    search.folder = holdsVideos ? ShowFolder::SHOW
+                    : failed    ? ShowFolder::FAILED
+                                : ShowFolder::UNKNOWN;
+    if (episodes)
+    {
+      for (const auto& video : videos)
+        AddEpisodeNumbers(*video, search.episodes);
+      for (auto& [path, show] : found)
+        search.episodes.merge(show.episodes);
+    }
+    else
+      search.episodes.clear();
+    return search;
+  }
+
+  void CVideoInfoScanner::FindTvShowFolders(const std::string& directory, CFileItemList& items)
+  {
+    if (URIUtils::IsPlugin(directory))
+      return;
+
+    // A folder excluded from the library is skipped, as the scan skips it
+    m_excludedFolders.clear();
+    m_database.GetExcludedPaths(directory, m_excludedFolders);
+
+    for (int i = items.Size() - 1; i >= 0 && !m_bStop; --i)
+    {
+      const CFileItemPtr item{items[i]};
+      if (!item->IsFolder())
+        continue;
+
+      // A folder is a show's, as before, unless it groups shows
+      const ShowFolderSearch search{FindShowFolders(item->GetPath(), false)};
+      if (search.folder != ShowFolder::GROUPING)
+        continue;
+
+      items.Remove(i);
+      for (const auto& folder : search.shows)
+      {
+        const auto show{std::make_shared<CFileItem>(folder, true)};
+        show->SetLabel(URIUtils::GetFileOrFolderName(folder));
+        items.Add(show);
+      }
+    }
+  }
+
   std::pair<CInfoScanner::ScanComplete, CInfoScanner::ContentFound> CVideoInfoScanner::DoScan(
       const std::string& strDirectory)
   {
@@ -586,6 +800,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
           bSkip = false;
         else
           items.Clear();
+
+        if (!bSkip)
+          FindTvShowFolders(strDirectory, items);
       }
       else
       {
@@ -594,6 +811,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
         item->SetFolder(true);
         items.Add(item);
         items.SetPath(URIUtils::GetParentPath(item->GetPath()));
+
+        // A folder below a source's root may group shows. A single show source's root is its show.
+        if (!foundDirectly)
+          FindTvShowFolders(strDirectory, items);
       }
     }
 

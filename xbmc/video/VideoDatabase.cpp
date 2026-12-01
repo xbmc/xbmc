@@ -571,6 +571,35 @@ bool CVideoDatabase::GetSubPaths(const std::string& basepath,
   return false;
 }
 
+bool CVideoDatabase::GetExcludedPaths(const std::string& basepath,
+                                      std::set<std::string, std::less<>>& paths)
+{
+  std::string sql;
+  try
+  {
+    if (!m_pDB || !m_pDS)
+      return false;
+
+    std::string path(basepath);
+    URIUtils::AddSlashAtEnd(path);
+    sql = PrepareSQL("SELECT strPath FROM path WHERE exclude=1 AND SUBSTR(strPath,1,%i)='%s'",
+                     StringUtils::utf8_strlen(path), path.c_str());
+    m_pDS->query(sql);
+    while (!m_pDS->eof())
+    {
+      paths.emplace(m_pDS->fv(0).get_asString());
+      m_pDS->next();
+    }
+    m_pDS->close();
+    return true;
+  }
+  catch (...)
+  {
+    CLog::LogF(LOGERROR, "error during query: {}", sql);
+  }
+  return false;
+}
+
 std::string_view CVideoDatabase::IdColumnOf(MEDIA::TYPE type)
 {
   switch (type)
