@@ -67,4 +67,8 @@ protected:
    * \return Picture type (I_FRAME, P_FRAME, OTHER, or INVALID if parsing fails)
    */
   CCPictureType DetectSliceType(std::span<const uint8_t> buf);
+
+private:
+  // The SEI unit being walked, without its emulation prevention bytes
+  std::vector<uint8_t> m_rbsp;
 };
