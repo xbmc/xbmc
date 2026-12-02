@@ -546,14 +546,6 @@ int KODI_Run(bool renderGUI)
   CServiceBroker::GetLogging().SetLogLevel(
       CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_logLevel);
 
-  // not a failure if returns false, just means someone
-  // did the init before us.
-  if (!CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->Initialized())
-  {
-    //CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->Initialize();
-    //! @todo
-  }
-
   CAnnounceReceiver::GetInstance()->Initialize();
 
   if (renderGUI && !g_application.CreateGUI())
