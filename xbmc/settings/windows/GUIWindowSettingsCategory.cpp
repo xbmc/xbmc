@@ -80,6 +80,11 @@ bool CGUIWindowSettingsCategory::OnMessage(CGUIMessage &message)
     case GUI_MSG_WINDOW_INIT:
     {
       m_iSection = message.GetParam2() - CGUIDialogSettingsManagerBase::GetID();
+
+      // Returning, not opening fresh, so the viewer stays in the category they were in
+      if (m_returningFromSkinLoad)
+        message.SetParam1(WINDOW_INVALID);
+
       CGUIDialogSettingsManagerBase::OnMessage(message);
       m_builtLevel = GetSettingLevel();
       m_returningFromSkinLoad = false;
