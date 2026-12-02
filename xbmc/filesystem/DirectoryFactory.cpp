@@ -35,6 +35,7 @@
 #include "NFSDirectory.h"
 #endif
 #include "PVRDirectory.h"
+#include "PlatformFileSystem.h"
 #include "PlaylistDirectory.h"
 #include "PluginDirectory.h"
 #include "RSSDirectory.h"
@@ -63,35 +64,12 @@
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 
-#ifdef TARGET_POSIX
-#include "platform/posix/filesystem/PosixDirectory.h"
-#elif defined(TARGET_WINDOWS)
-#include "platform/win32/dirent.h" // For S_ISDIR compatability macro
-#include "platform/win32/filesystem/Win32Directory.h"
-#ifdef TARGET_WINDOWS_STORE
-#include "platform/win10/filesystem/WinLibraryDirectory.h"
-#endif
-#endif
-
-#ifdef HAS_FILESYSTEM_SMB
-#ifdef TARGET_WINDOWS
-#include "platform/win32/filesystem/Win32SMBDirectory.h"
-#else
-#include "platform/posix/filesystem/SMBDirectory.h"
-#endif
-#endif
-
-#if defined(TARGET_ANDROID)
-#include "platform/android/filesystem/APKDirectory.h"
-#include "platform/android/filesystem/AndroidAppDirectory.h"
-#elif defined(TARGET_DARWIN_TVOS)
-#include "platform/darwin/tvos/filesystem/TVOSDirectory.h"
-#endif
-
 #include <algorithm>
 #include <cstdlib>
 #include <ranges>
 #include <string_view>
+
+#include <sys/stat.h>
 
 using namespace ADDON;
 using namespace XFILE;
@@ -140,7 +118,7 @@ IDirectory* CDirectoryFactory::Create(const CURL& url)
                      URIUtils::IsInternetStream(url) || url.GetFileType().empty()};
   if (canBeFileDirectory && !exclude && CFile::Stat(URIUtils::SubstitutePath(url), &st) == 0)
   {
-    item.SetFolder(S_ISDIR(st.st_mode));
+    item.SetFolder((st.st_mode & S_IFMT) == S_IFDIR);
     canBeFileDirectory = !item.IsFolder();
   }
 
@@ -161,20 +139,10 @@ IDirectory* CDirectoryFactory::Create(const CURL& url)
     }
   }
 
-#ifdef TARGET_POSIX
-  if (url.GetProtocol().empty() || url.IsProtocol("file"))
-  {
-#if defined(TARGET_DARWIN_TVOS)
-    if (CTVOSDirectory::WantsDirectory(url))
-      return new CTVOSDirectory();
-#endif
-    return new CPosixDirectory();
-  }
-#elif defined(TARGET_WINDOWS)
-  if (url.GetProtocol().empty() || url.IsProtocol("file")) return new CWin32Directory();
-#else
-#error Local directory access is not implemented for this platform
-#endif
+  IDirectory* platformDirectory = CreatePlatformDirectory(url);
+  if (platformDirectory)
+    return platformDirectory;
+
   if (url.IsProtocol("special")) return new CSpecialProtocolDirectory();
   if (url.IsProtocol("sources")) return new CSourcesDirectory();
   if (url.IsProtocol("addons")) return new CAddonsDirectory();
@@ -187,10 +155,8 @@ IDirectory* CDirectoryFactory::Create(const CURL& url)
 #if defined(HAS_UDFREAD)
   if (url.IsProtocol("udf")) return new CUDFDirectory();
 #endif
-  if (url.IsProtocol("plugin")) return new CPluginDirectory();
-#if defined(TARGET_ANDROID)
-  if (url.IsProtocol("apk")) return new CAPKDirectory();
-#endif
+  if (url.IsProtocol("plugin"))
+    return new CPluginDirectory();
   if (url.IsProtocol("zip")) return new CZipDirectory();
   if (url.IsProtocol("xbt")) return new CXbtDirectory();
   if (url.IsProtocol("multipath")) return new CMultiPathDirectory();
@@ -201,28 +167,21 @@ IDirectory* CDirectoryFactory::Create(const CURL& url)
   if (url.IsProtocol("musicsearch")) return new CMusicSearchDirectory();
   if (url.IsProtocol("videodb")) return new CVideoDatabaseDirectory();
   if (url.IsProtocol("library")) return new CLibraryDirectory();
-  if (url.IsProtocol("favourites")) return new CFavouritesDirectory();
-#if defined(TARGET_ANDROID)
-  if (url.IsProtocol("androidapp")) return new CAndroidAppDirectory();
-#endif
+  if (url.IsProtocol("favourites"))
+    return new CFavouritesDirectory();
 #ifdef HAVE_LIBBLURAY
   if (url.IsProtocol("bluray")) return new CBlurayDirectory();
 #endif
   if (url.IsProtocol("resource")) return new CResourceDirectory();
-  if (url.IsProtocol("events")) return new CEventsDirectory();
-#ifdef TARGET_WINDOWS_STORE
-  if (CWinLibraryDirectory::IsValid(url)) return new CWinLibraryDirectory();
-#endif
+  if (url.IsProtocol("events"))
+    return new CEventsDirectory();
 
   if (url.IsProtocol("ftp") || url.IsProtocol("ftps")) return new CFTPDirectory();
   if (url.IsProtocol("http") || url.IsProtocol("https")) return new CHTTPDirectory();
   if (url.IsProtocol("dav") || url.IsProtocol("davs")) return new CDAVDirectory();
 #ifdef HAS_FILESYSTEM_SMB
-#ifdef TARGET_WINDOWS
-  if (url.IsProtocol("smb")) return new CWin32SMBDirectory();
-#else
-  if (url.IsProtocol("smb")) return new CSMBDirectory();
-#endif
+  if (url.IsProtocol("smb"))
+    return CreateSMBDirectory();
 #endif
 #ifdef HAS_UPNP
   if (url.IsProtocol("upnp")) return new CUPnPDirectory();

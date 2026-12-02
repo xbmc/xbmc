@@ -23,6 +23,7 @@
 #include "FileItemList.h"
 #include "PasswordManager.h"
 #include "ServiceBroker.h"
+#include "filesystem/PlatformFileSystem.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/AdvancedSettings.h"
@@ -380,4 +381,9 @@ bool CSMBDirectory::Exists(const CURL& url2)
     return false;
 
   return S_ISDIR(info.st_mode);
+}
+
+IDirectory* XFILE::CreateSMBDirectory()
+{
+  return new CSMBDirectory();
 }

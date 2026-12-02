@@ -6,52 +6,25 @@
  *  See LICENSES/README.md for more information.
  */
 
-#include "network/Network.h"
 #include "FileFactory.h"
-#ifdef TARGET_POSIX
-#include "platform/posix/filesystem/PosixFile.h"
-#elif defined(TARGET_WINDOWS)
-#include "platform/win32/filesystem/Win32File.h"
-#ifdef TARGET_WINDOWS_STORE
-#include "platform/win10/filesystem/WinLibraryFile.h"
-#endif
-#endif // TARGET_WINDOWS
+
 #include "CurlFile.h"
 #include "DAVFile.h"
 #include "DataFile.h"
+#include "PlatformFileSystem.h"
 #include "ShoutcastFile.h"
-#if defined(TARGET_WASM)
-#include "wasm/XhrFile.h"
-
-#include "platform/wasm/network/TizenSockets.h"
-#endif
-#ifdef HAS_FILESYSTEM_SMB
-#ifdef TARGET_WINDOWS
-#include "platform/win32/filesystem/Win32SMBFile.h"
-#else
-#include "platform/posix/filesystem/SMBFile.h"
-#endif
-#endif
+#include "network/Network.h"
 #ifdef HAS_OPTICAL_DRIVE
 #include "CDDAFile.h"
 #endif // HAS_OPTICAL_DRIVE
 #if defined(HAS_ISO9660PP)
 #include "ISO9660File.h"
 #endif
-#if defined(TARGET_ANDROID)
-#include "platform/android/filesystem/APKFile.h"
-#endif
 #include "XbtFile.h"
 #include "ZipFile.h"
 #ifdef HAS_FILESYSTEM_NFS
 #include "NFSFile.h"
 #endif
-#if defined(TARGET_ANDROID)
-#include "platform/android/filesystem/AndroidAppFile.h"
-#endif
-#if defined(TARGET_DARWIN_TVOS)
-#include "platform/darwin/tvos/filesystem/TVOSFile.h"
-#endif // TARGET_DARWIN_TVOS
 #ifdef HAS_UPNP
 #include "UPnPFile.h"
 #endif
@@ -105,9 +78,10 @@ IFile* CFileFactory::CreateLoader(const CURL& url)
     }
   }
 
-#if defined(TARGET_ANDROID)
-  if (url.IsProtocol("apk")) return new CAPKFile();
-#endif
+  IFile* platformFile = CreatePlatformFile(url);
+  if (platformFile)
+    return platformFile;
+
   if (url.IsProtocol("zip")) return new CZipFile();
   else if (url.IsProtocol("xbt")) return new CXbtFile();
   else if (url.IsProtocol("data"))
@@ -119,26 +93,8 @@ IFile* CFileFactory::CreateLoader(const CURL& url)
   else if (url.IsProtocol("pvr")) return nullptr;
   else if (url.IsProtocol("special")) return new CSpecialProtocolFile();
   else if (url.IsProtocol("multipath")) return new CMultiPathFile();
-  else if (url.IsProtocol("image")) return new CImageFile();
-#ifdef TARGET_POSIX
-  else if (url.IsProtocol("file") || url.GetProtocol().empty())
-  {
-#if defined(TARGET_DARWIN_TVOS)
-    if (CTVOSFile::WantsFile(url))
-      return new CTVOSFile();
-#endif
-    return new CPosixFile();
-  }
-#elif defined(TARGET_WINDOWS)
-  else if (url.IsProtocol("file") || url.GetProtocol().empty())
-  {
-#ifdef TARGET_WINDOWS_STORE
-    if (CWinLibraryFile::IsInAccessList(url))
-      return new CWinLibraryFile();
-#endif
-    return new CWin32File();
-  }
-#endif // TARGET_WINDOWS
+  else if (url.IsProtocol("image"))
+    return new CImageFile();
 #if defined(HAS_OPTICAL_DRIVE)
   else if (url.IsProtocol("cdda")) return new CFileCDDA();
 #endif
@@ -150,22 +106,13 @@ IFile* CFileFactory::CreateLoader(const CURL& url)
   else if(url.IsProtocol("udf"))
     return new CUDFFile();
 #endif
-#if defined(TARGET_ANDROID)
-  else if (url.IsProtocol("androidapp")) return new CFileAndroidApp();
-#endif
   else if (url.IsProtocol("pipe")) return new CPipeFile();
 #ifdef HAVE_LIBBLURAY
   else if (url.IsProtocol("bluray")) return new CBlurayFile();
 #endif
-  else if (url.IsProtocol("resource")) return new CResourceFile();
-#ifdef TARGET_WINDOWS_STORE
-  else if (CWinLibraryFile::IsValid(url)) return new CWinLibraryFile();
-#endif
+  else if (url.IsProtocol("resource"))
+    return new CResourceFile();
 
-#if defined(TARGET_WASM)
-  if ((url.IsProtocol("http") || url.IsProtocol("https")) && !kodi_wasm_has_sockets())
-    return new CXhrFile();
-#endif
   if (url.IsProtocol("ftp")
   ||  url.IsProtocol("ftps")
   ||  url.IsProtocol("rss")
@@ -175,11 +122,8 @@ IFile* CFileFactory::CreateLoader(const CURL& url)
   else if (url.IsProtocol("dav") || url.IsProtocol("davs")) return new CDAVFile();
   else if (url.IsProtocol("shout") || url.IsProtocol("shouts")) return new CShoutcastFile();
 #ifdef HAS_FILESYSTEM_SMB
-#ifdef TARGET_WINDOWS
-  else if (url.IsProtocol("smb")) return new CWin32SMBFile();
-#else
-  else if (url.IsProtocol("smb")) return new CSMBFile();
-#endif
+  else if (url.IsProtocol("smb"))
+    return CreateSMBFile();
 #endif
 #ifdef HAS_FILESYSTEM_NFS
   else if (url.IsProtocol("nfs")) return new CNFSFile();

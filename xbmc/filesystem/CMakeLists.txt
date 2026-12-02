@@ -117,6 +117,7 @@ set(HEADERS AddonsDirectory.h
             PVRDirectory.h
             PipeFile.h
             PipesManager.h
+            PlatformFileSystem.h
             PlaylistDirectory.h
             PlaylistFileDirectory.h
             PluginDirectory.h
@@ -196,7 +197,8 @@ if(ENABLE_UPNP)
 endif()
 
 if(CORE_SYSTEM_NAME STREQUAL wasm)
-  list(APPEND SOURCES wasm/XhrFile.cpp)
+  list(APPEND SOURCES wasm/PlatformFileSystemWasm.cpp
+                      wasm/XhrFile.cpp)
   list(APPEND HEADERS wasm/XhrFile.h
                       wasm/XhrHttpClient.h)
 endif()

@@ -17,4 +17,11 @@ if(TARGET ${APP_NAME_LC}::SmbClient)
                       SMBWSDiscoveryListener.h)
 endif()
 
+# Android, tvOS and wasm provide their own
+if(NOT CORE_SYSTEM_NAME STREQUAL android AND
+   NOT CORE_SYSTEM_NAME STREQUAL wasm AND
+   NOT CORE_PLATFORM_NAME_LC STREQUAL tvos)
+  list(APPEND SOURCES PlatformFileSystemPosix.cpp)
+endif()
+
 core_add_library(platform_posix_filesystem)
