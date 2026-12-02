@@ -139,17 +139,17 @@ std::vector<MediaOption> ToOptions(AVMediaSelectionGroup* group)
   return options;
 }
 
+void MarkGUIDirty(void*)
+{
+  if (CGUIComponent* gui = CServiceBroker::GetGUI())
+    gui->GetWindowManager().MarkDirty();
+}
+
 // With the video in a layer of its own the GUI is only drawn when it changed, and it does not
 // know when a subtitle did.
 void RedrawGUI()
 {
-  static KODI::MESSAGING::ThreadMessageCallback callback{[](void*)
-                                                         {
-                                                           if (CGUIComponent* gui =
-                                                                   CServiceBroker::GetGUI())
-                                                             gui->GetWindowManager().MarkDirty();
-                                                         },
-                                                         nullptr};
+  static KODI::MESSAGING::ThreadMessageCallback callback{MarkGUIDirty, nullptr};
   if (const auto messenger = CServiceBroker::GetAppMessenger())
     messenger->PostMsg(TMSG_CALLBACK, -1, -1, &callback);
 }
@@ -189,25 +189,23 @@ std::string ToAss(NSArray<NSAttributedString*>* strings)
   for (NSAttributedString* string in strings)
   {
     __block std::string line;
-    [string
-        enumerateAttributesInRange:NSMakeRange(0, string.length)
-                           options:0
-                        usingBlock:^(NSDictionary<NSAttributedStringKey, id>* attributes,
-                                     NSRange range, BOOL* stop) {
-                          std::string run = [string.string substringWithRange:range].UTF8String;
-                          StringUtils::Replace(run, "{", "\\{");
-                          const bool italic =
-                              [attributes[(__bridge NSString*)kCMTextMarkupAttribute_ItalicStyle]
-                                  boolValue];
-                          const bool bold =
-                              [attributes[(__bridge NSString*)kCMTextMarkupAttribute_BoldStyle]
-                                  boolValue];
-                          if (italic)
-                            run = "{\\i1}" + run + "{\\i0}";
-                          if (bold)
-                            run = "{\\b1}" + run + "{\\b0}";
-                          line += run;
-                        }];
+    void (^appendStyledText)(NSDictionary<NSAttributedStringKey, id>*, NSRange, BOOL*) =
+        ^(NSDictionary<NSAttributedStringKey, id>* attributes, NSRange range, BOOL* stop) {
+          std::string styledText = [string.string substringWithRange:range].UTF8String;
+          StringUtils::Replace(styledText, "{", "\\{");
+          const bool italic =
+              [attributes[(__bridge NSString*)kCMTextMarkupAttribute_ItalicStyle] boolValue];
+          const bool bold =
+              [attributes[(__bridge NSString*)kCMTextMarkupAttribute_BoldStyle] boolValue];
+          if (italic)
+            styledText = "{\\i1}" + styledText + "{\\i0}";
+          if (bold)
+            styledText = "{\\b1}" + styledText + "{\\b0}";
+          line += styledText;
+        };
+    [string enumerateAttributesInRange:NSMakeRange(0, string.length)
+                               options:0
+                            usingBlock:appendStyledText];
     StringUtils::Trim(line);
     if (line.empty())
       continue;
@@ -354,11 +352,15 @@ std::string ToAss(NSArray<NSAttributedString*>* strings)
     [root.layer addSublayer:m_layer];
 #endif
 
-  [_item addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionNew context:nil];
-  [_player addObserver:self
-            forKeyPath:@"outputObscuredDueToInsufficientExternalProtection"
-               options:NSKeyValueObservingOptionInitial
-               context:nil];
+  [_item addObserver:self
+          forKeyPath:NSStringFromSelector(@selector(status))
+             options:NSKeyValueObservingOptionNew
+             context:nil];
+  [_player
+      addObserver:self
+       forKeyPath:NSStringFromSelector(@selector(outputObscuredDueToInsufficientExternalProtection))
+          options:NSKeyValueObservingOptionInitial
+          context:nil];
   m_observing = true;
   [NSNotificationCenter.defaultCenter addObserver:self
                                          selector:@selector(itemDidEnd:)
@@ -377,20 +379,19 @@ std::string ToAss(NSArray<NSAttributedString*>* strings)
 #endif
 
   __weak KODIAVPlayerController* weakSelf = self;
-  m_timeObserver = [_player
-      addPeriodicTimeObserverForInterval:CMTimeMake(1, 4)
-                                   queue:dispatch_get_main_queue()
-                              usingBlock:^(CMTime time) {
-                                KODIAVPlayerController* strongSelf = weakSelf;
-                                if (!strongSelf || !strongSelf.onTime)
-                                  return;
-                                const CMTime duration = strongSelf.item.duration;
-                                strongSelf.onTime(
-                                    static_cast<int64_t>(CMTimeGetSeconds(time) * 1000),
-                                    CMTIME_IS_NUMERIC(duration)
-                                        ? static_cast<int64_t>(CMTimeGetSeconds(duration) * 1000)
-                                        : 0);
-                              }];
+  void (^reportTime)(CMTime) = ^(CMTime time) {
+    KODIAVPlayerController* strongSelf = weakSelf;
+    if (!strongSelf || !strongSelf.onTime)
+      return;
+    const CMTime duration = strongSelf.item.duration;
+    strongSelf.onTime(
+        static_cast<int64_t>(CMTimeGetSeconds(time) * 1000),
+        CMTIME_IS_NUMERIC(duration) ? static_cast<int64_t>(CMTimeGetSeconds(duration) * 1000) : 0);
+  };
+  // The time is shown in whole seconds; subtitles read the player's own time.
+  m_timeObserver = [_player addPeriodicTimeObserverForInterval:CMTimeMake(1, 4)
+                                                         queue:dispatch_get_main_queue()
+                                                    usingBlock:reportTime];
 }
 
 - (void)stop
@@ -402,8 +403,10 @@ std::string ToAss(NSArray<NSAttributedString*>* strings)
   }
   if (m_observing)
   {
-    [_item removeObserver:self forKeyPath:@"status"];
-    [_player removeObserver:self forKeyPath:@"outputObscuredDueToInsufficientExternalProtection"];
+    [_item removeObserver:self forKeyPath:NSStringFromSelector(@selector(status))];
+    [_player removeObserver:self
+                 forKeyPath:NSStringFromSelector(
+                                @selector(outputObscuredDueToInsufficientExternalProtection))];
     m_observing = false;
   }
   [NSNotificationCenter.defaultCenter removeObserver:self];
