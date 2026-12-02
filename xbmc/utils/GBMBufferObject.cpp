@@ -80,6 +80,30 @@ uint8_t* CGBMBufferObject::GetMemory()
   return nullptr;
 }
 
+bool CGBMBufferObject::IsSinglePlane() const
+{
+#ifdef HAS_GBM_MODIFIERS
+  return gbm_bo_get_plane_count(m_bo) == 1;
+#else
+  // The legacy GBM allocation API exposes one packed RGB plane.
+  return true;
+#endif
+}
+
+uint32_t CGBMBufferObject::GetExportPitch() const
+{
+  return gbm_bo_get_stride(m_bo);
+}
+
+uint32_t CGBMBufferObject::GetOffset() const
+{
+#ifdef HAS_GBM_MODIFIERS
+  return gbm_bo_get_offset(m_bo, 0);
+#else
+  return 0;
+#endif
+}
+
 void CGBMBufferObject::ReleaseMemory()
 {
   if (m_bo && m_map)

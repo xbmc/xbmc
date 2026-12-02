@@ -19,6 +19,9 @@
 #include "utils/EGLFence.h"
 #include "utils/EGLImage.h"
 #include "utils/EGLUtils.h"
+#if defined(HAVE_GBM) && defined(HAS_GBM_BO_MAP)
+#include "utils/GBMBufferObject.h"
+#endif
 #if defined(HAVE_LINUX_MEMFD) && defined(HAVE_LINUX_UDMABUF)
 #include "utils/UDMABufferObject.h"
 #endif
@@ -27,6 +30,7 @@
 #include "windowing/linux/WinSystemEGL.h"
 
 #include <cstring>
+#include <limits>
 
 #include <sys/mman.h>
 
@@ -81,10 +85,6 @@ bool CRenderBufferDMA::Allocate(AVPixelFormat format, unsigned int width, unsign
     auto bo = CBufferObjectFactory::CreateBufferObjectByName("CGBMBufferObject");
     if (bo != nullptr && bo->CreateBufferObject(m_fourcc, m_width, m_height))
     {
-      // Mapping it gives it the stride the import needs. A buffer the GPU
-      // can't import would never show a picture.
-      bo->GetMemory();
-      bo->ReleaseMemory();
       const bool imported = CreateImage(*bo);
       m_egl->DestroyImage();
       if (imported)
@@ -272,12 +272,25 @@ bool CRenderBufferDMA::UploadTexture()
 
 bool CRenderBufferDMA::CreateImage(IBufferObject& bo)
 {
-  std::array<CEGLImage::EglPlane, CEGLImage::MAX_NUM_PLANES> planes;
+  uint32_t pitch = 0;
+  uint32_t offset = 0;
+#if defined(HAVE_GBM) && defined(HAS_GBM_BO_MAP)
+  if (auto* gbm = dynamic_cast<CGBMBufferObject*>(&bo))
+  {
+    if (!gbm->IsSinglePlane())
+      return false;
+    pitch = gbm->GetExportPitch();
+    offset = gbm->GetOffset();
+  }
+  else
+#endif
+    pitch = bo.GetStride();
 
-  planes[0].fd = bo.GetFd();
-  planes[0].offset = 0;
-  planes[0].pitch = bo.GetStride();
-  planes[0].modifier = bo.GetModifier();
+  if (pitch < CRenderTranslator::TranslateWidthToBytes(m_width, m_format) ||
+      pitch > std::numeric_limits<EGLint>::max() || offset > std::numeric_limits<EGLint>::max())
+    return false;
+  std::array<CEGLImage::EglPlane, CEGLImage::MAX_NUM_PLANES> planes{};
+  planes[0] = {bo.GetFd(), static_cast<int>(offset), static_cast<int>(pitch), bo.GetModifier()};
 
   CEGLImage::EglAttrs attribs;
 
