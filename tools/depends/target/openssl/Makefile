@@ -73,7 +73,7 @@ ifeq ($(OS),android)
 endif
 	cd $(PLATFORM); cp ../16-kodi.conf ./Configurations/
 	cd $(PLATFORM); $(CONFIGURE)
-	sed -ie "s|PROGRAMS=|PROGRAMS=#|" "$(PLATFORM)/Makefile";
+	sed $(SED_FLAG) -e "s|PROGRAMS=|PROGRAMS=#|" "$(PLATFORM)/Makefile";
 	touch $@
 
 $(LIBDYLIB): .configured-$(PLATFORM)

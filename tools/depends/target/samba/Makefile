@@ -23,7 +23,7 @@ include ../../download-files.include
 # using the altered libsmbclient.h.
 ifeq ($(OS),android)
 export CFLAGS+=-D_FILE_OFFSET_BITS=64 -D_OFF_T_DEFINED_ -Doff_t=off64_t -Dlseek=lseek64
-ANDROID_OFF_T_FIX=sed -ie "s|off_t|off64_t|g" "$(PLATFORM)/source/include/libsmbclient.h"
+ANDROID_OFF_T_FIX=sed $(SED_FLAG) -e "s|off_t|off64_t|g" "$(PLATFORM)/source/include/libsmbclient.h"
 endif
 
 CONFIGURE= cp -f $(CONFIG_SUB) $(CONFIG_GUESS) .; \
