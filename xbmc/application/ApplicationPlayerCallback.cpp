@@ -38,7 +38,6 @@
 #include "storage/MediaManager.h"
 #include "utils/ItemProperties.h"
 #include "utils/SaveFileStateJob.h"
-#include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
@@ -224,7 +223,7 @@ bool UpdateDiscStackBookmark(CBookmark& bookmark,
         // Not played main title of this part yet
         bookmark.timeInSeconds = bookmark.partNumber;
         bookmark.totalTimeInSeconds = stackHelper->GetTotalPartNumbers();
-        bookmark.playerState = StringUtils::Format("<nextpart>{}</nextpart>", bookmark.partNumber);
+        bookmark.playerState = VIDEO::UTILS::MakeNextPartPlayerState(bookmark.partNumber, "");
       }
       else
       {
@@ -253,7 +252,7 @@ bool UpdateDiscStackBookmark(CBookmark& bookmark,
         bookmark.partNumber += 1;
         bookmark.timeInSeconds = bookmark.partNumber;
         bookmark.totalTimeInSeconds = stackHelper->GetTotalPartNumbers();
-        bookmark.playerState = StringUtils::Format("<nextpart>{}</nextpart>", bookmark.partNumber);
+        bookmark.playerState = VIDEO::UTILS::MakeNextPartPlayerState(bookmark.partNumber, "");
       }
     }
   }
