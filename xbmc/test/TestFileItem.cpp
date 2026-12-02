@@ -1193,7 +1193,7 @@ struct EpisodeLabelTestCase
 {
   const char* testName; //!< GTest parameter name (must be [a-zA-Z0-9_]+)
   const char* episodes; //!< value for "episodes" property
-  int episodesSpecials; //!< > 0 → set "episodes_specials"; 0 = omit property
+  int episodesSpecials; //!< > 0 -> set "episodes_specials"; 0 = omit property
   const char* expectedLabel; //!< expected label after stripping isolates
 };
 
