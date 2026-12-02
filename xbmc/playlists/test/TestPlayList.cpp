@@ -141,7 +141,10 @@ TEST_F(TestPlayList, TheEntriesAreTakenInListOrderAndStayAsTaken)
 
   ASSERT_EQ(4u, entries.size());
   for (size_t i = 0; i < entries.size(); ++i)
+  {
     EXPECT_EQ(m_ids[i], entries[i].id);
+    EXPECT_EQ(3 - static_cast<int>(i), entries[i].playOrderPosition);
+  }
 }
 
 TEST_F(TestPlayList, ItsItemsAreAppendedInListOrder)

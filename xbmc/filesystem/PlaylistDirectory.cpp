@@ -16,7 +16,8 @@
 #include "playlists/PlayList.h"
 #include "utils/ItemProperties.h"
 
-#include <map>
+#include <algorithm>
+#include <numeric>
 #include <vector>
 
 using namespace KODI;
@@ -52,26 +53,24 @@ bool CPlaylistDirectory::GetDirectory(const CURL& url, CFileItemList& items)
   if (!type)
     return false;
 
-  const PLAYLIST::CPlayList& playList = CServiceBroker::GetPlayLists()->GetPlayList(*type);
-  const std::vector<PLAYLIST::PlayListEntry> entries = playList.GetEntries();
-  std::map<PLAYLIST::EntryId, int> positions;
-  for (int i = 0; i < static_cast<int>(entries.size()); ++i)
-    positions.emplace(entries[i].id, i);
+  const std::vector<PLAYLIST::PlayListEntry> entries =
+      CServiceBroker::GetPlayLists()->GetPlayList(*type).GetEntries();
+  std::vector<int> positions(entries.size());
+  std::iota(positions.begin(), positions.end(), 0);
+  std::ranges::sort(positions, {},
+                    [&entries](int position) { return entries[position].playOrderPosition; });
   items.Reserve(static_cast<int>(entries.size()));
 
   // Rows are listed in play order and carry the entry's position in the list, which is what acts
   // on it. Each row is a copy: what a window loads or formats onto its rows stays off the
   // playlist, and an item on the playlist twice lists twice.
-  int displayOrder = 0;
-  for (const PLAYLIST::EntryId id : playList.GetPlayOrder())
+  for (const int position : positions)
   {
-    const auto position = positions.find(id);
-    if (position == positions.end())
-      continue;
-    auto row = std::make_shared<CFileItem>(*entries[position->second].item);
-    row->SetProperty(ITEM::PROPERTY::PLAYLIST_ENTRY, id);
-    row->SetProperty(ITEM::PROPERTY::PLAYLIST_POSITION, position->second);
-    row->SetProperty(ITEM::PROPERTY::PLAYLIST_DISPLAY_ORDER, displayOrder++);
+    const PLAYLIST::PlayListEntry& entry = entries[position];
+    auto row = std::make_shared<CFileItem>(*entry.item);
+    row->SetProperty(ITEM::PROPERTY::PLAYLIST_ENTRY, entry.id);
+    row->SetProperty(ITEM::PROPERTY::PLAYLIST_POSITION, position);
+    row->SetProperty(ITEM::PROPERTY::PLAYLIST_DISPLAY_ORDER, entry.playOrderPosition);
     row->SetProperty("playlisttype", static_cast<int>(*type));
     items.Add(std::move(row));
   }

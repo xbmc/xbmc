@@ -10,6 +10,7 @@
 #include "ThumbLoader.h"
 #include "interfaces/json-rpc/FileItemHandler.h"
 #include "media/MediaType.h"
+#include "utils/ItemProperties.h"
 #include "utils/Variant.h"
 #include "video/VideoInfoTag.h"
 
@@ -76,4 +77,19 @@ TEST(TestFileItemHandler, FieldsComeFromTheListGivenRatherThanFromTheParameters)
 
   EXPECT_EQ("file", object["filetype"].asString());
   EXPECT_EQ(DEFAULT_VERSION, object["file"].asString());
+}
+
+TEST(TestFileItemHandler, APlaylistEntryCarriesItsPlaceInTheListAndInPlayOrder)
+{
+  auto item{std::make_shared<CFileItem>("/media/a.mkv", false)};
+  const CVariant fields{CVariant::VariantTypeArray};
+
+  EXPECT_FALSE(CTestFileItemHandler::HandleWithProperties(item, fields).isMember("displayorder"));
+
+  item->SetProperty(KODI::ITEM::PROPERTY::PLAYLIST_POSITION, 1);
+  item->SetProperty(KODI::ITEM::PROPERTY::PLAYLIST_DISPLAY_ORDER, 3);
+  const CVariant object{CTestFileItemHandler::HandleWithProperties(item, fields)};
+
+  EXPECT_EQ(1, object["position"].asInteger());
+  EXPECT_EQ(3, object["displayorder"].asInteger());
 }

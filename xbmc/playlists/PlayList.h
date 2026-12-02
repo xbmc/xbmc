@@ -39,6 +39,8 @@ struct PlayListEntry
   //! What the item holds, or none if the item does not say.
   std::optional<MEDIA::Streams> streams;
   bool playable{true};
+  //! Its place in play order, from 0. Set only on the entries GetEntries() returns.
+  int playOrderPosition{-1};
 };
 
 /*!
@@ -157,7 +159,8 @@ public:
   std::optional<MEDIA::Streams> GetStreams(EntryId entry) const;
 
   /*!
-   * \return The entries in list order, taken at once, so another thread's edit cannot land midway.
+   * \return The entries in list order, each with its place in play order, taken at once, so
+   * another thread's edit cannot land midway.
    */
   std::vector<PlayListEntry> GetEntries() const;
 

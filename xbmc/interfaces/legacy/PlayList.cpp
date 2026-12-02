@@ -16,6 +16,7 @@
 #include "playlists/PlayListFactory.h"
 #include "playlists/PlayListFile.h"
 #include "playlists/PlayListFileItemClassify.h"
+#include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
 
 using namespace KODI;
@@ -136,7 +137,8 @@ namespace XBMCAddon
 
     XBMCAddon::xbmcgui::ListItem* PlayList::operator [](long i)
     {
-      int iPlayListSize = size();
+      const std::vector<PLAYLIST::PlayListEntry> entries = pPlayList->GetEntries();
+      int iPlayListSize = static_cast<int>(entries.size());
 
       long pos = i;
       if (pos < 0) pos += iPlayListSize;
@@ -145,11 +147,11 @@ namespace XBMCAddon
         throw PlayListException("array out of bound");
 
       // a copy: the playlist owns its items, and nothing outside it changes one in place
-      const std::shared_ptr<CFileItem> item = (*pPlayList)[pos];
-      if (!item)
-        throw PlayListException("array out of bound");
+      auto item = std::make_shared<CFileItem>(*entries[pos].item);
+      item->SetProperty(ITEM::PROPERTY::PLAYLIST_POSITION, static_cast<int>(pos));
+      item->SetProperty(ITEM::PROPERTY::PLAYLIST_DISPLAY_ORDER, entries[pos].playOrderPosition);
 
-      return new XBMCAddon::xbmcgui::ListItem(std::make_shared<CFileItem>(*item));
+      return new XBMCAddon::xbmcgui::ListItem(std::move(item));
     }
   }
 }

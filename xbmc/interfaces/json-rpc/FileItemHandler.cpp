@@ -396,6 +396,12 @@ void CFileItemHandler::HandleFileItem(const char* ID,
       fields.erase(fileField);
     }
 
+    if (item->HasProperty(KODI::ITEM::PROPERTY::PLAYLIST_DISPLAY_ORDER))
+    {
+      object["position"] = item->GetProperty(KODI::ITEM::PROPERTY::PLAYLIST_POSITION);
+      object["displayorder"] = item->GetProperty(KODI::ITEM::PROPERTY::PLAYLIST_DISPLAY_ORDER);
+    }
+
     fileField = fields.find("mediapath");
     if (fileField != fields.end())
     {

@@ -224,6 +224,13 @@ namespace XBMCAddon
       /// @note A negative index means
       /// from the end rather than from the start.
       ///
+      /// The item's `playlistposition` property is its position in the list, and its
+      /// `playlistdisplayorder` property is its place in play order, which is list order unless
+      /// shuffled. Read them with `ListItem.getProperty()`.
+      ///
+      ///-----------------------------------------------------------------------
+      /// @python_v23 The item carries the `playlistposition` and `playlistdisplayorder` properties.
+      ///
       [](...);
 #else
       XBMCAddon::xbmcgui::ListItem* operator[](long i);

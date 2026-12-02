@@ -348,7 +348,10 @@ int CPlayList::Size() const
 std::vector<PlayListEntry> CPlayList::GetEntries() const
 {
   std::unique_lock lock(m_critSection);
-  return m_entries;
+  std::vector<PlayListEntry> entries = m_entries;
+  for (PlayListEntry& entry : entries)
+    entry.playOrderPosition = m_shuffle->GetOrderPosition(entry.id);
+  return entries;
 }
 
 void CPlayList::GetItems(CFileItemList& items) const

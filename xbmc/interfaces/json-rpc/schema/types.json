@@ -755,6 +755,7 @@
       "totaltime",
       "playlistid",
       "position",
+      "displayorder",
       "repeat",
       "shuffled",
       "canseek",
@@ -801,6 +802,10 @@
       },
       "position": {
         "$ref": "#/$defs/Playlist.Position"
+      },
+      "displayorder": {
+        "$ref": "#/$defs/Playlist.Position",
+        "description": "The current entry's place in play order, which is list order unless shuffled"
       },
       "repeat": {
         "$ref": "#/$defs/Player.Repeat"
@@ -4453,6 +4458,14 @@
       },
       "endtime": {
         "type": "string"
+      },
+      "position": {
+        "$ref": "#/$defs/Playlist.Position",
+        "description": "A playlist entry's place in the list, which Player.GoTo and Playlist.Remove take"
+      },
+      "displayorder": {
+        "$ref": "#/$defs/Playlist.Position",
+        "description": "A playlist entry's place in play order, which is list order unless shuffled"
       }
     }
   },

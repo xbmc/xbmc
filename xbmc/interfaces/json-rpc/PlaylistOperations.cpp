@@ -23,6 +23,7 @@
 #include "pictures/PictureInfoTag.h"
 #include "pictures/SlideShowDelegator.h"
 #include "playlists/PlayList.h"
+#include "utils/ItemProperties.h"
 #include "utils/Variant.h"
 
 using namespace JSONRPC;
@@ -80,7 +81,12 @@ JSONRPC_STATUS CPlaylistOperations::GetItems(const CVariant& parameterObject, CV
            CServiceBroker::GetPlayLists()
                ->GetPlayList(*ANNOUNCEMENT::V14::PlayListFromId(playlistId))
                .GetEntries())
-        list.Add(std::make_shared<CFileItem>(*entry.item));
+      {
+        auto item = std::make_shared<CFileItem>(*entry.item);
+        item->SetProperty(ITEM::PROPERTY::PLAYLIST_POSITION, list.Size());
+        item->SetProperty(ITEM::PROPERTY::PLAYLIST_DISPLAY_ORDER, entry.playOrderPosition);
+        list.Add(std::move(item));
+      }
       break;
 
     case PlaylistId::TYPE_PICTURE:

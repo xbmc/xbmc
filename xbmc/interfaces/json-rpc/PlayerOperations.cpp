@@ -1889,7 +1889,7 @@ JSONRPC_STATUS CPlayerOperations::GetPropertyValue(PlayerType player, const std:
   {
     result = static_cast<int>(playlistId);
   }
-  else if (property == "position")
+  else if (property == "position" || property == "displayorder")
   {
     switch (player)
     {
@@ -1900,7 +1900,8 @@ JSONRPC_STATUS CPlayerOperations::GetPropertyValue(PlayerType player, const std:
         const std::optional<PLAYLIST::Type> playing = playLists->GetPlayingType();
         if (!IsPVRChannel() && ANNOUNCEMENT::V14::IdFromPlayList(playing) == playlistId)
         {
-          result = playLists->GetPlayingPosition(*playing);
+          result = property == "position" ? playLists->GetPlayingPosition(*playing)
+                                          : playLists->GetPlayingDisplayPosition(*playing);
         }
         else
           result = -1;
