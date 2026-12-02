@@ -97,15 +97,19 @@ class TestSiteGeneration(unittest.TestCase):
                                      "absolute path in href/src")
                     self.assertNotIn(":", link.split("/")[0].split("#")[0],
                                      "unexpected scheme or drive letter")
-                    target = link.split("#", 1)[0]
-                    if not target:
-                        continue
+                    target, _, fragment = link.partition("#")
                     resolved = posixpath.normpath(
-                        posixpath.join(posixpath.dirname(relative), target))
+                        posixpath.join(posixpath.dirname(relative), target)) \
+                        if target else relative
                     self.assertFalse(resolved.startswith(".."),
                                      "link escapes the site root")
                     self.assertTrue((self.out / resolved).is_file(),
                                     f"broken link to {resolved}")
+                    if fragment:
+                        self.assertIn(
+                            f'id="{fragment}"',
+                            (self.out / resolved).read_text(encoding="utf-8"),
+                            f"no #{fragment} in {resolved}")
 
     def test_runtime_enum_pages_mention_introspect(self):
         service = kodi_schema.load_service()
@@ -148,7 +152,7 @@ class TestSiteGeneration(unittest.TestCase):
             "```\n"
             "\n"
             "---\n")
-        self.assertIn("<h1>Title</h1>", rendered)
+        self.assertIn('<h1 id="title">Title</h1>', rendered)
         self.assertIn("<code>code</code>", rendered)
         self.assertIn("<strong>bold</strong>", rendered)
         self.assertIn('<a href="x.html">a link</a>', rendered)
@@ -159,6 +163,16 @@ class TestSiteGeneration(unittest.TestCase):
         self.assertIn("&quot;k&quot;", rendered)
         # the alignment row of a table is not data
         self.assertNotIn("<td>---</td>", rendered)
+
+    def test_markdown_headings_carry_the_ids_github_gives_them(self):
+        rendered = markup.md_to_html(
+            "## Renamed names\n"
+            "## 2. Errors are more specific than `InvalidParams`\n"
+            "## Renamed names\n")
+        self.assertIn('<h2 id="renamed-names">', rendered)
+        self.assertIn(
+            '<h2 id="2-errors-are-more-specific-than-invalidparams">', rendered)
+        self.assertIn('<h2 id="renamed-names-1">', rendered)
 
     def test_markdown_emphasis_can_wrap_a_code_span(self):
         rendered = markup.md_to_html("**`Thing.Method`** does a thing\n")

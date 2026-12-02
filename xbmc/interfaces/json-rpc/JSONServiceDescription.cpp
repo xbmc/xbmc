@@ -943,7 +943,8 @@ JSONRPC_STATUS JSONSchemaTypeDefinition::Check(const CVariant& value,
     {
       CLog::Log(LOGDEBUG, "JSONRPC: Value does not lay between minimum and maximum in type {}",
                 name);
-      if (value.isDouble())
+      // a number schema's bounds were read as doubles, whatever the value
+      if (value.isDouble() || HasType(type, NumberValue))
         errorMessage = StringUtils::Format(
             "Value between {:f} (inclusive) and {:f} (inclusive) expected but {:f} received",
             minimum, maximum, numberValue);

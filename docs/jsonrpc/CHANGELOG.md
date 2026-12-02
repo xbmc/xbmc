@@ -92,7 +92,8 @@ covers every break. 13.200.0 (22.0b2) already has the library-id `NotFound`, `Pl
 - Every library item list method (`VideoLibrary.GetMovies`, `GetRecentlyAddedMovies`,
   `GetInProgressTVShows`, `AudioLibrary.GetArtists`, `GetSongs` and the rest) answers
   `{limits, items}`, as `GetItems` does, in place of a list named for the kind (`movies`,
-  `tvShows`, `episodes`, ...). The calls are unchanged. A music list that finds nothing answers
+  `tvShows`, `episodes`, ...). The calls are unchanged but for their camelCase parameter names
+  (`tvShowId`). A music list that finds nothing answers
   an empty `items`, where it answered no list. `GetGenres`, `GetTags`, `GetRoles` and
   `GetSources` list no items and are unchanged.
 - `PVR.GetBroadcasts` takes `startTime` and `endTime` before `properties`, so a call passing its

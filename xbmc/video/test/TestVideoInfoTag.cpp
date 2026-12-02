@@ -292,6 +292,35 @@ TEST(TestVideoInfoTag, WriteVideoStreamDetails)
   EXPECT_EQ("7MEL", reloaded.m_streamDetails.GetVideoHdrDetail(1));
 }
 
+//! \brief The content rect is resolved from the best video stream and carried by that stream
+TEST(TestVideoInfoTag, TheContentRectIsOnTheStreamItWasResolvedFrom)
+{
+  auto* small = new CStreamDetailVideo();
+  small->m_iWidth = 720;
+  small->m_iHeight = 576;
+  small->m_fAspect = 16.0f / 9.0f;
+  small->SetSource(CStreamDetail::MEDIA);
+  auto* large = new CStreamDetailVideo();
+  large->m_iWidth = 3840;
+  large->m_iHeight = 2160;
+  large->m_fAspect = 16.0f / 9.0f;
+  large->SetSource(CStreamDetail::MEDIA);
+
+  CVideoInfoTag details;
+  details.m_streamDetails.AddStream(small);
+  details.m_streamDetails.AddStream(large);
+  details.m_streamDetails.DetermineBestStreams();
+  ASSERT_EQ(3840, details.m_streamDetails.GetVideoWidth());
+  details.m_contentGeometry.Set(KODI::VIDEO::GEOMETRY::TEST::ScopeRecord());
+
+  CVariant value;
+  details.Serialize(value);
+  const CVariant& video{value["streamDetails"]["video"]};
+  ASSERT_EQ(2u, video.size());
+  EXPECT_FALSE(video[0].isMember("contentRect"));
+  EXPECT_TRUE(video[1].isMember("contentRect"));
+}
+
 TEST(TestVideoInfoTag, WriteStreamLanguagesAsTheirWholeTag)
 {
   auto* video = new CStreamDetailVideo();

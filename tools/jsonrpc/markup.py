@@ -59,6 +59,13 @@ def md_inline(text):
     return rendered
 
 
+def heading_id(text):
+    """The id GitHub gives a heading, so a fragment written for the
+    repository's rendering of a document also works on the site.
+    """
+    return re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
+
+
 def md_to_html(source, link_rewrite=None):
     """Render the markdown subset the JSON-RPC documents use.
 
@@ -71,6 +78,7 @@ def md_to_html(source, link_rewrite=None):
             source = source.replace(f"]({before})", f"]({after})")
 
     parts = []
+    ids = {}
     lines = source.splitlines()
     index = 0
     while index < len(lines):
@@ -96,7 +104,14 @@ def md_to_html(source, link_rewrite=None):
 
         if line.startswith("#"):
             level = len(line) - len(line.lstrip("#"))
-            parts.append(f"<h{level}>{md_inline(line[level:].strip())}"
+            text = line[level:].strip()
+            anchor = heading_id(text)
+            # a repeated heading is numbered, as GitHub numbers it
+            seen = ids.get(anchor, 0)
+            ids[anchor] = seen + 1
+            if seen:
+                anchor = f"{anchor}-{seen}"
+            parts.append(f'<h{level} id="{esc(anchor)}">{md_inline(text)}'
                          f"</h{level}>")
             index += 1
             continue

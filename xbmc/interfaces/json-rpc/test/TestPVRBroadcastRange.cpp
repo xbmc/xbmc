@@ -81,6 +81,16 @@ TEST(TestPVRBroadcastRange, AnInvertedRangeIsRejected)
             InvalidParams);
 }
 
+//! \brief A range has length: one instant holds no broadcast to overlap
+TEST(TestPVRBroadcastRange, AnEmptyRangeIsRejected)
+{
+  CDateTime start;
+  CDateTime end;
+  EXPECT_EQ(CTestPVROperations::Parse(Request("2026-08-19 10:00:00", "2026-08-19 10:00:00"), false,
+                                      start, end),
+            InvalidParams);
+}
+
 TEST(TestPVRBroadcastRange, ARangeIsReadInTheBroadcastTimeFormat)
 {
   CDateTime start;

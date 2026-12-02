@@ -1807,8 +1807,21 @@ void CVideoInfoTag::SerializeContentGeometry(CVariant& streamdetails) const
   if (!HasContentGeometry() || !streamdetails["video"].isArray() || streamdetails["video"].empty())
     return;
 
+  // ResolveContentGeometry() reads the best stream, which need not be the first listed
+  const CStreamDetail* const best{m_streamDetails.GetNthStream(CStreamDetail::VIDEO, 0)};
+  unsigned int index{0};
+  while (index < streamdetails["video"].size() &&
+         m_streamDetails.GetNthStream(CStreamDetail::VIDEO, static_cast<int>(index) + 1) != best)
+  {
+    ++index;
+  }
+  if (index == streamdetails["video"].size())
+  {
+    return;
+  }
+
   KODI::VIDEO::GEOMETRY::SerializeEffectiveGeometry(ResolveContentGeometry(),
-                                                    streamdetails["video"][0]["contentRect"]);
+                                                    streamdetails["video"][index]["contentRect"]);
 }
 
 bool CVideoInfoTag::IsEmpty() const

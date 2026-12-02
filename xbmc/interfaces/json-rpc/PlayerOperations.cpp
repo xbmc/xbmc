@@ -587,7 +587,7 @@ JSONRPC_STATUS CPlayerOperations::SetAudioDelay(const CVariant& parameterObject,
         const CVariant& offset = parameterObject["offset"];
         const float current = appPlayer->GetVideoSettings().m_AudioDelay;
         float delay;
-        if (offset.isDouble())
+        if (offset.isDouble() || offset.isInteger())
         {
           delay = std::clamp(MathUtils::RoundF(static_cast<float>(offset.asDouble()), step), -range,
                              range);
@@ -659,7 +659,7 @@ JSONRPC_STATUS CPlayerOperations::SetTempo(const CVariant& parameterObject, CVar
         if (appPlayer->IsPausedPlayback())
           return Fail(result, FailedToExecute, Reason::Paused);
 
-        if (parameterObject["tempo"].isDouble())
+        if (parameterObject["tempo"].isDouble() || parameterObject["tempo"].isInteger())
           appPlayer->SetTempo(parameterObject["tempo"].asFloat());
         else if (parameterObject["tempo"].isString())
         {
@@ -994,19 +994,34 @@ JSONRPC_STATUS CPlayerOperations::Rotate(const CVariant& parameterObject, CVaria
 
 JSONRPC_STATUS CPlayerOperations::Open(const CVariant& parameterObject, CVariant& result)
 {
+  const auto contentGeometry = ContentGeometryComponent();
+  if (contentGeometry)
+  {
+    KODI::VIDEO::GEOMETRY::GeometryOverrides overrides;
+    if (parameterObject["options"].isMember("geometry"))
+    {
+      KODI::VIDEO::GEOMETRY::ParseGeometryOverrides(parameterObject["options"]["geometry"],
+                                                    overrides);
+    }
+    contentGeometry->SetPendingOverrides(overrides);
+  }
+
+  const JSONRPC_STATUS status = OpenItem(parameterObject, result);
+  // a refused request leaves nothing armed for whatever plays next
+  if (contentGeometry && status != OK && status != ACK)
+  {
+    contentGeometry->ClearPendingOverrides();
+  }
+  return status;
+}
+
+JSONRPC_STATUS CPlayerOperations::OpenItem(const CVariant& parameterObject, CVariant& result)
+{
   auto& pvrManager{CServiceBroker::GetPVRManager()};
   CVariant options = parameterObject["options"];
   CVariant optionShuffled = options["shuffled"];
   CVariant optionRepeat = options["repeat"];
   CVariant optionResume = options["resume"];
-
-  if (const auto contentGeometry = ContentGeometryComponent(); contentGeometry)
-  {
-    KODI::VIDEO::GEOMETRY::GeometryOverrides overrides;
-    if (options.isMember("geometry"))
-      KODI::VIDEO::GEOMETRY::ParseGeometryOverrides(options["geometry"], overrides);
-    contentGeometry->SetPendingOverrides(overrides);
-  }
 
   if (parameterObject["item"].isMember("playlist"))
   {

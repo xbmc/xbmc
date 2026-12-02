@@ -5668,7 +5668,7 @@
       },
       {
         "name": "endTime",
-        "description": "end of the time range, in the same format as PVR.Details.Broadcast.endTime; given with startTime, restricts the result to broadcasts overlapping the range",
+        "description": "end of the time range, in the same format as PVR.Details.Broadcast.endTime, later than startTime; given with startTime, restricts the result to broadcasts overlapping the range",
         "schema": {
           "type": "string"
         }
@@ -5743,7 +5743,7 @@
       {
         "name": "endTime",
         "required": true,
-        "description": "end of the time range, in the same format as PVR.Details.Broadcast.endTime",
+        "description": "end of the time range, in the same format as PVR.Details.Broadcast.endTime, later than startTime",
         "schema": {
           "type": "string"
         }
@@ -5892,7 +5892,7 @@
       {
         "name": "endTime",
         "required": true,
-        "description": "end of the time range, in the same format as PVR.Details.Broadcast.endTime",
+        "description": "end of the time range, in the same format as PVR.Details.Broadcast.endTime, later than startTime",
         "schema": {
           "type": "string"
         }

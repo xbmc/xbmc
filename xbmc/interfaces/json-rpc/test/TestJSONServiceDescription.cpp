@@ -405,7 +405,11 @@ TEST_F(TestJSONServiceDescription, ANumberBoundHoldsForAnIntegerValue)
   EXPECT_EQ(OK, Call("Test.Number", R"({"n": 0})", output));
   EXPECT_EQ(OK, Call("Test.Number", R"({"n": 0.5})", output));
   EXPECT_EQ(InvalidParams, Call("Test.Number", R"({"n": -1.0})", output));
+  const std::string asDouble{output["stack"]["message"].asString()};
   EXPECT_EQ(InvalidParams, Call("Test.Number", R"({"n": -1})", output));
+  // a number's bounds are reported as numbers, the unbounded maximum included
+  EXPECT_EQ(asDouble, output["stack"]["message"].asString());
+  EXPECT_TRUE(asDouble.ends_with("but -1.000000 received")) << asDouble;
 }
 
 TEST_F(TestJSONServiceDescription, EnumParameter)

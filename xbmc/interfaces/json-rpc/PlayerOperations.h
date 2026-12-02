@@ -122,6 +122,8 @@ protected:
                                       std::string& name);
 
 private:
+  //! Open() with the geometry it states already armed.
+  static JSONRPC_STATUS OpenItem(const CVariant& parameterObject, CVariant& result);
   //! Sends a volume step action and answers with the volume now in force.
   static JSONRPC_STATUS StepVolume(int action, CVariant& result);
   /*!

@@ -11,6 +11,7 @@
 #include "IClient.h"
 #include "ITransportLayer.h"
 #include "utils/Artwork.h"
+#include "utils/Variant.h"
 
 #include <algorithm>
 #include <array>

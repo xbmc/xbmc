@@ -370,9 +370,10 @@ ask `VideoLibrary.GetItems` for `"kind": "movie"` with `"filter": {"setId": 2}`.
 
 ## 14. Every library item list answers `items`
 
-The library item list methods keep their names and parameters, but answer as
-`VideoLibrary.GetItems` and `AudioLibrary.GetItems` do: the list is `items`,
-not a name for the kind.
+The library item list methods keep their names and take the same parameters,
+renamed as section 1 renames every name (`tvshowid` is `tvShowId`), but
+answer as `VideoLibrary.GetItems` and `AudioLibrary.GetItems` do: the list is
+`items`, not a name for the kind.
 
 ```diff
 - {"result": {"limits": {"start": 0, "end": 2, "total": 245}, "movies": [{"movieid": 1, "label": "The Matrix"}, ...]}}
@@ -392,7 +393,8 @@ libraries, `VideoLibrary.GetTags`, `AudioLibrary.GetRoles` and
 `roles` and `sources`.
 
 **What to do.** Read `result.items` in place of `result.movies`,
-`result.tvshows` and the rest.
+`result.tvshows` and the rest, and send the parameters by their camelCase
+names.
 
 ## 15. Stream languages are BCP 47 tags
 

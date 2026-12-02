@@ -726,7 +726,7 @@ JSONRPC_STATUS CPVROperations::ParseTimeRange(const CVariant& parameterObject,
     return OK;
   }
 
-  if (!start.SetFromDBDateTime(startTime) || !end.SetFromDBDateTime(endTime) || end < start)
+  if (!start.SetFromDBDateTime(startTime) || !end.SetFromDBDateTime(endTime) || end <= start)
     return InvalidParams;
 
   return OK;

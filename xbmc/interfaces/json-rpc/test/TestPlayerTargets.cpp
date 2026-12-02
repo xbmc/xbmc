@@ -8,6 +8,8 @@
 
 #include "JSONRPCTestUtils.h"
 #include "ServiceBroker.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationContentGeometry.h"
 #include "application/ApplicationPlayLists.h"
 #include "interfaces/json-rpc/PlayerOperations.h"
 #include "utils/Variant.h"
@@ -168,4 +170,35 @@ TEST(TestPlayerTargets, TheItemIsNothingPlayingWhenNothingPlays)
   EXPECT_EQ(FailedToExecute,
             CPlayerOperations::GetItem(CVariant(CVariant::VariantTypeObject), result));
   EXPECT_EQ("nothing-playing", result["reason"].asString());
+}
+
+//! \brief JSON writes 0 and 0.0 alike, so a whole-number offset is still a number
+TEST(TestPlayerTargets, AWholeNumberOffsetIsTheSameNumber)
+{
+  CVariant params(CVariant::VariantTypeObject);
+  CVariant result;
+  params["offset"] = 0.0;
+  const JSONRPC_STATUS asDouble{CPlayerOperations::SetAudioDelay(params, result)};
+  params["offset"] = 0;
+  result = CVariant();
+  EXPECT_EQ(asDouble, CPlayerOperations::SetAudioDelay(params, result));
+  EXPECT_NE(InvalidParams, asDouble);
+}
+
+//! \brief Geometry stated with a Player.Open that is refused is not left for whatever plays next
+TEST(TestPlayerTargets, ARefusedOpenLeavesNoGeometryArmed)
+{
+  const auto geometry{
+      CServiceBroker::GetAppComponents().GetComponent<CApplicationContentGeometry>()};
+  ASSERT_NE(nullptr, geometry);
+
+  CVariant params(CVariant::VariantTypeObject);
+  params["item"]["playlist"] = "no-such-playlist";
+  params["options"]["geometry"]["raster"] = 2.4;
+  CVariant result;
+  ASSERT_EQ(InvalidParams, CPlayerOperations::Open(params, result));
+
+  // opening a file is what takes up whatever is armed
+  geometry->SetFileInputs({});
+  EXPECT_FALSE(geometry->GetOverrides().Any());
 }
