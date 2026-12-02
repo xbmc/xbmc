@@ -236,13 +236,13 @@ public class XBMCJsonRPC
 
       try
       {
-        JsonObject req = request_object(String.format(SEARCH_MOVIES_JSON, /*"\"operator\": \"contains\", \"field\": \"title\", \"value\": \"" + query + "\"", limit));*/
+        JsonObject req = request_object(String.format(SEARCH_MOVIES_JSON,
         "\"or\": [" +
         "{\"operator\": \"contains\", \"field\": \"title\", \"value\": \"" + query + "\"}," +
         "{\"operator\": \"contains\", \"field\": \"originaltitle\", \"value\": \"" + query + "\"}," +
         "{\"operator\": \"contains\", \"field\": \"set\", \"value\": \"" + query + "\"}," +
         "{\"operator\": \"contains\", \"field\": \"actor\", \"value\": \"" + query + "\"}," +
-        "{\"operator\": \"contains\", \"field\": \"director\", \"value\": \"" + query + "\"}]"));
+        "{\"operator\": \"contains\", \"field\": \"director\", \"value\": \"" + query + "\"}]", REQ_ID_MOVIES));
 
         if (req == null || !req.has("result"))
           return null;
@@ -274,11 +274,11 @@ public class XBMCJsonRPC
 
       try
       {
-        JsonObject req = request_object(String.format(SEARCH_SHOWS_JSON, /*"\"operator\": \"contains\", \"field\": \"title\", \"value\": \"" + query + "\"", limit));*/
+        JsonObject req = request_object(String.format(SEARCH_SHOWS_JSON,
         "\"or\": [" +
         "{\"operator\": \"contains\", \"field\": \"title\", \"value\": \"" + query + "\"}," +
         "{\"operator\": \"contains\", \"field\": \"actor\", \"value\": \"" + query + "\"}," +
-        "{\"operator\": \"contains\", \"field\": \"director\", \"value\": \"" + query + "\"}]"));
+        "{\"operator\": \"contains\", \"field\": \"director\", \"value\": \"" + query + "\"}]", REQ_ID_SHOWS));
 
         if (req == null || !req.has("result"))
           return null;
@@ -295,7 +295,7 @@ public class XBMCJsonRPC
           String fanart = extractKeyFromArtMap(tvshow, "fanart");
 
           mc.addRow(new Object[]{
-            tvshow.get("movieid"),
+            tvshow.get("tvshowid"),
             tvshow.get("title"),
             tvshow.get("plot"),
             poster != null && !poster.isEmpty() ? poster : thumb != null && !thumb.isEmpty() ? thumb : "",
