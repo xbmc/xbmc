@@ -1193,7 +1193,7 @@ void CLinuxRendererGLES::RenderSinglePass(int index, int field)
   VerifyGLState();
 
   Shaders::GLES::BaseYUV2RGBGLSLShader* pYUVShader;
-  if (field != FIELD_FULL)
+  if (field != FIELD_FULL && m_pYUVBobShader)
   {
     pYUVShader = m_pYUVBobShader;
   }
