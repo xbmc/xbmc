@@ -17,8 +17,6 @@
 #include "utils/log.h"
 
 #include <algorithm>
-#include <iterator>
-#include <ranges>
 
 using namespace KODI::UTILS::BITSTREAM;
 
@@ -63,7 +61,7 @@ CCPictureType CH264CCBitstreamParser::ParsePacket(DemuxPacket* pPacket,
         {
           CLog::LogF(LOGDEBUG, "Corrupted slice header detected, marking packet as invalid");
           // Flush any CC data from tempBuffer to reorderBuffer before returning
-          std::ranges::move(std::views::reverse(tempBuffer), std::back_inserter(reorderBuffer));
+          MoveCaptionBlocks(tempBuffer, reorderBuffer);
           return CCPictureType::INVALID;
         }
 
@@ -76,7 +74,7 @@ CCPictureType CH264CCBitstreamParser::ParsePacket(DemuxPacket* pPacket,
         // If this is a B-frame, move CC data from temp to reorder buffer
         if (picType == CCPictureType::OTHER)
         {
-          std::ranges::move(std::views::reverse(tempBuffer), std::back_inserter(reorderBuffer));
+          MoveCaptionBlocks(tempBuffer, reorderBuffer);
         }
       }
     }
