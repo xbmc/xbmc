@@ -12,7 +12,9 @@ each one.
 SWIG 4.5.0 or newer (CMakeLists.txt enforces the floor). fix-swig-3535.cmake
 additionally pins the exact versions its output rewrite has been verified
 against, and fails the build on any other, so bumping SWIG means re-verifying
-that script.
+that script. fix-swig-1a165547f6.cmake backports swig/swig 1a165547f6, which
+makes the deallocs release the reference an instance holds on its type, pins
+the same way, and leaves output that already has the fix alone.
 
 ## Sub-interpreter safety
 
