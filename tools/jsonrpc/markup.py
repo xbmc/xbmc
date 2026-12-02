@@ -76,11 +76,19 @@ def md_to_html(source, link_rewrite=None):
     while index < len(lines):
         line = lines[index]
 
-        if line.startswith("```"):
+        if line.lstrip().startswith("```"):
+            # a fence indented under a list item; its lines carry the indent
+            indent = len(line) - len(line.lstrip())
             index += 1
             block = []
-            while index < len(lines) and not lines[index].startswith("```"):
-                block.append(lines[index])
+            while index < len(lines) \
+                    and not lines[index].lstrip().startswith("```"):
+                block_line = lines[index]
+                if block_line[:indent].strip():
+                    block_line = block_line.lstrip()
+                else:
+                    block_line = block_line[indent:]
+                block.append(block_line)
                 index += 1
             index += 1
             parts.append(f"<pre><code>{esc(chr(10).join(block))}</code></pre>")
@@ -111,6 +119,8 @@ def md_to_html(source, link_rewrite=None):
             while index < len(lines) and (lines[index].lstrip().startswith("- ")
                                           or (lines[index].startswith("  ")
                                               and lines[index].strip()
+                                              and not lines[index].lstrip()
+                                              .startswith("```")
                                               and items)):
                 current = lines[index]
                 if current.lstrip().startswith("- "):
@@ -129,8 +139,8 @@ def md_to_html(source, link_rewrite=None):
 
         paragraph = []
         while index < len(lines) and lines[index].strip() \
-                and not lines[index].startswith(("#", "|", "```")) \
-                and not lines[index].lstrip().startswith("- "):
+                and not lines[index].startswith(("#", "|")) \
+                and not lines[index].lstrip().startswith(("- ", "```")):
             paragraph.append(lines[index].strip())
             index += 1
         parts.append(f"<p>{md_inline(' '.join(paragraph))}</p>")

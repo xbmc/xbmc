@@ -8,6 +8,7 @@
 
 #include "JSONRPCTestUtils.h"
 #include "ServiceDescription.h"
+#include "utils/StringUtils.h"
 
 #include <iterator>
 #include <string>
@@ -20,6 +21,76 @@ using namespace JSONRPC;
 class TestJSONServiceDescriptionIntrospect : public JSONServiceDescriptionTestBase
 {
 };
+
+namespace
+{
+//! The member a "#/..." JSON pointer names in \p document, or nullptr when there is none
+const CVariant* Resolve(const CVariant& document, const std::string& pointer)
+{
+  if (!pointer.starts_with("#/"))
+  {
+    return nullptr;
+  }
+
+  const CVariant* node{&document};
+  for (std::string token : StringUtils::Split(pointer.substr(2), "/"))
+  {
+    StringUtils::Replace(token, "~1", "/");
+    StringUtils::Replace(token, "~0", "~");
+    if (!node->isObject() || !node->isMember(token))
+    {
+      return nullptr;
+    }
+    node = &(*node)[token];
+  }
+  return node;
+}
+
+//! Every "$ref" anywhere in \p value
+void CollectRefs(const CVariant& value, std::vector<std::string>& refs)
+{
+  if (value.isObject())
+  {
+    for (auto member = value.begin_map(); member != value.end_map(); ++member)
+    {
+      if (member->first == "$ref" && member->second.isString())
+      {
+        refs.push_back(member->second.asString());
+      }
+      else
+      {
+        CollectRefs(member->second, refs);
+      }
+    }
+  }
+  else if (value.isArray())
+  {
+    for (auto item = value.begin_array(); item != value.end_array(); ++item)
+    {
+      CollectRefs(*item, refs);
+    }
+  }
+}
+
+void ExpectEveryRefResolves(const CVariant& result)
+{
+  std::vector<std::string> refs;
+  CollectRefs(result, refs);
+  ASSERT_FALSE(refs.empty());
+  for (const std::string& ref : refs)
+  {
+    EXPECT_NE(nullptr, Resolve(result, ref)) << ref << " does not resolve inside the answer";
+  }
+}
+} // unnamed namespace
+
+TEST_F(TestJSONServiceDescriptionIntrospect, EveryReferenceResolvesInsideTheAnswer)
+{
+  AddShippedServiceDescription();
+
+  ExpectEveryRefResolves(Introspect());
+  ExpectEveryRefResolves(Introspect("VideoLibrary.GetItems"));
+}
 
 /*!
  A definition a parser gate rejects vanishes silently, so the counts of what
@@ -35,7 +106,7 @@ TEST_F(TestJSONServiceDescriptionIntrospect, EveryDefinitionSurvivesToIntrospect
 
   const CVariant result{Introspect()};
 
-  EXPECT_EQ(typeCount + RuntimeEnumNames().size(), result["types"].size());
+  EXPECT_EQ(typeCount + RuntimeEnumNames().size(), result["$defs"].size());
   EXPECT_EQ(methodCount, result["methods"].size());
   EXPECT_EQ(notificationCount, result["notifications"].size());
   EXPECT_EQ(JSONRPC_STATUS_DESCRIPTIONS.size(), result["errors"].size());

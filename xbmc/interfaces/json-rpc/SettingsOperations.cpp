@@ -681,7 +681,7 @@ void CSettingsOperations::SerializeSettingString(
   obj["default"] = setting->GetDefault();
 
   obj["allowEmpty"] = setting->AllowEmpty();
-  obj["allownewoption"] = setting->AllowNewOption();
+  obj["allowNewOption"] = setting->AllowNewOption();
 
   if (std::optional<CVariant> options = SerializeOptionsOf(setting))
     obj["options"] = std::move(*options);

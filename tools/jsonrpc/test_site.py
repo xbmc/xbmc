@@ -137,7 +137,7 @@ class TestSiteGeneration(unittest.TestCase):
                 self.assertIn(markup.esc(title), text)
                 # nothing left unrendered
                 self.assertNotIn("**", text)
-                self.assertNotIn("```", text)
+                self.assertNotIn("``", text)
 
     def test_markdown_renders_the_forms_the_documents_use(self):
         rendered = markup.md_to_html(
@@ -261,6 +261,20 @@ class TestMarkup(unittest.TestCase):
         rendered = markup.md_inline("a *b* **c** `*d*` [e](f) 2*3*4")
         self.assertEqual(rendered, 'a <em>b</em> <strong>c</strong> <code>*d*</code> '
                                    '<a href="f">e</a> 2*3*4')
+
+    def test_a_fence_indented_under_a_list_item_is_a_code_block(self):
+        rendered = markup.md_to_html(
+            "- an item:\n"
+            "\n"
+            "  ```json\n"
+            "  {\"k\": [\n"
+            "    1]}\n"
+            "  ```\n"
+            "- next item\n")
+        self.assertIn("<pre><code>{&quot;k&quot;: [\n  1]}</code></pre>",
+                      rendered)
+        self.assertIn("<li>next item</li>", rendered)
+        self.assertNotIn("``", rendered)
 
 if __name__ == "__main__":
     unittest.main()

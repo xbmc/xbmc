@@ -1982,7 +1982,7 @@ JSONRPC_STATUS CJSONServiceDescription::Print(CVariant &result, ITransportLayer 
     CVariant currentType = CVariant(CVariant::VariantTypeObject);
     typeIterator->second->Print(true, true, printDescriptions, currentType);
 
-    result["types"][typeIterator->first] = currentType;
+    result["$defs"][typeIterator->first] = currentType;
   }
 
   // Iterate through all json rpc methods
@@ -2202,6 +2202,10 @@ void CJSONServiceDescription::getReferencedTypes(const JSONSchemaTypeDefinitionP
     JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::JSONSchemaPropertiesIterator iterEnd = type->properties.end();
     for (iter = type->properties.begin(); iter != iterEnd; ++iter)
       getReferencedTypes(iter->second, referencedTypes);
+    if (type->additionalProperties != nullptr)
+    {
+      getReferencedTypes(type->additionalProperties, referencedTypes);
+    }
   }
   // If the current type is an array we need to check its items
   if (HasType(type->type, ArrayValue) && type->items != nullptr)

@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -270,6 +271,73 @@ TEST_F(TestLibraryItemsInDatabase, TheMusicListMethodsAreTheQueryWithPresetValue
                                        R"("properties": ["title", "albumId", "thumbnail"])");
 }
 
+TEST_F(TestLibraryItemsInDatabase, TheMusicListingsAnswerEveryFieldByItsSchemaName)
+{
+  ASSERT_TRUE(m_music.SetArtForItem(m_albumId, KODI::MEDIA::TYPE::ALBUM, "thumb",
+                                    "/jsonrpc-test/library/album-thumb.jpg"));
+
+  // Not kept in the music database, so no listing answers them
+  const std::set<std::string> unlisted{"lyrics", "compilationArtist"};
+
+  struct Listing
+  {
+    const char* kind;
+    const char* fields;
+    const char* idName;
+    int id;
+    std::set<std::string> alwaysAnswered;
+  };
+  const Listing listings[] = {
+      {"artist", "Audio.Fields.Artist", "artistId", m_artistId, {"artist"}},
+      {"album", "Audio.Fields.Album", "albumId", m_albumId, {}},
+      {"song", "Audio.Fields.Song", "songId", m_songId, {}},
+  };
+  for (const Listing& listing : listings)
+  {
+    SCOPED_TRACE(listing.kind);
+    std::set<std::string> fields{EnumValues(ShippedType(listing.fields)["items"])};
+    for (const std::string& name : unlisted)
+    {
+      fields.erase(name);
+    }
+
+    CVariant params{CVariant::VariantTypeObject};
+    params["kind"] = listing.kind;
+    params["properties"] = CVariant(CVariant::VariantTypeArray);
+    for (const std::string& name : fields)
+    {
+      params["properties"].push_back(name);
+    }
+
+    CVariant result;
+    ASSERT_EQ(OK, Invoke("AudioLibrary.GetItems", ToJson(params), result));
+    const CVariant* item{nullptr};
+    for (auto entry = result["items"].begin_array(); entry != result["items"].end_array(); ++entry)
+    {
+      if ((*entry)[listing.idName].asInteger() == listing.id)
+      {
+        item = &(*entry);
+      }
+    }
+    ASSERT_NE(nullptr, item) << ToJson(result);
+
+    std::set<std::string> expected{fields};
+    expected.insert(listing.alwaysAnswered.begin(), listing.alwaysAnswered.end());
+    expected.insert({"label", listing.idName});
+    EXPECT_EQ(expected, Keys(*item));
+
+    if (std::string(listing.kind) == "song")
+    {
+      EXPECT_EQ(m_albumId, (*item)["albumId"].asInteger());
+      EXPECT_FALSE((*item)["thumbnail"].asString().empty());
+    }
+    if (std::string(listing.kind) != "artist")
+    {
+      EXPECT_FALSE((*item)["art"].empty()) << ToJson(*item);
+    }
+  }
+}
+
 TEST_F(TestLibraryItemsInDatabase, TheQueryAnswersAnEmptyListAsAList)
 {
   CVariant result;
@@ -329,6 +397,24 @@ TEST_F(TestLibraryItemsInDatabase, AnItemThatDoesNotExistIsNotFound)
             Invoke("AudioLibrary.GetItemProperties",
                    R"({"item": {"kind": "song", "id": )" + std::to_string(m_songId + 1) + "}}",
                    result));
+}
+
+TEST_F(TestLibraryItemsInDatabase, ASeasonWithoutAShowIsNotFoundAsNoSuchItem)
+{
+  // a show id of 0 is no show
+  for (const char* table : {"tvshow", "tvshowlinkpath", "seasons", "episode"})
+  {
+    ASSERT_TRUE(m_videos.ExecuteQuery(
+        m_videos.PrepareSQL("UPDATE %s SET idShow = 0 WHERE idShow = %i", table, m_showId)));
+  }
+
+  CVariant result;
+  EXPECT_EQ(NotFound,
+            Invoke("VideoLibrary.GetItemProperties",
+                   R"({"item": {"kind": "season", "id": )" + std::to_string(m_seasonId) + "}}",
+                   result));
+  EXPECT_EQ("no-such-item", result["reason"].asString());
+  EXPECT_EQ(m_seasonId, result["target"]["item"]["id"].asInteger());
 }
 
 TEST_F(TestLibraryItemsInDatabase, AnItemsArtChoicesAreAskedForByItsKindAndId)

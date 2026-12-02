@@ -21,7 +21,8 @@ covers every break. 13.200.0 (22.0b2) already has the library-id `NotFound`, `Pl
 - `WriteSetting` is a real permission, required by `Settings.SetSettingValue`,
   `Settings.ResetSettingValue`, `Settings.SetSkinSettingValue` and `Settings.SetLevel`. HTTP `GET`
   does not hold it. An unknown permission name is an error.
-- `JSONRPC.Introspect` answers in JSON Schema 2020-12, not draft-03.
+- `JSONRPC.Introspect` answers in JSON Schema 2020-12, not draft-03, with its types under
+  `$defs`, not `types`.
 - PVR channel `uniqueid` is `channeluid`.
 - `Playlist.Add` and `Playlist.Insert` return `Playlist.AddResult`, not `"OK"`. Each `unresolved`
   entry's `reason` is a failure reason (`no-such-item`, `no-such-path`, `not-a-file`,

@@ -6,6 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "JSONRPCTestUtils.h"
 #include "ServiceBroker.h"
 #include "interfaces/json-rpc/JSONRPCUtils.h"
 #include "interfaces/json-rpc/SettingsOperations.h"
@@ -140,4 +141,31 @@ TEST(TestSettingsValueGate, ADisabledSettingRefusesWritesAsUnavailable)
   EXPECT_EQ(CSettingsOperations::ResetSettingValue(params, result), Unavailable);
   EXPECT_EQ("setting-disabled", result["reason"].asString());
   EXPECT_EQ(CSettingsOperations::GetSettingValue(params, result), OK);
+}
+
+TEST(TestSettingsDetails, AStringSettingSaysWhetherItTakesANewOptionByItsDeclaredName)
+{
+  CVariant params{CVariant::VariantTypeObject};
+  params["level"] = "expert";
+  // a section whose settings need no other service to describe
+  params["filter"]["section"] = "games";
+  params["filter"]["category"] = "gamesgeneral";
+  CVariant result;
+  ASSERT_EQ(CSettingsOperations::GetSettings(params, result), OK);
+
+  size_t strings{0};
+  for (auto setting = result["settings"].begin_array(); setting != result["settings"].end_array();
+       ++setting)
+  {
+    if (!setting->isMember("allowEmpty"))
+    {
+      continue;
+    }
+    ++strings;
+    EXPECT_TRUE(setting->isMember("allowNewOption")) << (*setting)["id"].asString();
+    EXPECT_FALSE(setting->isMember("allownewoption")) << (*setting)["id"].asString();
+  }
+  EXPECT_GT(strings, 0u);
+  EXPECT_TRUE(
+      ShippedType("Setting.Details.SettingString")["properties"].isMember("allowNewOption"));
 }

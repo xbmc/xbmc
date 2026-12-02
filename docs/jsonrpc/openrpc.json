@@ -20332,6 +20332,9 @@
           "allowEmpty": {
             "type": "boolean"
           },
+          "allowNewOption": {
+            "type": "boolean"
+          },
           "options": {
             "type": "array",
             "items": {
@@ -20354,7 +20357,8 @@
         "required": [
           "value",
           "default",
-          "allowEmpty"
+          "allowEmpty",
+          "allowNewOption"
         ]
       },
       "Setting.Details.SettingAction": {

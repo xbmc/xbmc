@@ -76,9 +76,26 @@ jobs:
           python-version: '3.x'
 
       - name: Build site
-        run: python tools/jsonrpc/generate_site.py --out build/apidocs
+        id: site
+        run: |
+          python tools/jsonrpc/generate_site.py --out build/apidocs
+          echo "vdir=$(cd build/apidocs && ls -d v*/ | tr -d /)" >> "$GITHUB_OUTPUT"
 
-      - name: Deploy to Pages repository
+      # Everything generated for a version is under its directory, so that directory is
+      # replaced whole: a page for a removed method, type or notification goes with it.
+      - name: Deploy the version's pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          deploy_key: ${{ secrets.API_DOCS_DEPLOY_KEY }}
+          external_repository: ${{ vars.API_DOCS_REPO }}
+          publish_branch: main
+          publish_dir: build/apidocs/${{ steps.site.outputs.vdir }}
+          destination_dir: ${{ steps.site.outputs.vdir }}
+          keep_files: false
+          full_commit_message: 'deploy: ${{ github.repository }}@${{ github.sha }}'
+
+      # The landing page and stylesheet are shared; other versions' directories are kept.
+      - name: Deploy the shared pages
         uses: peaceiris/actions-gh-pages@v4
         with:
           deploy_key: ${{ secrets.API_DOCS_DEPLOY_KEY }}

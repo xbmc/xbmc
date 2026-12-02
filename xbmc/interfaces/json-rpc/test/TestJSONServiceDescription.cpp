@@ -504,7 +504,7 @@ TEST_F(TestJSONServiceDescription, PrintEmits2020Dialect)
 
   const CVariant result{Introspect()};
 
-  const CVariant& types = result["types"];
+  const CVariant& types = result["$defs"];
   ASSERT_TRUE(types.isMember("Print.Enum"));
 
   ExpectVariantEq(ParseJson(R"(["a", "b"])"), types["Print.Enum"]["enum"]);
@@ -572,7 +572,7 @@ TEST_F(TestJSONServiceDescription, IntrospectReportsADeprecatedProperty)
   for (const bool descriptions : {true, false})
   {
     SCOPED_TRACE(descriptions ? "with descriptions" : "without descriptions");
-    const CVariant types{Introspect("", descriptions)["types"]};
+    const CVariant types{Introspect("", descriptions)["$defs"]};
     const CVariant& properties{types["Dep.Thing"]["properties"]};
 
     ExpectVariantEq(CVariant(true), properties["old"]["deprecated"]);
@@ -612,7 +612,7 @@ TEST_F(TestJSONServiceDescription, FilteredNotificationIncludesItsReferencedType
                                                "Note.OnThing", "notification"));
 
   EXPECT_TRUE(result["notifications"].isMember("Note.OnThing"));
-  EXPECT_TRUE(result["types"].isMember("Note.Outer"));
-  EXPECT_TRUE(result["types"].isMember("Note.Inner"));
-  EXPECT_FALSE(result["types"].isMember("Note.Unused"));
+  EXPECT_TRUE(result["$defs"].isMember("Note.Outer"));
+  EXPECT_TRUE(result["$defs"].isMember("Note.Inner"));
+  EXPECT_FALSE(result["$defs"].isMember("Note.Unused"));
 }

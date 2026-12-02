@@ -636,6 +636,7 @@ The description was JSON Schema draft-03. It is now 2020-12:
 
 | draft-03 | 2020-12 |
 |---|---|
+| types under `"types"` | types under `"$defs"` |
 | `"extends": "Name"` | `"allOf": [{"$ref": "#/$defs/Name"}]` |
 | `"$ref": "Name"` | `"$ref": "#/$defs/Name"` |
 | `"enums": [...]` | `"enum": [...]` |
@@ -741,6 +742,7 @@ letters capitalised.
 | `albumsmodified` | `albumsModified` |
 | `albumstatus` | `albumStatus` |
 | `allowempty` | `allowEmpty` |
+| `allownewoption` | `allowNewOption` |
 | `allradio` | `allRadio` |
 | `allroles` | `allRoles` |
 | `alltv` | `allTv` |

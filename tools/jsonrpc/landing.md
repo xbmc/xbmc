@@ -32,12 +32,12 @@ Introspect answers with the whole description by default, which is large. Narrow
       "type": "type",
       "id": "GUI.Window"
     },
-    "getdescriptions": false
+    "getDescriptions": false
   }
 }
 ```
 
-`filter.type` accepts `method`, `namespace`, `type`, `notification` and `error`. `getdescriptions` and `getmetadata` strip the documentation out of the answer; a method's `deprecated` note is reported either way.
+`filter.type` accepts `method`, `namespace`, `type`, `notification` and `error`. `getDescriptions` and `getMetadata` strip the documentation out of the answer; a method's `deprecated` note is reported either way.
 
 ## About this documentation
 

@@ -448,7 +448,7 @@ JSONRPC_STATUS CVideoLibrary::ReadItem(
   item->SetFromVideoInfoTag(infos);
 
   if (kind == VideoKind::Season && infos.m_iIdShow <= 0)
-    return NotFound;
+    return Fail(result, NotFound, Reason::NoSuchItem, KINDS.ItemTarget(kind, id));
 
   if (kind == VideoKind::Episode)
   {
