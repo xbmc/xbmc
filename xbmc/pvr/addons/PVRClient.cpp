@@ -560,7 +560,11 @@ ADDON_STATUS CPVRClient::Create()
 void CPVRClient::Destroy()
 {
   if (!m_bReadyToUse)
+  {
+    // An instance that did not get ready to use may have announced changes, too.
+    CServiceBroker::GetPVRManager().EpgContainer().DiscardQueuedChanges(GetID());
     return;
+  }
 
   m_bReadyToUse = false;
 
@@ -570,6 +574,9 @@ void CPVRClient::Destroy()
   m_allAddonCallsFinished.Wait();
 
   DestroyInstance();
+
+  // Changes announced by this instance, but not yet processed, can't be delivered anymore.
+  CServiceBroker::GetPVRManager().EpgContainer().DiscardQueuedChanges(GetID());
 
   CLog::LogFC(LOGDEBUG, LOGPVR, "Destroyed PVR add-on instance {}", GetID());
 

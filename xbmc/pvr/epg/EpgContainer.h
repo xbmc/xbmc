@@ -85,9 +85,16 @@ public:
   void OnWake() override;
 
   /*!
-   * @brief unload all EPG data.
+   * @brief unload all EPG data. Changes announced by clients, but not yet processed, are kept.
+   * They belong to the client instance that announced them, see DiscardQueuedChanges().
    */
   void Unload();
+
+  /*!
+   * @brief Discard changes announced by the given client, but not yet processed.
+   * @param clientId The id of the client.
+   */
+  void DiscardQueuedChanges(int clientId);
 
   /*!
    * @brief Queue the deletion of the given EPG tables from this container.
