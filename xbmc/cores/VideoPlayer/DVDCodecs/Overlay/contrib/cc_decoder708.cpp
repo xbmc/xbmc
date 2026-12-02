@@ -668,6 +668,10 @@ void handle_708_DFx_DefineWindow (cc708_service_decoder *decoder, int window, un
   if (decoder->windows[window].is_defined &&
       memcmp (decoder->windows[window].commands, data+1, 6)==0)
   {
+    // The window stays as it is, but the command still makes it the current window and sets
+    // whether it's visible, which ToggleWindows, HideWindows or DisplayWindows may have changed
+    decoder->windows[window].visible = (data[1] >> 5) & 0x1;
+    handle_708_CWx_SetCurrentWindow(decoder, window);
     return;
   }
   decoder->windows[window].number=window;

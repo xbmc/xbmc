@@ -149,3 +149,27 @@ TEST(TestCCDecoder708, ACarriageReturnOnTheLastRowScrolls)
                        CarriageReturn, Text("TWO"), CarriageReturn, Text("THREE")}));
   EXPECT_EQ(service.m_screens, (std::vector<std::string>{"TWO\r\n", "TWO\r\nTHREE\r\n"}));
 }
+
+TEST(TestCCDecoder708, ARepeatedDefinitionMakesItsWindowCurrent)
+{
+  // Deleting the current window leaves none. Defining window 0 again as it was makes it current,
+  // as any DefineWindow does, so the text after it goes into window 0.
+  CService1 service;
+  service.Send(DefineWindow(DF0, true, anchorpoint_bottom_center, BOTTOM, 1));
+  service.Send(DefineWindow(DF1, false, anchorpoint_top_left, 0, 1));
+  service.Send(Command(DLW, {0x02}));
+  service.Send(
+      Concat({DefineWindow(DF0, true, anchorpoint_bottom_center, BOTTOM, 1), Text("HELLO")}));
+  EXPECT_EQ(service.m_screens, std::vector<std::string>{"HELLO\r\n"});
+}
+
+TEST(TestCCDecoder708, ARepeatedDefinitionSetsWhetherItsWindowIsVisible)
+{
+  // ToggleWindows hides window 0; defining it again as it was, visible, shows it again
+  CService1 service;
+  service.Send(
+      Concat({DefineWindow(DF0, true, anchorpoint_bottom_center, BOTTOM, 1), Text("HELLO")}));
+  service.Send(Command(TGW, {0x01}));
+  service.Send(DefineWindow(DF0, true, anchorpoint_bottom_center, BOTTOM, 1));
+  EXPECT_EQ(service.m_screens, (std::vector<std::string>{"HELLO\r\n", "", "HELLO\r\n"}));
+}
