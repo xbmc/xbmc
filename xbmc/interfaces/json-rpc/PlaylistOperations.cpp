@@ -403,7 +403,8 @@ JSONRPC_STATUS CPlaylistOperations::Clear(const CVariant& parameterObject, CVari
   }
   else if (playList)
   {
-    //! @todo Stop should be a delegator method to avoid GUI coupling! Same goes for other player controls.
+    //! @todo Stop should be a delegator method to avoid GUI coupling! Same goes for other player
+    //! controls.
     CServiceBroker::GetAppMessenger()->PostMsg(
         TMSG_GUI_ACTION, WINDOW_SLIDESHOW, -1,
         TransferToMessenger(std::make_unique<CAction>(ACTION_STOP)));

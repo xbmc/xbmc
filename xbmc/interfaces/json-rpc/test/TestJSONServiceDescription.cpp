@@ -539,7 +539,8 @@ TEST_F(TestJSONServiceDescription, PrintEmits2020Dialect)
         { "type": "integer" }
       ] }})"));
   ASSERT_TRUE(AddTestMethod("Print.Method", R"([ { "name": "target", "required": true,
-                    "description": "what to print", "schema": { "$ref": "#/$defs/Print.Enum" } } ])"));
+                    "description": "what to print",
+                    "schema": { "$ref": "#/$defs/Print.Enum" } } ])"));
   CJSONServiceDescription::ResolveReferences();
 
   const CVariant result{Introspect()};

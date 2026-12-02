@@ -75,7 +75,8 @@ TEST(TestPlaylistOperations, EditsThePicturePlayListCannotTakeAreNotApplicable)
   ExpectNotApplicableToPictures(result);
 }
 
-//! \brief A call that adds nothing fails for the reason its first missing item gives, as its entry does
+//! \brief A call that adds nothing fails for the reason its first missing item gives, as its entry
+//! does
 TEST(TestPlaylistOperations, NothingAddedFailsForTheFirstMissingItemsReason)
 {
   const std::string first{Missing("a.mkv")};

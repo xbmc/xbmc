@@ -50,8 +50,8 @@ bool Start(PLAYLIST::Type playList);
 bool Start(const std::string& rulesPath);
 
 /*!
- * \brief Play party mode as named: a playlist ("video", or "audio" or "music", in any case), a smart
- * playlist file's path, or nothing for the Audio playlist.
+ * \brief Play party mode as named: a playlist ("video", or "audio" or "music", in any case), a
+ * smart playlist file's path, or nothing for the Audio playlist.
  */
 bool StartNamed(const std::string& name);
 
