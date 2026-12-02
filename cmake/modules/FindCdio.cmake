@@ -17,7 +17,7 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
       set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_SHARED_LIB TRUE)
 
       # libcdio has no upstream cmake build system
-      generate_patchcommand("${CMAKE_SOURCE_DIR}/tools/depends/target/libcdio-gplv3/02-win-cmake.patch")
+      generate_patchcommand("${CMAKE_SOURCE_DIR}/tools/depends/target/libcdio/02-win-cmake.patch")
 
       set(CMAKE_ARGS -DBUILD_SHARED_LIBS=ON)
 
@@ -25,7 +25,6 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
     endmacro()
 
     set(${CMAKE_FIND_PACKAGE_NAME}_MODULE_LC libcdio)
-    set(libcdio_MODULE_LOCATION libcdio-gplv3)
 
     SETUP_BUILD_VARS()
 

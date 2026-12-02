@@ -1,5 +1,5 @@
-include ../../Makefile.include SAMBA-GPLV3-VERSION ../../download-files.include
-DEPS= ../../Makefile.include Makefile SAMBA-GPLV3-VERSION ../../download-files.include \
+include ../../Makefile.include SAMBA-VERSION ../../download-files.include
+DEPS= ../../Makefile.include Makefile SAMBA-VERSION ../../download-files.include \
                               01-fix-dependencies.patch 02-cross_compile.patch \
                               03-builtin-heimdal.patch 04-built-static.patch \
                               05-apple-disable-zlib-pkgconfig.patch 06-apple-fix-st_atim.patch \

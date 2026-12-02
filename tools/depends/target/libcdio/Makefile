@@ -1,5 +1,5 @@
-include ../../Makefile.include LIBCDIO-GPLV3-VERSION ../../download-files.include
-DEPS = ../../Makefile.include LIBCDIO-GPLV3-VERSION Makefile ../../download-files.include \
+include ../../Makefile.include LIBCDIO-VERSION ../../download-files.include
+DEPS = ../../Makefile.include LIBCDIO-VERSION Makefile ../../download-files.include \
                               01-osx.patch
 
 # configuration settings

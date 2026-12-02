@@ -32,7 +32,7 @@ NATIVE= \
   TexturePacker \
   zlib
 
-# only needed by samba-gplv3
+# only needed by samba
 ifneq ($(OS),wasm)
   NATIVE += heimdal perlmodule-parseyapp
 endif

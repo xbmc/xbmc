@@ -17,7 +17,7 @@ DEPENDS = \
   gmp \
   gnutls \
   harfbuzz \
-  libcdio-gplv3 \
+  libcdio \
   libffi \
   libgcrypt \
   libgpg-error \
@@ -33,13 +33,13 @@ DEPENDS = \
   python3 \
   pythonmodule-pil \
   pythonmodule-pycryptodome \
-  samba-gplv3 \
+  samba \
   sqlite3 \
   tinyxml \
   xz
 
 ifeq ($(OS),darwin_embedded)
-  EXCLUDED_DEPENDS = libusb libcdio-gplv3
+  EXCLUDED_DEPENDS = libusb libcdio
   ifeq ($(findstring appletv,$(TARGET_PLATFORM)),appletv)
     EXCLUDED_DEPENDS += libshairplay libplist
   endif
@@ -55,7 +55,7 @@ ifeq ($(OS),osx)
 endif
 
 ifeq ($(OS),android)
-  EXCLUDED_DEPENDS = libusb libcdio-gplv3
+  EXCLUDED_DEPENDS = libusb libcdio
   DEPENDS += dummy-libxbmc libdovi libuuid
   PYMODULE_DEPS = dummy-libxbmc
   LIBUUID = libuuid
@@ -64,7 +64,7 @@ endif
 ifeq ($(OS),wasm)
   DEPENDS += libuuid
   LIBUUID = libuuid
-  EXCLUDED_DEPENDS = libusb samba-gplv3 libcdio-gplv3
+  EXCLUDED_DEPENDS = libusb samba libcdio
 endif
 
 ZLIB=
@@ -160,7 +160,7 @@ libaacs: libgcrypt libgpg-error
 libass: fontconfig fribidi harfbuzz freetype2 $(ICONV)
 libbdplus: libaacs libgcrypt libgpg-error
 libbluray: fontconfig freetype2 $(ICONV) udfread libxml2 $(LIBAACS) $(LIBDPLUS) $(APACHEANT)
-libcdio-gplv3: $(ICONV)
+libcdio: $(ICONV)
 libdisplay-info: hwdata
 libevdev: libudev
 libgcrypt: libgpg-error
@@ -178,7 +178,7 @@ openssl: $(ZLIB)
 python3: expat gettext libxml2 sqlite3 openssl libffi bzip2 xz $(ICONV)
 pythonmodule-pil: bzip2 $(PYMODULE_DEPS) $(ZLIB) libjpeg-turbo libpng freetype2 python3
 pythonmodule-pycryptodome: $(PYMODULE_DEPS) python3
-samba-gplv3: gnutls $(ZLIB) $(ICONV)
+samba: gnutls $(ZLIB) $(ICONV)
 taglib: utf8-cpp $(ZLIB)
 wayland: expat libffi
 waylandpp: wayland $(WAYLANDPP_DEPS)
