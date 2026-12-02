@@ -12,7 +12,10 @@
 #include "URL.h"
 #include "cores/VideoPlayer/Interface/StreamInfo.h"
 #include "filesystem/DiscDirectoryHelper.h"
+#include "language/LanguageLoader.h"
 #include "language/LanguageTag.h"
+#include "resources/LocalizeStrings.h"
+#include "resources/ResourcesComponent.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/StringUtils.h"
@@ -46,6 +49,19 @@ public:
 
 class TestDiscDirectoryHelper : public AdvancedSettingsResetBase
 {
+};
+
+// For what a label says, which takes its words from the language strings
+class TestDiscDirectoryHelperLabel : public TestDiscDirectoryHelper
+{
+protected:
+  void SetUp() override
+  {
+    ASSERT_TRUE(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Load(
+        KODI::LANGUAGE::CLanguageLoader::GetLanguagePath(), "resource.language.en_gb"));
+  }
+
+  void TearDown() override { CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Clear(); }
 };
 
 // A playlist holds where each of its chapters starts, not duration
@@ -5168,7 +5184,7 @@ TEST_F(TestDiscDirectoryHelper, GetMoviePlaylists_PictureInPicturePresentationAl
 // The streams a playlist starts on are named alongside its chapters and duration, so that two
 // playlists presenting the same content can be told apart when a disc is browsed. A person reads
 // this, so the languages are named rather than coded.
-TEST_F(TestDiscDirectoryHelper, GetMoviePlaylists_LabelNamesTheDefaultStreams)
+TEST_F(TestDiscDirectoryHelperLabel, GetMoviePlaylists_LabelNamesTheDefaultStreams)
 {
   CDiscDirectoryHelper helper;
   CURL url("bluray://test/");
@@ -5187,7 +5203,8 @@ TEST_F(TestDiscDirectoryHelper, GetMoviePlaylists_LabelNamesTheDefaultStreams)
   EXPECT_TRUE(
       helper.GetMoviePlaylists(url, items, allTitles, -1, GetTitle::SINGLE, clips, playlists));
   ASSERT_EQ(items.Size(), 1);
-  EXPECT_TRUE(items[0]->GetLabel2().ends_with("Japanese | Japanese")) << items[0]->GetLabel2();
+  EXPECT_TRUE(items[0]->GetLabel2().ends_with("Languages: Japanese Audio | Japanese Subtitles"))
+      << items[0]->GetLabel2();
 }
 
 // A playlist naming no language for the streams it starts on says nothing to add to its label

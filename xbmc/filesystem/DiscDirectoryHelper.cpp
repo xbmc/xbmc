@@ -2850,8 +2850,8 @@ void EndMoviePlaylistSearch(const std::vector<PlaylistInformation>& playlists)
  *
  * The audio and presentation graphic streams the playlist flags as its defaults - audio stream
  * number 1 and presentation graphic stream number 1 of its longest play item - shown as
- * "English | Japanese". A playlist that flags no default, or whose default names no language,
- * contributes nothing.
+ * "English Audio | Japanese Subtitles". A playlist that flags no default, or whose default names
+ * no language, contributes nothing.
  *
  * The flag is read rather than the first stream taken, so that this agrees with the stream
  * VideoPlayer is told is the default even where the two would otherwise differ - a playlist
@@ -2862,17 +2862,21 @@ std::string GetDefaultStreamLanguages(const PlaylistInformation& information)
   const auto isDefault{[](const auto& stream)
                        { return (stream.flags & StreamFlags::FLAG_DEFAULT) != 0; }};
 
+  auto& localizeStrings{CServiceBroker::GetResourcesComponent().GetLocalizeStrings()};
+
   // A person reads this to tell one playlist from another, so the languages are named rather than
   // coded. The language alone, without whatever a subtag qualifies it with, keeps the list narrow
   // enough to read.
   std::vector<std::string> languages;
   if (const auto audio{std::ranges::find_if(information.audioStreams, isDefault)};
       audio != information.audioStreams.cend() && !audio->language.IsUndetermined())
-    languages.emplace_back(audio->language.ToEnglishLanguageName());
+    languages.emplace_back(StringUtils::Format(localizeStrings.Get(40867) /* {} Audio */,
+                                               audio->language.ToEnglishLanguageName()));
 
   if (const auto pg{std::ranges::find_if(information.pgStreams, isDefault)};
       pg != information.pgStreams.cend() && !pg->language.IsUndetermined())
-    languages.emplace_back(pg->language.ToEnglishLanguageName());
+    languages.emplace_back(StringUtils::Format(localizeStrings.Get(40868) /* {} Subtitles */,
+                                               pg->language.ToEnglishLanguageName()));
 
   return StringUtils::Join(languages, " | ");
 }
