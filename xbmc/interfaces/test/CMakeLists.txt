@@ -1,4 +1,5 @@
 set(SOURCES TestAnnouncementEvents.cpp
+            TestAnnouncementItemData.cpp
             TestAnnouncementManager.cpp
             TestAnnouncementV14.cpp
             TestScriptInvocationManager.cpp)
