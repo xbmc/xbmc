@@ -63,6 +63,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -2452,6 +2453,31 @@ TEST_F(TestVideoInfoScanner, ARefreshFindsASubtitleAddedSinceTheScan)
   EXPECT_EQ(1, refreshed.m_streamDetails.GetSubtitleStreamCount());
 }
 
+// A refresh lists the movie's folder afresh to look for an nfo of any name in it, though the cache
+// holds the listing the scan took without it
+TEST_F(TestVideoInfoScanner, ARefreshFindsAnNfoAddedSinceTheScan)
+{
+  UseTestScraper();
+  const std::string folder{Folder(m_root, "Afilm")};
+  const std::string film{File(folder, "Afilm.mkv")};
+  Found("Afilm");
+  Details("Afilm", "<details><title>Afilm</title></details>");
+  Scan();
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetMovieId(film)));
+  // Added as another program adds it, unseen by the directory cache
+  const std::string nfo{URIUtils::AddFileToFolder(folder, "info.nfo")};
+  {
+    std::ofstream file{FsPath(nfo)};
+    file << "<movie><title>Other</title></movie>";
+    ASSERT_TRUE(file.good());
+  }
+
+  ASSERT_TRUE(Refresh(tag));
+
+  EXPECT_EQ("Other", m_db.GetMovieTitle(m_db.GetMovieId(film)));
+}
+
 // A refresh adds a disc of a movie again, which is titled with its disc, and gives it back the
 // movie's other disc
 TEST_F(TestVideoInfoScanner, ARefreshOfADiscGivesTheMovieBackItsOtherDisc)
@@ -2864,6 +2890,24 @@ INSTANTIATE_TEST_SUITE_P(
                       ExtrasFolder{"InAnExcludedExtrasFolder", "[/\\\\]Extras[/\\\\]", ""},
                       ExtrasFolder{"InABdmvFolderOfAnExtrasFolder", "", "BDMV"}),
     [](const ::testing::TestParamInfo<ExtrasFolder>& info) { return info.param.name; });
+
+// A folder named as a disc's structure, in a folder holding no disc, is scanned as any folder is, so
+// a movie added to it is found
+TEST_F(TestVideoInfoScanner, AMovieAddedToAFolderNamedAsADiscsStructureIsFound)
+{
+  const std::string folder{Folder(m_root, "First")};
+  const std::string aacs{Folder(folder, "AACS")};
+  FolderMovie(folder, "First.mkv");
+  Settle(folder);
+  Scan();
+  ASSERT_EQ(1, CountMovies());
+
+  const std::string second{FolderMovie(aacs, "Second.mkv")};
+  Touch(aacs);
+  Scan();
+
+  EXPECT_GT(m_db.GetMovieId(second), 0);
+}
 
 #ifdef HAVE_LIBBLURAY
 TEST_F(TestVideoInfoScanner, AnExcludedExtrasFolderBesideADiscGoesToItsMovie)
@@ -3597,6 +3641,43 @@ TEST_F(TestVideoInfoScannerTvShows, AShowsCastHaveTheThumbsInItsActorsFolder)
 
   EXPECT_EQ(thumb, m_db.GetSingleValue(
                        "SELECT url FROM art WHERE media_type = 'actor' AND type = 'thumb'"));
+}
+
+// Each show's actors folder is listed once for all its episodes, and kept apart from another show's
+TEST_F(TestVideoInfoScannerTvShows, EachShowsCastAndGuestsHaveTheThumbsInItsActorsFolder)
+{
+  UseTextureCache();
+  std::map<std::string, std::string> thumbs;
+  for (const std::string name : {"A", "B"})
+  {
+    const std::string show{Folder(m_root, "Show " + name)};
+    File(show, "tvshow.nfo",
+         "<tvshow><title>Show " + name + "</title><actor><name>Star " + name +
+             "</name></actor></tvshow>");
+    const std::string actors{Folder(show, ".actors")};
+    thumbs["Star " + name] = File(actors, "Star_" + name + ".jpg");
+    thumbs["Guest " + name] = File(actors, "Guest_" + name + ".jpg");
+    const std::string season{Folder(show, "Season 1")};
+    for (int episode = 1; episode <= 2; ++episode)
+    {
+      const std::string file{"Show " + name + " S01E0" + std::to_string(episode) + ".mkv"};
+      File(season, URIUtils::ReplaceExtension(file, ".nfo"),
+           "<episodedetails><title>" + file + "</title><actor><name>Guest " + name +
+               "</name></actor></episodedetails>");
+      File(season, file);
+    }
+  }
+
+  Scan();
+
+  for (const auto& [actor, thumb] : thumbs)
+  {
+    EXPECT_EQ(thumb, m_db.GetSingleValue(m_db.PrepareSQL(
+                         "SELECT url FROM art JOIN actor ON art.media_id = actor.actor_id WHERE "
+                         "art.media_type = 'actor' AND art.type = 'thumb' AND actor.name = '%s'",
+                         actor.c_str())))
+        << actor;
+  }
 }
 
 // TV shows looked up with a scraper

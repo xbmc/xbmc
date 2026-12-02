@@ -19,6 +19,7 @@
 #include "settings/SettingsComponent.h"
 #include "utils/URIUtils.h"
 #include "video/VideoInfoScannerWalk.h"
+#include "video/VideoUtils.h"
 
 #include <cstdint>
 #include <memory>
@@ -183,6 +184,7 @@ TEST_F(TestDirectorySnapshot, EveryEntryIsInTheListing)
   EXPECT_TRUE(snapshot->Find("extras", true));
   EXPECT_FALSE(snapshot->Find("extras", false));
   EXPECT_FALSE(snapshot->Find("Other.mkv", false));
+  EXPECT_TRUE(snapshot->GetDiscPath().empty());
 }
 
 // As CInfoScanner::HasNoMedia() finds it, which a folder of the name isn't, nor another case of the
@@ -310,6 +312,67 @@ TEST_F(TestDirectorySnapshot, AHiddenEntryIsAnItemOnlyWhereHiddenFilesAreShown)
   shown->GetItems(items, ".mkv", false);
   EXPECT_EQ(1, items.Size());
 }
+
+namespace
+{
+//! A disc structure file, in a folder of the disc's, or in the folder holding the disc
+class TestDirectorySnapshotDisc
+  : public TestDirectorySnapshot,
+    public ::testing::WithParamInterface<std::pair<std::string, std::string>>
+{
+public:
+  static std::vector<std::pair<std::string, std::string>> Files()
+  {
+    return {
+        {"VIDEO_TS", "VIDEO_TS.IFO"},
+        {"", "video_ts.ifo"},
+#ifdef HAVE_LIBBLURAY
+        {"BDMV", "index.bdmv"},
+#endif
+    };
+  }
+};
+} // namespace
+
+// As the file system matches names, which may take another case for the same name
+TEST_P(TestDirectorySnapshotDisc, ADiscIsFoundAsGetOpticalMediaPathFindsIt)
+{
+  const auto& [folder, file]{GetParam()};
+  File(folder.empty() ? m_folder : Folder(m_folder, folder), file);
+
+  const auto snapshot{CDirectorySnapshot::Take(m_folder, false)};
+  ASSERT_TRUE(snapshot);
+  // Asked as the scan asks it, while the directory cache holds the listing, which matches names by
+  // case where the file system may not
+  const std::string disc{snapshot->GetDiscPath()};
+  // As Stack() finds it in a folder it hasn't listed
+  g_directoryCache.ClearDirectory(CURL{m_folder});
+  EXPECT_EQ(KODI::VIDEO::UTILS::GetOpticalMediaPath(CFileItem{m_folder, true}), disc);
+}
+
+INSTANTIATE_TEST_SUITE_P(TestDirectorySnapshot,
+                         TestDirectorySnapshotDisc,
+                         ::testing::ValuesIn(TestDirectorySnapshotDisc::Files()));
+
+#ifdef HAVE_LIBBLURAY
+
+// A disc's file is found by its own name, though a folder of the name in another case is listed
+// beside it, as a file system telling cases apart may hold both
+TEST_F(TestDirectorySnapshot, ADiscsFileIsFoundBesideAFolderOfItsNameInAnotherCase)
+{
+  const std::string index{File(m_folder, "index.bdmv")};
+  // Where the file system doesn't tell the cases apart, no folder is made, though Windows says the
+  // name is there already
+  const std::string folder{URIUtils::AddFileToFolder(m_folder, "Index.bdmv")};
+  if (!XFILE::CDirectory::Create(folder) || !XFILE::CDirectory::Exists(folder, false))
+    GTEST_SKIP() << "the file system doesn't tell the names' cases apart";
+
+  const auto snapshot{CDirectorySnapshot::Take(m_folder, false)};
+  ASSERT_TRUE(snapshot);
+  ASSERT_EQ(2U, snapshot->Entries().size());
+  EXPECT_EQ(index, snapshot->GetDiscPath());
+}
+#endif
 
 // A file listed without its stat has the time the listing reports, but not a folder, whose time
 // decides whether it is listed again
