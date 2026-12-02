@@ -33,6 +33,7 @@ public:
     float x;
     float y;
     int64_t time; //!< nanoseconds
+    bool lastOfEvent; //!< the last touch the browser reported in its event
   };
   void TouchPush(const Touch& touch);
 

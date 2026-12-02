@@ -419,6 +419,12 @@ EM_BOOL OnTouch(int eventType, const EmscriptenTouchEvent* e, void* userData)
 
   const double scale = events.GetPointerScale();
   const auto time = static_cast<int64_t>(e->timestamp * 1e6);
+  int last = -1;
+  for (int i = 0; i < e->numTouches; ++i)
+  {
+    if (e->touches[i].isChanged)
+      last = i;
+  }
   for (int i = 0; i < e->numTouches; ++i)
   {
     const EmscriptenTouchPoint& point = e->touches[i];
@@ -427,7 +433,7 @@ EM_BOOL OnTouch(int eventType, const EmscriptenTouchEvent* e, void* userData)
     // A touch dragged off the canvas keeps reporting, past its edges too.
     const auto x = static_cast<float>(std::max(0.0, point.targetX * scale));
     const auto y = static_cast<float>(std::max(0.0, point.targetY * scale));
-    events.TouchPush({event, point.identifier, x, y, time});
+    events.TouchPush({event, point.identifier, x, y, time, i == last});
   }
   return EM_TRUE;
 }
@@ -551,8 +557,29 @@ void CWinEventsWasm::DispatchQueuedTouches()
   }
 
   CGenericTouchInputHandler& handler = CGenericTouchInputHandler::GetInstance();
+  // A move of several touches is one browser event. Like on Android, all of them are updated
+  // before it is handled, or the gesture detectors see some moved and some not.
+  const Touch* moved = nullptr;
+  int32_t movedPointer = -1;
   for (const Touch& touch : touches)
   {
+    if (touch.event == TouchInputMove)
+    {
+      const auto it = m_touchPointers.find(touch.id);
+      if (it != m_touchPointers.end())
+      {
+        handler.UpdateTouchPointer(it->second, touch.x, touch.y, touch.time);
+        moved = &touch;
+        movedPointer = it->second;
+      }
+      if (touch.lastOfEvent && moved)
+      {
+        handler.HandleTouchInput(TouchInputMove, moved->x, moved->y, moved->time, movedPointer);
+        moved = nullptr;
+      }
+      continue;
+    }
+
     // Abort ends every touch, whichever pointer it is sent for.
     if (touch.event == TouchInputAbort)
     {
@@ -588,9 +615,6 @@ void CWinEventsWasm::DispatchQueuedTouches()
       }
     }
 
-    // The handler only takes a move's position from here.
-    if (touch.event == TouchInputMove)
-      handler.UpdateTouchPointer(pointer, touch.x, touch.y, touch.time);
     handler.HandleTouchInput(touch.event, touch.x, touch.y, touch.time, pointer);
   }
 }
