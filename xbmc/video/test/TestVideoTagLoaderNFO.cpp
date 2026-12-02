@@ -21,6 +21,7 @@
 #include "utils/ItemProperties.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
+#include "video/VideoInfoScannerWalk.h"
 #include "video/VideoInfoTag.h"
 #include "video/tags/VideoTagLoaderNFO.h"
 
@@ -316,6 +317,37 @@ TEST(TestVideoTagLoaderNFO, AMoviesEndTagInItsTextOrACommentEndsNothing)
   EXPECT_EQ("2024-02-02 05:38:04", version.m_dateAdded.GetAsDBDateTime());
 
   XFILE::CDirectory::RemoveRecursive(dir);
+}
+
+// A scan's own listing of a folder is where its nfo is looked for, rather than the folder being
+// listed again: an nfo only the listing still shows is found
+TEST(TestVideoTagLoaderNFO, AnNfoIsLookedForInTheScansOwnListingOfItsFolder)
+{
+  std::string folder{
+      CSpecialProtocol::TranslatePath("special://temp/TestVideoTagLoaderNFOListing/")};
+  XFILE::CDirectory::RemoveRecursive(folder);
+  ASSERT_TRUE(XFILE::CDirectory::Create(folder));
+  const std::string video{URIUtils::AddFileToFolder(folder, "Film.mkv")};
+  std::ofstream(video, std::ios::out);
+  const std::string nfo{URIUtils::AddFileToFolder(folder, "Details.nfo")};
+  std::ofstream(nfo, std::ios::out | std::ios::binary) << "<movie><title>Film</title></movie>";
+  const auto listing{KODI::VIDEO::CDirectorySnapshot::Take(folder, false)};
+  ASSERT_TRUE(listing);
+  ASSERT_TRUE(XFILE::CFile::Delete(nfo));
+
+  ADDON::AddonPtr addon;
+  ASSERT_TRUE(CServiceBroker::GetAddonMgr().GetAddon(
+      "metadata.local", addon, ADDON::AddonType::SCRAPER_MOVIES, ADDON::OnlyEnabled::CHOICE_NO));
+  const auto scraper{std::dynamic_pointer_cast<ADDON::CScraper>(addon)};
+  const CVideoTagLoaderNFO fromListing(CFileItem(video, false), scraper, true,
+                                       [&listing, &folder](const std::string& path)
+                                       { return path == folder ? listing : nullptr; });
+  const CVideoTagLoaderNFO listedAgain(CFileItem(video, false), scraper, true);
+
+  EXPECT_EQ(nfo, fromListing.GetNFOPath());
+  EXPECT_EQ("", listedAgain.GetNFOPath());
+
+  XFILE::CDirectory::RemoveRecursive(folder);
 }
 
 // An nfo isn't read without a scraper, as when the art held in a video file is looked for, whose

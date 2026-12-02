@@ -168,23 +168,25 @@ std::string FindTrailer(const CFileItem& item,
   return strTrailer;
 }
 
+std::span<const std::string_view> GetOpticalMediaFiles()
+{
+  using namespace std::string_view_literals;
+  static constexpr std::array files{
+      "VIDEO_TS.IFO"sv,    "VIDEO_TS/VIDEO_TS.IFO"sv,
+#ifdef HAVE_LIBBLURAY
+      "index.bdmv"sv,      "INDEX.BDM"sv,
+      "BDMV/index.bdmv"sv, "BDMV/INDEX.BDM"sv,
+#endif
+  };
+  return files;
+}
+
 std::string GetOpticalMediaPath(const CFileItem& item)
 {
-  using namespace std::string_literals;
-  const auto files{std::array{
-      "VIDEO_TS.IFO"s,
-      "VIDEO_TS/VIDEO_TS.IFO"s,
-#ifdef HAVE_LIBBLURAY
-      "index.bdmv"s,
-      "INDEX.BDM"s,
-      "BDMV/index.bdmv"s,
-      "BDMV/INDEX.BDM"s,
-#endif
-  }};
-
   const std::string& dynPath{item.GetDynPath()};
-  for (const auto& file : files)
+  for (const std::string_view name : GetOpticalMediaFiles())
   {
+    const std::string file{name};
     // See if already pointing to a playable bluray/dvd file
     if (URIUtils::GetFileName(dynPath) == file)
       return dynPath;

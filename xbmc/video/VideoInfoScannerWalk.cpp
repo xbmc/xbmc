@@ -19,8 +19,10 @@
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
+#include "video/VideoUtils.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <utility>
 
@@ -164,6 +166,26 @@ bool CDirectorySnapshot::HasFile(std::string_view name) const
   const DirectoryEntry* const entry{Find(name, false)};
   return entry && (entry->name == name ||
                    CFile::Exists(URIUtils::AddFileToFolder(m_path, std::string{name}), false));
+}
+
+std::string CDirectorySnapshot::GetDiscPath() const
+{
+  for (const std::string_view file : UTILS::GetOpticalMediaFiles())
+  {
+    const size_t slash{file.find('/')};
+    if (slash == std::string_view::npos)
+    {
+      if (HasFile(file))
+        return URIUtils::AddFileToFolder(m_path, std::string{file});
+    }
+    else if (Find(file.substr(0, slash), true))
+    {
+      std::string path{URIUtils::AddFileToFolder(m_path, std::string{file})};
+      if (CFile::Exists(path))
+        return path;
+    }
+  }
+  return {};
 }
 
 bool IsLaterRarVolume(const std::string& path)
