@@ -77,7 +77,7 @@ $(LIBDYLIB): .configured-$(PLATFORM)
 	touch $@
 
 clean:
-	$(MAKE) -C $(PLATFORM) clean
+	$(NINJA) -C $(PLATFORM)/build clean
 	rm -f .installed-$(PLATFORM) .configured-$(PLATFORM)
 
 distclean:

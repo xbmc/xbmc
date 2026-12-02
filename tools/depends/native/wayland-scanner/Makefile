@@ -36,7 +36,7 @@ all: .installed-$(PLATFORM)
 	touch $@
 
 clean:
-	$(MAKE) -C $(PLATFORM) clean
+	$(NATIVEPREFIX)/bin/ninja -C $(PLATFORM)/build clean
 	rm -f .installed-$(PLATFORM) .configured-$(PLATFORM)
 
 distclean::
