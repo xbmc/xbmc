@@ -9,6 +9,7 @@ DEPS = ../../Makefile.include Makefile FREETYPE2-VERSION ../../download-files.in
 CMAKE_OPTIONS=-DBUILD_SHARED_LIBS=OFF \
               -DFT_REQUIRE_BZIP2=ON \
               -DFT_REQUIRE_HARFBUZZ=ON \
+              -DFT_DYNAMIC_HARFBUZZ=OFF \
               -DFT_DISABLE_BROTLI=ON \
               -DFT_DISABLE_HVF=ON \
               -DFT_DISABLE_PNG=ON \
