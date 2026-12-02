@@ -11,6 +11,7 @@
 #include "filesystem/bluray/StreamParser.h"
 
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -145,6 +146,42 @@ TEST(TestStreamParser, StreamsComeFromThePlaylistNotTheSharedClip)
 
   EXPECT_EQ(AudioLanguagesOf(japanese), (std::vector<std::string>{"ja", "en"}));
   EXPECT_EQ(SubtitleLanguagesOf(japanese), (std::vector<std::string>{"ja", "en"}));
+}
+
+TEST(TestStreamParser, ThePresentedStreamsAreRecordedByPacketIdentifier)
+{
+  // Streams alike in language and coding (eg. a commentary and the main mix) are told apart by
+  // packet identifier - only those of the audio and subtitle streams the playlist presents, and
+  // without the clip's stream information, as when a disc is first examined
+  const std::vector<StreamInformation> audio{MakeStream(ENCODING_TYPE::AUDIO_AC3, 0x1101, "eng"),
+                                             MakeStream(ENCODING_TYPE::AUDIO_AC3, 0x1102, "eng")};
+  const std::vector<StreamInformation> subtitles{MakeStream(ENCODING_TYPE::SUB_PG, 0x1201, "fra")};
+
+  PlaylistInformation p;
+  CStreamParser::ConvertBlurayPlaylistInformation(MakePlaylist(33, 30, audio, subtitles), p, {},
+                                                  StreamDetails::DEFER);
+
+  EXPECT_EQ(p.presentedStreams, (std::set<unsigned int>{0x1101, 0x1102, 0x1201}));
+}
+
+TEST(TestStreamParser, ThePresentedStreamsOfEveryPlayItemAreRecorded)
+{
+  // The streams are described from the longest play item, but a shorter one can present others
+  BlurayPlaylistInformation b{
+      MakePlaylist(33, 30, {MakeStream(ENCODING_TYPE::AUDIO_AC3, 0x1101, "eng")}, {})};
+  PlayItemInformation intro;
+  intro.outTime = 1min;
+  intro.angleClips.emplace_back(31, "M2TS");
+  intro.audioStreams = {MakeStream(ENCODING_TYPE::AUDIO_AC3, 0x1102, "eng")};
+  intro.presentationGraphicStreams = {MakeStream(ENCODING_TYPE::SUB_PG, 0x1201, "fra")};
+  b.playItems.insert(b.playItems.begin(), std::move(intro));
+  b.clips.emplace_back(MakeClip(31));
+
+  PlaylistInformation p;
+  CStreamParser::ConvertBlurayPlaylistInformation(b, p, {}, StreamDetails::DEFER);
+
+  EXPECT_EQ(p.audioStreams.size(), 1U);
+  EXPECT_EQ(p.presentedStreams, (std::set<unsigned int>{0x1101, 0x1102, 0x1201}));
 }
 
 TEST(TestStreamParser, TheFirstStreamOfEachTypeIsFlaggedAsTheDefault)

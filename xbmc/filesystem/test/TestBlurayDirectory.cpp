@@ -249,6 +249,21 @@ TEST_F(TestBlurayDirectory, FilterPlaylists_KeepsPlaylistsDifferingByDuration)
   EXPECT_EQ(PlaylistNumbers(playlists), (std::vector<unsigned int>{800u, 801u}));
 }
 
+// Streams alike in language and coding are distinct all the same (eg. a commentary and the main
+// mix), so playlists presenting different ones are distinct titles
+TEST_F(TestBlurayDirectory, FilterPlaylists_KeepsPlaylistsDifferingByPresentedStreams)
+{
+  std::vector<PlaylistInformation> playlists{
+      MakePlaylist(800u, 2h, {1u}),
+      MakePlaylist(801u, 2h, {1u}),
+  };
+  playlists[0].presentedStreams = {0x1100};
+  playlists[1].presentedStreams = {0x1101};
+
+  EXPECT_TRUE(FilterPlaylists(playlists));
+  EXPECT_EQ(PlaylistNumbers(playlists), (std::vector<unsigned int>{800u, 801u}));
+}
+
 // A picture-in-picture copy is the one removed, even when numbered first
 TEST_F(TestBlurayDirectory, FilterPlaylists_RemovesAPictureInPictureCopyKeepingThePlainOne)
 {

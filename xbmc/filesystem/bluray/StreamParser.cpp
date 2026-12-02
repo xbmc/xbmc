@@ -374,6 +374,7 @@ void AddStream(const StreamInformation& stream,
         asi.flags = static_cast<StreamFlags>(asi.flags | StreamFlags::FLAG_DEFAULT);
 
       p.audioStreams.emplace_back(std::move(asi));
+      p.presentedStreams.insert(stream.packetIdentifier);
       break;
     }
     case SUB_PG:
@@ -386,6 +387,7 @@ void AddStream(const StreamInformation& stream,
         ssi.flags = static_cast<StreamFlags>(ssi.flags | StreamFlags::FLAG_DEFAULT);
 
       p.pgStreams.emplace_back(std::move(ssi));
+      p.presentedStreams.insert(stream.packetIdentifier);
       break;
     }
     case SUB_IG:
@@ -436,6 +438,16 @@ void CStreamParser::ConvertBlurayPlaylistInformation(const BlurayPlaylistInforma
     {
       for (const StreamInformation& stream : *streams)
         AddStream(stream, s, aspectRatios, b.playlist, defaults, p);
+    }
+
+    // A shorter play item can present a stream the longest does not
+    for (const PlayItemInformation& item : b.playItems)
+    {
+      for (const auto* streams : {&item.audioStreams, &item.presentationGraphicStreams})
+      {
+        for (const StreamInformation& stream : *streams)
+          p.presentedStreams.insert(stream.packetIdentifier);
+      }
     }
     return;
   }
