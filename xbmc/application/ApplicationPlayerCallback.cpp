@@ -334,7 +334,6 @@ void UpdateStackAndItem(const CFileItem& file,
     if (!oldStackPath.empty())
     {
       fileItem.SetProperty(ITEM::PROPERTY::NEW_STACK_PATH, true);
-      fileItem.SetProperty("old_stack_path", oldStackPath);
     }
 
     // Also update video info tag with total time of the stack (as this is read for the library display)
