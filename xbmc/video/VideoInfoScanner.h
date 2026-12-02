@@ -21,6 +21,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -341,8 +342,8 @@ class ISetInfoTagLoader;
     //! \brief Whether a folder is an extras folder, or is below one
     static bool IsInVideoExtrasFolder(const std::string& folder);
 
-    /*! \brief The folders of a listing that a scan looks into: neither hidden, nor part of a disc
-     structure (but in an extras folder, whose extras are added from every folder below it), nor
+    /*! \brief The folders of a listing that a scan looks into: neither hidden, nor part of the disc
+     it holds (but in an extras folder, whose extras are added from every folder below it), nor
      excluded.
      \param tvShow whether the listing is of a show's folder, whose walk looks into a disc structure
      down to the disc's index
@@ -478,6 +479,8 @@ class ISetInfoTagLoader;
     std::unique_ptr<CScanPathTable> m_pathTable{std::make_unique<CScanPathTable>(m_database)};
     //! Listings taken of folders the scan has yet to leave
     std::unordered_map<std::string, std::shared_ptr<const CDirectorySnapshot>> m_snapshots;
+    //! The order the listings were taken in, the oldest let go of first
+    std::deque<std::string> m_snapshotOrder;
     //! The modified time of each folder as its parent's listing gave it
     std::unordered_map<std::string, std::optional<int64_t>> m_listedTimes;
     //! The file probed last, and its own streams, which its other episodes have too
@@ -487,12 +490,22 @@ class ISetInfoTagLoader;
     std::set<std::string, std::less<>> m_listedFolders;
     mutable std::mutex m_listedFoldersLock;
 
+    //! \brief The listing the scan took of a folder, where it still holds it, else nullptr
+    std::shared_ptr<const CDirectorySnapshot> TakenSnapshot(const std::string& folder) const
+    {
+      const auto taken{m_snapshots.find(folder)};
+      return taken != m_snapshots.end() ? taken->second : nullptr;
+    }
+
     //! Whether the scan has listed \p folder itself, asked from any thread
     bool ListedFolder(const std::string& folder) const
     {
       std::unique_lock lock(m_listedFoldersLock);
       return m_listedFolders.contains(folder);
     }
+
+    //! The movies of the folder whose items are being looked up
+    CVideoDatabase::FolderMovies m_folderMovies;
     std::unordered_map<std::string, std::string> m_folderSettings;
     //! The records of the folders of each show, stored once its episodes are added
     std::unordered_map<std::string, std::vector<std::pair<std::string, FolderRecord>>>

@@ -17,10 +17,13 @@
 namespace KODI::VIDEO
 {
 
-IVideoInfoTagLoader* CVideoInfoTagLoaderFactory::CreateLoader(const CFileItem& item,
-                                                              const ADDON::ScraperPtr& info,
-                                                              bool lookInFolder,
-                                                              bool forceRefresh)
+IVideoInfoTagLoader* CVideoInfoTagLoaderFactory::CreateLoader(
+    const CFileItem& item,
+    const ADDON::ScraperPtr& info,
+    bool lookInFolder,
+    bool forceRefresh,
+    const std::function<std::shared_ptr<const CDirectorySnapshot>(const std::string& folder)>&
+        snapshot)
 {
   if (item.IsPlugin() && info && info->IsLocalInformationOnly())
   {
@@ -31,7 +34,7 @@ IVideoInfoTagLoader* CVideoInfoTagLoaderFactory::CreateLoader(const CFileItem& i
     delete plugin;
   }
 
-  CVideoTagLoaderNFO* nfo = new CVideoTagLoaderNFO(item, info, lookInFolder);
+  CVideoTagLoaderNFO* nfo = new CVideoTagLoaderNFO(item, info, lookInFolder, snapshot);
   if (nfo->HasInfo())
     return nfo;
   delete nfo;
