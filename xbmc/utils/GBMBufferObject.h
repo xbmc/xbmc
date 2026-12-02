@@ -30,6 +30,9 @@ public:
   bool CreateBufferObject(uint32_t format, uint32_t width, uint32_t height) override;
   void DestroyBufferObject() override;
   uint8_t* GetMemory() override;
+  bool IsSinglePlane() const;
+  uint32_t GetExportPitch() const;
+  uint32_t GetOffset() const;
   void ReleaseMemory() override;
   std::string GetName() const override { return "CGBMBufferObject"; }
 
