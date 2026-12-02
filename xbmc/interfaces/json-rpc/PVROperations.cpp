@@ -22,6 +22,7 @@
 #include "pvr/channels/PVRChannelGroupMember.h"
 #include "pvr/channels/PVRChannelGroups.h"
 #include "pvr/channels/PVRChannelGroupsContainer.h"
+#include "pvr/channels/PVRChannelType.h"
 #include "pvr/epg/Epg.h"
 #include "pvr/epg/EpgContainer.h"
 #include "pvr/epg/EpgInfoTag.h"
@@ -32,8 +33,12 @@
 #include "pvr/timers/PVRTimers.h"
 #include "utils/Variant.h"
 
+#include <algorithm>
+#include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace JSONRPC;
@@ -55,6 +60,26 @@ std::shared_ptr<T> Started(std::shared_ptr<T> container)
   return PvrStarted() ? std::move(container) : nullptr;
 }
 
+//! The channelGroupId that names the group of every channel of a type
+struct AllChannelsGroupId
+{
+  ChannelType type;
+  std::string_view name;
+};
+
+constexpr AllChannelsGroupId ALL_CHANNELS_GROUP_IDS[] = {
+    {ChannelType::TV, "allTv"},
+    {ChannelType::RADIO, "allRadio"},
+};
+
+std::optional<ChannelType> AllChannelsTypeFromName(std::string_view name)
+{
+  const auto it = std::ranges::find(ALL_CHANNELS_GROUP_IDS, name, &AllChannelsGroupId::name);
+  if (it == std::end(ALL_CHANNELS_GROUP_IDS))
+    return std::nullopt;
+  return it->type;
+}
+
 //! The group a channelGroupId names: an id, or "allTv" or "allRadio" for every channel of
 //! that kind.
 std::shared_ptr<const CPVRChannelGroup> ChannelGroupFrom(const CPVRChannelGroupsContainer& groups,
@@ -63,8 +88,30 @@ std::shared_ptr<const CPVRChannelGroup> ChannelGroupFrom(const CPVRChannelGroups
   if (id.isInteger())
     return groups.GetByIdFromAll(static_cast<int>(id.asInteger()));
   if (id.isString())
-    return groups.GetGroupAll(id.asString() == "allRadio");
+    return groups.GetGroupAll(AllChannelsTypeFromName(id.asString()) == ChannelType::RADIO);
   return nullptr;
+}
+
+/*!
+ \brief Looks \p id up with \p lookup in \p source, which is null before PVR has started
+ \param key The parameter the caller gave \p id in, named in a failure
+ */
+template<typename Source, typename Found, typename Lookup>
+JSONRPC_STATUS FindById(const Source& source,
+                        const std::string& key,
+                        const CVariant& id,
+                        std::shared_ptr<Found>& found,
+                        CVariant& result,
+                        const Lookup& lookup)
+{
+  if (!source)
+    return Fail(result, FailedToExecute, Reason::PvrNotStarted);
+
+  found = lookup(*source, static_cast<int>(id.asInteger()));
+  if (!found)
+    return Fail(result, NotFound, Reason::NoSuchItem, Target(key, id));
+
+  return OK;
 }
 } // namespace
 
@@ -73,16 +120,9 @@ JSONRPC_STATUS CPVROperations::FindChannel(const std::string& key,
                                            std::shared_ptr<CPVRChannel>& channel,
                                            CVariant& result)
 {
-  const std::shared_ptr<const CPVRChannelGroupsContainer> channelGroupContainer{
-      Started(CServiceBroker::GetPVRManager().ChannelGroups())};
-  if (!channelGroupContainer)
-    return Fail(result, FailedToExecute, Reason::PvrNotStarted);
-
-  channel = channelGroupContainer->GetChannelById(static_cast<int>(id.asInteger()));
-  if (!channel)
-    return Fail(result, NotFound, Reason::NoSuchItem, Target(key, id));
-
-  return OK;
+  return FindById(Started(CServiceBroker::GetPVRManager().ChannelGroups()), key, id, channel,
+                  result, [](const CPVRChannelGroupsContainer& groups, int channelId)
+                  { return groups.GetChannelById(channelId); });
 }
 
 JSONRPC_STATUS CPVROperations::FindBroadcast(const std::string& key,
@@ -90,15 +130,9 @@ JSONRPC_STATUS CPVROperations::FindBroadcast(const std::string& key,
                                              std::shared_ptr<CPVREpgInfoTag>& broadcast,
                                              CVariant& result)
 {
-  if (!PvrStarted())
-    return Fail(result, FailedToExecute, Reason::PvrNotStarted);
-
-  broadcast = CServiceBroker::GetPVRManager().EpgContainer().GetTagByDatabaseId(
-      static_cast<int>(id.asInteger()));
-  if (!broadcast)
-    return Fail(result, NotFound, Reason::NoSuchItem, Target(key, id));
-
-  return OK;
+  return FindById(PvrStarted() ? &CServiceBroker::GetPVRManager().EpgContainer() : nullptr, key, id,
+                  broadcast, result, [](CPVREpgContainer& epg, int broadcastId)
+                  { return epg.GetTagByDatabaseId(broadcastId); });
 }
 
 JSONRPC_STATUS CPVROperations::FindRecording(const std::string& key,
@@ -106,16 +140,9 @@ JSONRPC_STATUS CPVROperations::FindRecording(const std::string& key,
                                              std::shared_ptr<CPVRRecording>& recording,
                                              CVariant& result)
 {
-  const std::shared_ptr<const CPVRRecordings> recordings{
-      Started(CServiceBroker::GetPVRManager().Recordings())};
-  if (!recordings)
-    return Fail(result, FailedToExecute, Reason::PvrNotStarted);
-
-  recording = recordings->GetById(static_cast<int>(id.asInteger()));
-  if (!recording)
-    return Fail(result, NotFound, Reason::NoSuchItem, Target(key, id));
-
-  return OK;
+  return FindById(Started(CServiceBroker::GetPVRManager().Recordings()), key, id, recording, result,
+                  [](const CPVRRecordings& recordings, int recordingId)
+                  { return recordings.GetById(recordingId); });
 }
 
 JSONRPC_STATUS CPVROperations::FindTimer(const std::string& key,
@@ -123,15 +150,8 @@ JSONRPC_STATUS CPVROperations::FindTimer(const std::string& key,
                                          std::shared_ptr<CPVRTimerInfoTag>& timer,
                                          CVariant& result)
 {
-  const std::shared_ptr<const CPVRTimers> timers{Started(CServiceBroker::GetPVRManager().Timers())};
-  if (!timers)
-    return Fail(result, FailedToExecute, Reason::PvrNotStarted);
-
-  timer = timers->GetById(static_cast<int>(id.asInteger()));
-  if (!timer)
-    return Fail(result, NotFound, Reason::NoSuchItem, Target(key, id));
-
-  return OK;
+  return FindById(Started(CServiceBroker::GetPVRManager().Timers()), key, id, timer, result,
+                  [](const CPVRTimers& timers, int timerId) { return timers.GetById(timerId); });
 }
 
 JSONRPC_STATUS CPVROperations::GetProperties(const CVariant& parameterObject, CVariant& result)
@@ -146,8 +166,9 @@ JSONRPC_STATUS CPVROperations::GetChannelGroups(const CVariant& parameterObject,
   if (!channelGroupContainer)
     return Fail(result, FailedToExecute, Reason::PvrNotStarted);
 
-  const std::shared_ptr<const CPVRChannelGroups> channelGroups{
-      channelGroupContainer->Get(parameterObject["channelType"].asString() == "radio")};
+  const bool radio{ChannelTypeFromName(parameterObject["channelType"].asString()) ==
+                   ChannelType::RADIO};
+  const std::shared_ptr<const CPVRChannelGroups> channelGroups{channelGroupContainer->Get(radio)};
   if (!channelGroups)
     return FailedToExecute;
 
@@ -174,8 +195,7 @@ JSONRPC_STATUS CPVROperations::GetChannelGroupDetails(const CVariant& parameterO
       ChannelGroupFrom(*channelGroupContainer, parameterObject["channelGroupId"])};
 
   if (!channelGroup)
-    return Fail(result, NotFound, Reason::NoSuchItem,
-                Target("channelGroupId", parameterObject["channelGroupId"]));
+    return Fail(result, NotFound, Reason::NoSuchItem, Target(parameterObject, "channelGroupId"));
 
   FillChannelGroupDetails(channelGroup, parameterObject, result["channelGroupDetails"], false);
 
@@ -193,8 +213,7 @@ JSONRPC_STATUS CPVROperations::GetChannels(const CVariant& parameterObject, CVar
       ChannelGroupFrom(*channelGroupContainer, parameterObject["channelGroupId"])};
 
   if (!channelGroup)
-    return Fail(result, NotFound, Reason::NoSuchItem,
-                Target("channelGroupId", parameterObject["channelGroupId"]));
+    return Fail(result, NotFound, Reason::NoSuchItem, Target(parameterObject, "channelGroupId"));
 
   CFileItemList channels;
   const auto groupMembers = channelGroup->GetMembers(CPVRChannelGroup::Include::ONLY_VISIBLE);
@@ -219,8 +238,7 @@ JSONRPC_STATUS CPVROperations::GetChannelDetails(const CVariant& parameterObject
   const std::shared_ptr<CPVRChannelGroupMember> groupMember{
       CServiceBroker::GetPVRManager().Get<PVR::GUI::Channels>().GetChannelGroupMember(channel)};
   if (!groupMember)
-    return Fail(result, NotFound, Reason::NoSuchItem,
-                Target("channelId", parameterObject["channelId"]));
+    return Fail(result, NotFound, Reason::NoSuchItem, Target(parameterObject, "channelId"));
 
   HandleFileItem("channelId", false, "channelDetails", std::make_shared<CFileItem>(groupMember),
                  parameterObject, parameterObject["properties"], result, false);
@@ -298,8 +316,7 @@ JSONRPC_STATUS CPVROperations::GetBroadcastsByChannelGroup(const CVariant& param
   const std::shared_ptr<const CPVRChannelGroup> channelGroup{
       ChannelGroupFrom(*channelGroupContainer, parameterObject["channelGroupId"])};
   if (!channelGroup)
-    return Fail(result, NotFound, Reason::NoSuchItem,
-                Target("channelGroupId", parameterObject["channelGroupId"]));
+    return Fail(result, NotFound, Reason::NoSuchItem, Target(parameterObject, "channelGroupId"));
 
   result["channels"] = CVariant{CVariant::VariantTypeArray};
 
@@ -435,8 +452,7 @@ JSONRPC_STATUS CPVROperations::Record(const CVariant& parameterObject, CVariant&
     return InvalidParams;
 
   if (!pChannel->CanRecord())
-    return Fail(result, FailedToExecute, Reason::NotRecordable,
-                Target("channel", parameterObject["channel"]));
+    return Fail(result, FailedToExecute, Reason::NotRecordable, Target(parameterObject, "channel"));
 
   const CVariant record{parameterObject["record"]};
   const bool isRecording{pvrManager.Timers()->IsRecordingOnChannel(*pChannel)};
@@ -510,7 +526,7 @@ void CPVROperations::FillChannelGroupDetails(
 
   CVariant object{CVariant::VariantTypeObject};
   object["channelGroupId"] = channelGroup->GroupID();
-  object["channelType"] = channelGroup->IsRadio() ? "radio" : "tv";
+  object["channelType"] = NameOf(ChannelTypeOf(channelGroup->IsRadio()));
   object["label"] = channelGroup->GroupName();
 
   if (append)
@@ -575,7 +591,7 @@ JSONRPC_STATUS CPVROperations::AddTimer(const CVariant& parameterObject, CVarian
 
   if (pvrManager.Timers()->GetTimerForEpgTag(epgTag))
     return Fail(result, FailedToExecute, Reason::TimerExists,
-                Target("broadcastId", parameterObject["broadcastId"]));
+                Target(parameterObject, "broadcastId"));
 
   const std::shared_ptr<CPVRTimerInfoTag> newTimer{
       CPVRTimerInfoTag::CreateFromEpg(epgTag, parameterObject["timerRule"].asBoolean(false),

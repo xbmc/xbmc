@@ -19,6 +19,9 @@
 #include "utils/Digest.h"
 #include "utils/Variant.h"
 
+#include <set>
+#include <string>
+
 using namespace JSONRPC;
 using KODI::UTILITY::CDigest;
 
@@ -38,23 +41,20 @@ JSONRPC_STATUS CProfilesOperations::GetProfiles(const CVariant& parameterObject,
 
   HandleFileItemList("profileid", false, "profiles", listItems, parameterObject, result);
 
-  for (CVariant::const_iterator_array propertyiter = parameterObject["properties"].begin_array(); propertyiter != parameterObject["properties"].end_array(); ++propertyiter)
+  if (RequestedFields(parameterObject).contains("lockMode"))
   {
-    if (propertyiter->isString() && propertyiter->asString() == "lockMode")
+    for (CVariant::iterator_array profileiter = result["profiles"].begin_array();
+         profileiter != result["profiles"].end_array(); ++profileiter)
     {
-      for (CVariant::iterator_array profileiter = result["profiles"].begin_array(); profileiter != result["profiles"].end_array(); ++profileiter)
-      {
-        std::string profilename = (*profileiter)["label"].asString();
-        int index = profileManager->GetProfileIndex(profilename);
-        const CProfile *profile = profileManager->GetProfile(index);
-        LockMode locktype = LockMode::UNKNOWN;
-        if (index == 0)
-          locktype = profileManager->GetMasterProfile().getLockMode();
-        else
-          locktype = profile->getLockMode();
-        (*profileiter)["lockMode"] = static_cast<int>(locktype);
-      }
-      break;
+      std::string profilename = (*profileiter)["label"].asString();
+      int index = profileManager->GetProfileIndex(profilename);
+      const CProfile* profile = profileManager->GetProfile(index);
+      LockMode locktype = LockMode::UNKNOWN;
+      if (index == 0)
+        locktype = profileManager->GetMasterProfile().getLockMode();
+      else
+        locktype = profile->getLockMode();
+      (*profileiter)["lockMode"] = static_cast<int>(locktype);
     }
   }
   return OK;
@@ -68,15 +68,14 @@ JSONRPC_STATUS CProfilesOperations::GetCurrentProfile(const CVariant& parameterO
   const CProfile& currentProfile = profileManager->GetCurrentProfile();
   CVariant profileVariant = CVariant(CVariant::VariantTypeObject);
   profileVariant["label"] = currentProfile.getName();
-  for (CVariant::const_iterator_array propertyiter = parameterObject["properties"].begin_array(); propertyiter != parameterObject["properties"].end_array(); ++propertyiter)
+  const std::set<std::string> fields{RequestedFields(parameterObject)};
+  if (fields.contains("lockMode"))
   {
-    if (propertyiter->isString())
-    {
-      if (propertyiter->asString() == "lockMode")
-        profileVariant["lockMode"] = static_cast<int>(currentProfile.getLockMode());
-      else if (propertyiter->asString() == "thumbnail")
-        profileVariant["thumbnail"] = currentProfile.getThumb();
-    }
+    profileVariant["lockMode"] = static_cast<int>(currentProfile.getLockMode());
+  }
+  if (fields.contains("thumbnail"))
+  {
+    profileVariant["thumbnail"] = currentProfile.getThumb();
   }
 
   result = profileVariant;

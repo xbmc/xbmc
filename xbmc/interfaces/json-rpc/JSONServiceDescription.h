@@ -12,8 +12,10 @@
 #include "utils/Variant.h"
 
 #include <limits>
+#include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace JSONRPC
@@ -161,30 +163,10 @@ namespace JSONRPC
     bool uniqueItems = false;
 
     /*!
-     \brief Maps a properties name to its
-     json schema type definition
-     */
-    class CJsonSchemaPropertiesMap
-    {
-    public:
-      CJsonSchemaPropertiesMap();
-
-      void add(const JSONSchemaTypeDefinitionPtr& property);
-
-      typedef std::map<std::string, JSONSchemaTypeDefinitionPtr>::const_iterator JSONSchemaPropertiesIterator;
-      JSONSchemaPropertiesIterator begin() const;
-      JSONSchemaPropertiesIterator find(const std::string& key) const;
-      JSONSchemaPropertiesIterator end() const;
-      unsigned int size() const;
-    private:
-      std::map<std::string, JSONSchemaTypeDefinitionPtr> m_propertiesmap;
-    };
-
-    /*!
-     \brief List of properties of the parameter (only needed when the
+     \brief List of properties of the parameter by name (only needed when the
      parameter is an object)
      */
-    CJsonSchemaPropertiesMap properties;
+    std::map<std::string, JSONSchemaTypeDefinitionPtr> properties;
 
     /*!
      \brief Whether the type can have additional properties
@@ -345,6 +327,9 @@ namespace JSONRPC
      \return True if the json schema description has been parsed successfully otherwise false
      */
     static bool AddNotification(const std::string &jsonNotification);
+
+    //! \brief Whether a notification of the given name, e.g. "Player.OnPlay", is declared
+    static bool HasNotification(std::string_view name);
 
     static bool AddEnum(const std::string &name, const std::vector<CVariant> &values, CVariant::VariantType type = CVariant::VariantTypeNull, const CVariant &defaultValue = CVariant::ConstNullVariant);
     static bool AddEnum(const std::string &name, const std::vector<std::string> &values);

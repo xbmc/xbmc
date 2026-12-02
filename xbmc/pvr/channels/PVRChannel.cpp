@@ -8,6 +8,7 @@
 
 #include "PVRChannel.h"
 
+#include "PVRChannelType.h"
 #include "ServiceBroker.h"
 #include "XBDateTime.h"
 #include "pvr/PVRDatabase.h"
@@ -90,7 +91,7 @@ void CPVRChannel::Serialize(CVariant& value) const
     epg->Serialize(value);
 
   value["channelId"] = m_iChannelId;
-  value["channelType"] = m_bIsRadio ? "radio" : "tv";
+  value["channelType"] = NameOf(ChannelTypeOf(m_bIsRadio));
   value["hidden"] = m_bIsHidden;
   value["locked"] = m_bIsLocked;
   value["icon"] = IconPath();

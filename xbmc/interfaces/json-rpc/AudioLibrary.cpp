@@ -10,6 +10,7 @@
 
 #include "FileItem.h"
 #include "FileItemList.h"
+#include "JSONRPCFields.h"
 #include "ServiceBroker.h"
 #include "Util.h"
 #include "addons/AddonManager.h"
@@ -47,6 +48,7 @@
 using namespace MUSIC_INFO;
 using namespace JSONRPC;
 using namespace XFILE;
+namespace FIELD = KODI::JSONRPC::FIELD;
 
 namespace
 {
@@ -385,9 +387,11 @@ JSONRPC_STATUS CAudioLibrary::GetItemProperties(const CVariant& parameterObject,
 
 JSONRPC_STATUS CAudioLibrary::SetItemProperties(const CVariant& parameterObject, CVariant& result)
 {
-  const KindTraits* traits = KINDS.Named(parameterObject["item"]["kind"].asString());
-  if (!traits)
+  const auto item = KINDS.Resolve(parameterObject["item"]);
+  if (!item)
     return InvalidParams;
+  const KindTraits* traits = item->traits;
+  const int id = item->id;
 
   CVariant properties;
   if (const JSONRPC_STATUS status =
@@ -403,8 +407,8 @@ JSONRPC_STATUS CAudioLibrary::SetItemProperties(const CVariant& parameterObject,
   // Announced once below, with what changed
   musicdatabase.SetAnnounceUpdates(false);
 
-  const int id = static_cast<int>(parameterObject["item"]["id"].asInteger());
   JSONRPC_STATUS status{InternalError};
+  std::shared_ptr<CFileItem> updated;
   switch (traits->kind)
   {
     case AudioKind::Artist:
@@ -414,11 +418,16 @@ JSONRPC_STATUS CAudioLibrary::SetItemProperties(const CVariant& parameterObject,
       status = SetAlbumDetails(id, properties, musicdatabase, result);
       break;
     case AudioKind::Song:
-      status = SetSongDetails(id, properties, musicdatabase, result);
+      status = SetSongDetails(id, properties, musicdatabase, updated, result);
       break;
   }
   if (status != OK)
     return status;
+
+  if (updated)
+    CJSONRPCUtils::NotifyItemUpdated(updated);
+  else
+    CJSONRPCUtils::NotifyItemUpdated();
 
   const CVariant names{ReadableNames(properties, traits->fields)};
   status = ReadItem(traits->kind, id, names, musicdatabase, result);
@@ -590,7 +599,7 @@ JSONRPC_STATUS CAudioLibrary::SetArtistDetails(int id,
   CopyIfGiven(properties, "died", artist.strDied);
   CopyIfGiven(properties, "disbanded", artist.strDisbanded);
   CopyIfGiven(properties, "yearsActive", artist.yearsActive);
-  CopyIfGiven(properties, "musicBrainzArtistId", artist.strMusicBrainzArtistID);
+  CopyIfGiven(properties, FIELD::MUSICBRAINZ_ARTIST_ID, artist.strMusicBrainzArtistID);
   CopyIfGiven(properties, "sortName", artist.strSortName);
   CopyIfGiven(properties, "type", artist.strType);
   CopyIfGiven(properties, "gender", artist.strGender);
@@ -628,7 +637,6 @@ JSONRPC_STATUS CAudioLibrary::SetArtistDetails(int id,
   if (!artist.art.empty())
     musicdatabase.SetArtForItem(artist.idArtist, KODI::MEDIA::TYPE::ARTIST, artist.art);
 
-  CJSONRPCUtils::NotifyItemUpdated();
   return OK;
 }
 
@@ -645,9 +653,9 @@ JSONRPC_STATUS CAudioLibrary::SetAlbumDetails(int id,
     return status;
 
   CopyIfGiven(properties, "title", album.strAlbum);
-  CopyIfGiven(properties, "displayArtist", album.strArtistDesc);
+  CopyIfGiven(properties, FIELD::DISPLAY_ARTIST, album.strArtistDesc);
   // Set album sort string before processing artist credits
-  CopyIfGiven(properties, "sortArtist", album.strArtistSort);
+  CopyIfGiven(properties, FIELD::SORT_ARTIST, album.strArtistSort);
 
   // Match up artist names and mbids to make new artist credits
   // Mbid values only apply if there are names
@@ -657,9 +665,9 @@ JSONRPC_STATUS CAudioLibrary::SetAlbumDetails(int id,
     std::vector<std::string> mbids;
     CopyStringArray(properties["artist"], artists);
     // Check for Musicbrainz ids
-    CopyIfGiven(properties, "musicBrainzAlbumArtistId", mbids);
+    CopyIfGiven(properties, FIELD::MUSICBRAINZ_ALBUM_ARTIST_ID, mbids);
     // When display artist is not provided and yet artists is changing make by concatenation
-    if (!ParameterNotNull(properties, "displayArtist"))
+    if (!ParameterNotNull(properties, FIELD::DISPLAY_ARTIST))
       album.strArtistDesc = StringUtils::Join(artists, CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_musicItemSeparator);
     album.SetArtistCredits(artists, std::vector<std::string>(), mbids);
     // On updatealbum artists will be changed
@@ -674,15 +682,15 @@ JSONRPC_STATUS CAudioLibrary::SetAlbumDetails(int id,
   CopyIfGiven(properties, "type", album.strType);
   CopyIfGiven(properties, "albumLabel", album.strLabel);
   CopyIfGiven(properties, "rating", album.fRating);
-  CopyIfGiven(properties, "userRating", album.iUserrating);
+  CopyIfGiven(properties, FIELD::USER_RATING, album.iUserrating);
   CopyIfGiven(properties, "votes", album.iVotes);
   CopyIfGiven(properties, "year", album.strReleaseDate);
-  CopyIfGiven(properties, "musicBrainzAlbumId", album.strMusicBrainzAlbumID);
-  CopyIfGiven(properties, "musicBrainzReleaseGroupId", album.strReleaseGroupMBID);
-  CopyIfGiven(properties, "isBoxSet", album.bBoxedSet);
-  CopyIfGiven(properties, "originalDate", album.strOrigReleaseDate);
-  CopyIfGiven(properties, "releaseDate", album.strReleaseDate);
-  CopyIfGiven(properties, "albumStatus", album.strReleaseStatus);
+  CopyIfGiven(properties, FIELD::MUSICBRAINZ_ALBUM_ID, album.strMusicBrainzAlbumID);
+  CopyIfGiven(properties, FIELD::MUSICBRAINZ_RELEASE_GROUP_ID, album.strReleaseGroupMBID);
+  CopyIfGiven(properties, FIELD::IS_BOX_SET, album.bBoxedSet);
+  CopyIfGiven(properties, FIELD::ORIGINAL_DATE, album.strOrigReleaseDate);
+  CopyIfGiven(properties, FIELD::RELEASE_DATE, album.strReleaseDate);
+  CopyIfGiven(properties, FIELD::ALBUM_STATUS, album.strReleaseStatus);
 
   // Update existing art. Any existing artwork that isn't specified in this request stays as is.
   // If the value is null then the existing art with that type is removed.
@@ -702,13 +710,13 @@ JSONRPC_STATUS CAudioLibrary::SetAlbumDetails(int id,
   if (!musicdatabase.UpdateAlbum(album))
     return InternalError;
 
-  CJSONRPCUtils::NotifyItemUpdated();
   return OK;
 }
 
 JSONRPC_STATUS CAudioLibrary::SetSongDetails(int id,
                                              const CVariant& properties,
                                              CMusicDatabase& musicdatabase,
+                                             std::shared_ptr<CFileItem>& updated,
                                              CVariant& result)
 {
   CSong song;
@@ -719,9 +727,9 @@ JSONRPC_STATUS CAudioLibrary::SetSongDetails(int id,
 
   CopyIfGiven(properties, "title", song.strTitle);
 
-  CopyIfGiven(properties, "displayArtist", song.strArtistDesc);
+  CopyIfGiven(properties, FIELD::DISPLAY_ARTIST, song.strArtistDesc);
   // Set album sort string before processing artist credits
-  CopyIfGiven(properties, "sortArtist", song.strArtistSort);
+  CopyIfGiven(properties, FIELD::SORT_ARTIST, song.strArtistSort);
 
   // Match up artist names and mbids to make new artist credits
   // Mbid values only apply if there are names
@@ -732,9 +740,9 @@ JSONRPC_STATUS CAudioLibrary::SetSongDetails(int id,
     updateartists = true;
     CopyStringArray(properties["artist"], artists);
     // Check for Musicbrainz ids
-    CopyIfGiven(properties, "musicBrainzArtistId", mbids);
+    CopyIfGiven(properties, FIELD::MUSICBRAINZ_ARTIST_ID, mbids);
     // When display artist is not provided and yet artists is changing make by concatenation
-    if (!ParameterNotNull(properties, "displayArtist"))
+    if (!ParameterNotNull(properties, FIELD::DISPLAY_ARTIST))
       song.strArtistDesc = StringUtils::Join(artists, CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_musicItemSeparator);
     song.SetArtistCredits(artists, std::vector<std::string>(), mbids);
   }
@@ -742,7 +750,7 @@ JSONRPC_STATUS CAudioLibrary::SetSongDetails(int id,
   CopyIfGiven(properties, "genre", song.genre);
   CopyIfGiven(properties, "year", song.strReleaseDate);
   CopyIfGiven(properties, "rating", song.rating);
-  CopyIfGiven(properties, "userRating", song.userrating);
+  CopyIfGiven(properties, FIELD::USER_RATING, song.userrating);
   CopyIfGiven(properties, "votes", song.votes);
   if (ParameterNotNull(properties, "track"))
     song.iTrack =
@@ -751,16 +759,16 @@ JSONRPC_STATUS CAudioLibrary::SetSongDetails(int id,
     song.iTrack = (song.iTrack & 0xffff) | (static_cast<int>(properties["disc"].asInteger()) << 16);
   CopyIfGiven(properties, "duration", song.iDuration);
   CopyIfGiven(properties, "comment", song.strComment);
-  CopyIfGiven(properties, "musicBrainzTrackId", song.strMusicBrainzTrackID);
-  CopyIfGiven(properties, "playCount", song.iTimesPlayed);
-  if (ParameterNotNull(properties, "lastPlayed"))
-    song.lastPlayed.SetFromDBDateTime(properties["lastPlayed"].asString());
+  CopyIfGiven(properties, FIELD::MUSICBRAINZ_TRACK_ID, song.strMusicBrainzTrackID);
+  CopyIfGiven(properties, FIELD::PLAY_COUNT, song.iTimesPlayed);
+  if (ParameterNotNull(properties, FIELD::LAST_PLAYED))
+    song.lastPlayed.SetFromDBDateTime(properties[FIELD::LAST_PLAYED].asString());
   CopyIfGiven(properties, "mood", song.strMood);
-  CopyIfGiven(properties, "discTitle", song.strDiscSubtitle);
+  CopyIfGiven(properties, FIELD::DISC_TITLE, song.strDiscSubtitle);
   CopyIfGiven(properties, "bpm", song.iBPM);
-  CopyIfGiven(properties, "originalDate", song.strOrigReleaseDate);
-  CopyIfGiven(properties, "releaseDate", song.strReleaseDate);
-  CopyIfGiven(properties, "songVideoUrl", song.songVideoURL);
+  CopyIfGiven(properties, FIELD::ORIGINAL_DATE, song.strOrigReleaseDate);
+  CopyIfGiven(properties, FIELD::RELEASE_DATE, song.strReleaseDate);
+  CopyIfGiven(properties, FIELD::SONG_VIDEO_URL, song.songVideoURL);
 
   // Update existing art. Any existing artwork that isn't specified in this request stays as is.
   // If the value is null then the existing art with that type is removed.
@@ -782,8 +790,7 @@ JSONRPC_STATUS CAudioLibrary::SetSongDetails(int id,
   if (!musicdatabase.UpdateSong(song, updateartists))
     return InternalError;
 
-  const auto item = std::make_shared<CFileItem>(song);
-  CJSONRPCUtils::NotifyItemUpdated(item);
+  updated = std::make_shared<CFileItem>(song);
   return OK;
 }
 
@@ -1101,7 +1108,7 @@ JSONRPC_STATUS CAudioLibrary::GetAdditionalSongDetails(const CVariant& parameter
   // It may differ from just splitting album artist description string
   checkProperties.insert("albumArtist");
   checkProperties.insert("albumArtistId");
-  checkProperties.insert("musicBrainzAlbumArtistId");
+  checkProperties.insert(FIELD::MUSICBRAINZ_ALBUM_ARTIST_ID);
   std::set<std::string> additionalProperties;
   if (!CheckForAdditionalProperties(parameterObject["properties"], checkProperties, additionalProperties))
     return OK;
@@ -1129,7 +1136,7 @@ JSONRPC_STATUS CAudioLibrary::GetAdditionalSongDetails(const CVariant& parameter
     {
       if (additionalProperties.contains("albumArtist") ||
           additionalProperties.contains("albumArtistId") ||
-          additionalProperties.contains("musicBrainzAlbumArtistId"))
+          additionalProperties.contains(FIELD::MUSICBRAINZ_ALBUM_ARTIST_ID))
       {
         musicdatabase.GetArtistsByAlbum(item->GetMusicInfoTag()->GetAlbumId(), item.get());
       }
@@ -1149,7 +1156,7 @@ JSONRPC_STATUS CAudioLibrary::RefreshArtist(const CVariant& parameterObject, CVa
   const CVariant artistIdVariant{parameterObject["artistId"]};
   const auto artistID{static_cast<int>(artistIdVariant.asInteger())};
   if (const JSONRPC_STATUS status = StatusFor(musicdatabase.TryGetArtistExists(artistID), result,
-                                              Target("artistId", parameterObject["artistId"]));
+                                              Target(parameterObject, "artistId"));
       status != OK)
     return status;
 
@@ -1171,9 +1178,8 @@ JSONRPC_STATUS CAudioLibrary::RefreshAlbum(const CVariant& parameterObject, CVar
   CAlbum album;
   const CVariant albumIdVariant{parameterObject["albumId"]};
   const int albumID = static_cast<int>(albumIdVariant.asInteger());
-  if (const JSONRPC_STATUS status =
-          StatusFor(musicdatabase.TryGetAlbum(albumID, album, false), result,
-                    Target("albumId", parameterObject["albumId"]));
+  if (const JSONRPC_STATUS status = StatusFor(musicdatabase.TryGetAlbum(albumID, album, false),
+                                              result, Target(parameterObject, "albumId"));
       status != OK)
     return status;
 
@@ -1243,9 +1249,8 @@ JSONRPC_STATUS CAudioLibrary::ResolveInfoProviderTarget(const CVariant& paramete
     target.scope = InfoProviderTarget::Scope::Item;
     if (artistId > 0)
     {
-      if (const JSONRPC_STATUS status =
-              StatusFor(musicdatabase.TryGetArtistExists(artistId), result,
-                        Target("artistId", parameterObject["artistId"]));
+      if (const JSONRPC_STATUS status = StatusFor(musicdatabase.TryGetArtistExists(artistId),
+                                                  result, Target(parameterObject, "artistId"));
           status != OK)
         return status;
 
@@ -1255,9 +1260,8 @@ JSONRPC_STATUS CAudioLibrary::ResolveInfoProviderTarget(const CVariant& paramete
     else
     {
       CAlbum album;
-      if (const JSONRPC_STATUS status =
-              StatusFor(musicdatabase.TryGetAlbum(albumId, album, false), result,
-                        Target("albumId", parameterObject["albumId"]));
+      if (const JSONRPC_STATUS status = StatusFor(musicdatabase.TryGetAlbum(albumId, album, false),
+                                                  result, Target(parameterObject, "albumId"));
           status != OK)
         return status;
 

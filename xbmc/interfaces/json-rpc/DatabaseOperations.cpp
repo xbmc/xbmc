@@ -21,8 +21,7 @@ JSONRPC_STATUS CDatabaseOperations::GetDatabaseName(const CVariant& parameterObj
   const std::string dbName = CServiceBroker::GetDatabaseManager().GetDatabaseNameByType(dbType);
 
   if (dbName.empty())
-    return Fail(result, FailedToExecute, Reason::DatabaseNotOpen,
-                Target("type", parameterObject["type"]));
+    return Fail(result, FailedToExecute, Reason::DatabaseNotOpen, Target(parameterObject, "type"));
 
   result = dbName;
   return OK;

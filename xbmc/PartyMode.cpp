@@ -179,6 +179,19 @@ bool Start(const std::string& rulesPath)
   return StartFeed(std::nullopt, rulesPath);
 }
 
+bool StartNamed(const std::string& name)
+{
+  if (name.empty())
+  {
+    return Start(PLAYLIST::Audio);
+  }
+  if (const std::optional<PLAYLIST::Type> playList = PLAYLIST::TypeFromName(name); playList)
+  {
+    return Start(*playList);
+  }
+  return Start(name);
+}
+
 std::optional<std::vector<Match>> FindMatches(const MEDIA::CLibraryQuery* rules,
                                               LIBRARY_QUERY::TYPE content)
 {

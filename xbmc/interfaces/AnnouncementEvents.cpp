@@ -14,6 +14,7 @@
 #include "music/MusicDatabase.h"
 #include "music/tags/MusicInfoTag.h"
 #include "pvr/channels/PVRChannel.h"
+#include "pvr/channels/PVRChannelType.h"
 #include "settings/lib/SettingLevel.h"
 #include "utils/DatabaseUtils.h"
 #include "utils/StringUtils.h"
@@ -26,6 +27,16 @@
 namespace ANNOUNCEMENT
 {
 
+CVariant PlayersOf(KODI::MEDIA::Streams streams)
+{
+  CVariant list(CVariant::VariantTypeArray);
+  if (KODI::MEDIA::HasVideo(streams))
+    list.push_back("video");
+  if (KODI::MEDIA::HasAudio(streams))
+    list.push_back("audio");
+  return list;
+}
+
 namespace
 {
 template<class... Ts>
@@ -37,16 +48,6 @@ struct Overloaded : Ts...
 // Apple clang does not implement C++20 aggregate class template argument deduction
 template<class... Ts>
 Overloaded(Ts...) -> Overloaded<Ts...>;
-
-CVariant PlayersOf(KODI::MEDIA::Streams streams)
-{
-  CVariant list(CVariant::VariantTypeArray);
-  if (KODI::MEDIA::HasVideo(streams))
-    list.push_back("video");
-  if (KODI::MEDIA::HasAudio(streams))
-    list.push_back("audio");
-  return list;
-}
 
 CVariant SpeedAndPlayers(int speed, KODI::MEDIA::Streams streams)
 {
@@ -350,7 +351,7 @@ void CopyPVRTagInfoToObject(const PVR::CPVRChannel& channel, CVariant& object)
 
   objItem["type"] = "channel";
   objItem["title"] = channel.ChannelName();
-  objItem["channelType"] = channel.IsRadio() ? "radio" : "tv";
+  objItem["channelType"] = PVR::NameOf(PVR::ChannelTypeOf(channel.IsRadio()));
 
   objItem["id"] = channel.ChannelID();
 }

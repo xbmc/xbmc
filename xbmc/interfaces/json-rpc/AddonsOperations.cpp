@@ -173,8 +173,7 @@ JSONRPC_STATUS CAddonsOperations::SetAddonEnabled(const CVariant& parameterObjec
       disabled ? addonMgr.DisableAddon(id, AddonDisabledReason::USER) : addonMgr.EnableAddon(id);
 
   if (!success)
-    return Fail(result, Unavailable, Reason::ChangeDeclined,
-                Target("addonId", parameterObject["addonId"]));
+    return Fail(result, Unavailable, Reason::ChangeDeclined, Target(parameterObject, "addonId"));
   return ACK;
 }
 

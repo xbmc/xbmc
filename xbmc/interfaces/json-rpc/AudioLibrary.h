@@ -146,9 +146,11 @@ private:
                                         const CVariant& properties,
                                         CMusicDatabase& musicdatabase,
                                         CVariant& result);
+  //! \param updated the song's item, for the GUI to refresh, once it is stored
   static JSONRPC_STATUS SetSongDetails(int id,
                                        const CVariant& properties,
                                        CMusicDatabase& musicdatabase,
+                                       std::shared_ptr<CFileItem>& updated,
                                        CVariant& result);
 
   //! Adds the art and fanart the JSON listing leaves out to each item of \p list

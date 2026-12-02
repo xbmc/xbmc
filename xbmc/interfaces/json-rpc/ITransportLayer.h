@@ -27,7 +27,11 @@ class ITransportLayer
 {
 public:
   virtual ~ITransportLayer() = default;
-  virtual bool PrepareDownload(const char* path, CVariant& details, std::string& protocol) = 0;
+  //! \return false when the transport cannot serve the file, which is the default
+  virtual bool PrepareDownload(const char* path, CVariant& details, std::string& protocol)
+  {
+    return false;
+  }
   virtual int GetCapabilities() = 0;
 };
 } // namespace JSONRPC

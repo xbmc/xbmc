@@ -56,8 +56,7 @@ JSONRPC_STATUS FindEnabledSetting(const CVariant& parameterObject,
   if (const JSONRPC_STATUS status = FindSetting(parameterObject, result, setting); status != OK)
     return status;
   if (!setting->IsEnabled())
-    return Fail(result, Unavailable, Reason::SettingDisabled,
-                Target("setting", parameterObject["setting"]));
+    return Fail(result, Unavailable, Reason::SettingDisabled, Target(parameterObject, "setting"));
   return OK;
 }
 
@@ -90,8 +89,7 @@ JSONRPC_STATUS CSettingsOperations::SetLevel(const CVariant& parameterObject, CV
   if (level != viewStateSettings.GetSettingLevel())
   {
     if (!g_passwordManager.IsSettingLevelUnlocked(level))
-      return Fail(result, AccessDenied, Reason::LevelLocked,
-                  Target("level", parameterObject["level"]));
+      return Fail(result, AccessDenied, Reason::LevelLocked, Target(parameterObject, "level"));
 
     viewStateSettings.SetSettingLevel(level);
     CServiceBroker::GetSettingsComponent()->GetSettings()->Save();
@@ -120,7 +118,7 @@ JSONRPC_STATUS CSettingsOperations::GetSections(const CVariant& parameterObject,
       continue;
 
     CVariant varSection(CVariant::VariantTypeObject);
-    if (!SerializeSettingSection(itSection, varSection))
+    if (!SerializeLabelledSetting(itSection, varSection))
       continue;
 
     if (listCategories)
@@ -129,7 +127,7 @@ JSONRPC_STATUS CSettingsOperations::GetSections(const CVariant& parameterObject,
       for (const auto& itCategory : categories)
       {
         CVariant varCategory(CVariant::VariantTypeObject);
-        if (!SerializeSettingCategory(itCategory, varCategory))
+        if (!SerializeLabelledSetting(itCategory, varCategory))
           continue;
 
         varSection["categories"].push_back(varCategory);
@@ -170,7 +168,7 @@ JSONRPC_STATUS CSettingsOperations::GetCategories(const CVariant& parameterObjec
     for (const auto& itCategory : categories)
     {
       CVariant varCategory(CVariant::VariantTypeObject);
-      if (!SerializeSettingCategory(itCategory, varCategory))
+      if (!SerializeLabelledSetting(itCategory, varCategory))
         continue;
 
       if (listSettings)
@@ -325,26 +323,16 @@ namespace
 {
 // A setting whose options come from a filler passes any value through CheckValidity. The filler
 // runs only while nothing is cached: it can snap the current value to its best match.
-bool IsListedOption(const std::shared_ptr<CSettingInt>& setting, int value)
+template<typename Setting, typename Value>
+bool IsListedOption(const std::shared_ptr<Setting>& setting, const Value& value)
 {
   if (setting->GetOptionsType() != SettingOptionsType::Dynamic)
     return true;
 
-  const IntegerSettingOptions& cached = setting->GetDynamicOptions();
-  const IntegerSettingOptions options = cached.empty() ? setting->UpdateDynamicOptions() : cached;
-  return std::ranges::any_of(options, [value](const IntegerSettingOption& option)
-                             { return option.value == value; });
-}
-
-bool IsListedOption(const std::shared_ptr<CSettingString>& setting, const std::string& value)
-{
-  if (setting->GetOptionsType() != SettingOptionsType::Dynamic)
-    return true;
-
-  const StringSettingOptions& cached = setting->GetDynamicOptions();
-  const StringSettingOptions options = cached.empty() ? setting->UpdateDynamicOptions() : cached;
-  return std::ranges::any_of(options, [&value](const StringSettingOption& option)
-                             { return option.value == value; });
+  const auto& cached = setting->GetDynamicOptions();
+  const auto options = cached.empty() ? setting->UpdateDynamicOptions() : cached;
+  return std::ranges::any_of(options,
+                             [&value](const auto& option) { return option.value == value; });
 }
 } // namespace
 
@@ -437,8 +425,7 @@ JSONRPC_STATUS CSettingsOperations::SetSettingValue(const CVariant& parameterObj
 
   // A change handler declined the value, e.g. a display mode that was not kept.
   if (!changed)
-    return Fail(result, Unavailable, Reason::ChangeDeclined,
-                Target("setting", parameterObject["setting"]));
+    return Fail(result, Unavailable, Reason::ChangeDeclined, Target(parameterObject, "setting"));
 
   result = true;
   return OK;
@@ -485,6 +472,16 @@ void SerializeLabels(const ISetting& setting, CVariant& obj)
     obj["help"] = Localize(setting.GetHelp());
 }
 
+const std::string& LabelText(const std::string& label)
+{
+  return label;
+}
+
+std::string LabelText(int label)
+{
+  return Localize(label);
+}
+
 template<typename Options>
 CVariant SerializeOptions(const Options& options)
 {
@@ -492,20 +489,7 @@ CVariant SerializeOptions(const Options& options)
   for (const auto& option : options)
   {
     CVariant varOption(CVariant::VariantTypeObject);
-    varOption["label"] = option.label;
-    varOption["value"] = option.value;
-    result.push_back(varOption);
-  }
-  return result;
-}
-
-CVariant SerializeOptions(const TranslatableIntegerSettingOptions& options)
-{
-  CVariant result(CVariant::VariantTypeArray);
-  for (const auto& option : options)
-  {
-    CVariant varOption(CVariant::VariantTypeObject);
-    varOption["label"] = Localize(option.label);
+    varOption["label"] = LabelText(option.label);
     varOption["value"] = option.value;
     result.push_back(varOption);
   }
@@ -555,19 +539,8 @@ bool CSettingsOperations::SerializeISetting(const std::shared_ptr<const ISetting
   return true;
 }
 
-bool CSettingsOperations::SerializeSettingSection(
-    const std::shared_ptr<const CSettingSection>& setting, CVariant& obj)
-{
-  if (!SerializeISetting(setting, obj))
-    return false;
-
-  SerializeLabels(*setting, obj);
-
-  return true;
-}
-
-bool CSettingsOperations::SerializeSettingCategory(
-    const std::shared_ptr<const CSettingCategory>& setting, CVariant& obj)
+bool CSettingsOperations::SerializeLabelledSetting(const std::shared_ptr<const ISetting>& setting,
+                                                   CVariant& obj)
 {
   if (!SerializeISetting(setting, obj))
     return false;

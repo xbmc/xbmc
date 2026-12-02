@@ -2919,6 +2919,21 @@
       "sections"
     ]
   },
+  "Video.Stream.Language": {
+    "type": "string",
+    "description": "BCP 47 language tag (e.g. en), a language only in library values, empty when the stream declares none, und where it declares one that names no language"
+  },
+  "Video.Stream.Source": {
+    "type": "integer",
+    "enum": [
+      0,
+      10,
+      20,
+      30,
+      40
+    ],
+    "description": "Where the stream details came from: 0 undefined, 10 an external source, 20 the media file, 30 an NFO file, 40 a database migrated from before sources were tracked"
+  },
   "Video.Streams": {
     "type": "object",
     "properties": {
@@ -2932,22 +2947,13 @@
               "type": "string"
             },
             "language": {
-              "type": "string",
-              "description": "BCP 47 language tag (e.g. en), a language only in library values, empty when the stream declares none, und where it declares one that names no language"
+              "$ref": "#/$defs/Video.Stream.Language"
             },
             "channels": {
               "type": "integer"
             },
             "source": {
-              "type": "integer",
-              "enum": [
-                0,
-                10,
-                20,
-                30,
-                40
-              ],
-              "description": "Where the stream details came from: 0 undefined, 10 an external source, 20 the media file, 30 an NFO file, 40 a database migrated from before sources were tracked"
+              "$ref": "#/$defs/Video.Stream.Source"
             },
             "version": {
               "type": "integer",
@@ -2986,8 +2992,7 @@
               "type": "string"
             },
             "language": {
-              "type": "string",
-              "description": "BCP 47 language tag (e.g. en), a language only in library values, empty when the stream declares none, und where it declares one that names no language"
+              "$ref": "#/$defs/Video.Stream.Language"
             },
             "hdrType": {
               "type": "string"
@@ -2996,15 +3001,7 @@
               "type": "string"
             },
             "source": {
-              "type": "integer",
-              "enum": [
-                0,
-                10,
-                20,
-                30,
-                40
-              ],
-              "description": "Where the stream details came from: 0 undefined, 10 an external source, 20 the media file, 30 an NFO file, 40 a database migrated from before sources were tracked"
+              "$ref": "#/$defs/Video.Stream.Source"
             },
             "version": {
               "type": "integer",
@@ -3025,19 +3022,10 @@
           "type": "object",
           "properties": {
             "language": {
-              "type": "string",
-              "description": "BCP 47 language tag (e.g. en), a language only in library values, empty when the stream declares none, und where it declares one that names no language"
+              "$ref": "#/$defs/Video.Stream.Language"
             },
             "source": {
-              "type": "integer",
-              "enum": [
-                0,
-                10,
-                20,
-                30,
-                40
-              ],
-              "description": "Where the stream details came from: 0 undefined, 10 an external source, 20 the media file, 30 an NFO file, 40 a database migrated from before sources were tracked"
+              "$ref": "#/$defs/Video.Stream.Source"
             },
             "version": {
               "type": "integer",
@@ -7667,5 +7655,131 @@
     ],
     "default": "playing",
     "description": "What a Player call acts on. \"playing\" is everything seen or heard now: a verb acts on all of it, a query answers for the playback, then the slideshow. A playlist names the player playing it; \"picture\" is the slideshow."
+  },
+  "Audio.List.Albums": {
+    "type": "object",
+    "properties": {
+      "limits": {
+        "$ref": "#/$defs/List.LimitsReturned"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Audio.Details.Album"
+        }
+      }
+    },
+    "required": [
+      "limits",
+      "items"
+    ]
+  },
+  "Audio.List.Songs": {
+    "type": "object",
+    "properties": {
+      "limits": {
+        "$ref": "#/$defs/List.LimitsReturned"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Audio.Details.Song"
+        }
+      }
+    },
+    "required": [
+      "limits",
+      "items"
+    ]
+  },
+  "Library.List.Genres": {
+    "type": "object",
+    "properties": {
+      "limits": {
+        "$ref": "#/$defs/List.LimitsReturned"
+      },
+      "genres": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Library.Details.Genre"
+        }
+      }
+    },
+    "required": [
+      "limits",
+      "genres"
+    ]
+  },
+  "Video.List.Movies": {
+    "type": "object",
+    "properties": {
+      "limits": {
+        "$ref": "#/$defs/List.LimitsReturned"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Video.Details.Movie"
+        }
+      }
+    },
+    "required": [
+      "limits",
+      "items"
+    ]
+  },
+  "Video.List.TVShows": {
+    "type": "object",
+    "properties": {
+      "limits": {
+        "$ref": "#/$defs/List.LimitsReturned"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Video.Details.TVShow"
+        }
+      }
+    },
+    "required": [
+      "limits",
+      "items"
+    ]
+  },
+  "Video.List.Episodes": {
+    "type": "object",
+    "properties": {
+      "limits": {
+        "$ref": "#/$defs/List.LimitsReturned"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Video.Details.Episode"
+        }
+      }
+    },
+    "required": [
+      "limits",
+      "items"
+    ]
+  },
+  "Video.List.MusicVideos": {
+    "type": "object",
+    "properties": {
+      "limits": {
+        "$ref": "#/$defs/List.LimitsReturned"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Video.Details.MusicVideo"
+        }
+      }
+    },
+    "required": [
+      "limits",
+      "items"
+    ]
   }
 }

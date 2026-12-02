@@ -12,13 +12,16 @@
 #include "ITransportLayer.h"
 #include "utils/Artwork.h"
 
+#include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 class CFileItem;
 class CVariant;
@@ -116,6 +119,15 @@ inline const JsonRpcStatusDescription* StatusToDescription(JSONRPC_STATUS status
   }
 
   return nullptr;
+}
+
+//! The description of the status reported under the given name, or nullptr if none is
+inline const JsonRpcStatusDescription* StatusFromName(std::string_view name)
+{
+  const auto description =
+      std::ranges::find_if(JSONRPC_STATUS_DESCRIPTIONS,
+                           [name](const auto& candidate) { return name == candidate.name; });
+  return description != JSONRPC_STATUS_DESCRIPTIONS.end() ? &(*description) : nullptr;
 }
 
 /*!
@@ -246,6 +258,15 @@ inline const JsonRpcReasonDescription& ReasonToDescription(Reason reason)
   return JSONRPC_REASON_DESCRIPTIONS[static_cast<size_t>(reason)];
 }
 
+//! The description of the reason reported under the given name, or nullptr if none is
+inline const JsonRpcReasonDescription* ReasonFromName(std::string_view name)
+{
+  const auto description =
+      std::ranges::find_if(JSONRPC_REASON_DESCRIPTIONS,
+                           [name](const auto& candidate) { return name == candidate.name; });
+  return description != std::end(JSONRPC_REASON_DESCRIPTIONS) ? &(*description) : nullptr;
+}
+
 /*!
  \brief Fails a call for a declared reason, which the response carries in "error.data"
  \param result The handler's result, replaced by the error data
@@ -259,6 +280,13 @@ JSONRPC_STATUS Fail(CVariant& result, JSONRPC_STATUS status, Reason reason, cons
 
 //! A failure's target of one member, e.g. Target("playlist", "audio")
 CVariant Target(const std::string& key, const CVariant& value);
+
+//! A failure's target of one parameter as the caller gave it, e.g. Target(parameterObject, "file")
+template<std::same_as<CVariant> Parameters>
+CVariant Target(const Parameters& parameterObject, const std::string& key)
+{
+  return Target(key, parameterObject[key]);
+}
 
 /*!
  \brief The handler of a JSON-RPC method

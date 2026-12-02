@@ -10,6 +10,7 @@
 
 #include "ServiceBroker.h"
 #include "imagefiles/ImageFileURL.h"
+#include "interfaces/json-rpc/JSONRPCFields.h"
 #include "language/LanguageTag.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
@@ -33,6 +34,7 @@
 #include <string_view>
 #include <vector>
 
+namespace FIELD = KODI::JSONRPC::FIELD;
 namespace NFO_ROOT = KODI::VIDEO::NFO_ROOT;
 
 namespace
@@ -861,7 +863,7 @@ void CVideoInfoTag::Serialize(CVariant& value) const
   value["votes"] = std::to_string(GetRating().votes);
   value["studio"] = m_studio;
   value["trailer"] = m_strTrailer;
-  value["cast"] = CVariant(CVariant::VariantTypeArray);
+  value[FIELD::CAST] = CVariant(CVariant::VariantTypeArray);
   for (const auto& person : m_cast)
   {
     CVariant actor;
@@ -870,10 +872,10 @@ void CVideoInfoTag::Serialize(CVariant& value) const
     actor["order"] = person.order;
     if (!person.thumb.empty())
       actor["thumbnail"] = IMAGE_FILES::URLFromFile(person.thumb);
-    value["cast"].push_back(std::move(actor));
+    value[FIELD::CAST].push_back(std::move(actor));
   }
   m_set.Serialize(value);
-  value["tag"] = m_tags;
+  value[FIELD::TAG] = m_tags;
   m_assetInfo.Serialize(value);
   value["hasvideoversions"] = m_hasVideoVersions;
   value["hasvideoextras"] = m_hasVideoExtras;
@@ -895,15 +897,15 @@ void CVideoInfoTag::Serialize(CVariant& value) const
   value["showTitle"] = m_strShowTitle;
   value["album"] = m_strAlbum;
   value["artist"] = m_artist;
-  value["playCount"] = GetPlayCount();
-  value["lastPlayed"] =
+  value[FIELD::PLAY_COUNT] = GetPlayCount();
+  value[FIELD::LAST_PLAYED] =
       m_lastPlayed.IsValid() ? m_lastPlayed.GetAsDBDateTime() : StringUtils::Empty;
   value["top250"] = m_iTop250;
   value["year"] = GetYear();
   value["season"] = m_iSeason;
   value["episode"] = m_iEpisode;
   for (const auto& i : m_uniqueIDs)
-    value["uniqueId"][i.first] = i.second;
+    value[FIELD::UNIQUE_ID][i.first] = i.second;
 
   value["rating"] = GetRating().rating;
   CVariant ratings{CVariant::VariantTypeObject};
@@ -916,18 +918,18 @@ void CVideoInfoTag::Serialize(CVariant& value) const
 
     ratings[ratingname] = rating;
   }
-  value["ratings"] = ratings;
-  value["userRating"] = m_iUserRating;
+  value[FIELD::RATINGS] = ratings;
+  value[FIELD::USER_RATING] = m_iUserRating;
   value["dbid"] = m_iDbId;
   value["fileid"] = m_iFileId;
   value["track"] = m_iTrack;
-  value["showLink"] = m_showLink;
-  m_streamDetails.Serialize(value["streamDetails"]);
-  SerializeContentGeometry(value["streamDetails"]);
+  value[FIELD::SHOW_LINK] = m_showLink;
+  m_streamDetails.Serialize(value[FIELD::STREAM_DETAILS]);
+  SerializeContentGeometry(value[FIELD::STREAM_DETAILS]);
   CVariant resume{CVariant::VariantTypeObject};
   resume["position"] = m_resumePoint.timeInSeconds;
   resume["total"] = m_resumePoint.totalTimeInSeconds;
-  value["resume"] = resume;
+  value[FIELD::RESUME] = resume;
   value["tvShowId"] = m_iIdShow;
   value["dateAdded"] = m_dateAdded.IsValid() ? m_dateAdded.GetAsDBDateTime() : StringUtils::Empty;
   value["type"] = m_type;

@@ -59,17 +59,15 @@ public:
 
   static JSONRPC_STATUS Refresh(const CVariant& parameterObject, CVariant& result);
 
-  // Deprecated in favour of Refresh, which also reaches movie sets and seasons
-  static JSONRPC_STATUS RefreshMovie(const CVariant& parameterObject, CVariant& result);
-  static JSONRPC_STATUS RefreshTVShow(const CVariant& parameterObject, CVariant& result);
-  static JSONRPC_STATUS RefreshEpisode(const CVariant& parameterObject, CVariant& result);
-  static JSONRPC_STATUS RefreshMusicVideo(const CVariant& parameterObject, CVariant& result);
+  //! Deprecated in favour of Refresh, which also reaches movie sets and seasons: refreshes the
+  //! item of \p Kind that its kind's id parameter names
+  template<VideoKind Kind>
+  static JSONRPC_STATUS RefreshKind(const CVariant& parameterObject, CVariant& result);
   static JSONRPC_STATUS RefreshContentGeometry(const CVariant& parameterObject, CVariant& result);
 
-  static JSONRPC_STATUS RemoveMovie(const CVariant& parameterObject, CVariant& result);
-  static JSONRPC_STATUS RemoveTVShow(const CVariant& parameterObject, CVariant& result);
-  static JSONRPC_STATUS RemoveEpisode(const CVariant& parameterObject, CVariant& result);
-  static JSONRPC_STATUS RemoveMusicVideo(const CVariant& parameterObject, CVariant& result);
+  //! Removes the item of \p Kind that its kind's id parameter names
+  template<VideoKind Kind>
+  static JSONRPC_STATUS RemoveKind(const CVariant& parameterObject, CVariant& result);
 
   static JSONRPC_STATUS Scan(const CVariant& parameterObject, CVariant& result);
   static JSONRPC_STATUS SetSourceContent(const CVariant& parameterObject, CVariant& result);
@@ -134,10 +132,19 @@ private:
                                     const CVariant& parameterObject,
                                     CVariant& result,
                                     bool limit = true);
-  static JSONRPC_STATUS RemoveVideo(const CVariant& parameterObject);
+  static JSONRPC_STATUS RemoveVideo(VideoKind kind, const CVariant& parameterObject);
+  static JSONRPC_STATUS RefreshById(VideoKind kind,
+                                    const CVariant& parameterObject,
+                                    CVariant& result);
 
-  //! A deprecated refresh method: refreshes the item its kind's id member names
-  static JSONRPC_STATUS RefreshById(const CVariant& parameterObject, CVariant& result);
+  enum class Facet
+  {
+    GENRES,
+    TAGS,
+  };
+
+  //! GetGenres and GetTags: the \p facet of the items of the type the caller named
+  static JSONRPC_STATUS GetFacet(Facet facet, const CVariant& parameterObject, CVariant& result);
 
   /*! \brief Queues a refresh of the item of \p kind with \p id
      \param target The item as the caller named it, for a failure to name
@@ -148,7 +155,10 @@ private:
                                      const CVariant& parameterObject,
                                      CVariant& result);
 
-  static JSONRPC_STATUS ResolveRefreshItem(
+  /*! \brief Looks up the item of \p kind with \p id, with all its details, into \p item
+     \param target The item as the caller named it, for a failure to name
+     */
+  static JSONRPC_STATUS ResolveItem(
       VideoKind kind, int id, const CVariant& target, CFileItem& item, CVariant& result);
   static void UpdateVideoTagField(const CVariant& parameterObject,
                                   const std::string& fieldName,
@@ -161,5 +171,17 @@ template<VideoKind Kind, Listing From>
 JSONRPC_STATUS CVideoLibrary::List(const CVariant& parameterObject, CVariant& result)
 {
   return Query(Kind, From, parameterObject, result);
+}
+
+template<VideoKind Kind>
+JSONRPC_STATUS CVideoLibrary::RefreshKind(const CVariant& parameterObject, CVariant& result)
+{
+  return RefreshById(Kind, parameterObject, result);
+}
+
+template<VideoKind Kind>
+JSONRPC_STATUS CVideoLibrary::RemoveKind(const CVariant& parameterObject, CVariant& result)
+{
+  return RemoveVideo(Kind, parameterObject);
 }
 } // namespace JSONRPC

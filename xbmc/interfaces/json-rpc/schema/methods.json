@@ -2595,22 +2595,7 @@
       }
     ],
     "returns": {
-      "type": "object",
-      "properties": {
-        "limits": {
-          "$ref": "#/$defs/List.LimitsReturned"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Audio.Details.Album"
-          }
-        }
-      },
-      "required": [
-        "limits",
-        "items"
-      ]
+      "$ref": "#/$defs/Audio.List.Albums"
     },
     "errors": [
       "InvalidParams",
@@ -2674,22 +2659,7 @@
       }
     ],
     "returns": {
-      "type": "object",
-      "properties": {
-        "limits": {
-          "$ref": "#/$defs/List.LimitsReturned"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Audio.Details.Song"
-          }
-        }
-      },
-      "required": [
-        "limits",
-        "items"
-      ]
+      "$ref": "#/$defs/Audio.List.Songs"
     },
     "errors": [
       "InvalidParams",
@@ -2723,22 +2693,7 @@
       }
     ],
     "returns": {
-      "type": "object",
-      "properties": {
-        "limits": {
-          "$ref": "#/$defs/List.LimitsReturned"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Audio.Details.Album"
-          }
-        }
-      },
-      "required": [
-        "limits",
-        "items"
-      ]
+      "$ref": "#/$defs/Audio.List.Albums"
     },
     "errors": [
       "InvalidParams",
@@ -2779,22 +2734,7 @@
       }
     ],
     "returns": {
-      "type": "object",
-      "properties": {
-        "limits": {
-          "$ref": "#/$defs/List.LimitsReturned"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Audio.Details.Song"
-          }
-        }
-      },
-      "required": [
-        "limits",
-        "items"
-      ]
+      "$ref": "#/$defs/Audio.List.Songs"
     },
     "errors": [
       "InvalidParams",
@@ -2828,22 +2768,7 @@
       }
     ],
     "returns": {
-      "type": "object",
-      "properties": {
-        "limits": {
-          "$ref": "#/$defs/List.LimitsReturned"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Audio.Details.Album"
-          }
-        }
-      },
-      "required": [
-        "limits",
-        "items"
-      ]
+      "$ref": "#/$defs/Audio.List.Albums"
     },
     "errors": [
       "InvalidParams",
@@ -2877,22 +2802,7 @@
       }
     ],
     "returns": {
-      "type": "object",
-      "properties": {
-        "limits": {
-          "$ref": "#/$defs/List.LimitsReturned"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Audio.Details.Song"
-          }
-        }
-      },
-      "required": [
-        "limits",
-        "items"
-      ]
+      "$ref": "#/$defs/Audio.List.Songs"
     },
     "errors": [
       "InvalidParams",
@@ -2926,22 +2836,7 @@
       }
     ],
     "returns": {
-      "type": "object",
-      "properties": {
-        "limits": {
-          "$ref": "#/$defs/List.LimitsReturned"
-        },
-        "genres": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Library.Details.Genre"
-          }
-        }
-      },
-      "required": [
-        "limits",
-        "genres"
-      ]
+      "$ref": "#/$defs/Library.List.Genres"
     },
     "errors": [
       "InternalError"
@@ -3648,22 +3543,7 @@
       }
     ],
     "returns": {
-      "type": "object",
-      "properties": {
-        "limits": {
-          "$ref": "#/$defs/List.LimitsReturned"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Video.Details.Movie"
-          }
-        }
-      },
-      "required": [
-        "limits",
-        "items"
-      ]
+      "$ref": "#/$defs/Video.List.Movies"
     },
     "errors": [
       "InvalidParams",
@@ -3752,22 +3632,7 @@
       }
     ],
     "returns": {
-      "type": "object",
-      "properties": {
-        "limits": {
-          "$ref": "#/$defs/List.LimitsReturned"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Video.Details.TVShow"
-          }
-        }
-      },
-      "required": [
-        "limits",
-        "items"
-      ]
+      "$ref": "#/$defs/Video.List.TVShows"
     },
     "errors": [
       "InvalidParams",
@@ -3876,22 +3741,7 @@
       }
     ],
     "returns": {
-      "type": "object",
-      "properties": {
-        "limits": {
-          "$ref": "#/$defs/List.LimitsReturned"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Video.Details.Episode"
-          }
-        }
-      },
-      "required": [
-        "limits",
-        "items"
-      ]
+      "$ref": "#/$defs/Video.List.Episodes"
     },
     "errors": [
       "InvalidParams",
@@ -3931,22 +3781,7 @@
       }
     ],
     "returns": {
-      "type": "object",
-      "properties": {
-        "limits": {
-          "$ref": "#/$defs/List.LimitsReturned"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Video.Details.MusicVideo"
-          }
-        }
-      },
-      "required": [
-        "limits",
-        "items"
-      ]
+      "$ref": "#/$defs/Video.List.MusicVideos"
     },
     "errors": [
       "InvalidParams",
@@ -3980,22 +3815,7 @@
       }
     ],
     "returns": {
-      "type": "object",
-      "properties": {
-        "limits": {
-          "$ref": "#/$defs/List.LimitsReturned"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Video.Details.Movie"
-          }
-        }
-      },
-      "required": [
-        "limits",
-        "items"
-      ]
+      "$ref": "#/$defs/Video.List.Movies"
     },
     "errors": [
       "InvalidParams",
@@ -4029,22 +3849,7 @@
       }
     ],
     "returns": {
-      "type": "object",
-      "properties": {
-        "limits": {
-          "$ref": "#/$defs/List.LimitsReturned"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Video.Details.Episode"
-          }
-        }
-      },
-      "required": [
-        "limits",
-        "items"
-      ]
+      "$ref": "#/$defs/Video.List.Episodes"
     },
     "errors": [
       "InvalidParams",
@@ -4078,22 +3883,7 @@
       }
     ],
     "returns": {
-      "type": "object",
-      "properties": {
-        "limits": {
-          "$ref": "#/$defs/List.LimitsReturned"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Video.Details.MusicVideo"
-          }
-        }
-      },
-      "required": [
-        "limits",
-        "items"
-      ]
+      "$ref": "#/$defs/Video.List.MusicVideos"
     },
     "errors": [
       "InvalidParams",
@@ -4127,22 +3917,7 @@
       }
     ],
     "returns": {
-      "type": "object",
-      "properties": {
-        "limits": {
-          "$ref": "#/$defs/List.LimitsReturned"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Video.Details.TVShow"
-          }
-        }
-      },
-      "required": [
-        "limits",
-        "items"
-      ]
+      "$ref": "#/$defs/Video.List.TVShows"
     },
     "errors": [
       "InvalidParams",
@@ -4188,22 +3963,7 @@
       }
     ],
     "returns": {
-      "type": "object",
-      "properties": {
-        "limits": {
-          "$ref": "#/$defs/List.LimitsReturned"
-        },
-        "genres": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Library.Details.Genre"
-          }
-        }
-      },
-      "required": [
-        "limits",
-        "genres"
-      ]
+      "$ref": "#/$defs/Library.List.Genres"
     },
     "errors": [
       "InvalidParams",
@@ -4447,7 +4207,6 @@
     ],
     "returns": "string",
     "errors": [
-      "InvalidParams",
       "InternalError",
       "NotFound"
     ],
@@ -4498,7 +4257,6 @@
     ],
     "returns": "string",
     "errors": [
-      "InvalidParams",
       "InternalError",
       "NotFound"
     ],
@@ -4541,7 +4299,6 @@
     ],
     "returns": "string",
     "errors": [
-      "InvalidParams",
       "InternalError",
       "NotFound"
     ],
@@ -4644,7 +4401,6 @@
     ],
     "returns": "string",
     "errors": [
-      "InvalidParams",
       "InternalError",
       "NotFound"
     ],

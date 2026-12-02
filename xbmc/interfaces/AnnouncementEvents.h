@@ -649,6 +649,9 @@ struct Announcement : std::variant<PlayerEvent,
   using variant::variant;
 };
 
+//! \brief The players a playback event's streams play in, as JSON-RPC and Python are given them.
+CVariant PlayersOf(KODI::MEDIA::Streams streams);
+
 AnnouncementFlag FlagOf(const Announcement& announcement);
 const char* MessageOf(const Announcement& announcement);
 //! \brief Who announced it: the announcement manager, or for Other whoever sent it.

@@ -10,9 +10,11 @@
 
 #include "JSONRPC.h"
 #include "JSONUtils.h"
+#include "dbwrappers/Database.h"
 #include "imagefiles/ImageFileURL.h"
 #include "interfaces/IAnnouncer.h"
 #include "media/MediaType.h"
+#include "utils/Artwork.h"
 #include "utils/StringUtils.h"
 #include "utils/Variant.h"
 
@@ -23,6 +25,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <vector>
 
 class CDbUrl;
 class CFileItem;
@@ -30,6 +34,12 @@ class CFileItemList;
 class CThumbLoader;
 class CVariant;
 class ISerializable;
+
+namespace ADDON
+{
+class CScraper;
+enum class ContentType;
+} // namespace ADDON
 
 namespace PVR
 {
@@ -68,6 +78,13 @@ class LibraryKinds
 public:
   using Kind = typename Traits::Kind;
 
+  //! An item as a client names it: a kind and an id
+  struct ItemRef
+  {
+    const Traits* traits;
+    int id;
+  };
+
   constexpr explicit LibraryKinds(std::span<const Traits> kinds) : m_kinds(kinds) {}
 
   const Traits& Of(Kind kind) const { return *std::ranges::find(m_kinds, kind, &Traits::kind); }
@@ -77,6 +94,15 @@ public:
   {
     const auto traits = std::ranges::find(m_kinds, KODI::MEDIA::MediaTypeOf(name), &Traits::type);
     return traits == m_kinds.end() ? nullptr : &*traits;
+  }
+
+  //! The item a {"kind", "id"} object names, nullopt for a kind this library does not hold
+  std::optional<ItemRef> Resolve(const CVariant& item) const
+  {
+    const Traits* traits = Named(item["kind"].asString());
+    if (!traits)
+      return std::nullopt;
+    return ItemRef{traits, static_cast<int>(item["id"].asInteger())};
   }
 
   //! Whether the library holds items of \p type
@@ -223,6 +249,69 @@ protected:
                              const CVariant& item);
 
   /*!
+     \brief The answer to a library lookup
+     \param target The id looked up, as the caller gave it, e.g. {"movieId": 3}
+     */
+  static JSONRPC_STATUS StatusFor(CDatabase::GetResult lookup,
+                                  CVariant& result,
+                                  const CVariant& target)
+  {
+    switch (lookup)
+    {
+      case CDatabase::GetResult::Ok:
+        return OK;
+      case CDatabase::GetResult::NotFound:
+        return Fail(result, NotFound, Reason::NoSuchItem, target);
+      case CDatabase::GetResult::Error:
+        break;
+    }
+    return InternalError;
+  }
+
+  //! Copies the caller's value for \p key into \p target, if the caller gave one
+  template<typename T>
+  static void CopyIfGiven(const CVariant& parameterObject, const std::string& key, T& target)
+  {
+    if (!ParameterNotNull(parameterObject, key))
+      return;
+
+    const CVariant& value = parameterObject[key];
+    if constexpr (std::is_same_v<T, std::string>)
+      target = value.asString();
+    else if constexpr (std::is_same_v<T, std::vector<std::string>>)
+      CopyStringArray(value, target);
+    else if constexpr (std::is_same_v<T, bool>)
+      target = value.asBoolean();
+    else if constexpr (std::is_same_v<T, float>)
+      target = value.asFloat();
+    else if constexpr (std::is_same_v<T, int>)
+      target = static_cast<int>(value.asInteger());
+    else
+      static_assert(sizeof(T) == 0, "no conversion from a JSON value to this type");
+  }
+
+  /*!
+     \brief Applies a caller's art edit: a value replaces its art type, a null removes it
+     \param removed gains each art type the edit removed
+     \return whether the edit gave any art type a value
+     */
+  static bool EditArtwork(const CVariant& art,
+                          KODI::ART::Artwork& artwork,
+                          std::set<std::string, std::less<>>& removed);
+
+  /*!
+     \brief The enabled scraper \p scraperId names for \p content, with \p settings applied
+     \param settings the caller's settings XML, empty for the scraper's defaults
+     \return NotFound for no such enabled add-on; InvalidParams for an add-on that is not a
+     scraper for \p content, or for settings the scraper rejects
+     */
+  static JSONRPC_STATUS ResolveScraper(const std::string& scraperId,
+                                       ADDON::ContentType content,
+                                       const std::string& settings,
+                                       std::shared_ptr<ADDON::CScraper>& scraper,
+                                       CVariant& result);
+
+  /*!
      \brief A library's GetItems: \p query over the kind the caller named
      \param check Checks the parameters against the kind, filling in what was omitted
      */
@@ -254,13 +343,13 @@ protected:
       const CVariant& parameterObject,
       CVariant& result)
   {
-    const Traits* traits = kinds.Named(parameterObject["item"]["kind"].asString());
-    if (!traits)
+    const auto item = kinds.Resolve(parameterObject["item"]);
+    if (!item)
       return InvalidParams;
 
     CVariant fields;
     if (const JSONRPC_STATUS status = CheckAgainstType(
-            traits->fields, "properties", parameterObject["properties"], fields, result);
+            item->traits->fields, "properties", parameterObject["properties"], fields, result);
         status != OK)
       return status;
 
@@ -268,8 +357,7 @@ protected:
     if (!database.Open())
       return InternalError;
 
-    return readItem(traits->kind, static_cast<int>(parameterObject["item"]["id"].asInteger()),
-                    fields, database, result);
+    return readItem(item->traits->kind, item->id, fields, database, result);
   }
 
   //! A library's GetAvailableArtTypes
@@ -278,8 +366,8 @@ protected:
                                                const CVariant& parameterObject,
                                                CVariant& result)
   {
-    const Traits* traits = kinds.Named(parameterObject["item"]["kind"].asString());
-    if (!traits)
+    const auto item = kinds.Resolve(parameterObject["item"]);
+    if (!item)
       return InvalidParams;
 
     Database database;
@@ -287,8 +375,7 @@ protected:
       return InternalError;
 
     CVariant availablearttypes = CVariant(CVariant::VariantTypeArray);
-    for (const auto& artType : database.GetAvailableArtTypesForItem(
-             static_cast<int>(parameterObject["item"]["id"].asInteger()), traits->type))
+    for (const auto& artType : database.GetAvailableArtTypesForItem(item->id, item->traits->type))
       availablearttypes.append(artType);
 
     result = CVariant(CVariant::VariantTypeObject);
@@ -302,8 +389,8 @@ protected:
                                           const CVariant& parameterObject,
                                           CVariant& result)
   {
-    const Traits* traits = kinds.Named(parameterObject["item"]["kind"].asString());
-    if (!traits)
+    const auto named = kinds.Resolve(parameterObject["item"]);
+    if (!named)
       return InvalidParams;
 
     std::string artType = parameterObject["artType"].asString();
@@ -314,8 +401,8 @@ protected:
       return InternalError;
 
     CVariant availableart = CVariant(CVariant::VariantTypeArray);
-    for (const auto& artentry : database.GetAvailableArtForItem(
-             static_cast<int>(parameterObject["item"]["id"].asInteger()), traits->type, artType))
+    for (const auto& artentry :
+         database.GetAvailableArtForItem(named->id, named->traits->type, artType))
     {
       CVariant item = CVariant(CVariant::VariantTypeObject);
       item["url"] = IMAGE_FILES::URLFromFile(artentry.m_url);

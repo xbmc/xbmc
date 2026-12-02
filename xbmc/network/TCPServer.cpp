@@ -338,11 +338,6 @@ void CTCPServer::Process()
   Deinitialize();
 }
 
-bool CTCPServer::PrepareDownload(const char *path, CVariant &details, std::string &protocol)
-{
-  return false;
-}
-
 int CTCPServer::GetCapabilities()
 {
   return Response | Announcing;

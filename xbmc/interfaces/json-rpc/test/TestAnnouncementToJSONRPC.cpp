@@ -6,13 +6,17 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "FileItem.h"
 #include "interfaces/AnnouncementEvents.h"
 #include "interfaces/AnnouncementMessages.h"
 #include "interfaces/json-rpc/IJSONRPCAnnouncer.h"
 #include "interfaces/json-rpc/test/JSONRPCTestUtils.h"
 #include "utils/JSONVariantParser.h"
 #include "utils/Variant.h"
+#include "video/VideoInfoTag.h"
 
+#include <chrono>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
@@ -21,27 +25,35 @@
 #include <gtest/gtest.h>
 
 using namespace JSONRPC;
+using namespace ANNOUNCEMENT;
+using namespace std::chrono_literals;
 
 namespace
 {
 class CTestAnnouncer : public IJSONRPCAnnouncer
 {
 public:
-  static CVariant Notification(ANNOUNCEMENT::AnnouncementFlag flag,
-                               const std::string& message,
-                               const CVariant& data)
+  static CVariant Notification(const Announcement& announcement)
   {
     CVariant notification;
-    CJSONVariantParser::Parse(AnnouncementToJSONRPC(flag, "xbmc", message, data, true),
-                              notification);
+    CJSONVariantParser::Parse(AnnouncementToJSONRPC(announcement, true), notification);
     return notification;
   }
 
-  static std::string Text(ANNOUNCEMENT::AnnouncementFlag flag,
-                          const std::string& message,
-                          const CVariant& data)
+  static std::string Text(const Announcement& announcement)
   {
-    return AnnouncementToJSONRPC(flag, "xbmc", message, data, true);
+    return AnnouncementToJSONRPC(announcement, true);
+  }
+};
+
+class TestAnnouncementToJSONRPC : public JSONServiceDescriptionTestBase
+{
+public:
+  void SetUp() override
+  {
+    JSONServiceDescriptionTestBase::SetUp();
+    for (const char* const entry : JSONRPC_SERVICE_NOTIFICATIONS)
+      CJSONServiceDescription::AddNotification(entry);
   }
 };
 
@@ -57,21 +69,22 @@ void AddAnnounced(std::set<std::string>& announced)
   }(std::make_index_sequence<std::variant_size_v<Variant>>{});
 }
 
-CVariant PlaybackData(int speed)
+constexpr auto VIDEO = KODI::MEDIA::Streams::Video;
+
+//! A video item of the given kind, in the library under \p id when it is positive
+std::shared_ptr<const CFileItem> VideoItem(const std::string& kind, int id = -1)
 {
-  CVariant data;
-  data["item"]["type"] = "movie";
-  data["player"]["players"] = CVariant(CVariant::VariantTypeArray);
-  data["player"]["players"].push_back("video");
-  data["player"]["speed"] = speed;
-  return data;
+  auto item = std::make_shared<CFileItem>("/videos/item.mkv", false);
+  item->GetVideoInfoTag()->m_type = kind;
+  item->GetVideoInfoTag()->m_iDbId = id;
+  return item;
 }
 } // unnamed namespace
 
-TEST(TestAnnouncementToJSONRPC, APauseIsASpeedChange)
+TEST_F(TestAnnouncementToJSONRPC, APauseIsASpeedChange)
 {
   const CVariant notification =
-      CTestAnnouncer::Notification(ANNOUNCEMENT::Player, "OnPause", PlaybackData(0));
+      CTestAnnouncer::Notification(PlayerEvent{EVENT::PLAYER::Pause{VideoItem("movie"), VIDEO}});
 
   EXPECT_EQ("Player.OnPropertiesChanged", notification["method"].asString());
   const CVariant& data = notification["params"]["data"];
@@ -80,25 +93,25 @@ TEST(TestAnnouncementToJSONRPC, APauseIsASpeedChange)
   EXPECT_FALSE(data.isMember("item"));
 }
 
-TEST(TestAnnouncementToJSONRPC, AResumeAndASpeedChangeAreSpeedChanges)
+TEST_F(TestAnnouncementToJSONRPC, AResumeAndASpeedChangeAreSpeedChanges)
 {
-  for (const char* message : {"OnResume", "OnSpeedChanged"})
-  {
-    const CVariant notification =
-        CTestAnnouncer::Notification(ANNOUNCEMENT::Player, message, PlaybackData(2));
+  const CVariant resume =
+      CTestAnnouncer::Notification(PlayerEvent{EVENT::PLAYER::Resume{VideoItem("movie"), VIDEO}});
 
-    EXPECT_EQ("Player.OnPropertiesChanged", notification["method"].asString()) << message;
-    EXPECT_EQ(2, notification["params"]["data"]["properties"]["speed"].asInteger()) << message;
-  }
+  EXPECT_EQ("Player.OnPropertiesChanged", resume["method"].asString());
+  EXPECT_EQ(1, resume["params"]["data"]["properties"]["speed"].asInteger());
+
+  const CVariant speedChanged = CTestAnnouncer::Notification(
+      PlayerEvent{EVENT::PLAYER::SpeedChanged{VideoItem("movie"), 2, VIDEO}});
+
+  EXPECT_EQ("Player.OnPropertiesChanged", speedChanged["method"].asString());
+  EXPECT_EQ(2, speedChanged["params"]["data"]["properties"]["speed"].asInteger());
 }
 
-TEST(TestAnnouncementToJSONRPC, ASeekIsATimeChange)
+TEST_F(TestAnnouncementToJSONRPC, ASeekIsATimeChange)
 {
-  CVariant data = PlaybackData(1);
-  data["player"]["time"]["minutes"] = 12;
-  data["player"]["seekoffset"]["seconds"] = 30;
-
-  const CVariant notification = CTestAnnouncer::Notification(ANNOUNCEMENT::Player, "OnSeek", data);
+  const CVariant notification = CTestAnnouncer::Notification(
+      PlayerEvent{EVENT::PLAYER::Seek{VideoItem("movie"), 1, 720000ms, 30000ms, VIDEO}});
 
   EXPECT_EQ("Player.OnPropertiesChanged", notification["method"].asString());
   const CVariant& properties = notification["params"]["data"]["properties"];
@@ -106,35 +119,28 @@ TEST(TestAnnouncementToJSONRPC, ASeekIsATimeChange)
   EXPECT_FALSE(properties.isMember("speed"));
 }
 
-TEST(TestAnnouncementToJSONRPC, AnEventKeepsItsName)
+TEST_F(TestAnnouncementToJSONRPC, AnEventKeepsItsName)
 {
   const CVariant notification =
-      CTestAnnouncer::Notification(ANNOUNCEMENT::Player, "OnPlay", PlaybackData(1));
+      CTestAnnouncer::Notification(PlayerEvent{EVENT::PLAYER::Play{VideoItem("movie"), 1, VIDEO}});
 
   EXPECT_EQ("Player.OnPlay", notification["method"].asString());
   EXPECT_EQ("movie", notification["params"]["data"]["item"]["type"].asString());
 }
 
-TEST(TestAnnouncementToJSONRPC, AnEventWithoutAPlayerGainsNone)
+TEST_F(TestAnnouncementToJSONRPC, AnEventWithoutAPlayerGainsNone)
 {
-  CVariant data;
-  data["item"]["type"] = "movie";
-
   const CVariant notification =
-      CTestAnnouncer::Notification(ANNOUNCEMENT::Player, "OnAVStart", data);
+      CTestAnnouncer::Notification(PlayerEvent{EVENT::PLAYER::Stop{VideoItem("movie")}});
 
-  EXPECT_EQ("Player.OnAVStart", notification["method"].asString());
+  EXPECT_EQ("Player.OnStop", notification["method"].asString());
   EXPECT_FALSE(notification["params"]["data"].isMember("player"));
 }
 
-TEST(TestAnnouncementToJSONRPC, AnUpdatedLibraryItemIsThatItemsPropertiesChanging)
+TEST_F(TestAnnouncementToJSONRPC, AnUpdatedLibraryItemIsThatItemsPropertiesChanging)
 {
-  CVariant data;
-  data["id"] = 7;
-  data["type"] = "movie";
-
-  const CVariant notification =
-      CTestAnnouncer::Notification(ANNOUNCEMENT::VideoLibrary, "OnUpdate", data);
+  const CVariant notification = CTestAnnouncer::Notification(
+      VideoLibraryEvent{EVENT::LIBRARY::Update{.type = KODI::MEDIA::TYPE::MOVIE, .id = 7}});
 
   EXPECT_EQ("VideoLibrary.OnItemPropertiesChanged", notification["method"].asString());
   const CVariant& changed = notification["params"]["data"];
@@ -145,16 +151,11 @@ TEST(TestAnnouncementToJSONRPC, AnUpdatedLibraryItemIsThatItemsPropertiesChangin
   EXPECT_FALSE(changed.isMember("type"));
 }
 
-TEST(TestAnnouncementToJSONRPC, AnItemsPlayCountIsCarriedUnderItsPropertyName)
+TEST_F(TestAnnouncementToJSONRPC, AnItemsPlayCountIsCarriedUnderItsPropertyName)
 {
-  CVariant data;
-  data["item"]["id"] = 12;
-  data["item"]["type"] = "episode";
-  data["playcount"] = 1;
-  data["transaction"] = true;
-
   const CVariant notification =
-      CTestAnnouncer::Notification(ANNOUNCEMENT::VideoLibrary, "OnUpdate", data);
+      CTestAnnouncer::Notification(VideoLibraryEvent{EVENT::LIBRARY::Update{
+          .item = VideoItem("episode", 12), .transaction = true, .playCount = 1}});
 
   const CVariant& changed = notification["params"]["data"];
   EXPECT_EQ("episode", changed["item"]["kind"].asString());
@@ -164,15 +165,13 @@ TEST(TestAnnouncementToJSONRPC, AnItemsPlayCountIsCarriedUnderItsPropertyName)
   EXPECT_FALSE(changed.isMember("playcount"));
 }
 
-TEST(TestAnnouncementToJSONRPC, TheChangedPropertiesAnUpdateNamesAreCarried)
+TEST_F(TestAnnouncementToJSONRPC, TheChangedPropertiesAnUpdateNamesAreCarried)
 {
-  CVariant data;
-  data["id"] = 3;
-  data["type"] = "song";
-  data["properties"]["title"] = "Retitled";
+  CVariant properties;
+  properties["title"] = "Retitled";
 
-  const CVariant notification =
-      CTestAnnouncer::Notification(ANNOUNCEMENT::AudioLibrary, "OnUpdate", data);
+  const CVariant notification = CTestAnnouncer::Notification(AudioLibraryEvent{
+      EVENT::LIBRARY::Update{.type = KODI::MEDIA::TYPE::SONG, .id = 3, .properties = properties}});
 
   EXPECT_EQ("AudioLibrary.OnItemPropertiesChanged", notification["method"].asString());
   const CVariant& changed = notification["params"]["data"];
@@ -180,16 +179,10 @@ TEST(TestAnnouncementToJSONRPC, TheChangedPropertiesAnUpdateNamesAreCarried)
   EXPECT_EQ("Retitled", changed["properties"]["title"].asString());
 }
 
-TEST(TestAnnouncementToJSONRPC, AnAddedItemIsItsOwnEvent)
+TEST_F(TestAnnouncementToJSONRPC, AnAddedItemIsItsOwnEvent)
 {
-  CVariant scanned;
-  scanned["item"]["id"] = 9;
-  scanned["item"]["type"] = "movie";
-  scanned["added"] = true;
-  scanned["transaction"] = true;
-
-  const CVariant movie =
-      CTestAnnouncer::Notification(ANNOUNCEMENT::VideoLibrary, "OnUpdate", scanned);
+  const CVariant movie = CTestAnnouncer::Notification(VideoLibraryEvent{
+      EVENT::LIBRARY::Update{.item = VideoItem("movie", 9), .transaction = true, .added = true}});
 
   EXPECT_EQ("VideoLibrary.OnItemAdded", movie["method"].asString());
   const CVariant& added = movie["params"]["data"];
@@ -199,60 +192,39 @@ TEST(TestAnnouncementToJSONRPC, AnAddedItemIsItsOwnEvent)
   EXPECT_FALSE(added.isMember("added"));
   EXPECT_FALSE(added.isMember("properties"));
 
-  CVariant song;
-  song["id"] = 4;
-  song["type"] = "song";
-  song["added"] = true;
-
-  const CVariant notification =
-      CTestAnnouncer::Notification(ANNOUNCEMENT::AudioLibrary, "OnUpdate", song);
+  const CVariant notification = CTestAnnouncer::Notification(AudioLibraryEvent{
+      EVENT::LIBRARY::Update{.type = KODI::MEDIA::TYPE::SONG, .id = 4, .added = true}});
 
   EXPECT_EQ("AudioLibrary.OnItemAdded", notification["method"].asString());
   EXPECT_EQ("song", notification["params"]["data"]["item"]["kind"].asString());
   EXPECT_FALSE(notification["params"]["data"].isMember("transaction"));
 }
 
-TEST(TestAnnouncementToJSONRPC, AnUpdateThatAddsNothingCarriesNoAddedMarker)
+TEST_F(TestAnnouncementToJSONRPC, AnUpdateThatAddsNothingCarriesNoAddedMarker)
 {
-  CVariant data;
-  data["id"] = 5;
-  data["type"] = "episode";
-  data["added"] = false;
-
-  const CVariant notification =
-      CTestAnnouncer::Notification(ANNOUNCEMENT::VideoLibrary, "OnUpdate", data);
+  const CVariant notification = CTestAnnouncer::Notification(
+      VideoLibraryEvent{EVENT::LIBRARY::Update{.type = KODI::MEDIA::TYPE::EPISODE, .id = 5}});
 
   EXPECT_EQ("VideoLibrary.OnItemPropertiesChanged", notification["method"].asString());
   EXPECT_FALSE(notification["params"]["data"].isMember("added"));
 }
 
-TEST(TestAnnouncementToJSONRPC, AnUpdateToNoLibraryItemIsNotSent)
+TEST_F(TestAnnouncementToJSONRPC, AnUpdateToNoLibraryItemIsNotSent)
 {
-  CVariant data;
-  data["item"]["type"] = "movie";
-  data["item"]["title"] = "Played from a file";
-  data["playcount"] = 1;
+  // played from a file, so the library does not hold it
+  EXPECT_TRUE(CTestAnnouncer::Text(VideoLibraryEvent{EVENT::LIBRARY::Update{
+                                       .item = VideoItem("movie"), .playCount = 1}})
+                  .empty());
 
-  EXPECT_TRUE(CTestAnnouncer::Text(ANNOUNCEMENT::VideoLibrary, "OnUpdate", data).empty());
-
-  CVariant unknown;
-  unknown["id"] = -1;
-  unknown["type"] = "";
-  EXPECT_TRUE(CTestAnnouncer::Text(ANNOUNCEMENT::VideoLibrary, "OnUpdate", unknown).empty());
-
-  unknown["added"] = true;
-  EXPECT_TRUE(CTestAnnouncer::Text(ANNOUNCEMENT::VideoLibrary, "OnUpdate", unknown).empty());
+  EXPECT_TRUE(CTestAnnouncer::Text(VideoLibraryEvent{EVENT::LIBRARY::Update{}}).empty());
+  EXPECT_TRUE(
+      CTestAnnouncer::Text(VideoLibraryEvent{EVENT::LIBRARY::Update{.added = true}}).empty());
 }
 
-TEST(TestAnnouncementToJSONRPC, ARemovedLibraryItemIsOnItemRemoved)
+TEST_F(TestAnnouncementToJSONRPC, ARemovedLibraryItemIsOnItemRemoved)
 {
-  CVariant cleaned;
-  cleaned["id"] = 7;
-  cleaned["type"] = "movie";
-  cleaned["transaction"] = true;
-
-  const CVariant movie =
-      CTestAnnouncer::Notification(ANNOUNCEMENT::VideoLibrary, "OnRemove", cleaned);
+  const CVariant movie = CTestAnnouncer::Notification(VideoLibraryEvent{
+      EVENT::LIBRARY::Remove{.type = KODI::MEDIA::TYPE::MOVIE, .id = 7, .transaction = true}});
 
   EXPECT_EQ("VideoLibrary.OnItemRemoved", movie["method"].asString());
   const CVariant& removed = movie["params"]["data"];
@@ -263,66 +235,56 @@ TEST(TestAnnouncementToJSONRPC, ARemovedLibraryItemIsOnItemRemoved)
   EXPECT_FALSE(removed.isMember("type"));
   EXPECT_FALSE(removed.isMember("properties"));
 
-  CVariant song;
-  song["id"] = 4;
-  song["type"] = "song";
-
-  const CVariant notification =
-      CTestAnnouncer::Notification(ANNOUNCEMENT::AudioLibrary, "OnRemove", song);
+  const CVariant notification = CTestAnnouncer::Notification(
+      AudioLibraryEvent{EVENT::LIBRARY::Remove{.type = KODI::MEDIA::TYPE::SONG, .id = 4}});
 
   EXPECT_EQ("AudioLibrary.OnItemRemoved", notification["method"].asString());
   EXPECT_EQ("song", notification["params"]["data"]["item"]["kind"].asString());
   EXPECT_FALSE(notification["params"]["data"].isMember("transaction"));
 }
 
-TEST(TestAnnouncementToJSONRPC, ANotificationNamingNoLibraryItemIsNotSent)
+TEST_F(TestAnnouncementToJSONRPC, ANotificationNamingNoLibraryItemIsNotSent)
 {
-  CVariant unknown;
-  unknown["id"] = -1;
-  unknown["type"] = "movie";
-  EXPECT_TRUE(CTestAnnouncer::Text(ANNOUNCEMENT::VideoLibrary, "OnRemove", unknown).empty());
+  EXPECT_TRUE(CTestAnnouncer::Text(VideoLibraryEvent{EVENT::LIBRARY::Remove{
+                                       .type = KODI::MEDIA::TYPE::MOVIE, .id = -1}})
+                  .empty());
 
   // a movie's version is an asset of the movie, not an item a client can address
-  CVariant version;
-  version["id"] = 12;
-  version["type"] = "videoversion";
-  EXPECT_TRUE(CTestAnnouncer::Text(ANNOUNCEMENT::VideoLibrary, "OnRemove", version).empty());
-  EXPECT_TRUE(CTestAnnouncer::Text(ANNOUNCEMENT::VideoLibrary, "OnUpdate", version).empty());
+  EXPECT_TRUE(CTestAnnouncer::Text(VideoLibraryEvent{EVENT::LIBRARY::Remove{
+                                       .type = KODI::MEDIA::TYPE::VIDEO_VERSION, .id = 12}})
+                  .empty());
+  EXPECT_TRUE(CTestAnnouncer::Text(VideoLibraryEvent{EVENT::LIBRARY::Update{
+                                       .type = KODI::MEDIA::TYPE::VIDEO_VERSION, .id = 12}})
+                  .empty());
 
-  CVariant movie;
-  movie["id"] = 12;
-  movie["type"] = "movie";
-  EXPECT_TRUE(CTestAnnouncer::Text(ANNOUNCEMENT::AudioLibrary, "OnRemove", movie).empty());
+  EXPECT_TRUE(CTestAnnouncer::Text(AudioLibraryEvent{EVENT::LIBRARY::Remove{
+                                       .type = KODI::MEDIA::TYPE::MOVIE, .id = 12}})
+                  .empty());
 }
 
-TEST(TestAnnouncementToJSONRPC, APlaylistRemovalKeepsItsEvent)
+TEST_F(TestAnnouncementToJSONRPC, APlaylistRemovalKeepsItsEvent)
 {
-  CVariant data;
-  data["playlist"] = "video";
-  data["position"] = 2;
-
-  const CVariant notification =
-      CTestAnnouncer::Notification(ANNOUNCEMENT::Playlist, "OnRemove", data);
+  const CVariant notification = CTestAnnouncer::Notification(
+      PlaylistEvent{EVENT::PLAYLIST::Remove{KODI::PLAYLIST::Type::Video, 2}});
 
   EXPECT_EQ("Playlist.OnRemove", notification["method"].asString());
   EXPECT_EQ(2, notification["params"]["data"]["position"].asInteger());
 }
 
-TEST(TestAnnouncementToJSONRPC, AnAnnouncementTheSchemaDoesNotDeclareIsNotSent)
+TEST_F(TestAnnouncementToJSONRPC, AnAnnouncementTheSchemaDoesNotDeclareIsNotSent)
 {
-  EXPECT_EQ("", CTestAnnouncer::Text(ANNOUNCEMENT::GUI, ANNOUNCEMENT::MESSAGE::WINDOW_FOCUSED,
-                                     CVariant{}));
+  EXPECT_EQ("", CTestAnnouncer::Text(GUIEvent{EVENT::GUI::WindowFocused{}}));
 }
 
-TEST(TestAnnouncementToJSONRPC, AnOtherAnnouncementIsSentUnderItsOwnName)
+TEST_F(TestAnnouncementToJSONRPC, AnOtherAnnouncementIsSentUnderItsOwnName)
 {
   const CVariant notification =
-      CTestAnnouncer::Notification(ANNOUNCEMENT::Other, "MyAddonEvent", CVariant{"hello"});
+      CTestAnnouncer::Notification(OtherEvent{"xbmc", "MyAddonEvent", CVariant{"hello"}});
 
   EXPECT_EQ("Other.MyAddonEvent", notification["method"].asString());
 }
 
-TEST(TestAnnouncementToJSONRPC, EveryDeclaredNotificationIsOneKodiSends)
+TEST_F(TestAnnouncementToJSONRPC, EveryDeclaredNotificationIsOneKodiSends)
 {
   std::set<std::string> announced;
   AddAnnounced<ANNOUNCEMENT::PlayerEvent>(announced);

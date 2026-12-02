@@ -6,7 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
-#include "interfaces/json-rpc/JSONUtils.h"
+#include "interfaces/json-rpc/FileItemHandler.h"
 #include "utils/Variant.h"
 
 #include <gtest/gtest.h>
@@ -15,10 +15,10 @@ using namespace JSONRPC;
 
 namespace
 {
-class CTestLookup : public CJSONUtils
+class CTestLookup : public CFileItemHandler
 {
 public:
-  using CJSONUtils::StatusFor;
+  using CFileItemHandler::StatusFor;
 };
 } // namespace
 

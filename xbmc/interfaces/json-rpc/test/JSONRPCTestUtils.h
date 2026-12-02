@@ -34,10 +34,6 @@ namespace JSONRPC
 class CAllCapabilityTransport : public ITransportLayer
 {
 public:
-  bool PrepareDownload(const char* path, CVariant& details, std::string& protocol) override
-  {
-    return false;
-  }
   int GetCapabilities() override { return TRANSPORT_LAYER_CAPABILITY_ALL; }
 };
 

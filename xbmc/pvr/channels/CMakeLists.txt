@@ -26,6 +26,7 @@ set(HEADERS PVRChannel.h
             PVRChannelGroups.h
             PVRChannelGroupsContainer.h
             PVRChannelNumber.h
+            PVRChannelType.h
             PVRRadioRDSInfoTag.h
             PVRChannelsPath.h)
 

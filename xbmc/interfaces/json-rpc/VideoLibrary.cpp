@@ -10,6 +10,7 @@
 
 #include "FileItem.h"
 #include "FileItemList.h"
+#include "JSONRPCFields.h"
 #include "PVROperations.h"
 #include "ServiceBroker.h"
 #include "Util.h"
@@ -18,6 +19,7 @@
 #include "addons/Scraper.h"
 #include "addons/addoninfo/AddonInfo.h"
 #include "interfaces/AnnouncementManager.h"
+#include "media/MediaSection.h"
 #include "messaging/ApplicationMessenger.h"
 #include "utils/ArtTypes.h"
 #include "utils/ContentNames.h"
@@ -43,6 +45,7 @@
 #include <vector>
 
 using namespace JSONRPC;
+namespace FIELD = KODI::JSONRPC::FIELD;
 namespace UPDATED_DETAIL = KODI::VIDEO::UPDATED_DETAIL;
 
 namespace
@@ -119,13 +122,21 @@ constexpr KindTraits KIND_TABLE[] = {
 
 constexpr LibraryKinds<KindTraits, CVideoDatabase> KINDS{KIND_TABLE};
 
-//! The kind whose id member \p item has, nullptr for none
-const KindTraits* TraitsOfIdIn(const CVariant& item)
+//! A property whose details the database reads from tables of their own
+struct AdditionalDetails
 {
-  const auto traits = std::ranges::find_if(KIND_TABLE, [&item](const KindTraits& kind)
-                                           { return item.isMember(kind.id); });
-  return traits == std::end(KIND_TABLE) ? nullptr : &*traits;
-}
+  const char* property;
+  int details;
+};
+
+constexpr AdditionalDetails ADDITIONAL_DETAILS[] = {
+    {FIELD::CAST, VideoDbDetailsCast},
+    {FIELD::RATINGS, VideoDbDetailsRating},
+    {FIELD::UNIQUE_ID, VideoDbDetailsUniqueID},
+    {FIELD::SHOW_LINK, VideoDbDetailsShowLink},
+    {FIELD::STREAM_DETAILS, VideoDbDetailsStream},
+    {FIELD::TAG, VideoDbDetailsTag},
+};
 
 //! Checks the query's parameters against the kind the caller named; \p checked has them filled
 JSONRPC_STATUS CheckForKind(const KindTraits& traits,
@@ -168,13 +179,14 @@ CVideoDatabase::PlayStateEdit PlayStateEditOf(const CVariant& properties,
                    { return properties.isMember(name) && !properties[name].isNull(); }};
 
   CVideoDatabase::PlayStateEdit edit;
-  if (given("playCount"))
+  if (given(FIELD::PLAY_COUNT))
     edit.playCount = details.GetPlayCount();
-  if (given("lastPlayed"))
+  if (given(FIELD::LAST_PLAYED))
     edit.lastPlayed = details.m_lastPlayed;
-  if (given("resume"))
-    edit.resume = CVideoDatabase::PlayStateEdit::Resume{properties["resume"]["position"].asDouble(),
-                                                        properties["resume"]["total"].asDouble()};
+  if (given(FIELD::RESUME))
+    edit.resume =
+        CVideoDatabase::PlayStateEdit::Resume{properties[FIELD::RESUME]["position"].asDouble(),
+                                              properties[FIELD::RESUME]["total"].asDouble()};
   return edit;
 }
 
@@ -311,9 +323,11 @@ JSONRPC_STATUS CVideoLibrary::GetItemProperties(const CVariant& parameterObject,
 
 JSONRPC_STATUS CVideoLibrary::SetItemProperties(const CVariant& parameterObject, CVariant& result)
 {
-  const KindTraits* traits = KINDS.Named(parameterObject["item"]["kind"].asString());
-  if (!traits)
+  const auto item = KINDS.Resolve(parameterObject["item"]);
+  if (!item)
     return InvalidParams;
+  const KindTraits* traits = item->traits;
+  const int id = item->id;
 
   CVariant properties;
   if (const JSONRPC_STATUS status =
@@ -322,16 +336,12 @@ JSONRPC_STATUS CVideoLibrary::SetItemProperties(const CVariant& parameterObject,
       status != OK)
     return status;
 
-  const int id = static_cast<int>(parameterObject["item"]["id"].asInteger());
-
-  CVideoInfoTag infos;
-  //! @todo API support for video version id
+  CFileItem stored;
   if (const JSONRPC_STATUS status =
-          StatusFor(KODI::VIDEO::LIBRARY::TryGetDetailsByTypeAndId(traits->type, id, infos, nullptr,
-                                                                   VideoDbDetailsAll, -1, -1),
-                    result, KINDS.ItemTarget(traits->kind, id));
+          ResolveItem(traits->kind, id, KINDS.ItemTarget(traits->kind, id), stored, result);
       status != OK)
     return status;
+  CVideoInfoTag& infos = *stored.GetVideoInfoTag();
 
   const DetailsEdit edit = EditDetails(properties, infos);
   if (traits->kind == VideoKind::Season && ParameterNotNull(properties, "title"))
@@ -407,8 +417,6 @@ JSONRPC_STATUS CVideoLibrary::AddItem(const CVariant& parameterObject, CVariant&
   }
 
   CVariant names{ReadableNames(properties, traits->fields)};
-  if (!names.isArray())
-    names = CVariant(CVariant::VariantTypeArray);
   names.push_back("title");
   if (const JSONRPC_STATUS status = ReadItemOwnConnection(traits->kind, id, names, result);
       status != OK)
@@ -481,17 +489,10 @@ JSONRPC_STATUS CVideoLibrary::ReadItemOwnConnection(VideoKind kind,
 
 namespace
 {
-enum class Facet
-{
-  GENRES,
-  TAGS,
-};
-
 //! The content a genre or tag listing of \p type reads, and the path of that listing
 std::optional<std::pair<VideoDbContentType, std::string>> FacetListing(KODI::MEDIA::TYPE type,
-                                                                       Facet facet)
+                                                                       bool genres)
 {
-  const bool genres{facet == Facet::GENRES};
   switch (type)
   {
     case KODI::MEDIA::TYPE::MOVIE:
@@ -511,41 +512,35 @@ std::optional<std::pair<VideoDbContentType, std::string>> FacetListing(KODI::MED
 
 JSONRPC_STATUS CVideoLibrary::GetGenres(const CVariant& parameterObject, CVariant& result)
 {
-  const auto listing{
-      FacetListing(MediaTypeFromName(parameterObject["type"].asString()), Facet::GENRES)};
-  if (!listing)
-    return InvalidParams;
-  const auto& [idContent, strPath] = *listing;
-
-  CFileItemList items;
-  if (!KODI::VIDEO::LIBRARY::GetGenresNav(strPath, items, idContent))
-    return InternalError;
-
-  /* need to set strTitle in each item*/
-  for (unsigned int i = 0; i < static_cast<unsigned int>(items.Size()); i++)
-    items[i]->GetVideoInfoTag()->m_strTitle = items[i]->GetLabel();
-
-  HandleFileItemList("genreId", false, "genres", items, parameterObject, result);
-  return OK;
+  return GetFacet(Facet::GENRES, parameterObject, result);
 }
 
 JSONRPC_STATUS CVideoLibrary::GetTags(const CVariant& parameterObject, CVariant& result)
 {
-  const auto listing{
-      FacetListing(MediaTypeFromName(parameterObject["type"].asString()), Facet::TAGS)};
+  return GetFacet(Facet::TAGS, parameterObject, result);
+}
+
+JSONRPC_STATUS CVideoLibrary::GetFacet(Facet facet,
+                                       const CVariant& parameterObject,
+                                       CVariant& result)
+{
+  const bool genres{facet == Facet::GENRES};
+  const auto listing{FacetListing(MediaTypeFromName(parameterObject["type"].asString()), genres)};
   if (!listing)
     return InvalidParams;
   const auto& [idContent, strPath] = *listing;
 
   CFileItemList items;
-  if (!KODI::VIDEO::LIBRARY::GetTagsNav(strPath, items, idContent))
+  if (!(genres ? KODI::VIDEO::LIBRARY::GetGenresNav(strPath, items, idContent)
+               : KODI::VIDEO::LIBRARY::GetTagsNav(strPath, items, idContent)))
     return InternalError;
 
   /* need to set strTitle in each item*/
   for (int i = 0; i < items.Size(); i++)
     items[i]->GetVideoInfoTag()->m_strTitle = items[i]->GetLabel();
 
-  HandleFileItemList("tagId", false, "tags", items, parameterObject, result);
+  HandleFileItemList(genres ? "genreId" : "tagId", false, genres ? "genres" : "tags", items,
+                     parameterObject, result);
   return OK;
 }
 
@@ -562,33 +557,12 @@ JSONRPC_STATUS CVideoLibrary::GetAvailableArt(const CVariant& parameterObject, C
 
 JSONRPC_STATUS CVideoLibrary::Refresh(const CVariant& parameterObject, CVariant& result)
 {
-  const KindTraits* traits = KINDS.Named(parameterObject["item"]["kind"].asString());
-  if (!traits)
+  const auto item = KINDS.Resolve(parameterObject["item"]);
+  if (!item)
     return InvalidParams;
 
-  const int id = static_cast<int>(parameterObject["item"]["id"].asInteger());
-  return RefreshVideo(traits->kind, id, KINDS.ItemTarget(traits->kind, id), parameterObject,
-                      result);
-}
-
-JSONRPC_STATUS CVideoLibrary::RefreshMovie(const CVariant& parameterObject, CVariant& result)
-{
-  return RefreshById(parameterObject, result);
-}
-
-JSONRPC_STATUS CVideoLibrary::RefreshTVShow(const CVariant& parameterObject, CVariant& result)
-{
-  return RefreshById(parameterObject, result);
-}
-
-JSONRPC_STATUS CVideoLibrary::RefreshEpisode(const CVariant& parameterObject, CVariant& result)
-{
-  return RefreshById(parameterObject, result);
-}
-
-JSONRPC_STATUS CVideoLibrary::RefreshMusicVideo(const CVariant& parameterObject, CVariant& result)
-{
-  return RefreshById(parameterObject, result);
+  const VideoKind kind = item->traits->kind;
+  return RefreshVideo(kind, item->id, KINDS.ItemTarget(kind, item->id), parameterObject, result);
 }
 
 JSONRPC_STATUS CVideoLibrary::RefreshContentGeometry(const CVariant& parameterObject,
@@ -607,24 +581,18 @@ JSONRPC_STATUS CVideoLibrary::RefreshContentGeometry(const CVariant& parameterOb
   }
   else
   {
-    const KindTraits* traits = KINDS.Named(item["kind"].asString());
-    if (!traits)
+    const auto named = KINDS.Resolve(item);
+    if (!named)
       return InvalidParams;
 
-    if (traits->kind == VideoKind::Set || traits->kind == VideoKind::TVShow ||
-        traits->kind == VideoKind::Season)
-      return RefuseForKind("item", traits->type, result);
+    const VideoKind kind = named->traits->kind;
+    if (kind == VideoKind::Set || kind == VideoKind::TVShow || kind == VideoKind::Season)
+      return RefuseForKind("item", named->traits->type, result);
 
-    const int id = static_cast<int>(item["id"].asInteger());
-    CVideoInfoTag infos;
     if (const JSONRPC_STATUS status =
-            StatusFor(KODI::VIDEO::LIBRARY::TryGetDetailsByTypeAndId(
-                          traits->type, id, infos, nullptr, VideoDbDetailsAll, -1, -1),
-                      result, KINDS.ItemTarget(traits->kind, id));
+            ResolveItem(kind, named->id, KINDS.ItemTarget(kind, named->id), fileItem, result);
         status != OK)
       return status;
-
-    fileItem.SetFromVideoInfoTag(infos);
   }
 
   const KODI::VIDEO::GEOMETRY::SamplingDepth depth{
@@ -634,26 +602,6 @@ JSONRPC_STATUS CVideoLibrary::RefreshContentGeometry(const CVariant& parameterOb
     return Fail(result, Unavailable, Reason::MeasureFailed);
 
   return ACK;
-}
-
-JSONRPC_STATUS CVideoLibrary::RemoveMovie(const CVariant& parameterObject, CVariant& result)
-{
-  return RemoveVideo(parameterObject);
-}
-
-JSONRPC_STATUS CVideoLibrary::RemoveTVShow(const CVariant& parameterObject, CVariant& result)
-{
-  return RemoveVideo(parameterObject);
-}
-
-JSONRPC_STATUS CVideoLibrary::RemoveEpisode(const CVariant& parameterObject, CVariant& result)
-{
-  return RemoveVideo(parameterObject);
-}
-
-JSONRPC_STATUS CVideoLibrary::RemoveMusicVideo(const CVariant& parameterObject, CVariant& result)
-{
-  return RemoveVideo(parameterObject);
 }
 
 JSONRPC_STATUS CVideoLibrary::Scan(const CVariant& parameterObject, CVariant& result)
@@ -673,8 +621,7 @@ JSONRPC_STATUS CVideoLibrary::Scan(const CVariant& parameterObject, CVariant& re
     if (!isSource)
       return InternalError;
     if (!*isSource)
-      return Fail(result, NotFound, Reason::NoSuchSource,
-                  Target("directory", parameterObject["directory"]));
+      return Fail(result, NotFound, Reason::NoSuchSource, Target(parameterObject, "directory"));
   }
 
   std::string cmd =
@@ -757,13 +704,14 @@ JSONRPC_STATUS CVideoLibrary::Clean(const CVariant& parameterObject, CVariant& r
     // a directory that resolves to no library path leaves the clean nothing to touch
     const std::string contentParam = parameterObject["content"].asString();
 
+    const bool everyKind{KODI::MEDIA::MediaSectionFromName(contentParam) ==
+                         KODI::MEDIA::MediaSection::VIDEO};
+
     std::set<int> paths;
-    if (!KODI::VIDEO::LIBRARY::GetPathsForCleaning(
-            directory, contentParam == "video" ? "" : contentParam, paths))
+    if (!KODI::VIDEO::LIBRARY::GetPathsForCleaning(directory, everyKind ? "" : contentParam, paths))
       return InternalError;
     if (paths.empty())
-      return Fail(result, NotFound, Reason::NotInLibrary,
-                  Target("directory", parameterObject["directory"]));
+      return Fail(result, NotFound, Reason::NotInLibrary, Target(parameterObject, "directory"));
   }
 
   std::string cmd;
@@ -853,19 +801,12 @@ int CVideoLibrary::GetDetailsFromJsonParameters(const CVariant& parameterObject)
   for (CVariant::const_iterator_array itr = properties.begin_array(); itr != properties.end_array();
        ++itr)
   {
-    std::string propertyValue = itr->asString();
-    if (propertyValue == "cast")
-      details = details | VideoDbDetailsCast;
-    else if (propertyValue == "ratings")
-      details = details | VideoDbDetailsRating;
-    else if (propertyValue == "uniqueId")
-      details = details | VideoDbDetailsUniqueID;
-    else if (propertyValue == "showLink")
-      details = details | VideoDbDetailsShowLink;
-    else if (propertyValue == "streamDetails")
-      details = details | VideoDbDetailsStream;
-    else if (propertyValue == "tag")
-      details = details | VideoDbDetailsTag;
+    const std::string propertyValue = itr->asString();
+    const auto additional =
+        std::ranges::find_if(ADDITIONAL_DETAILS, [&propertyValue](const AdditionalDetails& entry)
+                             { return propertyValue == entry.property; });
+    if (additional != std::end(ADDITIONAL_DETAILS))
+      details = details | additional->details;
   }
   return details;
 }
@@ -884,10 +825,10 @@ JSONRPC_STATUS CVideoLibrary::HandleItems(const char* idProperty,
   return OK;
 }
 
-JSONRPC_STATUS CVideoLibrary::RemoveVideo(const CVariant &parameterObject)
+JSONRPC_STATUS CVideoLibrary::RemoveVideo(VideoKind kind, const CVariant& parameterObject)
 {
   // each Remove method's schema requires its kind's id
-  const KindTraits& traits = *TraitsOfIdIn(parameterObject);
+  const KindTraits& traits = KINDS.Of(kind);
   const int id = static_cast<int>(parameterObject[traits.id].asInteger());
   if (!KODI::VIDEO::LIBRARY::DeleteItem(DatabaseUtils::VideoContentTypeFromMediaType(traits.type),
                                         id))
@@ -897,15 +838,14 @@ JSONRPC_STATUS CVideoLibrary::RemoveVideo(const CVariant &parameterObject)
   return ACK;
 }
 
-JSONRPC_STATUS CVideoLibrary::RefreshById(const CVariant& parameterObject, CVariant& result)
+JSONRPC_STATUS CVideoLibrary::RefreshById(VideoKind kind,
+                                          const CVariant& parameterObject,
+                                          CVariant& result)
 {
-  const KindTraits* traits = TraitsOfIdIn(parameterObject);
-  if (!traits)
-    return InvalidParams;
-
-  const CVariant& id = parameterObject[traits->id];
-  return RefreshVideo(traits->kind, static_cast<int>(id.asInteger()), Target(traits->id, id),
-                      parameterObject, result);
+  // each deprecated Refresh method's schema requires its kind's id
+  const char* idName = KINDS.Of(kind).id;
+  return RefreshVideo(kind, static_cast<int>(parameterObject[idName].asInteger()),
+                      Target(parameterObject, idName), parameterObject, result);
 }
 
 JSONRPC_STATUS CVideoLibrary::RefreshVideo(VideoKind kind,
@@ -915,7 +855,7 @@ JSONRPC_STATUS CVideoLibrary::RefreshVideo(VideoKind kind,
                                            CVariant& result)
 {
   const std::shared_ptr<CFileItem> item = std::make_shared<CFileItem>();
-  const JSONRPC_STATUS status = ResolveRefreshItem(kind, id, target, *item, result);
+  const JSONRPC_STATUS status = ResolveItem(kind, id, target, *item, result);
   if (status != OK)
   {
     return status;
@@ -930,7 +870,7 @@ JSONRPC_STATUS CVideoLibrary::RefreshVideo(VideoKind kind,
   return ACK;
 }
 
-JSONRPC_STATUS CVideoLibrary::ResolveRefreshItem(
+JSONRPC_STATUS CVideoLibrary::ResolveItem(
     VideoKind kind, int id, const CVariant& target, CFileItem& item, CVariant& result)
 {
   CVideoInfoTag details;
@@ -979,8 +919,8 @@ void CVideoLibrary::UpdateVideoTag(const CVariant& parameterObject,
 {
   if (ParameterNotNull(parameterObject, "title"))
     details.SetTitle(parameterObject["title"].asString());
-  if (ParameterNotNull(parameterObject, "playCount"))
-    details.SetPlayCount(static_cast<int>(parameterObject["playCount"].asInteger()));
+  if (ParameterNotNull(parameterObject, FIELD::PLAY_COUNT))
+    details.SetPlayCount(static_cast<int>(parameterObject[FIELD::PLAY_COUNT].asInteger()));
   if (ParameterNotNull(parameterObject, "runtime"))
     details.SetDuration(static_cast<int>(parameterObject["runtime"].asInteger()));
 
@@ -1018,9 +958,9 @@ void CVideoLibrary::UpdateVideoTag(const CVariant& parameterObject,
     updatedDetails.insert(
         UPDATED_DETAIL::RATINGS); //Votes and ratings both need updates now, this will trigger those
   }
-  if (ParameterNotNull(parameterObject, "ratings"))
+  if (ParameterNotNull(parameterObject, FIELD::RATINGS))
   {
-    CVariant ratings = parameterObject["ratings"];
+    CVariant ratings = parameterObject[FIELD::RATINGS];
     for (CVariant::const_iterator_map rIt = ratings.begin_map(); rIt != ratings.end_map(); ++rIt)
     {
       if (rIt->second.isObject() && ParameterNotNull(rIt->second, "rating"))
@@ -1045,7 +985,7 @@ void CVideoLibrary::UpdateVideoTag(const CVariant& parameterObject,
       }
     }
   }
-  CopyIfGiven(parameterObject, "userRating", details.m_iUserRating);
+  CopyIfGiven(parameterObject, FIELD::USER_RATING, details.m_iUserRating);
   if (ParameterNotNull(parameterObject, "mpaa"))
     details.SetMPAARating(parameterObject["mpaa"].asString());
   if (ParameterNotNull(parameterObject, "imdbNumber"))
@@ -1053,9 +993,9 @@ void CVideoLibrary::UpdateVideoTag(const CVariant& parameterObject,
     details.SetUniqueID(parameterObject["imdbNumber"].asString());
     updatedDetails.insert(UPDATED_DETAIL::UNIQUE_ID);
   }
-  if (ParameterNotNull(parameterObject, "uniqueId"))
+  if (ParameterNotNull(parameterObject, FIELD::UNIQUE_ID))
   {
-    CVariant uniqueids = parameterObject["uniqueId"];
+    CVariant uniqueids = parameterObject[FIELD::UNIQUE_ID];
     for (CVariant::const_iterator_map idIt = uniqueids.begin_map(); idIt != uniqueids.end_map();
          ++idIt)
     {
@@ -1079,8 +1019,8 @@ void CVideoLibrary::UpdateVideoTag(const CVariant& parameterObject,
   }
   else if (ParameterNotNull(parameterObject, "year"))
     details.SetYear(static_cast<int>(parameterObject["year"].asInteger()));
-  if (ParameterNotNull(parameterObject, "lastPlayed"))
-    SetFromDBDateTime(parameterObject["lastPlayed"], details.m_lastPlayed);
+  if (ParameterNotNull(parameterObject, FIELD::LAST_PLAYED))
+    SetFromDBDateTime(parameterObject[FIELD::LAST_PLAYED], details.m_lastPlayed);
   if (ParameterNotNull(parameterObject, "firstAired"))
     SetFromDBDate(parameterObject["firstAired"], details.m_firstAired);
   if (ParameterNotNull(parameterObject, "productionCode"))
@@ -1118,12 +1058,12 @@ void CVideoLibrary::UpdateVideoTag(const CVariant& parameterObject,
   }
 
   std::vector<std::string> showLink(details.m_showLink);
-  UpdateVideoTagField(parameterObject, "showLink", UPDATED_DETAIL::SHOW_LINK, showLink,
+  UpdateVideoTagField(parameterObject, FIELD::SHOW_LINK, UPDATED_DETAIL::SHOW_LINK, showLink,
                       updatedDetails);
   details.SetShowLink(showLink);
 
   std::vector<std::string> tags(details.m_tags);
-  UpdateVideoTagField(parameterObject, "tag", UPDATED_DETAIL::TAG, tags, updatedDetails);
+  UpdateVideoTagField(parameterObject, FIELD::TAG, UPDATED_DETAIL::TAG, tags, updatedDetails);
   details.SetTags(tags);
 
   if (ParameterNotNull(parameterObject, "thumbnail"))

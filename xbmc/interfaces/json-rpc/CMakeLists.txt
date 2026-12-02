@@ -12,7 +12,6 @@ set(SOURCES AddonsExecuteAddon.cpp
             JSONRPC.cpp
             JSONServiceDescription.cpp
             JSONUtils.cpp
-            PlaybackModes.cpp
             PlayerOperations.cpp
             PlaylistOperations.cpp
             ProfilesOperations.cpp
@@ -39,11 +38,12 @@ set(HEADERS AddonsExecuteAddon.h
             ITransportLayer.h
             JSONRPC.h
             JSONRPCUtils.h
+            JSONRPCFields.h
             JSONServiceDescription.h
             JSONUtils.h
-            PlaybackModes.h
             PlayerOperations.h
             PlaylistOperations.h
+            PublishedPlayLists.h
             ProfilesOperations.h
             PVREpgFields.h
             PVROperations.h

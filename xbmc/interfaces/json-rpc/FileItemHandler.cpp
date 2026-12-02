@@ -12,11 +12,14 @@
 #include "DbUrl.h"
 #include "FileItemList.h"
 #include "FileOperations.h"
+#include "JSONRPCFields.h"
 #include "JSONServiceDescription.h"
 #include "PVREpgFields.h"
 #include "ServiceBroker.h"
 #include "Util.h"
 #include "VideoLibrary.h"
+#include "addons/AddonManager.h"
+#include "addons/Scraper.h"
 #include "addons/kodi-dev-kit/include/kodi/c-api/addon-instance/pvr/pvr_epg.h" // EPG_TAG_INVALID_UID
 #include "filesystem/Directory.h"
 #include "imagefiles/ImageFileURL.h"
@@ -59,6 +62,7 @@ using namespace MUSIC_INFO;
 using namespace JSONRPC;
 using namespace XFILE;
 using KODI::MEDIA::NameOf;
+namespace FIELD = KODI::JSONRPC::FIELD;
 
 namespace
 {
@@ -149,7 +153,7 @@ bool CFileItemHandler::GetField(const std::string& field,
   // overwrite serialized values
   if (item)
   {
-    if (field == "mimeType" && item->GetMimeType().empty())
+    if (field == FIELD::MIME_TYPE && item->GetMimeType().empty())
     {
       item->FillInMimeType(false);
       result[field] = item->GetMimeType();
@@ -159,7 +163,7 @@ bool CFileItemHandler::GetField(const std::string& field,
     if (item->HasPVRChannelInfoTag())
     {
       // Translate PVR.Details.Broadcast -> List.Item.Base format
-      if (field == "cast")
+      if (field == FIELD::CAST)
       {
         // string -> Video.Cast
         result[field] = TranslateEpgCast(info[field].asString());
@@ -444,7 +448,7 @@ void CFileItemHandler::HandleFileItem(const char* ID,
     if (fields.erase("file") > 0 && allowFile)
     {
       // A folder reports its own path so that file agrees with filetype
-      if (fields.contains("fileType") && item->IsFolder())
+      if (fields.contains(FIELD::FILE_TYPE) && item->IsFolder())
         object["file"] = item->GetPath();
       else if (item->HasVideoInfoTag() && !item->GetVideoInfoTag()->GetPath().empty())
         object["file"] = item->GetVideoInfoTag()->GetPath();
@@ -511,8 +515,8 @@ void CFileItemHandler::HandleFileItem(const char* ID,
         if (!object.isMember("type"))
           object["type"] = "unknown";
 
-        if (fields.contains("fileType"))
-          object["fileType"] = item->IsFolder() ? "directory" : "file";
+        if (fields.contains(FIELD::FILE_TYPE))
+          object[FIELD::FILE_TYPE] = item->IsFolder() ? "directory" : "file";
       }
     }
 
@@ -634,18 +638,18 @@ JSONRPC_STATUS CFileItemHandler::DiagnoseUnresolvedItem(const CVariant& item, CV
   {
     // A directory named as a file is a malformed request, not a reference that has gone stale
     if (XFILE::CDirectory::Exists(file, false))
-      return Fail(result, InvalidParams, Reason::NotAFile, Target("file", item["file"]));
-    return Fail(result, NotFound, Reason::NoSuchPath, Target("file", item["file"]));
+      return Fail(result, InvalidParams, Reason::NotAFile, Target(item, "file"));
+    return Fail(result, NotFound, Reason::NoSuchPath, Target(item, "file"));
   }
 
   const std::string directory{item["directory"].asString()};
   if (!directory.empty() && !XFILE::CDirectory::Exists(directory, false))
-    return Fail(result, NotFound, Reason::NoSuchPath, Target("directory", item["directory"]));
+    return Fail(result, NotFound, Reason::NoSuchPath, Target(item, "directory"));
 
   for (const std::string& identifier : LibraryIdentifiers())
   {
     if (item[identifier].asInteger(-1) > 0)
-      return Fail(result, NotFound, Reason::NoSuchItem, Target(identifier, item[identifier]));
+      return Fail(result, NotFound, Reason::NoSuchItem, Target(item, identifier));
   }
 
   return Fail(result, InvalidParams, Reason::NotPlayable);
@@ -744,6 +748,56 @@ void CFileItemHandler::AnnounceChange(ANNOUNCEMENT::AnnouncementFlag library,
   else
     CServiceBroker::GetAnnouncementManager()->Announce(
         ANNOUNCEMENT::AudioLibraryEvent{std::move(update)});
+}
+
+bool CFileItemHandler::EditArtwork(const CVariant& art,
+                                   KODI::ART::Artwork& artwork,
+                                   std::set<std::string, std::less<>>& removed)
+{
+  bool set = false;
+  for (CVariant::const_iterator_map artIt = art.begin_map(); artIt != art.end_map(); ++artIt)
+  {
+    if (artIt->second.isString() && !artIt->second.asString().empty())
+    {
+      artwork[artIt->first] = IMAGE_FILES::ToCacheKey(artIt->second.asString());
+      set = true;
+    }
+    else if (artIt->second.isNull())
+    {
+      artwork.erase(artIt->first);
+      removed.insert(artIt->first);
+    }
+  }
+  return set;
+}
+
+JSONRPC_STATUS CFileItemHandler::ResolveScraper(const std::string& scraperId,
+                                                ADDON::ContentType content,
+                                                const std::string& settings,
+                                                std::shared_ptr<ADDON::CScraper>& scraper,
+                                                CVariant& result)
+{
+  // Looked up by type: a scraper serving more than one content type has an instance per
+  // type, and the binding is stored with the instance's own content.
+  ADDON::AddonPtr addon;
+  ADDON::CAddonMgr& addonMgr = CServiceBroker::GetAddonMgr();
+  if (!addonMgr.GetAddon(scraperId, addon, ADDON::ScraperTypeFromContent(content),
+                         ADDON::OnlyEnabled::CHOICE_YES))
+  {
+    if (!addonMgr.GetAddon(scraperId, addon, ADDON::OnlyEnabled::CHOICE_YES))
+      return Fail(result, NotFound, Reason::NoSuchAddon, Target("scraperId", scraperId));
+    return InvalidParams;
+  }
+
+  scraper = std::dynamic_pointer_cast<ADDON::CScraper>(addon);
+  if (!scraper)
+    return InvalidParams;
+
+  // Without supplied XML a failure is the scraper's own defaults, not the caller's doing.
+  if (!scraper->SetPathSettings(content, settings) && !settings.empty())
+    return InvalidParams;
+
+  return OK;
 }
 
 void CFileItemHandler::Sort(CFileItemList &items, const CVariant &parameterObject)

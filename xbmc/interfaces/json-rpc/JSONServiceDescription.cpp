@@ -46,6 +46,8 @@ namespace
 {
 //! \brief Where a reference to a global type points: the schema files keep them all here
 constexpr std::string_view DEFS_POINTER = "#/$defs/";
+//! \brief The keyword of a reference to another schema
+constexpr char REF[] = "$ref";
 
 //! \brief Reduces a reference to the bare name the registry of global types is keyed by
 std::string RefToTypeId(const std::string& reference)
@@ -69,7 +71,7 @@ void CollectReferences(const CVariant& schema, std::vector<std::string>& referen
   {
     for (auto member = schema.begin_map(); member != schema.end_map(); ++member)
     {
-      if (member->first == "$ref" && member->second.isString())
+      if (member->first == REF && member->second.isString())
         references.push_back(RefToTypeId(member->second.asString()));
       else
         CollectReferences(member->second, references);
@@ -195,15 +197,15 @@ JsonRpcMethodMap CJSONServiceDescription::m_methodMaps[] = {
   { "VideoLibrary.GetAvailableArtTypes",            CVideoLibrary::GetAvailableArtTypes },
   { "VideoLibrary.GetAvailableArt",                 CVideoLibrary::GetAvailableArt },
   { "VideoLibrary.Refresh",                       CVideoLibrary::Refresh },
-  { "VideoLibrary.RefreshMovie",                    CVideoLibrary::RefreshMovie },
-  { "VideoLibrary.RefreshTVShow",                   CVideoLibrary::RefreshTVShow },
-  { "VideoLibrary.RefreshEpisode",                  CVideoLibrary::RefreshEpisode },
-  { "VideoLibrary.RefreshMusicVideo",               CVideoLibrary::RefreshMusicVideo },
+  { "VideoLibrary.RefreshMovie",                    CVideoLibrary::RefreshKind<VideoKind::Movie> },
+  { "VideoLibrary.RefreshTVShow",                   CVideoLibrary::RefreshKind<VideoKind::TVShow> },
+  { "VideoLibrary.RefreshEpisode",                  CVideoLibrary::RefreshKind<VideoKind::Episode> },
+  { "VideoLibrary.RefreshMusicVideo",               CVideoLibrary::RefreshKind<VideoKind::MusicVideo> },
   { "VideoLibrary.RefreshContentGeometry",          CVideoLibrary::RefreshContentGeometry },
-  { "VideoLibrary.RemoveMovie",                     CVideoLibrary::RemoveMovie },
-  { "VideoLibrary.RemoveTVShow",                    CVideoLibrary::RemoveTVShow },
-  { "VideoLibrary.RemoveEpisode",                   CVideoLibrary::RemoveEpisode },
-  { "VideoLibrary.RemoveMusicVideo",                CVideoLibrary::RemoveMusicVideo },
+  { "VideoLibrary.RemoveMovie",                     CVideoLibrary::RemoveKind<VideoKind::Movie> },
+  { "VideoLibrary.RemoveTVShow",                    CVideoLibrary::RemoveKind<VideoKind::TVShow> },
+  { "VideoLibrary.RemoveEpisode",                   CVideoLibrary::RemoveKind<VideoKind::Episode> },
+  { "VideoLibrary.RemoveMusicVideo",                CVideoLibrary::RemoveKind<VideoKind::MusicVideo> },
   { "VideoLibrary.Scan",                            CVideoLibrary::Scan },
   { "VideoLibrary.SetSourceContent",                CVideoLibrary::SetSourceContent },
   { "VideoLibrary.Export",                          CVideoLibrary::Export },
@@ -286,14 +288,13 @@ JsonRpcMethodMap CJSONServiceDescription::m_methodMaps[] = {
   { "Application.GetProperties",                    CApplicationOperations::GetProperties },
   { "Application.SetLogLevel",                        CApplicationOperations::SetLogLevel },
   { "Application.Quit",                             CApplicationOperations::Quit },
+  { "Application.GetTextures",                      CTextureOperations::GetTextures },
+  { "Application.RemoveTexture",                    CTextureOperations::RemoveTexture },
+  { "Application.GetDatabaseName",                  CDatabaseOperations::GetDatabaseName },
 
 // Favourites operations
   { "Favourites.GetFavourites",                     CFavouritesOperations::GetFavourites },
   { "Favourites.AddFavourite",                      CFavouritesOperations::AddFavourite },
-
-// Textures operations
-  { "Application.GetTextures",                         CTextureOperations::GetTextures },
-  { "Application.RemoveTexture",                       CTextureOperations::RemoveTexture },
 
 // Settings operations
   { "Settings.GetLevel",                            CSettingsOperations::GetLevel },
@@ -307,11 +308,6 @@ JsonRpcMethodMap CJSONServiceDescription::m_methodMaps[] = {
   { "Settings.GetSkinSettings",                     CSettingsOperations::GetSkinSettings },
   { "Settings.GetSkinSettingValue",                 CSettingsOperations::GetSkinSettingValue },
   { "Settings.SetSkinSettingValue",                 CSettingsOperations::SetSkinSettingValue },
-
-// XBMC operations
-
-// Database operations
-  { "Application.GetDatabaseName",                     CDatabaseOperations::GetDatabaseName },
 };
 
 // clang-format on
@@ -339,10 +335,10 @@ bool JSONSchemaTypeDefinition::Parse(const CVariant& value)
 
   // Check if the type of the parameter defines a json reference
   // to a type defined somewhere else
-  if (value.isMember("$ref") && value["$ref"].isString())
+  if (value.isMember(REF) && value[REF].isString())
   {
     // Get the name of the referenced type
-    std::string refType = RefToTypeId(value["$ref"].asString());
+    std::string refType = RefToTypeId(value[REF].asString());
     // Check if the referenced type exists
     JSONSchemaTypeDefinitionPtr referencedTypeDef = CJSONServiceDescription::GetType(refType);
     if (refType.empty() || referencedTypeDef.get() == nullptr)
@@ -406,7 +402,7 @@ bool JSONSchemaTypeDefinition::Parse(const CVariant& value)
     for (unsigned int extendsIndex = 0; extendsIndex < value["allOf"].size(); extendsIndex++)
     {
       const CVariant& member = value["allOf"][extendsIndex];
-      if (!member.isObject() || !member.isMember("$ref") || !member["$ref"].isString())
+      if (!member.isObject() || !member.isMember(REF) || !member[REF].isString())
       {
         extends.clear();
         CLog::Log(LOGDEBUG,
@@ -414,7 +410,7 @@ bool JSONSchemaTypeDefinition::Parse(const CVariant& value)
         return false;
       }
 
-      std::string extendsName = RefToTypeId(member["$ref"].asString());
+      std::string extendsName = RefToTypeId(member[REF].asString());
       if (extendsName.empty())
         continue;
 
@@ -515,7 +511,7 @@ bool JSONSchemaTypeDefinition::Parse(const CVariant& value)
           return false;
         }
         defaultValue[itr->first] = propertyType->defaultValue;
-        properties.add(propertyType);
+        properties[propertyType->name] = propertyType;
       }
     }
 
@@ -525,8 +521,7 @@ bool JSONSchemaTypeDefinition::Parse(const CVariant& value)
            requiredIndex++)
       {
         const std::string propertyName = value["required"][requiredIndex].asString();
-        CJsonSchemaPropertiesMap::JSONSchemaPropertiesIterator propertyIterator =
-            properties.find(propertyName);
+        const auto propertyIterator = properties.find(propertyName);
         if (propertyIterator == properties.end())
         {
           CLog::Log(LOGDEBUG, "JSONRPC: JSON schema type {} requires an unknown property {}", name,
@@ -839,9 +834,8 @@ JSONRPC_STATUS JSONSchemaTypeDefinition::Check(const CVariant& value,
   if (HasType(type, ObjectValue) && value.isObject())
   {
     unsigned int handled = 0;
-    JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::JSONSchemaPropertiesIterator propertiesEnd = properties.end();
-    JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::JSONSchemaPropertiesIterator propertiesIterator;
-    for (propertiesIterator = properties.begin(); propertiesIterator != propertiesEnd; ++propertiesIterator)
+    for (auto propertiesIterator = properties.begin(); propertiesIterator != properties.end();
+         ++propertiesIterator)
     {
       if (value.isMember(propertiesIterator->second->name))
       {
@@ -1001,7 +995,7 @@ void JSONSchemaTypeDefinition::Print(bool isGlobal,
     output["id"] = ID;
   else if (!ID.empty())
   {
-    output["$ref"] = TypeIdToRef(ID);
+    output[REF] = TypeIdToRef(ID);
     typeReference = true;
   }
 
@@ -1023,7 +1017,7 @@ void JSONSchemaTypeDefinition::Print(bool isGlobal,
       for (const auto& base : extends)
       {
         CVariant extendsOutput = CVariant(CVariant::VariantTypeObject);
-        extendsOutput["$ref"] = TypeIdToRef(base->ID);
+        extendsOutput[REF] = TypeIdToRef(base->ID);
         output["allOf"].append(extendsOutput);
       }
     }
@@ -1097,9 +1091,8 @@ void JSONSchemaTypeDefinition::Print(bool isGlobal,
         output["properties"] = CVariant(CVariant::VariantTypeObject);
         CVariant requiredProperties = CVariant(CVariant::VariantTypeArray);
 
-        JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::JSONSchemaPropertiesIterator propertiesEnd = properties.end();
-        JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::JSONSchemaPropertiesIterator propertiesIterator;
-        for (propertiesIterator = properties.begin(); propertiesIterator != propertiesEnd; ++propertiesIterator)
+        for (auto propertiesIterator = properties.begin(); propertiesIterator != properties.end();
+             ++propertiesIterator)
         {
           propertiesIterator->second->Print(false, true, printDescriptions,
                                             output["properties"][propertiesIterator->first]);
@@ -1176,37 +1169,6 @@ void JSONSchemaTypeDefinition::ResolveReference()
   // This will have been overwritten by the copy of the reference
   // type so we need to set it again
   referencedTypeSet = true;
-}
-
-JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::CJsonSchemaPropertiesMap() :
-   m_propertiesmap(std::map<std::string, JSONSchemaTypeDefinitionPtr>())
-{
-}
-
-void JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::add(
-    const JSONSchemaTypeDefinitionPtr& property)
-{
-  m_propertiesmap[property->name] = property;
-}
-
-JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::JSONSchemaPropertiesIterator JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::begin() const
-{
-  return m_propertiesmap.begin();
-}
-
-JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::JSONSchemaPropertiesIterator JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::find(const std::string& key) const
-{
-  return m_propertiesmap.find(key);
-}
-
-JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::JSONSchemaPropertiesIterator JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::end() const
-{
-  return m_propertiesmap.end();
-}
-
-unsigned int JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::size() const
-{
-  return static_cast<unsigned int>(m_propertiesmap.size());
 }
 
 JsonRpcMethod::JsonRpcMethod()
@@ -1331,16 +1293,14 @@ bool JsonRpcMethod::parseReasons(const CVariant& value)
     for (auto reason = entry->second.begin_array(); reason != entry->second.end_array(); ++reason)
     {
       const std::string reasonName = reason->asString();
-      const auto description = std::ranges::find_if(
-          JSONRPC_REASON_DESCRIPTIONS, [&reasonName](const JsonRpcReasonDescription& candidate)
-          { return reasonName == candidate.name; });
-      if (description == std::end(JSONRPC_REASON_DESCRIPTIONS))
+      const JsonRpcReasonDescription* description = ReasonFromName(reasonName);
+      if (description == nullptr)
       {
         CLog::Log(LOGDEBUG, "JSONRPC: Method {} declares an unknown reason \"{}\"", name,
                   reasonName);
         return false;
       }
-      refined.push_back(&(*description));
+      refined.push_back(description);
     }
     reasons.emplace_back(*error, std::move(refined));
   }
@@ -1363,16 +1323,13 @@ bool JsonRpcMethod::parseErrors(const CVariant& value)
   for (unsigned int index = 0; index < value["errors"].size(); index++)
   {
     const std::string errorName = value["errors"][index].asString();
-    const auto description =
-        std::find_if(JSONRPC_STATUS_DESCRIPTIONS.begin(), JSONRPC_STATUS_DESCRIPTIONS.end(),
-                     [&errorName](const JsonRpcStatusDescription& candidate)
-                     { return errorName == candidate.name; });
-    if (description == JSONRPC_STATUS_DESCRIPTIONS.end())
+    const JsonRpcStatusDescription* description = StatusFromName(errorName);
+    if (description == nullptr)
     {
       CLog::Log(LOGDEBUG, "JSONRPC: Method {} declares an unknown error \"{}\"", name, errorName);
       return false;
     }
-    errors.push_back(&(*description));
+    errors.push_back(description);
   }
 
   return true;
@@ -1538,7 +1495,7 @@ bool CJSONServiceDescription::prepareDescription(std::string &description, CVari
     name = member->first;
 
   if (name.empty() ||
-      (!descriptionObject[name].isMember("type") && !descriptionObject[name].isMember("$ref") &&
+      (!descriptionObject[name].isMember("type") && !descriptionObject[name].isMember(REF) &&
        !descriptionObject[name].isMember("allOf") && !descriptionObject[name].isMember("anyOf")))
   {
     CLog::Log(LOGERROR, "JSONRPC: Invalid JSON Schema definition for \"{}\"", name);
@@ -1734,6 +1691,11 @@ bool CJSONServiceDescription::AddNotification(const std::string &jsonNotificatio
   return true;
 }
 
+bool CJSONServiceDescription::HasNotification(std::string_view name)
+{
+  return m_notifications.contains(std::string{name});
+}
+
 bool CJSONServiceDescription::AddEnum(const std::string &name, const std::vector<CVariant> &values, CVariant::VariantType type /* = CVariant::VariantTypeNull */, const CVariant &defaultValue /* = CVariant::ConstNullVariant */)
 {
   if (name.empty() || m_types.contains(name) || values.empty())
@@ -1897,14 +1859,12 @@ JSONRPC_STATUS CJSONServiceDescription::Print(CVariant &result, ITransportLayer 
     }
     else if (filterByType == "error")
     {
-      const auto errorIterator =
-          std::find_if(JSONRPC_STATUS_DESCRIPTIONS.begin(), JSONRPC_STATUS_DESCRIPTIONS.end(),
-                       [&name](const JsonRpcStatusDescription& description)
-                       { return name == description.name; });
-      if (errorIterator != JSONRPC_STATUS_DESCRIPTIONS.end())
-        errors.push_back(&(*errorIterator));
-      else
+      const JsonRpcStatusDescription* error = StatusFromName(name);
+      if (error == nullptr)
+      {
         return InvalidParams;
+      }
+      errors.push_back(error);
     }
     else
       return InvalidParams;
@@ -2198,10 +2158,8 @@ void CJSONServiceDescription::getReferencedTypes(const JSONSchemaTypeDefinitionP
   // If the current type is an object we need to check its properties
   if (HasType(type->type, ObjectValue))
   {
-    JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::JSONSchemaPropertiesIterator iter;
-    JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::JSONSchemaPropertiesIterator iterEnd = type->properties.end();
-    for (iter = type->properties.begin(); iter != iterEnd; ++iter)
-      getReferencedTypes(iter->second, referencedTypes);
+    for (const auto& property : type->properties)
+      getReferencedTypes(property.second, referencedTypes);
     if (type->additionalProperties != nullptr)
     {
       getReferencedTypes(type->additionalProperties, referencedTypes);

@@ -12,9 +12,11 @@
 #include "JSONRPC.h"
 
 #include <functional>
+#include <initializer_list>
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class CFileItem;
@@ -42,6 +44,11 @@ enum PlayerType
   Audio,
   Picture
 };
+
+//! The playlist a player plays: none for the slideshow's, and the video one for None
+std::optional<KODI::PLAYLIST::Type> PlayListOf(PlayerType player);
+//! A player's name in the interfaces, which is the name of the playlist it plays
+std::string_view NameOf(PlayerType player);
 
 class CPlayerOperations : CFileItemHandler
 {
@@ -141,6 +148,13 @@ private:
   static JSONRPC_STATUS ForEachTarget(const CVariant& parameterObject,
                                       CVariant& result,
                                       const std::function<JSONRPC_STATUS(PlayerType)>& verb);
+  //! As ForEachTarget, for a verb that acts only on the \p applicable players and fails as
+  //! not-applicable on any other.
+  static JSONRPC_STATUS ForEachApplicableTarget(
+      const CVariant& parameterObject,
+      CVariant& result,
+      std::initializer_list<PlayerType> applicable,
+      const std::function<JSONRPC_STATUS(PlayerType)>& verb);
   /*!
    * \brief As ForEachTarget, for a verb about the playlist, which may name one that is not playing.
    * A failure's reason concerns the playlist of the player it failed on, unless the verb names

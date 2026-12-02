@@ -11,7 +11,7 @@
 #include "FileItem.h"
 #include "FileItemList.h"
 #include "GUIUserMessages.h"
-#include "PlaybackModes.h"
+#include "PublishedPlayLists.h"
 #include "ServiceBroker.h"
 #include "application/ApplicationPlayLists.h"
 #include "guilib/GUIComponent.h"
@@ -27,10 +27,9 @@
 #include "utils/Variant.h"
 
 #include <algorithm>
-#include <array>
 #include <memory>
 #include <optional>
-#include <string_view>
+#include <string>
 #include <vector>
 
 using namespace JSONRPC;
@@ -39,25 +38,9 @@ using KODI::MESSAGING::TransferToMessenger;
 
 namespace
 {
-// The playlists the interface publishes, by name. Pictures is the slideshow's list, not a CPlayList.
-struct PublishedPlayList
+const PublishedPlayList* NamedIn(const CVariant& parameterObject)
 {
-  std::string_view name; // Playlist.Name, which is also its Playlist.Type
-  std::optional<PLAYLIST::Type> type;
-  KODI::MEDIA::MediaSection media; // the "media" an item added to it is read as
-};
-
-constexpr std::array<PublishedPlayList, 3> PUBLISHED_PLAYLISTS{{
-    {PLAYLIST::NameOf(PLAYLIST::Audio), PLAYLIST::Audio, KODI::MEDIA::MediaSection::MUSIC},
-    {PLAYLIST::NameOf(PLAYLIST::Video), PLAYLIST::Video, KODI::MEDIA::MediaSection::VIDEO},
-    {PLAYLIST::PICTURE_NAME, std::nullopt, KODI::MEDIA::MediaSection::PICTURES},
-}};
-
-const PublishedPlayList* FindPublished(const CVariant& parameterObject)
-{
-  const std::string name = parameterObject["playlist"].asString();
-  const auto it = std::ranges::find(PUBLISHED_PLAYLISTS, name, &PublishedPlayList::name);
-  return it == PUBLISHED_PLAYLISTS.end() ? nullptr : &*it;
+  return FindPublished(parameterObject["playlist"].asString());
 }
 
 bool IsMediaAccepted(KODI::MEDIA::MediaSection media, const CVariant& item)
@@ -82,6 +65,82 @@ CVariant UnresolvedEntry(const CVariant& item, const CVariant& diagnosis)
 CVariant PlayListTarget(const PublishedPlayList& playList)
 {
   return Target("playlist", std::string{playList.name});
+}
+
+//! Finds the playlist an edit names in \p playList; the slideshow's list takes no edits
+JSONRPC_STATUS FindEditable(const CVariant& parameterObject,
+                            CVariant& result,
+                            const PublishedPlayList*& playList)
+{
+  playList = NamedIn(parameterObject);
+  if (!playList)
+  {
+    return FailedToExecute;
+  }
+  if (!playList->type)
+  {
+    return Fail(result, FailedToExecute, Reason::NotApplicable, PlayListTarget(*playList));
+  }
+  return OK;
+}
+
+/*!
+ * \brief Set a playlist's shuffle: true, false or "toggle". Asking for the state in force changes
+ * nothing.
+ * \return ACK, or FailedToExecute if the change did not take.
+ */
+JSONRPC_STATUS ApplyShuffle(PLAYLIST::Type type, const CVariant& shuffle)
+{
+  const auto playLists = CServiceBroker::GetPlayLists();
+  const bool before = playLists->IsShuffled(type);
+  if (!shuffle.isBoolean() || shuffle.asBoolean() != before)
+    CServiceBroker::GetAppMessenger()->SendMsg(
+        TMSG_PLAYLISTPLAYER_SHUFFLE, static_cast<int>(type),
+        shuffle.isBoolean() ? static_cast<int>(shuffle.asBoolean()) : -1);
+
+  const bool after = playLists->IsShuffled(type);
+  if (shuffle.isBoolean() ? after != shuffle.asBoolean() : after == before)
+    return FailedToExecute;
+  return ACK;
+}
+
+/*!
+ * \brief Set a playlist's repeat: "off", "one", "all" or "cycle".
+ * \return ACK, or FailedToExecute if the change did not take.
+ */
+JSONRPC_STATUS ApplyRepeat(PLAYLIST::Type type, const CVariant& repeat)
+{
+  const auto playLists = CServiceBroker::GetPlayLists();
+  const std::string wanted = repeat.asString();
+  const PLAYLIST::Repeat before = playLists->GetRepeat(type);
+
+  CServiceBroker::GetAppMessenger()->SendMsg(TMSG_PLAYLISTPLAYER_REPEAT, static_cast<int>(type), -1,
+                                             nullptr, wanted);
+
+  const PLAYLIST::Repeat after = playLists->GetRepeat(type);
+  if (wanted == "cycle")
+    return after == before ? FailedToExecute : ACK;
+  return PLAYLIST::RepeatFromName(wanted) == after ? ACK : FailedToExecute;
+}
+
+//! Fails as not-applicable when asked to unshuffle: a running slideshow cannot be.
+JSONRPC_STATUS ShuffleSlideshow(const CVariant& shuffle, CVariant& result)
+{
+  CSlideShowDelegator& slideShow = CServiceBroker::GetSlideShowDelegator();
+  if (slideShow.NumSlides() < 0)
+    return FailedToExecute;
+
+  const bool toggle = shuffle.isString();
+  if (slideShow.IsShuffled())
+  {
+    if ((shuffle.isBoolean() && !shuffle.asBoolean()) || toggle)
+      return Fail(result, FailedToExecute, Reason::NotApplicable);
+    return ACK;
+  }
+
+  if ((shuffle.isBoolean() && shuffle.asBoolean()) || toggle)
+    slideShow.Shuffle();
+  return ACK;
 }
 } // namespace
 
@@ -143,7 +202,7 @@ JSONRPC_STATUS CPlaylistOperations::GetPlaylists(const CVariant& parameterObject
 JSONRPC_STATUS CPlaylistOperations::GetProperties(const CVariant& parameterObject, CVariant& result)
 {
   const auto playLists{CServiceBroker::GetPlayLists()};
-  const PublishedPlayList* playList = FindPublished(parameterObject);
+  const PublishedPlayList* playList = NamedIn(parameterObject);
   for (auto it = parameterObject["properties"].begin_array();
        it != parameterObject["properties"].end_array(); ++it)
   {
@@ -185,7 +244,7 @@ JSONRPC_STATUS CPlaylistOperations::GetProperties(const CVariant& parameterObjec
 
 JSONRPC_STATUS CPlaylistOperations::GetItems(const CVariant& parameterObject, CVariant& result)
 {
-  const PublishedPlayList* playList = FindPublished(parameterObject);
+  const PublishedPlayList* playList = NamedIn(parameterObject);
 
   CFileItemList list;
   if (playList && playList->type)
@@ -221,7 +280,7 @@ JSONRPC_STATUS CPlaylistOperations::GetItems(const CVariant& parameterObject, CV
 
 JSONRPC_STATUS CPlaylistOperations::Add(const CVariant& parameterObject, CVariant& result)
 {
-  const PublishedPlayList* playList = FindPublished(parameterObject);
+  const PublishedPlayList* playList = NamedIn(parameterObject);
   if (!playList)
     return InvalidParams;
 
@@ -279,11 +338,9 @@ JSONRPC_STATUS CPlaylistOperations::Add(const CVariant& parameterObject, CVarian
 
 JSONRPC_STATUS CPlaylistOperations::Insert(const CVariant& parameterObject, CVariant& result)
 {
-  const PublishedPlayList* playList = FindPublished(parameterObject);
-  if (!playList)
-    return FailedToExecute;
-  if (!playList->type)
-    return Fail(result, FailedToExecute, Reason::NotApplicable, PlayListTarget(*playList));
+  const PublishedPlayList* playList = nullptr;
+  if (const JSONRPC_STATUS status = FindEditable(parameterObject, result, playList); status != OK)
+    return status;
 
   CFileItemList list;
   CVariant unresolved{CVariant::VariantTypeArray};
@@ -305,7 +362,7 @@ JSONRPC_STATUS CPlaylistOperations::Insert(const CVariant& parameterObject, CVar
 
 JSONRPC_STATUS CPlaylistOperations::SetShuffle(const CVariant& parameterObject, CVariant& result)
 {
-  const PublishedPlayList* playList = FindPublished(parameterObject);
+  const PublishedPlayList* playList = NamedIn(parameterObject);
   if (!playList)
     return InvalidParams;
 
@@ -320,22 +377,18 @@ JSONRPC_STATUS CPlaylistOperations::SetShuffle(const CVariant& parameterObject, 
 
 JSONRPC_STATUS CPlaylistOperations::SetRepeat(const CVariant& parameterObject, CVariant& result)
 {
-  const PublishedPlayList* playList = FindPublished(parameterObject);
-  if (!playList)
-    return FailedToExecute;
-  if (!playList->type)
-    return Fail(result, FailedToExecute, Reason::NotApplicable, PlayListTarget(*playList));
+  const PublishedPlayList* playList = nullptr;
+  if (const JSONRPC_STATUS status = FindEditable(parameterObject, result, playList); status != OK)
+    return status;
 
   return ApplyRepeat(*playList->type, parameterObject["repeat"]);
 }
 
 JSONRPC_STATUS CPlaylistOperations::Remove(const CVariant& parameterObject, CVariant& result)
 {
-  const PublishedPlayList* playList = FindPublished(parameterObject);
-  if (!playList)
-    return FailedToExecute;
-  if (!playList->type)
-    return Fail(result, FailedToExecute, Reason::NotApplicable, PlayListTarget(*playList));
+  const PublishedPlayList* playList = nullptr;
+  if (const JSONRPC_STATUS status = FindEditable(parameterObject, result, playList); status != OK)
+    return status;
 
   const int position = static_cast<int>(parameterObject["position"].asInteger());
   return CServiceBroker::GetPlayLists()->Remove(*playList->type, position) ? ACK : InvalidParams;
@@ -343,7 +396,7 @@ JSONRPC_STATUS CPlaylistOperations::Remove(const CVariant& parameterObject, CVar
 
 JSONRPC_STATUS CPlaylistOperations::Clear(const CVariant& parameterObject, CVariant& result)
 {
-  const PublishedPlayList* playList = FindPublished(parameterObject);
+  const PublishedPlayList* playList = NamedIn(parameterObject);
   if (playList && playList->type)
   {
     CServiceBroker::GetPlayLists()->Clear(*playList->type);
@@ -362,11 +415,9 @@ JSONRPC_STATUS CPlaylistOperations::Clear(const CVariant& parameterObject, CVari
 
 JSONRPC_STATUS CPlaylistOperations::Swap(const CVariant& parameterObject, CVariant& result)
 {
-  const PublishedPlayList* playList = FindPublished(parameterObject);
-  if (!playList)
-    return FailedToExecute;
-  if (!playList->type)
-    return Fail(result, FailedToExecute, Reason::NotApplicable, PlayListTarget(*playList));
+  const PublishedPlayList* playList = nullptr;
+  if (const JSONRPC_STATUS status = FindEditable(parameterObject, result, playList); status != OK)
+    return status;
 
   CServiceBroker::GetPlayLists()->Swap(*playList->type,
                                        static_cast<int>(parameterObject["position1"].asInteger()),

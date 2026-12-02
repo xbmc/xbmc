@@ -41,7 +41,6 @@ namespace JSONRPC
     //! \brief Number of request workers currently running, across every connection
     static unsigned int GetActiveWorkers();
 
-    bool PrepareDownload(const char *path, CVariant &details, std::string &protocol) override;
     int GetCapabilities() override;
 
     void OnAnnouncement(const ANNOUNCEMENT::Announcement& announcement) override;

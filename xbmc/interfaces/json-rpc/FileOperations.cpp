@@ -11,6 +11,7 @@
 #include "AudioLibrary.h"
 #include "FileItem.h"
 #include "FileItemList.h"
+#include "JSONRPCFields.h"
 #include "MediaSource.h"
 #include "ServiceBroker.h"
 #include "URL.h"
@@ -39,10 +40,11 @@
 
 using namespace KODI;
 using namespace KODI::REGEXP;
-using namespace JSONRPC;
+using namespace ::JSONRPC;
 using namespace XFILE;
 using KODI::MEDIA::MediaSection;
 using KODI::MEDIA::MediaSectionFromName;
+namespace FIELD = KODI::JSONRPC::FIELD;
 
 namespace
 {
@@ -66,9 +68,9 @@ JSONRPC_STATUS CheckFile(const CVariant& parameterObject, CVariant& result)
 {
   const CVariant& file = parameterObject["file"];
   if (!CFileUtils::RemoteAccessAllowed(file.asString()))
-    return Fail(result, AccessDenied, Reason::OutsideSources, Target("file", file));
+    return Fail(result, AccessDenied, Reason::OutsideSources, Target(parameterObject, "file"));
   if (!CFileUtils::Exists(file.asString()))
-    return Fail(result, NotFound, Reason::NoSuchPath, Target("file", file));
+    return Fail(result, NotFound, Reason::NoSuchPath, Target(parameterObject, "file"));
   return OK;
 }
 } // namespace
@@ -119,8 +121,7 @@ JSONRPC_STATUS CFileOperations::GetDirectory(const CVariant& parameterObject, CV
   std::string strPath = parameterObject["directory"].asString();
 
   if (!CFileUtils::RemoteAccessAllowed(strPath))
-    return Fail(result, AccessDenied, Reason::OutsideSources,
-                Target("directory", parameterObject["directory"]));
+    return Fail(result, AccessDenied, Reason::OutsideSources, Target(parameterObject, "directory"));
 
   const MediaSection section{MediaSectionFromName(media).value_or(MediaSection::FILES)};
   const std::vector<std::string> regexps{
@@ -194,7 +195,7 @@ JSONRPC_STATUS CFileOperations::GetDirectory(const CVariant& parameterObject, CV
 
     if (!hasFileField)
       param["properties"].append("file");
-    param["properties"].append("fileType");
+    param["properties"].append(FIELD::FILE_TYPE);
 
     HandleFileItemList("id", true, "files", filteredFiles, param, result);
 
@@ -202,10 +203,8 @@ JSONRPC_STATUS CFileOperations::GetDirectory(const CVariant& parameterObject, CV
   }
 
   if (IsMissing(strPath))
-    return Fail(result, NotFound, Reason::NoSuchPath,
-                Target("directory", parameterObject["directory"]));
-  return Fail(result, Unavailable, Reason::Unreachable,
-              Target("directory", parameterObject["directory"]));
+    return Fail(result, NotFound, Reason::NoSuchPath, Target(parameterObject, "directory"));
+  return Fail(result, Unavailable, Reason::Unreachable, Target(parameterObject, "directory"));
 }
 
 JSONRPC_STATUS CFileOperations::GetFileDetails(const CVariant& parameterObject, CVariant& result)
@@ -250,7 +249,7 @@ JSONRPC_STATUS CFileOperations::GetFileDetails(const CVariant& parameterObject, 
 
   if (!hasFileField)
     param["properties"].append("file");
-  param["properties"].append("fileType");
+  param["properties"].append(FIELD::FILE_TYPE);
 
   HandleFileItem("id", true, "fileDetails", item, parameterObject, param["properties"], result,
                  false);
@@ -270,15 +269,15 @@ JSONRPC_STATUS CFileOperations::SetFileDetails(const CVariant& parameterObject, 
     return status;
 
   CVideoDatabase::PlayStateEdit playState;
-  if (!parameterObject["playCount"].isNull())
-    playState.playCount = static_cast<int>(parameterObject["playCount"].asInteger());
-  if (!parameterObject["lastPlayed"].isNull())
+  if (!parameterObject[FIELD::PLAY_COUNT].isNull())
+    playState.playCount = static_cast<int>(parameterObject[FIELD::PLAY_COUNT].asInteger());
+  if (!parameterObject[FIELD::LAST_PLAYED].isNull())
   {
     CDateTime lastPlayed;
-    SetFromDBDateTime(parameterObject["lastPlayed"], lastPlayed);
+    SetFromDBDateTime(parameterObject[FIELD::LAST_PLAYED], lastPlayed);
     playState.lastPlayed = lastPlayed;
   }
-  if (const CVariant& resume{parameterObject["resume"]}; !resume.isNull())
+  if (const CVariant& resume{parameterObject[FIELD::RESUME]}; !resume.isNull())
     playState.resume = CVideoDatabase::PlayStateEdit::Resume{resume["position"].asDouble(),
                                                              resume["total"].asDouble()};
 
@@ -290,7 +289,7 @@ JSONRPC_STATUS CFileOperations::SetFileDetails(const CVariant& parameterObject, 
     case CVideoDatabase::EditResult::REFUSED:
       return InvalidParams;
     case CVideoDatabase::EditResult::NOT_FOUND:
-      return Fail(result, NotFound, Reason::NoSuchItem, Target("file", parameterObject["file"]));
+      return Fail(result, NotFound, Reason::NoSuchItem, Target(parameterObject, "file"));
     case CVideoDatabase::EditResult::FAILED:
       return InternalError;
   }
@@ -310,7 +309,7 @@ JSONRPC_STATUS CFileOperations::PrepareDownload(ITransportLayer* transport,
     return OK;
   }
 
-  return Fail(result, NotFound, Reason::NoSuchPath, Target("path", parameterObject["path"]));
+  return Fail(result, NotFound, Reason::NoSuchPath, Target(parameterObject, "path"));
 }
 
 bool CFileOperations::FillFileItem(
@@ -460,8 +459,8 @@ bool CFileOperations::NeedsLibraryLookup(const CVariant& parameterObject)
   if (!parameterObject.isMember("properties") || !parameterObject["properties"].isArray())
     return false;
 
-  static const std::set<std::string> fileProperties = {"file",     "fileType", "label",
-                                                       "mimeType", "size",     "lastModified"};
+  static const std::set<std::string> fileProperties = {
+      "file", FIELD::FILE_TYPE, "label", FIELD::MIME_TYPE, "size", "lastModified"};
 
   for (CVariant::const_iterator_array property = parameterObject["properties"].begin_array();
        property != parameterObject["properties"].end_array(); ++property)

@@ -39,8 +39,11 @@
 #include "utils/Variant.h"
 #include "video/geometry/GeometryPublication.h"
 
+#include <algorithm>
+#include <array>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace JSONRPC;
@@ -50,6 +53,28 @@ using KODI::MESSAGING::TransferToMessenger;
 
 namespace
 {
+using KODI::RENDERING::CAPTURE::CaptureContent;
+
+//! GUI.TakeScreenshot's "content", by name
+struct CaptureContentName
+{
+  CaptureContent content;
+  std::string_view name;
+};
+
+constexpr std::array<CaptureContentName, 3> CAPTURE_CONTENTS{{
+    {CaptureContent::COMPOSITE, "composite"},
+    {CaptureContent::VIDEO, "video"},
+    {CaptureContent::BOTH, "both"},
+}};
+
+//! The capture content a name names; the composite for any other
+CaptureContent CaptureContentFromName(std::string_view name)
+{
+  const auto entry = std::ranges::find(CAPTURE_CONTENTS, name, &CaptureContentName::name);
+  return entry == CAPTURE_CONTENTS.end() ? CaptureContent::COMPOSITE : entry->content;
+}
+
 CGUIWindowScreenAlignment* GetScreenAlignmentWindow()
 {
   auto* const gui = CServiceBroker::GetGUI();
@@ -107,8 +132,7 @@ JSONRPC_STATUS CGUIOperations::ShowNotification(const CVariant& parameterObject,
 
 JSONRPC_STATUS CGUIOperations::SetFullscreen(const CVariant& parameterObject, CVariant& result)
 {
-  if ((parameterObject["fullscreen"].isString() &&
-       parameterObject["fullscreen"].asString().compare("toggle") == 0) ||
+  if (parameterObject["fullscreen"].isString() ||
       (parameterObject["fullscreen"].isBoolean() &&
        parameterObject["fullscreen"].asBoolean() != g_application.IsFullScreen()))
   {
@@ -160,11 +184,9 @@ JSONRPC_STATUS CGUIOperations::ActivateScreenSaver(const CVariant& parameterObje
 
 JSONRPC_STATUS CGUIOperations::TakeScreenshot(const CVariant& parameterObject, CVariant& result)
 {
-  using KODI::RENDERING::CAPTURE::CaptureContent;
+  const CaptureContent capture = CaptureContentFromName(parameterObject["content"].asString());
 
-  const std::string content = parameterObject["content"].asString();
-
-  if (content == "video" || content == "both")
+  if (capture != CaptureContent::COMPOSITE)
   {
     const auto& components = CServiceBroker::GetAppComponents();
     const auto appPlayer = components.GetComponent<CApplicationPlayer>();
@@ -172,10 +194,6 @@ JSONRPC_STATUS CGUIOperations::TakeScreenshot(const CVariant& parameterObject, C
       return Fail(result, FailedToExecute,
                   appPlayer->IsPlaying() ? Reason::NotApplicable : Reason::NothingPlaying);
   }
-
-  const CaptureContent capture = content == "video"  ? CaptureContent::VIDEO
-                                 : content == "both" ? CaptureContent::BOTH
-                                                     : CaptureContent::COMPOSITE;
 
   const CScreenShot::ScreenshotFiles files =
       CScreenShot::TakeScreenshotSync(capture, parameterObject["target"].asString());
@@ -214,7 +232,7 @@ JSONRPC_STATUS CGUIOperations::DeleteScreenshots(const CVariant& parameterObject
     case CScreenShot::ScreenshotError::BAD_TARGET:
       return InvalidParams;
     case CScreenShot::ScreenshotError::NOT_FOUND:
-      return Fail(result, NotFound, Reason::NoSuchPath, Target("file", parameterObject["file"]));
+      return Fail(result, NotFound, Reason::NoSuchPath, Target(parameterObject, "file"));
     case CScreenShot::ScreenshotError::NO_FOLDER:
       return Unavailable;
     case CScreenShot::ScreenshotError::FAILED:

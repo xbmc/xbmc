@@ -49,9 +49,8 @@ namespace JSONRPC
   private:
 
     static bool SerializeISetting(const std::shared_ptr<const ISetting>& setting, CVariant& obj);
-    static bool SerializeSettingSection(const std::shared_ptr<const CSettingSection>& setting,
-                                        CVariant& obj);
-    static bool SerializeSettingCategory(const std::shared_ptr<const CSettingCategory>& setting,
+    //! A section or category: its id and labels
+    static bool SerializeLabelledSetting(const std::shared_ptr<const ISetting>& setting,
                                          CVariant& obj);
     static bool SerializeSettingGroup(const std::shared_ptr<const CSettingGroup>& setting,
                                       CVariant& obj);

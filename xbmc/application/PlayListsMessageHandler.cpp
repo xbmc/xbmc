@@ -149,10 +149,8 @@ void CPlayListsMessageHandler::OnApplicationMessage(ThreadMessage* pMsg)
         break;
       if (const std::optional<Type> type = TypeFromInt(pMsg->param2); type)
         PARTYMODE::Start(*type);
-      else if (!pMsg->strParam.empty())
-        PARTYMODE::Start(pMsg->strParam);
       else
-        PARTYMODE::Start(PLAYLIST::Audio);
+        PARTYMODE::StartNamed(pMsg->strParam);
       break;
 
     default:

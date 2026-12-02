@@ -304,12 +304,8 @@ static int PlayerControl(const std::vector<std::string>& params)
     StringUtils::TrimRight(argument, ")");
     if (PARTYMODE::IsRunning())
       PARTYMODE::Stop();
-    else if (argument.empty())
-      PARTYMODE::Start(PLAYLIST::Audio);
-    else if (const std::optional<PLAYLIST::Type> type = PLAYLIST::TypeFromName(argument); type)
-      PARTYMODE::Start(*type);
     else
-      PARTYMODE::Start(argument);
+      PARTYMODE::StartNamed(argument);
   }
   else if (paramlow.starts_with("random") || paramlow.starts_with("repeat"))
   {

@@ -22,16 +22,9 @@ namespace JSONRPC
     ~IJSONRPCAnnouncer() override = default;
 
   protected:
-    //! \return the notification for \p announcement, or nothing when clients do not receive it
-    static std::string AnnouncementToJSONRPC(const ANNOUNCEMENT::Announcement& announcement,
-                                             bool compactOutput);
-
-    //! \return the notification, or nothing when the announcement is not one clients receive: one
+    //! \return the notification for \p announcement, or nothing when clients do not receive it: one
     //! the service description does not declare, other than an Other announcement
-    static std::string AnnouncementToJSONRPC(ANNOUNCEMENT::AnnouncementFlag flag,
-                                             const std::string& sender,
-                                             const std::string& method,
-                                             const CVariant& data,
+    static std::string AnnouncementToJSONRPC(const ANNOUNCEMENT::Announcement& announcement,
                                              bool compactOutput);
 
   private:
@@ -41,7 +34,7 @@ namespace JSONRPC
 
    The announcement keeps its name inside Kodi, where components react to it.
    */
-    static void AsPropertiesChanged(ANNOUNCEMENT::AnnouncementFlag flag,
+    static void AsPropertiesChanged(const ANNOUNCEMENT::Announcement& announcement,
                                     std::string& method,
                                     CVariant& data);
 
@@ -55,7 +48,7 @@ namespace JSONRPC
 
    \return false for an announcement about no item of the library, which is not sent
    */
-    static bool AsItemNotification(ANNOUNCEMENT::AnnouncementFlag flag,
+    static bool AsItemNotification(const ANNOUNCEMENT::Announcement& announcement,
                                    std::string& method,
                                    CVariant& data);
   };
