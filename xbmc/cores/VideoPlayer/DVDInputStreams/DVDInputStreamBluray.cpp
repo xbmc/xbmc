@@ -1324,11 +1324,8 @@ void CDVDInputStreamBluray::GetStreamInfo(int pid, std::string &language)
   if (GetPlaylistStreamLanguage(pid, language))
     return;
 
-  // The playlist's stream number table lists only the streams it presents, whereas the m2ts of its
-  // clip commonly carries more - two playlists sharing a clip each present their own selection of
-  // them. The demuxer exposes every stream of the transport stream, so the language of one the
-  // playlist does not present comes from the clip information, leaving it named rather than
-  // unknown. Which stream the playlist starts on is unaffected (see IsDefaultStream).
+  // The demuxer drops the audio and subtitle streams the playlist does not present (see
+  // IsPresentedStream), so this names the others its clip carries, eg. secondary audio.
   if (!GetClipStreamLanguage(pid, language))
     CLog::Log(LOGDEBUG,
               "CDVDInputStreamBluray::GetStreamInfo - no language for pid {} in the playlist or "
@@ -1382,6 +1379,20 @@ static unsigned int stream_number(int pid, const BLURAY_STREAM_INFO* info, int c
       return i + 1;
   }
   return 0;
+}
+
+bool CDVDInputStreamBluray::IsPresentedStream(int pid) const
+{
+  if (!m_titleInfo || !m_clip)
+    return true;
+
+  if (HDMV_PID_AUDIO_FIRST <= pid && pid <= HDMV_PID_AUDIO_LAST)
+    return stream_number(pid, m_clip->audio_streams, m_clip->audio_stream_count) != 0;
+  if ((HDMV_PID_PG_FIRST <= pid && pid <= HDMV_PID_PG_LAST) ||
+      (HDMV_PID_PG_HDR_FIRST <= pid && pid <= HDMV_PID_PG_HDR_LAST))
+    return stream_number(pid, m_clip->pg_streams, m_clip->pg_stream_count) != 0;
+
+  return true;
 }
 
 bool CDVDInputStreamBluray::CanSelectStream() const

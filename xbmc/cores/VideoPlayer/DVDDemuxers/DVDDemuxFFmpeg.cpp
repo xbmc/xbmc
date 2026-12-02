@@ -2308,6 +2308,20 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
         delete stream;
         return nullptr;
       }
+
+      // A clip can carry streams that only another playlist sharing it presents, eg. the audio of
+      // another cut of a seamless branching disc, which is wrong in the parts of this one
+      const auto bluray{std::static_pointer_cast<CDVDInputStreamBluray>(m_pInput)};
+      if (!bluray->IsPresentedStream(pStream->id))
+      {
+        CLog::Log(LOGDEBUG,
+                  "CDVDDemuxFFmpeg::AddStream - discarding bluray stream 0x{:04x} not presented by "
+                  "the playlist",
+                  pStream->id);
+        pStream->discard = AVDISCARD_ALL;
+        delete stream;
+        return nullptr;
+      }
       stream->dvdNavId = pStream->id;
 
       auto it = std::find_if(m_streams.begin(), m_streams.end(),
@@ -2326,7 +2340,6 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
         delete stream;
         return nullptr;
       }
-      const auto bluray{std::static_pointer_cast<CDVDInputStreamBluray>(m_pInput)};
       std::string blurayLanguage;
       bluray->GetStreamInfo(pStream->id, blurayLanguage);
       stream->language = CLanguageTag::Parse(blurayLanguage);

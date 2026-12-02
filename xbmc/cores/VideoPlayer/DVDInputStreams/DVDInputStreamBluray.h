@@ -140,6 +140,14 @@ public:
    */
   bool IsDefaultStream(int pid) const;
 
+  /*!
+   * \brief Check whether the playlist being played presents a stream, ie. whether the stream
+   *        number table of the current clip lists it.
+   * \param pid The packet identifier of the stream
+   * \return False for an audio or subtitle stream the playlist does not present, true otherwise
+   */
+  bool IsPresentedStream(int pid) const;
+
   struct ClipTime
   {
     uint64_t inTime{0};
