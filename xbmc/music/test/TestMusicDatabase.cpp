@@ -11,6 +11,10 @@
 #include "filesystem/SpecialProtocol.h"
 #include "music/MusicDatabase.h"
 #include "settings/AdvancedSettings.h"
+#include "utils/SortUtils.h"
+#include "utils/Variant.h"
+
+#include <string>
 
 #include <gtest/gtest.h>
 
@@ -87,4 +91,27 @@ TEST_F(TestMusicDatabase, CommitTransactionSucceedsWithoutAGUI)
   ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO discography VALUES (2, 'Album', '2026', 'release')"));
   EXPECT_TRUE(m_db.CommitTransaction());
   EXPECT_EQ("1", m_db.GetSingleValue("SELECT COUNT(*) FROM discography"));
+}
+
+TEST_F(TestMusicDatabase, SongsListEachAlbumArtistIdOnce)
+{
+  const int artistId = m_db.AddArtist("Album artist", "");
+  ASSERT_GT(artistId, 0);
+  ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO album (strAlbum) VALUES ('Album')"));
+  const int albumId = std::stoi(m_db.GetSingleValue("SELECT MAX(idAlbum) FROM album"));
+  ASSERT_TRUE(m_db.ExecuteQuery(
+      m_db.PrepareSQL("INSERT INTO album_artist (idArtist, idAlbum, iOrder) VALUES (%i, %i, 0)",
+                      artistId, albumId)));
+  ASSERT_TRUE(m_db.ExecuteQuery(
+      m_db.PrepareSQL("INSERT INTO song (idAlbum, strTitle) VALUES (%i, 'Song')", albumId)));
+
+  CVariant result;
+  int total;
+  ASSERT_TRUE(m_db.GetSongsByWhereJSON({"albumartistid"},
+                                       "musicdb://songs/?albumid=" + std::to_string(albumId),
+                                       result, total, SortDescription()));
+  ASSERT_EQ(1u, result["songs"].size());
+  const CVariant& ids = result["songs"][0]["albumartistid"];
+  ASSERT_EQ(1u, ids.size());
+  EXPECT_EQ(artistId, ids[0].asInteger());
 }

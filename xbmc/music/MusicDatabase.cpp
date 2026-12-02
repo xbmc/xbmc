@@ -8260,8 +8260,6 @@ bool CMusicDatabase::GetSongsByWhereJSON(
           }
           else
           {
-            if (joinLayout.GetOutput(joinToSongs_idAlbumArtist))
-              songObj["albumartistid"].append(albumartistId);
             if (joinLayout.GetOutput(joinToSongs_strAlbumArtist))
               songObj["albumartist"].append(
                   record->at(joinLayout.GetRecNo(joinToSongs_strAlbumArtist)).get_asString());
