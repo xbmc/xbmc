@@ -122,6 +122,33 @@ std::string GetExtrasFolder(std::string_view directory, const std::string& path)
   return {};
 }
 
+/*!
+ * \brief The name of the folder a movie is named by when folder names are used, the folder
+ *        CFileItem::GetMovieName(true) takes its title from. Unlike that title, the name is only
+ *        decoded where the path is URL encoded, so that a '+' in it, as in an attribute's value,
+ *        stays a '+'.
+ */
+std::string GetMovieFolderName(const CFileItem& item)
+{
+  std::string path{item.GetPath()};
+  if (URIUtils::IsStack(path))
+  {
+    // A stack is named by the folder of its title
+    path = CStackDirectory::GetStackTitlePath(path);
+    if (path.empty() || URIUtils::IsStack(path))
+      return {};
+    path = CFileItem{URIUtils::GetDirectory(path), true}.GetBaseMoviePath(true);
+  }
+  else
+    path = item.GetBaseMoviePath(true);
+
+  URIUtils::RemoveSlashAtEnd(path);
+  std::string name{URIUtils::GetFileName(path)};
+  if (URIUtils::HasEncodedFilename(CURL{path}))
+    name = CURL::Decode(name);
+  return name;
+}
+
 //! \brief The grouping of similar videos setting, for logging
 const char* SimilarVideoScanActionToStr(SimilarVideoScanAction action)
 {
@@ -1686,21 +1713,17 @@ CVideoInfoScanner::~CVideoInfoScanner()
     //! available filesystem characters. ex. "directors cut" in file name vs "Director's Cut"
     std::string editionFromFilename{filenameAttributes.GetEdition()};
 
-    // Neither a disc nor a stack may have a filename that says anything about the movie, so when
-    // each movie is in its own folder the edition is taken from the folder name instead - either
-    // as an attribute pair (ex. "[edition=Director's Cut]") or, failing that, as an edition name
-    // spelt out in the folder name itself
-    if (const std::string & path{pItem->GetPath()}; editionFromFilename.empty() &&
-                                                    (bDirNames || m_useFolderNames) &&
-                                                    (URIUtils::IsStack(path) || IsDisc(path)))
+    // When each movie is in its own folder an edition the filename doesn't give is taken from the
+    // folder name instead, as an attribute pair (ex. "[edition=Director's Cut]"). Neither a disc
+    // nor a stack may have a filename that says anything about the movie, so for those an edition
+    // name spelt out in the folder's title is also looked for.
+    if (const bool discOrStack{URIUtils::IsStack(pItem->GetPath()) || IsDisc(pItem->GetPath())};
+        editionFromFilename.empty() && (bDirNames || (m_useFolderNames && discOrStack)))
     {
-      if (const std::string folderName{pItem->GetMovieName(true)}; !folderName.empty())
-      {
-        const CFilenameAttributes folderAttributes(folderName, &m_regexpCache);
-        editionFromFilename = folderAttributes.GetEdition();
-        if (editionFromFilename.empty())
-          editionFromFilename = GetEditionFromFolderName(folderName);
-      }
+      editionFromFilename =
+          CFilenameAttributes(GetMovieFolderName(*pItem), &m_regexpCache).GetEdition();
+      if (editionFromFilename.empty() && discOrStack)
+        editionFromFilename = GetEditionFromFolderName(pItem->GetMovieName(true));
     }
 
     // Handle sets, filename-derived edition, bluray playlist(s) (if any) and add to the library
