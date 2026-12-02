@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <system_error>
@@ -766,4 +767,110 @@ TEST(TestM2TSParser, NalUnitHeadersTellTheStream)
   // An H.264 MVC slice extension, whose svc_extension_flag is 0, and not an SVC one
   EXPECT_TRUE(VideoOf(VIDEO_H264, {MakeNal({0x74}, {0x00, 0x00, 0x00, 0x88})}).is3d);
   EXPECT_FALSE(VideoOf(VIDEO_H264, {MakeNal({0x74}, {0x80, 0x00, 0x00, 0x88})}).is3d);
+}
+
+namespace
+{
+// A VUI of a 1:1 sample aspect ratio, with these colour primaries, transfer function and matrix,
+// if any
+void PutVui(CBitWriter& vui, std::optional<unsigned int> transfer)
+{
+  vui.Put(1, 1); // aspect_ratio_info_present_flag
+  vui.Put(1, 8); // aspect_ratio_idc, 1:1
+  vui.Put(0, 1); // overscan_info_present_flag
+  vui.Put(1, 1); // video_signal_type_present_flag
+  vui.Put(5, 3); // video_format, unspecified
+  vui.Put(0, 1); // video_full_range_flag
+  vui.Put(transfer ? 1 : 0, 1); // colour_description_present_flag
+  if (transfer)
+  {
+    vui.Put(9, 8); // colour_primaries, BT.2020
+    vui.Put(*transfer, 8); // transfer_characteristics
+    vui.Put(9, 8); // matrix_coeffs, BT.2020 non-constant luminance
+  }
+  vui.Put(0, 1); // chroma_loc_info_present_flag, and the fields after it, which are not read
+  vui.Put(1, 1); // rbsp_stop_one_bit
+}
+
+// The details the parser reads from an HEVC SPS for 1920x1080 10 bit with this VUI
+TSVideoStreamInfo HevcWithVui(std::optional<unsigned int> transfer)
+{
+  CBitWriter sps{HevcSpsToHeight()};
+  sps.Put(0, 1); // conformance_window_flag
+  sps.PutUE(2); // bit_depth_luma_minus8
+  sps.PutUE(2); // bit_depth_chroma_minus8
+  sps.PutUE(4); // log2_max_pic_order_cnt_lsb_minus4
+  sps.Put(1, 1); // sps_sub_layer_ordering_info_present_flag
+  sps.PutUE(4); // sps_max_dec_pic_buffering_minus1
+  sps.PutUE(2); // sps_max_num_reorder_pics
+  sps.PutUE(0); // sps_max_latency_increase_plus1
+  sps.PutUE(0); // log2_min_luma_coding_block_size_minus3
+  sps.PutUE(2); // log2_diff_max_min_luma_coding_block_size
+  sps.PutUE(0); // log2_min_luma_transform_block_size_minus2
+  sps.PutUE(3); // log2_diff_max_min_luma_transform_block_size
+  sps.PutUE(0); // max_transform_hierarchy_depth_inter
+  sps.PutUE(0); // max_transform_hierarchy_depth_intra
+  sps.Put(0, 1); // scaling_list_enabled_flag
+  sps.Put(1, 1); // amp_enabled_flag
+  sps.Put(1, 1); // sample_adaptive_offset_enabled_flag
+  sps.Put(0, 1); // pcm_enabled_flag
+  sps.PutUE(0); // num_short_term_ref_pic_sets
+  sps.Put(0, 1); // long_term_ref_pics_present_flag
+  sps.Put(1, 1); // sps_temporal_mvp_enabled_flag
+  sps.Put(1, 1); // strong_intra_smoothing_enabled_flag
+  sps.Put(1, 1); // vui_parameters_present_flag
+  PutVui(sps, transfer);
+
+  return VideoOf(ENCODING_TYPE::VIDEO_HEVC, {MakeNal({0x42, 0x01}, sps.Bytes())});
+}
+
+// The details the parser reads from an H.264 SPS for 1920x1080 with this VUI
+TSVideoStreamInfo H264WithVui(std::optional<unsigned int> transfer)
+{
+  CBitWriter sps{H264SpsToHeight()};
+  sps.Put(1, 1); // frame_mbs_only_flag
+  sps.Put(1, 1); // direct_8x8_inference_flag
+  sps.Put(1, 1); // frame_cropping_flag
+  sps.PutUE(0); // frame_crop_left_offset
+  sps.PutUE(0); // frame_crop_right_offset
+  sps.PutUE(0); // frame_crop_top_offset
+  sps.PutUE(4); // frame_crop_bottom_offset
+  sps.Put(1, 1); // vui_parameters_present_flag
+  PutVui(sps, transfer);
+
+  return VideoOf(ENCODING_TYPE::VIDEO_H264, {MakeNal({0x67}, sps.Bytes())});
+}
+} // namespace
+
+TEST(TestM2TSParser, TransferFunctionComesFromTheVui)
+{
+  // PQ and HLG, from an HEVC SPS and an H.264 one
+  auto video{HevcWithVui(TRANSFER_PQ)};
+  EXPECT_EQ(video.transferCharacteristics, TRANSFER_PQ);
+  EXPECT_EQ(video.width, 1920u);
+  EXPECT_EQ(video.height, 1080u);
+  EXPECT_EQ(video.bitDepth, 10u);
+  EXPECT_FLOAT_EQ(video.sampleAspectRatio, 1.0f);
+  EXPECT_TRUE(video.completed);
+
+  EXPECT_EQ(HevcWithVui(TRANSFER_HLG).transferCharacteristics, TRANSFER_HLG);
+
+  video = H264WithVui(TRANSFER_HLG);
+  EXPECT_EQ(video.transferCharacteristics, TRANSFER_HLG);
+  EXPECT_EQ(video.width, 1920u);
+  EXPECT_EQ(video.height, 1080u);
+  EXPECT_FLOAT_EQ(video.sampleAspectRatio, 1.0f);
+  EXPECT_TRUE(video.completed);
+
+  // Unspecified without a colour description
+  video = HevcWithVui(std::nullopt);
+  EXPECT_EQ(video.transferCharacteristics, TRANSFER_UNSPECIFIED);
+  EXPECT_FLOAT_EQ(video.sampleAspectRatio, 1.0f);
+  EXPECT_TRUE(video.completed);
+  EXPECT_EQ(H264WithVui(std::nullopt).transferCharacteristics, TRANSFER_UNSPECIFIED);
+
+  // and without a VUI
+  video = VideoOf(ENCODING_TYPE::VIDEO_H264, {MakeNal({0x67}, H264Sps())});
+  EXPECT_EQ(video.transferCharacteristics, TRANSFER_UNSPECIFIED);
+  EXPECT_TRUE(video.completed);
 }
