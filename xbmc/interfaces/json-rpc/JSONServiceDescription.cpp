@@ -26,7 +26,6 @@
 #include "SystemOperations.h"
 #include "TextureOperations.h"
 #include "VideoLibrary.h"
-#include "XBMCOperations.h"
 #include "utils/JSONVariantParser.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
@@ -55,6 +54,12 @@ std::string RefToTypeId(const std::string& reference)
     return reference.substr(DEFS_POINTER.size());
 
   return reference;
+}
+
+//! \brief Writes the reference by which the given global type is reached
+std::string TypeIdToRef(const std::string& typeId)
+{
+  return std::string(DEFS_POINTER) + typeId;
 }
 
 //! \brief Collects the global types a schema kept as written refers to
@@ -91,10 +96,12 @@ JsonRpcMethodMap CJSONServiceDescription::m_methodMaps[] = {
   { "JSONRPC.NotifyAll",                            CJSONRPC::NotifyAll },
 
 // Player
-  { "Player.GetActivePlayers",                      CPlayerOperations::GetActivePlayers },
   { "Player.GetPlayers",                            CPlayerOperations::GetPlayers },
   { "Player.GetProperties",                         CPlayerOperations::GetProperties },
   { "Player.GetItem",                               CPlayerOperations::GetItem },
+  { "Player.SetProperties",                         CPlayerOperations::SetProperties },
+  { "Player.VolumeUp",                              CPlayerOperations::VolumeUp },
+  { "Player.VolumeDown",                            CPlayerOperations::VolumeDown },
 
   { "Player.PlayPause",                             CPlayerOperations::PlayPause },
   { "Player.Stop",                                  CPlayerOperations::Stop },
@@ -107,13 +114,14 @@ JsonRpcMethodMap CJSONServiceDescription::m_methodMaps[] = {
   { "Player.Move",                                  CPlayerOperations::Move },
   { "Player.Zoom",                                  CPlayerOperations::Zoom },
   { "Player.SetViewMode",                           CPlayerOperations::SetViewMode },
+  { "Player.SetGeometry",                           CPlayerOperations::SetGeometry },
+  { "Player.GetGeometry",                           CPlayerOperations::GetGeometry },
   { "Player.GetViewMode",                           CPlayerOperations::GetViewMode },
+  { "Player.GetDeclaredAspectRatio",                CPlayerOperations::GetDeclaredAspectRatio },
   { "Player.Rotate",                                CPlayerOperations::Rotate },
 
   { "Player.Open",                                  CPlayerOperations::Open },
   { "Player.GoTo",                                  CPlayerOperations::GoTo },
-  { "Player.SetShuffle",                            CPlayerOperations::SetShuffle },
-  { "Player.SetRepeat",                             CPlayerOperations::SetRepeat },
   { "Player.SetPartymode",                          CPlayerOperations::SetPartymode },
 
   { "Player.SetAudioStream",                        CPlayerOperations::SetAudioStream },
@@ -131,73 +139,67 @@ JsonRpcMethodMap CJSONServiceDescription::m_methodMaps[] = {
   { "Playlist.Insert",                              CPlaylistOperations::Insert },
   { "Playlist.Clear",                               CPlaylistOperations::Clear },
   { "Playlist.Remove",                              CPlaylistOperations::Remove },
+  { "Playlist.SetRepeat",                           CPlaylistOperations::SetRepeat },
+  { "Playlist.SetShuffle",                          CPlaylistOperations::SetShuffle },
   { "Playlist.Swap",                                CPlaylistOperations::Swap },
 
 // Files
-  { "Files.GetSources",                             CFileOperations::GetRootDirectory },
+  { "Files.GetSources",                             CFileOperations::GetSources },
   { "Files.GetDirectory",                           CFileOperations::GetDirectory },
   { "Files.GetFileDetails",                         CFileOperations::GetFileDetails },
   { "Files.SetFileDetails",                         CFileOperations::SetFileDetails },
   { "Files.PrepareDownload",                        CFileOperations::PrepareDownload },
-  { "Files.Download",                               CFileOperations::Download },
 
 // Music Library
   { "AudioLibrary.GetProperties",                   CAudioLibrary::GetProperties },
-  { "AudioLibrary.GetArtists",                      CAudioLibrary::GetArtists },
-  { "AudioLibrary.GetArtistDetails",                CAudioLibrary::GetArtistDetails },
-  { "AudioLibrary.GetAlbums",                       CAudioLibrary::GetAlbums },
-  { "AudioLibrary.GetAlbumDetails",                 CAudioLibrary::GetAlbumDetails },
-  { "AudioLibrary.GetSongs",                        CAudioLibrary::GetSongs },
-  { "AudioLibrary.GetSongDetails",                  CAudioLibrary::GetSongDetails },
-  { "AudioLibrary.GetRecentlyAddedAlbums",          CAudioLibrary::GetRecentlyAddedAlbums },
-  { "AudioLibrary.GetRecentlyAddedSongs",           CAudioLibrary::GetRecentlyAddedSongs },
-  { "AudioLibrary.GetRecentlyPlayedAlbums",         CAudioLibrary::GetRecentlyPlayedAlbums },
-  { "AudioLibrary.GetRecentlyPlayedSongs",          CAudioLibrary::GetRecentlyPlayedSongs },
+  { "AudioLibrary.GetItems",                        CAudioLibrary::GetItems },
+  { "AudioLibrary.GetItemProperties",               CAudioLibrary::GetItemProperties },
+  { "AudioLibrary.SetItemProperties",               CAudioLibrary::SetItemProperties },
+  { "AudioLibrary.GetArtists",                      CAudioLibrary::List<AudioKind::Artist> },
+  { "AudioLibrary.GetAlbums",                       CAudioLibrary::List<AudioKind::Album> },
+  { "AudioLibrary.GetSongs",                        CAudioLibrary::List<AudioKind::Song> },
+  { "AudioLibrary.GetRecentlyAddedAlbums",          CAudioLibrary::List<AudioKind::Album, Listing::RecentlyAdded> },
+  { "AudioLibrary.GetRecentlyAddedSongs",           CAudioLibrary::List<AudioKind::Song, Listing::RecentlyAdded> },
+  { "AudioLibrary.GetRecentlyPlayedAlbums",         CAudioLibrary::List<AudioKind::Album, Listing::RecentlyPlayed> },
+  { "AudioLibrary.GetRecentlyPlayedSongs",          CAudioLibrary::List<AudioKind::Song, Listing::RecentlyPlayed> },
   { "AudioLibrary.GetGenres",                       CAudioLibrary::GetGenres },
   { "AudioLibrary.GetRoles",                        CAudioLibrary::GetRoles },
   { "AudioLibrary.GetSources",                      CAudioLibrary::GetSources },
   { "AudioLibrary.GetAvailableArtTypes",            CAudioLibrary::GetAvailableArtTypes },
   { "AudioLibrary.GetAvailableArt",                 CAudioLibrary::GetAvailableArt },
-  { "AudioLibrary.SetArtistDetails",                CAudioLibrary::SetArtistDetails },
-  { "AudioLibrary.SetAlbumDetails",                 CAudioLibrary::SetAlbumDetails },
-  { "AudioLibrary.SetSongDetails",                  CAudioLibrary::SetSongDetails },
   { "AudioLibrary.RefreshArtist",                   CAudioLibrary::RefreshArtist },
   { "AudioLibrary.RefreshAlbum",                    CAudioLibrary::RefreshAlbum },
+  { "AudioLibrary.SetInfoProvider",                 CAudioLibrary::SetInfoProvider },
   { "AudioLibrary.Scan",                            CAudioLibrary::Scan },
   { "AudioLibrary.Export",                          CAudioLibrary::Export },
   { "AudioLibrary.Clean",                           CAudioLibrary::Clean },
 
 // Video Library
+  { "VideoLibrary.GetItems",                        CVideoLibrary::GetItems },
+  { "VideoLibrary.GetItemProperties",               CVideoLibrary::GetItemProperties },
+  { "VideoLibrary.SetItemProperties",               CVideoLibrary::SetItemProperties },
+  { "VideoLibrary.AddItem",                         CVideoLibrary::AddItem },
+  { "VideoLibrary.GetMovies",                       CVideoLibrary::List<VideoKind::Movie> },
+  { "VideoLibrary.GetMovieSets",                    CVideoLibrary::List<VideoKind::Set> },
+  { "VideoLibrary.GetTVShows",                      CVideoLibrary::List<VideoKind::TVShow> },
+  { "VideoLibrary.GetSeasons",                      CVideoLibrary::List<VideoKind::Season> },
+  { "VideoLibrary.GetEpisodes",                     CVideoLibrary::List<VideoKind::Episode> },
+  { "VideoLibrary.GetMusicVideos",                  CVideoLibrary::List<VideoKind::MusicVideo> },
+  { "VideoLibrary.GetRecentlyAddedMovies",          CVideoLibrary::List<VideoKind::Movie, Listing::RecentlyAdded> },
+  { "VideoLibrary.GetRecentlyAddedEpisodes",        CVideoLibrary::List<VideoKind::Episode, Listing::RecentlyAdded> },
+  { "VideoLibrary.GetRecentlyAddedMusicVideos",     CVideoLibrary::List<VideoKind::MusicVideo, Listing::RecentlyAdded> },
+  { "VideoLibrary.GetInProgressTVShows",            CVideoLibrary::List<VideoKind::TVShow, Listing::InProgress> },
+
   { "VideoLibrary.GetGenres",                       CVideoLibrary::GetGenres },
   { "VideoLibrary.GetTags",                         CVideoLibrary::GetTags },
   { "VideoLibrary.GetAvailableArtTypes",            CVideoLibrary::GetAvailableArtTypes },
   { "VideoLibrary.GetAvailableArt",                 CVideoLibrary::GetAvailableArt },
-  { "VideoLibrary.GetMovies",                       CVideoLibrary::GetMovies },
-  { "VideoLibrary.GetMovieDetails",                 CVideoLibrary::GetMovieDetails },
-  { "VideoLibrary.GetMovieSets",                    CVideoLibrary::GetMovieSets },
-  { "VideoLibrary.GetMovieSetDetails",              CVideoLibrary::GetMovieSetDetails },
-  { "VideoLibrary.GetTVShows",                      CVideoLibrary::GetTVShows },
-  { "VideoLibrary.GetTVShowDetails",                CVideoLibrary::GetTVShowDetails },
-  { "VideoLibrary.GetSeasons",                      CVideoLibrary::GetSeasons },
-  { "VideoLibrary.GetSeasonDetails",                CVideoLibrary::GetSeasonDetails },
-  { "VideoLibrary.GetEpisodes",                     CVideoLibrary::GetEpisodes },
-  { "VideoLibrary.GetEpisodeDetails",               CVideoLibrary::GetEpisodeDetails },
-  { "VideoLibrary.GetMusicVideos",                  CVideoLibrary::GetMusicVideos },
-  { "VideoLibrary.GetMusicVideoDetails",            CVideoLibrary::GetMusicVideoDetails },
-  { "VideoLibrary.GetRecentlyAddedMovies",          CVideoLibrary::GetRecentlyAddedMovies },
-  { "VideoLibrary.GetRecentlyAddedEpisodes",        CVideoLibrary::GetRecentlyAddedEpisodes },
-  { "VideoLibrary.GetRecentlyAddedMusicVideos",     CVideoLibrary::GetRecentlyAddedMusicVideos },
-  { "VideoLibrary.GetInProgressTVShows",            CVideoLibrary::GetInProgressTVShows },
-  { "VideoLibrary.SetMovieDetails",                 CVideoLibrary::SetMovieDetails },
-  { "VideoLibrary.SetMovieSetDetails",              CVideoLibrary::SetMovieSetDetails },
-  { "VideoLibrary.SetTVShowDetails",                CVideoLibrary::SetTVShowDetails },
-  { "VideoLibrary.SetSeasonDetails",                CVideoLibrary::SetSeasonDetails },
-  { "VideoLibrary.SetEpisodeDetails",               CVideoLibrary::SetEpisodeDetails },
-  { "VideoLibrary.SetMusicVideoDetails",            CVideoLibrary::SetMusicVideoDetails },
+  { "VideoLibrary.Refresh",                       CVideoLibrary::Refresh },
   { "VideoLibrary.RefreshMovie",                    CVideoLibrary::RefreshMovie },
   { "VideoLibrary.RefreshTVShow",                   CVideoLibrary::RefreshTVShow },
   { "VideoLibrary.RefreshEpisode",                  CVideoLibrary::RefreshEpisode },
   { "VideoLibrary.RefreshMusicVideo",               CVideoLibrary::RefreshMusicVideo },
+  { "VideoLibrary.RefreshContentGeometry",          CVideoLibrary::RefreshContentGeometry },
   { "VideoLibrary.RemoveMovie",                     CVideoLibrary::RemoveMovie },
   { "VideoLibrary.RemoveTVShow",                    CVideoLibrary::RemoveTVShow },
   { "VideoLibrary.RemoveEpisode",                   CVideoLibrary::RemoveEpisode },
@@ -222,6 +224,11 @@ JsonRpcMethodMap CJSONServiceDescription::m_methodMaps[] = {
   { "GUI.GetStereoscopicModes",                     CGUIOperations::GetStereoscopicModes },
   { "GUI.ActivateScreenSaver",                      CGUIOperations::ActivateScreenSaver},
   { "GUI.TakeScreenshot",                           CGUIOperations::TakeScreenshot },
+  { "GUI.DeleteScreenshots",                        CGUIOperations::DeleteScreenshots },
+  { "GUI.GetInfoLabels",                            CGUIOperations::GetInfoLabels },
+  { "GUI.GetInfoBooleans",                          CGUIOperations::GetInfoBooleans },
+  { "GUI.SetScreenAlignment",                       CGUIOperations::SetScreenAlignment },
+  { "GUI.GetScreenAlignment",                       CGUIOperations::GetScreenAlignment },
 
 // PVR operations
   { "PVR.GetProperties",                            CPVROperations::GetProperties },
@@ -231,6 +238,7 @@ JsonRpcMethodMap CJSONServiceDescription::m_methodMaps[] = {
   { "PVR.GetChannelDetails",                        CPVROperations::GetChannelDetails },
   { "PVR.GetClients",                               CPVROperations::GetClients },
   { "PVR.GetBroadcasts",                            CPVROperations::GetBroadcasts },
+  { "PVR.GetBroadcastsByChannelGroup",              CPVROperations::GetBroadcastsByChannelGroup },
   { "PVR.GetBroadcastDetails",                      CPVROperations::GetBroadcastDetails },
   { "PVR.GetBroadcastIsPlayable",                   CPVROperations::GetBroadcastIsPlayable },
   { "PVR.GetPlayableBroadcasts",                    CPVROperations::GetPlayableBroadcasts },
@@ -276,8 +284,7 @@ JsonRpcMethodMap CJSONServiceDescription::m_methodMaps[] = {
 
 // Application operations
   { "Application.GetProperties",                    CApplicationOperations::GetProperties },
-  { "Application.SetVolume",                        CApplicationOperations::SetVolume },
-  { "Application.SetMute",                          CApplicationOperations::SetMute },
+  { "Application.SetLogLevel",                        CApplicationOperations::SetLogLevel },
   { "Application.Quit",                             CApplicationOperations::Quit },
 
 // Favourites operations
@@ -285,10 +292,12 @@ JsonRpcMethodMap CJSONServiceDescription::m_methodMaps[] = {
   { "Favourites.AddFavourite",                      CFavouritesOperations::AddFavourite },
 
 // Textures operations
-  { "Textures.GetTextures",                         CTextureOperations::GetTextures },
-  { "Textures.RemoveTexture",                       CTextureOperations::RemoveTexture },
+  { "Application.GetTextures",                         CTextureOperations::GetTextures },
+  { "Application.RemoveTexture",                       CTextureOperations::RemoveTexture },
 
 // Settings operations
+  { "Settings.GetLevel",                            CSettingsOperations::GetLevel },
+  { "Settings.SetLevel",                            CSettingsOperations::SetLevel },
   { "Settings.GetSections",                         CSettingsOperations::GetSections },
   { "Settings.GetCategories",                       CSettingsOperations::GetCategories },
   { "Settings.GetSettings",                         CSettingsOperations::GetSettings },
@@ -300,11 +309,9 @@ JsonRpcMethodMap CJSONServiceDescription::m_methodMaps[] = {
   { "Settings.SetSkinSettingValue",                 CSettingsOperations::SetSkinSettingValue },
 
 // XBMC operations
-  { "XBMC.GetInfoLabels",                           CXBMCOperations::GetInfoLabels },
-  { "XBMC.GetInfoBooleans",                         CXBMCOperations::GetInfoBooleans },
 
 // Database operations
-  { "Database.GetDatabaseName",                     CDatabaseOperations::GetDatabaseNameByType },
+  { "Application.GetDatabaseName",                     CDatabaseOperations::GetDatabaseName },
 };
 
 // clang-format on
@@ -321,13 +328,12 @@ JSONSchemaTypeDefinition::JSONSchemaTypeDefinition()
     minimum(-std::numeric_limits<double>::max()),
     maximum(std::numeric_limits<double>::max()),
     enums(),
-    items(),
-    additionalItems(),
+    items(nullptr),
     properties(),
     additionalProperties(nullptr)
 { }
 
-bool JSONSchemaTypeDefinition::Parse(const CVariant &value, bool isParameter /* = false */)
+bool JSONSchemaTypeDefinition::Parse(const CVariant& value)
 {
   bool hasReference = false;
 
@@ -339,7 +345,7 @@ bool JSONSchemaTypeDefinition::Parse(const CVariant &value, bool isParameter /* 
     std::string refType = RefToTypeId(value["$ref"].asString());
     // Check if the referenced type exists
     JSONSchemaTypeDefinitionPtr referencedTypeDef = CJSONServiceDescription::GetType(refType);
-    if (refType.empty() || referencedTypeDef.get() == NULL)
+    if (refType.empty() || referencedTypeDef.get() == nullptr)
     {
       CLog::Log(LOGDEBUG, "JSONRPC: JSON schema type {} references an unknown type {}", name,
                 refType);
@@ -354,11 +360,8 @@ bool JSONSchemaTypeDefinition::Parse(const CVariant &value, bool isParameter /* 
     referencedType = referencedTypeDef;
     hasReference = true;
   }
-  else if (value.isMember("id") && value["id"].isString())
-    ID = GetString(value["id"], "");
 
-  // Check if the "required" field has been defined
-  optional = value.isMember("required") && value["required"].isBoolean() ? !value["required"].asBoolean() : true;
+  optional = true;
 
   // Get the "description"
   if (!hasReference || (value.isMember("description") && value["description"].isString()))
@@ -394,65 +397,6 @@ bool JSONSchemaTypeDefinition::Parse(const CVariant &value, bool isParameter /* 
     }
 
     return true;
-  }
-
-  // Check whether this type extends an existing type
-  if (value.isMember("extends"))
-  {
-    if (value["extends"].isString())
-    {
-      std::string extendsName = GetString(value["extends"], "");
-      if (!extendsName.empty())
-      {
-        JSONSchemaTypeDefinitionPtr extendedTypeDef = CJSONServiceDescription::GetType(extendsName);
-        if (extendedTypeDef.get() == NULL)
-        {
-          CLog::Log(LOGDEBUG, "JSONRPC: JSON schema type {} extends an unknown type {}", name,
-                    extendsName);
-          missingReference = extendsName;
-          return false;
-        }
-
-        type = extendedTypeDef->type;
-        extends.push_back(extendedTypeDef);
-      }
-    }
-    else if (value["extends"].isArray())
-    {
-      JSONSchemaType extendedType = AnyValue;
-      for (unsigned int extendsIndex = 0; extendsIndex < value["extends"].size(); extendsIndex++)
-      {
-        std::string extendsName = GetString(value["extends"][extendsIndex], "");
-        if (!extendsName.empty())
-        {
-          JSONSchemaTypeDefinitionPtr extendedTypeDef = CJSONServiceDescription::GetType(extendsName);
-          if (extendedTypeDef.get() == NULL)
-          {
-            extends.clear();
-            CLog::Log(LOGDEBUG, "JSONRPC: JSON schema type {} extends an unknown type {}", name,
-                      extendsName);
-            missingReference = extendsName;
-            return false;
-          }
-
-          if (extendsIndex == 0)
-            extendedType = extendedTypeDef->type;
-          else if (extendedType != extendedTypeDef->type)
-          {
-            extends.clear();
-            CLog::Log(LOGDEBUG,
-                      "JSONRPC: JSON schema type {} extends multiple JSON schema types of "
-                      "mismatching types",
-                      name);
-            return false;
-          }
-
-          extends.push_back(extendedTypeDef);
-        }
-      }
-
-      type = extendedType;
-    }
   }
 
   // Extension is an "allOf" whose every member is a reference to a registered type
@@ -543,8 +487,8 @@ bool JSONSchemaTypeDefinition::Parse(const CVariant &value, bool isParameter /* 
         type = (JSONSchemaType)parsedType;
     }
     // An absent "type" constrains nothing; only a malformed one is an error
-    else if (value.isMember("type") && !CJSONServiceDescription::parseJSONSchemaType(
-                                           value["type"], unionTypes, type, missingReference))
+    else if (value.isMember("type") &&
+             !CJSONServiceDescription::parseJSONSchemaType(value["type"], type))
       return false;
   }
 
@@ -580,8 +524,7 @@ bool JSONSchemaTypeDefinition::Parse(const CVariant &value, bool isParameter /* 
       for (unsigned int requiredIndex = 0; requiredIndex < value["required"].size();
            requiredIndex++)
       {
-        std::string propertyName = value["required"][requiredIndex].asString();
-        StringUtils::ToLower(propertyName);
+        const std::string propertyName = value["required"][requiredIndex].asString();
         CJsonSchemaPropertiesMap::JSONSchemaPropertiesIterator propertyIterator =
             properties.find(propertyName);
         if (propertyIterator == properties.end())
@@ -639,84 +582,26 @@ bool JSONSchemaTypeDefinition::Parse(const CVariant &value, bool isParameter /* 
     else
       uniqueItems = false;
 
-    // Check for "additionalItems" field
-    if (value.isMember("additionalItems"))
-    {
-      // If it is an object, there is only one schema for it
-      if (value["additionalItems"].isObject())
-      {
-        JSONSchemaTypeDefinitionPtr additionalItem = std::make_shared<JSONSchemaTypeDefinition>();
-        if (additionalItem->Parse(value["additionalItems"]))
-          additionalItems.push_back(additionalItem);
-        else
-        {
-          CLog::Log(LOGDEBUG, "Invalid \"additionalItems\" value for type {}", name);
-          missingReference = additionalItem->missingReference;
-          return false;
-        }
-      }
-      // If it is an array there may be multiple schema definitions
-      else if (value["additionalItems"].isArray())
-      {
-        for (unsigned int itemIndex = 0; itemIndex < value["additionalItems"].size(); itemIndex++)
-        {
-          JSONSchemaTypeDefinitionPtr additionalItem = std::make_shared<JSONSchemaTypeDefinition>();
-
-          if (additionalItem->Parse(value["additionalItems"][itemIndex]))
-            additionalItems.push_back(additionalItem);
-          else
-          {
-            CLog::Log(LOGDEBUG, "Invalid \"additionalItems\" value (item {}) for type {}",
-                      itemIndex, name);
-            missingReference = additionalItem->missingReference;
-            return false;
-          }
-        }
-      }
-      // If it is not a (array of) schema and not a bool (default value is false)
-      // it has an invalid value
-      else if (!value["additionalItems"].isBoolean())
-      {
-        CLog::Log(LOGDEBUG, "Invalid \"additionalItems\" definition for type {}", name);
-        return false;
-      }
-    }
-
-    // If the "items" field is a single object
-    // we can parse that directly
     if (value.isMember("items"))
     {
-      if (value["items"].isObject())
+      if (!value["items"].isObject())
       {
-        JSONSchemaTypeDefinitionPtr item = std::make_shared<JSONSchemaTypeDefinition>();
-        if (!item->Parse(value["items"]))
-        {
-          CLog::Log(LOGDEBUG, "Invalid item definition in \"items\" for type {}", name);
-          missingReference = item->missingReference;
-          return false;
-        }
-        items.push_back(item);
+        CLog::Log(LOGDEBUG, "Invalid \"items\" definition for type {}", name);
+        return false;
       }
-      // Otherwise if it is an array we need to
-      // parse all elements and store them
-      else if (value["items"].isArray())
+
+      JSONSchemaTypeDefinitionPtr item = std::make_shared<JSONSchemaTypeDefinition>();
+      if (!item->Parse(value["items"]))
       {
-        for (CVariant::const_iterator_array itemItr = value["items"].begin_array(); itemItr != value["items"].end_array(); ++itemItr)
-        {
-          JSONSchemaTypeDefinitionPtr item = std::make_shared<JSONSchemaTypeDefinition>();
-          if (!item->Parse(*itemItr))
-          {
-            CLog::Log(LOGDEBUG, "Invalid item definition in \"items\" array for type {}", name);
-            missingReference = item->missingReference;
-            return false;
-          }
-          items.push_back(item);
-        }
+        CLog::Log(LOGDEBUG, "Invalid item definition in \"items\" for type {}", name);
+        missingReference = item->missingReference;
+        return false;
       }
+      items = item;
     }
 
-    minItems = (unsigned int)value["minItems"].asUnsignedInteger(0);
-    maxItems = (unsigned int)value["maxItems"].asUnsignedInteger(0);
+    minItems = static_cast<unsigned int>(value["minItems"].asUnsignedInteger(0));
+    maxItems = static_cast<unsigned int>(value["maxItems"].asUnsignedInteger(0));
   }
 
   if (HasType(type, NumberValue) || HasType(type, IntegerValue))
@@ -728,19 +613,15 @@ bool JSONSchemaTypeDefinition::Parse(const CVariant &value, bool isParameter /* 
     }
     else if ((type  & IntegerValue) == IntegerValue)
     {
-      minimum = (double)value["minimum"].asInteger(std::numeric_limits<int>::min());
-      maximum = (double)value["maximum"].asInteger(std::numeric_limits<int>::max());
+      minimum = static_cast<double>(value["minimum"].asInteger(std::numeric_limits<int>::min()));
+      maximum = static_cast<double>(value["maximum"].asInteger(std::numeric_limits<int>::max()));
     }
-
-    exclusiveMinimum = value["exclusiveMinimum"].asBoolean(false);
-    exclusiveMaximum = value["exclusiveMaximum"].asBoolean(false);
-    divisibleBy = (unsigned int)value["divisibleBy"].asUnsignedInteger(0);
   }
 
   if (HasType(type, StringValue))
   {
-    minLength = (int)value["minLength"].asInteger(-1);
-    maxLength = (int)value["maxLength"].asInteger(-1);
+    minLength = static_cast<int>(value["minLength"].asInteger(-1));
+    maxLength = static_cast<int>(value["maxLength"].asInteger(-1));
   }
 
   // If the type definition is neither an
@@ -841,11 +722,11 @@ JSONRPC_STATUS JSONSchemaTypeDefinition::Check(const CVariant& value,
   if (!unionTypes.empty())
   {
     bool ok = false;
-    for (unsigned int unionIndex = 0; unionIndex < unionTypes.size(); unionIndex++)
+    for (const auto& alternative : unionTypes)
     {
       CVariant dummyError;
       CVariant testOutput = outputValue;
-      if (unionTypes.at(unionIndex)->Check(value, testOutput, dummyError) == OK)
+      if (alternative->Check(value, testOutput, dummyError) == OK)
       {
         ok = true;
         outputValue = testOutput;
@@ -865,16 +746,15 @@ JSONRPC_STATUS JSONSchemaTypeDefinition::Check(const CVariant& value,
   // type first
   if (!extends.empty())
   {
-    for (unsigned int extendsIndex = 0; extendsIndex < extends.size(); extendsIndex++)
+    for (const auto& base : extends)
     {
-      JSONRPC_STATUS status = extends.at(extendsIndex)->Check(value, outputValue, errorData);
+      JSONRPC_STATUS status = base->Check(value, outputValue, errorData);
 
       if (status != OK)
       {
-        CLog::Log(LOGDEBUG, "JSONRPC: Value does not match extended type {} of type {}",
-                  extends.at(extendsIndex)->ID, name);
-        errorMessage = StringUtils::Format("value does not match extended type {}",
-                                           extends.at(extendsIndex)->ID);
+        CLog::Log(LOGDEBUG, "JSONRPC: Value does not match extended type {} of type {}", base->ID,
+                  name);
+        errorMessage = StringUtils::Format("value does not match extended type {}", base->ID);
         errorData["message"] = errorMessage.c_str();
         return status;
       }
@@ -907,17 +787,15 @@ JSONRPC_STATUS JSONSchemaTypeDefinition::Check(const CVariant& value,
       return InvalidParams;
     }
 
-    if (items.empty())
+    if (items == nullptr)
       outputValue = value;
-    else if (items.size() == 1)
+    else
     {
-      JSONSchemaTypeDefinitionPtr itemType = items.at(0);
-
       // Loop through all array elements
       for (unsigned int arrayIndex = 0; arrayIndex < value.size(); arrayIndex++)
       {
         CVariant temp;
-        JSONRPC_STATUS status = itemType->Check(value[arrayIndex], temp, errorData["property"]);
+        JSONRPC_STATUS status = items->Check(value[arrayIndex], temp, errorData["property"]);
         outputValue.push_back(temp);
         if (status != OK)
         {
@@ -927,73 +805,6 @@ JSONRPC_STATUS JSONSchemaTypeDefinition::Check(const CVariant& value,
               StringUtils::Format("array element at index {} does not match", arrayIndex);
           errorData["message"] = errorMessage.c_str();
           return status;
-        }
-      }
-    }
-    // We have more than one element in "items"
-    // so we have tuple typing, which means that
-    // every element in the value array must match
-    // with the type at the same position in the
-    // "items" array
-    else
-    {
-      // If the number of elements in the value array
-      // does not match the number of elements in the
-      // "items" array and additional items are not
-      // allowed there is no need to check every element
-      if (value.size() < items.size() || (value.size() != items.size() && additionalItems.empty()))
-      {
-        CLog::Log(LOGDEBUG, "JSONRPC: One of the array elements does not match in type {}", name);
-        errorMessage = StringUtils::Format("{0} array elements expected but {1} received", items.size(), value.size());
-        errorData["message"] = errorMessage.c_str();
-        return InvalidParams;
-      }
-
-      // Loop through all array elements until there
-      // are either no more schemas in the "items"
-      // array or no more elements in the value's array
-      unsigned int arrayIndex;
-      for (arrayIndex = 0; arrayIndex < std::min(items.size(), (size_t)value.size()); arrayIndex++)
-      {
-        JSONRPC_STATUS status = items.at(arrayIndex)->Check(value[arrayIndex], outputValue[arrayIndex], errorData["property"]);
-        if (status != OK)
-        {
-          CLog::Log(
-              LOGDEBUG,
-              "JSONRPC: Array element at index {} does not match with items schema in type {}",
-              arrayIndex, name);
-          return status;
-        }
-      }
-
-      if (!additionalItems.empty())
-      {
-        // Loop through the rest of the elements
-        // in the array and check them against the
-        // "additionalItems"
-        for (; arrayIndex < value.size(); arrayIndex++)
-        {
-          bool ok = false;
-          for (unsigned int additionalIndex = 0; additionalIndex < additionalItems.size(); additionalIndex++)
-          {
-            CVariant dummyError;
-            if (additionalItems.at(additionalIndex)->Check(value[arrayIndex], outputValue[arrayIndex], dummyError) == OK)
-            {
-              ok = true;
-              break;
-            }
-          }
-
-          if (!ok)
-          {
-            CLog::Log(LOGDEBUG,
-                      "JSONRPC: Array contains non-conforming additional items in type {}", name);
-            errorMessage = StringUtils::Format(
-                "Array element at index {} does not match the \"additionalItems\" schema",
-                arrayIndex);
-            errorData["message"] = errorMessage.c_str();
-            return InvalidParams;
-          }
         }
       }
     }
@@ -1059,7 +870,7 @@ JSONRPC_STATUS JSONSchemaTypeDefinition::Check(const CVariant& value,
     {
       // If additional properties are allowed we need to check if
       // they match the defined schema
-      if (hasAdditionalProperties && additionalProperties != NULL)
+      if (hasAdditionalProperties && additionalProperties != nullptr)
       {
         CVariant::const_iterator_map iter;
         CVariant::const_iterator_map iterEnd = value.end_map();
@@ -1088,7 +899,7 @@ JSONRPC_STATUS JSONSchemaTypeDefinition::Check(const CVariant& value,
       }
       // If we still have unchecked properties but additional
       // properties are not allowed, we have invalid parameters
-      else if (!hasAdditionalProperties || additionalProperties == NULL)
+      else if (!hasAdditionalProperties || additionalProperties == nullptr)
       {
         errorData["message"] = "Unexpected additional properties received";
         errorData.erase("property");
@@ -1131,33 +942,20 @@ JSONRPC_STATUS JSONSchemaTypeDefinition::Check(const CVariant& value,
     if (value.isDouble())
       numberValue = value.asDouble();
     else
-      numberValue = (double)value.asInteger();
-    // Check minimum
-    if ((exclusiveMinimum && numberValue <= minimum) || (!exclusiveMinimum && numberValue < minimum) ||
-    // Check maximum
-        (exclusiveMaximum && numberValue >= maximum) || (!exclusiveMaximum && numberValue > maximum))
+      numberValue = static_cast<double>(value.asInteger());
+    // Check the minimum and maximum, both inclusive
+    if (numberValue < minimum || numberValue > maximum)
     {
       CLog::Log(LOGDEBUG, "JSONRPC: Value does not lay between minimum and maximum in type {}",
                 name);
       if (value.isDouble())
-        errorMessage =
-            StringUtils::Format("Value between {:f} ({}) and {:f} ({}) expected but {:f} received",
-                                minimum, exclusiveMinimum ? "exclusive" : "inclusive", maximum,
-                                exclusiveMaximum ? "exclusive" : "inclusive", numberValue);
+        errorMessage = StringUtils::Format(
+            "Value between {:f} (inclusive) and {:f} (inclusive) expected but {:f} received",
+            minimum, maximum, numberValue);
       else
         errorMessage = StringUtils::Format(
-            "Value between {} ({}) and {} ({}) expected but {} received", (int)minimum,
-            exclusiveMinimum ? "exclusive" : "inclusive", (int)maximum,
-            exclusiveMaximum ? "exclusive" : "inclusive", (int)numberValue);
-      errorData["message"] = errorMessage.c_str();
-      return InvalidParams;
-    }
-    // Check divisibleBy
-    if ((HasType(type, IntegerValue) && divisibleBy > 0 && ((int)numberValue % divisibleBy) != 0))
-    {
-      CLog::Log(LOGDEBUG, "JSONRPC: Value does not meet divisibleBy requirements in type {}", name);
-      errorMessage = StringUtils::Format("Value should be divisible by {} but {} received",
-                                         divisibleBy, (int)numberValue);
+            "Value between {} (inclusive) and {} (inclusive) expected but {} received",
+            static_cast<int>(minimum), static_cast<int>(maximum), static_cast<int>(numberValue));
       errorData["message"] = errorMessage.c_str();
       return InvalidParams;
     }
@@ -1191,19 +989,19 @@ JSONRPC_STATUS JSONSchemaTypeDefinition::Check(const CVariant& value,
   return OK;
 }
 
-void JSONSchemaTypeDefinition::Print(bool isParameter, bool isGlobal, bool printDefault, bool printDescriptions, CVariant &output) const
+void JSONSchemaTypeDefinition::Print(bool isGlobal,
+                                     bool printDefault,
+                                     bool printDescriptions,
+                                     CVariant& output) const
 {
   bool typeReference = false;
 
   // Printing general fields
-  if (isParameter)
-    output["name"] = name;
-
   if (isGlobal)
     output["id"] = ID;
   else if (!ID.empty())
   {
-    output["$ref"] = ID;
+    output["$ref"] = TypeIdToRef(ID);
     typeReference = true;
   }
 
@@ -1214,34 +1012,29 @@ void JSONSchemaTypeDefinition::Print(bool isParameter, bool isGlobal, bool print
   if (deprecated)
     output["deprecated"] = true;
 
-  if (isParameter || printDefault)
-  {
-    if (!optional)
-      output["required"] = true;
-    if (optional && type != ObjectValue && type != ArrayValue)
-      output["default"] = defaultValue;
-  }
+  if (printDefault && optional && type != ObjectValue && type != ArrayValue)
+    output["default"] = defaultValue;
 
   if (!typeReference)
   {
-    if (extends.size() == 1)
+    if (!extends.empty())
     {
-      output["extends"] = extends.at(0)->ID;
-    }
-    else if (extends.size() > 1)
-    {
-      output["extends"] = CVariant(CVariant::VariantTypeArray);
-      for (unsigned int extendsIndex = 0; extendsIndex < extends.size(); extendsIndex++)
-        output["extends"].append(extends.at(extendsIndex)->ID);
+      output["allOf"] = CVariant(CVariant::VariantTypeArray);
+      for (const auto& base : extends)
+      {
+        CVariant extendsOutput = CVariant(CVariant::VariantTypeObject);
+        extendsOutput["$ref"] = TypeIdToRef(base->ID);
+        output["allOf"].append(extendsOutput);
+      }
     }
     else if (!unionTypes.empty())
     {
-      output["type"] = CVariant(CVariant::VariantTypeArray);
-      for (unsigned int unionIndex = 0; unionIndex < unionTypes.size(); unionIndex++)
+      output["anyOf"] = CVariant(CVariant::VariantTypeArray);
+      for (const auto& alternative : unionTypes)
       {
         CVariant unionOutput = CVariant(CVariant::VariantTypeObject);
-        unionTypes.at(unionIndex)->Print(false, false, false, printDescriptions, unionOutput);
-        output["type"].append(unionOutput);
+        alternative->Print(false, false, printDescriptions, unionOutput);
+        output["anyOf"].append(unionOutput);
       }
     }
     else
@@ -1250,9 +1043,9 @@ void JSONSchemaTypeDefinition::Print(bool isParameter, bool isGlobal, bool print
     // Printing enum field
     if (!enums.empty())
     {
-      output["enums"] = CVariant(CVariant::VariantTypeArray);
-      for (unsigned int enumIndex = 0; enumIndex < enums.size(); enumIndex++)
-        output["enums"].append(enums.at(enumIndex));
+      output["enum"] = CVariant(CVariant::VariantTypeArray);
+      for (const auto& value : enums)
+        output["enum"].append(value);
     }
 
     // Printing integer/number fields
@@ -1268,17 +1061,10 @@ void JSONSchemaTypeDefinition::Print(bool isParameter, bool isGlobal, bool print
       else
       {
         if (minimum > std::numeric_limits<int>::min())
-          output["minimum"] = (int)minimum;
+          output["minimum"] = static_cast<int>(minimum);
         if (maximum < std::numeric_limits<int>::max())
-          output["maximum"] = (int)maximum;
+          output["maximum"] = static_cast<int>(maximum);
       }
-
-      if (exclusiveMinimum)
-        output["exclusiveMinimum"] = true;
-      if (exclusiveMaximum)
-        output["exclusiveMaximum"] = true;
-      if (divisibleBy > 0)
-        output["divisibleBy"] = divisibleBy;
     }
     if (CJSONUtils::HasType(type, StringValue))
     {
@@ -1291,40 +1077,13 @@ void JSONSchemaTypeDefinition::Print(bool isParameter, bool isGlobal, bool print
     // Print array fields
     if (CJSONUtils::HasType(type, ArrayValue))
     {
-      if (items.size() == 1)
-      {
-        items.at(0)->Print(false, false, false, printDescriptions, output["items"]);
-      }
-      else if (items.size() > 1)
-      {
-        output["items"] = CVariant(CVariant::VariantTypeArray);
-        for (unsigned int itemIndex = 0; itemIndex < items.size(); itemIndex++)
-        {
-          CVariant item = CVariant(CVariant::VariantTypeObject);
-          items.at(itemIndex)->Print(false, false, false, printDescriptions, item);
-          output["items"].append(item);
-        }
-      }
+      if (items != nullptr)
+        items->Print(false, false, printDescriptions, output["items"]);
 
       if (minItems > 0)
         output["minItems"] = minItems;
       if (maxItems > 0)
         output["maxItems"] = maxItems;
-
-      if (additionalItems.size() == 1)
-      {
-        additionalItems.at(0)->Print(false, false, false, printDescriptions, output["additionalItems"]);
-      }
-      else if (additionalItems.size() > 1)
-      {
-        output["additionalItems"] = CVariant(CVariant::VariantTypeArray);
-        for (unsigned int addItemIndex = 0; addItemIndex < additionalItems.size(); addItemIndex++)
-        {
-          CVariant item = CVariant(CVariant::VariantTypeObject);
-          additionalItems.at(addItemIndex)->Print(false, false, false, printDescriptions, item);
-          output["additionalItems"].append(item);
-        }
-      }
 
       if (uniqueItems)
         output["uniqueItems"] = true;
@@ -1336,19 +1095,26 @@ void JSONSchemaTypeDefinition::Print(bool isParameter, bool isGlobal, bool print
       if (properties.size() > 0)
       {
         output["properties"] = CVariant(CVariant::VariantTypeObject);
+        CVariant requiredProperties = CVariant(CVariant::VariantTypeArray);
 
         JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::JSONSchemaPropertiesIterator propertiesEnd = properties.end();
         JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::JSONSchemaPropertiesIterator propertiesIterator;
         for (propertiesIterator = properties.begin(); propertiesIterator != propertiesEnd; ++propertiesIterator)
         {
-          propertiesIterator->second->Print(false, false, true, printDescriptions, output["properties"][propertiesIterator->first]);
+          propertiesIterator->second->Print(false, true, printDescriptions,
+                                            output["properties"][propertiesIterator->first]);
+          if (!propertiesIterator->second->optional)
+            requiredProperties.append(propertiesIterator->second->name);
         }
+
+        if (!requiredProperties.empty())
+          output["required"] = requiredProperties;
       }
 
       if (!hasAdditionalProperties)
         output["additionalProperties"] = false;
-      else if (additionalProperties != NULL && additionalProperties->type != AnyValue)
-        additionalProperties->Print(false, false, true, printDescriptions, output["additionalProperties"]);
+      else if (additionalProperties != nullptr && additionalProperties->type != AnyValue)
+        additionalProperties->Print(false, true, printDescriptions, output["additionalProperties"]);
     }
   }
 }
@@ -1367,10 +1133,8 @@ void JSONSchemaTypeDefinition::ResolveReference()
     it->ResolveReference();
   for (const auto& it : unionTypes)
     it->ResolveReference();
-  for (const auto& it : items)
-    it->ResolveReference();
-  for (const auto& it : additionalItems)
-    it->ResolveReference();
+  if (items)
+    items->ResolveReference();
   for (const auto& it : properties)
     it.second->ResolveReference();
 
@@ -1406,7 +1170,7 @@ void JSONSchemaTypeDefinition::ResolveReference()
   if (!origDefaultValue.isNull())
     defaultValue = origDefaultValue;
 
-  if (referencedTypeDef.get() != NULL)
+  if (referencedTypeDef.get() != nullptr)
     referencedType = referencedTypeDef;
 
   // This will have been overwritten by the copy of the reference
@@ -1422,9 +1186,7 @@ JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::CJsonSchemaPropertiesMap() :
 void JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::add(
     const JSONSchemaTypeDefinitionPtr& property)
 {
-  std::string name = property->name;
-  StringUtils::ToLower(name);
-  m_propertiesmap[name] = property;
+  m_propertiesmap[property->name] = property;
 }
 
 JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::JSONSchemaPropertiesIterator JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::begin() const
@@ -1502,6 +1264,7 @@ bool JsonRpcMethod::Parse(const CVariant &value)
     permission = ReadData;
 
   description = GetString(value["description"], "");
+  deprecated = value["deprecated"].asBoolean(false);
 
   // Check whether there are parameters defined
   if (value.isMember("params") && value["params"].isArray())
@@ -1510,18 +1273,8 @@ bool JsonRpcMethod::Parse(const CVariant &value)
     for (unsigned int paramIndex = 0; paramIndex < value["params"].size(); paramIndex++)
     {
       CVariant parameter = value["params"][paramIndex];
-      // If the parameter definition does not contain a valid "name" or
-      // "type" element we will ignore it
       if (!parameter.isMember("name") || !parameter["name"].isString() ||
-          (parameter.isMember("schema")
-               ? !parameter["schema"].isObject()
-               : ((!parameter.isMember("type") && !parameter.isMember("$ref") &&
-                   !parameter.isMember("extends")) ||
-                  (parameter.isMember("type") && !parameter["type"].isString() &&
-                   !parameter["type"].isArray()) ||
-                  (parameter.isMember("$ref") && !parameter["$ref"].isString()) ||
-                  (parameter.isMember("extends") && !parameter["extends"].isString() &&
-                   !parameter["extends"].isArray()))))
+          !parameter.isMember("schema") || !parameter["schema"].isObject())
       {
         CLog::Log(LOGDEBUG, "JSONRPC: Method {} has a badly defined parameter", name);
         return false;
@@ -1546,14 +1299,91 @@ bool JsonRpcMethod::Parse(const CVariant &value)
     return false;
   }
 
+  return parseErrors(value) && parseReasons(value);
+}
+
+bool JsonRpcMethod::parseReasons(const CVariant& value)
+{
+  reasons.clear();
+  if (!value.isMember("reasons"))
+    return true;
+
+  if (!value["reasons"].isObject())
+  {
+    CLog::Log(LOGDEBUG, "JSONRPC: Method {} has a badly defined reasons map", name);
+    return false;
+  }
+
+  for (auto entry = value["reasons"].begin_map(); entry != value["reasons"].end_map(); ++entry)
+  {
+    // a reason refines an error the method declares
+    const std::string& errorName = entry->first;
+    const auto error = std::ranges::find_if(errors, [&errorName](const auto* candidate)
+                                            { return errorName == candidate->name; });
+    if (error == errors.end() || !entry->second.isArray())
+    {
+      CLog::Log(LOGDEBUG, "JSONRPC: Method {} declares reasons for an undeclared error \"{}\"",
+                name, errorName);
+      return false;
+    }
+
+    std::vector<const JsonRpcReasonDescription*> refined;
+    for (auto reason = entry->second.begin_array(); reason != entry->second.end_array(); ++reason)
+    {
+      const std::string reasonName = reason->asString();
+      const auto description = std::ranges::find_if(
+          JSONRPC_REASON_DESCRIPTIONS, [&reasonName](const JsonRpcReasonDescription& candidate)
+          { return reasonName == candidate.name; });
+      if (description == std::end(JSONRPC_REASON_DESCRIPTIONS))
+      {
+        CLog::Log(LOGDEBUG, "JSONRPC: Method {} declares an unknown reason \"{}\"", name,
+                  reasonName);
+        return false;
+      }
+      refined.push_back(&(*description));
+    }
+    reasons.emplace_back(*error, std::move(refined));
+  }
+
+  return true;
+}
+
+bool JsonRpcMethod::parseErrors(const CVariant& value)
+{
+  errors.clear();
+  if (!value.isMember("errors"))
+    return true;
+
+  if (!value["errors"].isArray())
+  {
+    CLog::Log(LOGDEBUG, "JSONRPC: Method {} has a badly defined errors list", name);
+    return false;
+  }
+
+  for (unsigned int index = 0; index < value["errors"].size(); index++)
+  {
+    const std::string errorName = value["errors"][index].asString();
+    const auto description =
+        std::find_if(JSONRPC_STATUS_DESCRIPTIONS.begin(), JSONRPC_STATUS_DESCRIPTIONS.end(),
+                     [&errorName](const JsonRpcStatusDescription& candidate)
+                     { return errorName == candidate.name; });
+    if (description == JSONRPC_STATUS_DESCRIPTIONS.end())
+    {
+      CLog::Log(LOGDEBUG, "JSONRPC: Method {} declares an unknown error \"{}\"", name, errorName);
+      return false;
+    }
+    errors.push_back(&(*description));
+  }
+
   return true;
 }
 
 JSONRPC_STATUS JsonRpcMethod::Check(const CVariant &requestParameters, ITransportLayer *transport, IClient *client, bool notification, MethodCall &methodCall, CVariant &outputParameters) const
 {
-  if (transport != NULL && (transport->GetCapabilities() & transportneed) == transportneed)
+  if (transport != nullptr && (transport->GetCapabilities() & transportneed) == transportneed)
   {
-    if (client != NULL && (client->GetPermissionFlags() & permission) == permission && (!notification || (permission & OPERATION_PERMISSION_NOTIFICATION) == permission))
+    if (client != nullptr && (client->GetPermissionFlags() & permission) == permission &&
+        (!notification || (permission & OPERATION_PERMISSION_NOTIFICATION) == permission))
     {
       methodCall = method;
 
@@ -1599,10 +1429,6 @@ bool JsonRpcMethod::parseParameter(const CVariant& value,
   // A parameter is a content descriptor: name, schema, requiredness and description
   parameter->name = GetString(value["name"], "");
 
-  // Parse the type and default value of the parameter
-  if (!value.isMember("schema"))
-    return parameter->Parse(value, true);
-
   if (!parameter->Parse(value["schema"]))
     return false;
 
@@ -1625,7 +1451,7 @@ bool JsonRpcMethod::parseReturn(const CVariant &value)
 
   // If the type of the return value is defined as a simple string we can parse it directly
   if (value["returns"].isString())
-    return CJSONServiceDescription::parseJSONSchemaType(value["returns"], returns->unionTypes, returns->type, missingReference);
+    return CJSONServiceDescription::parseJSONSchemaType(value["returns"], returns->type);
 
   // otherwise we have to parse the whole type definition
   if (!returns->Parse(value["returns"]))
@@ -1713,8 +1539,7 @@ bool CJSONServiceDescription::prepareDescription(std::string &description, CVari
 
   if (name.empty() ||
       (!descriptionObject[name].isMember("type") && !descriptionObject[name].isMember("$ref") &&
-       !descriptionObject[name].isMember("extends") && !descriptionObject[name].isMember("allOf") &&
-       !descriptionObject[name].isMember("anyOf")))
+       !descriptionObject[name].isMember("allOf") && !descriptionObject[name].isMember("anyOf")))
   {
     CLog::Log(LOGERROR, "JSONRPC: Invalid JSON Schema definition for \"{}\"", name);
     return false;
@@ -1820,9 +1645,6 @@ bool CJSONServiceDescription::AddType(const std::string &jsonType)
     return false;
   }
 
-  // Make sure the "id" attribute is correctly populated
-  descriptionObject[typeName]["id"] = typeName;
-
   JSONSchemaTypeDefinitionPtr globalType = std::make_shared<JSONSchemaTypeDefinition>();
   globalType->name = typeName;
   globalType->ID = typeName;
@@ -1927,16 +1749,16 @@ bool CJSONServiceDescription::AddEnum(const std::string &name, const std::vector
   else
     types.push_back(type);
 
-  for (unsigned int index = 0; index < values.size(); index++)
+  for (const auto& value : values)
   {
     if (autoType)
-      types.push_back(values[index].type());
-    else if (type != CVariant::VariantTypeConstNull && type != values[index].type())
+      types.push_back(value.type());
+    else if (type != CVariant::VariantTypeConstNull && type != value.type())
       return false;
   }
   definition->enums.insert(definition->enums.begin(), values.begin(), values.end());
 
-  int schemaType = (int)AnyValue;
+  int schemaType = static_cast<int>(AnyValue);
   for (unsigned int index = 0; index < types.size(); index++)
   {
     JSONSchemaType currentType;
@@ -1972,7 +1794,7 @@ bool CJSONServiceDescription::AddEnum(const std::string &name, const std::vector
     if (index == 0)
       schemaType = currentType;
     else
-      schemaType |= (int)currentType;
+      schemaType |= static_cast<int>(currentType);
   }
   definition->type = (JSONSchemaType)schemaType;
 
@@ -2107,6 +1929,12 @@ JSONRPC_STATUS CJSONServiceDescription::Print(CVariant &result, ITransportLayer 
           getReferencedTypes(methodIterator->second.parameters.at(index), referencedTypes);
 
         getReferencedTypes(methodIterator->second.returns, referencedTypes);
+
+        for (const auto* error : methodIterator->second.errors)
+        {
+          if (std::find(errors.begin(), errors.end(), error) == errors.end())
+            errors.push_back(error);
+        }
       }
 
       // Notifications are kept as written, so their references are read from the text
@@ -2122,9 +1950,10 @@ JSONRPC_STATUS CJSONServiceDescription::Print(CVariant &result, ITransportLayer 
         }
       }
 
-      for (unsigned int index = 0; index < referencedTypes.size(); index++)
+      for (const auto& referencedType : referencedTypes)
       {
-        std::map<std::string, JSONSchemaTypeDefinitionPtr>::const_iterator typeIterator = m_types.find(referencedTypes.at(index));
+        std::map<std::string, JSONSchemaTypeDefinitionPtr>::const_iterator typeIterator =
+            m_types.find(referencedType);
         if (typeIterator != m_types.end())
           types[typeIterator->first] = typeIterator->second;
       }
@@ -2151,7 +1980,7 @@ JSONRPC_STATUS CJSONServiceDescription::Print(CVariant &result, ITransportLayer 
   for (typeIterator = types.begin(); typeIterator != typeIteratorEnd; ++typeIterator)
   {
     CVariant currentType = CVariant(CVariant::VariantTypeObject);
-    typeIterator->second->Print(false, true, true, printDescriptions, currentType);
+    typeIterator->second->Print(true, true, printDescriptions, currentType);
 
     result["types"][typeIterator->first] = currentType;
   }
@@ -2169,6 +1998,8 @@ JSONRPC_STATUS CJSONServiceDescription::Print(CVariant &result, ITransportLayer 
     currentMethod["type"] = "method";
     if (printDescriptions && !methodIterator->second.description.empty())
       currentMethod["description"] = methodIterator->second.description;
+    if (methodIterator->second.deprecated)
+      currentMethod["deprecated"] = true;
     if (printMetadata)
     {
       CVariant permissions(CVariant::VariantTypeArray);
@@ -2187,12 +2018,40 @@ JSONRPC_STATUS CJSONServiceDescription::Print(CVariant &result, ITransportLayer 
     currentMethod["params"] = CVariant(CVariant::VariantTypeArray);
     for (unsigned int paramIndex = 0; paramIndex < methodIterator->second.parameters.size(); paramIndex++)
     {
+      const JSONSchemaTypeDefinitionPtr& parameter =
+          methodIterator->second.parameters.at(paramIndex);
       CVariant param = CVariant(CVariant::VariantTypeObject);
-      methodIterator->second.parameters.at(paramIndex)->Print(true, false, true, printDescriptions, param);
+      param["name"] = parameter->name;
+      if (!parameter->optional)
+        param["required"] = true;
+
+      parameter->Print(false, true, printDescriptions, param["schema"]);
+
+      // The description belongs to the descriptor, not to the schema of the value
+      if (param["schema"].isMember("description"))
+      {
+        param["description"] = param["schema"]["description"];
+        param["schema"].erase("description");
+      }
+
       currentMethod["params"].append(param);
     }
 
-    methodIterator->second.returns->Print(false, false, false, printDescriptions, currentMethod["returns"]);
+    methodIterator->second.returns->Print(false, false, printDescriptions,
+                                          currentMethod["returns"]);
+
+    currentMethod["errors"] = CVariant(CVariant::VariantTypeArray);
+    for (const auto* error : methodIterator->second.errors)
+      currentMethod["errors"].append(error->name);
+
+    currentMethod["reasons"] = CVariant(CVariant::VariantTypeObject);
+    for (const auto& [error, refined] : methodIterator->second.reasons)
+    {
+      CVariant& names = currentMethod["reasons"][error->name];
+      names = CVariant(CVariant::VariantTypeArray);
+      for (const auto* reason : refined)
+        names.append(reason->name);
+    }
 
     result["methods"][methodIterator->second.name] = currentMethod;
   }
@@ -2238,40 +2097,23 @@ JSONSchemaTypeDefinitionPtr CJSONServiceDescription::GetType(const std::string &
   return iter->second;
 }
 
-bool CJSONServiceDescription::parseJSONSchemaType(const CVariant &value, std::vector<JSONSchemaTypeDefinitionPtr>& typeDefinitions, JSONSchemaType &schemaType, std::string &missingReference)
+bool CJSONServiceDescription::parseJSONSchemaType(const CVariant& value, JSONSchemaType& schemaType)
 {
-  missingReference.clear();
   schemaType = AnyValue;
 
+  // An array of type names; a union of schemas is spelled "anyOf"
   if (value.isArray())
   {
     int parsedType = 0;
-    // If the defined type is an array, we have
-    // to handle a union type
     for (unsigned int typeIndex = 0; typeIndex < value.size(); typeIndex++)
     {
-      JSONSchemaTypeDefinitionPtr definition = std::make_shared<JSONSchemaTypeDefinition>();
-      // If the type is a string try to parse it
-      if (value[typeIndex].isString())
-        definition->type = StringToSchemaValueType(value[typeIndex].asString());
-      else if (value[typeIndex].isObject())
+      if (!value[typeIndex].isString())
       {
-        if (!definition->Parse(value[typeIndex]))
-        {
-          missingReference = definition->missingReference;
-          CLog::Log(LOGERROR, "JSONRPC: Invalid type schema in union type definition");
-          return false;
-        }
-      }
-      else
-      {
-        CLog::Log(LOGWARNING, "JSONRPC: Invalid type in union type definition");
+        CLog::Log(LOGWARNING, "JSONRPC: Invalid type in type name list");
         return false;
       }
 
-      definition->optional = false;
-      typeDefinitions.push_back(definition);
-      parsedType |= definition->type;
+      parsedType |= StringToSchemaValueType(value[typeIndex].asString());
     }
 
     // If the type has not been set yet set it to "any"
@@ -2343,10 +2185,10 @@ void CJSONServiceDescription::getReferencedTypes(const JSONSchemaTypeDefinitionP
   // If the current type is a referenceable object, we can add it to the list
   if (!type->ID.empty())
   {
-    for (unsigned int index = 0; index < referencedTypes.size(); index++)
+    for (const auto& referencedType : referencedTypes)
     {
       // The referenceable object has already been added to the list so we can just skip it
-      if (type->ID == referencedTypes.at(index))
+      if (type->ID == referencedType)
         return;
     }
 
@@ -2362,23 +2204,16 @@ void CJSONServiceDescription::getReferencedTypes(const JSONSchemaTypeDefinitionP
       getReferencedTypes(iter->second, referencedTypes);
   }
   // If the current type is an array we need to check its items
-  if (HasType(type->type, ArrayValue))
-  {
-    unsigned int index;
-    for (index = 0; index < type->items.size(); index++)
-      getReferencedTypes(type->items.at(index), referencedTypes);
-
-    for (index = 0; index < type->additionalItems.size(); index++)
-      getReferencedTypes(type->additionalItems.at(index), referencedTypes);
-  }
+  if (HasType(type->type, ArrayValue) && type->items != nullptr)
+    getReferencedTypes(type->items, referencedTypes);
 
   // If the current type extends others type we need to check those types
-  for (unsigned int index = 0; index < type->extends.size(); index++)
-    getReferencedTypes(type->extends.at(index), referencedTypes);
+  for (const auto& base : type->extends)
+    getReferencedTypes(base, referencedTypes);
 
   // If the current type is a union type we need to check those types
-  for (unsigned int index = 0; index < type->unionTypes.size(); index++)
-    getReferencedTypes(type->unionTypes.at(index), referencedTypes);
+  for (const auto& alternative : type->unionTypes)
+    getReferencedTypes(alternative, referencedTypes);
 }
 
 CJSONServiceDescription::CJsonRpcMethodMap::CJsonRpcMethodMap():

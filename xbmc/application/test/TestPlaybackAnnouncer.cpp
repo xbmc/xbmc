@@ -13,10 +13,10 @@
 #include "application/test/PlayListsTestHelpers.h"
 #include "guilib/GUIMessage.h"
 #include "playlists/PlayList.h"
+#include "utils/Variant.h"
 
 #include <memory>
 #include <string>
-#include <variant>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -32,17 +32,8 @@ struct Published
   ANNOUNCEMENT::AnnouncementFlag flag;
   std::string message;
   std::shared_ptr<const CFileItem> item;
-  // Temporary: the event itself rather than the data JSON-RPC and Python are given; removed with
-  // JSON-RPC v15.
-  ANNOUNCEMENT::Announcement announcement;
+  CVariant data;
 };
-
-template<class Event, class Flag>
-const Event* EventOf(const Published* published)
-{
-  const auto* flag = published ? std::get_if<Flag>(&published->announcement) : nullptr;
-  return flag ? std::get_if<Event>(flag) : nullptr;
-}
 
 class TestPlaybackAnnouncer : public ::testing::Test
 {
@@ -65,14 +56,18 @@ protected:
 
   std::shared_ptr<CTestPlayLists> m_playLists = std::make_shared<CTestPlayLists>();
   std::vector<Published> m_published;
+  // What JSON-RPC and Python are given for each announcement.
   CPlaybackAnnouncer m_announcer{m_playLists, [this](const ANNOUNCEMENT::Announcement& announcement)
                                  {
                                    m_published.push_back({ANNOUNCEMENT::FlagOf(announcement),
                                                           ANNOUNCEMENT::MessageOf(announcement),
                                                           ANNOUNCEMENT::ItemOf(announcement),
-                                                          announcement});
+                                                          ANNOUNCEMENT::EventDataOf(announcement)});
                                  }};
 };
+
+const CVariant AUDIO{std::vector<std::string>{"audio"}};
+const CVariant VIDEO{std::vector<std::string>{"video"}};
 } // namespace
 
 TEST_F(TestPlaybackAnnouncer, AStartingEntryHoldsWhatItsPlayListClaims)
@@ -116,17 +111,13 @@ TEST_F(TestPlaybackAnnouncer, WhatStartedIsPublishedWithWhatItClaimsAndForgotten
   const Published* play = Find("OnPlay");
   ASSERT_NE(nullptr, play);
   EXPECT_EQ(ANNOUNCEMENT::Player, play->flag);
-  const auto* played = EventOf<ANNOUNCEMENT::EVENT::PLAYER::Play, ANNOUNCEMENT::PlayerEvent>(play);
-  ASSERT_NE(nullptr, played);
-  EXPECT_EQ(MEDIA::Streams::Audio, played->streams);
-  EXPECT_EQ(1, played->speed);
+  EXPECT_EQ(AUDIO, play->data["player"]["players"]);
+  EXPECT_EQ(1, play->data["player"]["speed"].asInteger());
 
   Send(GUI_MSG_PLAYBACK_STOPPED);
   const Published* stop = Find("OnStop");
   ASSERT_NE(nullptr, stop);
-  const auto* stopped = EventOf<ANNOUNCEMENT::EVENT::PLAYER::Stop, ANNOUNCEMENT::PlayerEvent>(stop);
-  ASSERT_NE(nullptr, stopped);
-  EXPECT_FALSE(stopped->end);
+  EXPECT_FALSE(stop->data["end"].asBoolean());
   ASSERT_NE(nullptr, stop->item);
   EXPECT_EQ("/music/one.flac", stop->item->GetPath());
 }
@@ -144,22 +135,16 @@ TEST_F(TestPlaybackAnnouncer, AListChangeNamesItsPlayList)
   const Published* added = Find("OnAdd");
   ASSERT_NE(nullptr, added);
   EXPECT_EQ(ANNOUNCEMENT::Playlist, added->flag);
-  const auto* add = EventOf<ANNOUNCEMENT::EVENT::PLAYLIST::Add, ANNOUNCEMENT::PlaylistEvent>(added);
-  ASSERT_NE(nullptr, add);
-  EXPECT_EQ(PLAYLIST::Audio, add->playList);
-  EXPECT_EQ(0, add->position);
+  EXPECT_EQ("audio", added->data["playlist"].asString());
+  EXPECT_EQ(0, added->data["position"].asInteger());
 
   m_playLists->Clear(PLAYLIST::Audio);
-  const auto* clear =
-      EventOf<ANNOUNCEMENT::EVENT::PLAYLIST::Clear, ANNOUNCEMENT::PlaylistEvent>(Find("OnClear"));
-  ASSERT_NE(nullptr, clear);
-  EXPECT_EQ(PLAYLIST::Audio, clear->playList);
+  const Published* cleared = Find("OnClear");
+  ASSERT_NE(nullptr, cleared);
+  EXPECT_EQ("audio", cleared->data["playlist"].asString());
 
   m_announcer.OnSlideShowListChanged({PlayListChange::Type::Cleared});
-  const auto* slides = EventOf<ANNOUNCEMENT::EVENT::PLAYLIST::Clear, ANNOUNCEMENT::PlaylistEvent>(
-      &m_published.back());
-  ASSERT_NE(nullptr, slides);
-  EXPECT_FALSE(slides->playList) << "the slideshow's pictures are no playlist";
+  EXPECT_EQ("picture", m_published.back().data["playlist"].asString());
 }
 
 TEST_F(TestPlaybackAnnouncer, ASlideShowHoldsVideoUnderMusic)
@@ -168,10 +153,8 @@ TEST_F(TestPlaybackAnnouncer, ASlideShowHoldsVideoUnderMusic)
 
   m_announcer.OnSlideShow(CPlaybackAnnouncer::SlideShowEvent::Play, slide, true);
   EXPECT_TRUE(m_playLists->IsSlideShowRunning());
-  const auto* played =
-      EventOf<ANNOUNCEMENT::EVENT::PLAYER::Play, ANNOUNCEMENT::PlayerEvent>(Find("OnPlay"));
-  ASSERT_NE(nullptr, played);
-  EXPECT_EQ(MEDIA::Streams::Video, played->streams);
+  ASSERT_NE(nullptr, Find("OnPlay"));
+  EXPECT_EQ(VIDEO, Find("OnPlay")->data["player"]["players"]);
 
   CPlayList& audio = m_playLists->EditPlayList(PLAYLIST::Audio);
   audio.SetCurrent(audio.Add(std::make_shared<CFileItem>("/music/one.flac", false)));
@@ -186,10 +169,7 @@ TEST_F(TestPlaybackAnnouncer, ASlideShowHoldsVideoUnderMusic)
 
   m_announcer.OnSlideShow(CPlaybackAnnouncer::SlideShowEvent::Stop, slide, false);
   EXPECT_FALSE(m_playLists->IsSlideShowRunning());
-  const auto* stopped =
-      EventOf<ANNOUNCEMENT::EVENT::PLAYER::Stop, ANNOUNCEMENT::PlayerEvent>(&m_published.back());
-  ASSERT_NE(nullptr, stopped);
-  EXPECT_TRUE(stopped->end);
+  EXPECT_TRUE(m_published.back().data["end"].asBoolean());
 }
 
 TEST_F(TestPlaybackAnnouncer, ASlideIsAnnouncedAsAPictureBeforeItsTagIsRead)

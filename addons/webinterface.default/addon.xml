@@ -5,7 +5,7 @@
   name="Kodi web interface - Chorus2"
   provider-name="jez500, Team Kodi">
   <requires>
-    <import addon="xbmc.json" version="6.0.0" />
+    <import addon="xbmc.json" version="15.0.0" />
   </requires>
   <extension point="xbmc.webinterface"/>
   <extension point="xbmc.addon.metadata">

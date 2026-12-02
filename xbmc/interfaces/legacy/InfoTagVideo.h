@@ -1804,9 +1804,9 @@ namespace XBMCAddon
       /// @brief \python_func{ getContentGeometry() }
       /// Get where the picture is inside the frame carrying it, for this item.
       ///
-      /// Resolved from what was measured for the file, the same way the player resolves it. A
-      /// ratio the viewer declared is not applied here\, living in the per-file settings the
-      /// library does not read. Use
+      /// Resolved from what was measured for the file, the same way the player resolves it and
+      /// the same way it is published over JSON-RPC. A ratio the viewer declared is not applied
+      /// here\, living in the per-file settings the library does not read. Use
       /// xbmc.Player().getContentGeometry() during playback\, where it is.
       ///
       /// @return [ContentGeometry] A snapshot. When nothing was measured for the item it

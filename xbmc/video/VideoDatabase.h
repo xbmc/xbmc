@@ -1180,6 +1180,7 @@ public:
                 const SortDescription& sortDescription = SortDescription());
   std::string GetItemById(const std::string &itemType, int id);
 
+  //! \brief Announce the art of an item changed, by the stored media type its art rows carry.
   void UpdateArtForItem(int mediaId, const std::string& mediaType) const;
 
   /*!
@@ -1675,10 +1676,6 @@ protected:
   int SetFileForUnknown(const std::string& fileAndPath, int oldIdFile, int newIdFile);
 
 private:
-  //! \brief Announce an update for an item named by its stored media type, which an actor has
-  //! but no KODI::MEDIA::TYPE names.
-  static void AnnounceUpdate(const std::string& mediaType, int id);
-
   //! \brief Set the stored content geometry of the files in \p fileIds on their tags in \p byFile.
   void AddStoredContentGeometryForList(const std::map<int, std::vector<CVideoInfoTag*>>& byFile,
                                        const std::string& fileIds);

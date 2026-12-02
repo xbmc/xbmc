@@ -1378,13 +1378,9 @@ NPT_Result CUPnPServer::OnUpdateObject(PLT_ActionReference& action,
       }
       if (playCount.IsEmpty())
       {
-        const MEDIA::TYPE type{updated.GetVideoInfoTag()->GetMediaType()};
-        CServiceBroker::GetAnnouncementManager()->Announce(
-            ANNOUNCEMENT::VideoLibraryEvent{ANNOUNCEMENT::EVENT::LIBRARY::Update{
-                .type = type,
-                .otherType =
-                    type == MEDIA::TYPE::NONE ? updated.GetVideoInfoTag()->m_type : std::string{},
-                .id = updated.GetVideoInfoTag()->m_iDbId}});
+        CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::VideoLibraryEvent{
+            ANNOUNCEMENT::EVENT::LIBRARY::Update{.type = updated.GetVideoInfoTag()->GetMediaType(),
+                                                 .id = updated.GetVideoInfoTag()->m_iDbId}});
       }
       updatelisting = true;
     }

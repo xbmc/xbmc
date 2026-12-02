@@ -28,9 +28,24 @@ namespace JSONRPC
     static JSONRPC_STATUS GetStereoscopicModes(const CVariant& parameterObject, CVariant& result);
     static JSONRPC_STATUS ActivateScreenSaver(const CVariant& parameterObject, CVariant& result);
     static JSONRPC_STATUS TakeScreenshot(const CVariant& parameterObject, CVariant& result);
+    static JSONRPC_STATUS DeleteScreenshots(const CVariant& parameterObject, CVariant& result);
+
+    static JSONRPC_STATUS GetInfoLabels(const CVariant& parameterObject, CVariant& result);
+
+    static JSONRPC_STATUS GetInfoBooleans(ITransportLayer* transport,
+                                          IClient* client,
+                                          const CVariant& parameterObject,
+                                          CVariant& result);
+
+    static JSONRPC_STATUS SetScreenAlignment(const CVariant& parameterObject, CVariant& result);
+
+    static JSONRPC_STATUS GetScreenAlignment(const CVariant& parameterObject, CVariant& result);
 
   private:
     static JSONRPC_STATUS GetPropertyValue(const std::string &property, CVariant &result);
     static CVariant GetStereoModeObjectFromGuiMode(const RenderStereoMode mode);
+
+    //! \brief The alignment tool's state as both methods answer with it.
+    static CVariant GetScreenAlignmentState();
   };
-}
+} // namespace JSONRPC

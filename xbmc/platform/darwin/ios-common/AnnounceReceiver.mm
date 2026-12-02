@@ -14,7 +14,8 @@
 #include "application/Application.h"
 #include "application/ApplicationPlayLists.h"
 #include "filesystem/SpecialProtocol.h"
-#include "interfaces/AnnouncementV14.h"
+#include "interfaces/AnnouncementEvents.h"
+#include "media/MediaType.h"
 #include "music/MusicDatabase.h"
 #include "music/tags/MusicInfoTag.h"
 #include "playlists/PlayList.h"
@@ -254,9 +255,8 @@ void CAnnounceReceiver::OnAnnouncement(const ANNOUNCEMENT::Announcement& announc
   // can be called from c++, we need an auto poll here.
   @autoreleasepool
   {
-    // Temporary: the bridge reads the JSON-RPC v14 notifications; removed with JSON-RPC v15.
-    for (const auto& [flag, sender, message, data] :
-         ANNOUNCEMENT::V14::NotificationsOf(announcement))
-      AnnounceBridge(flag, sender, message, data);
+    AnnounceBridge(ANNOUNCEMENT::FlagOf(announcement), ANNOUNCEMENT::SenderOf(announcement),
+                   ANNOUNCEMENT::MessageOf(announcement),
+                   ANNOUNCEMENT::NotificationDataOf(announcement));
   }
 }

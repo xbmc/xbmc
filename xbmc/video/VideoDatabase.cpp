@@ -6812,7 +6812,12 @@ void CVideoDatabase::UpdateArtForItem(int mediaId, const std::string& mediaType)
   if (!m_announceUpdates)
     return;
 
-  AnnounceUpdate(mediaType, mediaId);
+  const MEDIA::TYPE type{MEDIA::MediaTypeOf(mediaType)};
+  CServiceBroker::GetAnnouncementManager()->Announce(
+      ANNOUNCEMENT::VideoLibraryEvent{ANNOUNCEMENT::EVENT::LIBRARY::Update{
+          .type = type,
+          .otherType = type == MEDIA::TYPE::NONE ? mediaType : std::string{},
+          .id = mediaId}});
 }
 
 bool CVideoDatabase::GetArtForAsset(int assetId,
@@ -7753,7 +7758,8 @@ void CVideoDatabase::UpdateFanart(const CFileItem& item, VideoDbContentType type
   {
     m_pDS->exec(exec);
 
-    AnnounceUpdate(mediaType, mediaId);
+    if (m_announceUpdates)
+      AnnounceUpdate(mediaType, mediaId);
   }
   catch (...)
   {
@@ -7817,7 +7823,7 @@ CDateTime CVideoDatabase::WritePlayCount(const CFileItem& item, int count, const
     m_pDS->exec(strSQL);
 
     // We only need to announce changes to video items in the library
-    if (item.HasVideoInfoTag() && item.GetVideoInfoTag()->m_iDbId > 0)
+    if (m_announceUpdates && item.HasVideoInfoTag() && item.GetVideoInfoTag()->m_iDbId > 0)
     {
       ANNOUNCEMENT::EVENT::LIBRARY::Update update{
           .type = item.GetVideoInfoTag()->GetMediaType(),
@@ -7893,7 +7899,8 @@ void CVideoDatabase::UpdateMovieTitle(int idMovie,
     if (content != MEDIA::TYPE::NONE)
     {
       SetSingleValue(iType, idMovie, Field::TITLE, strNewMovieTitle);
-      AnnounceUpdate(content, idMovie);
+      if (m_announceUpdates)
+        AnnounceUpdate(content, idMovie);
     }
   }
   catch (...)
@@ -7929,7 +7936,8 @@ bool CVideoDatabase::UpdateVideoSortTitle(int idDb,
 
     if (SetSingleValue(iType, idDb, Field::SORT_TITLE, strNewSortTitle))
     {
-      AnnounceUpdate(content, idDb);
+      if (m_announceUpdates)
+        AnnounceUpdate(content, idDb);
       return true;
     }
   }
@@ -13707,17 +13715,8 @@ void CVideoDatabase::AnnounceRemove(MEDIA::TYPE content, int id, bool scanning /
 
 void CVideoDatabase::AnnounceUpdate(MEDIA::TYPE content, int id)
 {
-  AnnounceUpdate(NameOf(content), id);
-}
-
-void CVideoDatabase::AnnounceUpdate(const std::string& mediaType, int id)
-{
-  const MEDIA::TYPE type{MEDIA::MediaTypeOf(mediaType)};
-  CServiceBroker::GetAnnouncementManager()->Announce(
-      ANNOUNCEMENT::VideoLibraryEvent{ANNOUNCEMENT::EVENT::LIBRARY::Update{
-          .type = type,
-          .otherType = type == MEDIA::TYPE::NONE ? mediaType : std::string{},
-          .id = id}});
+  CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::VideoLibraryEvent{
+      ANNOUNCEMENT::EVENT::LIBRARY::Update{.type = content, .id = id}});
 }
 
 void CVideoDatabase::AnnounceItemChanged(MEDIA::TYPE type, int id)

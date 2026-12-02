@@ -481,6 +481,8 @@ protected:
   bool SaveTvShowSeasons(TiXmlNode* node) const;
 
 private:
+  void SerializeContentGeometry(CVariant& streamdetails) const;
+
   /* \brief Parse our native XML format for video info.
    See Load for a description of the available tag types.
 

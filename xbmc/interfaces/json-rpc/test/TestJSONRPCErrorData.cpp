@@ -38,58 +38,18 @@ JSONRPC_STATUS FailWithStatusAlone(const CVariant& parameterObject, CVariant& re
   result["partial"] = true;
   return FailedToExecute;
 }
-
-class CAllCapabilityTransport : public ITransportLayer
-{
-public:
-  bool PrepareDownload(const char* path, CVariant& details, std::string& protocol) override
-  {
-    return false;
-  }
-  bool Download(const char* path, CVariant& result) override { return false; }
-  int GetCapabilities() override { return TRANSPORT_LAYER_CAPABILITY_ALL; }
-};
-
-class CAllPermissionClient : public IClient
-{
-public:
-  int GetPermissionFlags() override { return OPERATION_PERMISSION_ALL; }
-  int GetAnnouncementFlags() override { return 0; }
-  bool SetAnnouncementFlags(int flags) override { return true; }
-};
 } // namespace
 
 class TestJSONRPCErrorData : public JSONServiceDescriptionTestBase
 {
 protected:
-  static bool AddTestMethod(const std::string& name,
-                            const std::string& params,
-                            JSONRPC::MethodCall::Handler handler)
-  {
-    return CJSONServiceDescription::AddMethod(
-        R"({")" + name +
-            R"(": {"type": "method", "description": "test", "transport": "Response",
-                   "permission": "ReadData", "returns": "string", "params": )" +
-            params + "}}",
-        handler);
-  }
-
-  CVariant Call(const std::string& request)
-  {
-    CVariant response;
-    EXPECT_TRUE(CJSONVariantParser::Parse(CJSONRPC::MethodCall(request, &m_transport, &m_client),
-                                          response));
-    return response;
-  }
-
   CVariant Respond(const std::string& name, JSONRPC::MethodCall::Handler handler)
   {
-    EXPECT_TRUE(AddTestMethod("Test." + name, "[]", handler));
-    return Call(R"({"jsonrpc": "2.0", "method": "Test.)" + name + R"(", "id": 1})");
+    EXPECT_TRUE(AddTestMethod("Test." + name, "[]", R"("errors": [])", handler));
+    return ParseJson(CJSONRPC::MethodCall(std::string{R"({"jsonrpc": "2.0", "method": "Test.)"} +
+                                              name + R"(", "id": 1})",
+                                          &m_transport, &m_client));
   }
-
-  CAllCapabilityTransport m_transport;
-  CAllPermissionClient m_client;
 };
 
 //! \brief A handler failing for a reason answers with the status it names and the reason in data
@@ -136,10 +96,11 @@ TEST_F(TestJSONRPCErrorData, TheValidatorStillDescribesInvalidParams)
 {
   ASSERT_TRUE(AddTestMethod(
       "Test.Params", R"([{"name": "value", "required": true, "schema": {"type": "integer"}}])",
-      FailWithStatusAlone));
+      R"("errors": [])"));
 
-  const CVariant response =
-      Call(R"({"jsonrpc": "2.0", "method": "Test.Params", "params": {"value": "x"}, "id": 1})");
+  const CVariant response = ParseJson(CJSONRPC::MethodCall(
+      R"({"jsonrpc": "2.0", "method": "Test.Params", "params": {"value": "x"}, "id": 1})",
+      &m_transport, &m_client));
 
   EXPECT_EQ(InvalidParams, response["error"]["code"].asInteger());
   EXPECT_EQ("Test.Params", response["error"]["data"]["method"].asString());
