@@ -17,6 +17,7 @@
 #include "SMBContextPool.h"
 #include "URL.h"
 #include "filesystem/IFile.h"
+#include "powermanagement/PowerState.h"
 #include "threads/CriticalSection.h"
 
 #include <atomic>
@@ -43,7 +44,7 @@ typedef _SMBCFILE SMBCFILE;
  (smb.conf, and making and freeing contexts, as libsmbclient's configuration is global), and,
  where calls are made one at a time (CallsOneAtATime()), around every call.
  */
-class CSMB : public CCriticalSection
+class CSMB : public CCriticalSection, public CPowerState
 {
 public:
   CSMB();
