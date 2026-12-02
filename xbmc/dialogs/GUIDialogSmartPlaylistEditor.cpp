@@ -61,17 +61,14 @@ namespace LIBRARY_QUERY = KODI::MEDIA::LIBRARY_QUERY;
 using KODI::MEDIA::MediaSection;
 
 CGUIDialogSmartPlaylistEditor::CGUIDialogSmartPlaylistEditor(void)
-    : CGUIDialog(WINDOW_DIALOG_SMART_PLAYLIST_EDITOR, "SmartPlaylistEditor.xml")
+  : CGUIDialog(WINDOW_DIALOG_SMART_PLAYLIST_EDITOR, "SmartPlaylistEditor.xml"),
+    m_ruleLabels(std::make_unique<CFileItemList>())
 {
   m_cancelled = false;
-  m_ruleLabels = new CFileItemList;
   m_loadType = KEEP_IN_MEMORY;
 }
 
-CGUIDialogSmartPlaylistEditor::~CGUIDialogSmartPlaylistEditor()
-{
-  delete m_ruleLabels;
-}
+CGUIDialogSmartPlaylistEditor::~CGUIDialogSmartPlaylistEditor() = default;
 
 bool CGUIDialogSmartPlaylistEditor::OnBack(int actionID)
 {
@@ -471,14 +468,14 @@ void CGUIDialogSmartPlaylistEditor::UpdateButtons()
   m_ruleLabels->Clear();
   for (const auto& rule : m_playlist.GetRules())
   {
-    CFileItemPtr item(new CFileItem("", false));
+    auto item = std::make_shared<CFileItem>("", false);
     item->SetLabel(rule->GetLocalizedRule());
     m_ruleLabels->Add(item);
   }
-  CFileItemPtr item(new CFileItem("", false));
+  auto item = std::make_shared<CFileItem>("", false);
   item->SetLabel(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(21423));
   m_ruleLabels->Add(item);
-  CGUIMessage msg(GUI_MSG_LABEL_BIND, GetID(), CONTROL_RULE_LIST, 0, 0, m_ruleLabels);
+  CGUIMessage msg(GUI_MSG_LABEL_BIND, GetID(), CONTROL_RULE_LIST, 0, 0, m_ruleLabels.get());
   OnMessage(msg);
   SendMessage(GUI_MSG_ITEM_SELECT, GetID(), CONTROL_RULE_LIST, currentItem);
 
