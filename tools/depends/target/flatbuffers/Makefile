@@ -16,7 +16,6 @@ ifeq ($(PLATFORM),)
 	CMAKE_OPTIONS := -DCMAKE_INSTALL_PREFIX=$(PREFIX) -DCMAKE_INSTALL_LIBDIR=lib $(CMAKE_OPTIONS)
 	BUILD_FLATC=ON
 	HASH_TOOL := sha512sum
-	HASH_TOOL_FLAGS = -c --status
 else
 	# Building as part of depends
 	DEPS += ../../Makefile.include

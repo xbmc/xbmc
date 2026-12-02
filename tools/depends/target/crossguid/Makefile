@@ -26,7 +26,6 @@ else
     CMAKE := cmake
     CMAKE_OPTIONS := -DCMAKE_INSTALL_PREFIX=$(PREFIX) -DCMAKE_INSTALL_LIBDIR=lib $(CMAKE_OPTIONS)
     HASH_TOOL = sha512sum
-    HASH_TOOL_FLAGS = -c --status
   endif
 endif
 

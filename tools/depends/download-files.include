@@ -10,7 +10,6 @@ endif
 # non-depends builds might not set this, use defaults
 ifeq ($(HASH_TOOL),)
   HASH_TOOL = sha512sum
-  HASH_TOOL_FLAGS = -c --status
 endif
 
 .PHONY: all download
