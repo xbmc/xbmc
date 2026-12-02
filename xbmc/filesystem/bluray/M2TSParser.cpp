@@ -1366,7 +1366,8 @@ bool ParseShortTermRefPicSet(CBitReader& br,
   return true;
 }
 
-float ParseVUI(CBitReader& br)
+// The VUI's sample aspect ratio and transfer function, which H.264 and HEVC signal alike (E.1.1)
+void ParseVUI(CBitReader& br, TSVideoStreamInfo& parsed)
 {
   float ar{0.0};
 
@@ -1382,8 +1383,24 @@ float ParseVUI(CBitReader& br)
     else if (aspectRatioIdc < ASPECT_RATIOS.size())
       ar = ASPECT_RATIOS[aspectRatioIdc];
   }
+  parsed.sampleAspectRatio = ar;
 
-  return ar;
+  if (br.ReadBits(1) == 1) // overscan_info_present_flag
+    br.SkipBits(1); // overscan_appropriate_flag
+
+  unsigned int transfer{TRANSFER_UNSPECIFIED};
+  if (br.ReadBits(1) == 1) // video_signal_type_present_flag
+  {
+    br.SkipBits(3); // video_format
+    br.SkipBits(1); // video_full_range_flag
+    if (br.ReadBits(1) == 1) // colour_description_present_flag
+    {
+      br.SkipBits(8); // colour_primaries
+      transfer = br.ReadBits(8); // transfer_characteristics
+      br.SkipBits(8); // matrix_coeffs
+    }
+  }
+  parsed.transferCharacteristics = transfer;
 }
 
 bool ParseH265SPS(const std::span<std::byte>& buffer, TSVideoStreamInfo* streamInfo)
@@ -1492,7 +1509,7 @@ bool ParseH265SPS(const std::span<std::byte>& buffer, TSVideoStreamInfo* streamI
   br.SkipBits(1); // strong_intra_smoothing_enabled_flag
 
   if (br.ReadBits(1) == 1) // vui_parameters_present_flag
-    parsed.sampleAspectRatio = ParseVUI(br);
+    ParseVUI(br, parsed);
 
   if (br.Error())
     return false;
@@ -1602,7 +1619,7 @@ bool ParseH264SPS(const std::span<std::byte>& buffer, TSVideoStreamInfo* streamI
                   (frame_crop_top_offset + frame_crop_bottom_offset) * cropUnitY;
 
   if (br.ReadBits(1) == 1) // vui_parameters_present_flag
-    parsed.sampleAspectRatio = ParseVUI(br);
+    ParseVUI(br, parsed);
 
   if (br.Error())
     return false;
@@ -2127,15 +2144,15 @@ bool CM2TSParser::GetStreamsFromFile(const std::string& path,
     {
       CLog::LogFC(LOGDEBUG, LOGBLURAY,
                   "Clip {} - video stream PID 0x{} type 0x{} ({}) - {}x{}, sample aspect ratio "
-                  "{:.4f} (display aspect ratio {:.4f}), {} bit, HDR10 {}, HDR10+ {}, Dolby Vision "
-                  "{}, enhancement layer {}, 3D {}, headers parsed {}",
+                  "{:.4f} (display aspect ratio {:.4f}), {} bit, transfer {}, HDR10 {}, HDR10+ {}, "
+                  "Dolby Vision {}, enhancement layer {}, 3D {}, headers parsed {}",
                   clip, fmt::format("{:04x}", videoStream.pid),
                   fmt::format("{:02x}", static_cast<int>(videoStream.streamType)),
                   GetStreamTypeName(videoStream.streamType), videoStream.width, videoStream.height,
                   videoStream.sampleAspectRatio, GetDisplayAspectRatio(videoStream),
-                  videoStream.bitDepth, videoStream.hdr10, videoStream.hdr10Plus,
-                  videoStream.dolbyVision, videoStream.isEnhancementLayer, videoStream.is3d,
-                  videoStream.seen);
+                  videoStream.bitDepth, videoStream.transferCharacteristics, videoStream.hdr10,
+                  videoStream.hdr10Plus, videoStream.dolbyVision, videoStream.isEnhancementLayer,
+                  videoStream.is3d, videoStream.seen);
 
       // A zero sample aspect ratio means the sequence/picture parameter set was never successfully
       // parsed - the parsers have several early exits (no start code found, truncated header,

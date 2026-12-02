@@ -280,8 +280,12 @@ TEST(TestStreamParser, TheM2TSDisplayAspectRatioIsPreferredToTheClipsFrameFlag)
 
 namespace
 {
-// The video stream of a playlist whose m2ts analysis found these kinds of HDR metadata
-VideoStreamInfo AnalysedVideo(bool hdr10, bool hdr10Plus, bool dolbyVision)
+// The video stream of a playlist whose m2ts analysis found these kinds of HDR metadata and this
+// transfer function
+VideoStreamInfo AnalysedVideo(bool hdr10,
+                              bool hdr10Plus,
+                              bool dolbyVision,
+                              unsigned int transfer = TRANSFER_UNSPECIFIED)
 {
   const auto analysis{std::make_shared<TSVideoStreamInfo>()};
   analysis->pid = 0x1011;
@@ -289,6 +293,7 @@ VideoStreamInfo AnalysedVideo(bool hdr10, bool hdr10Plus, bool dolbyVision)
   analysis->hdr10 = hdr10;
   analysis->hdr10Plus = hdr10Plus;
   analysis->dolbyVision = dolbyVision;
+  analysis->transferCharacteristics = transfer;
 
   PlaylistInformation p;
   CStreamParser::ConvertBlurayPlaylistInformation(MakePlaylist(1, 30, {}, {}), p,
@@ -323,6 +328,36 @@ TEST(TestStreamParser, Hdr10PlusIsReportedAsForAFile)
   EXPECT_EQ(HdrTypes(AnalysedVideo(false, false, true)),
             std::pair(HDR_TYPE_DOLBYVISION, HDR_TYPE_NONE));
   EXPECT_EQ(HdrTypes(AnalysedVideo(false, false, false)), std::pair(HDR_TYPE_NONE, HDR_TYPE_NONE));
+}
+
+TEST(TestStreamParser, TheTransferFunctionTellsTheHdrTypeAsForAFile)
+{
+  using enum StreamHdrType;
+
+  // As the scan of the same stream in a file takes it: a PQ stream is HDR10 without HDR metadata,
+  // and an HLG one is HLG, even with a mastering display colour volume
+  EXPECT_EQ(HdrTypes(AnalysedVideo(false, false, false, TRANSFER_PQ)),
+            std::pair(HDR_TYPE_HDR10, HDR_TYPE_NONE));
+  EXPECT_EQ(HdrTypes(AnalysedVideo(false, false, false, TRANSFER_HLG)),
+            std::pair(HDR_TYPE_HLG, HDR_TYPE_NONE));
+  EXPECT_EQ(HdrTypes(AnalysedVideo(true, false, false, TRANSFER_HLG)),
+            std::pair(HDR_TYPE_HLG, HDR_TYPE_NONE));
+
+  // HDR10+ makes a PQ stream HDR10+, and is ignored on an HLG one, as for a file
+  EXPECT_EQ(HdrTypes(AnalysedVideo(false, true, false, TRANSFER_PQ)),
+            std::pair(HDR_TYPE_HDR10PLUS, HDR_TYPE_NONE));
+  EXPECT_EQ(HdrTypes(AnalysedVideo(false, true, false, TRANSFER_HLG)),
+            std::pair(HDR_TYPE_HLG, HDR_TYPE_NONE));
+
+  // Dolby Vision comes first
+  EXPECT_EQ(HdrTypes(AnalysedVideo(true, true, true, TRANSFER_PQ)),
+            std::pair(HDR_TYPE_DOLBYVISION, HDR_TYPE_HDR10PLUS));
+
+  // Another transfer function, such as BT.709's, leaves the type to the HDR metadata
+  EXPECT_EQ(HdrTypes(AnalysedVideo(false, false, false, 1)),
+            std::pair(HDR_TYPE_NONE, HDR_TYPE_NONE));
+  EXPECT_EQ(HdrTypes(AnalysedVideo(true, false, false, 1)),
+            std::pair(HDR_TYPE_HDR10, HDR_TYPE_NONE));
 }
 
 TEST(TestStreamParser, StreamDetailsKeepTheSecondHdrType)
