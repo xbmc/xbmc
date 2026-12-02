@@ -563,20 +563,26 @@ void CVideoInfoScannerArt::GetSeasonThumbs(const CVideoInfoTag& show,
   }
 }
 
-void CVideoInfoScannerArt::FetchActorThumbs(
-    std::vector<SActorInfo>& actors,
-    const std::string& actorsDir,
-    UseRemoteArtWithLocalScraper useRemoteArt /* = YES */) const
+const CVideoInfoScannerArt::ActorThumbs& CVideoInfoScannerArt::GetActorThumbs(
+    const std::string& actorsDir) const
 {
+  if (const auto listed{m_actorThumbs.find(actorsDir)}; listed != m_actorThumbs.end())
+    return listed->second;
+
   CFileItemList items;
   // don't try to fetch anything local with plugin source
   if (!URIUtils::IsPlugin(actorsDir) && CDirectory::Exists(actorsDir))
-    CDirectory::GetDirectory(actorsDir, items, ".png|.jpg|.tbn", DIR_FLAG_NO_FILE_DIRS);
+  {
+    if (!CDirectory::GetDirectory(actorsDir, items, ".png|.jpg|.tbn", DIR_FLAG_NO_FILE_DIRS))
+    {
+      static const ActorThumbs none;
+      return none;
+    }
+  }
 
   // Index the thumbs by filename (without extension), and the hashes taken from the directory
   // listing by url
-  std::map<std::string, std::string> thumbs;
-  std::map<std::string, std::string> listedHashes;
+  ActorThumbs& thumbs{m_actorThumbs[actorsDir]};
   for (const auto& item : items)
   {
     if (item->IsFolder())
@@ -584,10 +590,22 @@ void CVideoInfoScannerArt::FetchActorThumbs(
 
     std::string name{URIUtils::GetFileName(item->GetPath())};
     URIUtils::RemoveExtension(name);
-    thumbs.try_emplace(std::move(name), item->GetPath());
+    thumbs.thumbs.try_emplace(std::move(name), item->GetPath());
     if (std::string hash{CTextureCacheJob::GetImageHash(*item)}; !hash.empty())
-      listedHashes.emplace(item->GetPath(), std::move(hash));
+      thumbs.listedHashes.emplace(item->GetPath(), std::move(hash));
   }
+  return thumbs;
+}
+
+void CVideoInfoScannerArt::FetchActorThumbs(
+    std::vector<SActorInfo>& actors,
+    const std::string& actorsDir,
+    UseRemoteArtWithLocalScraper useRemoteArt /* = YES */) const
+{
+  if (actors.empty())
+    return;
+
+  const auto& [thumbs, listedHashes]{GetActorThumbs(actorsDir)};
 
   for (auto& actor : actors)
   {
