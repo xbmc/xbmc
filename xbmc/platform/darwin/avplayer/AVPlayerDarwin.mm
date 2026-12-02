@@ -29,6 +29,8 @@
 #include "settings/SettingsComponent.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
+#include "windowing/GraphicContext.h"
+#include "windowing/WinSystem.h"
 
 #include <algorithm>
 #include <atomic>
@@ -154,13 +156,15 @@ void RedrawGUI()
     messenger->PostMsg(TMSG_CALLBACK, -1, -1, &callback);
 }
 
-// Paced for a 60 Hz display, because drawing the GUI is not always held back by the display
+// Paced for the refresh rate, because drawing the GUI is not always held back by the display
 void RedrawGUILater()
 {
   static std::atomic<bool> pending{false};
   if (pending.exchange(true))
     return;
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 60), dispatch_get_main_queue(), ^{
+  const float fps = CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS();
+  const auto delay = static_cast<int64_t>(NSEC_PER_SEC / fps);
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay), dispatch_get_main_queue(), ^{
     pending = false;
     RedrawGUI();
   });
