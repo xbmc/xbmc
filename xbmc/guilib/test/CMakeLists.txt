@@ -3,6 +3,7 @@ set(SOURCES TestFFmpegImage.cpp
             TestGUIControlFactory.cpp
             TestGUIControlProfiler.cpp
             TestGUIControlGroup.cpp
+            TestGUIControlGroupList.cpp
             TestGUIControlGroupMask.cpp
             TestGUIControlGroupMaskD3D.cpp
             TestGUIControlGroupMaskGLES.cpp
