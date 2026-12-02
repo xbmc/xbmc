@@ -10,28 +10,28 @@
 
 Renders the service description loaded by kodi_schema into a landing page,
 one reference page per method, notification and type, namespace-grouped
-indexes and the error taxonomy, and copies openrpc.json and asyncapi.json
-in verbatim under a major-version directory.  Every link is relative and
-no JavaScript is emitted.
+indexes and the error taxonomy, and generates openrpc.json and
+asyncapi.json, all under a major-version directory.  Every link is
+relative and no JavaScript is emitted.
 
 Usage: python tools/jsonrpc/generate_site.py [--out DIR]
 """
 
 import argparse
 import json
-import shutil
 from pathlib import Path
 
+import generate_asyncapi
+import generate_openrpc
 import kodi_schema
 import method_errors
+import schema_render
 from markup import esc, md_to_html, pre_json
-from schema_render import SchemaRenderer
 
 DOCS_DIR = kodi_schema.REPO_ROOT / "docs" / "jsonrpc"
 DEFAULT_OUT = DOCS_DIR / "site"
 EXAMPLES_DIR = Path(__file__).resolve().parent / "examples"
 STYLESHEET_PATH = Path(__file__).resolve().parent / "site.css"
-HOW_IT_WORKS_PATH = Path(__file__).resolve().parent / "how-the-api-works.md"
 LANDING_PATH = Path(__file__).resolve().parent / "landing.md"
 
 
@@ -51,29 +51,35 @@ def transports(entity):
     return list(value)
 
 
+def load_examples(directory=EXAMPLES_DIR):
+    """Return {("method" or "notification", name): example}, in file name order."""
+    examples = {}
+    for path in sorted(Path(directory).glob("*.json")):
+        with open(path, encoding="utf-8") as handle:
+            example = json.load(handle)
+        kind = "method" if "method" in example else "notification"
+        key = (kind, example[kind])
+        if key in examples:
+            raise ValueError(f"{path.name} repeats the example for {key[1]}")
+        examples[key] = example
+    return examples
+
+
 class SiteBuilder:
 
     def __init__(self, out_dir):
         self.out = Path(out_dir)
         self.version = kodi_schema.load_version()
         self.vdir = "v" + self.version.split(".")[0]
-        self.render = SchemaRenderer(self.vdir)
         self.taxonomy = kodi_schema.load_error_taxonomy()
         self.reasons = kodi_schema.load_reason_taxonomy()
         self.service = kodi_schema.load_service()
-        self.examples = self._load_examples()
+        self.examples = load_examples()
         self.reverse_refs = self._reverse_refs()
         self.written = []
 
     # ------------------------------------------------------------------
     # infrastructure
-
-    def _load_examples(self):
-        examples = []
-        for path in sorted(EXAMPLES_DIR.glob("*.json")):
-            with open(path, encoding="utf-8") as handle:
-                examples.append(json.load(handle))
-        return examples
 
     def _reverse_refs(self):
         """Map type name -> ordered list of (kind, name) referencing it."""
@@ -161,15 +167,22 @@ class SiteBuilder:
     # ------------------------------------------------------------------
     # pages
 
-    def build_method_page(self, name, method):
-        depth = 2
+    def _entity_page(self, folder, name, entity, parts):
+        """Write the page for a method, notification or type: parts between
+        its heading and its raw schema."""
         ns = kodi_schema.namespace_of(name)
-        parts = [
+        body = "".join([
             f'<p class="crumbs"><a href="index.html#{esc(ns)}">{esc(ns)}</a>'
             "</p>",
             f"<h1>{esc(name)}</h1>",
-            f"<p>{esc(method['description'])}</p>",
-        ]
+            *parts,
+            schema_render.raw_schema_details(entity),
+        ])
+        self.page(f"{self.vdir}/{folder}/{name}.html",
+                  f"{name} - Kodi JSON-RPC API", body)
+
+    def build_method_page(self, name, method):
+        parts = [f"<p>{esc(method['description'])}</p>"]
         if method.get("deprecated"):
             parts.append('<p class="deprecated"><strong>Deprecated.</strong> '
                          "Still served, but a later major version of the API "
@@ -180,8 +193,7 @@ class SiteBuilder:
         badges.extend(f'<span class="badge">Transport: {esc(label)}</span>'
                       for label in transports(method))
         parts.append(f'<p class="meta">{" ".join(badges)}</p>')
-        example = next((entry for entry in self.examples
-                        if entry.get("method") == name), None)
+        example = self.examples.get(("method", name))
         parts.append("<h2>Request</h2>")
         if example:
             parts.append(f'<p class="muted">{esc(example["title"])}</p>')
@@ -189,14 +201,14 @@ class SiteBuilder:
             parts.append("<h2>Response</h2>")
             parts.append(pre_json(example["response"]))
         else:
-            parts.append(pre_json(self.render.envelope_skeleton(name, method)))
+            parts.append(pre_json(schema_render.envelope_skeleton(name, method)))
         params = method.get("params", [])
         if params:
             parts.append("<h2>Parameters</h2>")
-            parts.append(self.render.params_table(params, depth))
+            parts.append(schema_render.params_table(params))
         parts.append("<h2>Returns</h2>")
-        parts.append(self.render.render_block(
-            kodi_schema.returns_schema(method["returns"]), depth))
+        parts.append(schema_render.render_block(
+            kodi_schema.returns_schema(method["returns"])))
         parts.append("<h2>Errors</h2>")
         also = ""
         if method["errors"]:
@@ -220,49 +232,33 @@ class SiteBuilder:
             "errors</a>; <code>-32602</code> (Invalid params) carries "
             "structured <code>error.data</code> naming the offending "
             "parameter.</p>")
-        parts.append(self.render.raw_schema_details(method))
-        self.page(f"{self.vdir}/methods/{name}.html",
-                  f"{name} - Kodi JSON-RPC API", "".join(parts))
+        self._entity_page("methods", name, method, parts)
 
     def build_notification_page(self, name, notification):
-        depth = 2
-        ns = kodi_schema.namespace_of(name)
         parts = [
-            f'<p class="crumbs"><a href="index.html#{esc(ns)}">{esc(ns)}</a>'
-            "</p>",
-            f"<h1>{esc(name)}</h1>",
             f"<p>{esc(notification['description'])}</p>",
             '<p class="meta"><span class="badge">Transport: WebSocket / TCP '
             "only</span></p>",
             "<p>Server-initiated push message; it is never delivered over "
             "HTTP and carries no <code>id</code> member.</p>",
         ]
-        example = next((entry for entry in self.examples
-                        if entry.get("notification") == name), None)
+        example = self.examples.get(("notification", name))
         parts.append("<h2>Message</h2>")
         if example:
             parts.append(f'<p class="muted">{esc(example["title"])}</p>')
             parts.append(pre_json(example["message"]))
         else:
             parts.append(pre_json(
-                self.render.envelope_skeleton(name, notification,
-                                       notification=True)))
+                schema_render.envelope_skeleton(name, notification,
+                                                notification=True)))
         params = notification.get("params", [])
         if params:
             parts.append("<h2>Parameters</h2>")
-            parts.append(self.render.params_table(params, depth))
-        parts.append(self.render.raw_schema_details(notification))
-        self.page(f"{self.vdir}/notifications/{name}.html",
-                  f"{name} - Kodi JSON-RPC API", "".join(parts))
+            parts.append(schema_render.params_table(params))
+        self._entity_page("notifications", name, notification, parts)
 
     def build_type_page(self, name, schema):
-        depth = 2
-        ns = kodi_schema.namespace_of(name)
-        parts = [
-            f'<p class="crumbs"><a href="index.html#{esc(ns)}">{esc(ns)}</a>'
-            "</p>",
-            f"<h1>{esc(name)}</h1>",
-        ]
+        parts = []
         if schema.get("x-kodi-runtime-enum"):
             parts.append('<p class="meta"><span class="badge">runtime enum'
                          "</span></p>")
@@ -277,7 +273,7 @@ class SiteBuilder:
                 parts.append(f"<p>{esc(schema['description'])}</p>")
             body_schema = {key: value for key, value in schema.items()
                            if key != "description"}
-            parts.append(self.render.render_block(body_schema, depth))
+            parts.append(schema_render.render_block(body_schema))
         referrers = self.reverse_refs.get(name, [])
         if referrers:
             parts.append("<h2>Referenced by</h2>")
@@ -291,9 +287,7 @@ class SiteBuilder:
                     f"{esc(referrer)}</a> "
                     f'<span class="muted">({kind})</span></li>')
             parts.append(f'<ul class="refs">{"".join(items)}</ul>')
-        parts.append(self.render.raw_schema_details(schema))
-        self.page(f"{self.vdir}/types/{name}.html",
-                  f"{name} - Kodi JSON-RPC API", "".join(parts))
+        self._entity_page("types", name, schema, parts)
 
     def build_errors_page(self):
         rows = []
@@ -359,9 +353,8 @@ class SiteBuilder:
                                        for name in runtime_enums)
 
         examples = []
-        for example in self.examples:
-            if "method" in example:
-                name = example["method"]
+        for (kind, name), example in self.examples.items():
+            if kind == "method":
                 examples.append(
                     f"<h3>{esc(example['title'])}</h3>"
                     f'<p class="muted"><a href="{v}/methods/{esc(name)}'
@@ -376,7 +369,6 @@ class SiteBuilder:
                 examples.append(pre_json(example["request"]))
                 examples.append(pre_json(example["response"]))
             else:
-                name = example["notification"]
                 examples.append(
                     f"<h3>{esc(example['title'])}</h3>"
                     f'<p class="muted"><a href="{v}/notifications/'
@@ -385,7 +377,6 @@ class SiteBuilder:
                 examples.append(pre_json(example["message"]))
 
         computed = {
-            "how-it-works": md_to_html(HOW_IT_WORKS_PATH.read_text(encoding="utf-8")),
             "examples": "".join(examples),
             "runtime-enums": (
                 "<p><strong>The values of a runtime enumeration.</strong> "
@@ -434,12 +425,10 @@ class SiteBuilder:
         self.write(".nojekyll", "")
         for source, title in PROSE_DOCUMENTS.items():
             self.build_prose_page(source, title)
-        for artifact in ("openrpc.json", "asyncapi.json"):
-            source = DOCS_DIR / artifact
-            target = self.out / self.vdir / artifact
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target)
-            self.written.append(f"{self.vdir}/{artifact}")
+        for artifact, generator in (("openrpc.json", generate_openrpc),
+                                    ("asyncapi.json", generate_asyncapi)):
+            self.write(f"{self.vdir}/{artifact}",
+                       kodi_schema.serialize(generator.build_document()))
         self.build_landing_page()
         methods = self.service["methods"]
         self.index_page(

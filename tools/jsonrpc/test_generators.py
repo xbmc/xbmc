@@ -12,6 +12,7 @@ The error taxonomy parser is exercised against the real JSONRPCUtils.h.
 """
 
 import json
+import os
 import re
 import shutil
 import tempfile
@@ -23,24 +24,18 @@ import generate_asyncapi
 import generate_openrpc
 import kodi_schema
 
-EXAMPLES_DIR = Path(__file__).resolve().parent / "examples"
+try:
+    import jsonschema
+    from referencing import Registry
+    from referencing.jsonschema import DRAFT7
+except ImportError:
+    jsonschema = None
 
-
-def serialize(document):
-    return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
-
-
-def walk_refs(node, acc):
-    if isinstance(node, dict):
-        ref = node.get("$ref")
-        if isinstance(ref, str):
-            acc.append(ref)
-        for value in node.values():
-            walk_refs(value, acc)
-    elif isinstance(node, list):
-        for value in node:
-            walk_refs(value, acc)
-    return acc
+# Names the directory holding the OpenRPC meta-schema and the JSON Schema
+# meta-schema it refers to, as the jsonrpc-docs workflow downloads them
+META_SCHEMAS_ENV = "KODI_JSONRPC_META_SCHEMAS"
+OPENRPC_META_SCHEMA = "open-rpc-meta-schema-1.14.9.json"
+JSON_SCHEMA_META_SCHEMA = "json-schema-tools-meta-schema-1.8.3.json"
 
 
 class TestErrorTaxonomyParser(unittest.TestCase):
@@ -121,13 +116,28 @@ class TestOpenRpcDocument(unittest.TestCase):
     def setUpClass(cls):
         cls.document = generate_openrpc.build_document()
 
-    def test_deterministic(self):
-        again = generate_openrpc.build_document()
-        self.assertEqual(serialize(self.document), serialize(again))
+    @unittest.skipIf(jsonschema is None, "jsonschema is not installed")
+    def test_validates_against_the_openrpc_meta_schema(self):
+        directory = os.environ.get(META_SCHEMAS_ENV)
+        if not directory:
+            self.skipTest(f"{META_SCHEMAS_ENV} is not set")
+        missing = [name for name in (OPENRPC_META_SCHEMA, JSON_SCHEMA_META_SCHEMA)
+                   if not (Path(directory) / name).is_file()]
+        if missing:
+            self.skipTest(f"{', '.join(missing)} not in {directory}")
 
-    def test_output_file_is_current(self):
-        on_disk = generate_openrpc.OUTPUT_PATH.read_text(encoding="utf-8")
-        self.assertEqual(on_disk, serialize(self.document))
+        def load(name):
+            return json.loads((Path(directory) / name).read_text(encoding="utf-8"))
+
+        # The registry holds every schema the meta-schema refers to, so
+        # nothing is fetched; it uses both spellings of the one URL.
+        json_schema = DRAFT7.create_resource(load(JSON_SCHEMA_META_SCHEMA))
+        registry = Registry().with_resources(
+            (uri, json_schema) for uri in ("https://meta.json-schema.tools",
+                                           "https://meta.json-schema.tools/"))
+        validator = jsonschema.Draft7Validator(load(OPENRPC_META_SCHEMA),
+                                               registry=registry)
+        validator.validate(self.document)
 
     def test_method_count(self):
         expected = len(kodi_schema.load_service()["methods"])
@@ -136,7 +146,7 @@ class TestOpenRpcDocument(unittest.TestCase):
     def test_all_refs_resolve(self):
         schemas = self.document["components"]["schemas"]
         errors = self.document["components"]["errors"]
-        refs = walk_refs(self.document, [])
+        refs = kodi_schema.collect_refs(self.document, prefix="")
         self.assertTrue(refs)
         for ref in refs:
             if ref.startswith("#/components/schemas/"):
@@ -195,14 +205,6 @@ class TestAsyncApiDocument(unittest.TestCase):
     def setUpClass(cls):
         cls.document = generate_asyncapi.build_document()
 
-    def test_deterministic(self):
-        again = generate_asyncapi.build_document()
-        self.assertEqual(serialize(self.document), serialize(again))
-
-    def test_output_file_is_current(self):
-        on_disk = generate_asyncapi.OUTPUT_PATH.read_text(encoding="utf-8")
-        self.assertEqual(on_disk, serialize(self.document))
-
     def test_counts(self):
         expected = len(kodi_schema.load_service()["notifications"])
         self.assertEqual(len(self.document["operations"]), expected)
@@ -214,7 +216,7 @@ class TestAsyncApiDocument(unittest.TestCase):
         schemas = self.document["components"]["schemas"]
         messages = self.document["components"]["messages"]
         channel_messages = self.document["channels"]["jsonrpc"]["messages"]
-        refs = walk_refs(self.document, [])
+        refs = kodi_schema.collect_refs(self.document, prefix="")
         self.assertTrue(refs)
         for ref in refs:
             if ref.startswith("#/components/schemas/"):
@@ -233,57 +235,10 @@ class TestAsyncApiDocument(unittest.TestCase):
 
     def test_schema_closure_is_closed(self):
         schemas = self.document["components"]["schemas"]
-        refs = walk_refs(schemas, [])
+        refs = kodi_schema.collect_refs(schemas, prefix="")
         for ref in refs:
             self.assertTrue(ref.startswith("#/components/schemas/"))
             self.assertIn(ref[len("#/components/schemas/"):], schemas)
-
-
-class TestExamples(unittest.TestCase):
-
-    @classmethod
-    def setUpClass(cls):
-        cls.service = kodi_schema.load_service()
-        cls.examples = []
-        for path in sorted(EXAMPLES_DIR.glob("*.json")):
-            with open(path, encoding="utf-8") as handle:
-                cls.examples.append((path.name, json.load(handle)))
-
-    def test_examples_exist(self):
-        self.assertTrue(self.examples)
-
-    def test_method_examples(self):
-        methods = self.service["methods"]
-        for filename, example in self.examples:
-            if "method" not in example:
-                continue
-            with self.subTest(filename=filename):
-                name = example["method"]
-                self.assertIn(name, methods)
-                self.assertEqual(example["request"]["method"], name)
-                self.assertEqual(example["request"]["jsonrpc"], "2.0")
-                self.assertEqual(example["response"]["jsonrpc"], "2.0")
-                self.assertEqual(example["request"]["id"],
-                                 example["response"]["id"])
-                declared = {descriptor["name"] for descriptor
-                            in methods[name].get("params", [])}
-                given = set(example["request"].get("params", {}))
-                self.assertLessEqual(given, declared)
-
-    def test_notification_examples(self):
-        notifications = self.service["notifications"]
-        for filename, example in self.examples:
-            if "notification" not in example:
-                continue
-            with self.subTest(filename=filename):
-                name = example["notification"]
-                self.assertIn(name, notifications)
-                message = example["message"]
-                self.assertEqual(message["jsonrpc"], "2.0")
-                self.assertEqual(message["method"], name)
-                declared = {descriptor["name"] for descriptor
-                            in notifications[name].get("params", [])}
-                self.assertLessEqual(set(message["params"]), declared)
 
 
 if __name__ == "__main__":

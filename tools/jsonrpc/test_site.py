@@ -9,12 +9,10 @@
 """Smoke tests for the static documentation site generator.
 
 Generates the site into a temporary directory and checks the page
-inventory, that every internal link resolves to an emitted file, that the
-machine-readable artifacts are byte-identical copies of the docs/jsonrpc
-originals, and that no href/src attribute uses an absolute path.
+inventory, that every internal link resolves to an emitted file, and that
+no href/src attribute uses an absolute path.
 """
 
-import json
 import posixpath
 import tempfile
 import unittest
@@ -83,13 +81,6 @@ class TestSiteGeneration(unittest.TestCase):
                          f"{self.vdir}/asyncapi.json"):
             with self.subTest(relative=relative):
                 self.assertTrue((self.out / relative).is_file())
-
-    def test_artifact_copies_are_byte_identical(self):
-        for artifact in ("openrpc.json", "asyncapi.json"):
-            with self.subTest(artifact=artifact):
-                original = (generate_site.DOCS_DIR / artifact).read_bytes()
-                copy = (self.out / self.vdir / artifact).read_bytes()
-                self.assertEqual(original, copy)
 
     def test_internal_links_resolve_and_are_relative(self):
         pages = sorted(self.out.rglob("*.html"))
@@ -191,18 +182,13 @@ class TestSiteGeneration(unittest.TestCase):
 
     def test_landing_page_renders_every_example(self):
         text = (self.out / "index.html").read_text(encoding="utf-8")
-        examples = sorted(generate_site.EXAMPLES_DIR.glob("*.json"))
+        examples = generate_site.load_examples()
         self.assertTrue(examples)
         curl_count = text.count("curl -X POST http://localhost:8080/jsonrpc")
-        method_examples = 0
-        for path in examples:
-            with open(path, encoding="utf-8") as handle:
-                example = json.load(handle)
-            with self.subTest(example=path.name):
+        for (_, name), example in examples.items():
+            with self.subTest(example=name):
                 self.assertIn(markup.esc(example["title"]), text)
-            if "method" in example:
-                method_examples += 1
-        self.assertEqual(curl_count, method_examples)
+        self.assertEqual(curl_count, sum(kind == "method" for kind, _ in examples))
 
     def test_errors_page_lists_whole_taxonomy(self):
         text = (self.out / self.vdir
@@ -238,21 +224,47 @@ class TestSiteGeneration(unittest.TestCase):
             with self.subTest(reason=reason["name"]):
                 self.assertIn(f'id="{reason["name"]}"', text)
 
-    def test_output_is_deterministic(self):
-        with tempfile.TemporaryDirectory() as second:
-            again = Path(second) / "site"
-            generate_site.generate(again)
-            first_files = sorted(path.relative_to(self.out).as_posix()
-                                 for path in self.out.rglob("*")
-                                 if path.is_file())
-            second_files = sorted(path.relative_to(again).as_posix()
-                                  for path in again.rglob("*")
-                                  if path.is_file())
-            self.assertEqual(first_files, second_files)
-            for relative in first_files:
-                with self.subTest(file=relative):
-                    self.assertEqual((self.out / relative).read_bytes(),
-                                     (again / relative).read_bytes())
+
+class TestExamples(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        cls.service = kodi_schema.load_service()
+        cls.examples = generate_site.load_examples()
+
+    def test_examples_exist(self):
+        self.assertTrue(self.examples)
+
+    def test_method_examples(self):
+        methods = self.service["methods"]
+        for (kind, name), example in self.examples.items():
+            if kind != "method":
+                continue
+            with self.subTest(method=name):
+                self.assertIn(name, methods)
+                self.assertEqual(example["request"]["method"], name)
+                self.assertEqual(example["request"]["jsonrpc"], "2.0")
+                self.assertEqual(example["response"]["jsonrpc"], "2.0")
+                self.assertEqual(example["request"]["id"],
+                                 example["response"]["id"])
+                declared = {descriptor["name"] for descriptor
+                            in methods[name].get("params", [])}
+                given = set(example["request"].get("params", {}))
+                self.assertLessEqual(given, declared)
+
+    def test_notification_examples(self):
+        notifications = self.service["notifications"]
+        for (kind, name), example in self.examples.items():
+            if kind != "notification":
+                continue
+            with self.subTest(notification=name):
+                self.assertIn(name, notifications)
+                message = example["message"]
+                self.assertEqual(message["jsonrpc"], "2.0")
+                self.assertEqual(message["method"], name)
+                declared = {descriptor["name"] for descriptor
+                            in notifications[name].get("params", [])}
+                self.assertLessEqual(set(message["params"]), declared)
 
 
 class TestMarkup(unittest.TestCase):

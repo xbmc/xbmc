@@ -25,6 +25,7 @@ counts as if it were returned.  They are never subsets, which is the
 property a client generated from the declarations depends on.
 """
 
+import argparse
 import json
 import re
 import sys
@@ -283,22 +284,28 @@ def write(schema_dir=kodi_schema.SCHEMA_DIR, source_dir=SOURCE_DIR):
         entries.insert(after + 1, ("errors", derived[name]["errors"]))
         entries.insert(after + 2, ("reasons", derived[name]["reasons"]))
         methods[name] = dict(entries)
-    text = json.dumps(methods, indent=2, ensure_ascii=False) + "\n"
+    text = kodi_schema.serialize(methods)
     if "\r\n" in raw:
         text = text.replace("\n", "\r\n")
     path.write_bytes(text.encode("utf-8"))
 
 
-def main(argv):
-    if len(argv) == 2 and argv[0] == "--explain":
-        explain(argv[1])
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--write", action="store_true",
+                        help="declare the derived sets in methods.json")
+    action.add_argument("--explain", metavar="METHOD",
+                        help="print the call tree behind METHOD's derived sets")
+    args = parser.parse_args()
+
+    if args.explain:
+        explain(args.explain)
         return 0
-    if argv == ["--write"]:
+    if args.write:
         write()
         return 0
-    if argv:
-        print(__doc__, file=sys.stderr)
-        return 2
     schema = declared()
     drift = {name: failures for name, failures in derive_all().items()
              if schema.get(name) != failures}
@@ -315,4 +322,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

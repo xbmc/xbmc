@@ -20,7 +20,6 @@ from pathlib import Path
 
 import kodi_schema
 
-REF_PREFIX = "#/$defs/"
 SIMPLE_TYPES = frozenset(
     ("array", "boolean", "integer", "null", "number", "object", "string")
 )
@@ -50,7 +49,7 @@ def lint_schema(data, path, problems):
         problems.append(f"{path}: 'required' is {data['required']!r}, not an array of "
                         "property names - move it to the containing object")
     ref = data.get("$ref")
-    if isinstance(ref, str) and not ref.startswith(REF_PREFIX):
+    if isinstance(ref, str) and not ref.startswith(kodi_schema.DEFS_PREFIX):
         problems.append(f"{path}: unqualified $ref {ref!r}")
     type_value = data.get("type")
     if isinstance(type_value, list) and any(isinstance(m, dict) for m in type_value):
@@ -100,7 +99,7 @@ def lint(schemas):
     for name, definition in schemas["types.json"].items():
         for member in definition.get("allOf", []) or []:
             ref = member.get("$ref", "")
-            base = ref[len(REF_PREFIX):] if ref.startswith(REF_PREFIX) else ref
+            base = ref.removeprefix(kodi_schema.DEFS_PREFIX)
             if base not in seen:
                 problems.append(f"types.json:{name}: allOf references {base} "
                                 "before it is defined")

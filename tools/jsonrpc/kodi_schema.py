@@ -28,6 +28,7 @@ SCHEMA_DIR = REPO_ROOT / "xbmc" / "interfaces" / "json-rpc" / "schema"
 UTILS_HEADER = (REPO_ROOT / "xbmc" / "interfaces" / "json-rpc"
                 / "JSONRPCUtils.h")
 SCHEMA_FILES = ("methods.json", "types.json", "notifications.json")
+DEFS_PREFIX = "#/$defs/"
 
 # The enum types CJSONRPC::Initialize registers from C++ tables; the only
 # names a $ref may point at without a definition in types.json.
@@ -168,20 +169,23 @@ def load_schema_files(schema_dir=SCHEMA_DIR):
     return files
 
 
-def collect_refs(schema, acc=None):
-    """Return the set of type names referenced via "#/$defs/..." pointers."""
-    if acc is None:
-        acc = set()
-    if isinstance(schema, dict):
-        ref = schema.get("$ref")
-        if isinstance(ref, str) and ref.startswith("#/$defs/"):
-            acc.add(ref[len("#/$defs/"):])
-        for value in schema.values():
-            collect_refs(value, acc)
-    elif isinstance(schema, list):
-        for value in schema:
-            collect_refs(value, acc)
-    return acc
+def collect_refs(schema, prefix=DEFS_PREFIX):
+    """Return the set of $ref targets starting with prefix, prefix removed."""
+    refs = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            ref = node.get("$ref")
+            if isinstance(ref, str) and ref.startswith(prefix):
+                refs.add(ref[len(prefix):])
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(schema)
+    return refs
 
 
 def load_service(schema_dir=SCHEMA_DIR):
@@ -218,13 +222,13 @@ def component_schemas(service, names=None):
 
 
 def rewrite_refs(schema, prefix):
-    """Return a copy of schema with "#/$defs/X" refs rewritten to prefix+X."""
+    """Return a copy of schema with DEFS_PREFIX refs rewritten to prefix."""
     if isinstance(schema, dict):
         result = {}
         for key, value in schema.items():
             if (key == "$ref" and isinstance(value, str)
-                    and value.startswith("#/$defs/")):
-                result[key] = prefix + value[len("#/$defs/"):]
+                    and value.startswith(DEFS_PREFIX)):
+                result[key] = prefix + value[len(DEFS_PREFIX):]
             else:
                 result[key] = rewrite_refs(value, prefix)
         return result
@@ -247,9 +251,13 @@ def returns_schema(returns):
     return returns
 
 
+def serialize(document):
+    """Return document as the JSON text every writer emits."""
+    return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+
+
 def dump_document(document, path):
-    """Serialize a generated document deterministically."""
-    text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+    """Write a generated document to path."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8", newline="\n")
+    path.write_text(serialize(document), encoding="utf-8", newline="\n")
