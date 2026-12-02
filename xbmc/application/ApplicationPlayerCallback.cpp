@@ -640,8 +640,9 @@ void CApplicationPlayerCallback::RequestVideoSettings(const CFileItem& fileItem)
     CLog::Log(LOGDEBUG, "Loading settings for {}", CURL::GetRedacted(fileItem.GetPath()));
 
     // Load stored settings if they exist, otherwise use default
+    const int idFile{dbs.GetFileId(fileItem)};
     CVideoSettings vs;
-    if (!dbs.GetVideoSettings(fileItem, vs))
+    if (!dbs.GetVideoSettings(idFile, vs))
       vs = CMediaSettings::GetInstance().GetDefaultVideoSettings();
 
     auto& components = CServiceBroker::GetAppComponents();
@@ -649,7 +650,7 @@ void CApplicationPlayerCallback::RequestVideoSettings(const CFileItem& fileItem)
     appPlayer->SetVideoSettings(vs);
 
     const VIDEO::GEOMETRY::ContentGeometryLookup cached{
-        dbs.GetContentGeometryOfFile(dbs.GetFileId(fileItem), fileItem.GetDynPath())};
+        dbs.GetContentGeometryOfFile(idFile, fileItem.GetDynPath())};
 
     components.GetComponent<CApplicationContentGeometry>()->SetFileInputs(cached);
 
