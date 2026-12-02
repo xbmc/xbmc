@@ -27,7 +27,7 @@ CHTTPFileHandler::CHTTPFileHandler(const HTTPRequest &request)
 
 MHD_RESULT CHTTPFileHandler::HandleRequest()
 {
-  return !m_url.empty() ? MHD_YES : MHD_NO;
+  return !m_url.empty() || m_response.status >= MHD_HTTP_BAD_REQUEST ? MHD_YES : MHD_NO;
 }
 
 bool CHTTPFileHandler::GetLastModifiedDate(CDateTime &lastModified) const
@@ -44,7 +44,10 @@ void CHTTPFileHandler::SetFile(const std::string& file, int responseStatus)
   m_url = file;
   m_response.status = responseStatus;
   if (m_url.empty())
+  {
+    m_response.type = HTTPError;
     return;
+  }
 
   // translate the response status into the response type
   if (m_response.status == MHD_HTTP_OK)

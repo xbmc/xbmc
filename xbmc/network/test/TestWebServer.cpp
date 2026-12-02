@@ -22,6 +22,7 @@
 #include "network/WebServer.h"
 #include "network/httprequesthandler/HTTPJsonRpcHandler.h"
 #include "network/httprequesthandler/HTTPVfsHandler.h"
+#include "network/httprequesthandler/HTTPWebinterfaceHandler.h"
 #include "settings/MediaSourceSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
@@ -691,6 +692,22 @@ TEST_F(TestWebServer, CanNotGetNonExistingFile)
 {
   CCurlFile curl;
   ASSERT_FALSE(curl.Exists(CURL(GetUrlOfTestFile(("file_does_not_exist")))));
+}
+
+TEST_F(TestWebServer, MissingWebInterfaceAnswersNotFound)
+{
+  HTTPRequest request{};
+  request.webserver = s_webserver.get();
+  request.method = GET;
+  request.pathUrl = "/addons/webinterface.does.not.exist/";
+  request.pathUrlFull = request.pathUrl;
+
+  const CHTTPWebinterfaceHandler prototype;
+  const std::unique_ptr<IHTTPRequestHandler> handler{prototype.Create(request)};
+
+  ASSERT_EQ(MHD_YES, handler->HandleRequest());
+  EXPECT_EQ(HTTPError, handler->GetResponseDetails().type);
+  EXPECT_EQ(MHD_HTTP_NOT_FOUND, handler->GetResponseDetails().status);
 }
 
 TEST_F(TestWebServer, CanGetFile)
