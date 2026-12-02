@@ -360,13 +360,19 @@ bool CPVRRecordings::ResetResumePoint(const std::shared_ptr<CPVRRecording>& reco
 
 bool CPVRRecordings::DeleteRecording(const std::shared_ptr<CPVRRecording>& recording)
 {
-  CVideoDatabase& db = GetVideoDatabase();
-  if (db.IsOpen() && recording->Delete())
   {
-    recording->DeleteMetadata(db);
-    return true;
+    std::unique_lock lock(m_critSection);
+    if (!GetVideoDatabase().IsOpen())
+      return false;
   }
-  return false;
+
+  if (!recording->Delete())
+    return false;
+
+  // The connection is shared with the updates from the backend
+  std::unique_lock lock(m_critSection);
+  recording->DeleteMetadata(GetVideoDatabase());
+  return true;
 }
 
 CVideoDatabase& CPVRRecordings::GetVideoDatabase()
