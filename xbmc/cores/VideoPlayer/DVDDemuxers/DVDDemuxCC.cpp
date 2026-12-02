@@ -224,6 +224,15 @@ void CDVDDemuxCC::Handler(int service, void *userdata)
     if (idx < ctx->m_streamdata.size())
     {
       ctx->m_streamdata.erase(ctx->m_streamdata.begin() + idx);
+      // The 608 decoder stops here, so its stream goes too rather than stay listed without
+      // captions. A stream can be moved but not assigned, so the others move to a new vector.
+      std::vector<CDemuxStreamSubtitle> streams;
+      for (CDemuxStreamSubtitle& stream : ctx->m_streams)
+      {
+        if (stream.uniqueId != 0)
+          streams.push_back(std::move(stream));
+      }
+      ctx->m_streams = std::move(streams);
       ctx->m_ccDecoder->m_seen608 = false;
     }
     if (service == 0)

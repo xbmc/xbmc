@@ -730,6 +730,18 @@ int CSelectionStreams::CountTypeOfSource(StreamType type, StreamSource source) c
     [&](const SelectionStream& stream) {return (stream.type == type) && (stream.source == source);});
 }
 
+bool CSelectionStreams::Matches(StreamType type,
+                                StreamSource source,
+                                const std::vector<CDemuxStream*>& streams) const
+{
+  // A demuxer's streams have different ids, so the same number with every one of them here
+  // means the same streams
+  return std::cmp_equal(streams.size(), CountTypeOfSource(type, source)) &&
+         std::ranges::all_of(
+             streams, [&](const CDemuxStream* stream)
+             { return Contains(type, source, stream->demuxerId, stream->uniqueId); });
+}
+
 int CSelectionStreams::CountType(StreamType type) const
 {
   return std::count_if(m_Streams.begin(), m_Streams.end(),
@@ -1934,8 +1946,10 @@ void CVideoPlayer::Process()
             break;
 
           first = false;
-          if (m_pCCDemuxer->GetNrOfStreams() !=
-              m_SelectionStreams.CountTypeOfSource(StreamType::SUBTITLE, STREAM_SOURCE_VIDEOMUX))
+          // Compare the streams, not only how many there are: one read can add the 708 stream and
+          // remove the 608 one
+          if (!m_SelectionStreams.Matches(StreamType::SUBTITLE, STREAM_SOURCE_VIDEOMUX,
+                                          m_pCCDemuxer->GetStreams()))
           {
             m_SelectionStreams.Clear(StreamType::SUBTITLE, STREAM_SOURCE_VIDEOMUX);
             m_SelectionStreams.Update(NULL, m_pCCDemuxer.get(), "");

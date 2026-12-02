@@ -112,6 +112,7 @@ struct SPlayerState
 class CDVDInputStream;
 
 class CDVDDemux;
+class CDemuxStream;
 class CDemuxStreamVideo;
 class CDemuxStreamAudio;
 class CStreamInfo;
@@ -244,6 +245,12 @@ public:
 
   int TypeIndexOf(StreamType type, int source, int64_t demuxerId, int id) const;
   int CountTypeOfSource(StreamType type, StreamSource source) const;
+  /*!
+   * \brief Whether the streams of \p type from \p source are \p streams, compared by id
+   */
+  bool Matches(StreamType type,
+               StreamSource source,
+               const std::vector<CDemuxStream*>& streams) const;
   int CountType(StreamType type) const;
   SelectionStream& Get(StreamType type, int index);
   const SelectionStream& Get(StreamType type, int index) const;
