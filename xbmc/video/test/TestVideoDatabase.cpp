@@ -2351,6 +2351,18 @@ TEST_F(TestPlayStateAnnouncements, UpdatingTheLastPlayedDateAnnouncesNoPlayCount
   EXPECT_TRUE(m_announcements->Files().empty());
 }
 
+// UPnP refreshes its containers from an update's type and id, not from its item
+TEST_F(TestPlayStateAnnouncements, APlayCountUpdateNamesTheItemsTypeAndId)
+{
+  CFileItem film{"/movies/film.mkv", false};
+  film.GetVideoInfoTag()->SetMediaType(KODI::MEDIA::TYPE::MOVIE);
+  film.GetVideoInfoTag()->m_iDbId = 7;
+
+  ASSERT_TRUE(m_db.SetPlayCount(film, 1).IsValid());
+
+  EXPECT_EQ(1, m_announcements->CountUpdated(KODI::MEDIA::TYPE::MOVIE, 7));
+}
+
 // Writes made later on the connection would otherwise never be committed
 TEST_F(TestVideoDatabaseClean, EndsItsTransactionWhenThePathsHoldNoMedia)
 {

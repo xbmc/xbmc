@@ -35,6 +35,7 @@
 #include "settings/MediaSourceSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "test/TestAnnouncements.h"
 #include "test/TestUtils.h"
 #include "utils/Artwork.h"
 #include "utils/JSONVariantParser.h"
@@ -909,6 +910,18 @@ TEST_F(TestVideoInfoScanner, AMovieIsAddedFromItsNfo)
 
   EXPECT_GT(m_db.GetMovieId(movie), 0);
   EXPECT_EQ("Film (2010)", m_db.GetSingleValue("SELECT c00 FROM movie"));
+}
+
+// UPnP refreshes its containers from an update's type and id, not from its item
+TEST_F(TestVideoInfoScanner, AnAddedMovieIsAnnouncedByTypeAndId)
+{
+  const std::string movie{FolderMovie(Folder(m_root, "Film (2010)"), "Film (2010).mkv")};
+  const auto announcements{std::make_shared<CQueuedAnnouncements>()};
+  const CScopedAnnouncementManager registered{announcements};
+
+  Scan();
+
+  EXPECT_EQ(1, announcements->CountUpdated(KODI::MEDIA::TYPE::MOVIE, m_db.GetMovieId(movie)));
 }
 
 TEST_F(TestVideoInfoScanner, AMovieAddedToAScannedFolderIsFound)
