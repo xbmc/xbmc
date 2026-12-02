@@ -9,6 +9,8 @@
 #include "AnnouncementV14.h"
 
 #include "FileItem.h"
+#include "ServiceBroker.h"
+#include "application/ApplicationPlayLists.h"
 #include "interfaces/AnnouncementEvents.h"
 #include "interfaces/json-rpc/JSONUtils.h"
 #include "music/tags/MusicInfoTag.h"
@@ -28,7 +30,7 @@ namespace ANNOUNCEMENT::V14
 
 namespace
 {
-using KODI::PLAYLIST::Id;
+using Id = PlaylistId;
 
 constexpr char ON_PROPERTY_CHANGED[] = "OnPropertyChanged";
 constexpr char ON_VOLUME_CHANGED[] = "OnVolumeChanged";
@@ -42,8 +44,15 @@ struct Overloaded : Ts...
 template<class... Ts>
 Overloaded(Ts...) -> Overloaded<Ts...>;
 
+// Temporary: a v14 playerid is the id of the playing playlist, as CPlayerOperations::GetPlaylist
+// gives it; the streams decide only while no playlist is playing
 int PlayerIdOf(KODI::MEDIA::Streams streams)
 {
+  if (const Id playing = IdFromPlayList(CServiceBroker::GetPlayLists()->GetPlayingType());
+      playing != Id::TYPE_NONE)
+  {
+    return static_cast<int>(playing);
+  }
   return static_cast<int>(KODI::MEDIA::HasVideo(streams) ? Id::TYPE_VIDEO : Id::TYPE_MUSIC);
 }
 
@@ -520,6 +529,22 @@ std::vector<Notification> NotificationsOf(const Announcement& announcement)
     notifications.push_back(
         {FlagOf(announcement), sender, MessageOf(announcement), WithItemOf(announcement, *data)});
   return notifications;
+}
+
+std::optional<KODI::PLAYLIST::Type> PlayListFromId(PlaylistId id)
+{
+  if (id == PlaylistId::TYPE_MUSIC)
+    return KODI::PLAYLIST::Audio;
+  if (id == PlaylistId::TYPE_VIDEO)
+    return KODI::PLAYLIST::Video;
+  return std::nullopt;
+}
+
+PlaylistId IdFromPlayList(std::optional<KODI::PLAYLIST::Type> type)
+{
+  if (!type)
+    return PlaylistId::TYPE_NONE;
+  return *type == KODI::PLAYLIST::Audio ? PlaylistId::TYPE_MUSIC : PlaylistId::TYPE_VIDEO;
 }
 
 } // namespace ANNOUNCEMENT::V14

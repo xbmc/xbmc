@@ -1,3 +1,7 @@
-set(SOURCES TestApplicationContentGeometry.cpp)
+set(SOURCES TestApplicationContentGeometry.cpp
+            TestApplicationPlayLists.cpp
+            TestPlaybackAnnouncer.cpp)
+
+set(HEADERS PlayListsTestHelpers.h)
 
 core_add_test_library(application_test)

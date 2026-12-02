@@ -43,9 +43,13 @@ std::vector<std::shared_ptr<CFileItem>> CSmartFeed::Take(int count)
     }
     if (slice.empty())
       break;
-    std::vector<std::shared_ptr<CFileItem>> fetched = m_fetch(slice);
-    items.insert(items.end(), std::make_move_iterator(fetched.begin()),
-                 std::make_move_iterator(fetched.end()));
+    std::optional<std::vector<std::shared_ptr<CFileItem>>> fetched = m_fetch(slice);
+    if (!fetched)
+    {
+      break;
+    }
+    items.insert(items.end(), std::make_move_iterator(fetched->begin()),
+                 std::make_move_iterator(fetched->end()));
   }
   return items;
 }
