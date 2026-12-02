@@ -16,6 +16,10 @@ mergeInto(LibraryManager.library, {
     rect : null, // video area in canvas pixels, null for the whole canvas
     canvasStyle : null, // the canvas style to restore once the last video is gone
 
+    // A page zoom changes the canvas' CSS size but not necessarily its drawing buffer, and
+    // with it the video area, so re-place the videos whenever the window resizes.
+    placeAll : function() { WasmMediaLayer.videos.forEach(WasmMediaLayer.place); },
+
     attach : function(video) {
       video.style.cssText = 'position:fixed;z-index:0;object-fit:fill;background:transparent';
       var canvas = Module['canvas'];
@@ -26,6 +30,7 @@ mergeInto(LibraryManager.library, {
         canvas.style.position = 'relative';
         canvas.style.zIndex = '1';
         canvas.style.background = 'transparent';
+        window.addEventListener('resize', WasmMediaLayer.placeAll);
       }
       WasmMediaLayer.videos.add(video);
       WasmMediaLayer.place(video);
@@ -38,6 +43,7 @@ mergeInto(LibraryManager.library, {
       {
         Module['canvas'].style.cssText = WasmMediaLayer.canvasStyle;
         WasmMediaLayer.canvasStyle = null;
+        window.removeEventListener('resize', WasmMediaLayer.placeAll);
       }
     },
 
@@ -59,6 +65,6 @@ mergeInto(LibraryManager.library, {
   wasm_media_set_display_rect : function(x, y, width, height) {
     WasmMediaLayer.rect =
         width > 0 && height > 0 ? {x : x, y : y, width : width, height : height} : null;
-    WasmMediaLayer.videos.forEach(function(video) { WasmMediaLayer.place(video); });
+    WasmMediaLayer.placeAll();
   },
 });
