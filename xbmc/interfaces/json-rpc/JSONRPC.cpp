@@ -336,11 +336,36 @@ inline void CJSONRPC::BuildResponse(const CVariant& request, JSONRPC_STATUS code
 
       response["error"]["code"] = status->status;
       response["error"]["message"] = status->message;
-      if (status->hasData && !result.isNull())
+      if (result["reason"].isString() || (status->hasData && !result.isNull()))
         response["error"]["data"] = result;
       break;
     }
   }
+}
+
+JSONRPC_STATUS JSONRPC::Fail(CVariant& result, JSONRPC_STATUS status, Reason reason)
+{
+  result = CVariant(CVariant::VariantTypeObject);
+  result["reason"] = ReasonToDescription(reason).name;
+  return status;
+}
+
+JSONRPC_STATUS JSONRPC::Fail(CVariant& result,
+                             JSONRPC_STATUS status,
+                             Reason reason,
+                             const CVariant& target)
+{
+  Fail(result, status, reason);
+  if (!target.isNull())
+    result["target"] = target;
+  return status;
+}
+
+CVariant JSONRPC::Target(const std::string& key, const CVariant& value)
+{
+  CVariant target(CVariant::VariantTypeObject);
+  target[key] = value;
+  return target;
 }
 
 void CJSONRPCUtils::NotifyItemUpdated()
