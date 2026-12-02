@@ -374,6 +374,7 @@ void AddStream(const StreamInformation& stream,
         asi.flags = static_cast<StreamFlags>(asi.flags | StreamFlags::FLAG_DEFAULT);
 
       p.audioStreams.emplace_back(std::move(asi));
+      p.presentedStreams.insert(stream.packetIdentifier);
       break;
     }
     case SUB_PG:
@@ -386,6 +387,7 @@ void AddStream(const StreamInformation& stream,
         ssi.flags = static_cast<StreamFlags>(ssi.flags | StreamFlags::FLAG_DEFAULT);
 
       p.pgStreams.emplace_back(std::move(ssi));
+      p.presentedStreams.insert(stream.packetIdentifier);
       break;
     }
     case SUB_IG:

@@ -11,6 +11,7 @@
 #include "filesystem/bluray/StreamParser.h"
 
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -145,6 +146,22 @@ TEST(TestStreamParser, StreamsComeFromThePlaylistNotTheSharedClip)
 
   EXPECT_EQ(AudioLanguagesOf(japanese), (std::vector<std::string>{"ja", "en"}));
   EXPECT_EQ(SubtitleLanguagesOf(japanese), (std::vector<std::string>{"ja", "en"}));
+}
+
+TEST(TestStreamParser, ThePresentedStreamsAreRecordedByPacketIdentifier)
+{
+  // Streams alike in language and coding (eg. a commentary and the main mix) are told apart by
+  // packet identifier - only those of the audio and subtitle streams the playlist presents, and
+  // without the clip's stream information, as when a disc is first examined
+  const std::vector<StreamInformation> audio{MakeStream(ENCODING_TYPE::AUDIO_AC3, 0x1101, "eng"),
+                                             MakeStream(ENCODING_TYPE::AUDIO_AC3, 0x1102, "eng")};
+  const std::vector<StreamInformation> subtitles{MakeStream(ENCODING_TYPE::SUB_PG, 0x1201, "fra")};
+
+  PlaylistInformation p;
+  CStreamParser::ConvertBlurayPlaylistInformation(MakePlaylist(33, 30, audio, subtitles), p, {},
+                                                  StreamDetails::DEFER);
+
+  EXPECT_EQ(p.presentedStreams, (std::set<unsigned int>{0x1101, 0x1102, 0x1201}));
 }
 
 TEST(TestStreamParser, TheFirstStreamOfEachTypeIsFlaggedAsTheDefault)
