@@ -25,6 +25,7 @@
 #include "utils/SortUtils.h"
 #include "utils/log.h"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
@@ -71,8 +72,15 @@ std::optional<std::string> PathOf(const LIBRARY_QUERY::Source& source,
     return std::nullopt;
   }
 
+  // Movie sets are built from the movies, and the database limits those of a random playlist
+  // before they are grouped. The limit is for the sets, which are limited by the caller.
+  MEDIA::CLibraryQuery listed{query};
+  if (query.IsGrouped() && query.GetGroup() == LIBRARY_QUERY::GROUP::SET &&
+      query.GetOrder() == SortBy::RANDOM)
+    listed.SetLimit(0);
+
   std::string json;
-  if (!query.IsEmpty(filter) && !query.SaveAsJson(json, !filter))
+  if (!listed.IsEmpty(filter) && !listed.SaveAsJson(json, !filter))
   {
     return std::nullopt;
   }
@@ -220,20 +228,30 @@ bool CSmartPlaylistDirectory::GetDirectory(const MEDIA::CLibraryQuery& playlist,
     items.SetProperty(ITEM::PROPERTY::GROUP_MIXED, playlist.IsGroupMixed());
   }
 
-  // sort grouped list by label unless random was specified for musicvideo artists
-  if (items.Size() > 1 && group != LIBRARY_QUERY::GROUP::DEFAULT)
+  // The database can't order the groups of a grouped list by the order of the playlist.
+  // So sort them by label, or randomly if the playlist asks for it. A limit only has a meaning
+  // for a random list, and the database doesn't apply it to every kind of group, so apply it here.
+  // A playlist with a group setting that is not applied ("none" or a mixed group) is not grouped,
+  // so the order of the database is kept, unless the playlist has no order.
+  if (items.Size() > 1 && (playlist.IsGrouped() || (group != LIBRARY_QUERY::GROUP::DEFAULT &&
+                                                    playlist.GetOrder() == SortBy::NONE)))
   {
-    if (playlist.GetOrder() == SortBy::RANDOM && group == LIBRARY_QUERY::GROUP::PERFORMER &&
-        type == LIBRARY_QUERY::TYPE::MUSIC_VIDEOS)
-      items.Sort(SortBy::RANDOM, SortOrder::ASCENDING,
-                 settings->GetBool(CSettings::SETTING_FILELISTS_IGNORETHEWHENSORTING)
-                     ? SortAttributeIgnoreArticle
-                     : SortAttributeNone);
-    else
-      items.Sort(SortBy::LABEL, SortOrder::ASCENDING,
-                 settings->GetBool(CSettings::SETTING_FILELISTS_IGNORETHEWHENSORTING)
-                     ? SortAttributeIgnoreArticle
-                     : SortAttributeNone);
+    items.Sort(playlist.GetOrder() == SortBy::RANDOM ? SortBy::RANDOM : SortBy::LABEL,
+               SortOrder::ASCENDING,
+               settings->GetBool(CSettings::SETTING_FILELISTS_IGNORETHEWHENSORTING)
+                   ? SortAttributeIgnoreArticle
+                   : SortAttributeNone);
+
+    if (playlist.IsGrouped() && playlist.GetOrder() == SortBy::RANDOM && playlist.GetLimit() > 0)
+    {
+      // Virtual folders are sorted on top and don't count. The database can discard them,
+      // e.g. when grouping movies by sets, so count the ones that are left.
+      const size_t numOnTop = static_cast<size_t>(std::count_if(
+          items.begin(), items.end(), [](const auto& item) { return item->SortsOnTop(); }));
+      const size_t maxItems = numOnTop + playlist.GetLimit();
+      while (static_cast<size_t>(items.Size()) > maxItems)
+        items.Remove(items.Size() - 1);
+    }
   }
 
   if (auto watchedMode = playlist.GetWatchedMode(); watchedMode.has_value())
