@@ -408,6 +408,10 @@ int handle_708_extended_char (cc708_service_decoder *decoder, unsigned char *dat
 
 void process_cr (cc708_service_decoder *decoder)
 {
+  // Before a window is defined, or after the current one is deleted, there's no pen to move
+  if (decoder->current_window == -1)
+    return;
+
   switch (decoder->windows[decoder->current_window].attribs.print_dir)
   {
   case pd_left_to_right:
