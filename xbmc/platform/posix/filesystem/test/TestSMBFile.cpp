@@ -7,7 +7,12 @@
  */
 
 #include "PasswordManager.h"
+#include "ServiceBroker.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 #include "threads/Event.h"
+#include "utils/Variant.h"
+#include "utils/log.h"
 
 #include "platform/posix/filesystem/SMBFile.h"
 
@@ -15,13 +20,16 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstring>
 #include <future>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <libsmbclient.h>
 
 using namespace XFILE;
 
@@ -56,13 +64,27 @@ public:
   }
   int OpenCount() const { return m_openCount; }
   const std::vector<std::string>& OpenPaths() const { return m_openPaths; }
+  //! The contexts the opens were made on, in turn
+  const std::vector<const CSmbContext*>& OpenContexts() const { return m_openContexts; }
+  int ContextsMade() const { return m_contextsMade; }
+  std::weak_ptr<CSmbContext> LastContextMade() const { return m_lastContextMade; }
+  //! The calls made with a handle on another context than the one it was opened on
+  int WrongContextCalls() const { return m_wrongContextCalls; }
+  //! Stops handing out the contexts made so far, as CSMB::Deinit() does
+  void RetireContexts() { m_pool.RetireAll(); }
 
-  void Init() override {}
-  void AddActiveConnection() override {}
-  void AddIdleConnection() override {}
-  void SetActivityTime() override {}
-  bool IsValid() const override { return true; }
-  CCriticalSection& GetCriticalSection() override { return m_criticalSection; }
+  CSmbContextLease GetContext(const CURL& url) override
+  {
+    return m_pool.Checkout(url.GetHostName(), 1,
+                           [this, &url]
+                           {
+                             ++m_contextsMade;
+                             auto context =
+                                 std::make_shared<CSmbContext>(url.GetHostName(), nullptr);
+                             m_lastContextMade = context;
+                             return context;
+                           });
+  }
   CURL Resolve(const CURL& url) override
   {
     if (m_pauseNextResolve.exchange(false))
@@ -74,33 +96,38 @@ public:
   }
   std::string URLEncode(const CURL& url) override { return url.Get(); }
 
-  int Open(const std::string& path, int flags) override
+  SMBCFILE* Open(CSmbContext& context, const std::string& path, int flags) override
   {
     ++m_openCount;
     m_openPaths.emplace_back(path);
+    m_openContexts.emplace_back(&context);
     if (m_nextOpenError != 0)
     {
       errno = m_nextOpenError;
       m_nextOpenError = 0;
-      return -1;
+      return nullptr;
     }
 
-    const int fd = m_nextFd++;
-    m_handles.emplace(fd, Handle{});
-    return fd;
+    // a handle is never dereferenced, only told apart
+    SMBCFILE* const file = reinterpret_cast<SMBCFILE*>(m_nextHandle++);
+    m_handles.emplace(file, Handle{.context = &context});
+    return file;
   }
 
-  int Create(const std::string& path) override { return Open(path, 0); }
+  SMBCFILE* Create(CSmbContext& context, const std::string& path) override
+  {
+    return Open(context, path, 0);
+  }
 
-  int Stat(const std::string& path, struct stat* buffer) override
+  int Stat(CSmbContext& context, const std::string& path, struct stat* buffer) override
   {
     buffer->st_size = m_fileSize;
     return 0;
   }
 
-  int FStat(int fd, struct stat* buffer) override
+  int FStat(CSmbContext& context, SMBCFILE* file, struct stat* buffer) override
   {
-    if (!m_handles.contains(fd))
+    if (!OnItsContext(context, file))
     {
       errno = EBADF;
       return -1;
@@ -110,10 +137,10 @@ public:
     return 0;
   }
 
-  ssize_t Read(int fd, void* buffer, size_t size) override
+  ssize_t Read(CSmbContext& context, SMBCFILE* file, void* buffer, size_t size) override
   {
-    auto it = m_handles.find(fd);
-    if (it == m_handles.end())
+    auto it = m_handles.find(file);
+    if (!OnItsContext(context, file))
     {
       errno = EBADF;
       return -1;
@@ -148,10 +175,10 @@ public:
     return static_cast<ssize_t>(count);
   }
 
-  int64_t Seek(int fd, int64_t offset, int whence) override
+  int64_t Seek(CSmbContext& context, SMBCFILE* file, int64_t offset, int whence) override
   {
-    auto it = m_handles.find(fd);
-    if (it == m_handles.end())
+    auto it = m_handles.find(file);
+    if (!OnItsContext(context, file))
     {
       errno = EBADF;
       return -1;
@@ -200,12 +227,18 @@ public:
     return target;
   }
 
-  int Close(int fd) override { return m_handles.erase(fd) == 1 ? 0 : -1; }
-
-  ssize_t Write(int fd, const void* buffer, size_t size) override
+  int Close(CSmbContext& context, SMBCFILE* file) override
   {
-    auto it = m_handles.find(fd);
-    if (it == m_handles.end())
+    if (!OnItsContext(context, file))
+      return -1;
+    m_handles.erase(file);
+    return 0;
+  }
+
+  ssize_t Write(CSmbContext& context, SMBCFILE* file, const void* buffer, size_t size) override
+  {
+    auto it = m_handles.find(file);
+    if (!OnItsContext(context, file))
     {
       errno = EBADF;
       return -1;
@@ -216,17 +249,33 @@ public:
     return static_cast<ssize_t>(size);
   }
 
-  int Unlink(const std::string& path) override { return 0; }
-  int Rename(const std::string& from, const std::string& to) override { return 0; }
+  int Unlink(CSmbContext& context, const std::string& path) override { return 0; }
+  int Rename(CSmbContext& context, const std::string& from, const std::string& to) override
+  {
+    return 0;
+  }
 
 private:
   struct Handle
   {
+    const CSmbContext* context{nullptr};
     int64_t position{0};
     bool unexpectedEof{false};
   };
 
-  int m_nextFd{100};
+  //! Whether file is open, on context
+  bool OnItsContext(const CSmbContext& context, SMBCFILE* file)
+  {
+    const auto it = m_handles.find(file);
+    if (it != m_handles.end() && it->second.context == &context)
+      return true;
+    if (it != m_handles.end())
+      ++m_wrongContextCalls;
+    errno = EBADF;
+    return false;
+  }
+
+  uintptr_t m_nextHandle{100};
   int m_openCount{0};
   int m_nextOpenError{0};
   int m_nextReadError{0};
@@ -239,9 +288,14 @@ private:
   std::atomic<bool> m_pauseNextResolve{false};
   CEvent m_resolveEntered{true};
   CEvent m_allowResolve{true};
-  CCriticalSection m_criticalSection;
-  std::unordered_map<int, Handle> m_handles;
+  std::unordered_map<SMBCFILE*, Handle> m_handles;
   std::vector<std::string> m_openPaths;
+  std::vector<const CSmbContext*> m_openContexts;
+  int m_contextsMade{0};
+  std::weak_ptr<CSmbContext> m_lastContextMade;
+  int m_wrongContextCalls{0};
+  // destroyed before the members above, with the contexts it holds
+  CSmbContextPool m_pool;
 };
 
 class TestSMBFile : public CSMBFile
@@ -738,6 +792,287 @@ TEST_F(TestSMBFileRecovery, ZeroBytesAtOrBeyondKnownFileEndIsValidEof)
 {
   EXPECT_TRUE(SMBFileRecovery::IsValidEof(4096, 4096));
   EXPECT_TRUE(SMBFileRecovery::IsValidEof(8192, 4096));
+}
+
+TEST_F(TestSMBFileRecovery, AFileStaysOnTheContextItWasOpenedOn)
+{
+  CFakeSMBFileOperations operations;
+  TestSMBFile file{operations};
+  std::array<std::byte, 16> buffer{};
+
+  ASSERT_TRUE(file.Open(CURL{"smb://127.0.0.1/share/movie.mkv"}));
+  EXPECT_EQ(static_cast<ssize_t>(buffer.size()), file.Read(buffer.data(), buffer.size()));
+  EXPECT_EQ(2048, file.Seek(2048, SEEK_SET));
+  EXPECT_EQ(2048, file.GetPosition());
+  struct __stat64 info = {};
+  EXPECT_EQ(0, file.Stat(&info));
+  file.Close();
+
+  EXPECT_EQ(1, operations.ContextsMade());
+  EXPECT_EQ(0, operations.WrongContextCalls());
+}
+
+TEST_F(TestSMBFileRecovery, AReopenAfterAReconnectableErrorStaysOnItsContext)
+{
+  CFakeSMBFileOperations operations;
+  TestSMBFile file{operations};
+  std::array<std::byte, 16> buffer{};
+
+  ASSERT_TRUE(file.Open(CURL{"smb://127.0.0.1/share/movie.mkv"}));
+  operations.FailNextRead(ECONNRESET);
+  ASSERT_EQ(static_cast<ssize_t>(buffer.size()), file.Read(buffer.data(), buffer.size()));
+
+  ASSERT_EQ(2u, operations.OpenContexts().size());
+  EXPECT_EQ(operations.OpenContexts()[0], operations.OpenContexts()[1]);
+  EXPECT_EQ(1, operations.ContextsMade());
+  EXPECT_EQ(0, operations.WrongContextCalls());
+}
+
+// As after CSMB::Deinit(), which closes the contexts once their files let them go
+TEST_F(TestSMBFileRecovery, AReopenOnARetiredContextTakesAnotherOfTheServers)
+{
+  CFakeSMBFileOperations operations;
+  TestSMBFile file{operations};
+  std::array<std::byte, 16> buffer{};
+
+  ASSERT_TRUE(file.Open(CURL{"smb://127.0.0.1/share/movie.mkv"}));
+  operations.RetireContexts();
+  // the file goes on reading on its context until it fails
+  EXPECT_EQ(static_cast<ssize_t>(buffer.size()), file.Read(buffer.data(), buffer.size()));
+  operations.FailNextRead(ECONNRESET);
+  ASSERT_EQ(static_cast<ssize_t>(buffer.size()), file.Read(buffer.data(), buffer.size()));
+  EXPECT_EQ(32, file.GetPosition());
+
+  ASSERT_EQ(2u, operations.OpenContexts().size());
+  EXPECT_NE(operations.OpenContexts()[0], operations.OpenContexts()[1]);
+  EXPECT_EQ(2, operations.ContextsMade());
+  EXPECT_EQ(0, operations.WrongContextCalls());
+}
+
+TEST_F(TestSMBFileRecovery, ASeekAfterTheContextsAreRetiredReopensOnANewOne)
+{
+  CFakeSMBFileOperations operations;
+  TestSMBFile file{operations};
+  bool retry = false;
+  std::array<std::byte, 16> buffer{};
+
+  ASSERT_TRUE(file.Open(CURL{"smb://127.0.0.1/share/movie.mkv"}));
+  ASSERT_EQ(0, file.IoControl(IOControl::SET_RETRY, &retry));
+  operations.FailNextRead(ECONNRESET);
+  ASSERT_EQ(-1, file.Read(buffer.data(), buffer.size()));
+  operations.RetireContexts();
+
+  EXPECT_EQ(1024, file.Seek(1024, SEEK_SET));
+  EXPECT_EQ(static_cast<ssize_t>(buffer.size()), file.Read(buffer.data(), buffer.size()));
+
+  ASSERT_EQ(2u, operations.OpenContexts().size());
+  EXPECT_NE(operations.OpenContexts()[0], operations.OpenContexts()[1]);
+  EXPECT_EQ(0, operations.WrongContextCalls());
+}
+
+TEST_F(TestSMBFileRecovery, AFileThatCantBeReadAnyMoreLetsGoOfItsContext)
+{
+  CFakeSMBFileOperations operations;
+  TestSMBFile file{operations};
+  bool retry = false;
+  std::array<std::byte, 16> buffer{};
+
+  ASSERT_TRUE(file.Open(CURL{"smb://127.0.0.1/share/movie.mkv"}));
+  ASSERT_EQ(0, file.IoControl(IOControl::SET_RETRY, &retry));
+  operations.FailNextRead(ECONNRESET);
+  ASSERT_EQ(-1, file.Read(buffer.data(), buffer.size()));
+  operations.FailNextOpen(EACCES);
+  // the reopen fails for good
+  ASSERT_EQ(-1, file.Read(buffer.data(), buffer.size()));
+
+  // a context without users is closed as it is retired
+  const std::weak_ptr<CSmbContext> context = operations.LastContextMade();
+  operations.RetireContexts();
+  EXPECT_TRUE(context.expired());
+}
+
+TEST_F(TestSMBFileRecovery, AClosedFileLeavesItsContextToTheNext)
+{
+  CFakeSMBFileOperations operations;
+  {
+    TestSMBFile file{operations};
+    ASSERT_TRUE(file.Open(CURL{"smb://127.0.0.1/share/one.mkv"}));
+  }
+  TestSMBFile file{operations};
+  ASSERT_TRUE(file.Open(CURL{"smb://127.0.0.1/share/two.mkv"}));
+
+  EXPECT_EQ(1, operations.ContextsMade());
+}
+
+TEST_F(TestSMBFileRecovery, FilesOfOtherServersAreOnOtherContexts)
+{
+  CFakeSMBFileOperations operations;
+  TestSMBFile first{operations};
+  TestSMBFile second{operations};
+  std::array<std::byte, 16> buffer{};
+
+  ASSERT_TRUE(first.Open(CURL{"smb://one/share/movie.mkv"}));
+  ASSERT_TRUE(second.Open(CURL{"smb://two/share/movie.mkv"}));
+  EXPECT_EQ(static_cast<ssize_t>(buffer.size()), first.Read(buffer.data(), buffer.size()));
+  EXPECT_EQ(static_cast<ssize_t>(buffer.size()), second.Read(buffer.data(), buffer.size()));
+
+  ASSERT_EQ(2u, operations.OpenContexts().size());
+  EXPECT_NE(operations.OpenContexts()[0], operations.OpenContexts()[1]);
+  EXPECT_EQ(0, operations.WrongContextCalls());
+}
+
+TEST(TestSMBServerKey, AServerIsKnownByItsHostInLowerCaseAndItsPort)
+{
+  EXPECT_EQ("mediabox", CSMB::GetServerKey(CURL{"smb://MediaBox/share/film.mkv"}));
+  EXPECT_EQ("mediabox:4450", CSMB::GetServerKey(CURL{"smb://MediaBox:4450/share/"}));
+}
+
+// 445 is the port libsmbclient connects to where a URL gives none, so a server's URLs with it and
+// without it share its contexts and its budget
+TEST(TestSMBServerKey, AServerIsKnownWithoutSmbsOwnPort)
+{
+  EXPECT_EQ("mediabox", CSMB::GetServerKey(CURL{"smb://MediaBox:445/share/"}));
+  EXPECT_EQ("[2001:db8::1]", CSMB::GetServerKey(CURL{"smb://[2001:0db8::0001]:445/share/"}));
+}
+
+TEST(TestSMBServerKey, AnIPv6AddressIsKnownInOneSpelling)
+{
+  EXPECT_EQ(CSMB::GetServerKey(CURL{"smb://[2001:db8::1]/share/"}),
+            CSMB::GetServerKey(CURL{"smb://[2001:0DB8:0:0:0:0:0:1]/share/"}));
+  EXPECT_EQ("[2001:db8::1]:4450", CSMB::GetServerKey(CURL{"smb://[2001:0db8::0001]:4450/share/"}));
+}
+
+TEST(TestSMBServerKey, AnIPv6AddressKeepsItsScopeAsGiven)
+{
+  CURL upper{"smb://server/share/"};
+  upper.SetHostName("FE80:0::1%ETH0");
+  CURL lower{"smb://server/share/"};
+  lower.SetHostName("fe80::1%eth0");
+  EXPECT_EQ("[fe80::1%ETH0]", CSMB::GetServerKey(upper));
+  EXPECT_EQ("[fe80::1%eth0]", CSMB::GetServerKey(lower));
+}
+
+TEST(TestSMBServerKey, AnIPv6AddressIsntTakenWithItsPortForAnother)
+{
+  EXPECT_EQ("[2001:db8::1]:4450", CSMB::GetServerKey(CURL{"smb://[2001:db8::1]:4450/share/"}));
+  EXPECT_NE(CSMB::GetServerKey(CURL{"smb://[2001:db8::1]:4450/share/"}),
+            CSMB::GetServerKey(CURL{"smb://[2001:db8::1:4450]/share/"}));
+}
+
+// Each context keeps the servers it connected to: libsmbclient looks for a server's open files only
+// among those of the context it is asked about, so one context's server is no other's
+TEST(TestSMBServerCache, AServerCachedOnOneContextIsNotFoundOnAnother)
+{
+  {
+    const CSmbContextLease first = smb.GetContext(CURL{"smb://servera/share/"});
+    const CSmbContextLease second = smb.GetContext(CURL{"smb://serverb/share/"});
+    ASSERT_TRUE(first);
+    ASSERT_TRUE(second);
+    SMBCCTX* const a = first->Get();
+    SMBCCTX* const b = second->Get();
+    ASSERT_NE(a, b);
+
+    // never dereferenced, and gone again before the contexts are freed
+    SMBCSRV* const server = reinterpret_cast<SMBCSRV*>(uintptr_t{0x2000});
+    ASSERT_EQ(
+        0, smbc_getFunctionAddCachedServer(a)(a, server, "servera", "share", "WORKGROUP", "guest"));
+    EXPECT_EQ(server,
+              smbc_getFunctionGetCachedServer(a)(a, "servera", "share", "WORKGROUP", "guest"));
+    EXPECT_EQ(nullptr,
+              smbc_getFunctionGetCachedServer(b)(b, "servera", "share", "WORKGROUP", "guest"));
+    EXPECT_EQ(1, smbc_getFunctionPurgeCachedServers(a)(a));
+    EXPECT_EQ(0, smbc_getFunctionPurgeCachedServers(b)(b));
+
+    EXPECT_EQ(0, smbc_getFunctionRemoveCachedServer(a)(a, server));
+    EXPECT_EQ(nullptr,
+              smbc_getFunctionGetCachedServer(a)(a, "servera", "share", "WORKGROUP", "guest"));
+  }
+  smb.Deinit();
+}
+
+namespace
+{
+//! Kodi's SMB component logging, on or off, for as long as it lives
+class CSambaLogging
+{
+public:
+  explicit CSambaLogging(bool on)
+    : m_settings(CServiceBroker::GetSettingsComponent()->GetSettings()),
+      m_extraLogging(m_settings->GetBool(CSettings::SETTING_DEBUG_EXTRALOGGING)),
+      m_components(m_settings->GetList(CSettings::SETTING_DEBUG_SETEXTRALOGLEVEL))
+  {
+    m_settings->SetBool(CSettings::SETTING_DEBUG_EXTRALOGGING, on);
+    m_settings->SetList(CSettings::SETTING_DEBUG_SETEXTRALOGLEVEL, {CVariant{LOGSAMBA}});
+    CServiceBroker::GetLogging().OnSettingsLoaded();
+  }
+  ~CSambaLogging()
+  {
+    m_settings->SetBool(CSettings::SETTING_DEBUG_EXTRALOGGING, m_extraLogging);
+    m_settings->SetList(CSettings::SETTING_DEBUG_SETEXTRALOGLEVEL, m_components);
+    CServiceBroker::GetLogging().OnSettingsLoaded();
+  }
+  CSambaLogging(const CSambaLogging&) = delete;
+  CSambaLogging& operator=(const CSambaLogging&) = delete;
+
+private:
+  const std::shared_ptr<CSettings> m_settings;
+  const bool m_extraLogging;
+  const std::vector<CVariant> m_components;
+};
+
+//! Whether a call on one context is made while one on another is
+bool CallsOnTwoContextsAtOnce(CSmbContext& first, CSmbContext& second)
+{
+  std::promise<void> firstIn;
+  std::promise<void> secondIn;
+  auto secondEntered = secondIn.get_future();
+  bool met = false;
+  std::thread other{[&]
+                    {
+                      smb.Call(first,
+                               [&](SMBCCTX*)
+                               {
+                                 firstIn.set_value();
+                                 met = secondEntered.wait_for(std::chrono::seconds(1)) ==
+                                       std::future_status::ready;
+                               });
+                    }};
+  firstIn.get_future().wait();
+  smb.Call(second, [&](SMBCCTX*) { secondIn.set_value(); });
+  other.join();
+  return met;
+}
+} // namespace
+
+// Samba formats what it logs in one buffer of the process's, without a lock: while it logs more than
+// its errors, as Kodi's SMB component logging has it, calls on different contexts are made one at a
+// time, and at once again once no context logs so
+TEST(TestSMBCalls, CallsAreMadeOneAtATimeWhileSambaLogs)
+{
+  smb.Deinit();
+  {
+    const CSambaLogging logging{true};
+    const CSmbContextLease first = smb.GetContext(CURL{"smb://loggedone/share/"});
+    const CSmbContextLease second = smb.GetContext(CURL{"smb://loggedtwo/share/"});
+    ASSERT_TRUE(first);
+    ASSERT_TRUE(second);
+    EXPECT_TRUE(smb.CallsOneAtATime());
+    EXPECT_FALSE(CallsOnTwoContextsAtOnce(*first, *second));
+  }
+  smb.Deinit();
+
+  if (!smb.HasThreadSupport())
+    GTEST_SKIP() << "libsmbclient takes one call at a time here";
+  const CSambaLogging logging{false};
+  {
+    const CSmbContextLease first = smb.GetContext(CURL{"smb://quietone/share/"});
+    const CSmbContextLease second = smb.GetContext(CURL{"smb://quiettwo/share/"});
+    ASSERT_TRUE(first);
+    ASSERT_TRUE(second);
+    EXPECT_FALSE(smb.CallsOneAtATime());
+    EXPECT_TRUE(CallsOnTwoContextsAtOnce(*first, *second));
+  }
+  smb.Deinit();
 }
 
 TEST(TestSMBUrlEncode, HostNameIsEncoded)

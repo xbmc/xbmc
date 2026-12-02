@@ -25,9 +25,7 @@ public:
   bool Exists(const CURL& url) override;
   bool Remove(const CURL& url) override;
 
-  int Open(const CURL &url);
-
 private:
-  int OpenDir(const CURL &url, std::string& strAuth);
+  SMBCFILE* OpenDir(CSmbContext& context, const CURL& url, std::string& strAuth);
 };
 }

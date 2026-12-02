@@ -102,3 +102,77 @@ TEST_F(TestAdvancedSettingsMetadataSources, RemoveSourceAddedByEarlierFile)
         "</metadatasources></videoscanner></advancedsettings>"});
   EXPECT_EQ(m_settings.m_videoScannerMetadataSources, DEFAULT_METADATA_SOURCES);
 }
+
+namespace
+{
+class TestAdvancedSettingsNetwork : public TestAdvancedSettingsMetadataSources
+{
+};
+} // namespace
+
+TEST_F(TestAdvancedSettingsNetwork, SmbMaxConnectionsIsFourWithoutASetting)
+{
+  Load({"<advancedsettings><network></network></advancedsettings>"});
+  EXPECT_EQ(4u, m_settings.m_smbMaxConnections);
+}
+
+TEST_F(TestAdvancedSettingsNetwork, SmbMaxConnectionsIsRead)
+{
+  Load({"<advancedsettings><network><smbmaxconnections>2</smbmaxconnections></network>"
+        "</advancedsettings>"});
+  EXPECT_EQ(2u, m_settings.m_smbMaxConnections);
+}
+
+TEST_F(TestAdvancedSettingsNetwork, SmbMaxConnectionsIsKeptFromOneToSixteen)
+{
+  Load({"<advancedsettings><network><smbmaxconnections>40</smbmaxconnections></network>"
+        "</advancedsettings>"});
+  EXPECT_EQ(16u, m_settings.m_smbMaxConnections);
+
+  CAdvancedSettings settings;
+  XFILE::CFile* file = XBMC_CREATETEMPFILE(".xml");
+  ASSERT_NE(file, nullptr);
+  m_files.push_back(file);
+  const std::string xml{"<advancedsettings><network><smbmaxconnections>0</smbmaxconnections>"
+                        "</network></advancedsettings>"};
+  ASSERT_EQ(file->Write(xml.data(), xml.size()), static_cast<ssize_t>(xml.size()));
+  file->Close();
+  settings.AddSettingsFile(XBMC_TEMPFILEPATH(file));
+  ASSERT_TRUE(settings.Load(*CServiceBroker::GetSettingsComponent()->GetProfileManager()));
+  EXPECT_EQ(1u, settings.m_smbMaxConnections);
+}
+
+TEST_F(TestAdvancedSettingsNetwork, AnSmbMaxConnectionsThatIsntANumberLeavesTheOneBefore)
+{
+  Load({"<advancedsettings><network><smbmaxconnections>9</smbmaxconnections></network>"
+        "</advancedsettings>",
+        "<advancedsettings><network><smbmaxconnections>typo</smbmaxconnections></network>"
+        "</advancedsettings>"});
+  EXPECT_EQ(9u, m_settings.m_smbMaxConnections);
+}
+
+TEST_F(TestAdvancedSettingsNetwork, ANegativeSmbMaxConnectionsIsOne)
+{
+  Load({"<advancedsettings><network><smbmaxconnections>-1</smbmaxconnections></network>"
+        "</advancedsettings>"});
+  EXPECT_EQ(1u, m_settings.m_smbMaxConnections);
+}
+
+// A profile's advancedsettings.xml that doesn't set it leaves it at four, whatever the last set
+TEST_F(TestAdvancedSettingsNetwork, LoadingAgainWithoutItResetsSmbMaxConnections)
+{
+  Load({"<advancedsettings><network><smbmaxconnections>9</smbmaxconnections></network>"
+        "</advancedsettings>"});
+  ASSERT_EQ(9u, m_settings.m_smbMaxConnections);
+
+  // as the profile is unloaded, and the next one's file doesn't set it
+  XFILE::CFile file;
+  const std::string xml{"<advancedsettings></advancedsettings>"};
+  ASSERT_TRUE(file.OpenForWrite(XBMC_TEMPFILEPATH(m_files.back()), true));
+  ASSERT_EQ(static_cast<ssize_t>(xml.size()), file.Write(xml.data(), xml.size()));
+  file.Close();
+  m_settings.OnSettingsUnloaded();
+  ASSERT_TRUE(m_settings.Load(*CServiceBroker::GetSettingsComponent()->GetProfileManager()));
+
+  EXPECT_EQ(4u, m_settings.m_smbMaxConnections);
+}
