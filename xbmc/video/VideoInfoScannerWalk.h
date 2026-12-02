@@ -130,6 +130,13 @@ public:
   const DirectoryEntry* Find(std::string_view name, bool folder) const;
   //! \brief Whether it holds .nomedia as CInfoScanner::HasNoMedia() finds it
   bool HasNoMedia() const { return HasFile(".nomedia"); }
+
+  /*!
+   \brief The disc structure file the folder holds, as UTILS::GetOpticalMediaPath() finds it: its
+   own entries are looked at, and a BDMV or VIDEO_TS folder looked into only where there is one
+   \return the file, or empty where the folder holds no disc
+   */
+  std::string GetDiscPath() const;
   const std::string& Digest() const { return m_digest; }
 
   /*!

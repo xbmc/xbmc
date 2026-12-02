@@ -21,6 +21,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -173,7 +174,8 @@ class ISetInfoTagLoader;
                                  ADDON::ScraperPtr& scraper,
                                  bool useLocal,
                                  CScraperUrl* pURL,
-                                 CGUIDialogProgress* pDlgProgress);
+                                 CGUIDialogProgress* pDlgProgress,
+                                 const CVideoDatabase::FolderMovies& folderMovies);
 
     /*!
      * \brief Get a movie's identifier (ex. "{tmdb=603}") from its filename or, failing that, from
@@ -364,7 +366,7 @@ class ISetInfoTagLoader;
     bool HoldsDiscIndex(const CDirectorySnapshot& snapshot) const;
 
     /*! \brief The folders of a listing that a scan looks into: neither hidden, nor an extras folder
-     a scan for movies ignores, nor part of a disc structure (but in an extras folder, whose extras
+     a scan for movies ignores, nor part of the disc it holds (but in an extras folder, whose extras
      are added from every folder below it), nor excluded.
      \param tvShow whether the listing is of a show's folder, whose walk looks into a disc structure
      down to the disc's index, and none of whose folders is excluded, as its episodes are tested by
@@ -519,6 +521,8 @@ class ISetInfoTagLoader;
     CScanPathTable m_pathTable{m_database};
     //! Listings taken of folders the scan has yet to leave
     std::unordered_map<std::string, std::shared_ptr<const CDirectorySnapshot>> m_snapshots;
+    //! The order the listings were taken in, the oldest let go of first
+    std::deque<std::string> m_snapshotOrder;
     //! The modified time of each folder as its parent's listing gave it
     std::map<std::string, std::optional<int64_t>, std::less<>> m_listedTimes;
     //! The file probed last, and its own streams, which its other episodes have too
@@ -533,6 +537,7 @@ class ISetInfoTagLoader;
       const auto taken{m_snapshots.find(folder)};
       return taken != m_snapshots.end() ? taken->second : nullptr;
     }
+
     std::unordered_map<std::string, FolderSettingsDigests> m_folderSettings;
     //! The records of the folders of each show, stored once its episodes are added
     std::unordered_map<std::string, FolderRecords> m_showRecords;

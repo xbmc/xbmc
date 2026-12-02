@@ -15,7 +15,9 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -49,6 +51,12 @@ std::string FindTrailer(const CFileItem& item,
  \return non-empty string if item is optical media folder, empty otherwise.
  */
 std::string GetOpticalMediaPath(const CFileItem& item);
+
+/*!
+ \brief The disc structure files GetOpticalMediaPath() looks for, in the order it looks for them,
+ each relative to the folder holding the disc.
+ */
+std::span<const std::string_view> GetOpticalMediaFiles();
 
 /*!
  \brief Call back for each video in a folder of video extras, and in the folders below it.
