@@ -559,6 +559,22 @@ std::string ToAss(NSArray<NSAttributedString*>* strings)
 }
 
 #if !defined(TARGET_DARWIN_OSX)
+// After a resume the player can report that it plays while its time stands still. Pausing it
+// gets it resumed once more.
+- (void)pauseIfStalledAt:(CMTime)last checks:(int)checks
+{
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    if (checks == 0 || self->m_rate == 0 || self.player.rate == 0)
+      return;
+    const CMTime time = self.player.currentTime;
+    if (self.player.timeControlStatus == AVPlayerTimeControlStatusPlaying &&
+        CMTimeCompare(time, last) == 0)
+      [self.player pause];
+    else
+      [self pauseIfStalledAt:time checks:checks - 1];
+  });
+}
+
 // Kodi's audio sink deactivates the audio session of the app while it opens, for a GUI sound for
 // example, and the system pauses the player for that without naming a reason.
 - (void)rateDidChange:(NSNotification*)notification
@@ -576,6 +592,7 @@ std::string ToAss(NSArray<NSAttributedString*>* strings)
       return;
     CLog::Log(LOGINFO, "CAVPlayerDarwin: resuming after the system paused playback");
     self.player.rate = self->m_rate;
+    [self pauseIfStalledAt:self.player.currentTime checks:5];
   });
 }
 #endif
