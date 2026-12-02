@@ -241,6 +241,15 @@
 			<onclick>Skin.ToggleSetting(home_no_movies_categories_widget)</onclick>
 			<selected>!Skin.HasSetting(home_no_movies_categories_widget)</selected>
 		</control>
+		<control type="radiobutton" id="22111">
+			<label>- $LOCALIZE[31178]</label>
+			<include>DialogSettingButton</include>
+			<visible>System.HasAddon(script.skin.info.service)</visible>
+			<onclick condition="System.AddonIsEnabled(script.skin.info.service)">Skin.ToggleSetting(home_no_skin_info_service_movies_categories)</onclick>
+			<onclick condition="System.HasAddon(script.skin.info.service) + !System.AddonIsEnabled(script.skin.info.service)">EnableAddon(script.skin.info.service)</onclick>
+			<selected>System.AddonIsEnabled(script.skin.info.service) + !Skin.HasSetting(home_no_skin_info_service_movies_categories)</selected>	
+			<enable>!Skin.HasSetting(home_no_movies_categories_widget)</enable>
+		</control>
 		<control type="button" id="22108">
 			<label>- $LOCALIZE[31157]</label>
 			<include>DialogSettingButton</include>
@@ -293,6 +302,15 @@
 			<label>$LOCALIZE[31148]</label>
 			<onclick>Skin.ToggleSetting(home_no_tvshows_categories_widget)</onclick>
 			<selected>!Skin.HasSetting(home_no_tvshows_categories_widget)</selected>
+		</control>
+		<control type="radiobutton" id="22112">
+			<label>- $LOCALIZE[31179]</label>
+			<include>DialogSettingButton</include>
+			<visible>System.HasAddon(script.skin.info.service)</visible>
+			<onclick condition="System.AddonIsEnabled(script.skin.info.service)">Skin.ToggleSetting(home_no_skin_info_service_tvshows_categories)</onclick>
+			<onclick condition="System.HasAddon(script.skin.info.service) + !System.AddonIsEnabled(script.skin.info.service)">EnableAddon(script.skin.info.service)</onclick>
+			<selected>System.AddonIsEnabled(script.skin.info.service) + !Skin.HasSetting(home_no_skin_info_service_tvshows_categories)</selected>
+			<enable>!Skin.HasSetting(home_no_tvshows_categories_widget)</enable>
 		</control>
 		<control type="button" id="22108">
 			<label>- $LOCALIZE[31157]</label>
