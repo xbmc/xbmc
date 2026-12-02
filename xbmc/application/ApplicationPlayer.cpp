@@ -15,6 +15,7 @@
 #include "cores/DataCacheCore.h"
 #include "cores/IPlayer.h"
 #include "cores/VideoPlayer/VideoPlayer.h"
+#include "cores/playercorefactory/PlayerCoreConfig.h"
 #include "cores/playercorefactory/PlayerCoreFactory.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "guilib/GUIAudioManager.h"
@@ -132,7 +133,8 @@ bool CApplicationPlayer::OpenFile(const CFileItem& item, const CPlayerOptions& o
     if (player->m_name != newPlayer)
       needToClose = true;
 
-    if (player->m_type != "video" && player->m_type != "remote" && player->m_type != "avplayer")
+    if (player->m_type != "video" && player->m_type != "remote" &&
+        player->m_type != PLAYERCORE_TYPE_AVPLAYER)
       needToClose = true;
 
     if (needToClose)

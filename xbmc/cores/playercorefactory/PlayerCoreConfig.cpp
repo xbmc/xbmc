@@ -82,7 +82,7 @@ std::shared_ptr<IPlayer> CPlayerCoreConfig::CreatePlayer(IPlayerCallback& callba
   }
 
 #if defined(TARGET_DARWIN)
-  else if (m_type.compare("avplayer") == 0)
+  else if (m_type.compare(PLAYERCORE_TYPE_AVPLAYER) == 0)
   {
     player = std::make_shared<CAVPlayerDarwin>(callback);
   }
