@@ -38,7 +38,7 @@ CONFIGURE=./configure --prefix=$(PREFIX) \
           --without-lttng
 
 ifeq ($(NEED_LIBICONV), 1)
-  CONFIGURE += --with-libiconv=$(PREFIX)/lib
+  CONFIGURE += --with-libiconv=$(PREFIX)
 endif
 
 LIBDYLIB=$(PLATFORM)/bin/default/source3/libsmb/libsmbclient.a
