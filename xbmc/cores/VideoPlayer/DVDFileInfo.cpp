@@ -13,15 +13,19 @@
 #include "FileItem.h"
 #include "FileItemList.h"
 #include "ServiceBroker.h"
+#include "URL.h"
 #include "VideoDecodeSession.h"
 #include "VideoHdrBitstream.h"
 #include "filesystem/StackDirectory.h"
 #include "guilib/Texture.h"
+#include "messaging/ApplicationMessenger.h"
 #include "network/NetworkFileItemClassify.h"
 #include "playlists/PlayListFileItemClassify.h"
 #include "pvr/utils/PVRStreamUtils.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
+#include "threads/CancellationScope.h"
+#include "threads/Thread.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
@@ -32,6 +36,7 @@
 #include "DVDCodecs/DVDFactoryCodec.h"
 #include "DVDCodecs/Video/DVDVideoCodec.h"
 #include "DVDDemuxers/DVDDemux.h"
+#include "DVDDemuxers/DVDDemuxFFmpeg.h"
 #include "DVDDemuxers/DVDDemuxVobsub.h"
 #include "DVDDemuxers/DVDFactoryDemuxer.h"
 #include "DVDInputStreams/DVDFactoryInputStream.h"
@@ -42,11 +47,22 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
+#include <future>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <system_error>
+#include <thread>
+#include <type_traits>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 extern "C" {
@@ -58,9 +74,246 @@ extern "C" {
 
 using namespace KODI;
 
-bool CDVDFileInfo::GetFileDuration(const std::string& path,
-                                   int& duration,
-                                   unsigned int fileFlags /* = 0 */)
+namespace
+{
+constexpr std::chrono::seconds PROBE_TIMEOUT{30};
+constexpr std::chrono::seconds PROCESS_THREAD_TIMEOUT{5};
+constexpr std::chrono::milliseconds CANCEL_POLL{100};
+constexpr std::chrono::seconds SHUTDOWN_WAIT{5};
+constexpr int MAX_PROBE_WORKERS = 8;
+
+struct ProbeState
+{
+  bool finished{false};
+  bool abandoned{false};
+};
+
+struct ProbeRegistry
+{
+  std::mutex mutex;
+  std::condition_variable idle;
+  std::unordered_map<std::string, int> stuck;
+  int live{0};
+  bool stopping{false};
+  std::atomic<bool> blockedAtStop{false};
+};
+
+ProbeRegistry& Registry()
+{
+  static auto* registry{new ProbeRegistry};
+  return *registry;
+}
+
+enum class Reservation
+{
+  GRANTED,
+  EXHAUSTED,
+  STUCK,
+};
+
+Reservation ReserveWorker(const std::string& path)
+{
+  auto& registry{Registry()};
+  std::unique_lock lock(registry.mutex);
+  if (registry.stopping || registry.live >= MAX_PROBE_WORKERS)
+    return Reservation::EXHAUSTED;
+  if (registry.stuck.contains(path))
+    return Reservation::STUCK;
+  ++registry.live;
+  return Reservation::GRANTED;
+}
+
+bool AbandonWorker(const std::string& path, ProbeState& state)
+{
+  auto& registry{Registry()};
+  std::unique_lock lock(registry.mutex);
+  if (state.finished)
+    return false;
+  state.abandoned = true;
+  ++registry.stuck[path];
+  return true;
+}
+
+void ReleaseWorker(const std::string& path, ProbeState& state)
+{
+  auto& registry{Registry()};
+  {
+    std::unique_lock lock(registry.mutex);
+    state.finished = true;
+    if (state.abandoned)
+    {
+      const auto it{registry.stuck.find(path)};
+      if (--it->second == 0)
+        registry.stuck.erase(it);
+    }
+    --registry.live;
+  }
+  registry.idle.notify_all();
+}
+
+//! How long a caller waits for a probe before it gives up on it
+enum class Wait
+{
+  BOUNDED, //!< PROBE_TIMEOUT, shortened on the application thread so that it doesn't hang the GUI
+  UNBOUNDED_ON_PROCESS_THREAD, //!< for a result that the application thread cannot do without
+};
+
+/*!
+ * \return how long to wait, none to wait for as long as the probe takes. A probe given up on
+ * stays blocked behind its path, so a caller that fails for lack of the result, such as the
+ * application thread opening a stack whose parts are slow to open, waits as master does. It is
+ * still told to give up when the application stops, see IsCancelled().
+ */
+std::optional<std::chrono::seconds> GetProbeTimeout(Wait wait)
+{
+  const auto messenger{CServiceBroker::GetAppMessenger()};
+  if (!messenger || !messenger->IsProcessThread())
+    return PROBE_TIMEOUT;
+  if (wait == Wait::UNBOUNDED_ON_PROCESS_THREAD)
+    return std::nullopt;
+  return PROCESS_THREAD_TIMEOUT;
+}
+
+bool IsStopping()
+{
+  auto& registry{Registry()};
+  std::unique_lock lock(registry.mutex);
+  return registry.stopping;
+}
+
+/*!
+ * \brief Whether the calling thread is to give up on the probe it waits for: its own thread is
+ * being stopped, the owner of the work it is in asks for it (CCancellationScope: the background
+ * loader being stopped, or asked to give an item back), or the application is stopping
+ */
+bool IsCancelled()
+{
+  const CThread* thread{CThread::GetCurrentThread()};
+  return (thread && thread->IsStopRequested()) || CCancellationScope::IsCancelled() || IsStopping();
+}
+
+template<typename Fn>
+auto RunWithTimeout(std::string_view what, const std::string& path, Wait wait, Fn&& fn)
+    -> std::optional<std::invoke_result_t<std::decay_t<Fn>>>
+{
+  using Result = std::invoke_result_t<std::decay_t<Fn>>;
+  using Promise = std::promise<std::optional<Result>>;
+
+  // a caller that is asked to give up, such as a background load of an item that is to be played,
+  // doesn't start a probe it would abandon at once, nor another one once it is asked to
+  if (IsCancelled())
+  {
+    CLog::LogF(LOGDEBUG, "{}: caller is stopping, skipping {}", what, CURL::GetRedacted(path));
+    return std::nullopt;
+  }
+
+  switch (ReserveWorker(path))
+  {
+    case Reservation::GRANTED:
+      break;
+    case Reservation::STUCK:
+      CLog::LogF(LOGDEBUG, "{}: an earlier probe of {} is still blocked, skipping", what,
+                 CURL::GetRedacted(path));
+      return std::nullopt;
+    case Reservation::EXHAUSTED:
+      CLog::LogF(LOGWARNING, "{}: probe workers exhausted or shutting down, skipping {}", what,
+                 CURL::GetRedacted(path));
+      return std::nullopt;
+  }
+
+  auto state{std::make_shared<ProbeState>()};
+  Promise promise;
+  std::future<std::optional<Result>> future = promise.get_future();
+
+  try
+  {
+    std::thread(
+        [promise = std::move(promise), fn = std::forward<Fn>(fn), path, state]() mutable
+        {
+          {
+            auto work{std::move(fn)};
+            try
+            {
+              if (IsStopping())
+                promise.set_value(std::nullopt);
+              else
+                promise.set_value(work());
+            }
+            catch (...)
+            {
+              promise.set_exception(std::current_exception());
+            }
+          }
+          ReleaseWorker(path, *state);
+        })
+        .detach();
+  }
+  catch (const std::system_error& e)
+  {
+    ReleaseWorker(path, *state);
+    CLog::LogF(LOGERROR, "{}: unable to start worker for {}: {}", what, CURL::GetRedacted(path),
+               e.what());
+    return std::nullopt;
+  }
+  catch (...)
+  {
+    ReleaseWorker(path, *state);
+    throw;
+  }
+
+  const auto timeout{GetProbeTimeout(wait)};
+  const auto deadline{timeout ? std::chrono::steady_clock::now() + *timeout
+                              : std::chrono::steady_clock::time_point::max()};
+  while (future.wait_until(std::min(deadline, std::chrono::steady_clock::now() + CANCEL_POLL)) !=
+         std::future_status::ready)
+  {
+    const bool cancelled{IsCancelled()};
+    const bool expired{std::chrono::steady_clock::now() >= deadline};
+    if (!cancelled && !expired)
+      continue;
+
+    if (!AbandonWorker(path, *state))
+      break;
+
+    if (cancelled)
+    {
+      CLog::LogF(LOGDEBUG, "{}: caller is stopping, giving up on {}", what,
+                 CURL::GetRedacted(path));
+    }
+    else
+    {
+      CLog::LogF(LOGWARNING, "{}: no result after {}s, giving up on {}", what, timeout->count(),
+                 CURL::GetRedacted(path));
+    }
+    return std::nullopt;
+  }
+  return future.get();
+}
+} // namespace
+
+bool CDVDFileInfo::StopProbes()
+{
+  auto& registry{Registry()};
+  std::unique_lock lock(registry.mutex);
+  registry.stopping = true;
+  CDVDDemuxFFmpeg::AbortFileInfoProbes();
+  const bool drained{
+      registry.idle.wait_for(lock, SHUTDOWN_WAIT, [&registry] { return registry.live == 0; })};
+  if (!drained)
+  {
+    registry.blockedAtStop = true;
+    CLog::LogF(LOGWARNING, "{} probe workers still blocked in I/O, services must not be torn down",
+               registry.live);
+  }
+  return drained;
+}
+
+bool CDVDFileInfo::ProbesStillBlocked()
+{
+  return Registry().blockedAtStop.load();
+}
+
+bool CDVDFileInfo::ProbeFileDuration(const std::string& path, int& duration, unsigned int fileFlags)
 {
   std::unique_ptr<CDVDDemux> demux;
 
@@ -83,6 +336,66 @@ bool CDVDFileInfo::GetFileDuration(const std::string& path,
     return true;
   else
     return false;
+}
+
+bool CDVDFileInfo::GetFileDuration(const std::string& path,
+                                   int& duration,
+                                   unsigned int fileFlags /* = 0 */)
+{
+  const auto result = RunWithTimeout("GetFileDuration", path, Wait::UNBOUNDED_ON_PROCESS_THREAD,
+                                     [path, fileFlags]
+                                     {
+                                       int length{0};
+                                       const bool ok{ProbeFileDuration(path, length, fileFlags)};
+                                       return std::pair{ok, length};
+                                     });
+  if (!result || !result->first)
+    return false;
+
+  duration = result->second;
+  return true;
+}
+
+std::unique_ptr<CTexture> CDVDFileInfo::ExtractThumbToTexture(const CFileItem& fileItem,
+                                                              int chapterNumber)
+{
+  if (!CanExtract(fileItem))
+    return {};
+
+  auto result = RunWithTimeout("ExtractThumbToTexture", fileItem.GetPath(), Wait::BOUNDED,
+                               [item = CFileItem(fileItem), chapterNumber]
+                               { return ProbeThumbToTexture(item, chapterNumber); });
+  return result ? std::move(*result) : nullptr;
+}
+
+bool CDVDFileInfo::GetFileStreamDetails(CFileItem* pItem,
+                                        int listingFlags /* = 0 */,
+                                        CStreamDetails* probed /* = nullptr */,
+                                        unsigned int fileFlags /* = 0 */)
+{
+  if (!pItem || !CanExtract(*pItem))
+    return false;
+
+  // The worker may outlive this call if it is abandoned on timeout, so it only touches its own
+  // copies, which are handed back to the caller once it has finished
+  auto work = std::make_shared<CFileItem>(*pItem);
+  auto workProbed = std::make_shared<CStreamDetails>();
+  const bool wantProbed{probed != nullptr};
+  const auto ok = RunWithTimeout("GetFileStreamDetails", pItem->GetPath(), Wait::BOUNDED,
+                                 [work, workProbed, wantProbed, listingFlags, fileFlags]
+                                 {
+                                   return ProbeFileStreamDetails(
+                                       work.get(), listingFlags,
+                                       wantProbed ? workProbed.get() : nullptr, fileFlags);
+                                 });
+  if (!ok)
+    return false;
+
+  if (work->HasVideoInfoTag())
+    pItem->GetVideoInfoTag()->m_streamDetails = work->GetVideoInfoTag()->m_streamDetails;
+  if (probed)
+    *probed = *workProbed;
+  return *ok;
 }
 
 int DegreeToOrientation(int degrees)
@@ -375,8 +688,8 @@ std::unique_ptr<CTexture> PictureToTexture(const VideoPicture& picture, const CD
 
 } // namespace
 
-std::unique_ptr<CTexture> CDVDFileInfo::ExtractThumbToTexture(const CFileItem& fileItem,
-                                                              int chapterNumber)
+std::unique_ptr<CTexture> CDVDFileInfo::ProbeThumbToTexture(const CFileItem& fileItem,
+                                                            int chapterNumber)
 {
   if (!CanExtract(fileItem))
     return {};
@@ -456,10 +769,10 @@ bool CDVDFileInfo::IsExtractableLocation(const std::string& path)
  * \brief Open the item pointed to by pItem and extract streamdetails
  * \return true if the stream details have changed
  */
-bool CDVDFileInfo::GetFileStreamDetails(CFileItem* pItem,
-                                        int listingFlags /* = 0 */,
-                                        CStreamDetails* probed /* = nullptr */,
-                                        unsigned int fileFlags /* = 0 */)
+bool CDVDFileInfo::ProbeFileStreamDetails(CFileItem* pItem,
+                                          int listingFlags,
+                                          CStreamDetails* probed,
+                                          unsigned int fileFlags)
 {
   if (!pItem)
     return false;
@@ -716,7 +1029,7 @@ bool CDVDFileInfo::DemuxerToStreamDetails(const std::shared_ptr<CDVDInputStream>
           for (int i = 1; i < files.Size(); i++)
           {
             int duration = 0;
-            if (CDVDFileInfo::GetFileDuration(files[i]->GetDynPath(), duration, fileFlags))
+            if (ProbeFileDuration(files[i]->GetDynPath(), duration, fileFlags))
               *otherPartsDuration += duration;
           }
         }
