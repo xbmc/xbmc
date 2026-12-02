@@ -9,10 +9,17 @@ ARCHIVE=$(SOURCE).tar.xz
 SHA512=61f19ea777b523f0e76869b8e7dbbff5e51132d3c856c6edb9915a695f7903256228e71be2567642866923a800f1283bdd5aff97266ac26c2e42dfce0bffa50b
 include ../../download-files.include
 
+MESON_BUILD_TYPE=release
+
+ifeq ($(DEBUG_BUILD), yes)
+  MESON_BUILD_TYPE=debug
+endif
+
 # configuration settings
 CONFIGURE= $(NATIVEPREFIX)/bin/python3 $(NATIVEPREFIX)/bin/meson \
   --prefix=$(PREFIX) \
   --libdir=lib \
+  --buildtype=$(MESON_BUILD_TYPE) \
   -Ddebug-gui=false \
   -Ddocumentation=false \
   -Dlibwacom=false \
