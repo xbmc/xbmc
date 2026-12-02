@@ -943,7 +943,9 @@ bool ParseAC3Bitstream(const std::span<std::byte>& buffer, TSAudioStreamInfo* st
 
   if (bsid == 16)
     return ParseEAC3Bitstream(buffer.subspan(offset), streamInfo);
-  if (bsid == 6 || bsid == 8)
+  // AC-3 is version 8, and a version below 8 is a subset of it (A/52 5.4.2.1). Version 6 is the
+  // alternate syntax of Annex D, which changes only fields after those read here.
+  if (bsid <= 8)
     return ParseAC3Bitstream(buffer, offset, streamInfo);
   return false;
 }

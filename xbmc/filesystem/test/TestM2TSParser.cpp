@@ -561,6 +561,47 @@ TEST(TestM2TSParser, DTSCoreWithTruncatedExtension)
 
 namespace
 {
+// The details the parser reads from an AC-3 stream of two frames of this bitstream version
+TSAudioStreamInfo AC3Of(unsigned int bsid)
+{
+  // The start of a frame of a Blu-ray's 2.0 AC-3 track, of version 4: 48 kHz, acmod 2 (2/0), no LFE
+  std::vector<uint8_t> frame{0x0B, 0x77, 0x81, 0x67, 0x1E, 0x20,
+                             0x43, 0xFE, 0x21, 0x06, 0xA0, 0xB8};
+  frame[5] = static_cast<uint8_t>(bsid << 3); // bsid, bsmod 0
+
+  CClipBuilder clip({{ENCODING_TYPE::AUDIO_AC3, AUDIO_PID}});
+  clip.AddPES(AUDIO_PID, frame);
+  clip.AddPES(AUDIO_PID, frame);
+
+  StreamMap streams;
+  EXPECT_TRUE(CTempDisc().GetStreams(clip.Finish(), streams));
+  const auto* audio{GetAudio(streams, AUDIO_PID)};
+  EXPECT_NE(audio, nullptr);
+  return audio ? *audio : TSAudioStreamInfo{};
+}
+} // namespace
+
+TEST(TestM2TSParser, AC3OfAnEarlierBitstreamVersion)
+{
+  // AC-3 is version 8, and a decoder of it decodes the versions below (A/52 5.4.2.1), as FFmpeg's
+  // does. Version 6 is the alternate syntax of Annex D.
+  for (const unsigned int bsid : {0u, 4u, 6u, 8u})
+  {
+    SCOPED_TRACE(bsid);
+    const auto audio{AC3Of(bsid)};
+    EXPECT_EQ(audio.channels, 2u);
+    EXPECT_EQ(audio.sampleRate, 48000u);
+    EXPECT_TRUE(audio.completed);
+  }
+
+  // A later version is one a decoder of version 8 need not decode
+  const auto audio{AC3Of(9)};
+  EXPECT_EQ(audio.channels, 0u);
+  EXPECT_FALSE(audio.completed);
+}
+
+namespace
+{
 // clang-format off
 // FATE's hevc/hdr10_plus_h265_sample.hevc (https://fate-suite.ffmpeg.org): the HDR10+ metadata of
 // its prefix SEI, from the country code on
