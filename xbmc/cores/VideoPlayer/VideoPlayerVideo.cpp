@@ -403,16 +403,18 @@ void CVideoPlayerVideo::Process()
       //Okey, start rendering at stream fps now instead, we are likely in a stillframe
       if (!m_stalled)
       {
-        // squeeze pictures out
-        while (!m_bStop && m_pVideoCodec)
+        // squeeze pictures out, but not on an underrun: draining ends the stream for the
+        // decoder, and the packets that follow cannot be decoded without a keyframe
+        while (!m_bStop && m_pVideoCodec && !m_sourceStarved)
         {
           m_pVideoCodec->SetCodecControl(DVD_CODEC_CTRL_DRAIN);
           if (!ProcessDecoderOutput(frametime, pts))
             break;
         }
 
-        CLog::Log(LOGDEBUG, "CVideoPlayerVideo - Stillframe detected, switching to forced {:f} fps",
-                  m_fFrameRate);
+        CLog::Log(LOGDEBUG,
+                  "CVideoPlayerVideo - Stillframe detected, switching to forced {:f} fps{}",
+                  m_fFrameRate, m_sourceStarved ? " (source starved, not draining)" : "");
         m_stalled = true;
         pts += frametime * 4;
       }
