@@ -1010,22 +1010,11 @@ void process_service_block (cc708_service_decoder *decoder, unsigned char *data,
     i+=used;
   }
 
-  // update rollup windows
-  int update = 0;
-  for (e708Window& window : decoder->windows)
-  {
-    if (window.is_defined && window.visible &&
-      (window.anchor_point == anchorpoint_bottom_left ||
-      window.anchor_point == anchorpoint_bottom_center))
-    {
-      update++;
-      break;
-    }
-  }
-  if (update)
-  {
-    updateScreen(decoder);
-  }
+  // Show what the block changed in any window: text written into a visible window shows as it is
+  // written, and a window cleared, or shown or hidden by a DefineWindow, needs no other command.
+  // A screen that didn't change is reported again, which keeps its caption up: the overlay shows
+  // a caption for 20 s after each report of it.
+  updateScreen(decoder);
 }
 
 bool check_current_packet_complete (cc708_service_decoder *decoders)
