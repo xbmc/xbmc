@@ -581,7 +581,6 @@ bool JSONSchemaTypeDefinition::Parse(const CVariant &value, bool isParameter /* 
            requiredIndex++)
       {
         std::string propertyName = value["required"][requiredIndex].asString();
-        StringUtils::ToLower(propertyName);
         CJsonSchemaPropertiesMap::JSONSchemaPropertiesIterator propertyIterator =
             properties.find(propertyName);
         if (propertyIterator == properties.end())
@@ -1422,9 +1421,7 @@ JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::CJsonSchemaPropertiesMap() :
 void JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::add(
     const JSONSchemaTypeDefinitionPtr& property)
 {
-  std::string name = property->name;
-  StringUtils::ToLower(name);
-  m_propertiesmap[name] = property;
+  m_propertiesmap[property->name] = property;
 }
 
 JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::JSONSchemaPropertiesIterator JSONSchemaTypeDefinition::CJsonSchemaPropertiesMap::begin() const

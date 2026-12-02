@@ -280,6 +280,24 @@ TEST_F(TestJSONServiceDescription, RequiredArrayMatchesMixedCaseProperties)
   }
 }
 
+TEST_F(TestJSONServiceDescription, MixedCasePropertyIsNotAnAdditionalProperty)
+{
+  ASSERT_TRUE(CJSONServiceDescription::AddType(R"({"Case.Thing": {
+    "type": "object",
+    "properties": { "camelCase": { "type": "integer" } },
+    "additionalProperties": { "type": "string" }
+  }})"));
+  CJSONServiceDescription::ResolveReferences();
+  ASSERT_TRUE(AddTestMethod(
+      "Test.MixedCase",
+      R"([ { "name": "o", "required": true, "schema": { "$ref": "#/$defs/Case.Thing" } } ])"));
+
+  CVariant output;
+  EXPECT_EQ(OK, Call("Test.MixedCase", R"({"o": {"camelCase": 1, "other": "x"}})", output));
+  EXPECT_EQ(InvalidParams, Call("Test.MixedCase", R"({"o": {"other": 1}})", output));
+  EXPECT_TRUE(Introspect()["types"]["Case.Thing"]["properties"].isMember("camelCase"));
+}
+
 TEST_F(TestJSONServiceDescription, RequiredArrayNamingUnknownPropertyFailsParse)
 {
   EXPECT_FALSE(AddTestMethod("Test.Bad", R"([ { "name": "o", "schema": {
@@ -390,8 +408,8 @@ TEST_F(TestJSONServiceDescription, IntrospectReportsADeprecatedProperty)
     ExpectVariantEq(CVariant(true), properties["old"]["deprecated"]);
     EXPECT_EQ(descriptions, properties["old"].isMember("description"));
     EXPECT_FALSE(properties["new"].isMember("deprecated"));
-    ExpectVariantEq(CVariant(true), properties["oldreference"]["deprecated"]);
-    EXPECT_FALSE(properties["newreference"].isMember("deprecated"));
+    ExpectVariantEq(CVariant(true), properties["oldReference"]["deprecated"]);
+    EXPECT_FALSE(properties["newReference"].isMember("deprecated"));
     EXPECT_FALSE(types["Dep.Target"].isMember("deprecated"));
   }
 }
