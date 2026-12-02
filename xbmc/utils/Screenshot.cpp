@@ -12,6 +12,7 @@
 #include "FileItemList.h"
 #include "ServiceBroker.h"
 #include "URL.h"
+#include "Util.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "guilib/TextureFormats.h"
@@ -33,10 +34,64 @@
 #include "utils/log.h"
 
 #include <chrono>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
+
+#if defined(TARGET_SWITCH)
+#include <GLES2/gl2.h>
+
+#include "windowing/WinSystem.h"
+#endif
+
+namespace
+{
+#if defined(TARGET_SWITCH)
+/*! \brief Framebuffer readback for Horizon.
+ *
+ * Kodi 22 screenshots go through CCaptureService, but only the DRM-PRIME
+ * renderer implements a capture provider; LinuxRendererGLES does not, so
+ * Submit() never completes and TakeScreenshot silently writes nothing. Read the
+ * default framebuffer directly instead and hand it to the normal picture writer.
+ *
+ * Called on the application thread, where the GL context is current.
+ */
+void TakeScreenshotSwitch(const std::string& filename)
+{
+  const int width = CServiceBroker::GetWinSystem()->GetWidth();
+  const int height = CServiceBroker::GetWinSystem()->GetHeight();
+  if (width <= 0 || height <= 0)
+  {
+    CLog::Log(LOGERROR, "Screenshot {} failed: window is {}x{}", CURL::GetRedacted(filename),
+              width, height);
+    return;
+  }
+
+  std::vector<uint8_t> pixels(static_cast<size_t>(width) * height * 4);
+  GLint previous = 0;
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+  glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previous));
+
+  // GL's origin is bottom-left, image writers expect top-left.
+  std::vector<uint8_t> flipped(pixels.size());
+  const size_t rowBytes = static_cast<size_t>(width) * 4;
+  for (int y = 0; y < height; ++y)
+    std::memcpy(&flipped[static_cast<size_t>(y) * rowBytes],
+                &pixels[static_cast<size_t>(height - 1 - y) * rowBytes], rowBytes);
+
+  if (!CPicture::CreateThumbnailFromSurface(flipped.data(), width, height, static_cast<int>(rowBytes),
+                                            filename, XB_FMT_RGBA8 | XB_FMT_OPAQUE))
+    CLog::Log(LOGERROR, "Screenshot {} failed to encode", CURL::GetRedacted(filename));
+  else
+    CLog::Log(LOGINFO, "Screenshot written: {}", CURL::GetRedacted(filename));
+}
+#endif
+} // namespace
 
 std::vector<std::function<std::unique_ptr<IScreenshotSurface>()>> CScreenShot::m_screenShotSurfaces;
 
@@ -111,6 +166,12 @@ bool WriteCapture(const KODI::RENDERING::CAPTURE::CaptureResult& result,
 void CScreenShot::TakeScreenshot(const std::string& filename,
                                  KODI::RENDERING::CAPTURE::CaptureContent content)
 {
+#if defined(TARGET_SWITCH)
+  (void)content; // only the composited image is available on this platform
+  TakeScreenshotSwitch(filename);
+  return;
+#endif
+
   using namespace KODI::RENDERING::CAPTURE;
 
   const auto captureService = CServiceBroker::GetCaptureService();
@@ -220,6 +281,30 @@ void CScreenShot::TakeScreenshot()
 
 void CScreenShot::TakeScreenshot(KODI::RENDERING::CAPTURE::CaptureContent content)
 {
+#if defined(TARGET_SWITCH)
+  // The other overload was already bypassed for Horizon, but the screenshot
+  // action comes through here, which still used CCaptureService. LinuxRendererGLES
+  // registers no capture provider, so Submit() never completed and the action
+  // silently wrote nothing. Resolve the folder and read the framebuffer directly,
+  // exactly like the filename overload does.
+  (void)content;
+  const std::string dir = ResolveScreenshotDir();
+  if (dir.empty())
+  {
+    CLog::Log(LOGWARNING, "No screenshot path configured");
+    return;
+  }
+  const std::string file =
+      CUtil::GetNextFilename(URIUtils::AddFileToFolder(dir, "screenshot{:05}.png"), 65535);
+  if (file.empty())
+  {
+    CLog::Log(LOGWARNING, "Too many screen shots or invalid folder");
+    return;
+  }
+  TakeScreenshotSwitch(file);
+  return;
+#endif
+
   using namespace KODI::RENDERING::CAPTURE;
 
   const auto captureService = CServiceBroker::GetCaptureService();
