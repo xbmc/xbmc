@@ -163,11 +163,6 @@ make -j$(getconf _NPROCESSORS_ONLN)
   target platform
 
 ```
---enable-gplv3=<yes:no>
-```
-  enable gplv3 components. (default is yes)
-
-```
 --with-target-cflags=<cflags>
 ```
   C compiler flags (target)
