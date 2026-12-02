@@ -10,9 +10,11 @@
 #include "FileItemList.h"
 #include "playlists/PlayList.h"
 #include "playlists/PlayListShuffle.h"
+#include "utils/ItemProperties.h"
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -531,6 +533,32 @@ TEST(TestPlayListTypes, APlaylistIsNamedAsVideoOrAsAudioOrMusic)
   EXPECT_EQ(PLAYLIST::Audio, PLAYLIST::TypeFromName("MUSIC"));
   EXPECT_EQ(std::nullopt, PLAYLIST::TypeFromName("picture"));
   EXPECT_EQ(std::nullopt, PLAYLIST::TypeFromName(""));
+}
+
+TEST_F(TestPlayList, OneEntryIsTakenWithItsPlaceInPlayOrder)
+{
+  m_playList.SetShuffle(std::make_unique<CReverseShuffle>());
+  const std::optional<PlayListEntry> entry = m_playList.GetEntry(1);
+
+  ASSERT_TRUE(entry);
+  EXPECT_EQ(m_ids[1], entry->id);
+  EXPECT_EQ(2, entry->playOrderPosition);
+  EXPECT_FALSE(m_playList.GetEntry(4));
+  EXPECT_FALSE(m_playList.GetEntry(-1));
+}
+
+TEST_F(TestPlayList, AnAddedItemLeavesItsPlaceInAListingBehind)
+{
+  const auto item = Item("e");
+  item->SetProperty(ITEM::PROPERTY::PLAYLIST_ENTRY, m_ids[0]);
+  item->SetProperty(ITEM::PROPERTY::PLAYLIST_POSITION, 0);
+  item->SetProperty(ITEM::PROPERTY::PLAYLIST_DISPLAY_ORDER, 0);
+
+  const auto added = m_playList.GetItem(m_playList.Add(item));
+
+  EXPECT_FALSE(added->HasProperty(ITEM::PROPERTY::PLAYLIST_ENTRY));
+  EXPECT_FALSE(added->HasProperty(ITEM::PROPERTY::PLAYLIST_POSITION));
+  EXPECT_FALSE(added->HasProperty(ITEM::PROPERTY::PLAYLIST_DISPLAY_ORDER));
 }
 
 TEST_F(TestPlayList, AnAddedItemIsTheListsOwnCopy)

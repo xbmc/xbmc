@@ -137,8 +137,7 @@ namespace XBMCAddon
 
     XBMCAddon::xbmcgui::ListItem* PlayList::operator [](long i)
     {
-      const std::vector<PLAYLIST::PlayListEntry> entries = pPlayList->GetEntries();
-      int iPlayListSize = static_cast<int>(entries.size());
+      int iPlayListSize = size();
 
       long pos = i;
       if (pos < 0) pos += iPlayListSize;
@@ -146,10 +145,15 @@ namespace XBMCAddon
       if (pos < 0 || pos >= iPlayListSize)
         throw PlayListException("array out of bound");
 
+      const std::optional<PLAYLIST::PlayListEntry> entry =
+          pPlayList->GetEntry(static_cast<int>(pos));
+      if (!entry)
+        throw PlayListException("array out of bound");
+
       // a copy: the playlist owns its items, and nothing outside it changes one in place
-      auto item = std::make_shared<CFileItem>(*entries[pos].item);
+      auto item = std::make_shared<CFileItem>(*entry->item);
       item->SetProperty(ITEM::PROPERTY::PLAYLIST_POSITION, static_cast<int>(pos));
-      item->SetProperty(ITEM::PROPERTY::PLAYLIST_DISPLAY_ORDER, entries[pos].playOrderPosition);
+      item->SetProperty(ITEM::PROPERTY::PLAYLIST_DISPLAY_ORDER, entry->playOrderPosition);
 
       return new XBMCAddon::xbmcgui::ListItem(std::move(item));
     }

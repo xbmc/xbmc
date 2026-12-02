@@ -82,6 +82,11 @@ PlayListEntry CPlayList::MakeEntryLocked(const std::shared_ptr<CFileItem>& item)
   // set 'IsPlayable' property - needed for properly handling plugin:// URLs
   owned->SetProperty(ITEM::PROPERTY::IS_PLAYABLE, true);
 
+  // a row's place in a listing is not this entry's
+  owned->ClearProperty(ITEM::PROPERTY::PLAYLIST_ENTRY);
+  owned->ClearProperty(ITEM::PROPERTY::PLAYLIST_POSITION);
+  owned->ClearProperty(ITEM::PROPERTY::PLAYLIST_DISPLAY_ORDER);
+
   PlayListEntry entry;
   entry.item = std::move(owned);
   entry.streams = StreamsOf(*entry.item);
@@ -352,6 +357,17 @@ std::vector<PlayListEntry> CPlayList::GetEntries() const
   for (PlayListEntry& entry : entries)
     entry.playOrderPosition = m_shuffle->GetOrderPosition(entry.id);
   return entries;
+}
+
+std::optional<PlayListEntry> CPlayList::GetEntry(int position) const
+{
+  std::unique_lock lock(m_critSection);
+  if (position < 0 || position >= static_cast<int>(m_entries.size()))
+    return std::nullopt;
+
+  PlayListEntry entry = m_entries[position];
+  entry.playOrderPosition = m_shuffle->GetOrderPosition(entry.id);
+  return entry;
 }
 
 void CPlayList::GetItems(CFileItemList& items) const
