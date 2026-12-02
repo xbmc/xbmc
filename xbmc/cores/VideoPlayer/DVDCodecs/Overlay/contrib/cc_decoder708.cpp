@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <algorithm>
 
 /********************************************************
 256 BYTES IS ENOUGH FOR ALL THE SUPPORTED CHARACTERS IN
@@ -304,10 +305,10 @@ void updateScreen (cc708_service_decoder *decoder)
     default: // Shouldn't happen, but skip the window just in case
       continue;
     }
-    if (top<0)
-      top=0;
-    if (left<0)
-      left=0;
+    // Keep the whole window on the screen grid: past the bottom nothing of it would show, and past
+    // the right edge it would be copied with a negative width
+    top = std::clamp(top, 0, I708_SCREENGRID_ROWS - wnd[i]->row_count);
+    left = std::clamp(left, 0, I708_SCREENGRID_COLUMNS - wnd[i]->col_count);
     int copyrows=top + wnd[i]->row_count >= I708_SCREENGRID_ROWS ?
         I708_SCREENGRID_ROWS - top : wnd[i]->row_count;
     int copycols=left + wnd[i]->col_count >= I708_SCREENGRID_COLUMNS ?
