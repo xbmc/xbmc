@@ -112,6 +112,23 @@ CCPictureType Parse(std::vector<uint8_t>& data)
   return parser.ParsePacket(&packet, tempBuffer, reorderBuffer);
 }
 
+// Expects a parser to leave the captions of a packet in the reorder buffer and none in the temp
+// buffer
+template<typename Parser>
+void ExpectCaptionsMoved(Bytes data)
+{
+  DemuxPacket packet;
+  packet.pData = data.data();
+  packet.iSize = static_cast<int>(data.size());
+
+  std::vector<CCaptionBlock> tempBuffer;
+  std::vector<CCaptionBlock> reorderBuffer;
+  Parser parser;
+  parser.ParsePacket(&packet, tempBuffer, reorderBuffer);
+  EXPECT_TRUE(tempBuffer.empty());
+  ExpectCaptionsOnce(reorderBuffer);
+}
+
 CCPictureType ParseAnnexB(uint8_t nalHeader, const SlicePayload& payload)
 {
   std::vector<uint8_t> data{0x00, 0x00, 0x01, nalHeader};
@@ -191,6 +208,36 @@ TEST(TestCCBitstreamParser, CaptionsAfterAnEmulationPreventionByteAreRead)
   const std::vector<Bytes> units{Sei({picTiming, CAPTIONS_MESSAGE}), I_SLICE};
   ExpectCaptionsOnce(ReadCaptions<CH264AnnexBBitstreamParser>(AnnexB(units)));
   ExpectCaptionsOnce(ReadCaptions<CH264AVCCBitstreamParser>(Sized(units)));
+}
+
+TEST(TestCCBitstreamParser, MovingCaptionBlocksEmptiesTheSource)
+{
+  std::vector<CCaptionBlock> from;
+  from.emplace_back(3).m_pts = 1.0;
+  from.emplace_back(3).m_pts = 2.0;
+  std::vector<CCaptionBlock> to;
+  to.emplace_back(3).m_pts = 0.5;
+
+  MoveCaptionBlocks(from, to);
+
+  EXPECT_TRUE(from.empty());
+  ASSERT_EQ(to.size(), 3u);
+  EXPECT_EQ(to[1].m_pts, 2.0);
+  EXPECT_EQ(to[2].m_pts, 1.0);
+}
+
+TEST(TestCCBitstreamParser, CaptionsMovedToTheReorderBufferLeaveTheTempBuffer)
+{
+  // A B slice, or a slice header that can't be read, sends the packet's captions to the reorder
+  // buffer at once. Anything left in the temp buffer is moved again with every later packet.
+  const Bytes bSlice{0x01, 0x9E, 0x80, 0x80, 0x80}; // slice_type 6
+  const Bytes malformedSlice{0x41, 0x00, 0x00, 0x00, 0x00}; // no Exp-Golomb stop bit
+  for (const Bytes& slice : {bSlice, malformedSlice})
+  {
+    const std::vector<Bytes> units{Sei({CAPTIONS_MESSAGE}), slice};
+    ExpectCaptionsMoved<CH264AnnexBBitstreamParser>(AnnexB(units));
+    ExpectCaptionsMoved<CH264AVCCBitstreamParser>(Sized(units));
+  }
 }
 
 TEST(TestCCBitstreamParser, AvccNalUnitLengthsAreOfTheSizeTheRecordGives)
