@@ -6,6 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "cores/VideoPlayer/DVDDemuxers/DVDDemuxCC.h"
 #include "cores/VideoPlayer/DVDDemuxers/DVDDemuxCC/CCBitstreamParserFactory.h"
 #include "cores/VideoPlayer/DVDDemuxers/DVDDemuxCC/CaptionBlock.h"
 #include "cores/VideoPlayer/DVDDemuxers/DVDDemuxCC/H264CCBitstreamParser.h"
@@ -221,6 +222,75 @@ TEST(TestCCBitstreamParser, AvccNalUnitLengthsAreOfTheSizeTheRecordGives)
     ASSERT_NE(parser, nullptr);
     ExpectCaptionsOnce(ReadCaptions(*parser, Sized(units, lengthSize)));
   }
+}
+
+TEST(TestCCBitstreamParser, MovingCaptionBlocksEmptiesTheSource)
+{
+  std::vector<CCaptionBlock> from;
+  from.emplace_back(3).m_pts = 1.0;
+  from.emplace_back(3).m_pts = 2.0;
+  std::vector<CCaptionBlock> to;
+  to.emplace_back(3).m_pts = 0.5;
+
+  MoveCaptionBlocks(from, to);
+
+  EXPECT_TRUE(from.empty());
+  ASSERT_EQ(to.size(), 3u);
+  EXPECT_EQ(to[1].m_pts, 2.0);
+  EXPECT_EQ(to[2].m_pts, 1.0);
+}
+
+TEST(TestCCBitstreamParser, CaptionsMovedToTheReorderBufferLeaveTheTempBuffer)
+{
+  // A B slice, or a slice header that can't be read, sends the packet's captions to the reorder
+  // buffer at once. Anything left in the temp buffer is moved again with every later packet.
+  const Bytes bSlice{0x01, 0x9E, 0x80, 0x80, 0x80}; // slice_type 6
+  const Bytes malformedSlice{0x41, 0x00, 0x00, 0x00, 0x00}; // no Exp-Golomb stop bit
+  for (const Bytes& slice : {bSlice, malformedSlice})
+  {
+    const std::vector<Bytes> units{Sei({CAPTIONS_MESSAGE}), slice};
+    for (const unsigned int lengthSize : {START_CODES, FOUR_BYTE_SIZES})
+    {
+      Bytes data{lengthSize == START_CODES ? AnnexB(units) : Sized(units)};
+      DemuxPacket packet;
+      packet.pData = data.data();
+      packet.iSize = static_cast<int>(data.size());
+      std::vector<CCaptionBlock> tempBuffer;
+      std::vector<CCaptionBlock> reorderBuffer;
+      CH264CCBitstreamParser parser(lengthSize);
+
+      parser.ParsePacket(&packet, tempBuffer, reorderBuffer);
+
+      EXPECT_TRUE(tempBuffer.empty()) << lengthSize;
+      ExpectCaptionsOnce(reorderBuffer);
+    }
+  }
+}
+
+TEST(TestCCBitstreamParser, ReadEmptiesTheTempBuffer)
+{
+  class CDemuxCC : public CDVDDemuxCC
+  {
+  public:
+    CDemuxCC() : CDVDDemuxCC(AV_CODEC_ID_H264, nullptr, 0) {}
+    size_t TempBlocks() const { return m_ccTempBuffer.size(); }
+  };
+  CDemuxCC demux;
+
+  // The captions before the I slice wait in the temp buffer until the next packet's Read(). That
+  // packet has no slice, so only Read() moves them.
+  const Bytes captions{AnnexB({Sei({CAPTIONS_MESSAGE}), I_SLICE})};
+  const Bytes noSlice{AnnexB({Sei({PIC_TIMING_MESSAGE})})};
+  for (Bytes data : {captions, noSlice})
+  {
+    DemuxPacket packet;
+    packet.pData = data.data();
+    packet.iSize = static_cast<int>(data.size());
+    packet.pts = 0.0;
+    EXPECT_EQ(demux.Read(&packet), nullptr);
+  }
+
+  EXPECT_EQ(demux.TempBlocks(), 0u);
 }
 
 TEST(TestCCBitstreamParser, CaptionsAreOfAtsc)
