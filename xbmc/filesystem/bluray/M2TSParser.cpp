@@ -157,10 +157,13 @@ enum class VideoCodec : uint8_t
 
 constexpr unsigned int H264_PROFILE_HIGH = 100;
 constexpr unsigned int H264_PROFILE_MAIN = 77;
+constexpr unsigned int H264_PROFILE_MULTIVIEW_HIGH = 118;
+constexpr unsigned int H264_PROFILE_STEREO_HIGH = 128;
 
 constexpr unsigned int H264_NAL_SEI = 6;
 constexpr unsigned int H264_NAL_SPS = 7;
 constexpr unsigned int H264_PREFIX_NAL_UNIT = 14;
+constexpr unsigned int H264_NAL_SUBSET_SPS = 15;
 constexpr unsigned int H264_CODED_SLICE_EXTENSION = 20;
 constexpr unsigned int H264_CODED_SLICE_EXTENSION_FOR_DEPTH_VIEW = 21;
 constexpr unsigned int H265_NAL_SPS = 33;
@@ -1525,10 +1528,14 @@ bool ParseH264SPS(const std::span<std::byte>& buffer, TSVideoStreamInfo* streamI
   br.SkipBits(8); // level_idc
   br.SkipUE(); // seq_parameter_set_id
 
-  if (profile_idc != H264_PROFILE_MAIN && profile_idc != H264_PROFILE_HIGH)
-    return false; // Blurays only support Main and High profiles
+  // Blu-ray video is of the Main or High profile, and the second view of 3D video of Stereo High,
+  // whose subset SPS starts as a High profile SPS does
+  const bool mvc{profile_idc == H264_PROFILE_MULTIVIEW_HIGH ||
+                 profile_idc == H264_PROFILE_STEREO_HIGH};
+  if (profile_idc != H264_PROFILE_MAIN && profile_idc != H264_PROFILE_HIGH && !mvc)
+    return false;
 
-  if (profile_idc == H264_PROFILE_HIGH)
+  if (profile_idc == H264_PROFILE_HIGH || mvc)
   {
     unsigned int chroma_format{br.ReadUE()};
     if (chroma_format == 3)
@@ -1729,6 +1736,8 @@ void ProcessNALUnit(const std::span<std::byte>& unit,
       switch (nal_unit_type)
       {
         case H264_NAL_SPS:
+        // The second view of 3D video has only a subset SPS, which starts with an SPS's fields
+        case H264_NAL_SUBSET_SPS:
           ParseH264SPS(unit, streamInfo);
           break;
         case H264_NAL_SEI:

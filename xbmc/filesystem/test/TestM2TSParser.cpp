@@ -465,6 +465,56 @@ TEST(TestM2TSParser, TruncatedSpsThenValidSps)
   EXPECT_TRUE(video->completed);
 }
 
+TEST(TestM2TSParser, SubsetSpsOfTheSecondView)
+{
+  // The second view of 3D video has no SPS, only a subset SPS (nal_unit_type 15) of the Stereo High
+  // profile, whose fields up to the VUI are those of a High profile SPS
+  for (const unsigned int profile : {128u, 118u}) // Stereo High, Multiview High
+  {
+    SCOPED_TRACE(profile);
+    CBitWriter sps;
+    sps.Put(profile, 8); // profile_idc
+    sps.Put(0, 8); // constraint flags
+    sps.Put(41, 8); // level_idc
+    sps.PutUE(0); // seq_parameter_set_id
+    sps.PutUE(1); // chroma_format_idc
+    sps.PutUE(0); // bit_depth_luma_minus8
+    sps.PutUE(0); // bit_depth_chroma_minus8
+    sps.Put(0, 1); // qpprime_y_zero_transform_bypass_flag
+    sps.Put(0, 1); // seq_scaling_matrix_present_flag
+    sps.PutUE(0); // log2_max_frame_num_minus4
+    sps.PutUE(0); // pic_order_cnt_type
+    sps.PutUE(0); // log2_max_pic_order_cnt_lsb_minus4
+    sps.PutUE(2); // max_num_ref_frames
+    sps.Put(0, 1); // gaps_in_frame_num_value_allowed_flag
+    sps.PutUE(119); // pic_width_in_mbs_minus1
+    sps.PutUE(67); // pic_height_in_map_units_minus1
+    sps.Put(1, 1); // frame_mbs_only_flag
+    sps.Put(1, 1); // direct_8x8_inference_flag
+    sps.Put(1, 1); // frame_cropping_flag
+    sps.PutUE(0); // frame_crop_left_offset
+    sps.PutUE(0); // frame_crop_right_offset
+    sps.PutUE(0); // frame_crop_top_offset
+    sps.PutUE(4); // frame_crop_bottom_offset
+    sps.Put(0, 1); // vui_parameters_present_flag
+    sps.Put(1, 1); // bit_equal_to_one, before the MVC extension, which is not read
+    sps.Put(1, 1); // rbsp_stop_one_bit
+
+    CClipBuilder clip({{ENCODING_TYPE::VIDEO_H264_MVC, VIDEO_PID}});
+    clip.AddPES(VIDEO_PID, MakeNal({0x6F}, sps.Bytes()));
+
+    StreamMap streams;
+    ASSERT_TRUE(CTempDisc().GetStreams(clip.Finish(), streams));
+
+    const auto* video{GetVideo(streams, VIDEO_PID)};
+    ASSERT_NE(video, nullptr);
+    EXPECT_EQ(video->width, 1920u);
+    EXPECT_EQ(video->height, 1080u);
+    EXPECT_EQ(video->bitDepth, 8u);
+    EXPECT_TRUE(video->completed);
+  }
+}
+
 TEST(TestM2TSParser, FailedEAC3HeaderContributesNothing)
 {
   // A dependent frame with a channel map, cut inside its mixing metadata
