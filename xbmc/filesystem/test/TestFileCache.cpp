@@ -154,6 +154,45 @@ private:
   CEvent m_seekEntered{true};
 };
 
+//! A seekable source of unknown length whose every byte is derived from its position
+class CUnknownLengthPatternSource : public IFileCacheSource
+{
+public:
+  static unsigned char ByteAt(int64_t position)
+  {
+    return static_cast<unsigned char>(position % 251);
+  }
+
+  bool Open(const CURL& url, unsigned int flags) override
+  {
+    m_position = 0;
+    return true;
+  }
+  void Close() override {}
+  ssize_t Read(void* buffer, size_t size) override
+  {
+    for (size_t index = 0; index < size; ++index)
+      static_cast<unsigned char*>(buffer)[index] = ByteAt(m_position + index);
+    m_position += size;
+    return static_cast<ssize_t>(size);
+  }
+  int64_t Seek(int64_t position, int whence) override
+  {
+    m_position = position;
+    return position;
+  }
+  int64_t GetLength() override { return -1; }
+  int GetChunkSize() override { return 64 * 1024; }
+  int IoControl(IOControl request, void* param) override
+  {
+    return request == IOControl::SEEK_POSSIBLE ? 1 : 0;
+  }
+  IFile* GetImplementation() override { return nullptr; }
+
+private:
+  int64_t m_position{0};
+};
+
 } // namespace
 
 class TestFileCache : public CFileCache
@@ -189,6 +228,25 @@ SeekResult SeekWithError(CFileCache& cache, int64_t position)
 {
   const int64_t result = cache.Seek(position, SEEK_SET);
   return {result, GetLastError()};
+}
+
+bool ReadsPattern(CFileCache& cache, size_t count)
+{
+  std::vector<unsigned char> buffer(64 * 1024);
+  while (count > 0)
+  {
+    const int64_t position = cache.GetPosition();
+    const ssize_t read = cache.Read(buffer.data(), std::min(buffer.size(), count));
+    if (read <= 0)
+      return false;
+    for (ssize_t index = 0; index < read; ++index)
+    {
+      if (buffer[index] != CUnknownLengthPatternSource::ByteAt(position + index))
+        return false;
+    }
+    count -= read;
+  }
+  return true;
 }
 } // namespace
 
@@ -387,6 +445,24 @@ TEST(TestFileCache, ReadFailsPromptlyAfterQuarantinedCacheDrains)
   const auto [readResult, readError] = failedRead.get();
   EXPECT_EQ(-1, readResult);
   EXPECT_EQ(ECONNRESET, readError);
+}
+
+TEST(TestFileCache, SeekBackToTheStartOfAStreamOfUnknownLengthKeepsItsPlace)
+{
+  TestFileCache cache{READ_AUDIO_VIDEO, std::make_unique<CUnknownLengthPatternSource>()};
+  ASSERT_TRUE(cache.Open(CURL{"mock://server/stream.mkv"}));
+
+  // Unthrottled, and read past the default 64 MiB cache, so the start is no longer cached
+  uint32_t unthrottled = 0;
+  cache.IoControl(IOControl::CACHE_SETRATE, &unthrottled);
+  const bool readsAhead = ReadsPattern(cache, 65 * 1024 * 1024);
+  const int64_t sought = cache.Seek(0, SEEK_SET);
+  const bool readsFromStart = sought == 0 && ReadsPattern(cache, 1024 * 1024);
+  cache.Close();
+
+  EXPECT_TRUE(readsAhead);
+  EXPECT_EQ(0, sought);
+  EXPECT_TRUE(readsFromStart) << "the cache refilled from where the source had read to";
 }
 
 TEST(TestFileCache, EOFDoesNotReplayCompletedSeek)
