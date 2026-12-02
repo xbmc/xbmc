@@ -80,13 +80,10 @@ PY_MODULES = py_cv_module_grp=n/a \
              py_cv_module_readline=n/a \
              py_cv_module__curses=n/a \
              py_cv_module__curses_panel=n/a \
-             py_cv_module_xx=n/a \
              py_cv_module_xxlimited=n/a \
              py_cv_module_xxlimited_35=n/a \
              py_cv_module_xxsubtype=n/a \
-             py_cv_module__xxsubinterpreters=n/a \
              py_cv_module__tkinter=n/a \
-             py_cv_module__curses=n/a \
              py_cv_module__codecs_jp=n/a \
              py_cv_module__codecs_kr=n/a \
              py_cv_module__codecs_tw=n/a
@@ -176,7 +173,7 @@ $(LIBDYLIB): .configured-$(PLATFORM)
 
 .installed-$(PLATFORM): $(LIBDYLIB)
 # We specifically use -j1 as some threading issues can occur with install directory creation
-	$(MAKE) -C $(PLATFORM) $(HOSTPLATFORM) install -j1
+	$(MAKE) -C $(PLATFORM) install -j1
 	find $(PREFIX)/lib/python$(PYTHON_VERSION) -type f -name "*.pyc" -delete
 	find $(PREFIX)/lib/python$(PYTHON_VERSION) -type d -name "config-$(PYTHON_VERSION)-*" -exec rm -r {} +
 # pip's installer, venv and the Tk tools cannot be used with the embedded interpreter
