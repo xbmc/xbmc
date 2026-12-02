@@ -174,6 +174,62 @@ const DirectoryEntry* CDirectorySnapshot::Find(std::string_view name) const
   return entry == m_entries.end() ? nullptr : &*entry;
 }
 
+const DirectoryEntry* CDirectorySnapshot::Find(std::string_view name, bool folder) const
+{
+  const DirectoryEntry* otherCase{nullptr};
+  for (const DirectoryEntry& entry : m_entries)
+  {
+    if (entry.isFolder != folder || !StringUtils::EqualsNoCase(entry.name, name))
+      continue;
+    if (entry.name == name)
+      return &entry;
+    if (!otherCase)
+      otherCase = &entry;
+  }
+  return otherCase;
+}
+
+std::string CDirectorySnapshot::GetDiscPath() const
+{
+  // The names, in the order UTILS::GetOpticalMediaPath() looks for them
+  struct DiscFile
+  {
+    std::string_view folder;
+    std::string_view file;
+  };
+  static constexpr std::array discFiles{
+      DiscFile{"", "VIDEO_TS.IFO"},   DiscFile{"VIDEO_TS", "VIDEO_TS.IFO"},
+#ifdef HAVE_LIBBLURAY
+      DiscFile{"", "index.bdmv"},     DiscFile{"", "INDEX.BDM"},
+      DiscFile{"BDMV", "index.bdmv"}, DiscFile{"BDMV", "INDEX.BDM"},
+#endif
+  };
+
+  for (const DiscFile& disc : discFiles)
+  {
+    if (disc.folder.empty())
+    {
+      if (const DirectoryEntry * entry{Find(disc.file, false)}; entry)
+      {
+        const std::string path{URIUtils::AddFileToFolder(m_path, std::string{disc.file})};
+        // Not the directory cache, which holds this listing and matches names by case
+        if (entry->name == disc.file || CFile::Exists(path, false))
+          return path;
+      }
+      continue;
+    }
+
+    if (const DirectoryEntry * entry{Find(disc.folder, true)}; entry)
+    {
+      const std::string path{
+          URIUtils::AddFileToFolder(m_path, std::string{disc.folder}, std::string{disc.file})};
+      if (CFile::Exists(path))
+        return path;
+    }
+  }
+  return {};
+}
+
 void CDirectorySnapshot::GetItems(CFileItemList& items,
                                   const std::string& mask,
                                   bool expandArchives) const

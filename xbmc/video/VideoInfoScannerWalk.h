@@ -112,9 +112,19 @@ public:
   const std::vector<DirectoryEntry>& Entries() const { return m_entries; }
   //! \brief The entry of this name, matched case-insensitively, or nullptr
   const DirectoryEntry* Find(std::string_view name) const;
+  //! \brief A file, or a folder, of the name in any case, the one of the name's own case first,
+  //! as the file system may hold both
+  const DirectoryEntry* Find(std::string_view name, bool folder) const;
   //! \brief Whether it holds .nomedia as CInfoScanner::HasNoMedia() finds it: a file, not a folder,
   //! of that name as the file system matches names
   bool HasNoMedia() const;
+
+  /*!
+   \brief The disc structure file the folder holds, as UTILS::GetOpticalMediaPath() finds it: its
+   own entries are looked at, and a BDMV or VIDEO_TS folder looked into only where there is one
+   \return the file, or empty where the folder holds no disc
+   */
+  std::string GetDiscPath() const;
   const std::string& Digest() const { return m_digest; }
 
   /*!

@@ -249,6 +249,65 @@ TEST_F(TestDirectorySnapshot, ItsItemsAreThoseOfTheMask)
   EXPECT_EQ(m_folder, items.GetPath());
 }
 
+TEST_F(TestDirectorySnapshot, ADvdFolderRipIsFoundAsItsIfo)
+{
+  File(Folder(m_folder, "VIDEO_TS"), "VIDEO_TS.IFO");
+
+  const auto snapshot{CDirectorySnapshot::Take(m_folder)};
+  ASSERT_TRUE(snapshot);
+  EXPECT_EQ(URIUtils::AddFileToFolder(m_folder, "VIDEO_TS", "VIDEO_TS.IFO"),
+            snapshot->GetDiscPath());
+}
+
+// As the file system matches names, which may take another case for the same name
+TEST_F(TestDirectorySnapshot, ADiscFileOfAnotherCaseIsFoundWhereTheFileSystemFindsIt)
+{
+  File(m_folder, "video_ts.ifo");
+
+  const auto snapshot{CDirectorySnapshot::Take(m_folder)};
+  ASSERT_TRUE(snapshot);
+  EXPECT_EQ(XFILE::CFile::Exists(URIUtils::AddFileToFolder(m_folder, "VIDEO_TS.IFO"), false),
+            !snapshot->GetDiscPath().empty());
+}
+
+#ifdef HAVE_LIBBLURAY
+TEST_F(TestDirectorySnapshot, ABlurayFolderRipIsFoundAsItsIndex)
+{
+  File(Folder(m_folder, "BDMV"), "index.bdmv");
+
+  const auto snapshot{CDirectorySnapshot::Take(m_folder)};
+  ASSERT_TRUE(snapshot);
+  EXPECT_EQ(URIUtils::AddFileToFolder(m_folder, "BDMV", "index.bdmv"), snapshot->GetDiscPath());
+}
+
+// A disc's file is found by its own name, though a folder of the name in another case is listed
+// beside it, as a file system telling cases apart may hold both
+TEST_F(TestDirectorySnapshot, ADiscsFileIsFoundBesideAFolderOfItsNameInAnotherCase)
+{
+  const std::string index{File(m_folder, "index.bdmv")};
+  // Where the file system doesn't tell the cases apart, no folder is made, though Windows says the
+  // name is there already
+  const std::string folder{URIUtils::AddFileToFolder(m_folder, "Index.bdmv")};
+  if (!XFILE::CDirectory::Create(folder) || !XFILE::CDirectory::Exists(folder, false))
+    GTEST_SKIP() << "the file system doesn't tell the names' cases apart";
+
+  const auto snapshot{CDirectorySnapshot::Take(m_folder)};
+  ASSERT_TRUE(snapshot);
+  ASSERT_EQ(2U, snapshot->Entries().size());
+  EXPECT_EQ(index, snapshot->GetDiscPath());
+}
+#endif
+
+TEST_F(TestDirectorySnapshot, AFolderOfFilesIsNoDisc)
+{
+  File(m_folder, "Film.mkv");
+  Folder(m_folder, "Extras");
+
+  const auto snapshot{CDirectorySnapshot::Take(m_folder)};
+  ASSERT_TRUE(snapshot);
+  EXPECT_TRUE(snapshot->GetDiscPath().empty());
+}
+
 TEST(TestVideoInfoScannerWalk, AFileListedWithoutItsStatHasTheTimeTheListingReports)
 {
   CFileItem file{"ftp://host/Film.mkv", false};

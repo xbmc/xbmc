@@ -19,6 +19,7 @@
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
+#include "video/VideoInfoScannerWalk.h"
 #include "video/VideoInfoTag.h"
 
 #include <ranges>
@@ -51,10 +52,14 @@ std::string InfoTypeToStr(CInfoScanner::InfoType infoType)
 
 } // Unnamed namespace
 
-CVideoTagLoaderNFO::CVideoTagLoaderNFO(const CFileItem& item,
-                                       ADDON::ScraperPtr info,
-                                       bool lookInFolder)
-  : IVideoInfoTagLoader(item, std::move(info), lookInFolder)
+CVideoTagLoaderNFO::CVideoTagLoaderNFO(
+    const CFileItem& item,
+    ADDON::ScraperPtr info,
+    bool lookInFolder,
+    std::function<std::shared_ptr<const KODI::VIDEO::CDirectorySnapshot>(const std::string& folder)>
+        snapshot)
+  : IVideoInfoTagLoader(item, std::move(info), lookInFolder),
+    m_snapshot(std::move(snapshot))
 {
   if (m_info && m_info->Content() == ADDON::ContentType::TVSHOWS && m_item.IsFolder())
     m_path = URIUtils::AddFileToFolder(m_item.GetPath(), "tvshow.nfo");
@@ -304,7 +309,19 @@ std::string CVideoTagLoaderNFO::FindNFO(const CFileItem& item,
                               : item.IsStack() ? CStackDirectory::GetBasePath(item.GetPath())
                                                : URIUtils::GetDirectory(item.GetPath())};
     CFileItemList items;
-    if (CDirectory::GetDirectory(strPath, items, ".nfo", DIR_FLAG_DEFAULTS) && !items.IsEmpty())
+    // The scan's own listing of the folder has its nfo files, where it still holds it
+    bool listed{false};
+    if (m_snapshot)
+    {
+      if (const auto snapshot{m_snapshot(strPath)}; snapshot)
+      {
+        snapshot->GetItems(items, ".nfo", false);
+        listed = true;
+      }
+    }
+    if (!listed)
+      listed = CDirectory::GetDirectory(strPath, items, ".nfo", DIR_FLAG_DEFAULTS);
+    if (listed && !items.IsEmpty())
     {
       const CVideoInfoTag* tag{item.GetVideoInfoTag()};
       auto nfoItems{items | std::views::filter(
