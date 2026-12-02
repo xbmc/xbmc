@@ -205,7 +205,8 @@ bool SetItemTitle(const CVideoInfoTag& item, const std::string& title);
 
 bool SetPathHash(const std::string& path, const std::string& hash);
 
-void SetSourceContent(const std::string& path,
+//! false when the database cannot be opened
+bool SetSourceContent(const std::string& path,
                       const ADDON::ScraperPtr& scraper,
                       const KODI::VIDEO::SScanSettings& settings,
                       bool removeContent);

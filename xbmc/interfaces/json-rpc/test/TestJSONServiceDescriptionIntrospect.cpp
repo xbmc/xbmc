@@ -131,8 +131,12 @@ TEST_F(TestJSONServiceDescriptionIntrospect, DeclaredErrorsAreServedWithTheMetho
   EXPECT_EQ("Unavailable", errors[1].asString());
 
   EXPECT_EQ(2u, result["errors"].size());
-  EXPECT_TRUE(result["errors"].isMember("NotFound"));
-  EXPECT_TRUE(result["errors"].isMember("Unavailable"));
+  for (const char* name : {"NotFound", "Unavailable"})
+  {
+    ASSERT_TRUE(result["errors"].isMember(name)) << name;
+    EXPECT_FALSE(result["errors"][name]["description"].asString().empty()) << name;
+    EXPECT_TRUE(result["errors"][name]["hasData"].isBoolean()) << name;
+  }
 }
 
 TEST_F(TestJSONServiceDescriptionIntrospect, AMethodDeclaringNoErrorsServesAnEmptyList)

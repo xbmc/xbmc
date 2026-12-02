@@ -368,6 +368,46 @@ TEST_F(TestJSONServiceDescription, ReferenceWithLocalDefault)
   ExpectVariantEq(ParseJson(R"({ "level": 7 })"), output);
 }
 
+//! \brief ResolveReferences() walks the registered types, so a property of one is what it revisits
+TEST_F(TestJSONServiceDescription, ReferenceWithLocalDefaultOnARegisteredType)
+{
+  ASSERT_TRUE(CJSONServiceDescription::AddType(R"({"Level.T": {
+    "type": "integer", "minimum": 0, "maximum": 10, "default": 5
+  }})"));
+  ASSERT_TRUE(CJSONServiceDescription::AddType(R"({"Level.Holder": {
+    "type": "object",
+    "properties": { "level": { "$ref": "#/$defs/Level.T", "default": 7 } }
+  }})"));
+  ASSERT_TRUE(AddTestMethod(
+      "Test.Holder",
+      R"([ { "name": "data", "required": true, "schema": { "$ref": "#/$defs/Level.Holder" } } ])"));
+
+  for (int resolutions = 1; resolutions <= 2; ++resolutions)
+  {
+    SCOPED_TRACE(resolutions);
+    CJSONServiceDescription::ResolveReferences();
+
+    CVariant output;
+    EXPECT_EQ(OK, Call("Test.Holder", R"({"data": {}})", output));
+    ExpectVariantEq(ParseJson(R"({ "data": { "level": 7 } })"), output);
+    EXPECT_EQ(InvalidParams, Call("Test.Holder", R"({"data": {"level": 12}})", output));
+  }
+}
+
+//! \brief A number's bounds hold whether the value arrives as an integer or with a fraction
+TEST_F(TestJSONServiceDescription, ANumberBoundHoldsForAnIntegerValue)
+{
+  ASSERT_TRUE(AddTestMethod(
+      "Test.Number",
+      R"([ { "name": "n", "required": true, "schema": { "type": "number", "minimum": 0 } } ])"));
+
+  CVariant output;
+  EXPECT_EQ(OK, Call("Test.Number", R"({"n": 0})", output));
+  EXPECT_EQ(OK, Call("Test.Number", R"({"n": 0.5})", output));
+  EXPECT_EQ(InvalidParams, Call("Test.Number", R"({"n": -1.0})", output));
+  EXPECT_EQ(InvalidParams, Call("Test.Number", R"({"n": -1})", output));
+}
+
 TEST_F(TestJSONServiceDescription, EnumParameter)
 {
   ASSERT_TRUE(AddTestMethod(
@@ -579,6 +619,8 @@ TEST_F(TestJSONServiceDescription, IntrospectReportsADeprecatedProperty)
     EXPECT_EQ(descriptions, properties["old"].isMember("description"));
     EXPECT_FALSE(properties["new"].isMember("deprecated"));
     ExpectVariantEq(CVariant(true), properties["oldReference"]["deprecated"]);
+    ASSERT_TRUE(properties.isMember("new"));
+    ASSERT_TRUE(properties.isMember("newReference"));
     EXPECT_FALSE(properties["newReference"].isMember("deprecated"));
     EXPECT_FALSE(types["Dep.Target"].isMember("deprecated"));
   }

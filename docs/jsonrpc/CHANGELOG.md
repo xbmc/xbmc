@@ -23,7 +23,7 @@ covers every break. 13.200.0 (22.0b2) already has the library-id `NotFound`, `Pl
   does not hold it. An unknown permission name is an error.
 - `JSONRPC.Introspect` answers in JSON Schema 2020-12, not draft-03, with its types under
   `$defs`, not `types`.
-- PVR channel `uniqueid` is `channeluid`.
+- PVR channel `uniqueid` is `channelUid`.
 - `Playlist.Add` and `Playlist.Insert` return `Playlist.AddResult`, not `"OK"`. Each `unresolved`
   entry's `reason` is a failure reason (`no-such-item`, `no-such-path`, `not-a-file`,
   `not-playable`), not `notFound`, `unavailable` or `invalid`, and a call that adds nothing fails
@@ -41,12 +41,11 @@ covers every break. 13.200.0 (22.0b2) already has the library-id `NotFound`, `Pl
 - `Player` methods take an optional `playlist`, a `Player.Target`, in place of the required
   `playerid`: `playing` (the default), `video`, `audio` or `picture`, the slideshow. With `playing`
   they act on everything playing; an idle named playlist is `FailedToExecute`.
-- `Player.GetActivePlayers` is removed. `Player.GetProperties` reports `playlist` and `playertype`,
+- `Player.GetActivePlayers` is removed. `Player.GetProperties` reports `playlist` and `playerType`,
   and `hasMedia`, whether anything is playing.
 - `Player.On*` notifications carry `players` in place of `playerid`.
-- `Playlist.GetItems` returns `Playlist.Entry` with `position` and `displayorder`.
-  `Player.GetProperties` reports `displayorder`.
-- A hidden setting is read and written like any other.
+- `Playlist.GetItems` returns `Playlist.Entry` with `position` and `displayOrder`.
+  `Player.GetProperties` reports `displayOrder`.
 - Stream languages are BCP 47 tags (`en`, `en-AU`), not ISO 639-2/B (`eng`).
 - `Files.Download` is removed: no transport ever served a file directly, so it answered
   `MethodNotFound` everywhere. `Files.PrepareDownload` no longer answers `mode`, which was always
@@ -90,11 +89,14 @@ covers every break. 13.200.0 (22.0b2) already has the library-id `NotFound`, `Pl
   version, which is no item a client can address, is not sent.
 - `VideoLibrary.GetInProgressTVShows` applies `sort` and `limits`; it answered every in-progress
   show in title order whatever they said.
-- Every library list method (`VideoLibrary.GetMovies`, `GetRecentlyAddedMovies`,
+- Every library item list method (`VideoLibrary.GetMovies`, `GetRecentlyAddedMovies`,
   `GetInProgressTVShows`, `AudioLibrary.GetArtists`, `GetSongs` and the rest) answers
   `{limits, items}`, as `GetItems` does, in place of a list named for the kind (`movies`,
   `tvShows`, `episodes`, ...). The calls are unchanged. A music list that finds nothing answers
-  an empty `items`, where it answered no list.
+  an empty `items`, where it answered no list. `GetGenres`, `GetTags`, `GetRoles` and
+  `GetSources` list no items and are unchanged.
+- `PVR.GetBroadcasts` takes `startTime` and `endTime` before `properties`, so a call passing its
+  parameters by position names them instead.
 - Several failures answer with the status that fits, each with its reason in `error.data`: an
   unknown add-on id in `Addons.GetAddonDetails`, `Addons.SetAddonEnabled` and
   `Addons.ExecuteAddon` is `NotFound` (`no-such-addon`), not `InvalidParams`; `Player.GetChapters`

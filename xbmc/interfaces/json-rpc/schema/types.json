@@ -4111,7 +4111,17 @@
         "type": "string"
       },
       "recordingId": {
-        "$ref": "#/$defs/Library.Id",
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Library.Id"
+          },
+          {
+            "type": "integer",
+            "enum": [
+              -1
+            ]
+          }
+        ],
         "description": "Identifies the recording of this broadcast for PVR.GetRecordingDetails. -1 when the broadcast has no recording."
       },
       "isSeries": {
@@ -4228,8 +4238,7 @@
       }
     },
     "required": [
-      "channelId",
-      "channelUid"
+      "channelId"
     ]
   },
   "PVR.Details.ChannelGroup": {

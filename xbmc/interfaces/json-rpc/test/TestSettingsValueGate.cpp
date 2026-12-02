@@ -82,10 +82,10 @@ TEST(TestSettingsValueGate, AnUnknownSettingIsNotFound)
 }
 
 /*!
- Visibility is a GUI predicate that says nothing about whether the value is real, so a
- read answers for a hidden setting.
+ A hidden setting, such as a stored credential, is answered as one that does not exist, so
+ it can be neither read, written nor reset by name.
  */
-TEST(TestSettingsValueGate, AHiddenSettingCanBeRead)
+TEST(TestSettingsValueGate, AHiddenSettingIsNotFound)
 {
   const auto setting{ToggleSetting()};
   ASSERT_NE(setting, nullptr) << "debug.showloginfo is not defined in this environment";
@@ -94,27 +94,18 @@ TEST(TestSettingsValueGate, AHiddenSettingCanBeRead)
   setting->SetVisible(false);
   ASSERT_FALSE(setting->IsVisible());
 
-  CVariant result;
-  EXPECT_EQ(
-      CSettingsOperations::GetSettingValue(Request(CSettings::SETTING_DEBUG_SHOWLOGINFO), result),
-      OK);
-  EXPECT_TRUE(result["value"].isBoolean());
-}
-
-TEST(TestSettingsValueGate, AHiddenSettingCanBeWritten)
-{
-  const auto setting{ToggleSetting()};
-  ASSERT_NE(setting, nullptr) << "debug.showloginfo is not defined in this environment";
-  CSettingStateGuard guard{setting};
-
-  setting->SetVisible(false);
-
-  // writing the value already in force changes nothing and proves the gate is open
   CVariant params{Request(CSettings::SETTING_DEBUG_SHOWLOGINFO)};
   params["value"] = std::static_pointer_cast<CSettingBool>(setting)->GetValue();
 
   CVariant result;
-  EXPECT_EQ(CSettingsOperations::SetSettingValue(params, result), OK);
+  EXPECT_EQ(CSettingsOperations::GetSettingValue(params, result), NotFound);
+  EXPECT_FALSE(result.isMember("value"));
+  result = CVariant();
+  EXPECT_EQ(CSettingsOperations::SetSettingValue(params, result), NotFound);
+  result = CVariant();
+  EXPECT_EQ(CSettingsOperations::ResetSettingValue(params, result), NotFound);
+  EXPECT_EQ("no-such-setting", result["reason"].asString());
+  EXPECT_EQ(CSettings::SETTING_DEBUG_SHOWLOGINFO, result["target"]["setting"].asString());
 }
 
 /*!

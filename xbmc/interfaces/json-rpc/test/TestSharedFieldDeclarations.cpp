@@ -18,6 +18,39 @@
 namespace
 {
 
+//! \brief Removes the prose from \p schema and every schema nested in it
+void EraseDescriptions(CVariant& schema)
+{
+  if (schema.isArray())
+  {
+    for (auto item = schema.begin_array(); item != schema.end_array(); ++item)
+    {
+      EraseDescriptions(*item);
+    }
+    return;
+  }
+  if (!schema.isObject())
+  {
+    return;
+  }
+
+  schema.erase("description");
+  for (auto member = schema.begin_map(); member != schema.end_map(); ++member)
+  {
+    // the members of "properties" are names, any of which may be "description"
+    if (member->first != "properties")
+    {
+      EraseDescriptions(member->second);
+      continue;
+    }
+    for (auto property = member->second.begin_map(); property != member->second.end_map();
+         ++property)
+    {
+      EraseDescriptions(property->second);
+    }
+  }
+}
+
 //! \brief How each type declaring a property declares it, keyed by type name
 std::map<std::string, std::string> DeclarationsOf(const std::string& property)
 {
@@ -34,7 +67,7 @@ std::map<std::string, std::string> DeclarationsOf(const std::string& property)
 
     // Two types may describe the same value differently in prose
     CVariant declaration{properties[property]};
-    declaration.erase("description");
+    EraseDescriptions(declaration);
 
     declarations.emplace(name, JSONRPC::ToJson(declaration));
   }

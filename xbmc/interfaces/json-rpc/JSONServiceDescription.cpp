@@ -930,7 +930,8 @@ JSONRPC_STATUS JSONSchemaTypeDefinition::Check(const CVariant& value,
 
   // If we have a number or an integer type, we need
   // to check the minimum and maximum values
-  if ((HasType(type, NumberValue) && value.isDouble()) || (HasType(type, IntegerValue) && value.isInteger()))
+  if ((HasType(type, NumberValue) && (value.isDouble() || value.isInteger())) ||
+      (HasType(type, IntegerValue) && value.isInteger()))
   {
     double numberValue;
     if (value.isDouble())
@@ -2031,7 +2032,7 @@ JSONRPC_STATUS CJSONServiceDescription::Print(CVariant &result, ITransportLayer 
     currentError["message"] = status->message;
     if (printDescriptions)
       currentError["description"] = status->description;
-    currentError["hasdata"] = status->hasData;
+    currentError["hasData"] = status->hasData;
 
     result["errors"][status->name] = currentError;
   }

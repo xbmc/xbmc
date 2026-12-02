@@ -73,7 +73,10 @@ inline std::map<std::string, CVariant> ShippedDefinitions(const char* const entr
     // Each entry is one definition without its enclosing braces
     CVariant parsed;
     if (!CJSONVariantParser::Parse("{" + std::string(entries[index]) + "}", parsed))
+    {
+      ADD_FAILURE() << "entry " << index << " of the service description does not parse";
       continue;
+    }
 
     for (auto member = parsed.begin_map(); member != parsed.end_map(); ++member)
       definitions.emplace(member->first, member->second);

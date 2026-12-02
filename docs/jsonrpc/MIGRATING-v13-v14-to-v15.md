@@ -77,10 +77,12 @@ Already in Kodi 22: reading, changing or refreshing a library item answers
 `Settings.ResetSettingValue`, and every `PVR` method that takes a channel,
 channel group, broadcast, timer or recording id.
 
-The three `Settings` calls also stop refusing a *hidden* setting. If you
-relied on `InvalidParams` to mean "hidden on this installation", read
-`enabled` from `Settings.GetSettings` instead; a write is refused, as
-`Unavailable`, only when the setting is disabled by its dependencies.
+The three `Settings` calls answer a *hidden* setting as `NotFound`
+(`no-such-setting`), as they do one that does not exist, and
+`Settings.GetSettings` does not list it. A write to a setting that exists can
+also be refused as `Unavailable`; `error.data.reason` says why:
+`setting-disabled` when its dependencies disable it, `change-declined` when
+Kodi does not keep the value.
 
 **What to do.** If you test `error.code == -32602` to decide that something is
 missing, you will now miss the case. Treat -32098, -32097 and -32096 as
@@ -213,8 +215,11 @@ is playing through answers `FailedToExecute`.
 
 ```diff
 - {"method": "Player.Stop", "params": {"playerid": 1}}
-+ {"method": "Player.Stop"}
++ {"method": "Player.Stop", "params": {"playlist": "video"}}
 ```
+
+Left out, `playlist` is `playing`, so `{"method": "Player.Stop"}` stops a
+slideshow beside the video as well.
 
 `Player.GetActivePlayers` is removed. `Player.GetProperties` reports
 `hasMedia`, whether anything is playing, the `playlist` being played and the
@@ -313,9 +318,8 @@ and `currentSubtitle` as an empty object when nothing was selected.
 + {"currentSubtitle": null}
 ```
 
-**What to do.** Test for `null` before reading `index`. A client that checks
-"is this object non-empty" keeps working; one that reads `.index`
-unconditionally will now fault on `null`.
+**What to do.** Test for `null` before reading the stream. Code that read
+`.index` or counted the members of `{}` faults on `null`.
 
 `Player.Subtitle` also gains a `codec` member.
 
@@ -364,9 +368,9 @@ ask `VideoLibrary.GetItems` for `"kind": "movie"` with `"filter": {"setId": 2}`.
 
 **What to do.** Replace each call as above. Read the answer as the item.
 
-## 14. Every library list answers `items`
+## 14. Every library item list answers `items`
 
-The library list methods keep their names and parameters, but answer as
+The library item list methods keep their names and parameters, but answer as
 `VideoLibrary.GetItems` and `AudioLibrary.GetItems` do: the list is `items`,
 not a name for the kind.
 
@@ -382,7 +386,10 @@ This holds for `GetMovies`, `GetMovieSets`, `GetTVShows`, `GetSeasons`,
 `GetRecentlyAddedAlbums`, `GetRecentlyAddedSongs`, `GetRecentlyPlayedAlbums`
 and `GetRecentlyPlayedSongs`. Each item still carries its kind's id
 (`movieId`, `tvShowId`, ...). A music list that finds nothing answers an
-empty `items`, where it used to answer no list at all.
+empty `items`, where it used to answer no list at all. `GetGenres` of both
+libraries, `VideoLibrary.GetTags`, `AudioLibrary.GetRoles` and
+`AudioLibrary.GetSources` list no items and still answer `genres`, `tags`,
+`roles` and `sources`.
 
 **What to do.** Read `result.items` in place of `result.movies`,
 `result.tvshows` and the rest.
@@ -492,11 +499,24 @@ Superseded by `season` and `episode`. The old names still work. They carry
 the `deprecated` annotation, so `JSONRPC.Introspect` and `openrpc.json`
 report it.
 
+## 21. `PVR.GetBroadcasts` takes a time range before `properties`
+
+`startTime` and `endTime` sit between `channelId` and `properties`, so a call
+passing its parameters by position puts the properties in `startTime` and is
+refused as `InvalidParams`.
+
+```diff
+- {"method": "PVR.GetBroadcasts", "params": [12, ["title"]]}
++ {"method": "PVR.GetBroadcasts", "params": {"channelId": 12, "properties": ["title"]}}
+```
+
+**What to do.** Name the parameters.
+
 ---
 
 ## Notifications
 
-## 21. State changes arrive as `OnPropertiesChanged`
+## 22. State changes arrive as `OnPropertiesChanged`
 
 `Player.OnPropertyChanged` and `Playlist.OnPropertyChanged` are renamed
 `Player.OnPropertiesChanged` and `Playlist.OnPropertiesChanged`, and what
@@ -526,7 +546,7 @@ resume and a speed change arrive as `Player.OnPropertiesChanged` carrying
 player or the playlist, as you would a `GetProperties` answer. Treat
 `speed` 0 as paused.
 
-## 22. A library item's changes, additions and removals are its own notifications
+## 23. A library item's changes, additions and removals are its own notifications
 
 `VideoLibrary.OnUpdate` and `AudioLibrary.OnUpdate` are
 `VideoLibrary.OnItemPropertiesChanged` and
@@ -571,7 +591,7 @@ into what you hold for the item, or read it with `GetItemProperties` when
 there is none. Listen for `OnItemAdded` and `OnItemRemoved` to learn of new
 and removed items.
 
-## 23. Only the declared notifications are sent
+## 24. Only the declared notifications are sent
 
 Kodi sent every announcement it made, including some no schema described:
 `Player.OnMenu`, `Player.OnCommercial`, `Player.OnToggleSkipCommercials`,
@@ -591,7 +611,7 @@ asks for that state when it needs it, such as the focused window from
 
 ## Permissions and the service description
 
-## 24. Settings writes need the `WriteSetting` permission
+## 25. Settings writes need the `WriteSetting` permission
 
 `Settings.SetSettingValue`, `Settings.ResetSettingValue` and
 `Settings.SetSkinSettingValue` have always documented `WriteSetting` as their
@@ -627,7 +647,7 @@ Content-Type: application/json
 answers `true` as it always has. A client that checks `JSONRPC.Permission`
 first sees `WriteSetting` false on `GET` and true on `POST`.
 
-## 25. `JSONRPC.Introspect` answers in JSON Schema 2020-12
+## 26. `JSONRPC.Introspect` answers in JSON Schema 2020-12
 
 **Only affects you if you consume the service description itself.** A client
 that just calls methods is unaffected by this section.
@@ -844,6 +864,7 @@ letters capitalised.
 | `getmetadata` | `getMetadata` |
 | `getreferences` | `getReferences` |
 | `hasarchive` | `hasArchive` |
+| `hasdata` | `hasData` |
 | `hasrecording` | `hasRecording` |
 | `hasreminder` | `hasReminder` |
 | `hastimer` | `hasTimer` |

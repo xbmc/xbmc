@@ -659,9 +659,13 @@ JSONRPC_STATUS CVideoLibrary::SetSourceContent(const CVariant& parameterObject, 
     }
   }
 
-  KODI::VIDEO::LIBRARY::SetSourceContent(parsed.path, scraper, parsed.settings,
-                                         parsed.content == ADDON::ContentType::NONE &&
-                                             parsed.clearMode == SourceContentClearMode::REMOVE);
+  if (!KODI::VIDEO::LIBRARY::SetSourceContent(parsed.path, scraper, parsed.settings,
+                                              parsed.content == ADDON::ContentType::NONE &&
+                                                  parsed.clearMode ==
+                                                      SourceContentClearMode::REMOVE))
+  {
+    return InternalError;
+  }
 
   if (parsed.refresh)
   {

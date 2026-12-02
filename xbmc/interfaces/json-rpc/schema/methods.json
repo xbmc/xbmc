@@ -1641,7 +1641,7 @@
   },
   "Playlist.GetItems": {
     "type": "method",
-    "description": "Get all items from playlist, in list order",
+    "description": "Get all items from playlist, in list order unless sort is given. Each entry's position is its place in the list whatever order the answer is in",
     "transport": "Response",
     "permission": "ReadData",
     "params": [
@@ -4625,6 +4625,7 @@
     "returns": "string",
     "errors": [
       "InvalidParams",
+      "InternalError",
       "NotFound"
     ],
     "reasons": {
@@ -5103,17 +5104,33 @@
         "name": "show",
         "description": "Whether the frames are on screen. Omitted leaves that as it is, so a set can be stated before the tool is shown, or changed while it is up",
         "schema": {
-          "type": "boolean"
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            }
+          ],
+          "default": null
         }
       },
       {
         "name": "ratios",
-        "description": "The ratios whose frames are drawn, replacing whatever was drawn before. A ratio the vocabulary does not hold is dropped rather than approximated: an installer naming 2.40 and being shown 2.35 would programme the wrong mask position. An empty array draws no frames",
+        "description": "The ratios whose frames are drawn, replacing whatever was drawn before. A ratio the vocabulary does not hold is dropped rather than approximated: an installer naming 2.40 and being shown 2.35 would programme the wrong mask position. An empty array draws no frames; omitted leaves the frames as they are",
         "schema": {
-          "type": "array",
-          "items": {
-            "type": "number"
-          }
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          ],
+          "default": null
         }
       }
     ],

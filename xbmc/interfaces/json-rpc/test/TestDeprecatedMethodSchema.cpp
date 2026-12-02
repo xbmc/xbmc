@@ -155,6 +155,8 @@ TEST(TestDeprecatedMethodSchema, ADeprecatedMethodNamesAReplacementThatExists)
   for (const auto& [deprecated, replacement] : SUPERSEDED_METHODS)
   {
     ASSERT_TRUE(methods.contains(deprecated)) << deprecated;
+    EXPECT_NE(methods.at(deprecated)["description"].asString().find(replacement), std::string::npos)
+        << deprecated << " does not name " << replacement;
     EXPECT_TRUE(methods.contains(replacement)) << replacement << " does not exist";
   }
 }
@@ -170,6 +172,8 @@ TEST(TestDeprecatedMethodSchema, ADeprecatedPropertyNamesAReplacementThatExists)
     const CVariant& properties = types.at(typeName)["properties"];
 
     ASSERT_TRUE(properties.isMember(property)) << property;
+    EXPECT_NE(properties[property]["description"].asString().find(replacement), std::string::npos)
+        << property << " does not name " << replacement;
     EXPECT_TRUE(properties.isMember(replacement) || methods.contains(replacement))
         << replacement << " is neither a member of " << typeName << " nor a method";
   }
@@ -194,6 +198,12 @@ TEST(TestDeprecatedMethodSchema, AReplacementIsNotItselfDeprecated)
   {
     ASSERT_TRUE(types.contains(typeName)) << typeName;
     const CVariant& properties = types.at(typeName)["properties"];
-    EXPECT_FALSE(properties[replacement]["deprecated"].asBoolean(false)) << replacement;
+    if (properties.isMember(replacement))
+    {
+      EXPECT_FALSE(properties[replacement]["deprecated"].asBoolean(false)) << replacement;
+      continue;
+    }
+    ASSERT_TRUE(methods.contains(replacement)) << replacement;
+    EXPECT_FALSE(methods.at(replacement)["deprecated"].asBoolean(false)) << replacement;
   }
 }

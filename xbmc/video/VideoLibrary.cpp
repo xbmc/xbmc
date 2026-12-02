@@ -365,13 +365,17 @@ bool SetPathHash(const std::string& path, const std::string& hash)
   return WithDatabase([&](CVideoDatabase& db) { return db.SetPathHash(path, hash); });
 }
 
-void SetSourceContent(const std::string& path,
+bool SetSourceContent(const std::string& path,
                       const ADDON::ScraperPtr& scraper,
                       const KODI::VIDEO::SScanSettings& settings,
                       bool removeContent)
 {
-  WithDatabase([&](CVideoDatabase& db)
-               { db.SetSourceContent(path, scraper, settings, removeContent); });
+  return WithDatabase(
+      [&](CVideoDatabase& db)
+      {
+        db.SetSourceContent(path, scraper, settings, removeContent);
+        return true;
+      });
 }
 
 void SetStackTimes(const std::string& filePath, const std::vector<std::chrono::milliseconds>& times)

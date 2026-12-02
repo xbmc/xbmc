@@ -38,12 +38,12 @@ using namespace JSONRPC;
 namespace
 {
 //! Find the setting the "setting" parameter names, failing \p result as the call should when
-//! there is none.
+//! there is none. A hidden setting is answered as one that does not exist.
 JSONRPC_STATUS FindSetting(const CVariant& parameterObject, CVariant& result, SettingPtr& setting)
 {
   const CVariant& id = parameterObject["setting"];
   setting = CServiceBroker::GetSettingsComponent()->GetSettings()->GetSetting(id.asString());
-  if (!setting)
+  if (!setting || !setting->IsVisible())
     return Fail(result, NotFound, Reason::NoSuchSetting, Target("setting", id));
   return OK;
 }
