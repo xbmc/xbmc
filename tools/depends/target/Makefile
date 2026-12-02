@@ -17,6 +17,7 @@ DEPENDS = \
   gmp \
   gnutls \
   harfbuzz \
+  libcdio-gplv3 \
   libffi \
   libgcrypt \
   libgpg-error \
@@ -32,18 +33,13 @@ DEPENDS = \
   python3 \
   pythonmodule-pil \
   pythonmodule-pycryptodome \
+  samba-gplv3 \
   sqlite3 \
   tinyxml \
   xz
 
-ifeq ($(ENABLE_GPLV3),yes)
-  DEPENDS+=samba-gplv3 libcdio-gplv3
-else
-  DEPENDS+=samba libcdio
-endif
-
 ifeq ($(OS),darwin_embedded)
-  EXCLUDED_DEPENDS = libusb libcdio libcdio-gplv3
+  EXCLUDED_DEPENDS = libusb libcdio-gplv3
   ifeq ($(findstring appletv,$(TARGET_PLATFORM)),appletv)
     EXCLUDED_DEPENDS += libshairplay libplist
   endif
@@ -59,7 +55,7 @@ ifeq ($(OS),osx)
 endif
 
 ifeq ($(OS),android)
-  EXCLUDED_DEPENDS = libusb libcdio libcdio-gplv3
+  EXCLUDED_DEPENDS = libusb libcdio-gplv3
   DEPENDS += dummy-libxbmc libdovi libuuid
   PYMODULE_DEPS = dummy-libxbmc
   LIBUUID = libuuid
@@ -68,7 +64,7 @@ endif
 ifeq ($(OS),wasm)
   DEPENDS += libuuid
   LIBUUID = libuuid
-  EXCLUDED_DEPENDS = libusb samba samba-gplv3 libcdio libcdio-gplv3
+  EXCLUDED_DEPENDS = libusb samba-gplv3 libcdio-gplv3
 endif
 
 ZLIB=
@@ -165,7 +161,6 @@ libass: fontconfig fribidi harfbuzz freetype2 $(ICONV)
 libbdplus: libaacs libgcrypt libgpg-error
 libbluray: fontconfig freetype2 $(ICONV) udfread libxml2 $(LIBAACS) $(LIBDPLUS) $(APACHEANT)
 libcdio-gplv3: $(ICONV)
-libcdio: $(ICONV)
 libdisplay-info: hwdata
 libevdev: libudev
 libgcrypt: libgpg-error

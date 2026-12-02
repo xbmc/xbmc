@@ -33,10 +33,8 @@ NATIVE= \
   zlib
 
 # only needed by samba-gplv3
-ifeq ($(ENABLE_GPLV3),yes)
-  ifneq ($(OS),wasm)
-    NATIVE += heimdal perlmodule-parseyapp
-  endif
+ifneq ($(OS),wasm)
+  NATIVE += heimdal perlmodule-parseyapp
 endif
 
 ifneq ($(NATIVE_OS),osx)
