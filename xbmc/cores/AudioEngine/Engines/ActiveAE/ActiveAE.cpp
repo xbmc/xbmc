@@ -453,6 +453,8 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           return;
         case CActiveAEControlProtocol::MUTE:
           m_muted = *(bool*)msg->data;
+          // always tell the sink, it may be (re)opened later
+          m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::MUTE, &m_muted, sizeof(bool));
           return;
         case CActiveAEControlProtocol::KEEPCONFIG:
           m_extKeepConfig = std::chrono::milliseconds(*reinterpret_cast<unsigned int*>(msg->data));
@@ -2089,6 +2091,7 @@ bool CActiveAE::InitSink()
         m_openedDevice = openedDevice.name;
       }
       m_sinkHasVolume = data->hasVolume;
+      m_sinkHasMute = data->hasMute;
       m_sinkFallback = data->fallback;
       if (m_sinkFallback)
       {
@@ -2606,7 +2609,7 @@ bool CActiveAE::RunStages()
 
         // mix gui sounds
         MixSounds(*(out->pkt));
-        if (!m_sinkHasVolume || m_muted)
+        if (!m_sinkHasVolume || (m_muted && !m_sinkHasMute))
           Deamplify(*(out->pkt));
 
         if (m_mode == MODE_TRANSCODE && m_encoder)
@@ -3006,10 +3009,12 @@ void CActiveAE::MixSounds(CSoundPacket &dstSample)
 
 void CActiveAE::Deamplify(CSoundPacket &dstSample)
 {
-  if (m_volumeScaled < 1.0f || m_muted)
+  // a sink that can mute does so at its output, which also covers what it already buffered
+  const bool muted = m_muted && !m_sinkHasMute;
+  if (m_volumeScaled < 1.0f || muted)
   {
     int nb_floats = dstSample.nb_samples * dstSample.config.channels / dstSample.planes;
-    float volume = m_muted ? 0.0f : m_volumeScaled;
+    float volume = muted ? 0.0f : m_volumeScaled;
 
     for(int j=0; j<dstSample.planes; j++)
     {

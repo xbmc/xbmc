@@ -88,5 +88,16 @@ public:
     This method sets the volume control, volume ranges from 0.0 to 1.0.
   */
   virtual void SetVolume(float volume) {}
+
+  /*
+    Indicates if the sink can mute at its output, i.e. including the audio it has
+    already buffered. The engine then leaves muting to the sink.
+  */
+  virtual bool HasMute() { return false; }
+
+  /*
+    Mutes or unmutes the output of the sink, only called if HasMute() returns true.
+  */
+  virtual void SetMute(bool mute) {}
 };
 
