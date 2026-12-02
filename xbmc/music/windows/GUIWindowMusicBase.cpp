@@ -740,6 +740,7 @@ void CGUIWindowMusicBase::OnRetrieveMusicInfo(CFileItemList& items)
 
 bool CGUIWindowMusicBase::GetDirectory(const std::string &strDirectory, CFileItemList &items)
 {
+  auto& localizeStrings{CServiceBroker::GetResourcesComponent().GetLocalizeStrings()};
   items.ClearArt();
   bool bResult = CGUIMediaWindow::GetDirectory(strDirectory, items);
   if (bResult)
@@ -799,15 +800,14 @@ bool CGUIWindowMusicBase::GetDirectory(const std::string &strDirectory, CFileIte
         !items.Contains(ITEM::PLACEHOLDER::NEW_PLAYLIST))
     {
       CFileItemPtr newPlaylist(new CFileItem(PARTYMODE::RulesPath(PLAYLIST::Audio),false));
-      newPlaylist->SetLabel(
-          CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(16035));
+      newPlaylist->SetLabel(localizeStrings.Get(16035));
       newPlaylist->SetLabelPreformatted(true);
       newPlaylist->SetArt(ART::TYPE::ICON, ART::DEFAULT::PARTY_MODE);
       newPlaylist->SetFolder(true);
       items.Add(newPlaylist);
 
       newPlaylist = std::make_shared<CFileItem>(ITEM::PLACEHOLDER::NEW_PLAYLIST, false);
-      newPlaylist->SetLabel(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(525));
+      newPlaylist->SetLabel(localizeStrings.Get(525));
       newPlaylist->SetArt(ART::TYPE::ICON, ART::DEFAULT::ADD_SOURCE);
       newPlaylist->SetLabelPreformatted(true);
       newPlaylist->SetSpecialSort(SortSpecial::BOTTOM);
@@ -816,8 +816,7 @@ bool CGUIWindowMusicBase::GetDirectory(const std::string &strDirectory, CFileIte
 
       newPlaylist = std::make_shared<CFileItem>(
           std::string{ITEM::PLACEHOLDER::NEW_SMART_PLAYLIST} + "music", false);
-      newPlaylist->SetLabel(
-          CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(21437));
+      newPlaylist->SetLabel(localizeStrings.Get(21437));
       newPlaylist->SetArt(ART::TYPE::ICON, ART::DEFAULT::ADD_SOURCE);
       newPlaylist->SetLabelPreformatted(true);
       newPlaylist->SetSpecialSort(SortSpecial::BOTTOM);

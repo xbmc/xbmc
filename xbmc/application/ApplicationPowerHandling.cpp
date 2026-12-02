@@ -254,6 +254,7 @@ void CApplicationPowerHandling::CheckOSScreenSaverInhibitionSetting()
 
 void CApplicationPowerHandling::CheckScreenSaverAndDPMS()
 {
+  const auto settings{CServiceBroker::GetSettingsComponent()->GetSettings()};
   bool maybeScreensaver = true;
   if (m_dpmsIsActive)
     maybeScreensaver = false;
@@ -276,8 +277,7 @@ void CApplicationPowerHandling::CheckScreenSaverAndDPMS()
     maybeDPMS = false;
   else if (!dpms || !dpms->IsSupported())
     maybeDPMS = false;
-  else if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
-               CSettings::SETTING_POWERMANAGEMENT_DISPLAYSOFF) <= 0)
+  else if (settings->GetInt(CSettings::SETTING_POWERMANAGEMENT_DISPLAYSOFF) <= 0)
     maybeDPMS = false;
 
   // whether the current state of the application should be regarded as active even when there is no
@@ -302,20 +302,18 @@ void CApplicationPowerHandling::CheckScreenSaverAndDPMS()
 
   // Are we playing audio and screensaver is disabled globally for audio?
   else if (appPlayer && appPlayer->IsPlayingAudio() &&
-           CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
-               CSettings::SETTING_SCREENSAVER_DISABLEFORAUDIO))
+           settings->GetBool(CSettings::SETTING_SCREENSAVER_DISABLEFORAUDIO))
   {
     haveIdleActivity = true;
   }
 
   // Handle OS screen saver state
-  if (haveIdleActivity && CServiceBroker::GetWinSystem()->GetOSScreenSaver())
+  if (haveIdleActivity && winSystem->GetOSScreenSaver())
   {
     // Always inhibit OS screen saver during these kinds of activities
     if (!m_screensaverInhibitor)
     {
-      m_screensaverInhibitor =
-          CServiceBroker::GetWinSystem()->GetOSScreenSaver()->CreateInhibitor();
+      m_screensaverInhibitor = winSystem->GetOSScreenSaver()->CreateInhibitor();
     }
   }
   else if (m_screensaverInhibitor)
@@ -350,17 +348,12 @@ void CApplicationPowerHandling::CheckScreenSaverAndDPMS()
   float elapsed = m_screenSaverTimer.IsRunning() ? m_screenSaverTimer.GetElapsedSeconds() : 0.f;
 
   // DPMS has priority (it makes the screensaver not needed)
-  if (maybeDPMS && elapsed > CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
-                                 CSettings::SETTING_POWERMANAGEMENT_DISPLAYSOFF) *
-                                 60)
+  if (maybeDPMS && elapsed > settings->GetInt(CSettings::SETTING_POWERMANAGEMENT_DISPLAYSOFF) * 60)
   {
     ToggleDPMS(false);
     WakeUpScreenSaver();
   }
-  else if (maybeScreensaver &&
-           elapsed > CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
-                         CSettings::SETTING_SCREENSAVER_TIME) *
-                         60)
+  else if (maybeScreensaver && elapsed > settings->GetInt(CSettings::SETTING_SCREENSAVER_TIME) * 60)
   {
     ActivateScreenSaver();
   }
