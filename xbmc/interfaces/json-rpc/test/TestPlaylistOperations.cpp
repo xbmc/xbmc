@@ -88,6 +88,20 @@ TEST(TestPlaylistOperations, NothingAddedFailsForTheFirstMissingItemsReason)
   EXPECT_EQ(first, result["target"]["file"].asString());
 }
 
+//! \brief A property that does not exist fails the call without answering the ones before it
+TEST(TestPlaylistOperations, AnUnknownPropertyLeavesNoPartialResult)
+{
+  CVariant params(CVariant::VariantTypeObject);
+  params["playlist"] = "video";
+  params["properties"] = CVariant(CVariant::VariantTypeArray);
+  params["properties"].push_back("type");
+  params["properties"].push_back("nonexistent");
+
+  CVariant result;
+  EXPECT_EQ(InvalidParams, CPlaylistOperations::GetProperties(params, result));
+  EXPECT_FALSE(result.isMember("type"));
+}
+
 //! \brief An item that names nothing Kodi can resolve is not playable
 TEST(TestPlaylistOperations, AnUnresolvableItemIsNotPlayable)
 {

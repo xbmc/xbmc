@@ -2244,7 +2244,7 @@
       {
         "name": "playCount",
         "schema": {
-          "$ref": "#/$defs/Optional.Integer"
+          "$ref": "#/$defs/Optional.Video.PlayCount"
         }
       },
       {
@@ -5032,7 +5032,8 @@
         "no-such-path"
       ],
       "Unavailable": [
-        "feature-disabled"
+        "feature-disabled",
+        "no-screenshot-folder"
       ]
     }
   },

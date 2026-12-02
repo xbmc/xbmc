@@ -3067,6 +3067,14 @@
     ],
     "default": null
   },
+  "Optional.Video.PlayCount": {
+    "type": [
+      "null",
+      "integer"
+    ],
+    "minimum": 0,
+    "default": null
+  },
   "Video.Details.Base": {
     "allOf": [
       {
@@ -3232,7 +3240,7 @@
         "$ref": "#/$defs/Optional.String"
       },
       "playCount": {
-        "$ref": "#/$defs/Optional.Integer"
+        "$ref": "#/$defs/Optional.Video.PlayCount"
       },
       "runtime": {
         "description": "Runtime in seconds",
@@ -3465,7 +3473,7 @@
         "$ref": "#/$defs/Optional.String"
       },
       "playCount": {
-        "$ref": "#/$defs/Optional.Integer"
+        "$ref": "#/$defs/Optional.Video.PlayCount"
       },
       "studio": {
         "$ref": "#/$defs/Optional.Array.String"
@@ -3675,7 +3683,7 @@
         "$ref": "#/$defs/Optional.String"
       },
       "playCount": {
-        "$ref": "#/$defs/Optional.Integer"
+        "$ref": "#/$defs/Optional.Video.PlayCount"
       },
       "runtime": {
         "description": "Runtime in seconds",
@@ -3798,7 +3806,7 @@
         "$ref": "#/$defs/Optional.String"
       },
       "playCount": {
-        "$ref": "#/$defs/Optional.Integer"
+        "$ref": "#/$defs/Optional.Video.PlayCount"
       },
       "runtime": {
         "description": "Runtime in seconds",
@@ -6108,6 +6116,21 @@
       },
       "songVideoUrl": {
         "type": "string"
+      },
+      "musicBrainzAlbumId": {
+        "type": "string"
+      },
+      "musicBrainzReleaseGroupId": {
+        "type": "string"
+      },
+      "genreId": {
+        "$ref": "#/$defs/Array.Integer"
+      },
+      "dateModified": {
+        "type": "string"
+      },
+      "dateNew": {
+        "type": "string"
       }
     }
   },
@@ -6223,7 +6246,6 @@
         "dateModified",
         "dateNew",
         "customProperties",
-        "albumDuration",
         "songVideoUrl",
         "stationName"
       ]
@@ -6259,6 +6281,12 @@
       },
       "endTime": {
         "type": "string"
+      },
+      "episodeName": {
+        "type": "string"
+      },
+      "episodePart": {
+        "type": "integer"
       }
     }
   },
@@ -6355,7 +6383,6 @@
         "dateModified",
         "dateNew",
         "customProperties",
-        "albumDuration",
         "userRating",
         "songVideoUrl"
       ]
@@ -7238,8 +7265,7 @@
       "type",
       "enabled",
       "level"
-    ],
-    "additionalProperties": false
+    ]
   },
   "Setting.Details.SettingBool": {
     "allOf": [
@@ -7259,7 +7285,7 @@
       "value",
       "default"
     ],
-    "additionalProperties": false
+    "unevaluatedProperties": false
   },
   "Setting.Details.SettingInt": {
     "allOf": [
@@ -7306,7 +7332,7 @@
       "value",
       "default"
     ],
-    "additionalProperties": false
+    "unevaluatedProperties": false
   },
   "Setting.Details.SettingNumber": {
     "allOf": [
@@ -7338,7 +7364,7 @@
       "step",
       "maximum"
     ],
-    "additionalProperties": false
+    "unevaluatedProperties": false
   },
   "Setting.Details.SettingString": {
     "allOf": [
@@ -7399,7 +7425,7 @@
     "required": [
       "data"
     ],
-    "additionalProperties": false
+    "unevaluatedProperties": false
   },
   "Setting.Details.SettingList": {
     "allOf": [
@@ -7437,7 +7463,7 @@
       "definition",
       "delimiter"
     ],
-    "additionalProperties": false
+    "unevaluatedProperties": false
   },
   "Setting.Details.SettingPath": {
     "allOf": [
@@ -7459,7 +7485,7 @@
     "required": [
       "writable"
     ],
-    "additionalProperties": false
+    "unevaluatedProperties": false
   },
   "Setting.Details.SettingAddon": {
     "allOf": [
@@ -7475,7 +7501,7 @@
     "required": [
       "addonType"
     ],
-    "additionalProperties": false
+    "unevaluatedProperties": false
   },
   "Setting.Details.SettingDate": {
     "allOf": [
@@ -7483,7 +7509,7 @@
         "$ref": "#/$defs/Setting.Details.SettingString"
       }
     ],
-    "additionalProperties": false
+    "unevaluatedProperties": false
   },
   "Setting.Details.SettingTime": {
     "allOf": [
@@ -7491,7 +7517,7 @@
         "$ref": "#/$defs/Setting.Details.SettingString"
       }
     ],
-    "additionalProperties": false
+    "unevaluatedProperties": false
   },
   "Setting.Details.Setting": {
     "anyOf": [
@@ -7564,7 +7590,7 @@
         "uniqueItems": true
       }
     },
-    "additionalProperties": false
+    "unevaluatedProperties": false
   },
   "Setting.Details.Section": {
     "allOf": [
@@ -7582,7 +7608,7 @@
         "uniqueItems": true
       }
     },
-    "additionalProperties": false
+    "unevaluatedProperties": false
   },
   "Player.Chapter": {
     "type": "object",

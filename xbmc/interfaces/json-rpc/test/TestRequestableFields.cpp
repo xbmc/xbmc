@@ -14,6 +14,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -74,6 +75,24 @@ TEST(TestRequestableFields, EveryRequestableFieldIsDeclared)
     {
       EXPECT_TRUE(declared.contains(field))
           << name << " offers \"" << field << "\", which " << details << " does not declare";
+    }
+  }
+}
+
+//! \brief The listings answer list items, so what they offer is what a list item declares
+TEST(TestRequestableFields, EveryListedFieldIsDeclaredByTheListItem)
+{
+  const std::map<std::string, CVariant> types{ShippedTypes()};
+
+  for (const auto& [fields, item] :
+       {std::pair<std::string, std::string>{"List.Fields.Files", "List.Item.File"},
+        {"List.Fields.All", "List.Item.All"}})
+  {
+    const std::set<std::string> declared{DeclaredProperties(types, item)};
+    for (const std::string& field : EnumValues(types.at(fields)["items"]))
+    {
+      EXPECT_TRUE(declared.contains(field))
+          << fields << " offers \"" << field << "\", which " << item << " does not declare";
     }
   }
 }

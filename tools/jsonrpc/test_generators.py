@@ -177,6 +177,31 @@ class TestOpenRpcDocument(unittest.TestCase):
         self.assertTrue(schemas["Input.Action"].get("x-kodi-runtime-enum"))
         self.assertTrue(schemas["GUI.Window"].get("x-kodi-runtime-enum"))
 
+    @unittest.skipIf(jsonschema is None, "jsonschema is not installed")
+    def test_a_composed_type_admits_its_bases_properties_and_nothing_else(self):
+        def errors(name, instance):
+            validator = jsonschema.Draft202012Validator({
+                "components": self.document["components"],
+                "$ref": kodi_schema.COMPONENT_SCHEMA_PREFIX + name,
+            })
+            return [error.message for error in validator.iter_errors(instance)]
+
+        control = {"type": "toggle", "format": "boolean", "delayed": False}
+        setting = {"id": "a.b", "label": "A", "help": "", "type": "boolean",
+                   "enabled": True, "level": "basic", "control": control,
+                   "value": True, "default": False}
+        path = {"id": "a.c", "label": "C", "type": "path", "enabled": True,
+                "level": "basic", "value": "", "default": "", "allowEmpty": True,
+                "allowNewOption": False, "writable": True}
+        category = {"id": "c", "label": "C",
+                    "groups": [{"id": "g", "settings": [setting, path]}]}
+
+        self.assertEqual(errors("Setting.Details.SettingBool", setting), [])
+        self.assertEqual(errors("Setting.Details.SettingPath", path), [])
+        self.assertEqual(errors("Setting.Details.Category", category), [])
+        self.assertEqual(errors("Setting.Details.Setting", setting), [])
+        self.assertTrue(errors("Setting.Details.SettingBool", dict(setting, unknown=1)))
+
 
 class TestUnresolvedReferences(unittest.TestCase):
 

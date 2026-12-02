@@ -564,6 +564,17 @@ bool JSONSchemaTypeDefinition::Parse(const CVariant& value)
         return false;
       }
     }
+
+    if (value.isMember("unevaluatedProperties"))
+    {
+      if (!value["unevaluatedProperties"].isBoolean())
+      {
+        CLog::Log(LOGDEBUG, "JSONRPC: Unsupported unevaluatedProperties definition in type {}",
+                  name);
+        return false;
+      }
+      hasUnevaluatedProperties = value["unevaluatedProperties"].asBoolean();
+    }
   }
 
   // If the defined parameter is an array
@@ -859,6 +870,19 @@ JSONRPC_STATUS JSONSchemaTypeDefinition::Check(const CVariant& value,
       }
     }
 
+    if (!hasUnevaluatedProperties)
+    {
+      for (auto member = value.begin_map(); member != value.end_map(); ++member)
+      {
+        if (!Evaluates(member->first))
+        {
+          errorData["message"] = "Unexpected unevaluated properties received";
+          errorData.erase("property");
+          return InvalidParams;
+        }
+      }
+    }
+
     // Additional properties are not allowed
     if (handled < value.size())
     {
@@ -1110,8 +1134,27 @@ void JSONSchemaTypeDefinition::Print(bool isGlobal,
         output["additionalProperties"] = false;
       else if (additionalProperties != nullptr && additionalProperties->type != AnyValue)
         additionalProperties->Print(false, true, printDescriptions, output["additionalProperties"]);
+
+      if (!hasUnevaluatedProperties)
+      {
+        output["unevaluatedProperties"] = false;
+      }
     }
   }
+}
+
+bool JSONSchemaTypeDefinition::Evaluates(const std::string& property) const
+{
+  // an absent additionalProperties is represented as one of any type, which evaluates nothing
+  if (properties.contains(property) ||
+      (hasAdditionalProperties && additionalProperties != nullptr &&
+       additionalProperties->type != AnyValue))
+  {
+    return true;
+  }
+
+  return std::ranges::any_of(extends, [&property](const JSONSchemaTypeDefinitionPtr& base)
+                             { return base->Evaluates(property); });
 }
 
 void JSONSchemaTypeDefinition::ResolveReference()

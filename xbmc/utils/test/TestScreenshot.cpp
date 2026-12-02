@@ -131,6 +131,14 @@ TEST_F(TestScreenshotDeletion, ClearingAnEmptyFolderIsNotAFailure)
   EXPECT_EQ(0u, removed.deleted);
 }
 
+TEST_F(TestScreenshotDeletion, WithNoFolderThereIsNothingToDeleteFrom)
+{
+  m_screenshotPath.emplace(CSettings::SETTING_DEBUG_SCREENSHOTPATH, "");
+
+  EXPECT_EQ(Error::NO_FOLDER, CScreenShot::DeleteScreenshots().error);
+  EXPECT_EQ(Error::NO_FOLDER, CScreenShot::DeleteScreenshots("screenshot00000.png").error);
+}
+
 TEST_F(TestScreenshotDeletion, DeletesTheOneNamed)
 {
   Write("screenshot00000.png");

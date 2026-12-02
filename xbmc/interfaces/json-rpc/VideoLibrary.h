@@ -12,6 +12,7 @@
 #include "JSONRPC.h"
 #include "utils/Artwork.h"
 #include "utils/DatabaseUtils.h"
+#include "video/VideoDatabase.h"
 
 #include <memory>
 #include <string>
@@ -20,7 +21,6 @@
 
 class CFileItem;
 class CFileItemList;
-class CVideoDatabase;
 class CVariant;
 
 namespace JSONRPC
@@ -74,8 +74,21 @@ public:
   static JSONRPC_STATUS Export(const CVariant& parameterObject, CVariant& result);
   static JSONRPC_STATUS Clean(const CVariant& parameterObject, CVariant& result);
 
-  static bool FillFileItem(const std::string& strFilename, std::shared_ptr<CFileItem>& item);
+  /*!
+   \brief Describes \p item from the video library entry at \p strFilename
+   \param videoDatabase An open connection to ask, or nullptr to open one for the call
+   */
+  static bool FillFileItem(const std::string& strFilename,
+                           std::shared_ptr<CFileItem>& item,
+                           CVideoDatabase* videoDatabase = nullptr);
   static bool FillFileItemList(const CVariant& parameterObject, CFileItemList& list);
+
+  /*!
+   \brief Reads the play count, last played date and resume point \p properties set
+   \return InvalidParams for a lastPlayed that is neither empty nor a date and time
+   */
+  static JSONRPC_STATUS ReadPlayState(const CVariant& properties,
+                                      CVideoDatabase::PlayStateEdit& playState);
 
 protected:
   //! What a Set*Details call changes about an item's artwork, and which details it names

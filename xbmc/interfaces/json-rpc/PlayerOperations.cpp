@@ -1324,8 +1324,11 @@ JSONRPC_STATUS CPlayerOperations::GoTo(const CVariant& parameterObject, CVariant
   const auto appMessenger{CServiceBroker::GetAppMessenger()};
   return ForEachOnList(
       parameterObject, result,
-      [&](PlayerType player) -> JSONRPC_STATUS
+      [&](PlayerType target) -> JSONRPC_STATUS
       {
+        // "video" names the video playlist, never a slideshow shown over it
+        const PlayerType player{NamedType(parameterObject["playlist"]) == PLAYLIST::Video ? Video
+                                                                                          : target};
         CVariant to = parameterObject["to"];
         if (player == Picture)
         {
@@ -1368,7 +1371,7 @@ JSONRPC_STATUS CPlayerOperations::GoTo(const CVariant& parameterObject, CVariant
         }
         else if (to.isInteger())
         {
-          if (IsPVRChannel() && !elsewhere)
+          if (!elsewhere && IsPVRChannel())
             appMessenger->SendMsg(TMSG_GUI_ACTION, WINDOW_INVALID, -1,
                                   TransferToMessenger(std::make_unique<CAction>(
                                       ACTION_CHANNEL_SWITCH, static_cast<float>(to.asInteger()))));
@@ -1486,6 +1489,11 @@ JSONRPC_STATUS CPlayerOperations::SetVideoStream(const CVariant& parameterObject
       [&](PlayerType) -> JSONRPC_STATUS
       {
         const auto appPlayer = AppPlayer();
+        if (!appPlayer->HasPlayer())
+        {
+          return Fail(result, FailedToExecute, Reason::NothingPlaying);
+        }
+
         int streamCount = appPlayer->GetVideoStreamCount();
         if (streamCount <= 0)
         {

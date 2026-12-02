@@ -15,6 +15,7 @@
 #include "ServiceBroker.h"
 #include "Util.h"
 #include "VideoLibrarySetSourceContent.h"
+#include "XBDateTime.h"
 #include "addons/AddonManager.h"
 #include "addons/Scraper.h"
 #include "addons/addoninfo/AddonInfo.h"
@@ -171,25 +172,6 @@ JSONRPC_STATUS CheckForKind(const KindTraits& traits,
   return OK;
 }
 
-//! The play state an edit's \p properties set, as \p details hold them after it
-CVideoDatabase::PlayStateEdit PlayStateEditOf(const CVariant& properties,
-                                              const CVideoInfoTag& details)
-{
-  const auto given{[&properties](const char* name)
-                   { return properties.isMember(name) && !properties[name].isNull(); }};
-
-  CVideoDatabase::PlayStateEdit edit;
-  if (given(FIELD::PLAY_COUNT))
-    edit.playCount = details.GetPlayCount();
-  if (given(FIELD::LAST_PLAYED))
-    edit.lastPlayed = details.m_lastPlayed;
-  if (given(FIELD::RESUME))
-    edit.resume =
-        CVideoDatabase::PlayStateEdit::Resume{properties[FIELD::RESUME]["position"].asDouble(),
-                                              properties[FIELD::RESUME]["total"].asDouble()};
-  return edit;
-}
-
 //! Asks the database with a connection of its own; nullopt if it cannot be opened
 template<typename Question>
 std::optional<bool> Ask(Question&& question)
@@ -336,6 +318,12 @@ JSONRPC_STATUS CVideoLibrary::SetItemProperties(const CVariant& parameterObject,
       status != OK)
     return status;
 
+  CVideoDatabase::PlayStateEdit playState;
+  if (const JSONRPC_STATUS status = ReadPlayState(properties, playState); status != OK)
+  {
+    return status;
+  }
+
   CFileItem stored;
   if (const JSONRPC_STATUS status =
           ResolveItem(traits->kind, id, KINDS.ItemTarget(traits->kind, id), stored, result);
@@ -348,7 +336,7 @@ JSONRPC_STATUS CVideoLibrary::SetItemProperties(const CVariant& parameterObject,
     infos.SetSortTitle(properties["title"].asString());
 
   switch (KODI::VIDEO::LIBRARY::EditItem(traits->type, id, infos, edit.artwork, edit.removedArtwork,
-                                         edit.updatedDetails, PlayStateEditOf(properties, infos)))
+                                         edit.updatedDetails, playState))
   {
     case CVideoDatabase::EditResult::DONE:
       break;
@@ -387,6 +375,12 @@ JSONRPC_STATUS CVideoLibrary::AddItem(const CVariant& parameterObject, CVariant&
       status != OK)
     return status;
 
+  CVideoDatabase::PlayStateEdit playState;
+  if (const JSONRPC_STATUS status = ReadPlayState(properties, playState); status != OK)
+  {
+    return status;
+  }
+
   const int tvShowId{static_cast<int>(parameterObject["tvShowId"].asInteger())};
   if (tvShowId != -1 && traits->kind != VideoKind::Episode)
     return RefuseForKind("tvShowId", traits->type, result);
@@ -403,7 +397,7 @@ JSONRPC_STATUS CVideoLibrary::AddItem(const CVariant& parameterObject, CVariant&
 
   int id{-1};
   switch (KODI::VIDEO::LIBRARY::AddItem(traits->type, path, infos, edit.artwork, tvShowId,
-                                        PlayStateEditOf(properties, infos), id))
+                                        playState, id))
   {
     case CVideoDatabase::AddResult::ADDED:
       break;
@@ -732,12 +726,15 @@ JSONRPC_STATUS CVideoLibrary::Clean(const CVariant& parameterObject, CVariant& r
   return ACK;
 }
 
-bool CVideoLibrary::FillFileItem(const std::string& strFilename, std::shared_ptr<CFileItem>& item)
+bool CVideoLibrary::FillFileItem(const std::string& strFilename,
+                                 std::shared_ptr<CFileItem>& item,
+                                 CVideoDatabase* videoDatabase /* = nullptr */)
 {
   if (strFilename.empty())
     return false;
 
-  const bool filled{KODI::VIDEO::LIBRARY::DescribePath(strFilename, *item)};
+  const bool filled{videoDatabase ? videoDatabase->DescribePath(strFilename, *item)
+                                  : KODI::VIDEO::LIBRARY::DescribePath(strFilename, *item)};
 
   if (item->GetLabel().empty())
   {
@@ -747,6 +744,34 @@ bool CVideoLibrary::FillFileItem(const std::string& strFilename, std::shared_ptr
   }
 
   return filled;
+}
+
+JSONRPC_STATUS CVideoLibrary::ReadPlayState(const CVariant& properties,
+                                            CVideoDatabase::PlayStateEdit& playState)
+{
+  if (ParameterNotNull(properties, FIELD::PLAY_COUNT))
+  {
+    playState.playCount = static_cast<int>(properties[FIELD::PLAY_COUNT].asInteger());
+  }
+
+  if (ParameterNotNull(properties, FIELD::LAST_PLAYED))
+  {
+    // an empty date clears it
+    const std::string date{properties[FIELD::LAST_PLAYED].asString()};
+    CDateTime lastPlayed;
+    if (!date.empty() && !lastPlayed.SetFromDBDateTime(date))
+    {
+      return InvalidParams;
+    }
+    playState.lastPlayed = lastPlayed;
+  }
+
+  if (const CVariant& resume{properties[FIELD::RESUME]}; !resume.isNull())
+  {
+    playState.resume = CVideoDatabase::PlayStateEdit::Resume{resume["position"].asDouble(),
+                                                             resume["total"].asDouble()};
+  }
+  return OK;
 }
 
 bool CVideoLibrary::FillFileItemList(const CVariant &parameterObject, CFileItemList &list)

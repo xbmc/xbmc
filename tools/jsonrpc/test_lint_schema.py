@@ -48,6 +48,17 @@ class TestLintSchema(unittest.TestCase):
         self.assertTrue(any("tuple-form 'items'" in p for p in problems), problems)
         self.assertTrue(any("boolean 'exclusiveMinimum'" in p for p in problems), problems)
 
+    def test_a_composition_closed_with_additional_properties_is_reported(self):
+        problems = self.lint_with("types.json", "Setting.Details.SettingBool",
+                                  additionalProperties=False)
+        self.assertTrue(any("beside 'allOf'" in p for p in problems), problems)
+
+    def test_a_closed_type_extended_by_another_is_reported(self):
+        problems = self.lint_with("types.json", "Setting.Details.Base",
+                                  unevaluatedProperties=False)
+        self.assertTrue(any("extends Setting.Details.Base, which is closed" in p
+                            for p in problems), problems)
+
     def test_a_type_defined_after_the_type_extending_it_is_reported(self):
         schemas = copy.deepcopy(self.schemas)
         types = schemas["types.json"]

@@ -234,7 +234,7 @@ JSONRPC_STATUS CGUIOperations::DeleteScreenshots(const CVariant& parameterObject
     case CScreenShot::ScreenshotError::NOT_FOUND:
       return Fail(result, NotFound, Reason::NoSuchPath, Target(parameterObject, "file"));
     case CScreenShot::ScreenshotError::NO_FOLDER:
-      return Unavailable;
+      return Fail(result, Unavailable, Reason::NoScreenshotFolder);
     case CScreenShot::ScreenshotError::FAILED:
       return Fail(result, FailedToExecute, Reason::DeleteFailed);
     case CScreenShot::ScreenshotError::NONE:

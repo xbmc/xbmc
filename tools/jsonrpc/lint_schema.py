@@ -43,6 +43,10 @@ def lint_schema(data, path, problems):
     for bound in ("exclusiveMinimum", "exclusiveMaximum"):
         if isinstance(data.get(bound), bool):
             problems.append(f"{path}: draft-03 boolean '{bound}'")
+    if "allOf" in data and data.get("additionalProperties") is False:
+        # draft-03 merged an extended type's properties; 2020-12 does not
+        problems.append(f"{path}: 'additionalProperties' false beside 'allOf' rejects what "
+                        "the bases declare - close it with 'unevaluatedProperties' false")
     if "required" in data and not isinstance(data["required"], list):
         # 2020-12 spells requiredness as an array on the containing object; a
         # draft-03 flag on the property itself is ignored by the C++ parser.
@@ -96,13 +100,18 @@ def lint(schemas):
     # types must stay topologically ordered: the C++ parser resolves an
     # out-of-order allOf reference against an unparsed stub
     seen = set()
-    for name, definition in schemas["types.json"].items():
+    types = schemas["types.json"]
+    for name, definition in types.items():
         for member in definition.get("allOf", []) or []:
             ref = member.get("$ref", "")
             base = ref.removeprefix(kodi_schema.DEFS_PREFIX)
             if base not in seen:
                 problems.append(f"types.json:{name}: allOf references {base} "
                                 "before it is defined")
+            elif any(types[base].get(key) is False
+                     for key in ("additionalProperties", "unevaluatedProperties")):
+                problems.append(f"types.json:{name}: extends {base}, which is closed and "
+                                "so rejects what it adds")
         seen.add(name)
 
     for filename in kodi_schema.SCHEMA_FILES:

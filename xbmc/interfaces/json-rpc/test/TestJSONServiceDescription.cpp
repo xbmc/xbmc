@@ -242,6 +242,47 @@ TEST_F(TestJSONServiceDescription, ExtendedType)
                   output);
 }
 
+//! \brief A composition closed with unevaluatedProperties admits what it and its bases declare
+TEST_F(TestJSONServiceDescription, AClosedCompositionAdmitsWhatItsBasesDeclare)
+{
+  ASSERT_TRUE(CJSONServiceDescription::AddType(R"({"Closed.Base": {
+    "type": "object",
+    "properties": { "a": { "type": "string" } }
+  }})"));
+  ASSERT_TRUE(CJSONServiceDescription::AddType(R"({"Closed.Middle": {
+    "allOf": [ { "$ref": "#/$defs/Closed.Base" } ],
+    "properties": { "b": { "type": "integer" } }
+  }})"));
+  ASSERT_TRUE(CJSONServiceDescription::AddType(R"({"Closed.Derived": {
+    "allOf": [ { "$ref": "#/$defs/Closed.Middle" } ],
+    "properties": { "c": { "type": "boolean" } },
+    "unevaluatedProperties": false
+  }})"));
+  ASSERT_TRUE(AddTestMethod(
+      "Test.Closed",
+      R"([ { "name": "data", "required": true, "schema": { "$ref": "#/$defs/Closed.Derived" } } ])"));
+  CJSONServiceDescription::ResolveReferences();
+
+  CVariant output;
+  EXPECT_EQ(OK, Call("Test.Closed", R"({"data": {"a": "x", "b": 1, "c": true}})", output));
+  EXPECT_EQ(InvalidParams, Call("Test.Closed", R"({"data": {"a": "x", "d": 1}})", output));
+  EXPECT_EQ("Unexpected unevaluated properties received", output["stack"]["message"].asString());
+
+  const CVariant types{Introspect()["$defs"]};
+  EXPECT_FALSE(types["Closed.Derived"]["unevaluatedProperties"].asBoolean(true));
+  EXPECT_FALSE(types["Closed.Middle"].isMember("unevaluatedProperties"));
+  EXPECT_FALSE(types["Closed.Derived"].isMember("additionalProperties"));
+}
+
+//! \brief Only the boolean form is understood, so a schema in its place is not read as open
+TEST_F(TestJSONServiceDescription, AnUnevaluatedPropertiesSchemaFailsParse)
+{
+  EXPECT_FALSE(CJSONServiceDescription::AddType(R"({"Closed.Schema": {
+    "type": "object",
+    "unevaluatedProperties": { "type": "string" }
+  }})"));
+}
+
 TEST_F(TestJSONServiceDescription, ForwardReferences)
 {
   // A reference to a type that arrives later parks until the base has parsed; methods are

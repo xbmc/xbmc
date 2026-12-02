@@ -471,7 +471,9 @@ entry for a file is what it was.
 returned bare listings. Both modes now return the same details for the same
 entry, so `"media": "files"` is the mode to browse with. A request naming no
 `properties`, or only file properties, still gets the plain listing and costs
-no library lookups.
+no library lookups. `albumDuration`, which no listed entry ever carried, is no
+longer offered and is refused as `InvalidParams`, here and in
+`Files.GetFileDetails`, `Playlist.GetItems` and `Player.GetItem`.
 
 **Tv show folders resolve.** Version 13 looked up movies, episodes and music
 videos, never shows. A show's folder now carries the details
@@ -660,6 +662,7 @@ The description was JSON Schema draft-03. It is now 2020-12:
 |---|---|
 | types under `"types"` | types under `"$defs"` |
 | `"extends": "Name"` | `"allOf": [{"$ref": "#/$defs/Name"}]` |
+| `"additionalProperties": false` on an extending type | `"unevaluatedProperties": false` |
 | `"$ref": "Name"` | `"$ref": "#/$defs/Name"` |
 | `"enums": [...]` | `"enum": [...]` |
 | `"required": true` on a property | `"required": ["prop"]` on the object |

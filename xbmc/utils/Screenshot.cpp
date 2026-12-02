@@ -521,12 +521,13 @@ CScreenShot::ScreenshotFiles CScreenShot::TakeOwnScreenshotSync(
 CScreenShot::ScreenshotDeletion CScreenShot::DeleteScreenshots(const std::string& file)
 {
   const std::string dir = ScreenshotDir();
+  if (dir.empty())
+  {
+    return {ScreenshotError::NO_FOLDER};
+  }
 
   if (!file.empty())
   {
-    if (dir.empty())
-      return {ScreenshotError::NOT_FOUND};
-
     const std::string path = TargetScreenshotFile(dir, ScreenshotName(file));
     if (path.empty())
       return {ScreenshotError::BAD_TARGET};
@@ -539,10 +540,6 @@ CScreenShot::ScreenshotDeletion CScreenShot::DeleteScreenshots(const std::string
     }
     return {ScreenshotError::NONE, 1};
   }
-
-  // with no folder configured nothing was ever written, so there is nothing to clear
-  if (dir.empty())
-    return {};
 
   CFileItemList items;
   if (!XFILE::CDirectory::GetDirectory(dir, items, ".png",

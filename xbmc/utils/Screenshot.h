@@ -77,7 +77,7 @@ public:
     unsigned int deleted{0};
   };
 
-  //! \brief Delete screenshots from the configured folder.
+  //! \brief Delete screenshots from the configured folder; an unset folder is NO_FOLDER.
   //! \param file one screenshot, named as TakeScreenshotSync answers or as a bare name; every
   //!             .png in the folder when empty
   static ScreenshotDeletion DeleteScreenshots(const std::string& file = "");

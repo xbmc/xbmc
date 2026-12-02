@@ -12,16 +12,79 @@
 #include "application/ApplicationContentGeometry.h"
 #include "application/ApplicationPlayLists.h"
 #include "interfaces/json-rpc/PlayerOperations.h"
+#include "messaging/ApplicationMessenger.h"
+#include "messaging/IMessageTarget.h"
+#include "messaging/ThreadMessage.h"
+#include "playlists/PlayListTypes.h"
 #include "utils/Variant.h"
 
+#include <cstdint>
 #include <initializer_list>
+#include <memory>
+#include <thread>
+#include <vector>
 
 #include <gtest/gtest.h>
 
 using namespace JSONRPC;
+using namespace KODI::MESSAGING;
 
 namespace
 {
+//! Records the messages the playlist player would receive
+class CRecordingPlayListPlayer : public IMessageTarget
+{
+public:
+  int GetMessageMask() override { return TMSG_MASK_PLAYLISTPLAYER; }
+  void OnApplicationMessage(ThreadMessage* msg) override { m_messages.push_back(*msg); }
+
+  std::vector<ThreadMessage> m_messages;
+};
+
+//! A messenger of the test's own that handles each message as it is sent, as on the GUI thread
+class CScopedMessenger
+{
+public:
+  CScopedMessenger()
+    : m_previous(CServiceBroker::GetAppMessenger()),
+      m_messenger(std::make_shared<CApplicationMessenger>())
+  {
+    m_messenger->SetGUIThread(std::this_thread::get_id());
+    m_messenger->RegisterReceiver(&m_playListPlayer);
+    CServiceBroker::RegisterAppMessenger(m_messenger);
+  }
+
+  ~CScopedMessenger()
+  {
+    if (m_previous)
+    {
+      CServiceBroker::RegisterAppMessenger(m_previous);
+    }
+    else
+    {
+      CServiceBroker::UnregisterAppMessenger();
+    }
+  }
+
+  CRecordingPlayListPlayer m_playListPlayer;
+
+private:
+  std::shared_ptr<CApplicationMessenger> m_previous;
+  std::shared_ptr<CApplicationMessenger> m_messenger;
+};
+
+//! A slideshow running for the scope, with no playlist playing
+class CScopedSlideshow
+{
+public:
+  CScopedSlideshow() { CServiceBroker::GetPlayLists()->SetSlideShowRunning(true); }
+  ~CScopedSlideshow()
+  {
+    CServiceBroker::GetPlayLists()->SetSlideShowRunning(false);
+    CServiceBroker::GetPlayLists()->Reset();
+  }
+};
+
 CVariant Named(const char* playlist)
 {
   CVariant params(CVariant::VariantTypeObject);
@@ -183,6 +246,46 @@ TEST(TestPlayerTargets, AWholeNumberOffsetIsTheSameNumber)
   result = CVariant();
   EXPECT_EQ(asDouble, CPlayerOperations::SetAudioDelay(params, result));
   EXPECT_NE(InvalidParams, asDouble);
+}
+
+//! \brief "video" names the video playlist even while a slideshow shows over it
+TEST(TestPlayerTargets, GoToTheVideoPlaylistMovesItBesideASlideshow)
+{
+  CScopedSlideshow slideshow;
+  CScopedMessenger messenger;
+
+  CVariant params = Named("video");
+  params["to"] = 1;
+  CVariant result;
+  ASSERT_EQ(ACK, CPlayerOperations::GoTo(params, result)) << ToJson(result);
+
+  params["to"] = "next";
+  ASSERT_EQ(ACK, CPlayerOperations::GoTo(params, result)) << ToJson(result);
+
+  const std::vector<ThreadMessage>& sent = messenger.m_playListPlayer.m_messages;
+  ASSERT_EQ(2u, sent.size());
+  EXPECT_EQ(static_cast<uint32_t>(TMSG_PLAYLISTPLAYER_PLAY), sent[0].dwMessage);
+  EXPECT_EQ(1, sent[0].param1);
+  EXPECT_EQ(static_cast<int>(KODI::PLAYLIST::Video), sent[0].param2);
+  EXPECT_EQ(static_cast<uint32_t>(TMSG_PLAYLISTPLAYER_NEXT), sent[1].dwMessage);
+  EXPECT_EQ(static_cast<int>(KODI::PLAYLIST::Video), sent[1].param1);
+}
+
+//! \brief With no player, a video stream cannot be chosen because nothing plays, as for audio
+TEST(TestPlayerTargets, AVideoStreamWithNoPlayerIsNothingPlaying)
+{
+  CScopedSlideshow slideshow;
+  CServiceBroker::GetPlayLists()->SetPlayingType(KODI::PLAYLIST::Video);
+
+  CVariant params(CVariant::VariantTypeObject);
+  params["stream"] = 0;
+  CVariant result;
+  EXPECT_EQ(FailedToExecute, CPlayerOperations::SetVideoStream(params, result));
+  EXPECT_EQ("nothing-playing", result["reason"].asString());
+
+  result = CVariant();
+  EXPECT_EQ(FailedToExecute, CPlayerOperations::SetAudioStream(params, result));
+  EXPECT_EQ("nothing-playing", result["reason"].asString());
 }
 
 //! \brief Geometry stated with a Player.Open that is refused is not left for whatever plays next

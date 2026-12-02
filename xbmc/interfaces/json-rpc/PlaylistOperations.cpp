@@ -203,43 +203,52 @@ JSONRPC_STATUS CPlaylistOperations::GetProperties(const CVariant& parameterObjec
 {
   const auto playLists{CServiceBroker::GetPlayLists()};
   const PublishedPlayList* playList = NamedIn(parameterObject);
-  for (auto it = parameterObject["properties"].begin_array();
-       it != parameterObject["properties"].end_array(); ++it)
-  {
-    const std::string property = it->asString();
-    if (property == "type")
-    {
-      result[property] = playList ? std::string{playList->name} : "unknown";
-    }
-    else if (property == "size")
-    {
-      if (playList && playList->type)
-        result[property] = playLists->GetPlayList(*playList->type).Size();
-      else if (playList)
-        result[property] = std::max(CServiceBroker::GetSlideShowDelegator().NumSlides(), 0);
-      else
-        result[property] = 0;
-    }
-    else if (property == "shuffled")
-    {
-      if (playList && playList->type)
-        result[property] = playLists->IsShuffled(*playList->type);
-      else
-        result[property] = playList && CServiceBroker::GetSlideShowDelegator().IsShuffled();
-    }
-    else if (property == "repeat")
-    {
-      result[property] = std::string{playList && playList->type
-                                         ? PLAYLIST::NameOf(playLists->GetRepeat(*playList->type))
-                                         : PLAYLIST::NameOf(PLAYLIST::Repeat::Off)};
-    }
-    else
-    {
-      return InvalidParams;
-    }
-  }
-
-  return OK;
+  return GetNamedProperties(
+      parameterObject, result,
+      [&](const std::string& property, CVariant& value) -> JSONRPC_STATUS
+      {
+        if (property == "type")
+        {
+          value = playList ? std::string{playList->name} : "unknown";
+        }
+        else if (property == "size")
+        {
+          if (playList && playList->type)
+          {
+            value = playLists->GetPlayList(*playList->type).Size();
+          }
+          else if (playList)
+          {
+            value = std::max(CServiceBroker::GetSlideShowDelegator().NumSlides(), 0);
+          }
+          else
+          {
+            value = 0;
+          }
+        }
+        else if (property == "shuffled")
+        {
+          if (playList && playList->type)
+          {
+            value = playLists->IsShuffled(*playList->type);
+          }
+          else
+          {
+            value = playList && CServiceBroker::GetSlideShowDelegator().IsShuffled();
+          }
+        }
+        else if (property == "repeat")
+        {
+          value = std::string{playList && playList->type
+                                  ? PLAYLIST::NameOf(playLists->GetRepeat(*playList->type))
+                                  : PLAYLIST::NameOf(PLAYLIST::Repeat::Off)};
+        }
+        else
+        {
+          return InvalidParams;
+        }
+        return OK;
+      });
 }
 
 JSONRPC_STATUS CPlaylistOperations::GetItems(const CVariant& parameterObject, CVariant& result)

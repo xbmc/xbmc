@@ -146,6 +146,12 @@ JSONRPC_STATUS CFileOperations::GetDirectory(const CVariant& parameterObject, CV
     // A plain "files" browse consults the library only for a property a file cannot answer.
     const bool enrichFromLibrary{NeedsLibraryLookup(parameterObject)};
 
+    // every entry looked up in the video library is asked over the one connection
+    CVideoDatabase videoDatabase;
+    const bool videoDatabaseOpen{
+        (section == MediaSection::VIDEO || (section == MediaSection::FILES && enrichFromLibrary)) &&
+        videoDatabase.Open()};
+
     CFileItemList filteredFiles;
     RegExpCache cache;
     for (const auto& item : items)
@@ -168,7 +174,8 @@ JSONRPC_STATUS CFileOperations::GetDirectory(const CVariant& parameterObject, CV
       else
       {
         CFileItemPtr fileItem(new CFileItem());
-        if (FillFileItem(item, fileItem, section, parameterObject))
+        if (FillFileItem(item, fileItem, section, parameterObject,
+                         videoDatabaseOpen ? &videoDatabase : nullptr))
           filteredFiles.Add(fileItem);
         else
           filteredFiles.Add(item);
@@ -264,22 +271,16 @@ JSONRPC_STATUS CFileOperations::SetFileDetails(const CVariant& parameterObject, 
   if (MediaSectionFromName(media) != MediaSection::VIDEO)
     return InvalidParams;
 
+  CVideoDatabase::PlayStateEdit playState;
+  if (const JSONRPC_STATUS status = CVideoLibrary::ReadPlayState(parameterObject, playState);
+      status != OK)
+  {
+    return status;
+  }
+
   const std::string file = parameterObject["file"].asString();
   if (const JSONRPC_STATUS status = CheckFile(parameterObject, result); status != OK)
     return status;
-
-  CVideoDatabase::PlayStateEdit playState;
-  if (!parameterObject[FIELD::PLAY_COUNT].isNull())
-    playState.playCount = static_cast<int>(parameterObject[FIELD::PLAY_COUNT].asInteger());
-  if (!parameterObject[FIELD::LAST_PLAYED].isNull())
-  {
-    CDateTime lastPlayed;
-    SetFromDBDateTime(parameterObject[FIELD::LAST_PLAYED], lastPlayed);
-    playState.lastPlayed = lastPlayed;
-  }
-  if (const CVariant& resume{parameterObject[FIELD::RESUME]}; !resume.isNull())
-    playState.resume = CVideoDatabase::PlayStateEdit::Resume{resume["position"].asDouble(),
-                                                             resume["total"].asDouble()};
 
   CVideoInfoTag infos;
   switch (KODI::VIDEO::LIBRARY::EditFilePlayState(file, playState, infos))
@@ -316,7 +317,8 @@ bool CFileOperations::FillFileItem(
     const std::shared_ptr<CFileItem>& originalItem,
     std::shared_ptr<CFileItem>& item,
     std::optional<MediaSection> section /* = {} */,
-    const CVariant& parameterObject /* = CVariant(CVariant::VariantTypeArray) */)
+    const CVariant& parameterObject /* = CVariant(CVariant::VariantTypeArray) */,
+    CVideoDatabase* videoDatabase /* = nullptr */)
 {
   if (originalItem.get() == nullptr)
     return false;
@@ -329,7 +331,7 @@ bool CFileOperations::FillFileItem(
   if (!strFilename.empty() && (CDirectory::Exists(strFilename) || CFileUtils::Exists(strFilename)))
   {
     if (section == MediaSection::VIDEO)
-      status = CVideoLibrary::FillFileItem(strFilename, item);
+      status = CVideoLibrary::FillFileItem(strFilename, item, videoDatabase);
     else if (section == MediaSection::MUSIC)
       status = CAudioLibrary::FillFileItem(strFilename, item, parameterObject);
     else if (section == MediaSection::FILES)
@@ -337,7 +339,7 @@ bool CFileOperations::FillFileItem(
       // A "files" entry is untyped, so ask whichever library it could belong to; a folder could
       // be a movie, a show or an album, so it is asked about in both.
       if (!MUSIC::IsAudio(*originalItem))
-        status = CVideoLibrary::FillFileItem(strFilename, item);
+        status = CVideoLibrary::FillFileItem(strFilename, item, videoDatabase);
       if (!status && !VIDEO::IsVideo(*originalItem))
         status = CAudioLibrary::FillFileItem(strFilename, item, parameterObject);
     }

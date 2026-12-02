@@ -41,6 +41,9 @@ covers every break. 13.200.0 (22.0b2) already has the library-id `NotFound`, `Pl
 - `Player` methods take an optional `playlist`, a `Player.Target`, in place of the required
   `playerid`: `playing` (the default), `video`, `audio` or `picture`, the slideshow. With `playing`
   they act on everything playing; an idle named playlist is `FailedToExecute`.
+- `List.Fields.All` and `List.Fields.Files` no longer offer `albumDuration`, which no list item
+  carries, so `Files.GetDirectory`, `Files.GetFileDetails`, `Playlist.GetItems` and
+  `Player.GetItem` refuse it as `InvalidParams`.
 - `Player.GetActivePlayers` is removed. `Player.GetProperties` reports `playlist` and `playerType`,
   and `hasMedia`, whether anything is playing.
 - `Player.On*` notifications carry `players` in place of `playerid`.
@@ -203,8 +206,8 @@ Failure reasons:
   recording, timer or channel scan. `Player.Open`: `playback-refused` when PVR playback does not
   start, and `pvr-not-started`.
 - `GUI.TakeScreenshot`: `nothing-playing` or `not-applicable` for the video frame with no video,
-  `no-screenshot-folder`, `capture-failed`. `GUI.DeleteScreenshots`: `feature-disabled`, `no-such-path`,
-  `delete-failed`.
+  `no-screenshot-folder`, `capture-failed`. `GUI.DeleteScreenshots`: `feature-disabled`,
+  `no-screenshot-folder`, `no-such-path`, `delete-failed`.
 - `System.Shutdown`, `Suspend`, `Hibernate`, `Reboot`: `not-supported`.
   `Application.GetDatabaseName`: `database-not-open`. `VideoLibrary.RefreshContentGeometry`:
   `feature-disabled`, `measure-failed`. `Playlist.SetShuffle`: `not-applicable` for unshuffling a
@@ -231,8 +234,8 @@ Properties and types:
 - `Video.Item.Details`, `Video.Item.Fields`, `Video.Item.Changes` and the `Audio.Item` equivalents:
   the per-kind unions the library item methods take and answer with
 - `Optional.Array.String`, `Optional.Media.Artwork.Set`, `Optional.Media.UniqueID.Set`,
-  `Optional.Video.Resume`: what the settable types take for a list, artwork, unique ids or a
-  resume point, where null leaves it as it is
+  `Optional.Video.Resume`, `Optional.Video.PlayCount`: what the settable types take for a list,
+  artwork, unique ids, a resume point or a play count, where null leaves it as it is
 - `Video.Filter.ByGenre`, `ByYear`, `ByActor`, `ByDirector`, `ByStudio`, `ByTag` and
   `Audio.Filter.ByGenre`, `ByArtist`, `ByAlbum`: the filter branches the library filters share
 
@@ -248,6 +251,10 @@ Properties and types:
 - `JSONRPC.Introspect` names Kodi, not XBMC.
 - `Player.Open` plays a directory with no pictures as a playlist.
 - `VideoLibrary.SetTVShowDetails` accepts `trailer`.
+- `Player.GoTo` with the `video` playlist moves through the video playlist while a slideshow shows
+  over it, where it moved the slideshow; `playing` and `picture` still reach the slideshow.
+- `Player.SetVideoStream` with no player answers `FailedToExecute` (`nothing-playing`), as
+  `Player.SetAudioStream` does, not `not-applicable`.
 - A removed library item's id is never given to another item: `movieId`, `tvShowId`, `seasonId`,
   `episodeId`, `musicVideoId`, `setId`, video `genreId` and `tagId`, `artistId`, `albumId`,
   `songId`, music `genreId`, `roleId` and `sourceId`. Ids removed before the upgrade to MyVideos
@@ -291,7 +298,18 @@ Properties and types:
 - The schema declares what the serializers send: stream `source`, `version`, `flags`,
   `stereomode`, `language`, `hdrdetail`; broadcast `imdbnumber` as a string; `genre` as an array;
   `textureid` required; `volume` listed once; artist, album and song `dateModified` and `dateNew`,
-  and song `musicBrainzAlbumId`.
+  and song `musicBrainzAlbumId`; list item `dateModified`, `dateNew`, `genreId`,
+  `musicBrainzAlbumId` and `musicBrainzReleaseGroupId`, and `episodeName` and `episodePart` on
+  `List.Item.All`.
+- The `Setting.Details` types that extend another close with `unevaluatedProperties`, not
+  `additionalProperties`, so a JSON Schema 2020-12 validator accepts the settings Kodi answers;
+  `Setting.Details.SettingBase`, which the others extend, is no longer closed.
+- `Playlist.GetProperties` naming a property that does not exist fails with no partial result, as
+  the other `GetProperties` methods do.
+- `VideoLibrary.SetItemProperties`, `VideoLibrary.AddItem` and `Files.SetFileDetails` refuse a
+  negative `playCount` and a `lastPlayed` that is neither empty nor a date and time as
+  `InvalidParams`, where one stored a negative count as 0 and the other kept it, and an
+  unreadable date was ignored or cleared the stored one.
 - A song's `releaseDate` and `votes` are stored when set; they were declared and ignored.
 - The `director` filter of `VideoLibrary.GetMovies`, `GetEpisodes` and `GetMusicVideos` finds
   what the director directed, where it failed with `InvalidParams`.

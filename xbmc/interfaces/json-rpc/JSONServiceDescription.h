@@ -178,6 +178,16 @@ namespace JSONRPC
      \brief Type definition for additional properties
      */
     JSONSchemaTypeDefinitionPtr additionalProperties;
+
+    /*!
+     \brief False when the object admits only properties this type or a type it extends declares
+     ("unevaluatedProperties": false)
+     */
+    bool hasUnevaluatedProperties = true;
+
+  private:
+    //! Whether this type or a type it extends declares \p property or admits any extra one
+    bool Evaluates(const std::string& property) const;
   };
 
   /*!

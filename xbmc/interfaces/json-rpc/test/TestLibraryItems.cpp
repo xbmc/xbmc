@@ -577,6 +577,33 @@ TEST_F(TestLibraryItemsInDatabase, ClearingAMovieWithPlayCountZeroClearsBoth)
   EXPECT_EQ(std::pair(0, std::string()), Played(MOVIE_FILE));
 }
 
+//! \brief Every method that sets a video's play state refuses one it cannot store
+TEST_F(TestLibraryItemsInDatabase, ANegativePlayCountOrAnUnreadableLastPlayedIsRefused)
+{
+  Play(MOVIE_FILE, 2);
+
+  for (const char* bad : {R"("playCount": -1)", R"("lastPlayed": "yesterday")"})
+  {
+    SCOPED_TRACE(bad);
+    const std::string properties{"{" + std::string(bad) + "}"};
+    CVariant result;
+
+    EXPECT_EQ(InvalidParams, SetProperties("movie", m_movieId, properties));
+    EXPECT_EQ(InvalidParams, Invoke("Files.SetFileDetails",
+                                    R"({"file": ")" + std::string(MOVIE_FILE) +
+                                        R"(", "media": "video", )" + bad + "}",
+                                    result));
+    EXPECT_EQ(InvalidParams,
+              Invoke("VideoLibrary.AddItem",
+                     R"({"kind": "movie", "path": "/jsonrpc-test/library/Refused (2004).mkv", )"
+                     R"("properties": )" +
+                         properties + "}",
+                     result));
+  }
+
+  EXPECT_EQ(std::pair(2, std::string(LAST_PLAYED)), Played(MOVIE_FILE));
+}
+
 TEST_F(TestLibraryItemsInDatabase, InProgressShowsAreSortedAndLimitedAsAsked)
 {
   const int first{AddShowInProgress("AAA JSON-RPC in progress")};

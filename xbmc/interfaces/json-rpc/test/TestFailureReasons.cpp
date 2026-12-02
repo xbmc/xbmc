@@ -10,6 +10,10 @@
 #include "ServiceBroker.h"
 #include "interfaces/json-rpc/DatabaseOperations.h"
 #include "interfaces/json-rpc/GUIOperations.h"
+#include "settings/AdvancedSettings.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
+#include "test/TestUtils.h"
 #include "utils/Variant.h"
 
 #include <gtest/gtest.h>
@@ -34,6 +38,28 @@ TEST(TestFailureReasons, DeletingScreenshotsWhileItIsOffIsFeatureDisabled)
   EXPECT_EQ(Unavailable,
             CGUIOperations::DeleteScreenshots(CVariant(CVariant::VariantTypeObject), result));
   EXPECT_EQ("feature-disabled", result["reason"].asString());
+}
+
+//! \brief With no screenshot folder there is nothing to delete, named or not
+TEST(TestFailureReasons, DeletingScreenshotsWithNoFolderIsNoScreenshotFolder)
+{
+  bool& allowed{
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_jsonAllowScreenshotDeletion};
+  const bool wasAllowed{allowed};
+  allowed = true;
+  const CScopedSetting folder(CSettings::SETTING_DEBUG_SCREENSHOTPATH, "");
+
+  for (const char* file : {"", "screenshot00000.png"})
+  {
+    SCOPED_TRACE(file);
+    CVariant params(CVariant::VariantTypeObject);
+    params["file"] = file;
+    CVariant result;
+    EXPECT_EQ(Unavailable, CGUIOperations::DeleteScreenshots(params, result));
+    EXPECT_EQ("no-screenshot-folder", result["reason"].asString());
+  }
+
+  allowed = wasAllowed;
 }
 
 TEST(TestFailureReasons, ADatabaseNotYetOpenedIsDatabaseNotOpen)
