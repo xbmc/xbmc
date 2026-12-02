@@ -198,7 +198,11 @@ void printTVtoBuf (cc708_service_decoder *decoder)
       break;
   }
   if (empty)
-    return; // Nothing to write
+  {
+    // Nothing to write, and nothing left of what was on the screen before
+    decoder->text[0] = '\0';
+    return;
+  }
 
   for (unsigned char(&row)[I708_SCREENGRID_COLUMNS + 1] : decoder->tv.chars)
   {
