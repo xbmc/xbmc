@@ -42,10 +42,14 @@
 #import <AVFoundation/AVFoundation.h>
 
 #if defined(TARGET_DARWIN_OSX)
+#import "windowing/osx/OpenGL/OSXGLView.h"
+
 #import <AppKit/AppKit.h>
 #elif defined(TARGET_DARWIN_TVOS)
+#import "platform/darwin/tvos/TVOSEAGLView.h"
 #import "platform/darwin/tvos/XBMCController.h"
 #else
+#import "platform/darwin/ios/IOSEAGLView.h"
 #import "platform/darwin/ios/XBMCController.h"
 #endif
 
@@ -317,7 +321,7 @@ std::string ToAss(NSArray<NSAttributedString*>* strings)
   NSView* content = nil;
   for (NSWindow* window in NSApp.windows)
   {
-    if ([window.contentView isKindOfClass:NSClassFromString(@"OSXGLView")])
+    if ([window.contentView isKindOfClass:[OSXGLView class]])
       content = window.contentView;
   }
   // The video view goes below Kodi's GL view, as a sibling in the same window, and the GL
@@ -340,11 +344,7 @@ std::string ToAss(NSArray<NSAttributedString*>* strings)
   [self setGLSurfaceOpaque:NO];
 #else
   UIView* root = g_xbmcController.view;
-  for (UIView* view in root.subviews)
-  {
-    if ([view.layer isKindOfClass:CAEAGLLayer.class])
-      m_glView = view;
-  }
+  m_glView = g_xbmcController.glView;
   m_layer.frame = root.bounds;
   if (m_glView)
   {
