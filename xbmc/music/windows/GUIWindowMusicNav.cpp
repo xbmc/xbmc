@@ -965,7 +965,7 @@ std::string CGUIWindowMusicNav::GetStartFolder(const std::string &dir)
       {"albums", MUSIC::DB_PATH::ALBUMS},
       {"artists", MUSIC::DB_PATH::ARTISTS},
       {"boxsets", MUSIC::DB_PATH::BOX_SETS},
-      {"compilations", "musicdb://compilations/"},
+      {"compilations", MUSIC::DB_PATH::COMPILATIONS},
       {"files", CSourcesDirectory::PathOf(MediaSection::MUSIC)},
       {"genres", MUSIC::DB_PATH::GENRES},
       {"recentlyaddedalbums", MUSIC::DB_PATH::RECENTLY_ADDED_ALBUMS},

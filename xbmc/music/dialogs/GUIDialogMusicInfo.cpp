@@ -49,6 +49,7 @@
 #include "storage/MediaManager.h"
 #include "utils/ArtTypes.h"
 #include "utils/Artwork.h"
+#include "utils/ContentNames.h"
 #include "utils/DefaultArt.h"
 #include "utils/FileExtensionProvider.h"
 #include "utils/FileUtils.h"
@@ -64,6 +65,8 @@ using namespace MUSICDATABASEDIRECTORY;
 using namespace KODI;
 using namespace KODI::MESSAGING;
 using KODI::MEDIA::MediaSection;
+
+namespace CONTENT = KODI::MEDIA::CONTENT;
 
 #define CONTROL_BTN_REFRESH      6
 #define CONTROL_USERRATING       7
@@ -716,9 +719,9 @@ CFileItemPtr CGUIDialogMusicInfo::GetCurrentListItem(int offset)
 std::string CGUIDialogMusicInfo::GetContent()
 {
   if (m_item->GetMusicInfoTag()->GetMediaType() == MEDIA::TYPE::ARTIST)
-    return "artists";
+    return CONTENT::ARTISTS;
   else
-    return "albums";
+    return CONTENT::ALBUMS;
 }
 
 void CGUIDialogMusicInfo::AddItemPathToFileBrowserSources(std::vector<CMediaSource>& sources,
@@ -1049,7 +1052,7 @@ void CGUIDialogMusicInfo::ShowFor(CFileItem* pItem)
         {
           auto window = CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIWindowMusicBase>(WINDOW_MUSIC_NAV);
           if (window)
-            window->RefreshContent("albums");
+            window->RefreshContent(CONTENT::ALBUMS);
         }
       }
     }

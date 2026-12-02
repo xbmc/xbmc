@@ -35,11 +35,14 @@
 #include "storage/MediaManager.h"
 #include "utils/ArtTypes.h"
 #include "utils/Artwork.h"
+#include "utils/ContentNames.h"
 #include "utils/DefaultArt.h"
 #include "utils/FileUtils.h"
 
 using namespace KODI;
 using KODI::MEDIA::MediaSection;
+
+namespace CONTENT = KODI::MEDIA::CONTENT;
 
 #define CONTROL_BTN_REFRESH       6
 #define CONTROL_USERRATING        7
@@ -327,7 +330,7 @@ CFileItemPtr CGUIDialogSongInfo::GetCurrentListItem(int offset)
 
 std::string CGUIDialogSongInfo::GetContent()
 {
-  return "songs";
+  return CONTENT::SONGS;
 }
 
 /*
@@ -520,7 +523,7 @@ void CGUIDialogSongInfo::ShowFor(CFileItem* pItem)
       {
         auto window = CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIWindowMusicBase>(WINDOW_MUSIC_NAV);
         if (window)
-          window->RefreshContent("songs");
+          window->RefreshContent(CONTENT::SONGS);
       }
     }
   }
