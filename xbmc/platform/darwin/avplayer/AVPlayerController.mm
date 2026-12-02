@@ -161,8 +161,12 @@ std::string CodecName(FourCharCode type)
   m_view.layer = m_layer;
   m_view.wantsLayer = YES;
   m_view.layer.backgroundColor = NSColor.blackColor.CGColor;
-  m_view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
   [content.superview addSubview:m_view positioned:NSWindowBelow relativeTo:content];
+  // Resizing keeps the offset from the title bar, which full screen removes and adds back
+  [NSNotificationCenter.defaultCenter addObserver:self
+                                         selector:@selector(glContentFrameDidChange:)
+                                             name:NSViewFrameDidChangeNotification
+                                           object:content];
 
   m_window.opaque = NO;
   m_window.backgroundColor = NSColor.blackColor;
@@ -272,6 +276,11 @@ std::string CodecName(FourCharCode type)
 }
 
 #if defined(TARGET_DARWIN_OSX)
+- (void)glContentFrameDidChange:(NSNotification*)notification
+{
+  m_view.frame = m_glContent.frame;
+}
+
 - (void)setGLSurfaceOpaque:(BOOL)opaque
 {
   if (![m_glContent respondsToSelector:@selector(openGLContext)])
