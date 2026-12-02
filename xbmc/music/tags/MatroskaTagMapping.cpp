@@ -259,6 +259,8 @@ bool Map(const std::string& key,
     tag.SetMusicBrainzReleaseGroupID(value);
   else if (key == "MUSICBRAINZ_ALBUMARTISTID")
     tag.SetMusicBrainzAlbumArtistID(SplitValues(value, separators));
+  else if (key == "MUSICBRAINZ_RELEASETRACKID")
+    tag.SetMusicBrainzReleaseTrackID(value);
   else if (key == "MUSICBRAINZ_TRACKID")
     tag.SetMusicBrainzTrackID(value);
   else if (key == "MUSICBRAINZ_ALBUMARTIST")
