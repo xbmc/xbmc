@@ -18,6 +18,9 @@
 #include "filesystem/DiscDirectoryHelper.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
+#if defined(HAS_UDFREAD)
+#include "filesystem/UDFContext.h"
+#endif
 #include "filesystem/ZipManager.h"
 #include "language/LanguageTag.h"
 #include "test/TestUtils.h"
@@ -518,3 +521,27 @@ TEST_F(TestBlurayDirectory, ADiscWaitsToBeOpenedWhileAnotherIs)
   EXPECT_TRUE(waiting);
   EXPECT_TRUE(open.get());
 }
+
+#if defined(HAS_UDFREAD)
+// A disc image's volume isn't mounted for the disc to be listed, as the disc cache may answer the
+// listing, but once read from it stays mounted for as long as the disc is in use
+TEST_F(TestBlurayDirectory, AnImagesVolumeIsMountedOnceReadFromAndKeptWhileTheDiscIsInUse)
+{
+  const std::string image{XBMC_REF_FILE_PATH(
+      "xbmc/video/test/testdata/moviestack_blurayiso/Movie_(2001)/Movie_(2001)_part1.iso")};
+  const std::string root{CURL{URIUtils::GetBlurayAllEpisodesPath(image)}.GetHostName()};
+  const std::string index{URIUtils::AddFileToFolder(root, "BDMV", "index.bdmv")};
+  const size_t before{CUDFContext::Mounts()};
+  {
+    CBlurayDirectory directory;
+    directory.SetRealPath(root);
+    EXPECT_EQ(before, CUDFContext::Mounts());
+
+    EXPECT_TRUE(CFile::Exists(index));
+    EXPECT_TRUE(CFile::Exists(index));
+    EXPECT_EQ(before + 1, CUDFContext::Mounts());
+  }
+  EXPECT_TRUE(CFile::Exists(index));
+  EXPECT_EQ(before + 2, CUDFContext::Mounts());
+}
+#endif

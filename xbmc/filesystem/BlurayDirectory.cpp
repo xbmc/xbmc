@@ -999,7 +999,7 @@ void CBlurayDirectory::SetRealPath(const std::string& root)
     m_realPath = fileHandler->ResolveMountPoint(root);
 
 #if defined(HAS_UDFREAD)
-  m_udfMount.emplace(root);
+  m_udfKeep.emplace(root);
 #endif
 }
 
