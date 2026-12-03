@@ -39,11 +39,14 @@ namespace WINDOWING
 namespace GBM
 {
 
-enum class ColorRange
+//! Value of the DRM connector property "Broadcast RGB". This only controls what the driver does
+//! to the pixels it is given. Whether Kodi itself renders limited range (16-235) is the separate
+//! "videoscreen.limitedrange" setting.
+enum class BroadcastRgb
 {
-  AUTO = 0, //!< leave it to the graphics driver
-  FULL = 1, //!< output full range (0-255) and signal it
-  LIMITED = 2, //!< output limited range (16-235) and signal it
+  AUTO = 0, //!< driver default, except while Kodi renders limited range itself
+  FULL = 1, //!< driver passes the pixels through untouched
+  LIMITED = 2, //!< driver compresses 0-255 to 16-235
 };
 
 class CWinSystemGbm : public CWinSystemBase, public ISettingCallback
@@ -116,26 +119,22 @@ protected:
 
 private:
   static void ApplyLimitGuiSize(void* userptr);
-  static void ApplyColorRangeSetting(void* userptr);
+  static void ApplyBroadcastRgbSetting(void* userptr);
 
   KODI::MESSAGING::ThreadMessageCallback m_limitGuiSizeCallback{ApplyLimitGuiSize, this};
-  KODI::MESSAGING::ThreadMessageCallback m_colorRangeCallback{ApplyColorRangeSetting, this};
+  KODI::MESSAGING::ThreadMessageCallback m_broadcastRgbCallback{ApplyBroadcastRgbSetting, this};
 
   void ApplyBroadcastRange(bool retry = false);
   void RetryBroadcastRange();
 
-  ColorRange GetColorRange() const;
+  BroadcastRgb GetBroadcastRgb() const;
+  //! Kodi renders limited range itself. Not for Direct to plane video with "Broadcast RGB" on
+  //! Auto: Kodi does not convert that video plane, so the driver has to handle both planes alike
+  bool IsKodiLimitedRange() const;
+  //! Move a "videoscreen.colorrange" saved by an earlier build to the settings that replace it
+  void MigrateColorRangeSetting();
 
-  void MigrateLimitedRangeSetting();
-
-  void UpdateDriverLimitedRange();
-
-  std::atomic<int> m_colorRange{static_cast<int>(ColorRange::AUTO)};
-
-  //! True while "Broadcast RGB" is committed as "Limited 16:235"
-  std::atomic<bool> m_driverLimitedRange{false};
-
-  bool m_migratingColorRange{false};
+  std::atomic<int> m_broadcastRgb{static_cast<int>(BroadcastRgb::AUTO)};
 
   bool m_broadcastRangeQueued{false};
   uint64_t m_broadcastRangeTarget{0};
