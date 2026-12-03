@@ -1,13 +1,12 @@
 package @APP_PACKAGE@;
 
+import android.content.Context;
 import android.graphics.PixelFormat;
 import android.util.Log;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
-import android.content.Context;
 import android.widget.RelativeLayout;
-
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 
@@ -19,6 +18,8 @@ public class XBMCVideoView extends SurfaceView implements
   native void _surfaceCreated(SurfaceHolder holder);
 
   native void _surfaceDestroyed(SurfaceHolder holder);
+
+  native void _requestCapture(int width, int height, long generation);
 
   private static final String TAG = "@APP_NAME@";
 
@@ -95,6 +96,11 @@ public class XBMCVideoView extends SurfaceView implements
       Log.d(TAG, "XBMCVideoView.getSurface() = " + getHolder().getSurface());
       return getHolder().getSurface();
     }
+  }
+
+  public void requestCaptureOnUiThread(final int width, final int height, final long generation)
+  {
+    Main.MainActivity.runOnUiThread(() -> _requestCapture(width, height, generation));
   }
 
   public void setSurfaceRect(final int left, final int top, final int right, final int bottom)
