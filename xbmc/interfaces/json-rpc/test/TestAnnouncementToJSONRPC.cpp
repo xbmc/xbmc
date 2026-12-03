@@ -130,8 +130,8 @@ TEST_F(TestAnnouncementToJSONRPC, AnEventKeepsItsName)
 
 TEST_F(TestAnnouncementToJSONRPC, AnEventWithoutAPlayerGainsNone)
 {
-  const CVariant notification =
-      CTestAnnouncer::Notification(PlayerEvent{EVENT::PLAYER::Stop{VideoItem("movie")}});
+  const CVariant notification = CTestAnnouncer::Notification(
+      PlayerEvent{EVENT::PLAYER::Stop{VideoItem("movie"), false, std::nullopt}});
 
   EXPECT_EQ("Player.OnStop", notification["method"].asString());
   EXPECT_FALSE(notification["params"]["data"].isMember("player"));
