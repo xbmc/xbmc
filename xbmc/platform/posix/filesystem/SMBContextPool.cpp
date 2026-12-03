@@ -58,11 +58,7 @@ CSmbContextLease& CSmbContextLease::operator=(CSmbContextLease&& other) noexcept
 void CSmbContextLease::Reset()
 {
   if (m_context)
-  {
-    // the pool may hold the last other reference, so this one goes after it has let go
-    std::shared_ptr<CSmbContext> context = std::move(m_context);
-    m_pool->Release(*context);
-  }
+    m_pool->Release(std::move(m_context));
 }
 
 CSmbContextLease CSmbContextPool::Checkout(const std::string& key,
@@ -122,11 +118,17 @@ CSmbContextLease CSmbContextPool::Checkout(const std::string& key,
   return CSmbContextLease(*this, std::move(context));
 }
 
-void CSmbContextPool::Release(CSmbContext& context)
+void CSmbContextPool::Release(std::shared_ptr<CSmbContext> lease)
 {
   std::shared_ptr<CSmbContext> retired; // closed after m_lock is released
   std::unique_lock lock(m_lock);
 
+  // The lease's reference goes now, under m_lock, never the last: a context with users is in
+  // m_contexts or m_retired. A context taken for unused once it has none, as RetireAll(true) may
+  // take it, then closes as its taker lets go of it, before the taker reports it closed (Closed()),
+  // not as the lease would after.
+  CSmbContext& context = *lease;
+  lease.reset();
   // the time it is kept unused for runs from its last use
   context.m_lastUsed = std::chrono::steady_clock::now();
   if (--context.m_users > 0 || !context.m_retired)
@@ -237,9 +239,11 @@ std::shared_ptr<CSmbContext> CSmbContextPool::LeastUsedConfirmed(
   return leastUsed;
 }
 
-void CSmbContextPool::RetireAll()
+std::vector<std::shared_ptr<CSmbContext>> CSmbContextPool::RetireAll(bool countClosing)
 {
-  decltype(m_contexts) contexts; // the unused ones are closed after m_lock is released
+  // closed by the caller, after m_lock is released
+  std::vector<std::shared_ptr<CSmbContext>> unused;
+  decltype(m_contexts) contexts;
   std::unique_lock lock(m_lock);
   contexts.swap(m_contexts);
   m_limits.clear();
@@ -250,9 +254,18 @@ void CSmbContextPool::RetireAll()
     {
       context->m_retired = true;
       if (context->m_users > 0)
+      {
         m_retired.push_back(std::move(context));
+      }
+      else
+      {
+        if (countClosing)
+          ++m_closing[entry.first];
+        unused.push_back(std::move(context));
+      }
     }
   }
+  return unused;
 }
 
 bool CSmbContextPool::HasExpired(TimePoint now) const

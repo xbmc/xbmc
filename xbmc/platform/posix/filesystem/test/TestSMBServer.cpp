@@ -199,6 +199,23 @@ TEST_F(TestSMBServer, AFolderWrittenIsListedStatedAndReadBack)
   EXPECT_FALSE(missing.Exists(CURL{URIUtils::AddFileToFolder(m_folder, "missing.bin")}));
 }
 
+// As the device wakes from sleep: calls get new contexts at once, and a file open on an old one
+// reads on
+TEST_F(TestSMBServer, AResetGivesCallsNewContexts)
+{
+  CSMBFile open;
+  ASSERT_TRUE(open.Open(CURL{FilePath(0)}));
+  ASSERT_TRUE(ReadsBack(FilePath(1), 1, 64 * 1024));
+  ASSERT_GE(smb.GetContexts(CURL{m_folder}), 1u);
+
+  smb.Reset();
+  EXPECT_EQ(0u, smb.GetContexts(CURL{m_folder}));
+  EXPECT_TRUE(ReadsBack(FilePath(1), 1, 64 * 1024));
+  EXPECT_EQ(1u, smb.GetContexts(CURL{m_folder}));
+  std::array<char, 100> buffer{};
+  EXPECT_EQ(static_cast<ssize_t>(buffer.size()), open.Read(buffer.data(), buffer.size()));
+}
+
 TEST_F(TestSMBServer, AFileSeeksAndReadsWhereItWasTold)
 {
   CSMBFile reader;
@@ -809,6 +826,30 @@ TEST_F(TestSMBManyShares, ConnectionsThatFailLeaveTheBudgetWhole)
   for (size_t share = 0; share < 15; ++share)
     ASSERT_TRUE(List(m_shares[share]));
   EXPECT_EQ(15u, smb.GetCachedServers(CURL{m_server}));
+}
+
+// After a reset, a call that needs room evicts no connection of a retired context, which closes on
+// a job: one that died in sleep would hold up the call for libsmbclient's timeout. Where the server
+// has no other context to evict from, the call connects over the budget at once.
+TEST_F(TestSMBManyShares, ACallMakingRoomLeavesARetiredContextsConnectionsToItsClose)
+{
+  for (size_t share = 0; share < 15; ++share)
+    ASSERT_TRUE(List(m_shares[share]));
+  ASSERT_EQ(15u, smb.GetCachedServers(CURL{m_server}));
+  {
+    // a user keeps the context the reset retires from closing meanwhile
+    const CSmbContextLease user = smb.GetContext(CURL{m_server});
+    ASSERT_TRUE(user);
+    smb.Reset();
+    const auto start = std::chrono::steady_clock::now();
+    ASSERT_TRUE(List(m_shares[15]));
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    EXPECT_EQ(16u, smb.GetCachedServers(CURL{m_server}));
+    // well short of the wait for room, 3 s, as no other context could let a connection go
+    EXPECT_LT(elapsed, std::chrono::seconds(2));
+  }
+  // the retired context closes as its user leaves
+  EXPECT_EQ(1u, smb.GetCachedServers(CURL{m_server}));
 }
 
 // A file the many* shares have, for tests that hold connections in use. These need 18 many* shares,

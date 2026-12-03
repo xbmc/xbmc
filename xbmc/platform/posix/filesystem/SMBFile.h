@@ -57,8 +57,19 @@ class CSMB : public CCriticalSection
 public:
   CSMB();
   ~CSMB();
-  //! \brief Closes every context once its users have released it
+  /*!
+   \brief Closes every context: those without users now, those in use once their users have
+   released them. Until each of the former is closed, a checkout for its server, where the server
+   has no other context, waits for it, as for an idle one (CSmbContextPool::CLOSE_WAIT).
+   */
   void Deinit();
+  /*!
+   \brief Gives calls new contexts from now on, as after the device woke from sleep, when the
+   connections of those it had may have died with the network. Those in use close as their users
+   release them, the others on a job for each server, as logging off a dead connection waits for its
+   timeout; a checkout waits for those as Deinit() has it.
+   */
+  void Reset();
   //! \brief Closes the contexts that have been unused for long enough, on a job
   void CheckIfIdle();
 
@@ -127,6 +138,9 @@ private:
   //! A read, write or seek made beside other calls has ended
   void EndCallBeside();
   void CloseIdleContexts();
+  //! Closes the contexts CSmbContextPool::RetireAll(true) handed back, one at a time, reporting each
+  //! closed to the pool
+  void CloseRetired(std::vector<std::shared_ptr<CSmbContext>> contexts);
   std::shared_ptr<CSmbContext> NewContext(const std::string& key);
   //! Whether context's server takes it, as a session of its own, on url's share; where not, error
   //! is set to the call's errno

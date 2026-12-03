@@ -974,6 +974,25 @@ TEST(TestSMBConnectionError, AConnectionTheServerRefusesOrClosesIsItsAnswer)
     EXPECT_FALSE(CSMB::IsConnectionError(error)) << error;
 }
 
+// Deinit() and Reset() close the contexts without users, a checkout for their server waiting for
+// those closes: no longer than they take
+TEST(TestSMBContexts, ThoseClosedAsAllAreRetiredHoldUpACheckoutOnlyUntilClosed)
+{
+  smb.Deinit();
+  for (const bool reset : {false, true})
+  {
+    ASSERT_TRUE(smb.GetContext(CURL{"smb://retiredone/share/"})) << reset;
+    const auto start = std::chrono::steady_clock::now();
+    if (reset)
+      smb.Reset();
+    else
+      smb.Deinit();
+    EXPECT_TRUE(smb.GetContext(CURL{"smb://retiredone/share/"})) << reset;
+    EXPECT_LT(std::chrono::steady_clock::now() - start, CSmbContextPool::CLOSE_WAIT) << reset;
+  }
+  smb.Deinit();
+}
+
 TEST(TestSMBServerKey, AnIPv6AddressIsntTakenWithItsPortForAnother)
 {
   EXPECT_EQ("[2001:db8::1]:4450", CSMB::GetServerKey(CURL{"smb://[2001:db8::1]:4450/share/"}));

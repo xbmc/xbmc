@@ -454,7 +454,7 @@ public:
   const std::shared_ptr<CServerBudget> m_budget;
   SMBCCTX* const m_context;
   // the context whose lock every call on m_context holds, set as it is made
-  CCriticalSection* m_owner{nullptr};
+  CSmbContext* m_owner{nullptr};
   // a connection the call on the context reserved and hasn't made yet, under the owner's lock
   bool m_reserved{false};
   // calls on other contexts evicting from this one, under the budget's lock: it isn't freed
@@ -574,6 +574,15 @@ bool EvictIdle(SMBCCTX* c, bool keepCallUses)
   return false;
 }
 
+// Whether a call on another of the server's contexts that needs room may evict from cache's. Not
+// once the context is retired, as every one is by a reset as the device wakes from sleep: it closes
+// on a job, and evicting a connection of its that died in sleep would hold up the call for
+// libsmbclient's timeout, which the reset spares calls.
+bool Evictable(const CServerCache& cache)
+{
+  return cache.m_owner && !cache.m_owner->IsRetired();
+}
+
 // Evicts an idle connection of another of the server's contexts than cache's, one not in a call,
 // and sets busy where one was in a call, as in a read, write or seek, which may leave one idle.
 // The budget's lock is let go while the connection closes, a network call, so that a server that
@@ -591,7 +600,7 @@ bool EvictIdleOfAnother(const CServerCache& cache, bool& busy)
       std::lock_guard<std::mutex> lock(budget.m_lock);
       for (CServerCache* candidate : budget.m_caches)
       {
-        if (candidate == &cache || !candidate->m_owner ||
+        if (candidate == &cache || !Evictable(*candidate) ||
             std::ranges::find(tried, candidate) != tried.end())
           continue;
         tried.push_back(candidate);
@@ -631,12 +640,13 @@ bool EvictIdleOfAnother(const CServerCache& cache, bool& busy)
 // connection first, one of the context's own, else one of another of
 // the server's contexts; where there is none, as where every one has
 // a file open on it, connects all the same. It waits for one, up to
-// MAKE_ROOM_TIMEOUT, only while another of the server's contexts is in
-// a call, which then is a read, write or seek of a file open on it
-// that may leave a connection idle: every other call, a close too,
-// takes its turn after this one (CSMB::Call()), so none can let a
-// connection go meanwhile, and a call waiting for its turn holds no
-// lock of its context. A call can't be failed from here, and waiting
+// MAKE_ROOM_TIMEOUT, only while another of the server's contexts it
+// may evict from (Evictable()) is in a call, which then is a read,
+// write or seek of a file open on it that may leave a connection
+// idle: every other call, a close too, takes its turn after this one
+// (CSMB::Call()), so none can let a connection go meanwhile, and a
+// call waiting for its turn holds no lock of its context. A call
+// can't be failed from here, and waiting
 // without end could hold up the UI thread. A connection over the
 // budget so serves a call made while every one the server had was in
 // use, by a file open on it or by a call under way on its context; the
@@ -920,8 +930,45 @@ CSMB::~CSMB()
 
 void CSMB::Deinit()
 {
-  // The contexts without users are closed now, the others as their last user releases them
-  m_pool.RetireAll();
+  // The contexts without users are closed now, the others as their last user releases them. A
+  // server that takes one session at a time would refuse a new one while an old one logs off, so a
+  // checkout waits for those closes as for an idle context's.
+  CloseRetired(m_pool.RetireAll(true));
+}
+
+void CSMB::Reset()
+{
+  // the unused ones, to close on a job, are taken out as the others are retired, so that none
+  // released meanwhile closes on this thread, and counted as closing, as Deinit() has them
+  std::vector<std::shared_ptr<CSmbContext>> unused = m_pool.RetireAll(true);
+  CLog::Log(LOGDEBUG, "SMB: Calls get new contexts, {} unused ones close", unused.size());
+  if (unused.empty())
+    return;
+  const auto jobManager = CServiceBroker::GetJobManager();
+  if (!jobManager)
+  {
+    CloseRetired(std::move(unused));
+    return;
+  }
+  // A job for each server, each on a worker of its own, as the lower priorities share a few: logging
+  // off a dead connection waits for its timeout, which would hold up the other servers' closes, and
+  // a checkout for those servers waiting for them
+  std::map<std::string, std::vector<std::shared_ptr<CSmbContext>>> servers;
+  for (std::shared_ptr<CSmbContext>& context : unused)
+    servers[context->GetKey()].push_back(std::move(context));
+  for (auto& server : servers)
+    jobManager->Submit([this, contexts = std::move(server.second)]() mutable
+                       { CloseRetired(std::move(contexts)); }, CJob::PRIORITY_DEDICATED);
+}
+
+void CSMB::CloseRetired(std::vector<std::shared_ptr<CSmbContext>> contexts)
+{
+  for (std::shared_ptr<CSmbContext>& context : contexts)
+  {
+    const std::string key = context->GetKey();
+    context.reset();
+    m_pool.Closed(key);
+  }
 }
 
 std::string CSMB::GetServerKey(const CURL& url)
