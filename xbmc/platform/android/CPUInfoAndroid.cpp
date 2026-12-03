@@ -19,8 +19,12 @@
 #include <string>
 #include <vector>
 
-#include <cpu-features.h>
+#if defined(__arm__)
+#include <asm/hwcap.h>
+#include <sys/auxv.h>
+#endif
 #include <dirent.h>
+#include <sys/auxv.h>
 #include <sys/resource.h>
 #include <unistd.h>
 
@@ -192,19 +196,19 @@ int CCPUInfoAndroid::GetCPUCount()
   static int count = -1;
 
   if (count == -1)
-    count = android_getCpuCount();
+    count = static_cast<int>(sysconf(_SC_NPROCESSORS_CONF));
 
   return count;
 }
 
 bool CCPUInfoAndroid::HasNeon()
 {
-  // All ARMv8-based devices support Neon - https://developer.android.com/ndk/guides/cpu-arm-neon
-  if (android_getCpuFamily() == ANDROID_CPU_FAMILY_ARM64)
-    return true;
-
-  if (android_getCpuFamily() == ANDROID_CPU_FAMILY_ARM)
-    return ((android_getCpuFeatures() & ANDROID_CPU_ARM_FEATURE_NEON) != 0);
-
+#if defined(__aarch64__)
+  // All ARMv8-based devices support Neon
+  return true;
+#elif defined(__arm__)
+  return (getauxval(AT_HWCAP) & HWCAP_NEON) != 0;
+#else
   return false;
+#endif
 }
