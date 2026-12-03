@@ -236,6 +236,15 @@ public:
   void UnregisterCallback(ISettingCallback *callback);
 
   /*!
+   \brief Checks whether an ISettingCallback implementation other than the
+   given one is registered for the given setting.
+
+   \param id Setting identifier
+   \param callback ISettingCallback implementation to leave out
+   */
+  bool HasCallbackBesides(const std::string& id, const ISettingCallback* callback) const;
+
+  /*!
    \brief Registers a custom setting type and its ISettingCreator
    implementation.
 
