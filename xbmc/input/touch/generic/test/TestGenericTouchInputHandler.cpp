@@ -175,19 +175,22 @@ TEST_F(TestGenericTouchInputHandler, NewGestureKeepsAHeldPointerPastTheEdge)
   m_handler.HandleTouchInput(TouchInputDown, 300, 500, 0, 1);
 
   // the first finger moves past the left edge
-  for (int step = 1; step <= 6; ++step)
+  for (int step = 1; step <= 10; ++step)
   {
     m_handler.UpdateTouchPointer(0, 100.0f - 20.0f * static_cast<float>(step), 500, step * frame);
     m_handler.UpdateTouchPointer(1, 300, 500, step * frame);
     m_handler.HandleTouchInput(TouchInputMove, 100.0f - 20.0f * static_cast<float>(step), 500,
                                step * frame, 0);
   }
-  m_handler.HandleTouchInput(TouchInputUp, 300, 500, 7 * frame, 1);
+  m_handler.HandleTouchInput(TouchInputUp, 300, 500, 11 * frame, 1);
 
-  // a two-finger tap while the first finger is held still
-  m_handler.HandleTouchInput(TouchInputDown, 300, 500, 8 * frame, 1);
-  m_handler.HandleTouchInput(TouchInputUp, 300, 500, 9 * frame, 1);
-  m_handler.HandleTouchInput(TouchInputUp, -20, 500, 9 * frame, 0);
+  // a two-finger tap, which moves a little, while the first finger is held still
+  m_handler.HandleTouchInput(TouchInputDown, 300, 500, 12 * frame, 1);
+  m_handler.UpdateTouchPointer(0, -100, 500, 13 * frame);
+  m_handler.UpdateTouchPointer(1, 305, 500, 13 * frame);
+  m_handler.HandleTouchInput(TouchInputMove, 305, 500, 13 * frame, 1);
+  m_handler.HandleTouchInput(TouchInputUp, 305, 500, 14 * frame, 1);
+  m_handler.HandleTouchInput(TouchInputUp, -100, 500, 14 * frame, 0);
 
   EXPECT_EQ(m_recorder.taps, 1);
   EXPECT_EQ(m_recorder.tapPointers, 2);
