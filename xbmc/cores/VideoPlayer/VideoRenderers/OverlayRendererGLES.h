@@ -34,6 +34,7 @@ public:
   ~COverlayTextureGLES() override;
 
   void Render(SRenderState& state) override;
+  bool IsOutdated() const override;
 
   GLuint m_texture = 0;
   float m_u;

@@ -61,6 +61,9 @@ namespace OVERLAY {
 
     virtual void Render(SRenderState& state) = 0;
 
+    //! True when the texture was built for output settings that have changed since.
+    virtual bool IsOutdated() const { return false; }
+
     enum EType
     {
       TYPE_NONE,
