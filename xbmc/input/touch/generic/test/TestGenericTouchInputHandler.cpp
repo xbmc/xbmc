@@ -25,9 +25,25 @@ public:
     return true;
   }
   void OnRotate(float centerX, float centerY, float angle) override { this->angle = angle; }
+  void OnSwipe(TouchMoveDirection direction,
+               float xDown,
+               float yDown,
+               float xUp,
+               float yUp,
+               float velocityX,
+               float velocityY,
+               int32_t pointers) override
+  {
+    ++swipes;
+    swipeDirection = direction;
+    swipePointers = pointers;
+  }
 
   int gestureStarts = 0;
   float angle = 0.0f;
+  int swipes = 0;
+  TouchMoveDirection swipeDirection = TouchMoveDirectionNone;
+  int32_t swipePointers = 0;
 };
 
 class TestGenericTouchInputHandler : public ::testing::Test
@@ -65,4 +81,27 @@ TEST_F(TestGenericTouchInputHandler, RotatesAroundAStillFirstPointer)
 
   EXPECT_EQ(m_recorder.gestureStarts, 1);
   EXPECT_NEAR(m_recorder.angle, 90.0f, 0.5f);
+}
+
+// A pointer that goes down while another one pans is ignored, but platforms keep updating it.
+TEST_F(TestGenericTouchInputHandler, IgnoredPointerDoesNotStopASwipe)
+{
+  constexpr int64_t frame = 16'000'000; // nanoseconds
+  m_handler.HandleTouchInput(TouchInputDown, 100, 500, 0, 0);
+
+  for (int step = 1; step <= 12; ++step)
+  {
+    const float x = 100.0f + 10.0f * static_cast<float>(step);
+    m_handler.UpdateTouchPointer(0, x, 500, step * frame);
+    if (step == 4)
+      m_handler.HandleTouchInput(TouchInputDown, 300, 800, step * frame, 1);
+    else if (step > 4)
+      m_handler.UpdateTouchPointer(1, 300, 800, step * frame);
+    m_handler.HandleTouchInput(TouchInputMove, x, 500, step * frame, 0);
+  }
+  m_handler.HandleTouchInput(TouchInputUp, 220, 500, 12 * frame, 0);
+
+  EXPECT_EQ(m_recorder.swipes, 1);
+  EXPECT_EQ(m_recorder.swipeDirection, TouchMoveDirectionRight);
+  EXPECT_EQ(m_recorder.swipePointers, 1);
 }

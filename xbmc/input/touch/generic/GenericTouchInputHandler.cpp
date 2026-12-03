@@ -104,14 +104,14 @@ bool CGenericTouchInputHandler::HandleTouchInput(TouchInput event,
       // Otherwise it's the down event of another pointer
       else
       {
-        triggerDetectors(event, pointer);
-
         // If we so far assumed single touch or still have the primary
         // pointer of a previous multi touch pressed down, we can update to multi touch
         if (m_gestureState == TouchGestureSingleTouch ||
             m_gestureState == TouchGestureSingleTouchHold ||
             m_gestureState == TouchGestureMultiTouchDone)
         {
+          triggerDetectors(event, pointer);
+
           result = OnMultiTouchDown(x, y, pointer);
 
           // OnTimeout() takes m_critical
@@ -296,6 +296,10 @@ bool CGenericTouchInputHandler::UpdateTouchPointer(
     return false;
 
   std::unique_lock lock(m_critical);
+
+  // ignored pointers take no part in the gesture
+  if (!m_pointers[pointer].valid())
+    return false;
 
   m_pointers[pointer].last.copy(m_pointers[pointer].current);
 
