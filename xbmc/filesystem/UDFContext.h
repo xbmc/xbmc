@@ -51,6 +51,10 @@ public:
    */
   static std::shared_ptr<CUDFContext> Get(const std::string& image);
 
+  //! \brief How many volumes have been mounted, so that a new mount can be told from a shared or
+  //! kept one
+  static size_t Mounts();
+
   udfread* GetHandle() const { return m_udf; }
 
 private:
@@ -84,5 +88,38 @@ public:
 
 private:
   std::shared_ptr<CUDFContext> m_context;
+};
+
+/*!
+ \brief Keeps the UDF volume of an image mounted, once something mounts it, for as long as the
+ guard lives.
+
+ Unlike CUDFMount it doesn't mount the volume itself, so it costs nothing where the work it guards
+ reads nothing from the image - as for a bluray whose playlists are all in the disc cache - while
+ a run of reads that does read from it shares one mount. A volume mounted already when the guard
+ is made is kept too.
+
+ A guard moved from keeps nothing, and one moved over lets go of what it kept first.
+ */
+class CUDFKeep
+{
+public:
+  /*!
+   \param path a udf:// URL, a bluray:// URL of a disc image, or the path of a disc image. Nothing
+   is kept for any other.
+   */
+  explicit CUDFKeep(const std::string& path);
+  ~CUDFKeep();
+  CUDFKeep(const CUDFKeep&) = delete;
+  CUDFKeep& operator=(const CUDFKeep&) = delete;
+  CUDFKeep(CUDFKeep&& other) noexcept;
+  CUDFKeep& operator=(CUDFKeep&& other) noexcept;
+
+private:
+  //! Stop guarding the image, letting go of its volume if this was its last guard
+  void Release();
+
+  //! Empty where nothing is guarded
+  std::string m_image;
 };
 } // namespace XFILE
