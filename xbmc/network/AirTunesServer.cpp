@@ -28,6 +28,7 @@
 #include "input/actions/ActionIDs.h"
 #include "interfaces/AnnouncementManager.h"
 #include "messaging/ApplicationMessenger.h"
+#include "messaging/MessengerPayload.h"
 #include "music/tags/MusicInfoTag.h"
 #include "network/Network.h"
 #include "network/Zeroconf.h"
@@ -43,6 +44,7 @@
 
 #include <cstring>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -161,13 +163,13 @@ void CAirTunesServer::RefreshCoverArt(const char *outputFilename/* = NULL*/)
   if (!pipeName.empty())
   {
     // UpdateInfo overwrites the mime type, and an empty url clears the previous thumbnail.
-    CFileItem* item = new CFileItem();
+    auto item = std::make_unique<CFileItem>();
     item->SetPath(pipeName);
     item->SetMimeType("audio/x-xbmc-pcm");
     item->SetArt(KODI::ART::TYPE::THUMB, CFile::Exists(coverArtFile) ? coverArtFile : "");
 
-    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_UPDATE_PLAYER_ITEM, -1, -1,
-                                               static_cast<void*>(item));
+    CServiceBroker::GetAppMessenger()->PostMsg(
+        TMSG_UPDATE_PLAYER_ITEM, -1, -1, KODI::MESSAGING::TransferToMessenger(std::move(item)));
   }
 }
 

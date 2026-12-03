@@ -6810,9 +6810,7 @@ void CVideoPlayer::GetVideoStreamInfo(int streamId, VideoStreamInfo& info) const
   const SelectionStream& s = m_content.m_selectionStreams.Get(StreamType::VIDEO, streamId);
 
   info.language = s.language;
-
-  if (!s.name.empty())
-    info.name = s.name;
+  info.name = s.name;
 
   m_renderManager.GetVideoRect(info.SrcRect, info.DestRect, info.VideoRect);
 

@@ -11120,8 +11120,8 @@ void CVideoDatabase::GetTvShowsDirectorsByName(const std::string& strSearch, CFi
       auto pItem = std::make_shared<CFileItem>(m_pDS->fv(1).get_asString());
 
       // TV shows have no directors node, so the director's shows are their titles filtered
-      pItem->SetPath(
-          StringUtils::Format("videodb://tvshows/titles/?directorid={}", m_pDS->fv(0).get_asInt()));
+      pItem->SetPath(StringUtils::Format("{}?directorid={}", VIDEO::DB_PATH::TVSHOW_TITLES,
+                                         m_pDS->fv(0).get_asInt()));
       pItem->SetFolder(true);
       items.Add(std::move(pItem));
       m_pDS->next();
