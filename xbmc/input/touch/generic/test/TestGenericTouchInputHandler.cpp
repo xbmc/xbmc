@@ -166,3 +166,29 @@ TEST_F(TestGenericTouchInputHandler, NewGestureZoomsFromWhereThePointersAre)
 
   EXPECT_FLOAT_EQ(m_recorder.zoom, 1.5f);
 }
+
+// A held finger can be past the left or top edge of the window when the new gesture starts.
+TEST_F(TestGenericTouchInputHandler, NewGestureKeepsAHeldPointerPastTheEdge)
+{
+  constexpr int64_t frame = 16'000'000; // nanoseconds
+  m_handler.HandleTouchInput(TouchInputDown, 100, 500, 0, 0);
+  m_handler.HandleTouchInput(TouchInputDown, 300, 500, 0, 1);
+
+  // the first finger moves past the left edge
+  for (int step = 1; step <= 6; ++step)
+  {
+    m_handler.UpdateTouchPointer(0, 100.0f - 20.0f * static_cast<float>(step), 500, step * frame);
+    m_handler.UpdateTouchPointer(1, 300, 500, step * frame);
+    m_handler.HandleTouchInput(TouchInputMove, 100.0f - 20.0f * static_cast<float>(step), 500,
+                               step * frame, 0);
+  }
+  m_handler.HandleTouchInput(TouchInputUp, 300, 500, 7 * frame, 1);
+
+  // a two-finger tap while the first finger is held still
+  m_handler.HandleTouchInput(TouchInputDown, 300, 500, 8 * frame, 1);
+  m_handler.HandleTouchInput(TouchInputUp, 300, 500, 9 * frame, 1);
+  m_handler.HandleTouchInput(TouchInputUp, -20, 500, 9 * frame, 0);
+
+  EXPECT_EQ(m_recorder.taps, 1);
+  EXPECT_EQ(m_recorder.tapPointers, 2);
+}

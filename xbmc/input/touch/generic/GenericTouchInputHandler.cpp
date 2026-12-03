@@ -120,7 +120,10 @@ bool CGenericTouchInputHandler::HandleTouchInput(TouchInput event,
               if (i == pointer || !other.valid())
                 continue;
 
+              // a held pointer can be past the left or top edge, but must stay valid
               other.down.copy(other.current);
+              other.down.x = std::max(other.down.x, 0.0f);
+              other.down.y = std::max(other.down.y, 0.0f);
               other.moving = false;
               for (auto const& detector : m_detectors)
                 detector->OnTouchUpdate(i, other);
