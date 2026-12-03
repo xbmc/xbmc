@@ -4,8 +4,7 @@ DEPS = ../../Makefile.include Makefile PYTHON3-VERSION ../../download-files.incl
 
 CONFIGURE=./configure --prefix=$(NATIVEPREFIX) \
                       --disable-shared \
-                      --disable-framework \
-                      --without-pymalloc
+                      --disable-framework
 
 ifeq ($(OS),linux)
   CONFIGURE += --with-system-expat
