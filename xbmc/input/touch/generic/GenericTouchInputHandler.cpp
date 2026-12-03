@@ -232,10 +232,10 @@ bool CGenericTouchInputHandler::HandleTouchInput(TouchInput event,
 
       triggerDetectors(event, pointer);
 
-      // Check if the touch has moved far enough to count as movement
-      if ((m_gestureState == TouchGestureSingleTouch ||
-           m_gestureState == TouchGestureMultiTouchStart) &&
-          !m_pointers[pointer].moving)
+      // Check if the touch has moved far enough to count as movement. A multi touch gesture starts
+      // when any of its pointers moves, as the move may be handled for one that is held still.
+      if ((m_gestureState == TouchGestureSingleTouch && !m_pointers[pointer].moving) ||
+          (m_gestureState == TouchGestureMultiTouchStart && !moving))
         break;
 
       if (m_gestureState == TouchGestureSingleTouch)
