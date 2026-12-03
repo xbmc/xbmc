@@ -72,6 +72,7 @@ public:
   void GetTransformMatrix(float* textureMatrix);
   void UpdateTexImage();
   void RenderUpdate(const CRect& DestRect, int64_t displayTime);
+  std::shared_ptr<jni::CJNIXBMCVideoView> GetVideoView() const { return m_videoview; }
   bool HasSurfaceTexture() const { return m_surfacetexture.operator bool(); }
 
 private:

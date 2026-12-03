@@ -138,6 +138,37 @@ CJNISurface CJNIXBMCVideoView::getSurface()
                                "getSurface", "()Landroid/view/Surface;");
 }
 
+CJNIXBMCVideoView::CaptureRequestStatus CJNIXBMCVideoView::requestCapture(int width, int height)
+{
+  return static_cast<CaptureRequestStatus>(
+      call_method<jint>(m_object, "requestCapture", "(II)I", width, height));
+}
+
+bool CJNIXBMCVideoView::takeCapturePixels(std::unique_ptr<uint8_t[]>& pixels, size_t& size)
+{
+  JNIEnv* env = xbmc_jnienv();
+  jhbyteArray array = call_method<jhbyteArray>(m_object, "takeCapturePixels", "()[B");
+  if (!array)
+    return false;
+
+  const jsize arraySize = env->GetArrayLength(array.get());
+  size = static_cast<size_t>(arraySize);
+  if (arraySize > 0)
+  {
+    pixels = std::make_unique<uint8_t[]>(size);
+    env->GetByteArrayRegion(array.get(), 0, arraySize, reinterpret_cast<jbyte*>(pixels.get()));
+  }
+  if (env->ExceptionCheck())
+  {
+    env->ExceptionDescribe();
+    env->ExceptionClear();
+    CLog::Log(LOGERROR, "XBMCVideoView failed to read captured pixels");
+    pixels.reset();
+    size = 0;
+  }
+  return true;
+}
+
 const CRect& CJNIXBMCVideoView::getSurfaceRect()
 {
   return m_surfaceRect;
