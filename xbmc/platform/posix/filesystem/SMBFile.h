@@ -71,6 +71,10 @@ public:
   //! \brief The key the contexts of url's server are pooled under: its host in lower case, an IPv6
   //! address in brackets, and its port where it has one other than 445, SMB's own
   static std::string GetServerKey(const CURL& url);
+  //! \brief Whether a call got no answer from its server, as where it timed out or the network
+  //! couldn't reach the server, rather than the server's answer. A server that refuses or closes a
+  //! connection answers, as one at its limit of sessions does.
+  static bool IsConnectionError(int error);
   /*!
    \brief The most contexts a server is given: <network><smbmaxconnections> where libsmbclient
    takes calls on several threads at once, else one
@@ -124,8 +128,9 @@ private:
   void EndCallBeside();
   void CloseIdleContexts();
   std::shared_ptr<CSmbContext> NewContext(const std::string& key);
-  //! Whether context's server takes it, as a session of its own, on url's share
-  bool TakesSession(CSmbContext& context, const CURL& url);
+  //! Whether context's server takes it, as a session of its own, on url's share; where not, error
+  //! is set to the call's errno
+  bool TakesSession(CSmbContext& context, const CURL& url, int* error = nullptr);
   void FreeContext(SMBCCTX* context);
   void WriteConfig(const std::string& home);
 

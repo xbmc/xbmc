@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -951,6 +952,26 @@ TEST(TestSMBServerKey, AnIPv6AddressKeepsItsScopeAsGiven)
   lower.SetHostName("fe80::1%eth0");
   EXPECT_EQ("[fe80::1%ETH0]", CSMB::GetServerKey(upper));
   EXPECT_EQ("[fe80::1%eth0]", CSMB::GetServerKey(lower));
+}
+
+// As a share check that times out on a device waking from sleep: that isn't the share refusing a
+// session
+TEST(TestSMBConnectionError, ACheckWithoutAnAnswerIsntTheServersAnswer)
+{
+  for (const int error : {ETIMEDOUT, ENETDOWN, ENETUNREACH, EHOSTDOWN, EHOSTUNREACH})
+    EXPECT_TRUE(CSMB::IsConnectionError(error)) << error;
+  for (const int error : {0, EACCES, EPERM, ENOENT, EINVAL, EIO, ENODEV})
+    EXPECT_FALSE(CSMB::IsConnectionError(error)) << error;
+}
+
+// A server at its limit of sessions refuses another as an error of the share check (EINVAL, from
+// Samba's 'max connections' or Windows' STATUS_REQUEST_NOT_ACCEPTED), or turns the connection away:
+// Samba's 'max smbd processes' closes it, which libsmbclient gives as ECONNABORTED, and a reset
+// comes back as ENETRESET
+TEST(TestSMBConnectionError, AConnectionTheServerRefusesOrClosesIsItsAnswer)
+{
+  for (const int error : {ECONNREFUSED, ECONNABORTED, ENETRESET, ECONNRESET, EPIPE, ENOTCONN})
+    EXPECT_FALSE(CSMB::IsConnectionError(error)) << error;
 }
 
 TEST(TestSMBServerKey, AnIPv6AddressIsntTakenWithItsPortForAnother)
