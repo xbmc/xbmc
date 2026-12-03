@@ -25,6 +25,7 @@ public:
     return true;
   }
   void OnRotate(float centerX, float centerY, float angle) override { this->angle = angle; }
+  void OnZoomPinch(float centerX, float centerY, float zoomFactor) override { zoom = zoomFactor; }
   void OnSwipe(TouchMoveDirection direction,
                float xDown,
                float yDown,
@@ -38,12 +39,20 @@ public:
     swipeDirection = direction;
     swipePointers = pointers;
   }
+  void OnTap(float x, float y, int32_t pointers) override
+  {
+    ++taps;
+    tapPointers = pointers;
+  }
 
   int gestureStarts = 0;
   float angle = 0.0f;
+  float zoom = 0.0f;
   int swipes = 0;
   TouchMoveDirection swipeDirection = TouchMoveDirectionNone;
   int32_t swipePointers = 0;
+  int taps = 0;
+  int32_t tapPointers = 0;
 };
 
 class TestGenericTouchInputHandler : public ::testing::Test
@@ -104,4 +113,56 @@ TEST_F(TestGenericTouchInputHandler, IgnoredPointerDoesNotStopASwipe)
   EXPECT_EQ(m_recorder.swipes, 1);
   EXPECT_EQ(m_recorder.swipeDirection, TouchMoveDirectionRight);
   EXPECT_EQ(m_recorder.swipePointers, 1);
+}
+
+// Lifting the second finger and putting it down again starts a new gesture with the first finger.
+TEST_F(TestGenericTouchInputHandler, NewGestureIgnoresMovementOfThePreviousOne)
+{
+  constexpr int64_t frame = 16'000'000; // nanoseconds
+  m_handler.HandleTouchInput(TouchInputDown, 100, 500, 0, 0);
+  m_handler.HandleTouchInput(TouchInputDown, 300, 500, 0, 1);
+
+  // the first finger moves, so the first gesture goes ahead
+  for (int step = 1; step <= 6; ++step)
+  {
+    m_handler.UpdateTouchPointer(0, 100.0f + 20.0f * static_cast<float>(step), 500, step * frame);
+    m_handler.UpdateTouchPointer(1, 300, 500, step * frame);
+    m_handler.HandleTouchInput(TouchInputMove, 100.0f + 20.0f * static_cast<float>(step), 500,
+                               step * frame, 0);
+  }
+  m_handler.HandleTouchInput(TouchInputUp, 300, 500, 7 * frame, 1);
+
+  // a tap with the second finger, which moves a little, while the first is held still
+  m_handler.HandleTouchInput(TouchInputDown, 300, 500, 8 * frame, 1);
+  m_handler.UpdateTouchPointer(0, 220, 500, 9 * frame);
+  m_handler.UpdateTouchPointer(1, 305, 500, 9 * frame);
+  m_handler.HandleTouchInput(TouchInputMove, 305, 500, 9 * frame, 1);
+  m_handler.HandleTouchInput(TouchInputUp, 305, 500, 10 * frame, 1);
+  m_handler.HandleTouchInput(TouchInputUp, 220, 500, 10 * frame, 0);
+
+  EXPECT_EQ(m_recorder.taps, 1);
+  EXPECT_EQ(m_recorder.tapPointers, 2);
+}
+
+// Platforms like libinput only update the pointers that moved, so the held finger gets no update.
+TEST_F(TestGenericTouchInputHandler, NewGestureZoomsFromWhereThePointersAre)
+{
+  constexpr int64_t frame = 16'000'000; // nanoseconds
+  m_handler.HandleTouchInput(TouchInputDown, 100, 500, 0, 0);
+  m_handler.HandleTouchInput(TouchInputDown, 300, 500, 0, 1);
+
+  for (int step = 1; step <= 6; ++step)
+  {
+    m_handler.UpdateTouchPointer(0, 100.0f + 20.0f * static_cast<float>(step), 500, step * frame);
+    m_handler.HandleTouchInput(TouchInputMove, 100.0f + 20.0f * static_cast<float>(step), 500,
+                               step * frame, 0);
+  }
+  m_handler.HandleTouchInput(TouchInputUp, 300, 500, 7 * frame, 1);
+
+  // the new gesture spreads the fingers from 80 to 120 apart
+  m_handler.HandleTouchInput(TouchInputDown, 300, 500, 8 * frame, 1);
+  m_handler.UpdateTouchPointer(1, 340, 500, 9 * frame);
+  m_handler.HandleTouchInput(TouchInputMove, 340, 500, 9 * frame, 1);
+
+  EXPECT_FLOAT_EQ(m_recorder.zoom, 1.5f);
 }

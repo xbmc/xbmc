@@ -110,6 +110,23 @@ bool CGenericTouchInputHandler::HandleTouchInput(TouchInput event,
             m_gestureState == TouchGestureSingleTouchHold ||
             m_gestureState == TouchGestureMultiTouchDone)
         {
+          // A new multi touch gesture starts where the pointers still down are now, so that their
+          // movement in the previous gesture doesn't count for it
+          if (m_gestureState == TouchGestureMultiTouchDone)
+          {
+            for (int32_t i = 0; i < MAX_POINTERS; ++i)
+            {
+              Pointer& other = m_pointers[i];
+              if (i == pointer || !other.valid())
+                continue;
+
+              other.down.copy(other.current);
+              other.moving = false;
+              for (auto const& detector : m_detectors)
+                detector->OnTouchUpdate(i, other);
+            }
+          }
+
           triggerDetectors(event, pointer);
 
           result = OnMultiTouchDown(x, y, pointer);
