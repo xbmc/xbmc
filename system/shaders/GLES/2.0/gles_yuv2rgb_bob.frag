@@ -57,15 +57,15 @@ void main()
   vec2 offsetY;
   vec2 offsetU;
   vec2 offsetV;
-  float temp1 = mod(m_cordY.y, 2.0 * m_stepY);
+  float temp1 = mod(m_cordY.y - float(m_field) * m_stepY, 2.0 * m_stepY);
 
   offsetY  = m_cordY;
   offsetU  = m_cordU;
   offsetV  = m_cordV;
 
-  offsetY.y -= (temp1 - m_stepY / 2.0 + float(m_field) * m_stepY);
-  offsetU.y -= (temp1 - m_stepY / 2.0 + float(m_field) * m_stepY) / 2.0;
-  offsetV.y -= (temp1 - m_stepY / 2.0 + float(m_field) * m_stepY) / 2.0;
+  offsetY.y -= (temp1 - m_stepY / 2.0);
+  offsetU.y -= (temp1 - m_stepY / 2.0) / 2.0;
+  offsetV.y -= (temp1 - m_stepY / 2.0) / 2.0;
 
   float bstep = step(m_stepY, temp1);
 
