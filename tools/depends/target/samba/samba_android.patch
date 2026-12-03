@@ -1,167 +1,133 @@
---- a/source/lib/fault.c
-+++ b/source/lib/fault.c
-@@ -136,7 +136,7 @@
- #endif
- #endif
- 
--#if defined(HAVE_PRCTL) && defined(PR_SET_DUMPABLE)
-+#if defined(HAVE_PRCTL) && defined(PR_SET_DUMPABLE) && !defined(ANDROID)
- 	/* On Linux we lose the ability to dump core when we change our user
- 	 * ID. We know how to dump core safely, so let's make sure we have our
- 	 * dumpable flag set.
---- a/source/lib/replace/system/passwd.h
-+++ b/source/lib/replace/system/passwd.h
-@@ -62,6 +62,8 @@
- 
- #ifdef REPLACE_GETPASS
- #define getpass(prompt) getsmbpass((prompt))
-+#else
-+#define getpass(prompt) NULL
- #endif
- 
- #ifndef NGROUPS_MAX
---- a/source/lib/system.c
-+++ b/source/lib/system.c
-@@ -476,7 +476,10 @@
- #if defined(HAVE_EXPLICIT_LARGEFILE_SUPPORT) && defined(HAVE_SEEKDIR64)
- 	seekdir64(dirp, offset);
+--- a/nsswitch/libwbclient/wbc_pwd.c
++++ b/nsswitch/libwbclient/wbc_pwd.c
+@@ -46,7 +46,9 @@
+ 	struct passwd *pw = (struct passwd *)ptr;
+ 	free(pw->pw_name);
+ 	free(pw->pw_passwd);
++#if !defined(ANDROID) || !defined(pw_gecos)
+ 	free(pw->pw_gecos);
++#endif
+ 	free(pw->pw_shell);
+ 	free(pw->pw_dir);
+ }
+@@ -68,10 +70,12 @@
+ 	if (pw->pw_passwd == NULL) {
+ 		goto fail;
+ 	}
++#if !defined(ANDROID) || !defined(pw_gecos)
+ 	pw->pw_gecos = strdup(p->pw_gecos);
+ 	if (pw->pw_gecos == NULL) {
+ 		goto fail;
+ 	}
++#endif
+ 	pw->pw_shell = strdup(p->pw_shell);
+ 	if (pw->pw_shell == NULL) {
+ 		goto fail;
+--- a/third_party/heimdal/lib/base/json.c
++++ b/third_party/heimdal/lib/base/json.c
+@@ -41 +41 @@
+-#ifndef WIN32
++#if !defined(WIN32) && !defined(ANDROID)
+@@ -142 +142 @@
+-#ifndef WIN32
++#if !defined(WIN32) && !defined(ANDROID)
+@@ -151,8 +151,8 @@
+ int
+ heim_locale_is_utf8(void)
+ {
+-#ifdef WIN32
+-    return 0; /* XXX Implement */
++#if defined(WIN32) || defined(ANDROID)
++    return 0; /* XXX Implement */
  #else
-+#if !defined(ANDROID)
- 	seekdir(dirp, offset);
+     static int locale_is_utf8 = -1;
+     static heim_base_once_t once = HEIM_BASE_ONCE_INIT;
+--- a/source3/lib/dumpcore.c
++++ b/source3/lib/dumpcore.c
+@@ -323 +323 @@
+-	umask(~(0700));
++	umask(0077);
+--- a/source3/rpc_client/local_np.c
++++ b/source3/rpc_client/local_np.c
+@@ -336 +336,3 @@
+-	pid_t pid;
++#ifndef ANDROID
++	pid_t pid;
 +#endif
-+	return;
- #endif
- }
- 
-@@ -489,7 +492,11 @@
- #if defined(HAVE_EXPLICIT_LARGEFILE_SUPPORT) && defined(HAVE_TELLDIR64)
- 	return (long)telldir64(dirp);
- #else
-+#if !defined(ANDROID)
- 	return (long)telldir(dirp);
+@@ -383,3 +385,7 @@
++#ifdef ANDROID
++	ret = ENOSYS;
 +#else
-+	return(0);
+-	become_root();
+-	ret = posix_spawn(&pid, argv[0], NULL, NULL, argv, environ);
+-	unbecome_root();
++	become_root();
++	ret = posix_spawn(&pid, argv[0], NULL, NULL, argv, environ);
++	unbecome_root();
 +#endif
- #endif
- }
+--- a/nsswitch/libwbclient/wbc_sid.c
++++ b/nsswitch/libwbclient/wbc_sid.c
+@@ -1054,9 +1054,13 @@
  
-@@ -985,17 +992,25 @@
+ 		wbcFreeMemory(name);
  
- void sys_setpwent(void)
- {
-+#if !defined(ANDROID)
- 	setpwent();
++#if !defined(ANDROID) || !defined(pw_gecos)
+ 		name = wbcStrDup(pwd->pw_gecos);
 +#endif
- }
- 
- struct passwd *sys_getpwent(void)
- {
-+#if !defined(ANDROID)
- 	return getpwent();
-+#else
-+	return NULL;
-+#endif	
- }
- 
- void sys_endpwent(void)
- {
-+#if !defined(ANDROID)
- 	endpwent();
+ 		wbcFreeMemory(pwd);
++#if !defined(ANDROID) || !defined(pw_gecos)
+ 		BAIL_ON_PTR_ERROR(name, wbc_status);
 +#endif
- }
+ 	}
  
- /**************************************************************************
-@@ -1065,7 +1080,9 @@
- 	new_pwd.pw_passwd = SMB_STRDUP("x");
- 	new_pwd.pw_uid = uid;
- 	new_pwd.pw_gid = 100;
-+#if !defined(ANDROID)
- 	new_pwd.pw_gecos = SMB_STRDUP("faked user");
-+#endif
- 	new_pwd.pw_dir = SMB_STRDUP("/nodir");
- 	new_pwd.pw_shell = SMB_STRDUP("/bin/false");
+ 	wbc_status = WBC_ERR_SUCCESS;
+--- a/nsswitch/winbind_struct_protocol.h
++++ b/nsswitch/winbind_struct_protocol.h
+@@ -188,6 +188,11 @@
+ 	WINBINDD_NUM_CMDS
+ };
  
-@@ -1241,7 +1258,9 @@
- 	retval.pw_passwd = pwret->pw_passwd;
- 	retval.pw_uid = pwret->pw_uid;
- 	retval.pw_gid = pwret->pw_gid;
-+#if !defined(ANDROID)
- 	unix_to_unicode(retval.pw_gecos, pwret->pw_gecos, sizeof(retval.pw_gecos));
-+#endif
- 	unix_to_unicode(retval.pw_dir, pwret->pw_dir, sizeof(retval.pw_dir));
- 	unix_to_unicode(retval.pw_shell, pwret->pw_shell, sizeof(retval.pw_shell));
- 
-@@ -1264,7 +1283,9 @@
- 	retval.pw_passwd = pwret->pw_passwd;
- 	retval.pw_uid = pwret->pw_uid;
- 	retval.pw_gid = pwret->pw_gid;
-+#if !defined(ANDROID)
- 	unix_to_unicode(retval.pw_gecos, pwret->pw_gecos, sizeof(retval.pw_gecos));
-+#endif
- 	unix_to_unicode(retval.pw_dir, pwret->pw_dir, sizeof(retval.pw_dir));
- 	unix_to_unicode(retval.pw_shell, pwret->pw_shell, sizeof(retval.pw_shell));
- 
---- a/source/lib/util_pw.c
-+++ b/source/lib/util_pw.c
-@@ -32,7 +32,9 @@
- 	ret->pw_passwd = talloc_strdup(ret, from->pw_passwd);
- 	ret->pw_uid = from->pw_uid;
- 	ret->pw_gid = from->pw_gid;
-+#if !defined(ANDROID)
- 	ret->pw_gecos = talloc_strdup(ret, from->pw_gecos);
-+#endif
- 	ret->pw_dir = talloc_strdup(ret, from->pw_dir);
- 	ret->pw_shell = talloc_strdup(ret, from->pw_shell);
- 	return ret;
---- a/source/libads/dns.c
-+++ b/source/libads/dns.c
-@@ -38,6 +38,15 @@
- 
- #define MAX_DNS_PACKET_SIZE 0xffff
- 
-+#if defined(ANDROID)
-+#  define NS_HFIXEDSZ   12
-+#  define C_IN          1
-+#  define T_A           1
-+#  define ns_t_srv      33
-+#  define NS_PACKETSZ	512
-+#  define T_NS          2
++#if defined(ANDROID) && defined(pw_gecos)
++#define _pw_gecos pw_gecos
++#undef pw_gecos
 +#endif
 +
- #ifdef NS_HFIXEDSZ	/* Bind 8/9 interface */
- #if !defined(C_IN)	/* AIX 5.3 already defines C_IN */
- #  define C_IN		ns_c_in
---- a/source/passdb/passdb.c
-+++ b/source/passdb/passdb.c
-@@ -143,7 +143,9 @@
- 	/* Basic properties based upon the Unix account information */
- 	
- 	pdb_set_username(user, pwd->pw_name, PDB_SET);
-+#if !defined(ANDROID)
- 	pdb_set_fullname(user, pwd->pw_gecos, PDB_SET);
+ typedef struct winbindd_pw {
+ 	fstring pw_name;
+ 	fstring pw_passwd;
+@@ -198,6 +203,10 @@
+ 	fstring pw_shell;
+ } WINBINDD_PW;
+ 
++#if defined(ANDROID) && defined(_pw_gecos)
++#define pw_gecos _pw_gecos
++#undef _pw_gecos
 +#endif
- 	pdb_set_domain (user, get_global_sam_name(), PDB_DEFAULT);
- #if 0
- 	/* This can lead to a primary group of S-1-22-2-XX which 
---- a/source/passdb/pdb_interface.c
-+++ b/source/passdb/pdb_interface.c
-@@ -1380,8 +1380,8 @@
- 	}
  
- 	/* Primary group members */
--	setpwent();
--	while ((pwd = getpwent()) != NULL) {
-+	sys_setpwent();
-+	while ((pwd = sys_getpwent()) != NULL) {
- 		if (pwd->pw_gid == gid) {
- 			if (!add_uid_to_array_unique(mem_ctx, pwd->pw_uid,
- 						pp_uids, p_num)) {
-@@ -1389,7 +1389,7 @@
- 			}
- 		}
- 	}
--	endpwent();
-+	sys_endpwent();
- 
- 	/* Secondary group members */
- 	for (gr = grp->gr_mem; (*gr != NULL) && ((*gr)[0] != '\0'); gr += 1) {
+ typedef struct winbindd_gr {
+ 	fstring gr_name;
+--- a/lib/util/overflow.h
++++ b/lib/util/overflow.h
+@@ -51,7 +51,20 @@
+ * @return True  pointer would over flow
+ *         False pointer would not overflow
+ */
++#if defined(__ANDROID__) && defined(__aarch64__)
++/*
++ * Android 11 and newer may tag heap pointers in the top byte. Such pointers
++ * are intentionally greater than INTPTR_MAX, so comparing them directly with
++ * INTPTR_MAX makes every non-zero offset look like an overflow. Ignore the
++ * top-byte tag when checking the address portion for overflow.
++ */
++#define ptr_overflow(ptr, offset, type) \
++	((uintptr_t)(offset) > \
++	 (((UINTPTR_MAX >> 8) - \
++	   ((uintptr_t)(ptr) & (UINTPTR_MAX >> 8))) / sizeof(type)))
++#else
+ #define ptr_overflow(ptr, offset, type) \
+-	offset_outside_range((ptr), ((type*)INTPTR_MAX), (offset))
++	offset_outside_range((ptr), ((type*)INTPTR_MAX), (offset))
++#endif
+-
++
+ #endif

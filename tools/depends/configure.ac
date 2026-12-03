@@ -99,12 +99,6 @@ AC_ARG_WITH([ndk-api],
   [use_ndk_api=$withval],
   [use_ndk_api=24])
 
-AC_ARG_ENABLE([gplv3],
-  [AS_HELP_STRING([--enable-gplv3],
-  [enable gplv3 components. default is yes])],
-  [use_gplv3=$enableval],
-  [use_gplv3=yes])
-
 AC_ARG_WITH([rendersystem],
   [AS_HELP_STRING([--with-rendersystem],
   [render system to use])],
@@ -818,7 +812,6 @@ AC_SUBST(build_os)
 AC_SUBST(has_zlib)
 AC_SUBST(link_iconv)
 AC_SUBST(need_libiconv)
-AC_SUBST(use_gplv3)
 AC_SUBST(use_ccache)
 AC_SUBST(host_includes)
 AC_SUBST(host_sysroot)
