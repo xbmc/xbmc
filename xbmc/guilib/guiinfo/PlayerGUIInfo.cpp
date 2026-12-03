@@ -422,9 +422,9 @@ bool CPlayerGUIInfo::GetLabel(std::string& value,
     {
       const std::optional<PLAYLIST::Type> type = InfoType(*m_playLists, info);
       value = CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(
-          CApplicationPlayLists::RepeatLabel(type ? m_playLists->GetRepeat(*type)
-                                                  : KODI::PLAYLIST::Repeat::Off,
-                                             CApplicationPlayLists::RepeatWording::State));
+          CApplicationPlayLists::RepeatLabel(
+              type ? m_playLists->GetRepeat(*type) : KODI::PLAYLIST::Repeat::Off,
+              CApplicationPlayLists::RepeatWording::State));
       return true;
     }
     default:
@@ -691,8 +691,7 @@ bool CPlayerGUIInfo::GetBool(bool& value,
       {
         if (item->HasProperty(KODI::ITEM::PROPERTY::PLAYLIST_ENTRY))
         {
-          const std::optional<PLAYLIST::Type> type =
-              PLAYLIST::TypeFromInt(item->GetProperty("playlisttype").asInteger32(-1));
+          const std::optional<PLAYLIST::Type> type = PLAYLIST::TypeFromInt(item->GetProperty("playlisttype").asInteger32(-1));
           value =
               type && item->GetProperty(KODI::ITEM::PROPERTY::PLAYLIST_ENTRY).asUnsignedInteger() ==
                           m_playLists->GetPlayingEntry(*type);
@@ -709,8 +708,7 @@ bool CPlayerGUIInfo::GetBool(bool& value,
         {
           // the playing entry, or the playlist file it came from
           const std::string sourcePath = m_playLists->GetPlayingSourcePath();
-          value =
-              m_currentItem->IsSamePath(item) || (!sourcePath.empty() && item->IsPath(sourcePath));
+          value = m_currentItem->IsSamePath(item) || (!sourcePath.empty() && item->IsPath(sourcePath));
           return true;
         }
       }

@@ -2280,8 +2280,7 @@ bool CFileItem::LoadDetails()
 
   if (PLAYLIST::IsPlayList(*this) && IsType(".strm"))
   {
-    const std::unique_ptr<PLAYLIST::CPlayListFile> playlist(
-        PLAYLIST::CPlayListFactory::Create(*this));
+    const std::unique_ptr<PLAYLIST::CPlayListFile> playlist(PLAYLIST::CPlayListFactory::Create(*this));
     if (playlist && playlist->Load(GetPath()) && playlist->Size() == 1)
     {
       const auto item{(*playlist)[0]};

@@ -88,8 +88,7 @@ PlayListEntry CPlayList::MakeEntryLocked(const std::shared_ptr<CFileItem>& item)
   return entry;
 }
 
-EntryId CPlayList::InsertLocked(const std::shared_ptr<CFileItem>& item,
-                                int position,
+EntryId CPlayList::InsertLocked(const std::shared_ptr<CFileItem>& item, int position,
                                 Changes& changes)
 {
   const int size = static_cast<int>(m_entries.size());

@@ -594,9 +594,9 @@ bool CMusicGUIInfo::GetPlaylistInfo(std::string& value, const CGUIInfo& info) co
                               item.GetMusicInfoTag()->SetLoaded();
                             }
                             if (!item.HasArt(ART::TYPE::THUMB))
-                            {
-                              CMusicThumbLoader loader;
-                              loader.LoadItem(&item);
+    {
+      CMusicThumbLoader loader;
+      loader.LoadItem(&item);
                             }
                           });
 
