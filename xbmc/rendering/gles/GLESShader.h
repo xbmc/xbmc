@@ -27,6 +27,7 @@ public:
   GLint GetCord1Loc() { return m_hCord1; }
   GLint GetDepthLoc() { return m_hDepth; }
   GLint GetPmaLoc() { return m_hPma; }
+  GLint GetSdrPeakLoc() { return m_hSdrPeak; }
   GLint GetUniColLoc() { return m_hUniCol; }
   GLint GetCoord0MatrixLoc() { return m_hCoord0Matrix; }
   GLint GetFieldLoc() { return m_hField; }
@@ -66,6 +67,7 @@ protected:
   GLint m_hBrightness = 0;
   GLint m_hDepth = 0;
   GLint m_hPma = 0;
+  GLint m_hSdrPeak{-1};
   GLint m_hGUIMatrix{-1};
   GLint m_hSnap{-1};
   GLint m_hAttrSnap{-1};
@@ -81,6 +83,4 @@ protected:
   GLfloat m_clipXOffset;
   GLfloat m_clipYFactor;
   GLfloat m_clipYOffset;
-
-  GLfloat m_sdrPeak;
 };

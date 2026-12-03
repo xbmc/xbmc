@@ -49,7 +49,7 @@ void CGLESShader::OnCompiledAndLinked()
   m_hStep   = glGetUniformLocation(ProgramHandle(), "m_step");
   m_hContrast   = glGetUniformLocation(ProgramHandle(), "m_contrast");
   m_hBrightness = glGetUniformLocation(ProgramHandle(), "m_brightness");
-  m_sdrPeak = glGetUniformLocation(ProgramHandle(), "m_sdrPeak");
+  m_hSdrPeak = glGetUniformLocation(ProgramHandle(), "m_sdrPeak");
 
   // Variables passed directly to the Vertex shader
   m_hCoord0Matrix = glGetUniformLocation(ProgramHandle(), "m_coord0Matrix");
@@ -194,7 +194,7 @@ bool CGLESShader::OnEnabled()
   glUniform1f(m_hPma, 0.0f);
 
   const float sdrPeak = CServiceBroker::GetWinSystem()->GetGuiSdrPeakLuminance();
-  glUniform1f(m_sdrPeak, sdrPeak);
+  glUniform1f(m_hSdrPeak, sdrPeak);
 
   return true;
 }
