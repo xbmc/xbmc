@@ -179,17 +179,6 @@ void CPVREpgContainer::OnWake()
 
 void CPVREpgContainer::Unload()
 {
-  {
-    std::unique_lock lock(m_updateRequestsLock);
-    m_updateRequests.clear();
-  }
-
-  {
-    std::unique_lock lock(m_epgTagChangesLock);
-    m_epgTagChanges.clear();
-    m_epgTagChangesIndex.clear();
-  }
-
   std::vector<std::shared_ptr<CPVREpg>> epgs;
   {
     std::unique_lock lock(m_critSection);
@@ -214,6 +203,26 @@ void CPVREpgContainer::Unload()
     epg->Events().Unsubscribe(this);
     epg->RemovedFromContainer();
   }
+}
+
+void CPVREpgContainer::DiscardQueuedChanges(int clientId)
+{
+  {
+    std::unique_lock lock(m_updateRequestsLock);
+    std::erase_if(m_updateRequests, [clientId](const CEpgUpdateRequest& request)
+                  { return request.GetClientID() == clientId; });
+  }
+
+  std::unique_lock lock(m_epgTagChangesLock);
+  std::erase_if(m_epgTagChangesIndex,
+                [clientId](const auto& entry) { return std::get<0>(entry.first) == clientId; });
+  const size_t discarded =
+      std::erase_if(m_epgTagChanges, [clientId](const CEpgTagStateChange& change)
+                    { return change.GetTag()->ClientID() == clientId; });
+
+  if (discarded > 0)
+    CLog::LogFC(LOGDEBUG, LOGEPG, "Discarded {} queued epg event changes of client {}.", discarded,
+                clientId);
 }
 
 void CPVREpgContainer::Notify(const PVREvent& event)
