@@ -1,5 +1,6 @@
 xbmc/cores/RetroPlayer/shaders/gl/test test/retroplayer/shaders/gl
 xbmc/cores/RetroPlayer/shaders/gles/test test/retroplayer/shaders/gles
+xbmc/platform/linux/input/test platform/linux/input/test
 xbmc/platform/linux/test platform/linux/test
 xbmc/platform/posix/filesystem/test platform/posix/filesystem/test
 xbmc/input/touch/generic/test test/input/touch/generic
