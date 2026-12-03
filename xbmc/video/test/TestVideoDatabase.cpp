@@ -905,6 +905,25 @@ TEST_F(TestVideoDatabase, AMusicVideoListedIsItsIdAndAnArtistsListIsTitledWithTh
   EXPECT_EQ("Singer", byArtist.GetProperty(KODI::ITEM::PROPERTY::CUSTOM_TITLE).asString());
 }
 
+TEST_F(TestVideoDatabase, AMusicVideoDirectorIsListedWhenOnlyMainArtistsAreShown)
+{
+  CVideoInfoTag tag{Tag("/musicvideos/Song.mkv")};
+  tag.m_artist = {"Singer"};
+  tag.SetDirector({"Jane Director"});
+  tag.SetGenre({"Pop"});
+  ASSERT_GT(m_db.SetDetailsForMusicVideo(tag, KODI::ART::Artwork{}), 0);
+
+  const CScopedSetting allPerformers{CSettings::SETTING_VIDEOLIBRARY_SHOWPERFORMERS, false};
+  for (const std::string path :
+       {"videodb://musicvideos/directors/", "videodb://musicvideos/directors/?genre=Pop"})
+  {
+    CFileItemList items;
+    ASSERT_TRUE(m_db.GetDirectorsNav(path, items, VideoDbContentType::MUSICVIDEOS)) << path;
+    ASSERT_EQ(1, items.Size()) << path;
+    EXPECT_EQ("Jane Director", items[0]->GetLabel()) << path;
+  }
+}
+
 TEST_F(TestVideoDatabase, AnItemOfABrowseListingIsOfTheKindBrowsedBy)
 {
   CVideoInfoTag movie{Tag("/videos/film.mkv")};
