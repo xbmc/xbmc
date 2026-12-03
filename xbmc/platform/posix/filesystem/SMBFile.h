@@ -50,6 +50,12 @@ public:
   ~CSMB();
   //! \brief Closes every context once its users have released it
   void Deinit();
+  /*!
+   \brief Gives calls new contexts from now on, as after the device woke from sleep, when the
+   connections of those it had may have died with the network. Those in use close as their users
+   release them, the others on a job, as logging off a dead connection waits for its timeout.
+   */
+  void Reset();
   //! \brief Closes the contexts that have been unused for long enough, on a job
   void CheckIfIdle();
 

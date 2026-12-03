@@ -913,6 +913,19 @@ void CSMB::Deinit()
   m_pool.RetireAll();
 }
 
+void CSMB::Reset()
+{
+  // the unused ones are taken out first, to close on a job
+  std::vector<std::shared_ptr<CSmbContext>> unused =
+      m_pool.TakeUnused(std::chrono::steady_clock::now(), true);
+  m_pool.RetireAll();
+  CLog::Log(LOGDEBUG, "SMB: Calls get new contexts, {} unused ones close", unused.size());
+  const auto jobManager = CServiceBroker::GetJobManager();
+  if (unused.empty() || !jobManager)
+    return;
+  jobManager->Submit([unused = std::move(unused)]() mutable { unused.clear(); });
+}
+
 std::string CSMB::GetServerKey(const CURL& url)
 {
   const std::string& host = url.GetHostName();

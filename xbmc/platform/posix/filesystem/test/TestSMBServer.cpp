@@ -190,6 +190,23 @@ TEST_F(TestSMBServer, AFolderWrittenIsListedStatedAndReadBack)
   EXPECT_FALSE(missing.Exists(CURL{URIUtils::AddFileToFolder(m_folder, "missing.bin")}));
 }
 
+// As the device wakes from sleep: calls get new contexts at once, and a file open on an old one
+// reads on
+TEST_F(TestSMBServer, AResetGivesCallsNewContexts)
+{
+  CSMBFile open;
+  ASSERT_TRUE(open.Open(CURL{FilePath(0)}));
+  ASSERT_TRUE(ReadsBack(FilePath(1), 1, 64 * 1024));
+  ASSERT_GE(smb.GetContexts(CURL{m_folder}), 1u);
+
+  smb.Reset();
+  EXPECT_EQ(0u, smb.GetContexts(CURL{m_folder}));
+  EXPECT_TRUE(ReadsBack(FilePath(1), 1, 64 * 1024));
+  EXPECT_EQ(1u, smb.GetContexts(CURL{m_folder}));
+  std::array<char, 100> buffer{};
+  EXPECT_EQ(static_cast<ssize_t>(buffer.size()), open.Read(buffer.data(), buffer.size()));
+}
+
 TEST_F(TestSMBServer, AFileSeeksAndReadsWhereItWasTold)
 {
   CSMBFile reader;
