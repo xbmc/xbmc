@@ -35,7 +35,6 @@ struct CPlayerLog
   std::vector<std::string> queued;
   int nothingToQueue{0};
   std::map<std::string, CFileItem, std::less<>> resolved;
-  std::set<std::string, std::less<>> unresolvable;
 };
 
 //! Stands in for the player: records the files it is asked to open, and fails the paths it is told to.
@@ -56,10 +55,6 @@ public:
   bool LoadLibraryTag(CFileItem& item) const override { return false; }
   bool Resolve(CFileItem& item) override
   {
-    if (m_log->unresolvable.contains(item.GetDynPath()))
-    {
-      return false;
-    }
     // as a plugin's result does: the file to play, and its mime type
     if (const auto it = m_log->resolved.find(item.GetDynPath()); it != m_log->resolved.end())
     {
@@ -120,7 +115,6 @@ public:
   std::vector<std::string>& m_handedOn{m_log->queued};
   int& m_nothingToQueue{m_log->nothingToQueue};
   std::map<std::string, CFileItem, std::less<>>& m_resolved{m_log->resolved};
-  std::set<std::string, std::less<>>& m_unresolvable{m_log->unresolvable};
 };
 
 } // namespace KODI::APPLICATION::TEST

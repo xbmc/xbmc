@@ -1012,7 +1012,6 @@ void CApplicationPlayLists::QueueNextEntry()
   CFileItem file(*nextItem);
   if (!m_playback->Resolve(file))
   {
-    m_playback->NothingToQueue();
     return;
   }
 

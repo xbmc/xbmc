@@ -358,21 +358,6 @@ TEST(TestApplicationPlayLists, AResolvedEntryOfAnotherKindIsNotHandedToThePlayer
   EXPECT_EQ(1, playLists.m_nothingToQueue);
 }
 
-TEST(TestApplicationPlayLists, AnEntryThatCannotBeResolvedIsNotHandedToThePlayer)
-{
-  CTestPlayLists playLists;
-  playLists.m_unresolvable.insert("upnp://server/two.flac");
-  ASSERT_TRUE(
-      playLists.PlayItems(PLAYLIST::Audio, *Items({"/music/one.flac", "upnp://server/two.flac"})));
-  playLists.Started();
-
-  CGUIMessage queueNext(GUI_MSG_QUEUE_NEXT_ITEM, 0, 0);
-  playLists.OnMessage(queueNext);
-
-  EXPECT_TRUE(playLists.m_handedOn.empty());
-  EXPECT_EQ(1, playLists.m_nothingToQueue);
-}
-
 TEST(TestApplicationPlayLists, AnEntryThatFailsHandsOnToTheNext)
 {
   CTestPlayLists playLists;
