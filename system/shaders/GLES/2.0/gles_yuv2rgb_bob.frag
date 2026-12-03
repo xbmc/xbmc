@@ -39,6 +39,17 @@ uniform float m_toneP1;
 uniform float m_luminance;
 uniform vec3 m_coefsDst;
 
+vec4 sampleYUV(vec2 cordY, vec2 cordU, vec2 cordV)
+{
+#if defined(XBMC_YV12_HI)
+  return vec4(texture2D(m_sampY, cordY).r, texture2D(m_sampU, cordU).r,
+              texture2D(m_sampV, cordV).r, 1.0);
+#else
+  return vec4(texture2D(m_sampY, cordY).r, texture2D(m_sampU, cordU).g,
+              texture2D(m_sampV, cordV).a, 1.0);
+#endif
+}
+
 void main()
 {
   vec4 rgb;
@@ -73,14 +84,14 @@ void main()
   vec4 yuvAbove;
   vec4 yuvBelow;
 
-  yuvAbove = vec4(texture2D(m_sampY, offsetY).r, texture2D(m_sampU, offsetU).g, texture2D(m_sampV, offsetV).a, 1.0);
+  yuvAbove = sampleYUV(offsetY, offsetU, offsetV);
   rgbAbove = m_yuvmat * yuvAbove;
 #if defined(KODI_HUESAT_PQ) || defined(KODI_HUESAT_HLG)
   rgbAbove.rgb = hueSaturation(rgbAbove.rgb);
 #endif
   rgbAbove.a = m_alpha;
 
-  yuvBelow = vec4(texture2D(m_sampY, belowY).r, texture2D(m_sampU, belowU).g, texture2D(m_sampV, belowV).a, 1.0);
+  yuvBelow = sampleYUV(belowY, belowU, belowV);
   rgbBelow = m_yuvmat * yuvBelow;
 #if defined(KODI_HUESAT_PQ) || defined(KODI_HUESAT_HLG)
   rgbBelow.rgb = hueSaturation(rgbBelow.rgb);
