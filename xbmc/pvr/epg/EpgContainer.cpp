@@ -80,6 +80,15 @@ public:
 
   void Deliver(const std::shared_ptr<CPVREpg>& epg) const;
 
+  // A plain creation/update can be applied together with other ones for the same epg.
+  bool CanDeliverBatched() const
+  {
+    return (m_state == EPG_EVENT_CREATED || m_state == EPG_EVENT_UPDATED) && !m_deleteFirst;
+  }
+
+  // Fully initialize the tag for the given epg and return it (for batched delivery).
+  std::shared_ptr<CPVREpgInfoTag> PrepareTag(const std::shared_ptr<CPVREpg>& epg) const;
+
   std::shared_ptr<CPVREpgInfoTag> GetTag() const { return m_epgtag; }
 
   // Make this the successor of a pending change for the same broadcast id. A deletion must
@@ -97,7 +106,8 @@ private:
   bool m_deleteFirst = false;
 };
 
-void CEpgTagStateChange::Deliver(const std::shared_ptr<CPVREpg>& epg) const
+std::shared_ptr<CPVREpgInfoTag> CEpgTagStateChange::PrepareTag(
+    const std::shared_ptr<CPVREpg>& epg) const
 {
   if (m_epgtag->EpgID() < 0)
   {
@@ -105,6 +115,12 @@ void CEpgTagStateChange::Deliver(const std::shared_ptr<CPVREpg>& epg) const
     m_epgtag->SetEpgID(epg->EpgID());
     m_epgtag->SetChannelData(epg->GetChannelData());
   }
+  return m_epgtag;
+}
+
+void CEpgTagStateChange::Deliver(const std::shared_ptr<CPVREpg>& epg) const
+{
+  PrepareTag(epg);
 
   if (m_deleteFirst)
     epg->UpdateEntry(m_epgtag, EPG_EVENT_DELETED);
@@ -345,6 +361,7 @@ void CPVREpgContainer::Process()
   {
     time_t iLastEpgCleanup = 0;
     bool bUpdateEpg = true;
+    bool bUsedTimesliceForTagChanges = false;
 
     CDateTime::GetCurrentDateTime().GetAsUTCDateTime().GetAsTime(iNow);
     {
@@ -398,6 +415,20 @@ void CPVREpgContainer::Process()
       XbmcThreads::EndTime<> processTimeslice(
           1000ms); // max 1 sec per cycle, regardless of how many events are in the queue
 
+      // Consecutive creations/updates for the same epg are applied together, so that the existing
+      // tags are read from the database once per batch instead of once per tag. Order is kept:
+      // a batch is flushed before any other change and when the epg changes.
+      static constexpr size_t MAX_BATCH_SIZE = 1000;
+      std::shared_ptr<CPVREpg> batchEpg;
+      std::vector<std::shared_ptr<CPVREpgInfoTag>> batchTags;
+      const auto flushBatch = [&batchEpg, &batchTags]
+      {
+        if (batchEpg && !batchTags.empty())
+          batchEpg->UpdateEntries(batchTags);
+        batchEpg.reset();
+        batchTags.clear();
+      };
+
       while (!InterruptUpdate())
       {
         CEpgTagStateChange change;
@@ -405,12 +436,7 @@ void CPVREpgContainer::Process()
         {
           std::unique_lock lock(m_epgTagChangesLock);
           if (processTimeslice.IsTimePast() || m_epgTagChanges.empty())
-          {
-            if (iProcessed > 0)
-              CLog::LogFC(LOGDEBUG, LOGEPG, "Processed {} queued epg event changes.", iProcessed);
-
             break;
-          }
 
           change = m_epgTagChanges.front();
           m_epgTagChanges.pop_front();
@@ -432,8 +458,26 @@ void CPVREpgContainer::Process()
         iProcessed++;
 
         // deliver the updated tag to the respective epg
-        change.Deliver(epg);
+        if (change.CanDeliverBatched())
+        {
+          if (epg != batchEpg || batchTags.size() >= MAX_BATCH_SIZE)
+            flushBatch();
+
+          batchEpg = epg;
+          batchTags.emplace_back(change.PrepareTag(epg));
+        }
+        else
+        {
+          flushBatch();
+          change.Deliver(epg);
+        }
       }
+
+      flushBatch();
+      bUsedTimesliceForTagChanges = (iProcessed > 0) && processTimeslice.IsTimePast();
+
+      if (iProcessed > 0)
+        CLog::LogFC(LOGDEBUG, LOGEPG, "Processed {} queued epg event changes.", iProcessed);
     }
 
     if (!m_bStop)
@@ -472,7 +516,21 @@ void CPVREpgContainer::Process()
     }
 
     if (!m_bStop)
-      CThread::Sleep(1000ms);
+    {
+      // Continue right away if the last cycle used its full time slice for tag changes and tag
+      // changes are still queued. Such a cycle takes at least one second, so the other work of this
+      // loop, including the update notification, still happens about once per second. Changes that
+      // can't be processed yet (channel not loaded) don't count, so this can't spin.
+      bool bHasQueuedTagChanges = false;
+      if (bUsedTimesliceForTagChanges && !InterruptUpdate())
+      {
+        std::unique_lock lock(m_epgTagChangesLock);
+        bHasQueuedTagChanges = !m_epgTagChanges.empty();
+      }
+
+      if (!bHasQueuedTagChanges)
+        CThread::Sleep(1000ms);
+    }
   }
 
   if (!IsSleeping())
