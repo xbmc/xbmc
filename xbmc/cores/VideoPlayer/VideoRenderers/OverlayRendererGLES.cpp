@@ -509,6 +509,11 @@ COverlayTextureGLES::~COverlayTextureGLES()
   glDeleteTextures(1, &m_texture);
 }
 
+bool COverlayTextureGLES::IsOutdated() const
+{
+  return m_referenceWhiteCode != GetPaletteReferenceWhiteCode(m_isHDROverlay);
+}
+
 void COverlayTextureGLES::Render(SRenderState& state)
 {
   glEnable(GL_BLEND);
