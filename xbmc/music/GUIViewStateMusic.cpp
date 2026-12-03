@@ -16,7 +16,6 @@
 #include "filesystem/LibraryPaths.h"
 #include "filesystem/MusicDatabaseDirectory.h"
 #include "filesystem/MusicDatabaseDirectory/DirectoryNode.h"
-#include "filesystem/PlaylistDirectory.h"
 #include "filesystem/VideoDatabaseDirectory.h"
 #include "filesystem/VideoDatabaseDirectory/QueryParams.h"
 #include "guilib/WindowIDs.h"
@@ -72,9 +71,9 @@ std::string AlbumFormat()
 }
 } // namespace
 
-std::optional<PLAYLIST::Type> CGUIViewStateWindowMusic::GetPlayListType() const
+PLAYLIST::Id CGUIViewStateWindowMusic::GetPlaylist() const
 {
-  return PLAYLIST::Audio;
+  return PLAYLIST::Id::TYPE_MUSIC;
 }
 
 bool CGUIViewStateWindowMusic::AutoPlayNextItem()
@@ -725,9 +724,9 @@ void CGUIViewStateWindowMusicPlaylist::SaveViewState()
   SaveViewToDb(m_items.GetPath(), WINDOW_MUSIC_PLAYLIST);
 }
 
-std::optional<PLAYLIST::Type> CGUIViewStateWindowMusicPlaylist::GetPlayListType() const
+PLAYLIST::Id CGUIViewStateWindowMusicPlaylist::GetPlaylist() const
 {
-  return PLAYLIST::Audio;
+  return PLAYLIST::Id::TYPE_MUSIC;
 }
 
 bool CGUIViewStateWindowMusicPlaylist::AutoPlayNextItem()
@@ -745,7 +744,7 @@ std::vector<CMediaSource>& CGUIViewStateWindowMusicPlaylist::GetSources()
   m_sources.clear();
   //  Playlist share
   CMediaSource share;
-  share.strPath = CPlaylistDirectory::PathOf(PLAYLIST::Audio);
+  share.strPath = "playlistmusic://";
   share.m_iDriveType = SourceType::LOCAL;
   m_sources.push_back(share);
 

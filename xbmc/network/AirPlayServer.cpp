@@ -18,7 +18,6 @@
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
 #include "application/ApplicationVolumeHandling.h"
-#include "application/PlayListsMessageHandler.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "input/actions/Action.h"
@@ -979,9 +978,9 @@ int CAirPlayServer::CTCPClient::ProcessRequest( std::string& responseHeader,
       fileToPlay.SetProperty(ITEM::PROPERTY::START_PERCENT, position*100.0f);
       ServerInstance->AnnounceToClients(EVENT_LOADING);
 
-      auto l = std::make_unique<CFileItemList>();
+      CFileItemList *l = new CFileItemList; //don't delete,
       l->Add(std::make_shared<CFileItem>(fileToPlay));
-      APPLICATION::PostPlayItems(std::move(l));
+      CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PLAY, -1, -1, static_cast<void*>(l));
 
       // allow starting the player paused in ios8 mode (needed by camera roll app)
       if (!startPlayback)

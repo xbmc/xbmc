@@ -19,7 +19,6 @@
 #include <atomic>
 #include <map>
 #include <memory>
-#include <optional>
 #include <set>
 #include <string>
 
@@ -193,9 +192,6 @@ private:
   std::atomic_bool m_hdrStale{false};
   //! Reset() ran on another thread and left replacing the pictures to the GUI thread
   std::atomic_bool m_replacePictures{false};
-  CCriticalSection m_startedVideoSection;
-  //! The path of a video the announcement thread reported started, for Process() to act on
-  std::optional<std::string> m_startedVideo;
 
   std::vector<CFileItemPtr> m_slides;
 

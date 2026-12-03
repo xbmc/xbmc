@@ -26,11 +26,6 @@ constexpr int VOLUME_DRC_MAXIMUM = 6000; // 60dB
 class TiXmlNode;
 struct IntegerSettingOption;
 
-namespace KODI::PLAYLIST
-{
-enum class Type;
-} // namespace KODI::PLAYLIST
-
 enum class WatchedMode
 {
   // Cycling the watched mode follows the declaration order. Enum values must be consecutive.
@@ -96,11 +91,11 @@ public:
    */
   std::string LocalizeWatchedMode(WatchedMode mode);
 
-  //! The saved setting only records whether the playlist repeats all.
-  bool GetPlayListRepeat(KODI::PLAYLIST::Type type) const;
-  void SetPlayListRepeat(KODI::PLAYLIST::Type type, bool repeats);
-  bool GetPlayListShuffled(KODI::PLAYLIST::Type type) const;
-  void SetPlayListShuffled(KODI::PLAYLIST::Type type, bool shuffled);
+  void SetMusicPlaylistRepeat(bool repeats) { m_musicPlaylistRepeat = repeats; }
+  void SetMusicPlaylistShuffled(bool shuffled) { m_musicPlaylistShuffle = shuffled; }
+
+  void SetVideoPlaylistRepeat(bool repeats) { m_videoPlaylistRepeat = repeats; }
+  void SetVideoPlaylistShuffled(bool shuffled) { m_videoPlaylistShuffle = shuffled; }
 
   bool DoesMediaStartWindowed() const { return m_mediaStartWindowed; }
   void SetMediaStartWindowed(bool windowed) { m_mediaStartWindowed = windowed; }

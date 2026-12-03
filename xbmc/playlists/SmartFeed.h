@@ -13,7 +13,6 @@
 
 #include <functional>
 #include <memory>
-#include <optional>
 #include <vector>
 
 class CFileItem;
@@ -30,15 +29,13 @@ class CSmartFeed final : public IFeed
 public:
   /*!
    * \brief Fetch the items a slice of matches names, in the slice's order, leaving out any that
-   * no longer exist; none if they could not be fetched. Called without the feed's lock held.
+   * no longer exist. Called without the feed's lock held.
    */
-  using Fetch = std::function<std::optional<std::vector<std::shared_ptr<CFileItem>>>(
-      const std::vector<int>&)>;
+  using Fetch = std::function<std::vector<std::shared_ptr<CFileItem>>(const std::vector<int>&)>;
 
   //! Deal matches 0 to total - 1.
   CSmartFeed(int total, Fetch fetch);
 
-  //! A fetch that fails ends the take.
   std::vector<std::shared_ptr<CFileItem>> Take(int count) override;
   void Restart() override;
   int GetTotal() const override;

@@ -9,12 +9,9 @@
 #include "PlayList.h"
 
 #include "FileItemList.h"
+#include "PlayListPlayer.h"
 #include "ServiceBroker.h"
-#include "application/ApplicationPlayLists.h"
-#include "playlists/PlayList.h"
-#include "playlists/PlayListEntryRules.h"
 #include "playlists/PlayListFactory.h"
-#include "playlists/PlayListFile.h"
 #include "playlists/PlayListFileItemClassify.h"
 #include "utils/URIUtils.h"
 
@@ -24,31 +21,21 @@ namespace XBMCAddon
 {
   namespace xbmc
   {
-  namespace
-  {
-  PLAYLIST::Type TypeFromId(int playList)
-  {
-    if (playList == PLAYLIST_MUSIC_ID)
-      return PLAYLIST::Audio;
-    if (playList == PLAYLIST_VIDEO_ID)
-      return PLAYLIST::Video;
-    throw PlayListException("PlayList does not exist");
-  }
-  } // namespace
+    //! @todo need a means to check for a valid construction
+    //!  either by throwing an exception or by an "isValid" check
+    PlayList::PlayList(int playList) :
+      iPlayList(playList), pPlayList(NULL)
+    {
+      // we do not create our own playlist, just using the ones from playlistplayer
+      if (PLAYLIST::Id{iPlayList} != PLAYLIST::Id::TYPE_MUSIC &&
+          PLAYLIST::Id{iPlayList} != PLAYLIST::Id::TYPE_VIDEO)
+        throw PlayListException("PlayList does not exist");
 
-  // a Python playlist wraps the Video or Audio playlist rather than owning one
-  PlayList::PlayList(int playList)
-    : m_type(TypeFromId(playList)),
-      pPlayList(&CServiceBroker::GetPlayLists()->GetPlayList(m_type))
-  {
-  }
+      pPlayList = &CServiceBroker::GetPlaylistPlayer().GetPlaylist(PLAYLIST::Id{playList});
+      iPlayList = playList;
+    }
 
     PlayList::~PlayList() = default;
-
-    int PlayList::getPlayListId() const
-    {
-      return m_type == PLAYLIST::Audio ? PLAYLIST_MUSIC_ID : PLAYLIST_VIDEO_ID;
-    }
 
     void PlayList::add(const String& url, XBMCAddon::xbmcgui::ListItem* listitem, int index)
     {
@@ -70,32 +57,41 @@ namespace XBMCAddon
         items.Add(item);
       }
 
-      CServiceBroker::GetPlayLists()->Insert(m_type, items, index);
+      pPlayList->Insert(items, index);
     }
 
     bool PlayList::load(const char* cFileName)
     {
-      const auto item = std::make_shared<CFileItem>(cFileName, false);
+      CFileItem item(cFileName);
+      item.SetPath(cFileName);
 
-      if (PLAYLIST::HoldsEntries(*item))
+      if (PLAYLIST::IsPlayList(item))
       {
-        // replace this playlist's contents with the file's entries
-        PLAYLIST::CEntriesAsListed asListed;
-        CFileItemList items;
-        CApplicationPlayLists::ExpandToEntries(item, asListed, nullptr, items);
-        // a file that yields nothing is a failure only when it cannot be read
-        if (items.IsEmpty() && !PLAYLIST::CPlayListFactory::Load(*item))
-        {
-          return false;
-        }
+        // load playlist and copy al items to existing playlist
 
-        for (const auto& entry : items)
+        // load a playlist like .m3u, .pls
+        // first get correct factory to load playlist
+        std::unique_ptr<PLAYLIST::CPlayList> pPlayList(PLAYLIST::CPlayListFactory::Create(item));
+        if (nullptr != pPlayList)
         {
-          if (entry->GetLabel().empty())
-            entry->SetLabel(URIUtils::GetFileName(entry->GetPath()));
+          // load it
+          if (!pPlayList->Load(item.GetPath()))
+            //hmmm unable to load playlist?
+            return false;
+
+          // clear current playlist
+          CServiceBroker::GetPlaylistPlayer().ClearPlaylist(PLAYLIST::Id{this->iPlayList});
+
+          // add each item of the playlist to the playlistplayer
+          for (int i=0; i < pPlayList->size(); ++i)
+          {
+            CFileItemPtr playListItem =(*pPlayList)[i];
+            if (playListItem->GetLabel().empty())
+              playListItem->SetLabel(URIUtils::GetFileName(playListItem->GetPath()));
+
+            this->pPlayList->Add(playListItem);
+          }
         }
-        CServiceBroker::GetPlayLists()->Clear(m_type);
-        CServiceBroker::GetPlayLists()->Insert(m_type, items, -1);
       }
       else
         // filename is not a valid playlist
@@ -106,32 +102,32 @@ namespace XBMCAddon
 
     void PlayList::remove(const char* filename)
     {
-      CServiceBroker::GetPlayLists()->Remove(m_type, std::string{filename});
+      pPlayList->Remove(filename);
     }
 
     void PlayList::clear()
     {
-      CServiceBroker::GetPlayLists()->Clear(m_type);
+      pPlayList->Clear();
     }
 
     int PlayList::size()
     {
-      return pPlayList->Size();
+      return pPlayList->size();
     }
 
     void PlayList::shuffle()
     {
-      CServiceBroker::GetPlayLists()->SetShuffle(m_type, true, CApplicationPlayLists::Persist::No);
+      pPlayList->Shuffle();
     }
 
     void PlayList::unshuffle()
     {
-      CServiceBroker::GetPlayLists()->SetShuffle(m_type, false, CApplicationPlayLists::Persist::No);
+      pPlayList->UnShuffle();
     }
 
     int PlayList::getposition()
     {
-      return pPlayList->GetCurrentPosition();
+      return CServiceBroker::GetPlaylistPlayer().GetCurrentItemIdx();
     }
 
     XBMCAddon::xbmcgui::ListItem* PlayList::operator [](long i)
@@ -144,12 +140,9 @@ namespace XBMCAddon
       if (pos < 0 || pos >= iPlayListSize)
         throw PlayListException("array out of bound");
 
-      // a copy: the playlist owns its items, and nothing outside it changes one in place
-      const std::shared_ptr<CFileItem> item = (*pPlayList)[pos];
-      if (!item)
-        throw PlayListException("array out of bound");
+      CFileItemPtr ptr((*pPlayList)[pos]);
 
-      return new XBMCAddon::xbmcgui::ListItem(std::make_shared<CFileItem>(*item));
+      return new XBMCAddon::xbmcgui::ListItem(ptr);
     }
   }
 }

@@ -14,18 +14,16 @@
 #include "GUIUserMessages.h"
 #include "ListItem.h"
 #include "PlayList.h"
+#include "PlayListPlayer.h"
 #include "ServiceBroker.h"
 #include "application/Application.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationContentGeometry.h"
-#include "application/ApplicationPlayLists.h"
 #include "application/ApplicationPlayer.h"
-#include "application/PlayListsMessageHandler.h"
 #include "cores/IPlayer.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "messaging/ApplicationMessenger.h"
-#include "playlists/PlayList.h"
 #include "settings/MediaSettings.h"
 
 using namespace KODI;
@@ -57,6 +55,8 @@ namespace XBMCAddon
 
   Player::Player()
   {
+    iPlayList = static_cast<int>(PLAYLIST::Id::TYPE_MUSIC);
+
     // now that we're done, register hook me into the system
     if (languageHook)
     {
@@ -86,7 +86,7 @@ namespace XBMCAddon
         playCurrent(windowed);
       else if (item.which() == XBMCAddon::first)
         playStream(item.former(), listitem, windowed);
-      else // item is a PlayList
+      else // item is a PlayListItem
         playPlaylist(item.later(),windowed,startpos);
     }
 
@@ -106,13 +106,14 @@ namespace XBMCAddon
           // set m_strPath to the passed url
           listitem->item->SetPath(item.c_str());
           CServiceBroker::GetAppMessenger()->PostMsg(
-              TMSG_MEDIA_PLAY_ITEM, 0, 0, static_cast<void*>(new CFileItem(*listitem->item)));
+              TMSG_MEDIA_PLAY, 0, 0, static_cast<void*>(new CFileItem(*listitem->item)));
         }
         else
         {
-          auto l = std::make_unique<CFileItemList>();
+          CFileItemList *l = new CFileItemList; //don't delete,
           l->Add(std::make_shared<CFileItem>(item, false));
-          APPLICATION::PostPlayItems(std::move(l));
+          CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PLAY, -1, -1,
+                                                     static_cast<void*>(l));
         }
       }
       else
@@ -127,9 +128,10 @@ namespace XBMCAddon
       CMediaSettings::GetInstance().SetMediaStartWindowed(windowed);
 
       // play current file in playlist
+      if (CServiceBroker::GetPlaylistPlayer().GetCurrentPlaylist() != PLAYLIST::Id{iPlayList})
+        CServiceBroker::GetPlaylistPlayer().SetCurrentPlaylist(PLAYLIST::Id{iPlayList});
       CServiceBroker::GetAppMessenger()->SendMsg(
-          TMSG_MEDIA_PLAY_PLAYLIST, static_cast<int>(m_playList),
-          CServiceBroker::GetPlayLists()->GetPlayList(m_playList).GetCurrentPosition());
+          TMSG_PLAYLISTPLAYER_PLAY, CServiceBroker::GetPlaylistPlayer().GetCurrentItemIdx());
     }
 
     void Player::playPlaylist(const PlayList* playlist, bool windowed, int startpos)
@@ -140,9 +142,13 @@ namespace XBMCAddon
       {
         // set fullscreen or windowed
         CMediaSettings::GetInstance().SetMediaStartWindowed(windowed);
-        m_playList = playlist->GetType();
-        CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_PLAY_PLAYLIST,
-                                                   static_cast<int>(m_playList), startpos);
+
+        // play a python playlist (a playlist from playlistplayer.cpp)
+        iPlayList = playlist->getPlayListId();
+        CServiceBroker::GetPlaylistPlayer().SetCurrentPlaylist(PLAYLIST::Id{iPlayList});
+        if (startpos > -1)
+          CServiceBroker::GetPlaylistPlayer().SetCurrentItemIdx(startpos);
+        CServiceBroker::GetAppMessenger()->SendMsg(TMSG_PLAYLISTPLAYER_PLAY, startpos);
       }
       else
         playCurrent(windowed);
@@ -181,8 +187,15 @@ namespace XBMCAddon
       XBMC_TRACE;
       DelayedCallGuard dc(languageHook);
 
-      CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_PLAY_PLAYLIST,
-                                                 static_cast<int>(m_playList), selected);
+      if (CServiceBroker::GetPlaylistPlayer().GetCurrentPlaylist() != PLAYLIST::Id{iPlayList})
+      {
+        CServiceBroker::GetPlaylistPlayer().SetCurrentPlaylist(PLAYLIST::Id{iPlayList});
+      }
+      CServiceBroker::GetPlaylistPlayer().SetCurrentItemIdx(selected);
+
+      CServiceBroker::GetAppMessenger()->SendMsg(TMSG_PLAYLISTPLAYER_PLAY, selected);
+      //CServiceBroker::GetPlaylistPlayer().Play(selected);
+      //CLog::Log(LOGINFO, "Current Song After Play: {}", CServiceBroker::GetPlaylistPlayer().GetCurrentItemIdx());
     }
 
     void Player::OnPlayBackStarted(const CFileItem &file)
@@ -365,7 +378,7 @@ namespace XBMCAddon
       if (!getAppPlayer()->IsPlaying())
         throw PlayerException("Kodi is not playing any file");
 
-      return g_application.CurrentFileItemPtr()->GetDynPath();
+      return g_application.CurrentFileItem().GetDynPath();
     }
 
     XBMCAddon::xbmcgui::ListItem* Player::getPlayingItem()
@@ -374,7 +387,7 @@ namespace XBMCAddon
       if (!getAppPlayer()->IsPlaying())
         throw PlayerException("Kodi is not playing any item");
 
-      CFileItemPtr itemPtr = std::make_shared<CFileItem>(*g_application.CurrentFileItemPtr());
+      CFileItemPtr itemPtr = std::make_shared<CFileItem>(g_application.CurrentFileItem());
       return new XBMCAddon::xbmcgui::ListItem(itemPtr);
     }
 

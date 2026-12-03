@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "PlayListFile.h"
+#include "PlayList.h"
 
 #include <string>
 #include <vector>
 
 namespace KODI::PLAYLIST
 {
-class CPlayListPLS : public CPlayListFile
+class CPlayListPLS : public CPlayList
 {
 public:
   CPlayListPLS(void);

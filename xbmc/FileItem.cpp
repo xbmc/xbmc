@@ -34,8 +34,8 @@
 #include "music/tags/MusicInfoTagLoaderFactory.h"
 #include "network/NetworkFileItemClassify.h"
 #include "pictures/PictureInfoTag.h"
+#include "playlists/PlayList.h"
 #include "playlists/PlayListFactory.h"
-#include "playlists/PlayListFile.h"
 #include "playlists/PlayListFileItemClassify.h"
 #include "pvr/PVRManager.h"
 #include "pvr/channels/PVRChannel.h"
@@ -515,7 +515,6 @@ CFileItem& CFileItem::operator=(const CFileItem& item)
   m_strDVDLabel = item.m_strDVDLabel;
   m_strTitle = item.m_strTitle;
   m_programCount = item.m_programCount;
-  m_playListOrder = item.m_playListOrder;
   m_depth = item.m_depth;
   m_lockInfo = item.m_lockInfo;
   m_bCanQueue=item.m_bCanQueue;
@@ -544,7 +543,6 @@ void CFileItem::Archive(CArchive& ar)
     ar << m_strDVDLabel;
     ar << m_strTitle;
     ar << m_programCount;
-    ar << m_playListOrder;
     ar << m_depth;
     ar << m_lStartOffset;
     ar << m_lStartPartNumber;
@@ -602,7 +600,6 @@ void CFileItem::Archive(CArchive& ar)
     ar >> m_strDVDLabel;
     ar >> m_strTitle;
     ar >> m_programCount;
-    ar >> m_playListOrder;
     ar >> m_depth;
     ar >> m_lStartOffset;
     ar >> m_lStartPartNumber;
@@ -698,9 +695,6 @@ void CFileItem::ToSortable(SortItem &sortable, Field field) const
       break;
     case Field::PROGRAM_COUNT:
       sortable[Field::PROGRAM_COUNT] = m_programCount;
-      break;
-    case Field::PLAYLIST_ORDER:
-      sortable[Field::PLAYLIST_ORDER] = m_playListOrder;
       break;
     case Field::BITRATE:
       sortable[Field::BITRATE] = m_dwSize;
@@ -2280,9 +2274,8 @@ bool CFileItem::LoadDetails()
 
   if (PLAYLIST::IsPlayList(*this) && IsType(".strm"))
   {
-    const std::unique_ptr<PLAYLIST::CPlayListFile> playlist(
-        PLAYLIST::CPlayListFactory::Create(*this));
-    if (playlist && playlist->Load(GetPath()) && playlist->Size() == 1)
+    const std::unique_ptr<PLAYLIST::CPlayList> playlist(PLAYLIST::CPlayListFactory::Create(*this));
+    if (playlist && playlist->Load(GetPath()) && playlist->size() == 1)
     {
       const auto item{(*playlist)[0]};
       if (VIDEO::IsVideo(*item))

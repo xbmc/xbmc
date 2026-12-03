@@ -12,19 +12,12 @@
 #include "Exception.h"
 #include "ListItem.h"
 #include "playlists/PlayList.h"
-#include "playlists/PlayListTypes.h"
 
 namespace XBMCAddon
 {
   namespace xbmc
   {
     XBMCCOMMONS_STANDARD_EXCEPTION(PlayListException);
-
-#ifndef SWIG
-    // the values of xbmc.PLAYLIST_MUSIC and xbmc.PLAYLIST_VIDEO
-    constexpr int PLAYLIST_MUSIC_ID = 0;
-    constexpr int PLAYLIST_VIDEO_ID = 1;
-#endif
 
     //
     /// \defgroup python_PlayList PlayList
@@ -55,8 +48,8 @@ namespace XBMCAddon
     //
     class PlayList : public AddonClass
     {
-      KODI::PLAYLIST::Type m_type;
-      const KODI::PLAYLIST::CPlayList* pPlayList;
+      int iPlayList;
+      KODI::PLAYLIST::CPlayList* pPlayList;
 
     public:
       explicit PlayList(int playList);
@@ -72,11 +65,7 @@ namespace XBMCAddon
       ///
       getPlayListId();
 #else
-      int getPlayListId() const;
-#endif
-
-#ifndef SWIG
-      KODI::PLAYLIST::Type GetType() const { return m_type; }
+      inline int getPlayListId() const { return iPlayList; }
 #endif
 
 #ifdef DOXYGEN_SHOULD_USE_THIS
@@ -136,9 +125,6 @@ namespace XBMCAddon
       ///
       /// @param filename            The file to remove from list.
       ///
-      ///-----------------------------------------------------------------------
-      /// @python_v23 The entry being played, and the one queued to play after it, are not removed.
-      ///
       remove(...);
 #else
       void remove(const char* filename);
@@ -172,10 +158,7 @@ namespace XBMCAddon
       ///
       /// \ingroup python_PlayList
       /// @brief \python_func{ shuffle() }
-      /// Turn on shuffled play order. The items keep their positions.
-      ///
-      ///-----------------------------------------------------------------------
-      /// @python_v23 No longer reorders the items; the play order is shuffled instead.
+      /// Shuffle the playlist.
       ///
       shuffle();
 #else
@@ -186,10 +169,7 @@ namespace XBMCAddon
       ///
       /// \ingroup python_PlayList
       /// @brief \python_func{ unshuffle() }
-      /// Turn off shuffled play order. The items keep their positions.
-      ///
-      ///-----------------------------------------------------------------------
-      /// @python_v23 No longer reorders the items.
+      /// Unshuffle the playlist.
       ///
       unshuffle();
 #else
@@ -200,12 +180,9 @@ namespace XBMCAddon
       ///
       /// \ingroup python_PlayList
       /// @brief \python_func{ getposition() }
-      /// Returns the position of the current entry in this playlist.
+      /// Returns the position of the current song in this playlist.
       ///
-      /// @return                    Position of the current entry
-      ///
-      ///-----------------------------------------------------------------------
-      /// @python_v23 Returns this playlist's position, not the playing playlist's.
+      /// @return                    Position of the current song
       ///
       getposition();
 #else

@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "PlayListFile.h"
+#include "PlayList.h"
 
 #include <iostream>
 
 namespace KODI::PLAYLIST
 {
-class CPlayListRAM : public CPlayListFile
+class CPlayListRAM : public CPlayList
 {
 public:
   bool LoadData(std::istream& stream) override;

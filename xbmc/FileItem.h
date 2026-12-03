@@ -233,13 +233,6 @@ public:
   void SetTitle(std::string_view title) { m_strTitle = title; }
   int GetProgramCount() const { return m_programCount; }
   void SetProgramCount(int count) { m_programCount = count; }
-
-  /*!
-   * \brief The position the item's directory listing gave it, which sorting by playlist order
-   * restores. Set by CDirectory::GetDirectory().
-   */
-  void SetPlayListOrder(int order) { m_playListOrder = order; }
-  int GetPlayListOrder() const { return m_playListOrder; }
   int GetDepth() const { return m_depth; }
   void SetDepth(int depth) { m_depth = depth; }
   int GetStartPartNumber() const { return m_lStartPartNumber; }
@@ -608,7 +601,6 @@ private:
   std::string m_strDVDLabel;
   std::string m_strTitle;
   int m_programCount{0};
-  int m_playListOrder{0};
   int m_depth{1};
   int m_lStartPartNumber{1};
   KODI::UTILS::CLockInfo m_lockInfo;

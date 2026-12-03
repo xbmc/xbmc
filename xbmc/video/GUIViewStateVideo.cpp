@@ -14,7 +14,6 @@
 #include "VideoDatabase.h"
 #include "filesystem/Directory.h"
 #include "filesystem/LibraryPaths.h"
-#include "filesystem/PlaylistDirectory.h"
 #include "filesystem/VideoDatabaseDirectory.h"
 #include "filesystem/VideoDatabaseDirectory/DirectoryNode.h"
 #include "filesystem/VideoDatabaseDirectory/QueryParams.h"
@@ -46,9 +45,9 @@ std::string CGUIViewStateWindowVideo::GetExtensions()
   return CServiceBroker::GetFileExtensionProvider().GetVideoExtensions();
 }
 
-std::optional<PLAYLIST::Type> CGUIViewStateWindowVideo::GetPlayListType() const
+PLAYLIST::Id CGUIViewStateWindowVideo::GetPlaylist() const
 {
-  return PLAYLIST::Video;
+  return PLAYLIST::Id::TYPE_VIDEO;
 }
 
 std::vector<CMediaSource>& CGUIViewStateWindowVideo::GetSources()
@@ -603,7 +602,7 @@ std::vector<CMediaSource>& CGUIViewStateWindowVideoPlaylist::GetSources()
   m_sources.clear();
   //  Playlist share
   CMediaSource share;
-  share.strPath= XFILE::CPlaylistDirectory::PathOf(PLAYLIST::Video);
+  share.strPath= "playlistvideo://";
   share.m_iDriveType = SourceType::LOCAL;
   m_sources.push_back(share);
 
