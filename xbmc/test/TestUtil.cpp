@@ -30,6 +30,7 @@
 #include "video/VideoManagerTypes.h"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -38,6 +39,10 @@
 
 #include <gtest/gtest-param-test.h>
 #include <gtest/gtest.h>
+
+#ifdef TARGET_POSIX
+#include <unistd.h>
+#endif
 
 using ::testing::Test;
 using ::testing::ValuesIn;
@@ -2138,3 +2143,59 @@ TEST_F(TestVersionAudioUsingAll, AnExtraThatIsAWholeDiscHasAllTheAudioBesideIt)
   tracks.insert(tracks.begin(), URIUtils::GetBlurayPlaylistPath(iso, 805));
   EXPECT_EQ(tracks, ExtrasVideoAndAudio(iso, Extra(iso)));
 }
+
+#if (defined(TARGET_LINUX) && !defined(TARGET_ANDROID)) || defined(TARGET_FREEBSD) || \
+    defined(TARGET_DARWIN_OSX)
+namespace
+{
+void RunCommand(const std::vector<std::string>& args,
+                bool waitExit,
+                bool& success,
+                bool& returnedInChild)
+{
+  std::array<int, 2> fds;
+  ASSERT_EQ(0, pipe(fds.data()));
+
+  const pid_t caller{getpid()};
+  success = CUtil::Command(args, waitExit);
+  if (getpid() != caller)
+  {
+    // A child that returned must not run the tests that follow
+    const char mark{1};
+    _exit(write(fds[1], &mark, 1) == 1 ? 0 : 1);
+  }
+
+  close(fds[1]);
+  char mark;
+  returnedInChild = read(fds[0], &mark, 1) == 1;
+  close(fds[0]);
+}
+} // namespace
+
+TEST(TestUtil, ACommandThatCannotBeExecutedReturnsOnlyInTheCaller)
+{
+  const std::vector<std::string> args{"/nonexistent/kodi-test-command"};
+  bool success{true};
+  bool returnedInChild{true};
+
+  ASSERT_NO_FATAL_FAILURE(RunCommand(args, true, success, returnedInChild));
+  EXPECT_FALSE(success);
+  EXPECT_FALSE(returnedInChild);
+
+  ASSERT_NO_FATAL_FAILURE(RunCommand(args, false, success, returnedInChild));
+  EXPECT_FALSE(returnedInChild);
+}
+
+TEST(TestUtil, ACommandWithoutArgumentsReturnsOnlyInTheCaller)
+{
+  bool success{true};
+  bool returnedInChild{true};
+
+  ASSERT_NO_FATAL_FAILURE(RunCommand({}, true, success, returnedInChild));
+  EXPECT_FALSE(success);
+  EXPECT_FALSE(returnedInChild);
+
+  ASSERT_NO_FATAL_FAILURE(RunCommand({}, false, success, returnedInChild));
+  EXPECT_FALSE(returnedInChild);
+}
+#endif
