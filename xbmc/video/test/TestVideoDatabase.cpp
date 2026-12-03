@@ -905,6 +905,37 @@ TEST_F(TestVideoDatabase, AMusicVideoListedIsItsIdAndAnArtistsListIsTitledWithTh
   EXPECT_EQ("Singer", byArtist.GetProperty(KODI::ITEM::PROPERTY::CUSTOM_TITLE).asString());
 }
 
+TEST_F(TestVideoDatabase, AMusicVideoWithoutAnAlbumIsListedByItsArtistButNotAmongAlbums)
+{
+  for (const auto& [file, album] : std::vector<std::pair<std::string, std::string>>{
+           {"/musicvideos/Song.mkv", "Album"}, {"/musicvideos/Single.mkv", ""}})
+  {
+    CVideoInfoTag tag{Tag(file)};
+    tag.m_artist = {"Singer"};
+    tag.m_strAlbum = album;
+    tag.SetGenre({"Pop"});
+    ASSERT_GT(m_db.SetDetailsForMusicVideo(tag, KODI::ART::Artwork{}), 0);
+  }
+
+  for (const std::string path :
+       {"videodb://musicvideos/albums/", "videodb://musicvideos/albums/?genre=Pop"})
+  {
+    CFileItemList items;
+    ASSERT_TRUE(m_db.GetMusicVideoAlbumsNav(path, items)) << path;
+    ASSERT_EQ(1, items.Size()) << path;
+    EXPECT_EQ("Album", items[0]->GetLabel()) << path;
+  }
+
+  CVideoDbUrl artist;
+  ASSERT_TRUE(artist.FromString(
+      "videodb://musicvideos/artists/" +
+      std::to_string(m_db.GetSingleValueInt("SELECT actor_id FROM actor WHERE name = 'Singer'")) +
+      "/"));
+  CFileItemList byArtist;
+  ASSERT_TRUE(m_db.GetMusicVideoAlbumsNav(artist.ToString(), byArtist));
+  EXPECT_EQ(2, byArtist.Size());
+}
+
 TEST_F(TestVideoDatabase, AMusicVideoDirectorIsListedWhenOnlyMainArtistsAreShown)
 {
   CVideoInfoTag tag{Tag("/musicvideos/Song.mkv")};
