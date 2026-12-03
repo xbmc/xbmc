@@ -30,14 +30,20 @@
 #include "video/VideoManagerTypes.h"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest-param-test.h>
 #include <gtest/gtest.h>
+
+#ifdef TARGET_POSIX
+#include <unistd.h>
+#endif
 
 using ::testing::Test;
 using ::testing::ValuesIn;
@@ -2138,3 +2144,71 @@ TEST_F(TestVersionAudioUsingAll, AnExtraThatIsAWholeDiscHasAllTheAudioBesideIt)
   tracks.insert(tracks.begin(), URIUtils::GetBlurayPlaylistPath(iso, 805));
   EXPECT_EQ(tracks, ExtrasVideoAndAudio(iso, Extra(iso)));
 }
+
+#if (defined(TARGET_LINUX) && !defined(TARGET_ANDROID)) || defined(TARGET_FREEBSD) || \
+    defined(TARGET_DARWIN_OSX)
+namespace
+{
+void RunCommand(const std::vector<std::string>& args,
+                bool waitExit,
+                bool& success,
+                bool& returnedInChild)
+{
+  static int markerCount{0};
+  const std::filesystem::path marker{
+      std::filesystem::temp_directory_path() /
+      ("kodi-test-command-" + std::to_string(getpid()) + "-" + std::to_string(markerCount++))};
+
+  std::filesystem::remove(marker);
+  const pid_t caller{getpid()};
+  success = CUtil::Command(args, waitExit);
+  if (getpid() != caller)
+  {
+    // A child that returned must not run the tests that follow
+    const std::ofstream markerFile{marker};
+    _exit(markerFile.good() ? 0 : 1);
+  }
+
+  if (waitExit)
+    returnedInChild = std::filesystem::exists(marker);
+  else
+  {
+    // Without waiting the command is a grandchild that is never reaped
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    do
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      returnedInChild = std::filesystem::exists(marker);
+    } while (!returnedInChild && std::chrono::steady_clock::now() < deadline);
+  }
+  std::filesystem::remove(marker);
+}
+} // namespace
+
+TEST(TestUtil, ACommandThatCannotBeExecutedReturnsOnlyInTheCaller)
+{
+  const std::vector<std::string> args{"/nonexistent/kodi-test-command"};
+  bool success{true};
+  bool returnedInChild{true};
+
+  ASSERT_NO_FATAL_FAILURE(RunCommand(args, true, success, returnedInChild));
+  EXPECT_FALSE(success);
+  EXPECT_FALSE(returnedInChild);
+
+  ASSERT_NO_FATAL_FAILURE(RunCommand(args, false, success, returnedInChild));
+  EXPECT_FALSE(returnedInChild);
+}
+
+TEST(TestUtil, ACommandWithoutArgumentsReturnsOnlyInTheCaller)
+{
+  bool success{true};
+  bool returnedInChild{true};
+
+  ASSERT_NO_FATAL_FAILURE(RunCommand({}, true, success, returnedInChild));
+  EXPECT_FALSE(success);
+  EXPECT_FALSE(returnedInChild);
+
+  ASSERT_NO_FATAL_FAILURE(RunCommand({}, false, success, returnedInChild));
+  EXPECT_FALSE(returnedInChild);
+}
+#endif
