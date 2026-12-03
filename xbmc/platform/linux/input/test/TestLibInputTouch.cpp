@@ -25,6 +25,17 @@ public:
     ++multiTouchDowns;
     return true;
   }
+  void OnSwipe(TouchMoveDirection direction,
+               float xDown,
+               float yDown,
+               float xUp,
+               float yUp,
+               float velocityX,
+               float velocityY,
+               int32_t pointers) override
+  {
+    ++swipes;
+  }
   void OnTap(float x, float y, int32_t pointers) override
   {
     ++taps;
@@ -32,6 +43,7 @@ public:
   }
 
   int multiTouchDowns = 0;
+  int swipes = 0;
   int taps = 0;
   int32_t tapPointers = 0;
 };
@@ -89,4 +101,29 @@ TEST_F(TestLibInputTouch, NewFingerJoinsTheHeldOne)
 
   EXPECT_EQ(m_recorder.taps, 1);
   EXPECT_EQ(m_recorder.tapPointers, 2);
+}
+
+// The other finger's move in the frame where one finger lifts has to reach the gesture first.
+TEST_F(TestLibInputTouch, MoveInTheFrameOfALiftCountsForTheSwipe)
+{
+  m_touch.TouchDown(0, CPoint(100, 400));
+  m_touch.TouchDown(1, CPoint(100, 600));
+  m_touch.TouchFrame(0);
+
+  for (int step = 1; step <= 10; ++step)
+  {
+    const float x = 100.0f + 40.0f * static_cast<float>(step);
+    m_touch.TouchMotion(0, CPoint(x, 400));
+    m_touch.TouchMotion(1, CPoint(x, 600));
+    m_touch.TouchFrame(step * FRAME);
+  }
+
+  // the first finger turns back as the second one lifts, so it is no swipe to the right
+  m_touch.TouchMotion(0, CPoint(460, 400));
+  m_touch.TouchUp(1);
+  m_touch.TouchFrame(11 * FRAME);
+  m_touch.TouchUp(0);
+  m_touch.TouchFrame(12 * FRAME);
+
+  EXPECT_EQ(m_recorder.swipes, 0);
 }

@@ -98,6 +98,14 @@ void CLibInputTouch::TouchFrame(uint64_t nanotime)
 {
   auto& handler = CGenericTouchInputHandler::GetInstance();
 
+  // the handler expects every pointer that is down to be updated before an event is handled
+  for (const auto& point : m_points)
+  {
+    if (point.second.pointer >= 0 && point.second.event != TouchInputUp)
+      handler.UpdateTouchPointer(point.second.pointer, point.second.position.x,
+                                 point.second.position.y, nanotime);
+  }
+
   // Lifted pointers first. The generic handler moves the pointers after a lifted one down a
   // number, so their numbers have to follow.
   for (auto it = m_points.begin(); it != m_points.end();)
@@ -132,14 +140,6 @@ void CLibInputTouch::TouchFrame(uint64_t nanotime)
   {
     if (point.second.pointer < 0)
       point.second.pointer = pointers++;
-  }
-
-  // the handler expects every pointer to be updated before a move is handled
-  for (const auto& point : m_points)
-  {
-    if (point.second.event != TouchInputDown)
-      handler.UpdateTouchPointer(point.second.pointer, point.second.position.x,
-                                 point.second.position.y, nanotime);
   }
 
   for (auto& point : m_points)
