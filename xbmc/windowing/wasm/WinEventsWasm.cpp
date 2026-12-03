@@ -424,7 +424,8 @@ EM_BOOL OnTouch(int eventType, const EmscriptenTouchEvent* e, void* userData)
   for (int i = 0; i < e->numTouches; ++i)
   {
     const EmscriptenTouchPoint& point = e->touches[i];
-    if (!point.isChanged)
+    // A move reports every touch, as on Android, so the ones held still are current too.
+    if (!point.isChanged && eventType != EMSCRIPTEN_EVENT_TOUCHMOVE)
       continue;
     // A touch dragged off the canvas keeps reporting, past its edges too.
     const auto x = static_cast<float>(std::max(0.0, point.targetX * scale));
