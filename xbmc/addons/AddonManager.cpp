@@ -797,12 +797,14 @@ bool CAddonMgr::UnloadAddon(const std::string& addonId)
     return false;
   }
 
-  m_installedAddons.erase(addonId);
-  CLog::LogF(LOGDEBUG, "{} unloaded", addonId);
-
   lock.unlock();
+  // stop its services while they can still look the add-on up
   AddonEvents::Unload event(addonId);
   m_unloadEvents.HandleEvent(event);
+
+  lock.lock();
+  m_installedAddons.erase(addonId);
+  CLog::LogF(LOGDEBUG, "{} unloaded", addonId);
 
   return true;
 }
