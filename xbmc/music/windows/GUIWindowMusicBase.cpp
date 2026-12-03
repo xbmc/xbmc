@@ -14,7 +14,8 @@
 #include "GUIInfoManager.h"
 #include "GUIPassword.h"
 #include "GUIUserMessages.h"
-#include "PartyMode.h"
+#include "PartyModeManager.h"
+#include "PlayListPlayer.h"
 #include "ServiceBroker.h"
 #include "URL.h"
 #include "Util.h"
@@ -34,7 +35,6 @@
 #ifdef HAS_CDDA_RIPPER
 #include "cdrip/CDDARipper.h"
 #endif
-#include "application/ApplicationPlayLists.h"
 #include "dialogs/GUIDialogMediaSource.h"
 #include "dialogs/GUIDialogProgress.h"
 #include "dialogs/GUIDialogSmartPlaylistEditor.h"
@@ -58,6 +58,7 @@
 #include "music/infoscanner/MusicInfoScanner.h"
 #include "music/tags/MusicInfoTag.h"
 #include "playlists/PlayList.h"
+#include "playlists/PlayListFactory.h"
 #include "profiles/ProfileManager.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
@@ -78,7 +79,6 @@
 #include "video/VideoInfoTag.h"
 #include "video/dialogs/GUIDialogVideoInfo.h"
 #include "view/GUIViewState.h"
-#include "windows/GUIWindowPlayList.h"
 
 #include <algorithm>
 #include <memory>
@@ -267,6 +267,16 @@ bool CGUIWindowMusicBase::OnMessage(CGUIMessage& message)
 
 bool CGUIWindowMusicBase::OnAction(const CAction &action)
 {
+  if (action.GetID() == ACTION_SHOW_PLAYLIST)
+  {
+    if (CServiceBroker::GetPlaylistPlayer().GetCurrentPlaylist() == PLAYLIST::Id::TYPE_MUSIC ||
+        CServiceBroker::GetPlaylistPlayer().GetPlaylist(PLAYLIST::Id::TYPE_MUSIC).size() > 0)
+    {
+      CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_MUSIC_PLAYLIST);
+      return true;
+    }
+  }
+
   if (action.GetID() == ACTION_SCAN_ITEM)
   {
     int item = m_viewControl.GetSelectedItem();
@@ -395,12 +405,19 @@ void CGUIWindowMusicBase::RetrieveMusicInfo()
   CLog::Log(LOGDEBUG, "RetrieveMusicInfo() took {} ms", duration.count());
 }
 
+/// \brief Add selected list/thumb control item to playlist and start playing
+/// \param iItem Selected Item in list/thumb control
 void CGUIWindowMusicBase::OnQueueItem(int iItem, bool first)
 {
-  if (iItem < 0 || iItem >= m_vecItems->Size())
+  // don't re-queue items from playlist window
+  if (iItem < 0 || iItem >= m_vecItems->Size() || GetID() == WINDOW_MUSIC_PLAYLIST)
     return;
 
+  // add item 2 playlist
   const auto item = m_vecItems->Get(iItem);
+
+  if (item->IsRAR() || item->IsZIP())
+    return;
 
   MUSIC_UTILS::QueueItem(item, first ? MUSIC_UTILS::QueuePosition::POSITION_BEGIN
                                      : MUSIC_UTILS::QueuePosition::POSITION_END);
@@ -437,7 +454,7 @@ void CGUIWindowMusicBase::GetContextButtons(int itemNumber, CContextButtons &but
     // Check for the partymode playlist item.
     // When "PartyMode.xsp" not exist, only context menu button is edit
     if (PLAYLIST::IsSmartPlayList(*item) &&
-        item->GetPath() == PARTYMODE::RulesPath(PLAYLIST::Audio) &&
+        (item->GetPath() == profileManager->GetUserDataItem("PartyMode.xsp")) &&
         !CFileUtils::Exists(item->GetPath()))
     {
       buttons.Add(CONTEXT_BUTTON_EDIT_SMART_PLAYLIST, 586);
@@ -449,10 +466,8 @@ void CGUIWindowMusicBase::GetContextButtons(int itemNumber, CContextButtons &but
       //! @todo get rid of IsAddonsPath and IsScript check. CanQueue should be enough!
       if (item->CanQueue() && !item->IsAddonsPath() && !item->IsScript())
       {
-        if (PLAYLIST::IsSmartPlayList(*item) && PARTYMODE::CanStart(item->GetPath()))
-        {
+        if (PLAYLIST::IsSmartPlayList(*item))
           buttons.Add(CONTEXT_BUTTON_PLAY_PARTYMODE, 15216); // Play in Partymode
-        }
 
         if (PLAYLIST::IsSmartPlayList(*item) || PLAYLIST::IsSmartPlayList(*m_vecItems))
           buttons.Add(CONTEXT_BUTTON_EDIT_SMART_PLAYLIST, 586);
@@ -532,7 +547,7 @@ bool CGUIWindowMusicBase::OnContextButton(int itemNumber, CONTEXT_BUTTON button)
     }
 
   case CONTEXT_BUTTON_PLAY_PARTYMODE:
-    PARTYMODE::Start(item->GetPath());
+    g_partyModeManager.Enable(PartyModeContext::MUSIC, item->GetPath());
     return true;
 
   case CONTEXT_BUTTON_RIP_CD:
@@ -621,21 +636,50 @@ void CGUIWindowMusicBase::PlayItem(int iItem)
 #endif
 
   // Check for the partymode playlist item, do nothing when "PartyMode.xsp" not exist
-  if (PLAYLIST::IsSmartPlayList(*pItem) &&
-      pItem->GetPath() == PARTYMODE::RulesPath(PLAYLIST::Audio) &&
-      !CFileUtils::Exists(pItem->GetPath()))
-    return;
+  if (PLAYLIST::IsSmartPlayList(*pItem))
+  {
+    const std::shared_ptr<CProfileManager> profileManager =
+        CServiceBroker::GetSettingsComponent()->GetProfileManager();
+    if ((pItem->GetPath() == profileManager->GetUserDataItem("PartyMode.xsp")) &&
+        !CFileUtils::Exists(pItem->GetPath()))
+      return;
+  }
 
   // if its a folder, build a playlist
   if (pItem->IsFolder() && !pItem->IsPlugin())
   {
+    // make a copy so that we can alter the queue state
+    CFileItemPtr item(new CFileItem(*m_vecItems->Get(iItem)));
+
+    //  Allow queuing of unqueueable items
+    //  when we try to queue them directly
+    if (!item->CanQueue())
+      item->SetCanQueue(true);
+
     // skip ".."
-    if (pItem->IsParentFolder())
+    if (item->IsParentFolder())
       return;
 
     CFileItemList queuedItems;
-    MUSIC_UTILS::GetItemsForPlayList(pItem, queuedItems);
-    CServiceBroker::GetPlayLists()->PlayItems(PLAYLIST::Audio, queuedItems);
+    MUSIC_UTILS::GetItemsForPlayList(item, queuedItems);
+    if (g_partyModeManager.IsEnabled())
+    {
+      g_partyModeManager.AddUserSongs(queuedItems, true);
+      return;
+    }
+
+    /*
+    std::string strPlayListDirectory = m_vecItems->GetPath();
+    URIUtils::RemoveSlashAtEnd(strPlayListDirectory);
+    */
+
+    CServiceBroker::GetPlaylistPlayer().ClearPlaylist(PLAYLIST::Id::TYPE_MUSIC);
+    CServiceBroker::GetPlaylistPlayer().Reset();
+    CServiceBroker::GetPlaylistPlayer().Add(PLAYLIST::Id::TYPE_MUSIC, queuedItems);
+    CServiceBroker::GetPlaylistPlayer().SetCurrentPlaylist(PLAYLIST::Id::TYPE_MUSIC);
+
+    // play!
+    CServiceBroker::GetPlaylistPlayer().Play();
   }
   else if (PLAYLIST::IsPlayList(*pItem))
   {
@@ -652,33 +696,60 @@ void CGUIWindowMusicBase::PlayItem(int iItem)
 
 void CGUIWindowMusicBase::LoadPlayList(const std::string& strPlayList)
 {
-  if (!g_application.PlayMedia(CFileItem(strPlayList, false), "", PLAYLIST::Audio))
+  // if partymode is active, we disable it
+  if (g_partyModeManager.IsEnabled())
+    g_partyModeManager.Disable();
+
+  // load a playlist like .m3u, .pls
+  // first get correct factory to load playlist
+  std::unique_ptr<PLAYLIST::CPlayList> pPlayList(PLAYLIST::CPlayListFactory::Create(strPlayList));
+  if (pPlayList)
   {
-    HELPERS::ShowOKDialogText(CVariant{6}, CVariant{477});
-    return;
+    // load it
+    if (!pPlayList->Load(strPlayList))
+    {
+      HELPERS::ShowOKDialogText(CVariant{6}, CVariant{477});
+      return; //hmmm unable to load playlist?
+    }
   }
 
-  // activate the playlist window if its not activated yet
-  if (GetID() == CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() &&
-      CServiceBroker::GetPlayLists()->GetPlayList(PLAYLIST::Audio).Size() > 1)
-    ShowPlayListWindow(PLAYLIST::Audio);
+  int iSize = pPlayList->size();
+  if (g_application.ProcessAndStartPlaylist(strPlayList, *pPlayList, PLAYLIST::Id::TYPE_MUSIC))
+  {
+    if (m_guiState)
+      m_guiState->SetPlaylistDirectory("playlistmusic://");
+    // activate the playlist window if its not activated yet
+    if (GetID() == CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() && iSize > 1)
+    {
+      CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_MUSIC_PLAYLIST);
+    }
+  }
 }
 
 bool CGUIWindowMusicBase::OnPlayMedia(int iItem, const std::string &player)
 {
   CFileItemPtr pItem = m_vecItems->Get(iItem);
 
-  if (!PLAYLIST::IsPlayList(*pItem) && !NETWORK::IsInternetStream(*pItem))
+  // party mode
+  if (g_partyModeManager.IsEnabled())
+  {
+    PLAYLIST::CPlayList playlistTemp;
+    playlistTemp.Add(pItem);
+    g_partyModeManager.AddUserSongs(playlistTemp, !CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(CSettings::SETTING_MUSICPLAYER_QUEUEBYDEFAULT));
+    return true;
+  }
+  else if (!PLAYLIST::IsPlayList(*pItem) && !NETWORK::IsInternetStream(*pItem))
   { // single music file - if we get here then we have autoplaynextitem turned off or queuebydefault
-    // turned on, but we still play it on a playlist so that queued items follow
+    // turned on, but we still want to use the playlist player in order to handle more queued items
+    // following etc.
     if ( (CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(CSettings::SETTING_MUSICPLAYER_QUEUEBYDEFAULT) && CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() != WINDOW_MUSIC_PLAYLIST_EDITOR) )
     {
       //! @todo Should the playlist be cleared if nothing is already playing?
       OnQueueItem(iItem);
       return true;
     }
-    CServiceBroker::GetPlayLists()->PlayItem(
-        m_guiState->GetPlayListType().value_or(PLAYLIST::Audio), pItem, {.player = player});
+    pItem->SetProperty("playlist_type_hint", static_cast<int>(m_guiState->GetPlaylist()));
+    CServiceBroker::GetPlaylistPlayer().Play(pItem, player);
     return true;
   }
   return CGUIMediaWindow::OnPlayMedia(iItem, player);
@@ -798,7 +869,9 @@ bool CGUIWindowMusicBase::GetDirectory(const std::string &strDirectory, CFileIte
         (items.GetPath() == CUtil::PlaylistsPathOf(MediaSection::MUSIC)) &&
         !items.Contains(ITEM::PLACEHOLDER::NEW_PLAYLIST))
     {
-      CFileItemPtr newPlaylist(new CFileItem(PARTYMODE::RulesPath(PLAYLIST::Audio),false));
+      const std::shared_ptr<CProfileManager> profileManager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
+
+      CFileItemPtr newPlaylist(new CFileItem(profileManager->GetUserDataItem("PartyMode.xsp"),false));
       newPlaylist->SetLabel(
           CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(16035));
       newPlaylist->SetLabelPreformatted(true);

@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "PlayListFile.h"
+#include "PlayList.h"
 
 namespace KODI::PLAYLIST
 {
-class CPlayListURL : public CPlayListFile
+class CPlayListURL : public CPlayList
 {
 public:
   CPlayListURL(void);

@@ -13,7 +13,6 @@
 #include "utils/LabelFormatter.h"
 #include "utils/SortUtils.h"
 
-#include <optional>
 #include <vector>
 
 class CViewState; // forward
@@ -21,7 +20,7 @@ class CFileItemList;
 
 namespace KODI::PLAYLIST
 {
-enum class Type;
+enum class Id;
 } // namespace KODI::PLAYLIST
 
 class CGUIViewState
@@ -52,7 +51,10 @@ public:
   virtual bool HideParentDirItems();
   virtual bool DisableAddSourceButtons();
 
-  virtual std::optional<KODI::PLAYLIST::Type> GetPlayListType() const;
+  virtual KODI::PLAYLIST::Id GetPlaylist() const;
+  const std::string& GetPlaylistDirectory();
+  void SetPlaylistDirectory(const std::string& strDirectory);
+  bool IsCurrentPlaylistDirectory(const std::string& strDirectory);
   virtual bool AutoPlayNextItem();
 
   //! The section whose source locks apply in this view, if any
@@ -72,7 +74,7 @@ protected:
   /*! \brief Add the sort order defined in a smartplaylist
    Defaults to SORT_METHOD_PLAYLIST_ORDER if no order is defined.
    \param items the list of items for the view state.
-   \param label_masks the label masks for formatting items.
+   \param label_mask the label masks for formatting items.
    */
   void AddPlaylistOrder(const CFileItemList& items, const LABEL_MASKS& label_masks);
 
@@ -112,11 +114,13 @@ protected:
   const CFileItemList& m_items;
 
   int m_currentViewAsControl;
+  KODI::PLAYLIST::Id m_playlist;
 
   std::vector<GUIViewSortDetails> m_sortMethods;
   int m_currentSortMethod;
 
   static std::vector<CMediaSource> m_sources;
+  static std::string m_strPlaylistDirectory;
 };
 
 class CGUIViewStateGeneral : public CGUIViewState
@@ -133,12 +137,6 @@ class CGUIViewStateFromItems : public CGUIViewState
 public:
   explicit CGUIViewStateFromItems(const CFileItemList& items);
   bool AutoPlayNextItem() override;
-
-  /*!
-   * \return For a plugin that provides only audio or only video, that playlist; otherwise none, so
-   * the items decide.
-   */
-  std::optional<KODI::PLAYLIST::Type> GetPlayListType() const override;
 
 protected:
   void SaveViewState() override;

@@ -17,7 +17,8 @@ set(SOURCES AutoSwitch.cpp
             MediaSource.cpp
             NfoFile.cpp
             PasswordManager.cpp
-            PartyMode.cpp
+            PlayListPlayer.cpp
+            PartyModeManager.cpp
             SectionLoader.cpp
             SeekHandler.cpp
             ServiceBroker.cpp
@@ -58,8 +59,9 @@ set(HEADERS AutoSwitch.h
             LockMode.h
             MediaSource.h
             NfoFile.h
-            PartyMode.h
+            PartyModeManager.h
             PasswordManager.h
+            PlayListPlayer.h
             SectionLoader.h
             SeekHandler.h
             ServiceBroker.h

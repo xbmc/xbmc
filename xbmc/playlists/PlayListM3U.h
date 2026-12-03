@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "PlayListFile.h"
+#include "PlayList.h"
 
 #include <map>
 #include <string>
 
 namespace KODI::PLAYLIST
 {
-class CPlayListM3U : public CPlayListFile
+class CPlayListM3U : public CPlayList
 {
 public:
   static const char *StartMarker;

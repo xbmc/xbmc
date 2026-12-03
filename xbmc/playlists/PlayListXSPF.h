@@ -8,17 +8,17 @@
 
 #pragma once
 
-#include "PlayListFile.h"
+#include "PlayList.h"
 
 namespace KODI::PLAYLIST
 {
-class CPlayListXSPF : public CPlayListFile
+class CPlayListXSPF : public CPlayList
 {
 public:
   CPlayListXSPF(void);
   ~CPlayListXSPF(void) override;
 
-  // Implementation of CPlayListFile
+  // Implementation of CPlayList
   bool Load(const std::string& strFileName) override;
 };
 }

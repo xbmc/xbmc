@@ -287,9 +287,6 @@ bool CDirectory::GetDirectory(const CURL& url,
       }
     }
 
-    for (int i = 0; i < items.Size(); ++i)
-      items[i]->SetPlayListOrder(i);
-
     return true;
   }
   XBMCCOMMONS_HANDLE_UNCHECKED

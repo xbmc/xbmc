@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "PlayListFile.h"
+#include "PlayList.h"
 
 namespace KODI::PLAYLIST
 {
 
-class CPlayListWPL : public CPlayListFile
+class CPlayListWPL : public CPlayList
 {
 public:
   CPlayListWPL(void);

@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "PlayListFile.h"
+#include "PlayList.h"
 
 #include <iostream>
 
@@ -20,7 +20,7 @@ class XMLNode;
 
 namespace KODI::PLAYLIST
 {
-class CPlayListASX : public CPlayListFile
+class CPlayListASX : public CPlayList
 {
 public:
   bool LoadData(std::istream& stream) override;

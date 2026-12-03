@@ -12,11 +12,11 @@
 #include "FileItemList.h"
 #include "GUIPassword.h"
 #include "GUIUserMessages.h"
-#include "PartyMode.h"
+#include "PartyModeManager.h"
+#include "PlayListPlayer.h"
 #include "ServiceBroker.h"
 #include "Util.h"
 #include "application/ApplicationComponents.h"
-#include "application/ApplicationPlayLists.h"
 #include "application/ApplicationPlayer.h"
 #include "dialogs/GUIDialogBusy.h"
 #include "dialogs/GUIDialogYesNo.h"
@@ -29,7 +29,8 @@
 #include "guilib/GUIMessage.h"
 #include "guilib/GUIWindowManager.h"
 #include "music/MusicFileItemClassify.h"
-#include "playlists/PlayListEntryRules.h"
+#include "network/NetworkFileItemClassify.h"
+#include "playlists/PlayList.h"
 #include "playlists/PlayListFileItemClassify.h"
 #include "profiles/ProfileManager.h"
 #include "resources/LocalizeStrings.h"
@@ -52,8 +53,6 @@
 #include "video/VideoUtils.h"
 #include "view/GUIViewState.h"
 
-#include <optional>
-
 using KODI::MEDIA::MediaSection;
 
 namespace KODI
@@ -61,19 +60,17 @@ namespace KODI
 
 namespace
 {
-class CAsyncGetItemsForPlaylist : public IRunnable, private PLAYLIST::IEntryRules
+class CAsyncGetItemsForPlaylist : public IRunnable
 {
 public:
   CAsyncGetItemsForPlaylist(const std::shared_ptr<CFileItem>& item,
                             CFileItemList& queuedItems,
-                            ContentUtils::PlayMode mode,
-                            const std::shared_ptr<CFileItem>& startAt)
+                            ContentUtils::PlayMode mode)
     : m_item(item),
       m_resume((item->GetStartOffset() == STARTOFFSET_RESUME) &&
                VIDEO::UTILS::GetItemResumeInformation(*item).isResumable),
       m_queuedItems(queuedItems),
-      m_mode(mode),
-      m_startAt(startAt)
+      m_mode(mode)
   {
   }
 
@@ -81,27 +78,19 @@ public:
 
   void Run() override
   {
-    m_startPosition =
-        CApplicationPlayLists::ExpandToEntries(m_item, *this, m_startAt, m_queuedItems);
+    // fast lookup is needed here
+    m_queuedItems.SetFastLookup(true);
+
+    GetItemsForPlaylist(m_item);
   }
 
-  int GetStartPosition() const { return m_startPosition.value_or(-1); }
-
 private:
-  std::shared_ptr<CFileItem> Redirect(const std::shared_ptr<CFileItem>& folder) override;
-  bool IsUnlocked(CFileItem& source) override;
-  void Arrange(const CFileItem& folder,
-               CFileItemList& items,
-               std::shared_ptr<CFileItem>& startAt) override;
-  std::shared_ptr<CFileItem> Accept(const std::shared_ptr<CFileItem>& file,
-                                    const CFileItemList& entries) override;
+  void GetItemsForPlaylist(const std::shared_ptr<CFileItem>& item);
 
   const std::shared_ptr<CFileItem> m_item;
   const bool m_resume{false};
   CFileItemList& m_queuedItems;
   const ContentUtils::PlayMode m_mode{ContentUtils::PlayMode::CHECK_AUTO_PLAY_NEXT_ITEM};
-  const std::shared_ptr<CFileItem> m_startAt;
-  std::optional<int> m_startPosition;
 };
 
 SortDescription GetSortDescription(const CGUIViewState& state, const CFileItemList& items)
@@ -160,166 +149,186 @@ SortDescription GetSortDescription(const CGUIViewState& state, const CFileItemLi
     return state.GetSortMethod(); // last resort
 }
 
-std::shared_ptr<CFileItem> CAsyncGetItemsForPlaylist::Redirect(const std::shared_ptr<CFileItem>& folder)
+void CAsyncGetItemsForPlaylist::GetItemsForPlaylist(const std::shared_ptr<CFileItem>& item)
 {
-  if (folder->IsPlugin())
-    return folder;
+  if (item->IsParentFolder() || !item->CanQueue() || item->IsRAR() || item->IsZIP())
+    return;
 
-  // a folder with dvd or bluray files plays the relevant file
-  const std::string mediapath = VIDEO::UTILS::GetOpticalMediaPath(*folder);
-  if (mediapath.empty())
-    return folder;
-  return std::make_shared<CFileItem>(mediapath, false);
-}
-
-bool CAsyncGetItemsForPlaylist::IsUnlocked(CFileItem& source)
-{
-  return source.IsPVR() || g_passwordManager.IsItemUnlocked(&source, MediaSection::VIDEO);
-}
-
-void CAsyncGetItemsForPlaylist::Arrange(const CFileItem& folder,
-                                        CFileItemList& items,
-                                        std::shared_ptr<CFileItem>& startAt)
-{
-  int viewStateWindowId = WINDOW_VIDEO_NAV;
-  if (URIUtils::IsPVRRadioRecordingFileOrFolder(folder.GetPath()))
-    viewStateWindowId = WINDOW_RADIO_RECORDINGS;
-  else if (URIUtils::IsPVRTVRecordingFileOrFolder(folder.GetPath()))
-    viewStateWindowId = WINDOW_TV_RECORDINGS;
-
-  const std::unique_ptr<CGUIViewState> state(CGUIViewState::GetViewState(viewStateWindowId, items));
-  if (state)
+  if (item->IsFolder())
   {
-    LABEL_MASKS labelMasks;
-    state->GetSortMethodLabelMasks(labelMasks);
-    CLabelFormatter::FormatItemLabels(items, labelMasks);
-
-    SortDescription sortDesc;
-    if (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == viewStateWindowId)
+    if (!item->IsPlugin())
     {
-      sortDesc = state->GetSortMethod();
-
-      // It makes no sense to play from younger to older, except "play from here"
-      // mode where order of listing has to be kept.
-      if (m_mode != ContentUtils::PlayMode::PLAY_FROM_HERE &&
-          (sortDesc.sortBy == SortBy::DATE || sortDesc.sortBy == SortBy::YEAR ||
-           sortDesc.sortBy == SortBy::EPISODE_NUMBER))
-        sortDesc.sortOrder = SortOrder::ASCENDING;
-    }
-    else
-      sortDesc = GetSortDescription(*state, items);
-
-    if (sortDesc.sortBy == SortBy::LABEL)
-      items.ClearSortState();
-
-    items.Sort(sortDesc);
-  }
-
-  bool fetchedPlayCounts = false;
-  if (items.GetContent().empty() && !VIDEO::IsVideoDb(items) && !items.IsVirtualDirectoryRoot() &&
-      !items.IsSourcesPath() && !items.IsLibraryFolder())
-  {
-    CVideoDatabase db;
-    if (db.Open())
-    {
-      std::string content = db.GetContentForPath(items.GetPath());
-      if (content.empty() && !items.IsPlugin())
-        content = "files";
-
-      items.SetContent(content);
-
-      // Get play counts and resume bookmarks for the items.
-      db.GetPlayCounts(items.GetPath(), items);
-      fetchedPlayCounts = true;
-    }
-  }
-
-  if (m_resume)
-  {
-    // start at the last played item; add start offsets for videos
-    std::shared_ptr<CFileItem> lastPlayedItem;
-    CDateTime lastPlayed;
-    for (const auto& i : items)
-    {
-      if (!i->HasVideoInfoTag())
-        continue;
-
-      const auto videoTag = i->GetVideoInfoTag();
-
-      const CBookmark& bookmark = videoTag->GetResumePoint();
-      if (bookmark.IsSet())
+      // check if it's a folder with dvd or bluray files, then just add the relevant file
+      const std::string mediapath = VIDEO::UTILS::GetOpticalMediaPath(*item);
+      if (!mediapath.empty())
       {
-        i->SetStartOffset(CUtil::ConvertSecsToMilliSecs(bookmark.timeInSeconds));
+        m_queuedItems.Add(std::make_shared<CFileItem>(mediapath, false));
+        return;
+      }
+    }
 
-        const CDateTime& currLastPlayed = videoTag->m_lastPlayed;
-        if (currLastPlayed.IsValid() && (!lastPlayed.IsValid() || (lastPlayed < currLastPlayed)))
+    // Check if we add a locked share
+    if (!item->IsPVR() && item->IsShareOrDrive())
+    {
+      if (!g_passwordManager.IsItemUnlocked(item.get(), MediaSection::VIDEO))
+        return;
+    }
+
+    CFileItemList items;
+    XFILE::CDirectory::GetDirectory(item->GetPath(), items, "", XFILE::DIR_FLAG_DEFAULTS);
+
+    int viewStateWindowId = WINDOW_VIDEO_NAV;
+    if (URIUtils::IsPVRRadioRecordingFileOrFolder(item->GetPath()))
+      viewStateWindowId = WINDOW_RADIO_RECORDINGS;
+    else if (URIUtils::IsPVRTVRecordingFileOrFolder(item->GetPath()))
+      viewStateWindowId = WINDOW_TV_RECORDINGS;
+
+    const std::unique_ptr<CGUIViewState> state(
+        CGUIViewState::GetViewState(viewStateWindowId, items));
+    if (state)
+    {
+      LABEL_MASKS labelMasks;
+      state->GetSortMethodLabelMasks(labelMasks);
+      CLabelFormatter::FormatItemLabels(items, labelMasks);
+
+      SortDescription sortDesc;
+      if (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == viewStateWindowId)
+      {
+        sortDesc = state->GetSortMethod();
+
+        // It makes no sense to play from younger to older, except "play from here"
+        // mode where order of listing has to be kept.
+        if (m_mode != ContentUtils::PlayMode::PLAY_FROM_HERE &&
+            (sortDesc.sortBy == SortBy::DATE || sortDesc.sortBy == SortBy::YEAR ||
+             sortDesc.sortBy == SortBy::EPISODE_NUMBER))
+          sortDesc.sortOrder = SortOrder::ASCENDING;
+      }
+      else
+        sortDesc = GetSortDescription(*state, items);
+
+      if (sortDesc.sortBy == SortBy::LABEL)
+        items.ClearSortState();
+
+      items.Sort(sortDesc);
+    }
+
+    if (items.GetContent().empty() && !VIDEO::IsVideoDb(items) && !items.IsVirtualDirectoryRoot() &&
+        !items.IsSourcesPath() && !items.IsLibraryFolder())
+    {
+      CVideoDatabase db;
+      if (db.Open())
+      {
+        std::string content = db.GetContentForPath(items.GetPath());
+        if (content.empty() && !items.IsPlugin())
+          content = "files";
+
+        items.SetContent(content);
+
+        // Get play counts and resume bookmarks for the items.
+        db.GetPlayCounts(items.GetPath(), items);
+      }
+    }
+
+    if (m_resume)
+    {
+      // put last played item at the begin of the playlist; add start offsets for videos
+      std::shared_ptr<CFileItem> lastPlayedItem;
+      CDateTime lastPlayed;
+      for (const auto& i : items)
+      {
+        if (!i->HasVideoInfoTag())
+          continue;
+
+        const auto videoTag = i->GetVideoInfoTag();
+
+        const CBookmark& bookmark = videoTag->GetResumePoint();
+        if (bookmark.IsSet())
         {
-          lastPlayedItem = i;
-          lastPlayed = currLastPlayed;
+          i->SetStartOffset(CUtil::ConvertSecsToMilliSecs(bookmark.timeInSeconds));
+
+          const CDateTime& currLastPlayed = videoTag->m_lastPlayed;
+          if (currLastPlayed.IsValid() && (!lastPlayed.IsValid() || (lastPlayed < currLastPlayed)))
+          {
+            lastPlayedItem = i;
+            lastPlayed = currLastPlayed;
+          }
         }
       }
+
+      if (lastPlayedItem)
+      {
+        items.Remove(lastPlayedItem.get());
+        items.AddFront(lastPlayedItem, 0);
+      }
     }
 
-    if (lastPlayedItem && !startAt)
-      startAt = lastPlayedItem;
+    WatchedMode watchedMode;
+    if (m_resume)
+      watchedMode = WatchedMode::UNWATCHED;
+    else
+      watchedMode = CMediaSettings::GetInstance().GetWatchedMode(items.GetContent());
+
+    const bool unwatchedOnly = watchedMode == WatchedMode::UNWATCHED;
+    const bool watchedOnly = watchedMode == WatchedMode::WATCHED;
+    bool fetchedPlayCounts = false;
+    for (const auto& i : items)
+    {
+      if (i->IsFolder())
+      {
+        std::string path = i->GetPath();
+        URIUtils::RemoveSlashAtEnd(path);
+        if (StringUtils::EndsWithNoCase(path, "sample")) // skip sample folders
+          continue;
+      }
+      else
+      {
+        if (!fetchedPlayCounts &&
+            (!i->HasVideoInfoTag() || !i->GetVideoInfoTag()->IsPlayCountSet()))
+        {
+          CVideoDatabase db;
+          if (db.Open())
+          {
+            fetchedPlayCounts = true;
+            db.GetPlayCounts(items.GetPath(), items);
+          }
+        }
+        if (i->HasVideoInfoTag() && i->GetVideoInfoTag()->IsPlayCountSet())
+        {
+          const int playCount = i->GetVideoInfoTag()->GetPlayCount();
+          if ((unwatchedOnly && playCount > 0) || (watchedOnly && playCount <= 0))
+            continue;
+        }
+      }
+      GetItemsForPlaylist(i);
+    }
   }
-
-  WatchedMode watchedMode;
-  if (m_resume)
-    watchedMode = WatchedMode::UNWATCHED;
-  else
-    watchedMode = CMediaSettings::GetInstance().GetWatchedMode(items.GetContent());
-
-  const bool unwatchedOnly = watchedMode == WatchedMode::UNWATCHED;
-  const bool watchedOnly = watchedMode == WatchedMode::WATCHED;
-  for (int n = 0; n < items.Size();)
+  else if (PLAYLIST::IsPlayList(*item))
   {
-    const auto& i = items[n];
-    bool keep = true;
-    if (i->IsFolder())
-    {
-      std::string path = i->GetPath();
-      URIUtils::RemoveSlashAtEnd(path);
-      keep = !StringUtils::EndsWithNoCase(path, "sample"); // skip sample folders
-    }
-    else
-    {
-      if (!fetchedPlayCounts && (!i->HasVideoInfoTag() || !i->GetVideoInfoTag()->IsPlayCountSet()))
-      {
-        fetchedPlayCounts = VIDEO::LIBRARY::WithDatabase(
-            [&items](CVideoDatabase& db)
-            {
-              db.GetPlayCounts(items.GetPath(), items);
-              return true;
-            });
-      }
-      if (i->HasVideoInfoTag() && i->GetVideoInfoTag()->IsPlayCountSet())
-      {
-        const int playCount = i->GetVideoInfoTag()->GetPlayCount();
-        keep = !((unwatchedOnly && playCount > 0) || (watchedOnly && playCount <= 0));
-      }
-    }
-    if (keep)
-      ++n;
-    else
-      items.Remove(n);
+    // just queue the playlist, it will be expanded on play
+    m_queuedItems.Add(item);
   }
-}
-
-std::shared_ptr<CFileItem> CAsyncGetItemsForPlaylist::Accept(const std::shared_ptr<CFileItem>& file,
-                                                             const CFileItemList& entries)
-{
-  if (VIDEO::IsVideoDb(*file))
+  else if (NETWORK::IsInternetStream(*item))
+  {
+    // just queue the internet stream, it will be expanded on play
+    m_queuedItems.Add(item);
+  }
+  else if (item->IsPlugin() && item->GetProperty("isplayable").asBoolean())
+  {
+    // a playable python files
+    m_queuedItems.Add(item);
+  }
+  else if (VIDEO::IsVideoDb(*item))
   {
     // this case is needed unless we allow IsVideo() to return true for videodb items,
     // but then we have issues with playlists of videodb items
-    const auto itemCopy = std::make_shared<CFileItem>(*file->GetVideoInfoTag());
-    itemCopy->SetStartOffset(file->GetStartOffset());
-    return itemCopy;
+    const auto itemCopy = std::make_shared<CFileItem>(*item->GetVideoInfoTag());
+    itemCopy->SetStartOffset(item->GetStartOffset());
+    m_queuedItems.Add(itemCopy);
   }
-  if (PLAYLIST::CanBeEntry(*file) && VIDEO::IsVideo(*file))
-    return file;
-  return nullptr;
+  else if (!item->IsNFO() && VIDEO::IsVideo(*item))
+  {
+    m_queuedItems.Add(item);
+  }
 }
 
 std::string GetVideoDbItemPath(const CFileItem& item)
@@ -339,19 +348,46 @@ void AddItemToPlayListAndPlay(const std::shared_ptr<CFileItem>& itemToQueue,
                               const std::string& player,
                               ContentUtils::PlayMode mode)
 {
+  // recursively add items to list
   CFileItemList queuedItems;
-  int start = -1;
-  VIDEO::UTILS::GetItemsForPlayList(itemToQueue, queuedItems, mode, itemToPlay, &start);
+  VIDEO::UTILS::GetItemsForPlayList(itemToQueue, queuedItems, mode);
 
-  // The enumeration's watched filter can drop the chosen item.
-  if (itemToPlay && start < 0)
+  auto& playlistPlayer = CServiceBroker::GetPlaylistPlayer();
+  playlistPlayer.ClearPlaylist(PLAYLIST::Id::TYPE_VIDEO);
+  playlistPlayer.Reset();
+  playlistPlayer.Add(PLAYLIST::Id::TYPE_VIDEO, queuedItems);
+
+  // figure out where to start playback
+  PLAYLIST::CPlayList& playList = playlistPlayer.GetPlaylist(PLAYLIST::Id::TYPE_VIDEO);
+  int pos = 0;
+  if (itemToPlay)
   {
-    queuedItems.AddFront(itemToPlay, 0);
-    start = 0;
+    for (const std::shared_ptr<CFileItem>& queuedItem : queuedItems)
+    {
+      if (queuedItem->IsSamePath(itemToPlay.get()))
+      {
+        queuedItem->SetStartPartNumber(itemToPlay->GetStartPartNumber());
+        break;
+      }
+      pos++;
+    }
+
+    // The enumeration's watched filter can drop the chosen item.
+    if (pos == queuedItems.Size())
+    {
+      playList.Insert(itemToPlay, 0);
+      pos = 0;
+    }
   }
 
-  CServiceBroker::GetPlayLists()->PlayExpanded(PLAYLIST::Video, queuedItems, start, itemToPlay,
-                                               {.player = player});
+  if (playlistPlayer.IsShuffled(PLAYLIST::Id::TYPE_VIDEO))
+  {
+    playList.Swap(0, playList.FindOrder(pos));
+    pos = 0;
+  }
+
+  playlistPlayer.SetCurrentPlaylist(PLAYLIST::Id::TYPE_VIDEO);
+  playlistPlayer.Play(pos, player);
 }
 
 } // unnamed namespace
@@ -360,10 +396,22 @@ void AddItemToPlayListAndPlay(const std::shared_ptr<CFileItem>& itemToQueue,
 
 namespace KODI::VIDEO::UTILS
 {
-void PlayItem(const std::shared_ptr<CFileItem>& item,
-              const std::string& player,
-              ContentUtils::PlayMode mode /* = ContentUtils::PlayMode::CHECK_AUTO_PLAY_NEXT_ITEM */)
+void PlayItem(
+    const std::shared_ptr<CFileItem>& itemIn,
+    const std::string& player,
+    ContentUtils::PlayMode mode /* = ContentUtils::PlayMode::CHECK_AUTO_PLAY_NEXT_VIDEO */)
 {
+  auto item = itemIn;
+
+  //  Allow queuing of unqueueable items
+  //  when we try to queue them directly
+  if (!itemIn->CanQueue())
+  {
+    // make a copy to not alter the original item
+    item = std::make_shared<CFileItem>(*itemIn);
+    item->SetCanQueue(true);
+  }
+
   if (item->IsFolder() && !item->IsPlugin())
   {
     AddItemToPlayListAndPlay(item, nullptr, player, mode);
@@ -402,7 +450,10 @@ void PlayItem(const std::shared_ptr<CFileItem>& item,
     else // mode == PlayMode::PLAY_ONLY_THIS
     {
       // single item, play it
-      CServiceBroker::GetPlayLists()->PlayItem(PLAYLIST::Video, item, {.player = player});
+      auto& playlistPlayer = CServiceBroker::GetPlaylistPlayer();
+      playlistPlayer.Reset();
+      playlistPlayer.SetCurrentPlaylist(PLAYLIST::Id::TYPE_NONE);
+      playlistPlayer.Play(item, player);
     }
   }
   else
@@ -411,36 +462,59 @@ void PlayItem(const std::shared_ptr<CFileItem>& item,
   }
 }
 
-void QueueItem(const std::shared_ptr<CFileItem>& item, QueuePosition pos)
+void QueueItem(const std::shared_ptr<CFileItem>& itemIn, QueuePosition pos)
 {
-  const auto playLists = CServiceBroker::GetPlayLists();
+  auto item = itemIn;
+
+  //  Allow queuing of unqueueable items
+  //  when we try to queue them directly
+  if (!itemIn->CanQueue())
+  {
+    // make a copy to not alter the original item
+    item = std::make_shared<CFileItem>(*itemIn);
+    item->SetCanQueue(true);
+  }
+
+  auto& player = CServiceBroker::GetPlaylistPlayer();
+  const auto& components = CServiceBroker::GetAppComponents();
 
   // Determine the proper list to queue this element
-  const PLAYLIST::Type type = playLists->GetQueueType(PLAYLIST::Video);
+  PLAYLIST::Id playlistId = player.GetCurrentPlaylist();
+  if (playlistId == PLAYLIST::Id::TYPE_NONE)
+    playlistId = components.GetComponent<CApplicationPlayer>()->GetPreferredPlaylist();
+
+  if (playlistId == PLAYLIST::Id::TYPE_NONE)
+    playlistId = PLAYLIST::Id::TYPE_VIDEO;
 
   CFileItemList queuedItems;
   GetItemsForPlayList(item, queuedItems, ContentUtils::PlayMode::CHECK_AUTO_PLAY_NEXT_ITEM);
 
-  playLists->Queue(type, queuedItems,
-                   pos == QueuePosition::POSITION_BEGIN ? CApplicationPlayLists::Placement::Next
-                                                        : CApplicationPlayLists::Placement::End);
+  // if party mode, add items but DONT start playing
+  if (g_partyModeManager.IsEnabled(PartyModeContext::VIDEO))
+  {
+    g_partyModeManager.AddUserSongs(queuedItems, false);
+    return;
+  }
+
+  if (pos == QueuePosition::POSITION_BEGIN &&
+      components.GetComponent<CApplicationPlayer>()->IsPlaying())
+    player.Insert(playlistId, queuedItems, player.GetCurrentItemIdx() + 1);
+  else
+    player.Add(playlistId, queuedItems);
+
+  player.SetCurrentPlaylist(playlistId);
 
   // Note: video does not auto play on queue like music
 }
 
 bool GetItemsForPlayList(const std::shared_ptr<CFileItem>& item,
                          CFileItemList& queuedItems,
-                         ContentUtils::PlayMode mode,
-                         const std::shared_ptr<CFileItem>& startAt /* = nullptr */,
-                         int* startPosition /* = nullptr */)
+                         ContentUtils::PlayMode mode)
 {
-  CAsyncGetItemsForPlaylist getItems(item, queuedItems, mode, startAt);
-  const bool done = CGUIDialogBusy::Wait(&getItems,
-                                         500, // 500ms before busy dialog appears
-                                         true); // can be cancelled
-  if (startPosition)
-    *startPosition = getItems.GetStartPosition();
-  return done;
+  CAsyncGetItemsForPlaylist getItems(item, queuedItems, mode);
+  return CGUIDialogBusy::Wait(&getItems,
+                              500, // 500ms before busy dialog appears
+                              true); // can be cancelled
 }
 
 namespace
@@ -451,7 +525,9 @@ bool IsNonExistingUserPartyModePlaylist(const CFileItem& item)
     return false;
 
   const std::string& path{item.GetPath()};
-  return path == PARTYMODE::RulesPath(PLAYLIST::Video) && !CFileUtils::Exists(path);
+  const auto profileManager{CServiceBroker::GetSettingsComponent()->GetProfileManager()};
+  return ((profileManager->GetUserDataItem("PartyMode-Video.xsp") == path) &&
+          !CFileUtils::Exists(path));
 }
 
 bool IsEmptyVideoItem(const CFileItem& item)
