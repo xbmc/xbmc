@@ -411,15 +411,11 @@ static int PlayPlaylist(const std::vector<std::string>& /*params*/)
 
 namespace
 {
-//! \param start [out] where in queuedItems playing starts, or -1 for nowhere in particular
-void GetItemsForPlayList(const std::shared_ptr<CFileItem>& item,
-                         CFileItemList& queuedItems,
-                         int& start)
+void GetItemsForPlayList(const std::shared_ptr<CFileItem>& item, CFileItemList& queuedItems)
 {
-  start = -1;
   if (VIDEO::UTILS::IsItemPlayable(*item))
-    VIDEO::UTILS::GetItemsForPlayList(
-        item, queuedItems, ContentUtils::PlayMode::CHECK_AUTO_PLAY_NEXT_ITEM, nullptr, &start);
+    VIDEO::UTILS::GetItemsForPlayList(item, queuedItems,
+                                      ContentUtils::PlayMode::CHECK_AUTO_PLAY_NEXT_ITEM);
   else if (MUSIC_UTILS::IsItemPlayable(*item))
     MUSIC_UTILS::GetItemsForPlayList(item, queuedItems);
 }
@@ -528,8 +524,7 @@ int PlayOrQueueMedia(const std::vector<std::string>& params,
   if (!forcePlay /* queue */ || item.IsFolder() || PLAYLIST::IsPlayList(item))
   {
     CFileItemList items;
-    int start = -1;
-    GetItemsForPlayList(std::make_shared<CFileItem>(item), items, start);
+    GetItemsForPlayList(std::make_shared<CFileItem>(item), items);
     if (!items.IsEmpty()) // fall through on non expandable playlist
     {
       const bool containsMusic =
@@ -539,19 +534,10 @@ int PlayOrQueueMedia(const std::vector<std::string>& params,
       const auto playLists = CServiceBroker::GetPlayLists();
 
       if (forcePlay)
-      {
-        // a play offset names the start; without one, a resumed folder starts at its last played
-        std::optional<int> position;
-        if (hasPlayOffset)
-        {
-          position = playOffset;
-        }
-        else if (start >= 0)
-        {
-          position = start;
-        }
-        return playLists->PlayItems(type, items, position) ? 0 : -1;
-      }
+        return playLists->PlayItems(type, items,
+                                    hasPlayOffset ? std::optional<int>(playOffset) : std::nullopt)
+                   ? 0
+                   : -1;
 
       const int first = playLists->Queue(type, items,
                                          playNext ? CApplicationPlayLists::Placement::Next

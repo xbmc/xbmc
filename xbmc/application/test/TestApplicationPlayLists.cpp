@@ -79,15 +79,6 @@ protected:
   void SetUp() override { ASSERT_TRUE(XFILE::CDirectory::Create(EXPANSION_FOLDER)); }
   void TearDown() override { XFILE::CDirectory::RemoveRecursive(EXPANSION_FOLDER); }
 };
-
-struct CGUIListener : CApplicationPlayLists::IGUIListener
-{
-  int changed{0};
-  int stopped{0};
-  void OnPlayListsChanged() override { ++changed; }
-  void OnStopped() override { ++stopped; }
-  void OnEntriesFailed() override {}
-};
 } // namespace
 
 TEST(TestApplicationPlayLists, BothPlayListsAlwaysExist)
@@ -248,12 +239,10 @@ TEST(TestApplicationPlayLists, NewContentsOnThePlayingPlayListLeaveTheScreenAsIt
   CTestPlayLists playLists;
   ASSERT_TRUE(playLists.PlayItems(PLAYLIST::Video, *Items({"/video/a.mkv", "/video/b.mkv"})));
   EXPECT_EQ(StartsRun::Yes, playLists.m_startsRun.back());
-  playLists.Started();
 
   ASSERT_TRUE(
       playLists.PlayItem(PLAYLIST::Video, std::make_shared<CFileItem>("/video/c.mkv", false)));
   EXPECT_EQ(StartsRun::No, playLists.m_startsRun.back()) << "a single item";
-  playLists.Started();
 
   playLists.SetShuffle(PLAYLIST::Video, true, CApplicationPlayLists::Persist::No);
   ASSERT_TRUE(playLists.PlayItems(PLAYLIST::Video, *Items({"/video/d.mkv", "/video/e.mkv"}), 0,
@@ -279,7 +268,15 @@ TEST(TestApplicationPlayLists, ARunPlayedInOrderLeavesTheShuffleOff)
 
 TEST(TestApplicationPlayLists, TheGUIListenerHearsChangesAndTheEndOfARun)
 {
-  CGUIListener listener;
+  struct CListener : CApplicationPlayLists::IGUIListener
+  {
+    int changed{0};
+    int stopped{0};
+    void OnPlayListsChanged() override { ++changed; }
+    void OnStopped() override { ++stopped; }
+    void OnEntriesFailed() override {}
+  } listener;
+
   CTestPlayLists playLists;
   playLists.SetGUIListener(&listener);
   playLists.Queue(PLAYLIST::Video, *Items({"/video/a.mkv"}), CApplicationPlayLists::Placement::End);
@@ -290,72 +287,6 @@ TEST(TestApplicationPlayLists, TheGUIListenerHearsChangesAndTheEndOfARun)
       << "nothing follows the only entry";
   EXPECT_EQ(1, listener.stopped);
   playLists.SetGUIListener(nullptr);
-}
-
-TEST(TestApplicationPlayLists, AShuffledPlayListDealtForARunIsShownAgain)
-{
-  CTestPlayLists playLists;
-  playLists.Queue(PLAYLIST::Video, *Items({"/video/a.mkv", "/video/b.mkv", "/video/c.mkv"}),
-                  CApplicationPlayLists::Placement::End);
-  playLists.SetShuffle(PLAYLIST::Video, true, CApplicationPlayLists::Persist::No);
-  CGUIListener listener;
-  playLists.SetGUIListener(&listener);
-
-  ASSERT_TRUE(playLists.PlayFrom(PLAYLIST::Video, 1));
-
-  EXPECT_GT(listener.changed, 0) << "the play order was dealt again";
-  playLists.SetGUIListener(nullptr);
-}
-
-// A run starts with the first entry that starts: until then, a play starts the run again.
-TEST(TestApplicationPlayLists, APlayBeforeTheRunHasStartedStartsTheRun)
-{
-  using KODI::APPLICATION::StartsRun;
-  CTestPlayLists playLists;
-  ASSERT_TRUE(playLists.PlayItems(PLAYLIST::Video, *Items({"/video/a.mkv", "/video/b.mkv"})));
-
-  ASSERT_TRUE(playLists.PlayItems(PLAYLIST::Video, *Items({"/video/c.mkv", "/video/d.mkv"})));
-
-  EXPECT_EQ(StartsRun::Yes, playLists.m_startsRun.back());
-}
-
-TEST(TestApplicationPlayLists, PlayingAnOffsetOnAnIdlePlayListStartsTheRun)
-{
-  using KODI::APPLICATION::StartsRun;
-  CTestPlayLists playLists;
-  FillVideo(playLists);
-
-  EXPECT_EQ(CApplicationPlayLists::Step::Played, playLists.PlayOffset(PLAYLIST::Video, 1));
-
-  EXPECT_EQ(StartsRun::Yes, playLists.m_startsRun.back());
-}
-
-TEST(TestApplicationPlayLists, GoingOnBeforeTheRunHasStartedStartsTheRun)
-{
-  using KODI::APPLICATION::StartsRun;
-  CTestPlayLists playLists;
-  ASSERT_TRUE(playLists.PlayItems(PLAYLIST::Video, *Items({"/video/a.mkv", "/video/b.mkv"})));
-
-  EXPECT_EQ(CApplicationPlayLists::Step::Played, playLists.PlayNext(PLAYLIST::Video));
-
-  EXPECT_EQ(StartsRun::Yes, playLists.m_startsRun.back());
-}
-
-// What the player moves on to by itself is judged by the file it resolves to.
-TEST(TestApplicationPlayLists, AResolvedEntryOfAnotherKindIsNotHandedToThePlayer)
-{
-  CTestPlayLists playLists;
-  CFileItem clip("/video/clip.mkv", false);
-  clip.SetMimeType("video/x-matroska");
-  playLists.m_resolved.emplace("plugin://x/", clip);
-  ASSERT_TRUE(playLists.PlayItems(PLAYLIST::Audio, *Items({"/music/one.flac", "plugin://x/"})));
-  playLists.Started();
-
-  CGUIMessage queueNext(GUI_MSG_QUEUE_NEXT_ITEM, 0, 0);
-  playLists.OnMessage(queueNext);
-
-  EXPECT_TRUE(playLists.m_handedOn.empty());
-  EXPECT_EQ(1, playLists.m_nothingToQueue);
 }
 
 TEST(TestApplicationPlayLists, AnEntryThatFailsHandsOnToTheNext)
@@ -396,31 +327,6 @@ TEST(TestApplicationPlayLists, RepeatOneAskedForWithAPlayIsOnForTheRun)
 
   EXPECT_EQ(PLAYLIST::Repeat::One, playLists.GetRepeat(PLAYLIST::Audio));
   EXPECT_EQ(1, playLists.GetPlayList(PLAYLIST::Audio).GetCurrentPosition());
-}
-
-// Next leaves a repeating entry, and the next entry repeats in its turn
-TEST(TestApplicationPlayLists, NextMovesOnFromARepeatingEntryAndRepeatsTheNext)
-{
-  CTestPlayLists playLists;
-  ASSERT_TRUE(playLists.PlayItems(PLAYLIST::Audio, *Items({"/music/one.flac", "/music/two.flac"})));
-  playLists.Started();
-  playLists.SetRepeat(PLAYLIST::Audio, PLAYLIST::Repeat::One, CApplicationPlayLists::Persist::No);
-
-  EXPECT_EQ(CApplicationPlayLists::Step::Played, playLists.Next());
-  EXPECT_EQ((std::vector<std::string>{"/music/one.flac", "/music/two.flac"}), playLists.m_opened);
-  EXPECT_EQ(PLAYLIST::Repeat::One, playLists.GetRepeat(PLAYLIST::Audio));
-}
-
-// With nothing to move on to, Next is the player's, as it is without repeat
-TEST(TestApplicationPlayLists, NextOnALoneRepeatingEntryIsLeftToThePlayer)
-{
-  CTestPlayLists playLists;
-  ASSERT_TRUE(playLists.PlayItems(PLAYLIST::Video, *Items({"/video/film.mkv"})));
-  playLists.Started();
-  playLists.SetRepeat(PLAYLIST::Video, PLAYLIST::Repeat::One, CApplicationPlayLists::Persist::No);
-
-  EXPECT_FALSE(playLists.Next().has_value());
-  EXPECT_EQ((std::vector<std::string>{"/video/film.mkv"}), playLists.m_opened);
 }
 
 TEST(TestApplicationPlayLists, APlayListPlaysInThePlayerAskedForWithThePlay)
@@ -792,17 +698,6 @@ TEST(TestApplicationPlayLists, AFedPlayListThatWrapsStartsItsFeedOver)
   EXPECT_EQ(7, playLists.GetPlayList(PLAYLIST::Audio).Size()) << "the three, then the three again";
 }
 
-TEST(TestApplicationPlayLists, PlayingNothingLeavesThePlayListAsItIs)
-{
-  CTestPlayLists playLists;
-  StartFed(playLists, 50);
-
-  EXPECT_FALSE(playLists.PlayItems(PLAYLIST::Audio, CFileItemList{}));
-
-  EXPECT_EQ(PLAYLIST::Audio, playLists.GetFedType());
-  EXPECT_EQ(11, playLists.GetPlayList(PLAYLIST::Audio).Size());
-}
-
 TEST(TestApplicationPlayLists, AFeedThatRunsOutWithoutWrapPlacesNoMore)
 {
   CTestPlayLists playLists;
@@ -853,7 +748,6 @@ TEST(TestApplicationPlayLists, StartingAFeedOnThePlayingPlayListLeavesTheScreenA
 {
   CTestPlayLists playLists;
   ASSERT_TRUE(playLists.PlayItems(PLAYLIST::Audio, *Items({"/music/one.flac"})));
-  playLists.Started();
   ASSERT_TRUE(
       playLists.PlayFeed(PLAYLIST::Audio, std::make_shared<CFakeFeed>(50), PLAYLIST::Repeat::All));
   EXPECT_EQ(KODI::APPLICATION::StartsRun::No, playLists.m_startsRun.back());
@@ -873,17 +767,15 @@ TEST(TestApplicationPlayLists, AShuffleAskedForWithAListOverAPartyIsKept)
   EXPECT_TRUE(playLists.IsShuffled(PLAYLIST::Audio));
 }
 
-// Ending party mode stops the feed; the songs it placed and any the user queued stay
-TEST(TestApplicationPlayLists, DroppingTheFeedKeepsItsPlayList)
+TEST(TestApplicationPlayLists, DroppingTheFeedClearsItsPlayList)
 {
   CTestPlayLists playLists;
   StartFed(playLists, 50);
   ASSERT_EQ(PLAYLIST::Audio, playLists.GetFedType());
-  const int size = playLists.GetPlayList(PLAYLIST::Audio).Size();
 
   playLists.DropFeed();
   EXPECT_EQ(std::nullopt, playLists.GetFedType());
-  EXPECT_EQ(size, playLists.GetPlayList(PLAYLIST::Audio).Size());
+  EXPECT_TRUE(playLists.GetPlayList(PLAYLIST::Audio).IsEmpty());
   EXPECT_EQ(-1, playLists.GetFeedLeft());
 }
 
@@ -1053,34 +945,6 @@ TEST_F(TestPlayListExpansion, APlayListFileEntryIsOpenedWhenItPlays)
   ASSERT_EQ(1u, playLists.m_opened.size());
   EXPECT_EQ("one.mp3", URIUtils::GetFileName(playLists.m_opened.front()));
   EXPECT_EQ(2, playLists.GetPlayList(PLAYLIST::Audio).Size());
-}
-
-// A .strm is opened when it plays, so at queue time it is one entry.
-TEST_F(TestPlayListExpansion, ALibraryItemBackedByAStrmStaysOneEntry)
-{
-  const std::string strm = WriteFile("film.strm", "http://example.com/film.mkv\n");
-  ASSERT_FALSE(strm.empty());
-  auto film = std::make_shared<CFileItem>("videodb://movies/titles/1", false);
-  film->SetDynPath(strm);
-  CEntriesAsListed rules;
-  CFileItemList entries;
-
-  CApplicationPlayLists::ExpandToEntries(film, rules, nullptr, entries);
-
-  ASSERT_EQ(1, entries.Size());
-  EXPECT_EQ("videodb://movies/titles/1", entries[0]->GetPath());
-}
-
-TEST_F(TestPlayListExpansion, AStrmInAFolderStaysOneEntry)
-{
-  ASSERT_FALSE(WriteFile("film.strm", "http://example.com/film.mkv\n").empty());
-  CEntriesAsListed rules;
-  CFileItemList entries;
-
-  CApplicationPlayLists::ExpandToEntries(std::make_shared<CFileItem>(EXPANSION_FOLDER, true), rules,
-                                         nullptr, entries);
-
-  EXPECT_EQ((std::vector<std::string>{"film.strm"}), FileNames(entries));
 }
 
 TEST_F(TestPlayListExpansion, AGamesListOfDiscsReachesThePlayerWhole)

@@ -184,7 +184,9 @@ JSONRPC_STATUS CPlaylistOperations::Remove(const CVariant& parameterObject, CVar
   if (playLists->GetPlayingType() == type && playLists->GetPlayingPosition(*type) == position)
     return InvalidParams;
 
-  return playLists->Remove(*type, position) ? ACK : InvalidParams;
+  playLists->Remove(*type, position);
+
+  return ACK;
 }
 
 JSONRPC_STATUS CPlaylistOperations::Clear(const CVariant& parameterObject, CVariant& result)

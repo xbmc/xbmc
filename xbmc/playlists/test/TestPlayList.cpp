@@ -48,14 +48,6 @@ public:
   bool IsListOrder() const override { return false; }
 };
 
-// Plays each added entry last, wherever it is in the list.
-class CAppendingShuffle : public CPlayListNoShuffle
-{
-public:
-  void OnAdded(EntryId entry, int position, EntryId current) override { m_order.push_back(entry); }
-  bool IsListOrder() const override { return false; }
-};
-
 class TestPlayList : public ::testing::Test
 {
 protected:
@@ -727,97 +719,4 @@ TEST_F(TestPlayList, JumpingToALaterRequestLeavesTheEarlierOnesToPlayNext)
 
   EXPECT_EQ(e, m_playList.Next(Advance::Automatic));
   EXPECT_EQ(m_ids[1], m_playList.Next(Advance::Automatic));
-}
-
-// What an entry is replaced by plays where it played, wherever the shuffle puts what is added.
-TEST_F(TestPlayList, AReplacedEntryKeepsItsPlaceInAShuffledPlayOrder)
-{
-  m_playList.SetShuffle(std::make_unique<CAppendingShuffle>());
-  m_playList.SetCurrent(m_ids[1]);
-  const auto held = m_playList.GetItem(m_ids[1]);
-
-  m_playList.ReplaceEntry(m_ids[1], held, {Item("x"), Item("y")});
-
-  EXPECT_EQ("axycd", PlayOrder());
-}
-
-// A play-next request holds while its entry is still what plays next.
-TEST_F(TestPlayList, MovingAnEntryAskedToPlayNextLeavesTheListToDecide)
-{
-  m_playList.SetCurrent(m_ids[0]);
-  const EntryId e = m_playList.QueueNext(Item("e"));
-
-  ASSERT_TRUE(m_playList.Move(1, 4));
-
-  EXPECT_EQ(m_ids[1], m_playList.Next(Advance::Automatic));
-  EXPECT_EQ(m_ids[2], m_playList.Next(Advance::Automatic));
-  EXPECT_EQ(m_ids[3], m_playList.Next(Advance::Automatic));
-  EXPECT_EQ(e, m_playList.Next(Advance::Automatic));
-}
-
-TEST_F(TestPlayList, AMoveElsewhereLeavesThePlayNextRequestsAlone)
-{
-  m_playList.SetCurrent(m_ids[0]);
-  const EntryId e = m_playList.QueueNext(Item("e"));
-
-  ASSERT_TRUE(m_playList.Move(3, 4));
-  const EntryId f = m_playList.QueueNext(Item("f"));
-
-  EXPECT_EQ(2, m_playList.GetPosition(f)) << "after the earlier request";
-  EXPECT_EQ(e, m_playList.Next(Advance::Automatic));
-  EXPECT_EQ(f, m_playList.Next(Advance::Automatic));
-}
-
-TEST_F(TestPlayList, AnItemInsertedBeforeARequestIsNotSkipped)
-{
-  m_playList.SetCurrent(m_ids[0]);
-  const EntryId e = m_playList.QueueNext(Item("e"));
-
-  const EntryId x = m_playList.Insert(Item("x"), 1);
-
-  EXPECT_EQ(x, m_playList.Next(Advance::Automatic));
-  EXPECT_EQ(e, m_playList.Next(Advance::Automatic));
-  EXPECT_EQ(m_ids[1], m_playList.Next(Advance::Automatic));
-}
-
-// Every change to the play order is reported, so that a view of it can follow.
-TEST_F(TestPlayList, DealingAShuffledPlayOrderAgainIsReported)
-{
-  std::vector<PlayListChange::Type> seen;
-  m_playList.SetObserver(
-      [&seen](const std::vector<PlayListChange>& changes)
-      {
-        for (const auto& change : changes)
-        {
-          seen.push_back(change.type);
-        }
-      });
-
-  m_playList.ResetShuffle();
-  EXPECT_TRUE(seen.empty()) << "in list order the play order is the list";
-
-  m_playList.SetShuffle(std::make_unique<CReverseShuffle>());
-  seen.clear();
-  m_playList.ResetShuffle();
-  EXPECT_EQ(std::vector<PlayListChange::Type>{PlayListChange::Type::Order}, seen);
-}
-
-TEST_F(TestPlayList, PlayNextRequestsFollowingAJumpUnderShuffleAreReported)
-{
-  m_playList.SetShuffle(std::make_unique<CReverseShuffle>());
-  m_playList.SetCurrent(m_ids[3]);
-  m_playList.QueueNext(Item("e"));
-  std::vector<PlayListChange::Type> seen;
-  m_playList.SetObserver(
-      [&seen](const std::vector<PlayListChange>& changes)
-      {
-        for (const auto& change : changes)
-        {
-          seen.push_back(change.type);
-        }
-      });
-
-  m_playList.SetCurrent(m_ids[1]);
-
-  EXPECT_NE(seen.end(), std::ranges::find(seen, PlayListChange::Type::Order));
 }

@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -119,20 +118,4 @@ TEST(TestSmartFeed, ATakeEndsWhenNoMatchLeftExists)
 
   EXPECT_TRUE(feed->Take(2).empty());
   EXPECT_EQ(0, feed->GetLeft());
-}
-
-// A library that cannot be read is not taken as matches that were deleted
-TEST(TestSmartFeed, AFailedFetchEndsTheTake)
-{
-  int fetches = 0;
-  const auto feed = std::make_shared<CSmartFeed>(
-      10,
-      [&fetches](const std::vector<int>&) -> std::optional<std::vector<std::shared_ptr<CFileItem>>>
-      {
-        ++fetches;
-        return std::nullopt;
-      });
-
-  EXPECT_TRUE(feed->Take(2).empty());
-  EXPECT_EQ(1, fetches);
 }

@@ -17,9 +17,7 @@
 
 #include <algorithm>
 #include <deque>
-#include <map>
 #include <mutex>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -166,7 +164,6 @@ void CPlayList::Insert(const CFileItemList& items, int iPosition /* = -1 */)
       iPosition = static_cast<int>(m_entries.size());
     for (int i = 0; i < items.Size(); i++)
       InsertLocked(items[i], iPosition++, changes);
-    DropDisplacedRequestsLocked();
   }
   Notify(changes);
 }
@@ -178,7 +175,6 @@ EntryId CPlayList::Insert(const std::shared_ptr<CFileItem>& item, int iPosition 
   {
     std::unique_lock lock(m_critSection);
     entry = InsertLocked(item, iPosition, changes);
-    DropDisplacedRequestsLocked();
   }
   Notify(changes);
   return entry;
@@ -214,17 +210,8 @@ void CPlayList::Assign(const CFileItemList& items, const std::string& sourcePath
   {
     std::unique_lock lock(m_critSection);
     ClearLocked(changes);
-    std::vector<EntryId> listOrder;
     for (const auto& item : items)
-    {
-      PlayListEntry entry = MakeEntryLocked(item);
-      entry.id = ++m_lastId;
-      m_entries.push_back(entry);
-      listOrder.push_back(entry.id);
-      changes.push_back({PlayListChange::Type::Added, entry.id,
-                         static_cast<int>(m_entries.size()) - 1, entry.item});
-    }
-    m_shuffle->Reset(listOrder, NO_ENTRY);
+      InsertLocked(item, -1, changes);
     m_sourcePath = sourcePath;
   }
   Notify(changes);
@@ -232,28 +219,8 @@ void CPlayList::Assign(const CFileItemList& items, const std::string& sourcePath
 
 void CPlayList::Replace(const CFileItemList& items)
 {
-  // positions by file, consumed in order so duplicates match first to first
-  using FileIndex = std::map<std::pair<std::string, int64_t>, std::deque<size_t>>;
-  const auto indexOf = [](const std::vector<PlayListEntry>& entries)
-  {
-    FileIndex index;
-    for (size_t n = 0; n < entries.size(); ++n)
-    {
-      index[{entries[n].item->GetPath(), entries[n].item->GetStartOffset()}].push_back(n);
-    }
-    return index;
-  };
-  const auto take = [](FileIndex& index, const CFileItem& item) -> std::optional<size_t>
-  {
-    const auto it = index.find({item.GetPath(), item.GetStartOffset()});
-    if (it == index.end() || it->second.empty())
-    {
-      return std::nullopt;
-    }
-    const size_t n = it->second.front();
-    it->second.pop_front();
-    return n;
-  };
+  const auto sameFile = [](const CFileItem& a, const CFileItem& b)
+  { return a.GetPath() == b.GetPath() && a.GetStartOffset() == b.GetStartOffset(); };
 
   Changes changes;
   {
@@ -261,50 +228,38 @@ void CPlayList::Replace(const CFileItemList& items)
 
     // the same entries rearranged keep what they carry
     std::vector<PlayListEntry> rearranged;
+    std::vector<bool> taken(m_entries.size(), false);
     bool same = static_cast<int>(m_entries.size()) == items.Size();
-    FileIndex index = indexOf(m_entries);
     for (int i = 0; same && i < items.Size(); ++i)
     {
-      const std::optional<size_t> n = take(index, *items[i]);
-      same = n.has_value();
-      if (same)
+      same = false;
+      for (size_t n = 0; n < m_entries.size(); ++n)
       {
-        rearranged.push_back(m_entries[*n]);
+        if (taken[n] || !sameFile(*m_entries[n].item, *items[i]))
+          continue;
+        taken[n] = true;
+        rearranged.push_back(m_entries[n]);
+        same = true;
+        break;
       }
     }
 
     if (same)
     {
-      bool moved = false;
       for (int position = 0; position < static_cast<int>(rearranged.size()); ++position)
       {
         if (rearranged[position].id == m_entries[position].id)
           continue;
         m_entries[position] = rearranged[position];
-        moved = true;
-        if (!m_shuffle->IsListOrder())
-        {
-          m_shuffle->OnMoved(m_entries[position].id, position);
-        }
+        m_shuffle->OnMoved(m_entries[position].id, position);
         changes.push_back({PlayListChange::Type::Moved, m_entries[position].id, position, nullptr});
-      }
-      // in list order the play order is the new list, set once
-      if (moved && m_shuffle->IsListOrder())
-      {
-        std::vector<EntryId> listOrder;
-        listOrder.reserve(m_entries.size());
-        for (const PlayListEntry& entry : m_entries)
-        {
-          listOrder.push_back(entry.id);
-        }
-        m_shuffle->Reset(listOrder, m_current);
       }
     }
     else
     {
       // an entry whose file is still listed keeps its id, so what refers to it still finds it
       std::vector<PlayListEntry> old = std::move(m_entries);
-      FileIndex oldIndex = indexOf(old);
+      std::fill(taken.begin(), taken.end(), false);
       if (!old.empty())
         changes.push_back({PlayListChange::Type::Cleared, NO_ENTRY, -1, nullptr});
       m_entries.clear();
@@ -315,10 +270,14 @@ void CPlayList::Replace(const CFileItemList& items)
       for (const auto& item : items)
       {
         PlayListEntry entry = MakeEntryLocked(item);
-        if (const std::optional<size_t> n = take(oldIndex, *item); n)
+        for (size_t n = 0; n < old.size(); ++n)
         {
-          entry.id = old[*n].id;
-          entry.playable = old[*n].playable;
+          if (taken[n] || !sameFile(*old[n].item, *item))
+            continue;
+          taken[n] = true;
+          entry.id = old[n].id;
+          entry.playable = old[n].playable;
+          break;
         }
         if (entry.id == NO_ENTRY)
           entry.id = ++m_lastId;
@@ -445,7 +404,6 @@ void CPlayList::PlaceRequestsLocked(Changes& changes)
 {
   // requests play before the rest, so after a jump they follow the new current entry
   EntryId after = m_current;
-  bool reordered = false;
   for (const Request& request : m_requests)
   {
     const int from = FindLocked(request.entry);
@@ -459,32 +417,9 @@ void CPlayList::PlaceRequestsLocked(Changes& changes)
     else
     {
       m_shuffle->PlayAfter(request.entry, after);
-      reordered = true;
     }
     after = request.entry;
   }
-  if (reordered)
-  {
-    changes.push_back({PlayListChange::Type::Order, NO_ENTRY, -1, nullptr});
-  }
-}
-
-// a request holds while its entry is still what plays next; an edit that put something else
-// there, or moved the entry away, withdraws it and the play order decides
-void CPlayList::DropDisplacedRequestsLocked()
-{
-  EntryId after = m_current;
-  std::deque<Request> kept;
-  for (const Request& request : m_requests)
-  {
-    if (m_shuffle->Following(after) != request.entry)
-    {
-      continue;
-    }
-    kept.push_back(request);
-    after = request.entry;
-  }
-  m_requests = std::move(kept);
 }
 
 void CPlayList::ClearCurrent()
@@ -707,27 +642,14 @@ void CPlayList::SetShuffle(std::unique_ptr<IPlayListShuffle> shuffle)
   {
     std::unique_lock lock(m_critSection);
     m_shuffle = std::move(shuffle);
-    ResetShuffleLocked();
+    ResetShuffle();
   }
   Notify({{PlayListChange::Type::Shuffled, NO_ENTRY, -1, nullptr}});
 }
 
 void CPlayList::ResetShuffle()
 {
-  Changes changes;
-  {
-    std::unique_lock lock(m_critSection);
-    ResetShuffleLocked();
-    if (!m_shuffle->IsListOrder())
-    {
-      changes.push_back({PlayListChange::Type::Order, NO_ENTRY, -1, nullptr});
-    }
-  }
-  Notify(changes);
-}
-
-void CPlayList::ResetShuffleLocked()
-{
+  std::unique_lock lock(m_critSection);
   std::vector<EntryId> listOrder;
   listOrder.reserve(m_entries.size());
   for (const auto& entry : m_entries)
@@ -879,7 +801,6 @@ bool CPlayList::Swap(int position1, int position2)
     m_shuffle->OnMoved(m_entries[position2].id, position2);
     changes.push_back({PlayListChange::Type::Moved, m_entries[position1].id, position1, nullptr});
     changes.push_back({PlayListChange::Type::Moved, m_entries[position2].id, position2, nullptr});
-    DropDisplacedRequestsLocked();
   }
   Notify(changes);
   return true;
@@ -894,7 +815,6 @@ bool CPlayList::Move(int from, int to)
     if (from < 0 || to < 0 || from >= size || to >= size)
       return false;
     MoveLocked(from, to, changes);
-    DropDisplacedRequestsLocked();
   }
   Notify(changes);
   return true;
@@ -950,16 +870,12 @@ EntryId CPlayList::ReplaceEntry(EntryId entry,
       return NO_ENTRY;
 
     const bool wasCurrent = entry == m_current;
-    // the new entries take the replaced one's place in play order too
-    EntryId after = m_shuffle->Preceding(entry);
     RemoveLocked(position, changes);
 
     int insertAt = position;
     for (const auto& loaded : items)
     {
       const EntryId added = InsertLocked(loaded, insertAt++, changes);
-      m_shuffle->PlayAfter(added, after);
-      after = added;
       if (first == NO_ENTRY)
         first = added;
     }

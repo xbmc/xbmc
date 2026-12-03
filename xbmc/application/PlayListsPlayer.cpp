@@ -47,27 +47,19 @@ bool CPlayListsPlayer::LoadLibraryTag(CFileItem& item) const
   return true;
 }
 
-bool CPlayListsPlayer::Resolve(CFileItem& item)
+CPlayListsPlayer::Queued CPlayListsPlayer::QueueNext(const CFileItem& item)
 {
-  if (const CURL url(item.GetDynPath()); url.IsProtocol("plugin"))
-  {
-    XFILE::CPluginDirectory::GetPluginResult(url.Get(), item, false);
-  }
+  CFileItem file(item);
+  if (const CURL url(file.GetDynPath()); url.IsProtocol("plugin"))
+    XFILE::CPluginDirectory::GetPluginResult(url.Get(), file, false);
 
 #ifdef HAS_UPNP
-  if (URIUtils::IsUPnP(item.GetDynPath()) &&
-      !XFILE::CUPnPDirectory::GetResource(item.GetDynURL(), item))
-  {
-    return false;
-  }
+  if (URIUtils::IsUPnP(file.GetDynPath()) &&
+      !XFILE::CUPnPDirectory::GetResource(file.GetDynURL(), file))
+    return Queued::Unresolved;
 #endif
 
-  return true;
-}
-
-bool CPlayListsPlayer::QueueNext(const CFileItem& item)
-{
-  return GetAppPlayer()->QueueNextFile(item);
+  return GetAppPlayer()->QueueNextFile(file) ? Queued::Yes : Queued::Refused;
 }
 
 void CPlayListsPlayer::NothingToQueue()

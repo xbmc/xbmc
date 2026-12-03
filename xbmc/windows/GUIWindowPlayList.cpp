@@ -14,9 +14,7 @@
 #include "PartyMode.h"
 #include "ServiceBroker.h"
 #include "Util.h"
-#include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayLists.h"
-#include "application/ApplicationPlayer.h"
 #include "dialogs/GUIDialogSmartPlaylistEditor.h"
 #include "filesystem/PlaylistDirectory.h"
 #include "guilib/GUIComponent.h"
@@ -202,18 +200,9 @@ bool CGUIWindowPlayList<Base>::OnAction(const CAction& action)
     }
 
     case ACTION_PLAYER_PLAY:
-    {
-      // paused or seeking, play carries on with what is playing
-      const auto appPlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
-      if (m_playLists->GetPlayingType() == m_type &&
-          (appPlayer->IsPausedPlayback() || appPlayer->GetPlaySpeed() != 1))
-      {
-        return false;
-      }
       if (this->m_viewControl.HasControl(this->GetFocusedControlID()))
         return OnPlayMedia(this->m_viewControl.GetSelectedItem());
       break;
-    }
 
     default:
       break;

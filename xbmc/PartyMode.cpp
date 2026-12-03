@@ -76,17 +76,13 @@ std::vector<int> IdsIn(const std::vector<Match>& matches, Library library)
   return ids;
 }
 
-std::optional<std::vector<std::shared_ptr<CFileItem>>> Fetch(const std::vector<Match>& matches)
+std::vector<std::shared_ptr<CFileItem>> Fetch(const std::vector<Match>& matches)
 {
   CFileItemList fetched;
   for (const Library library : {Library::Song, Library::MusicVideo})
   {
-    if (const std::vector<int> ids{IdsIn(matches, library)};
-        !ids.empty() && !LIBRARY_QUERY::ItemsById(SourceOf(library), ids, fetched))
-    {
-      CLog::Log(LOGERROR, "PARTY MODE: the matches could not be read from the library");
-      return std::nullopt;
-    }
+    if (const std::vector<int> ids{IdsIn(matches, library)}; !ids.empty())
+      LIBRARY_QUERY::ItemsById(SourceOf(library), ids, fetched);
   }
   return PARTYMODE::InMatchOrder(matches, fetched);
 }
@@ -192,8 +188,8 @@ std::optional<std::vector<Match>> FindMatches(const MEDIA::CLibraryQuery* rules,
     }
   }
 
-  // the feed deals the matches in random order itself
-  const SortDescription unsorted{};
+  SortDescription shuffled;
+  shuffled.sortBy = SortBy::RANDOM;
   std::vector<Match> matches;
   for (const LIBRARY_QUERY::Source& source : LIBRARY_QUERY::SourcesOf(content))
   {
@@ -203,7 +199,7 @@ std::optional<std::vector<Match>> FindMatches(const MEDIA::CLibraryQuery* rules,
       continue;
     }
     const std::optional<std::vector<int>> ids{
-        LIBRARY_QUERY::IdsOf(source, rules, references ? &*references : nullptr, unsorted)};
+        LIBRARY_QUERY::IdsOf(source, rules, references ? &*references : nullptr, shuffled)};
     if (!ids)
     {
       return std::nullopt;

@@ -203,16 +203,3 @@ TEST_F(TestPartyModeMatches, WithoutRulesEverythingOfTheContentMatches)
                                 {Library::MusicVideo, m_popClip}}),
             Sorted(PARTYMODE::FindMatches(nullptr, MEDIA::LIBRARY_QUERY::TYPE::MIXED)));
 }
-
-// The feed deals the matches in random order, so the library does not shuffle them first.
-TEST_F(TestPartyModeMatches, MatchesComeInTheSameOrderEachTime)
-{
-  const std::optional<std::vector<Match>> first{
-      PARTYMODE::FindMatches(nullptr, MEDIA::LIBRARY_QUERY::TYPE::MIXED)};
-  ASSERT_TRUE(first);
-
-  for (int attempt = 0; attempt < 10; ++attempt)
-  {
-    EXPECT_EQ(first, PARTYMODE::FindMatches(nullptr, MEDIA::LIBRARY_QUERY::TYPE::MIXED));
-  }
-}
