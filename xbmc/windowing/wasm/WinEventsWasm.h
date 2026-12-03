@@ -15,6 +15,7 @@
 #include <map>
 #include <mutex>
 #include <unordered_set>
+#include <vector>
 
 class CWinEventsWasm : public IWinEvents
 {
@@ -35,7 +36,8 @@ public:
     int64_t time; //!< nanoseconds
     bool lastOfEvent; //!< the last touch the browser reported in its event
   };
-  void TouchPush(const Touch& touch);
+  //! \brief Queues the touches of one browser event together.
+  void TouchPush(const std::vector<Touch>& touches);
 
   //! \brief Remembers a key whose press was not passed to Kodi.
   void AddSwallowedKey(unsigned long keyCode);

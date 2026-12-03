@@ -24,6 +24,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <vector>
 
 #include <emscripten.h>
 #include <emscripten/html5.h>
@@ -419,12 +420,7 @@ EM_BOOL OnTouch(int eventType, const EmscriptenTouchEvent* e, void* userData)
 
   const double scale = events.GetPointerScale();
   const auto time = static_cast<int64_t>(e->timestamp * 1e6);
-  int last = -1;
-  for (int i = 0; i < e->numTouches; ++i)
-  {
-    if (e->touches[i].isChanged)
-      last = i;
-  }
+  std::vector<CWinEventsWasm::Touch> touches;
   for (int i = 0; i < e->numTouches; ++i)
   {
     const EmscriptenTouchPoint& point = e->touches[i];
@@ -433,7 +429,12 @@ EM_BOOL OnTouch(int eventType, const EmscriptenTouchEvent* e, void* userData)
     // A touch dragged off the canvas keeps reporting, past its edges too.
     const auto x = static_cast<float>(std::max(0.0, point.targetX * scale));
     const auto y = static_cast<float>(std::max(0.0, point.targetY * scale));
-    events.TouchPush({event, point.identifier, x, y, time, i == last});
+    touches.push_back({event, point.identifier, x, y, time, false});
+  }
+  if (!touches.empty())
+  {
+    touches.back().lastOfEvent = true;
+    events.TouchPush(touches);
   }
   return EM_TRUE;
 }
@@ -512,10 +513,11 @@ void CWinEventsWasm::MessagePush(const XBMC_Event& newEvent)
   m_events.push_back(newEvent);
 }
 
-void CWinEventsWasm::TouchPush(const Touch& touch)
+void CWinEventsWasm::TouchPush(const std::vector<Touch>& touches)
 {
+  // Together, so Kodi's thread never takes only a part of an event.
   std::unique_lock lock(m_mutex);
-  m_touches.push_back(touch);
+  m_touches.insert(m_touches.end(), touches.begin(), touches.end());
 }
 
 double CWinEventsWasm::DevicePixelRatio()
@@ -569,8 +571,12 @@ void CWinEventsWasm::DispatchQueuedTouches()
       if (it != m_touchPointers.end())
       {
         handler.UpdateTouchPointer(it->second, touch.x, touch.y, touch.time);
-        moved = &touch;
-        movedPointer = it->second;
+        // The lowest pointer, as Android does, since the handler may ignore a later one.
+        if (!moved || it->second < movedPointer)
+        {
+          moved = &touch;
+          movedPointer = it->second;
+        }
       }
       if (touch.lastOfEvent && moved)
       {
