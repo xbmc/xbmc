@@ -22,9 +22,9 @@ class CFileItem;
 class CVariant;
 
 /*!
- * \brief Publishes the Player notifications about what plays and the Playlist notifications. The
- * playlists report what the entry claims and what changed on them, the player what it renders,
- * and the slideshow what it shows.
+ * \brief The one publisher of Player and Playlist notifications. The playlists report what the
+ * entry claims and what changed on them, the player what it renders, and the slideshow what it
+ * shows.
  */
 class CPlaybackAnnouncer : public IApplicationComponent,
                            public IMsgTargetCallback,

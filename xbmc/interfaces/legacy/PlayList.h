@@ -136,9 +136,6 @@ namespace XBMCAddon
       ///
       /// @param filename            The file to remove from list.
       ///
-      ///-----------------------------------------------------------------------
-      /// @python_v23 The entry being played, and the one queued to play after it, are not removed.
-      ///
       remove(...);
 #else
       void remove(const char* filename);
@@ -174,9 +171,6 @@ namespace XBMCAddon
       /// @brief \python_func{ shuffle() }
       /// Turn on shuffled play order. The items keep their positions.
       ///
-      ///-----------------------------------------------------------------------
-      /// @python_v23 No longer reorders the items; the play order is shuffled instead.
-      ///
       shuffle();
 #else
       void shuffle();
@@ -187,9 +181,6 @@ namespace XBMCAddon
       /// \ingroup python_PlayList
       /// @brief \python_func{ unshuffle() }
       /// Turn off shuffled play order. The items keep their positions.
-      ///
-      ///-----------------------------------------------------------------------
-      /// @python_v23 No longer reorders the items.
       ///
       unshuffle();
 #else
@@ -203,9 +194,6 @@ namespace XBMCAddon
       /// Returns the position of the current entry in this playlist.
       ///
       /// @return                    Position of the current entry
-      ///
-      ///-----------------------------------------------------------------------
-      /// @python_v23 Returns this playlist's position, not the playing playlist's.
       ///
       getposition();
 #else

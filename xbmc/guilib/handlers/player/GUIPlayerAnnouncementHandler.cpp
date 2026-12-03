@@ -64,6 +64,7 @@ void CGUIPlayerAnnouncementHandler::OnPlayerEvent(const ANNOUNCEMENT::PlayerEven
                                                  WINDOW_DIALOG_PLAYER_PROCESS_INFO, 0);
     }
   }
+  // A failure the playlists report carries a reason and is shown by whoever refused it
   else if (const auto* failed = std::get_if<PLAYER::PlaybackFailed>(&event);
            failed && !failed->reason)
   {
