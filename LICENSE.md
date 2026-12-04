@@ -1,6 +1,3 @@
-# License
-
-```
 
                     GNU GENERAL PUBLIC LICENSE
                        Version 2, June 1991
@@ -341,8 +338,11 @@ proprietary programs.  If your program is a subroutine library, you may
 consider it more useful to permit linking proprietary applications with the
 library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.
-```
 
-Kodi is licensed under the GNU General Public License v2.0 or later
-(SPDX-License-Identifier: GPL-2.0-or-later). Individual source files may be
-licensed differently; see LICENSES/README.md for details.
+Kodi is provided under the terms of the GNU General Public License v2.0 or
+later (SPDX-License-Identifier: GPL-2.0-or-later), the authoritative copy of
+which is LICENSES/GPL-2.0-or-later.
+
+In addition, other licenses may also apply. Individual source files can carry
+a different license, which must be compatible with the GPL-2.0. Please see
+LICENSES/README.md for details.
