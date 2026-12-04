@@ -3867,7 +3867,14 @@ int CVideoDatabase::SetFileForMovie(const std::string& fileAndPath,
         PrepareSQL("UPDATE streamdetails SET idFile=%i WHERE idFile=%i AND NOT EXISTS (SELECT 1 "
                    "FROM streamdetails WHERE idFile=%i)",
                    newIdFile, oldIdFile, newIdFile));
-    m_pDS->exec(PrepareSQL("UPDATE settings SET idFile=%i WHERE idFile=%i", newIdFile, oldIdFile));
+    // A disc playlist may already have settings of its own, and the unique index on settings.idFile
+    // does not allow them to be moved onto. Keep those and drop the old file's settings instead
+    if (URIUtils::IsBlurayPath(fileAndPath) &&
+        GetSingleValueInt(PrepareSQL("SELECT COUNT(1) FROM settings WHERE idFile=%i",
+                                     newIdFile)) > 0)
+      m_pDS->exec(PrepareSQL("DELETE FROM settings WHERE idFile=%i", oldIdFile));
+    else
+      m_pDS->exec(PrepareSQL("UPDATE settings SET idFile=%i WHERE idFile=%i", newIdFile, oldIdFile));
 
     return DeleteFile(oldIdFile) ? newIdFile : -1;
   }
