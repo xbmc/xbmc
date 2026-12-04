@@ -14,7 +14,6 @@
 #include "utils/log.h"
 
 #include <algorithm>
-#include <cmath>
 #include <mutex>
 
 using namespace std::chrono_literals;
@@ -193,6 +192,10 @@ bool CGenericTouchInputHandler::HandleTouchInput(TouchInput event,
       {
         setGestureState(TouchGestureMultiTouchDone);
 
+        // the pointer lifted now is reset before a tap is reported
+        m_tapX = (m_pointers[0].down.x + m_pointers[1].down.x) / 2;
+        m_tapY = (m_pointers[0].down.y + m_pointers[1].down.y) / 2;
+
         // after lifting the primary pointer, the secondary pointer will
         // become the primary pointer in the next event
         if (pointer == 0)
@@ -216,8 +219,7 @@ bool CGenericTouchInputHandler::HandleTouchInput(TouchInput event,
           // if neither of the two pointers moved we have a single tap with multiple pointers
           if (m_gestureStateOld != TouchGestureMultiTouchHold &&
               m_gestureStateOld != TouchGestureMultiTouch)
-            OnTap(std::abs((m_pointers[0].down.x + m_pointers[1].down.x) / 2),
-                  std::abs((m_pointers[0].down.y + m_pointers[1].down.y) / 2), 2);
+            OnTap(m_tapX, m_tapY, 2);
         }
 
         setGestureState(TouchGestureUnknown);
@@ -371,8 +373,8 @@ void CGenericTouchInputHandler::OnTimeout()
         setGestureState(TouchGestureMultiTouchHold);
 
         OnMultiTouchHold(m_pointers[0].down.x, m_pointers[0].down.y);
-        OnLongPress(std::abs((m_pointers[0].down.x + m_pointers[1].down.x) / 2),
-                    std::abs((m_pointers[0].down.y + m_pointers[1].down.y) / 2), 2);
+        OnLongPress((m_pointers[0].down.x + m_pointers[1].down.x) / 2,
+                    (m_pointers[0].down.y + m_pointers[1].down.y) / 2, 2);
       }
       break;
 
