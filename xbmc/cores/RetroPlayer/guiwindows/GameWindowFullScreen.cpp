@@ -211,9 +211,7 @@ void CGameWindowFullScreen::OnDeinitWindow(int nextWindowID)
 
   CServiceBroker::GetWinSystem()->SetLowLatencyPresentation(false);
 
-  CServiceBroker::GetWinSystem()->GetGfxContext().SetFullScreenVideo(
-      false, static_cast<AdjustRefreshRate>(
-                 CServiceBroker::GetGameServices().GameSettings().AdjustRefreshRate())); //! @todo
+  CServiceBroker::GetWinSystem()->GetGfxContext().SetFullScreenVideo(false); //! @todo
 }
 
 void CGameWindowFullScreen::TriggerOSD()
