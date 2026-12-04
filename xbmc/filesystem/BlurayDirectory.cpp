@@ -98,9 +98,9 @@ std::string GetCachePath(const CURL& url, const std::string& realPath)
 //! while its index or image is unchanged
 void CheckCachedDisc(const std::string& cachePath, const std::string& discFile)
 {
-  if (struct __stat64 st{}; CFile::Stat(discFile, &st) == 0)
-    CServiceBroker::GetBlurayDiscCache()->CheckDisc(cachePath,
-                                                    fmt::format("{}:{}", st.st_mtime, st.st_size));
+  const std::string fingerprint{CBlurayDiscCache::GetFingerprint(discFile)};
+  if (!fingerprint.empty())
+    CServiceBroker::GetBlurayDiscCache()->CheckDisc(cachePath, fingerprint);
 }
 
 bool GetPlaylistInfoFromCache(const CURL& url,

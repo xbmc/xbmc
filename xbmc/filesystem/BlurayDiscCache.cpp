@@ -8,6 +8,7 @@
 
 #include "BlurayDiscCache.h"
 
+#include "File.h"
 #include "URL.h"
 #include "bluray/PlaylistStructure.h"
 #include "utils/URIUtils.h"
@@ -15,6 +16,8 @@
 
 #include <algorithm>
 #include <ranges>
+
+#include <fmt/format.h>
 
 using namespace XFILE;
 
@@ -156,6 +159,18 @@ bool CBlurayDiscCache::GetMaps(const std::string& path,
   return false;
 }
 
+bool CBlurayDiscCache::HasMaps(const std::string& path, std::string& fingerprint) const
+{
+  std::unique_lock lock(m_cs);
+
+  const Disc* disc{Find(path)};
+  if (!disc || !disc->mapsSet)
+    return false;
+
+  fingerprint = disc->fingerprint;
+  return true;
+}
+
 bool CBlurayDiscCache::GetClipStreamInfo(const std::string& path,
                                          const std::string& clipFiles,
                                          StreamMap& streams) const
@@ -273,7 +288,25 @@ void CBlurayDiscCache::CheckDisc(const std::string& path, const std::string& fin
     m_cache.erase(GetDiscKey(path));
   }
 
-  FindOrCreate(path).fingerprint = fingerprint;
+  Disc& disc{FindOrCreate(path)};
+  // The playlists and their streams read before the disc could be told apart, as when it couldn't
+  // be stat-ed then, may be another disc's, so they are read again. Its name and the like are kept.
+  if (disc.fingerprint != fingerprint)
+  {
+    disc.mapsSet = false;
+    disc.playlists.clear();
+    disc.streamMap.clear();
+  }
+  disc.fingerprint = fingerprint;
+}
+
+std::string CBlurayDiscCache::GetFingerprint(const std::string& discFile)
+{
+  struct __stat64 st = {};
+  if (CFile::Stat(discFile, &st) != 0)
+    return {};
+
+  return fmt::format("{}:{}", st.st_mtime, st.st_size);
 }
 
 void CBlurayDiscCache::Clear()
