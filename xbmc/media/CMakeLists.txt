@@ -1,4 +1,5 @@
-set(SOURCES LibraryQuery.cpp
+set(SOURCES ItemCapabilities.cpp
+            LibraryQuery.cpp
             LibraryQueryDatabase.cpp
             LibraryQueryFileItemListModifier.cpp
             LibraryQueryReferences.cpp
@@ -7,7 +8,8 @@ set(SOURCES LibraryQuery.cpp
             MediaSection.cpp
             MediaType.cpp)
 
-set(HEADERS LibraryQuery.h
+set(HEADERS ItemCapabilities.h
+            LibraryQuery.h
             LibraryQueryDatabase.h
             LibraryQueryFileItemListModifier.h
             LibraryQueryReferences.h
