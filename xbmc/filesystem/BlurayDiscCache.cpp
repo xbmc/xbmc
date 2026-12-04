@@ -34,6 +34,14 @@ namespace
 constexpr size_t MAX_CACHED_DISCS{10};
 static_assert(MAX_CACHED_DISCS >= 1);
 
+//! The keep the discs this thread uses are kept by, while it collects for one
+thread_local const CBlurayDiscKeep* t_collecting{nullptr};
+
+bool IsKept(const Disc& disc)
+{
+  return std::ranges::any_of(disc.keptBy, [](const auto& keep) { return !keep.expired(); });
+}
+
 //! Discs are keyed on their path without URL options or a trailing slash, else the compare may be
 //! wrong
 std::string GetDiscKey(const std::string& path)
@@ -44,6 +52,16 @@ std::string GetDiscKey(const std::string& path)
 }
 } // namespace
 
+CBlurayDiscKeep::CCollect::CCollect(const CBlurayDiscKeep& keep) : m_previous(t_collecting)
+{
+  t_collecting = &keep;
+}
+
+CBlurayDiscKeep::CCollect::~CCollect()
+{
+  t_collecting = m_previous;
+}
+
 const Disc* CBlurayDiscCache::Find(const std::string& path) const
 {
   const auto it{m_cache.find(GetDiscKey(path))};
@@ -51,6 +69,7 @@ const Disc* CBlurayDiscCache::Find(const std::string& path) const
     return nullptr;
 
   it->second.lastUsed = ++m_useCounter;
+  Collect(it->second);
 
   return &it->second;
 }
@@ -59,20 +78,42 @@ Disc& CBlurayDiscCache::FindOrCreate(const std::string& path)
 {
   const auto [it, inserted]{m_cache.try_emplace(GetDiscKey(path))};
   it->second.lastUsed = ++m_useCounter;
+  Collect(it->second);
 
-  // The disc just used is the most recent, so is never the one dropped
+  // The disc just added is never the one dropped, even where every other disc is kept
   if (inserted)
-    Evict();
+    Evict(it->first);
 
   return it->second;
 }
 
-void CBlurayDiscCache::Evict()
+void CBlurayDiscCache::Collect(const Disc& disc)
+{
+  if (!t_collecting)
+    return;
+
+  // Keeps that have gone are forgotten
+  std::erase_if(disc.keptBy, [](const auto& keep) { return keep.expired(); });
+  const std::shared_ptr<const int>& token{t_collecting->m_token};
+  if (std::ranges::none_of(disc.keptBy,
+                           [&token](const auto& keep) { return keep.lock() == token; }))
+    disc.keptBy.emplace_back(token);
+}
+
+void CBlurayDiscCache::Evict(const std::string& spare)
 {
   while (m_cache.size() > MAX_CACHED_DISCS)
   {
-    const auto oldest{std::ranges::min_element(m_cache, {}, [](const CacheMap::value_type& entry)
-                                               { return entry.second.lastUsed; })};
+    auto oldest{m_cache.end()};
+    for (auto it{m_cache.begin()}; it != m_cache.end(); ++it)
+    {
+      if (it->first != spare && !IsKept(it->second) &&
+          (oldest == m_cache.end() || it->second.lastUsed < oldest->second.lastUsed))
+        oldest = it;
+    }
+    // The cache holds more than its limit for as long as the discs past it are kept
+    if (oldest == m_cache.end())
+      return;
 
     CLog::LogF(LOGDEBUG, "Dropping cached information for {}", CURL::GetRedacted(oldest->first));
     m_cache.erase(oldest);
