@@ -195,3 +195,42 @@ TEST_F(TestGenericTouchInputHandler, NewGestureKeepsAHeldPointerPastTheEdge)
   EXPECT_EQ(m_recorder.taps, 1);
   EXPECT_EQ(m_recorder.tapPointers, 2);
 }
+
+// Android resamples touch positions, so the last move of a fast swipe can overshoot where the
+// finger stops, and the update before the lift then steps back a little.
+TEST_F(TestGenericTouchInputHandler, SwipeSurvivesASmallStepBackAtTheEnd)
+{
+  constexpr int64_t frame = 16'000'000; // nanoseconds
+  m_handler.UpdateTouchPointer(0, 1000, 500, 0);
+  m_handler.HandleTouchInput(TouchInputDown, 1000, 500, 0, 0);
+
+  for (int step = 1; step <= 6; ++step)
+  {
+    // the last move overshoots the end at x = 400 by 30 pixels
+    const float x = step < 6 ? 1000.0f - 120.0f * static_cast<float>(step) : 370.0f;
+    m_handler.UpdateTouchPointer(0, x, 500, step * frame);
+    m_handler.HandleTouchInput(TouchInputMove, x, 500, step * frame, 0);
+  }
+  m_handler.UpdateTouchPointer(0, 400, 500, 7 * frame);
+  m_handler.HandleTouchInput(TouchInputUp, 400, 500, 7 * frame, 0);
+
+  EXPECT_EQ(m_recorder.swipes, 1);
+  EXPECT_EQ(m_recorder.swipeDirection, TouchMoveDirectionLeft);
+}
+
+TEST_F(TestGenericTouchInputHandler, SwipeThatTurnsBackIsNoSwipe)
+{
+  constexpr int64_t frame = 16'000'000; // nanoseconds
+  m_handler.HandleTouchInput(TouchInputDown, 1000, 500, 0, 0);
+
+  // left by 600 pixels, then back right by 200
+  const float xs[] = {880, 760, 640, 520, 400, 500, 600};
+  for (int step = 1; step <= 7; ++step)
+  {
+    m_handler.UpdateTouchPointer(0, xs[step - 1], 500, step * frame);
+    m_handler.HandleTouchInput(TouchInputMove, xs[step - 1], 500, step * frame, 0);
+  }
+  m_handler.HandleTouchInput(TouchInputUp, 600, 500, 8 * frame, 0);
+
+  EXPECT_EQ(m_recorder.swipes, 0);
+}
