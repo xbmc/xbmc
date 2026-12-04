@@ -26,6 +26,7 @@
 #include "guilib/GUIWindowManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "media/ItemCapabilities.h"
 #include "messaging/ApplicationMessenger.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "music/MusicDatabase.h"
@@ -792,9 +793,6 @@ void CGUIWindowVideoNav::GetContextButtons(int itemNumber, CContextButtons &butt
 
   CGUIWindowVideoBase::GetContextButtons(itemNumber, buttons);
 
-  CVideoDatabaseDirectory dir;
-  const auto node = dir.GetDirectoryChildType(m_vecItems->GetPath());
-
   const std::shared_ptr<CProfileManager> profileManager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
 
   if (!item)
@@ -856,25 +854,24 @@ void CGUIWindowVideoNav::GetContextButtons(int itemNumber, CContextButtons &butt
       VIDEO::SScanSettings settings;
       GetScraperForItem(item.get(), info, settings);
 
-      // can we update the database?
-      if (profileManager->CanWriteDatabases())
+      if (VIDEO::IsVideoDb(*item) && item->HasVideoInfoTag())
       {
-        if (!CVideoLibraryQueue::GetInstance().IsScanningLibrary() && VIDEO::IsVideoDb(*item) &&
-            item->HasVideoInfoTag())
+        const auto can{[&item](MEDIA::Capability capability)
+                       { return MEDIA::Can(*item, capability); }};
+        // Actors have no "Manage" menu, only "Choose art"
+        if (item->GetVideoInfoTag()->GetMediaType() == MEDIA::TYPE::ACTOR)
         {
-          const MEDIA::TYPE type = item->GetVideoInfoTag()->GetMediaType();
-          if (type == MEDIA::TYPE::MOVIE || type == MEDIA::TYPE::TV_SHOW ||
-              type == MEDIA::TYPE::SEASON || type == MEDIA::TYPE::EPISODE ||
-              type == MEDIA::TYPE::MUSIC_VIDEO || type == MEDIA::TYPE::VIDEO_COLLECTION ||
-              type == MEDIA::TYPE::TAG)
-            buttons.Add(CONTEXT_BUTTON_EDIT, 16106);
-        }
-        if (node == NodeType::ACTOR)
-        {
-          // Add 'Choose art' for all not 'all items' folders
-          if (item->IsFolder() && !CVideoDatabaseDirectory::IsAllItem(item->GetPath()))
+          if (can(MEDIA::Capability::CHOOSE_ART))
             buttons.Add(CONTEXT_BUTTON_SET_ART, 13511); // Choose art
         }
+        else if (!CVideoLibraryQueue::GetInstance().IsScanningLibrary() &&
+                 (can(MEDIA::Capability::EDIT_DETAILS) || can(MEDIA::Capability::CHOOSE_ART) ||
+                  can(MEDIA::Capability::REMOVE) || can(MEDIA::Capability::MANAGE_SETS) ||
+                  can(MEDIA::Capability::MANAGE_TAGS) || can(MEDIA::Capability::MANAGE_VARIANTS) ||
+                  can(MEDIA::Capability::MANAGE_EXTRAS) ||
+                  (can(MEDIA::Capability::LINK_TVSHOW) &&
+                   VIDEO::LIBRARY::HasContent(VideoDbContentType::TVSHOWS))))
+          buttons.Add(CONTEXT_BUTTON_EDIT, 16106);
       }
 
       if (!VIDEO::IsVideoDb(*m_vecItems) && !m_vecItems->IsVirtualDirectoryRoot())
