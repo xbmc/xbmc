@@ -1002,6 +1002,21 @@ void CXBMCApp::ProcessSlow()
   if ((m_playback_state & PLAYBACK_STATE_PLAYING) && !m_mediaSessionUpdated &&
       m_mediaSession->isActive())
     UpdateSessionState();
+
+  // The audio engine ignores a device change during startup or while the
+  // display is lost, so wait for both to be over.
+  if (m_hdmiRescanPending && g_application.IsInitialized())
+  {
+    const auto* winSystem = dynamic_cast<CWinSystemAndroid*>(CServiceBroker::GetWinSystem());
+    if (!winSystem || !winSystem->IsDisplayLost())
+    {
+      m_hdmiRescanPending = false;
+      android_printf("CXBMCApp::ProcessSlow: HDMI encodings changed, rescan audio devices");
+      IAE* iae = CServiceBroker::GetActiveAE();
+      if (iae)
+        iae->DeviceChange();
+    }
+  }
 }
 
 std::vector<androidPackage> CXBMCApp::GetApplications() const
@@ -1297,28 +1312,21 @@ void CXBMCApp::onReceive(CJNIIntent intent)
       if (winSystem && dynamic_cast<CWinSystemAndroid*>(winSystem))
         dynamic_cast<CWinSystemAndroid*>(winSystem)->SetHdmiState(m_hdmiPlugged);
     }
+    if (m_hdmiPlugged && m_aeReset)
+    {
+      android_printf("CXBMCApp::onReceive: Reset audio engine");
+      CServiceBroker::GetActiveAE()->DeviceChange();
+      m_aeReset = false;
+    }
     if (m_hdmiPlugged)
     {
       // A sink such as an AVR powering on changes the HDMI encodings, while a
       // refresh rate switch keeps them, so only the former needs a rescan.
       // The first event only tells what the sink supported at startup.
       std::vector<int> encodings = getHdmiEncodings(intent);
-      const bool encodingsChanged = m_hdmiEncodings && encodings != *m_hdmiEncodings;
+      if (m_hdmiEncodings && encodings != *m_hdmiEncodings)
+        m_hdmiRescanPending = true;
       m_hdmiEncodings = std::move(encodings);
-
-      if (m_aeReset || (encodingsChanged && g_application.IsInitialized()))
-      {
-        android_printf("CXBMCApp::onReceive: Reset audio engine");
-        IAE* iae = CServiceBroker::GetActiveAE();
-        if (iae)
-          iae->DeviceChange();
-        m_aeReset = false;
-      }
-      else if (encodingsChanged)
-      {
-        // Changed during startup; the next plug event will see them unchanged.
-        m_aeReset = true;
-      }
     }
     else if (!m_hdmiEncodings)
     {

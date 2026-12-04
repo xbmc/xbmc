@@ -256,9 +256,11 @@ void CWinSystemAndroid::SetHdmiState(bool connected)
       resource->OnResetDisplay();
     m_dispResetTimer->Stop();
     m_HdmiModeTriggered = false;
+    m_displayLost = false;
   }
   else
   {
+    m_displayLost = true;
     for (auto resource : m_resources)
       resource->OnLostDisplay();
   }
