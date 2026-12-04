@@ -8,6 +8,8 @@
 
 #include "ScraperCalls.h"
 
+#include <algorithm>
+#include <chrono>
 #include <utility>
 
 namespace ADDON
@@ -82,5 +84,36 @@ CScraperCalls::CTurn::~CTurn()
   }
   // All, as only the call next in line may go
   m_calls->m_freed.notify_all();
+}
+
+bool CShowOrder::WaitFor(size_t show, const std::atomic<bool>& stop)
+{
+  std::unique_lock lock(m_lock);
+  while (m_done < show)
+  {
+    // The stop flag is set without waking anyone
+    if (stop || m_ended)
+      return false;
+    m_changed.wait_for(lock, std::chrono::milliseconds(100));
+  }
+  return !stop && !m_ended;
+}
+
+void CShowOrder::Done(size_t show)
+{
+  {
+    std::unique_lock lock(m_lock);
+    m_done = std::max(m_done, show + 1);
+  }
+  m_changed.notify_all();
+}
+
+void CShowOrder::End()
+{
+  {
+    std::unique_lock lock(m_lock);
+    m_ended = true;
+  }
+  m_changed.notify_all();
 }
 } // namespace ADDON

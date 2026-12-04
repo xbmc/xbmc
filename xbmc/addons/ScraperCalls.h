@@ -10,6 +10,7 @@
 
 #include "interfaces/generic/ScriptInvocationManager.h"
 
+#include <atomic>
 #include <condition_variable>
 #include <cstddef>
 #include <functional>
@@ -84,5 +85,69 @@ private:
   bool m_calling{false};
   bool m_cancelled{false};
   CScriptInvocationManager::CAffinity m_affinity;
+};
+
+/*!
+ \brief The order in which a scan reads the details of a source's shows from their scraper. A scraper
+ may keep the episodes it fetched with a show's guide only until it is asked for the details of another
+ show, as the TMDb TV scraper does, and would then fetch each again. So a show looked up ahead is
+ searched for, but its details are read only once the scraper has been asked for the last episode of
+ the shows before it.
+ */
+class CShowOrder
+{
+public:
+  /*!
+   \brief Wait until the scraper is done with the shows before one
+   \param show the show's place among those looked up
+   \param stop whether to wait no more, as the scan has stopped, which is looked at now and then
+   \return false where it stopped, or ended, first
+   */
+  bool WaitFor(size_t show, const std::atomic<bool>& stop);
+  //! \brief The scraper is done with a show, as it is with those before it
+  void Done(size_t show);
+  //! \brief No more shows are added, so none is waited for
+  void End();
+
+  /*!
+   \brief A show being added, for as long as it lives. The scraper is then done with it. Where no show is
+   added after it, as Added() wasn't told otherwise, which it isn't where an exception ends it, those
+   waiting are let go.
+   */
+  class CAdding
+  {
+  public:
+    CAdding(CShowOrder& order, size_t show) : m_order(order), m_show(show) {}
+    ~CAdding()
+    {
+      if (m_next)
+        Done();
+      else
+        m_order.End();
+    }
+    CAdding(const CAdding&) = delete;
+    CAdding& operator=(const CAdding&) = delete;
+
+    //! \brief The scraper has been asked for all of it, though not all is added
+    void Done() { m_order.Done(m_show); }
+    //! \param next whether the next show is added \return the same
+    bool Added(bool next)
+    {
+      m_next = next;
+      return next;
+    }
+
+  private:
+    CShowOrder& m_order;
+    const size_t m_show;
+    bool m_next{false};
+  };
+
+private:
+  std::mutex m_lock;
+  std::condition_variable m_changed;
+  //! How many of the shows, from the first, the scraper is done with
+  size_t m_done{0};
+  bool m_ended{false};
 };
 } // namespace ADDON

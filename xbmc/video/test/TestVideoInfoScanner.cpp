@@ -76,6 +76,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -340,6 +341,7 @@ public:
   }
 
   using CVideoInfoScanner::CanLookUpMovieAlongside;
+  using CVideoInfoScanner::ReadEpisodeDisc;
   using CVideoInfoScanner::ReadExtrasDiscs;
   using CVideoInfoScanner::ReadMovieDisc;
 
@@ -425,6 +427,7 @@ public:
   using CVideoInfoScanner::FolderSettings;
   using CVideoInfoScanner::FolderUnchanged;
   using CVideoInfoScanner::GetMovieIdentifier;
+  using CVideoInfoScanner::ShowDiscs;
   using CVideoInfoScanner::SourceName;
   using CVideoInfoScanner::StoreShowRecords;
   using EpisodeResult = CVideoInfoScanner::EpisodeResult;
@@ -4253,7 +4256,7 @@ TEST_F(TestVideoInfoScanner, AFolderScannedOnItsOwnWaitsForEveryBatchBeforeIt)
 
 #if defined(HAS_UDFREAD) && defined(HAVE_LIBBLURAY)
 // A disc reader mounts a disc image's volume once, to find the disc's index and to list and read
-// its playlists alike, whether the disc is a movie's or among extras
+// its playlists alike, whether the disc is a movie's, an episode's or among extras
 TEST_F(TestVideoInfoScanner, ADiscImageIsMountedOnceToBeReadAhead)
 {
   const std::string image{XBMC_REF_FILE_PATH(
@@ -4261,6 +4264,12 @@ TEST_F(TestVideoInfoScanner, ADiscImageIsMountedOnceToBeReadAhead)
   const TestScanner scanner{m_settings};
   size_t before{XFILE::CUDFContext::Mounts()};
   scanner.ReadMovieDisc(CFileItem{image, false});
+  EXPECT_EQ(before + 1, XFILE::CUDFContext::Mounts());
+
+  // Not answered from what the movie's read left in the disc cache
+  CServiceBroker::GetBlurayDiscCache()->Clear();
+  before = XFILE::CUDFContext::Mounts();
+  scanner.ReadEpisodeDisc(image);
   EXPECT_EQ(before + 1, XFILE::CUDFContext::Mounts());
 
   // The image's folder holds the movie's two discs
@@ -4736,6 +4745,33 @@ TEST_F(TestVideoInfoScannerTvShows, AShowRemovedBeforeItIsRecordedIsNotRecorded)
   scanner.StoreShowRecords(show);
 
   EXPECT_FALSE(Record(show));
+}
+
+// Neither the rest of the show being listed as the scan is stopped, nor the show after it
+TEST_F(TestVideoInfoScannerTvShows, AStoppedScanListsNoMoreFoldersOfItsShows)
+{
+  for (const std::string name : {"A Show", "B Show"})
+    Episode(Folder(Show(name), "Season 1"), name + " S01E01.mkv");
+
+  HookedScanner scanner{m_settings};
+  std::vector<std::string> listed;
+  bool stopped{false};
+  scanner.beforeListing = [this, &scanner, &listed, &stopped](const std::string& path)
+  {
+    if (stopped)
+      listed.push_back(path);
+    else if (path != m_root)
+    {
+      scanner.Stop();
+      stopped = true;
+    }
+    return true;
+  };
+  scanner.Scan(m_root);
+
+  EXPECT_TRUE(stopped);
+  EXPECT_TRUE(listed.empty()) << StringUtils::Join(listed, ", ");
+  EXPECT_EQ(0, CountEpisodes());
 }
 
 TEST_F(TestVideoInfoScannerTvShows, AnEpisodeAddedToAScannedSeasonIsFound)
@@ -5251,6 +5287,112 @@ TEST_F(TestVideoInfoScannerTvShows, AShowWhoseDetailsFailedIsLookedUpAgain)
   EXPECT_GT(m_db.GetEpisodeId(episode, 1, 1), 0);
 }
 
+// A show is looked up ahead of its turn, so a search that failed is reported as it is added
+TEST_F(TestVideoInfoScannerTvShows, AShowWhoseSearchFailedIsLookedUpAgain)
+{
+  UseTestScraper();
+  SearchFails("Show");
+  const std::string episode{Episode(Folder(Folder(m_root, "Show"), "Season 1"), "Show S01E01.mkv")};
+  const auto summary{Scan()};
+  ASSERT_EQ(0, CountShows());
+  ASSERT_EQ(1u, summary.failed.size());
+  EXPECT_EQ(TestScanner::ScanSummary::Type::TV_SHOW, summary.failed[0].type);
+  EXPECT_TRUE(summary.notFound.empty());
+
+  Found("Show");
+  Details("Show", "<details><title>Show</title></details>");
+  Scan();
+
+  EXPECT_EQ(1, CountShows());
+  EXPECT_GT(m_db.GetEpisodeId(episode, 1, 1), 0);
+}
+
+TEST_F(TestVideoInfoScannerTvShows, TheShowsOfASourceAreEachAddedWithTheirDetails)
+{
+  UseTestScraper();
+  const std::vector<std::string> names{"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"};
+  std::vector<std::string> episodes;
+  for (const std::string& name : names)
+  {
+    Found(name);
+    Details(name, "<details><title>Title of " + name + "</title></details>");
+    episodes.push_back(Episode(Folder(Folder(m_root, name), "Season 1"), name + " S01E01.mkv"));
+  }
+
+  Scan();
+
+  ASSERT_EQ(6, CountShows());
+  int previous{0};
+  for (const std::string& name : names)
+  {
+    const int idShow{m_db.GetTvShowId(URIUtils::AddFileToFolder(m_root, name + "/"))};
+    EXPECT_GT(idShow, previous) << name;
+    previous = idShow;
+    CVideoInfoTag show;
+    ASSERT_TRUE(m_db.GetTvShowInfo("", show, idShow)) << name;
+    EXPECT_EQ("Title of " + name, show.m_strTitle);
+  }
+  for (const std::string& episode : episodes)
+    EXPECT_GT(m_db.GetEpisodeId(episode, 1, 1), 0) << episode;
+}
+
+#ifdef HAVE_LIBBLURAY
+// The discs of a show new to the scan are read ahead of its turn, in the order its episodes are
+// found when it comes
+TEST_F(TestVideoInfoScannerTvShows, TheDiscsOfAShowAreReadAheadInTheOrderItsEpisodesAreFound)
+{
+  const std::string show{Folder(m_root, "Show")};
+  const std::string second{File(Folder(show, "Season 2"), "B S02E01.iso")};
+  const std::string first{File(Folder(show, "Season 1"), "A S01E01E02.iso")};
+  File(Folder(show, "Season 1"), "Show S01E03.mkv");
+  const std::string third{BlurayRip(Folder(show, "Show.S02E02"))};
+
+  TestScanner scanner{m_settings};
+  const std::vector<std::string> discs{scanner.ShowDiscs(show)};
+  CFileItem item{show, true};
+  EPISODELIST episodes;
+  ASSERT_EQ(TestScanner::EpisodeResult::FOUND_EPISODES,
+            scanner.EnumerateSeriesFolder(&item, episodes));
+
+  // The discs among the files the episodes are found on
+  std::vector<std::string> found;
+  for (const EPISODE& episode : episodes)
+  {
+    if (!episode.strPath.ends_with(".mkv") && (found.empty() || found.back() != episode.strPath))
+      found.push_back(episode.strPath);
+  }
+  ASSERT_EQ((std::vector<std::string>{first, second, third}), found);
+  EXPECT_EQ(found, discs);
+}
+#endif
+
+// A show looked up ahead has its discs read while it is added, and the next show's while its
+// episodes are. Each disc's episodes are still added, whether or not it could be read.
+TEST_F(TestVideoInfoScannerTvShows, TheEpisodesOnTheDiscsOfShowsLookedUpAheadAreEachAdded)
+{
+  UseTestScraper();
+  const std::vector<std::string> names{"Alpha", "Bravo", "Charlie"};
+  std::vector<std::string> discs;
+  for (const std::string& name : names)
+  {
+    Found(name);
+    Details(name, "<details><title>" + name + "</title></details>");
+    const std::string season{Folder(Folder(m_root, name), "Season 1")};
+    discs.push_back(Episode(season, name + " S01E01E02.iso"));
+    discs.push_back(Episode(season, name + " S01E03.iso"));
+  }
+
+  Scan();
+
+  ASSERT_EQ(3, CountShows());
+  for (size_t i = 0; i < discs.size(); i += 2)
+  {
+    EXPECT_GT(m_db.GetEpisodeId(discs[i], 1, 1), 0) << discs[i];
+    EXPECT_GT(m_db.GetEpisodeId(discs[i], 2, 1), 0) << discs[i];
+    EXPECT_GT(m_db.GetEpisodeId(discs[i + 1], 3, 1), 0) << discs[i + 1];
+  }
+}
+
 // A refresh of a show with all its episodes removes it before adding it again, so one whose
 // details can't be read is kept
 TEST_F(TestVideoInfoScannerTvShows, ARefreshThatCantReadTheDetailsKeepsTheShow)
@@ -5673,6 +5815,51 @@ protected:
     return CServiceBroker::GetSettingsComponent()->GetSettings();
   }
 
+  //! Waits, for a while, for a call of the scraper's that holds each of \p parts
+  bool WaitForCall(const std::vector<std::string>& parts)
+  {
+    const auto end{std::chrono::steady_clock::now() + std::chrono::seconds{5}};
+    while (Calls(parts) == 0)
+    {
+      if (std::chrono::steady_clock::now() >= end)
+        return false;
+      std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    return true;
+  }
+
+  //! Three shows of an episode each, looked up with \p scraper
+  template<typename Scraper>
+  void AddThreeShows(Scraper& scraper)
+  {
+    for (const std::string name : {"Alpha", "Bravo", "Charlie"})
+      File(Folder(Folder(m_root, name), "Season 1"), "Episode S01E01.mkv");
+    {
+      std::unique_lock lock(m_handler.m_runs.lock);
+      m_handler.m_runs.answer = std::ref(scraper);
+    }
+    LetRunsEnd();
+  }
+
+  //! Has a scan of those shows call \p then as the first is listed to be added, once the two after it
+  //! have been searched for and wait for it
+  void OnceTwoShowsWait(HookedScanner& scanner, std::function<void()> then)
+  {
+    scanner.beforeListing = [this, scan = std::this_thread::get_id(), then = std::move(then),
+                             done = false](const std::string& path) mutable
+    {
+      if (done || std::this_thread::get_id() != scan || path.find("Alpha") == std::string::npos ||
+          Calls({"action=getdetails"}) == 0)
+        return true;
+      done = true;
+      EXPECT_TRUE(WaitForCall({"action=find", "Charlie"}));
+      // From its answer on to where it waits
+      std::this_thread::sleep_for(std::chrono::milliseconds{100});
+      then();
+      return true;
+    };
+  }
+
   //! How many of the scraper's calls hold each of \p parts
   size_t Calls(const std::vector<std::string>& parts)
   {
@@ -6085,6 +6272,171 @@ TEST_F(TestVideoInfoScannerPython, AScanStoppedBetweenBatchesKeepsTheFoldersAdde
   EXPECT_FALSE(Record(folders[2]));
   EXPECT_FALSE(Record(folders[3]));
   EXPECT_FALSE(Record(m_root));
+}
+
+// A show's folder holding no episode is recorded, and a later scan doesn't look the show up again
+TEST_F(TestVideoInfoScannerPythonShows, AShowWithoutEpisodesIsNotLookedUpAgain)
+{
+  File(Folder(Folder(m_root, "Show"), "Season 1"), "Behind the scenes.mkv");
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    m_handler.m_runs.answer = AnswerAsAShowScraper;
+  }
+  LetRunsEnd();
+  TestScanner first{m_settings};
+  first.Scan(m_root);
+  const size_t calls{Calls({"action="})};
+
+  TestScanner again{m_settings};
+  again.Scan(m_root);
+
+  EXPECT_EQ(calls, Calls({"action="}));
+}
+
+// A guide that couldn't be fetched as its show was looked up ahead is fetched by its episodes
+TEST_F(TestVideoInfoScannerPythonShows, AGuideThatFailedAheadIsFetchedByTheEpisodes)
+{
+  const std::string episode{File(Folder(Folder(m_root, "Show"), "Season 1"), "Show S01E01.mkv")};
+  int lists{0};
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    m_handler.m_runs.answer = [&lists](int handle, const CURL& call)
+    {
+      if (call.GetOption("action") == "getepisodelist" && lists++ == 0)
+        XFILE::CPluginDirectory::EndOfDirectory(handle, false, false, false);
+      else
+        AnswerAsAShowScraper(handle, call);
+    };
+  }
+  LetRunsEnd();
+
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+
+  EXPECT_EQ(2, lists);
+  EXPECT_GT(m_db.GetEpisodeId(episode, 1, 1), 0);
+}
+
+/*!
+ \brief Answers as the TMDb TV scraper: the episodes fetched with a show's guide are kept only until it
+ is asked for the details of another show, after which each is fetched again. It finds no show called
+ Delta.
+ */
+class CShowsKeptOneAtATime
+{
+public:
+  void operator()(int handle, const CURL& call)
+  {
+    const std::string action{call.GetOption("action")};
+    const std::string url{call.GetOption("url")};
+    if (action == "find")
+    {
+      const std::string title{call.GetOption("title")};
+      CFileItem show{title, false};
+      show.SetLabel(title);
+      if (!StringUtils::EqualsNoCase(title, "Delta"))
+        XFILE::CPluginDirectory::AddItem(handle, &show, 1);
+      XFILE::CPluginDirectory::EndOfDirectory(handle, true, false, false);
+    }
+    else if (action == "getdetails")
+    {
+      m_kept.clear();
+      // The one its folder's name gives an id of isn't searched for
+      const std::string title{url.empty() ? "Charlie" : url};
+      CFileItem show{title, false};
+      show.GetVideoInfoTag()->SetTitle(title);
+      show.GetVideoInfoTag()->SetUniqueID(title, "tmdb", true);
+      show.GetVideoInfoTag()->SetEpisodeGuide(title);
+      XFILE::CPluginDirectory::SetResolvedUrl(handle, true, &show);
+    }
+    else if (action == "getepisodelist")
+    {
+      m_kept = url;
+      for (int number = 1; number <= 3; ++number)
+      {
+        CFileItem episode{url + "-" + std::to_string(number), false};
+        episode.GetVideoInfoTag()->m_iSeason = 1;
+        episode.GetVideoInfoTag()->m_iEpisode = number;
+        XFILE::CPluginDirectory::AddItem(handle, &episode, 3);
+      }
+      XFILE::CPluginDirectory::EndOfDirectory(handle, true, false, false);
+    }
+    else if (action == "getepisodedetails")
+    {
+      if (m_kept.empty() || !url.starts_with(m_kept))
+        m_fetchedAgain.push_back(url);
+      CFileItem episode{url, false};
+      episode.GetVideoInfoTag()->SetTitle(url);
+      XFILE::CPluginDirectory::SetResolvedUrl(handle, true, &episode);
+    }
+    else
+      XFILE::CPluginDirectory::EndOfDirectory(handle, false, false, false);
+  }
+
+  std::vector<std::string> m_fetchedAgain;
+
+private:
+  std::string m_kept;
+};
+
+// A show looked up ahead is searched for, but its details are read only once the scraper has been
+// asked for the last episode of the show before it, whether it is searched for or its folder gives its
+// id. One that isn't found keeps none waiting.
+TEST_F(TestVideoInfoScannerPythonShows, AShowsDetailsAreReadAfterTheEpisodesOfTheShowBefore)
+{
+  for (const std::string name : {"Alpha", "Bravo", "Charlie {tmdb-3}", "Delta", "Echo"})
+  {
+    const std::string season{Folder(Folder(m_root, name), "Season 1")};
+    for (const std::string number : {"1", "2", "3"})
+      File(season, "Episode S01E0" + number + ".mkv");
+  }
+  CShowsKeptOneAtATime scraper;
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    m_handler.m_runs.answer = std::ref(scraper);
+  }
+  LetRunsEnd();
+
+  TestScanner scanner{m_settings};
+  scanner.Scan(m_root);
+
+  EXPECT_EQ(4, m_db.GetSingleValueInt("SELECT COUNT(*) FROM tvshow"));
+  EXPECT_EQ(12, m_db.GetSingleValueInt("SELECT COUNT(*) FROM episode"));
+  EXPECT_TRUE(scraper.m_fetchedAgain.empty())
+      << StringUtils::Join(scraper.m_fetchedAgain, ", ") << " fetched again";
+}
+
+// Two shows wait for the one being added. Neither is asked for once the scan has stopped, nor holds it up.
+TEST_F(TestVideoInfoScannerPythonShows, AShowWaitingForTheOneBeforeItIsLeftAsTheScanStops)
+{
+  CShowsKeptOneAtATime scraper;
+  AddThreeShows(scraper);
+  HookedScanner scanner{m_settings};
+  bool stopped{false};
+  OnceTwoShowsWait(scanner,
+                   [&scanner, &stopped]
+                   {
+                     stopped = true;
+                     scanner.Stop();
+                   });
+
+  scanner.Scan(m_root);
+
+  EXPECT_TRUE(stopped);
+  EXPECT_EQ(1u, Calls({"action=getdetails"}));
+}
+
+// As above where the show can't be added, as an exception ends the scan
+TEST_F(TestVideoInfoScannerPythonShows, AShowWaitingForOneThatThrowsAsItIsAddedIsLeft)
+{
+  CShowsKeptOneAtATime scraper;
+  AddThreeShows(scraper);
+  HookedScanner scanner{m_settings};
+  OnceTwoShowsWait(scanner, [] { throw std::runtime_error("can't be listed"); });
+
+  EXPECT_THROW(scanner.Scan(m_root), std::runtime_error);
+
+  EXPECT_EQ(1u, Calls({"action=getdetails"}));
 }
 
 // A scan's scraper calls keep to one interpreter, those that wait for no turn too: an episode's nfo,

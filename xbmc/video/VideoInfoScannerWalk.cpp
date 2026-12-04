@@ -211,7 +211,8 @@ bool IsLaterRarVolume(const std::string& path)
 
 bool CDirectorySnapshot::GetItems(CFileItemList& items,
                                   const std::string& mask,
-                                  bool expandArchives) const
+                                  bool expandArchives,
+                                  const std::atomic<bool>* stop /* = nullptr */) const
 {
   items.SetPath(m_path);
 
@@ -239,6 +240,8 @@ bool CDirectorySnapshot::GetItems(CFileItemList& items,
   bool listedAll{true};
   for (const auto& item : listed)
   {
+    if (stop && *stop)
+      return false;
     // Each on its own, as FilterFileDirectories() puts a new item in the place of an archive it
     // opens, which in a list of several can't be told from an archive it left out
     CFileItemList one;

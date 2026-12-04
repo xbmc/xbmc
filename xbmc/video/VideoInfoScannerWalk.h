@@ -11,6 +11,7 @@
 #include "video/VideoDatabase.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -150,9 +151,13 @@ public:
    \brief The listing as CDirectory::GetDirectory() gives it for a mask: files of other types and
    hidden entries left out, and archives made folders where expandArchives.
    \param items [out] copies of the listed items, which the caller may change
+   \param stop whether to look inside no more archives, as the scan has stopped
    \return false where an archive was left out as it couldn't be listed
    */
-  bool GetItems(CFileItemList& items, const std::string& mask, bool expandArchives) const;
+  bool GetItems(CFileItemList& items,
+                const std::string& mask,
+                bool expandArchives,
+                const std::atomic<bool>* stop = nullptr) const;
 
 private:
   //! \brief Whether it holds a file, not a folder, of the name as the file system matches names
