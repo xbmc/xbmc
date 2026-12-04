@@ -10,6 +10,9 @@
 
 #include "input/touch/generic/IGenericTouchGestureDetector.h"
 
+#include <array>
+#include <cstdint>
+
 /*!
  * \ingroup touch_generic
  * \brief Implementation of IGenericTouchGestureDetector to detect swipe
@@ -47,4 +50,17 @@ private:
    * \brief Number of active pointers
    */
   unsigned int m_size = 0;
+
+  /*!
+   * \brief The furthest each pointer has moved in each direction since it went down
+   */
+  struct Reach
+  {
+    int64_t downTime = -1;
+    float minX = 0.0f;
+    float maxX = 0.0f;
+    float minY = 0.0f;
+    float maxY = 0.0f;
+  };
+  std::array<Reach, MAX_POINTERS> m_reach;
 };
