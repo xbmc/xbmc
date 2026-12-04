@@ -46,14 +46,15 @@ public class SyncChannelJobService extends JobService
 
   private static final String TAG = "@APP_NAME@";
 
-  private SyncChannelTask mSyncChannelTask;
+  // One thread for all jobs: a sync asked for during another runs after it, on what is there by then.
+  private static final ExecutorService mExecutor = Executors.newSingleThreadExecutor();
 
   @Override
   public boolean onStartJob(final JobParameters jobParameters)
   {
     Log.d(TAG, "SyncChannelJobService: Starting channel creation job");
 
-    mSyncChannelTask =
+    SyncChannelTask syncChannelTask =
             new SyncChannelTask(getApplicationContext())
             {
               @Override
@@ -62,47 +63,36 @@ public class SyncChannelJobService extends JobService
                 jobFinished(jobParameters, !success);
               }
             };
-    mSyncChannelTask.execute();
+    syncChannelTask.execute();
     return true;
   }
 
   @Override
   public boolean onStopJob(JobParameters jobParameters)
   {
-    if (mSyncChannelTask != null)
-    {
-      mSyncChannelTask.cancel();
-    }
     return true;
   }
 
   private static class SyncChannelTask
   {
     private final Context mContext;
-    private ExecutorService executor;
     private Handler handler;
 
     SyncChannelTask(Context context)
     {
       mContext = context;
-      executor = Executors.newSingleThreadExecutor();
       handler = new Handler(Looper.getMainLooper());
     }
 
     public void execute()
     {
-      executor.execute(() -> {
+      mExecutor.execute(() -> {
         Boolean success = doInBackground();
         handler.post(() -> onPostExecute(success));
       });
     }
 
     protected void onPostExecute(Boolean success) {};
-
-    protected void cancel()
-    {
-      executor.shutdown();
-    }
 
     protected Boolean doInBackground()
     {

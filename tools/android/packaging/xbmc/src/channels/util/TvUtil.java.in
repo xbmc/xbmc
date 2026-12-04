@@ -29,6 +29,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.VectorDrawable;
 import android.media.tv.TvContract;
 import android.net.Uri;
+import android.os.Build;
 import android.os.PersistableBundle;
 import android.util.Log;
 import androidx.annotation.NonNull;
@@ -217,12 +218,11 @@ public class TvUtil
   {
     JobScheduler scheduler =
             (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
-    if (scheduler.getPendingJob(CHANNEL_JOB_ID) != null)
-      return;
-
     ComponentName componentName = new ComponentName(context, SyncChannelJobService.class);
     JobInfo.Builder builder = new JobInfo.Builder(CHANNEL_JOB_ID, componentName);
-    builder.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY);
+    // Before Android 10 a job needs a constraint
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
+      builder.setOverrideDeadline(0);
 
     Log.d(TAG, "TvUtil: Scheduled channel creation.");
 
