@@ -14,12 +14,15 @@
 #include "music/tags/MusicInfoTag.h"
 #include "profiles/ProfileManager.h"
 #include "settings/SettingsComponent.h"
+#include "utils/StringUtils.h"
 #include "video/VideoFileItemClassify.h"
 #include "video/VideoInfoTag.h"
 #include "video/VideoLibrary.h"
 #include "video/VideoManagerTypes.h"
 
+#include <array>
 #include <initializer_list>
+#include <utility>
 
 namespace KODI::MEDIA
 {
@@ -45,7 +48,7 @@ bool IsLibraryVideo(const CFileItem& item)
   return tag.m_iDbId > 0 && (!item.IsPlugin() || item.GetPath() == tag.GetPath());
 }
 
-bool CanVideo(const CFileItem& item, Capability capability)
+bool CanVideo(const CFileItem& item, Capability capability, Lookup lookup)
 {
   const CVideoInfoTag& tag{*item.GetVideoInfoTag()};
   const TYPE type{tag.GetMediaType()};
@@ -75,7 +78,7 @@ bool CanVideo(const CFileItem& item, Capability capability)
       return !isVersion &&
              (type == TYPE::VIDEO_COLLECTION ||
               ((type == TYPE::NONE || (IsMedia(type) && type != TYPE::VIDEO_VERSION)) &&
-               VIDEO::LIBRARY::HasScraperFor(item)));
+               VIDEO::LIBRARY::HasScraperFor(item, lookup == Lookup::WAIT)));
     }
     case Capability::REMOVE:
       return inLibrary && !isAsset &&
@@ -125,15 +128,42 @@ bool CanMusic(const CFileItem& item, Capability capability)
       return false;
   }
 }
+constexpr std::array<std::pair<std::string_view, Capability>, 15> NAMES{{
+    {"progress", Capability::PROGRESS},
+    {"resume", Capability::RESUME},
+    {"userrating", Capability::USER_RATING},
+    {"editdetails", Capability::EDIT_DETAILS},
+    {"chooseart", Capability::CHOOSE_ART},
+    {"refresh", Capability::REFRESH},
+    {"delete", Capability::REMOVE},
+    {"managesets", Capability::MANAGE_SETS},
+    {"managetags", Capability::MANAGE_TAGS},
+    {"variants", Capability::VARIANTS},
+    {"managevariants", Capability::MANAGE_VARIANTS},
+    {"extras", Capability::EXTRAS},
+    {"manageextras", Capability::MANAGE_EXTRAS},
+    {"linktvshow", Capability::LINK_TVSHOW},
+    {"scannewcontent", Capability::SCAN_NEW_CONTENT},
+}};
 } // namespace
 
-bool Can(const CFileItem& item, Capability capability)
+std::optional<Capability> CapabilityFromName(std::string_view name)
 {
-  const auto profileManager{CServiceBroker::GetSettingsComponent()->GetProfileManager()};
-  return Can(item, capability, profileManager->CanWriteDatabases());
+  for (const auto& [capabilityName, capability] : NAMES)
+  {
+    if (StringUtils::EqualsNoCase(name, capabilityName))
+      return capability;
+  }
+  return {};
 }
 
-bool Can(const CFileItem& item, Capability capability, bool userCanWrite)
+bool Can(const CFileItem& item, Capability capability, Lookup lookup)
+{
+  const auto profileManager{CServiceBroker::GetSettingsComponent()->GetProfileManager()};
+  return Can(item, capability, profileManager->CanWriteDatabases(), lookup);
+}
+
+bool Can(const CFileItem& item, Capability capability, bool userCanWrite, Lookup lookup)
 {
   if (item.IsParentFolder())
     return false;
@@ -157,7 +187,7 @@ bool Can(const CFileItem& item, Capability capability, bool userCanWrite)
   }
 
   if (item.HasVideoInfoTag())
-    return CanVideo(item, capability);
+    return CanVideo(item, capability, lookup);
   if (item.HasMusicInfoTag())
     return CanMusic(item, capability);
   return false;

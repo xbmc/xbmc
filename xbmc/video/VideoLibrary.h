@@ -153,11 +153,12 @@ bool IsLibraryItemAtItsPath(const CFileItem& item);
 std::string SettingsPathOf(std::string path);
 
 /*!
- * \brief Whether a refresh of \p item would find a scraper. The answer is remembered per folder,
- * as skins may ask on every frame, until the content of a folder is set or removed, an add-on
- * changes or another profile is loaded.
+ * \brief Whether a refresh of \p item would find a scraper. Without \p wait, for callers that
+ * ask on every frame, the answer is remembered per folder until the content of a folder is set or
+ * removed, an add-on changes or another profile is loaded. A folder not looked up yet is then
+ * looked up in the background, and has none until that is done.
  */
-bool HasScraperFor(const CFileItem& item);
+bool HasScraperFor(const CFileItem& item, bool wait = true);
 
 //! \brief Remember whether \p folder has a scraper, as HasScraperFor() does after a lookup.
 void RememberFolderScraper(const std::string& folder, bool hasScraper);

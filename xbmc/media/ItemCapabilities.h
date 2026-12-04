@@ -8,6 +8,9 @@
 
 #pragma once
 
+#include <optional>
+#include <string_view>
+
 class CFileItem;
 
 namespace KODI::MEDIA
@@ -43,18 +46,37 @@ enum class Capability
 };
 
 /*!
+ * \brief The capability a skin names, e.g. "UserRating" for USER_RATING: its name without
+ * underscores, in any case, except that REMOVE is "Delete". Empty for any other text.
+ */
+std::optional<Capability> CapabilityFromName(std::string_view name);
+
+//! \brief Whether Can() may wait for what it can't answer from memory, such as whether a folder has
+//! a scraper.
+enum class Lookup
+{
+  //! Look it up on the calling thread
+  WAIT,
+  //! Answer no until a lookup in the background knows, for callers that ask on every frame
+  IN_BACKGROUND,
+};
+
+/*!
  * \brief Whether \p item supports \p capability for the current profile.
  *
  * An item the local video or music library holds has a database id and a path that is not a
  * plugin path. A video item's plugin path also counts when it is the item's library file or
  * folder.
  */
-bool Can(const CFileItem& item, Capability capability);
+bool Can(const CFileItem& item, Capability capability, Lookup lookup = Lookup::WAIT);
 
 /*!
  * \brief Whether \p item supports \p capability, for a user who may or may not write to the
  * databases.
  */
-bool Can(const CFileItem& item, Capability capability, bool userCanWrite);
+bool Can(const CFileItem& item,
+         Capability capability,
+         bool userCanWrite,
+         Lookup lookup = Lookup::WAIT);
 
 } // namespace KODI::MEDIA

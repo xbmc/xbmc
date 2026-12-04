@@ -34,7 +34,7 @@ std::set<Capability> CapabilitiesOf(const CFileItem& item, bool userCanWrite = t
   std::set<Capability> result;
   for (int c{static_cast<int>(FIRST)}; c <= static_cast<int>(LAST); ++c)
   {
-    if (Can(item, static_cast<Capability>(c), userCanWrite))
+    if (Can(item, static_cast<Capability>(c), userCanWrite, Lookup::IN_BACKGROUND))
       result.insert(static_cast<Capability>(c));
   }
   return result;
@@ -162,7 +162,7 @@ TEST_F(TestItemCapabilities, MovieVersionListedByItsFile)
   item.GetVideoInfoTag()->SetIsDefaultVideoVersion(false);
   EXPECT_FALSE(Can(item, C::REFRESH, true));
   item.GetVideoInfoTag()->SetIsDefaultVideoVersion(true);
-  EXPECT_TRUE(Can(item, C::REFRESH, true));
+  EXPECT_TRUE(Can(item, C::REFRESH, true, Lookup::IN_BACKGROUND));
 }
 
 TEST_F(TestItemCapabilities, ExtraIsNotListedForItsExtras)
@@ -242,20 +242,29 @@ TEST_F(TestItemCapabilities, RefreshNeedsAScraperForTheFolderExceptForSets)
   CFileItem movie{VideoItem("videodb://movies/titles/1", TYPE::MOVIE, 1)};
   movie.GetVideoInfoTag()->m_strPath = "/unscraped/";
   KODI::VIDEO::LIBRARY::RememberFolderScraper("/unscraped/", false);
-  EXPECT_FALSE(Can(movie, C::REFRESH, true));
+  EXPECT_FALSE(Can(movie, C::REFRESH, true, Lookup::IN_BACKGROUND));
   movie.GetVideoInfoTag()->m_strPath = "/movies/";
-  EXPECT_TRUE(Can(movie, C::REFRESH, true));
+  EXPECT_TRUE(Can(movie, C::REFRESH, true, Lookup::IN_BACKGROUND));
 
   CFileItem set{VideoItem("videodb://movies/sets/1/", TYPE::VIDEO_COLLECTION, 1, true)};
   set.GetVideoInfoTag()->m_strPath = "/unscraped/";
   EXPECT_TRUE(Can(set, C::REFRESH, true));
 }
 
+TEST_F(TestItemCapabilities, RefreshAskedInTheBackgroundUsesWhatIsRemembered)
+{
+  CFileItem movie{VideoItem("videodb://movies/titles/1", TYPE::MOVIE, 1)};
+  EXPECT_TRUE(Can(movie, C::REFRESH, true, Lookup::IN_BACKGROUND));
+  movie.GetVideoInfoTag()->m_strPath = "/unscraped/";
+  KODI::VIDEO::LIBRARY::RememberFolderScraper("/unscraped/", false);
+  EXPECT_FALSE(Can(movie, C::REFRESH, true, Lookup::IN_BACKGROUND));
+}
+
 TEST_F(TestItemCapabilities, RefreshOfAnItemOutsideTheLibraryAsksTheFolderItIsListedIn)
 {
   CFileItem item{VideoItem("plugin://plugin.video.example/play/1", TYPE::EPISODE, -1)};
   item.GetVideoInfoTag()->m_strPath = "/movies/";
-  EXPECT_FALSE(Can(item, C::REFRESH, true));
+  EXPECT_FALSE(Can(item, C::REFRESH, true, Lookup::IN_BACKGROUND));
 }
 
 TEST_F(TestItemCapabilities, VideoFileOutsideTheLibrary)
@@ -334,6 +343,29 @@ TEST_F(TestItemCapabilities, WhatKeepsNoProgress)
     EXPECT_EQ(CapabilitiesOf(CFileItem{path, false}), std::set<Capability>{}) << path;
   EXPECT_FALSE(Can(MusicItem("musicdb://albums/1/", TYPE::ALBUM, 1, true), C::PROGRESS, true));
   EXPECT_FALSE(Can(MusicItem("musicdb://artists/1/", TYPE::ARTIST, 1, true), C::PROGRESS, true));
+}
+
+TEST_F(TestItemCapabilities, EveryCapabilityHasAName)
+{
+  std::set<Capability> named;
+  for (const char* name :
+       {"Progress", "Resume", "UserRating", "EditDetails", "ChooseArt", "Refresh", "Delete",
+        "ManageSets", "ManageTags", "Variants", "ManageVariants", "Extras", "ManageExtras",
+        "LinkTvShow", "ScanNewContent"})
+  {
+    const auto capability{CapabilityFromName(name)};
+    ASSERT_TRUE(capability.has_value()) << name;
+    named.insert(*capability);
+  }
+  for (int c{static_cast<int>(FIRST)}; c <= static_cast<int>(LAST); ++c)
+    EXPECT_TRUE(named.contains(static_cast<Capability>(c))) << c;
+}
+
+TEST_F(TestItemCapabilities, NamesAreMatchedInAnyCase)
+{
+  EXPECT_EQ(CapabilityFromName("userrating"), C::USER_RATING);
+  EXPECT_EQ(CapabilityFromName("USER_RATING"), std::nullopt);
+  EXPECT_EQ(CapabilityFromName(""), std::nullopt);
 }
 
 TEST_F(TestItemCapabilities, ReadOnlyProfileOnlyLists)

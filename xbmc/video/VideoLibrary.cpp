@@ -14,6 +14,7 @@
 #include "addons/AddonManager.h"
 #include "addons/Scraper.h"
 #include "filesystem/StackDirectory.h"
+#include "jobs/JobManager.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/lib/ISettingsHandler.h"
@@ -26,6 +27,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <typeinfo>
 #include <variant>
 
@@ -49,6 +51,19 @@ public:
     bool isTvShowSourceRoot{false};
   };
 
+  static Scraper LookUp(const std::string& folder)
+  {
+    return WithDatabase(
+        [&folder](CVideoDatabase& db)
+        {
+          SScanSettings settings;
+          bool foundDirectly{false};
+          const ADDON::ScraperPtr info{db.GetScraperForPath(folder, settings, foundDirectly)};
+          return Scraper{.found = info && info->Content() != ADDON::ContentType::NONE,
+                         .isTvShowSourceRoot = IsTvShowSourceRoot(info, settings, foundDirectly)};
+        });
+  }
+
   //! @return the remembered answer, or the generation to pass to Remember() after a lookup
   std::variant<Scraper, unsigned int> Find(const std::string& folder)
   {
@@ -64,6 +79,14 @@ public:
     std::unique_lock lock(m_lock);
     if (generation == m_generation)
       m_hasScraper.insert_or_assign(folder, scraper);
+    m_lookingUp.erase(folder);
+  }
+
+  //! @return false when a lookup in the background is running for \p folder already
+  bool StartLookup(const std::string& folder)
+  {
+    std::unique_lock lock(m_lock);
+    return m_lookingUp.insert(folder).second;
   }
 
   void Remember(const std::string& folder, Scraper scraper)
@@ -109,6 +132,7 @@ public:
 private:
   std::mutex m_lock;
   std::map<std::string, Scraper, std::less<>> m_hasScraper;
+  std::set<std::string, std::less<>> m_lookingUp;
   unsigned int m_generation{0};
   std::once_flag m_watching;
 };
@@ -322,7 +346,7 @@ std::string SettingsPathOf(std::string path)
   return path;
 }
 
-bool HasScraperFor(const CFileItem& item)
+bool HasScraperFor(const CFileItem& item, bool wait)
 {
   // An item of a library listing is looked up by its own folder, any other item by the folder of
   // its path, as the refresh does. A library item held by its own path is still refreshed at the
@@ -336,22 +360,21 @@ bool HasScraperFor(const CFileItem& item)
   CFolderScrapers& folderScrapers{CFolderScrapers::Get()};
   const std::variant<CFolderScrapers::Scraper, unsigned int> found{folderScrapers.Find(folder)};
   CFolderScrapers::Scraper scraper;
-  if (const auto* remembered{std::get_if<CFolderScrapers::Scraper>(&found)})
+  if (wait)
+    scraper = CFolderScrapers::LookUp(folder);
+  else if (const auto* remembered{std::get_if<CFolderScrapers::Scraper>(&found)})
     scraper = *remembered;
   else
   {
     folderScrapers.Watch();
-    scraper = WithDatabase(
-        [&folder](CVideoDatabase& db)
-        {
-          SScanSettings settings;
-          bool foundDirectly{false};
-          const ADDON::ScraperPtr info{db.GetScraperForPath(folder, settings, foundDirectly)};
-          return CFolderScrapers::Scraper{
-              .found = info && info->Content() != ADDON::ContentType::NONE,
-              .isTvShowSourceRoot = IsTvShowSourceRoot(info, settings, foundDirectly)};
-        });
-    folderScrapers.Remember(folder, scraper, std::get<unsigned int>(found));
+    const unsigned int generation{std::get<unsigned int>(found)};
+    if (folderScrapers.StartLookup(folder))
+      CServiceBroker::GetJobManager()->Submit(
+          [folder, generation]
+          {
+            CFolderScrapers::Get().Remember(folder, CFolderScrapers::LookUp(folder), generation);
+          });
+    return false;
   }
   return scraper.found && (ownFolder || !scraper.isTvShowSourceRoot);
 }
