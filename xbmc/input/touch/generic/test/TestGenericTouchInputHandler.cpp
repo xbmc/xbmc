@@ -19,6 +19,11 @@ namespace
 class CGestureRecorder : public ITouchActionHandler
 {
 public:
+  bool OnMultiTouchDown(float x, float y, int32_t pointer) override
+  {
+    ++multiTouchDowns;
+    return true;
+  }
   bool OnTouchGestureStart(float x, float y) override
   {
     ++gestureStarts;
@@ -48,6 +53,7 @@ public:
   }
 
   int gestureStarts = 0;
+  int multiTouchDowns = 0;
   float angle = 0.0f;
   float zoom = 0.0f;
   int swipes = 0;
@@ -276,4 +282,92 @@ TEST_F(TestGenericTouchInputHandler, TwoFingerTapIsBetweenTheFingers)
     EXPECT_FLOAT_EQ(m_recorder.tapY, 400.0f) << "first lifted " << first;
   }
   EXPECT_EQ(m_recorder.taps, 2);
+}
+
+// A finger that rests on the screen during a one-finger pan is ignored. Platforms number it 0 once
+// the panning finger lifts, and a new finger then joins it.
+TEST_F(TestGenericTouchInputHandler, RestingFingerJoinsANewFingerAfterAPan)
+{
+  constexpr int64_t frame = 16'000'000; // nanoseconds
+  m_handler.HandleTouchInput(TouchInputDown, 100, 300, 0, 0);
+  for (int step = 1; step <= 10; ++step)
+  {
+    const float x = 100.0f + 40.0f * static_cast<float>(step);
+    m_handler.UpdateTouchPointer(0, x, 300, step * frame);
+    if (step == 3)
+      m_handler.HandleTouchInput(TouchInputDown, 900, 800, step * frame, 1);
+    else if (step > 3)
+      m_handler.UpdateTouchPointer(1, 900, 800, step * frame);
+    m_handler.HandleTouchInput(TouchInputMove, x, 300, step * frame, 0);
+  }
+  m_handler.UpdateTouchPointer(1, 900, 800, 11 * frame);
+  m_handler.HandleTouchInput(TouchInputUp, 500, 300, 11 * frame, 0);
+  EXPECT_EQ(m_recorder.gestureStarts, 1);
+
+  // the resting finger is now pointer 0, and a new finger taps next to it
+  m_handler.UpdateTouchPointer(0, 900, 800, 12 * frame);
+  m_handler.HandleTouchInput(TouchInputDown, 1100, 800, 12 * frame, 1);
+  m_handler.UpdateTouchPointer(0, 900, 800, 13 * frame);
+  m_handler.HandleTouchInput(TouchInputUp, 1100, 800, 13 * frame, 1);
+  m_handler.HandleTouchInput(TouchInputUp, 900, 800, 14 * frame, 0);
+
+  EXPECT_EQ(m_recorder.multiTouchDowns, 1);
+  EXPECT_EQ(m_recorder.taps, 1);
+  EXPECT_EQ(m_recorder.tapPointers, 2);
+}
+
+// The resting finger lifting on its own is no tap.
+TEST_F(TestGenericTouchInputHandler, RestingFingerLiftedAfterAPanIsNoTap)
+{
+  constexpr int64_t frame = 16'000'000; // nanoseconds
+  m_handler.HandleTouchInput(TouchInputDown, 100, 300, 0, 0);
+  for (int step = 1; step <= 10; ++step)
+  {
+    const float x = 100.0f + 40.0f * static_cast<float>(step);
+    m_handler.UpdateTouchPointer(0, x, 300, step * frame);
+    if (step == 3)
+      m_handler.HandleTouchInput(TouchInputDown, 900, 800, step * frame, 1);
+    m_handler.HandleTouchInput(TouchInputMove, x, 300, step * frame, 0);
+  }
+  m_handler.HandleTouchInput(TouchInputUp, 500, 300, 11 * frame, 0);
+  m_handler.HandleTouchInput(TouchInputUp, 900, 800, 12 * frame, 0);
+
+  EXPECT_EQ(m_recorder.gestureStarts, 1);
+  EXPECT_EQ(m_recorder.taps, 0);
+}
+
+// Android numbers pointers by their id, and a new finger takes the lowest free one, so after the
+// panning finger lifts a new finger can go down as pointer 0 while the resting finger is still down.
+TEST_F(TestGenericTouchInputHandler, NewPrimaryPointerAfterAPanWithAFingerResting)
+{
+  constexpr int64_t frame = 16'000'000; // nanoseconds
+  m_handler.HandleTouchInput(TouchInputDown, 100, 300, 0, 0);
+  for (int step = 1; step <= 10; ++step)
+  {
+    const float x = 100.0f + 40.0f * static_cast<float>(step);
+    m_handler.UpdateTouchPointer(0, x, 300, step * frame);
+    if (step == 3)
+      m_handler.HandleTouchInput(TouchInputDown, 900, 800, step * frame, 1);
+    else if (step > 3)
+      m_handler.UpdateTouchPointer(1, 900, 800, step * frame);
+    m_handler.HandleTouchInput(TouchInputMove, x, 300, step * frame, 0);
+  }
+  m_handler.HandleTouchInput(TouchInputUp, 500, 300, 11 * frame, 0);
+  const int swipes = m_recorder.swipes;
+
+  // the new finger goes down as pointer 0 and the resting one is now pointer 1, and Android updates
+  // every pointer before each event
+  m_handler.UpdateTouchPointer(0, 1100, 800, 12 * frame);
+  m_handler.UpdateTouchPointer(1, 900, 800, 12 * frame);
+  m_handler.HandleTouchInput(TouchInputDown, 1100, 800, 12 * frame, 0);
+  m_handler.UpdateTouchPointer(0, 1100, 800, 13 * frame);
+  m_handler.UpdateTouchPointer(1, 900, 800, 13 * frame);
+  m_handler.HandleTouchInput(TouchInputUp, 1100, 800, 13 * frame, 0);
+  m_handler.UpdateTouchPointer(0, 900, 800, 14 * frame);
+  m_handler.HandleTouchInput(TouchInputUp, 900, 800, 14 * frame, 0);
+
+  // a tap by the new finger, with nothing left over from the pan
+  EXPECT_EQ(m_recorder.swipes, swipes);
+  EXPECT_EQ(m_recorder.taps, 1);
+  EXPECT_EQ(m_recorder.tapPointers, 1);
 }
