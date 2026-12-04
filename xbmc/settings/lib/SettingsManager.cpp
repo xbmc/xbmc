@@ -663,8 +663,9 @@ bool CSettingsManager::GetBool(const std::string &id) const
 
 bool CSettingsManager::SetBool(const std::string &id, bool value)
 {
-  std::shared_lock lock(m_settingsCritical);
-  SettingPtr setting = GetSetting(id);
+  // GetSetting() takes the lock itself. Do not hold it across SetValue(), which
+  // runs the setting's callbacks and can re-enter the settings manager.
+  const SettingPtr setting = GetSetting(id);
   if (!setting || setting->GetType() != SettingType::Boolean)
     return false;
 
@@ -693,8 +694,9 @@ int CSettingsManager::GetInt(const std::string &id) const
 
 bool CSettingsManager::SetInt(const std::string &id, int value)
 {
-  std::shared_lock lock(m_settingsCritical);
-  SettingPtr setting = GetSetting(id);
+  // GetSetting() takes the lock itself. Do not hold it across SetValue(), which
+  // runs the setting's callbacks and can re-enter the settings manager.
+  const SettingPtr setting = GetSetting(id);
   if (!setting || setting->GetType() != SettingType::Integer)
     return false;
 
@@ -713,8 +715,9 @@ double CSettingsManager::GetNumber(const std::string &id) const
 
 bool CSettingsManager::SetNumber(const std::string &id, double value)
 {
-  std::shared_lock lock(m_settingsCritical);
-  SettingPtr setting = GetSetting(id);
+  // GetSetting() takes the lock itself. Do not hold it across SetValue(), which
+  // runs the setting's callbacks and can re-enter the settings manager.
+  const SettingPtr setting = GetSetting(id);
   if (!setting || setting->GetType() != SettingType::Number)
     return false;
 
@@ -733,8 +736,9 @@ std::string CSettingsManager::GetString(const std::string &id) const
 
 bool CSettingsManager::SetString(const std::string &id, const std::string &value)
 {
-  std::shared_lock lock(m_settingsCritical);
-  SettingPtr setting = GetSetting(id);
+  // GetSetting() takes the lock itself. Do not hold it across SetValue(), which
+  // runs the setting's callbacks and can re-enter the settings manager.
+  const SettingPtr setting = GetSetting(id);
   if (!setting || setting->GetType() != SettingType::String)
     return false;
 
@@ -753,8 +757,9 @@ std::vector< std::shared_ptr<CSetting> > CSettingsManager::GetList(const std::st
 
 bool CSettingsManager::SetList(const std::string &id, const std::vector< std::shared_ptr<CSetting> > &value)
 {
-  std::shared_lock lock(m_settingsCritical);
-  SettingPtr setting = GetSetting(id);
+  // GetSetting() takes the lock itself. Do not hold it across SetValue(), which
+  // runs the setting's callbacks and can re-enter the settings manager.
+  const SettingPtr setting = GetSetting(id);
   if (!setting || setting->GetType() != SettingType::List)
     return false;
 
@@ -763,8 +768,8 @@ bool CSettingsManager::SetList(const std::string &id, const std::vector< std::sh
 
 bool CSettingsManager::SetDefault(const std::string &id)
 {
-  std::shared_lock lock(m_settingsCritical);
-  SettingPtr setting = GetSetting(id);
+  // Reset() runs the setting's callbacks, same as SetValue() above
+  const SettingPtr setting = GetSetting(id);
   if (!setting)
     return false;
 
@@ -774,9 +779,17 @@ bool CSettingsManager::SetDefault(const std::string &id)
 
 void CSettingsManager::SetDefaults()
 {
-  std::shared_lock lock(m_settingsCritical);
-  for (const auto& [_, setting] : m_settings)
-    setting.setting->Reset();
+  // Collect first so the lock is not held while Reset() runs the callbacks
+  std::vector<SettingPtr> settings;
+  {
+    std::shared_lock lock(m_settingsCritical);
+    settings.reserve(m_settings.size());
+    for (const auto& [_, setting] : m_settings)
+      settings.push_back(setting.setting);
+  }
+
+  for (const auto& setting : settings)
+    setting->Reset();
 }
 
 void CSettingsManager::AddCondition(const std::string &condition)
