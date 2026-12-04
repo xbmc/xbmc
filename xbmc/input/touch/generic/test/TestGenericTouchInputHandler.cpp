@@ -43,6 +43,8 @@ public:
   {
     ++taps;
     tapPointers = pointers;
+    tapX = x;
+    tapY = y;
   }
 
   int gestureStarts = 0;
@@ -53,6 +55,8 @@ public:
   int32_t swipePointers = 0;
   int taps = 0;
   int32_t tapPointers = 0;
+  float tapX = 0.0f;
+  float tapY = 0.0f;
 };
 
 class TestGenericTouchInputHandler : public ::testing::Test
@@ -251,4 +255,25 @@ TEST_F(TestGenericTouchInputHandler, SwipeThatTurnsBackIsNoSwipe)
   m_handler.HandleTouchInput(TouchInputUp, 600, 500, 8 * frame, 0);
 
   EXPECT_EQ(m_recorder.swipes, 0);
+}
+
+// The first pointer lifted is reset before the second one lifts and the tap is reported.
+TEST_F(TestGenericTouchInputHandler, TwoFingerTapIsBetweenTheFingers)
+{
+  constexpr int64_t frame = 16'000'000; // nanoseconds
+  for (const int32_t first : {1, 0})
+  {
+    m_handler.HandleTouchInput(TouchInputDown, -100, 300, 0, 0);
+    m_handler.HandleTouchInput(TouchInputDown, 300, 500, 0, 1);
+    m_handler.HandleTouchInput(TouchInputUp, first == 0 ? -100 : 300, first == 0 ? 300 : 500, frame,
+                               first);
+    // after the first pointer is lifted, the one still down is pointer 0
+    m_handler.HandleTouchInput(TouchInputUp, first == 0 ? 300 : -100, first == 0 ? 500 : 300,
+                               2 * frame, 0);
+
+    EXPECT_EQ(m_recorder.tapPointers, 2) << "first lifted " << first;
+    EXPECT_FLOAT_EQ(m_recorder.tapX, 100.0f) << "first lifted " << first;
+    EXPECT_FLOAT_EQ(m_recorder.tapY, 400.0f) << "first lifted " << first;
+  }
+  EXPECT_EQ(m_recorder.taps, 2);
 }
