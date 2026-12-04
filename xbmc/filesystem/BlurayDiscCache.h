@@ -17,8 +17,10 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 struct Disc
 {
@@ -48,12 +50,49 @@ struct Disc
   //! When this disc was last used, to decide which to drop when the cache is full. Mutable as
   //! recency is not part of what the cache holds, so reading a disc's information updates it too.
   mutable uint64_t lastUsed{0};
+
+  //! What keeps the disc from being dropped, for as long as one of them lives (see
+  //! XFILE::CBlurayDiscKeep). Mutable as a disc read is kept as one written is.
+  mutable std::vector<std::weak_ptr<const int>> keptBy;
 };
 
 using CacheMap = std::map<std::string, Disc, std::less<>>;
 
 namespace XFILE
 {
+/*!
+ \brief Keeps the discs a thread uses of the cache, while it collects for the keep, from being
+ dropped for as long as the keep lives, the cache holding more than its limit if need be. A disc
+ read ahead of a scan is kept until the scan is done with it, as the least recently used disc,
+ which is dropped first, is otherwise the next one the scan comes to.
+ */
+class CBlurayDiscKeep
+{
+public:
+  CBlurayDiscKeep() = default;
+  CBlurayDiscKeep(const CBlurayDiscKeep&) = delete;
+  CBlurayDiscKeep& operator=(const CBlurayDiscKeep&) = delete;
+
+  //! While it lives, the discs this thread uses of the cache are kept by the keep
+  class CCollect
+  {
+  public:
+    explicit CCollect(const CBlurayDiscKeep& keep);
+    ~CCollect();
+    CCollect(const CCollect&) = delete;
+    CCollect& operator=(const CCollect&) = delete;
+
+  private:
+    const CBlurayDiscKeep* m_previous;
+  };
+
+private:
+  friend class CBlurayDiscCache;
+
+  //! What the discs kept hold on to, which lets them go when the keep goes
+  std::shared_ptr<const int> m_token{std::make_shared<const int>(0)};
+};
+
 class CBlurayDiscCache
 {
 public:
@@ -153,8 +192,14 @@ private:
    */
   Disc& FindOrCreate(const std::string& path);
 
-  //! Drop the least recently used discs until the cache is within its limit. m_cs must be held.
-  void Evict();
+  //! Have the keep this thread collects for, if any, keep a disc it used. m_cs must be held.
+  static void Collect(const Disc& disc);
+
+  /*!
+   \brief Drop the least recently used discs until the cache is within its limit, of those not
+   kept, and never the one spared. m_cs must be held.
+   */
+  void Evict(const std::string& spare);
 
   CacheMap m_cache;
 
