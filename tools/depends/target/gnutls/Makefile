@@ -51,6 +51,10 @@ all: .installed-$(PLATFORM)
 	cd $(PLATFORM); $(ARCHIVE_TOOL) $(ARCHIVE_TOOL_FLAGS) $(TARBALLS_LOCATION)/$(ARCHIVE)
 	cd $(PLATFORM); patch -p1 -i ../0002-makefile-am-wasm-fix.patch
 	cd $(PLATFORM); patch -p1 -i ../0003-counted-by-clang-19.patch
+	# GnuTLS bundles OpenSSL's assembly, prefix its copies to avoid clashing with libcrypto
+	cd $(PLATFORM)/lib/accelerated; \
+	  syms=$$(sed -n 's/^[[:space:]]*\.globl[[:space:]]*//p' aarch64/elf/*.S x86/elf/*.s | sort -u | paste -sd'|' -); \
+	  find aarch64 x86 -name '*.[chsS]' -exec perl -pi -e "s/\b(_?)($$syms)\b/\$$1_gnutls_\$$2/g" {} +
 	cd $(PLATFORM); $(AUTORECONF) -vif
 	cd $(PLATFORM); $(CONFIGURE)
 	touch $@
