@@ -8,10 +8,111 @@
 
 #include "VideoLibrary.h"
 
+#include "FileItem.h"
+#include "ServiceBroker.h"
+#include "addons/AddonEvents.h"
+#include "addons/AddonManager.h"
+#include "addons/Scraper.h"
+#include "filesystem/StackDirectory.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
+#include "settings/lib/ISettingsHandler.h"
+#include "settings/lib/SettingsManager.h"
+#include "utils/URIUtils.h"
+#include "video/VideoFileItemClassify.h"
+#include "video/VideoInfoScanner.h"
+#include "video/VideoInfoTag.h"
+
+#include <map>
+#include <mutex>
 #include <optional>
+#include <typeinfo>
+#include <variant>
 
 namespace KODI::VIDEO::LIBRARY
 {
+namespace
+{
+//! Whether folders have a scraper, forgotten when a scraper may have changed
+class CFolderScrapers : public ISettingsHandler
+{
+public:
+  static CFolderScrapers& Get()
+  {
+    static CFolderScrapers folderScrapers;
+    return folderScrapers;
+  }
+
+  struct Scraper
+  {
+    bool found{false};
+    bool isTvShowSourceRoot{false};
+  };
+
+  //! @return the remembered answer, or the generation to pass to Remember() after a lookup
+  std::variant<Scraper, unsigned int> Find(const std::string& folder)
+  {
+    std::unique_lock lock(m_lock);
+    if (const auto it{m_hasScraper.find(folder)}; it != m_hasScraper.end())
+      return it->second;
+    return m_generation;
+  }
+
+  //! Ignored when the folders were forgotten since the lookup started
+  void Remember(const std::string& folder, Scraper scraper, unsigned int generation)
+  {
+    std::unique_lock lock(m_lock);
+    if (generation == m_generation)
+      m_hasScraper.insert_or_assign(folder, scraper);
+  }
+
+  void Remember(const std::string& folder, Scraper scraper)
+  {
+    std::unique_lock lock(m_lock);
+    m_hasScraper.insert_or_assign(folder, scraper);
+  }
+
+  void Forget()
+  {
+    std::unique_lock lock(m_lock);
+    m_hasScraper.clear();
+    ++m_generation;
+  }
+
+  //! Listen for what can change a scraper; done on the first lookup, once the add-on manager and
+  //! the settings exist
+  void Watch()
+  {
+    std::call_once(m_watching,
+                   [this]
+                   {
+                     CServiceBroker::GetAddonMgr().Events().Subscribe(
+                         this,
+                         [this](const ADDON::AddonEvent& event)
+                         {
+                           if (typeid(event) == typeid(ADDON::AddonEvents::Enabled) ||
+                               typeid(event) == typeid(ADDON::AddonEvents::Disabled) ||
+                               typeid(event) == typeid(ADDON::AddonEvents::ReInstalled) ||
+                               typeid(event) == typeid(ADDON::AddonEvents::UnInstalled))
+                             Forget();
+                         });
+                     CServiceBroker::GetSettingsComponent()
+                         ->GetSettings()
+                         ->GetSettingsManager()
+                         ->RegisterSettingsHandler(this);
+                   });
+  }
+
+  // Loading the settings of another profile loads its databases too
+  void OnSettingsLoaded() override { Forget(); }
+
+private:
+  std::mutex m_lock;
+  std::map<std::string, Scraper, std::less<>> m_hasScraper;
+  unsigned int m_generation{0};
+  std::once_flag m_watching;
+};
+} // namespace
 
 void AddBookMarkForEpisode(const CVideoInfoTag& tag, const CBookmark& bookmark)
 {
@@ -196,6 +297,73 @@ bool GetResumeBookMark(const std::string& strFilenameAndPath, CBookmark& bookmar
 ADDON::ScraperPtr GetScraperForPath(const std::string& strPath)
 {
   return WithDatabase([&](CVideoDatabase& db) { return db.GetScraperForPath(strPath); });
+}
+
+bool IsTvShowSourceRoot(const ADDON::ScraperPtr& scraper,
+                        const SScanSettings& settings,
+                        bool foundDirectly)
+{
+  return scraper && scraper->Content() == ADDON::ContentType::TVSHOWS && foundDirectly &&
+         !settings.parent_name_root;
+}
+
+bool IsLibraryItemAtItsPath(const CFileItem& item)
+{
+  return item.HasVideoInfoTag() && item.GetVideoInfoTag()->m_iDbId > 0 &&
+         item.GetPath() == item.GetVideoInfoTag()->GetPath();
+}
+
+std::string SettingsPathOf(std::string path)
+{
+  if (URIUtils::IsStack(path))
+    path = XFILE::CStackDirectory::GetFirstStackedFile(path);
+  if (URIUtils::IsBlurayPath(path))
+    path = URIUtils::GetDiscFile(path);
+  return path;
+}
+
+bool HasScraperFor(const CFileItem& item)
+{
+  // An item of a library listing is looked up by its own folder, any other item by the folder of
+  // its path, as the refresh does. A library item held by its own path is still refreshed at the
+  // root of a TV show source.
+  const CVideoInfoTag* tag{item.HasVideoInfoTag() ? item.GetVideoInfoTag() : nullptr};
+  const bool listed{IsVideoDb(item) && tag && !tag->m_strPath.empty()};
+  const bool ownFolder{listed || IsLibraryItemAtItsPath(item)};
+  const std::string folder{listed ? tag->m_strPath
+                                  : URIUtils::GetDirectory(SettingsPathOf(item.GetPath()))};
+
+  CFolderScrapers& folderScrapers{CFolderScrapers::Get()};
+  const std::variant<CFolderScrapers::Scraper, unsigned int> found{folderScrapers.Find(folder)};
+  CFolderScrapers::Scraper scraper;
+  if (const auto* remembered{std::get_if<CFolderScrapers::Scraper>(&found)})
+    scraper = *remembered;
+  else
+  {
+    folderScrapers.Watch();
+    scraper = WithDatabase(
+        [&folder](CVideoDatabase& db)
+        {
+          SScanSettings settings;
+          bool foundDirectly{false};
+          const ADDON::ScraperPtr info{db.GetScraperForPath(folder, settings, foundDirectly)};
+          return CFolderScrapers::Scraper{
+              .found = info && info->Content() != ADDON::ContentType::NONE,
+              .isTvShowSourceRoot = IsTvShowSourceRoot(info, settings, foundDirectly)};
+        });
+    folderScrapers.Remember(folder, scraper, std::get<unsigned int>(found));
+  }
+  return scraper.found && (ownFolder || !scraper.isTvShowSourceRoot);
+}
+
+void RememberFolderScraper(const std::string& folder, bool hasScraper)
+{
+  CFolderScrapers::Get().Remember(folder, {.found = hasScraper});
+}
+
+void ForgetFolderScrapers()
+{
+  CFolderScrapers::Get().Forget();
 }
 
 bool GetSeasonsByWhere(const std::string& strBaseDir,

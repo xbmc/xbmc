@@ -43,6 +43,7 @@
 #include "video/VideoDatabase.h"
 #include "video/VideoFileItemClassify.h"
 #include "video/VideoInfoScanner.h"
+#include "video/VideoLibrary.h"
 #include "video/VideoThumbLoader.h"
 #include "video/dialogs/GUIDialogVideoManagerVersions.h"
 #include "video/tags/IVideoInfoTagLoader.h"
@@ -118,18 +119,6 @@ std::shared_ptr<CFileItem> GetScanItem(const std::shared_ptr<CFileItem>& item)
     return scanItem;
   }
   return item;
-}
-
-// The Blu-ray playlist path of a movie or music video is below its disc, so the settings are taken
-// from the disc's own path, as the scan does. A stack's settings are those of its first part, as
-// GetScraperForPath() finds them.
-std::string GetSettingsPath(std::string path)
-{
-  if (URIUtils::IsStack(path))
-    path = XFILE::CStackDirectory::GetFirstStackedFile(path);
-  if (URIUtils::IsBlurayPath(path))
-    path = URIUtils::GetDiscFile(path);
-  return path;
 }
 
 // The files a path stands for: the parts of a stack, and the disc that a Blu-ray playlist is on
@@ -234,7 +223,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
   std::string settingsPath{m_scanItem->GetPath()};
   if (m_item->GetVideoContentType() == VideoDbContentType::MOVIES ||
       m_item->GetVideoContentType() == VideoDbContentType::MUSICVIDEOS)
-    settingsPath = GetSettingsPath(settingsPath);
+    settingsPath = LIBRARY::SettingsPathOf(settingsPath);
   VIDEO::SScanSettings scanSettings;
   CVideoDatabase::ScraperCache scrapers;
   ScraperPtr scraper = db.GetScraperForPath(settingsPath, scanSettings, &scrapers);
@@ -762,8 +751,9 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
           // on its own file and with the settings of that, also when another of its versions was
           // asked for, or made the default since
           db.GetMovieInfo({}, *m_item->GetVideoInfoTag(), m_item->GetVideoInfoTag()->m_iDbId);
-          db.GetScraperForPath(GetSettingsPath(m_item->GetVideoInfoTag()->m_strFileNameAndPath),
-                               scanSettings, &scrapers);
+          db.GetScraperForPath(
+              LIBRARY::SettingsPathOf(m_item->GetVideoInfoTag()->m_strFileNameAndPath),
+              scanSettings, &scrapers);
         }
       }
 

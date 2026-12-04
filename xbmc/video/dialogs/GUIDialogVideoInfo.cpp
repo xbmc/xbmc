@@ -35,6 +35,7 @@
 #include "imagefiles/ImageFileURL.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "media/ItemCapabilities.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "music/MusicDatabase.h"
 #include "music/dialogs/GUIDialogMusicInfo.h"
@@ -278,16 +279,8 @@ bool CGUIDialogVideoInfo::OnMessage(CGUIMessage& message)
 
 void CGUIDialogVideoInfo::UpdateRefreshButton()
 {
-  // @todo add support to refresh movie version information
-  // A version is also listed by its file, and the dialog may have moved on to another item since it
-  // was opened, or a refresh may have made the movie a version of another
-  const CVideoInfoTag* tag{m_movieItem->GetVideoInfoTag()};
-  const bool isVersion{VIDEO::IsVideoAssetFile(*m_movieItem) ||
-                       (tag->GetMediaType() == MEDIA::TYPE::MOVIE && tag->m_iDbId > 0 &&
-                        !tag->IsDefaultVideoVersion())};
-  const bool userCanWrite{
-      CServiceBroker::GetSettingsComponent()->GetProfileManager()->CanWriteDatabases()};
-  CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_REFRESH, m_refreshEnabled && !isVersion && userCanWrite);
+  CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_REFRESH,
+                              MEDIA::Can(*m_movieItem, MEDIA::Capability::REFRESH));
 }
 
 void CGUIDialogVideoInfo::OnInitWindow()
@@ -299,32 +292,23 @@ void CGUIDialogVideoInfo::OnInitWindow()
   m_hasUpdatedItems = false;
   m_bViewReview = true;
 
-  const std::shared_ptr<CProfileManager> profileManager =
-      CServiceBroker::GetSettingsComponent()->GetProfileManager();
-  const bool userCanWrite = profileManager->CanWriteDatabases();
+  const CFileItem& item{*m_movieItem};
+  const bool canChooseArt{MEDIA::Can(item, MEDIA::Capability::CHOOSE_ART)};
+  const MEDIA::TYPE type{m_movieItem->GetVideoInfoTag()->GetMediaType()};
 
   UpdateRefreshButton();
 
-  if (userCanWrite)
-    CONTROL_ENABLE_ON_CONDITION(
-        CONTROL_BTN_GET_THUMB,
-        !StringUtils::StartsWithNoCase(m_movieItem->GetVideoInfoTag()->GetUniqueID(), "plugin"));
-  else
-    CONTROL_DISABLE(CONTROL_BTN_GET_THUMB);
-
-  // Disable video user rating button for plugins and sets as they don't have tables to save this
+  CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_GET_THUMB, canChooseArt);
+  CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_GET_FANART,
+                              canChooseArt &&
+                                  (type == MEDIA::TYPE::MOVIE || type == MEDIA::TYPE::TV_SHOW ||
+                                   type == MEDIA::TYPE::SEASON));
   CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_USERRATING,
-                              !m_movieItem->IsPlugin() &&
-                                  m_movieItem->GetVideoInfoTag()->GetMediaType() !=
-                                      MEDIA::TYPE::VIDEO_COLLECTION);
-
-  VideoDbContentType type = m_movieItem->GetVideoContentType();
-  if ((type == VideoDbContentType::TVSHOWS || type == VideoDbContentType::MOVIES) && userCanWrite)
-    CONTROL_ENABLE_ON_CONDITION(
-        CONTROL_BTN_GET_FANART,
-        !StringUtils::StartsWithNoCase(m_movieItem->GetVideoInfoTag()->GetUniqueID(), "plugin"));
-  else
-    CONTROL_DISABLE(CONTROL_BTN_GET_FANART);
+                              MEDIA::Can(item, MEDIA::Capability::USER_RATING));
+  CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_MANAGE_VIDEO_VERSIONS,
+                              MEDIA::Can(item, MEDIA::Capability::MANAGE_VARIANTS));
+  CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_MANAGE_VIDEO_EXTRAS,
+                              MEDIA::Can(item, MEDIA::Capability::MANAGE_EXTRAS));
 
   Update();
 
@@ -334,14 +318,10 @@ void CGUIDialogVideoInfo::OnInitWindow()
 bool CGUIDialogVideoInfo::OnAction(const CAction &action)
 {
   int userrating = m_movieItem->GetVideoInfoTag()->m_iUserRating;
-  if (action.GetID() == ACTION_INCREASE_RATING)
+  if (action.GetID() == ACTION_INCREASE_RATING || action.GetID() == ACTION_DECREASE_RATING)
   {
-    SetUserrating(userrating + 1);
-    return true;
-  }
-  else if (action.GetID() == ACTION_DECREASE_RATING)
-  {
-    SetUserrating(userrating - 1);
+    if (MEDIA::Can(*m_movieItem, MEDIA::Capability::USER_RATING))
+      SetUserrating(action.GetID() == ACTION_INCREASE_RATING ? userrating + 1 : userrating - 1);
     return true;
   }
   else if (action.GetID() == ACTION_SHOW_INFO)

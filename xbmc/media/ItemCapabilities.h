@@ -20,9 +20,8 @@ namespace KODI::MEDIA
  * databases (or the master user); only VARIANTS and EXTRAS don't.
  *
  * A capability states what the item is able to do. Transient state is left to the caller:
- * whether a library scan is running, whether a scraper is set for the item's source, the
- * item's current watched state or resume point, and database lookups such as whether
- * any TV show exists to link a movie to.
+ * whether a library scan is running, the item's current watched state or resume point, and
+ * database lookups such as whether any TV show exists to link a movie to.
  */
 enum class Capability
 {

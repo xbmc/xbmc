@@ -71,6 +71,7 @@
 #include "video/VideoDbUrl.h"
 #include "video/VideoFileItemClassify.h"
 #include "video/VideoInfoTag.h"
+#include "video/VideoLibrary.h"
 #include "video/VideoLibraryQueue.h"
 #include "video/VideoManagerTypes.h"
 #include "video/VideoThumbLoader.h"
@@ -7492,6 +7493,7 @@ void CVideoDatabase::RemoveContentForPath(const std::string& strPath,
   {
     CLog::LogF(LOGERROR, "({}) failed", strPath);
   }
+  VIDEO::LIBRARY::ForgetFolderScrapers();
   if (progress)
     progress->Close();
 }
@@ -7552,6 +7554,7 @@ void CVideoDatabase::SetScraperForPath(const std::string& filePath, const Scrape
   {
     CLog::LogF(LOGERROR, "({}) failed", filePath);
   }
+  VIDEO::LIBRARY::ForgetFolderScrapers();
 }
 
 bool CVideoDatabase::ScraperInUse(const std::string &scraperID) const

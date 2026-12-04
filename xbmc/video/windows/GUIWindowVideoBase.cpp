@@ -71,6 +71,7 @@
 #include "video/VideoDbPaths.h"
 #include "video/VideoFileItemClassify.h"
 #include "video/VideoInfoScanner.h"
+#include "video/VideoLibrary.h"
 #include "video/VideoLibraryQueue.h"
 #include "video/VideoManagerTypes.h"
 #include "video/VideoUtils.h"
@@ -327,13 +328,15 @@ bool CGUIWindowVideoBase::OnItemInfo(const CFileItem& fileItem)
 
   m_database.Close();
 
-  if (scraper && scraper->Content() == ContentType::TVSHOWS && foundDirectly &&
-      !settings.parent_name_root) // dont lookup on root tvshow folder
+  if (VIDEO::LIBRARY::IsTvShowSourceRoot(scraper, settings,
+                                         foundDirectly)) // dont lookup on root tvshow folder
   {
-    // an add-on can list its items at the root of such a source, show their own information
+    // an add-on can list its items at the root of such a source, show their own information; a
+    // library show among them is refreshed as a show
     if (!fileItem.IsPlugin() && !fileItem.IsScript())
       return true;
-    scraper.reset();
+    if (!VIDEO::LIBRARY::IsLibraryItemAtItsPath(fileItem))
+      scraper.reset();
   }
 
   CFileItem item(fileItem);
@@ -498,10 +501,6 @@ CGUIWindowVideoBase::ShowInfoResult CGUIWindowVideoBase::ShowInfo(
     bHasInfo = true;
     movieDetails = *item->GetVideoInfoTag();
   }
-
-  // The dialog itself refuses to refresh a movie version
-  pDlgInfo->EnableItemRefresh((info != nullptr && info->Content() != ContentType::NONE) ||
-                              item->GetVideoContentType() == VideoDbContentType::MOVIE_SETS);
 
   bool needsRefresh = false;
   // changes made in the dialog before a refresh, which may fail or not run at all
