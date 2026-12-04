@@ -163,27 +163,24 @@ bool CDVDInputStreamBluray::Open()
     CFileItem item(url2, false);
     openDisc = VIDEO::IsProtectedBlurayDisc(item);
 
-    // check for a menu call for an image file
+    // Remove udf:// if present, also when resuming, so that the image is opened as a stream
+    if (url2.IsProtocol("udf"))
+    {
+      item.SetPath(url2.GetHostName());
+      openDisc = VIDEO::IsProtectedBlurayDisc(item);
+    }
+
+    if (item.IsDiscImage())
+    {
+      if (!OpenStream(item))
+        return false;
+
+      openStream = true;
+    }
+
     if (StringUtils::EqualsNoCase(filename, "menu") &&
         !(m_item.GetStartOffset() == STARTOFFSET_RESUME && m_item.IsResumable()))
-    {
       resumable = false;
-
-      // Remove udf:// if present
-      if (url2.IsProtocol("udf"))
-      {
-        item.SetPath(url2.GetHostName());
-        openDisc = VIDEO::IsProtectedBlurayDisc(item);
-      }
-
-      if (item.IsDiscImage())
-      {
-        if (!OpenStream(item))
-          return false;
-
-        openStream = true;
-      }
-    }
   }
   else if (m_item.IsDiscImage())
   {
