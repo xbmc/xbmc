@@ -9,6 +9,7 @@
 #include "DiscsUtils.h"
 
 #include "FileItem.h"
+#include "ServiceBroker.h"
 #include "URIUtils.h"
 #include "URL.h"
 
@@ -16,9 +17,13 @@
 // dvd inputstream so they can be used by other components. Or just use libdvdnav directly.
 #include "cores/VideoPlayer/DVDInputStreams/DVDInputStreamNavigator.h"
 #include "filesystem/File.h"
+#if defined(HAVE_LIBBLURAY)
+#include "filesystem/BlurayDiscCache.h"
+#endif
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -60,6 +65,18 @@ bool UTILS::DISCS::IsBlurayDiscImage(const std::string& path)
   };
   CURL url("udf://");
   url.SetHostName(path);
+
+#if defined(HAVE_LIBBLURAY)
+  // A disc whose playlists the disc cache holds was read as a bluray, so it isn't mounted again to
+  // be probed while the image is the one they were read from. A scan asks once for each episode on
+  // a disc, and the directory cache, which answers the probe without a mount, doesn't hold the
+  // disc's listing for long while other discs are read.
+  const std::shared_ptr<XFILE::CBlurayDiscCache> cache{CServiceBroker::GetBlurayDiscCache()};
+  std::string fingerprint;
+  if (cache && cache->HasMaps(url.Get(), fingerprint) && !fingerprint.empty() &&
+      fingerprint == XFILE::CBlurayDiscCache::GetFingerprint(path))
+    return true;
+#endif
 
   return std::ranges::any_of(blurayFiles,
                              [&url](std::string_view file)
