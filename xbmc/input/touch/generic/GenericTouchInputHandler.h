@@ -95,4 +95,7 @@ private:
 
   TouchGestureState m_gestureState = TouchGestureUnknown;
   TouchGestureState m_gestureStateOld = TouchGestureUnknown;
+  // position of a tap with two pointers, from where they went down
+  float m_tapX = 0.0f;
+  float m_tapY = 0.0f;
 };
