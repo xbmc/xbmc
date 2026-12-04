@@ -443,8 +443,8 @@ void CPeripheralCecAdapter::Process(void)
   bool bStandbyOnExitAllowed(true);
   {
     std::unique_lock lock(m_critSection);
-    // quitting Kodi and shutting the system down both end up here with m_bGoingToStandby unset,
-    // so tell them apart by exit code and let them be configured separately
+    // m_bGoingToStandby marks an actual system sleep, so a quit and a shutdown are
+    // told apart by exit code and can be configured separately
     const bool bQuittingApp = !m_bGoingToStandby && m_iExitCode == EXITCODE_QUIT;
 
     bSendStandbyCommands = m_iExitCode != EXITCODE_REBOOT && m_iExitCode != EXITCODE_RESTARTAPP &&
@@ -2012,8 +2012,6 @@ void CPeripheralCecAdapter::ProcessStandbyDevices(void)
     std::unique_lock lock(m_critSection);
     bStandby = m_bStandbyPending;
     m_bStandbyPending = false;
-    if (bStandby)
-      m_bGoingToStandby = true;
   }
 
   if (bStandby)
