@@ -8,6 +8,7 @@ import java.util.HashSet;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 
 import android.app.Notification;
 import android.app.NotificationManager;
@@ -119,7 +120,7 @@ public class XBMCJsonRPC
           "{ \"jsonrpc\": \"2.0\", \"method\": \"VideoLibrary.GetMusicVideoDetails\", \"params\": { \"musicvideoid\" : %s, \"properties\" : [\"title\", \"artist\", \"art\", \"file\"] }, \"id\": \"%s\" }";
 
   private String RETRIEVE_FILE_ITEMS =
-          "{ \"jsonrpc\": \"2.0\", \"method\": \"Files.GetDirectory\", \"params\": { \"directory\" : \"%s\" }, \"id\": \"%s\" }";
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"Files.GetDirectory\", \"params\": { \"directory\" : %s }, \"id\": \"%s\" }";
 
   private NotificationManager mNotificationManager;
 
@@ -830,7 +831,7 @@ public class XBMCJsonRPC
 
     try
     {
-      JsonObject req = request_object(String.format(RETRIEVE_FILE_ITEMS, url, "1"));
+      JsonObject req = request_object(String.format(RETRIEVE_FILE_ITEMS, new JsonPrimitive(url).toString(), "1"));
 
       if (req == null)
         return null;
