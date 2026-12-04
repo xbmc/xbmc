@@ -1509,6 +1509,9 @@ public:
    \return the movie, or -1 if there is none or more than one
    */
   int GetMovieIdInFolder(const std::string& folder, const std::string& excludedFolder);
+  //! \brief Each of the movies GetMovieIdInFolder() looks for
+  std::vector<int> GetMovieIdsInFolder(const std::string& folder,
+                                       const std::string& excludedFolder);
 
   //! \brief The movies the files of a folder are versions of, by file name
   struct FolderMovies

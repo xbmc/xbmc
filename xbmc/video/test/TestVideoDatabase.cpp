@@ -2860,10 +2860,12 @@ TEST_F(TestVideoDatabase, GetMovieIdInFolderFindsTheMovieOnTheDiscsBesideAnExtra
   ASSERT_GT(AddMovie(URIUtils::GetBlurayPlaylistPath(extras + "ALIENS_BONUS.iso", 800)), 0);
 
   EXPECT_EQ(idMovie, m_db.GetMovieIdInFolder(folder, extras));
+  EXPECT_EQ(std::vector<int>{idMovie}, m_db.GetMovieIdsInFolder(folder, extras));
 
   // Nor is there a single movie where a folder holds two
   ASSERT_GT(AddMovie(folder + "Aliens (1986) Special Edition.mkv"), 0);
   EXPECT_EQ(-1, m_db.GetMovieIdInFolder(folder, extras));
+  EXPECT_EQ(2u, m_db.GetMovieIdsInFolder(folder, extras).size());
 }
 
 // A refresh removes a disc's versions to add them again, which leaves its folder as it was

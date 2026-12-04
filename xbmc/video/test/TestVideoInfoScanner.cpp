@@ -25,6 +25,9 @@
 #include "filesystem/MultiPathDirectory.h"
 #include "filesystem/PluginDirectory.h"
 #include "filesystem/SpecialProtocol.h"
+#if defined(HAS_UDFREAD)
+#include "filesystem/UDFContext.h"
+#endif
 #include "interfaces/AnnouncementManager.h"
 #include "interfaces/generic/ILanguageInvocationHandler.h"
 #include "interfaces/generic/ILanguageInvoker.h"
@@ -337,6 +340,8 @@ public:
   }
 
   using CVideoInfoScanner::CanLookUpMovieAlongside;
+  using CVideoInfoScanner::ReadExtrasDiscs;
+  using CVideoInfoScanner::ReadMovieDisc;
 
   //! Looks the movies of \p folders beside each other up together, rather than of 64
   void LimitFoldersLookedUpTogether(size_t folders) { m_foldersLookedUpTogether = folders; }
@@ -451,6 +456,17 @@ public:
   bool ListedTimeIsOwn(const std::string& folder) const override
   {
     return listedTimeIsOwn ? listedTimeIsOwn(folder) : TestScanner::ListedTimeIsOwn(folder);
+  }
+
+  //! Called with a folder each time the discs of its movies are about to be queued to be read
+  //! ahead, as their look-ups are set up
+  std::function<void(const std::string& folder)> beforeQueuingDiscs;
+
+  void ReadDiscsAhead(const ItemLookups& batch) override
+  {
+    if (beforeQueuingDiscs)
+      beforeQueuingDiscs(batch.items->GetPath());
+    TestScanner::ReadDiscsAhead(batch);
   }
 };
 
@@ -4175,6 +4191,35 @@ TEST_F(TestVideoInfoScanner, AllTheMoviesOfATreeOfMoreFoldersThanAreLookedUpToge
     EXPECT_GT(m_db.GetMovieId(movie), 0) << movie;
 }
 
+// A folder that sets up its folders only in its turn, as a collection of many movies does, is added
+// before the folder after it is set up, so that the discs read ahead for that one's movie aren't
+// queued before those of the collection's, which the scan comes to first. Watched where the discs
+// are queued rather than where folders are listed, as the folder holding both lists the folder
+// after it before either is scanned.
+TEST_F(TestVideoInfoScanner, ACollectionsDiscsAreQueuedBeforeThoseOfTheFolderAfterIt)
+{
+  const std::string collection{Folder(m_root, "A Collection")};
+  for (int film = 1; film <= 9; ++film)
+  {
+    const std::string title{StringUtils::Format("Film {} (2010)", film)};
+    FolderMovie(Folder(collection, title), title + ".mkv");
+  }
+  FolderMovie(Folder(m_root, "Zed (2011)"), "Zed (2011).mkv");
+
+  HookedScanner scanner{m_settings};
+  std::vector<std::string> queuing;
+  scanner.beforeQueuingDiscs = [&queuing](const std::string& folder)
+  { queuing.push_back(URIUtils::GetFileOrFolderName(folder)); };
+  scanner.Scan(m_root);
+
+  const auto lastFilm{std::ranges::find(queuing, "Film 9 (2010)")};
+  const auto zed{std::ranges::find(queuing, "Zed (2011)")};
+  ASSERT_NE(queuing.end(), lastFilm);
+  ASSERT_NE(queuing.end(), zed);
+  EXPECT_LT(lastFilm, zed) << StringUtils::Join(queuing, ", ");
+  EXPECT_EQ(10, CountMovies());
+}
+
 // A folder that isn't scanned alongside those beside it, here one of music videos, is added once the
 // movies of every batch of folders before it are, though the next batch is looked up before the one
 // before it is added
@@ -4204,6 +4249,63 @@ TEST_F(TestVideoInfoScanner, AFolderScannedOnItsOwnWaitsForEveryBatchBeforeIt)
                                       "G Film (2007).mkv"}),
             added);
 }
+
+#if defined(HAS_UDFREAD) && defined(HAVE_LIBBLURAY)
+// A disc reader mounts a disc image's volume once, to find the disc's index and to list and read
+// its playlists alike, whether the disc is a movie's or among extras
+TEST_F(TestVideoInfoScanner, ADiscImageIsMountedOnceToBeReadAhead)
+{
+  const std::string image{XBMC_REF_FILE_PATH(
+      "xbmc/video/test/testdata/moviestack_blurayiso/Movie_(2001)/Movie_(2001)_part1.iso")};
+  const TestScanner scanner{m_settings};
+  size_t before{XFILE::CUDFContext::Mounts()};
+  scanner.ReadMovieDisc(CFileItem{image, false});
+  EXPECT_EQ(before + 1, XFILE::CUDFContext::Mounts());
+
+  // The image's folder holds the movie's two discs
+  CServiceBroker::GetBlurayDiscCache()->Clear();
+  before = XFILE::CUDFContext::Mounts();
+  scanner.ReadExtrasDiscs(URIUtils::GetDirectory(image));
+  EXPECT_EQ(before + 2, XFILE::CUDFContext::Mounts());
+}
+
+// The extras beside several movies of the library go to none of them, so a disc among them isn't
+// read, also where each of the movies has a folder of its own
+TEST_F(TestVideoInfoScanner, AnExtrasDiscBesideMoviesInFoldersOfTheirOwnIsNotReadAhead)
+{
+  const std::string collection{Folder(m_root, "Alien Collection")};
+  for (const std::string name : {"Alien (1979)", "Aliens (1986)"})
+    FolderMovie(Folder(collection, name), name + ".mkv");
+  Scan();
+  ASSERT_EQ(2, CountMovies());
+
+  ASSERT_TRUE(XFILE::CFile::Copy(
+      XBMC_REF_FILE_PATH(
+          "xbmc/video/test/testdata/moviestack_blurayiso/Movie_(2001)/Movie_(2001)_part1.iso"),
+      URIUtils::AddFileToFolder(Folder(collection, "Extras"), "Bonus.iso")));
+  FolderMovie(Folder(collection, "Alien 3 (1992)"), "Alien 3 (1992).mkv");
+  const size_t before{XFILE::CUDFContext::Mounts()};
+  Scan();
+
+  EXPECT_EQ(3, CountMovies());
+  EXPECT_EQ(0, CountExtras());
+  EXPECT_EQ(before, XFILE::CUDFContext::Mounts());
+}
+
+// A scan stopped while a folder of extras is read ahead reads no more of its discs, as its end
+// waits for the reader
+TEST_F(TestVideoInfoScanner, AStoppedScanReadsNoMoreExtrasDiscsAhead)
+{
+  const std::string image{XBMC_REF_FILE_PATH(
+      "xbmc/video/test/testdata/moviestack_blurayiso/Movie_(2001)/Movie_(2001)_part1.iso")};
+  TestScanner scanner{m_settings};
+  scanner.Stop();
+  CServiceBroker::GetBlurayDiscCache()->Clear();
+  const size_t before{XFILE::CUDFContext::Mounts()};
+  scanner.ReadExtrasDiscs(URIUtils::GetDirectory(image));
+  EXPECT_EQ(before, XFILE::CUDFContext::Mounts());
+}
+#endif
 
 // However many folders are looked up together, the library is written in the same order, so is the
 // same. The source holds a disc, extras, a folder whose few folders are planned ahead, one of them

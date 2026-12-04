@@ -11,6 +11,7 @@
 #include "utils/RegExp.h"
 #include "video/Bookmark.h"
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -64,10 +65,12 @@ std::span<const std::string_view> GetOpticalMediaFiles();
   holds. The folder may itself be a disc. A folder below it holding a .nomedia file is skipped.
  \param folder [in] the folder of video extras
  \param callback [in] called for each video
- \return whether every folder looked in could be listed
+ \param stop [in] no more folders are looked in once it is set, if given
+ \return whether every folder looked in could be listed, and none was left as it was stopped
  */
 bool EnumerateVideoExtras(const std::string& folder,
-                          const std::function<void(const std::shared_ptr<CFileItem>&)>& callback);
+                          const std::function<void(const std::shared_ptr<CFileItem>&)>& callback,
+                          const std::atomic<bool>* stop = nullptr);
 
 /*! \brief Retrieve a hash of a folder's listing, from the names, sizes and dates of its items
  \param items the listing, sorted so that the hash is the same on every platform

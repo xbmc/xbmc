@@ -211,8 +211,12 @@ std::string GetOpticalMediaPath(const CFileItem& item)
 }
 
 bool EnumerateVideoExtras(const std::string& folder,
-                          const std::function<void(const std::shared_ptr<CFileItem>&)>& callback)
+                          const std::function<void(const std::shared_ptr<CFileItem>&)>& callback,
+                          const std::atomic<bool>* stop /* = nullptr */)
 {
+  if (stop && *stop)
+    return false;
+
   if (const std::string disc{GetOpticalMediaPath(CFileItem{folder, true})}; !disc.empty())
   {
     callback(std::make_shared<CFileItem>(disc, false));
@@ -234,8 +238,10 @@ bool EnumerateVideoExtras(const std::string& folder,
   bool listed{true};
   for (const auto& item : items)
   {
+    if (stop && *stop)
+      return false;
     if (item->IsFolder() && !CInfoScanner::HasNoMedia(item->GetPath()))
-      listed = EnumerateVideoExtras(item->GetPath(), callback) && listed;
+      listed = EnumerateVideoExtras(item->GetPath(), callback, stop) && listed;
   }
   return listed;
 }

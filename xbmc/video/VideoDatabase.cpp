@@ -1323,13 +1323,24 @@ int CVideoDatabase::GetMovieId(const std::string& strFilenameAndPath, const Fold
 
 int CVideoDatabase::GetMovieIdInFolder(const std::string& folder, const std::string& excludedFolder)
 {
+  const std::vector<int> movies{GetMovieIdsInFolder(folder, excludedFolder)};
+  if (movies.size() == 1)
+    return movies.front();
+
+  CLog::LogF(LOGDEBUG, "{} movies found in {}", movies.size(), CURL::GetRedacted(folder));
+  return -1;
+}
+
+std::vector<int> CVideoDatabase::GetMovieIdsInFolder(const std::string& folder,
+                                                     const std::string& excludedFolder)
+{
   if (!m_pDB || !m_pDS)
-    return -1;
+    return {};
 
   std::vector<std::pair<int, std::string>> paths;
   std::vector<std::pair<int, std::string>> excludedPaths;
   if (!GetSubPaths(folder, paths, false) || !GetSubPaths(excludedFolder, excludedPaths, false))
-    return -1;
+    return {};
 
   std::vector<std::string> pathIds;
   for (const auto& [idPath, path] : paths)
@@ -1339,7 +1350,7 @@ int CVideoDatabase::GetMovieIdInFolder(const std::string& folder, const std::str
       pathIds.emplace_back(std::to_string(idPath));
   }
   if (pathIds.empty())
-    return -1;
+    return {};
 
   std::string sql;
   try
@@ -1352,19 +1363,17 @@ int CVideoDatabase::GetMovieIdInFolder(const std::string& folder, const std::str
           StringUtils::Join(pathIds, ",") + ")";
     m_pDS->query(sql);
 
-    int idMovie{-1};
-    if (m_pDS->num_rows() == 1)
-      idMovie = m_pDS->fv(0).get_asInt();
-    else
-      CLog::LogF(LOGDEBUG, "{} movies found in {}", m_pDS->num_rows(), CURL::GetRedacted(folder));
+    std::vector<int> movies;
+    for (; !m_pDS->eof(); m_pDS->next())
+      movies.push_back(m_pDS->fv(0).get_asInt());
     m_pDS->close();
-    return idMovie;
+    return movies;
   }
   catch (...)
   {
     CLog::LogF(LOGERROR, "error during query: {}", sql);
   }
-  return -1;
+  return {};
 }
 
 int CVideoDatabase::GetTvShowId(const std::string& strPath)

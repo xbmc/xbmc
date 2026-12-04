@@ -492,6 +492,35 @@ TEST(TestVideoUtils, EnumerateVideoExtrasSaysWhetherItCouldListTheFolder)
   XFILE::CDirectory::RemoveRecursive(root);
 }
 
+TEST(TestVideoUtils, EnumerateVideoExtrasLooksInNoMoreFoldersOnceStopped)
+{
+  std::error_code ec;
+  std::string root{fs::create_temp_directory(ec)};
+  ASSERT_FALSE(ec);
+  URIUtils::AddSlashAtEnd(root);
+  CreateFiles(root, {"Extras/Trailer.mkv", "Extras/A/One.mkv", "Extras/B/Two.mkv"});
+
+  std::atomic<bool> stop{false};
+  std::vector<std::string> videos;
+  const auto found{[&videos, &stop](const std::shared_ptr<CFileItem>& item)
+                   {
+                     videos.push_back(URIUtils::GetFileName(item->GetPath()));
+                     stop = videos.size() == 2;
+                   }};
+  EXPECT_FALSE(
+      VIDEO::UTILS::EnumerateVideoExtras(URIUtils::AddFileToFolder(root, "Extras/"), found, &stop));
+  EXPECT_EQ(2u, videos.size());
+
+  // Without it all are looked in, as a movie's extras are recorded only once all were
+  videos.clear();
+  stop = true;
+  EXPECT_TRUE(
+      VIDEO::UTILS::EnumerateVideoExtras(URIUtils::AddFileToFolder(root, "Extras/"), found));
+  EXPECT_EQ(3u, videos.size());
+
+  XFILE::CDirectory::RemoveRecursive(root);
+}
+
 TEST(TestVideoUtils, EnumerateVideoExtrasTakesADiscAsOneVideo)
 {
   std::error_code ec;

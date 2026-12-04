@@ -201,6 +201,8 @@ class ISetInfoTagLoader;
       bool leftOut{false};
       //! The folders it holds that the bar didn't know, and counted as found
       size_t found{0};
+      //! Whether the discs in its folders of extras are queued to be read ahead
+      bool extrasReadAhead{false};
       //! The folders it holds to scan, by path, planned before its turn so that their movies are
       //! looked up ahead
       std::vector<std::pair<std::string, std::unique_ptr<DirectoryScan>>> plannedAhead;
@@ -224,6 +226,7 @@ class ISetInfoTagLoader;
     void TakeBackPlan(const DirectoryScan& scan);
     //! \brief The second part of DoScan(): the directory's items looked up and added
     void RetrieveDirectory(DirectoryScan& scan);
+    void SetUpLookups(const DirectoryScan& scan, ItemLookups& batch);
     //! \brief Name a directory's content, scraper and source in the progress title as its items
     //! are added, or as it is planned in its turn, not as it is planned ahead, which may be while
     //! those of the folders before it still are
@@ -280,6 +283,8 @@ class ISetInfoTagLoader;
       std::vector<std::optional<unsigned int>> failedLookups;
       //! The index in the run of its first entry
       size_t first{0};
+      //! Whether it sets up folders in its turn, whose discs are queued then
+      bool setsUpFoldersInItsTurn{false};
     };
     //! \brief Have the movies of a batch looked up in a run, after those of the batches added before
     void AddAlongside(CVideoLookups::CRun& run, AlongsideBatch& batch);
@@ -479,6 +484,16 @@ class ISetInfoTagLoader;
                           bool useLocal,
                           const LookupRequest& request,
                           VideoLookup& lookup) const;
+
+    //! \brief Have the discs of a directory's movies about to be looked up read ahead. Virtual, so
+    //! that a test can see the order they are queued in.
+    virtual void ReadDiscsAhead(const ItemLookups& batch);
+    //! \brief Have the discs in a directory's folders of extras read ahead
+    void ReadExtrasDiscsAhead(DirectoryScan& scan);
+    //! \brief Read what adding a disc's movie reads of the disc, into the disc cache
+    void ReadMovieDisc(const CFileItem& movie) const;
+    //! \brief Read what adding a folder of extras reads of the discs in it, into the disc cache
+    void ReadExtrasDiscs(const std::string& folder) const;
 
     //! \brief The edition a movie's file or folder name gives
     std::string MovieEdition(const CFileItem& item,
@@ -979,5 +994,9 @@ class ISetInfoTagLoader;
     //! Editions known to the library, cached for the duration of a scan
     std::vector<std::string> m_videoVersionTypes;
     bool m_videoVersionTypesCached{false};
+
+    //! Last, so that its threads are joined before the members they use go. Mutable, as a look-up
+    //! drops a disc the scan turns out not to need.
+    mutable CDiscReadAhead m_discReadAhead{4, 2};
   };
   } // namespace KODI::VIDEO

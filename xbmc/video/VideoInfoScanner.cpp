@@ -29,6 +29,9 @@
 #include "filesystem/MultiPathDirectory.h"
 #include "filesystem/PluginDirectory.h"
 #include "filesystem/StackDirectory.h"
+#if defined(HAS_UDFREAD)
+#include "filesystem/UDFContext.h"
+#endif
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "interfaces/AnnouncementManager.h"
@@ -338,6 +341,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
         }
       }
 
+      m_discReadAhead.Stop();
+
       if (!bCancelled)
       {
         // An empty set cleans the whole library, which a scan of part of it must not do
@@ -374,6 +379,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
     catch (...)
     {
       CLog::Log(LOGERROR, "VideoInfoScanner: Exception while scanning.");
+      // Before the scan is announced as finished, as where nothing throws
+      m_discReadAhead.Stop();
     }
 
     m_bRunning = false;
@@ -447,6 +454,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     if (!m_bStop)
       CLog::Log(LOGINFO, "VideoInfoScanner: Stopping the scan");
     m_bStop = true;
+    m_discReadAhead.Abandon();
   }
 
   std::pair<CInfoScanner::ScanComplete, CInfoScanner::ContentFound> CVideoInfoScanner::DoScan(
@@ -869,8 +877,26 @@ CVideoInfoScanner::~CVideoInfoScanner()
     m_useFolderNames = scan.settings.parent_name;
 
     const unsigned int failedLookups{m_failedLookups};
-    EndRetrieve(scan, RetrieveVideoInfo(scan.items, scan.settings.parent_name_root, scan.content),
-                failedLookups);
+    m_database.Open();
+    ItemLookups batch;
+    SetUpLookups(scan, batch);
+    PlanLookups(batch);
+    ReadDiscsAhead(batch);
+    CVideoLookups::Run(
+        static_cast<size_t>(scan.items.Size()), LookUpThreads(),
+        [this, &batch](size_t i) { LookUpItem(batch, i); },
+        [this, &batch](size_t i) { return HandBackItem(batch, i); }, m_bStop);
+    EndLookups(batch);
+    m_database.Close();
+    EndRetrieve(scan, batch.foundSomeInfo, failedLookups);
+  }
+
+  void CVideoInfoScanner::SetUpLookups(const DirectoryScan& scan, ItemLookups& batch)
+  {
+    batch.items = &scan.items;
+    batch.bDirNames = scan.settings.parent_name_root;
+    batch.content = scan.content;
+    batch.useFolderNames = scan.settings.parent_name;
   }
 
   void CVideoInfoScanner::SetProgressTitle(const DirectoryScan& scan) const
@@ -1113,6 +1139,15 @@ CVideoInfoScanner::~CVideoInfoScanner()
               PlanAhead(*subfolder, budget);
             }
             lookUp(std::move(subfolder));
+            // One that sets folders up in its turn is added before the next is planned, so that
+            // their discs are queued before those of the folders after it
+            if (batches.back().setsUpFoldersInItsTurn)
+            {
+              addLookedUp(false);
+              if (m_bStop)
+                break;
+              continue;
+            }
             // Bounded, so that a first scan of a large source doesn't list and hold every folder
             // before its first movie is added
             if (group.folders >= m_foldersLookedUpTogether)
@@ -1179,6 +1214,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
     for (const std::string& extrasFolder : extrasFolders)
     {
+      const CDiscReadAhead::CTaken discs{m_discReadAhead, extrasFolder};
+      // After its discs, which may have been waited for
       if (m_bStop)
         break;
       AddExtrasFolder(strDirectory, extrasFolder);
@@ -1286,29 +1323,41 @@ CVideoInfoScanner::~CVideoInfoScanner()
     const auto setUp{[this](DirectoryScan& scan)
                      {
                        scan.lookups = std::make_unique<ItemLookups>();
-                       ItemLookups& batch{*scan.lookups};
-                       batch.items = &scan.items;
-                       batch.bDirNames = scan.settings.parent_name_root;
-                       batch.content = scan.content;
-                       batch.useFolderNames = scan.settings.parent_name;
-                       PlanLookups(batch);
+                       SetUpLookups(scan, *scan.lookups);
+                       PlanLookups(*scan.lookups);
+                       ReadDiscsAhead(*scan.lookups);
                      }};
-    const std::function<void(DirectoryScan&)> lookUpAhead{
+    // Sets up, in order, the folders planned ahead below a folder, up to one that sets folders up
+    // only in its turn, as one of many movies or one whose folders weren't planned does, and says
+    // whether it got past each. Their discs are queued in its turn, and the scan, taking a disc,
+    // lets go of those queued before it: the discs of the folders after it, and of the extras of
+    // those above it, which the scan comes to later, are left to be queued later too.
+    const std::function<bool(DirectoryScan&)> lookUpAhead{
         [this, &entries, &setUp, &lookUpAhead](DirectoryScan& scan)
         {
+          if (scan.plannedAhead.empty() &&
+              std::ranges::any_of(
+                  scan.items, [this, &scan](const auto& item)
+                  { return IsScannedAlongside(scan, *item, AddsAsExtras(scan, *item)); }))
+            return false;
           for (auto& [path, planned] : scan.plannedAhead)
           {
-            // A folder of many movies is looked up in its turn, so that they aren't all held till then
-            if (!planned || !CanScanAlongside(*planned) || planned->items.Size() > 8)
+            if (!planned)
               continue;
+            // A folder of many movies is looked up in its turn, so that they aren't all held till then
+            if (!CanScanAlongside(*planned) || planned->items.Size() > 8)
+              return false;
             if (!planned->skip && !planned->lookups)
             {
               setUp(*planned);
               for (size_t item = 0; item < static_cast<size_t>(planned->items.Size()); ++item)
                 entries.push_back({planned.get(), std::nullopt, item});
             }
-            lookUpAhead(*planned);
+            if (!lookUpAhead(*planned))
+              return false;
+            ReadExtrasDiscsAhead(*planned);
           }
+          return true;
         }};
     for (size_t folder = 0; folder < folders.size(); ++folder)
     {
@@ -1320,7 +1369,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
         for (size_t item = 0; item < static_cast<size_t>(scan.items.Size()); ++item)
           entries.push_back({&scan, folder, item});
       }
-      lookUpAhead(scan);
+      if (lookUpAhead(scan))
+        ReadExtrasDiscsAhead(scan);
+      else
+        batch.setsUpFoldersInItsTurn = true;
       entries.push_back({&scan, folder, std::nullopt});
     }
 
@@ -2134,6 +2186,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
       type = ScanSummary::Type::TV_SHOW;
     else if (info2->Content() == ContentType::MUSICVIDEOS)
       type = ScanSummary::Type::MUSIC_VIDEO;
+    // Its disc read ahead, held until its extras are added too
+    std::optional<CDiscReadAhead::CTaken> disc;
     InfoRet ret = InfoRet::CANCELLED;
     if (info2->Content() == ContentType::TVSHOWS)
     {
@@ -2155,6 +2209,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     }
     else if (info2->Content() == ContentType::MOVIES)
     {
+      disc.emplace(m_discReadAhead, pItem->GetPath());
       knownMovie = m_database.GetMovieId(pItem->GetDynPath(), batch.folderMovies) > 0;
       ret = RetrieveInfoForMovie(pItem.get(), batch.bDirNames, info2, batch.useLocal, batch.pURL,
                                  batch.pDlgProgress, lookup);
@@ -2418,6 +2473,14 @@ CVideoInfoScanner::~CVideoInfoScanner()
   bool IsBluray(const std::string& path)
   {
     return ::UTILS::DISCS::IsBlurayDiscImage(path) || URIUtils::IsBDFile(path);
+  }
+
+  void ReadExtrasPlaylists(const std::string& path)
+  {
+    CFileItem disc{path, false};
+    disc.GetVideoInfoTag()->GetAssetInfo().SetType(VideoAssetType::EXTRA);
+    CFileItemList named;
+    CDiscDirectoryHelper::GetOrShowPlaylistSelection(disc, named, MenuDecision::SILENT);
   }
 
   // A part without a playlist has one chosen for it, unless choosePlaylists is false
@@ -2984,6 +3047,99 @@ CVideoInfoScanner::~CVideoInfoScanner()
     return LookupNotFound(*lookup, pDlgProgress);
   }
 
+  void CVideoInfoScanner::ReadDiscsAhead(const ItemLookups& batch)
+  {
+    if (batch.content != ContentType::MOVIES)
+      return;
+
+    // A disc already in the library is not read, nor one a refresh looks up in turn
+    for (size_t i = 0; i < batch.candidates.size(); ++i)
+    {
+      if (const auto& candidate{batch.candidates[i]}; candidate && candidate->lookUpAlongside)
+      {
+        const CFileItem& item{*(*batch.items)[static_cast<int>(i)]};
+        // Held until its look-up has read the movie's nfo, which may give all the scan needs
+        if (IsDiscByName(item.GetPath()))
+          m_discReadAhead.Queue(item.GetPath(), [this, item] { ReadMovieDisc(item); }, true);
+      }
+    }
+  }
+
+  void CVideoInfoScanner::ReadExtrasDiscsAhead(DirectoryScan& scan)
+  {
+    // Once, as the folder holding it queues them before its turn, and not for an unchanged
+    // listing, whose extras are added only where something below them has changed
+    if (std::exchange(scan.extrasReadAhead, true) || scan.skip ||
+        !m_advancedSettings->m_parseBlurayProjectFile)
+      return;
+
+    // In the order the scan adds them. Those holding a disc, which Stack() made the disc's file,
+    // were taken out of the listing as it was planned. One holding .nomedia adds nothing.
+    std::vector<std::string> folders{scan.extrasFolders};
+    for (const auto& item : scan.items)
+    {
+      // Nor is a folder listed for a scan that was stopped
+      if (m_bStop)
+        return;
+      if (AddsAsExtras(scan, *item) && !FolderHasNoMedia(item->GetPath(), true))
+        folders.emplace_back(item->GetPath());
+    }
+
+    for (const std::string& folder : folders)
+    {
+      // Not those beside a movie in the library, in a folder of its own or not: the scan reads none
+      // of the discs that are its extras already, and reads a new one itself. Those beside several
+      // go to none of them.
+      if (m_database.GetMovieIdsInFolder(scan.path, folder).empty())
+        m_discReadAhead.Queue(folder, [this, folder] { ReadExtrasDiscs(folder); });
+    }
+  }
+
+  void CVideoInfoScanner::ReadMovieDisc(const CFileItem& movie) const
+  {
+#if defined(HAS_UDFREAD)
+    // Each of the disc's playlists read is a listing or an open of its own, so they share the one
+    // mount the first makes
+    const XFILE::CUDFKeep keep{movie.GetPath()};
+#endif
+    if (!IsBluray(movie.GetPath()))
+      return;
+
+    // As RetrieveInfoForMovie() and AddMovieDiscExtras() do
+    CFileItemList playlists;
+    if (!CDiscDirectoryHelper::GetOrShowPlaylistSelection(movie, playlists, MenuDecision::SILENT))
+      return;
+
+    for (const auto& playlist : playlists)
+    {
+      CFileItem chosen{*playlist};
+      CDiscDirectoryHelper::ReadResolvedPlaylist(chosen);
+    }
+    if (!m_ignoreVideoExtras && !m_deferMovieExtras && !playlists.IsEmpty() &&
+        m_advancedSettings->m_parseBlurayProjectFile)
+    {
+      ReadExtrasPlaylists(playlists[0]->GetDynPath());
+    }
+  }
+
+  void CVideoInfoScanner::ReadExtrasDiscs(const std::string& folder) const
+  {
+    UTILS::EnumerateVideoExtras(
+        folder,
+        [this](const std::shared_ptr<CFileItem>& item)
+        {
+          // The end of a stopped scan waits for this reader
+          if (m_bStop)
+            return;
+#if defined(HAS_UDFREAD)
+          const XFILE::CUDFKeep keep{item->GetPath()};
+#endif
+          if (IsBluray(item->GetPath()))
+            ReadExtrasPlaylists(item->GetPath());
+        },
+        &m_bStop);
+  }
+
   std::string CVideoInfoScanner::MovieEdition(const CFileItem& item,
                                               bool bDirNames,
                                               bool useFolderNames,
@@ -3030,6 +3186,12 @@ CVideoInfoScanner::~CVideoInfoScanner()
     CFileItem item{source};
     if (useLocal)
       std::tie(lookup.nfoResult, lookup.loader) = ReadInfoTag(item, info2, bDirNames, true);
+
+    if (lookup.nfoResult == InfoType::FULL)
+      m_discReadAhead.Drop(source.GetPath());
+    else
+      m_discReadAhead.Allow(source.GetPath());
+
     if (lookup.nfoResult == InfoType::FULL)
     {
       item.SetProperty("from_nfo", true);
