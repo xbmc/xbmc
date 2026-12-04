@@ -65,10 +65,12 @@ bool CDRMConnector::RefreshConnected()
 {
   auto* refreshed = drmModeGetConnector(m_fd, m_connector->connector_id);
   if (!refreshed)
-    return false; // keep the connector we have rather than dropping it
+    return false;
 
-  m_connector.reset(refreshed);
-  return m_connector->connection == DRM_MODE_CONNECTED;
+  const bool connected = refreshed->connection == DRM_MODE_CONNECTED;
+  drmModeFreeConnector(refreshed);
+
+  return connected;
 }
 
 bool CDRMConnector::CheckConnector()
