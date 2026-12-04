@@ -25,6 +25,9 @@
 #include "filesystem/MultiPathDirectory.h"
 #include "filesystem/PluginDirectory.h"
 #include "filesystem/SpecialProtocol.h"
+#if defined(HAS_UDFREAD)
+#include "filesystem/UDFContext.h"
+#endif
 #include "interfaces/AnnouncementManager.h"
 #include "interfaces/generic/ILanguageInvocationHandler.h"
 #include "interfaces/generic/ILanguageInvoker.h"
@@ -336,6 +339,8 @@ public:
   }
 
   using CVideoInfoScanner::CanLookUpMovieAlongside;
+  using CVideoInfoScanner::ReadExtrasDiscs;
+  using CVideoInfoScanner::ReadMovieDisc;
 
   //! Looks the movies of \p folders beside each other up together, rather than of 64
   void LimitFoldersLookedUpTogether(size_t folders) { m_foldersLookedUpTogether = folders; }
@@ -3411,6 +3416,26 @@ TEST_F(TestVideoInfoScanner, AFolderScannedOnItsOwnWaitsForEveryBatchBeforeIt)
                                       "G Film (2007).mkv"}),
             added);
 }
+
+#if defined(HAS_UDFREAD)
+// A disc reader mounts a disc image's volume once, to find the disc's index and to list and read
+// its playlists alike, whether the disc is a movie's or among extras
+TEST_F(TestVideoInfoScanner, ADiscImageIsMountedOnceToBeReadAhead)
+{
+  const std::string image{XBMC_REF_FILE_PATH(
+      "xbmc/video/test/testdata/moviestack_blurayiso/Movie_(2001)/Movie_(2001)_part1.iso")};
+  const TestScanner scanner{m_settings};
+  size_t before{XFILE::CUDFContext::Mounts()};
+  scanner.ReadMovieDisc(CFileItem{image, false});
+  EXPECT_EQ(before + 1, XFILE::CUDFContext::Mounts());
+
+  // The image's folder holds the movie's two discs
+  CServiceBroker::GetBlurayDiscCache()->Clear();
+  before = XFILE::CUDFContext::Mounts();
+  scanner.ReadExtrasDiscs(URIUtils::GetDirectory(image));
+  EXPECT_EQ(before + 2, XFILE::CUDFContext::Mounts());
+}
+#endif
 
 // However many folders are looked up together, the library is written in the same order, so is the
 // same. The source holds a disc, extras, a folder whose few folders are planned ahead, one of them
