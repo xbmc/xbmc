@@ -560,11 +560,7 @@ ADDON_STATUS CPVRClient::Create()
 void CPVRClient::Destroy()
 {
   if (!m_bReadyToUse)
-  {
-    // An instance that did not get ready to use may have announced changes, too.
-    CServiceBroker::GetPVRManager().EpgContainer().DiscardQueuedChanges(GetID());
     return;
-  }
 
   m_bReadyToUse = false;
 
