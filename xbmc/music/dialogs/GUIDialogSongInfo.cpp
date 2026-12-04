@@ -9,7 +9,6 @@
 #include "GUIDialogSongInfo.h"
 
 #include "GUIDialogMusicInfo.h"
-#include "GUIPassword.h"
 #include "GUIUserMessages.h"
 #include "ServiceBroker.h"
 #include "TextureCache.h"
@@ -22,16 +21,15 @@
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
 #include "jobs/JobManager.h"
+#include "media/ItemCapabilities.h"
 #include "music/MusicDatabase.h"
 #include "music/MusicFileItemClassify.h"
 #include "music/MusicUtils.h"
 #include "music/tags/MusicInfoTag.h"
 #include "music/windows/GUIWindowMusicBase.h"
-#include "profiles/ProfileManager.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/MediaSourceSettings.h"
-#include "settings/SettingsComponent.h"
 #include "storage/MediaManager.h"
 #include "utils/ArtTypes.h"
 #include "utils/Artwork.h"
@@ -209,14 +207,10 @@ bool CGUIDialogSongInfo::OnMessage(CGUIMessage& message)
 bool CGUIDialogSongInfo::OnAction(const CAction& action)
 {
   int userrating = m_song->GetMusicInfoTag()->GetUserrating();
-  if (action.GetID() == ACTION_INCREASE_RATING)
+  if (action.GetID() == ACTION_INCREASE_RATING || action.GetID() == ACTION_DECREASE_RATING)
   {
-    SetUserrating(userrating + 1);
-    return true;
-  }
-  else if (action.GetID() == ACTION_DECREASE_RATING)
-  {
-    SetUserrating(userrating - 1);
+    if (MEDIA::Can(*m_song, MEDIA::Capability::USER_RATING))
+      SetUserrating(action.GetID() == ACTION_INCREASE_RATING ? userrating + 1 : userrating - 1);
     return true;
   }
   else if (action.GetID() == ACTION_SHOW_INFO)
@@ -246,16 +240,10 @@ void CGUIDialogSongInfo::OnInitWindow()
 
   CONTROL_ENABLE_ON_CONDITION(CONTROL_ALBUMINFO, m_albumId > 0);
 
-  // Disable music user rating button for plugins as they don't have tables to save this
-  if (m_song->IsPlugin())
-    CONTROL_DISABLE(CONTROL_USERRATING);
-  else
-    CONTROL_ENABLE(CONTROL_USERRATING);
-
-  // Disable the Choose Art button if the user isn't allowed it
-  const std::shared_ptr<CProfileManager> profileManager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
+  CONTROL_ENABLE_ON_CONDITION(CONTROL_USERRATING,
+                              MEDIA::Can(*m_song, MEDIA::Capability::USER_RATING));
   CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_GET_THUMB,
-    profileManager->GetCurrentProfile().canWriteDatabases() || g_passwordManager.bMasterUser);
+                              MEDIA::Can(*m_song, MEDIA::Capability::CHOOSE_ART));
 
   SET_CONTROL_HIDDEN(CONTROL_BTN_REFRESH);
   SET_CONTROL_LABEL(CONTROL_USERRATING, 38023);

@@ -10,7 +10,6 @@
 
 #include "FileItem.h"
 #include "FileItemList.h"
-#include "GUIPassword.h"
 #include "GUIUserMessages.h"
 #include "ServiceBroker.h"
 #include "TextureCache.h"
@@ -29,6 +28,7 @@
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
 #include "jobs/JobManager.h"
+#include "media/ItemCapabilities.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "music/MusicDatabase.h"
 #include "music/MusicDbPaths.h"
@@ -40,7 +40,6 @@
 #include "music/infoscanner/MusicInfoScanner.h"
 #include "music/tags/MusicInfoTag.h"
 #include "music/windows/GUIWindowMusicBase.h"
-#include "profiles/ProfileManager.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/MediaSourceSettings.h"
@@ -461,14 +460,10 @@ bool CGUIDialogMusicInfo::OnMessage(CGUIMessage& message)
 bool CGUIDialogMusicInfo::OnAction(const CAction &action)
 {
   int userrating = m_item->GetMusicInfoTag()->GetUserrating();
-  if (action.GetID() == ACTION_INCREASE_RATING)
+  if (action.GetID() == ACTION_INCREASE_RATING || action.GetID() == ACTION_DECREASE_RATING)
   {
-    SetUserrating(userrating + 1);
-    return true;
-  }
-  else if (action.GetID() == ACTION_DECREASE_RATING)
-  {
-    SetUserrating(userrating - 1);
+    if (MEDIA::Can(*m_item, MEDIA::Capability::USER_RATING))
+      SetUserrating(action.GetID() == ACTION_INCREASE_RATING ? userrating + 1 : userrating - 1);
     return true;
   }
   else if (action.GetID() == ACTION_SHOW_INFO)
@@ -571,11 +566,11 @@ void CGUIDialogMusicInfo::Update()
 
   }
 
-  const std::shared_ptr<CProfileManager> profileManager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
-
-  // Disable the Choose Art button if the user isn't allowed it
+  CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_REFRESH, MEDIA::Can(*m_item, MEDIA::Capability::REFRESH));
+  CONTROL_ENABLE_ON_CONDITION(CONTROL_USERRATING,
+                              MEDIA::Can(*m_item, MEDIA::Capability::USER_RATING));
   CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_GET_THUMB,
-    profileManager->GetCurrentProfile().canWriteDatabases() || g_passwordManager.bMasterUser);
+                              MEDIA::Can(*m_item, MEDIA::Capability::CHOOSE_ART));
 }
 
 void CGUIDialogMusicInfo::SetLabel(int iControl, const std::string& strLabel)
@@ -616,9 +611,7 @@ void CGUIDialogMusicInfo::FetchComplete()
 
 void CGUIDialogMusicInfo::RefreshInfo()
 {
-  // Double check we have permission (button should be hidden when not)
-  const std::shared_ptr<CProfileManager> profileManager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
-  if (!profileManager->GetCurrentProfile().canWriteDatabases() && !g_passwordManager.bMasterUser)
+  if (!MEDIA::Can(*m_item, MEDIA::Capability::REFRESH))
     return;
 
   // Check if scanning
