@@ -89,6 +89,9 @@ public:
                PlaylistMap& playlistmap,
                ClipMap& clipmap,
                CFileItemList& itemmap) const;
+  //! Whether the disc's playlists have been read, without copying them as GetMaps() does. A disc
+  //! they were read from is a bluray.
+  bool HasMaps(const std::string& path) const;
   bool GetClipStreamInfo(const std::string& path,
                          const std::string& clipFiles,
                          StreamMap& streams) const;

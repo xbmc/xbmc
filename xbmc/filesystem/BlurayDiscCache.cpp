@@ -156,6 +156,14 @@ bool CBlurayDiscCache::GetMaps(const std::string& path,
   return false;
 }
 
+bool CBlurayDiscCache::HasMaps(const std::string& path) const
+{
+  std::unique_lock lock(m_cs);
+
+  const Disc* disc{Find(path)};
+  return disc && disc->mapsSet;
+}
+
 bool CBlurayDiscCache::GetClipStreamInfo(const std::string& path,
                                          const std::string& clipFiles,
                                          StreamMap& streams) const

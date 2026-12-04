@@ -24,6 +24,7 @@
 #include "filesystem/ZipManager.h"
 #include "language/LanguageTag.h"
 #include "test/TestUtils.h"
+#include "utils/DiscsUtils.h"
 #include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
@@ -543,5 +544,40 @@ TEST_F(TestBlurayDirectory, AnImagesVolumeIsMountedOnceReadFromAndKeptWhileTheDi
   }
   EXPECT_TRUE(CFile::Exists(index));
   EXPECT_EQ(before + 2, CUDFContext::Mounts());
+}
+
+// A scan asks whether a disc image is a bluray for each episode on it. Once the disc's playlists are
+// cached that is answered without mounting the image again, though the listing that answered it
+// without a mount is gone from the directory cache.
+TEST_F(TestBlurayDirectory, AnImageWhosePlaylistsAreCachedIsABlurayWithoutBeingMounted)
+{
+  const auto cache{std::make_shared<CBlurayDiscCache>()};
+  const auto previousCache{CServiceBroker::GetBlurayDiscCache()};
+  CServiceBroker::RegisterBlurayDiscCache(cache);
+
+  const std::string image{XBMC_REF_FILE_PATH(
+      "xbmc/video/test/testdata/moviestack_blurayiso/Movie_(2001)/Movie_(2001)_part1.iso")};
+  g_directoryCache.Clear();
+  const size_t before{CUDFContext::Mounts()};
+  const bool probed{::UTILS::DISCS::IsBlurayDiscImage(image)};
+  const size_t afterProbe{CUDFContext::Mounts()};
+
+  // Cached as a listing of the disc caches its playlists, by its bluray:// path's host (the image
+  // has none of its own to list)
+  cache->SetMaps(CURL{URIUtils::GetBlurayTitlesPath(image)}.GetHostName(), {}, {}, {});
+  g_directoryCache.Clear();
+  const bool known{::UTILS::DISCS::IsBlurayDiscImage(image)};
+  const size_t afterKnown{CUDFContext::Mounts()};
+
+  if (previousCache)
+    CServiceBroker::RegisterBlurayDiscCache(previousCache);
+  else
+    CServiceBroker::UnregisterBlurayDiscCache();
+
+  // One not read yet is probed, which mounts it
+  EXPECT_TRUE(probed);
+  EXPECT_EQ(before + 1, afterProbe);
+  EXPECT_TRUE(known);
+  EXPECT_EQ(afterProbe, afterKnown);
 }
 #endif

@@ -128,6 +128,20 @@ TEST(TestBlurayDiscCache, ProbeDisc_DropsWhatAReplacedDiscCached)
     CServiceBroker::UnregisterBlurayDiscCache();
 }
 
+// A disc is held once anything is cached for it, but only one whose playlists were read is known to
+// have them
+TEST(TestBlurayDiscCache, HasMaps_OnlyOnceTheDiscsPlaylistsAreRead)
+{
+  CBlurayDiscCache cache;
+  cache.CheckDisc(DISC, "1:1");
+  cache.SetMenuSupport(DISC, true);
+  EXPECT_FALSE(cache.HasMaps(DISC));
+
+  cache.SetMaps(DISC, {}, {}, {});
+  EXPECT_TRUE(cache.HasMaps(DISC));
+  EXPECT_FALSE(cache.HasMaps("D:\\Movies\\Other\\"));
+}
+
 TEST(TestBlurayDiscCache, CheckDisc_KeepsTheSameDisc)
 {
   CBlurayDiscCache cache;
