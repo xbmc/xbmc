@@ -320,13 +320,17 @@ class ISetInfoTagLoader;
                     const CVideoInfoTag* showInfo,
                     bool libraryImport);
 
+    struct ShowLookup;
+    /*! \param lookup the show as it was looked up already, or nullptr to look it up now
+     */
     InfoRet RetrieveInfoForTvShow(CFileItem* pItem,
                                   bool bDirNames,
                                   ADDON::ScraperPtr& scraper,
                                   bool useLocal,
                                   CScraperUrl* pURL,
                                   bool fetchEpisodes,
-                                  CGUIDialogProgress* pDlgProgress);
+                                  CGUIDialogProgress* pDlgProgress,
+                                  ShowLookup* lookup = nullptr);
     //! \brief How many threads a scan looks videos up on: enough to keep a scraper busy while the
     //! others read and probe
     static size_t LookUpThreads() { return 4; }
@@ -355,6 +359,8 @@ class ISetInfoTagLoader;
     {
       //! The url of its details, as a refresh gives where the user chose a search result
       const CScraperUrl* url{nullptr};
+      //! Whether a show's episode guide is fetched with it, rather than by its episodes
+      bool fetchGuide{true};
       //! Whether a full nfo is all a show needs, which it isn't where the show is already in the
       //! library and only a season of it is refreshed: the show is then looked up again
       bool fullNfoIsTheShow{true};
@@ -452,15 +458,22 @@ class ISetInfoTagLoader;
      */
     InfoRet LookupNotFound(const VideoLookup& lookup, CGUIDialogProgress* pDlgProgress);
 
-    /*! \brief The part of RetrieveInfoForTvShow() that reads the show's nfo and asks the scraper for
-     it, which neither writes to the database nor shows a dialog.
+    //! \brief What looking a show up found on a thread of its own, for RetrieveInfoForTvShow() to add
+    struct ShowLookup : VideoLookup
+    {
+      //! The show's episode guide, where it could be fetched
+      std::optional<EPISODELIST> guide;
+    };
+
+    /*! \brief The part of RetrieveInfoForTvShow() that reads the show's nfo, asks the scraper for it
+     and fetches its episode guide, which neither writes to the database nor shows a dialog.
      */
     void LookUpShow(const CFileItem& source,
                     bool bDirNames,
                     const ADDON::ScraperPtr& info2,
                     bool useLocal,
                     const LookupRequest& request,
-                    VideoLookup& lookup) const;
+                    ShowLookup& lookup) const;
 
     /*! \brief The part of RetrieveInfoForMusicVideo() that reads the music video's nfo and asks the
      scraper for it, which neither writes to the database nor shows a dialog.
@@ -481,6 +494,14 @@ class ISetInfoTagLoader;
     void ReadMovieDisc(const CFileItem& movie) const;
     //! \brief Read what adding a folder of extras reads of the discs in it, into the disc cache
     void ReadExtrasDiscs(const std::string& folder) const;
+    //! \brief Have the discs of a show's episodes read ahead, in the order the episodes are added
+    void ReadEpisodeDiscsAhead(const std::vector<std::string>& discs);
+    /*! \brief The discs of a show new to the scan, in the order its episodes are added, from the
+     listings EnumerateSeriesFolder() then lists the show from
+     */
+    std::vector<std::string> ShowDiscs(const std::string& show);
+    //! \brief Read what choosing the playlists of a disc's episodes reads, into the disc cache
+    void ReadEpisodeDisc(const std::string& disc) const;
 
     //! \brief The edition a movie's file or folder name gives
     std::string MovieEdition(const CFileItem& item,
@@ -505,9 +526,12 @@ class ISetInfoTagLoader;
       {
         ADDON::ScraperPtr info2;
         bool lookUpAlongside{false};
+        //! Whether the show is looked up ahead of its turn
+        bool lookUpShow{false};
       };
       std::vector<std::optional<Candidate>> candidates;
       std::vector<MovieLookup> lookups;
+      std::vector<ShowLookup> shows;
       bool foundSomeInfo{false};
       std::vector<int> seenPaths;
     };
@@ -544,7 +568,8 @@ class ISetInfoTagLoader;
                                     const ADDON::ScraperPtr& scraper,
                                     bool useLocal,
                                     CGUIDialogProgress* progress = nullptr,
-                                    bool alreadyHasArt = false);
+                                    bool alreadyHasArt = false,
+                                    const EPISODELIST* guide = nullptr);
 
     /*! \brief Update the progress bar with the heading and line and check for cancellation
      \param progress CGUIDialogProgress bar
@@ -601,9 +626,11 @@ class ISetInfoTagLoader;
                                   const ADDON::ScraperPtr& scraper,
                                   bool useLocal,
                                   const CVideoInfoTag& showInfo,
-                                  CGUIDialogProgress* pDlgProgress = nullptr);
+                                  CGUIDialogProgress* pDlgProgress = nullptr,
+                                  const EPISODELIST* fetchedGuide = nullptr);
 
-    //! \brief A show's episode guide, fetched by the first of its episodes that needs it
+    //! \brief A show's episode guide, fetched by the first of its episodes that needs it, unless it
+    //! was fetched with the show
     struct EpisodeGuide
     {
       std::mutex lock;
@@ -665,6 +692,11 @@ class ISetInfoTagLoader;
     };
 
     EpisodeResult EnumerateSeriesFolder(CFileItem* item, EPISODELIST& episodeList);
+
+    /*! \brief The episodes of the files listed for a show, of which a disc structure gives its index
+     \return whether any of the files could hold an episode
+     */
+    bool EnumerateShowFiles(CFileItemList& items, EPISODELIST& episodeList);
 
     //! \brief As CVideoDatabase::GetScraperForPath(), from the rows of the path table the scan read
     ADDON::ScraperPtr ScraperForPath(const std::string& path,
