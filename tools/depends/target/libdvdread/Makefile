@@ -2,12 +2,9 @@ include ../../Makefile.include LIBDVDREAD-VERSION ../../download-files.include
 DEPS = ../../Makefile.include LIBDVDREAD-VERSION Makefile ../../download-files.include \
                                   01-all-disableopendir.patch \
                                   02-all-disablesymlink.patch \
-                                  03-win-add_defines.patch \
                                   04-win-uwp_compat.patch \
                                   05-win-remove_stat.patch \
-                                  06-win-remove_config_h.patch \
-                                  07-emscripten-bswap.patch \
-                                  08-win-ssize_t.patch
+                                  07-emscripten-bswap.patch
 
 MESON_BUILD_TYPE=release
 
@@ -45,11 +42,8 @@ all: .installed-$(PLATFORM)
 	cd $(PLATFORM); patch -p1 -i ../01-all-disableopendir.patch
 	cd $(PLATFORM); patch -p1 -i ../02-all-disablesymlink.patch
 ifeq ($(TARGET_PLATFORM),windows)
-	cd $(PLATFORM); patch -p1 -i ../03-win-add_defines.patch
 	cd $(PLATFORM); patch -p1 -i ../04-win-uwp_compat.patch
 	cd $(PLATFORM); patch -p1 -i ../05-win-remove_stat.patch
-	cd $(PLATFORM); patch -p1 -i ../06-win-remove_config_h.patch
-	cd $(PLATFORM); patch -p1 -i ../08-win-ssize_t.patch
 endif
 ifeq ($(OS),wasm)
 	cd $(PLATFORM); patch -p1 -i ../07-emscripten-bswap.patch

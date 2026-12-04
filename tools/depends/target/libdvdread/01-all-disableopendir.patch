@@ -1,27 +1,49 @@
 --- a/src/dvd_reader.c
 +++ b/src/dvd_reader.c
-@@ -861,6 +861,16 @@ static dvd_file_t *DVDOpenFileUDF( dvd_reader_t *ctx, const char *filename,
+@@ -391,6 +391,12 @@ static dvd_reader_t *DVDFreeContext( dvd_reader_t *ctx )
+ static int dir_has_file( dvd_reader_t *ctx, const char *subdir, const char *name )
+ {
+   char path[ PATH_MAX + 1 ];
++#if defined(_XBMC)
++  dvdstat_t fileinfo;
++
++  snprintf( path, sizeof(path), "%s/%s/%s", ctx->rd->path_root, subdir, name );
++  return ctx->fs->stat( ctx->fs, path, &fileinfo ) == 0;
++#else
+   dvd_dirent_t entry;
+   int found = 0;
+   void *dir;
+@@ -410,6 +416,7 @@ static int dir_has_file( dvd_reader_t *ctx, const char *subdir, const char *name
+   }
+   ctx->fs->dir_close( dir );
+   return found;
++#endif // _XBMC
+ }
+ 
+ /* like dir_has_file but also tries the lowercase spelling of subdir, as findDVDFile does */
+@@ -927,6 +934,17 @@ static dvd_file_t *DVDOpenFileUDF( dvd_reader_t *ctx, const char *filename,
   */
- static int findDirFile( const char *path, const char *file, char *filename )
+ static int findDirFile(dvd_reader_t *ctx, const char *path, const char *file, char *filename )
  {
 +#if defined(_XBMC)
-+  struct stat fileinfo;
++  dvdstat_t fileinfo;
 +
 +       // no emulated opendir function in xbmc, so we'll
 +       // check if the file exists by stat'ing it ...
 +  sprintf(filename, "%s%s%s", path, ((path[strlen(path) - 1] == '/') ? "" : "/"), file);
 +
-+  if (stat(filename, &fileinfo) == 0) return 0;
++  if (ctx->fs->stat(ctx->fs, filename, &fileinfo) == 0) return 0;
 +
++  return -1;
 +#else
-   DIR *dir;
-   struct dirent *ent;
+   dvd_dirent_t entry;
+   void *dir = ctx->fs->dir_open(ctx->fs, path);
+   if( !dir ) {
+@@ -954,6 +972,7 @@ static int findDirFile(dvd_reader_t *ctx, const char *path, const char *file, ch
  
-@@ -877,6 +887,7 @@ static int findDirFile( const char *path, const char *file, char *filename )
-     }
-   }
-   closedir(dir);
+   ctx->fs->dir_close(dir);
+   return ret;
 +#endif // _XBMC
-   return -1;
  }
  
+ static int findDVDFile( dvd_reader_t *dvd, const char *file, char *filename )
