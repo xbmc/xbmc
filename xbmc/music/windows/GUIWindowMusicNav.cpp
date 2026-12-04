@@ -34,6 +34,7 @@
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
 #include "jobs/JobManager.h"
+#include "media/ItemCapabilities.h"
 #include "messaging/ApplicationMessenger.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "music/MusicDbPaths.h"
@@ -705,11 +706,10 @@ void CGUIWindowMusicNav::GetContextButtons(int itemNumber, CContextButtons &butt
         }
         if (item->HasVideoInfoTag() && !item->IsFolder())
         {
-          if ((profileManager->CanWriteDatabases()) && !item->IsPlugin())
-          {
+          if (MEDIA::Can(*item, MEDIA::Capability::EDIT_DETAILS))
             buttons.Add(CONTEXT_BUTTON_RENAME, 16105);
+          if (MEDIA::Can(*item, MEDIA::Capability::REMOVE))
             buttons.Add(CONTEXT_BUTTON_DELETE, 646);
-          }
         }
         if (inPlaylists && !URIUtils::IsInArchive(item->GetPath()) &&
             URIUtils::GetFileName(item->GetPath()) != "PartyMode.xsp" &&
