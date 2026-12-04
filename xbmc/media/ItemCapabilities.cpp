@@ -15,11 +15,14 @@
 #include "music/tags/MusicInfoTag.h"
 #include "profiles/ProfileManager.h"
 #include "settings/SettingsComponent.h"
+#include "utils/StringUtils.h"
 #include "video/VideoFileItemClassify.h"
 #include "video/VideoInfoTag.h"
 #include "video/VideoManagerTypes.h"
 
+#include <array>
 #include <initializer_list>
+#include <utility>
 
 namespace KODI::MEDIA
 {
@@ -106,7 +109,34 @@ bool CanMusic(const CFileItem& item, Capability capability)
       return false;
   }
 }
+constexpr std::array<std::pair<std::string_view, Capability>, 15> NAMES{{
+    {"playstate", Capability::PLAY_STATE},
+    {"resume", Capability::RESUME},
+    {"userrating", Capability::USER_RATING},
+    {"editdetails", Capability::EDIT_DETAILS},
+    {"chooseart", Capability::CHOOSE_ART},
+    {"refresh", Capability::REFRESH},
+    {"delete", Capability::DELETE},
+    {"sets", Capability::SETS},
+    {"tags", Capability::TAGS},
+    {"versionslist", Capability::VERSIONS_LIST},
+    {"versionsmanage", Capability::VERSIONS_MANAGE},
+    {"extraslist", Capability::EXTRAS_LIST},
+    {"extrasmanage", Capability::EXTRAS_MANAGE},
+    {"linktvshow", Capability::LINK_TVSHOW},
+    {"scannewcontent", Capability::SCAN_NEW_CONTENT},
+}};
 } // namespace
+
+std::optional<Capability> CapabilityFromName(std::string_view name)
+{
+  for (const auto& [capabilityName, capability] : NAMES)
+  {
+    if (StringUtils::EqualsNoCase(name, capabilityName))
+      return capability;
+  }
+  return {};
+}
 
 bool Can(const CFileItem& item, Capability capability)
 {

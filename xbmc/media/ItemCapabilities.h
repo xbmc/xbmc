@@ -8,6 +8,9 @@
 
 #pragma once
 
+#include <optional>
+#include <string_view>
+
 class CFileItem;
 
 namespace KODI::MEDIA
@@ -42,6 +45,12 @@ enum class Capability
   LINK_TVSHOW, //!< Link a movie to a TV show, or unlink it
   SCAN_NEW_CONTENT, //!< Scan a TV show for new episodes
 };
+
+/*!
+ * \brief The capability a skin names, e.g. "UserRating" for USER_RATING: its name without
+ * underscores, in any case. Empty for any other text.
+ */
+std::optional<Capability> CapabilityFromName(std::string_view name);
 
 /*!
  * \brief Whether \p item supports \p capability for the current profile.

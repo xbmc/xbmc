@@ -23,6 +23,7 @@
 #include "input/WindowTranslator.h"
 #include "interfaces/AnnouncementManager.h"
 #include "interfaces/info/InfoExpression.h"
+#include "media/ItemCapabilities.h"
 #include "messaging/ApplicationMessenger.h"
 #include "playlists/PlayListTypes.h"
 #include "settings/SkinSettings.h"
@@ -8141,6 +8142,31 @@ constexpr std::array<InfoMap, 3> container_str = {{
 ///     <p><hr>
 ///     @skinning_v21 **[New Infolabel]** \link ListItem_HasVideoExtras `ListItem.HasVideoExtras`\endlink
 ///   }
+///   \table_row3{   <b>`ListItem.Can(capability)`</b>,
+///                  \anchor ListItem_Can
+///                  _boolean_,
+///     @return **True** if the selected item supports the library feature \p capability for the
+///     current profile. A profile whose media library is read-only only has the *List
+///     capabilities.
+///     @param capability - one of:
+///       - <b>PlayState</b>: mark as watched or unwatched
+///       - <b>Resume</b>: store or reset a resume point
+///       - <b>UserRating</b>: set the user rating
+///       - <b>EditDetails</b>: edit details such as the title
+///       - <b>ChooseArt</b>: choose the artwork
+///       - <b>Refresh</b>: look up the information again
+///       - <b>Delete</b>: remove from the library
+///       - <b>Sets</b>: change a movie's set\, or a set's movies
+///       - <b>Tags</b>: add items to or remove them from a tag
+///       - <b>VersionsList</b>: show the versions of a movie
+///       - <b>VersionsManage</b>: manage the versions of a movie
+///       - <b>ExtrasList</b>: show the extras of a movie
+///       - <b>ExtrasManage</b>: manage the extras of a movie
+///       - <b>LinkTvShow</b>: link a movie to a TV show
+///       - <b>ScanNewContent</b>: scan a TV show for new episodes
+///     <p><hr>
+///     @skinning_v23 **[New Boolean Condition]** \link ListItem_Can `ListItem.Can(capability)`\endlink
+///   }
 ///   \table_row3{   <b>`ListItem.IsDefaultVideoVersionName`</b>,
 ///                  \anchor ListItem_IsDefaultVideoVersionName
 ///                  _boolean_,
@@ -8204,7 +8230,7 @@ constexpr std::array<InfoMap, 3> container_str = {{
 ///
 /// -----------------------------------------------------------------------------
 // clang-format off
-constexpr std::array<InfoMap, 244> listitem_labels = {{
+constexpr std::array<InfoMap, 245> listitem_labels = {{
     {"thumb",                         LISTITEM_THUMB},
     {"icon",                          LISTITEM_ICON},
     {"actualicon",                    LISTITEM_ACTUAL_ICON},
@@ -8441,6 +8467,7 @@ constexpr std::array<InfoMap, 244> listitem_labels = {{
     {"isvideoextra",                  LISTITEM_ISVIDEOEXTRA},
     {"videoversionname",              LISTITEM_VIDEOVERSION_NAME},
     {"hasvideoextras",                LISTITEM_HASVIDEOEXTRAS},
+    {"can",                           LISTITEM_CAN},
     {"isdefaultvideoversionname",     LISTITEM_ISDEFAULTVIDEOVERSION_NAME},
     {"pvrclientname",                 LISTITEM_PVR_CLIENT_NAME},
     {"pvrinstancename",               LISTITEM_PVR_INSTANCE_NAME},
@@ -12187,6 +12214,12 @@ int CGUIInfoManager::TranslateListItem(const Property& cat,
       data4 = std::atoi(prop.param().c_str());
     }
   }
+  if (prop.Name() == "can")
+  {
+    const auto capability{prop.num_params() == 1 ? MEDIA::CapabilityFromName(prop.param())
+                                                 : std::nullopt};
+    data4 = capability ? static_cast<int>(*capability) : -1;
+  }
 
   if (ret == 0)
   {
@@ -12426,6 +12459,12 @@ bool CGUIInfoManager::GetMultiInfoBool(const CGUIInfo& info,
       {
         if (item->HasProperty(info.GetData3()))
           bReturn = item->GetProperty(info.GetData3()).asBoolean();
+      }
+      else if (condition == LISTITEM_CAN)
+      {
+        bReturn = info.GetData4() >= 0 && item->IsFileItem() &&
+                  MEDIA::Can(static_cast<const CFileItem&>(*item),
+                             static_cast<MEDIA::Capability>(info.GetData4()));
       }
       else
         bReturn = GetItemBool(item, contextWindow, condition);
