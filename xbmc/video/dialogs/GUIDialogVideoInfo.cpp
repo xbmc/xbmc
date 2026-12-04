@@ -1067,56 +1067,50 @@ int CGUIDialogVideoInfo::ManageVideoItem(const std::shared_ptr<CFileItem>& item)
   const MEDIA::TYPE type = item->GetVideoInfoTag()->GetMediaType();
   int dbId = item->GetVideoInfoTag()->m_iDbId;
 
+  const auto can{[&item](MEDIA::Capability capability) { return MEDIA::Can(*item, capability); }};
+
   CContextButtons buttons;
-  if ((type == MEDIA::TYPE::MOVIE && !VIDEO::IsVideoAssetFile(*item)) ||
-      type == MEDIA::TYPE::VIDEO_COLLECTION || type == MEDIA::TYPE::TV_SHOW ||
-      type == MEDIA::TYPE::EPISODE ||
-      (type == MEDIA::TYPE::SEASON &&
-       item->GetVideoInfoTag()->m_iSeason > 0) || // seasons without "all seasons" and "specials"
-      type == MEDIA::TYPE::MUSIC_VIDEO)
+  if (can(MEDIA::Capability::EDIT_DETAILS))
     buttons.Add(CONTEXT_BUTTON_EDIT, 16105);
 
   // A season is ordered by its number, and has no sort title
-  if ((type == MEDIA::TYPE::MOVIE && !VIDEO::IsVideoAssetFile(*item)) ||
-      type == MEDIA::TYPE::TV_SHOW || type == MEDIA::TYPE::VIDEO_COLLECTION)
+  if (can(MEDIA::Capability::EDIT_DETAILS) &&
+      (type == MEDIA::TYPE::MOVIE || type == MEDIA::TYPE::TV_SHOW ||
+       type == MEDIA::TYPE::VIDEO_COLLECTION))
     buttons.Add(CONTEXT_BUTTON_EDIT_SORTTITLE, 16107);
 
-  if (type == MEDIA::TYPE::MOVIE && !VIDEO::IsVideoAssetFile(*item))
+  // only show link/unlink if there are tvshows available
+  if (can(MEDIA::Capability::LINK_TVSHOW) && database.HasContent(VideoDbContentType::TVSHOWS))
   {
-    // only show link/unlink if there are tvshows available
-    if (database.HasContent(VideoDbContentType::TVSHOWS))
-    {
-      buttons.Add(CONTEXT_BUTTON_LINK_MOVIE, 20384);
-      if (database.IsLinkedToTvshow(dbId))
-        buttons.Add(CONTEXT_BUTTON_UNLINK_MOVIE, 20385);
-    }
+    buttons.Add(CONTEXT_BUTTON_LINK_MOVIE, 20384);
+    if (database.IsLinkedToTvshow(dbId))
+      buttons.Add(CONTEXT_BUTTON_UNLINK_MOVIE, 20385);
+  }
 
-    // set or change movie set the movie belongs to
+  // set or change movie set the movie belongs to
+  if (can(MEDIA::Capability::SETS) && type == MEDIA::TYPE::MOVIE)
     buttons.Add(CONTEXT_BUTTON_SET_MOVIESET, 20465);
-  }
 
-  if (type == MEDIA::TYPE::MOVIE)
-  {
-    // manage video versions
+  if (can(MEDIA::Capability::VERSIONS_MANAGE))
     buttons.Add(CONTEXT_BUTTON_MANAGE_VIDEOVERSIONS, 40001); // Manage versions
+  if (can(MEDIA::Capability::EXTRAS_MANAGE))
     buttons.Add(CONTEXT_BUTTON_MANAGE_VIDEOEXTRAS, 40057); // Manage extras
-  }
 
-  if (type == MEDIA::TYPE::EPISODE && item->GetVideoInfoTag()->m_iBookmarkId > 0)
+  if (can(MEDIA::Capability::EDIT_DETAILS) && type == MEDIA::TYPE::EPISODE &&
+      item->GetVideoInfoTag()->m_iBookmarkId > 0)
     buttons.Add(CONTEXT_BUTTON_UNLINK_BOOKMARK, 20405);
 
-  if (type == MEDIA::TYPE::VIDEO_COLLECTION || (type == MEDIA::TYPE::MOVIE) ||
-      type == MEDIA::TYPE::TV_SHOW || type == MEDIA::TYPE::SEASON || type == MEDIA::TYPE::EPISODE)
+  if (can(MEDIA::Capability::CHOOSE_ART))
     buttons.Add(CONTEXT_BUTTON_SET_ART, 13511);
 
   // movie sets
-  if (item->IsFolder() && type == MEDIA::TYPE::VIDEO_COLLECTION)
+  if (can(MEDIA::Capability::SETS) && type == MEDIA::TYPE::VIDEO_COLLECTION)
   {
     buttons.Add(CONTEXT_BUTTON_MOVIESET_ADD_REMOVE_ITEMS, 20465);
   }
 
   // tags
-  if (item->IsFolder() && type == MEDIA::TYPE::TAG)
+  if (can(MEDIA::Capability::TAGS))
   {
     CVideoDbUrl videoUrl;
     if (videoUrl.FromString(item->GetPath()))
@@ -1135,7 +1129,7 @@ int CGUIDialogVideoInfo::ManageVideoItem(const std::shared_ptr<CFileItem>& item)
     }
   }
 
-  if (type != MEDIA::TYPE::SEASON && !VIDEO::IsVideoAssetFile(*item))
+  if (can(MEDIA::Capability::DELETE))
   {
     // Remove from library
     buttons.Add(CONTEXT_BUTTON_DELETE, 646);

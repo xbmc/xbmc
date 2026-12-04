@@ -74,6 +74,7 @@ bool CanVideo(const CFileItem& item, Capability capability)
     case Capability::EXTRAS_MANAGE:
       return inLibrary && type == TYPE::MOVIE;
     case Capability::EXTRAS_LIST:
+      // An extra's tag carries its movie's extras flag
       return inLibrary && type == TYPE::MOVIE && tag.HasVideoExtras() &&
              tag.GetAssetInfo().GetType() != VideoAssetType::EXTRA;
     case Capability::LINK_TVSHOW:
