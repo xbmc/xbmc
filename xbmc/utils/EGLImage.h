@@ -24,7 +24,7 @@ public:
 
   struct EglPlane
   {
-    int fd{0};
+    int fd{-1};
     int offset{0};
     int pitch{0};
     uint64_t modifier{DRM_FORMAT_MOD_INVALID};
