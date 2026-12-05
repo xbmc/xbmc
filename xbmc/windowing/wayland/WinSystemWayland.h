@@ -58,6 +58,7 @@ public:
 
   bool InitWindowSystem() override;
   bool DestroyWindowSystem() override;
+  bool IsDisplayReady() override;
 
   bool CreateNewWindow(const std::string& name,
                        bool fullScreen,

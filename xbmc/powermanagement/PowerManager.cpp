@@ -35,13 +35,12 @@
 #include "settings/lib/SettingDefinitions.h"
 #include "settings/lib/SettingsManager.h"
 #include "utils/ItemProperties.h"
+#include "utils/XTimeUtils.h"
 #include "utils/log.h"
 #include "weather/WeatherManager.h"
-
-#if defined(TARGET_DARWIN_OSX) || defined(TARGET_WINDOWS)
 #include "windowing/WinSystem.h"
-#endif
 
+#include <chrono>
 #include <list>
 #include <memory>
 
@@ -218,11 +217,48 @@ void CPowerManager::OnSleep()
   CServiceBroker::GetActiveAE()->Suspend();
 }
 
+void CPowerManager::WaitForDisplay()
+{
+  const int timeout = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+      CSettings::SETTING_POWERMANAGEMENT_WAITFORDISPLAY);
+  if (timeout <= 0)
+    return; // wait for display is disabled
+
+  CWinSystemBase* winSystem = CServiceBroker::GetWinSystem();
+  if (!winSystem || winSystem->IsDisplayReady())
+    return; // already back, or this windowing system cannot tell
+
+  CLog::Log(LOGINFO, "{}: Waiting for the display to come back (Timeout: {} s)", __FUNCTION__,
+            timeout);
+
+  const static int intervalMs = 200;
+  const int numMaxTries = (timeout * 1000) / intervalMs;
+
+  for (int i = 0; i < numMaxTries; ++i)
+  {
+    KODI::TIME::Sleep(std::chrono::milliseconds(intervalMs));
+
+    if (winSystem->IsDisplayReady())
+    {
+      CLog::Log(LOGINFO, "{}: The display came back after {} ms", __FUNCTION__,
+                (i + 1) * intervalMs);
+      return;
+    }
+  }
+
+  CLog::Log(LOGWARNING, "{}: Giving up on the display after {} s", __FUNCTION__, timeout);
+}
+
 void CPowerManager::OnWake()
 {
   CLog::Log(LOGINFO, "{}: Running resume jobs", __FUNCTION__);
 
   CServiceBroker::GetNetwork().WaitForNet();
+
+  // Resuming can be what powers the display back on, in which case the rest of
+  // this runs while the display is still negotiating and has nothing to say
+  // about itself yet.
+  WaitForDisplay();
 
   // reset out timers
   auto& components = CServiceBroker::GetAppComponents();

@@ -42,6 +42,7 @@ public:
   // CWinSystemBase
   bool InitWindowSystem() override;
   bool DestroyWindowSystem() override;
+  bool IsDisplayReady() override;
   bool CreateNewWindow(const std::string& name, bool fullScreen, RESOLUTION_INFO& res) override;
   bool DestroyWindow() override;
   bool ResizeWindow(int newWidth, int newHeight, int newLeft, int newTop) override;
