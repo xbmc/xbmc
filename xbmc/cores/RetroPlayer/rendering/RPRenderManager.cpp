@@ -1227,10 +1227,8 @@ CRenderVideoSettings CRPRenderManager::GetEffectiveSettings(
 
 void CRPRenderManager::SaveThumbnail(const std::string& thumbnailPath, const VideoFrame& frame)
 {
-  // The frame captured with the savestate, so that the thumbnail shows the
-  // moment it was taken. A hardware-rendered game has no other frame in system
-  // memory; otherwise a readable buffer on screen, or the cached frame if there
-  // isn't one.
+  // Prefer the frame captured with the savestate. If capture supplied no frame,
+  // a software game can use the frame on screen or the pause cache.
   IRenderBuffer* renderBuffer = nullptr;
   std::vector<uint8_t> cachedFrame;
 
@@ -1247,7 +1245,7 @@ void CRPRenderManager::SaveThumbnail(const std::string& thumbnailPath, const Vid
     renderBuffer = ReadFrame(**it);
   if (renderBuffer == nullptr)
   {
-    if (IsHardwareRendering())
+    if (!frame.empty() || IsHardwareRendering())
       return;
     GetVideoFrame(renderBuffer, cachedFrame);
   }

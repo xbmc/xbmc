@@ -15,6 +15,7 @@
 #include "cores/RetroPlayer/streams/RPStreamManager.h"
 #include "cores/RetroPlayer/streams/RetroPlayerRendering.h"
 #include "cores/RetroPlayer/streams/RetroPlayerVideo.h"
+#include "filesystem/SpecialProtocol.h"
 #include "games/addons/streams/GameClientStreamHwFramebuffer.h"
 #include "rendering/capture/CaptureReadback.h"
 
@@ -1126,6 +1127,27 @@ TEST_F(TestRPRenderManager, ThumbnailReadsBackWriteOnlyFrame)
   EXPECT_EQ(buffer.reads, 1U);
   EXPECT_TRUE(std::filesystem::exists(thumbnail));
   std::filesystem::remove(thumbnail);
+}
+
+TEST_F(TestRPRenderManager, FailedCapturedReadDoesNotSaveTheCurrentFrame)
+{
+  class CUnreadableBuffer : public CTestBuffer
+  {
+  public:
+    DataAccess GetMemoryAccess() const override { return DataAccess::WRITE_ONLY; }
+  };
+  const CRPRenderManager::VideoFrame captured{std::make_shared<CUnreadableBuffer>()};
+
+  Start();
+  auto& manager = m_environment.Renderer();
+  VideoStreamBuffer current{};
+  ASSERT_TRUE(manager.GetVideoBuffer(160, 144, current));
+  std::fill_n(current.data, current.size, 0x55);
+  manager.AddFrame(current.data, current.size, 160, 144, 1.0f, 0);
+
+  const auto path = CSpecialProtocol::TranslatePath("special://temp/failed-capture.jpg");
+  manager.SaveThumbnail(path, captured);
+  EXPECT_FALSE(std::filesystem::exists(path));
 }
 
 class TestRPPausedFrameCache : public testing::Test
