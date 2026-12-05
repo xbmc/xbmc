@@ -193,13 +193,19 @@ void PERIPHERALS::CPeripheralBusGCController::ProcessEvents()
         break;
     }
   }
+  const auto samples = [m_peripheralGCController->callbackClass.input_GC TakeMotionSamples];
+  PeripheralVector joysticks;
+  GetPeripheralsWithFeature(joysticks, FEATURE_JOYSTICK);
+  for (const auto& device : joysticks)
   {
-    std::unique_lock lock(m_critSectionStates);
-    //! @todo Multiple controller handling
-    PeripheralPtr device = GetPeripheral(GetDeviceLocation(0));
-
-    if (device && device->Type() == PERIPHERAL_JOYSTICK)
-      static_cast<CPeripheralJoystick*>(device.get())->OnInputFrame();
+    auto& joystick = static_cast<CPeripheralJoystick&>(*device);
+    const auto sample = samples.find(joystick.RequestedPort());
+    if (sample != samples.end())
+    {
+      for (unsigned int axis = 0; axis < sample->second.size(); ++axis)
+        joystick.OnMotion(axis, sample->second[axis]);
+    }
+    joystick.OnInputFrame();
   }
 }
 
