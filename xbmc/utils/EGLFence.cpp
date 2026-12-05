@@ -20,14 +20,14 @@ CEGLFence::CEGLFence(EGLDisplay display)
     m_eglDestroySyncKHR(
         CEGLUtils::GetRequiredProcAddress<PFNEGLDESTROYSYNCKHRPROC>("eglDestroySyncKHR")),
     m_eglGetSyncAttribKHR(
-        CEGLUtils::GetRequiredProcAddress<PFNEGLGETSYNCATTRIBKHRPROC>("eglGetSyncAttribKHR"))
+        CEGLUtils::GetRequiredProcAddress<PFNEGLGETSYNCATTRIBKHRPROC>("eglGetSyncAttribKHR")),
+    m_eglClientWaitSyncKHR(
+        CEGLUtils::GetRequiredProcAddress<PFNEGLCLIENTWAITSYNCKHRPROC>("eglClientWaitSyncKHR"))
 {
 #if defined(EGL_ANDROID_native_fence_sync) && defined(EGL_KHR_fence_sync)
   m_eglDupNativeFenceFDANDROID =
       CEGLUtils::GetRequiredProcAddress<PFNEGLDUPNATIVEFENCEFDANDROIDPROC>(
           "eglDupNativeFenceFDANDROID");
-  m_eglClientWaitSyncKHR =
-      CEGLUtils::GetRequiredProcAddress<PFNEGLCLIENTWAITSYNCKHRPROC>("eglClientWaitSyncKHR");
   m_eglWaitSyncKHR = CEGLUtils::GetRequiredProcAddress<PFNEGLWAITSYNCKHRPROC>("eglWaitSyncKHR");
 #endif
 }
@@ -78,6 +78,15 @@ bool CEGLFence::IsSignaled()
   }
 
   return false;
+}
+
+void CEGLFence::WaitFence()
+{
+  if (m_fence == EGL_NO_SYNC_KHR)
+    return;
+
+  if (m_eglClientWaitSyncKHR(m_display, m_fence, 0, EGL_FOREVER_KHR) == EGL_FALSE)
+    CEGLUtils::Log(LOGERROR, "failed to wait for egl sync fence");
 }
 
 #if defined(EGL_ANDROID_native_fence_sync) && defined(EGL_KHR_fence_sync)
