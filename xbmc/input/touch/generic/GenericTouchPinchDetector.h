@@ -29,4 +29,5 @@ public:
   bool OnTouchDown(unsigned int index, const Pointer& pointer) override;
   bool OnTouchUp(unsigned int index, const Pointer& pointer) override;
   bool OnTouchMove(unsigned int index, const Pointer& pointer) override;
+  bool OnTouchUpdate(unsigned int index, const Pointer& pointer) override;
 };
