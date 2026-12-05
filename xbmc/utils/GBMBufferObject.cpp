@@ -47,19 +47,24 @@ bool CGBMBufferObject::CreateBufferObject(uint32_t format, uint32_t width, uint3
   m_width = width;
   m_height = height;
 
+  if (!m_device)
+    return false;
+
   m_bo = gbm_bo_create(m_device, m_width, m_height, format, GBM_BO_USE_LINEAR);
 
   if (!m_bo)
     return false;
 
   m_fd = gbm_bo_get_fd(m_bo);
-
-  return true;
+  if (m_fd < 0)
+    DestroyBufferObject();
+  return m_fd >= 0;
 }
 
 void CGBMBufferObject::DestroyBufferObject()
 {
-  close(m_fd);
+  if (m_fd >= 0)
+    close(m_fd);
 
   if (m_bo)
     gbm_bo_destroy(m_bo);
