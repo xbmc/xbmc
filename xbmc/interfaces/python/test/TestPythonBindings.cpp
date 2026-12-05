@@ -111,6 +111,34 @@ assert a.getId() == -1, a.getId()
 )py"));
 }
 
+// freed instances release their type, so a subclass can be freed (xbmc/xbmc#30869); raise, not assert, as XBPython sets PYTHONOPTIMIZE
+TEST_F(TestPythonBindings, InstancesReleaseTheirType)
+{
+  if (!s_pythonUp)
+    GTEST_SKIP() << "python runtime not initialized";
+  ASSERT_TRUE(s_mainImportOk);
+  EXPECT_TRUE(RunPy(R"py(
+import gc, sys, weakref, xbmcgui
+class Item(xbmcgui.ListItem):
+    def f(self):
+        pass
+Item('', '', '', True)
+xbmcgui.ListItem(offscreen=True)
+before = sys.getrefcount(Item), sys.getrefcount(xbmcgui.ListItem)
+for _ in range(100):
+    Item('', '', '', True)
+    xbmcgui.ListItem(offscreen=True)
+after = sys.getrefcount(Item), sys.getrefcount(xbmcgui.ListItem)
+if after != before:
+    raise AssertionError((before, after))
+ref = weakref.ref(Item)
+del Item
+gc.collect()
+if ref() is not None:
+    raise AssertionError('subclass still alive')
+)py"));
+}
+
 TEST_F(TestPythonBindings, NoneInsideContainers)
 {
   if (!s_pythonUp)
