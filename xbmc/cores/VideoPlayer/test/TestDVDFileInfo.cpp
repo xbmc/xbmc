@@ -115,3 +115,23 @@ TEST_F(TestDVDFileInfo, AStackProbedWithoutTheCacheHasTheSameDuration)
   EXPECT_EQ(cached.GetVideoInfoTag()->m_streamDetails.GetVideoDuration(),
             uncached.GetVideoInfoTag()->m_streamDetails.GetVideoDuration());
 }
+
+// A library item scanned from an add-on keeps the add-on's url as its file
+TEST_F(TestDVDFileInfo, AnAddonItemIsProbedFromWhatItResolvedTo)
+{
+  const std::string url{"plugin://plugin.video.test/?movie=1"};
+  CFileItem item{url, false};
+  item.GetVideoInfoTag()->m_strFileNameAndPath = url;
+  item.SetDynPath(TestFile("h264_8bit_320x240.mkv"));
+
+  ASSERT_TRUE(CDVDFileInfo::GetFileStreamDetails(&item));
+  EXPECT_EQ(320, item.GetVideoInfoTag()->m_streamDetails.GetVideoWidth());
+}
+
+TEST_F(TestDVDFileInfo, AnUnresolvedAddonItemIsNotProbed)
+{
+  CFileItem item{"videodb://movies/titles/1", false};
+  item.GetVideoInfoTag()->m_strFileNameAndPath = "plugin://plugin.video.test/?movie=1";
+
+  EXPECT_FALSE(CDVDFileInfo::GetFileStreamDetails(&item));
+}
