@@ -168,6 +168,7 @@ uint8_t* CDMAHeapBufferObject::GetMemory()
   m_map = static_cast<uint8_t*>(mmap(nullptr, m_size, PROT_READ | PROT_WRITE, MAP_SHARED, m_fd, 0));
   if (m_map == MAP_FAILED)
   {
+    m_map = nullptr;
     CLog::Log(LOGERROR, "CDMAHeapBufferObject::{} - mmap failed, errno={}", __FUNCTION__,
               strerror(errno));
     return nullptr;
