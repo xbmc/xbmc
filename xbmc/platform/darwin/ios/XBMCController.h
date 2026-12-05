@@ -39,6 +39,7 @@
   bool nativeKeyboardActive;
 }
 @property (readonly, nonatomic, getter=isAnimating) BOOL animating;
+@property(nonatomic, readonly) IOSEAGLView* glView;
 @property CGPoint lastGesturePoint;
 @property CGFloat screenScale;
 @property bool touchBeginSignaled;
