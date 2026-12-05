@@ -255,16 +255,25 @@ bool CSettingsManager::Save(
 
 void CSettingsManager::Unload()
 {
-  std::unique_lock lock(m_settingsCritical);
-  if (!m_loaded)
-    return;
+  std::vector<SettingPtr> settings;
+  {
+    std::unique_lock lock(m_settingsCritical);
+    if (!m_loaded)
+      return;
 
-  // needs to be set before calling CSetting::Reset() to avoid calls to
-  // OnSettingChanging() and OnSettingChanged()
-  m_loaded = false;
+    // needs to be set before calling CSetting::Reset() to avoid calls to
+    // OnSettingChanging() and OnSettingChanged()
+    m_loaded = false;
 
-  for (const auto& [_, setting] : m_settings)
-    setting.setting->Reset();
+    settings.reserve(m_settings.size());
+    for (const auto& [_, setting] : m_settings)
+      settings.push_back(setting.setting);
+  }
+
+  // Reset() waits for the setting's write lock, which a setter holds while its
+  // OnSettingChanging() waits for m_settingsCritical, so do not hold it here
+  for (const auto& setting : settings)
+    setting->Reset();
 
   OnSettingsUnloaded();
 }
@@ -674,8 +683,8 @@ bool CSettingsManager::SetBool(const std::string &id, bool value)
 
 bool CSettingsManager::ToggleBool(const std::string &id)
 {
-  std::shared_lock lock(m_settingsCritical);
-  SettingPtr setting = GetSetting(id);
+  // SetBool() runs the callbacks, so do not hold the lock across it either
+  const SettingPtr setting = GetSetting(id);
   if (!setting || setting->GetType() != SettingType::Boolean)
     return false;
 
