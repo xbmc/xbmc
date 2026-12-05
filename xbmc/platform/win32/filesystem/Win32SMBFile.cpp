@@ -10,6 +10,7 @@
 
 #include "URL.h"
 #include "Win32SMBDirectory.h"
+#include "filesystem/PlatformFileSystem.h"
 
 #include "platform/win32/WIN32Util.h"
 
@@ -142,4 +143,9 @@ int CWin32SMBFile::Stat(const CURL& url, struct __stat64* statData)
     return -1;
 
   return CWin32File::Stat(url, statData);
+}
+
+IFile* XFILE::CreateSMBFile()
+{
+  return new CWin32SMBFile();
 }

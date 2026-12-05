@@ -1,4 +1,5 @@
-set(SOURCES TVOSDirectory.cpp
+set(SOURCES PlatformFileSystemTVOS.cpp
+            TVOSDirectory.cpp
             TVOSFile.cpp
             TVOSFileUtils.mm)
 

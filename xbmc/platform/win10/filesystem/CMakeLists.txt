@@ -1,4 +1,5 @@
-set(SOURCES WinLibraryDirectory.cpp
+set(SOURCES PlatformFileSystemWin10.cpp
+            WinLibraryDirectory.cpp
             WinLibraryFile.cpp)
 
 set(HEADERS WinLibraryDirectory.h
