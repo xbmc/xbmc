@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <vector>
@@ -47,12 +48,34 @@ public:
                        const char* name,
                        const std::shared_ptr<CDRMPropertyBlob>& blob);
 
+  using PropertyAdder = std::function<bool(CDRMObject* object, const char* name, uint64_t value)>;
+
+  /*!
+   * \brief Test whether the kernel accepts the pending request with the video plane properties
+   * added and the gui plane enabled on top, the way the next commit does it. Nothing is committed.
+   * \param guiBuffer The gui surface's current buffer; without one the video plane is tested alone.
+   * \param addVideoPlane Adds the video plane properties to the test request.
+   */
+  bool TestVideoPlane(gbm_bo* guiBuffer,
+                      const std::function<bool(const PropertyAdder& addProperty)>& addVideoPlane);
+
   // Probe whether any DRM device supports atomic modesetting, with no
   // connector required. Used to decide atomic-vs-legacy before falling back.
   static bool SupportsAtomicModesetting();
 
 private:
   void DrmAtomicCommit(int fb_id, int flags, bool rendered, bool videoLayer);
+  /*!
+   * \brief Disable the planes and the crtc a plane search left behind.
+   * \return Whether the old crtc is switched off, which needs a modeset.
+   */
+  bool AddOldCrtcCleanup(const PropertyAdder& addProperty) const;
+  bool AddModesetProperties(const PropertyAdder& addProperty,
+                            const CDRMPropertyBlob& modeBlob) const;
+  //! \brief Show the gui surface's framebuffer full screen on the plane.
+  void AddOutputPlaneProperties(const PropertyAdder& addProperty,
+                                CDRMPlane* plane,
+                                uint32_t fbId) const;
 
   bool m_need_modeset{true};
   bool m_active = true;

@@ -288,6 +288,35 @@ bool CDRMUtils::FindVideoPlane(uint32_t format, uint64_t modifier)
   return false;
 }
 
+CDRMUtils::PlaneSelection CDRMUtils::GetPlaneSelection() const
+{
+  // the search also changes the cached format and modifier of the planes it picks
+  const auto save = [](CDRMPlane* plane) -> PlaneSelection::Plane
+  {
+    return plane ? PlaneSelection::Plane{plane, plane->GetFormat(), plane->GetModifier()}
+                 : PlaneSelection::Plane{};
+  };
+
+  return {save(m_gui_plane), save(m_video_plane), m_crtc, m_old_crtc};
+}
+
+void CDRMUtils::RestorePlaneSelection(const PlaneSelection& selection)
+{
+  for (const auto& saved : {selection.gui, selection.video})
+  {
+    if (saved.plane)
+    {
+      saved.plane->SetFormat(saved.format);
+      saved.plane->SetModifier(saved.modifier);
+    }
+  }
+
+  m_gui_plane = selection.gui.plane;
+  m_video_plane = selection.video.plane;
+  m_crtc = selection.crtc;
+  m_old_crtc = selection.oldCrtc;
+}
+
 bool CDRMUtils::FindVideoAndGuiPlane(uint32_t format,
                                      uint64_t modifier,
                                      uint64_t width,
