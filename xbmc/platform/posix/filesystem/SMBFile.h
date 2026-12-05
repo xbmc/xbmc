@@ -50,6 +50,12 @@ public:
   ~CSMB();
   //! \brief Closes every context once its users have released it
   void Deinit();
+  /*!
+   \brief Gives calls new contexts from now on, as after the device woke from sleep, when the
+   connections of those it had may have died with the network. Those in use close as their users
+   release them, the others on a job, as logging off a dead connection waits for its timeout.
+   */
+  void Reset();
   //! \brief Closes the contexts that have been unused for long enough, on a job
   void CheckIfIdle();
 
@@ -62,6 +68,9 @@ public:
   //! \brief The key the contexts of url's server are pooled under: its host in lower case, an IPv6
   //! address in brackets, and its port where it has one other than 445, SMB's own
   static std::string GetServerKey(const CURL& url);
+  //! \brief Whether a call's error is its connection's, as a timeout or a connection that dropped,
+  //! rather than the server's answer
+  static bool IsConnectionError(int error);
   /*!
    \brief The most contexts a server is given: <network><smbmaxconnections> where libsmbclient
    takes calls on several threads at once, else one
@@ -102,8 +111,9 @@ private:
   class CMaintenanceJob;
   void CloseIdleContexts();
   std::shared_ptr<CSmbContext> NewContext(const std::string& key);
-  //! Whether context's server takes it, as a session of its own, on url's share
-  bool TakesSession(CSmbContext& context, const CURL& url);
+  //! Whether context's server takes it, as a session of its own, on url's share; where not, error
+  //! is set to the call's errno
+  bool TakesSession(CSmbContext& context, const CURL& url, int* error = nullptr);
   void FreeContext(SMBCCTX* context);
   void WriteConfig(const std::string& home);
 

@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -484,6 +485,15 @@ std::string ShareOf(const CURL& url)
   return path.substr(0, path.find('/'));
 }
 
+// Whether a cache key, server\share\user\workgroup, is share's
+bool IsKeyOfShare(const std::string& key, const std::string& share)
+{
+  const size_t start = key.find('\\');
+  const size_t end = key.find('\\', start + 1);
+  return end != std::string::npos &&
+         StringUtils::EqualsNoCase(key.substr(start + 1, end - start - 1), share);
+}
+
 // Whether context holds a connection to share, made with whatever credentials
 bool HoldsShare(const CSmbContext& context, const std::string& share)
 {
@@ -491,16 +501,29 @@ bool HoldsShare(const CSmbContext& context, const std::string& share)
   if (!cache)
     return false;
   std::lock_guard<std::mutex> lock(cache->m_lock);
-  return std::ranges::any_of(cache->m_lru,
-                             [&share](const CacheEntry& entry)
-                             {
-                               // the key is server\share\user\workgroup
-                               const size_t start = entry.key.find('\\');
-                               const size_t end = entry.key.find('\\', start + 1);
-                               return end != std::string::npos &&
-                                      StringUtils::EqualsNoCase(
-                                          entry.key.substr(start + 1, end - start - 1), share);
-                             });
+  return std::ranges::any_of(cache->m_lru, [&share](const CacheEntry& entry)
+                             { return IsKeyOfShare(entry.key, share); });
+}
+
+// With the lock of c's context held: closes its connections to share that no file is open on, so
+// that the next call there connects afresh, as libsmbclient keeps one whose request timed out
+void DropShare(SMBCCTX* c, const std::string& share)
+{
+  CServerCache* cache = GetServerCache(c);
+  const smbc_remove_unused_server_fn removeUnused = smbc_getFunctionRemoveUnusedServer(c);
+  if (!cache || !removeUnused)
+    return;
+  std::vector<SMBCSRV*> held;
+  {
+    std::lock_guard<std::mutex> lock(cache->m_lock);
+    for (const CacheEntry& entry : cache->m_lru)
+    {
+      if (IsKeyOfShare(entry.key, share))
+        held.push_back(entry.srv);
+    }
+  }
+  for (SMBCSRV* srv : held)
+    removeUnused(c, srv);
 }
 
 // -----------------------------------------------------------------
@@ -891,6 +914,19 @@ void CSMB::Deinit()
   m_pool.RetireAll();
 }
 
+void CSMB::Reset()
+{
+  // the unused ones are taken out first, to close on a job
+  std::vector<std::shared_ptr<CSmbContext>> unused =
+      m_pool.TakeUnused(std::chrono::steady_clock::now(), true);
+  m_pool.RetireAll();
+  CLog::Log(LOGDEBUG, "SMB: Calls get new contexts, {} unused ones close", unused.size());
+  const auto jobManager = CServiceBroker::GetJobManager();
+  if (unused.empty() || !jobManager)
+    return;
+  jobManager->Submit([unused = std::move(unused)]() mutable { unused.clear(); });
+}
+
 std::string CSMB::GetServerKey(const CURL& url)
 {
   const std::string& host = url.GetHostName();
@@ -915,6 +951,25 @@ std::string CSMB::GetServerKey(const CURL& url)
   if (url.HasPort() && url.GetPort() != SMB_TCP_PORT)
     key += StringUtils::Format(":{}", url.GetPort());
   return key;
+}
+
+bool CSMB::IsConnectionError(int error)
+{
+  switch (error)
+  {
+    case ETIMEDOUT:
+    case ECONNRESET:
+    case ECONNABORTED:
+    case ENOTCONN:
+    case EPIPE:
+    case ENETDOWN:
+    case ENETUNREACH:
+    case EHOSTUNREACH:
+    case EHOSTDOWN:
+      return true;
+    default:
+      return false;
+  }
 }
 
 unsigned int CSMB::MaxContextsPerServer()
@@ -962,12 +1017,23 @@ CSmbContextLease CSMB::GetContext(const CURL& url)
   if (!context || share.empty() || (made && !context->IsExtra()) ||
       (!made && (HoldsShare(*context, share) || m_pool.Count(key) == 1)))
     return context;
-  if (TakesSession(*context, url))
+  int error = 0;
+  bool reached = TakesSession(*context, url, &error);
+  // A connection that died, as across a device's sleep, or a server that didn't answer in time,
+  // isn't the share refusing a session: the context's connection to the share is dropped and the
+  // share asked again
+  if (!reached && IsConnectionError(error))
+  {
+    Call(*context, [&share](SMBCCTX* c) { DropShare(c, share); });
+    reached = TakesSession(*context, url, &error);
+  }
+  if (reached)
   {
     if (made)
       m_pool.Confirm(*context);
     return context;
   }
+  const bool refused = !IsConnectionError(error);
   // The share may be one the server doesn't have, or won't open with these credentials, rather
   // than a session it won't take: then each context that holds the share, tried in turn, as one
   // may hold another user's session, or else one the server took already, fails on it too
@@ -1002,6 +1068,15 @@ CSmbContextLease CSMB::GetContext(const CURL& url)
       m_pool.Confirm(*context);
     return context;
   }
+  if (!refused)
+  {
+    // its connection failed again where another context reaches the share: it goes, the server
+    // keeping as many contexts as it had
+    CLog::Log(LOGINFO, "SMB: A context of {} couldn't reach {}, its calls go on the others", key,
+              share);
+    m_pool.Retire(*context);
+    return taken;
+  }
   CLog::Log(LOGINFO, "SMB: {} didn't take another session on {}, its calls go on the ones it has",
             key, share);
   // the server's first context still serves its other shares
@@ -1015,7 +1090,7 @@ size_t CSMB::GetContexts(const CURL& url)
   return m_pool.Count(GetServerKey(GetResolvedUrl(url)));
 }
 
-bool CSMB::TakesSession(CSmbContext& context, const CURL& url)
+bool CSMB::TakesSession(CSmbContext& context, const CURL& url, int* error)
 {
   // the share of url, as url's credentials reach it
   const std::string share = ShareOf(url);
@@ -1027,6 +1102,8 @@ bool CSMB::TakesSession(CSmbContext& context, const CURL& url)
   struct stat info = {};
   int result = -1;
   Call(context, [&](SMBCCTX* c) { result = smbc_getFunctionStat(c)(c, encoded.c_str(), &info); });
+  if (result != 0 && error)
+    *error = errno;
   return result == 0;
 }
 

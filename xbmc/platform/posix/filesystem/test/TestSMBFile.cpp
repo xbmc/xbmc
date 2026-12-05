@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -950,6 +951,17 @@ TEST(TestSMBServerKey, AnIPv6AddressKeepsItsScopeAsGiven)
   lower.SetHostName("fe80::1%eth0");
   EXPECT_EQ("[fe80::1%ETH0]", CSMB::GetServerKey(upper));
   EXPECT_EQ("[fe80::1%eth0]", CSMB::GetServerKey(lower));
+}
+
+// As a share check that times out on a device waking from sleep: that isn't the share refusing a
+// session
+TEST(TestSMBConnectionError, AConnectionFailingIsntTheServersAnswer)
+{
+  for (const int error : {ETIMEDOUT, ECONNRESET, ECONNABORTED, ENOTCONN, EPIPE, ENETDOWN,
+                          ENETUNREACH, EHOSTUNREACH, EHOSTDOWN})
+    EXPECT_TRUE(CSMB::IsConnectionError(error)) << error;
+  for (const int error : {0, EACCES, EPERM, ENOENT, EINVAL, EIO, ENODEV})
+    EXPECT_FALSE(CSMB::IsConnectionError(error)) << error;
 }
 
 TEST(TestSMBServerKey, AnIPv6AddressIsntTakenWithItsPortForAnother)

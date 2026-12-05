@@ -42,6 +42,10 @@
 #include "windowing/WinSystem.h"
 #endif
 
+#if defined(TARGET_POSIX) && defined(HAS_FILESYSTEM_SMB)
+#include "platform/posix/filesystem/SMBFile.h"
+#endif
+
 #include <list>
 #include <memory>
 
@@ -223,6 +227,13 @@ void CPowerManager::OnWake()
   CLog::Log(LOGINFO, "{}: Running resume jobs", __FUNCTION__);
 
   CServiceBroker::GetNetwork().WaitForNet();
+
+#if defined(TARGET_POSIX) && defined(HAS_FILESYSTEM_SMB)
+  // OnSleep() closed them, but a scan may have gone on making SMB connections while the device
+  // slept, which died with the network: calls after waking get new ones rather than wait for the
+  // first call on each to time out
+  smb.Reset();
+#endif
 
   // reset out timers
   auto& components = CServiceBroker::GetAppComponents();
