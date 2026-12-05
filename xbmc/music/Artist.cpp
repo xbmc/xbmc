@@ -14,6 +14,7 @@
 #include "utils/ArtTypes.h"
 #include "utils/Fanart.h"
 #include "utils/StringUtils.h"
+#include "utils/XBMCTinyXML2.h"
 #include "utils/XMLUtils.h"
 
 #include <algorithm>
@@ -190,15 +191,15 @@ bool CArtist::Load(const TiXmlElement *artist, bool append, bool prioritise)
   return true;
 }
 
-bool CArtist::Save(TiXmlNode *node, const std::string &tag, const std::string& strPath)
+bool CArtist::Save(tinyxml2::XMLNode* node, const std::string& tag, const std::string& strPath)
 {
   if (!node) return false;
 
   // we start with a <tag> tag
-  TiXmlElement artistElement(tag.c_str());
+  tinyxml2::XMLElement* artistElement = node->GetDocument()->NewElement(tag.c_str());
   if (tag == "artist")
-    artistElement.SetAttribute("version", 0);
-  TiXmlNode *artist = node->InsertEndChild(artistElement);
+    artistElement->SetAttribute("version", 0);
+  tinyxml2::XMLNode* artist = node->InsertEndChild(artistElement);
 
   if (!artist) return false;
 
@@ -221,13 +222,13 @@ bool CArtist::Save(TiXmlNode *node, const std::string &tag, const std::string& s
   // Available remote art
   if (thumbURL.HasData())
   {
-    CXBMCTinyXML doc;
-    doc.Parse(thumbURL.GetData());
-    const TiXmlNode* thumb = doc.FirstChild("thumb");
+    CXBMCTinyXML2 doc;
+    doc.Parse(thumbURL.GetData(), "");
+    const tinyxml2::XMLElement* thumb = doc.FirstChildElement("thumb");
     while (thumb)
     {
-      artist->InsertEndChild(*thumb);
-      thumb = thumb->NextSibling("thumb");
+      artist->InsertEndChild(thumb->DeepClone(artist->GetDocument()));
+      thumb = thumb->NextSiblingElement("thumb");
     }
   }
   XMLUtils::SetString(artist,        "path", strPath);
@@ -236,8 +237,7 @@ bool CArtist::Save(TiXmlNode *node, const std::string &tag, const std::string& s
   for (const auto& it : discography)
   {
     // add a <album> tag
-    TiXmlElement discoElement("album");
-    TiXmlNode* node = artist->InsertEndChild(discoElement);
+    tinyxml2::XMLNode* node = artist->InsertEndChild(artist->GetDocument()->NewElement("album"));
     XMLUtils::SetString(node, "title", it.strAlbum);
     XMLUtils::SetString(node, "year", it.strYear);
     XMLUtils::SetString(node, "musicbrainzreleasegroupid", it.strReleaseGroupMBID);
@@ -245,8 +245,7 @@ bool CArtist::Save(TiXmlNode *node, const std::string &tag, const std::string& s
   // song video links
   for (const auto& it : videolinks)
   {
-    TiXmlElement videolinkElement("videourl");
-    TiXmlNode* node = artist->InsertEndChild(videolinkElement);
+    tinyxml2::XMLNode* node = artist->InsertEndChild(artist->GetDocument()->NewElement("videourl"));
     XMLUtils::SetString(node, "title", it.title);
     XMLUtils::SetString(node, "musicbrainztrackid", it.mbTrackID);
     XMLUtils::SetString(node, "url", it.videoURL);
