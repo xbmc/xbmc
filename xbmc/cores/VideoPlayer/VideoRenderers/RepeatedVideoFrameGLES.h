@@ -32,17 +32,20 @@ public:
   bool Observe(uint64_t picture)
   {
     if (picture == m_picture)
-      m_repeated = true;
-    else
     {
-      m_previousRepeated = m_repeated;
-      m_repeated = false;
-      m_picture = picture;
-      Invalidate();
+      const bool held = m_repeated;
+      m_repeated = true;
+      return m_repeatCadence || held;
     }
 
-    // A stream can repeat pictures even when its nominal rate matches the display.
-    return m_repeated || m_previousRepeated;
+    // Wait for a pattern before saving output. Isolated repeats would make
+    // both the copy and the following picture's copy unnecessary.
+    m_repeatCadence = m_repeated && m_previousRepeated;
+    m_previousRepeated = m_repeated;
+    m_repeated = false;
+    m_picture = picture;
+    Invalidate();
+    return m_repeatCadence;
   }
 
   void Invalidate() { m_ready = false; }
@@ -56,7 +59,7 @@ public:
     m_framebuffer = m_color = 0;
     m_format = 0;
     m_picture = 0;
-    m_ready = m_repeated = m_previousRepeated = m_failed = false;
+    m_ready = m_repeated = m_previousRepeated = m_repeatCadence = m_failed = false;
   }
 
   std::optional<Target> GetTarget(const Rect& rect) const
@@ -196,6 +199,7 @@ private:
   bool m_ready{false};
   bool m_repeated{false};
   bool m_previousRepeated{false};
+  bool m_repeatCadence{false};
   bool m_failed{false};
 };
 
