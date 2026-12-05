@@ -21,6 +21,8 @@
 #include "utils/EGLUtils.h"
 #if defined(HAVE_GBM) && defined(HAS_GBM_BO_MAP)
 #include "utils/GBMBufferObject.h"
+
+#include <gbm.h>
 #endif
 #if defined(HAVE_LINUX_MEMFD) && defined(HAVE_LINUX_UDMABUF)
 #include "utils/UDMABufferObject.h"
@@ -31,8 +33,6 @@
 
 #include <cstring>
 #include <limits>
-
-#include <sys/mman.h>
 
 using namespace KODI;
 using namespace RETRO;
@@ -118,6 +118,11 @@ uint32_t CRenderBufferDMA::GetStride() const
 
 uint8_t* CRenderBufferDMA::GetMemory()
 {
+  return MapMemory(false);
+}
+
+uint8_t* CRenderBufferDMA::MapMemory(bool readOnly)
+{
   std::unique_lock lock(m_memoryMutex);
 
   // A frame being uploaded can be read at the same time to save it, so they
@@ -125,14 +130,19 @@ uint8_t* CRenderBufferDMA::GetMemory()
   if (m_memoryUsers == 0)
   {
     // Draws that sample the buffer in place must finish before it is written
-    if (m_renderFence)
+    if (!readOnly && m_renderFence)
     {
       m_renderFence->WaitFence();
       m_renderFence->DestroyFence();
     }
 
-    // Map first, then open CPU access over the mapping that will be written
-    uint8_t* const memory = m_bo->GetMemory();
+    uint8_t* memory;
+#if defined(HAVE_GBM) && defined(HAS_GBM_BO_MAP)
+    if (auto* gbm = dynamic_cast<CGBMBufferObject*>(m_bo.get()); gbm && readOnly)
+      memory = gbm->Map(GBM_BO_TRANSFER_READ);
+    else
+#endif
+      memory = m_bo->GetMemory();
     if (memory == nullptr)
       return nullptr;
 
@@ -163,27 +173,28 @@ void CRenderBufferDMA::ReleaseMemory()
 
 bool CRenderBufferDMA::ReadFrame(RENDERING::CAPTURE::ReadbackBuffer& pixels)
 {
-  const int fd = m_bo->GetFd();
-  const size_t stride = m_bo->GetStride();
   const size_t widthBytes = CRenderTranslator::TranslateWidthToBytes(m_width, m_format);
-  if (fd < 0 || widthBytes == 0 || widthBytes > stride)
+  if (!widthBytes || !m_height || widthBytes > std::numeric_limits<int>::max() ||
+      widthBytes > std::numeric_limits<size_t>::max() / m_height)
     return false;
 
-  const size_t size = stride * m_height;
-  void* const map = mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
-  if (map == MAP_FAILED)
+  auto copy = std::make_unique<uint8_t[]>(widthBytes * m_height);
+  const uint8_t* source = MapMemory(true);
+  if (!source)
     return false;
 
-  pixels.pixels = std::make_unique<uint8_t[]>(widthBytes * m_height);
+  const size_t stride = GetStride();
+  if (stride < widthBytes || stride > std::numeric_limits<size_t>::max() / m_height)
+  {
+    ReleaseMemory();
+    return false;
+  }
 
-  m_bo->SyncStart();
   for (unsigned int row = 0; row < m_height; ++row)
-    std::memcpy(pixels.pixels.get() + widthBytes * row,
-                static_cast<const uint8_t*>(map) + stride * row, widthBytes);
-  m_bo->SyncEnd();
+    std::memcpy(copy.get() + widthBytes * row, source + stride * row, widthBytes);
+  ReleaseMemory();
 
-  munmap(map, size);
-
+  pixels.pixels = std::move(copy);
   pixels.width = m_width;
   pixels.height = m_height;
   pixels.stride = static_cast<int>(widthBytes);
