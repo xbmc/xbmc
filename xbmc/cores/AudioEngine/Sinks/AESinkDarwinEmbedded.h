@@ -14,7 +14,8 @@
 #define DO_440HZ_TONE_TEST 0
 
 #if DO_440HZ_TONE_TEST
-typedef struct {
+typedef struct
+{
   float currentPhase;
   float phaseIncrement;
 } SineWaveGenerator;
@@ -23,16 +24,16 @@ typedef struct {
 class AERingBuffer;
 class CAAudioUnitSink;
 
-class CAESinkDARWINIOS : public IAESink
+class CAESinkDarwinEmbedded : public IAESink
 {
 public:
-  const char* GetName() override { return "DARWINIOS"; }
+  const char* GetName() override { return m_sinkName; }
 
-  CAESinkDARWINIOS();
-  ~CAESinkDARWINIOS() override = default;
+  CAESinkDarwinEmbedded();
+  ~CAESinkDarwinEmbedded() override;
 
   static void Register();
-  static void EnumerateDevicesEx(AEDeviceInfoList &list, bool force);
+  static void EnumerateDevicesEx(AEDeviceInfoList& list, bool force);
   static std::unique_ptr<IAESink> Create(std::string& device, AEAudioFormat& desiredFormat);
 
   bool Initialize(AEAudioFormat& format, std::string& device) override;
@@ -45,12 +46,18 @@ public:
   bool HasVolume() override;
 
 private:
+  // Per platform so that stored audio device settings stay valid
+#if defined(TARGET_DARWIN_TVOS)
+  static constexpr const char* m_sinkName = "DARWINTVOS";
+#else
+  static constexpr const char* m_sinkName = "DARWINIOS";
+#endif
   static AEDeviceInfoList m_devices;
-  CAEDeviceInfo      m_info;
-  AEAudioFormat      m_format;
+  CAEDeviceInfo m_info;
+  AEAudioFormat m_format;
 
-  CAAudioUnitSink   *m_audioSink;
+  CAAudioUnitSink* m_audioSink = nullptr;
 #if DO_440HZ_TONE_TEST
-  SineWaveGenerator  m_SineWaveGenerator;
+  SineWaveGenerator m_SineWaveGenerator;
 #endif
 };

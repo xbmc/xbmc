@@ -6,7 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
-#include "AESinkDARWINTVOS.h"
+#include "AESinkDarwinEmbedded.h"
 
 #include "ServiceBroker.h"
 #include "cores/AudioEngine/AESinkFactory.h"
@@ -21,6 +21,7 @@
 
 #include "platform/darwin/DarwinUtils.h"
 
+#include <memory>
 #include <mutex>
 #include <sstream>
 
@@ -217,6 +218,7 @@ public:
 
 private:
   bool setupAudio();
+  void checkSessionProperties();
 
   // callbacks
   static OSStatus renderCallback(void* inRefCon,
@@ -228,14 +230,20 @@ private:
 
   bool m_setup;
   bool m_activated = false;
+  // Outlives the sink so a late route change notification never touches a deleted sink
+  struct RouteChangeContext
+  {
+    std::mutex lock;
+    CAAudioUnitSink* sink = nullptr;
+  };
+  std::shared_ptr<RouteChangeContext> m_routeChangeContext;
+  id m_routeChangeObserver = nil;
   AudioUnit m_audioUnit;
   AudioStreamBasicDescription m_outputFormat;
   AERingBuffer* m_buffer = nullptr;
 
-  Float32 m_totalLatency;
-  Float32 m_inputLatency;
-  Float32 m_outputLatency;
-  Float32 m_bufferDuration;
+  // written on a route change notification while AE reads it
+  std::atomic<Float32> m_totalLatency{0.0f};
 
   unsigned int m_sampleRate;
   unsigned int m_frameSize;
@@ -259,12 +267,10 @@ bool CAAudioUnitSink::open(AudioStreamBasicDescription outputFormat, size_t buff
 {
   m_setup = false;
   m_outputFormat = outputFormat;
-  m_outputLatency = 0.0;
-  m_bufferDuration = 0.0;
   m_sampleRate = static_cast<unsigned int>(outputFormat.mSampleRate);
   m_frameSize = outputFormat.mChannelsPerFrame * outputFormat.mBitsPerChannel / 8;
 
-  m_buffer = new AERingBuffer(buffer_size);
+  m_buffer = new AERingBuffer(static_cast<unsigned int>(buffer_size));
 
   return setupAudio();
 }
@@ -295,6 +301,16 @@ bool CAAudioUnitSink::activate()
 
 bool CAAudioUnitSink::deactivate()
 {
+  if (m_routeChangeObserver)
+  {
+    [[NSNotificationCenter defaultCenter] removeObserver:m_routeChangeObserver];
+    m_routeChangeObserver = nil;
+
+    // waits for a notification block that is still running
+    std::lock_guard<std::mutex> lock(m_routeChangeContext->lock);
+    m_routeChangeContext->sink = nullptr;
+  }
+
   if (m_activated)
   {
     AudioUnitReset(m_audioUnit, kAudioUnitScope_Global, 0);
@@ -339,7 +355,7 @@ void CAAudioUnitSink::updatedelay(AEDelayStatus& status)
   status.delay += static_cast<double>(size) / static_cast<double>(m_frameSize) /
                   static_cast<double>(m_sampleRate);
   // add in hw delay and total latency (in seconds)
-  status.delay += static_cast<double>(m_totalLatency);
+  status.delay += static_cast<double>(m_totalLatency.load());
 }
 
 double CAAudioUnitSink::buffertime()
@@ -390,7 +406,7 @@ void CAAudioUnitSink::drain()
   unsigned int bytes = m_buffer->GetReadSize();
   unsigned int totalBytes = bytes;
   int maxNumTimeouts = 3;
-  auto timeout = std::chrono::milliseconds(static_cast<int>(buffertime()));
+  auto timeout = std::chrono::milliseconds(static_cast<int>(buffertime() * 1000));
 
   while (bytes && maxNumTimeouts > 0)
   {
@@ -411,6 +427,22 @@ bool CAAudioUnitSink::setupAudio()
 {
   if (m_setup && m_audioUnit)
     return true;
+
+  if (!m_routeChangeObserver)
+  {
+    auto context = std::make_shared<RouteChangeContext>();
+    context->sink = this;
+    m_routeChangeContext = context;
+    m_routeChangeObserver = [[NSNotificationCenter defaultCenter]
+        addObserverForName:AVAudioSessionRouteChangeNotification
+                    object:nil
+                     queue:nil
+                usingBlock:^(NSNotification*) {
+                  std::lock_guard<std::mutex> lock(context->lock);
+                  if (context->sink)
+                    context->sink->checkSessionProperties();
+                }];
+  }
 
   // Audio Unit Setup
   // Describe a default output unit.
@@ -434,8 +466,7 @@ bool CAAudioUnitSink::setupAudio()
   // that get rendered every time the audio callback is fired.
   double samplerate = m_outputFormat.mSampleRate;
   int channels = m_outputFormat.mChannelsPerFrame;
-  NSTimeInterval bufferseconds =
-      1024 * m_outputFormat.mChannelsPerFrame / m_outputFormat.mSampleRate;
+  NSTimeInterval bufferseconds = 1024 / m_outputFormat.mSampleRate;
   CLog::Log(LOGINFO, "{} setting channels {}", __PRETTY_FUNCTION__, channels);
   CLog::Log(LOGINFO, "{} setting samplerate {:f}", __PRETTY_FUNCTION__, samplerate);
   CLog::Log(LOGINFO, "{} setting buffer duration to {:f}", __PRETTY_FUNCTION__, bufferseconds);
@@ -489,12 +520,10 @@ bool CAAudioUnitSink::setupAudio()
     return false;
   }
 
-  AVAudioSession* mySession = [AVAudioSession sharedInstance];
-  m_inputLatency = [mySession inputLatency];
-  m_outputLatency = [mySession outputLatency];
-  m_bufferDuration = [mySession IOBufferDuration];
-  m_totalLatency = m_outputLatency + m_bufferDuration;
-  CLog::Log(LOGINFO, "{} total latency = {:f}", __PRETTY_FUNCTION__, m_totalLatency);
+  {
+    std::lock_guard<std::mutex> lock(m_routeChangeContext->lock);
+    checkSessionProperties();
+  }
 
   m_setup = true;
   std::string formatString;
@@ -504,6 +533,14 @@ bool CAAudioUnitSink::setupAudio()
   dumpAVAudioSessionProperties();
 
   return m_setup;
+}
+
+void CAAudioUnitSink::checkSessionProperties()
+{
+  AVAudioSession* mySession = [AVAudioSession sharedInstance];
+  const Float32 totalLatency = [mySession outputLatency] + [mySession IOBufferDuration];
+  m_totalLatency = totalLatency;
+  CLog::Log(LOGINFO, "{} total latency = {:f}", __PRETTY_FUNCTION__, totalLatency);
 }
 
 inline void LogLevel(unsigned int got, unsigned int wanted)
@@ -576,7 +613,8 @@ static void EnumerateDevices(AEDeviceInfoList& list)
   device.m_displayName = "Default";
   device.m_displayNameExtra = "";
 
-  // if not hdmi,  CAESinkDARWINIOS::Initialize will kick back to 2 channel PCM
+#if defined(TARGET_DARWIN_TVOS)
+  // if not hdmi,  CAESinkDarwinEmbedded::Initialize will kick back to 2 channel PCM
   device.m_deviceType = AE_DEVTYPE_HDMI;
   device.m_wantsIECPassthrough = true;
 
@@ -587,13 +625,7 @@ static void EnumerateDevices(AEDeviceInfoList& list)
   device.m_streamTypes.push_back(CAEStreamInfo::STREAM_TYPE_DTS_1024);
   device.m_streamTypes.push_back(CAEStreamInfo::STREAM_TYPE_DTS_2048);
   device.m_streamTypes.push_back(CAEStreamInfo::STREAM_TYPE_DTSHD_CORE);
-
-  device.m_sampleRates.push_back(44100);
-  device.m_sampleRates.push_back(48000);
-
   device.m_dataFormats.push_back(AE_FMT_RAW);
-  device.m_dataFormats.push_back(AE_FMT_S16LE);
-  device.m_dataFormats.push_back(AE_FMT_FLOAT);
 
   // add channel info
   NSInteger maxChannels = [[AVAudioSession sharedInstance] maximumOutputNumberOfChannels];
@@ -601,6 +633,17 @@ static void EnumerateDevices(AEDeviceInfoList& list)
     device.m_channels = AE_CH_LAYOUT_7_1;
   else
     device.m_channels = AE_CH_LAYOUT_5_1;
+#else
+  device.m_deviceType = AE_DEVTYPE_PCM;
+  device.m_channels = AE_CH_LAYOUT_2_0;
+  device.m_wantsIECPassthrough = false;
+#endif
+
+  device.m_sampleRates.push_back(44100);
+  device.m_sampleRates.push_back(48000);
+
+  device.m_dataFormats.push_back(AE_FMT_S16LE);
+  device.m_dataFormats.push_back(AE_FMT_FLOAT);
 
   CLog::Log(LOGDEBUG, "EnumerateDevices:Device({})", device.m_deviceName);
 
@@ -610,32 +653,37 @@ static void EnumerateDevices(AEDeviceInfoList& list)
 #pragma mark - AEDeviceInfoList
 /***************************************************************************************/
 /***************************************************************************************/
-AEDeviceInfoList CAESinkDARWINTVOS::m_devices;
+AEDeviceInfoList CAESinkDarwinEmbedded::m_devices;
 
-CAESinkDARWINTVOS::CAESinkDARWINTVOS()
+CAESinkDarwinEmbedded::CAESinkDarwinEmbedded()
 {
 }
 
-void CAESinkDARWINTVOS::Register()
+CAESinkDarwinEmbedded::~CAESinkDarwinEmbedded()
+{
+  delete m_audioSink;
+}
+
+void CAESinkDarwinEmbedded::Register()
 {
   AE::AESinkRegEntry reg;
-  reg.sinkName = "DARWINTVOS";
-  reg.createFunc = CAESinkDARWINTVOS::Create;
-  reg.enumerateFunc = CAESinkDARWINTVOS::EnumerateDevicesEx;
+  reg.sinkName = m_sinkName;
+  reg.createFunc = CAESinkDarwinEmbedded::Create;
+  reg.enumerateFunc = CAESinkDarwinEmbedded::EnumerateDevicesEx;
   AE::CAESinkFactory::RegisterSink(reg);
 }
 
-std::unique_ptr<IAESink> CAESinkDARWINTVOS::Create(std::string& device,
-                                                   AEAudioFormat& desiredFormat)
+std::unique_ptr<IAESink> CAESinkDarwinEmbedded::Create(std::string& device,
+                                                       AEAudioFormat& desiredFormat)
 {
-  auto sink = std::make_unique<CAESinkDARWINTVOS>();
+  auto sink = std::make_unique<CAESinkDarwinEmbedded>();
   if (sink->Initialize(desiredFormat, device))
     return sink;
 
   return {};
 }
 
-bool CAESinkDARWINTVOS::Initialize(AEAudioFormat& format, std::string& device)
+bool CAESinkDarwinEmbedded::Initialize(AEAudioFormat& format, std::string& device)
 {
   std::string route = getAudioRoute();
   // no route, no audio. bail and let AE kick back to NULL device
@@ -732,7 +780,13 @@ bool CAESinkDARWINTVOS::Initialize(AEAudioFormat& format, std::string& device)
   }
   else
   {
+#if defined(TARGET_DARWIN_TVOS)
     NSInteger maxChannels = [[AVAudioSession sharedInstance] maximumOutputNumberOfChannels];
+#else
+    // iOS is limited to stereo
+    NSInteger maxChannels = 2;
+    format.m_channelLayout = AE_CH_LAYOUT_2_0;
+#endif
     audioFormat.mFramesPerPacket = 1; // must be 1
 
     // tvos supports up to 8 channels
@@ -765,7 +819,7 @@ bool CAESinkDARWINTVOS::Initialize(AEAudioFormat& format, std::string& device)
     }
     for (size_t chan = 0; chan < format.m_channelLayout.Count(); ++chan)
     {
-      if (chan < maxChannels)
+      if (chan < static_cast<size_t>(maxChannels))
         channel_info += CAChannelMap[channel_index][chan];
     }
     format.m_channelLayout = channel_info;
@@ -828,13 +882,13 @@ bool CAESinkDARWINTVOS::Initialize(AEAudioFormat& format, std::string& device)
   return true;
 }
 
-void CAESinkDARWINTVOS::Deinitialize()
+void CAESinkDarwinEmbedded::Deinitialize()
 {
   delete m_audioSink;
   m_audioSink = nullptr;
 }
 
-void CAESinkDARWINTVOS::GetDelay(AEDelayStatus& status)
+void CAESinkDarwinEmbedded::GetDelay(AEDelayStatus& status)
 {
   if (m_audioSink)
     m_audioSink->updatedelay(status);
@@ -842,14 +896,16 @@ void CAESinkDARWINTVOS::GetDelay(AEDelayStatus& status)
     status.SetDelay(0.0);
 }
 
-double CAESinkDARWINTVOS::GetCacheTotal()
+double CAESinkDarwinEmbedded::GetCacheTotal()
 {
   if (m_audioSink)
     return m_audioSink->buffertime();
   return 0.0;
 }
 
-unsigned int CAESinkDARWINTVOS::AddPackets(uint8_t** data, unsigned int frames, unsigned int offset)
+unsigned int CAESinkDarwinEmbedded::AddPackets(uint8_t** data,
+                                               unsigned int frames,
+                                               unsigned int offset)
 {
   uint8_t* buffer = data[0] + (offset * m_format.m_frameSize);
 #if DO_440HZ_TONE_TEST
@@ -879,18 +935,18 @@ unsigned int CAESinkDARWINTVOS::AddPackets(uint8_t** data, unsigned int frames, 
   return 0;
 }
 
-void CAESinkDARWINTVOS::Drain()
+void CAESinkDarwinEmbedded::Drain()
 {
   if (m_audioSink)
     m_audioSink->drain();
 }
 
-bool CAESinkDARWINTVOS::HasVolume()
+bool CAESinkDarwinEmbedded::HasVolume()
 {
   return false;
 }
 
-void CAESinkDARWINTVOS::EnumerateDevicesEx(AEDeviceInfoList& list, bool force)
+void CAESinkDarwinEmbedded::EnumerateDevicesEx(AEDeviceInfoList& list, bool force)
 {
   m_devices.clear();
   EnumerateDevices(m_devices);
