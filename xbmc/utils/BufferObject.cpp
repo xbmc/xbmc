@@ -12,8 +12,28 @@
 #include "utils/log.h"
 
 #if defined(HAVE_LINUX_DMA_BUF)
+#include <cerrno>
+
 #include <linux/dma-buf.h>
 #include <sys/ioctl.h>
+
+namespace
+{
+void Sync(int fd, uint64_t flags)
+{
+  dma_buf_sync sync{};
+  sync.flags = flags;
+
+  int ret;
+  do
+  {
+    ret = ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
+  } while (ret < 0 && (errno == EINTR || errno == EAGAIN));
+
+  if (ret < 0)
+    CLog::LogF(LOGERROR, "ioctl DMA_BUF_IOCTL_SYNC failed, ret={} errno={}", ret, strerror(errno));
+}
+} // namespace
 #endif
 
 std::unique_ptr<CBufferObject> CBufferObject::GetBufferObject(bool needsCreateBySize)
@@ -39,23 +59,13 @@ uint64_t CBufferObject::GetModifier()
 void CBufferObject::SyncStart()
 {
 #if defined(HAVE_LINUX_DMA_BUF)
-  struct dma_buf_sync sync;
-  sync.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW;
-
-  int ret = ioctl(m_fd, DMA_BUF_IOCTL_SYNC, &sync);
-  if (ret < 0)
-    CLog::LogF(LOGERROR, "ioctl DMA_BUF_IOCTL_SYNC failed, ret={} errno={}", ret, strerror(errno));
+  Sync(m_fd, DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW);
 #endif
 }
 
 void CBufferObject::SyncEnd()
 {
 #if defined(HAVE_LINUX_DMA_BUF)
-  struct dma_buf_sync sync;
-  sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_RW;
-
-  int ret = ioctl(m_fd, DMA_BUF_IOCTL_SYNC, &sync);
-  if (ret < 0)
-    CLog::LogF(LOGERROR, "ioctl DMA_BUF_IOCTL_SYNC failed, ret={} errno={}", ret, strerror(errno));
+  Sync(m_fd, DMA_BUF_SYNC_END | DMA_BUF_SYNC_RW);
 #endif
 }
