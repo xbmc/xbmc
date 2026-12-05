@@ -5,7 +5,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: KODI Main\n"
-"Report-Msgid-Bugs-To: translations@kodi.tv\n"
+"Report-Msgid-Bugs-To: https://github.com/xbmc/xbmc/issues/\n"
 "POT-Creation-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "PO-Revision-Date: 2026-11-18 22:11+0000\n"
 "Last-Translator: Andrei Stepanov <adem4ik@gmail.com>\n"
@@ -713,6 +713,14 @@ msgstr "Действие по умолчанию для выбора киноц�
 msgctxt "#31177"
 msgid "Choose weather icon pack"
 msgstr "Выберите набор значков для погоды"
+
+msgctxt "#31178"
+msgid "In cinemas (Skin Info Service)"
+msgstr ""
+
+msgctxt "#31179"
+msgid "Next aired (Skin Info Service)"
+msgstr ""
 
 # empty strings from id 31177 to 31596
 #. Button to select Player Process Info window
