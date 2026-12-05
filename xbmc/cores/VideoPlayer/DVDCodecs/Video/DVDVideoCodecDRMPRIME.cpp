@@ -206,17 +206,13 @@ static const AVCodec* FindDecoder(CDVDStreamInfo& hints)
   return nullptr;
 }
 
-enum AVPixelFormat CDVDVideoCodecDRMPRIME::GetFormat(struct AVCodecContext* avctx,
+enum AVPixelFormat CDVDVideoCodecDRMPRIME::GetFormat(struct AVCodecContext*,
                                                      const enum AVPixelFormat* fmt)
 {
   for (int n = 0; fmt[n] != AV_PIX_FMT_NONE; n++)
   {
     if (IsSupportedHwFormat(fmt[n]) || IsSupportedSwFormat(fmt[n]))
-    {
-      CDVDVideoCodecDRMPRIME* ctx = static_cast<CDVDVideoCodecDRMPRIME*>(avctx->opaque);
-      ctx->UpdateProcessInfo(avctx, fmt[n]);
       return fmt[n];
-    }
   }
 
   std::vector<std::string> formats;
@@ -390,7 +386,7 @@ bool CDVDVideoCodecDRMPRIME::Open(CDVDStreamInfo& hints, CDVDCodecOptions& optio
     return Open(hints, options);
   }
 
-  UpdateProcessInfo(m_pCodecContext, m_pCodecContext->pix_fmt);
+  UpdateProcessInfo(m_pCodecContext, AV_PIX_FMT_NONE);
   m_processInfo.SetVideoDeintMethod("none");
   m_processInfo.SetVideoDAR(hints.aspect);
 
@@ -400,6 +396,7 @@ bool CDVDVideoCodecDRMPRIME::Open(CDVDStreamInfo& hints, CDVDCodecOptions& optio
 void CDVDVideoCodecDRMPRIME::UpdateProcessInfo(struct AVCodecContext* avctx,
                                                const enum AVPixelFormat pix_fmt)
 {
+  m_reportedPixelFormat = pix_fmt;
   const char* pixFmtName = av_get_pix_fmt_name(pix_fmt);
   m_processInfo.SetVideoPixelFormat(pixFmtName ? pixFmtName : "");
 
@@ -408,7 +405,7 @@ void CDVDVideoCodecDRMPRIME::UpdateProcessInfo(struct AVCodecContext* avctx,
   else
     m_name = "ffmpeg";
 
-  m_processInfo.SetVideoDecoderName(m_name + "-drm_prime", IsSupportedHwFormat(pix_fmt));
+  m_processInfo.SetVideoDecoderName(m_name + "-drm_prime", pix_fmt == AV_PIX_FMT_DRM_PRIME);
 }
 
 bool CDVDVideoCodecDRMPRIME::AddData(const DemuxPacket& packet)
@@ -653,7 +650,11 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecDRMPRIME::GetPicture(VideoPicture* pVideo
     return VC_ERROR;
   }
 
-  // ffmpeg's v4l2m2m resizes without re-invoking our GetFormat callback; republish from the frames
+  const auto pixelFormat = static_cast<AVPixelFormat>(m_pFrame->format);
+  if (pixelFormat != m_reportedPixelFormat)
+    UpdateProcessInfo(m_pCodecContext, pixelFormat);
+
+  // v4l2m2m can reconfigure its capture queue without another GetFormat callback.
   int piWidth, piHeight;
   m_processInfo.GetVideoDimensions(piWidth, piHeight);
   if (m_pFrame->width != piWidth || m_pFrame->height != piHeight)
@@ -667,7 +668,7 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecDRMPRIME::GetPicture(VideoPicture* pVideo
     pVideoPicture->videoBuffer = nullptr;
   }
 
-  if (IsSupportedHwFormat(static_cast<AVPixelFormat>(m_pFrame->format)))
+  if (IsSupportedHwFormat(pixelFormat))
   {
     CVideoBufferDRMPRIMEFFmpeg* buffer = m_hwVideoBufferPool->Get();
     buffer->SetPictureParams(*pVideoPicture);
