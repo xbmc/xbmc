@@ -12,11 +12,13 @@
 #include "FrameBufferObject.h"
 #include "RenderFlags.h"
 #include "RenderInfo.h"
+#include "RepeatedVideoFrameGLES.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodec.h"
 #include "cores/VideoSettings.h"
 #include "guilib/Shader.h"
 #include "windowing/GraphicContext.h"
 
+#include <optional>
 #include <vector>
 
 #include "system_gl.h"
@@ -127,8 +129,9 @@ protected:
   void CalculateTextureSourceRects(int source, int num_planes);
 
   // renderers
-  void RenderToFBO(int index, int field);
-  void RenderFromFBO();
+  void RenderMultiPass(int index, int field);
+  bool RenderToFBO(int index, int field);
+  bool RenderFromFBO();
   void RenderSinglePass(int index, int field); // single pass glsl renderer
 
   // hooks for HwDec rendering
@@ -188,6 +191,9 @@ protected:
 
     CVideoBuffer *videoBuffer{nullptr};
     bool loaded{false};
+#if HAS_GLES >= 3
+    uint64_t pictureSerial{0};
+#endif
 
     AVColorPrimaries m_srcPrimaries;
     AVColorSpace m_srcColSpace;
@@ -240,6 +246,13 @@ protected:
   bool m_hdrFboActive{false};
 
 private:
+#if HAS_GLES >= 3
+  std::optional<CRepeatedVideoFrameGLES::Target> GetRepeatedFrameTarget(int index, int field);
+  uint64_t m_pictureSerial{0};
+  CRepeatedVideoFrameGLES m_repeatedFrame;
+  CRect m_repeatedSourceRect;
+  std::array<float, 5> m_repeatedColorSettings{};
+#endif
   void ClearBackBuffer();
   void ClearBackBufferQuad();
   void DrawBlackBars();
