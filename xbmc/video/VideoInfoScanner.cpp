@@ -14,6 +14,7 @@
 #include "GUIUserMessages.h"
 #include "ServiceBroker.h"
 #include "SetInfoTag.h"
+#include "TextureCache.h"
 #include "URL.h"
 #include "Util.h"
 #include "addons/AddonVersion.h"
@@ -289,6 +290,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
       auto start = std::chrono::steady_clock::now();
       const CScanProbe::CScanning scanning;
+      // The art earlier scans deferred waits, rather than compete with this one for the cpu,
+      // until this one hands its own on
+      std::optional<CTextureCache::CHoldDeferredImages> holdArt{std::in_place,
+                                                                CServiceBroker::GetTextureCache()};
       // The scan's look-up threads take it from this one
       m_stats.Start();
       const CScanStats::CScope stats{&m_stats};
@@ -414,6 +419,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       // Deliberately after the scan is timed and the library is browsable, so that fetching the
       // art doesn't hold either back
       m_art.FlushDeferred();
+      holdArt.reset();
       // Once the art is queued, alongside which the streams are read
       ReadDeferredStreams();
     }
