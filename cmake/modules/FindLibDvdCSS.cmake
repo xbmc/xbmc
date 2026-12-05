@@ -22,6 +22,10 @@ if(NOT TARGET LIBRARY::${CMAKE_FIND_PACKAGE_NAME})
       list(APPEND patches "${CORE_SOURCE_DIR}/tools/depends/target/${${CMAKE_FIND_PACKAGE_NAME}_MODULE_LC}/02-darwinembedded-enablebuild.patch")
     endif()
 
+    if(CORE_SYSTEM_NAME STREQUAL freebsd)
+      list(APPEND patches "${CORE_SOURCE_DIR}/tools/depends/target/${${CMAKE_FIND_PACKAGE_NAME}_MODULE_LC}/05-freebsd-nocprm.patch")
+    endif()
+
     if("webos" IN_LIST CORE_PLATFORM_NAME_LC)
       # PATH_MAX not defined in limits.h. Just match windows size libdvdcss uses.
       # webos sysroot is glibc 2.12, which predates _DEFAULT_SOURCE (glibc 2.19). libdvdcss

@@ -1,0 +1,22 @@
+--- a/src/ioctl.c
++++ b/src/ioctl.c
+@@ -1077,7 +1077,8 @@
+         memcpy(p_buffer, dvd.buffer, sizeof(dvd.bufferLength));
+ 
+ #else
+-#   error "DVD ioctls are unavailable on this system"
++    /* No CPRM support on this system */
++    i_ret = -1;
+ 
+ #endif
+     return i_ret;
+@@ -1179,7 +1180,8 @@
+     return i_ret;
+ 
+ #else
+-#   error "DVD ioctls are unavailable on this system"
++    /* No CPRM support on this system */
++    i_ret = -1;
+ 
+ #endif
+     return i_ret;
