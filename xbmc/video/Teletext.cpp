@@ -18,6 +18,8 @@
 #include "ServiceBroker.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
+#include "cores/VideoPlayer/DVDClock.h"
+#include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "filesystem/SpecialProtocol.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
@@ -25,6 +27,8 @@
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
+
+#include <chrono>
 
 #include <harfbuzz/hb-ft.h>
 
@@ -709,6 +713,80 @@ bool CTeletextDecoder::InitDecoder()
   m_RenderInfo.TranspMode = false;
   m_LastPage              = 0x100;
 
+  std::unique_lock lock(m_txtCache->m_critSection);
+  m_SubtitleFlushGeneration = m_txtCache->FlushGeneration;
+
+  return true;
+}
+
+void CTeletextDecoder::InvalidateSubtitleCache()
+{
+  for (TextSubtitleCache_t* const entry : m_RenderInfo.SubtitleCache)
+  {
+    if (entry)
+      entry->Valid = false;
+  }
+  m_RenderInfo.DelayStarted = false;
+}
+
+void CTeletextDecoder::QueueSubtitle(double pts)
+{
+  TextSubtitleCache_t* c = nullptr;
+  int j = -1;
+  for (int i = 0; i < SUBTITLE_CACHESIZE; i++)
+  {
+    if (j == -1 && !m_RenderInfo.SubtitleCache[i])
+      j = i;
+    if (m_RenderInfo.SubtitleCache[i] && !m_RenderInfo.SubtitleCache[i]->Valid)
+    {
+      c = m_RenderInfo.SubtitleCache[i];
+      break;
+    }
+  }
+  if (!c)
+  {
+    if (j == -1) // no more space in SubtitleCache
+      return;
+
+    c = new TextSubtitleCache_t{};
+    m_RenderInfo.SubtitleCache[j] = c;
+  }
+  c->Valid = true;
+  c->Pts = pts;
+
+  if (m_txtCache->SubPageTable[m_txtCache->Page] != 0xFF)
+  {
+    TextPageinfo_t* p = DecodePage(m_RenderInfo.Showl25, c->PageChar, c->PageAtrb,
+                                   m_RenderInfo.HintMode, m_RenderInfo.ShowFlof);
+    if (p)
+      m_RenderInfo.Boxed = p->boxed;
+  }
+}
+
+bool CTeletextDecoder::RenderDueSubtitle(double clock, int startRow, int nationalSubset)
+{
+  // Several entries may have come due since the last frame (e.g. after a long frame or when
+  // packets arrive in bursts). Show only the newest and drop the others, but keep entries that
+  // are scheduled for later.
+  TextSubtitleCache_t* latest = nullptr;
+  for (TextSubtitleCache_t* const c : m_RenderInfo.SubtitleCache)
+  {
+    if (c && c->Valid && clock >= c->Pts && (!latest || c->Pts > latest->Pts))
+      latest = c;
+  }
+
+  if (!latest)
+    return false;
+
+  for (TextSubtitleCache_t* const c : m_RenderInfo.SubtitleCache)
+  {
+    if (c && c->Valid && clock >= c->Pts)
+      c->Valid = false;
+  }
+
+  memcpy(m_RenderInfo.PageChar, latest->PageChar, TELETEXT_PAGE_SIZE);
+  memcpy(m_RenderInfo.PageAtrb, latest->PageAtrb, TELETEXT_PAGE_SIZE * sizeof(TextPageAttr_t));
+  DoRenderPage(startRow, nationalSubset);
   return true;
 }
 
@@ -1183,8 +1261,19 @@ void CTeletextDecoder::RenderPage()
 {
   std::unique_lock lock(m_txtCache->m_critSection);
 
+  if (m_txtCache->FlushGeneration != m_SubtitleFlushGeneration)
+  {
+    m_SubtitleFlushGeneration = m_txtCache->FlushGeneration;
+    InvalidateSubtitleCache();
+  }
+
+  // Without a player clock there is no timeline to wait on, so pages render as they arrive
+  const bool hasClock = m_txtCache->Clock != nullptr;
+  const double clock = hasClock ? m_txtCache->Clock->GetClock() : 0.0;
+
   int StartRow = 0;
   int national_subset_bak = m_txtCache->NationalSubset;
+  const double subtitleDelay = DVD_SEC_TO_TIME(m_RenderInfo.SubtitleDelay);
 
   if (m_txtCache->PageUpdate)
     m_updateTexture = true;
@@ -1192,46 +1281,25 @@ void CTeletextDecoder::RenderPage()
   /* update page or timestring */
   if (m_txtCache->PageUpdate && m_txtCache->PageReceiving != m_txtCache->Page && m_RenderInfo.InputCounter == 2)
   {
-    /* reset update flag */
+    const bool isSubtitlePage = IsSubtitlePage(m_txtCache->Page);
+
+    // Packet timing is single use and only valid for the page the packet updated.
+    // If the user navigated to another page since the packet was decoded, ignore it.
+    const bool hasPacketPts =
+        m_txtCache->PageUpdateHasPts && m_txtCache->PageUpdatePage == m_txtCache->Page;
+
+    // Reset update flag and consume packet timing
     m_txtCache->PageUpdate = false;
-    if (m_RenderInfo.Boxed && m_RenderInfo.SubtitleDelay)
+    m_txtCache->PageUpdateHasPts = false;
+    m_txtCache->PageUpdatePage = -1;
+
+    // Only defer rendering when there is something to wait for. A subtitle page with neither
+    // packet timing nor a user delay takes the direct path like any other page.
+    if (hasClock && isSubtitlePage && (hasPacketPts || m_RenderInfo.SubtitleDelay))
     {
-      TextSubtitleCache_t* c = NULL;
-      int j = -1;
-      for (int i = 0; i < SUBTITLE_CACHESIZE; i++)
-      {
-        if (j == -1 && !m_RenderInfo.SubtitleCache[i])
-          j = i;
-        if (m_RenderInfo.SubtitleCache[i] && !m_RenderInfo.SubtitleCache[i]->Valid)
-        {
-          c = m_RenderInfo.SubtitleCache[i];
-          break;
-        }
-      }
-      if (c == NULL)
-      {
-        if (j == -1) // no more space in SubtitleCache
-          return;
-
-        c = new TextSubtitleCache_t;
-        if (c == NULL)
-          return;
-
-        *c = {};
-        m_RenderInfo.SubtitleCache[j] = c;
-      }
-      c->Valid = true;
-      c->Timestamp = std::chrono::steady_clock::now();
-
-      if (m_txtCache->SubPageTable[m_txtCache->Page] != 0xFF)
-      {
-        TextPageinfo_t * p = DecodePage(m_RenderInfo.Showl25, c->PageChar, c->PageAtrb, m_RenderInfo.HintMode, m_RenderInfo.ShowFlof);
-        if (p)
-        {
-          m_RenderInfo.Boxed = p->boxed;
-        }
-      }
+      QueueSubtitle((hasPacketPts ? m_txtCache->PageUpdatePts : clock) + subtitleDelay);
       m_RenderInfo.DelayStarted = true;
+      RenderDueSubtitle(clock, StartRow, national_subset_bak);
       return;
     }
     m_RenderInfo.DelayStarted = false;
@@ -1259,23 +1327,10 @@ void CTeletextDecoder::RenderPage()
   }
   else
   {
-    if (m_RenderInfo.DelayStarted)
-    {
-      auto now = std::chrono::steady_clock::now();
-      for (TextSubtitleCache_t* const subtitleCache : m_RenderInfo.SubtitleCache)
-      {
-        if (subtitleCache && subtitleCache->Valid &&
-            std::chrono::duration_cast<std::chrono::seconds>(now - subtitleCache->Timestamp)
-                    .count() >= m_RenderInfo.SubtitleDelay)
-        {
-          memcpy(m_RenderInfo.PageChar, subtitleCache->PageChar, 40 * 25);
-          memcpy(m_RenderInfo.PageAtrb, subtitleCache->PageAtrb, 40 * 25 * sizeof(TextPageAttr_t));
-          DoRenderPage(StartRow, national_subset_bak);
-          subtitleCache->Valid = false;
-          return;
-        }
-      }
-    }
+    if (hasClock && m_RenderInfo.DelayStarted &&
+        RenderDueSubtitle(clock, StartRow, national_subset_bak))
+      return;
+
     if (m_RenderInfo.ZoomMode != 2)
     {
       m_RenderInfo.PosY = 0;
