@@ -20,6 +20,7 @@
 #include "threads/SingleLock.h"
 #include "utils/CPUInfo.h"
 #include "utils/StringUtils.h"
+#include "utils/SystemInfo.h"
 #include "utils/log.h"
 
 #if defined(HAVE_GBM)
@@ -133,7 +134,10 @@ void CDVDVideoCodecDRMPRIME::Register()
     return;
   }
 
-  setting->SetVisible(true);
+  // DRM PRIME isn't supported on x86, so it's only offered there to turn it off
+  const bool visible = CSysInfo::GetBuildTargetCpuFamily() != "x86" ||
+                       settings->GetBool(CSettings::SETTING_VIDEOPLAYER_USEPRIMEDECODER);
+  setting->SetVisible(visible);
 
   setting = settings->GetSetting(SETTING_VIDEOPLAYER_USEPRIMEDECODERFORHW);
   if (!setting)
@@ -142,7 +146,7 @@ void CDVDVideoCodecDRMPRIME::Register()
     return;
   }
 
-  setting->SetVisible(true);
+  setting->SetVisible(visible);
 
   CDVDFactoryCodec::RegisterHWVideoCodec("drm_prime", CDVDVideoCodecDRMPRIME::Create);
 }
