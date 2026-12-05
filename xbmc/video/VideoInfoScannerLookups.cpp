@@ -24,6 +24,7 @@
 #include "utils/log.h"
 #include "video/Episode.h"
 #include "video/VideoInfoTag.h"
+#include "video/VideoLibrary.h"
 
 #ifdef HAVE_LIBBLURAY
 #include "filesystem/BlurayDiscCache.h"
@@ -744,6 +745,8 @@ void CDiscReadAhead::Stop()
 
 void CDiscReadAhead::Work()
 {
+  // A disc of episodes it reads is listed, which looks the library up \sa CVideoInfoScanner::Process
+  const LIBRARY::CThreadConnection lookups;
   std::unique_lock lock(m_lock);
   while (true)
   {
