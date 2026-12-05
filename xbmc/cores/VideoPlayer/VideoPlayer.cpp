@@ -861,6 +861,9 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
   m_bAbortRequest = false;
   m_error = false;
   m_bCloseRequest = false;
+  // Release the previous file's renderer before the decoder allocates new surfaces.
+  if (m_renderManager.IsConfigured())
+    m_renderManager.UnInit();
   m_renderManager.PreInit();
 
   Create();
