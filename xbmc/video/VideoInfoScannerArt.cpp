@@ -248,9 +248,11 @@ void CVideoInfoScannerArt::FlushDeferred()
              m_deferredArt.size(), count(ArtPriority::LIST), count(ArtPriority::FRAME),
              count(ArtPriority::BACKGROUND), count(ArtPriority::DETAIL), count(ArtPriority::ACTOR));
 
-  const auto& textureCache = CServiceBroker::GetTextureCache();
-  for (const auto& art : m_deferredArt)
-    textureCache->BackgroundCacheImage(art.url, art.hash);
+  std::vector<CTextureCache::ImageToCache> images;
+  images.reserve(m_deferredArt.size());
+  for (auto& art : m_deferredArt)
+    images.push_back({std::move(art.url), std::move(art.hash)});
+  CServiceBroker::GetTextureCache()->DeferCacheImages(std::move(images));
 
   m_deferredArt.clear();
 }
