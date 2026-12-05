@@ -1507,6 +1507,15 @@ constexpr std::array<InfoMap, 10> weather = {{
 ///     @skinning_v17 **[New Boolean Condition]** \link System_HasCMS `System.HasCMS`\endlink
 ///     <p>
 ///   }
+///   \table_row3{   <b>`System.HasFairPlay`</b>,
+///                  \anchor System_HasFairPlay
+///                  _boolean_,
+///     @return **True** if Kodi can play FairPlay Streaming protected HLS streams.
+///     @note only supported on Apple platforms
+///     <p><hr>
+///     @skinning_v23 **[New Boolean Condition]** \link System_HasFairPlay `System.HasFairPlay`\endlink
+///     <p>
+///   }
 ///   \table_row3{   <b>`System.HasActiveModalDialog`</b>,
 ///                  \anchor System_HasActiveModalDialog
 ///                  _boolean_,
@@ -2067,7 +2076,7 @@ constexpr std::array<InfoMap, 10> weather = {{
 ///     <p>
 ///   }
 // clang-format off
-constexpr std::array<InfoMap, 77> system_labels = {{
+constexpr std::array<InfoMap, 78> system_labels = {{
     {"hasnetwork",              SYSTEM_ETHERNET_LINK_ACTIVE},
     {"hasmediadvd",             SYSTEM_MEDIA_DVD},
     {"hasmediaaudiocd",         SYSTEM_MEDIA_AUDIO_CD},
@@ -2139,6 +2148,7 @@ constexpr std::array<InfoMap, 77> system_labels = {{
     {"startupwindow",           SYSTEM_STARTUP_WINDOW},
     {"stereoscopicmode",        SYSTEM_STEREOSCOPIC_MODE},
     {"hascms",                  SYSTEM_HAS_CMS},
+    {"hasfairplay",             SYSTEM_HAS_FAIRPLAY},
     {"privacypolicy",           SYSTEM_PRIVACY_POLICY},
     {"haspvraddon",             SYSTEM_HAS_PVR_ADDON},
     {"addonupdatecount",        SYSTEM_ADDON_UPDATE_COUNT},
