@@ -471,6 +471,14 @@ bool CDVDFileInfo::GetFileStreamDetails(CFileItem* pItem,
   if (pItem->HasVideoInfoTag())
     strFileNameAndPath = pItem->GetVideoInfoTag()->m_strFileNameAndPath;
 
+  // An add-on's url can only be opened once resolved, which only the dynpath holds
+  if (URIUtils::IsPlugin(strFileNameAndPath))
+  {
+    if (pItem->GetDynPath() == pItem->GetPath())
+      return false;
+    strFileNameAndPath = pItem->GetDynPath();
+  }
+
   if (strFileNameAndPath.empty())
     strFileNameAndPath = pItem->GetDynPath();
 
