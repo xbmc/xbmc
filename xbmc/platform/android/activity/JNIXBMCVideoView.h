@@ -11,6 +11,10 @@
 #include "threads/Event.h"
 #include "utils/Geometry.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+
 #include <androidjni/Context.h>
 #include <androidjni/JNIBase.h>
 #include <androidjni/Rect.h>
@@ -23,6 +27,17 @@ namespace jni
 class CJNIXBMCVideoView : virtual public CJNIBase, public CJNISurfaceHolderCallback, public CJNIInterfaceImplem<CJNIXBMCVideoView>
 {
 public:
+  enum class CaptureRequestStatus
+  {
+    Accepted = 0,
+    UnsupportedApi = 1,
+    InvalidDimensions = 2,
+    ViewNotCreated = 3,
+    InvalidSurface = 4,
+    AlreadyPending = 5,
+    TooLarge = 6,
+  };
+
   CJNIXBMCVideoView(const jni::jhobject &object);
   ~CJNIXBMCVideoView() override = default;
 
@@ -42,6 +57,20 @@ public:
   bool waitForSurface(unsigned int millis);
   bool isActive() { return m_surfaceCreated.Signaled(); }
   CJNISurface getSurface();
+  /*!
+   * \brief Request an asynchronous capture of the video surface.
+   * \param width capture width in pixels
+   * \param height capture height in pixels
+   * \return status explaining whether the request was accepted
+   */
+  CaptureRequestStatus requestCapture(int width, int height);
+  /*!
+   * \brief Retrieve the pixels from a completed surface capture.
+   * \param pixels receives the captured BGRA pixels, if non-empty
+   * \param size receives the number of captured bytes
+   * \return true if a capture result is ready; false otherwise
+   */
+  bool takeCapturePixels(std::unique_ptr<uint8_t[]>& pixels, size_t& size);
   const CRect& getSurfaceRect();
   void setSurfaceRect(const CRect& rect);
   void add();

@@ -587,6 +587,21 @@ void CRenderManager::ServiceVideoCaptures()
   {
     for (const auto& request : requests)
     {
+      if (request->spec.content == CaptureContent::VIDEO &&
+          m_pRenderer->CaptureVideoFrameAsync(request->spec,
+                                              [captureService, request](CaptureResult result)
+                                              {
+                                                if (result.pixels)
+                                                  captureService->Complete(request,
+                                                                           std::move(result));
+                                                else
+                                                  captureService->Fail(request);
+                                              }))
+      {
+        captureService->Defer(request);
+        continue;
+      }
+
       CaptureResult result;
       if (m_pRenderer->CaptureVideoFrame(request->spec, result))
         captureService->Complete(request, std::move(result));

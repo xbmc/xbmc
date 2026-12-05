@@ -39,7 +39,7 @@ class CCaptureHandle;
 
  Threading contract:
  - Submit()/Cancel(): any thread; they never touch the graphics context.
- - LatchFrame()/TakeActive()/Complete()/Fail()/FrameComplete(): render thread.
+ - LatchFrame()/TakeActive()/Complete()/Defer()/Fail()/FrameComplete(): render thread.
  - Callbacks run on the service's job queue, never on the
    render thread and never under the registry lock.
  - One lock guards the registry and all request state; the atomic pending
@@ -62,9 +62,9 @@ public:
   //! stack, prune cancelled ones, and latch the stack top as this frame's
   //! serviced consumer.
   //! \return true when a frame must be forced: once per arriving request, and
-  //! while the latched consumer is a ONESHOT (until it serves or FrameComplete
-  //! fails it); a lone CONTINUOUS request never forces one, so unchanged frames
-  //! are still skipped. The caller owns the dirty marking.
+  //! while a ONESHOT is latched or awaiting an asynchronous tap; a lone
+  //! CONTINUOUS request never forces one, so unchanged frames are still skipped.
+  //! The caller owns the dirty marking.
   bool LatchFrame();
 
   //! Render thread: the latched request this content's tap must service, if
@@ -76,6 +76,9 @@ public:
   //! finishes on its composite delivery; the video-only delivery, which comes
   //! first, leaves it running.
   void Complete(const std::shared_ptr<CaptureRequest>& request, CaptureResult result);
+
+  //! Render thread: keep a latched request alive while an asynchronous tap completes it.
+  void Defer(const std::shared_ptr<CaptureRequest>& request);
 
   //! Render thread: fail a serviced request and wake its waiter, whatever its
   //! cadence. Use this when the capture cannot succeed for the current
