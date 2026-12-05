@@ -625,19 +625,25 @@ EVENT_RESULT CGUIControlGroupList::OnMouseEvent(const CPoint& point,
 {
   if (event.m_id == ACTION_MOUSE_WHEEL_UP || event.m_id == ACTION_MOUSE_WHEEL_DOWN)
   {
-    // find the current control and move to the next or previous
+    // find the current control and move to the next or previous.
+    // Step from the scroll target, within the current bounds, so that wheel events during a
+    // scroll accumulate
+    const float scrollOffset =
+        std::min(m_scroller.GetTarget(), std::max(m_totalSize - Size(), 0.0f));
     float offset = 0;
     for (ciControls it = m_children.begin(); it != m_children.end(); ++it)
     {
       CGUIControl *control = *it;
       if (!control->IsVisible()) continue;
       float nextOffset = offset + Size(control) + m_itemGap;
-      if (event.m_id == ACTION_MOUSE_WHEEL_DOWN && nextOffset > m_scroller.GetValue() && m_scroller.GetValue() < m_totalSize - Size()) // past our current offset
+      if (event.m_id == ACTION_MOUSE_WHEEL_DOWN && nextOffset > scrollOffset &&
+          scrollOffset < m_totalSize - Size()) // past our current offset
       {
         ScrollTo(nextOffset);
         return EVENT_RESULT_HANDLED;
       }
-      else if (event.m_id == ACTION_MOUSE_WHEEL_UP && nextOffset >= m_scroller.GetValue() && m_scroller.GetValue() > 0) // at least at our current offset
+      else if (event.m_id == ACTION_MOUSE_WHEEL_UP && nextOffset >= scrollOffset &&
+               scrollOffset > 0) // at least at our current offset
       {
         ScrollTo(offset);
         return EVENT_RESULT_HANDLED;
@@ -659,6 +665,7 @@ EVENT_RESULT CGUIControlGroupList::OnMouseEvent(const CPoint& point,
   }
   else if (event.m_id == ACTION_GESTURE_PAN)
   { // do the drag and validate our offset (corrects for end of scroll)
+    m_scroller.Stop();
     m_scroller.SetValue(CLAMP(m_scroller.GetValue() - ((m_orientation == HORIZONTAL) ? event.m_offsetX : event.m_offsetY), 0, m_totalSize - Size()));
     SetInvalid();
     return EVENT_RESULT_HANDLED;
