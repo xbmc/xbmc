@@ -890,6 +890,14 @@ GLint CRenderSystemGLES::GUIShaderGetPma()
   return -1;
 }
 
+GLint CRenderSystemGLES::GUIShaderGetSqrtAlpha()
+{
+  if (Shader(m_method))
+    return Shader(m_method)->GetSqrtAlphaLoc();
+
+  return -1;
+}
+
 GLint CRenderSystemGLES::GUIShaderGetGUIMatrix()
 {
   if (Shader(m_method))

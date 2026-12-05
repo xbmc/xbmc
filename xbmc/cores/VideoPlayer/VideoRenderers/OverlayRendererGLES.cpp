@@ -34,6 +34,28 @@
 
 using namespace OVERLAY;
 
+namespace
+{
+// The HDR composite squares the GUI FBO alpha: blend the colour as authored, then store sqrt(a).
+template<typename Draw>
+void DrawWithCompositeAlpha(bool hdrComposite, GLint sqrtAlphaLoc, const Draw& draw)
+{
+  if (!hdrComposite)
+  {
+    draw();
+    return;
+  }
+
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+  draw();
+  glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+  glUniform1f(sqrtAlphaLoc, 1.0f);
+  draw();
+  glUniform1f(sqrtAlphaLoc, 0.0f);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+}
+} // namespace
+
 static void LoadTexture(GLenum target,
                         GLsizei width,
                         GLsizei height,
@@ -422,6 +444,8 @@ void COverlayGlyphGLES::Render(SRenderState& state)
   GLint tex0Loc = renderSystem->GUIShaderGetCoord0();
   GLint depthLoc = renderSystem->GUIShaderGetDepth();
   GLint matrixUniformLoc = renderSystem->GUIShaderGetMatrix();
+  const GLint sqrtAlphaLoc = renderSystem->GUIShaderGetSqrtAlpha();
+  const bool hdrComposite = CServiceBroker::GetWinSystem()->IsHdrComposite();
 
   glUniform4f(renderSystem->GUIShaderGetCoordStep(), 1.0f, 1.0f, 1.0f, 1.0f);
 
@@ -451,7 +475,8 @@ void COverlayGlyphGLES::Render(SRenderState& state)
 
     glUniform1f(depthLoc, -1.0f);
 
-    glDrawArrays(GL_TRIANGLES, 0, page.vertexCount);
+    DrawWithCompositeAlpha(hdrComposite, sqrtAlphaLoc,
+                           [&] { glDrawArrays(GL_TRIANGLES, 0, page.vertexCount); });
     CRenderSystemBase::m_GUIElementCount++;
 
     glDisableVertexAttribArray(posLoc);
@@ -527,7 +552,9 @@ void COverlayTextureGLES::Render(SRenderState& state)
   glUniform1f(depthLoc, 1.0f);
 
   const CRect texCoords(0.0f, 0.0f, m_u, m_v);
-  renderSystem->DrawGUIQuad(rd, &texCoords);
+  DrawWithCompositeAlpha(CServiceBroker::GetWinSystem()->IsHdrComposite() && !m_isHDROverlay,
+                         renderSystem->GUIShaderGetSqrtAlpha(),
+                         [&] { renderSystem->DrawGUIQuad(rd, &texCoords); });
   CRenderSystemBase::m_GUIElementCount++;
 
   renderSystem->DisableGUIShader();
