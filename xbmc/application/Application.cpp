@@ -181,6 +181,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <utility>
 
 #include <tinyxml.h>
 
@@ -1580,8 +1581,8 @@ void CApplication::FrameMove(bool processEvents, bool processGUI)
 
     // Open the door for external calls e.g python exactly here.
     // Window size can be between 2 and 10ms and depends on number of continuous requests
-    // Stop() has already released the guard; don't take it back on the way out
-    if (m_WaitingExternalCalls && !m_bStop)
+    // Stop() or StopServiceAddons() has already released the guard; don't take it back
+    if (m_WaitingExternalCalls && !m_bStop && !m_frameMoveGuardReleased)
     {
       CSingleExit ex(CServiceBroker::GetWinSystem()->GetGfxContext());
       m_frameMoveGuard.unlock();
@@ -2235,6 +2236,16 @@ bool CApplication::IsFullScreen()
          CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == WINDOW_SLIDESHOW;
 }
 
+void CApplication::StopServiceAddons()
+{
+  // a service waiting on the GUI only sees the request to stop once it gets in
+  CSingleExit exitGfx(CServiceBroker::GetWinSystem()->GetGfxContext());
+  CSingleExit exitFrameMove(m_frameMoveGuard);
+  const bool wasReleased = std::exchange(m_frameMoveGuardReleased, true);
+  CServiceBroker::GetServiceAddons().Stop();
+  m_frameMoveGuardReleased = wasReleased;
+}
+
 void CApplication::StopPlaying()
 {
   CGUIComponent *gui = CServiceBroker::GetGUI();
@@ -2418,8 +2429,8 @@ void CApplication::Process()
 
   {
     // Allow processing of script threads to let them shut down properly.
-    // Stop() has already released the guard; don't take it back on the way out
-    const bool releaseGuard = !m_bStop;
+    // Stop() or StopServiceAddons() has already released the guard; don't take it back
+    const bool releaseGuard = !m_bStop && !m_frameMoveGuardReleased;
     CSingleExit ex(CServiceBroker::GetWinSystem()->GetGfxContext());
     if (releaseGuard)
       m_frameMoveGuard.unlock();
