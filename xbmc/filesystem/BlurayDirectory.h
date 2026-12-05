@@ -172,8 +172,9 @@ private:
   bool m_blurayInitialized{false};
 
 #if defined(HAS_UDFREAD)
-  //! Keeps a disc image's UDF volume mounted for as long as this disc is in use
-  std::optional<CUDFMount> m_udfMount;
+  //! Keeps a disc image's UDF volume mounted, once read from, for as long as this disc is in use.
+  //! It isn't mounted for a request the disc cache answers.
+  std::optional<CUDFKeep> m_udfKeep;
 #endif
 
   std::map<unsigned int, ClipInformation> m_clipCache;

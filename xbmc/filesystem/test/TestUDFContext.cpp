@@ -6,11 +6,14 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "URL.h"
 #include "filesystem/UDFContext.h"
 #include "test/TestUtils.h"
+#include "utils/URIUtils.h"
 
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -18,6 +21,21 @@
 #include <gtest/gtest.h>
 
 using namespace XFILE;
+
+namespace
+{
+std::string Image()
+{
+  return XBMC_REF_FILE_PATH(
+      "xbmc/video/test/testdata/moviestack_blurayiso/Movie_(2001)/Movie_(2001)_part1.iso");
+}
+
+//! Mounts the image's volume and lets go of it at once, as a single open does
+void MountAndLetGo(const std::string& image)
+{
+  ASSERT_NE(nullptr, CUDFContext::Get(image));
+}
+} // namespace
 
 // An image is mounted without holding up the mounts of others, so threads asking for it at once may
 // each mount it, and still all get the one volume
@@ -46,4 +64,86 @@ TEST(TestUDFContext, AnImageAskedForByThreadsAtOnceIsOneVolume)
   ASSERT_NE(nullptr, volumes[0]);
   for (const std::shared_ptr<CUDFContext>& volume : volumes)
     EXPECT_EQ(volumes[0], volume);
+}
+
+// A keep mounts nothing itself, so work it guards that reads nothing from the image costs nothing
+TEST(TestUDFContext, AKeepMountsNothingItself)
+{
+  const size_t before{CUDFContext::Mounts()};
+  {
+    const CUDFKeep keep{Image()};
+  }
+  EXPECT_EQ(before, CUDFContext::Mounts());
+}
+
+// Once something mounts the volume it stays mounted for as long as the keep lives, and goes with it
+TEST(TestUDFContext, AVolumeIsKeptMountedOnceMountedForAsLongAsTheKeepLives)
+{
+  const std::string image{Image()};
+  const size_t before{CUDFContext::Mounts()};
+  {
+    const CUDFKeep keep{image};
+    MountAndLetGo(image);
+    MountAndLetGo(image);
+    EXPECT_EQ(before + 1, CUDFContext::Mounts());
+  }
+  MountAndLetGo(image);
+  EXPECT_EQ(before + 2, CUDFContext::Mounts());
+}
+
+// A volume mounted before the keep is made is kept too
+TEST(TestUDFContext, AVolumeMountedBeforeTheKeepIsKept)
+{
+  const std::string image{Image()};
+  std::shared_ptr<CUDFContext> held{CUDFContext::Get(image)};
+  ASSERT_NE(nullptr, held);
+  const size_t before{CUDFContext::Mounts()};
+  const CUDFKeep keep{image};
+  held.reset();
+  MountAndLetGo(image);
+  EXPECT_EQ(before, CUDFContext::Mounts());
+}
+
+// A volume two keeps guard is let go of with the last of them
+TEST(TestUDFContext, AVolumeKeptTwiceIsLetGoOfWithTheLastKeep)
+{
+  const std::string image{Image()};
+  const size_t before{CUDFContext::Mounts()};
+  std::optional<CUDFKeep> first{std::in_place, image};
+  {
+    const CUDFKeep second{image};
+    MountAndLetGo(image);
+  }
+  MountAndLetGo(image);
+  EXPECT_EQ(before + 1, CUDFContext::Mounts());
+
+  first.reset();
+  MountAndLetGo(image);
+  EXPECT_EQ(before + 2, CUDFContext::Mounts());
+}
+
+// The image is found from a udf:// URL of a file on it and from a bluray:// URL of it, as well as
+// from its own path; the path of anything else keeps nothing
+TEST(TestUDFContext, AKeepFindsTheImageOfAUdfOrBlurayPath)
+{
+  const std::string image{Image()};
+  CURL udf{"udf://"};
+  udf.SetHostName(image);
+  udf.SetFileName("BDMV/index.bdmv");
+  for (const std::string& path : {udf.Get(), URIUtils::GetBlurayAllEpisodesPath(image)})
+  {
+    const size_t before{CUDFContext::Mounts()};
+    {
+      const CUDFKeep keep{path};
+      MountAndLetGo(image);
+      MountAndLetGo(image);
+    }
+    EXPECT_EQ(before + 1, CUDFContext::Mounts()) << path;
+  }
+
+  const size_t before{CUDFContext::Mounts()};
+  const CUDFKeep keep{URIUtils::GetDirectory(image)};
+  MountAndLetGo(image);
+  MountAndLetGo(image);
+  EXPECT_EQ(before + 2, CUDFContext::Mounts());
 }
