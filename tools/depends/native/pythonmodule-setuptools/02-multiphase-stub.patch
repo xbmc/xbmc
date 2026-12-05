@@ -1,0 +1,10 @@
+--- a/setuptools/command/bdist_egg.py
++++ b/setuptools/command/bdist_egg.py
+@@ -66,6 +66,7 @@
+                 __loader__ = None; del __bootstrap__, __loader__
+                 spec = importlib.util.spec_from_file_location(__name__,__file__)
+                 mod = importlib.util.module_from_spec(spec)
++                sys.modules[__name__] = mod
+                 spec.loader.exec_module(mod)
+         __bootstrap__()
+         """
