@@ -473,6 +473,66 @@ typedef struct SScanSettings
                                        std::string_view directory,
                                        std::function<void(const std::string&)> f);
 
+    //! What a folder of a tv show source is
+    enum class ShowFolder
+    {
+      UNKNOWN, //!< Nothing at or below the folder tells where a show's folder is
+      IGNORED, //!< The folder is excluded from the scan or the library, or holds a .nomedia file
+      DISC, //!< The folder holds a disc (BDMV, VIDEO_TS), so is an episode's
+      SHOW, //!< The folder is a show's
+      GROUPING, //!< The folder groups the shows below it
+      FAILED //!< The folder, or one below it, couldn't be listed, or the scan was stopped
+    };
+
+    //! A season and episode number
+    using EpisodeNumber = std::pair<int, int>;
+
+    struct ShowFolderSearch
+    {
+      ShowFolder folder{ShowFolder::UNKNOWN};
+      bool known{false}; //!< A show's folder is known at or below the folder
+      std::vector<std::string> shows; //!< The show folders a grouping folder groups
+      std::set<EpisodeNumber> episodes; //!< The episodes at and below the folder, if asked for
+    };
+
+    /*!
+     * \brief Find what a folder of a tv show source is.
+     *
+     * A folder is a show's when it holds a tvshow.nfo file or a season folder ("Season 1",
+     * "Specials"). One that doesn't, holding no videos, groups shows when a folder below it is a
+     * show's that way, or when two of its folders hold the same episode, which one show can't.
+     * Otherwise it is a show's, as a source's own folders are. A folder holding videos is a show's,
+     * and everything below it is part of the show. The folders a scan skips are not looked in.
+     * \param[in] folder The folder
+     * \param[in] episodes Whether to collect the episodes at and below the folder
+     * \return What the folder is, and for a grouping folder the shows below it
+     */
+    ShowFolderSearch FindShowFolders(const std::string& folder, bool episodes);
+
+    /*!
+     * \brief Whether a scan skips a folder of a tv show source: one excluded by the tv show exclude
+     *        expressions or from the library, or holding a .nomedia file
+     * \param[in] folder The folder
+     * \return true if the folder is skipped
+     */
+    bool IsSkippedShowFolder(const std::string& folder);
+
+    /*!
+     * \brief Add the season and episode numbers a video is named with
+     * \param[in] item The video, or the folder holding a disc
+     * \param[in,out] episodes The numbers
+     */
+    void AddEpisodeNumbers(const CFileItem& item, std::set<EpisodeNumber>& episodes);
+
+    /*!
+     * \brief Replace each folder of a tv show source's listing that groups shows with the shows
+     *        below it
+     * \param[in] directory The folder listed
+     * \param[in,out] items Its listing, each folder of which is taken for a show's until found to
+     *                    group shows
+     */
+    void FindTvShowFolders(const std::string& directory, CFileItemList& items);
+
     /*!
      * \brief Look for the name of an edition known to the library (ex. "Director's Cut") within the
      *        name of the folder holding a disc. The longest match wins, and a match at the very
@@ -484,6 +544,9 @@ typedef struct SScanSettings
     std::string GetEditionFromFolderName(const std::string& folderName);
 
     mutable KODI::REGEXP::RegExpCache m_regexpCache;
+
+    //! The folders excluded from the library below the tv show folder being looked in
+    std::set<std::string, std::less<>> m_excludedFolders;
 
     //! Editions known to the library, cached for the duration of a scan
     std::vector<std::string> m_videoVersionTypes;

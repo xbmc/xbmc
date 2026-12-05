@@ -2316,6 +2316,80 @@ protected:
   int CountShows() { return m_db.GetSingleValueInt("SELECT COUNT(*) FROM tvshow"); }
   int CountEpisodes() { return m_db.GetSingleValueInt("SELECT COUNT(*) FROM episode"); }
 
+  //! A show folder below another folder, with a full nfo
+  static std::string ShowIn(const std::string& parent, const std::string& name)
+  {
+    const std::string show{Folder(parent, name)};
+    File(show, "tvshow.nfo", "<tvshow><title>" + name + "</title></tvshow>");
+    return show;
+  }
+
+  //! The shows are looked up with the test scraper, by their folders' names
+  void ScrapedShows(std::initializer_list<std::string> titles)
+  {
+    UseTestScraper();
+    for (const std::string& title : titles)
+    {
+      Found(title);
+      Details(title, "<details><title>" + title + "</title></details>");
+    }
+  }
+
+  //! The show the folder is the folder of, or 0
+  int ShowAt(const std::string& folder)
+  {
+    return m_db.GetSingleValueInt(m_db.PrepareSQL(
+        "SELECT idShow FROM tvshowlinkpath JOIN path ON path.idPath = tvshowlinkpath.idPath "
+        "WHERE strPath='%s'",
+        folder.c_str()));
+  }
+
+  //! The show the file's episode is in, or 0
+  int ShowOf(const std::string& file)
+  {
+    return m_db.GetSingleValueInt(
+        m_db.PrepareSQL("SELECT idShow FROM episode_view WHERE strPath='%s' AND strFileName='%s'",
+                        URIUtils::GetDirectory(file).c_str(), URIUtils::GetFileName(file).c_str()));
+  }
+
+  //! A show below a grouping folder is scanned, then moved to another grouping folder and scanned
+  //! without a clean
+  void MoveShow()
+  {
+    m_oldShow = ShowIn(Folder(m_root, "Animation"), "Show");
+    m_oldEpisode = Episode(Folder(m_oldShow, "Season 1"), "Show S01E01.mkv");
+    Scan(false, true);
+    ASSERT_GT(ShowOf(m_oldEpisode), 0);
+
+    m_newShow = URIUtils::AddFileToFolder(Folder(m_root, "Drama"), "Show");
+    const auto path{[](std::string folder)
+                    {
+                      URIUtils::RemoveSlashAtEnd(folder);
+                      return std::filesystem::path{std::u8string{
+                          reinterpret_cast<const char8_t*>(folder.data()), folder.size()}};
+                    }};
+    std::filesystem::rename(path(m_oldShow), path(m_newShow));
+    URIUtils::AddSlashAtEnd(m_newShow);
+    m_newEpisode = URIUtils::AddFileToFolder(m_newShow, "Season 1", "Show S01E01.mkv");
+    Scan();
+    ASSERT_GT(ShowOf(m_oldEpisode), 0);
+  }
+
+  void ExpectMovedShowCleaned()
+  {
+    EXPECT_EQ(1, CountShows());
+    EXPECT_EQ(1, CountEpisodes());
+    EXPECT_EQ(0, ShowOf(m_oldEpisode));
+    EXPECT_EQ(0, ShowAt(m_oldShow));
+    EXPECT_GT(ShowAt(m_newShow), 0);
+    EXPECT_EQ(ShowAt(m_newShow), ShowOf(m_newEpisode));
+  }
+
+  std::string m_oldShow;
+  std::string m_oldEpisode;
+  std::string m_newShow;
+  std::string m_newEpisode;
+
   const bool m_extractThumb{Settings()->GetBool(CSettings::SETTING_MYVIDEOS_EXTRACTTHUMB)};
   bool m_textureCache{false};
   std::shared_ptr<CJobManager> m_previousJobManager;
@@ -2897,4 +2971,263 @@ TEST_F(TestVideoInfoScannerPythonShows, AKnownShowIsAskedForArtOnlyForASeasonOfI
   later.Scan(m_root);
   ASSERT_GT(m_db.GetEpisodeId(third, 1, 2), 0);
   EXPECT_EQ(1u, Calls({"action=getartwork"}));
+}
+
+// A folder holding a show's nfo is a show's, so the folder of the source above it groups shows
+TEST_F(TestVideoInfoScannerTvShows, AShowsNfoBelowAFolderMakesItGroupShows)
+{
+  ScrapedShows({"Comedy"});
+  const std::string category{Folder(m_root, "Comedy")};
+  const std::string show{ShowIn(category, "Funny Show (2010)")};
+  const std::string episode{Episode(show, "s01e01.mkv")};
+
+  Scan();
+
+  EXPECT_EQ(1, CountShows());
+  EXPECT_EQ(0, ShowAt(category));
+  EXPECT_GT(ShowAt(show), 0);
+  EXPECT_EQ(ShowAt(show), ShowOf(episode));
+}
+
+// A show's nfo needn't say anything to tell where the show's folder is
+TEST_F(TestVideoInfoScannerTvShows, AnEmptyShowNfoMakesTheFolderAboveItGroupShows)
+{
+  ScrapedShows({"Comedy", "Funny"});
+  const std::string category{Folder(m_root, "Comedy")};
+  const std::string show{Folder(category, "Funny")};
+  File(show, "tvshow.nfo");
+  const std::string episode{Episode(show, "Funny S01E01.mkv")};
+
+  Scan();
+
+  EXPECT_EQ(1, CountShows());
+  EXPECT_EQ(0, ShowAt(category));
+  EXPECT_GT(ShowAt(show), 0);
+  EXPECT_EQ(ShowAt(show), ShowOf(episode));
+}
+
+// A folder holding a season folder is a show's however deep it is. The folders above it only group
+// shows, and their other folders are shows too.
+TEST_F(TestVideoInfoScannerTvShows, ASeasonFolderMakesTheFoldersAboveItGroupShows)
+{
+  ScrapedShows({"Drama", "Franchise", "Show", "Other"});
+  const std::string drama{Folder(m_root, "Drama")};
+  const std::string franchise{Folder(drama, "Franchise")};
+  const std::string show{Folder(franchise, "Show")};
+  const std::string first{Episode(Folder(show, "Season 1"), "Show S01E01.mkv")};
+  const std::string other{Folder(franchise, "Other")};
+  const std::string second{Episode(other, "Other S01E02.mkv")};
+
+  Scan();
+
+  EXPECT_EQ(2, CountShows());
+  EXPECT_EQ(0, ShowAt(drama));
+  EXPECT_EQ(0, ShowAt(franchise));
+  EXPECT_GT(ShowAt(show), 0);
+  EXPECT_EQ(ShowAt(show), ShowOf(first));
+  EXPECT_GT(ShowAt(other), 0);
+  EXPECT_EQ(ShowAt(other), ShowOf(second));
+}
+
+// One show can't hold an episode twice, so folders holding the same one are two shows'
+TEST_F(TestVideoInfoScannerTvShows, TheSameEpisodeInTwoFoldersMakesTheFolderAboveThemGroupShows)
+{
+  ScrapedShows({"Comedy", "Funny", "Other"});
+  const std::string category{Folder(m_root, "Comedy")};
+  const std::string funny{Folder(category, "Funny")};
+  const std::string first{Episode(funny, "Funny S01E01.mkv")};
+  const std::string other{Folder(category, "Other")};
+  const std::string second{Episode(other, "Other S01E01.mkv")};
+
+  Scan();
+
+  EXPECT_EQ(2, CountShows());
+  EXPECT_EQ(0, ShowAt(category));
+  EXPECT_GT(ShowAt(funny), 0);
+  EXPECT_EQ(ShowAt(funny), ShowOf(first));
+  EXPECT_GT(ShowAt(other), 0);
+  EXPECT_EQ(ShowAt(other), ShowOf(second));
+}
+
+// A disc's episode is named by the folder holding it
+TEST_F(TestVideoInfoScannerTvShows, TheSameEpisodeOnDiscsInTwoFoldersMakesTheFolderAboveThemGroupShows)
+{
+  ScrapedShows({"Comedy", "Funny", "Other"});
+  const std::string category{Folder(m_root, "Comedy")};
+  const std::string funny{Folder(category, "Funny")};
+  DvdRip(Folder(funny, "Funny S01E01"));
+  const std::string other{Folder(category, "Other")};
+  DvdRip(Folder(other, "Other S01E01"));
+
+  Scan();
+
+  EXPECT_EQ(2, CountShows());
+  EXPECT_EQ(0, ShowAt(category));
+  EXPECT_GT(ShowAt(funny), 0);
+  EXPECT_GT(ShowAt(other), 0);
+}
+
+// Folders holding different episodes may be a show's seasons, so the folder above them is a show's,
+// as before
+TEST_F(TestVideoInfoScannerTvShows, FoldersOfDifferentEpisodesAreOneShows)
+{
+  ScrapedShows({"Show", "Series 1", "Series 2"});
+  const std::string show{Folder(m_root, "Show")};
+  const std::string first{Episode(Folder(show, "Series 1"), "Show S01E01.mkv")};
+  const std::string second{Episode(Folder(show, "Series 2"), "Show S02E01.mkv")};
+
+  Scan();
+
+  EXPECT_EQ(1, CountShows());
+  EXPECT_GT(ShowAt(show), 0);
+  EXPECT_EQ(ShowAt(show), ShowOf(first));
+  EXPECT_EQ(ShowAt(show), ShowOf(second));
+}
+
+// A folder holding a video is a show's, so whatever is below it is the show's
+TEST_F(TestVideoInfoScannerTvShows, AFolderHoldingAVideoIsAShowWhateverIsBelowIt)
+{
+  ScrapedShows({"Show"});
+  const std::string show{Folder(m_root, "Show")};
+  const std::string first{Episode(show, "Show S01E01.mkv")};
+  const std::string spinoff{ShowIn(show, "Spinoff")};
+  const std::string second{Episode(Folder(spinoff, "Season 1"), "Spinoff S01E02.mkv")};
+
+  Scan();
+
+  EXPECT_EQ(1, CountShows());
+  EXPECT_GT(ShowAt(show), 0);
+  EXPECT_EQ(0, ShowAt(spinoff));
+  EXPECT_EQ(ShowAt(show), ShowOf(first));
+  EXPECT_EQ(ShowAt(show), ShowOf(second));
+}
+
+// A show found inside a show holding videos is part of it, so it doesn't make the folder above them
+// group shows
+TEST_F(TestVideoInfoScannerTvShows, AShowInsideAShowLeavesTheFolderAboveAlone)
+{
+  ScrapedShows({"Comedy", "Show", "Other"});
+  const std::string category{Folder(m_root, "Comedy")};
+  const std::string show{Folder(category, "Show")};
+  const std::string first{Episode(show, "Show S01E01.mkv")};
+  Episode(ShowIn(show, "Spinoff"), "Spinoff S01E02.mkv");
+  const std::string other{Folder(category, "Other")};
+  const std::string second{Episode(other, "Other S02E01.mkv")};
+
+  Scan();
+
+  EXPECT_EQ(1, CountShows());
+  EXPECT_GT(ShowAt(category), 0);
+  EXPECT_EQ(ShowAt(category), ShowOf(first));
+  EXPECT_EQ(ShowAt(category), ShowOf(second));
+}
+
+// The episodes added to a show's folder later are still found when a show's nfo turns up below it
+TEST_F(TestVideoInfoScannerTvShows, AShowsNfoAddedInAShowsFolderLeavesTheShowAlone)
+{
+  ScrapedShows({"Show"});
+  const std::string show{Folder(m_root, "Show")};
+  Episode(show, "Show S01E01.mkv");
+  Scan();
+  const int idShow{ShowAt(show)};
+  ASSERT_GT(idShow, 0);
+
+  const std::string second{Episode(show, "Show S01E02.mkv")};
+  const std::string third{Episode(ShowIn(show, "Spinoff"), "Spinoff S01E03.mkv")};
+  Touch(show);
+  Scan();
+
+  EXPECT_EQ(1, CountShows());
+  EXPECT_EQ(idShow, ShowAt(show));
+  EXPECT_EQ(idShow, ShowOf(second));
+  EXPECT_EQ(idShow, ShowOf(third));
+}
+
+TEST_F(TestVideoInfoScannerTvShows, ANoMediaFileHidesTheShowsItsFolderGroups)
+{
+  const std::string category{Folder(m_root, "Comedy")};
+  File(category, ".nomedia");
+  Episode(ShowIn(category, "Show"), "Show S01E01.mkv");
+
+  Scan();
+
+  EXPECT_EQ(0, CountShows());
+}
+
+// A show's nfo in a folder the scan skips doesn't make the folder above it a grouping folder
+TEST_F(TestVideoInfoScannerTvShows, AShowsNfoInASkippedFolderLeavesItsParentAlone)
+{
+  ScrapedShows({"Show"});
+  const std::string show{Folder(m_root, "Show")};
+  const std::string episode{Episode(Folder(show, "Series 1"), "Show S01E01.mkv")};
+  const std::string hidden{ShowIn(show, "Hidden")};
+  File(hidden, ".nomedia");
+  Episode(hidden, "Hidden S01E02.mkv");
+  Episode(ShowIn(show, "Sample"), "Sample S01E03.mkv");
+
+  Scan();
+
+  EXPECT_EQ(1, CountShows());
+  EXPECT_GT(ShowAt(show), 0);
+  EXPECT_EQ(ShowAt(show), ShowOf(episode));
+}
+
+// A folder excluded from the library is skipped, so its show's nfo doesn't make the folder above it
+// a grouping folder
+TEST_F(TestVideoInfoScannerTvShows, AShowsNfoInAFolderExcludedFromTheLibraryIsIgnored)
+{
+  ScrapedShows({"Show"});
+  const std::string show{Folder(m_root, "Show")};
+  const std::string episode{Episode(Folder(show, "Series 1"), "Show S01E01.mkv")};
+  const std::string excluded{ShowIn(show, "Spinoff")};
+  Episode(excluded, "Spinoff S01E02.mkv");
+  ASSERT_TRUE(m_db.ExecuteQuery(
+      m_db.PrepareSQL("UPDATE path SET exclude=1 WHERE idPath=%i", m_db.AddPath(excluded))));
+
+  Scan();
+
+  EXPECT_EQ(1, CountShows());
+  EXPECT_GT(ShowAt(show), 0);
+  EXPECT_EQ(ShowAt(show), ShowOf(episode));
+  EXPECT_EQ(0, ShowAt(excluded));
+}
+
+// A hidden folder is looked in where a scan lists it, as when hidden files are shown
+TEST_F(TestVideoInfoScannerTvShows, AHiddenShowFolderIsAShowWhenHiddenFilesAreShown)
+{
+  struct ShowHidden
+  {
+    ShowHidden() { Settings()->SetBool(CSettings::SETTING_FILELISTS_SHOWHIDDEN, true); }
+    ~ShowHidden() { Settings()->SetBool(CSettings::SETTING_FILELISTS_SHOWHIDDEN, shown); }
+    const bool shown{Settings()->GetBool(CSettings::SETTING_FILELISTS_SHOWHIDDEN)};
+  } showHidden;
+  const std::string category{Folder(m_root, "Comedy")};
+  const std::string show{ShowIn(category, ".Funny")};
+  const std::string episode{Episode(show, "Funny S01E01.mkv")};
+
+  Scan();
+
+  EXPECT_EQ(0, ShowAt(category));
+  EXPECT_GT(ShowAt(show), 0);
+  EXPECT_EQ(ShowAt(show), ShowOf(episode));
+}
+
+// A show moved from one grouping folder to another is found in the new one. Only a clean removes
+// it from the old one, as a folder that is gone may only be offline.
+TEST_F(TestVideoInfoScannerTvShows, AMovedShowIsCleanedFromItsOldFolderByAnUpdate)
+{
+  ASSERT_NO_FATAL_FAILURE(MoveShow());
+
+  Scan(false, true);
+
+  ExpectMovedShowCleaned();
+}
+
+TEST_F(TestVideoInfoScannerTvShows, AMovedShowIsCleanedFromItsOldFolderByAClean)
+{
+  ASSERT_NO_FATAL_FAILURE(MoveShow());
+
+  m_db.CleanDatabase(nullptr, {}, false);
+
+  ExpectMovedShowCleaned();
 }
