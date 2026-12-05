@@ -20534,7 +20534,7 @@ msgctxt "#36059"
 msgid "Step size of the brightness, contrast, hue and saturation sliders in the video settings."
 msgstr ""
 
-#. Label of CEC setting standby_tv_on_app_exit: whether the devices listed in setting #36008 are powered off when Kodi itself is quit, as opposed to when the system is shut down or put into standby
+#. Label of CEC setting standby_tv_on_app_exit: whether the devices listed in setting #36008 are powered off when Kodi quits, which includes a system shutdown started outside Kodi because that stops Kodi the same way; shutdown, suspend and hibernate started from Kodi's own power options are not affected
 #: system/peripherals.xml
 msgctxt "#36060"
 msgid "Power off devices when quitting Kodi"
