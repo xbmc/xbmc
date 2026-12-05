@@ -24,8 +24,6 @@
 #include "utils/log.h"
 
 #include <algorithm>
-#include <iterator>
-#include <ranges>
 #include <utility>
 
 namespace COLOR = KODI::UTILS::COLOR;
@@ -178,7 +176,7 @@ DemuxPacket* CDVDDemuxCC::Read(DemuxPacket *pSrcPacket)
   }
 
   // Move temp buffer to reorder buffer
-  std::ranges::move(std::views::reverse(m_ccTempBuffer), std::back_inserter(m_ccReorderBuffer));
+  MoveCaptionBlocks(m_ccTempBuffer, m_ccReorderBuffer);
 
   if (!m_parser)
   {
