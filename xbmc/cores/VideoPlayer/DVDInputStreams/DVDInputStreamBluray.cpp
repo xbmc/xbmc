@@ -10,6 +10,7 @@
 
 #include "DVDCodecs/Overlay/DVDOverlay.h"
 #include "DVDCodecs/Overlay/DVDOverlayImage.h"
+#include "DVDInputStreams/BlurayDiscImage.h"
 #include "IVideoPlayer.h"
 #include "ServiceBroker.h"
 #include "URL.h"
@@ -163,27 +164,20 @@ bool CDVDInputStreamBluray::Open()
     CFileItem item(url2, false);
     openDisc = VIDEO::IsProtectedBlurayDisc(item);
 
-    // check for a menu call for an image file
+    // A disc image is opened by libbluray as a stream
+    const std::string imageRoot{KODI::VIDEO::BLURAY::GetDiscImageRoot(strPath)};
+    if (!imageRoot.empty())
+    {
+      CFileItem image(imageRoot, false);
+      if (!OpenStream(image))
+        return false;
+
+      openStream = true;
+    }
+
     if (StringUtils::EqualsNoCase(filename, "menu") &&
         !(m_item.GetStartOffset() == STARTOFFSET_RESUME && m_item.IsResumable()))
-    {
       resumable = false;
-
-      // Remove udf:// if present
-      if (url2.IsProtocol("udf"))
-      {
-        item.SetPath(url2.GetHostName());
-        openDisc = VIDEO::IsProtectedBlurayDisc(item);
-      }
-
-      if (item.IsDiscImage())
-      {
-        if (!OpenStream(item))
-          return false;
-
-        openStream = true;
-      }
-    }
   }
   else if (m_item.IsDiscImage())
   {
