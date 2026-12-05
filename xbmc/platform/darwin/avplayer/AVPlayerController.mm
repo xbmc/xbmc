@@ -377,7 +377,10 @@ std::string CodecName(FourCharCode type)
       self.onReady = nil;
     }
     else if (self.item.status == AVPlayerItemStatusFailed && self.onFailed)
+    {
       self.onFailed(self.item.error);
+      self.onFailed = nil;
+    }
   });
 }
 
@@ -389,8 +392,15 @@ std::string CodecName(FourCharCode type)
 
 - (void)itemDidFail:(NSNotification*)notification
 {
-  if (self.onFailed)
-    self.onFailed(notification.userInfo[AVPlayerItemFailedToPlayToEndTimeErrorKey]);
+  // Posted on any thread; onFailed is cleared on the main thread.
+  NSError* error = notification.userInfo[AVPlayerItemFailedToPlayToEndTimeErrorKey];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (self.onFailed)
+    {
+      self.onFailed(error);
+      self.onFailed = nil;
+    }
+  });
 }
 
 - (void)setRate:(float)rate

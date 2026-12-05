@@ -151,6 +151,8 @@ std::string ToAss(NSArray<NSAttributedString*>* strings)
 
 struct CAVPlayerDarwin::Impl
 {
+  // Set on the main thread, read from Kodi's threads
+  std::mutex controllerMutex;
   KODIAVPlayerController* controller{nil};
   CAVPlayerSubtitles subtitleFiles;
   std::string path;
@@ -168,6 +170,18 @@ struct CAVPlayerDarwin::Impl
   int subtitleIndex{-1};
   bool subtitleVisible{false};
 
+  KODIAVPlayerController* GetController()
+  {
+    std::unique_lock lock(controllerMutex);
+    return controller;
+  }
+
+  void SetController(KODIAVPlayerController* value)
+  {
+    std::unique_lock lock(controllerMutex);
+    controller = value;
+  }
+
   void Update(const StreamDetails& current)
   {
     std::unique_lock lock(optionsMutex);
@@ -181,7 +195,7 @@ struct CAVPlayerDarwin::Impl
 
   void Select(AVMediaCharacteristic characteristic, int index)
   {
-    KODIAVPlayerController* target = controller;
+    KODIAVPlayerController* target = GetController();
     dispatch_async(dispatch_get_main_queue(), ^{
       AVMediaSelectionGroup* group = [target groupForCharacteristic:characteristic];
       if (!group)
@@ -217,7 +231,7 @@ struct CAVPlayerDarwin::Impl
 
   void SeekTo(int64_t ms)
   {
-    KODIAVPlayerController* target = controller;
+    KODIAVPlayerController* target = GetController();
     dispatch_async(dispatch_get_main_queue(), ^{
       [target.player seekToTime:CMTimeMake(ms, 1000)];
     });
@@ -378,7 +392,7 @@ bool CAVPlayerDarwin::OpenFile(const CFileItem& file, const CPlayerOptions& opti
       impl->Update([weakController publishStreamInfo]);
     };
 
-    impl->controller = controller;
+    impl->SetController(controller);
     [controller start];
   });
 
@@ -419,13 +433,14 @@ bool CAVPlayerDarwin::OpenFile(const CFileItem& file, const CPlayerOptions& opti
 
 bool CAVPlayerDarwin::CloseFile(bool reopen)
 {
-  if (!m_impl->controller)
+  KODIAVPlayerController* controller = m_impl->GetController();
+  if (!controller)
     return true;
 
   Impl* impl = m_impl.get();
   RunOnMain(^{
-    [impl->controller stop];
-    impl->controller = nil;
+    [controller stop];
+    impl->SetController(nil);
   });
 
   {
@@ -459,7 +474,7 @@ void CAVPlayerDarwin::AddSubtitle(const std::string& strSubPath)
 
 void CAVPlayerDarwin::Render(bool clear, uint32_t alpha, bool gui)
 {
-  KODIAVPlayerController* controller = m_impl->controller;
+  KODIAVPlayerController* controller = m_impl->GetController();
   if (!gui || !m_impl->playing || !controller)
     return;
   const CGSize size = controller.item.presentationSize;
@@ -481,11 +496,11 @@ void CAVPlayerDarwin::Pause()
 
 void CAVPlayerDarwin::SetSpeed(float speed)
 {
-  if (!m_impl->controller)
+  KODIAVPlayerController* controller = m_impl->GetController();
+  if (!controller)
     return;
 
   const bool wasPaused = m_impl->paused.exchange(speed == 0.0f);
-  KODIAVPlayerController* controller = m_impl->controller;
   dispatch_async(dispatch_get_main_queue(), ^{
     [controller setRate:speed];
   });
@@ -517,7 +532,7 @@ void CAVPlayerDarwin::SeekPercentage(float fPercent)
 
 void CAVPlayerDarwin::SeekTime(int64_t iTime)
 {
-  if (!m_impl->controller)
+  if (!m_impl->GetController())
     return;
 
   const int64_t offset = iTime - m_impl->time;
@@ -535,7 +550,7 @@ bool CAVPlayerDarwin::SeekTimeRelative(int64_t iTime)
 
 void CAVPlayerDarwin::SetMute(bool bOnOff)
 {
-  KODIAVPlayerController* controller = m_impl->controller;
+  KODIAVPlayerController* controller = m_impl->GetController();
   dispatch_async(dispatch_get_main_queue(), ^{
     controller.player.muted = bOnOff;
   });
@@ -543,7 +558,7 @@ void CAVPlayerDarwin::SetMute(bool bOnOff)
 
 void CAVPlayerDarwin::SetVolume(float volume)
 {
-  KODIAVPlayerController* controller = m_impl->controller;
+  KODIAVPlayerController* controller = m_impl->GetController();
   dispatch_async(dispatch_get_main_queue(), ^{
     controller.player.volume = volume;
   });
@@ -681,7 +696,7 @@ void CAVPlayerDarwin::SetSubTitleDelay(float fValue)
   m_impl->subtitleFiles.SetDelay(fValue);
   // The item gives a cue when it is due, which is too late for one that is shown early
   const double advance = fValue > 0 ? static_cast<double>(fValue) + 1.0 : 0.0;
-  KODIAVPlayerController* controller = m_impl->controller;
+  KODIAVPlayerController* controller = m_impl->GetController();
   dispatch_async(dispatch_get_main_queue(), ^{
     [controller setCueAdvance:advance];
   });
