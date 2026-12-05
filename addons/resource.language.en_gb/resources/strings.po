@@ -24778,7 +24778,18 @@ msgctxt "#39031"
 msgid "Sources"
 msgstr ""
 
-#empty strings from id 39032 to 39099
+#: system/settings/settings.xml
+msgctxt "#39032"
+msgid "Maximum wait time for display"
+msgstr ""
+
+#. Description of setting with label #39032 "Maximum wait time for display"
+#: system/settings/settings.xml
+msgctxt "#39033"
+msgid "Set the maximum time to wait for the display to come back after waking up. Useful where waking up is what powers the display on, since the display can take a moment to report itself. When the time has passed the resume continues regardless."
+msgstr ""
+
+#empty strings from id 39034 to 39099
 
 #: system/settings/settings.xml
 msgctxt "#39100"

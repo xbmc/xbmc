@@ -39,6 +39,19 @@ public:
   bool IsConnected() { return m_connector->connection == DRM_MODE_CONNECTED; }
   bool CheckConnector();
 
+  /*!
+   \brief Ask the kernel whether this connector is connected right now.
+
+   IsConnected() reports what was found when this object was built, which does
+   not change afterwards. CheckConnector() does re-read, but retries for
+   several seconds, which is too long for a caller that is already polling.
+
+   The connector held by this object is left alone, so GetModeForIndex() and
+   anything holding one of its modes stay valid. The mode list this reports
+   against is therefore still the one from construction.
+   */
+  bool RefreshConnected();
+
   std::vector<uint8_t> GetEDID() const;
 
 private:

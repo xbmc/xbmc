@@ -83,6 +83,21 @@ bool CWinSystemX11::InitWindowSystem()
   return false;
 }
 
+bool CWinSystemX11::IsDisplayReady()
+{
+  // "No Output" is what UpdateResolutions settles on when it cannot read any
+  // output at all, so there is no name here worth asking about.
+  if (m_userOutput.empty() || m_userOutput == "No Output")
+    return true;
+
+  // Force the query. CXRandR::Query() returns the outputs it found the first
+  // time unless asked to look again, and the whole point here is that the
+  // answer is expected to change while a display comes back.
+  g_xrandr.Query(true);
+
+  return g_xrandr.IsOutputConnected(m_userOutput);
+}
+
 bool CWinSystemX11::DestroyWindowSystem()
 {
   //restore desktop resolution on exit

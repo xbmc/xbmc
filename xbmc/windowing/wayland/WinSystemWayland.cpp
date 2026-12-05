@@ -1344,6 +1344,17 @@ void CWinSystemWayland::OnOutputDone(std::uint32_t name, bool labelChanged)
   UpdateBufferScale();
 }
 
+bool CWinSystemWayland::IsDisplayReady()
+{
+  // The compositor withdraws an output when the display it describes goes
+  // away, and advertises it again when the display returns, so an empty list
+  // means there is nothing to render to yet. CConnection dispatches those
+  // events on its own thread, so this keeps being answered correctly while
+  // the application thread waits on it.
+  std::unique_lock<CCriticalSection> lock(m_outputsMutex);
+  return !m_outputs.empty();
+}
+
 void CWinSystemWayland::OnOutputRemoved(std::uint32_t name)
 {
   m_outputsInPreparation.erase(name);

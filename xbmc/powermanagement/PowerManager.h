@@ -55,6 +55,9 @@ public:
 private:
   void OnSleep() override;
   void OnWake() override;
+
+  /*! \brief Block until the display is usable again, or the configured timeout expires. */
+  void WaitForDisplay();
   void OnLowBattery() override;
   void RestorePlayerState();
   void StorePlayerState();

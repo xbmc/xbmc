@@ -56,6 +56,7 @@ public:
 
   bool InitWindowSystem() override;
   bool DestroyWindowSystem() override;
+  bool IsDisplayReady() override;
 
   bool ResizeWindow(int newWidth, int newHeight, int newLeft, int newTop) override;
   bool SetFullScreen(bool fullScreen, RESOLUTION_INFO& res, bool blankOtherDisplays) override;

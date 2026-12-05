@@ -14,6 +14,7 @@
 #include "VideoSyncGbm.h"
 #include "cores/VideoPlayer/VideoReferenceClock.h"
 #include "drm/DRMAtomic.h"
+#include "drm/DRMConnector.h"
 #include "drm/DRMLegacy.h"
 #include "drm/OffScreenModeSetting.h"
 #include "messaging/ApplicationMessenger.h"
@@ -298,6 +299,18 @@ bool CWinSystemGbm::InitWindowSystem()
 
   CLog::Log(LOGDEBUG, "CWinSystemGbm::{} - initialized DRM", __FUNCTION__);
   return CWinSystemBase::InitWindowSystem();
+}
+
+bool CWinSystemGbm::IsDisplayReady()
+{
+  if (!m_DRM)
+    return true; // nothing to ask
+
+  CDRMConnector* connector = m_DRM->GetConnector();
+  if (!connector)
+    return true;
+
+  return connector->RefreshConnected();
 }
 
 bool CWinSystemGbm::DestroyWindowSystem()
