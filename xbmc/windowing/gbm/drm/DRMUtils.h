@@ -29,6 +29,8 @@ namespace GBM
 {
 
 constexpr const char* SETTING_VIDEOSCREEN_LIMITGUISIZE = "videoscreen.limitguisize";
+constexpr const char* SETTING_VIDEOSCREEN_BROADCASTRGB = "videoscreen.broadcastrgb";
+//! Replaced by "videoscreen.limitedrange" and "videoscreen.broadcastrgb", only read to migrate
 constexpr const char* SETTING_VIDEOSCREEN_COLORRANGE = "videoscreen.colorrange";
 
 // https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/drivers/
