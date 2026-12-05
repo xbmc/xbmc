@@ -16,9 +16,11 @@
 #include "cores/RetroPlayer/streams/RetroPlayerRendering.h"
 #include "cores/RetroPlayer/streams/RetroPlayerVideo.h"
 #include "games/addons/streams/GameClientStreamHwFramebuffer.h"
+#include "rendering/capture/CaptureReadback.h"
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <memory>
@@ -37,7 +39,37 @@ class CTestBuffer : public CRenderBufferSysMem
 {
 public:
   bool UploadTexture() override { return false; }
+  uint8_t* GetMemory() override
+  {
+    if (auto callback = std::exchange(onGetMemory, {}))
+      callback();
+    return CRenderBufferSysMem::GetMemory();
+  }
   int References() const { return m_refCount; }
+  std::function<void()> onGetMemory;
+};
+
+class CWriteOnlyTestBuffer : public CTestBuffer
+{
+public:
+  DataAccess GetMemoryAccess() const override { return DataAccess::WRITE_ONLY; }
+  bool ReadFrame(KODI::RENDERING::CAPTURE::ReadbackBuffer& pixels) override
+  {
+    ++reads;
+    pixels.width = GetWidth();
+    pixels.height = GetHeight();
+    pixels.stride = static_cast<int>(GetWidth() * 4);
+    pixels.format = AV_PIX_FMT_BGR0;
+    pixels.pixels = std::make_unique<uint8_t[]>(GetFrameSize());
+    return true;
+  }
+  unsigned int reads{0};
+};
+
+class CTestRenderSettings : public IGUIRenderSettings
+{
+public:
+  CRenderSettings GetSettings() const override { return {}; }
 };
 
 class CTestControlSettings : public IGUIRenderSettings
@@ -107,9 +139,12 @@ public:
       onFlush();
     CBaseRenderBufferPool::Flush();
   }
+  DataAccess GetMemoryAccess() const override { return access; }
   IRenderBuffer* GetBuffer(unsigned int width, unsigned int height) override
   {
     lastBuffer = static_cast<CTestBuffer*>(CBaseRenderBufferPool::GetBuffer(width, height));
+    if (lastBuffer != nullptr)
+      lastBuffer->onGetMemory = std::exchange(onGetMemory, {});
     return lastBuffer;
   }
 
@@ -129,6 +164,8 @@ public:
   bool failCapture{false};
   bool hardware{false};
   bool compatible{true};
+  DataAccess access{DataAccess::READ_WRITE};
+  std::function<void()> onGetMemory;
   bool restrictFormat{false};
   CTestBuffer* lastBuffer{nullptr};
   HwContextProperties contextProperties;
@@ -1099,4 +1136,77 @@ TEST_F(TestRPStreamHandoff, SoftwareReplacementUsesNewPixelFormat)
   EXPECT_EQ(published->GetFormat(), AV_PIX_FMT_RGB565);
   EXPECT_EQ(published->References(), 1);
   m_session->CloseStream(std::move(replacement));
+}
+
+TEST_F(TestRPRenderManager, ThumbnailReadsBackWriteOnlyFrame)
+{
+  CWriteOnlyTestBuffer buffer;
+  ASSERT_TRUE(buffer.Allocate(AV_PIX_FMT_BGR0, 160, 144));
+  const CRPRenderManager::VideoFrame frame{
+      std::shared_ptr<IRenderBuffer>(&buffer, [](IRenderBuffer*) {})};
+  const std::filesystem::path thumbnail =
+      std::filesystem::temp_directory_path() / "TestRPRenderManagerThumbnail.jpg";
+  std::filesystem::remove(thumbnail);
+
+  m_environment.Renderer().SaveThumbnail(thumbnail.string(), frame);
+
+  EXPECT_EQ(buffer.reads, 1U);
+  EXPECT_TRUE(std::filesystem::exists(thumbnail));
+  std::filesystem::remove(thumbnail);
+}
+
+class TestRPPausedFrameCache : public testing::Test
+{
+protected:
+  void TearDown() override
+  {
+    m_environment.Renderer().Flush();
+    m_environment.Renderer().Deinitialize();
+    m_environment.Renderer().FrameMove();
+  }
+
+  std::shared_ptr<CTestPool> m_gamePool = std::make_shared<CTestPool>();
+  std::shared_ptr<CTestPool> m_otherPool = std::make_shared<CTestPool>();
+  CScopedRendererFactories::CRegistration m_factories{{m_gamePool, m_otherPool}};
+  CPlaybackTestEnvironment m_environment;
+};
+
+TEST_F(TestRPPausedFrameCache, InvalidationDuringCopyIsNotPublished)
+{
+  auto& manager = m_environment.Renderer();
+  const CTestRenderSettings settings;
+  manager.Initialize();
+  ASSERT_TRUE(manager.Configure(AV_PIX_FMT_BGR0, 160, 144, 0.0f, 256, 224));
+  manager.FrameMove();
+  m_otherPool->compatible = false;
+  manager.RenderControl(false, false, CRect{}, &settings);
+  ASSERT_NE(m_gamePool->renderer, nullptr);
+
+  manager.SetSpeed(0.0);
+  VideoStreamBuffer buffer{};
+  ASSERT_TRUE(manager.GetVideoBuffer(160, 144, buffer));
+  manager.AddFrame(buffer.data, buffer.size, 160, 144, 0.0f, 0);
+
+  // A write-only frame arrives while the cached frame is copied for a new renderer
+  bool invalidated = false;
+  m_otherPool->onGetMemory = [&]
+  {
+    m_gamePool->access = DataAccess::WRITE_ONLY;
+    m_otherPool->access = DataAccess::WRITE_ONLY;
+    VideoStreamBuffer next{};
+    ASSERT_TRUE(manager.GetVideoBuffer(160, 144, next));
+    manager.AddFrame(next.data, next.size, 160, 144, 0.0f, 0);
+    invalidated = true;
+    // Stops RenderControl() before drawing, which needs a render system
+    manager.Flush();
+  };
+  m_gamePool->compatible = false;
+  m_otherPool->compatible = true;
+  manager.RenderControl(false, false, CRect{}, &settings);
+  ASSERT_NE(m_otherPool->renderer, nullptr);
+  ASSERT_TRUE(invalidated);
+
+  CRPRenderManager::VideoFrame frame;
+  ASSERT_TRUE(manager.TryCaptureVideoFrame(frame));
+  EXPECT_EQ(frame.size(), 1U);
 }
