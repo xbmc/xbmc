@@ -61,6 +61,7 @@ public:
     m_overlayContainerFlushable = src.m_overlayContainerFlushable;
     m_setForcedMargins = src.m_setForcedMargins;
     m_discMenu = src.m_discMenu;
+    m_fileTimeline = src.m_fileTimeline;
     m_stereoView = src.m_stereoView;
   }
 
@@ -72,7 +73,8 @@ public:
     return std::abs(iPTSStartTime - other.iPTSStartTime) < epsilon &&
            std::abs(iPTSStopTime - other.iPTSStopTime) < epsilon && bForced == other.bForced &&
            replace == other.replace &&
-           m_overlayContainerFlushable == other.m_overlayContainerFlushable;
+           m_overlayContainerFlushable == other.m_overlayContainerFlushable &&
+           m_fileTimeline == other.m_fileTimeline;
   }
 
   bool IsOverlayType(DVDOverlayType type) const { return (m_type == type); }
@@ -126,6 +128,9 @@ public:
    */
   bool IsDiscMenu() const { return m_discMenu; }
 
+  void SetFileTimeline() { m_fileTimeline = true; }
+  bool UsesFileTimeline() const { return m_fileTimeline; }
+
   double iPTSStartTime;
   double iPTSStopTime;
   bool bForced; // display, no matter what
@@ -139,6 +144,7 @@ protected:
   bool m_overlayContainerFlushable;
   bool m_setForcedMargins;
   bool m_discMenu;
+  bool m_fileTimeline{false};
 };
 
 using VecOverlays = std::vector<std::shared_ptr<CDVDOverlay>>;

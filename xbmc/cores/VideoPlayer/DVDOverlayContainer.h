@@ -50,6 +50,13 @@ public:
    */
   void Flush();
 
+  // Use with the container locked so selection and rendering share one offset.
+  void SetSubtitleFileTimeOffset(double offset) { m_subtitleFileTimeOffset = offset; }
+  double GetOverlayPts(const CDVDOverlay& overlay, double pts) const
+  {
+    return overlay.UsesFileTimeline() ? pts + m_subtitleFileTimeOffset : pts;
+  }
+
   void CleanUp(double pts); // validates all overlays against current pts
   size_t GetSize();
   size_t GetSubtitleSize(); // number of overlays that are not disc menus
@@ -62,4 +69,5 @@ private:
   VecOverlays::iterator Remove(VecOverlays::iterator itOverlay); // removes a specific overlay
 
   VecOverlays m_overlays;
+  double m_subtitleFileTimeOffset{0.0};
 };

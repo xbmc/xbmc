@@ -1281,11 +1281,12 @@ bool CMediaPipelineWebOS::FeedVideoData(const std::shared_ptr<CDVDMsg>& msg)
 
 void CMediaPipelineWebOS::ProcessOverlays(const double pts) const
 {
-  // remove any overlays that are out of time
-  m_overlayContainer.CleanUp(pts - m_subtitleDelay);
-
   std::vector<std::shared_ptr<CDVDOverlay>> overlays;
   std::scoped_lock<CCriticalSection> lock(m_overlayContainer);
+
+  const double subtitlePts = pts - m_subtitleDelay;
+  // remove any overlays that are out of time
+  m_overlayContainer.CleanUp(subtitlePts);
 
   // Check all overlays and render those that should be rendered, based on time and forced
   // Both forced and subs should check timing
@@ -1294,7 +1295,8 @@ void CMediaPipelineWebOS::ProcessOverlays(const double pts) const
     if (!overlay->bForced && !m_subtitle)
       continue;
 
-    const double pts2 = overlay->bForced ? pts : pts - m_subtitleDelay;
+    const double pts2 =
+        m_overlayContainer.GetOverlayPts(*overlay, overlay->bForced ? pts : subtitlePts);
 
     if (overlay->iPTSStartTime <= pts2 &&
         (overlay->iPTSStopTime > pts2 || overlay->iPTSStopTime == 0LL))
@@ -1309,7 +1311,8 @@ void CMediaPipelineWebOS::ProcessOverlays(const double pts) const
 
   for (const std::shared_ptr<CDVDOverlay>& overlay : overlays)
   {
-    const double pts2 = overlay->bForced ? pts : pts - m_subtitleDelay;
+    const double pts2 =
+        m_overlayContainer.GetOverlayPts(*overlay, overlay->bForced ? pts : subtitlePts);
     m_renderManager.AddOverlay(overlay, pts2);
   }
 }
