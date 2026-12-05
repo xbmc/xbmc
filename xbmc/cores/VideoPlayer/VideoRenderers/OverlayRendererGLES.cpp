@@ -23,8 +23,10 @@
 #include "utils/GLUtils.h"
 #include "utils/MathUtils.h"
 #include "utils/log.h"
+#include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#include <algorithm>
 #include <cmath>
 
 // GLES2.0 cant do CLAMP, but can do CLAMP_TO_EDGE.
@@ -138,6 +140,27 @@ static void LoadTexture(GLenum target,
   *v = (GLfloat)height / height2;
 }
 
+namespace
+{
+// The sRGB code that reference white of an HDR PGS palette is drawn at, 0 if the palette
+// is drawn as it is.
+float GetPaletteReferenceWhiteCode(bool isHDROverlay)
+{
+  if (!OVERLAY::ShouldConvertPQPaletteToSRGB(isHDROverlay))
+    return 0.0f;
+
+  // The transfer-PQ GUI shaders dim the GUI so that its white is shown at reference white. Reference
+  // white of the subtitle goes to that same code, which leaves room above it up to the white
+  // of the GUI layer. On these platforms GetGuiSdrPeakLuminance() is that code, not a luminance.
+  const CWinSystemBase* winSystem = CServiceBroker::GetWinSystem();
+  if (!winSystem->GetGfxContext().IsTransferPQ())
+    return 1.0f;
+
+  const float guiSdrPeak = winSystem->GetGuiSdrPeakLuminance();
+  return guiSdrPeak > 0.0f ? std::min(guiSdrPeak, 1.0f) : 1.0f;
+}
+} // namespace
+
 std::shared_ptr<COverlay> COverlay::Create(const CDVDOverlayImage& o, CRect& rSource)
 {
   return std::make_shared<COverlayTextureGLES>(o, rSource);
@@ -146,6 +169,7 @@ std::shared_ptr<COverlay> COverlay::Create(const CDVDOverlayImage& o, CRect& rSo
 COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSource)
 {
   m_isHDROverlay = o.m_isHDROverlay;
+  m_referenceWhiteCode = GetPaletteReferenceWhiteCode(o.m_isHDROverlay);
 
   glGenTextures(1, &m_texture);
   glBindTexture(GL_TEXTURE_2D, m_texture);
@@ -165,10 +189,10 @@ COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSour
   {
     std::vector<uint32_t> convertedPalette;
     const std::vector<uint32_t>* paletteOverride = nullptr;
-    if (OVERLAY::ShouldConvertPQPaletteToSRGB(o.m_isHDROverlay))
+    if (m_referenceWhiteCode > 0.0f)
     {
       convertedPalette = o.palette;
-      OVERLAY::ConvertPQPaletteToSRGB(convertedPalette);
+      OVERLAY::ConvertPQPaletteToSRGB(convertedPalette, m_referenceWhiteCode);
       paletteOverride = &convertedPalette;
     }
 
@@ -475,6 +499,11 @@ COverlayTextureGLES::~COverlayTextureGLES()
   glDeleteTextures(1, &m_texture);
 }
 
+bool COverlayTextureGLES::IsOutdated() const
+{
+  return m_referenceWhiteCode != GetPaletteReferenceWhiteCode(m_isHDROverlay);
+}
+
 void COverlayTextureGLES::Render(SRenderState& state)
 {
   glEnable(GL_BLEND);
@@ -514,6 +543,11 @@ void COverlayTextureGLES::Render(SRenderState& state)
       dynamic_cast<CRenderSystemGLES*>(CServiceBroker::GetRenderSystem());
   renderSystem->EnableGUIShader(ShaderMethodGLES::SM_TEXTURE_NOBLEND);
   GLint depthLoc = renderSystem->GUIShaderGetDepth();
+
+  // A converted palette is already encoded for the white of the GUI layer, so the GUI dimming
+  // must not apply to it.
+  if (m_referenceWhiteCode > 0.0f)
+    glUniform1f(renderSystem->GUIShaderGetSdrPeak(), 1.0f);
 
   // Tell the shader this texture is premultiplied so its limited-range
   // conversion scales the +16/255 offset by alpha; without this, transparent

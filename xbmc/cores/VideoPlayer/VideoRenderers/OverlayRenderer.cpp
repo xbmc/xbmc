@@ -623,7 +623,7 @@ std::shared_ptr<COverlay> CRenderer::Convert(SElement& e)
   {
     std::map<unsigned int, std::shared_ptr<COverlay>>::iterator it =
         m_textureCache.find(o.m_textureid);
-    if (it != m_textureCache.end())
+    if (it != m_textureCache.end() && !(it->second && it->second->IsOutdated()))
       r = it->second;
   }
 
