@@ -9,7 +9,7 @@ msgstr ""
 "POT-Creation-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "PO-Revision-Date: 2023-12-04 09:42+0000\n"
 "Last-Translator: Christian Gade <gade@kodi.tv>\n"
-"Language-Team: Serbian (latin) <https://kodi.weblate.cloud/projects/kodi-add-ons-skins/skin-estuary/sr_Latn/>\n"
+"Language-Team: Serbian (Latin script) <https://kodi.weblate.cloud/projects/kodi-add-ons-skins/skin-estuary/sr_Latn/>\n"
 "Language: sr_rs@latin\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -712,6 +712,14 @@ msgstr ""
 
 msgctxt "#31177"
 msgid "Choose weather icon pack"
+msgstr ""
+
+msgctxt "#31178"
+msgid "In cinemas (Skin Info Service)"
+msgstr ""
+
+msgctxt "#31179"
+msgid "Next aired (Skin Info Service)"
 msgstr ""
 
 # empty strings from id 31177 to 31596
