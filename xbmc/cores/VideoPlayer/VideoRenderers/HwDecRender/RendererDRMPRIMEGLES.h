@@ -44,10 +44,11 @@ public:
   static CBaseRenderer* Create(CVideoBuffer* buffer);
   static void Register();
 
-  //! Draw an imported DRMPRIME OES texture as a quad at dest (4 points,
-  //! full-frame texcoords) with SM_TEXTURE_RGBA_OES; sets no contrast or
-  //! brightness. Shared by Render() and direct-to-plane screencap.
-  static void DrawTexture(CRenderSystemGLES& renderSystem, GLuint texture, const CPoint dest[4]);
+  //! Draw the normalized source rectangle of an imported OES texture at dest.
+  static void DrawTexture(CRenderSystemGLES& renderSystem,
+                          GLuint texture,
+                          const CRect& source,
+                          const CPoint dest[4]);
 
   // Player functions
   bool Configure(const VideoPicture& picture, float fps, unsigned int orientation) override;
