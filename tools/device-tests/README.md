@@ -1,10 +1,12 @@
 # Device smoke tests
 
-Appium tests that install a Kodi nightly on real devices in the BrowserStack
-App Automate cloud and check that it starts and plays a video.
+Appium tests that install a Kodi nightly on real Android and iOS devices in
+the BrowserStack App Automate cloud and check that it starts and, on Android,
+plays a video.
 
 Kodi draws its own GUI, so there are no accessibility elements to select.
-The tests send remote-style key presses and assert on the device log.
+The tests send remote-style key presses (swipes on iOS) and assert on the
+device log.
 
 ## Running
 
@@ -14,14 +16,18 @@ export BROWSERSTACK_USERNAME=... BROWSERSTACK_ACCESS_KEY=...
 .venv/bin/python -m pytest -n 5
 ```
 
-The newest Android arm64 nightly is downloaded from mirrors.kodi.tv and
-uploaded once per build. Set `BSTACK_APP` to test an already uploaded app,
-or `DEVICE` and `OS_VERSION` to run on a single device. The device log and a
-screenshot of each test are written to `artifacts/`.
+The newest Android arm64 and iOS nightlies are downloaded from
+mirrors.kodi.tv and uploaded once per build. Set `BSTACK_APP_ANDROID` or
+`BSTACK_APP_IOS` to test an already uploaded app, or `PLATFORM`, `DEVICE` and
+`OS_VERSION` to run on a single device. The device log and a screenshot of
+each test are written to `artifacts/`.
+
+On iOS only the launch test runs: Kodi's info-level log lines do not reach
+the device syslog and the app cannot be handed a URL to play.
 
 ## Adding a platform
 
-`AndroidRemote` in `conftest.py` is the only platform-specific part: it maps
-`up`/`down`/`select`/`back` to key codes and reads the device log. Another
-platform needs its own adapter and first-run handling; the tests stay the
-same.
+Each platform has an adapter class in `conftest.py` (`AndroidRemote`,
+`IosRemote`) that sends input, reads the device log and handles first run.
+Another platform needs its own adapter, a nightly location in
+`fetch_nightly.py` and entries in `DEVICES`; the tests stay the same.

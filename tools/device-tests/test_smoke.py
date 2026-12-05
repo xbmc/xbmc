@@ -7,7 +7,7 @@
 import os
 import time
 
-from conftest import PKG
+import pytest
 
 SAMPLE_URL = os.environ.get(
     "SAMPLE_URL",
@@ -18,25 +18,18 @@ SETTLE = 10
 
 def test_launch_survives_navigation(kodi):
     time.sleep(SETTLE)
-    for key in ("down", "down", "right", "back", "up"):
+    for key in kodi.smoke_keys:
         kodi.press(key)
         time.sleep(1)
-    assert kodi.foreground() == PKG
+    assert kodi.running()
     assert not kodi.crashed()
 
 
+@pytest.mark.platforms("android")
 def test_play_sample(kodi):
     time.sleep(SETTLE)
-    kodi.driver.execute_script(
-        "mobile: startActivity",
-        {
-            "package": PKG,
-            "action": "android.intent.action.VIEW",
-            "uri": SAMPLE_URL,
-            "mimeType": "video/mp4",
-        },
-    )
+    kodi.open_url(SAMPLE_URL, "video/mp4")
     assert kodi.wait_for_log("VideoPlayer::OpenFile:")
     time.sleep(10)
-    assert kodi.foreground() == PKG
+    assert kodi.running()
     assert not kodi.crashed()

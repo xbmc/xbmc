@@ -3,4 +3,7 @@ __pycache__/
 .pytest_cache/
 artifacts/
 *.apk
+*.ipa
+*.part
 *.app_url
+.*.lock
