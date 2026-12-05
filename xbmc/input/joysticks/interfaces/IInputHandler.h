@@ -10,6 +10,7 @@
 
 #include "input/joysticks/JoystickTypes.h"
 
+#include <cstdint>
 #include <string>
 
 namespace KODI
@@ -168,6 +169,10 @@ public:
    * \brief Called at the end of the frame that provided input
    */
   virtual void OnInputFrame() = 0;
+
+  // Capture complete physical control reports when the driver supports them.
+  virtual bool WantsInputReports() const { return false; }
+  virtual void OnInputReport(int64_t timestampUs) {}
 
   // Input receiver interface
   void SetInputReceiver(IInputReceiver* receiver) { m_receiver = receiver; }
