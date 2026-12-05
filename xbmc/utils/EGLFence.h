@@ -28,6 +28,13 @@ public:
 
   void CreateFence();
   void DestroyFence();
+  /*!
+   * \brief Block until the fence from CreateFence() is signaled
+   *
+   * The commands before the fence must have been flushed when called from a
+   * thread that doesn't have their context current.
+   */
+  void WaitFence();
   bool IsSignaled();
 
 #if defined(EGL_ANDROID_native_fence_sync) && defined(EGL_KHR_fence_sync)
@@ -45,6 +52,7 @@ private:
   PFNEGLCREATESYNCKHRPROC m_eglCreateSyncKHR{nullptr};
   PFNEGLDESTROYSYNCKHRPROC m_eglDestroySyncKHR{nullptr};
   PFNEGLGETSYNCATTRIBKHRPROC m_eglGetSyncAttribKHR{nullptr};
+  PFNEGLCLIENTWAITSYNCKHRPROC m_eglClientWaitSyncKHR{nullptr};
 
 #if defined(EGL_ANDROID_native_fence_sync) && defined(EGL_KHR_fence_sync)
   EGLSyncKHR CreateFence(int fd);
@@ -53,7 +61,6 @@ private:
   EGLSyncKHR m_kmsFence{EGL_NO_SYNC_KHR};
 
   PFNEGLDUPNATIVEFENCEFDANDROIDPROC m_eglDupNativeFenceFDANDROID{nullptr};
-  PFNEGLCLIENTWAITSYNCKHRPROC m_eglClientWaitSyncKHR{nullptr};
   PFNEGLWAITSYNCKHRPROC m_eglWaitSyncKHR{nullptr};
 #endif
 };
