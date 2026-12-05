@@ -1,0 +1,21 @@
+From cdf2a8e1284a9532a7d6ee94eb4767cefc899e79 Mon Sep 17 00:00:00 2001
+From: Steve Lhomme <robux4@ycbcr.xyz>
+Date: Thu, 30 Jul 2026 07:25:28 +0200
+Subject: [PATCH] file_win32: don't include unistd.h
+
+It doesn't exist on Windows. We can include the proper files.
+---
+ src/file/file_win32.c | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/src/file/file_win32.c b/src/file/file_win32.c
+--- a/src/file/file_win32.c
++++ b/src/file/file_win32.c
+@@ -19,7 +19,6 @@
+ 
+ #include <io.h>
+ #include <stdlib.h>
+-#include <unistd.h>
+ #include <stdio.h>
+ #include <string.h>
+ #include <errno.h>
