@@ -720,6 +720,14 @@ msgctxt "#31177"
 msgid "Choose weather icon pack"
 msgstr ""
 
+msgctxt "#31178"
+msgid "In cinemas (Skin Info Service)"
+msgstr ""
+
+msgctxt "#31179"
+msgid "Next aired (Skin Info Service)"
+msgstr ""
+
 # empty strings from id 31177 to 31596
 #. Button to select Player Process Info window
 msgctxt "#31597"
