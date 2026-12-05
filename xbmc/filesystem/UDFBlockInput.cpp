@@ -12,16 +12,23 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 
 #include <udfread/udfread.h>
 
 namespace
 {
-//! Blocks read at once for a smaller read. The structures of a disc (descriptors, file entries,
-//! directories, playlists) mostly lie close together, and every read is a round trip when the
-//! image is on a network share, so the reads that follow are mostly answered from memory.
+//! Blocks read at once for a smaller read: the window of the image, aligned to that many blocks,
+//! that holds them. The structures of a disc (descriptors, file entries, directories, playlists)
+//! mostly lie close together, and every read is a round trip when the image is on a network
+//! share, so the reads that follow are mostly answered from memory.
 constexpr uint32_t READ_AHEAD_BLOCKS{32};
+
+//! Windows kept, those used longest ago dropped first. Opening a file reads its file entry, in
+//! the volume's metadata, and then its data, elsewhere, and a disc's playlists, clip information
+//! and indexes lie in places of their own, so a single window would be read again and again.
+constexpr size_t READ_AHEAD_WINDOWS{16};
 
 ssize_t ReadBlocks(XFILE::CFile& file, uint32_t lba, void* buf, uint32_t blocks)
 {
@@ -49,6 +56,42 @@ uint32_t CUDFBlockInput::Size(udfread_block_input* bi)
   return static_cast<uint32_t>(m_bi->fp->GetLength() / UDF_BLOCK_SIZE);
 }
 
+const CUDFBlockInput::Window* CUDFBlockInput::HoldWindow(UDF_BI& bi,
+                                                         uint32_t index,
+                                                         uint32_t offset)
+{
+  auto& windows{bi.windows};
+  auto it{std::ranges::find(windows, index, &Window::index)};
+  // A window cut short is read again for the blocks it lacks, as it may have been cut short by an
+  // error rather than by the end of the image
+  if (it == windows.end() || offset >= it->blocks)
+  {
+    if (it == windows.end())
+    {
+      // Kept apart from those already held until all of them are, the one used longest ago then
+      // taken over
+      if (windows.size() < READ_AHEAD_WINDOWS)
+        windows.emplace_back();
+      it = std::prev(windows.end());
+    }
+
+    it->data.resize(static_cast<size_t>(READ_AHEAD_BLOCKS) * UDF_BLOCK_SIZE);
+    ++bi.reads;
+    const ssize_t read{
+        ReadBlocks(*bi.fp, index * READ_AHEAD_BLOCKS, it->data.data(), READ_AHEAD_BLOCKS)};
+    if (read < 0)
+    {
+      windows.erase(it);
+      return nullptr;
+    }
+    it->index = index;
+    it->blocks = static_cast<uint32_t>(read / UDF_BLOCK_SIZE);
+  }
+
+  std::rotate(windows.begin(), it, std::next(it));
+  return &windows.front();
+}
+
 int CUDFBlockInput::Read(
     udfread_block_input* bi, uint32_t lba, void* buf, uint32_t blocks, int flags)
 {
@@ -58,6 +101,7 @@ int CUDFBlockInput::Read(
   // A large read gains nothing from reading ahead
   if (blocks >= READ_AHEAD_BLOCKS)
   {
+    ++m_bi->reads;
     const ssize_t read{ReadBlocks(*m_bi->fp, lba, buf, blocks)};
     if (read > 0)
       return static_cast<int>(read / UDF_BLOCK_SIZE);
@@ -65,24 +109,38 @@ int CUDFBlockInput::Read(
     return static_cast<int>(read);
   }
 
-  if (lba < m_bi->readAheadLba ||
-      uint64_t{lba} + blocks > uint64_t{m_bi->readAheadLba} + m_bi->readAheadBlocks)
+  // A smaller read takes the blocks from the one or two windows holding them
+  uint32_t copied{0};
+  while (copied < blocks)
   {
-    m_bi->readAhead.resize(READ_AHEAD_BLOCKS * UDF_BLOCK_SIZE);
-    const ssize_t read{ReadBlocks(*m_bi->fp, lba, m_bi->readAhead.data(), READ_AHEAD_BLOCKS)};
-    m_bi->readAheadLba = lba;
-    m_bi->readAheadBlocks = read > 0 ? static_cast<uint32_t>(read / UDF_BLOCK_SIZE) : 0;
-    if (read < 0)
-      return static_cast<int>(read);
+    const uint32_t block{lba + copied};
+    const uint32_t offset{block % READ_AHEAD_BLOCKS};
+    const Window* window{HoldWindow(*m_bi, block / READ_AHEAD_BLOCKS, offset)};
+    if (!window)
+      return copied > 0 ? static_cast<int>(copied) : -1;
+
+    // Fewer blocks than asked for are available at the end of the image
+    if (offset >= window->blocks)
+      break;
+    const uint32_t available{std::min(blocks - copied, window->blocks - offset)};
+    std::memcpy(static_cast<uint8_t*>(buf) + static_cast<size_t>(copied) * UDF_BLOCK_SIZE,
+                window->data.data() + static_cast<size_t>(offset) * UDF_BLOCK_SIZE,
+                static_cast<size_t>(available) * UDF_BLOCK_SIZE);
+    copied += available;
+    if (window->blocks < READ_AHEAD_BLOCKS)
+      break;
   }
 
-  // Fewer blocks than asked for are available at the end of the image
-  const uint32_t available{std::min(blocks, m_bi->readAheadLba + m_bi->readAheadBlocks - lba)};
-  std::memcpy(
-      buf, m_bi->readAhead.data() + static_cast<size_t>(lba - m_bi->readAheadLba) * UDF_BLOCK_SIZE,
-      static_cast<size_t>(available) * UDF_BLOCK_SIZE);
+  return static_cast<int>(copied);
+}
 
-  return static_cast<int>(available);
+size_t CUDFBlockInput::Reads() const
+{
+  if (!m_bi)
+    return 0;
+
+  std::unique_lock lock(m_bi->lock);
+  return m_bi->reads;
 }
 
 udfread_block_input* CUDFBlockInput::GetBlockInput(const std::string& file)

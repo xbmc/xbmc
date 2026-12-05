@@ -19,7 +19,12 @@
 
 namespace
 {
-constexpr uint32_t IMAGE_BLOCKS{70};
+//! The blocks a read of fewer than this many reads ahead, a window of the image aligned to its size
+constexpr uint32_t WINDOW_BLOCKS{32};
+//! The windows held at once
+constexpr uint32_t WINDOWS_HELD{16};
+//! More windows than are held, and part of one more
+constexpr uint32_t IMAGE_BLOCKS{WINDOW_BLOCKS * (WINDOWS_HELD + 2) + 6};
 
 //! Every byte of a block holds the block's number, so that a block read from the wrong place shows
 bool HoldsBlocks(const std::vector<uint8_t>& buf, uint32_t firstBlock, uint32_t blocks)
@@ -63,6 +68,16 @@ protected:
     XBMC_DELETETEMPFILE(m_image);
   }
 
+  //! Read blocks and check that each holds what is at that place in the image, and that the image
+  //! was read from \p expectedReads times for them
+  void ExpectRead(uint32_t lba, uint32_t blocks, int expectedBlocks, size_t expectedReads)
+  {
+    const size_t before{m_input.Reads()};
+    ExpectRead(lba, blocks, expectedBlocks);
+    EXPECT_EQ(expectedReads, m_input.Reads() - before)
+        << "image reads for " << blocks << " block(s) at " << lba;
+  }
+
   //! Read blocks and check that each holds what is at that place in the image
   void ExpectRead(uint32_t lba, uint32_t blocks, int expectedBlocks)
   {
@@ -85,28 +100,61 @@ protected:
 TEST_F(TestUDFBlockInput, ReadsEveryBlockInTurn)
 {
   for (uint32_t lba{0}; lba < IMAGE_BLOCKS; ++lba)
-    ExpectRead(lba, 1, 1);
+    ExpectRead(lba, 1, 1, lba % WINDOW_BLOCKS == 0 ? 1 : 0);
 }
 
 TEST_F(TestUDFBlockInput, ReadsOutOfOrder)
 {
-  ExpectRead(50, 1, 1);
-  ExpectRead(3, 2, 2);
-  ExpectRead(4, 1, 1); // within the blocks just read ahead
-  ExpectRead(2, 1, 1); // just before them
-  ExpectRead(33, 3, 3); // overlapping the end of them
-  ExpectRead(49, 1, 1);
+  ExpectRead(50, 1, 1, 1);
+  ExpectRead(3, 2, 2, 1);
+  ExpectRead(4, 1, 1, 0); // within the blocks just read ahead
+  ExpectRead(2, 1, 1, 0); // just before them
+  ExpectRead(33, 3, 3, 0); // in the window read first
+  ExpectRead(30, 4, 4, 0); // across the two
+  ExpectRead(49, 1, 1, 0);
+  ExpectRead(95, 2, 2, 2); // across two windows not read yet
+}
+
+// As a file's entry and then its data are read, in places of their own
+TEST_F(TestUDFBlockInput, ReadsEachOfTwoPlacesReadInTurnOnce)
+{
+  ExpectRead(3, 1, 1, 1);
+  ExpectRead(300, 2, 2, 1);
+  for (uint32_t i{1}; i < 10; ++i)
+  {
+    ExpectRead(3 + i, 1, 1, 0);
+    ExpectRead(300 + 2 * i, 2, 2, 0);
+  }
+}
+
+TEST_F(TestUDFBlockInput, ReadsAgainTheWindowUsedLongestAgoOnceAllAreHeld)
+{
+  for (uint32_t window{0}; window < WINDOWS_HELD; ++window)
+    ExpectRead(window * WINDOW_BLOCKS, 1, 1, 1);
+
+  // Used again, the first window is no longer the one used longest ago, the second is
+  ExpectRead(1, 1, 1, 0);
+  ExpectRead(WINDOWS_HELD * WINDOW_BLOCKS, 1, 1, 1);
+  for (uint32_t window{0}; window <= WINDOWS_HELD; ++window)
+  {
+    if (window != 1)
+      ExpectRead(window * WINDOW_BLOCKS + 2, 1, 1, 0);
+  }
+  ExpectRead(WINDOW_BLOCKS + 2, 1, 1, 1);
 }
 
 TEST_F(TestUDFBlockInput, ReadsLargeReadsDirectly)
 {
-  ExpectRead(5, 40, 40);
-  ExpectRead(6, 1, 1);
+  ExpectRead(5, 40, 40, 1);
+  ExpectRead(6, 1, 1, 1);
+  ExpectRead(7, 40, 40, 1);
 }
 
 TEST_F(TestUDFBlockInput, ReadsUpToTheEndOfTheImage)
 {
-  ExpectRead(IMAGE_BLOCKS - 2, 4, 2);
-  ExpectRead(IMAGE_BLOCKS - 1, 1, 1);
-  ExpectRead(IMAGE_BLOCKS, 1, 0);
+  ExpectRead(IMAGE_BLOCKS - 2, 4, 2, 1);
+  ExpectRead(IMAGE_BLOCKS - 1, 1, 1, 0);
+  ExpectRead(IMAGE_BLOCKS - 8, 2, 2, 1); // in the last whole window
+  // Past the end, the last window is read again, being short
+  ExpectRead(IMAGE_BLOCKS, 1, 0, 1);
 }
