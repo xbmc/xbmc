@@ -197,6 +197,12 @@ public:
   */
   void UnlockFrameMoveGuard();
 
+  /*!
+  \brief Stops the service add-ons, letting calls from outside kodi through until they have
+  stopped. Call it without holding a lock those calls may need, such as the profile lock.
+  */
+  void StopServiceAddons();
+
 protected:
   bool OnSettingsSaving() const override;
   void PlaybackCleanup();
@@ -244,6 +250,7 @@ private:
   mutable CCriticalSection m_critSection; /*!< critical section for all changes to this class, except for changes to triggers */
 
   CCriticalSection m_frameMoveGuard;              /*!< critical section for synchronizing GUI actions from inside and outside (python) */
+  bool m_frameMoveGuardReleased{false}; /*!< StopServiceAddons() has released m_frameMoveGuard */
   std::atomic_uint m_WaitingExternalCalls;        /*!< counts threads which are waiting to be processed in FrameMove */
   unsigned int m_ProcessedExternalCalls = 0;      /*!< counts calls which are processed during one "door open" cycle in FrameMove */
   unsigned int m_ProcessedExternalDecay = 0;      /*!< counts to close door after a few frames of no python activity */
