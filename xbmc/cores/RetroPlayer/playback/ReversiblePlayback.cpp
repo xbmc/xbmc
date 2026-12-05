@@ -36,6 +36,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 using namespace KODI;
@@ -418,6 +419,18 @@ bool CReversiblePlayback::LoadSavestate(const std::string& savestatePath)
   const size_t memorySize =
       m_gameClient->GetSerializeSize(GAME::CGameClient::SerializeSizeMode::Restore);
 
+  // A client with no size until it has run a frame gets the save after the
+  // game loop's first frame. The frame isn't run here, so that every frame
+  // comes from the game loop thread: Dolphin takes the thread of its first
+  // frame as its emulation thread. Nothing can be saved before then either,
+  // with no size to save at.
+  if (memorySize == 0 && !m_gameClient->HasRunFrame())
+  {
+    std::unique_lock lock(m_mutex);
+    m_deferredSavestatePath = savestatePath;
+    return true;
+  }
+
   // Game client must support serialization
   if (memorySize == 0)
     return false;
@@ -566,6 +579,17 @@ void CReversiblePlayback::FrameEvent()
   }
 
   InitializeSaveWorker();
+
+  // Loaded between frames, as from the game OSD, so this frame isn't recorded
+  if (!m_deferredSavestatePath.empty() && m_gameClient->HasRunFrame())
+  {
+    const std::string savestatePath = std::exchange(m_deferredSavestatePath, {});
+    CLog::Log(LOGDEBUG, "RetroPlayer[SAVE]: Loading savestate after the client's first frame");
+    if (!LoadSavestate(savestatePath))
+      CLog::Log(LOGERROR, "RetroPlayer[SAVE]: Failed to load savestate");
+    return;
+  }
+
   AddFrame(runaheadState);
 }
 

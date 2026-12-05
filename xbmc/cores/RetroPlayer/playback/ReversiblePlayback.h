@@ -186,6 +186,9 @@ private:
   CAutosaveCapture m_autosaveCapture;
   std::unique_ptr<CSavestateDatabase> m_savestateDatabase;
   std::string m_autosavePath{};
+  //! A save picked before the client could give its size, loaded by the game
+  //! loop after the client's first frame
+  std::string m_deferredSavestatePath;
   size_t m_memorySize;
   const std::string m_gamePath;
   const std::string m_gameClientId;
