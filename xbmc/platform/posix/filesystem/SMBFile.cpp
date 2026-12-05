@@ -1151,6 +1151,9 @@ void CSMB::WriteConfig(const std::string& home)
 
 std::shared_ptr<CSmbContext> CSMB::NewContext(const std::string& key)
 {
+  if (IsSleeping())
+    return {};
+
   std::unique_lock lock(*this);
 
   const std::shared_ptr<CSettings> settings = CServiceBroker::GetSettingsComponent()->GetSettings();
