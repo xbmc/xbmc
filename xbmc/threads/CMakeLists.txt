@@ -2,7 +2,8 @@ set(SOURCES Event.cpp
             Thread.cpp
             Timer.cpp)
 
-set(HEADERS Condition.h
+set(HEADERS CancellationScope.h
+            Condition.h
             CriticalSection.h
             Event.h
             Lockables.h
