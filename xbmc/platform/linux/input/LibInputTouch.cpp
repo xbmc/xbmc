@@ -26,85 +26,131 @@ static inline CPoint GetPos(libinput_event_touch *e)
 
 CLibInputTouch::CLibInputTouch()
 {
-  m_points.reserve(2);
   CGenericTouchInputHandler::GetInstance().RegisterHandler(&CGenericTouchActionHandler::GetInstance());
 }
 
-void CLibInputTouch::CheckSlot(int slot)
+void CLibInputTouch::ProcessTouchDown(libinput_event_touch* e)
 {
-  if (slot + 1 > static_cast<int>(m_points.size()))
-    m_points.resize(slot + 1, std::make_pair(TouchInputUnchanged, CPoint(0, 0)));
+  TouchDown(libinput_event_touch_get_seat_slot(e), GetPos(e));
 }
 
-TouchInput CLibInputTouch::GetEvent(int slot)
+void CLibInputTouch::ProcessTouchMotion(libinput_event_touch* e)
 {
-  CheckSlot(slot);
-  return m_points.at(slot).first;
+  TouchMotion(libinput_event_touch_get_seat_slot(e), GetPos(e));
 }
 
-void CLibInputTouch::SetEvent(int slot, TouchInput event)
+void CLibInputTouch::ProcessTouchUp(libinput_event_touch* e)
 {
-  CheckSlot(slot);
-  m_points.at(slot).first = event;
+  TouchUp(libinput_event_touch_get_seat_slot(e));
 }
 
-void CLibInputTouch::SetPosition(int slot, CPoint point)
+void CLibInputTouch::ProcessTouchCancel(libinput_event_touch* e)
 {
-  CheckSlot(slot);
-  m_points.at(slot).second = point;
+  TouchCancel(libinput_event_touch_get_time_usec(e) * 1000LL);
 }
 
-void CLibInputTouch::ProcessTouchDown(libinput_event_touch *e)
+void CLibInputTouch::ProcessTouchFrame(libinput_event_touch* e)
 {
-  int slot = libinput_event_touch_get_seat_slot(e);
+  TouchFrame(libinput_event_touch_get_time_usec(e) * 1000LL);
+}
 
-  SetPosition(slot, GetPos(e));
-  SetEvent(slot, TouchInputDown);
+void CLibInputTouch::TouchDown(int32_t slot, const CPoint& position)
+{
+  TouchPoint& point = m_points[slot];
+  point.position = position;
+  point.event = TouchInputDown;
   CLog::Log(LOGDEBUG, "CLibInputTouch::{} - touch input down", __FUNCTION__);
 }
 
-void CLibInputTouch::ProcessTouchMotion(libinput_event_touch *e)
+void CLibInputTouch::TouchMotion(int32_t slot, const CPoint& position)
 {
-  int slot = libinput_event_touch_get_seat_slot(e);
-  uint64_t nanotime = libinput_event_touch_get_time_usec(e) * 1000LL;
+  auto it = m_points.find(slot);
+  if (it == m_points.end())
+    return;
 
-  SetPosition(slot, GetPos(e));
-
-  if (GetEvent(slot) != TouchInputDown)
-    SetEvent(slot, TouchInputMove);
+  TouchPoint& point = it->second;
+  point.position = position;
+  if (point.event != TouchInputDown)
+    point.event = TouchInputMove;
   CLog::Log(LOGDEBUG, "CLibInputTouch::{} - touch input move", __FUNCTION__);
-
-  CGenericTouchInputHandler::GetInstance().UpdateTouchPointer(slot, GetX(slot), GetY(slot), nanotime);
 }
 
-void CLibInputTouch::ProcessTouchUp(libinput_event_touch *e)
+void CLibInputTouch::TouchUp(int32_t slot)
 {
-  int slot = libinput_event_touch_get_seat_slot(e);
+  auto it = m_points.find(slot);
+  if (it == m_points.end())
+    return;
 
-  SetEvent(slot, TouchInputUp);
+  it->second.event = TouchInputUp;
   CLog::Log(LOGDEBUG, "CLibInputTouch::{} - touch input up", __FUNCTION__);
 }
 
-void CLibInputTouch::ProcessTouchCancel(libinput_event_touch *e)
+void CLibInputTouch::TouchCancel(uint64_t nanotime)
 {
-  int slot = libinput_event_touch_get_seat_slot(e);
-  uint64_t nanotime = libinput_event_touch_get_time_usec(e) * 1000LL;
-
   CLog::Log(LOGDEBUG, "CLibInputTouch::{} - touch input cancel", __FUNCTION__);
-  CGenericTouchInputHandler::GetInstance().HandleTouchInput(TouchInputAbort, GetX(slot), GetY(slot), nanotime, slot);
+  // the abort ends the gesture and every pointer
+  if (!m_points.empty())
+    CGenericTouchInputHandler::GetInstance().HandleTouchInput(TouchInputAbort, 0, 0, nanotime, 0);
+  m_points.clear();
 }
 
-void CLibInputTouch::ProcessTouchFrame(libinput_event_touch *e)
+void CLibInputTouch::TouchFrame(uint64_t nanotime)
 {
-  uint64_t nanotime = libinput_event_touch_get_time_usec(e) * 1000LL;
+  auto& handler = CGenericTouchInputHandler::GetInstance();
 
-  for (size_t slot = 0; slot < m_points.size(); ++slot)
+  // the handler expects every pointer that is down to be updated before an event is handled
+  for (const auto& point : m_points)
   {
-    CLog::Log(LOGDEBUG, "CLibInputTouch::{} - touch input frame: event {}", __FUNCTION__,
-              GetEvent(slot));
-    CLog::Log(LOGDEBUG, "CLibInputTouch::{} - touch input frame: slot {}", __FUNCTION__, slot);
-    CGenericTouchInputHandler::GetInstance().HandleTouchInput(GetEvent(slot), GetX(slot), GetY(slot), nanotime, slot);
-    SetEvent(slot, TouchInputUnchanged);
+    if (point.second.pointer >= 0 && point.second.event != TouchInputUp)
+      handler.UpdateTouchPointer(point.second.pointer, point.second.position.x,
+                                 point.second.position.y, nanotime);
+  }
+
+  // Lifted pointers first. The generic handler moves the pointers after a lifted one down a
+  // number, so their numbers have to follow.
+  for (auto it = m_points.begin(); it != m_points.end();)
+  {
+    const TouchPoint& point = it->second;
+    if (point.event != TouchInputUp)
+    {
+      ++it;
+      continue;
+    }
+
+    if (point.pointer >= 0)
+    {
+      handler.HandleTouchInput(TouchInputUp, point.position.x, point.position.y, nanotime,
+                               point.pointer);
+      for (auto& other : m_points)
+      {
+        if (other.second.pointer > point.pointer)
+          --other.second.pointer;
+      }
+    }
+    it = m_points.erase(it);
+  }
+
+  int32_t pointers = 0;
+  for (const auto& point : m_points)
+  {
+    if (point.second.pointer >= 0)
+      ++pointers;
+  }
+  for (auto& point : m_points)
+  {
+    if (point.second.pointer < 0)
+      point.second.pointer = pointers++;
+  }
+
+  for (auto& point : m_points)
+  {
+    if (point.second.event == TouchInputDown || point.second.event == TouchInputMove)
+    {
+      CLog::Log(LOGDEBUG, "CLibInputTouch::{} - touch input frame: event {}, pointer {}",
+                __FUNCTION__, point.second.event, point.second.pointer);
+      handler.HandleTouchInput(point.second.event, point.second.position.x, point.second.position.y,
+                               nanotime, point.second.pointer);
+    }
+    point.second.event = TouchInputUnchanged;
   }
 }
-

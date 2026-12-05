@@ -11,7 +11,8 @@
 #include "input/touch/generic/GenericTouchInputHandler.h"
 #include "utils/Geometry.h"
 
-#include <vector>
+#include <cstdint>
+#include <map>
 
 #include <libinput.h>
 
@@ -28,13 +29,21 @@ public:
   void ProcessTouchCancel(libinput_event_touch *e);
   void ProcessTouchFrame(libinput_event_touch *e);
 
-private:
-  void CheckSlot(int slot);
-  TouchInput GetEvent(int slot);
-  void SetEvent(int slot, TouchInput event);
-  void SetPosition(int slot, CPoint point);
-  int GetX(int slot) { return m_points.at(slot).second.x; }
-  int GetY(int slot) { return m_points.at(slot).second.y; }
+  void TouchDown(int32_t slot, const CPoint& position);
+  void TouchMotion(int32_t slot, const CPoint& position);
+  void TouchUp(int32_t slot);
+  void TouchCancel(uint64_t nanotime);
+  void TouchFrame(uint64_t nanotime);
 
-  std::vector<std::pair<TouchInput, CPoint>> m_points{std::make_pair(TouchInputUnchanged, CPoint(0, 0))};
+private:
+  struct TouchPoint
+  {
+    TouchInput event = TouchInputUnchanged;
+    CPoint position;
+    // The generic handler expects the pointers that are down to be numbered 0, 1, ...
+    int32_t pointer = -1;
+  };
+
+  // by libinput seat slot
+  std::map<int32_t, TouchPoint> m_points;
 };
