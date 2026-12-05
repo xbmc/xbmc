@@ -86,6 +86,19 @@ private:
   std::unique_ptr<uint8_t[]> m_pixels;
   size_t m_size;
 };
+
+IRenderBuffer* ReadFrame(IRenderBuffer& buffer)
+{
+  RENDERING::CAPTURE::ReadbackBuffer pixels;
+  if (!buffer.ReadFrame(pixels))
+    return nullptr;
+
+  auto* copy = new CReadbackRenderBuffer(std::move(pixels));
+  copy->SetDisplayAspectRatio(buffer.GetDisplayAspectRatio());
+  copy->SetRotation(buffer.GetRotation());
+  copy->Acquire();
+  return copy;
+}
 } // namespace
 
 CRPRenderManager::CRPRenderManager(CRPProcessInfo& processInfo)
@@ -127,6 +140,7 @@ void CRPRenderManager::Deinitialize()
     m_renderBuffers.clear();
     m_cachedFrame.clear();
     m_bHasCachedFrame = false;
+    ++m_cachedFrameGeneration;
     m_cachedWidth = m_cachedHeight = 0;
   }
 
@@ -322,8 +336,16 @@ void CRPRenderManager::AddFrame(const uint8_t* data,
     renderBuffer->SetRotation(orientationDegCCW);
   }
 
-  // Cache frame if it arrived after being paused
-  if (m_speed == 0.0)
+  // Cache frame if it arrived after being paused. One that can't be read back
+  // mustn't leave an older frame in its place.
+  if (m_speed == 0.0 && submittedBuffer != nullptr &&
+      submittedBuffer->GetMemoryAccess() == DataAccess::WRITE_ONLY)
+  {
+    m_cachedFrame.clear();
+    m_bHasCachedFrame = false;
+    ++m_cachedFrameGeneration;
+  }
+  else if (m_speed == 0.0)
   {
     std::vector<uint8_t> cachedFrame = std::move(m_cachedFrame);
 
@@ -657,6 +679,7 @@ void CRPRenderManager::CheckFlush()
       m_cachedHeight = 0;
 
       m_bHasCachedFrame = false;
+      ++m_cachedFrameGeneration;
     }
 
     {
@@ -905,7 +928,7 @@ void CRPRenderManager::RenderInternal(const std::shared_ptr<CRPBaseRenderer>& re
     if (!renderBuffer->IsLoaded())
     {
       bUploaded = renderBuffer->UploadTexture();
-      renderBuffer->SetLoaded(true);
+      renderBuffer->SetLoaded(bUploaded);
     }
 
     if (bUploaded)
@@ -1101,8 +1124,18 @@ IRenderBuffer* CRPRenderManager::CreateFromCache(std::vector<uint8_t>& cachedFra
     IRenderBuffer* renderBuffer = bufferPool->GetBuffer(width, height);
     if (renderBuffer != nullptr)
     {
-      CSingleExit exit(mutex);
-      CopyFrame(renderBuffer, m_format, ownedFrame.data(), ownedFrame.size(), width, height);
+      const unsigned int generation = m_cachedFrameGeneration;
+      {
+        CSingleExit exit(mutex);
+        CopyFrame(renderBuffer, m_format, ownedFrame.data(), ownedFrame.size(), width, height);
+      }
+
+      // The cache was invalidated during the copy
+      if (generation != m_cachedFrameGeneration)
+      {
+        renderBuffer->Release();
+        return nullptr;
+      }
     }
 
     // Return ownership of cached frame
@@ -1198,10 +1231,8 @@ CRenderVideoSettings CRPRenderManager::GetEffectiveSettings(
 
 void CRPRenderManager::SaveThumbnail(const std::string& thumbnailPath, const VideoFrame& frame)
 {
-  // The frame captured with the savestate, so that the thumbnail shows the
-  // moment it was taken. A hardware-rendered game has no other frame in system
-  // memory; otherwise a readable buffer on screen, or the cached frame if there
-  // isn't one.
+  // Prefer the frame captured with the savestate. If capture supplied no frame,
+  // a software game can use the frame on screen or the pause cache.
   IRenderBuffer* renderBuffer = nullptr;
   std::vector<uint8_t> cachedFrame;
 
@@ -1214,9 +1245,11 @@ void CRPRenderManager::SaveThumbnail(const std::string& thumbnailPath, const Vid
       break;
     }
   }
+  for (auto it = frame.begin(); renderBuffer == nullptr && it != frame.end(); ++it)
+    renderBuffer = ReadFrame(**it);
   if (renderBuffer == nullptr)
   {
-    if (IsHardwareRendering())
+    if (!frame.empty() || IsHardwareRendering())
       return;
     GetVideoFrame(renderBuffer, cachedFrame);
   }
