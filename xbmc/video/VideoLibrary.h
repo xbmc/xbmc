@@ -12,6 +12,7 @@
 #include "video/VideoDatabase.h"
 
 #include <chrono>
+#include <memory>
 #include <set>
 #include <source_location>
 #include <string>
@@ -23,7 +24,54 @@
 namespace KODI::VIDEO::LIBRARY
 {
 /*!
- * \brief Run \p work on a video database connection of its own, opened for it and closed after.
+ * \brief Lends WithDatabase() on the calling thread a video database connection of its own for as
+ * long as it lives, so that a thread looking the library up many times, as a scan's do for each
+ * disc of episodes they list, connects once rather than for each lookup
+ *
+ * The connection is opened by the first lookup, so a thread that makes none opens none, and only
+ * the thread it is lent to uses it. A lookup made within another, while the connection is in use,
+ * opens one of its own, as it would with none lent.
+ *
+ * Like a connection opened for each lookup, it sees only what has been committed. A scan lends one
+ * apart from its own connection, which holds a show's episodes in an open transaction as they are
+ * written.
+ */
+class CThreadConnection
+{
+public:
+  CThreadConnection();
+  ~CThreadConnection();
+  CThreadConnection(const CThreadConnection&) = delete;
+  CThreadConnection& operator=(const CThreadConnection&) = delete;
+
+  //! \brief The connection lent to the calling thread, for as long as this lives, opened if need
+  //! be. None where none is lent, it is in use already, or it cannot be opened.
+  class CUse
+  {
+  public:
+    CUse();
+    ~CUse();
+    CUse(const CUse&) = delete;
+    CUse& operator=(const CUse&) = delete;
+
+    CVideoDatabase* Get() const { return m_db; }
+
+  private:
+    CThreadConnection* m_lender{nullptr};
+    CVideoDatabase* m_db{nullptr};
+  };
+
+private:
+  //! What was lent to the thread before, lent again once this goes
+  CThreadConnection* m_previous;
+  std::unique_ptr<CVideoDatabase> m_db;
+  bool m_failed{false};
+  bool m_inUse{false};
+};
+
+/*!
+ * \brief Run \p work on a video database connection of its own, opened for it and closed after, or
+ * on the one lent to the calling thread \sa CThreadConnection
  * \param caller the function a failure to open is logged under
  * \return what \p work returns, or a value-initialised one when the database cannot be opened
  */
@@ -32,6 +80,9 @@ auto WithDatabase(Work&& work, const std::source_location& caller = std::source_
     -> std::invoke_result_t<Work, CVideoDatabase&>
 {
   using Result = std::invoke_result_t<Work, CVideoDatabase&>;
+  if (const CThreadConnection::CUse lent; lent.Get())
+    return std::forward<Work>(work)(*lent.Get());
+
   CVideoDatabase db;
   if (!db.Open())
   {

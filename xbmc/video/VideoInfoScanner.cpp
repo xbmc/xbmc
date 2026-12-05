@@ -285,6 +285,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
       // until this one hands its own on
       std::optional<CTextureCache::CHoldDeferredImages> holdArt{std::in_place,
                                                                 CServiceBroker::GetTextureCache()};
+      // A listing of a disc of episodes looks the library up, which would otherwise connect for
+      // each. Not the scan's own connection, whose open transactions the listing mustn't see.
+      const LIBRARY::CThreadConnection lookups;
       // The scan's look-up threads take it from this one
       m_stats.Start();
       const CScanStats::CScope stats{&m_stats};

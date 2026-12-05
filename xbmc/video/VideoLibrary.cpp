@@ -12,6 +12,50 @@
 
 namespace KODI::VIDEO::LIBRARY
 {
+namespace
+{
+//! The connection lent to the calling thread, if any
+thread_local CThreadConnection* t_lent{nullptr};
+} // namespace
+
+CThreadConnection::CThreadConnection() : m_previous(t_lent)
+{
+  t_lent = this;
+}
+
+CThreadConnection::~CThreadConnection()
+{
+  t_lent = m_previous;
+}
+
+CThreadConnection::CUse::CUse()
+{
+  CThreadConnection* const lender{t_lent};
+  if (!lender || lender->m_inUse || lender->m_failed)
+    return;
+
+  if (!lender->m_db)
+  {
+    auto db{std::make_unique<CVideoDatabase>()};
+    // Not tried again, each lookup then opening a connection of its own as with none lent
+    if (!db->Open())
+    {
+      lender->m_failed = true;
+      return;
+    }
+    lender->m_db = std::move(db);
+  }
+
+  lender->m_inUse = true;
+  m_lender = lender;
+  m_db = lender->m_db.get();
+}
+
+CThreadConnection::CUse::~CUse()
+{
+  if (m_lender)
+    m_lender->m_inUse = false;
+}
 
 void AddBookMarkForEpisode(const CVideoInfoTag& tag, const CBookmark& bookmark)
 {
