@@ -109,10 +109,6 @@ bool CGUIWindowSettingsCategory::OnMessage(CGUIMessage &message)
       {
         if (IsActive() && CDisplaySettings::GetInstance().GetCurrentResolution() != CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution())
         {
-          // The mode is already applied and on screen, so this only brings the
-          // setting up to date with it. There is nothing for the user to confirm.
-          const CDisplaySettings::CConfirmedChange confirmed;
-
           CDisplaySettings::GetInstance().SetCurrentResolution(CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution(), true);
           CreateSettings();
         }
