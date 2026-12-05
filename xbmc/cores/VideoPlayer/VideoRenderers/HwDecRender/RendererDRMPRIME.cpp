@@ -19,6 +19,7 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/lib/Setting.h"
+#include "utils/SystemInfo.h"
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/gbm/WinSystemGbm.h"
@@ -95,10 +96,10 @@ void CRendererDRMPRIME::Register()
   CWinSystemGbm* winSystem = dynamic_cast<CWinSystemGbm*>(CServiceBroker::GetWinSystem());
   if (winSystem && std::dynamic_pointer_cast<CDRMAtomic>(winSystem->GetDrm()))
   {
-    CServiceBroker::GetSettingsComponent()
-        ->GetSettings()
-        ->GetSetting(CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER)
-        ->SetVisible(true);
+    const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+    const bool visible = CSysInfo::GetBuildTargetCpuFamily() != "x86" ||
+                         settings->GetBool(CSettings::SETTING_VIDEOPLAYER_USEPRIMEDECODER);
+    settings->GetSetting(CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER)->SetVisible(visible);
     VIDEOPLAYER::CRendererFactory::RegisterRenderer("drm_prime", CRendererDRMPRIME::Create);
     return;
   }
