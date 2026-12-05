@@ -129,7 +129,8 @@ public:
    with ArtRetrievalTiming::BACKGROUND all but the art cached as found (CachedAsFound()) is
    collected as it is found and queued here instead, once the library is browsable. The texture cache's own queue
    outlives this object, so the images are still cached from that point rather than being left for
-   something to ask for them.
+   something to ask for them. It caches them a few at a time, behind the images browsing asks for,
+   and not while another scan runs (CTextureCache::DeferCacheImages()).
 
    Queued in ArtPriority order, so that what the user comes to first is fetched first.
 

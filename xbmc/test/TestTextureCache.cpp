@@ -22,10 +22,14 @@
 #include "rendering/gles/RenderSystemGLES.h"
 #endif
 
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -209,6 +213,123 @@ TEST_F(TestTextureCache, BackgroundCacheImageCachesAgainWhereTheFileHasGone)
   m_cache->BackgroundCacheImage(source);
 
   EXPECT_EQ(cached, WaitForCachedFile(source));
+}
+
+// As a scan holds back what earlier scans deferred while it runs
+TEST_F(TestTextureCache, DeferredImagesWaitWhileHeldBack)
+{
+  std::vector<std::string> sources;
+  std::vector<CTextureCache::ImageToCache> images;
+  for (const char* name : {"deferred1.png", "deferred2.png", "deferred3.png"})
+  {
+    sources.emplace_back(AddSource(name, OPAQUE_PNG));
+    images.push_back({sources.back(), ""});
+  }
+
+  {
+    const CTextureCache::CHoldDeferredImages hold{m_cache};
+    m_cache->DeferCacheImages(images);
+    std::this_thread::sleep_for(300ms);
+    for (const auto& source : sources)
+      EXPECT_FALSE(m_cache->HasCachedImage(source)) << source;
+    EXPECT_TRUE(m_cache->IsCaching());
+  }
+
+  for (const auto& source : sources)
+    EXPECT_FALSE(WaitForCachedFile(source).empty()) << source;
+}
+
+// Images handed to BackgroundCacheImage() meanwhile, as browsing finds them, wait behind as few as
+// can be cached at once, and one more, not behind all of them
+TEST_F(TestTextureCache, DeferredImagesAreHandedOnAFewAtATime)
+{
+  const size_t handedOn{std::max(1U, CJobManager::GetMaxPausableWorkers() / 2) + 1U};
+  const size_t count{handedOn + 5};
+  std::vector<std::string> sources;
+  std::vector<CTextureCache::ImageToCache> images;
+  for (size_t i = 0; i < count; ++i)
+  {
+    sources.emplace_back(AddSource("few" + std::to_string(i) + ".png", OPAQUE_PNG));
+    images.push_back({sources.back(), ""});
+  }
+
+  // Those handed on stay queued while the texture cache's jobs are paused, and once they aren't,
+  // only those are cached while the rest are held back
+  const auto jobManager{CServiceBroker::GetJobManager()};
+  jobManager->PauseJobs();
+  m_cache->DeferCacheImages(images);
+  std::optional<CTextureCache::CHoldDeferredImages> hold{std::in_place, m_cache};
+  jobManager->UnPauseJobs();
+
+  const auto cached{[this, &sources]
+                    {
+                      return std::ranges::count_if(sources, [this](const std::string& source)
+                                                   { return m_cache->HasCachedImage(source); });
+                    }};
+  for (auto waited = 0ms; waited < 10s && cached() < static_cast<ptrdiff_t>(handedOn);
+       waited += 50ms)
+    std::this_thread::sleep_for(50ms);
+  std::this_thread::sleep_for(300ms);
+  EXPECT_EQ(static_cast<ptrdiff_t>(handedOn), cached());
+  for (size_t i = 0; i < count; ++i)
+    EXPECT_EQ(i < handedOn, m_cache->HasCachedImage(sources[i])) << sources[i];
+
+  hold.reset();
+  for (const auto& source : sources)
+    EXPECT_FALSE(WaitForCachedFile(source).empty()) << source;
+}
+
+TEST_F(TestTextureCache, DeinitializeDropsTheDeferredImages)
+{
+  const std::string source{AddSource("dropped.png", OPAQUE_PNG)};
+  {
+    const CTextureCache::CHoldDeferredImages hold{m_cache};
+    m_cache->DeferCacheImages({{source, ""}});
+    m_cache->Deinitialize();
+    EXPECT_FALSE(m_cache->IsCaching());
+  }
+  m_cache->Initialize();
+
+  std::this_thread::sleep_for(300ms);
+  EXPECT_FALSE(m_cache->IsCaching());
+  EXPECT_FALSE(m_cache->HasCachedImage(source));
+}
+
+// As a profile switch holds the profile's lock, which a look-up takes, while Deinitialize() waits
+// for the deferred images' lock, an image is looked up without that one. Here another connection
+// holding the texture database keeps the look-up waiting.
+TEST_F(TestTextureCache, DeferredImagesAreLookedUpWithoutTheirLock)
+{
+  const std::string source{AddSource("lookedup.png", OPAQUE_PNG)};
+  CTextureDatabase other;
+  ASSERT_TRUE(other.Open());
+  ASSERT_TRUE(other.ExecuteQuery("BEGIN EXCLUSIVE"));
+  std::future<void> deferred{std::async(std::launch::async, [this, &source]
+                                        { m_cache->DeferCacheImages({{source, ""}}); })};
+  std::this_thread::sleep_for(300ms);
+  std::future<bool> caching{
+      std::async(std::launch::async, [this] { return m_cache->IsCaching(); })};
+  const bool answered{caching.wait_for(5s) == std::future_status::ready};
+  EXPECT_TRUE(other.ExecuteQuery("ROLLBACK"));
+  deferred.wait();
+  other.Close();
+
+  EXPECT_TRUE(answered);
+  EXPECT_FALSE(WaitForCachedFile(source).empty());
+}
+
+// Images deferred once the job manager has stopped, as Kodi exits, are neither looked up nor lost
+// on the way to a queue that takes none
+TEST_F(TestTextureCache, DeferredImagesWaitWhileTheJobManagerIsStopped)
+{
+  const std::string source{AddSource("stopped.png", OPAQUE_PNG)};
+  const auto jobManager{CServiceBroker::GetJobManager()};
+  jobManager->CancelJobs();
+  m_cache->DeferCacheImages({{source, ""}});
+  jobManager->Restart();
+  m_cache->DeferCacheImages({});
+
+  EXPECT_FALSE(WaitForCachedFile(source).empty());
 }
 
 TEST_F(TestTextureCache, ExportCachesAgainWhereTheFileHasGone)

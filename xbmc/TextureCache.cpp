@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 #include <optional>
 #include <utility>
@@ -84,6 +85,7 @@ void CTextureCache::CCachingQueue::OnJobComplete(unsigned int jobID, bool succes
   if (strcmp(job->GetType(), CTextureCacheJob::JOB_TYPE_CACHE_IMAGE) == 0)
     m_cache.OnCachingComplete(success, static_cast<CTextureCacheJob*>(job));
   CJobQueue::OnJobComplete(jobID, success, job);
+  m_cache.FeedDeferredImages();
 
   // A backlog as a scan leaves is logged as it is cached, a few images as browsing finds them not
   size_t cached{0};
@@ -111,6 +113,12 @@ void CTextureCache::Initialize()
 void CTextureCache::Deinitialize()
 {
   m_cleanTimer.Stop(true);
+  // Before the queue's jobs are cancelled, so that none finishing meanwhile hands more on
+  {
+    std::unique_lock lock(m_deferredSection);
+    m_deferredImages.clear();
+    ++m_deinitialized;
+  }
   m_cachingQueue.CancelJobs();
   CancelJobs();
 
@@ -175,26 +183,98 @@ std::string CTextureCache::CheckCachedImage(const std::string &url, bool &needsR
 
 void CTextureCache::BackgroundCacheImage(const std::string& url, const std::string& knownHash)
 {
+  if (std::unique_ptr<CTextureCacheJob> job{MakeCacheJob(url, knownHash)})
+    m_cachingQueue.Queue(job.release());
+}
+
+std::unique_ptr<CTextureCacheJob> CTextureCache::MakeCacheJob(const std::string& url,
+                                                              const std::string& knownHash)
+{
   if (url.empty())
-    return;
+    return nullptr;
 
   CTextureDetails details;
   std::string path(GetCachedImage(url, details));
   // A row whose file has gone is cached again, the job replacing the row
   if (!path.empty() && details.hash.empty() && (details.file.empty() || CFile::Exists(path)))
-    return; // image is already cached and doesn't need to be checked further
+    return nullptr; // image is already cached and doesn't need to be checked further
 
   path = IMAGE_FILES::ToCacheKey(url);
   if (path.empty())
-    return;
+    return nullptr;
 
   // needs (re)caching
-  m_cachingQueue.Queue(new CTextureCacheJob(path, details, knownHash));
+  return std::make_unique<CTextureCacheJob>(path, details, knownHash);
+}
+
+void CTextureCache::DeferCacheImages(std::vector<ImageToCache> images)
+{
+  {
+    std::unique_lock lock(m_deferredSection);
+    std::ranges::move(images, std::back_inserter(m_deferredImages));
+  }
+  FeedDeferredImages();
+}
+
+void CTextureCache::FeedDeferredImages()
+{
+  // One thread hands images on at a time, so that no more than one is left waiting. Another that
+  // finds it doing so leaves it to it, as it looks again before it stops. An image found cached
+  // already, or waiting already, is handed on without anything left waiting.
+  std::unique_lock lock(m_deferredSection);
+  if (m_feeding)
+    return;
+  m_feeding = true;
+  // Not once the job manager has stopped, as Kodi exits: it takes no job, so none is left waiting
+  while (m_deferredHolds == 0 && !m_deferredImages.empty() && !m_cachingQueue.HasWaiting() &&
+         CServiceBroker::GetJobManager()->IsRunning())
+  {
+    const ImageToCache image{std::move(m_deferredImages.front())};
+    m_deferredImages.pop_front();
+    const unsigned int deinitialized{m_deinitialized};
+    // Looked up without the lock: the look-up takes the profile's lock, which a profile switch
+    // holds while Deinitialize() waits for this one
+    lock.unlock();
+    std::unique_ptr<CTextureCacheJob> job{MakeCacheJob(image.url, image.knownHash)};
+    lock.lock();
+    if (job && deinitialized == m_deinitialized)
+      m_cachingQueue.Queue(job.release());
+  }
+  m_feeding = false;
+}
+
+CTextureCache::CHoldDeferredImages::CHoldDeferredImages(std::shared_ptr<CTextureCache> cache)
+  : m_cache(std::move(cache))
+{
+  if (!m_cache)
+    return;
+
+  std::unique_lock lock(m_cache->m_deferredSection);
+  ++m_cache->m_deferredHolds;
+}
+
+CTextureCache::CHoldDeferredImages::~CHoldDeferredImages()
+{
+  if (!m_cache)
+    return;
+
+  {
+    std::unique_lock lock(m_cache->m_deferredSection);
+    --m_cache->m_deferredHolds;
+  }
+  m_cache->FeedDeferredImages();
 }
 
 bool CTextureCache::IsCaching() const
 {
-  return m_cachingQueue.IsProcessing();
+  const bool deferred{[this]
+                      {
+                        std::unique_lock lock(m_deferredSection);
+                        return !m_deferredImages.empty();
+                      }()};
+  // As the queue does, only while the job manager is running to cache them
+  return (deferred && CServiceBroker::GetJobManager()->IsRunning()) ||
+         m_cachingQueue.IsProcessing();
 }
 
 bool CTextureCache::StartCacheImage(const std::string& image)
