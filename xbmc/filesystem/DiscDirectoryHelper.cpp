@@ -2630,7 +2630,9 @@ enum class Duplicates : uint8_t
  *
  * Discs present the same content through several playlists both to expose different sets of streams
  * (eg. 28 Days Later) and to hide the movie among copies of itself (eg. John Wick: Chapter 3 -
- * Parabellum (2019), which holds 385 copies). Only one of each set of copies is a candidate.
+ * Parabellum (2019), which holds 385 copies). Only one of each set of copies is a candidate, unless
+ * another presents a stream it does not (eg. Superman (2025), whose playlist 801 adds a Japanese dub
+ * to those of 800), as playback offers only the streams of the playlist played.
  *
  * The playlist the disc names as the main one (from disc.inf) is always the copy kept, as the rest
  * of the search identifies the movie by it.
@@ -2670,6 +2672,14 @@ void RemoveDuplicateMoviePlaylists(std::vector<PlaylistInformation>& playlists,
       const PlaylistInformation& duplicate{keepFirst ? playlists[j] : playlists[i]};
       const PlaylistInformation& kept{keepFirst ? playlists[i] : playlists[j]};
       const bool keptIsMain{keepFirst ? firstIsMain : secondIsMain};
+      if (!std::ranges::includes(kept.presentedStreams, duplicate.presentedStreams))
+      {
+        LogMoviePlaylist(
+            StringUtils::Format("Kept (presents streams playlist {} does not) -", kept.playlist),
+            duplicate);
+        continue;
+      }
+
       LogMoviePlaylist(
           StringUtils::Format(keptIsMain
                                   ? "Rejected (main playlist {} presents the same content) -"
@@ -3526,8 +3536,8 @@ void CDiscDirectoryHelper::ApplyPlaylistHintsToMovie(const CURL& url,
   // Every version wanted: the disc may hold an edition under a name the convention does not
   // recognise, so what the heuristics found follows what the disc names. Not what the disc says
   // is something else, as an extra can be long enough to pass for a version, and not another
-  // copy of a presentation the disc has named, which the named one stands for. Those items
-  // already carry their stream details.
+  // copy of a presentation the disc has named, which the named one stands for unless the copy
+  // presents a stream it does not. Those items already carry their stream details.
   if (job == GetTitle::MAIN)
   {
     const PlaylistHintMap& hints{m_hints->GetHints()};
@@ -3561,15 +3571,17 @@ void CDiscDirectoryHelper::ApplyPlaylistHintsToMovie(const CURL& url,
       bool named{false};
       for (size_t i = 0; i < selected.size() && !named; ++i)
       {
-        named =
-            selected[i].playlist == playlist ||
-            IsSamePresentation(selected[i], selectedClipDurations[i], information, clipDurations);
+        named = selected[i].playlist == playlist ||
+                (IsSamePresentation(selected[i], selectedClipDurations[i], information,
+                                    clipDurations) &&
+                 std::ranges::includes(selected[i].presentedStreams, information.presentedStreams));
       }
       if (!named)
         chosen.Add(item);
     }
 
-    // The disc.inf main title leads, in place of any other copy of its presentation
+    // The disc.inf main title leads, in place of any other copy of its presentation presenting
+    // only streams it does
     if (haveMain)
     {
       const PlaylistInformation& mainInformation{
@@ -3581,8 +3593,9 @@ void CDiscDirectoryHelper::ApplyPlaylistHintsToMovie(const CURL& url,
         const PlaylistInformation& information{
             playlistMap.at(chosen[i]->GetProperty("bluray_playlist").asUnsignedInteger32())};
         if (information.playlist == mainInformation.playlist ||
-            IsSamePresentation(mainInformation, mainClipDurations, information,
-                               GetSortedClipDurations(information, clips)))
+            (IsSamePresentation(mainInformation, mainClipDurations, information,
+                                GetSortedClipDurations(information, clips)) &&
+             std::ranges::includes(mainInformation.presentedStreams, information.presentedStreams)))
           chosen.Remove(i);
       }
       chosen.AddFront(*mainItem, 0);
