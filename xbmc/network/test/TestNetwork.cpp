@@ -15,6 +15,8 @@
 #include <arpa/inet.h>
 #include <gtest/gtest.h>
 
+using namespace std::chrono_literals;
+
 class TestNetwork : public testing::Test
 {
 public:
@@ -25,15 +27,13 @@ public:
   {
     static auto& network = CServiceBroker::GetNetwork();
 
-    return network.PingHost(inet_addr(ip.c_str()), GetPort(), GetTimeout());
+    return network.IcmpPing(inet_addr(ip.c_str()), GetTimeout());
   }
 
-  unsigned int GetPort() const { return m_port; }
-  unsigned int GetTimeout() const { return m_timeoutMs; }
+  std::chrono::milliseconds GetTimeout() const { return m_timeout; }
 
 private:
-  unsigned int m_port{0};
-  unsigned int m_timeoutMs{100};
+  std::chrono::milliseconds m_timeout{100ms};
 };
 
 TEST_F(TestNetwork, PingHost)
@@ -99,7 +99,7 @@ public:
     return m_interfaces;
   }
   bool GetHostName(std::string&) override { return false; }
-  bool PingHost(unsigned long, unsigned int) override { return false; }
+  bool IcmpPing(unsigned long, std::chrono::milliseconds) override { return false; }
   std::vector<std::string> GetNameServers() override { return {}; }
 
 private:
