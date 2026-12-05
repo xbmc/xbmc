@@ -444,6 +444,11 @@ void CRendererDRMPRIMEGLES::Render(unsigned int flags, int index)
   if (!renderSystem)
     return;
 
+  const float width = buffer->GetWidth();
+  const float height = buffer->GetHeight();
+  const CRect source{m_sourceRect.x1 / width, m_sourceRect.y1 / height, m_sourceRect.x2 / width,
+                     m_sourceRect.y2 / height};
+
   // Per-frame path selection. m_yuvShader is only alive if the source
   // fourcc was importable; UseLimitedColor() is checked every frame so
   // the user can toggle the setting at runtime and the next frame picks
@@ -478,10 +483,10 @@ void CRendererDRMPRIMEGLES::Render(unsigned int flags, int index)
     m_yuvShader->SetHeight(texSize.Height());
     m_yuvShader->SetAlpha(1.0f);
     m_yuvShader->SetMatrices(glMatrixProject.Get(), glMatrixModview.Get());
-    // Per-plane texcoords stay at their 0..1 default; each EGL-imported texture covers the
-    // whole plane regardless of chroma subsampling.
     m_yuvShader->SetQuadTransform(KODI::UTILS::GL::QuadTransform(
         m_rotatedDestCoords[0], m_rotatedDestCoords[1], m_rotatedDestCoords[3]));
+    for (int plane = 0; plane < 3; ++plane)
+      m_yuvShader->SetTextureRect(plane, source);
     // SetConvertFullColorRange(false) was set at Configure time -> matrix
     // produces limited-range RGB. No per-frame setter needed.
     m_yuvShader->Enable();
@@ -519,18 +524,19 @@ void CRendererDRMPRIMEGLES::Render(unsigned int flags, int index)
     return;
   }
 
-  // Full-range OES path (unchanged).
+  // Full-range OES path.
   CDRMPRIMETexture* texture = m_texturePool.GetOES(buffer);
   if (!texture)
     return;
 
-  DrawTexture(*renderSystem, texture->GetTexture(), m_rotatedDestCoords);
+  DrawTexture(*renderSystem, texture->GetTexture(), source, m_rotatedDestCoords);
 
   buf.fence->DestroyFence();
 }
 
 void CRendererDRMPRIMEGLES::DrawTexture(CRenderSystemGLES& renderSystem,
                                         GLuint texture,
+                                        const CRect& source,
                                         const CPoint dest[4])
 {
   glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture);
@@ -541,8 +547,7 @@ void CRendererDRMPRIMEGLES::DrawTexture(CRenderSystemGLES& renderSystem,
 
   // dest holds the corners of a (possibly rotated) rectangle: top left, top right, bottom right,
   // bottom left.
-  const CRect texCoords(0.0f, 0.0f, 1.0f, 1.0f);
-  renderSystem.DrawGUIQuad(dest[0], dest[1], dest[3], &texCoords);
+  renderSystem.DrawGUIQuad(dest[0], dest[1], dest[3], &source);
 
   renderSystem.DisableGUIShader();
 
