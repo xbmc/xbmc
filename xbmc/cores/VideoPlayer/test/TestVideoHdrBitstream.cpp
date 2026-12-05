@@ -645,6 +645,29 @@ TEST(TestVideoHdrBitstream, Hdr10PlusAfterTheKeyframesFirstSliceIsntItsOwn)
             HasHdr10Plus(AV_CODEC_ID_HEVC, {}, WithStartCodes({HDR10PLUS_SEI, HDR10PLUS_IDR})));
 }
 
+TEST(TestVideoHdrBitstream, APacketFFmpegFailsToSplitDoesntTell)
+{
+  // With start codes, a packet that has none
+  std::vector<uint8_t> noStartCode{HDR10PLUS_SEI};
+  noStartCode.insert(noStartCode.end(), HDR10PLUS_IDR.begin(), HDR10PLUS_IDR.end());
+  EXPECT_EQ(std::nullopt, HasHdr10Plus(AV_CODEC_ID_HEVC, {}, noStartCode));
+
+  // With sizes, a size of 0, or past the end of the packet, after the keyframe's units
+  std::vector<uint8_t> sizes{WithSizes({WEB_HDR10PLUS_SEI, WEB_IDR})};
+  ASSERT_EQ(true, HasHdr10Plus(AV_CODEC_ID_HEVC, HVCC, sizes));
+  std::vector<uint8_t> zeroSize{sizes};
+  zeroSize.insert(zeroSize.end(), {0x00, 0x00, 0x00, 0x00, 0x26});
+  EXPECT_EQ(std::nullopt, HasHdr10Plus(AV_CODEC_ID_HEVC, HVCC, zeroSize));
+  std::vector<uint8_t> pastTheEnd{sizes};
+  pastTheEnd.insert(pastTheEnd.end(), {0x00, 0x00, 0x00, 0x04, 0x02, 0x01});
+  EXPECT_EQ(std::nullopt, HasHdr10Plus(AV_CODEC_ID_HEVC, HVCC, pastTheEnd));
+
+  // but FFmpeg reads nothing with fewer than 4 bytes left, so those don't fail it
+  std::vector<uint8_t> fewBytes{sizes};
+  fewBytes.insert(fewBytes.end(), {0x00, 0x00, 0x00});
+  EXPECT_EQ(true, HasHdr10Plus(AV_CODEC_ID_HEVC, HVCC, fewBytes));
+}
+
 TEST(TestVideoHdrBitstream, OnlyHevcAndVp9AreRead)
 {
   EXPECT_EQ(std::nullopt, HasHdr10Plus(AV_CODEC_ID_AV1, {}, {0x12, 0x00}));

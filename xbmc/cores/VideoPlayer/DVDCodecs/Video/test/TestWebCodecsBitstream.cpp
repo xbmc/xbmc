@@ -98,3 +98,83 @@ TEST(TestWebCodecsBitstream, AV1ForbiddenBit)
 {
   EXPECT_FALSE(IsKeyFrame({0xB2, 0x01, 0x00}));
 }
+
+namespace
+{
+bool IsKeyFrame(AVCodecID codec, std::vector<uint8_t> data, int nalLengthSize)
+{
+  CDVDStreamInfo hints;
+  hints.codec = codec;
+
+  DemuxPacket packet;
+  packet.pData = data.data();
+  packet.iSize = static_cast<int>(data.size());
+  return WEBCODECS::PacketIsKeyFrame(hints, packet, nalLengthSize);
+}
+
+// NAL units with start codes, four bytes long for the first
+std::vector<uint8_t> WithStartCodes(std::initializer_list<std::vector<uint8_t>> units)
+{
+  std::vector<uint8_t> data{0x00};
+  for (const auto& unit : units)
+  {
+    data.insert(data.end(), {0x00, 0x00, 0x01});
+    data.insert(data.end(), unit.begin(), unit.end());
+  }
+  return data;
+}
+
+// NAL units with two byte sizes
+std::vector<uint8_t> WithSizes(std::initializer_list<std::vector<uint8_t>> units)
+{
+  std::vector<uint8_t> data;
+  for (const auto& unit : units)
+  {
+    data.insert(data.end(),
+                {static_cast<uint8_t>(unit.size() >> 8), static_cast<uint8_t>(unit.size())});
+    data.insert(data.end(), unit.begin(), unit.end());
+  }
+  return data;
+}
+
+const std::vector<uint8_t> H264_SEI{0x06, 0x05, 0x01, 0x80, 0x80};
+const std::vector<uint8_t> H264_IDR{0x65, 0x88, 0x84};
+const std::vector<uint8_t> H264_NON_IDR{0x41, 0x9A, 0x02};
+const std::vector<uint8_t> HEVC_SEI{0x4E, 0x01, 0x05, 0x01, 0x80, 0x80};
+const std::vector<uint8_t> HEVC_CRA{0x2A, 0x01, 0xAC};
+const std::vector<uint8_t> HEVC_BLA{0x20, 0x01, 0xAC};
+const std::vector<uint8_t> HEVC_TRAIL{0x02, 0x01, 0xD0};
+} // namespace
+
+TEST(TestWebCodecsBitstream, H264KeyFrameIsAnIdrPicture)
+{
+  EXPECT_TRUE(IsKeyFrame(AV_CODEC_ID_H264, WithStartCodes({H264_SEI, H264_IDR}), 0));
+  EXPECT_FALSE(IsKeyFrame(AV_CODEC_ID_H264, WithStartCodes({H264_SEI, H264_NON_IDR}), 0));
+  EXPECT_TRUE(IsKeyFrame(AV_CODEC_ID_H264, WithSizes({H264_SEI, H264_IDR}), 2));
+  EXPECT_FALSE(IsKeyFrame(AV_CODEC_ID_H264, WithSizes({H264_SEI, H264_NON_IDR}), 2));
+}
+
+TEST(TestWebCodecsBitstream, HevcKeyFrameIsAnIrapPicture)
+{
+  for (const auto& keyframe : {HEVC_CRA, HEVC_BLA})
+  {
+    EXPECT_TRUE(IsKeyFrame(AV_CODEC_ID_HEVC, WithStartCodes({HEVC_SEI, keyframe}), 0));
+    EXPECT_TRUE(IsKeyFrame(AV_CODEC_ID_HEVC, WithSizes({HEVC_SEI, keyframe}), 2));
+  }
+  EXPECT_FALSE(IsKeyFrame(AV_CODEC_ID_HEVC, WithStartCodes({HEVC_SEI, HEVC_TRAIL}), 0));
+  EXPECT_FALSE(IsKeyFrame(AV_CODEC_ID_HEVC, WithSizes({HEVC_SEI, HEVC_TRAIL}), 2));
+}
+
+TEST(TestWebCodecsBitstream, SizedNalUnitsEndAtASizeOf0OrPastTheEnd)
+{
+  // The keyframe's unit after a size of 0, or after one past the end, isn't reached
+  std::vector<uint8_t> zeroSize{WithSizes({H264_SEI})};
+  zeroSize.insert(zeroSize.end(), {0x00, 0x00});
+  const std::vector<uint8_t> idr{WithSizes({H264_IDR})};
+  zeroSize.insert(zeroSize.end(), idr.begin(), idr.end());
+  EXPECT_FALSE(IsKeyFrame(AV_CODEC_ID_H264, zeroSize, 2));
+
+  std::vector<uint8_t> pastTheEnd{WithSizes({H264_SEI})};
+  pastTheEnd.insert(pastTheEnd.end(), {0x00, 0x09, 0x65, 0x88});
+  EXPECT_FALSE(IsKeyFrame(AV_CODEC_ID_H264, pastTheEnd, 2));
+}

@@ -10,10 +10,10 @@
 
 #include "cores/VideoPlayer/Interface/DemuxPacket.h"
 #include "utils/HevcSei.h"
+#include "utils/ItuT35.h"
+#include "utils/NalUnits.h"
 
 #include <algorithm>
-#include <array>
-#include <memory>
 #include <optional>
 #include <ranges>
 #include <vector>
@@ -21,8 +21,6 @@
 extern "C"
 {
 #include <libavcodec/packet.h>
-#include <libavutil/hdr_dynamic_metadata.h>
-#include <libavutil/mem.h>
 }
 
 namespace
@@ -47,92 +45,35 @@ struct Nal
  */
 bool SplitHevc(std::span<const uint8_t> data, int lengthSize, std::vector<Nal>& nals)
 {
-  // The position of the first start code from pos that ends before last
-  const auto findStartCode{
-      [data](size_t pos, size_t last)
-      {
-        constexpr std::array<uint8_t, 3> START_CODE{0, 0, 1};
-        const uint8_t* const end{data.data() + last};
-        return static_cast<size_t>(
-            std::search(data.data() + pos, end, START_CODE.begin(), START_CODE.end()) -
-            data.data());
-      }};
+  using namespace KODI::UTILS::BITSTREAM;
 
   nals.clear();
-  size_t pos{0};
-  while (data.size() - pos >= 4)
+  CNalUnitReader reader(NalCodec::HEVC, data, static_cast<unsigned int>(lengthSize));
+  NalUnit unit;
+  while (reader.Next(unit))
   {
-    std::span<const uint8_t> nal;
-    if (lengthSize > 0)
-    {
-      if (data.size() - pos <= static_cast<size_t>(lengthSize))
-        return false;
-      size_t size{0};
-      for (int i = 0; i < lengthSize; ++i)
-        size = (size << 8) | data[pos++];
-      if (size == 0 || size > data.size() - pos)
-        return false;
-      nal = data.subspan(pos, size);
-      pos += size;
-    }
-    else
-    {
-      // A start code with at least a byte after it, and the unit up to the next one
-      const size_t start{findStartCode(pos, data.size() - 1)};
-      if (start == data.size() - 1)
-        return !nals.empty();
-      const size_t end{findStartCode(start + 3, data.size())};
-      nal = data.subspan(start + 3, end - start - 3);
-      pos = end;
-    }
+    // FFmpeg reads no unit with fewer than 4 bytes left, and fails at a size of 0
+    if (data.size() - unit.offset < 4)
+      return true;
+    if (lengthSize > 0 && unit.data.empty())
+      return false;
 
     // FFmpeg skips a unit of zeros, of a single byte, or with a header it rejects
-    if (nal.size() < 2 || std::ranges::all_of(nal, [](uint8_t byte) { return byte == 0; }))
+    if (unit.data.size() < 2 ||
+        std::ranges::all_of(unit.data, [](uint8_t byte) { return byte == 0; }))
       continue;
-    const bool forbiddenZero{(nal[0] & 0x80) != 0};
-    const auto layer{static_cast<uint8_t>(((nal[0] & 0x01) << 5) | (nal[1] >> 3))};
-    const int temporalIdPlus1{nal[1] & 0x07};
-    if (forbiddenZero || layer == 63 || temporalIdPlus1 == 0)
+    if (unit.forbiddenBit || unit.layerId == 63 || unit.temporalIdPlus1 == 0)
       continue;
-    nals.push_back({nal, static_cast<uint8_t>((nal[0] >> 1) & 0x3F)});
+    nals.push_back({unit.data, unit.type});
   }
-  return true;
-}
 
-std::span<const uint8_t> WithoutTrailingZeros(std::span<const uint8_t> data)
-{
-  while (!data.empty() && data.back() == 0)
-    data = data.first(data.size() - 1);
-  return data;
+  // FFmpeg fails where the data can't be framed, unless fewer than 4 bytes are left there
+  return !reader.Error() || data.size() - reader.Position() < 4;
 }
 
 /*!
- * \brief Tells whether FFmpeg's decoders take an ITU-T T.35 message for HDR10+ metadata
- * (libavcodec/itut35.c): SMPTE ST 2094-40 application 4 from Samsung, of any version, that
- * libavutil parses.
- * \param message the message after its country code
- * \return nothing when it is HDR10+ metadata that libavutil rejects
- */
-std::optional<bool> IsHdr10Plus(uint8_t countryCode, std::span<const uint8_t> message)
-{
-  constexpr uint8_t UNITED_STATES{0xB5};
-  // Samsung's provider code, the provider oriented code 1 and the application identifier 4
-  constexpr std::array<uint8_t, 5> HDR10PLUS{0x00, 0x3C, 0x00, 0x01, 0x04};
-  if (countryCode != UNITED_STATES || message.size() < HDR10PLUS.size() ||
-      !std::ranges::equal(message.first(HDR10PLUS.size()), HDR10PLUS))
-    return false;
-
-  const std::span<const uint8_t> payload{message.subspan(HDR10PLUS.size())};
-  size_t size{0};
-  const std::unique_ptr<AVDynamicHDRPlus, decltype(&av_free)> metadata{
-      av_dynamic_hdr_plus_alloc(&size), &av_free};
-  if (!metadata || av_dynamic_hdr_plus_from_t35(metadata.get(), payload.data(), payload.size()) < 0)
-    return {};
-  return true;
-}
-
-/*!
- * \brief Reads an HEVC prefix SEI unit for HDR10+ metadata, as FFmpeg's decoder takes it.
+ * \brief Reads an HEVC prefix SEI unit for HDR10+ metadata, as FFmpeg's decoder takes it:
+ * SMPTE ST 2094-40 application 4 from Samsung, of any version, that libavutil parses.
  *
  * FFmpeg reads the messages of a unit in turn, and stops at the first it fails to read. Rather
  * than follow how it reads each kind, the metadata is believed only as the unit's first message,
@@ -142,25 +83,24 @@ std::optional<bool> IsHdr10Plus(uint8_t countryCode, std::span<const uint8_t> me
  */
 bool ReadHevcSei(std::span<const uint8_t> nal, bool& hdr10Plus)
 {
-  nal = WithoutTrailingZeros(nal);
+  nal = KODI::UTILS::BITSTREAM::WithoutTrailingZeros(nal);
   std::vector<uint8_t> buffer;
   const std::vector<CHevcSei> messages{
       CHevcSei::ParseSeiRbspUnclearedEmulation(nal.data(), nal.size(), buffer)};
+  using namespace KODI::UTILS::BITSTREAM;
+
   for (size_t i = 0; i < messages.size(); ++i)
   {
-    // User data registered by ITU-T T.35. CHevcSei keeps 8 bits of the payload type, so check its
-    // one byte too.
+    // User data registered by ITU-T T.35
     const CHevcSei& message{messages[i]};
-    if (message.m_payloadType != 4 || buffer[message.m_msgOffset] != 4 ||
-        message.m_payloadSize == 0)
+    if (message.m_payloadType != 4)
       continue;
 
-    const std::span<const uint8_t> payload{buffer.data() + message.m_payloadOffset,
-                                           message.m_payloadSize};
-    const std::optional<bool> isHdr10Plus{IsHdr10Plus(payload[0], payload.subspan(1))};
-    if (isHdr10Plus == false)
+    const T35Message t35{ReadT35({buffer.data() + message.m_payloadOffset, message.m_payloadSize})};
+    if (t35.kind != T35Kind::HDR10_PLUS)
       continue;
-    if (!isHdr10Plus || i > 0)
+    // Metadata libavutil rejects is left to the decoder, as is metadata after another message
+    if (!Hdr10PlusParses(t35) || i > 0)
       return false;
     hdr10Plus = true;
   }
