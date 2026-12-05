@@ -26,9 +26,27 @@
 
 using namespace KODI::WINDOWING::GBM;
 
+namespace
+{
+
+std::shared_ptr<CVideoLayerBridgeDRMPRIME> GetVideoLayerBridge(CWinSystemGbm& winSystem)
+{
+  auto bridge =
+      std::dynamic_pointer_cast<CVideoLayerBridgeDRMPRIME>(winSystem.GetVideoLayerBridge());
+  if (!bridge)
+    bridge = std::make_shared<CVideoLayerBridgeDRMPRIME>(
+        std::dynamic_pointer_cast<CDRMAtomic>(winSystem.GetDrm()));
+  return bridge;
+}
+
+} // namespace
+
 CRendererDRMPRIME::~CRendererDRMPRIME()
 {
   Flush(false);
+
+  if (!m_bConfigured)
+    return;
 
   auto* winSystem = static_cast<CWinSystemGbm*>(CServiceBroker::GetWinSystem());
 
@@ -37,6 +55,33 @@ CRendererDRMPRIME::~CRendererDRMPRIME()
   winSystem->SetGuiCompositing(false);
   winSystem->SetHDR(nullptr);
   winSystem->SetColorimetry(nullptr);
+}
+
+bool CRendererDRMPRIME::TestVideoPlane(CWinSystemGbm& winSystem, CVideoBufferDRMPRIME& buffer)
+{
+  m_sourceWidth = buffer.GetWidth();
+  m_sourceHeight = buffer.GetHeight();
+  if (!m_sourceWidth || !m_sourceHeight)
+    return false;
+
+  // CVideoBufferDMA from the add-on codecs and the ffmpeg post processor only gets its picture
+  // parameters in AddVideoPicture, so assume square pixels for it
+  const VideoPicture& picture = buffer.GetPicture();
+  if (picture.iDisplayWidth && picture.iDisplayHeight)
+    CalculateFrameAspectRatio(picture.iDisplayWidth, picture.iDisplayHeight);
+  else
+    CalculateFrameAspectRatio(m_sourceWidth, m_sourceHeight);
+
+  // the normal view mode: the stream's view mode is only applied in Configure
+  const RESOLUTION_INFO info = winSystem.GetGfxContext().GetResInfo();
+  CRect destRect;
+  CalcDestRect(0, 0, static_cast<float>(info.iScreenWidth), static_cast<float>(info.iScreenHeight),
+               GetAspectRatio(), 1.0f, 0.0f, destRect);
+
+  // a bridge created here is not registered: the winsystem tears down a registered bridge
+  // nobody holds
+  return GetVideoLayerBridge(winSystem)->TestVideoPlane(winSystem.GetGuiBuffer(), &buffer,
+                                                        destRect);
 }
 
 CBaseRenderer* CRendererDRMPRIME::Create(CVideoBuffer* buffer)
@@ -81,10 +126,20 @@ CBaseRenderer* CRendererDRMPRIME::Create(CVideoBuffer* buffer)
     if (!gui)
       return nullptr;
 
+    const auto selection = drm->GetPlaneSelection();
     if (!drm->FindVideoAndGuiPlane(format, modifier, width, height))
       return nullptr;
 
-    return new CRendererDRMPRIME();
+    // the plane may support the format and still not the size or scaling
+    auto renderer = std::make_unique<CRendererDRMPRIME>();
+    if (!renderer->TestVideoPlane(*winSystem, *buf))
+    {
+      // the renderer taking the stream instead expects the planes as they were
+      drm->RestorePlaneSelection(selection);
+      return nullptr;
+    }
+
+    return renderer.release();
   }
 
   return nullptr;
@@ -251,12 +306,8 @@ void CRendererDRMPRIME::RenderUpdate(
 
   if (!m_videoLayerBridge)
   {
-    CWinSystemGbm* winSystem = static_cast<CWinSystemGbm*>(CServiceBroker::GetWinSystem());
-    m_videoLayerBridge =
-        std::dynamic_pointer_cast<CVideoLayerBridgeDRMPRIME>(winSystem->GetVideoLayerBridge());
-    if (!m_videoLayerBridge)
-      m_videoLayerBridge = std::make_shared<CVideoLayerBridgeDRMPRIME>(
-          std::dynamic_pointer_cast<CDRMAtomic>(winSystem->GetDrm()));
+    auto* winSystem = static_cast<CWinSystemGbm*>(CServiceBroker::GetWinSystem());
+    m_videoLayerBridge = GetVideoLayerBridge(*winSystem);
     winSystem->RegisterVideoLayerBridge(m_videoLayerBridge);
   }
 
