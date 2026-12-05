@@ -83,6 +83,7 @@ protected:
   GLuint m_textureId = 0;
 
 private:
+  uint8_t* MapMemory(bool readOnly);
   void CreateTexture();
   void DeleteTexture();
   bool CreateImage(IBufferObject& bo);
