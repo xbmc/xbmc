@@ -3621,6 +3621,12 @@
         "schema": {
           "$ref": "#/$defs/Optional.String"
         }
+      },
+      {
+        "name": "musicbrainzreleasetrackid",
+        "schema": {
+          "$ref": "#/$defs/Optional.String"
+        }
       }
     ],
     "returns": "string"
