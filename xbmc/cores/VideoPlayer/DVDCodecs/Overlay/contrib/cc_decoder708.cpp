@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <algorithm>
 
 /********************************************************
 256 BYTES IS ENOUGH FOR ALL THE SUPPORTED CHARACTERS IN
@@ -198,7 +199,11 @@ void printTVtoBuf (cc708_service_decoder *decoder)
       break;
   }
   if (empty)
-    return; // Nothing to write
+  {
+    // Nothing to write, and nothing left of what was on the screen before
+    decoder->text[0] = '\0';
+    return;
+  }
 
   for (unsigned char(&row)[I708_SCREENGRID_COLUMNS + 1] : decoder->tv.chars)
   {
@@ -300,10 +305,10 @@ void updateScreen (cc708_service_decoder *decoder)
     default: // Shouldn't happen, but skip the window just in case
       continue;
     }
-    if (top<0)
-      top=0;
-    if (left<0)
-      left=0;
+    // Keep the whole window on the screen grid: past the bottom nothing of it would show, and past
+    // the right edge it would be copied with a negative width
+    top = std::clamp(top, 0, I708_SCREENGRID_ROWS - wnd[i]->row_count);
+    left = std::clamp(left, 0, I708_SCREENGRID_COLUMNS - wnd[i]->col_count);
     int copyrows=top + wnd[i]->row_count >= I708_SCREENGRID_ROWS ?
         I708_SCREENGRID_ROWS - top : wnd[i]->row_count;
     int copycols=left + wnd[i]->col_count >= I708_SCREENGRID_COLUMNS ?
@@ -313,7 +318,13 @@ void updateScreen (cc708_service_decoder *decoder)
       memcpy (decoder->tv.chars[top+j],wnd[i]->rows[j],copycols);
     }
   }
+
+  // An empty screen that was empty before isn't reported: CDVDDemuxCC adds a stream for a service
+  // on its first report, and stops decoding 608 once a 708 service has one
+  const bool wasEmpty = decoder->textlen == 0;
   printTVtoBuf(decoder);
+  if (wasEmpty && decoder->textlen == 0)
+    return;
   decoder->callback(decoder->service, decoder->userdata);
 }
 
@@ -398,6 +409,14 @@ int handle_708_extended_char (cc708_service_decoder *decoder, unsigned char *dat
 
 void process_cr (cc708_service_decoder *decoder)
 {
+  // Before a window is defined, or after the current one is deleted, there's no pen to move
+  if (decoder->current_window == -1)
+    return;
+
+  // Only a CR on the last row scrolls the window; on any other row it moves the pen down a row
+  const bool lastRow = decoder->windows[decoder->current_window].pen_row + 1 >=
+                       decoder->windows[decoder->current_window].row_count;
+
   switch (decoder->windows[decoder->current_window].attribs.print_dir)
   {
   case pd_left_to_right:
@@ -422,8 +441,9 @@ void process_cr (cc708_service_decoder *decoder)
     break;
   }
 
-  if (decoder->windows[decoder->current_window].anchor_point == anchorpoint_bottom_left ||
-      decoder->windows[decoder->current_window].anchor_point == anchorpoint_bottom_center)
+  if (lastRow &&
+      (decoder->windows[decoder->current_window].anchor_point == anchorpoint_bottom_left ||
+       decoder->windows[decoder->current_window].anchor_point == anchorpoint_bottom_center))
   {
     rollupWindow(decoder, decoder->current_window);
     updateScreen(decoder);
@@ -649,6 +669,10 @@ void handle_708_DFx_DefineWindow (cc708_service_decoder *decoder, int window, un
   if (decoder->windows[window].is_defined &&
       memcmp (decoder->windows[window].commands, data+1, 6)==0)
   {
+    // The window stays as it is, but the command still makes it the current window and sets
+    // whether it's visible, which ToggleWindows, HideWindows or DisplayWindows may have changed
+    decoder->windows[window].visible = (data[1] >> 5) & 0x1;
+    handle_708_CWx_SetCurrentWindow(decoder, window);
     return;
   }
   decoder->windows[window].number=window;
@@ -986,22 +1010,11 @@ void process_service_block (cc708_service_decoder *decoder, unsigned char *data,
     i+=used;
   }
 
-  // update rollup windows
-  int update = 0;
-  for (e708Window& window : decoder->windows)
-  {
-    if (window.is_defined && window.visible &&
-      (window.anchor_point == anchorpoint_bottom_left ||
-      window.anchor_point == anchorpoint_bottom_center))
-    {
-      update++;
-      break;
-    }
-  }
-  if (update)
-  {
-    updateScreen(decoder);
-  }
+  // Show what the block changed in any window: text written into a visible window shows as it is
+  // written, and a window cleared, or shown or hidden by a DefineWindow, needs no other command.
+  // A screen that didn't change is reported again, which keeps its caption up: the overlay shows
+  // a caption for 20 s after each report of it.
+  updateScreen(decoder);
 }
 
 bool check_current_packet_complete (cc708_service_decoder *decoders)
@@ -1153,6 +1166,8 @@ void ccx_decoders_708_init(cc708_service_decoder *decoders, void (*handler)(int 
     decoders[i].callback = handler;
     decoders[i].userdata = userdata;
     decoders[i].parent = parent;
+    // Nothing on the screen yet
+    decoders[i].textlen = 0;
   }
   decoders[0].parent->m_cc608decoder->callback = handler;
   decoders[0].parent->m_cc608decoder->userdata = userdata;
