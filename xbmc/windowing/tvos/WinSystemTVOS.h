@@ -65,6 +65,7 @@ public:
 
   void ShowOSMouse(bool show) override {}
   bool HasCursor() override;
+  bool UseNativeKeyboard() override;
 
   void NotifyAppActiveChange(bool bActivated) override;
 
