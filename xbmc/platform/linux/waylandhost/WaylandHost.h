@@ -99,6 +99,7 @@ public:
                                        uint32_t total)
   {
   }
+  virtual void OnWebProfileCleared(const std::string& profile) {}
   virtual void OnWebViewUrl(const std::string& profile, const std::string& url) {}
   virtual void OnWebViewTitle(const std::string& profile, const std::string& title) {}
   virtual void OnWebViewProgress(const std::string& profile, uint32_t percent) {}

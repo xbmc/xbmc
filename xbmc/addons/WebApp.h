@@ -23,6 +23,9 @@ class CWebApp : public CAddon
 public:
   explicit CWebApp(const AddonInfoPtr& addonInfo);
 
+  bool HasUserData() const override { return true; }
+  void OnPostUnInstall(bool removeData) override;
+
 protected:
   bool LoadSettingsDefinition(const std::string& path,
                               CXBMCTinyXML& doc,

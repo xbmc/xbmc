@@ -402,6 +402,11 @@ void CWebHostWayland::ForgetView(const std::string& profile)
   m_views.erase(view);
 }
 
+void CWebHostWayland::ClearProfile(const std::string& profile)
+{
+  m_host->WebClearProfile(profile);
+}
+
 void CWebHostWayland::SetUserAgent(const std::string& profile, const std::string& userAgent)
 {
   m_host->WebViewSetUserAgent(profile, userAgent);
@@ -698,6 +703,11 @@ void CWebHostWayland::OnWebFilterListProgress(const std::string& name,
     m_observer->OnFilterListProgress(name, WebFilterListStage::CONVERT, done, total);
   else if (stage == static_cast<uint32_t>(WAYLANDHOST::WebFilterListStage::COMPILE))
     m_observer->OnFilterListProgress(name, WebFilterListStage::COMPILE, done, total);
+}
+
+void CWebHostWayland::OnWebProfileCleared(const std::string& profile)
+{
+  m_observer->OnProfileCleared(profile);
 }
 
 void CWebHostWayland::OnWebViewUrl(const std::string& profile, const std::string& url)

@@ -112,6 +112,11 @@ std::string CAddon::Profile() const
   return m_addonInfo->ProfilePath();
 }
 
+bool CAddon::HasUserData() const
+{
+  return CDirectory::Exists(Profile());
+}
+
 std::string CAddon::Author() const
 {
   return m_addonInfo->Author();
@@ -684,9 +689,9 @@ void OnPreUnInstall(const AddonPtr& addon)
   addon->OnPreUnInstall();
 }
 
-void OnPostUnInstall(const AddonPtr& addon)
+void OnPostUnInstall(const AddonPtr& addon, bool removeData)
 {
-  addon->OnPostUnInstall();
+  addon->OnPostUnInstall(removeData);
 }
 
 } // namespace ADDON

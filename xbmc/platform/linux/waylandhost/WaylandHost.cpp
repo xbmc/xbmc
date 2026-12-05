@@ -1640,6 +1640,7 @@ void CWaylandHost::OnWebProfileCleared(const char* profile)
   CLog::Log(LOGINFO, "CWaylandHost::{}: the storage of profile \"{}\" is cleared", __FUNCTION__,
             profile);
   m_profilesToClear.erase(profile);
+  m_observer.OnWebProfileCleared(profile);
 }
 
 void CWaylandHost::OnWebViewUrl(WebView& view, const char* url)

@@ -60,6 +60,8 @@ namespace
 {
 
 constexpr const char* PROFILE_ROOT = "special://profile/webprofiles/";
+// the profiles whose storage a client has yet to discard, one per line
+constexpr const char* PROFILES_TO_CLEAR = "special://profile/webprofiles-to-clear.txt";
 
 void OnWebKeyboardText(CGUIKeyboard*, const std::string& text)
 {
@@ -252,6 +254,35 @@ bool WebAppFilesUsable(const IWebHost& host, const std::string& profile, std::st
   return !type || WebAppFilesOf(host, addon, *type, files, failed);
 }
 
+std::set<std::string> ProfilesToClear()
+{
+  std::vector<uint8_t> content;
+  if (!XFILE::CFile::Exists(PROFILES_TO_CLEAR, false) ||
+      XFILE::CFile().LoadFile(PROFILES_TO_CLEAR, content) <= 0)
+    return {};
+
+  const std::vector<std::string> lines =
+      StringUtils::Split(std::string(content.begin(), content.end()), '\n');
+  std::set<std::string> profiles(lines.begin(), lines.end());
+  profiles.erase("");
+  return profiles;
+}
+
+void SaveProfilesToClear(const std::set<std::string>& profiles)
+{
+  if (profiles.empty())
+  {
+    XFILE::CFile::Delete(PROFILES_TO_CLEAR);
+    return;
+  }
+
+  const std::string content = StringUtils::Join(profiles, "\n");
+  XFILE::CFile file;
+  if (!file.OpenForWrite(PROFILES_TO_CLEAR, true) ||
+      file.Write(content.data(), content.size()) != static_cast<ssize_t>(content.size()))
+    CLog::Log(LOGERROR, "CWebClientManager::{}: cannot write {}", __FUNCTION__, PROFILES_TO_CLEAR);
+}
+
 void AddFilterListsOf(const ADDON::AddonPtr& addon, std::set<std::string>& lists)
 {
   const ADDON::CAddonType* type = WebAppType(std::dynamic_pointer_cast<ADDON::CAddon>(addon));
@@ -377,6 +408,13 @@ bool CWebClientManager::StartHost(std::unique_ptr<IWebHost> host, const WebOutpu
 
   std::unique_lock lock(m_lock);
   m_host = std::move(host);
+
+  std::set<std::string> profiles = ProfilesToClear();
+  if (std::erase_if(profiles,
+                    [this](const auto& profile) { return !m_host->IsValidName(profile); }))
+    SaveProfilesToClear(profiles);
+  for (const auto& profile : profiles)
+    m_host->ClearProfile(profile);
   return true;
 }
 
@@ -902,6 +940,37 @@ void CWebClientManager::OnEngineReady()
   m_wantPending = false;
   if (want && m_host)
     m_host->WantView(m_observedProfile, m_uplinks[m_observedProfile]);
+}
+
+void CWebClientManager::OnWebAppUninstalled(const std::string& profile, bool removeData)
+{
+  std::unique_lock lock(m_lock);
+  if (profile == DEFAULT_PROFILE)
+    return;
+
+  if (removeData)
+  {
+    std::set<std::string> profiles = ProfilesToClear();
+    if (profiles.insert(profile).second)
+      SaveProfilesToClear(profiles);
+  }
+  if (!m_host || !m_host->IsValidName(profile))
+    return;
+
+  if (removeData)
+    m_host->ClearProfile(profile);
+  CObserverCall observer = ObserverOf(profile);
+  lock.unlock();
+  if (observer)
+    observer->OnWebAppUninstalled(profile);
+}
+
+void CWebClientManager::OnProfileCleared(const std::string& profile)
+{
+  std::unique_lock lock(m_lock);
+  std::set<std::string> profiles = ProfilesToClear();
+  if (profiles.erase(profile))
+    SaveProfilesToClear(profiles);
 }
 
 std::string CWebClientManager::UplinkOf(const std::string& profile) const

@@ -136,6 +136,7 @@ public:
                                     WebFilterListStage stage,
                                     uint32_t done,
                                     uint32_t total) = 0;
+  virtual void OnProfileCleared(const std::string& profile) = 0;
 
   virtual void OnTextInputEnabled(const TextInputState& state) = 0;
   virtual void OnTextInputUpdated(const TextInputState& state) = 0;
@@ -256,6 +257,12 @@ public:
    */
   virtual void WantView(const std::string& profile, const std::string& uplink) = 0;
   virtual void CloseView(const std::string& profile) = 0;
+
+  /*!
+   * \brief Have the engine discard what the pages of a profile stored;
+   * OnProfileCleared() follows once it has
+   */
+  virtual void ClearProfile(const std::string& profile) = 0;
 
   // configuration of a view before it loads its first page
   virtual void SetUserAgent(const std::string& profile, const std::string& userAgent) = 0;

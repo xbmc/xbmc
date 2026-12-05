@@ -24,6 +24,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -61,6 +62,7 @@ public:
     wanted.push_back(profile);
   }
   void CloseView(const std::string&) override {}
+  void ClearProfile(const std::string& profile) override { cleared.push_back(profile); }
   void SetUserAgent(const std::string&, const std::string&) override {}
   void SetViewport(const std::string&, uint32_t, uint32_t) override {}
   void SetSoftwareVideoDecoding(const std::string&, bool) override {}
@@ -110,6 +112,7 @@ public:
   std::vector<std::string> filters;
   std::vector<std::string> wanted;
   std::vector<std::string> loaded;
+  std::vector<std::string> cleared;
 };
 
 // loads its page into the view it is handed, as CWebPlayer does
@@ -142,6 +145,7 @@ public:
   }
   void OnWebViewExit(const std::string&) override {}
   void OnWebViewMediaState(const std::string&, bool, bool, bool) override {}
+  void OnWebAppUninstalled(const std::string&) override {}
 
   int available{0};
   int unavailable{0};
@@ -333,6 +337,80 @@ TEST(TestWebClientManagerHost, AHostThatShowsNoFramesIsNotRun)
 
   EXPECT_FALSE(manager.StartHost(std::move(host), WebOutputMode{}));
   EXPECT_FALSE(manager.IsEnabled());
+}
+
+// has a web app uninstalled on another thread while it stops
+class CStoppingHost : public CFakeHost
+{
+public:
+  explicit CStoppingHost(CWebClientManager& manager) : m_manager(manager) {}
+
+  void Stop() override
+  {
+    m_stopping = true;
+    std::thread uninstall([this] { m_manager.OnWebAppUninstalled(PROFILE, true); });
+    uninstall.join();
+  }
+
+  void ClearProfile(const std::string& profile) override
+  {
+    if (m_stopping)
+      ++clearedWhileStopping;
+    CFakeHost::ClearProfile(profile);
+  }
+
+  static inline int clearedWhileStopping{0};
+
+private:
+  CWebClientManager& m_manager;
+  bool m_stopping{false};
+};
+
+TEST(TestWebClientManagerHost, AnUninstallWhileTheHostStopsClearsOnTheNextStart)
+{
+  CWebClientManager manager;
+  CStoppingHost::clearedWhileStopping = 0;
+  ASSERT_TRUE(manager.StartHost(std::make_unique<CStoppingHost>(manager), WebOutputMode{}));
+
+  manager.Stop();
+
+  EXPECT_EQ(CStoppingHost::clearedWhileStopping, 0);
+  auto host = std::make_unique<CFakeHost>();
+  CFakeHost* next = host.get();
+  ASSERT_TRUE(manager.StartHost(std::move(host), WebOutputMode{}));
+  EXPECT_EQ(next->cleared, std::vector<std::string>{PROFILE});
+  manager.OnProfileCleared(PROFILE);
+}
+
+TEST(TestWebClientManagerHost, AnUninstallWithoutAHostClearsOnTheNextStart)
+{
+  CWebClientManager manager;
+  manager.OnWebAppUninstalled(PROFILE, true);
+
+  auto host = std::make_unique<CFakeHost>();
+  CFakeHost* started = host.get();
+  ASSERT_TRUE(manager.StartHost(std::move(host), WebOutputMode{}));
+
+  EXPECT_EQ(started->cleared, std::vector<std::string>{PROFILE});
+  manager.OnProfileCleared(PROFILE);
+}
+
+TEST(TestWebClientManagerHost, AClearedProfileIsNotClearedAgain)
+{
+  CWebClientManager manager;
+  auto host = std::make_unique<CFakeHost>();
+  CFakeHost* first = host.get();
+  ASSERT_TRUE(manager.StartHost(std::move(host), WebOutputMode{}));
+  manager.OnWebAppUninstalled(PROFILE, true);
+  EXPECT_EQ(first->cleared, std::vector<std::string>{PROFILE});
+  manager.OnProfileCleared(PROFILE);
+  manager.Stop();
+
+  host = std::make_unique<CFakeHost>();
+  CFakeHost* second = host.get();
+  ASSERT_TRUE(manager.StartHost(std::move(host), WebOutputMode{}));
+
+  EXPECT_TRUE(second->cleared.empty());
 }
 
 // tears its view down when it stops
