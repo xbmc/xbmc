@@ -40,6 +40,10 @@
 
 #include <gtest/gtest.h>
 
+#if defined(TARGET_POSIX)
+#include <unistd.h>
+#endif
+
 using namespace KODI::VIDEO;
 
 namespace
@@ -355,6 +359,30 @@ protected:
       Settings()->GetList(CSettings::SETTING_VIDEOLIBRARY_MOVIEART_WHITELIST)};
 };
 } // namespace
+
+#if defined(TARGET_POSIX)
+// An actors folder that couldn't be listed is listed again by the next video, rather than taken as
+// holding no thumbs for the rest of the scan
+TEST_F(TestVideoInfoScannerArt, AnActorsFolderThatCouldntBeListedIsListedAgain)
+{
+  if (geteuid() == 0)
+    GTEST_SKIP() << "root lists a folder whatever its permissions";
+  const std::string actors{Folder(m_root, ".actors")};
+  const std::string thumb{File(actors, "Actor_Name.jpg")};
+  const std::filesystem::path folder{actors};
+  const CVideoInfoScannerArt art;
+  std::vector<SActorInfo> cast(1);
+  cast[0].strName = "Actor Name";
+
+  std::filesystem::permissions(folder, std::filesystem::perms::none);
+  art.FetchActorThumbs(cast, actors);
+  std::filesystem::permissions(folder, std::filesystem::perms::owner_all);
+  ASSERT_EQ("", cast[0].thumb);
+
+  art.FetchActorThumbs(cast, actors);
+  EXPECT_EQ(thumb, cast[0].thumb);
+}
+#endif
 
 TEST_F(TestVideoInfoScannerArt, EachVersionOfABlurayRipHasItsOwnArtBesideBDMV)
 {
