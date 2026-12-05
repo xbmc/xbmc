@@ -8,7 +8,10 @@
 
 #include "ProcessInfoWayland.h"
 
+#include "ServiceBroker.h"
 #include "cores/VideoPlayer/Buffers/VideoBufferPoolDMA.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 
 #include <mutex>
 
@@ -26,7 +29,9 @@ void CProcessInfoWayland::Register()
 
 CProcessInfoWayland::CProcessInfoWayland()
 {
-  m_videoBufferManager.RegisterPool(std::make_shared<CVideoBufferPoolDMA>());
+  if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_VIDEOPLAYER_USEPRIMEDECODER))
+    m_videoBufferManager.RegisterPool(std::make_shared<CVideoBufferPoolDMA>());
 }
 
 void CProcessInfoWayland::SetSwDeinterlacingMethods()
