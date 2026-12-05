@@ -94,6 +94,7 @@ private:
   bool m_writeOnly{false}; //!< A GBM buffer, mapped for writing only
   std::unique_ptr<UTILS::EGL::CEGLFence> m_renderFence;
   std::atomic<bool> m_renderPending{false};
+  bool m_fenceFailed{false};
 
   // CPU access to the buffer
   std::mutex m_memoryMutex;
