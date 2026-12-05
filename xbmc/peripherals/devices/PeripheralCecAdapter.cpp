@@ -1427,26 +1427,32 @@ void CPeripheralCecAdapter::SetConfigurationFromLibCEC(const CEC::libcec_configu
   SetSettingVisible("connected_device", !bPAAutoDetected);
   SetSettingVisible("cec_hdmi_port", !bPAAutoDetected);
 
-  // set the connected device
+  // set the connected device and the HDMI port, but only where they describe something libCEC
+  // worked out for itself. Both are sent to libCEC from these settings, so writing what comes
+  // back over the top of them replaces the user's choice with libCEC's reading of it. Where the
+  // physical address was autodetected the two settings are hidden, just above, and reflecting
+  // what was found is the whole point; where they are visible the user owns them.
   m_configuration.baseDevice = config.baseDevice;
-  bChanged |= SetSetting(
-      "connected_device",
-      config.baseDevice == CECDEVICE_AUDIOSYSTEM ? LOCALISED_ID_AVR : LOCALISED_ID_TV, false);
-
-  // set the HDMI port number
   m_configuration.iHDMIPort = config.iHDMIPort;
-  bChanged |= SetSetting("cec_hdmi_port", config.iHDMIPort, false);
+  if (bPAAutoDetected)
+  {
+    bChanged |= SetSetting(
+        "connected_device",
+        config.baseDevice == CECDEVICE_AUDIOSYSTEM ? LOCALISED_ID_AVR : LOCALISED_ID_TV, false);
+
+    if (config.iHDMIPort >= CEC_MIN_HDMI_PORTNUMBER && config.iHDMIPort <= CEC_MAX_HDMI_PORTNUMBER)
+      bChanged |= SetSetting("cec_hdmi_port", config.iHDMIPort, false);
+  }
 
   // set the physical address, when baseDevice or iHDMIPort are not set
-  std::string strPhysicalAddress("0");
   if (!bPAAutoDetected && (m_configuration.baseDevice == CECDEVICE_UNKNOWN ||
                            m_configuration.iHDMIPort < CEC_MIN_HDMI_PORTNUMBER ||
                            m_configuration.iHDMIPort > CEC_MAX_HDMI_PORTNUMBER))
   {
     m_configuration.iPhysicalAddress = config.iPhysicalAddress;
-    strPhysicalAddress = StringUtils::Format("{:x}", config.iPhysicalAddress);
+    bChanged |=
+        SetSetting("physical_address", StringUtils::Format("{:x}", config.iPhysicalAddress), false);
   }
-  bChanged |= SetSetting("physical_address", strPhysicalAddress, false);
 
   // set the devices to wake when starting
   m_configuration.wakeDevices = config.wakeDevices;
