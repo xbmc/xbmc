@@ -13,6 +13,7 @@
 #include "PasswordManager.h"
 #include "ServiceBroker.h"
 #include "URL.h"
+#include "filesystem/PlatformFileSystem.h"
 #include "utils/CharsetConverter.h"
 #include "utils/StringUtils.h"
 #include "utils/XTimeUtils.h"
@@ -834,4 +835,9 @@ bool CWin32SMBDirectory::ConnectAndAuthenticate(CURL& url, bool allowPromptForCr
   CLog::LogF(LOGWARNING, "Can't connect to \"{}\" {}. Error code: {}", serverShareName, loginDescr,
              (unsigned long)connRes);
   return false;
+}
+
+IDirectory* XFILE::CreateSMBDirectory()
+{
+  return new CWin32SMBDirectory();
 }

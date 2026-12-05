@@ -17,6 +17,7 @@
 #include "ServiceBroker.h"
 #include "Util.h"
 #include "commons/Exception.h"
+#include "filesystem/PlatformFileSystem.h"
 #include "filesystem/SpecialProtocol.h"
 #include "jobs/Job.h"
 #include "jobs/JobManager.h"
@@ -2244,4 +2245,9 @@ int CSMBFile::GetChunkSize()
   }
 
   return (64 * 1024);
+}
+
+IFile* XFILE::CreateSMBFile()
+{
+  return new CSMBFile();
 }
