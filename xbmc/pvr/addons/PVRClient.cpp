@@ -571,6 +571,9 @@ void CPVRClient::Destroy()
 
   DestroyInstance();
 
+  // Changes announced by this instance, but not yet processed, can't be delivered anymore.
+  CServiceBroker::GetPVRManager().EpgContainer().DiscardQueuedChanges(GetID());
+
   CLog::LogFC(LOGDEBUG, LOGPVR, "Destroyed PVR add-on instance {}", GetID());
 
   if (m_menuhooks)
