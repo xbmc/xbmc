@@ -63,11 +63,12 @@ public:
   }
 
   /*!
-   * \brief Checks if the "down" touch is valid
+   * \brief Checks if the pointer is down. It can be past the left or top
+   *        edge of the window.
    *
-   * \return True if the "down" touch is valid otherwise false
+   * \return True if the pointer is down otherwise false
    */
-  bool valid() const { return down.valid(); }
+  bool valid() const { return down.time >= 0; }
 
   /*!
    * \brief Calculates the velocity in x/y direction using the "down" and

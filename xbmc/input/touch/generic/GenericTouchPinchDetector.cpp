@@ -85,3 +85,15 @@ bool CGenericTouchPinchDetector::OnTouchMove(unsigned int index, const Pointer& 
 
   return true;
 }
+
+bool CGenericTouchPinchDetector::OnTouchUpdate(unsigned int index, const Pointer& pointer)
+{
+  if (index >= MAX_POINTERS)
+    return false;
+
+  if (m_done)
+    return true;
+
+  m_pointers[index] = pointer;
+  return true;
+}
