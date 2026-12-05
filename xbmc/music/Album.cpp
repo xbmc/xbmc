@@ -15,6 +15,7 @@
 #include "settings/SettingsComponent.h"
 #include "utils/MathUtils.h"
 #include "utils/StringUtils.h"
+#include "utils/XBMCTinyXML2.h"
 #include "utils/XMLUtils.h"
 #include "utils/log.h"
 
@@ -571,15 +572,15 @@ bool CAlbum::Load(const TiXmlElement *album, bool append, bool prioritise)
   return true;
 }
 
-bool CAlbum::Save(TiXmlNode *node, const std::string &tag, const std::string& strPath)
+bool CAlbum::Save(tinyxml2::XMLNode* node, const std::string& tag, const std::string& strPath)
 {
   if (!node) return false;
 
   // we start with a <tag> tag
-  TiXmlElement albumElement(tag.c_str());
+  tinyxml2::XMLElement* albumElement = node->GetDocument()->NewElement(tag.c_str());
   if (tag == "album")
-    albumElement.SetAttribute("version", 0);
-  TiXmlNode *album = node->InsertEndChild(albumElement);
+    albumElement->SetAttribute("version", 0);
+  tinyxml2::XMLNode* album = node->InsertEndChild(albumElement);
 
   if (!album) return false;
 
@@ -604,13 +605,13 @@ bool CAlbum::Save(TiXmlNode *node, const std::string &tag, const std::string& st
   XMLUtils::SetInt(album, "duration", iAlbumDuration);
   if (thumbURL.HasData())
   {
-    CXBMCTinyXML doc;
-    doc.Parse(thumbURL.GetData());
-    const TiXmlNode* thumb = doc.FirstChild("thumb");
+    CXBMCTinyXML2 doc;
+    doc.Parse(thumbURL.GetData(), "");
+    const tinyxml2::XMLElement* thumb = doc.FirstChildElement("thumb");
     while (thumb)
     {
-      album->InsertEndChild(*thumb);
-      thumb = thumb->NextSibling("thumb");
+      album->InsertEndChild(thumb->DeepClone(album->GetDocument()));
+      thumb = thumb->NextSiblingElement("thumb");
     }
   }
   XMLUtils::SetString(album,        "path", strPath);
@@ -628,8 +629,8 @@ bool CAlbum::Save(TiXmlNode *node, const std::string &tag, const std::string& st
   for (const auto& artistCredit : artistCredits)
   {
     // add an <albumArtistCredits> tag
-    TiXmlElement albumArtistCreditsElement("albumArtistCredits");
-    TiXmlNode *albumArtistCreditsNode = album->InsertEndChild(albumArtistCreditsElement);
+    tinyxml2::XMLNode* albumArtistCreditsNode =
+        album->InsertEndChild(album->GetDocument()->NewElement("albumArtistCredits"));
     XMLUtils::SetString(albumArtistCreditsNode, "artist", artistCredit.m_strArtist);
     XMLUtils::SetString(albumArtistCreditsNode, "musicBrainzArtistID",
                         artistCredit.m_strMusicBrainzArtistID);
