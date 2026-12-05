@@ -18,13 +18,10 @@ extern "C"
 
 #include <string>
 
-class CProcessInfo;
-
 class CDVDVideoPPFFmpeg : public IDVDVideoPP
 {
 public:
-
-  explicit CDVDVideoPPFFmpeg(CProcessInfo &processInfo);
+  CDVDVideoPPFFmpeg();
   ~CDVDVideoPPFFmpeg() override;
 
   void SetType(const std::string& mType, bool deinterlace) override;
@@ -32,7 +29,7 @@ public:
 
 private:
   std::string m_sType;
-  CProcessInfo &m_processInfo;
+  std::shared_ptr<IVideoBufferPool> m_videoBufferPool;
 
   void *m_pContext;
   void *m_pMode;
