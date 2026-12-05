@@ -42,6 +42,7 @@ namespace
 // From this size up, uploading a frame costs more than it is worth when a buffer
 // type is available that the GPU can sample in place
 constexpr unsigned int DIRECT_IMPORT_MIN_PIXELS = 1280 * 720;
+constexpr EGLTimeKHR FENCE_TIMEOUT_NS = 100'000'000; // 100 ms
 } // namespace
 
 CRenderBufferDMA::CRenderBufferDMA(int fourcc)
@@ -132,8 +133,20 @@ uint8_t* CRenderBufferDMA::MapMemory(bool readOnly)
     // Draws that sample the buffer in place must finish before it is written
     if (!readOnly && m_renderFence)
     {
-      m_renderFence->WaitFence();
+      if (!m_renderFence->WaitFence(FENCE_TIMEOUT_NS))
+        m_fenceFailed = true;
       m_renderFence->DestroyFence();
+
+      // The GPU may still be sampling the old allocation. Give the writer a fresh one.
+      if (m_fenceFailed)
+      {
+        auto bo = CBufferObjectFactory::CreateBufferObjectByName(m_bo->GetName());
+        if (!bo || !bo->CreateBufferObject(m_fourcc, m_width, m_height) || bo->GetFd() < 0)
+          return nullptr;
+
+        m_bo = std::move(bo);
+        m_fenceFailed = false;
+      }
     }
 
     uint8_t* memory;
@@ -212,7 +225,8 @@ void CRenderBufferDMA::MarkRendered()
 void CRenderBufferDMA::FenceRendered()
 {
   m_renderFence->DestroyFence();
-  m_renderFence->CreateFence();
+  if (!m_renderFence->TryCreateFence())
+    m_fenceFailed = true;
   m_renderPending = false;
 
   // The wait can come from a thread without this context, which can't flush it
