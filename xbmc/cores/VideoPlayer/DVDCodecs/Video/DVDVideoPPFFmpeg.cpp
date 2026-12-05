@@ -9,7 +9,6 @@
 #include "DVDVideoPPFFmpeg.h"
 
 #include "cores/FFmpeg.h"
-#include "cores/VideoPlayer/Process/ProcessInfo.h"
 #include "utils/log.h"
 
 #include <cstring>
@@ -19,8 +18,7 @@ extern "C" {
 #include <libavutil/mem.h>
 }
 
-CDVDVideoPPFFmpeg::CDVDVideoPPFFmpeg(CProcessInfo &processInfo):
-  m_sType(""), m_processInfo(processInfo)
+CDVDVideoPPFFmpeg::CDVDVideoPPFFmpeg() : m_sType("")
 {
   m_pMode = m_pContext = NULL;
   m_iInitWidth = m_iInitHeight = 0;
@@ -105,9 +103,13 @@ void CDVDVideoPPFFmpeg::Process(VideoPicture* pPicture)
   pSource->videoBuffer->GetStrides(srcStrides);
 
   const int chromaRows = AV_CEIL_RSHIFT(pPicture->iHeight, 1);
-  videoBuffer = m_processInfo.GetVideoBufferManager().Get(
-      AV_PIX_FMT_YUV420P, srcStrides[0] * pPicture->iHeight + 2 * srcStrides[1] * chromaRows,
-      nullptr);
+  const int size = srcStrides[0] * pPicture->iHeight + 2 * srcStrides[1] * chromaRows;
+  if (!m_videoBufferPool || !m_videoBufferPool->IsCompatible(AV_PIX_FMT_YUV420P, size))
+  {
+    m_videoBufferPool = std::make_shared<CVideoBufferPoolSysMem>();
+    m_videoBufferPool->Configure(AV_PIX_FMT_YUV420P, size);
+  }
+  videoBuffer = m_videoBufferPool->Get();
   if (!videoBuffer)
   {
     return;
