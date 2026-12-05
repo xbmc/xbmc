@@ -11,7 +11,7 @@
 #include "ServiceBroker.h"
 #include "VideoSyncIos.h"
 #include "WinEventsIOS.h"
-#include "cores/AudioEngine/Sinks/AESinkDARWINIOS.h"
+#include "cores/AudioEngine/Sinks/AESinkDarwinEmbedded.h"
 #include "cores/RetroPlayer/process/ios/RPProcessInfoIOS.h"
 #include "cores/RetroPlayer/rendering/VideoRenderers/RPRendererOpenGLES.h"
 #include "cores/VideoPlayer/DVDCodecs/DVDFactoryCodec.h"
@@ -105,7 +105,7 @@ CWinSystemIOS::CWinSystemIOS() : CWinSystemBase()
   m_pDisplayLink->callbackClass = [[IOSDisplayLinkCallback alloc] init];
   m_winEvents = std::make_unique<CWinEventsIOS>();
 
-  CAESinkDARWINIOS::Register();
+  CAESinkDarwinEmbedded::Register();
 }
 
 CWinSystemIOS::~CWinSystemIOS()
