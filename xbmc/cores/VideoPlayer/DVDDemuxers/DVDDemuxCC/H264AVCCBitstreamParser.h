@@ -17,7 +17,7 @@
  *
  * Parses H.264 streams in AVCC (AVC1) format used by MP4/MKV containers.
  * AVCC uses length-prefixed NAL units:
- * - 4-byte big-endian length prefix
+ * - big-endian length prefix of 1 to 4 bytes, the size the avcC record gives
  * - NAL unit data (length bytes)
  * - Repeat for each NAL unit
  *
@@ -26,7 +26,10 @@
 class CH264AVCCBitstreamParser : public CH264CCBitstreamParser
 {
 public:
-  CH264AVCCBitstreamParser() = default;
+  /*!
+   * \param lengthSize The size of the NAL unit lengths, lengthSizeMinusOne + 1 of the avcC record
+   */
+  explicit CH264AVCCBitstreamParser(int lengthSize = 4) : m_lengthSize(lengthSize) {}
   ~CH264AVCCBitstreamParser() override = default;
 
   /*!
@@ -47,18 +50,5 @@ public:
   const char* GetName() const override { return "H264AVCCBitstreamParser"; }
 
 private:
-  /*!
-   * \brief Parse SEI NAL unit for closed caption data
-   *
-   * SEI structure: [payload_type] [payload_size] [payload_data] [repeat...]
-   * Looks for payload type 4 (user_data_registered_itu_t_t35) containing GA94 CC data.
-   *
-   * \param buf Pointer to SEI NAL unit data
-   * \param len Length of SEI NAL unit
-   * \param pts Presentation timestamp
-   * \param tempBuffer Temporary buffer for CC data
-   */
-  void ParseSEINALUnit(std::span<const uint8_t> buf,
-                       double pts,
-                       std::vector<CCaptionBlock>& tempBuffer);
+  int m_lengthSize;
 };

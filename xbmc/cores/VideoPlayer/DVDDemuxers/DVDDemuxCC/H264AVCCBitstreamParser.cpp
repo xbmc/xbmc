@@ -14,7 +14,6 @@
 
 #include <algorithm>
 #include <climits>
-#include <ranges>
 
 CCPictureType CH264AVCCBitstreamParser::ParsePacket(DemuxPacket* pPacket,
                                                     std::vector<CCaptionBlock>& tempBuffer,
@@ -24,20 +23,18 @@ CCPictureType CH264AVCCBitstreamParser::ParsePacket(DemuxPacket* pPacket,
   int p = 0;
 
   // Iterate through length-prefixed NAL units
-  while (pPacket->iSize >= 4 && p <= pPacket->iSize - 4)
+  while (pPacket->iSize >= m_lengthSize && p <= pPacket->iSize - m_lengthSize)
   {
-    // Read 4-byte big-endian length prefix
-    uint32_t nalSize = (static_cast<uint32_t>(pPacket->pData[p]) << 24) |
-                       (static_cast<uint32_t>(pPacket->pData[p + 1]) << 16) |
-                       (static_cast<uint32_t>(pPacket->pData[p + 2]) << 8) |
-                       static_cast<uint32_t>(pPacket->pData[p + 3]);
-    p += 4;
+    // Read the big-endian length prefix
+    uint32_t nalSize = 0;
+    for (int i = 0; i < m_lengthSize; ++i)
+      nalSize = (nalSize << 8) | pPacket->pData[p++];
 
     // Check if we have enough data for this NAL unit
     if (nalSize == 0 || nalSize > INT_MAX || nalSize > static_cast<uint32_t>(pPacket->iSize - p))
     {
-      CLog::LogF(LOGDEBUG, "Invalid NAL size {} at position {}, packet size {}", nalSize, p - 4,
-                 pPacket->iSize);
+      CLog::LogF(LOGDEBUG, "Invalid NAL size {} at position {}, packet size {}", nalSize,
+                 p - m_lengthSize, pPacket->iSize);
       break;
     }
 
@@ -58,7 +55,7 @@ CCPictureType CH264AVCCBitstreamParser::ParsePacket(DemuxPacket* pPacket,
         {
           CLog::LogF(LOGDEBUG, "Corrupted slice header detected, marking packet as invalid");
           // Flush any CC data from tempBuffer to reorderBuffer before returning
-          std::ranges::move(std::views::reverse(tempBuffer), std::back_inserter(reorderBuffer));
+          MoveCaptionBlocks(tempBuffer, reorderBuffer);
           return CCPictureType::INVALID;
         }
 
@@ -71,7 +68,7 @@ CCPictureType CH264AVCCBitstreamParser::ParsePacket(DemuxPacket* pPacket,
         // If this is a B-frame, move CC data from temp to reorder buffer
         if (picType == CCPictureType::OTHER)
         {
-          std::ranges::move(std::views::reverse(tempBuffer), std::back_inserter(reorderBuffer));
+          MoveCaptionBlocks(tempBuffer, reorderBuffer);
         }
       }
     }
@@ -87,47 +84,4 @@ CCPictureType CH264AVCCBitstreamParser::ParsePacket(DemuxPacket* pPacket,
   }
 
   return picType;
-}
-
-void CH264AVCCBitstreamParser::ParseSEINALUnit(std::span<const uint8_t> buf,
-                                               double pts,
-                                               std::vector<CCaptionBlock>& tempBuffer)
-{
-  // SEI payload structure: [payload_type] [payload_size] [payload_data] [repeat...]
-  // payload_type and payload_size use 0xFF for values >= 255
-
-  size_t seiPos = 1; // Skip NAL header byte
-
-  while (seiPos < buf.size())
-  {
-    // Read payload type (supports extended values with 0xFF bytes)
-    int payloadType = 0;
-    while (seiPos < buf.size() && buf[seiPos] == 0xFF)
-    {
-      payloadType += 255;
-      seiPos++;
-    }
-    if (seiPos < buf.size())
-      payloadType += buf[seiPos++];
-    else
-      break;
-
-    // Read payload size (supports extended values with 0xFF bytes)
-    int payloadSize = 0;
-    while (seiPos < buf.size() && buf[seiPos] == 0xFF)
-    {
-      payloadSize += 255;
-      seiPos++;
-    }
-    if (seiPos < buf.size())
-      payloadSize += buf[seiPos++];
-    else
-      break;
-
-    // Check if this is user_data_registered_itu_t_t35 (type 4) with GA94 CC data
-    if (payloadType == 4 && seiPos + payloadSize <= buf.size())
-      ProcessSEIPayload(buf.subspan(seiPos, payloadSize), pts, tempBuffer);
-
-    seiPos += payloadSize;
-  }
 }
