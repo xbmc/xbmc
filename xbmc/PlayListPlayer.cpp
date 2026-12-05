@@ -1029,7 +1029,11 @@ void PLAYLIST::CPlayListPlayer::OnApplicationMessage(KODI::MESSAGING::ThreadMess
             Play(item, pMsg->strParam);
           }
           else
+          {
+            // a stop of the item being replaced must not count as a stop of this one
+            Reset();
             g_application.PlayMedia(*item, pMsg->strParam, playlistId);
+          }
         }
         else
         {
