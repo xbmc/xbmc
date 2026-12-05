@@ -9,11 +9,16 @@
 #include "RenderBufferDMA.h"
 
 #include "ServiceBroker.h"
+#include "cores/RetroPlayer/rendering/RenderTranslator.h"
+#include "rendering/capture/CaptureReadback.h"
 #include "utils/BufferObject.h"
+#include "utils/BufferObjectFactory.h"
 #if defined(HAVE_LINUX_DMA_HEAP)
 #include "utils/DMAHeapBufferObject.h"
 #endif
+#include "utils/EGLFence.h"
 #include "utils/EGLImage.h"
+#include "utils/EGLUtils.h"
 #if defined(HAVE_LINUX_MEMFD) && defined(HAVE_LINUX_UDMABUF)
 #include "utils/UDMABufferObject.h"
 #endif
@@ -21,8 +26,19 @@
 #include "windowing/WinSystem.h"
 #include "windowing/linux/WinSystemEGL.h"
 
+#include <cstring>
+
+#include <sys/mman.h>
+
 using namespace KODI;
 using namespace RETRO;
+
+namespace
+{
+// From this size up, uploading a frame costs more than it is worth when a buffer
+// type is available that the GPU can sample in place
+constexpr unsigned int DIRECT_IMPORT_MIN_PIXELS = 1280 * 720;
+} // namespace
 
 CRenderBufferDMA::CRenderBufferDMA(int fourcc)
   : m_fourcc(fourcc),
@@ -38,11 +54,17 @@ CRenderBufferDMA::CRenderBufferDMA(int fourcc)
 
   m_egl = std::make_unique<CEGLImage>(winSystemEGL->GetEGLDisplay());
 
+  if (CEGLUtils::HasExtension(winSystemEGL->GetEGLDisplay(), "EGL_KHR_fence_sync"))
+    m_renderFence = std::make_unique<UTILS::EGL::CEGLFence>(winSystemEGL->GetEGLDisplay());
+
   CLog::Log(LOGDEBUG, "CRenderBufferDMA: using BufferObject type: {}", m_bo->GetName());
 }
 
 CRenderBufferDMA::~CRenderBufferDMA()
 {
+  if (m_renderFence)
+    m_renderFence->DestroyFence();
+
   DeleteTexture();
 }
 
@@ -53,9 +75,35 @@ bool CRenderBufferDMA::Allocate(AVPixelFormat format, unsigned int width, unsign
   m_width = width;
   m_height = height;
 
+  if (m_renderFence && RequiresCoherencyWorkaround() &&
+      m_width * m_height >= DIRECT_IMPORT_MIN_PIXELS)
+  {
+    auto bo = CBufferObjectFactory::CreateBufferObjectByName("CGBMBufferObject");
+    if (bo != nullptr && bo->CreateBufferObject(m_fourcc, m_width, m_height))
+    {
+      // Mapping it gives it the stride the import needs. A buffer the GPU
+      // can't import would never show a picture.
+      bo->GetMemory();
+      bo->ReleaseMemory();
+      const bool imported = CreateImage(*bo);
+      m_egl->DestroyImage();
+      if (imported)
+      {
+        m_bo = std::move(bo);
+        m_writeOnly = true;
+        return true;
+      }
+    }
+  }
+
   m_bo->CreateBufferObject(m_fourcc, m_width, m_height);
 
   return true;
+}
+
+DataAccess CRenderBufferDMA::GetMemoryAccess() const
+{
+  return m_writeOnly ? DataAccess::WRITE_ONLY : CBaseRenderBuffer::GetMemoryAccess();
 }
 
 size_t CRenderBufferDMA::GetFrameSize() const
@@ -76,6 +124,13 @@ uint8_t* CRenderBufferDMA::GetMemory()
   // share one mapping, and it lasts until the last of them is done
   if (m_memoryUsers == 0)
   {
+    // Draws that sample the buffer in place must finish before it is written
+    if (m_renderFence)
+    {
+      m_renderFence->WaitFence();
+      m_renderFence->DestroyFence();
+    }
+
     // Map first, then open CPU access over the mapping that will be written
     uint8_t* const memory = m_bo->GetMemory();
     if (memory == nullptr)
@@ -104,6 +159,53 @@ void CRenderBufferDMA::ReleaseMemory()
   m_bo->ReleaseMemory();
 
   m_memory = nullptr;
+}
+
+bool CRenderBufferDMA::ReadFrame(RENDERING::CAPTURE::ReadbackBuffer& pixels)
+{
+  const int fd = m_bo->GetFd();
+  const size_t stride = m_bo->GetStride();
+  const size_t widthBytes = CRenderTranslator::TranslateWidthToBytes(m_width, m_format);
+  if (fd < 0 || widthBytes == 0 || widthBytes > stride)
+    return false;
+
+  const size_t size = stride * m_height;
+  void* const map = mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
+  if (map == MAP_FAILED)
+    return false;
+
+  pixels.pixels = std::make_unique<uint8_t[]>(widthBytes * m_height);
+
+  m_bo->SyncStart();
+  for (unsigned int row = 0; row < m_height; ++row)
+    std::memcpy(pixels.pixels.get() + widthBytes * row,
+                static_cast<const uint8_t*>(map) + stride * row, widthBytes);
+  m_bo->SyncEnd();
+
+  munmap(map, size);
+
+  pixels.width = m_width;
+  pixels.height = m_height;
+  pixels.stride = static_cast<int>(widthBytes);
+  pixels.format = m_format;
+
+  return true;
+}
+
+void CRenderBufferDMA::MarkRendered()
+{
+  if (m_renderFence && !RequiresCoherencyWorkaround())
+    m_renderPending = true;
+}
+
+void CRenderBufferDMA::FenceRendered()
+{
+  m_renderFence->DestroyFence();
+  m_renderFence->CreateFence();
+  m_renderPending = false;
+
+  // The wait can come from a thread without this context, which can't flush it
+  glFlush();
 }
 
 void CRenderBufferDMA::CreateTexture()
@@ -157,12 +259,25 @@ bool CRenderBufferDMA::UploadTexture()
     return bUploaded;
   }
 
+  const bool imported = CreateImage(*m_bo);
+  if (imported)
+    m_egl->UploadImage(m_textureTarget);
+
+  m_egl->DestroyImage();
+
+  glBindTexture(m_textureTarget, 0);
+
+  return imported;
+}
+
+bool CRenderBufferDMA::CreateImage(IBufferObject& bo)
+{
   std::array<CEGLImage::EglPlane, CEGLImage::MAX_NUM_PLANES> planes;
 
-  planes[0].fd = m_bo->GetFd();
+  planes[0].fd = bo.GetFd();
   planes[0].offset = 0;
-  planes[0].pitch = m_bo->GetStride();
-  planes[0].modifier = m_bo->GetModifier();
+  planes[0].pitch = bo.GetStride();
+  planes[0].modifier = bo.GetModifier();
 
   CEGLImage::EglAttrs attribs;
 
@@ -171,14 +286,7 @@ bool CRenderBufferDMA::UploadTexture()
   attribs.format = m_fourcc;
   attribs.planes = planes;
 
-  if (m_egl->CreateImage(attribs))
-    m_egl->UploadImage(m_textureTarget);
-
-  m_egl->DestroyImage();
-
-  glBindTexture(m_textureTarget, 0);
-
-  return true;
+  return m_egl->CreateImage(attribs);
 }
 
 void CRenderBufferDMA::DeleteTexture()

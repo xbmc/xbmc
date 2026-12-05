@@ -10,6 +10,7 @@
 
 #include "cores/RetroPlayer/buffers/BaseRenderBuffer.h"
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 
@@ -20,6 +21,11 @@ class IBufferObject;
 
 namespace KODI
 {
+namespace UTILS::EGL
+{
+class CEGLFence;
+}
+
 namespace RETRO
 {
 /**
@@ -37,12 +43,32 @@ public:
 
   // Implementation of IRenderBuffer via CBaseRenderBuffer
   bool Allocate(AVPixelFormat format, unsigned int width, unsigned int height) override;
+  DataAccess GetMemoryAccess() const override;
   size_t GetFrameSize() const override;
   uint8_t* GetMemory() override;
   void ReleaseMemory() override;
+  bool ReadFrame(RENDERING::CAPTURE::ReadbackBuffer& pixels) override;
   bool UploadTexture() override;
 
   GLuint TextureID() const { return m_textureId; }
+
+  /*!
+   * \brief Called after drawing from the texture, which the GPU may be
+   * sampling in place
+   */
+  void MarkRendered();
+
+  /*!
+   * \brief True if the buffer was drawn in place since its last fence
+   */
+  bool IsRenderPending() const { return m_renderPending; }
+
+  /*!
+   * \brief Fence the draws so far, so the next write to the buffer waits for them
+   *
+   * Must be called on the rendering thread.
+   */
+  void FenceRendered();
 
 protected:
   virtual bool UploadFromMemory() = 0;
@@ -59,10 +85,14 @@ protected:
 private:
   void CreateTexture();
   void DeleteTexture();
+  bool CreateImage(IBufferObject& bo);
   bool RequiresCoherencyWorkaround() const;
 
   std::unique_ptr<CEGLImage> m_egl;
   std::unique_ptr<IBufferObject> m_bo;
+  bool m_writeOnly{false}; //!< A GBM buffer, mapped for writing only
+  std::unique_ptr<UTILS::EGL::CEGLFence> m_renderFence;
+  std::atomic<bool> m_renderPending{false};
 
   // CPU access to the buffer
   std::mutex m_memoryMutex;

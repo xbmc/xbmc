@@ -354,6 +354,7 @@ private:
   };
   RENDER_STATE m_state = RENDER_STATE::UNCONFIGURED;
   bool m_bHasCachedFrame = false; // Invariant: m_cachedFrame is empty if false
+  unsigned int m_cachedFrameGeneration = 0;
   std::set<std::string> m_failedShaderPresets;
   std::atomic<bool> m_bFlush = {false};
 

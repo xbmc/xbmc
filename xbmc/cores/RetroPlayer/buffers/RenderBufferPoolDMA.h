@@ -11,6 +11,10 @@
 #include "IRenderBuffer.h"
 #include "cores/RetroPlayer/buffers/BaseRenderBufferPool.h"
 
+#include <memory>
+#include <mutex>
+#include <vector>
+
 namespace KODI
 {
 namespace RETRO
@@ -28,6 +32,8 @@ public:
 
   // Implementation of IRenderBufferPool via CBaseRenderBufferPool
   bool IsCompatible(const CRenderVideoSettings& renderSettings) const override;
+  void Return(IRenderBuffer* buffer) override;
+  void FlushRendered() override;
 
 protected:
   // Implementation of CBaseRenderBufferPool
@@ -38,6 +44,10 @@ protected:
 private:
   // Configuration parameters
   int m_fourcc = 0;
+
+  // Buffers drawn in place, waiting to be fenced before they can be reused
+  std::mutex m_pendingMutex;
+  std::vector<std::unique_ptr<IRenderBuffer>> m_pending;
 };
 } // namespace RETRO
 } // namespace KODI
