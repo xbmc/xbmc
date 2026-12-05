@@ -3796,6 +3796,17 @@ int CVideoDatabase::SetFileForMedia(const std::string& fileAndPath,
   }
 }
 
+void CVideoDatabase::MoveFileSettings(const std::string& fileAndPath, int oldIdFile, int newIdFile)
+{
+  // A disc playlist may already have settings of its own, and the unique index on settings.idFile
+  // does not allow them to be moved onto. Keep those and drop the old file's settings instead
+  if (URIUtils::IsBlurayPath(fileAndPath) &&
+      GetSingleValueInt(PrepareSQL("SELECT COUNT(1) FROM settings WHERE idFile=%i", newIdFile)) > 0)
+    m_pDS->exec(PrepareSQL("DELETE FROM settings WHERE idFile=%i", oldIdFile));
+  else
+    m_pDS->exec(PrepareSQL("UPDATE settings SET idFile=%i WHERE idFile=%i", newIdFile, oldIdFile));
+}
+
 int CVideoDatabase::SetFileForEpisode(const std::string& fileAndPath,
                                       int idEpisode,
                                       int oldIdFile,
@@ -3813,7 +3824,7 @@ int CVideoDatabase::SetFileForEpisode(const std::string& fileAndPath,
   {
     m_pDS->exec(
         PrepareSQL("UPDATE episode SET idFile=%i WHERE idEpisode=%i", newIdFile, idEpisode));
-    m_pDS->exec(PrepareSQL("UPDATE settings SET idFile=%i WHERE idFile=%i", newIdFile, oldIdFile));
+    MoveFileSettings(fileAndPath, oldIdFile, newIdFile);
     return DeleteFile(oldIdFile) ? newIdFile : -1;
   }
   catch (...)
@@ -3867,15 +3878,7 @@ int CVideoDatabase::SetFileForMovie(const std::string& fileAndPath,
         PrepareSQL("UPDATE streamdetails SET idFile=%i WHERE idFile=%i AND NOT EXISTS (SELECT 1 "
                    "FROM streamdetails WHERE idFile=%i)",
                    newIdFile, oldIdFile, newIdFile));
-    // A disc playlist may already have settings of its own, and the unique index on settings.idFile
-    // does not allow them to be moved onto. Keep those and drop the old file's settings instead
-    if (URIUtils::IsBlurayPath(fileAndPath) &&
-        GetSingleValueInt(PrepareSQL("SELECT COUNT(1) FROM settings WHERE idFile=%i",
-                                     newIdFile)) > 0)
-      m_pDS->exec(PrepareSQL("DELETE FROM settings WHERE idFile=%i", oldIdFile));
-    else
-      m_pDS->exec(PrepareSQL("UPDATE settings SET idFile=%i WHERE idFile=%i", newIdFile, oldIdFile));
-
+    MoveFileSettings(fileAndPath, oldIdFile, newIdFile);
     return DeleteFile(oldIdFile) ? newIdFile : -1;
   }
   catch (...)
@@ -3902,7 +3905,7 @@ int CVideoDatabase::SetFileForUnknown(const std::string& fileAndPath, int oldIdF
         PrepareSQL("UPDATE streamdetails SET idFile=%i WHERE idFile=%i AND NOT EXISTS (SELECT 1 "
                    "FROM streamdetails WHERE idFile=%i)",
                    newIdFile, oldIdFile, newIdFile));
-    m_pDS->exec(PrepareSQL("UPDATE settings SET idFile=%i WHERE idFile=%i", newIdFile, oldIdFile));
+    MoveFileSettings(fileAndPath, oldIdFile, newIdFile);
 
     return DeleteFile(oldIdFile) ? newIdFile : -1;
   }
