@@ -296,6 +296,12 @@ bool CWinSystemAndroid::Minimize()
   return CXBMCApp::Get().moveTaskToBack(true);
 }
 
+bool CWinSystemAndroid::UseNativeKeyboard()
+{
+  return !CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+      CSettings::SETTING_INPUT_USEAPPLICATIONKEYBOARD);
+}
+
 bool CWinSystemAndroid::Hide()
 {
   return false;

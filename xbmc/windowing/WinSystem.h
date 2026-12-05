@@ -202,6 +202,12 @@ public:
   // text input interface
   virtual std::string GetClipboardText(void);
 
+  /*!
+   * \brief Whether text is entered with the keyboard of the operating system
+   *        instead of Kodi's keyboard dialog.
+   */
+  virtual bool UseNativeKeyboard() { return false; }
+
   // Display event callback
   virtual void Register(IDispResource *resource) = 0;
   virtual void Unregister(IDispResource *resource) = 0;

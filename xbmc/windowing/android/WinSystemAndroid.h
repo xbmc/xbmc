@@ -45,6 +45,7 @@ public:
   void UpdateDisplayModes();
 
   bool HasCursor() override { return false; }
+  bool UseNativeKeyboard() override;
 
   bool Minimize() override;
   bool Hide() override;
