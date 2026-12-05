@@ -42,6 +42,7 @@ struct SinkReply
   float cacheTotal;
   float latency;
   bool hasVolume;
+  bool hasMute;
   bool fallback;
 };
 
@@ -60,6 +61,7 @@ public:
     APPFOCUSED,
     RESERVE,
     VOLUME,
+    MUTE,
     FLUSH,
     TIMEOUT,
     SETSILENCETIMEOUT,
@@ -163,6 +165,7 @@ protected:
   AEAudioFormat m_sinkFormat, m_requestedFormat;
   CEngineStats *m_stats;
   float m_volume;
+  bool m_muted{false};
   int m_sinkLatency;
   std::unique_ptr<CAEBitstreamPacker> m_packer;
   bool m_needIecPack{false};

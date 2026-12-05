@@ -286,6 +286,7 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
             reply.cacheTotal = m_sink->GetCacheTotal();
             reply.latency = m_sink->GetLatency();
             reply.hasVolume = m_sink->HasVolume();
+            reply.hasMute = m_sink->HasMute();
             reply.fallback = m_extFallback;
             m_state = S_TOP_CONFIGURED_IDLE;
             m_extTimeout = 10s;
@@ -346,6 +347,12 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
 
         case CSinkControlProtocol::ARMFILLER:
           m_fillerArmed = m_silenceFiller;
+          return;
+
+        case CSinkControlProtocol::MUTE:
+          m_muted = *reinterpret_cast<bool*>(msg->data);
+          if (m_sink && m_sink->HasMute())
+            m_sink->SetMute(m_muted);
           return;
 
         case CSinkControlProtocol::SETSILENCETIMEOUT:
@@ -1024,6 +1031,8 @@ void CActiveAESink::OpenSink()
   GetDeviceFriendlyName(openedDevice.name);
 
   m_sink->SetVolume(m_volume);
+  if (m_sink->HasMute())
+    m_sink->SetMute(m_muted);
 
 #ifdef WORDS_BIGENDIAN
   if (m_sinkFormat.m_dataFormat == AE_FMT_S16BE)

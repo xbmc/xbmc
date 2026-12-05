@@ -436,6 +436,7 @@ protected:
   float m_volumeScaled; // multiplier to scale samples in order to achieve the volume specified in m_volume
   bool m_muted;
   bool m_sinkHasVolume;
+  bool m_sinkHasMute{false}; // sink mutes at its output, including what it buffered
 
   // viz
   std::vector<IAudioCallback*> m_audioCallback;

@@ -27,6 +27,7 @@
 #include <androidjni/AudioManager.h>
 #include <androidjni/AudioTrack.h>
 #include <androidjni/Build.h>
+#include <androidjni/jutils-details.hpp>
 #include <unistd.h>
 
 // This is an alternative to the linear weighted delay smoothing
@@ -594,6 +595,7 @@ bool CAESinkAUDIOTRACK::Initialize(AEAudioFormat &format, std::string &device)
               m_format.m_channelLayout.Count());
   }
   format = m_format;
+  ApplyMute();
 
   return true;
 }
@@ -1165,6 +1167,37 @@ void CAESinkAUDIOTRACK::Drain()
     m_hw_delay = 0.0;
   m_startPending = true;
   m_startWriteCounter = 0;
+}
+
+bool CAESinkAUDIOTRACK::HasMute()
+{
+  // Scaling an encoded stream is not an option, leave passthrough to the engine
+  return !m_passthrough;
+}
+
+void CAESinkAUDIOTRACK::SetMute(bool mute)
+{
+  m_muted = mute;
+  ApplyMute();
+}
+
+void CAESinkAUDIOTRACK::ApplyMute()
+{
+  if (!IsInitialized() || m_passthrough)
+    return;
+
+  // The track volume is applied by the mixer behind the AudioTrack buffer, so unlike
+  // muting the samples written from now on it also silences what is already buffered.
+  // AudioTrack.setVolume() is not wrapped by libandroidjni.
+  const int ret = jni::call_method<jint>(m_at_jni->get_raw(), "setVolume", "(F)I",
+                                         static_cast<jfloat>(m_muted ? 0.0f : 1.0f));
+  if (xbmc_jnienv()->ExceptionCheck())
+  {
+    xbmc_jnienv()->ExceptionClear();
+    CLog::Log(LOGERROR, "CAESinkAUDIOTRACK::SetMute - setVolume threw an exception");
+  }
+  else if (ret != 0)
+    CLog::Log(LOGERROR, "CAESinkAUDIOTRACK::SetMute - setVolume returned {}", ret);
 }
 
 void CAESinkAUDIOTRACK::Register()

@@ -39,6 +39,8 @@ public:
   void AddPause(unsigned int millis) override;
   void Drain() override;
   void Flush() override;
+  bool HasMute() override;
+  void SetMute(bool mute) override;
   static void          EnumerateDevicesEx(AEDeviceInfoList &list, bool force = false);
   static void Register();
   static std::unique_ptr<IAESink> Create(std::string& device, AEAudioFormat& desiredFormat);
@@ -55,6 +57,7 @@ protected:
 
   int AudioTrackWrite(char* audioData, int offsetInBytes, int sizeInBytes);
   int AudioTrackWrite(char* audioData, int sizeInBytes, int64_t timestamp);
+  void ApplyMute();
 
 private:
   jni::CJNIAudioTrack  *m_at_jni;
@@ -98,6 +101,7 @@ private:
   double m_audiotrackbuffer_sec_orig;
   int                m_encoding;
   double m_pause_ms = 0.0;
+  bool m_muted = false;
   double m_delay = 0.0;
   double m_hw_delay = 0.0;
   bool m_startPending = true;
