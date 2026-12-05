@@ -39,6 +39,7 @@ set(SOURCES ActorProtocol.cpp
             HttpRangeUtils.cpp
             HttpResponse.cpp
             InfoLoader.cpp
+            ItuT35.cpp
             JSONVariantParser.cpp
             JSONVariantWriter.cpp
             LabelFormatter.cpp
@@ -47,6 +48,7 @@ set(SOURCES ActorProtocol.cpp
             Mime.cpp
             MovingSpeed.cpp
             Mp4ChplReader.cpp
+            NalUnits.cpp
             Observer.cpp
             POUtils.cpp
             PlayerUtils.cpp
@@ -59,6 +61,7 @@ set(SOURCES ActorProtocol.cpp
             SaveFileStateJob.cpp
             ScraperUrl.cpp
             Screenshot.cpp
+            SeiMessages.cpp
             SortUtils.cpp
             Speed.cpp
             StreamDetails.cpp
@@ -144,6 +147,7 @@ set(HEADERS ActorProtocol.h
             ISortable.h
             IXmlDeserializable.h
             ItemProperties.h
+            ItuT35.h
             JSONVariantParser.h
             JSONVariantWriter.h
             LabelFormatter.h
@@ -157,6 +161,7 @@ set(HEADERS ActorProtocol.h
             Mime.h
             MovingSpeed.h
             Mp4ChplReader.h
+            NalUnits.h
             Observer.h
             params_check_macros.h
             POUtils.h
@@ -172,6 +177,7 @@ set(HEADERS ActorProtocol.h
             ScopeGuard.h
             ScraperUrl.h
             Screenshot.h
+            SeiMessages.h
             Set.h
             SortUtils.h
             Speed.h

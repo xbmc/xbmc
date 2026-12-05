@@ -11,6 +11,7 @@
 #include "cores/VideoPlayer/DVDStreamInfo.h"
 #include "cores/VideoPlayer/Interface/DemuxPacket.h"
 #include "utils/BitReader.h"
+#include "utils/NalUnits.h"
 #include "utils/StringUtils.h"
 
 #include <algorithm>
@@ -25,14 +26,9 @@ constexpr uint8_t H264_AVCC_CONFIG_VERSION = 1;
 constexpr int H264_AVCC_PROFILE_OFFSET = 1;
 constexpr int H264_AVCC_COMPAT_OFFSET = 2;
 constexpr int H264_AVCC_LEVEL_OFFSET = 3;
-constexpr int H264_AVCC_LENGTH_SIZE_OFFSET = 4;
-constexpr uint8_t H264_AVCC_LENGTH_SIZE_MASK = 0x03;
 constexpr int H264_PROFILE_IDC_MASK = 0xFF;
 constexpr int H264_MAX_LEVEL_IDC = 0xFF;
 constexpr uint8_t H264_CONSTRAINT_SET1_FLAG = 0x40;
-
-constexpr uint8_t H264_NAL_TYPE_MASK = 0x1F;
-constexpr uint8_t H264_NAL_TYPE_IDR = 5;
 
 constexpr int HEVC_HVCC_MIN_EXTRADATA_SIZE = 23;
 constexpr uint8_t HEVC_HVCC_CONFIG_VERSION = 1;
@@ -41,14 +37,8 @@ constexpr int HEVC_HVCC_COMPAT_FLAGS_OFFSET = 2;
 constexpr int HEVC_HVCC_CONSTRAINT_FLAGS_OFFSET = 6;
 constexpr int HEVC_HVCC_CONSTRAINT_FLAGS_SIZE = 6;
 constexpr int HEVC_HVCC_LEVEL_OFFSET = 12;
-constexpr int HEVC_HVCC_LENGTH_SIZE_OFFSET = 21;
-constexpr uint8_t HEVC_HVCC_LENGTH_SIZE_MASK = 0x03;
 constexpr int HEVC_MAX_PROFILE_IDC = 31;
 constexpr int HEVC_DEFAULT_LEVEL_IDC = 120;
-
-constexpr uint8_t HEVC_NAL_TYPE_MASK = 0x3F;
-constexpr uint8_t HEVC_NAL_TYPE_BLA_W_LP = 16;
-constexpr uint8_t HEVC_NAL_TYPE_RSV_IRAP_VCL23 = 23;
 
 constexpr int AV1_AV1C_MIN_EXTRADATA_SIZE = 4;
 constexpr uint8_t AV1_AV1C_MARKER_AND_VERSION = 0x81;
@@ -228,55 +218,32 @@ std::string BuildVP9CodecString(const CDVDStreamInfo& hints)
   return buffer;
 }
 
-using NalPredicate = bool (*)(uint8_t firstHeaderByte);
-
-bool H264NalIsIDR(uint8_t firstHeaderByte)
-{
-  return (firstHeaderByte & H264_NAL_TYPE_MASK) == H264_NAL_TYPE_IDR;
-}
-
-bool HEVCNalIsIRAP(uint8_t firstHeaderByte)
-{
-  const uint8_t type = (firstHeaderByte >> 1) & HEVC_NAL_TYPE_MASK;
-  return type >= HEVC_NAL_TYPE_BLA_W_LP && type <= HEVC_NAL_TYPE_RSV_IRAP_VCL23;
-}
-
 // Walks the NAL units of a sample, length-prefixed when nalLengthSize > 0 and
-// Annex B otherwise, and returns true if any satisfies isKeyNal.
-bool SampleHasKeyNalUnit(const uint8_t* data, int size, int nalLengthSize, NalPredicate isKeyNal)
+// Annex B otherwise, and returns true if any is a keyframe's: an IDR picture's for H.264, an IRAP
+// picture's for HEVC.
+bool SampleHasKeyNalUnit(const uint8_t* data,
+                         int size,
+                         int nalLengthSize,
+                         KODI::UTILS::BITSTREAM::NalCodec codec)
 {
-  if (!data || size <= 0)
+  using namespace KODI::UTILS::BITSTREAM;
+
+  if (!data || size <= 0 || nalLengthSize < 0)
     return false;
 
-  if (nalLengthSize > 0)
+  CNalUnitReader reader(codec, {data, static_cast<size_t>(size)},
+                        static_cast<unsigned int>(nalLengthSize));
+  NalUnit unit;
+  while (reader.Next(unit))
   {
-    int offset = 0;
-    while (offset + nalLengthSize <= size)
+    // A unit of size 0 ends a length-prefixed sample
+    if (unit.data.empty())
     {
-      uint32_t nalSize = 0;
-      for (int i = 0; i < nalLengthSize; ++i)
-        nalSize = (nalSize << 8) | data[offset + i];
-      offset += nalLengthSize;
-      if (nalSize == 0 || nalSize > static_cast<uint32_t>(size - offset))
+      if (nalLengthSize > 0)
         break;
-      if (isKeyNal(data[offset]))
-        return true;
-      offset += static_cast<int>(nalSize);
-    }
-    return false;
-  }
-
-  for (int i = 0; i + 3 < size; ++i)
-  {
-    const bool threeByteStart =
-        data[i] == 0x00 && data[i + 1] == 0x00 && data[i + 2] == ANNEXB_START_CODE_BYTE;
-    const bool fourByteStart = data[i] == 0x00 && data[i + 1] == 0x00 && data[i + 2] == 0x00 &&
-                               data[i + 3] == ANNEXB_START_CODE_BYTE;
-    if (!threeByteStart && !fourByteStart)
       continue;
-
-    const int nalStart = threeByteStart ? i + 3 : i + 4;
-    if (nalStart < size && isKeyNal(data[nalStart]))
+    }
+    if (IsIrap(codec, unit.type))
       return true;
   }
   return false;
@@ -401,8 +368,9 @@ std::optional<CodecConfiguration> GetCodecConfiguration(const CDVDStreamInfo& hi
       config.prependExtradata = config.annexB && HasAnnexBExtradata(hints);
       if (config.hasDescription)
         config.nalLengthSize =
-            (hints.extradata.GetData()[H264_AVCC_LENGTH_SIZE_OFFSET] & H264_AVCC_LENGTH_SIZE_MASK) +
-            1;
+            static_cast<int>(KODI::UTILS::BITSTREAM::AvcCLengthSize(
+                                 {hints.extradata.GetData(), hints.extradata.GetSize()})
+                                 .value_or(4));
       return config;
     case AV_CODEC_ID_HEVC:
       config.codecString = BuildHEVCCodecString(hints);
@@ -411,8 +379,9 @@ std::optional<CodecConfiguration> GetCodecConfiguration(const CDVDStreamInfo& hi
       config.prependExtradata = config.annexB && HasAnnexBExtradata(hints);
       if (config.hasDescription)
         config.nalLengthSize =
-            (hints.extradata.GetData()[HEVC_HVCC_LENGTH_SIZE_OFFSET] & HEVC_HVCC_LENGTH_SIZE_MASK) +
-            1;
+            static_cast<int>(KODI::UTILS::BITSTREAM::HvcCLengthSize(
+                                 {hints.extradata.GetData(), hints.extradata.GetSize()})
+                                 .value_or(4));
       return config;
     case AV_CODEC_ID_VP8:
       config.codecString = "vp8";
@@ -459,9 +428,11 @@ bool PacketIsKeyFrame(const CDVDStreamInfo& hints, const DemuxPacket& packet, in
   switch (hints.codec)
   {
     case AV_CODEC_ID_H264:
-      return SampleHasKeyNalUnit(packet.pData, packet.iSize, nalLengthSize, H264NalIsIDR);
+      return SampleHasKeyNalUnit(packet.pData, packet.iSize, nalLengthSize,
+                                 KODI::UTILS::BITSTREAM::NalCodec::H264);
     case AV_CODEC_ID_HEVC:
-      return SampleHasKeyNalUnit(packet.pData, packet.iSize, nalLengthSize, HEVCNalIsIRAP);
+      return SampleHasKeyNalUnit(packet.pData, packet.iSize, nalLengthSize,
+                                 KODI::UTILS::BITSTREAM::NalCodec::HEVC);
     case AV_CODEC_ID_VP8:
       return VP8SampleIsKeyFrame(packet.pData, packet.iSize);
     case AV_CODEC_ID_VP9:

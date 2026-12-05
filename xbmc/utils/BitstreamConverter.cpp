@@ -9,13 +9,14 @@
 #include "BitstreamConverter.h"
 
 #include "HevcSei.h"
+#include "NalUnits.h"
+#include "SeiMessages.h"
 #include "utils/BitReader.h"
 #include "utils/log.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <limits>
-#include <memory>
 #include <tuple>
 #include <vector>
 
@@ -96,50 +97,9 @@ enum
   SEI_TONE_MAPPING
 };
 
-static const uint8_t* avc_find_startcode_internal(const uint8_t* p, const uint8_t* end)
-{
-  const uint8_t* a = p + 4 - ((intptr_t)p & 3);
-
-  for (end -= 3; p < a && p < end; p++)
-  {
-    if (p[0] == 0 && p[1] == 0 && p[2] == 1)
-      return p;
-  }
-
-  for (end -= 3; p < end; p += 4)
-  {
-    uint32_t x = *(const uint32_t*)p;
-    if ((x - 0x01010101) & (~x) & 0x80808080) // generic
-    {
-      if (p[1] == 0)
-      {
-        if (p[0] == 0 && p[2] == 1)
-          return p;
-        if (p[2] == 0 && p[3] == 1)
-          return p + 1;
-      }
-      if (p[3] == 0)
-      {
-        if (p[2] == 0 && p[4] == 1)
-          return p + 2;
-        if (p[4] == 0 && p[5] == 1)
-          return p + 3;
-      }
-    }
-  }
-
-  for (end += 3; p < end; p++)
-  {
-    if (p[0] == 0 && p[1] == 0 && p[2] == 1)
-      return p;
-  }
-
-  return end + 3;
-}
-
 static const uint8_t* avc_find_startcode(const uint8_t* p, const uint8_t* end)
 {
-  const uint8_t* out = avc_find_startcode_internal(p, end);
+  const uint8_t* out = KODI::UTILS::BITSTREAM::FindStartCode(p, end);
   if (p < out && out < end && !out[-1])
     out--;
   return out;
@@ -147,22 +107,21 @@ static const uint8_t* avc_find_startcode(const uint8_t* p, const uint8_t* end)
 
 static FFmpegExtraData hevc_parameter_sets(const uint8_t* data, int size)
 {
-  const uint8_t* const end = data + size;
-  const uint8_t* start = avc_find_startcode(data, end);
-  std::vector<uint8_t> parameterSets;
-  while (start < end)
-  {
-    const uint8_t* nal = start;
-    while (nal < end && !*nal)
-      ++nal;
-    if (nal >= end || *nal++ != 1 || nal >= end)
-      break;
+  using namespace KODI::UTILS::BITSTREAM;
 
-    const uint8_t* next = avc_find_startcode(nal, end);
-    const uint8_t type = (*nal >> 1) & 0x3f;
-    if (type == HEVC_NAL_VPS || type == HEVC_NAL_SPS || type == HEVC_NAL_PPS)
-      parameterSets.insert(parameterSets.end(), start, next);
-    start = next;
+  std::vector<uint8_t> parameterSets;
+  CNalUnitReader reader(NalCodec::HEVC, {data, static_cast<size_t>(size)}, 0);
+  NalUnit unit;
+  while (reader.Next(unit))
+  {
+    if (unit.type != HEVC_NAL_VPS && unit.type != HEVC_NAL_SPS && unit.type != HEVC_NAL_PPS)
+      continue;
+
+    // The unit with its start code, four bytes long when a zero byte comes before it
+    const size_t start{unit.offset > 0 && data[unit.offset - 1] == 0 ? unit.offset - 1
+                                                                     : unit.offset};
+    const std::span<const uint8_t> nal{WithoutTrailingZeros(unit.data)};
+    parameterSets.insert(parameterSets.end(), data + start, nal.data() + nal.size());
   }
   return parameterSets.empty() ? FFmpegExtraData{}
                                : FFmpegExtraData{parameterSets.data(), parameterSets.size()};
@@ -170,38 +129,16 @@ static FFmpegExtraData hevc_parameter_sets(const uint8_t* data, int size)
 
 static bool has_sei_recovery_point(const uint8_t* p, const uint8_t* end, int headerSize = 1)
 {
-  if (end - p <= headerSize)
-    return false;
-  p += headerSize;
-  while (p < end)
+  using namespace KODI::UTILS::BITSTREAM;
+
+  // Payload sizes count the bytes of the RBSP, without the emulation prevention bytes
+  std::vector<uint8_t> rbsp;
+  RemoveEmulationPrevention({p, static_cast<size_t>(end - p)}, headerSize, rbsp);
+  for (const SeiMessage& message : ReadSeiMessages(rbsp, headerSize))
   {
-    size_t pt = 0;
-    uint8_t byte;
-    do
-    {
-      if (p == end)
-        return false;
-      byte = *p++;
-      pt += byte;
-    } while (byte == 0xFF);
-
-    size_t ps = 0;
-    do
-    {
-      if (p == end)
-        return false;
-      byte = *p++;
-      ps += byte;
-    } while (byte == 0xFF);
-
-    if (ps > static_cast<size_t>(end - p))
-      return false;
-
-    if (pt == SEI_RECOVERY_POINT)
-      return ps != 0;
-    p += ps;
+    if (message.payloadType == SEI_RECOVERY_POINT)
+      return message.payloadSize != 0;
   }
-
   return false;
 }
 
@@ -270,8 +207,9 @@ void CBitstreamConverter::Close()
 {
   av_bsf_free(&m_bitstreamFilter);
 
-  if (m_convertBuffer)
-    av_free(m_convertBuffer), m_convertBuffer = NULL;
+  av_packet_free(&m_convertPacket);
+  m_rewrittenPacket = {};
+  m_convertBuffer = nullptr;
   m_convertSize = 0;
 
   m_extraData = {};
@@ -281,11 +219,10 @@ void CBitstreamConverter::Close()
 
 bool CBitstreamConverter::Convert(uint8_t* pData, int iSize)
 {
-  if (m_convertBuffer)
-  {
-    av_free(m_convertBuffer);
-    m_convertBuffer = NULL;
-  }
+  // The previous packet's buffer is given up
+  if (m_convertPacket)
+    av_packet_unref(m_convertPacket);
+  m_convertBuffer = nullptr;
   m_convertSize = 0;
 
   return pData && iSize > 0 && m_convert_bitstream && BitstreamConvert(pData, iSize);
@@ -380,7 +317,11 @@ bool CBitstreamConverter::BitstreamConvertInit(const char* filterName,
             : FFmpegExtraData{output->extradata, static_cast<size_t>(output->extradata_size)};
   }
 
-  m_nalLengthSize = (extraData[m_codec == AV_CODEC_ID_H264 ? 4 : 21] & 3) + 1;
+  const std::span<const uint8_t> record{extraData, static_cast<size_t>(extraDataSize)};
+  m_nalLengthSize = static_cast<uint8_t>((m_codec == AV_CODEC_ID_H264
+                                              ? KODI::UTILS::BITSTREAM::AvcCLengthSize(record)
+                                              : KODI::UTILS::BITSTREAM::HvcCLengthSize(record))
+                                             .value_or(4));
   m_convert_bitstream = true;
   return true;
 }
@@ -401,49 +342,44 @@ bool CBitstreamConverter::IsIDR(uint8_t unit_type)
 
 bool CBitstreamConverter::HasRecoveryPoint(const uint8_t* data, int size)
 {
-  const uint8_t* const end = data + size;
+  using namespace KODI::UTILS::BITSTREAM;
+
   const bool h264 = m_codec == AV_CODEC_ID_H264;
   const uint8_t nalSps =
       h264 ? static_cast<uint8_t>(AVC_NAL_SPS) : static_cast<uint8_t>(HEVC_NAL_SPS);
   const uint8_t nalSei =
       h264 ? static_cast<uint8_t>(AVC_NAL_SEI) : static_cast<uint8_t>(HEVC_NAL_SEI_PREFIX);
-  while (data < end)
+  CNalUnitReader reader(h264 ? NalCodec::H264 : NalCodec::HEVC, {data, static_cast<size_t>(size)},
+                        m_nalLengthSize);
+  NalUnit unit;
+  while (reader.Next(unit))
   {
-    if (end - data < m_nalLengthSize)
-      return false;
-
-    uint32_t nalSize = 0;
-    for (uint8_t i = 0; i < m_nalLengthSize; ++i)
-      nalSize = (nalSize << 8) | *data++;
-    if (nalSize > static_cast<size_t>(end - data))
-      return false;
-    if (nalSize == 0)
+    if (unit.data.empty())
       continue;
 
-    const uint8_t unitType = h264 ? (*data & 0x1f) : ((*data >> 1) & 0x3f);
-    if (unitType == nalSps || IsIDR(unitType) ||
-        (unitType == nalSei && has_sei_recovery_point(data, data + nalSize, h264 ? 1 : 2)))
+    const uint8_t* const nal{unit.data.data()};
+    if (unit.type == nalSps || IsIDR(unit.type) ||
+        (unit.type == nalSei && has_sei_recovery_point(nal, nal + unit.data.size(), h264 ? 1 : 2)))
       return true;
-    data += nalSize;
   }
   return false;
 }
 
 bool CBitstreamConverter::BitstreamConvert(const uint8_t* pData, int iSize)
 {
-  const auto freePacket = [](AVPacket* packetToFree) { av_packet_free(&packetToFree); };
-  std::unique_ptr<AVPacket, decltype(freePacket)> packet{av_packet_alloc(), freePacket};
-  if (!packet)
+  // The filter's output packet is kept, to be handed out when it isn't rewritten
+  if (!m_convertPacket && !(m_convertPacket = av_packet_alloc()))
     return false;
+  AVPacket* const packet{m_convertPacket};
 
-  int result{av_new_packet(packet.get(), iSize)};
+  int result{av_new_packet(packet, iSize)};
   if (result >= 0)
   {
     std::copy_n(pData, iSize, packet->data);
-    result = av_bsf_send_packet(m_bitstreamFilter, packet.get());
+    result = av_bsf_send_packet(m_bitstreamFilter, packet);
   }
   if (result >= 0)
-    result = av_bsf_receive_packet(m_bitstreamFilter, packet.get());
+    result = av_bsf_receive_packet(m_bitstreamFilter, packet);
 
   if (result < 0)
   {
@@ -462,28 +398,39 @@ bool CBitstreamConverter::BitstreamConvert(const uint8_t* pData, int iSize)
 
 bool CBitstreamConverter::ProcessAnnexB(uint8_t* data, int size)
 {
-  const uint8_t* const bufferEnd{data + size};
-  const uint8_t* nalStart{avc_find_startcode(data, bufferEnd)};
+  if (size <= 0)
+    return false;
+
+  // Without Dolby Vision or HDR10+ changes, the filter's output is handed out as it is
+  const bool rewrite{m_removeDovi || m_removeHdr10Plus || m_convert_dovi || m_setDoviZeroLevel5};
+  if (!rewrite)
+  {
+    m_convertBuffer = data;
+    m_convertSize = size;
+    return true;
+  }
+
+  using namespace KODI::UTILS::BITSTREAM;
+
+  CNalUnitReader reader(m_codec == AV_CODEC_ID_H264 ? NalCodec::H264 : NalCodec::HEVC,
+                        {data, static_cast<size_t>(size)}, 0);
+  NalUnit unit;
 
 #ifdef HAVE_LIBDOVI
   const DoviData* rpuData{nullptr};
 #endif
 
   std::vector<uint8_t> finalPrefixSeiNalu;
-  std::vector<uint8_t> output;
-  const bool rewrite{m_removeDovi || m_removeHdr10Plus || m_convert_dovi || m_setDoviZeroLevel5};
-  while (nalStart < bufferEnd)
+  // Reused from packet to packet, so it is allocated once it is large enough
+  std::vector<uint8_t>& output{m_rewrittenPacket};
+  output.clear();
+  while (reader.Next(unit))
   {
-    while (nalStart < bufferEnd && !*nalStart)
-      ++nalStart;
-    if (nalStart >= bufferEnd || *nalStart++ != 1 || nalStart >= bufferEnd)
-      break;
-
-    const uint8_t* nalEnd{avc_find_startcode(nalStart, bufferEnd)};
-    const int nalSize{static_cast<int>(nalEnd - nalStart)};
-    const uint8_t unitType{m_codec == AV_CODEC_ID_H264
-                               ? static_cast<uint8_t>(*nalStart & 0x1f)
-                               : static_cast<uint8_t>((*nalStart >> 1) & 0x3f)};
+    // Without the zero byte of a four byte start code after it
+    const std::span<const uint8_t> nal{WithoutTrailingZeros(unit.data)};
+    const uint8_t* const nalStart{nal.data()};
+    const int nalSize{static_cast<int>(nal.size())};
+    const uint8_t unitType{unit.type};
 
     bool writeBuffer{true};
     const uint8_t* bufferToWrite{nalStart};
@@ -534,7 +481,7 @@ bool CBitstreamConverter::ProcessAnnexB(uint8_t* data, int size)
       }
     }
 
-    if (rewrite && writeBuffer)
+    if (writeBuffer)
     {
       const size_t startCodeSize{output.empty() || unitType == HEVC_NAL_UNSPEC62 ? 4U : 3U};
       if (output.size() > static_cast<size_t>(std::numeric_limits<int>::max()) - startCodeSize ||
@@ -564,20 +511,13 @@ bool CBitstreamConverter::ProcessAnnexB(uint8_t* data, int size)
 
     if (containsHdr10Plus && !finalPrefixSeiNalu.empty())
       finalPrefixSeiNalu.clear();
-
-    nalStart = nalEnd;
   }
 
-  const uint8_t* outputData{rewrite ? output.data() : data};
-  const size_t outputSize{rewrite ? output.size() : static_cast<size_t>(size)};
-  if (outputSize == 0)
+  if (output.empty())
     return false;
 
-  m_convertBuffer = static_cast<uint8_t*>(av_memdup(outputData, outputSize));
-  if (!m_convertBuffer)
-    return false;
-
-  m_convertSize = static_cast<int>(outputSize);
+  m_convertBuffer = output.data();
+  m_convertSize = static_cast<int>(output.size());
   return true;
 }
 
