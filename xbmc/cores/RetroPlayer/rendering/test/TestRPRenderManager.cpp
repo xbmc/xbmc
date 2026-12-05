@@ -9,6 +9,7 @@
 #include "cores/DataCacheCore.h"
 #include "cores/RetroPlayer/buffers/BaseRenderBufferPool.h"
 #include "cores/RetroPlayer/buffers/video/RenderBufferSysMem.h"
+#include "cores/RetroPlayer/guibridge/IGUIRenderSettings.h"
 #include "cores/RetroPlayer/playback/test/PlaybackTestEnvironment.h"
 #include "cores/RetroPlayer/rendering/VideoRenderers/RPBaseRenderer.h"
 #include "cores/RetroPlayer/streams/RPStreamManager.h"
@@ -35,8 +36,15 @@ namespace
 class CTestBuffer : public CRenderBufferSysMem
 {
 public:
-  bool UploadTexture() override { return true; }
+  bool UploadTexture() override { return false; }
   int References() const { return m_refCount; }
+};
+
+class CTestControlSettings : public IGUIRenderSettings
+{
+public:
+  CRenderSettings GetSettings() const override { return {}; }
+  CRect GetDimensions() const override { return {0, 0, 160, 144}; }
 };
 
 class CHardwareTestBuffer : public CTestBuffer
@@ -295,6 +303,26 @@ TEST_F(TestRPRenderManager, InitialStartup)
   m_environment.Renderer().FrameMove();
   RenderControl();
   ExpectVideoBuffer();
+}
+
+TEST_F(TestRPRenderManager, NewRendererPreservesPausedFrameRotation)
+{
+  auto& manager = m_environment.Renderer();
+  manager.Initialize();
+  Configure();
+  manager.FrameMove();
+  manager.SetSpeed(0.0);
+
+  const std::vector<uint8_t> pixels(160 * 144 * 4, 0x5a);
+  manager.AddFrame(pixels.data(), pixels.size(), 160, 144, 1.25f, 90);
+  ASSERT_EQ(m_pool->lastBuffer, nullptr);
+
+  const CTestControlSettings settings;
+  manager.RenderControl(false, false, settings.GetDimensions(), &settings);
+
+  ASSERT_NE(m_pool->lastBuffer, nullptr);
+  EXPECT_EQ(m_pool->lastBuffer->GetRotation(), 90U);
+  EXPECT_FLOAT_EQ(m_pool->lastBuffer->GetDisplayAspectRatio(), 1.25f);
 }
 
 TEST_F(TestRPRenderManager, ResetWithFlushBeforeRendering)
