@@ -73,6 +73,8 @@ constexpr const char* BROADCAST_RGB = "Broadcast RGB";
 constexpr const char* BROADCAST_RGB_AUTOMATIC = "Automatic";
 constexpr const char* BROADCAST_RGB_FULL = "Full";
 constexpr const char* BROADCAST_RGB_LIMITED = "Limited 16:235";
+// not in mainline: out of tree drivers only, passes the pixels through but signals limited range
+constexpr const char* BROADCAST_RGB_LIMITED_PASSTHROUGH = "Limited-Passthrough";
 
 // These map to the definitions in the linux kernel
 // drivers/gpu/drm/drm_connector.c
@@ -184,7 +186,10 @@ CWinSystemGbm::CWinSystemGbm()
   // registered for the lifetime of the object: applying the setting cycles the window system,
   // which would otherwise unregister the callback that is doing the applying
   CServiceBroker::GetSettingsComponent()->GetSettings()->GetSettingsManager()->RegisterCallback(
-      this, {SETTING_VIDEOSCREEN_LIMITGUISIZE, SETTING_VIDEOSCREEN_COLORRANGE});
+      this,
+      {SETTING_VIDEOSCREEN_LIMITGUISIZE, SETTING_VIDEOSCREEN_BROADCASTRGB,
+       CSettings::SETTING_VIDEOSCREEN_LIMITEDRANGE, CSettings::SETTING_VIDEOPLAYER_USEPRIMEDECODER,
+       CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER});
 }
 
 CWinSystemGbm::~CWinSystemGbm()
@@ -281,13 +286,11 @@ bool CWinSystemGbm::InitWindowSystem()
   if (!settings)
     return false;
 
-  MigrateLimitedRangeSetting();
-  if (auto rangeSetting = settings->GetSetting(SETTING_VIDEOSCREEN_COLORRANGE))
+  MigrateColorRangeSetting();
+  if (auto broadcastRgbSetting = settings->GetSetting(SETTING_VIDEOSCREEN_BROADCASTRGB))
   {
-    m_colorRange = settings->GetInt(SETTING_VIDEOSCREEN_COLORRANGE);
-    rangeSetting->SetVisible(true);
-    if (auto legacySetting = settings->GetSetting(CSettings::SETTING_VIDEOSCREEN_LIMITEDRANGE))
-      legacySetting->SetVisible(false);
+    m_broadcastRgb = settings->GetInt(SETTING_VIDEOSCREEN_BROADCASTRGB);
+    broadcastRgbSetting->SetVisible(true);
   }
 
   auto setting = settings->GetSetting(SETTING_VIDEOSCREEN_LIMITGUISIZE);
@@ -366,52 +369,73 @@ void CWinSystemGbm::OnSettingChanged(const std::shared_ptr<const CSetting>& sett
     // videoscreen.screenmode
     CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &m_limitGuiSizeCallback);
   }
-  else if (setting->GetId() == SETTING_VIDEOSCREEN_COLORRANGE)
+  else if (setting->GetId() == SETTING_VIDEOSCREEN_BROADCASTRGB)
   {
-    m_colorRange = std::static_pointer_cast<const CSettingInt>(setting)->GetValue();
+    m_broadcastRgb = std::static_pointer_cast<const CSettingInt>(setting)->GetValue();
 
-    if (m_migratingColorRange)
-      return;
-
-    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &m_colorRangeCallback);
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &m_broadcastRgbCallback);
+  }
+  else if (setting->GetId() == CSettings::SETTING_VIDEOSCREEN_LIMITEDRANGE ||
+           setting->GetId() == CSettings::SETTING_VIDEOPLAYER_USEPRIMEDECODER ||
+           setting->GetId() == CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER)
+  {
+    // "Auto" resolves differently while Kodi renders limited range itself, so re-evaluate it
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &m_broadcastRgbCallback);
   }
 }
 
-void CWinSystemGbm::ApplyColorRangeSetting(void* userptr)
+void CWinSystemGbm::ApplyBroadcastRgbSetting(void* userptr)
 {
   static_cast<CWinSystemGbm*>(userptr)->ApplyBroadcastRange();
 }
 
-ColorRange CWinSystemGbm::GetColorRange() const
+BroadcastRgb CWinSystemGbm::GetBroadcastRgb() const
 {
-  const int value = m_colorRange;
-  if (value < static_cast<int>(ColorRange::AUTO) || value > static_cast<int>(ColorRange::LIMITED))
-    return ColorRange::AUTO;
+  const int value = m_broadcastRgb;
+  if (value < static_cast<int>(BroadcastRgb::AUTO) ||
+      value > static_cast<int>(BroadcastRgb::LIMITED))
+    return BroadcastRgb::AUTO;
 
-  return static_cast<ColorRange>(value);
+  return static_cast<BroadcastRgb>(value);
 }
 
-void CWinSystemGbm::MigrateLimitedRangeSetting()
+bool CWinSystemGbm::IsKodiLimitedRange() const
 {
   const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
 
   if (!settings->GetBool(CSettings::SETTING_VIDEOSCREEN_LIMITEDRANGE))
+    return false;
+
+  // same check as CDRMUtils::GetResolutionInfo()
+  const bool directToPlane = settings->GetBool(CSettings::SETTING_VIDEOPLAYER_USEPRIMEDECODER) &&
+                             settings->GetInt(CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER) == 0;
+
+  return !(directToPlane && GetBroadcastRgb() == BroadcastRgb::AUTO);
+}
+
+void CWinSystemGbm::MigrateColorRangeSetting()
+{
+  // values of the "Colour range" setting that this replaces
+  constexpr int LEGACY_FULL = 1;
+  constexpr int LEGACY_LIMITED = 2;
+
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+
+  const int legacy = settings->GetInt(SETTING_VIDEOSCREEN_COLORRANGE);
+  if (legacy == 0)
     return;
 
-  const auto rangeSetting = settings->GetSetting(SETTING_VIDEOSCREEN_COLORRANGE);
-  if (!rangeSetting)
-    return;
+  CLog::LogF(LOGINFO, "migrating the colour range setting ({})", legacy);
 
-  // cleared either way, or choosing Auto later would be undone by the next start
-  if (rangeSetting->IsDefault())
-  {
-    CLog::LogF(LOGINFO, "migrating \"use limited colour range\" to the colour range setting");
-    m_migratingColorRange = true;
-    settings->SetInt(SETTING_VIDEOSCREEN_COLORRANGE, static_cast<int>(ColorRange::LIMITED));
-    m_migratingColorRange = false;
-  }
+  // "Limited" made Kodi render limited range where the driver had no Broadcast RGB, and "Full"
+  // set the driver to Full
+  if (legacy == LEGACY_LIMITED)
+    settings->SetBool(CSettings::SETTING_VIDEOSCREEN_LIMITEDRANGE, true);
+  else if (legacy == LEGACY_FULL)
+    settings->SetInt(SETTING_VIDEOSCREEN_BROADCASTRGB, static_cast<int>(BroadcastRgb::FULL));
 
-  settings->SetBool(CSettings::SETTING_VIDEOSCREEN_LIMITEDRANGE, false);
+  // back to the default, so it is done once and a later change is not undone by the next start
+  settings->SetInt(SETTING_VIDEOSCREEN_COLORRANGE, 0);
 }
 
 void CWinSystemGbm::ApplyBroadcastRange(bool retry)
@@ -430,22 +454,40 @@ void CWinSystemGbm::ApplyBroadcastRange(bool retry)
   if (connector->IsPropertyImmutable(BROADCAST_RGB).value_or(false))
     return;
 
+  // Kodi renders limited range itself, so the driver must not compress again: use "Full", or
+  // "Limited-Passthrough" (not in mainline), which also signals limited range
+  const bool kodiLimited = IsKodiLimitedRange();
+
   const char* targetName = BROADCAST_RGB_AUTOMATIC;
-  switch (GetColorRange())
+  switch (GetBroadcastRgb())
   {
-    case ColorRange::FULL:
+    case BroadcastRgb::FULL:
       targetName = BROADCAST_RGB_FULL;
       break;
-    case ColorRange::LIMITED:
+    case BroadcastRgb::LIMITED:
       targetName = BROADCAST_RGB_LIMITED;
+      if (kodiLimited)
+        CLog::LogF(LOGWARNING,
+                   "\"Broadcast RGB\" is Limited while Kodi renders limited range itself, "
+                   "the picture is compressed twice");
       break;
-    case ColorRange::AUTO:
+    case BroadcastRgb::AUTO:
+      if (kodiLimited)
+      {
+        const bool hasPassthrough =
+            connector->GetPropertyEnumValue(BROADCAST_RGB, BROADCAST_RGB_LIMITED_PASSTHROUGH)
+                .has_value();
+        targetName = hasPassthrough ? BROADCAST_RGB_LIMITED_PASSTHROUGH : BROADCAST_RGB_FULL;
+      }
       break;
   }
 
   const auto target = connector->GetPropertyEnumValue(BROADCAST_RGB, targetName);
   if (!target)
+  {
+    CLog::LogF(LOGDEBUG, "connector \"{}\" has no \"{}\" value", BROADCAST_RGB, targetName);
     return;
+  }
 
   // always queue it, to replace a pending value that is not committed yet
   if (!drm->AddProperty(connector, BROADCAST_RGB, *target))
@@ -480,20 +522,6 @@ void CWinSystemGbm::RetryBroadcastRange()
   }
 
   ApplyBroadcastRange(true);
-}
-
-void CWinSystemGbm::UpdateDriverLimitedRange()
-{
-  bool limited = false;
-
-  if (const CDRMConnector* connector = m_DRM ? m_DRM->GetConnector() : nullptr)
-  {
-    const auto current = connector->GetPropertyValue(BROADCAST_RGB);
-    const auto limitedValue = connector->GetPropertyEnumValue(BROADCAST_RGB, BROADCAST_RGB_LIMITED);
-    limited = current && limitedValue && *current == *limitedValue;
-  }
-
-  m_driverLimitedRange = limited;
 }
 
 void CWinSystemGbm::ApplyLimitGuiSize(void* userptr)
@@ -591,7 +619,6 @@ void CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async)
 
   m_DRM->FlipPage(bo, rendered, videoLayer, async);
 
-  UpdateDriverLimitedRange();
   RetryBroadcastRange();
 
   // !videoLayer alone cannot gate teardown: FlipPage also runs with videoLayer
@@ -611,11 +638,7 @@ void CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async)
 
 bool CWinSystemGbm::UseLimitedColor()
 {
-  // the driver converts while limited is committed, so don't compress a second time
-  if (m_driverLimitedRange)
-    return false;
-
-  return GetColorRange() == ColorRange::LIMITED;
+  return IsKodiLimitedRange();
 }
 
 bool CWinSystemGbm::Hide()

@@ -243,6 +243,20 @@
           <control type="toggle" />
         </setting>
         <setting id="videoscreen.colorrange" type="integer" label="36922" help="36925">
+          <!-- legacy, only read to migrate it to videoscreen.limitedrange/broadcastrgb -->
+          <visible>false</visible>
+          <level>3</level>
+          <default>0</default>
+          <constraints>
+            <options>
+              <option label="16316">0</option>
+              <option label="36923">1</option>
+              <option label="36924">2</option>
+            </options>
+          </constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="videoscreen.broadcastrgb" type="integer" label="36922" help="36925">
           <visible>false</visible>
           <level>3</level>
           <default>0</default>
@@ -250,7 +264,7 @@
             <options>
               <option label="16316">0</option> <!-- Auto -->
               <option label="36923">1</option> <!-- Full -->
-              <option label="36924">2</option> <!-- Limited -->
+              <option label="36924">2</option> <!-- Limited (driver compresses) -->
             </options>
           </constraints>
           <control type="list" format="string" />
