@@ -27,14 +27,15 @@ public:
   CEGLFence& operator=(CEGLFence const& other) = delete;
 
   void CreateFence();
+  bool TryCreateFence();
   void DestroyFence();
   /*!
-   * \brief Block until the fence from CreateFence() is signaled
+   * \brief Wait for the fence from CreateFence() to signal within the timeout
    *
    * The commands before the fence must have been flushed when called from a
    * thread that doesn't have their context current.
    */
-  void WaitFence();
+  bool WaitFence(EGLTimeKHR timeout = EGL_FOREVER_KHR);
   bool IsSignaled();
   bool HasFence() const { return m_fence != EGL_NO_SYNC_KHR; }
 
