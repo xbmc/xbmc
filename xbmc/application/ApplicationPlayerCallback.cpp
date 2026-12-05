@@ -71,11 +71,15 @@ bool ShouldUpdateStreamDetails(const CFileItem& file)
                             URIUtils::IsBlurayMenuPath(file.GetDynPath()) ||
                             NETWORK::IsInternetStream(file)};
 
+  // A library item from an add-on can't be probed when scanned, as its file is the add-on's url
+  const bool isAddonLibraryItem{file.HasVideoInfoTag() && file.GetVideoInfoTag()->m_iDbId > 0 &&
+                                URIUtils::IsPlugin(file.GetVideoInfoTag()->m_strFileNameAndPath)};
+
   // Stream details may be already set from a previous playback or nfo
   const bool hasNoStreamDetails{!file.HasVideoInfoTag() ||
                                 !file.GetVideoInfoTag()->HasStreamDetails()};
 
-  return hasNoStreamDetails && isDiscOrStream;
+  return hasNoStreamDetails && (isDiscOrStream || isAddonLibraryItem);
 }
 } // namespace
 
