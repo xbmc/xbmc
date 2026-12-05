@@ -181,6 +181,10 @@ void CApplicationMessageHandling::ReloadSkinIfNeeded(void* data)
 
 void CApplicationMessageHandling::ScheduleSkinReload()
 {
+  // the messenger stops with Kodi, so the reload would never run
+  if (m_app.IsStopping())
+    return;
+
   // the timer callback checks again whether the reload is needed
   if (m_skinReloadTimer.IsRunning())
     m_skinReloadTimer.RestartAsync(SKIN_RELOAD_DELAY);
