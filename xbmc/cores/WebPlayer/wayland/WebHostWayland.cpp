@@ -402,6 +402,11 @@ void CWebHostWayland::ForgetView(const std::string& profile)
   m_views.erase(view);
 }
 
+void CWebHostWayland::ClearProfile(const std::string& profile)
+{
+  m_host->WebClearProfile(profile);
+}
+
 void CWebHostWayland::SetUserAgent(const std::string& profile, const std::string& userAgent)
 {
   m_host->WebViewSetUserAgent(profile, userAgent);

@@ -857,6 +857,20 @@ void CWebClientManager::OnEngineReady()
     m_host->WantView(profile, uplink);
 }
 
+void CWebClientManager::OnWebAppUninstalled(const std::string& profile, bool removeData)
+{
+  std::unique_lock lock(m_lock);
+  if (!m_host || profile == DEFAULT_PROFILE || !m_host->IsValidName(profile))
+    return;
+
+  if (removeData)
+    m_host->ClearProfile(profile);
+  CObserverCall observer = ObserverOf(profile);
+  lock.unlock();
+  if (observer)
+    observer->OnWebAppUninstalled(profile);
+}
+
 std::string CWebClientManager::UplinkOf(const std::string& profile) const
 {
   ADDON::AddonPtr addon;

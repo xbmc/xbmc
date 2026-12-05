@@ -53,6 +53,7 @@ public:
     wanted.push_back(profile);
   }
   void CloseView(const std::string&) override {}
+  void ClearProfile(const std::string&) override {}
   void SetUserAgent(const std::string&, const std::string&) override {}
   void SetViewport(const std::string&, uint32_t, uint32_t) override {}
   void SetSoftwareVideoDecoding(const std::string&, bool) override {}
@@ -131,6 +132,7 @@ public:
   }
   void OnWebViewExit(const std::string&) override {}
   void OnWebViewMediaState(const std::string&, bool, bool, bool) override {}
+  void OnWebAppUninstalled(const std::string&) override {}
 
   int available{0};
   int unavailable{0};

@@ -257,6 +257,11 @@ public:
   virtual void WantView(const std::string& profile, const std::string& uplink) = 0;
   virtual void CloseView(const std::string& profile) = 0;
 
+  /*!
+   * \brief Have the engine discard what the pages of a profile stored
+   */
+  virtual void ClearProfile(const std::string& profile) = 0;
+
   // configuration of a view before it loads its first page
   virtual void SetUserAgent(const std::string& profile, const std::string& userAgent) = 0;
   virtual void SetViewport(const std::string& profile, uint32_t width, uint32_t height) = 0;

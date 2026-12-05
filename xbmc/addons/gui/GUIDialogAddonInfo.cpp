@@ -614,7 +614,7 @@ void CGUIDialogAddonInfo::OnUninstall()
     return;
 
   bool removeData = false;
-  if (CDirectory::Exists(m_localAddon->Profile()))
+  if (m_localAddon->HasUserData())
     removeData = CGUIDialogYesNo::ShowAndGetInput(CVariant{24037}, CVariant{39014});
 
   CAddonInstaller::GetInstance().UnInstall(m_localAddon, removeData);

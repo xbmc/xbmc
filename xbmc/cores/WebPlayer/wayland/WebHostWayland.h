@@ -47,6 +47,7 @@ public:
   bool EngineOutdated() const override;
   void WantView(const std::string& profile, const std::string& uplink) override;
   void CloseView(const std::string& profile) override;
+  void ClearProfile(const std::string& profile) override;
   void SetUserAgent(const std::string& profile, const std::string& userAgent) override;
   void SetViewport(const std::string& profile, uint32_t width, uint32_t height) override;
   void SetSoftwareVideoDecoding(const std::string& profile, bool allowed) override;

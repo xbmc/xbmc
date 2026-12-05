@@ -36,7 +36,7 @@ namespace WEB
 
 /*!
  * \brief What a player wants to know about the view it asked for. All
- * methods run on the host thread.
+ * methods run on the host thread, OnWebAppUninstalled() on any thread.
  */
 class IWebViewObserver
 {
@@ -67,6 +67,7 @@ public:
                                    bool video,
                                    bool audio,
                                    bool paused) = 0;
+  virtual void OnWebAppUninstalled(const std::string& profile) = 0;
 };
 
 /*!
@@ -193,6 +194,12 @@ public:
    * Select belongs to the page
    */
   bool OpenKeyboard();
+
+  /*!
+   * \brief A web app was uninstalled: it ends if it is shown, and with
+   * removeData the client discards what the app's pages stored; any thread
+   */
+  void OnWebAppUninstalled(const std::string& profile, bool removeData);
 
   // implementation of IRenderLoop
   void FrameMove() override;

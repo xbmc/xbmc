@@ -104,6 +104,7 @@ public:
                            bool video,
                            bool audio,
                            bool paused) override;
+  void OnWebAppUninstalled(const std::string& profile) override;
 
   // implementation of IWebVideoObserver
   void OnWebVideoFrame(CVideoBuffer* frame, const WebVideoFormat& format) override;

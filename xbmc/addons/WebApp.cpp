@@ -8,6 +8,7 @@
 
 #include "WebApp.h"
 
+#include "ServiceBroker.h"
 #include "addons/addoninfo/AddonInfo.h"
 #include "addons/addoninfo/AddonType.h"
 #include "cores/WebPlayer/WebApp.h"
@@ -16,6 +17,11 @@
 #include "utils/XBMCTinyXML.h"
 #include "utils/XMLUtils.h"
 #include "utils/log.h"
+
+#if defined(HAVE_WAYLAND_SERVER)
+#include "application/ApplicationComponents.h"
+#include "cores/WebPlayer/WebClientManager.h"
+#endif
 
 #include <set>
 
@@ -93,6 +99,15 @@ void CWebApp::DropUnusedKodiSettings(TiXmlElement& section) const
       DropSetting(*category, KODI::WEB::SETTING_ENCRYPTED_MEDIA);
     category = next;
   }
+}
+
+void CWebApp::OnPostUnInstall(bool removeData)
+{
+#if defined(HAVE_WAYLAND_SERVER)
+  CServiceBroker::GetAppComponents()
+      .GetComponent<KODI::WEB::CWebClientManager>()
+      ->OnWebAppUninstalled(ID(), removeData);
+#endif
 }
 
 bool CWebApp::LoadSettingsDefinition(const std::string& path, CXBMCTinyXML& doc, AddonInstanceId id)

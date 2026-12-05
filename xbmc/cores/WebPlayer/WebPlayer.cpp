@@ -895,6 +895,13 @@ void CWebPlayer::OnWebViewExit(const std::string& profile)
   StopFromClient();
 }
 
+void CWebPlayer::OnWebAppUninstalled(const std::string& profile)
+{
+  CLog::Log(LOGINFO, "CWebPlayer::{}: the web app of profile \"{}\" is uninstalled", __FUNCTION__,
+            profile);
+  StopFromClient();
+}
+
 void CWebPlayer::OnWebViewMediaState(const std::string& profile,
                                      bool video,
                                      bool audio,
