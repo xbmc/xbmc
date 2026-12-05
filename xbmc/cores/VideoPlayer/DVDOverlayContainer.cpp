@@ -32,7 +32,8 @@ void CDVDOverlayContainer::ProcessAndAddOverlayIfValid(const std::shared_ptr<CDV
   for(int i = m_overlays.size();i>0;)
   {
     i--;
-    if (m_overlays[i]->IsDiscMenu() != pOverlay->IsDiscMenu())
+    if (m_overlays[i]->IsDiscMenu() != pOverlay->IsDiscMenu() ||
+        m_overlays[i]->UsesFileTimeline() != pOverlay->UsesFileTimeline())
       continue;
     if(m_overlays[i]->iPTSStopTime)
     {
@@ -78,7 +79,8 @@ void CDVDOverlayContainer::CleanUp(double pts)
     // clear takes care of removing them
     // also if stoptime = 0, it means the next subtitles will use its starttime as the stoptime
     // which means we cannot delete overlays with stoptime 0
-    if (!pOverlay->bForced && pOverlay->iPTSStopTime <= pts && pOverlay->iPTSStopTime != 0)
+    if (!pOverlay->bForced && pOverlay->iPTSStopTime != 0 &&
+        pOverlay->iPTSStopTime <= GetOverlayPts(*pOverlay, pts))
     {
       //CLog::Log(LOGDEBUG,"CDVDOverlay::CleanUp, removing {}", (int)(pts / 1000));
       //CLog::Log(LOGDEBUG,"CDVDOverlay::CleanUp, remove, start : {}, stop : {}", (int)(pOverlay->iPTSStartTime / 1000), (int)(pOverlay->iPTSStopTime / 1000));
@@ -96,7 +98,8 @@ void CDVDOverlayContainer::CleanUp(double pts)
         // There can be multiple overlays queued at same start point.
         // Skip them to find a new start point.
         if (pOverlay2->bForced && pOverlay2->IsDiscMenu() == pOverlay->IsDiscMenu() &&
-            pOverlay2->iPTSStartTime <= pts)
+            pOverlay2->UsesFileTimeline() == pOverlay->UsesFileTimeline() &&
+            pOverlay2->iPTSStartTime <= GetOverlayPts(*pOverlay2, pts))
           bNewer = true;
       }
 

@@ -553,16 +553,18 @@ void CMediaPipelineWasm::UpdatePlayback()
 
 void CMediaPipelineWasm::ProcessOverlays(double pts) const
 {
-  m_overlayContainer.CleanUp(pts - m_subtitleDelay);
-
   std::vector<std::shared_ptr<CDVDOverlay>> overlays;
   std::scoped_lock<CCriticalSection> lock(m_overlayContainer);
+
+  const double subtitlePts = pts - m_subtitleDelay;
+  m_overlayContainer.CleanUp(subtitlePts);
   for (const std::shared_ptr<CDVDOverlay>& overlay : *m_overlayContainer.GetOverlays())
   {
     if (!overlay->bForced && !m_subtitle)
       continue;
 
-    const double overlayPts = overlay->bForced ? pts : pts - m_subtitleDelay;
+    const double overlayPts =
+        m_overlayContainer.GetOverlayPts(*overlay, overlay->bForced ? pts : subtitlePts);
     if (overlay->iPTSStartTime <= overlayPts &&
         (overlay->iPTSStopTime > overlayPts || overlay->iPTSStopTime == 0LL))
     {
@@ -575,7 +577,8 @@ void CMediaPipelineWasm::ProcessOverlays(double pts) const
   }
 
   for (const std::shared_ptr<CDVDOverlay>& overlay : overlays)
-    m_renderManager.AddOverlay(overlay, overlay->bForced ? pts : pts - m_subtitleDelay);
+    m_renderManager.AddOverlay(
+        overlay, m_overlayContainer.GetOverlayPts(*overlay, overlay->bForced ? pts : subtitlePts));
 }
 
 bool CMediaPipelineWasm::FeedVideoData(DemuxPacket& packet)
