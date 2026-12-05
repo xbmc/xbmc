@@ -35,6 +35,20 @@ const CGFloat timeFadeSecs                = 2.0;
 static CEvent screenChangeEvent;
 
 @implementation IOSScreenManager
+
++ (UIWindowScene*)windowSceneForScreen:(UIScreen*)screen
+{
+  for (UIScene* scene in UIApplication.sharedApplication.connectedScenes)
+  {
+    if (![scene isKindOfClass:UIWindowScene.class])
+      continue;
+
+    auto windowScene = static_cast<UIWindowScene*>(scene);
+    if (windowScene.screen == screen)
+      return windowScene;
+  }
+  return nil;
+}
 @synthesize _screenIdx;
 @synthesize _externalScreen;
 @synthesize _glView;
