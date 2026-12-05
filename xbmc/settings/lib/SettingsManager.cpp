@@ -223,6 +223,12 @@ bool CSettingsManager::Load(const TiXmlElement* root,
     }
   }
 
+  // Deserialize() waits for each setting's write lock, which a setter holds
+  // while its OnSettingChanging() waits for m_settingsCritical, so release it
+  // first. m_critical is still held shared, which keeps AddSection() and
+  // AddSetting() out.
+  settingsLock.unlock();
+
   if (!Deserialize(root, updated, loadedSettings))
     return false;
 
@@ -870,18 +876,27 @@ bool CSettingsManager::Deserialize(const TiXmlNode* node,
   if (!node)
     return false;
 
-  std::shared_lock lock(m_settingsCritical);
+  // LoadSetting() runs the setting's callbacks, so collect first and load with
+  // the lock released, as SetDefaults() and Unload() do
+  std::vector<std::pair<std::string, SettingPtr>> settings;
+  {
+    std::shared_lock lock(m_settingsCritical);
+
+    settings.reserve(m_settings.size());
+    for (const auto& [settingname, setting] : m_settings)
+      settings.emplace_back(settingname, setting.setting);
+  }
 
   // TODO: ideally this would be done by going through all <setting> elements
   // in node but as long as we have to support the v1- format that's not possible
-  for (const auto& [settingname, setting] : m_settings)
+  for (const auto& [settingname, setting] : settings)
   {
     bool settingUpdated = false;
-    if (LoadSetting(node, setting.setting, settingUpdated))
+    if (LoadSetting(node, setting, settingUpdated))
     {
       updated |= settingUpdated;
       if (loadedSettings)
-        loadedSettings->try_emplace(settingname, setting.setting);
+        loadedSettings->try_emplace(settingname, setting);
     }
   }
 
