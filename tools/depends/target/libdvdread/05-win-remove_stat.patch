@@ -1,39 +1,32 @@
---- a/src/dvd_reader.c
-+++ b/src/dvd_reader.c
-@@ -95,36 +95,11 @@ static inline int _private_gettimeofday( struct timeval *tv, void *tz )
- #endif
- #endif /* _WIN32 */
+--- a/src/file/file_win32.c
++++ b/src/file/file_win32.c
+@@ -96,25 +96,12 @@ static int stat_default(dvd_reader_filesystem_h *fs, const char *path, dvdstat_t
+     if (!fs)
+         return -1;
  
--/* Compat wrapper for stat() */
+-    struct _stat64 win32statbuf;
++    struct stat st;
  
--#if defined(_WIN32)
--/* can't re-define stat (used in both function name and struct name) */
--typedef struct _stat64 dvdstat_t;
--static inline int dvdstat(const char *path, dvdstat_t *st)
--{
--  wchar_t *wpath, *it;
--  int ret;
+-    wchar_t *wpath, *it;
 -
--  wpath = _utf8_to_wchar(path);
--  if (!wpath) {
--    return -1;
--  }
+-    wpath = _utf8_to_wchar(path);
+-    if (!wpath) {
+-        return -1;
+-    }
 -
--  /* need to strip possible trailing \\ */
--  for (it = wpath; *it; it++)
--    if ((*it == '\\' || *it == '/') && *(it+1) == 0)
--      *it = 0;
+-    /* need to strip possible trailing \\ */
+-    for (it = wpath; *it; it++)
+-        if ((*it == '\\' || *it == '/') && *(it+1) == 0)
+-        *it = 0;
 -
--  ret = _wstat64(wpath, st);
--  free(wpath);
--  return ret;
--}
--#else
- typedef struct stat dvdstat_t;
- static inline int dvdstat(const char *file, dvdstat_t *st) {
-   return stat(file, st);
+-    int ret = _wstat64(wpath, &win32statbuf);
+-    free(wpath);
++    int ret = stat(path, &st);
+     if (ret == 0) {
+-        statbuf->size = win32statbuf.st_size;
+-        statbuf->st_mode = win32statbuf.st_mode;
++        statbuf->size = st.st_size;
++        statbuf->st_mode = st.st_mode;
+     }
+     return ret;
  }
--#endif
- 
- #define DEFAULT_UDF_CACHE_LEVEL 1
- 
