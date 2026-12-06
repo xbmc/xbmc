@@ -95,7 +95,9 @@ public:
 
   bool IsLocalInformationOnly() const;
 
-  // scraper media functions
+  /* Scraper media functions. Those that ask the scraper's provider - the searches, the episode
+     lists, the details and the artwork - take their turn at the scan's gate (CScraperCalls) where
+     they are called on a scan's thread. */
   CScraperUrl NfoUrl(const std::string &sNfoContent);
 
   /*! \brief Resolve an external ID (e.g. MusicBrainz IDs) to a URL using scrapers
@@ -186,7 +188,8 @@ private:
   bool m_requiressettings = false;
   ContentType m_pathContent = ContentType::NONE;
 
-  //! A scraper is called by one thread at a time, as its caches are its own.
+  //! A scraper is called by one thread at a time, as its caches are its own. Taken inside a turn at
+  //! a scan's gate, never the other way round.
   mutable CCriticalSection m_callSection;
   //! Held briefly while the scraper's settings are read or set, so that they can be read while a
   //! call holds m_callSection. Taken inside m_callSection, never the other way round.

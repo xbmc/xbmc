@@ -247,7 +247,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
   {
     // A scraper's call in flight is given up once the scan stops
     const CScriptRunner::CAbandonWhen abandonOnStop{m_bStop};
-    const CScraperCalls::CInterpreter interpreter{m_scraperCalls};
+    const ADDON::CScraperCalls::CScope gate{m_scraperCalls};
     try
     {
       const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
@@ -488,59 +488,11 @@ CVideoInfoScanner::~CVideoInfoScanner()
     m_discReadAhead.Abandon();
   }
 
-  void CVideoInfoScanner::CScraperCalls::CancelAll()
+  void CVideoInfoScanner::ScraperCallMade(ADDON::CScraperCalls::Clock::duration call,
+                                          ADDON::CScraperCalls::Clock::duration waited)
   {
-    {
-      std::unique_lock lock(m_lock);
-      m_cancelled = true;
-    }
-    m_freed.notify_all();
-  }
-
-  size_t CVideoInfoScanner::CScraperCalls::Waiting()
-  {
-    std::unique_lock lock(m_lock);
-    return m_waiting.size();
-  }
-
-  CVideoInfoScanner::CScraperCalls::CRegistration::CRegistration(CScraperCalls& calls)
-    : m_scraperCalls(calls),
-      m_interpreter(calls)
-  {
-    std::unique_lock lock(m_scraperCalls.m_lock);
-    const size_t place{CVideoLookups::Place()};
-    const auto waiting{m_scraperCalls.m_waiting.insert(place)};
-    m_scraperCalls.m_freed.wait(lock,
-                                [this, place]
-                                {
-                                  return (!m_scraperCalls.m_calling &&
-                                          place <= *m_scraperCalls.m_waiting.begin()) ||
-                                         m_scraperCalls.m_cancelled;
-                                });
-    m_scraperCalls.m_waiting.erase(waiting);
-    if (!m_scraperCalls.m_cancelled)
-    {
-      m_scraperCalls.m_calling = true;
-      m_placed = true;
-      m_placedAt = CScanStats::Clock::now();
-    }
-  }
-
-  CVideoInfoScanner::CScraperCalls::CRegistration::~CRegistration()
-  {
-    {
-      std::unique_lock lock(m_scraperCalls.m_lock);
-      if (m_placed)
-        m_scraperCalls.m_calling = false;
-    }
-    // All, as only the call next in line may go
-    m_scraperCalls.m_freed.notify_all();
-
-    if (!m_placed)
-      return;
-    const auto call{CScanStats::Clock::now() - m_placedAt};
     if (auto* stats{CScanStats::Current()})
-      stats->AddScraperCall(call, m_placedAt - m_asked);
+      stats->AddScraperCall(call, waited);
     if (CScanStats::Slow(call))
       CLog::Log(LOGINFO, "VideoInfoScanner: A scraper call took {:.1f} s",
                 std::chrono::duration<double>(call).count());
@@ -2039,6 +1991,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                             bool fetchEpisodes,
                                             CGUIDialogProgress* pDlgProgress)
   {
+    // The calls to scrapers go through the scan's gate, those of a refresh too, which Process()
+    // doesn't run
+    const ADDON::CScraperCalls::CScope gate{m_scraperCalls};
+
     if (pDlgProgress)
     {
       if (items.Size() > 1 || (items[0]->IsFolder() && fetchEpisodes))
@@ -2145,7 +2101,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     if (!candidate || m_bStop)
       return;
 
-    const CScraperCalls::CInterpreter interpreter{m_scraperCalls};
+    const ADDON::CScraperCalls::CScope gate{m_scraperCalls};
     const CVideoLookups::CPlace turn{place};
     if (candidate->lookUpAlongside && !batch.lookups[i].done)
     {
@@ -3343,7 +3299,6 @@ CVideoInfoScanner::~CVideoInfoScanner()
       std::vector<CScraperUrl> results;
       try
       {
-        const CScraperCalls::CRegistration call{m_scraperCalls};
         results = info2->FindMovie(title, year);
         lookup.searchResult = 1;
       }
@@ -3440,7 +3395,6 @@ CVideoInfoScanner::~CVideoInfoScanner()
       {
         CScraperUrl guideUrl;
         guideUrl.ParseAndAppendUrlsFromEpisodeGuide(episodeGuide);
-        const CScraperCalls::CRegistration call{m_scraperCalls};
         // One that lists none of the seasons is left to the episodes, which ask again for all
         if (EPISODELIST episodes{info2->GetEpisodeList(guideUrl, *seasons)}; !episodes.empty())
           lookup.guide =
@@ -3586,7 +3540,6 @@ CVideoInfoScanner::~CVideoInfoScanner()
             { return i.second.empty() && seasonsOfEpisodes.contains(i.first); })};
         if (!item->IsPlugin() && seasonOfEpisodesWithoutArt)
         {
-          const CScraperCalls::CRegistration call{m_scraperCalls};
           CVideoInfoTag tag{showInfo};
           scraper->GetArtwork(tag); // Can alter other fields in the tag
           showInfo.m_strPictureURL = tag.m_strPictureURL; // We only want artwork
@@ -4732,7 +4685,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
     const auto lookUp{[&](size_t index)
                       {
-                        const CScraperCalls::CInterpreter interpreter{m_scraperCalls};
+                        const ADDON::CScraperCalls::CScope gate{m_scraperCalls};
                         try
                         {
                           LookUpEpisodes(shared, lookups[index], results[index]);
@@ -4924,7 +4877,6 @@ CVideoInfoScanner::~CVideoInfoScanner()
             shared.pDlgProgress->Progress();
           }
 
-          const CScraperCalls::CRegistration call{m_scraperCalls};
           shared.guide.episodes = shared.scraper->GetEpisodeList(url, shared.seasons);
           // A scraper may list none of the seasons named, which isn't a failure
           if (shared.guide.episodes.empty() && !shared.seasons.empty())
@@ -5070,11 +5022,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
         fetched = true;
       }
       else
-      {
-        const CScraperCalls::CRegistration call{m_scraperCalls};
         fetched = shared.scraper->GetVideoDetails({}, guideEntry->cScraperUrl, false /*fMovie*/,
                                                   *scraperItem.GetVideoInfoTag());
-      }
       if (!fetched)
       {
         CLog::Log(LOGWARNING, "VideoInfoScanner: Unable to fetch the details of episode {}",
@@ -5120,11 +5069,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                         IVideoInfoTagLoader* loader) const
   {
     CVideoInfoTag movieDetails;
-    {
-      const CScraperCalls::CRegistration call{m_scraperCalls};
-      if (!scraper->GetVideoDetails(uniqueIDs, url, true /*fMovie*/, movieDetails))
-        return false;
-    }
+    if (!scraper->GetVideoDetails(uniqueIDs, url, true /*fMovie*/, movieDetails))
+      return false;
 
     if (loader)
       loader->Load(movieDetails, true);

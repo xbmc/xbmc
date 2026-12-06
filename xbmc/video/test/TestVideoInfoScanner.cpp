@@ -17,6 +17,7 @@
 #include "addons/AddonVersion.h"
 #include "addons/IAddon.h"
 #include "addons/Scraper.h"
+#include "addons/ScraperCalls.h"
 #include "events/EventLog.h"
 #include "filesystem/BlurayDiscCache.h"
 #include "filesystem/Directory.h"
@@ -466,9 +467,9 @@ public:
   using CVideoInfoScanner::EnumerateSeriesFolder;
   using CVideoInfoScanner::FolderSettings;
   using CVideoInfoScanner::GetMovieIdentifier;
+  using CVideoInfoScanner::ScraperCallMade;
   using CVideoInfoScanner::ShowDiscs;
   using CVideoInfoScanner::SourceName;
-  using CScraperCalls = CVideoInfoScanner::CScraperCalls;
   using EpisodeResult = CVideoInfoScanner::EpisodeResult;
   using ScanSummary = CVideoInfoScanner::ScanSummary;
 
@@ -3907,64 +3908,45 @@ TEST_F(TestVideoInfoScanner, TheLibraryIsTheSameHoweverManyFoldersAreLookedUpTog
   EXPECT_EQ(together, scanned(1));
 }
 
-// A scraper call counts to the scan's statistics once made, and one a stop let through doesn't
+namespace
+{
+//! A gate for scraper calls as a scan makes it
+class CScansGate : public ADDON::CScraperCalls
+{
+public:
+  CScansGate() : CScraperCalls(&CVideoLookups::Place, &TestScanner::ScraperCallMade) {}
+};
+} // unnamed namespace
+
+// A scraper call made at a scan's gate counts to the scan's statistics, and one a stop let through
+// doesn't
 TEST(TestVideoInfoScannerScraperCalls, ACallMadeCountsToTheScansStatistics)
 {
   CScanStats stats;
   stats.Start();
   const CScanStats::CScope scope{&stats};
   {
-    TestScanner::CScraperCalls calls;
-    const TestScanner::CScraperCalls::CRegistration call{calls};
+    CScansGate calls;
+    const ADDON::CScraperCalls::CScope gate{calls};
+    const ADDON::CScraperCalls::CTurn call;
   }
   {
-    TestScanner::CScraperCalls calls;
+    CScansGate calls;
+    const ADDON::CScraperCalls::CScope gate{calls};
     calls.CancelAll();
-    const TestScanner::CScraperCalls::CRegistration call{calls};
+    const ADDON::CScraperCalls::CTurn call;
   }
   EXPECT_NE(std::string::npos,
             stats.Report(std::chrono::seconds(1)).front().find("scraper calls: 1 taking"));
 }
 
-// A scraper call waits while another is being made
-TEST(TestVideoInfoScannerScraperCalls, ACallWaitsForAPlace)
-{
-  TestScanner::CScraperCalls calls;
-  std::optional<TestScanner::CScraperCalls::CRegistration> made{std::in_place, calls};
-  auto waiting{std::async(std::launch::async, [&calls]
-                          { const TestScanner::CScraperCalls::CRegistration call{calls}; })};
-
-  const bool waited{waiting.wait_for(std::chrono::milliseconds(200)) ==
-                    std::future_status::timeout};
-  made.reset();
-  const bool placed{waiting.wait_for(std::chrono::seconds(5)) == std::future_status::ready};
-  // Lets it through, should it still be waiting, so that the test ends
-  calls.CancelAll();
-  EXPECT_TRUE(waited);
-  EXPECT_TRUE(placed);
-}
-
-// A stopped scan lets the calls waiting for a place go ahead, to be given up at once
-TEST(TestVideoInfoScannerScraperCalls, AStopLetsTheWaitingCallsThrough)
-{
-  TestScanner::CScraperCalls calls;
-  std::optional<TestScanner::CScraperCalls::CRegistration> made{std::in_place, calls};
-  auto waiting{std::async(std::launch::async, [&calls]
-                          { const TestScanner::CScraperCalls::CRegistration call{calls}; })};
-
-  calls.CancelAll();
-  const bool through{waiting.wait_for(std::chrono::seconds(5)) == std::future_status::ready};
-  // Frees its place, should it still be waiting, so that the test ends
-  made.reset();
-  EXPECT_TRUE(through);
-}
-
-// Of the calls waiting, the one for the video being added goes first, then those of the videos
-// looked up ahead of it in the order the scan adds them
+// Of the calls waiting at a scan's gate, the one for the video being added goes first, then those of
+// the videos looked up ahead of it in the order the scan adds them
 TEST(TestVideoInfoScannerScraperCalls, TheCallForTheVideoNeededSoonestGoesFirst)
 {
-  TestScanner::CScraperCalls calls;
-  std::optional<TestScanner::CScraperCalls::CRegistration> made{std::in_place, calls};
+  CScansGate calls;
+  const ADDON::CScraperCalls::CScope gate{calls};
+  std::optional<ADDON::CScraperCalls::CTurn> made{std::in_place};
   std::mutex lock;
   std::vector<std::string> turns;
   const auto call{[&calls, &lock, &turns](std::optional<size_t> place, std::string name)
@@ -3972,10 +3954,11 @@ TEST(TestVideoInfoScannerScraperCalls, TheCallForTheVideoNeededSoonestGoesFirst)
                     return std::async(std::launch::async,
                                       [&calls, &lock, &turns, place, name]
                                       {
-                                        std::optional<TestScanner::CScraperCalls::CPlace> ahead;
+                                        std::optional<CVideoLookups::CPlace> ahead;
                                         if (place)
                                           ahead.emplace(*place);
-                                        const TestScanner::CScraperCalls::CRegistration turn{calls};
+                                        const ADDON::CScraperCalls::CScope gate{calls};
+                                        const ADDON::CScraperCalls::CTurn turn;
                                         std::unique_lock guard(lock);
                                         turns.push_back(name);
                                       });
@@ -6809,6 +6792,26 @@ TEST_F(TestVideoInfoScannerPythonShows, AnEpisodesNfoIsAskedForItsUrlOnTheScansI
   scanner.Scan(m_root);
 
   ASSERT_EQ(1u, Calls({"action=NfoUrl"}));
+  std::unique_lock lock(m_handler.m_runs.lock);
+  EXPECT_EQ(1u, m_handler.m_runs.threads.size());
+}
+
+// A refresh's scraper calls keep to one interpreter, as a scan's do: those for the show, made on the
+// refresh's thread, and those for its episodes, made on the look-up threads
+TEST_F(TestVideoInfoScannerPythonShows, ARefreshsScraperCallsKeepToOneInterpreter)
+{
+  const std::string show{Folder(m_root, "Show")};
+  const std::string season{Folder(show, "Season 1")};
+  const std::string first{File(season, "Show S01E01.mkv")};
+  const std::string second{File(season, "Show S01E02.mkv")};
+  AnswerWith(AnswerAsAShowScraper);
+
+  TestScanner refresh{m_settings};
+  ASSERT_TRUE(Refresh(refresh, show, ADDON::ContentType::TVSHOWS));
+
+  EXPECT_EQ(1u, Calls({"action=find"}));
+  EXPECT_GT(m_db.GetEpisodeId(first, 1, 1), 0);
+  EXPECT_GT(m_db.GetEpisodeId(second, 2, 1), 0);
   std::unique_lock lock(m_handler.m_runs.lock);
   EXPECT_EQ(1u, m_handler.m_runs.threads.size());
 }

@@ -5,6 +5,7 @@ set(SOURCES TestAddonBuilder.cpp
             TestRepository.cpp
             TestResource.cpp
             TestScraper.cpp
+            TestScraperCalls.cpp
             TestSkin.cpp
             TestVFSEntry.cpp)
 

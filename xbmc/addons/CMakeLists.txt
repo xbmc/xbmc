@@ -24,6 +24,7 @@ set(SOURCES Addon.cpp
             Repository.cpp
             RepositoryUpdater.cpp
             Scraper.cpp
+            ScraperCalls.cpp
             ScreenSaver.cpp
             Service.cpp
             ShaderPreset.cpp
@@ -67,6 +68,7 @@ set(HEADERS Addon.h
             RepositoryUpdater.h
             Resource.h
             Scraper.h
+            ScraperCalls.h
             ScreenSaver.h
             Service.h
             ShaderPreset.h
