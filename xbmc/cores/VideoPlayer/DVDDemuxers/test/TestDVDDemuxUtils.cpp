@@ -9,14 +9,18 @@
 #include "cores/VideoPlayer/DVDDemuxers/DVDDemuxUtils.h"
 
 #include <algorithm>
+#include <cstring>
 #include <limits>
+#include <memory>
 #include <string>
 
 #include <gtest/gtest.h>
 
 extern "C"
 {
+#include <libavcodec/version.h>
 #include <libavformat/avformat.h>
+#include <libavutil/intreadwrite.h>
 }
 
 using namespace std::chrono_literals;
@@ -221,3 +225,33 @@ TEST(TestDVDDemuxUtils, FrameRateFromStatistics)
   EXPECT_DOUBLE_EQ(0.0,
                    CDVDDemuxUtils::FrameRateFromStatistics("240", "9223372036854775808:00:10"));
 }
+
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(61, 10, 100)
+TEST(TestDVDDemuxUtils, MatroskaCropUsesBoundedDecodedFrameCoordinates)
+{
+  const auto freeCodec = [](AVCodecParameters* p) { avcodec_parameters_free(&p); };
+  std::unique_ptr<AVCodecParameters, decltype(freeCodec)> codec(avcodec_parameters_alloc(),
+                                                                freeCodec);
+  ASSERT_TRUE(codec);
+  codec->width = 384;
+  codec->height = 216;
+  EXPECT_TRUE(CDVDDemuxUtils::GetMatroskaCrop(*codec).IsEmpty());
+
+  auto* side = av_packet_side_data_new(&codec->coded_side_data, &codec->nb_coded_side_data,
+                                       AV_PKT_DATA_FRAME_CROPPING, 16, 0);
+  ASSERT_NE(side, nullptr);
+  std::memset(side->data, 0, side->size);
+  EXPECT_TRUE(CDVDDemuxUtils::GetMatroskaCrop(*codec).IsEmpty());
+  AV_WL32(side->data, 10);
+  AV_WL32(side->data + 4, 14);
+  AV_WL32(side->data + 8, 24);
+  AV_WL32(side->data + 12, 72);
+  EXPECT_EQ(CDVDDemuxUtils::GetMatroskaCrop(*codec), CRectInt(24, 10, 312, 202));
+
+  AV_WL32(side->data + 12, std::numeric_limits<uint32_t>::max());
+  EXPECT_TRUE(CDVDDemuxUtils::GetMatroskaCrop(*codec).IsEmpty());
+  AV_WL32(side->data + 12, 72);
+  side->size = 15;
+  EXPECT_TRUE(CDVDDemuxUtils::GetMatroskaCrop(*codec).IsEmpty());
+}
+#endif

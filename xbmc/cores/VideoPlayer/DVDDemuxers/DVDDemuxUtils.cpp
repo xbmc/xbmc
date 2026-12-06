@@ -8,6 +8,14 @@
 
 #include "DVDDemuxUtils.h"
 
+extern "C"
+{
+#include <libavcodec/codec_par.h>
+#include <libavcodec/packet.h>
+#include <libavcodec/version.h>
+#include <libavutil/intreadwrite.h>
+}
+
 #include "cores/VideoPlayer/Interface/DemuxCrypto.h"
 #include "utils/MemUtils.h"
 #include "utils/log.h"
@@ -235,4 +243,27 @@ double CDVDDemuxUtils::FrameRateFromStatistics(const std::string& frames,
 
   const double totalSeconds = hours * 3600.0 + minutes * 60.0 + seconds;
   return totalSeconds > 0.0 ? frameCount / totalSeconds : 0.0;
+}
+
+CRectInt CDVDDemuxUtils::GetMatroskaCrop(const AVCodecParameters& codec)
+{
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(61, 10, 100)
+  const auto* side = av_packet_side_data_get(codec.coded_side_data, codec.nb_coded_side_data,
+                                             AV_PKT_DATA_FRAME_CROPPING);
+  if (side && side->data && side->size >= 16 && codec.width > 0 && codec.height > 0)
+  {
+    const uint32_t top = AV_RL32(side->data);
+    const uint32_t bottom = AV_RL32(side->data + 4);
+    const uint32_t left = AV_RL32(side->data + 8);
+    const uint32_t right = AV_RL32(side->data + 12);
+    if ((top | bottom | left | right) != 0 &&
+        uint64_t{left} + right < static_cast<unsigned int>(codec.width) &&
+        uint64_t{top} + bottom < static_cast<unsigned int>(codec.height))
+      return {static_cast<int>(left), static_cast<int>(top), codec.width - static_cast<int>(right),
+              codec.height - static_cast<int>(bottom)};
+  }
+#else
+  (void)codec;
+#endif
+  return {};
 }
