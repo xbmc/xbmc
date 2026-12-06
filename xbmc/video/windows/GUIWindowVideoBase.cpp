@@ -304,7 +304,7 @@ bool CGUIWindowVideoBase::OnItemInfo(const CFileItem& fileItem)
 
   VIDEO::SScanSettings settings;
   bool foundDirectly = false;
-  const ADDON::ScraperPtr scraper = m_database.GetScraperForPath(strDir, settings, foundDirectly);
+  ADDON::ScraperPtr scraper = m_database.GetScraperForPath(strDir, settings, foundDirectly);
 
   if (!fileItem.HasVideoInfoTag() && !scraper && !(fileItem.IsPlugin() || fileItem.IsScript()) &&
       !KODI::VIDEO::UTILS::HasItemVideoDbInformation(fileItem))
@@ -320,7 +320,12 @@ bool CGUIWindowVideoBase::OnItemInfo(const CFileItem& fileItem)
 
   if (scraper && scraper->Content() == ContentType::TVSHOWS && foundDirectly &&
       !settings.parent_name_root) // dont lookup on root tvshow folder
-    return true;
+  {
+    // an add-on can list its items at the root of such a source, show their own information
+    if (!fileItem.IsPlugin() && !fileItem.IsScript())
+      return true;
+    scraper.reset();
+  }
 
   CFileItem item(fileItem);
   if ((VIDEO::IsVideoDb(item) && item.HasVideoInfoTag()) ||
