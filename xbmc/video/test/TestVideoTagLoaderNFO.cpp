@@ -18,10 +18,10 @@
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
 #include "platform/Filesystem.h"
+#include "scan/ScanWalk.h"
 #include "utils/ItemProperties.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
-#include "video/VideoInfoScannerWalk.h"
 #include "video/VideoInfoTag.h"
 #include "video/tags/VideoTagLoaderNFO.h"
 
@@ -331,7 +331,7 @@ TEST(TestVideoTagLoaderNFO, AnNfoIsLookedForInTheScansOwnListingOfItsFolder)
   std::ofstream(video, std::ios::out);
   const std::string nfo{URIUtils::AddFileToFolder(folder, "Details.nfo")};
   std::ofstream(nfo, std::ios::out | std::ios::binary) << "<movie><title>Film</title></movie>";
-  const auto listing{KODI::VIDEO::CDirectorySnapshot::Take(folder, false)};
+  const auto listing{KODI::SCAN::CDirectorySnapshot::Take(folder, false)};
   ASSERT_TRUE(listing);
   ASSERT_TRUE(XFILE::CFile::Delete(nfo));
 
