@@ -350,7 +350,9 @@ class ISetInfoTagLoader;
     //! advancedsettings.xml, else 2. Twice as many may be read and not yet reached.
     static size_t DiscReaders();
 
-    //! \brief What looking a video up found on a thread of its own, for the scan thread to add
+    /*! \brief What looking a video up found, for the scan thread to add. A video is looked up ahead
+     on a thread of its own, or in its turn on the scan thread, by the same functions.
+     */
     struct VideoLookup
     {
       bool done{false};
@@ -363,7 +365,24 @@ class ISetInfoTagLoader;
       //! What the scraper's search returned, where the video was searched for
       std::optional<int> searchResult;
       bool searchFound{false};
+      //! The title of the url its details were read from, where it has one
+      std::string urlTitle;
     };
+
+    //! \brief What a video is looked up by, besides its name and its nfo
+    struct LookupRequest
+    {
+      //! The url of its details, as a refresh gives where the user chose a search result
+      const CScraperUrl* url{nullptr};
+      //! Whether a show's episode guide is fetched with it, rather than by its episodes
+      bool fetchGuide{true};
+      //! Whether a full nfo is all a show needs, which it isn't where the show is already in the
+      //! library and only a season of it is refreshed: the show is then looked up again
+      bool fullNfoIsTheShow{true};
+    };
+
+    //! \brief Show what a video looked up in its turn was found as, in the progress shown
+    void ShowFound(const VideoLookup& lookup, CGUIDialogProgress* pDlgProgress);
 
     //! \brief What looking a movie up found, for RetrieveInfoForMovie() to add
     struct MovieLookup : VideoLookup
@@ -418,33 +437,45 @@ class ISetInfoTagLoader;
                      const ADDON::ScraperPtr& info2,
                      bool useLocal,
                      bool useFolderNames,
+                     const LookupRequest& request,
                      MovieLookup& lookup) const;
 
-    //! \brief Where a video's name may give an identifier the scraper can look it up by
-    enum class IdentifierIn
+    /*! \brief What a video is looked up as, which decides where its name may give an identifier the
+     scraper can look it up by, and whether it is looked up by the ids a refresh gives
+     */
+    enum class LookupKind
     {
-      FILE_NAME, //!< as a movie's file is named, else as its folder is when folder names are used
-      TITLE, //!< as a show's folder, or its nfo, names it
+      //! By an identifier in its file's name, else in its folder's where folder names are used; by
+      //! a refresh's ids instead, where it gives them and no url
+      MOVIE,
+      //! By a refresh's ids, where it gives them and no url; else by an identifier in its folder's,
+      //! or its nfo's, title
+      TV_SHOW,
+      //! By an identifier in its folder's, or its nfo's, title
+      MUSIC_VIDEO,
     };
 
     /*! \brief The part of a look-up that finds the video with the scraper and reads its details: by
-     an identifier its name gives, by the url its nfo gives, or by searching for its title, as the
-     look-up's nfo result has it. A search is recorded in the look-up.
+     a refresh's ids or an identifier its name gives, by the url its nfo or a refresh gives, or by
+     searching for its title, as the look-up's nfo result has it. A search is recorded in the
+     look-up.
      \param item the video as its nfo has it
+     \param url the url of its details a refresh gives, which its nfo's url replaces
      \param[in,out] found the video, with its details where they were read
      \return whether the video was found and its details read
      */
-    bool FindVideoAhead(const CFileItem& source,
-                        const CFileItem& item,
-                        IdentifierIn identifierIn,
-                        bool bDirNames,
-                        const ADDON::ScraperPtr& info2,
-                        VideoLookup& lookup,
-                        CFileItem& found,
-                        KODI::REGEXP::RegExpCache& regexps) const;
+    bool FindVideo(const CFileItem& source,
+                   const CFileItem& item,
+                   LookupKind kind,
+                   bool bDirNames,
+                   const ADDON::ScraperPtr& info2,
+                   const CScraperUrl* url,
+                   VideoLookup& lookup,
+                   CFileItem& found,
+                   KODI::REGEXP::RegExpCache& regexps) const;
 
-    /*! \brief What a look-up done ahead that didn't find its video means, as FindVideo() decides on
-     what its search returned: the scan stopped, or the video not found
+    /*! \brief What a look-up that didn't find its video means, as decided on what its search
+     returned: the scan stopped, or the video not found
      */
     InfoRet LookupNotFound(const VideoLookup& lookup, CGUIDialogProgress* pDlgProgress);
 
@@ -471,6 +502,7 @@ class ISetInfoTagLoader;
                     bool bDirNames,
                     const ADDON::ScraperPtr& info2,
                     bool useLocal,
+                    const LookupRequest& request,
                     ShowLookup& lookup);
     /*! \brief The seasons a show's guide is asked for: those of the episodes its files are, as its
      episodes ask for, from listings kept for them
@@ -479,6 +511,16 @@ class ISetInfoTagLoader;
      */
     std::optional<std::set<int>> SeasonsOnDisk(const std::string& show,
                                                KODI::REGEXP::RegExpCache& regexps);
+
+    /*! \brief The part of RetrieveInfoForMusicVideo() that reads the music video's nfo and asks the
+     scraper for it, which neither writes to the database nor shows a dialog.
+     */
+    void LookUpMusicVideo(const CFileItem& source,
+                          bool bDirNames,
+                          const ADDON::ScraperPtr& info2,
+                          bool useLocal,
+                          const LookupRequest& request,
+                          VideoLookup& lookup) const;
 
     //! \brief Have the discs of a directory's movies about to be looked up read ahead
     void ReadDiscsAhead(const ItemLookups& batch);
@@ -538,15 +580,14 @@ class ISetInfoTagLoader;
     bool HandBackItem(ItemLookups& batch, size_t i);
     void EndLookups(ItemLookups& batch);
 
-    /*! \brief The details the scraper has for an item, as GetDetails() reads them, without reporting
-     on progress
+    /*! \brief The details the scraper has for an item, read by \p uniqueIDs, else from \p url, and
+     overridden by what \p loader, the item's nfo, gives where it isn't null
      */
     bool LookUpDetails(CFileItem& item,
                        const ADDON::CScraper::UniqueIDs& uniqueIDs,
                        CScraperUrl& url,
                        const ADDON::ScraperPtr& scraper,
-                       VIDEO::IVideoInfoTagLoader* loader,
-                       CGUIDialogProgress* pDialog = nullptr) const;
+                       VIDEO::IVideoInfoTagLoader* loader) const;
     InfoRet RetrieveInfoForMusicVideo(CFileItem* pItem,
                                       bool bDirNames,
                                       ADDON::ScraperPtr& scraper,
@@ -573,42 +614,6 @@ class ISetInfoTagLoader;
      \return true if the user has cancelled the scanner, false otherwise
      */
     bool ProgressCancelled(CGUIDialogProgress* progress, int heading, const std::string &line1);
-
-    /*! \brief Find a url for the given video using the given scraper
-     \param title title of the video to lookup
-     \param year year of the video to lookup
-     \param scraper scraper to use for the lookup
-     \param url [out] returned url from the scraper
-     \param progress CGUIDialogProgress bar
-     \return >0 on success, <0 on failure (cancellation), and 0 on no info found
-     */
-    int FindVideo(const std::string &title, int year, const ADDON::ScraperPtr &scraper, CScraperUrl &url, CGUIDialogProgress *progress);
-
-    /*! \brief Find a url for the given video using the given scraper
-     \param item the video to lookup
-     \param scraper scraper to use for the lookup
-     \param url [out] returned url from the scraper
-     \param progress CGUIDialogProgress bar
-     \return >0 on success, <0 on failure (cancellation), and 0 on no info found
-     */
-    int FindVideoUsingTag(CFileItem& item, const ADDON::ScraperPtr &scraper, CScraperUrl &url, CGUIDialogProgress *progress);
-
-    /*! \brief Retrieve detailed information for an item from an online source, optionally supplemented with local data
-     @todo sort out some better return codes.
-     \param pItem item to retrieve online details for.
-     \param uniqueIDs Unique IDs for additional information for scrapers.
-     \param url URL to use to retrieve online details.
-     \param scraper Scraper that handles parsing the online data.
-     \param nfoFile if set, we override the online data with the locally supplied data. Defaults to nullptr.
-     \param pDialog progress dialog to update and check for cancellation during processing. Defaults to nullptr.
-     \return true if information is found, false if an error occurred, the lookup was cancelled, or no information was found.
-     */
-    bool GetDetails(CFileItem* pItem,
-                    const ADDON::CScraper::UniqueIDs& uniqueIDs,
-                    CScraperUrl& url,
-                    const ADDON::ScraperPtr& scraper,
-                    VIDEO::IVideoInfoTagLoader* nfoFile = nullptr,
-                    CGUIDialogProgress* pDialog = nullptr);
 
     /*! \brief Extract episode and season numbers from a processed regexp
      \param reg Regular expression object with at least 2 matches
@@ -659,6 +664,61 @@ class ISetInfoTagLoader;
                                   const CVideoInfoTag& showInfo,
                                   CGUIDialogProgress* pDlgProgress = nullptr,
                                   const FetchedGuide* fetchedGuide = nullptr);
+
+    //! \brief A show's episode guide, fetched by the first of its episodes that needs it, unless it
+    //! was fetched with the show
+    struct EpisodeGuide
+    {
+      std::mutex lock;
+      bool fetched{false};
+      bool failed{false};
+      EPISODELIST episodes;
+    };
+
+    //! \brief An episode a look-up found, to be written in its turn
+    struct FoundEpisode
+    {
+      //! The listed episode it was found for, which, as a reference, can't be left out
+      const EPISODE& source;
+      CFileItem item;
+      bool isFolder{false};
+      bool useLocal{true};
+      //! Whether its playlist is chosen when it is added, after those of the episodes before it
+      bool resolvePlaylist{false};
+      std::optional<PreparedVideo> prepared{};
+    };
+
+    //! \brief What looking up the episodes of a file found, for the scan thread to add
+    struct EpisodeLookup
+    {
+      std::vector<FoundEpisode> found;
+      unsigned int failedLookups{0};
+      //! The files of the episodes not added, and whether as their lookup failed
+      std::vector<std::pair<std::string, bool>> notAdded;
+    };
+
+    //! \brief What the look-ups of a show's episodes share
+    struct EpisodeLookups
+    {
+      const ADDON::ScraperPtr& scraper;
+      bool useLocal;
+      const CVideoInfoTag& showInfo;
+      //! How many of the episodes looked for each file holds
+      const std::unordered_map<std::string, int>& episodesOfFile;
+      //! The seasons the guide is fetched for, all where empty
+      const std::set<int>& seasons;
+      EpisodeGuide& guide;
+      CGUIDialogProgress* pDlgProgress;
+    };
+
+    /*! \brief Look the episodes of a file up, on any thread: their nfo, their entries in the show's
+     guide and their details, and prepare those not on a disc, which neither writes to the database
+     nor, but for the guide's fetch where the show has a dialog, shows a dialog
+     \param files the file's episodes, in the order listed
+     */
+    void LookUpEpisodes(const EpisodeLookups& show,
+                        const std::vector<EPISODELIST::const_iterator>& files,
+                        EpisodeLookup& lookup) const;
 
     enum class EpisodeResult
     {
