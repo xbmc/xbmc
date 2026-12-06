@@ -202,7 +202,7 @@ TEST_F(TestAdvancedSettingsVideoScanner, WithoutThemAScanUsesItsDefaults)
   Load({"<advancedsettings><videoscanner></videoscanner></advancedsettings>"});
   EXPECT_EQ(8, m_settings.m_videoScannerLookUpThreads);
   EXPECT_EQ(8, m_settings.m_videoScannerShowsAhead);
-  // the device's default (CScanProbe::ProbesAtOnce())
+  // the device's default (SCAN::CScanProbes::ProbesAtOnce())
   EXPECT_EQ(0, m_settings.m_videoScannerProbes);
   EXPECT_EQ(2, m_settings.m_videoScannerDiscReaders);
 }

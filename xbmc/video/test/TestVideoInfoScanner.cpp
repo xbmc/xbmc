@@ -96,6 +96,7 @@
 #include <gtest/gtest.h>
 
 using namespace KODI::VIDEO;
+using namespace KODI::SCAN;
 
 namespace
 {
@@ -369,18 +370,26 @@ public:
     m_batchLimit.time = std::chrono::hours{1};
   }
   //! Commits a show's episodes once a transaction holds \p episodes
-  void LimitBatches(size_t episodes) { m_batchLimit.videos = episodes; }
+  void LimitBatches(size_t episodes) { m_batchLimit.items = episodes; }
   //! Commits a show's episodes once a transaction has been written for \p time
   void LimitBatchTime(std::chrono::milliseconds time) { m_batchLimit.time = time; }
   //! Writes \p path in a batch of its own, as an episode is written, calling \p held while the
   //! batch's transaction holds the database
   bool WritePathInABatch(const std::string& path, const std::function<void()>& held)
   {
-    CWriteBatch batch{*this};
-    if (!batch.BeginVideo() || m_database.AddPath(path) < 0)
-      return false;
-    held();
-    return batch.Commit();
+    // Held open for the batch, as the scanner does
+    m_database.Open();
+    bool written{false};
+    {
+      CScanWriteBatch batch{m_database, m_batchLimit, [this] { ++m_batchTransactions; }};
+      if (batch.BeginItem() && m_database.AddPath(path) >= 0)
+      {
+        held();
+        written = batch.Commit();
+      }
+    }
+    m_database.Close();
+    return written;
   }
   //! Looks the movies of \p folders beside each other up together, rather than of 64
   void LimitFoldersLookedUpTogether(size_t folders) { m_foldersLookedUpTogether = folders; }
@@ -4127,7 +4136,7 @@ namespace
 class CScansGate : public ADDON::CScraperCalls
 {
 public:
-  CScansGate() : CScraperCalls(&CVideoLookups::Place, &TestScanner::ScraperCallMade) {}
+  CScansGate() : CScraperCalls(&CScanLookups::Place, &TestScanner::ScraperCallMade) {}
 };
 } // unnamed namespace
 
@@ -4167,7 +4176,7 @@ TEST(TestVideoInfoScannerScraperCalls, TheCallForTheVideoNeededSoonestGoesFirst)
                     return std::async(std::launch::async,
                                       [&calls, &lock, &turns, place, name]
                                       {
-                                        std::optional<CVideoLookups::CPlace> ahead;
+                                        std::optional<CScanLookups::CPlace> ahead;
                                         if (place)
                                           ahead.emplace(*place);
                                         const ADDON::CScraperCalls::CScope gate{calls};
@@ -4355,19 +4364,19 @@ protected:
     CProbesHeld()
     {
       const std::shared_future<void> release{m_release.get_future().share()};
-      for (size_t probe = 0; probe < CScanProbe::ProbesAtOnce(); ++probe)
+      for (size_t probe = 0; probe < CScanProbes::ProbesAtOnce(); ++probe)
         m_holders.emplace_back(
             [this, release]
             {
-              CScanProbe::Run({},
-                              [this, &release]
-                              {
-                                ++m_held;
-                                release.wait();
-                                return true;
-                              });
+              CScanProbes::Run({},
+                               [this, &release]
+                               {
+                                 ++m_held;
+                                 release.wait();
+                                 return true;
+                               });
             });
-      for (int i = 0; i < 500 && m_held < CScanProbe::ProbesAtOnce(); ++i)
+      for (int i = 0; i < 500 && m_held < CScanProbes::ProbesAtOnce(); ++i)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     ~CProbesHeld()
@@ -4379,7 +4388,7 @@ protected:
     CProbesHeld(const CProbesHeld&) = delete;
     CProbesHeld& operator=(const CProbesHeld&) = delete;
 
-    bool Held() const { return m_held == CScanProbe::ProbesAtOnce(); }
+    bool Held() const { return m_held == CScanProbes::ProbesAtOnce(); }
     void Release()
     {
       if (!m_released.exchange(true))
@@ -4396,9 +4405,9 @@ protected:
   //! Waits for a probe to wait for its turn
   static bool AProbeWaits()
   {
-    for (int i = 0; i < 500 && CScanProbe::Waiting() == 0; ++i)
+    for (int i = 0; i < 500 && CScanProbes::Waiting() == 0; ++i)
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    return CScanProbe::Waiting() == 1;
+    return CScanProbes::Waiting() == 1;
   }
 
   //! Waits for the reads' jobs to be done, those cancelled while running too
@@ -5180,7 +5189,7 @@ TEST_F(TestVideoInfoScannerTvShows, StreamsAreNotReadWhileAScanRuns)
 
   const CStreamsAfterScan& reads{CStreamsAfterScan::GetInstance()};
   {
-    const CScanProbe::CScanning scanning;
+    const CScanProbes::CScanning scanning;
     scanner.ReadLeftStreams();
     std::this_thread::sleep_for(std::chrono::seconds(1));
     EXPECT_EQ(0U, reads.Pending());
@@ -5317,7 +5326,7 @@ TEST_F(TestVideoInfoScannerTvShows, ASourceThatCouldntBeReachedIsLookedAtAgainAs
   bool back{false};
   {
     // Listed again once no scan runs, by when the source is back
-    const CScanProbe::CScanning scanning;
+    const CScanProbes::CScanning scanning;
     CServiceBroker::GetJobManager()->UnPauseJobs();
     const CStreamsAfterScan& reads{CStreamsAfterScan::GetInstance()};
     for (int i = 0; i < 500 && reads.IsReading(); ++i)
@@ -5357,7 +5366,7 @@ TEST_F(TestVideoInfoScannerTvShows, AFolderIsListedForSubtitlesAgainAsTheLibrary
   {
     // Read, with its folder listed, before a scan adds another video of the folder, with its
     // subtitle: the library is listed again once the scan is done
-    const CScanProbe::CScanning scanning;
+    const CScanProbes::CScanning scanning;
     jobManager->UnPauseJobs();
     for (int i = 0; i < 500 && reads.IsReading(); ++i)
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -5508,7 +5517,7 @@ TEST_F(TestVideoInfoScannerTvShows, NoStreamsAreListedWhereTheSettingsLoadedDont
 
   {
     // The reads are asked for, and listed once no scan runs, by when the setting is off
-    const CScanProbe::CScanning scanning;
+    const CScanProbes::CScanning scanning;
     scanner.ReadLeftStreams();
     CServiceBroker::GetSettingsComponent()
         ->GetAdvancedSettings()
@@ -6656,21 +6665,21 @@ class CHeldProbes
 public:
   CHeldProbes()
   {
-    const size_t count{CScanProbe::ProbesAtOnce()};
+    const size_t count{CScanProbes::ProbesAtOnce()};
     for (size_t probe = 0; probe < count; ++probe)
       m_probes.emplace_back(
           [this]
           {
-            CScanProbe::Run("/videos/held.mkv",
-                            [this]
-                            {
-                              std::unique_lock guard(m_lock);
-                              ++m_holding;
-                              m_changed.notify_all();
-                              m_changed.wait_for(guard, std::chrono::seconds(30),
-                                                 [this] { return m_letGo; });
-                              return true;
-                            });
+            CScanProbes::Run("/videos/held.mkv",
+                             [this]
+                             {
+                               std::unique_lock guard(m_lock);
+                               ++m_holding;
+                               m_changed.notify_all();
+                               m_changed.wait_for(guard, std::chrono::seconds(30),
+                                                  [this] { return m_letGo; });
+                               return true;
+                             });
           });
     std::unique_lock guard(m_lock);
     m_held = m_changed.wait_for(guard, std::chrono::seconds(5),
@@ -6818,13 +6827,14 @@ TEST_F(TestVideoInfoScannerPython, TheScraperIsAskedForMoreMoviesThanAreProbedAt
   ASSERT_TRUE(held.Held());
   scan = std::async(std::launch::async, [this, &scanner] { scanner.Scan(m_root); });
   // Each found its movie before it waited to probe its file
-  const bool waiting{Eventually([] { return CScanProbe::Waiting() > CScanProbe::ProbesAtOnce(); })};
+  const bool waiting{
+      Eventually([] { return CScanProbes::Waiting() > CScanProbes::ProbesAtOnce(); })};
   const auto searched{searches()};
   held.LetGo();
   scan.wait();
 
   EXPECT_TRUE(waiting);
-  EXPECT_GT(searched, static_cast<std::ptrdiff_t>(CScanProbe::ProbesAtOnce()));
+  EXPECT_GT(searched, static_cast<std::ptrdiff_t>(CScanProbes::ProbesAtOnce()));
   EXPECT_EQ(count, CountMovies());
 }
 
