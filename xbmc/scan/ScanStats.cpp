@@ -6,7 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
-#include "VideoInfoScannerStats.h"
+#include "ScanStats.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -25,7 +25,7 @@
 #include <mach/mach.h>
 #endif
 
-namespace KODI::VIDEO
+namespace KODI::SCAN
 {
 namespace
 {
@@ -193,4 +193,4 @@ std::optional<CScanStats::ProcessMemory> CScanStats::ReadProcessMemory()
   return std::nullopt;
 #endif
 }
-} // namespace KODI::VIDEO
+} // namespace KODI::SCAN

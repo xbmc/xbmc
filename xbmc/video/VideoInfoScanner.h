@@ -17,13 +17,16 @@
 #include "XBDateTime.h"
 #include "addons/Scraper.h"
 #include "addons/ScraperCalls.h"
+#include "scan/ScanLookups.h"
+#include "scan/ScanStats.h"
+#include "scan/ScanWalk.h"
+#include "scan/ScanWriteBatch.h"
 #include "settings/VideoVersionsSettings.h"
 #include "utils/RegExp.h"
 #include "utils/StreamDetails.h"
 #include "video/VideoInfoScannerArt.h"
 #include "video/VideoInfoScannerExtras.h"
 #include "video/VideoInfoScannerLookups.h"
-#include "video/VideoInfoScannerStats.h"
 #include "video/VideoInfoScannerStreams.h"
 #include "video/VideoInfoScannerWalk.h"
 
@@ -193,7 +196,7 @@ class ISetInfoTagLoader;
       //! Whether its listing is unchanged, so that its items aren't looked up
       bool skip{false};
       //! What is recorded for the directory once its items have been added
-      std::optional<FolderRecord> newRecord;
+      std::optional<SCAN::FolderRecord> newRecord;
       //! Whether an archive in it couldn't be listed, which leaves it unrecorded so that the next
       //! scan lists it again
       bool archiveLeftOut{false};
@@ -272,12 +275,12 @@ class ISetInfoTagLoader;
       size_t first{0};
     };
     //! \brief Have the movies of a batch looked up in a run, after those of the batches added before
-    void AddAlongside(CVideoLookups::CRun& run, AlongsideBatch& batch);
+    void AddAlongside(SCAN::CScanLookups::CRun& run, AlongsideBatch& batch);
     /*! \brief Add the folders of a batch as their movies are looked up, once the batches added
      before it are added
      \return false where the run ended first, as the scan stopped: no batch after it is added
      */
-    bool HandBackAlongside(CVideoLookups::CRun& run, AlongsideBatch& batch);
+    bool HandBackAlongside(SCAN::CScanLookups::CRun& run, AlongsideBatch& batch);
 
     //! \brief What AddVideo() reads before it writes a video: from the file system, never from
     //! the database, so that it can be read for several videos alongside each other
@@ -311,8 +314,6 @@ class ISetInfoTagLoader;
         KODI::REGEXP::RegExpCache& regexps,
         std::optional<std::pair<std::string, CStreamDetails>>& lastProbed) const;
 
-    class CWriteBatch;
-
     /*!
      \brief The second half of AddVideo(): the item written in one transaction, and announced
      \param batch where given, the item is written in the batch's transaction, and counted and
@@ -323,7 +324,7 @@ class ISetInfoTagLoader;
                     bool videoFolder,
                     const CVideoInfoTag* showInfo,
                     bool libraryImport,
-                    CWriteBatch* batch = nullptr);
+                    SCAN::CScanWriteBatch* batch = nullptr);
 
     struct ShowLookup;
     /*! \param lookup the show as it was looked up already, or nullptr to look it up now
@@ -338,7 +339,7 @@ class ISetInfoTagLoader;
                                   ShowLookup* lookup = nullptr);
     /*!
      \brief How many threads a scan looks videos up on: enough to keep a scraper busy while up to
-     CScanProbe::ProbesAtOnce() of them probe, and others read. <videoscanner><lookupthreads> in
+     SCAN::CScanProbes::ProbesAtOnce() of them probe, and others read. <videoscanner><lookupthreads> in
      advancedsettings.xml, else 8.
      */
     static size_t LookUpThreads();
@@ -348,6 +349,8 @@ class ISetInfoTagLoader;
     //! \brief How many discs are read at once ahead of the scan: <videoscanner><discreaders> in
     //! advancedsettings.xml, else 2. Twice as many may be read and not yet reached.
     static size_t DiscReaders();
+    //! \brief What each of the scan's disc readers takes for as long as it lives: a library connection
+    static std::shared_ptr<void> DiscReaderScope();
 
     /*! \brief What looking a video up found, for the scan thread to add. A video is looked up ahead
      on a thread of its own, or in its turn on the scan thread, by the same functions.
@@ -778,7 +781,7 @@ class ISetInfoTagLoader;
     //! gives a subfolder its own time (ListedTimeIsOwn()), that time is kept for FolderTime().
     //! Taken on the scan's thread, and on a look-up's for a show looked up ahead. Virtual, so that a
     //! test can fail one.
-    virtual std::shared_ptr<const CDirectorySnapshot> Snapshot(const std::string& folder);
+    virtual std::shared_ptr<const SCAN::CDirectorySnapshot> Snapshot(const std::string& folder);
 
     //! \brief The modified time of a folder, as its parent's listing gave it or read now: the first
     //! kept, where two threads read it at once
@@ -802,7 +805,7 @@ class ISetInfoTagLoader;
     static bool IsDiscIndex(std::string_view name);
     //! \brief Whether a folder is a show's disc structure folder holding the disc's index, below
     //! which are only the disc's playlists and streams
-    bool HoldsDiscIndex(const CDirectorySnapshot& snapshot) const;
+    bool HoldsDiscIndex(const SCAN::CDirectorySnapshot& snapshot) const;
 
     /*! \brief The folders of a listing that a scan looks into: neither hidden, nor an extras folder
      a scan for movies ignores, nor part of the disc it holds (but in an extras folder, whose extras
@@ -811,26 +814,26 @@ class ISetInfoTagLoader;
      down to the disc's index, and none of whose folders is excluded, as its episodes are tested by
      their own paths
      */
-    std::vector<std::string> ScannedSubfolders(const CDirectorySnapshot& snapshot,
+    std::vector<std::string> ScannedSubfolders(const SCAN::CDirectorySnapshot& snapshot,
                                                const std::vector<std::string>& excludes,
                                                bool tvShow = false);
 
     //! \brief A record of a folder from its listing
-    FolderRecord RecordOf(const std::string& folder,
-                          const CDirectorySnapshot& snapshot,
-                          const std::vector<std::string>& excludes,
-                          bool tvShow = false);
+    SCAN::FolderRecord RecordOf(const std::string& folder,
+                                const SCAN::CDirectorySnapshot& snapshot,
+                                const std::vector<std::string>& excludes,
+                                bool tvShow = false);
     /*! \brief The record stored of a folder. Where this scan ignores extras, one stored by a scan
      adding them is taken for its own.
      */
-    std::optional<FolderRecord> StoredRecord(const std::string& folder);
+    std::optional<SCAN::FolderRecord> StoredRecord(const std::string& folder);
     //! \brief The record of a folder, where it shows the folder unchanged without listing it
-    std::optional<FolderRecord> UnchangedRecord(const std::string& folder);
+    std::optional<SCAN::FolderRecord> UnchangedRecord(const std::string& folder);
     /*! \brief Whether a folder's record shows it unchanged, by its time or else by its listing
      \param listing [out] the listing, where the folder had to be listed
      */
     bool FolderUnchanged(const std::string& folder,
-                         std::shared_ptr<const CDirectorySnapshot>& listing);
+                         std::shared_ptr<const SCAN::CDirectorySnapshot>& listing);
 
     /*! \brief Whether a folder holds .nomedia, from its record where it is unchanged
      \param list whether to list the folder, which a scan is about to, rather than look into it
@@ -843,12 +846,12 @@ class ISetInfoTagLoader;
     bool FolderChanged(const std::string& folder, bool tvShow = false);
 
     //! \brief The records of an extras folder and of the folders below it
-    FolderRecords ListFolderRecords(const std::string& folder);
+    SCAN::FolderRecords ListFolderRecords(const std::string& folder);
     /*!
      \brief Store the records of folders in one transaction, unless one is open. Where it fails,
      none is stored, and the next scan lists the folders again.
      */
-    void StoreRecords(const FolderRecords& records);
+    void StoreRecords(const SCAN::FolderRecords& records);
     /*! \brief Add the extras of an extras folder to the one movie of \p parent, and record its
      folders once all of them could be listed, as they were listed before its extras were read, so
      that their records show nothing added since
@@ -860,7 +863,7 @@ class ISetInfoTagLoader;
      \param discFolder the listing of the folder holding the disc structure
      \return whether an extras folder was added again, so may have lost an extra
      */
-    bool AddExtrasBesideDisc(const CDirectorySnapshot& discFolder);
+    bool AddExtrasBesideDisc(const SCAN::CDirectorySnapshot& discFolder);
 
     /*! \brief The files of a show that has changed, from a listing of each of its folders, and the
      records of those folders
@@ -868,7 +871,7 @@ class ISetInfoTagLoader;
      */
     bool CollectShowFiles(const std::string& folder,
                           CFileItemList& files,
-                          FolderRecords& records,
+                          SCAN::FolderRecords& records,
                           bool recorded = true);
 
     void StoreShowRecords(const std::string& show);
@@ -944,59 +947,8 @@ class ISetInfoTagLoader;
     //! \brief Count a video written, once committed, and announce it
     void Added(ScanSummary::Item item, const CFileItem& video);
 
-    /*!
-     \brief The videos of a show written in one transaction while the scan has the next ready to
-     write, rather than a transaction each. The transaction is committed before the scan waits for
-     a video, reads a disc or calls the scraper, at the batch's limit, and as the batch ends, so that
-     the database isn't held while the scan waits on anything else. Each video is written after a
-     savepoint of its own, so that one that can't be written is undone alone. A video is counted
-     and announced once its transaction is committed.
-     */
-    class CWriteBatch
-    {
-    public:
-      explicit CWriteBatch(CVideoInfoScanner& scanner);
-      //! Commits the videos written
-      ~CWriteBatch();
-      CWriteBatch(const CWriteBatch&) = delete;
-      CWriteBatch& operator=(const CWriteBatch&) = delete;
-
-      //! \brief Begin the write of a video \return false where it can't be written in the batch
-      bool BeginVideo();
-      /*!
-       \brief End the write of a video
-       \param written whether it was written, else what was written of it is undone
-       \param item what the scan's summary counts of it
-       \param video the video, announced once committed
-       \return whether it is written, as it may have been committed at the batch's limit
-       */
-      bool EndVideo(bool written, ScanSummary::Item item, const CFileItem& video);
-      /*!
-       \brief Commit the videos written
-       \return false where the batch has failed: no video it held is written, and no more can be
-       */
-      bool Commit();
-
-    private:
-      //! \brief The transaction is lost, with the videos it held
-      void Abandon();
-
-      CVideoInfoScanner& m_scanner;
-      bool m_open{false};
-      bool m_failed{false};
-      std::chrono::steady_clock::time_point m_begun;
-      //! The videos written in the transaction, each with a copy to announce once committed
-      std::vector<std::pair<ScanSummary::Item, std::shared_ptr<const CFileItem>>> m_written;
-      size_t m_committed{0};
-      size_t m_transactions{0};
-    };
-
-    //! The most videos a batch writes in one transaction, and the longest it writes for
-    struct
-    {
-      size_t videos{100};
-      std::chrono::milliseconds time{1000};
-    } m_batchLimit;
+    //! The most items a batch writes in one transaction, and the longest it writes for
+    SCAN::CScanWriteBatch::Limit m_batchLimit;
     //! Whether a batch is committed before the scan waits for the next video. Tests keep it open, to
     //! know what it holds.
     bool m_commitBeforeWaiting{true};
@@ -1038,20 +990,20 @@ class ISetInfoTagLoader;
     /*!
      \brief The gate the scan's calls to its scrapers go through, put on each of the scan's threads:
      the call for the video being added goes first, then those of the videos looked up ahead of it,
-     in the order the scan adds them (see CVideoLookups::CPlace). Stop() lets those waiting through.
+     in the order the scan adds them (see SCAN::CScanLookups::CPlace). Stop() lets those waiting through.
      */
-    mutable ADDON::CScraperCalls m_scraperCalls{&CVideoLookups::Place, &ScraperCallMade};
+    mutable ADDON::CScraperCalls m_scraperCalls{&SCAN::CScanLookups::Place, &ScraperCallMade};
     //! Where the scan's time and memory went, for its summary
-    CScanStats m_stats;
+    SCAN::CScanStats m_stats;
 
     //! The progress of the whole scan, by folder
-    CScanProgress m_progress;
+    SCAN::CScanProgress m_progress;
     //! The shows of a source counted as found, finished once their episodes are added
     std::set<std::string, std::less<>> m_progressShows;
 
     CScanPathTable m_pathTable{m_database};
     //! Listings taken of folders the scan has yet to leave
-    std::unordered_map<std::string, std::shared_ptr<const CDirectorySnapshot>> m_snapshots;
+    std::unordered_map<std::string, std::shared_ptr<const SCAN::CDirectorySnapshot>> m_snapshots;
     //! The order the listings were taken in, the oldest let go of first
     std::deque<std::string> m_snapshotOrder;
     //! Held over the listings taken, which a look-up reads on its own thread \sa TakenSnapshot()
@@ -1069,14 +1021,14 @@ class ISetInfoTagLoader;
 
     //! \brief The listing the scan took of a folder, where it still holds it, else nullptr; asked
     //! from any thread
-    std::shared_ptr<const CDirectorySnapshot> TakenSnapshot(const std::string& folder) const
+    std::shared_ptr<const SCAN::CDirectorySnapshot> TakenSnapshot(const std::string& folder) const
     {
       return FindSnapshot(folder).value_or(nullptr);
     }
 
     //! \brief The listing the scan took of a folder (nullptr where listing it failed), where it
     //! still holds it
-    std::optional<std::shared_ptr<const CDirectorySnapshot>> FindSnapshot(
+    std::optional<std::shared_ptr<const SCAN::CDirectorySnapshot>> FindSnapshot(
         const std::string& folder) const;
 
     //! Whether the scan has listed \p folder itself, asked from any thread
@@ -1092,7 +1044,7 @@ class ISetInfoTagLoader;
     const CVideoDatabase::FolderMovies* m_folderMovies{nullptr};
     std::unordered_map<std::string, FolderSettingsDigests> m_folderSettings;
     //! The records of the folders of each show, stored once its episodes are added
-    std::unordered_map<std::string, FolderRecords> m_showRecords;
+    std::unordered_map<std::string, SCAN::FolderRecords> m_showRecords;
 
   private:
     /*!
@@ -1149,6 +1101,7 @@ class ISetInfoTagLoader;
 
     //! Last, so that its threads are joined before the members they use go. Mutable, as a look-up
     //! drops a disc the scan turns out not to need.
-    mutable CDiscReadAhead m_discReadAhead{2 * DiscReaders(), DiscReaders()};
+    mutable SCAN::CScanReadAhead m_discReadAhead{2 * DiscReaders(), DiscReaders(),
+                                                 &DiscReaderScope};
   };
   } // namespace KODI::VIDEO

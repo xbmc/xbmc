@@ -1,0 +1,760 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#include "ScanLookups.h"
+
+#include "ServiceBroker.h"
+#include "URL.h"
+#include "filesystem/StackDirectory.h"
+#include "interfaces/generic/ScriptRunner.h"
+#include "settings/AdvancedSettings.h"
+#include "settings/SettingsComponent.h"
+#include "threads/Thread.h"
+#include "utils/MemUtils.h"
+#include "utils/URIUtils.h"
+#include "utils/log.h"
+
+#ifdef HAVE_LIBBLURAY
+#include "filesystem/BlurayDiscCache.h"
+#endif
+
+#if defined(TARGET_POSIX) && defined(HAS_FILESYSTEM_SMB)
+#include "filesystem/SpecialProtocol.h"
+
+#include "platform/posix/filesystem/SMBFile.h"
+#endif
+
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <iterator>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace KODI::SCAN
+{
+namespace
+{
+//! A thread of a scan, at the lowest priority, as CJobManager runs the scan's own
+class CScanThread : public CThread
+{
+public:
+  CScanThread(const char* name, std::function<void()> work) : CThread(name), m_work(std::move(work))
+  {
+    Create();
+  }
+  ~CScanThread() override { StopThread(); }
+
+protected:
+  void Process() override
+  {
+    SetPriority(ThreadPriority::LOWEST);
+    m_work();
+  }
+
+private:
+  const std::function<void()> m_work;
+};
+
+//! The stop flag of the scan whose item the thread looks up, for as long as it does
+thread_local const std::atomic<bool>* lookUpStop{nullptr};
+
+//! A look-up of a run, on the calling thread, for as long as it lives
+class CLookingUp
+{
+public:
+  explicit CLookingUp(const std::atomic<bool>& stop) : m_previous(std::exchange(lookUpStop, &stop))
+  {
+  }
+  ~CLookingUp() { lookUpStop = m_previous; }
+  CLookingUp(const CLookingUp&) = delete;
+  CLookingUp& operator=(const CLookingUp&) = delete;
+
+private:
+  const std::atomic<bool>* const m_previous;
+};
+
+//! Reads an item, keeping what the read caches of it for as long as what is returned lives
+std::shared_ptr<void> ReadKeepingWhatIsCached(const std::function<void()>& read)
+{
+#ifdef HAVE_LIBBLURAY
+  auto keep{std::make_shared<XFILE::CBlurayDiscKeep>()};
+  const XFILE::CBlurayDiscKeep::CCollect collect{*keep};
+  read();
+  return keep;
+#else
+  read();
+  return nullptr;
+#endif
+}
+} // namespace
+
+void CScanLookups::Run(size_t count,
+                       size_t workers,
+                       const std::function<void(size_t)>& lookUp,
+                       const std::function<bool(size_t)>& handBack,
+                       const std::atomic<bool>& stop,
+                       size_t window /* = 0 */,
+                       const std::function<bool()>& beforeWaiting /* = {} */)
+{
+  CRun run{std::min(workers, count), stop, window};
+  run.Add(count, [&lookUp](size_t i, size_t) { lookUp(i); });
+  run.HandBack(count, handBack, beforeWaiting);
+}
+
+CScanLookups::CRun::CRun(size_t workers, const std::atomic<bool>& stop, size_t window /* = 0 */)
+  : m_workers(workers),
+    m_stop(stop),
+    m_window(window > 0 ? window : workers * 8)
+{
+  // With one, each item is looked up on the calling thread as it is handed back
+  if (m_workers <= 1)
+    return;
+
+  try
+  {
+    m_threads.reserve(m_workers);
+    for (size_t worker = 0; worker < m_workers; ++worker)
+      m_threads.push_back(std::make_unique<CScanThread>("VideoLookUp", [this] { Work(); }));
+  }
+  catch (...)
+  {
+    // A thread that can't be made ends those that were
+    End();
+    throw;
+  }
+}
+
+CScanLookups::CRun::~CRun()
+{
+  End();
+}
+
+size_t CScanLookups::CRun::Add(size_t count, std::function<void(size_t, size_t)> lookUp)
+{
+  size_t first;
+  {
+    std::unique_lock guard(m_lock);
+    first = m_done.size();
+    if (count == 0)
+      return first;
+    m_additions.push_back({.first = first, .lookUp = std::move(lookUp)});
+    m_done.resize(first + count, 0);
+  }
+  m_changed.notify_all();
+  return first;
+}
+
+bool CScanLookups::CRun::HandBack(size_t end,
+                                  const std::function<bool(size_t)>& handBack,
+                                  const std::function<bool()>& beforeWaiting /* = {} */)
+{
+  if (m_workers <= 1)
+  {
+    for (; m_handedBack < std::min(end, m_done.size()); ++m_handedBack)
+    {
+      // The look-up keeps this thread waiting
+      if (m_ended || m_stop || (beforeWaiting && !beforeWaiting()))
+      {
+        End();
+        return false;
+      }
+      LookUp(m_handedBack);
+      if (!handBack(m_handedBack))
+      {
+        End();
+        return false;
+      }
+    }
+    return !m_ended;
+  }
+
+  try
+  {
+    while (true)
+    {
+      size_t index;
+      bool lookedUp{false};
+      {
+        std::unique_lock guard(m_lock);
+        if (m_ended)
+          return false;
+        if (m_handedBack >= std::min(end, m_done.size()))
+          return true;
+        index = m_handedBack;
+        // An item not yet looked up when the scan stopped is never looked up. The stop flag is
+        // set without waking anyone, so it is looked at again now and then.
+        const auto ready{[this, index] { return m_done[index] || (m_stop && index >= m_next); }};
+        bool goOn{true};
+        if (beforeWaiting && !ready())
+        {
+          guard.unlock();
+          goOn = beforeWaiting();
+          guard.lock();
+        }
+        if (goOn)
+        {
+          const auto waiting{CScanStats::Clock::now()};
+          while (!m_changed.wait_for(guard, std::chrono::milliseconds(100), ready))
+            ;
+          lookedUp = m_done[index];
+          if (m_stats)
+            m_stats->AddLookUpWait(CScanStats::Clock::now() - waiting);
+        }
+      }
+      if (!lookedUp || !handBack(index))
+      {
+        // End() waits for the look-ups in flight
+        if (beforeWaiting)
+          beforeWaiting();
+        End();
+        return false;
+      }
+
+      {
+        std::unique_lock guard(m_lock);
+        ++m_handedBack;
+      }
+      m_changed.notify_all();
+    }
+  }
+  catch (...)
+  {
+    End();
+    throw;
+  }
+}
+
+void CScanLookups::CRun::Work()
+{
+  while (true)
+  {
+    size_t index;
+    {
+      std::unique_lock guard(m_lock);
+      m_changed.wait(guard,
+                     [this] {
+                       return m_ended || m_stop ||
+                              (m_next < m_done.size() && m_next < m_handedBack + m_window);
+                     });
+      if (m_ended || m_stop)
+      {
+        // The calling thread may be waiting for an item no one is to look up
+        guard.unlock();
+        m_changed.notify_all();
+        return;
+      }
+      index = m_next++;
+    }
+
+    LookUp(index);
+
+    {
+      std::unique_lock guard(m_lock);
+      m_done[index] = 1;
+    }
+    m_changed.notify_all();
+  }
+}
+
+void CScanLookups::CRun::LookUp(size_t index)
+{
+  const Addition* added;
+  {
+    std::unique_lock guard(m_lock);
+    added = &*std::prev(std::ranges::upper_bound(m_additions, index, {}, &Addition::first));
+  }
+
+  // An item whose look-up throws is still handed back
+  try
+  {
+    const CScriptRunner::CAbandonWhen abandonOnStop{m_stop};
+    const CLookingUp lookingUp{m_stop};
+    const CScanStats::CScope stats{m_stats};
+    added->lookUp(index - added->first, index);
+  }
+  catch (...)
+  {
+    CLog::LogF(LOGERROR, "Looking up video {} failed", index + 1);
+  }
+}
+
+void CScanLookups::CRun::End()
+{
+  {
+    std::unique_lock guard(m_lock);
+    m_ended = true;
+  }
+  m_changed.notify_all();
+  m_threads.clear();
+}
+
+namespace
+{
+//! The place in its run, from 1, of the item the thread looks up, or 0 for the item being added
+//! (CScanLookups::CPlace)
+thread_local size_t lookUpPlace{0};
+} // namespace
+
+CScanLookups::CPlace::CPlace(size_t place) : m_previous(std::exchange(lookUpPlace, place + 1))
+{
+}
+
+CScanLookups::CPlace::~CPlace()
+{
+  lookUpPlace = m_previous;
+}
+
+size_t CScanLookups::Place()
+{
+  return lookUpPlace;
+}
+
+namespace
+{
+/*!
+ \brief The turns of the scan's probes to read a server that takes a few calls at once: as many as
+ the server's SMB client has connections to it, which take one call at a time each
+ */
+class CServerTurns
+{
+public:
+  //! \brief A turn, held for as long as it lives, unless the thread's look-up stopped while it waited
+  class CTurn
+  {
+  public:
+    CTurn(CServerTurns& turns, std::string server, size_t atOnce)
+      : m_turns(turns),
+        m_server(std::move(server)),
+        m_taken(m_turns.Take(m_server, atOnce))
+    {
+    }
+    ~CTurn()
+    {
+      if (m_taken)
+        m_turns.Give(m_server);
+    }
+    CTurn(const CTurn&) = delete;
+    CTurn& operator=(const CTurn&) = delete;
+
+    bool Taken() const { return m_taken; }
+
+  private:
+    CServerTurns& m_turns;
+    const std::string m_server;
+    const bool m_taken;
+  };
+
+private:
+  bool Take(const std::string& server, size_t atOnce)
+  {
+    std::unique_lock lock(m_lock);
+    // As for a probe's slot, only a look-up gives up, and its stop flag is set without waking
+    // anyone, so it is looked at again now and then
+    while (m_reading[server] >= atOnce)
+    {
+      if (lookUpStop && *lookUpStop)
+        return false;
+      m_freed.wait_for(lock, std::chrono::milliseconds(100));
+    }
+    ++m_reading[server];
+    return true;
+  }
+
+  void Give(const std::string& server)
+  {
+    {
+      std::unique_lock lock(m_lock);
+      if (--m_reading[server] == 0)
+        m_reading.erase(server);
+    }
+    m_freed.notify_all();
+  }
+
+  std::mutex m_lock;
+  std::condition_variable m_freed;
+  //! server -> the probes reading it
+  std::map<std::string, size_t> m_reading;
+};
+
+CServerTurns serverTurns;
+std::atomic<int> scansRunning{0};
+
+/*!
+ \brief The SMB server a probe of a file reads, as the SMB client pools its connections, where the
+ file, or the first file of a stack read through libsmbclient, is read through libsmbclient
+ */
+std::string SmbServerOf(const std::string& path)
+{
+#if defined(TARGET_POSIX) && defined(HAS_FILESYSTEM_SMB)
+  // A stack of files on a share has no protocol of its own: its files are what are read
+  if (URIUtils::IsStack(path))
+  {
+    std::vector<std::string> files;
+    if (!XFILE::CStackDirectory::GetPaths(path, files))
+      return {};
+    for (const std::string& file : files)
+      if (std::string server{SmbServerOf(file)}; !server.empty())
+        return server;
+    return {};
+  }
+  if (URIUtils::IsSpecial(path))
+    return SmbServerOf(CSpecialProtocol::TranslatePath(path));
+  // as a bluray:// playlist path, whose host is the disc's path
+  if (const CURL url{path}; url.HasParentInHostname())
+    return SmbServerOf(url.GetHostName());
+  if (URIUtils::IsProtocol(path, "smb"))
+    return CSMB::GetServerKey(CURL{path});
+#endif
+  return {};
+}
+
+//! The probes at once: enough to keep reading while a probe waits on its file, few enough that the
+//! files open, and the buffers they are read into, stay few, and a small device's cores free
+constexpr size_t PROBES_AT_ONCE{4};
+//! The probes at once where the device has the cores and the memory for more, as a probe that
+//! mostly waits on the network reads more files with more at once
+constexpr size_t PROBES_AT_ONCE_WITH_ROOM{6};
+//! What a device needs for PROBES_AT_ONCE_WITH_ROOM: 8 cores, and 8 GB, of which a little less is
+//! reported
+constexpr unsigned int CORES_FOR_MORE_PROBES{8};
+constexpr uint64_t MEMORY_FOR_MORE_PROBES{7ULL * 1024 * 1024 * 1024};
+
+/*!
+ \brief The probes' turns, given in the scan's order as its scraper calls are: of those waiting, the
+ probe of the item the scan needs soonest goes first
+ */
+class CProbeSlots
+{
+public:
+  //! \brief A turn, held for as long as it lives, unless the thread's scan stopped while it waited
+  class CSlot
+  {
+  public:
+    CSlot(CProbeSlots& slots, size_t place) : m_slots(slots), m_taken(slots.Take(place)) {}
+    ~CSlot()
+    {
+      if (m_taken)
+        m_slots.Give();
+    }
+    CSlot(const CSlot&) = delete;
+    CSlot& operator=(const CSlot&) = delete;
+
+    bool Taken() const { return m_taken; }
+
+  private:
+    CProbeSlots& m_slots;
+    const bool m_taken;
+  };
+
+  size_t Waiting()
+  {
+    std::unique_lock lock(m_lock);
+    return m_waiting.size();
+  }
+
+private:
+  bool Take(size_t place)
+  {
+    const size_t slots{CScanProbes::ProbesAtOnce()};
+    std::unique_lock lock(m_lock);
+    const auto waiting{m_waiting.insert(place)};
+    // The stop flag is set without waking anyone, so it is looked at again now and then
+    bool taken{true};
+    while (m_taken >= slots || place > *m_waiting.begin())
+    {
+      // Only a look-up gives up, as the scan adds no item looked up once it stopped, where it
+      // may add one whose file it probes itself
+      if (lookUpStop && *lookUpStop)
+      {
+        taken = false;
+        break;
+      }
+      m_freed.wait_for(lock, std::chrono::milliseconds(100));
+    }
+    m_waiting.erase(waiting);
+    if (taken)
+      ++m_taken;
+    // The next in line may go too, where a slot is left
+    const bool next{!m_waiting.empty() && m_taken < slots};
+    lock.unlock();
+    if (next)
+      m_freed.notify_all();
+    return taken;
+  }
+
+  void Give()
+  {
+    {
+      std::unique_lock lock(m_lock);
+      --m_taken;
+    }
+    // All, as only the probe next in line may go
+    m_freed.notify_all();
+  }
+
+  std::mutex m_lock;
+  std::condition_variable m_freed;
+  //! The places of the probes waiting, 0 for those of the item being added
+  std::multiset<size_t> m_waiting;
+  size_t m_taken{0};
+};
+
+CProbeSlots probeSlots;
+} // namespace
+
+CScanProbes::CScanning::CScanning()
+{
+  ++scansRunning;
+}
+
+CScanProbes::CScanning::~CScanning()
+{
+  --scansRunning;
+}
+
+bool CScanProbes::Scanning()
+{
+  return scansRunning > 0;
+}
+
+size_t CScanProbes::ProbesOfItsServerAtOnce(const std::string& path)
+{
+#if defined(TARGET_POSIX) && defined(HAS_FILESYSTEM_SMB)
+  // libsmbclient makes the server's calls on its contexts for it, one call at a time on each
+  if (!SmbServerOf(path).empty())
+    return CSMB::MaxContextsPerServer();
+#endif
+  return 0;
+}
+
+bool CScanProbes::Run(const std::string& path, const std::function<bool()>& probe)
+{
+  const auto asked{CScanStats::Clock::now()};
+  const CProbeSlots::CSlot slot{probeSlots, CScanLookups::Place()};
+  if (!slot.Taken())
+    return false;
+
+  const size_t atOnce{ProbesOfItsServerAtOnce(path)};
+  std::optional<CServerTurns::CTurn> turn;
+  if (atOnce > 0)
+  {
+    turn.emplace(serverTurns, SmbServerOf(path), atOnce);
+    // As for a slot, a look-up gives up where its scan stopped while it waited
+    if (!turn->Taken() || (lookUpStop && *lookUpStop))
+      return false;
+  }
+
+  const auto started{CScanStats::Clock::now()};
+  const bool probed{probe()};
+  const auto took{CScanStats::Clock::now() - started};
+  if (auto* stats{CScanStats::Current()})
+    stats->AddProbe(took, started - asked);
+  if (CScanStats::Slow(took))
+    CLog::Log(LOGINFO, "VideoInfoScanner: Probing {} took {:.1f} s", CURL::GetRedacted(path),
+              std::chrono::duration<double>(took).count());
+  return probed;
+}
+
+size_t CScanProbes::ProbesAtOnce()
+{
+  const auto settings{CServiceBroker::GetSettingsComponent()};
+  const auto advanced{settings ? settings->GetAdvancedSettings() : nullptr};
+  if (advanced && advanced->m_videoScannerProbes > 0)
+    return static_cast<size_t>(advanced->m_videoScannerProbes);
+
+  static const size_t probes{[]
+                             {
+                               KODI::MEMORY::MemoryStatus memory{};
+                               KODI::MEMORY::GetMemoryStatus(&memory);
+                               return ProbesAtOnceFor(std::thread::hardware_concurrency(),
+                                                      memory.totalPhys);
+                             }()};
+  return probes;
+}
+
+size_t CScanProbes::ProbesAtOnceFor(unsigned int cores, uint64_t memory)
+{
+  return cores >= CORES_FOR_MORE_PROBES && memory >= MEMORY_FOR_MORE_PROBES
+             ? PROBES_AT_ONCE_WITH_ROOM
+             : PROBES_AT_ONCE;
+}
+
+size_t CScanProbes::Waiting()
+{
+  return probeSlots.Waiting();
+}
+
+CScanReadAhead::CScanReadAhead(size_t ahead,
+                               size_t readers,
+                               std::function<std::shared_ptr<void>()> readerScope)
+  : m_ahead(ahead),
+    m_readers(readers),
+    m_readerScope(std::move(readerScope))
+{
+}
+
+CScanReadAhead::~CScanReadAhead()
+{
+  Stop();
+}
+
+void CScanReadAhead::Queue(const std::string& item, std::function<void()> read, bool held)
+{
+  std::unique_lock lock(m_lock);
+  if (m_stopping || std::ranges::find(m_items, item, &Item::path) != m_items.end())
+    return;
+
+  m_items.push_back(
+      {.path = item, .read = std::move(read), .state = held ? State::HELD : State::QUEUED});
+  if (m_threads.size() < m_readers)
+    m_threads.push_back(std::make_unique<CScanThread>("VideoDiscReader", [this] { Work(); }));
+  m_changed.notify_all();
+}
+
+void CScanReadAhead::Allow(const std::string& item)
+{
+  std::unique_lock lock(m_lock);
+  if (const auto held{std::ranges::find(m_items, item, &Item::path)};
+      held != m_items.end() && held->state == State::HELD)
+  {
+    held->state = State::QUEUED;
+    m_changed.notify_all();
+  }
+}
+
+void CScanReadAhead::Drop(const std::string& item)
+{
+  std::unique_lock lock(m_lock);
+  std::erase_if(m_items,
+                [&item](const Item& queued) { return queued.path == item && queued.Waiting(); });
+}
+
+bool CScanReadAhead::Take(const std::string& item)
+{
+  std::unique_lock lock(m_lock);
+  const auto taken{std::ranges::find(m_items, item, &Item::path)};
+  if (taken == m_items.end())
+    return false;
+
+  for (auto passed{m_items.begin()}; passed != taken;)
+  {
+    if (passed->state == State::READING)
+    {
+      passed->passed = true;
+      ++passed;
+      continue;
+    }
+    if (passed->state == State::READ)
+      --m_held;
+    passed = m_items.erase(passed);
+  }
+
+  if (taken->Waiting())
+  {
+    m_items.erase(taken);
+    m_changed.notify_all();
+    return false;
+  }
+  // One passed by an item taken before it, which the scan has come back to, is kept for it
+  taken->passed = false;
+  // Those let go of above leave room for another to be read meanwhile
+  m_changed.notify_all();
+  const auto waiting{CScanStats::Clock::now()};
+  m_changed.wait(lock, [&taken] { return taken->state == State::READ; });
+  if (auto* stats{CScanStats::Current()})
+    stats->AddDiscWait(CScanStats::Clock::now() - waiting);
+  return true;
+}
+
+void CScanReadAhead::Release(const std::string& item)
+{
+  std::unique_lock lock(m_lock);
+  if (const auto taken{std::ranges::find(m_items, item, &Item::path)};
+      taken != m_items.end() && taken->state == State::READ)
+  {
+    m_items.erase(taken);
+    --m_held;
+    m_changed.notify_all();
+  }
+}
+
+void CScanReadAhead::Abandon()
+{
+  std::unique_lock lock(m_lock);
+  m_stopping = true;
+  std::erase_if(m_items, [](const Item& queued) { return queued.Waiting(); });
+  m_changed.notify_all();
+}
+
+void CScanReadAhead::Stop()
+{
+  Abandon();
+  m_threads.clear();
+
+  std::unique_lock lock(m_lock);
+  m_items.clear();
+  m_held = 0;
+  m_stopping = false;
+}
+
+void CScanReadAhead::Work()
+{
+  // What a read needs of the thread, which lives as long as the thread does
+  const std::shared_ptr<void> scope{m_readerScope ? m_readerScope() : nullptr};
+  std::unique_lock lock(m_lock);
+  while (true)
+  {
+    auto next{m_items.end()};
+    m_changed.wait(lock,
+                   [this, &next]
+                   {
+                     if (m_stopping)
+                       return true;
+                     next = std::ranges::find_if(m_items, [](const Item& queued)
+                                                 { return queued.state == State::QUEUED; });
+                     return next != m_items.end() && m_held < m_ahead;
+                   });
+    if (m_stopping)
+      return;
+
+    // Being read, it stays in the list until read, so the iterator does too
+    next->state = State::READING;
+    ++m_held;
+    const std::function<void()> read{std::move(next->read)};
+    lock.unlock();
+    std::shared_ptr<void> keep;
+    try
+    {
+      keep = ReadKeepingWhatIsCached(read);
+    }
+    catch (...)
+    {
+      CLog::LogF(LOGERROR, "Reading disc {} ahead failed", CURL::GetRedacted(next->path));
+    }
+    lock.lock();
+
+    next->state = State::READ;
+    next->keep = std::move(keep);
+    if (next->passed)
+    {
+      m_items.erase(next);
+      --m_held;
+    }
+    m_changed.notify_all();
+  }
+}
+
+} // namespace KODI::SCAN

@@ -16,13 +16,13 @@
 #include <string>
 #include <vector>
 
-namespace KODI::VIDEO
+namespace KODI::SCAN
 {
 /*!
  \brief Where a scan's time went, and its memory, for the summary it logs as it ends: its scraper
  calls and probes, and what its scan thread waited for. A scan's thread has it for as long as the
  scan runs (CScope), and the look-up threads take it from the thread they look up for
- (CVideoLookups), so the probes and scraper calls of a look-up count for its scan.
+ (CScanLookups), so the probes and scraper calls of a look-up count for its scan.
  */
 class CScanStats
 {
@@ -59,9 +59,9 @@ public:
   void AddScraperCall(Clock::duration call, Clock::duration waited);
   //! \brief A file probed, after waiting for its turn
   void AddProbe(Clock::duration probe, Clock::duration waited);
-  //! \brief The scan thread waited for a disc being read ahead
+  //! \brief The scan thread waited for an item being read ahead
   void AddDiscWait(Clock::duration waited);
-  //! \brief The scan thread waited for a video being looked up
+  //! \brief The scan thread waited for an item being looked up
   void AddLookUpWait(Clock::duration waited);
   //! \brief Note the process's memory, for its peak. Cheap enough for once a folder.
   void SampleMemory();
@@ -98,4 +98,4 @@ private:
   std::optional<ProcessMemory> m_memoryAtStart;
   ProcessMemory m_memoryPeak;
 };
-} // namespace KODI::VIDEO
+} // namespace KODI::SCAN

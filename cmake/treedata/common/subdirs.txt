@@ -34,6 +34,7 @@ xbmc/programs                                   programs
 xbmc/rendering                                  rendering
 xbmc/rendering/capture                          rendering_capture
 xbmc/resources                                  resources
+xbmc/scan                                       scan
 xbmc/speech                                     speech
 xbmc/storage                                    storage
 xbmc/threads                                    threads

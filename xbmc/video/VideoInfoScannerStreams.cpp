@@ -22,6 +22,7 @@
 #include "interfaces/AnnouncementManager.h"
 #include "jobs/JobManager.h"
 #include "profiles/ProfileManager.h"
+#include "scan/ScanLookups.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
@@ -360,7 +361,7 @@ bool CStreamsAfterScan::WaitForTurn()
 
     // After the scans, but alongside the images queued: those wait on the internet, the reads on
     // the videos' source
-    if (!CScanProbe::Scanning())
+    if (!SCAN::CScanProbes::Scanning())
       return true;
 
     std::unique_lock lock(m_lock);
@@ -534,7 +535,7 @@ bool CStreamsAfterScan::Read(const StreamsToRead& file,
   CFileItem item{ItemToRead(file)};
   {
     // After the probes of a scan running meanwhile, whose videos it needs sooner
-    const CVideoLookups::CPlace last{std::numeric_limits<size_t>::max() - 1};
+    const SCAN::CScanLookups::CPlace last{std::numeric_limits<size_t>::max() - 1};
     CScanProbe::GetFileStreamDetails(&item, XFILE::DIR_FLAG_DEFAULTS, nullptr, listings);
   }
 

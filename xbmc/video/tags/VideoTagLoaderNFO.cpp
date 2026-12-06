@@ -14,12 +14,12 @@
 #include "URL.h"
 #include "filesystem/Directory.h"
 #include "filesystem/StackDirectory.h"
+#include "scan/ScanWalk.h"
 #include "utils/FileUtils.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
-#include "video/VideoInfoScannerWalk.h"
 #include "video/VideoInfoTag.h"
 
 #include <ranges>

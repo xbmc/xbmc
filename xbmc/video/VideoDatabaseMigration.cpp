@@ -1616,7 +1616,7 @@ void CVideoDatabase::UpdateTables(int iVersion)
     KODI::DATABASE::MIGRATION::StoreStreamLanguagesAsTagsV157(*this, *m_pDS, *m_pDS2);
   }
 
-  // 158: path.strHash holds a scan's record of the folder (KODI::VIDEO::FolderRecord) rather than
+  // 158: path.strHash holds a scan's record of the folder (KODI::SCAN::FolderRecord) rather than
   // a hash of its listing. Nothing is converted: a scan takes a hash for no record and lists the
   // folder once. The version moves on so that the database of 157 is kept as it was, for a Kodi
   // that still hashes.

@@ -109,11 +109,30 @@ constexpr size_t SHOWS_LOOKED_UP_AHEAD{8};
 constexpr size_t LOOK_UP_THREADS{8};
 //! The discs a scan reads at once, unless advancedsettings.xml says otherwise
 constexpr size_t DISC_READERS{2};
-//! The savepoint a video of a batch is written after (CWriteBatch)
-constexpr const char* SAVEPOINT{"video"};
-//! How long a batch leaves the database to a writer that waited for its transaction, which tries
-//! again every 100 ms: long enough for a sleep that runs late, as on macOS
-constexpr std::chrono::milliseconds LETTING_OTHERS_IN{250};
+
+//! A database held open for a write batch (SCAN::CScanWriteBatch), as a connection closed rolls
+//! back its transaction, and closed as this goes, after the batch has committed
+class CBatchDatabaseOpen
+{
+public:
+  CBatchDatabaseOpen() = default;
+  ~CBatchDatabaseOpen()
+  {
+    if (m_database)
+      m_database->Close();
+  }
+  CBatchDatabaseOpen(const CBatchDatabaseOpen&) = delete;
+  CBatchDatabaseOpen& operator=(const CBatchDatabaseOpen&) = delete;
+
+  void Open(CVideoDatabase& database)
+  {
+    database.Open();
+    m_database = &database;
+  }
+
+private:
+  CVideoDatabase* m_database{nullptr};
+};
 
 /*!
  * \brief Get the video extras folder directly below \p directory that \p path belongs to.
@@ -222,6 +241,15 @@ std::set<int> GuideSeasons(std::set<int> seasons)
 
 namespace KODI::VIDEO
 {
+using SCAN::CDirectorySnapshot;
+using SCAN::CScanLookups;
+using SCAN::CScanProbes;
+using SCAN::CScanProgress;
+using SCAN::CScanReadAhead;
+using SCAN::CScanStats;
+using SCAN::DirectoryEntry;
+using SCAN::FolderRecord;
+using SCAN::FolderRecords;
 
 CVideoInfoScanner::CVideoInfoScanner()
   : m_foldersLookedUpTogether(FOLDERS_LOOKED_UP_TOGETHER),
@@ -280,7 +308,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       }
 
       auto start = std::chrono::steady_clock::now();
-      const CScanProbe::CScanning scanning;
+      const CScanProbes::CScanning scanning;
       // The art earlier scans deferred waits, rather than compete with this one for the cpu,
       // until this one hands its own on
       std::optional<CTextureCache::CHoldDeferredImages> holdArt{std::in_place,
@@ -303,7 +331,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       CLog::Log(LOGINFO,
                 "VideoInfoScanner: Looking videos up on {} threads, at most {} probing at once, {} "
                 "shows looked up ahead, {} discs read at once",
-                LookUpThreads(), CScanProbe::ProbesAtOnce(), ShowsLookedUpAhead(), DiscReaders());
+                LookUpThreads(), CScanProbes::ProbesAtOnce(), ShowsLookedUpAhead(), DiscReaders());
       CServiceBroker::GetAnnouncementManager()->Announce(
           ANNOUNCEMENT::VideoLibraryEvent{ANNOUNCEMENT::EVENT::LIBRARY::ScanStarted{}});
 
@@ -894,7 +922,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     PlanLookups(batch);
     ReadDiscsAhead(batch);
     const size_t window{scan.content == ContentType::TVSHOWS ? ShowsLookedUpAhead() + 1 : 0};
-    CVideoLookups::Run(
+    CScanLookups::Run(
         static_cast<size_t>(scan.items.Size()), LookUpThreads(),
         [this, &batch](size_t i) { LookUpItem(batch, i, i); },
         [this, &batch](size_t i) { return HandBackItem(batch, i); }, m_bStop, window);
@@ -969,7 +997,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     // added, and the run looking them up, made with the first. Declared after the batches, so that
     // its look-ups end first.
     std::deque<AlongsideBatch> batches;
-    std::optional<CVideoLookups::CRun> run;
+    std::optional<CScanLookups::CRun> run;
     // The last of the batches, those planned since the batches before them were added, and the
     // folders they stand for
     struct
@@ -1176,7 +1204,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     {
       if (m_bStop)
         break;
-      const CDiscReadAhead::CTaken discs{m_discReadAhead, extrasFolder};
+      const CScanReadAhead::CTaken discs{m_discReadAhead, extrasFolder};
       AddExtrasFolder(strDirectory, extrasFolder);
     }
 
@@ -1271,7 +1299,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     return count;
   }
 
-  void CVideoInfoScanner::AddAlongside(CVideoLookups::CRun& run, AlongsideBatch& batch)
+  void CVideoInfoScanner::AddAlongside(CScanLookups::CRun& run, AlongsideBatch& batch)
   {
     using Entry = AlongsideBatch::Entry;
     std::vector<std::unique_ptr<DirectoryScan>>& folders{batch.folders};
@@ -1336,7 +1364,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
                           });
   }
 
-  bool CVideoInfoScanner::HandBackAlongside(CVideoLookups::CRun& run, AlongsideBatch& batch)
+  bool CVideoInfoScanner::HandBackAlongside(CScanLookups::CRun& run, AlongsideBatch& batch)
   {
     m_database.Open();
     const bool handedBack{
@@ -2022,7 +2050,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     PlanLookups(batch);
 
     // A dialog is updated from this thread, so each item is looked up in turn
-    CVideoLookups::Run(
+    CScanLookups::Run(
         static_cast<size_t>(items.Size()), pDlgProgress ? 1 : LookUpThreads(),
         [this, &batch](size_t i) { LookUpItem(batch, i, i); },
         [this, &batch](size_t i) { return HandBackItem(batch, i); }, m_bStop);
@@ -2102,7 +2130,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       return;
 
     const ADDON::CScraperCalls::CScope gate{m_scraperCalls};
-    const CVideoLookups::CPlace turn{place};
+    const CScanLookups::CPlace turn{place};
     if (candidate->lookUpAlongside && !batch.lookups[i].done)
     {
 
@@ -2146,7 +2174,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     else if (info2->Content() == ContentType::MUSICVIDEOS)
       type = ScanSummary::Type::MUSIC_VIDEO;
     // Its disc read ahead, held until its extras are added too
-    std::optional<CDiscReadAhead::CTaken> disc;
+    std::optional<CScanReadAhead::CTaken> disc;
     InfoRet ret = InfoRet::CANCELLED;
     if (info2->Content() == ContentType::TVSHOWS)
     {
@@ -3892,6 +3920,13 @@ CVideoInfoScanner::~CVideoInfoScanner()
                     : SHOWS_LOOKED_UP_AHEAD;
   }
 
+  std::shared_ptr<void> CVideoInfoScanner::DiscReaderScope()
+  {
+    // A disc of episodes a reader reads is listed, which looks the library up
+    // \sa CVideoInfoScanner::Process
+    return std::make_shared<LIBRARY::CThreadConnection>();
+  }
+
   size_t CVideoInfoScanner::DiscReaders()
   {
     const auto settings{CServiceBroker::GetSettingsComponent()};
@@ -4089,14 +4124,14 @@ CVideoInfoScanner::~CVideoInfoScanner()
       {
         // It reads frames from across the file, so takes its turn with the scan's probes
         std::optional<GEOMETRY::ContentGeometryRecord> geometry;
-        CScanProbe::Run(pItem->GetDynPath(),
-                        [&]
-                        {
-                          geometry = GEOMETRY::MeasureContentGeometry(
-                              *pItem, *identity, GEOMETRY::SamplingDepth::Normal,
-                              [this]() { return m_bStop.load(); });
-                          return geometry.has_value();
-                        });
+        CScanProbes::Run(pItem->GetDynPath(),
+                         [&]
+                         {
+                           geometry = GEOMETRY::MeasureContentGeometry(
+                               *pItem, *identity, GEOMETRY::SamplingDepth::Normal,
+                               [this]() { return m_bStop.load(); });
+                           return geometry.has_value();
+                         });
 
         if (geometry && geometry->HasReading())
           movieDetails.m_contentGeometry.Set(*geometry);
@@ -4147,14 +4182,14 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                      bool videoFolder,
                                      const CVideoInfoTag* showInfo,
                                      bool libraryImport,
-                                     CWriteBatch* batch /* = nullptr */)
+                                     SCAN::CScanWriteBatch* batch /* = nullptr */)
   {
     // ensure our database is open (this can get called via other classes)
     if (!m_database.Open())
       return -1;
 
     // A batch's after a savepoint of its own, which a video that can't be written is undone to
-    if (batch && !batch->BeginVideo())
+    if (batch && !batch->BeginItem())
     {
       m_database.Close();
       return -1;
@@ -4366,10 +4401,19 @@ CVideoInfoScanner::~CVideoInfoScanner()
         movieDetails.m_iDbId = -1;
       }
     }
-    else if (batch && !batch->EndVideo(lResult > -1, {type, path, strTitle}, *pItem))
+    else if (batch)
     {
-      lResult = -1;
-      movieDetails.m_iDbId = -1;
+      // Counted and announced once committed, from a copy of the video as it was written
+      std::function<void()> announce;
+      if (lResult > -1)
+        announce = [this, summary = ScanSummary::Item{type, path, strTitle},
+                    copy = std::make_shared<const CFileItem>(*pItem)]() mutable
+        { Added(std::move(summary), *copy); };
+      if (!batch->EndItem(lResult > -1, std::move(announce)))
+      {
+        lResult = -1;
+        movieDetails.m_iDbId = -1;
+      }
     }
     m_database.ForgetPreparedDatesAdded();
 
@@ -4392,119 +4436,6 @@ CVideoInfoScanner::~CVideoInfoScanner()
             .item = std::shared_ptr<const CFileItem>(&video, [](const CFileItem*) {}),
             .transaction = m_bRunning,
             .added = true}});
-  }
-
-  CVideoInfoScanner::CWriteBatch::CWriteBatch(CVideoInfoScanner& scanner) : m_scanner(scanner)
-  {
-    // Held open, as a connection closed rolls back its transaction
-    m_scanner.m_database.Open();
-  }
-
-  CVideoInfoScanner::CWriteBatch::~CWriteBatch()
-  {
-    Commit();
-    if (m_transactions > 0)
-      CLog::Log(LOGDEBUG, "VideoInfoScanner: Wrote {} videos in {} transactions", m_committed,
-                m_transactions);
-    m_scanner.m_database.Close();
-  }
-
-  bool CVideoInfoScanner::CWriteBatch::BeginVideo()
-  {
-    if (m_failed)
-      return false;
-
-    CVideoDatabase& database{m_scanner.m_database};
-    if (!m_open)
-    {
-      if (!database.BeginTransaction())
-      {
-        if (database.InTransaction())
-          database.RollbackTransaction();
-        m_failed = true;
-        return false;
-      }
-      m_open = true;
-      m_begun = std::chrono::steady_clock::now();
-    }
-
-    if (!database.BeginSavepoint(SAVEPOINT))
-    {
-      Abandon();
-      return false;
-    }
-    return true;
-  }
-
-  bool CVideoInfoScanner::CWriteBatch::EndVideo(bool written,
-                                                ScanSummary::Item item,
-                                                const CFileItem& video)
-  {
-    CVideoDatabase& database{m_scanner.m_database};
-    if (!written)
-    {
-      // Those written before it are kept
-      if (!database.RollbackToSavepoint(SAVEPOINT))
-        Abandon();
-      return false;
-    }
-    if (!database.ReleaseSavepoint(SAVEPOINT))
-    {
-      Abandon();
-      return false;
-    }
-
-    m_written.emplace_back(std::move(item), std::make_shared<const CFileItem>(video));
-    if (m_written.size() >= m_scanner.m_batchLimit.videos ||
-        std::chrono::steady_clock::now() - m_begun >= m_scanner.m_batchLimit.time)
-      return Commit();
-    return true;
-  }
-
-  bool CVideoInfoScanner::CWriteBatch::Commit()
-  {
-    if (!m_open)
-      return !m_failed;
-
-    m_open = false;
-    ++m_transactions;
-    ++m_scanner.m_batchTransactions;
-    std::vector<std::pair<ScanSummary::Item, std::shared_ptr<const CFileItem>>> written;
-    written.swap(m_written);
-    CVideoDatabase& database{m_scanner.m_database};
-    if (!database.CommitTransaction())
-    {
-      if (database.InTransaction())
-        database.RollbackTransaction();
-      CLog::Log(LOGERROR, "VideoInfoScanner: The {} videos written last couldn't be committed",
-                written.size());
-      m_failed = true;
-      return false;
-    }
-
-    m_committed += written.size();
-    for (auto& [item, video] : written)
-      m_scanner.Added(std::move(item), *video);
-
-    // A writer that waited for the transaction to end gets in before the next is begun. It tries
-    // again every 100 ms, later where its sleep runs long.
-    if (database.OthersWaitedSince(m_begun))
-      std::this_thread::sleep_for(LETTING_OTHERS_IN);
-    return true;
-  }
-
-  void CVideoInfoScanner::CWriteBatch::Abandon()
-  {
-    CVideoDatabase& database{m_scanner.m_database};
-    if (database.InTransaction())
-      database.RollbackTransaction();
-    CLog::Log(LOGERROR,
-              "VideoInfoScanner: The {} videos written last were lost with their "
-              "transaction",
-              m_written.size());
-    m_written.clear();
-    m_open = false;
-    m_failed = true;
   }
 
   VideoDbContentType ContentToVideoDbType(ContentType content)
@@ -4703,9 +4634,13 @@ CVideoInfoScanner::~CVideoInfoScanner()
     bool failed{false};
     // The episodes handed back one after another are written in one transaction, but where a dialog
     // is up, which the database isn't held for, or a caller writes them in a transaction of its own
-    std::optional<CWriteBatch> batch;
+    CBatchDatabaseOpen batchOpen;
+    std::optional<SCAN::CScanWriteBatch> batch;
     if (!pDlgProgress && !m_database.InTransaction())
-      batch.emplace(*this);
+    {
+      batchOpen.Open(m_database);
+      batch.emplace(m_database, m_batchLimit, [this] { ++m_batchTransactions; });
+    }
     const auto commit{[&]
                       {
                         if (batch && !batch->Commit())
@@ -4750,7 +4685,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
           if (IsDisc(first.strPath) && !commit())
             return false;
           // Its disc, where read ahead, is held until its episodes are added
-          const CDiscReadAhead::CTaken disc{m_discReadAhead, lookups[index].front()->strPath};
+          const CScanReadAhead::CTaken disc{m_discReadAhead, lookups[index].front()->strPath};
           for (FoundEpisode& episode : lookup.found)
           {
             // The library was looked at for each episode before any was looked up, so an episode
@@ -4795,8 +4730,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
     // The database isn't held while the scan waits for an episode
     const auto beforeWaiting{[&] { return !m_commitBeforeWaiting || commit(); }};
 
-    CVideoLookups::Run(lookups.size(), pDlgProgress ? 1 : LookUpThreads(), lookUp, handBack,
-                       m_bStop, 0, beforeWaiting);
+    CScanLookups::Run(lookups.size(), pDlgProgress ? 1 : LookUpThreads(), lookUp, handBack, m_bStop,
+                      0, beforeWaiting);
 
     // The episodes written are kept, those written before a stop too
     commit();
