@@ -22,6 +22,12 @@ public:
   void GetVideoResolution(unsigned int& width, unsigned int& height) override;
 
 protected:
+  void Prepare() override;
+  void HandleMessages() override;
+  void OnStreamChange() override;
+  void CloseStreamPlayers(bool waitForBuffers) override;
+  void FlushStreamPlayers(bool sync, std::optional<double> seekPts) override;
+  bool SeekDemuxer(double time, bool backwards, double* startpts) override;
   void UpdateContent() override;
   bool CanTempo() override;
 

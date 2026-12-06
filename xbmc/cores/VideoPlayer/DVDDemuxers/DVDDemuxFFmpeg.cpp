@@ -740,6 +740,7 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
 
 void CDVDDemuxFFmpeg::Dispose()
 {
+  m_seekPosition.reset();
   m_pkt.result = -1;
   av_packet_unref(&m_pkt.pkt);
 
@@ -777,6 +778,7 @@ bool CDVDDemuxFFmpeg::Reset()
 
 void CDVDDemuxFFmpeg::Flush()
 {
+  m_seekPosition.reset();
   if (m_pFormatContext)
   {
     if (m_pFormatContext->pb)
@@ -1401,6 +1403,7 @@ void CDVDDemuxFFmpeg::FlushInputSeek()
 
 bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
 {
+  m_seekPosition.reset();
   bool hitEnd = false;
 
   if (!m_pInput)
@@ -1557,6 +1560,12 @@ bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
     CLog::Log(LOGDEBUG, "{} - seek ended up on time {}", __FUNCTION__,
               (int)(m_currentPts / DVD_TIME_BASE * 1000));
 
+  // Only a video landing tells where decoding can start.
+  if (ret >= 0 && !hitEnd && m_currentPts != DVD_NOPTS_VALUE && m_pkt.result >= 0 &&
+      static_cast<unsigned int>(m_pkt.pkt.stream_index) < m_pFormatContext->nb_streams &&
+      m_pFormatContext->streams[m_pkt.pkt.stream_index]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO)
+    m_seekPosition = m_currentPts;
+
   // in this case the start time is requested time
   if (startpts)
     *startpts = DVD_MSEC_TO_TIME(time);
@@ -1574,6 +1583,7 @@ bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
 
 bool CDVDDemuxFFmpeg::SeekByte(int64_t pos)
 {
+  m_seekPosition.reset();
   std::unique_lock lock(m_critSection);
   int ret = av_seek_frame(m_pFormatContext, -1, pos, AVSEEK_FLAG_BYTE);
 
@@ -2474,6 +2484,7 @@ std::chrono::milliseconds CDVDDemuxFFmpeg::GetChapterPos(int chapterIdx)
 
 bool CDVDDemuxFFmpeg::SeekChapter(int chapter, double* startpts)
 {
+  m_seekPosition.reset();
   if (chapter < 1)
     chapter = 1;
 
