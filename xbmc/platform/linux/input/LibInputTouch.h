@@ -11,6 +11,7 @@
 #include "input/touch/generic/GenericTouchInputHandler.h"
 #include "utils/Geometry.h"
 
+#include <map>
 #include <vector>
 
 #include <libinput.h>
@@ -37,4 +38,6 @@ private:
   int GetY(int slot) { return m_points.at(slot).second.y; }
 
   std::vector<std::pair<TouchInput, CPoint>> m_points{std::make_pair(TouchInputUnchanged, CPoint(0, 0))};
+  /// Map of seat slot to the pointer number passed to the generic handler
+  std::map<int, int> m_pointers;
 };

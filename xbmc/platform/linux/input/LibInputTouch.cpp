@@ -60,6 +60,7 @@ void CLibInputTouch::ProcessTouchDown(libinput_event_touch *e)
 
   SetPosition(slot, GetPos(e));
   SetEvent(slot, TouchInputDown);
+  m_pointers.try_emplace(slot, static_cast<int>(m_pointers.size()));
   CLog::Log(LOGDEBUG, "CLibInputTouch::{} - touch input down", __FUNCTION__);
 }
 
@@ -74,7 +75,10 @@ void CLibInputTouch::ProcessTouchMotion(libinput_event_touch *e)
     SetEvent(slot, TouchInputMove);
   CLog::Log(LOGDEBUG, "CLibInputTouch::{} - touch input move", __FUNCTION__);
 
-  CGenericTouchInputHandler::GetInstance().UpdateTouchPointer(slot, GetX(slot), GetY(slot), nanotime);
+  const auto it = m_pointers.find(slot);
+  if (it != m_pointers.end())
+    CGenericTouchInputHandler::GetInstance().UpdateTouchPointer(it->second, GetX(slot), GetY(slot),
+                                                                nanotime);
 }
 
 void CLibInputTouch::ProcessTouchUp(libinput_event_touch *e)
@@ -92,6 +96,7 @@ void CLibInputTouch::ProcessTouchCancel(libinput_event_touch *e)
 
   CLog::Log(LOGDEBUG, "CLibInputTouch::{} - touch input cancel", __FUNCTION__);
   CGenericTouchInputHandler::GetInstance().HandleTouchInput(TouchInputAbort, GetX(slot), GetY(slot), nanotime, slot);
+  m_pointers.clear();
 }
 
 void CLibInputTouch::ProcessTouchFrame(libinput_event_touch *e)
@@ -103,7 +108,25 @@ void CLibInputTouch::ProcessTouchFrame(libinput_event_touch *e)
     CLog::Log(LOGDEBUG, "CLibInputTouch::{} - touch input frame: event {}", __FUNCTION__,
               GetEvent(slot));
     CLog::Log(LOGDEBUG, "CLibInputTouch::{} - touch input frame: slot {}", __FUNCTION__, slot);
-    CGenericTouchInputHandler::GetInstance().HandleTouchInput(GetEvent(slot), GetX(slot), GetY(slot), nanotime, slot);
+    const auto it = m_pointers.find(static_cast<int>(slot));
+    if (it != m_pointers.end())
+    {
+      const int pointer = it->second;
+      CGenericTouchInputHandler::GetInstance().HandleTouchInput(GetEvent(slot), GetX(slot),
+                                                                GetY(slot), nanotime, pointer);
+
+      // The generic handler expects the numbers to stay packed: when a pointer is lifted, it moves
+      // the pointers after it down a number.
+      if (GetEvent(slot) == TouchInputUp)
+      {
+        m_pointers.erase(it);
+        for (auto& entry : m_pointers)
+        {
+          if (entry.second > pointer)
+            --entry.second;
+        }
+      }
+    }
     SetEvent(slot, TouchInputUnchanged);
   }
 }
