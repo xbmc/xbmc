@@ -186,6 +186,12 @@ protected:
 
   struct CPictureBuffer
   {
+    bool IsHDR() const
+    {
+      return m_srcPrimaries == AVCOL_PRI_BT2020 && (m_srcColTransfer == AVCOL_TRC_SMPTE2084 ||
+                                                    m_srcColTransfer == AVCOL_TRC_ARIB_STD_B67);
+    }
+
     CYuvPlane fields[MAX_FIELDS][YuvImage::MAX_PLANES];
     YuvImage image;
 

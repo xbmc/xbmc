@@ -1286,11 +1286,11 @@ void CLinuxRendererGLES::RenderSinglePass(int index, int field)
 std::optional<CRepeatedVideoFrameGLES::Target> CLinuxRendererGLES::GetRepeatedFrameTarget(int index,
                                                                                           int field)
 {
-  const auto serial = m_buffers[index].pictureSerial;
+  const auto& buf = m_buffers[index];
+  const auto serial = buf.pictureSerial;
   auto& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
-  if (!serial || field != FIELD_FULL || m_streamIsHDR || m_hdrFboActive ||
-      !gfx.IsFullScreenVideo() || gfx.GetStereoMode() != RenderStereoMode::OFF ||
-      !m_repeatedFrame.Observe(serial))
+  if (!serial || field != FIELD_FULL || buf.IsHDR() || m_hdrFboActive || !gfx.IsFullScreenVideo() ||
+      gfx.GetStereoMode() != RenderStereoMode::OFF || !m_repeatedFrame.Observe(serial))
     return std::nullopt;
 
   unsigned int major, minor;
@@ -2236,11 +2236,8 @@ void CLinuxRendererGLES::CheckVideoParameters(int index)
   }
 
   bool toneMap = false;
-  const bool streamIsHDRPQ =
-      (buf.m_srcColTransfer == AVCOL_TRC_SMPTE2084 && buf.m_srcPrimaries == AVCOL_PRI_BT2020);
-  const bool streamIsHDR =
-      buf.m_srcPrimaries == AVCOL_PRI_BT2020 && (buf.m_srcColTransfer == AVCOL_TRC_SMPTE2084 ||
-                                                 buf.m_srcColTransfer == AVCOL_TRC_ARIB_STD_B67);
+  const bool streamIsHDR = buf.IsHDR();
+  const bool streamIsHDRPQ = streamIsHDR && buf.m_srcColTransfer == AVCOL_TRC_SMPTE2084;
 
   const bool hueSat =
       streamIsHDR && (m_videoSettings.m_Hue != 50.0f || m_videoSettings.m_Saturation != 50.0f);
