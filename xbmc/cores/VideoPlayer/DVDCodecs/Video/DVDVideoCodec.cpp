@@ -63,6 +63,7 @@ void VideoPicture::Reset()
   iHeight = 0;
   iDisplayWidth = 0;
   iDisplayHeight = 0;
+  containerCrop = {};
 }
 
 VideoPicture& VideoPicture::CopyRef(const VideoPicture &pic)
@@ -125,7 +126,7 @@ bool VideoPicture::IsSameParamsExceptSize(const VideoPicture& pic, bool liveHDRM
 {
   return this->stereoMode == pic.stereoMode && this->color_primaries == pic.color_primaries &&
          this->color_transfer == pic.color_transfer && this->hdrType == pic.hdrType &&
-         CompareDisplayMetadata(pic, liveHDRMetadata);
+         containerCrop == pic.containerCrop && CompareDisplayMetadata(pic, liveHDRMetadata);
 }
 
 bool VideoPicture::CompareLightMetadata(const VideoPicture& pic) const

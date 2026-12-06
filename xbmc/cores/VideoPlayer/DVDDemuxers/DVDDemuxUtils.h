@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "utils/Geometry.h"
+
 #include "cores/VideoPlayer/Interface/DemuxPacket.h"
 
 #include <chrono>
@@ -27,9 +29,12 @@ struct ChapterFFmpeg
   std::string m_name;
 };
 
+struct AVCodecParameters;
+
 class CDVDDemuxUtils
 {
 public:
+  static CRectInt GetMatroskaCrop(const AVCodecParameters& codec);
   //! How far in a first chapter may start and still count as starting at zero: longer than a
   //! keyframe interval, shorter than anything worth seeking to.
   static constexpr std::chrono::milliseconds KEYFRAME_OFFSET_LIMIT{1000};

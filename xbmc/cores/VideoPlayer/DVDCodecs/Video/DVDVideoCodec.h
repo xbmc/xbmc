@@ -115,6 +115,7 @@ public:
   unsigned int iHeight;
   unsigned int iDisplayWidth;           //< width of the picture without black bars
   unsigned int iDisplayHeight;          //< height of the picture without black bars
+  CRectInt containerCrop;
 
   //! \brief Where the picture is inside the coded frame, empty when nothing measured it.
   CRectInt contentRect;

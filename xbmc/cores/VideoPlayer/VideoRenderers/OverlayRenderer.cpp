@@ -285,13 +285,15 @@ void CRenderer::Render(COverlay* o)
       float scale_x = m_rd.Width() / m_rs.Width();
       float scale_y = m_rd.Height() / m_rs.Height();
 
-      state.x *= scale_x;
-      state.y *= scale_y;
+      if (o->m_pos == COverlay::POSITION_ABSOLUTE)
+      {
+        state.x -= m_rs.x1;
+        state.y -= m_rs.y1;
+      }
+      state.x = m_rd.x1 + state.x * scale_x;
+      state.y = m_rd.y1 + state.y * scale_y;
       state.width *= scale_x;
       state.height *= scale_y;
-
-      state.x += m_rd.x1;
-      state.y += m_rd.y1;
     }
   }
 

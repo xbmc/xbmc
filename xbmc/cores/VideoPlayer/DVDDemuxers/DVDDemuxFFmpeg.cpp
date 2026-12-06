@@ -2034,8 +2034,19 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
         st->iWidth = pStream->codecpar->width;
         st->iHeight = pStream->codecpar->height;
         st->fAspect = SelectAspect(pStream, st->bForcedAspect);
-        if (pStream->codecpar->height)
-          st->fAspect *= (double)pStream->codecpar->width / pStream->codecpar->height;
+        if (m_bMatroska)
+          st->containerCrop = CDVDDemuxUtils::GetMatroskaCrop(*pStream->codecpar);
+
+        // Matroska's SAR describes the visible image after PixelCrop.
+        if (!st->containerCrop.IsEmpty())
+        {
+          if (st->fAspect <= 0.0)
+            st->fAspect = 1.0;
+          st->fAspect *= static_cast<double>(st->containerCrop.Width()) / st->containerCrop.Height();
+          st->bForcedAspect = true;
+        }
+        else if (st->iHeight)
+          st->fAspect *= static_cast<double>(st->iWidth) / st->iHeight;
         st->iOrientation = 0;
         st->iBitsPerPixel = pStream->codecpar->bits_per_coded_sample;
 
