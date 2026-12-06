@@ -473,3 +473,73 @@ TEST_F(TestCaptureService, ServedContinuousSurvivesFrameEnd)
   EXPECT_NE(handle->GetState(), CaptureState::FAILED);
   EXPECT_TRUE(handle->WaitNext(1000ms));
 }
+
+TEST_F(TestCaptureService, DeferredCaptureCompletesAsynchronously)
+{
+  CaptureSpec spec;
+  spec.cadence = CaptureCadence::CONTINUOUS;
+  auto handle = m_service.Submit(spec);
+
+  m_service.LatchFrame();
+  auto active = m_service.TakeActive(CaptureContent::COMPOSITE);
+  ASSERT_EQ(active.size(), 1u);
+
+  m_service.Defer(active.front());
+  m_service.FrameComplete();
+  EXPECT_EQ(handle->GetState(), CaptureState::ASYNC);
+  EXPECT_FALSE(m_service.LatchFrame());
+  EXPECT_TRUE(m_service.TakeActive(CaptureContent::COMPOSITE).empty());
+
+  m_service.Complete(active.front(), MakeResult());
+  EXPECT_EQ(handle->GetState(), CaptureState::PENDING);
+  EXPECT_TRUE(handle->WaitNext(1000ms));
+
+  m_service.LatchFrame();
+  EXPECT_EQ(m_service.TakeActive(CaptureContent::COMPOSITE).size(), 1u);
+}
+
+TEST_F(TestCaptureService, AsyncVideoCaptureBlocksSecondVideoRequest)
+{
+  CaptureSpec videoSpec;
+  videoSpec.content = CaptureContent::VIDEO;
+  auto first = m_service.Submit(videoSpec);
+
+  ASSERT_TRUE(m_service.LatchFrame());
+  auto active = m_service.TakeActive(CaptureContent::VIDEO);
+  ASSERT_EQ(active.size(), 1u);
+  m_service.Defer(active.front());
+  m_service.FrameComplete();
+  EXPECT_EQ(first->GetState(), CaptureState::ASYNC);
+
+  auto second = m_service.Submit(videoSpec);
+  EXPECT_TRUE(m_service.LatchFrame());
+  EXPECT_TRUE(m_service.TakeActive(CaptureContent::VIDEO).empty());
+  EXPECT_EQ(second->GetState(), CaptureState::PENDING);
+
+  m_service.Complete(active.front(), MakeResult(CaptureContent::VIDEO));
+  EXPECT_EQ(first->GetState(), CaptureState::DONE);
+
+  ASSERT_TRUE(m_service.LatchFrame());
+  active = m_service.TakeActive(CaptureContent::VIDEO);
+  ASSERT_EQ(active.size(), 1u);
+  EXPECT_EQ(second->GetState(), CaptureState::LATCHED);
+  m_service.Complete(active.front(), MakeResult(CaptureContent::VIDEO));
+  EXPECT_EQ(second->GetState(), CaptureState::DONE);
+}
+
+TEST_F(TestCaptureService, DeferredOneShotKeepsFramesMoving)
+{
+  auto handle = m_service.Submit(CaptureSpec{});
+
+  EXPECT_TRUE(m_service.LatchFrame());
+  auto active = m_service.TakeActive(CaptureContent::COMPOSITE);
+  ASSERT_EQ(active.size(), 1u);
+
+  m_service.Defer(active.front());
+  m_service.FrameComplete();
+  EXPECT_TRUE(m_service.LatchFrame());
+
+  m_service.Complete(active.front(), MakeResult());
+  EXPECT_EQ(handle->GetState(), CaptureState::DONE);
+  EXPECT_FALSE(m_service.LatchFrame());
+}

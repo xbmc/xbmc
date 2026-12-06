@@ -1,13 +1,18 @@
 package @APP_PACKAGE@;
 
+import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
+import android.view.PixelCopy;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
-import android.content.Context;
 import android.widget.RelativeLayout;
-
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 
@@ -21,9 +26,24 @@ public class XBMCVideoView extends SurfaceView implements
   native void _surfaceDestroyed(SurfaceHolder holder);
 
   private static final String TAG = "@APP_NAME@";
+  private static final byte[] EMPTY_CAPTURE_PIXELS = new byte[0];
+  private static final long MAX_CAPTURE_WORKING_SET_BYTES = 128L * 1024 * 1024;
+  private static final long BYTES_PER_CAPTURE_PIXEL = 12;
+  // Keep the capture status values in sync with CJNIXBMCVideoView::CaptureRequestStatus.
+  private static final int CAPTURE_ACCEPTED = 0;
+  private static final int CAPTURE_UNSUPPORTED_API = 1;
+  private static final int CAPTURE_INVALID_DIMENSIONS = 2;
+  private static final int CAPTURE_VIEW_NOT_CREATED = 3;
+  private static final int CAPTURE_INVALID_SURFACE = 4;
+  private static final int CAPTURE_ALREADY_PENDING = 5;
+  private static final int CAPTURE_TOO_LARGE = 6;
 
   public boolean mIsCreated = false;
   private RelativeLayout mVideoLayout = null;
+  private boolean mCapturePending = false;
+  private boolean mCaptureReady = false;
+  private byte[] mCapturedPixels;
+  private int mCaptureGeneration = 0;
 
   public static XBMCVideoView createVideoView()
   {
@@ -97,6 +117,122 @@ public class XBMCVideoView extends SurfaceView implements
     }
   }
 
+  public int requestCapture(final int width, final int height)
+  {
+    if (Build.VERSION.SDK_INT < 24)
+      return CAPTURE_UNSUPPORTED_API;
+    if (width <= 0 || height <= 0)
+      return CAPTURE_INVALID_DIMENSIONS;
+    final long pixelCount = (long)width * height;
+    if (pixelCount > MAX_CAPTURE_WORKING_SET_BYTES / BYTES_PER_CAPTURE_PIXEL)
+      return CAPTURE_TOO_LARGE;
+
+    final int generation;
+    synchronized (this)
+    {
+      if (!mIsCreated)
+        return CAPTURE_VIEW_NOT_CREATED;
+      if (!getHolder().getSurface().isValid())
+        return CAPTURE_INVALID_SURFACE;
+      if (mCapturePending)
+        return CAPTURE_ALREADY_PENDING;
+      mCapturePending = true;
+      mCaptureReady = false;
+      mCapturedPixels = null;
+      generation = ++mCaptureGeneration;
+    }
+
+    Main.MainActivity.runOnUiThread(new Runnable() {
+      @Override public void run()
+      {
+        if (!mIsCreated || !getHolder().getSurface().isValid())
+        {
+          finishCapture(generation, EMPTY_CAPTURE_PIXELS);
+          return;
+        }
+
+        final Rect sourceRect = new Rect();
+        if (!getLocalVisibleRect(sourceRect) || sourceRect.isEmpty())
+        {
+          finishCapture(generation, EMPTY_CAPTURE_PIXELS);
+          return;
+        }
+
+        Bitmap bitmap = null;
+        try
+        {
+          bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+          final Bitmap captureBitmap = bitmap;
+          PixelCopy.request(XBMCVideoView.this, sourceRect, captureBitmap, result -> {
+            byte[] pixels = EMPTY_CAPTURE_PIXELS;
+            try
+            {
+              if (result == PixelCopy.SUCCESS)
+              {
+                int[] argb = new int[(int)pixelCount];
+                captureBitmap.getPixels(argb, 0, width, 0, 0, width, height);
+                pixels = new byte[(int)(pixelCount * 4)];
+                for (int i = 0; i < argb.length; i++)
+                {
+                  int color = argb[i];
+                  int offset = i * 4;
+                  pixels[offset] = (byte)color;
+                  pixels[offset + 1] = (byte)(color >> 8);
+                  pixels[offset + 2] = (byte)(color >> 16);
+                  pixels[offset + 3] = (byte)(color >> 24);
+                }
+              }
+            }
+            catch (OutOfMemoryError e)
+            {
+              Log.w(TAG, "PixelCopy capture allocation failed", e);
+              pixels = EMPTY_CAPTURE_PIXELS;
+            }
+            finally
+            {
+              captureBitmap.recycle();
+            }
+            finishCapture(generation, pixels);
+          }, new Handler(Looper.getMainLooper()));
+        }
+        catch (IllegalArgumentException e)
+        {
+          if (bitmap != null)
+            bitmap.recycle();
+          Log.w(TAG, "PixelCopy request rejected", e);
+          finishCapture(generation, EMPTY_CAPTURE_PIXELS);
+        }
+        catch (OutOfMemoryError e)
+        {
+          if (bitmap != null)
+            bitmap.recycle();
+          Log.w(TAG, "PixelCopy capture allocation failed", e);
+          finishCapture(generation, EMPTY_CAPTURE_PIXELS);
+        }
+      }
+    });
+    return CAPTURE_ACCEPTED;
+  }
+
+  private synchronized void finishCapture(int generation, byte[] pixels)
+  {
+    if (generation != mCaptureGeneration)
+      return;
+    mCapturePending = false;
+    mCaptureReady = true;
+    mCapturedPixels = pixels;
+  }
+
+  public synchronized byte[] takeCapturePixels()
+  {
+    if (!mCaptureReady)
+      return null;
+    mCaptureReady = false;
+    byte[] pixels = mCapturedPixels;
+    mCapturedPixels = null;
+    return pixels;
+  }
+
   public void setSurfaceRect(final int left, final int top, final int right, final int bottom)
   {
     Main.MainActivity.runOnUiThread(new Runnable()
@@ -150,6 +286,13 @@ public class XBMCVideoView extends SurfaceView implements
   {
     Log.d(TAG, "XBMCVideoView: Destroyed");
     mIsCreated = false;
+    synchronized (this)
+    {
+      mCaptureGeneration++;
+      mCapturePending = false;
+      mCaptureReady = true;
+      mCapturedPixels = new byte[0];
+    }
     _surfaceDestroyed(holder);
   }
 }
