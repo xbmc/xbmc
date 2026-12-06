@@ -231,14 +231,14 @@ TEST(TestDVDDemuxUtils, MatroskaCropUsesBoundedDecodedFrameCoordinates)
 {
   const auto freeCodec = [](AVCodecParameters* p) { avcodec_parameters_free(&p); };
   std::unique_ptr<AVCodecParameters, decltype(freeCodec)> codec(avcodec_parameters_alloc(),
-                                                               freeCodec);
+                                                                freeCodec);
   ASSERT_TRUE(codec);
   codec->width = 384;
   codec->height = 216;
   EXPECT_TRUE(CDVDDemuxUtils::GetMatroskaCrop(*codec).IsEmpty());
 
   auto* side = av_packet_side_data_new(&codec->coded_side_data, &codec->nb_coded_side_data,
-                                      AV_PKT_DATA_FRAME_CROPPING, 16, 0);
+                                       AV_PKT_DATA_FRAME_CROPPING, 16, 0);
   ASSERT_NE(side, nullptr);
   std::memset(side->data, 0, side->size);
   EXPECT_TRUE(CDVDDemuxUtils::GetMatroskaCrop(*codec).IsEmpty());

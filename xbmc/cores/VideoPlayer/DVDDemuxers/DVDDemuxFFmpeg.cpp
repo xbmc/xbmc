@@ -2042,7 +2042,8 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
         {
           if (st->fAspect <= 0.0)
             st->fAspect = 1.0;
-          st->fAspect *= static_cast<double>(st->containerCrop.Width()) / st->containerCrop.Height();
+          st->fAspect *=
+              static_cast<double>(st->containerCrop.Width()) / st->containerCrop.Height();
           st->bForcedAspect = true;
         }
         else if (st->iHeight)
