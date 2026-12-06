@@ -759,18 +759,17 @@ bool CActiveAEStreamBuffers::IsDrained()
     return false;
 }
 
-void CActiveAEStreamBuffers::SetRR(double rr, double atempoThreshold)
+void CActiveAEStreamBuffers::SetRR(double rr, double atempoThreshold, bool keepTempo)
 {
-  if (fabs(rr - 1.0) < atempoThreshold)
-  {
-    m_resampleBuffers->SetRR(rr);
-    m_atempoBuffers->SetTempo(1.0);
-  }
-  else
-  {
-    m_resampleBuffers->SetRR(1.0);
-    m_atempoBuffers->SetTempo(1.0/rr);
-  }
+  // Atempo forgets how far its output has drifted from the tempo whenever the tempo changes, so
+  // its output stops matching the input it is counted as having consumed. Keep its tempo for small
+  // corrections and leave them to the resampler, as at normal speed.
+  float tempo = m_atempoBuffers->GetTempo();
+  if (!keepTempo || fabs(rr * static_cast<double>(tempo) - 1.0) >= atempoThreshold)
+    tempo = static_cast<float>(fabs(rr - 1.0) < atempoThreshold ? 1.0 : 1.0 / rr);
+
+  m_resampleBuffers->SetRR(rr * static_cast<double>(tempo));
+  m_atempoBuffers->SetTempo(tempo);
 }
 
 double CActiveAEStreamBuffers::GetRR()
