@@ -357,6 +357,9 @@ class ISetInfoTagLoader;
      */
     struct VideoLookup
     {
+      //! Held as the look-up of its kind (MovieLookup, ShowLookup) \sa ItemLookups::lookups
+      virtual ~VideoLookup();
+
       bool done{false};
       InfoType nfoResult{InfoType::NONE};
       std::unique_ptr<IVideoInfoTagLoader> loader;
@@ -524,7 +527,8 @@ class ISetInfoTagLoader;
                           const LookupRequest& request,
                           VideoLookup& lookup) const;
 
-    //! \brief Have the discs of a directory's movies about to be looked up read ahead
+    //! \brief Have what the handler of a directory's items reads ahead of their look-ups read: the
+    //! discs of its movies
     void ReadDiscsAhead(const ItemLookups& batch);
     //! \brief Have the discs in a directory's folders of extras read ahead
     void ReadExtrasDiscsAhead(DirectoryScan& scan);
@@ -547,6 +551,8 @@ class ISetInfoTagLoader;
                              bool useFolderNames,
                              KODI::REGEXP::RegExpCache& regexps) const;
 
+    class IScanHandler;
+
     //! \brief The items of a directory RetrieveVideoInfo() looks up and adds
     struct ItemLookups
     {
@@ -563,13 +569,14 @@ class ISetInfoTagLoader;
       struct Candidate
       {
         ADDON::ScraperPtr info2;
-        bool lookUpAlongside{false};
-        //! Whether the show is looked up ahead of its turn
-        bool lookUpShow{false};
+        //! The handler of its kind, that of its scraper's content, if it has one
+        IScanHandler* handler{nullptr};
+        //! Whether it is looked up ahead of its turn, on a look-up thread
+        bool lookUpAhead{false};
       };
       std::vector<std::optional<Candidate>> candidates;
-      std::vector<MovieLookup> lookups;
-      std::vector<ShowLookup> shows;
+      //! The look-ups of the items looked up ahead, as their handlers made them; null for the others
+      std::vector<std::unique_ptr<VideoLookup>> lookups;
       bool foundSomeInfo{false};
       std::vector<int> seenPaths;
     };
@@ -577,7 +584,7 @@ class ISetInfoTagLoader;
     //! \brief Which of the items are looked up, and with which scraper, before any is
     void PlanLookups(ItemLookups& batch);
     //! \brief Look an item up, on any thread \param place its place in the run looking it up
-    void LookUpItem(ItemLookups& batch, size_t i, size_t place);
+    void LookUpItem(ItemLookups& batch, size_t i, size_t place) const;
     //! \brief Add an item once it is looked up \return false to look up no more
     bool HandBackItem(ItemLookups& batch, size_t i);
     void EndLookups(ItemLookups& batch);
@@ -946,6 +953,66 @@ class ISetInfoTagLoader;
 
     //! \brief Count a video written, once committed, and announce it
     void Added(ScanSummary::Item item, const CFileItem& video);
+
+    /*! \brief What a scan does with one kind of video among a folder's items: whether an item is
+     looked up ahead and how, and how it is added in its turn. It keeps nothing of a folder, which
+     the folder's ItemLookups hold. PlanLookups(), LookUpItem(), HandBackItem() and EndLookups() call
+     the handler of each item's kind, that of its scraper's content, and of the folder's.
+     */
+    class IScanHandler
+    {
+    public:
+      virtual ~IScanHandler() = default;
+
+      //! What an item of the kind counts as in the summary
+      virtual ScanSummary::Type SummaryType() const = 0;
+      //! The items of a folder of the kind left out of the scan (<tvshowmatching>'s exclusions for
+      //! shows, the movies' for the others)
+      virtual const std::vector<std::string>& ExcludeFromScan() const = 0;
+      //! Scan thread, before any item of a folder of the kind is looked up
+      virtual void PlanFolder(ItemLookups& batch) {}
+      //! Scan thread: whether an item is looked up ahead, on a look-up thread. Neither one a dialog
+      //! shows nor a refresh's first item, given a url, is asked about.
+      virtual bool LooksUpAhead(const ItemLookups& batch, const CFileItem& item) const
+      {
+        return false;
+      }
+      //! The look-up of an item looked up ahead, of the kind's own type (MovieLookup, ShowLookup)
+      virtual std::unique_ptr<VideoLookup> NewLookup() const { return nullptr; }
+      //! Scan thread, once a folder of the kind is planned: what is read ahead of its look-ups
+      virtual void ReadAhead(const ItemLookups& batch) {}
+      //! Any thread: look item \p i up ahead, into \p lookup, which NewLookup() made. Never writes,
+      //! never shows a dialog.
+      virtual void LookUp(const ItemLookups& batch, size_t i, VideoLookup& lookup) const {}
+      /*! \brief Scan thread, in the order of the items: add item \p i
+       \param lookup what looking it up ahead found, or nullptr where it is looked up now
+       \param settle called once with what adding it gave, before anything the item holds is added:
+       it counts the item, and returns false where the scan stops
+       \return false to look up no more, as settle returned
+       */
+      virtual bool HandBack(ItemLookups& batch,
+                            size_t i,
+                            VideoLookup* lookup,
+                            const std::function<bool(InfoRet)>& settle) = 0;
+      //! Whether the progress moves with each item of a folder, rather than with each show finished
+      virtual bool ReportsProgressByItem() const { return true; }
+      //! What an item of the kind the library had already counts as in the summary
+      virtual ScanSummary::Type ExistingType(const CFileItem& item) const { return SummaryType(); }
+      //! Scan thread, once a folder's items are added, whatever the folder's content
+      virtual void EndFolder(ItemLookups& batch) {}
+    };
+    class CMovieScanHandler;
+    class CTvShowScanHandler;
+    class CMusicVideoScanHandler;
+
+    //! \brief The handler of the items of \p content, nullptr where the content has none
+    IScanHandler* Handler(ADDON::ContentType content) const;
+
+    //! The handlers, one of each kind, which the constructor makes and registers
+    struct ScanHandlers;
+    std::unique_ptr<ScanHandlers> m_scanHandlers;
+    //! The handler of the items of each content \sa Handler()
+    std::unordered_map<ADDON::ContentType, IScanHandler*> m_handlersByContent;
 
     //! The most items a batch writes in one transaction, and the longest it writes for
     SCAN::CScanWriteBatch::Limit m_batchLimit;

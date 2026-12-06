@@ -64,6 +64,7 @@
 #include "utils/log.h"
 #include "video/FilenameAttributes.h"
 #include "video/VideoFileItemClassify.h"
+#include "video/VideoInfoScannerHandlers.h"
 #include "video/VideoInfoScannerLookups.h"
 #include "video/VideoInfoTag.h"
 #include "video/VideoLibrary.h"
@@ -265,6 +266,12 @@ CVideoInfoScanner::CVideoInfoScanner()
       settings->GetInt(CSettings::SETTING_VIDEOLIBRARY_SIMILARVIDEOACTION));
   m_ignoreVideoExtras = settings->GetBool(CSettings::SETTING_VIDEOLIBRARY_IGNOREVIDEOEXTRAS);
   m_showHidden = settings->GetBool(CSettings::SETTING_FILELISTS_SHOWHIDDEN);
+
+  // The kinds of video a folder's items may be, by their scraper's content
+  m_scanHandlers = std::make_unique<ScanHandlers>(*this);
+  m_handlersByContent = {{ContentType::MOVIES, &m_scanHandlers->movies},
+                         {ContentType::TVSHOWS, &m_scanHandlers->shows},
+                         {ContentType::MUSICVIDEOS, &m_scanHandlers->musicVideos}};
 }
 
 CVideoInfoScanner::~CVideoInfoScanner()
@@ -2063,24 +2070,29 @@ CVideoInfoScanner::~CVideoInfoScanner()
     return batch.foundSomeInfo;
   }
 
+  CVideoInfoScanner::VideoLookup::~VideoLookup() = default;
+
+  CVideoInfoScanner::IScanHandler* CVideoInfoScanner::Handler(ContentType content) const
+  {
+    const auto handler{m_handlersByContent.find(content)};
+    return handler != m_handlersByContent.end() ? handler->second : nullptr;
+  }
+
   void CVideoInfoScanner::PlanLookups(ItemLookups& batch)
   {
     const CFileItemList& items{*batch.items};
-    const ContentType content{batch.content};
     const CScraperUrl* const pURL{batch.pURL};
     const CGUIDialogProgress* const pDlgProgress{batch.pDlgProgress};
 
-    if (content == ContentType::MOVIES)
-    {
-      batch.folderMovies = m_database.GetFolderMovies(items.GetPath());
-      // Read before any movie is looked up, which then only reads them
-      LoadVideoVersionTypes();
-    }
+    IScanHandler* const folder{Handler(batch.content)};
+    if (folder)
+      folder->PlanFolder(batch);
+    const std::vector<std::string>& excludes{
+        folder ? folder->ExcludeFromScan() : m_advancedSettings->m_moviesExcludeFromScanRegExps};
 
     std::vector<std::optional<ItemLookups::Candidate>>& candidates{batch.candidates};
     candidates.resize(items.Size());
     batch.lookups.resize(items.Size());
-    batch.shows.resize(items.Size());
     bool first{true};
     for (int i = 0; i < items.Size(); ++i)
     {
@@ -2099,31 +2111,24 @@ CVideoInfoScanner::~CVideoInfoScanner()
         continue;
 
       // Discard all exclude files defined by regExExclude
-      if (CUtil::ExcludeFileOrFolder(pItem->GetPath(),
-                                     (content == ContentType::TVSHOWS)
-                                         ? m_advancedSettings->m_tvshowExcludeFromScanRegExps
-                                         : m_advancedSettings->m_moviesExcludeFromScanRegExps,
-                                     &m_regexpCache))
+      if (CUtil::ExcludeFileOrFolder(pItem->GetPath(), excludes, &m_regexpCache))
         continue;
 
-      // A movie is looked up alongside others unless it is given a url, as the first item is by a
-      // refresh, or a dialog shows each in turn
+      // An item is looked up ahead, where its kind's handler says so, unless it is given a url, as
+      // the first item is by a refresh, or a dialog shows each in turn
       ItemLookups::Candidate& candidate{candidates[i].emplace()};
-      candidate.lookUpAlongside =
-          info2->Content() == ContentType::MOVIES && !pDlgProgress && !(first && pURL) &&
-          CanLookUpMovieAlongside(*pItem) &&
-          m_database.GetMovieId(pItem->GetDynPath(), batch.folderMovies) <= 0;
-      // Not a show folder recorded without episodes, which its record decides
-      candidate.lookUpShow =
-          info2->Content() == ContentType::TVSHOWS && !pDlgProgress && !(first && pURL) &&
-          m_uniqueIDs.empty() && batch.fetchEpisodes && pItem->IsFolder() && !pItem->IsPlugin() &&
-          m_database.GetTvShowId(pItem->GetPath()) < 0 && !m_pathTable.Record(pItem->GetPath());
+      candidate.handler = Handler(info2->Content());
+      const bool inTurn{pDlgProgress || (first && pURL)};
+      candidate.lookUpAhead =
+          candidate.handler && !inTurn && candidate.handler->LooksUpAhead(batch, *pItem);
+      if (candidate.lookUpAhead)
+        batch.lookups[i] = candidate.handler->NewLookup();
       candidate.info2 = std::move(info2);
       first = false;
     }
   }
 
-  void CVideoInfoScanner::LookUpItem(ItemLookups& batch, size_t i, size_t place)
+  void CVideoInfoScanner::LookUpItem(ItemLookups& batch, size_t i, size_t place) const
   {
     const std::optional<ItemLookups::Candidate>& candidate{batch.candidates[i]};
     if (!candidate || m_bStop)
@@ -2131,24 +2136,17 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
     const ADDON::CScraperCalls::CScope gate{m_scraperCalls};
     const CScanLookups::CPlace turn{place};
-    if (candidate->lookUpAlongside && !batch.lookups[i].done)
+    if (candidate->lookUpAhead && !batch.lookups[i]->done)
     {
-
-      LookUpMovie(*(*batch.items)[static_cast<int>(i)], batch.bDirNames, candidate->info2,
-                  batch.useLocal, batch.useFolderNames, {}, batch.lookups[i]);
-      batch.lookups[i].done = true;
-    }
-    else if (candidate->lookUpShow && !batch.shows[i].done)
-    {
-      LookUpShow(*(*batch.items)[static_cast<int>(i)], batch.bDirNames, candidate->info2,
-                 batch.useLocal, {}, batch.shows[i]);
-      batch.shows[i].done = true;
+      candidate->handler->LookUp(batch, i, *batch.lookups[i]);
+      batch.lookups[i]->done = true;
     }
   }
 
   bool CVideoInfoScanner::HandBackItem(ItemLookups& batch, size_t index)
   {
-    if (!batch.candidates[index])
+    const std::optional<ItemLookups::Candidate>& candidate{batch.candidates[index]};
+    if (!candidate)
       return true;
 
     const CFileItemList& items{*batch.items};
@@ -2157,129 +2155,66 @@ CVideoInfoScanner::~CVideoInfoScanner()
     m_folderMovies = &batch.folderMovies;
 
     CFileItemPtr pItem = items[i];
-    ScraperPtr info2{batch.candidates[index]->info2};
-    MovieLookup* const lookup{batch.lookups[index].done ? &batch.lookups[index] : nullptr};
-
-    if (info2->Content() == ContentType::MOVIES || info2->Content() == ContentType::MUSICVIDEOS)
-      ReportProgress(static_cast<float>(i) / static_cast<float>(items.Size()));
-
-    // A movie already in the library had its discs read when added, or by a refresh
-    bool knownMovie{false};
-    const size_t added{m_summary.added.size()};
-    const unsigned int unchangedDirectories{m_summary.unchangedDirectories};
-    const unsigned int failedLookups{m_failedLookups};
-    ScanSummary::Type type{ScanSummary::Type::MOVIE};
-    if (info2->Content() == ContentType::TVSHOWS)
-      type = ScanSummary::Type::TV_SHOW;
-    else if (info2->Content() == ContentType::MUSICVIDEOS)
-      type = ScanSummary::Type::MUSIC_VIDEO;
-    // Its disc read ahead, held until its extras are added too
-    std::optional<CScanReadAhead::CTaken> disc;
-    InfoRet ret = InfoRet::CANCELLED;
-    if (info2->Content() == ContentType::TVSHOWS)
+    IScanHandler* const handler{candidate->handler};
+    if (!handler)
     {
-      ShowLookup* const show{
-          index < batch.shows.size() && batch.shows[index].done ? &batch.shows[index] : nullptr};
-      // A show looked up ahead has its discs read while it is added, and then those of the next
-      // show looked up ahead, so that the readers keep ahead of the scan from show to show. A show
-      // after another looked up ahead was listed already, as that one's next.
-      if (show)
-      {
-        if ((show->found || show->nfoResult == InfoType::FULL) &&
-            !(index > 0 && batch.shows[index - 1].done))
-          ReadEpisodeDiscsAhead(ShowDiscs(pItem->GetPath()));
-        if (index + 1 < batch.candidates.size() && batch.candidates[index + 1] &&
-            batch.candidates[index + 1]->lookUpShow)
-          ReadEpisodeDiscsAhead(ShowDiscs(items[i + 1]->GetPath()));
-      }
-      ret = RetrieveInfoForTvShow(pItem.get(), batch.bDirNames, info2, batch.useLocal, batch.pURL,
-                                  batch.fetchEpisodes, batch.pDlgProgress, show);
-      ForgetLookUps(pItem->GetPath());
-      // Its details, the item's now, aren't held for the rest of the batch
-      if (show)
-      {
-        show->guide.reset();
-        show->item = CFileItem{};
-      }
-      if (m_progressShows.erase(pItem->GetPath()))
-      {
-        m_progress.Finished(RemoveSubDirectories(m_pathsToScan, pItem->GetPath(),
-                                                 [this](const std::string& dir)
-                                                 {
-                                                   if (m_bClean)
-                                                     m_pathsToClean.insert(
-                                                         m_database.GetPathId(dir));
-                                                 }));
-        FolderFinished();
-      }
-    }
-    else if (info2->Content() == ContentType::MOVIES)
-    {
-      disc.emplace(m_discReadAhead, pItem->GetPath());
-      knownMovie = m_database.GetMovieId(pItem->GetDynPath(), batch.folderMovies) > 0;
-      ret = RetrieveInfoForMovie(pItem.get(), batch.bDirNames, info2, batch.useLocal, batch.pURL,
-                                 batch.pDlgProgress, lookup);
-      if (lookup)
-      {
-        lookup->item = CFileItem{};
-        lookup->prepared.reset();
-      }
-    }
-    else if (info2->Content() == ContentType::MUSICVIDEOS)
-      ret = RetrieveInfoForMusicVideo(pItem.get(), batch.bDirNames, info2, batch.useLocal,
-                                      batch.pURL, batch.pDlgProgress);
-    else
-    {
-      CLog::Log(LOGERROR, "VideoInfoScanner: Unknown content type {} ({})", info2->Content(),
-                CURL::GetRedacted(pItem->GetPath()));
+      CLog::Log(LOGERROR, "VideoInfoScanner: Unknown content type {} ({})",
+                candidate->info2->Content(), CURL::GetRedacted(pItem->GetPath()));
       batch.foundSomeInfo = false;
       return false;
     }
-    if (ret == InfoRet::CANCELLED || ret == InfoRet::INFO_ERROR)
-    {
-      // A look-up given up, as the scan stopped, is no error
-      CLog::Log(ret == InfoRet::CANCELLED ? LOGDEBUG : LOGWARNING,
-                "VideoInfoScanner: Error {} occurred while retrieving"
-                "information for {}.",
-                static_cast<int>(ret), CURL::GetRedacted(pItem->GetPath()));
-      if (ret == InfoRet::CANCELLED)
-      {
-        batch.foundSomeInfo = false;
-        return false;
-      }
-      // The other items are still added, and the directory is tried again by the next scan
-      ++m_failedLookups;
-      NotAdded(type, pItem->GetPath(), true);
-    }
-    else if (ret == InfoRet::ADDED || ret == InfoRet::HAVE_ALREADY)
-    {
-      batch.foundSomeInfo = true;
-      // A movie added as a version of one already in the library counts as added, and an
-      // unchanged show as an unchanged folder
-      if (ret == InfoRet::HAVE_ALREADY && m_summary.added.size() == added &&
-          m_summary.unchangedDirectories == unchangedDirectories)
-      {
-        // A disc without a file of its own holds its movie's default version
-        if (type == ScanSummary::Type::MOVIE)
-        {
-          const int idFile{m_database.GetVideoVersionInfo(pItem->GetDynPath()).m_idFile};
-          if (idFile > -1 && !m_database.IsDefaultVideoVersion(idFile))
-            type = ScanSummary::Type::VERSION;
-        }
-        m_summary.existing.push_back({type, pItem->GetPath(), {}});
-      }
-      if (info2->Content() == ContentType::MOVIES && !m_ignoreVideoExtras && !m_deferMovieExtras &&
-          !knownMovie)
-        m_extras.AddMovieDiscExtras(*pItem);
-    }
-    else if (ret == InfoRet::NOT_FOUND)
-    {
-      CLog::Log(LOGWARNING, "No information found for item '{}', it won't be added to the library.",
-                CURL::GetRedacted(pItem->GetPath()));
 
-      // Nothing found by a lookup that failed isn't the same as nothing to find
-      NotAdded(type, pItem->GetPath(), m_failedLookups != failedLookups);
-    }
+    if (handler->ReportsProgressByItem())
+      ReportProgress(static_cast<float>(i) / static_cast<float>(items.Size()));
+
+    const size_t added{m_summary.added.size()};
+    const unsigned int unchangedDirectories{m_summary.unchangedDirectories};
+    const unsigned int failedLookups{m_failedLookups};
+    const ScanSummary::Type type{handler->SummaryType()};
+    VideoLookup* const lookup{
+        batch.lookups[index] && batch.lookups[index]->done ? batch.lookups[index].get() : nullptr};
+    // What adding the item gave, counted before the handler adds what the item holds
+    const auto settle{
+        [&](InfoRet ret)
+        {
+          if (ret == InfoRet::CANCELLED || ret == InfoRet::INFO_ERROR)
+          {
+            // A look-up given up, as the scan stopped, is no error
+            CLog::Log(ret == InfoRet::CANCELLED ? LOGDEBUG : LOGWARNING,
+                      "VideoInfoScanner: Error {} occurred while retrieving"
+                      "information for {}.",
+                      static_cast<int>(ret), CURL::GetRedacted(pItem->GetPath()));
+            if (ret == InfoRet::CANCELLED)
+            {
+              batch.foundSomeInfo = false;
+              return false;
+            }
+            // The other items are still added, and the directory is tried again by the next scan
+            ++m_failedLookups;
+            NotAdded(type, pItem->GetPath(), true);
+          }
+          else if (ret == InfoRet::ADDED || ret == InfoRet::HAVE_ALREADY)
+          {
+            batch.foundSomeInfo = true;
+            // A movie added as a version of one already in the library counts as added, and an
+            // unchanged show as an unchanged folder
+            if (ret == InfoRet::HAVE_ALREADY && m_summary.added.size() == added &&
+                m_summary.unchangedDirectories == unchangedDirectories)
+              m_summary.existing.push_back({handler->ExistingType(*pItem), pItem->GetPath(), {}});
+          }
+          else if (ret == InfoRet::NOT_FOUND)
+          {
+            CLog::Log(LOGWARNING,
+                      "No information found for item '{}', it won't be added to the library.",
+                      CURL::GetRedacted(pItem->GetPath()));
+
+            // Nothing found by a lookup that failed isn't the same as nothing to find
+            NotAdded(type, pItem->GetPath(), m_failedLookups != failedLookups);
+          }
+          return true;
+        }};
+    if (!handler->HandBack(batch, index, lookup, settle))
+      return false;
 
     batch.pURL = nullptr;
 
@@ -2297,23 +2232,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
   {
     m_folderMovies = nullptr;
 
-    // A show left out, or not reached as the scan stopped, is finished too
-    for (const auto& item : *batch.items)
-    {
-      if (m_progressShows.erase(item->GetPath()))
-        FolderFinished();
-    }
-
-    if (batch.content == ContentType::TVSHOWS && !batch.seenPaths.empty())
-    {
-      std::vector<std::pair<int, std::string>> libPaths;
-      m_database.GetSubPaths(batch.items->GetPath(), libPaths);
-      for (const auto& [idPath, path] : libPaths)
-      {
-        if (std::ranges::find(batch.seenPaths, idPath) == batch.seenPaths.end())
-          m_pathsToClean.insert(idPath);
-      }
-    }
+    for (IScanHandler* const handler : m_handlersByContent | std::views::values)
+      handler->EndFolder(batch);
   }
 
   void CVideoInfoScanner::AddMovieExtras(int dbId, bool useFolderNames)
@@ -3062,20 +2982,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
   void CVideoInfoScanner::ReadDiscsAhead(const ItemLookups& batch)
   {
-    if (batch.content != ContentType::MOVIES)
-      return;
-
-    // A disc already in the library is not read, nor one a refresh looks up in turn
-    for (size_t i = 0; i < batch.candidates.size(); ++i)
-    {
-      if (const auto& candidate{batch.candidates[i]}; candidate && candidate->lookUpAlongside)
-      {
-        const CFileItem& item{*(*batch.items)[static_cast<int>(i)]};
-        // Held until its look-up has read the movie's nfo, which may give all the scan needs
-        if (IsDiscByName(item.GetPath()))
-          m_discReadAhead.Queue(item.GetPath(), [this, item] { ReadMovieDisc(item); }, true);
-      }
-    }
+    if (IScanHandler* const handler{Handler(batch.content)})
+      handler->ReadAhead(batch);
   }
 
   void CVideoInfoScanner::ReadExtrasDiscsAhead(DirectoryScan& scan)
