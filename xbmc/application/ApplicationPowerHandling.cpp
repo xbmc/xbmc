@@ -302,6 +302,10 @@ void CApplicationPowerHandling::CheckScreenSaverAndDPMS()
     haveIdleActivity = true;
   }
 
+#ifdef TARGET_WINDOWS
+  CWinIdleTimer::SetKeepAwake(haveIdleActivity && !m_dpmsIsActive);
+#endif
+
   // Handle OS screen saver state
   if (haveIdleActivity && CServiceBroker::GetWinSystem()->GetOSScreenSaver())
   {
