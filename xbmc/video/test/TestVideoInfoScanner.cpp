@@ -5703,6 +5703,87 @@ protected:
     m_handler.m_runs.changed.notify_all();
   }
 
+  //! Has the scraper's runs answer with \p answer, and lets them end
+  void AnswerWith(std::function<void(int, const CURL&)> answer)
+  {
+    {
+      std::unique_lock lock(m_handler.m_runs.lock);
+      m_handler.m_runs.answer = std::move(answer);
+    }
+    LetRunsEnd();
+  }
+
+  //! How many of the scraper's calls hold each of \p parts
+  size_t Calls(const std::vector<std::string>& parts)
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    return std::ranges::count_if(m_handler.m_runs.calls,
+                                 [&parts](const std::string& call)
+                                 {
+                                   return std::ranges::all_of(
+                                       parts, [&call](const std::string& part)
+                                       { return call.find(part) != std::string::npos; });
+                                 });
+  }
+
+  //! The seasons each episode list was asked for, in the order asked: empty for all
+  std::vector<std::string> ListedSeasons()
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    std::vector<std::string> seasons;
+    for (const std::string& call : m_handler.m_runs.calls)
+    {
+      if (const CURL url{"plugin://scraper/" + call}; url.GetOption("action") == "getepisodelist")
+        seasons.push_back(url.GetOption("seasons"));
+    }
+    return seasons;
+  }
+
+  //! The actions of the scraper's calls, in the order made
+  std::vector<std::string> Actions()
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    std::vector<std::string> actions;
+    for (const std::string& call : m_handler.m_runs.calls)
+      actions.push_back(CURL{"plugin://scraper/" + call}.GetOption("action"));
+    return actions;
+  }
+
+  /*!
+   \brief Refreshes \p video, as the refresh job does: on its own, given \p url where it isn't null
+   \return whether the scan found something
+   */
+  static bool Refresh(TestScanner& scanner,
+                      const std::string& video,
+                      ADDON::ContentType content,
+                      CScraperUrl* url = nullptr)
+  {
+    CFileItemList items;
+    const bool folder{URIUtils::HasSlashAtEnd(video)};
+    items.SetPath(URIUtils::GetParentPath(video));
+    items.Add(std::make_shared<CFileItem>(video, folder));
+    return scanner.RetrieveVideoInfo(items, false, content, true, url);
+  }
+
+  //! Has a scan know identifiers of TMDb, as one in a video's name is, while it lives
+  class CKnownIdentifiers
+  {
+  public:
+    CKnownIdentifiers() { Sources() = {"tmdb", "imdb"}; }
+    ~CKnownIdentifiers() { Sources() = m_previous; }
+    CKnownIdentifiers(const CKnownIdentifiers&) = delete;
+    CKnownIdentifiers& operator=(const CKnownIdentifiers&) = delete;
+
+  private:
+    static std::unordered_set<std::string>& Sources()
+    {
+      return CServiceBroker::GetSettingsComponent()
+          ->GetAdvancedSettings()
+          ->m_videoScannerMetadataSources;
+    }
+    const std::unordered_set<std::string> m_previous{Sources()};
+  };
+
   CBlockingHandler m_handler;
   bool m_registered{false};
   std::string m_pythonScraper;
@@ -5831,32 +5912,6 @@ protected:
   static std::shared_ptr<CSettings> Settings()
   {
     return CServiceBroker::GetSettingsComponent()->GetSettings();
-  }
-
-  //! How many of the scraper's calls hold each of \p parts
-  size_t Calls(const std::vector<std::string>& parts)
-  {
-    std::unique_lock lock(m_handler.m_runs.lock);
-    return std::ranges::count_if(m_handler.m_runs.calls,
-                                 [&parts](const std::string& call)
-                                 {
-                                   return std::ranges::all_of(
-                                       parts, [&call](const std::string& part)
-                                       { return call.find(part) != std::string::npos; });
-                                 });
-  }
-
-  //! The seasons each episode list was asked for, in the order asked: empty for all
-  std::vector<std::string> ListedSeasons()
-  {
-    std::unique_lock lock(m_handler.m_runs.lock);
-    std::vector<std::string> seasons;
-    for (const std::string& call : m_handler.m_runs.calls)
-    {
-      if (const CURL url{"plugin://scraper/" + call}; url.GetOption("action") == "getepisodelist")
-        seasons.push_back(url.GetOption("seasons"));
-    }
-    return seasons;
   }
 
   const bool m_extractThumb{Settings()->GetBool(CSettings::SETTING_MYVIDEOS_EXTRACTTHUMB)};
@@ -6095,8 +6150,10 @@ void AnswerAsAMovieScraper(int handle, const CURL& call)
   const std::string action{call.GetOption("action")};
   if (action == "getdetails")
   {
-    CFileItem movie{call.GetOption("url"), false};
-    movie.GetVideoInfoTag()->SetTitle(call.GetOption("url"));
+    // Asked by its ids alone, the movie has no url to be titled after
+    const std::string url{call.GetOption("url")};
+    CFileItem movie{url, false};
+    movie.GetVideoInfoTag()->SetTitle(url.empty() ? "By its ids" : url);
     XFILE::CPluginDirectory::SetResolvedUrl(handle, true, &movie);
     return;
   }
@@ -6171,6 +6228,90 @@ private:
   std::vector<std::thread> m_probes;
 };
 } // namespace
+
+// A refresh given the url of the movie's details, as where the user chose a search result, reads
+// them from it without searching
+TEST_F(TestVideoInfoScannerPython, ARefreshGivenAUrlReadsTheMovieFromItWithoutSearching)
+{
+  const std::string movie{File(Folder(m_root, "Film (2010)"), "Film (2010).mkv")};
+  AnswerWith(AnswerAsAMovieScraper);
+  CScraperUrl url;
+  url.AppendUrl(CScraperUrl::SUrlEntry{"chosen"});
+
+  TestScanner refresh{m_settings};
+  ASSERT_TRUE(Refresh(refresh, movie, ADDON::ContentType::MOVIES, &url));
+
+  EXPECT_EQ(std::vector<std::string>{"getdetails"}, Actions());
+  EXPECT_EQ(1u, Calls({"action=getdetails", "url=chosen"}));
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo(movie, tag));
+  EXPECT_EQ("chosen", tag.GetTitle());
+}
+
+// A refresh reads a movie by the ids it has, rather than by an identifier in its name, which may
+// name another film
+TEST_F(TestVideoInfoScannerPython, ARefreshGivenIdsReadsTheMovieByThemRatherThanByItsName)
+{
+  const std::string movie{File(Folder(m_root, "Film (2010)"), "Film (2010) {tmdb=603}.mkv")};
+  AnswerWith(AnswerAsAMovieScraper);
+  const CKnownIdentifiers identifiers;
+
+  TestScanner refresh{m_settings};
+  refresh.LookUpBy({{"tmdb", "42"}});
+  ASSERT_TRUE(Refresh(refresh, movie, ADDON::ContentType::MOVIES));
+
+  EXPECT_EQ(std::vector<std::string>{"getdetails"}, Actions());
+  EXPECT_EQ(1u, Calls({"action=getdetails", "42"}));
+  EXPECT_EQ(0u, Calls({"603"}));
+  EXPECT_GT(m_db.GetMovieId(movie), 0);
+}
+
+// Given a url too, a refresh reads the movie from the url, and neither by its ids nor by an
+// identifier in its name
+TEST_F(TestVideoInfoScannerPython, ARefreshGivenIdsAndAUrlReadsTheMovieFromTheUrl)
+{
+  const std::string movie{File(Folder(m_root, "Film (2010)"), "Film (2010) {tmdb=603}.mkv")};
+  AnswerWith(AnswerAsAMovieScraper);
+  const CKnownIdentifiers identifiers;
+  CScraperUrl url;
+  url.AppendUrl(CScraperUrl::SUrlEntry{"chosen"});
+
+  TestScanner refresh{m_settings};
+  refresh.LookUpBy({{"tmdb", "42"}});
+  ASSERT_TRUE(Refresh(refresh, movie, ADDON::ContentType::MOVIES, &url));
+
+  EXPECT_EQ(std::vector<std::string>{"getdetails"}, Actions());
+  EXPECT_EQ(1u, Calls({"action=getdetails", "url=chosen"}));
+  EXPECT_EQ(0u, Calls({"42"}));
+  EXPECT_EQ(0u, Calls({"603"}));
+}
+
+// Where its ids find nothing, a refresh searches for the movie by its name
+TEST_F(TestVideoInfoScannerPython, ARefreshWhoseIdsFindNothingSearchesForTheMovie)
+{
+  const std::string movie{File(Folder(m_root, "Film (2010)"), "Film (2010).mkv")};
+  AnswerWith(
+      [](int handle, const CURL& call)
+      {
+        if (call.GetOption("action") == "getdetails" && call.GetOption("url").empty())
+        {
+          const CFileItem nothing;
+          XFILE::CPluginDirectory::SetResolvedUrl(handle, false, &nothing);
+        }
+        else
+          AnswerAsAMovieScraper(handle, call);
+      });
+
+  TestScanner refresh{m_settings};
+  refresh.LookUpBy({{"tmdb", "42"}});
+  ASSERT_TRUE(Refresh(refresh, movie, ADDON::ContentType::MOVIES));
+
+  EXPECT_EQ((std::vector<std::string>{"getdetails", "find", "getdetails"}), Actions());
+  EXPECT_EQ(1u, Calls({"action=getdetails", "42"}));
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo(movie, tag));
+  EXPECT_EQ("Film", tag.GetTitle());
+}
 
 // While every turn to probe is taken, the look-up threads not waiting for one go on asking the
 // scraper for the movies after those waiting
@@ -6670,4 +6811,62 @@ TEST_F(TestVideoInfoScannerPythonShows, AnEpisodesNfoIsAskedForItsUrlOnTheScansI
   ASSERT_EQ(1u, Calls({"action=NfoUrl"}));
   std::unique_lock lock(m_handler.m_runs.lock);
   EXPECT_EQ(1u, m_handler.m_runs.threads.size());
+}
+
+// A refresh given the url of a show's details reads them from it without searching. The show is
+// looked up in its turn, so its guide is fetched by its episodes, for the seasons they are of.
+TEST_F(TestVideoInfoScannerPythonShows, ARefreshOfAShowGivenAUrlReadsItFromItWithoutSearching)
+{
+  const std::string show{Folder(m_root, "Show")};
+  const std::string episode{File(Folder(show, "Season 1"), "Show S01E01.mkv")};
+  AnswerWith(AnswerAsAShowScraper);
+  CScraperUrl url;
+  url.AppendUrl(CScraperUrl::SUrlEntry{"chosen"});
+
+  TestScanner refresh{m_settings};
+  ASSERT_TRUE(Refresh(refresh, show, ADDON::ContentType::TVSHOWS, &url));
+
+  EXPECT_EQ(1u, Calls({"action=getdetails", "url=chosen"}));
+  EXPECT_EQ(0u, Calls({"action=find"}));
+  EXPECT_EQ(1u, Calls({"action=getepisodelist", "seasons=1"}));
+  EXPECT_EQ(1u, Calls({"action=getepisodelist"}));
+  EXPECT_GT(m_db.GetEpisodeId(episode, 1, 1), 0);
+}
+
+// A refresh reads a show by the ids it has, without searching
+TEST_F(TestVideoInfoScannerPythonShows, ARefreshOfAShowGivenIdsReadsItByThem)
+{
+  const std::string show{Folder(m_root, "Show {tmdb=603}")};
+  const std::string episode{File(Folder(show, "Season 1"), "Show S01E01.mkv")};
+  AnswerWith(AnswerAsAShowScraper);
+  const CKnownIdentifiers identifiers;
+
+  TestScanner refresh{m_settings};
+  refresh.LookUpBy({{"tmdb", "42"}});
+  ASSERT_TRUE(Refresh(refresh, show, ADDON::ContentType::TVSHOWS));
+
+  EXPECT_EQ(1u, Calls({"action=getdetails", "42"}));
+  EXPECT_EQ(0u, Calls({"603"}));
+  EXPECT_EQ(0u, Calls({"action=find"}));
+  EXPECT_GT(m_db.GetEpisodeId(episode, 1, 1), 0);
+}
+
+// Given a url as well as ids, a refresh of a show tries an identifier in its name first, as a
+// movie's doesn't
+TEST_F(TestVideoInfoScannerPythonShows, ARefreshOfAShowGivenIdsAndAUrlTriesTheIdentifierInItsName)
+{
+  const std::string show{Folder(m_root, "Show {tmdb=603}")};
+  File(Folder(show, "Season 1"), "Show S01E01.mkv");
+  AnswerWith(AnswerAsAShowScraper);
+  const CKnownIdentifiers identifiers;
+  CScraperUrl url;
+  url.AppendUrl(CScraperUrl::SUrlEntry{"chosen"});
+
+  TestScanner refresh{m_settings};
+  refresh.LookUpBy({{"tmdb", "42"}});
+  ASSERT_TRUE(Refresh(refresh, show, ADDON::ContentType::TVSHOWS, &url));
+
+  EXPECT_EQ(1u, Calls({"action=getdetails", "603"}));
+  EXPECT_EQ(0u, Calls({"42"}));
+  EXPECT_EQ(0u, Calls({"url=chosen"}));
 }
