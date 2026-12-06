@@ -1001,18 +1001,71 @@ class ISetInfoTagLoader;
       //! Scan thread, once a folder's items are added, whatever the folder's content
       virtual void EndFolder(ItemLookups& batch) {}
     };
+
+    /*! \brief How a scan prepares and writes one kind of video: what it reads of the file system
+     besides what every video has read, and its rows in the library. PrepareVideo() and WriteVideo()
+     call the writer of the video's kind, and keep what every kind shares.
+     */
+    class IVideoWriter
+    {
+    public:
+      virtual ~IVideoWriter() = default;
+
+      //! Whether it writes \p item, among the videos of its content
+      virtual bool Writes(const CFileItem& item) const { return true; }
+      //! Any thread: read the playlist a bluray:// path names, and the streams it holds
+      virtual bool ReadPlaylist(CFileItem& item) const;
+      /*! \brief Any thread, once the video's art, streams and geometry are read: what else its kind
+       reads of the file system. Never writes.
+       \param path the video's path, as its playlist gave it
+       */
+      virtual void Prepare(CFileItem& item,
+                           const std::string& path,
+                           bool videoFolder,
+                           bool useLocal,
+                           bool libraryImport,
+                           PreparedVideo& video,
+                           KODI::REGEXP::RegExpCache& regexps) const
+      {
+      }
+      //! Scan thread, before the video is written: the title it is counted by once added
+      virtual std::string AddedTitle(const CVideoInfoTag& details,
+                                     const CVideoInfoTag* showInfo) const
+      {
+        return details.m_strTitle;
+      }
+      /*! \brief Scan thread, in the transaction WriteVideo() holds: write the video's rows
+       \param showInfo the show of an episode
+       \return the video's id, or -1 where it wasn't written
+       */
+      virtual long Write(CFileItem& item,
+                         const PreparedVideo& video,
+                         const CVideoInfoTag* showInfo,
+                         bool libraryImport) = 0;
+      //! What the video counts as in the summary once added
+      virtual ScanSummary::Type AddedType(const CVideoInfoTag* showInfo) const = 0;
+    };
     class CMovieScanHandler;
+    class CMovieVersionScanHandler;
+    class CTvWriter;
     class CTvShowScanHandler;
+    class CEpisodeScanHandler;
     class CMusicVideoScanHandler;
 
     //! \brief The handler of the items of \p content, nullptr where the content has none
     IScanHandler* Handler(ADDON::ContentType content) const;
+    //! \brief The writer of a video of \p content, the one registered for the content that writes
+    //! \p item, nullptr where there is none
+    IVideoWriter* Writer(ADDON::ContentType content, const CFileItem& item) const;
 
     //! The handlers, one of each kind, which the constructor makes and registers
     struct ScanHandlers;
     std::unique_ptr<ScanHandlers> m_scanHandlers;
     //! The handler of the items of each content \sa Handler()
     std::unordered_map<ADDON::ContentType, IScanHandler*> m_handlersByContent;
+    //! The writers of the videos of each content: the handlers of a folder's items, and the kinds
+    //! only written, a movie's versions and a show's episodes \sa Writer()
+    std::unordered_multimap<ADDON::ContentType, IVideoWriter*> m_writersByContent;
 
     //! The most items a batch writes in one transaction, and the longest it writes for
     SCAN::CScanWriteBatch::Limit m_batchLimit;

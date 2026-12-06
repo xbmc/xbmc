@@ -272,6 +272,13 @@ CVideoInfoScanner::CVideoInfoScanner()
   m_handlersByContent = {{ContentType::MOVIES, &m_scanHandlers->movies},
                          {ContentType::TVSHOWS, &m_scanHandlers->shows},
                          {ContentType::MUSICVIDEOS, &m_scanHandlers->musicVideos}};
+  // The kinds of video written, by the content they are written as: a show's folder is the show,
+  // its other videos its episodes
+  m_writersByContent = {{ContentType::MOVIES, &m_scanHandlers->movies},
+                        {ContentType::MOVIE_VERSIONS, &m_scanHandlers->versions},
+                        {ContentType::TVSHOWS, &m_scanHandlers->shows},
+                        {ContentType::TVSHOWS, &m_scanHandlers->episodes},
+                        {ContentType::MUSICVIDEOS, &m_scanHandlers->musicVideos}};
 }
 
 CVideoInfoScanner::~CVideoInfoScanner()
@@ -2076,6 +2083,15 @@ CVideoInfoScanner::~CVideoInfoScanner()
   {
     const auto handler{m_handlersByContent.find(content)};
     return handler != m_handlersByContent.end() ? handler->second : nullptr;
+  }
+
+  CVideoInfoScanner::IVideoWriter* CVideoInfoScanner::Writer(ContentType content,
+                                                             const CFileItem& item) const
+  {
+    const auto [first, last] = m_writersByContent.equal_range(content);
+    const auto writer{std::find_if(first, last, [&item](const auto& entry)
+                                   { return entry.second->Writes(item); })};
+    return writer != last ? writer->second : nullptr;
   }
 
   void CVideoInfoScanner::PlanLookups(ItemLookups& batch)
@@ -3891,6 +3907,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
     video.content =
         !scraper || contentOverride != ContentType::NONE ? contentOverride : scraper->Content();
     const ContentType content{video.content};
+    // The video's kind, which reads what is its own
+    const IVideoWriter* const writer{Writer(content, *pItem)};
     const bool usingLocalScraper{!scraper || scraper->IsLocalInformationOnly()};
     video.useRemoteArt = usingLocalScraper && m_advancedSettings->m_bNoRemoteArtWithLocalScraper
                              ? CVideoInfoScannerArt::UseRemoteArtWithLocalScraper::NO
@@ -3911,13 +3929,11 @@ CVideoInfoScanner::~CVideoInfoScanner()
     }
 
     // A bluray:// path means a playlist has been chosen, so get details here (if not present)
-    // An episode is matched against the disc, as its playlist may hold other episodes too
     if (!libraryImport && URIUtils::IsBlurayPath(path) &&
         !pItem->GetVideoInfoTag()->HasStreamDetails())
     {
-      const bool read{content == ContentType::TVSHOWS && pItem->GetVideoInfoTag()->m_iEpisode > -1
-                          ? CDiscDirectoryHelper::ReadEpisodePlaylist(*pItem)
-                          : CDiscDirectoryHelper::ReadResolvedPlaylist(*pItem)};
+      const bool read{writer ? writer->ReadPlaylist(*pItem)
+                             : CDiscDirectoryHelper::ReadResolvedPlaylist(*pItem)};
       if (read)
         path = pItem->GetDynPath();
     }
@@ -4048,38 +4064,13 @@ CVideoInfoScanner::~CVideoInfoScanner()
       }
     }
 
-    if (content == ContentType::MOVIES)
-    {
-      // find local trailer first
-      std::string strTrailer = UTILS::FindTrailer(*pItem, videoFolder, &regexps);
-      if (!strTrailer.empty())
-        movieDetails.m_strTrailer = strTrailer;
-    }
+    // What else its kind reads: a movie's trailer, a show's season art and its folders' dates added
+    if (writer)
+      writer->Prepare(*pItem, path, videoFolder, useLocal, libraryImport, video, regexps);
 
-    if (content == ContentType::TVSHOWS && pItem->IsFolder() && !libraryImport)
-    {
-      CVideoInfoScannerArt::GetSeasonThumbs(movieDetails, video.seasonArt,
-                                            CVideoThumbLoader::GetArtTypes(MEDIA::TYPE::SEASON),
-                                            useLocal && !pItem->IsPlugin(), useRemoteArt, &regexps);
-      for (const auto& seasonArtwork : video.seasonArt | std::views::values)
-        m_art.Cache(seasonArtwork);
-    }
-
-    // A file's date added may be read from the file itself, and a show's from its folders, where
-    // nothing gives one
-    if (!movieDetails.m_dateAdded.IsValid())
-    {
-      if (!pItem->IsFolder())
-        video.datesAdded.emplace_back(path, CVideoDatabase::ReadDateAdded(path));
-      else if (content == ContentType::TVSHOWS)
-      {
-        std::vector<std::string> showPaths;
-        if (!URIUtils::IsMultiPath(path) || !CMultiPathDirectory::GetPaths(path, showPaths))
-          showPaths.push_back(path);
-        for (const std::string& showPath : showPaths)
-          video.datesAdded.emplace_back(showPath, CVideoDatabase::ReadDateAdded(showPath));
-      }
-    }
+    // A file's date added may be read from the file itself, where nothing gives one
+    if (!movieDetails.m_dateAdded.IsValid() && !pItem->IsFolder())
+      video.datesAdded.emplace_back(path, CVideoDatabase::ReadDateAdded(path));
 
     video.path = std::move(path);
     return video;
@@ -4104,20 +4095,15 @@ CVideoInfoScanner::~CVideoInfoScanner()
     }
 
     const ContentType content{video.content};
-    const CVideoInfoScannerArt::UseRemoteArtWithLocalScraper useRemoteArt{video.useRemoteArt};
+    // The video's kind, which writes its rows
+    IVideoWriter* const writer{Writer(content, *pItem)};
     const std::string& path{video.path};
-    KODI::ART::Artwork art{video.art};
-    const KODI::ART::SeasonsArtwork& seasonArt{video.seasonArt};
     CVideoInfoTag& movieDetails = *pItem->GetVideoInfoTag();
     for (const auto& [datedPath, dateAdded] : video.datesAdded)
       m_database.PrepareDateAdded(datedPath, dateAdded);
 
-    std::string strTitle(movieDetails.m_strTitle);
-    if (showInfo && content == ContentType::TVSHOWS)
-    {
-      strTitle = StringUtils::Format("{} - {}x{} - {}", showInfo->m_strTitle,
-                                     movieDetails.m_iSeason, movieDetails.m_iEpisode, strTitle);
-    }
+    const std::string strTitle{writer ? writer->AddedTitle(movieDetails, showInfo)
+                                      : movieDetails.m_strTitle};
 
     CLog::Log(LOGDEBUG, "VideoInfoScanner: Adding new item to {}:{}", content,
               CURL::GetRedacted(path));
@@ -4132,146 +4118,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
     movieDetails.m_parentPathID =
         m_database.AddPath(URIUtils::GetParentPath(movieDetails.m_basePath));
 
-    if (content == ContentType::MOVIES)
-    {
-      // Remove remote set art (if need)
-      if (useRemoteArt == CVideoInfoScannerArt::UseRemoteArtWithLocalScraper::NO)
-        std::erase_if(art,
-                      [](const auto& artItem)
-                      {
-                        const auto& [type, url] = artItem;
-                        return StringUtils::StartsWith(type, "set.") && URIUtils::IsRemote(url);
-                      });
-
-      // Art in SetInfoTag trumps set.* art in VideoInfoTag
-      std::erase_if(art,
-                    [&pItem](const auto& artItem)
-                    {
-                      const auto& [type, url] = artItem;
-                      if (StringUtils::StartsWith(type, "set."))
-                        // Remove set art from VideoInfoTag if same type art in SetInfoTag
-                        return pItem->GetVideoInfoTag()->m_set.GetArt().contains(type.substr(4));
-                      return false;
-                    });
-
-      // Deal with 'Disc n' subdirectories
-      // Unless dealing with a full nfo or a library import, in which case the title and set are
-      // taken from there already. Only occurs on first addition of the movie.
-      const bool newMovie{m_database.GetMovieId(path) < 0};
-      if (newMovie && !libraryImport && !pItem->GetProperty("from_nfo").asBoolean(false) &&
-          !pItem->IsStack())
-      {
-        const std::string discNum{CUtil::GetPartNumberFromPath(movieDetails.m_strFileNameAndPath)};
-        if (!discNum.empty())
-        {
-          if (!movieDetails.m_set.HasTitle())
-          {
-            const std::string setName{m_database.GetSetByNameLike(movieDetails.m_strTitle)};
-            if (!setName.empty())
-            {
-              // Add movie to existing set
-              movieDetails.SetSet(setName);
-            }
-            else
-            {
-              // Create set, then add movie to the set
-              const int idSet{m_database.AddSet(movieDetails.m_strTitle)};
-              m_database.SetArtForItem(idSet, MEDIA::TYPE::VIDEO_COLLECTION, art);
-              movieDetails.SetSet(movieDetails.m_strTitle);
-            }
-          }
-
-          // Add '(Disc n)' to title (in local language)
-          movieDetails.m_strTitle = StringUtils::Format(
-              CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(29995),
-              movieDetails.m_strTitle, discNum);
-        }
-      }
-
-      lResult = m_database.SetDetailsForMovie(movieDetails, art);
-      movieDetails.m_iDbId = lResult;
-      movieDetails.SetMediaType(MEDIA::TYPE::MOVIE);
-
-      // setup links to shows if the linked shows are in the db
-      for (unsigned int i=0; i < movieDetails.m_showLink.size(); ++i)
-      {
-        CFileItemList items;
-        m_database.GetTvShowsByName(movieDetails.m_showLink[i], items);
-        if (items.Size())
-          m_database.LinkMovieToTvshow(lResult, items[0]->GetVideoInfoTag()->m_iDbId, false);
-        else
-          CLog::Log(LOGDEBUG, "VideoInfoScanner: Failed to link movie {} to show {}",
-                    movieDetails.m_strTitle, movieDetails.m_showLink[i]);
-      }
-    }
-    else if (content == ContentType::MOVIE_VERSIONS)
-    {
-      if (pItem->HasVideoInfoTag())
-      {
-        const CVideoInfoTag* tag{pItem->GetVideoInfoTag()};
-        const int idMovie{
-            tag->m_iDbId}; // Set in AddVideo() for movies and RetrieveInfoForMovie() for versions
-        if (idMovie != -1)
-        {
-          pItem->SetArt(art); // May have been filtered above
-
-          // An nfo or an export records whether the asset is an extra of the movie
-          const VideoAssetType assetType{tag->GetAssetInfo().GetType() == VideoAssetType::EXTRA
-                                             ? VideoAssetType::EXTRA
-                                             : VideoAssetType::VERSION};
-
-          // Need to look up asset title in current table as, if importing, it may have a different id (primary key)
-          const std::string assetTitle{tag->GetAssetInfo().GetTitle()};
-          const int assetId{m_database.AddOrValidateVideoVersionType(assetTitle, assetType)};
-
-          lResult = m_database.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, assetId,
-                                             assetType, *pItem)
-                        ? tag->m_iFileId
-                        : -1;
-        }
-      }
-    }
-    else if (content == ContentType::TVSHOWS)
-    {
-      if (pItem->IsFolder())
-      {
-        /*
-         multipaths are not stored in the database, so in the case we have one,
-         we split the paths, and compute the parent paths in each case.
-         */
-        std::vector<std::string> multipath;
-        if (!URIUtils::IsMultiPath(path) || !CMultiPathDirectory::GetPaths(path, multipath))
-          multipath.push_back(path);
-
-        lResult = m_database.SetDetailsForTvShow(multipath, movieDetails, art, seasonArt);
-        movieDetails.m_iDbId = lResult;
-        movieDetails.SetMediaType(MEDIA::TYPE::TV_SHOW);
-      }
-      else
-      {
-        // we add episode then set details, as otherwise set details will delete the
-        // episode then add, which breaks multi-episode files.
-        int idShow = showInfo ? showInfo->m_iDbId : -1;
-        int idEpisode = m_database.AddNewEpisode(idShow, movieDetails);
-        lResult = m_database.SetDetailsForEpisode(movieDetails, art, idShow, idEpisode);
-        movieDetails.m_iDbId = lResult;
-        movieDetails.SetMediaType(MEDIA::TYPE::EPISODE);
-        movieDetails.m_strShowTitle = showInfo ? showInfo->m_strTitle : "";
-        if (movieDetails.m_EpBookmark.timeInSeconds > 0)
-        {
-          movieDetails.m_strFileNameAndPath = path;
-          movieDetails.m_EpBookmark.seasonNumber = movieDetails.m_iSeason;
-          movieDetails.m_EpBookmark.episodeNumber = movieDetails.m_iEpisode;
-          m_database.AddBookMarkForEpisode(movieDetails, movieDetails.m_EpBookmark);
-        }
-      }
-    }
-    else if (content == ContentType::MUSICVIDEOS)
-    {
-      lResult = m_database.SetDetailsForMusicVideo(movieDetails, art);
-      movieDetails.m_iDbId = lResult;
-      movieDetails.SetMediaType(MEDIA::TYPE::MUSIC_VIDEO);
-    }
+    if (writer)
+      lResult = writer->Write(*pItem, video, showInfo, libraryImport);
 
     if (!pItem->IsFolder())
     {
@@ -4287,13 +4135,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     if (video.unreadGeometry && lResult > -1)
       m_database.SetContentGeometry(m_database.GetFileId(*pItem), *video.unreadGeometry);
 
-    ScanSummary::Type type{ScanSummary::Type::MOVIE};
-    if (content == ContentType::MOVIE_VERSIONS)
-      type = ScanSummary::Type::VERSION;
-    else if (content == ContentType::TVSHOWS)
-      type = showInfo ? ScanSummary::Type::EPISODE : ScanSummary::Type::TV_SHOW;
-    else if (content == ContentType::MUSICVIDEOS)
-      type = ScanSummary::Type::MUSIC_VIDEO;
+    const ScanSummary::Type type{writer ? writer->AddedType(showInfo) : ScanSummary::Type::MOVIE};
 
     // An episode added without its details leaves no episode behind, and a video whose transaction
     // couldn't be committed isn't added. A batch's is counted and announced once committed.
