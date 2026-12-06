@@ -241,10 +241,14 @@ void CFileItemList::Append(const CFileItemList& itemlist)
 
 void CFileItemList::Assign(const CFileItemList& itemlist, bool append)
 {
-  if (!append)
-    Clear();
-
+  decltype(m_items) items;
   std::unique_lock lock(m_lock);
+  if (!append)
+  {
+    items.swap(m_items);
+    m_map.clear();
+    m_sortIgnoreFolders = false;
+  }
   Append(itemlist);
 
   //! @todo Is it intentional not to copy CFileItem properties, except path, label, art and property map?
@@ -261,6 +265,14 @@ void CFileItemList::Assign(const CFileItemList& itemlist, bool append)
   m_replaceListing = itemlist.m_replaceListing;
   m_content = itemlist.m_content;
   m_cacheToDisc = itemlist.m_cacheToDisc;
+  lock.unlock();
+
+  // free the replaced items outside the lock, as ClearItems() does
+  if (!append)
+  {
+    FreeMemory();
+    std::ranges::for_each(items, [](const auto& item) { item->FreeMemory(); });
+  }
 }
 
 bool CFileItemList::Copy(const CFileItemList& items, bool copyItems /* = true */)
