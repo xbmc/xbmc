@@ -15,6 +15,7 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <thread>
 
 #include <gtest/gtest.h>
@@ -75,6 +76,68 @@ public:
 
 private:
   BlockingJob::Shared& m_shared;
+};
+
+//! \brief Holds the worker inside the queue's completion callback, until released
+class HeldInCallbackJob : public CJob
+{
+public:
+  struct Shared
+  {
+    std::atomic<bool> held{false};
+    std::atomic<bool> release{false};
+    std::atomic<bool> destroyed{false};
+  };
+
+  explicit HeldInCallbackJob(Shared& shared) : m_shared(shared) {}
+  ~HeldInCallbackJob() override { m_shared.destroyed = true; }
+
+  const char* GetType() const override { return "HeldInCallbackJob"; }
+  bool DoWork() override { return true; }
+
+  void Hold()
+  {
+    m_shared.held = true;
+    while (!m_shared.release)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+private:
+  Shared& m_shared;
+};
+
+/*! \brief Holds the worker inside its completion callback until released
+
+ Safe to destroy while the worker is held: it goes on only into CJobQueue, whose destructor waits
+ for it before the object is gone.
+ */
+class HoldingQueue : public CJobQueue
+{
+public:
+  void OnJobComplete(unsigned int jobID, bool success, CJob* job) override
+  {
+    static_cast<HeldInCallbackJob*>(job)->Hold();
+    CJobQueue::OnJobComplete(jobID, success, job);
+  }
+};
+
+//! \brief As Releaser, for a job held in the queue's completion callback
+class HeldReleaser
+{
+public:
+  explicit HeldReleaser(HeldInCallbackJob::Shared& shared) : m_shared(shared) {}
+
+  ~HeldReleaser()
+  {
+    m_shared.release = true;
+    poll([this]() { return m_shared.destroyed.load(); });
+  }
+
+  HeldReleaser(const HeldReleaser&) = delete;
+  HeldReleaser& operator=(const HeldReleaser&) = delete;
+
+private:
+  HeldInCallbackJob::Shared& m_shared;
 };
 
 //! \brief How long a drained queue should take to report itself idle
@@ -142,4 +205,27 @@ TEST_F(TestJobQueue, WaitForCompletionReturnsOnceCancellingLeavesNothingQueued)
   // Nothing is left for the queue to report on, even though what it handed over is still going
   queue.CancelJob(running);
   EXPECT_TRUE(queue.WaitForCompletion(NOT_IDLE));
+}
+
+TEST_F(TestJobQueue, DestructionWaitsForACallbackInProgress)
+{
+  HeldInCallbackJob::Shared shared;
+  std::optional<HoldingQueue> queue{std::in_place};
+  const HeldReleaser releaser{shared};
+  ASSERT_TRUE(queue->AddJob(new HeldInCallbackJob(shared)));
+  ASSERT_TRUE(poll([&shared]() { return shared.held.load(); }));
+
+  std::atomic<bool> destroyed{false};
+  std::thread destroyer{[&queue, &destroyed]()
+                        {
+                          queue.reset();
+                          destroyed = true;
+                        }};
+
+  EXPECT_FALSE(poll(NOT_IDLE.count(), [&destroyed]() { return destroyed.load(); }));
+
+  shared.release = true;
+  EXPECT_TRUE(poll([&destroyed]() { return destroyed.load(); }));
+  destroyer.join();
+  EXPECT_TRUE(poll([&shared]() { return shared.destroyed.load(); }));
 }
