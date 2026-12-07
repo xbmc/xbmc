@@ -183,6 +183,52 @@ CNetworkInterface* CNetworkBase::GetFirstConnectedInterface()
   return fallbackInterface;
 }
 
+std::string CNetworkBase::GetCurrentIPv4Address()
+{
+  const CNetworkInterface* iface = GetFirstConnectedInterface();
+  return iface ? iface->GetCurrentIPAddress() : std::string{};
+}
+
+std::string CNetworkBase::GetMacAddress()
+{
+  const CNetworkInterface* iface = GetFirstConnectedInterface();
+  return iface ? iface->GetMacAddress() : std::string{};
+}
+
+bool CNetworkBase::GetMacAddressRaw(char rawMac[6])
+{
+  const CNetworkInterface* iface = GetFirstConnectedInterface();
+  if (!iface)
+    return false;
+
+  iface->GetMacAddressRaw(rawMac);
+  return true;
+}
+
+std::string CNetworkBase::GetNetmask()
+{
+  const CNetworkInterface* iface = GetFirstConnectedInterface();
+  return iface ? iface->GetCurrentNetmask() : std::string{};
+}
+
+std::string CNetworkBase::GetDefaultGateway()
+{
+  const CNetworkInterface* iface = GetFirstConnectedInterface();
+  return iface ? iface->GetCurrentDefaultGateway() : std::string{};
+}
+
+bool CNetworkBase::GetHostMacAddress(unsigned long host, std::string& mac)
+{
+  [[maybe_unused]] auto interfaceListLock = LockInterfaceList();
+  for (const CNetworkInterface* iface : GetInterfaceList())
+  {
+    if (iface && iface->GetHostMacAddress(host, mac))
+      return true;
+  }
+
+  return false;
+}
+
 bool CNetworkBase::HasInterfaceForIP(unsigned long address)
 {
   [[maybe_unused]] auto interfaceListLock = LockInterfaceList();
