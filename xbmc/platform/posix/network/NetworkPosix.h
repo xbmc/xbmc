@@ -10,52 +10,21 @@
 
 #include "network/Network.h"
 
-#include <string>
-#include <vector>
+#include "platform/posix/network/KernelNetwork.h"
 
-class CNetworkPosix;
-
-class CNetworkInterfacePosix : public CNetworkInterface
-{
-public:
-  CNetworkInterfacePosix(CNetworkPosix* network,
-                         std::string interfaceName,
-                         char interfaceMacAddrRaw[6]);
-  virtual ~CNetworkInterfacePosix() override = default;
-
-  bool IsEnabled() const override;
-  bool IsConnected() const override;
-  std::string GetCurrentIPAddress() const override;
-  std::string GetCurrentNetmask() const override;
-
-  std::string GetMacAddress() const override;
-  void GetMacAddressRaw(char rawMac[6]) const override;
-
-protected:
-  std::string m_interfaceName;
-  CNetworkPosix* m_network;
-
-private:
-  std::string m_interfaceMacAdr;
-  char m_interfaceMacAddrRaw[6];
-};
+#include <memory>
 
 class CNetworkPosix : public CNetworkBase
 {
-public:
-  virtual ~CNetworkPosix() override;
-
-  std::vector<CNetworkInterface*>& GetInterfaceList() override;
-  CNetworkInterface* GetFirstConnectedInterface() override;
-
-  int GetSocket() { return m_sock; }
-
 protected:
-  CNetworkPosix();
-  std::vector<CNetworkInterface*> m_interfaces;
+  explicit CNetworkPosix(std::unique_ptr<KODI::PLATFORM::POSIX::CKernelNetwork> kernel);
+
+  void UpdateInterfaces() override;
+  std::optional<KODI::NETWORK::MacAddress> LookupHostMacAddress(
+      const KODI::NETWORK::CIpAddress& host) override;
 
 private:
-  virtual void GetMacAddress(const std::string& interfaceName, char macAddrRaw[6]) = 0;
-  virtual void queryInterfaceList() = 0;
-  int m_sock;
+  void QueryInterfaces();
+
+  std::unique_ptr<KODI::PLATFORM::POSIX::CKernelNetwork> m_kernel;
 };
