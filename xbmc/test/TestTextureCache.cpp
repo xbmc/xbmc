@@ -26,6 +26,8 @@
 
 #if defined(HAS_GLES)
 #include "rendering/gles/RenderSystemGLES.h"
+#elif defined(HAS_VULKAN)
+#include "rendering/vulkan/RenderSystemVulkan.h"
 #endif
 
 #include <chrono>
@@ -71,6 +73,16 @@ class CTestRenderSystem : public CRenderSystemGLES
 public:
   void SetVSyncImpl(bool enable) override {}
   void PresentRenderImpl(bool rendered) override {}
+};
+#elif defined(HAS_VULKAN)
+// A Vulkan texture takes the render system for a Vulkan one
+class CTestRenderSystem : public KODI::RENDERING::VULKAN::CRenderSystemVulkan
+{
+public:
+  void PresentRender(bool rendered, bool videoLayer) override {}
+
+protected:
+  bool CreateSurface() override { return true; }
 };
 #else
 class CTestRenderSystem : public CRenderSystemBase
