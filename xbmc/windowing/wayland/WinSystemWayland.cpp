@@ -403,6 +403,11 @@ bool CWinSystemWayland::CreateNewWindow(const std::string& name,
   return true;
 }
 
+void CWinSystemWayland::ReleaseColorManagementSurface()
+{
+  m_colorManager->UnsetSurface();
+}
+
 IShellSurface* CWinSystemWayland::CreateShellSurface(const std::string& name)
 {
   IShellSurface* shell = CShellSurfaceXdgShell::TryCreate(*this, *m_connection, m_surface, name,

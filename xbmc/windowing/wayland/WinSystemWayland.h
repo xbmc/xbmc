@@ -123,6 +123,7 @@ protected:
   void FinishFramePresentation();
   virtual void SetContextSize(CSizeInt size) = 0;
   virtual IShellSurface* CreateShellSurface(const std::string& name);
+  void ReleaseColorManagementSurface();
 
   // IShellSurfaceHandler
   void OnConfigure(std::uint32_t serial, CSizeInt size, IShellSurface::StateBitset state) override;
