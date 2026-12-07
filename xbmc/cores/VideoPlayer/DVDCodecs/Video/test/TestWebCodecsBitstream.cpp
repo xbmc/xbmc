@@ -165,6 +165,20 @@ TEST(TestWebCodecsBitstream, HevcKeyFrameIsAnIrapPicture)
   EXPECT_FALSE(IsKeyFrame(AV_CODEC_ID_HEVC, WithSizes({HEVC_SEI, HEVC_TRAIL}), 2));
 }
 
+TEST(TestWebCodecsBitstream, HevcUnitShorterThanItsHeaderIsNoKeyFrame)
+{
+  // The first byte of a CRA picture's two byte header alone, as a truncated sample may end
+  const std::vector<uint8_t> cut{HEVC_CRA.front()};
+  EXPECT_FALSE(IsKeyFrame(AV_CODEC_ID_HEVC, WithStartCodes({HEVC_SEI, cut}), 0));
+  EXPECT_FALSE(IsKeyFrame(AV_CODEC_ID_HEVC, WithSizes({HEVC_SEI, cut}), 2));
+
+  // nor that byte before the zero of the next unit's four byte start code
+  std::vector<uint8_t> beforeFourByteStartCode{0x00, 0x00, 0x01, HEVC_CRA.front(),
+                                               0x00, 0x00, 0x00, 0x01};
+  beforeFourByteStartCode.insert(beforeFourByteStartCode.end(), HEVC_SEI.begin(), HEVC_SEI.end());
+  EXPECT_FALSE(IsKeyFrame(AV_CODEC_ID_HEVC, beforeFourByteStartCode, 0));
+}
+
 TEST(TestWebCodecsBitstream, SizedNalUnitsEndAtASizeOf0OrPastTheEnd)
 {
   // The keyframe's unit after a size of 0, or after one past the end, isn't reached
