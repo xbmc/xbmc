@@ -16,6 +16,7 @@
 
 #include "platform/win10/AsyncHelpers.h"
 #include "platform/win32/WIN32Util.h"
+#include "platform/win32/network/AdapterAddresses.h"
 
 #include <errno.h>
 #include <mutex>
@@ -59,155 +60,16 @@ typedef struct icmp_echo_reply {
 #include <Icmpapi.h>
 #include <winrt/Windows.Networking.Connectivity.h>
 
-namespace
-{
-constexpr int MAC_LENGTH = 6; // fixed MAC length used in CNetworkInterface
-}
-
 using namespace winrt::Windows::Networking::Connectivity;
 using namespace KODI;
-
-CNetworkInterfaceWin10::CNetworkInterfaceWin10(const PIP_ADAPTER_ADDRESSES address)
-  : m_adapterAddr(address)
-{
-}
-
-CNetworkInterfaceWin10::~CNetworkInterfaceWin10(void) = default;
-
-bool CNetworkInterfaceWin10::IsEnabled() const
-{
-  return true;
-}
-
-bool CNetworkInterfaceWin10::IsConnected() const
-{
-  return m_adapterAddr->OperStatus == IF_OPER_STATUS::IfOperStatusUp;
-}
-
-std::string CNetworkInterfaceWin10::GetMacAddress() const
-{
-  if (m_adapterAddr->PhysicalAddressLength < MAC_LENGTH)
-    return "";
-
-  unsigned char* mAddr = m_adapterAddr->PhysicalAddress;
-  return StringUtils::Format("{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", mAddr[0], mAddr[1],
-                             mAddr[2], mAddr[3], mAddr[4], mAddr[5]);
-}
-
-void CNetworkInterfaceWin10::GetMacAddressRaw(char rawMac[6]) const
-{
-  size_t len = (m_adapterAddr->PhysicalAddressLength > MAC_LENGTH)
-                   ? MAC_LENGTH
-                   : m_adapterAddr->PhysicalAddressLength;
-  memcpy(rawMac, m_adapterAddr->PhysicalAddress, len);
-}
-
-bool CNetworkInterfaceWin10::GetHostMacAddress(unsigned long host, std::string& mac) const
-{
-  mac = "";
-  //! @todo implement raw ARP requests
-  return false;
-}
-
-std::string CNetworkInterfaceWin10::GetCurrentIPAddress(void) const
-{
-  std::string result = "0.0.0.0";
-
-  PIP_ADAPTER_UNICAST_ADDRESS_LH address = m_adapterAddr->FirstUnicastAddress;
-  while (address)
-  {
-    if (address->Address.lpSockaddr->sa_family == AF_INET)
-    {
-      result = NETWORK::GetIpStr(address->Address.lpSockaddr);
-      break;
-    }
-    address = address->Next;
-  }
-
-  return result;
-}
-
-std::string CNetworkInterfaceWin10::GetCurrentNetmask(void) const
-{
-  std::string result = "0.0.0.0";
-
-  PIP_ADAPTER_UNICAST_ADDRESS_LH address = m_adapterAddr->FirstUnicastAddress;
-  while (address)
-  {
-    if (address->Address.lpSockaddr->sa_family == AF_INET)
-    {
-      result = NETWORK::GetMaskByPrefixLength(address->OnLinkPrefixLength);
-      break;
-    }
-    address = address->Next;
-  }
-
-  return result;
-}
-
-std::string CNetworkInterfaceWin10::GetCurrentDefaultGateway(void) const
-{
-  std::string result = "";
-
-  PIP_ADAPTER_GATEWAY_ADDRESS_LH address = m_adapterAddr->FirstGatewayAddress;
-  while (address)
-  {
-    if (address->Address.lpSockaddr->sa_family == AF_INET)
-    {
-      result = NETWORK::GetIpStr(address->Address.lpSockaddr);
-      break;
-    }
-    address = address->Next;
-  }
-
-  return result;
-}
 
 CNetworkWin10::CNetworkWin10() : CNetworkBase()
 {
   queryInterfaceList();
-  NetworkInformation::NetworkStatusChanged(
-      [this](auto&&)
-      {
-        std::unique_lock lock(m_critSection);
-        queryInterfaceList();
-      });
+  NetworkInformation::NetworkStatusChanged([this](auto&&) { queryInterfaceList(); });
 }
 
-CNetworkWin10::~CNetworkWin10(void)
-{
-  CleanInterfaceList();
-}
-
-void CNetworkWin10::CleanInterfaceList()
-{
-  std::vector<CNetworkInterface*>::iterator it = m_interfaces.begin();
-  while(it != m_interfaces.end())
-  {
-    CNetworkInterface* nInt = *it;
-    delete nInt;
-    it = m_interfaces.erase(it);
-  }
-}
-
-std::vector<CNetworkInterface*>& CNetworkWin10::GetInterfaceList(void)
-{
-  std::unique_lock lock(m_critSection);
-  return m_interfaces;
-}
-
-CNetworkInterface* CNetworkWin10::GetFirstConnectedInterface()
-{
-  std::unique_lock lock(m_critSection);
-  for (CNetworkInterface* intf : m_interfaces)
-  {
-    if (intf->IsEnabled() && intf->IsConnected() && !intf->GetCurrentDefaultGateway().empty())
-      return intf;
-  }
-
-  // fallback to default
-  return CNetworkBase::GetFirstConnectedInterface();
-}
+CNetworkWin10::~CNetworkWin10(void) = default;
 
 std::unique_ptr<CNetworkBase> CNetworkBase::GetNetwork()
 {
@@ -216,61 +78,7 @@ std::unique_ptr<CNetworkBase> CNetworkBase::GetNetwork()
 
 void CNetworkWin10::queryInterfaceList()
 {
-  CleanInterfaceList();
-
-  struct ci_less
-  {
-    // case-independent (ci) compare_less
-    struct nocase_compare
-    {
-      bool operator() (const unsigned int& c1, const unsigned int& c2) const {
-        return tolower(c1) < tolower(c2);
-      }
-    };
-    bool operator()(const std::wstring & s1, const std::wstring & s2) const {
-      return std::lexicographical_compare
-      (s1.begin(), s1.end(),
-       s2.begin(), s2.end(),
-       nocase_compare());
-    }
-  };
-
-  // collect all adapters from WinRT
-  std::map<std::wstring, IUnknown*, ci_less> adapters;
-  auto profiles = NetworkInformation::GetConnectionProfiles();
-  for (const auto& profile : profiles)
-  {
-    if (profile && profile.NetworkAdapter())
-    {
-      auto adapter = profile.NetworkAdapter();
-
-      wchar_t* guidStr = nullptr;
-      StringFromIID(adapter.NetworkAdapterId(), &guidStr);
-      adapters[guidStr] = reinterpret_cast<IUnknown*>(winrt::detach_abi(adapter));
-
-      CoTaskMemFree(guidStr);
-    }
-  }
-
-  const ULONG flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_INCLUDE_PREFIX;
-  ULONG ulOutBufLen;
-
-  if (GetAdaptersAddresses(AF_INET, flags, nullptr, nullptr, &ulOutBufLen) != ERROR_BUFFER_OVERFLOW)
-    return;
-
-  m_adapterAddresses.resize(ulOutBufLen);
-  auto adapterAddresses = reinterpret_cast<PIP_ADAPTER_ADDRESSES>(m_adapterAddresses.data());
-
-  if (GetAdaptersAddresses(AF_INET, flags, nullptr, adapterAddresses, &ulOutBufLen) == NO_ERROR)
-  {
-    for (PIP_ADAPTER_ADDRESSES adapter = adapterAddresses; adapter; adapter = adapter->Next)
-    {
-      if (adapter->IfType == IF_TYPE_SOFTWARE_LOOPBACK)
-        continue;
-
-      m_interfaces.push_back(new CNetworkInterfaceWin10(adapter));
-    }
-  }
+  GetInterfaces().SetInterfaces(PLATFORM::WINDOWS::GetAdapterInterfaces());
 }
 
 std::vector<std::string> CNetworkWin10::GetNameServers(void)

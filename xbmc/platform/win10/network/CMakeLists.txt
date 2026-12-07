@@ -1,4 +1,5 @@
-set(SOURCES NetworkWin10.cpp)
+set(SOURCES ../../win32/network/AdapterAddresses.cpp
+            NetworkWin10.cpp)
 
 set(HEADERS NetworkWin10.h)
 
