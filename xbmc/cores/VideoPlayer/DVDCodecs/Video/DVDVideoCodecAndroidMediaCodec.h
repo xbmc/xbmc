@@ -19,6 +19,7 @@
 #include "platform/android/activity/JNIXBMCVideoView.h"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <memory>
@@ -213,4 +214,7 @@ private:
 
   std::deque<OutputBuffer> m_outputBuffers;
   std::optional<CJNIMediaFormat> m_pendingOutputFormat;
+
+  bool m_enforceMtkKeyframeGap{false};
+  std::chrono::steady_clock::time_point m_lastPictureInputTime{};
 };

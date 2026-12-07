@@ -66,6 +66,11 @@ extern "C"
 
 using namespace KODI::MESSAGING;
 
+namespace
+{
+constexpr auto MTK_HEVC_KEYFRAME_GAP = std::chrono::milliseconds(30);
+}
+
 enum MEDIACODEC_STATES
 {
   MEDIACODEC_STATE_UNINITIALIZED,
@@ -935,6 +940,15 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
   else
     m_invalidPTSValue = 0;
 
+  // OMX.MTK.VIDEO.DECODER.HEVC misorders pre-keyframe pictures when a keyframe is queued
+  // within ~20 ms of the previous input (issue #29675); enforce a 30 ms gap up to 30 fps.
+  m_enforceMtkKeyframeGap =
+      m_render_surface && m_mime == "video/hevc" &&
+      m_codecname.starts_with("OMX.MTK.VIDEO.DECODER.HEVC") && m_hints.fpsrate > 0 &&
+      m_hints.fpsscale > 0 &&
+      static_cast<int64_t>(m_hints.fpsrate) <= 30LL * static_cast<int64_t>(m_hints.fpsscale);
+  m_lastPictureInputTime = {};
+
   CLog::Log(LOGINFO, "CDVDVideoCodecAndroidMediaCodec::Open Using codec: {}", m_codecname);
 
   m_opened = true;
@@ -1044,6 +1058,13 @@ bool CDVDVideoCodecAndroidMediaCodec::AddData(const DemuxPacket &packet)
 
   if (pData && iSize)
   {
+    if (m_enforceMtkKeyframeGap && m_state == MEDIACODEC_STATE_RUNNING && packet.m_keyFrame &&
+        m_lastPictureInputTime != std::chrono::steady_clock::time_point{} &&
+        std::chrono::steady_clock::now() - m_lastPictureInputTime < MTK_HEVC_KEYFRAME_GAP)
+    {
+      return false;
+    }
+
     int indexInputBuffer{-1};
     {
       std::lock_guard<std::mutex> lock(m_queueMutex);
@@ -1212,6 +1233,10 @@ bool CDVDVideoCodecAndroidMediaCodec::AddData(const DemuxPacket &packet)
         xbmc_jnienv()->ExceptionClear();
         CLog::Log(LOGERROR, "CDVDVideoCodecAndroidMediaCodec::AddData error");
       }
+      else if (m_enforceMtkKeyframeGap)
+      {
+        m_lastPictureInputTime = std::chrono::steady_clock::now();
+      }
     }
     else
       return false;
@@ -1311,6 +1336,7 @@ void CDVDVideoCodecAndroidMediaCodec::Reset()
     m_videobuffer.pts = DVD_NOPTS_VALUE;
 
     m_dtsShift = DVD_NOPTS_VALUE;
+    m_lastPictureInputTime = {};
 
     if (m_bitstream)
       m_bitstream->ResetStartDecode();
