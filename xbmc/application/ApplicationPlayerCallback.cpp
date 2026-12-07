@@ -30,6 +30,7 @@
 #include "music/MusicFileItemClassify.h"
 #include "network/NetworkFileItemClassify.h"
 #include "profiles/ProfileManager.h"
+#include "pvr/channels/PVRChannel.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/MediaSettings.h"
 #include "settings/SettingsComponent.h"
@@ -121,7 +122,13 @@ void CApplicationPlayerCallback::OnPlayBackStarted(const CFileItem& file)
   CLog::LogF(LOGDEBUG, "call");
 
 #if defined(TARGET_SWITCH)
-  if (VIDEO::IsVideo(file))
+  // VIDEO::IsVideo() deliberately reports false for PVR items, but a live TV
+  // channel is a video as far as Horizon's dim timer is concerned. Radio
+  // channels are excluded so audio playback does not pin the panel on.
+  const auto channel = file.GetPVRChannelInfoTag();
+  const bool isVideo =
+      VIDEO::IsVideo(file) || (channel != nullptr && !channel->IsRadio());
+  if (isVideo)
     SetSwitchMediaPlaybackState(true);
 #endif
 
