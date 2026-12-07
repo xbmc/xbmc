@@ -31,9 +31,6 @@
 
 #include <cstdio>
 
-#if defined(TARGET_SWITCH)
-extern "C" void switch_trace(const char* msg);
-#endif
 
 using namespace XFILE;
 
@@ -258,9 +255,6 @@ bool CFile::Open(const CURL& file, const unsigned int flags)
     if ((flags & READ_REOPEN) == 0)
     {
       CLog::Log(LOGERROR, "File::Open - already open: {}", file.GetRedacted());
-#if defined(TARGET_SWITCH)
-      switch_trace("CFile::Open -> already open");
-#endif
       return false;
     }
     else
@@ -338,15 +332,7 @@ bool CFile::Open(const CURL& file, const unsigned int flags)
         if (!m_pFile)
           return false;
 
-#if defined(TARGET_SWITCH)
-        {
-          const bool ok = m_pFile->Open(url);
-          switch_trace(ok ? "CFile::Open cached OK" : "CFile::Open cached FAILED");
-          return ok;
-        }
-#else
         return m_pFile->Open(url);
-#endif
       }
     }
 
@@ -354,9 +340,6 @@ bool CFile::Open(const CURL& file, const unsigned int flags)
 
     if (!m_pFile)
     {
-#if defined(TARGET_SWITCH)
-      switch_trace("CFile::Open -> no loader for protocol");
-#endif
       return false;
     }
 
@@ -366,9 +349,6 @@ bool CFile::Open(const CURL& file, const unsigned int flags)
     {
       if (!m_pFile->Open(authUrl))
       {
-#if defined(TARGET_SWITCH)
-        switch_trace("CFile::Open -> loader open FAILED");
-#endif
         return false;
       }
     }
@@ -420,9 +400,6 @@ bool CFile::Open(const CURL& file, const unsigned int flags)
   XBMCCOMMONS_HANDLE_UNCHECKED
   catch (...) { CLog::Log(LOGERROR, "{} - Unhandled exception", __FUNCTION__); }
   CLog::Log(LOGERROR, "{} - Error opening {}", __FUNCTION__, file.GetRedacted());
-#if defined(TARGET_SWITCH)
-  switch_trace("CFile::Open -> EXCEPTION / fell through");
-#endif
   return false;
 }
 

@@ -28,10 +28,6 @@
 #include <utility>
 #include <vector>
 
-#if defined(TARGET_SWITCH)
-extern "C" void switch_trace(const char* msg);
-#endif
-
 #ifdef TARGET_POSIX
 #include <errno.h>
 #include <inttypes.h>
@@ -196,16 +192,6 @@ static CURLcode PerformWithTransientRetries(CURL_HANDLE* easyHandle,
   for (int attempt = 0; attempt <= maxRetries; ++attempt)
   {
     result = g_curlInterface.easy_perform(easyHandle);
-#if defined(TARGET_SWITCH)
-    if (result != CURLE_OK)
-    {
-      char tbuf[320];
-      std::snprintf(tbuf, sizeof(tbuf), "curl perform: code=%d (%s) url=%s",
-                    static_cast<int>(result), g_curlInterface.easy_strerror(result),
-                    url.GetRedacted().c_str());
-      switch_trace(tbuf);
-    }
-#endif
     if (!IsTransientCurlError(result) || attempt == maxRetries)
       break;
 
@@ -544,7 +530,6 @@ void CCurlFile::Close()
 }
 
 #if defined(TARGET_SWITCH)
-extern "C" void switch_trace(const char* msg);
 
 namespace
 {
@@ -564,12 +549,6 @@ int SwitchCurlSockopt(void* /*clientp*/, curl_socket_t fd, curlsocktype /*purpos
   // immediately after stopping a stream. Reverted: it is the prime suspect for the
   // busy dialog that then never cleared after Player.Stop.
 
-  static bool traced = false;
-  if (!traced)
-  {
-    traced = true;
-    switch_trace("curl sockopt callback fired (rcvbuf 64k)");
-  }
   return CURL_SOCKOPT_OK;
 }
 } // namespace
@@ -1228,18 +1207,6 @@ bool CCurlFile::Open(const CURL& url)
 
     CLog::Log(LOGERROR, "CCurlFile::{} - <{}> Failed with code {}:\n{}", __FUNCTION__,
               redactPath, m_httpresponse, error);
-
-#if defined(TARGET_SWITCH)
-    // kodi.log is locked while the app runs, so the one fact needed to diagnose a
-    // failed open (was it the server, the connection, or the socket pool?) goes to
-    // the trace file as well.
-    {
-      char tbuf[384];
-      std::snprintf(tbuf, sizeof(tbuf), "curl open failed: http=%ld errno=%d url=%s",
-                    m_httpresponse, errno, redactPath.c_str());
-      switch_trace(tbuf);
-    }
-#endif
 
     return false;
   }

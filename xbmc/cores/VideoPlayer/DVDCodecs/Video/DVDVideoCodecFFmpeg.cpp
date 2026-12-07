@@ -35,8 +35,6 @@
 
 #if defined(TARGET_SWITCH)
 #include <libavutil/hwcontext.h>
-
-extern "C" void switch_trace(const char* msg);
 #endif
 
 extern "C" {
@@ -300,13 +298,13 @@ enum AVPixelFormat CDVDVideoCodecFFmpeg::GetFormat(struct AVCodecContext * avctx
       if (*p == AV_PIX_FMT_NVTEGRA)
       {
         ctx->m_processInfo.SetVideoPixelFormat("nvtegra");
-        // Mark the decoder as hardware so SwitchPlaybackGuard (which refuses
-        // 1080p HEVC) knows this stream is NVDEC-backed and lets it through.
-        // UpdateName() re-applies this later - see m_nvtegraHw - because it
-        // would otherwise overwrite the flag with m_pHardware == nullptr.
+        // m_nvtegraHw records that the frames come from NVDEC even though the
+        // AVCodecContext stays software (the frames are transferred to NV12).
+        // UpdateName() re-applies it, because it would otherwise report software
+        // from m_pHardware == nullptr.
         ctx->m_nvtegraHw = true;
         ctx->m_processInfo.SetVideoDecoderName("nvtegra", true);
-        switch_trace("NVTEGRA format selected (hardware decode)");
+        CLog::Log(LOGDEBUG, "NVTEGRA: hardware decode format selected");
         return AV_PIX_FMT_NVTEGRA;
       }
     }
@@ -392,9 +390,7 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
   {
     const int rc =
         av_hwdevice_ctx_create(&m_hwDeviceCtx, AV_HWDEVICE_TYPE_NVTEGRA, nullptr, nullptr, 0);
-    char buf[128];
-    std::snprintf(buf, sizeof(buf), "NVTEGRA device rc=%d", rc);
-    switch_trace(buf);
+    CLog::Log(LOGDEBUG, "NVTEGRA: device context rc={}", rc);
     if (rc < 0)
       m_hwDeviceCtx = nullptr;
   }
@@ -519,7 +515,6 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
   if (openResult < 0 && m_pCodecContext->hw_device_ctx)
   {
     CLog::Log(LOGWARNING, "CDVDVideoCodecFFmpeg: NVTEGRA open failed, retrying in software");
-    switch_trace("NVTEGRA open failed, software retry");
     av_buffer_unref(&m_pCodecContext->hw_device_ctx);
     m_nvtegraHw = false;
     m_decoderState = STATE_HW_FAILED;
@@ -666,8 +661,7 @@ void CDVDVideoCodecFFmpeg::UpdateName()
 #if defined(TARGET_SWITCH)
   // NVDEC runs inside a normal software AVCodecContext, so m_pHardware is null
   // while the decode is still hardware. Without this, ProcessInfo (and therefore
-  // CDataCacheCore::IsVideoHwDecoder) reports software - which is what made
-  // SwitchPlaybackGuard refuse 1080p HEVC.
+  // CDataCacheCore::IsVideoHwDecoder) reports software.
   m_processInfo.SetVideoDecoderName(m_name, m_pHardware != nullptr || m_nvtegraHw);
 #else
   m_processInfo.SetVideoDecoderName(m_name, m_pHardware ? true : false);
@@ -907,8 +901,8 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
           {
             m_pSwsCtx = sws_getContext(w, h, swFormat, w, h, AV_PIX_FMT_NV12, SWS_BILINEAR,
                                        nullptr, nullptr, nullptr);
-            switch_trace(m_pSwsCtx ? "NVTEGRA P010->NV12 scaler ready"
-                                   : "NVTEGRA P010->NV12 scaler FAILED");
+            CLog::Log(m_pSwsCtx ? LOGDEBUG : LOGERROR, "NVTEGRA: P010->NV12 scaler {}",
+                      m_pSwsCtx ? "ready" : "failed");
           }
 
           if (m_pConvertFrame && m_pSwsCtx)
@@ -935,10 +929,8 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
       }
       else
       {
-        char buf[160];
-        std::snprintf(buf, sizeof(buf), "NVTEGRA transfer failed fmt=%d buf=%d xfer=%d",
-                      static_cast<int>(swFormat), bufRet, xferRet);
-        switch_trace(buf);
+        CLog::Log(LOGERROR, "NVTEGRA: frame transfer failed fmt={} buf={} xfer={}",
+                  static_cast<int>(swFormat), bufRet, xferRet);
       }
     }
 
@@ -964,7 +956,7 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
       {
         m_pCodecContext->pix_fmt = AV_PIX_FMT_NV12;
         m_pCodecContext->sw_pix_fmt = AV_PIX_FMT_NV12;
-        switch_trace("NVTEGRA: codec ctx advertised as NV12");
+        CLog::Log(LOGDEBUG, "NVTEGRA: codec context advertised as NV12");
       }
     }
     else

@@ -67,18 +67,8 @@ struct GilWait
 };
 } // namespace
 
-// Bring-up diagnostics: the interpreter is constructed during service-manager
-// init, before Kodi's log is usable, so trace to boot.log instead.
-#if defined(TARGET_SWITCH)
-extern "C" void switch_trace(const char* msg);
-#define SWTRACE(msg) switch_trace(msg)
-#else
-#define SWTRACE(msg) do { } while (0)
-#endif
-
 XBPython::XBPython()
 {
-  SWTRACE("XBPython ctor enter");
   CServiceBroker::GetAnnouncementManager()->AddAnnouncer(this);
 
   CLog::Log(LOGDEBUG, "initializing python engine.");
@@ -114,15 +104,12 @@ XBPython::XBPython()
   // *::GlobalInitializeModules() functions call PyImport_ExtendInittab(). PyImport_ExtendInittab() should
   // be called before Py_Initialize() as required by the Python documentation.
   CAddonPythonInvoker::GlobalInitializeModules();
-  SWTRACE("python builtin modules registered");
 
 #ifdef HAS_WEB_INTERFACE
   CHTTPPythonWsgiInvoker::GlobalInitializeModules();
 #endif
 
-  SWTRACE("Py_Initialize enter");
   Py_Initialize();
-  SWTRACE("Py_Initialize done");
 
   // a module adopts types shared with the others only on its first init, so
   // init them together here rather than in whichever sub-interpreter a script
@@ -147,7 +134,6 @@ XBPython::XBPython()
   }
 
   m_mainThreadState = PyEval_SaveThread();
-  SWTRACE("python binding modules imported");
 }
 
 XBPython::~XBPython()
@@ -161,7 +147,6 @@ XBPython::~XBPython()
   // completes here and leaves the console stuck on the exit screen with the
   // log ending at "Stopping all". The process is about to terminate anyway, so
   // skip finalisation entirely (the OS reclaims the memory).
-  SWTRACE("Py_Finalize skipped (switch shutdown)");
 #else
   if (Py_IsInitialized())
   {

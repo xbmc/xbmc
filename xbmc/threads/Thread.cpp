@@ -31,8 +31,7 @@
 // Measured on Switch: kodi crash reports show
 //   CJobWorker::~CJobWorker -> CThread::~CThread -> __throw_system_error
 //   -> __cxa_call_terminate -> terminate
-// so both places below are made non-fatal and traced.
-extern "C" void switch_trace(const char* msg);
+// so both places below are made non-fatal and logged.
 #endif
 
 #include <cstdio>
@@ -75,9 +74,7 @@ void LogBuildOnce()
   if (logged.exchange(true))
     return;
 
-  char buf[128];
-  std::snprintf(buf, sizeof(buf), "kodi-switch build: threads " __DATE__ " " __TIME__);
-  switch_trace(buf);
+  CLog::Log(LOGDEBUG, "kodi-switch build: threads {} {}", __DATE__, __TIME__);
 }
 
 // pthread_detach() is a stub on this toolchain: it returns ENOSYS (88) and does
@@ -120,13 +117,11 @@ void ReaperLoop()
       }
       catch (const std::exception& e)
       {
-        char buf[160];
-        std::snprintf(buf, sizeof(buf), "CThread orphan reaper: join failed: %s", e.what());
-        switch_trace(buf);
+        CLog::Log(LOGDEBUG, "CThread orphan reaper: join failed: {}", e.what());
       }
       catch (...)
       {
-        switch_trace("CThread orphan reaper: join failed (unknown)");
+        CLog::Log(LOGDEBUG, "CThread orphan reaper: join failed (unknown)");
       }
       delete thread;
     }
@@ -216,10 +211,7 @@ CThread::~CThread()
   }
   catch (const std::exception& e)
   {
-    char buf[192];
-    std::snprintf(buf, sizeof(buf), "CThread dtor escaped [%s]: %s", m_ThreadName.c_str(),
-                  e.what());
-    switch_trace(buf);
+    CLog::Log(LOGDEBUG, "CThread dtor escaped [{}]: {}", m_ThreadName, e.what());
     if (m_thread != nullptr)
     {
       // Park it too - detach() is what threw in the first place.
@@ -229,10 +221,7 @@ CThread::~CThread()
   }
   catch (...)
   {
-    char ubuf[192];
-    std::snprintf(ubuf, sizeof(ubuf), "CThread dtor escaped [%s]: unknown exception",
-                  m_ThreadName.c_str());
-    switch_trace(ubuf);
+    CLog::Log(LOGDEBUG, "CThread dtor escaped [{}]: unknown exception", m_ThreadName);
     if (m_thread != nullptr)
     {
       ParkThread(m_thread);
@@ -264,7 +253,6 @@ void CThread::Create(bool bAutoDelete)
     { // otherwise we have a problem.
       CLog::Log(LOGERROR, "{} - fatal error creating thread {} - old thread id not null",
                 __FUNCTION__, m_ThreadName);
-      switch_trace("CThread::Create: stale thread object -> exit(1)");
       exit(1);
     }
   }
@@ -375,10 +363,6 @@ void CThread::Create(bool bAutoDelete)
     catch (const std::exception& e)
     {
       CLog::Log(LOGERROR, "CThread::Create failed for {}: {}", m_ThreadName, e.what());
-      char tbuf[192];
-      std::snprintf(tbuf, sizeof(tbuf), "CThread::Create FAILED %s: %s", m_ThreadName.c_str(),
-                    e.what());
-      switch_trace(tbuf);
       m_thread = nullptr;
       // StopThread() waits on this event, and ~CThread always calls it. Without
       // setting it here a failed Create would hang the destructor forever.
