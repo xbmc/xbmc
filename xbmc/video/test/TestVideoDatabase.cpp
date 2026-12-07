@@ -3077,6 +3077,76 @@ TEST_F(TestVideoDatabase, SetFileForMediaRepointsAnExtra)
   EXPECT_EQ(art["thumb"], "thumb.jpg");
 }
 
+TEST_F(TestVideoDatabase, SetFileForMediaKeepsTheSettingsOfThePlayedPlaylist)
+{
+  const std::string disc{"/movies/Film/Film.iso"};
+  const int idMovie{AddMovie(URIUtils::GetBlurayPlaylistPath(disc, 0))};
+  ASSERT_GT(idMovie, 0);
+  const int oldFile{m_db.GetFileIdByMovie(idMovie)};
+  CVideoSettings settings;
+  settings.m_ViewMode = ViewModeStretchToFill;
+  m_db.SetVideoSettings(oldFile, settings);
+
+  // Playback stores the settings of the playlist played before the movie moves to it
+  const std::string played{URIUtils::GetBlurayPlaylistPath(disc, 2)};
+  const int playedFile{m_db.AddFile(played)};
+  settings.m_ViewMode = ViewModeStretch16x9;
+  m_db.SetVideoSettings(playedFile, settings);
+
+  m_db.BeginTransaction();
+  const int movedFile{m_db.SetFileForMedia(played, VideoDbContentType::MOVIES, idMovie,
+                                           CVideoDatabase::FileRecord{.m_idFile = oldFile})};
+  // A file without settings takes them
+  const int nextFile{m_db.SetFileForMedia(URIUtils::GetBlurayPlaylistPath(disc, 3),
+                                          VideoDbContentType::MOVIES, idMovie,
+                                          CVideoDatabase::FileRecord{.m_idFile = movedFile})};
+  m_db.CommitTransaction();
+
+  ASSERT_EQ(playedFile, movedFile);
+  ASSERT_GT(nextFile, 0);
+  EXPECT_EQ(nextFile, m_db.GetFileIdByMovie(idMovie));
+  EXPECT_EQ(0, Rows("settings", "idFile", oldFile));
+  CVideoSettings kept;
+  ASSERT_TRUE(m_db.GetVideoSettings(nextFile, kept));
+  EXPECT_EQ(ViewModeStretch16x9, kept.m_ViewMode);
+}
+
+// The other episode of a multi-episode file keeps the file, and its settings
+TEST_F(TestVideoDatabase, SetFileForMediaLeavesTheSettingsOfAFileStillInUse)
+{
+  const int idShow{AddTvShow("/tv/Show/")};
+  ASSERT_GT(idShow, 0);
+  const std::string disc{"/tv/Show/Show S01E01E02.iso"};
+  int idEpisode{-1};
+  for (const int episode : {1, 2})
+  {
+    CVideoInfoTag tag{Tag(disc)};
+    tag.m_iSeason = 1;
+    tag.m_iEpisode = episode;
+    idEpisode = m_db.AddNewEpisode(idShow, tag);
+    ASSERT_GT(m_db.SetDetailsForEpisode(tag, KODI::ART::Artwork{}, idShow, idEpisode), 0);
+  }
+  const int sharedFile{m_db.AddFile(disc)};
+  CVideoSettings settings;
+  settings.m_ViewMode = ViewModeStretchToFill;
+  m_db.SetVideoSettings(sharedFile, settings);
+
+  const std::string played{URIUtils::GetBlurayPlaylistPath(disc, 2)};
+  const int playedFile{m_db.AddFile(played)};
+  settings.m_ViewMode = ViewModeStretch16x9;
+  m_db.SetVideoSettings(playedFile, settings);
+
+  m_db.BeginTransaction();
+  const int newFile{m_db.SetFileForMedia(played, VideoDbContentType::EPISODES, idEpisode,
+                                         CVideoDatabase::FileRecord{.m_idFile = sharedFile})};
+  m_db.CommitTransaction();
+
+  ASSERT_EQ(playedFile, newFile);
+  CVideoSettings kept;
+  ASSERT_TRUE(m_db.GetVideoSettings(sharedFile, kept));
+  EXPECT_EQ(ViewModeStretchToFill, kept.m_ViewMode);
+}
+
 // The search's path for an extra ends in its file id, so the extra is played from its file
 TEST_F(TestVideoDatabase, AnExtraFoundBySearchPlaysItsFile)
 {
