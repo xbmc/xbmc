@@ -110,12 +110,14 @@ void CRPRendererGuiTexture::RenderInternal(uint8_t alpha)
   rect.y1 /= renderBuffer->GetHeight();
   rect.y2 /= renderBuffer->GetHeight();
 
+#if defined(HAS_DX) || defined(HAS_GL) || defined(HAS_GLES)
   float u1 = rect.x1;
   float u2 = rect.x2;
   float v1 = rect.y1;
   float v2 = rect.y2;
 
   const uint32_t color = (alpha << 24) | 0xFFFFFF;
+#endif
 
 #if defined(HAS_DX)
 

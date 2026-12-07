@@ -15911,7 +15911,17 @@ msgctxt "#22024"
 msgid "Direct3D version:"
 msgstr ""
 
-#empty strings from id 22025 to 22029
+#: xbmc/windows/GUIWindowSystemInfo.cpp
+msgctxt "#22025"
+msgid "Vulkan vendor:"
+msgstr ""
+
+#: xbmc/windows/GUIWindowSystemInfo.cpp
+msgctxt "#22026"
+msgid "Vulkan version:"
+msgstr ""
+
+#empty strings from id 22027 to 22029
 
 #: system/settings/settings.xml
 msgctxt "#22030"
