@@ -34,8 +34,6 @@ public:
                 const std::chrono::milliseconds timeout = std::chrono::milliseconds(2000)) override;
 
 protected:
-  // The interfaces are read when the system reports a change, see RetrieveInterfaces()
-  void UpdateInterfaces() override {}
   void RetrieveInterfaces();
   std::optional<KODI::NETWORK::MacAddress> LookupHostMacAddress(
       const KODI::NETWORK::CIpAddress& host) override;
