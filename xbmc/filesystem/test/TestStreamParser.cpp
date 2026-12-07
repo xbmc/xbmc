@@ -391,3 +391,28 @@ TEST(TestStreamParser, StreamDetailsKeepTheSecondHdrType)
   EXPECT_EQ(details.GetVideoStreamCount(), 1);
   EXPECT_EQ(details.GetVideoHdrType(1), "hdr10plus");
 }
+
+TEST(TestStreamParser, StreamDetailsOfAPlaylistWithoutVideoReplaceThoseBefore)
+{
+  PlaylistInformation p;
+  p.duration = 2h;
+  p.videoStreams.emplace_back(AnalysedVideo(true, true, true));
+  AudioStreamInfo audio;
+  audio.valid = true;
+  audio.codecName = "truehd";
+  p.audioStreams.emplace_back(audio);
+
+  CStreamDetails details;
+  CStreamParser::SetStreamDetails(p, details);
+  ASSERT_EQ(details.GetVideoStreamCount(), 2);
+
+  // Neither the video nor the audio before are kept with those of a playlist without video
+  PlaylistInformation audioOnly;
+  audioOnly.duration = 1h;
+  audio.codecName = "ac3";
+  audioOnly.audioStreams.emplace_back(audio);
+  CStreamParser::SetStreamDetails(audioOnly, details);
+  EXPECT_EQ(details.GetVideoStreamCount(), 0);
+  EXPECT_EQ(details.GetAudioStreamCount(), 1);
+  EXPECT_EQ(details.GetAudioCodec(), "ac3");
+}
