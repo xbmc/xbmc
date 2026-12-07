@@ -16,7 +16,6 @@
 #include "threads/SingleLock.h"
 #include "utils/log.h"
 
-#include <atomic>
 #include <inttypes.h>
 #include <iostream>
 #include <mutex>
@@ -65,18 +64,6 @@ static thread_local CThread* currentThread;
 #if defined(TARGET_SWITCH)
 namespace
 {
-// One line per boot, so every trace in boot.log can be attributed to a build.
-// boot.log is append-only and spans hundreds of launches; without this marker a
-// measurement cannot be tied to the binary that produced it.
-void LogBuildOnce()
-{
-  static std::atomic<bool> logged{false};
-  if (logged.exchange(true))
-    return;
-
-  CLog::Log(LOGDEBUG, "kodi-switch build: threads {} {}", __DATE__, __TIME__);
-}
-
 // pthread_detach() is a stub on this toolchain: it returns ENOSYS (88) and does
 // nothing. std::thread::detach() therefore always throws std::system_error, and
 // from an implicitly noexcept destructor that is std::terminate.
@@ -156,9 +143,6 @@ CThread::CThread(const char* ThreadName)
 {
   if (ThreadName)
     m_ThreadName = ThreadName;
-#if defined(TARGET_SWITCH)
-  LogBuildOnce();
-#endif
 }
 
 CThread::CThread(IRunnable* pRunnable, const char* ThreadName)
@@ -167,9 +151,6 @@ CThread::CThread(IRunnable* pRunnable, const char* ThreadName)
 {
   if (ThreadName)
     m_ThreadName = ThreadName;
-#if defined(TARGET_SWITCH)
-  LogBuildOnce();
-#endif
 }
 
 CThread::~CThread()
