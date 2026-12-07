@@ -235,7 +235,7 @@ struct CVertexBuffer
 #if defined(HAS_GL) || defined(HAS_GLES)
   typedef unsigned int BufferHandleType;
 #define BUFFER_HANDLE_INIT 0
-#elif defined(HAS_DX)
+#elif defined(HAS_DX) || defined(HAS_VULKAN)
   typedef void* BufferHandleType;
 #define BUFFER_HANDLE_INIT nullptr
 #endif

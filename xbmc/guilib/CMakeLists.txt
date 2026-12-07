@@ -175,10 +175,12 @@ set(HEADERS AspectRatio.h
             XBTFReader.h)
 
 if(TARGET ${APP_NAME_LC}::Vulkan)
-  list(APPEND SOURCES GUIQuadDrawerVulkan.cpp
+  list(APPEND SOURCES GUIFontTTFVulkan.cpp
+                      GUIQuadDrawerVulkan.cpp
                       GUITextureVulkan.cpp
                       TextureVulkan.cpp)
-  list(APPEND HEADERS GUIQuadDrawerVulkan.h
+  list(APPEND HEADERS GUIFontTTFVulkan.h
+                      GUIQuadDrawerVulkan.h
                       GUITextureVulkan.h
                       TextureVulkan.h)
 endif()
