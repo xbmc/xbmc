@@ -560,9 +560,9 @@ CUPnP::CUPnP()
   m_UPnP = new PLT_UPnP();
 
   // keep main IP around
-  if (CServiceBroker::GetNetwork().GetFirstConnectedInterface())
+  if (CServiceBroker::GetNetwork().IsConnected())
   {
-    m_IP = CServiceBroker::GetNetwork().GetFirstConnectedInterface()->GetCurrentIPAddress().c_str();
+    m_IP = CServiceBroker::GetNetwork().GetCurrentIPv4Address().c_str();
   }
   NPT_List<NPT_IpAddress> list;
   if (NPT_SUCCEEDED(PLT_UPnPMessageHelper::GetIPAddresses(list)) && list.GetItemCount())

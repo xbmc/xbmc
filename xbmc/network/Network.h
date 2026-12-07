@@ -68,6 +68,16 @@ public:
   // Return the first interface which is active
   virtual CNetworkInterface* GetFirstConnectedInterface(void);
 
+  // Values of the first connected interface, empty if there is none
+  std::string GetCurrentIPv4Address();
+  std::string GetMacAddress();
+  bool GetMacAddressRaw(char rawMac[6]);
+  std::string GetNetmask();
+  std::string GetDefaultGateway();
+
+  // Return true if an interface knows the MAC address of the host
+  bool GetHostMacAddress(unsigned long host, std::string& mac);
+
   // Return true if there is a interface for the same network as address
   bool HasInterfaceForIP(unsigned long address);
 
