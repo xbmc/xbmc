@@ -2,9 +2,6 @@
 <smartplaylist type="movies">
     <name>Recent Unwatched Movies</name>
     <match>all</match>
-    <rule field="dateadded" operator="after">
-        <value>2012-01-01</value>
-    </rule>
     <rule field="playcount" operator="lessthan">
         <value>1</value>
     </rule>
