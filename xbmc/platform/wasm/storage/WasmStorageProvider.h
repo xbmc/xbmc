@@ -31,6 +31,8 @@ public:
 
   bool CanAddLocalDrive() override;
   bool AddLocalDrive(CMediaSource& drive) override;
+  bool CanRemoveLocalDrive(const std::string& path) override;
+  bool RemoveLocalDrive(const std::string& path) override;
 
   std::vector<std::string> GetDiskUsage() override;
 

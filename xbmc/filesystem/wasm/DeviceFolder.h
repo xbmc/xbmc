@@ -43,6 +43,8 @@ public:
    * Must be called while handling a user input and not from the GUI thread.
    */
   static bool PickFolder(DeviceFolder& folder);
+  //! \brief Forgets a folder that the user chose with PickFolder().
+  static bool RemoveFolder(const DeviceFolder& folder);
   //! \brief Starts watching for storages being plugged in and removed.
   static void WatchStorages();
   //! \return whether a storage was plugged in or removed since the last call

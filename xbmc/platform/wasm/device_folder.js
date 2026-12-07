@@ -30,6 +30,7 @@ mergeInto(LibraryManager.library, {
     OP_PICK : 4,
     OP_CLOSE : 5,
     OP_WATCH : 6,
+    OP_REMOVE : 7,
 
     DB : 'kodi-device-folders',
     STORE : 'folders',
@@ -67,11 +68,15 @@ mergeInto(LibraryManager.library, {
       DeviceFolder.folders = folders;
     },
 
+    // handle: the folder to store under the id, or null to delete the stored one
     store : async function(id, handle) {
       var db = await DeviceFolder.openDb();
       await new Promise(function(resolve, reject) {
         var tx = db.transaction(DeviceFolder.STORE, 'readwrite');
-        tx.objectStore(DeviceFolder.STORE).put(handle, id);
+        if (handle)
+          tx.objectStore(DeviceFolder.STORE).put(handle, id);
+        else
+          tx.objectStore(DeviceFolder.STORE).delete(id);
         tx.oncomplete = resolve;
         tx.onerror = tx.onabort = function() { reject(tx.error); };
       });
@@ -225,6 +230,15 @@ mergeInto(LibraryManager.library, {
       return {text : DeviceFolder.folderLine(id, handle)};
     },
 
+    remove : async function(id) {
+      await DeviceFolder.load();
+      if (!DeviceFolder.folders.has(id))
+        throw new DOMException('no folder ' + id, 'NotFoundError');
+      await DeviceFolder.store(id, null);
+      DeviceFolder.folders.delete(id);
+      return {};
+    },
+
     stat : async function(path) {
       var handle = await DeviceFolder.walk(path, null);
       if (handle.kind === 'directory')
@@ -263,6 +277,8 @@ mergeInto(LibraryManager.library, {
               _kodi_device_folder_changed();
             });
           return {};
+        case DeviceFolder.OP_REMOVE:
+          return DeviceFolder.remove(path);
       }
       throw new DOMException('bad op ' + op, 'NotSupportedError');
     },

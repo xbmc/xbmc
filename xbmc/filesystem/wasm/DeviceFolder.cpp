@@ -41,6 +41,7 @@ enum Op
   OP_PICK = 4,
   OP_CLOSE = 5,
   OP_WATCH = 6,
+  OP_REMOVE = 7,
 };
 
 struct Call
@@ -168,6 +169,14 @@ bool CDeviceFolderDirectory::PickFolder(DeviceFolder& folder)
 
   folder = folders.front();
   return true;
+}
+
+bool CDeviceFolderDirectory::RemoveFolder(const DeviceFolder& folder)
+{
+  Call call;
+  call.op = OP_REMOVE;
+  call.path = CURL(folder.path).GetHostName();
+  return Run(call);
 }
 
 void CDeviceFolderDirectory::WatchStorages()

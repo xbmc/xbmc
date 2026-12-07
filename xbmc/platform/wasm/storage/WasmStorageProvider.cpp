@@ -8,12 +8,26 @@
 
 #include "WasmStorageProvider.h"
 
+#include "utils/URIUtils.h"
+
 #include <algorithm>
 #include <mutex>
+#include <optional>
 #include <utility>
 
 namespace
 {
+// The folder that the user chose, as opposed to a storage that the device lists
+std::optional<XFILE::DeviceFolder> FindChosenFolder(const std::string& path)
+{
+  for (const XFILE::DeviceFolder& folder : XFILE::CDeviceFolderDirectory::GetFolders())
+  {
+    if (!folder.removable && URIUtils::CompareWithoutSlashAtEnd(folder.path, path))
+      return folder;
+  }
+  return std::nullopt;
+}
+
 std::vector<XFILE::DeviceFolder> GetStorages()
 {
   std::vector<XFILE::DeviceFolder> storages = XFILE::CDeviceFolderDirectory::GetFolders();
@@ -118,4 +132,15 @@ bool CWasmStorageProvider::AddLocalDrive(CMediaSource& drive)
   drive.strName = folder.name;
   drive.m_iDriveType = SourceType::LOCAL;
   return true;
+}
+
+bool CWasmStorageProvider::CanRemoveLocalDrive(const std::string& path)
+{
+  return FindChosenFolder(path).has_value();
+}
+
+bool CWasmStorageProvider::RemoveLocalDrive(const std::string& path)
+{
+  const std::optional<XFILE::DeviceFolder> folder = FindChosenFolder(path);
+  return folder && XFILE::CDeviceFolderDirectory::RemoveFolder(*folder);
 }

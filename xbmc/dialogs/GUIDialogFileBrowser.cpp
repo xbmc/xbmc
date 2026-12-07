@@ -113,6 +113,9 @@ bool CGUIDialogFileBrowser::OnAction(const CAction &action)
 
       return OnPopupMenu(iItem);
     }
+    if (m_addNetworkShareEnabled &&
+        CServiceBroker::GetMediaManager().CanRemoveLocalDrive(m_selectedPath))
+      return OnRemoveLocalDrive();
 
     return false;
   }
@@ -1006,6 +1009,24 @@ void CGUIDialogFileBrowser::OnAddMediaSource()
     SetSources(CMediaSourceSettings::GetInstance().GetSources(*m_addSourceSection));
     Update("");
   }
+}
+
+bool CGUIDialogFileBrowser::OnRemoveLocalDrive()
+{
+  CContextButtons choices;
+  choices.Add(1, 1210); // "Remove"
+  if (CGUIDialogContextMenu::ShowAndGetChoice(choices) != 1)
+    return true;
+
+  if (!CServiceBroker::GetMediaManager().RemoveLocalDrive(m_selectedPath))
+    return true;
+
+  std::erase_if(m_shares, [this](const CMediaSource& share)
+                { return URIUtils::CompareWithoutSlashAtEnd(share.strPath, m_selectedPath); });
+  m_rootDir.SetSources(m_shares);
+  m_selectedPath.clear();
+  Update(m_Directory->GetPath());
+  return true;
 }
 
 void CGUIDialogFileBrowser::OnEditMediaSource(CFileItem* pItem)
