@@ -69,7 +69,7 @@ constexpr int CONTROL_CHEATS_START = 1083909;
 CDialogGameCheats::CDialogGameCheats()
   : CGUIDialog(WINDOW_DIALOG_GAME_CHEATS, "DialogGameControllers.xml")
 {
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 CDialogGameCheats::~CDialogGameCheats() = default;

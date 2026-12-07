@@ -98,7 +98,7 @@ CGUIMediaWindow::CGUIMediaWindow(int id, const char* xmlFile)
   : CGUIWindow(id, xmlFile),
     m_filter(std::make_unique<MEDIA::CLibraryQuery>())
 {
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
   m_vecItems = new CFileItemList;
   m_unfilteredItems = new CFileItemList;
   m_vecItems->SetPath("?");

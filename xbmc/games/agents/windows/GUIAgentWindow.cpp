@@ -35,7 +35,7 @@ CGUIAgentWindow::CGUIAgentWindow()
     m_controllerList(std::make_unique<CGUIAgentControllerList>(*this))
 {
   // Initialize CGUIWindow
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 CGUIAgentWindow::~CGUIAgentWindow() = default;

@@ -19,7 +19,7 @@ CGUIWindowPointer::CGUIWindowPointer(void)
   : CGUIDialog(WINDOW_DIALOG_POINTER, "Pointer.xml", DialogModalityType::MODELESS)
 {
   m_pointer = 0;
-  m_loadType = LOAD_ON_GUI_INIT;
+  SetLoadType(LOAD_ON_GUI_INIT);
   m_needsScaling = false;
   m_active = false;
   m_renderOrder = RENDER_ORDER_WINDOW_POINTER;

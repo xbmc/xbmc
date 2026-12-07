@@ -61,7 +61,7 @@ constexpr int CONTROL_DEFAULT_COLORBUTTON = 15;
 CGUIDialogSettingsBase::CGUIDialogSettingsBase(int windowId, const std::string& xmlFile)
   : CGUIDialog(windowId, xmlFile), m_delayedTimer(this)
 {
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 CGUIDialogSettingsBase::~CGUIDialogSettingsBase()

@@ -13,7 +13,7 @@ using namespace PVR;
 CGUIDialogPVRGuideControls::CGUIDialogPVRGuideControls()
   : CGUIDialog(WINDOW_DIALOG_PVR_GUIDE_CONTROLS, "DialogPVRGuideControls.xml")
 {
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 CGUIDialogPVRGuideControls::~CGUIDialogPVRGuideControls() = default;

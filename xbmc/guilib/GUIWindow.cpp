@@ -49,7 +49,7 @@ CGUIWindow::CGUIWindow(int id, const std::string &xmlFile)
   m_lastControlID = 0;
   m_needsScaling = true;
   m_windowLoaded = false;
-  m_loadType = LOAD_EVERY_TIME;
+  SetLoadType(LOAD_EVERY_TIME);
   m_closing = false;
   m_active = false;
   m_renderOrder = RENDER_ORDER_WINDOW;

@@ -32,7 +32,7 @@ CGUIPortWindow::CGUIPortWindow()
     m_portList(std::make_unique<CGUIPortList>(*this))
 {
   // Initialize CGUIWindow
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 CGUIPortWindow::~CGUIPortWindow() = default;

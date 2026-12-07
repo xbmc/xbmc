@@ -43,7 +43,7 @@ constexpr const char* SETTING_RECORDING_LIFETIME = "recording.lifetime";
 CGUIDialogPVRRecordingSettings::CGUIDialogPVRRecordingSettings()
   : CGUIDialogSettingsManualBase(WINDOW_DIALOG_PVR_RECORDING_SETTING, "DialogSettings.xml")
 {
-  m_loadType = LOAD_EVERY_TIME;
+  SetLoadType(LOAD_EVERY_TIME);
 }
 
 void CGUIDialogPVRRecordingSettings::SetRecording(const std::shared_ptr<CPVRRecording>& recording)
