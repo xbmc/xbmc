@@ -29,7 +29,6 @@
 #include "utils/XTimeUtils.h"
 
 #include <algorithm>
-#include <bit>
 
 /* slightly modified in_ether taken from the etherboot project (http://sourceforge.net/projects/etherboot) */
 bool in_ether (const char *bufp, unsigned char *addr)
@@ -340,107 +339,6 @@ bool CNetworkBase::IsLocalHost(const std::string& name)
 
   UpdateInterfaces();
   return GetInterfaces().HasIPAddress(hostname);
-}
-
-std::vector<CNetworkInterface*>& CNetworkBase::GetInterfaceList()
-{
-  static std::vector<CNetworkInterface*> none;
-  return none;
-}
-
-CNetworkInterface* CNetworkBase::GetFirstConnectedInterface()
-{
-  [[maybe_unused]] auto interfaceListLock = LockInterfaceList();
-  CNetworkInterface* fallbackInterface = nullptr;
-  for (CNetworkInterface* iface : GetInterfaceList())
-  {
-    if (iface && iface->IsConnected())
-    {
-      if (!iface->GetCurrentDefaultGateway().empty())
-        return iface;
-      else if (fallbackInterface == nullptr)
-        fallbackInterface = iface;
-    }
-  }
-
-  return fallbackInterface;
-}
-
-namespace
-{
-NETWORK::InterfaceInfo ConvertLegacyInterface(const CNetworkInterface& iface)
-{
-  NETWORK::InterfaceInfo info;
-  info.running = iface.IsConnected();
-
-  if (const auto address = NETWORK::CIpAddress::Parse(iface.GetCurrentIPAddress()))
-  {
-    const auto netmask = NETWORK::CIpAddress::Parse(iface.GetCurrentNetmask());
-    const auto prefixLength = netmask ? std::popcount(netmask->ToIPv4()) : 0;
-    info.addresses.push_back({*address, static_cast<uint8_t>(prefixLength)});
-  }
-
-  if (const auto gateway = NETWORK::CIpAddress::Parse(iface.GetCurrentDefaultGateway()))
-    info.gateways.push_back(*gateway);
-
-  if (!iface.GetMacAddress().empty())
-  {
-    char rawMac[6]{};
-    iface.GetMacAddressRaw(rawMac);
-    NETWORK::MacAddress mac;
-    std::ranges::copy(rawMac, mac.begin());
-    info.mac = mac;
-  }
-
-  return info;
-}
-} // namespace
-
-void CNetworkBase::UpdateInterfaces()
-{
-  // the platform may requery the interfaces to find the first connected one
-  const CNetworkInterface* first = GetFirstConnectedInterface();
-
-  [[maybe_unused]] auto interfaceListLock = LockInterfaceList();
-  std::optional<NETWORK::InterfaceInfo> defaultInterface;
-  if (first)
-    defaultInterface = ConvertLegacyInterface(*first);
-
-  CNetworkInterfaces::InterfaceList list;
-  for (const CNetworkInterface* iface : GetInterfaceList())
-  {
-    if (iface)
-      list.push_back(ConvertLegacyInterface(*iface));
-  }
-
-  GetInterfaces().SetInterfaces(std::move(list));
-  GetInterfaces().SetDefaultInterface(std::move(defaultInterface));
-}
-
-std::optional<NETWORK::MacAddress> CNetworkBase::LookupHostMacAddress(
-    const NETWORK::CIpAddress& host)
-{
-  if (!host.IsIPv4())
-    return {};
-
-  [[maybe_unused]] auto interfaceListLock = LockInterfaceList();
-  for (const CNetworkInterface* iface : GetInterfaceList())
-  {
-    std::string text;
-    if (!iface || !iface->GetHostMacAddress(host.ToIPv4(), text))
-      continue;
-
-    NETWORK::MacAddress mac;
-    unsigned int bytes[6];
-    if (sscanf(text.c_str(), "%x:%x:%x:%x:%x:%x", &bytes[0], &bytes[1], &bytes[2], &bytes[3],
-               &bytes[4], &bytes[5]) != 6)
-      continue;
-
-    std::ranges::copy(bytes, mac.begin());
-    return mac;
-  }
-
-  return {};
 }
 
 std::string CNetworkBase::GetCurrentIPv4Address()

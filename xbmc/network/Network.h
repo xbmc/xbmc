@@ -109,28 +109,6 @@ private:
   State m_state;
 };
 
-/*!
- * \brief An interface of a platform that still reports its interfaces through this class.
- * \deprecated Platforms report CNetworkInterfaces' InterfaceInfo instead.
- */
-class CNetworkInterface
-{
-public:
-   virtual ~CNetworkInterface() = default;
-
-   virtual bool IsEnabled(void) const = 0;
-   virtual bool IsConnected(void) const = 0;
-
-   virtual std::string GetMacAddress(void) const = 0;
-   virtual void GetMacAddressRaw(char rawMac[6]) const = 0;
-
-   virtual bool GetHostMacAddress(unsigned long host, std::string& mac) const = 0;
-
-   virtual std::string GetCurrentIPAddress() const = 0;
-   virtual std::string GetCurrentNetmask() const = 0;
-   virtual std::string GetCurrentDefaultGateway(void) const = 0;
-};
-
 class CSettings;
 class CNetworkServices;
 
@@ -153,16 +131,6 @@ public:
 
   // Return our hostname
   virtual bool GetHostName(std::string& hostname);
-
-  // Return the list of interfaces of a platform that does not report InterfaceInfo
-  virtual std::vector<CNetworkInterface*>& GetInterfaceList(void);
-
-  // Hold this guard throughout access to GetInterfaceList(). Platforms can override
-  // it to synchronize those reads with interface-list refreshes.
-  [[nodiscard]] virtual std::unique_lock<std::mutex> LockInterfaceList() { return {}; }
-
-  // Return the first interface which is active
-  virtual CNetworkInterface* GetFirstConnectedInterface(void);
 
   // Values of the first connected interface, empty if there is none
   // The IPv4 address only, for callers that can't handle an IPv6 one
@@ -214,15 +182,16 @@ protected:
   /*!
    * \brief Runs before the interfaces are looked up.
    *
-   * Platforms that are not told when interfaces change requery them here. The default reads
-   * the interfaces that GetInterfaceList() returns.
+   * Platforms that are not told when interfaces change requery them here.
    */
-  virtual void UpdateInterfaces();
+  virtual void UpdateInterfaces() {}
 
-  //! The MAC address of a host on a local network, if the platform can find it. The default asks
-  //! the interfaces that GetInterfaceList() returns.
+  //! The MAC address of a host on a local network, if the platform can find it.
   virtual std::optional<KODI::NETWORK::MacAddress> LookupHostMacAddress(
-      const KODI::NETWORK::CIpAddress& host);
+      const KODI::NETWORK::CIpAddress& host)
+  {
+    return {};
+  }
 
   CNetworkInterfaces& GetInterfaces() { return m_interfaces; }
 

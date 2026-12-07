@@ -24,7 +24,6 @@ public:
     virtual ~CNetworkWin10(void);
 
     std::vector<std::string> GetNameServers(void) override;
-    void UpdateInterfaces() override {}
 
     bool IcmpPing(
         unsigned long host,
