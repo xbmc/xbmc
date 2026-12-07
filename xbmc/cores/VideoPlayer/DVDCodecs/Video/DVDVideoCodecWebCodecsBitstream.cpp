@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <span>
 
 namespace
 {
@@ -243,6 +244,12 @@ bool SampleHasKeyNalUnit(const uint8_t* data,
         break;
       continue;
     }
+    // An HEVC unit shorter than its two byte header has no type to tell, without the zero of a four
+    // byte start code after it, which an Annex B unit ends in
+    const std::span<const uint8_t> nal{nalLengthSize == 0 ? WithoutTrailingZeros(unit.data)
+                                                          : unit.data};
+    if (nal.size() < NalHeaderSize(codec))
+      continue;
     if (IsIrap(codec, unit.type))
       return true;
   }
