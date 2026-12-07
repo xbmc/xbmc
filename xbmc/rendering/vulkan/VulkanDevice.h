@@ -10,6 +10,7 @@
 
 #include "VulkanCapabilities.h"
 #include "VulkanRenderTarget.h"
+#include "VulkanShaderCompiler.h"
 #include "utils/Geometry.h"
 #include "utils/log.h"
 
@@ -151,6 +152,8 @@ public:
   }
 
   CVulkanCapabilities& GetCapabilities() { return *m_capabilities; }
+  CVulkanShaderCompiler& GetShaderCompiler() { return *m_shaderCompiler; }
+  vk::raii::PipelineCache& GetPipelineCache() { return *m_pipelineCache; }
 
   vk::raii::Device& GetDevice() { return *m_device; }
   vk::raii::PhysicalDevice& GetPhysicalDevice() { return *m_physicalDevice; }
@@ -184,6 +187,8 @@ private:
       const std::vector<vk::SurfaceFormatKHR>& available);
 
   std::unique_ptr<vk::raii::CommandPool> CreateUniqueCommandPool();
+  void LoadPipelineCache();
+  void SavePipelineCache();
   bool BeginFrame();
   void EndFrame();
   bool PresentFrame();
@@ -191,12 +196,14 @@ private:
 
   std::unique_ptr<vk::raii::PhysicalDevice> m_physicalDevice;
   std::unique_ptr<CVulkanCapabilities> m_capabilities;
+  std::unique_ptr<CVulkanShaderCompiler> m_shaderCompiler;
   std::vector<vk::QueueFamilyProperties> m_queueFamilyProperties;
 
   uint32_t m_graphicsQueueFamilyIndex{0};
   uint32_t m_presentQueueFamilyIndex{0};
 
   std::unique_ptr<vk::raii::Device> m_device;
+  std::unique_ptr<vk::raii::PipelineCache> m_pipelineCache;
 
   std::unique_ptr<vk::raii::Queue> m_graphicsQueue;
   std::unique_ptr<vk::raii::Queue> m_presentQueue;

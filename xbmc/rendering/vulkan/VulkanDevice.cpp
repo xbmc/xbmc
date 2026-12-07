@@ -10,7 +10,10 @@
 
 #include "VertexBuffer.h"
 #include "VulkanResources.h"
+#include "filesystem/Directory.h"
+#include "filesystem/File.h"
 #include "utils/MathUtils.h"
+#include "utils/URIUtils.h"
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
 
@@ -27,11 +30,18 @@
 using namespace std::chrono_literals;
 using namespace KODI::RENDERING::VULKAN;
 
+namespace
+{
+constexpr std::string_view PIPELINE_CACHE_PATH = "special://temp/shaders/vulkan/pipeline.cache";
+}
+
 CVulkanDevice::CVulkanDevice() = default;
 
 CVulkanDevice::~CVulkanDevice()
 {
   WaitIdle();
+
+  SavePipelineCache();
 
   // the resources, the frame vertex buffers and the stencil attachment retire their GPU objects
   for (auto& frame : m_frameResources)
@@ -157,6 +167,7 @@ void CVulkanDevice::CreatePhysicalDevice(const vk::raii::Instance& instance,
   m_physicalDevice = std::make_unique<vk::raii::PhysicalDevice>(instance, **best);
 
   m_capabilities = std::make_unique<CVulkanCapabilities>(*m_physicalDevice, instanceApiVersion);
+  m_shaderCompiler = std::make_unique<CVulkanShaderCompiler>(m_capabilities->GetApiVersion());
   const vk::PhysicalDeviceProperties& properties = m_capabilities->GetProperties();
 
   CLog::Log(LOGDEBUG, "[VULKAN] API Version: {}.{}.{}", VK_VERSION_MAJOR(properties.apiVersion),
@@ -220,6 +231,46 @@ void CVulkanDevice::CreateLogicalDevice(const vk::raii::SurfaceKHR& surface)
       std::make_unique<vk::raii::Queue>(m_device->getQueue(m_graphicsQueueFamilyIndex, 0));
   m_presentQueue =
       std::make_unique<vk::raii::Queue>(m_device->getQueue(m_presentQueueFamilyIndex, 0));
+
+  LoadPipelineCache();
+}
+
+void CVulkanDevice::LoadPipelineCache()
+{
+  // the driver ignores data that is not from this device and driver version
+  std::vector<uint8_t> data;
+  if (XFILE::CFile file; file.LoadFile(std::string(PIPELINE_CACHE_PATH), data) < 0)
+    data.clear();
+
+  vk::PipelineCacheCreateInfo createInfo;
+  createInfo.setInitialDataSize(data.size()).setPInitialData(data.empty() ? nullptr : data.data());
+  m_pipelineCache = std::make_unique<vk::raii::PipelineCache>(*m_device, createInfo);
+}
+
+void CVulkanDevice::SavePipelineCache()
+{
+  if (!m_pipelineCache)
+    return;
+
+  try
+  {
+    const std::vector<uint8_t> data = m_pipelineCache->getData();
+
+    const std::string path{PIPELINE_CACHE_PATH};
+    XFILE::CDirectory::Create(URIUtils::GetDirectory(path));
+    if (XFILE::CFile file; file.OpenForWrite(path, true))
+    {
+      if (file.Write(data.data(), data.size()) != static_cast<ssize_t>(data.size()))
+      {
+        file.Close();
+        XFILE::CFile::Delete(path);
+      }
+    }
+  }
+  catch (const vk::SystemError& err)
+  {
+    CLog::LogF(LOGWARNING, "the pipeline cache is not saved: {}", err.what());
+  }
 }
 
 std::optional<vk::SurfaceFormatKHR> CVulkanDevice::ChooseSurfaceFormat(
