@@ -1,8 +1,8 @@
 # Rewrites SWIG-generated wrapper code to survive concurrent sub-interpreters
 # (swig/swig#3535): as generated, every interpreter re-creates the builtin
 # types and repoints the process-wide clientdata, so two live
-# sub-interpreters corrupt each other. Each of the three rewrites below
-# creates its object once per process and reuses it.
+# sub-interpreters corrupt each other. Rewrites #1 to #3 create their object
+# once per process and reuse it; #4 fixes an unrelated type reference leak.
 
 cmake_policy(SET CMP0007 NEW)
 
@@ -152,5 +152,46 @@ foreach(_d this thisown)
   endif()
   string(REPLACE "${_orig_descr}" "${_fixed_descr}" _content "${_content}")
 endforeach()
+
+# rewrite #4: release the type reference a freed -builtin wrapper holds
+# (swig/swig@1a16554, unreleased). From Python 3.8 subtype_dealloc() leaves
+# that to the base's tp_dealloc when the base is a heap type, so otherwise a
+# python subclass of xbmc.Player, xbmc.Monitor etc. is never freed, nor
+# anything its methods reach.
+#
+# BEFORE:
+#   if (PyType_IS_GC(Py_TYPE(a))) {
+#     PyObject_GC_Del(a);
+#   } else {
+#     PyObject_Free(a);
+#   }
+#
+# AFTER:
+#   PyTypeObject *tp = Py_TYPE(a);
+#   if (PyType_IS_GC(tp)) {
+#     PyObject_GC_Del(a);
+#   } else {
+#     PyObject_Free(a);
+#   }
+#   if (tp->tp_flags & Py_TPFLAGS_HEAPTYPE)
+#     SWIG_Py_DECREF((PyObject *)tp);
+set(_orig_free "  if (PyType_IS_GC(Py_TYPE(a))) {
+    PyObject_GC_Del(a);
+  } else {
+    PyObject_Free(a);
+  }")
+set(_fixed_free "  PyTypeObject *tp = Py_TYPE(a);
+  if (PyType_IS_GC(tp)) {
+    PyObject_GC_Del(a);
+  } else {
+    PyObject_Free(a);
+  }
+  if (tp->tp_flags & Py_TPFLAGS_HEAPTYPE)
+    SWIG_Py_DECREF((PyObject *)tp);")
+string(FIND "${_content}" "${_orig_free}" _pos)
+if(_pos EQUAL -1)
+  message(FATAL_ERROR "fix-swig-3535.cmake: builtin destructor closure pattern not found in ${FILE}")
+endif()
+string(REPLACE "${_orig_free}" "${_fixed_free}" _content "${_content}")
 
 file(WRITE "${FILE}" "${_content}")
