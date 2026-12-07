@@ -194,9 +194,12 @@ TEST(TestNetworkBase, IsLocalHost)
   EXPECT_TRUE(network.IsLocalHost("127.0.0.1"));
   EXPECT_TRUE(network.IsLocalHost("127.1.2.3"));
   EXPECT_TRUE(network.IsLocalHost("::1"));
+  EXPECT_TRUE(network.IsLocalHost("::1%lo"));
   EXPECT_TRUE(network.IsLocalHost("LocalHost"));
   EXPECT_TRUE(network.IsLocalHost("Kodi-Box"));
   EXPECT_TRUE(network.IsLocalHost("192.0.2.1"));
   EXPECT_FALSE(network.IsLocalHost("192.0.2.2"));
+  EXPECT_FALSE(network.IsLocalHost("%lo"));
+  EXPECT_FALSE(network.IsLocalHost("Kodi-Box%lo"));
   EXPECT_FALSE(network.IsLocalHost("example.com"));
 }
