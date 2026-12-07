@@ -209,8 +209,8 @@ namespace XBMCAddon
     String getIPAddress()
     {
       XBMC_TRACE;
-      CNetworkBase& network = CServiceBroker::GetNetwork();
-      return network.IsConnected() ? network.GetCurrentIPv4Address() : "127.0.0.1";
+      const std::string ip = CServiceBroker::GetNetwork().GetCurrentIPv4Address();
+      return ip.empty() ? "127.0.0.1" : ip;
     }
 
     long getDVDState()

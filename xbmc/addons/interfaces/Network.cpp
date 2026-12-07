@@ -66,11 +66,9 @@ char* Interface_Network::get_ip_address(void* kodiBase)
     return nullptr;
   }
 
-  CNetworkBase& network = CServiceBroker::GetNetwork();
-  const std::string titleIP = network.IsConnected() ? network.GetCurrentIPv4Address() : "127.0.0.1";
-
+  std::string titleIP = CServiceBroker::GetNetwork().GetCurrentIPv4Address();
   if (titleIP.empty())
-    return nullptr;
+    titleIP = "127.0.0.1";
 
   return strdup(titleIP.c_str());
 }
