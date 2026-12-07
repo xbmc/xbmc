@@ -94,6 +94,8 @@ public:
 
   CGBMUtils::CGBMDevice& GetGBMDevice() const { return m_GBM->GetDevice(); }
   std::shared_ptr<CDRMUtils> GetDrm() const { return m_DRM; }
+  //! \brief The gui surface's current buffer, nullptr if none was locked since it was created.
+  gbm_bo* GetGuiBuffer() const { return m_GBM->GetDevice().GetSurface().GetFrontBuffer(); }
 
   std::vector<std::string> GetConnectedOutputs() override;
 
