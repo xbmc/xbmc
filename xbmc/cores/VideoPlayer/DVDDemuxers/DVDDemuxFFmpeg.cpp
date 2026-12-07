@@ -40,6 +40,7 @@
 #include <memory>
 #include <mutex>
 #include <sstream>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -115,6 +116,33 @@ std::optional<CLanguageTag> LanguageInTitle(std::string_view title)
     return std::nullopt;
 
   return CLanguageTag::TryParse(std::string{title.substr(begin + 1, end - begin - 1)});
+}
+
+/*!
+ * \brief The URL FFmpeg is given for a file it reads through Kodi: for a probe of an MP4, the
+ * file's path without its protocol and user details ("//server/share/file.mp4"), else its path.
+ *
+ * As FFmpeg ends reading an MP4's header, it sizes its read buffer for a network protocol by
+ * walking every pair of the file's streams over their index (ff_configure_buffers_for_index()),
+ * which takes seconds on a slow CPU for a file with dozens of subtitle tracks. It skips that for a
+ * local file, and takes a URL for one where it doesn't start with a protocol. FFmpeg opens nothing
+ * by this URL (it would for external tracks, which are off), and a probe reads too little to need
+ * the bigger buffer.
+ */
+std::string UrlForFFmpeg(const std::string& path, const AVInputFormat* format, bool fileinfo)
+{
+  if (!fileinfo || !format || !format->name ||
+      std::string_view{format->name} != "mov,mp4,m4a,3gp,3g2,mj2")
+    return path;
+
+  const CURL url{path};
+  if (url.GetProtocol().empty())
+    return path;
+
+  const std::string withoutUserDetails{url.GetWithoutUserDetails()};
+  const std::size_t slashes = withoutUserDetails.find("//");
+  return slashes == std::string::npos ? "/" + withoutUserDetails
+                                      : withoutUserDetails.substr(slashes);
 }
 } // namespace
 
@@ -483,7 +511,8 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
       av_dict_set_int(&options, "sample_rate", samplerate, 0);
     }
 
-    if (avformat_open_input(&m_pFormatContext, strFile.c_str(), iformat, &options) < 0)
+    const std::string ffmpegUrl{UrlForFFmpeg(strFile, iformat, fileinfo)};
+    if (avformat_open_input(&m_pFormatContext, ffmpegUrl.c_str(), iformat, &options) < 0)
     {
       CLog::Log(LOGERROR, "{} - Error, could not open file {}", __FUNCTION__,
                 CURL::GetRedacted(strFile));
