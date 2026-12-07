@@ -39,9 +39,6 @@ using namespace RETRO;
 
 namespace
 {
-// From this size up, uploading a frame costs more than it is worth when a buffer
-// type is available that the GPU can sample in place
-constexpr unsigned int DIRECT_IMPORT_MIN_PIXELS = 1280 * 720;
 constexpr EGLTimeKHR FENCE_TIMEOUT_NS = 100'000'000; // 100 ms
 } // namespace
 
@@ -80,8 +77,7 @@ bool CRenderBufferDMA::Allocate(AVPixelFormat format, unsigned int width, unsign
   m_width = width;
   m_height = height;
 
-  if (m_renderFence && RequiresCoherencyWorkaround() &&
-      m_width * m_height >= DIRECT_IMPORT_MIN_PIXELS)
+  if (m_renderFence && RequiresCoherencyWorkaround())
   {
     auto bo = CBufferObjectFactory::CreateBufferObjectByName("CGBMBufferObject");
     if (bo != nullptr && bo->CreateBufferObject(m_fourcc, m_width, m_height))
