@@ -40,6 +40,8 @@ public:
    * Must be called while handling a user input and not from the GUI thread.
    */
   static bool PickFolder(DeviceFolder& folder);
+  //! \brief Forgets a folder that the user chose with PickFolder().
+  static bool RemoveFolder(const DeviceFolder& folder);
 
   bool GetDirectory(const CURL& url, CFileItemList& items) override;
   bool Exists(const CURL& url) override;

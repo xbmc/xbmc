@@ -58,6 +58,8 @@ public:
   bool CanAddLocalDrive();
   //! \sa IStorageProvider::AddLocalDrive
   bool AddLocalDrive(CMediaSource& drive);
+  bool CanRemoveLocalDrive(const std::string& path);
+  bool RemoveLocalDrive(const std::string& path);
   void GetNetworkLocations(std::vector<CMediaSource>& locations, bool autolocations = true);
 
   bool AddNetworkLocation(const std::string &path);

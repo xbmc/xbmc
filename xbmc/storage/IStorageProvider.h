@@ -97,6 +97,11 @@ public:
    */
   virtual bool AddLocalDrive(CMediaSource& drive) { return false; }
 
+  //! \return whether the local drive is one that AddLocalDrive() added
+  virtual bool CanRemoveLocalDrive(const std::string& path) { return false; }
+
+  virtual bool RemoveLocalDrive(const std::string& path) { return false; }
+
   virtual std::vector<std::string> GetDiskUsage() = 0;
 
   virtual bool PumpDriveChangeEvents(IStorageEventsCallback *callback) = 0;
