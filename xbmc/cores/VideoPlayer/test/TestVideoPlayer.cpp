@@ -19,10 +19,15 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "threads/Event.h"
+#include "utils/ItemProperties.h"
+#include "utils/URIUtils.h"
 
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <thread>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -110,6 +115,14 @@ public:
     m_pInputStream = inputStream;
   }
   void SetDemuxer(std::unique_ptr<CDVDDemux> demuxer) { m_pDemuxer = std::move(demuxer); }
+
+  //! Opens \p next in place, as when a video is started while one plays
+  void InvokeOpenFileInPlace(const CFileItem& next)
+  {
+    m_messenger.Init();
+    m_messenger.Put(std::make_shared<CDVDMsgOpenFile>(CDVDMsgOpenFile::FileParams{next, {}}), 1);
+    HandleMessages();
+  }
 
   constexpr static SeekStep ConvertTestSeekStep(TestSeekStep step)
   {
@@ -800,4 +813,91 @@ TEST(TestDVDOverlayContainer, DiscMenusHaveIndependentLifetimes)
     container.Clear();
     EXPECT_EQ(container.GetSize(), 0u);
   }
+}
+
+namespace
+{
+//! A disc played through its menu, which played \p title as its main title and was left before
+//! its end
+class CTestDiscInputStream : public CTestInputStream
+{
+public:
+  CTestDiscInputStream(const CFileItem& item, std::string title)
+    : CTestInputStream(DVDSTREAM_TYPE_FILE, item),
+      m_title(std::move(title))
+  {
+  }
+  UpdateState UpdateItemFromSavedStates(CFileItem& item, double time, bool& closed) override
+  {
+    item.SetDynPath(m_title);
+    item.SetProperty(KODI::ITEM::PROPERTY::STOPPED_BEFORE_END, true);
+    return UpdateState::NONE;
+  }
+
+private:
+  std::string m_title;
+};
+
+//! Records what the player saves for the file it closes
+class CClosedFileCallback : public CTestPlayerCallback
+{
+public:
+  void StoreVideoSettings(const CFileItem& file, const CVideoSettings& vs) override
+  {
+    m_settingsFor = file.GetDynPath();
+  }
+  void OnPlayerCloseFile(const CFileItem& file, const CBookmark& bookmark) override
+  {
+    if (m_closed.empty())
+    {
+      m_closed = file.GetDynPath();
+      m_stoppedBeforeEnd =
+          file.GetProperty(KODI::ITEM::PROPERTY::STOPPED_BEFORE_END).asBoolean(false);
+      m_closedEvent.Set();
+    }
+  }
+
+  std::string m_settingsFor;
+  std::string m_closed;
+  bool m_stoppedBeforeEnd{false};
+  CEvent m_closedEvent;
+};
+} // namespace
+
+// A video started while a disc plays opens in place, which saves the disc as when it is stopped
+TEST_F(TestVideoPlayer, ADiscClosedByOpeningAnotherFileIsSavedAsTheTitleItPlayed)
+{
+  const std::string disc{"/movies/Film/Film.iso"};
+  const std::string title{URIUtils::GetBlurayPlaylistPath(disc, 2)};
+  CClosedFileCallback callback;
+  CTestVideoPlayer player(callback);
+  CFileItem item{disc, false};
+  item.SetDynPath(URIUtils::GetBlurayMenuPath(disc));
+  player.SetItem(item);
+  player.SetInputStream(std::make_shared<CTestDiscInputStream>(item, title));
+
+  player.InvokeOpenFileInPlace(CFileItem{"/movies/Other/Other.mkv", false});
+
+  ASSERT_TRUE(callback.m_closedEvent.Wait(5s));
+  EXPECT_EQ(title, callback.m_closed);
+  EXPECT_EQ(title, callback.m_settingsFor);
+}
+
+// A seek into another part of a disc stack opens it in place, which doesn't end the part left
+TEST_F(TestVideoPlayer, ABlurayPlaylistClosedInPlaceIsSavedAsOpened)
+{
+  const std::string playlist{URIUtils::GetBlurayPlaylistPath("/movies/Film/Film CD1.iso", 800)};
+  CClosedFileCallback callback;
+  CTestVideoPlayer player(callback);
+  const CFileItem item{playlist, false};
+  player.SetItem(item);
+  player.SetInputStream(std::make_shared<CTestDiscInputStream>(item, playlist));
+
+  player.InvokeOpenFileInPlace(
+      CFileItem{URIUtils::GetBlurayPlaylistPath("/movies/Film/Film CD2.iso", 800), false});
+
+  ASSERT_TRUE(callback.m_closedEvent.Wait(5s));
+  EXPECT_EQ(playlist, callback.m_closed);
+  EXPECT_FALSE(callback.m_stoppedBeforeEnd);
+  EXPECT_EQ(playlist, callback.m_settingsFor);
 }
