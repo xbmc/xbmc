@@ -78,10 +78,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <ranges>
 #include <set>
 #include <string>
@@ -110,6 +112,50 @@ constexpr int LIST_DETAILS{VideoDbDetailsCast | VideoDbDetailsTag | VideoDbDetai
                            VideoDbDetailsUniqueID | VideoDbDetailsShowLink | VideoDbDetailsStream};
 // IN lists stay below the sizes where MariaDB and MySQL switch query plans
 constexpr size_t LIST_DETAILS_CHUNK{500};
+
+//! How a sort order compares first, for narrowing a limited listing in SQL
+struct LeadingKey
+{
+  //! The column as the sorting in memory reads it: an empty date as '', an empty number as 0
+  std::string expression;
+  bool text{false};
+};
+
+/*!
+ * The leading part of a sort order the database compares as the sorting in memory does (a date as
+ * text, a number as a number), followed only by ties broken in memory. Nullopt for any other order,
+ * and where the view has no column for it.
+ */
+std::optional<LeadingKey> LeadingKeyOf(SortBy sortBy, KODI::MEDIA::TYPE type)
+{
+  Field field{Field::NONE};
+  switch (sortBy)
+  {
+    case SortBy::LAST_PLAYED:
+      field = Field::LAST_PLAYED;
+      break;
+    case SortBy::PLAYCOUNT:
+      field = Field::PLAYCOUNT;
+      break;
+    case SortBy::USER_RATING:
+      field = Field::USER_RATING;
+      break;
+    case SortBy::RATING:
+      field = Field::RATING;
+      break;
+    default:
+      return std::nullopt;
+  }
+  const std::string column{DatabaseUtils::GetField(field, type, DatabaseQueryPart::ORDER_BY)};
+  if (column.empty())
+    return std::nullopt;
+  if (field == Field::LAST_PLAYED)
+    return LeadingKey{"COALESCE(" + column + ", '')", true};
+  // The sorting in memory compares a rating with six decimals
+  if (field == Field::RATING)
+    return LeadingKey{"ROUND(COALESCE(" + column + ", 0), 6)"};
+  return LeadingKey{"COALESCE(" + column + ", 0)"};
+}
 
 // The table a browse kind's names are in, linked to media by <table>_link. People are all in
 // actor, so for them it names only the link: director_link.
@@ -9405,6 +9451,29 @@ bool CVideoDatabase::ListVideos(MEDIA::TYPE type,
           direction + DatabaseUtils::BuildLimitClause(sorting.limitEnd, sorting.limitStart);
       sorting.limitStart = 0;
       sorting.limitEnd = -1;
+    }
+    // Other orders break ties in memory (by label), which SQL can't do alike. The database finds the
+    // value the page ends at, and only the rows sorting before it or tying with it are read; the
+    // sorting below orders them and applies the limit.
+    else if (const auto key{LeadingKeyOf(sorting.sortBy, type)};
+             key && extFilter.limit.empty() && extFilter.order.empty() && extFilter.group.empty() &&
+             sorting.limitEnd > 0)
+    {
+      total = GetSingleValueInt(PrepareSQL(strSQL, "COUNT(1)") + strSQLExtra, *m_pDS);
+      if (total > sorting.limitEnd)
+      {
+        const bool descending{sorting.sortOrder == SortOrder::DESCENDING};
+        const std::string boundary{
+            GetSingleValue(PrepareSQL(strSQL, key->expression.c_str()) + strSQLExtra +
+                               " ORDER BY " + key->expression + (descending ? " DESC" : " ASC") +
+                               PrepareSQL(" LIMIT 1 OFFSET %i", sorting.limitEnd - 1),
+                           *m_pDS)};
+        const std::string value{key->text ? PrepareSQL("'%s'", boundary.c_str())
+                                          : PrepareSQL("%f", std::atof(boundary.c_str()))};
+        extFilter.AppendWhere(key->expression + (descending ? " >= " : " <= ") + value);
+        if (!CDatabase::BuildSQL("", extFilter, strSQLExtra))
+          return false;
+      }
     }
 
     strSQL = PrepareSQL(strSQL, !extFilter.fields.empty() ? extFilter.fields.c_str() : "*") + strSQLExtra;
