@@ -175,8 +175,12 @@ set(HEADERS AspectRatio.h
             XBTFReader.h)
 
 if(TARGET ${APP_NAME_LC}::Vulkan)
-  list(APPEND SOURCES TextureVulkan.cpp)
-  list(APPEND HEADERS TextureVulkan.h)
+  list(APPEND SOURCES GUIQuadDrawerVulkan.cpp
+                      GUITextureVulkan.cpp
+                      TextureVulkan.cpp)
+  list(APPEND HEADERS GUIQuadDrawerVulkan.h
+                      GUITextureVulkan.h
+                      TextureVulkan.h)
 endif()
 
 if(TARGET ${APP_NAME_LC}::OpenGl OR TARGET ${APP_NAME_LC}::OpenGLES)

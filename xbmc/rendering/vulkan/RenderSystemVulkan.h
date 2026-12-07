@@ -12,6 +12,7 @@
 #include "VulkanDevice.h"
 #include "VulkanShader.h"
 #include "VulkanShaders.h"
+#include "guilib/GUIQuadDrawerVulkan.h"
 #include "rendering/RenderSystem.h"
 #include "utils/ColorUtils.h"
 
@@ -106,6 +107,7 @@ private:
 
   std::unique_ptr<CVulkanDebug> m_debug;
   std::unique_ptr<CVulkanDevice> m_device;
+  CGUIQuadDrawerVulkan m_quadDrawer;
 };
 
 } // namespace VULKAN
