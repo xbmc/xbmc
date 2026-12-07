@@ -53,7 +53,7 @@ CGUIWindowFullScreen::CGUIWindowFullScreen()
 {
   m_viewModeChanged = true;
   m_bShowCurrentTime = false;
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
   // audio
   //  - language
   //  - volume

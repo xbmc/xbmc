@@ -36,7 +36,7 @@ CGUIDialogColorPicker::CGUIDialogColorPicker()
     m_vecList(std::make_unique<CFileItemList>())
 {
   m_bConfirmed = false;
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 CGUIDialogColorPicker::~CGUIDialogColorPicker() = default;

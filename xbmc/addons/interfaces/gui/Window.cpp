@@ -1151,7 +1151,7 @@ int Interface_GUIWindow::GetNextAvailableWindowId()
 CGUIAddonWindow::CGUIAddonWindow(int id, const std::string& strXML, CAddonDll* addon, bool isMedia)
   : CGUIMediaWindow(id, strXML.c_str()), m_windowId(id), m_addon(addon), m_isMedia(isMedia)
 {
-  m_loadType = LOAD_ON_GUI_INIT;
+  SetLoadType(LOAD_ON_GUI_INIT);
 }
 
 CGUIControl* CGUIAddonWindow::GetAddonControl(int controlId,

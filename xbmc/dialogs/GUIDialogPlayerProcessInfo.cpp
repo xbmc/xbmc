@@ -14,7 +14,7 @@
 CGUIDialogPlayerProcessInfo::CGUIDialogPlayerProcessInfo(void)
     : CGUIDialog(WINDOW_DIALOG_PLAYER_PROCESS_INFO, "DialogPlayerProcessInfo.xml")
 {
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 CGUIDialogPlayerProcessInfo::~CGUIDialogPlayerProcessInfo(void) = default;

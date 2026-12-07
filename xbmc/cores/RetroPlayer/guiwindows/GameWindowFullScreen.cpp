@@ -40,7 +40,7 @@ CGameWindowFullScreen::CGameWindowFullScreen(void)
   m_controlStats = new GUICONTROLSTATS;
 
   // initialize CGUIWindow
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 
   RegisterWindow();
 }
