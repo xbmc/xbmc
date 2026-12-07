@@ -855,6 +855,13 @@ void CTCPServer::CTCPClient::Enqueue(const std::shared_ptr<CTCPClient>& self,
       ++host->m_activeWorkers;
     }
 
+#if defined(TARGET_SWITCH)
+    // Horizon has no working pthread_detach(): detach() throws, and the throw from a
+    // joinable temporary's destructor ends the process. Parking the thread for the reaper
+    // instead stalls the server thread that starts it, which leaves connections accepted
+    // but never served. The worker drains its queue and returns, so serve it here.
+    RunWorker(self, host->m_self.lock());
+#else
     try
     {
       std::thread(&CTCPClient::RunWorker, self, host->m_self.lock()).detach();
@@ -883,6 +890,7 @@ void CTCPServer::CTCPClient::Enqueue(const std::shared_ptr<CTCPClient>& self,
                 error.what());
       RequestClose();
     }
+#endif
   }
 }
 
