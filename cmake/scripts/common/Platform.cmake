@@ -8,7 +8,7 @@ if(CORE_SYSTEM_NAME STREQUAL linux OR CORE_SYSTEM_NAME STREQUAL freebsd)
   set(_DEFAULT_PLATFORM X11 WAYLAND GBM)
 
   if(NOT APP_RENDER_SYSTEM)
-    message(SEND_ERROR "You need to decide whether you want to use GL- or GLES-based rendering. Please set APP_RENDER_SYSTEM to either \"gl\" or \"gles\". For normal desktop systems, you will usually want to use \"gl\".")
+    message(SEND_ERROR "You need to decide whether you want to use GL-, GLES- or Vulkan-based rendering. Please set APP_RENDER_SYSTEM to either \"gl\", \"gles\" or \"vulkan\" (Linux on Wayland only). For normal desktop systems, you will usually want to use \"gl\".")
   endif()
 else()
   string(TOLOWER ${CORE_SYSTEM_NAME} _DEFAULT_PLATFORM)
@@ -34,6 +34,11 @@ endforeach()
 
 string(REPLACE ";" " " CORE_PLATFORM_STRING "${CORE_PLATFORM_NAME_LC}")
 list(APPEND final_message "Platforms: ${CORE_PLATFORM_STRING}")
+
+if(APP_RENDER_SYSTEM STREQUAL "vulkan" AND
+   NOT (CORE_SYSTEM_NAME STREQUAL linux AND CORE_PLATFORM_NAME_LC STREQUAL "wayland"))
+  message(FATAL_ERROR "Vulkan is only supported on Linux with Wayland. Set -DCORE_PLATFORM_NAME=wayland or choose another APP_RENDER_SYSTEM.")
+endif()
 
 if(CORE_SYSTEM_NAME STREQUAL linux OR CORE_SYSTEM_NAME STREQUAL freebsd)
   list(LENGTH CORE_PLATFORM_NAME_LC PLATFORM_COUNT)
