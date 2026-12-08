@@ -121,7 +121,7 @@ public:
     if (request == IOControl::SEEK_POSSIBLE)
     {
       SetLastError(EACCES);
-      return 1;
+      return m_seekPossible;
     }
     return 0;
   }
@@ -133,6 +133,7 @@ public:
   }
   void SetLength(int64_t length) { m_length = length; }
   void SetFirstReadSize(size_t size) { m_firstReadSize = size; }
+  void SetSeekPossible(int possible) { m_seekPossible = possible; }
   std::future<Operation> GetNextOperation() { return m_nextOperation.get_future(); }
   bool WaitForFirstRead(std::chrono::milliseconds timeout)
   {
@@ -147,6 +148,7 @@ private:
   bool m_operationRecorded{false};
   int64_t m_position{0};
   int64_t m_length{1024 * 1024};
+  int m_seekPossible{1};
   size_t m_firstReadSize{1};
   size_t m_nextSeekOutcome{0};
   std::vector<SeekOutcome> m_seekOutcomes;
@@ -452,4 +454,35 @@ TEST(TestFileCache, UnknownSizeDiskCacheDoesNotStarve)
   settings->SetInt(CSettings::SETTING_FILECACHE_MEMORYSIZE, memorySize);
 
   EXPECT_EQ(1, result);
+}
+
+TEST(TestFileCache, NonSeekableSourceFailedSeekPreservesReadPosition)
+{
+  using namespace std::chrono_literals;
+
+  auto source = std::make_unique<CGatedFileCacheSource>();
+  auto* sourcePtr = source.get();
+  sourcePtr->SetFirstReadSize(64);
+  sourcePtr->SetSeekPossible(0);
+  TestFileCache cache{READ_AUDIO_VIDEO, std::move(source)};
+
+  ASSERT_TRUE(cache.Open(CURL{"mock://server/movie.mkv"}));
+  sourcePtr->AllowFirstRead();
+
+  // Consume half of the cached data so the cache read position is behind the end
+  unsigned char buffer[32];
+  ASSERT_EQ(32, cache.Read(buffer, sizeof(buffer)));
+  for (size_t index = 0; index < sizeof(buffer); ++index)
+    ASSERT_EQ(index, buffer[index]);
+
+  // The source is at end of input, so the forward seek past the cached end
+  // cannot be satisfied, and a source that cannot seek gives no recovery
+  EXPECT_EQ(-1, cache.Seek(100, SEEK_SET));
+
+  // The remaining cached data must still be served at the correct positions
+  unsigned char value = 0xff;
+  EXPECT_EQ(1, cache.Read(&value, 1));
+  EXPECT_EQ(32, value);
+  EXPECT_EQ(33, cache.GetPosition());
+  cache.Close();
 }
