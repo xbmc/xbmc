@@ -446,29 +446,36 @@ bool CPlatformSwitch::InitStageOne()
 }
 
 // -----------------------------------------------------------------------------
-// Horizon OS has no dynamic linker, so Kodi cannot dlopen() binary add-ons.
-// inputstream.adaptive is built as a static library and linked into kodi.bin;
-// these satisfy the three symbols CAddonDll resolves (see AddonDll.h) when the
-// add-on manager asks to load it. Anything else still fails, exactly as before.
+// Horizon OS has no dynamic linker, so Kodi cannot dlopen() binary add-ons. A
+// build may link one or more of them into kodi.bin (see ArchSetup.cmake); these
+// satisfy the three symbols CAddonDll resolves (see AddonDll.h) when the add-on
+// manager asks to load them. Without them switch_dlopen() fails normally.
 //
-// They are named switch_* because the platform's <dlfcn.h> provides inline
-// stubs called dlopen/dlsym/dlerror; SoLoader.cpp is redirected to these.
+// The functions are named switch_* because the platform's <dlfcn.h> provides
+// inline stubs called dlopen/dlsym/dlerror; SoLoader.cpp is redirected to these.
+#if defined(SWITCH_STATIC_INPUTSTREAM_ADAPTIVE)
 extern "C" int ADDON_Create(void* addonInterface);
 extern "C" const char* ADDON_GetTypeVersion(int type);
 extern "C" const char* ADDON_GetTypeMinVersion(int type);
+#endif
 
-// pvr.iptvsimple is built with prefixed entry points (see the build script) so both
-// static add-ons can live in one binary without colliding on ADDON_Create.
+#if defined(SWITCH_STATIC_PVR_IPTVSIMPLE)
 extern "C" int PVR_ADDON_Create(void* addonInterface);
 extern "C" const char* PVR_ADDON_GetTypeVersion(int type);
 extern "C" const char* PVR_ADDON_GetTypeMinVersion(int type);
+#endif
 
 namespace
 {
 char g_dlLastError[256];
+#if defined(SWITCH_STATIC_INPUTSTREAM_ADAPTIVE)
 int g_staticAddonHandle;
+#endif
+#if defined(SWITCH_STATIC_PVR_IPTVSIMPLE)
 int g_pvrAddonHandle;
+#endif
 
+#if defined(SWITCH_STATIC_INPUTSTREAM_ADAPTIVE)
 // inputstream.adaptive can throw while opening a manifest/segment, and an
 // exception escaping through ADDON_Create reaches Kodi's C boundary where it
 // cannot unwind: the process calls std::terminate and the console dies. Catch it
@@ -506,7 +513,9 @@ void* LookupStaticAddonSymbol(const char* name)
 
   return nullptr;
 }
+#endif
 
+#if defined(SWITCH_STATIC_PVR_IPTVSIMPLE)
 // pvr.iptvsimple entry points, with the same exception guard as ISA: a throw across
 // the C boundary terminates the process.
 int SwitchPvrAddonCreate(void* addonInterface)
@@ -542,16 +551,21 @@ void* LookupPvrAddonSymbol(const char* name)
 
   return nullptr;
 }
+#endif
 } // namespace
 
 extern "C" void* switch_dlopen(const char* file, int mode)
 {
   (void)mode;
 
+#if defined(SWITCH_STATIC_INPUTSTREAM_ADAPTIVE)
   if (file != nullptr && std::strstr(file, "inputstream.adaptive") != nullptr)
     return &g_staticAddonHandle;
+#endif
+#if defined(SWITCH_STATIC_PVR_IPTVSIMPLE)
   if (file != nullptr && std::strstr(file, "pvr.iptvsimple") != nullptr)
     return &g_pvrAddonHandle;
+#endif
 
   std::snprintf(g_dlLastError, sizeof(g_dlLastError),
                 "no dynamic linker on Horizon OS: %s", file ? file : "(null)");
@@ -561,11 +575,24 @@ extern "C" void* switch_dlopen(const char* file, int mode)
 extern "C" void* switch_dlsym(void* handle, const char* name)
 {
   void* symbol = nullptr;
+  bool known = false;
+
+#if defined(SWITCH_STATIC_INPUTSTREAM_ADAPTIVE)
   if (handle == &g_staticAddonHandle)
+  {
     symbol = LookupStaticAddonSymbol(name);
-  else if (handle == &g_pvrAddonHandle)
+    known = true;
+  }
+#endif
+#if defined(SWITCH_STATIC_PVR_IPTVSIMPLE)
+  if (handle == &g_pvrAddonHandle)
+  {
     symbol = LookupPvrAddonSymbol(name);
-  else
+    known = true;
+  }
+#endif
+
+  if (!known)
   {
     std::snprintf(g_dlLastError, sizeof(g_dlLastError), "invalid library handle");
     return nullptr;

@@ -109,20 +109,41 @@ list(APPEND DEPLIBS nx)
 link_directories("${SWITCH_PREFIX}/python-prefix/lib")
 list(APPEND DEPLIBS python3.14)
 
-# inputstream.adaptive is linked statically: Horizon has no dlopen(), so binary
-# add-ons cannot be loaded at runtime. PlatformSwitch.cpp shims dlopen/dlsym to
-# the add-on's three entry points. Bento4 and pugixml come from isa-deps.
-link_directories("${SWITCH_PREFIX}/build-isa")
-link_directories("${SWITCH_PREFIX}/build-isa/lib/mpegts")
-link_directories("${SWITCH_PREFIX}/build-isa/lib/webm_parser")
-link_directories("${SWITCH_PREFIX}/isa-deps/lib")
-list(APPEND DEPLIBS inputstream.adaptive mpegts webm_parser ap4 pugixml)
+# Optional statically linked binary add-ons. Horizon has no dynamic linker, so
+# an add-on can only be linked into kodi.bin. A build that provides the archives
+# under SWITCH_PREFIX enables them; otherwise they are simply unavailable and
+# switch_dlopen() reports that. Nothing here is required for a stock build.
+option(SWITCH_LINK_INPUTSTREAM_ADAPTIVE
+       "Link inputstream.adaptive into kodi.bin when its archive is available" ON)
+option(SWITCH_LINK_PVR_IPTVSIMPLE
+       "Link pvr.iptvsimple into kodi.bin when its archive is available" ON)
 
-# pvr.iptvsimple, same static mechanism. Built with prefixed entry points
-# (PVR_ADDON_Create) so it and ISA can coexist; PlatformSwitch.cpp dispatches on the
-# add-on path. lzma comes from the project portlibs.
-link_directories("${SWITCH_PREFIX}/build-iptv")
-list(APPEND DEPLIBS pvr.iptvsimple lzma)
+if(SWITCH_LINK_INPUTSTREAM_ADAPTIVE)
+  find_library(SWITCH_ISA_ARCHIVE inputstream.adaptive
+               PATHS "${SWITCH_PREFIX}/build-isa"
+               NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+  if(SWITCH_ISA_ARCHIVE)
+    message(STATUS "Switch port: linking inputstream.adaptive statically")
+    link_directories("${SWITCH_PREFIX}/build-isa")
+    link_directories("${SWITCH_PREFIX}/build-isa/lib/mpegts")
+    link_directories("${SWITCH_PREFIX}/build-isa/lib/webm_parser")
+    link_directories("${SWITCH_PREFIX}/isa-deps/lib")
+    list(APPEND DEPLIBS inputstream.adaptive mpegts webm_parser ap4 pugixml)
+    add_definitions(-DSWITCH_STATIC_INPUTSTREAM_ADAPTIVE)
+  endif()
+endif()
+
+if(SWITCH_LINK_PVR_IPTVSIMPLE)
+  find_library(SWITCH_PVR_IPTV_ARCHIVE pvr.iptvsimple
+               PATHS "${SWITCH_PREFIX}/build-iptv"
+               NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+  if(SWITCH_PVR_IPTV_ARCHIVE)
+    message(STATUS "Switch port: linking pvr.iptvsimple statically")
+    link_directories("${SWITCH_PREFIX}/build-iptv")
+    list(APPEND DEPLIBS pvr.iptvsimple lzma)
+    add_definitions(-DSWITCH_STATIC_PVR_IPTVSIMPLE)
+  endif()
+endif()
 
 # ffmpeg's DASH demuxer needs libxml2; static ffmpeg archives do not carry their
 # dependencies. The archives are linked by full path after DEPLIBS, so libxml2 has
