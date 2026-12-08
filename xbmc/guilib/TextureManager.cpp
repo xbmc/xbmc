@@ -424,8 +424,7 @@ const CTextureArray& CGUITextureManager::Load(const std::string& strTextureName,
       else
       {
         CLog::Log(LOGDEBUG, "Memory limit ({} bytes) exceeded, {} frames extracted from file : {}",
-                  (maxMemoryUsage / 11) * 12, pMap->GetTexture().size(),
-                  CURL::GetRedacted(strPath));
+                  (maxMemoryUsage / 11) * 12, pMap->GetTextureCount(), CURL::GetRedacted(strPath));
         break;
       }
     }
