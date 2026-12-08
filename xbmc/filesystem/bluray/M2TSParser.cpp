@@ -184,7 +184,6 @@ inline constexpr std::array ASPECT_RATIOS{
 constexpr unsigned int SEI_PAYLOAD_REGISTERED_ITU_T_T35 = 4;
 constexpr unsigned int SEI_PAYLOAD_UNREGISTERED = 5;
 constexpr unsigned int SEI_PAYLOAD_MASTERING_DISPLAY_COLOUR_VOLUME = 137;
-constexpr unsigned int SEI_PAYLOAD_CONTENT_LIGHT_LEVEL_INFO = 144;
 
 inline constexpr std::array DOLBY_VISION_PROFILE_7_UUID = {
     std::byte{0x17}, std::byte{0xFC}, std::byte{0x11}, std::byte{0xB4},
@@ -1682,8 +1681,9 @@ bool ParseSEI(const std::span<std::byte>& buffer, bool prefixSei, TSVideoStreamI
     // Check for HDR SEI messages
     switch (message.payloadType)
     {
+      // Not a content light level alone, which the scan of the same stream in a file takes for no
+      // HDR type
       case SEI_PAYLOAD_MASTERING_DISPLAY_COLOUR_VOLUME:
-      case SEI_PAYLOAD_CONTENT_LIGHT_LEVEL_INFO:
       {
         streamInfo->hdr10 = true;
         break;
