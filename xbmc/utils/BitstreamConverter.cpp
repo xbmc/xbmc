@@ -751,22 +751,33 @@ const DoviData* CBitstreamConverter::processDoviRpu(uint8_t* buf, uint32_t nalSi
     return NULL;
 
   DoviRpuOpaque* rpu = dovi_parse_unspec62_nalu(buf, nalSize);
-  const DoviRpuDataHeader* header = dovi_rpu_get_header(rpu);
   const DoviData* rpuData = NULL;
 
-  int ret = 0;
-  bool processed = false;
-
-  if (!header)
+  if (dovi_rpu_get_error(rpu))
   {
     dovi_rpu_free(rpu);
     return rpuData;
   }
 
-  if (m_convert_dovi && header->guessed_profile == 7)
+  int ret = 0;
+  bool processed = false;
+
+  if (m_convert_dovi)
   {
-    ret = dovi_convert_rpu_with_mode(rpu, 2);
-    processed = true;
+    const DoviRpuDataHeader* header = dovi_rpu_get_header(rpu);
+    if (!header)
+    {
+      dovi_rpu_free(rpu);
+      return rpuData;
+    }
+
+    if (header->guessed_profile == 7)
+    {
+      ret = dovi_convert_rpu_with_mode(rpu, 2);
+      processed = true;
+    }
+
+    dovi_rpu_free_header(header);
   }
 
   if (ret == 0 && m_setDoviZeroLevel5)
@@ -778,7 +789,6 @@ const DoviData* CBitstreamConverter::processDoviRpu(uint8_t* buf, uint32_t nalSi
   if (ret == 0 && processed)
     rpuData = dovi_write_unspec62_nalu(rpu);
 
-  dovi_rpu_free_header(header);
   dovi_rpu_free(rpu);
 
   return rpuData;
