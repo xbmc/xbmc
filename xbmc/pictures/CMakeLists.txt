@@ -41,6 +41,11 @@ if(TARGET ${APP_NAME_LC}::OpenGLES)
   list(APPEND HEADERS SlideShowPictureGLES.h)
 endif()
 
+if(TARGET ${APP_NAME_LC}::Vulkan)
+  list(APPEND SOURCES SlideShowPictureVulkan.cpp)
+  list(APPEND HEADERS SlideShowPictureVulkan.h)
+endif()
+
 if(CORE_SYSTEM_NAME STREQUAL windows OR CORE_SYSTEM_NAME STREQUAL windowsstore)
   list(APPEND SOURCES SlideShowPictureDX.cpp)
   list(APPEND HEADERS SlideShowPictureDX.h)
