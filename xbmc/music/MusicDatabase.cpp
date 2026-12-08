@@ -4374,7 +4374,7 @@ bool CMusicDatabase::CleanupSongsByIds(const std::string& strSongIds)
   }
   catch (...)
   {
-    CLog::Log(LOGERROR, "Exception in CMusicDatabase::CleanupSongsFromPaths()");
+    CLog::Log(LOGERROR, "Exception in CMusicDatabase::CleanupSongsByIds()");
   }
   return false;
 }
