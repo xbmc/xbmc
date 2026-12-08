@@ -668,12 +668,14 @@ TEST(TestFileCache, NonSeekableSourceFailedSeekFailsReadsWhenPositionOverwritten
   unsigned char buffer[32];
   ASSERT_EQ(32, cache.Read(buffer, sizeof(buffer)));
   ASSERT_EQ(32, cache.GetPosition());
+  EXPECT_EQ(32, cache.Seek(32, SEEK_SET));
 
   // Seek within the 100000-byte wait window past the end of the 96 KiB stream.
   // The worker writes the final 16 KiB chunk and hits EOF, wrapping the buffer
   // past offset 32 so the wait fails and the unread position is lost.
   EXPECT_EQ(-1, cache.Seek(static_cast<int64_t>(cacheSize) + 90000, SEEK_SET));
   EXPECT_EQ(32, cache.GetPosition());
+  EXPECT_EQ(-1, cache.Seek(32, SEEK_SET));
 
   // Subsequent reads must fail instead of returning bytes from the wrapped start
   unsigned char value = 0xff;
