@@ -224,8 +224,8 @@ void CWinSystemSwitch::HandleDisplayModeChange()
 
 std::unique_ptr<CVideoSync> CWinSystemSwitch::GetVideoSync(CVideoReferenceClock* clock)
 {
-  // The on-screen UI does not need a video reference clock yet. Video playback
-  // will provide a Switch implementation in the playback milestone.
+  // Playback is driven by the audio clock. A hardware video reference clock has
+  // no implementation for this platform yet.
   return nullptr;
 }
 
