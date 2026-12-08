@@ -206,6 +206,12 @@ int64_t CCircularCache::WaitForData(uint32_t minimum, std::chrono::milliseconds 
   return avail;
 }
 
+bool CCircularCache::IsReadPositionValid()
+{
+  std::unique_lock lock(m_sync);
+  return m_curValid;
+}
+
 int64_t CCircularCache::Seek(int64_t pos)
 {
   std::unique_lock lock(m_sync);

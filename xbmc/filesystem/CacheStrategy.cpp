@@ -337,6 +337,11 @@ int64_t CDoubleCache::WaitForData(uint32_t iMinAvail, std::chrono::milliseconds 
   return m_pCache->WaitForData(iMinAvail, timeout);
 }
 
+bool CDoubleCache::IsReadPositionValid()
+{
+  return m_pCache->IsReadPositionValid();
+}
+
 int64_t CDoubleCache::Seek(int64_t iFilePosition)
 {
   /* Check whether position is NOT in our current cache but IS in our old cache.

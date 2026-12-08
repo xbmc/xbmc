@@ -33,6 +33,7 @@ public:
     int64_t WaitForData(uint32_t minimum, std::chrono::milliseconds timeout) override;
 
     int64_t Seek(int64_t pos) override;
+    bool IsReadPositionValid() override;
     bool Reset(int64_t pos) override;
 
     int64_t CachedDataEndPosIfSeekTo(int64_t iFilePosition) override;
