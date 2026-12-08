@@ -70,7 +70,11 @@ namespace XFILE
       void SetAcceptCharset(const std::string& charset) { m_acceptCharset = charset; }
       void SetTimeout(int connecttimeout) { m_connecttimeout = connecttimeout; }
       void SetLowSpeedTime(int lowspeedtime) { m_lowspeedtime = lowspeedtime; }
-      void SetPostData(const std::string& postdata) { m_postdata = postdata; }
+      void SetPostData(const std::string& postdata)
+      {
+        m_postdata = postdata;
+        m_postdataset = true;
+      }
       void SetReferer(const std::string& referer) { m_referer = referer; }
       void SetCookie(const std::string& cookie) { m_cookie = cookie; }
       void SetMimeType(const std::string& mimetype) { SetRequestHeader("Content-Type", mimetype); }
