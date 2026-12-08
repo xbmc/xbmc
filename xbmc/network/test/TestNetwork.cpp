@@ -22,31 +22,31 @@
 
 using namespace KODI;
 
+using namespace std::chrono_literals;
+
 class TestNetwork : public testing::Test
 {
 public:
   TestNetwork() = default;
   ~TestNetwork() = default;
 
-  bool PingHost(const std::string& ip) const
+  bool IcmpPing(const std::string& ip) const
   {
     static auto& network = CServiceBroker::GetNetwork();
 
-    return network.PingHost(inet_addr(ip.c_str()), GetPort(), GetTimeout());
+    return network.IcmpPing(inet_addr(ip.c_str()), GetTimeout());
   }
 
-  unsigned int GetPort() const { return m_port; }
-  unsigned int GetTimeout() const { return m_timeoutMs; }
+  std::chrono::milliseconds GetTimeout() const { return m_timeout; }
 
 private:
-  unsigned int m_port{0};
-  unsigned int m_timeoutMs{100};
+  std::chrono::milliseconds m_timeout{100ms};
 };
 
-TEST_F(TestNetwork, PingHost)
+TEST_F(TestNetwork, IcmpPing)
 {
-  EXPECT_TRUE(PingHost("127.0.0.1"));
-  EXPECT_FALSE(PingHost("10.254.254.254"));
+  EXPECT_TRUE(IcmpPing("127.0.0.1"));
+  EXPECT_FALSE(IcmpPing("10.254.254.254"));
 }
 
 namespace
@@ -106,7 +106,7 @@ public:
     return m_interfaces;
   }
   bool GetHostName(std::string&) override { return false; }
-  bool PingHost(unsigned long, unsigned int) override { return false; }
+  bool IcmpPing(unsigned long, std::chrono::milliseconds) override { return false; }
   std::vector<std::string> GetNameServers() override { return {}; }
 
 private:
