@@ -15,4 +15,14 @@ set(HEADERS CaptureBlit.h
             CaptureService.h
             CaptureTypes.h)
 
+if(TARGET ${APP_NAME_LC}::OpenGl OR TARGET ${APP_NAME_LC}::OpenGLES)
+  list(APPEND SOURCES CaptureBlitGL.cpp)
+  list(APPEND HEADERS CaptureBlitGL.h)
+endif()
+
+if(CORE_SYSTEM_NAME STREQUAL windows OR CORE_SYSTEM_NAME STREQUAL windowsstore)
+  list(APPEND SOURCES CaptureBlitDX.cpp)
+  list(APPEND HEADERS CaptureBlitDX.h)
+endif()
+
 core_add_library(rendering_capture)
