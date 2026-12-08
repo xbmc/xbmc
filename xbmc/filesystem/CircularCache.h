@@ -49,6 +49,7 @@ protected:
 #ifdef TARGET_WINDOWS
     HANDLE            m_handle;
 #endif
+    bool m_curValid = true; /**< false when a failed seek wait overwrote m_cur */
 };
 
 } // namespace XFILE

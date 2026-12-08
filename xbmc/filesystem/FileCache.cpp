@@ -593,6 +593,14 @@ retry:
     return 0;
   }
 
+  if (iRc == CACHE_RC_ERROR)
+  {
+    CLog::Log(LOGERROR, "CFileCache::{} - <{}> cache strategy returned error", __FUNCTION__,
+              m_sourcePath);
+    SetLastError(EIO);
+    return -1;
+  }
+
   // unknown error code
   CLog::Log(LOGERROR, "CFileCache::{} - <{}> cache strategy returned unknown error code {}",
             __FUNCTION__, m_sourcePath, (int)iRc);
