@@ -104,14 +104,31 @@ bool CGenericTouchInputHandler::HandleTouchInput(TouchInput event,
       // Otherwise it's the down event of another pointer
       else
       {
-        triggerDetectors(event, pointer);
-
         // If we so far assumed single touch or still have the primary
         // pointer of a previous multi touch pressed down, we can update to multi touch
         if (m_gestureState == TouchGestureSingleTouch ||
             m_gestureState == TouchGestureSingleTouchHold ||
             m_gestureState == TouchGestureMultiTouchDone)
         {
+          // A new multi touch gesture starts where the pointers still down are now, so that their
+          // movement in the previous gesture doesn't count for it
+          if (m_gestureState == TouchGestureMultiTouchDone)
+          {
+            for (int32_t i = 0; i < MAX_POINTERS; ++i)
+            {
+              Pointer& other = m_pointers[i];
+              if (i == pointer || !other.valid())
+                continue;
+
+              other.down.copy(other.current);
+              other.moving = false;
+              for (auto const& detector : m_detectors)
+                detector->OnTouchUpdate(i, other);
+            }
+          }
+
+          triggerDetectors(event, pointer);
+
           result = OnMultiTouchDown(x, y, pointer);
 
           // OnTimeout() takes m_critical
@@ -232,10 +249,10 @@ bool CGenericTouchInputHandler::HandleTouchInput(TouchInput event,
 
       triggerDetectors(event, pointer);
 
-      // Check if the touch has moved far enough to count as movement
-      if ((m_gestureState == TouchGestureSingleTouch ||
-           m_gestureState == TouchGestureMultiTouchStart) &&
-          !m_pointers[pointer].moving)
+      // Check if the touch has moved far enough to count as movement. A multi touch gesture starts
+      // when any of its pointers moves, as the move may be handled for one that is held still.
+      if ((m_gestureState == TouchGestureSingleTouch && !m_pointers[pointer].moving) ||
+          (m_gestureState == TouchGestureMultiTouchStart && !moving))
         break;
 
       if (m_gestureState == TouchGestureSingleTouch)
@@ -296,6 +313,10 @@ bool CGenericTouchInputHandler::UpdateTouchPointer(
     return false;
 
   std::unique_lock lock(m_critical);
+
+  // ignored pointers take no part in the gesture
+  if (!m_pointers[pointer].valid())
+    return false;
 
   m_pointers[pointer].last.copy(m_pointers[pointer].current);
 
