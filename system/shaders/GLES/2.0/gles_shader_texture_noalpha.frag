@@ -22,9 +22,7 @@ void main ()
   rgb += 16.0 / 255.0;
 #endif
 
-#if defined(KODI_TRANSFER_PQ)
   rgb.rgb *= m_sdrPeak;
-#endif
 
   gl_FragColor = vec4(rgb, 1.0);
 }
