@@ -1,5 +1,6 @@
-set(SOURCES RPProcessInfoWayland.cpp)
+if(TARGET ${APP_NAME_LC}::EGL)
+  set(SOURCES RPProcessInfoWaylandEGL.cpp)
+  set(HEADERS RPProcessInfoWaylandEGL.h)
 
-set(HEADERS RPProcessInfoWayland.h)
-
-core_add_library(rp-process-wayland)
+  core_add_library(rp-process-wayland)
+endif()

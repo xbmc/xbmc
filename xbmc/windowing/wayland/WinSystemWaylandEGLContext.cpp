@@ -9,6 +9,7 @@
 #include "WinSystemWaylandEGLContext.h"
 
 #include "Connection.h"
+#include "cores/RetroPlayer/process/wayland/RPProcessInfoWaylandEGL.h"
 #include "cores/VideoPlayer/DVDCodecs/DVDFactoryCodec.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderFactory.h"
 #include "utils/log.h"
@@ -38,6 +39,8 @@ bool CWinSystemWaylandEGLContext::InitWindowSystemEGL(EGLint renderableType, EGL
   {
     return false;
   }
+
+  RETRO::CRPProcessInfoWaylandEGL::Register();
 
   if (!m_eglContext.CreatePlatformDisplay(GetConnection()->GetDisplay(), GetConnection()->GetDisplay()))
   {

@@ -14,11 +14,11 @@ namespace KODI
 {
 namespace RETRO
 {
-class CRPProcessInfoWayland : public CRPProcessInfoEGL
+class CRPProcessInfoWaylandEGL : public CRPProcessInfoEGL
 {
 public:
-  CRPProcessInfoWayland();
-  ~CRPProcessInfoWayland() override = default;
+  CRPProcessInfoWaylandEGL();
+  ~CRPProcessInfoWaylandEGL() override = default;
 
   static std::unique_ptr<CRPProcessInfo> Create();
   static void Register();
