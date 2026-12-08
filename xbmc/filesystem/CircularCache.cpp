@@ -214,6 +214,7 @@ int64_t CCircularCache::Seek(int64_t pos)
      * there's sufficient forward space. Increasing it with only 100000 may not be
      * sufficient due to variable filesystem chunksize
      */
+    const int64_t originalCur = m_cur;
     m_cur = m_end;
 
     lock.unlock();
@@ -221,9 +222,19 @@ int64_t CCircularCache::Seek(int64_t pos)
     lock.lock();
 
     if (pos < m_beg || pos > m_end)
+    {
       CLog::Log(LOGDEBUG,
                 "CCircularCache::{} - ({}) Wait for data failed for pos {}, ended up at {}",
-                __FUNCTION__, fmt::ptr(this), pos, m_cur);
+                __FUNCTION__, fmt::ptr(this), pos, m_end);
+
+      /* Restore the read position so callers that cannot reseek the source
+       * keep reading correct data. If the buffer wrapped past it the data
+       * is gone, and the beginning of the cache is the closest valid
+       * position.
+       */
+      m_cur = std::max(originalCur, m_beg);
+      return CACHE_RC_ERROR;
+    }
   }
 
   if (pos >= m_beg && pos <= m_end)
