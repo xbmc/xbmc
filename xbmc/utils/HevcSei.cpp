@@ -10,6 +10,8 @@
 
 #include "utils/BitReader.h"
 
+#include <utility>
+
 void HevcAddStartCodeEmulationPrevention3Byte(std::vector<uint8_t>& buf)
 {
   size_t i = 0;
@@ -152,8 +154,8 @@ std::optional<const CHevcSei*> CHevcSei::FindHdr10PlusSeiMessage(
   return {};
 }
 
-std::pair<bool, const std::vector<uint8_t>> CHevcSei::RemoveHdr10PlusFromSeiNalu(
-    const uint8_t* inData, const size_t inDataLen)
+std::pair<bool, std::vector<uint8_t>> CHevcSei::RemoveHdr10PlusFromSeiNalu(const uint8_t* inData,
+                                                                           const size_t inDataLen)
 {
   bool containsHdr10Plus{false};
 
@@ -184,5 +186,5 @@ std::pair<bool, const std::vector<uint8_t>> CHevcSei::RemoveHdr10PlusFromSeiNalu
     buf.clear();
   }
 
-  return std::make_pair(containsHdr10Plus, buf);
+  return {containsHdr10Plus, std::move(buf)};
 }
