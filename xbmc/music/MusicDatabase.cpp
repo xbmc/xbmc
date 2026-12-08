@@ -4392,27 +4392,33 @@ bool CMusicDatabase::CleanupSongs(CGUIDialogProgress* progressDialog /*= nullptr
     if (total == 0)
       return true;
 
-    // run through all songs and get all unique path ids
-    int iLIMIT = 1000;
-    for (int i = 0;; i += iLIMIT)
+    // Check all songs in batches of song IDs. Page on the song ID.
+    const int iLIMIT = 1000;
+    int lastSongId = 0;
+    int checkedSongs = 0;
+    bool songsRemaining = true;
+    while (songsRemaining)
     {
-      std::string strSQL = PrepareSQL("SELECT song.idSong FROM song "
-                                      "ORDER BY song.idSong LIMIT %i OFFSET %i",
-                                      iLIMIT, i);
+      std::string strSQL = PrepareSQL("SELECT song.idSong FROM song WHERE song.idSong > %i "
+                                      "ORDER BY song.idSong LIMIT %i",
+                                      lastSongId, iLIMIT);
       if (!m_pDS->query(strSQL))
         return false;
       int iRowsFound = m_pDS->num_rows();
-      // keep going until no rows are left!
+      // Keep going until no rows are left!
       if (iRowsFound == 0)
       {
         m_pDS->close();
-        return true;
+        break;
       }
+      // A batch with fewer songs than the limit is the last one.
+      songsRemaining = iRowsFound == iLIMIT;
 
       std::vector<std::string> songIds;
       while (!m_pDS->eof())
       {
         songIds.push_back(m_pDS->fv("song.idSong").get_asString());
+        lastSongId = m_pDS->fv("song.idSong").get_asInt();
         m_pDS->next();
       }
       m_pDS->close();
@@ -4420,7 +4426,7 @@ bool CMusicDatabase::CleanupSongs(CGUIDialogProgress* progressDialog /*= nullptr
       CLog::Log(LOGDEBUG, "Checking songs from song ID list: {}", strSongIds);
       if (progressDialog)
       {
-        int percentage = i * 100 / total;
+        int percentage = checkedSongs * 100 / total;
         if (percentage > progressDialog->GetPercentage())
         {
           progressDialog->SetPercentage(percentage);
@@ -4434,6 +4440,7 @@ bool CMusicDatabase::CleanupSongs(CGUIDialogProgress* progressDialog /*= nullptr
       }
       if (!CleanupSongsByIds(strSongIds))
         return false;
+      checkedSongs += iRowsFound;
     }
     return true;
   }
