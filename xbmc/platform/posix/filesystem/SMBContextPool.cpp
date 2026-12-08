@@ -268,6 +268,27 @@ std::vector<std::shared_ptr<CSmbContext>> CSmbContextPool::RetireAll(bool countC
   return unused;
 }
 
+std::shared_ptr<CSmbContext> CSmbContextPool::RetireAndRelease(CSmbContextLease lease)
+{
+  std::unique_lock lock(m_lock);
+  std::shared_ptr<CSmbContext> context = std::move(lease.m_context);
+  if (!context)
+    return {};
+
+  // The lock is recursive, and the lease's use keeps the context from being closed in there
+  Retire(*context);
+  if (--context->m_users > 0)
+  {
+    // closed as its last user releases it, from m_retired: this reference goes under m_lock, as a
+    // lease's does (Release())
+    context.reset();
+    return {};
+  }
+  std::erase(m_retired, context);
+  ++m_closing[context->GetKey()];
+  return context;
+}
+
 bool CSmbContextPool::HasExpired(TimePoint now) const
 {
   std::unique_lock lock(m_lock, std::try_to_lock);

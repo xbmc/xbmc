@@ -10,6 +10,7 @@
 #include "FileItemList.h"
 #include "ServiceBroker.h"
 #include "URL.h"
+#include "jobs/JobManager.h"
 #include "network/DNSNameCache.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
@@ -506,13 +507,15 @@ TEST_F(TestSMBServer, AMissingShareLimitsNoneOfTheServersContexts)
 namespace
 {
 /*!
- \brief A relay on the loopback to a server: it passes its first connection on, and gives every
- later one no answer, as a server that doesn't answer in time does
+ \brief A relay on the loopback to a server. It passes every connection on, or where answerOnce only
+ its first, and gives every later one no answer, as a server that doesn't answer in time does. Once
+ it falls silent, the connections made until then pass nothing on either way, and stay open, as one
+ that died across a device's sleep does.
  */
-class CRelayAnsweringOnce
+class CRelay
 {
 public:
-  explicit CRelayAnsweringOnce(const CURL& server)
+  explicit CRelay(const CURL& server, bool answerOnce = false) : m_answerOnce(answerOnce)
   {
     addrinfo hints{};
     hints.ai_family = AF_INET;
@@ -537,7 +540,7 @@ public:
     m_accepting = std::thread{[this] { Accept(); }};
   }
 
-  ~CRelayAnsweringOnce()
+  ~CRelay()
   {
     m_stop = true;
     if (m_accepting.joinable())
@@ -552,12 +555,14 @@ public:
       close(m_listener);
   }
 
-  CRelayAnsweringOnce(const CRelayAnsweringOnce&) = delete;
-  CRelayAnsweringOnce& operator=(const CRelayAnsweringOnce&) = delete;
+  CRelay(const CRelay&) = delete;
+  CRelay& operator=(const CRelay&) = delete;
 
   uint16_t Port() const { return m_port; }
   //! The connections made to the relay so far
   int Connections() const { return m_connections; }
+  //! The connections made so far pass nothing on from now on
+  void FallSilent() { m_silentBelow = m_connections.load(); }
 
 private:
   void Accept()
@@ -571,7 +576,8 @@ private:
       if (client < 0)
         continue;
       m_sockets.push_back(client);
-      if (m_connections++ > 0)
+      const int connection = m_connections++;
+      if (m_answerOnce && connection > 0)
         continue;
       const int server = socket(AF_INET, SOCK_STREAM, 0);
       if (server < 0)
@@ -579,17 +585,21 @@ private:
       m_sockets.push_back(server);
       if (connect(server, reinterpret_cast<const sockaddr*>(&m_server), sizeof(m_server)) != 0)
         continue;
-      m_pumps.emplace_back([client, server] { Pump(client, server); });
-      m_pumps.emplace_back([client, server] { Pump(server, client); });
+      m_pumps.emplace_back([this, client, server, connection]
+                           { Pump(client, server, connection); });
+      m_pumps.emplace_back([this, client, server, connection]
+                           { Pump(server, client, connection); });
     }
   }
 
-  static void Pump(int from, int to)
+  void Pump(int from, int to, int connection)
   {
     std::array<char, 64 * 1024> buffer;
     ssize_t received;
     while ((received = recv(from, buffer.data(), buffer.size(), 0)) > 0)
     {
+      if (connection < m_silentBelow)
+        continue;
       for (ssize_t sent = 0; sent < received;)
       {
         const ssize_t result = send(to, buffer.data() + sent, received - sent, MSG_NOSIGNAL);
@@ -601,14 +611,68 @@ private:
     shutdown(to, SHUT_WR);
   }
 
+  const bool m_answerOnce;
   sockaddr_in m_server{};
   int m_listener{-1};
   uint16_t m_port{0};
   std::atomic<bool> m_stop{false};
   std::atomic<int> m_connections{0};
+  std::atomic<int> m_silentBelow{0};
   std::vector<int> m_sockets;
   std::vector<std::thread> m_pumps;
   std::thread m_accepting;
+};
+
+//! libsmbclient's timeout, in seconds, for the contexts made while it is held, as none made before
+//! are kept
+class CTimeoutForTest
+{
+public:
+  explicit CTimeoutForTest(int seconds)
+    : m_timeout(
+          CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_sambaclienttimeout),
+      m_before(m_timeout)
+  {
+    m_timeout = seconds;
+    smb.Deinit();
+  }
+  ~CTimeoutForTest()
+  {
+    smb.Deinit();
+    m_timeout = m_before;
+  }
+  CTimeoutForTest(const CTimeoutForTest&) = delete;
+  CTimeoutForTest& operator=(const CTimeoutForTest&) = delete;
+
+private:
+  int& m_timeout;
+  const int m_before;
+};
+
+//! A job manager while it is held, where there is none, as in kodi-test: contexts close on jobs
+class CJobManagerForTest
+{
+public:
+  CJobManagerForTest()
+  {
+    if (CServiceBroker::GetJobManager())
+      return;
+    CServiceBroker::RegisterJobManager(std::make_shared<CJobManager>());
+    m_registered = true;
+  }
+  ~CJobManagerForTest()
+  {
+    if (!m_registered)
+      return;
+    // waits for the jobs under way
+    CServiceBroker::GetJobManager()->CancelJobs();
+    CServiceBroker::UnregisterJobManager();
+  }
+  CJobManagerForTest(const CJobManagerForTest&) = delete;
+  CJobManagerForTest& operator=(const CJobManagerForTest&) = delete;
+
+private:
+  bool m_registered{false};
 };
 } // namespace
 
@@ -619,25 +683,13 @@ TEST_F(TestSMBServer, AContextWhoseCheckGetsNoAnswerGoesWithoutLimitingTheServer
 {
   if (CSMB::MaxContextsPerServer() < 2)
     GTEST_SKIP() << "the server's second context would never be asked for";
-  CRelayAnsweringOnce relay{CURL{Root()}};
+  CRelay relay{CURL{Root()}, true};
   ASSERT_NE(0, relay.Port());
   CURL relayed{m_folder};
   relayed.SetHostName("127.0.0.1");
   relayed.SetPort(relay.Port());
   // a check without an answer waits libsmbclient's timeout out
-  struct SRestore
-  {
-    int& timeout;
-    const int before{timeout};
-    ~SRestore()
-    {
-      smb.Deinit();
-      timeout = before;
-    }
-  } const restore{
-      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_sambaclienttimeout};
-  restore.timeout = 2;
-  smb.Deinit(); // the contexts start afresh, with that timeout
+  const CTimeoutForTest timeout{2};
 
   // holds the server's first context, so the stat that follows asks for another
   CSMBFile open;
@@ -653,6 +705,37 @@ TEST_F(TestSMBServer, AContextWhoseCheckGetsNoAnswerGoesWithoutLimitingTheServer
   // the next call beside the open file asks for another context again
   EXPECT_EQ(0, stat.Stat(path, &info));
   EXPECT_EQ(5, relay.Connections());
+}
+
+// A read on a connection that died, as across a device's sleep, gets no answer: the file reads on on
+// a new context without waiting for its old handle to close, which waits for libsmbclient's timeout
+// twice, for the CLOSE and, as libsmbclient lets go of the connection, for its TREE_DISCONNECT
+TEST_F(TestSMBServer, AFileWhoseReadGetsNoAnswerReadsOnWithoutWaitingForItsClose)
+{
+  const CJobManagerForTest jobs;
+  CRelay relay{CURL{Root()}};
+  ASSERT_NE(0, relay.Port());
+  CURL relayed{m_folder};
+  relayed.SetHostName("127.0.0.1");
+  relayed.SetPort(relay.Port());
+  constexpr int TIMEOUT = 3;
+  const CTimeoutForTest timeout{TIMEOUT};
+
+  CSMBFile file;
+  ASSERT_TRUE(file.Open(CURL{URIUtils::AddFileToFolder(relayed.Get(), "file0.bin")}));
+  std::array<uint8_t, 1000> buffer{};
+  ASSERT_EQ(static_cast<ssize_t>(buffer.size()), file.Read(buffer.data(), buffer.size()));
+
+  relay.FallSilent();
+  const auto start = std::chrono::steady_clock::now();
+  ASSERT_EQ(static_cast<ssize_t>(buffer.size()), file.Read(buffer.data(), buffer.size()));
+  const auto took = std::chrono::steady_clock::now() - start;
+  for (size_t i = 0; i < buffer.size(); ++i)
+    ASSERT_EQ(ByteOf(0, buffer.size() + i), buffer[i]) << "at " << buffer.size() + i;
+  // the read's own timeout, and a checkout's wait for the old context's close, up to
+  // CSmbContextPool::CLOSE_WAIT: not the close's two timeouts
+  EXPECT_LT(took, std::chrono::seconds{2 * TIMEOUT + 1});
+  EXPECT_EQ(2, relay.Connections());
 }
 
 // A server with more shares than Kodi keeps connected to, as a desktop Windows one with its limit of

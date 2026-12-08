@@ -84,6 +84,8 @@ public:
   CSmbContext* operator->() const { return m_context.get(); }
 
 private:
+  friend class CSmbContextPool;
+
   CSmbContextPool* m_pool = nullptr;
   std::shared_ptr<CSmbContext> m_context;
 };
@@ -130,6 +132,13 @@ public:
    \return those without users, taken out as the others are retired, for the caller to close
    */
   std::vector<std::shared_ptr<CSmbContext>> RetireAll(bool countClosing = false);
+  /*!
+   \brief Retires the lease's context and lets go of the lease's use of it.
+   \return the context, where that was its last use, for the caller to close, counted as closing
+   until the caller reports it Closed(), as RetireAll(true) counts those it hands back; else empty,
+   and the context is closed as its last user releases it
+   */
+  std::shared_ptr<CSmbContext> RetireAndRelease(CSmbContextLease lease);
 
   /*!
    \brief Retires a context its server wouldn't take, as a server does that limits its sessions,
