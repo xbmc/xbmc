@@ -10,6 +10,7 @@
 
 #include "AESinkSwitch.h"
 #include "filesystem/CurlFile.h"
+#include "utils/log.h"
 #include "windowing/switch/WinSystemSwitchGLESContext.h"
 
 #include <cstdio>
@@ -26,6 +27,7 @@
 #include <fcntl.h>
 #include <sqlite3.h>
 #include <switch.h>
+
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -476,20 +478,16 @@ int SwitchAddonCreate(void* addonInterface)
   try
   {
     const int status = ADDON_Create(addonInterface);
-    char buf[96];
-    std::snprintf(buf, sizeof(buf), "ADDON_Create returned %d", status);
-    switch_trace(buf);
+    CLog::Log(LOGDEBUG, "Switch: ADDON_Create returned {}", status);
     return status;
   }
   catch (const std::exception& ex)
   {
-    char buf[400];
-    std::snprintf(buf, sizeof(buf), "ADDON_Create threw: %s", ex.what());
-    switch_trace(buf);
+    CLog::Log(LOGERROR, "Switch: ADDON_Create threw: {}", ex.what());
   }
   catch (...)
   {
-    switch_trace("ADDON_Create threw a non-standard exception");
+    CLog::Log(LOGERROR, "Switch: ADDON_Create threw a non-standard exception");
   }
   return 5; // ADDON_STATUS_PERMANENT_FAILURE
 }
@@ -516,20 +514,16 @@ int SwitchPvrAddonCreate(void* addonInterface)
   try
   {
     const int status = PVR_ADDON_Create(addonInterface);
-    char buf[96];
-    std::snprintf(buf, sizeof(buf), "PVR_ADDON_Create returned %d", status);
-    switch_trace(buf);
+    CLog::Log(LOGDEBUG, "Switch: PVR_ADDON_Create returned {}", status);
     return status;
   }
   catch (const std::exception& ex)
   {
-    char buf[400];
-    std::snprintf(buf, sizeof(buf), "PVR_ADDON_Create threw: %s", ex.what());
-    switch_trace(buf);
+    CLog::Log(LOGERROR, "Switch: PVR_ADDON_Create threw: {}", ex.what());
   }
   catch (...)
   {
-    switch_trace("PVR_ADDON_Create threw a non-standard exception");
+    CLog::Log(LOGERROR, "Switch: PVR_ADDON_Create threw a non-standard exception");
   }
   return 5; // ADDON_STATUS_PERMANENT_FAILURE
 }

@@ -13,14 +13,13 @@
 #include "input/touch/generic/GenericTouchActionHandler.h"
 #include "input/touch/generic/GenericTouchInputHandler.h"
 #include "messaging/ApplicationMessenger.h"
+#include "utils/log.h"
 #include "windowing/XBMC_events.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-
-extern "C" void switch_trace(const char* msg);
 
 namespace
 {
@@ -50,8 +49,6 @@ CWinEventsSwitch::CWinEventsSwitch()
   // Switch panel: 6.2" 1280x720 (~237 dpi) or 7" OLED (~210 dpi). 237 keeps the
   // swipe detector's distance threshold honest on both.
   CGenericTouchInputHandler::GetInstance().SetScreenDPI(237.0f);
-
-  switch_trace("padInitializeDefault + touch init done");
 }
 
 CWinEventsSwitch::~CWinEventsSwitch()
@@ -209,13 +206,13 @@ bool CWinEventsSwitch::MessagePump()
   if (firstPump)
   {
     firstPump = false;
-    char buf[128];
-    std::snprintf(buf, sizeof(buf),
-                  "pump connected=%d style=0x%x n1=0x%x n2=0x%x n3=0x%x hh=0x%x",
-                  padIsConnected(&m_pad) ? 1 : 0, padGetStyleSet(&m_pad),
-                  hidGetNpadStyleSet(HidNpadIdType_No1), hidGetNpadStyleSet(HidNpadIdType_No2),
-                  hidGetNpadStyleSet(HidNpadIdType_No3), hidGetNpadStyleSet(HidNpadIdType_Handheld));
-    switch_trace(buf);
+    CLog::Log(LOGDEBUG,
+              "CWinEventsSwitch: pump connected={} style=0x{:x} n1=0x{:x} n2=0x{:x} "
+              "n3=0x{:x} handheld=0x{:x}",
+              padIsConnected(&m_pad) ? 1 : 0, padGetStyleSet(&m_pad),
+              hidGetNpadStyleSet(HidNpadIdType_No1), hidGetNpadStyleSet(HidNpadIdType_No2),
+              hidGetNpadStyleSet(HidNpadIdType_No3),
+              hidGetNpadStyleSet(HidNpadIdType_Handheld));
   }
 
   bool handled = false;

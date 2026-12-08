@@ -25,11 +25,8 @@
 
 #include <switch.h>
 
-extern "C" void switch_trace(const char* msg);
-
 CWinSystemSwitch::CWinSystemSwitch()
 {
-  switch_trace("CWinSystemSwitch ctor");
   m_nativeWindow = reinterpret_cast<EGLNativeWindowType>(nwindowGetDefault());
   m_winEvents = std::make_unique<CWinEventsSwitch>();
   m_docked = appletGetOperationMode() == AppletOperationMode_Console;
@@ -37,7 +34,6 @@ CWinSystemSwitch::CWinSystemSwitch()
 
 bool CWinSystemSwitch::InitWindowSystem()
 {
-  switch_trace("InitWindowSystem enter");
   if (!CWinSystemBase::InitWindowSystem())
     return false;
 
@@ -46,44 +42,34 @@ bool CWinSystemSwitch::InitWindowSystem()
   // empty, CRenderManager gets a null renderer and no video frame can ever be
   // configured.
   CLinuxRendererGLES::Register();
-  switch_trace("video renderer registered");
 
-  switch_trace("eglGetDisplay");
   if (!m_eglContext.CreateDisplay(EGL_DEFAULT_DISPLAY))
   {
     CLog::Log(LOGERROR, "CWinSystemSwitch: eglGetDisplay failed");
-    switch_trace("eglGetDisplay FAILED");
     return false;
   }
 
-  switch_trace("eglInitialize");
   if (!m_eglContext.InitializeDisplay(EGL_OPENGL_ES_API))
   {
     CLog::Log(LOGERROR, "CWinSystemSwitch: eglInitialize failed");
-    switch_trace("eglInitialize FAILED");
     return false;
   }
 
-  switch_trace("eglChooseConfig");
   if (!m_eglContext.ChooseConfig(EGL_OPENGL_ES2_BIT))
   {
     CLog::Log(LOGERROR, "CWinSystemSwitch: no matching EGL config");
-    switch_trace("eglChooseConfig FAILED");
     return false;
   }
 
-  switch_trace("eglCreateContext");
   CEGLAttributesVec contextAttribs;
   contextAttribs.Add({{EGL_CONTEXT_CLIENT_VERSION, 2}});
   if (!m_eglContext.CreateContext(contextAttribs))
   {
     CLog::Log(LOGERROR, "CWinSystemSwitch: eglCreateContext failed");
-    switch_trace("eglCreateContext FAILED");
     return false;
   }
 
   CLog::Log(LOGINFO, "CWinSystemSwitch: EGL context created");
-  switch_trace("InitWindowSystem done");
   return true;
 }
 
@@ -99,7 +85,6 @@ bool CWinSystemSwitch::CreateNewWindow(const std::string& name,
                                        bool fullScreen,
                                        RESOLUTION_INFO& res)
 {
-  switch_trace("CreateNewWindow enter");
   DestroySurface();
 
   m_nWidth = res.iWidth;
@@ -115,28 +100,23 @@ bool CWinSystemSwitch::CreateNewWindow(const std::string& name,
   {
     CLog::Log(LOGWARNING, "CWinSystemSwitch: nwindowSetDimensions({}x{}) failed: 0x{:08x}",
               width, height, rc);
-    switch_trace("nwindowSetDimensions failed");
   }
 
-  switch_trace("eglCreateWindowSurface");
   if (!CreateSurface())
   {
-    switch_trace("CreateSurface FAILED");
+    CLog::Log(LOGERROR, "CWinSystemSwitch: eglCreateWindowSurface failed");
     return false;
   }
 
-  switch_trace("eglMakeCurrent");
   if (!m_eglContext.BindContext())
   {
     CLog::Log(LOGERROR, "CWinSystemSwitch: eglMakeCurrent failed");
-    switch_trace("BindContext FAILED");
     return false;
   }
 
   m_bWindowCreated = true;
   CLog::Log(LOGINFO, "CWinSystemSwitch: window {}x{} @ {:.2f} Hz", m_nWidth, m_nHeight,
             m_fRefreshRate);
-  switch_trace("CreateNewWindow done");
   return true;
 }
 
@@ -219,10 +199,8 @@ void CWinSystemSwitch::HandleDisplayModeChange()
   const int width = docked ? 1920 : 1280;
   const int height = docked ? 1080 : 720;
 
-  char buf[128];
-  std::snprintf(buf, sizeof(buf), "display mode -> %s (%dx%d)",
-                docked ? "docked" : "handheld", width, height);
-  switch_trace(buf);
+  CLog::Log(LOGINFO, "CWinSystemSwitch: display mode -> {} ({}x{})",
+            docked ? "docked" : "handheld", width, height);
 
   RESOLUTION_INFO res;
   UpdateDesktopResolution(res, "Switch", width, height, 60.0f, 0);
@@ -242,8 +220,6 @@ void CWinSystemSwitch::HandleDisplayModeChange()
     for (auto* resource : m_resources)
       resource->OnResetDisplay();
   }
-
-  switch_trace("display mode applied");
 }
 
 std::unique_ptr<CVideoSync> CWinSystemSwitch::GetVideoSync(CVideoReferenceClock* clock)

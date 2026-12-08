@@ -26,8 +26,6 @@
 #include <switch.h>
 #include <unistd.h>
 
-extern "C" void switch_trace(const char* msg);
-
 namespace
 {
 int MakeLoopbackPair(int sv[2])
