@@ -381,7 +381,7 @@ void CFileCache::Process()
       if (limiter.Rate(m_writePos) < m_writeRate * readFactor)
         break;
 
-      if (m_seekEvent.Wait(m_processWait))
+      if (m_seekEvent.Wait(m_processWait.load()))
       {
         if (!m_bStop)
           m_seekEvent.Set();
@@ -503,7 +503,7 @@ void CFileCache::Process()
       if (forward + m_chunkSize >= m_forwardCacheSize)
       {
         if (m_writeRateActual < m_writeRate)
-          m_writeRateLowSpeed = m_writeRateActual;
+          m_writeRateLowSpeed = m_writeRateActual.load();
 
         m_bFilling = false;
       }
@@ -724,8 +724,7 @@ int CFileCache::IoControl(IOControl request, void* param)
     status->forward = m_pCache->WaitForData(0, 0ms);
     status->maxrate = m_writeRate;
     status->currate = m_writeRateActual;
-    status->lowrate = m_writeRateLowSpeed;
-    m_writeRateLowSpeed = 0; // Reset low speed condition
+    status->lowrate = m_writeRateLowSpeed.exchange(0); // Reset low speed condition
     return 0;
   }
 
