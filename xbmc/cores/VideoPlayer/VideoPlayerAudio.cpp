@@ -25,9 +25,10 @@
 #include "platform/linux/RBP.h"
 #endif
 
-#include <sstream>
 #include <iomanip>
 #include <math.h>
+#include <sstream>
+#include <utility>
 
 using namespace std::chrono_literals;
 
@@ -226,7 +227,7 @@ void CVideoPlayerAudio::UpdatePlayerInfo()
 
   {
     std::unique_lock lock(m_info_section);
-    m_info = info;
+    m_info = std::move(info);
   }
 
   m_processInfo.SetAudioLiveBitRate(m_audioStats.GetBitrate());
@@ -561,15 +562,16 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
         m_audioSink.Resume();
     }
 
+    const CVideoSettings videoSettings = m_processInfo.GetVideoSettings();
     m_audioSink.SetDynamicRangeCompression(
-        static_cast<long>(m_processInfo.GetVideoSettings().m_VolumeAmplification * 100));
+        static_cast<long>(videoSettings.m_VolumeAmplification * 100));
 
     SetSyncType(audioframe.passthrough);
 
     // downmix
     double clev = audioframe.hasDownmix ? audioframe.centerMixLevel : M_SQRT1_2;
     double curDB = 20 * log10(clev);
-    audioframe.centerMixLevel = pow(10, (curDB + m_processInfo.GetVideoSettings().m_CenterMixLevel) / 20);
+    audioframe.centerMixLevel = pow(10, (curDB + videoSettings.m_CenterMixLevel) / 20);
     audioframe.hasDownmix = true;
   }
 

@@ -184,7 +184,7 @@ protected:
 
   // render info
   CCriticalSection m_renderSection;
-  bool m_isClockSync;
+  bool m_isClockSync{false};
   CRenderInfo m_renderInfo;
   int m_renderBufQueued = 0;
   int m_renderBufFree = 0;

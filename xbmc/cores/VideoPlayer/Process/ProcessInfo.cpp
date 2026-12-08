@@ -54,8 +54,13 @@ void CProcessInfo::SetDataCache(CDataCacheCore *cache)
   ResetVideoCodecInfo();
   m_renderGuiLayer = false;
   m_renderVideoLayer = false;
+  {
+    std::unique_lock lock(m_renderSection);
+    m_isClockSync = false;
+  }
   m_dataCache->SetGuiRender(m_renderGuiLayer);
   m_dataCache->SetVideoRender(m_renderVideoLayer);
+  m_dataCache->SetRenderClockSync(false);
 }
 
 //******************************************************************************
@@ -563,6 +568,9 @@ std::string CProcessInfo::GetSubtitleDecoderName()
 void CProcessInfo::SetRenderClockSync(bool enabled)
 {
   std::unique_lock lock(m_renderSection);
+
+  if (m_isClockSync == enabled)
+    return;
 
   m_isClockSync = enabled;
 
