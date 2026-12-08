@@ -276,6 +276,18 @@ bool CWinSystemGbmGLContext::BeginGuiComposite(bool guiWillRender)
 
   m_guiWillRender = guiWillRender;
 
+  // When GUI render is being skipped, leave the FBO allocation/bind/clear out:
+  // nothing will draw into it this frame. The FBO's prior sRGB GUI content is
+  // implicitly preserved across the skipped frame as a side effect.
+  //! @todo The preserved sRGB FBO is currently not leveraged: D2P reuses the
+  //! post-PQ GUI plane back buffer directly via display HW, and single-plane
+  //! never reaches !guiWillRender (the dirty-driven skip is gated on
+  //! IsRenderingVideoLayer). Future single-plane "gate, don't move" work
+  //! lets the GUI walk skip while CompositeGui still runs each video frame,
+  //! re-using this cached sRGB FBO as the composite source.
+  if (!guiWillRender)
+    return true;
+
   int width = m_nWidth;
   int height = m_nHeight;
 
@@ -310,18 +322,6 @@ bool CWinSystemGbmGLContext::BeginGuiComposite(bool guiWillRender)
     m_guiFboClean = false; // fresh FBO is undefined, force a clear
     CLog::Log(LOGDEBUG, "CWinSystemGbmGLContext: created GUI FBO {}x{}", width, height);
   }
-
-  // When GUI render is being skipped, leave the FBO bind/clear out: nothing
-  // will draw into it this frame. The FBO's prior sRGB GUI content is
-  // implicitly preserved across the skipped frame as a side effect.
-  //! @todo The preserved sRGB FBO is currently not leveraged: D2P reuses the
-  //! post-PQ GUI plane back buffer directly via display HW, and single-plane
-  //! never reaches !guiWillRender (the dirty-driven skip is gated on
-  //! IsRenderingVideoLayer). Future single-plane "gate, don't move" work
-  //! lets the GUI walk skip while CompositeGui still runs each video frame,
-  //! re-using this cached sRGB FBO as the composite source.
-  if (!guiWillRender)
-    return true;
 
   if (!m_guiFbo.BeginRender())
     return false;
