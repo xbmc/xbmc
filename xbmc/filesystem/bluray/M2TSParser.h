@@ -80,7 +80,7 @@ struct TSVideoStreamInfo : TSStreamInfo
   unsigned int transferCharacteristics{TRANSFER_UNSPECIFIED};
   bool is3d{false};
 
-  bool hdr10{false}; // A mastering display colour volume or content light level SEI
+  bool hdr10{false}; // A mastering display colour volume SEI
   bool hdr10Plus{false};
   bool dolbyVision{false};
   bool isEnhancementLayer{false};
