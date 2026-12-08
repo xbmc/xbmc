@@ -489,37 +489,3 @@ void CNetworkBase::WaitForNet()
   CLog::Log(LOGINFO, "{}: No network interface did come up within {} s... Giving up...",
             __FUNCTION__, timeout);
 }
-
-std::string CNetworkBase::GetIpStr(const struct sockaddr* sa)
-{
-  std::string result;
-  if (!sa)
-    return result;
-
-  char buffer[INET6_ADDRSTRLEN] = {};
-  switch (sa->sa_family)
-  {
-  case AF_INET:
-    inet_ntop(AF_INET, &reinterpret_cast<const struct sockaddr_in *>(sa)->sin_addr, buffer, INET_ADDRSTRLEN);
-    break;
-  case AF_INET6:
-    inet_ntop(AF_INET6, &reinterpret_cast<const struct sockaddr_in6 *>(sa)->sin6_addr, buffer, INET6_ADDRSTRLEN);
-    break;
-  default:
-    return result;
-  }
-
-  result = buffer;
-  return result;
-}
-
-std::string CNetworkBase::GetMaskByPrefixLength(uint8_t prefixLength)
-{
-  if (prefixLength > 32)
-    return "";
-
-  struct sockaddr_in sa;
-  sa.sin_family = AF_INET;
-  sa.sin_addr.s_addr = htonl(~((1 << (32u - prefixLength)) - 1));;
-  return CNetworkBase::GetIpStr(reinterpret_cast<struct sockaddr*>(&sa));
-}
