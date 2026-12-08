@@ -104,6 +104,7 @@
 #include <androidjni/View.h>
 #include <androidjni/Window.h>
 #include <androidjni/WindowManager.h>
+#include <androidjni/jutils-details.hpp>
 #include <crossguid/guid.hpp>
 #include <dlfcn.h>
 #include <jni.h>
@@ -291,6 +292,15 @@ bool isHeadsetPlugged()
   {
     return audioManager.isWiredHeadsetOn() || audioManager.isBluetoothA2dpOn();
   }
+}
+
+bool isDeviceInteractive()
+{
+  const jhobject powerManager = CXBMCApp::getSystemService("power");
+  if (!powerManager)
+    return false;
+
+  return call_method<jboolean>(powerManager, "isInteractive", "()Z") != JNI_FALSE;
 }
 } // namespace
 
@@ -1291,6 +1301,12 @@ void CXBMCApp::onReceive(CJNIIntent intent)
     // screen but it is actually sent in response to changes in the overall interactive state of
     // the device.
     CLog::Log(LOGINFO, "Got device sleep intent");
+    if (isDeviceInteractive())
+    {
+      CLog::Log(LOGINFO, "Ignoring stale sleep intent while device is interactive");
+      return;
+    }
+    m_wakeUp = false;
     OnSleep();
   }
   else if (action == CJNIIntent::ACTION_MEDIA_BUTTON)
