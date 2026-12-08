@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <includes>
+	<variable name="SelectDetailsLabelVar">
+		<value condition="Window.IsActive(peripherals) + !String.IsEmpty(ListItem.Property(battery))">[COLOR $VAR[BatteryColorVar]]$INFO[ListItem.Label2][/COLOR]</value>
+		<value>$INFO[ListItem.Label2]</value>
+	</variable>
 	<include name="DefaultDialogSelectLayout">
 		<control type="group">
 			<centertop>50%</centertop>
@@ -103,7 +107,7 @@
 						<height>67</height>
 						<font>font12</font>
 						<textcolor>grey</textcolor>
-						<label>$INFO[ListItem.Label2]</label>
+						<label>$VAR[SelectDetailsLabelVar]</label>
 					</control>
 				</itemlayout>
 				<focusedlayout height="125" width="890">
@@ -170,7 +174,7 @@
 						<right>20</right>
 						<height>67</height>
 						<font>font12</font>
-						<label>$INFO[ListItem.Label2]</label>
+						<label>$VAR[SelectDetailsLabelVar]</label>
 					</control>
 				</focusedlayout>
 			</control>
