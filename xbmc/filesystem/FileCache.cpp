@@ -365,8 +365,9 @@ void CFileCache::Process()
     // variable read factor based on cache level
     if (useAdaptativeReadFactor)
     {
-      // cache level [0.0 - 1.0]
-      const double level = static_cast<double>(m_writePos - m_readPos) / m_maxForward;
+      // cache level [0.0 - 1.0]; unknown forward capacity reads as an empty cache
+      const double level =
+          m_maxForward > 0 ? static_cast<double>(m_writePos - m_readPos) / m_maxForward : 0.0;
       readFactor = static_cast<float>(level * -2.5 + 4.0); // read factor [4.0x - 1.5x]
     }
 
