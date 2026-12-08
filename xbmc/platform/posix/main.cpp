@@ -25,6 +25,10 @@
 #include <locale.h>
 #include <signal.h>
 
+#if defined(TARGET_SWITCH)
+#include <unistd.h>
+#endif
+
 #include <sys/resource.h>
 
 namespace
@@ -80,6 +84,17 @@ int main(int argc, char* argv[])
 
   CAppEnvironment::SetUp(appParamParser.GetAppParams());
   int status = XBMC_Run(true);
+
+#if defined(TARGET_SWITCH)
+  // Horizon tears an applet down by exiting the process. Kodi's own shutdown
+  // (settings, skin, databases and the log) has already completed inside
+  // XBMC_Run; deinitialising the service broker and running the C++ runtime's
+  // static destructors afterwards is not needed on Horizon and has terminated
+  // the process during teardown. Flush the log and leave.
+  std::fflush(nullptr);
+  _exit(status);
+#endif
+
   CAppEnvironment::TearDown();
 
   return status;
