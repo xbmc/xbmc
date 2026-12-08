@@ -278,11 +278,13 @@ void CApplicationMessageHandling::OnApplicationMessage(MESSAGING::ThreadMessage*
 
 #ifdef TARGET_ANDROID
     case TMSG_DISPLAY_SETUP:
+    {
       // We might come from a refresh rate switch destroying the native window; use the context resolution
-      *static_cast<bool*>(pMsg->lpVoid) =
-          m_app.InitWindow(winSystem->GetGfxContext().GetVideoResolution());
-      m_app.GetComponent<CApplicationPowerHandling>()->SetRenderGUI(true);
+      const bool created = m_app.InitWindow(winSystem->GetGfxContext().GetVideoResolution());
+      *static_cast<bool*>(pMsg->lpVoid) = created;
+      m_app.GetComponent<CApplicationPowerHandling>()->SetRenderGUI(created);
       break;
+    }
 
     case TMSG_DISPLAY_DESTROY:
       *static_cast<bool*>(pMsg->lpVoid) = winSystem->DestroyWindow();
