@@ -53,3 +53,13 @@ void CWinIdleTimer::StartZero()
   }
   CStopWatch::StartZero();
 }
+
+void CWinIdleTimer::SetKeepAwake(bool /*active*/)
+{
+  // UWP uses the DisplayRequest pulses in StartZero instead.
+}
+
+void CWinIdleTimer::ResetKeepAwake()
+{
+  // No persistent power request on UWP.
+}
