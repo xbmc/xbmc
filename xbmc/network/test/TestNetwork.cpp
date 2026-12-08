@@ -178,7 +178,7 @@ public:
     hostname = "kodi-box";
     return true;
   }
-  bool PingHost(unsigned long, unsigned int) override { return false; }
+  bool IcmpPing(unsigned long, std::chrono::milliseconds) override { return false; }
   std::vector<std::string> GetNameServers() override { return {}; }
 
 private:
