@@ -45,14 +45,15 @@ VideoStreamInfo PopulateVideoStreamInfo(const StreamInformation& stream,
     vsi.width = static_cast<int>(bsvi->width);
 
     // In the order the scan of the same stream in a file takes them
-    // (CDVDDemuxFFmpeg::DetermineHdrType): Dolby Vision, the transfer function, then HDR metadata
+    // (CDVDDemuxFFmpeg::DetermineHdrType): Dolby Vision, the transfer function, then mastering
+    // display metadata. HDR10+ metadata alone makes no HDR type there.
     if (bsvi->dolbyVision)
       vsi.hdrType = StreamHdrType::HDR_TYPE_DOLBYVISION;
     else if (bsvi->transferCharacteristics == TRANSFER_PQ)
       vsi.hdrType = StreamHdrType::HDR_TYPE_HDR10;
     else if (bsvi->transferCharacteristics == TRANSFER_HLG)
       vsi.hdrType = StreamHdrType::HDR_TYPE_HLG;
-    else if (bsvi->hdr10 || bsvi->hdr10Plus)
+    else if (bsvi->hdr10)
       vsi.hdrType = StreamHdrType::HDR_TYPE_HDR10;
     else
       vsi.hdrType = StreamHdrType::HDR_TYPE_NONE;
