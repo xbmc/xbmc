@@ -29,7 +29,7 @@ class CWinSystemGbmGLContext : public CWinSystemGbmEGLContext, public CRenderSys
 {
 public:
   CWinSystemGbmGLContext();
-  ~CWinSystemGbmGLContext() override = default;
+  ~CWinSystemGbmGLContext() override;
 
   static void Register();
   using CWinSystemGbm::Register;
