@@ -92,6 +92,8 @@ CGUIDialogPictureInfo::CGUIDialogPictureInfo(void)
   m_loadType = KEEP_IN_MEMORY;
 }
 
+CGUIDialogPictureInfo::~CGUIDialogPictureInfo() = default;
+
 void CGUIDialogPictureInfo::SetPicture(CFileItem *item)
 {
   CServiceBroker::GetGUI()->GetInfoManager().GetInfoProviders().GetPicturesInfoProvider().SetCurrentSlide(item);
