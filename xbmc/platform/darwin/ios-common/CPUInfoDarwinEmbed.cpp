@@ -54,6 +54,8 @@ CCPUInfoDarwinEmbed::CCPUInfoDarwinEmbed() : m_resourceCounter(new CPosixResourc
   m_cpuFeatures |= CPU_FEATURE_NEON;
 }
 
+CCPUInfoDarwinEmbed::~CCPUInfoDarwinEmbed() = default;
+
 int CCPUInfoDarwinEmbed::GetUsedPercentage()
 {
   if (!m_nextUsedReadTime.IsTimePast())
