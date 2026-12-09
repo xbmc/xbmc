@@ -19,7 +19,7 @@ class CGUIDialogPictureInfo :
 {
 public:
   CGUIDialogPictureInfo(void);
-  ~CGUIDialogPictureInfo(void) = default;
+  ~CGUIDialogPictureInfo(void);
   void SetPicture(CFileItem *item);
   void FrameMove() override;
 
