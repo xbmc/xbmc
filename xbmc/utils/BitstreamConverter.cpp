@@ -15,7 +15,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <limits>
-#include <memory>
 #include <tuple>
 #include <vector>
 
@@ -269,9 +268,10 @@ bool CBitstreamConverter::Open(enum AVCodecID codec, const uint8_t* in_extradata
 void CBitstreamConverter::Close()
 {
   av_bsf_free(&m_bitstreamFilter);
+  av_packet_free(&m_convertPacket);
+  std::vector<uint8_t>{}.swap(m_rewriteBuffer);
 
-  if (m_convertBuffer)
-    av_free(m_convertBuffer), m_convertBuffer = NULL;
+  m_convertBuffer = nullptr;
   m_convertSize = 0;
 
   m_extraData = {};
@@ -281,11 +281,10 @@ void CBitstreamConverter::Close()
 
 bool CBitstreamConverter::Convert(uint8_t* pData, int iSize)
 {
-  if (m_convertBuffer)
-  {
-    av_free(m_convertBuffer);
-    m_convertBuffer = NULL;
-  }
+  if (m_convertPacket)
+    av_packet_unref(m_convertPacket);
+  m_rewriteBuffer.clear();
+  m_convertBuffer = nullptr;
   m_convertSize = 0;
 
   return pData && iSize > 0 && m_convert_bitstream && BitstreamConvert(pData, iSize);
@@ -431,28 +430,47 @@ bool CBitstreamConverter::HasRecoveryPoint(const uint8_t* data, int size)
 
 bool CBitstreamConverter::BitstreamConvert(const uint8_t* pData, int iSize)
 {
-  const auto freePacket = [](AVPacket* packetToFree) { av_packet_free(&packetToFree); };
-  std::unique_ptr<AVPacket, decltype(freePacket)> packet{av_packet_alloc(), freePacket};
-  if (!packet)
-    return false;
+  if (!m_convertPacket)
+  {
+    m_convertPacket = av_packet_alloc();
+    if (!m_convertPacket)
+      return false;
+  }
 
-  int result{av_new_packet(packet.get(), iSize)};
+  int result{av_new_packet(m_convertPacket, iSize)};
   if (result >= 0)
   {
-    std::copy_n(pData, iSize, packet->data);
-    result = av_bsf_send_packet(m_bitstreamFilter, packet.get());
+    std::copy_n(pData, iSize, m_convertPacket->data);
+    result = av_bsf_send_packet(m_bitstreamFilter, m_convertPacket);
   }
   if (result >= 0)
-    result = av_bsf_receive_packet(m_bitstreamFilter, packet.get());
+    result = av_bsf_receive_packet(m_bitstreamFilter, m_convertPacket);
 
   if (result < 0)
   {
+    av_packet_unref(m_convertPacket);
     CLog::LogF(LOGERROR, "Error converting: {}", FFMPEG_HELP_TOOLS::FFMpegErrorToString(result));
     return false;
   }
 
-  if (!ProcessAnnexB(packet->data, packet->size))
-    return false;
+  const bool rewrite{m_removeDovi || m_removeHdr10Plus || m_convert_dovi || m_setDoviZeroLevel5};
+  if (rewrite)
+  {
+    const bool ok{ProcessAnnexB(m_convertPacket->data, m_convertPacket->size)};
+    av_packet_unref(m_convertPacket);
+    if (!ok)
+      return false;
+  }
+  else
+  {
+    if (!m_convertPacket->data || m_convertPacket->size <= 0)
+    {
+      av_packet_unref(m_convertPacket);
+      return false;
+    }
+    m_convertBuffer = m_convertPacket->data;
+    m_convertSize = m_convertPacket->size;
+  }
 
   // Parameter sets injected by FFmpeg do not signal recovery in the input stream.
   if (!m_start_decode)
@@ -460,8 +478,11 @@ bool CBitstreamConverter::BitstreamConvert(const uint8_t* pData, int iSize)
   return true;
 }
 
-bool CBitstreamConverter::ProcessAnnexB(uint8_t* data, int size)
+bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
 {
+  if (!data || size <= 0)
+    return false;
+
   const uint8_t* const bufferEnd{data + size};
   const uint8_t* nalStart{avc_find_startcode(data, bufferEnd)};
 
@@ -470,8 +491,8 @@ bool CBitstreamConverter::ProcessAnnexB(uint8_t* data, int size)
 #endif
 
   std::vector<uint8_t> finalPrefixSeiNalu;
-  std::vector<uint8_t> output;
-  const bool rewrite{m_removeDovi || m_removeHdr10Plus || m_convert_dovi || m_setDoviZeroLevel5};
+  m_rewriteBuffer.clear();
+  m_rewriteBuffer.reserve(static_cast<size_t>(size));
   while (nalStart < bufferEnd)
   {
     while (nalStart < bufferEnd && !*nalStart)
@@ -534,24 +555,27 @@ bool CBitstreamConverter::ProcessAnnexB(uint8_t* data, int size)
       }
     }
 
-    if (rewrite && writeBuffer)
+    if (writeBuffer)
     {
-      const size_t startCodeSize{output.empty() || unitType == HEVC_NAL_UNSPEC62 ? 4U : 3U};
-      if (output.size() > static_cast<size_t>(std::numeric_limits<int>::max()) - startCodeSize ||
-          static_cast<size_t>(finalNalSize) >
-              static_cast<size_t>(std::numeric_limits<int>::max()) - output.size() - startCodeSize)
+      const size_t startCodeSize{m_rewriteBuffer.empty() || unitType == HEVC_NAL_UNSPEC62 ? 4U
+                                                                                          : 3U};
+      if (m_rewriteBuffer.size() >
+              static_cast<size_t>(std::numeric_limits<int>::max()) - startCodeSize ||
+          static_cast<size_t>(finalNalSize) > static_cast<size_t>(std::numeric_limits<int>::max()) -
+                                                  m_rewriteBuffer.size() - startCodeSize)
       {
 #ifdef HAVE_LIBDOVI
         if (rpuData)
           dovi_data_free(rpuData);
 #endif
+        m_rewriteBuffer.clear();
         return false;
       }
 
       if (startCodeSize == 4)
-        output.push_back(0);
-      output.insert(output.end(), {0, 0, 1});
-      output.insert(output.end(), bufferToWrite, bufferToWrite + finalNalSize);
+        m_rewriteBuffer.push_back(0);
+      m_rewriteBuffer.insert(m_rewriteBuffer.end(), {0, 0, 1});
+      m_rewriteBuffer.insert(m_rewriteBuffer.end(), bufferToWrite, bufferToWrite + finalNalSize);
     }
 
 #ifdef HAVE_LIBDOVI
@@ -568,16 +592,11 @@ bool CBitstreamConverter::ProcessAnnexB(uint8_t* data, int size)
     nalStart = nalEnd;
   }
 
-  const uint8_t* outputData{rewrite ? output.data() : data};
-  const size_t outputSize{rewrite ? output.size() : static_cast<size_t>(size)};
-  if (outputSize == 0)
+  if (m_rewriteBuffer.empty())
     return false;
 
-  m_convertBuffer = static_cast<uint8_t*>(av_memdup(outputData, outputSize));
-  if (!m_convertBuffer)
-    return false;
-
-  m_convertSize = static_cast<int>(outputSize);
+  m_convertBuffer = m_rewriteBuffer.data();
+  m_convertSize = static_cast<int>(m_rewriteBuffer.size());
   return true;
 }
 
@@ -732,22 +751,33 @@ const DoviData* CBitstreamConverter::processDoviRpu(uint8_t* buf, uint32_t nalSi
     return NULL;
 
   DoviRpuOpaque* rpu = dovi_parse_unspec62_nalu(buf, nalSize);
-  const DoviRpuDataHeader* header = dovi_rpu_get_header(rpu);
   const DoviData* rpuData = NULL;
 
-  int ret = 0;
-  bool processed = false;
-
-  if (!header)
+  if (dovi_rpu_get_error(rpu))
   {
     dovi_rpu_free(rpu);
     return rpuData;
   }
 
-  if (m_convert_dovi && header->guessed_profile == 7)
+  int ret = 0;
+  bool processed = false;
+
+  if (m_convert_dovi)
   {
-    ret = dovi_convert_rpu_with_mode(rpu, 2);
-    processed = true;
+    const DoviRpuDataHeader* header = dovi_rpu_get_header(rpu);
+    if (!header)
+    {
+      dovi_rpu_free(rpu);
+      return rpuData;
+    }
+
+    if (header->guessed_profile == 7)
+    {
+      ret = dovi_convert_rpu_with_mode(rpu, 2);
+      processed = true;
+    }
+
+    dovi_rpu_free_header(header);
   }
 
   if (ret == 0 && m_setDoviZeroLevel5)
@@ -759,7 +789,6 @@ const DoviData* CBitstreamConverter::processDoviRpu(uint8_t* buf, uint32_t nalSi
   if (ret == 0 && processed)
     rpuData = dovi_write_unspec62_nalu(rpu);
 
-  dovi_rpu_free_header(header);
   dovi_rpu_free(rpu);
 
   return rpuData;

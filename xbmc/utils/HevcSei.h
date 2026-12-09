@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
 class CBitReader;
@@ -56,8 +57,8 @@ public:
   //   2) a vector of bytes:
   //      When not empty: the new NALU containing all but the HDR10+ SEI message.
   //      Otherwise: the NALU contained only one HDR10+ SEI and can be discarded.
-  static std::pair<bool, const std::vector<uint8_t>> RemoveHdr10PlusFromSeiNalu(
-      const uint8_t* inData, const size_t inDataLen);
+  static std::pair<bool, std::vector<uint8_t>> RemoveHdr10PlusFromSeiNalu(const uint8_t* inData,
+                                                                          const size_t inDataLen);
 
 private:
   // Parses single SEI message from the reader and pushes it to the list
