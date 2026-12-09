@@ -20,7 +20,7 @@ class CWinSystemAndroidGLESContext : public CWinSystemAndroid, public CRenderSys
 {
 public:
   CWinSystemAndroidGLESContext() = default;
-  ~CWinSystemAndroidGLESContext() override = default;
+  ~CWinSystemAndroidGLESContext() override;
 
   static void Register();
   static std::unique_ptr<CWinSystemBase> CreateWinSystem();
