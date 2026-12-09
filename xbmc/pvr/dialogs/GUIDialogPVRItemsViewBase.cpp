@@ -35,6 +35,8 @@ CGUIDialogPVRItemsViewBase::CGUIDialogPVRItemsViewBase(int id, const std::string
 {
 }
 
+CGUIDialogPVRItemsViewBase::~CGUIDialogPVRItemsViewBase() = default;
+
 void CGUIDialogPVRItemsViewBase::OnWindowLoaded()
 {
   CGUIDialog::OnWindowLoaded();
