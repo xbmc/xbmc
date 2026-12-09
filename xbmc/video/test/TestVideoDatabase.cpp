@@ -3077,6 +3077,37 @@ TEST_F(TestVideoDatabase, SetFileForMediaRepointsAnExtra)
   EXPECT_EQ(art["thumb"], "thumb.jpg");
 }
 
+TEST_F(TestVideoDatabase, SetFileForMediaKeepsTheStreamDetailsOfThePlayedPlaylist)
+{
+  const auto storeVideo{[this](int idFile, int duration)
+                        {
+                          CStreamDetails streams;
+                          auto* video{new CStreamDetailVideo()};
+                          video->m_iDuration = duration;
+                          streams.AddStream(video);
+                          return m_db.SetStreamDetailsForFileId(streams, idFile);
+                        }};
+  const std::string disc{"/movies/Film/Film.iso"};
+  const int idMovie{AddMovie(URIUtils::GetBlurayPlaylistPath(disc, 0))};
+  ASSERT_GT(idMovie, 0);
+  const int oldFile{m_db.GetFileIdByMovie(idMovie)};
+  ASSERT_TRUE(storeVideo(oldFile, 600));
+  const std::string played{URIUtils::GetBlurayPlaylistPath(disc, 2)};
+  const int playedFile{m_db.AddFile(played)};
+  ASSERT_TRUE(storeVideo(playedFile, 900));
+
+  m_db.BeginTransaction();
+  const int movedFile{m_db.SetFileForMedia(played, VideoDbContentType::MOVIES, idMovie,
+                                           CVideoDatabase::FileRecord{.m_idFile = oldFile})};
+  m_db.CommitTransaction();
+
+  ASSERT_EQ(playedFile, movedFile);
+  EXPECT_EQ(1, Rows("streamdetails", "idFile", playedFile));
+  CStreamDetails kept;
+  ASSERT_TRUE(m_db.GetStreamDetails(played, kept));
+  EXPECT_EQ(900, kept.GetVideoDuration());
+}
+
 TEST_F(TestVideoDatabase, SetFileForMediaKeepsTheSettingsOfThePlayedPlaylist)
 {
   const std::string disc{"/movies/Film/Film.iso"};

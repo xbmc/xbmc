@@ -3873,10 +3873,7 @@ int CVideoDatabase::SetFileForMovie(const std::string& fileAndPath,
     m_pDS->exec(
         PrepareSQL("UPDATE art SET media_id=%i WHERE media_id=%i AND media_type='videoversion'",
                    newIdFile, oldIdFile));
-    m_pDS->exec(
-        PrepareSQL("UPDATE streamdetails SET idFile=%i WHERE idFile=%i AND NOT EXISTS (SELECT 1 "
-                   "FROM streamdetails WHERE idFile=%i)",
-                   newIdFile, oldIdFile, newIdFile));
+    MoveFileRows("streamdetails", oldIdFile, newIdFile);
     MoveFileRows("settings", oldIdFile, newIdFile);
     return DeleteFile(oldIdFile) ? newIdFile : -1;
   }
@@ -3900,10 +3897,7 @@ int CVideoDatabase::SetFileForUnknown(const std::string& fileAndPath, int oldIdF
 
   try
   {
-    m_pDS->exec(
-        PrepareSQL("UPDATE streamdetails SET idFile=%i WHERE idFile=%i AND NOT EXISTS (SELECT 1 "
-                   "FROM streamdetails WHERE idFile=%i)",
-                   newIdFile, oldIdFile, newIdFile));
+    MoveFileRows("streamdetails", oldIdFile, newIdFile);
     MoveFileRows("settings", oldIdFile, newIdFile);
 
     return DeleteFile(oldIdFile) ? newIdFile : -1;
