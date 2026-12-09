@@ -25,7 +25,7 @@ class CShaderLutGLES : public IShaderLut
 {
 public:
   CShaderLutGLES(std::string id, std::string path);
-  ~CShaderLutGLES() override = default;
+  ~CShaderLutGLES() override;
 
   // Implementation of IShaderLut
   bool Create(const ShaderLut& lut) override;
