@@ -49,25 +49,6 @@ namespace XBMCAddon
     g_callQueue.push_back(new AsyncCallbackMessage(cb,this));
   }
 
-  RetardedAsyncCallbackHandler::~RetardedAsyncCallbackHandler()
-  {
-    XBMC_TRACE;
-    std::unique_lock lock(critSection);
-
-    // find any messages that might be there because of me ... and remove them
-    CallbackQueue::iterator iter = g_callQueue.begin();
-    while (iter != g_callQueue.end())
-    {
-      if ((*iter)->handler.get() == this) // then this message is because of me
-      {
-        g_callQueue.erase(iter);
-        iter = g_callQueue.begin();
-      }
-      else
-        ++iter;
-    }
-  }
-
   void RetardedAsyncCallbackHandler::makePendingCalls()
   {
     XBMC_TRACE;
@@ -138,8 +119,8 @@ namespace XBMCAddon
       g_callQueueClosed = true;
       pending.swap(g_callQueue);
     }
-    // Released here, outside the lock and the queue: releasing a message can
-    // release its handler, which then removes its messages from the queue.
+    // Released here, outside the lock: releasing a message can release its
+    // callback and handler.
   }
 
   void RetardedAsyncCallbackHandler::clearPendingCalls(void* userData)
