@@ -45,8 +45,6 @@ namespace XBMCAddon
     inline RetardedAsyncCallbackHandler() = default;
   public:
 
-    ~RetardedAsyncCallbackHandler() override;
-
     void invokeCallback(Callback* cb) override;
     static void makePendingCalls();
     static void clearPendingCalls(void* userData);
