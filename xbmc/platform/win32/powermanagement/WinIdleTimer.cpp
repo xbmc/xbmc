@@ -32,6 +32,7 @@ public:
 
   ~CKeepAwakeRequest()
   {
+    Reset();
     if (m_request != INVALID_HANDLE_VALUE)
       CloseHandle(m_request);
   }
