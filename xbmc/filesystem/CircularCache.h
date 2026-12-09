@@ -12,6 +12,10 @@
 #include "threads/CriticalSection.h"
 #include "threads/Event.h"
 
+#if defined(TARGET_WINDOWS)
+#include <windows.h>
+#endif
+
 namespace XFILE {
 
 class CCircularCache : public CCacheStrategy
