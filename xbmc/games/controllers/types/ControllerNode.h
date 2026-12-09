@@ -38,8 +38,8 @@ class CControllerNode
 {
 public:
   CControllerNode();
-  CControllerNode(const CControllerNode& other) { *this = other; }
-  CControllerNode(CControllerNode&& other) = default;
+  CControllerNode(const CControllerNode& other);
+  CControllerNode(CControllerNode&& other) noexcept;
   CControllerNode& operator=(const CControllerNode& rhs);
   CControllerNode& operator=(CControllerNode&& rhs) noexcept;
   ~CControllerNode();
