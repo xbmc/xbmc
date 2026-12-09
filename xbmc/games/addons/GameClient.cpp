@@ -237,6 +237,7 @@ bool CGameClient::Initialize(void)
   m_ifc.game->toKodi->ReportMissingFile = cb_report_missing_file;
   m_ifc.game->toKodi->GetPlaybackSpeed = cb_get_playback_speed;
   m_ifc.game->toKodi->SetFastForwarding = cb_set_fast_forwarding;
+  m_ifc.game->toKodi->SetSerializeSizeVariable = cb_set_serialize_size_variable;
   m_ifc.game->toKodi->SetGameTiming = cb_set_game_timing;
   m_ifc.game->toKodi->OpenStream = cb_open_stream;
   m_ifc.game->toKodi->StartStream = cb_start_stream;
@@ -270,6 +271,9 @@ bool CGameClient::Initialize(void)
   m_ifc.game->toKodi->RCOnAchievementSets = cb_rc_on_achievement_sets;
 
   memset(m_ifc.game->toAddon, 0, sizeof(KodiToAddonFuncTable_Game));
+
+  // The client can set it while the instance is created
+  m_serializeSizeVariable = false;
 
   if (CreateInstance(&m_ifc) == ADDON_STATUS_OK)
   {
@@ -831,7 +835,9 @@ size_t CGameClient::GetSerializeSize(SerializeSizeMode mode) const
   std::unique_lock lock(m_critSection);
 
   // A zero size during boot may become usable after another frame.
-  if (m_serializeSize == 0 && m_bIsPlaying && (m_hasFrameRun || mode == SerializeSizeMode::Restore))
+  const bool fresh = mode == SerializeSizeMode::Fresh && m_serializeSizeVariable;
+  if ((m_serializeSize == 0 || fresh) && m_bIsPlaying &&
+      (m_hasFrameRun || mode == SerializeSizeMode::Restore))
   {
     try
     {
@@ -841,7 +847,12 @@ size_t CGameClient::GetSerializeSize(SerializeSizeMode mode) const
       if (!hwScope.IsBound())
         return 0;
 
-      m_serializeSize = m_ifc.game->toAddon->SerializeSize(m_ifc.game);
+      const size_t size = m_ifc.game->toAddon->SerializeSize(m_ifc.game);
+      // Rewind and run-ahead buffers keep the size they were made with
+      if (fresh && m_serializeSize != 0)
+        return size;
+
+      m_serializeSize = size;
       m_noSerializeSize = m_serializeSize == 0 && m_framesRun >= SAVESTATE_SIZE_FRAMES;
 
       if (m_serializeSize > 0)
@@ -1219,6 +1230,16 @@ void CGameClient::cb_set_fast_forwarding(KODI_HANDLE kodiInstance, bool fastForw
     return;
 
   gameClient->m_fastForward->Request(fastForward, ratio, gameClient->m_playbackSpeed);
+}
+
+void CGameClient::cb_set_serialize_size_variable(KODI_HANDLE kodiInstance, bool variable)
+{
+  CGameClient* gameClient = static_cast<CGameClient*>(kodiInstance);
+  if (!gameClient)
+    return;
+
+  CLog::Log(LOGDEBUG, "GAME: Savestate size {}", variable ? "can change" : "is fixed");
+  gameClient->m_serializeSizeVariable = variable;
 }
 
 void CGameClient::cb_set_game_timing(KODI_HANDLE kodiInstance, const game_system_timing* timingInfo)

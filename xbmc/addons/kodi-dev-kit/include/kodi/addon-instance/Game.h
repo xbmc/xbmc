@@ -523,6 +523,27 @@ public:
   //----------------------------------------------------------------------------
 
   //============================================================================
+  /// @brief **Callback to Kodi Function**\n
+  /// Tell Kodi that the savestate size can change while a game runs
+  ///
+  /// @param[in] variable True if the size can change from one savestate to the next
+  ///
+  /// Kodi then calls SerializeSize() before each savestate, not only once.
+  /// It lasts until the instance is destroyed, so it can be called before or
+  /// while a game is loaded.
+  ///
+  /// @remarks Only called from the add-on itself. It does nothing with a Kodi
+  ///          older than game API 8.8.0.
+  ///
+  void SetSerializeSizeVariable(bool variable)
+  {
+    if (IsInstanceAPIVersionAtLeast(8, 8, 0))
+      m_instanceData->toKodi->SetSerializeSizeVariable(m_instanceData->toKodi->kodiInstance,
+                                                       variable);
+  }
+  //----------------------------------------------------------------------------
+
+  //============================================================================
   /// @defgroup cpp_kodi_addon_game_Operation_CStream Class: CStream
   /// @ingroup cpp_kodi_addon_game_Operation
   /// @brief @cpp_class{ kodi::addon::CInstanceGame::CStream }
