@@ -453,6 +453,8 @@ CWakeOnAccess::CWakeOnAccess()
 {
 }
 
+CWakeOnAccess::~CWakeOnAccess() = default;
+
 CWakeOnAccess &CWakeOnAccess::GetInstance()
 {
   static CWakeOnAccess sWakeOnAccess;
