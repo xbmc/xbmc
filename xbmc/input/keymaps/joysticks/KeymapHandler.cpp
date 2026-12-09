@@ -39,6 +39,8 @@ CKeymapHandler::CKeymapHandler(ACTION::IActionListener* actionHandler, const IKe
     m_easterEgg = std::make_unique<CJoystickEasterEgg>(ControllerID());
 }
 
+CKeymapHandler::~CKeymapHandler() = default;
+
 bool CKeymapHandler::HotkeysPressed(const std::set<std::string>& keyNames) const
 {
   bool bHotkeysPressed = true;
