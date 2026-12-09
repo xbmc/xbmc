@@ -6,7 +6,7 @@
 ; -> sqlite-3.7.12.1-win32\system\sqlite3.dll
 ; -> ...
 ;PLEASE KEEP THIS LIST IN ALPHABETICAL ORDER!
-expat-2.10.0-win10-x64-v143-20261122.7z
+expat-2.11.0-win10-x64-v143-20261209.7z
 freetype-2.15.0-win10-x64-v143-20261122.7z
 fstrcmp-0.7-win10-x64-v143-20260223.7z
 harfbuzz-15.2.0-win10-x64-v143-20261122.7z
@@ -15,10 +15,10 @@ libbdplus-0.2.0-win10-x64-v143-20261122.7z
 libdovi-3.3.2-win10-x64-v143-20261013.7z
 libiconv-1.19.1-win10-x64-v143-20261122.7z
 miniwdk-10.0.17763-20200106.7z
-openssl-3.5.9-win10-x64-v143-20261004.7z
+openssl-3.5.10-win10-x64-v143-20261209.7z
 pillow-13.0.0-win10-x64-v143-20261122.7z
-pycryptodome-4.5.0-win10-x64-v143-20261122.7z
-python-3.15.2-win10-x64-v143-20261122.7z
+pycryptodome-4.7.0-win10-x64-v143-20261209.7z
+python-3.15.3-win10-x64-v143-20261209.7z
 sqlite-3.54.1-win10-x64-v143-20261122.7z
 tinyxml-2.6.2-win10-x64-v143-20260223.7z
 zlib-1.4-win10-x64-v143-20261122.7z
