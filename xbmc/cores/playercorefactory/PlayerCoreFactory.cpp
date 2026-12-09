@@ -190,8 +190,16 @@ void CPlayerCoreFactory::GetPlayers(const CFileItem& item, std::vector<std::stri
 
   if (item.IsGame())
   {
-    CLog::Log(LOGDEBUG, "CPlayerCoreFactory::GetPlayers: forcing retroplayer");
-    players = {"RetroPlayer"};
+    if (item.HasGameInfoTag() || MUSIC::IsCUESheet(item))
+    {
+      CLog::Log(LOGDEBUG, "CPlayerCoreFactory::GetPlayers: forcing retroplayer");
+      players = {"RetroPlayer"};
+    }
+    else
+    {
+      CLog::Log(LOGDEBUG, "CPlayerCoreFactory::GetPlayers: adding retroplayer");
+      players.emplace_back("RetroPlayer");
+    }
   }
 
   CLog::Log(LOGDEBUG, "CPlayerCoreFactory::GetPlayers: added {0} players", players.size());
