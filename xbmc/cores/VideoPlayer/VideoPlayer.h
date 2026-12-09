@@ -591,8 +591,10 @@ protected:
   /*!
    * \brief Turns the closing \p item into what is saved for it, for a disc played through its menu
    * the main title played.
+   * \return false for a Blu-ray closed in its menu before a title played, as no settings belong to
+   * what it would have played
    */
-  void UpdateClosingItem(CFileItem& item, bool& closed);
+  bool UpdateClosingItem(CFileItem& item, bool& closed);
   void SaveInputStreamState();
   int GetPreviousChapter();
   std::optional<std::chrono::milliseconds> GetChapterPosMs(int chapterIdx = -1) const;

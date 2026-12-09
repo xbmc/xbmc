@@ -3145,8 +3145,9 @@ void CVideoPlayer::SendPlayerMessage(std::shared_ptr<CDVDMsg> pMsg, unsigned int
     player->SendMessage(std::move(pMsg), 0);
 }
 
-void CVideoPlayer::UpdateClosingItem(CFileItem& item, bool& closed)
+bool CVideoPlayer::UpdateClosingItem(CFileItem& item, bool& closed)
 {
+  const bool openedOnPlaylist{IsBlurayPlaylist(item.GetDynPath())};
   UpdateFileItemStreamDetails(item, UpdateStreamDetails::UPDATE_IF_FLAGGED);
 
   // For blurays/DVDs played through the menu, the last stream may not be the main title
@@ -3164,10 +3165,13 @@ void CVideoPlayer::UpdateClosingItem(CFileItem& item, bool& closed)
       break;
     case NOT_PLAYED:
       m_State.Clear();
-      break;
+      // A playlist opened on its own is what played, however short, and a DVD's settings are always
+      // its own file's. What a Blu-ray menu would play isn't known.
+      return openedOnPlaylist || m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD);
     case NONE:
       break;
   }
+  return true;
 }
 
 void CVideoPlayer::OnExit()
@@ -3185,7 +3189,7 @@ void CVideoPlayer::OnExit()
     CLog::Log(LOGINFO, "VideoPlayer: eof, waiting for queues to empty");
 
   CFileItem fileItem(m_item);
-  UpdateClosingItem(fileItem, m_bCloseRequest);
+  const bool played{UpdateClosingItem(fileItem, m_bCloseRequest)};
 
   CloseStream(m_CurrentAudio, !m_bAbortRequest);
   CloseStream(m_CurrentVideo, !m_bAbortRequest);
@@ -3202,10 +3206,11 @@ void CVideoPlayer::OnExit()
   CServiceBroker::GetWinSystem()->UnregisterRenderLoop(this);
 
   IPlayerCallback *cb = &m_callback;
-  CVideoSettings vs = m_processInfo->GetVideoSettings();
-  m_outboundEvents->Submit([=]() {
-    cb->StoreVideoSettings(fileItem, vs);
-  });
+  if (played)
+  {
+    CVideoSettings vs = m_processInfo->GetVideoSettings();
+    m_outboundEvents->Submit([=]() { cb->StoreVideoSettings(fileItem, vs); });
+  }
 
   CBookmark bookmark;
   bookmark.totalTimeInSeconds = 0;
@@ -3264,6 +3269,7 @@ void CVideoPlayer::HandleMessages()
 
       IPlayerCallback *cb = &m_callback;
       CFileItem fileItem(m_item);
+      bool played{true};
       // Leaving a playlist here isn't its end, eg. a seek into another part of a disc stack, so it
       // is saved as opened and not judged stopped or finished
       if (IsBlurayPlaylist(fileItem.GetDynPath()))
@@ -3271,12 +3277,13 @@ void CVideoPlayer::HandleMessages()
       else
       {
         bool closed{true};
-        UpdateClosingItem(fileItem, closed);
+        played = UpdateClosingItem(fileItem, closed);
       }
-      CVideoSettings vs = m_processInfo->GetVideoSettings();
-      m_outboundEvents->Submit([=]() {
-        cb->StoreVideoSettings(fileItem, vs);
-      });
+      if (played)
+      {
+        CVideoSettings vs = m_processInfo->GetVideoSettings();
+        m_outboundEvents->Submit([=]() { cb->StoreVideoSettings(fileItem, vs); });
+      }
 
       CBookmark bookmark;
       bookmark.totalTimeInSeconds = 0;

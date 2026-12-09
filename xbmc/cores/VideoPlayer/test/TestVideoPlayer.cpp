@@ -124,6 +124,13 @@ public:
     HandleMessages();
   }
 
+  //! Whether settings are kept for \p item as it closes
+  bool InvokeUpdateClosingItem(CFileItem& item)
+  {
+    bool closed{true};
+    return UpdateClosingItem(item, closed);
+  }
+
   constexpr static SeekStep ConvertTestSeekStep(TestSeekStep step)
   {
     if (step == TestSeekStep::NORMAL)
@@ -818,17 +825,21 @@ TEST(TestDVDOverlayContainer, DiscMenusHaveIndependentLifetimes)
 namespace
 {
 //! A disc played through its menu, which played \p title as its main title and was left before
-//! its end
+//! its end, or no title long enough to be one if empty
 class CTestDiscInputStream : public CTestInputStream
 {
 public:
-  CTestDiscInputStream(const CFileItem& item, std::string title)
-    : CTestInputStream(DVDSTREAM_TYPE_FILE, item),
+  CTestDiscInputStream(const CFileItem& item,
+                       std::string title,
+                       DVDStreamType type = DVDSTREAM_TYPE_FILE)
+    : CTestInputStream(type, item),
       m_title(std::move(title))
   {
   }
   UpdateState UpdateItemFromSavedStates(CFileItem& item, double time, bool& closed) override
   {
+    if (m_title.empty())
+      return UpdateState::NOT_PLAYED;
     item.SetDynPath(m_title);
     item.SetProperty(KODI::ITEM::PROPERTY::STOPPED_BEFORE_END, true);
     return UpdateState::NONE;
@@ -900,4 +911,52 @@ TEST_F(TestVideoPlayer, ABlurayPlaylistClosedInPlaceIsSavedAsOpened)
   EXPECT_EQ(playlist, callback.m_closed);
   EXPECT_FALSE(callback.m_stoppedBeforeEnd);
   EXPECT_EQ(playlist, callback.m_settingsFor);
+}
+
+// What a disc's menu would play isn't known, so no settings are kept for a disc closed in it
+TEST_F(TestVideoPlayer, NoSettingsAreSavedForADiscClosedBeforeATitlePlayed)
+{
+  const std::string disc{"/movies/Film/Film.iso"};
+  CClosedFileCallback callback;
+  CTestVideoPlayer player(callback);
+  CFileItem item{disc, false};
+  item.SetDynPath(URIUtils::GetBlurayMenuPath(disc));
+  player.SetItem(item);
+  player.SetInputStream(std::make_shared<CTestDiscInputStream>(item, ""));
+
+  player.InvokeOpenFileInPlace(CFileItem{"/movies/Other/Other.mkv", false});
+
+  ASSERT_TRUE(callback.m_closedEvent.Wait(5s));
+  EXPECT_EQ("", callback.m_settingsFor);
+}
+
+// A playlist opened on its own, eg. a short extra, is what played, so it keeps its settings
+TEST_F(TestVideoPlayer, AShortBlurayPlaylistOpenedOnItsOwnKeepsItsSettings)
+{
+  for (const std::string& path : {URIUtils::GetBlurayPlaylistPath("/movies/Film/Film.iso", 10),
+                                  std::string{"/movies/Film/BDMV/PLAYLIST/00010.mpls"}})
+  {
+    SCOPED_TRACE(path);
+    const CFileItem item{path, false};
+    CTestPlayerCallback callback;
+    CTestVideoPlayer player(callback);
+    player.SetItem(item);
+    player.SetInputStream(std::make_shared<CTestDiscInputStream>(item, ""));
+
+    CFileItem closing{item};
+    EXPECT_TRUE(player.InvokeUpdateClosingItem(closing));
+  }
+}
+
+// A DVD's settings are always its own file's, whatever its menu played
+TEST_F(TestVideoPlayer, ADvdClosedBeforeALongTitlePlayedKeepsItsSettings)
+{
+  const CFileItem item{"/movies/Film/VIDEO_TS/VIDEO_TS.IFO", false};
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  player.SetItem(item);
+  player.SetInputStream(std::make_shared<CTestDiscInputStream>(item, "", DVDSTREAM_TYPE_DVD));
+
+  CFileItem closing{item};
+  EXPECT_TRUE(player.InvokeUpdateClosingItem(closing));
 }
