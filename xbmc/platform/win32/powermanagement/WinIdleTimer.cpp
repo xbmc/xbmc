@@ -78,8 +78,8 @@ void CWinIdleTimer::StartZero()
 {
   const auto& components = CServiceBroker::GetAppComponents();
   const auto appPower = components.GetComponent<CApplicationPowerHandling>();
-  // During playback the persistent power request handles this, so avoid the
-  // periodic calls that abort Modern Standby's Screen Off phase. All other
+  // During video playback the persistent power request handles this, so avoid
+  // the periodic calls that abort Modern Standby's Screen Off phase. All other
   // activity paths still need to reset the Windows idle timers here.
   if (!appPower->IsDPMSActive() && !GetKeepAwakeRequest().IsActive())
     SetThreadExecutionState(ES_SYSTEM_REQUIRED|ES_DISPLAY_REQUIRED);
@@ -91,8 +91,8 @@ void CWinIdleTimer::SetKeepAwake(bool active)
   const bool wasActive = GetKeepAwakeRequest().IsActive();
   GetKeepAwakeRequest().Set(active);
 
-  // The request replaces the periodic idle-timer resets during playback. On
-  // the transition back to inactivity, refresh the timer once so that input
+  // The request replaces the periodic idle-timer resets during video playback.
+  // On the transition back to inactivity, refresh the timer once so that input
   // Windows did not see (e.g. JSON-RPC) does not leave an already expired
   // timer behind. Do not wake the display while DPMS is active.
   if (wasActive && !active)
