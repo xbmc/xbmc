@@ -43,7 +43,7 @@ class CPVRGUIInfo : public KODI::GUILIB::GUIINFO::CGUIInfoProvider,
 {
 public:
   CPVRGUIInfo();
-  ~CPVRGUIInfo() override = default;
+  ~CPVRGUIInfo() override;
 
   void Start();
   void Stop();
