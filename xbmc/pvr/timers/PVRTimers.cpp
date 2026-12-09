@@ -102,6 +102,8 @@ CPVRTimers::CPVRTimers()
 {
 }
 
+CPVRTimers::~CPVRTimers() = default;
+
 bool CPVRTimers::Update(const std::vector<std::shared_ptr<CPVRClient>>& clients)
 {
   return LoadFromDatabase(clients) && UpdateFromClients(clients);
