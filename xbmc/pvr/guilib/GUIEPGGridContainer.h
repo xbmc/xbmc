@@ -57,6 +57,7 @@ public:
                        int rulerUnit,
                        const CTextureInfo& progressIndicatorTexture);
   CGUIEPGGridContainer(const CGUIEPGGridContainer& other);
+  ~CGUIEPGGridContainer() override;
 
   CGUIEPGGridContainer* Clone() const override { return new CGUIEPGGridContainer(*this); }
 
