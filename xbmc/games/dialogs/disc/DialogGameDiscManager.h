@@ -46,7 +46,7 @@ class CDialogGameDiscManager : public CGUIDialog
 {
 public:
   CDialogGameDiscManager();
-  ~CDialogGameDiscManager() override = default;
+  ~CDialogGameDiscManager() override;
 
   // Implementation of CGUIControl via CGUIDialog
   bool OnAction(const CAction& action) override;
