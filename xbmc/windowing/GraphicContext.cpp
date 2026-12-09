@@ -329,7 +329,10 @@ void CGraphicContext::ResetScissors()
 const CRect CGraphicContext::GetViewWindow() const
 {
   if (m_bCalibrating || m_bFullScreenVideo)
-    return ComputeViewWindow(GetResInfo(), RasterAspectInForce());
+  {
+    RESOLUTION_INFO adjusted;
+    return ComputeViewWindow(GetResInfo(adjusted), RasterAspectInForce());
+  }
   return m_videoRect;
 }
 
@@ -771,11 +774,23 @@ const RESOLUTION_INFO CGraphicContext::GetResInfo() const
   return GetResInfo(m_Resolution);
 }
 
+const RESOLUTION_INFO& CGraphicContext::GetResInfo(RESOLUTION_INFO& adjusted) const
+{
+  if (m_stereoMode == RenderStereoMode::SPLIT_HORIZONTAL ||
+      m_stereoMode == RenderStereoMode::SPLIT_VERTICAL || m_fFPSOverride != 0)
+  {
+    adjusted = GetResInfo();
+    return adjusted;
+  }
+  return CDisplaySettings::GetInstance().GetResolutionInfo(m_Resolution);
+}
+
 void CGraphicContext::GetGUIScaling(const RESOLUTION_INFO &res, float &scaleX, float &scaleY, TransformMatrix *matrix /* = NULL */)
 {
   if (m_Resolution != RES_INVALID)
   {
-    const RESOLUTION_INFO info = GetResInfo();
+    RESOLUTION_INFO adjusted;
+    const RESOLUTION_INFO& info = GetResInfo(adjusted);
     const float zoomFraction = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
                                    CSettings::SETTING_LOOKANDFEEL_SKINZOOM) *
                                0.01f;
@@ -1086,9 +1101,10 @@ float CGraphicContext::GetFPS() const
 {
   if (m_Resolution != RES_INVALID)
   {
-    RESOLUTION_INFO info = GetResInfo();
-    if (info.fRefreshRate > 0)
-      return info.fRefreshRate;
+    RESOLUTION_INFO adjusted;
+    const float refreshRate = GetResInfo(adjusted).fRefreshRate;
+    if (refreshRate > 0)
+      return refreshRate;
   }
   return 60.0f;
 }

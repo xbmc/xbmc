@@ -312,6 +312,11 @@ protected:
   void SetVideoResolutionInternal(RESOLUTION res, bool forceUpdate);
   void ApplyVideoResolution(RESOLUTION res);
   void UpdateInternalStateWithResolution(RESOLUTION res);
+  /*! \brief Same as GetResInfo(), without copying the current resolution when nothing in it needs
+   adjusting
+   \param adjusted holds the adjusted copy when one is needed
+   */
+  const RESOLUTION_INFO& GetResInfo(RESOLUTION_INFO& adjusted) const;
 
   int m_iScreenHeight = 576;
   int m_iScreenWidth = 720;
