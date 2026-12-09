@@ -7,7 +7,7 @@ The guide covers cross-compiling Kodi's dependencies and the application itself 
 
 Installing the Tizen SDK, pairing a TV and creating the Samsung signing certificates are one-time steps documented separately in **[README.Tizen.md](README.Tizen.md)**. Binary add-ons are out of scope; they are not built for WASM.
 
-This guide targets **Emscripten SDK 7.0.1**. The host setup instructions have been tested only on **macOS**; other host operating systems are currently unverified.
+This guide targets **Emscripten SDK 7.0.4**. The host setup instructions have been tested only on **macOS**; other host operating systems are currently unverified.
 
 ## Table of Contents
 1. **[Document conventions](#1-document-conventions)**
@@ -66,7 +66,7 @@ Several different strategies are used to draw your attention to certain pieces o
 ## 2. Prerequisites
 * **macOS** with **Xcode Command Line Tools** installed.
 * **[Homebrew](https://brew.sh/)** (or **[MacPorts](https://www.macports.org/)**) to install the host build tools: **[Git](https://git-scm.com/)**, **[CMake](https://cmake.org/)** (3.20 or newer), **[Python 3](https://www.python.org/)**, `autoconf`, `automake`, `libtool`, `pkg-config`, `gperf` and GNU `make`.
-* The **[Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html)** at version **7.0.1** (see **[2.1. Install the Emscripten SDK](#21-install-the-emscripten-sdk)**).
+* The **[Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html)** at version **7.0.4** (see **[2.1. Install the Emscripten SDK](#21-install-the-emscripten-sdk)**).
 
 Install Xcode Command Line Tools and the remaining host tools:
 ```
@@ -80,17 +80,17 @@ brew install emscripten
 ```
 
 > [!NOTE]
-> Check the version shipped by Homebrew with `brew info emscripten`. To use the documented version **7.0.1** exactly, install it with emsdk as shown below.
+> Check the version shipped by Homebrew with `brew info emscripten`. To use the documented version **7.0.4** exactly, install it with emsdk as shown below.
 
 > [!NOTE]
 > The Tizen sockets backend needs Emscripten **6.0.10** or later, whose `freeaddrinfo()` frees every result; see **[docs/wasm/SOCKETS.md](wasm/SOCKETS.md)**. CMake warns about older versions.
 
-**Alternatively**, install **Emscripten 7.0.1** with emsdk if you need to pin an exact version or use a different host OS:
+**Alternatively**, install **Emscripten 7.0.4** with emsdk if you need to pin an exact version or use a different host OS:
 ```
 git clone https://github.com/emscripten-core/emsdk.git $HOME/emsdk
 cd $HOME/emsdk
-./emsdk install 7.0.1
-./emsdk activate 7.0.1
+./emsdk install 7.0.4
+./emsdk activate 7.0.4
 ```
 
 ### 2.2. Activate the Emscripten environment
