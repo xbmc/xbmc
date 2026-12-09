@@ -43,6 +43,20 @@ protected:
                          std::vector<CCaptionBlock>& tempBuffer);
 
   /*!
+   * \brief Parse SEI NAL unit for closed caption data
+   *
+   * SEI structure: [payload_type] [payload_size] [payload_data] [repeat...]
+   * Looks for payload type 4 (user_data_registered_itu_t_t35) containing GA94 CC data.
+   *
+   * \param buf The SEI NAL unit, from its header to its end
+   * \param pts Presentation timestamp
+   * \param tempBuffer Temporary buffer for CC data
+   */
+  void ParseSEINALUnit(std::span<const uint8_t> buf,
+                       double pts,
+                       std::vector<CCaptionBlock>& tempBuffer);
+
+  /*!
    * \brief Detect slice type from H.264 slice header
    *
    * Parses the slice header to determine if this is an I-slice, P-slice, or B-slice.
@@ -53,4 +67,8 @@ protected:
    * \return Picture type (I_FRAME, P_FRAME, OTHER, or INVALID if parsing fails)
    */
   CCPictureType DetectSliceType(std::span<const uint8_t> buf);
+
+private:
+  // The SEI unit being walked, without its emulation prevention bytes
+  std::vector<uint8_t> m_rbsp;
 };
