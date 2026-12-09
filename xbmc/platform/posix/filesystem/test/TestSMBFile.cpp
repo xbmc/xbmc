@@ -22,6 +22,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <future>
 #include <thread>
 #include <unordered_map>
@@ -1020,8 +1021,20 @@ private:
   const std::vector<CVariant> m_components;
 };
 
-//! Whether a call on one context is made while one on another is
-bool CallsOnTwoContextsAtOnce(CSmbContext& first, CSmbContext& second)
+//! Makes call on context as a call on a file already open (CallOnOpenFile()) or not (Call())
+void MakeCall(CSmbContext& context, bool onOpenFile, const std::function<void(SMBCCTX*)>& call)
+{
+  if (onOpenFile)
+    smb.CallOnOpenFile(context, call);
+  else
+    smb.Call(context, call);
+}
+
+//! Whether a call on one context is made while one on another is, each on a file already open or not
+bool CallsOnTwoContextsAtOnce(CSmbContext& first,
+                              CSmbContext& second,
+                              bool firstOnOpenFile = true,
+                              bool secondOnOpenFile = true)
 {
   std::promise<void> firstIn;
   std::promise<void> secondIn;
@@ -1029,7 +1042,7 @@ bool CallsOnTwoContextsAtOnce(CSmbContext& first, CSmbContext& second)
   bool met = false;
   std::thread other{[&]
                     {
-                      smb.Call(first,
+                      MakeCall(first, firstOnOpenFile,
                                [&](SMBCCTX*)
                                {
                                  firstIn.set_value();
@@ -1038,15 +1051,37 @@ bool CallsOnTwoContextsAtOnce(CSmbContext& first, CSmbContext& second)
                                });
                     }};
   firstIn.get_future().wait();
-  smb.Call(second, [&](SMBCCTX*) { secondIn.set_value(); });
+  MakeCall(second, secondOnOpenFile, [&](SMBCCTX*) { secondIn.set_value(); });
   other.join();
   return met;
 }
 } // namespace
 
+// libsmbclient isn't thread-safe: a call that names a path or sets up a session goes through state
+// of the process's that it doesn't guard. Those calls are made one at a time, whatever their
+// contexts, and the reads, writes and seeks of files already open at once, beside them too.
+TEST(TestSMBCalls, OnlyTheReadsWritesAndSeeksOfOpenFilesAreMadeAtOnce)
+{
+  smb.Deinit();
+  const CSambaLogging logging{false};
+  {
+    const CSmbContextLease first = smb.GetContext(CURL{"smb://openone/share/"});
+    const CSmbContextLease second = smb.GetContext(CURL{"smb://opentwo/share/"});
+    ASSERT_TRUE(first);
+    ASSERT_TRUE(second);
+    if (!smb.HasThreadSupport())
+      GTEST_SKIP() << "libsmbclient takes one call at a time here";
+    EXPECT_FALSE(CallsOnTwoContextsAtOnce(*first, *second, false, false));
+    EXPECT_TRUE(CallsOnTwoContextsAtOnce(*first, *second, true, true));
+    EXPECT_TRUE(CallsOnTwoContextsAtOnce(*first, *second, true, false));
+    EXPECT_TRUE(CallsOnTwoContextsAtOnce(*first, *second, false, true));
+  }
+  smb.Deinit();
+}
+
 // Samba formats what it logs in one buffer of the process's, without a lock: while it logs more than
-// its errors, as Kodi's SMB component logging has it, calls on different contexts are made one at a
-// time, and at once again once no context logs so
+// its errors, as Kodi's SMB component logging has it, even the reads of files open on different
+// contexts are made one at a time, and at once again once no context logs so
 TEST(TestSMBCalls, CallsAreMadeOneAtATimeWhileSambaLogs)
 {
   smb.Deinit();
@@ -1071,6 +1106,87 @@ TEST(TestSMBCalls, CallsAreMadeOneAtATimeWhileSambaLogs)
     ASSERT_TRUE(second);
     EXPECT_FALSE(smb.CallsOneAtATime());
     EXPECT_TRUE(CallsOnTwoContextsAtOnce(*first, *second));
+  }
+  smb.Deinit();
+}
+
+// A call waits for its turn without its context's lock, so that a call making room for a connection
+// may evict from that context, rather than wait in vain while every other call waits for it
+TEST(TestSMBCalls, ACallWaitingForItsTurnHoldsNoLockOfItsContext)
+{
+  smb.Deinit();
+  const CSambaLogging logging{false};
+  {
+    const CSmbContextLease first = smb.GetContext(CURL{"smb://turnone/share/"});
+    const CSmbContextLease second = smb.GetContext(CURL{"smb://turntwo/share/"});
+    ASSERT_TRUE(first);
+    ASSERT_TRUE(second);
+    if (!smb.HasThreadSupport())
+      GTEST_SKIP() << "libsmbclient takes one call at a time here";
+    std::promise<void> firstIn;
+    std::promise<void> release;
+    auto released = release.get_future();
+    std::thread holder{[&]
+                       {
+                         smb.Call(*first,
+                                  [&](SMBCCTX*)
+                                  {
+                                    firstIn.set_value();
+                                    released.wait();
+                                  });
+                       }};
+    firstIn.get_future().wait();
+    std::atomic<bool> made{false};
+    std::thread waiter{[&] { smb.Call(*second, [&](SMBCCTX*) { made = true; }); }};
+    // long enough for the second call to be waiting for its turn
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    EXPECT_FALSE(made);
+    {
+      std::unique_lock<CCriticalSection> context(*second, std::try_to_lock);
+      EXPECT_TRUE(context.owns_lock());
+    }
+    release.set_value();
+    holder.join();
+    waiter.join();
+    EXPECT_TRUE(made);
+  }
+  smb.Deinit();
+}
+
+// Samba logs for the whole process once a context is made to log more than its errors: the reads,
+// writes and seeks made beside other calls until then end first, and those that follow take turns
+TEST(TestSMBCalls, ReadsMadeBesideOtherCallsEndBeforeSambaLogs)
+{
+  smb.Deinit();
+  {
+    const CSambaLogging quiet{false};
+    const CSmbContextLease first = smb.GetContext(CURL{"smb://besideone/share/"});
+    ASSERT_TRUE(first);
+    if (!smb.HasThreadSupport())
+      GTEST_SKIP() << "libsmbclient takes one call at a time here";
+    std::promise<void> readIn;
+    std::promise<void> release;
+    auto released = release.get_future();
+    std::thread reader{[&]
+                       {
+                         smb.CallOnOpenFile(*first,
+                                            [&](SMBCCTX*)
+                                            {
+                                              readIn.set_value();
+                                              released.wait();
+                                            });
+                       }};
+    readIn.get_future().wait();
+    const CSambaLogging logging{true};
+    auto made = std::async(std::launch::async,
+                           [] { return smb.GetContext(CURL{"smb://besidetwo/share/"}); });
+    EXPECT_EQ(std::future_status::timeout, made.wait_for(std::chrono::milliseconds(200)));
+    release.set_value();
+    reader.join();
+    const CSmbContextLease second = made.get();
+    ASSERT_TRUE(second);
+    EXPECT_TRUE(smb.CallsOneAtATime());
+    EXPECT_FALSE(CallsOnTwoContextsAtOnce(*first, *second));
   }
   smb.Deinit();
 }

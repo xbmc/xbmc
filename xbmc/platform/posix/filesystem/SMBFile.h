@@ -21,9 +21,11 @@
 
 #include <atomic>
 #include <cerrno>
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -42,6 +44,13 @@ typedef _SMBCFILE SMBCFILE;
  \brief Kodi's libsmbclient contexts, one for each server. Its lock is held to set libsmbclient up
  (smb.conf, and making and freeing contexts, as libsmbclient's configuration is global), and,
  where calls are made one at a time (CallsOneAtATime()), around every call.
+
+ libsmbclient isn't thread-safe, even with a context for each thread and thread functions given
+ (Samba bug 11413): a call that names a path, or sets up a session, goes through state of the
+ process's that it doesn't guard, such as the talloc parent strstr_m() makes its buffers under for a
+ path with characters outside ASCII, and Heimdal's random generator. So such calls are made one at a
+ time, whatever their contexts (Call()), and only the reads, writes and seeks of a file already
+ open, which use no more than its connection, at once (CallOnOpenFile()).
  */
 class CSMB : public CCriticalSection
 {
@@ -76,10 +85,19 @@ public:
   size_t GetMostConnections(const CURL& url);
 
   /*!
-   \brief Runs call on context, with what a call needs held: the context's lock, and where calls
-   are made one at a time (CallsOneAtATime()), this lock too. errno is as call left it.
+   \brief Runs call on context, with what a call needs held: the context's lock, the lock of the
+   calls made one at a time, as every call but the reads, writes and seeks of a file already open
+   is, and where all calls are (CallsOneAtATime()), this lock too. The call waits for its turn
+   without its context's lock. errno is as call left it.
    */
   void Call(CSmbContext& context, const std::function<void(SMBCCTX*)>& call);
+
+  /*!
+   \brief Runs a read, write or seek of a file already open on context, as Call() does but beside
+   other calls: it uses the file's connection and nothing of the process's. Where all calls are made
+   one at a time (CallsOneAtATime()), it takes its turn too.
+   */
+  void CallOnOpenFile(CSmbContext& context, const std::function<void(SMBCCTX*)>& call);
 
   /*!
    \brief Whether libsmbclient's calls are made one at a time, whatever their context: where it has
@@ -100,6 +118,10 @@ public:
 
 private:
   class CMaintenanceJob;
+  //! Call() and CallOnOpenFile(): the latter is made beside others, unless all are made one at a time
+  void MakeCall(CSmbContext& context, const std::function<void(SMBCCTX*)>& call, bool onOpenFile);
+  //! A read, write or seek made beside other calls has ended
+  void EndCallBeside();
   void CloseIdleContexts();
   std::shared_ptr<CSmbContext> NewContext(const std::string& key);
   //! Whether context's server takes it, as a session of its own, on url's share
@@ -120,6 +142,18 @@ private:
   std::atomic<int> m_sambaLogLevel{0};
   //! A maintenance job, which closes idle contexts, is queued or running
   std::atomic<bool> m_maintenancePending{false};
+  //! Held around each call made one at a time, every call but a read, write or seek made beside
+  //! others, and as a context is made or freed, but for the close of its connections; taken after
+  //! this lock and the call's context's lock where those are held, and waited for without the
+  //! context's lock
+  std::mutex m_callsLock;
+  //! The reads, writes and seeks being made beside other calls, and the closes of the connections of
+  //! contexts being freed, which a context made to log more than errors waits for (NewContext()), as
+  //! Samba formats what it logs in one buffer of the process's
+  std::atomic<unsigned int> m_callsBeside{0};
+  std::mutex m_besideLock;
+  //! Signalled, under m_besideLock, as the last of those ends
+  std::condition_variable m_besideEnded;
   static bool IsFirstInit;
 };
 
