@@ -1,0 +1,31 @@
+wasm: map off64_t to off_t
+
+Backport of libdvdread 261eba3e, in 7.1.x after 7.1.1.
+Remove when bumping libdvdread to 7.1.2.
+
+diff --git a/src/dvdread/dvd_filesystem.h b/src/dvdread/dvd_filesystem.h
+index 926b563..0461694 100644
+--- a/src/dvdread/dvd_filesystem.h
++++ b/src/dvdread/dvd_filesystem.h
+@@ -37,7 +37,7 @@ typedef __int64 off64_t;
+ #elif defined(__GLIBC__)
+ /* sys/types.h may have been included before _LARGEFILE64_SOURCE was defined. */
+ typedef __off64_t off64_t;
+-#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || defined(__DragonFly__)
++#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || defined(__DragonFly__) || defined (__wasm__)
+ /* off_t is already 64 bit here so off64_t is not provided. */
+ typedef off_t off64_t;
+ #endif
+diff --git a/src/file/file_posix.c b/src/file/file_posix.c
+index bde2544..f3e5b95 100644
+--- a/src/file/file_posix.c
++++ b/src/file/file_posix.c
+@@ -43,7 +43,7 @@
+ #include "filesystem.h"
+ 
+ #if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || \
+-    defined(__NetBSD__) || defined(__DragonFly__) || \
++    defined(__NetBSD__) || defined(__DragonFly__) || defined (__wasm__) || \
+     (defined(_FILE_OFFSET_BITS) && _FILE_OFFSET_BITS >= 64)
+ /* lseek handles off64_t offsets */
+ #else

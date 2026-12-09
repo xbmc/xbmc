@@ -33,7 +33,9 @@ if(NOT TARGET LIBRARY::${CMAKE_FIND_PACKAGE_NAME})
     endif()
 
     if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
-      list(APPEND patches "${CORE_SOURCE_DIR}/tools/depends/target/${${CMAKE_FIND_PACKAGE_NAME}_MODULE_LC}/07-emscripten-bswap.patch")
+      list(APPEND patches "${CORE_SOURCE_DIR}/tools/depends/target/${${CMAKE_FIND_PACKAGE_NAME}_MODULE_LC}/07-emscripten-bswap.patch"
+                          # Remove when bumping to 7.1.2
+                          "${CORE_SOURCE_DIR}/tools/depends/target/${${CMAKE_FIND_PACKAGE_NAME}_MODULE_LC}/10-emscripten-off64.patch")
     endif()
 
     generate_patchcommand("${patches}")
