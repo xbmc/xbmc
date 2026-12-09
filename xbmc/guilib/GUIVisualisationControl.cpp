@@ -89,6 +89,8 @@ CGUIVisualisationControl::CGUIVisualisationControl(const CGUIVisualisationContro
   ControlType = GUICONTROL_VISUALISATION;
 }
 
+CGUIVisualisationControl::~CGUIVisualisationControl() = default;
+
 std::string CGUIVisualisationControl::Name() const
 {
   if (m_instance == nullptr)
