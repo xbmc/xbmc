@@ -751,6 +751,38 @@ extern "C"
   } GAME_SIMD;
   //----------------------------------------------------------------------------
 
+  //============================================================================
+  /// @brief **Savestate quirks of a game client, as a bitmask**
+  ///
+  /// The values are the same as libretro's RETRO_SERIALIZATION_QUIRK_*.
+  ///
+  typedef enum GAME_SERIALIZATION_QUIRK
+  {
+    /// @brief The savestate can save and load a game, but is not good
+    /// enough for frame-exact features such as netplay
+    GAME_SERIALIZATION_QUIRK_INCOMPLETE = (1 << 0),
+
+    /// @brief Savestates fail until the game has run for some time
+    GAME_SERIALIZATION_QUIRK_MUST_INITIALIZE = (1 << 1),
+
+    /// @brief The savestate size can change while a game runs
+    GAME_SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE = (1 << 2),
+
+    /// @brief Set by a libretro frontend to say it supports a changing size
+    GAME_SERIALIZATION_QUIRK_FRONT_VARIABLE_SIZE = (1 << 3),
+
+    /// @brief A savestate can only be loaded in the session that made it
+    GAME_SERIALIZATION_QUIRK_SINGLE_SESSION = (1 << 4),
+
+    /// @brief A savestate can't be loaded on a system of other endianness
+    GAME_SERIALIZATION_QUIRK_ENDIAN_DEPENDENT = (1 << 5),
+
+    /// @brief A savestate can't be loaded on another platform, for example
+    /// one with another word size
+    GAME_SERIALIZATION_QUIRK_PLATFORM_DEPENDENT = (1 << 6),
+  } GAME_SERIALIZATION_QUIRK;
+  //----------------------------------------------------------------------------
+
   ///@}
 
   //--==----==----==----==----==----==----==----==----==----==----==----==----==--
@@ -1772,6 +1804,15 @@ extern "C"
      * Call it after RCOnGameLoaded(). Since game API 8.5.0.
      */
     void (*RCOnAchievementSets)(KODI_HANDLE kodiInstance, const game_rc_achievement_sets* data);
+
+    /*!
+     * @brief Tell Kodi the savestate quirks, a bitmask of GAME_SERIALIZATION_QUIRK.
+     *
+     * With GAME_SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE Kodi calls
+     * SerializeSize() before each savestate, not only once. The quirks last
+     * until the instance is destroyed. Since game API 8.8.0.
+     */
+    void (*SetSerializationQuirks)(KODI_HANDLE kodiInstance, uint64_t quirks);
   } AddonToKodiFuncTable_Game;
 
   /*!

@@ -123,7 +123,19 @@ private:
   void UpdateMemoryStream();
   struct Snapshot
   {
+    void Reserve(size_t size)
+    {
+      if (size > memoryCapacity)
+      {
+        memory = std::make_unique<uint32_t[]>((size + sizeof(uint32_t) - 1) / sizeof(uint32_t));
+        memoryCapacity = size;
+      }
+      memorySize = size;
+    }
+
     std::unique_ptr<uint32_t[]> memory;
+    size_t memorySize{0};
+    size_t memoryCapacity{0};
     std::vector<uint8_t> achievements;
     std::optional<GAME::GameClientDiscState> discState;
     CRPRenderManager::VideoFrame video;
