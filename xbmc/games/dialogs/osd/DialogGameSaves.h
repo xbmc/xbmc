@@ -29,7 +29,7 @@ class CDialogGameSaves : public CGUIDialog
 {
 public:
   CDialogGameSaves();
-  ~CDialogGameSaves() override = default;
+  ~CDialogGameSaves() override;
 
   // implementation of CGUIControl via CGUIDialog
   bool OnMessage(CGUIMessage& message) override;
