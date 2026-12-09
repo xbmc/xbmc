@@ -53,6 +53,8 @@ CActiveAEStream::CActiveAEStream(AEAudioFormat* format, unsigned int streamid, C
   m_clockSpeed = 1.0;
 }
 
+CActiveAEStream::~CActiveAEStream() = default;
+
 void CActiveAEStream::IncFreeBuffers()
 {
   std::unique_lock lock(m_streamLock);
