@@ -5,7 +5,8 @@ DEPS = ../../Makefile.include LIBDVDREAD-VERSION Makefile ../../download-files.i
                                   04-win-uwp_compat.patch \
                                   05-win-remove_stat.patch \
                                   07-emscripten-bswap.patch \
-                                  09-win-file_win32-unistd.patch
+                                  09-win-file_win32-unistd.patch \
+                                  10-emscripten-off64.patch
 
 MESON_BUILD_TYPE=release
 
@@ -47,8 +48,10 @@ ifeq ($(TARGET_PLATFORM),windows)
 	cd $(PLATFORM); patch -p1 -i ../05-win-remove_stat.patch
 	cd $(PLATFORM); patch -p1 -i ../09-win-file_win32-unistd.patch
 endif
+# Remove 10-emscripten-off64.patch when bumping to 7.1.2
 ifeq ($(OS),wasm)
 	cd $(PLATFORM); patch -p1 -i ../07-emscripten-bswap.patch
+	cd $(PLATFORM); patch -p1 -i ../10-emscripten-off64.patch
 endif
 	cd $(PLATFORM); $(CONFIGURE)
 	touch $@
