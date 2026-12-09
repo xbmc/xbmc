@@ -254,6 +254,40 @@ TEST(TestBitstreamConverter, HevcExtradataContainsOnlyParameterSets)
   EXPECT_EQ(end, std::search(begin, end, hdr10Plus.begin(), hdr10Plus.end()));
 }
 
+TEST(TestBitstreamConverter, HevcDoviRpuIsLastNal)
+{
+  const auto extraData = MakeHvcc(4, {{0x40, 1, 0x80}, {0x42, 1, 0x80}, {0x44, 1, 0x80}});
+  CBitstreamConverter converter;
+  ASSERT_TRUE(
+      converter.Open(AV_CODEC_ID_HEVC, extraData.data(), static_cast<int>(extraData.size())));
+  converter.SetRemoveHdr10Plus(true);
+
+  // slice, RPU, suffix SEI (decoded picture hash)
+  auto packet = MakePacket(4, {{0x02, 1, 0x80}, {0x7c, 1, 0x19, 0x80}, {0x50, 1, 0x84, 1, 0x80}});
+  ASSERT_TRUE(converter.Convert(packet.data(), static_cast<int>(packet.size())));
+  const std::vector<uint8_t> expected{0,    0, 0,    1, 0x02, 1, 0x80, 0,    0, 1,    0x50, 1,
+                                      0x84, 1, 0x80, 0, 0,    0, 1,    0x7c, 1, 0x19, 0x80};
+  ASSERT_EQ(expected.size(), converter.GetConvertSize());
+  EXPECT_TRUE(std::equal(expected.begin(), expected.end(), converter.GetConvertBuffer()));
+}
+
+TEST(TestBitstreamConverter, HevcDoviRpuBeforeEndOfSequence)
+{
+  const auto extraData = MakeHvcc(4, {{0x40, 1, 0x80}, {0x42, 1, 0x80}, {0x44, 1, 0x80}});
+  CBitstreamConverter converter;
+  ASSERT_TRUE(
+      converter.Open(AV_CODEC_ID_HEVC, extraData.data(), static_cast<int>(extraData.size())));
+  converter.SetRemoveHdr10Plus(true);
+
+  // slice, RPU, end of sequence, end of bitstream
+  auto packet = MakePacket(4, {{0x02, 1, 0x80}, {0x7c, 1, 0x19, 0x80}, {0x48, 1}, {0x4a, 1}});
+  ASSERT_TRUE(converter.Convert(packet.data(), static_cast<int>(packet.size())));
+  const std::vector<uint8_t> expected{0,    0,    0, 1, 0x02, 1,    0x80, 0, 0, 0, 1,    0x7c, 1,
+                                      0x19, 0x80, 0, 0, 1,    0x48, 1,    0, 0, 1, 0x4a, 1};
+  ASSERT_EQ(expected.size(), converter.GetConvertSize());
+  EXPECT_TRUE(std::equal(expected.begin(), expected.end(), converter.GetConvertBuffer()));
+}
+
 TEST(TestBitstreamConverterMpeg2, SequenceHeader)
 {
   // 1920x1080, aspect_ratio_information 3 (16:9), frame_rate_code 3 (25 fps)
