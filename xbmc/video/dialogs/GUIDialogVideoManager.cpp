@@ -64,6 +64,8 @@ CGUIDialogVideoManager::CGUIDialogVideoManager(int windowId)
   m_loadType = KEEP_IN_MEMORY;
 }
 
+CGUIDialogVideoManager::~CGUIDialogVideoManager() = default;
+
 bool CGUIDialogVideoManager::OnMessage(CGUIMessage& message)
 {
   switch (message.GetMessage())
