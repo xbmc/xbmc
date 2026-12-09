@@ -267,6 +267,111 @@ TEST_F(TestSmbContextPool, RetiringAllClosesTheUnusedAndKeepsTheUsed)
   EXPECT_TRUE(created[0].expired());
 }
 
+// As the device wakes from sleep: the contexts without users are handed back, to be closed on a job,
+// taken out as the others are retired
+TEST_F(TestSmbContextPool, RetiringAllHandsTheUnusedBackToClose)
+{
+  std::vector<std::weak_ptr<CSmbContext>> created;
+  const auto create = [&created]
+  {
+    auto context = std::make_shared<CSmbContext>(KEY, nullptr);
+    created.push_back(context);
+    return context;
+  };
+
+  CSmbContextLease used = m_pool.Checkout(KEY, 2, create);
+  m_pool.Checkout(KEY, 2, create).Reset();
+  ASSERT_EQ(2u, created.size());
+
+  std::vector<std::shared_ptr<CSmbContext>> unused = m_pool.RetireAll();
+  ASSERT_EQ(1u, unused.size());
+  EXPECT_EQ(created[1].lock(), unused.front());
+  EXPECT_TRUE(unused.front()->IsRetired());
+  EXPECT_EQ(0u, m_pool.Count(KEY));
+  unused.clear();
+  EXPECT_TRUE(created[1].expired());
+
+  EXPECT_FALSE(created[0].expired());
+  used.Reset();
+  EXPECT_TRUE(created[0].expired());
+}
+
+// As the device goes to sleep or wakes: a server that takes one session at a time would refuse a new
+// one while a context retired with the others logs off
+TEST_F(TestSmbContextPool, ACheckoutWaitsWhileAContextRetiredWithTheOthersCloses)
+{
+  Checkout().Reset();
+  std::vector<std::shared_ptr<CSmbContext>> closing = m_pool.RetireAll(true);
+  ASSERT_EQ(1u, closing.size());
+
+  std::atomic<bool> closed{false};
+  std::atomic<bool> madeOnceClosed{false};
+  std::thread checkout(
+      [this, &closed, &madeOnceClosed]
+      {
+        const CSmbContextLease lease =
+            m_pool.Checkout(KEY, MAX_CONTEXTS,
+                            [&closed, &madeOnceClosed]
+                            {
+                              madeOnceClosed = closed.load();
+                              return std::make_shared<CSmbContext>(KEY, nullptr);
+                            });
+      });
+  // the checkout is waiting for the close before it is reported
+  const auto deadline = std::chrono::steady_clock::now() + 1s;
+  while (m_pool.WaitingForClose() == 0 && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(1ms);
+  const bool waiting = m_pool.WaitingForClose() == 1;
+  closing.clear();
+  closed = true;
+  m_pool.Closed(KEY);
+  checkout.join();
+  EXPECT_TRUE(waiting);
+  EXPECT_TRUE(madeOnceClosed);
+}
+
+// As a file whose connection got no answer leaves its context to close: the context is handed back
+// with its last use, and counted as closing until then
+TEST_F(TestSmbContextPool, RetiringWithAUseHandsTheContextBackWithItsLastUse)
+{
+  CSmbContextLease file = Checkout(KEY, 1);
+  CSmbContextLease call = Checkout(KEY, 1);
+  ASSERT_EQ(&*file, &*call);
+  // not its last use
+  EXPECT_FALSE(m_pool.RetireAndRelease(std::move(call)));
+  EXPECT_TRUE(file->IsRetired());
+  EXPECT_EQ(0u, m_pool.Count(KEY));
+
+  std::shared_ptr<CSmbContext> last = m_pool.RetireAndRelease(std::move(file));
+  ASSERT_TRUE(last);
+  EXPECT_TRUE(last->IsRetired());
+
+  // a checkout for the server waits for its close before it is reported
+  std::atomic<bool> closed{false};
+  std::atomic<bool> madeOnceClosed{false};
+  std::thread checkout(
+      [this, &closed, &madeOnceClosed]
+      {
+        const CSmbContextLease lease =
+            m_pool.Checkout(KEY, MAX_CONTEXTS,
+                            [&closed, &madeOnceClosed]
+                            {
+                              madeOnceClosed = closed.load();
+                              return std::make_shared<CSmbContext>(KEY, nullptr);
+                            });
+      });
+  const auto deadline = std::chrono::steady_clock::now() + 1s;
+  while (m_pool.WaitingForClose() == 0 && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(1ms);
+  const bool waiting = m_pool.WaitingForClose() == 1;
+  last.reset();
+  closed = true;
+  m_pool.Closed(KEY);
+  checkout.join();
+  EXPECT_TRUE(waiting);
+  EXPECT_TRUE(madeOnceClosed);
+}
+
 // The idle check runs on the UI thread
 TEST_F(TestSmbContextPool, AnIdleCheckDoesntWaitForAContextBeingMade)
 {

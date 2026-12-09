@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -51,6 +52,12 @@ public:
   }
   void ResumeResolve() { m_allowResolve.Set(); }
   void FailNextOpen(int error) { m_nextOpenError = error; }
+  void FailNextOpens(int error, int count)
+  {
+    m_opensError = error;
+    m_opensToFail = count;
+  }
+  void SetAnswerWait(std::chrono::milliseconds wait) { m_answerWait = wait; }
   void FailNextRead(int error) { m_nextReadError = error; }
   void FailAllReads(int error) { m_readError = error; }
   void ReturnUnexpectedEofOnNextRead() { m_unexpectedEofOnNextRead = true; }
@@ -71,6 +78,11 @@ public:
   std::weak_ptr<CSmbContext> LastContextMade() const { return m_lastContextMade; }
   //! The calls made with a handle on another context than the one it was opened on
   int WrongContextCalls() const { return m_wrongContextCalls; }
+  //! The files closed, and those left to their contexts to close (Abandon())
+  int Closes() const { return m_closes; }
+  int Abandoned() const { return m_abandoned; }
+  //! The contexts a file left so handed back with their last use, to close
+  int ContextsHandedBack() const { return m_handedBack; }
   //! Stops handing out the contexts made so far, as CSMB::Deinit() does
   void RetireContexts() { m_pool.RetireAll(); }
 
@@ -106,6 +118,12 @@ public:
     {
       errno = m_nextOpenError;
       m_nextOpenError = 0;
+      return nullptr;
+    }
+    if (m_opensToFail > 0)
+    {
+      --m_opensToFail;
+      errno = m_opensError;
       return nullptr;
     }
 
@@ -230,6 +248,7 @@ public:
 
   int Close(CSmbContext& context, SMBCFILE* file) override
   {
+    ++m_closes;
     if (!OnItsContext(context, file))
       return -1;
     m_handles.erase(file);
@@ -256,6 +275,20 @@ public:
     return 0;
   }
 
+  void Abandon(CSmbContextLease context, SMBCFILE* file) override
+  {
+    ++m_abandoned;
+    // closed with its context, at once here, as CSMB::Abandon() closes it on a job
+    m_handles.erase(file);
+    const std::string key = context->GetKey();
+    if (m_pool.RetireAndRelease(std::move(context)))
+    {
+      ++m_handedBack;
+      m_pool.Closed(key);
+    }
+  }
+  std::chrono::milliseconds AnswerWait() override { return m_answerWait; }
+
 private:
   struct Handle
   {
@@ -279,6 +312,12 @@ private:
   uintptr_t m_nextHandle{100};
   int m_openCount{0};
   int m_nextOpenError{0};
+  int m_opensError{0};
+  int m_opensToFail{0};
+  std::chrono::milliseconds m_answerWait{10000};
+  int m_closes{0};
+  int m_abandoned{0};
+  int m_handedBack{0};
   int m_nextReadError{0};
   int m_readError{0};
   int m_nextSeekError{0};
@@ -922,6 +961,144 @@ TEST_F(TestSMBFileRecovery, FilesOfOtherServersAreOnOtherContexts)
   EXPECT_EQ(0, operations.WrongContextCalls());
 }
 
+// A read without an answer, as on a connection that died across a device's sleep: closing the file
+// would wait for libsmbclient's timeout twice, so the file is left to its context to close, and
+// reopened on another
+TEST_F(TestSMBFileRecovery, AFileWhoseReadGetsNoAnswerIsLeftToItsContextAndReopenedOnAnother)
+{
+  CFakeSMBFileOperations operations;
+  TestSMBFile file{operations};
+  std::array<std::byte, 16> buffer{};
+
+  ASSERT_TRUE(file.Open(CURL{"smb://127.0.0.1/share/movie.mkv"}));
+  operations.FailNextRead(ETIMEDOUT);
+  ASSERT_EQ(static_cast<ssize_t>(buffer.size()), file.Read(buffer.data(), buffer.size()));
+  EXPECT_EQ(16, file.GetPosition());
+
+  EXPECT_EQ(0, operations.Closes());
+  EXPECT_EQ(1, operations.Abandoned());
+  EXPECT_EQ(1, operations.ContextsHandedBack());
+  EXPECT_EQ(2, operations.ContextsMade());
+  EXPECT_EQ(0, operations.WrongContextCalls());
+}
+
+TEST_F(TestSMBFileRecovery, AFileWhoseReadTheServerAnswersIsClosedThere)
+{
+  CFakeSMBFileOperations operations;
+  TestSMBFile file{operations};
+  std::array<std::byte, 16> buffer{};
+
+  ASSERT_TRUE(file.Open(CURL{"smb://127.0.0.1/share/movie.mkv"}));
+  operations.FailNextRead(ECONNRESET);
+  ASSERT_EQ(static_cast<ssize_t>(buffer.size()), file.Read(buffer.data(), buffer.size()));
+
+  EXPECT_EQ(1, operations.Closes());
+  EXPECT_EQ(0, operations.Abandoned());
+  EXPECT_EQ(1, operations.ContextsMade());
+}
+
+TEST_F(TestSMBFileRecovery, AFileWhoseSeekGetsNoAnswerIsLeftToItsContextAndReopenedOnAnother)
+{
+  CFakeSMBFileOperations operations;
+  TestSMBFile file{operations};
+  std::array<std::byte, 16> buffer{};
+
+  ASSERT_TRUE(file.Open(CURL{"smb://127.0.0.1/share/movie.mkv"}));
+  operations.FailNextSeek(ETIMEDOUT);
+  EXPECT_EQ(1024, file.Seek(1024, SEEK_SET));
+  EXPECT_EQ(static_cast<ssize_t>(buffer.size()), file.Read(buffer.data(), buffer.size()));
+  EXPECT_EQ(1040, file.GetPosition());
+
+  EXPECT_EQ(0, operations.Closes());
+  EXPECT_EQ(1, operations.Abandoned());
+  EXPECT_EQ(2, operations.ContextsMade());
+}
+
+// As the device woke before its network was back: once a read got no answer, a reopen that gets
+// none is tried again past the attempts a recovery has, until the server answers
+TEST_F(TestSMBFileRecovery, AReopenWithoutAnAnswerIsTriedAgainUntilTheServerAnswers)
+{
+  CFakeSMBFileOperations operations;
+  TestSMBFile file{operations};
+  std::array<std::byte, 16> buffer{};
+
+  ASSERT_TRUE(file.Open(CURL{"smb://127.0.0.1/share/movie.mkv"}));
+  operations.FailNextRead(ETIMEDOUT);
+  operations.FailNextOpens(ENETUNREACH, 4);
+  EXPECT_EQ(static_cast<ssize_t>(buffer.size()), file.Read(buffer.data(), buffer.size()));
+  // the first open, the four without an answer, and the one answered
+  EXPECT_EQ(6, operations.OpenCount());
+}
+
+// as one through a tunnel or forward that drops the connection while the server can't be reached
+TEST_F(TestSMBFileRecovery, AReopenThatIsResetAfterAReadWithoutAnAnswerIsTriedAgainToo)
+{
+  CFakeSMBFileOperations operations;
+  TestSMBFile file{operations};
+  std::array<std::byte, 16> buffer{};
+
+  ASSERT_TRUE(file.Open(CURL{"smb://127.0.0.1/share/movie.mkv"}));
+  operations.FailNextRead(ETIMEDOUT);
+  operations.FailNextOpens(ECONNRESET, 4);
+  EXPECT_EQ(static_cast<ssize_t>(buffer.size()), file.Read(buffer.data(), buffer.size()));
+  EXPECT_EQ(6, operations.OpenCount());
+}
+
+// a recovery the server answered keeps to its attempts
+TEST_F(TestSMBFileRecovery, AReopenThatIsResetAfterAReadTheServerAnsweredIsTriedOnlyItsAttempts)
+{
+  CFakeSMBFileOperations operations;
+  TestSMBFile file{operations};
+  std::array<std::byte, 16> buffer{};
+
+  ASSERT_TRUE(file.Open(CURL{"smb://127.0.0.1/share/movie.mkv"}));
+  operations.FailNextRead(ECONNRESET);
+  operations.FailNextOpens(ECONNRESET, 4);
+  EXPECT_EQ(-1, file.Read(buffer.data(), buffer.size()));
+  EXPECT_EQ(ECONNRESET, errno);
+  // the first open, and the recovery's three attempts
+  EXPECT_EQ(4, operations.OpenCount());
+}
+
+// for no longer than closing the file would have waited
+TEST_F(TestSMBFileRecovery, AReopenWithoutAnAnswerIsTriedAgainOnlyAWhile)
+{
+  CFakeSMBFileOperations operations;
+  TestSMBFile file{operations};
+  std::array<std::byte, 16> buffer{};
+  operations.SetAnswerWait(std::chrono::milliseconds{300});
+
+  ASSERT_TRUE(file.Open(CURL{"smb://127.0.0.1/share/movie.mkv"}));
+  operations.FailNextRead(ETIMEDOUT);
+  operations.FailNextOpens(ENETUNREACH, 1000);
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_EQ(-1, file.Read(buffer.data(), buffer.size()));
+  EXPECT_EQ(ENETUNREACH, errno);
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds{2});
+  EXPECT_LE(operations.OpenCount(), 4);
+}
+
+TEST_F(TestSMBFileRecovery, AReadWithoutAnAnswerLeftToItsCallerToRetryReopensOnceTheServerAnswers)
+{
+  CFakeSMBFileOperations operations;
+  TestSMBFile file{operations};
+  bool retry = false;
+  std::array<std::byte, 16> buffer{};
+
+  ASSERT_TRUE(file.Open(CURL{"smb://127.0.0.1/share/movie.mkv"}));
+  ASSERT_EQ(0, file.IoControl(IOControl::SET_RETRY, &retry));
+  operations.FailNextRead(ETIMEDOUT);
+  ASSERT_EQ(-1, file.Read(buffer.data(), buffer.size()));
+  EXPECT_EQ(0, operations.Closes());
+  EXPECT_EQ(1, operations.Abandoned());
+
+  operations.FailNextOpen(ENETUNREACH);
+  EXPECT_EQ(-1, file.Read(buffer.data(), buffer.size()));
+  EXPECT_EQ(ENETUNREACH, errno);
+  EXPECT_EQ(static_cast<ssize_t>(buffer.size()), file.Read(buffer.data(), buffer.size()));
+  EXPECT_EQ(2, operations.ContextsMade());
+}
+
 TEST(TestSMBServerKey, AServerIsKnownByItsHostInLowerCaseAndItsPort)
 {
   EXPECT_EQ("mediabox", CSMB::GetServerKey(CURL{"smb://MediaBox/share/film.mkv"}));
@@ -951,6 +1128,45 @@ TEST(TestSMBServerKey, AnIPv6AddressKeepsItsScopeAsGiven)
   lower.SetHostName("fe80::1%eth0");
   EXPECT_EQ("[fe80::1%ETH0]", CSMB::GetServerKey(upper));
   EXPECT_EQ("[fe80::1%eth0]", CSMB::GetServerKey(lower));
+}
+
+// As a share check that times out on a device waking from sleep: that isn't the share refusing a
+// session
+TEST(TestSMBConnectionError, ACheckWithoutAnAnswerIsntTheServersAnswer)
+{
+  for (const int error : {ETIMEDOUT, ENETDOWN, ENETUNREACH, EHOSTDOWN, EHOSTUNREACH})
+    EXPECT_TRUE(CSMB::IsConnectionError(error)) << error;
+  for (const int error : {0, EACCES, EPERM, ENOENT, EINVAL, EIO, ENODEV})
+    EXPECT_FALSE(CSMB::IsConnectionError(error)) << error;
+}
+
+// A server at its limit of sessions refuses another as an error of the share check (EINVAL, from
+// Samba's 'max connections' or Windows' STATUS_REQUEST_NOT_ACCEPTED), or turns the connection away:
+// Samba's 'max smbd processes' closes it, which libsmbclient gives as ECONNABORTED, and a reset
+// comes back as ENETRESET
+TEST(TestSMBConnectionError, AConnectionTheServerRefusesOrClosesIsItsAnswer)
+{
+  for (const int error : {ECONNREFUSED, ECONNABORTED, ENETRESET, ECONNRESET, EPIPE, ENOTCONN})
+    EXPECT_FALSE(CSMB::IsConnectionError(error)) << error;
+}
+
+// Deinit() and Reset() close the contexts without users, a checkout for their server waiting for
+// those closes: no longer than they take
+TEST(TestSMBContexts, ThoseClosedAsAllAreRetiredHoldUpACheckoutOnlyUntilClosed)
+{
+  smb.Deinit();
+  for (const bool reset : {false, true})
+  {
+    ASSERT_TRUE(smb.GetContext(CURL{"smb://retiredone/share/"})) << reset;
+    const auto start = std::chrono::steady_clock::now();
+    if (reset)
+      smb.Reset();
+    else
+      smb.Deinit();
+    EXPECT_TRUE(smb.GetContext(CURL{"smb://retiredone/share/"})) << reset;
+    EXPECT_LT(std::chrono::steady_clock::now() - start, CSmbContextPool::CLOSE_WAIT) << reset;
+  }
+  smb.Deinit();
 }
 
 TEST(TestSMBServerKey, AnIPv6AddressIsntTakenWithItsPortForAnother)

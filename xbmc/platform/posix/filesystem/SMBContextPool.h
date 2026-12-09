@@ -84,6 +84,8 @@ public:
   CSmbContext* operator->() const { return m_context.get(); }
 
 private:
+  friend class CSmbContextPool;
+
   CSmbContextPool* m_pool = nullptr;
   std::shared_ptr<CSmbContext> m_context;
 };
@@ -122,8 +124,21 @@ public:
 
   //! \brief Stops handing a context out. It is closed once its last user releases it.
   void Retire(const CSmbContext& context);
-  //! \brief Retires every context
-  void RetireAll();
+  /*!
+   \brief Retires every context. Those in use are closed as their last users release them.
+   \param countClosing where true, each context handed back is counted as closing, as
+   TakeOneUnused() counts one, until the caller reports it Closed(): meanwhile a checkout for a
+   server left with no contexts waits for them, up to CLOSE_WAIT
+   \return those without users, taken out as the others are retired, for the caller to close
+   */
+  std::vector<std::shared_ptr<CSmbContext>> RetireAll(bool countClosing = false);
+  /*!
+   \brief Retires the lease's context and lets go of the lease's use of it.
+   \return the context, where that was its last use, for the caller to close, counted as closing
+   until the caller reports it Closed(), as RetireAll(true) counts those it hands back; else empty,
+   and the context is closed as its last user releases it
+   */
+  std::shared_ptr<CSmbContext> RetireAndRelease(CSmbContextLease lease);
 
   /*!
    \brief Retires a context its server wouldn't take, as a server does that limits its sessions,
@@ -156,7 +171,7 @@ public:
    a new one while the old one logs off.
    */
   std::shared_ptr<CSmbContext> TakeOneUnused(TimePoint now);
-  //! \brief A context of key's that TakeOneUnused() took out has been closed
+  //! \brief A context of key's that TakeOneUnused() or RetireAll(true) took out has been closed
   void Closed(const std::string& key);
   //! \brief The checkouts waiting for a context to close, as tests wait for
   size_t WaitingForClose() const;
@@ -169,7 +184,9 @@ public:
 
 private:
   friend class CSmbContextLease;
-  void Release(CSmbContext& context);
+  //! A lease lets go of its context, and of its reference to it under m_lock, so that a context
+  //! taken for unused from then on, as by RetireAll(), is held by its taker alone
+  void Release(std::shared_ptr<CSmbContext> lease);
   //! The confirmed context with the fewest users, the oldest of those with as few, if any
   static std::shared_ptr<CSmbContext> LeastUsedConfirmed(
       const std::vector<std::shared_ptr<CSmbContext>>& contexts);
@@ -177,7 +194,7 @@ private:
   mutable CCriticalSection m_lock;
   // server -> contexts, oldest first
   std::map<std::string, std::vector<std::shared_ptr<CSmbContext>>> m_contexts;
-  // server -> its contexts TakeOneUnused() took out that aren't closed yet
+  // server -> its contexts TakeOneUnused() or RetireAll(true) took out that aren't closed yet
   std::map<std::string, unsigned int> m_closing;
   size_t m_waitingForClose = 0;
   XbmcThreads::ConditionVariable m_closed;

@@ -21,6 +21,7 @@
 
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
@@ -57,8 +58,26 @@ class CSMB : public CCriticalSection
 public:
   CSMB();
   ~CSMB();
-  //! \brief Closes every context once its users have released it
+  /*!
+   \brief Closes every context: those without users now, those in use once their users have
+   released them. Until each of the former is closed, a checkout for its server, where the server
+   has no other context, waits for it, as for an idle one (CSmbContextPool::CLOSE_WAIT).
+   */
   void Deinit();
+  /*!
+   \brief Gives calls new contexts from now on, as after the device woke from sleep, when the
+   connections of those it had may have died with the network. Those in use close as their users
+   release them, the others on a job for each server, as logging off a dead connection waits for its
+   timeout; a checkout waits for those as Deinit() has it.
+   */
+  void Reset();
+  /*!
+   \brief Leaves a file open on its context, as one whose connection got no answer, retires the
+   context, and lets go of the use of it. The file is closed as the context is, before its
+   connections: on a job where that was its last use, counted as closing as Reset() has those it
+   closes; else as its last user releases it.
+   */
+  void Abandon(CSmbContextLease context, SMBCFILE* file);
   //! \brief Closes the contexts that have been unused for long enough, on a job
   void CheckIfIdle();
 
@@ -71,6 +90,10 @@ public:
   //! \brief The key the contexts of url's server are pooled under: its host in lower case, an IPv6
   //! address in brackets, and its port where it has one other than 445, SMB's own
   static std::string GetServerKey(const CURL& url);
+  //! \brief Whether a call got no answer from its server, as where it timed out or the network
+  //! couldn't reach the server, rather than the server's answer. A server that refuses or closes a
+  //! connection answers, as one at its limit of sessions does.
+  static bool IsConnectionError(int error);
   /*!
    \brief The most contexts a server is given: <network><smbmaxconnections> where libsmbclient
    takes calls on several threads at once, else one
@@ -123,9 +146,15 @@ private:
   //! A read, write or seek made beside other calls has ended
   void EndCallBeside();
   void CloseIdleContexts();
+  //! Closes the contexts CSmbContextPool::RetireAll(true) handed back, one at a time, reporting each
+  //! closed to the pool
+  void CloseRetired(std::vector<std::shared_ptr<CSmbContext>> contexts);
+  //! Closes contexts as CloseRetired() does, on a job of their own where there is a job manager
+  void CloseRetiredOnJob(std::vector<std::shared_ptr<CSmbContext>> contexts);
   std::shared_ptr<CSmbContext> NewContext(const std::string& key);
-  //! Whether context's server takes it, as a session of its own, on url's share
-  bool TakesSession(CSmbContext& context, const CURL& url);
+  //! Whether context's server takes it, as a session of its own, on url's share; where not, error
+  //! is set to the call's errno
+  bool TakesSession(CSmbContext& context, const CURL& url, int* error = nullptr);
   void FreeContext(SMBCCTX* context);
   void WriteConfig(const std::string& home);
 
@@ -184,6 +213,17 @@ public:
   virtual int FStat(CSmbContext& context, SMBCFILE* file, struct stat* buffer) = 0;
   virtual int Unlink(CSmbContext& context, const std::string& path) = 0;
   virtual int Rename(CSmbContext& context, const std::string& from, const std::string& to) = 0;
+
+  /*!
+   \brief Lets go of a file without closing it, with the use of the context it is open on: the
+   context is retired, and closes with the file once its last user lets go of it, on a job where
+   that is this use. For a file whose connection got no answer, which closing would wait on for
+   libsmbclient's timeout twice: for the CLOSE, and, as libsmbclient then drops the connection, for
+   its TREE_DISCONNECT.
+   */
+  virtual void Abandon(CSmbContextLease context, SMBCFILE* file) = 0;
+  //! How long a file left so is reopened again while its server doesn't answer
+  virtual std::chrono::milliseconds AnswerWait() = 0;
 };
 
 constexpr bool IsReconnectableReadError(int error) noexcept
@@ -252,6 +292,18 @@ private:
                               int whence,
                               const std::string& reopenPath,
                               int64_t& resolvedPosition);
+  //! Lets go of file, which failed with error, and was taken off the file. Where error is no answer
+  //! (CSMB::IsConnectionError()), it is left to its context to close (Abandon()), with the context.
+  void LetGoOfFailedFileLocked(SMBCFILE* file, int error);
+  //! Whether a reopen that failed with error is tried again
+  bool MayRetryReopenLocked(int error) const;
+  //! Whether a reopen that failed with error is tried again, attempts spent or not, as until
+  //! m_answerDeadline after the file was left to its context: where it got no answer, or one worth
+  //! a reconnect, as a tunnel or forward that takes the connection gives while it can't reach the
+  //! server
+  bool AwaitingAnswerLocked(int error) const;
+  //! The wait before the next attempt to reopen
+  std::chrono::milliseconds RecoveryBackoffLocked() const;
 
   SMBFileRecovery::ISMBFileOperations& m_fileOperations;
   //! Guards the file's state. Taken before a context's lock, never after it.
@@ -265,5 +317,8 @@ private:
   uint64_t m_reopenInProgressGeneration{0};
   unsigned int m_recoveryAttempts{0};
   int m_lastRecoveryError{0};
+  //! Until when a reopen that gets no answer is tried again, set as a file is first left to its
+  //! context in a recovery: the server may answer once the network is back, as after the device woke
+  std::chrono::steady_clock::time_point m_answerDeadline{};
 };
 }
