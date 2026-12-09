@@ -149,7 +149,7 @@ protected:
   friend class CActiveAE;
   friend class CEngineStats;
   CActiveAEStream(AEAudioFormat *format, unsigned int streamid, CActiveAE *ae);
-  ~CActiveAEStream() override = default;
+  ~CActiveAEStream() override;
   void FadingFinished();
   void IncFreeBuffers();
   void DecFreeBuffers();
