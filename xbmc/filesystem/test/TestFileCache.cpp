@@ -6,8 +6,11 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "ServiceBroker.h"
 #include "URL.h"
 #include "filesystem/FileCache.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 #include "threads/Event.h"
 #include "threads/test/TestHelpers.h"
 
@@ -421,4 +424,32 @@ TEST(TestFileCache, EOFDoesNotReplayCompletedSeek)
   EXPECT_EQ(0, value);
   EXPECT_EQ(1, cache.GetPosition());
   cache.Close();
+}
+
+TEST(TestFileCache, UnknownSizeDiskCacheDoesNotStarve)
+{
+  using namespace std::chrono_literals;
+
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  ASSERT_TRUE(settings);
+  const int memorySize = settings->GetInt(CSettings::SETTING_FILECACHE_MEMORYSIZE);
+  settings->SetInt(CSettings::SETTING_FILECACHE_MEMORYSIZE, 0);
+
+  auto source = std::make_unique<CGatedFileCacheSource>();
+  auto* sourcePtr = source.get();
+  sourcePtr->SetLength(0); // unknown size, as with streams
+  ssize_t result = -1;
+  {
+    TestFileCache cache{READ_AUDIO_VIDEO, std::move(source)};
+    if (cache.Open(CURL{"mock://server/stream"}))
+    {
+      sourcePtr->AllowFirstRead();
+      unsigned char value = 0xff;
+      result = cache.Read(&value, 1);
+      cache.Close();
+    }
+  }
+  settings->SetInt(CSettings::SETTING_FILECACHE_MEMORYSIZE, memorySize);
+
+  EXPECT_EQ(1, result);
 }
