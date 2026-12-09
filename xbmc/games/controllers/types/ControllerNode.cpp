@@ -36,6 +36,13 @@ CControllerNode::CControllerNode() : m_hub(new CControllerHub)
 {
 }
 
+CControllerNode::CControllerNode(const CControllerNode& other)
+{
+  *this = other;
+}
+
+CControllerNode::CControllerNode(CControllerNode&& other) noexcept = default;
+
 CControllerNode::~CControllerNode() = default;
 
 CControllerNode& CControllerNode::operator=(const CControllerNode& rhs)
