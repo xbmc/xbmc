@@ -8,6 +8,10 @@
 
 #include "Win32PowerSyscall.h"
 
+#include "ServiceBroker.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPlayer.h"
+#include "powermanagement/WinIdleTimer.h"
 #include "utils/SystemInfo.h"
 #include "utils/log.h"
 
@@ -140,6 +144,16 @@ bool CWin32PowerSyscall::Powerdown()
 }
 bool CWin32PowerSyscall::Suspend()
 {
+  if (m_hascapabilities && m_capabilities.AoAc == TRUE)
+  {
+    // Let Windows quiesce playback and its power request before Modern Standby.
+    auto& components = CServiceBroker::GetAppComponents();
+    const auto appPlayer = components.GetComponent<CApplicationPlayer>();
+    if (appPlayer && appPlayer->IsPlayingVideo() && !appPlayer->IsPaused() &&
+        appPlayer->CanPause())
+      appPlayer->Pause();
+    CWinIdleTimer::SetKeepAwake(false);
+  }
   return m_worker.QueryStateChange(POWERSTATE_SUSPEND);
 }
 bool CWin32PowerSyscall::Hibernate()
