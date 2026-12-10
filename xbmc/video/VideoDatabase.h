@@ -177,6 +177,29 @@ public:
   bool Open() override;
   bool CommitTransaction() override;
 
+  /*!
+   \brief While one lives, the connection keeps the id of each actor it writes, by name, and the
+   art it last wrote of each, so that an actor written again asks the database nothing unless its
+   art changed: for a scan, whose videos share their casts, directors and writers.
+
+   Safe only while no other connection deletes or renames actors, which the library queue sees to
+   by running one scan or clean at a time. What is kept is forgotten wherever what the connection
+   wrote may have been undone, as an actor inserted then may be gone and its id another's.
+   */
+  class CKeepActors
+  {
+  public:
+    explicit CKeepActors(CVideoDatabase& db);
+    ~CKeepActors();
+    CKeepActors(const CKeepActors&) = delete;
+    CKeepActors& operator=(const CKeepActors&) = delete;
+
+  private:
+    CVideoDatabase& m_db;
+    //! Whether this one began the keeping, rather than one that lives longer
+    const bool m_began;
+  };
+
   //! \brief Whether play count and resume point writes are announced; off for values restored
   //! from an NFO file or an earlier record of the item, which change nothing a listener knew.
   void SetAnnounceFileChanges(bool announce) { m_announceFileChanges = announce; }
@@ -1639,6 +1662,7 @@ protected:
   int UpdateUniqueIDs(int mediaId, KODI::MEDIA::TYPE mediaType, const CVideoInfoTag& details);
   int AddUniqueIDs(int mediaId, KODI::MEDIA::TYPE mediaType, const CVideoInfoTag& details);
   int AddActor(const std::string& strActor, const std::string& thumbURL, const std::string &thumb = "");
+  void OnWritesUndone() override;
 
   int AddTvShow();
 
@@ -1816,6 +1840,22 @@ private:
   CDateTime WritePlayCount(const CFileItem& item, int count, const CDateTime& date);
 
   bool m_announceFileChanges{true};
+
+  //! What a CKeepActors has the connection keep of the actors it wrote
+  struct KeptActors
+  {
+    //! An actor's art as the connection last read or wrote it
+    struct Art
+    {
+      std::string urls; //!< its art_urls
+      std::optional<std::string> thumb; //!< its thumb, once written
+    };
+    //! Each actor's id by its name, folded as SQLite's NOCASE folds it: ASCII letters only
+    std::unordered_map<std::string, int> ids;
+    //! Each actor's art by its id, which two names can share where MySQL folds more than ASCII
+    std::unordered_map<int, Art> art;
+  };
+  std::optional<KeptActors> m_keptActors;
 
   /*! \brief Helper to get a database id given a query.
    Returns an integer, -1 if not found, and greater than 0 if found.

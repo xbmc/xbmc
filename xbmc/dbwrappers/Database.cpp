@@ -738,6 +738,8 @@ void CDatabase::Close()
 
   if (nullptr == m_pDB)
     return;
+  // A transaction still open is rolled back as the connection closes
+  OnWritesUndone();
   if (nullptr != m_pDS)
     m_pDS->close();
   m_pDB->disconnect();
@@ -818,6 +820,7 @@ bool CDatabase::CommitTransaction()
   catch (...)
   {
     CLog::Log(LOGERROR, "database:committransaction failed");
+    OnWritesUndone();
     return false;
   }
   return true;
@@ -834,6 +837,7 @@ void CDatabase::RollbackTransaction()
   {
     CLog::Log(LOGERROR, "database:rollbacktransaction failed");
   }
+  OnWritesUndone();
 }
 
 bool CDatabase::InTransaction() const
@@ -885,6 +889,8 @@ bool CDatabase::ReleaseSavepoint(const std::string& name)
 
 bool CDatabase::RollbackToSavepoint(const std::string& name)
 {
+  // Whether or not the savepoint is there to roll back to
+  OnWritesUndone();
   if (!InTransaction() || nullptr == m_pDS)
     return false;
   try

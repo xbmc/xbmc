@@ -337,6 +337,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
       m_streams.ReadAfterScan(m_advancedSettings->m_bVideoLibraryExtractStreamDetailsAfterScrape);
 
       m_database.Open();
+      // The scan's videos share their casts, directors and writers
+      const CVideoDatabase::CKeepActors keepActors{m_database};
 
       m_bCanInterrupt = true;
 

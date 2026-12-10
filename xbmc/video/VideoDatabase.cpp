@@ -263,6 +263,14 @@ void LogMissingScraper(const std::string& scraperID)
               "scraper",
               scraperID);
 }
+
+//! An actor's name as SQLite's NOCASE compares it, which folds ASCII letters only
+std::string NoCaseKey(const std::string& name)
+{
+  std::string key{name};
+  std::ranges::transform(key, key.begin(), StringUtils::ToLowerAscii);
+  return key;
+}
 } // unnamed namespace
 
 CVideoDatabase::FileInformation::FileInformation(std::string&& newPath,
@@ -1928,6 +1936,25 @@ bool CVideoDatabase::HasTag(const std::string& name, MEDIA::TYPE type) const
               .empty();
 }
 
+CVideoDatabase::CKeepActors::CKeepActors(CVideoDatabase& db) : m_db(db), m_began(!db.m_keptActors)
+{
+  if (m_began)
+    m_db.m_keptActors.emplace();
+}
+
+CVideoDatabase::CKeepActors::~CKeepActors()
+{
+  if (m_began)
+    m_db.m_keptActors.reset();
+}
+
+void CVideoDatabase::OnWritesUndone()
+{
+  // An actor inserted since may be gone, and its id another's
+  if (m_keptActors)
+    m_keptActors.emplace();
+}
+
 int CVideoDatabase::AddActor(const std::string& name, const std::string& thumbURLs, const std::string &thumb)
 {
   try
@@ -1941,37 +1968,80 @@ int CVideoDatabase::AddActor(const std::string& name, const std::string& thumbUR
     // ATTENTION: the trimming of actor names should really not be done here but after the scraping / NFO-parsing
     std::string trimmedName = name;
     StringUtils::Trim(trimmedName);
+    const std::string storedName{trimmedName.substr(0, 255)};
 
-    std::string strSQL = PrepareSQL("SELECT actor_id FROM actor WHERE name = '%s' COLLATE NOCASE",
-                                    trimmedName.substr(0, 255).c_str());
-    m_pDS->query(strSQL);
-    if (m_pDS->num_rows() == 0)
+    // An actor the connection keeps is known without a look-up, with its art as last written
+    std::string key;
+    KeptActors::Art* kept{nullptr};
+    if (m_keptActors)
     {
-      m_pDS->close();
-      // doesn't exists, add it
-      strSQL=PrepareSQL("insert into actor (actor_id, name, art_urls) values(NULL, '%s', '%s')", trimmedName.substr(0,255).c_str(), thumbURLs.c_str());
-      m_pDS->exec(strSQL);
-      idActor = static_cast<int>(m_pDS->lastinsertid());
+      key = NoCaseKey(storedName);
+      if (const auto it = m_keptActors->ids.find(key); it != m_keptActors->ids.end())
+      {
+        idActor = it->second;
+        kept = &m_keptActors->art[idActor];
+      }
+    }
+
+    // The actor's art_urls as the database has them
+    std::string storedURLs;
+    if (kept)
+    {
+      storedURLs = kept->urls;
     }
     else
     {
-      idActor = m_pDS->fv(0).get_asInt();
-      m_pDS->close();
-      // update the thumb url's
-      if (!thumbURLs.empty())
+      std::string strSQL =
+          PrepareSQL("SELECT actor_id, art_urls FROM actor WHERE name = '%s' COLLATE NOCASE",
+                     storedName.c_str());
+      m_pDS->query(strSQL);
+      if (m_pDS->num_rows() == 0)
       {
-        strSQL=PrepareSQL("update actor set art_urls = '%s' where actor_id = %i", thumbURLs.c_str(), idActor);
+        m_pDS->close();
+        // doesn't exists, add it
+        strSQL = PrepareSQL("insert into actor (actor_id, name, art_urls) values(NULL, '%s', '%s')",
+                            storedName.c_str(), thumbURLs.c_str());
         m_pDS->exec(strSQL);
+        idActor = static_cast<int>(m_pDS->lastinsertid());
+        storedURLs = thumbURLs;
+      }
+      else
+      {
+        idActor = m_pDS->fv(0).get_asInt();
+        storedURLs = m_pDS->fv(1).get_asString();
+        m_pDS->close();
+      }
+      if (m_keptActors)
+      {
+        m_keptActors->ids.emplace(key, idActor);
+        // Another name of the same actor may have kept its thumb
+        kept = &m_keptActors->art[idActor];
+        kept->urls = storedURLs;
       }
     }
-    // add artwork
-    if (!thumb.empty())
-      SetArtForItem(idActor, NameOf(MEDIA::TYPE::ACTOR), ART::TYPE::THUMB, thumb);
+
+    // update the thumb url's, where they changed
+    if (!thumbURLs.empty() && thumbURLs != storedURLs)
+    {
+      const std::string strSQL{PrepareSQL("update actor set art_urls = '%s' where actor_id = %i",
+                                          thumbURLs.c_str(), idActor)};
+      m_pDS->exec(strSQL);
+      if (kept)
+        kept->urls = thumbURLs;
+    }
+    // add artwork, unless the connection keeps it as written
+    if (!thumb.empty() && !(kept && kept->thumb == thumb))
+    {
+      if (SetArtForItem(idActor, NameOf(MEDIA::TYPE::ACTOR), ART::TYPE::THUMB, thumb) && kept)
+        kept->thumb = thumb;
+    }
     return idActor;
   }
   catch (...)
   {
     CLog::LogF(LOGERROR, "({}) failed", name);
+    // A statement that failed may have cost the transaction
+    OnWritesUndone();
   }
   return -1;
 }

@@ -395,6 +395,13 @@ protected:
 
   virtual bool Open();
 
+  /*!
+   \brief Called where what this connection wrote may have been undone: a transaction or a
+   savepoint rolled back, a commit that failed, the connection closed. A row inserted then may be
+   gone, and its id given to the next row inserted.
+   */
+  virtual void OnWritesUndone() {}
+
   /*! \brief Create database tables and analytics as needed.
    Calls CreateTables() and CreateAnalytics() on child classes.
    */
