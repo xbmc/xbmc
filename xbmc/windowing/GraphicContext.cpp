@@ -777,7 +777,7 @@ const RESOLUTION_INFO CGraphicContext::GetResInfo() const
 const RESOLUTION_INFO& CGraphicContext::GetResInfo(RESOLUTION_INFO& adjusted) const
 {
   if (m_stereoMode == RenderStereoMode::SPLIT_HORIZONTAL ||
-      m_stereoMode == RenderStereoMode::SPLIT_VERTICAL || m_fFPSOverride != 0)
+      m_stereoMode == RenderStereoMode::SPLIT_VERTICAL)
   {
     adjusted = GetResInfo();
     return adjusted;
@@ -1102,7 +1102,8 @@ float CGraphicContext::GetFPS() const
   if (m_Resolution != RES_INVALID)
   {
     RESOLUTION_INFO adjusted;
-    const float refreshRate = GetResInfo(adjusted).fRefreshRate;
+    const float refreshRate =
+        m_fFPSOverride != 0 ? m_fFPSOverride : GetResInfo(adjusted).fRefreshRate;
     if (refreshRate > 0)
       return refreshRate;
   }
