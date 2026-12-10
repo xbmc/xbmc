@@ -169,12 +169,6 @@ public:
   bool OnJobProgress(unsigned int progress, unsigned int total, const CJob* job) const;
 
   /*!
-   \brief Get a new job to process. Blocks until a new job is available, or a timeout has occurred.
-   \sa CJob
-   */
-  CJob* GetNextJob();
-
-  /*!
    \brief Get the number of pending callbacks for a job during completion.
    \param job pointer to the job to check.
    \return number of callbacks still waiting to be notified, 0 if job is not in completion phase.
@@ -188,6 +182,13 @@ private:
 
   class CJobWorker;
   struct JobFinder;
+
+  /*!
+   \brief Get a new job to process. Blocks until a new job is available, or a timeout has occurred.
+   \param worker the worker asking, removed from the workers when there is no job for it.
+   \sa CJob
+   */
+  CJob* GetNextJob(const CJobWorker* worker);
 
   class CWorkItem
   {
