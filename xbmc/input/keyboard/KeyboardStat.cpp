@@ -108,8 +108,15 @@ CKey CKeyboardStat::TranslateKey(XBMC_keysym& keysym) const
   vkey = 0;
   held = std::chrono::milliseconds(0);
 
+  // Raw HID Consumer Control usages carry their own key ID and need no translation
+  if (keycode >= KEY_HID_CONSUMER && keycode <= KEY_HID_CONSUMER_MAX)
+  {
+    vkey = 0;
+    unicode = 0;
+  }
+
   // Start by check whether any of the HID peripherals wants to translate this keypress
-  if (LookupSymAndUnicodePeripherals(keysym, &vkey, &ascii))
+  else if (LookupSymAndUnicodePeripherals(keysym, &vkey, &ascii))
   {
     CLog::Log(LOGDEBUG, "{} - keypress translated by a HID peripheral", __FUNCTION__);
   }
