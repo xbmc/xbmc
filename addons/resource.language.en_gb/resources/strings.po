@@ -20971,7 +20971,7 @@ msgstr ""
 #. Description of setting with label #13550 "Delay after change of refresh rate"
 #: system/settings/settings.xml
 msgctxt "#36165"
-msgid "Delay of reset event after a change of refresh rate"
+msgid "Delay of reset event after a change of refresh rate."
 msgstr ""
 
 #. Description of setting with label #13510 "Sync playback to display"
