@@ -322,3 +322,30 @@ TEST(TestBitstreamConverterMpeg2, SequenceHeaderBeforeAnotherStartCode)
   EXPECT_EQ(sequence.fps_rate, 25000u);
   EXPECT_EQ(sequence.fps_scale, 1000u);
 }
+
+TEST(TestBitstreamConverter, H264SpsAspect)
+{
+  // DVB SD broadcast: 720x576, SAR 16:11
+  const std::vector<uint8_t> sd{0,    0,    0,    1,    0x67, 0x4D, 0x40, 0x1E, 0x9A, 0x52,
+                                0x81, 0x68, 0x48, 0xB0, 0x44, 0x20, 0xA0, 0xA0, 0xA8, 0x00,
+                                0x00, 0x03, 0x00, 0x08, 0x00, 0x00, 0x03, 0x01, 0x94, 0xA0};
+  EXPECT_NEAR(16.0 * 720 / (11.0 * 576), CBitstreamConverter::h264_sps_aspect(sd.data(), sd.size()),
+              1e-9);
+
+  // DVB HD broadcast: 1280x720, SAR 1:1
+  const std::vector<uint8_t> hd{0,    0,    0,    1,    0x67, 0x64, 0x00, 0x28, 0xAC, 0x34, 0xA5,
+                                0x01, 0x40, 0x16, 0xEC, 0x05, 0x08, 0x08, 0x08, 0x0A, 0x00, 0x00,
+                                0x03, 0x00, 0x02, 0x00, 0x00, 0x03, 0x00, 0xC9, 0x28};
+  EXPECT_NEAR(1280.0 / 720, CBitstreamConverter::h264_sps_aspect(hd.data(), hd.size()), 1e-9);
+
+  // Cut short before the VUI
+  EXPECT_EQ(0.0, CBitstreamConverter::h264_sps_aspect(sd.data(), 14));
+
+  // High profile scaling list with a delta_scale out of range
+  const std::vector<uint8_t> badScale{0,    0,    0,    1,    0x67, 0x64, 0x00, 0x1E, 0xAD, 0x80,
+                                      0x00, 0x00, 0x03, 0x00, 0xFF, 0xFF, 0xFF, 0xFE, 0x80};
+  EXPECT_EQ(0.0, CBitstreamConverter::h264_sps_aspect(badScale.data(), badScale.size()));
+
+  const std::vector<uint8_t> slice{0, 0, 0, 1, 0x65, 0x88, 0x84};
+  EXPECT_EQ(0.0, CBitstreamConverter::h264_sps_aspect(slice.data(), slice.size()));
+}

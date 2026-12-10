@@ -179,6 +179,7 @@ protected:
 
   bool m_render_surface;
   mpeg2_sequence* m_mpeg2_sequence = nullptr;
+  bool m_h264CheckAspect = false;
   bool m_useDTSforPTS = false;
 
   // CJNISurfaceHolderCallback interface

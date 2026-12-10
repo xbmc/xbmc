@@ -379,6 +379,7 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
   m_hints = hints;
   m_dtsShift = DVD_NOPTS_VALUE;
   m_useDTSforPTS = false;
+  m_h264CheckAspect = false;
 
   switch(m_hints.codec)
   {
@@ -470,6 +471,9 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
       }
       m_mime = "video/avc";
       m_formatname = "amc-h264";
+      // A lazily probed mpegts stream does not provide the aspect ratio and MediaCodec
+      // may not report it either
+      m_h264CheckAspect = m_hints.aspect <= 0.0 && !m_hints.forced_aspect;
       // check for h264-avcC and convert to h264-annex-b
       if (m_hints.extradata && !m_hints.cryptoSession)
       {
@@ -1099,6 +1103,16 @@ bool CDVDVideoCodecAndroidMediaCodec::AddData(const DemuxPacket &packet)
 
         iSize = m_bitstream->GetConvertSize();
         pData = m_bitstream->GetConvertBuffer();
+      }
+
+      if (m_h264CheckAspect && pData)
+      {
+        if (const double aspect = CBitstreamConverter::h264_sps_aspect(pData, iSize); aspect > 0.0)
+        {
+          m_h264CheckAspect = false;
+          m_hints.aspect = aspect;
+          m_processInfo.SetVideoDAR(m_hints.aspect);
+        }
       }
 
       if (m_state == MEDIACODEC_STATE_FLUSHED)

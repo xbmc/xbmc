@@ -57,6 +57,11 @@ public:
   static bool mpeg2_sequence_header(const uint8_t* data,
                                     const uint32_t size,
                                     mpeg2_sequence* sequence);
+  /*!
+   * \brief Get the display aspect ratio signalled by the first H.264 SPS in an Annex B buffer
+   * \return the display aspect ratio, or 0 if there is no SPS or it signals no sample aspect ratio
+   */
+  static double h264_sps_aspect(const uint8_t* data, const uint32_t size);
 
 protected:
   // bitstream to bytestream (Annex B) conversion support.

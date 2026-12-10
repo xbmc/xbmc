@@ -13,6 +13,7 @@
 #include "utils/log.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <limits>
 #include <memory>
@@ -716,6 +717,140 @@ bool CBitstreamConverter::mpeg2_sequence_header(const uint8_t* data,
   }
 
   return changed;
+}
+
+double CBitstreamConverter::h264_sps_aspect(const uint8_t* data, const uint32_t size)
+{
+  // Table E-1, indexed by aspect_ratio_idc
+  static constexpr std::array sampleAspectRatios{
+      0.0,         1.0,          12.0 / 11.0, 10.0 / 11.0, 16.0 / 11.0, 40.0 / 33.0,
+      24.0 / 11.0, 20.0 / 11.0,  32.0 / 11.0, 80.0 / 33.0, 18.0 / 11.0, 15.0 / 11.0,
+      64.0 / 33.0, 160.0 / 99.0, 4.0 / 3.0,   3.0 / 2.0,   2.0 / 1.0};
+
+  if (!data)
+    return 0.0;
+
+  const uint8_t* end = data + size;
+  const uint8_t* nal_start = avc_find_startcode(data, end);
+  while (nal_start < end)
+  {
+    while (nal_start < end && !*(nal_start++))
+      ;
+    const uint8_t* nal_end = avc_find_startcode(nal_start, end);
+    if (nal_start >= end || (*nal_start & 0x1f) != AVC_NAL_SPS)
+    {
+      nal_start = nal_end;
+      continue;
+    }
+
+    std::vector<uint8_t> rbsp;
+    rbsp.reserve(nal_end - nal_start);
+    int zeros = 0;
+    for (const uint8_t* p = nal_start + 1; p < nal_end; ++p)
+    {
+      if (zeros >= 2 && *p == 0x03)
+      {
+        zeros = 0;
+        continue;
+      }
+      zeros = (*p == 0) ? zeros + 1 : 0;
+      rbsp.push_back(*p);
+    }
+
+    CBitReader br(rbsp);
+    const uint32_t profile_idc = br.ReadBits(8);
+    br.SkipBits(16); // constraint flags, level_idc
+    br.SkipUE(); // seq_parameter_set_id
+
+    uint32_t chroma_format_idc = 1;
+    if (profile_idc == 100 || profile_idc == 110 || profile_idc == 122 || profile_idc == 244 ||
+        profile_idc == 44 || profile_idc == 83 || profile_idc == 86 || profile_idc == 118 ||
+        profile_idc == 128 || profile_idc == 138 || profile_idc == 139 || profile_idc == 134 ||
+        profile_idc == 135)
+    {
+      chroma_format_idc = br.ReadUE(3);
+      if (chroma_format_idc == 3)
+        br.SkipBits(1); // separate_colour_plane_flag
+      br.SkipUE(); // bit_depth_luma_minus8
+      br.SkipUE(); // bit_depth_chroma_minus8
+      br.SkipBits(1); // qpprime_y_zero_transform_bypass_flag
+      if (br.ReadBits(1)) // seq_scaling_matrix_present_flag
+      {
+        for (int i = 0; i < (chroma_format_idc != 3 ? 8 : 12); i++)
+        {
+          if (!br.ReadBits(1)) // seq_scaling_list_present_flag
+            continue;
+          int lastScale = 8;
+          int nextScale = 8;
+          for (int j = 0; j < (i < 6 ? 16 : 64) && nextScale != 0; j++)
+          {
+            const int32_t deltaScale = br.ReadSE();
+            if (deltaScale < -128 || deltaScale > 127)
+              return 0.0;
+            nextScale = (lastScale + deltaScale + 256) % 256;
+            if (nextScale != 0)
+              lastScale = nextScale;
+          }
+        }
+      }
+    }
+
+    br.SkipUE(); // log2_max_frame_num_minus4
+    const uint32_t pic_order_cnt_type = br.ReadUE();
+    if (pic_order_cnt_type == 0)
+      br.SkipUE(); // log2_max_pic_order_cnt_lsb_minus4
+    else if (pic_order_cnt_type == 1)
+    {
+      br.SkipBits(1); // delta_pic_order_always_zero_flag
+      br.SkipSE(); // offset_for_non_ref_pic
+      br.SkipSE(); // offset_for_top_to_bottom_field
+      const uint32_t cycle = br.ReadUE(255);
+      for (uint32_t i = 0; i < cycle; i++)
+        br.SkipSE(); // offset_for_ref_frame
+    }
+    br.SkipUE(); // max_num_ref_frames
+    br.SkipBits(1); // gaps_in_frame_num_value_allowed_flag
+
+    const uint32_t width_in_mbs = br.ReadUE(1023) + 1;
+    const uint32_t height_in_map_units = br.ReadUE(1023) + 1;
+    const uint32_t frame_mbs_only_flag = br.ReadBits(1);
+    if (!frame_mbs_only_flag)
+      br.SkipBits(1); // mb_adaptive_frame_field_flag
+    br.SkipBits(1); // direct_8x8_inference_flag
+
+    int64_t width = width_in_mbs * 16;
+    int64_t height = (2 - frame_mbs_only_flag) * height_in_map_units * 16;
+    if (br.ReadBits(1)) // frame_cropping_flag
+    {
+      // CropUnitX and CropUnitY (7-19 to 7-22)
+      const int cropUnitX = (chroma_format_idc == 1 || chroma_format_idc == 2) ? 2 : 1;
+      const int cropUnitY = (chroma_format_idc == 1 ? 2 : 1) * (2 - frame_mbs_only_flag);
+      width -= cropUnitX * (static_cast<int64_t>(br.ReadUE()) + br.ReadUE());
+      height -= cropUnitY * (static_cast<int64_t>(br.ReadUE()) + br.ReadUE());
+    }
+
+    double sar = 0.0;
+    // vui_parameters_present_flag, aspect_ratio_info_present_flag
+    if (br.ReadBits(1) && br.ReadBits(1))
+    {
+      const uint32_t aspect_ratio_idc = br.ReadBits(8);
+      if (aspect_ratio_idc == 255) // Extended_SAR
+      {
+        const uint32_t sarWidth = br.ReadBits(16);
+        const uint32_t sarHeight = br.ReadBits(16);
+        if (sarHeight > 0)
+          sar = static_cast<double>(sarWidth) / sarHeight;
+      }
+      else if (aspect_ratio_idc < sampleAspectRatios.size())
+        sar = sampleAspectRatios[aspect_ratio_idc];
+    }
+
+    if (br.Error() || sar <= 0.0 || width <= 0 || height <= 0)
+      return 0.0;
+
+    return sar * width / height;
+  }
+  return 0.0;
 }
 
 #ifdef HAVE_LIBDOVI
