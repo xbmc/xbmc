@@ -41,6 +41,9 @@
 #if defined(TARGET_DARWIN_OSX) || defined(TARGET_WINDOWS)
 #include "windowing/WinSystem.h"
 #endif
+#if defined(TARGET_WINDOWS_DESKTOP)
+#include "platform/win32/powermanagement/Win32PowerSyscall.h"
+#endif
 
 #include <list>
 #include <memory>
@@ -253,6 +256,9 @@ void CPowerManager::OnWake()
   CServiceBroker::GetRepositoryUpdater().OnWake();
   CServiceBroker::GetPVRManager().OnWake();
   RestorePlayerState();
+#if defined(TARGET_WINDOWS_DESKTOP)
+  CWin32PowerSyscall::HandleModernStandbyDisplayState(true, true);
+#endif
 
   CServiceBroker::GetAnnouncementManager()->Announce(
       ANNOUNCEMENT::SystemEvent{ANNOUNCEMENT::EVENT::SYSTEM::Wake{}});
@@ -268,6 +274,20 @@ void CPowerManager::OnLowBattery()
 
   CServiceBroker::GetAnnouncementManager()->Announce(
       ANNOUNCEMENT::SystemEvent{ANNOUNCEMENT::EVENT::SYSTEM::LowBattery{}});
+}
+
+void CPowerManager::StorePlayerStateForModernStandby()
+{
+  auto& components = CServiceBroker::GetAppComponents();
+  const auto appPlayer = components.GetComponent<CApplicationPlayer>();
+  if (appPlayer->IsPlaying())
+    StorePlayerState();
+}
+
+void CPowerManager::RestorePlayerStateForModernStandby()
+{
+  RestorePlayerState();
+  m_lastPlayedFileItem.reset();
 }
 
 void CPowerManager::StorePlayerState()

@@ -31,6 +31,8 @@ public:
 
   void Initialize();
   void SetDefaults();
+  void StorePlayerStateForModernStandby();
+  void RestorePlayerStateForModernStandby();
 
   bool Powerdown();
   bool Suspend();
