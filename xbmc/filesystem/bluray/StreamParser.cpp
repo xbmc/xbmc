@@ -518,9 +518,14 @@ void CStreamParser::SetStreamDetails(const PlaylistInformation& p, CStreamDetail
         detail->m_strHdrDetail.clear();
     }
 
-    details.AddStream(detail.release());
+    // Each is given up only once added, as adding can throw before AddStream() owns it
+    details.AddStream(detail.get());
+    detail.release();
     if (alternate)
-      details.AddStream(alternate.release());
+    {
+      details.AddStream(alternate.get());
+      alternate.release();
+    }
   }
 
   // Audio streams
