@@ -192,3 +192,20 @@ TEST_F(TestResolutionWhitelist, DefaultWhitelistStartsAtTheGuiResolution)
   // still in the mode a 4K film was played in
   EXPECT_TRUE(IsMode(Choose(50.0f, 1920, 1080, uhdFilm), 1920, 1080, 50.0f));
 }
+
+// When no mode fits the video, the fallback is the GUI resolution at a matching rate (1x, 2x, 2.5x).
+// A mode only as wide as the GUI resolution is a different resolution.
+TEST_F(TestResolutionWhitelist, DesktopFallbackMatchesTheHeightToo)
+{
+  const RESOLUTION wuxga50 = AddMode(1920, 1200, 50.0f);
+  const RESOLUTION wuxga5994 = AddMode(1920, 1200, HZ_59_94);
+  const RESOLUTION fhd50 = AddMode(1920, 1080, 50.0f);
+  const RESOLUTION fhd5994 = AddMode(1920, 1080, HZ_59_94);
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  SetGuiResolution(gui);
+  ASSERT_TRUE(SetWhitelist({wuxga50, wuxga5994, fhd50, fhd5994, gui}, true, true));
+
+  EXPECT_TRUE(IsMode(Choose(50.0f, 1280, 720, gui), 1920, 1080, 50.0f));
+  EXPECT_TRUE(IsMode(Choose(25.0f, 1280, 720, gui), 1920, 1080, 50.0f));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1280, 720, gui), 1920, 1080, HZ_59_94));
+}
