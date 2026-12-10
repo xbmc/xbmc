@@ -649,8 +649,8 @@ if test -z $use_tarballs; then
 fi
 
 if test "$platform_os" = "linux"; then
-  if test "$app_rendersystem" != "gl" && test "$app_rendersystem" != "gles"; then
-    AC_MSG_ERROR(Rendersystem is required for linux - must be gl or gles)
+  if test "$app_rendersystem" != "gl" && test "$app_rendersystem" != "gles" && test "$app_rendersystem" != "vulkan"; then
+    AC_MSG_ERROR(Rendersystem is required for linux - must be gl or gles or vulkan)
   fi
 fi
 
