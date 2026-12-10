@@ -63,6 +63,10 @@ ifeq ($(OS),wasm)
   # dlopen() emcc provides but which can never succeed here.
   EXTRA_CONFIGURE+= --disable-wasm-dynamic-linking
 
+  # Unless told which libraries to link, configure uses the Emscripten ports
+  # of these, which emcc downloads and builds instead of the depends ones.
+  EXTRA_CONFIGURE+= ZLIB_LIBS=-lz BZIP2_LIBS=-lbz2 LIBSQLITE3_LIBS=-lsqlite3
+
   # WebAssembly's indirect calls check the full signature, so the fpcasts
   # CPython and its modules rely on trap without the call trampoline.
   CFLAGS+= -DPY_CALL_TRAMPOLINE
