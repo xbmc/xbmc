@@ -149,8 +149,6 @@ bool PERIPHERALS::CPeripheralBusGCController::InitializeButtonMap(
     mapButton(Layout::FEATURE_Y, Button::Y);
     mapButton(Layout::FEATURE_LEFT_BUMPER, Button::LEFTSHOULDER);
     mapButton(Layout::FEATURE_RIGHT_BUMPER, Button::RIGHTSHOULDER);
-    mapButton(Layout::FEATURE_LEFT_TRIGGER, Button::LEFTTRIGGER);
-    mapButton(Layout::FEATURE_RIGHT_TRIGGER, Button::RIGHTTRIGGER);
     mapButton(Layout::FEATURE_START, Button::MENU);
     if (@available(iOS 12.1, tvOS 12.1, macOS 10.14.1, *))
     {
@@ -172,6 +170,10 @@ bool PERIPHERALS::CPeripheralBusGCController::InitializeButtonMap(
 
     const auto semiaxis = [](Axis axis, SEMIAXIS_DIRECTION direction)
     { return CDriverPrimitive{static_cast<unsigned int>(axis), 0, direction, 1}; };
+    buttonMap.AddScalar(Layout::FEATURE_LEFT_TRIGGER,
+                        semiaxis(Axis::LEFTTRIGGER, SEMIAXIS_DIRECTION::POSITIVE));
+    buttonMap.AddScalar(Layout::FEATURE_RIGHT_TRIGGER,
+                        semiaxis(Axis::RIGHTTRIGGER, SEMIAXIS_DIRECTION::POSITIVE));
     const auto mapStick = [&](const char* name, Axis x, Axis y)
     {
       buttonMap.AddAnalogStick(name, ANALOG_STICK_DIRECTION::UP,

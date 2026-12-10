@@ -346,28 +346,19 @@ struct PlayerControllerState
 
     std::unique_lock lock(m_GCMutex);
 
-    // left trigger
-    if (gamepad.leftTrigger == element)
+    if (gamepad.leftTrigger == element || gamepad.rightTrigger == element)
     {
-      message =
-          [self setButtonState:gamepad.leftTrigger
-                     withEvent:&newEvent
-                   withMessage:@"Left Trigger"
-                 withInputInfo:InputValueInfo{GCCONTROLLER_TYPE::EXTENDED,
-                                              GCCONTROLLER_EXTENDED_GAMEPAD_BUTTON::LEFTTRIGGER}];
-    }
-    // right trigger
-    else if (gamepad.rightTrigger == element)
-    {
-      message =
-          [self setButtonState:gamepad.rightTrigger
-                     withEvent:&newEvent
-                   withMessage:@"Right Trigger"
-                 withInputInfo:InputValueInfo{GCCONTROLLER_TYPE::EXTENDED,
-                                              GCCONTROLLER_EXTENDED_GAMEPAD_BUTTON::RIGHTTRIGGER}];
+      const auto axis = gamepad.leftTrigger == element
+                            ? GCCONTROLLER_EXTENDED_GAMEPAD_AXIS::LEFTTRIGGER
+                            : GCCONTROLLER_EXTENDED_GAMEPAD_AXIS::RIGHTTRIGGER;
+      axisEvent.SetType(PERIPHERAL_EVENT_TYPE_DRIVER_AXIS);
+      axisEvent.SetDriverIndex(static_cast<unsigned int>(axis));
+      axisEvent.SetAxisState(static_cast<GCControllerButtonInput*>(element).value);
+      [cbmanager SetAxisEvent:axisEvent];
+      return;
     }
     // left shoulder button
-    else if (gamepad.leftShoulder == element)
+    if (gamepad.leftShoulder == element)
     {
       message =
           [self setButtonState:gamepad.leftShoulder
