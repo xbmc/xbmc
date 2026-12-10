@@ -1908,7 +1908,10 @@ bool CVideoDatabase::HasTag(const std::string& name, MEDIA::TYPE type) const
               .empty();
 }
 
-int CVideoDatabase::AddActor(const std::string& name, const std::string& thumbURLs, const std::string &thumb)
+int CVideoDatabase::AddActor(const std::string& name,
+                             const std::string& thumbURLs,
+                             const std::string& thumb,
+                             ActorCache* actors)
 {
   try
   {
@@ -1921,6 +1924,18 @@ int CVideoDatabase::AddActor(const std::string& name, const std::string& thumbUR
     // ATTENTION: the trimming of actor names should really not be done here but after the scraping / NFO-parsing
     std::string trimmedName = name;
     StringUtils::Trim(trimmedName);
+
+    // An actor the scan has written is known, with its art unless it had none
+    const bool art{!thumbURLs.empty() || !thumb.empty()};
+    std::string key;
+    if (actors)
+    {
+      key = trimmedName.substr(0, 255);
+      std::ranges::transform(key, key.begin(), StringUtils::ToLowerAscii);
+      const auto it{actors->find(key)};
+      if (it != actors->end() && (it->second.art || !art))
+        return it->second.id;
+    }
 
     std::string strSQL = PrepareSQL("SELECT actor_id FROM actor WHERE name = '%s' COLLATE NOCASE",
                                     trimmedName.substr(0, 255).c_str());
@@ -1947,11 +1962,16 @@ int CVideoDatabase::AddActor(const std::string& name, const std::string& thumbUR
     // add artwork
     if (!thumb.empty())
       SetArtForItem(idActor, NameOf(MEDIA::TYPE::ACTOR), ART::TYPE::THUMB, thumb);
+    if (actors)
+      (*actors)[key] = {idActor, art};
     return idActor;
   }
   catch (...)
   {
     CLog::LogF(LOGERROR, "({}) failed", name);
+    // A statement that failed may have cost the transaction, and the actors it inserted
+    if (actors)
+      actors->clear();
   }
   return -1;
 }
@@ -2027,15 +2047,17 @@ void CVideoDatabase::UpdateLinksToItem(int mediaId, MEDIA::TYPE mediaType,
   AddLinksToItem(mediaId, mediaType, field, values);
 }
 
-void CVideoDatabase::AddActorLinksToItem(int mediaId, MEDIA::TYPE mediaType,
+void CVideoDatabase::AddActorLinksToItem(int mediaId,
+                                         MEDIA::TYPE mediaType,
                                          const std::string& field,
-                                         const std::vector<std::string>& values)
+                                         const std::vector<std::string>& values,
+                                         ActorCache* actors)
 {
   for (const auto &i : values)
   {
     if (!i.empty())
     {
-      int idValue = AddActor(i, "");
+      int idValue = AddActor(i, "", "", actors);
       if (idValue > -1)
         AddToLinkTable(mediaId, mediaType, field, idValue, "actor");
     }
@@ -2147,8 +2169,10 @@ void CVideoDatabase::RemoveTagsFromItem(int media_id, MEDIA::TYPE type)
 }
 
 //****Actors****
-void CVideoDatabase::AddCast(int mediaId, MEDIA::TYPE mediaType,
-                             const std::vector< SActorInfo > &cast)
+void CVideoDatabase::AddCast(int mediaId,
+                             MEDIA::TYPE mediaType,
+                             const std::vector<SActorInfo>& cast,
+                             ActorCache* actors)
 {
   if (cast.empty())
     return;
@@ -2156,7 +2180,7 @@ void CVideoDatabase::AddCast(int mediaId, MEDIA::TYPE mediaType,
   int order = std::max_element(cast.begin(), cast.end())->order;
   for (const auto &i : cast)
   {
-    int idActor = AddActor(i.strName, i.thumbUrl.GetData(), i.thumb);
+    int idActor = AddActor(i.strName, i.thumbUrl.GetData(), i.thumb, actors);
     if (idActor < 0)
       continue;
     AddLinkToActor(mediaId, mediaType, idActor, i.strRole, i.order >= 0 ? i.order : ++order);
@@ -2896,7 +2920,8 @@ std::string CVideoDatabase::GetValueString(const CVideoInfoTag& details,
 //********************************************************************************************************************************
 int CVideoDatabase::SetDetailsForMovie(CVideoInfoTag& details,
                                        const KODI::ART::Artwork& artwork,
-                                       int idMovie /* = -1 */)
+                                       int idMovie /* = -1 */,
+                                       ActorCache* actors /* = nullptr */)
 {
   const auto filePath = details.GetPath();
   const bool inTransaction{m_pDB->in_transaction()};
@@ -2925,13 +2950,13 @@ int CVideoDatabase::SetDetailsForMovie(CVideoInfoTag& details,
     if (details.m_dateAdded.IsValid())
       UpdateFileDateAdded(details);
 
-    AddCast(idMovie, MEDIA::TYPE::MOVIE, details.m_cast);
+    AddCast(idMovie, MEDIA::TYPE::MOVIE, details.m_cast, actors);
     AddLinksToItem(idMovie, MEDIA::TYPE::MOVIE, "genre", details.m_genre);
     AddLinksToItem(idMovie, MEDIA::TYPE::MOVIE, "studio", details.m_studio);
     AddLinksToItem(idMovie, MEDIA::TYPE::MOVIE, "country", details.m_country);
     AddLinksToItem(idMovie, MEDIA::TYPE::MOVIE, "tag", details.m_tags);
-    AddActorLinksToItem(idMovie, MEDIA::TYPE::MOVIE, "director", details.m_director);
-    AddActorLinksToItem(idMovie, MEDIA::TYPE::MOVIE, "writer", details.m_writingCredits);
+    AddActorLinksToItem(idMovie, MEDIA::TYPE::MOVIE, "director", details.m_director, actors);
+    AddActorLinksToItem(idMovie, MEDIA::TYPE::MOVIE, "writer", details.m_writingCredits, actors);
 
     // add ratings
     details.m_iIdRating =
@@ -3546,7 +3571,8 @@ int CVideoDatabase::SetDetailsForTvShow(const std::vector<std::string>& paths,
                                         CVideoInfoTag& details,
                                         const KODI::ART::Artwork& artwork,
                                         const KODI::ART::SeasonsArtwork& seasonArt,
-                                        int idTvShow /*= -1 */)
+                                        int idTvShow /*= -1 */,
+                                        ActorCache* actors /* = nullptr */)
 {
 
   /*
@@ -3581,7 +3607,7 @@ int CVideoDatabase::SetDetailsForTvShow(const std::vector<std::string>& paths,
     AddPathToTvShow(idTvShow, path, details.m_dateAdded);
 
   // In a caller's transaction, which rolls back a show whose details couldn't be written
-  if (!UpdateDetailsForTvShow(idTvShow, details, artwork, seasonArt))
+  if (!UpdateDetailsForTvShow(idTvShow, details, artwork, seasonArt, actors))
     return -1;
 
   return idTvShow;
@@ -3590,7 +3616,8 @@ int CVideoDatabase::SetDetailsForTvShow(const std::vector<std::string>& paths,
 bool CVideoDatabase::UpdateDetailsForTvShow(int idTvShow,
                                             CVideoInfoTag& details,
                                             const KODI::ART::Artwork& artwork,
-                                            const KODI::ART::SeasonsArtwork& seasonArt)
+                                            const KODI::ART::SeasonsArtwork& seasonArt,
+                                            ActorCache* actors /* = nullptr */)
 {
   const bool inTransaction{m_pDB->in_transaction()};
 
@@ -3599,11 +3626,11 @@ bool CVideoDatabase::UpdateDetailsForTvShow(int idTvShow,
 
   DeleteDetailsForTvShow(idTvShow);
 
-  AddCast(idTvShow, MEDIA::TYPE::TV_SHOW, details.m_cast);
+  AddCast(idTvShow, MEDIA::TYPE::TV_SHOW, details.m_cast, actors);
   AddLinksToItem(idTvShow, MEDIA::TYPE::TV_SHOW, "genre", details.m_genre);
   AddLinksToItem(idTvShow, MEDIA::TYPE::TV_SHOW, "studio", details.m_studio);
   AddLinksToItem(idTvShow, MEDIA::TYPE::TV_SHOW, "tag", details.m_tags);
-  AddActorLinksToItem(idTvShow, MEDIA::TYPE::TV_SHOW, "director", details.m_director);
+  AddActorLinksToItem(idTvShow, MEDIA::TYPE::TV_SHOW, "director", details.m_director, actors);
 
   // add ratings
   details.m_iIdRating =
@@ -3958,7 +3985,8 @@ bool CVideoDatabase::DeleteFile(int idFile)
 int CVideoDatabase::SetDetailsForEpisode(CVideoInfoTag& details,
                                          const KODI::ART::Artwork& artwork,
                                          int idShow,
-                                         int idEpisode /* = -1 */)
+                                         int idEpisode /* = -1 */,
+                                         ActorCache* actors /* = nullptr */)
 {
   const auto filePath = details.GetPath();
   const bool inTransaction{m_pDB->in_transaction()};
@@ -3991,9 +4019,10 @@ int CVideoDatabase::SetDetailsForEpisode(CVideoInfoTag& details,
     if (details.m_dateAdded.IsValid())
       UpdateFileDateAdded(details);
 
-    AddCast(idEpisode, MEDIA::TYPE::EPISODE, details.m_cast);
-    AddActorLinksToItem(idEpisode, MEDIA::TYPE::EPISODE, "director", details.m_director);
-    AddActorLinksToItem(idEpisode, MEDIA::TYPE::EPISODE, "writer", details.m_writingCredits);
+    AddCast(idEpisode, MEDIA::TYPE::EPISODE, details.m_cast, actors);
+    AddActorLinksToItem(idEpisode, MEDIA::TYPE::EPISODE, "director", details.m_director, actors);
+    AddActorLinksToItem(idEpisode, MEDIA::TYPE::EPISODE, "writer", details.m_writingCredits,
+                        actors);
 
     // add ratings
     details.m_iIdRating =
@@ -4072,7 +4101,8 @@ int CVideoDatabase::AddSeason(int showID,
 
 int CVideoDatabase::SetDetailsForMusicVideo(CVideoInfoTag& details,
                                             const KODI::ART::Artwork& artwork,
-                                            int idMVideo /* = -1 */)
+                                            int idMVideo /* = -1 */,
+                                            ActorCache* actors /* = nullptr */)
 {
   const auto filePath = details.GetPath();
   const bool inTransaction{m_pDB->in_transaction()};
@@ -4105,9 +4135,9 @@ int CVideoDatabase::SetDetailsForMusicVideo(CVideoInfoTag& details,
     if (details.m_dateAdded.IsValid())
       UpdateFileDateAdded(details);
 
-    AddCast(idMVideo, MEDIA::TYPE::MUSIC_VIDEO, details.m_cast);
-    AddActorLinksToItem(idMVideo, MEDIA::TYPE::MUSIC_VIDEO, "actor", details.m_artist);
-    AddActorLinksToItem(idMVideo, MEDIA::TYPE::MUSIC_VIDEO, "director", details.m_director);
+    AddCast(idMVideo, MEDIA::TYPE::MUSIC_VIDEO, details.m_cast, actors);
+    AddActorLinksToItem(idMVideo, MEDIA::TYPE::MUSIC_VIDEO, "actor", details.m_artist, actors);
+    AddActorLinksToItem(idMVideo, MEDIA::TYPE::MUSIC_VIDEO, "director", details.m_director, actors);
     AddLinksToItem(idMVideo, MEDIA::TYPE::MUSIC_VIDEO, "genre", details.m_genre);
     AddLinksToItem(idMVideo, MEDIA::TYPE::MUSIC_VIDEO, "studio", details.m_studio);
     AddLinksToItem(idMVideo, MEDIA::TYPE::MUSIC_VIDEO, "tag", details.m_tags);

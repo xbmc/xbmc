@@ -2727,7 +2727,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
         }
       }
 
-      lResult = m_database.SetDetailsForMovie(movieDetails, art);
+      lResult = m_database.SetDetailsForMovie(movieDetails, art, -1, &m_actors);
       movieDetails.m_iDbId = lResult;
       movieDetails.SetMediaType(MEDIA::TYPE::MOVIE);
 
@@ -2782,7 +2782,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
         if (!URIUtils::IsMultiPath(path) || !CMultiPathDirectory::GetPaths(path, multipath))
           multipath.push_back(path);
 
-        lResult = m_database.SetDetailsForTvShow(multipath, movieDetails, art, seasonArt);
+        lResult =
+            m_database.SetDetailsForTvShow(multipath, movieDetails, art, seasonArt, -1, &m_actors);
         movieDetails.m_iDbId = lResult;
         movieDetails.SetMediaType(MEDIA::TYPE::TV_SHOW);
       }
@@ -2792,7 +2793,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
         // episode then add, which breaks multi-episode files.
         int idShow = showInfo ? showInfo->m_iDbId : -1;
         int idEpisode = m_database.AddNewEpisode(idShow, movieDetails);
-        lResult = m_database.SetDetailsForEpisode(movieDetails, art, idShow, idEpisode);
+        lResult = m_database.SetDetailsForEpisode(movieDetails, art, idShow, idEpisode, &m_actors);
         movieDetails.m_iDbId = lResult;
         movieDetails.SetMediaType(MEDIA::TYPE::EPISODE);
         movieDetails.m_strShowTitle = showInfo ? showInfo->m_strTitle : "";
@@ -2807,7 +2808,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     }
     else if (content == ContentType::MUSICVIDEOS)
     {
-      lResult = m_database.SetDetailsForMusicVideo(movieDetails, art);
+      lResult = m_database.SetDetailsForMusicVideo(movieDetails, art, -1, &m_actors);
       movieDetails.m_iDbId = lResult;
       movieDetails.SetMediaType(MEDIA::TYPE::MUSIC_VIDEO);
     }
@@ -2840,6 +2841,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
         movieDetails.m_iDbId = -1;
       }
     }
+    // An actor inserted with a video that isn't added is gone, and its id may be given to another
+    if (lResult < 0)
+      m_actors.clear();
     m_database.ForgetPreparedDatesAdded();
 
     m_database.Close();

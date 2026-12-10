@@ -389,9 +389,24 @@ public:
                      dbiplus::Dataset& pDS,
                      int idFile = -1 /* = -1 */) const;
 
+  //! An actor a scan has written: its id, and whether its art was written
+  struct CachedActor
+  {
+    int id;
+    bool art;
+  };
+  /*!
+   \brief The actors a scan has written, by name folded as SQLite's NOCASE folds it (ASCII letters
+   only), so that one written again asks the database nothing. Its owner clears it where a
+   transaction that wrote to it is rolled back, as an actor inserted then is gone and SQLite gives
+   its id to the next actor inserted.
+   */
+  using ActorCache = std::unordered_map<std::string, CachedActor>;
+
   int SetDetailsForMovie(CVideoInfoTag& details,
                          const KODI::ART::Artwork& artwork,
-                         int idMovie = -1);
+                         int idMovie = -1,
+                         ActorCache* actors = nullptr);
   int SetDetailsForMovieSet(const CVideoInfoTag& details,
                             const KODI::ART::Artwork& artwork,
                             int idSet = -1);
@@ -410,11 +425,13 @@ public:
                           CVideoInfoTag& details,
                           const KODI::ART::Artwork& artwork,
                           const KODI::ART::SeasonsArtwork& seasonArt,
-                          int idTvShow = -1);
+                          int idTvShow = -1,
+                          ActorCache* actors = nullptr);
   bool UpdateDetailsForTvShow(int idTvShow,
                               CVideoInfoTag& details,
                               const KODI::ART::Artwork& artwork,
-                              const KODI::ART::SeasonsArtwork& seasonArt);
+                              const KODI::ART::SeasonsArtwork& seasonArt,
+                              ActorCache* actors = nullptr);
   int SetDetailsForSeason(const CVideoInfoTag& details,
                           const KODI::ART::Artwork& artwork,
                           int idShow,
@@ -422,7 +439,8 @@ public:
   int SetDetailsForEpisode(CVideoInfoTag& details,
                            const KODI::ART::Artwork& artwork,
                            int idShow,
-                           int idEpisode = -1);
+                           int idEpisode = -1,
+                           ActorCache* actors = nullptr);
 
   /*!
    * @brief The FileInfo structure represents a DB record of the files table.
@@ -442,7 +460,8 @@ public:
 
   int SetDetailsForMusicVideo(CVideoInfoTag& details,
                               const KODI::ART::Artwork& artwork,
-                              int idMVideo = -1);
+                              int idMVideo = -1,
+                              ActorCache* actors = nullptr);
   bool SetStreamDetailsForFile(const CStreamDetails& details,
                                const std::string& strFileNameAndPath);
 
@@ -1555,7 +1574,10 @@ protected:
                  std::string_view defaultRating);
   int UpdateUniqueIDs(int mediaId, KODI::MEDIA::TYPE mediaType, const CVideoInfoTag& details);
   int AddUniqueIDs(int mediaId, KODI::MEDIA::TYPE mediaType, const CVideoInfoTag& details);
-  int AddActor(const std::string& strActor, const std::string& thumbURL, const std::string &thumb = "");
+  int AddActor(const std::string& strActor,
+               const std::string& thumbURL,
+               const std::string& thumb = "",
+               ActorCache* actors = nullptr);
 
   int AddTvShow();
 
@@ -1592,12 +1614,18 @@ protected:
                       const std::vector<std::string>& values);
   void UpdateLinksToItem(int mediaId, KODI::MEDIA::TYPE mediaType, const std::string& field,
                          const std::vector<std::string>& values);
-  void AddActorLinksToItem(int mediaId, KODI::MEDIA::TYPE mediaType, const std::string& field,
-                           const std::vector<std::string>& values);
+  void AddActorLinksToItem(int mediaId,
+                           KODI::MEDIA::TYPE mediaType,
+                           const std::string& field,
+                           const std::vector<std::string>& values,
+                           ActorCache* actors = nullptr);
   void UpdateActorLinksToItem(int mediaId, KODI::MEDIA::TYPE mediaType, const std::string& field,
                               const std::vector<std::string>& values);
 
-  void AddCast(int mediaId, KODI::MEDIA::TYPE mediaType, const std::vector<SActorInfo> &cast);
+  void AddCast(int mediaId,
+               KODI::MEDIA::TYPE mediaType,
+               const std::vector<SActorInfo>& cast,
+               ActorCache* actors = nullptr);
 
   //! \brief Builds the item of a listing's row and adds it, unless the profile may not list it
   //! \return the item's tag, for the details the list loads once; nullptr for no item
