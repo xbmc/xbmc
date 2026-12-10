@@ -27,9 +27,11 @@ namespace
 constexpr float HZ_23_976 = 24000.0f / 1001.0f;
 constexpr float HZ_47_952 = 48000.0f / 1001.0f;
 constexpr float HZ_59_94 = 60000.0f / 1001.0f;
+constexpr float HZ_119_88 = 120000.0f / 1001.0f;
 
 constexpr auto SETTING_DOUBLE = "videoscreen.whitelistdoublerefreshrate";
 constexpr auto SETTING_PULLDOWN = "videoscreen.whitelistpulldown";
+constexpr auto SETTING_HIGHEST = "videoscreen.highestrefreshrate";
 
 //! \brief Exposes the whitelist search, which reads the display modes and settings in place
 class CWhitelistSearch : public CResolutionUtils
@@ -64,6 +66,7 @@ protected:
     m_savedWhitelist = m_settings->GetList(CSettings::SETTING_VIDEOSCREEN_WHITELIST);
     m_savedDouble = m_settings->GetBool(SETTING_DOUBLE);
     m_savedPulldown = m_settings->GetBool(SETTING_PULLDOWN);
+    m_savedHighest = m_settings->GetBool(SETTING_HIGHEST);
     CDisplaySettings::GetInstance().ClearCustomResolutions();
   }
 
@@ -72,6 +75,7 @@ protected:
     m_settings->SetList(CSettings::SETTING_VIDEOSCREEN_WHITELIST, m_savedWhitelist);
     m_settings->SetBool(SETTING_DOUBLE, m_savedDouble);
     m_settings->SetBool(SETTING_PULLDOWN, m_savedPulldown);
+    m_settings->SetBool(SETTING_HIGHEST, m_savedHighest);
     CDisplaySettings::GetInstance().ClearCustomResolutions();
     CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP) = m_savedDesktop;
     CDisplaySettings::GetInstance().SetCurrentResolution(m_savedCurrent);
@@ -95,7 +99,10 @@ protected:
   }
 
   //! \param modes the user whitelist, empty for the default one
-  bool SetWhitelist(const std::vector<RESOLUTION>& modes, bool doubleRate, bool pulldown) const
+  bool SetWhitelist(const std::vector<RESOLUTION>& modes,
+                    bool doubleRate,
+                    bool pulldown,
+                    bool highest = false) const
   {
     std::vector<CVariant> list;
     for (const RESOLUTION res : modes)
@@ -103,7 +110,8 @@ protected:
 
     return m_settings->SetList(CSettings::SETTING_VIDEOSCREEN_WHITELIST, list) &&
            m_settings->SetBool(SETTING_DOUBLE, doubleRate) &&
-           m_settings->SetBool(SETTING_PULLDOWN, pulldown);
+           m_settings->SetBool(SETTING_PULLDOWN, pulldown) &&
+           m_settings->SetBool(SETTING_HIGHEST, highest);
   }
 
   //! \brief The mode chosen for a video, searching from the mode the display is in
@@ -124,6 +132,7 @@ private:
   std::vector<CVariant> m_savedWhitelist;
   bool m_savedDouble{false};
   bool m_savedPulldown{false};
+  bool m_savedHighest{false};
 };
 
 // A declared shape is a statement about how the layout is meant to be seen, and DisplayRatio() is
@@ -261,5 +270,92 @@ TEST_F(TestResolutionWhitelist, RateSwitchesShowOnlyWithAWhitelist)
 
   ASSERT_TRUE(SetWhitelist({gui}, false, false));
   EXPECT_TRUE(m_settings->GetSetting(SETTING_DOUBLE)->IsVisible());
+  EXPECT_TRUE(m_settings->GetSetting(SETTING_PULLDOWN)->IsVisible());
+}
+
+// The highest refresh rate is the highest whole multiple of the frame rate, the exact rate
+// included. Interlaced video that is first taken for progressive gets the same mode either way.
+TEST_F(TestResolutionWhitelist, HighestRefreshRateIsTheHighestWholeMultiple)
+{
+  AddMode(1920, 1080, HZ_23_976);
+  AddMode(1920, 1080, 50.0f);
+  AddMode(1920, 1080, HZ_59_94);
+  AddMode(1920, 1080, 100.0f);
+  AddMode(1920, 1080, HZ_119_88);
+  AddMode(1920, 1080, 120.0f);
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  SetGuiResolution(gui);
+
+  ASSERT_TRUE(SetWhitelist({}, false, false, false));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1920, 1080, gui), 1920, 1080, HZ_23_976));
+  EXPECT_TRUE(IsMode(Choose(25.0f, 1920, 1080, gui), 1920, 1080, 50.0f));
+
+  ASSERT_TRUE(SetWhitelist({}, false, false, true));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1920, 1080, gui), 1920, 1080, HZ_119_88));
+  EXPECT_TRUE(IsMode(Choose(24.0f, 1920, 1080, gui), 1920, 1080, 120.0f));
+  EXPECT_TRUE(IsMode(Choose(25.0f, 1920, 1080, gui), 1920, 1080, 100.0f));
+  EXPECT_TRUE(IsMode(Choose(50.0f, 1920, 1080, gui), 1920, 1080, 100.0f));
+}
+
+// It applies to a user whitelist too, without double refresh rates switched on.
+TEST_F(TestResolutionWhitelist, HighestRefreshRateWithAWhitelist)
+{
+  const RESOLUTION film = AddMode(1920, 1080, HZ_23_976);
+  const RESOLUTION fast = AddMode(1920, 1080, HZ_119_88);
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  SetGuiResolution(gui);
+
+  ASSERT_TRUE(SetWhitelist({film, fast, gui}, false, false, false));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1920, 1080, gui), 1920, 1080, HZ_23_976));
+
+  ASSERT_TRUE(SetWhitelist({film, fast, gui}, false, false, true));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1920, 1080, gui), 1920, 1080, HZ_119_88));
+}
+
+// The mode that fits the video best still comes first, the highest rate decides between the
+// modes that fit it equally well.
+TEST_F(TestResolutionWhitelist, HighestRefreshRateKeepsTheBestFit)
+{
+  AddMode(3840, 2160, 24.0f);
+  AddMode(4096, 2160, 120.0f);
+  const RESOLUTION gui = AddMode(3840, 2160, 60.0f);
+  SetGuiResolution(gui);
+  ASSERT_TRUE(SetWhitelist({}, false, false, true));
+
+  EXPECT_TRUE(IsMode(Choose(24.0f, 3840, 2160, gui), 3840, 2160, 24.0f));
+}
+
+// No mode fits the video: the GUI resolution, at its highest multiple.
+TEST_F(TestResolutionWhitelist, HighestRefreshRateAtTheGuiResolution)
+{
+  AddMode(1920, 1080, HZ_23_976);
+  AddMode(1920, 1080, 48000.0f / 1001.0f);
+  AddMode(1920, 1080, HZ_119_88);
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  SetGuiResolution(gui);
+
+  ASSERT_TRUE(SetWhitelist({}, false, false, false));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1280, 720, gui), 1920, 1080, HZ_23_976));
+
+  ASSERT_TRUE(SetWhitelist({}, false, false, true));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1280, 720, gui), 1920, 1080, HZ_119_88));
+}
+
+// The highest refresh rate shows with or without a whitelist. It allows double refresh rates, so
+// that switch is hidden while it is on.
+TEST_F(TestResolutionWhitelist, HighestRefreshRateHidesTheDoubleSwitch)
+{
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  SetGuiResolution(gui);
+
+  ASSERT_TRUE(SetWhitelist({}, false, false, false));
+  EXPECT_TRUE(m_settings->GetSetting(SETTING_HIGHEST)->IsVisible());
+
+  ASSERT_TRUE(SetWhitelist({gui}, false, false, false));
+  EXPECT_TRUE(m_settings->GetSetting(SETTING_HIGHEST)->IsVisible());
+  EXPECT_TRUE(m_settings->GetSetting(SETTING_DOUBLE)->IsVisible());
+
+  ASSERT_TRUE(SetWhitelist({gui}, false, false, true));
+  EXPECT_FALSE(m_settings->GetSetting(SETTING_DOUBLE)->IsVisible());
   EXPECT_TRUE(m_settings->GetSetting(SETTING_PULLDOWN)->IsVisible());
 }

@@ -3421,8 +3421,18 @@
           <level>3</level>
           <default>false</default>
           <dependencies>
-            <dependency type="visible" setting="videoscreen.whitelist" operator="!is"></dependency>
+            <dependency type="visible">
+              <and>
+                <condition setting="videoscreen.whitelist" operator="!is"></condition>
+                <condition setting="videoscreen.highestrefreshrate" operator="is">false</condition>
+              </and>
+            </dependency>
           </dependencies>
+          <control type="toggle" />
+        </setting>
+        <setting id="videoscreen.highestrefreshrate" type="boolean" label="14129" help="14130">
+          <level>3</level>
+          <default>false</default>
           <control type="toggle" />
         </setting>
       </group>
