@@ -227,6 +227,10 @@ void CJobManager::StartWorkers(CJob::PRIORITY priority)
   // Each job already waiting has a claim on those ahead of this one
   const size_t wanted{std::min<size_t>(CountQueuedJobs(), GetMaxWorkers(priority))};
 
+  // Waking idle workers for nothing would keep them from timing out
+  if (wanted == 0)
+    return;
+
   // Do we have any sleeping threads?
   if (free >= wanted)
   {
