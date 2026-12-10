@@ -80,6 +80,8 @@ int g_sizeMoveY = -10000;
 int CWinEventsWin32::m_originalZoomDistance = 0;
 Pointer CWinEventsWin32::m_touchPointer;
 CGenericTouchSwipeDetector* CWinEventsWin32::m_touchSwipeDetector = nullptr;
+RAWINPUTDEVICE CWinEventsWin32::m_rawInputDevice {};
+std::vector<BYTE> CWinEventsWin32::m_rawInputBuffer(6);
 
 // register to receive SD card events (insert/remove)
 // seen at http://www.codeproject.com/Messages/2897423/Re-No-message-triggered-on-SD-card-insertion-remov.aspx
@@ -256,11 +258,38 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
     long fEvents = SHCNE_DRIVEADD | SHCNE_DRIVEREMOVED | SHCNE_MEDIAREMOVED | SHCNE_MEDIAINSERTED;
     SHChangeNotifyRegister(hWnd, SHCNRF_ShellLevel | SHCNRF_NewDelivery, fEvents, WM_MEDIA_CHANGE, 1, &shcne);
     RegisterDeviceInterfaceToHwnd(USB_HID_GUID, hWnd, &hDeviceNotify);
+
+    m_rawInputDevice = {};
+    m_rawInputDevice.usUsagePage = 0x0C; // HID_USAGE_PAGE_CONSUMER
+    m_rawInputDevice.usUsage = 0x01;     // HID_USAGE_CONSUMER_CONTROL
+    m_rawInputDevice.dwFlags = 0;        // Active when Kodi has focus (do NOT use RIDEV_NOLEGACY so standard media keys still work!)
+    m_rawInputDevice.hwndTarget = hWnd;
+    BOOL ok = RegisterRawInputDevices(&m_rawInputDevice, 1, sizeof(m_rawInputDevice));
+
+    if(!ok)
+    {
+      m_rawInputDevice.hwndTarget = nullptr;
+      CLog::Log(LOGINFO, "CWinEventsWin32: RegisterRawInputDevices error={}", GetLastError());
+    }
     return 0;
   }
 
   if (uMsg == WM_DESTROY)
     g_hWnd = nullptr;
+    if (m_rawInputDevice.hwndTarget != nullptr)
+    {
+      RAWINPUTDEVICE rid {};
+      rid.usUsagePage = m_rawInputDevice.usUsagePage;
+      rid.usUsage = m_rawInputDevice.usUsage;
+      rid.dwFlags = RIDEV_REMOVE;
+      rid.hwndTarget = nullptr;
+      BOOL ok = RegisterRawInputDevices(&rid, 1, sizeof(rid));
+      m_rawInputDevice = {};
+
+      if(!ok)
+        CLog::Log(LOGINFO, "CWinEventsWin32: RegisterRawInputDevices error={}", GetLastError());
+    }
+  }
 
   if(g_uQueryCancelAutoPlay != 0 && uMsg == g_uQueryCancelAutoPlay)
     return S_FALSE;
@@ -554,6 +583,49 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
         }
     }
       return(0);
+    case WM_INPUT:
+    {
+      UINT dwSize = 0;
+      GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, nullptr, &dwSize, sizeof(RAWINPUTHEADER));
+      if (dwSize == 0)
+        break;
+
+      m_rawInputBuffer.resize(dwSize);
+      if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, m_rawInputBuffer.data(), &dwSize, sizeof(RAWINPUTHEADER)) != dwSize)
+        break;
+
+      auto* raw = reinterpret_cast<RAWINPUT*>(m_rawInputBuffer.data());
+      if (raw->header.dwType == RIM_TYPEHID && raw->data.hid.dwSizeHid > 0 && raw->data.hid.dwCount > 0)
+      {
+        uint32_t rawValue = 0;
+        const DWORD bytesToRead = std::min<DWORD>(raw->data.hid.dwSizeHid, 3);
+        for (DWORD i = 0; i < bytesToRead; ++i)
+          rawValue |= (static_cast<uint32_t>(raw->data.hid.bRawData[i]) << (8 * i));
+
+        CLog::Log(LOGDEBUG, "CWinEventsWin32: WM_INPUT HID size={} count={} rawValue=0x{:06X}",
+                  raw->data.hid.dwSizeHid, raw->data.hid.dwCount, rawValue);
+
+        // Ignore key-up reports where payload bytes (after byte 0 Report ID) are all 0
+        if ((rawValue & 0xFFFF00) != 0)
+        {
+          const uint16_t usageId = static_cast<uint16_t>((rawValue >> 8) & 0xFFFF);
+          const uint32_t kodiKeyId = KEY_HID_CONSUMER | (usageId & 0x0FFF);
+
+          XBMC_Event newEvent{};
+          newEvent.type = XBMC_KEYDOWN;
+          newEvent.key.keysym.sym = static_cast<XBMCKey>(kodiKeyId);
+          newEvent.key.keysym.scancode = usageId;
+          newEvent.key.keysym.mod = XBMCKMOD_NONE;
+          if (appPort)
+            appPort->OnEvent(newEvent);
+
+          newEvent.type = XBMC_KEYUP;
+          if (appPort)
+            appPort->OnEvent(newEvent);
+        }
+      }
+      return 0;
+    }
     case WM_DPICHANGED:
     // This message tells the program that most of its window is on a
     // monitor with a new DPI. The wParam contains the new DPI, and the

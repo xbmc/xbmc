@@ -54,7 +54,9 @@ CKey::CKey(uint32_t keycode,
 {
   Reset();
   vkey &= KEY_VKEY_MASK;
-  if (vkey) // FIXME: This needs cleaning up - should we always use the unicode key where available?
+  if (keycode >= KEY_HID_CONSUMER && keycode <= KEY_HID_CONSUMER_MAX)
+    m_buttonCode = keycode;
+  else if (vkey) // FIXME: This needs cleaning up - should we always use the unicode key where available?
     m_buttonCode = vkey | KEY_VKEY;
   else
     m_buttonCode = KEY_UNICODE;
