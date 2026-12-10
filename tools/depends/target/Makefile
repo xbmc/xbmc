@@ -104,6 +104,8 @@ ifeq ($(OS),linux)
 
     ifeq ($(RENDER_SYSTEM),gl)
       WAYLANDPP_DEPS += linux-system-gl-libs
+    else ifeq ($(RENDER_SYSTEM),vulkan)
+      WAYLANDPP_DEPS += linux-system-vulkan-libs
     else
       WAYLANDPP_DEPS += mesa
     endif
@@ -119,6 +121,8 @@ ifeq ($(OS),linux)
 
   ifeq ($(RENDER_SYSTEM),gl)
     DEPENDS += linux-system-gl-libs
+  else ifeq ($(RENDER_SYSTEM),vulkan)
+    DEPENDS += linux-system-vulkan-libs
   else
     DEPENDS += mesa
   endif
@@ -138,7 +142,7 @@ DEPENDS := $(filter-out $(EXCLUDED_DEPENDS),$(DEPENDS))
 
 all: .installed-$(PLATFORM)
 
-EXCLUDE := linux-system-gl-libs linux-system-x11-libs
+EXCLUDE := linux-system-gl-libs linux-system-vulkan-libs linux-system-x11-libs
 DOWNLOAD_DEPS := $(filter-out $(EXCLUDE:%=%), $(DEPENDS))
 DOWNLOAD_TARGETS := $(addprefix download/, $(DOWNLOAD_DEPS))
 
@@ -253,3 +257,10 @@ linux-system-gl-libs:
 	[ -f $(PREFIX)/lib/pkgconfig/gbm.pc ] || ln -sf $(HOST_LIB_PKGCONFIG)/gbm.pc $(PREFIX)/lib/pkgconfig/gbm.pc
 	[ -f $(PREFIX)/lib/pkgconfig/gl.pc ] || ln -sf $(HOST_LIB_PKGCONFIG)/gl.pc $(PREFIX)/lib/pkgconfig/gl.pc
 	[ -f $(PREFIX)/lib/pkgconfig/glu.pc ] || ln -sf $(HOST_LIB_PKGCONFIG)/glu.pc $(PREFIX)/lib/pkgconfig/glu.pc
+
+linux-system-vulkan-libs:
+	mkdir -p $(PREFIX)/lib/pkgconfig
+	[ -f $(PREFIX)/lib/pkgconfig/egl.pc ] || ln -sf $(HOST_LIB_PKGCONFIG)/egl.pc $(PREFIX)/lib/pkgconfig/egl.pc
+	[ -f $(PREFIX)/lib/pkgconfig/wayland-egl.pc ] || ln -sf $(HOST_LIB_PKGCONFIG)/wayland-egl.pc $(PREFIX)/lib/pkgconfig/wayland-egl.pc
+	[ -f $(PREFIX)/lib/pkgconfig/vulkan.pc ] || ln -sf $(HOST_LIB_PKGCONFIG)/vulkan.pc $(PREFIX)/lib/pkgconfig/vulkan.pc
+	[ -f $(PREFIX)/lib/pkgconfig/shaderc.pc ] || ln -sf $(HOST_LIB_PKGCONFIG)/shaderc.pc $(PREFIX)/lib/pkgconfig/shaderc.pc
