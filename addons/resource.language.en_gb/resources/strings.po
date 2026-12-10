@@ -7988,7 +7988,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#13550"
-msgid "Delay after change of refresh rate."
+msgid "Delay after change of refresh rate"
 msgstr ""
 
 #. value for setting 'Create versions for similar videos'
@@ -23641,7 +23641,7 @@ msgstr ""
 #. Setting #37034 Accessibility
 #: system/settings/settings.xml
 msgctxt "#37034"
-msgid "Prefer audio stream for the visually impaired."
+msgid "Prefer audio stream for the visually impaired"
 msgstr ""
 
 #. Description of setting #37034 Accessibility
@@ -26015,7 +26015,7 @@ msgstr ""
 #. "Create separate versions of the same movie" setting
 #: system/settings/settings.xml
 msgctxt "#40222"
-msgid "Group the different versions of videos."
+msgid "Group the different versions of videos"
 msgstr ""
 
 #. "The newly scanned versions replace the default versions of movies" setting
