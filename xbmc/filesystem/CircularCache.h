@@ -12,6 +12,10 @@
 #include "threads/CriticalSection.h"
 #include "threads/Event.h"
 
+#if defined(TARGET_WINDOWS)
+#include <windows.h>
+#endif
+
 namespace XFILE {
 
 class CCircularCache : public CCacheStrategy
@@ -29,6 +33,7 @@ public:
     int64_t WaitForData(uint32_t minimum, std::chrono::milliseconds timeout) override;
 
     int64_t Seek(int64_t pos) override;
+    bool IsReadPositionValid() override;
     bool Reset(int64_t pos) override;
 
     int64_t CachedDataEndPosIfSeekTo(int64_t iFilePosition) override;
@@ -49,6 +54,7 @@ protected:
 #ifdef TARGET_WINDOWS
     HANDLE            m_handle;
 #endif
+    bool m_curValid = true; /**< false when a failed seek wait overwrote m_cur */
 };
 
 } // namespace XFILE

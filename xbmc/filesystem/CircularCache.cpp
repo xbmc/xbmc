@@ -50,6 +50,7 @@ int CCircularCache::Open()
   m_beg = 0;
   m_end = 0;
   m_cur = 0;
+  m_curValid = true;
   return CACHE_RC_OK;
 }
 
@@ -146,6 +147,9 @@ int CCircularCache::ReadFromCache(char *buf, size_t len)
 {
   std::unique_lock lock(m_sync);
 
+  if (!m_curValid)
+    return CACHE_RC_ERROR;
+
   size_t pos   = m_cur % m_size;
   size_t front = (size_t)(m_end - m_cur);
   size_t avail = std::min(m_size - pos, front);
@@ -202,18 +206,25 @@ int64_t CCircularCache::WaitForData(uint32_t minimum, std::chrono::milliseconds 
   return avail;
 }
 
+bool CCircularCache::IsReadPositionValid()
+{
+  std::unique_lock lock(m_sync);
+  return m_curValid;
+}
+
 int64_t CCircularCache::Seek(int64_t pos)
 {
   std::unique_lock lock(m_sync);
 
   // if seek is a bit over what we have, try to wait a few seconds for the data to be available.
   // we try to avoid a (heavy) seek on the source
-  if (pos >= m_end && pos < m_end + 100000)
+  if (pos > m_end && pos - m_end < 100000)
   {
     /* Make everything in the cache (back & forward) back-cache, to make sure
      * there's sufficient forward space. Increasing it with only 100000 may not be
      * sufficient due to variable filesystem chunksize
      */
+    const int64_t originalCur = m_cur;
     m_cur = m_end;
 
     lock.unlock();
@@ -221,14 +232,33 @@ int64_t CCircularCache::Seek(int64_t pos)
     lock.lock();
 
     if (pos < m_beg || pos > m_end)
+    {
       CLog::Log(LOGDEBUG,
                 "CCircularCache::{} - ({}) Wait for data failed for pos {}, ended up at {}",
-                __FUNCTION__, fmt::ptr(this), pos, m_cur);
+                __FUNCTION__, fmt::ptr(this), pos, m_end);
+
+      /* Restore the read position so callers that cannot reseek the source
+       * keep reading correct data. If the buffer wrapped past it the bytes
+       * are gone; clamp m_cur to preserve buffer invariants and fail reads
+       * until a valid seek or reset.
+       */
+      if (originalCur < m_beg)
+      {
+        m_cur = m_beg;
+        m_curValid = false;
+      }
+      else
+      {
+        m_cur = originalCur;
+      }
+      return CACHE_RC_ERROR;
+    }
   }
 
   if (pos >= m_beg && pos <= m_end)
   {
     m_cur = pos;
+    m_curValid = true;
     return pos;
   }
 
@@ -238,6 +268,7 @@ int64_t CCircularCache::Seek(int64_t pos)
 bool CCircularCache::Reset(int64_t pos)
 {
   std::unique_lock lock(m_sync);
+  m_curValid = true;
   if (IsCachedPosition(pos))
   {
     m_cur = pos;

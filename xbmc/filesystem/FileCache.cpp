@@ -593,6 +593,14 @@ retry:
     return 0;
   }
 
+  if (iRc == CACHE_RC_ERROR)
+  {
+    CLog::Log(LOGERROR, "CFileCache::{} - <{}> cache strategy returned error", __FUNCTION__,
+              m_sourcePath);
+    SetLastError(EIO);
+    return -1;
+  }
+
   // unknown error code
   CLog::Log(LOGERROR, "CFileCache::{} - <{}> cache strategy returned unknown error code {}",
             __FUNCTION__, m_sourcePath, (int)iRc);
@@ -619,7 +627,7 @@ int64_t CFileCache::Seek(int64_t iFilePosition, int iWhence)
   else if (iWhence != SEEK_SET)
     return -1;
 
-  if (iTarget == m_readPos && m_sourcePositionValid)
+  if (iTarget == m_readPos && m_sourcePositionValid && m_pCache->IsReadPositionValid())
     return m_readPos;
 
   const bool sourcePositionInvalid = !m_sourcePositionValid;
