@@ -17,6 +17,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <libbluray/bluray.h>
 
 using namespace XFILE;
 using namespace std::chrono_literals;
@@ -276,6 +277,36 @@ TEST(TestStreamParser, TheM2TSDisplayAspectRatioIsPreferredToTheClipsFrameFlag)
 
   ASSERT_EQ(unsignalled.videoStreams.size(), 1U);
   EXPECT_FLOAT_EQ(unsignalled.videoStreams[0].videoAspectRatio, 16.0f / 9.0f);
+}
+
+TEST(TestStreamParser, FrameSizeComesFromThePlaylistWhereTheAnalysisFoundNone)
+{
+  // As where the m2ts has not been analysed, while the rest of the analysis is kept
+  BlurayPlaylistInformation b{MakePlaylist(100, 30, {}, {})};
+  b.playItems[0].videoStreams[0].coding = ENCODING_TYPE::VIDEO_HEVC;
+  b.playItems[0].videoStreams[0].format = BLURAY_VIDEO_FORMAT_2160P;
+
+  auto video{std::make_shared<TSVideoStreamInfo>()};
+  video->pid = 0x1011;
+  video->streamType = ENCODING_TYPE::VIDEO_HEVC;
+  video->hdr10 = true;
+  const StreamMap streams{{video->pid, video}};
+
+  PlaylistInformation p;
+  CStreamParser::ConvertBlurayPlaylistInformation(b, p, streams, StreamDetails::INCLUDE);
+  ASSERT_EQ(p.videoStreams.size(), 1U);
+  EXPECT_EQ(p.videoStreams[0].width, 3840);
+  EXPECT_EQ(p.videoStreams[0].height, 2160);
+  EXPECT_EQ(p.videoStreams[0].codecName, "hevc");
+  EXPECT_EQ(p.videoStreams[0].hdrType, StreamHdrType::HDR_TYPE_HDR10);
+
+  // but not where it found one
+  video->width = 3996;
+  video->height = 2160;
+  PlaylistInformation analysed;
+  CStreamParser::ConvertBlurayPlaylistInformation(b, analysed, streams, StreamDetails::INCLUDE);
+  ASSERT_EQ(analysed.videoStreams.size(), 1U);
+  EXPECT_EQ(analysed.videoStreams[0].width, 3996);
 }
 
 namespace

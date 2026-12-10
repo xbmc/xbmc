@@ -11,35 +11,21 @@
 #include "URL.h"
 #include "filesystem/DiscDirectoryHelper.h"
 
-#include <cstddef>
 #include <memory>
 #include <unordered_map>
 #include <vector>
+
+struct AVCodecParameters;
 
 namespace XFILE
 {
 enum class ENCODING_TYPE : uint8_t;
 struct BlurayPlaylistInformation;
 
-struct Descriptor
-{
-  // user-defined ctor required for XCode 15.2 and emplace_back
-  Descriptor(unsigned int newTag, int newLength, std::vector<std::byte>&& newData);
-
-  unsigned int tag;
-  int length;
-  std::vector<std::byte> data;
-};
-
 struct TSStreamInfo
 {
   unsigned int pid{};
   ENCODING_TYPE streamType{};
-  std::vector<Descriptor> descriptors{};
-
-  // Determine if details complete
-  unsigned int seen{0};
-  bool completed{false};
 
   // Methods
   TSStreamInfo() = default;
@@ -55,18 +41,16 @@ struct TSAudioStreamInfo : TSStreamInfo
   unsigned int channels{0};
   unsigned int sampleRate{0};
 
-  // DTS
-  bool isXLL{false}; // DTS-HD MA - needs to be true for DTS:X
-  bool hasSubstream{false}; // Needs to be true for DTS:X
+  // DTS: DTS-HD Master Audio, and the DTS:X or DTS:X IMAX it carries
+  bool isXLL{false};
   bool isXLLX{false};
   bool isXLLXIMAX{false};
 
-  // AC3 / Dolby
-  bool hasDependantStream{false};
+  // E-AC-3 / TrueHD
   bool isAtmos{false};
 };
 
-// The VUI's transfer_characteristics (ITU-T H.273); FFmpeg's AVCOL_TRC_* have the same values
+// Transfer characteristics (ITU-T H.273), as FFmpeg's AVCOL_TRC_* number them
 constexpr unsigned int TRANSFER_UNSPECIFIED{2};
 constexpr unsigned int TRANSFER_PQ{16}; // SMPTE ST 2084
 constexpr unsigned int TRANSFER_HLG{18}; // ARIB STD-B67
@@ -107,10 +91,28 @@ public:
                          BlurayPlaylistInformation& playlistInformation,
                          StreamMap& streams);
 
+  /*!
+   \brief Read the details of the streams of a clip, as FFmpeg's demuxer and decoders find them,
+   and as Kodi's own scan of the first video access units finds what FFmpeg does not report
+   (HDR10 and HDR10+ metadata, Dolby Vision, 3D) or, of HEVC, would decode a picture for (the
+   frame size, bit depth, sample aspect ratio and transfer characteristics). They replace the
+   streams of the same PIDs in the map, which keeps those of other PIDs.
+   \return false if the clip could not be opened or nothing could be read of it; true, adding no
+   streams, for a clip without a program map in its first packets.
+   */
   static bool GetStreamsFromFile(const std::string& path,
                                  unsigned int clip,
                                  const std::string& clipExtension,
                                  StreamMap& streams);
+
+  /*!
+   \brief The details FFmpeg gives a stream, as GetStreamsFromFile() takes them.
+   \return a TSVideoStreamInfo or TSAudioStreamInfo for a stream of a Blu-ray video or audio type
+   (the program map's, or the codec's where a registration descriptor replaced it), else a
+   TSStreamInfo, as for video or audio of another codec.
+   */
+  static std::shared_ptr<TSStreamInfo> GetStreamInfo(const AVCodecParameters& codecParameters,
+                                                     unsigned int pid);
 
   static std::vector<std::reference_wrapper<TSVideoStreamInfo>> GetVideoStreams(
       const StreamMap& streams);
