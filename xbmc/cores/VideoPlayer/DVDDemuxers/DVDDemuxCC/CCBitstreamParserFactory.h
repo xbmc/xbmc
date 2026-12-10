@@ -12,6 +12,7 @@
 #include "cores/FFmpeg.h"
 
 #include <memory>
+#include <span>
 
 /*!
  * \brief Factory for creating codec-specific closed caption bitstream parsers

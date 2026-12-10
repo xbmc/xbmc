@@ -5,7 +5,6 @@ set(SOURCES ActorProtocol.cpp
             ArtUtils.cpp
             AspectRatioVocabulary.cpp
             Base64.cpp
-            BitstreamConverter.cpp
             BitstreamStats.cpp
             BooleanLogic.cpp
             CharArrayParser.cpp
@@ -19,7 +18,6 @@ set(SOURCES ActorProtocol.cpp
             DatabaseUtils.cpp
             Digest.cpp
             DiscsUtils.cpp
-            DolbyVisionRpu.cpp
             EndianSwap.cpp
             EmbeddedArt.cpp
             EpisodeUtils.cpp
@@ -32,7 +30,6 @@ set(SOURCES ActorProtocol.cpp
             GpuInfo.cpp
             GroupUtils.cpp
             HDRUtils.cpp
-            HevcSei.cpp
             HTMLUtil.cpp
             HttpHeader.cpp
             HttpParser.cpp
@@ -91,8 +88,6 @@ set(HEADERS ActorProtocol.h
             Artwork.h
             AspectRatioVocabulary.h
             Base64.h
-            BitReader.h
-            BitstreamConverter.h
             BitstreamStats.h
             BooleanLogic.h
             CharArrayParser.h
@@ -109,7 +104,6 @@ set(HEADERS ActorProtocol.h
             DefaultArt.h
             Digest.h
             DiscsUtils.h
-            DolbyVisionRpu.h
             EmojiUtils.h
             EndianSwap.h
             EpisodeUtils.h
@@ -127,7 +121,6 @@ set(HEADERS ActorProtocol.h
             GroupUtils.h
             HDRCapabilities.h
             HDRUtils.h
-            HevcSei.h
             HTMLUtil.h
             HttpHeader.h
             HttpParser.h

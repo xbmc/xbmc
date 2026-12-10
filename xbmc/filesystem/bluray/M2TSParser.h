@@ -66,15 +66,21 @@ struct TSAudioStreamInfo : TSStreamInfo
   bool isAtmos{false};
 };
 
+// The VUI's transfer_characteristics (ITU-T H.273); FFmpeg's AVCOL_TRC_* have the same values
+constexpr unsigned int TRANSFER_UNSPECIFIED{2};
+constexpr unsigned int TRANSFER_PQ{16}; // SMPTE ST 2084
+constexpr unsigned int TRANSFER_HLG{18}; // ARIB STD-B67
+
 struct TSVideoStreamInfo : TSStreamInfo
 {
   unsigned int height{0};
   unsigned int width{0};
   unsigned int bitDepth{0};
   float sampleAspectRatio{0.0}; // width:height of a sample, not the display aspect ratio
+  unsigned int transferCharacteristics{TRANSFER_UNSPECIFIED};
   bool is3d{false};
 
-  bool hdr10{false};
+  bool hdr10{false}; // A mastering display colour volume SEI
   bool hdr10Plus{false};
   bool dolbyVision{false};
   bool isEnhancementLayer{false};

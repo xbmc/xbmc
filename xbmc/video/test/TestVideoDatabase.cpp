@@ -17,9 +17,15 @@
 #include "addons/addoninfo/AddonType.h"
 #include "cores/VideoSettings.h"
 #include "filesystem/Directory.h"
+#ifdef HAVE_LIBBLURAY
+#include "filesystem/DiscDirectoryHelper.h"
+#endif
 #include "filesystem/File.h"
 #include "filesystem/MultiPathDirectory.h"
 #include "filesystem/SpecialProtocol.h"
+#ifdef HAVE_LIBBLURAY
+#include "filesystem/bluray/StreamParser.h"
+#endif
 #include "imagefiles/ImageFileURL.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/MediaSourceSettings.h"
@@ -390,6 +396,33 @@ TEST_F(TestVideoDatabase, AStreamLanguageIsStoredAsItsWholeTag)
   EXPECT_EQ("pt-BR", stored.m_streamDetails.GetAudioLanguage(1).ToString());
   EXPECT_EQ("zh-Hant", stored.m_streamDetails.GetSubtitleLanguage(1).ToString());
 }
+
+#ifdef HAVE_LIBBLURAY
+TEST_F(TestVideoDatabase, ADiscsSecondHdrTypeIsStored)
+{
+  // A Blu-ray playlist's Dolby Vision stream with HDR10+, as CStreamParser reports it
+  XFILE::PlaylistInformation playlist;
+  VideoStreamInfo video;
+  video.valid = true;
+  video.codecName = "hevc";
+  video.hdrType = StreamHdrType::HDR_TYPE_DOLBYVISION;
+  video.hdrTypeAlt = StreamHdrType::HDR_TYPE_HDR10PLUS;
+  playlist.videoStreams.emplace_back(video);
+  CStreamDetails details;
+  XFILE::CStreamParser::SetStreamDetails(playlist, details);
+
+  const int idFile = m_db.AddFile("/videos/disc/BDMV/index.bdmv");
+  ASSERT_GT(idFile, 0);
+  ASSERT_TRUE(m_db.SetStreamDetailsForFileId(details, idFile));
+
+  CVideoInfoTag stored;
+  stored.m_iFileId = idFile;
+  ASSERT_TRUE(m_db.GetStreamDetails(stored));
+  ASSERT_EQ(stored.m_streamDetails.GetVideoStreamCount(), 2);
+  EXPECT_EQ(stored.m_streamDetails.GetVideoHdrType(1), "dolbyvision");
+  EXPECT_EQ(stored.m_streamDetails.GetVideoHdrType(2), "hdr10plus");
+}
+#endif
 
 TEST_F(TestVideoDatabase, AStoredViewModeSinceRemovedReadsAsNormal)
 {
