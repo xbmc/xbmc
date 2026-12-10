@@ -4211,7 +4211,7 @@ msgstr ""
 #. Displays a dialog to select movie title(s) for text matching in a smart rule
 #: addons/skin.estuary/xml/SmartPlaylistRule.xml
 #.
-#. Action on DVD/Bluray physical disc insertion - show a browse dialog
+#. Action on DVD/Blu-ray physical disc insertion - show a browse dialog
 #: system/settings/settings.xml
 msgctxt "#1024"
 msgid "Browse"
@@ -7941,7 +7941,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#13518"
-msgid "When the speed change exceeds this threshold, a pitch-correction filter will be applied. This avoids the \"chipmunk voices\" that normally result from speeding up a video"
+msgid "When the speed change exceeds this threshold, a pitch-correction filter will be applied. This avoids the \"chipmunk voices\" that normally result from speeding up a video."
 msgstr ""
 
 #: xbmc/video/dialogs/GUIDialogVideoInfo.cpp
@@ -7988,7 +7988,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#13550"
-msgid "Delay after change of refresh rate"
+msgid "Delay after change of refresh rate."
 msgstr ""
 
 #. value for setting 'Create versions for similar videos'
@@ -16701,7 +16701,7 @@ msgstr ""
 #. Description of setting with label #24126 "Auto download first subtitle"
 #: system/settings/settings.xml
 msgctxt "#24127"
-msgid "Automatically download first subtitle from the search result list"
+msgid "Automatically download first subtitle from the search result list."
 msgstr ""
 
 #empty strings from id 24128 to 24129
@@ -16713,7 +16713,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#24131"
-msgid "Enable to parse for CC in video stream. Puts slightly more load on the CPU"
+msgid "Enable to parse for CC in video stream. Puts slightly more load on the CPU."
 msgstr ""
 
 #: xbmc/addons/LanguageResource.cpp
@@ -17694,7 +17694,7 @@ msgstr ""
 #. Help text for RDS enable/disable
 #: system/settings/settings.xml
 msgctxt "#29981"
-msgid "RDS data can be used if present"
+msgid "RDS data can be used if present."
 msgstr ""
 
 #. Boolean value to enable traffic advisory from RDS
@@ -21238,7 +21238,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#36213"
-msgid "Open the group manager, which allows modification of groups and their respective channels"
+msgid "Open the group manager, which allows modification of groups and their respective channels."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -21347,7 +21347,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#36234"
-msgid "Duration of instant recordings when pressing the record button. This value will be taken into account if \"Instant recording action\" is set to \"Record for a fixed period of time\""
+msgid "Duration of instant recordings when pressing the record button. This value will be taken into account if \"Instant recording action\" is set to \"Record for a fixed period of time\"."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -21754,7 +21754,7 @@ msgstr ""
 #. Description of setting with label #20472 "Show all performers for music videos"
 #: system/settings/settings.xml
 msgctxt "#36308"
-msgid "When enabled, shows all performers in the artist list for music videos, not just the main artist"
+msgid "When enabled, shows all performers in the artist list for music videos, not just the main artist."
 msgstr ""
 
 #. Description of setting with label #22022 "Show video files in listings"
@@ -22497,7 +22497,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#36435"
-msgid "Sort channel groups by the order supplied by the backend(s). If enabled, groups cannot be reordered in the Group manager"
+msgid "Sort channel groups by the order supplied by the backend(s). If enabled, groups cannot be reordered in the Group manager."
 msgstr ""
 
 #. Description for setting #407: "Hardware keyboard layouts"
@@ -22548,7 +22548,7 @@ msgstr ""
 #. Description of setting with label #14126 "Whitelist"
 #: system/settings/settings.xml
 msgctxt "#36443"
-msgid "Whitelisted modes give the user the control to choose which display modes are allowed or not allowed to be used"
+msgid "Whitelisted modes give the user the control to choose which display modes are allowed or not allowed to be used."
 msgstr ""
 
 #. Description of setting with label #14127 "Whitelist"
@@ -23388,7 +23388,7 @@ msgstr ""
 #. Description of setting with label #729 "Enable SSL"
 #: system/settings/settings.xml
 msgctxt "#36899"
-msgid "Enables SSL encryption in the webserver. Certificate special://userdata/server.pem and Key special://userdata/server.key must be created manually"
+msgid "Enables SSL encryption in the webserver. Certificate special://userdata/server.pem and Key special://userdata/server.key must be created manually."
 msgstr ""
 
 #: xbmc/media/MediaType.cpp
@@ -23641,13 +23641,13 @@ msgstr ""
 #. Setting #37034 Accessibility
 #: system/settings/settings.xml
 msgctxt "#37034"
-msgid "Prefer audio stream for the visually impaired"
+msgid "Prefer audio stream for the visually impaired."
 msgstr ""
 
 #. Description of setting #37034 Accessibility
 #: system/settings/settings.xml
 msgctxt "#37035"
-msgid "Prefer the audio stream for the visually impaired to other audio streams of the same language"
+msgid "Prefer the audio stream for the visually impaired to other audio streams of the same language."
 msgstr ""
 
 #. Setting #37036 Settings -> Video -> Accessibility
@@ -23659,7 +23659,7 @@ msgstr ""
 #. Description of setting #37036 Accessibility
 #: system/settings/settings.xml
 msgctxt "#37037"
-msgid "Prefer the audio stream for the hearing impaired to other audio streams of the same language"
+msgid "Prefer the audio stream for the hearing impaired to other audio streams of the same language."
 msgstr ""
 
 #. Setting #37038 Accessibility
@@ -23730,7 +23730,7 @@ msgstr ""
 #. Description of setting #37048 Enable WS-Discovery Service"
 #: system/settings/settings.xml
 msgctxt "#37049"
-msgid "Enable service to search for SMB services using the WS-Discovery protocol"
+msgid "Enable service to search for SMB services using the WS-Discovery protocol."
 msgstr ""
 
 #. Label for component level debug logging setting
@@ -23748,7 +23748,7 @@ msgstr ""
 #. Description of setting #37051 NFS Protocol Version"
 #: xbmc/filesystem/NFSFile.cpp
 msgctxt "#37052"
-msgid "NFS protocol version to use when establishing NFS connections"
+msgid "NFS protocol version to use when establishing NFS connections."
 msgstr ""
 
 #. Settings / Services "Chunk Size" group label
@@ -23766,7 +23766,7 @@ msgstr ""
 #. Description of setting #37054 "NFS Chunk Size"
 #: system/settings/settings.xml
 msgctxt "#37055"
-msgid "Data chunk size used on NFS connections"
+msgid "Data chunk size used on NFS connections."
 msgstr ""
 
 #. Setting #37056 "SMB Chunk Size"
@@ -23778,7 +23778,7 @@ msgstr ""
 #. Description of setting #37056 "SMB Chunk Size"
 #: system/settings/settings.xml
 msgctxt "#37057"
-msgid "Data chunk size used on SMB connections"
+msgid "Data chunk size used on SMB connections."
 msgstr ""
 
 #empty strings from id 37058 to 37100
@@ -24361,7 +24361,7 @@ msgstr ""
 #. Description of setting with label #12381 "Switch to visualisation on playback"
 #: system/settings/settings.xml
 msgctxt "#38112"
-msgid "Automatically go to the visualisation window when audio playback starts"
+msgid "Automatically go to the visualisation window when audio playback starts."
 msgstr ""
 
 #. Description of category #14187 "Advanced"
@@ -24940,7 +24940,7 @@ msgstr ""
 #. Label for component level debug logging setting
 #: xbmc/utils/log.cpp
 msgctxt "#39126"
-msgid "Verbose logging for the [B]Bluray[/B] component"
+msgid "Verbose logging for the [B]Blu-ray[/B] component"
 msgstr ""
 
 #: system/settings/settings.xml
@@ -25217,7 +25217,7 @@ msgstr ""
 #. Helper text for gui sound volume setting
 #: system/settings/settings.xml
 msgctxt "#39176"
-msgid "Relative volume for gui sounds"
+msgid "Relative volume for gui sounds."
 msgstr ""
 
 #. Dialog caption related to the speech to text process
@@ -25318,7 +25318,7 @@ msgstr ""
 #. Description of setting with label #39192 "Disable screensaver when playing audio"
 #: system/settings/settings.xml
 msgctxt "#39193"
-msgid "If music is being played, the screensaver will never be activated"
+msgid "If music is being played, the screensaver will never be activated."
 msgstr ""
 
 #. Help text of setting "Allow use DXVA Video Super Resolution" with label #13417
@@ -25749,7 +25749,7 @@ msgctxt "#40032"
 msgid "No similar movies were found in the library."
 msgstr ""
 
-#. Add version: Add another version from this disc - for Blurays
+#. Add version: Add another version from this disc - for Blu-rays
 #: xbmc/video/dialogs/GUIDialogVideoManagerVersions.cpp
 msgctxt "#40033"
 msgid "Add another version from this disc?"
@@ -25803,7 +25803,7 @@ msgctxt "#40041"
 msgid "Assign playlist to current movie version?"
 msgstr ""
 
-#. Different video version found dialog text for blurays
+#. Different video version found dialog text for blu-rays
 #: xbmc/video/dialogs/GUIDialogVideoManagerVersions.cpp
 msgctxt "#40042"
 msgid "Found a different version of the movie \"{0:s}\" in playlist {1:s} of {2:s} - length {3:s}. Would you like to convert it into an additional version of the original?"
@@ -26015,7 +26015,7 @@ msgstr ""
 #. "Create separate versions of the same movie" setting
 #: system/settings/settings.xml
 msgctxt "#40222"
-msgid "Group the different versions of videos"
+msgid "Group the different versions of videos."
 msgstr ""
 
 #. "The newly scanned versions replace the default versions of movies" setting
