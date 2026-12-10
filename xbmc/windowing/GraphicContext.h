@@ -313,7 +313,7 @@ protected:
   void ApplyVideoResolution(RESOLUTION res);
   void UpdateInternalStateWithResolution(RESOLUTION res);
   /*! \brief Same as GetResInfo(), without copying the current resolution when nothing in it needs
-   adjusting. The FPS override is not applied to the refresh rate.
+   adjusting. The refresh rate may leave out the FPS override: use GetFPS() for the rate in force.
    \param adjusted holds the adjusted copy when one is needed
    */
   const RESOLUTION_INFO& GetResInfo(RESOLUTION_INFO& adjusted) const;
