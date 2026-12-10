@@ -729,6 +729,13 @@ TEST(TestM2TSParser, Hdr10MetadataIsAMasteringDisplayColourVolume)
   EXPECT_TRUE(isHdr10({MasteringDisplayMessage()}));
   EXPECT_TRUE(isHdr10({ContentLightLevelMessage(), MasteringDisplayMessage()}));
   EXPECT_FALSE(isHdr10({ContentLightLevelMessage()}));
+
+  // nor one of fewer than the 24 bytes of metadata FFmpeg's decoder reads, empty or not
+  std::vector<uint8_t> shorter{MasteringDisplayMessage()};
+  shorter[1] = 23;
+  shorter.pop_back();
+  EXPECT_FALSE(isHdr10({shorter}));
+  EXPECT_FALSE(isHdr10({std::vector<uint8_t>{0x89, 0x00}}));
 }
 
 TEST(TestM2TSParser, NalUnitHeadersTellTheStream)

@@ -1682,10 +1682,11 @@ bool ParseSEI(const std::span<std::byte>& buffer, bool prefixSei, TSVideoStreamI
     switch (message.payloadType)
     {
       // Not a content light level alone, which the scan of the same stream in a file takes for no
-      // HDR type
+      // HDR type, nor a message of fewer than the 24 bytes of metadata FFmpeg's decoder reads
       case SEI_PAYLOAD_MASTERING_DISPLAY_COLOUR_VOLUME:
       {
-        streamInfo->hdr10 = true;
+        if (payload.size() >= 24)
+          streamInfo->hdr10 = true;
         break;
       }
       case SEI_PAYLOAD_UNREGISTERED:
