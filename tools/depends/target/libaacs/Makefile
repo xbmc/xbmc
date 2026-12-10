@@ -1,7 +1,6 @@
 include ../../Makefile.include LIBAACS-VERSION ../../download-files.include
 DEPS = ../../Makefile.include LIBAACS-VERSION Makefile ../../download-files.include \
-                    01-all-remove_versioning.patch \
-                    02-all-AACS_HOME-env.patch
+                    01-all-remove_versioning.patch
 
 # configuration settings
 CONFIGURE=./configure --prefix=$(PREFIX) \
@@ -22,7 +21,6 @@ all: .installed-$(PLATFORM)
 	rm -rf $(PLATFORM); mkdir -p $(PLATFORM)
 	cd $(PLATFORM); $(ARCHIVE_TOOL) $(ARCHIVE_TOOL_FLAGS) $(TARBALLS_LOCATION)/$(ARCHIVE)
 	cd $(PLATFORM); patch -p1 -i ../01-all-remove_versioning.patch
-	cd $(PLATFORM); patch -p1 -i ../02-all-AACS_HOME-env.patch
 	cd $(PLATFORM); ./bootstrap
 	cd $(PLATFORM); $(CONFIGURE)
 	touch $@
