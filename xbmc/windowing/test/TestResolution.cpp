@@ -6,9 +6,123 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "ServiceBroker.h"
+#include "guilib/test/TestGUIStubs.h"
+#include "settings/DisplaySettings.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
+#include "utils/Variant.h"
+#include "windowing/GraphicContext.h"
 #include "windowing/Resolution.h"
 
+#include <cmath>
+#include <memory>
+#include <vector>
+
 #include <gtest/gtest.h>
+
+namespace
+{
+constexpr float HZ_23_976 = 24000.0f / 1001.0f;
+constexpr float HZ_59_94 = 60000.0f / 1001.0f;
+
+constexpr auto SETTING_DOUBLE = "videoscreen.whitelistdoublerefreshrate";
+constexpr auto SETTING_PULLDOWN = "videoscreen.whitelistpulldown";
+
+//! \brief Exposes the whitelist search, which reads the display modes and settings in place
+class CWhitelistSearch : public CResolutionUtils
+{
+public:
+  using CResolutionUtils::FindResolutionFromWhitelist;
+};
+
+testing::AssertionResult IsMode(const RESOLUTION_INFO& info,
+                                int width,
+                                int height,
+                                float refreshRate)
+{
+  if (info.iScreenWidth == width && info.iScreenHeight == height &&
+      std::abs(info.fRefreshRate - refreshRate) < 0.001f)
+    return testing::AssertionSuccess();
+
+  return testing::AssertionFailure() << "chose " << info.iScreenWidth << "x" << info.iScreenHeight
+                                     << " @ " << info.fRefreshRate;
+}
+} // namespace
+
+//! \brief Display modes, a GUI resolution and whitelist settings, all put back afterwards
+class TestResolutionWhitelist : public testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    CServiceBroker::RegisterWinSystem(&m_winSystem);
+    m_savedDesktop = CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP);
+    m_savedCurrent = CDisplaySettings::GetInstance().GetCurrentResolution();
+    m_savedWhitelist = m_settings->GetList(CSettings::SETTING_VIDEOSCREEN_WHITELIST);
+    m_savedDouble = m_settings->GetBool(SETTING_DOUBLE);
+    m_savedPulldown = m_settings->GetBool(SETTING_PULLDOWN);
+    CDisplaySettings::GetInstance().ClearCustomResolutions();
+  }
+
+  void TearDown() override
+  {
+    m_settings->SetList(CSettings::SETTING_VIDEOSCREEN_WHITELIST, m_savedWhitelist);
+    m_settings->SetBool(SETTING_DOUBLE, m_savedDouble);
+    m_settings->SetBool(SETTING_PULLDOWN, m_savedPulldown);
+    CDisplaySettings::GetInstance().ClearCustomResolutions();
+    CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP) = m_savedDesktop;
+    CDisplaySettings::GetInstance().SetCurrentResolution(m_savedCurrent);
+    CServiceBroker::UnregisterWinSystem();
+  }
+
+  static RESOLUTION AddMode(int width, int height, float refreshRate)
+  {
+    RESOLUTION_INFO info(width, height);
+    info.fRefreshRate = refreshRate;
+    info.dwFlags = D3DPRESENTFLAG_PROGRESSIVE;
+    CDisplaySettings::GetInstance().AddResolutionInfo(info);
+    return static_cast<RESOLUTION>(CDisplaySettings::GetInstance().ResolutionInfoSize() - 1);
+  }
+
+  static void SetGuiResolution(RESOLUTION res)
+  {
+    CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP) =
+        CDisplaySettings::GetInstance().GetResolutionInfo(res);
+    CDisplaySettings::GetInstance().SetCurrentResolution(res);
+  }
+
+  //! \param modes the user whitelist, empty for the default one
+  bool SetWhitelist(const std::vector<RESOLUTION>& modes, bool doubleRate, bool pulldown) const
+  {
+    std::vector<CVariant> list;
+    for (const RESOLUTION res : modes)
+      list.emplace_back(CDisplaySettings::GetInstance().GetStringFromRes(res));
+
+    return m_settings->SetList(CSettings::SETTING_VIDEOSCREEN_WHITELIST, list) &&
+           m_settings->SetBool(SETTING_DOUBLE, doubleRate) &&
+           m_settings->SetBool(SETTING_PULLDOWN, pulldown);
+  }
+
+  //! \brief The mode chosen for a video, searching from the mode the display is in
+  static RESOLUTION_INFO Choose(float fps, int width, int height, RESOLUTION displayMode)
+  {
+    RESOLUTION res = displayMode;
+    CWhitelistSearch::FindResolutionFromWhitelist(fps, width, height, false, res);
+    return CDisplaySettings::GetInstance().GetResolutionInfo(res);
+  }
+
+  const std::shared_ptr<CSettings> m_settings{
+      CServiceBroker::GetSettingsComponent()->GetSettings()};
+
+private:
+  KODI::GUILIB::TEST::CTestWinSystem m_winSystem;
+  RESOLUTION_INFO m_savedDesktop;
+  RESOLUTION m_savedCurrent{RES_DESKTOP};
+  std::vector<CVariant> m_savedWhitelist;
+  bool m_savedDouble{false};
+  bool m_savedPulldown{false};
+};
 
 // A declared shape is a statement about how the layout is meant to be seen, and DisplayRatio() is
 // what selection and the proportions hold both compare against. The two must agree, or a variant
@@ -58,4 +172,23 @@ TEST(TestResolution, NoDeclarationMeansThePixelsAreTheShape)
 
   EXPECT_NEAR(plain.fPixelRatio, 1.0f, 0.001f);
   EXPECT_NEAR(plain.DisplayRatio(), 1920.0f / 1080.0f, 0.001f);
+}
+
+// The default whitelist is the modes at least as big as the GUI resolution. The display can be in
+// a bigger mode when the search starts: "adjust refresh rate on start" stays in the last video's
+// mode after playback, and a renderer reconfigure searches again from the mode playback started
+// in. Measured from that mode, the list loses every mode the video fits.
+TEST_F(TestResolutionWhitelist, DefaultWhitelistStartsAtTheGuiResolution)
+{
+  AddMode(1920, 1080, 50.0f);
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  const RESOLUTION uhdFilm = AddMode(3840, 2160, HZ_23_976);
+  AddMode(3840, 2160, 50.0f);
+  SetGuiResolution(gui);
+  ASSERT_TRUE(SetWhitelist({}, false, false));
+
+  EXPECT_TRUE(IsMode(Choose(50.0f, 1920, 1080, gui), 1920, 1080, 50.0f));
+
+  // still in the mode a 4K film was played in
+  EXPECT_TRUE(IsMode(Choose(50.0f, 1920, 1080, uhdFilm), 1920, 1080, 50.0f));
 }
