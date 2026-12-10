@@ -24,6 +24,7 @@
 namespace
 {
 constexpr float HZ_23_976 = 24000.0f / 1001.0f;
+constexpr float HZ_47_952 = 48000.0f / 1001.0f;
 constexpr float HZ_59_94 = 60000.0f / 1001.0f;
 
 constexpr auto SETTING_DOUBLE = "videoscreen.whitelistdoublerefreshrate";
@@ -208,4 +209,40 @@ TEST_F(TestResolutionWhitelist, DesktopFallbackMatchesTheHeightToo)
   EXPECT_TRUE(IsMode(Choose(50.0f, 1280, 720, gui), 1920, 1080, 50.0f));
   EXPECT_TRUE(IsMode(Choose(25.0f, 1280, 720, gui), 1920, 1080, 50.0f));
   EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1280, 720, gui), 1920, 1080, HZ_59_94));
+}
+
+// 3:2 pulldown judders. An exact rate at the GUI resolution is worth more than the video's own
+// size at a pulldown rate.
+TEST_F(TestResolutionWhitelist, PulldownComesAfterTheGuiResolutionAtAnExactRate)
+{
+  const RESOLUTION uhdFilm = AddMode(3840, 2160, HZ_23_976);
+  const RESOLUTION gui = AddMode(3840, 2160, 60.0f);
+  const RESOLUTION uhd5994 = AddMode(3840, 2160, HZ_59_94);
+  const RESOLUTION fhd47952 = AddMode(1920, 1080, HZ_47_952);
+  const RESOLUTION fhd5994 = AddMode(1920, 1080, HZ_59_94);
+  SetGuiResolution(gui);
+
+  ASSERT_TRUE(SetWhitelist({uhdFilm, gui, fhd5994}, false, true));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1920, 1080, gui), 3840, 2160, HZ_23_976));
+
+  // a double rate shows every frame twice, so the video's size still comes first
+  ASSERT_TRUE(SetWhitelist({uhdFilm, gui, fhd47952, fhd5994}, true, true));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1920, 1080, gui), 1920, 1080, HZ_47_952));
+
+  // and pulldown at the video's size is still preferred to pulldown at the GUI resolution
+  ASSERT_TRUE(SetWhitelist({gui, uhd5994, fhd5994}, false, true));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1920, 1080, gui), 1920, 1080, HZ_59_94));
+}
+
+// The default whitelist starts at the GUI resolution, so there the video's size at a pulldown rate
+// only exists for videos bigger than the GUI. The GUI resolution at the exact rate comes first too.
+TEST_F(TestResolutionWhitelist, DefaultWhitelistPullsDownOnlyWithoutAnExactRate)
+{
+  AddMode(1920, 1080, HZ_23_976);
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  AddMode(3840, 2160, HZ_59_94);
+  SetGuiResolution(gui);
+  ASSERT_TRUE(SetWhitelist({}, false, false));
+
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 3840, 2160, gui), 1920, 1080, HZ_23_976));
 }
