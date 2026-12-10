@@ -9,7 +9,7 @@
 #include "BitstreamConverter.h"
 
 #include "HevcSei.h"
-#include "utils/BitReader.h"
+#include "utils/BitStream/BitReader.h"
 #include "utils/log.h"
 
 #include <algorithm>

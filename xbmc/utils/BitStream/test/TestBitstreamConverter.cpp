@@ -6,7 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
-#include "utils/BitstreamConverter.h"
+#include "utils/BitStream/BitstreamConverter.h"
 
 #include <algorithm>
 #include <array>

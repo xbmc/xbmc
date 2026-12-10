@@ -12,7 +12,7 @@
 #include "PlaylistStructure.h"
 #include "filesystem/DiscDirectoryHelper.h"
 #include "filesystem/File.h"
-#include "utils/BitReader.h"
+#include "utils/BitStream/BitReader.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"

@@ -10,7 +10,7 @@
 
 #include "CaptionBlock.h"
 #include "cores/VideoPlayer/Interface/DemuxPacket.h"
-#include "utils/BitReader.h"
+#include "utils/BitStream/BitReader.h"
 #include "utils/log.h"
 
 #include <algorithm>

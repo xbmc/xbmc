@@ -32,7 +32,7 @@
 #include "settings/SettingsComponent.h"
 #include "settings/lib/Setting.h"
 #include "utils/Base64.h"
-#include "utils/BitstreamConverter.h"
+#include "utils/BitStream/BitstreamConverter.h"
 #include "utils/ComponentContainer.h"
 #include "utils/JSONVariantParser.h"
 #include "utils/JSONVariantWriter.h"

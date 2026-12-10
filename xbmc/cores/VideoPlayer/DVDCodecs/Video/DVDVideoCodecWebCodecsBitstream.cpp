@@ -10,7 +10,7 @@
 
 #include "cores/VideoPlayer/DVDStreamInfo.h"
 #include "cores/VideoPlayer/Interface/DemuxPacket.h"
-#include "utils/BitReader.h"
+#include "utils/BitStream/BitReader.h"
 #include "utils/StringUtils.h"
 
 #include <algorithm>

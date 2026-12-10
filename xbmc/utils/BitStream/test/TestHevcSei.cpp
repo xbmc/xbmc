@@ -6,7 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
-#include "utils/HevcSei.h"
+#include "utils/BitStream/HevcSei.h"
 
 #include <cstdint>
 #include <vector>

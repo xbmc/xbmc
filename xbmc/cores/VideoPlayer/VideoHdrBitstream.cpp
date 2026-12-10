@@ -9,7 +9,7 @@
 #include "VideoHdrBitstream.h"
 
 #include "cores/VideoPlayer/Interface/DemuxPacket.h"
-#include "utils/HevcSei.h"
+#include "utils/BitStream/HevcSei.h"
 
 #include <algorithm>
 #include <array>
