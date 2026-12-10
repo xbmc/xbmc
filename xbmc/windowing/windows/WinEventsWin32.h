@@ -28,5 +28,7 @@ private:
   static int m_originalZoomDistance;
   static Pointer m_touchPointer;
   static CGenericTouchSwipeDetector *m_touchSwipeDetector;
+  static RAWINPUTDEVICE m_rawInputDevice;
+  static std::vector<BYTE> m_rawInputBuffer;
 };
 

@@ -86,6 +86,10 @@
 #define KEY_MOUSE_NOOP 0xEFFF
 #define KEY_MOUSE_END 0xEFFF
 
+// 0xC000 -> 0xCFFF is reserved for raw HID Consumer Control usages
+#define KEY_HID_CONSUMER 0xC000
+#define KEY_HID_CONSUMER_MAX 0xCFFF
+
 // 0xD000 -> 0xD0FF is reserved for WM_APPCOMMAND messages
 #define KEY_APPCOMMAND 0xD000
 
