@@ -10075,15 +10075,10 @@ ScraperPtr CVideoDatabase::GetScraperForPath(const std::string& strPath,
 
     if (scraper->Content() == ContentType::TVSHOWS)
     {
-      settings.recurse = 0;
-      if(settings.parent_name) // single show
-      {
-        settings.parent_name_root = settings.parent_name = (iFound == 1);
-      }
-      else // show root
-      {
-        settings.parent_name_root = settings.parent_name = (iFound == 2);
-      }
+      // The levels of folders grouping shows below the path, which a source of shows stores: -1 at
+      // a show's folder, and less below it. A single show's source is the show's folder.
+      settings.recurse = settings.parent_name ? -iFound : settings.recurse - (iFound - 1);
+      settings.parent_name_root = settings.parent_name = (settings.recurse == -1);
     }
     else if (scraper->Content() == ContentType::MOVIES ||
              scraper->Content() == ContentType::MUSICVIDEOS)
@@ -10122,8 +10117,7 @@ bool CVideoDatabase::GetUseAllExternalAudioForVideo(const std::string& videoPath
 std::string CVideoDatabase::GetContentForPath(const std::string& strPath)
 {
   SScanSettings settings;
-  bool foundDirectly = false;
-  ScraperPtr scraper = GetScraperForPath(strPath, settings, foundDirectly);
+  ScraperPtr scraper = GetScraperForPath(strPath, settings);
   if (scraper)
   {
     if (scraper->Content() == ContentType::TVSHOWS)
@@ -10174,10 +10168,8 @@ std::string CVideoDatabase::GetContentForPath(const std::string& strPath)
         }
       }
 
-      // If the scraper was set directly on this path, it is a tvshows root
-      // unless the scraper is set for a single tv show in this folder
-      return foundDirectly && !settings.parent_name ? MEDIA::CONTENT::TVSHOWS
-                                                    : MEDIA::CONTENT::SEASONS;
+      // The folder of a source of shows, or one grouping them, holds shows
+      return settings.recurse >= 0 ? MEDIA::CONTENT::TVSHOWS : MEDIA::CONTENT::SEASONS;
     }
     return TranslateContent(scraper->Content());
   }

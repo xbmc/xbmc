@@ -26,6 +26,7 @@
 #include "utils/log.h"
 #include "video/VideoInfoScanner.h"
 
+#include <algorithm>
 #include <limits.h>
 #include <map>
 #include <memory>
@@ -41,6 +42,7 @@ constexpr const char* SETTING_SCRAPER_SETTINGS = "scrapersettings";
 constexpr const char* SETTING_SCAN_RECURSIVE = "scanrecursive";
 constexpr const char* SETTING_USE_DIRECTORY_NAMES = "usedirectorynames";
 constexpr const char* SETTING_CONTAINS_SINGLE_ITEM = "containssingleitem";
+constexpr const char* SETTING_TV_SHOW_LEVELS = "tvshowlevels";
 constexpr const char* SETTING_EXCLUDE = "exclude";
 constexpr const char* SETTING_NO_UPDATING = "noupdating";
 constexpr const char* SETTING_ALL_EXTERNAL_AUDIO = "allexternalaudio";
@@ -70,6 +72,7 @@ void CGUIDialogContentSettings::SetScanSettings(const VIDEO::SScanSettings &scan
   m_useDirectoryNames   = scanSettings.parent_name;
   m_exclude             = scanSettings.exclude;
   m_containsSingleItem  = scanSettings.parent_name_root;
+  m_tvShowLevels = std::max(scanSettings.recurse, 0);
   m_noUpdating          = scanSettings.noupdate;
   m_allExternalAudio = scanSettings.m_allExtAudio;
 }
@@ -123,7 +126,7 @@ bool CGUIDialogContentSettings::Show(ADDON::ScraperPtr& scraper,
       if (content == ContentType::TVSHOWS)
       {
         settings.parent_name = settings.parent_name_root = dialog->GetContainsSingleItem();
-        settings.recurse = 0;
+        settings.recurse = settings.parent_name ? 0 : dialog->GetTvShowLevels();
       }
       else if (content == ContentType::MOVIES || content == ContentType::MUSICVIDEOS)
       {
@@ -165,6 +168,8 @@ void CGUIDialogContentSettings::OnSettingChanged(const std::shared_ptr<const CSe
   const std::string &settingId = setting->GetId();
   if (settingId == SETTING_CONTAINS_SINGLE_ITEM)
     m_containsSingleItem = std::static_pointer_cast<const CSettingBool>(setting)->GetValue();
+  else if (settingId == SETTING_TV_SHOW_LEVELS)
+    m_tvShowLevels = std::static_pointer_cast<const CSettingInt>(setting)->GetValue();
   else if (settingId == SETTING_NO_UPDATING)
     m_noUpdating = std::static_pointer_cast<const CSettingBool>(setting)->GetValue();
   else if (settingId == SETTING_USE_DIRECTORY_NAMES)
@@ -358,9 +363,20 @@ void CGUIDialogContentSettings::InitializeSettings()
     case ContentType::TVSHOWS:
     {
       AddToggle(groupDetails, SETTING_CONTAINS_SINGLE_ITEM, 20379, SettingLevel::Basic, m_containsSingleItem, false, m_showScanSettings);
+      const std::shared_ptr<CSettingInt> settingTvShowLevels{
+          AddSpinner(groupDetails, SETTING_TV_SHOW_LEVELS, 20480, SettingLevel::Basic,
+                     m_tvShowLevels, 0, 1, 9, -1, -1, false, m_showScanSettings, 20481)};
       AddToggle(groupDetails, SETTING_NO_UPDATING, 20432, SettingLevel::Basic, m_noUpdating, false, m_showScanSettings);
       AddToggle(groupDetails, SETTING_ALL_EXTERNAL_AUDIO, 39120, SettingLevel::Basic,
                 m_allExternalAudio, false, m_showScanSettings);
+
+      // The folders of a single show's source group no shows
+      CSettingDependency dependencyTvShowLevels(SettingDependencyType::Enable,
+                                                GetSettingsManager());
+      dependencyTvShowLevels.And()->Add(std::make_shared<CSettingDependencyCondition>(
+          SETTING_CONTAINS_SINGLE_ITEM, "false", SettingDependencyOperator::Equals, false,
+          GetSettingsManager()));
+      settingTvShowLevels->SetDependencies({dependencyTvShowLevels});
       break;
     }
 
