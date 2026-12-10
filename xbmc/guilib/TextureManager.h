@@ -75,6 +75,7 @@ public:
 
   const std::string& GetName() const;
   const CTextureArray& GetTexture();
+  std::size_t GetTextureCount() const { return m_texture.size(); }
   void Dump() const;
   uint32_t GetMemoryUsage() const;
   void Flush();
