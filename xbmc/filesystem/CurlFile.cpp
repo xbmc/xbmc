@@ -113,6 +113,11 @@ extern "C" int debug_callback(CURL_HANDLE *handle, curl_infotype info, char *out
   return 0;
 }
 
+extern "C" size_t discard_body_callback(char*, size_t size, size_t nitems, void*)
+{
+  return size * nitems;
+}
+
 /* curl calls this routine to get more data */
 extern "C" size_t write_callback(char *buffer,
                size_t size,
@@ -180,7 +185,8 @@ static bool IsTransientCurlError(CURLcode result)
 
 static CURLcode PerformWithTransientRetries(CURL_HANDLE* easyHandle,
                                             const CURL& url,
-                                            const char* functionName)
+                                            const char* functionName,
+                                            bool retryEmptyResponse = false)
 {
   const int maxRetries =
       CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_curlretries;
@@ -189,7 +195,9 @@ static CURLcode PerformWithTransientRetries(CURL_HANDLE* easyHandle,
   for (int attempt = 0; attempt <= maxRetries; ++attempt)
   {
     result = g_curlInterface.easy_perform(easyHandle);
-    if (!IsTransientCurlError(result) || attempt == maxRetries)
+    const bool shouldRetry =
+        IsTransientCurlError(result) || (retryEmptyResponse && result == CURLE_GOT_NOTHING);
+    if (!shouldRetry || attempt == maxRetries)
       break;
 
     // Force the next probe off the failed/reused connection.
@@ -1374,6 +1382,7 @@ bool CCurlFile::Exists(const CURL& url)
   CURL url2(url);
   ParseAndCorrectUrl(url2);
   const bool isHttp = url2.IsProtocol("http") || url2.IsProtocol("https");
+  const bool isPropfind = StringUtils::CompareNoCase(m_customrequest, "PROPFIND") == 0;
 
   assert(m_state->m_easyHandle == NULL);
   g_curlInterface.easy_acquire(url2.GetProtocol().c_str(),
@@ -1386,8 +1395,18 @@ bool CCurlFile::Exists(const CURL& url)
   SetCommonOptions(m_state, !isHttp || !m_customrequest.empty());
   SetRequestHeaders(m_state);
   g_curlInterface.easy_setopt(m_state->m_easyHandle, CURLOPT_TIMEOUT, CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_curlconnecttimeout);
-  g_curlInterface.easy_setopt(m_state->m_easyHandle, CURLOPT_NOBODY, 1);
-  g_curlInterface.easy_setopt(m_state->m_easyHandle, CURLOPT_WRITEDATA, NULL); /* will cause write failure*/
+  if (isPropfind)
+  {
+    // Consume the body before returning the connection to the pool.
+    g_curlInterface.easy_setopt(m_state->m_easyHandle, CURLOPT_WRITEFUNCTION,
+                                discard_body_callback);
+  }
+  else
+  {
+    g_curlInterface.easy_setopt(m_state->m_easyHandle, CURLOPT_NOBODY, 1);
+    g_curlInterface.easy_setopt(m_state->m_easyHandle, CURLOPT_WRITEDATA,
+                                NULL); /* will cause write failure*/
+  }
 
   if(url2.IsProtocol("ftp") || url2.IsProtocol("ftps"))
   {
@@ -1399,7 +1418,8 @@ bool CCurlFile::Exists(const CURL& url)
       g_curlInterface.easy_setopt(m_state->m_easyHandle, CURLOPT_FTP_FILEMETHOD, CURLFTPMETHOD_NOCWD);
   }
 
-  CURLcode result = PerformWithTransientRetries(m_state->m_easyHandle, url, __FUNCTION__);
+  CURLcode result =
+      PerformWithTransientRetries(m_state->m_easyHandle, url, __FUNCTION__, isPropfind);
 
   long responseCode = 0;
   g_curlInterface.easy_getinfo(m_state->m_easyHandle, CURLINFO_RESPONSE_CODE, &responseCode);
@@ -1407,7 +1427,7 @@ bool CCurlFile::Exists(const CURL& url)
 
   if (httpStatus && responseCode >= 400)
   {
-    if (responseCode == 405)
+    if (responseCode == 405 && !isPropfind)
     {
       // If we get a Method Not Allowed response, retry with a GET Request
       g_curlInterface.easy_setopt(m_state->m_easyHandle, CURLOPT_NOBODY, 0);
@@ -1441,7 +1461,7 @@ bool CCurlFile::Exists(const CURL& url)
       CLog::Log(LOGERROR, "CCurlFile::{} - <{}> Failed: HTTP returned error {}", __FUNCTION__,
                 url.GetRedacted(), responseCode);
   }
-  else if (result == CURLE_WRITE_ERROR || result == CURLE_OK)
+  else if (result == CURLE_OK || (!isPropfind && result == CURLE_WRITE_ERROR))
   {
     g_curlInterface.easy_release(&m_state->m_easyHandle, NULL);
     return true;
