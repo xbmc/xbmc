@@ -49,7 +49,8 @@ struct NalUnit
 /*!
  * \brief Reads the NAL units of a packet or extradata of H.264 or HEVC, framed by start codes or
  * by big-endian sizes of 1 to 4 bytes, as avcC and hvcC records give them. Yields every unit, an
- * empty one included; which to use is the caller's rule. Allocates nothing.
+ * empty one included, such as between two start codes; which to use is the caller's rule. A start
+ * code that ends the data, with no byte after it, ends the reading instead. Allocates nothing.
  */
 class CNalUnitReader
 {
