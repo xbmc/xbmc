@@ -11,6 +11,7 @@
 #include "settings/DisplaySettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "settings/lib/Setting.h"
 #include "utils/Variant.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/Resolution.h"
@@ -245,4 +246,20 @@ TEST_F(TestResolutionWhitelist, DefaultWhitelistPullsDownOnlyWithoutAnExactRate)
   ASSERT_TRUE(SetWhitelist({}, false, false));
 
   EXPECT_TRUE(IsMode(Choose(HZ_23_976, 3840, 2160, gui), 1920, 1080, HZ_23_976));
+}
+
+// Without a whitelist the double and pulldown rates are always allowed, so their switches are
+// hidden rather than shown switched off.
+TEST_F(TestResolutionWhitelist, RateSwitchesShowOnlyWithAWhitelist)
+{
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  SetGuiResolution(gui);
+
+  ASSERT_TRUE(SetWhitelist({}, false, false));
+  EXPECT_FALSE(m_settings->GetSetting(SETTING_DOUBLE)->IsVisible());
+  EXPECT_FALSE(m_settings->GetSetting(SETTING_PULLDOWN)->IsVisible());
+
+  ASSERT_TRUE(SetWhitelist({gui}, false, false));
+  EXPECT_TRUE(m_settings->GetSetting(SETTING_DOUBLE)->IsVisible());
+  EXPECT_TRUE(m_settings->GetSetting(SETTING_PULLDOWN)->IsVisible());
 }

@@ -3413,7 +3413,7 @@
           <level>3</level>
           <default>false</default>
           <dependencies>
-            <dependency type="enable" setting="videoscreen.whitelist" operator="!is"></dependency>
+            <dependency type="visible" setting="videoscreen.whitelist" operator="!is"></dependency>
           </dependencies>
           <control type="toggle" />
         </setting>
@@ -3421,7 +3421,7 @@
           <level>3</level>
           <default>false</default>
           <dependencies>
-            <dependency type="enable" setting="videoscreen.whitelist" operator="!is"></dependency>
+            <dependency type="visible" setting="videoscreen.whitelist" operator="!is"></dependency>
           </dependencies>
           <control type="toggle" />
         </setting>
