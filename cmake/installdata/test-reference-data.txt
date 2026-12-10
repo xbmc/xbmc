@@ -27,6 +27,10 @@ xbmc/filesystem/test/data/audiobook/singlefile.mka
 xbmc/filesystem/test/data/audiobook/straychapteruid.mka
 xbmc/filesystem/test/data/audiobook/twoeditions.mka
 xbmc/filesystem/test/data/audiobook/untagged.mka
+xbmc/filesystem/test/data/bluray/BDMV/STREAM/00001.m2ts
+xbmc/filesystem/test/data/bluray/BDMV/STREAM/00002.m2ts
+xbmc/filesystem/test/data/bluray/BDMV/STREAM/00003.m2ts
+xbmc/filesystem/test/data/bluray/BDMV/STREAM/00004.m2ts
 xbmc/filesystem/test/data/httpdirectory/apache-default.html
 xbmc/filesystem/test/data/httpdirectory/apache-fancy.html
 xbmc/filesystem/test/data/httpdirectory/apache-html.html
