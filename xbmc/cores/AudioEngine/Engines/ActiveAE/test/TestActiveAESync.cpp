@@ -71,7 +71,14 @@ public:
 
   unsigned int AddPackets(uint8_t** data, unsigned int frames, unsigned int offset) override
   {
-    std::this_thread::sleep_for(std::chrono::microseconds(frames * 1000000ULL / SAMPLE_RATE));
+    // Paced against a schedule rather than from each wake-up, which on a busy build server can be
+    // late by more than a packet. A late wake-up is caught up on the next packets instead of
+    // slowing playback down.
+    const auto now = std::chrono::steady_clock::now();
+    if (now - m_next > MAX_CATCH_UP)
+      m_next = now;
+    m_next += std::chrono::microseconds(frames * 1000000ULL / SAMPLE_RATE);
+    std::this_thread::sleep_until(m_next);
     played += frames;
     return frames;
   }
@@ -105,6 +112,13 @@ public:
     entry.cleanupFunc = [] {};
     AE::CAESinkFactory::RegisterSink(entry);
   }
+
+private:
+  // Catching up drains the engine faster than real time, faster than a busy machine refills it.
+  // Catching up more than this puts the audio behind the clock.
+  static constexpr auto MAX_CATCH_UP = 100ms;
+
+  std::chrono::steady_clock::time_point m_next{};
 };
 
 // A player's clock, in milliseconds, running at a speed the test sets over the playback time
@@ -246,13 +260,20 @@ protected:
   bool Watch(std::chrono::milliseconds duration, Check check)
   {
     const double end = CPacedSink::PlayedMs() + static_cast<double>(duration.count());
-    // Only against a hang, playback takes about duration
-    const auto deadline = std::chrono::steady_clock::now() + 10 * duration + 10s;
+    // Only against a hang. A busy machine slows playback down, but doesn't stop it.
+    double played = CPacedSink::PlayedMs();
+    auto progressed = std::chrono::steady_clock::now();
     while (CPacedSink::PlayedMs() < end)
     {
       if (check(m_stream->GetSyncInfo()))
         return true;
-      if (std::chrono::steady_clock::now() > deadline)
+      const auto now = std::chrono::steady_clock::now();
+      if (const double nowPlayed = CPacedSink::PlayedMs(); nowPlayed > played)
+      {
+        played = nowPlayed;
+        progressed = now;
+      }
+      else if (now - progressed > 10s)
       {
         ADD_FAILURE() << "playback stalled";
         return false;
