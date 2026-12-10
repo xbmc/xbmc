@@ -736,6 +736,17 @@ TEST(TestM2TSParser, Hdr10MetadataIsAMasteringDisplayColourVolume)
   shorter.pop_back();
   EXPECT_FALSE(isHdr10({shorter}));
   EXPECT_FALSE(isHdr10({std::vector<uint8_t>{0x89, 0x00}}));
+
+  // nor one of a suffix SEI, whose messages FFmpeg's decoder skips but for the decoded picture
+  // hash, or of a prefix SEI whose header it rejects (see Hdr10PlusIsTakenAsFromAFile)
+  const auto isHdr10In = [](const std::vector<uint8_t>& header)
+  {
+    return VideoOf(ENCODING_TYPE::VIDEO_HEVC, {SeiUnit(header, {MasteringDisplayMessage()})}).hdr10;
+  };
+  EXPECT_FALSE(isHdr10In(SUFFIX_SEI));
+  EXPECT_FALSE(isHdr10In({0x4E, 0x00}));
+  EXPECT_FALSE(isHdr10In({0xCE, 0x01}));
+  EXPECT_FALSE(isHdr10In({0x4F, 0xF9}));
 }
 
 TEST(TestM2TSParser, NalUnitHeadersTellTheStream)

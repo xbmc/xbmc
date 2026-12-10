@@ -1681,11 +1681,12 @@ bool ParseSEI(const std::span<std::byte>& buffer, bool prefixSei, TSVideoStreamI
     // Check for HDR SEI messages
     switch (message.payloadType)
     {
-      // Not a content light level alone, which the scan of the same stream in a file takes for no
-      // HDR type, nor a message of fewer than the 24 bytes of metadata FFmpeg's decoder reads
+      // As FFmpeg's decoders take it for a file: from a prefix SEI, and not from a content light
+      // level alone, which the scan of the same stream in a file takes for no HDR type, nor from a
+      // message of fewer than the 24 bytes of metadata FFmpeg's decoder reads
       case SEI_PAYLOAD_MASTERING_DISPLAY_COLOUR_VOLUME:
       {
-        if (payload.size() >= 24)
+        if (prefixSei && payload.size() >= 24)
           streamInfo->hdr10 = true;
         break;
       }
@@ -1774,8 +1775,9 @@ void ProcessNALUnit(const std::span<std::byte>& unit,
         case H265_NAL_SEI_PREFIX:
         case H265_NAL_SEI_SUFFIX:
         {
-          // HDR10+ is taken from a prefix SEI unit FFmpeg's decoder reads, one without the
-          // forbidden bit, of a layer below 63 and a temporal id plus 1 above 0
+          // HDR10 and HDR10+ are taken from a prefix SEI unit FFmpeg's decoder reads, one without
+          // the forbidden bit, of a layer below 63 and a temporal id plus 1 above 0. It reads no
+          // suffix SEI message but the decoded picture hash.
           const bool decoderReads{(header & 0x8000) == 0 && GetBits(header, 9, 6) != 63 &&
                                   (header & 0x07) != 0};
           ParseSEI(unit, nal_unit_type == H265_NAL_SEI_PREFIX && decoderReads, streamInfo);
