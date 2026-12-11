@@ -976,6 +976,7 @@ void CRPRenderManager::CreateRenderBuffer(IRenderBufferPool* bufferPool)
     if (renderBuffer != nullptr)
     {
       renderBuffer->SetDisplayAspectRatio(m_cachedDisplayAspectRatio);
+      renderBuffer->SetRotation(m_cachedRotationCCW);
       m_renderBuffers.emplace_back(renderBuffer);
     }
   }
