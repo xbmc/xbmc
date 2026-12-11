@@ -86,18 +86,26 @@ TEST(TestTimer, RestartPostponesTimeout)
         ++calls;
       });
 
-  // A slow machine may let the timer fire before a Restart(), which then fails and isn't counted
+  // On a slow machine a Restart() may come once the timer is due. It then fails, or finds the
+  // callback running and starts the timer again, so the timer may fire more than once.
+  bool inTime = true;
   auto restartedAt = std::chrono::steady_clock::now();
   ASSERT_TRUE(timer.Start(100ms));
   for (int i = 0; i < 3; ++i)
   {
     std::this_thread::sleep_for(20ms);
     const auto now = std::chrono::steady_clock::now();
-    if (timer.Restart())
+    const bool restarted = timer.Restart();
+    if (std::chrono::steady_clock::now() - restartedAt < 100ms)
+      EXPECT_TRUE(restarted);
+    else
+      inTime = false;
+    if (restarted)
       restartedAt = now;
   }
   ASSERT_TRUE(WaitFor([&] { return !timer.IsRunning(); }));
-  EXPECT_EQ(calls, 1);
+  if (inTime)
+    EXPECT_EQ(calls, 1);
   EXPECT_GE(firedAt.load() - restartedAt, 100ms);
 }
 
