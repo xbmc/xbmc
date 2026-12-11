@@ -160,3 +160,22 @@ TEST(TestCCDecoder708, ARepeatedDefinitionSetsWhetherItsWindowIsVisible)
   service.Send(DefineWindow(DF0, true, anchorpoint_bottom_center, BOTTOM, 1));
   EXPECT_EQ(service.m_screens, (std::vector<std::string>{"HELLO\r\n", "", "HELLO\r\n"}));
 }
+
+TEST(TestCCDecoder708, AWindowAnchoredPastTheBottomIsShown)
+{
+  CService1 service;
+  constexpr uint8_t RELATIVE_123{0x80 | 123};
+  service.Send(
+      Concat({DefineWindow(DF0, false, anchorpoint_top_left, RELATIVE_123, 1), Text("HELLO")}));
+  service.Send(Command(DSW, {0x01}));
+  EXPECT_EQ(service.m_screens, std::vector<std::string>{"HELLO\r\n"});
+}
+
+TEST(TestCCDecoder708, AWindowAnchoredPastTheRightIsShown)
+{
+  // The screen grid has 210 columns
+  CService1 service;
+  service.Send(
+      Concat({DefineWindow(DF0, true, anchorpoint_bottom_center, BOTTOM, 1, 240), Text("HELLO")}));
+  EXPECT_EQ(service.m_screens, std::vector<std::string>{"HELLO\r\n"});
+}
