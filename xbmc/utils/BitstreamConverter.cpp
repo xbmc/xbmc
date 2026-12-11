@@ -14,7 +14,9 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <limits>
+#include <optional>
 #include <tuple>
 #include <vector>
 
@@ -493,6 +495,10 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
   std::vector<uint8_t> finalPrefixSeiNalu;
   m_rewriteBuffer.clear();
   m_rewriteBuffer.reserve(static_cast<size_t>(size));
+  // By convention the Dolby Vision RPU is the last NAL of the access unit, only followed by end of
+  // sequence/bitstream NALs, and decoders and tools commonly rely on it. Move NALs following the
+  // RPU in front of it.
+  std::optional<size_t> rpuOffset;
   while (nalStart < bufferEnd)
   {
     while (nalStart < bufferEnd && !*nalStart)
@@ -557,8 +563,14 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
 
     if (writeBuffer)
     {
-      const size_t startCodeSize{m_rewriteBuffer.empty() || unitType == HEVC_NAL_UNSPEC62 ? 4U
-                                                                                          : 3U};
+      const bool isRpu{unitType == HEVC_NAL_UNSPEC62};
+      if (isRpu && !rpuOffset)
+        rpuOffset = m_rewriteBuffer.size();
+      else if (unitType == HEVC_NAL_EOS_NUT || unitType == HEVC_NAL_EOB_NUT)
+        rpuOffset.reset();
+
+      const size_t offset{rpuOffset && !isRpu ? *rpuOffset : m_rewriteBuffer.size()};
+      const size_t startCodeSize{offset == 0 || isRpu ? 4U : 3U};
       if (m_rewriteBuffer.size() >
               static_cast<size_t>(std::numeric_limits<int>::max()) - startCodeSize ||
           static_cast<size_t>(finalNalSize) > static_cast<size_t>(std::numeric_limits<int>::max()) -
@@ -572,10 +584,13 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
         return false;
       }
 
-      if (startCodeSize == 4)
-        m_rewriteBuffer.push_back(0);
-      m_rewriteBuffer.insert(m_rewriteBuffer.end(), {0, 0, 1});
-      m_rewriteBuffer.insert(m_rewriteBuffer.end(), bufferToWrite, bufferToWrite + finalNalSize);
+      static constexpr uint8_t startCode[]{0, 0, 0, 1};
+      const auto pos{m_rewriteBuffer.insert(m_rewriteBuffer.begin() + offset,
+                                            std::end(startCode) - startCodeSize,
+                                            std::end(startCode))};
+      m_rewriteBuffer.insert(pos + startCodeSize, bufferToWrite, bufferToWrite + finalNalSize);
+      if (rpuOffset && !isRpu)
+        *rpuOffset += startCodeSize + finalNalSize;
     }
 
 #ifdef HAVE_LIBDOVI
