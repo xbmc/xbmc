@@ -6,6 +6,7 @@
 
 #include "utils/log.h"
 
+#include <algorithm>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -303,10 +304,8 @@ void updateScreen (cc708_service_decoder *decoder)
     default: // Shouldn't happen, but skip the window just in case
       continue;
     }
-    if (top<0)
-      top=0;
-    if (left<0)
-      left=0;
+    top = std::clamp(top, 0, I708_SCREENGRID_ROWS - wnd[i]->row_count);
+    left = std::clamp(left, 0, I708_SCREENGRID_COLUMNS - wnd[i]->col_count);
     int copyrows=top + wnd[i]->row_count >= I708_SCREENGRID_ROWS ?
         I708_SCREENGRID_ROWS - top : wnd[i]->row_count;
     int copycols=left + wnd[i]->col_count >= I708_SCREENGRID_COLUMNS ?
