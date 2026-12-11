@@ -56,7 +56,8 @@ Plan before implementation where possible. Any team member can
 request a design doc at any point, explaining why. Development
 can continue. If the author disagrees, merging waits only once a
 second team member supports the request. If it is still disputed,
-a team poll decides.
+a team poll decides. A disputed request without a second supporter
+does not by itself block merging; other review requirements still apply.
 
 ### The document
 
@@ -64,6 +65,7 @@ a team poll decides.
   using the [template](../design-template.md).
 - Larger designs can use `docs/design/<name>/README.md`, with
   separate files for individual stages linked from the summary.
+- Project process and policy designs live in `docs/design/process/`.
 - The summary must be human-written, leading with intent, breakage
   and open questions.
 - Keep it short. It doesn't need to be fully fleshed out, and you
@@ -76,7 +78,8 @@ a team poll decides.
   design docs among other PRs.
 - `RFC` (existing): on a design PR while feedback is open. The merge
   bot refuses to merge a PR that carries it, so removing it is the
-  visible step that records agreement.
+  visible step that records the decision once the applicable agreement
+  requirements have been met (or the design has been Parked or Not pursued).
 - `Don't merge` (existing): on proof-of-concept draft PRs, which
   exist for test builds and feedback and are not meant to land as
   they are. The merge bot enforces this one too.
@@ -99,14 +102,17 @@ the doc, not in labels.
   encouraged. Unresolved disagreements go to a team poll.
 - A team poll is open to all team members for seven days and
   needs at least five votes, with a simple majority of votes
-  cast. On a tie, the proposal does not go ahead.
+  cast. On a tie, the proposal does not go ahead. If fewer than five
+  members vote, no decision is made; raise it at the next team meeting
+  to agree on a way forward or rerun the poll. Silence is not approval.
 - Design PRs are merged under these rules, not under the review
   tiers of the merge policy.
 - Once agreed, merge the doc. Agreement covers the direction
   of the entire series and does not expire simply because time
   has passed.
-- Material scope changes or new technical findings may require
-  renewed agreement.
+- Material scope changes require renewed agreement. New technical
+  findings may also warrant reopening the design. Administrative
+  status and link updates do not require renewed agreement.
 - Designs that don't proceed are merged as **Parked** (not now)
   or **Not pursued** (decided against), with a reason. Revised
   designs can go through agreement again.
@@ -115,8 +121,8 @@ Once it supports this, kodi-review posts a weekly digest
 highlighting missing feedback, unresolved objections and designs
 awaiting merge.
 
-Proposed designs with no new feedback or revision for two weeks
-go on the next team meeting agenda.
+Proposed designs without meaningful progress for two weeks go on
+the next team meeting agenda, even if discussion is ongoing.
 
 ### Proof of concept and public feedback
 
@@ -162,9 +168,10 @@ be isolated as an add-on, optional feature or behind a core API.
 ## Merge plan
 
 1. Discuss at the Dec 12 meeting. Feedback stays open until Dec 19.
-   With no unresolved objections by then, this proposal and its
-   [design doc template](../design-template.md) are adopted;
-   otherwise a team poll decides.
+   Adopt this proposal and its [design doc template](../design-template.md)
+   only once the agreement requirements above are met. Resolve outstanding
+   objections through a team poll; if positive responses are missing,
+   seek them or escalate to the team. Dec 19 is not automatic approval.
 2. Add `docs/design/README.md`.
 3. Add the Design label and update the PR template.
 4. Implement the weekly kodi-review digest.
@@ -179,6 +186,7 @@ Use this proposal itself as the first design doc.
 
 - 2026-12-10: Initial proposal, following xbmc/team#144 and
   xbmc/team#145.
+- 2026-12-11: Clarified document layout, agreement, poll quorum and escalation.
 
 ---
 
