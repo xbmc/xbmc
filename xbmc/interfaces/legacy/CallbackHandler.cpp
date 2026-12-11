@@ -12,8 +12,9 @@
 #include "commons/Exception.h"
 #include "utils/log.h"
 
+#include <deque>
+#include <map>
 #include <mutex>
-#include <vector>
 
 namespace XBMCAddon
 {
@@ -29,11 +30,13 @@ namespace XBMCAddon
   //********************************************************************
   // This holds the callback messages which will be executed. It doesn't
   //  seem to work correctly with the Ref object so we'll go with Ref*'s
-  typedef std::vector<AddonClass::Ref<AsyncCallbackMessage> > CallbackQueue;
+  using CallbackQueue = std::deque<AddonClass::Ref<AsyncCallbackMessage>>;
+  // One queue per thread that executes callbacks, by the queueKey of its handlers
+  using CallbackQueues = std::map<const void*, CallbackQueue>;
   //********************************************************************
 
   static CCriticalSection critSection;
-  static CallbackQueue g_callQueue;
+  static CallbackQueues g_callQueues;
   static bool g_callQueueClosed = false;
 
   void RetardedAsyncCallbackHandler::invokeCallback(Callback* cb)
@@ -46,47 +49,29 @@ namespace XBMCAddon
       AddonClass::Ref<Callback> discard(cb);
       return;
     }
-    g_callQueue.push_back(new AsyncCallbackMessage(cb,this));
+    g_callQueues[queueKey()].push_back(new AsyncCallbackMessage(cb, this));
   }
 
-  RetardedAsyncCallbackHandler::~RetardedAsyncCallbackHandler()
+  void RetardedAsyncCallbackHandler::makePendingCalls(const void* queueKey)
   {
     XBMC_TRACE;
     std::unique_lock lock(critSection);
-
-    // find any messages that might be there because of me ... and remove them
-    CallbackQueue::iterator iter = g_callQueue.begin();
-    while (iter != g_callQueue.end())
+    CallbackQueues::iterator queue = g_callQueues.find(queueKey);
+    while (queue != g_callQueues.end() && !queue->second.empty())
     {
-      if ((*iter)->handler.get() == this) // then this message is because of me
-      {
-        g_callQueue.erase(iter);
-        iter = g_callQueue.begin();
-      }
-      else
-        ++iter;
-    }
-  }
+      // remove it from the queue. No matter what we're done with
+      //  this. Even if it doesn't execute for some reason.
+      AddonClass::Ref<AsyncCallbackMessage> p(queue->second.front());
+      queue->second.pop_front();
 
-  void RetardedAsyncCallbackHandler::makePendingCalls()
-  {
-    XBMC_TRACE;
-    std::unique_lock lock(critSection);
-    CallbackQueue::iterator iter = g_callQueue.begin();
-    while (iter != g_callQueue.end())
-    {
-      AddonClass::Ref<AsyncCallbackMessage> p(*iter);
-
-      // only call when we are in the right thread state
+      // only call when we are in the right thread state. The queue is this
+      //  thread's own, so otherwise the object has gone since the message
+      //  was queued, and the message with it
       if(p->handler->isStateOk(p->cb->getObject()))
       {
-        // remove it from the queue. No matter what we're done with
-        //  this. Even if it doesn't execute for some reason.
-        g_callQueue.erase(iter);
-
         // we need to release the critSection lock prior to grabbing the
         //  lock on the object. Not doing so results in deadlocks. We no
-        //  longer are accessing the g_callQueue so it's fine to do this now
+        //  longer are accessing the queue so it's fine to do this now
         {
           XBMCAddonUtils::InvertSingleLockGuard unlock(lock);
 
@@ -122,46 +107,56 @@ namespace XBMCAddon
         //  the changing state of the list from another thread during
         //  the releasing of the lock in the immediately preceding
         //  codeblock, we need to reset it before continuing the loop
-        iter = g_callQueue.begin();
+        queue = g_callQueues.find(queueKey);
       }
-      else // if we're not in the right thread for this callback...
-        ++iter;
     }
+    if (queue != g_callQueues.end())
+      g_callQueues.erase(queue);
   }
 
   void RetardedAsyncCallbackHandler::clearAllPendingCalls()
   {
     XBMC_TRACE;
-    CallbackQueue pending;
+    CallbackQueues pending;
     {
       std::unique_lock lock(critSection);
       g_callQueueClosed = true;
-      pending.swap(g_callQueue);
+      pending.swap(g_callQueues);
     }
-    // Released here, outside the lock and the queue: releasing a message can
-    // release its handler, which then removes its messages from the queue.
+    // Released here, outside the lock: releasing a message can release its
+    // callback and handler.
   }
 
   void RetardedAsyncCallbackHandler::clearPendingCalls(void* userData)
   {
     XBMC_TRACE;
     std::unique_lock lock(critSection);
-    CallbackQueue::iterator iter = g_callQueue.begin();
-    while (iter != g_callQueue.end())
+    CallbackQueues::iterator queue = g_callQueues.begin();
+    while (queue != g_callQueues.end())
     {
-      AddonClass::Ref<AsyncCallbackMessage> p(*iter);
-
-      if(p->handler->shouldRemoveCallback(p->cb->getObject(),userData))
+      CallbackQueue& messages = queue->second;
+      CallbackQueue::iterator iter = messages.begin();
+      while (iter != messages.end())
       {
+        AddonClass::Ref<AsyncCallbackMessage> p(*iter);
+
+        if (p->handler->shouldRemoveCallback(p->cb->getObject(), userData))
+        {
 #ifdef ENABLE_XBMC_TRACE_API
-        CLog::Log(LOGDEBUG,
-                  "{}NEWADDON removing callback 0x{:x} for PyThreadState 0x{:x} from queue",
-                  _tg.getSpaces(), (long)(p->cb.get()), (long)userData);
+          CLog::Log(LOGDEBUG,
+                    "{}NEWADDON removing callback 0x{:x} for PyThreadState 0x{:x} from queue",
+                    _tg.getSpaces(), (long)(p->cb.get()), (long)userData);
 #endif
-        iter = g_callQueue.erase(iter);
+          iter = messages.erase(iter);
+        }
+        else
+          ++iter;
       }
+
+      if (messages.empty())
+        queue = g_callQueues.erase(queue);
       else
-        ++iter;
+        ++queue;
     }
   }
 }
