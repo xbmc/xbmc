@@ -47,7 +47,6 @@ public:
 
   ~CJobWorker() override
   {
-    m_jobManager.RemoveWorker(this);
     if (!IsAutoDelete())
       StopThread();
   }
@@ -58,7 +57,7 @@ public:
     while (true)
     {
       // request an item from our manager (this call is blocking)
-      CJob* job{m_jobManager.GetNextJob()};
+      CJob* job{m_jobManager.GetNextJob(this)};
       if (!job)
         break;
 
@@ -327,7 +326,7 @@ int CJobManager::IsProcessing(const std::string& type) const
       }));
 }
 
-CJob* CJobManager::GetNextJob()
+CJob* CJobManager::GetNextJob(const CJobWorker* worker)
 {
   std::unique_lock lock(m_section);
   while (m_running)
@@ -345,7 +344,12 @@ CJob* CJobManager::GetNextJob()
   }
   // ensure no jobs have come in during the period after
   // timeout and before we held the lock
-  return PopJob();
+  CJob* job{PopJob()};
+
+  // Under the same lock, so that StartWorkers() never counts an exiting worker as free
+  if (!job)
+    RemoveWorker(worker);
+  return job;
 }
 
 bool CJobManager::OnJobProgress(unsigned int progress, unsigned int total, const CJob* job) const
