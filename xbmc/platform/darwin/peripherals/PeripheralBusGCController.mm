@@ -10,6 +10,9 @@
 
 #include "ServiceBroker.h"
 #include "addons/kodi-dev-kit/include/kodi/addon-instance/peripheral/PeripheralUtils.h"
+#include "games/controllers/ControllerIDs.h"
+#include "games/controllers/DefaultController.h"
+#include "input/joysticks/interfaces/IButtonMap.h"
 #include "peripherals/Peripherals.h"
 #include "peripherals/bus/PeripheralBus.h"
 #include "peripherals/devices/PeripheralJoystick.h"
@@ -22,6 +25,7 @@
 
 #include <mutex>
 
+#import <GameController/GameController.h>
 #import <dispatch/dispatch.h>
 
 #define JOYSTICK_PROVIDER_DARWIN_GCController "GCController"
@@ -112,6 +116,91 @@ bool PERIPHERALS::CPeripheralBusGCController::InitializeProperties(CPeripheral& 
   CLog::Log(LOGDEBUG, "CPeripheralBusGCController: Device has {} buttons and {} axes",
             joystick.ButtonCount(), joystick.AxisCount());
 
+  return true;
+}
+
+bool PERIPHERALS::CPeripheralBusGCController::InitializeButtonMap(
+    const CPeripheral& peripheral, KODI::JOYSTICK::IButtonMap& buttonMap) const
+{
+  using namespace KODI::JOYSTICK;
+  using Layout = KODI::GAME::CDefaultController;
+
+  if (peripheral.Type() != PERIPHERAL_JOYSTICK ||
+      buttonMap.ControllerID() != KODI::GAME::DEFAULT_CONTROLLER_ID)
+    return false;
+
+  const int player = static_cast<const CPeripheralJoystick&>(peripheral).RequestedPort();
+  GCController* controller =
+      [m_peripheralGCController->callbackClass.input_GC controllerForDevice:player];
+  const auto mapButton = [&](const char* name, auto button)
+  { buttonMap.AddScalar(name, {PRIMITIVE_TYPE::BUTTON, static_cast<unsigned int>(button)}); };
+
+  if (GCExtendedGamepad* gamepad = controller.extendedGamepad)
+  {
+    using Button = GCCONTROLLER_EXTENDED_GAMEPAD_BUTTON;
+    using Axis = GCCONTROLLER_EXTENDED_GAMEPAD_AXIS;
+    mapButton(Layout::FEATURE_UP, Button::UP);
+    mapButton(Layout::FEATURE_DOWN, Button::DOWN);
+    mapButton(Layout::FEATURE_LEFT, Button::LEFT);
+    mapButton(Layout::FEATURE_RIGHT, Button::RIGHT);
+    mapButton(Layout::FEATURE_A, Button::A);
+    mapButton(Layout::FEATURE_B, Button::B);
+    mapButton(Layout::FEATURE_X, Button::X);
+    mapButton(Layout::FEATURE_Y, Button::Y);
+    mapButton(Layout::FEATURE_LEFT_BUMPER, Button::LEFTSHOULDER);
+    mapButton(Layout::FEATURE_RIGHT_BUMPER, Button::RIGHTSHOULDER);
+    mapButton(Layout::FEATURE_LEFT_TRIGGER, Button::LEFTTRIGGER);
+    mapButton(Layout::FEATURE_RIGHT_TRIGGER, Button::RIGHTTRIGGER);
+    mapButton(Layout::FEATURE_START, Button::MENU);
+    if (@available(iOS 12.1, tvOS 12.1, macOS 10.14.1, *))
+    {
+      if (gamepad.leftThumbstickButton)
+        mapButton(Layout::FEATURE_LEFT_THUMB, Button::LEFTTHUMBSTICKBUTTON);
+      if (gamepad.rightThumbstickButton)
+        mapButton(Layout::FEATURE_RIGHT_THUMB, Button::RIGHTTHUMBSTICKBUTTON);
+    }
+    if (@available(iOS 13.0, tvOS 13.0, macOS 10.15, *))
+    {
+      if (gamepad.buttonOptions)
+        mapButton(Layout::FEATURE_BACK, Button::OPTION);
+    }
+    if (@available(iOS 14.0, tvOS 14.0, macOS 11.0, *))
+    {
+      if (gamepad.buttonHome)
+        mapButton(Layout::FEATURE_GUIDE, Button::HOME);
+    }
+
+    const auto semiaxis = [](Axis axis, SEMIAXIS_DIRECTION direction)
+    { return CDriverPrimitive{static_cast<unsigned int>(axis), 0, direction, 1}; };
+    const auto mapStick = [&](const char* name, Axis x, Axis y)
+    {
+      buttonMap.AddAnalogStick(name, ANALOG_STICK_DIRECTION::UP,
+                               semiaxis(y, SEMIAXIS_DIRECTION::POSITIVE));
+      buttonMap.AddAnalogStick(name, ANALOG_STICK_DIRECTION::DOWN,
+                               semiaxis(y, SEMIAXIS_DIRECTION::NEGATIVE));
+      buttonMap.AddAnalogStick(name, ANALOG_STICK_DIRECTION::RIGHT,
+                               semiaxis(x, SEMIAXIS_DIRECTION::POSITIVE));
+      buttonMap.AddAnalogStick(name, ANALOG_STICK_DIRECTION::LEFT,
+                               semiaxis(x, SEMIAXIS_DIRECTION::NEGATIVE));
+    };
+    mapStick(Layout::FEATURE_LEFT_STICK, Axis::LEFTTHUMB_X, Axis::LEFTTHUMB_Y);
+    mapStick(Layout::FEATURE_RIGHT_STICK, Axis::RIGHTTHUMB_X, Axis::RIGHTTHUMB_Y);
+  }
+  else if (controller.microGamepad)
+  {
+    using Button = GCCONTROLLER_MICRO_GAMEPAD_BUTTON;
+    mapButton(Layout::FEATURE_UP, Button::UP);
+    mapButton(Layout::FEATURE_DOWN, Button::DOWN);
+    mapButton(Layout::FEATURE_LEFT, Button::LEFT);
+    mapButton(Layout::FEATURE_RIGHT, Button::RIGHT);
+    mapButton(Layout::FEATURE_START, Button::MENU);
+    mapButton(Layout::FEATURE_A, Button::A);
+    mapButton(Layout::FEATURE_X, Button::X);
+  }
+  else
+    return false;
+
+  buttonMap.SaveButtonMap();
   return true;
 }
 

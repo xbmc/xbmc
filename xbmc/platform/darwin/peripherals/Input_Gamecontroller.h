@@ -16,6 +16,7 @@
 
 enum class GCCONTROLLER_TYPE;
 @class CBPeripheralBusGCControllerManager;
+@class GCController;
 
 namespace PERIPHERALS
 {
@@ -32,6 +33,7 @@ using GCControllerMotionSamples = std::map<int, std::array<float, 6>>;
 - (GCControllerMotionSamples)TakeMotionSamples;
 - (PERIPHERALS::PeripheralBattery)GetBattery:(int)deviceID;
 - (bool)UpdateBatteries:(const PERIPHERALS::CPeripheralBus&)bus;
+- (GCController*)controllerForDevice:(int)deviceID;
 - (GCCONTROLLER_TYPE)GetGCControllerType:(int)deviceID;
 - (int)checkOptionalButtons:(int)deviceID;
 
