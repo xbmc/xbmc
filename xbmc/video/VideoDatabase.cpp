@@ -2051,33 +2051,36 @@ int CVideoDatabase::AddActor(const std::string& name, const std::string& thumbUR
 void CVideoDatabase::AddLinkToActor(
     int mediaId, MEDIA::TYPE mediaType, int actorId, const std::string& role, int order)
 {
-  std::string sql = PrepareSQL("SELECT 1 FROM actor_link WHERE actor_id=%i AND "
-                               "media_id=%i AND media_type='%s' AND role='%s'",
-                               actorId, mediaId, NameOf(mediaType).c_str(), role.c_str());
-
-  if (GetSingleValue(sql).empty())
-  { // doesn't exists, add it
-    sql = PrepareSQL("INSERT INTO actor_link (actor_id, media_id, media_type, role, cast_order) "
-                     "VALUES(%i,%i,'%s','%s',%i)", actorId, mediaId, NameOf(mediaType).c_str(),
-                     role.c_str(), order);
-    ExecuteQuery(sql);
-  }
+  // A link there already, as of an actor listed twice in one role, is kept: the unique index on
+  // the actor, the item and the role skips the row
+  ExecuteQuery(PrepareSQL("INSERT OR IGNORE INTO actor_link (actor_id, media_id, media_type, role, "
+                          "cast_order) VALUES(%i,%i,'%s','%s',%i)",
+                          actorId, mediaId, NameOf(mediaType).c_str(), role.c_str(), order));
 }
 
 void CVideoDatabase::AddToLinkTable(int mediaId, MEDIA::TYPE mediaType, const std::string& table,
                                     int valueId, const char *foreignKey)
 {
   const char *key = foreignKey ? foreignKey : table.c_str();
-  std::string sql = PrepareSQL(
-      "SELECT 1 FROM %s_link WHERE %s_id=%i AND media_id=%i AND media_type='%s'", table.c_str(),
-      key, valueId, mediaId, NameOf(mediaType).c_str());
-
-  if (GetSingleValue(sql).empty())
-  { // doesn't exists, add it
-    sql = PrepareSQL("INSERT INTO %s_link (%s_id,media_id,media_type) VALUES(%i,%i,'%s')",
-                     table.c_str(), key, valueId, mediaId, NameOf(mediaType).c_str());
-    ExecuteQuery(sql);
+  // A music video's artist is an actor_link row without a role, where the unique index has the
+  // role too and keeps no row out. And an artist in the cast already needs no row of its own.
+  if (table == "actor")
+  {
+    const std::string linked{GetSingleValue(
+        PrepareSQL("SELECT 1 FROM actor_link WHERE actor_id=%i AND media_id=%i AND media_type='%s'",
+                   valueId, mediaId, NameOf(mediaType).c_str()))};
+    if (linked.empty())
+      ExecuteQuery(PrepareSQL("INSERT INTO actor_link (actor_id,media_id,media_type) "
+                              "VALUES(%i,%i,'%s')",
+                              valueId, mediaId, NameOf(mediaType).c_str()));
+    return;
   }
+
+  // A link there already, as of a value listed twice, is kept: the table's unique index on the
+  // value and the item skips the row
+  ExecuteQuery(
+      PrepareSQL("INSERT OR IGNORE INTO %s_link (%s_id,media_id,media_type) VALUES(%i,%i,'%s')",
+                 table.c_str(), key, valueId, mediaId, NameOf(mediaType).c_str()));
 }
 
 void CVideoDatabase::RemoveFromLinkTable(int mediaId, MEDIA::TYPE mediaType,

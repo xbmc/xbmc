@@ -915,6 +915,12 @@ std::string MysqlDatabase::vprepare(std::string_view format, va_list args)
     pos++;
   }
 
+  // INSERT OR IGNORE, SQLite's insert that skips a row a unique index already has, is MySQL's
+  // INSERT IGNORE. Only where the statement begins, so that no value it holds is changed.
+  static constexpr std::string_view insertOrIgnore{"INSERT OR IGNORE "};
+  if (StringUtils::StartsWithNoCase(strResult, insertOrIgnore))
+    strResult.replace(0, insertOrIgnore.size(), "INSERT IGNORE ");
+
   return strResult;
 }
 
