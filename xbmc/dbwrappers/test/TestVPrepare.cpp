@@ -131,6 +131,14 @@ const auto VPrepareNoParamTests = std::array{
                         "SELECT foo, bar"},
     VPrepareNoParamTest{"SELECT foo COLLATE BINARY, bar", "SELECT foo COLLATE BINARY, bar",
                         "SELECT foo COLLATE BINARY, bar"},
+    // INSERT OR IGNORE translation, only where the statement begins
+    VPrepareNoParamTest{"INSERT OR IGNORE INTO foo VALUES(1)",
+                        "INSERT OR IGNORE INTO foo VALUES(1)", "INSERT IGNORE INTO foo VALUES(1)"},
+    VPrepareNoParamTest{"insert or ignore into foo values(1)",
+                        "insert or ignore into foo values(1)", "INSERT IGNORE into foo values(1)"},
+    VPrepareNoParamTest{"INSERT INTO foo VALUES('INSERT OR IGNORE ')",
+                        "INSERT INTO foo VALUES('INSERT OR IGNORE ')",
+                        "INSERT INTO foo VALUES('INSERT OR IGNORE ')"},
 };
 
 class VPrepareNoParamTester : public testing::WithParamInterface<VPrepareNoParamTest>,
