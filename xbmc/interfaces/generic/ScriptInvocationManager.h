@@ -23,6 +23,11 @@
 
 class CLanguageInvokerThread;
 
+namespace ADDON
+{
+struct AddonEvent;
+}
+
 class CScriptInvocationManager
 {
 public:
@@ -57,6 +62,12 @@ public:
    * \brief Frees the thread claimed with \p pluginHandle for another run of its script.
    */
   void ReleasePluginHandle(int pluginHandle);
+
+  /*!
+   * \brief Lets the threads kept for an add-on's runs go when it, or an add-on it needs, is
+   * enabled, disabled, updated or uninstalled, so that its next run starts on the current code.
+   */
+  void OnAddonEvent(const ADDON::AddonEvent& event);
 
   /*!
    * \brief Ties the runs of a reusable plugin made for one purpose, such as the calls to a scraper
@@ -220,10 +231,19 @@ private:
     std::chrono::steady_clock::time_point claimedAt{};
     //! Whether the run that has it is of another affinity than its own
     bool borrowed{false};
+    //! Whether it is to go once no run needs it, and to be given to no other
+    bool retired{false};
   };
 
   //! Lets the free threads kept for scripts other than \p script go, and forgets those that ended
   void ReleaseReusableThreads(const std::string& script);
+
+  //! Lets the threads kept for \p addonId and for the add-ons that need it go, one a run has
+  //! claimed or that is to run once no run needs it
+  void RetireAddon(const std::string& addonId);
+
+  //! Lets the retired threads no run needs go
+  void ReleaseRetiredThreads();
 
   //! Frees the thread bound to an affinity that has gone
   void ForgetAffinity(uint64_t affinity);

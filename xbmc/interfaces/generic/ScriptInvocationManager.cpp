@@ -8,6 +8,11 @@
 
 #include "ScriptInvocationManager.h"
 
+#include "ServiceBroker.h"
+#include "addons/AddonEvents.h"
+#include "addons/AddonManager.h"
+#include "addons/IAddon.h"
+#include "addons/addoninfo/AddonInfo.h"
 #include "addons/addoninfo/AddonType.h"
 #include "interfaces/generic/ILanguageInvocationHandler.h"
 #include "interfaces/generic/ILanguageInvoker.h"
@@ -26,7 +31,10 @@
 #include <chrono>
 #include <memory>
 #include <mutex>
+#include <set>
+#include <string>
 #include <tuple>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -38,6 +46,22 @@ namespace
 constexpr auto SCRIPT_STOP_TIMEOUT = 5s;
 // and for those that stop() already gave 5 s and SystemExit
 constexpr auto SCRIPT_STOP_GRACE = 1s;
+
+//! \brief Whether \p addon needs \p addonId, directly or through the add-ons it needs.
+bool DependsOn(const ADDON::IAddon& addon, const std::string& addonId, std::set<std::string>& seen)
+{
+  return std::ranges::any_of(addon.GetDependencies(),
+                             [&addonId, &seen](const ADDON::DependencyInfo& dependency)
+                             {
+                               if (dependency.id == addonId)
+                                 return true;
+                               ADDON::AddonPtr next;
+                               return seen.insert(dependency.id).second &&
+                                      CServiceBroker::GetAddonMgr().GetAddon(
+                                          dependency.id, next, ADDON::OnlyEnabled::CHOICE_NO) &&
+                                      DependsOn(*next, addonId, seen);
+                             });
+}
 } // namespace
 
 CScriptInvocationManager::~CScriptInvocationManager()
@@ -69,6 +93,8 @@ void CScriptInvocationManager::Process()
                     paths.erase(path);
                   return true;
                 });
+
+  ReleaseRetiredThreads();
 
   // we can leave the lock now
   lock.unlock();
@@ -265,9 +291,12 @@ int CScriptInvocationManager::GetReusablePluginHandle(const std::string& script)
   while (true)
   {
     ReleaseReusableThreads(script);
-    const auto bound{std::ranges::find_if(
-        m_reusableThreads, [affinity, &script](const ReusableThread& reusable)
-        { return affinity != 0 && reusable.affinity == affinity && reusable.script == script; })};
+    const auto bound{std::ranges::find_if(m_reusableThreads,
+                                          [affinity, &script](const ReusableThread& reusable)
+                                          {
+                                            return affinity != 0 && reusable.affinity == affinity &&
+                                                   reusable.script == script && !reusable.retired;
+                                          })};
     if (bound == m_reusableThreads.end())
       break;
     if (!bound->claimed && bound->thread->Reuseable(script))
@@ -297,8 +326,9 @@ int CScriptInvocationManager::GetReusablePluginHandle(const std::string& script)
 
   // Else a free thread no affinity is bound to, bound to the run's unless its own is in use, or,
   // for a run that doesn't wait for its own, one bound to another affinity, borrowed for the run
-  const auto isFree{[&script](const ReusableThread& reusable)
-                    { return !reusable.claimed && reusable.thread->Reuseable(script); }};
+  const auto isFree{
+      [&script](const ReusableThread& reusable)
+      { return !reusable.claimed && !reusable.retired && reusable.thread->Reuseable(script); }};
   auto free{std::ranges::find_if(m_reusableThreads, [&isFree](const ReusableThread& reusable)
                                  { return reusable.affinity == 0 && isFree(reusable); })};
   if (free == m_reusableThreads.end() && boundIsSlow)
@@ -332,6 +362,58 @@ void CScriptInvocationManager::ReleasePluginHandle(int pluginHandle)
   m_released.notify_all();
 }
 
+void CScriptInvocationManager::OnAddonEvent(const ADDON::AddonEvent& event)
+{
+  if (typeid(event) == typeid(ADDON::AddonEvents::Enabled) ||
+      typeid(event) == typeid(ADDON::AddonEvents::Disabled) ||
+      typeid(event) == typeid(ADDON::AddonEvents::ReInstalled) ||
+      typeid(event) == typeid(ADDON::AddonEvents::UnInstalled))
+    RetireAddon(event.addonId);
+}
+
+void CScriptInvocationManager::RetireAddon(const std::string& addonId)
+{
+  std::vector<ADDON::AddonPtr> addons;
+  {
+    std::unique_lock lock(m_critSection);
+    for (const ReusableThread& reusable : m_reusableThreads)
+    {
+      if (const ADDON::AddonPtr& addon = reusable.thread->GetAddon(); addon != nullptr)
+        addons.emplace_back(addon);
+    }
+  }
+
+  // Asked outside the lock, so that the add-on manager's lock is never taken under it
+  std::set<std::string> retired;
+  for (const ADDON::AddonPtr& addon : addons)
+  {
+    if (std::set<std::string> seen; addon->ID() == addonId || DependsOn(*addon, addonId, seen))
+      retired.insert(addon->ID());
+  }
+
+  std::unique_lock lock(m_critSection);
+  for (ReusableThread& reusable : m_reusableThreads)
+  {
+    if (const ADDON::AddonPtr& addon = reusable.thread->GetAddon();
+        addon != nullptr && retired.contains(addon->ID()))
+      reusable.retired = true;
+  }
+  ReleaseRetiredThreads();
+}
+
+void CScriptInvocationManager::ReleaseRetiredThreads()
+{
+  // Released while a run it was given is yet to start, the thread would end without it
+  std::erase_if(m_reusableThreads,
+                [](const ReusableThread& reusable)
+                {
+                  if (!reusable.retired || reusable.claimed || reusable.thread->RunPending())
+                    return false;
+                  reusable.thread->Release();
+                  return true;
+                });
+}
+
 void CScriptInvocationManager::ForgetAffinity(uint64_t affinity)
 {
   std::unique_lock lock(m_critSection);
@@ -351,7 +433,8 @@ std::shared_ptr<ILanguageInvoker> CScriptInvocationManager::GetLanguageInvoker(
   if (const auto claimed = std::ranges::find_if(
           m_reusableThreads, [pluginHandle](const ReusableThread& reusable)
           { return reusable.claimed && reusable.pluginHandle == pluginHandle; });
-      pluginHandle >= 0 && claimed != m_reusableThreads.end() && claimed->thread->Reuseable(script))
+      pluginHandle >= 0 && claimed != m_reusableThreads.end() && !claimed->retired &&
+      claimed->thread->Reuseable(script))
   {
     CLog::Log(LOGDEBUG, "{} - Reusing LanguageInvokerThread {} for script {}", __FUNCTION__,
               claimed->thread->GetId(), script);
@@ -365,8 +448,10 @@ std::shared_ptr<ILanguageInvoker> CScriptInvocationManager::GetLanguageInvoker(
   if (pluginHandle < 0)
   {
     const auto free{std::ranges::find_if(m_reusableThreads,
-                                         [&script](const ReusableThread& reusable) {
-                                           return !reusable.claimed && reusable.affinity == 0 &&
+                                         [&script](const ReusableThread& reusable)
+                                         {
+                                           return !reusable.claimed && !reusable.retired &&
+                                                  reusable.affinity == 0 &&
                                                   reusable.thread->Reuseable(script);
                                          })};
     if (free != m_reusableThreads.end())
