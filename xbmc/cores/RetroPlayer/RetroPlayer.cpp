@@ -252,7 +252,8 @@ bool CRetroPlayer::Open(const CFileItem& file, const CPlayerOptions& options)
       m_gameClient->Unload();
     m_gameClient.reset();
     m_streamManager.reset();
-    m_processInfo->GetDisplayPacing().SetRefreshRateSource({});
+    if (m_processInfo)
+      m_processInfo->GetDisplayPacing().SetRefreshRateSource({});
     m_displayClock.reset();
   }
 
