@@ -24,6 +24,7 @@
 #include "PasswordManager.h"
 #include "ServiceBroker.h"
 #include "filesystem/PlatformFileSystem.h"
+#include "network/DNSNameCache.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/AdvancedSettings.h"
@@ -34,8 +35,22 @@
 #include "utils/log.h"
 
 #include "platform/posix/filesystem/SMBWSDiscovery.h"
+#include "platform/posix/filesystem/SMBZeroconfServers.h"
 
+#if defined(HAS_ZEROCONF)
+#include "interfaces/AnnouncementManager.h"
+#include "jobs/JobManager.h"
+#include "network/ZeroconfBrowser.h"
+#endif
+
+#include <functional>
 #include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include <fmt/format.h>
 #include <libsmbclient.h>
@@ -74,6 +89,109 @@ bool CanDiscoverServers()
   return false;
 }
 
+#if defined(HAS_ZEROCONF)
+constexpr std::string_view SMB_SERVICE_TYPE = "_smb._tcp.";
+
+//! Get the SMB services announced over mDNS/DNS-SD
+std::vector<SMBZeroconfService> FindZeroconfServices()
+{
+  CZeroconfBrowser& browser = *CZeroconfBrowser::GetInstance();
+  // Started with the network services, this only matters if it was stopped since
+  browser.Start();
+
+  std::vector<SMBZeroconfService> services;
+  for (const auto& service : browser.GetFoundServices())
+  {
+    if (service.GetType() == SMB_SERVICE_TYPE)
+      services.push_back({service.GetName(), service.GetDomain()});
+  }
+  return services;
+}
+
+//! Resolve an SMB service, up to a timeout
+std::optional<SMBZeroconfServer> ResolveZeroconfService(const SMBZeroconfService& smbService)
+{
+  CZeroconfBrowser::ZeroconfService service(smbService.name, std::string(SMB_SERVICE_TYPE),
+                                            smbService.domain);
+  if (!CZeroconfBrowser::GetInstance()->ResolveService(service))
+  {
+    CLog::LogF(LOGDEBUG, "Could not resolve SMB server '{}'", smbService.name);
+    return std::nullopt;
+  }
+  return SMBZeroconfServer{service.GetName(), service.GetIP(), service.GetPort()};
+}
+
+CSMBZeroconfServers& GetZeroconfServers()
+{
+  static CSMBZeroconfServers servers(
+      FindZeroconfServices, ResolveZeroconfService,
+      [](std::function<void()> work)
+      {
+        if (const auto jobManager = CServiceBroker::GetJobManager(); jobManager)
+          jobManager->Submit(std::move(work));
+      },
+      []
+      {
+        // Refreshes smb:// if it is open
+        if (const auto announcer = CServiceBroker::GetAnnouncementManager(); announcer)
+          announcer->Announce(
+              ANNOUNCEMENT::SourcesEvent{ANNOUNCEMENT::EVENT::SOURCES::Updated{"smb://"}});
+      });
+  // From the first listing on, services found or lost later update it, also while it is open
+  [[maybe_unused]] static const bool watching = []
+  {
+    CZeroconfBrowser::GetInstance()->SetServicesChangedCallback(
+        [] { GetZeroconfServers().Refresh(); });
+    return true;
+  }();
+  return servers;
+}
+
+/*!
+ * \brief Add the SMB servers announced over mDNS/DNS-SD that are not listed yet.
+ *
+ * Samba with Avahi, macOS and most NAS announce _smb._tcp, but only answer WS-Discovery
+ * if that is installed or enabled separately. They are resolved in the background, so this
+ * adds the servers resolved so far.
+ */
+void AddZeroconfServers(CFileItemList& items)
+{
+  // The endpoints WS-Discovery listed
+  std::set<SMBEndpoint> listed;
+  const auto dnsCache = CServiceBroker::GetDNSNameCache();
+  for (const auto& item : items)
+  {
+    const CURL url(item->GetPath());
+    const std::string& host = url.GetHostName();
+    std::string address;
+    // A computer is listed by the address WS-Discovery found it at, even if the DNS cache has
+    // another one for its name
+    const bool computer =
+        WSDiscovery::CWSDiscoveryPosix::IsInitialized() &&
+        dynamic_cast<WSDiscovery::CWSDiscoveryPosix&>(CServiceBroker::GetWSDiscovery())
+            .GetCached(host, address);
+    if (!computer && !(dnsCache && dnsCache->GetCached(host, address)))
+      address.clear();
+    AddListedHost(listed, host, url.HasPort() ? url.GetPort() : SMB_DEFAULT_PORT, computer,
+                  address);
+  }
+
+  for (const auto& server : SelectNewSMBServers(listed, GetZeroconfServers().GetServers()))
+  {
+    CURL serverUrl;
+    serverUrl.SetProtocol("smb");
+    serverUrl.SetHostName(server.ip);
+    if (server.port != SMB_DEFAULT_PORT)
+      serverUrl.SetPort(server.port);
+
+    const auto item = std::make_shared<CFileItem>(server.name);
+    item->SetPath(serverUrl.Get());
+    item->SetFolder(true);
+    items.Add(item);
+  }
+}
+#endif
+
 } // Unnamed namespace
 
 CSMBDirectory::CSMBDirectory(void) = default;
@@ -84,19 +202,25 @@ bool CSMBDirectory::GetDirectory(const CURL& url, CFileItemList& items)
 {
   // We accept smb://[[[domain;]user[:password@]]server[/share[/path[/file]]]]
 
-  // if url provided does not having anything except smb protocol
-  // Do a WS-Discovery search to find possible smb servers to mimic smbv1 behaviour
+  // if url provided does not having anything except smb protocol, list the smb servers
+  // found with WS-Discovery and mDNS to mimic smbv1 behaviour
   std::string strRoot = url.Get();
   if (strRoot == "smb://")
   {
+    bool listed = false;
     if (CanDiscoverServers())
     {
       WSDiscovery::CWSDiscoveryPosix& WSInstance =
           dynamic_cast<WSDiscovery::CWSDiscoveryPosix&>(CServiceBroker::GetWSDiscovery());
-      return WSInstance.GetServerList(items);
+      listed = WSInstance.GetServerList(items);
     }
 
-    return false;
+#if defined(HAS_ZEROCONF)
+    AddZeroconfServers(items);
+    listed = true;
+#endif
+
+    return listed;
   }
 
   // the directory is read and closed on the context it was opened on
