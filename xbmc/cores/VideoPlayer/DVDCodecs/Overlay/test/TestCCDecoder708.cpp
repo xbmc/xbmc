@@ -138,3 +138,25 @@ TEST(TestCCDecoder708, ACarriageReturnOnTheLastRowScrolls)
                        CarriageReturn, Text("TWO"), CarriageReturn, Text("THREE")}));
   EXPECT_EQ(service.m_screens, (std::vector<std::string>{"TWO\r\n", "TWO\r\nTHREE\r\n"}));
 }
+
+TEST(TestCCDecoder708, ARepeatedDefinitionMakesItsWindowCurrent)
+{
+  // Deleting window 1, the current one, leaves no current window
+  CService1 service;
+  service.Send(DefineWindow(DF0, true, anchorpoint_bottom_center, BOTTOM, 1));
+  service.Send(DefineWindow(DF1, false, anchorpoint_top_left, 0, 1));
+  service.Send(Command(DLW, {0x02}));
+  service.Send(
+      Concat({DefineWindow(DF0, true, anchorpoint_bottom_center, BOTTOM, 1), Text("HELLO")}));
+  EXPECT_EQ(service.m_screens, std::vector<std::string>{"HELLO\r\n"});
+}
+
+TEST(TestCCDecoder708, ARepeatedDefinitionSetsWhetherItsWindowIsVisible)
+{
+  CService1 service;
+  service.Send(
+      Concat({DefineWindow(DF0, true, anchorpoint_bottom_center, BOTTOM, 1), Text("HELLO")}));
+  service.Send(Command(TGW, {0x01}));
+  service.Send(DefineWindow(DF0, true, anchorpoint_bottom_center, BOTTOM, 1));
+  EXPECT_EQ(service.m_screens, (std::vector<std::string>{"HELLO\r\n", "", "HELLO\r\n"}));
+}
