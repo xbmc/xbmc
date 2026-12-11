@@ -179,3 +179,21 @@ TEST(TestCCDecoder708, AWindowAnchoredPastTheRightIsShown)
       Concat({DefineWindow(DF0, true, anchorpoint_bottom_center, BOTTOM, 1, 240), Text("HELLO")}));
   EXPECT_EQ(service.m_screens, std::vector<std::string>{"HELLO\r\n"});
 }
+
+TEST(TestCCDecoder708, TextShowsAsItIsWrittenIntoAVisibleWindow)
+{
+  CService1 service;
+  service.Send(DefineWindow(DF0, true, anchorpoint_top_left, 0, 15));
+  service.Send(Text("HEL"));
+  service.Send(Text("LO"));
+  EXPECT_EQ(service.m_screens, (std::vector<std::string>{"HEL\r\n", "HELLO\r\n"}));
+}
+
+TEST(TestCCDecoder708, AnUnchangedScreenIsReportedAgain)
+{
+  CService1 service;
+  service.Send(Concat({DefineWindow(DF0, true, anchorpoint_top_left, 0, 1), Text("HELLO")}));
+  service.m_reports.clear();
+  service.Send(Command(SPL, {0x00, 0x00}));
+  EXPECT_EQ(service.m_reports, std::vector<std::string>{"HELLO\r\n"});
+}
