@@ -113,3 +113,12 @@ TEST(TestCCDecoder708, AScreenThatStaysEmptyIsNotReported)
   service.Send(Command(SPL, {0x00, 0x00}));
   EXPECT_EQ(service.m_reports, std::vector<std::string>{});
 }
+
+TEST(TestCCDecoder708, AnEmptyScreenIsReportedWithoutText)
+{
+  CService1 service;
+  service.Send(
+      Concat({DefineWindow(DF0, true, anchorpoint_bottom_center, BOTTOM, 1), Text("HELLO")}));
+  service.Send(Command(DLW, {0x01}));
+  EXPECT_EQ(service.m_screens, (std::vector<std::string>{"HELLO\r\n", ""}));
+}
