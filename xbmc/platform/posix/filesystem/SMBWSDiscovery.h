@@ -13,6 +13,7 @@
 #include "threads/SingleLock.h"
 
 #include "platform/posix/filesystem/SMBWSDiscoveryListener.h"
+#include "platform/posix/filesystem/SMBWSDiscoveryUtils.h"
 
 #include <memory>
 #include <string>
@@ -27,22 +28,6 @@ class CWSDiscoveryListenerUDP;
 
 namespace WSDiscovery
 {
-struct wsd_req_info
-{
-  std::string action; // ToDo: Action probably isnt required to be stored
-  std::string msgid;
-  std::string types; // ToDo: Types may not be needed.
-  std::string address;
-  std::string xaddrs;
-  std::string xaddrs_host;
-  std::string computer;
-
-  bool operator==(const wsd_req_info& item) const
-  {
-    return ((item.xaddrs == xaddrs) && (item.address == address));
-  }
-};
-
 class CWSDiscoveryPosix : public WSDiscovery::IWSDiscovery
 {
 public:

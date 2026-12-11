@@ -9,12 +9,14 @@ if(TARGET ${APP_NAME_LC}::SmbClient)
                       SMBDirectory.cpp
                       SMBFile.cpp
                       SMBWSDiscovery.cpp
-                      SMBWSDiscoveryListener.cpp)
+                      SMBWSDiscoveryListener.cpp
+                      SMBWSDiscoveryUtils.cpp)
   list(APPEND HEADERS SMBContextPool.h
                       SMBDirectory.h
                       SMBFile.h
                       SMBWSDiscovery.h
-                      SMBWSDiscoveryListener.h)
+                      SMBWSDiscoveryListener.h
+                      SMBWSDiscoveryUtils.h)
 endif()
 
 # Android, tvOS and wasm provide their own
