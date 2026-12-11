@@ -4,7 +4,7 @@
 **Author:** keithah
 **Affected areas:** Project-wide
 **Related issues:** xbmc/team#144, xbmc/team#145
-**Related design:** [Design process](design-process.md)
+**Related design:** [Design process (RFC #31203)](https://github.com/xbmc/xbmc/pull/31203)
 
 ## Summary
 
@@ -56,9 +56,9 @@ their own rules. Release branches remain subject to the release manager's rules.
 | Tier | Scope | Requirements |
 | --- | --- | --- |
 | A | Typos, comments, translations, nonfunctional documentation other than design docs | Green CI |
-| B | Small, isolated, low-risk changes outside sensitive areas, generally 50 lines or fewer | Notify affected maintainers; 48 hours without concerns, or one approval |
-| C (default) | Everything else, including any change in a sensitive area | One knowledgeable reviewer; open 72 hours if over 500 lines |
-| D | Breaking or API changes, changes over 2,000 lines, and other high-impact or complex changes | Two approvals, including relevant expertise; at least seven days |
+| B | Small, isolated, low-risk changes outside sensitive areas, generally 50 substantive lines or fewer | Notify affected maintainers; 48 hours without concerns, or one approval |
+| C (default) | Everything else, including any change in a sensitive area | One approval from a knowledgeable reviewer; open 72 hours for 500 or more substantive lines |
+| D | Breaking or API changes, changes of 2,000 or more substantive lines, and other high-impact or complex changes | Two approvals, including relevant expertise; at least seven days |
 | Release | Release branches | Release manager's rules |
 
 All tiers require green CI or an explanation of known flaky failures.
@@ -68,12 +68,14 @@ security, threading, startup/shutdown, databases, settings, skins,
 public interfaces, build/CI and platform code the author cannot test.
 
 The author proposes the tier. Any team member can ask for a higher
-one, explaining why, and the higher tier applies while that is being
-discussed. If it stays disputed, the team decides as for any other
-disagreement.
+one, explaining why. If the author disagrees, a second team member
+must support the request before the higher tier applies. If still
+disputed, the team decides as for any other disagreement. Existing
+review requirements and substantive technical objections still apply.
 
-Design docs follow the design process, not these tiers. Status
-updates to an agreed design are Tier A.
+Design docs follow the design process, not these tiers. Administrative
+status and link updates to an agreed design are Tier A; material changes
+to its direction require renewed design agreement.
 
 Design agreement satisfies the architectural discussion window for
 an entire series. Individual PRs still require appropriate technical
@@ -85,13 +87,16 @@ penalized through unnecessary delays.
 | Substantive changes | Expectation |
 | --- | --- |
 | Under 500 lines | Normal review |
-| 500–1,000 | Consider splitting |
-| 1,000–2,000 | Explain why it belongs together |
+| 500–999 | Consider splitting |
+| 1,000–1,999 | Explain why it belongs together |
 | 2,000–5,000 | Strong expectation of splitting |
 | Over 5,000 | Exceptional; discuss with the team first |
 
-Generated code, translations, mechanical changes, file moves and
-dependency updates should be considered separately.
+Count substantive additions and deletions consistently for tiers,
+size guidance and labels. Consider generated code, translations,
+mechanical changes, file moves and dependency updates separately;
+their exclusion from the size count does not exempt them from
+review based on risk.
 
 Size is a signal, not an automatic measure of risk.
 
@@ -110,8 +115,8 @@ Until then the moratorium stays in place.
   or kodi-review sets the label, because outside contributors
   cannot. A label makes the tier filterable and makes a
   disagreement about it visible.
-- `Size: S` (under 500 lines), `Size: M` (500–1,000), `Size: L`
-  (1,000–2,000), `Size: XL` (2,000–5,000) and `Size: XXL` (over
+- `Size: S` (under 500 lines), `Size: M` (500–999), `Size: L`
+  (1,000–1,999), `Size: XL` (2,000–5,000) and `Size: XXL` (over
   5,000) (new): the bands of the size guidance, set by kodi-review
   from the substantive line count so reviewers can see the size of
   a PR before opening it.
@@ -150,7 +155,9 @@ contributing impossible.
   release-specific matters.
 - Polls are open to all team members for seven days and need at
   least five votes, with a simple majority of votes cast. On a tie,
-  the change under dispute does not go ahead.
+  the change under dispute does not go ahead. If fewer than five members
+  vote, no decision is made; raise it at the next team meeting to agree
+  on a way forward or rerun the poll. Silence is not approval.
 - Record decisions on GitHub, not just Slack.
 - A poll can resolve direction or policy disagreements, but cannot
   replace competent technical review.
@@ -226,8 +233,11 @@ A full AI-use policy remains a separate discussion.
 ## Merge plan
 
 1. Discuss at the Dec 12 meeting. Feedback stays open until Dec 19.
-   With no unresolved objections by then, the policy is adopted;
-   otherwise a team poll decides.
+   Adopt only after at least two other team members respond positively,
+   at least one with relevant expertise, and no objections remain unresolved
+   (including resolution by a valid team poll). Allow at least seven days
+   including a weekend. If positive responses are missing, seek them or
+   escalate to the team. Dec 19 is not automatic approval.
 2. Replace the temporary moratorium on adoption.
 3. Update CONTRIBUTING.md, AGENTS.md and the PR template.
 4. Review CODEOWNERS and establish an ongoing maintenance process.
@@ -244,6 +254,7 @@ than treating the initial thresholds as permanent.
 
 - 2026-12-10: Initial proposal, following xbmc/team#144 and
   xbmc/team#145.
+- 2026-12-11: Clarified tier thresholds, agreement, poll quorum and escalation.
 
 ---
 
