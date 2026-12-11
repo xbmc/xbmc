@@ -8,6 +8,12 @@
 
 #include "Win32PowerSyscall.h"
 
+#include "ServiceBroker.h"
+#include "application/Application.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPlayer.h"
+#include "powermanagement/PowerManager.h"
+#include "powermanagement/WinIdleTimer.h"
 #include "utils/SystemInfo.h"
 #include "utils/log.h"
 
@@ -15,8 +21,16 @@
 
 #include <PowrProf.h>
 
+extern HWND g_hWnd;
+
 bool CWin32PowerSyscall::m_OnResume = false;
 bool CWin32PowerSyscall::m_OnSuspend = false;
+
+namespace
+{
+bool g_videoPausedForModernStandby = false;
+bool g_videoStoppedForModernStandby = false;
+}
 
 IPowerSyscall* CWin32PowerSyscall::CreateInstance()
 {
@@ -87,8 +101,21 @@ bool CWin32PowerStateWorker::PowerManagement(PowerState State)
     CLog::Log(LOGINFO, "Asking Windows to hibernate...");
     return SetSuspendState(true, true, false) == TRUE;
   case POWERSTATE_SUSPEND:
+  {
+    // SetSuspendState does not enter S0 low power idle (Modern Standby).
+    // Turning the display off starts the same Screen Off phase as the
+    // Start menu's Sleep action on those systems.
+    SYSTEM_POWER_CAPABILITIES capabilities = {};
+    if (GetPwrCapabilities(&capabilities) == TRUE && capabilities.AoAc == TRUE)
+    {
+      CLog::Log(LOGINFO, "Asking Windows to enter Modern Standby...");
+      if (!g_hWnd)
+        return false;
+      return SendMessage(g_hWnd, WM_SYSCOMMAND, SC_MONITORPOWER, static_cast<LPARAM>(2)) == 0;
+    }
     CLog::Log(LOGINFO, "Asking Windows to suspend...");
     return SetSuspendState(false, true, false) == TRUE;
+  }
   case POWERSTATE_SHUTDOWN:
     CLog::Log(LOGINFO, "Shutdown Windows...");
     return InitiateShutdownW(NULL, NULL, 0,
@@ -125,7 +152,52 @@ bool CWin32PowerSyscall::Powerdown()
 }
 bool CWin32PowerSyscall::Suspend()
 {
+  if (m_hascapabilities && m_capabilities.AoAc == TRUE)
+    HandleModernStandbyDisplayState(false);
   return m_worker.QueryStateChange(POWERSTATE_SUSPEND);
+}
+
+void CWin32PowerSyscall::HandleModernStandbyDisplayState(bool displayOn, bool afterPowerResume)
+{
+  SYSTEM_POWER_CAPABILITIES capabilities = {};
+  if (GetPwrCapabilities(&capabilities) != TRUE || capabilities.AoAc != TRUE)
+    return;
+
+  auto& components = CServiceBroker::GetAppComponents();
+  const auto appPlayer = components.GetComponent<CApplicationPlayer>();
+  if (!displayOn)
+  {
+    if (appPlayer->IsPlayingVideo() && !appPlayer->IsPaused())
+    {
+      if (appPlayer->CanPause())
+      {
+        appPlayer->Pause();
+        g_videoPausedForModernStandby = true;
+      }
+      else
+      {
+        CServiceBroker::GetPowerManager().StorePlayerStateForModernStandby();
+        g_application.StopPlaying();
+        g_videoStoppedForModernStandby = true;
+      }
+    }
+    CWinIdleTimer::ResetKeepAwake();
+    return;
+  }
+
+  if (g_videoPausedForModernStandby && appPlayer->IsPlayingVideo())
+  {
+    if (appPlayer->IsPaused())
+      appPlayer->Pause();
+    g_videoPausedForModernStandby = false;
+  }
+  if (g_videoStoppedForModernStandby)
+  {
+    CServiceBroker::GetPowerManager().RestorePlayerStateForModernStandby();
+    g_videoStoppedForModernStandby = false;
+  }
+  if (afterPowerResume)
+    g_videoPausedForModernStandby = false;
 }
 bool CWin32PowerSyscall::Hibernate()
 {
@@ -143,7 +215,8 @@ bool CWin32PowerSyscall::CanPowerdown()
 bool CWin32PowerSyscall::CanSuspend()
 {
   if (m_hascapabilities)
-    return (m_capabilities.SystemS1 == TRUE || m_capabilities.SystemS2 == TRUE || m_capabilities.SystemS3 == TRUE);
+    return (m_capabilities.SystemS1 == TRUE || m_capabilities.SystemS2 == TRUE ||
+            m_capabilities.SystemS3 == TRUE || m_capabilities.AoAc == TRUE);
   return true;
 }
 bool CWin32PowerSyscall::CanHibernate()

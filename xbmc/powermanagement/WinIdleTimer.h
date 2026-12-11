@@ -14,5 +14,13 @@ class CWinIdleTimer : public CStopWatch
 {
 public:
   void StartZero();
+
+  // Keep the system and display awake while a video is playing. Power requests
+  // are overridden by user-initiated sleep, unlike periodic
+  // SetThreadExecutionState calls.
+  static void SetKeepAwake(bool active);
+
+  // Called after resume, when Windows has ended all power requests.
+  static void ResetKeepAwake();
 };
 
