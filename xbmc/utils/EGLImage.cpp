@@ -134,7 +134,7 @@ bool CEGLImage::CreateImage(EglAttrs imageAttrs)
 
   for (int i = 0; i < MAX_NUM_PLANES; i++)
   {
-    if (imageAttrs.planes[i].fd != 0)
+    if (imageAttrs.planes[i].fd >= 0)
     {
       attribs.Add({{eglDmabufPlaneFdAttr[i], imageAttrs.planes[i].fd},
                    {eglDmabufPlaneOffsetAttr[i], imageAttrs.planes[i].offset},
