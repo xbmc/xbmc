@@ -91,4 +91,6 @@ class CZeroconfBrowserAvahi : public CZeroconfBrowser
     tDiscoveredServices m_discovered_services;
     CZeroconfBrowser::ZeroconfService m_resolving_service;
     CEvent m_resolved_event;
+    // The resolver of the running doResolveService call, only compared, never dereferenced
+    AvahiServiceResolver* mp_resolver = nullptr;
 };
