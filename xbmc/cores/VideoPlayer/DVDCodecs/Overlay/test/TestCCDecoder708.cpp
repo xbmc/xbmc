@@ -122,3 +122,19 @@ TEST(TestCCDecoder708, AnEmptyScreenIsReportedWithoutText)
   service.Send(Command(DLW, {0x01}));
   EXPECT_EQ(service.m_screens, (std::vector<std::string>{"HELLO\r\n", ""}));
 }
+
+TEST(TestCCDecoder708, BothRowsOfABottomWindowAreShown)
+{
+  CService1 service;
+  service.Send(Concat({DefineWindow(DF0, true, anchorpoint_bottom_center, BOTTOM, 2),
+                       Text("LINE ONE"), CarriageReturn, Text("LINE TWO")}));
+  EXPECT_EQ(service.m_screens, std::vector<std::string>{"LINE ONE\r\nLINE TWO\r\n"});
+}
+
+TEST(TestCCDecoder708, ACarriageReturnOnTheLastRowScrolls)
+{
+  CService1 service;
+  service.Send(Concat({DefineWindow(DF0, true, anchorpoint_bottom_center, BOTTOM, 2), Text("ONE"),
+                       CarriageReturn, Text("TWO"), CarriageReturn, Text("THREE")}));
+  EXPECT_EQ(service.m_screens, (std::vector<std::string>{"TWO\r\n", "TWO\r\nTHREE\r\n"}));
+}
