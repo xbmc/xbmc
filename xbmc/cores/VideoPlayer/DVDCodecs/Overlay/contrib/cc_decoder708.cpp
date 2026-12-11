@@ -410,6 +410,9 @@ void process_cr (cc708_service_decoder *decoder)
   if (decoder->current_window == -1)
     return;
 
+  const bool lastRow = decoder->windows[decoder->current_window].pen_row + 1 >=
+                       decoder->windows[decoder->current_window].row_count;
+
   switch (decoder->windows[decoder->current_window].attribs.print_dir)
   {
   case pd_left_to_right:
@@ -434,8 +437,9 @@ void process_cr (cc708_service_decoder *decoder)
     break;
   }
 
-  if (decoder->windows[decoder->current_window].anchor_point == anchorpoint_bottom_left ||
-      decoder->windows[decoder->current_window].anchor_point == anchorpoint_bottom_center)
+  if (lastRow &&
+      (decoder->windows[decoder->current_window].anchor_point == anchorpoint_bottom_left ||
+       decoder->windows[decoder->current_window].anchor_point == anchorpoint_bottom_center))
   {
     rollupWindow(decoder, decoder->current_window);
     updateScreen(decoder);
