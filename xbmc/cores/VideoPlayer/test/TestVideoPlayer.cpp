@@ -801,3 +801,59 @@ TEST(TestDVDOverlayContainer, DiscMenusHaveIndependentLifetimes)
     EXPECT_EQ(container.GetSize(), 0u);
   }
 }
+
+namespace
+{
+SelectionStream CaptionSelection(int id)
+{
+  SelectionStream s;
+  s.type = StreamType::SUBTITLE;
+  s.source = STREAM_SOURCE_VIDEOMUX;
+  s.id = id;
+  return s;
+}
+
+CDemuxStreamSubtitle CaptionStream(int id)
+{
+  CDemuxStreamSubtitle stream;
+  stream.uniqueId = id;
+  return stream;
+}
+} // namespace
+
+TEST(TestSelectionStreams, MatchesTheSameStreams)
+{
+  CSelectionStreams selection;
+  selection.m_Streams = {CaptionSelection(0), CaptionSelection(1)};
+  CDemuxStreamSubtitle cc0{CaptionStream(0)};
+  CDemuxStreamSubtitle cc1{CaptionStream(1)};
+  EXPECT_TRUE(selection.Matches(StreamType::SUBTITLE, STREAM_SOURCE_VIDEOMUX, {&cc1, &cc0}));
+}
+
+TEST(TestSelectionStreams, DoesNotMatchAStreamReplacedByAnother)
+{
+  CSelectionStreams selection;
+  selection.m_Streams = {CaptionSelection(0)};
+  CDemuxStreamSubtitle cc1{CaptionStream(1)};
+  EXPECT_FALSE(selection.Matches(StreamType::SUBTITLE, STREAM_SOURCE_VIDEOMUX, {&cc1}));
+}
+
+TEST(TestSelectionStreams, DoesNotMatchAnotherNumberOfStreams)
+{
+  CSelectionStreams selection;
+  selection.m_Streams = {CaptionSelection(0)};
+  CDemuxStreamSubtitle cc0{CaptionStream(0)};
+  CDemuxStreamSubtitle cc1{CaptionStream(1)};
+  EXPECT_FALSE(selection.Matches(StreamType::SUBTITLE, STREAM_SOURCE_VIDEOMUX, {&cc0, &cc1}));
+  EXPECT_FALSE(selection.Matches(StreamType::SUBTITLE, STREAM_SOURCE_VIDEOMUX, {}));
+}
+
+TEST(TestSelectionStreams, MatchesOnlyTheStreamsOfTheSource)
+{
+  CSelectionStreams selection;
+  SelectionStream fileSubtitle{CaptionSelection(1)};
+  fileSubtitle.source = STREAM_SOURCE_DEMUX;
+  selection.m_Streams = {CaptionSelection(0), fileSubtitle};
+  CDemuxStreamSubtitle cc1{CaptionStream(1)};
+  EXPECT_FALSE(selection.Matches(StreamType::SUBTITLE, STREAM_SOURCE_VIDEOMUX, {&cc1}));
+}
