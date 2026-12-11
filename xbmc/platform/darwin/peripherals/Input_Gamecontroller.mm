@@ -24,6 +24,32 @@
 
 namespace
 {
+NSString* GetGamepadName(GCController* controller)
+{
+  if (controller.extendedGamepad)
+    return @"Extended Gamepad";
+  if (controller.microGamepad)
+    return @"Micro Gamepad";
+  return @"Unknown Gamepad";
+}
+
+NSString* GetControllerName(GCController* controller)
+{
+  NSString* category = nil;
+  if (@available(iOS 13.0, tvOS 13.0, macOS 10.15, *))
+    category = controller.productCategory;
+
+  // MFi and HID describe families of devices rather than a particular product.
+  if (category.length && ![category isEqualToString:@"MFi"] && ![category isEqualToString:@"HID"])
+    return category;
+
+  NSString* vendorName = controller.vendorName;
+  if (vendorName.length)
+    return vendorName;
+
+  return category.length ? category : GetGamepadName(controller);
+}
+
 PERIPHERALS::PeripheralBattery ReadBattery(GCController* controller)
 {
   using PERIPHERALS::PeripheralBatteryState;
@@ -160,7 +186,7 @@ struct PlayerControllerState
   if ([controllerArray containsObject:controller])
   {
     CLog::Log(LOGINFO, "INPUT - GAMECONTROLLER: ignoring input device with ID {} already known",
-              [controller.vendorName UTF8String]);
+              GetControllerName(controller).UTF8String);
     return;
   }
 
@@ -171,7 +197,7 @@ struct PlayerControllerState
     controller.microGamepad.reportsAbsoluteDpadValues = YES;
 
   CLog::Log(LOGDEBUG, "INPUT - GAMECONTROLLER: input device with ID {} playerIndex {} added ",
-            [controller.vendorName UTF8String], static_cast<int>(controller.playerIndex));
+            GetControllerName(controller).UTF8String, static_cast<int>(controller.playerIndex));
   [controllerArray addObject:controller];
 
   [cbmanager DeviceAdded:static_cast<int>(controller.playerIndex)];
@@ -255,12 +281,12 @@ struct PlayerControllerState
   if (i == NSNotFound)
   {
     CLog::Log(LOGWARNING, "INPUT - GAMECONTROLLER: failed to remove input device {} Not Found ",
-              [controller.vendorName UTF8String]);
+              GetControllerName(controller).UTF8String);
     return;
   }
 
   CLog::Log(LOGINFO, "INPUT - GAMECONTROLLER: input device \"{}\" removed",
-            [controller.vendorName UTF8String]);
+            GetControllerName(controller).UTF8String);
 
   if (@available(iOS 14.0, tvOS 14.0, macOS 11.0, *))
   {
@@ -594,12 +620,7 @@ struct PlayerControllerState
     peripheralScanResult.m_iProductId = 0;
     peripheralScanResult.m_mappedType = PERIPHERALS::PERIPHERAL_JOYSTICK;
 
-    if (controller.extendedGamepad)
-      peripheralScanResult.m_strDeviceName = "Extended Gamepad";
-    else if (controller.microGamepad)
-      peripheralScanResult.m_strDeviceName = "Micro Gamepad";
-    else
-      peripheralScanResult.m_strDeviceName = "Unknown Gamepad";
+    peripheralScanResult.m_strDeviceName = GetControllerName(controller).UTF8String;
 
     peripheralScanResult.m_busType = PERIPHERALS::PERIPHERAL_BUS_GCCONTROLLER;
     peripheralScanResult.m_mappedBusType = PERIPHERALS::PERIPHERAL_BUS_GCCONTROLLER;
