@@ -35,6 +35,10 @@ namespace XBMCAddon
    *  messages over to a language controlled thread for eventual
    *  execution.
    *
+   * The messages are queued per thread that executes them: queueKey()
+   *  names the thread a handler's callbacks are for, and that thread
+   *  runs them by calling makePendingCalls with the same key.
+   *
    * @todo Allow a cross thread synchronous execution.
    * Fix the stupid means of calling the clearPendingCalls by passing
    *  userData which is specific to the handler/language type.
@@ -45,10 +49,8 @@ namespace XBMCAddon
     inline RetardedAsyncCallbackHandler() = default;
   public:
 
-    ~RetardedAsyncCallbackHandler() override;
-
     void invokeCallback(Callback* cb) override;
-    static void makePendingCalls();
+    static void makePendingCalls(const void* queueKey);
     static void clearPendingCalls(void* userData);
 
     /*!
@@ -58,6 +60,7 @@ namespace XBMCAddon
 
     virtual bool isStateOk(AddonClass* obj) =  0;
     virtual bool shouldRemoveCallback(AddonClass* obj, void* userData) = 0;
+    virtual const void* queueKey() const = 0;
   };
 
 }
