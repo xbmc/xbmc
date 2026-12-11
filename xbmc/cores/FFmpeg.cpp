@@ -31,10 +31,8 @@ namespace FFMPEG_HELP_TOOLS
 
 std::string FFMpegErrorToString(int err)
 {
-  std::string text;
-  text.resize(AV_ERROR_MAX_STRING_SIZE);
-  av_strerror(err, text.data(), AV_ERROR_MAX_STRING_SIZE);
-  return text;
+  char text[AV_ERROR_MAX_STRING_SIZE]{};
+  return av_make_error_string(text, sizeof(text), err);
 }
 
 } // namespace FFMPEG_HELP_TOOLS
