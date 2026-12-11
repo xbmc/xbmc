@@ -313,7 +313,13 @@ void updateScreen (cc708_service_decoder *decoder)
       memcpy (decoder->tv.chars[top+j],wnd[i]->rows[j],copycols);
     }
   }
+
+  // CDVDDemuxCC adds a stream for a service on its first report, and stops decoding 608 once a
+  // 708 service has one
+  const bool wasEmpty = decoder->textlen == 0;
   printTVtoBuf(decoder);
+  if (wasEmpty && decoder->textlen == 0)
+    return;
   decoder->callback(decoder->service, decoder->userdata);
 }
 
@@ -1153,6 +1159,7 @@ void ccx_decoders_708_init(cc708_service_decoder *decoders, void (*handler)(int 
     decoders[i].callback = handler;
     decoders[i].userdata = userdata;
     decoders[i].parent = parent;
+    decoders[i].textlen = 0;
   }
   decoders[0].parent->m_cc608decoder->callback = handler;
   decoders[0].parent->m_cc608decoder->userdata = userdata;
