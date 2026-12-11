@@ -16,8 +16,8 @@
 #include "utils/log.h"
 
 #include "platform/posix/filesystem/SMBWSDiscovery.h"
+#include "platform/posix/filesystem/SMBWSDiscoveryUtils.h"
 
-#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -147,9 +147,6 @@ static constexpr std::string_view get_msg =
     "</soap:Header> "
     "<soap:Body /> "
     "</soap:Envelope>";
-
-static const std::array<std::pair<std::string, std::string>, 1> computer_tag{
-    {{"<pub:Computer>", "</pub:Computer>"}}};
 
 CWSDiscoveryListenerUDP::CWSDiscoveryListenerUDP()
   : CThread("WSDiscoveryListenerUDP"), wsd_instance_address(StringUtils::CreateUUID())
@@ -427,10 +424,10 @@ void CWSDiscoveryListenerUDP::ParseBuffer(const std::string& buffer)
   info.types = types;
   std::string address = wsd_tag_find(buffer, address_tag);
   info.address = address;
-  std::string xaddrs = wsd_tag_find(buffer, xaddrs_tag);
-  info.xaddrs = xaddrs;
+  // XAddrs can list several URLs (e.g. one per IPv4 and IPv6 address), keep one we can use
+  info.xaddrs = SelectXAddr(wsd_tag_find(buffer, xaddrs_tag));
 
-  if (xaddrs.empty() && (action != WSD_ACT_BYE))
+  if (info.xaddrs.empty() && (action != WSD_ACT_BYE))
   {
     // Do a resolve against address to hopefully receive an xaddrs field=
     CLog::Log(LOGDEBUG, LOGWSDISCOVERY,
@@ -441,63 +438,45 @@ void CWSDiscoveryListenerUDP::ParseBuffer(const std::string& buffer)
     return;
   }
 
-  const std::string delim1 = "://";
-  const std::string delim2 = ":";
-  size_t found = info.xaddrs.find(delim1);
-  if (found != std::string::npos)
+  info.xaddrs_host = GetXAddrHost(info.xaddrs);
+
+  std::unique_lock lock(crit_wsdqueue);
+  CWSDiscoveryPosix& WSInstance =
+      dynamic_cast<CWSDiscoveryPosix&>(CServiceBroker::GetWSDiscovery());
+
+  // WSD_ACT_BYE does not include an xaddrs tag, match the address only
+  if (info.action == WSD_ACT_BYE)
   {
-    std::string tmpxaddrs = info.xaddrs.substr(found + delim1.size());
-    if (tmpxaddrs[0] != '[')
+    if (RemoveDevice(m_vecWSDInfo, info.address))
     {
-      found = std::min(tmpxaddrs.find(delim2), tmpxaddrs.find('/'));
-      info.xaddrs_host = tmpxaddrs.substr(0, found);
+      CLog::Log(LOGDEBUG, LOGWSDISCOVERY,
+                "CWSDiscoveryListenerUDP::ParseBuffer - BYE action - removing entry");
+      PrintWSDInfo(info);
+      WSInstance.SetItems(m_vecWSDInfo);
     }
+    return;
   }
 
+  switch (AddDevice(m_vecWSDInfo, info,
+                    [this](const wsd_req_info& device) { return UnicastGet(device); }))
   {
-    std::unique_lock lock(crit_wsdqueue);
-    auto searchitem = std::find_if(m_vecWSDInfo.begin(), m_vecWSDInfo.end(),
-                                   [info](const wsd_req_info& item) { return item == info; });
-
-    if (searchitem == m_vecWSDInfo.end())
-    {
-      CWSDiscoveryPosix& WSInstance =
-          dynamic_cast<CWSDiscoveryPosix&>(CServiceBroker::GetWSDiscovery());
-      if (info.action != WSD_ACT_BYE)
-      {
-        // Acceptable request received, add to our server list
-        CLog::Log(LOGDEBUG, LOGWSDISCOVERY,
-                  "CWSDiscoveryListenerUDP::ParseBuffer - Actionable message");
-        UnicastGet(info);
-        m_vecWSDInfo.emplace_back(info);
-        WSInstance.SetItems(m_vecWSDInfo);
-        PrintWSDInfo(info);
-        return;
-      }
-      else
-      {
-        // WSD_ACT_BYE does not include an xaddrs tag
-        // We only want to match the address when receiving a WSD_ACT_BYE message to
-        // remove from our maintained list
-        auto searchbye = std::find_if(
-            m_vecWSDInfo.begin(), m_vecWSDInfo.end(),
-            [info, this](const wsd_req_info& item) { return equalsAddress(item, info); });
-        if (searchbye != m_vecWSDInfo.end())
-        {
-          CLog::Log(LOGDEBUG, LOGWSDISCOVERY,
-                    "CWSDiscoveryListenerUDP::ParseBuffer - BYE action -"
-                    " removing entry");
-          m_vecWSDInfo.erase(searchbye);
-          PrintWSDInfo(info);
-          WSInstance.SetItems(m_vecWSDInfo);
-          return;
-        }
-      }
-    }
+    case DeviceUpdate::ADDED:
+      // Acceptable request received, added to our server list
+      CLog::Log(LOGDEBUG, LOGWSDISCOVERY,
+                "CWSDiscoveryListenerUDP::ParseBuffer - Actionable message");
+      PrintWSDInfo(m_vecWSDInfo.back());
+      WSInstance.SetItems(m_vecWSDInfo);
+      break;
+    case DeviceUpdate::UPDATED:
+      CLog::Log(LOGDEBUG, LOGWSDISCOVERY,
+                "CWSDiscoveryListenerUDP::ParseBuffer - Types updated for known entry");
+      PrintWSDInfo(info);
+      WSInstance.SetItems(m_vecWSDInfo);
+      break;
+    case DeviceUpdate::NONE:
+      // Duplicate, silently drop
+      break;
   }
-
-  // Only duplicate items get this far, silently drop
-  return;
 }
 
 bool CWSDiscoveryListenerUDP::buildSoapMessage(const std::string& action,
@@ -564,11 +543,6 @@ const std::string CWSDiscoveryListenerUDP::wsd_tag_find(
   return "";
 }
 
-bool CWSDiscoveryListenerUDP::equalsAddress(const wsd_req_info& lhs, const wsd_req_info& rhs) const
-{
-  return lhs.address == rhs.address;
-}
-
 void CWSDiscoveryListenerUDP::PrintWSDInfo(const wsd_req_info& info)
 {
   CLog::Log(LOGDEBUG, LOGWSDISCOVERY,
@@ -582,13 +556,13 @@ void CWSDiscoveryListenerUDP::PrintWSDInfo(const wsd_req_info& info)
             info.action, info.msgid, info.address, info.types, info.xaddrs, info.computer);
 }
 
-void CWSDiscoveryListenerUDP::UnicastGet(wsd_req_info& info)
+std::string CWSDiscoveryListenerUDP::UnicastGet(const wsd_req_info& info)
 {
   if (INADDR_NONE == inet_addr(info.xaddrs_host.c_str()))
   {
     CLog::Log(LOGDEBUG, LOGWSDISCOVERY, "CWSDiscoveryListenerUDP::UnicastGet - No IP address in {}",
               info.xaddrs);
-    return;
+    return {};
   }
 
   std::string msg =
@@ -604,15 +578,15 @@ void CWSDiscoveryListenerUDP::UnicastGet(wsd_req_info& info)
   {
     CLog::Log(LOGDEBUG, LOGWSDISCOVERY,
               "CWSDiscoveryListenerUDP::UnicastGet - Could not fetch from {}", info.xaddrs);
-    return;
+    return {};
   }
-  info.computer = wsd_tag_find(html, computer_tag);
-  if (info.computer.empty())
+  std::string computer = FindComputer(html);
+  if (computer.empty())
   {
     CLog::Log(LOGDEBUG, LOGWSDISCOVERY,
               "CWSDiscoveryListenerUDP::UnicastGet - No computer tag found");
-    return;
   }
+  return computer;
 }
 
 } // namespace WSDiscovery
