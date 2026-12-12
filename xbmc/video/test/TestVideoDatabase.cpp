@@ -49,6 +49,7 @@
 #include "video/test/VideoDatabaseTestBase.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <iterator>
@@ -3718,4 +3719,51 @@ TEST_F(TestVideoDatabase, AFilesPlayStateEditIsRefusedOrStoredWhole)
   ASSERT_EQ(CVideoDatabase::EditResult::DONE, m_db.EditFilePlayState(film, watchedAgain, details));
   EXPECT_EQ(3, details.GetPlayCount());
   EXPECT_EQ(600.0, details.GetResumePoint().timeInSeconds);
+}
+
+TEST_F(TestVideoDatabase, ALimitedListingByDateAddedIsThatOfTheWholeSortedListing)
+{
+  // Some added at the same time, so the id decides; ids past 9 order as numbers
+  const std::array<std::string, 4> dates{"2020-01-01 10:00:00", "2021-06-01 10:00:00",
+                                         "2021-06-01 10:00:00", ""};
+  for (int i{1}; i <= 14; ++i)
+  {
+    const std::string file{"/movies/Film " + std::to_string(i) + ".mkv"};
+    ASSERT_GT(AddMovie(file), 0);
+    const std::string& date{dates[i % dates.size()]};
+    ASSERT_TRUE(m_db.ExecuteQuery(
+        date.empty() ? m_db.PrepareSQL("UPDATE files SET dateAdded=NULL WHERE strFilename='%s'",
+                                       URIUtils::GetFileName(file).c_str())
+                     : m_db.PrepareSQL("UPDATE files SET dateAdded='%s' WHERE strFilename='%s'",
+                                       date.c_str(), URIUtils::GetFileName(file).c_str())));
+  }
+  const auto ids = [](const CFileItemList& items)
+  {
+    std::vector<int> result;
+    for (const auto& item : items)
+      result.push_back(item->GetVideoInfoTag()->m_iDbId);
+    return result;
+  };
+
+  for (const SortOrder order : {SortOrder::DESCENDING, SortOrder::ASCENDING})
+  {
+    SortDescription sorting{.sortBy = SortBy::DATE_ADDED, .sortOrder = order};
+    CFileItemList all;
+    ASSERT_TRUE(m_db.GetMoviesByWhere("videodb://movies/titles/", {}, all, sorting));
+    ASSERT_EQ(14, all.Size());
+    const std::vector<int> sorted{ids(all)};
+
+    for (const auto& [start, end] : {std::pair{0, 5}, std::pair{5, 10}, std::pair{10, 20}})
+    {
+      sorting.limitStart = start;
+      sorting.limitEnd = end;
+      CFileItemList page;
+      ASSERT_TRUE(m_db.GetMoviesByWhere("videodb://movies/titles/", {}, page, sorting));
+      EXPECT_EQ((std::vector<int>{sorted.begin() + start,
+                                  sorted.begin() + std::min<size_t>(end, sorted.size())}),
+                ids(page))
+          << start << "-" << end;
+      EXPECT_EQ(14, page.GetProperty("total").asInteger());
+    }
+  }
 }

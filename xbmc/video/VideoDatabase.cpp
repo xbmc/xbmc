@@ -9390,6 +9390,22 @@ bool CVideoDatabase::ListVideos(MEDIA::TYPE type,
       total = GetSingleValueInt(PrepareSQL(strSQL, "COUNT(1)") + strSQLExtra, *m_pDS);
       strSQLExtra += DatabaseUtils::BuildLimitClause(sorting.limitEnd, sorting.limitStart);
     }
+    // The database orders by date added as the sorting below does (the date, then the id), so a
+    // limited listing reads only the rows it lists instead of every row of the view
+    else if (extFilter.limit.empty() && extFilter.order.empty() &&
+             sorting.sortBy == SortBy::DATE_ADDED &&
+             (sorting.limitStart > 0 || sorting.limitEnd > 0))
+    {
+      total = GetSingleValueInt(PrepareSQL(strSQL, "COUNT(1)") + strSQLExtra, *m_pDS);
+      const std::string direction{sorting.sortOrder == SortOrder::DESCENDING ? " DESC" : " ASC"};
+      strSQLExtra +=
+          " ORDER BY " +
+          DatabaseUtils::GetField(Field::DATE_ADDED, type, DatabaseQueryPart::ORDER_BY) +
+          direction + ", " + DatabaseUtils::GetField(Field::ID, type, DatabaseQueryPart::ORDER_BY) +
+          direction + DatabaseUtils::BuildLimitClause(sorting.limitEnd, sorting.limitStart);
+      sorting.limitStart = 0;
+      sorting.limitEnd = -1;
+    }
 
     strSQL = PrepareSQL(strSQL, !extFilter.fields.empty() ? extFilter.fields.c_str() : "*") + strSQLExtra;
 
