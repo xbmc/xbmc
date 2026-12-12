@@ -451,6 +451,7 @@ protected:
   virtual void CreatePlayers();
   void DestroyPlayers();
 
+  virtual void Prepare();
   //! \brief Why presentation is suspended. While any is held, audio, video and the clock pause.
   enum class SuspendReason : unsigned
   {
@@ -471,8 +472,6 @@ protected:
   bool IsPresentationSuspended(SuspendReason reason) const;
   //! \brief Pause a stream player just opened if presentation is suspended, or start it.
   void SendPresentationState(IDVDStreamPlayer& player);
-
-  void Prepare();
   void ForgetSubtitleSelection();
   bool ShouldDeferSync(bool ready, std::chrono::steady_clock::time_point now);
   bool ShouldWaitForSync(std::chrono::steady_clock::time_point now);
@@ -489,6 +488,12 @@ protected:
   */
   void AdaptForcedSubtitles();
   bool CloseStream(CCurrentStream& current, bool bWaitForBuffers);
+
+  /** @brief Close the audio and video stream players before their shared resources are released. */
+  virtual void CloseStreamPlayers(bool waitForBuffers);
+
+  /** @brief Called before changing the selected audio or video stream. */
+  virtual void OnStreamChange() {}
 
   bool CheckIsCurrent(const CCurrentStream& current, CDemuxStream* stream, DemuxPacket* pkg);
   bool IsReplayedPacket(CDemuxStream* stream, DemuxPacket* packet);
@@ -543,9 +548,20 @@ protected:
   double GetQueueTime();
   CacheInfo GetCachingTimes();
 
-  void FlushBuffers(double pts, bool accurate, bool sync);
+  void FlushBuffers(double pts,
+                    bool accurate,
+                    bool sync,
+                    std::optional<double> seekPts = std::nullopt);
+  void SeekBuffers(double pts, bool accurate, bool sync);
 
-  void HandleMessages();
+  /** @brief Reset the audio/video players, optionally seeking to a target in DVD_TIME_BASE units. */
+  virtual void FlushStreamPlayers(bool sync, std::optional<double> seekPts);
+
+  /** @brief Seek the demuxer in milliseconds, allowing backends to request decoding preroll. */
+  virtual bool SeekDemuxer(double time, bool backwards, double* startpts);
+
+  /** @brief Process queued player commands, including commands enqueued by their handlers. */
+  virtual void HandleMessages();
   void HandlePlaySpeed();
   bool IsInMenuInternal() const;
   void SynchronizeDemuxer();

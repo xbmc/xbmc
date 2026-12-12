@@ -24,9 +24,9 @@ bool CVideoPlayerVideoWebOS::OpenStream(const CDVDStreamInfo hint)
   return m_mediaPipeline.OpenVideoStream(hint);
 }
 
-void CVideoPlayerVideoWebOS::CloseStream(const bool waitForBuffers)
+void CVideoPlayerVideoWebOS::CloseStream(bool)
 {
-  m_mediaPipeline.CloseVideoStream(waitForBuffers);
+  m_mediaPipeline.CloseVideoStream();
 }
 
 void CVideoPlayerVideoWebOS::Flush(const bool sync)

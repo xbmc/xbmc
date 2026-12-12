@@ -14,14 +14,85 @@
 #include "VideoPlayerVideoWebOS.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/log.h"
 
 #include <algorithm>
+#include <chrono>
 
 CVideoPlayerWebOS::CVideoPlayerWebOS(IPlayerCallback& callback) : CVideoPlayer(callback)
 {
 }
 
-CVideoPlayerWebOS::~CVideoPlayerWebOS() = default;
+CVideoPlayerWebOS::~CVideoPlayerWebOS()
+{
+  CloseFile();
+}
+
+void CVideoPlayerWebOS::Prepare()
+{
+  if (m_mediaPipelineWebOS)
+    m_mediaPipelineWebOS->PrepareForNewFile();
+
+  CVideoPlayer::Prepare();
+}
+
+void CVideoPlayerWebOS::HandleMessages()
+{
+  CVideoPlayer::HandleMessages();
+  if (m_mediaPipelineWebOS)
+    m_mediaPipelineWebOS->SetFeedingPaused(false);
+}
+
+void CVideoPlayerWebOS::OnStreamChange()
+{
+  if (m_mediaPipelineWebOS)
+    m_mediaPipelineWebOS->SetFeedingPaused(true);
+}
+
+void CVideoPlayerWebOS::CloseStreamPlayers(const bool waitForBuffers)
+{
+  CVideoPlayer::CloseStreamPlayers(waitForBuffers);
+  if (m_mediaPipelineWebOS)
+    m_mediaPipelineWebOS->Close(waitForBuffers);
+}
+
+void CVideoPlayerWebOS::FlushStreamPlayers(const bool sync, std::optional<double> seekPts)
+{
+  if (!m_mediaPipelineWebOS)
+  {
+    CVideoPlayer::FlushStreamPlayers(sync, seekPts);
+    return;
+  }
+
+  if (!seekPts)
+  {
+    m_mediaPipelineWebOS->Flush(sync);
+    return;
+  }
+
+  // Packets fed to Starfish have m_offset_pts removed; seek positions are on the demuxer timeline.
+  seekPts = *seekPts - m_offset_pts;
+  if (m_pDemuxer)
+  {
+    if (const auto position = m_pDemuxer->GetSeekPosition())
+    {
+      const double landedPts = *position - m_offset_pts;
+      const double target = std::max(*seekPts, landedPts);
+      CLog::LogF(LOGDEBUG, "Requested: {:.3f} ms, landed: {:.3f} ms, native target: {:.3f} ms",
+                 *seekPts / (DVD_TIME_BASE / 1000.0), landedPts / (DVD_TIME_BASE / 1000.0),
+                 target / (DVD_TIME_BASE / 1000.0));
+      seekPts = target;
+    }
+  }
+  m_mediaPipelineWebOS->Seek(std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::duration<double, std::ratio<1, DVD_TIME_BASE>>(*seekPts)));
+}
+
+bool CVideoPlayerWebOS::SeekDemuxer(const double time, const bool backwards, double* startpts)
+{
+  // Starfish needs a preceding keyframe to decode up to the requested position.
+  return CVideoPlayer::SeekDemuxer(time, m_mediaPipelineWebOS || backwards, startpts);
+}
 
 void CVideoPlayerWebOS::CreatePlayers()
 {
