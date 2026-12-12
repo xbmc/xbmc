@@ -149,6 +149,9 @@ public:
 
   void SetVideoSettings(const CVideoSettings& settings);
 
+  //! \brief CBaseRenderer::SetPictureGeometry() for this and every later renderer; any thread
+  void SetPictureGeometry(unsigned int width, unsigned int height);
+
 protected:
 
   void PresentSingle(bool clear, DWORD flags, DWORD alpha);
@@ -239,6 +242,8 @@ protected:
   bool m_configSizeOnly = false;
 
   VideoPicture m_picture{};
+  unsigned int m_pictureWidth{0};
+  unsigned int m_pictureHeight{0};
 
   float m_fps = 0.0;
   unsigned int m_orientation = 0;

@@ -86,6 +86,15 @@ void CRenderManager::SetVideoSettings(const CVideoSettings& settings)
   }
 }
 
+void CRenderManager::SetPictureGeometry(unsigned int width, unsigned int height)
+{
+  std::unique_lock lock(m_statelock);
+  m_pictureWidth = width;
+  m_pictureHeight = height;
+  if (m_pRenderer)
+    m_pRenderer->SetPictureGeometry(width, height);
+}
+
 bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned int orientation, int buffers)
 {
   bool sizeOnly = false;
@@ -239,6 +248,7 @@ bool CRenderManager::Configure()
   }
 
   m_pRenderer->SetVideoSettings(m_playerPort->GetVideoSettings());
+  m_pRenderer->SetPictureGeometry(m_pictureWidth, m_pictureHeight);
   bool result = keepRenderer || m_pRenderer->Configure(*m_pConfigPicture, m_fps, m_orientation);
   if (result)
   {
