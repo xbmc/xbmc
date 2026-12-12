@@ -8640,7 +8640,18 @@ msgctxt "#14128"
 msgid "Allow double refresh rates"
 msgstr ""
 
-#empty strings from id 14129 to 14186
+#: system/settings/settings.xml
+msgctxt "#14129"
+msgid "Use highest refresh rate"
+msgstr ""
+
+#. Description of setting with label #14129 "Use highest refresh rate"
+#: system/settings/settings.xml
+msgctxt "#14130"
+msgid "Select this option to use the highest refresh rate that is a whole multiple of the video's frame rate (playing 23.976 FPS video at 119.88 Hz or 25 FPS video at 100 Hz). This also allows double refresh rates."
+msgstr ""
+
+#empty strings from id 14131 to 14186
 
 #: system/settings/settings.xml
 msgctxt "#14187"
