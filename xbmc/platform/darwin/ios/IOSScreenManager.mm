@@ -259,6 +259,13 @@ constexpr const char* CONST_EXTERNAL = "External";
   return _externalScene;
 }
 
+- (UIView*)keyboardHostView
+{
+  if (_externalScreen && _externalTouchController != nil)
+    return _externalTouchController.view;
+  return nil;
+}
+
 - (void)deviceSceneReconnected
 {
   // the reconnected scene got the Kodi window, it has to go back to the external display

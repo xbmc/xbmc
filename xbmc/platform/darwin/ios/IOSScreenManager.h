@@ -43,6 +43,9 @@
 // the device screen at index 0, followed by the external display if one is connected.
 // [UIScreen screens] does not report external displays to scene based apps.
 + (NSArray<UIScreen*>*)screens;
+// view on the device screen that hosts the native keyboard while the output is on the
+// external display, nil while the output is on the device screen
+- (UIView*)keyboardHostView;
 // called when UIKit reconnects the scene of the device screen
 - (void)deviceSceneReconnected;
 // called by the external display scene delegate
