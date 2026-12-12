@@ -27,6 +27,7 @@ public:
   GLint GetCord1Loc() {return m_hCord1;}
   GLint GetDepthLoc() { return m_hDepth; }
   GLint GetUniColLoc() {return m_hUniCol;}
+  GLint GetSqrtAlphaLoc() { return m_hSqrtAlpha; }
   GLint GetModelLoc() {return m_hModel; }
   GLint GetMatrixLoc() { return m_hMatrix; }
   GLint GetShaderClipLoc() { return m_hShaderClip; }
@@ -51,6 +52,7 @@ protected:
   GLint m_hCord0 = 0;
   GLint m_hCord1 = 0;
   GLint m_hDepth = 0;
+  GLint m_hSqrtAlpha{-1};
 
   const GLfloat *m_proj = nullptr;
   const GLfloat *m_model = nullptr;

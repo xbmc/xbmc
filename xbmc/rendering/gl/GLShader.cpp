@@ -52,6 +52,7 @@ void CGLShader::OnCompiledAndLinked()
   m_hShaderClip = glGetUniformLocation(ProgramHandle(), "m_shaderClip");
   m_hCoordStep = glGetUniformLocation(ProgramHandle(), "m_cordStep");
   m_hDepth = glGetUniformLocation(ProgramHandle(), "m_depth");
+  m_hSqrtAlpha = glGetUniformLocation(ProgramHandle(), "m_sqrtAlpha");
 
   // Vertex attributes
   m_hPos = glGetAttribLocation(ProgramHandle(),  "m_attrpos");
@@ -76,6 +77,7 @@ bool CGLShader::OnEnabled()
   const GLfloat *modelMatrix = glMatrixModview.Get();
   glUniformMatrix4fv(m_hProj,  1, GL_FALSE, projMatrix);
   glUniformMatrix4fv(m_hModel, 1, GL_FALSE, modelMatrix);
+  glUniform1f(m_hSqrtAlpha, 0.0f);
 
   const TransformMatrix &guiMatrix = CServiceBroker::GetWinSystem()->GetGfxContext().GetGUIMatrix();
   CRect viewPort; // absolute positions of corners
