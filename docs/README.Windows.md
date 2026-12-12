@@ -290,6 +290,9 @@ There are two approaches to build binary add-ons: _In-tree_ building that is aut
 ### 7.1. In-tree building of binary add-ons
 The Windows scripts use Ninja. Run `make-addons.bat clean` once if the build directory was generated with NMake.
 
+Ninja automatically uses ccache 4.13.3 or newer on `PATH` for C and C++ in add-ons and their CMake dependencies.
+Set `CMAKE_EXTRA=-DENABLE_CCACHE=OFF` to disable it or `CMAKE_EXTRA=-DENABLE_CCACHE=ON` to require it.
+
 Change to the architecture platform you wish to build for (examples use x64):
 ```
 cd %userprofile%\kodi\tools\buildsteps\windows\x64
