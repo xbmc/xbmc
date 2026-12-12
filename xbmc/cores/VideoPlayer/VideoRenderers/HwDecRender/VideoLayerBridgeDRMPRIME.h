@@ -23,6 +23,7 @@ namespace WINDOWING
 namespace GBM
 {
 class CDRMAtomic;
+class CDRMPlane;
 }
 } // namespace WINDOWING
 } // namespace KODI
@@ -38,7 +39,7 @@ public:
 
   virtual void Configure(CVideoBufferDRMPRIME* buffer);
   virtual void SetVideoPlane(CVideoBufferDRMPRIME* buffer, const CRect& destRect);
-  virtual void UpdateVideoPlane();
+  virtual void UpdateVideoPlane(const CRect& destRect);
 
 protected:
   std::shared_ptr<KODI::WINDOWING::GBM::CDRMAtomic> m_DRM;
@@ -47,6 +48,7 @@ private:
   void Acquire(CVideoBufferDRMPRIME* buffer, uint32_t fbId);
   void Release(CVideoBufferDRMPRIME* buffer);
   bool PrepareBuffer(CVideoBufferDRMPRIME* buffer);
+  void AddPlaneProperties(KODI::WINDOWING::GBM::CDRMPlane* plane, const CRect& destRect);
   //! \brief Convert the buffer's descriptor to a framebuffer; 0 on failure.
   uint32_t CreateFramebuffer(CVideoBufferDRMPRIME* buffer);
 
