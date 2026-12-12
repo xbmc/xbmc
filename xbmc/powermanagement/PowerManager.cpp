@@ -42,10 +42,6 @@
 #if defined(TARGET_DARWIN_OSX) || defined(TARGET_WINDOWS)
 #include "windowing/WinSystem.h"
 #endif
-#if defined(TARGET_WINDOWS_DESKTOP)
-#include "platform/win32/powermanagement/Win32PowerSyscall.h"
-#endif
-
 #if defined(TARGET_POSIX) && defined(HAS_FILESYSTEM_SMB)
 #include "platform/posix/filesystem/SMBFile.h"
 #endif
@@ -270,9 +266,6 @@ void CPowerManager::OnWake()
   CServiceBroker::GetRepositoryUpdater().OnWake();
   CServiceBroker::GetPVRManager().OnWake();
   RestorePlayerState();
-#if defined(TARGET_WINDOWS_DESKTOP)
-  CWin32PowerSyscall::HandleModernStandbyDisplayState(true, true);
-#endif
 
   CServiceBroker::GetAnnouncementManager()->Announce(
       ANNOUNCEMENT::SystemEvent{ANNOUNCEMENT::EVENT::SYSTEM::Wake{}});
@@ -288,20 +281,6 @@ void CPowerManager::OnLowBattery()
 
   CServiceBroker::GetAnnouncementManager()->Announce(
       ANNOUNCEMENT::SystemEvent{ANNOUNCEMENT::EVENT::SYSTEM::LowBattery{}});
-}
-
-void CPowerManager::StorePlayerStateForModernStandby()
-{
-  auto& components = CServiceBroker::GetAppComponents();
-  const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-  if (appPlayer->IsPlaying())
-    StorePlayerState();
-}
-
-void CPowerManager::RestorePlayerStateForModernStandby()
-{
-  RestorePlayerState();
-  m_lastPlayedFileItem.reset();
 }
 
 void CPowerManager::StorePlayerState()
@@ -329,11 +308,9 @@ void CPowerManager::StorePlayerState()
               "CPowerManager::StorePlayerState - store last played item (startOffset: {} ms)",
               m_lastPlayedFileItem->GetStartOffset());
   }
-  else
-  {
-    m_lastUsedPlayer.clear();
-    m_lastPlayedFileItem.reset();
-  }
+  // Keep any previously stored item when nothing is playing. Modern Standby,
+  // PBT_APMSUSPEND and OnSleep can all run for the same transition, and only
+  // the first one has playback state to save.
 }
 
 void CPowerManager::RestorePlayerState()
@@ -347,6 +324,9 @@ void CPowerManager::RestorePlayerState()
   bool restartPlayer = m_settings->GetBool(CSettings::SETTING_POWERMANAGEMENT_RESTARTPLAYER);
   if (restartPlayer)
     g_application.PlayFile(*m_lastPlayedFileItem, m_lastUsedPlayer);
+  // Single use: display-on and OnWake may both report the same resume.
+  m_lastPlayedFileItem.reset();
+  m_lastUsedPlayer.clear();
 }
 
 void CPowerManager::SettingOptionsShutdownStatesFiller(const SettingConstPtr& setting,

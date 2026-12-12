@@ -31,8 +31,6 @@ public:
 
   void Initialize();
   void SetDefaults();
-  void StorePlayerStateForModernStandby();
-  void RestorePlayerStateForModernStandby();
 
   bool Powerdown();
   bool Suspend();
@@ -48,6 +46,11 @@ public:
 
   void ProcessEvents();
 
+  // Playback state used by the sleep/wake paths and by Modern Standby on
+  // Windows, where the OS may not send PBT_APMSUSPEND/PBT_APMRESUMEAUTOMATIC.
+  void StorePlayerState();
+  void RestorePlayerState();
+
   static void SettingOptionsShutdownStatesFiller(const std::shared_ptr<const CSetting>& setting,
                                                  std::vector<IntegerSettingOption>& list,
                                                  int& current);
@@ -58,8 +61,6 @@ private:
   void OnSleep() override;
   void OnWake() override;
   void OnLowBattery() override;
-  void RestorePlayerState();
-  void StorePlayerState();
 
   // Construction parameters
   std::shared_ptr<CSettings> m_settings;
