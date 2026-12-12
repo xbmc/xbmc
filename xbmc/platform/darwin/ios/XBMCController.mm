@@ -685,7 +685,10 @@ public:
   [self pauseAnimation];
 
   // move this later into CocoaPowerSyscall
-  [[UIApplication sharedApplication] setIdleTimerDisabled:NO];
+  // the view also disappears when the window moves to the external display, the device keeps
+  // serving as remote then and must not lock
+  if (![[IOSScreenManager sharedInstance] isExternalScreen])
+    [[UIApplication sharedApplication] setIdleTimerDisabled:NO];
 
   [super viewWillDisappear:animated];
 }
