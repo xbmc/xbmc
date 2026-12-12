@@ -28,6 +28,11 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WindowSystemFactory.h"
 
+#if defined(HAVE_NVDEC) && defined(HAVE_NVDEC_X11)
+#include "cores/VideoPlayer/DVDCodecs/Video/NVDEC.h"
+#include "cores/VideoPlayer/VideoRenderers/HwDecRender/RendererNVDECGL.h"
+#endif
+
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -336,6 +341,11 @@ bool CWinSystemX11GLContext::RefreshGLContext(
     success = m_pGLContext->Refresh(force, m_screen, m_glWindow, m_newGlContext);
     if (success)
     {
+#if defined(HAVE_NVDEC) && defined(HAVE_NVDEC_X11)
+      // Kodi stays on EGL when VAAPI works, e.g. with nvidia-vaapi-driver
+      if (NVDEC::CDecoder::Register(static_cast<CGLContextEGL*>(m_pGLContext)->m_eglDisplay))
+        CRendererNVDECGL::Register();
+#endif
       if (!isNvidia)
       {
         m_vaapiProxy.reset(VaapiProxyCreate());
@@ -377,6 +387,10 @@ bool CWinSystemX11GLContext::RefreshGLContext(
   {
     VDPAURegister();
     VDPAURegisterRender();
+#if defined(HAVE_NVDEC) && defined(HAVE_NVDEC_X11)
+    if (NVDEC::CDecoder::Register())
+      CRendererNVDECGL::Register();
+#endif
   }
   return success;
 }
