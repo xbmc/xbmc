@@ -58,6 +58,7 @@
 #include "threads/SingleLock.h"
 #include "utils/FontUtils.h"
 #include "utils/ItemProperties.h"
+#include "utils/MemUtils.h"
 #include "utils/StreamDetails.h"
 #include "utils/StreamUtils.h"
 #include "utils/StringUtils.h"
@@ -3226,6 +3227,11 @@ void CVideoPlayer::OnExit()
   m_messenger.End();
 
   CFFmpegLog::ClearLogLevel();
+
+  // Tearing down the demuxers, streams and input freed hundreds of MB, which the
+  // allocator can keep instead of returning it to the system
+  KODI::MEMORY::TrimHeap();
+
   m_bStop = true;
 
   bool error = m_error;
