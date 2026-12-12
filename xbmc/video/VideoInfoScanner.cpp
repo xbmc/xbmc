@@ -1110,8 +1110,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
           // A disc without a file of its own holds its movie's default version
           if (type == ScanSummary::Type::MOVIE)
           {
-            const int idFile{m_database.GetVideoVersionInfo(pItem->GetDynPath()).m_idFile};
-            if (idFile > -1 && !m_database.IsDefaultVideoVersion(idFile))
+            const int idVersion{m_database.GetVideoVersionInfo(pItem->GetDynPath()).m_idVersion};
+            if (idVersion > -1 && !m_database.IsDefaultVideoVersion(idVersion))
               type = ScanSummary::Type::VERSION;
           }
           m_summary.existing.push_back({type, pItem->GetPath(), {}});
@@ -1841,9 +1841,16 @@ CVideoInfoScanner::~CVideoInfoScanner()
       }
 
       // Look for default version
-      int defaultVersionFileId{-1};
+      int defaultVersionId{-1};
       if (tag->IsDefaultVideoVersion())
-        defaultVersionFileId = tag->m_iFileId; // Updated in AddMovie()
+      {
+        defaultVersionId = tag->GetAssetInfo().GetVersionId();
+        if (defaultVersionId < 0)
+          defaultVersionId = m_database.GetVideoVersionIdByPath(tag->GetPath());
+        if (defaultVersionId < 0)
+          defaultVersionId =
+              m_database.GetVideoVersionId(tag->m_iFileId, movieId, MEDIA::TYPE::MOVIE);
+      }
 
       // The files of the movie and of the entries placed on its stack
       std::set<std::string> stackEntryFiles{item.GetDynPath()};
@@ -1904,13 +1911,12 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
         // Look for default version
         if (tag->IsDefaultVideoVersion())
-          defaultVersionFileId = tag->m_iFileId; // Updated in AddVideoAsset()
+          defaultVersionId = tag->GetAssetInfo().GetVersionId(); // Updated in AddVideoAsset()
       }
 
       // Set default version
-      if (defaultVersionFileId > -1)
-        m_database.SetDefaultVideoVersion(VideoDbContentType::MOVIES, movieId,
-                                          defaultVersionFileId);
+      if (defaultVersionId > -1)
+        m_database.SetDefaultVideoVersion(VideoDbContentType::MOVIES, movieId, defaultVersionId);
 
       // For the rest of the scan the movie's extras are those its nfos record
       if (restoring)
@@ -2658,7 +2664,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
       }
     }
 
-    CLog::Log(LOGDEBUG, "VideoInfoScanner: Adding new item to {}:{}", content,
+    // an item already in the library is updated in place here, so this is not only an addition
+    CLog::Log(LOGDEBUG, "VideoInfoScanner: Adding or updating item in {}:{}", content,
               CURL::GetRedacted(path));
     long lResult = -1;
 
@@ -2820,7 +2827,16 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
       if ((libraryImport || m_advancedSettings->m_bVideoLibraryImportResumePoint) &&
           movieDetails.GetResumePoint().IsSet())
-        m_database.AddBookMarkToFile(path, movieDetails.GetResumePoint(), CBookmark::RESUME);
+      {
+        int idVersion{movieDetails.GetAssetInfo().GetVersionId()};
+        if (idVersion < 0)
+          idVersion = m_database.GetVideoVersionIdByPath(path);
+        if (idVersion < 0)
+          idVersion = m_database.GetVideoVersionId(
+              movieDetails.m_iFileId, movieDetails.m_iDbId, movieDetails.GetMediaType());
+        m_database.AddBookMarkToFile(path, movieDetails.GetResumePoint(), CBookmark::RESUME,
+                                     idVersion);
+      }
     }
 
     if (unread && lResult > -1)
@@ -3435,15 +3451,29 @@ CVideoInfoScanner::~CVideoInfoScanner()
       else if (result == VersionConversionResult::FAILED ||
                result == VersionConversionResult::CANCELLED)
       {
-        // Declined, or merging was not possible
-        if (m_database.DeleteMovie(newMovieDbId))
+        // Declined, or merging was not possible. Adding a playlist can land on a movie already
+        // in the library instead of a new one, and removing that would take everything it
+        // already held with it, so only a movie created for this playlist and holding nothing
+        // else is removed.
+        CFileItemList assets;
+        m_database.GetVideoVersions(ContentToVideoDbType(ContentType::MOVIES), newMovieDbId, assets,
+                                    VideoAssetType::VERSION);
+        if (assets.Size() == 1 && assets[0]->GetDynPath() == item->GetDynPath())
         {
-          m_database.DeleteFile(item->GetVideoInfoTag()->m_iFileId);
-          m_summary.added.pop_back();
+          if (m_database.DeleteMovie(newMovieDbId, DeleteMovieCascadeAction::ALL_ASSETS,
+                                     DeleteMovieHashAction::HASH_DELETE,
+                                     DeleteFileAction::DELETE_IF_UNUSED))
+            m_summary.added.pop_back();
+          CLog::LogF(
+              LOGDEBUG,
+              "Not adding bluray playlist '{}' as a version - declined or merge not possible",
+              CURL::GetRedacted(item->GetDynPath()));
         }
-        CLog::LogF(LOGDEBUG,
-                   "Not adding bluray playlist '{}' as a version - declined or merge not possible",
-                   CURL::GetRedacted(item->GetDynPath()));
+        else
+          CLog::LogF(LOGDEBUG,
+                     "Bluray playlist '{}' was not added as a version - declined or merge not "
+                     "possible - and movie id {} it was added to is kept, holding {} version(s)",
+                     CURL::GetRedacted(item->GetDynPath()), newMovieDbId, assets.Size());
       }
     }
 

@@ -544,9 +544,13 @@ std::pair<VersionConversionResult, int> CGUIDialogVideoManagerVersions::ConvertT
       return {VersionConversionResult::CANCELLED, NO_VERSION};
   }
 
-  // The file of the source movie, needed to make the new version the default one.
-  // Must be retrieved before the conversion, which reassigns the file to the target movie.
-  const int idFile{videoDb.GetFileIdByMovie(sourceDbId)};
+  // The default version of the source movie, needed to make the new version the default one.
+  // Must be retrieved before the conversion, which reassigns the version to the target movie.
+  CFileItem defaultVersion;
+  videoDb.GetDefaultVideoVersion(itemType, sourceDbId, defaultVersion);
+  const int idVersion{defaultVersion.HasVideoInfoTag()
+                          ? defaultVersion.GetVideoInfoTag()->GetAssetInfo().GetVersionId()
+                          : -1};
 
   // For the log, as the conversion deletes the source movie
   CFileItem sourceItem;
@@ -564,9 +568,9 @@ std::pair<VersionConversionResult, int> CGUIDialogVideoManagerVersions::ConvertT
              CURL::GetRedacted(sourceItem.GetDynPath()), targetDbId);
 
   if (setDefaultVersion &&
-      (idFile < 0 || !videoDb.SetDefaultVideoVersion(itemType, targetDbId, idFile)))
-    CLog::LogF(LOGERROR, "Failed to set file id {} as the default version of movie id {}", idFile,
-               targetDbId);
+      (idVersion < 0 || !videoDb.SetDefaultVideoVersion(itemType, targetDbId, idVersion)))
+    CLog::LogF(LOGERROR, "Failed to set version id {} as the default version of movie id {}",
+               idVersion, targetDbId);
 
   // Success is returned even if the default version could not be set, since the conversion itself was successful.
   return {VersionConversionResult::SUCCESS, targetDbId};
@@ -900,7 +904,7 @@ bool CGUIDialogVideoManagerVersions::AddVideoVersionFilePicker()
         }
       }
 
-      if (!m_database.CanAddVideoAsset(newAsset.m_idFile))
+      if (!m_database.CanAddVideoAsset(newAsset.m_idVersion))
       {
         // cannot add the default version of a movie with multiple versions to another movie
         CGUIDialogOK::ShowAndGetInput(CVariant{40014}, CVariant{40038});
@@ -909,7 +913,7 @@ bool CGUIDialogVideoManagerVersions::AddVideoVersionFilePicker()
     }
 
     // A movie's own file brings the movie
-    const bool bringsMovie{m_database.IsDefaultVideoVersion(newAsset.m_idFile)};
+    const bool bringsMovie{m_database.IsDefaultVideoVersion(newAsset.m_idVersion)};
 
     CFileItem item{path, false};
 

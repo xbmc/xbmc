@@ -2276,9 +2276,11 @@ bool CUtil::IsDiscPlaylistExtra(const std::string& videoPath, const CVideoInfoTa
     return false;
 
   // A whole disc played from one of its playlists has the playlist's path in its tag, but the
-  // library still holds the disc under the same file id
+  // library still holds the disc as it is. One of a disc's playlists is held on the disc's file,
+  // with the playlist as its version's path.
   CVideoInfoTag stored;
-  return VIDEO::LIBRARY::GetFileInfo("", stored, tag->m_iFileId) &&
+  return VIDEO::LIBRARY::GetFileInfo("", stored, tag->m_iFileId,
+                                     tag->GetAssetInfo().GetVersionId()) &&
          URIUtils::IsBlurayPath(stored.m_strFileNameAndPath);
 }
 

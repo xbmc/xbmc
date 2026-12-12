@@ -277,10 +277,19 @@ void CGUIDialogVideoManager::SetVideoAsset(const std::shared_ptr<CFileItem>& ite
   m_selectedVideoAsset.reset();
   if (item->HasVideoInfoTag())
   {
+    // versions on one disc share its file, so the version tells them apart when known
+    const int idVersion{item->GetVideoInfoTag()->GetAssetInfo().GetVersionId()};
     const int fileId{item->GetVideoInfoTag()->m_iFileId};
     const auto it{std::find_if(
-        m_videoAssetsList->cbegin(), m_videoAssetsList->cend(), [fileId](const auto& entry)
-        { return entry->HasVideoInfoTag() && entry->GetVideoInfoTag()->m_iFileId == fileId; })};
+        m_videoAssetsList->cbegin(), m_videoAssetsList->cend(),
+        [idVersion, fileId](const auto& entry)
+        {
+          if (!entry->HasVideoInfoTag())
+            return false;
+          const CVideoInfoTag* tag{entry->GetVideoInfoTag()};
+          return idVersion >= 0 ? tag->GetAssetInfo().GetVersionId() == idVersion
+                                : tag->m_iFileId == fileId;
+        })};
 
     if (it != m_videoAssetsList->cend())
       m_selectedVideoAsset = (*it);
@@ -380,7 +389,9 @@ void CGUIDialogVideoManager::ChooseArt()
     const auto tag = m_videoAsset->GetVideoInfoTag();
     const auto selTag = m_selectedVideoAsset->GetVideoInfoTag();
 
-    if (tag->m_iFileId > 0 && tag->m_iFileId == selTag->m_iFileId)
+    if (tag->GetAssetInfo().GetVersionId() >= 0
+            ? tag->GetAssetInfo().GetVersionId() == selTag->GetAssetInfo().GetVersionId()
+            : tag->m_iFileId > 0 && tag->m_iFileId == selTag->m_iFileId)
       m_videoAsset->SetArt(m_selectedVideoAsset->GetArt());
   }
 
@@ -542,11 +553,12 @@ bool CGUIDialogVideoManager::ChoosePlaylist(const std::shared_ptr<CFileItem>& it
   const CFileItem& owner{item->GetVideoInfoTag()->GetMediaType() == KODI::MEDIA::TYPE::VIDEO_VERSION
                              ? *m_videoAsset
                              : *item};
+  // Versions on one disc share its file, so the version tells whether the playlist is this one's
   const VideoAssetInfo existing{m_database.GetVideoVersionInfo(chosen.GetDynPath())};
-  if (existing.m_idFile >= 0 && existing.m_mediaType == KODI::MEDIA::TYPE::MOVIE &&
+  if (existing.m_idVersion >= 0 && existing.m_mediaType == KODI::MEDIA::TYPE::MOVIE &&
       existing.m_idMedia == owner.GetVideoInfoTag()->m_iDbId &&
       (replaceExistingFile == ReplaceExistingFile::NO ||
-       existing.m_idFile != item->GetVideoInfoTag()->m_iFileId))
+       existing.m_idVersion != item->GetVideoInfoTag()->GetAssetInfo().GetVersionId()))
   {
     CGUIDialogOK::ShowAndGetInput(
         CVariant{257}, CVariant{GetVideoAssetType() == VideoAssetType::EXTRA ? 40055 : 40047});
@@ -587,10 +599,13 @@ bool CGUIDialogVideoManager::ChoosePlaylist(const std::shared_ptr<CFileItem>& it
       videoDbSuccess = idFile > 0;
       if (videoDbSuccess)
       {
+        // The resume point belongs to the playlist replaced
+        if (const int idVersion{original.GetVideoInfoTag()->GetAssetInfo().GetVersionId()};
+            idVersion >= 0)
+          m_database.ClearBookMarksOfFile(idFile, CBookmark::RESUME, idVersion);
+        // A version keeps its id (m_iDbId of a version item) when its file is replaced
         CVideoInfoTag* tag{item->GetVideoInfoTag()};
         const int oldFileId{tag->m_iFileId};
-        if (tag->GetMediaType() == KODI::MEDIA::TYPE::VIDEO_VERSION)
-          tag->m_iDbId = idFile;
         tag->m_iFileId = idFile;
         KODI::VIDEO::UTILS::NotifyItemPathChanged(*item, oldPath, oldFileId);
         announce = {owner.GetVideoInfoTag()->GetMediaType(), owner.GetVideoInfoTag()->m_iDbId};
@@ -623,8 +638,13 @@ bool CGUIDialogVideoManager::ChoosePlaylist(const std::shared_ptr<CFileItem>& it
             m_videoAsset->GetVideoInfoTag()->m_iDbId, m_videoAsset->GetVideoContentType(),
             m_database);
 
-      // New disc video version will not have any art so use the art from the disc
-      m_database.SetArtForItem(idFile, KODI::MEDIA::TYPE::VIDEO_VERSION, item->GetArt());
+      // New disc video version will not have any art so use the art from the disc. The playlist
+      // path identifies the version: versions on one disc share its file
+      int idVersion{m_database.GetVideoVersionIdByPath(item->GetDynPath())};
+      if (idVersion < 0)
+        idVersion = m_database.GetVideoVersionId(idFile, owner.GetVideoInfoTag()->m_iDbId,
+                                                 KODI::MEDIA::TYPE::MOVIE);
+      m_database.SetArtForItem(idVersion, KODI::MEDIA::TYPE::VIDEO_VERSION, item->GetArt());
 
       m_database.CommitTransaction();
 

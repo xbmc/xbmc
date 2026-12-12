@@ -8,6 +8,7 @@
 
 #include "Bookmark.h"
 
+#include "FileItem.h"
 #include "video/VideoDatabase.h"
 
 CBookmark::CBookmark()
@@ -40,7 +41,7 @@ bool CBookmark::HasSavedPlayerState() const
   return !playerState.empty();
 }
 
-bool CBookmark::GetBookmarksForFile(const std::string& filePath,
+bool CBookmark::GetBookmarksForFile(const CFileItem& item,
                                     VECBOOKMARKS& bookmarks,
                                     std::vector<EType> types)
 {
@@ -50,8 +51,10 @@ bool CBookmark::GetBookmarksForFile(const std::string& filePath,
   if (!videoDatabase.Open())
     return false;
 
+  // those of the version played, which the bookmarks dialog writes them to
+  const int idVersion{videoDatabase.GetVideoVersionIdOfItem(item)};
   for (CBookmark::EType type : types)
-    videoDatabase.GetBookMarksForFile(filePath, bookmarks, type, true);
+    videoDatabase.GetBookMarksForFile(item.GetDynPath(), bookmarks, type, true, 0, idVersion);
 
   videoDatabase.Close();
   return true;

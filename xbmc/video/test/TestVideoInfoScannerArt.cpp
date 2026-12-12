@@ -215,7 +215,7 @@ protected:
   std::string ExtraArt(const std::string& type)
   {
     return m_db.GetSingleValue(m_db.PrepareSQL(
-        "SELECT art.url FROM art JOIN videoversion ON art.media_id = videoversion.idFile "
+        "SELECT art.url FROM art JOIN videoversion ON art.media_id = videoversion.idVersion "
         "WHERE art.media_type='videoversion' AND art.type='%s' AND videoversion.itemType=%i",
         type.c_str(), static_cast<int>(VideoAssetType::EXTRA)));
   }
@@ -285,14 +285,14 @@ protected:
     return bonus;
   }
 
-  //! The art of the movie's extra playing the given playlist of its disc
+  //! The art of the movie's extra playing the given playlist of its disc. The disc's extras share
+  //! its file, each playing the playlist its version's path names.
   std::string ExtraArt(int playlist, const std::string& type)
   {
     return m_db.GetSingleValue(m_db.PrepareSQL(
-        "SELECT art.url FROM art JOIN videoversion ON art.media_id = videoversion.idFile "
-        "  JOIN files ON files.idFile = videoversion.idFile "
+        "SELECT art.url FROM art JOIN videoversion ON art.media_id = videoversion.idVersion "
         "WHERE art.media_type='videoversion' AND art.type='%s' AND videoversion.itemType=%i AND "
-        "files.strFilename='%s'",
+        "videoversion.filePath LIKE '%%/%s'",
         type.c_str(), static_cast<int>(VideoAssetType::EXTRA),
         StringUtils::Format("{:05}.mpls", playlist).c_str()));
   }
@@ -304,16 +304,15 @@ protected:
         "SELECT url FROM art WHERE media_type='movie' AND type='%s'", type.c_str()));
   }
 
-  //! The art of the movie's other version, of playlist 801
+  //! The art of the movie's other version, of playlist 801. The disc's versions share its file.
   std::string VersionArt(const std::string& type)
   {
     return m_db.GetSingleValue(m_db.PrepareSQL(
         "SELECT art.url FROM art "
-        "  JOIN videoversion ON art.media_id = videoversion.idFile "
-        "  JOIN movie ON videoversion.idMedia = movie.idMovie "
-        "WHERE art.media_type='videoversion' AND art.type='%s' AND videoversion.idFile <> "
-        "movie.idFile",
-        type.c_str()));
+        "  JOIN videoversion ON art.media_id = videoversion.idVersion "
+        "WHERE art.media_type='videoversion' AND art.type='%s' AND videoversion.itemType=%i AND "
+        "videoversion.isDefault = 0",
+        type.c_str(), static_cast<int>(VideoAssetType::VERSION)));
   }
 
   //! A movie of a set, Saga, whose information folder holds a poster, a clearlogo and a discart
@@ -673,7 +672,7 @@ TEST_F(TestVideoInfoScannerArt, AMovieAndItsExtraOnADiscHaveTheirArtAgainAfterAn
   ASSERT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM movie"));
   const int idMovie{m_db.GetSingleValueInt("SELECT idMovie FROM movie")};
   const int idExtra{
-      m_db.GetSingleValueInt(m_db.PrepareSQL("SELECT idFile FROM videoversion WHERE itemType=%i",
+      m_db.GetSingleValueInt(m_db.PrepareSQL("SELECT idVersion FROM videoversion WHERE itemType=%i",
                                              static_cast<int>(VideoAssetType::EXTRA)))};
   ASSERT_GT(idExtra, 0);
 

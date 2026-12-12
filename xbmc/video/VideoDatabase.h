@@ -114,6 +114,21 @@ enum class DeleteMovieHashAction
   HASH_PRESERVE
 };
 
+/*!
+ * \brief Whether removing a media item also removes the file row it leaves behind.
+ * KEEP is for callers that remove an item only to add it back, such as a refresh: the file
+ * row carries state that must outlive the media item (date added, file-level watched state).
+ * DELETE_IF_UNUSED removes the row once nothing references it, so that removing an item from
+ * the library does not leave one behind. Either way the item's state goes back to its file where
+ * it was the file's only item, and a row with state of its own that the Files view shows (a play
+ * count, a resume point or bookmarks, settings) is kept.
+ */
+enum class DeleteFileAction
+{
+  KEEP,
+  DELETE_IF_UNUSED
+};
+
 #define COMPARE_PERCENTAGE     0.90f // 90%
 #define COMPARE_PERCENTAGE_MIN 0.50f // 50%
 
@@ -299,7 +314,7 @@ public:
                     CVideoInfoTag& details,
                     int idMovie = -1,
                     int idVersion = -1,
-                    int idFile = -1,
+                    int idAsset = -1,
                     int getDetails = VideoDbDetailsAll);
   bool GetTvShowInfo(const std::string& strPath,
                      CVideoInfoTag& details,
@@ -315,17 +330,21 @@ public:
   bool GetEpisodeInfo(const std::string& strFilenameAndPath, CVideoInfoTag& details, int idEpisode = -1, int getDetails = VideoDbDetailsAll);
   bool GetMusicVideoInfo(const std::string& strFilenameAndPath, CVideoInfoTag& details, int idMVideo = -1, int getDetails = VideoDbDetailsAll);
   bool GetSetInfo(int idSet, CVideoInfoTag& details, CFileItem* item = nullptr);
-  bool GetFileInfo(const std::string& strFilenameAndPath, CVideoInfoTag& details, int idFile = -1);
+  bool GetFileInfo(const std::string& strFilenameAndPath,
+                   CVideoInfoTag& details,
+                   int idFile = -1,
+                   int idVersion = -1);
 
   // Asked by path, these answer NotFound for a path they cannot resolve to an id, even when it
   // is that lookup which failed.
 
-  //! With idMovie given, the path only picks the version, when neither idVersion nor idFile does.
+  //! With idMovie given, the path only picks the version, when neither idVersion nor idAsset does.
+  //! idAsset is the id of the version (idVersion of videoversion), idVersion its type.
   GetResult TryGetMovieInfo(const std::string& strFilenameAndPath,
                             CVideoInfoTag& details,
                             int idMovie = -1,
                             int idVersion = -1,
-                            int idFile = -1,
+                            int idAsset = -1,
                             int getDetails = VideoDbDetailsAll);
 
   //! The path is ignored when idTvShow is given.
@@ -355,10 +374,13 @@ public:
 
   GetResult TryGetSetInfo(int idSet, CVideoInfoTag& details, CFileItem* item = nullptr);
 
-  //! The path is ignored when idFile is given. Adds to details rather than replacing them.
+  //! The path is ignored when idFile is given. Adds to details rather than replacing them. Given
+  //! idVersion, the version's own watched state and resume point are read instead of the file's,
+  //! and the path it plays within the file (a disc playlist, an archive member) where it has one.
   GetResult TryGetFileInfo(const std::string& strFilenameAndPath,
                            CVideoInfoTag& details,
-                           int idFile = -1);
+                           int idFile = -1,
+                           int idVersion = -1);
 
   int GetPathId(const std::string& strPath);
 
@@ -382,12 +404,19 @@ public:
                              std::vector<CVideoInfoTag>& episodes,
                              int idShow = -1);
   void GetEpisodesByFile(const std::string& strFilenameAndPath, std::vector<CVideoInfoTag>& episodes);
-  void GetEpisodesByFileId(int idFile, std::vector<CVideoInfoTag>& episodes);
-  bool GetEpisodeMap(int idShow, EpisodeFileMap& fileMap, int idFile = -1) const;
+  void GetEpisodesByFileId(int idFile,
+                           std::vector<CVideoInfoTag>& episodes,
+                           const std::string& filePath = {});
+  // filePath, if given, picks the archive member or disc of idFile that was played
+  bool GetEpisodeMap(int idShow,
+                     EpisodeFileMap& fileMap,
+                     int idFile = -1,
+                     const std::string& filePath = {}) const;
   bool GetEpisodeMap(int idShow,
                      EpisodeFileMap& fileMap,
                      dbiplus::Dataset& pDS,
-                     int idFile = -1 /* = -1 */) const;
+                     int idFile = -1 /* = -1 */,
+                     const std::string& filePath = {}) const;
 
   int SetDetailsForMovie(CVideoInfoTag& details,
                          const KODI::ART::Artwork& artwork,
@@ -438,13 +467,15 @@ public:
   int SetFileForMedia(const std::string& fileAndPath,
                       VideoDbContentType type,
                       int mediaId,
-                      const FileRecord& oldFile);
+                      const FileRecord& oldFile,
+                      int idVersion = -1);
 
   int SetDetailsForMusicVideo(CVideoInfoTag& details,
                               const KODI::ART::Artwork& artwork,
                               int idMVideo = -1);
   bool SetStreamDetailsForFile(const CStreamDetails& details,
-                               const std::string& strFileNameAndPath);
+                               const std::string& strFileNameAndPath,
+                               int idVersion = -1);
 
   /*!
    * \brief Clear any existing stream details and add the new provided details to a file.
@@ -452,7 +483,7 @@ public:
    * \param[in] idFile Identifier of the file
    * \return operation success. true for success, false for failure
    */
-  bool SetStreamDetailsForFileId(const CStreamDetails& details, int idFile);
+  bool SetStreamDetailsForFileId(const CStreamDetails& details, int idFile, int idVersion = -1);
 
   /*!
    * \brief Get all playlists from a single bluray:// path in the database
@@ -573,11 +604,13 @@ public:
    * \param[in] idMovie The id of the movie
    * \param[in] action Versions of the movie to be deleted
    * \param[in] hashAction Preserve or invalidate the hash of the movie path
+   * \param[in] fileAction Whether the file rows left unused by the removal are deleted
    * \return operation success. true for success, false for failure
    */
   bool DeleteMovie(int idMovie,
                    DeleteMovieCascadeAction action = DeleteMovieCascadeAction::ALL_ASSETS,
-                   DeleteMovieHashAction hashAction = DeleteMovieHashAction::HASH_DELETE);
+                   DeleteMovieHashAction hashAction = DeleteMovieHashAction::HASH_DELETE,
+                   DeleteFileAction fileAction = DeleteFileAction::KEEP);
   void DeleteTvShow(int idTvShow, bool bKeepId = false);
   void DeleteTvShow(const std::string& strPath);
   void DeleteSeason(int idSeason, bool bKeepId = false);
@@ -587,13 +620,17 @@ public:
    * \param[in] idEpisode The id of the episode
    * \param[in] bKeepId Keep the episode's entry, so that its details are updated in place
    * \param[in] hashAction Preserve or invalidate the hash of the episode's path, and its show's
+   * \param[in] fileAction Whether the file row left unused by the removal is deleted
    */
   void DeleteEpisode(int idEpisode,
                      bool bKeepId = false,
-                     DeleteMovieHashAction hashAction = DeleteMovieHashAction::HASH_DELETE);
-  void DeleteMusicVideo(int idMusicVideo, bool bKeepId = false);
+                     DeleteMovieHashAction hashAction = DeleteMovieHashAction::HASH_DELETE,
+                     DeleteFileAction fileAction = DeleteFileAction::KEEP);
+  void DeleteMusicVideo(int idMusicVideo,
+                        bool bKeepId = false,
+                        DeleteFileAction fileAction = DeleteFileAction::KEEP);
   void DeleteDetailsForTvShow(int idTvShow);
-  void DeleteStreamDetails(int idFile);
+  void DeleteStreamDetails(int idFile, int idVersion = -1);
   void RemoveContentForPath(const std::string& strPath, CGUIDialogProgress* progress = nullptr);
   void UpdateFanart(const CFileItem& item, VideoDbContentType type);
   void DeleteSet(int idSet);
@@ -611,7 +648,7 @@ public:
    \return true if video settings found, false otherwise
    \sa SetVideoSettings
    */
-  bool GetVideoSettings(int idFile, CVideoSettings &settings);
+  bool GetVideoSettings(int idFile, CVideoSettings& settings, int idVersion = -1);
 
   /*! \brief Get video settings for the specified file item
    \param item item to get the settings for
@@ -637,7 +674,7 @@ public:
    \param idFile to set the settings for
    \sa GetVideoSettings
    */
-  void SetVideoSettings(int idFile, const CVideoSettings &settings);
+  void SetVideoSettings(int idFile, const CVideoSettings& settings, int idVersion = -1);
 
   /*!
    * \brief Erases video settings for file item
@@ -676,26 +713,41 @@ public:
   void SetStackTimes(const std::string& filePath,
                      const std::vector<std::chrono::milliseconds>& times);
 
-  void GetBookMarksForFile(const std::string& strFilenameAndPath, VECBOOKMARKS& bookmarks, CBookmark::EType type = CBookmark::STANDARD, bool bAppend=false, long partNumber=0);
+  /*!
+   * \brief Gets the bookmarks of a type of a version, or of a file that names none.
+   * \param idVersion the version played, -1 for the version the path names or the file's only one.
+   * Without one, only the file's own bookmarks are read, never those of an item on it.
+   */
+  void GetBookMarksForFile(const std::string& strFilenameAndPath,
+                           VECBOOKMARKS& bookmarks,
+                           CBookmark::EType type = CBookmark::STANDARD,
+                           bool bAppend = false,
+                           long partNumber = 0,
+                           int idVersion = -1);
 
   //! \brief Writing a resume point announces it as Files.OnResumePointChanged.
   bool AddBookMarkToFile(const std::string& strFilenameAndPath,
                          const CBookmark& bookmark,
-                         CBookmark::EType type = CBookmark::STANDARD);
-  bool GetResumeBookMark(const std::string& strFilenameAndPath, CBookmark &bookmark);
+                         CBookmark::EType type = CBookmark::STANDARD,
+                         int idVersion = -1);
+  bool GetResumeBookMark(const std::string& strFilenameAndPath,
+                         CBookmark& bookmark,
+                         int idVersion = -1);
 
   /*!
    * \brief Moves a file's resume point, or clears it at a position of 0 or less.
    * \param total the file's length; 0 or less keeps the stored length, else takes the length of its
    * video stream
+   * \param idVersion the version the resume point belongs to, -1 for the file's only version
    */
-  bool SetResumePoint(const std::string& file, double position, double total);
+  bool SetResumePoint(const std::string& file, double position, double total, int idVersion = -1);
 
   //! \brief Clears the resume point of an item's file, as ClearBookMarksOfFile does.
   void DeleteResumeBookMark(const CFileItem& item);
   void ClearBookMarkOfFile(const std::string& strFilenameAndPath,
                            const CBookmark& bookmark,
-                           CBookmark::EType type = CBookmark::STANDARD);
+                           CBookmark::EType type = CBookmark::STANDARD,
+                           int idVersion = -1);
 
   /*!
    * \brief Clears the bookmarks of a type from a file. Clearing a resume point the database held
@@ -705,12 +757,15 @@ public:
    */
   bool ClearBookMarksOfFile(const std::string& strFilenameAndPath,
                             CBookmark::EType type = CBookmark::STANDARD,
-                            bool shownResumePoint = false);
-  bool ClearBookMarksOfFile(int idFile, CBookmark::EType type = CBookmark::STANDARD);
+                            bool shownResumePoint = false,
+                            int idVersion = -1);
+  bool ClearBookMarksOfFile(int idFile,
+                            CBookmark::EType type = CBookmark::STANDARD,
+                            int idVersion = -1);
 
   //! \brief Clears every bookmark of a file, its resume point included, as ClearBookMarksOfFile
   //! does for each type
-  bool ClearAllBookMarksOfFile(const std::string& strFilenameAndPath);
+  bool ClearAllBookMarksOfFile(const std::string& strFilenameAndPath, int idVersion = -1);
   bool GetBookMarkForEpisode(int dbId, CBookmark& bookmark) const;
   bool GetBookMarkForEpisode(const CVideoInfoTag& tag, CBookmark& bookmark) const;
   void AddBookMarkForEpisode(const CVideoInfoTag& tag, const CBookmark& bookmark);
@@ -750,7 +805,7 @@ public:
                               std::map<std::string, CVideoInfoTag>& metadata);
   /*! \brief The details of the library item of \p type with \p id.
    \param item when given, filled as the library lists a set, show or season
-   \param idVersion, idFile for a movie, the version to read, as TryGetMovieInfo takes them
+   \param idVersion, idAsset for a movie, the version to read, as TryGetMovieInfo takes them
    */
   GetResult TryGetDetailsByTypeAndId(KODI::MEDIA::TYPE type,
                                      int id,
@@ -758,7 +813,7 @@ public:
                                      CFileItem* item = nullptr,
                                      int getDetails = VideoDbDetailsAll,
                                      int idVersion = -1,
-                                     int idFile = -1);
+                                     int idAsset = -1);
   bool GetDetailsByTypeAndId(CFileItem& item, VideoDbContentType type, int id);
   CVideoInfoTag GetDetailsByTypeAndId(VideoDbContentType type, int id);
 
@@ -1080,10 +1135,15 @@ public:
     ACTION_UPDATE
   };
 
+  /*! \brief Add or update a file
+   \param libraryItem whether the file is added for a library item, which an archive member
+   is stored on its archive for; a member outside the library keeps a row of its own
+   */
   int AddOrUpdateFile(const std::string& fileAndPath,
                       const std::string& parentPath,
                       const FileRecord& fileInfo,
-                      FileExistsAction existsAction);
+                      FileExistsAction existsAction,
+                      bool libraryItem = false);
 
   /*! \brief Add a file to the database, if necessary
    If the file is already in the database, we simply return its id.
@@ -1193,7 +1253,7 @@ public:
   /*!
    * \brief Retrieve all art for the given video asset, with optional fallback to the art of the
    * parent/owner of the asset
-   * \param assetId id of the file of the asset
+   * \param assetId version id of the asset
    * \param fallback optionally request fallback to the art of the parent/owner for each art type
      that is not defined for the asset
    * \param art collection of the retrieved art
@@ -1309,6 +1369,27 @@ public:
   void GetDefaultVideoVersion(VideoDbContentType itemType, int dbId, CFileItem& item);
 
   /*!
+   * \brief Get the id of the videoversion row linking a media item and a file
+   * \param idFile id of the file
+   * \param idMedia id of the media item (movie/episode/musicvideo)
+   * \param mediaType type of the media item
+   * \return the version id, -1 if not found
+   */
+  int GetVideoVersionId(int idFile, int idMedia, KODI::MEDIA::TYPE mediaType) const;
+
+  /*! \brief Get the version id of the media item with the given vfs path
+   \param fileNameAndPath vfs path of the media item within its physical file
+   \return the version id, -1 if not found or not a vfs media path
+   */
+  int GetVideoVersionIdByPath(const std::string& fileNameAndPath) const;
+
+  /*! \brief The version an item plays: the one its path names, the one it carries or its media
+   item's on its file, else its file's only one
+   \return the version id, -1 if none is found
+   */
+  int GetVideoVersionIdOfItem(const CFileItem& item);
+
+  /*!
    * \brief Remove a video from the library and transfer all of its assets to another video of the
    * same type.
    * \param[in] itemType Type of the video being converted
@@ -1334,10 +1415,10 @@ public:
    */
   int ConvertVersionToVideo(const CVideoInfoTag& movie, const CVideoInfoTag& version);
 
-  //! \brief Make a file the default version of a video. Outside a caller's transaction a change
+  //! \brief Make a version the default version of a video. Outside a caller's transaction a change
   //! is announced.
-  bool SetDefaultVideoVersion(VideoDbContentType itemType, int dbId, int idFile);
-  void SetVideoVersion(int idFile, int idVideoVersion);
+  bool SetDefaultVideoVersion(VideoDbContentType itemType, int dbId, int idVersion);
+  void SetVideoVersion(int idVersion, int idVideoVersion);
   int AddOrValidateVideoVersionType(const std::string& typeVideoVersion, VideoAssetType itemType);
   int AddVideoVersionType(const std::string& typeVideoVersion,
                           VideoAssetTypeOwner owner,
@@ -1361,24 +1442,26 @@ public:
                      CFileItem& item);
 
   /*!
-   * \brief Whether a file can become another movie's version or extra: not the default version of
-   * a movie with other versions, which would be left without a file of its own.
+   * \brief Whether a version can become another movie's version or extra: not the default version
+   * of a movie with other versions, which would be left without a file of its own.
    */
-  bool CanAddVideoAsset(int idFile);
+  bool CanAddVideoAsset(int idVersion);
 
   //! \brief Unlink a version or an extra from its movie, keeping its file and that file's state.
+  //! The file's only version hands it its resume point and settings, for the item made of it again.
+  //! One played by a path within the file hands its state to a row of that path's own.
   //! \sa LinkVideoAsset, RemoveVideoAsset
-  bool UnlinkVideoAsset(int idFile,
+  bool UnlinkVideoAsset(int idVersion,
                         DeleteMovieHashAction hashAction = DeleteMovieHashAction::HASH_DELETE);
 
   /*!
-   * \brief Remove a version or an extra from its movie. The file of one on a disc playlist goes too,
-   * as nothing else lists it.
+   * \brief Remove a version or an extra from its movie. Its file goes too once nothing else
+   * references it.
    * Outside a caller's transaction the movie's change is announced.
    * \return false for a movie's default version, or if it could not be removed
    * \sa AddVideoAsset
    */
-  bool RemoveVideoAsset(int idFile);
+  bool RemoveVideoAsset(int idVersion);
 
   //! A movie or an episode RevertPlaylistsToDisc moved off a disc playlist onto the disc
   struct PlaylistRevert
@@ -1386,6 +1469,7 @@ public:
     CVideoInfoTag details; //!< as it is now
     int oldIdFile{-1};
     int playlist{-1};
+    int idVersion{-1}; //!< the version moved off the playlist
   };
 
   enum class PlaylistRevertResult
@@ -1428,7 +1512,7 @@ public:
    */
   std::optional<PlayedFileMove> MoveFileOfPlayedItem(const CFileItem& item,
                                                      const std::string& file);
-  bool IsDefaultVideoVersion(int idFile);
+  bool IsDefaultVideoVersion(int idVersion);
   bool GetVideoVersionTypes(VideoDbContentType idContent,
                             VideoAssetType assetType,
                             CFileItemList& items);
@@ -1679,7 +1763,11 @@ protected:
                         int idEpisode,
                         int oldIdFile,
                         int newIdFile);
-  int SetFileForMovie(const std::string& fileAndPath, int idMovie, int oldIdFile, int newIdFile);
+  int SetFileForMovie(const std::string& fileAndPath,
+                      int idMovie,
+                      int oldIdFile,
+                      int newIdFile,
+                      int idVersion = -1);
   int SetFileForUnknown(const std::string& fileAndPath, int oldIdFile, int newIdFile);
 
 private:
@@ -1702,6 +1790,8 @@ private:
    * \param idFile file id of the version
    * \param idVideoVersion versiontype of the version
    * \param assetType asset type of the version
+   * \param filePath vfs path of the version within the file (a disc playlist, an archive member),
+   * empty for a plain file
    * \return true if success, false otherwise
    * \sa UnlinkVideoAsset
    */
@@ -1709,10 +1799,13 @@ private:
                       int dbIdSource,
                       int idFile,
                       int idVideoVersion,
-                      VideoAssetType assetType);
+                      VideoAssetType assetType,
+                      const std::string& filePath = "");
 
   //! \brief Fill details for a version or extra of owner, as its asset list shows it
   bool GetVideoAssetInfo(int idFile,
+                         int idVersion,
+                         const std::string& filePath,
                          int idType,
                          const std::string& name,
                          VideoAssetType type,
@@ -1734,6 +1827,57 @@ private:
    \return -1 if not found, else a valid database id (i.e. > 0)
    */
   int GetDbId(const std::string& query) const;
+
+  /*! \brief Get the version id of a file that maps to exactly one media item, played as the file
+   itself
+   \param idFile id of the file
+   \return the version id, -1 if the file has no version rows or more than one, or its version is
+   played by a path within it
+   */
+  int GetVideoVersionIdByFile(int idFile) const;
+
+  /*! \brief Create a videoversion row linking a media item and a file.
+   The only version on a file, played as the file itself, takes the state the file
+   had of its own: its bookmarks, stream details, settings and watched state. A disc
+   playlist's or archive member's own files row, from play before it entered the
+   library, is folded into the new version. Callers derive filePath from the
+   media item's playable path (m_strFileNameAndPath / dynpath), which must hold the
+   vfs path (playlist, archive member) for media within a physical container.
+   \return the new version id
+   */
+  int AddVideoVersion(int idFile,
+                      int idMedia,
+                      KODI::MEDIA::TYPE mediaType,
+                      VideoAssetType assetType,
+                      int idType,
+                      bool isDefault,
+                      const std::string& filePath);
+
+  /*! \brief The path of the files row a media path is stored on: the physical container of a
+   disc or of an archive member in the library, the path itself otherwise
+   */
+  std::string GetStoragePath(const std::string& fileNameAndPath) const;
+
+  /*! \brief The files row an item stored on the file \p idItemFile keeps its state on when played
+   by \p fileAndPath: a vfs path no version has keeps a row of its own, unless it is within that
+   file, as a playlist of a disc stored as its image is.
+   \param idItemFile the item's file, -1 to take the file of \p idVersion
+   \param add whether a missing row is added
+   */
+  int GetPlayedFileId(const std::string& fileAndPath, int idVersion, int idItemFile, bool add);
+
+  /*! \brief The version \p idVersion on file \p idFile takes the vfs path \p filePath, whose own
+   files row, from play before any version had the path, goes: what the version has none of of its
+   resume point, bookmarks, stream details, settings and watched state becomes its own.
+   */
+  void AdoptPathState(const std::string& filePath, int idFile, int idVersion);
+
+  /*! \brief Hand the resume point and settings of a file's only version back to the file,
+   for the version that replaces it to adopt. A version played by a path within the file (a disc
+   playlist, an archive member) hands its resume point, bookmarks, settings and watched state to a
+   row of that path's own instead, as one no version has keeps, for AdoptPathState() to take back.
+   */
+  void ReleaseVersionState(int idFile, int idVersion);
 
   /*! \brief Run a query on the main dataset and return the number of rows
    If no rows are found we close the dataset and return 0.
@@ -1763,6 +1907,7 @@ private:
    \sa SetPlayCount, IncrementPlayCount, GetPlayCounts
    */
   int GetPlayCount(int iFileId);
+  int GetPlayCount(int iFileId, int idVersion);
 
   /*! \brief Get the last played time of a file id
    \param iFileId file id to get the last played time for
@@ -1809,8 +1954,15 @@ private:
 
   static CDateTime GetDateAdded(const std::string& filename, CDateTime dateAdded = CDateTime());
 
-  //! \brief Store \p edit on a file, against the play state it holds
-  bool StorePlayStateEdit(const std::string& file, const PlayStateEdit& edit);
+  /*!
+   * \brief Store \p edit on a file, against the play state it holds. Given the library item edited
+   * (\p type, \p idMedia), the play state of that item's own version is edited and compared, so
+   * other items on the file keep theirs; without one the edit is the file's.
+   */
+  bool StorePlayStateEdit(const std::string& file,
+                          const PlayStateEdit& edit,
+                          KODI::MEDIA::TYPE type = KODI::MEDIA::TYPE::NONE,
+                          int idMedia = -1);
 
   //! \brief Give each episode of a show the play state its edit sets
   bool StoreEpisodesPlayState(int idShow, const PlayStateEdit& showEdit);

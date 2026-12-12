@@ -4886,7 +4886,7 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
     CServiceBroker::GetDataCacheCore().SetSceneMarkers(m_Edl.GetSceneMarkers());
 
     VECBOOKMARKS bm;
-    if (CBookmark::GetBookmarksForFile(m_item.GetDynPath(), bm, {CBookmark::STANDARD}))
+    if (CBookmark::GetBookmarksForFile(m_item, bm, {CBookmark::STANDARD}))
     {
       std::vector<std::chrono::milliseconds> pos = CBookmark::BookmarksToPositions(bm);
       SetBookmarks(pos);

@@ -17,6 +17,7 @@
 #include "addons/AddonManager.h"
 #include "addons/Scraper.h"
 #include "cores/VideoPlayer/DVDFileInfo.h"
+#include "cores/VideoSettings.h"
 #include "dialogs/GUIDialogSelect.h"
 #include "dialogs/GUIDialogYesNo.h"
 #include "filesystem/DiscDirectoryHelper.h"
@@ -599,15 +600,17 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
           discFile = filePath;
 
         // A disc holding another movie too is found as that movie once this one is removed, so
-        // this one is refreshed from its own file alone
+        // this one is refreshed from its own file alone. The disc's movies share its file.
         if (!discFile.empty())
         {
-          const int playlistPathId{db.GetPathId(URIUtils::GetBlurayPlaylistPath(discFile))};
-          if (playlistPathId >= 0 &&
+          const int discFileId{db.GetFileId(CFileItem{discFile, false})};
+          const int dbId{m_item->GetVideoInfoTag()->m_iDbId};
+          if (discFileId >= 0 &&
               db.GetSingleValueInt(db.PrepareSQL(
-                  "SELECT COUNT(1) FROM movie JOIN files ON files.idFile = movie.idFile "
-                  "WHERE files.idPath = %i AND movie.idMovie <> %i",
-                  playlistPathId, m_item->GetVideoInfoTag()->m_iDbId)) > 0)
+                  "SELECT COUNT(1) FROM videoversion WHERE idFile = %i AND media_type = '%s' AND "
+                  "itemType = %i AND idMedia <> %i",
+                  discFileId, MEDIA::NameOf(MEDIA::TYPE::MOVIE).c_str(),
+                  static_cast<int>(VideoAssetType::VERSION), dbId)) > 0)
             discFile.clear();
         }
       }
@@ -689,6 +692,12 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     // A movie or episode is added again for the same files, so the hashes of its folders are kept
     // and the next scan doesn't look at them again. They are cleared should adding it again fail.
     std::string mediaPath;
+
+    // an item sharing its file with other versions loses its own state with its version row,
+    // so it is carried over to the re-added item
+    const CVideoInfoTag oldTag{*m_item->GetVideoInfoTag()};
+    CVideoSettings oldSettings;
+    const bool hasSettings{!m_item->IsFolder() && db.GetVideoSettings(*m_item, oldSettings)};
 
     // remove any existing data for the item we're going to refresh
     bool removed{false};
@@ -786,15 +795,14 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     if (scraper->Content() == ADDON::ContentType::MOVIES)
     {
       // the disc's main playlist may differ from the one refreshed, so the movie is found by the
-      // disc's playlists, as a file left by an older version's disc entry shadows the disc itself
-      const int playlistPathId{
-          discFile.empty() ? -1 : db.GetPathId(URIUtils::GetBlurayPlaylistPath(discFile))};
-      const int idMovie{playlistPathId < 0
+      // disc's playlists, which its file holds, rather than by the disc as a whole
+      const int discFileId{discFile.empty() ? -1 : db.GetFileId(CFileItem{discFile, false})};
+      const int idMovie{discFileId < 0
                             ? 0
                             : db.GetSingleValueInt(db.PrepareSQL(
-                                  "SELECT idMovie FROM movie JOIN files ON files.idFile = "
-                                  "movie.idFile WHERE files.idPath = %i",
-                                  playlistPathId))};
+                                  "SELECT idMedia FROM videoversion WHERE idFile = %i AND "
+                                  "filePath <> '' AND media_type = '%s' AND isDefault = 1",
+                                  discFileId, MEDIA::NameOf(MEDIA::TYPE::MOVIE).c_str()))};
       if (idMovie > 0 && db.GetMovieInfo({}, *m_item->GetVideoInfoTag(), idMovie))
       {
         const CVideoInfoTag& tag{*m_item->GetVideoInfoTag()};
@@ -802,11 +810,10 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
         // it is only known which playlist was watched when the disc has just the one
         if (discFileState.m_idFile > 0 && tag.m_iFileId != discFileState.m_idFile &&
             db.GetSingleValueInt(db.PrepareSQL(
-                "SELECT COUNT(1) FROM videoversion "
-                "JOIN files ON files.idFile = videoversion.idFile "
-                "WHERE files.idPath = %i AND videoversion.media_type = '%s' AND "
-                "videoversion.itemType = %i",
-                playlistPathId, MEDIA::NameOf(MEDIA::TYPE::MOVIE).c_str(), static_cast<int>(VideoAssetType::VERSION))) == 1)
+                "SELECT COUNT(1) FROM videoversion WHERE idFile = %i AND filePath <> '' AND "
+                "media_type = '%s' AND itemType = %i",
+                discFileId, MEDIA::NameOf(MEDIA::TYPE::MOVIE).c_str(),
+                static_cast<int>(VideoAssetType::VERSION))) == 1)
         {
           // UNKNOWN, as with MOVIES SetFileForMovie() keeps the old file and its settings when the
           // new one is already a version of the movie, which the playlist is. This moves the file's
@@ -855,6 +862,19 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
         db.GetEpisodeInfo(m_item->GetPath(), *m_item->GetVideoInfoTag());
     }
 
+    if (const CVideoInfoTag* newTag{m_item->GetVideoInfoTag()};
+        origDbId > 0 && !m_item->IsFolder() && newTag->m_iDbId > 0)
+    {
+      db.SetPlayCount(*m_item, oldTag.GetPlayCount(), oldTag.m_lastPlayed);
+      if (oldTag.GetResumePoint().IsSet())
+        db.AddBookMarkToFile(newTag->m_strFileNameAndPath, oldTag.GetResumePoint(),
+                             CBookmark::RESUME, newTag->GetAssetInfo().GetVersionId());
+      // a single-version file's settings are already read back from its unowned row
+      CVideoSettings settings;
+      if (hasSettings && (!db.GetVideoSettings(*m_item, settings) || settings != oldSettings))
+        db.SetVideoSettings(*m_item, oldSettings);
+    }
+
     if (hasAdditionalAssets)
     {
       // the versions kept from before the refresh are not scanned, so their stream details are
@@ -886,7 +906,9 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
                 ? XFILE::CDiscDirectoryHelper::ReadResolvedPlaylist(versionItem)
                 : CDVDFileInfo::GetFileStreamDetails(&versionItem))
         {
+          // a version item's db id is its version id
           db.SetStreamDetailsForFileId(versionItem.GetVideoInfoTag()->m_streamDetails,
+                                       version->GetVideoInfoTag()->m_iFileId,
                                        version->GetVideoInfoTag()->m_iDbId);
           CLog::LogF(LOGDEBUG, "Extracted filestream details from video version {}",
                      CURL::GetRedacted(versionItem.GetPath()));
