@@ -64,6 +64,15 @@ IF %clean% == true (
   GOTO END
 )
 
+rem Only cache a fresh prefix. An incremental build can contain unrelated libraries.
+IF "%BUILD_CACHE_ENTRIES%" == "" SET BUILD_CACHE_ENTRIES=2
+SET ADDON_DEPENDS_CACHE=
+IF EXIST "%ADDON_DEPENDS_PATH%" (
+  DEL /Q "%ADDON_DEPENDS_PATH%\.build-hash" "%ADDON_DEPENDS_PATH%\.build-hash.pending" > NUL 2>&1
+) ELSE (
+  IF DEFINED WORKSPACE IF NOT "%BUILD_CACHE_ENTRIES%" == "0" SET "ADDON_DEPENDS_CACHE=%WORKDIR%\.build-cache"
+)
+
 rem create the depends directory
 IF NOT EXIST "%ADDON_DEPENDS_PATH%" MKDIR "%ADDON_DEPENDS_PATH%"
 
@@ -109,6 +118,7 @@ cmake "%ADDONS_PATH%" -G Ninja ^
       -DCMAKE_SOURCE_DIR=%WORKDIR% ^
       -DBUILD_DIR=%ADDONS_BUILD_PATH% ^
       -DADDON_DEPENDS_PATH=%ADDON_DEPENDS_PATH% ^
+      -DADDON_DEPENDS_CACHE:PATH="%ADDON_DEPENDS_CACHE%" ^
       -DPACKAGE_ZIP=ON ^
       %CMAKE_EXTRA%
 
@@ -116,6 +126,13 @@ IF ERRORLEVEL 1 (
   ECHO cmake error level: %ERRORLEVEL% > %ERRORFILE%
   GOTO ERROR
 )
+
+rem CMake has now copied any matching add-on dependencies out of the cache.
+IF DEFINED ADDON_DEPENDS_CACHE IF EXIST "%ADDON_DEPENDS_CACHE%" PowerShell -NoProfile -Command ^
+  "Get-ChildItem -LiteralPath $env:ADDON_DEPENDS_CACHE -Directory |" ^
+  "Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'output') } |" ^
+  "Sort-Object CreationTime -Descending | Select-Object -Skip $env:BUILD_CACHE_ENTRIES |" ^
+  "ForEach-Object { cmd /c rmdir /S /Q $_.FullName }"
 
 rem get the list of addons that can actually be built
 SET ADDONS_TO_MAKE=
@@ -137,6 +154,10 @@ FOR %%a IN (%ADDONS_TO_MAKE%) DO (
   ) ELSE (
     ECHO %%a >> %ADDONS_SUCCESS_FILE%
   )
+)
+
+IF EXIST "%ADDONS_SUCCESS_FILE%" IF NOT EXIST "%ADDONS_FAILURE_FILE%" IF EXIST "%ADDON_DEPENDS_PATH%\.build-hash.pending" (
+  MOVE /Y "%ADDON_DEPENDS_PATH%\.build-hash.pending" "%ADDON_DEPENDS_PATH%\.build-hash" > NUL
 )
 
 rem everything was fine
