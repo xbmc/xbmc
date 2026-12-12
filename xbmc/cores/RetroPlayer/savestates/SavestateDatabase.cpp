@@ -31,6 +31,18 @@
 namespace
 {
 constexpr auto SAVESTATE_EXTENSION = ".sav";
+constexpr auto AUTOSAVE_FILE = "autosave.sav";
+constexpr auto QUICKSAVE_FILE = "quicksave.sav";
+
+// Where a rename can't replace a file, the old file goes first
+bool RenameOver(const std::string& source, const std::string& destination)
+{
+  if (XFILE::CFile::Rename(source, destination))
+    return true;
+
+  return XFILE::CFile::Exists(destination, false) && XFILE::CFile::Delete(destination) &&
+         XFILE::CFile::Rename(source, destination);
+}
 } // namespace
 
 using namespace KODI;
@@ -65,14 +77,22 @@ bool CSavestateDatabase::AddSavestate(const std::string& savestatePath,
   size_t size = 0;
   if (save.Serialize(data, size))
   {
+    // Written to a new file first, so a failed write keeps the old save
+    const std::string tempPath = path + ".tmp";
     XFILE::CFile file;
-    if (file.OpenForWrite(path, true))
+    if (file.OpenForWrite(tempPath, true))
     {
       const ssize_t written = file.Write(data, size);
-      if (written == static_cast<ssize_t>(size))
+      file.Close();
+      if (written == static_cast<ssize_t>(size) && RenameOver(tempPath, path))
       {
         CLog::Log(LOGDEBUG, "Wrote savestate of {} bytes", size);
         bSuccess = true;
+      }
+      else
+      {
+        CLog::Log(LOGERROR, "Failed to write savestate");
+        XFILE::CFile::Delete(tempPath);
       }
     }
     else
@@ -179,6 +199,11 @@ void CSavestateDatabase::GetSavestateItem(const ISavestate& savestate,
     label2 = std::move(label);
     label = savestate.Label();
   }
+  else if (IsQuickSavePath(savestatePath))
+  {
+    label2 = std::move(label);
+    label = CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(35512); // "Quick save"
+  }
 
   // "Autosave" has the highest priority
   if (savestate.Type() == SAVE_TYPE::AUTO)
@@ -199,6 +224,7 @@ void CSavestateDatabase::GetSavestateItem(const ISavestate& savestate,
   item.SetArt("screenshot", thumbnail.ToString());
   item.SetProperty(SAVESTATE_LABEL, savestate.Label());
   item.SetProperty(SAVESTATE_CAPTION, savestate.Caption());
+  item.SetProperty(SAVESTATE_AUTOSAVE, savestate.Type() == SAVE_TYPE::AUTO);
   item.SetProperty(SAVESTATE_GAME_CLIENT, savestate.GameClientID());
   item.SetProperty(SAVESTATE_GAME_CLIENT_VERSION, savestate.GameClientVersion());
   item.SetDateTime(dateUTC);
@@ -268,6 +294,29 @@ std::string CSavestateDatabase::MakeSavestatePath(const std::string& gamePath,
 {
   std::string path = MakePath(gamePath);
   return URIUtils::AddFileToFolder(path, creationTime.GetAsSaveString() + SAVESTATE_EXTENSION);
+}
+
+std::string CSavestateDatabase::MakeAutosavePath(const std::string& gamePath)
+{
+  const std::string path = MakePath(gamePath);
+  if (path.empty())
+    return "";
+
+  return URIUtils::AddFileToFolder(path, AUTOSAVE_FILE);
+}
+
+std::string CSavestateDatabase::MakeQuickSavePath(const std::string& gamePath)
+{
+  const std::string path = MakePath(gamePath);
+  if (path.empty())
+    return "";
+
+  return URIUtils::AddFileToFolder(path, QUICKSAVE_FILE);
+}
+
+bool CSavestateDatabase::IsQuickSavePath(const std::string& savestatePath)
+{
+  return URIUtils::GetFileName(savestatePath) == QUICKSAVE_FILE;
 }
 
 std::string CSavestateDatabase::MakeThumbnailPath(const std::string& savestatePath)

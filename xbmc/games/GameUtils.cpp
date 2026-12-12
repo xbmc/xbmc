@@ -26,8 +26,10 @@
 #include "dialogs/GUIDialogOK.h"
 #include "dialogs/GUIDialogSelect.h"
 #include "filesystem/AddonsDirectory.h"
+#include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
 #include "games/addons/GameClient.h"
+#include "games/addons/cheevos/GameClientCheevos.h"
 #include "games/database/GameDatabase.h"
 #include "games/dialogs/GUIDialogSelectGameClient.h"
 #include "games/dialogs/GUIDialogSelectSavestate.h"
@@ -614,6 +616,48 @@ GameClientPtr CGameUtils::GetPlayingGameClient()
     return {};
 
   return std::static_pointer_cast<CGameClient>(addon);
+}
+
+void CGameUtils::QuickSave()
+{
+  const GameClientPtr gameClient = GetPlayingGameClient();
+  if (!gameClient)
+    return;
+
+  auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  const std::string path = RETRO::CSavestateDatabase::MakeQuickSavePath(gameClient->GetGamePath());
+  auto gameSettings = CServiceBroker::GetGameRenderManager().RegisterGameSettingsDialog();
+  if (!path.empty() && gameSettings->UpdateSavestate(path))
+    CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Info, strings.Get(35512),
+                                          strings.Get(35513), TOAST_DISPLAY_TIME, false);
+  else
+    CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Error, strings.Get(35512),
+                                          strings.Get(35516));
+}
+
+void CGameUtils::QuickLoad()
+{
+  const GameClientPtr gameClient = GetPlayingGameClient();
+  if (!gameClient)
+    return;
+
+  auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  const std::string path = RETRO::CSavestateDatabase::MakeQuickSavePath(gameClient->GetGamePath());
+  if (path.empty() || !XFILE::CFile::Exists(path))
+  {
+    CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Info, strings.Get(35512),
+                                          strings.Get(35515), TOAST_DISPLAY_TIME, false);
+    return;
+  }
+
+  auto gameSettings = CServiceBroker::GetGameRenderManager().RegisterGameSettingsDialog();
+  if (gameSettings->LoadSavestate(path))
+    CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Info, strings.Get(35512),
+                                          strings.Get(35514), TOAST_DISPLAY_TIME, false);
+  // Hardcore mode explains a refused load itself
+  else if (!gameClient->Cheevos().IsHardcoreActive())
+    CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Error, strings.Get(35512),
+                                          strings.Get(35517));
 }
 
 void CGameUtils::NotifyBlockedByHardcore(uint32_t featureStringId)

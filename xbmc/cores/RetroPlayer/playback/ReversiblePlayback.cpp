@@ -230,16 +230,32 @@ std::string CReversiblePlayback::GetSavestatePath(bool autosave,
                                                   const CDateTime& created)
 {
   std::unique_lock lock(m_savestateMutex);
+  const std::string autosaveFile = CSavestateDatabase::MakeAutosavePath(m_gamePath);
+
+  // Only autosaves write over the autosave
+  if (!autosave && !path.empty() && (path == autosaveFile || path == m_autosavePath))
+    return "";
+
   std::string savePath = path;
   if (autosave && savePath.empty())
     savePath = m_autosavePath;
-  if (!autosave && savePath == m_autosavePath)
-    m_autosavePath.clear();
+
+  // Autosaves go to one file for each game, so they don't pile up
+  if (autosave && savePath.empty() && !m_autosaveFileTaken)
+    savePath = autosaveFile;
   if (savePath.empty())
     savePath = CSavestateDatabase::MakeSavestatePath(m_gamePath, created);
   if (autosave)
     m_autosavePath = savePath;
   return savePath;
+}
+
+void CReversiblePlayback::StopAutosavingTo(const std::string& savestatePath)
+{
+  if (savestatePath == m_autosavePath)
+    m_autosavePath.clear();
+  if (savestatePath == CSavestateDatabase::MakeAutosavePath(m_gamePath))
+    m_autosaveFileTaken = true;
 }
 
 std::string CReversiblePlayback::CreateSavestate(bool autosave, const std::string& savestatePath)
@@ -291,6 +307,11 @@ std::string CReversiblePlayback::CreateSavestate(bool autosave, const std::strin
   snapshot->serializeUs = 0;
   snapshot->captureUs = 0;
   snapshot->path = GetSavestatePath(autosave, savestatePath, snapshot->created);
+  if (snapshot->path.empty())
+  {
+    m_saveWorker->Release(snapshot);
+    return "";
+  }
   const std::string savePath = snapshot->path;
   m_saveWorker->Submit(snapshot);
   return savePath;
@@ -404,6 +425,21 @@ bool CReversiblePlayback::CommitSavestate(const Snapshot& snapshot)
 }
 
 bool CReversiblePlayback::LoadSavestate(const std::string& savestatePath)
+{
+  if (RestoreSavestate(savestatePath))
+    return true;
+
+  // Hardcore mode refuses the load before reading the save
+  if (HardcoreRestrictionsApply(*m_gameClient))
+    return false;
+
+  // A save that didn't load is left as it is, rather than autosaved over
+  std::unique_lock savestateLock(m_savestateMutex);
+  StopAutosavingTo(savestatePath);
+  return false;
+}
+
+bool CReversiblePlayback::RestoreSavestate(const std::string& savestatePath)
 {
   // Every route that loads a state comes through here - the in-game dialog,
   // JSON-RPC, the Python player API - so hardcore is answered once, rather
