@@ -18,7 +18,6 @@ package @APP_PACKAGE@.channels.util;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Log;
-import @APP_PACKAGE@.model.Media;
 import @APP_PACKAGE@.channels.model.Subscription;
 import com.google.gson.Gson;
 import com.google.gson.JsonSyntaxException;
@@ -30,7 +29,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Helper class to store {@link Subscription}s and {@link Media}s in {@link SharedPreferences}.
+ * Helper class to store {@link Subscription}s in {@link SharedPreferences}.
  *
  * <p>SharedPreferencesHelper provides static methods to set and get these objects.
  *
@@ -44,8 +43,6 @@ public final class SharedPreferencesHelper {
   private static final String PREFS_NAME = "@APP_PACKAGE@";
   private static final String PREFS_SUBSCRIPTIONS_KEY =
           "@APP_PACKAGE@.prefs.SUBSCRIPTIONS";
-  private static final String PREFS_SUBSCRIBED_MediaS_PREFIX =
-          "@APP_PACKAGE@.prefs.SUBSCRIBED_MediaS_";
 
   private static final Gson mGson = new Gson();
 
@@ -67,28 +64,6 @@ public final class SharedPreferencesHelper {
    */
   public static void storeSubscriptions(Context context, List<Subscription> subscriptions) {
     setList(context, subscriptions, PREFS_SUBSCRIPTIONS_KEY);
-  }
-
-  /**
-   * Reads the {@link List<Media>} from {@link SharedPreferences} for a given channel.
-   *
-   * @param context used for getting an instance of shared preferences.
-   * @param channelId of the channel that the Medias are associated with.
-   * @return a list of Medias or an empty list if none exist.
-   */
-  public static List<Media> readMedias(Context context, long channelId) {
-    return getList(context, Media.class, PREFS_SUBSCRIBED_MediaS_PREFIX + channelId);
-  }
-
-  /**
-   * Overrides the Medias stored in {@link SharedPreferences} for the associated channel id.
-   *
-   * @param context used for getting an instance of shared preferences.
-   * @param channelId of the channel that the Medias are associated with.
-   * @param Medias to be stored.
-   */
-  public static void storeMedias(Context context, long channelId, List<Media> Medias) {
-    setList(context, Medias, PREFS_SUBSCRIBED_MediaS_PREFIX + channelId);
   }
 
   /**
