@@ -200,6 +200,22 @@ list(APPEND CMAKE_MODULE_PATH ${APP_LIB_DIR})
 # include PrepareEnv.cmake which contains the logic to install the addon header bindings etc
 include(PrepareEnv)
 
+if(MSVC AND CMAKE_GENERATOR STREQUAL "Ninja")
+  list(APPEND CMAKE_MODULE_PATH ${CORE_SOURCE_DIR}/cmake/modules/buildtools)
+  set(optional_buildtools CCache>=4.13.3)
+  core_optional_dep(${optional_buildtools})
+
+  # External projects have their own CMake caches, including when ccache is turned off.
+  set(ADDON_CCACHE_ARGS "-DCMAKE_C_COMPILER_LAUNCHER=${CMAKE_C_COMPILER_LAUNCHER}"
+                        "-DCMAKE_CXX_COMPILER_LAUNCHER=${CMAKE_CXX_COMPILER_LAUNCHER}")
+  if(CCACHE_FOUND)
+    list(APPEND ADDON_CCACHE_ARGS -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DCMAKE_CXX_SCAN_FOR_MODULES=OFF)
+  else()
+    list(APPEND ADDON_CCACHE_ARGS -UCMAKE_DISABLE_PRECOMPILE_HEADERS -UCMAKE_CXX_SCAN_FOR_MODULES)
+  endif()
+  list(APPEND BUILD_ARGS ${ADDON_CCACHE_ARGS})
+endif()
+
 ### add the depends subdirectory for any general dependencies
 message(STATUS "\n-- ---- Preparing general dependencies ----")
 add_subdirectory(depends)
