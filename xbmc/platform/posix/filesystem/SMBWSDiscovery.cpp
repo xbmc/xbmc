@@ -16,6 +16,7 @@
 #include "utils/log.h"
 
 #include "platform/posix/filesystem/SMBWSDiscoveryListener.h"
+#include "platform/posix/filesystem/SMBWSDiscoveryUtils.h"
 
 #include <algorithm>
 #include <chrono>
@@ -76,19 +77,8 @@ bool CWSDiscoveryPosix::GetServerList(CFileItemList& items)
   {
     std::unique_lock lock(m_critWSD);
 
-    for (const auto& item : m_vecWSDInfo)
+    for (const auto& host : GetServerHosts(m_vecWSDInfo))
     {
-      auto found = item.computer.find('/');
-      std::string host;
-      if (found != std::string::npos)
-        host = item.computer.substr(0, found);
-      else
-      {
-        if (item.xaddrs_host.empty())
-          continue;
-        host = item.xaddrs_host;
-      }
-
       CFileItemPtr pItem = std::make_shared<CFileItem>(host);
       pItem->SetPath("smb://" + host + '/');
       pItem->SetFolder(true);

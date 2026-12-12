@@ -4,7 +4,9 @@ set(HEADERS)
 if(TARGET ${APP_NAME_LC}::SmbClient)
   list(APPEND SOURCES TestSMBContextPool.cpp
                       TestSMBFile.cpp
-                      TestSMBServer.cpp)
+                      TestSMBServer.cpp
+                      TestSMBWSDiscoveryUtils.cpp
+                      TestSMBZeroconfServers.cpp)
 endif()
 
 if(SOURCES)

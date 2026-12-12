@@ -46,6 +46,7 @@
 
 #ifdef HAS_ZEROCONF
 #include "network/Zeroconf.h"
+#include "network/ZeroconfBrowser.h"
 #endif // HAS_ZEROCONF
 
 #ifdef HAS_UPNP
@@ -582,6 +583,11 @@ void CNetworkServices::Start()
   StartAirPlayServer();
   StartRss();
   StartWSDiscovery();
+
+#if defined(HAS_ZEROCONF) && defined(HAS_FILESYSTEM_SMB) && !defined(TARGET_WINDOWS)
+  // smb:// also lists the SMB servers announced over mDNS, find them before it is opened
+  CZeroconfBrowser::GetInstance()->Start();
+#endif
 }
 
 void CNetworkServices::Stop(bool bWait)

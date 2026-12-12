@@ -79,8 +79,9 @@ void CZeroconfBrowser::Stop()
   std::unique_lock lock(*mp_crit_sec);
   if(!m_started)
     return;
+  // keep the types for the next Start()
   for (const auto& it : m_services)
-    RemoveServiceType(it);
+    doRemoveServiceType(it);
   m_started = false;
 }
 
@@ -102,12 +103,11 @@ bool CZeroconfBrowser::AddServiceType(const std::string& fcr_service_type /*cons
 bool CZeroconfBrowser::RemoveServiceType(const std::string& fcr_service_type)
 {
   std::unique_lock lock(*mp_crit_sec);
-  tServices::iterator ret = m_services.find(fcr_service_type);
-  if(ret == m_services.end())
+  if (m_services.erase(fcr_service_type) == 0)
     return false;
   if(m_started)
     return doRemoveServiceType(fcr_service_type);
-  //not yet started, so its just queued
+  //not started, so there's no browser to remove
   return true;
 }
 

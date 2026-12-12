@@ -155,9 +155,11 @@ bool CZeroconfBrowserAvahi::doResolveService ( CZeroconfBrowser::ZeroconfService
     //start resolving
     m_resolving_service = fr_service;
     m_resolved_event.Reset();
-    if ( !avahi_service_resolver_new ( mp_client, it->second.interface, it->second.protocol,
-      it->first.GetName().c_str(), it->first.GetType().c_str(), it->first.GetDomain().c_str(),
-                                       AVAHI_PROTO_UNSPEC, AvahiLookupFlags ( 0 ), resolveCallback, this ) )
+    mp_resolver = avahi_service_resolver_new(
+        mp_client, it->second.interface, it->second.protocol, it->first.GetName().c_str(),
+        it->first.GetType().c_str(), it->first.GetDomain().c_str(), AVAHI_PROTO_UNSPEC,
+        AvahiLookupFlags(0), resolveCallback, this);
+    if (!mp_resolver)
     {
       CLog::Log(LOGERROR,
                 "CZeroconfBrowserAvahi::doResolveService Failed to resolve service '{}': {}\n",
@@ -170,6 +172,8 @@ bool CZeroconfBrowserAvahi::doResolveService ( CZeroconfBrowser::ZeroconfService
   m_resolved_event.Wait(std::chrono::duration<double, std::milli>(f_timeout * 1000));
   {
     ScopedEventLoopBlock lock ( mp_poll );
+    // If it timed out, its reply must not reach the next call
+    mp_resolver = nullptr;
     fr_service = m_resolving_service;
     return (!fr_service.GetIP().empty());
   }
@@ -321,6 +325,16 @@ void CZeroconfBrowserAvahi::resolveCallback(
   assert ( r );
   assert ( userdata );
   CZeroconfBrowserAvahi* p_instance = static_cast<CZeroconfBrowserAvahi*> ( userdata );
+  // A resolver whose doResolveService call timed out can still reply, while another service
+  // is resolving
+  if (r != p_instance->mp_resolver)
+  {
+    CLog::Log(LOGDEBUG, "CZeroconfBrowserAvahi::resolveCallback ignoring late reply for '{}'",
+              name);
+    avahi_service_resolver_free(r);
+    return;
+  }
+
   switch ( event )
   {
     case AVAHI_RESOLVER_FAILURE:

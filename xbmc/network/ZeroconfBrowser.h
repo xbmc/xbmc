@@ -121,9 +121,9 @@ public:
   /// @return false if it was already there
   bool AddServiceType(const std::string& fcr_service_type);
 
-  /// remove the specified service from discovery
+  /// remove the specified service from discovery, until it is added again
   /// @param fcr_service_type the service type as string, e.g. _smb._tcp.
-  /// @return if it was not found
+  /// @return false if it was not found
   bool RemoveServiceType(const std::string& fcr_service_type);
 
 protected:
