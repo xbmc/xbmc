@@ -488,7 +488,7 @@ foreach(addon ${addons})
         endif()
       else()
         # add a dummy target for addons that are unsupported on this platform
-        add_custom_target(${id} COMMAND ${CMAKE_COMMAND} -E echo "IGNORED ${id} - not supported on ${CORE_SYSTEM_NAME}\n")
+        add_custom_target(${id} COMMAND ${CMAKE_COMMAND} -E echo "IGNORED ${id} - not supported on ${CORE_SYSTEM_NAME}")
       endif()
     endif()
   endif()
