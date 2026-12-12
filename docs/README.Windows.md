@@ -244,13 +244,14 @@ UWP builds generate `msix`, `appxsym` and `cer` files, located inside directorie
 
 ### Compiler caching
 
-MSVC builds using Visual Studio automatically use [ccache](https://ccache.dev/) 4.13.3 or newer
+MSVC builds using the Visual Studio or Ninja generator automatically use [ccache](https://ccache.dev/) 4.13.3 or newer
 when `ccache.exe` is on `PATH`. Add `-DENABLE_CCACHE=ON` to the configure command to
 require it, or `-DENABLE_CCACHE=OFF` to disable it. The default is `AUTO`.
 This also enables caching for internal dependencies built with MSVC through CMake
 or Meson, and the MSYS build of FFmpeg.
 
-Automatically discovered Chocolatey shims are resolved to the real executable
+Ninja uses ccache as a compiler launcher. For Visual Studio, automatically
+discovered Chocolatey shims are resolved to the real executable
 under the installation's `lib\ccache\tools` directory. An explicit
 `CCACHE_PROGRAM` must point to the real executable, not a Chocolatey shim.
 If it cannot run when copied as `cl.exe`, `AUTO` disables caching with a warning

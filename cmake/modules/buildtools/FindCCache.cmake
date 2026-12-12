@@ -58,7 +58,9 @@ if(CCACHE_PROGRAM AND (NOT DEFINED CCACHE_MSVC_USABLE OR CCACHE_MSVC_USABLE))
 endif()
 
 include(FindPackageHandleStandardArgs)
-if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND CMAKE_GENERATOR MATCHES "Visual Studio")
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND
+   (CMAKE_GENERATOR MATCHES "Visual Studio" OR CMAKE_GENERATOR STREQUAL "Ninja"))
+  set(_ccache_msvc TRUE)
   set(CCache_FIND_VERSION 4.13.3)
 endif()
 find_package_handle_standard_args(CCache REQUIRED_VARS ${_ccache_required_vars}
@@ -67,7 +69,7 @@ find_package_handle_standard_args(CCache REQUIRED_VARS ${_ccache_required_vars}
 
 if(CCACHE_FOUND)
   # Supports Unix Makefiles, Ninja, Visual Studio and Xcode
-  if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND CMAKE_GENERATOR MATCHES "Visual Studio")
+  if(_ccache_msvc)
     include(${CMAKE_CURRENT_LIST_DIR}/../../scripts/windows/CCache.cmake)
     set(CMAKE_CXX_SCAN_FOR_MODULES OFF PARENT_SCOPE)
     foreach(_variable IN LISTS _ccache_variables)
