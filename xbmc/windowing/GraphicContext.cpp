@@ -626,6 +626,13 @@ void CGraphicContext::ApplyVideoResolution(RESOLUTION res)
   // update anyone that relies on sizing information
   RESOLUTION_INFO info_org  = CDisplaySettings::GetInstance().GetResolutionInfo(res);
   CServiceBroker::GetInputManager().SetMouseResolution(info_org.iWidth, info_org.iHeight, 1, 1);
+
+  // Only the windowing system calls this, and the mode it reports is already
+  // applied and on screen. Anything that writes a setting to match it while the
+  // notification is dispatched is recording that, not asking for a change, so
+  // there is nothing for the user to confirm.
+  const CDisplaySettings::CConfirmedChange confirmed;
+
   CServiceBroker::GetGUI()->GetWindowManager().SendMessage(GUI_MSG_NOTIFY_ALL, 0, 0, GUI_MSG_WINDOW_RESIZE);
 }
 
