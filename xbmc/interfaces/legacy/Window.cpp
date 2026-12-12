@@ -250,6 +250,9 @@ namespace XBMCAddon
     {
       XBMC_TRACE;
 
+      // lock xbmc GUI before accessing data from it
+      MaybeLock lock(gc);
+
       // find in window vector first!!!
       // this saves us from creating a complete new control
       std::vector<AddonClass::Ref<Control> >::iterator it = vecControls.begin();
@@ -261,9 +264,6 @@ namespace XBMCAddon
           return control.get();
         } else ++it;
       }
-
-      // lock xbmc GUI before accessing data from it
-      MaybeLock lock(gc);
 
       // check if control exists
       CGUIControl* pGUIControl = ref(window)->GetControl(iControlId);
@@ -444,6 +444,17 @@ namespace XBMCAddon
         CServiceBroker::GetGUI()->GetWindowManager().Delete(window->get()->GetID());
     }
 
+    void Window::OnWindowUnload()
+    {
+      XBMC_TRACE;
+      for (const auto& control : vecControls)
+      {
+        control->pGUIControl = nullptr;
+        control->iControlId = 0;
+        control->iParentId = 0;
+      }
+    }
+
     void Window::onAction(Action* action)
     {
       XBMC_TRACE;
@@ -574,6 +585,7 @@ namespace XBMCAddon
       msg.SetPointer(pControl->pGUIControl);
       CServiceBroker::GetAppMessenger()->SendGUIMessage(msg, iWindowId, wait);
 
+      MaybeLock mlock(gcontext);
       // delete control from vecControls in window object
       std::vector<AddonClass::Ref<Control>>::iterator it = vecControls.begin();
       while (it != vecControls.end())
@@ -601,7 +613,7 @@ namespace XBMCAddon
       DelayedCallGuard dg(languageHook);
       int count = 1; int size = pControls.size();
       for (std::vector<Control*>::iterator iter = pControls.begin(); iter != pControls.end(); count++, ++iter)
-        doRemoveControl(*iter,NULL, count == size);
+        doRemoveControl(*iter, &CServiceBroker::GetWinSystem()->GetGfxContext(), count == size);
     }
 
     long Window::getHeight()
@@ -749,12 +761,16 @@ namespace XBMCAddon
       pControl->pGUIControl->SetAction(ACTION_MOVE_RIGHT, CGUIAction(pControl->iControlRight));
 
       // add control to list and allocate resources for the control
-      vecControls.emplace_back(pControl);
-      pControl->pGUIControl->AllocResources();
+      CGUIControl* control = pControl->pGUIControl;
+      {
+        MaybeLock mlock(gcontext);
+        vecControls.emplace_back(pControl);
+      }
+      control->AllocResources();
 
       // This calls the CGUIWindow parent class to do the final add
       CGUIMessage msg(GUI_MSG_ADD_CONTROL, 0, 0);
-      msg.SetPointer(pControl->pGUIControl);
+      msg.SetPointer(control);
       CServiceBroker::GetAppMessenger()->SendGUIMessage(msg, iWindowId, wait);
     }
 

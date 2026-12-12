@@ -259,6 +259,7 @@ namespace XBMCAddon
       SWIGHIDDENVIRTUAL bool    OnAction(const CAction &action);
       SWIGHIDDENVIRTUAL bool    OnBack(int actionId);
       SWIGHIDDENVIRTUAL void    OnDeinitWindow(int nextWindowID);
+      SWIGHIDDENVIRTUAL void OnWindowUnload();
 
       SWIGHIDDENVIRTUAL bool IsDialogRunning() const
       {
