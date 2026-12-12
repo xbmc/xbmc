@@ -90,25 +90,25 @@ TEST(TestItuT35, AMessageCutShort)
   EXPECT_EQ(identified.kind, T35Kind::HDR10_PLUS);
   EXPECT_EQ(identified.applicationVersion, std::nullopt);
   EXPECT_TRUE(identified.payload.empty());
-  EXPECT_FALSE(Hdr10PlusParses(identified));
+  EXPECT_EQ(Hdr10PlusParses(identified), Hdr10PlusParse::REJECTED);
 }
 
 TEST(TestItuT35, Hdr10PlusParsesAsLibavutilReadsIt)
 {
-  EXPECT_TRUE(Hdr10PlusParses(ReadT35(HDR10PLUS)));
+  EXPECT_EQ(Hdr10PlusParses(ReadT35(HDR10PLUS)), Hdr10PlusParse::PARSES);
 
   // of any version
   std::vector<uint8_t> message{HDR10PLUS};
   message[6] = 0x02;
   const T35Message version2{ReadT35(message)};
   EXPECT_EQ(version2.applicationVersion, 2);
-  EXPECT_TRUE(Hdr10PlusParses(version2));
+  EXPECT_EQ(Hdr10PlusParses(version2), Hdr10PlusParse::PARSES);
 
   // but not without processing windows
   message = HDR10PLUS;
   message[7] = 0x00;
-  EXPECT_FALSE(Hdr10PlusParses(ReadT35(message)));
+  EXPECT_EQ(Hdr10PlusParses(ReadT35(message)), Hdr10PlusParse::REJECTED);
 
   // and only for HDR10+
-  EXPECT_FALSE(Hdr10PlusParses(ReadT35(CAPTIONS)));
+  EXPECT_EQ(Hdr10PlusParses(ReadT35(CAPTIONS)), Hdr10PlusParse::REJECTED);
 }

@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <new>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -1642,9 +1643,16 @@ bool ParseITUT35UserData(const std::span<std::byte>& buffer,
       ReadT35({reinterpret_cast<const uint8_t*>(buffer.data()), buffer.size()})};
 
   // HDR10+ detection, as FFmpeg's decoders take it for a file: SMPTE ST 2094-40 from a prefix SEI,
-  // whose metadata libavutil reads
-  if (prefixSei && Hdr10PlusParses(message))
-    streamInfo->hdr10Plus = true;
+  // whose metadata libavutil reads. Without memory to read it into, the clip is one that could not
+  // be read (see GetStreamsFromFile), not one without HDR10+.
+  if (prefixSei)
+  {
+    const Hdr10PlusParse hdr10Plus{Hdr10PlusParses(message)};
+    if (hdr10Plus == Hdr10PlusParse::NO_MEMORY)
+      throw std::bad_alloc();
+    if (hdr10Plus == Hdr10PlusParse::PARSES)
+      streamInfo->hdr10Plus = true;
+  }
 
   // Dolby Vision detection via ITU-T T.35
   // Country code 0xB5 (USA) + Dolby provider codes

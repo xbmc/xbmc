@@ -43,9 +43,17 @@ struct T35Message
  */
 T35Message ReadT35(std::span<const uint8_t> data);
 
+//! What Hdr10PlusParses() finds of a message
+enum class Hdr10PlusParse
+{
+  PARSES, //!< HDR10+ metadata libavutil reads
+  REJECTED, //!< not HDR10+, or metadata libavutil rejects
+  NO_MEMORY, //!< not known, as there was no memory for libavutil to read the metadata into
+};
+
 /*!
  * \brief Tells whether libavutil reads an HDR10+ message's payload, which FFmpeg's decoders
  * require of the metadata they take
  */
-bool Hdr10PlusParses(const T35Message& message);
+Hdr10PlusParse Hdr10PlusParses(const T35Message& message);
 } // namespace KODI::UTILS::BITSTREAM
