@@ -711,3 +711,130 @@ TEST_F(TestJobManager, PendingCallbackCountIncludesTheCallbackBeingCalled)
   EXPECT_EQ(2u, std::max(first.GetPending(), second.GetPending()));
   EXPECT_EQ(1u, std::min(first.GetPending(), second.GetPending()));
 }
+
+TEST_F(TestJobManager, CancelJobWaitsForInFlightAbort)
+{
+  Flags flags;
+  BlockingCallback callback;
+  const auto manager = CServiceBroker::GetJobManager();
+  const unsigned int id = manager->AddJob(new DummyJob(&flags), &callback);
+
+  const bool started = poll([&flags]() { return flags.started.load(); });
+  if (!started)
+  {
+    flags.lingerAtWork = false;
+    callback.Release();
+    manager->CancelJobs();
+    FAIL() << "Job did not start";
+  }
+
+  std::thread shutdown([&manager]() { manager->CancelJobs(); });
+  const bool abortEntered = poll([&callback]() { return callback.HasEntered(); });
+  if (!abortEntered)
+  {
+    flags.lingerAtWork = false;
+    callback.Release();
+    shutdown.join();
+    FAIL() << "Abort callback did not start";
+  }
+
+  std::atomic<bool> cancelStarted{false};
+  std::atomic<bool> cancelReturned{false};
+  std::thread canceller(
+      [&]()
+      {
+        cancelStarted = true;
+        manager->CancelJob(id);
+        cancelReturned = true;
+      });
+  EXPECT_TRUE(poll([&cancelStarted]() { return cancelStarted.load(); }));
+  EXPECT_FALSE(poll(200, [&cancelReturned]() { return cancelReturned.load(); }));
+
+  flags.lingerAtWork = false;
+  callback.Release();
+  canceller.join();
+  shutdown.join();
+}
+
+namespace
+{
+class ScanJob : public CJob
+{
+public:
+  ScanJob(std::string dir, Flags* flags) : m_dir(std::move(dir)), m_flags(flags) {}
+
+  const char* GetType() const override { return "ScanJob"; }
+
+  bool Equals(const CJob* job) const override
+  {
+    const auto* other = dynamic_cast<const ScanJob*>(job);
+    return other && m_dir == other->m_dir;
+  }
+
+  bool DoWork() override
+  {
+    m_flags->started = true;
+    while (m_flags->lingerAtWork)
+      std::this_thread::yield();
+    m_flags->finished = true;
+    return true;
+  }
+
+private:
+  std::string m_dir;
+  Flags* m_flags;
+};
+
+class CompleteCallback : public IJobCallback
+{
+public:
+  void OnJobComplete(unsigned int jobID, bool success, CJob* job) override { completed = true; }
+
+  std::atomic<bool> completed{false};
+};
+} // namespace
+
+TEST_F(TestJobManager, AddJobDoesNotMergeIntoJobWithCancelledSubscribers)
+{
+  Flags flags1;
+  Flags flags2;
+  flags2.lingerAtWork = false;
+  CompleteCallback cb1;
+  CompleteCallback cb2;
+
+  const auto manager = CServiceBroker::GetJobManager();
+  const unsigned int id1 = manager->AddJob(new ScanJob("/music", &flags1), &cb1);
+  const bool started = poll([&flags1]() { return flags1.started.load(); });
+  EXPECT_TRUE(started);
+  if (started)
+  {
+    manager->CancelJob(id1, &cb1);
+    manager->AddJob(new ScanJob("/music", &flags2), &cb2);
+    EXPECT_TRUE(poll([&cb2]() { return cb2.completed.load(); }));
+    EXPECT_TRUE(flags2.finished);
+  }
+
+  flags1.lingerAtWork = false;
+  manager->CancelJobs();
+}
+
+TEST_F(TestJobManager, CancelJobWithUnknownIdReturns)
+{
+  // Job ids start at 1; 0 is the AddJob failure value. Neither it nor an id
+  // matching no work item may wait on an abort that does not exist.
+  auto returned = std::make_shared<std::atomic<bool>>(false);
+  std::thread canceller(
+      [manager = CServiceBroker::GetJobManager(), returned]()
+      {
+        manager->CancelJob(0);
+        manager->CancelJob(424242);
+        *returned = true;
+      });
+  if (poll([&returned]() { return returned->load(); }))
+    canceller.join();
+  else
+  {
+    canceller.detach();
+    ADD_FAILURE() << "Cancelling an unknown job did not return";
+  }
+}
