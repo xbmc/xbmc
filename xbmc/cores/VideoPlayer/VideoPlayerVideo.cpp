@@ -792,17 +792,18 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
     // set stereo mode if not set by decoder
     if (m_picture.stereoMode.empty())
     {
+      const CVideoSettings videoSettings = m_processInfo.GetVideoSettings();
       std::string stereoMode;
-      switch (static_cast<RenderStereoMode>(m_processInfo.GetVideoSettings().m_StereoMode))
+      switch (static_cast<RenderStereoMode>(videoSettings.m_StereoMode))
       {
         case RenderStereoMode::SPLIT_VERTICAL:
           stereoMode = "left_right";
-          if (m_processInfo.GetVideoSettings().m_StereoInvert)
+          if (videoSettings.m_StereoInvert)
             stereoMode = "right_left";
           break;
         case RenderStereoMode::SPLIT_HORIZONTAL:
           stereoMode = "top_bottom";
-          if (m_processInfo.GetVideoSettings().m_StereoInvert)
+          if (videoSettings.m_StereoInvert)
             stereoMode = "bottom_top";
           break;
         default:
@@ -974,7 +975,8 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(VideoPicture* p
       config_framerate = 59.94;
   }
 
-  int sorient = m_processInfo.GetVideoSettings().m_Orientation;
+  const CVideoSettings videoSettings = m_processInfo.GetVideoSettings();
+  int sorient = videoSettings.m_Orientation;
   int orientation = sorient != 0 ? (sorient + m_hints.orientation) % 360
                                  : m_hints.orientation;
 
@@ -1060,8 +1062,7 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(VideoPicture* p
 
   ProcessOverlays(pPicture, pPicture->pts);
 
-  EINTERLACEMETHOD deintMethod = EINTERLACEMETHOD::VS_INTERLACEMETHOD_NONE;
-  deintMethod = m_processInfo.GetVideoSettings().m_InterlaceMethod;
+  EINTERLACEMETHOD deintMethod = videoSettings.m_InterlaceMethod;
   if (!m_processInfo.Supports(deintMethod))
     deintMethod = m_processInfo.GetDeinterlacingMethodDefault();
 
