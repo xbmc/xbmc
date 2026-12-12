@@ -1747,6 +1747,7 @@ bool CUtil::Command(const std::vector<std::string>& arrArgs, bool waitExit)
         args[i] = const_cast<char *>(arrArgs[i].c_str());
       execvp(args[0], args);
     }
+    _exit(127);
   }
   else
   {
