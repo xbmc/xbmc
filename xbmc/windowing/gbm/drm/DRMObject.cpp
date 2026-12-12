@@ -157,7 +157,11 @@ bool CDRMObject::SetProperty(std::string_view name, uint64_t value)
   if (property != m_propsInfo.end())
   {
     if (drmModeObjectSetProperty(m_fd, m_id, m_type, property->get()->prop_id, value))
+    {
+      CLog::LogF(LOGWARNING, "failed to set {} {} property {} to {}: {}", GetTypeName(), m_id, name,
+                 value, strerror(errno));
       return false;
+    }
     return CachePropertyValue(property->get()->prop_id, value);
   }
 
@@ -172,7 +176,7 @@ std::optional<bool> CDRMObject::IsPropertyImmutable(std::string_view name) const
   if (property == m_propsInfo.end())
     return {};
 
-  return static_cast<bool>(drm_property_type_is(property->get(), DRM_MODE_PROP_IMMUTABLE));
+  return ((*property)->flags & DRM_MODE_PROP_IMMUTABLE) != 0;
 }
 
 bool CDRMObject::SupportsProperty(std::string_view name)
