@@ -10,10 +10,22 @@
 
 #include "input/joysticks/JoystickTypes.h"
 
+#include <cstdint>
+#include <span>
+
 namespace KODI
 {
 namespace JOYSTICK
 {
+//! A single hardware sample, indexed by driver element and valid during the callback.
+struct JoystickInputReport
+{
+  int64_t timestampUs; //!< Unix time when the hardware report was acquired.
+  std::span<const uint8_t> buttons;
+  std::span<const HAT_STATE> hats;
+  std::span<const float> axes;
+};
+
 /*!
  * \ingroup joystick
  *
@@ -84,6 +96,12 @@ public:
    * \param state The accelerometer and gyroscope reading
    */
   virtual void OnMotion(const MotionState& state) {}
+
+  //! Opt in to complete hardware reports independently of event handling.
+  virtual bool WantsInputReports() const { return false; }
+
+  //! Called once per new hardware sample, even when the control values are unchanged.
+  virtual void OnInputReport(const JoystickInputReport& report) {}
 };
 } // namespace JOYSTICK
 } // namespace KODI
