@@ -25,6 +25,7 @@ IF "%BUILD_CACHE_ENTRIES%" == "0" (
   IF EXIST %BUILD_CACHE_DIR% rmdir %BUILD_CACHE_DIR% /S /Q
 ) ELSE (
   FOR /D %%d IN (%WORKSPACE%\project\BuildDependencies\*) DO IF EXIST "%%d\.build-hash" CALL :cacheBuild "%%d"
+  IF EXIST "%WORKSPACE%\cmake\addons\output\.build-hash" CALL :cacheBuild "%WORKSPACE%\cmake\addons\output"
 )
 
 rem we assume git in path as this is a requirement

@@ -86,6 +86,7 @@ Default options are fine.
 Start the Visual Studio installer and click **Workloads** select
 * Under **Desktop & Mobile** section select
   * `Desktop development with C++`
+    * Select `C++ CMake tools for Windows` for Ninja when building binary add-ons, or install Ninja on `PATH`.
     * Select the optional component: `Windows 11 SDK (10.0.22621.0)` (or higher version)
   * `WinUI application development` (if compiling for UWP)
     * Select the optional component: `Universal Windows Platform tools`
@@ -287,6 +288,15 @@ You can find a complete list of available binary add-ons **[here](https://github
 There are two approaches to build binary add-ons: _In-tree_ building that is automated, but doesn't support building from sources (forks, PRs, branches) other than the [Kodi binary addon repo](https://github.com/xbmc/repo-binary-addons), and _out-of-tree_ building that allows building from any source. Please refer to each add-on repository for out-of-tree build instructions.
 
 ### 7.1. In-tree building of binary add-ons
+The Windows scripts use Ninja. Run `make-addons.bat clean` once if the build directory was generated with NMake.
+
+`make-addons.bat` builds one project at a time because dependencies share an install directory.
+Set `MAXTHREADS` to limit parallel jobs within each project. If unset, the script uses
+`CMAKE_BUILD_PARALLEL_LEVEL`, then `BUILDTHREADS`, and defaults to one job if neither is set.
+
+Ninja automatically uses ccache 4.13.3 or newer on `PATH` for C and C++ in add-ons and their CMake dependencies.
+Set `CMAKE_EXTRA=-DENABLE_CCACHE=OFF` to disable it or `CMAKE_EXTRA=-DENABLE_CCACHE=ON` to require it.
+
 Change to the architecture platform you wish to build for (examples use x64):
 ```
 cd %userprofile%\kodi\tools\buildsteps\windows\x64

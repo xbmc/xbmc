@@ -200,6 +200,22 @@ list(APPEND CMAKE_MODULE_PATH ${APP_LIB_DIR})
 # include PrepareEnv.cmake which contains the logic to install the addon header bindings etc
 include(PrepareEnv)
 
+if(MSVC AND CMAKE_GENERATOR STREQUAL "Ninja")
+  list(APPEND CMAKE_MODULE_PATH ${CORE_SOURCE_DIR}/cmake/modules/buildtools)
+  set(optional_buildtools CCache>=4.13.3)
+  core_optional_dep(${optional_buildtools})
+
+  # External projects have their own CMake caches, including when ccache is turned off.
+  set(ADDON_CCACHE_ARGS "-DCMAKE_C_COMPILER_LAUNCHER=${CMAKE_C_COMPILER_LAUNCHER}"
+                        "-DCMAKE_CXX_COMPILER_LAUNCHER=${CMAKE_CXX_COMPILER_LAUNCHER}")
+  if(CCACHE_FOUND)
+    list(APPEND ADDON_CCACHE_ARGS -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DCMAKE_CXX_SCAN_FOR_MODULES=OFF)
+  else()
+    list(APPEND ADDON_CCACHE_ARGS -UCMAKE_DISABLE_PRECOMPILE_HEADERS -UCMAKE_CXX_SCAN_FOR_MODULES)
+  endif()
+  list(APPEND BUILD_ARGS ${ADDON_CCACHE_ARGS})
+endif()
+
 ### add the depends subdirectory for any general dependencies
 message(STATUS "\n-- ---- Preparing general dependencies ----")
 add_subdirectory(depends)
@@ -453,12 +469,7 @@ foreach(addon ${addons})
           set(${id}_DEPENDS_DIR ${SOURCE_DIR}/depends)
 
           if(EXISTS ${${id}_DEPENDS_DIR})
-            include(${CORE_SOURCE_DIR}/cmake/scripts/common/HandleDepends.cmake)
-            add_addon_depends(${id} ${${id}_DEPENDS_DIR})
-            if(${id}_DEPS AND NOT "${${id}_DEPS}" STREQUAL "")
-              message(STATUS "${id} DEPENDENCIES: ${${id}_DEPS}")
-              add_dependencies(${id} ${${id}_DEPS})
-            endif()
+            list(APPEND addons_with_depends ${id})
           endif()
 
           if(CROSS_AUTOCONF AND AUTOCONF_FILES)
@@ -494,6 +505,21 @@ foreach(addon ${addons})
   endif()
 endforeach()
 message(STATUS "")
+
+if(WIN32 AND ADDON_DEPENDS_CACHE AND addons_with_depends)
+  include(${CORE_SOURCE_DIR}/cmake/scripts/windows/AddonDependsCache.cmake)
+endif()
+
+if(addons_with_depends AND NOT addon_depends_restored)
+  include(${CORE_SOURCE_DIR}/cmake/scripts/common/HandleDepends.cmake)
+  foreach(id IN LISTS addons_with_depends)
+    add_addon_depends(${id} ${${id}_DEPENDS_DIR})
+    if(${id}_DEPS AND NOT "${${id}_DEPS}" STREQUAL "")
+      message(STATUS "${id} DEPENDENCIES: ${${id}_DEPS}")
+      add_dependencies(${id} ${${id}_DEPS})
+    endif()
+  endforeach()
+endif()
 
 if(NEED_SUDO)
   add_custom_target(sudo-install

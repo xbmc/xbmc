@@ -76,7 +76,8 @@ function(add_addon_depends addon searchpath)
                        -DCMAKE_INSTALL_PREFIX=${OUTPUT_DIR}
                        -DCORE_SYSTEM_NAME=${CORE_SYSTEM_NAME}
                        -DENABLE_STATIC=1
-                       -DBUILD_SHARED_LIBS=0)
+                       -DBUILD_SHARED_LIBS=0
+                       ${ADDON_CCACHE_ARGS})
         # windows args
         if (CMAKE_SYSTEM_NAME STREQUAL WindowsStore OR CMAKE_SYSTEM_NAME STREQUAL Windows)
           list(APPEND BUILD_ARGS -DCMAKE_SYSTEM_NAME=${CMAKE_SYSTEM_NAME})
@@ -246,6 +247,15 @@ function(add_addon_depends addon searchpath)
           if(deflength GREATER 2)
             # the third parameter is considered as a revision of a git repository
             list(GET def 2 revision)
+
+            # A branch or tag can move without changing the recipe. Only publish
+            # the shared dependency prefix if every Git dependency is pinned.
+            if(WIN32 AND ADDON_DEPENDS_CACHE)
+              string(LENGTH "${revision}" revision_length)
+              if(NOT revision_length EQUAL 40 OR NOT revision MATCHES "^[0-9a-fA-F]+$")
+                file(REMOVE "${OUTPUT_DIR}/.build-hash.pending")
+              endif()
+            endif()
 
             # CMake's own submodule update ignores GIT_SHALLOW and fetches each
             # submodule's whole history, so do it here with --depth 1
