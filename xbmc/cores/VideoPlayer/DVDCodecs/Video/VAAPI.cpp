@@ -2820,24 +2820,21 @@ bool CVppPostproc::Filter(CVaapiProcessedPicture &outPic)
   int curPic = currentIdx;
 
   // deinterlace flag
-  if (m_vppMethod != VS_INTERLACEMETHOD_NONE)
+  if (m_vppMethod != VS_INTERLACEMETHOD_NONE && (it->DVDPic.iFlags & DVP_FLAG_INTERLACED))
   {
     unsigned int flags = 0;
 
-    if (it->DVDPic.iFlags & DVP_FLAG_INTERLACED)
-    {
-      if (it->DVDPic.iFlags & DVP_FLAG_TOP_FIELD_FIRST)
-        flags = 0;
-      else
-        flags = VA_DEINTERLACING_BOTTOM_FIELD_FIRST | VA_DEINTERLACING_BOTTOM_FIELD;
+    if (it->DVDPic.iFlags & DVP_FLAG_TOP_FIELD_FIRST)
+      flags = 0;
+    else
+      flags = VA_DEINTERLACING_BOTTOM_FIELD_FIRST | VA_DEINTERLACING_BOTTOM_FIELD;
 
-      if (m_step)
-      {
-        if (flags & VA_DEINTERLACING_BOTTOM_FIELD)
-          flags &= ~VA_DEINTERLACING_BOTTOM_FIELD;
-        else
-          flags |= VA_DEINTERLACING_BOTTOM_FIELD;
-      }
+    if (m_step)
+    {
+      if (flags & VA_DEINTERLACING_BOTTOM_FIELD)
+        flags &= ~VA_DEINTERLACING_BOTTOM_FIELD;
+      else
+        flags |= VA_DEINTERLACING_BOTTOM_FIELD;
     }
     if (!CheckSuccess(vaMapBuffer(m_config.dpy, m_filter, (void**) &filterParams), "vaMapBuffer"))
     {
@@ -3153,7 +3150,7 @@ bool CFFmpegPostproc::Init(EINTERLACEMETHOD method)
   {
     std::string filter;
 
-    filter = "bwdif=1:-1";
+    filter = "bwdif=1:-1:1";
 
     if (avfilter_graph_parse_ptr(m_pFilterGraph, filter.c_str(), &inputs, &outputs, NULL) < 0)
     {
