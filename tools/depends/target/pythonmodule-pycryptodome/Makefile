@@ -42,8 +42,7 @@ all: .installed-$(PLATFORM)
 ifeq ($(OS),android)
 	cd $(PLATFORM); patch -p1 -i ../02-android-dlopen.patch
 endif
-# TODO: enable for tvOS once Python is built as a real tvOS platform
-ifeq ($(findstring iphone,$(TARGET_PLATFORM)),iphone)
+ifeq ($(OS),darwin_embedded)
 	cd $(PLATFORM); patch -p1 -i ../03-ios-load-shared-lib.patch
 endif
 	touch $@
