@@ -30,7 +30,10 @@ public:
 
   // specialisation of CPeripheralBus
   bool InitializeProperties(CPeripheral& peripheral) override;
+  bool InitializeButtonMap(const CPeripheral& peripheral,
+                           KODI::JOYSTICK::IButtonMap& buttonMap) const override;
   void Initialise(void) override;
+  void Clear() override;
   void ProcessEvents() override;
 
   bool PerformDeviceScan(PeripheralScanResults& results) override;
@@ -50,6 +53,7 @@ public:
 
 
 private:
+  void RefreshBatteries();
   void GetEvents(std::vector<kodi::addon::PeripheralEvent>& events);
   std::unique_ptr<PeripheralBusGCControllerWrapper> m_peripheralGCController;
   std::string GetDeviceLocation(int deviceId);
