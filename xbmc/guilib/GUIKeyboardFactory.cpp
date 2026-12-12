@@ -13,6 +13,7 @@
 #include "GUIWindowManager.h"
 #include "ServiceBroker.h"
 #include "dialogs/GUIDialogKeyboardGeneric.h"
+#include "dialogs/GUIDialogKeyboardTouch.h"
 #include "messaging/ApplicationMessenger.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "resources/LocalizeStrings.h"
@@ -22,13 +23,7 @@
 #include "utils/Digest.h"
 #include "utils/StringUtils.h"
 #include "utils/Variant.h"
-#if defined(TARGET_DARWIN_EMBEDDED) || defined(TARGET_ANDROID) || defined(TARGET_WASM)
-#include "dialogs/GUIDialogKeyboardTouch.h"
-
-#if defined(TARGET_DARWIN_EMBEDDED)
-#include "platform/darwin/ios-common/DarwinEmbedKeyboard.h"
-#endif
-#endif
+#include "windowing/WinSystem.h"
 
 using namespace KODI::MESSAGING;
 using KODI::UTILITY::CDigest;
@@ -92,22 +87,14 @@ bool CGUIKeyboardFactory::ShowAndGetInput(std::string& aTextString,
     headingStr = CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(
         (uint32_t)heading.asInteger());
 
-  bool useKodiKeyboard = true;
-#if defined(TARGET_DARWIN_TVOS) || defined(TARGET_ANDROID) || defined(TARGET_WASM)
-  useKodiKeyboard = CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
-      CSettings::SETTING_INPUT_USEAPPLICATIONKEYBOARD);
-#elif defined(TARGET_DARWIN_EMBEDDED)
-  useKodiKeyboard = CDarwinEmbedKeyboard::hasExternalKeyboard();
-#endif
+  const bool useKodiKeyboard = !CServiceBroker::GetWinSystem()->UseNativeKeyboard();
 
   auto& winManager = CServiceBroker::GetGUI()->GetWindowManager();
   CGUIKeyboard* kb = nullptr;
   if (useKodiKeyboard)
     kb = winManager.GetWindow<CGUIDialogKeyboardGeneric>(WINDOW_DIALOG_KEYBOARD);
-#if defined(TARGET_DARWIN_EMBEDDED) || defined(TARGET_ANDROID) || defined(TARGET_WASM)
   else if (!g_activeKeyboard) // one input at a time
     kb = winManager.GetWindow<CGUIDialogKeyboardTouch>(WINDOW_DIALOG_KEYBOARD_TOUCH);
-#endif // defined(TARGET_DARWIN_EMBEDDED) || defined(TARGET_ANDROID) || defined(TARGET_WASM)
 
   if (kb)
   {
