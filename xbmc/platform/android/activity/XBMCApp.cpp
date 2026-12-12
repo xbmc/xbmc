@@ -236,7 +236,8 @@ void CXBMCApp::onStart()
 {
   android_printf("CXBMCApp::%s", __FUNCTION__);
 
-  if (m_firstrun)
+  // onStart() also comes after onStop(), while Kodi's thread still runs
+  if (!m_thread.joinable())
   {
     // Register sink
     AE::CAESinkFactory::ClearSinks();
