@@ -1772,6 +1772,14 @@ extern "C"
      * Call it after RCOnGameLoaded(). Since game API 8.5.0.
      */
     void (*RCOnAchievementSets)(KODI_HANDLE kodiInstance, const game_rc_achievement_sets* data);
+
+    /*!
+     * @brief Tell Kodi that the savestate size can change while a game runs.
+     *
+     * Kodi then calls SerializeSize() before each savestate, not only once.
+     * It lasts until the instance is destroyed. Since game API 8.8.0.
+     */
+    void (*SetSerializeSizeVariable)(KODI_HANDLE kodiInstance, bool variable);
   } AddonToKodiFuncTable_Game;
 
   /*!

@@ -103,8 +103,7 @@ void CReversiblePlayback::InitializeSaveWorker()
   if (m_memorySize != 0 && !m_gamePath.empty())
   {
     auto snapshot = std::make_unique<Snapshot>();
-    snapshot->memory =
-        std::make_unique<uint32_t[]>((m_memorySize + sizeof(uint32_t) - 1) / sizeof(uint32_t));
+    snapshot->Reserve(m_memorySize);
     m_saveWorker = std::make_unique<CSavestateWorker<Snapshot>>(
         std::move(snapshot),
         [this](Snapshot& captured)
@@ -271,6 +270,7 @@ std::string CReversiblePlayback::CreateSavestate(bool autosave, const std::strin
       return "";
     }
     // The preview ran ahead of the rewind cursor; persist the cursor's machine and media.
+    snapshot->Reserve(m_memorySize);
     std::memcpy(snapshot->memory.get(), m_memoryStream->CurrentFrame(), m_memorySize);
     CaptureMetadata(*snapshot);
     snapshot->frames = m_memoryStream->GetFrameCounter();
@@ -280,8 +280,10 @@ std::string CReversiblePlayback::CreateSavestate(bool autosave, const std::strin
   }
   else
   {
-    snapshot = CaptureSavestate(*m_saveWorker, *m_gameClient, m_memorySize,
-                                [this](Snapshot& captured) { CaptureMetadata(captured); });
+    snapshot = CaptureSavestate(
+        *m_saveWorker, *m_gameClient, [this]
+        { return m_gameClient->GetSerializeSize(GAME::CGameClient::SerializeSizeMode::Fresh); },
+        [this](Snapshot& captured) { CaptureMetadata(captured); });
   }
   m_saveSucceeded.store(false);
   if (!snapshot)
@@ -354,8 +356,8 @@ bool CReversiblePlayback::CommitSavestate(const Snapshot& snapshot)
   std::unique_ptr<ISavestate> loadedSavestate;
   if (snapshot.discState)
     savestate->SetDiscState(*snapshot.discState);
-  uint8_t* memoryData = savestate->GetMemoryBuffer(m_memorySize);
-  std::memcpy(memoryData, snapshot.memory.get(), m_memorySize);
+  uint8_t* memoryData = savestate->GetMemoryBuffer(snapshot.memorySize);
+  std::memcpy(memoryData, snapshot.memory.get(), snapshot.memorySize);
   if (!snapshot.achievements.empty())
   {
     if (uint8_t* data = savestate->GetAchievementBuffer(snapshot.achievements.size()))
@@ -857,8 +859,10 @@ void CReversiblePlayback::ProcessAutosave(bool serialized, int64_t serializeUs)
       [this, &snapshot]
       {
         const auto coreStarted = std::chrono::steady_clock::now();
+        snapshot.Reserve(
+            m_gameClient->GetSerializeSize(GAME::CGameClient::SerializeSizeMode::Fresh));
         const bool success = m_gameClient->Serialize(
-            reinterpret_cast<uint8_t*>(snapshot.memory.get()), m_memorySize);
+            reinterpret_cast<uint8_t*>(snapshot.memory.get()), snapshot.memorySize);
         snapshot.serializeUs = std::chrono::duration_cast<std::chrono::microseconds>(
                                    std::chrono::steady_clock::now() - coreStarted)
                                    .count();
@@ -869,7 +873,12 @@ void CReversiblePlayback::ProcessAutosave(bool serialized, int64_t serializeUs)
         CaptureMetadata(snapshot);
         snapshot.rewind = serialized;
         if (serialized)
+        {
           snapshot.serializeUs = serializeUs;
+          // The rewind frame that replaces the buffer has the stream's size
+          snapshot.memorySize = m_memoryStream->FrameSize();
+          snapshot.memoryCapacity = snapshot.memorySize;
+        }
         snapshot.captureUs = 0;
       });
   snapshot.captureUs += std::chrono::duration_cast<std::chrono::microseconds>(
