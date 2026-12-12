@@ -226,6 +226,7 @@ void CZeroconfBrowserAvahi::clientCallback ( AvahiClient* fp_client, AvahiClient
       CGUIMessage message ( GUI_MSG_NOTIFY_ALL, 0, 0, GUI_MSG_UPDATE_PATH );
       message.SetStringParam ( "zeroconf://" );
       CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage ( message );
+      p_instance->ServicesChanged();
       p_instance->createClient();
       break;
     }
@@ -305,6 +306,7 @@ void CZeroconfBrowserAvahi::browseCallback (
     message.SetStringParam ( "zeroconf://" );
     CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage ( message );
     CLog::Log ( LOGDEBUG, "CZeroconfBrowserAvahi::browseCallback sent gui update for path zeroconf://" );
+    p_instance->ServicesChanged();
   }
 }
 

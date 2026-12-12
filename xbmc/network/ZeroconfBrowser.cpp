@@ -111,6 +111,24 @@ bool CZeroconfBrowser::RemoveServiceType(const std::string& fcr_service_type)
   return true;
 }
 
+void CZeroconfBrowser::SetServicesChangedCallback(std::function<void()> callback)
+{
+  std::unique_lock lock(m_servicesChangedMutex);
+  m_servicesChanged = std::move(callback);
+}
+
+void CZeroconfBrowser::ServicesChanged()
+{
+  std::function<void()> callback;
+  {
+    std::unique_lock lock(m_servicesChangedMutex);
+    callback = m_servicesChanged;
+  }
+  // Outside the lock, so the callback can set another one
+  if (callback)
+    callback();
+}
+
 std::vector<CZeroconfBrowser::ZeroconfService> CZeroconfBrowser::GetFoundServices()
 {
   std::unique_lock lock(*mp_crit_sec);

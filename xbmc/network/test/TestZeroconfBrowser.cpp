@@ -25,6 +25,9 @@ public:
   std::set<std::string> m_browsing;
   bool m_failAdd = false;
 
+  // What a platform browser does when it finds or loses a service
+  void FindService() { ServicesChanged(); }
+
 protected:
   bool doAddServiceType(const std::string& type) override
   {
@@ -83,4 +86,36 @@ TEST(TestZeroconfBrowser, RestartBrowsesTypesAgain)
 
   browser.Start();
   EXPECT_TRUE(browser.m_browsing.contains(TEST_TYPE));
+}
+
+TEST(TestZeroconfBrowser, ServicesChangedCallsCallback)
+{
+  CTestZeroconfBrowser browser;
+  browser.FindService(); // no callback set
+
+  int first = 0;
+  browser.SetServicesChangedCallback([&first] { ++first; });
+  browser.FindService();
+  EXPECT_EQ(1, first);
+
+  int second = 0;
+  browser.SetServicesChangedCallback([&second] { ++second; });
+  browser.FindService();
+  EXPECT_EQ(1, first);
+  EXPECT_EQ(1, second);
+}
+
+TEST(TestZeroconfBrowser, CallbackCanReplaceItself)
+{
+  CTestZeroconfBrowser browser;
+  int calls = 0;
+  browser.SetServicesChangedCallback(
+      [&]
+      {
+        ++calls;
+        browser.SetServicesChangedCallback({});
+      });
+  browser.FindService();
+  browser.FindService();
+  EXPECT_EQ(1, calls);
 }
