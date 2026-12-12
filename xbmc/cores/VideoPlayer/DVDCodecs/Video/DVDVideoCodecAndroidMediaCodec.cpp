@@ -49,7 +49,6 @@
 #include <GLES2/gl2ext.h>
 #include <androidjni/ByteBuffer.h>
 #include <androidjni/MediaCodec.h>
-#include <androidjni/MediaCodecBufferInfo.h>
 #include <androidjni/MediaCodecCodecException.h>
 #include <androidjni/MediaCodecCryptoInfo.h>
 #include <androidjni/MediaCodecInfo.h>
@@ -99,7 +98,7 @@ public:
   }
 
 protected:
-  void onFrameAvailable(CJNISurfaceTexture) override { Set(); }
+  void onFrameAvailable() override { Set(); }
 
 private:
   std::shared_ptr<CJNISurfaceTexture> m_surfaceTexture;
@@ -2002,7 +2001,7 @@ void CDVDVideoCodecAndroidMediaCodec::surfaceDestroyed(CJNISurfaceHolder holder)
   }
 }
 
-void CDVDVideoCodecAndroidMediaCodec::onInputBufferAvailable(CJNIMediaCodec codec, int index)
+void CDVDVideoCodecAndroidMediaCodec::onInputBufferAvailable(int index)
 {
   std::lock_guard<std::mutex> lock(m_queueMutex);
   if (!m_acceptingCallbacks)
@@ -2011,9 +2010,9 @@ void CDVDVideoCodecAndroidMediaCodec::onInputBufferAvailable(CJNIMediaCodec code
   m_queueCond.notify_all();
 }
 
-void CDVDVideoCodecAndroidMediaCodec::onOutputBufferAvailable(CJNIMediaCodec codec,
-                                                              int index,
-                                                              CJNIMediaCodecBufferInfo info)
+void CDVDVideoCodecAndroidMediaCodec::onOutputBufferAvailable(int index,
+                                                              int64_t presentationTimeUs,
+                                                              int flags)
 {
   std::lock_guard<std::mutex> lock(m_queueMutex);
   if (!m_acceptingCallbacks)
@@ -2027,7 +2026,7 @@ void CDVDVideoCodecAndroidMediaCodec::onOutputBufferAvailable(CJNIMediaCodec cod
     m_pendingOutputFormat.reset();
     m_outputBuffers.push_back(std::move(fmtInfo));
   }
-  m_outputBuffers.push_back({index, info.presentationTimeUs(), info.flags(), std::nullopt});
+  m_outputBuffers.push_back({index, presentationTimeUs, flags, std::nullopt});
   m_queueCond.notify_all();
 };
 
