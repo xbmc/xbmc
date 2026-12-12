@@ -75,5 +75,11 @@ void GetMemoryStatus(MemoryStatus* buffer)
       100.0 * (1.0 - static_cast<double>(available) / static_cast<double>(heapSize)));
 }
 
+void TrimHeap()
+{
+  // newlib does not expose malloc_trim(); the process heap is released when
+  // the applet exits and Horizon does not swap, so there is nothing to trim.
+}
+
 } // namespace MEMORY
 } // namespace KODI
