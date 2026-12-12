@@ -25,7 +25,6 @@
   int m_screensaverTimeout;
 
   /* Touch handling */
-  CGSize screensize;
   CGPoint lastGesturePoint;
   CGFloat screenScale;
   bool touchBeginSignaled;
@@ -43,7 +42,6 @@
 @property CGFloat screenScale;
 @property bool touchBeginSignaled;
 @property int  m_screenIdx;
-@property CGSize screensize;
 @property(nonatomic, strong) NSTimer* m_networkAutoSuspendTimer;
 @property(nonatomic, strong) DarwinEmbedNowPlayingInfoManager* MPNPInfoManager;
 @property bool nativeKeyboardActive;
@@ -63,7 +61,6 @@
 - (void)setGUIInsetsFromMainThread:(BOOL)isMainThread;
 - (void) setFramebuffer;
 - (bool) presentFramebuffer;
-- (CGSize) getScreenSize;
 - (UIInterfaceOrientation) getOrientation;
 - (void) createGestureRecognizers;
 - (void) activateKeyboard:(UIView *)view;

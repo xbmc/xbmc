@@ -141,7 +141,6 @@ public:
 @synthesize screenScale;
 @synthesize touchBeginSignaled;
 @synthesize m_screenIdx;
-@synthesize screensize;
 @synthesize m_networkAutoSuspendTimer;
 @synthesize MPNPInfoManager;
 @synthesize nativeKeyboardActive;
@@ -751,25 +750,6 @@ public:
 - (bool) presentFramebuffer
 {
   return [m_glView presentFramebuffer];
-}
-//--------------------------------------------------------------
-- (CGSize) getScreenSize
-{
-  __block CGSize tmp;
-  if ([NSThread isMainThread])
-  {
-    tmp.width  = m_glView.bounds.size.width * screenScale;
-    tmp.height = m_glView.bounds.size.height * screenScale;
-  }
-  else
-  {
-    dispatch_sync(dispatch_get_main_queue(), ^{
-      tmp.width  = m_glView.bounds.size.width * screenScale;
-      tmp.height = m_glView.bounds.size.height * screenScale;
-    });
-  }
-  screensize = tmp;
-  return screensize;
 }
 //--------------------------------------------------------------
 - (BOOL) recreateOnReselect
