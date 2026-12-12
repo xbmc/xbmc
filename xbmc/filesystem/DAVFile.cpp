@@ -44,7 +44,8 @@ bool CDAVFile::Execute(const CURL& url)
   SetRequestHeaders(m_state);
 
   m_lastResponseCode = m_state->Connect(m_bufferSize);
-  if (m_lastResponseCode < 0 || m_lastResponseCode >= 400)
+  // Code 0: no response arrived (server unreachable or connection dropped).
+  if (m_lastResponseCode <= 0 || m_lastResponseCode >= 400)
     return false;
 
   char* efurl;

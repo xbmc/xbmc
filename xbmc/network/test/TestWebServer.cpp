@@ -7,13 +7,18 @@
  */
 
 #if defined(TARGET_WINDOWS)
-#  include <windows.h>
+#include <windows.h>
+#include <winsock2.h>
+#else
+#include <netinet/in.h>
 #endif
 
 #include "PasswordManager.h"
 #include "ServiceBroker.h"
 #include "URL.h"
 #include "filesystem/CurlFile.h"
+#include "filesystem/DAVDirectory.h"
+#include "filesystem/DAVFile.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
@@ -32,6 +37,7 @@
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
 
+#include <atomic>
 #include <cstring>
 #include <errno.h>
 #include <memory>
@@ -39,6 +45,7 @@
 #include <string_view>
 
 #include <gtest/gtest.h>
+#include <microhttpd.h>
 
 using namespace XFILE;
 using KODI::MEDIA::MediaSection;
@@ -691,6 +698,150 @@ TEST_F(TestWebServer, CanNotGetNonExistingFile)
 {
   CCurlFile curl;
   ASSERT_FALSE(curl.Exists(CURL(GetUrlOfTestFile(("file_does_not_exist")))));
+}
+
+namespace
+{
+class CDavProbeServer
+{
+public:
+  explicit CDavProbeServer(unsigned int drops = 0, unsigned int status = MHD_HTTP_MULTI_STATUS)
+    : m_drops(drops),
+      m_status(status)
+  {
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    m_daemon =
+        MHD_start_daemon(MHD_USE_INTERNAL_POLLING_THREAD, 0, nullptr, nullptr, &Handle, this,
+                         MHD_OPTION_SOCK_ADDR, reinterpret_cast<sockaddr*>(&address),
+                         MHD_OPTION_NOTIFY_CONNECTION, &NotifyConnection, this, MHD_OPTION_END);
+  }
+
+  ~CDavProbeServer()
+  {
+    if (m_daemon)
+      MHD_stop_daemon(m_daemon);
+  }
+
+  uint16_t Port() const
+  {
+    const auto* info =
+        m_daemon ? MHD_get_daemon_info(m_daemon, MHD_DAEMON_INFO_BIND_PORT) : nullptr;
+    return info ? info->port : 0;
+  }
+
+  CURL Url() const
+  {
+    // Keep DAV transfers out of the curl pool used by the 127.0.0.1 range tests.
+    return CURL{StringUtils::Format("dav://localhost:{}/dav/", Port())};
+  }
+
+  unsigned int Requests() const { return m_requests; }
+  unsigned int Connections() const { return m_connections; }
+  bool SawExpectedProbeHeaders() const { return m_expectedProbeHeaders; }
+
+private:
+  static void NotifyConnection(void* context,
+                               MHD_Connection*,
+                               void**,
+                               MHD_ConnectionNotificationCode code)
+  {
+    if (code == MHD_CONNECTION_NOTIFY_STARTED)
+      ++static_cast<CDavProbeServer*>(context)->m_connections;
+  }
+
+  static MHD_RESULT Handle(void* context,
+                           MHD_Connection* connection,
+                           const char*,
+                           const char* method,
+                           const char*,
+                           const char*,
+                           size_t*,
+                           void** request)
+  {
+    auto& server = *static_cast<CDavProbeServer*>(context);
+    if (!*request)
+    {
+      *request = context;
+      return MHD_YES;
+    }
+    const char* depth = MHD_lookup_connection_value(connection, MHD_HEADER_KIND, "Depth");
+    if (std::string_view{method} != "PROPFIND" || !depth || std::string_view{depth} != "0" ||
+        MHD_lookup_connection_value(connection, MHD_HEADER_KIND, MHD_HTTP_HEADER_RANGE))
+      server.m_expectedProbeHeaders = false;
+    if (++server.m_requests <= server.m_drops)
+      return MHD_NO;
+
+    constexpr std::string_view body =
+        "<D:multistatus xmlns:D=\"DAV:\"><D:response><D:href>/dav/</D:href>"
+        "</D:response></D:multistatus>";
+    auto* response = MHD_create_response_from_buffer(body.size(), const_cast<char*>(body.data()),
+                                                     MHD_RESPMEM_PERSISTENT);
+    if (!response)
+      return MHD_NO;
+    const auto result = MHD_queue_response(connection, server.m_status, response);
+    MHD_destroy_response(response);
+    return result;
+  }
+
+  MHD_Daemon* m_daemon{nullptr};
+  const unsigned int m_drops;
+  const unsigned int m_status;
+  std::atomic<unsigned int> m_requests{0};
+  std::atomic<unsigned int> m_connections{0};
+  std::atomic<bool> m_expectedProbeHeaders{true};
+};
+} // namespace
+
+TEST_F(TestWebServer, DavDirectoryExistsKeepsConnectionReusable)
+{
+  CDavProbeServer server;
+  ASSERT_NE(0, server.Port());
+  const CURL url = server.Url();
+
+  CDAVDirectory dav;
+  EXPECT_TRUE(dav.Exists(url));
+  EXPECT_TRUE(dav.Exists(url));
+  EXPECT_EQ(2u, server.Requests());
+  EXPECT_EQ(1u, server.Connections());
+  EXPECT_TRUE(server.SawExpectedProbeHeaders());
+}
+
+TEST_F(TestWebServer, DavDirectoryExistsRetriesEmptyReply)
+{
+  CDavProbeServer server{1};
+  ASSERT_NE(0, server.Port());
+  const CURL url = server.Url();
+
+  EXPECT_TRUE(CDAVDirectory().Exists(url));
+  EXPECT_EQ(2u, server.Requests());
+  EXPECT_EQ(2u, server.Connections());
+}
+
+TEST_F(TestWebServer, DavDirectoryExistsDoesNotRetryHttpErrors)
+{
+  for (const unsigned int status : {MHD_HTTP_NOT_FOUND, MHD_HTTP_METHOD_NOT_ALLOWED})
+  {
+    SCOPED_TRACE(status);
+    CDavProbeServer server{0, status};
+    ASSERT_NE(0, server.Port());
+    EXPECT_FALSE(CDAVDirectory().Exists(server.Url()));
+    EXPECT_EQ(1u, server.Requests());
+    EXPECT_TRUE(server.SawExpectedProbeHeaders());
+  }
+}
+
+TEST_F(TestWebServer, DavExecuteFailsWithoutResponse)
+{
+  CDavProbeServer server{1};
+  ASSERT_NE(0, server.Port());
+  const CURL url = server.Url();
+
+  CDAVFile dav;
+  dav.SetCustomRequest("MKCOL");
+  EXPECT_FALSE(dav.Execute(url));
+  EXPECT_EQ(1u, server.Requests());
 }
 
 TEST_F(TestWebServer, CanGetFile)
