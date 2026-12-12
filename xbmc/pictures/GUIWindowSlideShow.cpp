@@ -179,7 +179,7 @@ void CBackgroundPicLoader::LoadPic(int iPic,
 
 CGUIWindowSlideShow::CGUIWindowSlideShow(void) : CGUIDialog(WINDOW_SLIDESHOW, "SlideShow.xml")
 {
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
   m_bLoadNextPic = false;
   CServiceBroker::GetSlideShowDelegator().SetDelegate(this);
   CServiceBroker::GetAnnouncementManager()->AddAnnouncer(this, ANNOUNCEMENT::Player);

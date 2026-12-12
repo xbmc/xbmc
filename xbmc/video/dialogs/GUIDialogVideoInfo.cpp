@@ -117,7 +117,7 @@ CGUIDialogVideoInfo::CGUIDialogVideoInfo(void)
   m_movieItem(new CFileItem),
   m_castList(new CFileItemList)
 {
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 CGUIDialogVideoInfo::~CGUIDialogVideoInfo(void)

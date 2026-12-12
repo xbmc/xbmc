@@ -64,7 +64,7 @@ CGUIDialogSmartPlaylistEditor::CGUIDialogSmartPlaylistEditor(void)
 {
   m_cancelled = false;
   m_ruleLabels = new CFileItemList;
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 CGUIDialogSmartPlaylistEditor::~CGUIDialogSmartPlaylistEditor()

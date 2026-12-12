@@ -46,7 +46,7 @@ CGUIWindowWeather::CGUIWindowWeather()
   : CGUIWindow(WINDOW_WEATHER, "MyWeather.xml"),
     m_windowProps(GetPropertyNames())
 {
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 CGUIWindowWeather::~CGUIWindowWeather() = default;

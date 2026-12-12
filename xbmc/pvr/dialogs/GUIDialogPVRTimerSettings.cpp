@@ -81,7 +81,7 @@ CGUIDialogPVRTimerSettings::CGUIDialogPVRTimerSettings()
   : CGUIDialogSettingsManualBase(WINDOW_DIALOG_PVR_TIMER_SETTING, "DialogSettings.xml"),
     m_iWeekdays(PVR_WEEKDAY_NONE)
 {
-  m_loadType = LOAD_EVERY_TIME;
+  SetLoadType(LOAD_EVERY_TIME);
 }
 
 CGUIDialogPVRTimerSettings::~CGUIDialogPVRTimerSettings() = default;

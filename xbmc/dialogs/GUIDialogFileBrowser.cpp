@@ -75,7 +75,7 @@ CGUIDialogFileBrowser::CGUIDialogFileBrowser()
   m_flipEnabled = false;
   m_bFlip = false;
   m_multipleSelection = false;
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 CGUIDialogFileBrowser::~CGUIDialogFileBrowser() = default;

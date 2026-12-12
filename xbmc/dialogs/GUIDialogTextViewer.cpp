@@ -26,7 +26,7 @@ using namespace XFILE;
 CGUIDialogTextViewer::CGUIDialogTextViewer(void)
     : CGUIDialog(WINDOW_DIALOG_TEXT_VIEWER, "DialogTextViewer.xml")
 {
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 CGUIDialogTextViewer::~CGUIDialogTextViewer(void) = default;

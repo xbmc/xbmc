@@ -23,7 +23,7 @@ CDialogGameIndicators::CDialogGameIndicators()
   : CGUIDialog(
         WINDOW_DIALOG_GAME_INDICATORS, "DialogGameControllers.xml", DialogModalityType::MODELESS)
 {
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 void CDialogGameIndicators::Process(unsigned int currentTime, CDirtyRegionList& dirtyregions)

@@ -54,7 +54,7 @@ bool IsDateOrTime(NUMERIC_MODE mode)
 CGUIDialogNumeric::CGUIDialogNumeric(void) : CGUIDialog(WINDOW_DIALOG_NUMERIC, "DialogNumeric.xml")
 {
   memset(&m_datetime, 0, sizeof(KODI::TIME::SystemTime));
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 CGUIDialogNumeric::~CGUIDialogNumeric(void) = default;

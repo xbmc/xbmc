@@ -16,7 +16,7 @@
 CGUIDialogBusyNoCancel::CGUIDialogBusyNoCancel(void)
   : CGUIDialog(WINDOW_DIALOG_BUSY_NOCANCEL, "DialogBusy.xml", DialogModalityType::MODAL)
 {
-  m_loadType = LOAD_ON_GUI_INIT;
+  SetLoadType(LOAD_ON_GUI_INIT);
 }
 
 CGUIDialogBusyNoCancel::~CGUIDialogBusyNoCancel(void) = default;

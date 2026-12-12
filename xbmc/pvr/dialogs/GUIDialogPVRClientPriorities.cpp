@@ -24,7 +24,7 @@ using namespace PVR;
 CGUIDialogPVRClientPriorities::CGUIDialogPVRClientPriorities()
   : CGUIDialogSettingsManualBase(WINDOW_DIALOG_PVR_CLIENT_PRIORITIES, "DialogSettings.xml")
 {
-  m_loadType = LOAD_EVERY_TIME;
+  SetLoadType(LOAD_EVERY_TIME);
 }
 
 void CGUIDialogPVRClientPriorities::SetupView()

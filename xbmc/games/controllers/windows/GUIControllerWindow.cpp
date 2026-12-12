@@ -39,7 +39,7 @@ CGUIControllerWindow::CGUIControllerWindow(void)
     m_installer(new CControllerInstaller)
 {
   // initialize CGUIWindow
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 CGUIControllerWindow::~CGUIControllerWindow(void)

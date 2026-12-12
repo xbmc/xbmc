@@ -52,7 +52,7 @@ void CGUIDialogProgressBarHandle::SetProgress(int currentItem, int itemCount)
 CGUIDialogExtendedProgressBar::CGUIDialogExtendedProgressBar(void)
   : CGUIDialog(WINDOW_DIALOG_EXT_PROGRESS, "DialogExtendedProgressBar.xml", DialogModalityType::MODELESS)
 {
-  m_loadType        = LOAD_ON_GUI_INIT;
+  SetLoadType(LOAD_ON_GUI_INIT);
   m_iLastSwitchTime = 0;
   m_iCurrentItem    = 0;
 }

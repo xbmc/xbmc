@@ -173,7 +173,7 @@ CGUIDialogBusy::WaitResult CGUIDialogBusy::DoWaitOnEvent(
 CGUIDialogBusy::CGUIDialogBusy(void)
   : CGUIDialog(WINDOW_DIALOG_BUSY, "DialogBusy.xml", DialogModalityType::MODAL)
 {
-  m_loadType = LOAD_ON_GUI_INIT;
+  SetLoadType(LOAD_ON_GUI_INIT);
 }
 
 CGUIDialogBusy::~CGUIDialogBusy(void) = default;
