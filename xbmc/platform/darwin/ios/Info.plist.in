@@ -114,6 +114,8 @@
 				<dict>
 					<key>UISceneConfigurationName</key>
 					<string>External Display</string>
+					<key>UISceneDelegateClassName</key>
+					<string>XBMCExternalDisplaySceneDelegate</string>
 				</dict>
 			</array>
 			<key>UIWindowSceneSessionRoleExternalDisplayNonInteractive</key>
@@ -121,6 +123,8 @@
 				<dict>
 					<key>UISceneConfigurationName</key>
 					<string>External Display</string>
+					<key>UISceneDelegateClassName</key>
+					<string>XBMCExternalDisplaySceneDelegate</string>
 				</dict>
 			</array>
 		</dict>
