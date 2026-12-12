@@ -32,6 +32,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -60,6 +61,7 @@ struct SRuns
   int stops{0};
   //! The ids of the runs told to stop
   std::vector<int> stopped;
+  std::function<void()> stopping;
 };
 
 //! Runs a script by waiting until it may finish
@@ -93,6 +95,12 @@ protected:
   bool stop(bool abort) override
   {
     std::unique_lock lock(m_runs.lock);
+    if (auto stopping = std::exchange(m_runs.stopping, {}))
+    {
+      lock.unlock();
+      stopping();
+      lock.lock();
+    }
     m_stopped = true;
     ++m_runs.stops;
     m_runs.stopped.push_back(GetId());
@@ -439,6 +447,22 @@ TEST_F(TestScriptInvocationManager, StoppingTheRunningScriptsStopsEachRunOfAScri
   Manager().StopRunningScripts();
   std::unique_lock lock(m_handler.m_runs.lock);
   EXPECT_EQ(ids, std::set<int>(m_handler.m_runs.stopped.begin(), m_handler.m_runs.stopped.end()));
+}
+
+TEST_F(TestScriptInvocationManager, AReentrantStopDoesNotStopTheSameScriptTwice)
+{
+  int handle{1001};
+  const int id{Start(handle)};
+  ASSERT_GE(id, 0);
+  ASSERT_TRUE(RunningAtOnce(1));
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    m_handler.m_runs.stopping = [id] { EXPECT_TRUE(Manager().Stop(id)); };
+  }
+
+  EXPECT_TRUE(Manager().Stop(id, true));
+  std::unique_lock lock(m_handler.m_runs.lock);
+  EXPECT_EQ(1, m_handler.m_runs.stops);
 }
 
 TEST_F(TestScriptInvocationManager, AThreadKeptForAScriptIsLetGoWhenAnotherIsRun)
@@ -802,4 +826,52 @@ TEST_F(TestScriptInvocationManager, AStoppedCallerStopsWaitingForItsThread)
   // The run left idle and the slow one, and none for the stopped caller
   std::unique_lock lock(m_handler.m_runs.lock);
   EXPECT_EQ(2, m_handler.m_runs.started);
+}
+
+// WaitForScript's callers run scripts non-reusably, so a run's end lets its thread exit
+TEST_F(TestScriptInvocationManager, WaitForScriptWaitsForARunToEnd)
+{
+  const int id{Manager().ExecuteAsync(m_script, nullptr, {}, false)};
+  m_started.push_back(id);
+  ASSERT_TRUE(RunningAtOnce(1));
+  auto waiting{
+      std::async(std::launch::async,
+                 [id] { return Manager().WaitForScript(id, std::chrono::milliseconds::max()); })};
+  EXPECT_EQ(std::future_status::timeout, waiting.wait_for(20ms));
+  ASSERT_TRUE(Finish(1));
+  ASSERT_EQ(std::future_status::ready, waiting.wait_for(TIMEOUT));
+  EXPECT_TRUE(waiting.get());
+}
+
+TEST_F(TestScriptInvocationManager, WaitForScriptTimesOutWhileARunGoesOn)
+{
+  const int id{Manager().ExecuteAsync(m_script, nullptr, {}, false)};
+  m_started.push_back(id);
+  ASSERT_TRUE(RunningAtOnce(1));
+  const auto start{std::chrono::steady_clock::now()};
+  EXPECT_FALSE(Manager().WaitForScript(id, 100ms));
+  EXPECT_GE(std::chrono::steady_clock::now() - start, 90ms);
+  ASSERT_TRUE(Finish(1));
+}
+
+TEST_F(TestScriptInvocationManager, WaitForScriptSeesARunEndWithinTheTimeout)
+{
+  const int id{Manager().ExecuteAsync(m_script, nullptr, {}, false)};
+  m_started.push_back(id);
+  ASSERT_TRUE(RunningAtOnce(1));
+  auto waiting{
+      std::async(std::launch::async, [id] { return Manager().WaitForScript(id, TIMEOUT); })};
+  ASSERT_TRUE(Finish(1));
+  ASSERT_EQ(std::future_status::ready, waiting.wait_for(TIMEOUT));
+  EXPECT_TRUE(waiting.get());
+}
+
+TEST_F(TestScriptInvocationManager, WaitForScriptDoesNotWaitForAFinishedRun)
+{
+  const int id{Manager().ExecuteAsync(m_script, nullptr, {}, false)};
+  m_started.push_back(id);
+  ASSERT_TRUE(Finish(1));
+  ASSERT_TRUE(Eventually([id] { return !Manager().IsRunning(id); }));
+  EXPECT_TRUE(Manager().WaitForScript(id, std::chrono::milliseconds::max()));
+  EXPECT_TRUE(Manager().WaitForScript(id, 0ms));
 }

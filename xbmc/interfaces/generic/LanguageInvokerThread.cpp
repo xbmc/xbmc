@@ -69,11 +69,24 @@ bool CLanguageInvokerThread::execute(const std::string &script, const std::vecto
 
 bool CLanguageInvokerThread::stop(bool wait)
 {
+  std::lock_guard stopLock(m_stopMutex);
+  // A Python stop can pump messages that request another stop on this thread.
+  if (m_stopping)
+    return true;
+
   if (m_invoker == NULL)
     return false;
 
   if (!CThread::IsRunning())
     return false;
+
+  struct ResetStopFlag
+  {
+    bool& flag;
+    ~ResetStopFlag() { flag = false; }
+  };
+  m_stopping = true;
+  const ResetStopFlag resetStopFlag{m_stopping};
 
   Release();
 
