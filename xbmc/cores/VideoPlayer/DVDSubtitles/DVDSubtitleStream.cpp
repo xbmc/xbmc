@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <utility>
 
 CDVDSubtitleStream::CDVDSubtitleStream() = default;
 
@@ -62,11 +63,11 @@ bool CDVDSubtitleStream::Open(const std::string& strFile)
       return false;
 
     std::string tmpStr(reinterpret_cast<char*>(buf.data()), totalread);
-    buf.clear();
+    std::vector<uint8_t>{}.swap(buf);
 
     std::string enc(CCharsetDetection::GetBomEncoding(tmpStr));
     if (enc == "UTF-8" || (enc.empty() && CUtf8Utils::isValidUtf8(tmpStr)))
-      m_subtitleData = tmpStr;
+      m_subtitleData = std::move(tmpStr);
     else if (!enc.empty())
     {
       std::string converted;
@@ -74,7 +75,7 @@ bool CDVDSubtitleStream::Open(const std::string& strFile)
       if (converted.empty())
         return false;
 
-      m_subtitleData = converted;
+      m_subtitleData = std::move(converted);
     }
     else
     {
@@ -83,7 +84,7 @@ bool CDVDSubtitleStream::Open(const std::string& strFile)
       if (converted.empty())
         return false;
 
-      m_subtitleData = converted;
+      m_subtitleData = std::move(converted);
     }
 
     m_arrayParser.Reset(m_subtitleData.c_str(), m_subtitleData.size());
