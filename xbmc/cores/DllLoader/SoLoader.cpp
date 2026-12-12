@@ -18,6 +18,22 @@
 
 #include <dlfcn.h>
 
+#if defined(TARGET_SWITCH)
+// devkitPro's portlibs <dlfcn.h> defines dlopen/dlsym/dlclose/dlerror as
+// *inline* stubs ("dynamic loading unsupported"), which would bind every call
+// here to the stub and never reach the real implementations in
+// PlatformSwitch.cpp. Calls are redirected to explicitly named functions.
+extern "C" void* switch_dlopen(const char* file, int mode);
+extern "C" void* switch_dlsym(void* handle, const char* name);
+extern "C" int switch_dlclose(void* handle);
+extern "C" char* switch_dlerror(void);
+
+#define dlopen switch_dlopen
+#define dlsym switch_dlsym
+#define dlclose switch_dlclose
+#define dlerror switch_dlerror
+#endif
+
 SoLoader::SoLoader(const std::string &so, bool bGlobal) : LibraryLoader(so)
 {
   m_soHandle = NULL;

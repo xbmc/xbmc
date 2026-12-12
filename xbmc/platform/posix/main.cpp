@@ -25,10 +25,18 @@
 #include <locale.h>
 #include <signal.h>
 
+#if defined(TARGET_SWITCH)
+#include <unistd.h>
+#endif
+
 #include <sys/resource.h>
 
 namespace
 {
+#if defined(TARGET_SWITCH)
+extern "C" void switch_preinit();
+#endif
+
 extern "C" void XBMC_POSIX_HandleSignal(int sig)
 {
   // Setting an atomic flag is one of the only useful things that is permitted by POSIX
@@ -39,6 +47,10 @@ extern "C" void XBMC_POSIX_HandleSignal(int sig)
 
 int main(int argc, char* argv[])
 {
+#if defined(TARGET_SWITCH)
+  switch_preinit();
+#endif
+
 #if defined(_DEBUG)
   struct rlimit rlim;
   rlim.rlim_cur = rlim.rlim_max = RLIM_INFINITY;
@@ -50,7 +62,11 @@ int main(int argc, char* argv[])
   struct sigaction signalHandler;
   std::memset(&signalHandler, 0, sizeof(signalHandler));
   signalHandler.sa_handler = &XBMC_POSIX_HandleSignal;
+#if defined(TARGET_SWITCH)
+  signalHandler.sa_flags = 0;
+#else
   signalHandler.sa_flags = SA_RESTART;
+#endif
   sigaction(SIGINT, &signalHandler, nullptr);
   sigaction(SIGHUP, &signalHandler, nullptr);
   sigaction(SIGTERM, &signalHandler, nullptr);
@@ -68,6 +84,17 @@ int main(int argc, char* argv[])
 
   CAppEnvironment::SetUp(appParamParser.GetAppParams());
   int status = XBMC_Run(true);
+
+#if defined(TARGET_SWITCH)
+  // Horizon tears an applet down by exiting the process. Kodi's own shutdown
+  // (settings, skin, databases and the log) has already completed inside
+  // XBMC_Run; deinitialising the service broker and running the C++ runtime's
+  // static destructors afterwards is not needed on Horizon and has terminated
+  // the process during teardown. Flush the log and leave.
+  std::fflush(nullptr);
+  _exit(status);
+#endif
+
   CAppEnvironment::TearDown();
 
   return status;

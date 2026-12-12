@@ -148,5 +148,14 @@ private:
   uint64_t m_threadGeneration = 0;
   std::shared_future<bool> m_future;
 
+#if defined(TARGET_SWITCH)
+  // Horizon: newlib's pthread_cond_timedwait is not implemented and returns ENOSYS,
+  // so any std::future::wait_for() that actually waits throws std::system_error.
+  // Inside CThread::Join() - called from the implicitly noexcept ~CThread - that
+  // becomes std::unexpected -> std::terminate and the whole app dies mid-playback.
+  // Track completion with an atomic instead and poll it.
+  std::atomic<bool> m_finished{true};
+#endif
+
   std::unique_ptr<IThreadImpl> m_impl;
 };

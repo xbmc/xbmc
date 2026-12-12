@@ -48,6 +48,10 @@ public:
       StopThread();
   }
 
+  // CThread is a private base, so expose just what the manager needs to know:
+  // whether the thread really started.
+  bool Running() const { return IsRunning(); }
+
   void Process() override
   {
     SetPriority(ThreadPriority::LOWEST);
@@ -297,7 +301,20 @@ void CJobManager::StartWorkers(CJob::PRIORITY priority)
   }
 
   // Everyone is busy - we need more workers
-  m_workers.emplace_back(new CJobWorker(*this));
+  CJobWorker* worker = new CJobWorker(*this);
+  // A worker thread may fail to start when the platform is low on resources.
+  // Keep such a worker out of m_workers, otherwise the manager counts it as
+  // free forever and stops handing out jobs.
+  if (worker->Running())
+    m_workers.push_back(worker);
+  else
+  {
+    CLog::Log(LOGWARNING, "CJobManager: could not create a worker thread");
+    // ~CJobWorker -> RemoveWorker() locks m_section, which this function holds.
+    // Release it before destroying the worker (this is the last statement).
+    lock.unlock();
+    delete worker;
+  }
 }
 
 size_t CJobManager::CountQueuedJobs() const

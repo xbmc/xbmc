@@ -29,6 +29,9 @@
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 
+#include <cstdio>
+
+
 using namespace XFILE;
 
 //////////////////////////////////////////////////////////////////////
@@ -273,8 +276,19 @@ bool CFile::Open(const CURL& file, const unsigned int flags)
 
     if (!g_directoryCache.FileExists(url2, bPathInCache))
     {
+#if defined(TARGET_SWITCH)
+      // Kodi caches "this path does not exist" for HTTP paths too. On this platform
+      // a directory listing can fail while the console is busy streaming (the media
+      // server is occupied), and the negative entry then makes every open of that
+      // file fail instantly without touching the network - measured on hardware as
+      // "play a big file, stop, the next one fails; wait ~30 s and it works", which
+      // is the cache entry expiring. For internet streams, let the server answer.
+      if (bPathInCache && !URIUtils::IsInternetStream(url2.Get(), true))
+        return false;
+#else
       if (bPathInCache)
         return false;
+#endif
     }
 
     /*
@@ -325,14 +339,18 @@ bool CFile::Open(const CURL& file, const unsigned int flags)
     m_pFile.reset(CFileFactory::CreateLoader(url));
 
     if (!m_pFile)
+    {
       return false;
+    }
 
     CURL authUrl = URIUtils::AddCredentials(url);
 
     try
     {
       if (!m_pFile->Open(authUrl))
+      {
         return false;
+      }
     }
     catch (CRedirectException *pRedirectEx)
     {

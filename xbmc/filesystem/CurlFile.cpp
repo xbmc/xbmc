@@ -31,6 +31,9 @@
 #ifdef TARGET_POSIX
 #include <errno.h>
 #include <inttypes.h>
+#if defined(TARGET_SWITCH)
+#include <sys/socket.h>
+#endif
 #include "platform/posix/ConvUtils.h"
 #endif
 
@@ -526,6 +529,31 @@ void CCurlFile::Close()
   m_dnsCacheList = nullptr;
 }
 
+#if defined(TARGET_SWITCH)
+
+namespace
+{
+// Horizon measurement (build b334ca14): with libnx's bsd pool enlarged, a raw
+// socket still only reached 482 KB/s with no sockopt, but 2065 KB/s with
+// SO_RCVBUF=256 KB and 2682 KB/s with 512 KB. The per-socket window is what
+// matters, so force it on every curl socket.
+int SwitchCurlSockopt(void* /*clientp*/, curl_socket_t fd, curlsocktype /*purpose*/)
+{
+  // 64 KB window: measured 2065 KB/s at 256 KB and ~500 KB/s unset, so 64 KB sits
+  // around 1 MB/s (8 Mbps) - enough for normal streams while reserving far less of
+  // the bsd pool than 256 KB did (see the socket gauge note in PlatformSwitch.cpp).
+  int buf = 64 * 1024;
+  setsockopt(fd, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&buf), sizeof(buf));
+
+  // NOTE: an abortive close (SO_LINGER {1,0}) was tried here to release the socket
+  // immediately after stopping a stream. Reverted: it is the prime suspect for the
+  // busy dialog that then never cleared after Player.Stop.
+
+  return CURL_SOCKOPT_OK;
+}
+} // namespace
+#endif
+
 void CCurlFile::SetCommonOptions(CReadState* state, bool failOnError /* = true */)
 {
   CURL_HANDLE* h = state->m_easyHandle;
@@ -547,6 +575,15 @@ void CCurlFile::SetCommonOptions(CReadState* state, bool failOnError /* = true *
 
   // use DNS cache
   g_curlInterface.easy_setopt(h, CURLOPT_RESOLVE, m_dnsCacheList);
+
+#if defined(TARGET_SWITCH)
+  // Never park an idle connection in libcurl's cache: every parked socket keeps
+  // its bsd-pool reservation, and this console's pool is small. Measured symptom
+  // without this: the first playback after a boot works, later ones fail with
+  // ENOBUFS because the closed streams' sockets are still reserved.
+  g_curlInterface.easy_setopt(h, CURLOPT_FORBID_REUSE, CURL_ON);
+  g_curlInterface.easy_setopt(h, CURLOPT_MAXCONNECTS, 1L);
+#endif
 
   // make sure headers are separated from the data stream
   g_curlInterface.easy_setopt(h, CURLOPT_WRITEHEADER, state);
@@ -736,6 +773,13 @@ void CCurlFile::SetCommonOptions(CReadState* state, bool failOnError /* = true *
   // Setup allowed TLS/SSL ciphers. New versions of cURL may deprecate things that are still in use.
   if (!m_cipherlist.empty())
     g_curlInterface.easy_setopt(h, CURLOPT_SSL_CIPHER_LIST, m_cipherlist.c_str());
+
+#if defined(TARGET_SWITCH)
+  g_curlInterface.easy_setopt(h, CURLOPT_SOCKOPTFUNCTION, SwitchCurlSockopt);
+  // curl's default read buffer is 16 KB; reads are cheap per call but this
+  // console's syscalls are not, so ask for the largest curl allows.
+  g_curlInterface.easy_setopt(h, CURLOPT_BUFFERSIZE, 256L * 1024);
+#endif
 
   if (CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_curlDisableHTTP2)
     g_curlInterface.easy_setopt(h, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);

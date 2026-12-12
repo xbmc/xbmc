@@ -819,7 +819,9 @@ bool CAddonInfoBuilder::GetTextList(const tinyxml2::XMLElement* element,
 const char* CAddonInfoBuilder::GetPlatformLibraryName(const tinyxml2::XMLElement* element)
 {
   const char* libraryName = nullptr;
-#if defined(TARGET_ANDROID)
+#if defined(TARGET_SWITCH)
+  libraryName = element->Attribute("library_switch");
+#elif defined(TARGET_ANDROID)
   libraryName = element->Attribute("library_android");
 #elif defined(TARGET_LINUX) || defined(TARGET_FREEBSD)
 #if defined(TARGET_FREEBSD)
@@ -853,7 +855,9 @@ bool CAddonInfoBuilder::PlatformSupportsAddon(const AddonInfoPtr& addon)
 
   std::vector<std::string> supportedPlatforms = {
     "all",
-#if defined(TARGET_ANDROID)
+#if defined(TARGET_SWITCH)
+    "switch",
+#elif defined(TARGET_ANDROID)
     "android",
 #if defined(__ARM_ARCH_7A__)
     "android-armv7",

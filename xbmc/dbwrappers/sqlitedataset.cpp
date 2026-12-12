@@ -19,18 +19,59 @@
 #include "utils/log.h"
 
 #include <chrono>
+#include <cstdio>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include <sys/stat.h>
+
 #include <sqlite3.h>
+
+#include "switch_emptydb.h"
+#include "switch_vfs.h"
 
 using namespace std::chrono_literals;
 
 namespace
 {
+// SQLite needs a VFS that tolerates this platform: no POSIX advisory locks and
+// only one open descriptor per path (Kodi opens the same database from several
+// threads). See switch_vfs.h.
+const char* SwitchVfs()
+{
+  return switchvfs::Name();
+}
+
+// Horizon OS: SQLite cannot initialise a database from a zero-length file here -
+// the very first page write never reaches the card and the pager then reports
+// SQLITE_CORRUPT. A zero-length file is therefore treated as "no database":
+// when creating, it is seeded with a valid empty page-1 image; when merely
+// opening, it is removed so the open fails with SQLITE_CANTOPEN and Kodi takes
+// its normal "database does not exist yet" path.
+void SwitchPrepareDbFile(const std::string& path, bool create)
+{
+  struct stat st;
+  const bool missing = stat(path.c_str(), &st) != 0;
+  if (!missing && st.st_size > 0)
+    return;
+
+  if (create)
+  {
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f)
+      return;
+    std::fwrite(kSwitchEmptyDbImage, 1, sizeof(kSwitchEmptyDbImage), f);
+    std::fclose(f);
+  }
+  else if (!missing)
+  {
+    std::remove(path.c_str());
+  }
+}
+
 #define X(VAL) std::make_pair(VAL, #VAL)
 //!@todo Remove ifdefs when sqlite version requirement has been bumped to at least 3.26.0
 constexpr auto sqliteErrorStrings = make_map<int, std::string_view>({
@@ -338,7 +379,9 @@ int SqliteDatabase::connect(bool create)
     int flags = SQLITE_OPEN_READWRITE;
     if (create)
       flags |= SQLITE_OPEN_CREATE;
-    int errorCode = sqlite3_open_v2(db_fullpath.c_str(), &conn, flags, nullptr);
+    if (create)
+      SwitchPrepareDbFile(db_fullpath, create);
+    int errorCode = sqlite3_open_v2(db_fullpath.c_str(), &conn, flags, SwitchVfs());
     if (errorCode == SQLITE_CANTOPEN)
     {
       if (create)
@@ -355,6 +398,46 @@ int SqliteDatabase::connect(bool create)
     {
       sqlite3_extended_result_codes(conn, 1);
       sqlite3_busy_handler(conn, busy_callback, nullptr);
+      // Horizon OS: creating the rollback journal file fails on the SD card
+      // (SQLITE_IOERR), so keep the journal in memory. Kodi still serialises
+      // access, and a crash mid-commit only risks the last transaction.
+      sqlite3_exec(conn, "PRAGMA journal_mode=MEMORY", nullptr, nullptr, nullptr);
+      sqlite3_exec(conn, "PRAGMA temp_store=MEMORY", nullptr, nullptr, nullptr);
+
+      // A database without any tables is not usable. Treat it as missing so
+      // Kodi's "create a new database" path runs instead of failing later when
+      // it looks for the version table.
+      sqlite3_stmt* probe = nullptr;
+      const int prepRc =
+          sqlite3_prepare_v2(conn, "SELECT count(*) FROM sqlite_master", -1, &probe, nullptr);
+      int tableCount = -1;
+      if (prepRc == SQLITE_OK && sqlite3_step(probe) == SQLITE_ROW)
+        tableCount = sqlite3_column_int(probe, 0);
+      if (probe)
+        sqlite3_finalize(probe);
+
+      sqlite3_int64 fileSize = -1;
+      sqlite3_file* filePtr = nullptr;
+      if (sqlite3_file_control(conn, "main", SQLITE_FCNTL_FILE_POINTER, &filePtr) == SQLITE_OK &&
+          filePtr && filePtr->pMethods)
+        filePtr->pMethods->xFileSize(filePtr, &fileSize);
+
+      CLog::Log(LOGINFO, "SqliteDatabase(Switch): {} create={} size={} tables={} prep={} msg={}",
+                db_fullpath, create, (long long)fileSize, tableCount, prepRc,
+                sqlite3_errmsg(conn));
+
+      // A zero-length database file cannot be used at all here: the pager fails
+      // on the first read ("database disk image is malformed") and the
+      // connection is poisoned. Treat it as missing so Kodi creates it, which
+      // seeds a valid empty page-1 image first.
+      if (!create && (fileSize == 0 || tableCount == 0))
+      {
+        sqlite3_close(conn);
+        conn = nullptr;
+        std::remove(db_fullpath.c_str());
+        return DB_CONNECTION_DATABASE_NOT_FOUND;
+      }
+
       static const char* sqlcmd{"PRAGMA empty_result_callbacks=ON"};
       if (setErr(sqlite3_exec(getHandle(), sqlcmd, nullptr, nullptr, nullptr), sqlcmd) != SQLITE_OK)
       {
@@ -457,7 +540,9 @@ int SqliteDatabase::copy(const char* backup_name)
 
   /* Open the database file identified by zFilename. Exit early if this fails
   ** for any reason. */
-  rc = sqlite3_open(backup_path.c_str(), &pFile);
+  SwitchPrepareDbFile(backup_path, true);
+  rc = sqlite3_open_v2(backup_path.c_str(), &pFile,
+                       SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, SwitchVfs());
   if (rc == SQLITE_OK)
   {
     pBackup = sqlite3_backup_init(pFile, "main", getHandle(), "main");

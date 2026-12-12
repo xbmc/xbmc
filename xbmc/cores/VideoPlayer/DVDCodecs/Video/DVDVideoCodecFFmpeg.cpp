@@ -29,8 +29,13 @@
 #include "utils/log.h"
 
 #include <iterator>
+#include <cstdio>
 #include <memory>
 #include <mutex>
+
+#if defined(TARGET_SWITCH)
+#include <libavutil/hwcontext.h>
+#endif
 
 extern "C" {
 #include <libavcodec/defs.h>
@@ -282,6 +287,29 @@ enum AVPixelFormat CDVDVideoCodecFFmpeg::GetFormat(struct AVCodecContext * avctx
         return *cur;
     }
   }
+#if defined(TARGET_SWITCH)
+  // The Tegra decoder offers its hardware format first; take it and let
+  // GetPicture() copy the frame back to NV12. HEVC only for now: H.264 stays on
+  // the proven software path so a hw bug cannot regress working playback.
+  if (avctx->codec_id == AV_CODEC_ID_HEVC)
+  {
+    for (const AVPixelFormat* p = fmt; *p != AV_PIX_FMT_NONE; ++p)
+    {
+      if (*p == AV_PIX_FMT_NVTEGRA)
+      {
+        ctx->m_processInfo.SetVideoPixelFormat("nvtegra");
+        // m_nvtegraHw records that the frames come from NVDEC even though the
+        // AVCodecContext stays software (the frames are transferred to NV12).
+        // UpdateName() re-applies it, because it would otherwise report software
+        // from m_pHardware == nullptr.
+        ctx->m_nvtegraHw = true;
+        ctx->m_processInfo.SetVideoDecoderName("nvtegra", true);
+        CLog::Log(LOGDEBUG, "NVTEGRA: hardware decode format selected");
+        return AV_PIX_FMT_NVTEGRA;
+      }
+    }
+  }
+#endif
 
   // hardware decoder de-selected, restore standard ffmpeg
   if (ctx->HasHardware())
@@ -353,6 +381,20 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
       (doviProfile == 5 || doviProfile == 7 || doviProfile == 8 || doviProfile == 10) &&
       m_processInfo.WantsDolbyVisionRpu();
   m_av1DoviRpus.clear();
+#if defined(TARGET_SWITCH)
+  // NVDEC: create the Tegra hardware device once per decoder. The decoder then
+  // offers AV_PIX_FMT_NVTEGRA in get_format; GetPicture() transfers each frame to
+  // NV12 so the normal renderer path is unchanged.
+  if (!(hints.codecOptions & CODEC_FORCE_SOFTWARE) && !m_hwDeviceCtx &&
+      hints.codec == AV_CODEC_ID_HEVC)
+  {
+    const int rc =
+        av_hwdevice_ctx_create(&m_hwDeviceCtx, AV_HWDEVICE_TYPE_NVTEGRA, nullptr, nullptr, 0);
+    CLog::Log(LOGDEBUG, "NVTEGRA: device context rc={}", rc);
+    if (rc < 0)
+      m_hwDeviceCtx = nullptr;
+  }
+#endif
 
   const AVCodec* pCodec = nullptr;
 
@@ -391,6 +433,10 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
   if (!m_pCodecContext)
     return false;
 
+#if defined(TARGET_SWITCH)
+  if (m_hwDeviceCtx)
+    m_pCodecContext->hw_device_ctx = av_buffer_ref(m_hwDeviceCtx);
+#endif
   m_pCodecContext->opaque = static_cast<ICallbackHWAccel*>(this);
   m_pCodecContext->debug = 0;
   m_pCodecContext->workaround_bugs = FF_BUG_AUTODETECT;
@@ -462,7 +508,20 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
     av_opt_set(m_pCodecContext, it->m_name.c_str(), it->m_value.c_str(), 0);
   }
 
-  if (avcodec_open2(m_pCodecContext, pCodec, nullptr) < 0)
+  int openResult = avcodec_open2(m_pCodecContext, pCodec, nullptr);
+#if defined(TARGET_SWITCH)
+  // Safety net: if the NVDEC path cannot initialise, drop it and open in software
+  // rather than failing playback outright.
+  if (openResult < 0 && m_pCodecContext->hw_device_ctx)
+  {
+    CLog::Log(LOGWARNING, "CDVDVideoCodecFFmpeg: NVTEGRA open failed, retrying in software");
+    av_buffer_unref(&m_pCodecContext->hw_device_ctx);
+    m_nvtegraHw = false;
+    m_decoderState = STATE_HW_FAILED;
+    openResult = avcodec_open2(m_pCodecContext, pCodec, nullptr);
+  }
+#endif
+  if (openResult < 0)
   {
     CLog::Log(LOGDEBUG,"CDVDVideoCodecFFmpeg::Open() Unable to open codec");
     avcodec_free_context(&m_pCodecContext);
@@ -508,6 +567,16 @@ void CDVDVideoCodecFFmpeg::Dispose()
   av_frame_free(&m_pFrame);
   av_frame_free(&m_pDecodedFrame);
   av_frame_free(&m_pFilterFrame);
+#if defined(TARGET_SWITCH)
+  av_frame_free(&m_pTransferFrame);
+  av_frame_free(&m_pConvertFrame);
+  if (m_pSwsCtx)
+  {
+    sws_freeContext(m_pSwsCtx);
+    m_pSwsCtx = nullptr;
+  }
+  av_buffer_unref(&m_hwDeviceCtx);
+#endif
   avcodec_free_context(&m_pCodecContext);
 
   if (m_pHardware)
@@ -584,8 +653,19 @@ void CDVDVideoCodecFFmpeg::UpdateName()
 
   if(m_pHardware)
     m_name += "-" + m_pHardware->Name();
+#if defined(TARGET_SWITCH)
+  else if (m_nvtegraHw)
+    m_name += "-nvtegra";
+#endif
 
+#if defined(TARGET_SWITCH)
+  // NVDEC runs inside a normal software AVCodecContext, so m_pHardware is null
+  // while the decode is still hardware. Without this, ProcessInfo (and therefore
+  // CDataCacheCore::IsVideoHwDecoder) reports software.
+  m_processInfo.SetVideoDecoderName(m_name, m_pHardware != nullptr || m_nvtegraHw);
+#else
   m_processInfo.SetVideoDecoderName(m_name, m_pHardware ? true : false);
+#endif
 
   CLog::Log(LOGDEBUG, "CDVDVideoCodecFFmpeg - Updated codec: {}", m_name);
 }
@@ -765,6 +845,127 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
   }
 
   int ret = avcodec_receive_frame(m_pCodecContext, m_pDecodedFrame);
+
+#if defined(TARGET_SWITCH)
+  // NVDEC returns surfaces, not CPU frames: copy to NV12 so every downstream
+  // consumer (SetPictureParams, the GLES renderer) keeps working unchanged.
+  if (ret >= 0 && m_pDecodedFrame->format == AV_PIX_FMT_NVTEGRA)
+  {
+    if (!m_pTransferFrame)
+      m_pTransferFrame = av_frame_alloc();
+
+    bool transferred = false;
+    bool transferFailed = false;
+    if (m_pTransferFrame)
+    {
+      av_frame_unref(m_pTransferFrame);
+
+      // Ask the hardware frames context which software format it can produce:
+      // 8-bit HEVC gives NV12, 10-bit gives P010. Hardcoding NV12 silently fails
+      // on 10-bit content (audio plays, no video).
+      AVPixelFormat swFormat = AV_PIX_FMT_NV12;
+      if (m_pDecodedFrame->hw_frames_ctx)
+      {
+        const auto* hwfc =
+            reinterpret_cast<const AVHWFramesContext*>(m_pDecodedFrame->hw_frames_ctx->data);
+        if (hwfc && hwfc->sw_format != AV_PIX_FMT_NONE)
+          swFormat = hwfc->sw_format;
+      }
+
+      m_pTransferFrame->format = swFormat;
+      m_pTransferFrame->width = m_pDecodedFrame->width;
+      m_pTransferFrame->height = m_pDecodedFrame->height;
+
+      const int bufRet = av_frame_get_buffer(m_pTransferFrame, 0);
+      int xferRet = AVERROR(EINVAL);
+      if (bufRet >= 0)
+        xferRet = av_hwframe_transfer_data(m_pTransferFrame, m_pDecodedFrame, 0);
+
+      if (bufRet >= 0 && xferRet >= 0)
+      {
+        // transfer_data moves pixels only; timestamps live in the frame props and
+        // are required for A/V sync.
+        av_frame_copy_props(m_pTransferFrame, m_pDecodedFrame);
+        transferred = true;
+
+        // The renderer has no 10-bit path here: Main 10 content arrives as P010.
+        // Convert to 8-bit NV12 (cheap next to the decode itself) so it renders.
+        if (swFormat == AV_PIX_FMT_P010LE || swFormat == AV_PIX_FMT_P010BE)
+        {
+          if (!m_pConvertFrame)
+            m_pConvertFrame = av_frame_alloc();
+
+          const int w = m_pDecodedFrame->width;
+          const int h = m_pDecodedFrame->height;
+          if (!m_pSwsCtx)
+          {
+            m_pSwsCtx = sws_getContext(w, h, swFormat, w, h, AV_PIX_FMT_NV12, SWS_BILINEAR,
+                                       nullptr, nullptr, nullptr);
+            CLog::Log(m_pSwsCtx ? LOGDEBUG : LOGERROR, "NVTEGRA: P010->NV12 scaler {}",
+                      m_pSwsCtx ? "ready" : "failed");
+          }
+
+          if (m_pConvertFrame && m_pSwsCtx)
+          {
+            av_frame_unref(m_pConvertFrame);
+            m_pConvertFrame->format = AV_PIX_FMT_NV12;
+            m_pConvertFrame->width = w;
+            m_pConvertFrame->height = h;
+
+            if (av_frame_get_buffer(m_pConvertFrame, 0) >= 0 &&
+                sws_scale(m_pSwsCtx, m_pTransferFrame->data, m_pTransferFrame->linesize, 0, h,
+                          m_pConvertFrame->data, m_pConvertFrame->linesize) > 0)
+            {
+              av_frame_copy_props(m_pConvertFrame, m_pTransferFrame);
+              av_frame_unref(m_pTransferFrame);
+              av_frame_move_ref(m_pTransferFrame, m_pConvertFrame);
+            }
+            else
+            {
+              transferFailed = true;
+            }
+          }
+        }
+      }
+      else
+      {
+        CLog::Log(LOGERROR, "NVTEGRA: frame transfer failed fmt={} buf={} xfer={}",
+                  static_cast<int>(swFormat), bufRet, xferRet);
+      }
+    }
+
+    if (transferred && !transferFailed)
+    {
+      av_frame_unref(m_pDecodedFrame);
+      av_frame_move_ref(m_pDecodedFrame, m_pTransferFrame);
+
+      // Kodi's software decode path decides whether it needs a filter graph from
+      // m_pCodecContext->pix_fmt, and CDVDVideoCodecFFmpeg::FilterOpen builds the
+      // buffer source from it too. Left as AV_PIX_FMT_NVTEGRA (a hardware format
+      // with no hw_frames_ctx on the ctx) every single frame tries to open a
+      // hardware-format filter graph, which always fails:
+      //   [src] Setting BufferSourceContext.pix_fmt to a HW format requires
+      //         hw_frames_ctx to be non-NULL!
+      // Measured: 511 failed opens in 31 s, then std::terminate - the retry loop
+      // churns an AVFilterGraph and several MB of frame buffers per second.
+      // We already hand Kodi a plain NV12 frame above, so advertise exactly that.
+      // sw_pix_fmt matters too: GetPictureCommon copies it into
+      // VideoPicture::pixelFormat, and it otherwise stays P010 for Main 10.
+      if (m_pCodecContext->pix_fmt != AV_PIX_FMT_NV12 ||
+          m_pCodecContext->sw_pix_fmt != AV_PIX_FMT_NV12)
+      {
+        m_pCodecContext->pix_fmt = AV_PIX_FMT_NV12;
+        m_pCodecContext->sw_pix_fmt = AV_PIX_FMT_NV12;
+        CLog::Log(LOGDEBUG, "NVTEGRA: codec context advertised as NV12");
+      }
+    }
+    else
+    {
+      CLog::Log(LOGERROR, "CDVDVideoCodecFFmpeg: NVTEGRA frame transfer failed");
+      av_frame_unref(m_pDecodedFrame);
+    }
+  }
+#endif
 
   if (m_decoderState == STATE_HW_FAILED && !m_pHardware)
     return VC_REOPEN;

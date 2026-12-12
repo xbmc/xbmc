@@ -1497,7 +1497,7 @@ extern "C"
 
     ret = dll_fgetpos64(stream, &tmpPos);
 #if !defined(TARGET_POSIX) || defined(TARGET_DARWIN) || defined(TARGET_FREEBSD) || \
-    defined(TARGET_ANDROID)
+    defined(TARGET_ANDROID) || defined(TARGET_SWITCH)
     *pos = (fpos_t)tmpPos;
 #elif defined(TARGET_WASM)
     *pos = tmpPos;
@@ -1513,7 +1513,7 @@ extern "C"
     if (pFile != NULL)
     {
 #if !defined(TARGET_POSIX) || defined(TARGET_DARWIN) || defined(TARGET_FREEBSD) || \
-    defined(TARGET_ANDROID)
+    defined(TARGET_ANDROID) || defined(TARGET_SWITCH)
       *pos = pFile->GetPosition();
 #elif defined(TARGET_WASM)
       pos->__lldata = static_cast<long long>(pFile->GetPosition());
@@ -1532,7 +1532,7 @@ extern "C"
     if (fd >= 0)
     {
 #if !defined(TARGET_POSIX) || defined(TARGET_DARWIN) || defined(TARGET_FREEBSD) || \
-    defined(TARGET_ANDROID)
+    defined(TARGET_ANDROID) || defined(TARGET_SWITCH)
       if (dll_lseeki64(fd, *pos, SEEK_SET) >= 0)
 #elif defined(TARGET_WASM)
       if (dll_lseeki64(fd, static_cast<__off64_t>(pos->__lldata), SEEK_SET) >= 0)
@@ -1558,7 +1558,7 @@ extern "C"
     {
       fpos64_t tmpPos;
 #if !defined(TARGET_POSIX) || defined(TARGET_DARWIN) || defined(TARGET_FREEBSD) || \
-    defined(TARGET_ANDROID)
+    defined(TARGET_ANDROID) || defined(TARGET_SWITCH)
       tmpPos= *pos;
 #elif defined(TARGET_WASM)
       tmpPos = *pos;

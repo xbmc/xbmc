@@ -65,6 +65,21 @@ protected:
 
   AVFrame* m_pFrame = nullptr;;
   AVFrame* m_pDecodedFrame = nullptr;;
+#if defined(TARGET_SWITCH)
+  // Tegra NVDEC: the device context is created once per decoder and the hw frames
+  // are transferred to NV12 before the renderer ever sees them.
+  AVBufferRef* m_hwDeviceCtx = nullptr;
+  AVFrame* m_pTransferFrame = nullptr;
+  // Main 10 content transfers to P010; the renderer has no 10-bit path, so it is
+  // converted down to NV12 here.
+  AVFrame* m_pConvertFrame = nullptr;
+  SwsContext* m_pSwsCtx = nullptr;
+  // True once get_format() has handed us AV_PIX_FMT_NVTEGRA. The frames are
+  // transferred to NV12, so pix_fmt cannot be used to detect hardware decoding
+  // (and must not be: a hardware pix_fmt without hw_frames_ctx breaks Kodi's
+  // filter path). This flag is what tells ProcessInfo/DataCache "hardware".
+  bool m_nvtegraHw = false;
+#endif
   AVCodecContext* m_pCodecContext = nullptr;;
   std::shared_ptr<CVideoBufferPoolFFmpeg> m_videoBufferPool;
 

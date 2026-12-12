@@ -315,13 +315,31 @@ void CTCPServer::Process()
 
           if (newconnection->m_socket == INVALID_SOCKET)
           {
-            CLog::Log(LOGERROR, "JSONRPC Server: Accept of new connection failed: {}", errno);
-            if (EBADF == errno)
+            const int err = errno;
+            if (EBADF == err)
             {
+              CLog::Log(LOGERROR, "JSONRPC Server: Accept of new connection failed: {}", err);
               CThread::Sleep(1000ms);
               Initialize();
               break;
             }
+#if defined(TARGET_SWITCH)
+            // Horizon returns ECONNABORTED (113) from accept() when a pending
+            // connection dies before it is taken, and it can keep returning it on
+            // every pass once the BSD socket pool is exhausted. This loop only ran
+            // the EBADF branch, so any other error fell straight through and spun:
+            // measured 83,570 "duplicate message" log lines in 10 seconds (~8,000
+            // accept() calls/s), burning a core and starving remote control.
+            // Back off, and only log occasionally.
+            static unsigned int acceptFailures = 0;
+            ++acceptFailures;
+            if (1 == acceptFailures || 0 == (acceptFailures % 500))
+              CLog::Log(LOGERROR, "JSONRPC Server: accept failed: {} ({} consecutive)", err,
+                        acceptFailures);
+            CThread::Sleep(100ms);
+#else
+            CLog::Log(LOGERROR, "JSONRPC Server: Accept of new connection failed: {}", err);
+#endif
           }
           else
           {
@@ -837,6 +855,13 @@ void CTCPServer::CTCPClient::Enqueue(const std::shared_ptr<CTCPClient>& self,
       ++host->m_activeWorkers;
     }
 
+#if defined(TARGET_SWITCH)
+    // Horizon has no working pthread_detach(): detach() throws, and the throw from a
+    // joinable temporary's destructor ends the process. Parking the thread for the reaper
+    // instead stalls the server thread that starts it, which leaves connections accepted
+    // but never served. The worker drains its queue and returns, so serve it here.
+    RunWorker(self, host->m_self.lock());
+#else
     try
     {
       std::thread(&CTCPClient::RunWorker, self, host->m_self.lock()).detach();
@@ -865,6 +890,7 @@ void CTCPServer::CTCPClient::Enqueue(const std::shared_ptr<CTCPClient>& self,
                 error.what());
       RequestClose();
     }
+#endif
   }
 }
 
