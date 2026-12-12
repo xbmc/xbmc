@@ -1359,7 +1359,7 @@ void CWinSystemWayland::OnOutputRemoved(std::uint32_t name)
 
 void CWinSystemWayland::SendFocusChange(bool focus)
 {
-  g_application.m_AppFocused = focus;
+  g_application.SetAppFocused(focus);
   std::unique_lock lock(m_dispResourcesMutex);
   for (auto dispResource : m_dispResources)
   {

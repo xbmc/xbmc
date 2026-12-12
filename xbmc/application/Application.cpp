@@ -932,7 +932,7 @@ void CApplication::Render()
   bool hasRendered = false;
 
   // Whether externalplayer is playing and we're unfocused
-  bool extPlayerActive = appPlayer->IsExternalPlaying() && !m_AppFocused;
+  bool extPlayerActive = appPlayer->IsExternalPlaying() && !IsAppFocused();
 
   if (!extPlayerActive && CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenVideo() &&
       !appPlayer->IsPausedPlayback())
@@ -1777,7 +1777,7 @@ bool CApplication::Stop(int exitCode)
     // Add this here to keep the same ordering behaviour for now
     // Needs cleaning up
     CServiceBroker::GetAppMessenger()->Stop();
-    m_AppFocused = false;
+    SetAppFocused(false);
     m_ExitCode = exitCode;
     CLog::Log(LOGINFO, "Stopping all");
 
