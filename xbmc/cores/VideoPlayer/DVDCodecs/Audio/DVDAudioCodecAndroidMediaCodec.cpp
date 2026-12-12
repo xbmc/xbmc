@@ -28,10 +28,10 @@
 
 #include <cassert>
 #include <memory>
-#include <stdexcept>
 
 #include <androidjni/ByteBuffer.h>
 #include <androidjni/MediaCodec.h>
+#include <androidjni/MediaCodecBufferInfo.h>
 #include <androidjni/MediaCodecCryptoInfo.h>
 #include <androidjni/MediaCodecInfo.h>
 #include <androidjni/MediaCodecList.h>
@@ -74,7 +74,8 @@ static bool IsDecoderWhitelisted(const std::string &name)
 /****************************/
 
 CDVDAudioCodecAndroidMediaCodec::CDVDAudioCodecAndroidMediaCodec(CProcessInfo& processInfo)
-  : CDVDAudioCodec(processInfo), m_formatname("mediacodec"), m_buffer(NULL)
+  : CDVDAudioCodec(processInfo),
+    m_formatname("mediacodec")
 {
 }
 
@@ -96,6 +97,7 @@ bool CDVDAudioCodecAndroidMediaCodec::Register()
 
 bool CDVDAudioCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options)
 {
+  m_crypto.reset();
   m_hints = hints;
 
   CLog::Log(LOGDEBUG,
@@ -226,9 +228,6 @@ bool CDVDAudioCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
 
 PROCESSDECODER:
 
-  if (m_crypto)
-    delete m_crypto;
-
   if (m_hints.cryptoSession)
   {
     CLog::Log(LOGDEBUG, "CDVDAudioCodecAndroidMediaCodec::Open Initializing MediaCrypto");
@@ -245,9 +244,9 @@ PROCESSDECODER:
       return false;
     }
 
-    m_crypto =
-        new CJNIMediaCrypto(uuid, std::vector<char>(m_hints.cryptoSession->sessionId.begin(),
-                                                    m_hints.cryptoSession->sessionId.end()));
+    m_crypto = std::make_unique<CJNIMediaCrypto>(
+        uuid, std::vector<char>(m_hints.cryptoSession->sessionId.begin(),
+                                m_hints.cryptoSession->sessionId.end()));
 
     if (xbmc_jnienv()->ExceptionCheck())
     {
@@ -257,8 +256,8 @@ PROCESSDECODER:
       return false;
     }
   }
-  else
-    m_crypto = new CJNIMediaCrypto(jni::jhobject(NULL));
+  else if (m_codec)
+    m_crypto = std::make_unique<CJNIMediaCrypto>(jni::jhobject(NULL));
 
   if (!m_codec)
   {
@@ -336,6 +335,7 @@ PROCESSDECODER:
 
   CLog::Log(LOGINFO, "CDVDAudioCodecAndroidMediaCodec Open Android MediaCodec {}", m_formatname);
 
+  m_bufferInfo = std::make_unique<CJNIMediaCodecBufferInfo>();
   m_opened = true;
   m_codecIsFed = false;
   m_currentPts = DVD_NOPTS_VALUE;
@@ -351,16 +351,10 @@ std::string CDVDAudioCodecAndroidMediaCodec::GetName()
 
 void CDVDAudioCodecAndroidMediaCodec::Dispose()
 {
-  if (!m_opened)
-    return;
-
-  m_opened = false;
-
-  if (m_codec)
+  if (m_opened && m_codec)
   {
     m_codec->stop();
     m_codec->release();
-    m_codec.reset();
     if (xbmc_jnienv()->ExceptionCheck())
     {
       xbmc_jnienv()->ExceptionDescribe();
@@ -368,11 +362,10 @@ void CDVDAudioCodecAndroidMediaCodec::Dispose()
     }
   }
 
-  if (m_crypto)
-  {
-    delete m_crypto;
-    m_crypto = nullptr;
-  }
+  m_opened = false;
+  m_codec.reset();
+  m_bufferInfo.reset();
+  m_crypto.reset();
   m_decryptCodec = nullptr;
 }
 
@@ -647,8 +640,7 @@ int CDVDAudioCodecAndroidMediaCodec::GetData(uint8_t** dst)
   m_bufferUsed = 0;
 
   int64_t timeout_us = 10000;
-  CJNIMediaCodecBufferInfo bufferInfo;
-  int index = m_codec->dequeueOutputBuffer(bufferInfo, timeout_us);
+  int index = m_codec->dequeueOutputBuffer(*m_bufferInfo, timeout_us);
   if (xbmc_jnienv()->ExceptionCheck())
   {
     std::string err = CJNIBase::ExceptionToString();
@@ -661,18 +653,7 @@ int CDVDAudioCodecAndroidMediaCodec::GetData(uint8_t** dst)
   }
   if (index >= 0)
   {
-    CJNIByteBuffer buffer = m_codec->getOutputBuffer(index);
-    if (xbmc_jnienv()->ExceptionCheck())
-    {
-      CLog::Log(LOGERROR,
-                "CDVDAudioCodecAndroidMediaCodec::GetData ExceptionCheck: getOutputBuffer({})",
-                index);
-      xbmc_jnienv()->ExceptionDescribe();
-      xbmc_jnienv()->ExceptionClear();
-      return 0;
-    }
-
-    int flags = bufferInfo.flags();
+    const int flags = m_bufferInfo->flags();
     if (flags & CJNIMediaCodec::BUFFER_FLAG_SYNC_FRAME)
       CLog::Log(LOGDEBUG, "CDVDAudioCodecAndroidMediaCodec:: BUFFER_FLAG_SYNC_FRAME");
 
@@ -682,41 +663,29 @@ int CDVDAudioCodecAndroidMediaCodec::GetData(uint8_t** dst)
     if (flags & CJNIMediaCodec::BUFFER_FLAG_END_OF_STREAM)
     {
       CLog::Log(LOGDEBUG, "CDVDAudioCodecAndroidMediaCodec:: BUFFER_FLAG_END_OF_STREAM");
-      m_codec->releaseOutputBuffer(index, false);
+    }
+    else if (const int size = m_bufferInfo->size(); size > 0)
+    {
+      CJNIByteBuffer buffer = m_codec->getOutputBuffer(index);
       if (xbmc_jnienv()->ExceptionCheck())
       {
-        CLog::Log(LOGERROR, "CDVDAudioCodecAndroidMediaCodec::GetData ExceptionCheck: releaseOutputBuffer");
+        CLog::Log(LOGERROR,
+                  "CDVDAudioCodecAndroidMediaCodec::GetData ExceptionCheck: getOutputBuffer({})",
+                  index);
         xbmc_jnienv()->ExceptionDescribe();
         xbmc_jnienv()->ExceptionClear();
-        return 0;
       }
-      return 0;
-    }
-
-    int size = bufferInfo.size();
-    int offset = bufferInfo.offset();
-
-    if (!buffer.isDirect())
-      CLog::Log(LOGWARNING, "CDVDAudioCodecAndroidMediaCodec:: buffer.isDirect == false");
-
-    if (size && buffer.capacity())
-    {
-      uint8_t *src_ptr = (uint8_t*)xbmc_jnienv()->GetDirectBufferAddress(buffer.get_raw());
-      src_ptr += offset;
-
-      if (size > m_bufferSize)
+      else if (buffer && xbmc_jnienv()->GetDirectBufferCapacity(buffer.get_raw()) > 0)
       {
-        m_bufferSize = size;
-        m_buffer = (uint8_t*)realloc(m_buffer, m_bufferSize);
-        if (m_buffer == nullptr)
-          throw std::runtime_error("Failed to realloc memory, insufficient memory available");
+        const auto* src_ptr =
+            static_cast<const uint8_t*>(xbmc_jnienv()->GetDirectBufferAddress(buffer.get_raw()));
+        src_ptr += m_bufferInfo->offset();
+        m_buffer.assign(src_ptr, src_ptr + size);
+        m_bufferUsed = size;
       }
-
-      memcpy(m_buffer, src_ptr, size);
-      m_bufferUsed = size;
+      else
+        CLog::Log(LOGWARNING, "CDVDAudioCodecAndroidMediaCodec::GetData invalid output buffer");
     }
-    else
-      return 0;
 
     m_codec->releaseOutputBuffer(index, false);
     if (xbmc_jnienv()->ExceptionCheck())
@@ -726,10 +695,14 @@ int CDVDAudioCodecAndroidMediaCodec::GetData(uint8_t** dst)
       xbmc_jnienv()->ExceptionClear();
     }
 
+    if (!m_bufferUsed)
+      return 0;
+
     CLog::Log(LOGDEBUG, LOGAUDIO, "CDVDAudioCodecAndroidMediaCodec::GetData index({}), size({})",
               index, m_bufferUsed);
 
-    m_currentPts = bufferInfo.presentationTimeUs() == (int64_t)DVD_NOPTS_VALUE ? DVD_NOPTS_VALUE :  bufferInfo.presentationTimeUs();
+    const int64_t pts = m_bufferInfo->presentationTimeUs();
+    m_currentPts = pts == static_cast<int64_t>(DVD_NOPTS_VALUE) ? DVD_NOPTS_VALUE : pts;
 
     // always, check/clear jni exceptions.
     if (xbmc_jnienv()->ExceptionCheck())
@@ -761,7 +734,7 @@ int CDVDAudioCodecAndroidMediaCodec::GetData(uint8_t** dst)
     CLog::Log(LOGERROR, "CDVDAudioCodecAndroidMediaCodec::GetData unknown index({})", index);
   }
 
-  *dst     = m_buffer;
+  *dst = m_buffer.data();
   return m_bufferUsed;
 }
 
