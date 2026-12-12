@@ -38,6 +38,10 @@ if(NOT TARGET LIBRARY::${CMAKE_FIND_PACKAGE_NAME})
                           "${CORE_SOURCE_DIR}/tools/depends/target/${${CMAKE_FIND_PACKAGE_NAME}_MODULE_LC}/10-emscripten-off64.patch")
     endif()
 
+    if(CORE_SYSTEM_NAME STREQUAL "switch")
+      list(APPEND patches "${CORE_SOURCE_DIR}/tools/depends/target/${${CMAKE_FIND_PACKAGE_NAME}_MODULE_LC}/11-switch-off64.patch")
+    endif()
+
     generate_patchcommand("${patches}")
     unset(patches)
 

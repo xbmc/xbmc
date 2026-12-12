@@ -6,7 +6,8 @@ DEPS = ../../Makefile.include LIBDVDREAD-VERSION Makefile ../../download-files.i
                                   05-win-remove_stat.patch \
                                   07-emscripten-bswap.patch \
                                   09-win-file_win32-unistd.patch \
-                                  10-emscripten-off64.patch
+                                  10-emscripten-off64.patch \
+                                  11-switch-off64.patch
 
 MESON_BUILD_TYPE=release
 
@@ -52,6 +53,9 @@ endif
 ifeq ($(OS),wasm)
 	cd $(PLATFORM); patch -p1 -i ../07-emscripten-bswap.patch
 	cd $(PLATFORM); patch -p1 -i ../10-emscripten-off64.patch
+endif
+ifeq ($(TARGET_PLATFORM),switch)
+	cd $(PLATFORM); patch -p1 -i ../11-switch-off64.patch
 endif
 	cd $(PLATFORM); $(CONFIGURE)
 	touch $@
