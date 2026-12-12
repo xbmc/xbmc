@@ -104,6 +104,7 @@
 #include <androidjni/View.h>
 #include <androidjni/Window.h>
 #include <androidjni/WindowManager.h>
+#include <androidjni/jutils-details.hpp>
 #include <crossguid/guid.hpp>
 #include <dlfcn.h>
 #include <jni.h>
@@ -292,6 +293,15 @@ bool isHeadsetPlugged()
     return audioManager.isWiredHeadsetOn() || audioManager.isBluetoothA2dpOn();
   }
 }
+
+bool isDeviceInteractive()
+{
+  const jhobject powerManager = CXBMCApp::getSystemService("power");
+  if (!powerManager)
+    return false;
+
+  return call_method<jboolean>(powerManager, "isInteractive", "()Z") != JNI_FALSE;
+}
 } // namespace
 
 void CXBMCApp::onResume()
@@ -433,7 +443,6 @@ void CXBMCApp::onCreateWindow(ANativeWindow* window)
 void CXBMCApp::onResizeWindow()
 {
   android_printf("CXBMCApp::%s", __FUNCTION__);
-  m_window.reset();
   // no need to do anything because we are fixed in fullscreen landscape mode
 }
 
@@ -688,8 +697,14 @@ bool CXBMCApp::XBMC_DestroyDisplay()
 
 bool CXBMCApp::SetBuffersGeometry(int width, int height, int format)
 {
-  if (m_window)
-    return m_window->SetBuffersGeometry(width, height, format);
+  std::shared_ptr<CNativeWindow> window;
+  {
+    std::unique_lock lock(m_windowMutex);
+    window = m_window;
+  }
+
+  if (window)
+    return window->SetBuffersGeometry(width, height, format);
 
   return false;
 }
@@ -1297,6 +1312,12 @@ void CXBMCApp::onReceive(CJNIIntent intent)
     // screen but it is actually sent in response to changes in the overall interactive state of
     // the device.
     CLog::Log(LOGINFO, "Got device sleep intent");
+    if (isDeviceInteractive())
+    {
+      CLog::Log(LOGINFO, "Ignoring stale sleep intent while device is interactive");
+      return;
+    }
+    m_wakeUp = false;
     OnSleep();
   }
   else if (action == CJNIIntent::ACTION_MEDIA_BUTTON)
@@ -1631,9 +1652,15 @@ std::string CXBMCApp::GetFilenameFromIntent(const CJNIIntent &intent)
 
 std::shared_ptr<CNativeWindow> CXBMCApp::GetNativeWindow(int timeout) const
 {
-  if (!m_window)
-    m_mainView->waitForSurface(timeout);
+  {
+    std::unique_lock lock(m_windowMutex);
+    if (m_window)
+      return m_window;
+  }
 
+  m_mainView->waitForSurface(timeout);
+
+  std::unique_lock lock(m_windowMutex);
   return m_window;
 }
 
@@ -1762,19 +1789,26 @@ void CXBMCApp::surfaceCreated(CJNISurfaceHolder holder)
 {
   android_printf("CXBMCApp::%s", __FUNCTION__);
 
-  m_window = CNativeWindow::CreateFromSurface(holder);
-  if (m_window == nullptr)
+  auto window = CNativeWindow::CreateFromSurface(holder);
+  if (window == nullptr)
   {
     android_printf(" => invalid ANativeWindow object");
     return;
   }
 
+  {
+    std::unique_lock lock(m_windowMutex);
+    m_window.swap(window);
+  }
+  window.reset();
+
+  bool displayReady = true;
   if (!m_firstrun)
-    XBMC_SetupDisplay();
+    displayReady = XBMC_SetupDisplay();
 
   auto& components = CServiceBroker::GetAppComponents();
   const auto appPower = components.GetComponent<CApplicationPowerHandling>();
-  appPower->SetRenderGUI(true);
+  appPower->SetRenderGUI(displayReady);
 }
 
 void CXBMCApp::surfaceDestroyed(CJNISurfaceHolder holder)
@@ -1787,5 +1821,9 @@ void CXBMCApp::surfaceDestroyed(CJNISurfaceHolder holder)
   if (!m_exiting)
     XBMC_DestroyDisplay();
 
-  m_window.reset();
+  std::shared_ptr<CNativeWindow> window;
+  {
+    std::unique_lock lock(m_windowMutex);
+    m_window.swap(window);
+  }
 }

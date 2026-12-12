@@ -256,6 +256,7 @@ private:
   mutable CCriticalSection m_applicationsMutex;
   mutable std::vector<androidPackage> m_applications;
 
+  mutable CCriticalSection m_windowMutex;
   std::shared_ptr<CNativeWindow> m_window;
 
   CVideoSyncAndroid* m_syncImpl{nullptr};
