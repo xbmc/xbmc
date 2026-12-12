@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+#
+# Checks a commit message against the types and scopes of conventionalcommit.json in the
+# repository root. Enable it with: git config core.hooksPath .githooks
+#
+# Needs only bash (3.2 or later, as on macOS), awk and grep, which every git installation has
+# (Git for Windows bundles them).
+
+set -euo pipefail
+
+readonly MAX_HEADER_LENGTH=72
+
+print_error() {
+  echo "commit-msg: $*" >&2
+}
+
+# Prints the names in a conventionalcommit.json, one per line: "type <name>" for the keys of
+# "types", "scope <name>" for the keys of "commonScopes" and of "types.<type>.scopes". Follows
+# strings, objects and arrays, so the file's formatting doesn't matter.
+config_names() {
+  awk '
+    { text = text $0 "\n" }
+    END {
+      depth = 0; pending = ""; last = ""; n = length(text)
+      for (i = 1; i <= n; i++) {
+        c = substr(text, i, 1)
+        if (c == "\"") {
+          str = ""
+          for (i++; i <= n; i++) {
+            c = substr(text, i, 1)
+            if (c == "\\") { str = str substr(text, i, 2); i++; continue }
+            if (c == "\"") break
+            str = str c
+          }
+          last = str
+        } else if (c == ":") {
+          if (depth == 2 && name[2] == "types") print "type " last
+          else if (depth == 2 && name[2] == "commonScopes") print "scope " last
+          else if (depth == 4 && name[2] == "types" && name[4] == "scopes") print "scope " last
+          pending = last
+        } else if (c == "{" || c == "[") {
+          depth++; name[depth] = pending; pending = ""
+        } else if (c == "}" || c == "]") {
+          depth--; pending = ""
+        } else if (c == ",") {
+          pending = ""
+        }
+      }
+    }
+  ' "$1"
+}
+
+# Reads the types and scopes into TYPES and SCOPES, "|"-separated for a regex
+read_config() {
+  local config_file="$1"
+  local kind name
+  TYPES=""
+  SCOPES=""
+  while read -r kind name; do
+    if [[ ! "$name" =~ ^[a-z0-9/-]+$ ]]; then
+      print_error "Invalid $kind name in $config_file: \"$name\""
+      exit 1
+    fi
+    if [[ "$kind" == "type" ]]; then
+      TYPES="${TYPES:+$TYPES|}$name"
+    elif [[ "|$SCOPES|" != *"|$name|"* ]]; then
+      SCOPES="${SCOPES:+$SCOPES|}$name"
+    fi
+  done < <(config_names "$config_file")
+
+  if [[ -z "$TYPES" ]]; then
+    print_error "Invalid config: no types in $config_file"
+    exit 1
+  fi
+}
+
+# The message as git will store it: without comment lines and without what follows the scissors
+# line of "git commit -v". Git runs this hook before it strips them.
+message_lines() {
+  local msg_file="$1"
+  local comment_char
+  comment_char=$(git config core.commentChar || true)
+  [[ -z "$comment_char" || "$comment_char" == "auto" ]] && comment_char="#"
+
+  local line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ "$line" == "$comment_char -"*" >8 "* ]] && break
+    [[ "$line" == "$comment_char"* ]] && continue
+    printf '%s\n' "$line"
+  done <"$msg_file"
+}
+
+# Function to validate commit message format
+validate_commit_message() {
+  local msg_file="$1"
+
+  if [[ ! -f "$msg_file" ]]; then
+    print_error "Commit message file not found: $msg_file"
+    exit 1
+  fi
+
+  local header="" second="" count=0 line
+  while IFS= read -r line; do
+    count=$((count + 1))
+    if ((count == 1)); then
+      header="$line"
+    elif ((count == 2)); then
+      second="$line"
+      break
+    fi
+  done < <(message_lines "$msg_file")
+
+  if [[ -z "$header" ]]; then
+    print_error "Commit message is empty"
+    exit 1
+  fi
+
+  # Commits git writes itself, which are squashed or merged as they are
+  if [[ "$header" =~ ^(fixup|squash|amend)!\  || "$header" == "Merge "* ]]; then
+    return 0
+  fi
+
+  local errors=()
+  local scope_list="($SCOPES)(,($SCOPES))*"
+  local regex="^($TYPES)(\(${scope_list}\))?!?: [a-z]"
+  if ! grep -Eq "$regex" <<<"$header"; then
+    errors+=("The header must be \"type(scope): subject\" with a known type and scope, and a subject starting in lowercase.")
+  fi
+  if [[ "$header" == *. ]]; then
+    errors+=("The subject must not end with a period.")
+  fi
+  if ((${#header} > MAX_HEADER_LENGTH)); then
+    errors+=("The header has ${#header} characters, at most $MAX_HEADER_LENGTH are allowed.")
+  fi
+  if [[ -n "$second" ]]; then
+    errors+=("The header must be followed by an empty line.")
+  fi
+
+  if ((${#errors[@]} > 0)); then
+    print_error "Commit message does not follow the Conventional Commits format!"
+    echo >&2
+    echo "Current header: $header" >&2
+    echo >&2
+    printf '  - %s\n' "${errors[@]}" >&2
+    echo >&2
+    echo "Expected format:" >&2
+    echo "  type(scope): subject" >&2
+    echo "  type(scope,scope): subject" >&2
+    echo >&2
+    echo "Allowed types: ${TYPES//|/, }" >&2
+    echo "Allowed scopes: ${SCOPES//|/, }" | fold -s -w 100 >&2
+    echo >&2
+    echo "Examples:" >&2
+    echo "  fix(videoplayer): video seek freeze during 1.6x tempo" >&2
+    echo "  feat(python,peripherals): add xbmc.getCecAdapterNames()" >&2
+    echo "  build(depends): bump OpenSSL to 3.5.10" >&2
+    exit 1
+  fi
+}
+
+# Main function
+main() {
+  local msg_file="$1"
+
+  # Find config file
+  local config_file
+  config_file="$(git rev-parse --show-toplevel)/conventionalcommit.json"
+
+  if [[ ! -f "$config_file" ]]; then
+    print_error "Conventional Commits config file not found: $config_file"
+    exit 1
+  fi
+
+  read_config "$config_file"
+  validate_commit_message "$msg_file"
+}
+
+# Check if script is called with correct arguments
+if [[ $# -ne 1 ]]; then
+  print_error "Usage: $0 <commit-msg-file>"
+  exit 1
+fi
+
+main "$@"
