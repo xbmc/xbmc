@@ -9,6 +9,7 @@
 #include "NalUnits.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
 
 namespace KODI::UTILS::BITSTREAM
@@ -185,25 +186,19 @@ void RemoveEmulationPrevention(std::span<const uint8_t> nal,
   }
 }
 
-void AddEmulationPrevention(std::span<const uint8_t> rbsp,
-                            size_t headerSize,
-                            std::vector<uint8_t>& nal)
+void AddEmulationPrevention(std::vector<uint8_t>& nal, size_t headerSize)
 {
-  nal.clear();
-  nal.reserve(rbsp.size() + rbsp.size() / 64 + 1);
-  const size_t header{std::min(headerSize, rbsp.size())};
-  nal.insert(nal.end(), rbsp.begin(), rbsp.begin() + header);
-
   unsigned int zeros{0};
-  for (const uint8_t byte : rbsp.subspan(header))
+  for (size_t i = std::min(headerSize, nal.size()); i < nal.size(); ++i)
   {
-    if (zeros >= 2 && byte <= 0x03)
+    if (zeros >= 2 && nal[i] <= 0x03)
     {
-      nal.push_back(0x03);
+      // The byte moves up one, after the 0x03
+      nal.insert(nal.begin() + static_cast<std::ptrdiff_t>(i), 0x03);
+      ++i;
       zeros = 0;
     }
-    zeros = byte == 0 ? zeros + 1 : 0;
-    nal.push_back(byte);
+    zeros = nal[i] == 0 ? zeros + 1 : 0;
   }
 }
 } // namespace KODI::UTILS::BITSTREAM
