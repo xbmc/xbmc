@@ -39,12 +39,13 @@ class CCaptureHandle;
 
  Threading contract:
  - Submit()/Cancel(): any thread; they never touch the graphics context.
- - LatchFrame()/TakeActive()/Complete()/Fail()/FrameComplete(): render thread.
+ - LatchFrame()/TakeActive()/Complete()/Defer()/FrameComplete(): render thread.
+ - Fail(): any thread.
  - Callbacks run on the service's job queue, never on the
    render thread and never under the registry lock.
- - One lock guards the registry and all request state; the atomic pending
-   flag is checked before locking, so the steady-state per-frame cost of
-   an empty registry is a single atomic load.
+ - One lock guards the registry and all request state; atomic pending and
+   active flags are checked before locking, so an empty registry avoids the
+   lock on the render thread.
  - FailAll() requires the render loop to have stopped servicing taps.
  */
 class CCaptureService
@@ -62,9 +63,9 @@ public:
   //! stack, prune cancelled ones, and latch the stack top as this frame's
   //! serviced consumer.
   //! \return true when a frame must be forced: once per arriving request, and
-  //! while the latched consumer is a ONESHOT (until it serves or FrameComplete
-  //! fails it); a lone CONTINUOUS request never forces one, so unchanged frames
-  //! are still skipped. The caller owns the dirty marking.
+  //! while a ONESHOT is latched or awaiting an asynchronous tap; a lone
+  //! CONTINUOUS request never forces one, so unchanged frames are still skipped.
+  //! The caller owns the dirty marking.
   bool LatchFrame();
 
   //! Render thread: the latched request this content's tap must service, if
@@ -77,7 +78,10 @@ public:
   //! first, leaves it running.
   void Complete(const std::shared_ptr<CaptureRequest>& request, CaptureResult result);
 
-  //! Render thread: fail a serviced request and wake its waiter, whatever its
+  //! Render thread: keep a latched request alive while an asynchronous tap completes it.
+  void Defer(const std::shared_ptr<CaptureRequest>& request);
+
+  //! Any thread: fail a serviced request and wake its waiter, whatever its
   //! cadence. Use this when the capture cannot succeed for the current
   //! configuration (video on a hardware plane, no capture surface, a failed
   //! readback): those are fixed properties, so retrying cannot help.
@@ -110,6 +114,7 @@ private:
 
   mutable CCriticalSection m_lock;
   std::atomic<bool> m_hasPending{false};
+  std::atomic<bool> m_hasStack{false};
   //! guarded by m_lock
   std::vector<std::shared_ptr<CaptureRequest>> m_pending;
   //! the consumer stack, submission order, back() is the top; the vector

@@ -49,7 +49,8 @@ if(CORE_SYSTEM_NAME STREQUAL android)
   list(APPEND SOURCES RendererMediaCodec.cpp
                       RendererMediaCodecSurface.cpp)
   list(APPEND HEADERS RendererMediaCodec.h
-                      RendererMediaCodecSurface.h)
+                      RendererMediaCodecSurface.h
+                      MediaCodecSurfaceCaptureQueue.h)
 endif()
 
 if(CORE_SYSTEM_NAME STREQUAL wasm)
