@@ -26726,3 +26726,9 @@ msgstr ""
 msgctxt "#40868"
 msgid "{0:s} Subtitles"
 msgstr ""
+
+#. Context menu item for navigating to the full album from a music library album or song
+#: xbmc/music/ContextMenus.cpp
+msgctxt "#40869"
+msgid "Go to album"
+msgstr ""
