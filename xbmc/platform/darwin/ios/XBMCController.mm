@@ -345,12 +345,26 @@ public:
 //--------------------------------------------------------------
 - (void) activateKeyboard:(UIView *)view
 {
-  [self.view addSubview:view];
+  // the external display is not interactive - show the keyboard on the device screen instead
+  UIView* host = [[IOSScreenManager sharedInstance] keyboardHostView];
+  if (host != nil)
+  {
+    for (UIGestureRecognizer* recognizer in host.gestureRecognizers)
+      recognizer.enabled = NO;
+    view.frame = host.bounds;
+    [host addSubview:view];
+  }
+  else
+  {
+    [self.view addSubview:view];
+  }
   m_glView.userInteractionEnabled = NO;
 }
 //--------------------------------------------------------------
 - (void) deactivateKeyboard:(UIView *)view
 {
+  for (UIGestureRecognizer* recognizer in view.superview.gestureRecognizers)
+    recognizer.enabled = YES;
   [view removeFromSuperview];
   m_glView.userInteractionEnabled = YES;
   [self becomeFirstResponder];

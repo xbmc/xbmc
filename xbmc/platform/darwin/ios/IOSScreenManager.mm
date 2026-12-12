@@ -236,6 +236,13 @@ static CEvent screenChangeEvent;
   return _mainScene;
 }
 
+- (UIView*)keyboardHostView
+{
+  if (_externalScreen && _externalTouchController != nil)
+    return _externalTouchController.view;
+  return nil;
+}
+
 - (void)externalSceneConnected:(UIWindowScene*)scene
 {
   _externalScene = scene;

@@ -38,6 +38,9 @@
 + (NSArray<UIScreen*>*)screens;
 // returns the window scene that belongs to the given screen (or the main scene)
 - (UIWindowScene*)sceneForScreen:(UIScreen*)screen;
+// view on the device screen that hosts the native keyboard while the output is on the
+// external display (nil if the output is on the device screen)
+- (UIView*)keyboardHostView;
 // called by the external display scene delegate
 - (void)externalSceneConnected:(UIWindowScene*)scene;
 - (void)externalSceneDisconnected:(UIWindowScene*)scene;
