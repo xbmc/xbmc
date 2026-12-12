@@ -248,6 +248,15 @@ function(add_addon_depends addon searchpath)
             # the third parameter is considered as a revision of a git repository
             list(GET def 2 revision)
 
+            # A branch or tag can move without changing the recipe. Only publish
+            # the shared dependency prefix if every Git dependency is pinned.
+            if(WIN32 AND ADDON_DEPENDS_CACHE)
+              string(LENGTH "${revision}" revision_length)
+              if(NOT revision_length EQUAL 40 OR NOT revision MATCHES "^[0-9a-fA-F]+$")
+                file(REMOVE "${OUTPUT_DIR}/.build-hash.pending")
+              endif()
+            endif()
+
             # CMake's own submodule update ignores GIT_SHALLOW and fetches each
             # submodule's whole history, so do it here with --depth 1
             cmake_policy(PUSH)
