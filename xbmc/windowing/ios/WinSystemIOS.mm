@@ -308,6 +308,9 @@ void CWinSystemIOS::FillInVideoModes(int screenIdx)
   {
     w = mode.size.width;
     h = mode.size.height;
+    // the device screen reports portrait modes, but Kodi only runs in landscape on it
+    if (screenIdx == 0 && h > w)
+      std::swap(w, h);
 
     UpdateDesktopResolution(res, screenIdx == 0 ? CONST_TOUCHSCREEN : CONST_EXTERNAL, w, h, refreshrate, 0);
     CLog::Log(LOGINFO, "Found possible resolution for display {} with {} x {}", screenIdx, w, h);
