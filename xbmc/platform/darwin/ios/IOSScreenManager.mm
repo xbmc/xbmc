@@ -14,6 +14,9 @@
 #import "XBMCController.h"
 #include "application/Application.h"
 #include "cores/AudioEngine/Interfaces/AE.h"
+#include "guilib/GUIComponent.h"
+#include "guilib/GUIWindowManager.h"
+#include "messaging/ApplicationMessenger.h"
 #include "settings/DisplaySettings.h"
 #include "threads/Event.h"
 #include "utils/log.h"
@@ -45,73 +48,84 @@ static CEvent screenChangeEvent;
 {
   if([_glView alpha] != 1.0)
   {
-    [UIView animateWithDuration:timeFadeSecs delay:delaySecs options:UIViewAnimationOptionCurveEaseInOut animations:^{
-      [_glView setAlpha:1.0];
-    }
-    completion:^(BOOL finished){   screenChangeEvent.Set(); }];
+    [UIView animateWithDuration:timeFadeSecs
+                          delay:delaySecs
+                        options:UIViewAnimationOptionCurveEaseInOut
+                     animations:^{
+                       [_glView setAlpha:1.0];
+                     }
+                     completion:^(BOOL finished){
+                     }];
   }
 }
 //--------------------------------------------------------------
 // the real screen/mode change method
-- (void) setScreen:(unsigned int) screenIdx withMode:(UIScreenMode *)mode
+- (void)setScreen:(unsigned int)screenIdx withMode:(UIScreenMode*)mode
 {
-    UIScreen *newScreen = [[UIScreen screens] objectAtIndex:screenIdx];
-    bool toExternal = false;
+  UIScreen* newScreen = [[IOSScreenManager screens] objectAtIndex:screenIdx];
+  bool toExternal = false;
 
-    // current screen is main screen and new screen
-    // is different
-    if (_screenIdx == 0 && _screenIdx != screenIdx)
-      toExternal = true;
+  // current screen is main screen and new screen
+  // is different
+  if (_screenIdx == 0 && _screenIdx != screenIdx)
+    toExternal = true;
 
-    // current screen is not main screen
-    // and new screen is the same as current
-    // this means we are external already but
-    // for example resolution gets changed
-    // treat this as toExternal for proper rotation...
-    if (_screenIdx != 0 && _screenIdx == screenIdx)
-      toExternal = true;
+  // current screen is not main screen
+  // and new screen is the same as current
+  // this means we are external already but
+  // for example resolution gets changed
+  // treat this as toExternal for proper rotation...
+  if (_screenIdx != 0 && _screenIdx == screenIdx)
+    toExternal = true;
 
-    //set new screen mode
-    [newScreen setCurrentMode:mode];
+  //set new screen mode
+  [newScreen setCurrentMode:mode];
 
-    //mode couldn't be applied to external screen
-    //wonkey screen!
-    if([newScreen currentMode] != mode)
-    {
-      NSLog(@"Error setting screen mode!");
-      screenChangeEvent.Set();
-      return;
-    }
-    _screenIdx = screenIdx;
+  //mode couldn't be applied to external screen
+  //wonkey screen!
+  // external displays may hand out an equivalent mode object, so compare sizes
+  if ([newScreen currentMode] != mode &&
+      !CGSizeEqualToSize([newScreen currentMode].size, mode.size))
+  {
+    NSLog(@"Error setting screen mode!");
+    screenChangeEvent.Set();
+    return;
+  }
+  _screenIdx = screenIdx;
 
-    //inform the other layers
-    _externalScreen = screenIdx != 0;
+  //inform the other layers
+  _externalScreen = screenIdx != 0;
 
-    [_glView setScreen:newScreen withFrameBufferResize:TRUE];//will also resize the framebuffer
+  [_glView setScreen:newScreen withFrameBufferResize:TRUE]; //will also resize the framebuffer
 
-    [g_xbmcController activateScreen:newScreen withOrientation:UIInterfaceOrientationPortrait];// will attach the screen to xbmc mainwindow
+  [g_xbmcController
+       activateScreen:newScreen
+      withOrientation:UIInterfaceOrientationPortrait]; // will attach the screen to xbmc mainwindow
 
-    if(toExternal)//changing the external screen might need some time ...
-    {
-      //deactivate any overscan compensation when switching to external screens
-      //tvout has a default overscan compensation and property
-      //we need to switch it off here so that the tv can handle any
-      //needed overscan compensation (else on tvs without "just scan" option
-      //we might end up with black borders.
-      [newScreen setOverscanCompensation:UIScreenOverscanCompensationNone];
-      CLog::Log(LOGDEBUG, "[IOSScreenManager] Disabling overscancompensation.");
+  if (toExternal) //changing the external screen might need some time ...
+  {
+    //deactivate any overscan compensation when switching to external screens
+    //tvout has a default overscan compensation and property
+    //we need to switch it off here so that the tv can handle any
+    //needed overscan compensation (else on tvs without "just scan" option
+    //we might end up with black borders.
+    [newScreen setOverscanCompensation:UIScreenOverscanCompensationNone];
+    CLog::Log(LOGDEBUG, "[IOSScreenManager] Disabling overscancompensation.");
 
-      [[IOSScreenManager sharedInstance] fadeFromBlack:timeSwitchingToExternalSecs];
-    }
-    else
-    {
-      [[IOSScreenManager sharedInstance] fadeFromBlack:timeSwitchingToInternalSecs];
-    }
-    [g_xbmcController setGUIInsetsFromMainThread:YES];
+    [[IOSScreenManager sharedInstance] fadeFromBlack:timeSwitchingToExternalSecs];
+  }
+  else
+  {
+    [[IOSScreenManager sharedInstance] fadeFromBlack:timeSwitchingToInternalSecs];
+  }
+  [g_xbmcController setGUIInsetsFromMainThread:YES];
 
-    int w = [[newScreen currentMode] size].width;
-    int h = [[newScreen currentMode] size].height;
-    NSLog(@"Switched to screen %i with %i x %i",screenIdx, w ,h);
+  // let Kodi render at the new resolution while the view is still faded out
+  screenChangeEvent.Set();
+
+  int w = [[newScreen currentMode] size].width;
+  int h = [[newScreen currentMode] size].height;
+  NSLog(@"Switched to screen %i with %i x %i", screenIdx, w, h);
 }
 //--------------------------------------------------------------
 // - will fade current screen to black
@@ -127,7 +141,7 @@ static CEvent screenChangeEvent;
 
   if([self willSwitchToInternal:screenIdx] && _externalTouchController != nil)
   {
-    _lastTouchControllerOrientation = [[UIApplication sharedApplication] statusBarOrientation];
+    _lastTouchControllerOrientation = _mainScene.interfaceOrientation;
     _externalTouchController = nil;
   }
 
@@ -153,13 +167,13 @@ static CEvent screenChangeEvent;
 - (bool) changeScreen: (unsigned int)screenIdx withMode:(UIScreenMode *)mode
 {
   //screen has changed - get the new screen
-  if(screenIdx >= [[UIScreen screens] count])
+  if (screenIdx >= [[IOSScreenManager screens] count])
     return false;
 
   //if we are about to switch to current screen
   //with current mode - don't do anything
-  if(screenIdx == _screenIdx &&
-    mode == (UIScreenMode *)[[[UIScreen screens] objectAtIndex:screenIdx] currentMode])
+  if (screenIdx == _screenIdx &&
+      mode == (UIScreenMode*)[[[IOSScreenManager screens] objectAtIndex:screenIdx] currentMode])
     return true;
 
   //put the params into a dict
@@ -205,29 +219,106 @@ static CEvent screenChangeEvent;
   return false;
 }
 //--------------------------------------------------------------
-- (void) screenDisconnect
++ (NSArray<UIScreen*>*)screens
 {
-  //if we are on external screen and he was disconnected
-  //change back to internal screen
+  IOSScreenManager* mgr = [IOSScreenManager sharedInstance];
+  UIScreen* mainScreen = mgr.mainScene ? mgr.mainScene.screen : [UIScreen mainScreen];
+  UIWindowScene* externalScene = mgr.externalScene;
+  if (externalScene != nil && externalScene.screen != nil && externalScene.screen != mainScreen)
+    return @[ mainScreen, externalScene.screen ];
+  return @[ mainScreen ];
+}
+
+- (UIWindowScene*)sceneForScreen:(UIScreen*)screen
+{
+  if (_externalScene != nil && _externalScene.screen == screen)
+    return _externalScene;
+  return _mainScene;
+}
+
+- (UIView*)keyboardHostView
+{
+  if (_externalScreen && _externalTouchController != nil)
+    return _externalTouchController.view;
+  return nil;
+}
+
+- (void)externalSceneConnected:(UIWindowScene*)scene
+{
+  _externalScene = scene;
+  NSLog(@"[IOSScreenManager] External display connected (%f x %f)",
+        scene.screen.currentMode.size.width, scene.screen.currentMode.size.height);
+  [self syncOutputWithDisplays:0];
+}
+
+- (void)externalSceneDisconnected:(UIWindowScene*)scene
+{
+  if (_externalScene != scene)
+    return;
+
+  NSLog(@"[IOSScreenManager] External display disconnected");
+  _externalScene = nil;
+  // the window falls back to the device screen and would show the last frame rendered for the
+  // external display until the screen change has been processed
   if (_screenIdx != 0)
-  {
-    CWinSystemIOS *winSystem = (CWinSystemIOS *)CServiceBroker::GetWinSystem();
-    if (winSystem != nullptr)
-    {
-      winSystem->MoveToTouchscreen();
-    }
-  }
+    [_glView setAlpha:0.0];
+  [self syncOutputWithDisplays:0];
 }
-//--------------------------------------------------------------
-+ (void) updateResolutions
+
+// Moves the Kodi output to the external display if one is connected, otherwise back to the
+// device screen. Never calls into Kodi synchronously from the main thread (that deadlocks with
+// the application thread waiting in changeScreen), the work is posted to the application thread
+// instead. If Kodi is still starting up, it is retried later.
+- (void)syncOutputWithDisplays:(int)attempt
 {
-  CWinSystemBase *winSystem = CServiceBroker::GetWinSystem();
-  if (winSystem != nullptr)
+  bool ready = CServiceBroker::GetAppMessenger() != nullptr &&
+               CServiceBroker::GetGUI() != nullptr &&
+               CServiceBroker::GetGUI()->GetWindowManager().Initialized() &&
+               CServiceBroker::GetWinSystem() != nullptr;
+  if (!ready)
   {
-    winSystem->UpdateResolutions();
+    if (attempt < 120)
+    {
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)),
+                     dispatch_get_main_queue(), ^{
+                       [self syncOutputWithDisplays:attempt + 1];
+                     });
+    }
+    return;
   }
+
+  static KODI::MESSAGING::ThreadMessageCallback syncOutput{
+      [](void*)
+      {
+        CWinSystemBase* winSystem = CServiceBroker::GetWinSystem();
+        if (winSystem == nullptr)
+          return;
+
+        const bool hasExternal = [[IOSScreenManager screens] count] > 1;
+        const unsigned int screenIdx = [[IOSScreenManager sharedInstance] GetScreenIdx];
+        CLog::Log(LOGINFO, "[IOSScreenManager] Sync output: external display {}, current screen {}",
+                  hasExternal ? "connected" : "not connected", screenIdx);
+
+        // switching follows the plugged display, there is nothing for the user to confirm
+        CDisplaySettings::CConfirmedChange confirmed;
+        if (hasExternal)
+        {
+          // setting may still be "External" from a previous session while we are on the
+          // device screen - reset it first, otherwise SetMonitor won't trigger a change
+          if (screenIdx == 0)
+            CDisplaySettings::GetInstance().SetMonitor("Touchscreen");
+          CDisplaySettings::GetInstance().SetMonitor("External");
+        }
+        else
+        {
+          CDisplaySettings::GetInstance().SetMonitor("Touchscreen");
+        }
+      },
+      nullptr};
+
+  CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &syncOutput);
 }
-//--------------------------------------------------------------
+
 + (id) sharedInstance
 {
 	static IOSScreenManager* sharedManager = nil;

@@ -15,9 +15,53 @@
 
 #import <AVFoundation/AVAudioSession.h>
 
+// Kodi uses the UIScene life cycle. This is required to get a dedicated window scene for
+// external displays (e.g. HDMI adapters or video glasses) instead of plain screen mirroring.
+
+// Scene of the device's own display - hosts the Kodi main window
+@interface KodiMainSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@end
+
+// Scene of an external display - Kodi moves its main window there when selected
+@interface KodiExternalDisplaySceneDelegate : UIResponder <UIWindowSceneDelegate>
+@end
+
+@interface XBMCApplicationDelegate ()
+- (void)createControllerForScene:(UIWindowScene*)scene;
+@end
+
 @implementation XBMCApplicationDelegate
 {
   XBMCController* m_xbmcController;
+}
+
+- (UISceneConfiguration*)application:(UIApplication*)application
+    configurationForConnectingSceneSession:(UISceneSession*)connectingSceneSession
+                                   options:(UISceneConnectionOptions*)options
+{
+  UISceneSessionRole role = connectingSceneSession.role;
+  UISceneConfiguration* config = [[UISceneConfiguration alloc] initWithName:nil sessionRole:role];
+  if ([role isEqualToString:UIWindowSceneSessionRoleApplication])
+    config.delegateClass = KodiMainSceneDelegate.class;
+  else
+    config.delegateClass = KodiExternalDisplaySceneDelegate.class;
+  return config;
+}
+
+- (void)createControllerForScene:(UIWindowScene*)scene
+{
+  [[IOSScreenManager sharedInstance] setMainScene:scene];
+
+  if (m_xbmcController == nil)
+  {
+    m_xbmcController = [[XBMCController alloc] initWithWindowScene:scene];
+    [m_xbmcController startAnimation];
+  }
+  else if (![[IOSScreenManager sharedInstance] isExternalScreen])
+  {
+    // main scene got reconnected - move the window back onto it
+    [m_xbmcController activateScreen:scene.screen withOrientation:UIInterfaceOrientationPortrait];
+  }
 }
 
 // - iOS6 rotation API - will be called on iOS7 runtime!--------
@@ -75,44 +119,13 @@
   return NO;
 }
 
-- (void)screenDidConnect:(NSNotification *)aNotification
-{
-  [IOSScreenManager updateResolutions];
-}
-
-- (void)screenDidDisconnect:(NSNotification *)aNotification
-{
-  [[IOSScreenManager sharedInstance] screenDisconnect];
-}
-
-- (void)registerScreenNotifications:(BOOL)bRegister
-{
-  NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
-
-  if( bRegister )
-  {
-    //register to screen notifications
-    [nc addObserver:self selector:@selector(screenDidConnect:) name:UIScreenDidConnectNotification object:nil];
-    [nc addObserver:self selector:@selector(screenDidDisconnect:) name:UIScreenDidDisconnectNotification object:nil];
-  }
-  else
-  {
-    //deregister from screen notifications
-    [nc removeObserver:self name:UIScreenDidConnectNotification object:nil];
-    [nc removeObserver:self name:UIScreenDidDisconnectNotification object:nil];
-  }
-}
-
 - (void)applicationDidFinishLaunching:(UIApplication *)application
 {
   PRINT_SIGNATURE();
 
   [[UIDevice currentDevice] setBatteryMonitoringEnabled:YES];
-  UIScreen *currentScreen = [UIScreen mainScreen];
-
-  m_xbmcController = [[XBMCController alloc] initWithFrame: [currentScreen bounds] withScreen:currentScreen];
-  [m_xbmcController startAnimation];
-  [self registerScreenNotifications:YES];
+  // the Kodi controller/window is created when the main window scene connects,
+  // external displays are reported via KodiExternalDisplaySceneDelegate
 
   NSError *err = nil;
   if (![[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:&err])
@@ -169,6 +182,63 @@
 
 @end
 
+@implementation KodiMainSceneDelegate
+
+- (XBMCApplicationDelegate*)appDelegate
+{
+  return (XBMCApplicationDelegate*)UIApplication.sharedApplication.delegate;
+}
+
+- (void)scene:(UIScene*)scene
+    willConnectToSession:(UISceneSession*)session
+                 options:(UISceneConnectionOptions*)connectionOptions
+{
+  if (![scene isKindOfClass:UIWindowScene.class])
+    return;
+  [[self appDelegate] createControllerForScene:(UIWindowScene*)scene];
+}
+
+- (void)sceneWillResignActive:(UIScene*)scene
+{
+  [[self appDelegate] applicationWillResignActive:UIApplication.sharedApplication];
+}
+
+- (void)sceneDidBecomeActive:(UIScene*)scene
+{
+  [[self appDelegate] applicationDidBecomeActive:UIApplication.sharedApplication];
+}
+
+- (void)sceneWillEnterForeground:(UIScene*)scene
+{
+  [[self appDelegate] applicationWillEnterForeground:UIApplication.sharedApplication];
+}
+
+- (void)sceneDidEnterBackground:(UIScene*)scene
+{
+  [[self appDelegate] applicationDidEnterBackground:UIApplication.sharedApplication];
+}
+
+@end
+
+@implementation KodiExternalDisplaySceneDelegate
+
+- (void)scene:(UIScene*)scene
+    willConnectToSession:(UISceneSession*)session
+                 options:(UISceneConnectionOptions*)connectionOptions
+{
+  if (![scene isKindOfClass:UIWindowScene.class])
+    return;
+  [[IOSScreenManager sharedInstance] externalSceneConnected:(UIWindowScene*)scene];
+}
+
+- (void)sceneDidDisconnect:(UIScene*)scene
+{
+  if (![scene isKindOfClass:UIWindowScene.class])
+    return;
+  [[IOSScreenManager sharedInstance] externalSceneDisconnected:(UIWindowScene*)scene];
+}
+
+@end
 
 static void SigPipeHandler(int s)
 {

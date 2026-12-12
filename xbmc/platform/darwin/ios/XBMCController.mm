@@ -345,12 +345,26 @@ public:
 //--------------------------------------------------------------
 - (void) activateKeyboard:(UIView *)view
 {
-  [self.view addSubview:view];
+  // the external display is not interactive - show the keyboard on the device screen instead
+  UIView* host = [[IOSScreenManager sharedInstance] keyboardHostView];
+  if (host != nil)
+  {
+    for (UIGestureRecognizer* recognizer in host.gestureRecognizers)
+      recognizer.enabled = NO;
+    view.frame = host.bounds;
+    [host addSubview:view];
+  }
+  else
+  {
+    [self.view addSubview:view];
+  }
   m_glView.userInteractionEnabled = NO;
 }
 //--------------------------------------------------------------
 - (void) deactivateKeyboard:(UIView *)view
 {
+  for (UIGestureRecognizer* recognizer in view.superview.gestureRecognizers)
+    recognizer.enabled = YES;
   [view removeFromSuperview];
   m_glView.userInteractionEnabled = YES;
   [self becomeFirstResponder];
@@ -562,7 +576,7 @@ public:
   }
 }
 //--------------------------------------------------------------
-- (id)initWithFrame:(CGRect)frame withScreen:(UIScreen *)screen
+- (id)initWithWindowScene:(UIWindowScene*)scene
 {
   PRINT_SIGNATURE();
   m_screenIdx = 0;
@@ -575,9 +589,8 @@ public:
   m_isPlayingBeforeInactive = NO;
   m_bgTask = UIBackgroundTaskInvalid;
 
-  m_window = [[UIWindow alloc] initWithFrame:frame];
+  m_window = [[UIWindow alloc] initWithWindowScene:scene];
   [m_window setRootViewController:self];
-  m_window.screen = screen;
   /* Turn off autoresizing */
   m_window.autoresizingMask = 0;
   m_window.autoresizesSubviews = NO;
@@ -868,7 +881,19 @@ public:
   // reset the rotation of the view
   view.layer.transform = CATransform3DMakeRotation(static_cast<double>(angle), 0, 0.0, 1.0);
   view.layer.bounds = view.bounds;
-  m_window.screen = screen;
+  // scene based apps can't move a window by setting UIWindow.screen anymore,
+  // instead the window is attached to the window scene of the target display
+  UIWindowScene* scene = [[IOSScreenManager sharedInstance] sceneForScreen:screen];
+  if (scene != nil && m_window.windowScene != scene)
+  {
+    m_window.windowScene = scene;
+    m_window.frame = scene.coordinateSpace.bounds;
+    // the external display scene is non interactive - only the device screen gets key window
+    if (scene == [[IOSScreenManager sharedInstance] mainScene])
+      [m_window makeKeyAndVisible];
+    else
+      m_window.hidden = NO;
+  }
   [view setFrame:m_window.frame];
 }
 //--------------------------------------------------------------

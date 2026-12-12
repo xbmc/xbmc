@@ -60,7 +60,9 @@
 //--------------------------------------------------------------
 - (void) resizeFrameBuffer
 {
-  auto frame = currentScreen.bounds;
+  // UIScreen bounds are not orientation dependent for scene based apps, the scene's are
+  UIWindowScene* scene = [[IOSScreenManager sharedInstance] sceneForScreen:currentScreen];
+  auto frame = scene.screen == currentScreen ? scene.coordinateSpace.bounds : currentScreen.bounds;
   CAEAGLLayer *eaglLayer = (CAEAGLLayer *)[self layer];
   //allow a maximum framebuffer size of 1080p
   //needed for tvout on iPad3/4 and iphone4/5 and maybe AppleTV3

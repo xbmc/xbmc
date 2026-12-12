@@ -85,7 +85,7 @@ int CWinSystemIOS::GetDisplayIndexFromSettings()
   int screenIdx = 0;
   if (currentScreen == CONST_EXTERNAL)
   {
-    if ([[UIScreen screens] count] > 1)
+    if ([[IOSScreenManager screens] count] > 1)
     {
       screenIdx = 1;
     }
@@ -198,7 +198,7 @@ bool CWinSystemIOS::SetFullScreen(bool fullScreen, RESOLUTION_INFO& res, bool bl
 
 UIScreenMode *getModeForResolution(int width, int height, unsigned int screenIdx)
 {
-  auto screen = UIScreen.screens[screenIdx];
+  auto screen = IOSScreenManager.screens[screenIdx];
   for (UIScreenMode* mode in screen.availableModes)
   {
     //for main screen also find modes where width and height are
@@ -232,7 +232,7 @@ bool CWinSystemIOS::SwitchToVideoMode(int width, int height, double refreshrate)
 
 bool CWinSystemIOS::GetScreenResolution(int* w, int* h, double* fps, int screenIdx)
 {
-  UIScreen *screen = [[UIScreen screens] objectAtIndex:screenIdx];
+  UIScreen* screen = [[IOSScreenManager screens] objectAtIndex:screenIdx];
   CGSize screenSize = [screen currentMode].size;
   *w = screenSize.width;
   *h = screenSize.height;
@@ -303,12 +303,15 @@ void CWinSystemIOS::FillInVideoModes(int screenIdx)
   // useful info into this local var :)
   double refreshrate = 0.0;
   //screen 0 is mainscreen - 1 has to be the external one...
-  UIScreen *aScreen = [[UIScreen screens]objectAtIndex:screenIdx];
+  UIScreen* aScreen = [[IOSScreenManager screens] objectAtIndex:screenIdx];
   //found external screen
   for ( UIScreenMode *mode in [aScreen availableModes] )
   {
     w = mode.size.width;
     h = mode.size.height;
+    // the device screen reports portrait modes, but Kodi only runs in landscape on it
+    if (screenIdx == 0 && h > w)
+      std::swap(w, h);
 
     UpdateDesktopResolution(res, screenIdx == 0 ? CONST_TOUCHSCREEN : CONST_EXTERNAL, w, h, refreshrate, 0);
     CLog::Log(LOGINFO, "Found possible resolution for display {} with {} x {}", screenIdx, w, h);
@@ -404,7 +407,7 @@ bool CWinSystemIOS::InitDisplayLink(CVideoSyncIos *syncImpl)
   }
 
   unsigned int currentScreenIdx = [[IOSScreenManager sharedInstance] GetScreenIdx];
-  UIScreen * currentScreen = [[UIScreen screens] objectAtIndex:currentScreenIdx];
+  UIScreen* currentScreen = [[IOSScreenManager screens] objectAtIndex:currentScreenIdx];
   [m_pDisplayLink->callbackClass SetVideoSyncImpl:syncImpl];
   m_pDisplayLink->impl = [currentScreen displayLinkWithTarget:m_pDisplayLink->callbackClass selector:@selector(runDisplayLink)];
 
@@ -483,7 +486,7 @@ std::vector<std::string> CWinSystemIOS::GetConnectedOutputs()
   std::vector<std::string> outputs;
   outputs.emplace_back(OUTPUT_NAME_DEFAULT);
   outputs.emplace_back(CONST_TOUCHSCREEN);
-  if ([[UIScreen screens] count] > 1)
+  if ([[IOSScreenManager screens] count] > 1)
   {
     outputs.emplace_back(CONST_EXTERNAL);
   }
