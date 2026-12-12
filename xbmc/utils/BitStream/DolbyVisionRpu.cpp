@@ -8,6 +8,8 @@
 
 #include "DolbyVisionRpu.h"
 
+#include "utils/BitStream/NalUnits.h"
+
 #include <cstring>
 
 #ifdef HAVE_LIBDOVI
@@ -59,19 +61,12 @@ namespace KODI::UTILS::DOLBYVISION
 {
 std::vector<uint8_t> HevcRpuToNal(const uint8_t* data, size_t size)
 {
+  // The RPU FFmpeg gives still has its emulation prevention bytes
+  std::vector<uint8_t> rpu;
+  KODI::UTILS::BITSTREAM::RemoveEmulationPrevention({data, size}, 0, rpu);
+
   std::vector<uint8_t> nal(std::begin(NAL_HEADER), std::end(NAL_HEADER));
-  nal.reserve(size + sizeof(NAL_HEADER));
-  int zeros = 0;
-  for (size_t i = 0; i < size; ++i)
-  {
-    if (zeros >= 2 && data[i] == 0x03)
-    {
-      zeros = 0;
-      continue;
-    }
-    zeros = data[i] == 0 ? zeros + 1 : 0;
-    nal.push_back(data[i]);
-  }
+  nal.insert(nal.end(), rpu.begin(), rpu.end());
   return nal;
 }
 

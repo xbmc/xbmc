@@ -12,10 +12,12 @@
 #include "PlaylistStructure.h"
 #include "filesystem/DiscDirectoryHelper.h"
 #include "language/LanguageTag.h"
+#include "utils/StreamDetails.h"
 #include "utils/log.h"
 
 #include <algorithm>
 #include <map>
+#include <memory>
 #include <optional>
 #include <ranges>
 #include <string_view>
@@ -42,12 +44,29 @@ VideoStreamInfo PopulateVideoStreamInfo(const StreamInformation& stream,
     vsi.height = static_cast<int>(bsvi->height);
     vsi.width = static_cast<int>(bsvi->width);
 
+    // In the order the scan of the same stream in a file takes them
+    // (CDVDDemuxFFmpeg::DetermineHdrType): Dolby Vision, the transfer function, then mastering
+    // display metadata. HDR10+ metadata alone makes no HDR type there.
     if (bsvi->dolbyVision)
       vsi.hdrType = StreamHdrType::HDR_TYPE_DOLBYVISION;
-    else if (bsvi->hdr10 || bsvi->hdr10Plus)
+    else if (bsvi->transferCharacteristics == TRANSFER_PQ)
+      vsi.hdrType = StreamHdrType::HDR_TYPE_HDR10;
+    else if (bsvi->transferCharacteristics == TRANSFER_HLG)
+      vsi.hdrType = StreamHdrType::HDR_TYPE_HLG;
+    else if (bsvi->hdr10)
       vsi.hdrType = StreamHdrType::HDR_TYPE_HDR10;
     else
       vsi.hdrType = StreamHdrType::HDR_TYPE_NONE;
+
+    // HDR10+ metadata, as the scan of the same stream in a file stores it
+    // (CDVDFileInfo::SetPictureHdrDetails): the HDR type of HDR10, the second type of Dolby Vision
+    if (bsvi->hdr10Plus)
+    {
+      if (vsi.hdrType == StreamHdrType::HDR_TYPE_HDR10)
+        vsi.hdrType = StreamHdrType::HDR_TYPE_HDR10PLUS;
+      else if (vsi.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION)
+        vsi.hdrTypeAlt = StreamHdrType::HDR_TYPE_HDR10PLUS;
+    }
 
     switch (bsvi->streamType)
     {
@@ -469,5 +488,54 @@ void CStreamParser::ConvertBlurayPlaylistInformation(const BlurayPlaylistInforma
     for (const StreamInformation& stream : streamClip->programs[0].streams)
       AddStream(stream, s, aspectRatios, b.playlist, defaults, p);
   }
+}
+
+void CStreamParser::SetStreamDetails(const PlaylistInformation& p, CStreamDetails& details)
+{
+  // The playlist's details replace any there were, whether it has a video stream or not
+  details.Reset();
+
+  // Video stream (first one only), as CStreamDetails::SetStreams() sets it, and with the second
+  // HDR type, which CStreamDetailVideo doesn't take from a VideoStreamInfo
+  if (!p.videoStreams.empty() && p.videoStreams[0].valid)
+  {
+    const VideoStreamInfo& video{p.videoStreams[0]};
+    auto detail{std::make_unique<CStreamDetailVideo>(
+        video, static_cast<int>(p.duration.count() / 1000), CStreamDetail::MEDIA)};
+    detail->m_strHdrTypeAlt = CStreamDetails::HdrTypeToString(video.hdrTypeAlt);
+
+    // The database keeps one HDR type for each video stream, so the second type is also given as a
+    // virtual stream of its own, as CDVDFileInfo::DemuxerToStreamDetails() gives it for a file
+    std::unique_ptr<CStreamDetailVideo> alternate;
+    if (!detail->m_strHdrTypeAlt.empty())
+    {
+      alternate = std::make_unique<CStreamDetailVideo>(*detail);
+      alternate->m_strHdrType = alternate->m_strHdrTypeAlt;
+      // The HDR detail is only of Dolby Vision
+      if (alternate->m_strHdrType != "dolbyvision")
+        alternate->m_strHdrDetail.clear();
+      if (detail->m_strHdrType != "dolbyvision")
+        detail->m_strHdrDetail.clear();
+    }
+
+    // Each is given up only once added, as adding can throw before AddStream() owns it
+    details.AddStream(detail.get());
+    detail.release();
+    if (alternate)
+    {
+      details.AddStream(alternate.get());
+      alternate.release();
+    }
+  }
+
+  // Audio streams
+  for (const auto& audio : p.audioStreams)
+    details.AddStream(new CStreamDetailAudio(audio, CStreamDetail::MEDIA));
+
+  // Subtitles
+  for (const auto& subtitle : p.pgStreams)
+    details.AddStream(new CStreamDetailSubtitle(subtitle, CStreamDetail::MEDIA));
+
+  details.DetermineBestStreams();
 }
 } // namespace XFILE
