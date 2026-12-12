@@ -57,7 +57,11 @@ public:
   static void SetOnResume() { m_OnResume = true; }
   static void SetOnSuspend() { m_OnSuspend = true; }
   static bool IsSuspending() { return m_OnSuspend; }
-  static void HandleModernStandbyDisplayState(bool displayOn, bool afterPowerResume = false);
+
+  // Modern Standby (S0 low power idle): reuse the regular sleep/wake player
+  // state handling - store and stop playback when the display goes off, and
+  // restore it when the display comes back.
+  static void HandleModernStandbyDisplayState(bool displayOn);
 
 private:
   BOOLEAN m_hascapabilities;

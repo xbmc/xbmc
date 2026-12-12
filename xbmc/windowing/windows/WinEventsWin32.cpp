@@ -876,12 +876,16 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
       if (wParam==PBT_APMSUSPEND)
       {
         CLog::Log(LOGDEBUG,"WM_POWERBROADCAST: PBT_APMSUSPEND event was sent");
+        // A remote's Sleep button goes straight to Windows, so Kodi may never
+        // see a Suspend action. Save and stop playback here as a fallback.
+        CWin32PowerSyscall::HandleModernStandbyDisplayState(false);
         CWin32PowerSyscall::SetOnSuspend();
       }
       else if(wParam==PBT_APMRESUMEAUTOMATIC)
       {
         CLog::Log(LOGDEBUG,"WM_POWERBROADCAST: PBT_APMRESUMEAUTOMATIC event was sent");
         CWinIdleTimer::ResetKeepAwake();
+        CWin32PowerSyscall::HandleModernStandbyDisplayState(true);
         CWin32PowerSyscall::SetOnResume();
       }
       break;

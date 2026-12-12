@@ -10,8 +10,6 @@
 
 #include "ServiceBroker.h"
 #include "application/Application.h"
-#include "application/ApplicationComponents.h"
-#include "application/ApplicationPlayer.h"
 #include "powermanagement/PowerManager.h"
 #include "powermanagement/WinIdleTimer.h"
 #include "utils/SystemInfo.h"
@@ -25,12 +23,6 @@ extern HWND g_hWnd;
 
 bool CWin32PowerSyscall::m_OnResume = false;
 bool CWin32PowerSyscall::m_OnSuspend = false;
-
-namespace
-{
-bool g_videoPausedForModernStandby = false;
-bool g_videoStoppedForModernStandby = false;
-}
 
 IPowerSyscall* CWin32PowerSyscall::CreateInstance()
 {
@@ -157,47 +149,26 @@ bool CWin32PowerSyscall::Suspend()
   return m_worker.QueryStateChange(POWERSTATE_SUSPEND);
 }
 
-void CWin32PowerSyscall::HandleModernStandbyDisplayState(bool displayOn, bool afterPowerResume)
+void CWin32PowerSyscall::HandleModernStandbyDisplayState(bool displayOn)
 {
   SYSTEM_POWER_CAPABILITIES capabilities = {};
   if (GetPwrCapabilities(&capabilities) != TRUE || capabilities.AoAc != TRUE)
     return;
 
-  auto& components = CServiceBroker::GetAppComponents();
-  const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-  if (!displayOn)
+  if (displayOn)
   {
-    if (appPlayer->IsPlayingVideo() && !appPlayer->IsPaused())
-    {
-      if (appPlayer->CanPause())
-      {
-        appPlayer->Pause();
-        g_videoPausedForModernStandby = true;
-      }
-      else
-      {
-        CServiceBroker::GetPowerManager().StorePlayerStateForModernStandby();
-        g_application.StopPlaying();
-        g_videoStoppedForModernStandby = true;
-      }
-    }
+    // Same as the regular wake path. RestorePlayerState() consumes the saved
+    // item, so a later OnWake() cannot start playback a second time.
+    CServiceBroker::GetPowerManager().RestorePlayerState();
+  }
+  else
+  {
+    // Same as the regular sleep path: remember the playback position and stop
+    // before Windows enters the Screen Off phase.
+    CServiceBroker::GetPowerManager().StorePlayerState();
+    g_application.StopPlaying();
     CWinIdleTimer::ResetKeepAwake();
-    return;
   }
-
-  if (g_videoPausedForModernStandby && appPlayer->IsPlayingVideo())
-  {
-    if (appPlayer->IsPaused())
-      appPlayer->Pause();
-    g_videoPausedForModernStandby = false;
-  }
-  if (g_videoStoppedForModernStandby)
-  {
-    CServiceBroker::GetPowerManager().RestorePlayerStateForModernStandby();
-    g_videoStoppedForModernStandby = false;
-  }
-  if (afterPowerResume)
-    g_videoPausedForModernStandby = false;
 }
 bool CWin32PowerSyscall::Hibernate()
 {
