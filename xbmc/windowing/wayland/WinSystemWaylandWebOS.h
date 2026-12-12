@@ -47,11 +47,21 @@ public:
   IShellSurface* CreateShellSurface(const std::string& name) override;
   bool CreateNewWindow(const std::string& name, bool fullScreen, RESOLUTION_INFO& res) override;
   bool HasCursor() override;
+  bool UseNativeKeyboard() override;
   void OnConfigure(std::uint32_t serial, CSizeInt size, IShellSurface::StateBitset state) override;
   void UpdateResolutions() override;
 
   float GetGuiSdrPeakLuminance() const override;
   bool IsHDRDisplay() override;
+
+  bool HasTextInput() const;
+  wayland::text_model_t CreateTextModel();
+  bool ActivateTextModel(wayland::text_model_t& textModel);
+  void DeactivateTextModel(wayland::text_model_t& textModel);
+  /*!
+   * \brief Wait until the message pump has left the text model events that it is dispatching.
+   */
+  void WaitForTextModelEvents();
 
 protected:
   std::unique_ptr<KODI::WINDOWING::IOSScreenSaver> GetOSScreenSaverImpl() override;
@@ -68,6 +78,11 @@ private:
   wayland::compositor_t m_compositor;
   wayland::webos_exported_t m_exportedSurface;
   wayland::webos_foreign_t m_webosForeign;
+
+  // On-screen keyboard support
+  wayland::text_model_factory_t m_textModelFactory;
+  wayland::seat_t m_textInputSeat;
+  std::uint32_t m_textModelSerial{0};
 
   std::unique_ptr<HContext, int (*)(HContext*)> m_requestContext{new HContext(),
                                                                  HUnregisterServiceCallback};
