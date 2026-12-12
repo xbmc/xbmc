@@ -8,6 +8,7 @@
 
 #import "IOSExternalTouchController.h"
 
+#import "IOSScreenManager.h"
 #include "ServiceBroker.h"
 #include "Util.h"
 #import "XBMCController.h"
@@ -24,7 +25,8 @@ const CGFloat timeFadeSecs                    = 2.0;
 //--------------------------------------------------------------
 - (id)init
 {
-  CGRect frame = [[UIScreen mainScreen] bounds];
+  UIWindowScene* mainScene = [[IOSScreenManager sharedInstance] mainScene];
+  CGRect frame = mainScene ? mainScene.coordinateSpace.bounds : [[UIScreen mainScreen] bounds];
 
   self = [super init];
   if (self)
@@ -33,7 +35,8 @@ const CGFloat timeFadeSecs                    = 2.0;
     UIImageView   *xbmcLogoView;
     UILabel       *descriptionLabel;
 
-    _internalWindow = [[UIWindow alloc] initWithFrame:frame];
+    _internalWindow = mainScene ? [[UIWindow alloc] initWithWindowScene:mainScene]
+                                : [[UIWindow alloc] initWithFrame:frame];
     _touchView = [[UIView alloc] initWithFrame:frame];
     /* Turn on autoresizing for the whole hierarchy*/
     [_touchView setAutoresizesSubviews:YES];
@@ -94,7 +97,6 @@ const CGFloat timeFadeSecs                    = 2.0;
 
     [_internalWindow addSubview:[self view]];
     [_internalWindow setBackgroundColor:[UIColor blackColor]];
-    [_internalWindow setScreen:[UIScreen mainScreen]];
     [_internalWindow makeKeyAndVisible];
     [_internalWindow setRootViewController:self];
 
