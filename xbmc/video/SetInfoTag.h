@@ -15,8 +15,13 @@
 #include <string>
 #include <string_view>
 
-class TiXmlNode;
 class TiXmlElement;
+
+namespace tinyxml2
+{
+class XMLElement;
+class XMLNode;
+} // namespace tinyxml2
 
 class CSetInfoTag : public IArchivable, public ISerializable
 {
@@ -59,9 +64,9 @@ public:
   const KODI::ART::Artwork& GetArt() const { return m_art; }
 
   void Merge(const CSetInfoTag& other);
-  bool Save(TiXmlNode* node,
+  bool Save(tinyxml2::XMLNode* node,
             const std::string& tag,
-            const TiXmlElement* additionalNode = nullptr) const;
+            const tinyxml2::XMLElement* additionalNode = nullptr) const;
   void Archive(CArchive& ar) override;
   void Serialize(CVariant& value) const override;
 
