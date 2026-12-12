@@ -18,6 +18,7 @@
 #include "ImageSettings.h"
 #include "guilib/guiinfo/GUIInfoLabel.h"
 
+#include <optional>
 #include <vector>
 
 /*!
@@ -31,12 +32,13 @@ public:
   class CFadingTexture
   {
   public:
-    CFadingTexture(const CGUITexture* texture, unsigned int fadeTime)
+    CFadingTexture(const CGUITexture* texture, unsigned int fadeTime, bool stale = false)
     {
       // create a copy of our texture, and allocate resources
       m_texture.reset(texture->Clone());
       m_texture->AllocResources();
       m_fadeTime = fadeTime;
+      m_stale = stale;
     };
     ~CFadingTexture()
     {
@@ -45,6 +47,7 @@ public:
 
     std::unique_ptr<CGUITexture> m_texture; ///< texture to fade out
     unsigned int m_fadeTime; ///< time left to fade out (ms)
+    bool m_stale; ///< Fade out even while the current texture is not ready.
 
   private:
     CFadingTexture(const CFadingTexture&) = delete;
@@ -101,6 +104,8 @@ protected:
   void ProcessAllocation();
   void ProcessInstantTransition();
   void StartFadeTransition();
+  void FadeOutCurrent(bool stale = false);
+  void ProcessStaleTexture(unsigned int currentTime);
   void ProcessFades(unsigned int currentTime, unsigned int frameTime);
   bool ProcessFading(CFadingTexture& texture, unsigned int frameTime, unsigned int currentTime);
 
@@ -129,6 +134,11 @@ protected:
   // bounded, so fast image changes can't pile up textures
   static constexpr size_t MAX_FADING_TEXTURES = 2;
   std::vector<std::unique_ptr<CFadingTexture>> m_fadingTextures; ///< fading out, oldest first
+
+  // The old texture gives way to the fallback once the next one has been loading this long (ms).
+  static constexpr unsigned int STALE_TEXTURE_DELAY = 1000;
+  // Frame time at which the next texture was first seen loading.
+  std::optional<unsigned int> m_nextLoadStart;
 
   std::string m_nameCurrent{};
   std::string m_nameNext{};
