@@ -76,6 +76,8 @@ protected:
   bool m_resetOnLabelChange;
   bool m_randomized;
   bool m_allLabelsShown = true;
+  unsigned int m_pauseAtStart{0}; // time (ms) to show the start of the text before scrolling
+  unsigned int m_labelStartTime{0}; // time the current label was (re)started
 
   uint32_t m_fadeDepth{0};
 };
