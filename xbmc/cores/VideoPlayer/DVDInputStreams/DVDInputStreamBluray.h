@@ -140,6 +140,24 @@ public:
    */
   bool IsDefaultStream(int pid) const;
 
+  /*!
+   * \brief Check whether the playlist being played presents a stream, ie. whether the stream
+   *        number table of any of its play items lists it.
+   * \param pid The packet identifier of the stream
+   * \return False for an audio or subtitle stream the playlist does not present, true otherwise
+   */
+  bool IsPresentedStream(int pid) const;
+
+  /*!
+   * \brief Check whether a playlist presents a stream (see IsPresentedStream(int)). A playlist
+   *        whose longest play item has no stream number table presents every stream its clip
+   *        carries.
+   * \param title The playlist
+   * \param pid The packet identifier of the stream
+   * \return False for an audio or subtitle stream the playlist does not present, true otherwise
+   */
+  static bool IsPresentedStream(const BLURAY_TITLE_INFO& title, int pid);
+
   void OverlayCallback(const BD_OVERLAY * const);
 #ifdef HAVE_LIBBLURAY_BDJ
   void OverlayCallbackARGB(const struct bd_argb_overlay_s * const);
