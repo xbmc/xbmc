@@ -27,10 +27,14 @@
     return;
 
   auto windowScene = static_cast<UIWindowScene*>(scene);
+  [[IOSScreenManager sharedInstance] deviceSceneConnected:windowScene];
   // UIKit can disconnect the scene in the background and reconnect it later.
   // Kodi keeps running meanwhile, reuse its controller.
   if (g_xbmcController)
+  {
     g_xbmcController.view.window.windowScene = windowScene;
+    [[IOSScreenManager sharedInstance] deviceSceneReconnected:windowScene];
+  }
   else
     g_xbmcController = [[XBMCController alloc] initWithWindowScene:windowScene];
   [g_xbmcController startAnimation];
@@ -65,6 +69,25 @@
 
 @end
 
+@implementation XBMCExternalDisplaySceneDelegate
+
+- (void)scene:(UIScene*)scene
+    willConnectToSession:(UISceneSession*)session
+                 options:(UISceneConnectionOptions*)connectionOptions
+{
+  if ([scene isKindOfClass:UIWindowScene.class])
+    [[IOSScreenManager sharedInstance] externalSceneConnected:static_cast<UIWindowScene*>(scene)];
+}
+
+- (void)sceneDidDisconnect:(UIScene*)scene
+{
+  if ([scene isKindOfClass:UIWindowScene.class])
+    [[IOSScreenManager sharedInstance]
+        externalSceneDisconnected:static_cast<UIWindowScene*>(scene)];
+}
+
+@end
+
 @implementation XBMCApplicationDelegate
 
 - (void)applicationWillTerminate:(UIApplication*)application
@@ -74,40 +97,11 @@
   [g_xbmcController stopAnimation];
 }
 
-- (void)screenDidConnect:(NSNotification *)aNotification
-{
-  [IOSScreenManager updateResolutions];
-}
-
-- (void)screenDidDisconnect:(NSNotification *)aNotification
-{
-  [[IOSScreenManager sharedInstance] screenDisconnect];
-}
-
-- (void)registerScreenNotifications:(BOOL)bRegister
-{
-  NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
-
-  if( bRegister )
-  {
-    //register to screen notifications
-    [nc addObserver:self selector:@selector(screenDidConnect:) name:UIScreenDidConnectNotification object:nil];
-    [nc addObserver:self selector:@selector(screenDidDisconnect:) name:UIScreenDidDisconnectNotification object:nil];
-  }
-  else
-  {
-    //deregister from screen notifications
-    [nc removeObserver:self name:UIScreenDidConnectNotification object:nil];
-    [nc removeObserver:self name:UIScreenDidDisconnectNotification object:nil];
-  }
-}
-
 - (void)applicationDidFinishLaunching:(UIApplication *)application
 {
   PRINT_SIGNATURE();
 
   [[UIDevice currentDevice] setBatteryMonitoringEnabled:YES];
-  [self registerScreenNotifications:YES];
 
   NSError *err = nil;
   if (![[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:&err])

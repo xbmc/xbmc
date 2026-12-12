@@ -109,6 +109,11 @@ const CGFloat timeFadeSecs                    = 2.0;
   return UIInterfaceOrientationMaskLandscape;
 }
 //--------------------------------------------------------------
+- (void)moveToWindowScene:(UIWindowScene*)scene
+{
+  _internalWindow.windowScene = scene;
+}
+//--------------------------------------------------------------
 - (void)startSleepTimer
 {
   NSDate *fireDate = [NSDate dateWithTimeIntervalSinceNow:touchScreenDimTimeoutSecs];

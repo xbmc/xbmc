@@ -13,6 +13,7 @@
 #include "ServiceBroker.h"
 #include "Util.h"
 #include "application/AppInboundProtocol.h"
+#include "application/Application.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
 #include "filesystem/SpecialProtocol.h"
@@ -708,6 +709,9 @@ public:
 {
   m_debugLogSharingPresenter = std::make_unique<DebugLogSharingPresenter>();
   [self setGUIInsetsFromMainThread:NO];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [[IOSScreenManager sharedInstance] kodiStarted];
+  });
 }
 //--------------------------------------------------------------
 - (void)setGUIInsetsFromMainThread:(BOOL)isMainThread
@@ -857,55 +861,59 @@ public:
     switch (receivedEvent.subtype)
     {
       case UIEventSubtypeRemoteControlTogglePlayPause:
-        CServiceBroker::GetAppMessenger()->SendMsg(
+        CServiceBroker::GetAppMessenger()->PostMsg(
             TMSG_GUI_ACTION, WINDOW_INVALID, -1,
             static_cast<void*>(new CAction(ACTION_PLAYER_PLAYPAUSE)));
         break;
       case UIEventSubtypeRemoteControlPlay:
-        CServiceBroker::GetAppMessenger()->SendMsg(
+        CServiceBroker::GetAppMessenger()->PostMsg(
             TMSG_GUI_ACTION, WINDOW_INVALID, -1,
             static_cast<void*>(new CAction(ACTION_PLAYER_PLAY)));
         break;
       case UIEventSubtypeRemoteControlPause:
         // ACTION_PAUSE sometimes cause unpause, use MediaPauseIfPlaying to make sure pause only
-        CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_PAUSE_IF_PLAYING);
+        CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PAUSE_IF_PLAYING);
         break;
       case UIEventSubtypeRemoteControlNextTrack:
-        CServiceBroker::GetAppMessenger()->SendMsg(
+        CServiceBroker::GetAppMessenger()->PostMsg(
             TMSG_GUI_ACTION, WINDOW_INVALID, -1, static_cast<void*>(new CAction(ACTION_NEXT_ITEM)));
         break;
       case UIEventSubtypeRemoteControlPreviousTrack:
-        CServiceBroker::GetAppMessenger()->SendMsg(
+        CServiceBroker::GetAppMessenger()->PostMsg(
             TMSG_GUI_ACTION, WINDOW_INVALID, -1, static_cast<void*>(new CAction(ACTION_PREV_ITEM)));
         break;
       case UIEventSubtypeRemoteControlBeginSeekingForward:
         // use 4X speed forward.
-        CServiceBroker::GetAppMessenger()->SendMsg(
+        CServiceBroker::GetAppMessenger()->PostMsg(
             TMSG_GUI_ACTION, WINDOW_INVALID, -1,
             static_cast<void*>(new CAction(ACTION_PLAYER_FORWARD)));
-        CServiceBroker::GetAppMessenger()->SendMsg(
+        CServiceBroker::GetAppMessenger()->PostMsg(
             TMSG_GUI_ACTION, WINDOW_INVALID, -1,
             static_cast<void*>(new CAction(ACTION_PLAYER_FORWARD)));
         break;
       case UIEventSubtypeRemoteControlBeginSeekingBackward:
         // use 4X speed rewind.
-        CServiceBroker::GetAppMessenger()->SendMsg(
+        CServiceBroker::GetAppMessenger()->PostMsg(
             TMSG_GUI_ACTION, WINDOW_INVALID, -1,
             static_cast<void*>(new CAction(ACTION_PLAYER_REWIND)));
-        CServiceBroker::GetAppMessenger()->SendMsg(
+        CServiceBroker::GetAppMessenger()->PostMsg(
             TMSG_GUI_ACTION, WINDOW_INVALID, -1,
             static_cast<void*>(new CAction(ACTION_PLAYER_REWIND)));
         break;
       case UIEventSubtypeRemoteControlEndSeekingForward:
       case UIEventSubtypeRemoteControlEndSeekingBackward:
       {
-        // restore to normal playback speed.
-        const auto& components = CServiceBroker::GetAppComponents();
-        const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-        if (appPlayer->IsPlaying() && !appPlayer->IsPaused())
-          CServiceBroker::GetAppMessenger()->SendMsg(
-              TMSG_GUI_ACTION, WINDOW_INVALID, -1,
-              static_cast<void*>(new CAction(ACTION_PLAYER_PLAY)));
+        // restore to normal playback speed, checked after the posted seek actions have run
+        static KODI::MESSAGING::ThreadMessageCallback callback{
+            [](void*)
+            {
+              const auto appPlayer =
+                  CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+              if (appPlayer->IsPlaying() && !appPlayer->IsPaused())
+                g_application.OnAction(CAction(ACTION_PLAYER_PLAY));
+            },
+            nullptr};
+        CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &callback);
         break;
       }
       default:
@@ -924,7 +932,7 @@ public:
   if (appPlayer->IsPlaying() && !appPlayer->IsPaused())
   {
     m_isPlayingBeforeInactive = YES;
-    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_PAUSE_IF_PLAYING);
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PAUSE_IF_PLAYING);
   }
   CWinSystemIOS* winSystem = dynamic_cast<CWinSystemIOS*>(CServiceBroker::GetWinSystem());
   winSystem->OnAppFocusChange(false);
@@ -939,7 +947,7 @@ public:
   // when we come back, restore playing if we were.
   if (m_isPlayingBeforeInactive)
   {
-    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_UNPAUSE);
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_UNPAUSE);
     m_isPlayingBeforeInactive = NO;
   }
 }
@@ -953,7 +961,7 @@ public:
   if (appPlayer->IsPlayingVideo() && !appPlayer->IsPaused())
   {
     m_isPlayingBeforeInactive = YES;
-    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_PAUSE_IF_PLAYING);
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PAUSE_IF_PLAYING);
   }
   // check whether we need disable network auto suspend.
   [self rescheduleNetworkAutoSuspend];

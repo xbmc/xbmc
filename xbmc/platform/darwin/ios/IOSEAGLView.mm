@@ -85,6 +85,7 @@
     [self deleteFramebuffer];
     [self createFramebuffer];
     [self setFramebuffer];
+    [[IOSScreenManager sharedInstance] framebufferResized];
   }
 }
 
