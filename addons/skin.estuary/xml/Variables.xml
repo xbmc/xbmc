@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <includes>
+	<variable name="BatteryColorVar">
+		<value condition="String.IsEqual(ListItem.Property(batterystate),charging) | String.IsEqual(ListItem.Property(batterystate),full)">FF85DF9C</value>
+		<value condition="!String.IsEqual(ListItem.Property(batterystate),discharging) | String.IsEmpty(ListItem.Property(battery)) | Integer.IsLess(ListItem.Property(battery),0) | Integer.IsGreater(ListItem.Property(battery),100)">FFFFFFFF</value>
+		<value condition="Integer.IsGreater(ListItem.Property(battery),50)">FFFFC080</value>
+		<value condition="Integer.IsGreater(ListItem.Property(battery),25)">FFFFAA42</value>
+		<value condition="Integer.IsGreater(ListItem.Property(battery),10)">FFFF7038</value>
+		<value>FFFF5050</value>
+	</variable>
 	<variable name="PVRStatusImageVar">
 		<value condition="ListItem.IsRecording">windows/pvr/record.png</value>
 		<value condition="ListItem.HasTimer | ListItem.HasTimerSchedule">windows/pvr/timer.png</value>

@@ -157,6 +157,23 @@ struct PeripheralDeviceMapping
 class PeripheralTypeTranslator
 {
 public:
+  static const char* BatteryStateToString(PeripheralBatteryState state)
+  {
+    switch (state)
+    {
+      case PeripheralBatteryState::DISCHARGING:
+        return "discharging";
+      case PeripheralBatteryState::CHARGING:
+        return "charging";
+      case PeripheralBatteryState::FULL:
+        return "full";
+      case PeripheralBatteryState::WIRED:
+        return "wired";
+      default:
+        return "";
+    }
+  }
+
   static const char* TypeToString(const PeripheralType type)
   {
     switch (type)

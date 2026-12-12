@@ -1941,12 +1941,6 @@
 	<!-- One corner indicator over a running game. The three of them are the
 	     same shape - a backdrop, something to look at, something to read - so
 	     they are described once here and differ only by what they are told. -->
-	<variable name="GameAgentBatteryColorVar">
-		<value condition="String.IsEqual(ListItem.Property(game.batterystate),charging)">button_focus</value>
-		<value condition="Integer.IsGreater(ListItem.Property(game.batterylevel),60)">FF4CAF50</value>
-		<value condition="Integer.IsGreater(ListItem.Property(game.batterylevel),40)">FFFFB300</value>
-		<value>red</value>
-	</variable>
 	<include name="GameAgentBatteryBar">
 		<param name="left" />
 		<param name="threshold" />
@@ -1963,7 +1957,7 @@
 				<top>18</top>
 				<width>12</width>
 				<height>24</height>
-				<texture colordiffuse="$VAR[GameAgentBatteryColorVar]">colors/white.png</texture>
+				<texture colordiffuse="$VAR[BatteryColorVar]">colors/white.png</texture>
 				<visible>Integer.IsGreater(ListItem.Property(game.batterylevel),$PARAM[threshold])</visible>
 			</control>
 		</definition>
