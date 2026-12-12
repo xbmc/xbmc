@@ -45,7 +45,7 @@ public:
 
   virtual void Configure(CVideoBufferDRMPRIME* buffer);
   virtual void SetVideoPlane(CVideoBufferDRMPRIME* buffer, const CRect& destRect);
-  virtual void UpdateVideoPlane();
+  virtual void UpdateVideoPlane(const CRect& destRect);
 
   //! \brief Whether the video plane refused to show pictures of this size
   bool Refuses(uint32_t width, uint32_t height) const;
