@@ -151,11 +151,12 @@ message(STATUS "FFMPEG_CONF: ${ffmpeg_conf}")
 
 set(MAKE_COMMAND $(MAKE))
 if(CMAKE_GENERATOR STREQUAL Ninja)
-  set(MAKE_COMMAND make)
+  find_program(FFMPEG_MAKE NAMES gmake make REQUIRED)
+  set(MAKE_COMMAND ${FFMPEG_MAKE})
   include(ProcessorCount)
   ProcessorCount(N)
   if(NOT N EQUAL 0)
-    set(MAKE_COMMAND make -j${N})
+    set(MAKE_JOBS -j${N})
   endif()
 endif()
 
@@ -173,7 +174,8 @@ externalproject_add(ffmpeg
                     CONFIGURE_COMMAND ${env_vars} <SOURCE_DIR>/configure
                       --prefix=${CMAKE_INSTALL_PREFIX}
                       ${ffmpeg_conf}
-                    BUILD_COMMAND ${MAKE_COMMAND})
+                    BUILD_COMMAND ${MAKE_COMMAND} ${MAKE_JOBS}
+                    INSTALL_COMMAND ${MAKE_COMMAND} install)
 
 install(CODE "Message(Done)")
 
