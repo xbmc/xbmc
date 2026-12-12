@@ -11,6 +11,8 @@
 #include "rendering/dx/DeviceResources.h"
 #include "utils/log.h"
 
+#include "platform/win10/ViewThread.h"
+
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -28,6 +30,7 @@ using namespace Microsoft::WRL;
 using namespace winrt::Windows::ApplicationModel::AppService;
 using namespace winrt::Windows::Graphics::Display;
 using namespace std::chrono_literals;
+using KODI::PLATFORM::WINDOWS10::RunOnViewThread;
 
 namespace
 {
@@ -293,31 +296,37 @@ void CDolbyVisionEffect::SetOutputDevice()
     return;
   }
 
+  // the display information only works on the view's thread
   try
   {
-    const auto display = DisplayInformation::GetForCurrentView();
-    const HRESULT hr = control->SetOutputDevice(static_cast<::IUnknown*>(winrt::get_abi(display)));
-    if (FAILED(hr))
-    {
-      CLog::LogF(LOGWARNING, "SetOutputDevice failed: {:#x}", static_cast<uint32_t>(hr));
-      return;
-    }
+    RunOnViewThread(
+        [&]
+        {
+          const auto display = DisplayInformation::GetForCurrentView();
+          const HRESULT hr =
+              control->SetOutputDevice(static_cast<::IUnknown*>(winrt::get_abi(display)));
+          if (FAILED(hr))
+          {
+            CLog::LogF(LOGWARNING, "SetOutputDevice failed: {:#x}", static_cast<uint32_t>(hr));
+            return;
+          }
 
-    const auto color = display.GetAdvancedColorInfo();
-    const auto red = color.RedPrimary();
-    const auto green = color.GreenPrimary();
-    const auto blue = color.BluePrimary();
-    const auto white = color.WhitePoint();
-    m_displayPrimaries = {red.X, red.Y, green.X, green.Y, blue.X, blue.Y, white.X, white.Y};
-    m_displayMaxLuminance = color.MaxLuminanceInNits();
-    m_displayMinLuminance = color.MinLuminanceInNits();
-    m_hasDisplayColor = m_displayMaxLuminance > 0.0f;
+          const auto color = display.GetAdvancedColorInfo();
+          const auto red = color.RedPrimary();
+          const auto green = color.GreenPrimary();
+          const auto blue = color.BluePrimary();
+          const auto white = color.WhitePoint();
+          m_displayPrimaries = {red.X, red.Y, green.X, green.Y, blue.X, blue.Y, white.X, white.Y};
+          m_displayMaxLuminance = color.MaxLuminanceInNits();
+          m_displayMinLuminance = color.MinLuminanceInNits();
+          m_hasDisplayColor = m_displayMaxLuminance > 0.0f;
 
-    CLog::LogF(LOGDEBUG,
-               "display: maxLum={:.0f} minLum={:.4f} prim={{{:.4f},{:.4f} {:.4f},{:.4f} "
-               "{:.4f},{:.4f} {:.4f},{:.4f}}}",
-               m_displayMaxLuminance, m_displayMinLuminance, red.X, red.Y, green.X, green.Y, blue.X,
-               blue.Y, white.X, white.Y);
+          CLog::LogF(LOGDEBUG,
+                     "display: maxLum={:.0f} minLum={:.4f} prim={{{:.4f},{:.4f} {:.4f},{:.4f} "
+                     "{:.4f},{:.4f} {:.4f},{:.4f}}}",
+                     m_displayMaxLuminance, m_displayMinLuminance, red.X, red.Y, green.X, green.Y,
+                     blue.X, blue.Y, white.X, white.Y);
+        });
   }
   catch (const winrt::hresult_error& e)
   {

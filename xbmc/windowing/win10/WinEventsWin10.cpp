@@ -29,7 +29,10 @@
 #include "utils/log.h"
 #include "windowing/windows/WinKeyMap.h"
 
+#include "platform/win10/ViewThread.h"
 #include "platform/win10/input/RemoteControlXbox.h"
+
+#include <functional>
 
 #include <winrt/Windows.Devices.Input.h>
 
@@ -47,6 +50,7 @@ using namespace winrt::Windows::UI::Input;
 using namespace winrt::Windows::UI::ViewManagement;
 
 using namespace PERIPHERALS;
+using KODI::PLATFORM::WINDOWS10::RunOnViewThread;
 
 static winrt::Point GetScreenPoint(winrt::Point point)
 {
@@ -55,7 +59,26 @@ static winrt::Point GetScreenPoint(winrt::Point point)
 }
 
 CWinEventsWin10::CWinEventsWin10() = default;
-CWinEventsWin10::~CWinEventsWin10() = default;
+CWinEventsWin10::~CWinEventsWin10()
+{
+  if (const auto announcementManager = CServiceBroker::GetAnnouncementManager())
+    announcementManager->RemoveAnnouncer(this);
+  if (m_observingPeripherals && CServiceBroker::IsServiceManagerUp())
+    CServiceBroker::GetPeripherals().UnregisterObserver(this);
+
+  if (!m_windowHandlers)
+    return;
+
+  try
+  {
+    RunOnViewThread([this] { m_windowHandlers.reset(); });
+  }
+  catch (const winrt::hresult_error&)
+  {
+    // the view's thread stopped, so nothing dispatches the handlers any more
+    m_windowHandlers.reset();
+  }
+}
 
 void CWinEventsWin10::InitOSKeymap(void)
 {
@@ -88,10 +111,26 @@ bool CWinEventsWin10::MessagePump()
   bool ret = false;
   std::shared_ptr<CAppInboundProtocol> appPort = CServiceBroker::GetAppPort();
 
-  // processes all pending events and exits immediately
-  CoreWindow::GetForCurrentThread().Dispatcher().ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
+  // processes all pending events and exits immediately, unless the view's thread dispatches them
+  const CoreDispatcher dispatcher = CoreApplication::MainView().Dispatcher();
+  if (dispatcher.HasThreadAccess())
+    dispatcher.ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
+
+  std::function<void()> work;
+  while (m_pumpWork.try_pop(work))
+    work();
 
   TriggerGamepadScan();
+  if (m_remote && CServiceBroker::IsServiceManagerUp())
+  {
+    if (!m_observingPeripherals)
+    {
+      CServiceBroker::GetPeripherals().RegisterObserver(this);
+      m_observingPeripherals = true;
+    }
+    if (m_peripheralsChanged.exchange(false))
+      m_hasJoystickPeripheral = HasJoystickPeripheral();
+  }
 
   XBMC_Event pumpEvent;
   while (m_events.try_pop(pumpEvent))
@@ -105,6 +144,19 @@ bool CWinEventsWin10::MessagePump()
   return ret;
 }
 
+void CWinEventsWin10::ProcessPendingWindowEvents()
+{
+  const CoreDispatcher dispatcher = CoreApplication::MainView().Dispatcher();
+  if (dispatcher.HasThreadAccess())
+    dispatcher.ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
+  else // work of low priority runs after the events that are already pending
+    Wait(dispatcher.RunAsync(CoreDispatcherPriority::Low, [] {}));
+
+  std::function<void()> work;
+  while (m_pumpWork.try_pop(work))
+    work();
+}
+
 size_t CWinEventsWin10::GetQueueSize()
 {
   return m_events.unsafe_size();
@@ -116,29 +168,45 @@ void CWinEventsWin10::InitEventHandlers(const CoreWindow& window)
 
   //window->SetPointerCapture();
 
+  auto& handlers = m_windowHandlers.emplace();
   // window
-  window.SizeChanged({ this, &CWinEventsWin10::OnWindowSizeChanged });
-  window.ResizeStarted({ this, &CWinEventsWin10::OnWindowResizeStarted });
-  window.ResizeCompleted({ this, &CWinEventsWin10::OnWindowResizeCompleted });
-  window.Closed({ this, &CWinEventsWin10::OnWindowClosed});
-  window.VisibilityChanged(CWinEventsWin10::OnVisibilityChanged);
-  window.Activated(CWinEventsWin10::OnWindowActivationChanged);
+  handlers.sizeChanged =
+      window.SizeChanged(winrt::auto_revoke, {this, &CWinEventsWin10::OnWindowSizeChanged});
+  handlers.resizeStarted =
+      window.ResizeStarted(winrt::auto_revoke, {this, &CWinEventsWin10::OnWindowResizeStarted});
+  handlers.resizeCompleted =
+      window.ResizeCompleted(winrt::auto_revoke, {this, &CWinEventsWin10::OnWindowResizeCompleted});
+  handlers.closed = window.Closed(winrt::auto_revoke, {this, &CWinEventsWin10::OnWindowClosed});
+  handlers.visibilityChanged =
+      window.VisibilityChanged(winrt::auto_revoke, {this, &CWinEventsWin10::OnVisibilityChanged});
+  handlers.activated =
+      window.Activated(winrt::auto_revoke, {this, &CWinEventsWin10::OnWindowActivationChanged});
   // mouse, touch and pen
-  window.PointerPressed({ this, &CWinEventsWin10::OnPointerPressed });
-  window.PointerMoved({ this, &CWinEventsWin10::OnPointerMoved });
-  window.PointerReleased({ this, &CWinEventsWin10::OnPointerReleased });
-  window.PointerExited({ this, &CWinEventsWin10::OnPointerExited });
-  window.PointerWheelChanged({ this, &CWinEventsWin10::OnPointerWheelChanged });
+  handlers.pointerPressed =
+      window.PointerPressed(winrt::auto_revoke, {this, &CWinEventsWin10::OnPointerPressed});
+  handlers.pointerMoved =
+      window.PointerMoved(winrt::auto_revoke, {this, &CWinEventsWin10::OnPointerMoved});
+  handlers.pointerReleased =
+      window.PointerReleased(winrt::auto_revoke, {this, &CWinEventsWin10::OnPointerReleased});
+  handlers.pointerExited =
+      window.PointerExited(winrt::auto_revoke, {this, &CWinEventsWin10::OnPointerExited});
+  handlers.pointerWheelChanged = window.PointerWheelChanged(
+      winrt::auto_revoke, {this, &CWinEventsWin10::OnPointerWheelChanged});
   // keyboard
-  window.Dispatcher().AcceleratorKeyActivated({ this, &CWinEventsWin10::OnAcceleratorKeyActivated });
+  handlers.acceleratorKeyActivated = window.Dispatcher().AcceleratorKeyActivated(
+      winrt::auto_revoke, {this, &CWinEventsWin10::OnAcceleratorKeyActivated});
   // display
   DisplayInformation currentDisplayInformation = DisplayInformation::GetForCurrentView();
-  currentDisplayInformation.DpiChanged(CWinEventsWin10::OnDpiChanged);
-  currentDisplayInformation.OrientationChanged(CWinEventsWin10::OnOrientationChanged);
-  DisplayInformation::DisplayContentsInvalidated(CWinEventsWin10::OnDisplayContentsInvalidated);
+  handlers.dpiChanged = currentDisplayInformation.DpiChanged(
+      winrt::auto_revoke, {this, &CWinEventsWin10::OnDpiChanged});
+  handlers.orientationChanged = currentDisplayInformation.OrientationChanged(
+      winrt::auto_revoke, {this, &CWinEventsWin10::OnOrientationChanged});
+  handlers.displayContentsInvalidated = DisplayInformation::DisplayContentsInvalidated(
+      winrt::auto_revoke, {this, &CWinEventsWin10::OnDisplayContentsInvalidated});
   // system
   SystemNavigationManager sysNavManager = SystemNavigationManager::GetForCurrentView();
-  sysNavManager.BackRequested(CWinEventsWin10::OnBackRequested);
+  handlers.backRequested =
+      sysNavManager.BackRequested(winrt::auto_revoke, {this, &CWinEventsWin10::OnBackRequested});
 
   // requirement for backgroup playback
   m_smtc = SystemMediaTransportControls::GetForCurrentView();
@@ -156,7 +224,8 @@ void CWinEventsWin10::InitEventHandlers(const CoreWindow& window)
     m_smtc.IsChannelDownEnabled(true);
     if (CSysInfo::GetWindowsDeviceFamily() != CSysInfo::WindowsDeviceFamily::Xbox)
     {
-      m_smtc.ButtonPressed(CWinEventsWin10::OnSystemMediaButtonPressed);
+      handlers.systemMediaButtonPressed = m_smtc.ButtonPressed(
+          winrt::auto_revoke, {this, &CWinEventsWin10::OnSystemMediaButtonPressed});
     }
     m_smtc.IsEnabled(true);;
     CServiceBroker::GetAnnouncementManager()->AddAnnouncer(this, ANNOUNCEMENT::Player);
@@ -188,11 +257,17 @@ void CWinEventsWin10::UpdateWindowSize()
              CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_fullScreen ? "true"
                                                                                          : "false");
 
-  auto appView = ApplicationView::GetForCurrentView();
-  appView.SetDesiredBoundsMode(ApplicationViewBoundsMode::UseCoreWindow);
+  const bool isFullScreenMode = RunOnViewThread(
+      []
+      {
+        auto appView = ApplicationView::GetForCurrentView();
+        appView.SetDesiredBoundsMode(ApplicationViewBoundsMode::UseCoreWindow);
+        return appView.IsFullScreenMode();
+      });
 
   // seems app has lost FS mode it may occurs if an user use core window's button
-  if (CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_fullScreen && !appView.IsFullScreenMode())
+  if (CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_fullScreen &&
+      !isFullScreenMode)
     CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_fullScreen = false;
 
   XBMC_Event newEvent = {};
@@ -203,6 +278,12 @@ void CWinEventsWin10::UpdateWindowSize()
   if (g_application.GetRenderGUI() && !DX::Windowing()->IsAlteringWindow() &&
       newEvent.resize.width > 0 && newEvent.resize.height > 0)
     MessagePush(&newEvent);
+}
+
+void CWinEventsWin10::Notify(const Observable&, const ObservableMessage msg)
+{
+  if (msg == ObservableMessagePeripheralsChanged)
+    m_peripheralsChanged = true;
 }
 
 bool CWinEventsWin10::HasJoystickPeripheral() const
@@ -236,26 +317,37 @@ void CWinEventsWin10::OnResize(float width, float height)
 // Window event handlers.
 void CWinEventsWin10::OnWindowSizeChanged(const CoreWindow&, const WindowSizeChangedEventArgs& args)
 {
-  OnResize(args.Size().Width, args.Size().Height);
+  const auto size = args.Size();
+  m_pumpWork.push([this, size] { OnResize(size.Width, size.Height); });
 }
 
 void CWinEventsWin10::OnWindowResizeStarted(const CoreWindow& sender, const winrt::IInspectable&)
 {
   CLog::LogF(LOGDEBUG, "window resize started.");
-  m_logicalPosX = sender.Bounds().X;
-  m_logicalPosY = sender.Bounds().Y;
-  m_sizeChanging = true;
+  const auto bounds = sender.Bounds();
+  m_pumpWork.push(
+      [this, bounds]
+      {
+        m_logicalPosX = bounds.X;
+        m_logicalPosY = bounds.Y;
+        m_sizeChanging = true;
+      });
 }
 
 void CWinEventsWin10::OnWindowResizeCompleted(const CoreWindow& sender, const winrt::IInspectable&)
 {
   CLog::LogF(LOGDEBUG, "window resize completed.");
-  m_sizeChanging = false;
+  const auto bounds = sender.Bounds();
+  m_pumpWork.push(
+      [this, bounds]
+      {
+        m_sizeChanging = false;
 
-  if (m_logicalPosX != sender.Bounds().X || m_logicalPosY != sender.Bounds().Y)
-    m_bMoved = true;
+        if (m_logicalPosX != bounds.X || m_logicalPosY != bounds.Y)
+          m_bMoved = true;
 
-  HandleWindowSizeChanged();
+        HandleWindowSizeChanged();
+      });
 }
 
 void CWinEventsWin10::HandleWindowSizeChanged()
@@ -277,48 +369,54 @@ void CWinEventsWin10::HandleWindowSizeChanged()
 
 void CWinEventsWin10::OnVisibilityChanged(const CoreWindow& sender, const VisibilityChangedEventArgs& args)
 {
-  bool active = g_application.GetRenderGUI();
-  std::shared_ptr<CAppInboundProtocol> appPort = CServiceBroker::GetAppPort();
-  if (appPort)
-    appPort->SetRenderGUI(args.Visible());
+  m_pumpWork.push(
+      [visible = args.Visible()]
+      {
+        bool active = g_application.GetRenderGUI();
+        std::shared_ptr<CAppInboundProtocol> appPort = CServiceBroker::GetAppPort();
+        if (appPort)
+          appPort->SetRenderGUI(visible);
 
-  if (g_application.GetRenderGUI() != active)
-    DX::Windowing()->NotifyAppActiveChange(g_application.GetRenderGUI());
-  CLog::LogF(LOGDEBUG, "window is {}", g_application.GetRenderGUI() ? "shown" : "hidden");
+        if (g_application.GetRenderGUI() != active)
+          DX::Windowing()->NotifyAppActiveChange(g_application.GetRenderGUI());
+        CLog::LogF(LOGDEBUG, "window is {}", g_application.GetRenderGUI() ? "shown" : "hidden");
+      });
 }
 
 void CWinEventsWin10::OnWindowActivationChanged(const CoreWindow& sender, const WindowActivatedEventArgs& args)
 {
-  bool active = g_application.GetRenderGUI();
-  if (args.WindowActivationState() == CoreWindowActivationState::Deactivated)
-  {
-    std::shared_ptr<CAppInboundProtocol> appPort = CServiceBroker::GetAppPort();
-    if (appPort)
-      appPort->SetRenderGUI(DX::Windowing()->WindowedMode());
-  }
-  else if (args.WindowActivationState() == CoreWindowActivationState::PointerActivated
-    || args.WindowActivationState() == CoreWindowActivationState::CodeActivated)
-  {
-    std::shared_ptr<CAppInboundProtocol> appPort = CServiceBroker::GetAppPort();
-    if (appPort)
-      appPort->SetRenderGUI(true);
-  }
-  if (g_application.GetRenderGUI() != active)
-    DX::Windowing()->NotifyAppActiveChange(g_application.GetRenderGUI());
+  m_pumpWork.push(
+      [state = args.WindowActivationState()]
+      {
+        bool active = g_application.GetRenderGUI();
+        if (state == CoreWindowActivationState::Deactivated)
+        {
+          std::shared_ptr<CAppInboundProtocol> appPort = CServiceBroker::GetAppPort();
+          if (appPort)
+            appPort->SetRenderGUI(DX::Windowing()->WindowedMode());
+        }
+        else if (state == CoreWindowActivationState::PointerActivated ||
+                 state == CoreWindowActivationState::CodeActivated)
+        {
+          std::shared_ptr<CAppInboundProtocol> appPort = CServiceBroker::GetAppPort();
+          if (appPort)
+            appPort->SetRenderGUI(true);
+        }
+        if (g_application.GetRenderGUI() != active)
+          DX::Windowing()->NotifyAppActiveChange(g_application.GetRenderGUI());
 
-  if (CServiceBroker::IsLoggingUp())
-    CLog::LogF(LOGDEBUG, "window is {}", g_application.GetRenderGUI() ? "active" : "inactive");
+        if (CServiceBroker::IsLoggingUp())
+          CLog::LogF(LOGDEBUG, "window is {}",
+                     g_application.GetRenderGUI() ? "active" : "inactive");
+      });
 }
 
 void CWinEventsWin10::OnWindowClosed(const CoreWindow& sender, const CoreWindowEventArgs& args)
 {
-  // send quit command to the application if it's still running
-  if (!g_application.m_bStop)
-  {
-    XBMC_Event newEvent = {};
-    newEvent.type = XBMC_QUIT;
-    MessagePush(&newEvent);
-  }
+  // the XBMC_QUIT handler checks whether the application is stopping already
+  XBMC_Event newEvent = {};
+  newEvent.type = XBMC_QUIT;
+  MessagePush(&newEvent);
 }
 
 void CWinEventsWin10::OnPointerPressed(const CoreWindow&, const PointerEventArgs& args)
@@ -330,7 +428,12 @@ void CWinEventsWin10::OnPointerPressed(const CoreWindow&, const PointerEventArgs
 
   if (point.PointerDevice().PointerDeviceType() == PointerDeviceType::Touch)
   {
-    CGenericTouchInputHandler::GetInstance().HandleTouchInput(TouchInputDown, position.X, position.Y, point.Timestamp(), 0, 10);
+    m_pumpWork.push(
+        [x = position.X, y = position.Y, time = point.Timestamp()]
+        {
+          CGenericTouchInputHandler::GetInstance().HandleTouchInput(TouchInputDown, x, y, time, 0,
+                                                                    10);
+        });
     return;
   }
   else
@@ -365,8 +468,13 @@ void CWinEventsWin10::OnPointerMoved(const CoreWindow&, const PointerEventArgs& 
   {
     if (point.IsInContact())
     {
-      CGenericTouchInputHandler::GetInstance().UpdateTouchPointer(0, position.X, position.Y, point.Timestamp(), 10.f);
-      CGenericTouchInputHandler::GetInstance().HandleTouchInput(TouchInputMove, position.X, position.Y, point.Timestamp(), 0, 10.f);
+      m_pumpWork.push(
+          [x = position.X, y = position.Y, time = point.Timestamp()]
+          {
+            CGenericTouchInputHandler::GetInstance().UpdateTouchPointer(0, x, y, time, 10.f);
+            CGenericTouchInputHandler::GetInstance().HandleTouchInput(TouchInputMove, x, y, time, 0,
+                                                                      10.f);
+          });
     }
     return;
   }
@@ -385,7 +493,12 @@ void CWinEventsWin10::OnPointerReleased(const CoreWindow&, const PointerEventArg
 
   if (point.PointerDevice().PointerDeviceType() == PointerDeviceType::Touch)
   {
-    CGenericTouchInputHandler::GetInstance().HandleTouchInput(TouchInputUp, position.X, position.Y, point.Timestamp(), 0, 10);
+    m_pumpWork.push(
+        [x = position.X, y = position.Y, time = point.Timestamp()]
+        {
+          CGenericTouchInputHandler::GetInstance().HandleTouchInput(TouchInputUp, x, y, time, 0,
+                                                                    10);
+        });
     return;
   }
 
@@ -411,7 +524,12 @@ void CWinEventsWin10::OnPointerExited(const CoreWindow&, const PointerEventArgs&
 
   if (point.PointerDevice().PointerDeviceType() == PointerDeviceType::Touch)
   {
-    CGenericTouchInputHandler::GetInstance().HandleTouchInput(TouchInputAbort, position.X, position.Y, point.Timestamp(), 0, 10);
+    m_pumpWork.push(
+        [x = position.X, y = position.Y, time = point.Timestamp()]
+        {
+          CGenericTouchInputHandler::GetInstance().HandleTouchInput(TouchInputAbort, x, y, time, 0,
+                                                                    10);
+        });
   }
 }
 
@@ -495,14 +613,13 @@ void CWinEventsWin10::OnAcceleratorKeyActivated(const CoreDispatcher& sender,
        args.EventType() == CoreAcceleratorKeyEventType::SystemKeyDown ||
        args.EventType() == CoreAcceleratorKeyEventType::KeyUp ||
        args.EventType() == CoreAcceleratorKeyEventType::SystemKeyUp) &&
-      CRemoteControlXbox::IsMappedGamepadVirtualKey(args.VirtualKey()) && !HasJoystickPeripheral())
+      CRemoteControlXbox::IsMappedGamepadVirtualKey(args.VirtualKey()) && !m_hasJoystickPeripheral)
   {
     if ((!args.KeyStatus().WasKeyDown || args.KeyStatus().IsKeyReleased) &&
         m_gamepadInputScanTimeout.IsTimePast())
     {
       m_gamepadInputScanTimeout.Set(std::chrono::seconds(5));
       m_gamepadScanRequested->store(true);
-      TriggerGamepadScan();
     }
     m_remote->HandleAcceleratorKey(sender, args);
     return;
@@ -576,9 +693,13 @@ void CWinEventsWin10::OnDpiChanged(const DisplayInformation& sender, const winrt
   // you should always retrieve it using the GetDpi method.
   // See DeviceResources.cpp for more details.
   //critical_section::scoped_lock lock(m_deviceResources->GetCriticalSection());
-  RECT resizeRect = { 0,0,0,0 };
-  DX::Windowing()->DPIChanged(sender.LogicalDpi(), resizeRect);
-  CGenericTouchInputHandler::GetInstance().SetScreenDPI(DX::DisplayMetrics::Dpi100);
+  m_pumpWork.push(
+      [dpi = sender.LogicalDpi()]
+      {
+        RECT resizeRect = {0, 0, 0, 0};
+        DX::Windowing()->DPIChanged(dpi, resizeRect);
+        CGenericTouchInputHandler::GetInstance().SetScreenDPI(DX::DisplayMetrics::Dpi100);
+      });
 }
 
 void CWinEventsWin10::OnOrientationChanged(const DisplayInformation&, const winrt::IInspectable&)
@@ -593,7 +714,7 @@ void CWinEventsWin10::OnOrientationChanged(const DisplayInformation&, const winr
 void CWinEventsWin10::OnDisplayContentsInvalidated(const DisplayInformation&, const winrt::IInspectable&)
 {
   CLog::LogF(LOGDEBUG, "on event");
-  DX::DeviceResources::Get()->ValidateDevice();
+  m_pumpWork.push([] { DX::DeviceResources::Get()->ValidateDevice(); });
 }
 
 void CWinEventsWin10::OnBackRequested(const winrt::IInspectable&, const BackRequestedEventArgs& args)
