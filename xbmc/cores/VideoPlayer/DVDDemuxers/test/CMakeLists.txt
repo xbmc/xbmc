@@ -1,4 +1,5 @@
 set(SOURCES TestCCBitstreamParser.cpp
+            TestDVDDemuxCC.cpp
             TestDVDDemuxClient.cpp
             TestDVDDemuxUtils.cpp)
 
