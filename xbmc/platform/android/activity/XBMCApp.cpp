@@ -793,11 +793,14 @@ CRect CXBMCApp::MapRenderToDroid(const CRect& srcRect)
   float scaleY = 1.0;
 
   CJNIRect r = getDisplayRect();
-  if (r.width() && r.height())
+  const int width = r.width();
+  const int height = r.height();
+  if (width && height)
   {
-    RESOLUTION_INFO renderRes = CDisplaySettings::GetInstance().GetResolutionInfo(CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution());
-    scaleX = (double)r.width() / renderRes.iWidth;
-    scaleY = (double)r.height() / renderRes.iHeight;
+    const RESOLUTION_INFO& renderRes = CDisplaySettings::GetInstance().GetResolutionInfo(
+        CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution());
+    scaleX = static_cast<double>(width) / renderRes.iWidth;
+    scaleY = static_cast<double>(height) / renderRes.iHeight;
   }
 
   return CRect(srcRect.x1 * scaleX, srcRect.y1 * scaleY, srcRect.x2 * scaleX, srcRect.y2 * scaleY);
@@ -1519,22 +1522,23 @@ void CXBMCApp::doFrame(int64_t frameTimeNanos)
     m_syncImpl->FrameCallback(frameTimeNanos);
 
   // Calculate the time, when next surface buffer should be rendered
-  m_frameTimeNanos = frameTimeNanos;
+  m_frameTimeNanos.store(frameTimeNanos, std::memory_order_relaxed);
 
   m_vsyncEvent.Set();
 }
 
 int64_t CXBMCApp::GetNextFrameTime() const
 {
+  const int64_t frameTimeNanos = m_frameTimeNanos.load(std::memory_order_relaxed);
   if (m_refreshRate > 0.0001f)
-    return m_frameTimeNanos + static_cast<int64_t>(1500000000ll / m_refreshRate);
+    return frameTimeNanos + static_cast<int64_t>(1500000000ll / m_refreshRate);
   else
-    return m_frameTimeNanos;
+    return frameTimeNanos;
 }
 
 float CXBMCApp::GetFrameLatencyMs() const
 {
-  return (CurrentHostCounter() - m_frameTimeNanos) * 0.000001;
+  return (CurrentHostCounter() - m_frameTimeNanos.load(std::memory_order_relaxed)) * 0.000001;
 }
 
 bool CXBMCApp::WaitVSync(unsigned int milliSeconds)
