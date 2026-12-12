@@ -14550,7 +14550,19 @@ msgctxt "#20479"
 msgid "Watched Mode"
 msgstr ""
 
-#empty strings from id 20480 to 21329
+#. Label of the setting of a tv show source for the levels of folders grouping its shows
+#: xbmc/settings/dialogs/GUIDialogContentSettings.cpp
+msgctxt "#20480"
+msgid "Folder levels above the TV shows"
+msgstr ""
+
+#. Help text of the setting of a tv show source for the levels of folders grouping its shows
+#: xbmc/settings/dialogs/GUIDialogContentSettings.cpp
+msgctxt "#20481"
+msgid "The number of folder levels, such as genres, between the selected folder and the folders of its TV shows. 0 if each of its folders is a TV show. A folder holding a .tvshow file is a TV show's folder at any level."
+msgstr ""
+
+#empty strings from id 20482 to 21329
 #up to 21329 is reserved for the video db !! !
 
 #: system/settings/settings.xml
