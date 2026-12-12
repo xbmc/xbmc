@@ -104,6 +104,11 @@ AC_ARG_WITH([rendersystem],
   [render system to use])],
   [app_rendersystem=$withval])
 
+AC_ARG_WITH([target-platform],
+  [AS_HELP_STRING([--with-target-platform],
+  [windowing platforms to build the dependencies for (linux), e.g. "wayland gbm" [host default]])],
+  [use_target_platform=$withval])
+
 AC_ARG_WITH([target-cflags],
   [AS_HELP_STRING([--with-target-cflags],
   [C compiler flags (target)])],
@@ -570,6 +575,13 @@ case $host in
   *)
     AC_MSG_ERROR(unsupported host ($use_host))
 esac
+
+if test -n "$use_target_platform"; then
+  if test "$platform_os" != "linux"; then
+    AC_MSG_ERROR(--with-target-platform is only supported for linux)
+  fi
+  target_platform=$use_target_platform
+fi
 
 case $use_platform in
   ios|ios-simulator|tvos|tvos-simulator|macos)
