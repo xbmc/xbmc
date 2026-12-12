@@ -165,22 +165,19 @@
   menuRecognizer.delegate = self;
   [g_xbmcController.glView addGestureRecognizer:menuRecognizer];
 
-  if (@available(tvOS 14.3, *)) {
-    auto pageUpTypes = @[ @(UIPressTypePageUp) ];
-    auto pageUpRecognizer =
-        [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(pageUpPressed:)];
-    pageUpRecognizer.allowedPressTypes = pageUpTypes;
-    pageUpRecognizer.delegate = self;
-    [g_xbmcController.glView addGestureRecognizer:pageUpRecognizer];
+  auto pageUpTypes = @[ @(UIPressTypePageUp) ];
+  auto pageUpRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self
+                                                                  action:@selector(pageUpPressed:)];
+  pageUpRecognizer.allowedPressTypes = pageUpTypes;
+  pageUpRecognizer.delegate = self;
+  [g_xbmcController.glView addGestureRecognizer:pageUpRecognizer];
 
-    auto pageDownTypes = @[ @(UIPressTypePageDown) ];
-    auto pageDownRecognizer =
-        [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(pageDownPressed:)];
-    pageDownRecognizer.allowedPressTypes = pageDownTypes;
-    pageDownRecognizer.delegate = self;
-    [g_xbmcController.glView addGestureRecognizer:pageDownRecognizer];
-  }
-
+  auto pageDownTypes = @[ @(UIPressTypePageDown) ];
+  auto pageDownRecognizer =
+      [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(pageDownPressed:)];
+  pageDownRecognizer.allowedPressTypes = pageDownTypes;
+  pageDownRecognizer.delegate = self;
+  [g_xbmcController.glView addGestureRecognizer:pageDownRecognizer];
 
   auto playPauseTypes = @[ @(UIPressTypePlayPause) ];
   auto playPauseRecognizer =
