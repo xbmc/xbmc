@@ -2,7 +2,7 @@ WORKSPACE=${WORKSPACE:-$( cd $(dirname $0)/../../.. ; pwd -P )}
 XBMC_PLATFORM_DIR=osx-arm64
 . $WORKSPACE/tools/buildsteps/defaultenv
 
-cd $WORKSPACE/build;make -j$BUILDTHREADS dmg
+buildKodi --target dmg || exit 1
 cd $WORKSPACE/build/tools/darwin/packaging/osx/
 
 #rename for upload

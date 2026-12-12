@@ -2,11 +2,12 @@ WORKSPACE=${WORKSPACE:-$( cd $(dirname $0)/../../.. ; pwd -P )}
 XBMC_PLATFORM_DIR=linux
 . $WORKSPACE/tools/buildsteps/defaultenv
 
-cd $WORKSPACE/build;make -j$BUILDTHREADS kodi-test
+buildKodi --target kodi-test || exit 1
+cd "$WORKSPACE" || exit 1
 if [ "$Configuration" != "Coverage" ]; then
-  cd $WORKSPACE;build/kodi-test --gtest_output=xml:gtestresults.xml
+  build/kodi-test --gtest_output=xml:gtestresults.xml
 else
-  cd $WORKSPACE/build;GTEST_OUTPUT="xml:$WORKSPACE/gtestresults.xml" make coverage
+  GTEST_OUTPUT="xml:$WORKSPACE/gtestresults.xml" buildKodi --target coverage || exit 1
 fi
 
 awk '{ if ($1 == "<testcase" && match($0, "notrun")) print substr($0,0,length($0)-2) "><skipped/></testcase>"; else print $0;}' gtestresults.xml > gtestresults-skipped.xml
