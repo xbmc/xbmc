@@ -14,50 +14,49 @@
 
 namespace KODI::UTILS::BITSTREAM
 {
-std::vector<SeiMessage> ReadSeiMessages(std::span<const uint8_t> rbsp, size_t headerSize)
+CSeiMessageReader::CSeiMessageReader(std::span<const uint8_t> rbsp, size_t headerSize)
+  : m_rbsp(rbsp),
+    m_position(headerSize),
+    m_done(rbsp.size() <= headerSize + 2)
 {
-  std::vector<SeiMessage> messages;
-  if (rbsp.size() <= headerSize + 2)
-    return messages;
+}
 
-  size_t position{headerSize};
-  // A value coded as 0xFF bytes, each adding 255, and a last byte. Nothing where the unit ends
-  // first, or where the value would overflow a size_t.
-  const auto readValue{[rbsp, &position]() -> std::optional<size_t>
-                       {
-                         size_t value{0};
-                         while (position < rbsp.size())
-                         {
-                           const uint8_t byte{rbsp[position++]};
-                           if (value > std::numeric_limits<size_t>::max() - byte)
-                             return {};
-                           value += byte;
-                           if (byte != 0xFF)
-                             return value;
-                         }
-                         return {};
-                       }};
+bool CSeiMessageReader::Next(SeiMessage& message)
+{
+  if (m_done)
+    return false;
 
-  while (true)
+  const size_t messageOffset{m_position};
+  const std::optional<size_t> payloadType{ReadValue()};
+  const std::optional<size_t> payloadSize{payloadType ? ReadValue() : std::nullopt};
+  if (!payloadSize || *payloadSize > m_rbsp.size() - m_position)
   {
-    SeiMessage message;
-    message.messageOffset = position;
-    const std::optional<size_t> payloadType{readValue()};
-    if (!payloadType)
-      break;
-    const std::optional<size_t> payloadSize{readValue()};
-    if (!payloadSize || *payloadSize > rbsp.size() - position)
-      break;
-
-    message.payloadType = *payloadType;
-    message.payloadSize = *payloadSize;
-    message.payloadOffset = position;
-    position += message.payloadSize;
-    messages.emplace_back(message);
-
-    if (rbsp.size() - position <= 1)
-      break;
+    m_done = true;
+    return false;
   }
-  return messages;
+
+  message.payloadType = *payloadType;
+  message.payloadSize = *payloadSize;
+  message.messageOffset = messageOffset;
+  message.payloadOffset = m_position;
+  m_position += message.payloadSize;
+  // A byte or less left is the trailing bits
+  m_done = m_rbsp.size() - m_position <= 1;
+  return true;
+}
+
+std::optional<size_t> CSeiMessageReader::ReadValue()
+{
+  size_t value{0};
+  while (m_position < m_rbsp.size())
+  {
+    const uint8_t byte{m_rbsp[m_position++]};
+    if (value > std::numeric_limits<size_t>::max() - byte)
+      return {};
+    value += byte;
+    if (byte != 0xFF)
+      return value;
+  }
+  return {};
 }
 } // namespace KODI::UTILS::BITSTREAM

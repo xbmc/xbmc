@@ -97,7 +97,9 @@ void CH264CCBitstreamParser::ParseSEINALUnit(std::span<const uint8_t> buf,
   // Payload sizes count the bytes of the RBSP, so remove the emulation prevention bytes first
   RemoveEmulationPrevention(buf, NalHeaderSize(NalCodec::H264), m_rbsp);
 
-  for (const SeiMessage& message : ReadSeiMessages(m_rbsp, NalHeaderSize(NalCodec::H264)))
+  CSeiMessageReader reader(m_rbsp, NalHeaderSize(NalCodec::H264));
+  SeiMessage message;
+  while (reader.Next(message))
   {
     // Check if this is user_data_registered_itu_t_t35 (type 4) with GA94 CC data
     if (message.payloadType == 4)

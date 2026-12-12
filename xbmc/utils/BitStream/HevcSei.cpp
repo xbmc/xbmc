@@ -20,7 +20,9 @@ std::vector<CHevcSei> CHevcSei::ParseSeiRbspInternal(const uint8_t* buf, const s
 
   // nal_type == SEI_PREFIX should already be verified by caller
   std::vector<CHevcSei> messages;
-  for (const SeiMessage& message : ReadSeiMessages({buf, len}, NalHeaderSize(NalCodec::HEVC)))
+  CSeiMessageReader reader({buf, len}, NalHeaderSize(NalCodec::HEVC));
+  SeiMessage message;
+  while (reader.Next(message))
   {
     CHevcSei& sei{messages.emplace_back()};
     sei.m_payloadType = message.payloadType;

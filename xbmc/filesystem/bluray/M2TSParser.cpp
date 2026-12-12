@@ -1679,8 +1679,9 @@ bool ParseSEI(const std::span<std::byte>& buffer, bool prefixSei, TSVideoStreamI
     return false;
 
   // The unit's messages, after its NAL unit header, which the caller has left out
-  for (const SeiMessage& message :
-       ReadSeiMessages({reinterpret_cast<const uint8_t*>(buffer.data()), buffer.size()}, 0))
+  CSeiMessageReader reader({reinterpret_cast<const uint8_t*>(buffer.data()), buffer.size()}, 0);
+  SeiMessage message;
+  while (reader.Next(message))
   {
     CLog::LogFC(LOGDEBUG, LOGBLURAY, "Parsing SEI - payload type {}", message.payloadType);
 
