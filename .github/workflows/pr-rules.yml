@@ -34,6 +34,11 @@ jobs:
             }))
               .filter(file => file.status === 'added' || file.status === 'modified')
               .map(file => file.filename)
+            const commits = await github.paginate(github.rest.pulls.listCommits, {
+              ...context.repo,
+              pull_number: pr.number,
+              per_page: 100
+            })
 
             const errors = []
             if (!pr.milestone)
@@ -50,6 +55,10 @@ jobs:
               errors.push('Title must not contain [RFC] or [WIP]')
             if (files.includes('version.txt') && !files.includes('tools/Linux/kodi.metainfo.xml.in'))
               errors.push('version.txt is changed, so tools/Linux/kodi.metainfo.xml.in must be changed too')
+            const unsquashed = commits.filter(commit =>
+              /^(fixup|squash|amend)! /.test(commit.commit.message))
+            if (unsquashed.length)
+              errors.push(`Commits must be squashed: ${unsquashed.map(commit => commit.sha.slice(0, 10)).join(', ')}`)
 
             if (errors.length)
               core.setFailed(errors.join('\n'))
