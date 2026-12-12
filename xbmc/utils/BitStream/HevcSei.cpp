@@ -85,10 +85,8 @@ std::pair<bool, std::vector<uint8_t>> CHevcSei::RemoveHdr10PlusFromSeiNalu(const
       // Multiple SEI messages in NALU, remove only the HDR10+ one
       buf.erase(std::next(buf.begin(), msg->m_msgOffset),
                 std::next(buf.begin(), msg->m_payloadOffset + msg->m_payloadSize));
-      std::vector<uint8_t> nal;
       KODI::UTILS::BITSTREAM::AddEmulationPrevention(
-          buf, KODI::UTILS::BITSTREAM::NalHeaderSize(KODI::UTILS::BITSTREAM::NalCodec::HEVC), nal);
-      buf = std::move(nal);
+          buf, KODI::UTILS::BITSTREAM::NalHeaderSize(KODI::UTILS::BITSTREAM::NalCodec::HEVC));
     }
     else
     {

@@ -112,12 +112,11 @@ void RemoveEmulationPrevention(std::span<const uint8_t> nal,
                                std::vector<uint8_t>& rbsp);
 
 /*!
- * \brief Inserts emulation prevention bytes into a NAL unit, a 0x03 before each byte of 0 to 3
- * that follows two zero bytes, as an encoder does
- * \param headerSize the bytes at its start that are copied as they are, its header
- * \param[out] nal the unit with them; cleared first
+ * \brief Inserts emulation prevention bytes into a NAL unit in place, a 0x03 before each byte of 0
+ * to 3 that follows two zero bytes, as an encoder does. Allocates only where the unit has too
+ * little capacity for them, as it seldom has after an SEI message is taken out of it.
+ * \param[in,out] nal the unit's RBSP, then the unit
+ * \param headerSize the bytes at its start that are left as they are, its header
  */
-void AddEmulationPrevention(std::span<const uint8_t> rbsp,
-                            size_t headerSize,
-                            std::vector<uint8_t>& nal);
+void AddEmulationPrevention(std::vector<uint8_t>& nal, size_t headerSize);
 } // namespace KODI::UTILS::BITSTREAM

@@ -217,11 +217,13 @@ TEST(TestNalUnits, EmulationPrevention)
   RemoveEmulationPrevention(Bytes{0x06, 0x00, 0x03, 0x00, 0x00, 0x03, 0x03}, 1, rbsp);
   EXPECT_EQ(rbsp, (Bytes{0x06, 0x00, 0x03, 0x00, 0x00, 0x03}));
 
-  // Inserting them gives the unit back
-  Bytes again;
-  AddEmulationPrevention(Bytes{0x4E, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x80}, 2,
-                         again);
+  // Inserting them gives the unit back, in the unit's own memory where it has room for them
+  Bytes again{0x4E, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x80};
+  again.reserve(again.size() + 2);
+  const uint8_t* const memory{again.data()};
+  AddEmulationPrevention(again, 2);
   EXPECT_EQ(again, (Bytes{0x4E, 0x01, 0x00, 0x00, 0x03, 0x00, 0x00, 0x03, 0x01, 0x00, 0x00, 0x80}));
+  EXPECT_EQ(again.data(), memory);
 
   // and the two are each other's inverse for any RBSP
   std::mt19937 random(30257);
@@ -232,8 +234,8 @@ TEST(TestNalUnits, EmulationPrevention)
     for (int i = 0; i < run; ++i)
       original.push_back(static_cast<uint8_t>(byte(random)));
     original.push_back(0x80);
-    Bytes coded;
-    AddEmulationPrevention(original, 1, coded);
+    Bytes coded{original};
+    AddEmulationPrevention(coded, 1);
     EXPECT_EQ(std::ranges::search(coded, Bytes{0x00, 0x00, 0x01}).size(), 0u) << run;
     RemoveEmulationPrevention(coded, 1, rbsp);
     EXPECT_EQ(rbsp, original) << run;
