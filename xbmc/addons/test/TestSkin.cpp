@@ -13,6 +13,7 @@
 #include "addons/addoninfo/AddonInfoBuilder.h"
 #include "application/Application.h"
 #include "guilib/GUIComponent.h"
+#include "interfaces/AnnouncementManager.h"
 #include "messaging/ApplicationMessenger.h"
 #include "messaging/IMessageTarget.h"
 #include "messaging/ThreadMessage.h"
@@ -71,12 +72,15 @@ TEST(TestSkin, PostInstallLoadsSkinOnlyAfterStartup)
 
   const auto previousMessenger = CServiceBroker::GetAppMessenger();
   auto* previousGUI = CServiceBroker::GetGUI();
+  const auto previousAnnouncements = CServiceBroker::GetAnnouncementManager();
   auto& initLevel = g_application.m_ServiceManager->init_level;
   const int previousLevel = initLevel;
   auto messenger = std::make_shared<CApplicationMessenger>();
   messenger->RegisterReceiver(&target);
   messenger->SetGUIThread(std::this_thread::get_id());
   CServiceBroker::RegisterAppMessenger(messenger);
+  CServiceBroker::RegisterAnnouncementManager(
+      std::make_shared<ANNOUNCEMENT::CAnnouncementManager>());
   {
     CTestGUIComponent gui;
     CSkinInfo skin{SkinWithAspect("16:9")};
@@ -92,5 +96,9 @@ TEST(TestSkin, PostInstallLoadsSkinOnlyAfterStartup)
   }
   CServiceBroker::RegisterGUI(previousGUI);
   CServiceBroker::RegisterAppMessenger(previousMessenger);
+  if (previousAnnouncements)
+    CServiceBroker::RegisterAnnouncementManager(previousAnnouncements);
+  else
+    CServiceBroker::UnregisterAnnouncementManager();
   EXPECT_EQ(target.m_commands, std::vector<std::string>{"LoadSkin(skin.test)"});
 }
