@@ -29,6 +29,7 @@
 #include "cores/AudioEngine/Interfaces/AE.h"
 #include "cores/AudioEngine/Sinks/AESinkAUDIOTRACK.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderManager.h"
+#include "dialogs/GUIDialogBusy.h"
 #include "filesystem/SpecialProtocol.h"
 #include "filesystem/VideoDatabaseFile.h"
 #include "guilib/GUIComponent.h"
@@ -46,6 +47,7 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "threads/Event.h"
+#include "threads/IRunnable.h"
 #include "threads/SystemClock.h"
 #include "utils/JSONVariantParser.h"
 #include "utils/StringUtils.h"
@@ -66,6 +68,7 @@
 #include "platform/android/powermanagement/AndroidPowerSyscall.h"
 #include "platform/android/storage/AndroidStorageProvider.h"
 
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -295,6 +298,17 @@ bool isHeadsetPlugged()
     return audioManager.isWiredHeadsetOn() || audioManager.isBluetoothA2dpOn();
   }
 }
+
+class CRunFunction : public IRunnable
+{
+public:
+  explicit CRunFunction(std::function<void()> function) : m_function(std::move(function)) {}
+
+  void Run() override { m_function(); }
+
+private:
+  std::function<void()> m_function;
+};
 } // namespace
 
 void CXBMCApp::onResume()
@@ -960,11 +974,44 @@ std::vector<int> CXBMCApp::GetInputDeviceIds()
   return inputManager.getInputDeviceIds();
 }
 
+void CXBMCApp::UpdateDisplayModes()
+{
+  if (m_displayModesChanged.exchange(false))
+  {
+    CWinSystemAndroid* winSystemAndroid =
+        dynamic_cast<CWinSystemAndroid*>(CServiceBroker::GetWinSystem());
+    if (winSystemAndroid)
+      winSystemAndroid->UpdateDisplayModes();
+  }
+}
+
 void CXBMCApp::ProcessSlow()
 {
+  UpdateDisplayModes();
+
   if ((m_playback_state & PLAYBACK_STATE_PLAYING) && !m_mediaSessionUpdated &&
       m_mediaSession->isActive())
     UpdateSessionState();
+
+  // Last, as handling an intent runs Kodi's loop, which may stop Kodi. The loop calls this again:
+  // keep the intents in order
+  if (!m_handlingIntents)
+  {
+    m_handlingIntents = true;
+    std::vector<CJNIIntent> intents;
+    {
+      std::unique_lock lock(m_intentsSection);
+      intents.swap(m_intents);
+    }
+    for (auto& intent : intents)
+    {
+      // Kodi may have stopped while an intent waited for its worker
+      if (g_application.IsStopping())
+        break;
+      HandleIntent(std::move(intent));
+    }
+    m_handlingIntents = false;
+  }
 }
 
 std::vector<androidPackage> CXBMCApp::GetApplications() const
@@ -1363,6 +1410,13 @@ void CXBMCApp::OnWakeup()
 
 void CXBMCApp::onNewIntent(CJNIIntent intent)
 {
+  // Handled in ProcessSlow() on Kodi's thread
+  std::unique_lock lock(m_intentsSection);
+  m_intents.emplace_back(std::move(intent));
+}
+
+void CXBMCApp::HandleIntent(CJNIIntent intent)
+{
   if (!intent)
   {
     CLog::Log(LOGINFO, "CXBMCApp::onNewIntent - Got invalid intent.");
@@ -1371,7 +1425,12 @@ void CXBMCApp::onNewIntent(CJNIIntent intent)
 
   std::string action = intent.getAction();
   CLog::Log(LOGDEBUG, "CXBMCApp::onNewIntent - Got intent. Action: {}", action);
-  std::string targetFile = GetFilenameFromIntent(intent);
+  // Resolve the file off Kodi's thread, as a content provider can take long. Kodi's loop runs
+  // meanwhile and may stop it.
+  std::string targetFile;
+  CRunFunction resolve([&] { targetFile = GetFilenameFromIntent(intent); });
+  if (!CGUIDialogBusy::Wait(&resolve, 100, true) || g_application.IsStopping())
+    return;
   if (!targetFile.empty() &&
       (action == CJNIIntent::ACTION_VIEW || action == CJNIIntent::ACTION_GET_CONTENT))
   {
@@ -1417,10 +1476,20 @@ void CXBMCApp::onNewIntent(CJNIIntent intent)
 
         auto list = std::make_unique<CFileItemList>();
 
-        std::unique_ptr<KODI::PLAYLIST::CPlayList> playlist(
-            KODI::PLAYLIST::CPlayListFactory::Create(*item));
+        // Load it off Kodi's thread, as a remote playlist can take long
+        std::unique_ptr<KODI::PLAYLIST::CPlayList> playlist;
+        CRunFunction load(
+            [&]
+            {
+              std::unique_ptr<KODI::PLAYLIST::CPlayList> loaded(
+                  KODI::PLAYLIST::CPlayListFactory::Create(*item));
+              if (loaded && loaded->Load(item->GetPath()))
+                playlist = std::move(loaded);
+            });
+        if (!CGUIDialogBusy::Wait(&load, 100, true) || g_application.IsStopping())
+          return;
 
-        if (playlist && playlist->Load(item->GetPath()))
+        if (playlist)
         {
           for (int i = 0; i < playlist->size(); i++)
           {
@@ -1439,14 +1508,22 @@ void CXBMCApp::onNewIntent(CJNIIntent intent)
       }
       else
       {
-        CFileItem* item = new CFileItem(targetFile, false);
+        auto item = std::make_unique<CFileItem>(targetFile, false);
         if (IsVideoDb(*item))
         {
-          *(item->GetVideoInfoTag()) = XFILE::CVideoDatabaseFile::GetVideoTag(item->GetURL());
+          // Off Kodi's thread too, as the database can be on a server
+          CRunFunction getTag(
+              [&]
+              {
+                *(item->GetVideoInfoTag()) = XFILE::CVideoDatabaseFile::GetVideoTag(item->GetURL());
+              });
+          if (!CGUIDialogBusy::Wait(&getTag, 100, true) || g_application.IsStopping())
+            return;
           item->SetPath(item->GetVideoInfoTag()->m_strFileNameAndPath);
         }
 
-        CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PLAY, 0, 0, static_cast<void*>(item));
+        CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PLAY, 0, 0,
+                                                   static_cast<void*>(item.release()));
       }
     }
   }
@@ -1770,10 +1847,8 @@ void CXBMCApp::onDisplayChanged(int displayId)
     // Display mode has been changed during app startup; we want to reset audio engine on next ACTION_HDMI_AUDIO_PLUG event
     m_aeReset = true;
 
-  // Update display modes
-  CWinSystemAndroid* winSystemAndroid = dynamic_cast<CWinSystemAndroid*>(CServiceBroker::GetWinSystem());
-  if (winSystemAndroid)
-    winSystemAndroid->UpdateDisplayModes();
+  // Updated in UpdateDisplayModes() on Kodi's thread
+  m_displayModesChanged = true;
 
   m_displayChangeEvent.Set();
   m_inputHandler.setDPI(GetDPI());

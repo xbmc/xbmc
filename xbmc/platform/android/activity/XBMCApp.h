@@ -17,6 +17,7 @@
 #include "JNIXBMCMediaSession.h"
 #include "interfaces/IAnnouncer.h"
 #include "platform/xbmc.h"
+#include "threads/CriticalSection.h"
 #include "threads/Event.h"
 #include "threads/SharedSection.h"
 #include "utils/Geometry.h"
@@ -211,6 +212,11 @@ public:
   void InitFrameCallback(CVideoSyncAndroid* syncImpl);
   void DeinitFrameCallback();
 
+  /*!
+   * \brief Updates the display modes if the display has changed. Only call on Kodi's thread.
+   */
+  void UpdateDisplayModes();
+
   // Application slow ping
   void ProcessSlow();
 
@@ -237,6 +243,7 @@ private:
   std::unique_ptr<jni::CJNIXBMCMainView> m_mainView;
   std::unique_ptr<jni::CJNIXBMCMediaSession> m_mediaSession;
   std::string GetFilenameFromIntent(const CJNIIntent &intent);
+  void HandleIntent(CJNIIntent intent);
 
   void run();
   void stop();
@@ -256,6 +263,7 @@ private:
   bool m_hdmiSource{false};
   bool m_wakeUp{false};
   bool m_aeReset{false};
+  std::atomic<bool> m_displayModesChanged{false};
   bool m_hdmiPlugged{true};
   bool m_mediaSessionUpdated{false};
   IInputDeviceCallbacks* m_inputDeviceCallbacks{nullptr};
@@ -275,6 +283,10 @@ private:
   // For the same reason, the section is never destroyed.
   static inline std::atomic<bool> m_kodiRunning{false}; // read under m_runningSection
   static inline CSharedSection* const m_runningSection{new CSharedSection};
+
+  CCriticalSection m_intentsSection;
+  std::vector<CJNIIntent> m_intents; // guarded by m_intentsSection
+  bool m_handlingIntents{false}; // only used on Kodi's thread
 
   CVideoSyncAndroid* m_syncImpl{nullptr};
   CEvent m_vsyncEvent;

@@ -278,6 +278,8 @@ void CApplicationMessageHandling::OnApplicationMessage(MESSAGING::ThreadMessage*
 
 #ifdef TARGET_ANDROID
     case TMSG_DISPLAY_SETUP:
+      // The window requests its mode only if the display is on another one
+      CXBMCApp::Get().UpdateDisplayModes();
       // We might come from a refresh rate switch destroying the native window; use the context resolution
       *static_cast<bool*>(pMsg->lpVoid) =
           m_app.InitWindow(winSystem->GetGfxContext().GetVideoResolution());

@@ -2409,6 +2409,9 @@ void CApplication::ProcessSlow()
 #ifdef TARGET_ANDROID
   // Pass the slow loop to droid
   CXBMCApp::Get().ProcessSlow();
+  // It can run Kodi's loop, which may have stopped Kodi
+  if (m_bStop)
+    return;
 #endif
 
   // check for any idle curl connections
