@@ -179,15 +179,22 @@ namespace XBMCAddon
         }
 
         // and free our list of controls
-        std::vector<AddonClass::Ref<Control> >::iterator it = vecControls.begin();
-        while (it != vecControls.end())
         {
-          AddonClass::Ref<Control> pControl = *it;
-          // initialize control to zero
-          pControl->pGUIControl = NULL;
-          pControl->iControlId = 0;
-          pControl->iParentId = 0;
-          ++it;
+          const bool lock = !CServiceBroker::GetAppMessenger()->IsProcessThread();
+          DelayedCallGuard dcguard(lock ? languageHook : nullptr);
+          MaybeLock mlock(lock ? &CServiceBroker::GetWinSystem()->GetGfxContext() : nullptr);
+          std::vector<AddonClass::Ref<Control>>::iterator it = vecControls.begin();
+          while (it != vecControls.end())
+          {
+            AddonClass::Ref<Control> pControl = *it;
+            // initialize control to zero
+            pControl->pGUIControl = NULL;
+            pControl->iControlId = 0;
+            pControl->iParentId = 0;
+            ++it;
+          }
+          vecControls.clear();
+          m_unloadedControls.clear();
         }
 
         if (!existingWindow)
@@ -203,8 +210,6 @@ namespace XBMCAddon
               CServiceBroker::GetGUI()->GetWindowManager().Delete(ref(window)->GetID());
           }
         }
-
-        vecControls.clear();
       }
     }
 
@@ -249,6 +254,9 @@ namespace XBMCAddon
     {
       XBMC_TRACE;
 
+      // lock xbmc GUI before accessing data from it
+      MaybeLock lock(gc);
+
       // find in window vector first!!!
       // this saves us from creating a complete new control
       std::vector<AddonClass::Ref<Control> >::iterator it = vecControls.begin();
@@ -260,9 +268,6 @@ namespace XBMCAddon
           return control.get();
         } else ++it;
       }
-
-      // lock xbmc GUI before accessing data from it
-      MaybeLock lock(gc);
 
       // check if control exists
       CGUIControl* pGUIControl = ref(window)->GetControl(iControlId);
@@ -436,6 +441,20 @@ namespace XBMCAddon
         CServiceBroker::GetGUI()->GetWindowManager().Delete(window->get()->GetID());
     }
 
+    void Window::OnWindowUnload()
+    {
+      XBMC_TRACE;
+      for (const auto& control : vecControls)
+      {
+        control->pGUIControl = nullptr;
+        control->iControlId = 0;
+        control->iParentId = 0;
+      }
+      // getControl() may have returned a control that Python holds no reference to yet
+      m_unloadedControls.insert(m_unloadedControls.end(), vecControls.begin(), vecControls.end());
+      vecControls.clear();
+    }
+
     void Window::onAction(Action* action)
     {
       XBMC_TRACE;
@@ -565,6 +584,7 @@ namespace XBMCAddon
       msg.SetPointer(pControl->pGUIControl);
       CServiceBroker::GetAppMessenger()->SendGUIMessage(msg, iWindowId, wait);
 
+      MaybeLock mlock(gcontext);
       // delete control from vecControls in window object
       std::vector<AddonClass::Ref<Control>>::iterator it = vecControls.begin();
       while (it != vecControls.end())
@@ -592,7 +612,7 @@ namespace XBMCAddon
       DelayedCallGuard dg(languageHook);
       int count = 1; int size = pControls.size();
       for (std::vector<Control*>::iterator iter = pControls.begin(); iter != pControls.end(); count++, ++iter)
-        doRemoveControl(*iter,NULL, count == size);
+        doRemoveControl(*iter, &CServiceBroker::GetWinSystem()->GetGfxContext(), count == size);
     }
 
     long Window::getHeight()
@@ -717,35 +737,37 @@ namespace XBMCAddon
         throw WindowException("Control is already used");
 
       // lock kodi GUI before accessing data from it
-      pControl->iParentId = iWindowId;
-
+      CGUIControl* control;
       {
         MaybeLock mlock(gcontext);
+        pControl->iParentId = iWindowId;
+
         // assign control id, if id is already in use, try next id
         do pControl->iControlId = ++iCurrentControlId;
         while (ref(window)->GetControl(pControl->iControlId));
+
+        pControl->Create();
+
+        // set default navigation for control
+        pControl->iControlUp = pControl->iControlId;
+        pControl->iControlDown = pControl->iControlId;
+        pControl->iControlLeft = pControl->iControlId;
+        pControl->iControlRight = pControl->iControlId;
+
+        pControl->pGUIControl->SetAction(ACTION_MOVE_UP, CGUIAction(pControl->iControlUp));
+        pControl->pGUIControl->SetAction(ACTION_MOVE_DOWN, CGUIAction(pControl->iControlDown));
+        pControl->pGUIControl->SetAction(ACTION_MOVE_LEFT, CGUIAction(pControl->iControlLeft));
+        pControl->pGUIControl->SetAction(ACTION_MOVE_RIGHT, CGUIAction(pControl->iControlRight));
+
+        // add control to list and allocate resources for the control
+        control = pControl->pGUIControl;
+        vecControls.emplace_back(pControl);
       }
-
-      pControl->Create();
-
-      // set default navigation for control
-      pControl->iControlUp = pControl->iControlId;
-      pControl->iControlDown = pControl->iControlId;
-      pControl->iControlLeft = pControl->iControlId;
-      pControl->iControlRight = pControl->iControlId;
-
-      pControl->pGUIControl->SetAction(ACTION_MOVE_UP,    CGUIAction(pControl->iControlUp));
-      pControl->pGUIControl->SetAction(ACTION_MOVE_DOWN,  CGUIAction(pControl->iControlDown));
-      pControl->pGUIControl->SetAction(ACTION_MOVE_LEFT,  CGUIAction(pControl->iControlLeft));
-      pControl->pGUIControl->SetAction(ACTION_MOVE_RIGHT, CGUIAction(pControl->iControlRight));
-
-      // add control to list and allocate resources for the control
-      vecControls.emplace_back(pControl);
-      pControl->pGUIControl->AllocResources();
+      control->AllocResources();
 
       // This calls the CGUIWindow parent class to do the final add
       CGUIMessage msg(GUI_MSG_ADD_CONTROL, 0, 0);
-      msg.SetPointer(pControl->pGUIControl);
+      msg.SetPointer(control);
       CServiceBroker::GetAppMessenger()->SendGUIMessage(msg, iWindowId, wait);
     }
 
