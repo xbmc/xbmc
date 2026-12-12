@@ -258,7 +258,7 @@ void CRendererDRMPRIME::RenderUpdate(
 {
   if (m_iLastRenderBuffer == index && m_videoLayerBridge)
   {
-    m_videoLayerBridge->UpdateVideoPlane();
+    m_videoLayerBridge->UpdateVideoPlane(m_planeDestRect);
     m_planeRefused = m_videoLayerBridge->Refuses(m_sourceWidth, m_sourceHeight);
     return;
   }

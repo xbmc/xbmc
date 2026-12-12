@@ -239,7 +239,7 @@ void CVideoLayerBridgeDRMPRIME::SetVideoPlane(CVideoBufferDRMPRIME* buffer, cons
     drmModeRmFB(m_DRM->GetFileDescriptor(), doomed);
 }
 
-void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane()
+void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane(const CRect& destRect)
 {
   if (!m_buffer || !m_fb_id)
     return;
@@ -248,6 +248,7 @@ void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane()
   if (!plane)
     return;
 
+  m_destRect = destRect;
   AddPlaneProperties(plane, m_fb_id, m_buffer, false);
 }
 
