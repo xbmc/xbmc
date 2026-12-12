@@ -15,7 +15,6 @@
 #include "cores/VideoPlayer/VideoRenderers/HwDecRender/VideoLayerBridgeDRMPRIME.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderFactory.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderFlags.h"
-#include "settings/DisplaySettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/lib/Setting.h"
@@ -150,18 +149,11 @@ void CRendererDRMPRIME::ManageRenderArea()
 {
   CBaseRenderer::ManageRenderArea();
 
-  RESOLUTION_INFO info = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
-  if (info.iScreenWidth != info.iWidth)
-  {
-    CalcDestRect(0, 0, info.iScreenWidth, info.iScreenHeight,
-                 GetAspectRatio() * CDisplaySettings::GetInstance().GetPixelRatio(),
-                 CDisplaySettings::GetInstance().GetZoomAmount(),
-                 CDisplaySettings::GetInstance().GetVerticalShift(), m_planeDestRect);
-  }
-  else
-  {
-    m_planeDestRect = m_destRect;
-  }
+  const RESOLUTION_INFO info = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
+  const float scaleX = static_cast<float>(info.iScreenWidth) / static_cast<float>(info.iWidth);
+  const float scaleY = static_cast<float>(info.iScreenHeight) / static_cast<float>(info.iHeight);
+  m_planeDestRect = CRect(m_destRect.x1 * scaleX, m_destRect.y1 * scaleY, m_destRect.x2 * scaleX,
+                          m_destRect.y2 * scaleY);
 }
 
 void CRendererDRMPRIME::AddVideoPicture(const VideoPicture& picture, int index)
