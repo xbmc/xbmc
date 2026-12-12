@@ -102,7 +102,12 @@ protected:
   }
 
 public:
-  bool PingHost(unsigned long host, unsigned int timeout_ms = 2000) override { return false; }
+  bool IcmpPing(unsigned long host, const std::chrono::milliseconds timeout) override
+  {
+    (void)host;
+    (void)timeout;
+    return false;
+  }
   std::vector<std::string> GetNameServers() override { return {}; }
 };
 } // namespace
