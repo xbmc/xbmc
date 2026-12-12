@@ -62,7 +62,7 @@ void CApplicationPlayerCallback::OnPlayBackEnded()
   CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg);
 }
 
-namespace
+namespace KODI::APPLICATION
 {
 bool ShouldUpdateStreamDetails(const CFileItem& file)
 {
@@ -71,13 +71,17 @@ bool ShouldUpdateStreamDetails(const CFileItem& file)
                             URIUtils::IsBlurayMenuPath(file.GetDynPath()) ||
                             NETWORK::IsInternetStream(file)};
 
+  // A library item from an add-on can't be probed when scanned, as its file is the add-on's url
+  const bool isAddonLibraryItem{file.HasVideoInfoTag() && file.GetVideoInfoTag()->m_iDbId > 0 &&
+                                URIUtils::IsPlugin(file.GetVideoInfoTag()->m_strFileNameAndPath)};
+
   // Stream details may be already set from a previous playback or nfo
   const bool hasNoStreamDetails{!file.HasVideoInfoTag() ||
                                 !file.GetVideoInfoTag()->HasStreamDetails()};
 
-  return hasNoStreamDetails && isDiscOrStream;
+  return hasNoStreamDetails && (isDiscOrStream || isAddonLibraryItem);
 }
-} // namespace
+} // namespace KODI::APPLICATION
 
 void CApplicationPlayerCallback::OnPlayBackStarted(const CFileItem& file)
 {
@@ -85,7 +89,7 @@ void CApplicationPlayerCallback::OnPlayBackStarted(const CFileItem& file)
   std::shared_ptr<CFileItem> itemCurrentFile;
 
   // check if VideoPlayer should set file item stream details from its current streams
-  if (ShouldUpdateStreamDetails(file))
+  if (APPLICATION::ShouldUpdateStreamDetails(file))
   {
     auto& components = CServiceBroker::GetAppComponents();
     const auto appPlayer = components.GetComponent<CApplicationPlayer>();
