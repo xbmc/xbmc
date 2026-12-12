@@ -43,6 +43,7 @@ public:
   bool ReadPresetFile(const std::string& presetPath) override;
   bool RenderUpdate(IShaderTexture& sourceTexture, IShaderTexture& targetTexture) override;
   void SetSpeed(double speed) override { m_speed = speed; }
+  bool IsAnimated() const override;
   void SetVideoSize(unsigned int videoWidth, unsigned int videoHeight) override;
   bool SetShaderPreset(const std::string& shaderPresetPath) override;
   const std::string& GetShaderPreset() const override;

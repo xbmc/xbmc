@@ -125,6 +125,16 @@ public:
 
   // Rendering properties
   bool IsVisible() const;
+
+  /*!
+   * \brief Whether the renderer's video filter animates, so it changes the picture on its own
+   */
+  bool IsAnimated() const;
+
+  /*!
+   * \brief Count the renderer as drawn and used, for a paused game that isn't redrawn
+   */
+  void KeepAlive();
   IRenderBuffer* GetRenderBuffer() const;
 
   /*!
