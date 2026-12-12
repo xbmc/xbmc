@@ -78,7 +78,7 @@
 						<animation effect="fade" start="0" end="100" time="200" delay="300">Visible</animation>
 						<animation effect="fade" start="100" end="0" time="200">Hidden</animation>
 						<animation effect="slide" end="0,90" time="300" tween="sine" easing="inout" condition="$EXP[infodialog_active]">conditional</animation>
-						<hitrect x="0" y="20" w="100%" h="40" />
+						<hitrect x="0" y="20" w="2560" h="40" />
 					</control>
 				</control>
 			</control>
@@ -591,7 +591,7 @@
 				<right>$PARAM[right]</right>
 				<width>$PARAM[width]</width>
 				<focusposition>4</focusposition>
-				<movement>3</movement>
+				<movement>11</movement>
 				<onleft>$PARAM[onleft_id]</onleft>
 				<onright>$PARAM[onright_id]</onright>
 				<onup>$PARAM[list_id]</onup>
