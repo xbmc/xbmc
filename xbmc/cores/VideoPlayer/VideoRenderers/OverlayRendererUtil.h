@@ -43,9 +43,9 @@ bool ShouldConvertPQPaletteToSRGB(bool isHDROverlay);
 //! Converts a PGS palette (CDVDOverlayImage::palette - PIXEL_A/R/G/BSHIFT-
 //! packed, see PlatformDefs.h) in place from BT.2020 ST.2084 (PQ) to
 //! BT.709/sRGB, with reference white (203 nits, ITU-R BT.2408) mapped to
-//! sRGB white and brighter colours scaled down to it, hue kept. Alpha is
-//! untouched.
-void ConvertPQPaletteToSRGB(std::vector<uint32_t>& palette);
+//! the sRGB code referenceWhiteCode (1.0 is sRGB white) and brighter colours
+//! scaled down to sRGB white, hue kept. Alpha is untouched.
+void ConvertPQPaletteToSRGB(std::vector<uint32_t>& palette, float referenceWhiteCode = 1.0f);
 
 //! paletteOverride, when non-null, is used in place of o.palette - e.g.
 //! a palette already converted by ConvertPQPaletteToSRGB() above. o.pixels
