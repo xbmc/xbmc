@@ -2336,6 +2336,24 @@ TEST_F(TestVideoInfoScannerTvShows, AShowIsAddedWithItsEpisodes)
   EXPECT_EQ(2, CountEpisodes());
 }
 
+TEST_F(TestVideoInfoScannerTvShows, AnEpisodeBookmarkAtZeroIsStoredWithItsPlayerState)
+{
+  const std::string season{Folder(Show("Show"), "Season 1")};
+  const std::string state{
+      R"(<libbluraystate version="1"><playlistId>800</playlistId></libbluraystate>)"};
+  File(season, "Show S01E01.nfo",
+       "<episodedetails><title>1</title><episodebookmark><position>0</position><playerstate>" +
+           state + "</playerstate></episodebookmark></episodedetails>");
+  const std::string episode{File(season, "Show S01E01.mkv")};
+
+  Scan();
+
+  CBookmark bookmark;
+  ASSERT_TRUE(m_db.GetBookMarkForEpisode(m_db.GetEpisodeId(episode, 1, 1), bookmark));
+  EXPECT_DOUBLE_EQ(0.0, bookmark.timeInSeconds);
+  EXPECT_EQ(state, bookmark.playerState);
+}
+
 // The local scraper has no episode guide to look an episode up in
 TEST_F(TestVideoInfoScannerTvShows, AnEpisodeWithoutAnNfoIsNotAdded)
 {
