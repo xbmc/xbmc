@@ -4551,6 +4551,40 @@ TEST_F(TestDiscDirectoryHelper, GetMoviePlaylists_RemovesDuplicatesKeepingTheRic
   EXPECT_EQ(GetPlaylistFromPath(items[0]->GetPath()), 800u);
 }
 
+// A copy presenting a stream the richest does not is offered as well, as playback offers only the
+// streams of the playlist played. Streams alike in language and coding are told apart by packet
+// identifier. (Example: Falling Down (1993), whose playlist 12 presents only the commentary that
+// playlist 1 does not)
+TEST_F(TestDiscDirectoryHelper, GetMoviePlaylists_KeepsDuplicatesPresentingOtherStreams)
+{
+  CDiscDirectoryHelper helper;
+  CURL url("bluray://test/");
+  CFileItemList items;
+  CFileItemList allTitles;
+
+  PlaylistMap playlists{
+      {1u, MakePlaylist(1u, 120min, {10u}, {60min, 60min}, "eng", MakeAudioStreams(2),
+                        MakeSubtitleStreams(1))},
+      {12u, MakePlaylist(12u, 120min, {10u}, {60min, 60min}, "eng", MakeAudioStreams(1),
+                         MakeSubtitleStreams(1))},
+  };
+  playlists.at(1u).presentedStreams = {0x1100, 0x1101, 0x1200};
+  playlists.at(12u).presentedStreams = {0x1102, 0x1200};
+  ClipMap clips{{10u, MakeClip(120min, {1u, 12u})}};
+  ASSERT_TRUE(Validate(clips, playlists));
+
+  EXPECT_TRUE(
+      helper.GetMoviePlaylists(url, items, allTitles, -1, GetTitle::MAIN, clips, playlists));
+  EXPECT_EQ(GetPlaylists(items), (std::set<unsigned int>{1u, 12u}));
+
+  // Presenting only streams the richest does, it is a copy all the same
+  playlists.at(12u).presentedStreams = {0x1101, 0x1200};
+
+  EXPECT_TRUE(
+      helper.GetMoviePlaylists(url, items, allTitles, -1, GetTitle::MAIN, clips, playlists));
+  EXPECT_EQ(GetPlaylists(items), (std::set<unsigned int>{1u}));
+}
+
 // The playlist the disc names as the main one is the copy kept, even where another copy of the
 // same presentation exposes more streams, as the rest of the search identifies the movie by it.
 TEST_F(TestDiscDirectoryHelper, GetMoviePlaylists_RemovesDuplicatesKeepingTheMainPlaylist)
