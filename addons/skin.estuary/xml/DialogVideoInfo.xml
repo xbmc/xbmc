@@ -9,7 +9,7 @@
 			<include>HiddenObject</include>
 		</control>
 		<control type="button" id="7">
-			<enable>String.IsEmpty(Container.PluginName) + !Container.Content(Sets)</enable>
+			<enable>ListItem.Can(UserRating)</enable>
 			<include>HiddenObject</include>
 		</control>
 		<control type="togglebutton" id="8">
@@ -714,13 +714,13 @@
 							<label>$LOCALIZE[40000]</label>
 							<icon>icons/infodialogs/versions.png</icon>
 							<onclick>SendClick(14)</onclick>
-							<visible>String.IsEqual(ListItem.DBType,movie)</visible>
+							<visible>ListItem.Can(VersionsManage)</visible>
 						</item>
 						<item>
 							<label>$LOCALIZE[40211]</label>
 							<icon>icons/infodialogs/extras.png</icon>
 							<onclick>SendClick(15)</onclick>
-							<visible>String.IsEqual(ListItem.DBType,movie)</visible>
+							<visible>ListItem.Can(ExtrasManage)</visible>
 						</item>
 						<item>
 							<label>$LOCALIZE[20457]</label>
