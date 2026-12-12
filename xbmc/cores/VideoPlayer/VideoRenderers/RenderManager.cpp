@@ -239,6 +239,7 @@ bool CRenderManager::Configure()
   }
 
   m_pRenderer->SetVideoSettings(m_playerPort->GetVideoSettings());
+  m_pRenderer->SetContainerCrop(m_pConfigPicture->containerCrop);
   bool result = keepRenderer || m_pRenderer->Configure(*m_pConfigPicture, m_fps, m_orientation);
   if (result)
   {

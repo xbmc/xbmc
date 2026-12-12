@@ -244,6 +244,16 @@ void CBaseRenderer::CalculateFrameAspectRatio(unsigned int desired_width, unsign
 {
   m_sourceFrameRatio = (float)desired_width / desired_height;
 
+  if (!m_containerCrop.IsEmpty())
+  {
+    if (SupportsContainerCrop())
+      return;
+
+    // Surface renderers that display the whole buffer still need its original ratio.
+    m_sourceFrameRatio *= static_cast<float>(m_sourceWidth) / m_sourceHeight *
+                          m_containerCrop.Height() / m_containerCrop.Width();
+  }
+
   // Check whether mplayer has decided that the size of the video file should be changed
   // This indicates either a scaling has taken place (which we didn't ask for) or it has
   // found an aspect ratio parameter from the file, and is changing the frame size based
@@ -341,8 +351,17 @@ void CBaseRenderer::ManageRenderArea()
       break;
   }
 
+  const CRect codedSource = m_sourceRect;
+  if (SupportsContainerCrop() && !m_containerCrop.IsEmpty())
+  {
+    CRect visible(m_sourceRect);
+    visible.Intersect(CRect(m_containerCrop));
+    if (!visible.IsEmpty())
+      m_sourceRect = visible;
+  }
+
   float contentRatio = GetAspectRatio();
-  const CRect renderWindow = ApplyContentGeometry(contentRatio);
+  const CRect renderWindow = ApplyContentGeometry(contentRatio, codedSource);
 
   CalcNormalRenderRect(renderWindow.x1, renderWindow.y1, renderWindow.Width(),
                        renderWindow.Height(),
@@ -351,7 +370,7 @@ void CBaseRenderer::ManageRenderArea()
                        CDisplaySettings::GetInstance().GetVerticalShift());
 }
 
-CRect CBaseRenderer::ApplyContentGeometry(float& contentRatio)
+CRect CBaseRenderer::ApplyContentGeometry(float& contentRatio, const CRect& codedSource)
 {
   CRect renderWindow = m_viewRect;
   const float pixelRatio = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo().fPixelRatio;
@@ -361,20 +380,35 @@ CRect CBaseRenderer::ApplyContentGeometry(float& contentRatio)
           .GetComponent<CApplicationContentGeometry>()
           ->GetRenderInputs()};
 
+  // The measured geometry is in coded-frame coordinates. The authored crop
+  // limits that rectangle and supplies the pixel aspect of the visible frame.
+  const auto contentCut = [&](const KODI::VIDEO::GEOMETRY::RenderGeometry& geometry)
+      -> std::optional<KODI::VIDEO::GEOMETRY::ContentCut>
+  {
+    if (!KODI::VIDEO::GEOMETRY::DescribesFrame(geometry, codedSource))
+      return {};
+
+    auto cut = KODI::VIDEO::GEOMETRY::CutToContent(geometry, m_frameContentRect, codedSource);
+    if (m_sourceRect != codedSource)
+    {
+      cut.source.Intersect(m_sourceRect);
+      if (cut.source.IsEmpty())
+        return {};
+      cut.aspect = contentRatio * (cut.source.Width() / m_sourceRect.Width()) /
+                   (cut.source.Height() / m_sourceRect.Height());
+    }
+    return cut;
+  };
+
   // Normal and Custom fit the measured picture to the stated screen shape, or to the display
   // when none is stated. A stated shape collapses every other view mode to Normal.
   const bool shapeStated = CServiceBroker::GetWinSystem()->GetGfxContext().IsRasterShapeStated();
   if (shapeStated || CViewModeSettings::SurvivesStatedShape(m_videoSettings.m_ViewMode))
   {
-    const KODI::VIDEO::GEOMETRY::RenderGeometry& effective = inputs.geometry;
-
-    if (KODI::VIDEO::GEOMETRY::DescribesFrame(effective, m_sourceRect))
+    if (const auto cut = contentCut(inputs.geometry))
     {
-      const KODI::VIDEO::GEOMETRY::ContentCut cut{
-          KODI::VIDEO::GEOMETRY::CutToContent(effective, m_frameContentRect, m_sourceRect)};
-
-      m_sourceRect = cut.source;
-      contentRatio = cut.aspect;
+      m_sourceRect = cut->source;
+      contentRatio = cut->aspect;
 
       // Masks belong to a stated screen. Without one, a mixed-ratio title fills the display.
       if (shapeStated && !m_frameContentRect.IsEmpty() && inputs.maskAspect > 0.0f)
@@ -387,12 +421,10 @@ CRect CBaseRenderer::ApplyContentGeometry(float& contentRatio)
     // Judged on the measured picture when there is one, so a letterboxed frame fills too.
     CRect source = m_sourceRect;
     float pictureAspect = contentRatio;
-    if (KODI::VIDEO::GEOMETRY::DescribesFrame(inputs.geometry, m_sourceRect))
+    if (const auto cut = contentCut(inputs.geometry))
     {
-      const KODI::VIDEO::GEOMETRY::ContentCut cut{
-          KODI::VIDEO::GEOMETRY::CutToContent(inputs.geometry, m_frameContentRect, m_sourceRect)};
-      source = cut.source;
-      pictureAspect = cut.aspect;
+      source = cut->source;
+      pictureAspect = cut->aspect;
     }
 
     const float limit = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(

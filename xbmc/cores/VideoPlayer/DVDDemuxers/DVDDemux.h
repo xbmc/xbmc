@@ -160,6 +160,7 @@ public:
   int iHeight = 0; // height of the stream reported by the demuxer
   int iWidth = 0; // width of the stream reported by the demuxer
   double fAspect = 0; // display aspect of stream
+  CRectInt containerCrop; // Visible rectangle in the coded frame.
   bool bVFR = false; // variable framerate
   bool bPTSInvalid = false; // pts cannot be trusted (avi's).
   bool bForcedAspect = false; // aspect is forced from container
