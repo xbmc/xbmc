@@ -221,12 +221,17 @@ void CVideoLayerBridgeDRMPRIME::SetVideoPlane(CVideoBufferDRMPRIME* buffer, cons
   if (!PrepareBuffer(buffer))
     return;
 
+  AddPlaneProperties(plane, destRect);
+}
+
+void CVideoLayerBridgeDRMPRIME::AddPlaneProperties(CDRMPlane* plane, const CRect& destRect)
+{
   m_DRM->AddProperty(plane, "FB_ID", m_fb_id);
   m_DRM->AddProperty(plane, "CRTC_ID", m_DRM->GetCrtc()->GetCrtcId());
   m_DRM->AddProperty(plane, "SRC_X", 0);
   m_DRM->AddProperty(plane, "SRC_Y", 0);
-  m_DRM->AddProperty(plane, "SRC_W", buffer->GetWidth() << 16);
-  m_DRM->AddProperty(plane, "SRC_H", buffer->GetHeight() << 16);
+  m_DRM->AddProperty(plane, "SRC_W", m_buffer->GetWidth() << 16);
+  m_DRM->AddProperty(plane, "SRC_H", m_buffer->GetHeight() << 16);
   const int32_t dstX1 = MathUtils::round_int(destRect.x1);
   const int32_t dstY1 = MathUtils::round_int(destRect.y1);
   const int32_t dstX2 = MathUtils::round_int(destRect.x2);
@@ -238,7 +243,7 @@ void CVideoLayerBridgeDRMPRIME::SetVideoPlane(CVideoBufferDRMPRIME* buffer, cons
   m_DRM->AddProperty(plane, "CRTC_H", static_cast<uint32_t>(std::max(0, dstY2 - dstY1)));
 }
 
-void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane()
+void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane(const CRect& destRect)
 {
   if (!m_buffer || !m_fb_id)
     return;
@@ -247,6 +252,5 @@ void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane()
   if (!plane)
     return;
 
-  m_DRM->AddProperty(plane, "FB_ID", m_fb_id);
-  m_DRM->AddProperty(plane, "CRTC_ID", m_DRM->GetCrtc()->GetCrtcId());
+  AddPlaneProperties(plane, destRect);
 }
