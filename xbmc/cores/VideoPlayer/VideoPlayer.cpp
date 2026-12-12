@@ -1604,7 +1604,8 @@ void CVideoPlayer::Prepare()
     {
       if (m_pDemuxer->SeekTime(starttime.count(), true, &startpts))
       {
-        FlushBuffers(starttime.count() / 1000 * AV_TIME_BASE, true, true);
+        FlushBuffers(starttime.count() / 1000 * AV_TIME_BASE, true, true,
+                     DVD_MSEC_TO_TIME(starttime.count()));
         CLog::Log(LOGDEBUG, "{} - starting demuxer from: {}", __FUNCTION__, starttime.count());
       }
       else
@@ -1860,8 +1861,7 @@ void CVideoPlayer::Process()
 
         SetCaching(CACHESTATE_DONE);
         CLog::Log(LOGINFO, "VideoPlayer: next stream, wait for old streams to be finished");
-        CloseStream(m_CurrentAudio, true);
-        CloseStream(m_CurrentVideo, true);
+        CloseStreamPlayers(true);
 
         m_syncStartPtsWait.reset();
         m_CurrentAudio.Clear();
@@ -3176,8 +3176,7 @@ void CVideoPlayer::OnExit()
       break;
   }
 
-  CloseStream(m_CurrentAudio, !m_bAbortRequest);
-  CloseStream(m_CurrentVideo, !m_bAbortRequest);
+  CloseStreamPlayers(!m_bAbortRequest);
   CloseStream(m_CurrentTeletext,!m_bAbortRequest);
   CloseStream(m_CurrentRadioRDS, !m_bAbortRequest);
   CloseStream(m_CurrentAudioID3, !m_bAbortRequest);
@@ -3383,7 +3382,7 @@ void CVideoPlayer::HandleMessages()
         time -= m_State.time_offset/1000l;
 
       CLog::Log(LOGDEBUG, "demuxer seek to: {:f}", time);
-      if (m_pDemuxer && m_pDemuxer->SeekTime(time, backward, &start))
+      if (SeekDemuxer(time, backward, &start))
       {
         CLog::Log(LOGDEBUG, "demuxer seek to: {:f}, success", time);
         if(m_pSubtitleDemuxer)
@@ -3398,7 +3397,7 @@ void CVideoPlayer::HandleMessages()
         m_State.dts = start;
         m_State.lastSeek = m_clock.GetAbsoluteClock();
 
-        FlushBuffers(start, accurate, msg.GetSync());
+        SeekBuffers(start, accurate, msg.GetSync());
       }
       else if (m_pDemuxer)
       {
@@ -3445,7 +3444,7 @@ void CVideoPlayer::HandleMessages()
 
       const auto FinishChapterSeek = [this, &offset, &start, &newChapter, &seekDone, beforeSeek]()
       {
-        FlushBuffers(start, true, true);
+        SeekBuffers(start, true, true);
         if (start != DVD_NOPTS_VALUE)
         {
           const int64_t targetTime{
@@ -3528,6 +3527,7 @@ void CVideoPlayer::HandleMessages()
       SelectionStream& st = m_SelectionStreams.Get(StreamType::AUDIO, pMsg2->GetStreamId());
       if(st.source != STREAM_SOURCE_NONE)
       {
+        OnStreamChange();
         if(st.source == STREAM_SOURCE_NAV && m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
         {
           std::shared_ptr<CDVDInputStreamNavigator> pStream = std::static_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream);
@@ -3577,6 +3577,7 @@ void CVideoPlayer::HandleMessages()
       SelectionStream& st = m_SelectionStreams.Get(StreamType::VIDEO, pMsg2->GetStreamId());
       if (st.source != STREAM_SOURCE_NONE)
       {
+        OnStreamChange();
         if (st.source == STREAM_SOURCE_NAV && m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
         {
           std::shared_ptr<CDVDInputStreamNavigator> pStream = std::static_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream);
@@ -5043,7 +5044,32 @@ bool CVideoPlayer::CloseStream(CCurrentStream& current, bool bWaitForBuffers)
   return true;
 }
 
-void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
+void CVideoPlayer::SeekBuffers(const double pts, const bool accurate, const bool sync)
+{
+  FlushBuffers(pts, accurate, sync, pts == DVD_NOPTS_VALUE ? std::nullopt : std::optional{pts});
+}
+
+bool CVideoPlayer::SeekDemuxer(const double time, const bool backwards, double* startpts)
+{
+  return m_pDemuxer && m_pDemuxer->SeekTime(time, backwards, startpts);
+}
+
+void CVideoPlayer::FlushStreamPlayers(const bool sync, std::optional<double>)
+{
+  m_VideoPlayerAudio->Flush(sync);
+  m_VideoPlayerVideo->Flush(sync);
+}
+
+void CVideoPlayer::CloseStreamPlayers(const bool waitForBuffers)
+{
+  CloseStream(m_CurrentAudio, waitForBuffers);
+  CloseStream(m_CurrentVideo, waitForBuffers);
+}
+
+void CVideoPlayer::FlushBuffers(const double pts,
+                                const bool accurate,
+                                const bool sync,
+                                const std::optional<double> seekPts)
 {
   m_syncStartPtsWait.reset();
   m_syncWait.reset();
@@ -5097,8 +5123,7 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
   m_CurrentAudioID3.startpts = startpts;
   m_CurrentAudioID3.packets = 0;
 
-  m_VideoPlayerAudio->Flush(sync);
-  m_VideoPlayerVideo->Flush(sync);
+  FlushStreamPlayers(sync, seekPts);
   m_VideoPlayerSubtitle->Flush();
   m_VideoPlayerTeletext->Flush();
   m_VideoPlayerRadioRDS->Flush();
