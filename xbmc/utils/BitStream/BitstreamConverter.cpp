@@ -137,7 +137,9 @@ static bool has_sei_recovery_point(const uint8_t* p, const uint8_t* end, int hea
   // Payload sizes count the bytes of the RBSP, without the emulation prevention bytes
   std::vector<uint8_t> rbsp;
   RemoveEmulationPrevention({p, static_cast<size_t>(end - p)}, headerSize, rbsp);
-  for (const SeiMessage& message : ReadSeiMessages(rbsp, headerSize))
+  CSeiMessageReader reader(rbsp, headerSize);
+  SeiMessage message;
+  while (reader.Next(message))
   {
     if (message.payloadType == SEI_RECOVERY_POINT)
       return message.payloadSize != 0;

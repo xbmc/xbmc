@@ -10,8 +10,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
-#include <vector>
 
 namespace KODI::UTILS::BITSTREAM
 {
@@ -25,13 +25,34 @@ struct SeiMessage
 };
 
 /*!
- * \brief Reads the messages of an H.264 or HEVC SEI NAL unit, whose syntax is the same in both.
+ * \brief Reads the messages of an H.264 or HEVC SEI NAL unit, whose syntax is the same in both,
+ * one at a time. Allocates nothing.
  *
  * Reading stops at a message that runs past the end of the unit, or whose type or size would
  * overflow a size_t, which isn't returned, and once a byte or less is left, the trailing bits.
- *
- * \param rbsp the unit without its emulation prevention bytes, from its header
- * \param headerSize the size of its NAL unit header (NalHeaderSize())
  */
-std::vector<SeiMessage> ReadSeiMessages(std::span<const uint8_t> rbsp, size_t headerSize);
+class CSeiMessageReader
+{
+public:
+  /*!
+   * \param rbsp the unit without its emulation prevention bytes, from its header
+   * \param headerSize the size of its NAL unit header (NalHeaderSize())
+   */
+  CSeiMessageReader(std::span<const uint8_t> rbsp, size_t headerSize);
+
+  /*!
+   * \brief Reads the next message
+   * \return false once there is none
+   */
+  bool Next(SeiMessage& message);
+
+private:
+  // A value coded as 0xFF bytes, each adding 255, and a last byte. Nothing where the unit ends
+  // first, or where the value would overflow a size_t.
+  std::optional<size_t> ReadValue();
+
+  std::span<const uint8_t> m_rbsp;
+  size_t m_position;
+  bool m_done;
+};
 } // namespace KODI::UTILS::BITSTREAM
