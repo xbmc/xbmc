@@ -30,7 +30,7 @@ class CAESinkPipewire : public IAESink
 {
 public:
   CAESinkPipewire() = default;
-  ~CAESinkPipewire() override = default;
+  ~CAESinkPipewire() override;
 
   static bool Register();
   static std::unique_ptr<IAESink> Create(std::string& device, AEAudioFormat& desiredFormat);

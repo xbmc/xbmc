@@ -41,6 +41,8 @@ CDialogGameDiscManager::CDialogGameDiscManager()
   m_loadType = KEEP_IN_MEMORY;
 }
 
+CDialogGameDiscManager::~CDialogGameDiscManager() = default;
+
 void CDialogGameDiscManager::OnInitWindow()
 {
   // Call ancestor

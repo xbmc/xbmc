@@ -133,6 +133,8 @@ CGUIEPGGridContainer::CGUIEPGGridContainer(const CGUIEPGGridContainer& other)
 {
 }
 
+CGUIEPGGridContainer::~CGUIEPGGridContainer() = default;
+
 bool CGUIEPGGridContainer::HasData() const
 {
   return m_gridModel && m_gridModel->HasChannelItems();

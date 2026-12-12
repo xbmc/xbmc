@@ -76,6 +76,8 @@ CPVRGUIInfo::CPVRGUIInfo() : CThread("PVRGUIInfo")
   ResetProperties();
 }
 
+CPVRGUIInfo::~CPVRGUIInfo() = default;
+
 void CPVRGUIInfo::ResetProperties()
 {
   std::unique_lock lock(m_critSection);
