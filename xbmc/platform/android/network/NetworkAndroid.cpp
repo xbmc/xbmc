@@ -11,219 +11,103 @@
 #include "utils/StringUtils.h"
 #include "utils/log.h"
 
+#include "platform/posix/utils/FileHandle.h"
+
+#include <algorithm>
 #include <chrono>
 #include <mutex>
+#include <optional>
+#include <span>
+#include <string_view>
 
 #include <androidjni/ConnectivityManager.h>
 #include <androidjni/Context.h>
 #include <androidjni/InetAddress.h>
 #include <androidjni/LinkAddress.h>
+#include <androidjni/LinkProperties.h>
 #include <androidjni/NetworkInfo.h>
+#include <androidjni/NetworkInterface.h>
 #include <androidjni/RouteInfo.h>
 #include <arpa/inet.h>
 #include <net/if_arp.h>
 #include <netinet/in.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <sys/wait.h>
 
-CNetworkInterfaceAndroid::CNetworkInterfaceAndroid(const CJNINetwork& network,
-                                                   const CJNILinkProperties& lp,
-                                                   const CJNINetworkInterface& intf)
-  : m_network(network), m_lp(lp), m_intf(intf)
+using namespace KODI;
+using KODI::UTILS::POSIX::CFileHandle;
+
+namespace
 {
-  m_name = m_intf.getName();
+std::optional<NETWORK::CIpAddress> ReadAddress(CJNIInetAddress address)
+{
+  const std::vector<char> bytes = address.getAddress();
+  return NETWORK::CIpAddress::FromBytes(
+      std::span(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
 }
 
-std::vector<std::string> CNetworkInterfaceAndroid::GetNameServers()
+//! Clears a pending Java exception.
+//! \return whether there was one
+bool ClearException()
 {
-  std::vector<std::string> ret;
-
-  CJNIList<CJNIInetAddress> lia = m_lp.getDnsServers();
-  ret.reserve(lia.size());
-  for (int i=0; i < lia.size(); ++i)
-  {
-    ret.push_back(lia.get(i).getHostAddress());
-  }
-
-  return ret;
-}
-
-bool CNetworkInterfaceAndroid::IsEnabled() const
-{
-  CJNIConnectivityManager connman(CJNIContext::getSystemService(CJNIContext::CONNECTIVITY_SERVICE));
-  CJNINetworkInfo ni = connman.getNetworkInfo(m_network);
-  if (!ni)
+  if (!xbmc_jnienv()->ExceptionCheck())
     return false;
-
-  return ni.isAvailable();
+  xbmc_jnienv()->ExceptionClear();
+  return true;
 }
 
-bool CNetworkInterfaceAndroid::IsConnected() const
+std::optional<NETWORK::InterfaceInfo> MakeInterface(const CJNILinkProperties& lp)
 {
-  CJNIConnectivityManager connman(CJNIContext::getSystemService(CJNIContext::CONNECTIVITY_SERVICE));
-  CJNINetworkInfo ni = connman.getNetworkInfo(m_network);
-  if (!ni)
-    return false;
+  if (!lp)
+    return {};
 
-  return ni.isConnected();
-}
-
-std::string CNetworkInterfaceAndroid::GetMacAddress() const
-{
-  auto interfaceMacAddrRaw = m_intf.getHardwareAddress();
-  if (xbmc_jnienv()->ExceptionCheck())
+  CJNINetworkInterface intf = CJNINetworkInterface::getByName(lp.getInterfaceName());
+  if (ClearException() || !intf)
   {
-    xbmc_jnienv()->ExceptionClear();
-    CLog::Log(LOGERROR, "CNetworkInterfaceAndroid::GetMacAddress Exception getting HW address");
-    return "";
+    CLog::Log(LOGERROR, "CNetworkAndroid: Cannot get interface by name: {}", lp.getInterfaceName());
+    return {};
   }
-  if (interfaceMacAddrRaw.size() >= 6)
+
+  NETWORK::InterfaceInfo iface;
+  iface.name = intf.getName();
+  // These throw when the interface is going away.
+  iface.running = intf.isUp();
+  if (ClearException())
+    return {};
+  iface.loopback = intf.isLoopback();
+  if (ClearException())
+    return {};
+
+  const std::vector<char> mac = intf.getHardwareAddress();
+  if (!ClearException() && mac.size() == 6)
+    std::ranges::copy(mac, iface.mac.emplace().begin());
+
+  CJNIList<CJNILinkAddress> addresses = lp.getLinkAddresses();
+  for (int i = 0; i < addresses.size(); ++i)
   {
-    return (StringUtils::Format("{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
-                                (uint8_t)interfaceMacAddrRaw[0], (uint8_t)interfaceMacAddrRaw[1],
-                                (uint8_t)interfaceMacAddrRaw[2], (uint8_t)interfaceMacAddrRaw[3],
-                                (uint8_t)interfaceMacAddrRaw[4], (uint8_t)interfaceMacAddrRaw[5]));
+    CJNILinkAddress address = addresses.get(i);
+    if (const auto ip = ReadAddress(address.getAddress()))
+      iface.addresses.push_back({*ip, static_cast<uint8_t>(address.getPrefixLength())});
   }
-  return "";
-}
 
-void CNetworkInterfaceAndroid::GetMacAddressRaw(char rawMac[6]) const
-{
-  auto interfaceMacAddrRaw = m_intf.getHardwareAddress();
-  if (xbmc_jnienv()->ExceptionCheck())
+  CJNIList<CJNIRouteInfo> routes = lp.getRoutes();
+  for (int i = 0; i < routes.size(); ++i)
   {
-    xbmc_jnienv()->ExceptionClear();
-    CLog::Log(LOGERROR, "CNetworkInterfaceAndroid::GetMacAddress Exception getting HW address");
-    return;
-  }
-  if (interfaceMacAddrRaw.size() >= 6)
-    memcpy(rawMac, interfaceMacAddrRaw.data(), 6);
-}
-
-bool CNetworkInterfaceAndroid::GetHostMacAddress(unsigned long host_ip, std::string& mac) const
-{
-  struct arpreq areq;
-  struct sockaddr_in* sin;
-
-  memset(&areq, 0x0, sizeof(areq));
-
-  sin = (struct sockaddr_in *) &areq.arp_pa;
-  sin->sin_family = AF_INET;
-  sin->sin_addr.s_addr = host_ip;
-
-  sin = (struct sockaddr_in *) &areq.arp_ha;
-  sin->sin_family = ARPHRD_ETHER;
-
-  strncpy(areq.arp_dev, m_name.c_str(), sizeof(areq.arp_dev));
-  areq.arp_dev[sizeof(areq.arp_dev)-1] = '\0';
-
-  int sock = socket(AF_INET, SOCK_DGRAM, 0);
-  if (sock != -1)
-  {
-    int result = ioctl (sock, SIOCGARP, (caddr_t) &areq);
-    close(sock);
-
-    if (result != 0)
-    {
-      //  CLog::Log(LOGERROR, "{} - GetHostMacAddress/ioctl failed with errno ({})", __FUNCTION__, errno);
-      return false;
-    }
-  }
-  else
-    return false;
-
-  struct sockaddr* res = &areq.arp_ha;
-  mac = StringUtils::Format("{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", (uint8_t)res->sa_data[0],
-                            (uint8_t)res->sa_data[1], (uint8_t)res->sa_data[2],
-                            (uint8_t)res->sa_data[3], (uint8_t)res->sa_data[4],
-                            (uint8_t)res->sa_data[5]);
-
-  for (int i=0; i<6; ++i)
-    if (res->sa_data[i])
-      return true;
-
-  return false;
-}
-
-std::string CNetworkInterfaceAndroid::GetCurrentIPAddress() const
-{
-  CJNIList<CJNILinkAddress> lla = m_lp.getLinkAddresses();
-  if (lla.size() == 0)
-    return "";
-
-  int i = 0;
-  for (;i < lla.size(); ++i)
-  {
-    if (lla.get(i).getAddress().getAddress().size() > 4)  // IPV4 only
+    CJNIRouteInfo route = routes.get(i);
+    if (!route.isDefaultRoute())
       continue;
-    break;
-  }
-  if (i == lla.size())
-    return "";
-
-  CJNILinkAddress la = lla.get(i);
-  return la.getAddress().getHostAddress();
-}
-
-std::string CNetworkInterfaceAndroid::GetCurrentNetmask() const
-{
-  CJNIList<CJNILinkAddress> lla = m_lp.getLinkAddresses();
-  if (lla.size() == 0)
-    return "";
-
-  int i = 0;
-  for (;i < lla.size(); ++i)
-  {
-    if (lla.get(i).getAddress().getAddress().size() > 4)  // IPV4 only
-      continue;
-    break;
-  }
-  if (i == lla.size())
-    return "";
-
-  CJNILinkAddress la = lla.get(i);
-
-  int prefix = la.getPrefixLength();
-  unsigned long mask = (0xFFFFFFFF << (32 - prefix)) & 0xFFFFFFFF;
-  return StringUtils::Format("{}.{}.{}.{}", mask >> 24, (mask >> 16) & 0xFF, (mask >> 8) & 0xFF,
-                             mask & 0xFF);
-}
-
-std::string CNetworkInterfaceAndroid::GetCurrentDefaultGateway() const
-{
-  CJNIList<CJNIRouteInfo> ris = m_lp.getRoutes();
-
-  for (int i = 0; i < ris.size(); ++i)
-  {
-    CJNIRouteInfo ri = ris.get(i);
-    if (!ri.isDefaultRoute())
-      continue;
-
-    return ri.getGateway().getHostAddress();
+    if (const auto gateway = ReadAddress(route.getGateway()); gateway && !gateway->IsAny())
+      iface.gateways.push_back(*gateway);
   }
 
-  return "";
+  CJNIList<CJNIInetAddress> nameServers = lp.getDnsServers();
+  for (int i = 0; i < nameServers.size(); ++i)
+    iface.nameServers.push_back(nameServers.get(i).getHostAddress());
+
+  return iface;
 }
-
-std::string CNetworkInterfaceAndroid::GetHostName()
-{
-  CJNIList<CJNILinkAddress> lla = m_lp.getLinkAddresses();
-  if (lla.size() == 0)
-    return "";
-
-  int i = 0;
-  for (;i < lla.size(); ++i)
-  {
-    if (lla.get(i).getAddress().getAddress().size() > 4)  // IPV4 only
-      continue;
-    break;
-  }
-  if (i == lla.size())
-    return "";
-
-  CJNILinkAddress la = lla.get(i);
-  return la.getAddress().getHostName();
-}
-
+} // namespace
 
 /*************************/
 
@@ -242,57 +126,13 @@ CNetworkAndroid::CNetworkAndroid() : CNetworkBase(), CJNIXBMCConnectivityManager
 
 CNetworkAndroid::~CNetworkAndroid()
 {
-  for (auto intf : m_interfaces)
-    delete intf;
-  for (auto intf : m_oldInterfaces)
-    delete intf;
-
   CJNIConnectivityManager connman{CJNIContext::getSystemService(CJNIContext::CONNECTIVITY_SERVICE)};
   connman.unregisterNetworkCallback(this->get_raw());
 }
 
-bool CNetworkAndroid::GetHostName(std::string& hostname)
-{
-  CNetworkInterfaceAndroid* intf = dynamic_cast<CNetworkInterfaceAndroid*>(GetFirstConnectedInterface());
-  if (intf)
-  {
-    hostname = intf->GetHostName();
-    return true;
-  }
-  return false;
-}
-
-std::vector<CNetworkInterface*>& CNetworkAndroid::GetInterfaceList()
-{
-  std::unique_lock lock(m_refreshMutex);
-  return m_interfaces;
-}
-
-CNetworkInterface* CNetworkAndroid::GetFirstConnectedInterface()
-{
-  std::unique_lock lock(m_refreshMutex);
-
-  if (m_defaultInterface)
-    return m_defaultInterface.get();
-  else
-  {
-    for (CNetworkInterface* intf : m_interfaces)
-    {
-      if (intf->IsEnabled() && intf->IsConnected() && !intf->GetCurrentDefaultGateway().empty())
-        return intf;
-    }
-  }
-
-  return nullptr;
-}
-
 std::vector<std::string> CNetworkAndroid::GetNameServers()
 {
-  CNetworkInterfaceAndroid* intf = static_cast<CNetworkInterfaceAndroid*>(GetFirstConnectedInterface());
-  if (intf)
-    return intf->GetNameServers();
-
-  return std::vector<std::string>();
+  return GetInterfaces().GetNameServers();
 }
 
 bool CNetworkAndroid::IcmpPing(unsigned long remote_ip, const std::chrono::milliseconds timeout)
@@ -323,41 +163,87 @@ bool CNetworkAndroid::IcmpPing(unsigned long remote_ip, const std::chrono::milli
 
 void CNetworkAndroid::RetrieveInterfaces()
 {
-  std::unique_lock lock(m_refreshMutex);
-
-  // Cannot delete interfaces here, as there still might have references to it
-  for (auto intf : m_oldInterfaces)
-    delete intf;
-  m_oldInterfaces = m_interfaces;
-  m_interfaces.clear();
+  CNetworkInterfaces::InterfaceList interfaces;
 
   CJNIConnectivityManager connman(CJNIContext::getSystemService(CJNIContext::CONNECTIVITY_SERVICE));
   std::vector<CJNINetwork> networks = connman.getAllNetworks();
 
   for (const auto& n : networks)
   {
-    CJNILinkProperties lp = connman.getLinkProperties(n);
-    if (lp)
-    {
-      CJNINetworkInterface intf = CJNINetworkInterface::getByName(lp.getInterfaceName());
-      if (xbmc_jnienv()->ExceptionCheck())
-      {
-        xbmc_jnienv()->ExceptionClear();
-        CLog::Log(LOGERROR, "CNetworkAndroid::RetrieveInterfaces Cannot get interface by name: {}",
-                  lp.getInterfaceName());
-        continue;
-      }
-      if (intf)
-        m_interfaces.push_back(new CNetworkInterfaceAndroid(n, lp, intf));
-      else
-        CLog::Log(LOGERROR, "CNetworkAndroid::RetrieveInterfaces Cannot get interface by name: {}",
-                  lp.getInterfaceName());
-    }
+    if (auto iface = MakeInterface(connman.getLinkProperties(n)))
+      interfaces.push_back(std::move(*iface));
     else
       CLog::Log(LOGERROR,
                 "CNetworkAndroid::RetrieveInterfaces Cannot get link properties for network: {}",
                 n.toString());
   }
+
+  GetInterfaces().SetInterfaces(std::move(interfaces));
+}
+
+bool CNetworkAndroid::GetHostName(std::string& hostname)
+{
+  // The name of the current IPv4 address, from a reverse lookup.
+  const std::string address = GetCurrentIPv4Address();
+  if (!address.empty())
+  {
+    std::unique_lock lock(m_hostNameMutex);
+    if (address != m_hostNameAddress)
+    {
+      m_hostNameAddress = address;
+      m_hostName.clear();
+      CJNIInetAddress inet = CJNIInetAddress::getByName(address);
+      if (ClearException())
+        m_hostNameAddress.clear();
+      else if (inet)
+      {
+        // Without a reverse record, Android returns the address as the name.
+        const std::string name = inet.getHostName();
+        if (name != address)
+          m_hostName = name;
+      }
+    }
+    if (!m_hostName.empty())
+    {
+      hostname = m_hostName;
+      return true;
+    }
+  }
+
+  return CNetworkBase::GetHostName(hostname);
+}
+
+std::optional<NETWORK::MacAddress> CNetworkAndroid::LookupHostMacAddress(
+    const NETWORK::CIpAddress& host)
+{
+  if (!host.IsIPv4())
+    return {};
+
+  CFileHandle sock(socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0));
+  if (!sock)
+    return {};
+
+  const auto interfaces = GetInterfaces().GetAll();
+  for (const auto& iface : *interfaces)
+  {
+    arpreq request{};
+    auto* address = reinterpret_cast<sockaddr_in*>(&request.arp_pa);
+    address->sin_family = AF_INET;
+    address->sin_addr.s_addr = host.ToIPv4();
+    request.arp_ha.sa_family = ARPHRD_ETHER;
+    std::ranges::copy(std::string_view(iface.name).substr(0, sizeof(request.arp_dev) - 1),
+                      request.arp_dev);
+
+    if (ioctl(sock, SIOCGARP, &request) != 0)
+      continue;
+
+    NETWORK::MacAddress mac;
+    std::copy_n(request.arp_ha.sa_data, mac.size(), mac.begin());
+    if (std::ranges::any_of(mac, [](uint8_t byte) { return byte != 0; }))
+      return mac;
+  }
+
+  return {};
 }
 
 void CNetworkAndroid::onAvailable(const CJNINetwork n)
@@ -365,26 +251,18 @@ void CNetworkAndroid::onAvailable(const CJNINetwork n)
   CLog::Log(LOGDEBUG, "CNetworkAndroid::onAvailable: The default network is now: {}", n.toString());
 
   CJNIConnectivityManager connman{CJNIContext::getSystemService(CJNIContext::CONNECTIVITY_SERVICE)};
-  CJNILinkProperties lp = connman.getLinkProperties(n);
+  if (auto iface = MakeInterface(connman.getLinkProperties(n)))
+    GetInterfaces().SetDefaultInterface(std::move(iface));
 
-  if (lp)
-  {
-    CJNINetworkInterface intf = CJNINetworkInterface::getByName(lp.getInterfaceName());
-    if (xbmc_jnienv()->ExceptionCheck())
-    {
-      xbmc_jnienv()->ExceptionClear();
-      CLog::Log(LOGERROR, "CNetworkAndroid::onAvailable: Cannot get interface by name: {}",
-                lp.getInterfaceName());
-      return;
-    }
-    if (intf)
-      m_defaultInterface = std::make_unique<CNetworkInterfaceAndroid>(n, lp, intf);
-  }
+  // The list is emptied when the default network is lost, so it is read again here
+  RetrieveInterfaces();
 }
 
 void CNetworkAndroid::onLost(const CJNINetwork n)
 {
   CLog::Log(LOGDEBUG, "CNetworkAndroid::onLost No default network (the last was: {})",
             n.toString());
-  m_defaultInterface = nullptr;
+
+  GetInterfaces().SetDefaultInterface(std::nullopt);
+  RetrieveInterfaces();
 }

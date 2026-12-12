@@ -12,6 +12,7 @@
 #include "SocketOptions.h"
 #include "messaging/ApplicationMessenger.h"
 #include "network/NetworkServices.h"
+#include "network/NetworkUtils.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/log.h"
@@ -26,6 +27,8 @@
 #endif
 #include "utils/StringUtils.h"
 #include "utils/XTimeUtils.h"
+
+#include <algorithm>
 
 /* slightly modified in_ether taken from the etherboot project (http://sourceforge.net/projects/etherboot) */
 bool in_ether (const char *bufp, unsigned char *addr)
@@ -95,23 +98,207 @@ CNetworkBase::~CNetworkBase()
   CServiceBroker::GetAppMessenger()->PostMsg(TMSG_NETWORKMESSAGE, SERVICES_DOWN, 0);
 }
 
-int CNetworkBase::ParseHex(char *str, unsigned char *addr)
+using namespace KODI;
+
+namespace
 {
-   int len = 0;
+std::string FormatMacAddress(const NETWORK::MacAddress& mac)
+{
+  return StringUtils::Format("{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", mac[0], mac[1], mac[2],
+                             mac[3], mac[4], mac[5]);
+}
+} // namespace
 
-   while (*str)
-   {
-      int tmp;
-      if (str[1] == 0)
-         return -1;
-      if (sscanf(str, "%02x", (unsigned int *)&tmp) != 1)
-         return -1;
-      addr[len] = tmp;
-      len++;
-      str += 2;
-   }
+bool NETWORK::InterfaceInfo::IsConnected() const
+{
+  return running && !loopback && GetPrimaryAddress() != nullptr;
+}
 
-   return len;
+const NETWORK::InterfaceAddress* NETWORK::InterfaceInfo::GetPrimaryAddress() const
+{
+  const auto find = [this](bool ipv4, bool linkLocal) -> const InterfaceAddress*
+  {
+    const auto entry = std::ranges::find_if(addresses,
+                                            [ipv4, linkLocal](const auto& candidate)
+                                            {
+                                              return candidate.address.IsIPv4() == ipv4 &&
+                                                     candidate.address.IsLinkLocal() == linkLocal;
+                                            });
+    return entry != addresses.end() ? &*entry : nullptr;
+  };
+
+  if (const InterfaceAddress* address = find(true, false))
+    return address;
+  if (const InterfaceAddress* address = find(false, false))
+    return address;
+  // A self-assigned IPv4 address still reaches the local link.
+  return find(true, true);
+}
+
+const NETWORK::InterfaceAddress* NETWORK::InterfaceInfo::GetIPv4Address() const
+{
+  const InterfaceAddress* linkLocal = nullptr;
+  for (const InterfaceAddress& candidate : addresses)
+  {
+    if (!candidate.address.IsIPv4())
+      continue;
+    if (!candidate.address.IsLinkLocal())
+      return &candidate;
+    if (!linkLocal)
+      linkLocal = &candidate;
+  }
+  return linkLocal;
+}
+
+void CNetworkInterfaces::SetInterfaces(InterfaceList interfaces)
+{
+  auto list = std::make_shared<const InterfaceList>(std::move(interfaces));
+  std::unique_lock lock(m_mutex);
+  m_state.interfaces.swap(list);
+}
+
+void CNetworkInterfaces::SetDefaultInterface(std::optional<NETWORK::InterfaceInfo> info)
+{
+  std::shared_ptr<const NETWORK::InterfaceInfo> defaultInterface;
+  if (info)
+    defaultInterface = std::make_shared<const NETWORK::InterfaceInfo>(std::move(*info));
+
+  std::unique_lock lock(m_mutex);
+  m_state.defaultInterface.swap(defaultInterface);
+}
+
+std::shared_ptr<const CNetworkInterfaces::InterfaceList> CNetworkInterfaces::GetAll() const
+{
+  std::unique_lock lock(m_mutex);
+  return m_state.interfaces;
+}
+
+CNetworkInterfaces::State CNetworkInterfaces::GetState() const
+{
+  std::unique_lock lock(m_mutex);
+  return m_state;
+}
+
+const NETWORK::InterfaceInfo* CNetworkInterfaces::GetFirstConnectedInterface(const State& state)
+{
+  if (state.defaultInterface && state.defaultInterface->IsConnected())
+    return state.defaultInterface.get();
+
+  const NETWORK::InterfaceInfo* fallbackInterface = nullptr;
+  for (const auto& iface : *state.interfaces)
+  {
+    if (iface.IsConnected())
+    {
+      if (std::ranges::any_of(iface.gateways, &NETWORK::CIpAddress::IsIPv4))
+        return &iface;
+      else if (fallbackInterface == nullptr)
+        fallbackInterface = &iface;
+    }
+  }
+
+  return fallbackInterface;
+}
+
+bool CNetworkInterfaces::IsAvailable() const
+{
+  std::unique_lock lock(m_mutex);
+  return !m_state.interfaces->empty();
+}
+
+bool CNetworkInterfaces::IsConnected() const
+{
+  return GetFirstConnectedInterface(GetState()) != nullptr;
+}
+
+std::string CNetworkInterfaces::GetCurrentIPAddress() const
+{
+  const State state = GetState();
+  const NETWORK::InterfaceInfo* iface = GetFirstConnectedInterface(state);
+  const NETWORK::InterfaceAddress* address = iface ? iface->GetPrimaryAddress() : nullptr;
+  return address ? address->address.ToString() : std::string{};
+}
+
+std::string CNetworkInterfaces::GetCurrentIPv4Address() const
+{
+  const State state = GetState();
+  const NETWORK::InterfaceInfo* iface = GetFirstConnectedInterface(state);
+  const NETWORK::InterfaceAddress* address = iface ? iface->GetIPv4Address() : nullptr;
+  return address ? address->address.ToString() : std::string{};
+}
+
+std::string CNetworkInterfaces::GetMacAddress() const
+{
+  const State state = GetState();
+  const NETWORK::InterfaceInfo* iface = GetFirstConnectedInterface(state);
+  return iface && iface->mac ? FormatMacAddress(*iface->mac) : std::string{};
+}
+
+bool CNetworkInterfaces::GetMacAddressRaw(char rawMac[6]) const
+{
+  const State state = GetState();
+  const NETWORK::InterfaceInfo* iface = GetFirstConnectedInterface(state);
+  if (!iface)
+    return false;
+
+  const NETWORK::MacAddress mac = iface->mac.value_or(NETWORK::MacAddress{});
+  std::ranges::copy(mac, rawMac);
+  return true;
+}
+
+std::string CNetworkInterfaces::GetNetmask() const
+{
+  const State state = GetState();
+  const NETWORK::InterfaceInfo* iface = GetFirstConnectedInterface(state);
+  const NETWORK::InterfaceAddress* address = iface ? iface->GetIPv4Address() : nullptr;
+  return address ? NETWORK::GetMaskByPrefixLength(address->prefixLength) : std::string{};
+}
+
+std::string CNetworkInterfaces::GetDefaultGateway() const
+{
+  const State state = GetState();
+  const NETWORK::InterfaceInfo* iface = GetFirstConnectedInterface(state);
+  if (!iface)
+    return {};
+
+  const auto ipv4 = std::ranges::find_if(iface->gateways, &NETWORK::CIpAddress::IsIPv4);
+  return ipv4 != iface->gateways.end() ? ipv4->ToString() : std::string{};
+}
+
+std::vector<std::string> CNetworkInterfaces::GetNameServers() const
+{
+  const State state = GetState();
+  const NETWORK::InterfaceInfo* iface = GetFirstConnectedInterface(state);
+  return iface ? iface->nameServers : std::vector<std::string>{};
+}
+
+bool CNetworkInterfaces::HasIPAddress(std::string_view address) const
+{
+  const std::optional<NETWORK::CIpAddress> ip = NETWORK::CIpAddress::Parse(address);
+  if (!ip)
+    return false;
+
+  const State state = GetState();
+  return std::ranges::any_of(*state.interfaces,
+                             [&ip](const auto& iface)
+                             {
+                               return std::ranges::any_of(iface.addresses, [&ip](const auto& entry)
+                                                          { return entry.address == *ip; });
+                             });
+}
+
+bool CNetworkInterfaces::HasInterfaceForIP(unsigned long address) const
+{
+  const NETWORK::CIpAddress ip = NETWORK::CIpAddress::FromIPv4(htonl(address));
+
+  const State state = GetState();
+  return std::ranges::any_of(
+      *state.interfaces,
+      [&ip](const auto& iface)
+      {
+        return iface.IsConnected() &&
+               std::ranges::any_of(iface.addresses, [&ip](const auto& entry)
+                                   { return ip.InSubnet(entry.address, entry.prefixLength); });
+      });
 }
 
 bool CNetworkBase::GetHostName(std::string& hostname)
@@ -130,14 +317,19 @@ bool CNetworkBase::GetHostName(std::string& hostname)
   return true;
 }
 
-bool CNetworkBase::IsLocalHost(const std::string& hostname)
+bool CNetworkBase::IsLocalHost(const std::string& name)
 {
+  // An IPv6 address may carry a zone, which does not parse as part of the address
+  std::string_view hostname = name;
+  if (const size_t zone = hostname.find('%');
+      hostname.substr(0, zone).find(':') != std::string_view::npos)
+    hostname = hostname.substr(0, zone);
+
   if (hostname.empty())
     return false;
 
-  if (StringUtils::StartsWith(hostname, "127.")
-      || (hostname == "::1")
-      || StringUtils::EqualsNoCase(hostname, "localhost"))
+  if (hostname.starts_with("127.") || hostname == "::1" ||
+      StringUtils::EqualsNoCase(hostname, "localhost"))
     return true;
 
   std::string myhostname;
@@ -145,72 +337,68 @@ bool CNetworkBase::IsLocalHost(const std::string& hostname)
       && StringUtils::EqualsNoCase(hostname, myhostname))
     return true;
 
-  [[maybe_unused]] auto interfaceListLock = LockInterfaceList();
-  std::vector<CNetworkInterface*>& ifaces = GetInterfaceList();
-  std::vector<CNetworkInterface*>::const_iterator iter = ifaces.begin();
-  while (iter != ifaces.end())
-  {
-    CNetworkInterface* iface = *iter;
-    if (iface && iface->GetCurrentIPAddress() == hostname)
-      return true;
-
-     ++iter;
-  }
-
-  return false;
+  UpdateInterfaces();
+  return GetInterfaces().HasIPAddress(hostname);
 }
 
-CNetworkInterface* CNetworkBase::GetFirstConnectedInterface()
+std::string CNetworkBase::GetCurrentIPv4Address()
 {
-  [[maybe_unused]] auto interfaceListLock = LockInterfaceList();
-  CNetworkInterface* fallbackInterface = nullptr;
-  for (CNetworkInterface* iface : GetInterfaceList())
-  {
-    if (iface && iface->IsConnected())
-    {
-      if (!iface->GetCurrentDefaultGateway().empty())
-        return iface;
-      else if (fallbackInterface == nullptr)
-        fallbackInterface = iface;
-    }
-  }
+  UpdateInterfaces();
+  return GetInterfaces().GetCurrentIPv4Address();
+}
 
-  return fallbackInterface;
+std::string CNetworkBase::GetMacAddress()
+{
+  UpdateInterfaces();
+  return GetInterfaces().GetMacAddress();
+}
+
+bool CNetworkBase::GetMacAddressRaw(char rawMac[6])
+{
+  UpdateInterfaces();
+  return GetInterfaces().GetMacAddressRaw(rawMac);
+}
+
+std::string CNetworkBase::GetNetmask()
+{
+  UpdateInterfaces();
+  return GetInterfaces().GetNetmask();
+}
+
+std::string CNetworkBase::GetDefaultGateway()
+{
+  UpdateInterfaces();
+  return GetInterfaces().GetDefaultGateway();
+}
+
+bool CNetworkBase::GetHostMacAddress(unsigned long host, std::string& mac)
+{
+  UpdateInterfaces();
+  const std::optional<NETWORK::MacAddress> address =
+      LookupHostMacAddress(NETWORK::CIpAddress::FromIPv4(static_cast<uint32_t>(host)));
+  if (!address)
+    return false;
+
+  mac = FormatMacAddress(*address);
+  return true;
 }
 
 bool CNetworkBase::HasInterfaceForIP(unsigned long address)
 {
-  [[maybe_unused]] auto interfaceListLock = LockInterfaceList();
-  unsigned long subnet;
-  unsigned long local;
-  std::vector<CNetworkInterface*>& ifaces = GetInterfaceList();
-  std::vector<CNetworkInterface*>::const_iterator iter = ifaces.begin();
-  while (iter != ifaces.end())
-  {
-    CNetworkInterface* iface = *iter;
-    if (iface && iface->IsConnected())
-    {
-      subnet = ntohl(inet_addr(iface->GetCurrentNetmask().c_str()));
-      local = ntohl(inet_addr(iface->GetCurrentIPAddress().c_str()));
-      if ((address & subnet) == (local & subnet))
-        return true;
-    }
-    ++iter;
-  }
-
-   return false;
+  UpdateInterfaces();
+  return GetInterfaces().HasInterfaceForIP(address);
 }
 
 bool CNetworkBase::IsAvailable(void)
 {
-  [[maybe_unused]] auto interfaceListLock = LockInterfaceList();
-  const std::vector<CNetworkInterface*>& ifaces = GetInterfaceList();
-  return (!ifaces.empty());
+  UpdateInterfaces();
+  return GetInterfaces().IsAvailable();
 }
 
 bool CNetworkBase::IsConnected()
 {
-   return GetFirstConnectedInterface() != NULL;
+  UpdateInterfaces();
+  return GetInterfaces().IsConnected();
 }
 
 void CNetworkBase::NetworkMessage(EMESSAGE message, int param)

@@ -8,14 +8,18 @@
 
 #include "NetworkWin32.h"
 
+#include "AdapterAddresses.h"
 #include "network/NetworkUtils.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
 
 #include "platform/win32/WIN32Util.h"
 
+#include <algorithm>
 #include <errno.h>
 #include <mutex>
+#include <optional>
+#include <vector>
 
 #include <IcmpAPI.h>
 #include <Mstcpip.h>
@@ -28,78 +32,10 @@
 
 namespace
 {
-constexpr auto MAC_LENGTH = 6; // fixed MAC length used in CNetworkInterface
+constexpr auto MAC_LENGTH = 6;
 }
 
 using namespace KODI;
-
-CNetworkInterfaceWin32::CNetworkInterfaceWin32(const IP_ADAPTER_ADDRESSES& adapter)
-  : m_adapter(adapter)
-{
-}
-
-CNetworkInterfaceWin32::~CNetworkInterfaceWin32(void)
-{
-}
-
-bool CNetworkInterfaceWin32::IsEnabled() const
-{
-  return true;
-}
-
-bool CNetworkInterfaceWin32::IsConnected() const
-{
-  return m_adapter.OperStatus == IF_OPER_STATUS::IfOperStatusUp;
-}
-
-std::string CNetworkInterfaceWin32::GetMacAddress() const
-{
-  if (m_adapter.PhysicalAddressLength < MAC_LENGTH)
-  {
-    CLog::LogF(LOGERROR, "MAC address length is to small: current {} bytes, required {} bytes",
-               m_adapter.PhysicalAddressLength, MAC_LENGTH);
-    return "";
-  }
-
-  const unsigned char* mAddr = m_adapter.PhysicalAddress;
-
-  return StringUtils::Format("{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", mAddr[0], mAddr[1],
-                             mAddr[2], mAddr[3], mAddr[4], mAddr[5]);
-}
-
-void CNetworkInterfaceWin32::GetMacAddressRaw(char rawMac[6]) const
-{
-  size_t len =
-      (m_adapter.PhysicalAddressLength > MAC_LENGTH) ? MAC_LENGTH : m_adapter.PhysicalAddressLength;
-  memcpy(rawMac, m_adapter.PhysicalAddress, len);
-}
-
-std::string CNetworkInterfaceWin32::GetCurrentIPAddress(void) const
-{
-  if (!m_adapter.FirstUnicastAddress)
-    return "";
-
-  return NETWORK::GetIpStr(m_adapter.FirstUnicastAddress->Address.lpSockaddr);
-}
-
-std::string CNetworkInterfaceWin32::GetCurrentNetmask(void) const
-{
-  if (!m_adapter.FirstUnicastAddress)
-    return "";
-
-  if (m_adapter.FirstUnicastAddress->Address.lpSockaddr->sa_family == AF_INET)
-    return NETWORK::GetMaskByPrefixLength(m_adapter.FirstUnicastAddress->OnLinkPrefixLength);
-
-  return std::to_string(m_adapter.FirstUnicastAddress->OnLinkPrefixLength);
-}
-
-std::string CNetworkInterfaceWin32::GetCurrentDefaultGateway(void) const
-{
-  if (!m_adapter.FirstGatewayAddress)
-    return "";
-
-  return NETWORK::GetIpStr(m_adapter.FirstGatewayAddress->Address.lpSockaddr);
-}
 
 std::unique_ptr<CNetworkBase> CNetworkBase::GetNetwork()
 {
@@ -114,55 +50,20 @@ CNetworkWin32::CNetworkWin32()
 
 CNetworkWin32::~CNetworkWin32(void)
 {
-  CleanInterfaceList();
   m_netrefreshTimer.Stop();
 }
 
-void CNetworkWin32::CleanInterfaceList()
-{
-  std::vector<CNetworkInterface*>::iterator it = m_interfaces.begin();
-  while(it != m_interfaces.end())
-  {
-    CNetworkInterface* nInt = *it;
-    delete nInt;
-    it = m_interfaces.erase(it);
-  }
-}
-
-std::vector<CNetworkInterface*>& CNetworkWin32::GetInterfaceList(void)
+void CNetworkWin32::UpdateInterfaces()
 {
   std::unique_lock lock(m_critSection);
   if(m_netrefreshTimer.GetElapsedSeconds() >= 5.0f)
     queryInterfaceList();
-
-  return m_interfaces;
 }
 
 void CNetworkWin32::queryInterfaceList()
 {
-  CleanInterfaceList();
   m_netrefreshTimer.StartZero();
-
-  const ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_INCLUDE_PREFIX | GAA_FLAG_INCLUDE_GATEWAYS;
-  ULONG ulOutBufLen;
-
-  if (GetAdaptersAddresses(AF_INET, flags, nullptr, nullptr, &ulOutBufLen) != ERROR_BUFFER_OVERFLOW)
-    return;
-
-  m_adapterAddresses.resize(ulOutBufLen);
-  auto adapterAddresses = reinterpret_cast<PIP_ADAPTER_ADDRESSES>(m_adapterAddresses.data());
-
-  if (GetAdaptersAddresses(AF_INET, flags, nullptr, adapterAddresses, &ulOutBufLen) == NO_ERROR)
-  {
-    for (PIP_ADAPTER_ADDRESSES adapter = adapterAddresses; adapter; adapter = adapter->Next)
-    {
-      if (adapter->IfType == IF_TYPE_SOFTWARE_LOOPBACK || adapter->OperStatus != IF_OPER_STATUS::IfOperStatusUp)
-        continue;
-      m_interfaces.push_back(new CNetworkInterfaceWin32(*adapter));
-    }
-  }
-  else
-    CLog::LogF(LOGDEBUG, "GetAdaptersAddresses() failed ...");
+  GetInterfaces().SetInterfaces(PLATFORM::WINDOWS::GetAdapterInterfaces());
 }
 
 std::vector<std::string> CNetworkWin32::GetNameServers(void)
@@ -257,36 +158,33 @@ bool CNetworkWin32::IcmpPing(const struct sockaddr& host, const std::chrono::mil
   return false;
 }
 
-bool CNetworkInterfaceWin32::GetHostMacAddress(unsigned long host, std::string& mac) const
+std::optional<NETWORK::MacAddress> CNetworkWin32::LookupHostMacAddress(
+    const NETWORK::CIpAddress& address)
 {
-  sockaddr sockHost{};
-  sockHost.sa_family = AF_INET;
-  reinterpret_cast<struct sockaddr_in&>(sockHost).sin_addr.S_un.S_addr = host;
-  return GetHostMacAddress(&sockHost, mac);
-}
+  sockaddr_storage storage;
+  address.ToSockaddr(storage);
+  auto* host = reinterpret_cast<sockaddr*>(&storage);
 
-bool CNetworkInterfaceWin32::GetHostMacAddress(struct sockaddr* host, std::string& mac) const
-{
   DWORD InterfaceIndex;
   if (GetBestInterfaceEx(host, &InterfaceIndex) != NO_ERROR)
-    return false;
+    return {};
 
   NET_LUID luid{};
   if (ConvertInterfaceIndexToLuid(InterfaceIndex, &luid) != NO_ERROR)
-    return false;
+    return {};
 
   MIB_IPNET_ROW2 neighborIp{};
   neighborIp.InterfaceLuid = luid;
   switch (host->sa_family)
   {
     case AF_INET:
-      memcpy(&neighborIp.Address.Ipv4, host, sizeof(sockaddr_in));
+      neighborIp.Address.Ipv4 = reinterpret_cast<const sockaddr_in&>(storage);
       break;
     case AF_INET6:
-      memcpy(&neighborIp.Address.Ipv6, host, sizeof(sockaddr_in6));
+      neighborIp.Address.Ipv6 = reinterpret_cast<const sockaddr_in6&>(storage);
       break;
     default:
-      return false;
+      return {};
   }
 
   DWORD dwRetVal = GetIpNetEntry2(&neighborIp);
@@ -300,7 +198,7 @@ bool CNetworkInterfaceWin32::GetHostMacAddress(struct sockaddr* host, std::strin
   if (dwRetVal != NO_ERROR)
   {
     CLog::LogF(LOGERROR, "ResolveIpNetEntry2 failed with error ({})", dwRetVal);
-    return false;
+    return {};
   }
 
   if (neighborIp.PhysicalAddressLength < MAC_LENGTH)
@@ -308,13 +206,10 @@ bool CNetworkInterfaceWin32::GetHostMacAddress(struct sockaddr* host, std::strin
     CLog::LogF(LOGERROR,
                "ResolveIpNetEntry2 completed successfully, but mac address has length < {} ({})",
                MAC_LENGTH, neighborIp.PhysicalAddressLength);
-    return false;
+    return {};
   }
 
-  mac = StringUtils::Format("{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
-                            neighborIp.PhysicalAddress[0], neighborIp.PhysicalAddress[1],
-                            neighborIp.PhysicalAddress[2], neighborIp.PhysicalAddress[3],
-                            neighborIp.PhysicalAddress[4], neighborIp.PhysicalAddress[5]);
-
-  return true;
+  NETWORK::MacAddress mac;
+  std::copy_n(neighborIp.PhysicalAddress, mac.size(), mac.begin());
+  return mac;
 }

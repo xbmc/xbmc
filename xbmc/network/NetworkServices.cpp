@@ -775,8 +775,10 @@ bool CNetworkServices::StartAirPlayServer()
 
 #ifdef HAS_ZEROCONF
   std::vector<std::pair<std::string, std::string> > txt;
-  CNetworkInterface* iface = CServiceBroker::GetNetwork().GetFirstConnectedInterface();
-  txt.emplace_back("deviceid", iface != nullptr ? iface->GetMacAddress() : "FF:FF:FF:FF:FF:F2");
+  std::string deviceId = CServiceBroker::GetNetwork().GetMacAddress();
+  if (deviceId.empty())
+    deviceId = "FF:FF:FF:FF:FF:F2";
+  txt.emplace_back("deviceid", deviceId);
   txt.emplace_back("model", "Xbmc,1");
   txt.emplace_back("srcvers", AIRPLAY_SERVER_VERSION_STR);
 

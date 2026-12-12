@@ -8,31 +8,105 @@
 
 #pragma once
 
+#include "network/IpAddress.h"
 #include "settings/lib/ISettingCallback.h"
 
 #include <chrono>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "PlatformDefs.h"
 
-class CNetworkInterface
+namespace KODI::NETWORK
+{
+//! What a platform reports about one of its network interfaces.
+struct InterfaceInfo
+{
+  std::string name;
+  //! Up and running.
+  bool running{false};
+  bool loopback{false};
+  std::optional<MacAddress> mac;
+  //! Addresses of both families and all scopes.
+  std::vector<InterfaceAddress> addresses;
+  //! Default routes through this interface.
+  std::vector<CIpAddress> gateways;
+  //! Only filled where the platform knows them per interface.
+  std::vector<std::string> nameServers;
+
+  //! Running, not loopback, and with an IPv4 address or an IPv6 address that isn't link-local.
+  bool IsConnected() const;
+
+  //! An IPv4 address, else an IPv6 address, else a link-local IPv4 address; never a link-local
+  //! IPv6 address.
+  const InterfaceAddress* GetPrimaryAddress() const;
+
+  //! An IPv4 address, a link-local one only if there is no other.
+  const InterfaceAddress* GetIPv4Address() const;
+};
+} // namespace KODI::NETWORK
+
+/*!
+ * \brief The interfaces of a network, which owns them.
+ *
+ * The list is replaced as a whole, so it can be requeried while other threads read it, and an
+ * interface stays valid while a lookup still uses it. No pointer to an interface leaves this class.
+ */
+class CNetworkInterfaces
 {
 public:
-   virtual ~CNetworkInterface() = default;
+  using InterfaceList = std::vector<KODI::NETWORK::InterfaceInfo>;
 
-   virtual bool IsEnabled(void) const = 0;
-   virtual bool IsConnected(void) const = 0;
+  /*!
+   * \brief Replaces the interfaces, the preferred ones first.
+   */
+  void SetInterfaces(InterfaceList interfaces);
 
-   virtual std::string GetMacAddress(void) const = 0;
-   virtual void GetMacAddressRaw(char rawMac[6]) const = 0;
+  /*!
+   * \brief Sets the interface used for the values below whenever it is set, or clears it.
+   */
+  void SetDefaultInterface(std::optional<KODI::NETWORK::InterfaceInfo> info);
 
-   virtual bool GetHostMacAddress(unsigned long host, std::string& mac) const = 0;
+  //! A snapshot of all interfaces.
+  std::shared_ptr<const InterfaceList> GetAll() const;
 
-   virtual std::string GetCurrentIPAddress() const = 0;
-   virtual std::string GetCurrentNetmask() const = 0;
-   virtual std::string GetCurrentDefaultGateway(void) const = 0;
+  bool IsAvailable() const;
+  bool IsConnected() const;
+
+  //! The values of the default interface if set and connected, else of the first connected
+  //! interface, preferring one with an IPv4 default gateway.
+  //!@{
+  std::string GetCurrentIPAddress() const;
+  std::string GetCurrentIPv4Address() const;
+  std::string GetMacAddress() const;
+  bool GetMacAddressRaw(char rawMac[6]) const;
+  std::string GetNetmask() const;
+  std::string GetDefaultGateway() const;
+  std::vector<std::string> GetNameServers() const;
+  //!@}
+
+  //! \brief Whether an interface has the given address.
+  bool HasIPAddress(std::string_view address) const;
+
+  //! \brief Whether a connected interface is on the same subnet as the address.
+  bool HasInterfaceForIP(unsigned long address) const;
+
+private:
+  struct State
+  {
+    std::shared_ptr<const InterfaceList> interfaces{std::make_shared<const InterfaceList>()};
+    std::shared_ptr<const KODI::NETWORK::InterfaceInfo> defaultInterface;
+  };
+
+  State GetState() const;
+  static const KODI::NETWORK::InterfaceInfo* GetFirstConnectedInterface(const State& state);
+
+  mutable std::mutex m_mutex;
+  State m_state;
 };
 
 class CSettings;
@@ -58,15 +132,16 @@ public:
   // Return our hostname
   virtual bool GetHostName(std::string& hostname);
 
-  // Return the list of interfaces
-  virtual std::vector<CNetworkInterface*>& GetInterfaceList(void) = 0;
+  // Values of the first connected interface, empty if there is none
+  // The IPv4 address only, for callers that can't handle an IPv6 one
+  std::string GetCurrentIPv4Address();
+  std::string GetMacAddress();
+  bool GetMacAddressRaw(char rawMac[6]);
+  std::string GetNetmask();
+  std::string GetDefaultGateway();
 
-  // Hold this guard throughout access to GetInterfaceList(). Platforms can override
-  // it to synchronize those reads with interface-list refreshes.
-  [[nodiscard]] virtual std::unique_lock<std::mutex> LockInterfaceList() { return {}; }
-
-  // Return the first interface which is active
-  virtual CNetworkInterface* GetFirstConnectedInterface(void);
+  // Return true if the MAC address of the host is known
+  bool GetHostMacAddress(unsigned long host, std::string& mac);
 
   // Return true if there is a interface for the same network as address
   bool HasInterfaceForIP(unsigned long address);
@@ -95,8 +170,6 @@ public:
   // callback from application controlled thread to handle any setup
   void NetworkMessage(EMESSAGE message, int param);
 
-  static int ParseHex(char* str, unsigned char* addr);
-
   // Return true if given name or ip address corresponds to localhost
   bool IsLocalHost(const std::string& hostname);
 
@@ -104,6 +177,26 @@ public:
   void WaitForNet();
 
   std::unique_ptr<CNetworkServices> m_services;
+
+protected:
+  /*!
+   * \brief Runs before the interfaces are looked up.
+   *
+   * Platforms that are not told when interfaces change requery them here.
+   */
+  virtual void UpdateInterfaces() {}
+
+  //! The MAC address of a host on a local network, if the platform can find it.
+  virtual std::optional<KODI::NETWORK::MacAddress> LookupHostMacAddress(
+      const KODI::NETWORK::CIpAddress& host)
+  {
+    return {};
+  }
+
+  CNetworkInterfaces& GetInterfaces() { return m_interfaces; }
+
+private:
+  CNetworkInterfaces m_interfaces;
 };
 
 //creates, binds and listens tcp sockets on the desired port. Set bindLocal to

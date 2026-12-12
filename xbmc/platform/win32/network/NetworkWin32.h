@@ -18,60 +18,30 @@
 #include <ws2ipdef.h> /* Microsoft can't write standalone headers */
 #include <Iphlpapi.h> /* Microsoft can't write standalone headers */
 
-class CNetworkWin32;
-
-class CNetworkInterfaceWin32 : public CNetworkInterface
-{
-public:
-   CNetworkInterfaceWin32(const IP_ADAPTER_ADDRESSES& adapter);
-   ~CNetworkInterfaceWin32(void) override;
-
-   bool IsEnabled(void) const override;
-   bool IsConnected(void) const override;
-
-   std::string GetMacAddress(void) const override;
-   void GetMacAddressRaw(char rawMac[6]) const override;
-
-   bool GetHostMacAddress(unsigned long host, std::string& mac) const override;
-   bool GetHostMacAddress(struct sockaddr* host, std::string& mac) const;
-
-   std::string GetCurrentIPAddress() const override;
-   std::string GetCurrentNetmask() const override;
-   std::string GetCurrentDefaultGateway(void) const override;
-
-private:
-   IP_ADAPTER_ADDRESSES m_adapter;
-};
-
 class CNetworkWin32 : public CNetworkBase
 {
 public:
-   CNetworkWin32();
-   ~CNetworkWin32(void) override;
+  CNetworkWin32();
+  ~CNetworkWin32(void) override;
 
-   // Return the list of interfaces
-   virtual std::vector<CNetworkInterface*>& GetInterfaceList(void) override;
+  // Ping remote host
+  bool IcmpPing(unsigned long host,
+                const std::chrono::milliseconds timeout = std::chrono::milliseconds(2000)) override;
+  bool IcmpPing(const struct sockaddr& host,
+                const std::chrono::milliseconds timeout = std::chrono::milliseconds(2000));
 
-   // Ping remote host
-   bool IcmpPing(
-       unsigned long host,
-       const std::chrono::milliseconds timeout = std::chrono::milliseconds(2000)) override;
-   bool IcmpPing(const struct sockaddr& host,
-                 const std::chrono::milliseconds timeout = std::chrono::milliseconds(2000));
+  // Get/set the nameserver(s)
+  std::vector<std::string> GetNameServers(void) override;
 
-   // Get/set the nameserver(s)
-   std::vector<std::string> GetNameServers(void) override;
-
-   friend class CNetworkInterfaceWin32;
+protected:
+  void UpdateInterfaces() override;
+  std::optional<KODI::NETWORK::MacAddress> LookupHostMacAddress(
+      const KODI::NETWORK::CIpAddress& host) override;
 
 private:
-   int GetSocket() { return m_sock; }
-   void queryInterfaceList();
-   void CleanInterfaceList();
-   std::vector<CNetworkInterface*> m_interfaces;
-   int m_sock;
-   CStopWatch m_netrefreshTimer;
-   CCriticalSection m_critSection;
-   std::vector<uint8_t> m_adapterAddresses;
+  int GetSocket() { return m_sock; }
+  void queryInterfaceList();
+  int m_sock;
+  CStopWatch m_netrefreshTimer;
+  CCriticalSection m_critSection;
 };
-
