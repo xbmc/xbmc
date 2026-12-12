@@ -270,6 +270,13 @@ constexpr const char* CONST_EXTERNAL = "External";
   return _externalScene;
 }
 
+- (UIView*)keyboardHostView
+{
+  if (_externalScreen && _externalTouchController != nil)
+    return _externalTouchController.view;
+  return nil;
+}
+
 - (void)deviceSceneConnected:(UIWindowScene*)scene
 {
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270000
