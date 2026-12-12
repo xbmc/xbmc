@@ -290,6 +290,10 @@ There are two approaches to build binary add-ons: _In-tree_ building that is aut
 ### 7.1. In-tree building of binary add-ons
 The Windows scripts use Ninja. Run `make-addons.bat clean` once if the build directory was generated with NMake.
 
+`make-addons.bat` builds one project at a time because dependencies share an install directory.
+Set `MAXTHREADS` to limit parallel jobs within each project. If unset, the script uses
+`CMAKE_BUILD_PARALLEL_LEVEL`, then `BUILDTHREADS`, and defaults to one job if neither is set.
+
 Ninja automatically uses ccache 4.13.3 or newer on `PATH` for C and C++ in add-ons and their CMake dependencies.
 Set `CMAKE_EXTRA=-DENABLE_CCACHE=OFF` to disable it or `CMAKE_EXTRA=-DENABLE_CCACHE=ON` to require it.
 
