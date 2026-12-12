@@ -388,6 +388,7 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
     final Set<String> recommendedLaunchers = new HashSet<String>() {{
       add("com.google.android.tvlauncher"); // Android TV Stock
       add("com.spocky.projengmenu"); // Projectivy Launcher
+      add("com.google.android.apps.tv.launcherx"); // Google TV Home
     }};
 
     final Intent intent = new Intent(Intent.ACTION_MAIN);
