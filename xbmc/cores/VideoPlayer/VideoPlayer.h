@@ -553,6 +553,7 @@ protected:
   void QueueAutoSceneSkip(std::chrono::milliseconds seekTime);
   void MarkCommBreakSkipped(const EDL::Edit& edit, std::chrono::milliseconds seekTime);
   void CheckAutoSceneSkip();
+  double GetMaxAudioVideoDts();
   bool CheckContinuity(CCurrentStream& current, DemuxPacket* pPacket);
   bool CheckSceneSkip(const CCurrentStream& current);
   std::chrono::milliseconds GetEdlTime(const CCurrentStream& current) const;

@@ -105,6 +105,14 @@ constexpr auto EMPTY_PACKET_MAX_SLEEP = 10ms;
 // sleep 1/N of the run so far, at least 1 ms, so a long read is picked up about 1/N late
 constexpr int EMPTY_PACKET_SLEEP_DIVISOR = 8;
 
+// A packet further ahead of the newest timestamp than the stream allows for is a forward
+// timestamp jump.
+bool IsForwardJump(double dts, double maxdts)
+{
+  return dts != DVD_NOPTS_VALUE && maxdts != DVD_NOPTS_VALUE &&
+         dts > maxdts + DVD_MSEC_TO_TIME(1000);
+}
+
 bool IsKnownLanguage(const CLanguageTag& language)
 {
   return !language.IsUndetermined();
@@ -2137,6 +2145,21 @@ void CVideoPlayer::ProcessTeletextData(CDemuxStream* pStream, DemuxPacket* pPack
 {
   CheckStreamChanges(m_CurrentTeletext, pStream);
 
+  // CheckContinuity() applies a forward timestamp jump only once a second audio or video
+  // packet confirms it. A teletext packet read before then is still ahead by the whole jump,
+  // so drop its timestamps, as CheckContinuity() does for the unconfirmed packet.
+  const double dts = pPacket->dts != DVD_NOPTS_VALUE ? pPacket->dts : pPacket->pts;
+  const double maxdts = GetMaxAudioVideoDts();
+  if (IsForwardJump(dts, maxdts))
+  {
+    CLog::Log(LOGDEBUG,
+              "CVideoPlayer::ProcessTeletextData - unconfirmed jump, dropping timestamps: "
+              "curr:{:f}, max:{:f}, diff:{:f}",
+              dts, maxdts, dts - maxdts);
+    pPacket->dts = DVD_NOPTS_VALUE;
+    pPacket->pts = DVD_NOPTS_VALUE;
+  }
+
   UpdateTimestamps(m_CurrentTeletext, pPacket);
 
   bool drop = false;
@@ -2765,6 +2788,16 @@ static void UpdateLimits(double& minimum, double& maximum, double dts)
   if(maximum == DVD_NOPTS_VALUE || maximum < dts) maximum = dts;
 }
 
+double CVideoPlayer::GetMaxAudioVideoDts()
+{
+  double mindts = DVD_NOPTS_VALUE, maxdts = DVD_NOPTS_VALUE;
+  UpdateLimits(mindts, maxdts, m_CurrentAudio.dts);
+  UpdateLimits(mindts, maxdts, m_CurrentVideo.dts);
+  UpdateLimits(mindts, maxdts, m_CurrentAudio.dts_end());
+  UpdateLimits(mindts, maxdts, m_CurrentVideo.dts_end());
+  return maxdts;
+}
+
 bool CVideoPlayer::CheckContinuity(CCurrentStream& current, DemuxPacket* pPacket)
 {
   if (m_playSpeed < DVD_PLAYSPEED_PAUSE)
@@ -2773,18 +2806,14 @@ bool CVideoPlayer::CheckContinuity(CCurrentStream& current, DemuxPacket* pPacket
   if( pPacket->dts == DVD_NOPTS_VALUE || current.dts == DVD_NOPTS_VALUE)
     return false;
 
-  double mindts = DVD_NOPTS_VALUE, maxdts = DVD_NOPTS_VALUE;
-  UpdateLimits(mindts, maxdts, m_CurrentAudio.dts);
-  UpdateLimits(mindts, maxdts, m_CurrentVideo.dts);
-  UpdateLimits(mindts, maxdts, m_CurrentAudio.dts_end());
-  UpdateLimits(mindts, maxdts, m_CurrentVideo.dts_end());
+  const double maxdts = GetMaxAudioVideoDts();
 
-  /* if we don't have max and min, we can't do anything more */
-  if( mindts == DVD_NOPTS_VALUE || maxdts == DVD_NOPTS_VALUE )
+  /* if we don't have max, we can't do anything more */
+  if (maxdts == DVD_NOPTS_VALUE)
     return false;
 
   double correction = 0.0;
-  if( pPacket->dts > maxdts + DVD_MSEC_TO_TIME(1000))
+  if (IsForwardJump(pPacket->dts, maxdts))
   {
     CLog::Log(LOGDEBUG,
               "CVideoPlayer::CheckContinuity - resync forward :{}, prev:{:f}, curr:{:f}, diff:{:f}",
