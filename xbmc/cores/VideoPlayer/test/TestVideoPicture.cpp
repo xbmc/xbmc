@@ -82,10 +82,21 @@ TEST_F(TestVideoPicture, AnotherMasteringDisplayIsMoreThanAnotherSize)
   EXPECT_FALSE(m_full.IsSameParamsExceptSize(m_half));
 
   m_full.hasDisplayMetadata = true;
+  m_full.displayMetadata.has_luminance = 1;
   m_full.displayMetadata.max_luminance = {1000, 1};
   m_full.displayMetadata.min_luminance = {1, 10000};
+  m_half.displayMetadata.has_luminance = 1;
   m_half.displayMetadata.max_luminance = {4000, 1};
   m_half.displayMetadata.min_luminance = {1, 10000};
+  EXPECT_FALSE(m_full.IsSameParamsExceptSize(m_half));
+
+  m_half.displayMetadata.max_luminance = {1000, 1};
+  EXPECT_TRUE(m_full.IsSameParamsExceptSize(m_half));
+
+  m_full.displayMetadata.has_primaries = 1;
+  m_half.displayMetadata.has_primaries = 1;
+  m_full.displayMetadata.display_primaries[0][0] = {35400, 50000};
+  m_half.displayMetadata.display_primaries[0][0] = {34000, 50000};
   EXPECT_FALSE(m_full.IsSameParamsExceptSize(m_half));
 }
 

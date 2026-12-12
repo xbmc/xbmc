@@ -57,7 +57,9 @@ void VideoPicture::Reset()
   doviRpu.reset();
 
   hasDisplayMetadata = false;
+  displayMetadata = {};
   hasLightMetadata = false;
+  lightMetadata = {};
 
   iWidth = 0;
   iHeight = 0;
@@ -108,10 +110,38 @@ bool VideoPicture::CompareDisplayMetadata(const VideoPicture& pic, bool presence
     return true;
 
   // both this and pic has display metadata
-  return this->displayMetadata.max_luminance.num == pic.displayMetadata.max_luminance.num &&
-         this->displayMetadata.max_luminance.den == pic.displayMetadata.max_luminance.den &&
-         this->displayMetadata.min_luminance.num == pic.displayMetadata.min_luminance.num &&
-         this->displayMetadata.min_luminance.den == pic.displayMetadata.min_luminance.den;
+  const auto& a = this->displayMetadata;
+  const auto& b = pic.displayMetadata;
+  if (a.has_primaries != b.has_primaries || a.has_luminance != b.has_luminance)
+    return false;
+
+  if (a.has_primaries)
+  {
+    for (int i = 0; i < 3; ++i)
+    {
+      for (int j = 0; j < 2; ++j)
+      {
+        if (a.display_primaries[i][j].num != b.display_primaries[i][j].num ||
+            a.display_primaries[i][j].den != b.display_primaries[i][j].den)
+          return false;
+      }
+    }
+    for (int j = 0; j < 2; ++j)
+    {
+      if (a.white_point[j].num != b.white_point[j].num ||
+          a.white_point[j].den != b.white_point[j].den)
+        return false;
+    }
+  }
+
+  if (a.has_luminance)
+  {
+    if (a.max_luminance.num != b.max_luminance.num || a.max_luminance.den != b.max_luminance.den ||
+        a.min_luminance.num != b.min_luminance.num || a.min_luminance.den != b.min_luminance.den)
+      return false;
+  }
+
+  return true;
 }
 
 bool VideoPicture::IsSameParams(const VideoPicture& pic, bool liveHDRMetadata) const

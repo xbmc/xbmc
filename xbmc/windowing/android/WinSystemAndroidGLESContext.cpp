@@ -196,16 +196,52 @@ bool CWinSystemAndroidGLESContext::CreateSurface()
 #if EGL_EXT_surface_SMPTE2086_metadata
   if (m_displayMetadata)
   {
-    m_pGLContext.SurfaceAttrib(EGL_SMPTE2086_DISPLAY_PRIMARY_RX_EXT, static_cast<int>(av_q2d(m_displayMetadata->display_primaries[0][0]) * EGL_METADATA_SCALING_EXT + 0.5));
-    m_pGLContext.SurfaceAttrib(EGL_SMPTE2086_DISPLAY_PRIMARY_RY_EXT, static_cast<int>(av_q2d(m_displayMetadata->display_primaries[0][1]) * EGL_METADATA_SCALING_EXT + 0.5));
-    m_pGLContext.SurfaceAttrib(EGL_SMPTE2086_DISPLAY_PRIMARY_GX_EXT, static_cast<int>(av_q2d(m_displayMetadata->display_primaries[1][0]) * EGL_METADATA_SCALING_EXT + 0.5));
-    m_pGLContext.SurfaceAttrib(EGL_SMPTE2086_DISPLAY_PRIMARY_GY_EXT, static_cast<int>(av_q2d(m_displayMetadata->display_primaries[1][1]) * EGL_METADATA_SCALING_EXT + 0.5));
-    m_pGLContext.SurfaceAttrib(EGL_SMPTE2086_DISPLAY_PRIMARY_BX_EXT, static_cast<int>(av_q2d(m_displayMetadata->display_primaries[2][0]) * EGL_METADATA_SCALING_EXT + 0.5));
-    m_pGLContext.SurfaceAttrib(EGL_SMPTE2086_DISPLAY_PRIMARY_BY_EXT, static_cast<int>(av_q2d(m_displayMetadata->display_primaries[2][1]) * EGL_METADATA_SCALING_EXT + 0.5));
-    m_pGLContext.SurfaceAttrib(EGL_SMPTE2086_WHITE_POINT_X_EXT, static_cast<int>(av_q2d(m_displayMetadata->white_point[0]) * EGL_METADATA_SCALING_EXT + 0.5));
-    m_pGLContext.SurfaceAttrib(EGL_SMPTE2086_WHITE_POINT_Y_EXT, static_cast<int>(av_q2d(m_displayMetadata->white_point[1]) * EGL_METADATA_SCALING_EXT + 0.5));
-    m_pGLContext.SurfaceAttrib(EGL_SMPTE2086_MAX_LUMINANCE_EXT, static_cast<int>(av_q2d(m_displayMetadata->max_luminance) * EGL_METADATA_SCALING_EXT + 0.5));
-    m_pGLContext.SurfaceAttrib(EGL_SMPTE2086_MIN_LUMINANCE_EXT, static_cast<int>(av_q2d(m_displayMetadata->min_luminance) * EGL_METADATA_SCALING_EXT + 0.5));
+    if (m_displayMetadata->has_primaries)
+    {
+      m_pGLContext.SurfaceAttrib(
+          EGL_SMPTE2086_DISPLAY_PRIMARY_RX_EXT,
+          static_cast<int>(
+              av_q2d(m_displayMetadata->display_primaries[0][0]) * EGL_METADATA_SCALING_EXT + 0.5));
+      m_pGLContext.SurfaceAttrib(
+          EGL_SMPTE2086_DISPLAY_PRIMARY_RY_EXT,
+          static_cast<int>(
+              av_q2d(m_displayMetadata->display_primaries[0][1]) * EGL_METADATA_SCALING_EXT + 0.5));
+      m_pGLContext.SurfaceAttrib(
+          EGL_SMPTE2086_DISPLAY_PRIMARY_GX_EXT,
+          static_cast<int>(
+              av_q2d(m_displayMetadata->display_primaries[1][0]) * EGL_METADATA_SCALING_EXT + 0.5));
+      m_pGLContext.SurfaceAttrib(
+          EGL_SMPTE2086_DISPLAY_PRIMARY_GY_EXT,
+          static_cast<int>(
+              av_q2d(m_displayMetadata->display_primaries[1][1]) * EGL_METADATA_SCALING_EXT + 0.5));
+      m_pGLContext.SurfaceAttrib(
+          EGL_SMPTE2086_DISPLAY_PRIMARY_BX_EXT,
+          static_cast<int>(
+              av_q2d(m_displayMetadata->display_primaries[2][0]) * EGL_METADATA_SCALING_EXT + 0.5));
+      m_pGLContext.SurfaceAttrib(
+          EGL_SMPTE2086_DISPLAY_PRIMARY_BY_EXT,
+          static_cast<int>(
+              av_q2d(m_displayMetadata->display_primaries[2][1]) * EGL_METADATA_SCALING_EXT + 0.5));
+      m_pGLContext.SurfaceAttrib(
+          EGL_SMPTE2086_WHITE_POINT_X_EXT,
+          static_cast<int>(av_q2d(m_displayMetadata->white_point[0]) * EGL_METADATA_SCALING_EXT +
+                           0.5));
+      m_pGLContext.SurfaceAttrib(
+          EGL_SMPTE2086_WHITE_POINT_Y_EXT,
+          static_cast<int>(av_q2d(m_displayMetadata->white_point[1]) * EGL_METADATA_SCALING_EXT +
+                           0.5));
+    }
+    if (m_displayMetadata->has_luminance)
+    {
+      m_pGLContext.SurfaceAttrib(
+          EGL_SMPTE2086_MAX_LUMINANCE_EXT,
+          static_cast<int>(av_q2d(m_displayMetadata->max_luminance) * EGL_METADATA_SCALING_EXT +
+                           0.5));
+      m_pGLContext.SurfaceAttrib(
+          EGL_SMPTE2086_MIN_LUMINANCE_EXT,
+          static_cast<int>(av_q2d(m_displayMetadata->min_luminance) * EGL_METADATA_SCALING_EXT +
+                           0.5));
+    }
   }
   if (m_lightMetadata)
   {
@@ -239,9 +275,14 @@ bool CWinSystemAndroidGLESContext::SetHDR(const VideoPicture* videoPicture)
     HDRColorSpace = isPQ ? EGL_GL_COLORSPACE_BT2020_PQ_EXT : EGL_NONE;
 
     const bool hasDisplayMetadata = isPQ && videoPicture->hasDisplayMetadata;
-    // The metadata is applied at surface creation, so a change in its presence needs a new
-    // surface just like a colourspace change does
-    const bool displayMetadataChanged = static_cast<bool>(m_displayMetadata) != hasDisplayMetadata;
+    bool displayMetadataChanged = static_cast<bool>(m_displayMetadata) != hasDisplayMetadata;
+    if (!displayMetadataChanged && hasDisplayMetadata)
+    {
+      VideoPicture currentPic{};
+      currentPic.hasDisplayMetadata = true;
+      currentPic.displayMetadata = *m_displayMetadata;
+      displayMetadataChanged = !currentPic.CompareDisplayMetadata(*videoPicture, false);
+    }
 
     if (!hasDisplayMetadata)
     {
