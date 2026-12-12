@@ -9,6 +9,7 @@
 #pragma once
 
 #include "settings/lib/ISettingCallback.h"
+#include "threads/CriticalSection.h"
 
 #include <map>
 #include <memory>
@@ -45,9 +46,13 @@ public:
    */
   bool Load(std::string language = "", bool reloadServices = true);
 
+  //! \brief Read the strings of every installed addon again, for the language in use.
+  void ReloadAddonStrings() const;
+
   /*!
    * \brief Take in the language a language addon names when one is installed, updated or
-   *        enabled after the language loaded, as the language settings already offer its name.
+   *        enabled after the language loaded, as the language settings already offer its name,
+   *        and read an enabled addon's strings again.
    * \param[in] event The addon manager's event.
    */
   void OnAddonEvent(const ADDON::AddonEvent& event);
@@ -91,5 +96,10 @@ public:
 private:
   CLanguageLoader() = default;
   ~CLanguageLoader() override = default;
+
+  //! Held while add-on strings are loaded, so that a load for an older language can't come last
+  mutable CCriticalSection m_languageSection;
+  //! The language pack the strings were last loaded for, empty before the first load
+  std::string m_language;
 };
 } // namespace KODI::LANGUAGE
