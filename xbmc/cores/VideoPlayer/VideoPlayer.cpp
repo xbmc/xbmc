@@ -104,6 +104,9 @@ constexpr auto EMPTY_PACKET_GRACE = 1ms;
 constexpr auto EMPTY_PACKET_MAX_SLEEP = 10ms;
 // sleep 1/N of the run so far, at least 1 ms, so a long read is picked up about 1/N late
 constexpr int EMPTY_PACKET_SLEEP_DIVISOR = 8;
+// only empty packets for this long: the source has run dry
+// must stay below the still frame timeout of ten frame times, also at high frame rates
+constexpr auto SOURCE_STARVED_TIME = 20ms;
 
 bool IsKnownLanguage(const CLanguageTag& language)
 {
@@ -1648,6 +1651,18 @@ void CVideoPlayer::Process()
   Prepare();
 
   std::optional<std::chrono::steady_clock::time_point> emptySince;
+  std::optional<std::chrono::steady_clock::time_point> starvedSince;
+  // the video player outlives this run, it may still be starved from the previous file
+  bool sourceStarved = false;
+  m_VideoPlayerVideo->SetSourceStarved(false);
+  const auto setSourceStarved = [this, &sourceStarved](bool starved)
+  {
+    if (sourceStarved != starved)
+    {
+      sourceStarved = starved;
+      m_VideoPlayerVideo->SetSourceStarved(starved);
+    }
+  };
 
   while (!m_bAbortRequest)
   {
@@ -1785,6 +1800,12 @@ void CVideoPlayer::Process()
     if (pPacket && !pStream)
     {
       const auto now = std::chrono::steady_clock::now();
+      // count from the start of the read, it may have blocked before it came back empty
+      if (!starvedSince)
+        starvedSince = readStart;
+      if (now - *starvedSince >= SOURCE_STARVED_TIME)
+        setSourceStarved(true);
+
       // nothing yet; special packets, dropped input and reads that blocked are progress
       const bool waiting = pPacket->iStreamId == -1 && !pPacket->m_inputDropped &&
                            now - readStart <= EMPTY_PACKET_GRACE;
@@ -1810,6 +1831,13 @@ void CVideoPlayer::Process()
     }
 
     emptySince.reset();
+    // also when no packet is returned, as for DVD stills, which need the still frame drain,
+    // but not on a packet of external subtitles, which says nothing about the source
+    if (!pStream || STREAM_SOURCE_MASK(pStream->source) != STREAM_SOURCE_DEMUX_SUB)
+    {
+      starvedSince.reset();
+      setSourceStarved(false);
+    }
 
     if (!pPacket)
     {
