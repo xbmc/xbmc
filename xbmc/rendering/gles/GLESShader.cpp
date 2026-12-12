@@ -193,8 +193,13 @@ bool CGLESShader::OnEnabled()
   // before drawing so the limited-range conversion offset scales by alpha.
   glUniform1f(m_hPma, 0.0f);
 
-  const float sdrPeak = CServiceBroker::GetWinSystem()->GetGuiSdrPeakLuminance();
-  glUniform1f(m_sdrPeak, sdrPeak);
+  if (m_sdrPeak >= 0)
+  {
+    const auto* winSystem = CServiceBroker::GetWinSystem();
+    const float sdrPeak =
+        winSystem->GetGfxContext().IsTransferPQ() ? winSystem->GetGuiSdrPeakLuminance() : 1.0f;
+    glUniform1f(m_sdrPeak, sdrPeak);
+  }
 
   return true;
 }
