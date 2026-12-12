@@ -3796,6 +3796,16 @@ int CVideoDatabase::SetFileForMedia(const std::string& fileAndPath,
   }
 }
 
+void CVideoDatabase::MoveFileRows(const char* table, int oldIdFile, int newIdFile)
+{
+  // A new file with rows keeps them, eg. the settings just stored for a played disc playlist.
+  // The old file's go with it in DeleteFile(). MySQL reads the table being updated only through a
+  // derived table (error 1093), which DISTINCT keeps it from merging back into the UPDATE
+  m_pDS->exec(PrepareSQL("UPDATE %s SET idFile=%i WHERE idFile=%i AND NOT EXISTS (SELECT 1 FROM "
+                         "(SELECT DISTINCT idFile FROM %s WHERE idFile=%i) AS newFile)",
+                         table, newIdFile, oldIdFile, table, newIdFile));
+}
+
 int CVideoDatabase::SetFileForEpisode(const std::string& fileAndPath,
                                       int idEpisode,
                                       int oldIdFile,
@@ -3813,7 +3823,7 @@ int CVideoDatabase::SetFileForEpisode(const std::string& fileAndPath,
   {
     m_pDS->exec(
         PrepareSQL("UPDATE episode SET idFile=%i WHERE idEpisode=%i", newIdFile, idEpisode));
-    m_pDS->exec(PrepareSQL("UPDATE settings SET idFile=%i WHERE idFile=%i", newIdFile, oldIdFile));
+    MoveFileRows("settings", oldIdFile, newIdFile);
     return DeleteFile(oldIdFile) ? newIdFile : -1;
   }
   catch (...)
@@ -3863,12 +3873,8 @@ int CVideoDatabase::SetFileForMovie(const std::string& fileAndPath,
     m_pDS->exec(
         PrepareSQL("UPDATE art SET media_id=%i WHERE media_id=%i AND media_type='videoversion'",
                    newIdFile, oldIdFile));
-    m_pDS->exec(
-        PrepareSQL("UPDATE streamdetails SET idFile=%i WHERE idFile=%i AND NOT EXISTS (SELECT 1 "
-                   "FROM streamdetails WHERE idFile=%i)",
-                   newIdFile, oldIdFile, newIdFile));
-    m_pDS->exec(PrepareSQL("UPDATE settings SET idFile=%i WHERE idFile=%i", newIdFile, oldIdFile));
-
+    MoveFileRows("streamdetails", oldIdFile, newIdFile);
+    MoveFileRows("settings", oldIdFile, newIdFile);
     return DeleteFile(oldIdFile) ? newIdFile : -1;
   }
   catch (...)
@@ -3891,11 +3897,8 @@ int CVideoDatabase::SetFileForUnknown(const std::string& fileAndPath, int oldIdF
 
   try
   {
-    m_pDS->exec(
-        PrepareSQL("UPDATE streamdetails SET idFile=%i WHERE idFile=%i AND NOT EXISTS (SELECT 1 "
-                   "FROM streamdetails WHERE idFile=%i)",
-                   newIdFile, oldIdFile, newIdFile));
-    m_pDS->exec(PrepareSQL("UPDATE settings SET idFile=%i WHERE idFile=%i", newIdFile, oldIdFile));
+    MoveFileRows("streamdetails", oldIdFile, newIdFile);
+    MoveFileRows("settings", oldIdFile, newIdFile);
 
     return DeleteFile(oldIdFile) ? newIdFile : -1;
   }
