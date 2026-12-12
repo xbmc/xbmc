@@ -47,6 +47,7 @@ const std::string SETTING_GAMES_ENABLEAUTOSAVE = "gamesgeneral.enableautosave";
 const std::string SETTING_GAMES_REPLACE_LABELS = "gamesgeneral.replacelabels";
 const std::string SETTING_GAMES_ENABLEREWIND = "gamesgeneral.enablerewind";
 const std::string SETTING_GAMES_REWINDTIME = "gamesgeneral.rewindtime";
+const std::string SETTING_GAMES_ADJUST_REFRESH_RATE = "gamesgeneral.adjustrefreshrate";
 const std::string SETTING_GAMES_SYNC_TO_DISPLAY = "gamesgeneral.synctodisplay";
 const std::string SETTING_GAMES_SYNC_TO_DISPLAY_LIMIT = "gamesgeneral.synctodisplaylimit";
 const std::string SETTING_GAMES_ENABLERUNAHEAD = "gamesgeneral.enablerunahead";
@@ -163,6 +164,12 @@ unsigned int CGameSettings::MaxRewindTimeSec()
   return static_cast<unsigned int>(std::max(rewindTimeSec, 0));
 }
 
+int CGameSettings::AdjustRefreshRate() const
+{
+  const int value = m_settings->GetInt(SETTING_GAMES_ADJUST_REFRESH_RATE);
+  return value == ADJUST_REFRESHRATE_VARIABLE ? ADJUST_REFRESHRATE_OFF : value;
+}
+
 bool CGameSettings::SyncPlaybackToDisplay()
 {
   return m_settings->GetBool(SETTING_GAMES_SYNC_TO_DISPLAY);
@@ -171,6 +178,11 @@ bool CGameSettings::SyncPlaybackToDisplay()
 double CGameSettings::SyncToDisplayLimit()
 {
   return std::max(m_settings->GetInt(SETTING_GAMES_SYNC_TO_DISPLAY_LIMIT), 0) / 100.0;
+}
+
+bool CGameSettings::VariableRefreshRate() const
+{
+  return m_settings->GetInt(SETTING_GAMES_ADJUST_REFRESH_RATE) == ADJUST_REFRESHRATE_VARIABLE;
 }
 
 bool CGameSettings::HdrWithVideoFilters() const

@@ -33,6 +33,26 @@ int64_t ToNs(CDisplayPacing::Clock::time_point when)
 }
 } // namespace
 
+bool CDisplayPacing::FollowsGame(double fps, double minRate, double maxRate)
+{
+  return minRate > 0.0 && fps >= minRate && fps <= maxRate;
+}
+
+void CDisplayPacing::OnFrameRun()
+{
+  if (m_followedFrameNs.load() != 0)
+    m_frameRun.Set();
+}
+
+void CDisplayPacing::WaitForNextFrame()
+{
+  // Counted from when the last frame was drawn rather than run, so a frame that
+  // takes longer to run than the one before needs more than a frame's time
+  const int64_t frameNs = m_followedFrameNs.load();
+  if (frameNs != 0)
+    m_frameRun.Wait(std::chrono::nanoseconds(2 * frameNs));
+}
+
 void CDisplayPacing::OnFrameTaken(Clock::time_point when, bool newFrame)
 {
   const int64_t takeNs = ToNs(when);

@@ -49,10 +49,13 @@
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/AdvancedSettings.h"
+#include "settings/DisplaySettings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/MemUtils.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
+#include "windowing/GraphicContext.h"
+#include "windowing/Resolution.h"
 #include "windowing/WinSystem.h"
 
 #include <memory>
@@ -233,6 +236,8 @@ bool CRetroPlayer::Open(const CFileItem& file, const CPlayerOptions& options)
 bool CRetroPlayer::CloseFile(bool reopen /* = false */)
 {
   CLog::Log(LOGDEBUG, "RetroPlayer[PLAYER]: Closing file");
+
+  CServiceBroker::GetWinSystem()->SetVariableRefresh(false);
 
   const bool autosaveEligible = m_autoSave && m_autoSave->HasInitialDelayElapsed();
   m_autoSave.reset();
@@ -501,6 +506,19 @@ bool CRetroPlayer::OnAction(const CAction& action)
 
 void CRetroPlayer::FrameMove()
 {
+  if (m_processInfo)
+  {
+    CWinSystemBase* winSystem = CServiceBroker::GetWinSystem();
+    winSystem->SetVariableRefresh(m_gameServices.GameSettings().VariableRefreshRate());
+    const auto range = winSystem->GetVariableRefreshRange();
+    CDisplayPacing& displayPacing = m_processInfo->GetDisplayPacing();
+    displayPacing.SetVariableRefreshRange(range ? range->first : 0.0, range ? range->second : 0.0);
+
+    // A display that follows the game refreshes when a frame is drawn, so
+    // drawing waits for the game's next one
+    displayPacing.WaitForNextFrame();
+  }
+
   if (m_renderManager)
     m_renderManager->FrameMove();
 
@@ -511,6 +529,10 @@ void CRetroPlayer::FrameMove()
 
   if (m_processInfo)
     m_processInfo->SetPlayTimes(0, GetTime(), 0, GetTotalTime());
+
+  // Another game opened in the same window, or the game changed its timing
+  if (m_gameClient && m_gameClient->GetFrameRate() != m_displayModeFps)
+    TriggerUpdateResolution();
 }
 
 void CRetroPlayer::Render(bool clear, uint32_t alpha /* = 255 */, bool gui /* = true */)
@@ -521,6 +543,42 @@ void CRetroPlayer::Render(bool clear, uint32_t alpha /* = 255 */, bool gui /* = 
 bool CRetroPlayer::IsRenderingVideo() const
 {
   return true;
+}
+
+void CRetroPlayer::TriggerUpdateResolution()
+{
+  CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+  if (!gfx.IsFullScreenRoot() || !gfx.IsFullScreenVideo())
+    return;
+
+  const double fps = m_gameClient ? m_gameClient->GetFrameRate() : 0.0;
+  m_displayModeFps = fps;
+  if (fps <= 0.0)
+    return;
+
+  // The display follows a game only up to its mode's rate, so a film rate left by a
+  // video gives way to the GUI's mode
+  if (m_gameServices.GameSettings().VariableRefreshRate())
+  {
+    gfx.SetVideoResolution(CDisplaySettings::GetInstance().GetCurrentResolution(), false);
+    return;
+  }
+
+  if (m_gameServices.GameSettings().AdjustRefreshRate() == ADJUST_REFRESHRATE_OFF)
+    return;
+
+  // The mode closest to the game's own rate, as long as the game can be kept in step
+  // with it. Failing that, don't stay in a mode that a video left behind.
+  RESOLUTION res = CResolutionUtils::FindClosestRefreshRate(
+      static_cast<float>(fps),
+      static_cast<float>(m_gameServices.GameSettings().SyncToDisplayLimit()));
+  if (res == RES_INVALID)
+    res = CDisplaySettings::GetInstance().GetCurrentResolution();
+
+  CLog::Log(LOGINFO, "RetroPlayer[PLAYER]: Display mode for a {:.3f} fps game: {}", fps,
+            gfx.GetResInfo(res).strMode);
+
+  gfx.SetVideoResolution(res, false);
 }
 
 bool CRetroPlayer::HasGameAgent() const

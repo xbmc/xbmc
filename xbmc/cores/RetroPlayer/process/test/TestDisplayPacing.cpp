@@ -9,6 +9,7 @@
 #include "cores/RetroPlayer/process/DisplayPacing.h"
 
 #include <chrono>
+#include <thread>
 
 #include <gtest/gtest.h>
 
@@ -95,4 +96,63 @@ TEST(TestDisplayPacing, IgnoresASecondFrameInTheSameRefresh)
   pacing.OnFrameTaken(START + 1ms);
 
   EXPECT_NEAR(Micros(pacing.NextTake(START + 2ms) - START), Micros(REFRESH), 1.0);
+}
+
+TEST(TestDisplayPacing, FollowsAGameInRange)
+{
+  // On a display with 40 to 60 Hz VRR: PAL, Mortal Kombat's 54.7 fps, Neo Geo,
+  // CPS2, the Mega Drive and the GBA, however close they are to the mode's rate
+  EXPECT_TRUE(CDisplayPacing::FollowsGame(50.0, 40.0, 60.0));
+  EXPECT_TRUE(CDisplayPacing::FollowsGame(54.7, 40.0, 60.0));
+  EXPECT_TRUE(CDisplayPacing::FollowsGame(59.19, 40.0, 60.0));
+  EXPECT_TRUE(CDisplayPacing::FollowsGame(59.637, 40.0, 60.0));
+  EXPECT_TRUE(CDisplayPacing::FollowsGame(59.92, 40.0, 60.0));
+  EXPECT_TRUE(CDisplayPacing::FollowsGame(59.73, 40.0, 60.0));
+}
+
+TEST(TestDisplayPacing, DoesNotFollowAGameOutsideTheRange)
+{
+  // The NES is faster than the mode, the Lynx more so
+  EXPECT_FALSE(CDisplayPacing::FollowsGame(60.10, 40.0, 60.0));
+  EXPECT_FALSE(CDisplayPacing::FollowsGame(75.0, 40.0, 60.0));
+  EXPECT_FALSE(CDisplayPacing::FollowsGame(30.0, 40.0, 60.0));
+  EXPECT_FALSE(CDisplayPacing::FollowsGame(50.0, 0.0, 0.0));
+}
+
+TEST(TestDisplayPacing, WaitsForANewFrameOnlyWhileFollowed)
+{
+  CDisplayPacing pacing;
+  pacing.OnFrameRun();
+  const Clock::time_point start = Clock::now();
+  pacing.WaitForNextFrame();
+  EXPECT_LT(Clock::now() - start, 1s);
+
+  // The frame run while the display kept to its own rate isn't waited for
+  pacing.SetFollowedFrameTime(20ms);
+  const Clock::time_point timed = Clock::now();
+  pacing.WaitForNextFrame();
+  EXPECT_GE(Clock::now() - timed, 20ms);
+}
+
+TEST(TestDisplayPacing, StopsWaitingWhenTheGameRunsAFrame)
+{
+  CDisplayPacing pacing;
+  pacing.SetFollowedFrameTime(10s);
+  std::thread game(
+      [&pacing]
+      {
+        std::this_thread::sleep_for(10ms);
+        pacing.OnFrameRun();
+      });
+
+  const Clock::time_point start = Clock::now();
+  pacing.WaitForNextFrame();
+  EXPECT_LT(Clock::now() - start, 5s);
+  game.join();
+
+  // One run before the wait is drawn without waiting
+  pacing.OnFrameRun();
+  const Clock::time_point next = Clock::now();
+  pacing.WaitForNextFrame();
+  EXPECT_LT(Clock::now() - next, 5s);
 }
