@@ -575,7 +575,7 @@ void CRenderManager::ServiceVideoCaptures()
     if (m_captureBlit->Blit(visible, width, height, request->spec.format) &&
         m_captureBlit->Read(result))
     {
-      result.color = GetOutputColorMetadata(*CServiceBroker::GetWinSystem());
+      result.color = GetOutputColorMetadata(*CServiceBroker::GetWinSystem(), true);
       // the presented PQ is the content's during passthrough, so carry its
       // mastering metadata verbatim: the source peak an SDR tonemap needs.
       // NOTE: m_picture, not m_pConfigPicture, which Configure() has already
