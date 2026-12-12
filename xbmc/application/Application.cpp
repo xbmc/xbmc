@@ -2440,8 +2440,16 @@ void CApplication::ProcessSlow()
   // if we don't render the gui there's no reason to start the screensaver.
   // that way the screensaver won't kick in if we maximize the XBMC window
   // after the screensaver start time.
+  // Report user activity to the OS only during unpaused playback. Otherwise
+  // restart only Kodi's own countdown, so a minimized Kodi lets the display
+  // turn off.
   if (!appPower->GetRenderGUI())
-    appPower->ResetScreenSaverTimer();
+  {
+    if (appPlayer->IsPlaying() && !appPlayer->IsPaused())
+      appPower->ResetScreenSaverTimer();
+    else
+      appPower->RestartScreenSaverCountdown();
+  }
 }
 
 void CApplication::DelayedPlayerRestart()
