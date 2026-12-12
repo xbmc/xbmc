@@ -85,6 +85,13 @@ public:
       return static_cast<ssize_t>(count);
     }
 
+    if (m_failReads != 0)
+    {
+      if (m_failReads > 0)
+        --m_failReads;
+      return -1;
+    }
+
     if (m_positionUncertain)
     {
       static_cast<unsigned char*>(buffer)[0] = 0xa5;
@@ -154,6 +161,7 @@ public:
   void SetSeekPossible(int possible) { m_seekPossible = possible; }
   void SetContinuousReadSize(size_t size) { m_continuousReadSize = size; }
   void OpenContinuousGate() { m_continuousGate.Set(); }
+  void SetFailReads(int count = -1) { m_failReads = count; }
   std::future<Operation> GetNextOperation() { return m_nextOperation.get_future(); }
   bool WaitForFirstRead(std::chrono::milliseconds timeout)
   {
@@ -164,6 +172,7 @@ public:
 
 private:
   bool m_firstRead{true};
+  int m_failReads{0};
   bool m_positionUncertain{false};
   bool m_operationRecorded{false};
   int64_t m_position{0};
@@ -690,4 +699,83 @@ TEST(TestFileCache, NonSeekableSourceFailedSeekFailsReadsWhenPositionOverwritten
   EXPECT_EQ(5, value);
   EXPECT_EQ(cachedPos + 1, cache.GetPosition());
   cache.Close();
+}
+
+TEST(TestFileCache, StalledSourceReadReportsErrorNotEOF)
+{
+  using namespace std::chrono_literals;
+
+  auto source = std::make_unique<CGatedFileCacheSource>();
+  auto* sourcePtr = source.get();
+  TestFileCache cache{READ_AUDIO_VIDEO, std::move(source)};
+
+  ASSERT_TRUE(cache.Open(CURL{"mock://server/movie.mkv"}));
+  // The first source read stays gated, so the cache never receives data
+  const bool readEntered = sourcePtr->WaitForFirstRead(5s);
+  if (!readEntered)
+    sourcePtr->AllowFirstRead();
+  ASSERT_TRUE(readEntered);
+
+  unsigned char value = 0xff;
+  const auto start = std::chrono::steady_clock::now();
+  const ssize_t result = cache.Read(&value, 1);
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  // Release the gated worker so Close() can join it
+  sourcePtr->AllowFirstRead();
+  cache.Close();
+
+  EXPECT_EQ(-1, result);
+  EXPECT_GE(elapsed, 8s);
+}
+
+TEST(TestFileCache, SourceReadErrorIsReportedAfterCachedData)
+{
+  auto source = std::make_unique<CGatedFileCacheSource>();
+  auto* sourcePtr = source.get();
+  sourcePtr->SetFailReads();
+  TestFileCache cache{READ_AUDIO_VIDEO, std::move(source)};
+
+  ASSERT_TRUE(cache.Open(CURL{"mock://server/movie.mkv"}));
+  sourcePtr->AllowFirstRead();
+
+  unsigned char value = 0xff;
+  const ssize_t cachedRead = cache.Read(&value, 1);
+  const ssize_t failedRead = cache.Read(&value, 1);
+  const DWORD error = GetLastError();
+  cache.Close();
+
+  EXPECT_EQ(1, cachedRead);
+  EXPECT_EQ(-1, failedRead);
+  EXPECT_EQ(EIO, error);
+}
+
+// A source that fails once and then returns 0, as CCurlFile does after a hard
+// error, truncates the file just the same: the end of input is the failure,
+// not the end of the file, though the reads before it ended returned 0
+TEST(TestFileCache, SourceReadErrorIsReportedWhenZeroReadsFollow)
+{
+  auto source = std::make_unique<CGatedFileCacheSource>();
+  auto* sourcePtr = source.get();
+  sourcePtr->SetFirstReadSize(64);
+  sourcePtr->SetFailReads(1);
+  TestFileCache cache{READ_AUDIO_VIDEO, std::move(source)};
+
+  ASSERT_TRUE(cache.Open(CURL{"mock://server/movie.mkv"}));
+  sourcePtr->AllowFirstRead();
+
+  unsigned char buffer[64];
+  ssize_t total = 0;
+  ssize_t count = 0;
+  do
+  {
+    count = cache.Read(buffer, sizeof(buffer));
+    if (count > 0)
+      total += count;
+  } while (count > 0);
+  const DWORD error = GetLastError();
+  cache.Close();
+
+  EXPECT_EQ(64, total);
+  EXPECT_EQ(-1, count);
+  EXPECT_EQ(EIO, error);
 }
