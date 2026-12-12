@@ -64,6 +64,7 @@
 #include "platform/android/powermanagement/AndroidPowerSyscall.h"
 #include "platform/android/storage/AndroidStorageProvider.h"
 
+#include <algorithm>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -291,6 +292,39 @@ bool isHeadsetPlugged()
   {
     return audioManager.isWiredHeadsetOn() || audioManager.isBluetoothA2dpOn();
   }
+}
+
+// Not wrapped by libandroidjni
+constexpr const char* EXTRA_ENCODINGS = "android.media.extra.ENCODINGS";
+constexpr int TYPE_HDMI_EARC = 29; // API 31
+
+std::vector<int> getHdmiEncodings(const CJNIIntent& intent)
+{
+  std::vector<int> encodings;
+  if (intent.hasExtra(EXTRA_ENCODINGS))
+  {
+    // The encodings of the sink this event is about
+    encodings = jcast<std::vector<int>>(
+        call_method<jhintArray>(intent.get_raw(), "getIntArrayExtra", "(Ljava/lang/String;)[I",
+                                jcast<jhstring>(std::string(EXTRA_ENCODINGS))));
+  }
+  else
+  {
+    CJNIAudioManager audioManager(CXBMCApp::getSystemService(CJNIContext::AUDIO_SERVICE));
+    for (const CJNIAudioDeviceInfo& device :
+         audioManager.getDevices(CJNIAudioManager::GET_DEVICES_OUTPUTS))
+    {
+      const int type = device.getType();
+      if (type == CJNIAudioDeviceInfo::TYPE_HDMI || type == CJNIAudioDeviceInfo::TYPE_HDMI_ARC ||
+          type == TYPE_HDMI_EARC)
+      {
+        const std::vector<int> deviceEncodings = device.getEncodings();
+        encodings.insert(encodings.end(), deviceEncodings.begin(), deviceEncodings.end());
+      }
+    }
+  }
+  std::sort(encodings.begin(), encodings.end());
+  return encodings;
 }
 } // namespace
 
@@ -962,6 +996,21 @@ void CXBMCApp::ProcessSlow()
   if ((m_playback_state & PLAYBACK_STATE_PLAYING) && !m_mediaSessionUpdated &&
       m_mediaSession->isActive())
     UpdateSessionState();
+
+  // The audio engine ignores a device change during startup or while the
+  // display is lost, so wait for both to be over.
+  if (m_hdmiRescanPending && g_application.IsInitialized())
+  {
+    const auto* winSystem = dynamic_cast<CWinSystemAndroid*>(CServiceBroker::GetWinSystem());
+    if (!winSystem || !winSystem->IsDisplayLost())
+    {
+      m_hdmiRescanPending = false;
+      android_printf("CXBMCApp::ProcessSlow: HDMI encodings changed, rescan audio devices");
+      IAE* iae = CServiceBroker::GetActiveAE();
+      if (iae)
+        iae->DeviceChange();
+    }
+  }
 }
 
 std::vector<androidPackage> CXBMCApp::GetApplications() const
@@ -1268,6 +1317,21 @@ void CXBMCApp::onReceive(CJNIIntent intent)
       android_printf("CXBMCApp::onReceive: Reset audio engine");
       CServiceBroker::GetActiveAE()->DeviceChange();
       m_aeReset = false;
+    }
+    if (m_hdmiPlugged)
+    {
+      // A sink such as an AVR powering on changes the HDMI encodings, while a
+      // refresh rate switch keeps them, so only the former needs a rescan.
+      // The first event only tells what the sink supported at startup.
+      std::vector<int> encodings = getHdmiEncodings(intent);
+      if (m_hdmiEncodings && encodings != *m_hdmiEncodings)
+        m_hdmiRescanPending = true;
+      m_hdmiEncodings = std::move(encodings);
+    }
+    else if (!m_hdmiEncodings)
+    {
+      // Starting unplugged, e.g. with the AVR off: its first plug is a change.
+      m_hdmiEncodings.emplace();
     }
     if (m_hdmiPlugged && m_wakeUp)
     {

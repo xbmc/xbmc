@@ -16,6 +16,7 @@
 #include "utils/HDRCapabilities.h"
 #include "windowing/WinSystem.h"
 
+#include <atomic>
 #include <memory>
 
 class CDecoderFilterManager;
@@ -40,6 +41,7 @@ public:
 
   void InitiateModeChange();
   bool IsHdmiModeTriggered() const { return m_HdmiModeTriggered; }
+  bool IsDisplayLost() const { return m_displayLost; }
   void SetHdmiState(bool connected);
 
   void UpdateDisplayModes();
@@ -83,6 +85,7 @@ protected:
 
 private:
   bool m_HdmiModeTriggered = false;
+  std::atomic<bool> m_displayLost{false};
   bool m_dispModesUpdatePending = false;
   void UpdateResolutions(bool bUpdateDesktopRes);
 };
