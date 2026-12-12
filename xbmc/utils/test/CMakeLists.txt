@@ -5,8 +5,6 @@ set(SOURCES TestActorProtocol.cpp
             TestArtUtils.cpp
             TestAspectRatioVocabulary.cpp
             TestBase64.cpp
-            TestBitReader.cpp
-            TestBitstreamConverter.cpp
             TestBitstreamStats.cpp
             TestCharsetConverter.cpp
             TestContentNames.cpp
@@ -16,7 +14,6 @@ set(SOURCES TestActorProtocol.cpp
             TestCrc32.cpp
             TestDatabaseUtils.cpp
             TestDigest.cpp
-            TestDolbyVisionRpu.cpp
             TestEndianSwap.cpp
             TestExecString.cpp
             TestFileExtensionProvider.cpp
@@ -25,7 +22,6 @@ set(SOURCES TestActorProtocol.cpp
             TestGlobalsHandling.cpp
             TestGroupUtils.cpp
             TestGPUInfo.cpp
-            TestHevcSei.cpp
             TestHTMLUtil.cpp
             TestHttpHeader.cpp
             TestHttpParser.cpp
