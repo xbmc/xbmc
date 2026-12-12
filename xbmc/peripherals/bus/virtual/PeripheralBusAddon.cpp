@@ -463,6 +463,9 @@ void CPeripheralBusAddon::UnRegisterAddon(const std::string& addonId)
     CLog::Log(LOGDEBUG, "Add-on bus: Unregistered add-on {}", addonId);
     CSingleExit exit(m_critSection);
     erased->DestroyAddon();
+
+    m_manager.SetChanged();
+    m_manager.NotifyObservers(ObservableMessagePeripheralsChanged);
   }
 }
 
