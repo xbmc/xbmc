@@ -169,6 +169,7 @@ constexpr const char* CONST_EXTERNAL = "External";
   if([self willSwitchToInternal:screenIdx] && _externalTouchController != nil)
   {
     _lastTouchControllerOrientation = [[UIApplication sharedApplication] statusBarOrientation];
+    [_externalTouchController deactivate];
     _externalTouchController = nil;
   }
 

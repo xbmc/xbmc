@@ -20,4 +20,7 @@
 - (void)fadeToBlack;
 - (void)fadeFromBlack;
 - (void)startSleepTimer;
+// stops timers and observers and gives the device screen back, called before the
+// controller is released
+- (void)deactivate;
 @end
