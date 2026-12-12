@@ -33,6 +33,7 @@
 #include "utils/log.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -531,6 +532,7 @@ bool CReversiblePlayback::LoadSavestate(const std::string& savestatePath)
 void CReversiblePlayback::FrameEvent()
 {
   std::unique_lock lock(m_mutex);
+  const auto frameStart = std::chrono::steady_clock::now();
   if (!m_restoreFailed && !m_rewindFrameRendered)
   {
     // Input scanning calls back into the client from another thread.
@@ -567,6 +569,10 @@ void CReversiblePlayback::FrameEvent()
 
   InitializeSaveWorker();
   AddFrame(runaheadState);
+
+  // Rewind's copy of the state is part of what the frame costs
+  if (runaheadState != nullptr)
+    CheckRunaheadSpeed(std::chrono::steady_clock::now() - frameStart);
 }
 
 unsigned int CReversiblePlayback::PrepareRunahead()
@@ -576,10 +582,14 @@ unsigned int CReversiblePlayback::PrepareRunahead()
     m_runaheadStatus = RunaheadStatus::Ready;
     m_runaheadRestoreChecked = false;
     m_runaheadHeld = false;
+    m_runaheadCost = {};
+    m_runaheadCostFrames = 0;
+    m_runaheadSlowChecks = 0;
   }
 
   const unsigned int frames = m_runaheadFrames;
-  if (frames == 0 || m_runaheadStatus == RunaheadStatus::Failed || m_gameLoop.GetSpeed() != 1.0)
+  if (frames == 0 || m_runaheadStatus == RunaheadStatus::Failed ||
+      m_runaheadStatus == RunaheadStatus::TooSlow || m_gameLoop.GetSpeed() != 1.0)
   {
     if (frames == 0 && !m_runaheadState.empty())
       m_runaheadState = {};
@@ -726,6 +736,47 @@ const uint8_t* CReversiblePlayback::RunaheadFrame(unsigned int frames)
   }
 
   return m_runaheadState.data();
+}
+
+void CReversiblePlayback::CheckRunaheadSpeed(std::chrono::steady_clock::duration cost)
+{
+  // Frames are held to the frame rate they ran at
+  const double frameRate = m_gameClient->GetFrameRate();
+  if (frameRate != m_runaheadCostFrameRate)
+  {
+    m_runaheadCost = {};
+    m_runaheadCostFrames = 0;
+    m_runaheadSlowChecks = 0;
+    m_runaheadCostFrameRate = frameRate;
+  }
+
+  m_runaheadCost += cost;
+  ++m_runaheadCostFrames;
+  if (m_runaheadCost < std::chrono::seconds(1))
+    return;
+
+  const double averageMs =
+      std::chrono::duration<double, std::milli>(m_runaheadCost).count() / m_runaheadCostFrames;
+  m_runaheadCost = {};
+  m_runaheadCostFrames = 0;
+
+  // A client that can't run the frames ahead in the time a frame lasts runs the
+  // game below full speed, which is worse than the lag run-ahead removes
+  if (frameRate <= 0.0 || averageMs <= 1000.0 / frameRate)
+  {
+    m_runaheadSlowChecks = 0;
+    return;
+  }
+
+  // A single stall, such as a shader compile, can fill a whole check on its own
+  if (++m_runaheadSlowChecks < 2)
+    return;
+
+  m_runaheadStatus = RunaheadStatus::TooSlow;
+  CLog::Log(LOGINFO,
+            "RetroPlayer[SAVE]: Run-ahead held off: {} takes {:.1f} ms a frame with it, more than "
+            "the {:.1f} ms a frame lasts",
+            m_gameClient->ID(), averageMs, 1000.0 / frameRate);
 }
 
 void CReversiblePlayback::RunHeldFrame()
