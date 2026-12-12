@@ -1419,7 +1419,7 @@ void CApplication::FrameMove(bool processEvents, bool processGUI)
     if (m_WaitingExternalCalls && !m_bStop && !m_frameMoveGuardReleased)
     {
       CSingleExit ex(CServiceBroker::GetWinSystem()->GetGfxContext());
-      m_frameMoveGuard.unlock();
+      CSingleExit exitFrameMove(m_frameMoveGuard);
 
       // Calculate a window size between 2 and 10ms, 4 continuous requests let the window grow by 1ms
       // When not playing video we allow it to increase to 80ms
@@ -1428,7 +1428,6 @@ void CApplication::FrameMove(bool processEvents, bool processGUI)
         max_sleep = 80;
       unsigned int sleepTime = std::max(static_cast<unsigned int>(2), std::min(m_ProcessedExternalCalls >> 2, max_sleep));
       KODI::TIME::Sleep(std::chrono::milliseconds(sleepTime));
-      m_frameMoveGuard.lock();
       m_ProcessedExternalDecay = 5;
     }
     if (m_ProcessedExternalDecay && --m_ProcessedExternalDecay == 0)
@@ -2322,14 +2321,9 @@ void CApplication::Process()
 
   {
     // Allow processing of script threads to let them shut down properly.
-    // Stop() or StopServiceAddons() has already released the guard; don't take it back
-    const bool releaseGuard = !m_bStop && !m_frameMoveGuardReleased;
     CSingleExit ex(CServiceBroker::GetWinSystem()->GetGfxContext());
-    if (releaseGuard)
-      m_frameMoveGuard.unlock();
+    CSingleExit exitFrameMove(m_frameMoveGuard);
     CScriptInvocationManager::GetInstance().Process();
-    if (releaseGuard)
-      m_frameMoveGuard.lock();
   }
 
   // process messages, even if a movie is playing
@@ -2371,7 +2365,13 @@ void CApplication::ProcessSlow()
 
   // Check if we need to activate the screensaver / DPMS.
   const auto appPower = GetComponent<CApplicationPowerHandling>();
-  appPower->CheckScreenSaverAndDPMS();
+  {
+    // Stopping a Python screensaver takes the script's GIL while the script may be waiting for
+    // the GUI guards in a GUI call. Release them while waiting, as Process() does for scripts.
+    CSingleExit exitGfx(CServiceBroker::GetWinSystem()->GetGfxContext());
+    CSingleExit exitFrameMove(m_frameMoveGuard);
+    appPower->CheckScreenSaverAndDPMS();
+  }
 
   // Check if we need to shutdown (if enabled).
 #if defined(TARGET_DARWIN)
