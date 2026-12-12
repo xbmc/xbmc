@@ -33,6 +33,7 @@
   UIInterfaceOrientation orientation;
 
   bool m_isPlayingBeforeInactive;
+  bool m_isSeeking;
   UIBackgroundTaskIdentifier m_bgTask;
   NSTimer *m_networkAutoSuspendTimer;
   bool nativeKeyboardActive;

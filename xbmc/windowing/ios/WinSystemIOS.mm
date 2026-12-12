@@ -86,7 +86,7 @@ int CWinSystemIOS::GetDisplayIndexFromSettings()
   int screenIdx = 0;
   if (currentScreen == CONST_EXTERNAL)
   {
-    if ([[UIScreen screens] count] > 1)
+    if ([[IOSScreenManager screens] count] > 1)
     {
       screenIdx = 1;
     }
@@ -197,16 +197,26 @@ bool CWinSystemIOS::SetFullScreen(bool fullScreen, RESOLUTION_INFO& res, bool bl
   return true;
 }
 
+namespace
+{
+// the external display can disconnect at any time, so its index may be gone already
+UIScreen* GetScreen(unsigned int screenIdx)
+{
+  NSArray<UIScreen*>* screens = [IOSScreenManager screens];
+  return screenIdx < screens.count ? screens[screenIdx] : nil;
+}
+} // namespace
+
 UIScreenMode *getModeForResolution(int width, int height, unsigned int screenIdx)
 {
-  auto screen = UIScreen.screens[screenIdx];
+  UIScreen* screen = GetScreen(screenIdx);
+  // the device screen is used at the size of its framebuffer, which may differ from its mode
+  if (screenIdx == 0)
+    return screen.currentMode;
   for (UIScreenMode* mode in screen.availableModes)
   {
-    //for main screen also find modes where width and height are
-    //exchanged (because of the 90°degree rotated buildinscreens)
     auto modeSize = mode.size;
-    if ((modeSize.width == width && modeSize.height == height) ||
-        (screenIdx == 0 && modeSize.width == height && modeSize.height == width))
+    if (modeSize.width == width && modeSize.height == height)
     {
       CLog::Log(LOGDEBUG, "Found matching mode: {} x {}", modeSize.width, modeSize.height);
       return mode;
@@ -233,7 +243,9 @@ bool CWinSystemIOS::SwitchToVideoMode(int width, int height, double refreshrate)
 
 bool CWinSystemIOS::GetScreenResolution(int* w, int* h, double* fps, int screenIdx)
 {
-  UIScreen *screen = [[UIScreen screens] objectAtIndex:screenIdx];
+  UIScreen* screen = GetScreen(screenIdx);
+  if (!screen)
+    return false;
   CGSize screenSize = [screen currentMode].size;
   *w = screenSize.width;
   *h = screenSize.height;
@@ -294,7 +306,7 @@ void CWinSystemIOS::FillInVideoModes(int screenIdx)
   // useful info into this local var :)
   double refreshrate = 0.0;
   //screen 0 is mainscreen - 1 has to be the external one...
-  UIScreen *aScreen = [[UIScreen screens]objectAtIndex:screenIdx];
+  UIScreen* aScreen = GetScreen(screenIdx);
   //found external screen
   for ( UIScreenMode *mode in [aScreen availableModes] )
   {
@@ -403,7 +415,9 @@ bool CWinSystemIOS::InitDisplayLink(CVideoSyncIos *syncImpl)
   }
 
   unsigned int currentScreenIdx = [[IOSScreenManager sharedInstance] GetScreenIdx];
-  UIScreen * currentScreen = [[UIScreen screens] objectAtIndex:currentScreenIdx];
+  UIScreen* currentScreen = GetScreen(currentScreenIdx);
+  if (!currentScreen)
+    return false;
   [m_pDisplayLink->callbackClass SetVideoSyncImpl:syncImpl];
   m_pDisplayLink->impl = [currentScreen displayLinkWithTarget:m_pDisplayLink->callbackClass selector:@selector(runDisplayLink)];
 
@@ -477,7 +491,7 @@ std::vector<std::string> CWinSystemIOS::GetConnectedOutputs()
   std::vector<std::string> outputs;
   outputs.emplace_back(OUTPUT_NAME_DEFAULT);
   outputs.emplace_back(CONST_TOUCHSCREEN);
-  if ([[UIScreen screens] count] > 1)
+  if ([[IOSScreenManager screens] count] > 1)
   {
     outputs.emplace_back(CONST_EXTERNAL);
   }
@@ -487,7 +501,11 @@ std::vector<std::string> CWinSystemIOS::GetConnectedOutputs()
 
 void CWinSystemIOS::MoveToTouchscreen()
 {
-  CDisplaySettings::GetInstance().SetMonitor(CONST_TOUCHSCREEN);
+  // the monitor change sets the resolution, at startup this would happen before the window
+  // exists and the window would not be set up for it afterwards
+  static KODI::MESSAGING::ThreadMessageCallback callback{
+      [](void*) { CDisplaySettings::GetInstance().SetMonitor(CONST_TOUCHSCREEN); }, nullptr};
+  CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &callback);
 }
 
 std::unique_ptr<CVideoSync> CWinSystemIOS::GetVideoSync(CVideoReferenceClock* clock)

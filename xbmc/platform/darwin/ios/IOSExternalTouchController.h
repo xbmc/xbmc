@@ -16,6 +16,8 @@
   NSTimer       *_sleepTimer;
 }
 - (id)init;
+// the device screen got a new scene
+- (void)moveToWindowScene:(UIWindowScene*)scene;
 - (void)createGestureRecognizers;
 - (void)fadeToBlack;
 - (void)fadeFromBlack;
