@@ -30,6 +30,7 @@
 #include "utils/log.h"
 #include "windowing/WinSystem.h"
 
+#include <cmath>
 #include <mutex>
 
 using namespace Shaders;
@@ -251,6 +252,9 @@ void CLinuxRendererGLES::AddVideoPicture(const VideoPicture &picture, int index)
   buf.videoBuffer = picture.videoBuffer;
   buf.videoBuffer->Acquire();
   buf.loaded = false;
+#if HAS_GLES >= 3
+  buf.pictureSerial = ++m_pictureSerial;
+#endif
   buf.m_srcPrimaries = picture.color_primaries;
   buf.m_srcColSpace = picture.color_space;
   buf.m_srcColTransfer = picture.color_transfer;
@@ -443,6 +447,9 @@ bool CLinuxRendererGLES::Flush(bool saveBuffers)
 
   glFinish();
   m_fbo.fbo.Cleanup();
+#if HAS_GLES >= 3
+  m_repeatedFrame.Clear();
+#endif
 
   return saveBuffers;
 }
@@ -709,6 +716,9 @@ void CLinuxRendererGLES::UpdateVideoFilter()
   }
 
   m_fbo.fbo.Cleanup();
+#if HAS_GLES >= 3
+  m_repeatedFrame.Clear();
+#endif
 
   VerifyGLState();
 
@@ -1051,6 +1061,9 @@ void CLinuxRendererGLES::UnInit()
 
   // cleanup framebuffer object if it was in use
   m_fbo.fbo.Cleanup();
+#if HAS_GLES >= 3
+  m_repeatedFrame.Clear();
+#endif
   m_bValidated = false;
   m_bConfigured = false;
 }
@@ -1157,8 +1170,7 @@ bool CLinuxRendererGLES::Render(unsigned int flags, int index)
     }
     case RQ_MULTIPASS:
     {
-      RenderToFBO(index, m_currentField);
-      RenderFromFBO();
+      RenderMultiPass(index, m_currentField);
       VerifyGLState();
       break;
     }
@@ -1270,7 +1282,84 @@ void CLinuxRendererGLES::RenderSinglePass(int index, int field)
   VerifyGLState();
 }
 
-void CLinuxRendererGLES::RenderToFBO(int index, int field)
+#if HAS_GLES >= 3
+std::optional<CRepeatedVideoFrameGLES::Target> CLinuxRendererGLES::GetRepeatedFrameTarget(int index,
+                                                                                          int field)
+{
+  const auto& buf = m_buffers[index];
+  const auto serial = buf.pictureSerial;
+  auto& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+  if (!serial || field != FIELD_FULL || buf.IsHDR() || m_hdrFboActive || !gfx.IsFullScreenVideo() ||
+      gfx.GetStereoMode() != RenderStereoMode::OFF || !m_repeatedFrame.Observe(serial))
+    return std::nullopt;
+
+  unsigned int major, minor;
+  m_renderSystem->GetRenderVersion(major, minor);
+  if (major < 3 || glIsEnabled(GL_BLEND) || glIsEnabled(GL_DEPTH_TEST) ||
+      glIsEnabled(GL_STENCIL_TEST))
+    return std::nullopt;
+
+  const CRect source = m_sourceRect;
+  const std::array<float, 5> colorSettings{m_videoSettings.m_Brightness, m_videoSettings.m_Contrast,
+                                           m_videoSettings.m_Hue, m_videoSettings.m_Saturation,
+                                           m_videoSettings.m_Gamma};
+  if (m_reloadShaders || source != m_repeatedSourceRect || colorSettings != m_repeatedColorSettings)
+  {
+    m_repeatedFrame.Invalidate();
+    m_repeatedSourceRect = source;
+    m_repeatedColorSettings = colorSettings;
+  }
+
+  GLint viewport[4];
+  glGetIntegerv(GL_VIEWPORT, viewport);
+  std::array<CPoint, 4> corners;
+  for (size_t i = 0; i < corners.size(); ++i)
+  {
+    const auto& point = m_rotatedDestCoords[i];
+    float x, y, z;
+    if (!CMatrixGL::Project(point.x, point.y, 0.0f, glMatrixModview.Get(), glMatrixProject.Get(),
+                            viewport, &x, &y, &z))
+      return std::nullopt;
+
+    // Only copy an axis-aligned rectangle whose edges land on framebuffer pixels.
+    if (!std::isfinite(x) || !std::isfinite(y) || std::abs(x - std::round(x)) > 0.01f ||
+        std::abs(y - std::round(y)) > 0.01f)
+      return std::nullopt;
+    corners[i] = {std::round(x), std::round(y)};
+  }
+
+  const auto& [tl, tr, br, bl] = corners;
+  if (tl.x != bl.x || tr.x != br.x || tl.y != tr.y || bl.y != br.y || tl.x >= tr.x ||
+      bl.y >= tl.y || tl.x < viewport[0] || bl.y < viewport[1] ||
+      tr.x > viewport[0] + viewport[2] || tl.y > viewport[1] + viewport[3])
+    return std::nullopt;
+
+  const CRepeatedVideoFrameGLES::Rect rect{static_cast<GLint>(tl.x), static_cast<GLint>(bl.y),
+                                           static_cast<GLint>(tr.x), static_cast<GLint>(tl.y)};
+  // RenderToFBO rebinds the default framebuffer, so check the caller's target first.
+  return m_repeatedFrame.GetTarget(rect);
+}
+#endif
+
+void CLinuxRendererGLES::RenderMultiPass(int index, int field)
+{
+#if HAS_GLES >= 3
+  const auto target = GetRepeatedFrameTarget(index, field);
+  if (target && m_repeatedFrame.Restore(*target))
+    return;
+  m_repeatedFrame.Invalidate();
+#endif
+
+  if (!RenderToFBO(index, field) || !RenderFromFBO())
+    return;
+
+#if HAS_GLES >= 3
+  if (target)
+    m_repeatedFrame.Store(*target);
+#endif
+}
+
+bool CLinuxRendererGLES::RenderToFBO(int index, int field)
 {
   CPictureBuffer &buf = m_buffers[index];
   CYuvPlane (&planes)[YuvImage::MAX_PLANES] = m_buffers[index].fields[field];
@@ -1294,7 +1383,7 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
     if (!m_fbo.fbo.Initialize())
     {
       CLog::Log(LOGERROR, "GLES: Error initializing FBO");
-      return;
+      return false;
     }
 
     // Recreate with the format/type UpdateVideoFilter settled on, so the
@@ -1303,7 +1392,7 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
                                           m_intermediateFormat, m_intermediateType, GL_NEAREST))
     {
       CLog::Log(LOGERROR, "GLES: Error creating texture and binding to FBO");
-      return;
+      return false;
     }
   }
 
@@ -1330,10 +1419,11 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
   if (!pYUVShader || (!pYUVShader->OK()))
   {
     CLog::Log(LOGERROR, "GLES: YUV shader not active, cannot do multipass render");
-    return;
+    return false;
   }
 
-  m_fbo.fbo.BeginRender();
+  if (!m_fbo.fbo.BeginRender())
+    return false;
   VerifyGLState();
 
   pYUVShader->SetBlack(m_videoSettings.m_Brightness * 0.01f - 0.5f);
@@ -1393,7 +1483,8 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
   for (int i = 0; i < 3; i++)
     pYUVShader->SetTextureRect(i, planes[i].rect);
 
-  if (!pYUVShader->Enable())
+  const bool enabled = pYUVShader->Enable();
+  if (!enabled)
   {
     CLog::Log(LOGERROR, "GLES: Error enabling YUV shader");
   }
@@ -1433,9 +1524,10 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
   m_fbo.fbo.EndRender();
 
   VerifyGLState();
+  return enabled;
 }
 
-void CLinuxRendererGLES::RenderFromFBO()
+bool CLinuxRendererGLES::RenderFromFBO()
 {
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, m_fbo.fbo.Texture());
@@ -1445,31 +1537,24 @@ void CLinuxRendererGLES::RenderFromFBO()
 
   // 2nd Pass to screen size with optional video filter
 
-  if (m_pVideoFilterShader)
-  {
-    GLint filter;
-    if (!m_pVideoFilterShader->GetTextureFilter(filter))
-    {
-      filter = m_scalingMethod == VS_SCALINGMETHOD_NEAREST ? GL_NEAREST : GL_LINEAR;
-    }
+  if (!m_pVideoFilterShader)
+    return false;
 
-    m_fbo.fbo.SetFiltering(GL_TEXTURE_2D, filter);
-    m_pVideoFilterShader->SetSourceTexture(0);
-    m_pVideoFilterShader->SetWidth(m_sourceWidth);
-    m_pVideoFilterShader->SetHeight(m_sourceHeight);
-    m_pVideoFilterShader->SetAlpha(1.0f);
-    m_pVideoFilterShader->SetMatrices(glMatrixProject.Get(), glMatrixModview.Get());
-    m_pVideoFilterShader->SetQuadTransform(KODI::UTILS::GL::QuadTransform(
-        m_rotatedDestCoords[0], m_rotatedDestCoords[1], m_rotatedDestCoords[3]));
-    m_pVideoFilterShader->SetTextureRect(
-        CRect(0.0f, 0.0f, m_fbo.width / m_sourceWidth, m_fbo.height / m_sourceHeight));
-    m_pVideoFilterShader->Enable();
-  }
-  else
-  {
-    GLint filter = m_scalingMethod == VS_SCALINGMETHOD_NEAREST ? GL_NEAREST : GL_LINEAR;
-    m_fbo.fbo.SetFiltering(GL_TEXTURE_2D, filter);
-  }
+  GLint filter;
+  if (!m_pVideoFilterShader->GetTextureFilter(filter))
+    filter = m_scalingMethod == VS_SCALINGMETHOD_NEAREST ? GL_NEAREST : GL_LINEAR;
+
+  m_fbo.fbo.SetFiltering(GL_TEXTURE_2D, filter);
+  m_pVideoFilterShader->SetSourceTexture(0);
+  m_pVideoFilterShader->SetWidth(m_sourceWidth);
+  m_pVideoFilterShader->SetHeight(m_sourceHeight);
+  m_pVideoFilterShader->SetAlpha(1.0f);
+  m_pVideoFilterShader->SetMatrices(glMatrixProject.Get(), glMatrixModview.Get());
+  m_pVideoFilterShader->SetQuadTransform(KODI::UTILS::GL::QuadTransform(
+      m_rotatedDestCoords[0], m_rotatedDestCoords[1], m_rotatedDestCoords[3]));
+  m_pVideoFilterShader->SetTextureRect(
+      CRect(0.0f, 0.0f, m_fbo.width / m_sourceWidth, m_fbo.height / m_sourceHeight));
+  const bool enabled = m_pVideoFilterShader->Enable();
 
   VerifyGLState();
 
@@ -1492,15 +1577,13 @@ void CLinuxRendererGLES::RenderFromFBO()
 
   VerifyGLState();
 
-  if (m_pVideoFilterShader)
-  {
-    m_pVideoFilterShader->Disable();
-  }
+  m_pVideoFilterShader->Disable();
 
   VerifyGLState();
 
   glBindTexture(GL_TEXTURE_2D, 0);
   VerifyGLState();
+  return enabled;
 }
 
 //********************************************************************************************************/
@@ -2153,11 +2236,8 @@ void CLinuxRendererGLES::CheckVideoParameters(int index)
   }
 
   bool toneMap = false;
-  const bool streamIsHDRPQ =
-      (buf.m_srcColTransfer == AVCOL_TRC_SMPTE2084 && buf.m_srcPrimaries == AVCOL_PRI_BT2020);
-  const bool streamIsHDR =
-      buf.m_srcPrimaries == AVCOL_PRI_BT2020 && (buf.m_srcColTransfer == AVCOL_TRC_SMPTE2084 ||
-                                                 buf.m_srcColTransfer == AVCOL_TRC_ARIB_STD_B67);
+  const bool streamIsHDR = buf.IsHDR();
+  const bool streamIsHDRPQ = streamIsHDR && buf.m_srcColTransfer == AVCOL_TRC_SMPTE2084;
 
   const bool hueSat =
       streamIsHDR && (m_videoSettings.m_Hue != 50.0f || m_videoSettings.m_Saturation != 50.0f);
