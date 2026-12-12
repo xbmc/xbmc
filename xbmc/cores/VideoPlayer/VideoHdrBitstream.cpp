@@ -97,8 +97,9 @@ bool ReadHevcSei(std::span<const uint8_t> nal, bool& hdr10Plus)
     const T35Message t35{ReadT35({buffer.data() + message.m_payloadOffset, message.m_payloadSize})};
     if (t35.kind != T35Kind::HDR10_PLUS)
       continue;
-    // Metadata libavutil rejects is left to the decoder, as is metadata after another message
-    if (!Hdr10PlusParses(t35) || i > 0)
+    // Metadata libavutil rejects, or had no memory to read, is left to the decoder, as is metadata
+    // after another message
+    if (Hdr10PlusParses(t35) != Hdr10PlusParse::PARSES || i > 0)
       return false;
     hdr10Plus = true;
   }

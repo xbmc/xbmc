@@ -69,15 +69,19 @@ T35Message ReadT35(std::span<const uint8_t> data)
   return message;
 }
 
-bool Hdr10PlusParses(const T35Message& message)
+Hdr10PlusParse Hdr10PlusParses(const T35Message& message)
 {
   if (message.kind != T35Kind::HDR10_PLUS || message.payload.empty())
-    return false;
+    return Hdr10PlusParse::REJECTED;
 
   size_t size{0};
   const std::unique_ptr<AVDynamicHDRPlus, decltype(&av_free)> metadata{
       av_dynamic_hdr_plus_alloc(&size), &av_free};
-  return metadata && av_dynamic_hdr_plus_from_t35(metadata.get(), message.payload.data(),
-                                                  message.payload.size()) >= 0;
+  if (!metadata)
+    return Hdr10PlusParse::NO_MEMORY;
+  return av_dynamic_hdr_plus_from_t35(metadata.get(), message.payload.data(),
+                                      message.payload.size()) >= 0
+             ? Hdr10PlusParse::PARSES
+             : Hdr10PlusParse::REJECTED;
 }
 } // namespace KODI::UTILS::BITSTREAM
