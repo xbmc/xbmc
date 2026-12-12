@@ -9,6 +9,7 @@
 #include "JNIXBMCURIUtils.h"
 
 #include "CompileInfo.h"
+#include "XBMCApp.h"
 #include "utils/URIUtils.h"
 
 #include <androidjni/Context.h>
@@ -35,7 +36,8 @@ void CJNIXBMCURIUtils::RegisterNatives(JNIEnv *env)
 jstring CJNIXBMCURIUtils::_substitutePath(JNIEnv *env, jobject thiz, jstring path)
 {
   std::string strPath = jcast<std::string>(jhstring::fromJNI(path));
-  std::string responseData = URIUtils::SubstitutePath(strPath);
+  const auto kodi = CXBMCApp::LockRunningKodi();
+  std::string responseData = kodi ? URIUtils::SubstitutePath(strPath) : strPath;
 
   jstring jres = env->NewStringUTF(responseData.c_str());
   return jres;

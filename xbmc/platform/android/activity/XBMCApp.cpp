@@ -46,11 +46,13 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "threads/Event.h"
+#include "threads/SystemClock.h"
 #include "utils/JSONVariantParser.h"
 #include "utils/StringUtils.h"
 #include "utils/TimeUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
+#include "utils/XTimeUtils.h"
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
 #include "video/VideoInfoTag.h"
@@ -1636,6 +1638,35 @@ std::shared_ptr<CNativeWindow> CXBMCApp::GetNativeWindow(int timeout) const
     m_mainView->waitForSurface(timeout);
 
   return m_window;
+}
+
+void CXBMCApp::SetKodiRunning(bool running)
+{
+  // First, so that calls which come while this waits for those in progress stay out
+  m_kodiRunning = running;
+  if (running)
+    return;
+
+  // Not without end: a call can wait for a script, which Kodi aborts only after this
+  const XbmcThreads::EndTime<> timeout(5s);
+  while (!m_runningSection->try_lock())
+  {
+    if (timeout.IsTimePast())
+    {
+      CLog::Log(LOGWARNING, "CXBMCApp::SetKodiRunning: Calls from Java threads still in progress");
+      return;
+    }
+    KODI::TIME::Sleep(10ms);
+  }
+  m_runningSection->unlock();
+}
+
+std::shared_lock<CSharedSection> CXBMCApp::LockRunningKodi()
+{
+  std::shared_lock lock(*m_runningSection);
+  if (!m_kodiRunning)
+    lock.unlock();
+  return lock;
 }
 
 // The map must contain keys "id" and "color", both are integers
