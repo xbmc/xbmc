@@ -144,6 +144,8 @@ protected:
   bool m_extReserved{false};
   //! No device could be opened, so output goes to the null sink until the engine reconfigures
   bool m_extFallback{false};
+  //! The sink can't output the stream, so output goes to the null sink until the next configuration
+  bool m_outputUnavailable{false};
   std::chrono::duration<double> m_reservedCacheTotal{};
   std::chrono::duration<double> m_reservedLatency{};
   XbmcThreads::EndTime<> m_extSilenceTimer;

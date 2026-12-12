@@ -181,7 +181,7 @@ bool CActiveAESink::SupportsFormat(const std::string &device, AEAudioFormat &for
 bool CActiveAESink::NeedIECPacking()
 {
   // the null sink only handles pcm, let a raw stream be packed for it
-  if (m_extReserved)
+  if (m_extReserved || m_outputUnavailable)
     return true;
 
   const AESinkDevice dev = CAESinkFactory::ParseDevice(m_device);
@@ -265,6 +265,7 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
           }
           m_extError = false;
           m_extFallback = false;
+          m_outputUnavailable = false;
           m_extSilenceTimer.Set(0ms);
           m_extStreaming = false;
           m_extPadding = false;
@@ -987,7 +988,7 @@ void CActiveAESink::OpenSink()
   // WARNING: this changes format and does not use passthrough
   m_sinkFormat = m_requestedFormat;
 
-  if (m_extReserved || m_extFallback)
+  if (m_extReserved || m_extFallback || m_outputUnavailable)
   {
     CLog::LogF(LOGDEBUG, "device {} is {}, discarding output", device,
                m_extReserved ? "reserved" : "not available");
@@ -1035,6 +1036,16 @@ void CActiveAESink::OpenSink()
     return;
   }
 
+  if (m_sink->IsOutputUnavailable())
+  {
+    // Retrying the same configuration can't help, discard the output instead.
+    CLog::LogF(LOGERROR, "device {} can't output this stream", device);
+    m_outputUnavailable = true;
+    CloseSink(false);
+    OpenSink();
+    return;
+  }
+
   m_device = device;
   const AESinkDevice openedDevice = CAESinkFactory::ParseDevice(m_device);
   GetDeviceFriendlyName(openedDevice.name);
@@ -1053,7 +1064,7 @@ void CActiveAESink::OpenSink()
     m_sinkFormat.m_dataFormat = AE_FMT_S32NE;
 #endif
 
-  if (!m_extReserved && !m_extFallback)
+  if (!m_extReserved && !m_extFallback && !m_outputUnavailable)
   {
     m_reservedCacheTotal = std::chrono::duration<double>(m_sink->GetCacheTotal());
     m_reservedLatency = std::chrono::duration<double>(m_sink->GetLatency());
