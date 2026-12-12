@@ -15,7 +15,9 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -51,29 +53,21 @@ std::string FindTrailer(const CFileItem& item,
 std::string GetOpticalMediaPath(const CFileItem& item);
 
 /*!
+ \brief The disc structure files GetOpticalMediaPath() looks for, in the order it looks for them,
+ each relative to the folder holding the disc.
+ */
+std::span<const std::string_view> GetOpticalMediaFiles();
+
+/*!
  \brief Call back for each video in a folder of video extras, and in the folders below it.
   A disc (BDMV or VIDEO_TS) is one video, its index.bdmv or VIDEO_TS.IFO, however many files it
   holds. The folder may itself be a disc. A folder below it holding a .nomedia file is skipped.
  \param folder [in] the folder of video extras
  \param callback [in] called for each video
+ \return whether every folder looked in could be listed
  */
-void EnumerateVideoExtras(const std::string& folder,
+bool EnumerateVideoExtras(const std::string& folder,
                           const std::function<void(const std::shared_ptr<CFileItem>&)>& callback);
-
-/*! \brief Retrieve a "fast" hash of the given directory (if available)
- Performs a stat() on the directory, and uses modified time to create a "fast"
- hash of the folder. If no modified time is available, the create time is used,
- and if neither are available, an empty hash is returned.
- In case exclude from scan expressions are present, the string array will be appended
- to the md5 hash to ensure we're doing a re-scan whenever the user modifies those.
- \param directory folder to hash
- \param excludes string array of exclude expressions
- \return the md5 hash of the folder"
- */
-std::string GetFastHash(const std::string& directory, const std::vector<std::string>& excludes);
-
-/*! \brief As above but from an already known raw modification time */
-std::string GetFastHash(const std::vector<std::string>& excludes, int64_t time);
 
 /*! \brief Retrieve a hash of a folder's listing, from the names, sizes and dates of its items
  \param items the listing, sorted so that the hash is the same on every platform

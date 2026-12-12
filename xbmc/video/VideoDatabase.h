@@ -834,6 +834,46 @@ public:
                                       bool& foundDirectly,
                                       ScraperCache* scraperCache = nullptr);
 
+  //! \brief What a row of the path table stores for scanning a path
+  struct PathScanRow
+  {
+    int idPath{-1};
+    std::string path;
+    std::string content;
+    std::string scraper;
+    std::string settings;
+    int scanRecursive{0};
+    bool useFolderNames{false};
+    bool noUpdate{false};
+    bool exclude{false};
+    bool allAudio{false};
+    std::string hash;
+  };
+
+  //! \brief The row stored for a path, as GetScraperForPath() looks it up
+  using PathScanRowLookup = std::function<std::optional<PathScanRow>(const std::string& path)>;
+
+  //! GetScraperForPath(), with the path rows looked up by \p lookup
+  static ADDON::ScraperPtr GetScraperForPath(const std::string& strPath,
+                                             const PathScanRowLookup& lookup,
+                                             KODI::VIDEO::SScanSettings& settings,
+                                             bool& foundDirectly,
+                                             ScraperCache* scraperCache);
+
+  /*!
+   \param path the path, with a slash at its end
+   \return nullopt where the path has no row
+   \throw the dataset's exception where the row couldn't be read, so that GetScraperForPath() finds
+   no scraper for the path, as where its own query fails, rather than one of a folder above an
+   excluded one
+   */
+  std::optional<PathScanRow> GetPathScanRow(const std::string& path);
+
+  /*! \brief The rows of a path and of those below it, as GetSubPaths() finds them
+   \return true if read, which may be none
+   */
+  bool GetPathScanRows(const std::string& basepath, std::vector<PathScanRow>& rows);
+
   /*! \brief Determine whether the path is using lookup using folders: its source has its items in
    folders of their own, and it isn't in the source's root. A disc's is that of its file, not of its
    playlist.
@@ -872,8 +912,7 @@ public:
   bool ScraperInUse(const std::string &scraperID) const;
 
   // scanning hashes and paths scanned
-  bool SetPathHash(const std::string &path, const std::string &hash);
-  bool GetPathHash(const std::string &path, std::string &hash);
+  bool SetPathHash(const std::string& path, const std::string& hash);
   /*! \brief Clear the hash of the folder of a video's path, and of the folder above it
    where that is what names the video, so that the next scan looks at them again.
    */
@@ -1459,6 +1498,25 @@ public:
    */
   int GetMovieIdInFolder(const std::string& folder, const std::string& excludedFolder);
 
+  //! \brief The movies the files of a folder are versions of, by file name
+  struct FolderMovies
+  {
+    std::string folder;
+    std::map<std::string, int, std::less<>> byFile;
+  };
+
+  /*!
+   \brief The movies the files of a folder are versions of
+   \param folder the folder, with a slash at its end
+   */
+  FolderMovies GetFolderMovies(const std::string& folder);
+
+  /*!
+   \brief As GetMovieId(), from the movies of the file's folder where it is one of them
+   \param known the movies of a folder, which may not be the file's
+   */
+  int GetMovieId(const std::string& strFilenameAndPath, const FolderMovies& known);
+
   /*!
    \brief Work out the date a file, or a show's folder, is added to the library with, where nothing
    gives it one, before the transaction it is added in, so that the file system isn't asked while the
@@ -1690,6 +1748,12 @@ private:
   //! \brief Set the stored content geometry of the files in \p fileIds on their tags in \p byFile.
   void AddStoredContentGeometryForList(const std::map<int, std::vector<CVideoInfoTag*>>& byFile,
                                        const std::string& fileIds);
+
+  /*! \brief The rows of the path table a condition picks
+   \param where the condition, made by PrepareSQL()
+   \throw the dataset's exception where they couldn't be read
+   */
+  std::vector<PathScanRow> QueryPathScanRows(const std::string& where);
 
   void CreateTables() override;
   void CreateAnalytics() override;

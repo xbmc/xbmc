@@ -16,7 +16,6 @@
 #include "URL.h"
 #include "Util.h"
 #include "filesystem/Directory.h"
-#include "filesystem/File.h"
 #include "filesystem/StackDirectory.h"
 #include "media/MediaType.h"
 #include "network/NetworkFileItemClassify.h"
@@ -169,23 +168,25 @@ std::string FindTrailer(const CFileItem& item,
   return strTrailer;
 }
 
+std::span<const std::string_view> GetOpticalMediaFiles()
+{
+  using namespace std::string_view_literals;
+  static constexpr std::array files{
+      "VIDEO_TS.IFO"sv,    "VIDEO_TS/VIDEO_TS.IFO"sv,
+#ifdef HAVE_LIBBLURAY
+      "index.bdmv"sv,      "INDEX.BDM"sv,
+      "BDMV/index.bdmv"sv, "BDMV/INDEX.BDM"sv,
+#endif
+  };
+  return files;
+}
+
 std::string GetOpticalMediaPath(const CFileItem& item)
 {
-  using namespace std::string_literals;
-  const auto files{std::array{
-      "VIDEO_TS.IFO"s,
-      "VIDEO_TS/VIDEO_TS.IFO"s,
-#ifdef HAVE_LIBBLURAY
-      "index.bdmv"s,
-      "INDEX.BDM"s,
-      "BDMV/index.bdmv"s,
-      "BDMV/INDEX.BDM"s,
-#endif
-  }};
-
   const std::string& dynPath{item.GetDynPath()};
-  for (const auto& file : files)
+  for (const std::string_view name : GetOpticalMediaFiles())
   {
+    const std::string file{name};
     // See if already pointing to a playable bluray/dvd file
     if (URIUtils::GetFileName(dynPath) == file)
       return dynPath;
@@ -207,20 +208,20 @@ std::string GetOpticalMediaPath(const CFileItem& item)
   return std::string{};
 }
 
-void EnumerateVideoExtras(const std::string& folder,
+bool EnumerateVideoExtras(const std::string& folder,
                           const std::function<void(const std::shared_ptr<CFileItem>&)>& callback)
 {
   if (const std::string disc{GetOpticalMediaPath(CFileItem{folder, true})}; !disc.empty())
   {
     callback(std::make_shared<CFileItem>(disc, false));
-    return;
+    return true;
   }
 
   CFileItemList items;
   if (!XFILE::CDirectory::GetDirectory(
           folder, items, CServiceBroker::GetFileExtensionProvider().GetVideoExtensions(),
           XFILE::DIR_FLAG_DEFAULTS))
-    return;
+    return false;
 
   for (const auto& item : items)
   {
@@ -228,36 +229,13 @@ void EnumerateVideoExtras(const std::string& folder,
       callback(item);
   }
 
+  bool listed{true};
   for (const auto& item : items)
   {
     if (item->IsFolder() && !CInfoScanner::HasNoMedia(item->GetPath()))
-      EnumerateVideoExtras(item->GetPath(), callback);
+      listed = EnumerateVideoExtras(item->GetPath(), callback) && listed;
   }
-}
-
-std::string GetFastHash(const std::string& directory, const std::vector<std::string>& excludes)
-{
-  struct __stat64 buffer;
-  if (XFILE::CFile::Stat(directory, &buffer) == 0)
-  {
-    int64_t time = buffer.st_mtime;
-    if (!time)
-      time = buffer.st_ctime;
-    if (time)
-      return GetFastHash(excludes, time);
-  }
-  return "";
-}
-
-std::string GetFastHash(const std::vector<std::string>& excludes, int64_t time)
-{
-  KODI::UTILITY::CDigest digest{KODI::UTILITY::CDigest::Type::MD5};
-
-  if (!excludes.empty())
-    digest.Update(StringUtils::Join(excludes, "|"));
-
-  digest.Update((unsigned char*)&time, sizeof(time));
-  return digest.Finalize();
+  return listed;
 }
 
 int GetPathHash(const CFileItemList& items, std::string& hash)

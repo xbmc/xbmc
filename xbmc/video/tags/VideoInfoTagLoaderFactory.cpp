@@ -20,7 +20,8 @@ namespace KODI::VIDEO
 IVideoInfoTagLoader* CVideoInfoTagLoaderFactory::CreateLoader(const CFileItem& item,
                                                               const ADDON::ScraperPtr& info,
                                                               bool lookInFolder,
-                                                              bool forceRefresh)
+                                                              bool forceRefresh,
+                                                              const SnapshotLookup& snapshot)
 {
   if (item.IsPlugin() && info && info->IsLocalInformationOnly())
   {
@@ -31,7 +32,7 @@ IVideoInfoTagLoader* CVideoInfoTagLoaderFactory::CreateLoader(const CFileItem& i
     delete plugin;
   }
 
-  CVideoTagLoaderNFO* nfo = new CVideoTagLoaderNFO(item, info, lookInFolder);
+  CVideoTagLoaderNFO* nfo = new CVideoTagLoaderNFO(item, info, lookInFolder, snapshot);
   if (nfo->HasInfo())
     return nfo;
   delete nfo;

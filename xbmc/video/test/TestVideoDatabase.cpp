@@ -69,6 +69,12 @@ class TestVideoDatabase : public VideoDatabaseTestBase
 protected:
   TestVideoDatabase() : VideoDatabaseTestBase("TestVideoDatabase", "/videos/") {}
 
+  std::string PathHash(const std::string& path)
+  {
+    return m_db.GetSingleValue(
+        m_db.PrepareSQL("SELECT strHash FROM path WHERE strPath='%s'", path.c_str()));
+  }
+
   // Write a play count and resume point the way playback does (AddFile via the item)
   void MarkPlayed(const std::string& path, int playCount, double resumeSeconds = 0.0)
   {
@@ -1461,6 +1467,19 @@ TEST_F(TestVideoDatabase, APathBelowAFolderWhoseScraperIsNotInstalledHasNoScrape
   EXPECT_TRUE(m_db.GetScraperForPath("/movies/Other/Film/"));
 }
 
+// A path's row that couldn't be read is an error, not a path without a row, which
+// GetScraperForPath() would look past to the scraper of a folder above an excluded one
+TEST_F(TestVideoDatabase, APathsRowThatCouldntBeReadIsAnError)
+{
+  ASSERT_GE(m_db.AddPath("/movies/"), 0);
+  ASSERT_TRUE(m_db.GetPathScanRow("/movies/"));
+  ASSERT_TRUE(m_db.ExecuteQuery("ALTER TABLE path RENAME TO path_away"));
+
+  EXPECT_ANY_THROW(m_db.GetPathScanRow("/movies/"));
+
+  ASSERT_TRUE(m_db.ExecuteQuery("ALTER TABLE path_away RENAME TO path"));
+}
+
 TEST_F(TestVideoDatabase, RemoveContentForPathRemovesDiscRips)
 {
   ASSERT_GT(m_db.AddPath("/movies/"), 0);
@@ -1561,13 +1580,6 @@ protected:
     show.idEpisode = AddEpisode(show.idShow, show.episode, 1);
     EXPECT_GT(AddEpisode(show.idShow, File(show.second, "Show S01E02.mkv"), 2), 0);
     return show;
-  }
-
-  std::string PathHash(const std::string& path)
-  {
-    std::string hash;
-    m_db.GetPathHash(path, hash);
-    return hash;
   }
 
   void Clean() { m_db.CleanDatabase(nullptr, {}, false); }
@@ -2718,9 +2730,7 @@ TEST_F(TestVideoDatabase, DeleteVideoAssetCanKeepTheHashOfItsFolder)
 
   ASSERT_TRUE(m_db.UnlinkVideoAsset(idFile, DeleteMovieHashAction::HASH_PRESERVE));
 
-  std::string hash;
-  ASSERT_TRUE(m_db.GetPathHash(folder, hash));
-  EXPECT_EQ("hash", hash);
+  EXPECT_EQ("hash", PathHash(folder));
 }
 
 // An actor, genre, studio, country or tag is the one of that name, whatever its case, and _ and %
@@ -2812,6 +2822,27 @@ TEST_F(TestVideoDatabase, AFilesDateAddedIsReadBeforeItIsAdded)
   EXPECT_EQ(modified.GetAsDBDateTime(),
             m_db.GetSingleValue(
                 m_db.PrepareSQL("SELECT dateAdded FROM files WHERE idFile = %i", idFile)));
+}
+
+// A scan reads the movies of a folder at once, and finds the same movie for each file as it would
+// one at a time
+TEST_F(TestVideoDatabase, TheMoviesOfAFolderAreThoseOfItsFiles)
+{
+  const int first{AddMovie("/movies/First.mkv")};
+  const int second{AddMovie("/movies/Second.mkv")};
+  const int other{AddMovie("/other/Third.mkv")};
+  ASSERT_GT(first, 0);
+  ASSERT_GT(second, 0);
+  ASSERT_GT(other, 0);
+
+  const CVideoDatabase::FolderMovies movies{m_db.GetFolderMovies("/movies/")};
+
+  EXPECT_EQ(2U, movies.byFile.size());
+  EXPECT_EQ(first, m_db.GetMovieId("/movies/First.mkv", movies));
+  EXPECT_EQ(second, m_db.GetMovieId("/movies/Second.mkv", movies));
+  // A file of another folder, or one not in the library, is looked up on its own
+  EXPECT_EQ(other, m_db.GetMovieId("/other/Third.mkv", movies));
+  EXPECT_EQ(-1, m_db.GetMovieId("/movies/New.mkv", movies));
 }
 
 // A new show's folder is dated before the show is added too
