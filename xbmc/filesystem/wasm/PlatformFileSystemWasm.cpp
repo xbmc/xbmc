@@ -8,6 +8,7 @@
 
 #include "URL.h"
 #include "filesystem/PlatformFileSystem.h"
+#include "filesystem/wasm/DeviceFolder.h"
 #include "filesystem/wasm/XhrFile.h"
 
 #include "platform/posix/filesystem/PosixDirectory.h"
@@ -20,6 +21,8 @@ IFile* XFILE::CreatePlatformFile(const CURL& url)
 {
   if (url.IsProtocol("file") || url.GetProtocol().empty())
     return new CPosixFile();
+  if (url.IsProtocol("device"))
+    return new CDeviceFolderFile();
   if ((url.IsProtocol("http") || url.IsProtocol("https")) && !kodi_wasm_has_sockets())
     return new CXhrFile();
   return nullptr;
@@ -29,5 +32,7 @@ IDirectory* XFILE::CreatePlatformDirectory(const CURL& url)
 {
   if (url.IsProtocol("file") || url.GetProtocol().empty())
     return new CPosixDirectory();
+  if (url.IsProtocol("device"))
+    return new CDeviceFolderDirectory();
   return nullptr;
 }

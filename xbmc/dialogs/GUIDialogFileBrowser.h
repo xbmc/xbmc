@@ -89,6 +89,8 @@ protected:
   bool OnPopupMenu(int iItem);
   void OnAddNetworkLocation();
   void OnAddMediaSource();
+  void OnAddDeviceFolder();
+  bool OnRemoveLocalDrive();
   void OnEditMediaSource(CFileItem* pItem);
   CGUIControl *GetFirstFocusableControl(int id) override;
 

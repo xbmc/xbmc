@@ -14,9 +14,11 @@ This file only describes what is in this directory and how it is staged.
 - `config.xml.in`: CMake-configured Tizen widget metadata. Holds the
   application and package IDs (`kodiplayer.Kodi` / `kodiplayer`), the
   `tv-samsung` profile, the widget version (Kodi's `VERSION_CODE` from
-  `version.txt`) and the privileges Kodi needs: `internet`, and the public-level
+  `version.txt`) and the privileges Kodi needs: `internet`; the public-level
   Samsung `network.public` and `productinfo` privileges that let the System
-  Information window show the TV's network configuration, model and firmware.
+  Information window show the TV's network configuration, model and firmware;
+  and `filesystem.read` and `externalstorage`, which let Kodi list and read the
+  USB storages plugged into the TV through the Tizen Filesystem API.
   `required_version` is 6.5, the first Tizen TV release on Chromium 85, the
   oldest browser Emscripten targets by default.
 - `tizen_web_project.yaml.in`: CMake-configured Tizen web project config. Its

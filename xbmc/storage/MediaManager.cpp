@@ -378,6 +378,30 @@ void CMediaManager::GetRemovableDrives(std::vector<CMediaSource>& removableDrive
     m_platformStorage->GetRemovableDrives(removableDrives);
 }
 
+bool CMediaManager::CanAddLocalDrive()
+{
+  std::unique_lock lock(m_CritSecStorageProvider);
+  return m_platformStorage && m_platformStorage->CanAddLocalDrive();
+}
+
+bool CMediaManager::AddLocalDrive(CMediaSource& drive)
+{
+  // Not under the lock, which the GUI thread needs while the user answers
+  return m_platformStorage && m_platformStorage->AddLocalDrive(drive);
+}
+
+bool CMediaManager::CanRemoveLocalDrive(const std::string& path)
+{
+  std::unique_lock lock(m_CritSecStorageProvider);
+  return m_platformStorage && m_platformStorage->CanRemoveLocalDrive(path);
+}
+
+bool CMediaManager::RemoveLocalDrive(const std::string& path)
+{
+  std::unique_lock lock(m_CritSecStorageProvider);
+  return m_platformStorage && m_platformStorage->RemoveLocalDrive(path);
+}
+
 void CMediaManager::GetNetworkLocations(std::vector<CMediaSource>& locations, bool autolocations)
 {
   for (unsigned int i = 0; i < m_locations.size(); i++)

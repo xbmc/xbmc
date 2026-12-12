@@ -394,6 +394,18 @@ std::string CUtil::GetTitleFromPath(const CURL& url, bool bIsFolder /* = false *
     }
   }
 
+  // Folder or USB storage of this device (wasm)
+  else if (url.IsProtocol("device") && strFilename.empty())
+  {
+    std::vector<CMediaSource> drives;
+    CServiceBroker::GetMediaManager().GetLocalDrives(drives);
+    CServiceBroker::GetMediaManager().GetRemovableDrives(drives);
+    const std::string root = "device://" + url.GetHostName() + "/";
+    const auto it = std::ranges::find_if(drives, [&root](const CMediaSource& drive)
+                                         { return drive.strPath == root; });
+    strFilename = it != drives.end() ? it->strName : url.GetHostName();
+  }
+
   // Root file views
   else if (url.IsProtocol("sources"))
     strFilename = localizeStrings.Get(744);
