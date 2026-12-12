@@ -20,6 +20,9 @@ namespace tinyxml2
 class XMLElement;
 } // namespace tinyxml2
 
+constexpr const char* PLAYERCORE_NAME_AVPLAYER = "AVPlayer";
+constexpr const char* PLAYERCORE_TYPE_AVPLAYER = "avplayer";
+
 class CPlayerCoreConfig
 {
 public:
