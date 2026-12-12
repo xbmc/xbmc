@@ -1,5 +1,8 @@
 This folder holds all the platform dependent build scripts which are called from the jenkins buildserver.
 
+Jenkins uses Ninja to build Kodi on Android, Linux, macOS and Windows desktop (x86 and x64).
+FreeBSD uses Ninja when installed. Windows ARM64 and UWP use Visual Studio, and iOS and tvOS use Xcode.
+
 The following ENV variables are available on all scripts:
 
 $WORKSPACE - the folder where jenkins checked out the source - XBMC_HOME so to say
