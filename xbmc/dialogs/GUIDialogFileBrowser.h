@@ -85,6 +85,7 @@ protected:
   void OnSort();
   void ClearFileItems();
   void Update(const std::string &strDirectory);
+  void ResendDeferredPathUpdates();
   bool HaveDiscOrConnection(SourceType iDriveType);
   bool OnPopupMenu(int iItem);
   void OnAddNetworkLocation();
@@ -110,6 +111,9 @@ protected:
   bool m_singleList;              // if true, we have no shares or anything
   bool m_multipleSelection;
   std::vector<std::string> m_markedPath;
+  // A listing waits in the busy dialog, which handles GUI messages meanwhile
+  bool m_listing{false};
+  std::vector<std::string> m_deferredPathUpdates;
 
   CPictureThumbLoader m_thumbLoader;
   CGUIViewControl m_viewControl;
