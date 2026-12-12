@@ -6,7 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
-#include "utils/BitstreamConverter.h"
+#include "utils/BitStream/BitstreamConverter.h"
 
 #include <algorithm>
 #include <array>
@@ -16,6 +16,11 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+
+extern "C"
+{
+#include <libavutil/mem.h>
+}
 
 struct NalPacketTest
 {
@@ -151,6 +156,8 @@ const RecoveryPacketTest recoveryPackets[] = {
     {AV_CODEC_ID_H264, {0x67, 66, 0, 30}, true},
     {AV_CODEC_ID_H264, {0x65, 0x80}, true},
     {AV_CODEC_ID_H264, {0x06, 6, 1, 0x80, 0x80}, true},
+    // After a pic_timing message of 00 00 01, coded with an emulation prevention byte
+    {AV_CODEC_ID_H264, {0x06, 1, 3, 0, 0, 3, 1, 6, 1, 0x80, 0x80}, true},
     {AV_CODEC_ID_HEVC, {0x44, 1, 0x80}, false},
     {AV_CODEC_ID_HEVC, {0x42, 1, 0x80}, true},
     {AV_CODEC_ID_HEVC, {0x26, 1, 0x80}, true},
@@ -286,6 +293,104 @@ TEST(TestBitstreamConverter, HevcDoviRpuBeforeEndOfSequence)
                                       0x19, 0x80, 0, 0, 1,    0x48, 1,    0, 0, 1, 0x4a, 1};
   ASSERT_EQ(expected.size(), converter.GetConvertSize());
   EXPECT_TRUE(std::equal(expected.begin(), expected.end(), converter.GetConvertBuffer()));
+}
+
+namespace
+{
+// The NAL units of an Annex B packet, without their start codes
+std::vector<std::vector<uint8_t>> AnnexBUnits(const uint8_t* data, int size)
+{
+  std::vector<std::vector<uint8_t>> units;
+  const uint8_t* const end = data + size;
+  const std::array<uint8_t, 3> startCode{0, 0, 1};
+  const uint8_t* unit = std::search(data, end, startCode.begin(), startCode.end());
+  while (unit != end)
+  {
+    unit += startCode.size();
+    const uint8_t* next = std::search(unit, end, startCode.begin(), startCode.end());
+    const uint8_t* last = next;
+    while (last > unit && !last[-1])
+      --last;
+    units.emplace_back(unit, last);
+    unit = next;
+  }
+  return units;
+}
+
+// What FFmpeg's filter alone gives for a packet
+std::vector<uint8_t> FilterOutput(const char* name,
+                                  AVCodecID codec,
+                                  const std::vector<uint8_t>& extraData,
+                                  const std::vector<uint8_t>& data)
+{
+  AVBSFContext* filter{nullptr};
+  EXPECT_GE(av_bsf_alloc(av_bsf_get_by_name(name), &filter), 0);
+  std::unique_ptr<AVBSFContext, void (*)(AVBSFContext*)> owner{filter, [](AVBSFContext* context)
+                                                               { av_bsf_free(&context); }};
+  filter->par_in->codec_type = AVMEDIA_TYPE_VIDEO;
+  filter->par_in->codec_id = codec;
+  filter->par_in->extradata =
+      static_cast<uint8_t*>(av_mallocz(extraData.size() + AV_INPUT_BUFFER_PADDING_SIZE));
+  std::copy(extraData.begin(), extraData.end(), filter->par_in->extradata);
+  filter->par_in->extradata_size = static_cast<int>(extraData.size());
+  EXPECT_GE(av_bsf_init(filter), 0);
+
+  std::unique_ptr<AVPacket, void (*)(AVPacket*)> packet{av_packet_alloc(), [](AVPacket* toFree)
+                                                        { av_packet_free(&toFree); }};
+  EXPECT_GE(av_new_packet(packet.get(), static_cast<int>(data.size())), 0);
+  std::copy(data.begin(), data.end(), packet->data);
+  EXPECT_GE(av_bsf_send_packet(filter, packet.get()), 0);
+  EXPECT_GE(av_bsf_receive_packet(filter, packet.get()), 0);
+  return {packet->data, packet->data + packet->size};
+}
+} // namespace
+
+TEST(TestBitstreamConverter, PacketsItDoesntRewriteAreTheFiltersOutput)
+{
+  // An IDR picture of each codec, with nothing asked of the converter but the conversion
+  const auto avcC = MakeAvcc(4);
+  const auto h264 = MakePacket(4, {{0x65, 0x88, 0x80}});
+  const auto hvcC = MakeHvcc(4, {{0x40, 1, 0x80}, {0x42, 1, 0x80}, {0x44, 1, 0x80}});
+  const auto hevc = MakePacket(4, {{0x26, 1, 0x80}});
+
+  for (const auto& [name, codec, extraData, data] :
+       {std::tuple{"h264_mp4toannexb", AV_CODEC_ID_H264, avcC, h264},
+        std::tuple{"hevc_mp4toannexb", AV_CODEC_ID_HEVC, hvcC, hevc}})
+  {
+    CBitstreamConverter converter;
+    ASSERT_TRUE(converter.Open(codec, extraData.data(), static_cast<int>(extraData.size())));
+    auto packet = data;
+    ASSERT_TRUE(converter.Convert(packet.data(), static_cast<int>(packet.size())));
+    const std::vector<uint8_t> converted(converter.GetConvertBuffer(),
+                                         converter.GetConvertBuffer() + converter.GetConvertSize());
+    EXPECT_EQ(converted, FilterOutput(name, codec, extraData, data)) << name;
+  }
+}
+
+TEST(TestBitstreamConverter, RewrittenPacketsHoldTheirOwnUnits)
+{
+  const std::vector<uint8_t> hdr10Plus{0x4e, 1, 4, 7, 0xb5, 0, 0x3c, 0, 1, 4, 1, 0x80};
+  const std::vector<uint8_t> idr{0x26, 1, 0x80};
+  const std::vector<uint8_t> trailing{0x02, 1, 0xd0};
+  const auto extraData = MakeHvcc(4, {{0x40, 1, 0x80}, {0x42, 1, 0x80}, {0x44, 1, 0x80}});
+  CBitstreamConverter converter;
+  ASSERT_TRUE(
+      converter.Open(AV_CODEC_ID_HEVC, extraData.data(), static_cast<int>(extraData.size())));
+  converter.SetRemoveHdr10Plus(true);
+
+  // The HDR10+ SEI unit is left out of the first packet
+  auto packet = MakePacket(4, {hdr10Plus, idr});
+  ASSERT_TRUE(converter.Convert(packet.data(), static_cast<int>(packet.size())));
+  auto units = AnnexBUnits(converter.GetConvertBuffer(), converter.GetConvertSize());
+  ASSERT_FALSE(units.empty());
+  EXPECT_EQ(units.back(), idr);
+  EXPECT_EQ(std::ranges::count(units, hdr10Plus), 0);
+
+  // and nothing of the first packet is left in the second
+  packet = MakePacket(4, {trailing});
+  ASSERT_TRUE(converter.Convert(packet.data(), static_cast<int>(packet.size())));
+  units = AnnexBUnits(converter.GetConvertBuffer(), converter.GetConvertSize());
+  EXPECT_EQ(units, (std::vector<std::vector<uint8_t>>{trailing}));
 }
 
 TEST(TestBitstreamConverterMpeg2, SequenceHeader)
