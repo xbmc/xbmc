@@ -914,6 +914,9 @@ void CAESinkXAudio::Drain()
     m_sourceVoice->Stop();
     ResetEvent(m_voiceCallback.m_StreamEndEvent);
 
+    if (const auto pending = m_framesInBuffers.load(); pending > 0)
+      CLog::LogF(LOGERROR, "{} frames still outstanding after drain", pending);
+
     m_sinkFrames = 0;
     m_framesInBuffers = 0;
   }
