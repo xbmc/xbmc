@@ -22,5 +22,5 @@ public:
   bool CanSuspend() override {return false; }
   bool CanHibernate() override {return false; }
   bool CanReboot() override {return true; }
-  int  BatteryLevel() override {return 0; }
+  int BatteryLevel() override { return 0; }
 };
