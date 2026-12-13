@@ -134,6 +134,10 @@ struct PlaylistInformation
   //! Whether the playlist carries a Dolby Vision enhancement layer
   bool hasDolbyVision{false};
 
+  //! The packet identifiers of the audio and subtitle streams the playlist presents, which tell
+  //! apart streams alike in language and coding (eg. a commentary and the main mix)
+  std::set<unsigned int> presentedStreams;
+
   void clear()
   {
     playlist = 0;
@@ -147,6 +151,7 @@ struct PlaylistInformation
     languages.clear();
     hasSecondaryVideo = false;
     hasDolbyVision = false;
+    presentedStreams.clear();
   }
 };
 

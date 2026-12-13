@@ -191,9 +191,9 @@ StreamInformation ParseStream(const std::span<std::byte> buffer,
       break;
   }
 
-  CLog::LogFC(LOGDEBUG, LOGBLURAY, "  Stream - type {}, coding 0x{}",
-              static_cast<unsigned int>(streamInformation.type),
-              fmt::format("{:02x}", static_cast<int>(streamInformation.coding)));
+  CLog::LogFC(LOGDEBUG, LOGBLURAY, "  Stream - type {}, PID 0x{:04x}, coding 0x{:02x}, language {}",
+              static_cast<unsigned int>(streamInformation.type), streamInformation.packetIdentifier,
+              static_cast<int>(streamInformation.coding), streamInformation.language);
 
   return streamInformation;
 }
@@ -297,8 +297,9 @@ void ParseProgramInformation(std::vector<std::byte>& buffer,
         break;
     }
 
-    CLog::LogFC(LOGDEBUG, LOGBLURAY, "  Stream - coding 0x{:02x}",
-                static_cast<int>(streamInformation.coding));
+    CLog::LogFC(LOGDEBUG, LOGBLURAY, "  Stream - PID 0x{:04x}, coding 0x{:02x}, language {}",
+                streamInformation.packetIdentifier, static_cast<int>(streamInformation.coding),
+                streamInformation.language);
 
     offset += streamLength + 1;
   }
