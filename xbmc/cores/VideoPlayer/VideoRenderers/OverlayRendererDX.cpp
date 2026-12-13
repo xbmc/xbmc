@@ -61,6 +61,22 @@ static bool LoadTexture(int width, int height, int stride
   return true;
 }
 
+// Premultiplied variant of the given blend state, keeping its write mask.
+static void SetPremultipliedAlphaBlend(ID3D11BlendState* state,
+                                       const FLOAT factor[4],
+                                       UINT sampleMask)
+{
+  D3D11_BLEND_DESC desc;
+  state->GetDesc(&desc);
+  desc.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+
+  ID3D11Device* device = DX::DeviceResources::Get()->GetD3DDevice();
+  Microsoft::WRL::ComPtr<ID3D11BlendState> pmaState;
+  if (SUCCEEDED(device->CreateBlendState(&desc, &pmaState)))
+    DX::DeviceResources::Get()->GetD3DContext()->OMSetBlendState(pmaState.Get(), factor,
+                                                                 sampleMask);
+}
+
 std::shared_ptr<COverlay> COverlay::Create(ASS_Image* images, float width, float height)
 {
   return std::make_shared<COverlayQuadsDX>(images, width, height);
@@ -294,7 +310,8 @@ COverlayImageDX::COverlayImageDX(const CDVDOverlaySpu& o)
   int min_x, max_x, min_y, max_y;
   std::vector<uint32_t> rgba(static_cast<size_t>(o.width) * o.height);
 
-  convert_rgba(o, USE_PREMULTIPLIED_ALPHA, min_x, max_x, min_y, max_y, rgba);
+  m_pma = !!USE_PREMULTIPLIED_ALPHA;
+  convert_rgba(o, m_pma, min_x, max_x, min_y, max_y, rgba);
   Load(rgba.data() + min_x + min_y * o.width, max_x - min_x, max_y - min_y, o.width * 4);
 
   m_align = ALIGN_VIDEO;
@@ -381,8 +398,21 @@ void COverlayImageDX::Render(SRenderState &state)
   pGUIShader->Begin(SHADER_METHOD_RENDER_TEXTURE_NOBLEND);
   DX::Windowing()->SetAlphaBlendEnable(true);
 
+  Microsoft::WRL::ComPtr<ID3D11BlendState> prevBlend;
+  FLOAT blendFactor[4];
+  UINT sampleMask;
+  if (m_pma)
+  {
+    pContext->OMGetBlendState(&prevBlend, blendFactor, &sampleMask);
+    if (prevBlend)
+      SetPremultipliedAlphaBlend(prevBlend.Get(), blendFactor, sampleMask);
+  }
+
   pGUIShader->SetShaderViews(1, m_texture.GetAddressOfSRV());
   pGUIShader->Draw(4, 0);
+
+  if (prevBlend)
+    pContext->OMSetBlendState(prevBlend.Get(), blendFactor, sampleMask);
 
   // restoring transformation
   pGUIShader->SetWorld(world);
