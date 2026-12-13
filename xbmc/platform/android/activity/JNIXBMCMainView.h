@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "threads/Event.h"
 #include "utils/Geometry.h"
 
 #include <androidjni/Context.h>
@@ -33,15 +32,12 @@ public:
   void surfaceDestroyed(CJNISurfaceHolder holder) override;
 
   void attach(const jobject& thiz);
-  bool waitForSurface(unsigned int millis);
-  bool isActive() { return m_surfaceCreated.Signaled(); }
   CJNISurface getSurface();
   bool isCreated() const;
 
 protected:
   static CJNIXBMCMainView* m_instance;
   CJNISurfaceHolderCallback* m_callback;
-  static CEvent m_surfaceCreated;
 
   static void _attach(JNIEnv* env, jobject thiz);
   static void _surfaceChanged(JNIEnv* env, jobject thiz, jobject holder, jint format, jint width, jint height);

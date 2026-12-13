@@ -450,7 +450,6 @@ void CXBMCApp::onCreateWindow(ANativeWindow* window)
 void CXBMCApp::onResizeWindow()
 {
   android_printf("CXBMCApp::%s", __FUNCTION__);
-  m_window.reset();
   // no need to do anything because we are fixed in fullscreen landscape mode
 }
 
@@ -547,7 +546,12 @@ void CXBMCApp::Quit()
       break;
   }
 
-  m_exiting = true; // enter stage two: android activity has finished. go on with stopping Kodi
+  {
+    // Locked, so that a wait on m_windowCondition can't miss it
+    std::unique_lock lock(m_windowSection);
+    m_exiting = true; // enter stage two: android activity has finished. go on with stopping Kodi
+  }
+  m_windowCondition.notifyAll();
   CServiceBroker::GetAppMessenger()->PostMsg(msgId);
 
   // wait for the run thread to finish
@@ -705,10 +709,8 @@ bool CXBMCApp::XBMC_DestroyDisplay()
 
 bool CXBMCApp::SetBuffersGeometry(int width, int height, int format)
 {
-  if (m_window)
-    return m_window->SetBuffersGeometry(width, height, format);
-
-  return false;
+  std::unique_lock lock(m_windowSection);
+  return m_window && m_window->SetBuffersGeometry(width, height, format);
 }
 
 void CXBMCApp::SetDisplayModeCallback(void* modeVariant)
@@ -1709,11 +1711,20 @@ std::string CXBMCApp::GetFilenameFromIntent(const CJNIIntent &intent)
   return ret;
 }
 
+void CXBMCApp::SetNativeWindow(std::shared_ptr<CNativeWindow> window)
+{
+  {
+    std::unique_lock lock(m_windowSection);
+    m_window = std::move(window);
+  }
+  m_windowCondition.notifyAll();
+}
+
 std::shared_ptr<CNativeWindow> CXBMCApp::GetNativeWindow(int timeout) const
 {
-  if (!m_window)
-    m_mainView->waitForSurface(timeout);
-
+  std::unique_lock lock(m_windowSection);
+  m_windowCondition.wait(lock, std::chrono::milliseconds(timeout),
+                         [this] { return m_window || m_exiting; });
   return m_window;
 }
 
@@ -1869,12 +1880,13 @@ void CXBMCApp::surfaceCreated(CJNISurfaceHolder holder)
 {
   android_printf("CXBMCApp::%s", __FUNCTION__);
 
-  m_window = CNativeWindow::CreateFromSurface(holder);
-  if (m_window == nullptr)
+  auto window = CNativeWindow::CreateFromSurface(holder);
+  if (!window)
   {
     android_printf(" => invalid ANativeWindow object");
     return;
   }
+  SetNativeWindow(std::move(window));
 
   if (!m_firstrun)
     XBMC_SetupDisplay();
@@ -1894,5 +1906,5 @@ void CXBMCApp::surfaceDestroyed(CJNISurfaceHolder holder)
   if (!m_exiting)
     XBMC_DestroyDisplay();
 
-  m_window.reset();
+  SetNativeWindow(nullptr);
 }

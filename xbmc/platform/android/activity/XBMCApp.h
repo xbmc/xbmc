@@ -17,6 +17,7 @@
 #include "JNIXBMCMediaSession.h"
 #include "interfaces/IAnnouncer.h"
 #include "platform/xbmc.h"
+#include "threads/Condition.h"
 #include "threads/CriticalSection.h"
 #include "threads/Event.h"
 #include "threads/SharedSection.h"
@@ -277,7 +278,11 @@ private:
   mutable CCriticalSection m_applicationsMutex;
   mutable std::vector<androidPackage> m_applications;
 
-  std::shared_ptr<CNativeWindow> m_window;
+  void SetNativeWindow(std::shared_ptr<CNativeWindow> window);
+
+  mutable CCriticalSection m_windowSection;
+  mutable XbmcThreads::ConditionVariable m_windowCondition;
+  std::shared_ptr<CNativeWindow> m_window; // guarded by m_windowSection
 
   // Static, as calls from Java threads can come before this instance exists and after it is gone.
   // For the same reason, the section is never destroyed.
