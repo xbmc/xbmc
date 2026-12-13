@@ -18,11 +18,13 @@
 #include "resources/ResourcesComponent.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/StreamDetails.h"
 #include "utils/StringUtils.h"
 #include "video/Episode.h"
 
 #include <array>
 #include <chrono>
+#include <memory>
 #include <numeric>
 #include <ranges>
 #include <set>
@@ -2279,15 +2281,22 @@ TEST_F(TestDiscDirectoryHelper,
         StringUtils::Format("bluray://test/BDMV/PLAYLIST/{:05}.mpls", playlist), false));
   }
 
-  // Describes the streams of a whole playlist, as CBlurayDirectory::SetStreamDetails does
+  // Describes the streams of a whole playlist, as CBlurayDirectory::SetStreamDetails does: here a
+  // Dolby Vision stream with HDR10+, whose second HDR type is a video stream of its own
   CDiscDirectoryHelper helper{
       [&playlists](unsigned int playlist, CFileItem& item)
       {
         VideoStreamInfo video;
         video.valid = true;
+        video.hdrType = StreamHdrType::HDR_TYPE_DOLBYVISION;
         const auto duration{static_cast<int>(playlists.at(playlist).duration.count() / 1000)};
-        item.GetVideoInfoTag()->m_streamDetails.SetStreams(
-            video, duration, AudioStreamInfo{}, SubtitleStreamInfo{}, CStreamDetail::MEDIA);
+        CStreamDetails& details{item.GetVideoInfoTag()->m_streamDetails};
+        details.SetStreams(video, duration, AudioStreamInfo{}, SubtitleStreamInfo{},
+                           CStreamDetail::MEDIA);
+        auto alternate{std::make_unique<CStreamDetailVideo>(video, duration, CStreamDetail::MEDIA)};
+        alternate->m_strHdrType = "hdr10plus";
+        details.AddStream(alternate.get());
+        alternate.release();
       }};
 
   // Episode 17 has playlist 601 to itself, so runs for all of it. Episodes 18-21 share 602 and each
@@ -2305,6 +2314,13 @@ TEST_F(TestDiscDirectoryHelper,
         << "episode index " << episodeIndex;
     EXPECT_EQ(tag->GetDuration(), static_cast<unsigned int>(EXPECTED_DURATIONS[episodeIndex]))
         << "episode index " << episodeIndex;
+    // and so is every video stream's
+    ASSERT_EQ(tag->m_streamDetails.GetVideoStreamCount(), 2) << "episode index " << episodeIndex;
+    for (int stream = 1; stream <= 2; ++stream)
+    {
+      EXPECT_EQ(tag->m_streamDetails.GetVideoDuration(stream), EXPECTED_DURATIONS[episodeIndex])
+          << "episode index " << episodeIndex << ", video stream " << stream;
+    }
   }
 }
 

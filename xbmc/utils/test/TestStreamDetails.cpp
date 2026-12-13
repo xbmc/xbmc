@@ -82,6 +82,27 @@ TEST(TestStreamDetails, General)
   EXPECT_STREQ("left_right", a.GetStereoMode().c_str());
 }
 
+TEST(TestStreamDetails, AllVideoDurationsAreThoseOfEveryVideoStream)
+{
+  // A Dolby Vision stream with HDR10+, whose second HDR type is a video stream of its own, as it
+  // is stored, and an audio stream
+  CStreamDetails details;
+  for (const char* hdrType : {"dolbyvision", "hdr10plus"})
+  {
+    auto* video = new CStreamDetailVideo();
+    video->m_iDuration = 5479;
+    video->m_strHdrType = hdrType;
+    details.AddStream(video);
+  }
+  details.AddStream(new CStreamDetailAudio());
+  details.DetermineBestStreams();
+
+  details.SetAllVideoDurations(1394);
+  ASSERT_EQ(2, details.GetVideoStreamCount());
+  EXPECT_EQ(1394, details.GetVideoDuration(1));
+  EXPECT_EQ(1394, details.GetVideoDuration(2));
+}
+
 namespace
 {
 // Builds a CStreamDetails carrying the given audio streams and returns the codec of the one

@@ -1489,7 +1489,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     if (knownDurations == paths.size())
     {
       if (totalDuration > 0)
-        streamDetails.SetVideoDuration(0, totalDuration);
+        streamDetails.SetAllVideoDurations(totalDuration);
 
       // Nfo streamdetails describe the stack as a whole, so they are what it keeps
       if (!tag->HasNFOStreamDetails())

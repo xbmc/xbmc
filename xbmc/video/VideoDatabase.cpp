@@ -4630,8 +4630,14 @@ bool CVideoDatabase::GetEpisodeMap(int idShow,
 {
   try
   {
+    // One row for each episode: a file can have several video streams, as a Dolby Vision stream
+    // with HDR10+ is stored as two. The duration is the shortest of those that have one, as an nfo
+    // can leave a stream without.
     const std::string sql{PrepareSQL(
-        "select episode_view.*, streamdetails.iVideoDuration as duration, "
+        "select episode_view.*, "
+        "(select min(streamdetails.iVideoDuration) from streamdetails "
+        "where streamdetails.idFile = episode_view.idFile "
+        "and streamdetails.iStreamType = %i and streamdetails.iVideoDuration > 0) as duration, "
         "epBookmark.timeInSeconds as epBookmarkTime, "
         "epBookmark.totalTimeInSeconds as epBookmarkTotalTime, "
         "epBookmark.thumbNailImage as epBookmarkThumb, "
@@ -4639,8 +4645,6 @@ bool CVideoDatabase::GetEpisodeMap(int idShow,
         "epBookmark.playerState as epBookmarkState, "
         "epBookmark.type as epBookmarkType "
         "from episode_view "
-        "left join streamdetails on episode_view.idFile = streamdetails.idFile "
-        "and streamdetails.iStreamType = %i "
         "left join bookmark as epBookmark on epBookmark.idBookmark = episode_view.c%02d "
         "where episode_view.idShow = %i "
         "order by cast(episode_view.c%02d as integer), cast(episode_view.c%02d as integer)",

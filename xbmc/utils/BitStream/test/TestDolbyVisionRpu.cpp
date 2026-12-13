@@ -6,7 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
-#include "utils/DolbyVisionRpu.h"
+#include "utils/BitStream/DolbyVisionRpu.h"
 
 #include <gtest/gtest.h>
 

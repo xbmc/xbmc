@@ -6,7 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
-#include "utils/BitReader.h"
+#include "utils/BitStream/BitReader.h"
 
 #include <algorithm>
 #include <array>

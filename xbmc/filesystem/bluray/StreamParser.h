@@ -11,6 +11,8 @@
 #include "M2TSParser.h"
 #include "MPLSParser.h"
 
+class CStreamDetails;
+
 namespace XFILE
 {
 struct BlurayPlaylistInformation;
@@ -33,5 +35,11 @@ public:
                                                PlaylistInformation& p,
                                                const StreamMap& s,
                                                StreamDetails streamDetails);
+
+  /*!
+   \brief Set the stream details of a playlist's item: its first video stream, with both HDR types,
+   its audio streams and its subtitles.
+   */
+  static void SetStreamDetails(const PlaylistInformation& p, CStreamDetails& details);
 };
 } // namespace XFILE
