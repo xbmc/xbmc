@@ -152,6 +152,10 @@ Kodi answers "can this item do X" from what it already has, without calling the 
 
 Skins ask this while drawing every visible item, so it has to be fast, and the GUI thread never waits for a backend.
 
+### Locks and parental controls
+
+A backend serves its content already filtered by its server for the user it logs in as; parental controls are the server's. Kodi adds no lock of its own: media source locks work by path and don't apply to backend items. Add-on settings are kept per profile, so each Kodi profile can log in as its own server user.
+
 ### Stored or not
 
 A declared capability means the backend stores what it changes. A backend that doesn't declare `playstate` has no play state: Kodi ignores what it lists for it and keeps none itself, and its items offer no watched marks or resume. Kodi keeping such state for backends is a possible follow-up ([Playback paths and special listings](playback-and-listings.md#follow-up-item-state-kodi-keeps-for-backends)).
