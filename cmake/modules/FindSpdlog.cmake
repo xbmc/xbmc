@@ -10,8 +10,14 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
   include(cmake/scripts/common/ModuleHelpers.cmake)
 
   macro(buildmacroSpdlog)
-  
+
     find_package(Fmt REQUIRED ${SEARCH_QUIET})
+
+    if(CORE_SYSTEM_NAME STREQUAL switch)
+      set(patches "${CORE_SOURCE_DIR}/tools/depends/target/spdlog/001-switch-no-tm-gmtoff.patch")
+      generate_patchcommand("${patches}")
+      unset(patches)
+    endif()
   
     if(APPLE)
       set(EXTRA_ARGS "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}")
