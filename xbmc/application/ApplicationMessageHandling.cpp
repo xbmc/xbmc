@@ -72,6 +72,8 @@
 #include <optional>
 
 #ifdef TARGET_ANDROID
+#include "windowing/android/WinSystemAndroid.h"
+
 #include "platform/android/activity/XBMCApp.h"
 #endif
 #ifdef TARGET_DARWIN_EMBEDDED
@@ -277,18 +279,24 @@ void CApplicationMessageHandling::OnApplicationMessage(MESSAGING::ThreadMessage*
     break;
 
 #ifdef TARGET_ANDROID
+    // Both go by the activity's window when they run, which may have changed since they were sent
     case TMSG_DISPLAY_SETUP:
+    {
       // The window requests its mode only if the display is on another one
       CXBMCApp::Get().UpdateDisplayModes();
       // We might come from a refresh rate switch destroying the native window; use the context resolution
-      *static_cast<bool*>(pMsg->lpVoid) =
-          m_app.InitWindow(winSystem->GetGfxContext().GetVideoResolution());
-      m_app.GetComponent<CApplicationPowerHandling>()->SetRenderGUI(true);
+      const bool hasWindow = static_cast<CWinSystemAndroid*>(winSystem)->HasCurrentWindow() ||
+                             m_app.InitWindow(winSystem->GetGfxContext().GetVideoResolution());
+      m_app.GetComponent<CApplicationPowerHandling>()->SetRenderGUI(hasWindow);
       break;
+    }
 
     case TMSG_DISPLAY_DESTROY:
-      *static_cast<bool*>(pMsg->lpVoid) = winSystem->DestroyWindow();
-      m_app.GetComponent<CApplicationPowerHandling>()->SetRenderGUI(false);
+      if (!static_cast<CWinSystemAndroid*>(winSystem)->HasCurrentWindow())
+      {
+        winSystem->DestroyWindow();
+        m_app.GetComponent<CApplicationPowerHandling>()->SetRenderGUI(false);
+      }
       break;
 
     case TMSG_RESUMEAPP:

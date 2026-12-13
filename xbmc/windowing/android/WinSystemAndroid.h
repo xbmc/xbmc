@@ -36,6 +36,10 @@ public:
                        RESOLUTION_INFO& res) override;
 
   bool DestroyWindow() override;
+  /*!
+   * \brief Whether Kodi uses the main window the activity has now.
+   */
+  bool HasCurrentWindow() const;
   void UpdateResolutions() override;
 
   void InitiateModeChange();

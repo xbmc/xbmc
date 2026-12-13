@@ -152,6 +152,11 @@ bool CWinSystemAndroid::DestroyWindow()
   return true;
 }
 
+bool CWinSystemAndroid::HasCurrentWindow() const
+{
+  return m_nativeWindow && CXBMCApp::Get().IsNativeWindow(m_nativeWindow);
+}
+
 void CWinSystemAndroid::UpdateResolutions()
 {
   UpdateResolutions(true);

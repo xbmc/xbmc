@@ -151,6 +151,10 @@ public:
   bool IsExiting() const { return m_exiting; }
 
   std::shared_ptr<CNativeWindow> GetNativeWindow(int timeout) const;
+  /*!
+   * \brief Whether window is the current main window. Never waits.
+   */
+  bool IsNativeWindow(const std::shared_ptr<CNativeWindow>& window) const;
 
   /*!
    * \brief Called by Kodi as it enters its loop, and as it takes its services down. The latter
@@ -270,7 +274,6 @@ private:
   IInputDeviceCallbacks* m_inputDeviceCallbacks{nullptr};
   IInputDeviceEventHandler* m_inputDeviceEventHandler{nullptr};
   bool m_hasReqVisible{false};
-  bool m_firstrun{true};
   std::atomic<bool> m_exiting{false};
   int m_exitCode{0};
   bool m_bResumePlayback{false};
@@ -286,7 +289,8 @@ private:
 
   // Static, as calls from Java threads can come before this instance exists and after it is gone.
   // For the same reason, the section is never destroyed.
-  static inline std::atomic<bool> m_kodiRunning{false}; // read under m_runningSection
+  // Read under m_runningSection, and also without it
+  static inline std::atomic<bool> m_kodiRunning{false};
   static inline CSharedSection* const m_runningSection{new CSharedSection};
 
   CCriticalSection m_intentsSection;
@@ -297,8 +301,8 @@ private:
   CEvent m_vsyncEvent;
   CEvent m_displayChangeEvent;
 
-  bool XBMC_DestroyDisplay();
-  bool XBMC_SetupDisplay();
+  void XBMC_DestroyDisplay();
+  void XBMC_SetupDisplay();
 
   void OnSleep();
   void OnWakeup();
