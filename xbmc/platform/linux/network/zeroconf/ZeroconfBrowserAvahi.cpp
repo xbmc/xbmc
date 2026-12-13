@@ -142,6 +142,24 @@ std::vector<CZeroconfBrowser::ZeroconfService> CZeroconfBrowserAvahi::doGetFound
 
 bool CZeroconfBrowserAvahi::doResolveService ( CZeroconfBrowser::ZeroconfService& fr_service, double f_timeout )
 {
+  // For any address, Avahi gives the one that answers first. That can be a temporary IPv6
+  // privacy address, which expires along with sources saved with it, and WS-Discovery lists
+  // servers by IPv4 address. So ask for an IPv4 address first, over IPv4: Avahi looks the
+  // address up over the protocol of the first record it gets, and by default doesn't announce
+  // A records over IPv6 (publish-a-on-ipv6=no). It only gives up after 5 s, so a host without
+  // an IPv4 address is resolved as before in the other half of the timeout.
+  if (resolveAddress(fr_service, true, f_timeout / 2))
+    return true;
+
+  CLog::Log(LOGDEBUG, "CZeroconfBrowserAvahi::doResolveService no IPv4 address for '{}'",
+            fr_service.GetName());
+  return resolveAddress(fr_service, false, f_timeout / 2);
+}
+
+bool CZeroconfBrowserAvahi::resolveAddress(CZeroconfBrowser::ZeroconfService& fr_service,
+                                           bool ipv4,
+                                           double f_timeout)
+{
   {
     //wait for lock on event-loop to schedule resolving
     ScopedEventLoopBlock lock ( mp_poll );
@@ -156,9 +174,9 @@ bool CZeroconfBrowserAvahi::doResolveService ( CZeroconfBrowser::ZeroconfService
     m_resolving_service = fr_service;
     m_resolved_event.Reset();
     mp_resolver = avahi_service_resolver_new(
-        mp_client, it->second.interface, it->second.protocol, it->first.GetName().c_str(),
-        it->first.GetType().c_str(), it->first.GetDomain().c_str(), AVAHI_PROTO_UNSPEC,
-        AvahiLookupFlags(0), resolveCallback, this);
+        mp_client, it->second.interface, ipv4 ? AVAHI_PROTO_INET : it->second.protocol,
+        it->first.GetName().c_str(), it->first.GetType().c_str(), it->first.GetDomain().c_str(),
+        ipv4 ? AVAHI_PROTO_INET : AVAHI_PROTO_UNSPEC, AvahiLookupFlags(0), resolveCallback, this);
     if (!mp_resolver)
     {
       CLog::Log(LOGERROR,
