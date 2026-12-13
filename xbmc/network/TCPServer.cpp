@@ -12,6 +12,7 @@
 #include "interfaces/AnnouncementManager.h"
 #include "interfaces/AnnouncementV14.h"
 #include "interfaces/json-rpc/JSONRPC.h"
+#include "jobs/JobManager.h"
 #include "network/Network.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
@@ -180,6 +181,10 @@ CTCPServer::CTCPServer(int port, bool nonlocal) : CThread("TCPServer")
 
 void CTCPServer::Process()
 {
+#if defined(TARGET_SWITCH)
+  // Reset after a successful accept so "consecutive" only counts the current run.
+  unsigned int acceptFailures = 0;
+#endif
   while (!m_bStop)
   {
     SOCKET          max_fd = 0;
@@ -315,16 +320,36 @@ void CTCPServer::Process()
 
           if (newconnection->m_socket == INVALID_SOCKET)
           {
-            CLog::Log(LOGERROR, "JSONRPC Server: Accept of new connection failed: {}", errno);
-            if (EBADF == errno)
+            const int err = errno;
+            if (EBADF == err)
             {
+              CLog::Log(LOGERROR, "JSONRPC Server: Accept of new connection failed: {}", err);
               CThread::Sleep(1000ms);
               Initialize();
               break;
             }
+#if defined(TARGET_SWITCH)
+            // Horizon returns ECONNABORTED (113) from accept() when a pending
+            // connection dies before it is taken, and it can keep returning it on
+            // every pass once the BSD socket pool is exhausted. This loop only ran
+            // the EBADF branch, so any other error fell straight through and spun:
+            // measured 83,570 "duplicate message" log lines in 10 seconds (~8,000
+            // accept() calls/s), burning a core and starving remote control.
+            // Back off, and only log occasionally.
+            ++acceptFailures;
+            if (1 == acceptFailures || 0 == (acceptFailures % 500))
+              CLog::Log(LOGERROR, "JSONRPC Server: accept failed: {} ({} consecutive)", err,
+                        acceptFailures);
+            CThread::Sleep(100ms);
+#else
+            CLog::Log(LOGERROR, "JSONRPC Server: Accept of new connection failed: {}", err);
+#endif
           }
           else
           {
+#if defined(TARGET_SWITCH)
+            acceptFailures = 0;
+#endif
             CLog::Log(LOGINFO, "JSONRPC Server: New connection added");
             if (!SetNonBlocking(newconnection->m_socket))
               CLog::Log(LOGWARNING, "JSONRPC Server: Could not make the connection non-blocking");
@@ -832,6 +857,36 @@ void CTCPServer::CTCPClient::Enqueue(const std::shared_ptr<CTCPClient>& self,
 
   if (start)
   {
+#if defined(TARGET_SWITCH)
+    // Horizon has no working pthread_detach(): detach() throws, and the throw from a
+    // joinable temporary's destructor ends the process. Run the worker on a dedicated job
+    // thread instead. The count is incremented inside the job, so a job that never starts
+    // cannot leak it, and a request that stops the server runs off the server thread.
+    if (const auto jobManager = CServiceBroker::GetJobManager())
+    {
+      jobManager->Submit(
+          [self, host = host->m_self.lock()]()
+          {
+            {
+              std::lock_guard lock(host->m_workersMutex);
+              ++host->m_activeWorkers;
+            }
+            RunWorker(self, host);
+          },
+          CJob::PRIORITY_DEDICATED);
+    }
+    else
+    {
+      // Services are coming down; nothing can serve this connection any more.
+      {
+        std::unique_lock<std::mutex> lock(m_inboundMutex);
+        m_workerStarted = false;
+        m_inbound.clear();
+        m_inboundBytes = 0;
+      }
+      RequestClose();
+    }
+#else
     {
       std::lock_guard lock(host->m_workersMutex);
       ++host->m_activeWorkers;
@@ -865,6 +920,7 @@ void CTCPServer::CTCPClient::Enqueue(const std::shared_ptr<CTCPClient>& self,
                 error.what());
       RequestClose();
     }
+#endif
   }
 }
 
