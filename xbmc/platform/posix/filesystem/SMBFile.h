@@ -113,14 +113,22 @@ public:
    is, and where all calls are (CallsOneAtATime()), this lock too. The call waits for its turn
    without its context's lock. errno is as call left it.
    */
-  void Call(CSmbContext& context, const std::function<void(SMBCCTX*)>& call);
+  template<typename Function>
+  void Call(CSmbContext& context, const Function& call)
+  {
+    MakeCall(context, CCallRef(call), false);
+  }
 
   /*!
    \brief Runs a read, write or seek of a file already open on context, as Call() does but beside
    other calls: it uses the file's connection and nothing of the process's. Where all calls are made
    one at a time (CallsOneAtATime()), it takes its turn too.
    */
-  void CallOnOpenFile(CSmbContext& context, const std::function<void(SMBCCTX*)>& call);
+  template<typename Function>
+  void CallOnOpenFile(CSmbContext& context, const Function& call)
+  {
+    MakeCall(context, CCallRef(call), true);
+  }
 
   /*!
    \brief Whether libsmbclient's calls are made one at a time, whatever their context: where it has
@@ -141,8 +149,24 @@ public:
 
 private:
   class CMaintenanceJob;
+  //! A call, held by reference so that making one allocates nothing
+  class CCallRef
+  {
+  public:
+    template<typename Function>
+    explicit CCallRef(const Function& function)
+      : m_function(std::addressof(function)),
+        m_invoke([](const void* f, SMBCCTX* c) { (*static_cast<const Function*>(f))(c); })
+    {
+    }
+    void operator()(SMBCCTX* c) const { m_invoke(m_function, c); }
+
+  private:
+    const void* m_function;
+    void (*m_invoke)(const void*, SMBCCTX*);
+  };
   //! Call() and CallOnOpenFile(): the latter is made beside others, unless all are made one at a time
-  void MakeCall(CSmbContext& context, const std::function<void(SMBCCTX*)>& call, bool onOpenFile);
+  void MakeCall(CSmbContext& context, CCallRef call, bool onOpenFile);
   //! A read, write or seek made beside other calls has ended
   void EndCallBeside();
   void CloseIdleContexts();
@@ -181,7 +205,9 @@ private:
   //! Samba formats what it logs in one buffer of the process's
   std::atomic<unsigned int> m_callsBeside{0};
   std::mutex m_besideLock;
-  //! Signalled, under m_besideLock, as the last of those ends
+  //! The waits on m_besideEnded, changed under m_besideLock
+  std::atomic<unsigned int> m_besideWaiters{0};
+  //! Signalled, under m_besideLock, as the last of those ends where m_besideWaiters is not zero
   std::condition_variable m_besideEnded;
   static bool IsFirstInit;
 };
@@ -286,8 +312,9 @@ private:
   bool CanAttemptRecoveryLocked();
   bool BeginRecoveryAttemptLocked();
   void ResetRecoveryStateLocked();
-  //! Lets go of the file's context once it can't be read any more, as after a recovery that failed
-  void ReleaseContextIfDone();
+  //! Lets go of the file's context once it can't be read any more, as after a recovery that failed.
+  //! Takes lock, held by the caller, again where it was let go of.
+  void ReleaseContextIfDone(std::unique_lock<CCriticalSection>& lock);
   bool ReopenAtPositionLocked(int64_t offset,
                               int whence,
                               const std::string& reopenPath,
