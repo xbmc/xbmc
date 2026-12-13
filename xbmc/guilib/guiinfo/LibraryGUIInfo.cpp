@@ -183,9 +183,9 @@ bool CLibraryGUIInfo::GetBool(bool& value,
     ///////////////////////////////////////////////////////////////////////////////////////////////
     case LIBRARY_HAS_VIDEO:
     {
-      return (GetBool(value, gitem, contextWindow, CGUIInfo(LIBRARY_HAS_MOVIES)) ||
-              GetBool(value, gitem, contextWindow, CGUIInfo(LIBRARY_HAS_TVSHOWS)) ||
-              GetBool(value, gitem, contextWindow, CGUIInfo(LIBRARY_HAS_MUSICVIDEOS)));
+      value = GetLibraryBool(LIBRARY_HAS_MOVIES) || GetLibraryBool(LIBRARY_HAS_TVSHOWS) ||
+              GetLibraryBool(LIBRARY_HAS_MUSICVIDEOS);
+      return true;
     }
     case LIBRARY_HAS_ROLE:
     {
