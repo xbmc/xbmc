@@ -792,8 +792,10 @@ void PutVui(CBitWriter& vui, std::optional<unsigned int> transfer)
   vui.Put(1, 1); // rbsp_stop_one_bit
 }
 
-// The details the parser reads from an HEVC SPS for 1920x1080 10 bit with this VUI
-TSVideoStreamInfo HevcWithVui(std::optional<unsigned int> transfer)
+// The details the parser reads from an HEVC SPS for 1920x1080 10 bit with this VUI, after long-term
+// reference pictures of these POC LSBs, if any
+TSVideoStreamInfo HevcWithVui(std::optional<unsigned int> transfer,
+                              const std::vector<uint8_t>& longTermPocLsbs = {})
 {
   CBitWriter sps{HevcSpsToHeight()};
   sps.Put(0, 1); // conformance_window_flag
@@ -815,7 +817,16 @@ TSVideoStreamInfo HevcWithVui(std::optional<unsigned int> transfer)
   sps.Put(1, 1); // sample_adaptive_offset_enabled_flag
   sps.Put(0, 1); // pcm_enabled_flag
   sps.PutUE(0); // num_short_term_ref_pic_sets
-  sps.Put(0, 1); // long_term_ref_pics_present_flag
+  sps.Put(longTermPocLsbs.empty() ? 0 : 1, 1); // long_term_ref_pics_present_flag
+  if (!longTermPocLsbs.empty())
+  {
+    sps.PutUE(static_cast<uint32_t>(longTermPocLsbs.size())); // num_long_term_ref_pics_sps
+    for (const uint8_t lsb : longTermPocLsbs)
+    {
+      sps.Put(lsb, 8); // lt_ref_pic_poc_lsb_sps, of log2_max_pic_order_cnt_lsb_minus4 + 4 bits
+      sps.Put(1, 1); // used_by_curr_pic_lt_sps_flag
+    }
+  }
   sps.Put(1, 1); // sps_temporal_mvp_enabled_flag
   sps.Put(1, 1); // strong_intra_smoothing_enabled_flag
   sps.Put(1, 1); // vui_parameters_present_flag
@@ -854,6 +865,12 @@ TEST(TestM2TSParser, TransferFunctionComesFromTheVui)
   EXPECT_TRUE(video.completed);
 
   EXPECT_EQ(HevcWithVui(TRANSFER_HLG).transferCharacteristics, TRANSFER_HLG);
+
+  // also after long-term reference pictures, whose POC LSBs are as long as the SPS says
+  video = HevcWithVui(TRANSFER_PQ, {0x80, 0x45});
+  EXPECT_EQ(video.transferCharacteristics, TRANSFER_PQ);
+  EXPECT_FLOAT_EQ(video.sampleAspectRatio, 1.0f);
+  EXPECT_TRUE(video.completed);
 
   video = H264WithVui(TRANSFER_HLG);
   EXPECT_EQ(video.transferCharacteristics, TRANSFER_HLG);

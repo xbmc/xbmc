@@ -1441,7 +1441,7 @@ bool ParseH265SPS(const std::span<std::byte>& buffer, TSVideoStreamInfo* streamI
   parsed.bitDepth = br.ReadUE() + 8;
 
   br.SkipUE(); // bit_depth_chroma_minus8
-  br.SkipUE(); // log2_max_pic_order_cnt_lsb_minus4
+  const unsigned int log2MaxPocLsb{br.ReadUE(12) + 4}; // log2_max_pic_order_cnt_lsb_minus4
 
   // sps_sub_layer_ordering_info_present_flag
   bool sps_sub_layer_ordering_info_present_flag{br.ReadBits(1) == 1};
@@ -1500,7 +1500,7 @@ bool ParseH265SPS(const std::span<std::byte>& buffer, TSVideoStreamInfo* streamI
     unsigned int num_long_term_ref_pics_sps{br.ReadUE(32)};
     for (unsigned int i = 0; i < num_long_term_ref_pics_sps; i++)
     {
-      br.SkipUE(); // lt_ref_pic_poc_lsb_sps
+      br.SkipBits(log2MaxPocLsb); // lt_ref_pic_poc_lsb_sps
       br.SkipBits(1); // used_by_curr_pic_lt_sps_flag
     }
   }
