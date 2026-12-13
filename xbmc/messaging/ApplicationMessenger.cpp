@@ -122,7 +122,8 @@ int CApplicationMessenger::SendMsg(ThreadMessage&& message, bool wait)
 
   // once queued the app thread may process and delete msg, so touching it after
   // this is a race (yarc - "yet another race condition")
-  Enqueue(msg);
+  if (!Enqueue(msg))
+    return -1;
 
   if (waitEvent) // ... it just so happens we have a spare reference to the
                  //  waitEvent ... just for such contingencies :)
@@ -143,13 +144,21 @@ int CApplicationMessenger::SendMsg(ThreadMessage&& message, bool wait)
   return -1;
 }
 
-void CApplicationMessenger::Enqueue(ThreadMessage* msg)
+bool CApplicationMessenger::Enqueue(ThreadMessage* msg)
 {
   std::unique_lock lock(m_critSection);
+  // Checked again under the lock Cleanup() takes, so that nothing is queued after it has run
+  if (m_bStop)
+  {
+    delete msg;
+    return false;
+  }
+
   if (msg->dwMessage == TMSG_GUI_MESSAGE)
     m_vecWindowMessages.push(msg);
   else
     m_vecMessages.push(msg);
+  return true;
 }
 
 int CApplicationMessenger::SendMsg(uint32_t messageId)
@@ -179,7 +188,8 @@ bool CApplicationMessenger::SendMsgAbortable(
   ThreadMessage* msg = new ThreadMessage{messageId, param1, param2, payload};
   msg->waitEvent = waitEvent;
   msg->claimed = claimed;
-  Enqueue(msg); // msg may be deleted from here on
+  if (!Enqueue(msg)) // msg may be deleted from here on
+    return false;
 
   // ensure the thread doesn't hold the graphics lock
   std::optional<CSingleExit> exit;
@@ -219,7 +229,8 @@ int CApplicationMessenger::SendMsgAbortable(uint32_t messageId,
   msg->waitEvent = waitEvent;
   msg->result = result;
   msg->claimed = claimed;
-  Enqueue(msg); // msg may be deleted from here on
+  if (!Enqueue(msg)) // msg may be deleted from here on
+    return -1;
 
   // ensure the thread doesn't hold the graphics lock
   std::optional<CSingleExit> exit;
