@@ -233,7 +233,7 @@ void CDVDVideoCodecFFmpeg::CDropControl::Process(int64_t pts, bool drop)
       }
     }
   }
-  else if (m_state == VALID && !drop)
+  else if (m_state == VALID && !drop && pts != AV_NOPTS_VALUE && m_lastPTS != AV_NOPTS_VALUE)
   {
     if (std::abs(pts - m_lastPTS - m_diffPTS) > m_diffPTS * 0.2)
     {
