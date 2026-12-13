@@ -2123,8 +2123,8 @@ void AddStreamDetails(const StreamDetailsProvider& getStreamDetails,
 
   if (episodeDuration > 0ms)
   {
-    item.GetVideoInfoTag()->m_streamDetails.SetVideoDuration(
-        0, static_cast<int>(episodeDuration.count() / 1000));
+    item.GetVideoInfoTag()->m_streamDetails.SetAllVideoDurations(
+        static_cast<int>(episodeDuration.count() / 1000));
   }
 }
 } // namespace
@@ -4154,7 +4154,7 @@ void ApplyPlaylistDetails(CFileItem& item,
       // prefers the streamdetails duration, so a playlist duration that cannot be the episode's
       // has to be replaced there too, not just left out of the one set below.
       if (playlistDuration == PlaylistDuration::WHOLE_PLAYLIST && !discDurationDescribesItem)
-        tag->m_streamDetails.SetVideoDuration(0, static_cast<int>(scrapedDuration));
+        tag->m_streamDetails.SetAllVideoDurations(static_cast<int>(scrapedDuration));
     }
 
     // Episode bookmarks. One already set was given explicitly - by an nfo, or by the user - where

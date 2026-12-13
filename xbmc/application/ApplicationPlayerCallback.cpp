@@ -343,10 +343,9 @@ void UpdateStackAndItem(const CFileItem& file,
     }
 
     // Also update video info tag with total time of the stack (as this is read for the library display)
-    fileItem.GetVideoInfoTag()->m_streamDetails.SetVideoDuration(
-        0, static_cast<int>(
-               std::chrono::duration_cast<std::chrono::seconds>(stackHelper->GetStackTotalTime())
-                   .count()));
+    fileItem.GetVideoInfoTag()->m_streamDetails.SetAllVideoDurations(static_cast<int>(
+        std::chrono::duration_cast<std::chrono::seconds>(stackHelper->GetStackTotalTime())
+            .count()));
 
     // Update bookmark
     if (!APPLICATION::UpdateDiscStackBookmark(bookmark, file, stackHelper))
