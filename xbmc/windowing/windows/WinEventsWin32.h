@@ -30,5 +30,6 @@ private:
   static CGenericTouchSwipeDetector *m_touchSwipeDetector;
   static RAWINPUTDEVICE m_rawInputDevice;
   static std::vector<BYTE> m_rawInputBuffer;
+  static uint32_t m_rawPressedKeyId;
 };
 

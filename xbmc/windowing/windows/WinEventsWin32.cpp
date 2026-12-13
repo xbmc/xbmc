@@ -82,6 +82,7 @@ Pointer CWinEventsWin32::m_touchPointer;
 CGenericTouchSwipeDetector* CWinEventsWin32::m_touchSwipeDetector = nullptr;
 RAWINPUTDEVICE CWinEventsWin32::m_rawInputDevice{};
 std::vector<BYTE> CWinEventsWin32::m_rawInputBuffer(6);
+uint32_t CWinEventsWin32::m_rawPressedKeyId = 0;
 
 // register to receive SD card events (insert/remove)
 // seen at http://www.codeproject.com/Messages/2897423/Re-No-message-triggered-on-SD-card-insertion-remov.aspx
@@ -150,6 +151,40 @@ static int XBMC_MapVirtualKey(int scancode, WPARAM vkey)
   return mvke ? mvke : static_cast<int>(vkey);
 }
 
+static uint16_t GetKeyModifiers(const uint8_t* keystate)
+{
+  uint16_t mod = static_cast<uint16_t>(XBMCKMOD_NONE);
+
+  // If left control and right alt are down this usually means that
+  // AltGr is down
+  if ((keystate[VK_LCONTROL] & 0x80) && (keystate[VK_RMENU] & 0x80))
+  {
+    mod |= XBMCKMOD_MODE;
+  }
+  else
+  {
+    if (keystate[VK_LCONTROL] & 0x80)
+      mod |= XBMCKMOD_LCTRL;
+    if (keystate[VK_RMENU] & 0x80)
+      mod |= XBMCKMOD_RALT;
+  }
+
+  // Check the remaining modifiers
+  if (keystate[VK_LSHIFT] & 0x80)
+    mod |= XBMCKMOD_LSHIFT;
+  if (keystate[VK_RSHIFT] & 0x80)
+    mod |= XBMCKMOD_RSHIFT;
+  if (keystate[VK_RCONTROL] & 0x80)
+    mod |= XBMCKMOD_RCTRL;
+  if (keystate[VK_LMENU] & 0x80)
+    mod |= XBMCKMOD_LALT;
+  if (keystate[VK_LWIN] & 0x80)
+    mod |= XBMCKMOD_LSUPER;
+  if (keystate[VK_RWIN] & 0x80)
+    mod |= XBMCKMOD_LSUPER;
+
+  return mod;
+}
 
 static XBMC_keysym *TranslateKey(WPARAM vkey, UINT scancode, XBMC_keysym *keysym, int pressed)
 {
@@ -197,29 +232,7 @@ static XBMC_keysym *TranslateKey(WPARAM vkey, UINT scancode, XBMC_keysym *keysym
   }
 
   // Set the modifier bitmap
-
-  uint16_t mod = static_cast<uint16_t>(XBMCKMOD_NONE);
-
-  // If left control and right alt are down this usually means that
-  // AltGr is down
-  if ((keystate[VK_LCONTROL] & 0x80) && (keystate[VK_RMENU] & 0x80))
-  {
-    mod |= XBMCKMOD_MODE;
-  }
-  else
-  {
-    if (keystate[VK_LCONTROL] & 0x80) mod |= XBMCKMOD_LCTRL;
-    if (keystate[VK_RMENU]    & 0x80) mod |= XBMCKMOD_RALT;
-  }
-
-  // Check the remaining modifiers
-  if (keystate[VK_LSHIFT]   & 0x80) mod |= XBMCKMOD_LSHIFT;
-  if (keystate[VK_RSHIFT]   & 0x80) mod |= XBMCKMOD_RSHIFT;
-  if (keystate[VK_RCONTROL] & 0x80) mod |= XBMCKMOD_RCTRL;
-  if (keystate[VK_LMENU]    & 0x80) mod |= XBMCKMOD_LALT;
-  if (keystate[VK_LWIN]     & 0x80) mod |= XBMCKMOD_LSUPER;
-  if (keystate[VK_RWIN]     & 0x80) mod |= XBMCKMOD_LSUPER;
-  keysym->mod = static_cast<XBMCMod>(mod);
+  keysym->mod = static_cast<XBMCMod>(GetKeyModifiers(keystate));
 
   // Return the updated keysym
   return(keysym);
@@ -262,8 +275,7 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
     m_rawInputDevice = {};
     m_rawInputDevice.usUsagePage = 0x0C; // HID_USAGE_PAGE_CONSUMER
     m_rawInputDevice.usUsage = 0x01; // HID_USAGE_CONSUMER_CONTROL
-    m_rawInputDevice.dwFlags =
-        0; // Active when Kodi has focus (do NOT use RIDEV_NOLEGACY so standard media keys still work!)
+    m_rawInputDevice.dwFlags = 0; // Keep legacy media keys working
     m_rawInputDevice.hwndTarget = hWnd;
     BOOL ok = RegisterRawInputDevices(&m_rawInputDevice, 1, sizeof(m_rawInputDevice));
 
@@ -276,19 +288,22 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
   }
 
   if (uMsg == WM_DESTROY)
-    g_hWnd = nullptr;
-  if (m_rawInputDevice.hwndTarget != nullptr)
   {
-    RAWINPUTDEVICE rid{};
-    rid.usUsagePage = m_rawInputDevice.usUsagePage;
-    rid.usUsage = m_rawInputDevice.usUsage;
-    rid.dwFlags = RIDEV_REMOVE;
-    rid.hwndTarget = nullptr;
-    BOOL ok = RegisterRawInputDevices(&rid, 1, sizeof(rid));
-    m_rawInputDevice = {};
+    g_hWnd = nullptr;
+    m_rawPressedKeyId = 0;
+    if (m_rawInputDevice.hwndTarget != nullptr)
+    {
+      RAWINPUTDEVICE rid{};
+      rid.usUsagePage = m_rawInputDevice.usUsagePage;
+      rid.usUsage = m_rawInputDevice.usUsage;
+      rid.dwFlags = RIDEV_REMOVE;
+      rid.hwndTarget = nullptr;
+      BOOL ok = RegisterRawInputDevices(&rid, 1, sizeof(rid));
+      m_rawInputDevice = {};
 
-    if (!ok)
-      CLog::Log(LOGINFO, "CWinEventsWin32: RegisterRawInputDevices error={}", GetLastError());
+      if (!ok)
+        CLog::Log(LOGINFO, "CWinEventsWin32: RegisterRawInputDevices error={}", GetLastError());
+    }
   }
 }
 
@@ -598,36 +613,72 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
         break;
 
       auto* raw = reinterpret_cast<RAWINPUT*>(m_rawInputBuffer.data());
-      if (raw->header.dwType == RIM_TYPEHID && raw->data.hid.dwSizeHid > 0 &&
-          raw->data.hid.dwCount > 0)
+      if (raw->header.dwType != RIM_TYPEHID || raw->data.hid.dwSizeHid == 0 ||
+          raw->data.hid.dwCount == 0 || !appPort)
+      {
+        if (wParam == RIM_INPUT)
+          DefWindowProc(hWnd, uMsg, wParam, lParam);
+        return 0;
+      }
+
+      uint8_t keystate[256] = {};
+      uint16_t mod = static_cast<uint16_t>(XBMCKMOD_NONE);
+      if (GetKeyboardState(keystate) != FALSE)
+        mod = GetKeyModifiers(keystate);
+      else
+        CLog::LogF(LOGERROR, "GetKeyboardState error {}", GetLastError());
+
+      const BYTE* report = raw->data.hid.bRawData;
+      for (UINT i = 0; i < raw->data.hid.dwCount; ++i, report += raw->data.hid.dwSizeHid)
       {
         uint32_t rawValue = 0;
         const DWORD bytesToRead = std::min<DWORD>(raw->data.hid.dwSizeHid, 3);
-        for (DWORD i = 0; i < bytesToRead; ++i)
-          rawValue |= (static_cast<uint32_t>(raw->data.hid.bRawData[i]) << (8 * i));
+        for (DWORD j = 0; j < bytesToRead; ++j)
+          rawValue |= static_cast<uint32_t>(report[j]) << (8 * j);
 
         CLog::Log(LOGDEBUG, "CWinEventsWin32: WM_INPUT HID size={} count={} rawValue=0x{:06X}",
                   raw->data.hid.dwSizeHid, raw->data.hid.dwCount, rawValue);
 
-        // Ignore key-up reports where payload bytes (after byte 0 Report ID) are all 0
+        // Key-up reports have all payload bytes (after byte 0 Report ID) cleared
         if ((rawValue & 0xFFFF00) != 0)
         {
           const uint16_t usageId = static_cast<uint16_t>((rawValue >> 8) & 0xFFFF);
-          const uint32_t kodiKeyId = KEY_HID_CONSUMER | (usageId & 0x0FFF);
+          const uint32_t keyId = KEY_HID_CONSUMER | (usageId & 0x0FFF);
 
-          XBMC_Event newEvent{};
-          newEvent.type = XBMC_KEYDOWN;
-          newEvent.key.keysym.sym = static_cast<XBMCKey>(kodiKeyId);
-          newEvent.key.keysym.scancode = usageId;
-          newEvent.key.keysym.mod = XBMCKMOD_NONE;
-          if (appPort)
-            appPort->OnEvent(newEvent);
+          // Repeated reports for a held button must not fire the action again
+          if (m_rawPressedKeyId != keyId)
+          {
+            if (m_rawPressedKeyId != 0)
+            {
+              XBMC_Event keyUp{};
+              keyUp.type = XBMC_KEYUP;
+              keyUp.key.keysym.sym = static_cast<XBMCKey>(m_rawPressedKeyId);
+              keyUp.key.keysym.mod = static_cast<XBMCMod>(mod);
+              appPort->OnEvent(keyUp);
+            }
 
-          newEvent.type = XBMC_KEYUP;
-          if (appPort)
-            appPort->OnEvent(newEvent);
+            XBMC_Event keyDown{};
+            keyDown.type = XBMC_KEYDOWN;
+            keyDown.key.keysym.sym = static_cast<XBMCKey>(keyId);
+            keyDown.key.keysym.scancode = usageId;
+            keyDown.key.keysym.mod = static_cast<XBMCMod>(mod);
+            appPort->OnEvent(keyDown);
+            m_rawPressedKeyId = keyId;
+          }
+        }
+        else if (m_rawPressedKeyId != 0)
+        {
+          XBMC_Event keyUp{};
+          keyUp.type = XBMC_KEYUP;
+          keyUp.key.keysym.sym = static_cast<XBMCKey>(m_rawPressedKeyId);
+          keyUp.key.keysym.mod = static_cast<XBMCMod>(mod);
+          appPort->OnEvent(keyUp);
+          m_rawPressedKeyId = 0;
         }
       }
+
+      if (wParam == RIM_INPUT)
+        DefWindowProc(hWnd, uMsg, wParam, lParam);
       return 0;
     }
     case WM_DPICHANGED:
