@@ -842,6 +842,9 @@ std::vector<std::pair<float, float>> CPlayerGUIInfo::GetChapters(const CDataCach
   {
     const float marker =
         static_cast<float>(chapterEnd * 1000) * 100.0f / static_cast<float>(duration);
+    if (marker > 100.0f)
+      continue;
+
     if (marker != 0.0f)
       ranges.emplace_back(lastMarker, marker);
 

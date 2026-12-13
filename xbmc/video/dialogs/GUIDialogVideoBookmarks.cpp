@@ -291,12 +291,16 @@ void CGUIDialogVideoBookmarks::OnRefreshList()
   }
 
   // add chapters if around
+  const double endTime = appPlayer->GetTotalTime() > 0 ? appPlayer->GetMaxTime() / 1000.0 : 0.0;
   for (int i = 1; i <= appPlayer->GetChapterCount(); ++i)
   {
     std::string chapterName;
     appPlayer->GetChapterName(chapterName, i);
 
     int64_t pos = appPlayer->GetChapterPos(i);
+    if (endTime > 0.0 && pos > endTime)
+      continue;
+
     std::string time = StringUtils::SecondsToTimeString((long) pos, TIME_FORMAT_HH_MM_SS);
 
     if (chapterName.empty() ||
