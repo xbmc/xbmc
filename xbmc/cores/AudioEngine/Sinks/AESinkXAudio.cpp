@@ -1,5 +1,5 @@
 /*
- *  Copyright (C) 2010-2018 Team Kodi
+ *  Copyright (C) 2010-2026 Team Kodi
  *  This file is part of Kodi - https://kodi.tv
  *
  *  SPDX-License-Identifier: GPL-2.0-or-later
@@ -300,11 +300,13 @@ unsigned int CAESinkXAudio::AddPackets(uint8_t **data, unsigned int frames, unsi
   if (!m_running) //first time called, pre-fill buffer then start voice
   {
     m_sourceVoice->Stop();
+    // must increase before SubmitSourceBuffer for balance in case of error or immediate completion
+    m_framesInBuffers += frames;
     hr = m_sourceVoice->SubmitSourceBuffer(&xbuffer);
     if (FAILED(hr))
     {
       CLog::LogF(LOGERROR, "voice submit buffer failed due to {}", CWIN32Util::FormatHRESULT(hr));
-      delete xbuffer.pContext;
+      delete static_cast<struct buffer_ctx*>(xbuffer.pContext);
       return 0;
     }
     hr = m_sourceVoice->Start(0, XAUDIO2_COMMIT_NOW);
@@ -312,11 +314,11 @@ unsigned int CAESinkXAudio::AddPackets(uint8_t **data, unsigned int frames, unsi
     {
       CLog::LogF(LOGERROR, "voice start failed due to {}", CWIN32Util::FormatHRESULT(hr));
       m_isDirty = true; //flag new device or re-init needed
-      delete xbuffer.pContext;
+      // The voice owns the submitted buffer and must release it
+      m_sourceVoice->FlushSourceBuffers();
       return INT_MAX;
     }
     m_sinkFrames += frames;
-    m_framesInBuffers += frames;
     m_running = true; //signal that we're processing frames
     return frames;
   }
@@ -332,7 +334,8 @@ unsigned int CAESinkXAudio::AddPackets(uint8_t **data, unsigned int frames, unsi
     if (eventAudioCallback != WAIT_OBJECT_0)
     {
       CLog::LogF(LOGERROR, "voice buffer timed out");
-      delete xbuffer.pContext;
+      m_framesInBuffers += frames; // balance the destructor's subtraction
+      delete static_cast<struct buffer_ctx*>(xbuffer.pContext);
       return INT_MAX;
     }
   }
@@ -351,16 +354,17 @@ unsigned int CAESinkXAudio::AddPackets(uint8_t **data, unsigned int frames, unsi
                (int)m_avgTimeWaiting);
   }
 
+  // must increase before SubmitSourceBuffer for balance in case of error or immediate completion
+  m_framesInBuffers += frames;
   hr = m_sourceVoice->SubmitSourceBuffer(&xbuffer);
   if (FAILED(hr))
   {
     CLog::LogF(LOGERROR, "submitting buffer failed due to {}", CWIN32Util::FormatHRESULT(hr));
-    delete xbuffer.pContext;
+    delete static_cast<struct buffer_ctx*>(xbuffer.pContext);
     return INT_MAX;
   }
 
   m_sinkFrames += frames;
-  m_framesInBuffers += frames;
 
   return frames;
 }
@@ -939,17 +943,18 @@ bool CAESinkXAudio::AddEndOfStreamPacket()
   XAUDIO2_BUFFER xbuffer = BuildXAudio2Buffer(nullptr, frames, 0);
   xbuffer.Flags = XAUDIO2_END_OF_STREAM;
 
+  // must increase before SubmitSourceBuffer for balance in case of error or immediate completion
+  m_framesInBuffers += frames;
+
   HRESULT hr = m_sourceVoice->SubmitSourceBuffer(&xbuffer);
 
   if (hr != S_OK)
   {
     CLog::LogF(LOGERROR, "SubmitSourceBuffer failed due to {:X}", hr);
-    delete xbuffer.pContext;
+    delete static_cast<struct buffer_ctx*>(xbuffer.pContext);
     return false;
   }
-
   m_sinkFrames += frames;
-  m_framesInBuffers += frames;
   return true;
 }
 
