@@ -177,6 +177,7 @@ protected:
   // created texture
   Microsoft::WRL::ComPtr<ID3D11Texture2D> m_texture;
   Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_renderTargets[2];
+  Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_defaultSRV;
   // store views in different formats
   std::map<DXGI_FORMAT, Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>> m_views;
 };

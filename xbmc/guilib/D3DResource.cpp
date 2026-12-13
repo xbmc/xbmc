@@ -273,35 +273,55 @@ ID3D11ShaderResourceView* CD3DTexture::GetShaderResource(DXGI_FORMAT format /* =
   if (!m_texture)
     return nullptr;
 
-  if (format == DXGI_FORMAT_UNKNOWN)
+  const bool isDefault = format == DXGI_FORMAT_UNKNOWN || format == m_format;
+  if (isDefault)
+  {
+    if (m_defaultSRV)
+      return m_defaultSRV.Get();
     format = m_format;
+  }
+  else
+  {
+    const auto it = m_views.find(format);
+    if (it != m_views.end() && it->second)
+      return it->second.Get();
+  }
 
   if (!DX::Windowing()->IsFormatSupport(format, D3D11_FORMAT_SUPPORT_SHADER_SAMPLE)
     && !DX::Windowing()->IsFormatSupport(format, D3D11_FORMAT_SUPPORT_SHADER_LOAD))
     return nullptr;
 
-  if (!m_views[format])
+  ComPtr<ID3D11ShaderResourceView> view;
+  CD3D11_SHADER_RESOURCE_VIEW_DESC cSRVDesc(D3D11_SRV_DIMENSION_TEXTURE2D, format);
+  if (FAILED(DX::DeviceResources::Get()->GetD3DDevice()->CreateShaderResourceView(
+          m_texture.Get(), &cSRVDesc, view.GetAddressOf())))
   {
-    ComPtr<ID3D11ShaderResourceView> view;
-    CD3D11_SHADER_RESOURCE_VIEW_DESC cSRVDesc(D3D11_SRV_DIMENSION_TEXTURE2D, format);
-    HRESULT hr = DX::DeviceResources::Get()->GetD3DDevice()->CreateShaderResourceView(m_texture.Get(), &cSRVDesc, view.GetAddressOf());
-    if (SUCCEEDED(hr))
-      m_views.insert_or_assign(format, view);
-    else
-      CLog::LogF(LOGWARNING, "cannot create texture view.");
+    CLog::LogF(LOGWARNING, "cannot create texture view.");
+    return nullptr;
   }
 
-  return m_views[format].Get();
+  if (isDefault)
+  {
+    m_defaultSRV = view;
+    return m_defaultSRV.Get();
+  }
+  return m_views.insert_or_assign(format, view).first->second.Get();
 }
 
 ID3D11ShaderResourceView** CD3DTexture::GetAddressOfSRV(DXGI_FORMAT format)
 {
-  if (format == DXGI_FORMAT_UNKNOWN)
-    format = m_format;
+  if (format == DXGI_FORMAT_UNKNOWN || format == m_format)
+  {
+    if (!m_defaultSRV)
+      GetShaderResource(m_format);
+    return m_defaultSRV.GetAddressOf();
+  }
 
-  if (!m_views[format])
-    GetShaderResource(format);
+  const auto it = m_views.find(format);
+  if (it != m_views.end() && it->second)
+    return it->second.GetAddressOf();
 
+  GetShaderResource(format);
   return m_views[format].GetAddressOf();
 }
 
@@ -321,6 +341,7 @@ void CD3DTexture::Release()
 {
   Unregister();
 
+  m_defaultSRV = nullptr;
   m_views.clear();
   m_renderTargets[0] = nullptr;
   m_renderTargets[1] = nullptr;
@@ -410,6 +431,7 @@ void CD3DTexture::OnDestroyDevice(bool fatal)
 {
   if (!fatal)
     SaveTexture();
+  m_defaultSRV = nullptr;
   m_views.clear();
   m_renderTargets[0] = nullptr;
   m_renderTargets[1] = nullptr;
@@ -439,17 +461,14 @@ void CD3DTexture::OnCreateDevice()
 
 ID3D11RenderTargetView* CD3DTexture::GetRenderTargetInternal(unsigned idx)
 {
-  if (idx > 1)
-    return nullptr;
-
-  if (!m_texture)
-    return nullptr;
-
-  if (!DX::Windowing()->IsFormatSupport(m_format, D3D11_FORMAT_SUPPORT_RENDER_TARGET))
+  if (idx > 1 || !m_texture)
     return nullptr;
 
   if (!m_renderTargets[idx])
   {
+    if (!DX::Windowing()->IsFormatSupport(m_format, D3D11_FORMAT_SUPPORT_RENDER_TARGET))
+      return nullptr;
+
     CD3D11_RENDER_TARGET_VIEW_DESC cRTVDesc(D3D11_RTV_DIMENSION_TEXTURE2DARRAY, DXGI_FORMAT_UNKNOWN, 0, idx, 1);
     if (FAILED(DX::DeviceResources::Get()->GetD3DDevice()->CreateRenderTargetView(m_texture.Get(), &cRTVDesc, m_renderTargets[idx].ReleaseAndGetAddressOf())))
     {
