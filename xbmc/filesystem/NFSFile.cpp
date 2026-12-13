@@ -751,40 +751,13 @@ void CNfsConnection::keepAlive(CNfsContext& context, struct nfsfh* _pFileHandle)
 
 int CNfsConnection::stat(const CURL& url, nfs_stat_64* statbuff)
 {
-  int nfsRet = 0;
-  std::string exportPath;
   std::string relativePath;
-  struct nfs_context *pTmpContext = NULL;
+  const CNfsContextLease context = GetContext(url, relativePath);
+  if (!context)
+    return -1;
 
-  const std::string resolvedHostName = resolveHost(url);
-
-  if(splitUrlIntoExportAndPath(url, exportPath, relativePath))
-  {
-    pTmpContext = InitNfsContext();
-
-    if(pTmpContext)
-    {
-      setOptions(pTmpContext);
-      //we connect to the directory of the path. This will be the "root" path of this connection then.
-      //So all fileoperations are relative to this mountpoint...
-      nfsRet = nfs_mount(pTmpContext, resolvedHostName.c_str(), exportPath.c_str());
-
-      if(nfsRet == 0)
-      {
-        nfsRet = nfs_stat64(pTmpContext, relativePath.c_str(), statbuff);
-      }
-      else
-      {
-        CLog::Log(LOGERROR, "NFS: Failed to mount nfs share: {} ({})", exportPath,
-                  nfs_get_error(pTmpContext));
-      }
-
-      nfs_destroy_context(pTmpContext);
-      CLog::Log(LOGDEBUG, "NFS: Connected to server {} and export {} in tmpContext",
-                url.GetHostName(), exportPath);
-    }
-  }
-  return nfsRet;
+  std::unique_lock lock(*context);
+  return nfs_stat64(context->GetNfsContext(), relativePath.c_str(), statbuff);
 }
 
 /* The following two function is used to keep track on how many Opened files/directories there are.
