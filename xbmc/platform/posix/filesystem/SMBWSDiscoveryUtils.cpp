@@ -163,6 +163,11 @@ std::string FindComputer(std::string_view metadata)
   return {};
 }
 
+bool NeedsResolve(std::string_view action)
+{
+  return action == WSD_ACT_HELLO || action == WSD_ACT_PROBEMATCH;
+}
+
 DeviceUpdate AddDevice(
     std::vector<wsd_req_info>& devices,
     wsd_req_info device,

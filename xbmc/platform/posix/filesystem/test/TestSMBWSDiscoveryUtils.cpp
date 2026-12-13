@@ -145,6 +145,15 @@ TEST(TestSMBWSDiscoveryUtils, FindComputerWithoutComputerElement)
   EXPECT_EQ("", FindComputer(""));
 }
 
+TEST(TestSMBWSDiscoveryUtils, NeedsResolveOnlyBeforeResolveMatches)
+{
+  EXPECT_TRUE(NeedsResolve(WSD_ACT_HELLO));
+  EXPECT_TRUE(NeedsResolve(WSD_ACT_PROBEMATCH));
+  // Some devices answer every Resolve without XAddrs, so their answer isn't resolved again
+  EXPECT_FALSE(NeedsResolve(WSD_ACT_RESOLVEMATCHES));
+  EXPECT_FALSE(NeedsResolve(WSD_ACT_BYE));
+}
+
 namespace
 {
 wsd_req_info Device(std::string types, std::string address, std::string host)

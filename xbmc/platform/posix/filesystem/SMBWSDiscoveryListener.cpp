@@ -94,17 +94,6 @@ static constexpr std::string_view resolve_body = "<soap:Body>\n"
                                                  "</wsd:Resolve>\n"
                                                  "</soap:Body>\n";
 
-// These are the only actions we concern ourselves with for our WS-D implementation
-static const std::string WSD_ACT_HELLO = "http://schemas.xmlsoap.org/ws/2005/04/discovery/Hello";
-static const std::string WSD_ACT_BYE = "http://schemas.xmlsoap.org/ws/2005/04/discovery/Bye";
-static const std::string WSD_ACT_PROBEMATCH =
-    "http://schemas.xmlsoap.org/ws/2005/04/discovery/ProbeMatches";
-static const std::string WSD_ACT_PROBE = "http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe";
-static const std::string WSD_ACT_RESOLVE =
-    "http://schemas.xmlsoap.org/ws/2005/04/discovery/Resolve";
-static const std::string WSD_ACT_RESOLVEMATCHES =
-    "http://schemas.xmlsoap.org/ws/2005/04/discovery/ResolveMatches";
-
 
 // These are xml start/finish tags we need info from
 static const std::array<std::pair<std::string, std::string>, 2> action_tag{
@@ -429,10 +418,13 @@ void CWSDiscoveryListenerUDP::ParseBuffer(const std::string& buffer)
 
   if (info.xaddrs.empty() && (action != WSD_ACT_BYE))
   {
-    // Do a resolve against address to hopefully receive an xaddrs field=
-    CLog::Log(LOGDEBUG, LOGWSDISCOVERY,
-              "CWSDiscoveryListenerUDP::ParseBuffer - Resolve Action dispatched");
-    AddCommand(WSD_ACT_RESOLVE, address);
+    // Do a resolve against address to hopefully receive an xaddrs field
+    if (NeedsResolve(action))
+    {
+      CLog::Log(LOGDEBUG, LOGWSDISCOVERY,
+                "CWSDiscoveryListenerUDP::ParseBuffer - Resolve Action dispatched");
+      AddCommand(WSD_ACT_RESOLVE, address);
+    }
     // Discard this message
     PrintWSDInfo(info);
     return;

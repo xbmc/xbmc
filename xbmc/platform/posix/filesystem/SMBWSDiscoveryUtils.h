@@ -16,6 +16,17 @@
 
 namespace WSDiscovery
 {
+// These are the only actions we concern ourselves with for our WS-D implementation
+inline const std::string WSD_ACT_HELLO = "http://schemas.xmlsoap.org/ws/2005/04/discovery/Hello";
+inline const std::string WSD_ACT_BYE = "http://schemas.xmlsoap.org/ws/2005/04/discovery/Bye";
+inline const std::string WSD_ACT_PROBEMATCH =
+    "http://schemas.xmlsoap.org/ws/2005/04/discovery/ProbeMatches";
+inline const std::string WSD_ACT_PROBE = "http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe";
+inline const std::string WSD_ACT_RESOLVE =
+    "http://schemas.xmlsoap.org/ws/2005/04/discovery/Resolve";
+inline const std::string WSD_ACT_RESOLVEMATCHES =
+    "http://schemas.xmlsoap.org/ws/2005/04/discovery/ResolveMatches";
+
 struct wsd_req_info
 {
   std::string action; // ToDo: Action probably isn't required to be stored
@@ -72,6 +83,18 @@ bool IsComputer(std::string_view types, std::string_view computer);
  *         "NAME/Workgroup:WORKGROUP", or empty if there is none
  */
 std::string FindComputer(std::string_view metadata);
+
+/*!
+ * \brief Whether to send a Resolve for a message without XAddrs.
+ *
+ * A Hello or ProbeMatches can leave XAddrs out, and a Resolve asks the device for them. A
+ * ResolveMatches is the answer to a Resolve, so one without XAddrs isn't resolved again: some
+ * devices answer every Resolve without them, which would repeat for as long as Kodi runs.
+ *
+ * \param action The action of the message
+ * \return True to send a Resolve for the endpoint address of the message
+ */
+bool NeedsResolve(std::string_view action);
 
 enum class DeviceUpdate
 {
