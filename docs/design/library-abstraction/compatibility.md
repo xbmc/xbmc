@@ -13,7 +13,7 @@
 | **Skins** | new labels (`ListItem.Backend*`), `media://` paths for combined views; `ListItem.DBID` is empty for backend items; relation flags from other providers may arrive late | skins with hard-coded `videodb://` paths keep working but show the local library only; `DBID`-based actions don't apply to backend items |
 | **Python add-ons** | new add-on type and protocol; plugins can't set the reserved reference properties; add-on instances need a small API extension | scripts and context-menu add-ons that identify items by database id don't apply to backend items |
 | **Other services** | Kodi's own UPnP server and NFO export serve the local library; scanning and cleaning stay database-only | expectation gaps, no breakage |
-| **Locks and profiles** | media source locks work by path and don't cover backend content; read-only profiles vs. play state kept on a server | **privacy gap** until backends get a lock of their own |
+| **Locks and profiles** | media source locks work by path and don't cover backend content: a backend serves its content already filtered by its server for the user it logs in as, and each Kodi profile can log in as its own server user; read-only profiles vs. play state kept on a server | none; parental controls are the server's |
 | **Performance** | combined views ask every backend; network latency; paging across backends | slow servers slow combined views down; needs per-instance "include in combined views" and timeouts |
 
 **What changes for users and skins once a backend is enabled**
@@ -22,9 +22,8 @@
 - Backend items have no database id, so `DBID`-based skin actions, scripts and context-menu add-ons don't apply to them.
 - Estuary moves to `library://` / `media://` paths; other skins keep their database paths and show the local library there until they switch.
 
-**Biggest risks**
+**Biggest risk**
 
 - **The identity audit.** Everything that identifies items by database id (`CVideoInfoTag::m_iDbId`, file ids, show ids, …) either moves to references or must be shown never to see backend items.
-- **The lock gap.** Locked media sources don't protect a server's content; this needs a lock per backend instance or per profile before backends ship to users.
 
 The model record itself is mostly internal C++ churn: the binary add-on API doesn't expose `CFileItem`, and the Python `ListItem` API stays. Only phase 9's optional deprecation of `videodb://` / `musicdb://` would break skins and scripts on purpose, and only if wanted.
