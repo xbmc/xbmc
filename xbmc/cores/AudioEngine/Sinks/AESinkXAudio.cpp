@@ -217,29 +217,22 @@ void CAESinkXAudio::Deinitialize()
 
   if (m_sourceVoice)
   {
-    try
-    {
-      m_sourceVoice->Stop();
-      m_sourceVoice->FlushSourceBuffers();
+    m_sourceVoice->Stop();
+    m_sourceVoice->FlushSourceBuffers();
 
-      // Stop and FlushSourceBuffers are async, wait for queued buffers to be released by XAudio2.
-      // callbacks don't seem to be called otherwise, with memory leakage.
-      while (m_framesInBuffers.load() > 0)
+    // Stop and FlushSourceBuffers are async, wait for queued buffers to be released by XAudio2.
+    // callbacks don't seem to be called otherwise, with memory leakage.
+    while (m_framesInBuffers.load() > 0)
+    {
+      if (WAIT_OBJECT_0 != WaitForSingleObject(m_voiceCallback.mBufferEnd.get(), 500))
       {
-        if (WAIT_OBJECT_0 != WaitForSingleObject(m_voiceCallback.mBufferEnd.get(), 500))
-        {
-          CLog::LogF(LOGERROR, "timeout waiting for buffer flush - possible buffer memory leak");
-          break;
-        }
+        CLog::LogF(LOGERROR, "timeout waiting for buffer flush - possible buffer memory leak");
+        break;
       }
+    }
 
-      m_sinkFrames = 0;
-      m_framesInBuffers = 0;
-    }
-    catch (...)
-    {
-      CLog::LogF(LOGERROR, "invalidated source voice - Releasing");
-    }
+    m_sinkFrames = 0;
+    m_framesInBuffers = 0;
   }
   m_running = false;
 
@@ -888,48 +881,41 @@ void CAESinkXAudio::Drain()
 
   if (m_running)
   {
-    try
+    // Contrary to MS doc, the voice must play a buffer with end of stream flag for the voice
+    // SamplesPlayed counter to be reset.
+    // Per MS doc, Discontinuity() may not take effect until after the entire buffer queue is
+    // consumed, which wouldn't invoke the callback or reset the voice stats.
+    // Solution: submit a 1 sample buffer with end of stream flag and wait for StreamEnd callback
+    // The StreamEnd event is manual reset so that it cannot be missed even if raised before this
+    // code starts waiting for it
+
+    AddEndOfStreamPacket();
+
+    constexpr uint32_t waitSafety = 100; // extra ms wait in case of scheduler issue
+    DWORD waitRc =
+        WaitForSingleObject(m_voiceCallback.m_StreamEndEvent,
+                            m_framesInBuffers * 1000 / m_format.m_sampleRate + waitSafety);
+
+    if (waitRc != WAIT_OBJECT_0)
     {
-      // Contrary to MS doc, the voice must play a buffer with end of stream flag for the voice
-      // SamplesPlayed counter to be reset.
-      // Per MS doc, Discontinuity() may not take effect until after the entire buffer queue is
-      // consumed, which wouldn't invoke the callback or reset the voice stats.
-      // Solution: submit a 1 sample buffer with end of stream flag and wait for StreamEnd callback
-      // The StreamEnd event is manual reset so that it cannot be missed even if raised before this
-      // code starts waiting for it
-
-      AddEndOfStreamPacket();
-
-      constexpr uint32_t waitSafety = 100; // extra ms wait in case of scheduler issue
-      DWORD waitRc =
-          WaitForSingleObject(m_voiceCallback.m_StreamEndEvent,
-                              m_framesInBuffers * 1000 / m_format.m_sampleRate + waitSafety);
-
-      if (waitRc != WAIT_OBJECT_0)
+      if (waitRc == WAIT_FAILED)
       {
-        if (waitRc == WAIT_FAILED)
-        {
-          //! @todo use FormatMessage for a human readable error message
-          CLog::LogF(LOGERROR,
-                     "error WAIT_FAILED while waiting for queued buffers to drain. GetLastError:{}",
-                     GetLastError());
-        }
-        else
-        {
-          CLog::LogF(LOGERROR, "error {} while waiting for queued buffers to drain.", waitRc);
-        }
+        //! @todo use FormatMessage for a human readable error message
+        CLog::LogF(LOGERROR,
+                   "error WAIT_FAILED while waiting for queued buffers to drain. GetLastError:{}",
+                   GetLastError());
       }
-
-      m_sourceVoice->Stop();
-      ResetEvent(m_voiceCallback.m_StreamEndEvent);
-
-      m_sinkFrames = 0;
-      m_framesInBuffers = 0;
+      else
+      {
+        CLog::LogF(LOGERROR, "error {} while waiting for queued buffers to drain.", waitRc);
+      }
     }
-    catch (...)
-    {
-      CLog::LogF(LOGERROR, "invalidated source voice - Releasing");
-    }
+
+    m_sourceVoice->Stop();
+    ResetEvent(m_voiceCallback.m_StreamEndEvent);
+
+    m_sinkFrames = 0;
+    m_framesInBuffers = 0;
   }
   m_running = false;
 }
