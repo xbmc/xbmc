@@ -127,6 +127,18 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
         // Whether the item moves below to the file it was played from
         const bool updateNeeded{CVideoDatabase::PlayedItemMovesFile(item)};
 
+        // scope per-version data to the played media item, so other items
+        // sharing the same file (eg. multi-episode files) keep theirs
+        int idVersion{videodatabase.GetVideoVersionIdByPath(progressTrackingFile)};
+        if (idVersion < 0 && item.HasVideoInfoTag())
+        {
+          const CVideoInfoTag* playedTag{item.GetVideoInfoTag()};
+          idVersion = playedTag->GetAssetInfo().GetVersionId();
+          if (idVersion < 0)
+            idVersion = videodatabase.GetVideoVersionId(playedTag->m_iFileId, playedTag->m_iDbId,
+                                                        playedTag->GetMediaType());
+        }
+
         bool updateListing = false;
         // Whether a resume point was written, so that the item can move to the file below
         bool resumePointWritten{true};
@@ -194,11 +206,12 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
             if (bookmark.timeInSeconds <= 0.0)
               success = videodatabase.ClearBookMarksOfFile(
                   progressTrackingFile, CBookmark::RESUME,
-                  item.HasVideoInfoTag() && item.GetVideoInfoTag()->GetResumePoint().IsPartWay());
+                  item.HasVideoInfoTag() && item.GetVideoInfoTag()->GetResumePoint().IsPartWay(),
+                  idVersion);
             else
             {
               success = videodatabase.AddBookMarkToFile(progressTrackingFile, bookmark,
-                                                        CBookmark::RESUME);
+                                                        CBookmark::RESUME, idVersion);
               resumePointWritten = success;
             }
             if (success)
@@ -241,7 +254,7 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
             videodatabase.BeginTransaction();
 
             if (videodatabase.SetStreamDetailsForFile(item.GetVideoInfoTag()->m_streamDetails,
-                                                      progressTrackingFile))
+                                                      progressTrackingFile, idVersion))
             {
               videodatabase.CommitTransaction();
               updateListing = true;
@@ -268,14 +281,16 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
         else if (const auto move{videodatabase.MoveFileOfPlayedItem(item, progressTrackingFile)})
         {
           item.GetVideoInfoTag()->m_iFileId = move->idFile;
+          // The listing is updated even when the file did not change: a playlist within one disc
+          // is a new path of the same file
+          updateListing = true;
+          mediaType = move->mediaType;
+          idMedia = move->idMedia;
           if (move->replacedIdFile > 0)
           {
             CLog::LogF(LOGDEBUG, "{} {} now uses file {} ({}) instead of file {}", move->mediaType,
                        move->idMedia, move->idFile, redactPath, move->replacedIdFile);
             replacedFileId = move->replacedIdFile;
-            mediaType = move->mediaType;
-            idMedia = move->idMedia;
-            updateListing = true;
           }
         }
 
@@ -299,8 +314,8 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
                               GUI_MSG_UPDATE_ITEM, updateFlags, msgItem);
           CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(message);
 
-          // Widgets reload on the announcement, which must follow the file change
-          if (replacedFileId > 0)
+          // Widgets reload on the announcement, which must follow the move
+          if (idMedia > 0)
             CVideoDatabase::AnnounceUpdate(mediaType, idMedia);
         }
 

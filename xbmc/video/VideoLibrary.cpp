@@ -8,6 +8,8 @@
 
 #include "VideoLibrary.h"
 
+#include "FileItem.h"
+
 #include <optional>
 
 namespace KODI::VIDEO::LIBRARY
@@ -42,10 +44,13 @@ bool AddTagToItems(int idTag, const std::vector<int>& idItems, KODI::MEDIA::TYPE
   return WithDatabase([&](CVideoDatabase& db) { return db.AddTagToItems(idTag, idItems, type); });
 }
 
-bool ClearAllBookMarksOfFile(const std::string& strFilenameAndPath)
+bool ClearAllBookMarksOfFile(const CFileItem& played)
 {
-  return WithDatabase([&](CVideoDatabase& db)
-                      { return db.ClearAllBookMarksOfFile(strFilenameAndPath); });
+  return WithDatabase(
+      [&](CVideoDatabase& db)
+      {
+        return db.ClearAllBookMarksOfFile(played.GetDynPath(), db.GetVideoVersionIdOfItem(played));
+      });
 }
 
 bool DeleteItem(VideoDbContentType type, int id)
@@ -99,10 +104,10 @@ bool GetDiscResumeBookMark(const std::string& discId, CBookmark& bookmark)
                       { return db.GetDiscResumeBookMark(discId, bookmark); });
 }
 
-bool GetEpisodeMap(int idShow, EpisodeFileMap& fileMap, int idFile)
+bool GetEpisodeMap(int idShow, EpisodeFileMap& fileMap, int idFile, const std::string& filePath)
 {
   return WithDatabase([&](CVideoDatabase& db)
-                      { return db.GetEpisodeMap(idShow, fileMap, idFile); });
+                      { return db.GetEpisodeMap(idShow, fileMap, idFile, filePath); });
 }
 
 void GetEpisodesByBasePath(const std::string& path,
@@ -122,10 +127,13 @@ void GetEpisodesByFile(const std::string& strFilenameAndPath, std::vector<CVideo
   WithDatabase([&](CVideoDatabase& db) { db.GetEpisodesByFile(strFilenameAndPath, episodes); });
 }
 
-bool GetFileInfo(const std::string& strFilenameAndPath, CVideoInfoTag& details, int idFile)
+bool GetFileInfo(const std::string& strFilenameAndPath,
+                 CVideoInfoTag& details,
+                 int idFile,
+                 int idVersion)
 {
   return WithDatabase([&](CVideoDatabase& db)
-                      { return db.GetFileInfo(strFilenameAndPath, details, idFile); });
+                      { return db.GetFileInfo(strFilenameAndPath, details, idFile, idVersion); });
 }
 
 void GetFilePathById(int idMovie, std::string& filePath, VideoDbContentType iType)
@@ -294,9 +302,9 @@ bool LookupByFolders(const std::string& path, bool shows)
   return WithDatabase([&](CVideoDatabase& db) { return db.LookupByFolders(path, shows); });
 }
 
-bool RemoveVideoAsset(int idFile)
+bool RemoveVideoAsset(int idVersion)
 {
-  return WithDatabase([&](CVideoDatabase& db) { return db.RemoveVideoAsset(idFile); });
+  return WithDatabase([&](CVideoDatabase& db) { return db.RemoveVideoAsset(idVersion); });
 }
 
 bool RemoveTagFromItems(int idTag, const std::vector<int>& idItems, KODI::MEDIA::TYPE type)
@@ -347,13 +355,13 @@ CDatabase::GetResult TryGetDetailsByTypeAndId(KODI::MEDIA::TYPE type,
                                               CFileItem* item,
                                               int getDetails,
                                               int idVersion,
-                                              int idFile)
+                                              int idAsset)
 {
   return WithDatabase(
              [&](CVideoDatabase& db) -> std::optional<CDatabase::GetResult>
              {
                return db.TryGetDetailsByTypeAndId(type, id, details, item, getDetails, idVersion,
-                                                  idFile);
+                                                  idAsset);
              })
       .value_or(CDatabase::GetResult::Error);
 }

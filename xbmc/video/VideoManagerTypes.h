@@ -66,6 +66,7 @@ struct VideoAssetInfo
   int m_idMedia{-1};
   KODI::MEDIA::TYPE m_mediaType{KODI::MEDIA::TYPE::NONE};
   VideoAssetType m_assetType{VideoAssetType::UNKNOWN};
+  int m_idVersion{-1};
 
   //! Whether the file is a movie's version or extra
   bool IsAsset() const { return m_assetType != VideoAssetType::UNKNOWN; }

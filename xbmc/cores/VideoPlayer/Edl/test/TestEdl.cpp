@@ -15,6 +15,7 @@
 #include "platform/Filesystem.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
+#include "test/TestLibrary.h"
 #include "test/TestUtils.h"
 #include "utils/URIUtils.h"
 #include "video/VideoDatabase.h"
@@ -25,7 +26,6 @@
 #include <chrono>
 #include <cmath>
 #include <fstream>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -1179,11 +1179,9 @@ protected:
   void TearDown() override
   {
     CVideoDatabase db;
-    if (!m_storedFiles.empty() && db.Open())
-    {
-      for (const int idFile : m_storedFiles)
-        db.DeleteFile(idFile);
-    }
+    if (m_idMovie > 0 && db.Open())
+      db.DeleteMovie(m_idMovie, DeleteMovieCascadeAction::ALL_ASSETS,
+                     DeleteMovieHashAction::HASH_DELETE, DeleteFileAction::DELETE_IF_UNUSED);
     XFILE::CDirectory::RemoveRecursive(m_root);
   }
 
@@ -1207,8 +1205,12 @@ protected:
     {
       CVideoDatabase db;
       EXPECT_TRUE(db.Open());
-      tag.m_iFileId = db.AddFile(wholeDisc ? discPath : item.GetDynPath());
-      m_storedFiles.insert(tag.m_iFileId);
+      if (m_idMovie <= 0)
+        m_idMovie = KODI::TEST::AddMovie(db, URIUtils::AddFileToFolder(m_folder, "M3GAN.mkv"));
+      const CVideoInfoTag stored{
+          KODI::TEST::AddExtra(db, m_idMovie, wholeDisc ? discPath : item.GetDynPath())};
+      tag.m_iFileId = stored.m_iFileId;
+      tag.GetAssetInfo().SetVersionId(stored.GetAssetInfo().GetVersionId());
     }
     CEdl edl;
     if (!edl.ReadEditDecisionLists(item, 0, 0ms) || edl.GetCutMarkers().size() != 1)
@@ -1219,8 +1221,8 @@ protected:
 
   std::string m_root;
   std::string m_folder;
-  //! The files of the extras stored in the library
-  std::set<int> m_storedFiles;
+  //! The movie the extras stored in the library are of
+  int m_idMovie{-1};
 };
 } // namespace
 

@@ -685,18 +685,25 @@ int SaveDiscPlaylistToLibrary(const CFileItem& item,
                               CVideoDatabase& db)
 {
   const CVideoInfoTag* tag{item.GetVideoInfoTag()};
+  // The item's own version is the one retargeted, as a disc's versions share its file
+  const int idVersion{tag->GetAssetInfo().GetVersionId()};
   const int idFile{db.SetFileForMedia(item.GetDynPath(), type, mediaId,
                                       CVideoDatabase::FileRecord{.m_idFile = tag->m_iFileId,
                                                                  .m_playCount = tag->GetPlayCount(),
                                                                  .m_lastPlayed = tag->m_lastPlayed,
-                                                                 .m_dateAdded = tag->m_dateAdded})};
+                                                                 .m_dateAdded = tag->m_dateAdded},
+                                      idVersion)};
   if (idFile <= 0)
   {
     CLog::LogF(LOGERROR, "Unable to save playlist {}", CURL::GetRedacted(item.GetDynPath()));
     return -1;
   }
 
-  if (!db.SetStreamDetailsForFileId(tag->m_streamDetails, idFile))
+  // The stream details are the playlist's version's, which its path now names
+  int idStreamVersion{db.GetVideoVersionIdByPath(item.GetDynPath())};
+  if (idStreamVersion < 0)
+    idStreamVersion = idVersion;
+  if (!db.SetStreamDetailsForFileId(tag->m_streamDetails, idFile, idStreamVersion))
     return -1;
 
   return idFile;

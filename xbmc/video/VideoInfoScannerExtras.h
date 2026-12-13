@@ -15,6 +15,7 @@
 class CFileItem;
 class CFileItemList;
 class CVideoDatabase;
+class CVideoInfoTag;
 
 namespace KODI::VIDEO
 {
@@ -29,6 +30,20 @@ class CVideoInfoScannerArt;
  \return the same extra, one of existing, or nullptr where the movie has none
  */
 const CFileItem* FindExtraOnAnotherDisc(const CFileItemList& existing, const CFileItem& extra);
+
+/*!
+ \brief Move an extra a movie has on one of its discs to its better copy on another disc, with its
+ watched state and bookmarks. The movie's other items on the first disc stay where they are.
+ \param db the library
+ \param dbId the movie
+ \param extra the better copy, a playlist of the disc being read, with the streams read from it
+ \param other the extra the movie has, as its extras list shows it
+ \return whether the extra moved
+ */
+bool MoveExtraToItsBetterCopy(CVideoDatabase& db,
+                              int dbId,
+                              const CFileItem& extra,
+                              const CVideoInfoTag& other);
 
 /*!
  \brief Adds the video extras a scan finds to the movies they belong to.

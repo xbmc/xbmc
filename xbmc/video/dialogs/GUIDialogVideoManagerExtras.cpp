@@ -244,7 +244,7 @@ bool CGUIDialogVideoManagerExtras::AddVideoExtra()
         }
       }
 
-      if (!m_database.CanAddVideoAsset(newAsset.m_idFile))
+      if (!m_database.CanAddVideoAsset(newAsset.m_idVersion))
       {
         // cannot add the default version of a movie with multiple versions to another movie
         CGUIDialogOK::ShowAndGetInput(CVariant{40015}, CVariant{40034});
@@ -253,7 +253,7 @@ bool CGUIDialogVideoManagerExtras::AddVideoExtra()
     }
 
     // A movie's own file brings the movie
-    const bool bringsMovie{m_database.IsDefaultVideoVersion(newAsset.m_idFile)};
+    const bool bringsMovie{m_database.IsDefaultVideoVersion(newAsset.m_idVersion)};
 
     CFileItem item{path, false};
 

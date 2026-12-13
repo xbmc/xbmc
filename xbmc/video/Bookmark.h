@@ -13,6 +13,7 @@
 #include <vector>
 
 class CBookmark;
+class CFileItem;
 typedef std::vector<CBookmark> VECBOOKMARKS;
 
 class CBookmark
@@ -44,13 +45,13 @@ public:
   bool HasSavedPlayerState() const;
 
   /*!
-   * \brief Retrieve bookmarks for the file
-   * \param[in] filePath file
-   * \param[in,out] bookmarks list of bookmarks
+   * \brief Retrieve bookmarks for the item played
+   * \param[in] item the item, whose dynamic path is the file played
+   * \param[in,out] bookmarks list of bookmarks of the version the item plays
    * \param[in] types types of bookmark to retrieve
    * \return true for success, false otherwise
    */
-  static bool GetBookmarksForFile(const std::string& filePath,
+  static bool GetBookmarksForFile(const CFileItem& item,
                                   VECBOOKMARKS& bookmarks,
                                   std::vector<EType> types);
 

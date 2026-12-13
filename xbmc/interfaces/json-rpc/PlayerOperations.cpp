@@ -279,10 +279,10 @@ JSONRPC_STATUS CPlayerOperations::GetItem(const CVariant& parameterObject, CVari
           switch (fileItem->GetVideoContentType())
           {
             case VideoDbContentType::MOVIES:
-              videodatabase.GetMovieInfo("", *(fileItem->GetVideoInfoTag()),
-                                         fileItem->GetVideoInfoTag()->m_iDbId,
-                                         fileItem->GetVideoInfoTag()->GetAssetInfo().GetId(),
-                                         fileItem->GetVideoInfoTag()->m_iFileId);
+              videodatabase.GetMovieInfo(
+                  "", *(fileItem->GetVideoInfoTag()), fileItem->GetVideoInfoTag()->m_iDbId,
+                  fileItem->GetVideoInfoTag()->GetAssetInfo().GetId(),
+                  fileItem->GetVideoInfoTag()->GetAssetInfo().GetVersionId());
               break;
 
             case VideoDbContentType::MUSICVIDEOS:

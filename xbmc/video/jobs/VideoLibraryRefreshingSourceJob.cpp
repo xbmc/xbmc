@@ -171,7 +171,9 @@ bool CVideoLibraryRefreshingSourceJob::Work(CVideoDatabase& db)
             "media_type = '%s' AND itemType = %i",
             listed.m_iFileId, tag.m_iDbId, KODI::MEDIA::NameOf(KODI::MEDIA::TYPE::MOVIE).c_str(),
             static_cast<int>(VideoAssetType::VERSION))) > 0 &&
-        db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, tag.m_iDbId, listed.m_iFileId) &&
+        db.SetDefaultVideoVersion(
+            VideoDbContentType::MOVIES, tag.m_iDbId,
+            db.GetVideoVersionId(listed.m_iFileId, tag.m_iDbId, KODI::MEDIA::TYPE::MOVIE)) &&
         !db.GetMovieInfo({}, tag, tag.m_iDbId))
       continue;
     SetText(tag.GetTitle());

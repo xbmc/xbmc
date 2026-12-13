@@ -73,13 +73,10 @@ protected:
   //! one of a disc's playlists, or a whole disc
   CVideoInfoTag Extra(const std::string& stored)
   {
-    CVideoInfoTag tag;
-    tag.m_strFileNameAndPath = stored;
-    tag.SetMediaType(MEDIA::TYPE::VIDEO_VERSION);
-    tag.GetAssetInfo().SetType(VideoAssetType::EXTRA);
-    tag.m_iFileId = Library().AddFile(stored);
-    EXPECT_GT(tag.m_iFileId, 0);
-    return tag;
+    if (m_idMovie <= 0)
+      m_idMovie = KODI::TEST::AddMovie(Library(), URIUtils::AddFileToFolder(m_root, "Film.mkv"));
+    EXPECT_GT(m_idMovie, 0);
+    return KODI::TEST::AddExtra(Library(), m_idMovie, stored);
   }
 
   //! A show in the library, of the given episodes of season 1, each in its file
@@ -171,6 +168,8 @@ protected:
       CSpecialProtocol::TranslatePath("special://temp/"), "TestVideoItemArtworkHandler")};
   std::unique_ptr<CTestLibrary> m_library;
   bool m_initialisedDatabases{false};
+  //! The movie the extras are of
+  int m_idMovie{-1};
 };
 } // namespace
 

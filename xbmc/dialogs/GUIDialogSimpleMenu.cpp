@@ -34,11 +34,12 @@
 using namespace KODI;
 namespace
 {
-void RetypeAsVersion(CFileItem& item)
+void RetypeAsVersion(CFileItem& item, int idVersion)
 {
   CVideoInfoTag* tag{item.GetVideoInfoTag()};
   tag->SetMediaType(MEDIA::TYPE::VIDEO_VERSION);
-  tag->m_iDbId = tag->m_iFileId;
+  // A version item's db id is its version id, which stays when its file is replaced
+  tag->m_iDbId = idVersion;
   tag->m_strTitle = tag->GetAssetInfo().GetTitle();
   item.SetTitle(tag->m_strTitle);
   item.SetLabel(tag->m_strTitle);
@@ -113,7 +114,7 @@ bool ReassignPlaylist(const CFileItem& item,
     VIDEO::UTILS::NotifyItemPathChanged(moved, oldPath, r.oldIdFile);
     if (r.details.GetMediaType() == MEDIA::TYPE::MOVIE)
     {
-      RetypeAsVersion(moved); // Generate FileItem for version update
+      RetypeAsVersion(moved, r.idVersion); // Generate FileItem for version update
       VIDEO::UTILS::NotifyItemPathChanged(moved, oldPath, r.oldIdFile);
     }
   }

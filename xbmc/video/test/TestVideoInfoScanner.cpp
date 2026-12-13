@@ -1728,6 +1728,32 @@ TEST_F(TestVideoInfoScanner, ARefreshOfADiscGivesTheMovieBackItsOtherDisc)
   EXPECT_EQ("Film", m_db.GetMovieTitle(idRefreshed));
 }
 
+// A movie on a disc holding another is refreshed from its own playlist: once it is removed, the
+// disc would be found as the other movie
+TEST_F(TestVideoInfoScanner, ARefreshOfOneOfTwoMoviesOnADiscKeepsIt)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string disc{File(Folder(m_root, "Films"), "FILMS.iso")};
+  const std::string film{URIUtils::GetBlurayPlaylistPath(disc, 800)};
+  const int idFilm{AddFilm(film)};
+  ASSERT_GT(idFilm, 0);
+  CVideoInfoTag other;
+  other.m_strTitle = "Other";
+  other.m_strFileNameAndPath = URIUtils::GetBlurayPlaylistPath(disc, 801);
+  other.m_strPath = URIUtils::GetDirectory(other.m_strFileNameAndPath);
+  const int idOther{m_db.SetDetailsForMovie(other, KODI::ART::Artwork{})};
+  ASSERT_GT(idOther, 0);
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idFilm));
+
+  ASSERT_TRUE(Refresh(tag));
+
+  EXPECT_EQ(2, CountMovies());
+  EXPECT_GT(m_db.GetMovieId(film), 0);
+  EXPECT_EQ(idOther, m_db.GetMovieId(other.m_strFileNameAndPath));
+}
+
 // The movie refreshed is as it was listed, as by the information dialog, which a scan may have
 // added extras to since. The database is asked which assets it has.
 TEST_F(TestVideoInfoScanner, ARefreshKeepsTheExtrasAddedSinceTheMovieWasListed)

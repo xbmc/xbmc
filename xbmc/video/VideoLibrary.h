@@ -59,7 +59,8 @@ int AddTag(const std::string& tag);
 
 bool AddTagToItems(int idTag, const std::vector<int>& idItems, KODI::MEDIA::TYPE type);
 
-bool ClearAllBookMarksOfFile(const std::string& strFilenameAndPath);
+//! \brief Clears every bookmark of the version \p played plays, as CVideoDatabase does for a file
+bool ClearAllBookMarksOfFile(const CFileItem& played);
 
 bool DeleteItem(VideoDbContentType type, int id);
 
@@ -82,7 +83,10 @@ bool GetDetailsOfItem(const CVideoInfoTag& item,
 
 bool GetDiscResumeBookMark(const std::string& discId, CBookmark& bookmark);
 
-bool GetEpisodeMap(int idShow, EpisodeFileMap& fileMap, int idFile = -1);
+bool GetEpisodeMap(int idShow,
+                   EpisodeFileMap& fileMap,
+                   int idFile = -1,
+                   const std::string& filePath = {});
 
 void GetEpisodesByBasePath(const std::string& path,
                            std::vector<CVideoInfoTag>& episodes,
@@ -92,7 +96,11 @@ void GetEpisodesByBlurayPath(const std::string& path, std::vector<CVideoInfoTag>
 
 void GetEpisodesByFile(const std::string& strFilenameAndPath, std::vector<CVideoInfoTag>& episodes);
 
-bool GetFileInfo(const std::string& strFilenameAndPath, CVideoInfoTag& details, int idFile);
+//! Given idVersion, the version's own state and the path it plays, as CVideoDatabase reads them
+bool GetFileInfo(const std::string& strFilenameAndPath,
+                 CVideoInfoTag& details,
+                 int idFile,
+                 int idVersion = -1);
 
 void GetFilePathById(int idMovie, std::string& filePath, VideoDbContentType iType);
 
@@ -170,7 +178,7 @@ bool LoadVideoInfo(const std::string& strFilenameAndPath, CVideoInfoTag& details
 
 bool LookupByFolders(const std::string& path, bool shows = false);
 
-bool RemoveVideoAsset(int idFile);
+bool RemoveVideoAsset(int idVersion);
 
 bool RemoveTagFromItems(int idTag, const std::vector<int>& idItems, KODI::MEDIA::TYPE type);
 
@@ -196,7 +204,7 @@ CDatabase::GetResult TryGetDetailsByTypeAndId(KODI::MEDIA::TYPE type,
                                               CFileItem* item,
                                               int getDetails,
                                               int idVersion,
-                                              int idFile);
+                                              int idAsset);
 
 bool UpdateVideoSortTitle(int idDb, const std::string& strNewSortTitle, VideoDbContentType iType);
 } // namespace KODI::VIDEO::LIBRARY

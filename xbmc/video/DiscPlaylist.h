@@ -24,6 +24,8 @@ struct DiscPlaylist
   int idFile{-1};
   VideoDbContentType mediaType{-1};
   int idMedia{-1};
+  //! The version holding the playlist, as a disc's versions share its file
+  int idVersion{-1};
   std::string title{};
 
   //! Which of a movie's assets holds the playlist. Unset for an episode, which is named by its
