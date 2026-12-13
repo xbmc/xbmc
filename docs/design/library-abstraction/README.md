@@ -55,7 +55,7 @@ Once a backend is enabled:
 - Smart playlists, the library's filter nodes, widgets and `Library.*` conditions include remote items. Grouped listings (genres, years, …) point at `media://` paths.
 - Backend items have no database id. `DBID`-based skin actions, scripts and context-menu add-ons don't apply to them.
 - Skins with hard-coded `videodb://` / `musicdb://` paths keep working, but show only the local library there until they switch to `library://` / `media://` paths.
-- Locked media sources don't protect a server's content, because locks work by path. Backend content needs a lock of its own before backends ship to users.
+- Locked media sources don't cover backend content, because locks work by path. A backend serves its content already filtered by its server for the user it logs in as, so parental controls are the server's; each Kodi profile can log in as its own server user.
 - Combined views ask every backend, so a slow server slows them down. This needs timeouts and a per-instance "include in combined views" setting.
 
 No migration of user data is needed. The binary add-on API doesn't expose `CFileItem`, and the Python `ListItem` API stays.
@@ -74,7 +74,7 @@ No migration of user data is needed. The binary add-on API doesn't expose `CFile
 10. Library model: is a model record next to the existing info tags (identity, variants, sources, typed relations) welcome as the backend boundary, with `CFileItem` built only for presentation?
 11. Variants: is "same external id means variant, otherwise a separate item" the right rule, and should the edition be a free label or a known set (theatrical, director's cut, extended, …)?
 12. Collections: should sets become able to hold mixed types (movies and TV shows) with an explicit order, as media server collections do?
-13. Locks: how should backend content be protected, since media source locks work by path? A lock per backend instance, a profile setting, or both?
+13. Locks: media source locks work by path and don't cover backend content. Is it acceptable that backends serve their content filtered by their server for the user they log in as, with a Kodi-side lock per backend instance as a possible later addition?
 14. Skins: is "backend items have no `ListItem.DBID`; use `ListItem.FolderPath` / `ListItem.Backend*`" acceptable, or should skins get a generic item id label (the reference as a string)?
 15. The local database as a self-contained backend: is moving everything specific to `videodb://` / `musicdb://` (including scanning, scraper settings and the management dialogs) behind the database backend welcome, as a built-in module first and possibly a preinstalled add-on later?
 16. Python library backends (module `kodilibrary`) report changes through one method per event (`notifyChanged()`, `notifyAdded()`, `notifyRemoved()`, …). Would you prefer a single `notify()` taking event classes (`kodilibrary.ItemsChanged(…)`)?
@@ -131,7 +131,7 @@ The details are in separate files next to this one:
 | [Library model](library-model.md) | Storage, model and presentation are separated. Backends answer in model records: media items, variants, sources, collections, facet values, people, and typed relations (child, variant, extra, related, person), resolved by internal reference or external ids and loaded lazily. |
 | [Playback paths and special listings](playback-and-listings.md) | Kodi builds stable item paths; backends resolve sources at play time; recently added, in progress and recently played are ordinary queries, and a backend applies every rule or refuses; artwork; change notifications from the backend that stores a change, with a busy state instead of optimistic updates. |
 | [The local database as a self-contained backend](local-database-backend.md) | What Kodi asks the database about today, the gaps that remain (listings know their request, structure Kodi builds itself, loading items by reference, …), party mode as a generic feature, what changes for code expecting `CFileItem`s, and paths during the transition. |
-| [Implications and compatibility](compatibility.md) | Without a backend enabled nothing changes; the main risks are the identity audit and the lock gap. |
+| [Implications and compatibility](compatibility.md) | Without a backend enabled nothing changes; the main risk is the identity audit. |
 | [Performance](performance.md) | Local-only setups pay nothing noticeable; remote backends need paging, caching, parallel calls and timeouts; how calls run (progressive results, cancellation, resident Python backends). |
 
 ### Related, not in scope
