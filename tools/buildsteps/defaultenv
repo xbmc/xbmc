@@ -278,6 +278,21 @@ function prepareDepends ()
   fi
 }
 
+# Remove CMake try-compile homes at least five minutes old from DerivedData,
+# and only while no xcodebuild is running, so a concurrent configure keeps its
+# in-flight probes. Scoped to the two probe prefixes; real project homes are
+# never touched.
+function cleanTryCompileHomes ()
+{
+  local derivedData="$HOME/Library/Developer/Xcode/DerivedData"
+  [ -d "$derivedData" ] || return 0
+  # A running xcodebuild owns the homes it is probing into; leave them alone.
+  pgrep -x xcodebuild >/dev/null 2>&1 && return 0
+  find "$derivedData" -maxdepth 1 -type d -name 'CMAKE_TRY_COMPILE-*' -mmin +5 -exec rm -rf {} + 2>/dev/null
+  find "$derivedData" -maxdepth 1 -type d -name 'CompilerId*' -mmin +5 -exec rm -rf {} + 2>/dev/null
+  return 0
+}
+
 function getBuildRevDateStr ()
 {
   echo "${JENKINS_BUILD_STRING}"
