@@ -12,7 +12,7 @@ Kodi builds every path of backend content itself; backends set no paths and see 
 | `media://backends/<provider>/<instance>/content/movies/…` | one instance, by content type, Kodi's own and declared custom ones |
 | `media://backends/<provider>/<instance>/views/<view-id>/…` | one instance, by the server's own structure (phase 9) |
 | `media://backends/<provider>/<instance>/items/<type>/<id>/…` | one node of one instance, by its identity (see [Three kinds of paths](#three-kinds-of-paths)) |
-| `media://backends/<provider>/<instance>/art/<relative path>` | no listing: an image of the instance (see [Art paths](#art-paths)); a later addition |
+| `media://backends/<provider>/<instance>/art/<relative path>` | no listing: an image of the instance (see [Art paths](#art-paths)); phase 6 |
 
 Below the section, combined and per instance alike, a path continues with `<node>/[<id>/…]`, for example `movies/titles/` or `tvshows/titles/<show>/<season>/`. The query is a URL option.
 
@@ -169,7 +169,7 @@ Art has two kinds of paths, and they never overlap: images, which are files, and
 | Path | What it is |
 |---|---|
 | an absolute URL, e.g. `https://server/Items/4711/Images/Primary?tag=ab12` | an image a backend gives as a full URL |
-| `media://backends/<provider>/<instance>/art/<relative path>` | an image a backend gives relative to its server (a later addition) |
+| `media://backends/<provider>/<instance>/art/<relative path>` | an image a backend gives relative to its server (phase 6) |
 | `media://backends/<provider>/<instance>/items/<type>/<id>/artchoices/<art type>/` | the choices for one art type of an item, as listed in the art dialog |
 | `…/artchoices/<art type>/<folder id>/` | a folder of more choices that the backend listed there |
 
