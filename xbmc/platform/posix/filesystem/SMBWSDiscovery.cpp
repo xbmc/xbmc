@@ -11,6 +11,7 @@
 #include "FileItem.h"
 #include "FileItemList.h"
 #include "ServiceBroker.h"
+#include "interfaces/AnnouncementManager.h"
 #include "network/IWSDiscovery.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
@@ -74,6 +75,7 @@ bool CWSDiscoveryPosix::IsRunning()
 
 bool CWSDiscoveryPosix::GetServerList(CFileItemList& items)
 {
+  m_listed = true;
   {
     std::unique_lock lock(m_critWSD);
 
@@ -109,9 +111,19 @@ bool CWSDiscoveryPosix::GetCached(const std::string& strHostName, std::string& s
 
 void CWSDiscoveryPosix::SetItems(std::vector<wsd_req_info> entries)
 {
+  bool changed = false;
   {
     std::unique_lock lock(m_critWSD);
+    changed = GetServerHosts(entries) != GetServerHosts(m_vecWSDInfo);
     m_vecWSDInfo = std::move(entries);
+  }
+
+  // Refreshes smb:// if it is open, as the mDNS servers do
+  if (changed && m_listed)
+  {
+    if (const auto announcer = CServiceBroker::GetAnnouncementManager(); announcer)
+      announcer->Announce(
+          ANNOUNCEMENT::SourcesEvent{ANNOUNCEMENT::EVENT::SOURCES::Updated{"smb://"}});
   }
 }
 } // namespace WSDiscovery
