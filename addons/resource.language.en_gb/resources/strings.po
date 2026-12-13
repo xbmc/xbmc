@@ -17718,7 +17718,7 @@ msgstr ""
 #. Help text of boolean on/off value
 #: system/settings/settings.xml
 msgctxt "#29985"
-msgid "If traffic advisory is send from RDS, volume is increased."
+msgid "If traffic advisory is sent from RDS, volume is increased."
 msgstr ""
 
 #empty string with id 29986
