@@ -285,14 +285,12 @@ bool CRenderSystemGLES::BeginRender()
 
   const bool useLimited = CServiceBroker::GetWinSystem()->UseLimitedColor() &&
                           !CServiceBroker::GetWinSystem()->IsHdrComposite();
-  const bool usePQ = CServiceBroker::GetWinSystem()->GetGfxContext().IsTransferPQ();
 
-  if (m_limitedColorRange != useLimited || m_transferPQ != usePQ)
+  if (m_limitedColorRange != useLimited)
   {
     ReleaseShaders();
 
     m_limitedColorRange = useLimited;
-    m_transferPQ = usePQ;
 
     InitialiseShaders();
   }
@@ -545,11 +543,6 @@ void CRenderSystemGLES::InitialiseShaders()
   if (m_limitedColorRange)
   {
     defines += "#define KODI_LIMITED_RANGE 1\n";
-  }
-
-  if (m_transferPQ)
-  {
-    defines += "#define KODI_TRANSFER_PQ 1\n";
   }
 
   Shader(ShaderMethodGLES::SM_DEFAULT) =
