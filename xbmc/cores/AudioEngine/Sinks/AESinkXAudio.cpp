@@ -215,7 +215,7 @@ void CAESinkXAudio::Deinitialize()
   if (!m_initialized && !m_isDirty)
     return;
 
-  if (m_running)
+  if (m_sourceVoice)
   {
     try
     {
@@ -224,16 +224,14 @@ void CAESinkXAudio::Deinitialize()
 
       // Stop and FlushSourceBuffers are async, wait for queued buffers to be released by XAudio2.
       // callbacks don't seem to be called otherwise, with memory leakage.
-      XAUDIO2_VOICE_STATE state{};
-      do
+      while (m_framesInBuffers.load() > 0)
       {
         if (WAIT_OBJECT_0 != WaitForSingleObject(m_voiceCallback.mBufferEnd.get(), 500))
         {
           CLog::LogF(LOGERROR, "timeout waiting for buffer flush - possible buffer memory leak");
           break;
         }
-        m_sourceVoice->GetState(&state, 0);
-      } while (state.BuffersQueued > 0);
+      }
 
       m_sinkFrames = 0;
       m_framesInBuffers = 0;
