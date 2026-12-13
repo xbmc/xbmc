@@ -416,6 +416,47 @@ TEST_F(TestVideoDatabase, ADiscsSecondHdrTypeIsStored)
 }
 #endif
 
+TEST_F(TestVideoDatabase, AnEpisodeWithTwoVideoStreamsIsMappedOnce)
+{
+  // Two episodes whose files each have two video streams, as a Dolby Vision stream with HDR10+ is
+  // stored (see ADiscsSecondHdrTypeIsStored). Episode 2's first stream has no duration, as an nfo
+  // can leave a stream without.
+  const int idShow{AddTvShow("/tv/Show/")};
+  ASSERT_GT(idShow, 0);
+  const auto fileOf{[](int episode)
+                    { return StringUtils::Format("/tv/Show/S01E{:02}.mkv", episode); }};
+  for (const int episode : {1, 2})
+  {
+    ASSERT_GT(AddEpisode(idShow, fileOf(episode), episode), 0);
+    CStreamDetails details;
+    for (const char* hdrType : {"dolbyvision", "hdr10plus"})
+    {
+      auto video{std::make_unique<CStreamDetailVideo>()};
+      video->m_iDuration = 1400 + episode;
+      video->m_strHdrType = hdrType;
+      details.AddStream(video.get());
+      video.release();
+    }
+    if (episode == 2)
+      details.SetVideoDuration(1, 0);
+    const int idFile{m_db.GetFileId(CFileItem(fileOf(episode), false))};
+    ASSERT_GT(idFile, 0);
+    ASSERT_TRUE(m_db.SetStreamDetailsForFileId(details, idFile));
+  }
+
+  // Each once, in its place and with its duration, which a stream without one does not hide
+  EpisodeFileMap fileMap;
+  ASSERT_TRUE(m_db.GetEpisodeMap(idShow, fileMap));
+  EXPECT_EQ(fileMap.size(), 2u);
+  for (const int episode : {1, 2})
+  {
+    const auto [first, last]{fileMap.equal_range(fileOf(episode))};
+    ASSERT_EQ(std::distance(first, last), 1) << "episode " << episode;
+    EXPECT_EQ(first->second.index, episode);
+    EXPECT_EQ(first->second.duration, static_cast<unsigned int>(1400 + episode));
+  }
+}
+
 TEST_F(TestVideoDatabase, AStoredViewModeSinceRemovedReadsAsNormal)
 {
   const int idFile = m_db.AddFile("/videos/zoomed.mkv");
