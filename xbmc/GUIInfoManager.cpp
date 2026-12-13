@@ -12599,12 +12599,10 @@ bool CGUIInfoManager::GetMultiInfoInt(int& value,
   return m_infoProviders.GetInt(value, m_currentFile.get(), contextWindow, info);
 }
 
-std::string CGUIInfoManager::GetMultiInfoLabel(const CGUIInfo& constinfo,
+std::string CGUIInfoManager::GetMultiInfoLabel(const CGUIInfo& info,
                                                int contextWindow,
                                                std::string* fallback) const
 {
-  CGUIInfo info(constinfo);
-
   if (info.GetInfo() >= LISTITEM_START && info.GetInfo() <= LISTITEM_END)
   {
     const std::shared_ptr<CGUIListItem> item = GUIINFO::GetCurrentListItem(
@@ -12612,27 +12610,29 @@ std::string CGUIInfoManager::GetMultiInfoLabel(const CGUIInfo& constinfo,
     if (item)
     {
       // Image prioritizes images over labels (in the case of music item ratings for instance)
-      return GetMultiInfoItemImage(dynamic_cast<CFileItem*>(item.get()), contextWindow, info,
-                                   fallback);
+      return GetMultiInfoItemImage(item->IsFileItem() ? static_cast<const CFileItem*>(item.get())
+                                                      : nullptr,
+                                   contextWindow, info, fallback);
     }
     else
     {
       return std::string();
     }
   }
-  else if (info.GetInfo() == SYSTEM_ADDON_TITLE || info.GetInfo() == SYSTEM_ADDON_ICON ||
-           info.GetInfo() == SYSTEM_ADDON_VERSION)
+
+  std::optional<CGUIInfo> resolvedInfo;
+  if ((info.GetInfo() == SYSTEM_ADDON_TITLE || info.GetInfo() == SYSTEM_ADDON_ICON ||
+       info.GetInfo() == SYSTEM_ADDON_VERSION) &&
+      info.GetData2() == 0)
   {
-    if (info.GetData2() == 0)
-    {
-      // resolve the addon id
-      const std::string addonId = GetLabel(info.GetData1(), contextWindow);
-      info = CGUIInfo(info.GetInfo(), addonId);
-    }
+    // resolve the addon id
+    const std::string addonId = GetLabel(info.GetData1(), contextWindow);
+    resolvedInfo.emplace(info.GetInfo(), addonId);
   }
 
   std::string strValue;
-  m_infoProviders.GetLabel(strValue, m_currentFile.get(), contextWindow, info, fallback);
+  m_infoProviders.GetLabel(strValue, m_currentFile.get(), contextWindow,
+                           resolvedInfo ? *resolvedInfo : info, fallback);
   return strValue;
 }
 
