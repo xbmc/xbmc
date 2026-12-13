@@ -150,7 +150,11 @@ public:
   void Quit();
   bool IsExiting() const { return m_exiting; }
 
-  std::shared_ptr<CNativeWindow> GetNativeWindow(int timeout) const;
+  /*!
+   * \brief Returns the main window, or nullptr if there is none. Until Kodi runs, waits for the
+   * window or the activity to finish.
+   */
+  std::shared_ptr<CNativeWindow> GetNativeWindow() const;
   /*!
    * \brief Whether window is the current main window. Never waits.
    */

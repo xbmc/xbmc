@@ -690,8 +690,8 @@ void CXBMCApp::run()
 
   SetupEnv();
 
-  // Wait for main window
-  if (!GetNativeWindow(30000))
+  // Wait for the main window, or the activity to finish
+  if (!GetNativeWindow())
     return;
 
   android_printf(" => running XBMC_Run...");
@@ -1741,11 +1741,12 @@ void CXBMCApp::SetNativeWindow(std::shared_ptr<CNativeWindow> window)
   m_windowCondition.notifyAll();
 }
 
-std::shared_ptr<CNativeWindow> CXBMCApp::GetNativeWindow(int timeout) const
+std::shared_ptr<CNativeWindow> CXBMCApp::GetNativeWindow() const
 {
   std::unique_lock lock(m_windowSection);
-  m_windowCondition.wait(lock, std::chrono::milliseconds(timeout),
-                         [this] { return m_window || m_exiting; });
+  // No waiting once Kodi runs: the UI thread may wait for Kodi in XBMC_DestroyDisplay()
+  if (!m_kodiRunning)
+    m_windowCondition.wait(lock, [this] { return m_window || m_exiting; });
   return m_window;
 }
 
