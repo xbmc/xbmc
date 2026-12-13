@@ -240,14 +240,19 @@ public:
   virtual bool RefreshItem(const MEDIA::ItemReference& reference);
   virtual bool RemoveItem(const MEDIA::ItemReference& reference);
 
-  // Planned (phase 6 / later)
-  // virtual ResolvedSource ResolveSource(const SourceReference& source);
-  // virtual ArtAccess GetArtAccess();
+  // Playing: where to play a source of an item from, asked when playback starts
+  virtual std::optional<ResolvedSource> ResolveSource(const MEDIA::ItemReference& reference,
+                                                      const std::string& sourceId);
+
+  // How its server is reached, for the art it gives relative to the server
+  virtual std::optional<Access> GetAccess();
 };
 } // namespace KODI::LIBRARIES
 ```
 
 `ItemChanges` holds one optional field per thing that can change (play count, last played, resume point, user rating, the chosen image per art type, title, sort title); a field that is empty stays as it is. One call carries everything that changed on one item. Relational features (sets, tags, versions) get calls of their own when they move to backends.
+
+A playable item comes with its source description (`MEDIA::ItemSource`: the backend's id of the source, its kind and its MIME type), and any item with the ids it has in external databases (`MEDIA::ExternalIds`). `ResolvedSource` is the URL to play and the headers it needs. `Access` is a base URL, query parameters and headers, which Kodi keeps in memory only (see [Artwork](playback-and-listings.md#artwork)).
 
 Items are `CFileItem`s for now. Once the [library model](library-model.md) is in place (phase 6), backends answer in model records, and a `CFileItem` is built only for showing an item.
 
@@ -266,7 +271,9 @@ class Backend(kodilibrary.Backend):
         for movie in server.movies(request.getSort(), request.getStart(), request.getEnd()):
             item = kodilibrary.Item(movie.id, "movie")
             item.setLabel(movie.title)
-            item.setArt({"poster": movie.poster})
+            item.setArt({"poster": f"Items/{movie.id}/Images/Primary?tag={movie.tag}"})
+            item.setExternalIds({"imdb": movie.imdb, "tmdb": movie.tmdb})
+            item.addSource(kodilibrary.Source(movie.sourceId, "file", "video/x-matroska"))
             item.getVideoInfoTag().setPlaycount(movie.playCount)
             request.addItem(item)
 
@@ -274,6 +281,14 @@ class Backend(kodilibrary.Backend):
         movie = server.movie(request.getReference().getId(), request.getDetails())
         if movie:                             # without setItem(), it doesn't have the item
             request.setItem(make_item(movie))
+
+    def resolveSource(self, request):         # when playback starts
+        request.setUrl(server.streamUrl(request.getSourceId()))
+        request.setHeaders({"Authorization": server.token})
+
+    def describeAccess(self, request):        # for art relative to the server
+        request.setBaseUrl(server.url)
+        request.setHeaders({"Authorization": server.token})
 
     def update(self, reference, changes):     # playstate, userrating, chooseart, editdetails
         if changes.hasPlayCount():
@@ -291,7 +306,8 @@ if kodilibrary.register(backend, "srv-4f2a.anna"):   # the declared instance id
 
 - An exception in a call means it failed; a write that raises is not stored.
 - Calls arrive one after another on the service's thread, so add-on code needs no locking.
-- Planned: `resolveSource()` (phase 6), and items with external ids and sources.
+- An item without a source can't be played. Kodi uses the first source of an item until items can have several (phase 6.4).
+- After a new token or address, the add-on calls `notifyAccessChanged()`, and Kodi asks `describeAccess()` again when it next needs it.
 
 Every class and method of the Python API is documented in [`LibraryBackend.h`](https://github.com/da-anda/xbmc/blob/feat/library-backends/xbmc/interfaces/legacy/LibraryBackend.h) and [`ModuleKodilibrary.h`](https://github.com/da-anda/xbmc/blob/feat/library-backends/xbmc/interfaces/legacy/ModuleKodilibrary.h) on the proof-of-concept branch.
 

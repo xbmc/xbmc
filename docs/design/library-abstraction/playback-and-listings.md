@@ -6,7 +6,7 @@
 
 **Kodi builds every backend item's path from its reference; backends never set paths.** The path is a stable identity without tokens, session ids or server URLs, and doesn't depend on where the item is listed: it is the item's identity path (see [Paths](paths.md#three-kinds-of-paths)). A variant has its own path, so play state per variant follows from it.
 
-**The play URL is asked for when playback starts.** `ResolveSource(source)` asks the source's owner for the URL, locator and headers. Once duplicates are folded, the sources of one item can come from several backends. The call is required for every remote backend, with no fallback to a URL from the listing: such URLs go stale (tokens, transcoding sessions). The cost is one call per playback start, which media servers usually want anyway, for example to choose between direct play and transcoding.
+**The play URL is asked for when playback starts.** `ResolveSource(source)` asks the source's owner for the URL and the headers it needs; a locator (such as a disc playlist or a start and end time) comes later. Once duplicates are folded, the sources of one item can come from several backends. The call is required for every remote backend, with no fallback to a URL from the listing: such URLs go stale (tokens, transcoding sessions). The cost is one call per playback start, which media servers usually want anyway, for example to choose between direct play and transcoding.
 
 **It uses Kodi's existing resolve step:** `IDirectory::Resolve()` sets the item's `DynPath`, as for plugins, PVR and UPnP. The item keeps its stable path, and only `DynPath` gets the URL.
 
@@ -15,7 +15,7 @@ Example, for a movie on a media server:
 | Step | Value |
 |---|---|
 | the item's path, in listings, favourites and the play queue | `media://backends/library.backend.mediaserver/srv-4f2a.anna/items/movie/4711` |
-| the source description, from the listing | kind `file`, container `mkv`, source id `ms-4711-a` |
+| the source description, from the listing | kind `file`, MIME type `video/x-matroska`, source id `ms-4711-a` |
 | `ResolveSource("ms-4711-a")` at play start | URL `https://server/Videos/4711/stream?static=true`, header `Authorization: …` |
 | what the player gets | `DynPath` = that URL; the item's path stays as above |
 
@@ -27,7 +27,7 @@ Example, for a movie on a media server:
 
 **Locally kept state is keyed by the stable path:** stream details Kodi detected itself. Play state (play count, last played, resume point) belongs to the backend. A backend that doesn't keep it has none for now, as Kodi ignores what it lists and keeps none itself. Keeping it in Kodi is a possible follow-up, see [Follow-up: item state Kodi keeps for backends](#follow-up-item-state-kodi-keeps-for-backends). For backends that keep play state, local state isn't mixed in.
 
-**Code that inspects the path before playback** (stack and disc detection, the resume menu, file-mode filters, lookups next to the file) reads the item's source description instead, which comes with the listing. Only the URL comes at play time.
+**Code that inspects the path before playback** (stack and disc detection, the resume menu, file-mode filters, lookups next to the file) reads the item's source description instead, which comes with the listing. Only the URL comes at play time. For now the description gives the MIME type, and Kodi resolves a backend item before its stack, disc stub and playlist checks, so a backend can resolve to a stack, a disc image or a Blu-ray folder.
 
 **Local items keep their file and `videodb://` paths**, which are already stable.
 
@@ -65,7 +65,7 @@ Later, not part of this change: showing in the smart playlist editor which backe
 
 **Changed art gets a new URL**, e.g. with a version or hash in it, as Jellyfin's `tag=`. Kodi never checks cached `http(s)` art for changes, and cached art also shows while a backend is down.
 
-**Access description (phase 6, next to resolving sources).** Without it, a backend whose server needs credentials has to put them into its art URLs, and those URLs are the keys of the texture cache and are stored in favourites. A backend may give art as a path relative to its server; Kodi stores `media://backends/<provider>/<instance>/art/<relative path>` as the stable URL (key of the texture cache, favourites). Once per session the backend describes its access: base URL plus optional query parameters and headers (tokens). On a cache miss Kodi builds the real URL from it, with no call into the backend. On a changed token or address the backend sends a new description, and on 401/403 Kodi asks once. The description is kept in memory only. Absolute art URLs keep working unchanged.
+**Access description (phase 6, next to resolving sources).** Without it, a backend whose server needs credentials has to put them into its art URLs, and those URLs are the keys of the texture cache and are stored in favourites. A backend may give art as a path relative to its server (a path without a protocol); Kodi stores `media://backends/<provider>/<instance>/art/<relative path>` as the stable URL (key of the texture cache, favourites). Once per session the backend describes its access: base URL plus optional query parameters and headers (tokens). On a cache miss Kodi builds the real URL from it, with no call into the backend. On a changed token or address the backend tells Kodi, which asks for the description again when it next needs it; on 401/403 Kodi asks once. The description is kept in memory only and forgotten when the backend's session ends. This applies to an item's art, its cast's thumbnails and the images it offers to choose from; a chosen image goes back to the backend as the path it gave. Absolute art URLs keep working unchanged.
 
 **Cache size:** Kodi's image cache cleaner already removes art unused for 30 days. Replaced art is cleared right away once change notifications exist: Kodi compares an item's old and new art.
 
