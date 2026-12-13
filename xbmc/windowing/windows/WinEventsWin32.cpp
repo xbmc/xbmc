@@ -798,13 +798,18 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
           const DWORD displayState = *reinterpret_cast<const DWORD*>(setting->Data);
           const auto& components = CServiceBroker::GetAppComponents();
           const auto appPower = components.GetComponent<CApplicationPowerHandling>();
-          // Kodi's own DPMS transition is not a suspend; do not stop playback.
-          if ((displayState == 0 || displayState == 1) && !appPower->IsDPMSActive())
+          // Kodi's own display-off is not a suspend; only ignore screen-off
+          // notifications caused by Kodi's DPMS state.
+          if (displayState == 1)
           {
-            if (displayState == 1 && CWin32PowerSyscall::IsSuspendReported())
+            if (CWin32PowerSyscall::IsSuspendReported())
               CWin32PowerSyscall::SetOnResume();
             else
-              CWin32PowerSyscall::HandleModernStandbyDisplayState(displayState == 1);
+              CWin32PowerSyscall::HandleModernStandbyDisplayState(true);
+          }
+          else if (displayState == 0 && !appPower->IsDPMSActive())
+          {
+            CWin32PowerSyscall::HandleModernStandbyDisplayState(false);
           }
         }
         return TRUE;
