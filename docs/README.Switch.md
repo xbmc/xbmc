@@ -64,10 +64,11 @@ The platform sets `HOME`, `KODI_HOME` and `KODI_BIN_HOME` to
 directory and its `temp` subdirectory when missing. A distribution with a
 different root must change those constants in `PlatformSwitch.cpp`.
 
-Horizon has no time zone database, so the platform defaults `TZ` to `CST6CDT`
-(US Central). Create `sdmc:/switch/kodi/timezone.txt` containing a POSIX TZ
-string such as `EST5EDT` or `Europe/Berlin`'s `CET-1CEST,M3.5.0,M10.5.0/3` to
-override it. The value is read once at startup.
+Horizon has no time zone database. The platform asks the console's time service
+for the current UTC offset and builds a fixed POSIX `TZ` string from it, falling
+back to UTC. Create `sdmc:/switch/kodi/timezone.txt` containing a POSIX TZ
+string such as `EST5EDT` or `CET-1CEST,M3.5.0,M10.5.0/3` to override it
+(including DST rules). The value is read once at startup.
 
 ## Optional binary add-ons
 

@@ -194,11 +194,11 @@ extern "C" void switch_preinit()
   setenv("TMPDIR", "/switch/kodi/temp", 1);
   setenv("OS", "Switch", true);
 
-  // Horizon has no timezone database and nothing sets TZ, so newlib's localtime()
-  // reports UTC (Kodi's clock was 6 hours ahead here). Provide a POSIX TZ string;
-  // /switch/kodi/timezone.txt overrides the default, e.g. "EST5EDT" or "CST6CDT".
+  // Horizon has no timezone database. Prefer /switch/kodi/timezone.txt, then the
+  // console's own time zone offset from the time service, then UTC. The old
+  // CST6CDT fallback made every console without the file show US Central time.
   {
-    char tz[64] = "CST6CDT";
+    char tz[64] = {};
     if (FILE* file = std::fopen("/switch/kodi/timezone.txt", "r"))
     {
       if (std::fgets(tz, sizeof(tz), file))
@@ -208,14 +208,36 @@ extern "C" void switch_preinit()
       }
       std::fclose(file);
     }
-    if (tz[0] != '\0')
+
+    if (tz[0] == '\0')
     {
-      setenv("TZ", tz, 1);
-      tzset();
-      char buf[96];
-      std::snprintf(buf, sizeof(buf), "timezone TZ=%s", tz);
-      switch_trace(buf);
+      u64 timestamp = 0;
+      TimeCalendarTime calendar{};
+      TimeCalendarAdditionalInfo info{};
+      if (R_SUCCEEDED(timeGetCurrentTime(TimeType_UserSystemClock, &timestamp)) &&
+          R_SUCCEEDED(timeToCalendarTimeWithMyRule(timestamp, &calendar, &info)))
+      {
+        // The time service reports seconds east of UTC; POSIX TZ strings use the
+        // opposite sign. A fixed offset is used because newlib has no tzdata.
+        const int offset = info.offset;
+        const int absOffset = offset < 0 ? -offset : offset;
+        const char* name = info.timezoneName[0] != '\0' ? info.timezoneName : "UTC";
+        if (offset == 0)
+          std::snprintf(tz, sizeof(tz), "%s0", name);
+        else
+          std::snprintf(tz, sizeof(tz), "%s%c%d:%02d", name, offset > 0 ? '-' : '+',
+                        absOffset / 3600, (absOffset % 3600) / 60);
+      }
     }
+
+    if (tz[0] == '\0')
+      std::strcpy(tz, "UTC0");
+
+    setenv("TZ", tz, 1);
+    tzset();
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "timezone TZ=%s", tz);
+    switch_trace(buf);
   }
 
   // Python: point the interpreter at the stdlib on the SD card, but only when it
