@@ -723,7 +723,7 @@ bool CRenderSystemDX::InitGUIShader()
 
 void CRenderSystemDX::SetAlphaBlendEnable(bool enable)
 {
-  if (!m_bRenderCreated)
+  if (!m_bRenderCreated || m_BlendEnabled == enable)
     return;
 
   m_deviceResources->GetD3DContext()->OMSetBlendState(enable ? m_BlendEnableState.Get() : m_BlendDisableState.Get(), nullptr, 0xFFFFFFFF);
