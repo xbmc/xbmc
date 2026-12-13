@@ -30,6 +30,10 @@
 #include "music/MusicFileItemClassify.h"
 #include "network/NetworkFileItemClassify.h"
 #include "profiles/ProfileManager.h"
+#include "pvr/channels/PVRChannel.h"
+#if defined(TARGET_SWITCH)
+#include "pvr/epg/EpgInfoTag.h"
+#endif
 #include "settings/AdvancedSettings.h"
 #include "settings/MediaSettings.h"
 #include "settings/SettingsComponent.h"
@@ -49,12 +53,45 @@
 #include <chrono>
 #include <memory>
 
+#if defined(TARGET_SWITCH)
+#include <switch.h>
+#endif
+
 using namespace KODI;
 using namespace std::chrono_literals;
+
+namespace
+{
+#if defined(TARGET_SWITCH)
+/*! \brief Tell Horizon that media is playing, so it leaves the panel alone.
+ *
+ * Horizon runs its own inactivity timer and dims the screen unless the running
+ * application declares that it is playing media. A controller was the only input
+ * the console was counting, so the panel dimmed in the middle of a film once it
+ * powered off. Auto sleep is disabled while playing for the same reason, and both
+ * are cleared when playback ends, or the console never sleeps again.
+ */
+void SetSwitchMediaPlaybackState(bool playing)
+{
+  static bool s_playing{false};
+  if (playing == s_playing)
+    return;
+
+  s_playing = playing;
+  appletSetAutoSleepDisabled(playing);
+  appletSetMediaPlaybackState(playing);
+  CLog::Log(LOGDEBUG, "Switch: media playback {}", playing ? "on" : "off");
+}
+#endif
+} // namespace
 
 void CApplicationPlayerCallback::OnPlayBackEnded()
 {
   CLog::LogF(LOGDEBUG, "call");
+
+#if defined(TARGET_SWITCH)
+  SetSwitchMediaPlaybackState(false);
+#endif
 
   CServiceBroker::GetAppComponents().GetComponent<CApplicationContentGeometry>()->Clear();
 
@@ -86,6 +123,20 @@ bool ShouldUpdateStreamDetails(const CFileItem& file)
 void CApplicationPlayerCallback::OnPlayBackStarted(const CFileItem& file)
 {
   CLog::LogF(LOGDEBUG, "call");
+
+#if defined(TARGET_SWITCH)
+  // VIDEO::IsVideo() deliberately reports false for PVR items, but a live TV
+  // channel or a TV guide item is a video as far as Horizon's dim timer is
+  // concerned. Radio channels are excluded so audio playback does not pin the
+  // panel on. Set the state in both directions: switching from a TV channel to
+  // radio reuses the video player and only sends another playback-started.
+  const auto channel = file.GetPVRChannelInfoTag();
+  const auto epgTag = file.GetEPGInfoTag();
+  const bool isVideo = VIDEO::IsVideo(file) || (channel != nullptr && !channel->IsRadio()) ||
+                       (channel == nullptr && epgTag != nullptr && !epgTag->IsRadio());
+  SetSwitchMediaPlaybackState(isVideo);
+#endif
+
   std::shared_ptr<CFileItem> itemCurrentFile;
 
   // check if VideoPlayer should set file item stream details from its current streams
@@ -464,6 +515,11 @@ void CApplicationPlayerCallback::OnPlayerCloseFile(const CFileItem& file,
 
 void CApplicationPlayerCallback::OnPlayBackPaused()
 {
+#if defined(TARGET_SWITCH)
+  // A paused video is not playing anything; let Horizon keep its normal timers.
+  SetSwitchMediaPlaybackState(false);
+#endif
+
 #ifdef HAS_PYTHON
   CServiceBroker::GetXBPython().OnPlayBackPaused();
 #endif
@@ -474,6 +530,11 @@ void CApplicationPlayerCallback::OnPlayBackPaused()
 
 void CApplicationPlayerCallback::OnPlayBackResumed()
 {
+#if defined(TARGET_SWITCH)
+  if (CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->IsPlayingVideo())
+    SetSwitchMediaPlaybackState(true);
+#endif
+
 #ifdef HAS_PYTHON
   CServiceBroker::GetXBPython().OnPlayBackResumed();
 #endif
@@ -485,6 +546,10 @@ void CApplicationPlayerCallback::OnPlayBackResumed()
 void CApplicationPlayerCallback::OnPlayBackStopped()
 {
   CLog::LogF(LOGDEBUG, "call");
+
+#if defined(TARGET_SWITCH)
+  SetSwitchMediaPlaybackState(false);
+#endif
 
   CServiceBroker::GetAppComponents().GetComponent<CApplicationContentGeometry>()->Clear();
 

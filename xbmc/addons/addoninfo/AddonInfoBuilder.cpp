@@ -819,7 +819,9 @@ bool CAddonInfoBuilder::GetTextList(const tinyxml2::XMLElement* element,
 const char* CAddonInfoBuilder::GetPlatformLibraryName(const tinyxml2::XMLElement* element)
 {
   const char* libraryName = nullptr;
-#if defined(TARGET_ANDROID)
+#if defined(TARGET_SWITCH)
+  libraryName = element->Attribute("library_switch");
+#elif defined(TARGET_ANDROID)
   libraryName = element->Attribute("library_android");
 #elif defined(TARGET_LINUX) || defined(TARGET_FREEBSD)
 #if defined(TARGET_FREEBSD)
@@ -852,74 +854,76 @@ bool CAddonInfoBuilder::PlatformSupportsAddon(const AddonInfoPtr& addon)
     return true;
 
   std::vector<std::string> supportedPlatforms = {
-    "all",
-#if defined(TARGET_ANDROID)
-    "android",
+      "all",
+#if defined(TARGET_SWITCH)
+      "switch",
+#elif defined(TARGET_ANDROID)
+      "android",
 #if defined(__ARM_ARCH_7A__)
-    "android-armv7",
+      "android-armv7",
 #elif defined(__aarch64__)
-    "android-aarch64",
+      "android-aarch64",
 #elif defined(__i686__)
-    "android-i686",
+      "android-i686",
 #elif defined(__x86_64__)
-    "android-x86_64",
+      "android-x86_64",
 #else
     #warning no architecture dependant platform tag
 #endif
 #elif defined(TARGET_FREEBSD)
-    "freebsd",
+      "freebsd",
 #elif defined(TARGET_LINUX)
-    "linux",
+      "linux",
 #if defined(__ARM_ARCH_7A__)
-    "linux-armv7",
+      "linux-armv7",
 #elif defined(__aarch64__)
-    "linux-aarch64",
+      "linux-aarch64",
 #elif defined(__ARM_ARCH_8A__)
       "linux-armv8",
 #elif defined(__i686__)
-    "linux-i686",
+      "linux-i686",
 #elif defined(__x86_64__)
-    "linux-x86_64",
+      "linux-x86_64",
 #else
     #warning no architecture dependant platform tag
 #endif
 #elif defined(TARGET_WINDOWS_DESKTOP)
-    "windx",
-    "windows",
+      "windx",
+      "windows",
 #if defined(_M_IX86)
-    "windows-i686",
+      "windows-i686",
 #elif defined(_M_AMD64)
-    "windows-x86_64",
+      "windows-x86_64",
 #elif defined(_M_ARM64)
-    "windows-arm64",
+      "windows-arm64",
 #else
 #error no architecture dependant platform tag
 #endif
 #elif defined(TARGET_WINDOWS_STORE)
-    "windowsstore",
+      "windowsstore",
 #elif defined(TARGET_DARWIN_EMBEDDED)
-    "darwin_embedded",
+      "darwin_embedded",
 #if defined(TARGET_DARWIN_IOS)
-    "ios",
+      "ios",
 #if defined(__aarch64__)
-    "ios-aarch64",
+      "ios-aarch64",
 #else
 #warning no architecture dependant platform tag
 #endif
 #elif defined(TARGET_DARWIN_TVOS)
-    "tvos",
-    "tvos-aarch64",
+      "tvos",
+      "tvos-aarch64",
 #endif
 #elif defined(TARGET_WASM)
       "wasm",
 #elif defined(TARGET_DARWIN_OSX)
-    "osx",
+      "osx",
 #if defined(__x86_64__)
-    "osx64",
-    "osx-x86_64",
+      "osx64",
+      "osx-x86_64",
 #elif defined(__aarch64__)
-    "osxarm64",
-    "osx-arm64",
+      "osxarm64",
+      "osx-arm64",
 #else
 #warning no architecture dependant platform tag
 #endif

@@ -36,8 +36,10 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <memory>
 #include <system_error>
 #include <thread>
 #include <variant>
@@ -141,6 +143,13 @@ XBPython::~XBPython()
   XBMC_TRACE;
   CServiceBroker::GetAnnouncementManager()->RemoveAnnouncer(this);
 
+#if defined(TARGET_SWITCH)
+  // Py_Finalize() is not safe to call during Kodi shutdown on Horizon: it waits
+  // for every Python thread and runs atexit/stdio teardown, which never
+  // completes here and leaves the console stuck on the exit screen with the
+  // log ending at "Stopping all". The process is about to terminate anyway, so
+  // skip finalisation entirely (the OS reclaims the memory).
+#else
   if (Py_IsInitialized())
   {
     // Uninitialize() kept the GIL for scripts or interpreters that are left, or it's lost
@@ -156,6 +165,7 @@ XBPython::~XBPython()
 
     Py_Finalize();
   }
+#endif
 }
 
 #define LOCK_AND_COPY(type, dest, src) \
@@ -611,6 +621,100 @@ std::optional<bool> XBPython::RunWithGil(const std::function<bool()>& fn)
   if (m_gilLost)
     return {};
 
+#if defined(TARGET_SWITCH)
+  // devkitPro's libstdc++ is built without pthread condition variables:
+  // condition_variable::notify_all() throws __concurrence_broadcast_error on
+  // every call, so the handshake below uses atomics and polling instead.
+  struct SwitchGilWait
+  {
+    std::atomic<bool> started{false};
+    std::atomic<bool> done{false};
+    std::atomic<bool> keep{false};
+    std::atomic<bool> ran{false};
+    // 0 = pending, 1 = helper admitted, 2 = caller abandoned. Whoever wins the
+    // exchange is the only side allowed to proceed past the deadline.
+    std::atomic<int> admission{0};
+  };
+
+  // A C call can hold the GIL for good, and there's no timed way to take it, so
+  // wait on a helper thread. A helper that gets the GIL too late keeps it, so
+  // the script that held it doesn't run on while Kodi is torn down. fn only
+  // runs while the caller waits for it.
+  auto wait = std::make_shared<SwitchGilWait>();
+  try
+  {
+    // pthread_detach() is a stub here (ENOSYS); the helper must outlive this
+    // call because it can park holding the GIL, so its handle is leaked.
+    new std::thread(
+        [wait, fn]
+        {
+          PyThreadState* ts = PyThreadState_New(PyInterpreterState_Main());
+          if (ts != nullptr)
+            PyEval_RestoreThread(ts);
+
+          wait->started.store(true);
+          if (ts == nullptr)
+          {
+            wait->done.store(true);
+            return;
+          }
+          int expected = 0;
+          if (!wait->admission.compare_exchange_strong(expected, 1))
+          {
+            // The caller gave up before this helper got the GIL. Keep holding it
+            // and never run the callback it was waiting for.
+            for (;;)
+              std::this_thread::sleep_for(std::chrono::hours(1));
+          }
+
+          wait->ran.store(true);
+          const bool keep = fn();
+          if (!keep)
+          {
+            PyThreadState_Clear(ts);
+            PyThreadState_DeleteCurrent();
+          }
+          wait->keep.store(keep);
+          wait->done.store(true);
+
+          if (keep)
+          {
+            // Hold the GIL until the process exits, as the caller expects.
+            for (;;)
+              std::this_thread::sleep_for(std::chrono::hours(1));
+          }
+        });
+  }
+  catch (const std::system_error& e)
+  {
+    CLog::LogF(LOGERROR, "no thread to take the GIL: {}", e.what());
+    return {};
+  }
+
+  const auto deadline = std::chrono::steady_clock::now() + GIL_WAIT;
+  while (!wait->started.load() && !wait->done.load() && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+
+  if (!wait->started.load() && !wait->done.load())
+  {
+    int expected = 0;
+    if (wait->admission.compare_exchange_strong(expected, 2))
+    {
+      m_gilLost = true;
+      CLog::Log(LOGERROR,
+                "XBPython: could not take the GIL within {} s, not running any more Python",
+                std::chrono::duration_cast<std::chrono::seconds>(GIL_WAIT).count());
+      return {};
+    }
+    // The helper was admitted just before the deadline. Wait for it to finish
+    // instead of leaving a callback that may outlive its caller.
+  }
+  while (!wait->done.load())
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  if (!wait->ran.load())
+    CLog::LogF(LOGERROR, "PyThreadState_New failed");
+  return wait->keep.load();
+#else
   // A C call can hold the GIL for good, and there's no timed way to take it, so wait on a
   // helper thread. A helper that gets the GIL too late keeps it, so the script that held it
   // doesn't run on while Kodi is torn down. Its thread state is in the main interpreter, which
@@ -618,7 +722,7 @@ std::optional<bool> XBPython::RunWithGil(const std::function<bool()>& fn)
   auto wait = std::make_shared<GilWait>();
   try
   {
-    std::thread(
+    auto helper = std::make_unique<std::thread>(
         [wait, fn]
         {
           PyThreadState* ts = PyThreadState_New(PyInterpreterState_Main());
@@ -648,8 +752,8 @@ std::optional<bool> XBPython::RunWithGil(const std::function<bool()>& fn)
           wait->cv.notify_all();
           if (keep)
             wait->Park(lock);
-        })
-        .detach();
+        });
+    helper->detach();
   }
   catch (const std::system_error& e)
   {
@@ -672,6 +776,7 @@ std::optional<bool> XBPython::RunWithGil(const std::function<bool()>& fn)
   if (!wait->keep)
     CLog::LogF(LOGERROR, "PyThreadState_New failed");
   return wait->keep;
+#endif
 }
 
 void XBPython::Process()
