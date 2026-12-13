@@ -11,6 +11,8 @@
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPowerHandling.h"
 
+#include "platform/win32/powermanagement/Win32PowerSyscall.h"
+
 #include <atomic>
 
 #include <windows.h>
@@ -82,8 +84,9 @@ void CWinIdleTimer::StartZero()
   // During video playback the persistent power request handles this, so avoid
   // the periodic calls that abort Modern Standby's Screen Off phase. All other
   // activity paths still need to reset the Windows idle timers here.
-  if (!appPower->IsDPMSActive() && !GetKeepAwakeRequest().IsActive())
-    SetThreadExecutionState(ES_SYSTEM_REQUIRED|ES_DISPLAY_REQUIRED);
+  if (!appPower->IsDPMSActive() && !GetKeepAwakeRequest().IsActive() &&
+      !CWin32PowerSyscall::IsModernStandbyDisplayOff())
+    SetThreadExecutionState(ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
   CStopWatch::StartZero();
 }
 
@@ -100,7 +103,7 @@ void CWinIdleTimer::SetKeepAwake(bool active)
   {
     const auto& components = CServiceBroker::GetAppComponents();
     const auto appPower = components.GetComponent<CApplicationPowerHandling>();
-    if (!appPower->IsDPMSActive())
+    if (!appPower->IsDPMSActive() && !CWin32PowerSyscall::IsModernStandbyDisplayOff())
       SetThreadExecutionState(ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
   }
 }

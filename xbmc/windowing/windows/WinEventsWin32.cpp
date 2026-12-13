@@ -796,8 +796,16 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
             setting->DataLength == sizeof(DWORD))
         {
           const DWORD displayState = *reinterpret_cast<const DWORD*>(setting->Data);
-          if (displayState == 0 || displayState == 1)
-            CWin32PowerSyscall::HandleModernStandbyDisplayState(displayState == 1);
+          const auto& components = CServiceBroker::GetAppComponents();
+          const auto appPower = components.GetComponent<CApplicationPowerHandling>();
+          // Kodi's own DPMS transition is not a suspend; do not stop playback.
+          if ((displayState == 0 || displayState == 1) && !appPower->IsDPMSActive())
+          {
+            if (displayState == 1 && CWin32PowerSyscall::IsSuspendReported())
+              CWin32PowerSyscall::SetOnResume();
+            else
+              CWin32PowerSyscall::HandleModernStandbyDisplayState(displayState == 1);
+          }
         }
         return TRUE;
       }
@@ -813,7 +821,8 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
       {
         CLog::Log(LOGDEBUG,"WM_POWERBROADCAST: PBT_APMRESUMEAUTOMATIC event was sent");
         CWinIdleTimer::ResetKeepAwake();
-        CWin32PowerSyscall::HandleModernStandbyDisplayState(true);
+        if (!CWin32PowerSyscall::IsSuspendReported())
+          CWin32PowerSyscall::HandleModernStandbyDisplayState(true);
         CWin32PowerSyscall::SetOnResume();
       }
       break;

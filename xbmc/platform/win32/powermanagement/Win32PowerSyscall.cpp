@@ -23,6 +23,8 @@ extern HWND g_hWnd;
 
 bool CWin32PowerSyscall::m_OnResume = false;
 bool CWin32PowerSyscall::m_OnSuspend = false;
+bool CWin32PowerSyscall::m_suspendReported = false;
+bool CWin32PowerSyscall::m_modernStandbyDisplayOff = false;
 
 IPowerSyscall* CWin32PowerSyscall::CreateInstance()
 {
@@ -157,6 +159,7 @@ void CWin32PowerSyscall::HandleModernStandbyDisplayState(bool displayOn)
 
   if (displayOn)
   {
+    m_modernStandbyDisplayOff = false;
     // Same as the regular wake path. RestorePlayerState() consumes the saved
     // item, so a later OnWake() cannot start playback a second time.
     CServiceBroker::GetPowerManager().RestorePlayerState();
@@ -165,6 +168,7 @@ void CWin32PowerSyscall::HandleModernStandbyDisplayState(bool displayOn)
   {
     // Same as the regular sleep path: remember the playback position and stop
     // before Windows enters the Screen Off phase.
+    m_modernStandbyDisplayOff = true;
     CServiceBroker::GetPowerManager().StorePlayerState();
     g_application.StopPlaying();
     CWinIdleTimer::ResetKeepAwake();
@@ -221,6 +225,8 @@ bool CWin32PowerSyscall::PumpPowerEvents(IPowerEventsCallback *callback)
   {
     callback->OnWake();
     m_OnResume = false;
+    m_suspendReported = false;
+    m_modernStandbyDisplayOff = false;
     return true;
   }
   else

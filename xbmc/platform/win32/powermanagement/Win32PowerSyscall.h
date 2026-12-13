@@ -55,8 +55,17 @@ public:
   virtual bool PumpPowerEvents(IPowerEventsCallback *callback);
 
   static void SetOnResume() { m_OnResume = true; }
-  static void SetOnSuspend() { m_OnSuspend = true; }
+  static void SetOnSuspend()
+  {
+    m_OnSuspend = true;
+    m_suspendReported = true;
+  }
   static bool IsSuspending() { return m_OnSuspend; }
+  // A suspend was reported and OnWake has not finished. While set, playback
+  // restore is deferred to OnWake instead of running in the window procedure.
+  static bool IsSuspendReported() { return m_suspendReported; }
+  // Modern Standby has turned the display off; idle-timer resets must not wake it.
+  static bool IsModernStandbyDisplayOff() { return m_modernStandbyDisplayOff; }
 
   // Modern Standby (S0 low power idle): reuse the regular sleep/wake player
   // state handling - store and stop playback when the display goes off, and
@@ -70,5 +79,6 @@ private:
 
   static bool m_OnResume;
   static bool m_OnSuspend;
-
+  static bool m_suspendReported;
+  static bool m_modernStandbyDisplayOff;
 };
