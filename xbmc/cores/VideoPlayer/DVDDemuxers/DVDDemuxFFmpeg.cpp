@@ -1517,7 +1517,15 @@ bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
         // force eof
         // files of realtime streams may grow
         if (!m_pInput->IsRealtime())
+        {
           m_pInput->Close();
+          // drop what was read ahead from the input, or it is still played out
+          if (m_ioContext)
+          {
+            avio_flush(m_ioContext);
+            avformat_flush(m_pFormatContext);
+          }
+        }
         else
           ret = 0;
       }
