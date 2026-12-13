@@ -3570,6 +3570,40 @@ void CVideoPlayer::HandleMessages()
         }
       }
     }
+    else if (pMsg->IsType(CDVDMsg::PLAYER_AUDIO_UNSUPPORTED))
+    {
+      const SUnsupportedStreamMsg& msg =
+          std::static_pointer_cast<CDVDMsgType<SUnsupportedStreamMsg>>(pMsg)->m_value;
+
+      // the stream may have been changed since
+      if (m_pDemuxer && STREAM_SOURCE_MASK(m_CurrentAudio.source) == STREAM_SOURCE_DEMUX &&
+          m_CurrentAudio.demuxerId == msg.demuxerId && m_CurrentAudio.id == msg.streamId &&
+          m_CurrentAudio.hint.codec == msg.codec)
+      {
+        CLog::Log(LOGWARNING, "VideoPlayer: audio stream {} can't be decoded. Stream disabled.",
+                  msg.streamId);
+
+        // same as for a codec that fails to open
+        CDemuxStream* stream = m_pDemuxer->GetStream(msg.demuxerId, msg.streamId);
+        if (stream)
+          stream->disabled = true;
+
+        CloseStream(m_CurrentAudio, false);
+        OpenDefaultStreams(false);
+        UpdateContentState(); // nothing may have been opened
+
+        if (m_CurrentAudio.id >= 0)
+        {
+          CDVDMsgPlayerSeek::CMode mode;
+          mode.time = static_cast<int>(GetUpdatedTime());
+          mode.backward = true;
+          mode.accurate = true;
+          mode.trickplay = true;
+          mode.sync = true;
+          m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
+        }
+      }
+    }
     else if (pMsg->IsType(CDVDMsg::PLAYER_SET_VIDEOSTREAM))
     {
       auto pMsg2 = std::static_pointer_cast<CDVDMsgPlayerSetVideoStream>(pMsg);

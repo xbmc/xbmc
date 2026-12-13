@@ -22,6 +22,12 @@ extern "C" {
 #include <libavutil/opt.h>
 }
 
+namespace
+{
+// Packets ffmpeg has to refuse, before any frame is decoded, for the stream to be unsupported
+constexpr int MAX_UNSUPPORTED_PACKETS = 3;
+} // namespace
+
 CDVDAudioCodecFFmpeg::CDVDAudioCodecFFmpeg(CProcessInfo &processInfo) : CDVDAudioCodec(processInfo)
 {
   m_pCodecContext = NULL;
@@ -119,6 +125,10 @@ bool CDVDAudioCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
     av_opt_set_double(m_pCodecContext, "drc_scale", static_cast<double>(applyDrc),
                       AV_OPT_SEARCH_CHILDREN);
 
+  // The height channels of immersive AC-4 have no output layout
+  if (hints.codec == AV_CODEC_ID_AC4)
+    av_opt_set(m_pCodecContext, "downmix", "5.1", AV_OPT_SEARCH_CHILDREN);
+
   if (avcodec_open2(m_pCodecContext, pCodec, NULL) < 0)
   {
     CLog::Log(LOGDEBUG,"CDVDAudioCodecFFmpeg::Open() Unable to open codec");
@@ -194,6 +204,9 @@ bool CDVDAudioCodecFFmpeg::AddData(const DemuxPacket &packet)
     return false;
   }
 
+  if (ret == AVERROR_PATCHWELCOME && !m_hasDecoded)
+    m_unsupportedPackets++;
+
   return true;
 }
 
@@ -251,6 +264,8 @@ int CDVDAudioCodecFFmpeg::GetData(uint8_t** dst)
   int ret = avcodec_receive_frame(m_pCodecContext, m_pFrame);
   if (!ret)
   {
+    m_hasDecoded = true;
+
     if (m_pFrame->nb_side_data)
     {
       for (int i = 0; i < m_pFrame->nb_side_data; i++)
@@ -352,6 +367,11 @@ int CDVDAudioCodecFFmpeg::GetProfile()
   if (m_pCodecContext)
     return m_pCodecContext->profile;
   return 0;
+}
+
+bool CDVDAudioCodecFFmpeg::IsStreamUnsupported() const
+{
+  return !m_hasDecoded && m_unsupportedPackets >= MAX_UNSUPPORTED_PACKETS;
 }
 
 static unsigned count_bits(int64_t value)

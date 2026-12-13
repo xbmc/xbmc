@@ -111,6 +111,7 @@ bool CVideoPlayerAudio::OpenStream(CDVDStreamInfo hints)
 void CVideoPlayerAudio::OpenStream(CDVDStreamInfo& hints, std::unique_ptr<CDVDAudioCodec> codec)
 {
   m_pAudioCodec = std::move(codec);
+  m_unsupportedReported = false;
 
   m_processInfo.ResetAudioCodecInfo();
 
@@ -458,6 +459,14 @@ void CVideoPlayerAudio::Process()
       if (ProcessDecoderOutput(audioframe))
       {
         onlyPrioMsgs = true;
+      }
+      else if (!m_unsupportedReported && m_pAudioCodec->IsStreamUnsupported())
+      {
+        m_unsupportedReported = true;
+        m_messageParent.Put(std::make_shared<CDVDMsgType<SUnsupportedStreamMsg>>(
+            CDVDMsg::PLAYER_AUDIO_UNSUPPORTED,
+            SUnsupportedStreamMsg{m_streaminfo.demuxerId, m_streaminfo.uniqueId,
+                                  m_streaminfo.codec}));
       }
     }
     else if (pMsg->IsType(CDVDMsg::PLAYER_DISPLAY_RESET))

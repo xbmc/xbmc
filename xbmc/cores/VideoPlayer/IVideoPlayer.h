@@ -14,6 +14,11 @@
 #include <utility>
 #include <vector>
 
+extern "C"
+{
+#include <libavcodec/codec_id.h>
+}
+
 #define VideoPlayer_AUDIO    1
 #define VideoPlayer_VIDEO    2
 #define VideoPlayer_SUBTITLE 3
@@ -70,6 +75,13 @@ struct SStateMsg
 {
   IDVDStreamPlayer::ESyncState syncState;
   int player;
+};
+
+struct SUnsupportedStreamMsg
+{
+  int64_t demuxerId;
+  int streamId;
+  AVCodecID codec;
 };
 
 class CDVDVideoCodec;

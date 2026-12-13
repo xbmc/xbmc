@@ -118,6 +118,11 @@ public:
    */
   virtual int GetProfile() { return 0; }
 
+  /*
+   * should return true if the codec opened, but can't decode what the stream contains
+   */
+  virtual bool IsStreamUnsupported() const { return false; }
+
 protected:
   CProcessInfo &m_processInfo;
 };
