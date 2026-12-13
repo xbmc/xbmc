@@ -10,7 +10,6 @@
 
 #include "InfoBool.h"
 
-#include <list>
 #include <stack>
 #include <utility>
 #include <vector>
@@ -30,9 +29,9 @@ public:
   }
   void Initialize(CGUIInfoManager* infoMgr) override;
 
-  void Update(int contextWindow, const CGUIListItem* item) override;
-
 private:
+  bool Evaluate(int contextWindow, const CGUIListItem* item) const override;
+
   int m_condition;             ///< actual condition this represents
 };
 
@@ -49,9 +48,9 @@ public:
 
   void Initialize(CGUIInfoManager* infoMgr) override;
 
-  void Update(int contextWindow, const CGUIListItem* item) override;
-
 private:
+  bool Evaluate(int contextWindow, const CGUIListItem* item) const override;
+
   typedef enum
   {
     OPERATOR_NONE  = 0,
@@ -105,7 +104,7 @@ private:
 
   private:
     node_type_t m_type;
-    std::list<InfoSubexpressionPtr> m_children;
+    std::vector<InfoSubexpressionPtr> m_children;
   };
 
   static operator_t GetOperator(char ch);

@@ -11,7 +11,7 @@
 #include "GUIInfoManager.h"
 #include "utils/log.h"
 
-#include <list>
+#include <iterator>
 #include <memory>
 #include <stack>
 
@@ -23,12 +23,12 @@ void InfoSingle::Initialize(CGUIInfoManager* infoMgr)
   m_condition = m_infoMgr->TranslateSingleString(m_expression, m_listItemDependent);
 }
 
-void InfoSingle::Update(int contextWindow, const CGUIListItem* item)
+bool InfoSingle::Evaluate(int contextWindow, const CGUIListItem* item) const
 {
   // use propagated context in case this info has the default context (i.e. if not tied to a specific window)
   // its value might depend on the context in which the evaluation was called
   int context = m_context == DEFAULT_CONTEXT ? contextWindow : m_context;
-  m_value = m_infoMgr->GetBool(m_condition, context, item);
+  return m_infoMgr->GetBool(m_condition, context, item);
 }
 
 void InfoExpression::Initialize(CGUIInfoManager* infoMgr)
@@ -41,27 +41,23 @@ void InfoExpression::Initialize(CGUIInfoManager* infoMgr)
   }
 }
 
-void InfoExpression::Update(int contextWindow, const CGUIListItem* item)
+bool InfoExpression::Evaluate(int contextWindow, const CGUIListItem* item) const
 {
   // use propagated context in case this info expression has the default context (i.e. if not tied to a specific window)
   // its value might depend on the context in which the evaluation was called
   int context = m_context == DEFAULT_CONTEXT ? contextWindow : m_context;
-  m_value = m_expression_tree->Evaluate(context, item);
+  return m_expression_tree->Evaluate(context, item);
 }
 
 /* Expressions are rewritten at parse time into a form which favours the
- * formation of groups of associative nodes. These groups are then reordered at
- * evaluation time such that nodes whose value renders the evaluation of the
- * remainder of the group unnecessary tend to be evaluated first (these are
- * true nodes for OR subexpressions, or false nodes for AND subexpressions).
- * The end effect is to minimise the number of leaf nodes that need to be
- * evaluated in order to determine the value of the expression. The runtime
- * adaptability has the advantage of not being customised for any particular skin.
+ * formation of groups of associative nodes. Evaluating a group stops at the
+ * first node whose value renders the remainder of the group unnecessary (true
+ * nodes for OR subexpressions, or false nodes for AND subexpressions).
  *
  * The modifications to the expression at parse time fall into two groups:
  * 1) Moving logical NOTs so that they are only applied to leaf nodes.
- *    For example, rewriting ![A+B]|C as !A|!B|C allows reordering such that
- *    any of the three leaves can be evaluated first.
+ *    For example, rewriting ![A+B]|C as !A|!B|C allows the three leaves
+ *    to be evaluated as a single group.
  * 2) Combining adjacent AND or OR operations such that each path from the root
  *    to a leaf encounters a strictly alternating pattern of AND and OR
  *    operations. So [A|B]|[C|D+[[E|F]|G] becomes A|B|C|[D+[E|F|G]].
@@ -84,12 +80,14 @@ InfoExpression::InfoAssociativeGroup::InfoAssociativeGroup(
 
 void InfoExpression::InfoAssociativeGroup::AddChild(const InfoSubexpressionPtr &child)
 {
-  m_children.push_front(child); // largely undoes the effect of parsing right-associative
+  // largely undoes the effect of parsing right-associative
+  m_children.insert(m_children.begin(), child);
 }
 
 void InfoExpression::InfoAssociativeGroup::Merge(const std::shared_ptr<InfoAssociativeGroup>& other)
 {
-  m_children.splice(m_children.end(), other->m_children);
+  m_children.insert(m_children.end(), std::make_move_iterator(other->m_children.begin()),
+                    std::make_move_iterator(other->m_children.end()));
 }
 
 bool InfoExpression::InfoAssociativeGroup::Evaluate(int contextWindow, const CGUIListItem* item)
@@ -98,21 +96,13 @@ bool InfoExpression::InfoAssociativeGroup::Evaluate(int contextWindow, const CGU
    * A AND B == !(!A OR !B)
    * to convert ANDs into ORs
    */
-  std::list<InfoSubexpressionPtr>::iterator last = m_children.end();
-  std::list<InfoSubexpressionPtr>::iterator it = m_children.begin();
-  bool use_and = (m_type == NODE_AND);
-  bool result = use_and ^ (*it)->Evaluate(contextWindow, item);
-  while (!result && ++it != last)
+  const bool use_and = (m_type == NODE_AND);
+  for (const auto& child : m_children)
   {
-    result = use_and ^ (*it)->Evaluate(contextWindow, item);
-    if (result)
-    {
-      /* Move this child to the head of the list so we evaluate faster next time */
-      m_children.push_front(*it);
-      m_children.erase(it);
-    }
+    if (use_and ^ child->Evaluate(contextWindow, item))
+      return !use_and;
   }
-  return use_and ^ result;
+  return use_and;
 }
 
 /* Expressions are parsed using the shunting-yard algorithm. Binary operators
