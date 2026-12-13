@@ -430,7 +430,12 @@ int SqliteDatabase::connect(bool create)
       sqlite3_file* filePtr = nullptr;
       if (sqlite3_file_control(conn, "main", SQLITE_FCNTL_FILE_POINTER, &filePtr) == SQLITE_OK &&
           filePtr && filePtr->pMethods)
-        filePtr->pMethods->xFileSize(filePtr, &fileSize);
+      {
+        // On fstat failure FileSize() reports zero; keep -1 so the check below
+        // cannot delete a database that is actually there.
+        if (filePtr->pMethods->xFileSize(filePtr, &fileSize) != SQLITE_OK)
+          fileSize = -1;
+      }
 
       CLog::Log(LOGINFO, "SqliteDatabase(Switch): {} create={} size={} tables={} prep={} msg={}",
                 db_fullpath, create, (long long)fileSize, tableCount, prepRc, sqlite3_errmsg(conn));
@@ -554,6 +559,12 @@ int SqliteDatabase::copy(const char* backup_name)
   SwitchPrepareDbFile(backup_path, true);
   rc = sqlite3_open_v2(backup_path.c_str(), &pFile, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE,
                        SwitchVfs());
+  if (rc == SQLITE_OK)
+  {
+    // The backup destination writes too; creating its rollback journal on the SD
+    // card fails like the connection path, so use the same in-memory journal.
+    sqlite3_exec(pFile, "PRAGMA journal_mode=MEMORY", nullptr, nullptr, nullptr);
+  }
 #else
   rc = sqlite3_open(backup_path.c_str(), &pFile);
 #endif
