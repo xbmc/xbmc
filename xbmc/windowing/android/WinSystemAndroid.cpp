@@ -47,6 +47,16 @@
 using namespace KODI;
 using namespace std::chrono_literals;
 
+namespace
+{
+bool IsSameMode(const RESOLUTION_INFO& a, const RESOLUTION_INFO& b)
+{
+  return a.iScreenWidth == b.iScreenWidth && a.iScreenHeight == b.iScreenHeight &&
+         (a.dwFlags & D3DPRESENTFLAG_MODEMASK) == (b.dwFlags & D3DPRESENTFLAG_MODEMASK) &&
+         std::fabs(a.fRefreshRate - b.fRefreshRate) < FLT_EPSILON;
+}
+} // unnamed namespace
+
 CWinSystemAndroid::CWinSystemAndroid()
 {
   m_displayWidth = 0;
@@ -172,7 +182,10 @@ void CWinSystemAndroid::UpdateResolutions(bool bUpdateDesktopRes)
     CLog::Log(LOGWARNING, "CWinSystemAndroid::{} failed.", __FUNCTION__);
   }
 
-  const RESOLUTION_INFO resWindow = CDisplaySettings::GetInstance().GetResolutionInfo(RES_WINDOW);
+  CDisplaySettings& displaySettings = CDisplaySettings::GetInstance();
+  CGraphicContext& gfx = GetGfxContext();
+
+  const RESOLUTION_INFO resWindow = displaySettings.GetResolutionInfo(RES_WINDOW);
 
   RESOLUTION_INFO resDesktop;
   if (bUpdateDesktopRes)
@@ -186,42 +199,32 @@ void CWinSystemAndroid::UpdateResolutions(bool bUpdateDesktopRes)
           resDesktop.fRefreshRate > 0.0f)
       {
         // The current mode may be absent from Android's supported modes.
-        CServiceBroker::GetWinSystem()->GetGfxContext().ResetOverscan(resDesktop);
-        CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP) = resDesktop;
+        gfx.ResetOverscan(resDesktop);
+        displaySettings.GetResolutionInfo(RES_DESKTOP) = resDesktop;
       }
     }
   }
   else
   {
     // Do not replace Kodi's desktop res, just update the data.
-    resDesktop = CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP);
+    resDesktop = displaySettings.GetResolutionInfo(RES_DESKTOP);
   }
 
-  CDisplaySettings::GetInstance().ClearCustomResolutions();
+  displaySettings.ClearCustomResolutions();
 
   for (auto& res : resolutions)
   {
-    CServiceBroker::GetWinSystem()->GetGfxContext().ResetOverscan(res);
-    CDisplaySettings::GetInstance().AddResolutionInfo(res);
+    gfx.ResetOverscan(res);
+    displaySettings.AddResolutionInfo(res);
 
-    if (resDesktop.iScreenWidth == res.iScreenWidth &&
-        resDesktop.iScreenHeight == res.iScreenHeight &&
-        (resDesktop.dwFlags & D3DPRESENTFLAG_MODEMASK) == (res.dwFlags & D3DPRESENTFLAG_MODEMASK) &&
-        std::fabs(resDesktop.fRefreshRate - res.fRefreshRate) < FLT_EPSILON)
-    {
-      CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP) = res;
-    }
+    if (IsSameMode(resDesktop, res))
+      displaySettings.GetResolutionInfo(RES_DESKTOP) = res;
 
-    if (resWindow.iScreenWidth == res.iScreenWidth &&
-        resWindow.iScreenHeight == res.iScreenHeight &&
-        (resWindow.dwFlags & D3DPRESENTFLAG_MODEMASK) == (res.dwFlags & D3DPRESENTFLAG_MODEMASK) &&
-        std::fabs(resWindow.fRefreshRate - res.fRefreshRate) < FLT_EPSILON)
-    {
-      CDisplaySettings::GetInstance().GetResolutionInfo(RES_WINDOW) = res;
-    }
+    if (IsSameMode(resWindow, res))
+      displaySettings.GetResolutionInfo(RES_WINDOW) = res;
   }
 
-  CDisplaySettings::GetInstance().ApplyCalibrations();
+  displaySettings.ApplyCalibrations();
 }
 
 void CWinSystemAndroid::OnTimeout()
