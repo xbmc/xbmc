@@ -1,0 +1,127 @@
+# Library model: storage, model, presentation (needs discussion)
+
+Today the local library mixes three things: how items are stored (tables), what they are (movies, versions, people, sets) and how they're shown (`videodb://` paths that mirror the tables, `CFileItem`s carrying database ids). With several backends these need to be separate:
+
+```mermaid
+flowchart LR
+  subgraph S["Storage (each backend's own business)"]
+    DB[(video / music database)]
+    MS[(media server)]
+    UP[(UPnP server)]
+  end
+  subgraph M["Library model (what crosses the backend boundary)"]
+    N["nodes: items and collections<br/>identity, metadata, variants, sources, links"]
+  end
+  subgraph P["Presentation (Kodi)"]
+    V["media:// tree, library nodes, combined views,<br/>version list or chooser, CFileItem, ListItem.*"]
+  end
+  DB --> N
+  MS --> N
+  UP --> N
+  N --> V
+  V -- "edits (one change set per item)" --> N
+```
+
+- **Storage** is each backend's business. Kodi core doesn't care whether an item is a table row, a server item or a disc.
+- **The model** is what backends answer in and what edits target: nodes with identity, metadata, variants, sources and typed links.
+- **Presentation** is Kodi's: paths, views, which relations are shown and how (e.g. versions as a list or a chooser, as the existing "flatten versions" setting decides). Backends don't shape it.
+
+The model doesn't replace the info tags: metadata fields stay in `CVideoInfoTag` / `CMusicInfoTag`. It adds what the tags can't express: identity, variants, sources and typed relations. A node becomes a `CFileItem` only when it's shown. The `CFileItem` keeps a shared, read-only pointer to its record (as it holds the info tags); copies share it, and an edit produces a new record that reaches other windows through the existing update message or a refresh.
+
+## Building blocks of the model
+
+| Building block | What it is | Suggested properties |
+|---|---|---|
+| **Reference** | which item, collection or person something is; part of every node | backend instance (`<provider>/<instance>`), type, id (a string, unique within the instance); external ids (IMDb, TMDB, TVDB, MusicBrainz, TMDB collection, …) |
+| **Media item** | something you watch or listen to: movie, episode, music video, song, picture, … | reference; metadata (the existing info tag: title, plot, cast, ratings, …); default variant; hints for the listing (has variants, has extras, has related); play state if it has no variants |
+| **Variant** | one form of a media item: an edition or a quality, the same item in another format | reference; parent reference; edition (free label: "Theatrical", "Director's Cut – Remastered"); metadata overriding the parent's (art, runtime, title suffix); stream details (which give the quality); play state (play count, last played, resume point); sources |
+| **Source** | where a variant is played from; nothing of its own to show. Several sources of one variant are interchangeable copies (alternatives), not pieces | id; owner (the backend that resolves it); a description that comes with the listing: kind (file, disc image, disc folder, stream), ordered parts (a stack is one source with several parts), container, locator (disc playlist or title, start/end time); the URL, listed for local sources, resolved by the owner at play time for remote ones |
+| **Collection** | a node that holds other nodes: set, TV show, season, artist, album, extras folder | reference; metadata (title, plot, art); children, possibly of several types (a set with movies and series); each child's position (episode number, track number, order in a set) |
+| **Facet value** | something items are browsed by: genre, studio, country, tag, year | value (its label); optionally an id per backend; merged by value across backends in combined views |
+| **Person** | someone linked to items: actor, director, composer, artist, … | reference; name; art; external ids; date of birth (with the name, the merge key for people without a shared external id). Roles aren't properties of the person; they sit on the link to each item (one link per role). Video people and music artists are separate sets of ids for now |
+| **Link** | a relation between two nodes (see the next table) | the relation; the two references; what belongs to the relation itself: position (child), role (person), label (related: sequel, soundtrack, …) |
+
+An **extra** isn't a building block of its own: it's a media item or a collection that is linked to its parent by the *extra* relation, with an optional label (trailer, featurette, deleted scene).
+
+## Relations between nodes
+
+| Relation | Between | Carries | Example |
+|---|---|---|---|
+| **child** (browse) | container → item | position (track, episode, collection order) | show → season → episode, album → song, set → movies |
+| **variant** | same media type, one level | the variant node holds the edition; quality follows from its streams | theatrical and director's cut of a movie, 4K and 1080p side by side, a song as FLAC and MP3 |
+| **extra** | item → items or collections | | trailers, featurettes, structured bonus material |
+| **related** | any type ↔ any type, symmetric | optional label (sequel, spin-off, soundtrack, …) | Star Trek TNG ↔ its movies, a movie ↔ its soundtrack album |
+| **person** | person ↔ item | role (actor, director, composer, …); one link per role | an actor who also directed the film |
+
+Below a variant, **sources** say where it is played from: a file, a stream, a disc playlist. Most variants have one source. Several sources are interchangeable copies of the same content (the same file over SMB and NFS, locally and on a server, on two servers after folding duplicates); Kodi picks one at play time, by availability or preference. The parts of a stack aren't several sources but ordered parts of one source: all of them are needed for one playback. Sources have nothing of their own to show.
+
+```mermaid
+flowchart TB
+  SET["set: Star Trek Collection"]
+  TNG["tvshow: Star Trek: TNG"]
+  S1["season 1"]
+  E1["episode 1×01"]
+  FC["movie: First Contact<br/>(default variant: Theatrical)"]
+  INS["movie: Insurrection"]
+  V1["variant movie<br/>edition: Theatrical · 1080p"]
+  V2["variant movie<br/>edition: Director's Cut – Remastered · 4K"]
+  V3["variant movie<br/>edition: Director's Cut – Remastered · 1080p"]
+  SRC1["source: file.mkv"]
+  SRC2["source: disc.iso, playlist 00012"]
+  EX["extras: Behind the scenes"]
+  P["person: Jonathan Frakes"]
+  ALB["album: First Contact (soundtrack)"]
+
+  SET -- child --> FC
+  SET -- child --> INS
+  TNG -- child --> S1 -- child --> E1
+  TNG <-- related --> FC
+  TNG <-- related --> INS
+  FC -- variant --> V1
+  FC -- variant --> V2
+  FC -- variant --> V3
+  V1 -. source .-> SRC1
+  V2 -. source .-> SRC2
+  FC -- extra --> EX
+  P -- "person: actor" --> FC
+  P -- "person: director" --> FC
+  FC <-- "related: soundtrack" --> ALB
+```
+
+**Rules**
+
+- **Variant or separate item?** Same identity in the external system the backend follows means variant: a director's cut or remaster of a movie has the same IMDb/TMDB id, and a remastered song keeps its MusicBrainz recording id. Different identity means a separate item, linked through **related** if at all: a live recording has its own recording id and lives on its own album. The backend decides; the model allows both.
+- **Variants are regular nodes of the item's type** (a movie's variants are movies) with their own reference. They inherit what they don't override (plot, cast) and override what differs (art, runtime, streams). The **edition** belongs to the variant node; quality isn't a tag but follows from its stream details.
+- **One level:** variants have no variants; two qualities of one edition are siblings. The parent is the logical item with a default variant, as in the local database today; an item without variants needs no variant node.
+- **Relations are generic, not per media type.** Movie + variant is what skins know as `videoversion`; song + variant or picture + variant (RAW + JPEG) need no new kind. Existing types such as `VIDEO_VERSION` stay as mappings at the boundary, like `ACTOR` / `DIRECTOR` / `WRITER` map to person + role.
+- **Variant or source?** If the user sees and chooses it with its own metadata, it's a variant. If it's a technical detail with nothing to show (a disc playlist, the parts of a stack, the episodes of a multi-episode file), it's a source. Several episodes can share one source with different locators, e.g. one Blu-ray ISO. Copies that differ in something the user cares about (edition, quality) are variants; identical copies are sources of one variant.
+- **Collections can be mixed and ordered.** A set holds its members as children, possibly of several types (media server collections hold movies and series), with an order on the membership link. A collection is a container; **related** is a link between peers.
+- **Editing a relation** stays with the backend or service that holds it.
+
+**Resolving relations**
+
+The far end of a relation (variant, extra, related item, collection member, person) can be named in two ways, and whoever can resolve it answers:
+
+| Target named by | Resolved by | Example |
+|---|---|---|
+| **internal reference** `{backend instance, type, id}` | the backend that owns the id | a media server linking a series to a movie by its own item id; the local database's movie ↔ TV show link; Jellyfin media sources as variants |
+| **external ids** (IMDb, TMDB, TVDB, MusicBrainz, a TMDB collection id, …) | any backend, provider or service that knows items with those ids | TNG's movies found in the local library and on a server by their TMDB ids; an extras service listing trailers for a TMDB id; "the 4K copy on server B" as a variant; collection members by a TMDB collection id |
+
+- **Providers don't have to own the node they add to.** A backend answers for its own items and can also offer its items as variants, extras or related items of another backend's node, matched by external ids. A service owns no browsable library at all and only answers relation lookups (extras, trailers, related media).
+- **Kodi asks every provider that can answer for the node's type and merges the results.** Every result carries its own reference, so drilling in, playback and edits reach its owner; `ListItem.Backend*` shows where it comes from.
+- **The same match by external ids folds duplicates in phase 6 (library model)**, so it's built once. A folded node belongs to Kodi and consists of members, one per backend; what goes to which member is in [Paths](paths.md#three-kinds-of-paths). Episode orders (aired, DVD, …) are no variants but alternative arrangements of the same episodes, chosen per show (same place).
+- **Targets nobody can resolve** (a related movie in no library, a server that's offline) are left out, or shown as unavailable where that's useful (e.g. "missing from the collection").
+- **Cost:** resolving by external ids may ask several providers, so it happens lazily (info dialog, play time) and is cached; listings carry at most a hint that relations exist.
+
+**Loading relations lazily**
+
+Asking several backends and services per listed item would make every listing as slow as the slowest provider. So:
+
+- **Listings carry hints only:** "has variants", "has extras", "has related". The local database already computes the first two per row; media servers usually send them with their listings (e.g. a media source count). Providers matching by external ids contribute no hints.
+- **Details are resolved on demand:** in the info dialog, at play time (version chooser), or when a skin asks about an item that has no hint. The GUI evaluates only visible items, so on-demand resolving is naturally limited to what's on screen. Infolabels are evaluated on the GUI thread, so the first answer is the hint (or "unknown", i.e. false); a background job resolves the item and refreshes it.
+- **Results are cached** per item reference and dropped when the item or its backend changes.
+- **For skins this means** relation flags from other providers may arrive a moment later; flags from the item's own backend are there with the listing.
+- **Artwork and stream details of backend items** load for visible items first, not for the whole listing up front.
+- **Play state** belongs to the variant, not to its sources (as the local database keeps it per file and media servers per media source), so watched state and resume point survive switching between copies; a parent's watched state is derived from its variants.
+
+This should be settled before the binary API (phase 7) freezes the backend boundary: backends answer in model records, and edits name the item by its reference rather than by a GUI item.

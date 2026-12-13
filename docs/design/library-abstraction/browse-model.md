@@ -1,0 +1,283 @@
+# Browse model and identity
+
+## Nodes and the listing call
+
+A node is `{kind, reference, parent}`. Collections (genre, set, show, season, artist, album, …) and items are both nodes. One listing call answers everything: "children of this node, of this kind, narrowed by this `CLibraryQuery`".
+
+**Every backend has the same two calls, both required:** (see [Library backends](backends.md#the-interface))
+
+- **a listing:** the children of a node, or only the items with given ids (such as several changed items at once);
+- **one item by its reference,** with the same detail sets. Kodi uses it wherever it needs exactly one item: an item that changed, the item a listing of its children is named after, the item an info dialog shows with all its details.
+
+How a backend answers either call is its own business. It may answer one item from its cache, with one request to its server, or with its own listing by id.
+
+Examples of listing requests:
+
+| What the user opens | Kind | Parent | Query, sort, page |
+|---|---|---|---|
+| Movies › Titles | movies | none | sort by title, items 0–199 |
+| Movies › Genres › Action | movies | none | rule `genre is Action` |
+| a TV show | seasons | the show | |
+| In-progress episodes | episodes | none | rule `inprogress = true`, sort by last played |
+| several changed movies | movies | none | ids `4711`, `4712` |
+
+## What a listed item carries
+
+A listed item carries a **base set**, plus the **detail sets** the caller asks for.
+
+The base set is what Kodi's own listings of the item's type carry without extra details, for example a movie's title, plot, year, genres, rating, runtime, play state and art, or an album's title, artists, year, genres and art.
+
+Detail sets are larger parts of an item that not every listing needs. Each media type has its own. The ones that exist today are those of video items (`cast`, `ratings`, `tag`, `uniqueid`, `streamdetails`, `showlink`, `bookmark`), following what the video database loads on request; other types get theirs when a caller needs them.
+
+Kodi's callers already ask for details: JSON-RPC `Files.GetDirectory` by the properties a client wants, the movie assets node for stream details. A request names the sets it needs, and a backend may always answer with more. For example, the info dialog of a movie asks for one item with `cast` and `streamdetails`; the movie titles listing asks for the base set only.
+
+### The art of an item's parents
+
+An item also carries the art of the items that hold it, named with the holder's type as prefix: a song carries its album's thumb as `album.thumb` and its artist's fanart as `artist.fanart`; an episode carries `season.poster` and `tvshow.fanart`. The prefix keeps several holders apart (an episode shows its season's poster and its show's fanart side by side) and an item with several holder types unambiguous (a song's album and artist). These are the names skins already use and the local databases already give.
+
+An item without art of a type shows the art of that type of its nearest holder that has it: a song without a thumb shows `album.thumb`, an episode without fanart `season.fanart`, else `tvshow.fanart`. "Nearest" follows the type structure (see "Type structure"): going up one holder at a time, and for an item with several holder types in the order they are declared (album before artist for a song). Kodi sets this as an art fallback, so the item's own art always comes first.
+
+The holders' art comes from two places:
+1. **The backend** sends it with the item, as media servers already have it on every item (Jellyfin's `AlbumPrimaryImageTag`, `ParentBackdropImageTags`, …). This works in every listing.
+2. **Kodi** resolves it, once an item carries its holders' references: for items that lack a holder's art, in the background after the listing is shown, one request per backend and holder type for all the holders of the listing, and cached. In a listing of a holder (an album's songs) Kodi already has the holder.
+
+With custom types, a skin can't know the holder types' names. For generic views Kodi then also offers `parent.<art type>`: the same nearest holder's art under a fixed name (a song's `parent.thumb` is `album.thumb`, an episode's `parent.fanart` is `season.fanart`, else `tvshow.fanart`). It needs no new data, only the name.
+
+## Item references
+
+An item reference is `{backend instance, MEDIA::TYPE, id (string)}`, plus the external ids the backend knows (IMDb, TMDB, TVDB, MusicBrainz). For example:
+
+| Part | Value |
+|---|---|
+| backend instance | `library.backend.mediaserver/srv-4f2a.anna` |
+| type | `movie` |
+| id | `4711` |
+| external ids | `imdb: tt0117731`, `tmdb: 199` |
+
+The id is the backend's own and only unique within its instance. Paths are built from the reference (see [Paths](paths.md)).
+
+## People
+
+**People are one kind, `PERSON`**; the role (actor, director, composer, …) belongs to the link between person and item. This matches the existing storage and how media servers model people. `ACTOR` / `DIRECTOR` / `WRITER` map to `PERSON` + role.
+
+## Content types
+
+What a backend serves is declared and organised by **content type**, not by Kodi's UI sections
+(`video`, `music`): servers organise their libraries the same way (Jellyfin, Emby and Plex
+libraries are movies, TV shows, music, music videos, home videos, photos, …), and a movies-only
+server shouldn't be asked for TV shows, show TV show nodes, or take the TV shows off their local
+paths.
+
+- **Kodi's content types** are the combined `media://` sections: `movies`, `tvshows` (with
+  seasons and episodes), `musicvideos`, `music` (artists, albums, songs). Kodi knows their
+  group (see below), nodes, fields and sort methods.
+- **Declared vs. present:** the add-on declares the content types it *can* serve
+  (`addon.xml`, e.g. `content="movies tvshows"`); what an instance *has* is learned at runtime
+  (asked when it connects, kept current by change notifications). A Jellyfin server with only a
+  movies library shows no TV show nodes.
+- Kodi asks a backend only for content types it serves and has; "local only" (the local library's
+  paths, see [paths](paths.md)) is decided per content type.
+
+## Media groups
+
+A **media group** is the kind of media a content type is. Kodi's groups are `video`, `audio`,
+`picture` and `game`; type add-ons can declare more (see [Custom media groups](#custom-media-groups)).
+A group decides *where* Kodi shows a content type, not *how* its items play.
+
+- **Kodi's content types have a built-in group:** movies, TV shows and music videos are video,
+  music is audio. (`MediaGroup` in `library/LibraryNode.h`, `CMediaPath::GroupOf()`; picture and
+  game join with their first content types.)
+- **Uses:** which window and library nodes show a backend (`library://video/` lists backends with
+  a video content type, `library://music/` those with an audio one), `Library.HasContent`-style
+  conditions, settings such as default views and sort, and skins choosing views and features.
+- **Playback doesn't follow the group:** each item's source carries a MIME type, and Kodi picks
+  the player, picture viewer or RetroPlayer from it. A content type can be in more than one group
+  (Jellyfin's "home videos and photos").
+- **"Audio", not "music":** audiobooks and podcasts are audio but not music. The groups are their
+  own type rather than Kodi's `MediaSection` (sources and windows: video, music, pictures,
+  programs, files, games), whose "music" is kept in users' `sources.xml`; the music window and
+  library show the audio group.
+- **Custom content types declare their group(s)** in their type declaration (see below).
+- **Kodi had no such map before.** `MediaSection` is a fixed list, and the windows and the
+  `library://video/` and `library://music/` roots are tied to it in code. Groups are declared,
+  like content types, so a new kind of media needs no change to that list.
+
+### Custom media groups
+
+A type add-on can declare a group of its own, for a kind of media that fits none of Kodi's, such
+as books. A group is declared once and named like custom types (`x-…`, unique across type
+add-ons, a stable API as its name ends up in saved paths); content types of any type add-on can
+then name it.
+
+```xml
+<addon id="library.type.books" name="Books" version="1.0.0" provider-name="…">
+  <extension point="kodi.library.types">
+    <group id="x-books" label="30200" icon="resources/books.png"/>
+    <contenttype id="x-audiobooks" group="audio x-books" label="30201">
+      <itemtype id="x-audiobook"/>
+    </contenttype>
+    <contenttype id="x-comics" group="x-books" label="30202">
+      <itemtype id="x-comicseries">
+        <holds type="x-comic" shows="playstate"/>
+      </itemtype>
+      <itemtype id="x-comic"/>
+    </contenttype>
+  </extension>
+  <extension point="xbmc.addon.metadata">…</extension>
+</addon>
+```
+
+Here audiobooks show both in the music library and with the books; comics only with the books.
+
+**What a custom group gets from the start**, as for Kodi's groups:
+
+- a library root built from its content types and their nodes (`library://x-books/`), with its
+  own `backends` node (`group="x-books"`);
+- the `Library.HasContent`-style conditions, so skins can tell whether it has content;
+- skins choosing views and features by it.
+
+**What follows with a generic library window:** a window of its own, which can show any group, an
+entry for skins' home menus, and per-group settings such as default views and sort. Until then
+its content is reached through its library nodes and `media://` paths, for example as a widget or
+a favourite.
+
+Kodi's own groups are declared the same way, by the system type add-on (see below); their windows
+stay the existing video, music, pictures and games windows.
+
+## Type structure
+
+Which item types may hold which is declared once, for Kodi's types and custom ones alike, and is
+the foundation core features build on, not a detail of custom types.
+
+- **Each item type declares the types it may hold:** tvshow holds season and episode, season
+  episode, set movie, album song, artist album, song and musicvideo. Only item types take part:
+  `music` and `video` are media groups, not types an item has. Declaring children is what
+  makes a type a collection. `*` declares a collection of any types (a server's folders and box
+  sets, playlists). A type declares every type it can hold directly: a show holds episodes as
+  well as seasons, for servers whose shows have no seasons (flattened seasons are only a way of
+  showing a show, not its structure).
+- **Each held type comes with the aspects of it the holder shows:** data the holder takes from
+  its children, named as capabilities (`playstate`, `userrating`, …). A season, show, set and
+  album show their children's `playstate` (watched counts, in progress); an artist shows nothing
+  of its albums, songs and music videos. A collection that declares nothing shows nothing. A
+  holder's own data (its rating, its title) isn't declared here.
+
+  ```xml
+  <itemtype id="tvshow">
+    <holds type="season" shows="playstate"/>
+    <holds type="episode" shows="playstate"/>
+  </itemtype>
+  ```
+- **Kodi builds its lookup tables from it** in one place, the media types of the media core,
+  which the library and the GUI both build on: a type's possible
+  parents, the chains up to the top (episode → season → tvshow), whether a type is a collection,
+  and which types a change affects: the type, and going up step by step, every type that holds
+  the last one and shows one of the changed aspects (episode → season → tvshow for a play state
+  change; a rating of an episode affects episodes only). A change that names no aspects may be
+  of anything and goes up along every relation that shows something. Added and removed items
+  always affect the types holding them (counts, empty collections).
+- **Core features use the tables**, not their own type checks:
+  - the folder role: whether an item is a folder follows from its type alone, so Kodi gives a
+    collection a folder path (its identity path ends in `/`), opens it as a listing, and
+    "play all", queueing and context menus need no call to the backend;
+  - reloading: a library event carries the types its change affects, so listeners need no
+    lookup; windows and widgets reload when they list one of them (an episode watched reloads
+    the TV shows widget, whose watched counts come from it; an episode rated doesn't);
+  - acting on a collection through its items (marking a season watched marks its episodes);
+  - going up from an item (to its season, show, set or album);
+  - the art of an item's holders: which holder's art an item shows when it has none of its own
+    (see "The art of an item's parents").
+- **Listing is unchanged:** Kodi asks for "children of this node" and the backend may answer
+  with mixed types; a type it didn't declare is listed, with a warning, and is in no table, so
+  its changes reload only listings of its own type and `*` collections.
+- **Declared on the parent,** so a type add-on can collect another add-on's type without changing
+  it. Kodi's own structure is a C++ table until its types move into the system type add-on (see
+  below); custom types declare it in their type add-on.
+
+## Type declarations and custom types
+
+A backend can offer content of types Kodi doesn't know (home videos, podcasts, audiobooks, photos,
+a ROM collection, …). Types, Kodi's included, are declared in one format by **type add-ons**
+(extension point `kodi.library.types`); backends only say which declared content types they serve.
+
+- **One declaration format** for a content type: id, media group(s) (Kodi's or declared ones), label (the add-on's
+  `strings.po`), icon, its item types with their child types (the type structure above; a
+  collection holds other nodes, see [library model](library-model.md)), its browse nodes, and the sort and filter
+  criteria it supports. Sketch of a shared type add-on:
+
+  ```xml
+  <addon id="library.type.homevideos" name="Home videos" version="1.0.0" provider-name="…">
+    <extension point="kodi.library.types">
+      <contenttype id="x-homevideos" group="video picture" label="30100" icon="resources/homevideos.png">
+        <!-- an event holds home videos and shows their play state (watched counts) -->
+        <itemtype id="x-event">
+          <holds type="x-homevideo" shows="playstate"/>
+        </itemtype>
+        <itemtype id="x-homevideo"/>
+        <!-- browse nodes besides the generic "titles" -->
+        <node id="events" lists="x-event"/>
+        <sort>title dateadded date</sort>
+        <filter>title date tag</filter>
+      </contenttype>
+    </extension>
+    <extension point="xbmc.addon.metadata">…</extension>
+  </addon>
+  ```
+- **Kodi's own types** are declared the same way by a system add-on, `kodi.library.types`: shipped
+  with Kodi, required (can't be disabled), versioned with the code, like `xbmc.python`. Their
+  declaration drives browsing and presentation; the meaning code relies on (next episode, resume,
+  scrapers, JSON-RPC methods, skins' `Container.Content(movies)`) stays in typed C++ (`MEDIA::TYPE`)
+  and must match the declaration. The C++ section table of `CMediaPath` is that declaration until
+  it moves into the add-on.
+- **Custom types** come from type add-ons too: a shared one several backends import (e.g.
+  `library.type.homevideos`, so a Jellyfin and a Plex add-on mean the same home videos), or a
+  `kodi.library.types` extension in the backend's own add-on next to `kodi.library.backend`.
+  There are no types declared inside the backend extension: one code path.
+- **The collection role is per item type** (declared by its child types, see "Type structure"),
+  part of the type add-on's stable API. Kodi knows from a reference alone whether an item is a
+  folder; the backend may be offline, or the path a saved favourite. Servers are consistent per
+  type too (Jellyfin: `Series`, `Season`, `MusicAlbum`, `BoxSet`, `Folder` are folders). A backend
+  whose items differ uses two types (`x-album`, `x-photo`). Extras and multi-part movies aren't
+  children (relations, variants and sources).
+- **Names:** custom content type, item type and media group names start with `x-` (`CUSTOM_TYPE_PREFIX`), so they
+  can't clash with a type Kodi adds later; Kodi's names never do. A name is unique across type
+  add-ons: Kodi uses the first declaration and ignores another one with a warning; repository
+  review keeps names unique.
+- **An item type name means one thing, across every content type and group.** Item types aren't
+  namespaced by content type: references and identity paths (`…/items/<type>/<id>/`) name only
+  the type, and the type structure is declared once per type. So a photo album isn't an `album`,
+  which is Kodi's music album and holds songs; it is a type of its own, such as `x-photoalbum`
+  (or `photoalbum` if Kodi adopts pictures). Kodi's existing names (`album`, `artist`, `song`,
+  `set`, …) stay as they are, as skins, JSON-RPC, smart playlists and saved paths use them; a
+  new type takes a name that is still free.
+- **Every declared type is combined across the backends serving it** (`media://x-homevideos/…`),
+  like Kodi's own; with one backend the combined view shows that one. Per instance as always
+  (`media://backends/<provider>/<instance>/content/x-homevideos/…`).
+- **Type add-ons are a stable API:** node names and type names end up in saved paths
+  (favourites, widgets, playlists), so a new version may add nodes, item types and criteria, but
+  not rename or remove them.
+- **Promotion:** if Kodi adopts a common type later, its declaration can name the custom type it
+  replaces as an alias, so old `x-` paths keep working.
+- **In C++:** `MEDIA::TYPE` stays the core's type; a custom type is `TYPE::CUSTOM` with its name,
+  carried by `MEDIA::MediaType` in item references, kinds and requests. Names appear only at the
+  edges (paths, Python, skin labels).
+- **Sort and filter criteria declared per type.** Needed for custom types (Kodi has no fields for
+  them), and usable to extend Kodi's default set (a type add-on for a server that can sort by
+  "critic rating"). Kodi offers the declared criteria in sort menus and the filter dialog; the
+  query carries the declared field names; a backend still applies every rule or refuses.
+- **Skins** choose views and features by the item's MIME type, its group (`video`, `audio`,
+  `picture`, `game`) or its media type (`movie`, `tvshow`, `season`, `x-homevideo`, …).
+
+| Building block | For custom types |
+|---|---|
+| Declarations | type add-ons (`kodi.library.types`); Kodi's own in a required system add-on |
+| Media groups | Kodi's (`video`, `audio`, `picture`, `game`) or declared `x-` groups |
+| Server views (`…/<instance>/views/<view-id>/…`) | the structure is the backend's; Kodi only displays it |
+| Identity paths (`…/items/<type>/<id>/`) | Kodi's type names and declared `x-` names |
+| Browse paths | the declared nodes; a reserved generic one (`titles`) for every type; special lists (recently added, in progress) are queries, not paths |
+| Children | a collection declares its child types (or `*`); listed by "children of this node", possibly of mixed types |
+| Playback | `ResolveSource()` and Kodi's existing chain; the source description carries a MIME type, so Kodi picks the picture viewer, RetroPlayer or a player |
+| Merging | only by external ids of that type; without them, never |
+| Capabilities, play state, notifications, busy state | independent of the media type |
+| Metadata | the existing picture and game tags, or a minimal generic set (title, plot, art, date, properties) |
+| Combined views, special listings | every declared type |

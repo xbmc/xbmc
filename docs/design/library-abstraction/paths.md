@@ -1,0 +1,192 @@
+# Paths
+
+Kodi builds every path of backend content itself; backends set no paths and see none (see [Backends set no paths](#backends-set-no-paths)). This file lists the paths, explains which node gets which kind of path, and how nodes several backends have are combined.
+
+## Sections and instances
+
+| Path | Lists |
+|---|---|
+| `media://movies/…`, `media://tvshows/…`, `media://musicvideos/…`, `media://music/…` | **combined:** that media type from every instance, the local database included |
+| `media://backends/` | every backend instance |
+| `media://backends/<provider>/<instance>/` | how to browse one instance: "Library", plus "Server views" if offered |
+| `media://backends/<provider>/<instance>/content/movies/…` | one instance, by content type, Kodi's own and declared custom ones |
+| `media://backends/<provider>/<instance>/views/<view-id>/…` | one instance, by the server's own structure (phase 9) |
+| `media://backends/<provider>/<instance>/items/<type>/<id>/…` | one node of one instance, by its identity (see [Three kinds of paths](#three-kinds-of-paths)) |
+| `media://backends/<provider>/<instance>/art/<relative path>` | no listing: an image of the instance (see [Art paths](#art-paths)); a later addition |
+
+Below the section, combined and per instance alike, a path continues with `<node>/[<id>/…]`, for example `movies/titles/` or `tvshows/titles/<show>/<season>/`. The query is a URL option.
+
+Each level has fixed names: a section or `backends` at the top, and below an instance `content`, `views`, `items` or (later) `art`. So paths parse without a registry lookup, and nothing can clash.
+
+The instance level is called **`content/`, not `library/`**: it lists an instance's content types, browsed by Kodi's nodes. It is neither Kodi's library node structure (`library://`) nor the backend's own structure (`views/`). Its entry is still labelled "Library" in the GUI.
+
+## Library nodes for backends
+
+Where backends appear in Kodi's libraries is presentation, so it lives in `library://`, not in `media://`. The library node type `backends` lists the instances that serve a content type of its `group` (`video`, `audio`). Kodi ships one per library:
+
+```xml
+<!-- system/library/video/backends.xml -->
+<node order="70" type="backends" group="video" inline="true">
+  <label>24083</label>
+  <icon>DefaultNetwork.png</icon>
+</node>
+```
+
+Below an instance, the node lists the instance's content types of that group:
+
+```
+library://video/backends.xml/<provider>/<instance>/
+  → media://backends/<provider>/<instance>/content/movies/
+  → media://backends/<provider>/<instance>/content/tvshows/
+```
+
+- **Empty content types are hidden:** content types the instance reports having nothing of are left out, as Kodi's own nodes hide with `Library.HasContent()`. An instance that can't tell yet shows them all. The same applies to `media://…/<instance>/content/`.
+- **One content type opens directly:** an instance with only one content type in that group opens it directly, without the list in between.
+- **One instance:** `backend="<provider>/<instance>"` on the node pins it to one instance. Without a backend to list, the node is left out.
+
+### Inline nodes
+
+`inline="true"` on a library node that lists nodes (a node folder, a `backends` node) shows its nodes in the parent's listing, at the node's own position and with their own paths. With the node above, each backend instance appears next to Movies and TV shows in the video library, not inside a "Backends" folder. This is a generic node feature; nodes listing media items ignore it.
+
+### Customised library nodes
+
+Users with customised library nodes (a `library/video/` folder in their profile) don't get the shipped `backends` node, as for any node Kodi adds. They can add it themselves.
+
+## Three kinds of paths
+
+| Kind | For | Form |
+|---|---|---|
+| **Identity path** | every node of one backend that has an id: movie, episode, song, show, season, set, album, artist, person | `media://backends/<provider>/<instance>/items/<type>/<id>/`, variants `…/variants/<variant-id>` |
+| **Combined path** | every node with an identity **and an external id** in combined views (shows, seasons, sets, and playable items once duplicates are folded) | `media://<section>/<node>/<merge key>/…`, e.g. `media://tvshows/titles/tmdb:1399/1/` |
+| **Browse path** | nodes without an identity: sections, node lists, facet values, structure Kodi builds itself, server views | `media://movies/genres/Action/`, `…/<instance>/content/movies/titles/`, `…/<instance>/views/<view-id>/` |
+
+**One path per node and backend**, whichever listing shows it. Drilling into a show from the instance view or from a server view always goes to its identity path, which lists its seasons. A playable item's identity path is resolved at play time (see [Playback paths and special listings](playback-and-listings.md)). Ids are URL-encoded.
+
+A collection's identity path ends in `/`, as it opens as a listing; a playable item's path doesn't.
+
+### Example: one instance
+
+A media server with the backend id `library.backend.mediaserver/srv-4f2a.anna`, shortened to `…/srv-4f2a.anna/` below (the full form is `media://backends/library.backend.mediaserver/srv-4f2a.anna/`):
+
+| Node | Kind | Path |
+|---|---|---|
+| the instance | browse | `…/srv-4f2a.anna/` |
+| its movies | browse | `…/srv-4f2a.anna/content/movies/titles/` |
+| its action movies | browse | `…/srv-4f2a.anna/content/movies/genres/Action/` |
+| the movie "First Contact" (server id `4711`) | identity | `…/srv-4f2a.anna/items/movie/4711` |
+| its director's cut | identity | `…/srv-4f2a.anna/items/movie/4711/variants/4711-dc` |
+| the show "Star Trek: TNG" | identity | `…/srv-4f2a.anna/items/tvshow/s88/` |
+| its season 1 | identity | `…/srv-4f2a.anna/items/season/s88-1/` |
+| an episode of it | identity | `…/srv-4f2a.anna/items/episode/e9001` |
+| the movie's poster choices | art choices | `…/srv-4f2a.anna/items/movie/4711/artchoices/poster/` |
+| a poster given relative to the server (later) | art | `…/srv-4f2a.anna/art/images/4711/poster-ab12.jpg` |
+
+The same nodes in combined views, where several backends may have them:
+
+| Node | Kind | Path |
+|---|---|---|
+| all movies of every backend | browse | `media://movies/titles/` |
+| all action movies | browse | `media://movies/genres/Action/` |
+| the show (TMDB id 655) | combined | `media://tvshows/titles/tmdb:655/` |
+| its season 1 | combined | `media://tvshows/titles/tmdb:655/1/` |
+| the movie, before duplicates are folded (phase 6) | identity | `…/srv-4f2a.anna/items/movie/4711` |
+
+## Combined nodes
+
+**Combined nodes belong to Kodi, not to a backend.** They consist of members, one per backend that has the node:
+
+- a show with season 1 on one backend and season 2 on another lists both seasons;
+- the same season in the same episode order on both becomes one season node;
+- the same episode (same external id) on both becomes one item with the variants and sources of both.
+
+Combined paths are used even while only one backend has the node, so favourites and playlists survive a second backend appearing.
+
+### What goes where for a folded item
+
+| Action | Goes to |
+|---|---|
+| playback | a variant or source of any member, chosen by backend priority (local first) or by the user; Kodi asks its owner |
+| play state from playback | the member played |
+| explicit edits (watched, rating, title, art) | every member that supports them |
+| metadata shown | the member of the highest backend priority |
+| refresh and delete | the member the user picks (Kodi asks which backend) |
+
+Locally kept state is keyed by the member's identity or variant path, never by the combined path.
+
+### Merge key
+
+The merge key is an external id. Backends report every external id they know. Kodi keeps an equivalence table: ids reported together belong to the same node, transitively. The table is a cache that can be rebuilt.
+
+New paths use the group's id of the highest priority (e.g. tmdb > tvdb > imdb), but a path with any id of the group resolves, so a merge of two groups breaks nothing. Kodi asks backends with every id of the group.
+
+### No external id, no merging
+
+An item without an external id (home videos, …) keeps its identity path in combined views and is listed once per backend that has it.
+
+Titles, years or names are never a merge key: they aren't unique, and a wrong merge sends play state and edits to the wrong item. Items of two backends without a shared id stay separate entries. A manual "merge with" is a possible later addition.
+
+### External ids per media type
+
+External ids are per media type: tmdb / tvdb / imdb for video, MusicBrainz for music, and for media types to come (games, pictures, books) whatever ids exist for them, e.g. IGDB ids or ROM hashes for games, ISBN for books. A type without such ids is never merged.
+
+## TV shows: seasons and episode orders
+
+### Seasons and episodes
+
+Seasons below a combined show merge by season number within the same episode order (`media://tvshows/titles/tmdb:1399/1/`). The key builds on the show's external id, so it's unique. Season and episode numbers are plain integers (no padding); specials are season 0, as in Kodi and the large databases today.
+
+**Episodes are folded only by external id**, never by number: backends can number the same episode differently.
+
+### Episode orders
+
+A show can have several episode orders: aired, DVD, absolute, and the alternative orders of TMDB / TVDB. An order can move episodes between seasons, so it's chosen per show, not per season.
+
+- Every member reports the order or orders its numbers belong to (default: aired); a backend can offer several.
+- Orders aren't variants: they arrange the same episodes, so play state and edits stay on one episode.
+- The UI works as for versions and sets. Flattened (the default), the show lists its seasons in one order: the highest-priority member's, or the one last chosen, remembered per show. The user switches with a toggle or "sort by". Not flattened, drilling into the show lists its orders first.
+- The default order has no path segment, others do: `…/tmdb:1399/dvd/1/`.
+- Episodes without an external id appear only in their backend's order.
+- A show with one order looks as today.
+
+## Facets and people
+
+### Facet values
+
+Facet values (genres, years, studios, …) are merged by value: `media://movies/genres/Action/`.
+
+### People
+
+People are no facet values: two people can share a name, and merging them would mix their filmographies. People merge like other nodes, by external id (IMDb, TMDB, TVDB, MusicBrainz artist ids, …).
+
+Without a shared id, two backends' people merge only if the name **and** a distinguishing property match, such as the date of birth. Otherwise each backend's person is its own entry, leading to what that backend has of them: `media://backends/<provider>/<instance>/content/movies/actors/<id>/`. People never get a combined path keyed by name.
+
+The model and the backend interface carry external ids and the date of birth for people, whether or not a backend has them today. The local database stores neither yet and catches up later; until then its people aren't merged.
+
+## Art paths
+
+Art has two kinds of paths, and they never overlap: images, which are files, and art choices, which are browsed.
+
+| Path | What it is |
+|---|---|
+| an absolute URL, e.g. `https://server/Items/4711/Images/Primary?tag=ab12` | an image a backend gives as a full URL |
+| `media://backends/<provider>/<instance>/art/<relative path>` | an image a backend gives relative to its server (a later addition) |
+| `media://backends/<provider>/<instance>/items/<type>/<id>/artchoices/<art type>/` | the choices for one art type of an item, as listed in the art dialog |
+| `…/artchoices/<art type>/<folder id>/` | a folder of more choices that the backend listed there |
+
+**Images are files.** The path of an image is its stable URL and its key in the texture cache. A path relative to the server is turned into a real URL with the instance's access description (see [Playback paths and special listings](playback-and-listings.md#artwork)).
+
+**Choosing art is browsing.** The art choice folders are only browsed in the art dialog and are never stored as art; the images listed in them keep their own paths. The folder id is the backend's own; Kodi puts it into the path and passes it back unchanged.
+
+## Going up
+
+"Go up" from an identity path, after jumping in from a favourite or widget, leads to the instance's section.
+
+## The local databases
+
+The local databases appear under `media://backends/database/video/` and `media://backends/database/music/` as browse nodes and are listed like any backend. Their items keep their file and `videodb://` / `musicdb://` paths (see [The local database as a self-contained backend](local-database-backend.md#paths-during-the-transition)).
+
+`plugin://` is only used underneath, to call Python backends and to resolve playback. It's never a browse path, so backend items aren't plugin items.
+
+## Backends set no paths
+
+The backend interface takes listing requests only: a backend never builds a path and never gets one. The database's own paths stay inside the database backend.
