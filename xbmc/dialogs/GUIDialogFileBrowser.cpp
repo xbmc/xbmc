@@ -29,6 +29,7 @@
 #include "guilib/GUIWindowManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "messaging/ApplicationMessenger.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "network/GUIDialogNetworkSetup.h"
 #include "network/Network.h"
@@ -378,14 +379,22 @@ void CGUIDialogFileBrowser::Update(const std::string &strDirectory)
     CFileItemList items;
     std::string strParentPath;
 
-    CGetDirectoryItems runnable(m_rootDir, pathToUrl, items, m_useFileDirectories, false);
+    // Keeps the directory implementation, which holds what it needs from the user (a login)
+    CGetDirectoryItems runnable(m_rootDir, pathToUrl, items, m_useFileDirectories, true);
     // A sources or media change lists the root while this listing waits, which doesn't use the
-    // directory implementation: only the outermost listing ends the deferral
+    // directory implementation: only the outermost listing asks, releases it and ends the deferral
     const bool nested = m_listing;
     m_listing = true;
-    const bool finished = CGUIDialogBusy::Wait(&runnable, 100, true);
+    bool finished = CGUIDialogBusy::Wait(&runnable, 100, true);
+    // The listing runs on another thread, which can't ask, so ask here and list again until it
+    // works or the user cancels
+    while (!nested && finished && !runnable.GetResult() &&
+           CServiceBroker::GetAppMessenger()->IsProcessThread() && m_rootDir.GetDirImpl() &&
+           m_rootDir.GetDirImpl()->ProcessRequirements())
+      finished = CGUIDialogBusy::Wait(&runnable, 100, true);
     if (!nested)
     {
+      m_rootDir.ReleaseDirImpl();
       m_listing = false;
       ResendDeferredPathUpdates();
     }
