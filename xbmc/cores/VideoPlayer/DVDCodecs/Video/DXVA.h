@@ -150,10 +150,11 @@ private:
   bool GetConfig(const D3D11_VIDEO_DECODER_DESC& format, D3D11_VIDEO_DECODER_CONFIG& config) const;
 
   static weak_ptr m_context;
+  //! Lock order: CDecoder::m_section, then m_section. Never block on a decoder section
+  //! while holding m_section.
   static CCriticalSection m_section;
 
-  UINT m_input_count = 0;
-  GUID* m_input_list = nullptr;
+  std::vector<GUID> m_input_list;
   bool m_atiWorkaround = false;
   bool m_sharingAllowed = false;
   Microsoft::WRL::ComPtr<ID3D11VideoContext> m_pD3D11Context;
@@ -231,7 +232,6 @@ public:
 
   bool OpenDecoder();
   int GetBuffer(AVCodecContext* avctx, AVFrame* pic);
-  void ReleaseBuffer(uint8_t* data);
   void Close();
   void CloseDXVADecoder();
 
