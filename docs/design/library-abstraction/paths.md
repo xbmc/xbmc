@@ -162,6 +162,8 @@ People are no facet values: two people can share a name, and merging them would 
 
 Without a shared id, two backends' people merge only if the name **and** a distinguishing property match, such as the date of birth. Otherwise each backend's person is its own entry, leading to what that backend has of them: `media://backends/<provider>/<instance>/content/movies/actors/<id>/`. People never get a combined path keyed by name.
 
+A person is a node with an identity, like a movie or a show: `media://backends/<provider>/<instance>/items/person/<id>`, with the backend's id of the person. The role isn't part of it, as it belongs to the link between person and item. What a person was in is listed by section and role: `…/content/movies/directors/<id>/` lists the movies the person directed, with the same id. A merged person gets a combined path keyed by the merge key, `media://movies/directors/tmdb:1234/`, and is listed from each member with that member's own id.
+
 The model and the backend interface carry external ids and the date of birth for people, whether or not a backend has them today. The local database stores neither yet and catches up later; until then its people aren't merged.
 
 ## Art paths
@@ -178,6 +180,10 @@ Art has two kinds of paths, and they never overlap: images, which are files, and
 **Images are files.** The path of an image is its stable URL and its key in the texture cache. A path relative to the server is turned into a real URL with the instance's access description (see [Playback paths and special listings](playback-and-listings.md#artwork)).
 
 **Choosing art is browsing.** The art choice folders are only browsed in the art dialog and are never stored as art; the images listed in them keep their own paths. The folder id is the backend's own; Kodi puts it into the path and passes it back unchanged.
+
+## A listing is named after its node
+
+A listing about one node carries the node's reference, and Kodi gives it the node's name and art, asked from the node's backend by reference: a show's seasons, the nodes within a node, what a person was in, and later the related items of an item, such as a movie's extras. A merged node's listing is named after its highest-priority member. A value without an identity (a genre, year, studio or tag) is named by its value.
 
 ## Going up
 

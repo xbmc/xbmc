@@ -11,7 +11,7 @@ A backend that can't answer a recursive request refuses it. Kodi then walks the 
 **Every backend has the same two calls, both required:** (see [Library backends](backends.md#the-interface))
 
 - **a listing:** the children of a node, or only the items with given ids (such as several changed items at once);
-- **one item by its reference,** with the same detail sets. Kodi uses it wherever it needs exactly one item: an item that changed, the item a listing of its children is named after, the item an info dialog shows with all its details.
+- **one item by its reference,** with the same detail sets. Kodi uses it wherever it needs exactly one item: an item that changed, the node a listing is about, which names it (see [Paths](paths.md#a-listing-is-named-after-its-node)), the item an info dialog shows with all its details.
 
 How a backend answers either call is its own business. It may answer one item from its cache, with one request to its server, or with its own listing by id.
 
@@ -63,7 +63,7 @@ The id is the backend's own and only unique within its instance. Paths are built
 
 ## People
 
-**People are one kind, `PERSON`**; the role (actor, director, composer, …) belongs to the link between person and item. This matches the existing storage and how media servers model people. `ACTOR` / `DIRECTOR` / `WRITER` map to `PERSON` + role.
+**People are one kind, `PERSON`**; the role (actor, director, composer, …) belongs to the link between person and item. This matches the existing storage and how media servers model people. `ACTOR` / `DIRECTOR` / `WRITER` map to `PERSON` + role. A person is a node with an identity: a backend gives one by its reference like any item.
 
 ## Content types
 
