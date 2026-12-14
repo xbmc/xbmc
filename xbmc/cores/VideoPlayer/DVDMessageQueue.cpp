@@ -69,7 +69,11 @@ void CDVDMessageQueue::Abort()
   m_bAbortRequest = true;
 
   // inform waiter for abort action
-  m_hEvent.Set();
+  if (!m_eventSignaled)
+  {
+    m_hEvent.Set();
+    m_eventSignaled = true;
+  }
 }
 
 void CDVDMessageQueue::End()
@@ -151,7 +155,11 @@ MsgQueueReturnCode CDVDMessageQueue::Put(const std::shared_ptr<CDVDMsg>& pMsg,
   }
 
   // inform waiter for new packet
-  m_hEvent.Set();
+  if (!m_eventSignaled)
+  {
+    m_hEvent.Set();
+    m_eventSignaled = true;
+  }
 
   return MSGQ_OK;
 }
@@ -203,6 +211,7 @@ MsgQueueReturnCode CDVDMessageQueue::Get(std::shared_ptr<CDVDMsg>& pMsg,
     else
     {
       m_hEvent.Reset();
+      m_eventSignaled = false;
       lock.unlock();
 
       // wait for a new message
