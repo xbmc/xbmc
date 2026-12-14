@@ -331,8 +331,15 @@ bool CFileUtils::CheckFileAccessAllowed(const std::string &filePath)
       if (StringUtils::StartsWith(realPath, whiteEntry))
         return true;
     }
-    // check sources with realPath
-    return CFileUtils::RemoteAccessAllowed(realPath);
+    // check sources with the literal (not OS-realpath-resolved) path. Using
+    // the fully symlink-dereferenced realPath here would reject files that
+    // are legitimately reachable from a configured source via a symlink
+    // placed inside it (e.g. a curated subset of albums symlinked in from a
+    // separate library tree) -- the symlink's physical target may not be a
+    // descendant of any configured source even though the browsed path is.
+    // Directory traversal via ".." is still defeated independently inside
+    // RemoteAccessAllowed() by URIUtils::GetRealPath()'s lexical collapsing.
+    return CFileUtils::RemoteAccessAllowed(decodePath);
   }
 #elif defined(TARGET_WINDOWS)
   CURL url(decodePath);
