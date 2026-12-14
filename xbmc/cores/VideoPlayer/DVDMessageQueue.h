@@ -103,6 +103,7 @@ private:
   MsgQueueReturnCode Put(const std::shared_ptr<CDVDMsg>& pMsg, int priority, bool front);
   void UpdateTimeFront();
   void UpdateTimeBack();
+  bool IsDataBasedLocked() const;
 
   CEvent m_hEvent;
   mutable CCriticalSection m_section;

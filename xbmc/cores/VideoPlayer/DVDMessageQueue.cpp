@@ -320,7 +320,7 @@ int CDVDMessageQueue::GetLevel(bool dataLevel) const
   if (m_iDataSize == 0)
     return 0;
 
-  if (IsDataBased() || dataLevel)
+  if (IsDataBasedLocked() || dataLevel)
   {
     return std::min(100,
                     static_cast<int>(static_cast<int64_t>(100) * m_iDataSize / m_iMaxDataSize));
@@ -342,7 +342,7 @@ double CDVDMessageQueue::GetTimeSize() const
 {
   std::unique_lock lock(m_section);
 
-  if (IsDataBased())
+  if (IsDataBasedLocked())
     return 0.0;
   else
     return (m_TimeFront - m_TimeBack) / DVD_TIME_BASE;
@@ -352,6 +352,11 @@ bool CDVDMessageQueue::IsDataBased() const
 {
   std::unique_lock lock(m_section);
 
+  return IsDataBasedLocked();
+}
+
+bool CDVDMessageQueue::IsDataBasedLocked() const
+{
   return (m_TimeBack == DVD_NOPTS_VALUE  ||
           m_TimeFront == DVD_NOPTS_VALUE ||
           m_TimeFront <= m_TimeBack);
