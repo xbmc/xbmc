@@ -173,7 +173,7 @@ Every backend answers the same calls, whatever it is built with: the local datab
 | Call | Required | When Kodi calls it | Enabled by |
 |---|---|---|---|
 | **list** | yes | every listing: the children of a node (or, when recursive, the nodes of a kind anywhere within it), narrowed by a query, sorted and paged; also several items by their ids | |
-| **get item** | yes | wherever exactly one item is needed: an item that changed, the item a listing of its children is named after, the item an info dialog shows | |
+| **get item** | yes | wherever exactly one item is needed: an item that changed, the node a listing is about (which names it), the item an info dialog shows | |
 | **content types** | yes | what it can serve; for add-ons this comes from `addon.xml` | |
 | **has content** | no | what it has, asked when it connects and after items were added or removed; drives `Library.HasContent()` and hides empty content types | |
 | **is available** | no | before calling it: an unavailable backend stays listed, marked, and requests to it fail at once | |
