@@ -31,24 +31,8 @@ void CDVDDemuxUtils::FreeDemuxPacket(DemuxPacket* pPacket)
       KODI::MEMORY::AlignedFree(pPacket->pData);
     if (pPacket->iSideDataElems)
     {
-      AVPacket* avPkt = av_packet_alloc();
-      if (!avPkt)
-      {
-        CLog::Log(LOGERROR, "CDVDDemuxUtils::{} - av_packet_alloc failed: {}", __FUNCTION__,
-                  strerror(errno));
-      }
-      else
-      {
-        avPkt->side_data = static_cast<AVPacketSideData*>(pPacket->pSideData);
-        avPkt->side_data_elems = pPacket->iSideDataElems;
-
-        //! @todo: properly handle avpkt side_data. this works around our improper use of the side_data
-        // as we pass pointers to ffmpeg allocated memory for the side_data. we should really be allocating
-        // and storing our own AVPacket. This will require some extensive changes.
-
-        // here we make use of ffmpeg to free the side_data, we shouldn't have to allocate an intermediate AVPacket though
-        av_packet_free(&avPkt);
-      }
+      auto* sideData = static_cast<AVPacketSideData*>(pPacket->pSideData);
+      av_packet_side_data_free(&sideData, &pPacket->iSideDataElems);
     }
     if (pPacket->cryptoInfo)
       delete pPacket->cryptoInfo;
