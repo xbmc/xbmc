@@ -54,8 +54,9 @@ if(NOT TARGET TexturePacker::TexturePacker::Executable)
       endif()
     endif()
 
-    # Ship TexturePacker only on Linux and FreeBSD
-    if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD" OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Ship TexturePacker only on Linux and FreeBSD, and never for the Switch
+    # cross build, which runs the host executable instead.
+    if((CMAKE_SYSTEM_NAME STREQUAL "FreeBSD" OR CMAKE_SYSTEM_NAME STREQUAL "Linux") AND NOT CORE_SYSTEM_NAME STREQUAL "switch")
       # But skip shipping it if build architecture can be executed on host
       # and TEXTUREPACKER_EXECUTABLE is found
       if(NOT (HOST_CAN_EXECUTE_TARGET AND TEXTUREPACKER_EXECUTABLE))

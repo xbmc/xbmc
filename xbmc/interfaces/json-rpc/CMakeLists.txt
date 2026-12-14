@@ -53,4 +53,7 @@ set(HEADERS AddonsExecuteAddon.h
             XBMCOperations.h)
 
 core_add_library(jsonrpc_interface)
+if(TARGET jsonrpc_interface)
+  add_dependencies(jsonrpc_interface generate_json_header)
+endif()
 add_dependencies(${CORE_LIBRARY} generate_json_header)
