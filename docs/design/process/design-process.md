@@ -1,8 +1,9 @@
 # Design process
 
 **Status:** Proposed
+**Review:** Dec 12 decisions recorded, feedback through Dec 19
 **Author:** keithah
-**Affected areas:** Project-wide
+**Affected areas:** xbmc/xbmc
 **Related issues:** xbmc/team#144, xbmc/team#145
 
 ## Summary
@@ -30,27 +31,23 @@ repositories are excluded.
 Significant changes require design agreement before merging.
 Development and experimentation can continue independently.
 
-## Open questions
-
-1. Are the proposed design triggers appropriate?
-2. Is the agreement process sufficient?
-3. Is the scope appropriate?
-4. Can Jenkins support experimental builds from draft PRs?
-
-## Proposed process
+## Process
 
 ### When
 
-Design docs are required for fundamental architectural changes,
-significant compatibility changes, or cross-subsystem work that
-cannot easily be isolated or backed out.
+Discuss major changes early with the affected maintainers, including
+in the relevant Slack channel. Record the direction and rationale in
+a public design PR so everyone can review it.
 
-Examples include Blu-ray, the video scanner and significant JSON-RPC
-changes. Ordinary bug fixes and self-contained features generally
-don't require one, but writing one is encouraged.
+A design is required for major features, architectural changes,
+breaking changes, significant API changes and work across subsystems
+that is hard to isolate or undo. This covers Tier D in the
+[merge policy](https://github.com/xbmc/xbmc/pull/31204).
 
-Architectural impact matters more than size: 500 lines across four
-subsystems can be riskier than 1,000 in one.
+A scanner redesign or a JSON-RPC change that breaks clients needs a
+design. An isolated bug fix found during that work can go in its own
+PR. A large refactor that preserves behavior and architecture usually
+doesn't need a design just because it moves many lines.
 
 Plan before implementation where possible. Any team member can
 request a design doc at any point, explaining why. Development
@@ -67,7 +64,8 @@ does not by itself block merging; other review requirements still apply.
   separate files for individual stages linked from the summary.
 - Project process and policy designs live in `docs/design/process/`.
 - The summary must be human-written, leading with intent, breakage
-  and open questions.
+  and open questions. Explain why the change matters and who it affects.
+  Authors must be able to explain any AI-assisted work.
 - Keep it short. It doesn't need to be fully fleshed out, and you
   can propose something you never build.
 
@@ -144,7 +142,12 @@ builds and gathering public feedback easier.
 ### Keeping it current
 
 Update the design doc and its status as work progresses.
-Each implementation PR links back to it.
+Each implementation PR links back to it and explains the change
+well enough to review on its own.
+
+When the work ships, mark the design Done and archive it in place.
+Keep links and decision history intact. At DevCon, review stale
+designs and update their status with the authors.
 
 Agreement on direction does not replace normal implementation
 review or authorize otherwise unacceptable breakage.
@@ -167,11 +170,10 @@ be isolated as an add-on, optional feature or behind a core API.
 
 ## Merge plan
 
-1. Discuss at the Dec 12 meeting. Feedback stays open until Dec 19.
-   Adopt this proposal and its [design doc template](../design-template.md)
-   only once the agreement requirements above are met. Resolve outstanding
-   objections through a team poll; if positive responses are missing,
-   seek them or escalate to the team. Dec 19 is not automatic approval.
+1. Check the wording and [template](../design-template.md) against the
+   Dec 12 decisions through Dec 19. Follow the agreement process above
+   before merging the RFC.
+
 2. Add `docs/design/README.md`.
 3. Add the Design label and update the PR template.
 4. Implement the weekly kodi-review digest.
@@ -180,13 +182,15 @@ be isolated as an add-on, optional feature or behind a core API.
 
 ## Proof of concept
 
-Use this proposal itself as the first design doc.
+Use this document itself as the first design doc.
 
 ## History
 
 - 2026-12-10: Initial proposal, following xbmc/team#144 and
   xbmc/team#145.
 - 2026-12-11: Clarified document layout, agreement, poll quorum and escalation.
+- 2026-12-12: Clarified design triggers, early discussion and archiving.
+  [Video](https://youtu.be/zFRIF-k-DIk) · [Transcript](https://gist.github.com/keithah/999791a1804fcd9e1c30e7256bf57881)
 
 ---
 

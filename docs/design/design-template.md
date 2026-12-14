@@ -11,7 +11,8 @@
 ## Summary
 
 <!-- Human-written, 3–5 sentences:
-     your intent, what breaks and what's still open. -->
+     what changes, why it matters, who is affected,
+     what breaks and what's still open. -->
 
 ## Why
 
@@ -54,7 +55,8 @@ Branch, draft PR, test builds and testing instructions.
 
 ## History
 
-Dated notes on significant decisions, scope and status changes.
+Record dated decisions, scope changes and links to implementation PRs.
+When shipped, mark the design Done and archive it in place.
 
 <!-- Keep it lightweight. None, N/A and Still open are valid
 answers. Update the doc as the design evolves. -->
