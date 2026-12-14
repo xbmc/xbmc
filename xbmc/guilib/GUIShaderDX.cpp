@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 
 #include <d3dcompiler.h>
 
@@ -345,7 +346,11 @@ void CGUIShaderDX::Begin(unsigned int flags)
     m_shaders[m_currentShader].m_vs->BindShader();
     m_shaders[m_currentShader].m_ps.BindShader();
   }
-  ClipToScissorParams();
+
+  // get current GUI transform
+  const TransformMatrix& guiMatrix = CServiceBroker::GetWinSystem()->GetGfxContext().GetGUIMatrix();
+  if (m_clipDirty || std::memcmp(m_clipGuiMatrix, guiMatrix.m, sizeof(m_clipGuiMatrix)) != 0)
+    ClipToScissorParams(guiMatrix);
 }
 
 void CGUIShaderDX::End()
@@ -478,6 +483,8 @@ void CGUIShaderDX::Release()
 
 void CGUIShaderDX::SetViewPort(D3D11_VIEWPORT viewPort)
 {
+  m_clipDirty = true;
+
   if (!m_pVPBuffer)
     return;
 
@@ -511,6 +518,7 @@ void CGUIShaderDX::Project(float& x, float& y, float& z) const
 void XM_CALLCONV CGUIShaderDX::SetWVP(const XMMATRIX& w, const XMMATRIX& v, const XMMATRIX& p)
 {
   m_bIsWVPDirty = true;
+  m_clipDirty = true;
   m_cbWorldViewProj.SetWVP(w, v, p);
 }
 
@@ -523,12 +531,14 @@ void CGUIShaderDX::SetWorld(const XMMATRIX& value)
 void CGUIShaderDX::SetView(const XMMATRIX& value)
 {
   m_bIsWVPDirty = true;
+  m_clipDirty = true;
   m_cbWorldViewProj.SetView(value);
 }
 
 void CGUIShaderDX::SetProjection(const XMMATRIX& value)
 {
   m_bIsWVPDirty = true;
+  m_clipDirty = true;
   m_cbWorldViewProj.SetProjection(value);
 }
 
@@ -648,13 +658,14 @@ void CGUIShaderDX::RestoreBuffers(void)
   pContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
 }
 
-void CGUIShaderDX::ClipToScissorParams(void)
+void CGUIShaderDX::ClipToScissorParams(const TransformMatrix& guiMatrix)
 {
   CRect viewPort; // absolute positions of corners
   DX::Windowing()->GetViewPort(viewPort);
 
-  // get current GUI transform
-  const TransformMatrix &guiMatrix = CServiceBroker::GetWinSystem()->GetGfxContext().GetGUIMatrix();
+  std::memcpy(m_clipGuiMatrix, guiMatrix.m, sizeof(m_clipGuiMatrix));
+  m_clipDirty = false;
+
   // get current GPU transforms
   XMFLOAT4X4 world, view, projection;
   XMStoreFloat4x4(&world, m_cbWorldViewProj.GetWorld());

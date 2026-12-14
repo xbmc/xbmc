@@ -34,6 +34,7 @@ struct Vertex {
 };
 
 class ID3DResource;
+class TransformMatrix;
 enum class STENCIL_LAYER;
 
 class CGUIShaderDX
@@ -174,7 +175,7 @@ private:
   bool CreateSamplers(void);
   void SetSamplers(void);
   void ApplyChanges(void);
-  void ClipToScissorParams(void);
+  void ClipToScissorParams(const TransformMatrix& guiMatrix);
   void DrawQuad(Vertex& v1, Vertex& v2, Vertex& v3, Vertex& v4, STENCIL_LAYER mask);
 
   // GUI constants
@@ -226,6 +227,8 @@ private:
   Microsoft::WRL::ComPtr<ID3D11BlendState> m_colorWriteDisabledState;
 
   // clip to scissors params
+  bool m_clipDirty = true;
+  float m_clipGuiMatrix[3][4] = {};
   bool m_clipPossible = false;
   float m_clipXFactor = 0.0f;
   float m_clipXOffset = 0.0f;
