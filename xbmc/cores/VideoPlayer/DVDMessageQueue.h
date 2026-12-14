@@ -106,6 +106,7 @@ private:
 
   CEvent m_hEvent;
   mutable CCriticalSection m_section;
+  bool m_eventSignaled{false};
 
   std::atomic<bool> m_bAbortRequest = false;
   bool m_bInitialized;
