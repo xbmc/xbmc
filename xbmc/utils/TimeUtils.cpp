@@ -25,6 +25,8 @@
 namespace
 {
 auto startTime = std::chrono::steady_clock::now();
+// Frame clock in ms, kept fractional so the step is not truncated.
+double frameTimeAccumulator = 0.0;
 }
 
 int64_t CurrentHostCounter(void)
@@ -71,17 +73,12 @@ unsigned int CTimeUtils::frameTime = 0;
 void CTimeUtils::UpdateFrameTime(bool flip)
 {
   auto now = std::chrono::steady_clock::now();
-  auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(now - startTime);
-
-  unsigned int currentTime = duration.count();
-  unsigned int last = frameTime;
-  while (frameTime < currentTime)
-  {
-    frameTime += (unsigned int)(1000 / CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS());
-    // observe wrap around
-    if (frameTime < last)
-      break;
-  }
+  const double currentTime = std::chrono::duration<double, std::milli>(now - startTime).count();
+  const double step =
+      1000.0 / static_cast<double>(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS());
+  while (frameTimeAccumulator < currentTime)
+    frameTimeAccumulator += step;
+  frameTime = static_cast<unsigned int>(static_cast<uint64_t>(frameTimeAccumulator));
 }
 
 unsigned int CTimeUtils::GetFrameTime()
