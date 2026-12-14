@@ -16,9 +16,11 @@
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
 
+#include "platform/win32/CharsetConverter.h"
 #include "platform/win32/WIN32Util.h"
 
 #include <cstdint>
+#include <string_view>
 
 #include <Windows.h>
 
@@ -71,12 +73,12 @@ bool CWin32Directory::GetDirectory(const CURL& url, CFileItemList &items)
   std::vector<std::shared_ptr<CFileItem>> fileItems;
   do
   {
-    std::wstring itemNameW(findData.cFileName);
+    std::wstring_view itemNameW(findData.cFileName);
     if (itemNameW == L"." || itemNameW == L"..")
       continue;
 
-    std::string itemName;
-    if (!g_charsetConverter.wToUTF8(itemNameW, itemName, true) || itemName.empty())
+    std::string itemName = KODI::PLATFORM::WINDOWS::FromW(itemNameW);
+    if (itemName.empty())
     {
       CLog::LogF(LOGERROR, "Can't convert wide string name to UTF-8 encoding");
       continue;

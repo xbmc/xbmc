@@ -467,34 +467,32 @@ std::wstring CWIN32Util::ConvertPathToWin32Form(const std::string& pathUtf8)
   if (pathUtf8.empty())
     return result;
 
-  bool convertResult;
-
   if (pathUtf8.compare(0, 2, "\\\\", 2) != 0) // pathUtf8 don't start from "\\"
   { // assume local file path in form 'C:\Folder\File.ext'
     std::string formedPath("\\\\?\\"); // insert "\\?\" prefix
     formedPath += URIUtils::CanonicalizePath(URIUtils::FixSlashesAndDups(pathUtf8, '\\'), '\\'); // fix duplicated and forward slashes, resolve relative path
-    convertResult = g_charsetConverter.utf8ToW(formedPath, result, false, false, true);
+    result = KODI::PLATFORM::WINDOWS::ToW(formedPath);
   }
   else if (pathUtf8.compare(0, 8, "\\\\?\\UNC\\", 8) == 0) // pathUtf8 starts from "\\?\UNC\"
   {
     std::string formedPath("\\\\?\\UNC"); // start from "\\?\UNC" prefix
     formedPath += URIUtils::CanonicalizePath(URIUtils::FixSlashesAndDups(pathUtf8.substr(7), '\\'), '\\'); // fix duplicated and forward slashes, resolve relative path, don't touch "\\?\UNC" prefix,
-    convertResult = g_charsetConverter.utf8ToW(formedPath, result, false, false, true);
+    result = KODI::PLATFORM::WINDOWS::ToW(formedPath);
   }
   else if (pathUtf8.compare(0, 4, "\\\\?\\", 4) == 0) // pathUtf8 starts from "\\?\", but it's not UNC path
   {
     std::string formedPath("\\\\?"); // start from "\\?" prefix
     formedPath += URIUtils::CanonicalizePath(URIUtils::FixSlashesAndDups(pathUtf8.substr(3), '\\'), '\\'); // fix duplicated and forward slashes, resolve relative path, don't touch "\\?" prefix,
-    convertResult = g_charsetConverter.utf8ToW(formedPath, result, false, false, true);
+    result = KODI::PLATFORM::WINDOWS::ToW(formedPath);
   }
   else // pathUtf8 starts from "\\", but not from "\\?\UNC\"
   { // assume UNC path in form '\\server\share\folder\file.ext'
     std::string formedPath("\\\\?\\UNC"); // append "\\?\UNC" prefix
     formedPath += URIUtils::CanonicalizePath(URIUtils::FixSlashesAndDups(pathUtf8), '\\'); // fix duplicated and forward slashes, resolve relative path, transform "\\" prefix to single "\"
-    convertResult = g_charsetConverter.utf8ToW(formedPath, result, false, false, true);
+    result = KODI::PLATFORM::WINDOWS::ToW(formedPath);
   }
 
-  if (!convertResult)
+  if (result.empty())
   {
     CLog::Log(LOGERROR, "Error converting path \"{}\" to Win32 wide string!", pathUtf8);
     return L"";
@@ -512,9 +510,10 @@ std::wstring CWIN32Util::ConvertPathToWin32Form(const CURL& url)
 
   if (url.GetProtocol().empty())
   {
-    std::wstring result;
-    if (g_charsetConverter.utf8ToW("\\\\?\\" +
-          URIUtils::CanonicalizePath(URIUtils::FixSlashesAndDups(url.GetFileName(), '\\'), '\\'), result, false, false, true))
+    std::wstring result = KODI::PLATFORM::WINDOWS::ToW(
+        "\\\\?\\" +
+        URIUtils::CanonicalizePath(URIUtils::FixSlashesAndDups(url.GetFileName(), '\\'), '\\'));
+    if (!result.empty())
       return result;
   }
   else if (url.IsProtocol("smb"))
@@ -522,10 +521,11 @@ std::wstring CWIN32Util::ConvertPathToWin32Form(const CURL& url)
     if (url.GetHostName().empty())
       return std::wstring(); // empty string
 
-    std::wstring result;
-    if (g_charsetConverter.utf8ToW("\\\\?\\UNC\\" +
-          URIUtils::CanonicalizePath(URIUtils::FixSlashesAndDups(url.GetHostName() + '\\' + url.GetFileName(), '\\'), '\\'),
-          result, false, false, true))
+    std::wstring result = KODI::PLATFORM::WINDOWS::ToW(
+        "\\\\?\\UNC\\" +
+        URIUtils::CanonicalizePath(
+            URIUtils::FixSlashesAndDups(url.GetHostName() + '\\' + url.GetFileName(), '\\'), '\\'));
+    if (!result.empty())
       return result;
   }
   else
