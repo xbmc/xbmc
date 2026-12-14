@@ -6,7 +6,7 @@
 
 **Kodi builds every backend item's path from its reference; backends never set paths.** The path is a stable identity without tokens, session ids or server URLs, and doesn't depend on where the item is listed: it is the item's identity path (see [Paths](paths.md#three-kinds-of-paths)). A variant has its own path, so play state per variant follows from it.
 
-**The play URL is asked for when playback starts.** `ResolveSource(source)` asks the source's owner for the URL and the headers it needs; a locator (such as a disc playlist or a start and end time) comes later. Once duplicates are folded, the sources of one item can come from several backends. The call is required for every remote backend, with no fallback to a URL from the listing: such URLs go stale (tokens, transcoding sessions). The cost is one call per playback start, which media servers usually want anyway, for example to choose between direct play and transcoding.
+**The play URL is asked for when playback starts.** `ResolveSource(source)` asks the source's owner how it can be played: a list of playback options, each a URL, the headers it needs and its play method, in the order the backend prefers them. Kodi plays the first, and skins can show its play method (`Player.PlayMethod`). The list leaves room for [Kodi choosing among the options](#future-addition-choosing-how-a-source-plays) later. A locator (such as a disc playlist or a start and end time) comes later. Once duplicates are folded, the sources of one item can come from several backends. The call is required for every remote backend, with no fallback to a URL from the listing: such URLs go stale (tokens, transcoding sessions). The cost is one call per playback start, which media servers usually want anyway, for example to choose between direct play and transcoding.
 
 **It uses Kodi's existing resolve step:** `IDirectory::Resolve()` sets the item's `DynPath`, as for plugins, PVR and UPnP. The item keeps its stable path, and only `DynPath` gets the URL.
 
@@ -16,7 +16,7 @@ Example, for a movie on a media server:
 |---|---|
 | the item's path, in listings, favourites and the play queue | `media://backends/library.backend.mediaserver/srv-4f2a.anna/items/movie/4711` |
 | the source description, from the listing | kind `file`, MIME type `video/x-matroska`, source id `ms-4711-a` |
-| `ResolveSource("ms-4711-a")` at play start | URL `https://server/Videos/4711/stream?static=true`, header `Authorization: …` |
+| `ResolveSource("ms-4711-a")` at play start | one playback option: play method direct play, URL `https://server/Videos/4711/stream?static=true`, header `Authorization: …` |
 | what the player gets | `DynPath` = that URL; the item's path stays as above |
 
 ### Two steps, two owners
@@ -25,7 +25,7 @@ Example, for a movie on a media server:
 
 ### State and path checks
 
-**Locally kept state is keyed by the stable path:** stream details Kodi detected itself. Play state (play count, last played, resume point) belongs to the backend. A backend that doesn't keep it has none for now, as Kodi ignores what it lists and keeps none itself. Keeping it in Kodi is a possible follow-up, see [Follow-up: item state Kodi keeps for backends](#follow-up-item-state-kodi-keeps-for-backends). For backends that keep play state, local state isn't mixed in.
+**Locally kept state is keyed by the stable path:** stream details Kodi detected itself. Play state (play count, last played, resume point) belongs to the backend. A backend that doesn't keep it has none for now, as Kodi ignores what it lists and keeps none itself. Keeping it in Kodi is a possible follow-up, see [Future addition: item state Kodi keeps for backends](#future-addition-item-state-kodi-keeps-for-backends). For backends that keep play state, local state isn't mixed in.
 
 **Code that inspects the path before playback** (stack and disc detection, the resume menu, file-mode filters, lookups next to the file) reads the item's source description instead, which comes with the listing. Only the URL comes at play time. For now the description gives the MIME type, and Kodi resolves a backend item before its stack, disc stub and playlist checks, so a backend can resolve to a stack, a disc image or a Blu-ray folder.
 
@@ -167,7 +167,43 @@ Each feature that changes how changes travel moves the local databases along wit
 
 **Backends' events aren't exposed to JSON-RPC and Python yet.** Those know the local libraries' items only, by database id, so a backend item's event would name an item they can't find. Exposing backend items and their events to clients is a follow-up, with a payload carrying the item reference.
 
-## Follow-up: item state Kodi keeps for backends
+## Future addition: choosing how a source plays
+
+Not part of the initial implementation. It can be added later without breaking backends, because we support the concept of play methods from the get-go.
+
+**Play methods** are the terms Jellyfin, Emby and Plex use:
+
+| Play method | What it is |
+|---|---|
+| `directplay` | the file as it is, streamed by the server |
+| `directstream` | the same streams in another container, without re-encoding (a remux) |
+| `transcode` | streams the server converts, possibly with tonemapping |
+| `directpath` | the file read directly from where the server keeps it, without the server |
+
+### Direct play, direct stream or transcode
+
+**The problem.** A media server decides at play time how it delivers a file, by what the client says it can play. A backend add-on can't tell its server that, because Kodi doesn't tell add-ons which codecs and HDR formats it can decode and show. So a stream the device can't decode is sent as it is, and the playback can fail: black screen due to unsupported or missing codec in ffmpeg; 1 FPS slideshow due to software decoding on an SBC; washed out colors because device can neither show nor tonemap HDR.
+
+**How servers do it.** Jellyfin, Emby and Plex work alike: the client describes what it can play and the highest bitrate it wants, and the server answers how it delivers each source and with which URL. Changing the quality during playback is a new request and a new stream from the current position.
+
+**The concept:**
+
+1. **Kodi says what it can play.** The resolve request carries Kodi's playback capabilities: the video codecs it decodes and up to what (resolution, bit depth, profile, in hardware or in software only), the HDR formats it shows or tonemaps, the largest resolution, and the audio formats it passes through. It also carries the highest bitrate: the bandwidth setting, or the user's choice for this playback.
+2. **The backend answers with its playback options,** each also describing what its stream holds (container, codecs, resolution, bitrate).
+3. **Kodi chooses and falls back.** It prefers direct play over direct stream over transcode, unless the user wants otherwise for one playback or by a setting. If the chosen option fails when playback starts, Kodi tries the next one. Later, after repeated buffering, Kodi can ask again with a lower bitrate and reopen the stream at the current position.
+
+**Open points for then:** a reliable answer about hardware decoders needs each platform's decoder; whether Kodi can tonemap depends on the decoder it would use (on a Raspberry Pi 4, hardware HEVC goes to a display plane that doesn't tonemap); Kodi can't tell whether software decoding keeps up.
+
+### Direct paths
+
+Users whose media server and Kodi reach the same storage often want Kodi to read the files directly instead of streaming them through the server, as the Jellyfin and Plex add-ons for Kodi offer today ("native mode", "direct paths"). For the Kodi backend (JSON-RPC to another Kodi) it is the natural way, as Kodi isn't a streaming server.
+
+- **The backend offers the file as a playback option** with play method `directpath`; its URL is the file's path as the server sees it. Media servers report it (Jellyfin's `Path` of a media source, Plex's `file` of a part, the `file` of Kodi's JSON-RPC). The path comes only with the resolve answer, so listings don't have to carry it.
+- **Kodi maps the path** to one it can open, with prefix mappings the user sets per backend instance (such as `/media/` → `nfs://nas/media/`). Kodi does the mapping, not the add-on, so every backend gets the same feature and the same settings. Paths that are already network paths need no mapping.
+- **Kodi plays a mapped direct path first,** wherever the backend listed it, if the file can be reached. Otherwise, or without a mapping, it plays the next option. A share that doesn't answer must not stall playback for long: the check has a short timeout, and a failed mapping is remembered for the session.
+- The server sees no playback session then. Play state still reaches it through the update call.
+
+## Future addition: item state Kodi keeps for backends
 
 Not part of the initial implementation. There, a backend that doesn't store the play state has none: Kodi ignores what it lists and keeps nothing, and its items offer no watched marks, resume or user rating. A follow-up could have Kodi keep this state itself, for read-only servers, simple add-ons serving a fixed list, or servers where the user has no write access.
 
