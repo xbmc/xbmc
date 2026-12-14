@@ -9,7 +9,6 @@
 #include "CPUInfoAndroid.h"
 
 #include "URL.h"
-#include "utils/StringUtils.h"
 
 #include <algorithm>
 #include <array>
@@ -37,35 +36,26 @@ CCPUInfoAndroid::CCPUInfoAndroid()
   : m_posixFile(std::make_unique<CPosixFile>()),
     m_clockTicks(sysconf(_SC_CLK_TCK))
 {
-  if (m_posixFile && m_posixFile->Open(CURL("/proc/cpuinfo")))
+  std::ifstream cpuInfo("/proc/cpuinfo");
+  for (std::string line; std::getline(cpuInfo, line);)
   {
-    std::array<char, 2048> buffer = {};
+    if (line.find("vendor_id") != std::string::npos)
+      m_cpuVendor = line.substr(line.find(':') + 2);
 
-    if (0 < m_posixFile->Read(buffer.data(), buffer.size()))
-    {
-      for (const auto& line : StringUtils::Split(buffer.data(), '\n'))
-      {
-        if (line.find("vendor_id") != std::string::npos)
-          m_cpuVendor = line.substr(line.find(':') + 2);
+    else if (line.find("model name") != std::string::npos)
+      m_cpuModel = line.substr(line.find(':') + 2);
 
-        else if (line.find("model name") != std::string::npos)
-          m_cpuModel = line.substr(line.find(':') + 2);
+    else if (line.find("BogoMIPS") != std::string::npos)
+      m_cpuBogoMips = line.substr(line.find(':') + 2);
 
-        else if (line.find("BogoMIPS") != std::string::npos)
-          m_cpuBogoMips = line.substr(line.find(':') + 2);
+    else if (line.find("Hardware") != std::string::npos)
+      m_cpuHardware = line.substr(line.find(':') + 2);
 
-        else if (line.find("Hardware") != std::string::npos)
-          m_cpuHardware = line.substr(line.find(':') + 2);
+    else if (line.find("Serial") != std::string::npos)
+      m_cpuSerial = line.substr(line.find(':') + 2);
 
-        else if (line.find("Serial") != std::string::npos)
-          m_cpuSerial = line.substr(line.find(':') + 2);
-
-        else if (line.find("Revision") != std::string::npos)
-          m_cpuRevision = line.substr(line.find(':') + 2);
-      }
-    }
-
-    m_posixFile->Close();
+    else if (line.find("Revision") != std::string::npos)
+      m_cpuRevision = line.substr(line.find(':') + 2);
   }
 
   m_cpuCount = GetCPUCount();
