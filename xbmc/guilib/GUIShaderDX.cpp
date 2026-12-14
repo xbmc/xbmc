@@ -57,7 +57,7 @@ public:
       m_context->OMSetDepthStencilState(m_state.Get(), m_reference);
   }
 
-  bool Apply(STENCIL_LAYER mask = STENCIL_LAYER::NONE)
+  bool Apply(ID3D11DeviceContext* context, STENCIL_LAYER mask = STENCIL_LAYER::NONE)
   {
     const auto layer = CServiceBroker::GetWinSystem()->GetGfxContext().GetStencilLayer();
     if (layer == STENCIL_LAYER::INVALID)
@@ -65,8 +65,7 @@ public:
     if (layer == STENCIL_LAYER::NONE && mask == STENCIL_LAYER::NONE)
       return true;
 
-    const auto device = DX::DeviceResources::Get();
-    m_context = device->GetD3DContext();
+    m_context = context;
     m_context->OMGetDepthStencilState(&m_state, &m_reference);
 
     auto& cache = m_shader.m_stencilStates;
@@ -101,7 +100,7 @@ public:
     }
 
     ComPtr<ID3D11DepthStencilState> state;
-    if (FAILED(device->GetD3DDevice()->CreateDepthStencilState(&desc, &state)))
+    if (FAILED(DX::DeviceResources::Get()->GetD3DDevice()->CreateDepthStencilState(&desc, &state)))
     {
       CLog::LogF(LOGERROR, "Failed to create GUI stencil state.");
       return false;
@@ -382,24 +381,25 @@ void CGUIShaderDX::DrawQuad(Vertex& v1, Vertex& v2, Vertex& v3, Vertex& v4, STEN
   if (!m_bCreated)
     return;
 
+  const auto device = DX::DeviceResources::Get();
+  ID3D11DeviceContext* context = device->GetD3DContext();
+
   CStencilState stencil(*this);
-  if (!stencil.Apply(mask))
+  if (!stencil.Apply(context, mask))
     return;
 
-  ApplyChanges();
-
-  ComPtr<ID3D11DeviceContext> pContext = DX::DeviceResources::Get()->GetD3DContext();
+  ApplyChanges(context, device->IsTransferPQ());
 
   // update vertex buffer
   D3D11_MAPPED_SUBRESOURCE resource;
-  if (SUCCEEDED(pContext->Map(m_pVertexBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &resource)))
+  if (SUCCEEDED(context->Map(m_pVertexBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &resource)))
   {
     // we are using strip topology
     Vertex vertices[4] = { v2, v3, v1, v4 };
     memcpy(resource.pData, &vertices, sizeof(Vertex) * 4);
-    pContext->Unmap(m_pVertexBuffer.Get(), 0);
+    context->Unmap(m_pVertexBuffer.Get(), 0);
     // Draw primitives
-    pContext->Draw(4, 0);
+    context->Draw(4, 0);
   }
 }
 
@@ -452,12 +452,15 @@ void CGUIShaderDX::DrawIndexed(unsigned int indexCount, unsigned int startIndex,
   if (!m_bCreated)
     return;
 
+  const auto device = DX::DeviceResources::Get();
+  ID3D11DeviceContext* context = device->GetD3DContext();
+
   CStencilState stencil(*this);
-  if (!stencil.Apply())
+  if (!stencil.Apply(context))
     return;
 
-  ApplyChanges();
-  DX::DeviceResources::Get()->GetD3DContext()->DrawIndexed(indexCount, startIndex, startVertex);
+  ApplyChanges(context, device->IsTransferPQ());
+  context->DrawIndexed(indexCount, startIndex, startVertex);
 }
 
 void CGUIShaderDX::Draw(unsigned int vertexCount, unsigned int startVertex)
@@ -465,12 +468,15 @@ void CGUIShaderDX::Draw(unsigned int vertexCount, unsigned int startVertex)
   if (!m_bCreated)
     return;
 
+  const auto device = DX::DeviceResources::Get();
+  ID3D11DeviceContext* context = device->GetD3DContext();
+
   CStencilState stencil(*this);
-  if (!stencil.Apply())
+  if (!stencil.Apply(context))
     return;
 
-  ApplyChanges();
-  DX::DeviceResources::Get()->GetD3DContext()->Draw(vertexCount, startVertex);
+  ApplyChanges(context, device->IsTransferPQ());
+  context->Draw(vertexCount, startVertex);
 }
 
 void CGUIShaderDX::SetShaderViews(unsigned int numViews, ID3D11ShaderResourceView** views)
@@ -599,16 +605,14 @@ void CGUIShaderDX::SetTexStep(float stepX, float stepY, float stepX2, float step
   m_texStep2.y = stepY2;
 }
 
-void CGUIShaderDX::ApplyChanges(void)
+void CGUIShaderDX::ApplyChanges(ID3D11DeviceContext* pContext, bool transferPQ)
 {
-  ComPtr<ID3D11DeviceContext> pContext = DX::DeviceResources::Get()->GetD3DContext();
   if (pContext == nullptr)
   {
     CLog::LogF(LOGERROR, "Unable to retrieve device context.");
     return;
   }
 
-  const bool transferPQ = DX::DeviceResources::Get()->IsTransferPQ();
   if (static_cast<int>(transferPQ) != m_PQ)
   {
     m_PQ = transferPQ ? 1 : 0;

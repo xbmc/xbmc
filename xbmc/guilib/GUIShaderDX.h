@@ -174,7 +174,7 @@ private:
   bool CreateBuffers(void);
   bool CreateSamplers(void);
   void SetSamplers(void);
-  void ApplyChanges(void);
+  void ApplyChanges(ID3D11DeviceContext* context, bool transferPQ);
   void ClipToScissorParams(const TransformMatrix& guiMatrix);
   void DrawQuad(Vertex& v1, Vertex& v2, Vertex& v3, Vertex& v4, STENCIL_LAYER mask);
 
