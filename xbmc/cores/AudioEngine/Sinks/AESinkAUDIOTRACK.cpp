@@ -621,6 +621,8 @@ void CAESinkAUDIOTRACK::Deinitialize()
   m_timestampValid = false;
   m_flushTime = 0;
   m_stampTimer.SetExpired();
+  m_startPending = true;
+  m_startWriteCounter = 0;
 
   m_linearmovingaverage.clear();
 
@@ -687,9 +689,9 @@ void CAESinkAUDIOTRACK::GetDelay(AEDelayStatus& status)
   double delay = m_duration_written - gone;
 
   // latency works way better but is not available everyhwere
-  const int latency = m_at_jni->getLatency();
   const bool isRawPt = m_passthrough && !m_info.m_wantsIECPassthrough;
-  if (!isRawPt && latency != -1)
+  int latency = isRawPt ? -1 : m_at_jni->getLatency();
+  if (latency != -1)
   {
     m_hw_delay = latency / 1000.0;
     // would include entire pipeline including audiotrack buffer
@@ -735,6 +737,9 @@ void CAESinkAUDIOTRACK::GetDelay(AEDelayStatus& status)
           validTimestamp =
               validTimestamp && m_timestampFramePos <= m_duration_written * m_sink_sampleRate;
       }
+
+      if (m_startPending || (!validTimestamp && m_timestampPos == 0))
+        latency = m_at_jni->getLatency();
     }
 
     if (validTimestamp)
@@ -837,8 +842,13 @@ void CAESinkAUDIOTRACK::GetDelay(AEDelayStatus& status)
   // Together with the getLatency() start estimate the start-up lag is counted
   // twice, so it is only the fallback where getLatency() is unavailable.
   double startup_raw_delay = 0.0;
-  if (isRawPt && latency == -1)
-    startup_raw_delay = GetRawStartupDelay();
+  if (isRawPt && m_startPending)
+  {
+    if (latency == -1)
+      startup_raw_delay = GetRawStartupDelay();
+    else if (m_startWriteCounter != 0 && m_headPos > 0)
+      m_startPending = false;
+  }
 
   status.SetDelay(d + startup_raw_delay);
 }
