@@ -1727,6 +1727,9 @@ void CMediaPipelineWebOS::Process()
 
 void CMediaPipelineWebOS::ProcessAudio()
 {
+  double nextDecodedPts = 0.0;
+  double nextEncodedPts = 0.0;
+
   m_audioGate.SetRunning(true);
   m_audioStats.Start();
   while (!m_bStop)
@@ -1777,6 +1780,8 @@ void CMediaPipelineWebOS::ProcessAudio()
                   !settings->GetBool(CSettings::SETTING_AUDIOOUTPUT_MAINTAINORIGINALVOLUME),
                   static_cast<float>(sublevel));
               m_audioResample->FillBuffer();
+              nextDecodedPts = frame.pts != DVD_NOPTS_VALUE ? frame.pts : 0.0;
+              nextEncodedPts = nextDecodedPts;
 
               AEAudioFormat input = m_audioCodec->GetFormat();
               input.m_frames = std::max(frame.nb_frames, MIN_AUDIO_RESAMPLE_BUFFER_SIZE);
@@ -1792,17 +1797,14 @@ void CMediaPipelineWebOS::ProcessAudio()
               m_processInfo.SetAudioBitsPerSample(frame.bits_per_sample);
             }
 
-            using dvdTime = std::ratio<1, DVD_TIME_BASE>;
-            if (frame.pts == DVD_NOPTS_VALUE)
+            // Millisecond-rounded input PTS must not shift the start of a buffered packet.
+            if (frame.pts != DVD_NOPTS_VALUE &&
+                std::abs(frame.pts - nextDecodedPts) > DVD_MSEC_TO_TIME(1))
             {
-              frame.pts = m_audioClock.count();
-              // guess next pts
-              m_audioClock += std::chrono::duration<double, dvdTime>(frame.duration);
+              nextEncodedPts += frame.pts - nextDecodedPts;
+              nextDecodedPts = frame.pts;
             }
-            else
-            {
-              m_audioClock = std::chrono::duration<double, dvdTime>(frame.pts);
-            }
+            nextDecodedPts += frame.duration;
 
             ActiveAE::CSampleBuffer* buffer = m_encoderBuffers->GetFreeBuffer();
 
@@ -1812,7 +1814,6 @@ void CMediaPipelineWebOS::ProcessAudio()
                 std::pow(10.0, (curDB + m_processInfo.GetVideoSettings().m_CenterMixLevel) / 20.0);
             frame.hasDownmix = true;
             buffer->centerMixLevel = frame.centerMixLevel;
-            buffer->timestamp = static_cast<int64_t>(frame.pts);
             buffer->pkt->nb_samples = static_cast<int>(frame.nb_frames);
 
             const unsigned int bytes = frame.nb_frames * frame.framesize / frame.planes;
@@ -1857,7 +1858,9 @@ void CMediaPipelineWebOS::ProcessAudio()
                   }
                 }
 
-                p->m_packet->pts = static_cast<double>(buf->timestamp);
+                p->m_packet->pts = std::round(nextEncodedPts);
+                nextEncodedPts += DVD_SEC_TO_TIME(static_cast<double>(buf->pkt->nb_samples) /
+                                                  buf->pkt->config.sample_rate);
                 p->m_packet->iSize = maxSize;
                 p->m_packet->iStreamId = RESAMPLED_STREAM_ID;
                 p->m_packet->iSize =
