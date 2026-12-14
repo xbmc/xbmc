@@ -13,6 +13,8 @@
 #include "utils/Geometry.h"
 #include "utils/MemUtils.h"
 
+#include <vector>
+
 #include <DirectXMath.h>
 #include <wrl/client.h>
 
@@ -198,6 +200,17 @@ private:
   Microsoft::WRL::ComPtr<ID3D11Buffer> m_pWVPBuffer;
   Microsoft::WRL::ComPtr<ID3D11Buffer> m_pVPBuffer;
   Microsoft::WRL::ComPtr<ID3D11Buffer> m_pVertexBuffer;
+
+  class CStencilState;
+  struct StencilStateEntry
+  {
+    Microsoft::WRL::ComPtr<ID3D11DepthStencilState> base;
+    STENCIL_LAYER layer;
+    STENCIL_LAYER mask;
+    Microsoft::WRL::ComPtr<ID3D11DepthStencilState> state;
+  };
+  std::vector<StencilStateEntry> m_stencilStates;
+  Microsoft::WRL::ComPtr<ID3D11BlendState> m_colorWriteDisabledState;
 
   // clip to scissors params
   bool m_clipPossible = false;

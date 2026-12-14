@@ -35,11 +35,11 @@
 using namespace DirectX;
 using namespace Microsoft::WRL;
 
-namespace
-{
-class CStencilState
+class CGUIShaderDX::CStencilState
 {
 public:
+  explicit CStencilState(CGUIShaderDX& shader) : m_shader(shader) {}
+
   ~CStencilState()
   {
     if (m_context)
@@ -57,6 +57,17 @@ public:
     const auto device = DX::DeviceResources::Get();
     m_context = device->GetD3DContext();
     m_context->OMGetDepthStencilState(&m_state, &m_reference);
+
+    auto& cache = m_shader.m_stencilStates;
+    const auto cached = std::ranges::find_if(
+        cache, [&](const StencilStateEntry& entry)
+        { return entry.base == m_state && entry.layer == layer && entry.mask == mask; });
+    if (cached != cache.end())
+    {
+      m_context->OMSetDepthStencilState(cached->state.Get(), 0xff);
+      return true;
+    }
+
     CD3D11_DEPTH_STENCIL_DESC desc(D3D11_DEFAULT);
     if (m_state)
       m_state->GetDesc(&desc);
@@ -84,16 +95,17 @@ public:
       CLog::LogF(LOGERROR, "Failed to create GUI stencil state.");
       return false;
     }
+    cache.push_back({m_state, layer, mask, state});
     m_context->OMSetDepthStencilState(state.Get(), 0xff);
     return true;
   }
 
 private:
+  CGUIShaderDX& m_shader;
   ID3D11DeviceContext* m_context{nullptr};
   ComPtr<ID3D11DepthStencilState> m_state;
   UINT m_reference{0};
 };
-} // namespace
 
 // shaders bytecode holder
 // clang-format off
@@ -352,7 +364,7 @@ void CGUIShaderDX::DrawQuad(Vertex& v1, Vertex& v2, Vertex& v3, Vertex& v4, STEN
   if (!m_bCreated)
     return;
 
-  CStencilState stencil;
+  CStencilState stencil(*this);
   if (!stencil.Apply(mask))
     return;
 
@@ -379,13 +391,15 @@ void CGUIShaderDX::DrawStencilQuad(const CRect& rect, STENCIL_LAYER mask)
     return;
 
   const auto device = DX::DeviceResources::Get();
-  CD3D11_BLEND_DESC desc(D3D11_DEFAULT);
-  desc.RenderTarget[0].RenderTargetWriteMask = 0;
-  ComPtr<ID3D11BlendState> colorWriteDisabled;
-  if (FAILED(device->GetD3DDevice()->CreateBlendState(&desc, &colorWriteDisabled)))
+  if (!m_colorWriteDisabledState)
   {
-    CLog::LogF(LOGERROR, "Failed to disable color writes for GUI stencil.");
-    return;
+    CD3D11_BLEND_DESC desc(D3D11_DEFAULT);
+    desc.RenderTarget[0].RenderTargetWriteMask = 0;
+    if (FAILED(device->GetD3DDevice()->CreateBlendState(&desc, &m_colorWriteDisabledState)))
+    {
+      CLog::LogF(LOGERROR, "Failed to disable color writes for GUI stencil.");
+      return;
+    }
   }
 
   auto* context = device->GetD3DContext();
@@ -393,7 +407,7 @@ void CGUIShaderDX::DrawStencilQuad(const CRect& rect, STENCIL_LAYER mask)
   float factors[4];
   UINT sampleMask;
   context->OMGetBlendState(&blend, factors, &sampleMask);
-  context->OMSetBlendState(colorWriteDisabled.Get(), nullptr, 0xffffffff);
+  context->OMSetBlendState(m_colorWriteDisabledState.Get(), nullptr, 0xffffffff);
 
   const auto shader = m_currentShader;
   const float depth = m_depth;
@@ -421,7 +435,7 @@ void CGUIShaderDX::DrawIndexed(unsigned int indexCount, unsigned int startIndex,
   if (!m_bCreated)
     return;
 
-  CStencilState stencil;
+  CStencilState stencil(*this);
   if (!stencil.Apply())
     return;
 
@@ -434,7 +448,7 @@ void CGUIShaderDX::Draw(unsigned int vertexCount, unsigned int startVertex)
   if (!m_bCreated)
     return;
 
-  CStencilState stencil;
+  CStencilState stencil(*this);
   if (!stencil.Apply())
     return;
 
@@ -457,6 +471,8 @@ void CGUIShaderDX::Release()
   m_pVPBuffer = nullptr;
   m_pSampLinear = nullptr;
   m_pSampNearestNeighbor = nullptr;
+  m_stencilStates.clear();
+  m_colorWriteDisabledState = nullptr;
   m_bCreated = false;
 }
 
