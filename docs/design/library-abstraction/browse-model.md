@@ -4,6 +4,10 @@
 
 A node is `{kind, reference, parent}`. Collections (genre, set, show, season, artist, album, …) and items are both nodes. One listing call answers everything: "children of this node, of this kind, narrowed by this `CLibraryQuery`".
 
+**Children are the immediate children** of the parent, unless the request is marked *recursive*. A recursive request lists the nodes of its kind anywhere within the parent, at any depth, such as every episode of a TV show. Going deeper is always a deliberate request: a backend may have structures of its own, and Kodi never assumes a listing reaches into them.
+
+A backend that can't answer a recursive request refuses it. Kodi then walks the tree itself, one level at a time with plain requests for immediate children, and sorts and pages the items it collected, as it does for listings merged from several backends.
+
 **Every backend has the same two calls, both required:** (see [Library backends](backends.md#the-interface))
 
 - **a listing:** the children of a node, or only the items with given ids (such as several changed items at once);
@@ -18,6 +22,7 @@ Examples of listing requests:
 | Movies › Titles | movies | none | sort by title, items 0–199 |
 | Movies › Genres › Action | movies | none | rule `genre is Action` |
 | a TV show | seasons | the show | |
+| a TV show's "All seasons", or the show flattened | episodes | the show, recursive | |
 | In-progress episodes | episodes | none | rule `inprogress = true`, sort by last played |
 | several changed movies | movies | none | ids `4711`, `4712` |
 

@@ -137,6 +137,8 @@ Seasons below a combined show merge by season number within the same episode ord
 
 **Episodes are folded only by external id**, never by number: backends can number the same episode differently.
 
+A backend's show offers "All seasons" and is flattened (`videolibrary.flattentvshows`) as a local show is. Both list `…/items/tvshow/<id>/within/episode/`: the show's episodes, by a recursive listing request with the show as parent. Such a path exists for any node and type: `…/items/<type>/<id>/within/<type>/` lists the nodes of a type anywhere within a node, such as an artist's songs. Which listings of a backend get an "All …" item comes from one table: a row names the type of the node, the children it applies to, the type the item lists within the node and its label, such as an artist's albums getting "All albums" with the artist's songs. Backends have no pseudo-season with art of its own, so "All seasons" shows the show's art, and a flattened show with one season the art of that season.
+
 ### Episode orders
 
 A show can have several episode orders: aired, DVD, absolute, and the alternative orders of TMDB / TVDB. An order can move episodes between seasons, so it's chosen per show, not per season.
