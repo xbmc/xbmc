@@ -56,7 +56,7 @@ Users with customised library nodes (a `library/video/` folder in their profile)
 
 | Kind | For | Form |
 |---|---|---|
-| **Identity path** | every node of one backend that has an id: movie, episode, song, show, season, set, album, artist, person | `media://backends/<provider>/<instance>/items/<type>/<id>/`, variants `…/variants/<variant-id>` |
+| **Identity path** | every node of one backend that has an id: movie, episode, song, show, season, set, album, person | `media://backends/<provider>/<instance>/items/<type>/<id>/`, variants `…/variants/<variant-id>` |
 | **Combined path** | every node with an identity **and an external id** in combined views (shows, seasons, sets, and playable items once duplicates are folded) | `media://<section>/<node>/<merge key>/…`, e.g. `media://tvshows/titles/tmdb:1399/1/` |
 | **Browse path** | nodes without an identity: sections, node lists, facet values, structure Kodi builds itself, server views | `media://movies/genres/Action/`, `…/<instance>/content/movies/titles/`, `…/<instance>/views/<view-id>/` |
 
@@ -78,6 +78,19 @@ A media server with the backend id `library.backend.mediaserver/srv-4f2a.anna`, 
 | the show "Star Trek: TNG" | identity | `…/srv-4f2a.anna/items/tvshow/s88/` |
 | its season 1 | identity | `…/srv-4f2a.anna/items/season/s88-1/` |
 | an episode of it | identity | `…/srv-4f2a.anna/items/episode/e9001` |
+| the movie's director (server id `p17`) | identity | `…/srv-4f2a.anna/items/person/p17` |
+| the movie directors | browse | `…/srv-4f2a.anna/content/movies/directors/` |
+| the movies the person directed | browse | `…/srv-4f2a.anna/content/movies/directors/p17/` |
+| the roles people have in movies | browse | `…/srv-4f2a.anna/content/movies/roles/` |
+| the movie writers | browse | `…/srv-4f2a.anna/content/movies/roles/Writer/` |
+| the movies the person wrote | browse | `…/srv-4f2a.anna/content/movies/roles/Writer/p17/` |
+| a band (server id `a42`) | identity | `…/srv-4f2a.anna/items/person/a42` |
+| the music artists | browse | `…/srv-4f2a.anna/content/music/artists/` |
+| the albums of the band | browse | `…/srv-4f2a.anna/content/music/artists/a42/` |
+| the composers of music | browse | `…/srv-4f2a.anna/content/music/roles/Composer/` |
+| what the director is credited on: movies, shows, … | browse | `…/srv-4f2a.anna/items/person/p17/` |
+| the director's filmography, in any role | browse | `…/srv-4f2a.anna/items/person/p17/within/movie/` |
+| the band's songs, from "All songs" | browse | `…/srv-4f2a.anna/items/person/a42/within/song/` |
 | the movie's poster choices | art choices | `…/srv-4f2a.anna/items/movie/4711/artchoices/poster/` |
 | a poster given relative to the server (later) | art | `…/srv-4f2a.anna/art/images/4711/poster-ab12.jpg` |
 
@@ -89,6 +102,7 @@ The same nodes in combined views, where several backends may have them:
 | all action movies | browse | `media://movies/genres/Action/` |
 | the show (TMDB id 655) | combined | `media://tvshows/titles/tmdb:655/` |
 | its season 1 | combined | `media://tvshows/titles/tmdb:655/1/` |
+| the director, merged by TMDB id 1234 | combined | `media://movies/directors/tmdb:1234/` |
 | the movie, before duplicates are folded (phase 6) | identity | `…/srv-4f2a.anna/items/movie/4711` |
 
 ## Combined nodes
@@ -137,7 +151,7 @@ Seasons below a combined show merge by season number within the same episode ord
 
 **Episodes are folded only by external id**, never by number: backends can number the same episode differently.
 
-A backend's show offers "All seasons" and is flattened (`videolibrary.flattentvshows`) as a local show is. Both list `…/items/tvshow/<id>/within/episode/`: the show's episodes, by a recursive listing request with the show as parent. Such a path exists for any node and type: `…/items/<type>/<id>/within/<type>/` lists the nodes of a type anywhere within a node, such as an artist's songs. Which listings of a backend get an "All …" item comes from one table: a row names the type of the node, the children it applies to, the type the item lists within the node and its label, such as an artist's albums getting "All albums" with the artist's songs. Backends have no pseudo-season with art of its own, so "All seasons" shows the show's art, and a flattened show with one season the art of that season.
+A backend's show offers "All seasons" and is flattened (`videolibrary.flattentvshows`) as a local show is. Both list `…/items/tvshow/<id>/within/episode/`: the show's episodes, by a recursive listing request with the show as parent. Such a path exists for any node and type: `…/items/<type>/<id>/within/<type>/` lists the nodes of a type anywhere within a node, such as an artist's songs. Which listings of a backend get an "All …" item comes from one table: a row names the type of the node, the children it applies to, the type the item lists within the node and its label, such as an artist's albums getting "All albums" with the songs the person is an artist of. Backends have no pseudo-season with art of its own, so "All seasons" shows the show's art, and a flattened show with one season the art of that season.
 
 ### Episode orders
 
@@ -162,7 +176,17 @@ People are no facet values: two people can share a name, and merging them would 
 
 Without a shared id, two backends' people merge only if the name **and** a distinguishing property match, such as the date of birth. Otherwise each backend's person is its own entry, leading to what that backend has of them: `media://backends/<provider>/<instance>/content/movies/actors/<id>/`. People never get a combined path keyed by name.
 
-A person is a node with an identity, like a movie or a show: `media://backends/<provider>/<instance>/items/person/<id>`, with the backend's id of the person. The role isn't part of it, as it belongs to the link between person and item. What a person was in is listed by section and role: `…/content/movies/directors/<id>/` lists the movies the person directed, with the same id. A merged person gets a combined path keyed by the merge key, `media://movies/directors/tmdb:1234/`, and is listed from each member with that member's own id.
+A person is a node with an identity, like a movie or a show: `media://backends/<provider>/<instance>/items/person/<id>`, with the backend's id of the person. The role isn't part of it, as it belongs to the link between person and item. Below it, what the person is credited on, in any role:
+
+- `…/items/person/<id>/` lists the types of the items the person is credited on;
+- `…/items/person/<id>/within/<type>/` lists the items of a type, such as a filmography `…/within/movie/` or an artist's songs `…/within/song/`.
+
+What a person was in is also listed by section and role, with the same id:
+
+- `…/content/<section>/roles/` lists the roles people have in a section, `…/roles/<role>/` the people in that role, and below a person what they have that role on;
+- the people nodes of a section are the listings of a role or of several: `…/content/movies/directors/` of `Director`, `…/content/music/artists/` of `Artist` and `AlbumArtist`; `…/content/movies/directors/<id>/` lists the movies the person directed, `…/content/music/artists/<id>/` the albums of an artist.
+
+A merged person gets a combined path keyed by the merge key, `media://movies/directors/tmdb:1234/`, and is listed from each member with that member's own id.
 
 The model and the backend interface carry external ids and the date of birth for people, whether or not a backend has them today. The local database stores neither yet and catches up later; until then its people aren't merged.
 
