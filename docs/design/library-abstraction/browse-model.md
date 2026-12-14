@@ -63,7 +63,31 @@ The id is the backend's own and only unique within its instance. Paths are built
 
 ## People
 
-**People are one kind, `PERSON`**; the role (actor, director, composer, …) belongs to the link between person and item. This matches the existing storage and how media servers model people. `ACTOR` / `DIRECTOR` / `WRITER` map to `PERSON` + role. A person is a node with an identity: a backend gives one by its reference like any item.
+**Anyone credited on an item is one kind, `PERSON`**: actors, directors and writers, composers and conductors, and the artists of music, bands and orchestras among them. What someone did is the **role** on the link between person and item, not a kind of person:
+
+- the roles are one vocabulary for every content type: `Actor`, `GuestStar`, `Director`, `Writer`, `Producer`, `Artist` (of a song or a music video), `AlbumArtist` (of an album), `Composer`, `Conductor`, `Orchestra`, `Lyricist`, `Arranger`, `DJMixer`, `Remixer`, …;
+- an **artist is no kind of its own**, but a person in the role `Artist` or `AlbumArtist`, and an artist's albums are the albums the person is album artist of;
+- a person is a node with an identity: a backend gives one by its reference like any item;
+- what belongs to one credit, like the character an actor plays or the order of the cast, is on the link, not on the person;
+- a person may say what it is, if its backend knows: a person, a group, an orchestra, a choir, a character or something else (the types of MusicBrainz, which Kodi's music database keeps already). The GUI uses this to choose what to show, for example born and died for a person, formed and disbanded for a group. It is no kind of its own, because a group is credited like a person, and many sources don't know the type.
+
+The name `PERSON` is open for discussion: it is the name Kodi has, but it reads oddly for bands and orchestras. Alternatives are `CONTRIBUTOR` (anyone credited on an item, as in the music library's "All contributors") and `AGENT` (the term of data models like FOAF for a person or a group).
+
+A person is the parent of the items it is credited on: they are listed below the person, though the person doesn't contain them the way a show contains its seasons. What a person did is listed with three requests that are the same for every content type:
+
+| Request | Lists | Example |
+|---|---|---|
+| kind role, of a type | the roles people have on items of that type | the roles of movies: Actor, Director, Writer |
+| kind person in a role, of a type | the people in that role on items of that type | the directors of movies, the artists of albums |
+| kind of a type, parent a person, in a role or in any | the items the person has that role on, or any role | the movies someone directed, the albums of an artist, someone's filmography |
+
+The role is a rule of the third request, like any rule narrowing a listing, not a part of the parent. Without one the request lists a person's filmography. Asked recursively, it also lists what is within the items, as for any node: the songs of an artist are the songs the person is credited on and the songs of the albums the person is album artist of.
+
+A person's node without a type lists the types of the items the person is credited on, such as movies, shows and songs, each leading to the third request of that type. Kodi asks it from the generic requests: for each type, whether the person has one item of it, as it asks whether a role has people. No backend needs a request of its own for it.
+
+The members of a band fit the third request without anything new: kind person, parent the band in the role `Member`. Being a member is a link between two persons, not a band containing persons, since a person can be in several bands and have a career of their own. No backend gives members yet, so this is a possible later addition: only the role is reserved.
+
+How the people of its library are stored is a backend's business: the local databases keep music artists and video people in tables of their own, Jellyfin has music artists as items and everyone else as people of items. Each backend gives them as persons with roles. How a person is shown is the GUI's choice, by section and role: as an artist in the music library, as cast in the video library.
 
 ## Content types
 
@@ -74,7 +98,8 @@ server shouldn't be asked for TV shows, show TV show nodes, or take the TV shows
 paths.
 
 - **Kodi's content types** are the combined `media://` sections: `movies`, `tvshows` (with
-  seasons and episodes), `musicvideos`, `music` (artists, albums, songs). Kodi knows their
+  seasons and episodes), `musicvideos`, `music` (albums and songs, and their artists as people
+  in a role). Kodi knows their
   group (see below), nodes, fields and sort methods.
 - **Declared vs. present:** the add-on declares the content types it *can* serve
   (`addon.xml`, e.g. `content="movies tvshows"`); what an instance *has* is learned at runtime
@@ -155,7 +180,8 @@ Which item types may hold which is declared once, for Kodi's types and custom on
 the foundation core features build on, not a detail of custom types.
 
 - **Each item type declares the types it may hold:** tvshow holds season and episode, season
-  episode, set movie, album song, artist album, song and musicvideo. Only item types take part:
+  episode, set movie, album song. Only item types take part; people hold nothing, what they did
+  is listed by their role (see People). Media groups don't take part either:
   `music` and `video` are media groups, not types an item has. Declaring children is what
   makes a type a collection. `*` declares a collection of any types (a server's folders and box
   sets, playlists). A type declares every type it can hold directly: a show holds episodes as
@@ -163,8 +189,8 @@ the foundation core features build on, not a detail of custom types.
   showing a show, not its structure).
 - **Each held type comes with the aspects of it the holder shows:** data the holder takes from
   its children, named as capabilities (`playstate`, `userrating`, …). A season, show, set and
-  album show their children's `playstate` (watched counts, in progress); an artist shows nothing
-  of its albums, songs and music videos. A collection that declares nothing shows nothing. A
+  album show their children's `playstate` (watched counts, in progress). A collection that
+  declares nothing shows nothing. A
   holder's own data (its rating, its title) isn't declared here.
 
   ```xml
