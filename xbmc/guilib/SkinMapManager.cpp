@@ -12,7 +12,7 @@
 
 #include <algorithm>
 
-#include <tinyxml.h>
+#include <tinyxml2.h>
 
 using namespace KODI::GUILIB;
 
@@ -24,17 +24,17 @@ void CSkinMapManager::Clear()
 
 namespace
 {
-CSkinMapManager::SkinMap LoadEntries(const TiXmlElement* mapElement)
+CSkinMapManager::SkinMap LoadEntries(const tinyxml2::XMLElement* mapElement)
 {
   CSkinMapManager::SkinMap entries;
-  const TiXmlElement* entry = mapElement->FirstChildElement("entry");
+  const tinyxml2::XMLElement* entry = mapElement->FirstChildElement("entry");
   while (entry)
   {
     const char* key = entry->Attribute("key");
-    const TiXmlNode* textNode = entry->FirstChild();
-    if (key && *key && textNode && textNode->Type() == TiXmlNode::TINYXML_TEXT)
+    const tinyxml2::XMLNode* textNode = entry->FirstChild();
+    if (key && *key && textNode && textNode->ToText())
     {
-      auto [it, inserted] = entries.try_emplace(key, textNode->ValueStr());
+      auto [it, inserted] = entries.try_emplace(key, textNode->Value());
       if (!inserted)
         CLog::LogF(LOGWARNING, "Skin map entry: duplicate key '{}' ignored", key);
     }
@@ -44,12 +44,12 @@ CSkinMapManager::SkinMap LoadEntries(const TiXmlElement* mapElement)
 }
 } // unnamed namespace
 
-void CSkinMapManager::LoadMaps(const TiXmlElement* node)
+void CSkinMapManager::LoadMaps(const tinyxml2::XMLElement* node)
 {
   if (!node)
     return;
 
-  const TiXmlElement* mapElement = node->FirstChildElement("map");
+  const tinyxml2::XMLElement* mapElement = node->FirstChildElement("map");
   while (mapElement)
   {
     const char* name = mapElement->Attribute("name");

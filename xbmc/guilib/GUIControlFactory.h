@@ -26,6 +26,11 @@ class TiXmlElement;
 class TiXmlNode;
 class CGUIAction;
 
+namespace tinyxml2
+{
+class XMLNode;
+}
+
 namespace KODI
 {
 namespace GUILIB
@@ -116,6 +121,9 @@ public:
                             std::vector<KODI::GUILIB::GUIINFO::CGUIInfoLabel>& infoLabels,
                             int parentID);
   static bool GetColor(const TiXmlNode* pRootNode,
+                       const char* strTag,
+                       KODI::UTILS::COLOR::Color& value);
+  static bool GetColor(const tinyxml2::XMLNode* pRootNode,
                        const char* strTag,
                        KODI::UTILS::COLOR::Color& value);
   static bool GetInfoColor(const TiXmlNode* pRootNode,

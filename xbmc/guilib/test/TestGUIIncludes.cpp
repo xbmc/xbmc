@@ -16,7 +16,7 @@
 #include "interfaces/info/SkinVariable.h"
 #include "platform/Filesystem.h"
 #include "utils/URIUtils.h"
-#include "utils/XBMCTinyXML.h"
+#include "utils/XBMCTinyXML2.h"
 
 #include <map>
 #include <memory>
@@ -80,28 +80,26 @@ protected:
     m_includes.Load(URIUtils::AddFileToFolder(m_skinPath, "xml", fileName));
   }
 
-  static std::string Print(const TiXmlElement& element)
+  static std::string Print(const tinyxml2::XMLElement& element)
   {
-    std::string printed;
-    printed << element;
-    return printed;
+    tinyxml2::XMLPrinter printer(nullptr, true);
+    element.Accept(&printer);
+    return printer.CStr();
   }
 
   //! \brief Reprint expected XML with the same printer as the resolved XML
   static std::string Normalize(std::string_view xml)
   {
-    CXBMCTinyXML doc;
-    doc.Parse(std::string{xml}, TIXML_ENCODING_UTF8);
-    EXPECT_FALSE(doc.Error());
+    CXBMCTinyXML2 doc;
+    EXPECT_TRUE(doc.Parse(xml));
     return doc.RootElement() ? Print(*doc.RootElement()) : "";
   }
 
   std::string Resolve(std::string_view xml,
                       std::map<INFO::InfoPtr, bool>* includeConditions = nullptr)
   {
-    CXBMCTinyXML doc;
-    doc.Parse(std::string{xml}, TIXML_ENCODING_UTF8);
-    EXPECT_FALSE(doc.Error());
+    CXBMCTinyXML2 doc;
+    EXPECT_TRUE(doc.Parse(xml));
     if (!doc.RootElement())
       return "";
     m_includes.Resolve(doc.RootElement(), includeConditions);

@@ -13,7 +13,7 @@
 #include "addons/Skin.h"
 #include "application/Application.h"
 #include "guilib/GUIComponent.h"
-#include "utils/XBMCTinyXML.h"
+#include "utils/XBMCTinyXML2.h"
 #ifdef ENABLE_XBMC_TRACE_API
 #include "utils/log.h"
 #endif
@@ -49,20 +49,21 @@ namespace XBMCAddonUtils
     // <control type="type">
     //   <description />
     // </control>
-    TiXmlElement control("control");
-    control.SetAttribute("type", cControlType);
-    TiXmlElement filler("description");
-    control.InsertEndChild(filler);
+    CXBMCTinyXML2 doc;
+    tinyxml2::XMLElement* control = doc.NewElement("control");
+    doc.InsertEndChild(control);
+    control->SetAttribute("type", cControlType);
+    control->InsertEndChild(doc.NewElement("description"));
     auto skin = CServiceBroker::GetGUI()->GetSkinInfo();
     if (skin)
-      skin->ResolveIncludes(&control);
+      skin->ResolveIncludes(control);
 
     // ok, now check for our texture type
-    TiXmlElement *pTexture = control.FirstChildElement(cTextureType);
+    const tinyxml2::XMLElement* pTexture = control->FirstChildElement(cTextureType);
     if (pTexture)
     {
       // found our textureType
-      TiXmlNode *pNode = pTexture->FirstChild();
+      const tinyxml2::XMLNode* pNode = pTexture->FirstChild();
       if (pNode && pNode->Value()[0] != '-')
       {
         strncpy(defaultImage, pNode->Value(), sizeof(defaultImage));

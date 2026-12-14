@@ -29,10 +29,12 @@ namespace ADDON
 {
 struct AddonEvent;
 }
+namespace tinyxml2
+{
+class XMLNode;
+}
 class CGUIFont;
 class CGUIFontTTF;
-class CXBMCTinyXML;
-class TiXmlNode;
 class CSetting;
 struct StringSettingOption;
 
@@ -130,9 +132,9 @@ protected:
                                        float* aspect,
                                        const RESOLUTION_INFO& sourceRes,
                                        bool preserveAspect);
-  void LoadFonts(const TiXmlNode* fontNode);
+  void LoadFonts(const tinyxml2::XMLNode* fontNode);
   CGUIFontTTF* GetFontFile(const std::string& fontIdent);
-  static void GetStyle(const TiXmlNode* fontNode, int& iStyle);
+  static void GetStyle(const tinyxml2::XMLNode* fontNode, int& iStyle);
 
   std::vector<std::unique_ptr<CGUIFont>> m_vecFonts;
   std::vector<std::unique_ptr<CGUIFontTTF>> m_vecFontFiles;

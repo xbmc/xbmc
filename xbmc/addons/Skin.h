@@ -165,7 +165,7 @@ public:
    */
   static bool TranslateResolution(const std::string &name, RESOLUTION_INFO &res);
 
-  void ResolveIncludes(TiXmlElement* node,
+  void ResolveIncludes(tinyxml2::XMLElement* node,
                        std::map<INFO::InfoPtr, bool>* xmlIncludeConditions = nullptr);
 
   float GetEffectsSlowdown() const { return m_effectsSlowDown; }

@@ -7,9 +7,9 @@
  */
 
 #include "guilib/SkinMapManager.h"
+#include "utils/XBMCTinyXML2.h"
 
 #include <gtest/gtest.h>
-#include <tinyxml.h>
 
 using namespace KODI::GUILIB;
 
@@ -24,8 +24,8 @@ protected:
   // Convenience: load maps from an inline XML string whose root is <includes>
   void Load(const std::string& xml)
   {
-    TiXmlDocument doc;
-    doc.Parse(xml.c_str());
+    CXBMCTinyXML2 doc;
+    doc.Parse(xml);
     m_mgr.LoadMaps(doc.RootElement());
   }
 
