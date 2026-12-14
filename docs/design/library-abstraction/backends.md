@@ -172,7 +172,7 @@ Every backend answers the same calls, whatever it is built with: the local datab
 
 | Call | Required | When Kodi calls it | Enabled by |
 |---|---|---|---|
-| **list** | yes | every listing: the children of a node, narrowed by a query, sorted and paged; also several items by their ids | |
+| **list** | yes | every listing: the children of a node (or, when recursive, the nodes of a kind anywhere within it), narrowed by a query, sorted and paged; also several items by their ids | |
 | **get item** | yes | wherever exactly one item is needed: an item that changed, the item a listing of its children is named after, the item an info dialog shows | |
 | **content types** | yes | what it can serve; for add-ons this comes from `addon.xml` | |
 | **has content** | no | what it has, asked when it connects and after items were added or removed; drives `Library.HasContent()` and hides empty content types | |
@@ -200,6 +200,7 @@ struct ListRequest
   Kind kind;                          // what is listed: movies, genres, people as directors, ...
   MEDIA::MediaType of;                // the media type of the listed items
   std::optional<Node> parent;         // whose children are listed; none for the top level
+  bool recursive;                     // the nodes of the kind anywhere within the parent
   const MEDIA::CLibraryQuery* query;  // narrows the listing; null for all items
   SortDescription sorting;            // the order and the page
   std::vector<std::string> ids;       // only these items; empty for any
@@ -304,6 +305,7 @@ if kodilibrary.register(backend, "srv-4f2a.anna"):   # the declared instance id
     backend.serve()                                  # answers Kodi's calls until Kodi stops
 ```
 
+- A listing request lists the immediate children of its parent. `request.isRecursive()` asks for the nodes of its kind anywhere within the parent; a backend that can't answer that refuses it, and Kodi walks the levels itself.
 - An exception in a call means it failed; a write that raises is not stored.
 - Calls arrive one after another on the service's thread, so add-on code needs no locking.
 - An item without a source can't be played. Kodi uses the first source of an item until items can have several (phase 6.4).
