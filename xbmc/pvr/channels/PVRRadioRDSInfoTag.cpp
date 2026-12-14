@@ -698,10 +698,17 @@ void CPVRRadioRDSInfoTag::Info::Clear()
 void CPVRRadioRDSInfoTag::Info::Add(const std::string& text)
 {
   std::string tmp{TrimAndToUTF8(text)};
-  if (std::ranges::find(m_data, tmp) != m_data.cend())
-    return;
+  const auto it = std::ranges::find(m_data, tmp);
+  if (it != m_data.cend())
+  {
+    // Stations alternate their radio text (song title, station slogan, ...): a text sent again is
+    // the current one again, so a newest-first list moves it to the front.
+    if (!m_prependData || it == m_data.cbegin())
+      return;
 
-  if (m_data.size() >= m_maxSize)
+    m_data.erase(it);
+  }
+  else if (m_data.size() >= m_maxSize)
   {
     if (m_prependData)
       m_data.pop_back();
