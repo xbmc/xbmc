@@ -163,9 +163,35 @@ COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSour
   }
   else
   {
+    m_pma = !!USE_PREMULTIPLIED_ALPHA;
     std::vector<uint32_t> convertedPalette;
     const std::vector<uint32_t>* paletteOverride = nullptr;
-    if (OVERLAY::ShouldConvertPQPaletteToSRGB(o.m_isHDROverlay))
+
+    // the direct back-buffer draw in Render bypasses the composite's
+    // limited-range encode, so apply it to the palette here
+    //! @todo Move this into the overlay shader once limited-range and
+    //! full-range GUI shader variants are kept compiled in parallel and
+    //! selectable per draw; then this draw selects the limited variant.
+    const bool limitedRange = m_isHDROverlay && CServiceBroker::GetWinSystem()->IsHdrComposite() &&
+                              CServiceBroker::GetWinSystem()->UseLimitedColor();
+    if (limitedRange)
+    {
+      convertedPalette = o.palette;
+      for (uint32_t& entry : convertedPalette)
+      {
+        const uint32_t alpha = (entry >> PIXEL_ASHIFT) & 0xff;
+        const auto encode = [this, entry, alpha](int shift)
+        {
+          const uint32_t channel = (entry >> shift) & 0xff;
+          const uint32_t value = m_pma ? channel * alpha / 255 : channel;
+          return ((value * 219 + alpha * 16 + 127) / 255) << shift;
+        };
+        entry = (alpha << PIXEL_ASHIFT) | encode(PIXEL_RSHIFT) | encode(PIXEL_GSHIFT) |
+                encode(PIXEL_BSHIFT);
+      }
+      paletteOverride = &convertedPalette;
+    }
+    else if (OVERLAY::ShouldConvertPQPaletteToSRGB(o.m_isHDROverlay))
     {
       convertedPalette = o.palette;
       OVERLAY::ConvertPQPaletteToSRGB(convertedPalette);
@@ -173,29 +199,7 @@ COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSour
     }
 
     std::vector<uint32_t> rgba(static_cast<size_t>(o.width) * o.height);
-    m_pma = !!USE_PREMULTIPLIED_ALPHA;
-    convert_rgba(o, m_pma, rgba, paletteOverride);
-
-    // the direct back-buffer draw in Render bypasses the composite's
-    // limited-range encode, so apply it to the pixels here
-    //! @todo Move this into the overlay shader once limited-range and
-    //! full-range GUI shader variants are kept compiled in parallel and
-    //! selectable per draw; then this draw selects the limited variant.
-    if (m_isHDROverlay && CServiceBroker::GetWinSystem()->IsHdrComposite() &&
-        CServiceBroker::GetWinSystem()->UseLimitedColor())
-    {
-      for (uint32_t& px : rgba)
-      {
-        const uint32_t a = (px >> PIXEL_ASHIFT) & 0xff;
-        const uint32_t r = (px >> PIXEL_RSHIFT) & 0xff;
-        const uint32_t g = (px >> PIXEL_GSHIFT) & 0xff;
-        const uint32_t b = (px >> PIXEL_BSHIFT) & 0xff;
-        px = (a << PIXEL_ASHIFT) | (((r * 219 + a * 16 + 127) / 255) << PIXEL_RSHIFT) |
-             (((g * 219 + a * 16 + 127) / 255) << PIXEL_GSHIFT) |
-             (((b * 219 + a * 16 + 127) / 255) << PIXEL_BSHIFT);
-      }
-    }
-
+    convert_rgba(o, m_pma && !limitedRange, rgba, paletteOverride);
     LoadTexture(GL_TEXTURE_2D, o.width, o.height, o.width * 4, &m_u, &m_v, false, rgba.data());
   }
 
@@ -290,8 +294,8 @@ COverlayGlyphGLES::COverlayGlyphGLES(ASS_Image* images, float width, float heigh
   m_x = 0.0f;
   m_y = 0.0f;
 
-  GLint maxTextureSize = 0;
-  glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTextureSize);
+  const int maxTextureSize =
+      static_cast<int>(CServiceBroker::GetRenderSystem()->GetMaxTextureSize());
   std::vector<SQuads> pages;
   if (!convert_quad_pages(images, pages, maxTextureSize))
     return;
@@ -306,9 +310,14 @@ COverlayGlyphGLES::COverlayGlyphGLES(ASS_Image* images, float width, float heigh
 
     glGenTextures(1, &page.texture);
     glBindTexture(GL_TEXTURE_2D, page.texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 
     LoadTexture(GL_TEXTURE_2D, quads.size_x, quads.size_y, quads.size_x, &u, &v, true,
                 quads.texture.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
 
     float scale_u = u / quads.size_x;
     float scale_v = v / quads.size_y;
@@ -316,75 +325,29 @@ COverlayGlyphGLES::COverlayGlyphGLES(ASS_Image* images, float width, float heigh
     float scale_x = 1.0f / width;
     float scale_y = 1.0f / height;
 
-    std::vector<VERTEX> quadVertices(quads.quad.size() * 4);
-
-    VERTEX* vt = quadVertices.data();
-    SQuad* vs = quads.quad.data();
-
-    for (size_t i = 0; i < quads.quad.size(); i++)
-    {
-      for (int s = 0; s < 4; s++)
-      {
-        vt[s].a = vs->a;
-        vt[s].r = vs->r;
-        vt[s].g = vs->g;
-        vt[s].b = vs->b;
-
-        vt[s].x = scale_x;
-        vt[s].y = scale_y;
-        vt[s].z = 0.0f;
-        vt[s].u = scale_u;
-        vt[s].v = scale_v;
-      }
-
-      vt[0].x *= vs->x;
-      vt[0].u *= vs->u;
-      vt[0].y *= vs->y;
-      vt[0].v *= vs->v;
-
-      vt[1].x *= vs->x;
-      vt[1].u *= vs->u;
-      vt[1].y *= vs->y + vs->h;
-      vt[1].v *= vs->v + vs->h;
-
-      vt[2].x *= vs->x + vs->w;
-      vt[2].u *= vs->u + vs->w;
-      vt[2].y *= vs->y;
-      vt[2].v *= vs->v;
-
-      vt[3].x *= vs->x + vs->w;
-      vt[3].u *= vs->u + vs->w;
-      vt[3].y *= vs->y + vs->h;
-      vt[3].v *= vs->v + vs->h;
-
-      vs += 1;
-      vt += 4;
-    }
-
-    glBindTexture(GL_TEXTURE_2D, 0);
-
+    // Expand quads to triangles and upload once: glyph vertices never change after construction.
     // gles_shader_simple.vert reads texture coordinates as texel units offset by half a texel and
     // scales them by m_cordStep: cord = (attr - 0.5) * cordStep. Render() sets cordStep to 1, so
     // bias the normalised coordinates here to come back out unchanged.
-    for (VERTEX& v : quadVertices)
-    {
-      v.u += 0.5f;
-      v.v += 0.5f;
-    }
-
-    // Expand quads to triangles and upload once: glyph vertices never change after construction.
-    std::vector<VERTEX> vecVertices(6 * quadVertices.size() / 4);
+    std::vector<VERTEX> vecVertices(6 * quads.quad.size());
     VERTEX* vertices = vecVertices.data();
-
-    for (size_t i = 0; i < quadVertices.size(); i += 4)
+    for (const SQuad& quad : quads.quad)
     {
-      *vertices++ = quadVertices[i];
-      *vertices++ = quadVertices[i + 1];
-      *vertices++ = quadVertices[i + 2];
-
-      *vertices++ = quadVertices[i + 1];
-      *vertices++ = quadVertices[i + 3];
-      *vertices++ = quadVertices[i + 2];
+      const auto vertex = [&](int offsetX, int offsetY)
+      {
+        const float texU = scale_u * (quad.u + offsetX);
+        const float texV = scale_v * (quad.v + offsetY);
+        const float posX = scale_x * (quad.x + offsetX);
+        const float posY = scale_y * (quad.y + offsetY);
+        return VERTEX{texU + 0.5f, texV + 0.5f, quad.r, quad.g, quad.b, quad.a, posX, posY, 0.0f};
+      };
+      vertices[0] = vertex(0, 0);
+      vertices[1] = vertex(0, quad.h);
+      vertices[2] = vertex(quad.w, 0);
+      vertices[3] = vertices[1];
+      vertices[4] = vertex(quad.w, quad.h);
+      vertices[5] = vertices[2];
+      vertices += 6;
     }
 
     page.vbo.SetData(vecVertices.data(), vecVertices.size(), GL_STATIC_DRAW);
@@ -432,10 +395,6 @@ void COverlayGlyphGLES::Render(SRenderState& state)
   for (const Page& page : m_pages)
   {
     glBindTexture(GL_TEXTURE_2D, page.texture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     page.vbo.Bind();
 
     glVertexAttribPointer(posLoc, 3, GL_FLOAT, GL_FALSE, sizeof(VERTEX),
@@ -484,11 +443,6 @@ void COverlayTextureGLES::Render(SRenderState& state)
     glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
   else
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 
   CRect rd;
   if (m_pos == POSITION_RELATIVE)
