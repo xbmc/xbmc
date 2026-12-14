@@ -158,7 +158,7 @@ A backend serves its content already filtered by its server for the user it logs
 
 ### Stored or not
 
-A declared capability means the backend stores what it changes. A backend that doesn't declare `playstate` has no play state: Kodi ignores what it lists for it and keeps none itself, and its items offer no watched marks or resume. Kodi keeping such state for backends is a possible follow-up ([Playback paths and special listings](playback-and-listings.md#follow-up-item-state-kodi-keeps-for-backends)).
+A declared capability means the backend stores what it changes. A backend that doesn't declare `playstate` has no play state: Kodi ignores what it lists for it and keeps none itself, and its items offer no watched marks or resume. Kodi keeping such state for backends is a possible follow-up ([Playback paths and special listings](playback-and-listings.md#future-addition-item-state-kodi-keeps-for-backends)).
 
 ### The write has the last word
 
@@ -242,8 +242,8 @@ public:
   virtual bool RemoveItem(const MEDIA::ItemReference& reference);
 
   // Playing: where to play a source of an item from, asked when playback starts
-  virtual std::optional<ResolvedSource> ResolveSource(const MEDIA::ItemReference& reference,
-                                                      const std::string& sourceId);
+  virtual std::vector<PlaybackOption> ResolveSource(const MEDIA::ItemReference& reference,
+                                                    const std::string& sourceId);
 
   // How its server is reached, for the art it gives relative to the server
   virtual std::optional<Access> GetAccess();
@@ -253,7 +253,7 @@ public:
 
 `ItemChanges` holds one optional field per thing that can change (play count, last played, resume point, user rating, the chosen image per art type, title, sort title); a field that is empty stays as it is. One call carries everything that changed on one item. Relational features (sets, tags, versions) get calls of their own when they move to backends.
 
-A playable item comes with its source description (`MEDIA::ItemSource`: the backend's id of the source, its kind and its MIME type), and any item with the ids it has in external databases (`MEDIA::ExternalIds`). `ResolvedSource` is the URL to play and the headers it needs. `Access` is a base URL, query parameters and headers, which Kodi keeps in memory only (see [Artwork](playback-and-listings.md#artwork)).
+A playable item comes with its source description (`MEDIA::ItemSource`: the backend's id of the source, its kind and its MIME type), and any item with the ids it has in external databases (`MEDIA::ExternalIds`). `ResolveSource()` answers with the ways the source can be played, in the order the backend prefers them; a `PlaybackOption` is the URL to play, the headers it needs and its play method (direct play unless the backend says otherwise), and none means the backend can't play the source. `Access` is a base URL, query parameters and headers, which Kodi keeps in memory only (see [Artwork](playback-and-listings.md#artwork)).
 
 Items are `CFileItem`s for now. Once the [library model](library-model.md) is in place (phase 6), backends answer in model records, and a `CFileItem` is built only for showing an item.
 
@@ -284,8 +284,10 @@ class Backend(kodilibrary.Backend):
             request.setItem(make_item(movie))
 
     def resolveSource(self, request):         # when playback starts
-        request.setUrl(server.streamUrl(request.getSourceId()))
-        request.setHeaders({"Authorization": server.token})
+        option = kodilibrary.PlaybackOption(server.streamUrl(request.getSourceId()))
+        option.setHeaders({"Authorization": server.token})
+        option.setPlayMethod("directplay")    # the default; or "directstream", "transcode"
+        request.addPlaybackOption(option)     # one or more, the preferred first
 
     def describeAccess(self, request):        # for art relative to the server
         request.setBaseUrl(server.url)
