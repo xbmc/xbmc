@@ -82,7 +82,7 @@ Pointer CWinEventsWin32::m_touchPointer;
 CGenericTouchSwipeDetector* CWinEventsWin32::m_touchSwipeDetector = nullptr;
 RAWINPUTDEVICE CWinEventsWin32::m_rawInputDevice{};
 std::vector<BYTE> CWinEventsWin32::m_rawInputBuffer(6);
-uint32_t CWinEventsWin32::m_rawPressedKeyId = 0;
+std::map<HANDLE, uint32_t> CWinEventsWin32::m_rawPressedKeys;
 
 // register to receive SD card events (insert/remove)
 // seen at http://www.codeproject.com/Messages/2897423/Re-No-message-triggered-on-SD-card-insertion-remov.aspx
@@ -290,7 +290,7 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
   if (uMsg == WM_DESTROY)
   {
     g_hWnd = nullptr;
-    m_rawPressedKeyId = 0;
+    m_rawPressedKeys.clear();
     if (m_rawInputDevice.hwndTarget != nullptr)
     {
       RAWINPUTDEVICE rid{};
@@ -385,6 +385,23 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
       DX::Windowing()->NotifyAppFocusChange(g_application.m_AppFocused);
       if (uMsg == WM_KILLFOCUS)
       {
+        // Raw input is foreground-only, so a release while unfocused is never
+        // delivered. Complete any held presses before focus is lost.
+        uint8_t keystate[256] = {};
+        uint16_t mod = static_cast<uint16_t>(XBMCKMOD_NONE);
+        if (GetKeyboardState(keystate) != FALSE)
+          mod = GetKeyModifiers(keystate);
+        for (auto& pressedKey : m_rawPressedKeys)
+        {
+          if (pressedKey.second == 0 || !appPort)
+            continue;
+          XBMC_Event keyUp{};
+          keyUp.type = XBMC_KEYUP;
+          keyUp.key.keysym.sym = static_cast<XBMCKey>(pressedKey.second);
+          keyUp.key.keysym.mod = static_cast<XBMCMod>(mod);
+          appPort->OnEvent(keyUp);
+          pressedKey.second = 0;
+        }
         std::string procfile;
         if (CWIN32Util::GetFocussedProcess(procfile))
           CLog::LogFC(LOGDEBUG, LOGWINDOWING, "Focus switched to process {}", procfile);
@@ -629,6 +646,7 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
         CLog::LogF(LOGERROR, "GetKeyboardState error {}", GetLastError());
 
       const BYTE* report = raw->data.hid.bRawData;
+      uint32_t& pressedKeyId = m_rawPressedKeys[raw->header.hDevice];
       for (UINT i = 0; i < raw->data.hid.dwCount; ++i, report += raw->data.hid.dwSizeHid)
       {
         uint32_t rawValue = 0;
@@ -646,13 +664,13 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
           const uint32_t keyId = KEY_HID_CONSUMER | (usageId & 0x0FFF);
 
           // Repeated reports for a held button must not fire the action again
-          if (m_rawPressedKeyId != keyId)
+          if (pressedKeyId != keyId)
           {
-            if (m_rawPressedKeyId != 0)
+            if (pressedKeyId != 0)
             {
               XBMC_Event keyUp{};
               keyUp.type = XBMC_KEYUP;
-              keyUp.key.keysym.sym = static_cast<XBMCKey>(m_rawPressedKeyId);
+              keyUp.key.keysym.sym = static_cast<XBMCKey>(pressedKeyId);
               keyUp.key.keysym.mod = static_cast<XBMCMod>(mod);
               appPort->OnEvent(keyUp);
             }
@@ -663,17 +681,17 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
             keyDown.key.keysym.scancode = usageId;
             keyDown.key.keysym.mod = static_cast<XBMCMod>(mod);
             appPort->OnEvent(keyDown);
-            m_rawPressedKeyId = keyId;
+            pressedKeyId = keyId;
           }
         }
-        else if (m_rawPressedKeyId != 0)
+        else if (pressedKeyId != 0)
         {
           XBMC_Event keyUp{};
           keyUp.type = XBMC_KEYUP;
-          keyUp.key.keysym.sym = static_cast<XBMCKey>(m_rawPressedKeyId);
+          keyUp.key.keysym.sym = static_cast<XBMCKey>(pressedKeyId);
           keyUp.key.keysym.mod = static_cast<XBMCMod>(mod);
           appPort->OnEvent(keyUp);
-          m_rawPressedKeyId = 0;
+          pressedKeyId = 0;
         }
       }
 

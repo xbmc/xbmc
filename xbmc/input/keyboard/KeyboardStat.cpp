@@ -191,7 +191,10 @@ CKey CKeyboardStat::TranslateKey(XBMC_keysym& keysym) const
   // The A-Z keys are exempted because shift-A-Z is used for navigation in lists.
   // The function keys are exempted because function keys have no shifted value and
   // the Nyxboard remote uses keys like Shift-F3 for some buttons.
-  if (modifiers == CKey::MODIFIER_SHIFT)
+  // Consumer keycodes have no translated unicode or vkey; keep Shift so
+  // shifted consumer bindings can match.
+  if (modifiers == CKey::MODIFIER_SHIFT &&
+      (keycode < KEY_HID_CONSUMER || keycode > KEY_HID_CONSUMER_MAX))
     if ((unicode < 'A' || unicode > 'Z') && (unicode < 'a' || unicode > 'z') &&
         (vkey < XBMCVK_F1 || vkey > XBMCVK_F24))
       modifiers = 0;

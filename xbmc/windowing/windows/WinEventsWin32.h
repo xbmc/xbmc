@@ -11,6 +11,8 @@
 #include "input/touch/TouchTypes.h"
 #include "windowing/WinEvents.h"
 
+#include <map>
+
 class CGenericTouchSwipeDetector;
 
 class CWinEventsWin32 : public IWinEvents
@@ -30,6 +32,6 @@ private:
   static CGenericTouchSwipeDetector *m_touchSwipeDetector;
   static RAWINPUTDEVICE m_rawInputDevice;
   static std::vector<BYTE> m_rawInputBuffer;
-  static uint32_t m_rawPressedKeyId;
+  static std::map<HANDLE, uint32_t> m_rawPressedKeys;
 };
 
