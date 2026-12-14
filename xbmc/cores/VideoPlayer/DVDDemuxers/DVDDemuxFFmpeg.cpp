@@ -1309,7 +1309,11 @@ DemuxPacket* CDVDDemuxFFmpeg::ReadInternal(bool keep)
                                               stream->time_base.den);
           pPacket->m_keyFrame = (m_pkt.pkt.flags & AV_PKT_FLAG_KEY) != 0;
 
-          CDVDDemuxUtils::StoreSideData(pPacket, &m_pkt.pkt);
+          if (!keep)
+          {
+            pPacket->pSideData = std::exchange(m_pkt.pkt.side_data, nullptr);
+            pPacket->iSideDataElems = std::exchange(m_pkt.pkt.side_data_elems, 0);
+          }
 
           CDVDInputStream::IDisplayTime* inputStream = m_pInput->GetIDisplayTime();
           if (inputStream)
