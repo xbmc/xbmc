@@ -11,6 +11,8 @@
 #include "filesystem/SpecialProtocol.h"
 #include "music/MusicDatabase.h"
 #include "settings/AdvancedSettings.h"
+#include "utils/XBMCTinyXML2.h"
+#include "utils/XMLUtils.h"
 
 #include <gtest/gtest.h>
 
@@ -87,4 +89,31 @@ TEST_F(TestMusicDatabase, CommitTransactionSucceedsWithoutAGUI)
   ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO discography VALUES (2, 'Album', '2026', 'release')"));
   EXPECT_TRUE(m_db.CommitTransaction());
   EXPECT_EQ("1", m_db.GetSingleValue("SELECT COUNT(*) FROM discography"));
+}
+
+TEST_F(TestMusicDatabase, ExportSongHistory)
+{
+  ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO album (idAlbum, strAlbum, strMusicBrainzAlbumID, "
+                                "strArtistDisp) VALUES (1, 'Album & Co', 'album-mbid', 'Artist')"));
+  ASSERT_TRUE(m_db.ExecuteQuery(
+      "INSERT INTO song (idSong, idAlbum, idPath, strArtistDisp, strTitle, iTrack, strFileName, "
+      "strMusicBrainzTrackID, iTimesPlayed, lastplayed, rating, votes, userrating) VALUES "
+      "(1, 1, 1, 'Artist', 'Played', 3, 'played.mp3', 'track-mbid', 2, '2020-01-02 03:04:05', 7.5, "
+      "10, 8), "
+      "(2, 1, 1, 'Artist', 'Not played', 4, 'unplayed.mp3', '', 0, NULL, 0, 0, 0)"));
+
+  CXBMCTinyXML2 doc;
+  tinyxml2::XMLElement* root = doc.NewElement("musicdb");
+  doc.InsertEndChild(root);
+  ASSERT_TRUE(m_db.ExportSongHistory(root));
+  EXPECT_EQ(
+      "<musicdb><song><idsong>1</idsong><artistdesc>Artist</artistdesc>"
+      "<title>Played</title><track>3</track><filename>played.mp3</filename>"
+      "<musicbrainztrackid>track-mbid</musicbrainztrackid><idalbum>1</idalbum>"
+      "<albumtitle>Album &amp; Co</albumtitle>"
+      "<musicbrainzalbumid>album-mbid</musicbrainzalbumid>"
+      "<albumartistdesc>Artist</albumartistdesc><timesplayed>2</timesplayed>"
+      "<lastplayed>2020-01-02 03:04:05</lastplayed><rating max=\"10\">7.5</rating>"
+      "<votes>10</votes><userrating max=\"10\">8</userrating></song></musicdb>",
+      XMLUtils::NodeStringSerialization(doc.RootElement(), XMLUtils::SerializationFormat::COMPACT));
 }
