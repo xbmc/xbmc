@@ -81,6 +81,14 @@ public:
    */
   void SetDepth(float depth);
 
+  /*!
+   * \brief Sets the output dependent pixel shader constants, to be called once per frame.
+   * \param limitedRange true for limited (16-235) range output
+   * \param transferPQ true when the output is HDR10 PQ
+   * \param sdrPeakLuminance peak luminance in nits of the GUI SDR content, used with PQ only
+   */
+  void SetColorParams(bool limitedRange, bool transferPQ, float sdrPeakLuminance);
+
   void SetShaderClip(float x1, float y1, float x2, float y2);
   void SetTexStep(float stepX, float stepY, float stepX2, float stepY2);
 
@@ -173,6 +181,11 @@ private:
   cbViewPort m_cbViewPort = {};
   CWorldViewProj m_cbWorldViewProj;
   float m_depth = 1.f;
+  // Pixel shader constants, see SetColorParams
+  float m_blackLevel = 0.f;
+  float m_colorRange = 1.f;
+  float m_sdrPeakLum = 0.f;
+  int m_PQ = 0;
   // Font vertex shader constants
   DirectX::XMFLOAT4 m_shaderClip; // clip rect (x1,y1,x2,y2) in font-local coords
   DirectX::XMFLOAT2 m_texStep; // step (1/resolution) for the input texture 1

@@ -538,6 +538,24 @@ void CGUIShaderDX::SetDepth(const float depth)
   m_depth = depth;
 }
 
+void CGUIShaderDX::SetColorParams(bool limitedRange, bool transferPQ, float sdrPeakLuminance)
+{
+  const float blackLevel = limitedRange ? 16.f / 255.f : 0.f;
+  const float colorRange = limitedRange ? (235.f - 16.f) / 255.f : 1.0f;
+  const float sdrPeakLum = transferPQ ? 10000.0f / std::max(1.0f, sdrPeakLuminance) : 0.0f;
+  const int pq = transferPQ ? 1 : 0;
+
+  if (blackLevel == m_blackLevel && colorRange == m_colorRange && sdrPeakLum == m_sdrPeakLum &&
+      pq == m_PQ)
+    return;
+
+  m_blackLevel = blackLevel;
+  m_colorRange = colorRange;
+  m_sdrPeakLum = sdrPeakLum;
+  m_PQ = pq;
+  m_bIsWVPDirty = true;
+}
+
 void CGUIShaderDX::SetShaderClip(float x1, float y1, float x2, float y2)
 {
   m_bIsWVPDirty = true;
@@ -565,6 +583,15 @@ void CGUIShaderDX::ApplyChanges(void)
     return;
   }
 
+  const bool transferPQ = DX::DeviceResources::Get()->IsTransferPQ();
+  if (static_cast<int>(transferPQ) != m_PQ)
+  {
+    m_PQ = transferPQ ? 1 : 0;
+    m_sdrPeakLum =
+        transferPQ ? 10000.0f / std::max(1.0f, DX::Windowing()->GetGuiSdrPeakLuminance()) : 0.0f;
+    m_bIsWVPDirty = true;
+  }
+
   D3D11_MAPPED_SUBRESOURCE res;
 
   if (m_bIsWVPDirty &&
@@ -589,11 +616,10 @@ void CGUIShaderDX::ApplyChanges(void)
     buffer->depth = m_depth / 2.f + 0.5f;
 
     // Pixel shader constants
-    buffer->blackLevel = (DX::Windowing()->UseLimitedColor() ? 16.f / 255.f : 0.f);
-    buffer->colorRange = (DX::Windowing()->UseLimitedColor() ? (235.f - 16.f) / 255.f : 1.0f);
-    if (DX::Windowing()->IsTransferPQ())
-      buffer->sdrPeakLum = 10000.0f / std::max(1.0f, DX::Windowing()->GetGuiSdrPeakLuminance());
-    buffer->PQ = (DX::Windowing()->IsTransferPQ() ? 1 : 0);
+    buffer->blackLevel = m_blackLevel;
+    buffer->colorRange = m_colorRange;
+    buffer->sdrPeakLum = m_sdrPeakLum;
+    buffer->PQ = m_PQ;
 
     pContext->Unmap(m_pWVPBuffer.Get(), 0);
 
