@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "HevcSei.h"
 #include "cores/FFmpeg.h"
 
 #include <stdint.h>
@@ -90,5 +91,7 @@ private:
   AVBSFContext* m_bitstreamFilter{nullptr};
   AVPacket* m_convertPacket{nullptr};
   std::vector<uint8_t> m_rewriteBuffer;
+  std::vector<uint8_t> m_seiBuffer;
+  std::vector<CHevcSei> m_seiMessages;
   uint8_t m_nalLengthSize{0};
 };

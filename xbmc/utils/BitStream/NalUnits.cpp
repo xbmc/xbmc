@@ -188,17 +188,35 @@ void RemoveEmulationPrevention(std::span<const uint8_t> nal,
 
 void AddEmulationPrevention(std::vector<uint8_t>& nal, size_t headerSize)
 {
+  const size_t header{std::min(headerSize, nal.size())};
+  size_t preventionBytes{0};
   unsigned int zeros{0};
-  for (size_t i = std::min(headerSize, nal.size()); i < nal.size(); ++i)
+  for (size_t i = header; i < nal.size(); ++i)
   {
-    if (zeros >= 2 && nal[i] <= 0x03)
+    const uint8_t byte{nal[i]};
+    if (zeros >= 2 && byte <= 0x03)
     {
-      // The byte moves up one, after the 0x03
-      nal.insert(nal.begin() + static_cast<std::ptrdiff_t>(i), 0x03);
-      ++i;
+      ++preventionBytes;
       zeros = 0;
     }
-    zeros = nal[i] == 0 ? zeros + 1 : 0;
+    zeros = byte == 0 ? zeros + 1 : 0;
+  }
+  if (preventionBytes == 0)
+    return;
+
+  nal.insert(nal.begin() + static_cast<std::ptrdiff_t>(header), preventionBytes, 0);
+  size_t write{header};
+  zeros = 0;
+  for (size_t read = header + preventionBytes; read < nal.size(); ++read)
+  {
+    const uint8_t byte{nal[read]};
+    if (zeros >= 2 && byte <= 0x03)
+    {
+      nal[write++] = 0x03;
+      zeros = 0;
+    }
+    zeros = byte == 0 ? zeros + 1 : 0;
+    nal[write++] = byte;
   }
 }
 } // namespace KODI::UTILS::BITSTREAM

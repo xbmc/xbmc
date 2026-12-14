@@ -57,7 +57,11 @@ public:
   //      Otherwise: the NALU contained only one HDR10+ SEI and can be discarded.
   static std::pair<bool, std::vector<uint8_t>> RemoveHdr10PlusFromSeiNalu(const uint8_t* inData,
                                                                           const size_t inDataLen);
+  static bool RemoveHdr10PlusFromSeiNalu(const uint8_t* inData,
+                                         size_t inDataLen,
+                                         std::vector<uint8_t>& buf,
+                                         std::vector<CHevcSei>& messages);
 
 private:
-  static std::vector<CHevcSei> ParseSeiRbspInternal(const uint8_t* buf, const size_t len);
+  static void ParseSeiRbspInternal(const uint8_t* buf, size_t len, std::vector<CHevcSei>& messages);
 };
