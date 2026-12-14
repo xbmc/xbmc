@@ -36,6 +36,16 @@
 using namespace DirectX;
 using namespace Microsoft::WRL;
 
+namespace
+{
+bool IsFontShader(size_t shader)
+{
+  return shader == SHADER_METHOD_RENDER_FONT || shader == SHADER_METHOD_RENDER_FONT_SHADER_CLIP ||
+         shader == SHADER_METHOD_RENDER_FONT_RGBA ||
+         shader == SHADER_METHOD_RENDER_FONT_RGBA_SHADER_CLIP;
+}
+} // namespace
+
 class CGUIShaderDX::CStencilState
 {
 public:
@@ -342,6 +352,9 @@ void CGUIShaderDX::Begin(unsigned int flags)
 
   if (m_currentShader != flags)
   {
+    // the font constants are only uploaded for the font shaders
+    if (IsFontShader(m_currentShader) != IsFontShader(flags))
+      m_bIsWVPDirty = true;
     m_currentShader = flags;
     m_shaders[m_currentShader].m_vs->BindShader();
     m_shaders[m_currentShader].m_ps.BindShader();
@@ -431,7 +444,6 @@ void CGUIShaderDX::DrawStencilQuad(const CRect& rect, STENCIL_LAYER mask)
   SetWorld(world);
   SetDepth(depth);
   Begin(static_cast<unsigned int>(shader));
-  ApplyChanges();
   context->OMSetBlendState(blend.Get(), factors, sampleMask);
 }
 
@@ -544,6 +556,9 @@ void CGUIShaderDX::SetProjection(const XMMATRIX& value)
 
 void CGUIShaderDX::SetDepth(const float depth)
 {
+  if (depth == m_depth)
+    return;
+
   m_bIsWVPDirty = true;
   m_depth = depth;
 }
@@ -612,10 +627,7 @@ void CGUIShaderDX::ApplyChanges(void)
     // Vertex shader constants
     buffer->wvp = m_cbWorldViewProj.GetWVP();
 
-    if (m_currentShader == SHADER_METHOD_RENDER_FONT ||
-        m_currentShader == SHADER_METHOD_RENDER_FONT_SHADER_CLIP ||
-        m_currentShader == SHADER_METHOD_RENDER_FONT_RGBA ||
-        m_currentShader == SHADER_METHOD_RENDER_FONT_RGBA_SHADER_CLIP)
+    if (IsFontShader(m_currentShader))
     {
       buffer->m_shaderClip = m_shaderClip;
       buffer->m_texStep = m_texStep;
