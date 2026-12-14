@@ -7,6 +7,7 @@
  */
 
 #include "utils/XBMCTinyXML.h"
+#include "utils/XBMCTinyXML2.h"
 #include "utils/XMLUtils.h"
 #include "video/SetInfoTag.h"
 
@@ -28,25 +29,34 @@ TEST(TestSetInfoTag, NfoVersionZero)
   EXPECT_EQ("Test overview", details.GetOverview());
   EXPECT_EQ("poster.jpg", details.GetArt().at("poster"));
 
-  CXBMCTinyXML saved;
+  CXBMCTinyXML2 saved;
   ASSERT_TRUE(details.Save(&saved, "set"));
   ASSERT_NE(nullptr, saved.RootElement());
   EXPECT_STREQ("0", saved.RootElement()->Attribute("version"));
   int version = -1;
-  EXPECT_EQ(TIXML_SUCCESS, saved.RootElement()->QueryIntAttribute("version", &version));
+  EXPECT_EQ(tinyxml2::XML_SUCCESS, saved.RootElement()->QueryIntAttribute("version", &version));
   EXPECT_EQ(0, version);
 
+  // Loading still uses TinyXML1
+  CXBMCTinyXML savedTinyXml1;
+  savedTinyXml1.Parse(XMLUtils::NodeStringSerialization(saved.RootElement(),
+                                                        XMLUtils::SerializationFormat::COMPACT));
   CSetInfoTag reloaded;
-  ASSERT_TRUE(reloaded.Load(saved.RootElement()));
-  TiXmlElement container("videodb");
-  ASSERT_TRUE(reloaded.Save(&container, "set"));
-  EXPECT_EQ(nullptr, container.Attribute("version"));
+  ASSERT_TRUE(reloaded.Load(savedTinyXml1.RootElement()));
+  CXBMCTinyXML2 containerDoc;
+  tinyxml2::XMLElement* container = containerDoc.NewElement("videodb");
+  containerDoc.InsertEndChild(container);
+  ASSERT_TRUE(reloaded.Save(container, "set"));
+  EXPECT_EQ(nullptr, container->Attribute("version"));
   EXPECT_TRUE(
-      XMLUtils::AreNodesSerializationsEqual(saved.RootElement(), container.FirstChildElement()));
+      XMLUtils::AreNodesSerializationsEqual(saved.RootElement(), container->FirstChildElement()));
 
-  saved.RootElement()->RemoveAttribute("version");
-  EXPECT_TRUE(XMLUtils::AreNodesSerializationsEqual(input.RootElement(), saved.RootElement()));
-  CXBMCTinyXML unrelated;
+  saved.RootElement()->DeleteAttribute("version");
+  EXPECT_EQ(XMLUtils::NodeStringSerialization(input.RootElement(),
+                                              XMLUtils::SerializationFormat::COMPACT),
+            XMLUtils::NodeStringSerialization(saved.RootElement(),
+                                              XMLUtils::SerializationFormat::COMPACT));
+  CXBMCTinyXML2 unrelated;
   ASSERT_TRUE(details.Save(&unrelated, "details"));
   EXPECT_EQ(nullptr, unrelated.RootElement()->Attribute("version"));
 }
@@ -65,7 +75,7 @@ CSetInfoTag LoadFromXml(const std::string& document)
 
 std::string SaveToXml(const CSetInfoTag& tag)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   EXPECT_TRUE(tag.Save(&doc, "set"));
 
   return XMLUtils::NodeStringSerialization(doc.RootElement(),
@@ -125,6 +135,31 @@ TEST(TestSetInfoTag, SaveSortTitle)
                             "<title>The Lord of the Rings Collection</title>"
                             "<sorttitle>Lord of the Rings, The</sorttitle>"
                             "</set>");
+}
+
+TEST(TestSetInfoTag, SavePopulated)
+{
+  CSetInfoTag tag;
+  tag.SetTitle("A Set");
+  tag.SetOriginalTitle("Original title");
+  tag.SetSortTitle("Set, A");
+  tag.SetOverview("An overview.");
+  tag.SetArt({{"fanart", "fanart.jpg"}, {"poster", "poster.jpg"}});
+
+  CXBMCTinyXML2 additionalDoc;
+  tinyxml2::XMLElement* additional = additionalDoc.NewElement("additional");
+  XMLUtils::SetString(additional, "value", "1");
+
+  CXBMCTinyXML2 doc;
+  ASSERT_TRUE(tag.Save(&doc, "set", additional));
+  EXPECT_EQ(
+      R"(<set version="0"><title>A Set</title><originaltitle>Original title</originaltitle>)"
+      R"(<sorttitle>Set, A</sorttitle><overview>An overview.</overview>)"
+      R"(<art><fanart>fanart.jpg</fanart><poster>poster.jpg</poster></art>)"
+      R"(<additional><value>1</value></additional></set>)",
+      XMLUtils::NodeStringSerialization(doc.RootElement(), XMLUtils::SerializationFormat::COMPACT));
+  // The caller keeps its node
+  EXPECT_NE(nullptr, additional->FirstChildElement("value"));
 }
 
 TEST(TestSetInfoTag, SaveOmitsEmptySortTitle)
