@@ -609,7 +609,7 @@ void CRenderManager::ServiceVideoCaptures()
       CRect(0.0f, 0.0f, static_cast<float>(gfx.GetWidth()), static_cast<float>(gfx.GetHeight())));
 
   if (!m_captureBlit)
-    m_captureBlit = std::make_unique<CCaptureBlit>();
+    m_captureBlit = CCaptureBlit::Create();
 
   for (const auto& request : requests)
   {
