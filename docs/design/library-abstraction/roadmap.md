@@ -102,7 +102,8 @@ Later: a generic library window that can show any group, with an entry for skins
 ### Phase 9: if wanted
 
 - Built-in UPnP backend, remote Kodi backend
-- Item state Kodi keeps for backends that don't store it (play state, user rating), in a database of its own; see [Follow-up: item state Kodi keeps for backends](playback-and-listings.md#follow-up-item-state-kodi-keeps-for-backends)
+- Item state Kodi keeps for backends that don't store it (play state, user rating), in a database of its own; see [Future addition: item state Kodi keeps for backends](playback-and-listings.md#future-addition-item-state-kodi-keeps-for-backends)
 - Server views (`…/views/`): a server's own structure, through one optional backend call
+- Choosing how a source plays: direct play, direct stream or transcode by what Kodi says it can play, and direct paths mapped per backend; see [Future addition: choosing how a source plays](playback-and-listings.md#future-addition-choosing-how-a-source-plays)
 - Deprecating `videodb://` / `musicdb://` in favour of `media://`, with at least one release of overlap
 - JSON-RPC, on top of v15
