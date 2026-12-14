@@ -1,19 +1,17 @@
 # Merge and review policy
 
 **Status:** Proposed
+**Review:** Dec 12 decisions recorded, feedback through Dec 19
 **Author:** keithah
-**Affected areas:** Project-wide
+**Affected areas:** xbmc/xbmc
 **Related issues:** xbmc/team#144, xbmc/team#145
 **Related design:** [Design process (RFC #31203)](https://github.com/xbmc/xbmc/pull/31203)
 
 ## Summary
 
-We need a review process proportionate to the risk of each change,
-with shared responsibility for what gets merged.
-
-The announce-and-merge practice would change, with clearer
-requirements for reviews, compatibility and resolving disagreements.
-The proposed tiers, thresholds and exceptions remain open for discussion.
+On Dec 12 we ended the 1,000-line merge moratorium and agreed on
+review tiers based on risk. Time already open for review counts.
+PRs held during the pause can merge once they meet their tier's rules.
 
 ## Why
 
@@ -31,37 +29,28 @@ their own rules. Release branches remain subject to the release manager's rules.
 
 - Announce-and-merge, common in practice although CONTRIBUTING.md
   asks for one approval, is replaced by risk-based review.
-- Tiers A and B relax that written one-approval rule for trivial
-  and low-risk changes.
-- Authors need to meet the applicable review requirements.
+- A, B and the C code-owner exception allow merging without another
+  person’s approval where CONTRIBUTING.md currently asks for one.
 - Breaking changes require explicit communication and agreement.
-- The temporary 1,000-line moratorium is replaced by size guidance.
 
-## Open questions
-
-1. Should any PRs merge without a second person's approval?
-2. Are the proposed tiers, thresholds and wait times appropriate?
-3. How should wait times apply to an agreed PR series?
-4. What constitutes an active code owner?
-5. How should we handle areas with limited review capacity?
-6. Are the proposed poll mechanics and escalation process sufficient?
-7. How much breakage is acceptable on master during alpha?
-8. Should API/ABI version bumps be batched per alpha?
-9. Should we introduce a rotating PR triage volunteer?
-
-## Proposed policy
+## Review policy
 
 ### Merge and review tiers
 
 | Tier | Scope | Requirements |
 | --- | --- | --- |
-| A | Typos, comments, translations, nonfunctional documentation other than design docs | Green CI |
-| B | Small, isolated, low-risk changes outside sensitive areas, generally 50 substantive lines or fewer | Notify affected maintainers; 48 hours without concerns, or one approval |
-| C (default) | Everything else, including any change in a sensitive area | One approval from a knowledgeable reviewer; open 72 hours for 500 or more substantive lines |
-| D | Breaking or API changes, changes of 2,000 or more substantive lines, and other high-impact or complex changes | Two approvals, including relevant expertise; at least seven days |
-| Release | Release branches | Release manager's rules |
+| A | Typos, comments, translations and routine documentation | Merge immediately with green CI. |
+| B | Small, isolated, low-risk changes outside sensitive areas | Notify affected maintainers. Merge immediately with one approval. Without approval, wait 7 days. Affected code owners may merge their own changes within 48 hours. |
+| C (default) | Other changes, including sensitive work below D | Wait at least 7 days and obtain one knowledgeable approval. An affected code owner may self-merge after 14 days without approval. |
+| D | Breaking changes, major features, significant API or architectural changes and other high-impact work | Require an agreed design, two other team members' approvals including relevant expertise, and at least 14 days. |
+| Release | Release branches | Follow the release manager's rules. |
 
+Start the clock when the code is available for review. Early approval
+doesn't shorten C or D. Allow one weekend for C and two for D.
 All tiers require green CI or an explanation of known flaky failures.
+An approval comes from another team member. CI and bot reviews do
+not count. Unresolved objections and requests for more time pause merging,
+including under the owner exceptions.
 
 Sensitive areas include playback, networking, filesystems, UPnP,
 security, threading, startup/shutdown, databases, settings, skins,
@@ -77,31 +66,13 @@ Design docs follow the design process, not these tiers. Administrative
 status and link updates to an agreed design are Tier A; material changes
 to its direction require renewed design agreement.
 
-Design agreement satisfies the architectural discussion window for
-an entire series. Individual PRs still require appropriate technical
-review and any applicable wait times. Splitting work should not be
-penalized through unnecessary delays.
+### Choosing a tier
 
-### Size guidance
-
-| Substantive changes | Expectation |
-| --- | --- |
-| Under 500 lines | Normal review |
-| 500–999 | Consider splitting |
-| 1,000–1,999 | Explain why it belongs together |
-| 2,000–5,000 | Strong expectation of splitting |
-| Over 5,000 | Exceptional; discuss with the team first |
-
-Count substantive additions and deletions consistently for tiers,
-size guidance and labels. Consider generated code, translations,
-mechanical changes, file moves and dependency updates separately;
-their exclusion from the size count does not exempt them from
-review based on risk.
-
-Size is a signal, not an automatic measure of risk.
-
-This replaces the temporary 1,000-line moratorium if adopted.
-Until then the moratorium stays in place.
+Consider who is affected, what could break and how easily the change
+can be undone. A one-line ABI bump that breaks skins is D. So is
+replacing a library and dropping capabilities. A large code move
+that preserves behavior and architecture is typically C. Line counts
+do not determine the tier.
 
 ### Labels
 
@@ -115,11 +86,6 @@ Until then the moratorium stays in place.
   or kodi-review sets the label, because outside contributors
   cannot. A label makes the tier filterable and makes a
   disagreement about it visible.
-- `Size: S` (under 500 lines), `Size: M` (500–999), `Size: L`
-  (1,000–1,999), `Size: XL` (2,000–5,000) and `Size: XXL` (over
-  5,000) (new): the bands of the size guidance, set by kodi-review
-  from the substantive line count so reviewers can see the size of
-  a PR before opening it.
 - `Don't merge` (existing): set while a substantive objection is
   open. The merge bot refuses to merge a PR that carries it.
 
@@ -128,7 +94,8 @@ Until then the moratorium stays in place.
 CODEOWNERS should reflect active, willing maintainers, not historical
 ownership.
 
-- Maintain it through PRs and periodically review it.
+- Keep matches specific. Review them periodically, let owners step
+  down and identify backups through PRs.
 - Encourage multiple owners where possible.
 - Prefer approval from a code owner or someone who regularly works
   in the affected area.
@@ -143,17 +110,24 @@ contributing impossible.
 
 ### Merging and disagreements
 
-- Authors may merge their own PRs once the requirements are met.
-  This is open question 1.
+- Announce the intended merge date on the PR so reviewers can ask
+  for more time. Authors with merge access may self-merge once their
+  tier's requirements are met. Only owners of the affected area can
+  use the B and C owner exceptions.
+
 - Approval means sharing responsibility for the change.
 - A heads-up is not an approval. If someone asks you to wait,
   discuss their concern before merging.
 - Substantive objections from team members pause merging and must
   explain the concern. Alternatives are encouraged.
-- Discuss concerns on the PR. If unresolved, the team decides
-  through a meeting or poll. The release manager decides
-  release-specific matters.
-- Polls are open to all team members for seven days and need at
+- Explain the technical impact respectfully. Authors should answer
+  each concern and explain why they declined any requested changes.
+- Discuss on the PR first. For deadlocks, use an informal team Slack
+  poll (yes, no, escalate). Bring escalations to the monthly team
+  meeting and hold a formal team poll if needed. The release manager
+  decides release-specific matters.
+
+- Formal polls are open to all team members for seven days and need at
   least five votes, with a simple majority of votes cast. On a tie,
   the change under dispute does not go ahead. If fewer than five members
   vote, no decision is made; raise it at the next team meeting to agree
@@ -161,12 +135,8 @@ contributing impossible.
 - Record decisions on GitHub, not just Slack.
 - A poll can resolve direction or policy disagreements, but cannot
   replace competent technical review.
-- PRs lacking required feedback after seven days can be escalated
-  to the team for review or an explicit exception.
-
-Silence should neither grant automatic approval nor leave work
-indefinitely abandoned. This applies equally to team members
-and outside contributors.
+- After seven days without needed feedback, ask the team to find a
+  reviewer. Escalating a stalled PR does not waive its requirements.
 
 ### Breaking changes and reverts
 
@@ -232,29 +202,31 @@ A full AI-use policy remains a separate discussion.
 
 ## Merge plan
 
-1. Discuss at the Dec 12 meeting. Feedback stays open until Dec 19.
-   Adopt only after at least two other team members respond positively,
-   at least one with relevant expertise, and no objections remain unresolved
-   (including resolution by a valid team poll). Allow at least seven days
-   including a weekend. If positive responses are missing, seek them or
-   escalate to the team. Dec 19 is not automatic approval.
-2. Replace the temporary moratorium on adoption.
+1. Check the wording against the Dec 12 decisions through Dec 19.
+   Before merging this RFC, allow at least seven days including a
+   weekend and obtain positive responses from two other team members,
+   one with relevant expertise. Resolve outstanding objections through
+   discussion or a valid team poll. Seek missing responses or escalate.
+2. Communicate the tier rules to authors of PRs held during the pause.
+
 3. Update CONTRIBUTING.md, AGENTS.md and the PR template.
 4. Review CODEOWNERS and establish an ongoing maintenance process.
-5. Update kodi-review and configure Type, tier and size labels.
+5. Update kodi-review and configure Type and tier labels.
 6. Review the results in January, including review times,
    approval rates, regressions and unanswered PRs.
 
 ## Proof of concept
 
 Trial the policy and adjust based on actual experience rather
-than treating the initial thresholds as permanent.
+than treating the initial review windows as permanent.
 
 ## History
 
 - 2026-12-10: Initial proposal, following xbmc/team#144 and
   xbmc/team#145.
 - 2026-12-11: Clarified tier thresholds, agreement, poll quorum and escalation.
+- 2026-12-12: Ended the moratorium and agreed on risk-based review tiers.
+  [Video](https://youtu.be/zFRIF-k-DIk) · [Transcript](https://gist.github.com/keithah/999791a1804fcd9e1c30e7256bf57881)
 
 ---
 
@@ -270,6 +242,5 @@ than treating the initial thresholds as permanent.
 
 **Proposed tier:** A / B / C / D / Release
 
-<!-- For large changes, explain why this PR belongs together
-     or link to the agreed merge plan. -->
+<!-- Explain the risk, link any required design and name affected owners. -->
 ```
