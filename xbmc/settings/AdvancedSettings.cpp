@@ -445,7 +445,7 @@ void CAdvancedSettings::Initialize()
       R"([\\\/](?:cd|dvd|)" + localeDiscStr + R"(dis[ck])[ _.-]*(\d{1,3})$)";
 
   m_remoteDelay = 3;
-  m_bScanIRServer = true;
+  m_bScanIRServer = false;
 
   m_playlistAsFolders = true;
   m_detectAsUdf = false;
