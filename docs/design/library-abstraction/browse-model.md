@@ -65,8 +65,8 @@ The id is the backend's own and only unique within its instance. Paths are built
 
 **Anyone credited on an item is one kind, `PERSON`**: actors, directors and writers, composers and conductors, and the artists of music, bands and orchestras among them. What someone did is the **role** on the link between person and item, not a kind of person:
 
-- the roles are one vocabulary for every content type: `Actor`, `GuestStar`, `Director`, `Writer`, `Producer`, `Artist` (of a song or a music video), `AlbumArtist` (of an album), `Composer`, `Conductor`, `Orchestra`, `Lyricist`, `Arranger`, `DJMixer`, `Remixer`, …;
-- an **artist is no kind of its own**, but a person in the role `Artist` or `AlbumArtist`, and an artist's albums are the albums the person is album artist of;
+- the roles are one vocabulary for every content type, lowercase identifiers like every declared name: `actor`, `gueststar`, `director`, `writer`, `producer`, `artist` (of a song or a music video), `albumartist` (of an album), `composer`, `conductor`, `orchestra`, `lyricist`, `arranger`, `djmixer`, `remixer`, …; what users see is a role's label, localized, or for a role Kodi doesn't know its identifier. Role names match case-insensitively, so a smart playlist's `role is Composer` and a backend's `composer` mean the same role, and the local music database's stored names (`Composer`) are its own spelling;
+- an **artist is no kind of its own**, but a person in the role `artist` or `albumartist`, and an artist's albums are the albums the person is album artist of;
 - a person is a node with an identity: a backend gives one by its reference like any item;
 - what belongs to one credit, like the character an actor plays or the order of the cast, is on the link, not on the person;
 - a person may say what it is, if its backend knows: a person, a group, an orchestra, a choir, a character or something else (the types of MusicBrainz, which Kodi's music database keeps already). The GUI uses this to choose what to show, for example born and died for a person, formed and disbanded for a group. It is no kind of its own, because a group is credited like a person, and many sources don't know the type.
@@ -85,7 +85,7 @@ The role is a rule of the third request, like any rule narrowing a listing, not 
 
 A person's node without a type lists the types of the items the person is credited on, such as movies, shows and songs, each leading to the third request of that type. Kodi asks it from the generic requests: for each type, whether the person has one item of it, as it asks whether a role has people. No backend needs a request of its own for it.
 
-The members of a band fit the third request without anything new: kind person, parent the band in the role `Member`. Being a member is a link between two persons, not a band containing persons, since a person can be in several bands and have a career of their own. No backend gives members yet, so this is a possible later addition: only the role is reserved.
+The members of a band fit the third request without anything new: kind person, parent the band in the role `member`. Being a member is a link between two persons, not a band containing persons, since a person can be in several bands and have a career of their own. No backend gives members yet, so this is a possible later addition: only the role is reserved.
 
 How the people of its library are stored is a backend's business: the local databases keep music artists and video people in tables of their own, Jellyfin has music artists as items and everyone else as people of items. Each backend gives them as persons with roles. How a person is shown is the GUI's choice, by section and role: as an artist in the music library, as cast in the video library.
 
@@ -97,7 +97,7 @@ Skins decide by what Kodi tells them about a listing and its items. They get the
 |---|---|---|---|
 | content type (the section a listing belongs to) | listing | `Container.ContentType`: `movies`, `tvshows`, `music`, `x-homevideos` | path conditions (`videodb://movies…`, `media://movies/…`) |
 | kind listed: a media type or a facet | listing | `Container.Kind`: `movie`, `genre`, `year`, `role`, `variant` | `Container.Content` (`movies`, `genres`, `videoversions`, …) |
-| the name below the facet: a role, a type of variant label | listing | `Container.KindSubtype`: `Director`, `edition` | `Container.Content(directors)` |
+| the name below the facet: a role, a type of variant label | listing | `Container.KindSubtype`: `director`, `edition` | `Container.Content(directors)` |
 | the node a listing is about (its parent) | listing | `Container.NodeType`, `Container.NodeTitle`, `Container.NodePath` (its identity path) | `Container.ShowTitle`, `Container.ShowPlot` of shows |
 | the backend of a listing; none for a combined listing | listing | `Container.Backend`, `Container.BackendName`, `Container.BackendIcon` | — |
 | reference | item | `ListItem.Backend`, `ListItem.BackendProvider`, `ListItem.BackendName`, `ListItem.BackendIcon`, `ListItem.LibraryPath` | `ListItem.DBID` (local items only), `ListItem.DBType` |
