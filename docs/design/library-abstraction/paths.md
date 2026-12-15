@@ -18,7 +18,7 @@ Below the section, combined and per instance alike, a path continues with `<node
 
 **A node is named after the kind it lists, as declared:** the section's item types (`movie`, `tvshow`, `album`, `song`) and Kodi's facets (`genre`, `studio`, `country`, `tag`, `set`, `year`, `role`, `variant`). A content type's declaration lists the kinds it is browsed by, each with a label that names its node; the path segment is the declared name as it is, singular, as no plural rule fits every type, and it is never shown.
 
-**Only names of fixed or prefixed vocabularies are nodes:** Kodi's item types and facets, and custom item types and facets (`x-…`, such as `x-platform` for games), which share one namespace unique across type add-ons. Names of open vocabularies, which content types declare and which grow, come one level below the facet they belong to, so a declaration can never clash with a node, also not with one Kodi adds later: a role below `role` (`…/role/Director/`, the people in that role), a type of variant label below `variant` (`…/variant/edition/`, the editions), and below them their values (a person, a label). Content types keep their declared ids (`movies`, `tvshows`, `x-homevideos`). `library://` paths and the local library's own paths are unaffected.
+**Only names of fixed or prefixed vocabularies are nodes:** Kodi's item types and facets, and custom item types and facets (`x-…`, such as `x-platform` for games), which share one namespace unique across type add-ons. Names of open vocabularies, which content types declare and which grow, come one level below the facet they belong to, so a declaration can never clash with a node, also not with one Kodi adds later: a role below `role` (`…/role/director/`, the people in that role), a type of variant label below `variant` (`…/variant/edition/`, the editions), and below them their values (a person, a label). Content types keep their declared ids (`movies`, `tvshows`, `x-homevideos`). `library://` paths and the local library's own paths are unaffected.
 
 Each level has fixed names: a section or `backends` at the top, and below an instance `content`, `views`, `items` or (later) `art`. So paths parse without a registry lookup, and nothing can clash.
 
@@ -83,15 +83,15 @@ A media server with the backend id `library.backend.mediaserver/srv-4f2a.anna`, 
 | its season 1 | identity | `…/srv-4f2a.anna/items/season/s88-1/` |
 | an episode of it | identity | `…/srv-4f2a.anna/items/episode/e9001` |
 | the movie's director (server id `p17`) | identity | `…/srv-4f2a.anna/items/person/p17` |
-| the movie directors | browse | `…/srv-4f2a.anna/content/movies/role/Director/` |
-| the movies the person directed | browse | `…/srv-4f2a.anna/content/movies/role/Director/p17/` |
+| the movie directors | browse | `…/srv-4f2a.anna/content/movies/role/director/` |
+| the movies the person directed | browse | `…/srv-4f2a.anna/content/movies/role/director/p17/` |
 | the roles people have in movies | browse | `…/srv-4f2a.anna/content/movies/role/` |
-| the movie writers | browse | `…/srv-4f2a.anna/content/movies/role/Writer/` |
-| the movies the person wrote | browse | `…/srv-4f2a.anna/content/movies/role/Writer/p17/` |
+| the movie writers | browse | `…/srv-4f2a.anna/content/movies/role/writer/` |
+| the movies the person wrote | browse | `…/srv-4f2a.anna/content/movies/role/writer/p17/` |
 | a band (server id `a42`) | identity | `…/srv-4f2a.anna/items/person/a42` |
-| the album artists | browse | `…/srv-4f2a.anna/content/music/role/AlbumArtist/` |
-| the albums of the band | browse | `…/srv-4f2a.anna/content/music/role/AlbumArtist/a42/` |
-| the composers of music | browse | `…/srv-4f2a.anna/content/music/role/Composer/` |
+| the album artists | browse | `…/srv-4f2a.anna/content/music/role/albumartist/` |
+| the albums of the band | browse | `…/srv-4f2a.anna/content/music/role/albumartist/a42/` |
+| the composers of music | browse | `…/srv-4f2a.anna/content/music/role/composer/` |
 | the editions of movies | browse | `…/srv-4f2a.anna/content/movies/variant/edition/` |
 | the director's cuts | browse | `…/srv-4f2a.anna/content/movies/variant/edition/Director's Cut/` |
 | what the director is credited on: movies, shows, … | browse | `…/srv-4f2a.anna/items/person/p17/` |
@@ -108,7 +108,7 @@ The same nodes in combined views, where several backends may have them:
 | all action movies | browse | `media://movies/genre/Action/` |
 | the show (TMDB id 655) | combined | `media://tvshows/tvshow/tmdb:655/` |
 | its season 1 | combined | `media://tvshows/tvshow/tmdb:655/1/` |
-| the director, merged by TMDB id 1234 | combined | `media://movies/role/Director/tmdb:1234/` |
+| the director, merged by TMDB id 1234 | combined | `media://movies/role/director/tmdb:1234/` |
 | the movie, before duplicates are folded (phase 6) | identity | `…/srv-4f2a.anna/items/movie/4711` |
 
 ## Combined nodes
@@ -194,9 +194,9 @@ A person is a node with an identity, like a movie or a show: `media://backends/<
 What a person was in is also listed by section and role, with the same id:
 
 - `…/content/<section>/role/` lists the roles people have in a section, `…/role/<role>/` the people in that role, and below a person what they have that role on;
-- the people of a role are below it: `…/content/movies/role/Director/` the directors, `…/content/music/role/AlbumArtist/` the album artists; `…/content/movies/role/Director/<id>/` lists the movies the person directed, `…/content/music/role/AlbumArtist/<id>/` the albums of an artist. A library node of several roles ("Artists": `Artist` and `AlbumArtist`) is a query with a role rule, as the music artists node is today.
+- the people of a role are below it: `…/content/movies/role/director/` the directors, `…/content/music/role/albumartist/` the album artists; `…/content/movies/role/director/<id>/` lists the movies the person directed, `…/content/music/role/albumartist/<id>/` the albums of an artist. A library node of several roles ("Artists": `artist` and `albumartist`) is a query with a role rule, as the music artists node is today.
 
-A merged person gets a combined path keyed by the merge key, `media://movies/role/Director/tmdb:1234/`, and is listed from each member with that member's own id.
+A merged person gets a combined path keyed by the merge key, `media://movies/role/director/tmdb:1234/`, and is listed from each member with that member's own id.
 
 The model and the backend interface carry external ids and the date of birth for people, whether or not a backend has them today. The local database stores neither yet and catches up later; until then its people aren't merged.
 
