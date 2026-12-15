@@ -274,7 +274,7 @@ class Backend(kodilibrary.Backend):
             item.setLabel(movie.title)
             item.setArt({"poster": f"Items/{movie.id}/Images/Primary?tag={movie.tag}"})
             item.setExternalIds({"imdb": movie.imdb, "tmdb": movie.tmdb})
-            item.addSource(kodilibrary.Source(movie.sourceId, "file", "video/x-matroska"))
+            item.setSource(kodilibrary.Source(movie.sourceId, "file", "video/x-matroska"))
             item.getVideoInfoTag().setPlaycount(movie.playCount)
             request.addItem(item)
 
