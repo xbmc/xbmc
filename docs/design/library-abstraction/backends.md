@@ -186,7 +186,7 @@ Every backend answers the same calls, whatever it is built with: the local datab
 
 In the other direction, the backend **reports changes** to Kodi (see below).
 
-What a listing request carries and what a listed item carries is described in [Browse model and identity](browse-model.md). A backend applies every rule of a query or refuses the whole request; it never ignores a rule it can't apply ([Special listings are queries](playback-and-listings.md#special-listings-are-queries)).
+What a listing request carries and what a listed item carries is described in [Browse model and identity](browse-model.md). A listing also answers with its total where the backend knows it, and values with theirs where Kodi asks for them ([The total of a listing and of its values](browse-model.md#the-total-of-a-listing-and-of-its-values)). A backend applies every rule of a query or refuses the whole request; it never ignores a rule it can't apply ([Special listings are queries](playback-and-listings.md#special-listings-are-queries)).
 
 ### C++: `ILibraryBackend`
 
@@ -253,6 +253,8 @@ public:
 
 `ItemChanges` holds one optional field per thing that can change (play count, last played, resume point, user rating, the chosen image per art type, title, sort title); a field that is empty stays as it is. One call carries everything that changed on one item. Relational features (sets, tags, versions) get calls of their own when they move to backends.
 
+A listing's total goes on the list `List()` fills, and a value's total on the value's item (`SetTotal()`); a backend that doesn't know one sets none.
+
 A playable item comes with its source description (`MEDIA::ItemSource`: the backend's id of the source, its kind and its MIME type), and any item with the ids it has in external databases (`MEDIA::ExternalIds`). `ResolveSource()` answers with the ways the source can be played, in the order the backend prefers them; a `PlaybackOption` is the URL to play, the headers it needs and its play method (direct play unless the backend says otherwise), and none means the backend can't play the source. `Access` is a base URL, query parameters and headers, which Kodi keeps in memory only (see [Artwork](playback-and-listings.md#artwork)).
 
 Items are `CFileItem`s for now. Once the [library model](library-model.md) is in place (phase 6), backends answer in model records, and a `CFileItem` is built only for showing an item.
@@ -269,7 +271,9 @@ class Backend(kodilibrary.Backend):
         if not server.supports(request.getQuery()):
             request.refuse()                  # applies every rule or none
             return
-        for movie in server.movies(request.getSort(), request.getStart(), request.getEnd()):
+        movies, total = server.movies(request.getSort(), request.getStart(), request.getEnd())
+        request.setTotal(total)               # the matches without the page, where it knows them
+        for movie in movies:
             item = kodilibrary.Item(movie.id, "movie")
             item.setLabel(movie.title)
             item.setArt({"poster": f"Items/{movie.id}/Images/Primary?tag={movie.tag}"})
@@ -310,6 +314,7 @@ if kodilibrary.register(backend, "srv-4f2a.anna"):   # the declared instance id
 - A listing request lists the immediate children of its parent. `request.isRecursive()` asks for the nodes of its kind anywhere within the parent; a backend that can't answer that refuses it, and Kodi walks the levels itself.
 - An exception in a call means it failed; a write that raises is not stored.
 - Calls arrive one after another on the service's thread, so add-on code needs no locking.
+- A listing gives its total with `request.setTotal()`, the number of items it matches without its page or limit. A value, such as a person or a genre, gives the total of the listing it leads to with `item.setTotal()` when `request.getDetails()` contains `"total"`, and only where the backend counts exactly that number.
 - An item without a source can't be played. Kodi uses the first source of an item until items can have several (phase 6.4).
 - After a new token or address, the add-on calls `notifyAccessChanged()`, and Kodi asks `describeAccess()` again when it next needs it.
 
