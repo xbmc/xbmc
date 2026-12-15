@@ -125,11 +125,16 @@ CRepository::CRepository(const AddonInfoPtr& addonInfo) : CAddon(addonInfo, Addo
 
   const bool firstBuild{IsFirstBuild(ID(), Version())};
 
+  bool gatedOut = false;
+  bool malformed = false;
   for (const auto& [_, addonExtensions] : Type(AddonType::REPOSITORY)->GetElements("dir"))
   {
     auto dir = ParseDirConfiguration(addonExtensions, firstBuild);
     if (!dir)
+    {
+      malformed = true;
       continue;
+    }
     if (firstBuild && dir->hashType == CDigest::Type::MD5)
     {
       CLog::LogF(LOGWARNING, "Repository has MD5 hashes enabled - this hash function is broken and "
@@ -138,7 +143,10 @@ CRepository::CRepository(const AddonInfoPtr& addonInfo) : CAddon(addonInfo, Addo
     if ((dir->minversion.empty() || version >= dir->minversion) &&
         (dir->maxversion.empty() || version <= dir->maxversion))
       m_dirs.emplace_back(std::move(*dir));
+    else
+      gatedOut = true;
   }
+  m_excludesThisVersion = m_dirs.empty() && gatedOut && !malformed;
 
   if (!firstBuild)
   {

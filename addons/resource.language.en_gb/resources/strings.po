@@ -26737,3 +26737,9 @@ msgstr ""
 msgctxt "#40868"
 msgid "{0:s} Subtitles"
 msgstr ""
+
+#. Error message when browsing a repository that has no directory serving this version of Kodi
+#: xbmc/addons/AddonRepos.cpp
+msgctxt "#40869"
+msgid "The repository does not support this version of Kodi."
+msgstr ""
