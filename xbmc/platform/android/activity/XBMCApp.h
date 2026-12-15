@@ -269,7 +269,7 @@ private:
   void OnWakeup();
 
   uint32_t m_playback_state{0};
-  int64_t m_frameTimeNanos{0};
+  std::atomic<int64_t> m_frameTimeNanos{0};
   float m_refreshRate{0.0f};
 
 public:
