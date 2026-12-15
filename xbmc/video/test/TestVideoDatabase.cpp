@@ -2723,6 +2723,35 @@ TEST_F(TestVideoDatabase, RevertingAPlaylistMovesItsMovieToTheDisc)
   EXPECT_EQ(disc, reverted[0].details.m_strFileNameAndPath);
 }
 
+TEST_F(TestVideoDatabase, AnAddonItemPlayedFromADiscImageKeepsItsFile)
+{
+  // The add-on resolved its item to an image on a web server, and the playlist picked points the
+  // item's dynamic path at the image's playlist
+  const std::string file{"plugin://plugin.video.test/?id=1"};
+  const std::string playlist{
+      URIUtils::GetBlurayPlaylistPath("http://server/Videos/1/stream.iso?static=true", 800)};
+  const int idMovie{AddMovie(file)};
+  ASSERT_GT(idMovie, 0);
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo("", tag, idMovie));
+
+  // Played by its file, and as a library listing holds it
+  for (const std::string& path : {file, StringUtils::Format("videodb://movies/titles/{}", idMovie)})
+  {
+    SCOPED_TRACE(path);
+    CFileItem item{tag};
+    item.SetPath(path);
+    item.SetDynPath(playlist);
+    item.SetProperty(KODI::ITEM::PROPERTY::NEW_PLAYLIST_PATH, true);
+
+    EXPECT_FALSE(CVideoDatabase::PlayedItemMovesFile(item));
+    EXPECT_FALSE(m_db.MoveFileOfPlayedItem(item, playlist));
+    CVideoInfoTag kept;
+    ASSERT_TRUE(m_db.GetMovieInfo("", kept, idMovie));
+    EXPECT_EQ(file, kept.m_strFileNameAndPath);
+  }
+}
+
 TEST_F(TestVideoDatabase, APlayedItemMovesToTheFileItWasPlayedFromOnlyWhenThatChanged)
 {
   const int idMovie{AddMovie("/movies/Film.mkv")};

@@ -705,9 +705,20 @@ std::string FindEditionInName(const std::string& name, const std::vector<std::st
   return match;
 }
 
+bool PlaysResolvedPath(const CFileItem& item)
+{
+  const auto isResolved{
+      [](const std::string& file)
+      { return URIUtils::IsPlugin(file) || URIUtils::HasExtension(file, ".strm"); }};
+
+  // An item played as a library listing holds it (videodb://) names its file only in its tag
+  return isResolved(item.GetPath()) ||
+         (item.HasVideoInfoTag() && isResolved(item.GetVideoInfoTag()->m_strFileNameAndPath));
+}
+
 bool CanSaveDiscPlaylist(const CFileItem& item)
 {
-  if (!item.HasVideoInfoTag())
+  if (!item.HasVideoInfoTag() || PlaysResolvedPath(item))
     return false;
 
   const auto profileManager{CServiceBroker::GetSettingsComponent()->GetProfileManager()};

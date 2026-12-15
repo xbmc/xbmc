@@ -15075,6 +15075,8 @@ bool CVideoDatabase::PlayedItemMovesFile(const CFileItem& item)
     return false; // No tag or file to update
   if (tag->m_iDbId < 0 && item.GetVideoContentType() != VideoDbContentType::UNKNOWN)
     return false; // No video db item to update
+  if (VIDEO::UTILS::PlaysResolvedPath(item))
+    return false; // The played path is the add-on's or the stream's, not the file's
   return (URIUtils::IsBlurayPath(item.GetDynPath()) &&
           !URIUtils::IsStack(tag->m_strFileNameAndPath) &&
           tag->m_strFileNameAndPath != item.GetDynPath()) || // Bluray path to update
