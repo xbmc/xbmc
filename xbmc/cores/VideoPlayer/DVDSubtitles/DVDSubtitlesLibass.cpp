@@ -93,6 +93,7 @@ void CDVDSubtitlesLibass::Configure()
 
   ass_set_margins(m_renderer, 0, 0, 0, 0);
   ass_set_use_margins(m_renderer, 0);
+  ass_set_cache_limits(m_renderer, 0, 64);
 
   int fontProvider = ASS_FONTPROVIDER_AUTODETECT;
   std::string fontconfigPath; // Keep string alive for lifetime of fontconfigConfig pointer
