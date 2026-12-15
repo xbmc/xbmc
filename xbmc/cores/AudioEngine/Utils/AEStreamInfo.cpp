@@ -799,9 +799,8 @@ unsigned int CAEStreamParser::SyncTrueHD(uint8_t* data, unsigned int size)
   // if MLP
   for (; left; ++skip, ++data, --left)
   {
-    // if we dont have sync and there is less the 8 bytes, then break out
-    if (!m_hasSync && left < 8)
-      return size;
+    if (left < 8)
+      return m_hasSync ? skip : size;
 
     // if its a major audio unit
     uint16_t length = ((data[0] & 0x0F) << 8 | data[1]) << 1;
@@ -863,21 +862,24 @@ unsigned int CAEStreamParser::SyncTrueHD(uint8_t* data, unsigned int size)
       if (!m_hasSync)
         continue;
 
-      // if there is not enough data left to verify the packet, just return the skip amount
-      if (left < (unsigned int)m_substreams * 4)
-        return skip;
-
       // verify the parity
-      int p = 0;
+      unsigned int offset = 0;
       uint8_t check = 0;
       for (int i = -1; i < m_substreams; ++i)
       {
-        check ^= data[p++];
-        check ^= data[p++];
-        if (i == -1 || data[p - 2] & 0x80)
+        // if there is not enough data left to verify the packet, just return the skip amount
+        if (offset + 2 > left)
+          return skip;
+
+        check ^= data[offset++];
+        check ^= data[offset++];
+        if (i == -1 || data[offset - 2] & 0x80)
         {
-          check ^= data[p++];
-          check ^= data[p++];
+          if (offset + 2 > left)
+            return skip;
+
+          check ^= data[offset++];
+          check ^= data[offset++];
         }
       }
 
