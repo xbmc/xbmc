@@ -36,7 +36,7 @@ About 180 places outside the database classes check `IsVideoDb()` / `IsMusicDb()
 
 Every write to a library item goes through the item's backend, the local databases included: play state, user rating, art, title and sort title, refresh and removal. Dialogs and jobs ask the library manager and never check which backend an item belongs to, so each of them works one way for every item.
 
-Whether a write is offered is the item's capability, for local items too ([How Kodi answers](backends.md#how-kodi-answers)). The database backend answers `refresh` with what the info dialog checks today.
+Whether a write is offered is the item's capability, for local items too ([How Kodi answers](backends.md#how-kodi-answers)). The database backend answers with what its databases can do, such as no user rating for artists; what the GUI can do is the GUI's layer, the same for every backend. Until the local library moves behind the database backend, Kodi's own tables answer for local items and mix both.
 
 Behind the database backend, Kodi's existing code does the work as it does today; the database backend passes the requests on to it. The detailed work stays in helper classes outside the database backend, so it doesn't grow into one large class: for art, the video art handlers (`IVideoItemArtworkHandler`) and a music counterpart made from the code the music info dialogs have today. They list the choices (scraped images, the art file next to the media, embedded art) and turn the chosen image into what the database stores (embedded art, the order of fanart).
 
