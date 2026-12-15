@@ -14,7 +14,11 @@ Kodi builds every path of backend content itself; backends set no paths and see 
 | `media://backends/<provider>/<instance>/items/<type>/<id>/…` | one node of one instance, by its identity (see [Three kinds of paths](#three-kinds-of-paths)) |
 | `media://backends/<provider>/<instance>/art/<relative path>` | no listing: an image of the instance (see [Art paths](#art-paths)); phase 6 |
 
-Below the section, combined and per instance alike, a path continues with `<node>/[<id>/…]`, for example `movies/titles/` or `tvshows/titles/<show>/<season>/`. The query is a URL option.
+Below the section, combined and per instance alike, a path continues with `<node>/[<id>/…]`, for example `movies/movie/` or `tvshows/tvshow/<show>/<season>/`. The query is a URL option.
+
+**A node is named after the kind it lists, as declared:** the section's item types (`movie`, `tvshow`, `album`, `song`) and Kodi's facets (`genre`, `studio`, `country`, `tag`, `set`, `year`, `role`, `variant`). A content type's declaration lists the kinds it is browsed by, each with a label that names its node; the path segment is the declared name as it is, singular, as no plural rule fits every type, and it is never shown.
+
+**Only names of fixed or prefixed vocabularies are nodes:** Kodi's item types and facets, and custom item types and facets (`x-…`, such as `x-platform` for games), which share one namespace unique across type add-ons. Names of open vocabularies, which content types declare and which grow, come one level below the facet they belong to, so a declaration can never clash with a node, also not with one Kodi adds later: a role below `role` (`…/role/Director/`, the people in that role), a type of variant label below `variant` (`…/variant/edition/`, the editions), and below them their values (a person, a label). Content types keep their declared ids (`movies`, `tvshows`, `x-homevideos`). `library://` paths and the local library's own paths are unaffected.
 
 Each level has fixed names: a section or `backends` at the top, and below an instance `content`, `views`, `items` or (later) `art`. So paths parse without a registry lookup, and nothing can clash.
 
@@ -57,8 +61,8 @@ Users with customised library nodes (a `library/video/` folder in their profile)
 | Kind | For | Form |
 |---|---|---|
 | **Identity path** | every node of one backend that has an id: movie, episode, song, show, season, set, album, person | `media://backends/<provider>/<instance>/items/<type>/<id>/`, variants `…/variants/<variant-id>` |
-| **Combined path** | every node with an identity **and an external id** in combined views (shows, seasons, sets, and playable items once duplicates are folded) | `media://<section>/<node>/<merge key>/…`, e.g. `media://tvshows/titles/tmdb:1399/1/` |
-| **Browse path** | nodes without an identity: sections, node lists, facet values, structure Kodi builds itself, server views | `media://movies/genres/Action/`, `…/<instance>/content/movies/titles/`, `…/<instance>/views/<view-id>/` |
+| **Combined path** | every node with an identity **and an external id** in combined views (shows, seasons, sets, and playable items once duplicates are folded) | `media://<section>/<node>/<merge key>/…`, e.g. `media://tvshows/tvshow/tmdb:1399/1/` |
+| **Browse path** | nodes without an identity: sections, node lists, facet values, structure Kodi builds itself, server views | `media://movies/genre/Action/`, `…/<instance>/content/movies/movie/`, `…/<instance>/views/<view-id>/` |
 
 **One path per node and backend**, whichever listing shows it. Drilling into a show from the instance view or from a server view always goes to its identity path, which lists its seasons. A playable item's identity path is resolved at play time (see [Playback paths and special listings](playback-and-listings.md)). Ids are URL-encoded.
 
@@ -71,23 +75,25 @@ A media server with the backend id `library.backend.mediaserver/srv-4f2a.anna`, 
 | Node | Kind | Path |
 |---|---|---|
 | the instance | browse | `…/srv-4f2a.anna/` |
-| its movies | browse | `…/srv-4f2a.anna/content/movies/titles/` |
-| its action movies | browse | `…/srv-4f2a.anna/content/movies/genres/Action/` |
+| its movies | browse | `…/srv-4f2a.anna/content/movies/movie/` |
+| its action movies | browse | `…/srv-4f2a.anna/content/movies/genre/Action/` |
 | the movie "First Contact" (server id `4711`) | identity | `…/srv-4f2a.anna/items/movie/4711` |
 | its director's cut | identity | `…/srv-4f2a.anna/items/movie/4711/variants/4711-dc` |
 | the show "Star Trek: TNG" | identity | `…/srv-4f2a.anna/items/tvshow/s88/` |
 | its season 1 | identity | `…/srv-4f2a.anna/items/season/s88-1/` |
 | an episode of it | identity | `…/srv-4f2a.anna/items/episode/e9001` |
 | the movie's director (server id `p17`) | identity | `…/srv-4f2a.anna/items/person/p17` |
-| the movie directors | browse | `…/srv-4f2a.anna/content/movies/directors/` |
-| the movies the person directed | browse | `…/srv-4f2a.anna/content/movies/directors/p17/` |
-| the roles people have in movies | browse | `…/srv-4f2a.anna/content/movies/roles/` |
-| the movie writers | browse | `…/srv-4f2a.anna/content/movies/roles/Writer/` |
-| the movies the person wrote | browse | `…/srv-4f2a.anna/content/movies/roles/Writer/p17/` |
+| the movie directors | browse | `…/srv-4f2a.anna/content/movies/role/Director/` |
+| the movies the person directed | browse | `…/srv-4f2a.anna/content/movies/role/Director/p17/` |
+| the roles people have in movies | browse | `…/srv-4f2a.anna/content/movies/role/` |
+| the movie writers | browse | `…/srv-4f2a.anna/content/movies/role/Writer/` |
+| the movies the person wrote | browse | `…/srv-4f2a.anna/content/movies/role/Writer/p17/` |
 | a band (server id `a42`) | identity | `…/srv-4f2a.anna/items/person/a42` |
-| the music artists | browse | `…/srv-4f2a.anna/content/music/artists/` |
-| the albums of the band | browse | `…/srv-4f2a.anna/content/music/artists/a42/` |
-| the composers of music | browse | `…/srv-4f2a.anna/content/music/roles/Composer/` |
+| the album artists | browse | `…/srv-4f2a.anna/content/music/role/AlbumArtist/` |
+| the albums of the band | browse | `…/srv-4f2a.anna/content/music/role/AlbumArtist/a42/` |
+| the composers of music | browse | `…/srv-4f2a.anna/content/music/role/Composer/` |
+| the editions of movies | browse | `…/srv-4f2a.anna/content/movies/variant/edition/` |
+| the director's cuts | browse | `…/srv-4f2a.anna/content/movies/variant/edition/Director's Cut/` |
 | what the director is credited on: movies, shows, … | browse | `…/srv-4f2a.anna/items/person/p17/` |
 | the director's filmography, in any role | browse | `…/srv-4f2a.anna/items/person/p17/within/movie/` |
 | the band's songs, from "All songs" | browse | `…/srv-4f2a.anna/items/person/a42/within/song/` |
@@ -98,11 +104,11 @@ The same nodes in combined views, where several backends may have them:
 
 | Node | Kind | Path |
 |---|---|---|
-| all movies of every backend | browse | `media://movies/titles/` |
-| all action movies | browse | `media://movies/genres/Action/` |
-| the show (TMDB id 655) | combined | `media://tvshows/titles/tmdb:655/` |
-| its season 1 | combined | `media://tvshows/titles/tmdb:655/1/` |
-| the director, merged by TMDB id 1234 | combined | `media://movies/directors/tmdb:1234/` |
+| all movies of every backend | browse | `media://movies/movie/` |
+| all action movies | browse | `media://movies/genre/Action/` |
+| the show (TMDB id 655) | combined | `media://tvshows/tvshow/tmdb:655/` |
+| its season 1 | combined | `media://tvshows/tvshow/tmdb:655/1/` |
+| the director, merged by TMDB id 1234 | combined | `media://movies/role/Director/tmdb:1234/` |
 | the movie, before duplicates are folded (phase 6) | identity | `…/srv-4f2a.anna/items/movie/4711` |
 
 ## Combined nodes
@@ -147,7 +153,7 @@ External ids are per media type: tmdb / tvdb / imdb for video, MusicBrainz for m
 
 ### Seasons and episodes
 
-Seasons below a combined show merge by season number within the same episode order (`media://tvshows/titles/tmdb:1399/1/`). The key builds on the show's external id, so it's unique. Season and episode numbers are plain integers (no padding); specials are season 0, as in Kodi and the large databases today.
+Seasons below a combined show merge by season number within the same episode order (`media://tvshows/tvshow/tmdb:1399/1/`). The key builds on the show's external id, so it's unique. Season and episode numbers are plain integers (no padding); specials are season 0, as in Kodi and the large databases today.
 
 **Episodes are folded only by external id**, never by number: backends can number the same episode differently.
 
@@ -168,13 +174,17 @@ A show can have several episode orders: aired, DVD, absolute, and the alternativ
 
 ### Facet values
 
-Facet values (genres, years, studios, …) are merged by value: `media://movies/genres/Action/`.
+Facet values (genres, years, studios, …) are merged by value: `media://movies/genre/Action/`.
+
+### Variant labels
+
+The `variant` node of a section lists the types of labels its content type declares for variants, each labelled by the declaration: `…/content/movies/variant/`. A type lists the labels its variants have, merged by value across backends like other facet values: `…/content/movies/variant/edition/`, `…/content/movies/variant/release/`, `media://movies/variant/edition/`. A label lists the variants with it, each in place of its item: `…/content/movies/variant/edition/Director's Cut/`. The section table is the declaration of Kodi's own content types until it moves into `kodi.library.types`; a custom content type's nodes follow from its declaration.
 
 ### People
 
 People are no facet values: two people can share a name, and merging them would mix their filmographies. People merge like other nodes, by external id (IMDb, TMDB, TVDB, MusicBrainz artist ids, …).
 
-Without a shared id, two backends' people merge only if the name **and** a distinguishing property match, such as the date of birth. Otherwise each backend's person is its own entry, leading to what that backend has of them: `media://backends/<provider>/<instance>/content/movies/actors/<id>/`. People never get a combined path keyed by name.
+Without a shared id, two backends' people merge only if the name **and** a distinguishing property match, such as the date of birth. Otherwise each backend's person is its own entry, leading to what that backend has of them: `media://backends/<provider>/<instance>/content/movies/actor/<id>/`. People never get a combined path keyed by name.
 
 A person is a node with an identity, like a movie or a show: `media://backends/<provider>/<instance>/items/person/<id>`, with the backend's id of the person. The role isn't part of it, as it belongs to the link between person and item. Below it, what the person is credited on, in any role:
 
@@ -183,10 +193,10 @@ A person is a node with an identity, like a movie or a show: `media://backends/<
 
 What a person was in is also listed by section and role, with the same id:
 
-- `…/content/<section>/roles/` lists the roles people have in a section, `…/roles/<role>/` the people in that role, and below a person what they have that role on;
-- the people nodes of a section are the listings of a role or of several: `…/content/movies/directors/` of `Director`, `…/content/music/artists/` of `Artist` and `AlbumArtist`; `…/content/movies/directors/<id>/` lists the movies the person directed, `…/content/music/artists/<id>/` the albums of an artist.
+- `…/content/<section>/role/` lists the roles people have in a section, `…/role/<role>/` the people in that role, and below a person what they have that role on;
+- the people of a role are below it: `…/content/movies/role/Director/` the directors, `…/content/music/role/AlbumArtist/` the album artists; `…/content/movies/role/Director/<id>/` lists the movies the person directed, `…/content/music/role/AlbumArtist/<id>/` the albums of an artist. A library node of several roles ("Artists": `Artist` and `AlbumArtist`) is a query with a role rule, as the music artists node is today.
 
-A merged person gets a combined path keyed by the merge key, `media://movies/directors/tmdb:1234/`, and is listed from each member with that member's own id.
+A merged person gets a combined path keyed by the merge key, `media://movies/role/Director/tmdb:1234/`, and is listed from each member with that member's own id.
 
 The model and the backend interface carry external ids and the date of birth for people, whether or not a backend has them today. The local database stores neither yet and catches up later; until then its people aren't merged.
 

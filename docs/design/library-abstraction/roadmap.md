@@ -72,7 +72,7 @@ See [Library model](library-model.md) for how versions, extras and related media
 - **6.1** Core: external ids on item references, the source description (one source per item, with a MIME type), sources resolved at play time, edits naming the item by its reference
 - **6.2** Access descriptions: a backend describes once per session how its server is reached (base URL, query parameters, headers such as tokens), and Kodi keeps the description in memory only. Art given relative to the server is stored as `media://backends/<provider>/<instance>/art/<relative path>`, so credentials don't end up in the texture cache or in favourites ([Artwork](playback-and-listings.md#artwork))
 - **6.3** Backends answer in model records; the record on the list item
-- **6.4** Variants: an item's own backend gives them, as a hint in listings and as a detail; several sources per variant come with folding (6.6)
+- **6.4** Variants: an item's own backend gives them, as a hint in listings and as a detail, with labels of the types their content type declares (edition, release, …), browsed by label; several sources per variant come with folding (6.6)
 - **6.5** Relations: extras, related items, people and sets by reference, through providers
 - **6.6** Folding duplicates across backends, with one source per member below a variant; episode orders per show
 
@@ -80,7 +80,7 @@ See [Library model](library-model.md) for how versions, extras and related media
 
 Content types, their item types and media groups are declared by type add-ons in `addon.xml` (extension point `kodi.library.types`), Kodi's own included; backends only say which content types they serve. See [Type declarations and custom types](browse-model.md#type-declarations-and-custom-types) and [Custom media groups](browse-model.md#custom-media-groups). The type structure (3.4) is its groundwork.
 
-- **T.1** The extension point: a content type with its media groups, label, icon, item types and the types they hold, browse nodes, and sort and filter criteria. Declared in a shared type add-on or in a backend add-on next to `kodi.library.backend`
+- **T.1** The extension point: a content type with its media groups, label, icon, item types and the types they hold, browse nodes, sort and filter criteria, and the types of its variants' labels. Declared in a shared type add-on or in a backend add-on next to `kodi.library.backend`
 - **T.2** Kodi's own content types, item types and groups move into the required system add-on `kodi.library.types`; the C++ tables are checked against it and rebuilt when type add-ons are enabled, disabled or updated
 - **T.3** Names: custom content types, item types and groups start with `x-`; a name is unique across type add-ons (the first declaration wins, others are ignored with a warning). An item type name means one thing across every content type and group: a photo album is `x-photoalbum`, not Kodi's `album`
 - **T.4** Custom media groups (id, label, icon): a library root built from the group's content types (`library://<group>/`) with its own `backends` node, `Library.HasContent`-style conditions, and skins choosing views by the group
