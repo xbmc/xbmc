@@ -17,6 +17,8 @@
 #include "guilib/Shader.h"
 #include "windowing/GraphicContext.h"
 
+#include <atomic>
+#include <chrono>
 #include <vector>
 
 #include "system_gl.h"
@@ -90,6 +92,7 @@ protected:
   // Returns 0 if scaling is below hqscalers threshold.
   // Otherwise returns the scale factor: < 1.0 = downscale, > 1.0 = upscale.
   float ScalingAboveThreshold() const;
+  float ScalingAboveThreshold(float destWidth, float destHeight) const;
   static const int FIELD_FULL{0};
   static const int FIELD_TOP{1};
   static const int FIELD_BOT{2};
@@ -130,11 +133,20 @@ protected:
   void RenderToFBO(int index, int field);
   void RenderFromFBO();
   void RenderSinglePass(int index, int field); // single pass glsl renderer
+  bool CreateSourceFBO(int width, int height);
+  void CheckFSRPerformance(int index);
+  bool ReduceFsrResolution();
+  void CountOfferedPicture();
+  // Hints that the bound framebuffer's contents need not be read back on
+  // tile-based GPUs. Only for passes that overwrite every pixel; skipped
+  // while blending is enabled, since blending reads the contents.
+  static void InvalidateFrameBuffer();
 
   // hooks for HwDec rendering
   virtual bool LoadShadersHook() { return false; }
   virtual bool RenderHook(int idx) { return false; }
   virtual void AfterRenderHook(int idx) {}
+  virtual bool SupportsFSRInput() const { return m_renderMethod == RENDER_GLSL; }
 
   struct
   {
@@ -142,6 +154,37 @@ protected:
     float width{0.0};
     float height{0.0};
   } m_fbo;
+
+  // Output-resolution intermediate, used when post-scale passes (e.g. FSR1
+  // RCAS sharpening) must run on the upscaled image before it hits the screen.
+  struct
+  {
+    CFrameBufferObject fbo;
+    float width{0.0};
+    float height{0.0};
+  } m_outputFbo;
+
+  std::chrono::steady_clock::time_point m_fsrLastFrame{};
+  double m_fsrElapsed{0.0};
+  unsigned int m_fsrFrames{0};
+  double m_fsrPrevInterval{0.0};
+  int m_fsrLastIndex{-1};
+  // Pictures committed on the player thread, read on the render thread.
+  // Fed by CountOfferedPicture from every AddVideoPicture implementation.
+  std::atomic<unsigned int> m_fsrOffered{0};
+  unsigned int m_fsrOfferedBase{0};
+  unsigned int m_fsrOfferedPrev{0};
+  // Length of the latest offer quiet period; the resumed picture's own
+  // offer would otherwise hide the pause from CheckFSRPerformance's
+  // offered==prev check.
+  std::atomic<std::chrono::steady_clock::time_point> m_fsrLastOffer{};
+  std::atomic<std::chrono::steady_clock::duration> m_fsrOfferGap{};
+  // FSR degradation ladder: 0 full chain, 1 raised low-contrast bilinear
+  // limit, 2 without RCAS, 3 reduced-resolution EASU + bilinear,
+  // 4 terminal bilinear.
+  int m_fsrStage{0};
+  int m_fsrMisses{0};
+  int m_fsrObserveWindows{0};
 
   int m_iYUVRenderBuffer{0};
   int m_NumYUVBuffers{0};
@@ -151,6 +194,7 @@ protected:
   GLenum m_textureTarget = GL_TEXTURE_2D;
   int m_renderMethod{RENDER_GLSL};
   RenderQuality m_renderQuality{RQ_SINGLEPASS};
+  float m_renderAlpha{1.0f};
 
   // Dithering
   bool m_useDithering{false};
@@ -214,6 +258,7 @@ protected:
   Shaders::GLES::BaseYUV2RGBGLSLShader* m_pYUVProgShader{nullptr};
   Shaders::GLES::BaseYUV2RGBGLSLShader* m_pYUVBobShader{nullptr};
   Shaders::GLES::BaseVideoFilterShader* m_pVideoFilterShader{nullptr};
+  Shaders::GLES::BaseVideoFilterShader* m_pPostScaleShader{nullptr};
   ESCALINGMETHOD m_scalingMethod{VS_SCALINGMETHOD_LINEAR};
   ESCALINGMETHOD m_scalingMethodGui{VS_SCALINGMETHOD_MAX};
   bool m_fullRange;
@@ -234,6 +279,8 @@ protected:
 
   CRect m_lastViewRect;
   CRect m_lastSourceRect;
+  CRect m_lastDestRect;
+  int m_lastHqScalers{-1};
 
   // HDR FBO compositing: when active, IsGuiLayer() returns false so
   // video renders separately from GUI via RenderUpdateVideo()

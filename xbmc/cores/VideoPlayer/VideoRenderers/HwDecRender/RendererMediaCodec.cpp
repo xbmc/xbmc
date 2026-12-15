@@ -11,6 +11,7 @@
 #include "../RenderFactory.h"
 #include "DVDCodecs/Video/DVDVideoCodecAndroidMediaCodec.h"
 #include "ServiceBroker.h"
+#include "rendering/MatrixGL.h"
 #include "rendering/gles/RenderSystemGLES.h"
 #include "settings/MediaSettings.h"
 #include "utils/GLUtils.h"
@@ -59,6 +60,7 @@ bool CRendererMediaCodec::Register()
 
 void CRendererMediaCodec::AddVideoPicture(const VideoPicture &picture, int index)
 {
+  CountOfferedPicture();
   CPictureBuffer &buf = m_buffers[index];
   CMediaCodecVideoBuffer *videoBuffer;
   if (picture.videoBuffer && (videoBuffer = dynamic_cast<CMediaCodecVideoBuffer*>(picture.videoBuffer)))
@@ -124,6 +126,57 @@ EShaderFormat CRendererMediaCodec::GetShaderFormat()
 
 bool CRendererMediaCodec::RenderHook(int index)
 {
+  if (m_videoSettings.m_ScalingMethod == VS_SCALINGMETHOD_FSR1 ||
+      m_scalingMethodGui == VS_SCALINGMETHOD_FSR1)
+  {
+    UpdateVideoFilter();
+  }
+
+  if (m_videoSettings.m_ScalingMethod != VS_SCALINGMETHOD_FSR1 ||
+      m_scalingMethod != VS_SCALINGMETHOD_FSR1 || m_renderQuality != RQ_MULTIPASS ||
+      !m_fbo.fbo.BeginRender())
+  {
+    DrawExternalTexture(index, m_rotatedDestCoords);
+    return true;
+  }
+
+  // The intermediate holds raw video; alpha composites only on the final pass.
+  glDisable(GL_BLEND);
+  InvalidateFrameBuffer();
+
+  // Resolve the external image to a 2D texture before EASU gathers neighbouring texels.
+  const float w = m_fbo.width;
+  const float h = m_fbo.height;
+  const CPoint coords[4] = {{0.0f, 0.0f}, {w, 0.0f}, {w, h}, {0.0f, h}};
+
+  CRect viewport;
+  m_renderSystem->GetViewPort(viewport);
+
+  glMatrixModview.Push();
+  glMatrixModview->LoadIdentity();
+  glMatrixModview.Load();
+  glMatrixProject.Push();
+  glMatrixProject->LoadIdentity();
+  glMatrixProject->Ortho2D(0, w, 0, h);
+  glMatrixProject.Load();
+
+  glViewport(0, 0, w, h);
+  glScissor(0, 0, w, h);
+
+  DrawExternalTexture(index, coords);
+
+  glMatrixModview.PopLoad();
+  glMatrixProject.PopLoad();
+
+  m_renderSystem->SetViewPort(viewport);
+  m_fbo.fbo.EndRender();
+
+  RenderFromFBO();
+  return true;
+}
+
+void CRendererMediaCodec::DrawExternalTexture(int index, const CPoint* coords)
+{
   CYuvPlane &plane = m_buffers[index].fields[0][0];
   CYuvPlane &planef = m_buffers[index].fields[m_currentField][0];
 
@@ -174,8 +227,8 @@ bool CRendererMediaCodec::RenderHook(int index)
   // Set vertex coordinates
   for(int i = 0; i < 4; i++)
   {
-    ver[i][0] = m_rotatedDestCoords[i].x;
-    ver[i][1] = m_rotatedDestCoords[i].y;
+    ver[i][0] = coords[i].x;
+    ver[i][1] = coords[i].y;
     ver[i][2] = 0.0f;        // set z to 0
     ver[i][3] = 1.0f;
   }
@@ -220,8 +273,6 @@ bool CRendererMediaCodec::RenderHook(int index)
 
   glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
   VerifyGLState();
-
-  return true;
 }
 
 bool CRendererMediaCodec::CreateTexture(int index)

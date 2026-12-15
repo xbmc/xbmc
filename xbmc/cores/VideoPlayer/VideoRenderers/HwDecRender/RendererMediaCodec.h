@@ -37,8 +37,11 @@ protected:
   // hooks for hw dec renderer
   bool LoadShadersHook() override;
   bool RenderHook(int index) override;
+  bool SupportsFSRInput() const override { return true; }
   EShaderFormat GetShaderFormat() override;
 
 private:
+  void DrawExternalTexture(int index, const CPoint* coords);
+
   float m_textureMatrix[16];
 };
