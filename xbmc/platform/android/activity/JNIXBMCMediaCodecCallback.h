@@ -8,9 +8,10 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include <androidjni/JNIBase.h>
 #include <androidjni/MediaCodec.h>
-#include <androidjni/MediaCodecBufferInfo.h>
 #include <androidjni/MediaCodecCodecException.h>
 #include <androidjni/MediaFormat.h>
 
@@ -28,10 +29,8 @@ public:
 
   static void RegisterNatives(JNIEnv* env);
 
-  virtual void onInputBufferAvailable(CJNIMediaCodec codec, int index) = 0;
-  virtual void onOutputBufferAvailable(CJNIMediaCodec codec,
-                                       int index,
-                                       CJNIMediaCodecBufferInfo info) = 0;
+  virtual void onInputBufferAvailable(int index) = 0;
+  virtual void onOutputBufferAvailable(int index, int64_t presentationTimeUs, int flags) = 0;
   virtual void onOutputFormatChanged(CJNIMediaCodec codec, CJNIMediaFormat format) = 0;
   virtual void onError(CJNIMediaCodec codec, CJNIMediaCodecCodecException e) = 0;
   virtual void onStartError() {}
@@ -40,9 +39,9 @@ public:
   void flushAndRestart(const CJNIMediaCodec& codec);
 
 protected:
-  static void _onInputBufferAvailable(JNIEnv* env, jobject thiz, jobject codec, jint index);
+  static void _onInputBufferAvailable(JNIEnv* env, jobject thiz, jint index);
   static void _onOutputBufferAvailable(
-      JNIEnv* env, jobject thiz, jobject codec, jint index, jobject info);
+      JNIEnv* env, jobject thiz, jint index, jlong presentationTimeUs, jint flags);
   static void _onOutputFormatChanged(JNIEnv* env, jobject thiz, jobject codec, jobject format);
   static void _onError(JNIEnv* env, jobject thiz, jobject codec, jobject e);
   static void _onStartError(JNIEnv* env, jobject thiz);

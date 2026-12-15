@@ -37,7 +37,6 @@ class CJNIMediaCodec;
 class CJNIMediaCodecCodecException;
 class CJNIMediaCrypto;
 class CJNIMediaFormat;
-class CJNIMediaCodecBufferInfo;
 class CDVDMediaCodecOnFrameAvailable;
 class CJNIByteBuffer;
 class CBitstreamConverter;
@@ -188,10 +187,8 @@ public:
   void surfaceDestroyed(CJNISurfaceHolder holder) override;
 
   // async mode
-  void onInputBufferAvailable(CJNIMediaCodec codec, int index) override;
-  void onOutputBufferAvailable(CJNIMediaCodec codec,
-                               int index,
-                               CJNIMediaCodecBufferInfo info) override;
+  void onInputBufferAvailable(int index) override;
+  void onOutputBufferAvailable(int index, int64_t presentationTimeUs, int flags) override;
   void onOutputFormatChanged(CJNIMediaCodec codec, CJNIMediaFormat format) override;
   void onError(CJNIMediaCodec codec, CJNIMediaCodecCodecException e) override;
   void onStartError() override;
