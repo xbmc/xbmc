@@ -96,7 +96,7 @@ void CJNIMainActivity::_callNative(JNIEnv *env, jobject context, jlong funcAddr,
 {
   (void)env;
   (void)context;
-  ((void (*)(CVariant *))funcAddr)((CVariant *)variantAddr);
+  reinterpret_cast<UiThreadCallback>(funcAddr)(reinterpret_cast<void*>(variantAddr));
 }
 
 void CJNIMainActivity::_onVisibleBehindCanceled(JNIEnv* env, jobject context)
@@ -107,7 +107,7 @@ void CJNIMainActivity::_onVisibleBehindCanceled(JNIEnv* env, jobject context)
     m_appInstance->onVisibleBehindCanceled();
 }
 
-void CJNIMainActivity::runNativeOnUiThread(void (*callback)(void*), void* variant)
+void CJNIMainActivity::runNativeOnUiThread(UiThreadCallback callback, void* variant)
 {
   call_method<void>(m_context,
                     "runNativeOnUiThread", "(JJ)V", (jlong)callback, (jlong)variant);

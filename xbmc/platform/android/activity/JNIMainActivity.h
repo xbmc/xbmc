@@ -34,8 +34,10 @@ public:
   static void _onInputDeviceRemoved(JNIEnv *env, jobject context, jint deviceId);
   static void _onVisibleBehindCanceled(JNIEnv *env, jobject context);
 
+  using UiThreadCallback = void (*)(void* variant);
+
   static void _callNative(JNIEnv *env, jobject context, jlong funcAddr, jlong variantAddr);
-  static void runNativeOnUiThread(void (*callback)(void*), void* variant);
+  static void runNativeOnUiThread(UiThreadCallback callback, void* variant);
 
   CJNIRect getDisplayRect();
 
