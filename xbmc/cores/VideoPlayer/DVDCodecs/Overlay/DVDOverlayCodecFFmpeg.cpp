@@ -70,6 +70,7 @@ CDVDOverlayCodecFFmpeg::CDVDOverlayCodecFFmpeg() : CDVDOverlayCodec("FFmpeg Subt
 CDVDOverlayCodecFFmpeg::~CDVDOverlayCodecFFmpeg()
 {
   avsubtitle_free(&m_Subtitle);
+  av_packet_free(&m_packet);
   avcodec_free_context(&m_pCodecContext);
 }
 
@@ -154,6 +155,15 @@ bool CDVDOverlayCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &optio
     return false;
   }
 
+  m_packet = av_packet_alloc();
+  if (!m_packet)
+  {
+    CLog::Log(LOGERROR, "CDVDOverlayCodecFFmpeg::{} - av_packet_alloc failed: {}", __FUNCTION__,
+              strerror(errno));
+    avcodec_free_context(&m_pCodecContext);
+    return false;
+  }
+
   if (pCodec->name != nullptr)
     SetName("ff-" + std::string(pCodec->name));
 
@@ -169,24 +179,15 @@ OverlayMessage CDVDOverlayCodecFFmpeg::Decode(DemuxPacket* pPacket)
 
   avsubtitle_free(&m_Subtitle);
 
-  AVPacket* avpkt = av_packet_alloc();
-  if (!avpkt)
-  {
-    CLog::Log(LOGERROR, "CDVDOverlayCodecFFmpeg::{} - av_packet_alloc failed: {}", __FUNCTION__,
-              strerror(errno));
-    return OverlayMessage::OC_ERROR;
-  }
+  m_packet->data = pPacket->pData;
+  m_packet->size = pPacket->iSize;
+  m_packet->pts = pPacket->pts == DVD_NOPTS_VALUE ? AV_NOPTS_VALUE : (int64_t)pPacket->pts;
+  m_packet->dts = pPacket->dts == DVD_NOPTS_VALUE ? AV_NOPTS_VALUE : (int64_t)pPacket->dts;
 
-  avpkt->data = pPacket->pData;
-  avpkt->size = pPacket->iSize;
-  avpkt->pts = pPacket->pts == DVD_NOPTS_VALUE ? AV_NOPTS_VALUE : (int64_t)pPacket->pts;
-  avpkt->dts = pPacket->dts == DVD_NOPTS_VALUE ? AV_NOPTS_VALUE : (int64_t)pPacket->dts;
+  len = avcodec_decode_subtitle2(m_pCodecContext, &m_Subtitle, &gotsub, m_packet);
 
-  len = avcodec_decode_subtitle2(m_pCodecContext, &m_Subtitle, &gotsub, avpkt);
-
-  int size = avpkt->size;
-
-  av_packet_free(&avpkt);
+  const int size = m_packet->size;
+  av_packet_unref(m_packet);
 
   if (len < 0)
   {
@@ -301,7 +302,6 @@ std::shared_ptr<CDVDOverlay> CDVDOverlayCodecFFmpeg::GetOverlay()
     overlay->iPTSStopTime = m_StopTime;
     overlay->replace = true;
     overlay->linesize = rect.w;
-    overlay->pixels.resize(rect.w * rect.h);
     overlay->palette.resize(rect.nb_colors);
     overlay->x = rect.x;
     overlay->y = rect.y;
@@ -314,28 +314,37 @@ std::shared_ptr<CDVDOverlay> CDVDOverlayCodecFFmpeg::GetOverlay()
     overlay->source_width = m_width;
     overlay->source_height = m_height;
 
-    uint8_t* s = rect.data[0];
-    uint8_t* t = overlay->pixels.data();
-
-    for (int i = 0; i < rect.h; i++)
+    const std::size_t pixelCount = static_cast<std::size_t>(rect.w) * rect.h;
+    const uint8_t* source = rect.data[0];
+    if (rect.linesize[0] == rect.w)
     {
-      memcpy(t, s, rect.w);
-      s += rect.linesize[0];
-      t += overlay->linesize;
+      overlay->pixels.assign(source, source + pixelCount);
+    }
+    else
+    {
+      overlay->pixels.resize(pixelCount);
+      uint8_t* destination = overlay->pixels.data();
+      for (int row = 0; row < rect.h; ++row)
+      {
+        memcpy(destination, source, rect.w);
+        source += rect.linesize[0];
+        destination += overlay->linesize;
+      }
     }
 
     for (int i = 0; i < rect.nb_colors; i++)
       overlay->palette[i] = Endian_SwapLE32(((uint32_t *)rect.data[1])[i]);
 
+    const RenderStereoMode renderMode =
+        CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoMode();
     // CProcessInfo would be the natural owner of the source stereo layout, but it is not
     // accessible from an overlay codec. DataCacheCore provides the video player's thread-safe
     // copy instead.
-    const BitmapStereoLayout layout =
-        GetBitmapStereoLayout(CServiceBroker::GetDataCacheCore().GetVideoStereoMode());
-    const RenderStereoMode renderMode =
-        CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoMode();
-    if (IsStereoscopicOutputMode(renderMode) && layout != BitmapStereoLayout::MONO &&
-        !overlay->palette.empty())
+    BitmapStereoLayout layout{BitmapStereoLayout::MONO};
+    if (IsStereoscopicOutputMode(renderMode) && !overlay->palette.empty())
+      layout = GetBitmapStereoLayout(CServiceBroker::GetDataCacheCore().GetVideoStereoMode());
+
+    if (layout != BitmapStereoLayout::MONO)
     {
       BitmapSubtitle bitmap;
       bitmap.pixels = overlay->pixels.data();
