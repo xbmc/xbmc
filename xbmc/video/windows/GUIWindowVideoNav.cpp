@@ -10,7 +10,6 @@
 
 #include "FileItem.h"
 #include "FileItemList.h"
-#include "GUIPassword.h"
 #include "PartyModeManager.h"
 #include "ServiceBroker.h"
 #include "Util.h"
@@ -807,8 +806,7 @@ void CGUIWindowVideoNav::GetContextButtons(int itemNumber, CContextButtons &butt
     // get the usual shares
     CGUIDialogContextMenu::GetContextButtons(MediaSection::VIDEO, item, buttons);
     if (!item->IsDVD() && item->GetPath() != ITEM::PLACEHOLDER::ADD_SOURCE &&
-        !item->IsParentFolder() &&
-        (profileManager->GetCurrentProfile().canWriteDatabases() || g_passwordManager.bMasterUser))
+        !item->IsParentFolder() && (profileManager->CanWriteDatabases()))
     {
       ADDON::ScraperPtr info = VIDEO::LIBRARY::GetScraperForPath(item->GetPath());
 
@@ -859,7 +857,7 @@ void CGUIWindowVideoNav::GetContextButtons(int itemNumber, CContextButtons &butt
       GetScraperForItem(item.get(), info, settings);
 
       // can we update the database?
-      if (profileManager->GetCurrentProfile().canWriteDatabases() || g_passwordManager.bMasterUser)
+      if (profileManager->CanWriteDatabases())
       {
         if (!CVideoLibraryQueue::GetInstance().IsScanningLibrary() && VIDEO::IsVideoDb(*item) &&
             item->HasVideoInfoTag())

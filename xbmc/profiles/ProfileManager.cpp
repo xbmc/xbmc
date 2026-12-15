@@ -12,7 +12,6 @@
 #include "DatabaseManager.h"
 #include "FileItem.h"
 #include "GUIInfoManager.h"
-#include "GUIPassword.h"
 #include "PasswordManager.h"
 #include "PlayListPlayer.h" //! @todo Remove me
 #include "ServiceBroker.h"
@@ -472,7 +471,7 @@ void CProfileManager::LogOff()
 
   LoadMasterProfileForLogin();
 
-  g_passwordManager.bMasterUser = false;
+  m_masterMode = false;
 
   auto& components = CServiceBroker::GetAppComponents();
   const auto appPower = components.GetComponent<CApplicationPowerHandling>();
@@ -573,6 +572,11 @@ const CProfile& CProfileManager::GetMasterProfile() const
 
   CLog::Log(LOGERROR, "{}: master profile doesn't exist", __FUNCTION__);
   return EmptyProfile;
+}
+
+bool CProfileManager::CanWriteDatabases() const
+{
+  return GetCurrentProfile().canWriteDatabases() || m_masterMode;
 }
 
 const CProfile& CProfileManager::GetCurrentProfile() const

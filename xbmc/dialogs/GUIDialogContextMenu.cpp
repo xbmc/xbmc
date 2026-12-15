@@ -271,7 +271,9 @@ void CGUIDialogContextMenu::GetContextButtons(MediaSection section,
   // Next, Add buttons to the ContextMenu that should ONLY be visible for sources and not autosourced items
   CMediaSource *share = GetShare(section, item.get());
 
-  if (CServiceBroker::GetSettingsComponent()->GetProfileManager()->GetCurrentProfile().canWriteSources() || g_passwordManager.bMasterUser)
+  const std::shared_ptr<const CProfileManager> profileManager{
+      CServiceBroker::GetSettingsComponent()->GetProfileManager()};
+  if (profileManager->GetCurrentProfile().canWriteSources() || profileManager->IsMasterMode())
   {
     if (share)
     {
@@ -304,7 +306,7 @@ void CGUIDialogContextMenu::GetContextButtons(MediaSection section,
     if (profileMgr->GetMasterProfile().getLockMode() != LockMode::EVERYONE)
     {
       if (lockInfo.GetState() == LOCK_STATE_NO_LOCK &&
-          (profileMgr->GetCurrentProfile().canWriteSources() || g_passwordManager.bMasterUser))
+          (profileMgr->GetCurrentProfile().canWriteSources() || profileMgr->IsMasterMode()))
         buttons.Add(CONTEXT_BUTTON_ADD_LOCK, 12332);
       else if (lockInfo.GetState() == LOCK_STATE_LOCK_BUT_UNLOCKED)
         buttons.Add(CONTEXT_BUTTON_REMOVE_LOCK, 12335);
@@ -325,7 +327,7 @@ void CGUIDialogContextMenu::GetContextButtons(MediaSection section,
       }
     }
 
-    if (!g_passwordManager.bMasterUser && lockInfo.GetState() == LOCK_STATE_LOCK_BUT_UNLOCKED)
+    if (!profileManager->IsMasterMode() && lockInfo.GetState() == LOCK_STATE_LOCK_BUT_UNLOCKED)
       buttons.Add(CONTEXT_BUTTON_REACTIVATE_LOCK, 12353);
   }
 }

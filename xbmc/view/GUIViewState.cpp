@@ -11,7 +11,6 @@
 #include "AutoSwitch.h"
 #include "FileItem.h"
 #include "FileItemList.h"
-#include "GUIPassword.h"
 #include "PlayListPlayer.h"
 #include "ServiceBroker.h"
 #include "URL.h"
@@ -430,7 +429,7 @@ bool CGUIViewState::DisableAddSourceButtons()
 {
   const std::shared_ptr<CProfileManager> profileManager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
 
-  if (profileManager->GetCurrentProfile().canWriteSources() || g_passwordManager.bMasterUser)
+  if (profileManager->GetCurrentProfile().canWriteSources() || profileManager->IsMasterMode())
     return !CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(CSettings::SETTING_FILELISTS_SHOWADDSOURCEBUTTONS);
 
   return true;

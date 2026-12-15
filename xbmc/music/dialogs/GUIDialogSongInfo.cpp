@@ -9,7 +9,6 @@
 #include "GUIDialogSongInfo.h"
 
 #include "GUIDialogMusicInfo.h"
-#include "GUIPassword.h"
 #include "GUIUserMessages.h"
 #include "ServiceBroker.h"
 #include "TextureCache.h"
@@ -254,8 +253,7 @@ void CGUIDialogSongInfo::OnInitWindow()
 
   // Disable the Choose Art button if the user isn't allowed it
   const std::shared_ptr<CProfileManager> profileManager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
-  CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_GET_THUMB,
-    profileManager->GetCurrentProfile().canWriteDatabases() || g_passwordManager.bMasterUser);
+  CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_GET_THUMB, profileManager->CanWriteDatabases());
 
   SET_CONTROL_HIDDEN(CONTROL_BTN_REFRESH);
   SET_CONTROL_LABEL(CONTROL_USERRATING, 38023);
