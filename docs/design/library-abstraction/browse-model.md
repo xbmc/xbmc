@@ -89,6 +89,25 @@ The members of a band fit the third request without anything new: kind person, p
 
 How the people of its library are stored is a backend's business: the local databases keep music artists and video people in tables of their own, Jellyfin has music artists as items and everyone else as people of items. Each backend gives them as persons with roles. How a person is shown is the GUI's choice, by section and role: as an artist in the music library, as cast in the video library.
 
+## What skins get
+
+Skins decide by what Kodi tells them about a listing and its items. They get the abstraction's terms by their names, next to the labels they use today, which keep working: a skin can move to the new labels where it wants the generic answer, and keeps its old conditions for the local library's paths.
+
+| Term of the abstraction | Of | Skin information | Today's labels, kept |
+|---|---|---|---|
+| content type (the section a listing belongs to) | listing | `Container.ContentType`: `movies`, `tvshows`, `music`, `x-homevideos` | path conditions (`videodb://movies…`, `media://movies/…`) |
+| kind listed: a media type or a facet | listing | `Container.Kind`: `movie`, `genre`, `year`, `role`, `variant` | `Container.Content` (`movies`, `genres`, `videoversions`, …) |
+| the name below the facet: a role, a type of variant label | listing | `Container.KindSubtype`: `Director`, `edition` | `Container.Content(directors)` |
+| the node a listing is about (its parent) | listing | `Container.NodeType`, `Container.NodeTitle`, `Container.NodePath` (its identity path) | `Container.ShowTitle`, `Container.ShowPlot` of shows |
+| the backend of a listing; none for a combined listing | listing | `Container.Backend`, `Container.BackendName`, `Container.BackendIcon` | — |
+| reference | item | `ListItem.Backend`, `ListItem.BackendProvider`, `ListItem.BackendName`, `ListItem.BackendIcon`, `ListItem.LibraryPath` | `ListItem.DBID` (local items only), `ListItem.DBType` |
+| capabilities, and a change waiting for its backend | item | `ListItem.Can(capability)`, `ListItem.IsUpdating(aspect)` | — |
+| variants: hint, labels, default | item | `ListItem.HasVariants`, `ListItem.VariantName`, `ListItem.IsDefaultVariant`, later `ListItem.VariantLabel(type)` | `ListItem.HasVideoVersions`, `VideoVersionName`, `IsDefaultVideoVersionName` |
+| holders' art | item | `parent.<art type>` (custom types, T.6) | `tvshow.poster`, `album.thumb`, … |
+| play method of the playing option | player | `Player.PlayMethod` | — |
+
+The values are the abstraction's names: declared ids for content types, kinds and their subtypes, as paths name them. Content names in Kodi's vocabulary (`Container.Content`) stay for what skins already know; for a listing they don't know yet, Kodi gives the nearest one where the local library has one (variants of videos as `videoversions`), until skins know the generic kind.
+
 ## Content types
 
 What a backend serves is declared and organised by **content type**, not by Kodi's UI sections
