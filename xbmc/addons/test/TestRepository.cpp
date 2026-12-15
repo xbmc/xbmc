@@ -126,6 +126,25 @@ std::vector<std::string> AddonIds(const std::vector<AddonInfoPtr>& addons)
     ids.push_back(addon->ID());
   return ids;
 }
+
+AddonInfoPtr DirGatedRepository(const std::string& dirAttributes, std::string_view extra = "")
+{
+  const std::string xml{
+      R"(<addon id="repository.test.gated" name="Test" version="1.0.0" provider-name="Team Kodi">
+  <extension point="xbmc.addon.repository">
+    <dir )" +
+      dirAttributes +
+      R"(>
+      <info>http://example.com/addons.xml</info>
+      <datadir>http://example.com/</datadir>)" +
+      std::string{extra} + R"(    </dir>
+  </extension>
+  <extension point="xbmc.addon.metadata"><platform>all</platform></extension>
+</addon>)"};
+  CXBMCTinyXML2 doc;
+  EXPECT_TRUE(doc.Parse(xml));
+  return CAddonInfoBuilder::Generate(doc.RootElement(), RepositoryDirInfo{});
+}
 } // namespace
 
 TEST(TestRepository, AProblemWithARepositoryIsLoggedOncePerVersion)
@@ -192,4 +211,14 @@ TEST(TestRepository, InvalidChecksumVerifySkipsDirectory)
   ASSERT_EQ((std::vector<std::string>{"dira.test"}), AddonIds(addons));
 
   fs::remove_all(root);
+}
+
+TEST(TestRepository, DirectoriesGatedOutByThisVersionDoNotCount)
+{
+  // A directory whose version range excludes this Kodi version is not served;
+  // a minversion no version can satisfy is never served
+  EXPECT_FALSE(CRepository(DirGatedRepository("")).ExcludesThisVersion());
+  EXPECT_TRUE(CRepository(DirGatedRepository(R"(minversion="999.0.0")")).ExcludesThisVersion());
+  EXPECT_FALSE(
+      CRepository(DirGatedRepository("", "<hashes>sha-512</hashes>")).ExcludesThisVersion());
 }

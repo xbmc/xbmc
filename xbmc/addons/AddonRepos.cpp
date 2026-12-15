@@ -92,9 +92,17 @@ bool CAddonRepos::LoadAddonsFromDatabase(const std::string& addonId,
   {
     if (!m_addonDb.GetRepositoryContent(repoAddon->ID(), m_allAddons))
     {
+      const auto repository{std::static_pointer_cast<CRepository>(repoAddon)};
+      if (repository->ExcludesThisVersion())
+      {
+        // The repository has no directory for this version of Kodi, so an
+        // update can never produce content
+        KODI::MESSAGING::HELPERS::ShowOKDialogText(CVariant{repoAddon->Name()}, CVariant{40869});
+        return false;
+      }
+
       // Repo content is invalid. Ask for update and wait.
-      CServiceBroker::GetRepositoryUpdater().CheckForUpdates(
-          std::static_pointer_cast<CRepository>(repoAddon));
+      CServiceBroker::GetRepositoryUpdater().CheckForUpdates(repository);
       CServiceBroker::GetRepositoryUpdater().Await();
 
       if (!m_addonDb.GetRepositoryContent(repoAddon->ID(), m_allAddons))
