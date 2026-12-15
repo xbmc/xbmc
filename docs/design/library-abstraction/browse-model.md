@@ -73,15 +73,16 @@ The id is the backend's own and only unique within its instance. Paths are built
 
 The name `PERSON` is open for discussion: it is the name Kodi has, but it reads oddly for bands and orchestras. Alternatives are `CONTRIBUTOR` (anyone credited on an item, as in the music library's "All contributors") and `AGENT` (the term of data models like FOAF for a person or a group).
 
-A person is the parent of the items it is credited on: they are listed below the person, though the person doesn't contain them the way a show contains its seasons. What a person did is listed with three requests that are the same for every content type:
+A person is the parent of the items it is credited on: they are listed below the person, though the person doesn't contain them the way a show contains its seasons. What a person did, and who did what on an item, is listed with four requests that are the same for every content type:
 
 | Request | Lists | Example |
 |---|---|---|
 | kind role, of a type | the roles people have on items of that type | the roles of movies: Actor, Director, Writer |
 | kind person in a role, of a type | the people in that role on items of that type | the directors of movies, the artists of albums |
 | kind of a type, parent a person, in a role or in any | the items the person has that role on, or any role | the movies someone directed, the albums of an artist, someone's filmography |
+| kind person, parent an item, in a role or in any | the people credited on the item in that role, or in any | the album artists of an album, the cast of a movie, the artists of a song |
 
-The role is a rule of the third request, like any rule narrowing a listing, not a part of the parent. Without one the request lists a person's filmography. Asked recursively, it also lists what is within the items, as for any node: the songs of an artist are the songs the person is credited on and the songs of the albums the person is album artist of.
+The role is a rule of the last two requests, like any rule narrowing a listing, not a part of the parent. Without one the third request lists a person's filmography and the fourth everyone credited on the item. Asked recursively, the third request also lists what is within the items, as for any node: the songs of an artist are the songs the person is credited on and the songs of the albums the person is album artist of.
 
 A person's node without a type lists the types of the items the person is credited on, such as movies, shows and songs, each leading to the third request of that type. Kodi asks it from the generic requests: for each type, whether the person has one item of it, as it asks whether a role has people. No backend needs a request of its own for it.
 
