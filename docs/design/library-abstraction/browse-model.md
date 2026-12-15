@@ -48,6 +48,15 @@ The holders' art comes from two places:
 
 With custom types, a skin can't know the holder types' names. For generic views Kodi then also offers `parent.<art type>`: the same nearest holder's art under a fixed name (a song's `parent.thumb` is `album.thumb`, an episode's `parent.fanart` is `season.fanart`, else `tvshow.fanart`). It needs no new data, only the name.
 
+### The total of a listing and of its values
+
+The **total** of a listing is the number of items its request matches, without page or limit. A widget showing 25 recently added albums shows 25 items of a total of 300.
+
+- **A listing with a page or a limit** carries its total where its backend knows it, as media servers give it with every page. A backend that doesn't know it leaves it out. Kodi doesn't ask for it. Without a page or limit, the total is the number of items listed, and Kodi counts them itself. A listing Kodi pages itself (a recursive request a backend refused, or a listing merged from several backends) has the total Kodi collected, or the sum of its backends' totals when every backend gave one. A listing of values merged by name has none, because its backends' totals count shared values twice.
+- **A value carries the total of the listing it leads to.** People, roles, genres, studios, tags, years, sets and variant labels each lead to the items of the request's type that have the value, under the same parent, query and role. A director in the directors of movies carries the number of movies they directed, not everything they are credited on, and a genre of albums carries its number of albums. A listing that leads nowhere, such as the people credited on an item, has no totals. A value merged by name across backends carries the sum of its members' totals when every member has one.
+
+A value's total is a detail, `total`, because counting can be expensive for a server. Kodi asks for it where a view shows it: the people of video sections, which show it as `ListItem.Appearances`, as the local library does today. A backend that can't count exactly that number leaves the total out, and Kodi then shows none. It never shows 0 or a number counted differently, such as a person's items in any role for the directors of movies.
+
 ## Item references
 
 An item reference is `{backend instance, MEDIA::TYPE, id (string)}`, plus the external ids the backend knows (IMDb, TMDB, TVDB, MusicBrainz). For example:
@@ -105,6 +114,8 @@ Skins decide by what Kodi tells them about a listing and its items. They get the
 | capabilities, and a change waiting for its backend | item | `ListItem.Can(capability)`, `ListItem.IsUpdating(aspect)` | — |
 | variants: hint, labels, default | item | `ListItem.HasVariants`, `ListItem.VariantName`, `ListItem.IsDefaultVariant`, later `ListItem.VariantLabel(type)` | `ListItem.HasVideoVersions`, `VideoVersionName`, `IsDefaultVideoVersionName` |
 | holders' art | item | `parent.<art type>` (custom types, T.6) | `tvshow.poster`, `album.thumb`, … |
+| the total of the listing a value leads to | item | `ListItem.TotalItems` | `ListItem.Appearances` of people |
+| the total of a listing, without page or limit | listing | `Container.TotalItems` | — (`Container.NumItems` is the number listed) |
 | play method of the playing option | player | `Player.PlayMethod` | — |
 
 The values are the abstraction's names: declared ids for content types, kinds and their subtypes, as paths name them. Content names in Kodi's vocabulary (`Container.Content`) stay for what skins already know; for a listing they don't know yet, Kodi gives the nearest one where the local library has one (variants of videos as `videoversions`), until skins know the generic kind.
