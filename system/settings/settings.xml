@@ -2750,7 +2750,7 @@
       <group id="1" label="16000">
         <setting id="nfs.version" type="integer" label="37051" help="37052">
           <level>2</level>
-          <default>3</default>
+          <default>4</default>
           <constraints>
             <minimum>3</minimum>
             <step>1</step>
