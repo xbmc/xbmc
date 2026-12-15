@@ -232,21 +232,30 @@ a ROM collection, …). Types, Kodi's included, are declared in one format by **
 (extension point `kodi.library.types`); backends only say which declared content types they serve.
 
 - **One declaration format** for a content type: id, media group(s) (Kodi's or declared ones), label (the add-on's
-  `strings.po`), icon, its item types with their child types (the type structure above; a
-  collection holds other nodes, see [library model](library-model.md)), its browse nodes, and the sort and filter
-  criteria it supports. Sketch of a shared type add-on:
+  `strings.po`, as every label of the declaration), icon, its item types with their labels and child types (the type structure above; a
+  collection holds other nodes, see [library model](library-model.md)), its browse nodes, the sort and filter
+  criteria it supports, and the types of labels its variants have, each with its label, which names
+  its node (see [library model](library-model.md)). Sketch of a shared type add-on:
 
   ```xml
   <addon id="library.type.homevideos" name="Home videos" version="1.0.0" provider-name="…">
     <extension point="kodi.library.types">
       <contenttype id="x-homevideos" group="video picture" label="30100" icon="resources/homevideos.png">
         <!-- an event holds home videos and shows their play state (watched counts) -->
-        <itemtype id="x-event">
+        <itemtype id="x-event" label="30101">
           <holds type="x-homevideo" shows="playstate"/>
         </itemtype>
-        <itemtype id="x-homevideo"/>
-        <!-- browse nodes besides the generic "titles" -->
-        <node id="events" lists="x-event"/>
+        <itemtype id="x-homevideo" label="30102"/>
+        <!-- the kinds it is browsed by, each a node named after it: its item types and Kodi's facets;
+             the people of a role below "role", the labels of its variants below "variant" -->
+        <node lists="x-event" label="30105"/>
+        <node lists="x-homevideo" label="30106"/>
+        <node lists="year" label="30107"/>
+        <node lists="role" label="30108"/>
+        <node lists="variant" label="30109"/>
+        <!-- the ways its variants differ besides their streams, in order; a variant has a label for each -->
+        <variant type="occasion" label="30103"/>
+        <variant type="cut" label="30104"/>
         <sort>title dateadded date</sort>
         <filter>title date tag</filter>
       </contenttype>
@@ -305,7 +314,7 @@ a ROM collection, …). Types, Kodi's included, are declared in one format by **
 | Media groups | Kodi's (`video`, `audio`, `picture`, `game`) or declared `x-` groups |
 | Server views (`…/<instance>/views/<view-id>/…`) | the structure is the backend's; Kodi only displays it |
 | Identity paths (`…/items/<type>/<id>/`) | Kodi's type names and declared `x-` names |
-| Browse paths | the declared nodes; a reserved generic one (`titles`) for every type; special lists (recently added, in progress) are queries, not paths |
+| Browse paths | the declared nodes, each named after the kind it lists (`movie`, `genre`, `director`, `edition`); special lists (recently added, in progress) are queries, not paths |
 | Children | a collection declares its child types (or `*`); listed by "children of this node", possibly of mixed types |
 | Playback | `ResolveSource()` and Kodi's existing chain; the source description carries a MIME type, so Kodi picks the picture viewer, RetroPlayer or a player |
 | Merging | only by external ids of that type; without them, never |
