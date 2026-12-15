@@ -397,6 +397,7 @@ void CGUIDialogVideoSettings::InitializeSettings()
   entries.emplace_back(13120, VS_SCALINGMETHOD_VDPAU_HARDWARE);
   entries.emplace_back(16319, VS_SCALINGMETHOD_DXVA_HARDWARE);
   entries.emplace_back(16316, VS_SCALINGMETHOD_AUTO);
+  entries.emplace_back(40870, VS_SCALINGMETHOD_FSR1);
 
   /* remove unsupported methods */
   for(TranslatableIntegerSettingOptions::iterator it = entries.begin(); it != entries.end(); )
