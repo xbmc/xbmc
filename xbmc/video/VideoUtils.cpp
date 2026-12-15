@@ -10,7 +10,6 @@
 
 #include "FileItem.h"
 #include "FileItemList.h"
-#include "GUIPassword.h"
 #include "InfoScanner.h"
 #include "ServiceBroker.h"
 #include "URL.h"
@@ -731,7 +730,7 @@ bool CanSaveDiscPlaylist(const CFileItem& item)
     return false;
 
   const auto profileManager{CServiceBroker::GetSettingsComponent()->GetProfileManager()};
-  if (!profileManager->GetCurrentProfile().canWriteDatabases() && !g_passwordManager.bMasterUser)
+  if (!profileManager->CanWriteDatabases())
     return false;
 
   // The path is not a guide, as an item listed in Videos > Files carries the library's tag

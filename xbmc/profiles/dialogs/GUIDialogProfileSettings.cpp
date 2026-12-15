@@ -76,7 +76,7 @@ bool CGUIDialogProfileSettings::ShowForProfile(unsigned int iProfile, bool first
     dialog->m_locks = CProfile::CLock();
 
     bool bLock = profileManager->GetMasterProfile().getLockMode() != LockMode::EVERYONE &&
-                 !g_passwordManager.bMasterUser;
+                 !profileManager->IsMasterMode();
     dialog->m_locks.addonManager = bLock;
     dialog->m_locks.settings = bLock ? SettingsLock::ALL : SettingsLock::NONE;
     dialog->m_locks.files = bLock;
