@@ -53,7 +53,7 @@ An **extra** isn't a building block of its own: it's a media item or a collectio
 | **related** | any type ↔ any type, symmetric | optional label (sequel, spin-off, soundtrack, …) | Star Trek TNG ↔ its movies, a movie ↔ its soundtrack album |
 | **person** | person ↔ item | role (actor, director, composer, …); one link per role | an actor who also directed the film |
 
-Below a variant, **sources** say where it is played from: a file, a stream, a disc playlist. Most variants have one source. Several sources are interchangeable copies of the same content (the same file over SMB and NFS, locally and on a server, on two servers after folding duplicates); Kodi picks one at play time, by availability or preference. The parts of a stack aren't several sources but ordered parts of one source: all of them are needed for one playback. Sources have nothing of their own to show.
+Below a variant, **sources** say where it is played from: a file, a stream, a disc playlist. A backend describes the one copy it plays per item or variant; copies a user tells apart are variants, and ways to deliver one copy are playback options. Several sources of one variant come only from folding duplicates: the same content locally and on a server, or on two servers, one source per member with its owner, built by Kodi; Kodi picks one at play time, by availability or preference. The parts of a stack aren't several sources but ordered parts of one source: all of them are needed for one playback. Sources have nothing of their own to show.
 
 ```mermaid
 flowchart TB
@@ -118,6 +118,7 @@ The far end of a relation (variant, extra, related item, collection member, pers
 Asking several backends and services per listed item would make every listing as slow as the slowest provider. So:
 
 - **Listings carry hints only:** "has variants", "has extras", "has related". The local database already computes the first two per row; media servers usually send them with their listings (e.g. a media source count). Providers matching by external ids contribute no hints.
+- **An item's own variants as a detail:** the item's own backend knows its variants when it gives the item, so a listing can ask for them as a detail, as for stream details or cast. Kodi asks for it where it lists every variant instead of its item (flattened listings, `videolibrary.flattenversions`), which then show only the variants of the item's own backend. Elsewhere the listing carries the hint, and the variants are asked for per item: the hybrid folder and the info dialog, through the relation request of every provider once relations exist.
 - **Details are resolved on demand:** in the info dialog, at play time (version chooser), or when a skin asks about an item that has no hint. The GUI evaluates only visible items, so on-demand resolving is naturally limited to what's on screen. Infolabels are evaluated on the GUI thread, so the first answer is the hint (or "unknown", i.e. false); a background job resolves the item and refreshes it.
 - **Results are cached** per item reference and dropped when the item or its backend changes.
 - **For skins this means** relation flags from other providers may arrive a moment later; flags from the item's own backend are there with the listing.
