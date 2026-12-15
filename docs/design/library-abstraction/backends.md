@@ -114,14 +114,16 @@ A capability is something the user can do with an item: mark it watched, rate it
 
 ### Declared per add-on
 
-| Capability | What Kodi offers | How it is stored | Item types |
-|---|---|---|---|
-| `playstate` | watched marks, "Mark as watched / unwatched", resume, the play state saved after playback | update call: play count, last played, resume point | every type; resume only for items that play |
-| `userrating` | "Set my rating", the rating while playing | update call: user rating | types that have a user rating: movies, TV shows, seasons, episodes, music videos, albums, songs, custom types |
-| `chooseart` | the art dialog | art calls to list the choices, update call to store the chosen image | items with art types to choose from |
-| `editdetails` | editing the title and the sort title | update call: title, sort title | video types for now |
-| `refresh` | "Refresh" in the info dialog | refresh call | video types for now |
-| `delete` | "Remove from library" | remove call | video types for now |
+| Capability | What Kodi offers | How it is stored |
+|---|---|---|
+| `playstate` | watched marks, "Mark as watched / unwatched", resume for items that play, the play state saved after playback | update call: play count, last played, resume point |
+| `userrating` | "Set my rating", the rating while playing | update call: user rating |
+| `chooseart` | the art dialog | art calls to list the choices, update call to store the chosen image |
+| `editdetails` | editing the title and the sort title | update call: title, sort title |
+| `refresh` | "Refresh" in the info dialogs | refresh call |
+| `delete` | "Remove from library" | remove call |
+
+A declaration covers every item of the backend. Where Kodi offers a capability is not the backend's concern: see [How Kodi answers](#how-kodi-answers).
 
 `chooseart` has two attributes, both off unless set:
 
@@ -139,16 +141,22 @@ item = kodilibrary.Item("4711", "movie")
 item.setCapabilities(["playstate"])
 ```
 
-Without such a list, everything the add-on declared applies to the item. An item can only narrow, never add a capability the add-on didn't declare.
+Without such a list, everything the add-on declared applies to the item. An item can only narrow, never add a capability the add-on didn't declare. A backend narrows where its server can't do something for an item, for example genres it can't rename or remove.
 
 ### How Kodi answers
 
-Kodi answers "can this item do X" from what it already has, without calling the backend:
+Kodi answers "can this item do X" from what it already has, without calling the backend's server. Three layers answer in turn, each for what it owns, and an item can do X only if all three agree:
 
-1. the profile's write lock: a locked profile can't change anything;
-2. the add-on's declaration in `addon.xml`;
-3. the item's type: the item types in the table above;
-4. the item's own list, if it came with one.
+1. **The GUI:** whether Kodi's windows, dialogs and menus offer X for such an item. This is the same for every backend, the local library included, and it is checked first, because it is the cheapest check. Dialogs, menus and skins ask this layer (`ListItem.Can(…)` for skins). The actions behind the entries are the same for every item type, such as a rating or a title sent to the item's backend; what depends on the type is where an entry is offered, for example "Edit sort title" for movies, TV shows and sets, or "Refresh" in the music info dialog but not in the song info dialog. Today each window, dialog and menu decides that by its own context. The goal is one place for these conditions, so that every window offering a capability applies the same ones; that is a step of its own.
+2. **The library manager:** the library's rules, the same for every backend:
+   - the profile's write lock: a locked profile can't change anything;
+   - a change of the item still waiting for its backend: not again until it is stored;
+   - what follows from the library model: the versions of an item that has variants; no write to a value merged by name across backends, such as a genre of the combined listing, which has no one backend to store it.
+
+   Every write goes through the library manager, which refuses what this layer and the backend don't allow, whoever asks: dialogs, JSON-RPC, jobs.
+3. **The backend:** its own domain only: what it declared in `addon.xml`, narrowed by the item's own list if it came with one, and what its items can do by themselves, such as resuming only items that play. A backend has no rules by item type for what the GUI does.
+
+The GUI layer may ask the layers below it, never the other way round: the library manager and the backends don't depend on the GUI.
 
 Skins ask this while drawing every visible item, so it has to be fast, and the GUI thread never waits for a backend.
 
