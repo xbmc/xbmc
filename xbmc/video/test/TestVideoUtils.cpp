@@ -8,11 +8,14 @@
 
 #include "DatabaseManager.h"
 #include "FileItem.h"
+#include "FileItemList.h"
 #include "GUIInfoManager.h"
 #include "ServiceBroker.h"
 #include "URL.h"
 #include "Util.h"
+#include "filesystem/BlurayDiscCache.h"
 #include "filesystem/Directory.h"
+#include "filesystem/DiscDirectoryHelper.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
 #include "guilib/GUIComponent.h"
@@ -33,6 +36,7 @@
 #include "video/VideoUtils.h"
 #include "video/dialogs/GUIDialogVideoManagerExtras.h"
 
+#include <algorithm>
 #include <array>
 #include <fstream>
 #include <memory>
@@ -639,12 +643,14 @@ TEST(TestVideoUtils, ItemResumeInformationOfNextPartBookmark)
 namespace
 {
 //! The item as CDiscDirectoryHelper::GetOrShowPlaylistSelection() returns the playlist it picked
-//! (see its ApplyPlaylistDetails()): the paths in the tag point at the playlist too
+//! (see its ApplyPlaylistDetails()): the paths in the tag point at the playlist too, unless the
+//! item plays a resolved path
 void PickPlaylist(CFileItem& item, const std::string& playlist)
 {
   item.SetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL, item.GetDynPath());
   item.SetDynPath(playlist);
-  item.GetVideoInfoTag()->SetFileNameAndPath(playlist);
+  if (!VIDEO::UTILS::PlaysResolvedPath(item))
+    item.GetVideoInfoTag()->SetFileNameAndPath(playlist);
 }
 } // namespace
 
@@ -685,6 +691,78 @@ TEST(TestVideoUtils, FlagMainTitleToSave)
     EXPECT_EQ(c.flagged, item.HasProperty(ITEM::PROPERTY::NEW_PLAYLIST_PATH));
   }
 }
+
+TEST(TestVideoUtils, APlaylistIsNotSavedForAnItemPlayingAResolvedPath)
+{
+  // An add-on's item, or a .strm file, resolved to an image on a web server
+  const std::string image{"http://server/Videos/1/stream.iso?static=true"};
+  const std::string addon{"plugin://plugin.video.test/?id=1"};
+  const std::string strm{"/movies/Film (2015)/Film.strm"};
+  const struct
+  {
+    std::string path;
+    std::string file;
+  } cases[]{
+      {addon, addon},
+      // As a library listing holds it, which a Home widget plays as it is
+      {"videodb://movies/titles/1", addon},
+      {strm, strm},
+  };
+  for (const auto& [path, file] : cases)
+  {
+    SCOPED_TRACE(path);
+    CFileItem item{path, false};
+    item.SetDynPath(image);
+    CVideoInfoTag* tag{item.GetVideoInfoTag()};
+    tag->SetMediaType(MEDIA::TYPE::MOVIE);
+    tag->m_iDbId = 1;
+    tag->m_iFileId = 1;
+    tag->SetFileNameAndPath(file);
+    PickPlaylist(item, URIUtils::GetBlurayPlaylistPath(image, 800));
+
+    EXPECT_TRUE(VIDEO::UTILS::PlaysResolvedPath(item));
+    EXPECT_FALSE(VIDEO::UTILS::CanSaveDiscPlaylist(item));
+    EXPECT_FALSE(VIDEO::UTILS::FlagMainTitleToSave(item, image));
+  }
+}
+
+#ifdef HAVE_LIBBLURAY
+TEST(TestVideoUtils, APickedPlaylistLeavesTheFileInTheTagOfAHomeWidgetsAddonItem)
+{
+  const std::string disc{URIUtils::AddFileToFolder(
+      XBMC_REF_FILE_PATH("xbmc/utils/test/data/bluray/"), "BDMV", "index.bdmv")};
+  const std::string addon{"plugin://plugin.video.test/?id=1"};
+  const auto pick{[&disc](const std::string& path, const std::string& file)
+                  {
+                    CFileItem item{path, false};
+                    item.SetDynPath(disc);
+                    item.GetVideoInfoTag()->SetFileNameAndPath(file);
+                    CFileItemList items;
+                    if (!XFILE::CDiscDirectoryHelper::GetOrShowPlaylistSelection(
+                            item, items, XFILE::MenuDecision::SILENT) ||
+                        items.IsEmpty())
+                      return CFileItem{};
+                    return *items[0];
+                  }};
+
+  const auto previousCache{CServiceBroker::GetBlurayDiscCache()};
+  CServiceBroker::RegisterBlurayDiscCache(std::make_shared<XFILE::CBlurayDiscCache>());
+  // A Home widget's item names the add-on's file only in its tag
+  const CFileItem widget{pick("videodb://movies/titles/1", addon)};
+  const CFileItem own{pick(disc, disc)};
+  if (previousCache)
+    CServiceBroker::RegisterBlurayDiscCache(previousCache);
+  else
+    CServiceBroker::UnregisterBlurayDiscCache();
+
+  ASSERT_TRUE(widget.HasVideoInfoTag());
+  EXPECT_TRUE(URIUtils::IsBlurayPath(widget.GetDynPath()));
+  EXPECT_EQ(addon, widget.GetVideoInfoTag()->m_strFileNameAndPath);
+  ASSERT_TRUE(own.HasVideoInfoTag());
+  EXPECT_TRUE(URIUtils::IsBlurayPath(own.GetDynPath()));
+  EXPECT_EQ(own.GetDynPath(), own.GetVideoInfoTag()->m_strFileNameAndPath);
+}
+#endif
 
 namespace
 {
@@ -741,12 +819,14 @@ protected:
       CServiceBroker::RegisterAnnouncementManager(m_previousAnnouncements);
   }
 
-  int AddMovie()
+  int AddMovie() { return AddMovie(m_image); }
+
+  int AddMovie(const std::string& file)
   {
     CVideoInfoTag tag;
     tag.m_strTitle = "Film";
-    tag.m_strFileNameAndPath = m_image;
-    tag.m_strPath = URIUtils::GetDirectory(m_image);
+    tag.m_strFileNameAndPath = file;
+    tag.m_strPath = URIUtils::GetDirectory(file);
     m_idMovie = m_db.SetDetailsForMovie(tag, ART::Artwork{});
     return m_idMovie;
   }
@@ -884,4 +964,51 @@ TEST_F(TestDiscMainTitleSave, AnEpisodeMovesToItsPlaylistLeavingTheOtherOnTheIma
   EXPECT_EQ(664.0, first.GetVideoInfoTag()->GetResumePoint().timeInSeconds);
   const CFileItem second{Listed(VideoDbContentType::EPISODES, idEpisodes[1])};
   EXPECT_EQ(m_image, second.GetVideoInfoTag()->m_strFileNameAndPath);
+}
+
+TEST_F(TestDiscMainTitleSave, AFilmPlayingAResolvedPathKeepsItsFileAndItsState)
+{
+  // An add-on's film resolved to an image on a web server, a playlist picked in the simple menu
+  const std::string file{"plugin://plugin.video.test/?film=KeepsItsFileAndItsState"};
+  const std::string image{"http://server/KeepsItsFileAndItsState/stream.iso?static=true"};
+  const std::string playlist{URIUtils::GetBlurayPlaylistPath(image, 1)};
+  ASSERT_GT(AddMovie(file), 0);
+  // The database keeps a deleted movie's file and its play count, should the test be repeated
+  m_db.SetPlayCount(CFileItem{file, false}, 0);
+
+  // Played by its file, then as a library listing holds it, and stopped part way through. The
+  // third play finishes.
+  const struct
+  {
+    std::string path;
+    double seconds;
+  } plays[]{
+      {file, 664.0},
+      {StringUtils::Format("videodb://movies/titles/{}", m_idMovie), 1200.0},
+      {file, -1.0},
+  };
+  for (const auto& [path, seconds] : plays)
+  {
+    SCOPED_TRACE(seconds);
+    CFileItem item{Listed(VideoDbContentType::MOVIES, m_idMovie)};
+    item.SetPath(path);
+    item.SetDynPath(image);
+    PickPlaylist(item, playlist);
+    EXPECT_FALSE(VIDEO::UTILS::CanSaveDiscPlaylist(item));
+
+    CBookmark bookmark;
+    bookmark.timeInSeconds = seconds;
+    bookmark.totalTimeInSeconds = 7461.0;
+    bookmark.player = "VideoPlayer";
+    CSaveFileState::DoWork(item, bookmark, seconds < 0.0);
+
+    const CFileItem relisted{Listed(VideoDbContentType::MOVIES, m_idMovie)};
+    const CVideoInfoTag& tag{*relisted.GetVideoInfoTag()};
+    EXPECT_EQ(file, tag.m_strFileNameAndPath);
+    EXPECT_EQ(std::max(seconds, 0.0), tag.GetResumePoint().timeInSeconds);
+    EXPECT_EQ(seconds < 0.0 ? 1 : 0, tag.GetPlayCount());
+    CBookmark kept;
+    EXPECT_FALSE(m_db.GetResumeBookMark(playlist, kept));
+    EXPECT_LE(m_db.GetPlayCount(playlist), 0);
+  }
 }

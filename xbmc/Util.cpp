@@ -96,6 +96,7 @@
 #include "video/VideoInfoTag.h"
 #include "video/VideoLibrary.h"
 #include "video/VideoManagerTypes.h"
+#include "video/VideoUtils.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
@@ -2792,7 +2793,8 @@ bool CUtil::UseDynPathForAddOrUpdate(const CFileItem& item)
   if (item.IsStack())
     return true;
 
-  if (URIUtils::IsBlurayPath(item.GetDynPath()))
+  // An item playing a resolved path keeps its state against its own file
+  if (URIUtils::IsBlurayPath(item.GetDynPath()) && !KODI::VIDEO::UTILS::PlaysResolvedPath(item))
   {
     // A disc image played from outside the library keeps its state against the image, as the
     // image is what is looked up when it is played or listed again
