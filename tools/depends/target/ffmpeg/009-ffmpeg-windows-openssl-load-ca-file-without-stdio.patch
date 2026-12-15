@@ -1,0 +1,85 @@
+diff --git a/libavformat/tls_openssl.c b/libavformat/tls_openssl.c
+--- a/libavformat/tls_openssl.c
++++ b/libavformat/tls_openssl.c
+@@ -34,6 +34,9 @@
+ #include <openssl/ssl.h>
+ #include <openssl/err.h>
+ #include <openssl/x509v3.h>
++#if defined(_WIN32) && defined(OPENSSL_NO_STDIO)
++#include "libavutil/wchar_filename.h"
++#endif
+ #if HAVE_SYS_TIME_H
+ #include <sys/time.h>
+ #endif
+@@ -692,6 +695,52 @@
+     return ret;
+ }
+ 
++#if defined(_WIN32) && defined(OPENSSL_NO_STDIO)
++/* Without stdio (UWP) OpenSSL is unable to open files, so read the CA file here
++ * and load the certificates from memory. */
++static av_cold int openssl_load_ca_file(TLSContext *c, const char *ca_file)
++{
++    X509_STORE *store = SSL_CTX_get_cert_store(c->ctx);
++    STACK_OF(X509_INFO) *infos = NULL;
++    BIO *mem = NULL;
++    char *env_file = NULL;
++    AVBPrint bp;
++    int count = 0;
++
++    av_bprint_init(&bp, 0, AV_BPRINT_SIZE_UNLIMITED);
++
++    if (!ca_file) {
++        /* The CRT environment does not see changes made with SetEnvironmentVariable() */
++        wchar_t path[1024];
++        DWORD len = GetEnvironmentVariableW(L"SSL_CERT_FILE", path, FF_ARRAY_ELEMS(path));
++        if (!len || len >= FF_ARRAY_ELEMS(path) || wchartoutf8(path, &env_file))
++            goto end;
++        ca_file = env_file;
++    }
++
++    if (ff_url_read_all(ca_file, &bp) < 0)
++        goto end;
++
++    mem = BIO_new_mem_buf(bp.str, bp.len);
++    if (!mem)
++        goto end;
++
++    infos = PEM_X509_INFO_read_bio(mem, NULL, NULL, NULL);
++    for (int i = 0; i < sk_X509_INFO_num(infos); i++) {
++        X509_INFO *info = sk_X509_INFO_value(infos, i);
++        if (info->x509 && X509_STORE_add_cert(store, info->x509))
++            count++;
++    }
++
++end:
++    sk_X509_INFO_pop_free(infos, X509_INFO_free);
++    BIO_free(mem);
++    av_free(env_file);
++    av_bprint_finalize(&bp, NULL);
++    return count;
++}
++#endif
++
+ static av_cold int openssl_init_ca_key_cert(URLContext *h)
+ {
+     int ret;
+@@ -700,6 +749,10 @@
+     EVP_PKEY *pkey = NULL;
+     X509 *cert = NULL;
+     /* setup ca, private key, certificate */
++#if defined(_WIN32) && defined(OPENSSL_NO_STDIO)
++    if (!openssl_load_ca_file(c, s->ca_file))
++        av_log(h, AV_LOG_WARNING, "No CA certificates loaded: %s\n", openssl_get_error(c));
++#else
+     if (s->ca_file) {
+         if (!SSL_CTX_load_verify_locations(c->ctx, s->ca_file, NULL))
+             av_log(h, AV_LOG_ERROR, "SSL_CTX_load_verify_locations %s\n", openssl_get_error(c));
+@@ -710,6 +763,7 @@
+                 openssl_get_error(c));
+         }
+     }
++#endif
+ 
+     if (s->cert_file) {
+         ret = SSL_CTX_use_certificate_chain_file(c->ctx, s->cert_file);
