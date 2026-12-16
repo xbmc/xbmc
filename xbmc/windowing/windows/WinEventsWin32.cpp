@@ -211,7 +211,7 @@ struct LegacyMediaKey
   WPARAM vkey;
 };
 
-static constexpr std::array<LegacyMediaKey, 15> legacyMediaKeys{{
+static constexpr std::array<LegacyMediaKey, 18> legacyMediaKeys{{
     {HID_USAGE_CONSUMER_SCAN_NEXT_TRACK, VK_MEDIA_NEXT_TRACK},
     {HID_USAGE_CONSUMER_SCAN_PREV_TRACK, VK_MEDIA_PREV_TRACK},
     {HID_USAGE_CONSUMER_STOP, VK_MEDIA_STOP},
@@ -227,6 +227,9 @@ static constexpr std::array<LegacyMediaKey, 15> legacyMediaKeys{{
     {HID_USAGE_CONSUMER_AC_BOOKMARKS, VK_BROWSER_FAVORITES},
     {HID_USAGE_CONSUMER_AC_HOME, VK_BROWSER_HOME},
     {HID_USAGE_CONSUMER_AL_EMAIL, VK_LAUNCH_MAIL},
+    {HID_USAGE_CONSUMER_AL_CONFIGURATION, VK_LAUNCH_MEDIA_SELECT},
+    {HID_USAGE_CONSUMER_AL_CALCULATOR, VK_LAUNCH_APP2},
+    {HID_USAGE_CONSUMER_AL_BROWSER, VK_LAUNCH_APP1},
 }};
 
 static WPARAM GetLegacyMediaVirtualKey(uint16_t usage)
