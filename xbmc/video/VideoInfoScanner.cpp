@@ -425,6 +425,11 @@ CVideoInfoScanner::~CVideoInfoScanner()
         words += "|\\Q" + word + "\\E";
       seasonFolders.emplace_back(KODI::REGEXP::GetRegExp("^(?:" + words + ")[ ._-]?[0-9]{1,3}$",
                                                          &m_regexpCache, true, CRegExp::autoUtf8));
+      // One named otherwise, as the advanced settings may describe it
+      if (const std::string& expression{m_advancedSettings->m_tvshowSeasonFolderRegExp};
+          !expression.empty())
+        seasonFolders.emplace_back(
+            KODI::REGEXP::GetRegExp(expression, &m_regexpCache, true, CRegExp::autoUtf8));
     }
     // Videos the scan adds, the folder of one of the show's discs (Disc 1) or a season folder, which
     // make a show's folder when the source is scanned recursively

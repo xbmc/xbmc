@@ -2977,6 +2977,25 @@ TEST_F(TestVideoInfoScannerTvShows, AScanOfAFolderOfARecursiveSourceFindsItsShow
   EXPECT_EQ(ShowAt(show), ShowOf(episode));
 }
 
+// In any case
+TEST_F(TestVideoInfoScannerTvShows, AFolderTheAdvancedSettingsNameASeasonFolderIsOne)
+{
+  ASSERT_NO_FATAL_FAILURE(RecursiveSource());
+  std::string& expression{
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_tvshowSeasonFolderRegExp};
+  const std::string previous{expression};
+  expression = "^Series [0-9]+$";
+  const std::string show{ShowIn(Folder(m_root, "Drama"), "Show")};
+  const std::string episode{Episode(Folder(show, "series 1"), "Show S01E01.mkv")};
+
+  Scan();
+  expression = previous;
+
+  EXPECT_EQ(1, CountShows());
+  EXPECT_GT(ShowAt(show), 0);
+  EXPECT_EQ(ShowAt(show), ShowOf(episode));
+}
+
 namespace
 {
 constexpr const char* PYTHON_SHOW_SCRAPER_ID = "metadata.test.videoinfoscanner.python.tvshows";
