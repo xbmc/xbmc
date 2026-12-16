@@ -8,7 +8,6 @@
 
 #include "BitstreamConverter.h"
 
-#include "HevcSei.h"
 #include "NalUnits.h"
 #include "SeiMessages.h"
 #include "utils/BitStream/BitReader.h"
@@ -20,7 +19,6 @@
 #include <limits>
 #include <optional>
 #include <span>
-#include <tuple>
 #include <vector>
 
 enum
@@ -213,6 +211,8 @@ void CBitstreamConverter::Close()
   av_bsf_free(&m_bitstreamFilter);
   av_packet_free(&m_convertPacket);
   std::vector<uint8_t>{}.swap(m_rewriteBuffer);
+  std::vector<uint8_t>{}.swap(m_seiBuffer);
+  std::vector<CHevcSei>{}.swap(m_seiMessages);
 
   m_convertBuffer = nullptr;
   m_convertSize = 0;
@@ -435,7 +435,6 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
   const DoviData* rpuData{nullptr};
 #endif
 
-  std::vector<uint8_t> finalPrefixSeiNalu;
   m_rewriteBuffer.clear();
   m_rewriteBuffer.reserve(static_cast<size_t>(size));
   // By convention the Dolby Vision RPU is the last NAL of the access unit, only followed by end of
@@ -453,28 +452,22 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
     bool writeBuffer{true};
     const uint8_t* bufferToWrite{nalStart};
     int32_t finalNalSize{nalSize};
-    bool containsHdr10Plus{false};
 
     if (m_removeDovi && (unitType == HEVC_NAL_UNSPEC62 || unitType == HEVC_NAL_UNSPEC63))
       writeBuffer = false;
 
     // Try removing HDR10+ only if the NAL is big enough, optimization
-    if (m_removeHdr10Plus && unitType == HEVC_NAL_SEI_PREFIX && nalSize >= 7)
+    if (m_removeHdr10Plus && unitType == HEVC_NAL_SEI_PREFIX && nalSize >= 7 &&
+        CHevcSei::RemoveHdr10PlusFromSeiNalu(nalStart, nalSize, m_seiBuffer, m_seiMessages))
     {
-      std::tie(containsHdr10Plus, finalPrefixSeiNalu) =
-          CHevcSei::RemoveHdr10PlusFromSeiNalu(nalStart, nalSize);
-
-      if (containsHdr10Plus)
+      if (!m_seiBuffer.empty())
       {
-        if (!finalPrefixSeiNalu.empty())
-        {
-          bufferToWrite = finalPrefixSeiNalu.data();
-          finalNalSize = static_cast<int32_t>(finalPrefixSeiNalu.size());
-        }
-        else
-        {
-          writeBuffer = false;
-        }
+        bufferToWrite = m_seiBuffer.data();
+        finalNalSize = static_cast<int32_t>(m_seiBuffer.size());
+      }
+      else
+      {
+        writeBuffer = false;
       }
     }
 
@@ -538,9 +531,6 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
       rpuData = nullptr;
     }
 #endif
-
-    if (containsHdr10Plus && !finalPrefixSeiNalu.empty())
-      finalPrefixSeiNalu.clear();
   }
 
   if (m_rewriteBuffer.empty())

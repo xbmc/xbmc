@@ -14,12 +14,12 @@
 
 #include <utility>
 
-std::vector<CHevcSei> CHevcSei::ParseSeiRbspInternal(const uint8_t* buf, const size_t len)
+void CHevcSei::ParseSeiRbspInternal(const uint8_t* buf, size_t len, std::vector<CHevcSei>& messages)
 {
   using namespace KODI::UTILS::BITSTREAM;
 
   // nal_type == SEI_PREFIX should already be verified by caller
-  std::vector<CHevcSei> messages;
+  messages.clear();
   CSeiMessageReader reader({buf, len}, NalHeaderSize(NalCodec::HEVC));
   SeiMessage message;
   while (reader.Next(message))
@@ -30,12 +30,13 @@ std::vector<CHevcSei> CHevcSei::ParseSeiRbspInternal(const uint8_t* buf, const s
     sei.m_msgOffset = message.messageOffset;
     sei.m_payloadOffset = message.payloadOffset;
   }
-  return messages;
 }
 
 std::vector<CHevcSei> CHevcSei::ParseSeiRbsp(const uint8_t* buf, const size_t len)
 {
-  return ParseSeiRbspInternal(buf, len);
+  std::vector<CHevcSei> messages;
+  ParseSeiRbspInternal(buf, len, messages);
+  return messages;
 }
 
 std::vector<CHevcSei> CHevcSei::ParseSeiRbspUnclearedEmulation(const uint8_t* inData,
@@ -70,35 +71,42 @@ std::optional<const CHevcSei*> CHevcSei::FindHdr10PlusSeiMessage(
 std::pair<bool, std::vector<uint8_t>> CHevcSei::RemoveHdr10PlusFromSeiNalu(const uint8_t* inData,
                                                                            const size_t inDataLen)
 {
-  bool containsHdr10Plus{false};
-
   std::vector<uint8_t> buf;
-  std::vector<CHevcSei> messages = CHevcSei::ParseSeiRbspUnclearedEmulation(inData, inDataLen, buf);
+  std::vector<CHevcSei> messages;
+  const bool containsHdr10Plus = RemoveHdr10PlusFromSeiNalu(inData, inDataLen, buf, messages);
+  return {containsHdr10Plus, std::move(buf)};
+}
+
+bool CHevcSei::RemoveHdr10PlusFromSeiNalu(const uint8_t* inData,
+                                          size_t inDataLen,
+                                          std::vector<uint8_t>& buf,
+                                          std::vector<CHevcSei>& messages)
+{
+  using namespace KODI::UTILS::BITSTREAM;
+
+  RemoveEmulationPrevention({inData, inDataLen}, NalHeaderSize(NalCodec::HEVC), buf);
+  ParseSeiRbspInternal(buf.data(), buf.size(), messages);
 
   if (auto res = CHevcSei::FindHdr10PlusSeiMessage(buf, messages))
   {
     auto msg = *res;
 
-    containsHdr10Plus = true;
     if (messages.size() > 1)
     {
       // Multiple SEI messages in NALU, remove only the HDR10+ one
       buf.erase(std::next(buf.begin(), msg->m_msgOffset),
                 std::next(buf.begin(), msg->m_payloadOffset + msg->m_payloadSize));
-      KODI::UTILS::BITSTREAM::AddEmulationPrevention(
-          buf, KODI::UTILS::BITSTREAM::NalHeaderSize(KODI::UTILS::BITSTREAM::NalCodec::HEVC));
+      AddEmulationPrevention(buf, NalHeaderSize(NalCodec::HEVC));
     }
     else
     {
       // Single SEI message in NALU
       buf.clear();
     }
-  }
-  else
-  {
-    // No HDR10+
-    buf.clear();
+    return true;
   }
 
-  return {containsHdr10Plus, std::move(buf)};
+  // No HDR10+
+  buf.clear();
+  return false;
 }
