@@ -405,8 +405,8 @@ void CXBMCApp::onStop()
   if ((m_playback_state & PLAYBACK_STATE_PLAYING) && !m_hasReqVisible)
   {
     if (m_playback_state & PLAYBACK_STATE_CANNOT_PAUSE)
-      CServiceBroker::GetAppMessenger()->SendMsg(TMSG_GUI_ACTION, WINDOW_INVALID, -1,
-                                                 static_cast<void*>(new CAction(ACTION_STOP)));
+      SendMsgFromCallback(TMSG_GUI_ACTION, WINDOW_INVALID, -1,
+                          static_cast<void*>(new CAction(ACTION_STOP)));
     else if (m_playback_state & PLAYBACK_STATE_VIDEO)
       CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PAUSE_IF_PLAYING);
   }
@@ -722,7 +722,7 @@ void CXBMCApp::XBMC_DestroyDisplay()
   // The surface must be released before surfaceDestroyed() returns. Until Kodi's loop runs, it
   // can't answer: queue it after any setup instead.
   if (m_kodiRunning)
-    messenger->SendMsg(TMSG_DISPLAY_DESTROY);
+    SendMsgFromCallback(TMSG_DISPLAY_DESTROY);
   else
     messenger->PostMsg(TMSG_DISPLAY_DESTROY);
 }
@@ -780,8 +780,19 @@ void CXBMCApp::SetDisplayMode(int mode, float rate)
   m_refreshRate = rate;
   CVariant *variant = new CVariant(vmap);
   runNativeOnUiThread(SetDisplayModeCallback, variant);
-  if (g_application.IsInitialized())
+  // Not while a callback waits for this thread: the UI thread, which reports the change, may be
+  // that callback or wait for it
+  if (g_application.IsInitialized() && m_waitsForKodi == 0)
     m_displayChangeEvent.Wait(5000ms);
+}
+
+void CXBMCApp::SendMsgFromCallback(uint32_t messageId, int param1, int param2, void* payload)
+{
+  // Ends a wait in SetDisplayMode() as if it had timed out, after the count that stops a new one
+  ++m_waitsForKodi;
+  m_displayChangeEvent.Set();
+  CServiceBroker::GetAppMessenger()->SendMsg(messageId, param1, param2, payload);
+  --m_waitsForKodi;
 }
 
 int CXBMCApp::android_printf(const char* format, ...)
@@ -1598,8 +1609,8 @@ void CXBMCApp::onAudioFocusChange(int focusChange)
     if ((m_playback_state & PLAYBACK_STATE_PLAYING))
     {
       if (m_playback_state & PLAYBACK_STATE_CANNOT_PAUSE)
-        CServiceBroker::GetAppMessenger()->SendMsg(TMSG_GUI_ACTION, WINDOW_INVALID, -1,
-                                                   static_cast<void*>(new CAction(ACTION_STOP)));
+        SendMsgFromCallback(TMSG_GUI_ACTION, WINDOW_INVALID, -1,
+                            static_cast<void*>(new CAction(ACTION_STOP)));
       else
         CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PAUSE_IF_PLAYING);
     }

@@ -304,6 +304,12 @@ private:
   CVideoSyncAndroid* m_syncImpl{nullptr};
   CEvent m_vsyncEvent;
   CEvent m_displayChangeEvent;
+  // Callbacks waiting for Kodi's thread, which then must not wait for the UI thread in turn
+  std::atomic<int> m_waitsForKodi{0};
+  void SendMsgFromCallback(uint32_t messageId,
+                           int param1 = -1,
+                           int param2 = -1,
+                           void* payload = nullptr);
 
   void XBMC_DestroyDisplay();
   void XBMC_SetupDisplay();
