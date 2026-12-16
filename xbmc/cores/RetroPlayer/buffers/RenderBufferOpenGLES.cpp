@@ -69,38 +69,40 @@ bool CRenderBufferOpenGLES::UploadTexture()
 
   glPixelStorei(GL_UNPACK_ALIGNMENT, m_bpp);
 
+  const uint8_t* pixels = m_data.data();
+
   if (m_bpp == 4 && m_pixelFormat == GL_RGBA && !m_swizzle)
   {
     // Swap RGBA -> BGRA in a copy: a savestate thumbnail still reads the frame
-    // GLES 2.0 doesn't support strided textures (unless GL_UNPACK_ROW_LENGTH_EXT is supported)
     m_converted.resize(m_data.size());
-    const uint8_t* source = m_data.data();
-    uint8_t* pixels = m_converted.data();
-    for (unsigned int y = 0; y < m_height; ++y, source += stride, pixels += stride)
+    for (size_t i = 0; i < m_data.size(); i += 4)
     {
-      for (int x = 0; x < stride; x += 4)
-      {
-        pixels[x] = source[x + 2];
-        pixels[x + 1] = source[x + 1];
-        pixels[x + 2] = source[x];
-        // X is not alpha, and shows through on a surface that has alpha
-        pixels[x + 3] = 0xFF;
-      }
-      glTexSubImage2D(m_textureTarget, 0, 0, y, m_width, 1, m_pixelFormat, m_pixelType, pixels);
+      m_converted[i] = m_data[i + 2];
+      m_converted[i + 1] = m_data[i + 1];
+      m_converted[i + 2] = m_data[i];
+      // X is not alpha, and shows through on a surface that has alpha
+      m_converted[i + 3] = 0xFF;
     }
+    pixels = m_converted.data();
+  }
+
+  if (stride == static_cast<int>(m_width * m_bpp))
+  {
+    // Rows without padding upload in one call on any GLES version
+    glTexSubImage2D(m_textureTarget, 0, 0, 0, m_width, m_height, m_pixelFormat, m_pixelType,
+                    pixels);
   }
   else if (CGLExtensions::IsExtensionSupported(CGLExtensions::EXT_unpack_subimage))
   {
 #ifdef GL_UNPACK_ROW_LENGTH_EXT
     glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, stride / m_bpp);
     glTexSubImage2D(m_textureTarget, 0, 0, 0, m_width, m_height, m_pixelFormat, m_pixelType,
-                    m_data.data());
+                    pixels);
     glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, 0);
 #endif
   }
   else
   {
-    uint8_t* pixels = const_cast<uint8_t*>(m_data.data());
     for (unsigned int y = 0; y < m_height; ++y, pixels += stride)
       glTexSubImage2D(m_textureTarget, 0, 0, y, m_width, 1, m_pixelFormat, m_pixelType, pixels);
   }
