@@ -229,6 +229,7 @@ the foundation core features build on, not a detail of custom types.
   sets, playlists). A type declares every type it can hold directly: a show holds episodes as
   well as seasons, for servers whose shows have no seasons (flattened seasons are only a way of
   showing a show, not its structure).
+- **Extras** are nodes of the item types `extra` and `extrafolder` (see [library model](library-model.md)). `extrafolder` declares what it holds, `extra` and `extrafolder`, rather than `*`, so a change of an extra affects only listings of extras. The folder role is in the type, as for every collection, because Kodi often has only a reference.
 - **Each held type comes with the aspects of it the holder shows:** data the holder takes from
   its children, named as capabilities (`playstate`, `userrating`, …). A season, show, set and
   album show their children's `playstate` (watched counts, in progress). A collection that

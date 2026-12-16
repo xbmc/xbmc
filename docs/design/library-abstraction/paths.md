@@ -172,6 +172,21 @@ A show can have several episode orders: aired, DVD, absolute, and the alternativ
 - Episodes without an external id appear only in their backend's order.
 - A show with one order looks as today.
 
+## Extras and related items
+
+Extras have identity paths like every node with an identity, not paths below their item: `…/items/extra/<id>`, `…/items/extrafolder/<id>/`. Ownership decides where a node is listed, not how it is addressed: play state, playback and edits name an extra by its reference, and an extra a service adds to another backend's item belongs to that service, so a path below the item would mix two backends.
+
+An item's related nodes are listings of the relation, as `within/` is:
+
+| Listing | Path |
+|---|---|
+| a movie's extras (its related links of owned types) | `…/items/movie/4711/extra/` |
+| only its trailers | `…/items/movie/4711/extra/trailer/` |
+| its related items (links of the other types) | `…/items/movie/4711/related/` |
+| only its sequels | `…/items/movie/4711/related/sequel/` |
+
+Their answers can mix types. Once duplicates are folded, a combined item has them too (`media://movies/movie/tmdb:603/extra/`), listed from every provider with extras for that id.
+
 ## Facets and people
 
 ### Categories, tags and years
