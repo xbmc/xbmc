@@ -14,7 +14,7 @@ set_property(TARGET ${APP_NAME_LC} APPEND PROPERTY LINK_DEPENDS
 file(GLOB_RECURSE _preload_sources CONFIGURE_DEPENDS
      ${CMAKE_SOURCE_DIR}/addons/* ${CMAKE_SOURCE_DIR}/media/*
      ${CMAKE_SOURCE_DIR}/system/* ${CMAKE_SOURCE_DIR}/userdata/*
-     ${CMAKE_SOURCE_DIR}/tools/wasm/keymaps/*)
+     ${CMAKE_SOURCE_DIR}/tools/wasm/keymaps/* ${DEPENDS_PATH}/addons/*)
 set_property(TARGET ${APP_NAME_LC} APPEND PROPERTY LINK_DEPENDS ${_preload_sources})
 
 # The AudioWorklet module is fetched at run time from next to ${APP_NAME_LC}.js.

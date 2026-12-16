@@ -135,6 +135,11 @@ foreach(_dir addons media system userdata)
   add_link_options("SHELL:--preload-file ${WASM_PRELOAD_ROOT}/${_dir}@${WASM_VFS_PREFIX}/${_dir}")
 endforeach()
 
+# Binary add-ons built by the depends system install here.
+if(EXISTS ${DEPENDS_PATH}/addons)
+  add_link_options("SHELL:--preload-file ${DEPENDS_PATH}/addons@${WASM_VFS_PREFIX}/addons")
+endif()
+
 set(ENABLE_UPNP OFF CACHE BOOL "UPnP not available in browser" FORCE)
 set(ENABLE_TESTING OFF CACHE BOOL "Tests do not run in browser" FORCE)
 set(ADDONS_CONFIGURE_AT_STARTUP OFF CACHE BOOL "Binary addons not dynamically loaded in WASM" FORCE)
