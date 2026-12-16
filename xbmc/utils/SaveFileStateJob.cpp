@@ -56,12 +56,10 @@ std::string CSaveFileState::ProgressTrackingFileOf(const CFileItem& item)
         item.GetVideoInfoTag()
             ->m_strFileNameAndPath; // we need the file url of the video db item to create the bookmark
   }
-  else if (item.HasProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL))
+  else if (item.HasProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL) &&
+           URIUtils::IsBlurayPath(item.GetPath()))
   {
-    // only use original_listitem_url for UPnP and Bluray sources
-    std::string original = item.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString();
-    if (URIUtils::IsUPnP(original) || URIUtils::IsBlurayPath(item.GetPath()))
-      progressTrackingFile = original;
+    progressTrackingFile = item.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString();
   }
   return progressTrackingFile;
 }
@@ -81,12 +79,6 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
         CFileItem updatedItem(item);
         if (updatedItem.HasVideoInfoTag())
           updatedItem.GetVideoInfoTag()->SetResumePoint(bookmark);
-        if (updatedItem.HasProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL))
-          updatedItem.SetPath(
-              updatedItem.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString());
-        else
-          updatedItem.SetPath(
-              progressTrackingFile); // fallback to progressTrackingFile which should be the upnp path
 
         CGUIMessage message(GUI_MSG_NOTIFY_ALL, 0, 0, GUI_MSG_UPDATE_ITEM, 0,
                             std::make_shared<CFileItem>(updatedItem));
