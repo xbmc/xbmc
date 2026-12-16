@@ -4393,7 +4393,6 @@ bool CMusicDatabase::CleanupSongs(CGUIDialogProgress* progressDialog /*= nullptr
     if (total == 0)
       return true;
 
-    // Check all songs in batches of song IDs. Page on the song ID.
     const int iLIMIT = 1000;
     int lastSongId = 0;
     int checkedSongs = 0;
@@ -4412,7 +4411,6 @@ bool CMusicDatabase::CleanupSongs(CGUIDialogProgress* progressDialog /*= nullptr
         m_pDS->close();
         break;
       }
-      // A batch with fewer songs than the limit is the last one.
       songsRemaining = iRowsFound == iLIMIT;
 
       std::vector<std::string> songIds;
@@ -4439,6 +4437,7 @@ bool CMusicDatabase::CleanupSongs(CGUIDialogProgress* progressDialog /*= nullptr
           return false;
         }
       }
+      // Removes the songs with missing files, so the song table shrinks.
       if (!CleanupSongsByIds(strSongIds))
         return false;
       checkedSongs += iRowsFound;
