@@ -1360,12 +1360,11 @@ bool CMediaPipelineWebOS::FeedAudioData(const std::shared_ptr<CDVDMsg>& msg, con
     return false;
 
   DemuxPacket* packet = std::static_pointer_cast<CDVDMsgDemuxerPacket>(msg)->GetPacket();
+  if (packet->pts == DVD_NOPTS_VALUE || packet->pts < 0.0)
+    return true;
 
   const auto pts = std::chrono::duration_cast<std::chrono::nanoseconds>(
       std::chrono::duration<double, std::ratio<1, DVD_TIME_BASE>>(packet->pts));
-
-  if (pts < 0ns)
-    return true;
 
   // Consume early audio so a full queue cannot prevent demuxing the first video packet.
   const auto seekPosition = m_pendingSeekPosition.load();
@@ -1460,19 +1459,13 @@ bool CMediaPipelineWebOS::FeedVideoData(const std::shared_ptr<CDVDMsg>& msg)
 
   DemuxPacket* packet = std::static_pointer_cast<CDVDMsgDemuxerPacket>(msg)->GetPacket();
 
-  auto pts = std::chrono::duration_cast<std::chrono::nanoseconds>(
-      std::chrono::duration<double, std::ratio<1, DVD_TIME_BASE>>(packet->pts));
-  auto dts = std::chrono::duration_cast<std::chrono::nanoseconds>(
-      std::chrono::duration<double, std::ratio<1, DVD_TIME_BASE>>(packet->dts));
-
-  if (packet->dts == DVD_NOPTS_VALUE)
-    dts = 0ns;
-
-  if (m_videoHint.ptsinvalid)
-    pts = dts;
-
-  if (pts < 0ns)
+  const double timestamp =
+      (m_videoHint.ptsinvalid || packet->pts == DVD_NOPTS_VALUE) ? packet->dts : packet->pts;
+  if (timestamp == DVD_NOPTS_VALUE || timestamp < 0.0)
     return true;
+
+  const auto pts = std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::duration<double, std::ratio<1, DVD_TIME_BASE>>(timestamp));
 
   uint8_t* data = packet->pData;
   size_t size = packet->iSize;
