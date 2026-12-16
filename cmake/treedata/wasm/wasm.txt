@@ -1,3 +1,4 @@
+xbmc/cores/RetroPlayer/process/wasm   cores/RetroPlayer/process/wasm
 xbmc/cores/RetroPlayer/shaders/gles   cores/RetroPlayer/shaders/gles
 xbmc/cores/VideoPlayer/Process/wasm   videoplayer_process_wasm
 xbmc/input/touch                      input_touch

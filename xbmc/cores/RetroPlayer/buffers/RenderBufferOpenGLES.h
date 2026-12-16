@@ -42,6 +42,9 @@ private:
   const GLenum m_textureTarget = GL_TEXTURE_2D; //! @todo
   GLuint m_textureId = 0;
 
+  // The frame as uploaded, where the texture cannot swizzle
+  std::vector<uint8_t> m_converted;
+
   void CreateTexture();
   void DeleteTexture();
 };
