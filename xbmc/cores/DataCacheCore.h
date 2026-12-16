@@ -13,6 +13,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -97,7 +98,7 @@ public:
    * @brief Get the EDL edit list in cache.
    * @return The EDL edits or an empty vector if no edits exist.
    */
-  const std::vector<EDL::Edit>& GetEditList() const;
+  std::vector<EDL::Edit> GetEditList() const;
 
   /*!
    * @brief Set the list of cut markers in cache.
@@ -109,7 +110,7 @@ public:
    * @brief Get the list of cut markers from cache.
    * @return The list of cut markers or an empty vector if no cuts exist.
    */
-  const std::vector<std::chrono::milliseconds>& GetCuts() const;
+  std::vector<std::chrono::milliseconds> GetCuts() const;
 
   /*!
    * @brief Set the list of scene markers in cache.
@@ -121,7 +122,7 @@ public:
    * @brief Get the list of scene markers markers from cache.
    * @return The list of scene markers or an empty vector if no scene exist.
    */
-  const std::vector<std::chrono::milliseconds>& GetSceneMarkers() const;
+  std::vector<std::chrono::milliseconds> GetSceneMarkers() const;
 
   void SetChapters(const std::vector<std::pair<std::string, int64_t>>& chapters);
 
@@ -129,7 +130,7 @@ public:
    * @brief Get the chapter list in cache.
    * @return The list of chapters or an empty vector if no chapters exist.
    */
-  const std::vector<std::pair<std::string, int64_t>>& GetChapters() const;
+  std::vector<std::pair<std::string, int64_t>> GetChapters() const;
 
   /*!
    * \brief Set the list of bookmarks in cache.
@@ -141,7 +142,12 @@ public:
    * \brief Get the list of bookmarks from cache.
    * \return The list of bookmarks or an empty vector if no scene exist.
    */
-  const std::vector<std::chrono::milliseconds>& GetBookmarks() const;
+  std::vector<std::chrono::milliseconds> GetBookmarks() const;
+
+  /*!
+   * \brief Get a counter that changes whenever the content info is modified.
+   */
+  uint64_t GetContentGeneration() const { return m_contentGeneration; }
 
   // render info
   void SetRenderClockSync(bool enabled);
@@ -264,6 +270,7 @@ protected:
   } m_playerSubtitleInfo;
 
   mutable CCriticalSection m_contentSection;
+  std::atomic<uint64_t> m_contentGeneration{0};
   struct SContentInfo
   {
   public:

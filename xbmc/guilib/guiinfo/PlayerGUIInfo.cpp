@@ -39,6 +39,7 @@
 #include <chrono>
 #include <cmath>
 #include <memory>
+#include <mutex>
 
 using namespace KODI::GUILIB::GUIINFO;
 
@@ -715,10 +716,7 @@ bool CPlayerGUIInfo::GetBool(bool& value,
 
 std::string CPlayerGUIInfo::GetContentRanges(int iInfo) const
 {
-  std::string values;
-
   CDataCacheCore& data = CServiceBroker::GetDataCacheCore();
-  std::vector<std::pair<float, float>> ranges;
 
   std::time_t start;
   int64_t current;
@@ -726,39 +724,52 @@ std::string CPlayerGUIInfo::GetContentRanges(int iInfo) const
   int64_t max;
   data.GetPlayTimes(start, current, min, max);
 
-  std::time_t duration = max - start * 1000;
-  if (duration > 0)
+  const std::time_t duration = max - start * 1000;
+  if (duration <= 0)
+    return {};
+
+  // Read before the content so a concurrent update invalidates the cached entry
+  const uint64_t generation = data.GetContentGeneration();
+
+  std::unique_lock lock(m_contentRangesMutex);
+  const auto it = m_contentRangesCache.find(iInfo);
+  if (it != m_contentRangesCache.end() && it->second.generation == generation &&
+      it->second.duration == duration)
+    return it->second.values;
+
+  std::vector<std::pair<float, float>> ranges;
+  switch (iInfo)
   {
-    switch (iInfo)
-    {
-      case PLAYER_EDITLIST:
-        ranges = GetEditList(data, duration);
-        break;
-      case PLAYER_CUTS:
-        ranges = GetCuts(data, duration);
-        break;
-      case PLAYER_SCENE_MARKERS:
-        ranges = GetSceneMarkers(data, duration);
-        break;
-      case PLAYER_CHAPTERS:
-        ranges = GetChapters(data, duration);
-        break;
-      case PLAYER_BOOKMARKS:
-        ranges = GetBookmarks(data, duration);
-        break;
-      default:
-        CLog::Log(LOGERROR, "CPlayerGUIInfo::GetContentRanges({}) - unhandled guiinfo", iInfo);
-        break;
-    }
-
-    // create csv string from ranges
-    for (const auto& [rangeBegin, rangeEnd] : ranges)
-      values += StringUtils::Format("{:.5f},{:.5f},", rangeBegin, rangeEnd);
-
-    if (!values.empty())
-      values.pop_back(); // remove trailing comma
+    case PLAYER_EDITLIST:
+      ranges = GetEditList(data, duration);
+      break;
+    case PLAYER_CUTS:
+      ranges = GetCuts(data, duration);
+      break;
+    case PLAYER_SCENE_MARKERS:
+      ranges = GetSceneMarkers(data, duration);
+      break;
+    case PLAYER_CHAPTERS:
+      ranges = GetChapters(data, duration);
+      break;
+    case PLAYER_BOOKMARKS:
+      ranges = GetBookmarks(data, duration);
+      break;
+    default:
+      CLog::Log(LOGERROR, "CPlayerGUIInfo::GetContentRanges({}) - unhandled guiinfo", iInfo);
+      break;
   }
 
+  // create csv string from ranges
+  std::string values;
+  for (const auto& [rangeBegin, rangeEnd] : ranges)
+    values += StringUtils::Format("{:.5f},{:.5f},", rangeBegin, rangeEnd);
+
+  if (!values.empty())
+    values.pop_back(); // remove trailing comma
+
+  m_contentRangesCache.insert_or_assign(iInfo,
+                                        ContentRangesCacheEntry{generation, duration, values});
   return values;
 }
 
