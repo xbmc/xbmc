@@ -16,9 +16,9 @@ Kodi builds every path of backend content itself; backends set no paths and see 
 
 Below the section, combined and per instance alike, a path continues with `<node>/[<id>/…]`, for example `movies/movie/` or `tvshows/tvshow/<show>/<season>/`. The query is a URL option.
 
-**A node is named after the kind it lists, as declared:** the section's item types (`movie`, `tvshow`, `album`, `song`) and Kodi's facets (`genre`, `studio`, `country`, `tag`, `set`, `year`, `person`, `role`, `variant`). A content type's declaration lists the kinds it is browsed by, each with a label that names its node; the path segment is the declared name as it is, singular, as no plural rule fits every type, and it is never shown. The same holds below an item: its variants are `…/items/movie/<id>/variant/`.
+**A node is named after the kind it lists, as declared:** the section's item types (`movie`, `tvshow`, `album`, `song`) and Kodi's facets (`category`, `tag`, `set`, `year`, `person`, `role`, `variant`). A content type's declaration lists the kinds it is browsed by, each with a label that names its node; the path segment is the declared name as it is, singular, as no plural rule fits every type, and it is never shown. The same holds below an item: its variants are `…/items/movie/<id>/variant/`.
 
-**Only names of fixed or prefixed vocabularies are nodes:** Kodi's item types and facets, and custom item types and facets (`x-…`, such as `x-platform` for games), which share one namespace unique across type add-ons. Names of open vocabularies, which content types declare and which grow, come one level below the facet they belong to, so a declaration can never clash with a node, also not with one Kodi adds later: a role below `role` (`…/role/director/`, the people in that role) and below a person's `role` (`…/person/<id>/role/director/`), a type of variant label below `variant` (`…/variant/edition/`, the editions), and below them their values (a label). A fixed name may follow an open one where nothing open comes after it: the items of a person keep their identity paths, so `role` can follow a person's id. Content types keep their declared ids (`movies`, `tvshows`, `x-homevideos`). `library://` paths and the local library's own paths are unaffected.
+**Only names of fixed or prefixed vocabularies are nodes:** Kodi's item types and facets, and custom item types (`x-…`), which share one namespace unique across type add-ons. Category types, Kodi's and custom ones (`x-platform` for games), are below `category`. Names of open vocabularies, which content types declare and which grow, come one level below the facet they belong to, so a declaration can never clash with a node, also not with one Kodi adds later: a role below `role` (`…/role/director/`, the people in that role) and below a person's `role` (`…/person/<id>/role/director/`), a type of variant label below `variant` (`…/variant/edition/`, the editions), a category type below `category` (`…/category/genre/`, the genres), and below them their values (a label, a category value). A section's listing shows each category type it browses as an entry of its own, so the extra level below `category` doesn't show in the GUI. A fixed name may follow an open one where nothing open comes after it: the items of a person keep their identity paths, so `role` can follow a person's id. Content types keep their declared ids (`movies`, `tvshows`, `x-homevideos`). `library://` paths and the local library's own paths are unaffected.
 
 Each level has fixed names: a section or `backends` at the top, and below an instance `content`, `views`, `items` or (later) `art`. So paths parse without a registry lookup, and nothing can clash.
 
@@ -62,7 +62,7 @@ Users with customised library nodes (a `library/video/` folder in their profile)
 |---|---|---|
 | **Identity path** | every node of one backend that has an id: movie, episode, song, show, season, set, album, person | `media://backends/<provider>/<instance>/items/<type>/<id>/`, variants `…/variant/<variant-id>` |
 | **Combined path** | every node with an identity **and an external id** in combined views (shows, seasons, sets, and playable items once duplicates are folded) | `media://<section>/<node>/<merge key>/…`, e.g. `media://tvshows/tvshow/tmdb:1399/1/` |
-| **Browse path** | nodes without an identity: sections, node lists, facet values, structure Kodi builds itself, server views | `media://movies/genre/Action/`, `…/<instance>/content/movies/movie/`, `…/<instance>/views/<view-id>/` |
+| **Browse path** | nodes without an identity: sections, node lists, facet values, structure Kodi builds itself, server views | `media://movies/category/genre/Action/`, `…/<instance>/content/movies/movie/`, `…/<instance>/views/<view-id>/` |
 
 **One path per node and backend**, whichever listing shows it. Drilling into a show from the instance view or from a server view always goes to its identity path, which lists its seasons. A playable item's identity path is resolved at play time (see [Playback paths and special listings](playback-and-listings.md)). Ids are URL-encoded.
 
@@ -76,7 +76,7 @@ A media server with the backend id `library.backend.mediaserver/srv-4f2a.anna`, 
 |---|---|---|
 | the instance | browse | `…/srv-4f2a.anna/` |
 | its movies | browse | `…/srv-4f2a.anna/content/movies/movie/` |
-| its action movies | browse | `…/srv-4f2a.anna/content/movies/genre/Action/` |
+| its action movies | browse | `…/srv-4f2a.anna/content/movies/category/genre/Action/` |
 | the movie "First Contact" (server id `4711`) | identity | `…/srv-4f2a.anna/items/movie/4711` |
 | its director's cut | identity | `…/srv-4f2a.anna/items/movie/4711/variant/4711-dc` |
 | the show "Star Trek: TNG" | identity | `…/srv-4f2a.anna/items/tvshow/s88/` |
@@ -107,7 +107,7 @@ The same nodes in combined views, where several backends may have them:
 | Node | Kind | Path |
 |---|---|---|
 | all movies of every backend | browse | `media://movies/movie/` |
-| all action movies | browse | `media://movies/genre/Action/` |
+| all action movies | browse | `media://movies/category/genre/Action/` |
 | the show (TMDB id 655) | combined | `media://tvshows/tvshow/tmdb:655/` |
 | its season 1 | combined | `media://tvshows/tvshow/tmdb:655/1/` |
 | the director, merged by TMDB id 1234 | combined | `media://movies/person/tmdb:1234/role/director/` |
@@ -174,9 +174,13 @@ A show can have several episode orders: aired, DVD, absolute, and the alternativ
 
 ## Facets and people
 
-### Facet values
+### Categories, tags and years
 
-Facet values (genres, years, studios, …) are merged by value: `media://movies/genre/Action/`.
+A backend's own paths name a category value by the backend's id if it has one, otherwise by its text: `…/content/movies/category/genre/<id>/`. Combined paths name it by its text, with its external id as an option where it has one: `media://movies/category/genre/Science%20Fiction/?id=tmdb:878`. Each backend is asked by the external id if it has that id type, otherwise by the text. Nothing has to be resolved first and no other backend has to be available, and the path stays the same whichever backends are enabled. People can be named by their merge key alone (below) because they merge only by external id, so every member has it; a merged category can have members that know only its text.
+
+Tags (`…/tag/<text>/`) and years (`…/year/2002/`) are named and merged by their value.
+
+Path segments are encoded, never cleaned: "AC/DC" is `AC%2FDC`, and the backend is asked for exactly "AC/DC". The `id` option is encoded the same way.
 
 ### Variant labels
 
