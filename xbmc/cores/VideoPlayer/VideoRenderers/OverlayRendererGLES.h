@@ -39,6 +39,8 @@ public:
   float m_u;
   float m_v;
   bool m_pma; /*< is alpha in texture premultiplied in the values */
+  //! sRGB code that reference white of a converted HDR palette is drawn at, 0 if not converted.
+  float m_referenceWhiteCode{0.0f};
 };
 
 class COverlayGlyphGLES : public COverlay
