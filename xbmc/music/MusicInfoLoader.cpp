@@ -18,7 +18,6 @@
 #include "filesystem/File.h"
 #include "filesystem/MusicDatabaseDirectory/DirectoryNode.h"
 #include "filesystem/MusicDatabaseDirectory/QueryParams.h"
-#include "music/MusicDbPaths.h"
 #include "music/MusicFileItemClassify.h"
 #include "music/tags/MusicInfoTag.h"
 #include "music/tags/MusicInfoTagLoaderFactory.h"
@@ -30,7 +29,6 @@
 #include "utils/ArtTypes.h"
 #include "utils/ItemProperties.h"
 #include "utils/PlaceholderPaths.h"
-#include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 
@@ -198,7 +196,9 @@ bool CMusicInfoLoader::LoadItemLookup(CFileItem* pItem)
     // first check the cached item
     CFileItemPtr mapItem = (*m_mapFileItems)[pItem->GetPath()];
     if (mapItem && mapItem->HasMusicInfoTag() && mapItem->GetMusicInfoTag()->Loaded() &&
-        mapItem->GetDateTime() == pItem->GetDateTime())
+        mapItem->GetDateTime() == pItem->GetDateTime() &&
+        mapItem->GetStartOffset() == pItem->GetStartOffset() &&
+        mapItem->GetEndOffset() == pItem->GetEndOffset())
     { // Query map if we previously cached the file on HD
       *pItem->GetMusicInfoTag() = *mapItem->GetMusicInfoTag();
       if (mapItem->HasArt(ART::TYPE::THUMB))
@@ -243,11 +243,6 @@ bool CMusicInfoLoader::LoadItemLookup(CFileItem* pItem)
           pItem->GetMusicInfoTag()->SetSong(*it2);
           if (!it2->strThumb.empty())
             pItem->SetArt(ART::TYPE::THUMB, it2->strThumb);
-
-          // Build the musicdb:// path so the item references the database entry
-          pItem->SetDynPath(pItem->GetPath());
-          pItem->SetPath(StringUtils::Format("{}{}{}", MUSIC::DB_PATH::SONGS, it2->idSong,
-                                             URIUtils::GetExtension(it2->strFileName)));
         }
       }
       else if (MUSIC::IsMusicDb(*pItem))
