@@ -8381,6 +8381,11 @@ bool CVideoDatabase::GetMusicVideoAlbumsNav(const std::string& strBaseDir, CFile
     std::list <int> idMVideoList;
     std::list <std::pair<std::string, std::string>> idData;
 
+    std::unordered_set<std::string> itemPaths;
+    for (const auto& item : items)
+      itemPaths.emplace(item->GetPath());
+    const int firstNewItem{items.Size()};
+
     while (!m_pDS->eof())
     {
       bool isAlbum = true;
@@ -8417,21 +8422,22 @@ bool CVideoDatabase::GetMusicVideoAlbumsNav(const std::string& strBaseDir, CFile
       pItem->SetFolder(isAlbum);
       pItem->SetLabelPreformatted(true);
 
-      if (!items.Contains(pItem->GetPath()))
-        if (g_passwordManager.IsDatabasePathUnlocked(
-                m_pDS->fv("path.strPath").get_asString(),
-                CMediaSourceSettings::GetInstance().GetSources(MediaSection::VIDEO)))
-        {
-          pItem->GetVideoInfoTag()->m_iDbId = idMVideo;
-          items.Add(pItem);
-          idMVideoList.emplace_back(idMVideo);
-          idData.emplace_back(m_pDS->fv(0).get_asString(), m_pDS->fv(5).get_asString());
-        }
+      if (!itemPaths.contains(pItem->GetPath()) &&
+          g_passwordManager.IsDatabasePathUnlocked(
+              m_pDS->fv("path.strPath").get_asString(),
+              CMediaSourceSettings::GetInstance().GetSources(MediaSection::VIDEO)))
+      {
+        pItem->GetVideoInfoTag()->m_iDbId = idMVideo;
+        items.Add(pItem);
+        itemPaths.emplace(pItem->GetPath());
+        idMVideoList.emplace_back(idMVideo);
+        idData.emplace_back(m_pDS->fv(0).get_asString(), m_pDS->fv(5).get_asString());
+      }
       m_pDS->next();
     }
     m_pDS->close();
 
-    for (int i = 0; i < items.Size(); i++)
+    for (int i = firstNewItem; i < items.Size(); i++)
     {
       CVideoInfoTag details;
 
