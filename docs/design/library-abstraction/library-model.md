@@ -40,9 +40,9 @@ The model doesn't replace the info tags: metadata fields stay in `CVideoInfoTag`
 | **Category** | a typed value items carry and are browsed by: genre, studio, country, mood, platform, … | its type (declared once, see [browse model](browse-model.md#categories-and-tags)); its value (the text); optionally the backend's id, external ids and art. A category can be identified by something other than its text (an external id), even where a backend doesn't give one. Merged across backends by an external id both have, otherwise by type and text |
 | **Tag** | a free label on items, usually the user's | its text, by which it is identified and merged |
 | **Person** | anyone credited on items: actor, director, composer, the artist of a song or an album (a band and an orchestra too), … | reference; name; art; biography; external ids; date of birth (with the name, the merge key for people without a shared external id). Roles aren't properties of the person; they sit on the link to each item (one link per role). The local databases keep video people and music artists apart, so they are two sets of persons until merged by external id |
-| **Link** | a relation between two nodes (see the next table) | the relation; the two references; what belongs to the relation itself: position (child), role (person), label (related: sequel, soundtrack, …) |
+| **Link** | a relation between two nodes (see the next table) | the relation; the two references; what belongs to the relation itself: position (child), role (person), label and position (related: a declared related type such as sequel, soundtrack or trailer; the position orders extras) |
 
-An **extra** isn't a building block of its own: it's a media item or a collection that is linked to its parent by the *extra* relation, with an optional label (trailer, featurette, deleted scene).
+An **extra** isn't a building block of its own: it's a node linked to its item by a **related** link of an owned type (trailer, featurette, deleted scene, or the generic `extra`). Extras are nodes of two item types, whatever their media: `extra`, a playable extra (a trailer, a commentary, a poster scan; audio, video and pictures are told apart by the source's MIME type), and `extrafolder`, which holds extras and extras folders ("Behind the scenes", an artbook).
 
 ## Relations between nodes
 
@@ -50,8 +50,7 @@ An **extra** isn't a building block of its own: it's a media item or a collectio
 |---|---|---|---|
 | **child** (browse) | container → item | position (track, episode, collection order) | show → season → episode, album → song, set → movies |
 | **variant** | same media type, one level | the variant node holds its labels (edition, release, …); quality follows from its streams | theatrical and director's cut of a movie, 4K and 1080p side by side, a song as FLAC and MP3 |
-| **extra** | item → items or collections | | trailers, featurettes, structured bonus material |
-| **related** | any type ↔ any type, symmetric | optional label (sequel, spin-off, soundtrack, …) | Star Trek TNG ↔ its movies, a movie ↔ its soundtrack album |
+| **related** | any type ↔ any type | a declared related type (sequel, soundtrack, trailer, …); a position | Star Trek TNG ↔ its movies, a movie ↔ its soundtrack album; a movie → its trailers and featurettes (extras) |
 | **person** | person ↔ item | role (actor, director, composer, …); one link per role | an actor who also directed the film |
 
 Below a variant, **sources** say where it is played from: a file, a stream, a disc playlist. A backend describes the one copy it plays per item or variant; copies a user tells apart are variants, and ways to deliver one copy are playback options. Several sources of one variant come only from folding duplicates: the same content locally and on a server, or on two servers, one source per member with its owner, built by Kodi; Kodi picks one at play time, by availability or preference. The parts of a stack aren't several sources but ordered parts of one source: all of them are needed for one playback. Sources have nothing of their own to show.
@@ -69,7 +68,7 @@ flowchart TB
   V3["variant movie<br/>edition: Director's Cut – Remastered · 1080p"]
   SRC1["source: file.mkv"]
   SRC2["source: disc.iso, playlist 00012"]
-  EX["extras: Behind the scenes"]
+  EX["extrafolder: Behind the scenes"]
   P["person: Jonathan Frakes"]
   ALB["album: First Contact (soundtrack)"]
 
@@ -83,7 +82,7 @@ flowchart TB
   FC -- variant --> V3
   V1 -. source .-> SRC1
   V2 -. source .-> SRC2
-  FC -- extra --> EX
+  FC -- "related: featurette (owned)" --> EX
   P -- "person: actor" --> FC
   P -- "person: director" --> FC
   FC <-- "related: soundtrack" --> ALB
@@ -97,8 +96,51 @@ flowchart TB
 - **One level:** variants have no variants; two qualities of one edition are siblings. The parent is the logical item with a default variant, as in the local database today; an item without variants needs no variant node.
 - **Relations are generic, not per media type.** Movie + variant is what skins know as `videoversion`; song + variant or picture + variant (RAW + JPEG) need no new kind. Existing types such as `VIDEO_VERSION` stay as mappings at the boundary, like `ACTOR` / `DIRECTOR` / `WRITER` map to person + role.
 - **Variant or source?** If the user sees and chooses it with its own metadata, it's a variant. If it's a technical detail with nothing to show (a disc playlist, the parts of a stack, the episodes of a multi-episode file), it's a source. Several episodes can share one source with different locators, e.g. one Blu-ray ISO. Copies that differ in something the user cares about (edition, quality) are variants; identical copies are sources of one variant.
+- **Related types are declared** centrally, like category types, and say how Kodi treats a link. `owned`: the related node is an extra of the item, reached through the item and not listed in the library on its own; this says nothing about storage, as a service can add owned links to another backend's item. `inverse`: the type of the link seen from the other side (sequel and prequel); a backend gives a link once, and Kodi shows it from both nodes. A type neither owned nor with an inverse is symmetric. `extra` is the generic owned type, for an extra nothing more specific fits.
+- **Nested extras** come from the target, not the relation: an owned link can point to an `extrafolder`, whose children are ordinary child links and can be folders again. What is inside is reached only through the folder, which is a child of no library node.
 - **Collections can be mixed and ordered.** A set holds its members as children, possibly of several types (media server collections hold movies and series), with an order on the membership link. A collection is a container; **related** is a link between peers.
 - **Editing a relation** stays with the backend or service that holds it.
+
+**Related types and extras: examples**
+
+Related types as Kodi might declare them; the labels are strings of the declaring add-on:
+
+```xml
+<related type="sequel" label="…" inverse="prequel"/>
+<related type="prequel" label="…" inverse="sequel"/>
+<related type="soundtrack" label="…" inverse="soundtrackof"/>
+<related type="spinoff" label="…" inverse="spunofffrom"/>
+<related type="trailer" label="20410" owned="true"/>
+<related type="featurette" label="…" owned="true"/>
+<related type="extra" label="…" owned="true"/>
+```
+
+| Link | Type | Owned | Seen from the other side |
+|---|---|---|---|
+| First Contact → Insurrection | `sequel` | no | Insurrection → First Contact, `prequel` |
+| First Contact → its soundtrack album | `soundtrack` | no | the album → the movie, `soundtrackof` |
+| TNG → Deep Space Nine | `spinoff` | no | Deep Space Nine → TNG, `spunofffrom` |
+| First Contact → its theatrical trailer | `trailer` | yes | none: an extra is reached through its item only |
+| First Contact → "Behind the scenes" | `extra` | yes | none |
+
+Extras are `extra` or `extrafolder` nodes whatever their media; the source's MIME type tells Kodi how to play them:
+
+| Extra | Item type | Source MIME type | Kodi |
+|---|---|---|---|
+| a trailer | `extra` | `video/mp4` | plays it |
+| a commentary or an interview | `extra` | `audio/flac` | plays it |
+| a poster scan | `extra` | `image/jpeg` | shows it in the picture viewer |
+| an artbook as images | `extrafolder` with an `extra` per page | `image/jpeg` | opens the folder; playing it is a slideshow |
+| a game's soundtrack | `extrafolder` with an `extra` per track | `audio/…` | plays it like an album |
+
+Nested extras, an owned link to a folder whose children are ordinary child links:
+
+```
+movie ──related (featurette, owned)──▶ "Behind the scenes" (extrafolder)
+                                          ├─child─▶ "Making of" (extra)
+                                          └─child─▶ "Visual effects" (extrafolder)
+                                                       └─child─▶ "Space battle breakdown" (extra)
+```
 
 **Resolving relations**
 
@@ -119,7 +161,7 @@ The far end of a relation (variant, extra, related item, collection member, pers
 
 Asking several backends and services per listed item would make every listing as slow as the slowest provider. So:
 
-- **Listings carry hints only:** "has variants", "has extras", "has related". The local database already computes the first two per row; media servers usually send them with their listings (e.g. a media source count). Providers matching by external ids contribute no hints.
+- **Listings carry hints only:** "has variants", "has extras", "has related"; a related link of an owned type counts as an extra, any other as related. The local database already computes the first two per row; media servers usually send them with their listings (e.g. a media source count). Providers matching by external ids contribute no hints.
 - **An item's own variants as a detail:** the item's own backend knows its variants when it gives the item, so a listing can ask for them as a detail, as for stream details or cast. Kodi asks for it where it lists every variant instead of its item (flattened listings, `videolibrary.flattenversions`), which then show only the variants of the item's own backend. Elsewhere the listing carries the hint, and the variants are asked for per item: the hybrid folder and the info dialog, through the relation request of every provider once relations exist.
 - **Details are resolved on demand:** in the info dialog, at play time (version chooser), or when a skin asks about an item that has no hint. The GUI evaluates only visible items, so on-demand resolving is naturally limited to what's on screen. Infolabels are evaluated on the GUI thread, so the first answer is the hint (or "unknown", i.e. false); a background job resolves the item and refreshes it.
 - **Results are cached** per item reference and dropped when the item or its backend changes.
