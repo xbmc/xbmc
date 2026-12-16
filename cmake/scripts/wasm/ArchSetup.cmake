@@ -142,7 +142,7 @@ endif()
 
 set(ENABLE_UPNP OFF CACHE BOOL "UPnP not available in browser" FORCE)
 set(ENABLE_TESTING OFF CACHE BOOL "Tests do not run in browser" FORCE)
-set(ADDONS_CONFIGURE_AT_STARTUP OFF CACHE BOOL "Binary addons not dynamically loaded in WASM" FORCE)
+set(ADDONS_CONFIGURE_AT_STARTUP OFF CACHE BOOL "Do not configure binary addons at startup in WASM" FORCE)
 set(ENABLE_OPTICAL OFF CACHE BOOL "No optical drives in browser" FORCE)
 set(ENABLE_DVDCSS OFF CACHE BOOL "libdvdcss disabled for WASM" FORCE)
 set(ENABLE_AIRTUNES OFF CACHE BOOL "AirTunes not available in browser" FORCE)
