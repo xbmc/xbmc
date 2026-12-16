@@ -13,7 +13,7 @@
 #include "guilib/TextureManager.h"
 #include "rendering/GLExtensions.h"
 #include "rendering/RenderSystem.h"
-#include "settings/AdvancedSettings.h"
+#include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/GLUtils.h"
 #include "utils/Map.h"
@@ -210,8 +210,8 @@ void CGLTexture::LoadToGPU()
 #ifdef GL_TEXTURE_MAX_ANISOTROPY_EXT
   if (CGLExtensions::IsExtensionSupported(CGLExtensions::EXT_texture_filter_anisotropic))
   {
-    int32_t aniso =
-        CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_guiAnisotropicFiltering;
+    const int aniso = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+        CSettings::SETTING_GUIRENDERING_ANISOTROPICFILTERING);
     if (aniso > 1)
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, aniso);
   }

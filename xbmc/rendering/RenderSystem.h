@@ -131,7 +131,5 @@ protected:
   // Advanced settings handling
   CCriticalSection m_settingsSection;
   std::optional<int> m_settingsCallbackHandle;
-  bool m_guiFrontToBackRendering{false};
-  ClearFunction m_guiGeometryClear{ClearFunction::FIXED_FUNCTION};
   bool m_showSplashImage{true};
 };

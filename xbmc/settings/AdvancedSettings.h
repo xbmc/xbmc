@@ -388,15 +388,6 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
 
     bool m_useLocaleCollation;
 
-    bool m_guiVisualizeDirtyRegions;
-    int  m_guiAlgorithmDirtyRegions;
-    bool m_guiSmartRedraw;
-    int32_t m_guiAnisotropicFiltering{0};
-    bool m_guiFrontToBackRendering{false};
-    bool m_guiGeometryClear{true};
-    bool m_guiAsyncTextureUpload{false};
-    bool m_guiVideoLayoutTransparent{false};
-
     unsigned int m_addonPackageFolderSize;
 
     bool m_jsonOutputCompact;
@@ -410,12 +401,6 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     bool m_initialized{false};
 
     void SetDebugMode(bool debug);
-
-    //! \brief Toggles dirty-region visualization
-    void ToggleDirtyRegionVisualization()
-    {
-      m_guiVisualizeDirtyRegions = !m_guiVisualizeDirtyRegions;
-    }
 
     // runtime settings which cannot be set from advancedsettings.xml
     std::string m_videoExtensions;

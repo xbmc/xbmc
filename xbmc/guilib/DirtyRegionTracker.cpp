@@ -9,10 +9,7 @@
 #include "DirtyRegionTracker.h"
 
 #include "DirtyRegionSolvers.h"
-#include "ServiceBroker.h"
 #include "guilib/DirtyRegion.h"
-#include "settings/AdvancedSettings.h"
-#include "settings/SettingsComponent.h"
 #include "utils/log.h"
 
 #include <algorithm>
@@ -29,11 +26,15 @@ CDirtyRegionTracker::~CDirtyRegionTracker()
   delete m_solver;
 }
 
-void CDirtyRegionTracker::SelectAlgorithm()
+void CDirtyRegionTracker::SelectAlgorithm(int algorithm)
 {
-  delete m_solver;
+  if (m_solver && m_algorithm == algorithm)
+    return;
 
-  switch (CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_guiAlgorithmDirtyRegions)
+  delete m_solver;
+  m_algorithm = algorithm;
+
+  switch (algorithm)
   {
     case DIRTYREGION_SOLVER_FILL_VIEWPORT_ON_CHANGE:
       CLog::Log(LOGDEBUG, "guilib: Fill viewport on change for solving rendering passes");
