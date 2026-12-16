@@ -1556,7 +1556,7 @@ void CXBMCApp::HandleIntent(CJNIIntent intent)
               });
           if (!CGUIDialogBusy::Wait(&getTag, 100, true) || g_application.IsStopping())
             return;
-          item->SetPath(item->GetVideoInfoTag()->m_strFileNameAndPath);
+          item->SetDynPath(item->GetVideoInfoTag()->m_strFileNameAndPath);
         }
 
         CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PLAY, 0, 0,

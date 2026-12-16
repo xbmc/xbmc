@@ -245,18 +245,11 @@ void SetPathAndPlay(const std::shared_ptr<CFileItem>& item, PlayMode mode)
   else
   {
     const auto itemCopy{std::make_shared<CFileItem>(*item)};
-    if (VIDEO::IsVideoDb(*itemCopy))
+    if (VIDEO::IsVideoDb(*itemCopy) && itemCopy->IsFolder() && itemCopy->HasVideoInfoTag() &&
+        itemCopy->GetVideoInfoTag()->IsDefaultVideoVersion())
     {
-      if (!itemCopy->IsFolder())
-      {
-        itemCopy->SetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL, item->GetPath());
-        itemCopy->SetPath(item->GetVideoInfoTag()->m_strFileNameAndPath);
-      }
-      else if (itemCopy->HasVideoInfoTag() && itemCopy->GetVideoInfoTag()->IsDefaultVideoVersion())
-      {
-        //! @todo get rid of "videos with versions as folder" hack!
-        itemCopy->SetFolder(false);
-      }
+      //! @todo get rid of "videos with versions as folder" hack!
+      itemCopy->SetFolder(false);
     }
 
     KODI::VIDEO::GUILIB::CVideoPlayActionProcessor proc{itemCopy};

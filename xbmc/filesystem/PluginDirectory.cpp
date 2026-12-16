@@ -151,6 +151,13 @@ bool CPluginDirectory::GetPluginResult(const std::string& strPath, CFileItem &re
   { // update the play path and metadata, saving the old one as needed
     if (!resultItem.HasProperty(KODI::ITEM::PROPERTY::ORIGINAL_LISTITEM_URL))
       resultItem.SetProperty(KODI::ITEM::PROPERTY::ORIGINAL_LISTITEM_URL, resultItem.GetPath());
+
+    // a library item keeps its file, whatever file the add-on names
+    const std::string libraryFile{URIUtils::IsVideoDb(resultItem.GetPath()) &&
+                                          resultItem.HasVideoInfoTag()
+                                      ? resultItem.GetVideoInfoTag()->m_strFileNameAndPath
+                                      : std::string{}};
+
     resultItem.SetDynPath(newDir.m_fileResult->GetPath());
     resultItem.SetMimeType(newDir.m_fileResult->GetMimeType());
     resultItem.SetContentLookup(newDir.m_fileResult->ContentLookup());
@@ -160,6 +167,9 @@ bool CPluginDirectory::GetPluginResult(const std::string& strPath, CFileItem &re
       resultItem.UpdateInfo(*newDir.m_fileResult);
     else
       resultItem.MergeInfo(*newDir.m_fileResult);
+
+    if (!libraryFile.empty())
+      resultItem.GetVideoInfoTag()->m_strFileNameAndPath = libraryFile;
 
     if (newDir.m_fileResult->HasVideoInfoTag() && newDir.m_fileResult->GetVideoInfoTag()->GetResumePoint().IsSet())
       resultItem.SetStartOffset(
