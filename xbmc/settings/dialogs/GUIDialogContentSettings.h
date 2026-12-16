@@ -12,6 +12,7 @@
 #include "settings/dialogs/GUIDialogSettingsManualBase.h"
 
 #include <map>
+#include <string>
 #include <utility>
 
 namespace KODI::VIDEO
@@ -40,6 +41,7 @@ public:
   bool GetUseDirectoryNames() const { return m_useDirectoryNames; }
   bool GetContainsSingleItem() const { return m_containsSingleItem; }
   int GetTvShowLevels() const { return m_tvShowLevels; }
+  const std::string& GetSeasonFolder() const { return m_seasonFolder; }
   bool GetExclude() const { return m_exclude; }
   bool GetNoUpdating() const { return m_noUpdating; }
   bool GetUseAllExternalAudio() const { return m_allExternalAudio; }
@@ -88,6 +90,8 @@ private:
   bool m_containsSingleItem = false;
   //! The levels of folders grouping the tv shows of a source of them
   int m_tvShowLevels = 0;
+  //! The name of a tv show's season folders, before their number
+  std::string m_seasonFolder;
   bool m_exclude = false;
   bool m_noUpdating = false;
   bool m_allExternalAudio = false;

@@ -57,6 +57,8 @@ typedef struct SScanSettings
   bool noupdate; /* exclude from update library function */
   bool exclude; /* exclude this path from scraping */
   bool m_allExtAudio; /* treat all audio files in video directory as external tracks */
+  bool m_recursiveTvShows{false}; /* find a tv show source's shows from its folder down */
+  std::string m_seasonFolder; /* the name of a tv show's season folders, before their number */
 } SScanSettings;
 
   class CVideoInfoScanner : public CInfoScanner
@@ -291,21 +293,27 @@ typedef struct SScanSettings
     bool GetEpisodeTitleFromRegExp(CRegExp& reg, EPISODE& episodeInfo);
 
     /*! \brief Find the folders of the tv shows in a folder of a tv show source and below it: those
-     \p levels + 1 folders down, but none below a folder the scan passes over.
+     \p levels + 1 folders down or, in a source scanned recursively, the first folders down that
+     hold videos, a disc's structure or a season folder, but none below a folder the scan passes
+     over.
      \param folder The folder
      \param levels The levels of folders grouping shows below \p folder, or -1 or less if it is
      a show's folder or below one, when it is taken for a show's folder
+     \param settings The source's settings
      \return The folders, in the order found
      */
-    std::vector<std::string> FindTvShowFolders(const std::string& folder, int levels);
+    std::vector<std::string> FindTvShowFolders(const std::string& folder,
+                                               int levels,
+                                               const SScanSettings& settings);
 
     /*! \brief Replace the folders of a listing in a tv show source by those of the shows in and
      below them. \sa FindTvShowFolders()
      \param levels The levels of folders grouping shows below the listed folders, as for
      FindTvShowFolders()
+     \param settings The source's settings
      \param items The listing
      */
-    void FindTvShows(int levels, CFileItemList& items);
+    void FindTvShows(int levels, const SScanSettings& settings, CFileItemList& items);
 
     /*! \brief Retrieve a "fast" hash of the given directory recursively (if available)
      Performs a stat() on the directory, and uses modified time to create a "fast"

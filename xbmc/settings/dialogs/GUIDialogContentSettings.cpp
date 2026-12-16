@@ -43,9 +43,11 @@ constexpr const char* SETTING_SCAN_RECURSIVE = "scanrecursive";
 constexpr const char* SETTING_USE_DIRECTORY_NAMES = "usedirectorynames";
 constexpr const char* SETTING_CONTAINS_SINGLE_ITEM = "containssingleitem";
 constexpr const char* SETTING_TV_SHOW_LEVELS = "tvshowlevels";
+constexpr const char* SETTING_SEASON_FOLDER = "seasonfolder";
 constexpr const char* SETTING_EXCLUDE = "exclude";
 constexpr const char* SETTING_NO_UPDATING = "noupdating";
 constexpr const char* SETTING_ALL_EXTERNAL_AUDIO = "allexternalaudio";
+constexpr int MAX_TV_SHOW_LEVELS = 9;
 } // unnamed namespace
 
 using namespace ADDON;
@@ -72,9 +74,21 @@ void CGUIDialogContentSettings::SetScanSettings(const VIDEO::SScanSettings &scan
   m_useDirectoryNames   = scanSettings.parent_name;
   m_exclude             = scanSettings.exclude;
   m_containsSingleItem  = scanSettings.parent_name_root;
-  m_tvShowLevels = std::max(scanSettings.recurse, 0);
   m_noUpdating          = scanSettings.noupdate;
   m_allExternalAudio = scanSettings.m_allExtAudio;
+
+  // A tv show source stores the levels of folders grouping its shows where a movie source stores
+  // how deep it is scanned
+  m_tvShowLevels = 0;
+  if (m_content == ContentType::TVSHOWS)
+  {
+    m_scanRecursive = scanSettings.m_recursiveTvShows;
+    if (!m_scanRecursive)
+      m_tvShowLevels = std::clamp(scanSettings.recurse, 0, MAX_TV_SHOW_LEVELS);
+  }
+  m_seasonFolder = scanSettings.m_seasonFolder.empty()
+                       ? CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(20373)
+                       : scanSettings.m_seasonFolder;
 }
 
 bool CGUIDialogContentSettings::Show(ADDON::ScraperPtr& scraper,
@@ -126,7 +140,12 @@ bool CGUIDialogContentSettings::Show(ADDON::ScraperPtr& scraper,
       if (content == ContentType::TVSHOWS)
       {
         settings.parent_name = settings.parent_name_root = dialog->GetContainsSingleItem();
-        settings.recurse = settings.parent_name ? 0 : dialog->GetTvShowLevels();
+        settings.m_recursiveTvShows = !settings.parent_name && dialog->GetScanRecursive();
+        if (settings.parent_name)
+          settings.recurse = 0;
+        else
+          settings.recurse = settings.m_recursiveTvShows ? INT_MAX : dialog->GetTvShowLevels();
+        settings.m_seasonFolder = settings.m_recursiveTvShows ? dialog->GetSeasonFolder() : "";
       }
       else if (content == ContentType::MOVIES || content == ContentType::MUSICVIDEOS)
       {
@@ -170,6 +189,8 @@ void CGUIDialogContentSettings::OnSettingChanged(const std::shared_ptr<const CSe
     m_containsSingleItem = std::static_pointer_cast<const CSettingBool>(setting)->GetValue();
   else if (settingId == SETTING_TV_SHOW_LEVELS)
     m_tvShowLevels = std::static_pointer_cast<const CSettingInt>(setting)->GetValue();
+  else if (settingId == SETTING_SEASON_FOLDER)
+    m_seasonFolder = std::static_pointer_cast<const CSettingString>(setting)->GetValue();
   else if (settingId == SETTING_NO_UPDATING)
     m_noUpdating = std::static_pointer_cast<const CSettingBool>(setting)->GetValue();
   else if (settingId == SETTING_USE_DIRECTORY_NAMES)
@@ -363,20 +384,42 @@ void CGUIDialogContentSettings::InitializeSettings()
     case ContentType::TVSHOWS:
     {
       AddToggle(groupDetails, SETTING_CONTAINS_SINGLE_ITEM, 20379, SettingLevel::Basic, m_containsSingleItem, false, m_showScanSettings);
-      const std::shared_ptr<CSettingInt> settingTvShowLevels{
-          AddSpinner(groupDetails, SETTING_TV_SHOW_LEVELS, 20480, SettingLevel::Basic,
-                     m_tvShowLevels, 0, 1, 9, -1, -1, false, m_showScanSettings, 20481)};
+      const std::shared_ptr<CSettingInt> settingTvShowLevels{AddSpinner(
+          groupDetails, SETTING_TV_SHOW_LEVELS, 20480, SettingLevel::Basic, m_tvShowLevels, 0, 1,
+          MAX_TV_SHOW_LEVELS, -1, -1, false, m_showScanSettings, 20481)};
+      const std::shared_ptr<CSettingBool> settingScanRecursive{
+          AddToggle(groupDetails, SETTING_SCAN_RECURSIVE, 20346, SettingLevel::Basic,
+                    m_scanRecursive, false, m_showScanSettings)};
+      const std::shared_ptr<CSettingString> settingSeasonFolder{
+          AddEdit(groupDetails, SETTING_SEASON_FOLDER, 20482, SettingLevel::Basic, m_seasonFolder,
+                  false, false, 20482, false, m_showScanSettings, 20483)};
       AddToggle(groupDetails, SETTING_NO_UPDATING, 20432, SettingLevel::Basic, m_noUpdating, false, m_showScanSettings);
       AddToggle(groupDetails, SETTING_ALL_EXTERNAL_AUDIO, 39120, SettingLevel::Basic,
                 m_allExternalAudio, false, m_showScanSettings);
 
-      // The folders of a single show's source group no shows
-      CSettingDependency dependencyTvShowLevels(SettingDependencyType::Enable,
-                                                GetSettingsManager());
-      dependencyTvShowLevels.And()->Add(std::make_shared<CSettingDependencyCondition>(
+      // The folders of a single show's source group no shows. A source scanned recursively finds
+      // its shows by what their folders hold, and not by their level.
+      const auto enabledWhen{
+          [this](bool recursive)
+          {
+            CSettingDependency dependency(SettingDependencyType::Enable, GetSettingsManager());
+            dependency.And()
+                ->Add(std::make_shared<CSettingDependencyCondition>(
+                    SETTING_CONTAINS_SINGLE_ITEM, "false", SettingDependencyOperator::Equals, false,
+                    GetSettingsManager()))
+                ->Add(std::make_shared<CSettingDependencyCondition>(
+                    SETTING_SCAN_RECURSIVE, recursive ? "true" : "false",
+                    SettingDependencyOperator::Equals, false, GetSettingsManager()));
+            return dependency;
+          }};
+      CSettingDependency dependencyScanRecursive(SettingDependencyType::Enable,
+                                                 GetSettingsManager());
+      dependencyScanRecursive.And()->Add(std::make_shared<CSettingDependencyCondition>(
           SETTING_CONTAINS_SINGLE_ITEM, "false", SettingDependencyOperator::Equals, false,
           GetSettingsManager()));
-      settingTvShowLevels->SetDependencies({dependencyTvShowLevels});
+      settingScanRecursive->SetDependencies({dependencyScanRecursive});
+      settingTvShowLevels->SetDependencies({enabledWhen(false)});
+      settingSeasonFolder->SetDependencies({enabledWhen(true)});
       break;
     }
 
