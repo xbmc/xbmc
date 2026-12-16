@@ -15,6 +15,7 @@
 #include "threads/Thread.h"
 #include "websocket/WebSocket.h"
 
+#include <atomic>
 #include <vector>
 
 #include <sys/socket.h>
@@ -69,7 +70,7 @@ namespace JSONRPC
       virtual void Disconnect();
 
       virtual bool IsNew() const { return m_new; }
-      virtual bool Closing() const { return false; }
+      virtual bool Closing() const { return m_sendFailed; }
 
       SOCKET m_socket{INVALID_SOCKET};
       sockaddr_storage m_cliaddr;
@@ -84,6 +85,8 @@ namespace JSONRPC
       int m_beginBrackets, m_endBrackets;
       char m_beginChar, m_endChar;
       std::string m_buffer;
+      // Set by Send() on any thread, read by the server thread
+      std::atomic<bool> m_sendFailed{false};
     };
 
     class CWebSocketClient : public CTCPClient
@@ -102,7 +105,7 @@ namespace JSONRPC
       bool IsNew() const override { return m_websocket == NULL; }
       bool Closing() const override
       {
-        return m_socket == INVALID_SOCKET ||
+        return CTCPClient::Closing() || m_socket == INVALID_SOCKET ||
                (m_websocket != NULL && m_websocket->GetState() == WebSocketStateClosed);
       }
 
