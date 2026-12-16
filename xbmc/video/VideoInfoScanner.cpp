@@ -44,7 +44,6 @@
 #include "tags/VideoTagLoaderNFO.h"
 #include "utils/ArtTypes.h"
 #include "utils/ArtUtils.h"
-#include "utils/Digest.h"
 #include "utils/DiscsUtils.h"
 #include "utils/EpisodeUtils.h"
 #include "utils/FileExtensionProvider.h"
@@ -81,8 +80,6 @@ using namespace XFILE;
 using namespace ADDON;
 using namespace KODI::MESSAGING;
 using namespace KODI;
-
-using KODI::UTILITY::CDigest;
 
 namespace
 {
@@ -403,14 +400,19 @@ CVideoInfoScanner::~CVideoInfoScanner()
     m_bStop = true;
   }
 
-  std::vector<std::string> CVideoInfoScanner::FindTvShowFolders(const std::string& folder,
-                                                                int levels,
-                                                                const SScanSettings& settings)
+  std::vector<CVideoInfoScanner::TvShowFolder> CVideoInfoScanner::FindTvShowFolders(
+      const std::string& folder, int levels, const SScanSettings& settings)
   {
     const std::vector<std::string>& regexps{m_advancedSettings->m_tvshowExcludeFromScanRegExps};
     const std::string& videoExtensions{
         CServiceBroker::GetFileExtensionProvider().GetVideoExtensions()};
     const bool recursive{settings.m_recursiveTvShows};
+    const bool fastHash{m_advancedSettings->m_bVideoLibraryUseFastHash};
+    // Hidden from the scan's listings, unless they are shown
+    const bool showHidden{CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+        CSettings::SETTING_FILELISTS_SHOWHIDDEN)};
+    const auto hidden{[showHidden](const CFileItem& item)
+                      { return item.GetProperty("file:hidden").asBoolean() && !showHidden; }};
 
     // The names of a season folder
     std::vector<std::shared_ptr<CRegExp>> seasonFolders;
@@ -451,55 +453,94 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                                 : URIUtils::IsOpticalMediaFile(item->GetPath());
                       }};
     using Listing = std::shared_ptr<CFileItemList>;
+    // With the hidden files, as a marker is one
     const auto list{[](const std::string& path)
                     {
                       const Listing items{std::make_shared<CFileItemList>()};
                       CDirectory::GetDirectory(path, *items, "",
-                                               DIR_FLAG_NO_FILE_DIRS | DIR_FLAG_NO_FILE_INFO);
+                                               DIR_FLAG_NO_FILE_DIRS | DIR_FLAG_NO_FILE_INFO |
+                                                   DIR_FLAG_GET_HIDDEN);
                       return items;
                     }};
 
-    std::vector<std::string> shows;
-    // Finds the shows in a folder and below it, given the levels of folders grouping shows below it
-    // and the folder's listing, if it has been read
-    std::function<void(const std::string&, int, Listing)> find{
-        [&](const std::string& path, int grouping, Listing items)
+    std::vector<TvShowFolder> shows;
+    // Finds the shows in a folder and below it, given the levels of folders grouping shows below
+    // it, the index of the show it is in or -1, whether the scan looks for episodes in it, and the
+    // folder's listing, if it has been read. Returns the sum of the modified times of a show's
+    // folders, unless one isn't known.
+    std::function<std::optional<int64_t>(const std::string&, int, int, bool, Listing)> find{
+        [&](const std::string& path, int grouping, int show, bool scanned,
+            Listing items) -> std::optional<int64_t>
         {
-          if (!recursive && grouping < 0)
-          {
-            shows.push_back(path);
-            return;
-          }
-
-          // The scan passes over the shows below a .nomedia file or a folder it excludes
-          if (m_bStop || HasNoMedia(path) ||
-              CUtil::ExcludeFileOrFolder(path, regexps, &m_regexpCache))
-            return;
+          if (m_bStop)
+            return {};
           if (!items)
             items = list(path);
-          bool isShow{recursive && std::ranges::any_of(*items, isShowContent)};
+          bool marked{false};
+          bool noMedia{false};
+          for (const auto& item : *items)
+          {
+            // Empty for a folder
+            const std::string name{URIUtils::GetFileName(item->GetPath())};
+            marked = marked || name == ".tvshow";
+            noMedia = noMedia || name == ".nomedia";
+          }
+          // No episode is looked for below a .nomedia file or a folder the scan excludes
+          scanned =
+              scanned && !noMedia && !CUtil::ExcludeFileOrFolder(path, regexps, &m_regexpCache);
+          // What a folder holds decides only outside a show, which takes all that isn't marked
+          // below it
+          const bool undecided{recursive && scanned && !marked && show < 0};
+          bool isShow{scanned && (marked || (!recursive && show < 0 && grouping < 0))};
+          if (undecided)
+            isShow = std::ranges::any_of(*items, [&](const auto& item)
+                                         { return !hidden(*item) && isShowContent(item); });
           std::vector<std::pair<std::string, Listing>> folders;
           for (const auto& item : *items)
           {
-            if (isShow || m_bStop)
-              break;
-            if (!item->IsFolder())
+            if (m_bStop)
+              return {};
+            if (!item->IsFolder() || hidden(*item))
               continue;
-            folders.emplace_back(item->GetPath(), recursive ? list(item->GetPath()) : nullptr);
+            folders.emplace_back(item->GetPath(),
+                                 undecided && !isShow ? list(item->GetPath()) : nullptr);
             // A folder holding a disc, such as an episode's (S01E01/VIDEO_TS), makes this a show's too
             if (const Listing& below{folders.back().second}; below)
               isShow = std::ranges::any_of(*below, isDisc);
           }
           if (isShow)
           {
-            shows.push_back(path);
-            return;
+            if (show >= 0)
+              shows[show].below.emplace_back(path);
+            show = static_cast<int>(shows.size());
+            shows.emplace_back().path = path;
           }
-          for (auto& [below, listing] : folders)
-            find(below, grouping - 1, std::move(listing));
+          else if (show < 0 && !scanned)
+            return {};
+
+          // A show's folders are hashed, as its episodes are looked for in all of them
+          std::optional<int64_t> time;
+          if (struct __stat64 buffer; show >= 0 && fastHash && CFile::Stat(path, &buffer) == 0)
+          {
+            const int64_t modified{buffer.st_mtime ? buffer.st_mtime : buffer.st_ctime};
+            if (modified)
+              time = modified;
+          }
+          for (auto& [folder, listing] : folders)
+          {
+            const std::optional<int64_t> below{
+                find(folder, grouping - 1, show, scanned, std::move(listing))};
+            if (time && below)
+              *time += *below;
+            else
+              time.reset();
+          }
+          if (isShow && time)
+            shows[show].hash = UTILS::GetFastHash(regexps, *time);
+          return time;
         }};
 
-    find(folder, levels, nullptr);
+    find(folder, levels, -1, true, nullptr);
     return shows;
   }
 
@@ -507,6 +548,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                       const SScanSettings& settings,
                                       CFileItemList& items)
   {
+    m_tvShowFolders.clear();
     for (int i = 0; i < items.Size();)
     {
       const CFileItemPtr item{items[i]};
@@ -516,12 +558,25 @@ CVideoInfoScanner::~CVideoInfoScanner()
         continue;
       }
 
-      const std::vector<std::string> shows{FindTvShowFolders(item->GetPath(), levels, settings)};
+      if (m_handle)
+        m_handle->SetText(URIUtils::GetFileOrFolderName(item->GetPath()));
+      const std::vector<TvShowFolder> shows{FindTvShowFolders(item->GetPath(), levels, settings)};
+      // A show is not scanned before the shows below it are found, whose videos aren't its own
+      if (m_bStop)
+      {
+        items.Clear();
+        return;
+      }
+
       // In the folder's place, so that the shows are scanned in the listing's order
       items.Remove(i);
-      for (const std::string& show : shows)
-        items.AddFront(show == item->GetPath() ? item : std::make_shared<CFileItem>(show, true),
+      for (const TvShowFolder& show : shows)
+      {
+        items.AddFront(show.path == item->GetPath() ? item
+                                                    : std::make_shared<CFileItem>(show.path, true),
                        i++);
+        m_tvShowFolders.insert_or_assign(show.path, show);
+      }
     }
   }
 
@@ -1304,7 +1359,11 @@ CVideoInfoScanner::~CVideoInfoScanner()
     std::string strPath = pItem->GetPath();
     if (pItem->IsFolder())
     {
-      idTvShow = m_database.GetTvShowId(strPath);
+      idTvShow = m_database.GetTvShowId(strPath, true);
+      // A folder marked as a show's isn't in the show above it
+      if (idTvShow < 0 &&
+          (pItem->IsPlugin() || !CFile::Exists(URIUtils::AddFileToFolder(strPath, ".tvshow"))))
+        idTvShow = m_database.GetTvShowId(strPath);
     }
     else if (pItem->IsPlugin() && pItem->HasVideoInfoTag() && pItem->GetVideoInfoTag()->m_iIdShow >= 0)
     {
@@ -2278,6 +2337,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
     const std::vector<std::string>& regexps = m_advancedSettings->m_tvshowExcludeFromScanRegExps;
 
     bool bSkip = false;
+    // The folders of the shows below this one, whose videos aren't its own
+    std::vector<std::string> otherShows;
 
     if (item->IsFolder())
     {
@@ -2303,8 +2364,20 @@ CVideoInfoScanner::~CVideoInfoScanner()
           allowEmptyHash = true;
         }
       }
-      else if (m_advancedSettings->m_bVideoLibraryUseFastHash)
-        hash = GetRecursiveFastHash(item->GetPath(), regexps);
+      else if (const auto show{m_tvShowFolders.find(item->GetPath())};
+               show != m_tvShowFolders.end())
+      {
+        // As the scan of the source found it
+        hash = show->second.hash;
+        otherShows = show->second.below;
+      }
+      else if (const std::vector<TvShowFolder> shows{
+                   FindTvShowFolders(item->GetPath(), -1, SScanSettings{})};
+               !shows.empty())
+      {
+        hash = shows.front().hash;
+        otherShows = shows.front().below;
+      }
 
       const bool pathKnown = m_database.GetPathHash(item->GetPath(), dbHash);
       if (pathKnown && (allowEmptyHash || !hash.empty()) && StringUtils::EqualsNoCase(dbHash, hash))
@@ -2320,7 +2393,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
         if (!hash.empty())
           flags |= DIR_FLAG_NO_FILE_INFO;
 
-        // Listing that ignores files inside and below folders containing .nomedia files.
+        // Listing that ignores files inside and below folders containing .nomedia files, and the
+        // folders of other shows.
         CDirectory::EnumerateDirectory(
             item->GetPath(),
             [this, &items](const std::shared_ptr<CFileItem>& item)
@@ -2328,7 +2402,11 @@ CVideoInfoScanner::~CVideoInfoScanner()
               items.Add(item);
               m_listedFolders.insert(URIUtils::GetDirectory(item->GetPath()));
             },
-            [](const std::shared_ptr<CFileItem>& folder) { return !HasNoMedia(folder->GetPath()); },
+            [&otherShows](const std::shared_ptr<CFileItem>& folder)
+            {
+              return std::ranges::find(otherShows, folder->GetPath()) == otherShows.end() &&
+                     !HasNoMedia(folder->GetPath());
+            },
             true, CServiceBroker::GetFileExtensionProvider().GetVideoExtensions(), flags);
 
         // fast hash failed - compute slow one
@@ -2463,7 +2541,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
         CLog::Log(LOGDEBUG, "VideoInfoScanner: Could not enumerate file {}",
                   CURL::GetRedacted(items[i]->GetPath()));
     }
-    if (!hasEpisodeCandidates)
+    // A folder holding only the folders of other shows is not a show
+    if (!hasEpisodeCandidates && otherShows.empty())
       return EpisodeResult::NO_FILES;
     return episodeList.empty() ? EpisodeResult::NO_EPISODES : EpisodeResult::FOUND_EPISODES;
   }
@@ -3402,43 +3481,6 @@ CVideoInfoScanner::~CVideoInfoScanner()
         return false;
     }
     return true;
-  }
-
-  std::string CVideoInfoScanner::GetRecursiveFastHash(const std::string &directory,
-      const std::vector<std::string> &excludes) const
-  {
-    CFileItemList items;
-    items.Add(std::make_shared<CFileItem>(directory, true));
-    CUtil::GetRecursiveDirsListing(directory, items, DIR_FLAG_NO_FILE_DIRS | DIR_FLAG_NO_FILE_INFO);
-
-    CDigest digest{CDigest::Type::MD5};
-
-    if (!excludes.empty())
-      digest.Update(StringUtils::Join(excludes, "|"));
-
-    int64_t time = 0;
-    for (int i=0; i < items.Size(); ++i)
-    {
-      int64_t stat_time = 0;
-      struct __stat64 buffer;
-      if (XFILE::CFile::Stat(items[i]->GetPath(), &buffer) == 0)
-      {
-        //! @todo some filesystems may return the mtime/ctime inline, in which case this is
-        //! unnecessarily expensive. Consider supporting Stat() in our directory cache?
-        stat_time = buffer.st_mtime ? buffer.st_mtime : buffer.st_ctime;
-        time += stat_time;
-      }
-
-      if (!stat_time)
-        return "";
-    }
-
-    if (time)
-    {
-      digest.Update((unsigned char *)&time, sizeof(time));
-      return digest.Finalize();
-    }
-    return "";
   }
 
   bool CVideoInfoScanner::DownloadFailed(CGUIDialogProgress* pDialog)

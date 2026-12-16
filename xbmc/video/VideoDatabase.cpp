@@ -3560,7 +3560,8 @@ int CVideoDatabase::SetDetailsForTvShow(const std::vector<std::string>& paths,
   {
     for (const auto& path : paths)
     {
-      idTvShow = GetTvShowId(path);
+      // A show below another one's folder is a show of its own
+      idTvShow = GetTvShowId(path, true);
       if (idTvShow > -1)
         break;
     }
