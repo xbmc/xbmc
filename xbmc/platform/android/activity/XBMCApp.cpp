@@ -1717,13 +1717,33 @@ std::string CXBMCApp::GetFilenameFromIntent(const CJNIIntent &intent)
     {
       std::vector<std::string> filePathColumn;
       filePathColumn.push_back(CJNIMediaStoreMediaColumns::DATA);
-      CJNICursor cursor = getContentResolver().query(data, filePathColumn, std::string(), std::vector<std::string>(), std::string());
+      // The provider can throw, e.g. for a column it doesn't know. A pending exception must not
+      // reach the next call into Java.
+      const auto failed = [&data]
+      {
+        if (!xbmc_jnienv()->ExceptionCheck())
+          return false;
+        xbmc_jnienv()->ExceptionDescribe();
+        xbmc_jnienv()->ExceptionClear();
+        CLog::Log(LOGERROR,
+                  "CXBMCApp::GetFilenameFromIntent: Can't query the content provider for {}",
+                  data.toString());
+        return true;
+      };
+      CJNICursor cursor = getContentResolver().query(data, filePathColumn, std::string(),
+                                                     std::vector<std::string>(), std::string());
+      if (failed() || !cursor)
+        return ret;
       if(cursor.moveToFirst())
       {
         int columnIndex = cursor.getColumnIndex(filePathColumn[0]);
-        ret = cursor.getString(columnIndex);
+        if (!failed() && columnIndex >= 0)
+          ret = cursor.getString(columnIndex);
       }
+      if (failed())
+        ret.clear();
       cursor.close();
+      failed();
     }
     else if(scheme == "file")
       ret = data.getPath();
