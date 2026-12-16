@@ -24,7 +24,6 @@
 #include "guilib/GUIWindowManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
-#include "music/MusicFileItemClassify.h"
 #include "music/tags/MusicInfoTag.h"
 #include "playlists/PlayListM3U.h"
 #include "profiles/ProfileManager.h"
@@ -335,16 +334,7 @@ void CGUIWindowMusicPlayList::SavePlayList()
 
     PLAYLIST::CPlayListM3U playlist;
     for (int i = 0; i < m_vecItems->Size(); ++i)
-    {
-      CFileItemPtr pItem = m_vecItems->Get(i);
-
-      //  Musicdatabase items should contain the real path instead of a musicdb url
-      //  otherwise the user can't save and reuse the playlist when the musicdb gets deleted
-      if (MUSIC::IsMusicDb(*pItem))
-        pItem->SetPath(pItem->GetMusicInfoTag()->GetURL());
-
-      playlist.Add(pItem);
-    }
+      playlist.Add(m_vecItems->Get(i));
     CLog::Log(LOGDEBUG, "Saving music playlist: [{}]", strPath);
     playlist.Save(strPath);
     Refresh(); // need to update
