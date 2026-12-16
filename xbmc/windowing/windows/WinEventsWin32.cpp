@@ -202,6 +202,40 @@ static void GetPreparsedData(HANDLE device, std::vector<BYTE>& buffer)
   }
 }
 
+// Consumer Control usages that Windows also maps to multimedia virtual keys
+// handled by XBMC_MapVirtualKey. Keeping both constants together documents
+// which raw presses duplicate the legacy WM_KEYDOWN route.
+struct LegacyMediaKey
+{
+  USAGE usage;
+  WPARAM vkey;
+};
+
+static constexpr std::array<LegacyMediaKey, 15> legacyMediaKeys{{
+    {HID_USAGE_CONSUMER_SCAN_NEXT_TRACK, VK_MEDIA_NEXT_TRACK},
+    {HID_USAGE_CONSUMER_SCAN_PREV_TRACK, VK_MEDIA_PREV_TRACK},
+    {HID_USAGE_CONSUMER_STOP, VK_MEDIA_STOP},
+    {HID_USAGE_CONSUMER_PLAY_PAUSE, VK_MEDIA_PLAY_PAUSE},
+    {HID_USAGE_CONSUMER_MUTE, VK_VOLUME_MUTE},
+    {HID_USAGE_CONSUMER_VOLUME_DECREMENT, VK_VOLUME_DOWN},
+    {HID_USAGE_CONSUMER_VOLUME_INCREMENT, VK_VOLUME_UP},
+    {HID_USAGE_CONSUMER_AC_BACK, VK_BROWSER_BACK},
+    {HID_USAGE_CONSUMER_AC_FORWARD, VK_BROWSER_FORWARD},
+    {HID_USAGE_CONSUMER_AC_REFRESH, VK_BROWSER_REFRESH},
+    {HID_USAGE_CONSUMER_AC_STOP, VK_BROWSER_STOP},
+    {HID_USAGE_CONSUMER_AC_SEARCH, VK_BROWSER_SEARCH},
+    {HID_USAGE_CONSUMER_AC_BOOKMARKS, VK_BROWSER_FAVORITES},
+    {HID_USAGE_CONSUMER_AC_HOME, VK_BROWSER_HOME},
+    {HID_USAGE_CONSUMER_AL_EMAIL, VK_LAUNCH_MAIL},
+}};
+
+static WPARAM GetLegacyMediaVirtualKey(uint16_t usage)
+{
+  const auto it = std::find_if(legacyMediaKeys.begin(), legacyMediaKeys.end(),
+                               [usage](const auto& key) { return key.usage == usage; });
+  return it != legacyMediaKeys.end() ? it->vkey : 0;
+}
+
 static uint32_t DecodeConsumerKey(HANDLE device,
                                   BYTE* report,
                                   DWORD reportSize,
@@ -215,11 +249,13 @@ static uint32_t DecodeConsumerKey(HANDLE device,
     USAGE usages[32] = {};
     ULONG usageCount = 32;
     auto* preparsed = reinterpret_cast<PHIDP_PREPARSED_DATA>(preparsedBuffer.data());
-    if (HidP_GetUsages(HidP_Input, HID_USAGE_PAGE_CONSUMER, 0, usages, &usageCount, preparsed,
-                       reinterpret_cast<PCHAR>(report), reportSize) == HIDP_STATUS_SUCCESS &&
-        usageCount > 0)
+    const auto status = HidP_GetUsages(HidP_Input, HID_USAGE_PAGE_CONSUMER, 0, usages, &usageCount,
+                                       preparsed, reinterpret_cast<PCHAR>(report), reportSize);
+    if (status == HIDP_STATUS_SUCCESS)
     {
-      return KEY_HID_CONSUMER | (usages[0] & 0x0FFF);
+      // A decoded report with no consumer usage is a release, not a decode
+      // failure; the byte-offset fallback must not turn it into a key press.
+      return usageCount > 0 ? KEY_HID_CONSUMER | (usages[0] & 0x0FFF) : 0;
     }
   }
 
@@ -702,6 +738,22 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
 
         CLog::Log(LOGDEBUG, "CWinEventsWin32: WM_INPUT HID size={} count={} keyId=0x{:04X}",
                   raw->data.hid.dwSizeHid, raw->data.hid.dwCount, keyId);
+
+        if (keyId != 0 && GetLegacyMediaVirtualKey(static_cast<uint16_t>(keyId & 0x0FFF)) != 0)
+        {
+          // This press also arrives as a legacy media key. Treat the raw
+          // report like a release so InputManager sees the press only once.
+          if (pressedKeyId != 0)
+          {
+            XBMC_Event keyUp{};
+            keyUp.type = XBMC_KEYUP;
+            keyUp.key.keysym.sym = static_cast<XBMCKey>(pressedKeyId);
+            keyUp.key.keysym.mod = static_cast<XBMCMod>(mod);
+            appPort->OnEvent(keyUp);
+            pressedKeyId = 0;
+          }
+          continue;
+        }
 
         if (keyId != 0)
         {
