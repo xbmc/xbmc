@@ -15555,15 +15555,14 @@ std::vector<std::string> CVideoDatabase::GetUsedImages(
     if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
             CSettings::SETTING_MYVIDEOS_EXTRACTCHAPTERTHUMBS))
     {
-      std::vector<std::string> foundVideoFiles;
+      std::unordered_set<std::string> foundVideoFiles;
       for (const auto& image : imagesToCheck)
       {
         auto imageFile = IMAGE_FILES::CImageFileURL(image);
         if (imageFile.GetSpecialType() == "video" && !imageFile.GetOption("chapter").empty())
         {
           const auto& target = imageFile.GetTargetFile();
-          const auto quickFind = std::ranges::find(foundVideoFiles, target);
-          if (quickFind != foundVideoFiles.end())
+          if (foundVideoFiles.contains(target))
           {
             result.emplace_back(image);
           }
@@ -15573,7 +15572,7 @@ std::vector<std::string> CVideoDatabase::GetUsedImages(
             if (fileId != -1)
             {
               result.emplace_back(image);
-              foundVideoFiles.emplace_back(target);
+              foundVideoFiles.emplace(target);
             }
           }
         }

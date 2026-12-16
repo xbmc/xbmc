@@ -35,6 +35,8 @@
 #include <cstring>
 #include <mutex>
 #include <optional>
+#include <string_view>
+#include <unordered_set>
 #include <vector>
 
 using namespace XFILE;
@@ -593,9 +595,10 @@ std::chrono::milliseconds CTextureCache::ScanOldestCache()
   // Something may have come to refer to one of these since the scan looked, a scan adding artwork
   // being the obvious way, and removing it then would only have it fetched again
   const auto usedSince = cleaner->GetUsedImages(result.imagesToClean);
+  const std::unordered_set<std::string_view> usedSinceSet(usedSince.begin(), usedSince.end());
   for (const auto& image : result.imagesToClean)
   {
-    if (std::ranges::find(usedSince, image) == usedSince.cend())
+    if (!usedSinceSet.contains(image))
       ClearCachedImage(image);
   }
 

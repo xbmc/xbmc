@@ -25,6 +25,8 @@
 
 #include <algorithm>
 #include <iterator>
+#include <string_view>
+#include <unordered_set>
 #include <utility>
 
 using namespace ADDON;
@@ -1263,12 +1265,12 @@ bool CAddonDatabase::AddInstalledAddon(const std::shared_ptr<CAddonInfo>& addon,
 namespace
 {
 bool IsAddonImageChecked(const std::string& addonImage,
-                         const std::vector<std::string>& imagesToCheck)
+                         const std::unordered_set<std::string_view>& imagesToCheck)
 {
   if (addonImage.empty())
     return false;
 
-  return std::ranges::find(imagesToCheck, addonImage) != imagesToCheck.end();
+  return imagesToCheck.contains(addonImage);
 }
 } // namespace
 
@@ -1282,19 +1284,22 @@ std::vector<std::string> CAddonDatabase::GetUsedImages(
   if (!GetRepositoryContent(allAddons))
     return imagesToCheck;
 
+  const std::unordered_set<std::string_view> imagesToFind(imagesToCheck.begin(),
+                                                          imagesToCheck.end());
+
   std::vector<std::string> result;
   for (const auto& addon : allAddons)
   {
-    if (IsAddonImageChecked(addon->Icon(), imagesToCheck))
+    if (IsAddonImageChecked(addon->Icon(), imagesToFind))
       result.push_back(addon->Icon());
     for (const auto& screenshot : addon->Screenshots())
     {
-      if (IsAddonImageChecked(screenshot, imagesToCheck))
+      if (IsAddonImageChecked(screenshot, imagesToFind))
         result.emplace_back(screenshot);
     }
     for (const auto& [_, image] : addon->Art())
     {
-      if (IsAddonImageChecked(image, imagesToCheck))
+      if (IsAddonImageChecked(image, imagesToFind))
         result.emplace_back(image);
     }
   }
