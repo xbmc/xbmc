@@ -15,7 +15,6 @@
 #include "music/MusicUtils.h"
 #include "utils/ItemProperties.h"
 #include "utils/Variant.h"
-#include "video/VideoFileItemClassify.h"
 #include "video/guilib/VideoGUIUtils.h"
 
 using namespace KODI;
@@ -65,18 +64,7 @@ std::vector<std::string> CPlayerUtils::GetPlayersForItem(const CFileItem& item)
   const CPlayerCoreFactory& playerCoreFactory{CServiceBroker::GetPlayerCoreFactory()};
 
   std::vector<std::string> players;
-  if (VIDEO::IsVideoDb(item))
-  {
-    //! @todo CPlayerCoreFactory and classes called from there do not handle dyn path correctly.
-    CFileItem item2{item};
-    item2.SetPath(item.GetDynPath());
-    playerCoreFactory.GetPlayers(item2, players);
-  }
-  else
-  {
-    playerCoreFactory.GetPlayers(item, players);
-  }
-
+  playerCoreFactory.GetPlayers(item, players);
   return players;
 }
 

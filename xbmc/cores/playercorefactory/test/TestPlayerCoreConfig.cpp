@@ -81,3 +81,28 @@ TEST(TestPlayerSelectionRule, GetPlayers)
   EXPECT_EQ((std::vector<std::string>{"VideoPlayer", "Ext"}), getPlayers("https://host/movie.mkv"));
   EXPECT_TRUE(getPlayers("/music/song.mp3").empty());
 }
+
+// A library item's path is its videodb:// url, the file it plays is its dyn path
+TEST(TestPlayerSelectionRule, GetPlayersForALibraryItem)
+{
+  CXBMCTinyXML2 doc;
+  ASSERT_TRUE(doc.Parse(std::string{R"(<rules name="rules">
+      <rule name="remote" remote="true" player="Ext"/>
+      <rule name="dvd" dvd="true" player="DVD"/>
+    </rules>)"}));
+  CPlayerSelectionRule rule(doc.RootElement());
+
+  std::vector<std::string> validPlayers{"Ext", "DVD"};
+  const auto getPlayers = [&](const std::string& file)
+  {
+    CFileItem item{"videodb://movies/titles/1", false};
+    item.SetDynPath(file);
+    std::vector<std::string> players;
+    rule.GetPlayers(item, validPlayers, players);
+    return players;
+  };
+
+  EXPECT_EQ((std::vector<std::string>{"Ext"}), getPlayers("smb://server/movies/movie.mkv"));
+  EXPECT_EQ((std::vector<std::string>{"DVD"}), getPlayers("iso9660://VIDEO_TS/VIDEO_TS.IFO"));
+  EXPECT_TRUE(getPlayers("/movies/movie.mkv").empty());
+}
