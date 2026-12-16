@@ -5,7 +5,7 @@
 
 The guide covers cross-compiling Kodi's dependencies and the application itself for the `wasm32-unknown-emscripten` target using **[Kodi's unified depends build system](../tools/depends/README.md)**, running the result in a browser, and packaging it for a Samsung TV. Please read it in full before you proceed to familiarize yourself with the build procedure.
 
-Installing the Tizen SDK, pairing a TV and creating the Samsung signing certificates are one-time steps documented separately in **[README.Tizen.md](README.Tizen.md)**. Binary add-ons are out of scope; they are not built for WASM.
+Installing the Tizen SDK, pairing a TV and creating the Samsung signing certificates are one-time steps documented separately in **[README.Tizen.md](README.Tizen.md)**.
 
 This guide targets **Emscripten SDK 7.0.4**. The host setup instructions have been tested only on **macOS**; other host operating systems are currently unverified.
 
@@ -233,6 +233,12 @@ For WASM, the toolchain (`emcc`/`em++`) is picked up from the active Emscripten 
 **[back to top](#table-of-contents)** | **[back to section top](#4-build-tools-and-dependencies)**
 
 ## 5. Build Kodi
+To include binary add-ons, build them against the WASM depends first, for example:
+```
+make -C $HOME/kodi/tools/depends/target/binary-addons ADDONS="peripheral.joystick"
+```
+They are installed in `$HOME/kodi-wasm-depends/wasm32-unknown-emscripten-release/addons` and packed into `kodi.data`, so Kodi finds them in `/kodi/addons`. CMake looks for that folder while generating the build files, so run the generation step below again after building add-ons later.
+
 Generate the build files. CMake and the toolchain file both come from the depends build, so nothing extra has to be installed:
 ```
 make -C $HOME/kodi/tools/depends/target/cmakebuildsys BUILD_DIR=$HOME/kodi/build-wasm
@@ -418,4 +424,3 @@ In an ordinary browser none of these APIs exist; the network page then shows loo
 ## Known Incomplete Areas
 
 - Some dependency recipes still need WASM validation/tuning in `tools/depends/target/*`.
-- Binary add-ons are not built for the WASM target.
