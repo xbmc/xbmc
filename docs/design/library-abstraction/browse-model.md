@@ -99,6 +99,17 @@ The members of a band fit the third request without anything new: kind person, p
 
 How the people of its library are stored is a backend's business: the local databases keep music artists and video people in tables of their own, Jellyfin has music artists as items and everyone else as people of items. Each backend gives them as persons with roles. How a person is shown is the GUI's choice, by section and role: as an artist in the music library, as cast in the video library.
 
+## Categories and tags
+
+**Categories** are typed values items carry: genres, studios, countries, moods, a game's platform. A category is a kind of value that can be identified by something other than its text, such as an external id (TMDB and MusicBrainz have ids for genres, studios and labels, ISO for countries), even where a backend gives none. **Tags** are free labels, usually the user's, identified only by their text.
+
+- **A category type is declared once** and means the same in every content type, as an item type name does: a genre is a genre for movies and for music. Each content type names the category types its items carry, in the order skins show them; a value of a type its content type doesn't name is left out. A declaration gives the type's name, its label, and optionally the external id types its values can be identified by.
+- **Carrying and browsing are separate:** a content type browses every category type it carries unless it says otherwise, such as music carrying moods and styles without a node for them.
+- **A value** has its type and text, and optionally the backend's id, external ids and art (a studio logo). It merges across backends by an external id both have, otherwise by type and text. Nothing is stored on a value, so merging by text can't send play state or edits to the wrong item, unlike items and people, which merge by external id only.
+- **The text is the value as the backend reported it,** never a label Kodi translated for display. A backend without ids identifies its values by their text, so a changed text is a different value to it.
+- **Tags** have no type and no declaration besides their node; they merge by text. Adding and removing a tag on an item is a write of its own.
+- **Kodi's category types:** `genre` (movies, TV shows, music videos, music), `studio` (movies, TV shows, music videos), `country` (movies), and in music `recordlabel`, `mood` and `style`, carried but not browsed. Skins keep their labels: a category of a type Kodi has a field for fills it (`ListItem.Genre`, `ListItem.Studio`, `ListItem.Country`); any type is shown by `ListItem.Category(type)` later.
+
 ## What skins get
 
 Skins decide by what Kodi tells them about a listing and its items. They get the abstraction's terms by their names, next to the labels they use today, which keep working: a skin can move to the new labels where it wants the generic answer, and keeps its old conditions for the local library's paths.
@@ -106,8 +117,8 @@ Skins decide by what Kodi tells them about a listing and its items. They get the
 | Term of the abstraction | Of | Skin information | Today's labels, kept |
 |---|---|---|---|
 | content type (the section a listing belongs to) | listing | `Container.ContentType`: `movies`, `tvshows`, `music`, `x-homevideos` | path conditions (`videodb://movies…`, `media://movies/…`) |
-| kind listed: a media type or a facet | listing | `Container.Kind`: `movie`, `genre`, `year`, `role`, `variant` | `Container.Content` (`movies`, `genres`, `videoversions`, …) |
-| the name below the facet: a role, a type of variant label | listing | `Container.KindSubtype`: `director`, `edition` | `Container.Content(directors)` |
+| kind listed: a media type or a facet | listing | `Container.Kind`: `movie`, `category`, `year`, `role`, `variant` | `Container.Content` (`movies`, `genres`, `videoversions`, …) |
+| the name below the facet: a role, a type of category or of variant label | listing | `Container.KindSubtype`: `director`, `genre`, `edition` | `Container.Content(directors)` |
 | the node a listing is about (its parent) | listing | `Container.NodeType`, `Container.NodeTitle`, `Container.NodePath` (its identity path) | `Container.ShowTitle`, `Container.ShowPlot` of shows |
 | the backend of a listing; none for a combined listing | listing | `Container.Backend`, `Container.BackendName`, `Container.BackendIcon` | — |
 | reference | item | `ListItem.Backend`, `ListItem.BackendProvider`, `ListItem.BackendName`, `ListItem.BackendIcon`, `ListItem.LibraryPath` | `ListItem.DBID` (local items only), `ListItem.DBType` |
@@ -266,11 +277,13 @@ a ROM collection, …). Types, Kodi's included, are declared in one format by **
   `strings.po`, as every label of the declaration), icon, its item types with their labels and child types (the type structure above; a
   collection holds other nodes, see [library model](library-model.md)), its browse nodes, the sort and filter
   criteria it supports, and the types of labels its variants have, each with its label, which names
-  its node (see [library model](library-model.md)). Sketch of a shared type add-on:
+  its node (see [library model](library-model.md)), and the category types its items carry (see [Categories and tags](#categories-and-tags)). Category types are declared once, next to content types, so any content type of any type add-on can name them. Sketch of a shared type add-on:
 
   ```xml
   <addon id="library.type.homevideos" name="Home videos" version="1.0.0" provider-name="…">
     <extension point="kodi.library.types">
+      <!-- a category type, declared once; any content type can name it -->
+      <category type="x-occasion" label="30110"/>
       <contenttype id="x-homevideos" group="video picture" label="30100" icon="resources/homevideos.png">
         <!-- an event holds home videos and shows their play state (watched counts) -->
         <itemtype id="x-event" label="30101">
@@ -284,6 +297,10 @@ a ROM collection, …). Types, Kodi's included, are declared in one format by **
         <node lists="year" label="30107"/>
         <node lists="role" label="30108"/>
         <node lists="variant" label="30109"/>
+        <node lists="tag" label="30111"/>
+        <!-- the category types its items carry, in order; each browsed unless browse="false" -->
+        <category type="genre"/>
+        <category type="x-occasion"/>
         <!-- the ways its variants differ besides their streams, in order; a variant has a label for each -->
         <variant type="occasion" label="30103"/>
         <variant type="cut" label="30104"/>
@@ -345,7 +362,7 @@ a ROM collection, …). Types, Kodi's included, are declared in one format by **
 | Media groups | Kodi's (`video`, `audio`, `picture`, `game`) or declared `x-` groups |
 | Server views (`…/<instance>/views/<view-id>/…`) | the structure is the backend's; Kodi only displays it |
 | Identity paths (`…/items/<type>/<id>/`) | Kodi's type names and declared `x-` names |
-| Browse paths | the declared nodes, each named after the kind it lists (`movie`, `genre`, `person`, `variant`); special lists (recently added, in progress) are queries, not paths |
+| Browse paths | the declared nodes, each named after the kind it lists (`movie`, `category`, `person`, `variant`); special lists (recently added, in progress) are queries, not paths |
 | Children | a collection declares its child types (or `*`); listed by "children of this node", possibly of mixed types |
 | Playback | `ResolveSource()` and Kodi's existing chain; the source description carries a MIME type, so Kodi picks the picture viewer, RetroPlayer or a player |
 | Merging | only by external ids of that type; without them, never |
