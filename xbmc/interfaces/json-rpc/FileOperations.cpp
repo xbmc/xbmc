@@ -17,6 +17,8 @@
 #include "Util.h"
 #include "VideoLibrary.h"
 #include "filesystem/Directory.h"
+#include "filesystem/File.h"
+#include "filesystem/SpecialProtocol.h"
 #include "media/MediaLockState.h"
 #include "playlists/PlayListFileItemClassify.h"
 #include "settings/AdvancedSettings.h"
@@ -29,8 +31,10 @@
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
 #include "video/VideoDatabase.h"
+#include "video/VideoFileItemClassify.h"
 #include "video/windows/GUIWindowVideoBase.h"
 
+#include <cstdlib>
 #include <memory>
 #include <set>
 
@@ -359,8 +363,32 @@ bool CFileOperations::FillFileItem(
   return status;
 }
 
-bool CFileOperations::FillFileItemList(const CVariant &parameterObject, CFileItemList &list)
+bool CFileOperations::FillFileItemList(const CVariant& parameterObject,
+                                       CFileItemList& list,
+                                       std::set<std::string>* visitedPaths)
 {
+  // a link to an enclosing directory can list with that directory's own path
+  std::set<std::string> visited;
+  if (!visitedPaths)
+    visitedPaths = &visited;
+
+  // removes what this recursion level added, so a cycle on the active chain stops but a
+  // sibling alias still lists: exclusions are matched against the path an item is reached
+  // through, and the first alias traversed may exclude what another does not
+  struct ChainVisit
+  {
+    ~ChainVisit()
+    {
+      if (!pathKey.empty())
+        visited->erase(pathKey);
+      if (!inodeKey.empty())
+        visited->erase(inodeKey);
+    }
+    std::set<std::string>* visited;
+    std::string pathKey;
+    std::string inodeKey;
+  } chainVisit{visitedPaths, {}, {}};
+
   if (parameterObject.isMember("directory"))
   {
     std::string media =  parameterObject["media"].asString();
@@ -369,6 +397,57 @@ bool CFileOperations::FillFileItemList(const CVariant &parameterObject, CFileIte
     std::string strPath = parameterObject["directory"].asString();
     if (!strPath.empty())
     {
+      std::string listedDirectory{strPath};
+      URIUtils::RemoveSlashAtEnd(listedDirectory);
+      // stripping the slash leaves nothing for the filesystem root
+      if (listedDirectory.empty())
+        listedDirectory = strPath;
+      if (!visitedPaths->insert(listedDirectory).second)
+        return true;
+      chainVisit.pathKey = listedDirectory;
+
+      // a directory link lists under its own path but resolves to the target. On POSIX,
+      // local paths compare by their resolved path, as inode numbers can collide on a
+      // mergerfs mount with inodecalc=passthrough; on Windows only their path text is
+      // compared. NFS paths keep the device and inode numbers, except NFSv4, whose zero
+      // device id collides across filesystems
+      // the listing opens the substituted path, so resolve links in that and not in the
+      // path the user navigates, which need not exist on the device. Translation of a
+      // special path can itself produce one a substitution rule matches, and a rule can
+      // name a special path again, so iterate the pair; bound the chain against a loop of
+      // rules, after which the unresolved text simply yields no key, as before
+      std::string openedPath{URIUtils::SubstitutePath(listedDirectory)};
+      for (int depth = 0; depth < 4 && URIUtils::IsProtocol(openedPath, "special"); ++depth)
+        openedPath = URIUtils::SubstitutePath(CSpecialProtocol::TranslatePath(openedPath));
+#ifdef TARGET_POSIX
+      if (URIUtils::IsHD(openedPath))
+      {
+        char* resolved{realpath(openedPath.c_str(), nullptr)};
+        if (resolved)
+        {
+          const std::string resolvedKey{"real:" + std::string(resolved)};
+          free(resolved);
+          if (!visitedPaths->insert(resolvedKey).second)
+            return true;
+          chainVisit.inodeKey = std::move(resolvedKey);
+        }
+      }
+#endif
+      if (URIUtils::IsNfs(openedPath))
+      {
+        struct __stat64 statBuffer;
+        if (CFile::Stat(listedDirectory, &statBuffer) == 0 && statBuffer.st_dev != 0 &&
+            statBuffer.st_ino != 0)
+        {
+          std::string inodeKey{
+              StringUtils::Format("inode:{}:{}", static_cast<unsigned long long>(statBuffer.st_dev),
+                                  static_cast<unsigned long long>(statBuffer.st_ino))};
+          if (!visitedPaths->insert(inodeKey).second)
+            return true;
+          chainVisit.inodeKey = std::move(inodeKey);
+        }
+      }
+
       CFileItemList items;
       const MediaSection section{MediaSectionFromName(media).value_or(MediaSection::FILES)};
       const std::vector<std::string> regexps{CServiceBroker::GetSettingsComponent()
@@ -408,14 +487,35 @@ bool CFileOperations::FillFileItemList(const CVariant &parameterObject, CFileIte
           }
         }
 
-        if (parameterObject.isMember("recursive") && parameterObject["recursive"].isBoolean())
+        const bool recursive{parameterObject["recursive"].asBoolean()};
+        // an audiobook with chapters, a playlist or an archive is a file here, although it lists as a folder
+        const auto isFileHere = [](const CFileItem& folder)
         {
-          for (int i = 0; i < filteredDirectories.Size(); i++)
-          {
-            CVariant val = parameterObject;
-            val["directory"] = filteredDirectories[i]->GetPath();
-            FillFileItemList(val, list);
-          }
+          // a movie with versions or extras lists as a folder
+          if (!VIDEO::IsBrowsableFolder(folder))
+            return true;
+          const CURL url{folder.GetPath()};
+          // an archive lists under its own root, a folder inside it has a file name
+          if (URIUtils::HasSlashAtEnd(folder.GetPath()))
+            return url.GetFileName().empty() &&
+                   (URIUtils::IsArchive(url) || url.IsProtocol("apk") || url.IsProtocol("xbt"));
+          return folder.IsFileFolder(FileFolderType::ALWAYS);
+        };
+
+        // albums, artists or TV shows in a smart playlist are its entries, not subfolders
+        const bool isSmartPlayList{
+            items.GetProperty(ITEM::PROPERTY::LIBRARY_SMARTPLAYLIST).asBoolean(false)};
+        for (int i = 0; i < filteredDirectories.Size(); i++)
+        {
+          const bool fileHere{isFileHere(*filteredDirectories[i])};
+          if (!recursive && !fileHere && !isSmartPlayList)
+            continue;
+
+          CVariant val = parameterObject;
+          val["directory"] = filteredDirectories[i]->GetPath();
+          if (isSmartPlayList && !fileHere)
+            val["recursive"] = true; // down to the songs or episodes
+          FillFileItemList(val, list, visitedPaths);
         }
 
         return true;
