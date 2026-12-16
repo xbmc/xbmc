@@ -71,7 +71,7 @@ See [Library model](library-model.md) for how versions, extras and related media
 
 - **6.1** Core: external ids on item references, the source description (one source per item, with a MIME type), sources resolved at play time, edits naming the item by its reference
 - **6.2** Access descriptions: a backend describes once per session how its server is reached (base URL, query parameters, headers such as tokens), and Kodi keeps the description in memory only. Art given relative to the server is stored as `media://backends/<provider>/<instance>/art/<relative path>`, so credentials don't end up in the texture cache or in favourites ([Artwork](playback-and-listings.md#artwork))
-- **6.3** Backends answer in model records; the record on the list item
+- **6.3** The record model (common and type metadata, categories, tags, links) as the add-on APIs' data, the bridges building the list items; later records across the backend interface
 - **6.4** Variants: an item's own backend gives them, as a hint in listings and as a detail, with labels of the types their content type declares (edition, release, …), browsed by label; several sources per variant come with folding (6.6)
 - **6.5** Relations: extras, related items, people and sets by reference, through providers
 - **6.6** Folding duplicates across backends, with one source per member below a variant; episode orders per show

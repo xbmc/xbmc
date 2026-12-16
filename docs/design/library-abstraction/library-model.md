@@ -26,14 +26,51 @@ flowchart LR
 - **The model** is what backends answer in and what edits target: nodes with identity, metadata, variants, sources and typed links.
 - **Presentation** is Kodi's: paths, views, which relations are shown and how (e.g. versions as a list or a chooser, as the existing "flatten versions" setting decides). Backends don't shape it.
 
-The model doesn't replace the info tags: metadata fields stay in `CVideoInfoTag` / `CMusicInfoTag`. It adds what the tags can't express: identity, variants, sources and typed relations. A node becomes a `CFileItem` only when it's shown. The `CFileItem` keeps a shared, read-only pointer to its record (as it holds the info tags); copies share it, and an edit produces a new record that reaches other windows through the existing update message or a refresh.
+A node's data is a **record**: generic, not a wrapper around `CVideoInfoTag` / `CMusicInfoTag`, so new and custom types (pictures, books, games) fit without new fields:
+
+- **common metadata** every node can have: title, sort title, original title, description (a movie's plot, an album's review, a person's biography), three dates (`began`: premiered, first aired, released, born, formed, taken; `ended`: a show's end, died, disbanded; `added`), duration, ratings by source, user rating, art;
+- **type metadata**, only what one type has: a movie's certification and tagline, an album's type, a song's lyrics, a person's gender; Kodi's types have fixed fields, custom types the fields their type add-on declares;
+- categories and tags, links (people with roles, related nodes, the position below the parent), variants, the source, play state and hints for listings.
+
+How the common metadata maps to some types:
+
+| Field | Movie | TV show | Episode | Album | Song | Person | Picture (custom) |
+|---|---|---|---|---|---|---|---|
+| title | title | title | title | title | title | name | title |
+| sort title | sort title | sort title | | | | sort name | |
+| original title | original title | original title | original title | | | | |
+| description | plot | plot | plot | review | | biography | caption |
+| began | premiered | first aired | first aired | release date | | born, formed | date taken |
+| ended | | ended | | | | died, disbanded | |
+| added | date added | date added | date added | date added | date added | | date added |
+| duration | runtime | | runtime | | duration | | |
+| ratings | by source | by source | by source | by source | by source | | |
+| user rating | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ |
+| art | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+The type metadata of Kodi's types, only what one type has:
+
+| Type | Fields |
+|---|---|
+| movie | certification, tagline, outline, top 250 |
+| tvshow | certification, status |
+| season | none (its number is its position) |
+| episode | the season and episode shown for specials, production code |
+| musicvideo | album name, track |
+| album | album type (album, single, EP, …), compilation, box set, original release date |
+| song | lyrics, BPM, comment |
+| person | gender, kind (person, group, orchestra, …), disambiguation, instruments |
+
+What the tags kept as strings becomes generic: cast, directors and artists are person links, season, episode and track numbers the position, genres and studios categories, IMDb or MusicBrainz ids external ids.
+
+**In two steps.** First the add-on APIs speak the model: a backend add-on answers in records, and its bridge builds the `CFileItem` Kodi works with, through one converter that maps the record to the info tags and the item's library properties. Inside Kodi nothing changes, and what add-on authors depend on, the Python API and later the binary one, is model-shaped from the start. Later, as the goal, records cross the backend interface and the library manager converts them, which features working on the model inside Kodi need (folding duplicates, relations through providers, generic views of custom types); add-ons don't change then. The local databases keep answering list items until the model has proven itself. A list item doesn't keep its record: it keeps its library identity (reference, source, variant data), and more data about an item is asked of the library by the reference.
 
 ## Building blocks of the model
 
 | Building block | What it is | Suggested properties |
 |---|---|---|
 | **Reference** | which item, collection or person something is; part of every node | backend instance (`<provider>/<instance>`), type, id (a string, unique within the instance); external ids (IMDb, TMDB, TVDB, MusicBrainz, TMDB collection, …) |
-| **Media item** | something you watch or listen to: movie, episode, music video, song, picture, … | reference; metadata (the existing info tag: title, plot, cast, ratings, …); default variant; hints for the listing (has variants, has extras, has related); play state if it has no variants |
+| **Media item** | something you watch or listen to: movie, episode, music video, song, picture, … | reference; common and type metadata (above); default variant; hints for the listing (has variants, has extras, has related); play state if it has no variants |
 | **Variant** | one form of a media item: an edition or a quality, the same item in another format | reference; parent reference; labels by type, as its content type declares them (movies: edition "Director's Cut – Remastered", release "Blu-ray Remux"); whether it is the default; metadata overriding the parent's (art, runtime, title suffix); stream details (which give the quality); play state (play count, last played, resume point); sources |
 | **Source** | where a variant is played from; nothing of its own to show. Several sources of one variant are interchangeable copies (alternatives), not pieces | id; owner (the backend that resolves it); a description that comes with the listing: kind (file, disc image, disc folder, stream), ordered parts (a stack is one source with several parts), container, locator (disc playlist or title, start/end time); the URL, listed for local sources, resolved by the owner at play time for remote ones |
 | **Collection** | a node that holds other nodes: set, TV show, season, album, extras folder | reference; metadata (title, plot, art); children, possibly of several types (a set with movies and series); each child's position (episode number, track number, order in a set) |
@@ -169,4 +206,4 @@ Asking several backends and services per listed item would make every listing as
 - **Artwork and stream details of backend items** load for visible items first, not for the whole listing up front.
 - **Play state** belongs to the variant, not to its sources (as the local database keeps it per file and media servers per media source), so watched state and resume point survive switching between copies; a parent's watched state is derived from its variants.
 
-This should be settled before the binary API (phase 7) freezes the backend boundary: backends answer in model records, and edits name the item by its reference rather than by a GUI item.
+The add-on APIs speak the model before the binary API (phase 7) freezes them: backends answer in model records, and edits name the item by its reference rather than by a GUI item.
