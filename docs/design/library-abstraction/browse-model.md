@@ -368,5 +368,5 @@ a ROM collection, …). Types, Kodi's included, are declared in one format by **
 | Playback | `ResolveSource()` and Kodi's existing chain; the source description carries a MIME type, so Kodi picks the picture viewer, RetroPlayer or a player |
 | Merging | only by external ids of that type; without them, never |
 | Capabilities, play state, notifications, busy state | independent of the media type |
-| Metadata | the existing picture and game tags, or a minimal generic set (title, plot, art, date, properties) |
+| Metadata | the record's common metadata, and the type metadata fields the type add-on declares ([library model](library-model.md)) |
 | Combined views, special listings | every declared type |
