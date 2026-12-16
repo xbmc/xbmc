@@ -14,6 +14,7 @@
 
 #include <memory>
 #include <optional>
+#include <set>
 
 class CFileItem;
 class CVariant;
@@ -42,7 +43,17 @@ namespace JSONRPC
         std::shared_ptr<CFileItem>& item,
         std::optional<KODI::MEDIA::MediaSection> section = {},
         const CVariant& parameterObject = CVariant(CVariant::VariantTypeArray));
-    static bool FillFileItemList(const CVariant& parameterObject, CFileItemList& list);
+    /*!
+     \brief Resolve a JSON-RPC item into file items, descending into directories when asked
+     \param parameterObject The item, with "directory" naming a directory to list
+     \param list Receives the resolved items
+     \param visitedPaths The directories on the current recursion chain, which are skipped;
+     each call removes the keys it adds before returning. nullptr to start a new listing
+     \return false if the item names no listable directory
+     */
+    static bool FillFileItemList(const CVariant& parameterObject,
+                                 CFileItemList& list,
+                                 std::set<std::string>* visitedPaths = nullptr);
     static bool NeedsLibraryLookup(const CVariant& parameterObject);
   };
 }

@@ -17,6 +17,7 @@
 #include "Util.h"
 #include "VideoLibrary.h"
 #include "filesystem/Directory.h"
+#include "filesystem/File.h"
 #include "media/MediaLockState.h"
 #include "playlists/PlayListFileItemClassify.h"
 #include "settings/AdvancedSettings.h"
@@ -359,8 +360,32 @@ bool CFileOperations::FillFileItem(
   return status;
 }
 
-bool CFileOperations::FillFileItemList(const CVariant &parameterObject, CFileItemList &list)
+bool CFileOperations::FillFileItemList(const CVariant& parameterObject,
+                                       CFileItemList& list,
+                                       std::set<std::string>* visitedPaths)
 {
+  // a link to an enclosing directory can list with that directory's own path
+  std::set<std::string> visited;
+  if (!visitedPaths)
+    visitedPaths = &visited;
+
+  // removes what this recursion level added, so a cycle on the active chain stops but a
+  // sibling alias still lists: exclusions are matched against the path an item is reached
+  // through, and the first alias traversed may exclude what another does not
+  struct ChainVisit
+  {
+    ~ChainVisit()
+    {
+      if (!pathKey.empty())
+        visited->erase(pathKey);
+      if (!inodeKey.empty())
+        visited->erase(inodeKey);
+    }
+    std::set<std::string>* visited;
+    std::string pathKey;
+    std::string inodeKey;
+  } chainVisit{visitedPaths, {}, {}};
+
   if (parameterObject.isMember("directory"))
   {
     std::string media =  parameterObject["media"].asString();
@@ -369,6 +394,32 @@ bool CFileOperations::FillFileItemList(const CVariant &parameterObject, CFileIte
     std::string strPath = parameterObject["directory"].asString();
     if (!strPath.empty())
     {
+      std::string listedDirectory{strPath};
+      URIUtils::RemoveSlashAtEnd(listedDirectory);
+      // stripping the slash leaves nothing for the filesystem root
+      if (listedDirectory.empty())
+        listedDirectory = strPath;
+      if (!visitedPaths->insert(listedDirectory).second)
+        return true;
+      chainVisit.pathKey = listedDirectory;
+
+      // a directory link lists under its own path but resolves to the target's inode;
+      // NFSv4 reports a zero device id, where inode numbers collide across filesystems
+      if (URIUtils::IsHD(listedDirectory) || URIUtils::IsNfs(listedDirectory))
+      {
+        struct __stat64 statBuffer;
+        if (CFile::Stat(listedDirectory, &statBuffer) == 0 && statBuffer.st_dev != 0 &&
+            statBuffer.st_ino != 0)
+        {
+          std::string inodeKey{
+              StringUtils::Format("inode:{}:{}", static_cast<unsigned long long>(statBuffer.st_dev),
+                                  static_cast<unsigned long long>(statBuffer.st_ino))};
+          if (!visitedPaths->insert(inodeKey).second)
+            return true;
+          chainVisit.inodeKey = std::move(inodeKey);
+        }
+      }
+
       CFileItemList items;
       const MediaSection section{MediaSectionFromName(media).value_or(MediaSection::FILES)};
       const std::vector<std::string> regexps{CServiceBroker::GetSettingsComponent()
@@ -408,14 +459,24 @@ bool CFileOperations::FillFileItemList(const CVariant &parameterObject, CFileIte
           }
         }
 
-        if (parameterObject.isMember("recursive") && parameterObject["recursive"].isBoolean())
+        const bool recursive{parameterObject["recursive"].asBoolean()};
+        // an audiobook with chapters, a playlist or an archive is a file here, although it lists as a folder
+        const auto isFileHere = [&strPath](const CFileItem& folder)
         {
-          for (int i = 0; i < filteredDirectories.Size(); i++)
-          {
-            CVariant val = parameterObject;
-            val["directory"] = filteredDirectories[i]->GetPath();
-            FillFileItemList(val, list);
-          }
+          const std::string& path{folder.GetPath()};
+          if (URIUtils::HasSlashAtEnd(path)) // an archive lists under its own zip:// or rar:// root
+            return URIUtils::IsArchive(CURL{path}) && !URIUtils::IsArchive(CURL{strPath});
+          return folder.IsFileFolder(FileFolderType::ALWAYS);
+        };
+
+        for (int i = 0; i < filteredDirectories.Size(); i++)
+        {
+          if (!recursive && !isFileHere(*filteredDirectories[i]))
+            continue;
+
+          CVariant val = parameterObject;
+          val["directory"] = filteredDirectories[i]->GetPath();
+          FillFileItemList(val, list, visitedPaths);
         }
 
         return true;
