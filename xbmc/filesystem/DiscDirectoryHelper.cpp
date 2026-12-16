@@ -4410,7 +4410,7 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
                     {
                       auto newItem{std::make_shared<CFileItem>(originalItem)};
                       ApplyPlaylistDetails(*newItem, selectedItem);
-                      newItem->SetProperty(KODI::ITEM::PROPERTY::ORIGINAL_LISTITEM_URL,
+                      newItem->SetProperty(KODI::ITEM::PROPERTY::UNRESOLVED_PATH,
                                            originalItem.GetDynPath());
                       return newItem;
                     }};

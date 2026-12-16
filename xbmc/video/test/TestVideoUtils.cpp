@@ -642,7 +642,7 @@ namespace
 //! (see its ApplyPlaylistDetails()): the paths in the tag point at the playlist too
 void PickPlaylist(CFileItem& item, const std::string& playlist)
 {
-  item.SetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL, item.GetDynPath());
+  item.SetProperty(ITEM::PROPERTY::UNRESOLVED_PATH, item.GetDynPath());
   item.SetDynPath(playlist);
   item.GetVideoInfoTag()->SetFileNameAndPath(playlist);
 }

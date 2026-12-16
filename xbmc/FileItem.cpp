@@ -1365,8 +1365,11 @@ bool CFileItem::IsSamePath(const CFileItem *item) const
       dbItem.SetProperty(ITEM::PROPERTY::ITEM_START, item->GetProperty(ITEM::PROPERTY::ITEM_START));
     return IsSamePath(&dbItem);
   }
-  if (HasProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL))
-    return (GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL) == item->GetPath());
+  // an add-on's item is known by its own url, whatever it resolved to
+  if (HasProperty(ITEM::PROPERTY::UNRESOLVED_PATH) && !URIUtils::IsPlugin(m_strPath))
+    return (GetProperty(ITEM::PROPERTY::UNRESOLVED_PATH) == item->GetPath());
+  if (item->HasProperty(ITEM::PROPERTY::UNRESOLVED_PATH) && !URIUtils::IsPlugin(item->GetPath()))
+    return (item->GetProperty(ITEM::PROPERTY::UNRESOLVED_PATH) == m_strPath);
   return false;
 }
 

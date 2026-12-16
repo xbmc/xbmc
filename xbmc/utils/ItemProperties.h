@@ -14,7 +14,8 @@ namespace KODI::ITEM::PROPERTY
 {
 
 // Playback
-inline constexpr char ORIGINAL_LISTITEM_URL[] = "original_listitem_url";
+//! The dyn path an item had before its disc playlist, or those of its stack's parts, were resolved
+inline constexpr char UNRESOLVED_PATH[] = "unresolved_path";
 inline constexpr char ITEM_START[] = "item_start";
 inline constexpr char START_PERCENT[] = "StartPercent";
 inline constexpr char IS_PLAYABLE[] = "IsPlayable";
