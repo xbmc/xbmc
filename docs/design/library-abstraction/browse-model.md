@@ -345,7 +345,7 @@ a ROM collection, …). Types, Kodi's included, are declared in one format by **
 | Media groups | Kodi's (`video`, `audio`, `picture`, `game`) or declared `x-` groups |
 | Server views (`…/<instance>/views/<view-id>/…`) | the structure is the backend's; Kodi only displays it |
 | Identity paths (`…/items/<type>/<id>/`) | Kodi's type names and declared `x-` names |
-| Browse paths | the declared nodes, each named after the kind it lists (`movie`, `genre`, `director`, `edition`); special lists (recently added, in progress) are queries, not paths |
+| Browse paths | the declared nodes, each named after the kind it lists (`movie`, `genre`, `person`, `variant`); special lists (recently added, in progress) are queries, not paths |
 | Children | a collection declares its child types (or `*`); listed by "children of this node", possibly of mixed types |
 | Playback | `ResolveSource()` and Kodi's existing chain; the source description carries a MIME type, so Kodi picks the picture viewer, RetroPlayer or a player |
 | Merging | only by external ids of that type; without them, never |
