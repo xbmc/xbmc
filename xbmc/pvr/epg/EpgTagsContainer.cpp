@@ -163,13 +163,18 @@ bool CPVREpgTagsContainer::UpdateEntries(const CPVREpgTagsContainer& tags)
       tag->SetChannelData(m_channelData);
       tag->SetEpgID(m_iEpgID);
 
-      const auto it = std::ranges::find_if(existingTags, [&tag](const auto& t)
-                                           { return t->StartAsUTC() == tag->StartAsUTC(); });
+      std::shared_ptr<CPVREpgInfoTag> existingTag;
+      if (const auto pending = m_changedTags.find(tag->StartAsUTC());
+          pending != m_changedTags.cend())
+        existingTag = (*pending).second;
+      else if (const auto it =
+                   std::ranges::find_if(existingTags, [&tag](const auto& t)
+                                        { return t->StartAsUTC() == tag->StartAsUTC(); });
+               it != existingTags.cend())
+        existingTag = *it;
 
-      if (it != existingTags.cend())
+      if (existingTag)
       {
-        const std::shared_ptr<CPVREpgInfoTag>& existingTag = *it;
-
         existingTag->SetChannelData(m_channelData);
         existingTag->SetEpgID(m_iEpgID);
 
