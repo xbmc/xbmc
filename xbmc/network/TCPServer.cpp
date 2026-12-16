@@ -645,6 +645,9 @@ CTCPServer::CTCPClient::CTCPClient()
   m_endBrackets = 0;
   m_beginChar = 0;
   m_endChar = 0;
+  m_inObject = false;
+  m_inString = false;
+  m_escapeNext = false;
 
   m_addrlen = sizeof(m_cliaddr);
 }
@@ -940,10 +943,6 @@ void CTCPServer::WaitForWorkers()
 
 void CTCPServer::CTCPClient::PushBuffer(CTCPServer* host, const char* buffer, int length)
 {
-  bool inObject = false;
-  bool inString = false;
-  bool escapeNext = false;
-
   for (int i = 0; i < length; i++)
   {
     char c = buffer[i];
@@ -962,40 +961,40 @@ void CTCPServer::CTCPClient::PushBuffer(CTCPServer* host, const char* buffer, in
     if (m_beginChar != 0)
     {
       m_buffer.push_back(c);
-      if (inObject)
+      if (m_inObject)
       {
-        if (!inString)
+        if (!m_inString)
         {
           if (c == '"')
-            inString = true;
+            m_inString = true;
         }
         else
         {
-          if (escapeNext)
+          if (m_escapeNext)
           {
-            escapeNext = false;
+            m_escapeNext = false;
           }
           else
           {
             if (c == '\\')
-              escapeNext = true;
+              m_escapeNext = true;
             else if (c == '"')
-              inString = false;
+              m_inString = false;
           }
         }
       }
-      if (!inString)
+      if (!m_inString)
       {
         if (c == m_beginChar)
         {
           m_beginBrackets++;
-          inObject = true;
+          m_inObject = true;
         }
         else if (c == m_endChar)
         {
           m_endBrackets++;
           if (m_beginBrackets == m_endBrackets)
-            inObject = false;
+            m_inObject = false;
         }
       }
       if (m_beginBrackets > 0 && m_endBrackets > 0 && m_beginBrackets == m_endBrackets)
@@ -1043,6 +1042,9 @@ void CTCPServer::CTCPClient::Copy(const CTCPClient& client)
   m_endBrackets       = client.m_endBrackets;
   m_beginChar         = client.m_beginChar;
   m_endChar           = client.m_endChar;
+  m_inObject = client.m_inObject;
+  m_inString = client.m_inString;
+  m_escapeNext = client.m_escapeNext;
   m_buffer            = client.m_buffer;
 }
 
