@@ -189,7 +189,9 @@ void CDRMAtomic::FlipPage(struct gbm_bo* bo, bool rendered, bool videoLayer, boo
 
   if (rendered)
   {
-    drm_fb = CDRMUtils::DrmFbGetFromBo(bo);
+    // Alpha is only needed over a video plane, elsewhere it exposes the CRTC background
+    CDRMPlane* outputPlane = m_gui_plane ? m_gui_plane : m_video_plane;
+    drm_fb = CDRMUtils::DrmFbGetFromBo(bo, videoLayer ? nullptr : outputPlane);
     if (!drm_fb)
     {
       CLog::LogF(LOGERROR, "Failed to get a new FBO");
