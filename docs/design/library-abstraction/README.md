@@ -60,25 +60,6 @@ Once a backend is enabled:
 
 No migration of user data is needed. The binary add-on API doesn't expose `CFileItem`, and the Python `ListItem` API stays.
 
-## Open questions
-
-1. Is `LIBRARY_QUERY` / `media/LibraryQueryDatabase.h` the right seam, and does this fit with the library query, playlist and JSON-RPC v15 work in progress?
-2. Would `PERSON` + role be welcome in `MEDIA::TYPE`, next to the recent `ACTOR` / `DIRECTOR` / `WRITER`?
-3. Is a `MUSIC::LIBRARY` one-call layer (3.2) already planned?
-4. Is there interest in a proper way for add-ons to reference library items, now that faked database ids no longer allow edits (phase 1)?
-5. Would a built-in UPnP backend be welcome, alongside or instead of browsing `upnp://` as files?
-6. Any objections to the `media://` grammar, while `videodb://` / `musicdb://` stay?
-7. From 4.6 on, should existing smart playlists list from every backend, or stay local unless edited?
-8. Would extending the Python API for add-on instances be acceptable, or is there a preferred way?
-9. Versions and extras from providers: is this direction welcome? Where should the version chooser and play state per version live when versions come from several backends, and should "trailer" become a relation kind?
-10. Library model: is a model record next to the existing info tags (identity, variants, sources, typed relations) welcome as the backend boundary, with `CFileItem` built only for presentation?
-11. Variants: is "same external id means variant, otherwise a separate item" the right rule, and should the edition be a free label or a known set (theatrical, director's cut, extended, …)?
-12. Collections: should sets become able to hold mixed types (movies and TV shows) with an explicit order, as media server collections do?
-13. Locks: media source locks work by path and don't cover backend content. Is it acceptable that backends serve their content filtered by their server for the user they log in as, with a Kodi-side lock per backend instance as a possible later addition?
-14. Skins: is "backend items have no `ListItem.DBID`; use `ListItem.FolderPath` / `ListItem.Backend*`" acceptable, or should skins get a generic item id label (the reference as a string)?
-15. The local database as a self-contained backend: is moving everything specific to `videodb://` / `musicdb://` (including scanning, scraper settings and the management dialogs) behind the database backend welcome, as a built-in module first and possibly a preinstalled add-on later?
-16. Python library backends (module `kodilibrary`) report changes through one method per event (`notifyChanged()`, `notifyAdded()`, `notifyRemoved()`, …). Would you prefer a single `notify()` taking event classes (`kodilibrary.ItemsChanged(…)`)?
-
 ## Proposal
 
 This proposal has two goals that build on each other:
@@ -185,8 +166,29 @@ Add-ons to test with:
 
 - [`library.backend.test`](https://github.com/da-anda/library.backend.test): serves preset test content (movies, TV shows, music videos, music) offline, applies Kodi's queries, sorting and paging as a server would, and supports every phase 5 capability. Its settings pick the preset and the media types it serves.
 - [`library.backend.kodi`](https://github.com/da-anda/library.backend.kodi): shows the movies and TV shows of another Kodi instance in the network, read through its JSON-RPC API.
+- [`library.backend.jellyfin`](https://github.com/da-anda/library.backend.jellyfin): shows movies,TV shows, music videos and music of a Jellyfin instance. Offers near feature parity with a local database (editing title and sorttile, choosing art, ratings, ...).
 
 To test: build the branch, install one of the add-ons and enable it in Add-ons > My add-ons > Library backends. Its content then appears in the normal library views and widgets, and under Videos/Music > Library backends.
+
+
+## Open questions
+
+1. Is `LIBRARY_QUERY` / `media/LibraryQueryDatabase.h` the right seam, and does this fit with the library query, playlist and JSON-RPC v15 work in progress?
+2. Would `PERSON` + role be welcome in `MEDIA::TYPE`, next to the recent `ACTOR` / `DIRECTOR` / `WRITER`?
+3. Is a `MUSIC::LIBRARY` one-call layer (3.2) already planned?
+4. Is there interest in a proper way for add-ons to reference library items, now that faked database ids no longer allow edits (phase 1)?
+5. Would a built-in UPnP backend be welcome, alongside or instead of browsing `upnp://` as files?
+6. Any objections to the `media://` grammar, while `videodb://` / `musicdb://` stay?
+7. From 4.6 on, should existing smart playlists list from every backend, or stay local unless edited?
+8. Would extending the Python API for add-on instances be acceptable, or is there a preferred way?
+9. Versions and extras from providers: is this direction welcome? Where should the version chooser and play state per version live when versions come from several backends, and should "trailer" become a relation kind?
+10. Library model: is a model record next to the existing info tags (identity, variants, sources, typed relations) welcome as the backend boundary, with `CFileItem` built only for presentation?
+11. Variants: is "same external id means variant, otherwise a separate item" the right rule, and should the edition be a free label or a known set (theatrical, director's cut, extended, …)?
+12. Collections: should sets become able to hold mixed types (movies and TV shows) with an explicit order, as media server collections do?
+13. Locks: media source locks work by path and don't cover backend content. Is it acceptable that backends serve their content filtered by their server for the user they log in as, with a Kodi-side lock per backend instance as a possible later addition?
+14. Skins: is "backend items have no `ListItem.DBID`; use `ListItem.FolderPath` / `ListItem.Backend*`" acceptable, or should skins get a generic item id label (the reference as a string)?
+15. The local database as a self-contained backend: is moving everything specific to `videodb://` / `musicdb://` (including scanning, scraper settings and the management dialogs) behind the database backend welcome, as a built-in module first and possibly a preinstalled add-on later?
+16. Python library backends (module `kodilibrary`) report changes through one method per event (`notifyChanged()`, `notifyAdded()`, `notifyRemoved()`, …). Would you prefer a single `notify()` taking event classes (`kodilibrary.ItemsChanged(…)`)?
 
 ## History
 
