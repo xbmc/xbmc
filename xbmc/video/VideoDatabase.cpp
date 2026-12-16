@@ -78,6 +78,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cstdint>
 #include <iterator>
 #include <map>
@@ -10060,8 +10061,16 @@ ScraperPtr CVideoDatabase::GetScraperForPath(const std::string& strPath,
     if (scraper->Content() == ContentType::TVSHOWS)
     {
       // The levels of folders grouping shows below the path, which a source of shows stores: -1 at
-      // a show's folder, and less below it. A single show's source is the show's folder.
-      settings.recurse = settings.parent_name ? -iFound : settings.recurse - (iFound - 1);
+      // a show's folder, and less below it. A single show's source is the show's folder. Of a
+      // source scanned recursively, which stores INT_MAX, only its own folder is known to group
+      // shows.
+      settings.m_recursiveTvShows = !settings.parent_name && settings.recurse == INT_MAX;
+      if (settings.parent_name)
+        settings.recurse = -iFound;
+      else if (settings.m_recursiveTvShows)
+        settings.recurse = iFound == 1 ? INT_MAX : -iFound;
+      else
+        settings.recurse -= iFound - 1;
       settings.parent_name_root = settings.parent_name = (settings.recurse == -1);
     }
     else if (scraper->Content() == ContentType::MOVIES ||

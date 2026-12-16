@@ -55,6 +55,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <condition_variable>
 #include <filesystem>
 #include <fstream>
@@ -370,6 +371,7 @@ public:
   }
 
   using CVideoInfoScanner::EnumerateSeriesFolder;
+  using CVideoInfoScanner::FindTvShowFolders;
   using CVideoInfoScanner::GetMovieIdentifier;
   using EpisodeResult = CVideoInfoScanner::EpisodeResult;
   using ScanSummary = CVideoInfoScanner::ScanSummary;
@@ -2348,6 +2350,16 @@ protected:
                         URIUtils::GetDirectory(file).c_str(), URIUtils::GetFileName(file).c_str()));
   }
 
+  //! Sets the source to be scanned recursively, as the content dialog does
+  void RecursiveSource()
+  {
+    SScanSettings settings;
+    const ADDON::ScraperPtr scraper{m_db.GetScraperForPath(m_root, settings)};
+    ASSERT_TRUE(scraper);
+    settings.recurse = INT_MAX;
+    m_db.SetScraperForPath(m_root, scraper, settings);
+  }
+
   const bool m_extractThumb{Settings()->GetBool(CSettings::SETTING_MYVIDEOS_EXTRACTTHUMB)};
   bool m_textureCache{false};
   std::shared_ptr<CJobManager> m_previousJobManager;
@@ -2769,6 +2781,200 @@ TEST_F(TestVideoInfoScannerTvShows, ASourcesShowsAreScannedInTheOrderOfItsListin
 
   EXPECT_GT(ShowAt(first), 0);
   EXPECT_LT(ShowAt(first), ShowAt(second));
+}
+
+TEST_F(TestVideoInfoScannerTvShows, AShowOfARecursiveSourceIsTheFolderHoldingItsSeasonFolders)
+{
+  ASSERT_NO_FATAL_FAILURE(RecursiveSource());
+  const std::string genre{Folder(m_root, "Drama")};
+  const std::string first{ShowIn(genre, "First Show")};
+  const std::string season{Folder(first, "Season 1")};
+  const std::string firstEpisode{Episode(season, "First Show S01E01.mkv")};
+  const std::string franchise{Folder(Folder(m_root, "Animation"), "Franchise")};
+  const std::string second{ShowIn(franchise, "Second Show")};
+  const std::string secondEpisode{Episode(Folder(second, "season_02"), "Second Show S02E01.mkv")};
+  const std::string third{ShowIn(genre, "Third Show")};
+  const std::string thirdEpisode{Episode(Folder(third, "S03"), "Third Show S03E01.mkv")};
+
+  Scan();
+
+  EXPECT_EQ(3, CountShows());
+  EXPECT_EQ(0, ShowAt(genre));
+  EXPECT_GT(ShowAt(first), 0);
+  EXPECT_EQ(ShowAt(first), ShowOf(firstEpisode));
+  EXPECT_EQ(0, ShowAt(season));
+  EXPECT_EQ(0, ShowAt(franchise));
+  EXPECT_GT(ShowAt(second), 0);
+  EXPECT_EQ(ShowAt(second), ShowOf(secondEpisode));
+  EXPECT_GT(ShowAt(third), 0);
+  EXPECT_EQ(ShowAt(third), ShowOf(thirdEpisode));
+  EXPECT_EQ("tvshows", m_db.GetContentForPath(m_root));
+}
+
+// The word may hold characters that are special in an expression
+TEST_F(TestVideoInfoScannerTvShows, ASeasonFolderIsNamedInTheGuiLanguageOrInEnglish)
+{
+  ASSERT_NO_FATAL_FAILURE(RecursiveSource());
+  const std::string genre{Folder(m_root, "Drama")};
+  const std::string local{ShowIn(genre, "Local Show")};
+  const std::string localEpisode{
+      Episode(Folder(local, "saison (s\u00e9rie) 1"), "Local Show S01E01.mkv")};
+  const std::string english{ShowIn(genre, "English Show")};
+  const std::string englishEpisode{Episode(Folder(english, "Season 1"), "English Show S01E01.mkv")};
+  const std::string language{
+      CSpecialProtocol::TranslatePath("special://temp/TestVideoInfoScannerLanguage/")};
+  ASSERT_TRUE(XFILE::CDirectory::Create(language));
+  File(language, "strings.po",
+       "msgid \"\"\nmsgstr \"\"\n\n"
+       "msgctxt \"#20373\"\nmsgid \"Season\"\nmsgstr \"Saison (S\u00c9RIE)\"\n");
+  CLocalizeStrings& strings{CServiceBroker::GetResourcesComponent().GetLocalizeStrings()};
+  ASSERT_TRUE(strings.Load(language, ""));
+
+  Scan();
+  strings.Clear();
+
+  EXPECT_EQ(2, CountShows());
+  EXPECT_GT(ShowAt(local), 0);
+  EXPECT_EQ(ShowAt(local), ShowOf(localEpisode));
+  EXPECT_GT(ShowAt(english), 0);
+  EXPECT_EQ(ShowAt(english), ShowOf(englishEpisode));
+}
+
+// Without the GUI language's word for a season too, as here
+TEST_F(TestVideoInfoScannerTvShows, AShowNamedWithANumberIsNotASeasonFolder)
+{
+  ASSERT_NO_FATAL_FAILURE(RecursiveSource());
+  const std::string genre{Folder(m_root, "Drama")};
+  const std::string first{ShowIn(genre, "24")};
+  const std::string firstEpisode{Episode(Folder(first, "Season 1"), "24 S01E01.mkv")};
+  const std::string second{ShowIn(genre, "Blake's 7")};
+  const std::string secondEpisode{Episode(Folder(second, "Season 1"), "Blake's 7 S01E01.mkv")};
+  // A season's number has at most three digits
+  const std::string third{ShowIn(genre, "Season 1000")};
+  const std::string thirdEpisode{Episode(Folder(third, "Season 1"), "Season 1000 S01E01.mkv")};
+
+  Scan();
+
+  EXPECT_EQ(0, ShowAt(genre));
+  EXPECT_GT(ShowAt(first), 0);
+  EXPECT_EQ(ShowAt(first), ShowOf(firstEpisode));
+  EXPECT_GT(ShowAt(second), 0);
+  EXPECT_EQ(ShowAt(second), ShowOf(secondEpisode));
+  EXPECT_GT(ShowAt(third), 0);
+  EXPECT_EQ(ShowAt(third), ShowOf(thirdEpisode));
+}
+
+TEST_F(TestVideoInfoScannerTvShows, AShowOfARecursiveSourceIsTheFirstFolderDownHoldingVideos)
+{
+  ASSERT_NO_FATAL_FAILURE(RecursiveSource());
+  const std::string genre{Folder(m_root, "Comedy")};
+  const std::string show{ShowIn(genre, "Show")};
+  const std::string episode{Episode(show, "Show S01E01.mkv")};
+
+  Scan();
+
+  EXPECT_EQ(1, CountShows());
+  EXPECT_EQ(0, ShowAt(genre));
+  EXPECT_GT(ShowAt(show), 0);
+  EXPECT_EQ(ShowAt(show), ShowOf(episode));
+}
+
+TEST_F(TestVideoInfoScannerTvShows, AFolderNamedAsASeasonInAnotherLanguageIsAShowOfItsOwn)
+{
+  ASSERT_NO_FATAL_FAILURE(RecursiveSource());
+  const std::string folder{Folder(m_root, "Show")};
+  const std::string season{ShowIn(folder, "Saison 1")};
+  const std::string episode{Episode(season, "Show S01E01.mkv")};
+
+  Scan();
+
+  EXPECT_EQ(0, ShowAt(folder));
+  EXPECT_GT(ShowAt(season), 0);
+  EXPECT_EQ(ShowAt(season), ShowOf(episode));
+}
+
+// Rather than the folder of the disc's structure, whose files are videos
+TEST_F(TestVideoInfoScannerTvShows, AFolderOfARecursiveSourceHoldingADiscIsAShow)
+{
+  const std::string show{Folder(m_root, "Show")};
+  BlurayRip(show);
+  SScanSettings settings;
+  settings.m_recursiveTvShows = true;
+
+  TestScanner scanner{m_settings};
+  const auto shows{scanner.FindTvShowFolders(show, INT_MAX - 1, settings)};
+
+  ASSERT_EQ(1U, shows.size());
+  EXPECT_EQ(show, shows[0]);
+}
+
+TEST_F(TestVideoInfoScannerTvShows, AShowOfARecursiveSourceIsTheFolderHoldingItsEpisodesDiscs)
+{
+  const std::string genre{Folder(m_root, "Drama")};
+  const std::string show{Folder(genre, "Show")};
+  DvdRip(Folder(show, "S01E01E02"));
+  BlurayRip(Folder(show, "S01E03"));
+  // A disc's files may also lie in the episode's folder itself
+  const std::string flat{Folder(m_root, "Flat Show")};
+  File(Folder(flat, "S01E01"), "VIDEO_TS.IFO");
+  SScanSettings settings;
+  settings.m_recursiveTvShows = true;
+
+  TestScanner scanner{m_settings};
+  const auto shows{scanner.FindTvShowFolders(genre, INT_MAX - 1, settings)};
+
+  ASSERT_EQ(1U, shows.size());
+  EXPECT_EQ(show, shows[0]);
+  const auto flatShows{scanner.FindTvShowFolders(flat, INT_MAX - 1, settings)};
+  ASSERT_EQ(1U, flatShows.size());
+  EXPECT_EQ(flat, flatShows[0]);
+}
+
+TEST_F(TestVideoInfoScannerTvShows, AShowOfARecursiveSourceIsTheFolderAboveItsDiscFolders)
+{
+  const std::string genre{Folder(m_root, "Drama")};
+  const std::string show{Folder(genre, "Show")};
+  File(Folder(show, "Disc 1"), "Show S01E01.mkv");
+  File(Folder(show, "DVD 2"), "Show S01E02.iso");
+  SScanSettings settings;
+  settings.m_recursiveTvShows = true;
+
+  TestScanner scanner{m_settings};
+  const auto shows{scanner.FindTvShowFolders(genre, INT_MAX - 1, settings)};
+
+  ASSERT_EQ(1U, shows.size());
+  EXPECT_EQ(show, shows[0]);
+}
+
+// As the scan passes over these videos
+TEST_F(TestVideoInfoScannerTvShows, AFolderOfARecursiveSourceHoldingOnlyVideosPassedOverIsNoShow)
+{
+  ASSERT_NO_FATAL_FAILURE(RecursiveSource());
+  const std::string genre{Folder(m_root, "Comedy")};
+  File(genre, ".Hidden.mkv");
+  File(genre, "Comedy sample.mkv");
+  const std::string show{ShowIn(genre, "Show")};
+  const std::string episode{Episode(Folder(show, "Season 1"), "Show S01E01.mkv")};
+
+  Scan();
+
+  EXPECT_EQ(0, ShowAt(genre));
+  EXPECT_GT(ShowAt(show), 0);
+  EXPECT_EQ(ShowAt(show), ShowOf(episode));
+}
+
+TEST_F(TestVideoInfoScannerTvShows, AScanOfAFolderOfARecursiveSourceFindsItsShows)
+{
+  ASSERT_NO_FATAL_FAILURE(RecursiveSource());
+  const std::string genre{Folder(m_root, "Drama")};
+  const std::string show{ShowIn(genre, "Show")};
+  const std::string episode{Episode(Folder(show, "Season 1"), "Show S01E01.mkv")};
+
+  Scan(false, false, genre);
+
+  EXPECT_EQ(1, CountShows());
+  EXPECT_GT(ShowAt(show), 0);
+  EXPECT_EQ(ShowAt(show), ShowOf(episode));
 }
 
 namespace

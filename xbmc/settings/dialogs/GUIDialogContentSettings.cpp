@@ -46,6 +46,7 @@ constexpr const char* SETTING_TV_SHOW_LEVELS = "tvshowlevels";
 constexpr const char* SETTING_EXCLUDE = "exclude";
 constexpr const char* SETTING_NO_UPDATING = "noupdating";
 constexpr const char* SETTING_ALL_EXTERNAL_AUDIO = "allexternalaudio";
+constexpr int MAX_TV_SHOW_LEVELS = 9;
 } // unnamed namespace
 
 using namespace ADDON;
@@ -72,9 +73,20 @@ void CGUIDialogContentSettings::SetScanSettings(const VIDEO::SScanSettings &scan
   m_useDirectoryNames   = scanSettings.parent_name;
   m_exclude             = scanSettings.exclude;
   m_containsSingleItem  = scanSettings.parent_name_root;
-  m_tvShowLevels = std::max(scanSettings.recurse, 0);
   m_noUpdating          = scanSettings.noupdate;
   m_allExternalAudio = scanSettings.m_allExtAudio;
+
+  // A tv show source stores the levels of folders grouping its shows where a movie source stores
+  // how deep it is scanned
+  m_recursiveTvShows = false;
+  m_tvShowLevels = 0;
+  if (m_content == ContentType::TVSHOWS)
+  {
+    m_scanRecursive = false;
+    m_recursiveTvShows = scanSettings.m_recursiveTvShows;
+    if (!m_recursiveTvShows)
+      m_tvShowLevels = std::clamp(scanSettings.recurse, 0, MAX_TV_SHOW_LEVELS);
+  }
 }
 
 bool CGUIDialogContentSettings::Show(ADDON::ScraperPtr& scraper,
@@ -126,7 +138,11 @@ bool CGUIDialogContentSettings::Show(ADDON::ScraperPtr& scraper,
       if (content == ContentType::TVSHOWS)
       {
         settings.parent_name = settings.parent_name_root = dialog->GetContainsSingleItem();
-        settings.recurse = settings.parent_name ? 0 : dialog->GetTvShowLevels();
+        settings.m_recursiveTvShows = !settings.parent_name && dialog->GetRecursiveTvShows();
+        if (settings.parent_name)
+          settings.recurse = 0;
+        else
+          settings.recurse = settings.m_recursiveTvShows ? INT_MAX : dialog->GetTvShowLevels();
       }
       else if (content == ContentType::MOVIES || content == ContentType::MUSICVIDEOS)
       {
@@ -176,7 +192,8 @@ void CGUIDialogContentSettings::OnSettingChanged(const std::shared_ptr<const CSe
     m_useDirectoryNames = std::static_pointer_cast<const CSettingBool>(setting)->GetValue();
   else if (settingId == SETTING_SCAN_RECURSIVE)
   {
-    m_scanRecursive = std::static_pointer_cast<const CSettingBool>(setting)->GetValue();
+    bool& recursive{m_content == ContentType::TVSHOWS ? m_recursiveTvShows : m_scanRecursive};
+    recursive = std::static_pointer_cast<const CSettingBool>(setting)->GetValue();
     GetSettingsManager()->SetBool(SETTING_CONTAINS_SINGLE_ITEM, false);
   }
   else if (settingId == SETTING_EXCLUDE)
@@ -363,19 +380,33 @@ void CGUIDialogContentSettings::InitializeSettings()
     case ContentType::TVSHOWS:
     {
       AddToggle(groupDetails, SETTING_CONTAINS_SINGLE_ITEM, 20379, SettingLevel::Basic, m_containsSingleItem, false, m_showScanSettings);
-      const std::shared_ptr<CSettingInt> settingTvShowLevels{
-          AddSpinner(groupDetails, SETTING_TV_SHOW_LEVELS, 20480, SettingLevel::Basic,
-                     m_tvShowLevels, 0, 1, 9, -1, -1, false, m_showScanSettings, 20481)};
+      const std::shared_ptr<CSettingInt> settingTvShowLevels{AddSpinner(
+          groupDetails, SETTING_TV_SHOW_LEVELS, 20480, SettingLevel::Basic, m_tvShowLevels, 0, 1,
+          MAX_TV_SHOW_LEVELS, -1, -1, false, m_showScanSettings, 20481)};
+      const std::shared_ptr<CSettingBool> settingScanRecursive{
+          AddToggle(groupDetails, SETTING_SCAN_RECURSIVE, 20346, SettingLevel::Basic,
+                    m_recursiveTvShows, false, m_showScanSettings)};
       AddToggle(groupDetails, SETTING_NO_UPDATING, 20432, SettingLevel::Basic, m_noUpdating, false, m_showScanSettings);
       AddToggle(groupDetails, SETTING_ALL_EXTERNAL_AUDIO, 39120, SettingLevel::Basic,
                 m_allExternalAudio, false, m_showScanSettings);
 
-      // The folders of a single show's source group no shows
+      // The folders of a single show's source group no shows. A source scanned recursively finds
+      // its shows by what their folders hold, and not by their level.
       CSettingDependency dependencyTvShowLevels(SettingDependencyType::Enable,
                                                 GetSettingsManager());
-      dependencyTvShowLevels.And()->Add(std::make_shared<CSettingDependencyCondition>(
+      dependencyTvShowLevels.And()
+          ->Add(std::make_shared<CSettingDependencyCondition>(SETTING_CONTAINS_SINGLE_ITEM, "false",
+                                                              SettingDependencyOperator::Equals,
+                                                              false, GetSettingsManager()))
+          ->Add(std::make_shared<CSettingDependencyCondition>(SETTING_SCAN_RECURSIVE, "false",
+                                                              SettingDependencyOperator::Equals,
+                                                              false, GetSettingsManager()));
+      CSettingDependency dependencyScanRecursive(SettingDependencyType::Enable,
+                                                 GetSettingsManager());
+      dependencyScanRecursive.And()->Add(std::make_shared<CSettingDependencyCondition>(
           SETTING_CONTAINS_SINGLE_ITEM, "false", SettingDependencyOperator::Equals, false,
           GetSettingsManager()));
+      settingScanRecursive->SetDependencies({dependencyScanRecursive});
       settingTvShowLevels->SetDependencies({dependencyTvShowLevels});
       break;
     }
