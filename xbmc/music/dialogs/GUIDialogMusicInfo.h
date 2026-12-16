@@ -31,7 +31,7 @@ public:
   bool OnAction(const CAction &action) override;
   bool SetItem(CFileItem* item);
   void SetAlbum(const CAlbum& album, const std::string &path);
-  void SetArtist(const CArtist& artist, const std::string &path);
+  void SetArtist(const CArtist& artist, const std::string& path, const std::string& itemArtPath);
   bool HasUpdatedUserrating() const { return m_hasUpdatedUserrating; }
   bool HasRefreshed() const { return m_hasRefreshed; }
 
@@ -47,6 +47,7 @@ public:
   CArtist& GetArtist() { return m_artist; }
   CAlbum& GetAlbum() { return m_album; }
   bool IsArtistInfo() const { return m_bArtistInfo; }
+  const std::string& GetItemArtPath() const { return m_itemArtPath; }
   bool IsCancelled() const { return m_cancelled; }
   bool HasScrapedInfo() const { return m_scraperAddInfo; }
   void FetchComplete();
@@ -79,4 +80,5 @@ protected:
   std::unique_ptr<CFileItemList> m_artTypeList;
   CEvent m_event;
   std::string m_fallbackartpath;
+  std::string m_itemArtPath;
 };
