@@ -119,9 +119,13 @@ protected:
 
   struct SInfo
   {
-    std::string      info;
-    double           pts = DVD_NOPTS_VALUE;
-    bool             passthrough = false;
+    double pts = DVD_NOPTS_VALUE;
+    double bitrate = 0.0;
+    double resampleRatio = 0.0;
+    int queueLevel = 0;
+    int syncType = -1;
+    int disconAdjustCounter = 0;
+    bool passthrough = false;
   };
 
   mutable CCriticalSection m_info_section;
