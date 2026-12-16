@@ -962,6 +962,12 @@ void CTCPServer::CTCPClient::PushBuffer(CTCPServer* host, const char* buffer, in
     if (m_beginChar != 0)
     {
       m_buffer.push_back(c);
+      if (m_buffer.size() > maxBufferLength)
+      {
+        CLog::Log(LOGINFO, "JSONRPC Server: client buffer size {} exceeded", maxBufferLength);
+        RequestClose();
+        return;
+      }
       if (inObject)
       {
         if (!inString)
