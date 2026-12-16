@@ -1561,7 +1561,12 @@ void CFileItem::SetFromVideoInfoTag(const CVideoInfoTag &video)
 {
   if (!video.m_strTitle.empty())
     SetLabel(video.m_strTitle);
-  if (video.m_strFileNameAndPath.empty())
+  if (!m_strPath.empty())
+  {
+    if (!video.m_strFileNameAndPath.empty())
+      SetDynPath(video.m_strFileNameAndPath);
+  }
+  else if (video.m_strFileNameAndPath.empty())
   {
     std::string videoPath = video.m_strPath;
     URIUtils::AddSlashAtEnd(videoPath);
