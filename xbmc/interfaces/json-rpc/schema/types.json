@@ -149,6 +149,9 @@
       },
       "Files": {
         "type": "boolean"
+      },
+      "Settings": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -164,7 +167,8 @@
       "Other",
       "Info",
       "Sources",
-      "Files"
+      "Files",
+      "Settings"
     ],
     "additionalProperties": false
   },

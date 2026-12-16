@@ -1984,12 +1984,12 @@ JSONRPC_STATUS CPlayerOperations::GetPropertyValue(PlayerType player, const std:
         if (slideShow.IsPlaying())
           result = slideShow.IsShuffled();
         else
-          result = -1;
+          result = false;
         break;
       }
       default:
       {
-        result = -1;
+        result = false;
         break;
       }
     }

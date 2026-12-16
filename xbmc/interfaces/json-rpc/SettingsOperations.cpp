@@ -272,7 +272,7 @@ JSONRPC_STATUS CSettingsOperations::SetSettingValue(const CVariant& parameterObj
     break;
 
   case SettingType::Number:
-    if (!value.isDouble())
+    if (!value.isDouble() && !value.isInteger())
       return InvalidParams;
 
     result = std::static_pointer_cast<CSettingNumber>(setting)->SetValue(value.asDouble());
