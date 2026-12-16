@@ -112,6 +112,21 @@ namespace JSONRPC
                    const char* buffer,
                    int length);
 
+      /*!
+       * \brief Append to the unresolved websocket upgrade request.
+       *
+       * An upgrade request may span several reads; the bytes are held here until
+       * the handshake resolves. Returns false once the request can only be
+       * dropped for exceeding maxBufferLength.
+       */
+      bool AppendHandshake(const char* buffer, int length);
+
+      //! \brief The bytes received so far on a connection that may still upgrade
+      const std::string& HandshakeBuffer() const { return m_handshake; }
+
+      //! \brief Drop the bytes once the upgrade request has resolved
+      void ClearHandshakeBuffer() { m_handshake.clear(); }
+
       virtual bool IsNew() const { return m_new; }
       virtual bool Closing() const { return m_closing; }
 
@@ -166,6 +181,7 @@ namespace JSONRPC
       int m_beginBrackets, m_endBrackets;
       char m_beginChar, m_endChar;
       std::string m_buffer;
+      std::string m_handshake;
 
       std::atomic<bool> m_closing{false};
 
