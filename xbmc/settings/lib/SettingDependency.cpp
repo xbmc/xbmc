@@ -102,11 +102,18 @@ bool CSettingDependencyCondition::Deserialize(const TiXmlNode *node)
   {
     if (m_setting.empty())
     {
-      s_logger->warn("missing setting for dependency");
-      return false;
-    }
+      if (!m_name.empty() || m_value.empty())
+      {
+        s_logger->warn("missing setting for dependency");
+        return false;
+      }
 
-    m_name = m_setting;
+      // a plain <condition>NAME</condition> is shorthand for on="property" name="IsDefined"
+      m_target = SettingDependencyTarget::Property;
+      m_name = "IsDefined";
+    }
+    else
+      m_name = m_setting;
   }
 
   m_operator = SettingDependencyOperator::Equals;
