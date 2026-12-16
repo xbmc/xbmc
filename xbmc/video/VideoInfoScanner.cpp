@@ -425,18 +425,26 @@ CVideoInfoScanner::~CVideoInfoScanner()
       pattern += "[ ._-]?[0-9]{1,3}$";
       seasonFolder = KODI::REGEXP::GetRegExp(pattern, &m_regexpCache, true, CRegExp::autoUtf8);
     }
+    // A season folder named otherwise, as the advanced settings may describe it
+    std::shared_ptr<CRegExp> otherSeasonFolder;
+    if (const std::string& expression{m_advancedSettings->m_tvshowSeasonFolderRegExp};
+        settings.m_recursiveTvShows && !expression.empty())
+      otherSeasonFolder =
+          KODI::REGEXP::GetRegExp(expression, &m_regexpCache, true, CRegExp::autoUtf8);
     // Videos the scan adds, a disc's structure, the folder of one of its discs (Disc 1) or a season
     // folder, which make a show's folder when the source is scanned recursively
-    const auto showContent{
-        [&](const CFileItem& item)
-        {
-          const std::string& path{item.GetPath()};
-          if (!item.IsFolder())
-            return URIUtils::HasExtension(path, videoExtensions) &&
-                   !CUtil::ExcludeFileOrFolder(path, regexps, &m_regexpCache);
-          return URIUtils::IsDiscPath(path) || !CUtil::GetPartNumberFromPath(path).empty() ||
-                 (seasonFolder && seasonFolder->RegFind(URIUtils::GetFileOrFolderName(path)) >= 0);
-        }};
+    const auto showContent{[&](const CFileItem& item)
+                           {
+                             const std::string& path{item.GetPath()};
+                             if (!item.IsFolder())
+                               return URIUtils::HasExtension(path, videoExtensions) &&
+                                      !CUtil::ExcludeFileOrFolder(path, regexps, &m_regexpCache);
+                             const std::string name{URIUtils::GetFileOrFolderName(path)};
+                             return URIUtils::IsDiscPath(path) ||
+                                    !CUtil::GetPartNumberFromPath(path).empty() ||
+                                    (seasonFolder && seasonFolder->RegFind(name) >= 0) ||
+                                    (otherSeasonFolder && otherSeasonFolder->RegFind(name) >= 0);
+                           }};
     // A folder holding a disc, such as an episode's (S01E01/VIDEO_TS), is a video of the folder
     // holding it. Looked for after the rest, as it reads the folder.
     const auto holdsDisc{[](const CFileItem& item)
