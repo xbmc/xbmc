@@ -150,6 +150,7 @@ public:
   void erase(unsigned int position);
 
   bool isMember(const std::string &key) const;
+  const CVariant* find(const std::string& key) const;
 
   static CVariant ConstNullVariant;
 
