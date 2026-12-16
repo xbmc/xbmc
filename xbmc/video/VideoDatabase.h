@@ -372,7 +372,12 @@ public:
    *         archive path (AddPath() stores these interchangeably).
    */
   int GetArchiveOrAliasPathId(const std::string& strPath);
-  int GetTvShowId(const std::string& strPath);
+  /*! \brief Get the show a folder is in.
+   \param strPath the folder
+   \param exact whether the folder has to be linked to the show itself, rather than be below one that is
+   \return the show's id, or -1 if there is none
+   */
+  int GetTvShowId(const std::string& strPath, bool exact = false);
   // input value is episode/season number hint - for multiparters
   int GetEpisodeId(const std::string& strFilenameAndPath, int episode = -1, int season = -1);
   int GetSeasonId(int idShow, int season) const;
