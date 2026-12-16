@@ -548,7 +548,6 @@ void CApplicationStackHelper::SetStackPartPath(const CFileItem& item)
   const std::string oldPath{m_stackPaths[partNumber]};
   auto node{m_stackMap.extract(oldPath)};
   node.key() = newPath;
-  node.mapped()->stackItem->SetPath(newPath);
   m_stackMap.insert(std::move(node));
 
   // Update stack paths and file item
