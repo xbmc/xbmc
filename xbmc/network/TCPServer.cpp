@@ -272,25 +272,58 @@ void CTCPServer::Process()
           if (nread > 0)
           {
             std::string response;
+            const char* payload = buffer;
+            int payloadLength = nread;
+            bool pendingHandshake = false;
             if (m_connections[i]->IsNew())
             {
-              CWebSocket *websocket = CWebSocketManager::Handle(buffer, nread, response);
-
-              if (!response.empty())
-                m_connections[i]->Send(response.c_str(), response.size());
-
-              if (websocket != NULL)
+              // An upgrade request may span reads; hold partial bytes until it resolves
+              // rather than handing them to the JSON-RPC parser
+              CTCPClient& client = *m_connections[i];
+              if (client.AppendHandshake(buffer, nread))
               {
-                // Replace the CTCPClient with a CWebSocketClient
-                auto upgraded = std::make_shared<CWebSocketClient>(websocket, *(m_connections[i]));
-                m_connections[i]->HandOver(*upgraded);
-                m_connections[i] = std::move(upgraded);
+                bool incomplete = false;
+                CWebSocket* websocket = CWebSocketManager::Handle(
+                    client.HandshakeBuffer().data(),
+                    static_cast<unsigned int>(client.HandshakeBuffer().size()), response,
+                    incomplete);
+                if (incomplete)
+                {
+                  pendingHandshake = true;
+                  payloadLength = 0;
+                }
+                else
+                {
+                  payload = client.HandshakeBuffer().data();
+                  payloadLength = static_cast<int>(client.HandshakeBuffer().size());
+                  if (!response.empty())
+                  {
+                    client.Send(response.c_str(), response.size());
+                    client.ClearHandshakeBuffer();
+                  }
+
+                  if (websocket != NULL)
+                  {
+                    // Replace the CTCPClient with a CWebSocketClient. The handshake
+                    // request was consumed by the upgrade and must not reach the
+                    // JSON-RPC parser — or outlive the client payload points into.
+                    auto upgraded = std::make_shared<CWebSocketClient>(websocket, client);
+                    client.HandOver(*upgraded);
+                    m_connections[i] = std::move(upgraded);
+                    payloadLength = 0;
+                  }
+                }
+              }
+              else
+              {
+                payloadLength = 0;
               }
             }
 
-            if (response.empty())
+            if (!pendingHandshake && response.empty() && payloadLength > 0)
             {
-              m_connections[i]->Enqueue(m_connections[i], this, buffer, nread);
+              m_connections[i]->Enqueue(m_connections[i], this, payload, payloadLength);
+              m_connections[i]->ClearHandshakeBuffer();
             }
           }
           else if (nread < 0 && (WouldBlock() || Interrupted()))
@@ -812,6 +845,18 @@ bool CTCPServer::CTCPClient::WaitUntilWritable()
   return false;
 }
 
+bool CTCPServer::CTCPClient::AppendHandshake(const char* buffer, int length)
+{
+  if (m_handshake.size() + static_cast<size_t>(length) > maxBufferLength)
+  {
+    CLog::Log(LOGINFO, "JSONRPC Server: handshake request size {} exceeded", maxBufferLength);
+    RequestClose();
+    return false;
+  }
+  m_handshake.append(buffer, length);
+  return true;
+}
+
 void CTCPServer::CTCPClient::Enqueue(const std::shared_ptr<CTCPClient>& self,
                                      CTCPServer* host,
                                      const char* buffer,
@@ -1054,6 +1099,7 @@ void CTCPServer::CTCPClient::Copy(const CTCPClient& client)
   m_beginChar         = client.m_beginChar;
   m_endChar           = client.m_endChar;
   m_buffer            = client.m_buffer;
+  m_handshake = client.m_handshake;
 }
 
 CTCPServer::CWebSocketClient::CWebSocketClient(CWebSocket *websocket)
