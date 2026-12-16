@@ -1156,6 +1156,22 @@ TEST(TestFileItem, TestAssignment)
   EXPECT_EQ("/local/path/file.txt", item.GetDynURL().Get());
 }
 
+TEST(TestFileItem, CopyUnderAnotherPath)
+{
+  CFileItem item("Movie");
+  item.SetPath("videodb://movies/titles/1");
+  item.SetDynPath("/movies/movie.mkv");
+  item.GetVideoInfoTag()->m_strTitle = "Movie";
+
+  const CFileItem copy{item, "/movies/movie.mkv"};
+
+  EXPECT_EQ("/movies/movie.mkv", copy.GetURL().Get());
+  EXPECT_EQ("/movies/movie.mkv", copy.GetDynPath());
+  EXPECT_EQ("Movie", copy.GetLabel());
+  EXPECT_EQ("Movie", copy.GetVideoInfoTag()->m_strTitle);
+  EXPECT_EQ("videodb://movies/titles/1", item.GetPath());
+}
+
 TEST(TestFileItem, MimeType)
 {
   CFileItem item("Internet Movies List");

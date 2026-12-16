@@ -342,6 +342,12 @@ CFileItem::CFileItem(const CFileItem& item) : CGUIListItem(item)
   *this = item;
 }
 
+CFileItem::CFileItem(const CFileItem& item, std::string_view path) : CFileItem(item)
+{
+  m_strPath = path;
+  m_urlPathValid.store(false, std::memory_order_release);
+}
+
 CFileItem::CFileItem(const CGUIListItem& item) : CGUIListItem(item)
 {
   FillInMimeType(false);

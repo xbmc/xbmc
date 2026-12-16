@@ -95,6 +95,8 @@ class CFileItem : public CGUIListItem, public IArchivable, public ISerializable,
 public:
   CFileItem();
   CFileItem(const CFileItem& item);
+  //! \brief A copy of item that refers to path instead
+  CFileItem(const CFileItem& item, std::string_view path);
   explicit CFileItem(const CGUIListItem& item);
   explicit CFileItem(const std::string& strLabel);
   explicit CFileItem(const char* strLabel);
