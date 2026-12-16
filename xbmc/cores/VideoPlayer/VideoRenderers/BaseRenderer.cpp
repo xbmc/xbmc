@@ -128,7 +128,10 @@ void CBaseRenderer::CalcDestRect(float offsetX,
   // calculate the correct output frame ratio (using the users pixel ratio setting
   // and the output pixel ratio setting)
 
-  float outputFrameRatio = inputFrameRatio / CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo().fPixelRatio;
+  RESOLUTION_INFO adjusted;
+  const float pixelRatio =
+      CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo(adjusted).fPixelRatio;
+  float outputFrameRatio = inputFrameRatio / pixelRatio;
 
   bool isRotated = false;
   if (m_renderOrientation == 90 ||
@@ -354,7 +357,9 @@ void CBaseRenderer::ManageRenderArea()
 CRect CBaseRenderer::ApplyContentGeometry(float& contentRatio)
 {
   CRect renderWindow = m_viewRect;
-  const float pixelRatio = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo().fPixelRatio;
+  RESOLUTION_INFO adjusted;
+  const float pixelRatio =
+      CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo(adjusted).fPixelRatio;
 
   const CApplicationContentGeometry::RenderInputs inputs{
       CServiceBroker::GetAppComponents()
