@@ -290,6 +290,23 @@ typedef struct SScanSettings
      */
     bool GetEpisodeTitleFromRegExp(CRegExp& reg, EPISODE& episodeInfo);
 
+    /*! \brief Find the folders of the tv shows in a folder of a tv show source and below it: those
+     \p levels + 1 folders down, but none below a folder the scan passes over.
+     \param folder The folder
+     \param levels The levels of folders grouping shows below \p folder, or -1 or less if it is
+     a show's folder or below one, when it is taken for a show's folder
+     \return The folders, in the order found
+     */
+    std::vector<std::string> FindTvShowFolders(const std::string& folder, int levels);
+
+    /*! \brief Replace the folders of a listing in a tv show source by those of the shows in and
+     below them. \sa FindTvShowFolders()
+     \param levels The levels of folders grouping shows below the listed folders, as for
+     FindTvShowFolders()
+     \param items The listing
+     */
+    void FindTvShows(int levels, CFileItemList& items);
+
     /*! \brief Retrieve a "fast" hash of the given directory recursively (if available)
      Performs a stat() on the directory, and uses modified time to create a "fast"
      hash of each folder. If no modified time is available, the create time is used,

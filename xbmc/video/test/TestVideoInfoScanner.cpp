@@ -2316,6 +2316,38 @@ protected:
   int CountShows() { return m_db.GetSingleValueInt("SELECT COUNT(*) FROM tvshow"); }
   int CountEpisodes() { return m_db.GetSingleValueInt("SELECT COUNT(*) FROM episode"); }
 
+  //! The levels of folders grouping the shows of the source
+  void GroupingLevels(int levels)
+  {
+    ASSERT_TRUE(m_db.ExecuteQuery(m_db.PrepareSQL(
+        "UPDATE path SET scanRecursive=%i WHERE idPath=%i", levels, m_db.GetPathId(m_root))));
+  }
+
+  //! A show's folder with a full nfo, in another folder
+  static std::string ShowIn(const std::string& parent, const std::string& name)
+  {
+    const std::string show{Folder(parent, name)};
+    File(show, "tvshow.nfo", "<tvshow><title>" + name + "</title></tvshow>");
+    return show;
+  }
+
+  //! The show the folder is the folder of, or 0
+  int ShowAt(const std::string& folder)
+  {
+    return m_db.GetSingleValueInt(m_db.PrepareSQL(
+        "SELECT idShow FROM tvshowlinkpath JOIN path ON path.idPath = tvshowlinkpath.idPath "
+        "WHERE strPath='%s'",
+        folder.c_str()));
+  }
+
+  //! The show the file's episode is in, or 0
+  int ShowOf(const std::string& file)
+  {
+    return m_db.GetSingleValueInt(
+        m_db.PrepareSQL("SELECT idShow FROM episode_view WHERE strPath='%s' AND strFileName='%s'",
+                        URIUtils::GetDirectory(file).c_str(), URIUtils::GetFileName(file).c_str()));
+  }
+
   const bool m_extractThumb{Settings()->GetBool(CSettings::SETTING_MYVIDEOS_EXTRACTTHUMB)};
   bool m_textureCache{false};
   std::shared_ptr<CJobManager> m_previousJobManager;
@@ -2640,6 +2672,84 @@ TEST_F(TestVideoInfoScannerTvShows, AnExistingShowKeepsItsScraperWhenItsNfoNames
 
   EXPECT_GT(m_db.GetEpisodeId(second, 2, 1), 0);
   EXPECT_EQ(2, CountEpisodes());
+}
+
+// A source set to one level of folders grouping its shows, as genres do
+TEST_F(TestVideoInfoScannerTvShows, EachFolderInAGroupingFolderIsAShow)
+{
+  ASSERT_NO_FATAL_FAILURE(GroupingLevels(1));
+  const std::string genre{Folder(m_root, "Drama")};
+  const std::string first{ShowIn(genre, "First Show")};
+  const std::string firstEpisode{Episode(Folder(first, "Season 1"), "First Show S01E01.mkv")};
+  const std::string second{ShowIn(genre, "Second Show")};
+  const std::string secondEpisode{Episode(second, "Second Show S01E01.mkv")};
+
+  Scan();
+
+  EXPECT_EQ(2, CountShows());
+  EXPECT_EQ(0, ShowAt(genre));
+  EXPECT_GT(ShowAt(first), 0);
+  EXPECT_EQ(ShowAt(first), ShowOf(firstEpisode));
+  EXPECT_GT(ShowAt(second), 0);
+  EXPECT_EQ(ShowAt(second), ShowOf(secondEpisode));
+  EXPECT_EQ("tvshows", m_db.GetContentForPath(genre));
+  EXPECT_EQ("seasons", m_db.GetContentForPath(first));
+}
+
+TEST_F(TestVideoInfoScannerTvShows, AScanOfAGroupingFolderFindsItsShows)
+{
+  ASSERT_NO_FATAL_FAILURE(GroupingLevels(1));
+  const std::string genre{Folder(m_root, "Drama")};
+  const std::string show{ShowIn(genre, "Show")};
+  const std::string episode{Episode(show, "Show S01E01.mkv")};
+
+  Scan(false, false, genre);
+
+  EXPECT_EQ(1, CountShows());
+  EXPECT_GT(ShowAt(show), 0);
+  EXPECT_EQ(ShowAt(show), ShowOf(episode));
+}
+
+TEST_F(TestVideoInfoScannerTvShows, ANoMediaFileHidesTheShowsOfAGroupingFolder)
+{
+  ASSERT_NO_FATAL_FAILURE(GroupingLevels(1));
+  const std::string genre{Folder(m_root, "Comedy")};
+  File(genre, ".nomedia");
+  Episode(ShowIn(genre, "Show"), "Show S01E01.mkv");
+
+  Scan();
+
+  EXPECT_EQ(0, CountShows());
+}
+
+TEST_F(TestVideoInfoScannerTvShows, AnExcludedGroupingFolderHoldsNoShows)
+{
+  ASSERT_NO_FATAL_FAILURE(GroupingLevels(1));
+  auto& regexps{CServiceBroker::GetSettingsComponent()
+                    ->GetAdvancedSettings()
+                    ->m_tvshowExcludeFromScanRegExps};
+  const std::vector<std::string> previous{regexps};
+  // Matches the folder, and not the paths below it
+  regexps.emplace_back("Excluded[\\\\/]$");
+  Episode(ShowIn(Folder(m_root, "Excluded"), "Show"), "Show S01E01.mkv");
+
+  Scan();
+  regexps = previous;
+
+  EXPECT_EQ(0, CountShows());
+}
+
+TEST_F(TestVideoInfoScannerTvShows, ASourcesShowsAreScannedInTheOrderOfItsListing)
+{
+  const std::string first{Show("First Show")};
+  Episode(first, "First Show S01E01.mkv");
+  const std::string second{Show("Second Show")};
+  Episode(second, "Second Show S01E01.mkv");
+
+  Scan();
+
+  EXPECT_GT(ShowAt(first), 0);
+  EXPECT_LT(ShowAt(first), ShowAt(second));
 }
 
 namespace
