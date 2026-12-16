@@ -16,7 +16,7 @@ Kodi builds every path of backend content itself; backends set no paths and see 
 
 Below the section, combined and per instance alike, a path continues with `<node>/[<id>/…]`, for example `movies/movie/` or `tvshows/tvshow/<show>/<season>/`. The query is a URL option.
 
-**A node is named after the kind it lists, as declared:** the section's item types (`movie`, `tvshow`, `album`, `song`) and Kodi's facets (`genre`, `studio`, `country`, `tag`, `set`, `year`, `person`, `role`, `variant`). A content type's declaration lists the kinds it is browsed by, each with a label that names its node; the path segment is the declared name as it is, singular, as no plural rule fits every type, and it is never shown.
+**A node is named after the kind it lists, as declared:** the section's item types (`movie`, `tvshow`, `album`, `song`) and Kodi's facets (`genre`, `studio`, `country`, `tag`, `set`, `year`, `person`, `role`, `variant`). A content type's declaration lists the kinds it is browsed by, each with a label that names its node; the path segment is the declared name as it is, singular, as no plural rule fits every type, and it is never shown. The same holds below an item: its variants are `…/items/movie/<id>/variant/`.
 
 **Only names of fixed or prefixed vocabularies are nodes:** Kodi's item types and facets, and custom item types and facets (`x-…`, such as `x-platform` for games), which share one namespace unique across type add-ons. Names of open vocabularies, which content types declare and which grow, come one level below the facet they belong to, so a declaration can never clash with a node, also not with one Kodi adds later: a role below `role` (`…/role/director/`, the people in that role) and below a person's `role` (`…/person/<id>/role/director/`), a type of variant label below `variant` (`…/variant/edition/`, the editions), and below them their values (a label). A fixed name may follow an open one where nothing open comes after it: the items of a person keep their identity paths, so `role` can follow a person's id. Content types keep their declared ids (`movies`, `tvshows`, `x-homevideos`). `library://` paths and the local library's own paths are unaffected.
 
@@ -60,7 +60,7 @@ Users with customised library nodes (a `library/video/` folder in their profile)
 
 | Kind | For | Form |
 |---|---|---|
-| **Identity path** | every node of one backend that has an id: movie, episode, song, show, season, set, album, person | `media://backends/<provider>/<instance>/items/<type>/<id>/`, variants `…/variants/<variant-id>` |
+| **Identity path** | every node of one backend that has an id: movie, episode, song, show, season, set, album, person | `media://backends/<provider>/<instance>/items/<type>/<id>/`, variants `…/variant/<variant-id>` |
 | **Combined path** | every node with an identity **and an external id** in combined views (shows, seasons, sets, and playable items once duplicates are folded) | `media://<section>/<node>/<merge key>/…`, e.g. `media://tvshows/tvshow/tmdb:1399/1/` |
 | **Browse path** | nodes without an identity: sections, node lists, facet values, structure Kodi builds itself, server views | `media://movies/genre/Action/`, `…/<instance>/content/movies/movie/`, `…/<instance>/views/<view-id>/` |
 
@@ -78,7 +78,7 @@ A media server with the backend id `library.backend.mediaserver/srv-4f2a.anna`, 
 | its movies | browse | `…/srv-4f2a.anna/content/movies/movie/` |
 | its action movies | browse | `…/srv-4f2a.anna/content/movies/genre/Action/` |
 | the movie "First Contact" (server id `4711`) | identity | `…/srv-4f2a.anna/items/movie/4711` |
-| its director's cut | identity | `…/srv-4f2a.anna/items/movie/4711/variants/4711-dc` |
+| its director's cut | identity | `…/srv-4f2a.anna/items/movie/4711/variant/4711-dc` |
 | the show "Star Trek: TNG" | identity | `…/srv-4f2a.anna/items/tvshow/s88/` |
 | its season 1 | identity | `…/srv-4f2a.anna/items/season/s88-1/` |
 | an episode of it | identity | `…/srv-4f2a.anna/items/episode/e9001` |
@@ -186,7 +186,7 @@ The `variant` node of a section lists the types of labels its content type decla
 
 People are no facet values: two people can share a name, and merging them would mix their filmographies. People merge like other nodes, by external id (IMDb, TMDB, TVDB, MusicBrainz artist ids, …).
 
-Without a shared id, two backends' people merge only if the name **and** a distinguishing property match, such as the date of birth. Otherwise each backend's person is its own entry, leading to what that backend has of them: `media://backends/<provider>/<instance>/content/movies/actor/<id>/`. People never get a combined path keyed by name.
+Without a shared id, two backends' people merge only if the name **and** a distinguishing property match, such as the date of birth. Otherwise each backend's person is its own entry, leading to what that backend has of them: `media://backends/<provider>/<instance>/content/movies/person/<id>/`. People never get a combined path keyed by name.
 
 A person is a node with an identity, like a movie or a show: `media://backends/<provider>/<instance>/items/person/<id>`, with the backend's id of the person. The role isn't part of it, as it belongs to the link between person and item. Below it, what the person is credited on, in any role:
 
