@@ -80,12 +80,31 @@ public:
   }
 };
 
+class CSettingsMigrationToV6 : public ISettingsMigrationStep
+{
+public:
+  int TargetVersion() const override { return 6; }
+  bool Apply(TiXmlElement* root) override
+  {
+    TiXmlElement* setting = CSettingsManager::LocateSetting(root, "myvideos.playaction");
+    if (setting == nullptr)
+      return true;
+
+    TiXmlNode* value = setting->FirstChild();
+    if (value != nullptr && value->ValueStr() == "4")
+      value->SetValue("5");
+
+    return true;
+  }
+};
+
 MigrationStepList BuildMigrationSteps()
 {
   return {
       std::make_shared<CSettingsMigrationToV3>(),
       std::make_shared<CSettingsMigrationToV4>(),
       std::make_shared<CSettingsMigrationToV5>(),
+      std::make_shared<CSettingsMigrationToV6>(),
   };
 }
 
