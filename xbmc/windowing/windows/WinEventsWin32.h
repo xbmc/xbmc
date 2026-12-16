@@ -12,6 +12,7 @@
 #include "windowing/WinEvents.h"
 
 #include <map>
+#include <vector>
 
 class CGenericTouchSwipeDetector;
 

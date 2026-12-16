@@ -45,6 +45,7 @@
 #include "platform/win32/powermanagement/Win32PowerSyscall.h"
 #include "platform/win32/storage/Win32StorageProvider.h"
 
+#include <algorithm>
 #include <array>
 #include <math.h>
 
@@ -305,7 +306,6 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
         CLog::Log(LOGINFO, "CWinEventsWin32: RegisterRawInputDevices error={}", GetLastError());
     }
   }
-}
 
   if(g_uQueryCancelAutoPlay != 0 && uMsg == g_uQueryCancelAutoPlay)
     return S_FALSE;
@@ -663,26 +663,39 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
           const uint16_t usageId = static_cast<uint16_t>((rawValue >> 8) & 0xFFFF);
           const uint32_t keyId = KEY_HID_CONSUMER | (usageId & 0x0FFF);
 
-          // Repeated reports for a held button must not fire the action again
-          if (pressedKeyId != keyId)
+          // InputManager tracks one pending key. Complete keys held on other
+          // devices first so their short action is not discarded.
+          for (auto& pressedKey : m_rawPressedKeys)
           {
-            if (pressedKeyId != 0)
-            {
-              XBMC_Event keyUp{};
-              keyUp.type = XBMC_KEYUP;
-              keyUp.key.keysym.sym = static_cast<XBMCKey>(pressedKeyId);
-              keyUp.key.keysym.mod = static_cast<XBMCMod>(mod);
-              appPort->OnEvent(keyUp);
-            }
-
-            XBMC_Event keyDown{};
-            keyDown.type = XBMC_KEYDOWN;
-            keyDown.key.keysym.sym = static_cast<XBMCKey>(keyId);
-            keyDown.key.keysym.scancode = usageId;
-            keyDown.key.keysym.mod = static_cast<XBMCMod>(mod);
-            appPort->OnEvent(keyDown);
-            pressedKeyId = keyId;
+            if (pressedKey.first == raw->header.hDevice || pressedKey.second == 0)
+              continue;
+            XBMC_Event keyUp{};
+            keyUp.type = XBMC_KEYUP;
+            keyUp.key.keysym.sym = static_cast<XBMCKey>(pressedKey.second);
+            keyUp.key.keysym.mod = static_cast<XBMCMod>(mod);
+            appPort->OnEvent(keyUp);
+            pressedKey.second = 0;
           }
+
+          if (pressedKeyId != 0 && pressedKeyId != keyId)
+          {
+            XBMC_Event keyUp{};
+            keyUp.type = XBMC_KEYUP;
+            keyUp.key.keysym.sym = static_cast<XBMCKey>(pressedKeyId);
+            keyUp.key.keysym.mod = static_cast<XBMCMod>(mod);
+            appPort->OnEvent(keyUp);
+          }
+
+          // Forward repeated reports as key-downs so hold and long-press
+          // processing can accumulate. The scancode must be identical on every
+          // report for the same key so the keysyms compare equal.
+          XBMC_Event keyDown{};
+          keyDown.type = XBMC_KEYDOWN;
+          keyDown.key.keysym.sym = static_cast<XBMCKey>(keyId);
+          keyDown.key.keysym.scancode = static_cast<uint16_t>(keyId & 0x0FFF);
+          keyDown.key.keysym.mod = static_cast<XBMCMod>(mod);
+          appPort->OnEvent(keyDown);
+          pressedKeyId = keyId;
         }
         else if (pressedKeyId != 0)
         {
