@@ -253,11 +253,8 @@ std::string CMediaPipelineWebOS::GetAudioInfo() const
   const double kbps = m_audioStats.GetBitrate() / 1024.0;
 
   std::string transcodedInfo;
-  if (m_audioEncoder)
-  {
-    transcodedInfo = fmt::format(
-        ", transcoded {}", (m_audioEncoder->GetCodecID() == AV_CODEC_ID_EAC3) ? "eac3" : "ac3");
-  }
+  if (const auto codec = m_transcodeCodec.load(); codec != AV_CODEC_ID_NONE)
+    transcodedInfo = fmt::format(", transcoded {}", codec == AV_CODEC_ID_EAC3 ? "eac3" : "ac3");
 
   return fmt::format("aq:{:02}% {:.3f}s {:.3f}Kb, Kb/s:{:.2f}{}", level, ts, kb, kbps,
                      transcodedInfo);
@@ -385,9 +382,9 @@ bool CMediaPipelineWebOS::OpenAudioStream(CDVDStreamInfo& audioHint)
       if (Supports(audioHint))
         m_processInfo.SetAudioDecoderName("starfish-" +
                                           std::string(ms_codecMap.at(audioHint.codec).data()));
-      else if (m_audioEncoder)
+      else if (m_transcodeCodec != AV_CODEC_ID_NONE)
       {
-        m_processInfo.SetAudioDecoderName((m_audioEncoder->GetCodecID() == AV_CODEC_ID_EAC3)
+        m_processInfo.SetAudioDecoderName((m_transcodeCodec == AV_CODEC_ID_EAC3)
                                               ? "starfish-EAC3 (transcoding)"
                                               : "starfish-AC3 (transcoding)");
       }
@@ -563,6 +560,14 @@ void CMediaPipelineWebOS::ResetBuffers()
 {
   FlushAudioMessages();
   FlushVideoMessages();
+  if (m_audioCodec)
+  {
+    m_audioCodec->Reset();
+    // Both the resampler and the AC-3/E-AC-3 encoder retain samples across packets.
+    m_audioResample.reset();
+    m_encoderBuffers.reset();
+    m_audioEncoder.reset();
+  }
   if (m_bitstream)
     m_bitstream->ResetStartDecode();
   ResetTiming();
@@ -806,6 +811,7 @@ bool CMediaPipelineWebOS::Load(CDVDStreamInfo videoHint, CDVDStreamInfo audioHin
 
   if (audioHint.codec == AV_CODEC_ID_NONE)
   {
+    m_transcodeCodec = AV_CODEC_ID_NONE;
     m_audioCodec = nullptr;
     m_audioEncoder = nullptr;
     m_audioResample = nullptr;
@@ -934,9 +940,9 @@ bool CMediaPipelineWebOS::Load(CDVDStreamInfo videoHint, CDVDStreamInfo audioHin
     if (Supports(audioHint))
       m_processInfo.SetAudioDecoderName(std::string("starfish-") +
                                         ms_codecMap.at(audioHint.codec).data());
-    else if (m_audioEncoder)
+    else if (m_transcodeCodec != AV_CODEC_ID_NONE)
     {
-      m_processInfo.SetAudioDecoderName((m_audioEncoder->GetCodecID() == AV_CODEC_ID_EAC3)
+      m_processInfo.SetAudioDecoderName((m_transcodeCodec == AV_CODEC_ID_EAC3)
                                             ? "starfish-EAC3 (transcoding)"
                                             : "starfish-AC3 (transcoding)");
     }
@@ -1012,6 +1018,7 @@ void CMediaPipelineWebOS::Unload(const bool sync)
 
 std::string CMediaPipelineWebOS::SetupAudio(CDVDStreamInfo& audioHint, CVariant& optInfo)
 {
+  m_transcodeCodec = AV_CODEC_ID_NONE;
   m_audioCodec = nullptr;
   m_audioEncoder = nullptr;
   m_audioResample = nullptr;
@@ -1046,9 +1053,8 @@ std::string CMediaPipelineWebOS::SetupAudio(CDVDStreamInfo& audioHint, CVariant&
       m_audioCodec = nullptr;
       return "";
     }
-    m_audioEncoder = std::make_unique<CAEEncoderFFmpeg>();
-
-    if (WebOSTVPlatformConfig::SupportsEAC3())
+    m_transcodeCodec = WebOSTVPlatformConfig::SupportsEAC3() ? AV_CODEC_ID_EAC3 : AV_CODEC_ID_AC3;
+    if (m_transcodeCodec == AV_CODEC_ID_EAC3)
     {
       codecName = "AC3 PLUS";
       setAC3PlusInfo(audioHint, optInfo);
@@ -1757,10 +1763,16 @@ void CMediaPipelineWebOS::ProcessAudio()
               AEAudioFormat dstFormat = m_audioCodec->GetFormat();
               dstFormat.m_sampleRate = SelectTranscodingSampleRate(dstFormat.m_sampleRate);
               dstFormat.m_dataFormat = AE_FMT_FLOATP;
-              dstFormat.m_streamInfo.m_type = WebOSTVPlatformConfig::SupportsEAC3()
+              dstFormat.m_streamInfo.m_type = m_transcodeCodec == AV_CODEC_ID_EAC3
                                                   ? CAEStreamInfo::DataType::STREAM_TYPE_EAC3
                                                   : CAEStreamInfo::DataType::STREAM_TYPE_AC3;
-              m_audioEncoder->Initialize(dstFormat, true);
+              m_audioEncoder = std::make_unique<CAEEncoderFFmpeg>();
+              if (!m_audioEncoder->Initialize(dstFormat, true))
+              {
+                CLog::LogF(LOGERROR, "Failed to initialize audio encoder");
+                continue;
+              }
+              m_transcodeCodec = m_audioEncoder->GetCodecID();
               const std::shared_ptr<CSettings> settings =
                   CServiceBroker::GetSettingsComponent()->GetSettings();
               auto quality = static_cast<AEQuality>(
