@@ -412,7 +412,7 @@ void CGUIDialogMediaSource::OnPathBrowse(int item)
                                               extraShares.empty() ? nullptr : &extraShares))
   {
     if (item < m_paths->Size()) // if the skin does funky things, m_paths may have been cleared
-      m_paths->Get(item)->SetPath(path);
+      ChangePath(item, path);
     if (!m_bNameChanged || m_name.empty())
     {
       CURL url(path);
@@ -435,7 +435,7 @@ void CGUIDialogMediaSource::OnPath(int item)
   CGUIKeyboardFactory::ShowAndGetInput(
       path, CVariant{CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(1021)},
       false);
-  m_paths->Get(item)->SetPath(path);
+  ChangePath(item, path);
 
   if (!m_bNameChanged || m_name.empty())
   {
@@ -445,6 +445,13 @@ void CGUIDialogMediaSource::OnPath(int item)
     m_name = CUtil::GetTitleFromPath(m_name);
   }
   UpdateButtons();
+}
+
+void CGUIDialogMediaSource::ChangePath(int item, const std::string& path)
+{
+  const CFileItemPtr oldItem{m_paths->Get(item)};
+  m_paths->Remove(item);
+  m_paths->AddFront(std::make_shared<CFileItem>(*oldItem, path), item);
 }
 
 void CGUIDialogMediaSource::OnOK()
