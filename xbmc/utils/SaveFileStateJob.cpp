@@ -334,7 +334,7 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
 
         // UPnP announce resume point changes to clients
         // however not if playcount is modified as that already announces
-        if (updated && MUSIC::IsMusicDb(item))
+        if (updated && item.HasMusicInfoTag() && item.GetMusicInfoTag()->GetDatabaseId() > 0)
         {
           const MEDIA::TYPE type{item.GetMusicInfoTag()->GetMediaType()};
           CServiceBroker::GetAnnouncementManager()->Announce(
