@@ -23,7 +23,6 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/ArtTypes.h"
-#include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 #include "video/VideoInfoTag.h"
@@ -148,10 +147,7 @@ bool CPluginDirectory::GetPluginResult(const std::string& strPath, CFileItem &re
   bool success = newDir.StartScript(url, resume);
 
   if (success)
-  { // update the play path and metadata, saving the old one as needed
-    if (!resultItem.HasProperty(KODI::ITEM::PROPERTY::ORIGINAL_LISTITEM_URL))
-      resultItem.SetProperty(KODI::ITEM::PROPERTY::ORIGINAL_LISTITEM_URL, resultItem.GetPath());
-
+  { // update the play path and metadata
     // a library item keeps its file, whatever file the add-on names
     const std::string libraryFile{URIUtils::IsVideoDb(resultItem.GetPath()) &&
                                           resultItem.HasVideoInfoTag()

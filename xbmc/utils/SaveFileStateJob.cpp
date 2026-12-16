@@ -42,10 +42,8 @@ std::string CSaveFileState::ProgressTrackingFileOf(const CFileItem& item)
     return item.GetVideoInfoTag()->m_strFileNameAndPath;
 
   // An add-on's item is listed, and so read back, by its own url, whatever that resolves to
-  if (const std::string original{
-          item.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString()};
-      URIUtils::IsPlugin(original) && !IsVideoDb(item))
-    return original;
+  if (URIUtils::IsPlugin(item.GetPath()))
+    return item.GetPath();
 
   std::string progressTrackingFile = item.GetPath();
   if (CUtil::UseDynPathForAddOrUpdate(item))
@@ -60,10 +58,9 @@ std::string CSaveFileState::ProgressTrackingFileOf(const CFileItem& item)
   }
   else if (item.HasProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL))
   {
-    // only use original_listitem_url for Python, UPnP and Bluray sources
+    // only use original_listitem_url for UPnP and Bluray sources
     std::string original = item.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString();
-    if (URIUtils::IsPlugin(original) || URIUtils::IsUPnP(original) ||
-        URIUtils::IsBlurayPath(item.GetPath()))
+    if (URIUtils::IsUPnP(original) || URIUtils::IsBlurayPath(item.GetPath()))
       progressTrackingFile = original;
   }
   return progressTrackingFile;
@@ -118,7 +115,7 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
           CStreamDetails streams = tag->m_streamDetails;
           if (videodatabase.LoadVideoInfo(progressTrackingFile, *tag))
           {
-            item.SetPath(progressTrackingFile);
+            // A disc the add-on resolved to is not what its listing knows the item by
             item.ClearProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL);
             tag->m_streamDetails = streams;
           }

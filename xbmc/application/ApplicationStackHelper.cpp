@@ -20,7 +20,6 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/MediaSettings.h"
 #include "settings/SettingsComponent.h"
-#include "utils/ItemProperties.h"
 #include "utils/SaveFileStateJob.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
@@ -213,9 +212,8 @@ void CApplicationStackHelper::GetStackPartAndOptions(CFileItem& item,
   bool updated{false};
 
   std::string path{item.GetDynPath()}; // stack:// path
-  if (item.HasProperty(KODI::ITEM::PROPERTY::ORIGINAL_LISTITEM_URL) &&
-      URIUtils::IsPlugin(item.GetProperty(KODI::ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString()))
-    path = item.GetProperty(KODI::ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString();
+  if (URIUtils::IsPlugin(item.GetPath()))
+    path = item.GetPath();
 
   if (restart)
   {
