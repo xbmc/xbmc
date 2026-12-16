@@ -403,6 +403,65 @@ CVideoInfoScanner::~CVideoInfoScanner()
     m_bStop = true;
   }
 
+  std::vector<std::string> CVideoInfoScanner::FindTvShowFolders(const std::string& folder,
+                                                                int levels)
+  {
+    const std::vector<std::string>& regexps{m_advancedSettings->m_tvshowExcludeFromScanRegExps};
+
+    std::vector<std::string> shows;
+    // Finds the shows in a folder and below it, given the levels of folders grouping shows below it
+    std::function<void(const std::string&, int)> find{
+        [&](const std::string& path, int grouping)
+        {
+          if (grouping < 0)
+          {
+            shows.push_back(path);
+            return;
+          }
+
+          // The scan passes over the shows below a .nomedia file or a folder it excludes
+          if (HasNoMedia(path) || CUtil::ExcludeFileOrFolder(path, regexps, &m_regexpCache))
+            return;
+          CFileItemList items;
+          CDirectory::GetDirectory(path, items, "", DIR_FLAG_NO_FILE_DIRS | DIR_FLAG_NO_FILE_INFO);
+          for (const auto& item : items)
+          {
+            if (m_bStop)
+              return;
+            if (item->IsFolder())
+              find(item->GetPath(), grouping - 1);
+          }
+        }};
+
+    find(folder, levels);
+    return shows;
+  }
+
+  void CVideoInfoScanner::FindTvShows(int levels, CFileItemList& items)
+  {
+    for (int i = items.Size() - 1; i >= 0; --i)
+    {
+      const CFileItemPtr item{items[i]};
+      if (!item->IsFolder() || item->IsPlugin())
+        continue;
+
+      const std::vector<std::string> shows{FindTvShowFolders(item->GetPath(), levels)};
+      items.Remove(i);
+      // In the folder's place, so that the shows are scanned in the listing's order
+      int position{i};
+      for (const std::string& show : shows)
+      {
+        CFileItemPtr showItem{item};
+        if (show != item->GetPath())
+        {
+          showItem = std::make_shared<CFileItem>(show, true);
+          showItem->SetLabel(URIUtils::GetFileOrFolderName(show));
+        }
+        items.AddFront(showItem, position++);
+      }
+    }
+  }
+
   std::pair<CInfoScanner::ScanComplete, CInfoScanner::ContentFound> CVideoInfoScanner::DoScan(
       const std::string& strDirectory)
   {
@@ -613,6 +672,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
           bSkip = false;
         else
           items.Clear();
+
+        FindTvShows(settings.recurse - 1, items);
       }
       else
       {
@@ -621,6 +682,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
         item->SetFolder(true);
         items.Add(item);
         items.SetPath(URIUtils::GetParentPath(item->GetPath()));
+
+        // A folder grouping shows, a show's or one below it
+        FindTvShows(settings.recurse, items);
       }
     }
 
