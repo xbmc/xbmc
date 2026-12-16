@@ -149,8 +149,9 @@ bool CFileCache::Open(const CURL& url)
   if (!settings)
     return false;
 
-  const unsigned int cacheMemSize =
-      settings->GetInt(CSettings::SETTING_FILECACHE_MEMORYSIZE) * 1024 * 1024;
+  const size_t cacheMemSize =
+      static_cast<size_t>(std::max(0, settings->GetInt(CSettings::SETTING_FILECACHE_MEMORYSIZE))) *
+      1024 * 1024;
 
   m_source->IoControl(IOControl::SET_CACHE, this);
 
@@ -181,7 +182,8 @@ bool CFileCache::Open(const CURL& url)
     else
     {
       size_t cacheSize;
-      if (m_fileSize > 0 && m_fileSize < cacheMemSize && !(m_flags & READ_AUDIO_VIDEO))
+      if (m_fileSize > 0 && m_fileSize < static_cast<int64_t>(cacheMemSize) &&
+          !(m_flags & READ_AUDIO_VIDEO))
       {
         // Cap cache size by filesize, but not for audio/video files as those may grow.
         // We don't need to take into account READ_MULTI_STREAM here as that's only used for audio/video
@@ -402,7 +404,7 @@ void CFileCache::Process()
     if (maxWrite < maxSourceRead)
     {
       // Wait until sufficient cache write space is available
-      m_pCache->m_space.Wait(5ms);
+      m_pCache->GetSpaceEvent().Wait(5ms);
       continue;
     }
 
@@ -473,7 +475,7 @@ void CFileCache::Process()
       }
       else if (iWrite == 0)
       {
-        m_pCache->m_space.Wait(5ms);
+        m_pCache->GetSpaceEvent().Wait(5ms);
       }
 
       iTotalWrite += iWrite;

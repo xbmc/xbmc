@@ -33,6 +33,7 @@ public:
   virtual int WriteToCache(const char *pBuffer, size_t iSize) = 0;
   virtual int ReadFromCache(char *pBuffer, size_t iMaxSize) = 0;
   virtual int64_t WaitForData(uint32_t iMinAvail, std::chrono::milliseconds timeout) = 0;
+  virtual CEvent& GetSpaceEvent() { return m_space; }
 
   virtual int64_t Seek(int64_t iFilePosition) = 0;
   virtual bool IsReadPositionValid() { return true; }
@@ -111,6 +112,7 @@ public:
   int WriteToCache(const char *pBuffer, size_t iSize) override;
   int ReadFromCache(char *pBuffer, size_t iMaxSize) override;
   int64_t WaitForData(uint32_t iMinAvail, std::chrono::milliseconds timeout) override;
+  CEvent& GetSpaceEvent() override;
 
   int64_t Seek(int64_t iFilePosition) override;
   bool IsReadPositionValid() override;
