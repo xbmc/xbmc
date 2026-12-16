@@ -51,6 +51,7 @@
 
 #include <Shlobj.h>
 #include <dbt.h>
+#include <hidsdi.h>
 
 HWND g_hWnd = nullptr;
 
@@ -84,6 +85,7 @@ CGenericTouchSwipeDetector* CWinEventsWin32::m_touchSwipeDetector = nullptr;
 RAWINPUTDEVICE CWinEventsWin32::m_rawInputDevice{};
 std::vector<BYTE> CWinEventsWin32::m_rawInputBuffer(6);
 std::map<HANDLE, uint32_t> CWinEventsWin32::m_rawPressedKeys;
+std::map<HANDLE, std::vector<BYTE>> CWinEventsWin32::m_rawPreparsedData;
 
 // register to receive SD card events (insert/remove)
 // seen at http://www.codeproject.com/Messages/2897423/Re-No-message-triggered-on-SD-card-insertion-remov.aspx
@@ -185,6 +187,50 @@ static uint16_t GetKeyModifiers(const uint8_t* keystate)
     mod |= XBMCKMOD_LSUPER;
 
   return mod;
+}
+
+static void GetPreparsedData(HANDLE device, std::vector<BYTE>& buffer)
+{
+  UINT size = 0;
+  if (GetRawInputDeviceInfo(device, RIDI_PREPARSEDDATA, nullptr, &size) != 0 || size == 0)
+    return;
+
+  buffer.resize(size);
+  if (GetRawInputDeviceInfo(device, RIDI_PREPARSEDDATA, buffer.data(), &size) != size)
+  {
+    buffer.clear();
+  }
+}
+
+static uint32_t DecodeConsumerKey(HANDLE device,
+                                  BYTE* report,
+                                  DWORD reportSize,
+                                  std::vector<BYTE>& preparsedBuffer)
+{
+  if (preparsedBuffer.empty())
+    GetPreparsedData(device, preparsedBuffer);
+
+  if (!preparsedBuffer.empty())
+  {
+    USAGE usages[32] = {};
+    ULONG usageCount = 32;
+    auto* preparsed = reinterpret_cast<PHIDP_PREPARSED_DATA>(preparsedBuffer.data());
+    if (HidP_GetUsages(HidP_Input, HID_USAGE_PAGE_CONSUMER, 0, usages, &usageCount, preparsed,
+                       reinterpret_cast<PCHAR>(report), reportSize) == HIDP_STATUS_SUCCESS &&
+        usageCount > 0)
+    {
+      return KEY_HID_CONSUMER | (usages[0] & 0x0FFF);
+    }
+  }
+
+  // Fallback for layouts the HID parser cannot decode: report ID in byte 0,
+  // followed by a little-endian 16-bit usage. This keeps the array-style
+  // reports validated with the supported remotes working.
+  uint32_t rawValue = 0;
+  const DWORD bytesToRead = std::min<DWORD>(reportSize, 3);
+  for (DWORD i = 0; i < bytesToRead; ++i)
+    rawValue |= static_cast<uint32_t>(report[i]) << (8 * i);
+  return (rawValue & 0xFFFF00) != 0 ? KEY_HID_CONSUMER | (((rawValue >> 8) & 0xFFFF) & 0x0FFF) : 0;
 }
 
 static XBMC_keysym *TranslateKey(WPARAM vkey, UINT scancode, XBMC_keysym *keysym, int pressed)
@@ -292,6 +338,7 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
   {
     g_hWnd = nullptr;
     m_rawPressedKeys.clear();
+    m_rawPreparsedData.clear();
     if (m_rawInputDevice.hwndTarget != nullptr)
     {
       RAWINPUTDEVICE rid{};
@@ -645,24 +692,19 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
       else
         CLog::LogF(LOGERROR, "GetKeyboardState error {}", GetLastError());
 
-      const BYTE* report = raw->data.hid.bRawData;
+      BYTE* report = raw->data.hid.bRawData;
       uint32_t& pressedKeyId = m_rawPressedKeys[raw->header.hDevice];
+      auto& preparsedData = m_rawPreparsedData[raw->header.hDevice];
       for (UINT i = 0; i < raw->data.hid.dwCount; ++i, report += raw->data.hid.dwSizeHid)
       {
-        uint32_t rawValue = 0;
-        const DWORD bytesToRead = std::min<DWORD>(raw->data.hid.dwSizeHid, 3);
-        for (DWORD j = 0; j < bytesToRead; ++j)
-          rawValue |= static_cast<uint32_t>(report[j]) << (8 * j);
+        const uint32_t keyId =
+            DecodeConsumerKey(raw->header.hDevice, report, raw->data.hid.dwSizeHid, preparsedData);
 
-        CLog::Log(LOGDEBUG, "CWinEventsWin32: WM_INPUT HID size={} count={} rawValue=0x{:06X}",
-                  raw->data.hid.dwSizeHid, raw->data.hid.dwCount, rawValue);
+        CLog::Log(LOGDEBUG, "CWinEventsWin32: WM_INPUT HID size={} count={} keyId=0x{:04X}",
+                  raw->data.hid.dwSizeHid, raw->data.hid.dwCount, keyId);
 
-        // Key-up reports have all payload bytes (after byte 0 Report ID) cleared
-        if ((rawValue & 0xFFFF00) != 0)
+        if (keyId != 0)
         {
-          const uint16_t usageId = static_cast<uint16_t>((rawValue >> 8) & 0xFFFF);
-          const uint32_t keyId = KEY_HID_CONSUMER | (usageId & 0x0FFF);
-
           // InputManager tracks one pending key. Complete keys held on other
           // devices first so their short action is not discarded.
           for (auto& pressedKey : m_rawPressedKeys)

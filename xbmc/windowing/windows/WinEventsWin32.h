@@ -34,5 +34,6 @@ private:
   static RAWINPUTDEVICE m_rawInputDevice;
   static std::vector<BYTE> m_rawInputBuffer;
   static std::map<HANDLE, uint32_t> m_rawPressedKeys;
+  static std::map<HANDLE, std::vector<BYTE>> m_rawPreparsedData;
 };
 
