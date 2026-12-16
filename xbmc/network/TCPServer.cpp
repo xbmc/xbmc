@@ -1087,11 +1087,16 @@ void CTCPServer::CWebSocketClient::Send(const char *data, unsigned int size)
 
   const CWebSocketMessage *msg = m_websocket->Send(WebSocketTextFrame, data, size);
   if (msg == NULL || !msg->IsComplete())
+  {
+    delete msg;
     return;
+  }
 
   std::vector<const CWebSocketFrame *> frames = msg->GetFrames();
   for (unsigned int index = 0; index < frames.size(); index++)
     CTCPClient::Send(frames.at(index)->GetFrameData(), (unsigned int)frames.at(index)->GetFrameLength());
+
+  delete msg;
 }
 
 void CTCPServer::CWebSocketClient::PushBuffer(CTCPServer *host, const char *buffer, int length)
@@ -1164,8 +1169,11 @@ void CTCPServer::CWebSocketClient::Disconnect()
       // socket takes now is written: it is not worth waiting for a peer that has stopped reading.
       const CWebSocketFrame* closeFrame = m_websocket->Close();
       if (closeFrame)
+      {
         CTCPClient::Send(closeFrame->GetFrameData(),
                          static_cast<unsigned int>(closeFrame->GetFrameLength()));
+        delete closeFrame;
+      }
     }
   }
 
