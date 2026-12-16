@@ -187,3 +187,24 @@ TEST(TestJSONVariantParser, CanParseArray)
   ASSERT_TRUE(variant[0]["foo"].isString());
   ASSERT_STREQ("bar", variant[0]["foo"].asString().c_str());
 }
+
+TEST(TestJSONVariantParser, ParsesDeeplyNestedInput)
+{
+  constexpr std::size_t depth = 100;
+  std::string json(depth, '[');
+  json.append(depth, ']');
+
+  CVariant variant;
+  ASSERT_TRUE(CJSONVariantParser::Parse(json, variant));
+  ASSERT_TRUE(variant.isArray());
+}
+
+TEST(TestJSONVariantParser, RejectsExcessivelyNestedInput)
+{
+  constexpr std::size_t depth = 10000;
+  std::string json(depth, '[');
+  json.append(depth, ']');
+
+  CVariant variant;
+  EXPECT_FALSE(CJSONVariantParser::Parse(json, variant));
+}
