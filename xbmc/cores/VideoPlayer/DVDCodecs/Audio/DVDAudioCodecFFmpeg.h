@@ -53,6 +53,7 @@ protected:
   CAEChannelInfo m_channelLayout;
   enum AVMatrixEncoding m_matrixEncoding = AV_MATRIX_ENCODING_NONE;
   AVFrame* m_pFrame;
+  AVPacket* m_packet{nullptr};
   AVDownmixInfo m_downmixInfo;
   bool m_hasDownmix = false;
   bool m_eof;
