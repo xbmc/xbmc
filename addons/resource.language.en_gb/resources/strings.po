@@ -14562,7 +14562,19 @@ msgctxt "#20481"
 msgid "The number of folder levels, such as genres, between the selected folder and the folders of its TV shows. 0 if each of its folders is a TV show."
 msgstr ""
 
-#empty strings from id 20482 to 21329
+#. Label of the setting of a tv show source scanned recursively for the name of its season folders
+#: xbmc/settings/dialogs/GUIDialogContentSettings.cpp
+msgctxt "#20482"
+msgid "Season folder name"
+msgstr ""
+
+#. Help text of the setting of a tv show source scanned recursively for the name of its season folders
+#: xbmc/settings/dialogs/GUIDialogContentSettings.cpp
+msgctxt "#20483"
+msgid "The name of a season folder before its number, such as Season in Season 1. When scanning recursively, the first folder down that holds videos, or a season folder, is a TV show's folder."
+msgstr ""
+
+#empty strings from id 20484 to 21329
 #up to 21329 is reserved for the video db !! !
 
 #: system/settings/settings.xml

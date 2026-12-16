@@ -404,16 +404,46 @@ CVideoInfoScanner::~CVideoInfoScanner()
   }
 
   std::vector<std::string> CVideoInfoScanner::FindTvShowFolders(const std::string& folder,
-                                                                int levels)
+                                                                int levels,
+                                                                const SScanSettings& settings)
   {
     const std::vector<std::string>& regexps{m_advancedSettings->m_tvshowExcludeFromScanRegExps};
+    const std::string& videoExtensions{
+        CServiceBroker::GetFileExtensionProvider().GetVideoExtensions()};
+
+    // The source's name of a season folder, followed by its number
+    std::shared_ptr<CRegExp> seasonFolder;
+    if (settings.m_recursiveTvShows && !settings.m_seasonFolder.empty())
+    {
+      std::string pattern{"^"};
+      for (const char c : settings.m_seasonFolder)
+      {
+        if (std::string_view{"\\^$.|?*+()[]{}"}.find(c) != std::string_view::npos)
+          pattern += '\\';
+        pattern += c;
+      }
+      pattern += "[ ._-]?[0-9]{1,3}$";
+      seasonFolder = KODI::REGEXP::GetRegExp(pattern, &m_regexpCache, true, CRegExp::autoUtf8);
+    }
+    // Videos the scan adds, a disc's structure or a season folder, which make a show's folder when
+    // the source is scanned recursively
+    const auto showContent{
+        [&](const CFileItem& item)
+        {
+          const std::string& path{item.GetPath()};
+          if (!item.IsFolder())
+            return URIUtils::HasExtension(path, videoExtensions) &&
+                   !CUtil::ExcludeFileOrFolder(path, regexps, &m_regexpCache);
+          return URIUtils::IsDiscPath(path) ||
+                 (seasonFolder && seasonFolder->RegFind(URIUtils::GetFileOrFolderName(path)) >= 0);
+        }};
 
     std::vector<std::string> shows;
     // Finds the shows in a folder and below it, given the levels of folders grouping shows below it
     std::function<void(const std::string&, int)> find{
         [&](const std::string& path, int grouping)
         {
-          if (grouping < 0)
+          if (!settings.m_recursiveTvShows && grouping < 0)
           {
             shows.push_back(path);
             return;
@@ -424,6 +454,13 @@ CVideoInfoScanner::~CVideoInfoScanner()
             return;
           CFileItemList items;
           CDirectory::GetDirectory(path, items, "", DIR_FLAG_NO_FILE_DIRS | DIR_FLAG_NO_FILE_INFO);
+          if (settings.m_recursiveTvShows &&
+              std::any_of(items.begin(), items.end(),
+                          [&showContent](const auto& item) { return showContent(*item); }))
+          {
+            shows.push_back(path);
+            return;
+          }
           for (const auto& item : items)
           {
             if (m_bStop)
@@ -437,7 +474,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
     return shows;
   }
 
-  void CVideoInfoScanner::FindTvShows(int levels, CFileItemList& items)
+  void CVideoInfoScanner::FindTvShows(int levels,
+                                      const SScanSettings& settings,
+                                      CFileItemList& items)
   {
     for (int i = items.Size() - 1; i >= 0; --i)
     {
@@ -445,7 +484,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       if (!item->IsFolder() || item->IsPlugin())
         continue;
 
-      const std::vector<std::string> shows{FindTvShowFolders(item->GetPath(), levels)};
+      const std::vector<std::string> shows{FindTvShowFolders(item->GetPath(), levels, settings)};
       items.Remove(i);
       // In the folder's place, so that the shows are scanned in the listing's order
       int position{i};
@@ -673,7 +712,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
         else
           items.Clear();
 
-        FindTvShows(settings.recurse - 1, items);
+        FindTvShows(settings.recurse - 1, settings, items);
       }
       else
       {
@@ -684,7 +723,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
         items.SetPath(URIUtils::GetParentPath(item->GetPath()));
 
         // A folder grouping shows, a show's or one below it
-        FindTvShows(settings.recurse, items);
+        FindTvShows(settings.recurse, settings, items);
       }
     }
 
