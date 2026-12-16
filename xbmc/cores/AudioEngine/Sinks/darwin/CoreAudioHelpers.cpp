@@ -86,6 +86,7 @@ const char* StreamDescriptionToString(AudioStreamBasicDescription desc, std::str
       sstr  << "["
             << fourCC
             << "]";
+      str = sstr.str();
       break;
   }
   return str.c_str();

@@ -126,7 +126,7 @@
       </group>
       <group id="3">
         <setting id="audiooutput.passthroughdevice" type="string">
-          <default>Default</default>
+          <default>DARWINTVOS:default</default>
           <visible>false</visible>
         </setting>
         <setting id="audiooutput.supportdtshdcpudecoding" type="boolean">
