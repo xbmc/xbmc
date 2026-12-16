@@ -15,6 +15,7 @@
 #include "windowing/Resolution.h"
 #include "windowing/gbm/GBMUtils.h"
 
+#include <atomic>
 #include <utility>
 #include <vector>
 
@@ -71,6 +72,10 @@ public:
   const char* GetRenderDevicePath() const { return m_renderDevicePath; }
   CDRMPlane* GetVideoPlane() const { return m_video_plane; }
   CDRMPlane* GetGuiPlane() const { return m_gui_plane; }
+  bool IsLastFlipNonBlocking() const
+  {
+    return m_lastFlipNonBlocking.load(std::memory_order_relaxed);
+  }
   CDRMCrtc* GetCrtc() const { return m_crtc; }
   CDRMConnector* GetConnector() const { return m_connector; }
   std::vector<outputformat>& GetOutputFormats() { return m_output_formats; }
@@ -114,6 +119,7 @@ protected:
 
   int m_inFenceFd{-1};
   int m_outFenceFd{-1};
+  std::atomic<bool> m_lastFlipNonBlocking{false};
 
   std::vector<std::unique_ptr<CDRMPlane>> m_planes;
 
