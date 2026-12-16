@@ -29,6 +29,9 @@ void DrmFbDestroyCallback(gbm_bo* bo, void* data)
 {
   drm_fb* fb = static_cast<drm_fb*>(data);
 
+  if (fb->next)
+    DrmFbDestroyCallback(bo, fb->next);
+
   if (fb->fb_id > 0)
   {
     CLog::LogF(LOGDEBUG, "Removing framebuffer: {}", fb->fb_id);
@@ -60,17 +63,50 @@ bool CDRMUtils::SetMode(const RESOLUTION_INFO& res)
   return true;
 }
 
-drm_fb* CDRMUtils::DrmFbGetFromBo(struct gbm_bo* bo)
+uint32_t CDRMUtils::GetOpaqueFormat(struct gbm_bo* bo, CDRMPlane* plane)
 {
+  const uint32_t format = gbm_bo_get_format(bo);
+  uint64_t modifier = DRM_FORMAT_MOD_INVALID;
+#if defined(HAS_GBM_MODIFIERS)
+  modifier = gbm_bo_get_modifier(bo);
+#endif
+
+  if (m_opaqueFormat.format == format && m_opaqueFormat.modifier == modifier &&
+      m_opaqueFormat.planeId == plane->GetPlaneId())
+    return m_opaqueFormat.opaque;
+
+  // Keep alpha when the plane can't take the same depth without it
+  uint32_t opaque = format;
+  const auto alpha = std::ranges::find(m_output_formats, format, &outputformat::drm);
+  if (alpha != m_output_formats.end() && alpha->alpha > 0)
   {
-    struct drm_fb* fb = static_cast<drm_fb*>(gbm_bo_get_user_data(bo));
-    if (fb)
+    // the fourcc without its first letter: the same colour order and depth, as AR24 and XR24
+    const auto it = std::ranges::find_if(m_output_formats, [format](const outputformat& f)
+                                         { return f.alpha == 0 && (f.drm >> 8) == (format >> 8); });
+    if (it != m_output_formats.end() && plane->Check(gbm_bo_get_width(bo), gbm_bo_get_height(bo),
+                                                     it->drm, modifier, nullptr, PLANE_TYPE_ANY))
+      opaque = it->drm;
+  }
+
+  m_opaqueFormat = {format, modifier, plane->GetPlaneId(), opaque};
+  return opaque;
+}
+
+drm_fb* CDRMUtils::DrmFbGetFromBo(struct gbm_bo* bo, CDRMPlane* opaquePlane)
+{
+  const uint32_t format = opaquePlane ? GetOpaqueFormat(bo, opaquePlane) : gbm_bo_get_format(bo);
+
+  struct drm_fb* cached = static_cast<drm_fb*>(gbm_bo_get_user_data(bo));
+  for (struct drm_fb* fb = cached; fb; fb = fb->next)
+  {
+    if (fb->format == format)
       return fb;
   }
 
   struct drm_fb* fb = new drm_fb;
   fb->bo = bo;
-  fb->format = gbm_bo_get_format(bo);
+  fb->format = format;
+  fb->next = cached;
 
   uint32_t width, height, handles[4] = {0}, strides[4] = {0}, offsets[4] = {0};
 
