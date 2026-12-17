@@ -13,12 +13,24 @@
 #include "utils/CharsetConverter.h"
 #include "utils/MathUtils.h"
 #include "utils/TimeUtils.h"
+#include "utils/TransformMatrix.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
 #include <mutex>
 
 #define ROUND(x) (float)(MathUtils::round_int(x))
+
+namespace
+{
+TransformMatrix GetFontColorTransform(const CGraphicContext& context)
+{
+  // Keep the glyph's own alpha in the cache and apply the fade when drawing the batch.
+  TransformMatrix transform = context.GetGUIMatrix();
+  transform.alpha = 1.0f;
+  return transform;
+}
+} // namespace
 
 CScrollInfo::CScrollInfo(unsigned int wait /* = 50 */,
                          float pos /* = 0 */,
@@ -107,15 +119,16 @@ void CGUIFont::DrawTextInternal(float x,
     return;
 
   maxPixelWidth = ROUND(static_cast<double>(maxPixelWidth / context.GetGUIScaleX()));
+  const auto transform = GetFontColorTransform(context);
   std::vector<KODI::UTILS::COLOR::Color> renderColors;
   renderColors.reserve(colors.size());
   for (const auto& color : colors)
-    renderColors.emplace_back(context.MergeColor(color ? color : m_textColor));
+    renderColors.emplace_back(transform.TransformColor(color ? color : m_textColor));
   if (!shadowColor)
     shadowColor = m_shadowColor;
   if (shadowColor)
   {
-    shadowColor = context.MergeColor(shadowColor);
+    shadowColor = transform.TransformColor(shadowColor);
     std::vector<KODI::UTILS::COLOR::Color> shadowColors;
     shadowColors.reserve(renderColors.size());
     for (const auto& renderColor : renderColors)
@@ -221,15 +234,16 @@ void CGUIFont::DrawScrollingText(float x,
   else
     offset = scrollInfo.m_totalWidth - scrollInfo.m_pixelPos;
 
+  const auto transform = GetFontColorTransform(context);
   std::vector<KODI::UTILS::COLOR::Color> renderColors;
   renderColors.reserve(colors.size());
   for (const auto& color : colors)
-    renderColors.emplace_back(context.MergeColor(color ? color : m_textColor));
+    renderColors.emplace_back(transform.TransformColor(color ? color : m_textColor));
 
   bool scroll = !scrollInfo.m_waitTime && scrollInfo.m_pixelSpeed;
   if (shadowColor)
   {
-    shadowColor = context.MergeColor(shadowColor);
+    shadowColor = transform.TransformColor(shadowColor);
     std::vector<KODI::UTILS::COLOR::Color> shadowColors;
     shadowColors.reserve(renderColors.size());
     for (const auto& renderColor : renderColors)

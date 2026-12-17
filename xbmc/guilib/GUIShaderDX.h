@@ -71,7 +71,7 @@ public:
   void XM_CALLCONV SetWVP(const DirectX::XMMATRIX& w,
                           const DirectX::XMMATRIX& v,
                           const DirectX::XMMATRIX& p);
-  void XM_CALLCONV SetWorld(const DirectX::XMMATRIX& value);
+  void XM_CALLCONV SetWorld(const DirectX::XMMATRIX& value, float opacity = 1.0f);
   void XM_CALLCONV SetView(const DirectX::XMMATRIX& value);
   void XM_CALLCONV SetProjection(const DirectX::XMMATRIX& value);
   void Project(float& x, float& y, float& z) const;
@@ -168,6 +168,7 @@ private:
     float sdrPeakLum;
     int PQ;
     float depth;
+    float opacity;
   };
 
   void Release(void);
@@ -182,6 +183,7 @@ private:
   cbViewPort m_cbViewPort = {};
   CWorldViewProj m_cbWorldViewProj;
   float m_depth = 1.f;
+  float m_opacity = 1.f;
   // Pixel shader constants, see SetColorParams
   float m_blackLevel = 0.f;
   float m_colorRange = 1.f;

@@ -26,6 +26,7 @@ PS_INPUT VS(VS_INPUT input)
   output.pos   = mul(input.pos, worldViewProj);
   output.pos.z = depth * output.pos.w;
   output.color = input.color;
+  output.color.a = saturate(input.color.a * opacity);
   output.tex   = input.tex;
   output.tex2  = input.tex2;
 

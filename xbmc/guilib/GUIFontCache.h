@@ -289,11 +289,12 @@ private:
 typedef CVertexBuffer CGUIFontCacheDynamicValue;
 
 inline bool Match(const CGUIFontCacheDynamicPosition& a,
-                  const TransformMatrix& a_m,
+                  const TransformMatrix&,
                   const CGUIFontCacheDynamicPosition& b,
-                  const TransformMatrix& b_m,
+                  const TransformMatrix&,
                   bool scrolling)
 {
+  // Dynamic vertices are in font space. The shader applies the current GUI transform.
   float diffX = a.m_x - b.m_x + FONT_CACHE_DIST_LIMIT;
   float diffY = a.m_y - b.m_y + FONT_CACHE_DIST_LIMIT;
   float diffZ = a.m_z - b.m_z + FONT_CACHE_DIST_LIMIT;
@@ -301,12 +302,8 @@ inline bool Match(const CGUIFontCacheDynamicPosition& a,
   return (scrolling ||
           diffX - floorf(diffX) < 2 * FONT_CACHE_DIST_LIMIT) &&
           diffY - floorf(diffY) < 2 * FONT_CACHE_DIST_LIMIT &&
-          diffZ - floorf(diffZ) < 2 * FONT_CACHE_DIST_LIMIT &&
-          a_m.m[0][0] == b_m.m[0][0] &&
-          a_m.m[1][1] == b_m.m[1][1] &&
-          a_m.m[2][2] == b_m.m[2][2];
+          diffZ - floorf(diffZ) < 2 * FONT_CACHE_DIST_LIMIT;
   // clang-format on
-  // We already know the first 3 columns of both matrices are diagonal, so no need to check the other elements
 }
 
 inline float MatrixHashContribution(const CGUIFontCacheKey<CGUIFontCacheDynamicPosition>& a)

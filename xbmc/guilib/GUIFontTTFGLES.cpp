@@ -187,6 +187,8 @@ void CGUIFontTTFGLES::LastEnd()
     CGraphicContext& context = winSystem->GetGfxContext();
     CRect scissor = context.StereoCorrection(context.GetScissors());
 
+    glUniform4f(renderSystem->GUIShaderGetUniCol(), 1.0f, 1.0f, 1.0f, context.GetGUIMatrix().alpha);
+
     for (size_t i = 0; i < m_vertexTrans.size(); i++)
     {
       const CVertexBuffer& vertexBuffer = *m_vertexTrans[i].m_vertexBuffer;
