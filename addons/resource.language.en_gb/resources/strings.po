@@ -26750,9 +26750,3 @@ msgstr ""
 msgctxt "#40872"
 msgid "Browse"
 msgstr ""
-
-#. Entry in the single-list file browser (opened by the "Skin.SetFile" builtin with an add-on type), leading to the file browser. Same text as #20153 "Browse...", separate string so it can be translated for this usage
-#: xbmc/dialogs/GUIDialogFileBrowser.cpp
-msgctxt "#40873"
-msgid "Browse..."
-msgstr ""
