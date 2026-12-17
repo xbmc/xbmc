@@ -505,6 +505,46 @@ TEST(TestBlurayCallback, AFolderOfADiscInAZipIsListed)
   EXPECT_EQ("bdmt_eng.xml", name);
 }
 
+// libbluray opens the clip of a playlist naming it FMTS as NNNNN.fmts
+TEST(TestBlurayCallback, AnFmtsClipTheDiscDoesNotHaveIsOpenedAsM2ts)
+{
+  const std::string disc{
+      CSpecialProtocol::TranslatePath("special://temp/TestBlurayCallback/Fmts/")};
+  CDirectory::RemoveRecursive(disc);
+  const std::string stream{URIUtils::AddFileToFolder(disc, "BDMV", "STREAM")};
+  ASSERT_TRUE(CDirectory::Create(URIUtils::AddFileToFolder(disc, "BDMV")));
+  ASSERT_TRUE(CDirectory::Create(stream));
+  // Each clip holds its own name
+  const auto put{[&stream](const std::string& name)
+                 {
+                   CFile file;
+                   return file.OpenForWrite(URIUtils::AddFileToFolder(stream, name), true) &&
+                          file.Write(name.data(), name.size()) == static_cast<ssize_t>(name.size());
+                 }};
+  std::string base{disc};
+  const auto read{
+      [&base]
+      {
+        BD_FILE_H* const file{CBlurayCallback::file_open(&base, "BDMV/STREAM/00001.fmts")};
+        if (!file)
+          return std::string{};
+        std::string name(10, '\0');
+        const int64_t size{file->read(file, reinterpret_cast<uint8_t*>(name.data()), 10)};
+        file->close(file);
+        name.resize(size > 0 ? static_cast<size_t>(size) : 0);
+        return name;
+      }};
+
+  ASSERT_TRUE(put("00001.m2ts"));
+  const std::string backup{read()};
+  ASSERT_TRUE(put("00001.fmts"));
+  const std::string retail{read()};
+  CDirectory::RemoveRecursive(disc);
+
+  EXPECT_EQ("00001.m2ts", backup);
+  EXPECT_EQ("00001.fmts", retail);
+}
+
 // See CBlurayCallback::OpenLock()
 TEST_F(TestBlurayDirectory, ADiscWaitsToBeOpenedWhileAnotherIs)
 {

@@ -233,9 +233,11 @@ public:
     std::filesystem::remove_all(m_root, error);
   }
 
-  void Write(unsigned int clip, const std::vector<uint8_t>& data) const
+  void Write(unsigned int clip,
+             const std::vector<uint8_t>& data,
+             const char* extension = "m2ts") const
   {
-    std::ofstream file(m_root / "BDMV" / "STREAM" / fmt::format("{:05}.m2ts", clip),
+    std::ofstream file(m_root / "BDMV" / "STREAM" / fmt::format("{:05}.{}", clip, extension),
                        std::ios::binary);
     file.write(reinterpret_cast<const char*>(data.data()),
                static_cast<std::streamsize>(data.size()));
@@ -625,6 +627,34 @@ TEST(TestM2TSParser, StreamsOfTheProgramMap)
   StreamMap streams;
   ASSERT_TRUE(CTempDisc().GetStreams(clip.Finish(), streams));
   EXPECT_EQ(streams.size(), 1u);
+  EXPECT_NE(GetVideo(streams, VIDEO_PID), nullptr);
+}
+
+TEST(TestM2TSParser, FmtsClipIsReadFromItsFmtsFile)
+{
+  CClipBuilder fmts({{ENCODING_TYPE::VIDEO_HEVC, VIDEO_PID}});
+  fmts.AddPES(VIDEO_PID, MakeNal({0x46, 0x01}, {0x50})); // access unit delimiter
+  CClipBuilder m2ts({{ENCODING_TYPE::VIDEO_HEVC, VIDEO_PID + 1}});
+  m2ts.AddPES(VIDEO_PID + 1, MakeNal({0x46, 0x01}, {0x50}));
+  const CTempDisc disc;
+  disc.Write(1, fmts.Finish(), "fmts");
+  disc.Write(1, m2ts.Finish());
+
+  StreamMap streams;
+  ASSERT_TRUE(CM2TSParser::GetStreamsFromFile(disc.Root(), 1, "FMTS", streams));
+  EXPECT_NE(GetVideo(streams, VIDEO_PID), nullptr);
+  EXPECT_EQ(GetVideo(streams, VIDEO_PID + 1), nullptr);
+}
+
+TEST(TestM2TSParser, FmtsClipWithoutAnFmtsFileIsReadFromItsM2tsFile)
+{
+  CClipBuilder clip({{ENCODING_TYPE::VIDEO_HEVC, VIDEO_PID}});
+  clip.AddPES(VIDEO_PID, MakeNal({0x46, 0x01}, {0x50})); // access unit delimiter
+  const CTempDisc disc;
+  disc.Write(1, clip.Finish());
+
+  StreamMap streams;
+  ASSERT_TRUE(CM2TSParser::GetStreamsFromFile(disc.Root(), 1, "FMTS", streams));
   EXPECT_NE(GetVideo(streams, VIDEO_PID), nullptr);
 }
 

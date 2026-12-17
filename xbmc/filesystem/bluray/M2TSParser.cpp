@@ -1051,8 +1051,14 @@ std::string GetClipFile(const std::string& path,
                         unsigned int clip,
                         const std::string& clipExtension)
 {
-  return URIUtils::AddFileToFolder(
-      path, "BDMV", "STREAM", fmt::format("{:05}.{}", clip, ::StringUtils::ToLower(clipExtension)));
+  const std::string clipFile{URIUtils::AddFileToFolder(
+      path, "BDMV", "STREAM",
+      fmt::format("{:05}.{}", clip, ::StringUtils::ToLower(clipExtension)))};
+  // An AACS 2.1 clip is NNNNN.fmts on the disc, but backups can hold it as NNNNN.m2ts and keep
+  // the playlist that names it FMTS
+  if (URIUtils::HasExtension(clipFile, ".fmts") && !CFile::Exists(clipFile))
+    return URIUtils::ReplaceExtension(clipFile, ".m2ts");
+  return clipFile;
 }
 } // namespace
 
