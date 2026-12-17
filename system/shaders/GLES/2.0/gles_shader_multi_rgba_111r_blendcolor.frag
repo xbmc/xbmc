@@ -27,7 +27,5 @@ void main()
   gl_FragColor.rgb += 16.0 / 255.0;
 #endif
 
-#if defined(KODI_TRANSFER_PQ)
   gl_FragColor.rgb *= m_sdrPeak;
-#endif
 }

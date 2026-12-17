@@ -1489,7 +1489,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     if (knownDurations == paths.size())
     {
       if (totalDuration > 0)
-        streamDetails.SetVideoDuration(0, totalDuration);
+        streamDetails.SetAllVideoDurations(totalDuration);
 
       // Nfo streamdetails describe the stack as a whole, so they are what it keeps
       if (!tag->HasNFOStreamDetails())
@@ -2796,7 +2796,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
         movieDetails.m_iDbId = lResult;
         movieDetails.SetMediaType(MEDIA::TYPE::EPISODE);
         movieDetails.m_strShowTitle = showInfo ? showInfo->m_strTitle : "";
-        if (movieDetails.m_EpBookmark.timeInSeconds > 0)
+        if (movieDetails.HasEpisodeBookmark())
         {
           movieDetails.m_strFileNameAndPath = path;
           movieDetails.m_EpBookmark.seasonNumber = movieDetails.m_iSeason;

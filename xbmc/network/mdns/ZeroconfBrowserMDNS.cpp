@@ -89,6 +89,7 @@ void DNSSD_API CZeroconfBrowserMDNS::BrowserCallback(DNSServiceRef browser,
       CLog::Log(
           LOGDEBUG,
           "ZeroconfBrowserMDNS::BrowserCallback sent source update announce for path zeroconf://");
+      p_this->ServicesChanged();
     }
   }
   else

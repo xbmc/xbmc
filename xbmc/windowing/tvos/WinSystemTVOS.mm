@@ -539,6 +539,12 @@ bool CWinSystemTVOS::HasCursor()
   return false;
 }
 
+bool CWinSystemTVOS::UseNativeKeyboard()
+{
+  return !CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+      CSettings::SETTING_INPUT_USEAPPLICATIONKEYBOARD);
+}
+
 void CWinSystemTVOS::NotifyAppActiveChange(bool bActivated)
 {
   if (bActivated && m_bWasFullScreenBeforeMinimize &&

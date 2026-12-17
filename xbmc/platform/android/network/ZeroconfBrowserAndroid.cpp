@@ -172,6 +172,8 @@ void CZeroconfBrowserAndroid::removeDiscoveredService(CZeroconfBrowserAndroidDis
 {
   std::unique_lock lock(m_data_guard);
   tDiscoveredServicesMap::iterator browserIt = m_discovered_services.find(browser);
+  if (browserIt == m_discovered_services.end())
+    return;
   //search this service
   std::vector<std::pair<ZeroconfService, unsigned int> >& services = browserIt->second;
   std::vector<std::pair<ZeroconfService, unsigned int> >::iterator serviceIt = services.begin();
@@ -242,12 +244,20 @@ void CZeroconfBrowserAndroidDiscover::onServiceFound(const jni::CJNINsdServiceIn
       ANNOUNCEMENT::SourcesEvent{ANNOUNCEMENT::EVENT::SOURCES::Updated{"zeroconf://"}});
   CLog::Log(LOGDEBUG, "CZeroconfBrowserAndroidDiscover::onServiceFound sent source update announce "
                       "for path zeroconf://");
+  m_browser->ServicesChanged();
 }
 
 void CZeroconfBrowserAndroidDiscover::onServiceLost(const jni::CJNINsdServiceInfo& serviceInfo)
 {
+  CZeroconfBrowser::ZeroconfService s(serviceInfo.getServiceName(), serviceInfo.getServiceType(),
+                                      "local");
   CLog::Log(LOGDEBUG, "CZeroconfBrowserAndroidDiscover::onServiceLost name: {}, type: {}",
-            serviceInfo.getServiceName(), serviceInfo.getServiceType());
+            s.GetName(), s.GetType());
+  m_browser->removeDiscoveredService(this, s);
+
+  CServiceBroker::GetAnnouncementManager()->Announce(
+      ANNOUNCEMENT::SourcesEvent{ANNOUNCEMENT::EVENT::SOURCES::Updated{"zeroconf://"}});
+  m_browser->ServicesChanged();
 }
 
 void CZeroconfBrowserAndroidDiscover::onStartDiscoveryFailed(const std::string& serviceType, int errorCode)

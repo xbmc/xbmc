@@ -205,23 +205,14 @@ void CVideoPlayerAudio::OnStartup()
 
 void CVideoPlayerAudio::UpdatePlayerInfo()
 {
-  std::ostringstream s;
-  s << "aq:" << std::setw(2) << std::min(99, m_messageQueue.GetLevel());
-  s << "% " << std::fixed << std::setprecision(3) << m_messageQueue.GetTimeSize();
-  s << "s, Kb/s:" << std::fixed << std::setprecision(2) << m_audioStats.GetBitrate() / 1024.0;
-
-  // print a/v discontinuity adjustments counter when audio is not resampled (passthrough mode)
-  if (m_synctype == SYNC_DISCON)
-    s << ", a/v corrections (" << m_disconAdjustTimeMs << "ms): " << m_disconAdjustCounter;
-
-  //print the inverse of the resample ratio, since that makes more sense
-  //if the resample ratio is 0.5, then we're playing twice as fast
-  else if (m_synctype == SYNC_RESAMPLE)
-    s << ", rr:" << std::fixed << std::setprecision(5) << 1.0 / m_audioSink.GetResampleRatio();
-
   SInfo info;
-  info.info        = s.str();
-  info.pts         = m_audioSink.GetPlayingPts();
+  info.pts = m_audioSink.GetPlayingPts();
+  info.bitrate = m_audioStats.GetBitrate();
+  info.queueLevel = std::min(99, m_messageQueue.GetLevel());
+  info.syncType = m_synctype;
+  info.disconAdjustCounter = m_disconAdjustCounter;
+  if (m_synctype == SYNC_RESAMPLE)
+    info.resampleRatio = m_audioSink.GetResampleRatio();
   info.passthrough = m_pAudioCodec && m_pAudioCodec->NeedPassthrough();
 
   {
@@ -229,8 +220,8 @@ void CVideoPlayerAudio::UpdatePlayerInfo()
     m_info = info;
   }
 
-  m_processInfo.SetAudioLiveBitRate(m_audioStats.GetBitrate());
-  m_processInfo.SetAudioQueueLevel(std::min(99, m_messageQueue.GetLevel()));
+  m_processInfo.SetAudioLiveBitRate(info.bitrate);
+  m_processInfo.SetAudioQueueLevel(info.queueLevel);
   m_processInfo.SetAudioQueueDataLevel(std::min(99, m_messageQueue.GetLevel(true)));
 }
 
@@ -561,15 +552,21 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
         m_audioSink.Resume();
     }
 
+    const CVideoSettings videoSettings = m_processInfo.GetVideoSettings();
     m_audioSink.SetDynamicRangeCompression(
-        static_cast<long>(m_processInfo.GetVideoSettings().m_VolumeAmplification * 100));
+        static_cast<long>(videoSettings.m_VolumeAmplification * 100));
 
     SetSyncType(audioframe.passthrough);
 
     // downmix
-    double clev = audioframe.hasDownmix ? audioframe.centerMixLevel : M_SQRT1_2;
-    double curDB = 20 * log10(clev);
-    audioframe.centerMixLevel = pow(10, (curDB + m_processInfo.GetVideoSettings().m_CenterMixLevel) / 20);
+    const double clev = audioframe.hasDownmix ? audioframe.centerMixLevel : M_SQRT1_2;
+    if (videoSettings.m_CenterMixLevel == 0)
+      audioframe.centerMixLevel = clev;
+    else
+    {
+      const double curDB = 20 * log10(clev);
+      audioframe.centerMixLevel = pow(10, (curDB + videoSettings.m_CenterMixLevel) / 20);
+    }
     audioframe.hasDownmix = true;
   }
 
@@ -643,15 +640,12 @@ void CVideoPlayerAudio::SetSyncType(bool passthrough)
   if (passthrough && m_synctype == SYNC_RESAMPLE)
     m_synctype = SYNC_DISCON;
 
-  //if SetMaxSpeedAdjust returns false, it means no video is played and we need to use clock feedback
-  double maxspeedadjust = 0.0;
-  if (m_synctype == SYNC_RESAMPLE)
-    maxspeedadjust = m_maxspeedadjust;
-
-  m_pClock->SetMaxSpeedAdjust(maxspeedadjust);
-
   if (m_synctype != m_prevsynctype)
   {
+    //if SetMaxSpeedAdjust returns false, it means no video is played and we need to use clock feedback
+    const double maxspeedadjust = m_synctype == SYNC_RESAMPLE ? m_maxspeedadjust : 0.0;
+    m_pClock->SetMaxSpeedAdjust(maxspeedadjust);
+
     const char *synctypes[] = {"clock feedback", "resample", "invalid"};
     int synctype = (m_synctype >= 0 && m_synctype <= 1) ? m_synctype : 2;
     CLog::Log(LOGDEBUG, "CVideoPlayerAudio:: synctype set to {}: {}", m_synctype,
@@ -733,8 +727,29 @@ bool CVideoPlayerAudio::SwitchCodecIfNeeded()
 
 std::string CVideoPlayerAudio::GetPlayerInfo()
 {
-  std::unique_lock lock(m_info_section);
-  return m_info.info;
+  SInfo info;
+  {
+    std::unique_lock lock(m_info_section);
+    info = m_info;
+  }
+  if (info.syncType == -1)
+    return {};
+
+  std::ostringstream stream;
+  stream << "aq:" << std::setw(2) << info.queueLevel;
+  stream << "% " << std::fixed << std::setprecision(3) << m_messageQueue.GetTimeSize();
+  stream << "s, Kb/s:" << std::fixed << std::setprecision(2) << info.bitrate / 1024.0;
+
+  // print a/v discontinuity adjustments counter when audio is not resampled (passthrough mode)
+  if (info.syncType == SYNC_DISCON)
+    stream << ", a/v corrections (" << m_disconAdjustTimeMs << "ms): " << info.disconAdjustCounter;
+
+  //print the inverse of the resample ratio, since that makes more sense
+  //if the resample ratio is 0.5, then we're playing twice as fast
+  else if (info.syncType == SYNC_RESAMPLE)
+    stream << ", rr:" << std::fixed << std::setprecision(5) << 1.0 / info.resampleRatio;
+
+  return stream.str();
 }
 
 int CVideoPlayerAudio::GetAudioChannels()

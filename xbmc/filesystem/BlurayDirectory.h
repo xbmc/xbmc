@@ -41,8 +41,9 @@ public:
   ~CBlurayDirectory() override;
   CBlurayDirectory(const CBlurayDirectory&) = delete;
   CBlurayDirectory& operator=(const CBlurayDirectory&) = delete;
-  CBlurayDirectory(CBlurayDirectory&&) noexcept = default;
-  CBlurayDirectory& operator=(CBlurayDirectory&&) noexcept = default;
+  //! Not moved either, as a moved directory and the one moved from would both close the disc
+  CBlurayDirectory(CBlurayDirectory&&) = delete;
+  CBlurayDirectory& operator=(CBlurayDirectory&&) = delete;
 
   bool GetDirectory(const CURL& url, CFileItemList& items) override;
   bool Resolve(CFileItem& item) const override;
@@ -172,8 +173,9 @@ private:
   bool m_blurayInitialized{false};
 
 #if defined(HAS_UDFREAD)
-  //! Keeps a disc image's UDF volume mounted for as long as this disc is in use
-  std::optional<CUDFMount> m_udfMount;
+  //! Keeps a disc image's UDF volume mounted, once read from, for as long as this disc is in use.
+  //! It isn't mounted for a request the disc cache answers.
+  std::optional<CUDFKeep> m_udfKeep;
 #endif
 
   std::map<unsigned int, ClipInformation> m_clipCache;

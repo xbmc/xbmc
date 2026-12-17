@@ -8,10 +8,13 @@
 
 #include "ServiceBroker.h"
 #include "XBDateTime.h"
+#include "addons/kodi-dev-kit/include/kodi/c-api/addon-instance/pvr/pvr_epg.h"
 #include "dbwrappers/Database.h"
 #include "filesystem/SpecialProtocol.h"
+#include "pvr/epg/EpgChannelData.h"
 #include "pvr/epg/EpgDatabase.h"
 #include "pvr/epg/EpgInfoTag.h"
+#include "pvr/epg/EpgTagsContainer.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/StringUtils.h"
@@ -30,6 +33,8 @@ namespace
 constexpr int EPG_ID = 1;
 constexpr unsigned int BROADCAST_UID = 4242;
 constexpr unsigned int PERSISTED_BROADCAST_UID = 4243;
+constexpr int CLIENT_ID = 1;
+constexpr int CHANNEL_UID = 1;
 
 // Past the unsigned 32-bit ceiling of 2106-02-07, and so past the signed one of 2038-01-19 as
 // well: a value this size survives neither width, whichever way it is converted.
@@ -111,6 +116,21 @@ private:
 std::string AsText(const CDateTime& value)
 {
   return value.IsValid() ? value.GetAsDBDateTime() : "invalid";
+}
+
+std::shared_ptr<CPVREpgInfoTag> MakeTag(int64_t startTime,
+                                        int64_t endTime,
+                                        const std::string& title,
+                                        unsigned int broadcastId,
+                                        const std::shared_ptr<CPVREpgChannelData>& channelData)
+{
+  EPG_TAG data{};
+  data.iUniqueBroadcastId = broadcastId;
+  data.iUniqueChannelId = CHANNEL_UID;
+  data.strTitle = title.c_str();
+  data.startTime = startTime;
+  data.endTime = endTime;
+  return std::make_shared<CPVREpgInfoTag>(data, CLIENT_ID, channelData, EPG_ID);
 }
 
 } // unnamed namespace
@@ -232,4 +252,48 @@ TEST_F(TestEpgDatabase, ADeleteByRangeBeforeTheFirstTagRemovesTagsStartingInIt)
   ASSERT_TRUE(DeleteTagsByMinEndMaxStartTime(START - 3600, START));
 
   EXPECT_FALSE(HasTagAt(START));
+}
+
+TEST_F(TestEpgDatabase, ABatchUpdateRefreshesAnUnsavedTagStartingAfterStoredTags)
+{
+  const auto channelData{std::make_shared<CPVREpgChannelData>(CLIENT_ID, CHANNEL_UID)};
+  CPVREpgTagsContainer destination{EPG_ID, channelData, m_database};
+
+  constexpr int64_t PENDING_START = END;
+  constexpr int64_t PENDING_END = END + 1800;
+  const auto pending{MakeTag(PENDING_START, PENDING_END, "Pending programme", 100, channelData)};
+  ASSERT_TRUE(destination.UpdateEntry(pending));
+
+  CPVREpgTagsContainer source{EPG_ID, channelData, nullptr};
+  ASSERT_TRUE(
+      source.UpdateEntry(MakeTag(START, END, "Far Future Programme", BROADCAST_UID, channelData)));
+  ASSERT_TRUE(source.UpdateEntry(
+      MakeTag(PENDING_START, PENDING_END, "Updated pending programme", 100, channelData)));
+
+  ASSERT_TRUE(destination.UpdateEntries(source));
+
+  EXPECT_EQ("Updated pending programme", pending->Title());
+}
+
+TEST_F(TestEpgDatabase, ABatchUpdateRefreshesAnUnsavedTagOverlappedByAnotherUnsavedTag)
+{
+  const auto channelData{std::make_shared<CPVREpgChannelData>(CLIENT_ID, CHANNEL_UID)};
+  CPVREpgTagsContainer destination{EPG_ID, channelData, m_database};
+
+  constexpr int64_t FIRST_START = START + 1800;
+  constexpr int64_t FIRST_END = END + 1800;
+  constexpr int64_t SECOND_START = END;
+  constexpr int64_t SECOND_END = END + 1800;
+  const auto first{MakeTag(FIRST_START, FIRST_END, "Pending programme", 100, channelData)};
+  ASSERT_TRUE(destination.UpdateEntry(first));
+  ASSERT_TRUE(destination.UpdateEntry(
+      MakeTag(SECOND_START, SECOND_END, "Following pending programme", 101, channelData)));
+
+  CPVREpgTagsContainer source{EPG_ID, channelData, nullptr};
+  ASSERT_TRUE(source.UpdateEntry(
+      MakeTag(FIRST_START, FIRST_END, "Updated pending programme", 100, channelData)));
+
+  ASSERT_TRUE(destination.UpdateEntries(source));
+
+  EXPECT_EQ("Updated pending programme", first->Title());
 }

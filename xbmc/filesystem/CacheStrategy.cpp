@@ -337,6 +337,11 @@ int64_t CDoubleCache::WaitForData(uint32_t iMinAvail, std::chrono::milliseconds 
   return m_pCache->WaitForData(iMinAvail, timeout);
 }
 
+CEvent& CDoubleCache::GetSpaceEvent()
+{
+  return m_pCache->GetSpaceEvent();
+}
+
 bool CDoubleCache::IsReadPositionValid()
 {
   return m_pCache->IsReadPositionValid();

@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 #include <ppl.h>
 
@@ -105,6 +106,13 @@ const PlaneTextures* FindTextures(AVPixelFormat format)
 }
 } // namespace
 
+struct CRendererShaders::PlaneCache
+{
+  using Key = std::tuple<ID3D11Resource*, unsigned, DXGI_FORMAT>;
+  ID3D11Resource* array{nullptr};
+  std::map<Key, ComPtr<ID3D11ShaderResourceView>> views;
+};
+
 CRendererBase* CRendererShaders::Create(CVideoSettings& videoSettings)
 {
   return new CRendererShaders(videoSettings);
@@ -160,9 +168,28 @@ std::vector<AVPixelFormat> CRendererShaders::GetRenderFormats()
 CRendererShaders::CRendererShaders(CVideoSettings& videoSettings) : CRendererHQ(videoSettings)
 {
   m_renderMethodName = "Pixel Shaders";
+  Register();
 }
 
-CRendererShaders::~CRendererShaders() = default;
+CRendererShaders::~CRendererShaders()
+{
+  Unregister();
+}
+
+void CRendererShaders::ResetShaderResources()
+{
+  m_intermediateState = {};
+  if (auto cache = m_planeCache.lock())
+    *cache = {};
+  for (const auto& buffer : m_renderBuffers)
+  {
+    if (buffer)
+      static_cast<CRenderBufferImpl*>(buffer.get())->ResetViews();
+  }
+#if defined(TARGET_WINDOWS_STORE)
+  ResetDolbyVisionEffect();
+#endif
+}
 
 bool CRendererShaders::Supports(ERENDERFEATURE feature) const
 {
@@ -183,6 +210,7 @@ bool CRendererShaders::Supports(ESCALINGMETHOD method) const
 
 bool CRendererShaders::Configure(const VideoPicture& picture, float fps, unsigned orientation)
 {
+  ResetShaderResources();
   if (__super::Configure(picture, fps, orientation))
   {
     m_format = picture.videoBuffer->GetFormat();
@@ -198,9 +226,6 @@ bool CRendererShaders::Configure(const VideoPicture& picture, float fps, unsigne
     m_srcPrimaries = picture.color_primaries;
     DXGI_FORMAT intermediateFormat = CalcIntermediateTargetFormat();
 #if defined(TARGET_WINDOWS_STORE)
-    m_dvEffect.reset();
-    m_dvOutput = nullptr;
-    m_dvFrameIdx = UINT64_MAX;
     m_dvUpload.Release();
     m_dolbyVisionEffect =
         picture.doviRpu && IsDolbyVisionEffectFormat(picture.videoBuffer->GetFormat());
@@ -259,7 +284,7 @@ void CRendererShaders::RenderImpl(CD3DTexture& target, CRect& sourceRect, CPoint
   DX::DeviceResources::Get()->GetD3DContext()->RSSetViewports(1, &viewPort);
   DX::Windowing()->ResetScissors();
 
-  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex];
+  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex].get();
 
   // view sized target: convert and scale in one pass, the output pass then copies 1:1
   const bool viewSized = target.GetWidth() != m_sourceWidth || target.GetHeight() != m_sourceHeight;
@@ -280,6 +305,7 @@ void CRendererShaders::RenderImpl(CD3DTexture& target, CRect& sourceRect, CPoint
       ReorderDrawPoints(CRect(destPoints[0], destPoints[2]), destPoints);
     return;
   }
+  m_dvCopiedTarget = nullptr;
 #endif
 
   CPoint dstPoints[4];
@@ -313,19 +339,25 @@ void CRendererShaders::RenderImpl(CD3DTexture& target, CRect& sourceRect, CPoint
 }
 
 #if defined(TARGET_WINDOWS_STORE)
+void CRendererShaders::ResetDolbyVisionEffect()
+{
+  m_dvEffect.reset();
+  m_dvOutput = nullptr;
+  m_dvCopiedTarget = nullptr;
+  m_dvFrameIdx = UINT64_MAX;
+}
+
 void CRendererShaders::DisableDolbyVisionEffect(const char* reason)
 {
   // Not retried until the next Configure(): ProcessHDR() would otherwise switch the HDMI output
   // in and out of Dolby Vision mode.
   CLog::LogF(LOGERROR, "{}, Dolby Vision effect disabled for this stream", reason);
-  m_dvEffect.reset();
-  m_dvOutput = nullptr;
-  m_dvFrameIdx = UINT64_MAX;
+  ResetDolbyVisionEffect();
   m_dolbyVisionEffect = false;
   CreateIntermediateTarget(m_sourceWidth, m_sourceHeight, false, CalcIntermediateTargetFormat());
   m_reuseIntermediate = false;
   if (m_iNumBuffers)
-    StopDolbyVisionOutput(m_renderBuffers[m_iBufferIndex]);
+    StopDolbyVisionOutput(m_renderBuffers[m_iBufferIndex].get());
 }
 
 bool CRendererShaders::RenderDolbyVision(CD3DTexture& target, CRenderBuffer* buf)
@@ -342,8 +374,8 @@ bool CRendererShaders::RenderDolbyVision(CD3DTexture& target, CRenderBuffer* buf
       m_dvEffectDolbyVisionOutput != m_DolbyVisionOutput)
   {
     m_dvEffectDolbyVisionOutput = m_DolbyVisionOutput;
-    m_dvOutput = nullptr;
-    m_dvFrameIdx = UINT64_MAX;
+    ResetDolbyVisionEffect();
+    m_reuseIntermediate = false;
     m_dvEffect =
         OpenEffect(hdr, m_fps,
                    GetStreamInfo(*buf->doviRpu, buf->color_space, buf->color_transfer,
@@ -392,11 +424,18 @@ bool CRendererShaders::RenderDolbyVision(CD3DTexture& target, CRenderBuffer* buf
     }
     // without new output the target keeps showing the previous one
     if (output)
+    {
       m_dvOutput = output;
+      // The effect can reuse a texture for a different picture.
+      m_dvCopiedTarget = nullptr;
+    }
   }
 
   if (!m_dvOutput)
     return false;
+
+  if (m_dvCopiedTarget && m_dvCopiedTarget == target.Get())
+    return true;
 
   D3D11_TEXTURE2D_DESC desc;
   m_dvOutput->GetDesc(&desc);
@@ -405,6 +444,7 @@ bool CRendererShaders::RenderDolbyVision(CD3DTexture& target, CRenderBuffer* buf
       1};
   DX::DeviceResources::Get()->GetD3DContext()->CopySubresourceRegion(target.Get(), 0, 0, 0, 0,
                                                                      m_dvOutput, 0, &box);
+  m_dvCopiedTarget = target.Get();
   return true;
 }
 
@@ -439,7 +479,7 @@ void CRendererShaders::CheckVideoParameters()
 {
   __super::CheckVideoParameters();
 
-  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex];
+  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex].get();
   if (buf->primaries != m_srcPrimaries)
   {
     // source params is changed, reset shader
@@ -485,6 +525,11 @@ void CRendererShaders::UpdateVideoFilters()
   CreateIntermediateTarget(viewSized ? m_viewWidth : m_sourceWidth,
                            viewSized ? m_viewHeight : m_sourceHeight, false,
                            m_IntermediateTarget.GetFormat());
+#if defined(TARGET_WINDOWS_STORE)
+  // Rebuilding the output shader or the intermediate target invalidates the base state.
+  if (m_intermediateState.bufferIndex < 0)
+    m_dvCopiedTarget = nullptr;
+#endif
 }
 
 bool CRendererShaders::IsHWPicSupported(const VideoPicture& picture)
@@ -540,14 +585,24 @@ DXGI_FORMAT CRendererShaders::CalcIntermediateTargetFormat() const
 
 CRenderBuffer* CRendererShaders::CreateBuffer()
 {
-  return new CRenderBufferImpl(m_format, m_sourceWidth, m_sourceHeight);
+#if defined(TARGET_WINDOWS_STORE)
+  if (!m_iNumBuffers)
+    m_dvCopiedTarget = nullptr;
+#endif
+  return new CRenderBufferImpl(*this);
 }
 
-CRendererShaders::CRenderBufferImpl::CRenderBufferImpl(AVPixelFormat av_pix_format, unsigned width, unsigned height)
-  : CRenderBuffer(av_pix_format, width, height)
+CRendererShaders::CRenderBufferImpl::CRenderBufferImpl(CRendererShaders& renderer)
+  : CRenderBuffer(renderer.m_format, renderer.m_sourceWidth, renderer.m_sourceHeight)
 {
   if (av_format == AV_PIX_FMT_D3D11VA_VLD)
   {
+    m_planeCache = renderer.m_planeCache.lock();
+    if (!m_planeCache)
+    {
+      m_planeCache = std::make_shared<PlaneCache>();
+      renderer.m_planeCache = m_planeCache;
+    }
     m_viewCount = 2;
     return;
   }
@@ -638,6 +693,16 @@ unsigned CRendererShaders::CRenderBufferImpl::GetViewCount() const
   return m_viewCount;
 }
 
+HRESULT CRendererShaders::CRenderBufferImpl::GetResource(ID3D11Resource** ppResource,
+                                                         unsigned* index) const
+{
+  const HRESULT hr = __super::GetResource(ppResource, index);
+  // Even a Dolby Vision frame that needs no views can replace the entire decoder array.
+  if (SUCCEEDED(hr) && m_planeCache && m_planeCache->array && m_planeCache->array != *ppResource)
+    *m_planeCache = {};
+  return hr;
+}
+
 ID3D11View* CRendererShaders::CRenderBufferImpl::GetView(unsigned viewIdx)
 {
   if (videoBuffer->GetFormat() == AV_PIX_FMT_D3D11VA_VLD &&
@@ -660,10 +725,17 @@ ID3D11View* CRendererShaders::CRenderBufferImpl::GetView(unsigned viewIdx)
     if (!textures)
       return nullptr;
 
-    CD3D11_SHADER_RESOURCE_VIEW_DESC srvDesc(D3D11_SRV_DIMENSION_TEXTURE2DARRAY,
-                                             viewIdx ? textures->others : textures->first, 0, 1,
-                                             arrayIdx, 1);
+    const DXGI_FORMAT format = viewIdx ? textures->others : textures->first;
+    const PlaneCache::Key key{pResource.Get(), arrayIdx, format};
+    auto& cache = *m_planeCache;
+    if (const auto it = cache.views.find(key); it != cache.views.end())
+    {
+      m_planes[viewIdx] = it->second;
+      return m_planes[viewIdx].Get();
+    }
 
+    CD3D11_SHADER_RESOURCE_VIEW_DESC srvDesc(D3D11_SRV_DIMENSION_TEXTURE2DARRAY, format, 0, 1,
+                                             arrayIdx, 1);
     ComPtr<ID3D11Device> pD3DDevice = DX::DeviceResources::Get()->GetD3DDevice();
     if (FAILED(pD3DDevice->CreateShaderResourceView(pResource.Get(), &srvDesc, &m_planes[viewIdx])))
     {
@@ -671,6 +743,22 @@ ID3D11View* CRendererShaders::CRenderBufferImpl::GetView(unsigned viewIdx)
       return nullptr;
     }
 
+    if (!cache.array)
+    {
+      ComPtr<ID3D11Texture2D> texture;
+      if (FAILED(pResource.As(&texture)))
+        return m_planes[viewIdx].Get();
+
+      D3D11_TEXTURE2D_DESC desc;
+      texture->GetDesc(&desc);
+      if (desc.ArraySize > 1)
+        cache.array = pResource.Get();
+
+      constexpr size_t MAX_STANDALONE_VIEWS = 32;
+      if (cache.array || cache.views.size() >= MAX_STANDALONE_VIEWS)
+        cache.views.clear();
+    }
+    cache.views.emplace(key, m_planes[viewIdx]);
     return m_planes[viewIdx].Get();
   }
 
@@ -680,7 +768,11 @@ ID3D11View* CRendererShaders::CRenderBufferImpl::GetView(unsigned viewIdx)
 void CRendererShaders::CRenderBufferImpl::ReleasePicture()
 {
   __super::ReleasePicture();
+  ResetViews();
+}
 
+void CRendererShaders::CRenderBufferImpl::ResetViews()
+{
   m_planes[0] = nullptr;
   m_planes[1] = nullptr;
 }

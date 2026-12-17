@@ -9,10 +9,13 @@
 #include "WinSystemWasmGLESContext.h"
 
 #include "OSScreenSaverWasm.h"
+#include "ServiceBroker.h"
 #include "VideoSyncWasm.h"
 #include "WasmClipboard.h"
 #include "WasmVsync.h"
 #include "WebGLCommit.h"
+#include "cores/RetroPlayer/process/wasm/RPProcessInfoWasm.h"
+#include "cores/RetroPlayer/rendering/VideoRenderers/RPRendererOpenGLES.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecWebCodecs.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecWebCodecsBridge.h"
 #include "cores/VideoPlayer/Process/wasm/ProcessInfoWasm.h"
@@ -22,6 +25,8 @@
 #include "cores/VideoPlayer/VideoRenderers/RenderFactory.h"
 #include "rendering/gles/ScreenshotSurfaceGLES.h"
 #include "settings/DisplaySettings.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WindowSystemFactory.h"
@@ -135,6 +140,9 @@ bool CWinSystemWasmGLESContext::InitWindowSystem()
   CLinuxRendererGLES::Register();
   CRendererWebCodecs::Register();
   CRendererWasmMedia::Register();
+  KODI::RETRO::CRPProcessInfoWasm::Register();
+  KODI::RETRO::CRPProcessInfoWasm::RegisterRendererFactory(
+      new KODI::RETRO::CRendererFactoryOpenGLES);
   CScreenshotSurfaceGLES::Register();
 
   int initW = 0;
@@ -309,6 +317,12 @@ std::unique_ptr<CVideoSync> CWinSystemWasmGLESContext::GetVideoSync(CVideoRefere
 std::string CWinSystemWasmGLESContext::GetClipboardText()
 {
   return WASM_CLIPBOARD::ConsumePendingPasteText();
+}
+
+bool CWinSystemWasmGLESContext::UseNativeKeyboard()
+{
+  return !CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+      CSettings::SETTING_INPUT_USEAPPLICATIONKEYBOARD);
 }
 
 std::unique_ptr<KODI::WINDOWING::IOSScreenSaver> CWinSystemWasmGLESContext::GetOSScreenSaverImpl()

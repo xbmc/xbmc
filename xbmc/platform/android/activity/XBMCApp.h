@@ -17,12 +17,16 @@
 #include "JNIXBMCMediaSession.h"
 #include "interfaces/IAnnouncer.h"
 #include "platform/xbmc.h"
+#include "threads/Condition.h"
+#include "threads/CriticalSection.h"
 #include "threads/Event.h"
+#include "threads/SharedSection.h"
 #include "utils/Geometry.h"
 
 #include <atomic>
 #include <map>
 #include <memory>
+#include <shared_mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -146,7 +150,26 @@ public:
   void Quit();
   bool IsExiting() const { return m_exiting; }
 
-  std::shared_ptr<CNativeWindow> GetNativeWindow(int timeout) const;
+  /*!
+   * \brief Returns the main window, or nullptr if there is none. Until Kodi runs, waits for the
+   * window or the activity to finish.
+   */
+  std::shared_ptr<CNativeWindow> GetNativeWindow() const;
+  /*!
+   * \brief Whether window is the current main window. Never waits.
+   */
+  bool IsNativeWindow(const std::shared_ptr<CNativeWindow>& window) const;
+
+  /*!
+   * \brief Called by Kodi as it enters its loop, and as it takes its services down. The latter
+   * waits up to 5 s for calls from Java threads in progress.
+   */
+  static void SetKodiRunning(bool running);
+  /*!
+   * \brief Lets a call from a Java thread use Kodi's services, which only exist while Kodi runs.
+   * \return A lock that keeps them up until it is released, unlocked if Kodi doesn't run.
+   */
+  static std::shared_lock<CSharedSection> LockRunningKodi();
 
   bool SetBuffersGeometry(int width, int height, int format);
   static int android_printf(const char *format, ...);
@@ -198,6 +221,11 @@ public:
   void InitFrameCallback(CVideoSyncAndroid* syncImpl);
   void DeinitFrameCallback();
 
+  /*!
+   * \brief Updates the display modes if the display has changed. Only call on Kodi's thread.
+   */
+  void UpdateDisplayModes();
+
   // Application slow ping
   void ProcessSlow();
 
@@ -224,6 +252,7 @@ private:
   std::unique_ptr<jni::CJNIXBMCMainView> m_mainView;
   std::unique_ptr<jni::CJNIXBMCMediaSession> m_mediaSession;
   std::string GetFilenameFromIntent(const CJNIIntent &intent);
+  void HandleIntent(CJNIIntent intent);
 
   void run();
   void stop();
@@ -243,12 +272,12 @@ private:
   bool m_hdmiSource{false};
   bool m_wakeUp{false};
   bool m_aeReset{false};
+  std::atomic<bool> m_displayModesChanged{false};
   bool m_hdmiPlugged{true};
   bool m_mediaSessionUpdated{false};
   IInputDeviceCallbacks* m_inputDeviceCallbacks{nullptr};
   IInputDeviceEventHandler* m_inputDeviceEventHandler{nullptr};
   bool m_hasReqVisible{false};
-  bool m_firstrun{true};
   std::atomic<bool> m_exiting{false};
   int m_exitCode{0};
   bool m_bResumePlayback{false};
@@ -256,20 +285,40 @@ private:
   mutable CCriticalSection m_applicationsMutex;
   mutable std::vector<androidPackage> m_applications;
 
-  std::shared_ptr<CNativeWindow> m_window;
+  void SetNativeWindow(std::shared_ptr<CNativeWindow> window);
+
+  mutable CCriticalSection m_windowSection;
+  mutable XbmcThreads::ConditionVariable m_windowCondition;
+  std::shared_ptr<CNativeWindow> m_window; // guarded by m_windowSection
+
+  // Static, as calls from Java threads can come before this instance exists and after it is gone.
+  // For the same reason, the section is never destroyed.
+  // Read under m_runningSection, and also without it
+  static inline std::atomic<bool> m_kodiRunning{false};
+  static inline CSharedSection* const m_runningSection{new CSharedSection};
+
+  CCriticalSection m_intentsSection;
+  std::vector<CJNIIntent> m_intents; // guarded by m_intentsSection
+  bool m_handlingIntents{false}; // only used on Kodi's thread
 
   CVideoSyncAndroid* m_syncImpl{nullptr};
   CEvent m_vsyncEvent;
   CEvent m_displayChangeEvent;
+  // Callbacks waiting for Kodi's thread, which then must not wait for the UI thread in turn
+  std::atomic<int> m_waitsForKodi{0};
+  void SendMsgFromCallback(uint32_t messageId,
+                           int param1 = -1,
+                           int param2 = -1,
+                           void* payload = nullptr);
 
-  bool XBMC_DestroyDisplay();
-  bool XBMC_SetupDisplay();
+  void XBMC_DestroyDisplay();
+  void XBMC_SetupDisplay();
 
   void OnSleep();
   void OnWakeup();
 
   uint32_t m_playback_state{0};
-  int64_t m_frameTimeNanos{0};
+  std::atomic<int64_t> m_frameTimeNanos{0};
   float m_refreshRate{0.0f};
 
 public:

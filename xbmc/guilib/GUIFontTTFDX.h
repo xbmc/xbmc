@@ -18,7 +18,6 @@
 #include "threads/CriticalSection.h"
 
 #include <atomic>
-#include <list>
 #include <memory>
 #include <vector>
 
@@ -56,13 +55,10 @@ protected:
   void DeleteHardwareTexture() override;
 
 private:
-  static void AddReference(CGUIFontTTFDX* font, CD3DBuffer* pBuffer);
-  static void ClearReference(CGUIFontTTFDX* font, CD3DBuffer* pBuffer);
-
   std::unique_ptr<CD3DTexture> m_speedupTexture; // extra texture to speed up reallocations
-  std::list<CD3DBuffer*> m_buffers;
   bool m_scissorClip{false};
 
+  static std::atomic<unsigned int> m_fontCount;
   static CCriticalSection m_staticIndexBufferSection;
   static std::atomic<bool> m_staticIndexBufferCreated;
   static Microsoft::WRL::ComPtr<ID3D11Buffer> m_staticIndexBuffer;

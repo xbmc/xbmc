@@ -48,6 +48,7 @@ class CPtsTracker
     double CalcFrameDuration(); //calculates the frame duration from m_pattern
 
     std::vector<double> m_pattern, m_lastPattern; //the last saved pattern
+    std::vector<double> m_candidatePattern; //reused buffer for GetPattern() results
     double m_frameduration;        //frameduration exposed to VideoPlayer, used for calculating the fps
     double m_maxframeduration;     //Max value detected for frame duration (for VFR files case)
     double m_minframeduration;     //Min value detected for frame duration (for VFR files case)

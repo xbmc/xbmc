@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 
 #include <d3dcompiler.h>
 
@@ -37,16 +38,26 @@ using namespace Microsoft::WRL;
 
 namespace
 {
-class CStencilState
+bool IsFontShader(size_t shader)
+{
+  return shader == SHADER_METHOD_RENDER_FONT || shader == SHADER_METHOD_RENDER_FONT_SHADER_CLIP ||
+         shader == SHADER_METHOD_RENDER_FONT_RGBA ||
+         shader == SHADER_METHOD_RENDER_FONT_RGBA_SHADER_CLIP;
+}
+} // namespace
+
+class CGUIShaderDX::CStencilState
 {
 public:
+  explicit CStencilState(CGUIShaderDX& shader) : m_shader(shader) {}
+
   ~CStencilState()
   {
     if (m_context)
       m_context->OMSetDepthStencilState(m_state.Get(), m_reference);
   }
 
-  bool Apply(STENCIL_LAYER mask = STENCIL_LAYER::NONE)
+  bool Apply(ID3D11DeviceContext* context, STENCIL_LAYER mask = STENCIL_LAYER::NONE)
   {
     const auto layer = CServiceBroker::GetWinSystem()->GetGfxContext().GetStencilLayer();
     if (layer == STENCIL_LAYER::INVALID)
@@ -54,9 +65,19 @@ public:
     if (layer == STENCIL_LAYER::NONE && mask == STENCIL_LAYER::NONE)
       return true;
 
-    const auto device = DX::DeviceResources::Get();
-    m_context = device->GetD3DContext();
+    m_context = context;
     m_context->OMGetDepthStencilState(&m_state, &m_reference);
+
+    auto& cache = m_shader.m_stencilStates;
+    const auto cached = std::ranges::find_if(
+        cache, [&](const StencilStateEntry& entry)
+        { return entry.base == m_state && entry.layer == layer && entry.mask == mask; });
+    if (cached != cache.end())
+    {
+      m_context->OMSetDepthStencilState(cached->state.Get(), 0xff);
+      return true;
+    }
+
     CD3D11_DEPTH_STENCIL_DESC desc(D3D11_DEFAULT);
     if (m_state)
       m_state->GetDesc(&desc);
@@ -79,21 +100,22 @@ public:
     }
 
     ComPtr<ID3D11DepthStencilState> state;
-    if (FAILED(device->GetD3DDevice()->CreateDepthStencilState(&desc, &state)))
+    if (FAILED(DX::DeviceResources::Get()->GetD3DDevice()->CreateDepthStencilState(&desc, &state)))
     {
       CLog::LogF(LOGERROR, "Failed to create GUI stencil state.");
       return false;
     }
+    cache.push_back({m_state, layer, mask, state});
     m_context->OMSetDepthStencilState(state.Get(), 0xff);
     return true;
   }
 
 private:
+  CGUIShaderDX& m_shader;
   ID3D11DeviceContext* m_context{nullptr};
   ComPtr<ID3D11DepthStencilState> m_state;
   UINT m_reference{0};
 };
-} // namespace
 
 // shaders bytecode holder
 // clang-format off
@@ -329,11 +351,18 @@ void CGUIShaderDX::Begin(unsigned int flags)
 
   if (m_currentShader != flags)
   {
+    // the font constants are only uploaded for the font shaders
+    if (IsFontShader(m_currentShader) != IsFontShader(flags))
+      m_bIsWVPDirty = true;
     m_currentShader = flags;
     m_shaders[m_currentShader].m_vs->BindShader();
     m_shaders[m_currentShader].m_ps.BindShader();
   }
-  ClipToScissorParams();
+
+  // get current GUI transform
+  const TransformMatrix& guiMatrix = CServiceBroker::GetWinSystem()->GetGfxContext().GetGUIMatrix();
+  if (m_clipDirty || std::memcmp(m_clipGuiMatrix, guiMatrix.m, sizeof(m_clipGuiMatrix)) != 0)
+    ClipToScissorParams(guiMatrix);
 }
 
 void CGUIShaderDX::End()
@@ -352,24 +381,25 @@ void CGUIShaderDX::DrawQuad(Vertex& v1, Vertex& v2, Vertex& v3, Vertex& v4, STEN
   if (!m_bCreated)
     return;
 
-  CStencilState stencil;
-  if (!stencil.Apply(mask))
+  const auto device = DX::DeviceResources::Get();
+  ID3D11DeviceContext* context = device->GetD3DContext();
+
+  CStencilState stencil(*this);
+  if (!stencil.Apply(context, mask))
     return;
 
-  ApplyChanges();
-
-  ComPtr<ID3D11DeviceContext> pContext = DX::DeviceResources::Get()->GetD3DContext();
+  ApplyChanges(context, device->IsTransferPQ());
 
   // update vertex buffer
   D3D11_MAPPED_SUBRESOURCE resource;
-  if (SUCCEEDED(pContext->Map(m_pVertexBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &resource)))
+  if (SUCCEEDED(context->Map(m_pVertexBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &resource)))
   {
     // we are using strip topology
     Vertex vertices[4] = { v2, v3, v1, v4 };
     memcpy(resource.pData, &vertices, sizeof(Vertex) * 4);
-    pContext->Unmap(m_pVertexBuffer.Get(), 0);
+    context->Unmap(m_pVertexBuffer.Get(), 0);
     // Draw primitives
-    pContext->Draw(4, 0);
+    context->Draw(4, 0);
   }
 }
 
@@ -379,13 +409,15 @@ void CGUIShaderDX::DrawStencilQuad(const CRect& rect, STENCIL_LAYER mask)
     return;
 
   const auto device = DX::DeviceResources::Get();
-  CD3D11_BLEND_DESC desc(D3D11_DEFAULT);
-  desc.RenderTarget[0].RenderTargetWriteMask = 0;
-  ComPtr<ID3D11BlendState> colorWriteDisabled;
-  if (FAILED(device->GetD3DDevice()->CreateBlendState(&desc, &colorWriteDisabled)))
+  if (!m_colorWriteDisabledState)
   {
-    CLog::LogF(LOGERROR, "Failed to disable color writes for GUI stencil.");
-    return;
+    CD3D11_BLEND_DESC desc(D3D11_DEFAULT);
+    desc.RenderTarget[0].RenderTargetWriteMask = 0;
+    if (FAILED(device->GetD3DDevice()->CreateBlendState(&desc, &m_colorWriteDisabledState)))
+    {
+      CLog::LogF(LOGERROR, "Failed to disable color writes for GUI stencil.");
+      return;
+    }
   }
 
   auto* context = device->GetD3DContext();
@@ -393,7 +425,7 @@ void CGUIShaderDX::DrawStencilQuad(const CRect& rect, STENCIL_LAYER mask)
   float factors[4];
   UINT sampleMask;
   context->OMGetBlendState(&blend, factors, &sampleMask);
-  context->OMSetBlendState(colorWriteDisabled.Get(), nullptr, 0xffffffff);
+  context->OMSetBlendState(m_colorWriteDisabledState.Get(), nullptr, 0xffffffff);
 
   const auto shader = m_currentShader;
   const float depth = m_depth;
@@ -412,7 +444,6 @@ void CGUIShaderDX::DrawStencilQuad(const CRect& rect, STENCIL_LAYER mask)
   SetWorld(world);
   SetDepth(depth);
   Begin(static_cast<unsigned int>(shader));
-  ApplyChanges();
   context->OMSetBlendState(blend.Get(), factors, sampleMask);
 }
 
@@ -421,12 +452,15 @@ void CGUIShaderDX::DrawIndexed(unsigned int indexCount, unsigned int startIndex,
   if (!m_bCreated)
     return;
 
-  CStencilState stencil;
-  if (!stencil.Apply())
+  const auto device = DX::DeviceResources::Get();
+  ID3D11DeviceContext* context = device->GetD3DContext();
+
+  CStencilState stencil(*this);
+  if (!stencil.Apply(context))
     return;
 
-  ApplyChanges();
-  DX::DeviceResources::Get()->GetD3DContext()->DrawIndexed(indexCount, startIndex, startVertex);
+  ApplyChanges(context, device->IsTransferPQ());
+  context->DrawIndexed(indexCount, startIndex, startVertex);
 }
 
 void CGUIShaderDX::Draw(unsigned int vertexCount, unsigned int startVertex)
@@ -434,12 +468,15 @@ void CGUIShaderDX::Draw(unsigned int vertexCount, unsigned int startVertex)
   if (!m_bCreated)
     return;
 
-  CStencilState stencil;
-  if (!stencil.Apply())
+  const auto device = DX::DeviceResources::Get();
+  ID3D11DeviceContext* context = device->GetD3DContext();
+
+  CStencilState stencil(*this);
+  if (!stencil.Apply(context))
     return;
 
-  ApplyChanges();
-  DX::DeviceResources::Get()->GetD3DContext()->Draw(vertexCount, startVertex);
+  ApplyChanges(context, device->IsTransferPQ());
+  context->Draw(vertexCount, startVertex);
 }
 
 void CGUIShaderDX::SetShaderViews(unsigned int numViews, ID3D11ShaderResourceView** views)
@@ -457,11 +494,15 @@ void CGUIShaderDX::Release()
   m_pVPBuffer = nullptr;
   m_pSampLinear = nullptr;
   m_pSampNearestNeighbor = nullptr;
+  m_stencilStates.clear();
+  m_colorWriteDisabledState = nullptr;
   m_bCreated = false;
 }
 
 void CGUIShaderDX::SetViewPort(D3D11_VIEWPORT viewPort)
 {
+  m_clipDirty = true;
+
   if (!m_pVPBuffer)
     return;
 
@@ -495,6 +536,7 @@ void CGUIShaderDX::Project(float& x, float& y, float& z) const
 void XM_CALLCONV CGUIShaderDX::SetWVP(const XMMATRIX& w, const XMMATRIX& v, const XMMATRIX& p)
 {
   m_bIsWVPDirty = true;
+  m_clipDirty = true;
   m_cbWorldViewProj.SetWVP(w, v, p);
 }
 
@@ -507,19 +549,42 @@ void CGUIShaderDX::SetWorld(const XMMATRIX& value)
 void CGUIShaderDX::SetView(const XMMATRIX& value)
 {
   m_bIsWVPDirty = true;
+  m_clipDirty = true;
   m_cbWorldViewProj.SetView(value);
 }
 
 void CGUIShaderDX::SetProjection(const XMMATRIX& value)
 {
   m_bIsWVPDirty = true;
+  m_clipDirty = true;
   m_cbWorldViewProj.SetProjection(value);
 }
 
 void CGUIShaderDX::SetDepth(const float depth)
 {
+  if (depth == m_depth)
+    return;
+
   m_bIsWVPDirty = true;
   m_depth = depth;
+}
+
+void CGUIShaderDX::SetColorParams(bool limitedRange, bool transferPQ, float sdrPeakLuminance)
+{
+  const float blackLevel = limitedRange ? 16.f / 255.f : 0.f;
+  const float colorRange = limitedRange ? (235.f - 16.f) / 255.f : 1.0f;
+  const float sdrPeakLum = transferPQ ? 10000.0f / std::max(1.0f, sdrPeakLuminance) : 0.0f;
+  const int pq = transferPQ ? 1 : 0;
+
+  if (blackLevel == m_blackLevel && colorRange == m_colorRange && sdrPeakLum == m_sdrPeakLum &&
+      pq == m_PQ)
+    return;
+
+  m_blackLevel = blackLevel;
+  m_colorRange = colorRange;
+  m_sdrPeakLum = sdrPeakLum;
+  m_PQ = pq;
+  m_bIsWVPDirty = true;
 }
 
 void CGUIShaderDX::SetShaderClip(float x1, float y1, float x2, float y2)
@@ -540,13 +605,20 @@ void CGUIShaderDX::SetTexStep(float stepX, float stepY, float stepX2, float step
   m_texStep2.y = stepY2;
 }
 
-void CGUIShaderDX::ApplyChanges(void)
+void CGUIShaderDX::ApplyChanges(ID3D11DeviceContext* pContext, bool transferPQ)
 {
-  ComPtr<ID3D11DeviceContext> pContext = DX::DeviceResources::Get()->GetD3DContext();
   if (pContext == nullptr)
   {
     CLog::LogF(LOGERROR, "Unable to retrieve device context.");
     return;
+  }
+
+  if (static_cast<int>(transferPQ) != m_PQ)
+  {
+    m_PQ = transferPQ ? 1 : 0;
+    m_sdrPeakLum =
+        transferPQ ? 10000.0f / std::max(1.0f, DX::Windowing()->GetGuiSdrPeakLuminance()) : 0.0f;
+    m_bIsWVPDirty = true;
   }
 
   D3D11_MAPPED_SUBRESOURCE res;
@@ -559,10 +631,7 @@ void CGUIShaderDX::ApplyChanges(void)
     // Vertex shader constants
     buffer->wvp = m_cbWorldViewProj.GetWVP();
 
-    if (m_currentShader == SHADER_METHOD_RENDER_FONT ||
-        m_currentShader == SHADER_METHOD_RENDER_FONT_SHADER_CLIP ||
-        m_currentShader == SHADER_METHOD_RENDER_FONT_RGBA ||
-        m_currentShader == SHADER_METHOD_RENDER_FONT_RGBA_SHADER_CLIP)
+    if (IsFontShader(m_currentShader))
     {
       buffer->m_shaderClip = m_shaderClip;
       buffer->m_texStep = m_texStep;
@@ -573,11 +642,10 @@ void CGUIShaderDX::ApplyChanges(void)
     buffer->depth = m_depth / 2.f + 0.5f;
 
     // Pixel shader constants
-    buffer->blackLevel = (DX::Windowing()->UseLimitedColor() ? 16.f / 255.f : 0.f);
-    buffer->colorRange = (DX::Windowing()->UseLimitedColor() ? (235.f - 16.f) / 255.f : 1.0f);
-    if (DX::Windowing()->IsTransferPQ())
-      buffer->sdrPeakLum = 10000.0f / std::max(1.0f, DX::Windowing()->GetGuiSdrPeakLuminance());
-    buffer->PQ = (DX::Windowing()->IsTransferPQ() ? 1 : 0);
+    buffer->blackLevel = m_blackLevel;
+    buffer->colorRange = m_colorRange;
+    buffer->sdrPeakLum = m_sdrPeakLum;
+    buffer->PQ = m_PQ;
 
     pContext->Unmap(m_pWVPBuffer.Get(), 0);
 
@@ -606,13 +674,14 @@ void CGUIShaderDX::RestoreBuffers(void)
   pContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
 }
 
-void CGUIShaderDX::ClipToScissorParams(void)
+void CGUIShaderDX::ClipToScissorParams(const TransformMatrix& guiMatrix)
 {
   CRect viewPort; // absolute positions of corners
   DX::Windowing()->GetViewPort(viewPort);
 
-  // get current GUI transform
-  const TransformMatrix &guiMatrix = CServiceBroker::GetWinSystem()->GetGfxContext().GetGUIMatrix();
+  std::memcpy(m_clipGuiMatrix, guiMatrix.m, sizeof(m_clipGuiMatrix));
+  m_clipDirty = false;
+
   // get current GPU transforms
   XMFLOAT4X4 world, view, projection;
   XMStoreFloat4x4(&world, m_cbWorldViewProj.GetWorld());

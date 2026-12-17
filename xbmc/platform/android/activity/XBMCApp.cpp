@@ -29,6 +29,7 @@
 #include "cores/AudioEngine/Interfaces/AE.h"
 #include "cores/AudioEngine/Sinks/AESinkAUDIOTRACK.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderManager.h"
+#include "dialogs/GUIDialogBusy.h"
 #include "filesystem/SpecialProtocol.h"
 #include "filesystem/VideoDatabaseFile.h"
 #include "guilib/GUIComponent.h"
@@ -46,11 +47,14 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "threads/Event.h"
+#include "threads/IRunnable.h"
+#include "threads/SystemClock.h"
 #include "utils/JSONVariantParser.h"
 #include "utils/StringUtils.h"
 #include "utils/TimeUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
+#include "utils/XTimeUtils.h"
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
 #include "video/VideoInfoTag.h"
@@ -64,6 +68,7 @@
 #include "platform/android/powermanagement/AndroidPowerSyscall.h"
 #include "platform/android/storage/AndroidStorageProvider.h"
 
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -236,7 +241,8 @@ void CXBMCApp::onStart()
 {
   android_printf("CXBMCApp::%s", __FUNCTION__);
 
-  if (m_firstrun)
+  // onStart() also comes after onStop(), while Kodi's thread still runs
+  if (!m_thread.joinable())
   {
     // Register sink
     AE::CAESinkFactory::ClearSinks();
@@ -292,6 +298,17 @@ bool isHeadsetPlugged()
     return audioManager.isWiredHeadsetOn() || audioManager.isBluetoothA2dpOn();
   }
 }
+
+class CRunFunction : public IRunnable
+{
+public:
+  explicit CRunFunction(std::function<void()> function) : m_function(std::move(function)) {}
+
+  void Run() override { m_function(); }
+
+private:
+  std::function<void()> m_function;
+};
 } // namespace
 
 void CXBMCApp::onResume()
@@ -388,8 +405,8 @@ void CXBMCApp::onStop()
   if ((m_playback_state & PLAYBACK_STATE_PLAYING) && !m_hasReqVisible)
   {
     if (m_playback_state & PLAYBACK_STATE_CANNOT_PAUSE)
-      CServiceBroker::GetAppMessenger()->SendMsg(TMSG_GUI_ACTION, WINDOW_INVALID, -1,
-                                                 static_cast<void*>(new CAction(ACTION_STOP)));
+      SendMsgFromCallback(TMSG_GUI_ACTION, WINDOW_INVALID, -1,
+                          static_cast<void*>(new CAction(ACTION_STOP)));
     else if (m_playback_state & PLAYBACK_STATE_VIDEO)
       CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PAUSE_IF_PLAYING);
   }
@@ -402,7 +419,8 @@ void CXBMCApp::onDestroy()
   unregisterReceiver(*this);
 
   UnregisterDisplayListener();
-  CServiceBroker::GetAnnouncementManager()->RemoveAnnouncer(this);
+  if (const auto announcementManager = CServiceBroker::GetAnnouncementManager())
+    announcementManager->RemoveAnnouncer(this);
 
   m_mediaSession.release();
 }
@@ -433,7 +451,6 @@ void CXBMCApp::onCreateWindow(ANativeWindow* window)
 void CXBMCApp::onResizeWindow()
 {
   android_printf("CXBMCApp::%s", __FUNCTION__);
-  m_window.reset();
   // no need to do anything because we are fixed in fullscreen landscape mode
 }
 
@@ -481,6 +498,16 @@ void CXBMCApp::Initialize()
 {
   CServiceBroker::GetAnnouncementManager()->AddAnnouncer(
       this, ANNOUNCEMENT::Input | ANNOUNCEMENT::Player | ANNOUNCEMENT::Info);
+
+  // Quit() can't post TMSG_QUIT before the messenger exists. Read under the lock Quit() sets
+  // m_exiting with, so that one of both posts it.
+  bool exiting;
+  {
+    std::unique_lock lock(m_windowSection);
+    exiting = m_exiting;
+  }
+  if (exiting)
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_QUIT);
 }
 
 void CXBMCApp::Deinitialize()
@@ -507,7 +534,8 @@ bool CXBMCApp::Stop(int exitCode)
 
 void CXBMCApp::Quit()
 {
-  CLog::Log(LOGINFO, "XBMCApp: Stopping the application...");
+  // CLog may not be up
+  android_printf("XBMCApp: Stopping the application...");
 
   uint32_t msgId;
   switch (m_exitCode)
@@ -525,16 +553,24 @@ void CXBMCApp::Quit()
       msgId = TMSG_RESTARTAPP;
       break;
     default:
-      CLog::Log(LOGWARNING, "CXBMCApp::Stop : Unexpected exit code. Defaulting to QUIT.");
+      android_printf("CXBMCApp::%s: Unexpected exit code %d, defaulting to QUIT", __FUNCTION__,
+                     m_exitCode);
       msgId = TMSG_QUIT;
       break;
   }
 
-  m_exiting = true; // enter stage two: android activity has finished. go on with stopping Kodi
-  CServiceBroker::GetAppMessenger()->PostMsg(msgId);
+  {
+    // Locked for the wait in GetNativeWindow() and the check in Initialize()
+    std::unique_lock lock(m_windowSection);
+    m_exiting = true; // enter stage two: android activity has finished. go on with stopping Kodi
+  }
+  m_windowCondition.notifyAll();
+  if (const auto messenger = CServiceBroker::GetAppMessenger())
+    messenger->PostMsg(msgId);
 
   // wait for the run thread to finish
-  m_thread.join();
+  if (m_thread.joinable())
+    m_thread.join();
 
   // Note: CLog no longer available here.
   android_printf("CXBMCApp::%s: Application stopped!", __FUNCTION__);
@@ -654,11 +690,10 @@ void CXBMCApp::run()
 
   SetupEnv();
 
-  // Wait for main window
-  if (!GetNativeWindow(30000))
+  // Wait for the main window, or the activity to finish
+  if (!GetNativeWindow())
     return;
 
-  m_firstrun = false;
   android_printf(" => running XBMC_Run...");
 
   CAppEnvironment::SetUp(std::make_shared<CAppParams>());
@@ -668,30 +703,34 @@ void CXBMCApp::run()
   android_printf(" => XBMC_Run finished with %d", status);
 }
 
-bool CXBMCApp::XBMC_SetupDisplay()
+void CXBMCApp::XBMC_SetupDisplay()
 {
   android_printf("XBMC_SetupDisplay()");
-  bool result;
-  CServiceBroker::GetAppMessenger()->SendMsg(TMSG_DISPLAY_SETUP, -1, -1,
-                                             static_cast<void*>(&result));
-  return result;
+  // Without a messenger, Kodi hasn't started and takes the window when it does. Posted, as Kodi's
+  // loop may not run yet.
+  if (const auto messenger = CServiceBroker::GetAppMessenger())
+    messenger->PostMsg(TMSG_DISPLAY_SETUP);
 }
 
-bool CXBMCApp::XBMC_DestroyDisplay()
+void CXBMCApp::XBMC_DestroyDisplay()
 {
   android_printf("XBMC_DestroyDisplay()");
-  bool result;
-  CServiceBroker::GetAppMessenger()->SendMsg(TMSG_DISPLAY_DESTROY, -1, -1,
-                                             static_cast<void*>(&result));
-  return result;
+  const auto messenger = CServiceBroker::GetAppMessenger();
+  if (!messenger)
+    return;
+
+  // The surface must be released before surfaceDestroyed() returns. Until Kodi's loop runs, it
+  // can't answer: queue it after any setup instead.
+  if (m_kodiRunning)
+    SendMsgFromCallback(TMSG_DISPLAY_DESTROY);
+  else
+    messenger->PostMsg(TMSG_DISPLAY_DESTROY);
 }
 
 bool CXBMCApp::SetBuffersGeometry(int width, int height, int format)
 {
-  if (m_window)
-    return m_window->SetBuffersGeometry(width, height, format);
-
-  return false;
+  std::unique_lock lock(m_windowSection);
+  return m_window && m_window->SetBuffersGeometry(width, height, format);
 }
 
 void CXBMCApp::SetDisplayModeCallback(void* modeVariant)
@@ -741,8 +780,19 @@ void CXBMCApp::SetDisplayMode(int mode, float rate)
   m_refreshRate = rate;
   CVariant *variant = new CVariant(vmap);
   runNativeOnUiThread(SetDisplayModeCallback, variant);
-  if (g_application.IsInitialized())
+  // Not while a callback waits for this thread: the UI thread, which reports the change, may be
+  // that callback or wait for it
+  if (g_application.IsInitialized() && m_waitsForKodi == 0)
     m_displayChangeEvent.Wait(5000ms);
+}
+
+void CXBMCApp::SendMsgFromCallback(uint32_t messageId, int param1, int param2, void* payload)
+{
+  // Ends a wait in SetDisplayMode() as if it had timed out, after the count that stops a new one
+  ++m_waitsForKodi;
+  m_displayChangeEvent.Set();
+  CServiceBroker::GetAppMessenger()->SendMsg(messageId, param1, param2, payload);
+  --m_waitsForKodi;
 }
 
 int CXBMCApp::android_printf(const char* format, ...)
@@ -793,11 +843,14 @@ CRect CXBMCApp::MapRenderToDroid(const CRect& srcRect)
   float scaleY = 1.0;
 
   CJNIRect r = getDisplayRect();
-  if (r.width() && r.height())
+  const int width = r.width();
+  const int height = r.height();
+  if (width && height)
   {
-    RESOLUTION_INFO renderRes = CDisplaySettings::GetInstance().GetResolutionInfo(CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution());
-    scaleX = (double)r.width() / renderRes.iWidth;
-    scaleY = (double)r.height() / renderRes.iHeight;
+    const RESOLUTION_INFO& renderRes = CDisplaySettings::GetInstance().GetResolutionInfo(
+        CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution());
+    scaleX = static_cast<double>(width) / renderRes.iWidth;
+    scaleY = static_cast<double>(height) / renderRes.iHeight;
   }
 
   return CRect(srcRect.x1 * scaleX, srcRect.y1 * scaleY, srcRect.x2 * scaleX, srcRect.y2 * scaleY);
@@ -957,11 +1010,44 @@ std::vector<int> CXBMCApp::GetInputDeviceIds()
   return inputManager.getInputDeviceIds();
 }
 
+void CXBMCApp::UpdateDisplayModes()
+{
+  if (m_displayModesChanged.exchange(false))
+  {
+    CWinSystemAndroid* winSystemAndroid =
+        dynamic_cast<CWinSystemAndroid*>(CServiceBroker::GetWinSystem());
+    if (winSystemAndroid)
+      winSystemAndroid->UpdateDisplayModes();
+  }
+}
+
 void CXBMCApp::ProcessSlow()
 {
+  UpdateDisplayModes();
+
   if ((m_playback_state & PLAYBACK_STATE_PLAYING) && !m_mediaSessionUpdated &&
       m_mediaSession->isActive())
     UpdateSessionState();
+
+  // Last, as handling an intent runs Kodi's loop, which may stop Kodi. The loop calls this again:
+  // keep the intents in order
+  if (!m_handlingIntents)
+  {
+    m_handlingIntents = true;
+    std::vector<CJNIIntent> intents;
+    {
+      std::unique_lock lock(m_intentsSection);
+      intents.swap(m_intents);
+    }
+    for (auto& intent : intents)
+    {
+      // Kodi may have stopped while an intent waited for its worker
+      if (g_application.IsStopping())
+        break;
+      HandleIntent(std::move(intent));
+    }
+    m_handlingIntents = false;
+  }
 }
 
 std::vector<androidPackage> CXBMCApp::GetApplications() const
@@ -1193,7 +1279,9 @@ void CXBMCApp::onReceive(CJNIIntent intent)
 
   // Most actions can be processed only after the app is fully initialized,
   // but some actions should be processed even during initialization phase.
-  if (!g_application.IsInitialized() && action != CJNIAudioManager::ACTION_HDMI_AUDIO_PLUG)
+  // The battery's state arrives once, as the sticky broadcast at registration.
+  if (!g_application.IsInitialized() && action != CJNIAudioManager::ACTION_HDMI_AUDIO_PLUG &&
+      action != CJNIIntent::ACTION_BATTERY_CHANGED)
   {
     android_printf("CXBMCApp::onReceive - ignoring action %s during app initialization phase",
                    action.c_str());
@@ -1201,7 +1289,11 @@ void CXBMCApp::onReceive(CJNIIntent intent)
   }
 
   if (action == CJNIIntent::ACTION_BATTERY_CHANGED)
-    m_batteryLevel = intent.getIntExtra("level", -1);
+  {
+    // BatteryManager.EXTRA_PRESENT
+    const bool present = intent.getBooleanExtra("present", true);
+    m_batteryLevel = present ? intent.getIntExtra("level", -1) : -1;
+  }
   else if (action == CJNIIntent::ACTION_DREAMING_STOPPED)
   {
     if (HasFocus())
@@ -1260,7 +1352,8 @@ void CXBMCApp::onReceive(CJNIIntent intent)
     if (m_hdmiPlugged && m_aeReset)
     {
       android_printf("CXBMCApp::onReceive: Reset audio engine");
-      CServiceBroker::GetActiveAE()->DeviceChange();
+      if (IAE* ae = CServiceBroker::GetActiveAE())
+        ae->DeviceChange();
       m_aeReset = false;
     }
     if (m_hdmiPlugged && m_wakeUp)
@@ -1354,6 +1447,13 @@ void CXBMCApp::OnWakeup()
 
 void CXBMCApp::onNewIntent(CJNIIntent intent)
 {
+  // Handled in ProcessSlow() on Kodi's thread
+  std::unique_lock lock(m_intentsSection);
+  m_intents.emplace_back(std::move(intent));
+}
+
+void CXBMCApp::HandleIntent(CJNIIntent intent)
+{
   if (!intent)
   {
     CLog::Log(LOGINFO, "CXBMCApp::onNewIntent - Got invalid intent.");
@@ -1362,7 +1462,12 @@ void CXBMCApp::onNewIntent(CJNIIntent intent)
 
   std::string action = intent.getAction();
   CLog::Log(LOGDEBUG, "CXBMCApp::onNewIntent - Got intent. Action: {}", action);
-  std::string targetFile = GetFilenameFromIntent(intent);
+  // Resolve the file off Kodi's thread, as a content provider can take long. Kodi's loop runs
+  // meanwhile and may stop it.
+  std::string targetFile;
+  CRunFunction resolve([&] { targetFile = GetFilenameFromIntent(intent); });
+  if (!CGUIDialogBusy::Wait(&resolve, 100, true) || g_application.IsStopping())
+    return;
   if (!targetFile.empty() &&
       (action == CJNIIntent::ACTION_VIEW || action == CJNIIntent::ACTION_GET_CONTENT))
   {
@@ -1408,10 +1513,20 @@ void CXBMCApp::onNewIntent(CJNIIntent intent)
 
         auto list = std::make_unique<CFileItemList>();
 
-        std::unique_ptr<KODI::PLAYLIST::CPlayList> playlist(
-            KODI::PLAYLIST::CPlayListFactory::Create(*item));
+        // Load it off Kodi's thread, as a remote playlist can take long
+        std::unique_ptr<KODI::PLAYLIST::CPlayList> playlist;
+        CRunFunction load(
+            [&]
+            {
+              std::unique_ptr<KODI::PLAYLIST::CPlayList> loaded(
+                  KODI::PLAYLIST::CPlayListFactory::Create(*item));
+              if (loaded && loaded->Load(item->GetPath()))
+                playlist = std::move(loaded);
+            });
+        if (!CGUIDialogBusy::Wait(&load, 100, true) || g_application.IsStopping())
+          return;
 
-        if (playlist && playlist->Load(item->GetPath()))
+        if (playlist)
         {
           for (int i = 0; i < playlist->size(); i++)
           {
@@ -1430,14 +1545,22 @@ void CXBMCApp::onNewIntent(CJNIIntent intent)
       }
       else
       {
-        CFileItem* item = new CFileItem(targetFile, false);
+        auto item = std::make_unique<CFileItem>(targetFile, false);
         if (IsVideoDb(*item))
         {
-          *(item->GetVideoInfoTag()) = XFILE::CVideoDatabaseFile::GetVideoTag(item->GetURL());
+          // Off Kodi's thread too, as the database can be on a server
+          CRunFunction getTag(
+              [&]
+              {
+                *(item->GetVideoInfoTag()) = XFILE::CVideoDatabaseFile::GetVideoTag(item->GetURL());
+              });
+          if (!CGUIDialogBusy::Wait(&getTag, 100, true) || g_application.IsStopping())
+            return;
           item->SetPath(item->GetVideoInfoTag()->m_strFileNameAndPath);
         }
 
-        CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PLAY, 0, 0, static_cast<void*>(item));
+        CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PLAY, 0, 0,
+                                                   static_cast<void*>(item.release()));
       }
     }
   }
@@ -1489,8 +1612,8 @@ void CXBMCApp::onAudioFocusChange(int focusChange)
     if ((m_playback_state & PLAYBACK_STATE_PLAYING))
     {
       if (m_playback_state & PLAYBACK_STATE_CANNOT_PAUSE)
-        CServiceBroker::GetAppMessenger()->SendMsg(TMSG_GUI_ACTION, WINDOW_INVALID, -1,
-                                                   static_cast<void*>(new CAction(ACTION_STOP)));
+        SendMsgFromCallback(TMSG_GUI_ACTION, WINDOW_INVALID, -1,
+                            static_cast<void*>(new CAction(ACTION_STOP)));
       else
         CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PAUSE_IF_PLAYING);
     }
@@ -1513,22 +1636,23 @@ void CXBMCApp::doFrame(int64_t frameTimeNanos)
     m_syncImpl->FrameCallback(frameTimeNanos);
 
   // Calculate the time, when next surface buffer should be rendered
-  m_frameTimeNanos = frameTimeNanos;
+  m_frameTimeNanos.store(frameTimeNanos, std::memory_order_relaxed);
 
   m_vsyncEvent.Set();
 }
 
 int64_t CXBMCApp::GetNextFrameTime() const
 {
+  const int64_t frameTimeNanos = m_frameTimeNanos.load(std::memory_order_relaxed);
   if (m_refreshRate > 0.0001f)
-    return m_frameTimeNanos + static_cast<int64_t>(1500000000ll / m_refreshRate);
+    return frameTimeNanos + static_cast<int64_t>(1500000000ll / m_refreshRate);
   else
-    return m_frameTimeNanos;
+    return frameTimeNanos;
 }
 
 float CXBMCApp::GetFrameLatencyMs() const
 {
-  return (CurrentHostCounter() - m_frameTimeNanos) * 0.000001;
+  return (CurrentHostCounter() - m_frameTimeNanos.load(std::memory_order_relaxed)) * 0.000001;
 }
 
 bool CXBMCApp::WaitVSync(unsigned int milliSeconds)
@@ -1608,13 +1732,33 @@ std::string CXBMCApp::GetFilenameFromIntent(const CJNIIntent &intent)
     {
       std::vector<std::string> filePathColumn;
       filePathColumn.push_back(CJNIMediaStoreMediaColumns::DATA);
-      CJNICursor cursor = getContentResolver().query(data, filePathColumn, std::string(), std::vector<std::string>(), std::string());
+      // The provider can throw, e.g. for a column it doesn't know. A pending exception must not
+      // reach the next call into Java.
+      const auto failed = [&data]
+      {
+        if (!xbmc_jnienv()->ExceptionCheck())
+          return false;
+        xbmc_jnienv()->ExceptionDescribe();
+        xbmc_jnienv()->ExceptionClear();
+        CLog::Log(LOGERROR,
+                  "CXBMCApp::GetFilenameFromIntent: Can't query the content provider for {}",
+                  data.toString());
+        return true;
+      };
+      CJNICursor cursor = getContentResolver().query(data, filePathColumn, std::string(),
+                                                     std::vector<std::string>(), std::string());
+      if (failed() || !cursor)
+        return ret;
       if(cursor.moveToFirst())
       {
         int columnIndex = cursor.getColumnIndex(filePathColumn[0]);
-        ret = cursor.getString(columnIndex);
+        if (!failed() && columnIndex >= 0)
+          ret = cursor.getString(columnIndex);
       }
+      if (failed())
+        ret.clear();
       cursor.close();
+      failed();
     }
     else if(scheme == "file")
       ret = data.getPath();
@@ -1623,12 +1767,57 @@ std::string CXBMCApp::GetFilenameFromIntent(const CJNIIntent &intent)
   return ret;
 }
 
-std::shared_ptr<CNativeWindow> CXBMCApp::GetNativeWindow(int timeout) const
+void CXBMCApp::SetNativeWindow(std::shared_ptr<CNativeWindow> window)
 {
-  if (!m_window)
-    m_mainView->waitForSurface(timeout);
+  {
+    std::unique_lock lock(m_windowSection);
+    m_window = std::move(window);
+  }
+  m_windowCondition.notifyAll();
+}
 
+std::shared_ptr<CNativeWindow> CXBMCApp::GetNativeWindow() const
+{
+  std::unique_lock lock(m_windowSection);
+  // No waiting once Kodi runs: the UI thread may wait for Kodi in XBMC_DestroyDisplay()
+  if (!m_kodiRunning)
+    m_windowCondition.wait(lock, [this] { return m_window || m_exiting; });
   return m_window;
+}
+
+bool CXBMCApp::IsNativeWindow(const std::shared_ptr<CNativeWindow>& window) const
+{
+  std::unique_lock lock(m_windowSection);
+  return window == m_window;
+}
+
+void CXBMCApp::SetKodiRunning(bool running)
+{
+  // First, so that calls which come while this waits for those in progress stay out
+  m_kodiRunning = running;
+  if (running)
+    return;
+
+  // Not without end: a call can wait for a script, which Kodi aborts only after this
+  const XbmcThreads::EndTime<> timeout(5s);
+  while (!m_runningSection->try_lock())
+  {
+    if (timeout.IsTimePast())
+    {
+      CLog::Log(LOGWARNING, "CXBMCApp::SetKodiRunning: Calls from Java threads still in progress");
+      return;
+    }
+    KODI::TIME::Sleep(10ms);
+  }
+  m_runningSection->unlock();
+}
+
+std::shared_lock<CSharedSection> CXBMCApp::LockRunningKodi()
+{
+  std::shared_lock lock(*m_runningSection);
+  if (!m_kodiRunning)
+    lock.unlock();
+  return lock;
 }
 
 // The map must contain keys "id" and "color", both are integers
@@ -1726,16 +1915,15 @@ void CXBMCApp::onDisplayAdded(int displayId)
 
 void CXBMCApp::onDisplayChanged(int displayId)
 {
-  CLog::Log(LOGDEBUG, "CXBMCApp::{}: id: {}", __FUNCTION__, displayId);
+  // CLog may not be up yet
+  android_printf("CXBMCApp::%s: id: %d", __FUNCTION__, displayId);
 
   if (!g_application.IsInitialized())
     // Display mode has been changed during app startup; we want to reset audio engine on next ACTION_HDMI_AUDIO_PLUG event
     m_aeReset = true;
 
-  // Update display modes
-  CWinSystemAndroid* winSystemAndroid = dynamic_cast<CWinSystemAndroid*>(CServiceBroker::GetWinSystem());
-  if (winSystemAndroid)
-    winSystemAndroid->UpdateDisplayModes();
+  // Updated in UpdateDisplayModes() on Kodi's thread
+  m_displayModesChanged = true;
 
   m_displayChangeEvent.Set();
   m_inputHandler.setDPI(GetDPI());
@@ -1756,19 +1944,14 @@ void CXBMCApp::surfaceCreated(CJNISurfaceHolder holder)
 {
   android_printf("CXBMCApp::%s", __FUNCTION__);
 
-  m_window = CNativeWindow::CreateFromSurface(holder);
-  if (m_window == nullptr)
+  auto window = CNativeWindow::CreateFromSurface(holder);
+  if (!window)
   {
     android_printf(" => invalid ANativeWindow object");
     return;
   }
-
-  if (!m_firstrun)
-    XBMC_SetupDisplay();
-
-  auto& components = CServiceBroker::GetAppComponents();
-  const auto appPower = components.GetComponent<CApplicationPowerHandling>();
-  appPower->SetRenderGUI(true);
+  SetNativeWindow(std::move(window));
+  XBMC_SetupDisplay();
 }
 
 void CXBMCApp::surfaceDestroyed(CJNISurfaceHolder holder)
@@ -1778,8 +1961,8 @@ void CXBMCApp::surfaceDestroyed(CJNISurfaceHolder holder)
   auto& components = CServiceBroker::GetAppComponents();
   const auto appPower = components.GetComponent<CApplicationPowerHandling>();
   appPower->SetRenderGUI(false);
+  // Before telling Kodi, which only lets go of a window the activity no longer has
+  SetNativeWindow(nullptr);
   if (!m_exiting)
     XBMC_DestroyDisplay();
-
-  m_window.reset();
 }

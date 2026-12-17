@@ -270,7 +270,9 @@ void CRenderer::Render(COverlay* o)
     {
       if (align == COverlay::ALIGN_SUBTITLE)
       {
-        RESOLUTION_INFO resInfo = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
+        RESOLUTION_INFO adjusted;
+        const RESOLUTION_INFO& resInfo =
+            CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo(adjusted);
         state.x += m_rv.x1 + m_rv.Width() * 0.5f;
         state.y += m_rv.y1 + (resInfo.iSubtitles - resInfo.Overscan.top);
       }
@@ -494,7 +496,7 @@ void CRenderer::PrepareOverlays(int idx)
   bool doMarkDirty = false;
   bool hasImageSpu = false;
   bool hasLibassImages = false;
-  std::vector<const CDVDOverlay*> imageSpu;
+  m_currentImageSpu.clear();
   for (auto& e : m_buffers[idx])
   {
     // Clear last frame's cached output; libass may have invalidated the
@@ -515,7 +517,7 @@ void CRenderer::PrepareOverlays(int idx)
     if (o.IsOverlayType(DVDOVERLAY_TYPE_IMAGE) || o.IsOverlayType(DVDOVERLAY_TYPE_SPU))
     {
       hasImageSpu = true;
-      imageSpu.push_back(&o);
+      m_currentImageSpu.push_back(&o);
       if (o.m_textureid == 0)
         doMarkDirty = true;
       continue;
@@ -559,10 +561,10 @@ void CRenderer::PrepareOverlays(int idx)
 
   // A disc menu that removes part of its images keeps the rest, already uploaded, so neither
   // check above sees it and the removed images stayed on the GUI plane.
-  if (imageSpu != m_prevImageSpu)
+  if (m_currentImageSpu != m_prevImageSpu)
   {
     doMarkDirty = true;
-    m_prevImageSpu = std::move(imageSpu);
+    m_prevImageSpu.swap(m_currentImageSpu);
   }
 
   if (doMarkDirty)
@@ -777,7 +779,8 @@ void CRenderer::UpdateSubtitleStyle()
 void CRenderer::UpdateSubtitlePosition(SubtitleResolution& resolution)
 {
   CWinSystemBase* const winSystem{CServiceBroker::GetWinSystem()};
-  RESOLUTION_INFO resInfo = winSystem->GetGfxContext().GetResInfo();
+  RESOLUTION_INFO adjusted;
+  const RESOLUTION_INFO& resInfo = winSystem->GetGfxContext().GetResInfo(adjusted);
   resolution.pixelRatio = resInfo.fPixelRatio;
   resolution.overscanTop = resInfo.Overscan.top;
 
@@ -799,10 +802,11 @@ void CRenderer::UpdateSubtitlePosition(SubtitleResolution& resolution)
     {
       // m_subtitlePosition has been changed
       // and has been requested to save the value to resInfo
-      resInfo.iSubtitles = m_subtitlePosition + m_subtitleVerticalMargin;
+      RESOLUTION_INFO updated = resInfo;
+      updated.iSubtitles = m_subtitlePosition + m_subtitleVerticalMargin;
       winSystem->GetGfxContext().SetResInfo(winSystem->GetGfxContext().GetVideoResolution(),
-                                            resInfo);
-      m_subtitlePosResInfo = m_subtitlePosition + m_subtitleVerticalMargin;
+                                            updated);
+      m_subtitlePosResInfo = updated.iSubtitles;
     }
     else
       ResetSubtitlePosition();

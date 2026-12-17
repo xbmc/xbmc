@@ -272,5 +272,6 @@ namespace OVERLAY {
     // The image/SPU overlays of the last prepared frame. A disc menu can drop some of its
     // images and keep the others, which adds no new overlay.
     std::vector<const CDVDOverlay*> m_prevImageSpu;
+    std::vector<const CDVDOverlay*> m_currentImageSpu;
   };
 }

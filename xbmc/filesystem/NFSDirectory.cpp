@@ -101,8 +101,8 @@ void SetDirentFromStat(struct nfsdirent& dirent, const nfs_stat_64& targetStat)
 
 // Gives a symlink's dirent the type, size and times of its target. libnfs follows a relative link
 // from the link's folder, anywhere in a path, so such a link keeps its own path, as in
-// CPosixDirectory. An absolute link is stat'ed by its target's URL, on a context of its own, as it
-// can point into another export, and targetUrl gets that URL to list it under. It keeps its own
+// CPosixDirectory. An absolute link is stat'ed by its target's URL, on the pooled context of the
+// export it points into, and targetUrl gets that URL to list it under. It keeps its own
 // path only if it is a file that libnfs resolves by that path to the same file: libnfs resolves an
 // absolute link from the link's folder on NFSv4, and on NFSv3 drops the rest of a path that goes
 // through one, so a file inside a linked folder couldn't be opened.

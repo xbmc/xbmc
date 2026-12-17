@@ -164,7 +164,7 @@ bool CWinShader::LoadEffect(const std::string& filename, DefinesMap* defines)
   return true;
 }
 
-bool CWinShader::Execute(const std::vector<CD3DTexture*>& targets, unsigned int vertexIndexStep)
+bool CWinShader::Execute(std::span<CD3DTexture* const> targets, unsigned int vertexIndexStep)
 {
   ID3D11DeviceContext* pContext = DX::DeviceResources::Get()->GetD3DContext();
   if (pContext == nullptr)
@@ -395,7 +395,7 @@ void COutputShader::Render(CD3DTexture& sourceTexture, CRect sourceRect, const C
 {
   PrepareParameters(sourceTexture.GetWidth(), sourceTexture.GetHeight(), sourceRect, points);
   SetShaderParameters(sourceTexture, range, contrast, brightness);
-  Execute({ &target }, 4);
+  Execute(std::array<CD3DTexture*, 1>{&target}, 4);
 }
 
 void COutputShader::Render(CD3DTexture& sourceTexture, CRect sourceRect, CRect destRect
@@ -706,7 +706,7 @@ void CYUV2RGBShader::Render(CRect sourceRect, CPoint dest[], CRenderBuffer* vide
 {
   PrepareParameters(videoBuffer, sourceRect, dest);
   SetShaderParameters(videoBuffer);
-  Execute({ &target }, 4);
+  Execute(std::array<CD3DTexture*, 1>{&target}, 4);
 }
 
 void CYUV2RGBShader::SetParams(
@@ -973,7 +973,7 @@ void CConvolutionShader1Pass::Render(CD3DTexture& sourceTexture, CD3DTexture& ta
   std::array<float, 2> texSteps = {1.0f / static_cast<float>(sourceWidth),
                                    1.0f / static_cast<float>(sourceHeight)};
   SetShaderParameters(sourceTexture, texSteps.data(), texSteps.size(), useLimitRange);
-  Execute({ &target }, 4);
+  Execute(std::array<CD3DTexture*, 1>{&target}, 4);
 }
 
 void CConvolutionShader1Pass::PrepareParameters(unsigned int sourceWidth, unsigned int sourceHeight,
@@ -1124,7 +1124,7 @@ void CConvolutionShaderSeparable::Render(CD3DTexture& sourceTexture, CD3DTexture
   };
   SetShaderParameters(sourceTexture, texSteps, 4, useLimitRange);
 
-  Execute({ &m_IntermediateTarget, &target }, 4);
+  Execute(std::array<CD3DTexture*, 2>{&m_IntermediateTarget, &target}, 4);
 }
 
 bool CConvolutionShaderSeparable::ChooseIntermediateD3DFormat()

@@ -158,19 +158,28 @@ bool CPVREpgTagsContainer::UpdateEntries(const CPVREpgTagsContainer& tags)
       }
     }
 
+    // Conflict resolution can insert events ending before they start out of start-time order.
+    const auto startOf = [](const auto& tag) { return tag->StartAsUTC(); };
+    if (!std::ranges::is_sorted(existingTags, {}, startOf))
+      std::ranges::stable_sort(existingTags, {}, startOf);
+
     bool bResetCache = false;
     for (const auto& [_, tag] : tags.m_changedTags)
     {
       tag->SetChannelData(m_channelData);
       tag->SetEpgID(m_iEpgID);
 
-      const auto it = std::ranges::find_if(existingTags, [&tag](const auto& t)
-                                           { return t->StartAsUTC() == tag->StartAsUTC(); });
+      std::shared_ptr<CPVREpgInfoTag> existingTag;
+      if (const auto pending = m_changedTags.find(tag->StartAsUTC());
+          pending != m_changedTags.cend())
+        existingTag = (*pending).second;
+      else if (const auto it =
+                   std::ranges::lower_bound(existingTags, tag->StartAsUTC(), {}, startOf);
+               it != existingTags.cend() && (*it)->StartAsUTC() == tag->StartAsUTC())
+        existingTag = *it;
 
-      if (it != existingTags.cend())
+      if (existingTag)
       {
-        const std::shared_ptr<CPVREpgInfoTag>& existingTag = *it;
-
         existingTag->SetChannelData(m_channelData);
         existingTag->SetEpgID(m_iEpgID);
 

@@ -12,6 +12,7 @@ xbmc/cores/RetroPlayer/savestates/test test/retroplayer_savestates
 xbmc/cores/RetroPlayer/shaders/test test/retroplayer_shaders
 xbmc/cores/RetroPlayer/streams/memory/test test/retroplayer_memory
 xbmc/cores/RetroPlayer/test test/retroplayer
+xbmc/cores/VideoPlayer/DVDInputStreams/test test/dvdinputstreams
 xbmc/cores/VideoPlayer/Buffers/test test/videoplayer_buffers
 xbmc/cores/VideoPlayer/test       test/videoplayer
 xbmc/cores/VideoPlayer/DVDDemuxers/test test/dvddemuxers
@@ -44,6 +45,7 @@ xbmc/input/test                   test/input
 xbmc/input/keyboard/test          test/input/keyboard
 xbmc/input/keymaps/test           test/input/keymaps
 xbmc/interfaces/test              test/interfaces
+xbmc/interfaces/info/test         test/interfaces/info
 xbmc/interfaces/json-rpc/test     test/jsonrpc
 xbmc/interfaces/python/test       test/python
 xbmc/language/test                test/language
@@ -64,6 +66,7 @@ xbmc/settings/test                test/settings
 xbmc/settings/lib/test            test/lib/settings
 xbmc/test                         test
 xbmc/threads/test                 test/threads
+xbmc/utils/BitStream/test         test/utils/bitstream
 xbmc/utils/test                   test/utils
 xbmc/video/geometry/test          test/video/geometry
 xbmc/video/test                   test/video

@@ -14,4 +14,8 @@ set(SOURCES TestContentGeometrySampler.cpp
             TestVideoPlayer.cpp
             TestVideoPlayerAudio.cpp)
 
+if(TARGET ${APP_NAME_LC}::Bluray)
+  list(APPEND SOURCES TestDVDInputStreamBluray.cpp)
+endif()
+
 core_add_test_library(videoplayer_test)

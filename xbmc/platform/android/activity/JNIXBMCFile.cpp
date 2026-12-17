@@ -9,6 +9,7 @@
 #include "JNIXBMCFile.h"
 
 #include "CompileInfo.h"
+#include "XBMCApp.h"
 #include "utils/FileUtils.h"
 #include "utils/log.h"
 
@@ -46,6 +47,10 @@ void CJNIXBMCFile::RegisterNatives(JNIEnv *env)
 
 jboolean CJNIXBMCFile::_open(JNIEnv *env, jobject thiz, jstring path)
 {
+  const auto kodi = CXBMCApp::LockRunningKodi();
+  if (!kodi)
+    return false;
+
   std::string strPath = jcast<std::string>(jhstring::fromJNI(path));
 
   if (find_instance(thiz))
@@ -75,6 +80,11 @@ jboolean CJNIXBMCFile::_open(JNIEnv *env, jobject thiz, jstring path)
 
 void CJNIXBMCFile::_close(JNIEnv *env, jobject thiz)
 {
+  // Closing needs Kodi's services: once they are down, the file stays open
+  const auto kodi = CXBMCApp::LockRunningKodi();
+  if (!kodi)
+    return;
+
   CJNIXBMCFile *inst = find_instance(thiz);
   if (inst)
   {
@@ -92,7 +102,8 @@ jbyteArray CJNIXBMCFile::_read(JNIEnv *env, jobject thiz)
   CJNIXBMCFile *inst = find_instance(thiz);
   if (inst && inst->m_file)
   {
-    sz = inst->m_file->Read((void*)buffer, BUFFSIZE);
+    const auto kodi = CXBMCApp::LockRunningKodi();
+    sz = kodi ? inst->m_file->Read((void*)buffer, BUFFSIZE) : 0;
     if (sz <= 0)
     {
       inst->m_eof = true;

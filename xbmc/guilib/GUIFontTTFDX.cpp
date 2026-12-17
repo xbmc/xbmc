@@ -42,12 +42,16 @@ CGUIFontTTF* CGUIFontTTF::CreateGUIFontTTF(const std::string& fontIdent)
 
 CGUIFontTTFDX::CGUIFontTTFDX(const std::string& fontIdent) : CGUIFontTTF(fontIdent)
 {
+  m_fontCount.fetch_add(1);
   DX::Windowing()->Register(this);
 }
 
 CGUIFontTTFDX::~CGUIFontTTFDX(void)
 {
+  m_dynamicCache.Flush();
   DX::Windowing()->Unregister(this);
+  if (m_fontCount.fetch_sub(1) == 1)
+    DestroyStaticIndexBuffer();
 }
 
 bool CGUIFontTTFDX::FirstBegin()
@@ -62,18 +66,16 @@ bool CGUIFontTTFDX::FirstBegin()
   // Set a shader first to trigger the internal clipping recalculations. The cached clipping data
   // contains stale information from the previous draw otherwise.
   // Mirrors the GL/GLES workaround
-  pGUIShader->Begin(SHADER_METHOD_RENDER_FONT_RGBA);
+  // Start with the shader used last time to avoid binding twice
+  const SHADER_METHOD predicted =
+      m_scissorClip ? SHADER_METHOD_RENDER_FONT_RGBA : SHADER_METHOD_RENDER_FONT_RGBA_SHADER_CLIP;
+  pGUIShader->Begin(predicted);
 
-  if (DX::Windowing()->ScissorsCanEffectClipping())
-  {
-    m_scissorClip = true;
-    // SHADER_METHOD_RENDER_FONT_RGBA already activated
-  }
-  else
-  {
-    m_scissorClip = false;
-    pGUIShader->Begin(SHADER_METHOD_RENDER_FONT_RGBA_SHADER_CLIP);
-  }
+  m_scissorClip = DX::Windowing()->ScissorsCanEffectClipping();
+  const SHADER_METHOD method =
+      m_scissorClip ? SHADER_METHOD_RENDER_FONT_RGBA : SHADER_METHOD_RENDER_FONT_RGBA_SHADER_CLIP;
+  if (method != predicted)
+    pGUIShader->Begin(method);
 
   return true;
 }
@@ -122,6 +124,34 @@ void CGUIFontTTFDX::LastEnd()
   if (m_scissorClip)
     scissor = context.StereoCorrection(context.GetScissors());
 
+  const float scaleX = context.GetGUIScaleX();
+  const float scaleY = context.GetGUIScaleY();
+
+  if (!m_scissorClip)
+  {
+    if (scaleX == 0 || scaleY == 0)
+    {
+      CLog::LogF(LOGERROR, "Invalid GUI scaling ({}x{}).", scaleX, scaleY);
+      pGUIShader->RestoreBuffers();
+      return;
+    }
+
+    if (m_textureWidth == 0 || m_textureHeight == 0)
+    {
+      CLog::LogF(LOGERROR, "Invalid texture dimensions ({}x{}).", m_textureWidth, m_textureHeight);
+      pGUIShader->RestoreBuffers();
+      return;
+    }
+
+    pGUIShader->SetTexStep(1.f / static_cast<float>(m_textureWidth),
+                           1.f / static_cast<float>(m_textureHeight), 1, 1);
+  }
+
+  const XMMATRIX world = pGUIShader->GetWorld();
+  const XMMATRIX scale = XMMatrixScaling(scaleX, scaleY, 1.0f);
+  const XMMATRIX gui =
+      XMLoadFloat3x4(reinterpret_cast<const XMFLOAT3X4*>(&context.GetGUIMatrix().m));
+
   for (size_t i = 0; i < m_vertexTrans.size(); i++)
   {
     // ignore empty buffers
@@ -147,15 +177,6 @@ void CGUIFontTTFDX::LastEnd()
     else
     {
       // clip using vertex shader
-      const float scaleX = context.GetGUIScaleX();
-      const float scaleY = context.GetGUIScaleY();
-
-      if (scaleX == 0 || scaleY == 0)
-      {
-        CLog::LogF(LOGERROR, "Invalid GUI scaling ({}x{}).", scaleX, scaleY);
-        continue;
-      }
-
       const float x1 = (m_vertexTrans[i].m_clip.x1 - m_vertexTrans[i].m_translateX -
                         m_vertexTrans[i].m_offsetX) /
                        scaleX;
@@ -170,19 +191,6 @@ void CGUIFontTTFDX::LastEnd()
                        scaleY;
 
       pGUIShader->SetShaderClip(x1, y1, x2, y2);
-
-      // Texture steps
-      if (m_textureWidth == 0 || m_textureHeight == 0)
-      {
-        CLog::LogF(LOGERROR, "Invalid texture dimensions ({}x{}).", m_textureWidth,
-                   m_textureHeight);
-        continue;
-      }
-
-      const float stepX = 1.f / static_cast<float>(m_textureWidth);
-      const float stepY = 1.f / static_cast<float>(m_textureHeight);
-
-      pGUIShader->SetTexStep(stepX, stepY, 1, 1);
     }
 
     // calculate the fractional offset to the ideal position
@@ -196,16 +204,11 @@ void CGUIFontTTFDX::LastEnd()
     // The multiplication order below is important and the reverse of the GL/GLES chain because of
     // column-major vs row-major differences
     // proj * model * gui * scroll * translation * scaling * correction factor
-    const XMMATRIX world = pGUIShader->GetWorld();
-
     const XMMATRIX correction = XMMatrixTranslation(fractX, fractY, 0.0f);
-    const XMMATRIX scale = XMMatrixScaling(context.GetGUIScaleX(), context.GetGUIScaleY(), 1.0f);
     const XMMATRIX translation =
         XMMatrixTranslation(m_vertexTrans[i].m_translateX, m_vertexTrans[i].m_translateY, 0.0f);
     const XMMATRIX offset =
         XMMatrixTranslation(m_vertexTrans[i].m_offsetX, m_vertexTrans[i].m_offsetY, 0.0f);
-    const XMMATRIX gui =
-        XMLoadFloat3x4(reinterpret_cast<const XMFLOAT3X4*>(&context.GetGUIMatrix().m));
 
     XMMATRIX matrix = XMMatrixMultiply(world, correction);
     matrix = XMMatrixMultiply(matrix, scale);
@@ -263,18 +266,9 @@ CVertexBuffer CGUIFontTTFDX::CreateVertexBuffer(const std::vector<SVertex>& vert
       delete buffer;
       buffer = nullptr;
     }
-    else
-    {
-      AddReference((CGUIFontTTFDX*)this, buffer);
-    }
   }
 
   return CVertexBuffer(reinterpret_cast<void*>(buffer), buffer ? vertices.size() / 4 : 0, this);
-}
-
-void CGUIFontTTFDX::AddReference(CGUIFontTTFDX* font, CD3DBuffer* pBuffer)
-{
-  font->m_buffers.emplace_back(pBuffer);
 }
 
 void CGUIFontTTFDX::DestroyVertexBuffer(CVertexBuffer& buffer) const
@@ -282,19 +276,10 @@ void CGUIFontTTFDX::DestroyVertexBuffer(CVertexBuffer& buffer) const
   if (nullptr != buffer.bufferHandle)
   {
     CD3DBuffer* vbuffer = reinterpret_cast<CD3DBuffer*>(buffer.bufferHandle);
-    ClearReference((CGUIFontTTFDX*)this, vbuffer);
     if (vbuffer)
       delete vbuffer;
     buffer.bufferHandle = 0;
   }
-}
-
-void CGUIFontTTFDX::ClearReference(CGUIFontTTFDX* font, CD3DBuffer* pBuffer)
-{
-  std::list<CD3DBuffer*>::iterator it =
-      std::find(font->m_buffers.begin(), font->m_buffers.end(), pBuffer);
-  if (it != font->m_buffers.end())
-    font->m_buffers.erase(it);
 }
 
 std::unique_ptr<CTexture> CGUIFontTTFDX::ReallocTexture(unsigned int& newHeight)
@@ -309,8 +294,6 @@ std::unique_ptr<CTexture> CGUIFontTTFDX::ReallocTexture(unsigned int& newHeight)
   m_staticCache.Flush();
   m_dynamicCache.Flush();
 
-  std::unique_ptr<CDXTexture> pNewTexture =
-      std::make_unique<CDXTexture>(m_textureWidth, newHeight, XB_FMT_A8);
   std::unique_ptr<CD3DTexture> newSpeedupTexture = std::make_unique<CD3DTexture>();
   if (!newSpeedupTexture->Create(m_textureWidth, newHeight, 1, D3D11_USAGE_DEFAULT,
                                  DXGI_FORMAT_R8G8B8A8_UNORM))
@@ -318,9 +301,14 @@ std::unique_ptr<CTexture> CGUIFontTTFDX::ReallocTexture(unsigned int& newHeight)
     return nullptr;
   }
 
+  ID3D11RenderTargetView* newSpeedupRTV = newSpeedupTexture->GetRenderTarget();
   ComPtr<ID3D11DeviceContext> pContext = DX::DeviceResources::Get()->GetImmediateContext();
-  if (!pContext)
+  if (!newSpeedupRTV || !pContext)
     return nullptr;
+
+  // Transparent white, so that filtering at glyph edges keeps the color
+  constexpr float clearColor[4] = {1.0f, 1.0f, 1.0f, 0.0f};
+  pContext->ClearRenderTargetView(newSpeedupRTV, clearColor);
 
   // There might be data to copy from the previous texture
   if (m_speedupTexture)
@@ -329,25 +317,14 @@ std::unique_ptr<CTexture> CGUIFontTTFDX::ReallocTexture(unsigned int& newHeight)
     pContext->CopySubresourceRegion(newSpeedupTexture->Get(), 0, 0, 0, 0, m_speedupTexture->Get(),
                                     0, &rect);
   }
-
-  // Clear the previously unused part of the resource
-  //! @todo avoid the CPU/GPU synchronization with a GPU clear
-  if (newHeight > m_textureHeight)
-  {
-    const unsigned int startRow = m_speedupTexture ? m_textureHeight : 0;
-    CD3D11_BOX rect(0, startRow, 0, m_textureWidth, newHeight, 1);
-    std::vector<uint8_t> clear(m_textureWidth * 4 * (newHeight - startRow));
-    ClearTexturePixels(clear.data(), clear.size());
-    pContext->UpdateSubresource(newSpeedupTexture->Get(), 0, &rect, clear.data(),
-                                m_textureWidth * 4, 0);
-  }
   m_texture.reset();
 
   m_textureHeight = newHeight;
   m_textureScaleY = 1.0f / m_textureHeight;
   m_speedupTexture = std::move(newSpeedupTexture);
 
-  return pNewTexture;
+  // m_texture only marks that a texture exists, the glyphs are stored in m_speedupTexture
+  return std::make_unique<CDXTexture>();
 }
 
 bool CGUIFontTTFDX::CopyCharToTexture(const uint8_t* pixels,
@@ -370,6 +347,7 @@ bool CGUIFontTTFDX::CopyCharToTexture(const uint8_t* pixels,
 
 void CGUIFontTTFDX::DeleteHardwareTexture()
 {
+  m_speedupTexture.reset();
 }
 
 void CGUIFontTTFDX::CreateStaticIndexBuffer(void)
@@ -408,16 +386,22 @@ void CGUIFontTTFDX::CreateStaticIndexBuffer(void)
     m_staticIndexBufferCreated.store(true, std::memory_order_release);
 }
 
+void CGUIFontTTFDX::DestroyStaticIndexBuffer(void)
+{
+  std::unique_lock lock(m_staticIndexBufferSection);
+
+  m_staticIndexBuffer = nullptr;
+  m_staticIndexBufferCreated.store(false, std::memory_order_relaxed);
+}
+
+std::atomic<unsigned int> CGUIFontTTFDX::m_fontCount = 0;
 CCriticalSection CGUIFontTTFDX::m_staticIndexBufferSection;
 std::atomic<bool> CGUIFontTTFDX::m_staticIndexBufferCreated = false;
 ComPtr<ID3D11Buffer> CGUIFontTTFDX::m_staticIndexBuffer = nullptr;
 
 void CGUIFontTTFDX::OnDestroyDevice(bool fatal)
 {
-  std::unique_lock lock(m_staticIndexBufferSection);
-
-  m_staticIndexBuffer = nullptr;
-  m_staticIndexBufferCreated.store(false, std::memory_order_relaxed);
+  DestroyStaticIndexBuffer();
 }
 
 void CGUIFontTTFDX::OnCreateDevice(void)

@@ -476,7 +476,8 @@ private:
   CApplicationMessenger const& operator=(CApplicationMessenger const&) = delete;
 
   int SendMsg(ThreadMessage&& msg, bool wait);
-  void Enqueue(ThreadMessage* msg);
+  //! Takes msg; false, and msg deleted, once the messenger has stopped
+  bool Enqueue(ThreadMessage* msg);
   void ProcessMessage(ThreadMessage *pMsg);
 
   std::queue<ThreadMessage*> m_vecMessages; /*!< queue for regular messages */

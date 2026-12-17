@@ -23,8 +23,12 @@
 #include <vector>
 
 class TiXmlElement;
-class TiXmlNode;
 class CFileItem;
+
+namespace tinyxml2
+{
+class XMLNode;
+} // namespace tinyxml2
 
 enum class ReleaseType
 {
@@ -141,7 +145,7 @@ public:
    \sa CVideoInfoTag::Load
    */
   bool Load(const TiXmlElement *element, bool append = false, bool prioritise = false);
-  bool Save(TiXmlNode *node, const std::string &tag, const std::string& strPath);
+  bool Save(tinyxml2::XMLNode* node, const std::string& tag, const std::string& strPath);
 
   int idAlbum = -1;
   std::string strAlbum;

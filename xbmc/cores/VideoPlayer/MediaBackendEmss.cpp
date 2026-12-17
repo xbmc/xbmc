@@ -10,7 +10,7 @@
 
 #include "Interface/DemuxPacket.h"
 #include "cores/AudioEngine/Utils/AEUtil.h"
-#include "utils/BitstreamConverter.h"
+#include "utils/BitStream/BitstreamConverter.h"
 #include "utils/log.h"
 
 #include <algorithm>

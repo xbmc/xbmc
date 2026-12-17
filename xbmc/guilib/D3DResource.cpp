@@ -273,35 +273,55 @@ ID3D11ShaderResourceView* CD3DTexture::GetShaderResource(DXGI_FORMAT format /* =
   if (!m_texture)
     return nullptr;
 
-  if (format == DXGI_FORMAT_UNKNOWN)
+  const bool isDefault = format == DXGI_FORMAT_UNKNOWN || format == m_format;
+  if (isDefault)
+  {
+    if (m_defaultSRV)
+      return m_defaultSRV.Get();
     format = m_format;
+  }
+  else
+  {
+    const auto it = m_views.find(format);
+    if (it != m_views.end() && it->second)
+      return it->second.Get();
+  }
 
   if (!DX::Windowing()->IsFormatSupport(format, D3D11_FORMAT_SUPPORT_SHADER_SAMPLE)
     && !DX::Windowing()->IsFormatSupport(format, D3D11_FORMAT_SUPPORT_SHADER_LOAD))
     return nullptr;
 
-  if (!m_views[format])
+  ComPtr<ID3D11ShaderResourceView> view;
+  CD3D11_SHADER_RESOURCE_VIEW_DESC cSRVDesc(D3D11_SRV_DIMENSION_TEXTURE2D, format);
+  if (FAILED(DX::DeviceResources::Get()->GetD3DDevice()->CreateShaderResourceView(
+          m_texture.Get(), &cSRVDesc, view.GetAddressOf())))
   {
-    ComPtr<ID3D11ShaderResourceView> view;
-    CD3D11_SHADER_RESOURCE_VIEW_DESC cSRVDesc(D3D11_SRV_DIMENSION_TEXTURE2D, format);
-    HRESULT hr = DX::DeviceResources::Get()->GetD3DDevice()->CreateShaderResourceView(m_texture.Get(), &cSRVDesc, view.GetAddressOf());
-    if (SUCCEEDED(hr))
-      m_views.insert_or_assign(format, view);
-    else
-      CLog::LogF(LOGWARNING, "cannot create texture view.");
+    CLog::LogF(LOGWARNING, "cannot create texture view.");
+    return nullptr;
   }
 
-  return m_views[format].Get();
+  if (isDefault)
+  {
+    m_defaultSRV = view;
+    return m_defaultSRV.Get();
+  }
+  return m_views.insert_or_assign(format, view).first->second.Get();
 }
 
 ID3D11ShaderResourceView** CD3DTexture::GetAddressOfSRV(DXGI_FORMAT format)
 {
-  if (format == DXGI_FORMAT_UNKNOWN)
-    format = m_format;
+  if (format == DXGI_FORMAT_UNKNOWN || format == m_format)
+  {
+    if (!m_defaultSRV)
+      GetShaderResource(m_format);
+    return m_defaultSRV.GetAddressOf();
+  }
 
-  if (!m_views[format])
-    GetShaderResource(format);
+  const auto it = m_views.find(format);
+  if (it != m_views.end() && it->second)
+    return it->second.GetAddressOf();
 
+  GetShaderResource(format);
   return m_views[format].GetAddressOf();
 }
 
@@ -321,6 +341,7 @@ void CD3DTexture::Release()
 {
   Unregister();
 
+  m_defaultSRV = nullptr;
   m_views.clear();
   m_renderTargets[0] = nullptr;
   m_renderTargets[1] = nullptr;
@@ -410,6 +431,7 @@ void CD3DTexture::OnDestroyDevice(bool fatal)
 {
   if (!fatal)
     SaveTexture();
+  m_defaultSRV = nullptr;
   m_views.clear();
   m_renderTargets[0] = nullptr;
   m_renderTargets[1] = nullptr;
@@ -439,17 +461,14 @@ void CD3DTexture::OnCreateDevice()
 
 ID3D11RenderTargetView* CD3DTexture::GetRenderTargetInternal(unsigned idx)
 {
-  if (idx > 1)
-    return nullptr;
-
-  if (!m_texture)
-    return nullptr;
-
-  if (!DX::Windowing()->IsFormatSupport(m_format, D3D11_FORMAT_SUPPORT_RENDER_TARGET))
+  if (idx > 1 || !m_texture)
     return nullptr;
 
   if (!m_renderTargets[idx])
   {
+    if (!DX::Windowing()->IsFormatSupport(m_format, D3D11_FORMAT_SUPPORT_RENDER_TARGET))
+      return nullptr;
+
     CD3D11_RENDER_TARGET_VIEW_DESC cRTVDesc(D3D11_RTV_DIMENSION_TEXTURE2DARRAY, DXGI_FORMAT_UNKNOWN, 0, idx, 1);
     if (FAILED(DX::DeviceResources::Get()->GetD3DDevice()->CreateRenderTargetView(m_texture.Get(), &cRTVDesc, m_renderTargets[idx].ReleaseAndGetAddressOf())))
     {
@@ -599,6 +618,10 @@ void CD3DEffect::Release()
 
 void CD3DEffect::OnDestroyDevice(bool fatal)
 {
+  // the cached handles belong to m_effect
+  m_varCache.clear();
+  m_cbCache.clear();
+  m_techCache.clear();
   m_effect = nullptr;
   m_techniquie = nullptr;
   m_currentPass = nullptr;
@@ -663,11 +686,46 @@ HRESULT CD3DEffect::Close(LPCVOID pData)
   return S_OK;
 }
 
+namespace
+{
+template<typename T, typename Lookup>
+T* FindCached(std::vector<std::pair<std::string, T*>>& cache, LPCSTR name, Lookup lookup)
+{
+  for (const auto& [cachedName, cached] : cache)
+  {
+    if (cachedName == name)
+      return cached;
+  }
+
+  T* found = lookup();
+  cache.emplace_back(name, found);
+  return found;
+}
+} // namespace
+
+ID3DX11EffectVariable* CD3DEffect::FindVariable(LPCSTR handle)
+{
+  return FindCached(m_varCache, handle,
+                    [this, handle] { return m_effect->GetVariableByName(handle); });
+}
+
+ID3DX11EffectConstantBuffer* CD3DEffect::FindConstantBuffer(LPCSTR handle)
+{
+  return FindCached(m_cbCache, handle,
+                    [this, handle] { return m_effect->GetConstantBufferByName(handle); });
+}
+
+ID3DX11EffectTechnique* CD3DEffect::FindTechnique(LPCSTR handle)
+{
+  return FindCached(m_techCache, handle,
+                    [this, handle] { return m_effect->GetTechniqueByName(handle); });
+}
+
 bool CD3DEffect::SetFloatArray(LPCSTR handle, const float* val, unsigned int count)
 {
   if (m_effect)
   {
-    return S_OK == m_effect->GetVariableByName(handle)->SetRawValue(val, 0, sizeof(float) * count);
+    return S_OK == FindVariable(handle)->SetRawValue(val, 0, sizeof(float) * count);
   }
   return false;
 }
@@ -676,7 +734,7 @@ bool CD3DEffect::SetMatrix(LPCSTR handle, const float* mat)
 {
   if (m_effect)
   {
-    return S_OK == m_effect->GetVariableByName(handle)->AsMatrix()->SetMatrix(mat);
+    return S_OK == FindVariable(handle)->AsMatrix()->SetMatrix(mat);
   }
   return false;
 }
@@ -685,7 +743,7 @@ bool CD3DEffect::SetTechnique(LPCSTR handle)
 {
   if (m_effect)
   {
-    m_techniquie = m_effect->GetTechniqueByName(handle);
+    m_techniquie = FindTechnique(handle);
     if (!m_techniquie->IsValid())
       m_techniquie = nullptr;
 
@@ -703,7 +761,7 @@ bool CD3DEffect::SetTexture(LPCSTR handle, ID3D11ShaderResourceView* resourceVie
 {
   if (m_effect)
   {
-    ID3DX11EffectShaderResourceVariable* var = m_effect->GetVariableByName(handle)->AsShaderResource();
+    ID3DX11EffectShaderResourceVariable* var = FindVariable(handle)->AsShaderResource();
     if (var->IsValid())
       return SUCCEEDED(var->SetResource(resourceView));
   }
@@ -714,7 +772,7 @@ bool CD3DEffect::SetResources(LPCSTR handle, ID3D11ShaderResourceView** ppSRView
 {
   if (m_effect)
   {
-    ID3DX11EffectShaderResourceVariable* var = m_effect->GetVariableByName(handle)->AsShaderResource();
+    ID3DX11EffectShaderResourceVariable* var = FindVariable(handle)->AsShaderResource();
     if (var->IsValid())
       return SUCCEEDED(var->SetResourceArray(ppSRViews, 0, count));
   }
@@ -725,7 +783,7 @@ bool CD3DEffect::SetConstantBuffer(LPCSTR handle, ID3D11Buffer *buffer)
 {
   if (m_effect)
   {
-    ID3DX11EffectConstantBuffer* effectbuffer = m_effect->GetConstantBufferByName(handle);
+    ID3DX11EffectConstantBuffer* effectbuffer = FindConstantBuffer(handle);
     if (effectbuffer->IsValid())
       return (S_OK == effectbuffer->SetConstantBuffer(buffer));
   }
@@ -736,7 +794,7 @@ bool CD3DEffect::SetScalar(LPCSTR handle, float value)
 {
   if (m_effect)
   {
-    ID3DX11EffectScalarVariable* scalar = m_effect->GetVariableByName(handle)->AsScalar();
+    ID3DX11EffectScalarVariable* scalar = FindVariable(handle)->AsScalar();
     if (scalar->IsValid())
       return (S_OK == scalar->SetFloat(value));
   }

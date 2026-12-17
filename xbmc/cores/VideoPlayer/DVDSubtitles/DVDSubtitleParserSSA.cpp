@@ -30,9 +30,14 @@ bool CDVDSubtitleParserSSA::Open(CDVDStreamInfo& hints)
   if (!CDVDSubtitleParserText::Open())
     return false;
 
-  const std::string& data = m_pStream->GetData();
-  if (!m_libass->CreateTrack(const_cast<char*>(data.c_str()), data.length()))
-    return false;
+  {
+    const std::string& data = m_pStream->GetData();
+    if (!m_libass->CreateTrack(const_cast<char*>(data.c_str()), data.length()))
+      return false;
+  }
+
+  // libass copied the script into its track; drop the raw file buffer
+  m_pStream.reset();
 
   auto overlay = std::make_shared<CDVDOverlaySSA>(m_libass);
   overlay->iPTSStartTime = 0.0;

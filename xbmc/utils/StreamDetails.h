@@ -285,6 +285,9 @@ public:
   std::string GetVideoHdrDetail(int idx = 0) const;
   int GetVideoDuration(int idx = 0) const;
   void SetVideoDuration(int idx, const int duration);
+  //! Sets the duration of every video stream. A second HDR type is stored as a video stream of its
+  //! own, which setting the best stream's would leave as it was.
+  void SetAllVideoDurations(int duration);
   std::string GetStereoMode(int idx = 0) const;
   KODI::LANGUAGE::CLanguageTag GetVideoLanguage(int idx = 0) const;
 

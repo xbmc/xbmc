@@ -42,20 +42,21 @@ void CJNIXBMCSurfaceTextureOnFrameAvailableListener::RegisterNatives(JNIEnv* env
   jclass cClass = env->FindClass(s_className.c_str());
   if(cClass)
   {
-    JNINativeMethod methods[] =
-    {
-      {"_onFrameAvailable", "(Landroid/graphics/SurfaceTexture;)V", (void*)&CJNIXBMCSurfaceTextureOnFrameAvailableListener::_onFrameAvailable},
+    JNINativeMethod methods[] = {
+        {"_onFrameAvailable", "()V",
+         reinterpret_cast<void*>(
+             &CJNIXBMCSurfaceTextureOnFrameAvailableListener::_onFrameAvailable)},
     };
 
     env->RegisterNatives(cClass, methods, sizeof(methods)/sizeof(methods[0]));
   }
 }
 
-void CJNIXBMCSurfaceTextureOnFrameAvailableListener::_onFrameAvailable(JNIEnv* env, jobject thiz, jobject surface)
+void CJNIXBMCSurfaceTextureOnFrameAvailableListener::_onFrameAvailable(JNIEnv* env, jobject thiz)
 {
   (void)env;
 
   CJNIXBMCSurfaceTextureOnFrameAvailableListener *inst = find_instance(thiz);
   if (inst)
-    inst->onFrameAvailable(CJNISurfaceTexture(jhobject::fromJNI(surface)));
+    inst->onFrameAvailable();
 }

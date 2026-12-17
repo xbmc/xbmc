@@ -329,7 +329,10 @@ void CGraphicContext::ResetScissors()
 const CRect CGraphicContext::GetViewWindow() const
 {
   if (m_bCalibrating || m_bFullScreenVideo)
-    return ComputeViewWindow(GetResInfo(), RasterAspectInForce());
+  {
+    RESOLUTION_INFO adjusted;
+    return ComputeViewWindow(GetResInfo(adjusted), RasterAspectInForce());
+  }
   return m_videoRect;
 }
 
@@ -623,6 +626,13 @@ void CGraphicContext::ApplyVideoResolution(RESOLUTION res)
   // update anyone that relies on sizing information
   RESOLUTION_INFO info_org  = CDisplaySettings::GetInstance().GetResolutionInfo(res);
   CServiceBroker::GetInputManager().SetMouseResolution(info_org.iWidth, info_org.iHeight, 1, 1);
+
+  // Only the windowing system calls this, and the mode it reports is already
+  // applied and on screen. Anything that writes a setting to match it while the
+  // notification is dispatched is recording that, not asking for a change, so
+  // there is nothing for the user to confirm.
+  const CDisplaySettings::CConfirmedChange confirmed;
+
   CServiceBroker::GetGUI()->GetWindowManager().SendMessage(GUI_MSG_NOTIFY_ALL, 0, 0, GUI_MSG_WINDOW_RESIZE);
 }
 
@@ -771,11 +781,23 @@ const RESOLUTION_INFO CGraphicContext::GetResInfo() const
   return GetResInfo(m_Resolution);
 }
 
+const RESOLUTION_INFO& CGraphicContext::GetResInfo(RESOLUTION_INFO& adjusted) const
+{
+  if (m_stereoMode == RenderStereoMode::SPLIT_HORIZONTAL ||
+      m_stereoMode == RenderStereoMode::SPLIT_VERTICAL)
+  {
+    adjusted = GetResInfo();
+    return adjusted;
+  }
+  return CDisplaySettings::GetInstance().GetResolutionInfo(m_Resolution);
+}
+
 void CGraphicContext::GetGUIScaling(const RESOLUTION_INFO &res, float &scaleX, float &scaleY, TransformMatrix *matrix /* = NULL */)
 {
   if (m_Resolution != RES_INVALID)
   {
-    const RESOLUTION_INFO info = GetResInfo();
+    RESOLUTION_INFO adjusted;
+    const RESOLUTION_INFO& info = GetResInfo(adjusted);
     const float zoomFraction = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
                                    CSettings::SETTING_LOOKANDFEEL_SKINZOOM) *
                                0.01f;
@@ -1086,9 +1108,11 @@ float CGraphicContext::GetFPS() const
 {
   if (m_Resolution != RES_INVALID)
   {
-    RESOLUTION_INFO info = GetResInfo();
-    if (info.fRefreshRate > 0)
-      return info.fRefreshRate;
+    RESOLUTION_INFO adjusted;
+    const float refreshRate =
+        m_fFPSOverride != 0 ? m_fFPSOverride : GetResInfo(adjusted).fRefreshRate;
+    if (refreshRate > 0)
+      return refreshRate;
   }
   return 60.0f;
 }

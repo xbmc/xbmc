@@ -61,4 +61,11 @@ bool UpdateDiscStackBookmark(CBookmark& bookmark,
  */
 bool IsPartlyTimedDiscStack(const CFileItem& file,
                             const std::shared_ptr<CApplicationStackHelper>& stackHelper);
+
+/*!
+ \brief Check if VideoPlayer should fill in the stream details of a file it starts playing.
+ \param file The file started
+ \return true if VideoPlayer should report the file's streams, false otherwise
+ */
+bool ShouldUpdateStreamDetails(const CFileItem& file);
 } // namespace KODI::APPLICATION

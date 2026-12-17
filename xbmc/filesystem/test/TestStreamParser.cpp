@@ -9,12 +9,16 @@
 #include "filesystem/DiscDirectoryHelper.h"
 #include "filesystem/bluray/PlaylistStructure.h"
 #include "filesystem/bluray/StreamParser.h"
+#include "utils/StreamDetails.h"
 
 #include <memory>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <libbluray/bluray.h>
 
 using namespace XFILE;
 using namespace std::chrono_literals;
@@ -147,6 +151,42 @@ TEST(TestStreamParser, StreamsComeFromThePlaylistNotTheSharedClip)
   EXPECT_EQ(SubtitleLanguagesOf(japanese), (std::vector<std::string>{"ja", "en"}));
 }
 
+TEST(TestStreamParser, ThePresentedStreamsAreRecordedByPacketIdentifier)
+{
+  // Streams alike in language and coding (eg. a commentary and the main mix) are told apart by
+  // packet identifier - only those of the audio and subtitle streams the playlist presents, and
+  // without the clip's stream information, as when a disc is first examined
+  const std::vector<StreamInformation> audio{MakeStream(ENCODING_TYPE::AUDIO_AC3, 0x1101, "eng"),
+                                             MakeStream(ENCODING_TYPE::AUDIO_AC3, 0x1102, "eng")};
+  const std::vector<StreamInformation> subtitles{MakeStream(ENCODING_TYPE::SUB_PG, 0x1201, "fra")};
+
+  PlaylistInformation p;
+  CStreamParser::ConvertBlurayPlaylistInformation(MakePlaylist(33, 30, audio, subtitles), p, {},
+                                                  StreamDetails::DEFER);
+
+  EXPECT_EQ(p.presentedStreams, (std::set<unsigned int>{0x1101, 0x1102, 0x1201}));
+}
+
+TEST(TestStreamParser, ThePresentedStreamsOfEveryPlayItemAreRecorded)
+{
+  // The streams are described from the longest play item, but a shorter one can present others
+  BlurayPlaylistInformation b{
+      MakePlaylist(33, 30, {MakeStream(ENCODING_TYPE::AUDIO_AC3, 0x1101, "eng")}, {})};
+  PlayItemInformation intro;
+  intro.outTime = 1min;
+  intro.angleClips.emplace_back(31, "M2TS");
+  intro.audioStreams = {MakeStream(ENCODING_TYPE::AUDIO_AC3, 0x1102, "eng")};
+  intro.presentationGraphicStreams = {MakeStream(ENCODING_TYPE::SUB_PG, 0x1201, "fra")};
+  b.playItems.insert(b.playItems.begin(), std::move(intro));
+  b.clips.emplace_back(MakeClip(31));
+
+  PlaylistInformation p;
+  CStreamParser::ConvertBlurayPlaylistInformation(b, p, {}, StreamDetails::DEFER);
+
+  EXPECT_EQ(p.audioStreams.size(), 1U);
+  EXPECT_EQ(p.presentedStreams, (std::set<unsigned int>{0x1101, 0x1102, 0x1201}));
+}
+
 TEST(TestStreamParser, TheFirstStreamOfEachTypeIsFlaggedAsTheDefault)
 {
   // A player starts with audio stream number 1 and presentation graphic stream number 1, so those
@@ -274,4 +314,175 @@ TEST(TestStreamParser, TheM2TSDisplayAspectRatioIsPreferredToTheClipsFrameFlag)
 
   ASSERT_EQ(unsignalled.videoStreams.size(), 1U);
   EXPECT_FLOAT_EQ(unsignalled.videoStreams[0].videoAspectRatio, 16.0f / 9.0f);
+}
+
+TEST(TestStreamParser, FrameSizeComesFromThePlaylistWhereTheAnalysisFoundNone)
+{
+  // As where the m2ts has not been analysed, while the rest of the analysis is kept
+  BlurayPlaylistInformation b{MakePlaylist(100, 30, {}, {})};
+  b.playItems[0].videoStreams[0].coding = ENCODING_TYPE::VIDEO_HEVC;
+  b.playItems[0].videoStreams[0].format = BLURAY_VIDEO_FORMAT_2160P;
+
+  auto video{std::make_shared<TSVideoStreamInfo>()};
+  video->pid = 0x1011;
+  video->streamType = ENCODING_TYPE::VIDEO_HEVC;
+  video->hdr10 = true;
+  const StreamMap streams{{video->pid, video}};
+
+  PlaylistInformation p;
+  CStreamParser::ConvertBlurayPlaylistInformation(b, p, streams, StreamDetails::INCLUDE);
+  ASSERT_EQ(p.videoStreams.size(), 1U);
+  EXPECT_EQ(p.videoStreams[0].width, 3840);
+  EXPECT_EQ(p.videoStreams[0].height, 2160);
+  EXPECT_EQ(p.videoStreams[0].codecName, "hevc");
+  EXPECT_EQ(p.videoStreams[0].hdrType, StreamHdrType::HDR_TYPE_HDR10);
+
+  // but not where it found one
+  video->width = 3996;
+  video->height = 2160;
+  PlaylistInformation analysed;
+  CStreamParser::ConvertBlurayPlaylistInformation(b, analysed, streams, StreamDetails::INCLUDE);
+  ASSERT_EQ(analysed.videoStreams.size(), 1U);
+  EXPECT_EQ(analysed.videoStreams[0].width, 3996);
+}
+
+namespace
+{
+// The video stream of a playlist whose m2ts analysis found these kinds of HDR metadata and this
+// transfer function
+VideoStreamInfo AnalysedVideo(bool hdr10,
+                              bool hdr10Plus,
+                              bool dolbyVision,
+                              unsigned int transfer = TRANSFER_UNSPECIFIED)
+{
+  const auto analysis{std::make_shared<TSVideoStreamInfo>()};
+  analysis->pid = 0x1011;
+  analysis->streamType = ENCODING_TYPE::VIDEO_HEVC;
+  analysis->hdr10 = hdr10;
+  analysis->hdr10Plus = hdr10Plus;
+  analysis->dolbyVision = dolbyVision;
+  analysis->transferCharacteristics = transfer;
+
+  PlaylistInformation p;
+  CStreamParser::ConvertBlurayPlaylistInformation(MakePlaylist(1, 30, {}, {}), p,
+                                                  {{0x1011, analysis}}, StreamDetails::INCLUDE);
+  EXPECT_EQ(p.videoStreams.size(), 1u);
+  return p.videoStreams.empty() ? VideoStreamInfo{} : p.videoStreams[0];
+}
+
+std::pair<StreamHdrType, StreamHdrType> HdrTypes(const VideoStreamInfo& video)
+{
+  return {video.hdrType, video.hdrTypeAlt};
+}
+} // namespace
+
+TEST(TestStreamParser, Hdr10PlusIsReportedAsForAFile)
+{
+  using enum StreamHdrType;
+
+  // As the scan of the same stream in a file stores it: HDR10+ is the HDR type of an HDR10
+  // stream, and the second HDR type of a Dolby Vision one
+  EXPECT_EQ(HdrTypes(AnalysedVideo(true, true, false)),
+            std::pair(HDR_TYPE_HDR10PLUS, HDR_TYPE_NONE));
+  EXPECT_EQ(HdrTypes(AnalysedVideo(true, true, true)),
+            std::pair(HDR_TYPE_DOLBYVISION, HDR_TYPE_HDR10PLUS));
+
+  // HDR10+ metadata alone, of a stream neither PQ nor with mastering display metadata, is no HDR
+  // type, as for a file (it made the stream HDR10 before)
+  EXPECT_EQ(HdrTypes(AnalysedVideo(false, true, false)), std::pair(HDR_TYPE_NONE, HDR_TYPE_NONE));
+
+  // Without it nothing changes
+  EXPECT_EQ(HdrTypes(AnalysedVideo(true, false, false)), std::pair(HDR_TYPE_HDR10, HDR_TYPE_NONE));
+  EXPECT_EQ(HdrTypes(AnalysedVideo(false, false, true)),
+            std::pair(HDR_TYPE_DOLBYVISION, HDR_TYPE_NONE));
+  EXPECT_EQ(HdrTypes(AnalysedVideo(false, false, false)), std::pair(HDR_TYPE_NONE, HDR_TYPE_NONE));
+}
+
+TEST(TestStreamParser, TheTransferFunctionTellsTheHdrTypeAsForAFile)
+{
+  using enum StreamHdrType;
+
+  // As the scan of the same stream in a file takes it: a PQ stream is HDR10 without HDR metadata,
+  // and an HLG one is HLG, even with a mastering display colour volume
+  EXPECT_EQ(HdrTypes(AnalysedVideo(false, false, false, TRANSFER_PQ)),
+            std::pair(HDR_TYPE_HDR10, HDR_TYPE_NONE));
+  EXPECT_EQ(HdrTypes(AnalysedVideo(false, false, false, TRANSFER_HLG)),
+            std::pair(HDR_TYPE_HLG, HDR_TYPE_NONE));
+  EXPECT_EQ(HdrTypes(AnalysedVideo(true, false, false, TRANSFER_HLG)),
+            std::pair(HDR_TYPE_HLG, HDR_TYPE_NONE));
+
+  // HDR10+ makes a PQ stream HDR10+, and is ignored on an HLG one, as for a file
+  EXPECT_EQ(HdrTypes(AnalysedVideo(false, true, false, TRANSFER_PQ)),
+            std::pair(HDR_TYPE_HDR10PLUS, HDR_TYPE_NONE));
+  EXPECT_EQ(HdrTypes(AnalysedVideo(false, true, false, TRANSFER_HLG)),
+            std::pair(HDR_TYPE_HLG, HDR_TYPE_NONE));
+
+  // Dolby Vision comes first
+  EXPECT_EQ(HdrTypes(AnalysedVideo(true, true, true, TRANSFER_PQ)),
+            std::pair(HDR_TYPE_DOLBYVISION, HDR_TYPE_HDR10PLUS));
+
+  // Another transfer function, such as BT.709's, leaves the type to the HDR metadata
+  EXPECT_EQ(HdrTypes(AnalysedVideo(false, false, false, 1)),
+            std::pair(HDR_TYPE_NONE, HDR_TYPE_NONE));
+  EXPECT_EQ(HdrTypes(AnalysedVideo(true, false, false, 1)),
+            std::pair(HDR_TYPE_HDR10, HDR_TYPE_NONE));
+  EXPECT_EQ(HdrTypes(AnalysedVideo(false, true, false, 1)),
+            std::pair(HDR_TYPE_NONE, HDR_TYPE_NONE));
+}
+
+TEST(TestStreamParser, StreamDetailsKeepTheSecondHdrType)
+{
+  PlaylistInformation p;
+  p.duration = 2h;
+  p.videoStreams.emplace_back(AnalysedVideo(true, true, true));
+  AudioStreamInfo audio;
+  audio.valid = true;
+  audio.codecName = "truehd";
+  p.audioStreams.emplace_back(audio);
+
+  CStreamDetails details;
+  CStreamParser::SetStreamDetails(p, details);
+
+  EXPECT_EQ(details.GetVideoHdrType(), "dolbyvision");
+  EXPECT_EQ(details.GetVideoHdrType(0, true), "hdr10plus");
+  EXPECT_EQ(details.GetVideoDuration(), 7200);
+  EXPECT_EQ(details.GetAudioCodec(), "truehd");
+
+  // The database keeps one HDR type for each video stream, so the second type is a virtual stream
+  // of its own too, after the first, as for a file
+  ASSERT_EQ(details.GetVideoStreamCount(), 2);
+  EXPECT_EQ(details.GetVideoHdrType(1), "dolbyvision");
+  EXPECT_EQ(details.GetVideoHdrType(2), "hdr10plus");
+  EXPECT_EQ(details.GetVideoDuration(2), 7200);
+
+  // and without a second type there is one video stream
+  p.videoStreams = {AnalysedVideo(true, true, false)};
+  CStreamParser::SetStreamDetails(p, details);
+  EXPECT_EQ(details.GetVideoStreamCount(), 1);
+  EXPECT_EQ(details.GetVideoHdrType(1), "hdr10plus");
+}
+
+TEST(TestStreamParser, StreamDetailsOfAPlaylistWithoutVideoReplaceThoseBefore)
+{
+  PlaylistInformation p;
+  p.duration = 2h;
+  p.videoStreams.emplace_back(AnalysedVideo(true, true, true));
+  AudioStreamInfo audio;
+  audio.valid = true;
+  audio.codecName = "truehd";
+  p.audioStreams.emplace_back(audio);
+
+  CStreamDetails details;
+  CStreamParser::SetStreamDetails(p, details);
+  ASSERT_EQ(details.GetVideoStreamCount(), 2);
+
+  // Neither the video nor the audio before are kept with those of a playlist without video
+  PlaylistInformation audioOnly;
+  audioOnly.duration = 1h;
+  audio.codecName = "ac3";
+  audioOnly.audioStreams.emplace_back(audio);
+  CStreamParser::SetStreamDetails(audioOnly, details);
+  EXPECT_EQ(details.GetVideoStreamCount(), 0);
+  EXPECT_EQ(details.GetAudioStreamCount(), 1);
+  EXPECT_EQ(details.GetAudioCodec(), "ac3");
 }

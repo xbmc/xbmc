@@ -37,9 +37,7 @@ void main ()
   rgb.rgb += mix(1.0, rgb.a, m_pma) * 16.0 / 255.0;
 #endif
 
-#if defined(KODI_TRANSFER_PQ)
   rgb.rgb *= m_sdrPeak;
-#endif
 
   gl_FragColor = rgb;
 }

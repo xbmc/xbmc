@@ -34,7 +34,7 @@ ifneq ($(PREFIX),)
   ifneq (darwin, $(findstring darwin, $(HOST)))
     INSTALL_PREFIX = $(PREFIX) -DOVERRIDE_PATHS=ON
   endif
-  ifeq ($(TARGET_PLATFORM),webos)
+  ifneq ($(filter webos wasm,$(TARGET_PLATFORM)),)
     INSTALL_PREFIX = $(PREFIX)/addons
     CMAKE_EXTRA = -DPACKAGE_ZIP=ON
   endif

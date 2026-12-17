@@ -14,6 +14,7 @@
 #include "utils/log.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #define MAXERR DVD_MSEC_TO_TIME(2.5)
@@ -69,12 +70,11 @@ void CPtsTracker::Add(double pts)
     return;
 
   //get the current pattern in the ringbuffer
-  std::vector<double> pattern;
-  GetPattern(pattern);
+  GetPattern(m_candidatePattern);
 
   //check if the pattern is the same as the saved pattern
   //and if it is actually a pattern
-  if (!CheckPattern(pattern))
+  if (!CheckPattern(m_candidatePattern))
   {
     if (m_haspattern)
     {
@@ -87,7 +87,7 @@ void CPtsTracker::Add(double pts)
 
     //no pattern detected or current pattern broke/changed
     //save detected pattern so we can check it with the next iteration
-    m_pattern = pattern;
+    m_pattern = m_candidatePattern;
 
     return;
   }
@@ -105,7 +105,7 @@ void CPtsTracker::Add(double pts)
 
       double frameduration = CalcFrameDuration();
       CLog::Log(LOGDEBUG, "CPtsTracker: detected pattern of length {}: {}, frameduration: {:f}",
-                (int)pattern.size(), GetPatternStr(), frameduration);
+                (int)m_candidatePattern.size(), GetPatternStr(), frameduration);
     }
   }
 
@@ -126,15 +126,18 @@ inline double CPtsTracker::GetDiff(int diffnr)
 //calculate the current pattern in the ringbuffer
 void CPtsTracker::GetPattern(std::vector<double>& pattern)
 {
+  pattern.clear();
+
   int difftypesbuff[DIFFRINGSIZE]; //difftypes of the diffs, difftypesbuff[0] is the last added diff,
                                    //difftypesbuff[1] the one added before that etc
 
-  //get the difftypes
-  std::vector<double> difftypes;
+  //get the difftypes, at most one per diff in the ringbuffer
+  std::array<double, DIFFRINGSIZE> difftypes;
+  size_t difftypeCount = 0;
   for (int i = 0; i < m_ringfill; i++)
   {
     bool hasmatch = false;
-    for (unsigned int j = 0; j < difftypes.size(); j++)
+    for (unsigned int j = 0; j < difftypeCount; j++)
     {
       if (MatchDiff(GetDiff(i), difftypes[j]))
       {
@@ -145,13 +148,13 @@ void CPtsTracker::GetPattern(std::vector<double>& pattern)
 
     //if we don't have a match with a saved difftype, we add it as a new one
     if (!hasmatch)
-      difftypes.push_back(GetDiff(i));
+      difftypes[difftypeCount++] = GetDiff(i);
   }
 
   //mark each diff with what difftype it is
   for (int i = 0; i < m_ringfill; i++)
   {
-    for (unsigned int j = 0; j < difftypes.size(); j++)
+    for (unsigned int j = 0; j < difftypeCount; j++)
     {
       if (MatchDiff(GetDiff(i), difftypes[j]))
       {

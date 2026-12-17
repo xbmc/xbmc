@@ -1,5 +1,6 @@
 set(SOURCES TestAddonsPaths.cpp
             TestAudioBookFileDirectory.cpp
+            TestDAVCommon.cpp
             TestDataFile.cpp
             TestDataURI.cpp
             TestDirectory.cpp
@@ -8,6 +9,7 @@ set(SOURCES TestAddonsPaths.cpp
             TestFile.cpp
             TestFileCache.cpp
             TestFileFactory.cpp
+            TestFTPParse.cpp
             TestLibraryPaths.cpp
             TestSmartPlaylistDirectory.cpp
             TestSourcesDirectory.cpp
@@ -31,6 +33,10 @@ endif()
 if(TARGET ${APP_NAME_LC}::Udfread)
   list(APPEND SOURCES TestUDFBlockInput.cpp
                       TestUDFContext.cpp)
+
+  if(TARGET ${APP_NAME_LC}::Bluray)
+    list(APPEND SOURCES TestBlurayDirectoryUDF.cpp)
+  endif()
 endif()
 
 if(TARGET ${APP_NAME_LC}::MicroHttpd)

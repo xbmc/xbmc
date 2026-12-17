@@ -10,6 +10,7 @@
 
 #include "DVDCodecs/Overlay/DVDOverlay.h"
 #include "DVDCodecs/Overlay/DVDOverlayImage.h"
+#include "DVDInputStreams/BlurayDiscImage.h"
 #include "IVideoPlayer.h"
 #include "ServiceBroker.h"
 #include "URL.h"
@@ -35,6 +36,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -163,27 +165,20 @@ bool CDVDInputStreamBluray::Open()
     CFileItem item(url2, false);
     openDisc = VIDEO::IsProtectedBlurayDisc(item);
 
-    // check for a menu call for an image file
+    // A disc image is opened by libbluray as a stream
+    const std::string imageRoot{KODI::VIDEO::BLURAY::GetDiscImageRoot(strPath)};
+    if (!imageRoot.empty())
+    {
+      CFileItem image(imageRoot, false);
+      if (!OpenStream(image))
+        return false;
+
+      openStream = true;
+    }
+
     if (StringUtils::EqualsNoCase(filename, "menu") &&
         !(m_item.GetStartOffset() == STARTOFFSET_RESUME && m_item.IsResumable()))
-    {
       resumable = false;
-
-      // Remove udf:// if present
-      if (url2.IsProtocol("udf"))
-      {
-        item.SetPath(url2.GetHostName());
-        openDisc = VIDEO::IsProtectedBlurayDisc(item);
-      }
-
-      if (item.IsDiscImage())
-      {
-        if (!OpenStream(item))
-          return false;
-
-        openStream = true;
-      }
-    }
   }
   else if (m_item.IsDiscImage())
   {
@@ -1324,11 +1319,9 @@ void CDVDInputStreamBluray::GetStreamInfo(int pid, std::string &language)
   if (GetPlaylistStreamLanguage(pid, language))
     return;
 
-  // The playlist's stream number table lists only the streams it presents, whereas the m2ts of its
-  // clip commonly carries more - two playlists sharing a clip each present their own selection of
-  // them. The demuxer exposes every stream of the transport stream, so the language of one the
-  // playlist does not present comes from the clip information, leaving it named rather than
-  // unknown. Which stream the playlist starts on is unaffected (see IsDefaultStream).
+  // The demuxer drops the audio and subtitle streams the playlist does not present (see
+  // IsPresentedStream), so this names the others its clip carries, eg. secondary audio or a stream
+  // only another play item presents.
   if (!GetClipStreamLanguage(pid, language))
     CLog::Log(LOGDEBUG,
               "CDVDInputStreamBluray::GetStreamInfo - no language for pid {} in the playlist or "
@@ -1382,6 +1375,42 @@ static unsigned int stream_number(int pid, const BLURAY_STREAM_INFO* info, int c
       return i + 1;
   }
   return 0;
+}
+
+bool CDVDInputStreamBluray::IsPresentedStream(int pid) const
+{
+  return !m_titleInfo || IsPresentedStream(*m_titleInfo, pid);
+}
+
+bool CDVDInputStreamBluray::IsPresentedStream(const BLURAY_TITLE_INFO& title, int pid)
+{
+  const bool audio{HDMV_PID_AUDIO_FIRST <= pid && pid <= HDMV_PID_AUDIO_LAST};
+  const bool pg{(HDMV_PID_PG_FIRST <= pid && pid <= HDMV_PID_PG_LAST) ||
+                (HDMV_PID_PG_HDR_FIRST <= pid && pid <= HDMV_PID_PG_HDR_LAST)};
+  // Not secondary audio, commonly the commentary of a picture-in-picture playlist sharing the clip,
+  // which the library does not offer beside a feature, nor text subtitles, played from a sub path
+  if (!audio && !pg)
+    return true;
+
+  // As in the library, a playlist whose longest play item has no stream number table presents what
+  // its clip carries (see CStreamParser), the play item times read as the library reads them, each
+  // truncated to milliseconds (see CMPLSParser)
+  const std::span<const BLURAY_CLIP_INFO> clips{title.clips, title.clip_count};
+  const auto longest{std::ranges::max_element(clips, {}, [](const BLURAY_CLIP_INFO& clip)
+                                              { return clip.out_time / 90 - clip.in_time / 90; })};
+  if (longest == clips.end() || (longest->video_stream_count == 0 &&
+                                 longest->audio_stream_count == 0 && longest->pg_stream_count == 0))
+    return true;
+
+  // Any play item of the playlist, as a seamless connection to the next does not reopen the
+  // demuxer, and as the library records the streams the playlist presents
+  return std::ranges::any_of(
+      clips,
+      [audio, pid](const BLURAY_CLIP_INFO& clip)
+      {
+        return audio ? stream_number(pid, clip.audio_streams, clip.audio_stream_count) != 0
+                     : stream_number(pid, clip.pg_streams, clip.pg_stream_count) != 0;
+      });
 }
 
 bool CDVDInputStreamBluray::CanSelectStream() const

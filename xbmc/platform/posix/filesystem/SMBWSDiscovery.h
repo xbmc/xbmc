@@ -13,7 +13,9 @@
 #include "threads/SingleLock.h"
 
 #include "platform/posix/filesystem/SMBWSDiscoveryListener.h"
+#include "platform/posix/filesystem/SMBWSDiscoveryUtils.h"
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
@@ -27,22 +29,6 @@ class CWSDiscoveryListenerUDP;
 
 namespace WSDiscovery
 {
-struct wsd_req_info
-{
-  std::string action; // ToDo: Action probably isnt required to be stored
-  std::string msgid;
-  std::string types; // ToDo: Types may not be needed.
-  std::string address;
-  std::string xaddrs;
-  std::string xaddrs_host;
-  std::string computer;
-
-  bool operator==(const wsd_req_info& item) const
-  {
-    return ((item.xaddrs == xaddrs) && (item.address == address));
-  }
-};
-
 class CWSDiscoveryPosix : public WSDiscovery::IWSDiscovery
 {
 public:
@@ -67,6 +53,8 @@ public:
    * Set List of WSD info request
    * out    (vector<wsd_req_info>) vector of WSD responses received
    * return void
+   *
+   * From the first listing of smb:// on, it is refreshed when the servers it lists change.
   */
   void SetItems(std::vector<WSDiscovery::wsd_req_info> entries);
 
@@ -101,6 +89,9 @@ private:
   std::unique_ptr<WSDiscovery::CWSDiscoveryListenerUDP> m_WSDListenerUDP;
 
   std::vector<WSDiscovery::wsd_req_info> m_vecWSDInfo;
+
+  //! smb:// was listed, so changes of its servers are announced
+  std::atomic<bool> m_listed{false};
 
   static std::atomic<bool> m_isInitialized;
 };

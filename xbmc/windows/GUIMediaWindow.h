@@ -16,6 +16,8 @@
 
 #include <atomic>
 #include <memory>
+#include <string>
+#include <vector>
 
 class CFileItemList;
 class CGUIViewState;
@@ -165,6 +167,7 @@ protected:
   void OnRenameItem(int iItem);
   bool WaitForNetwork() const;
   bool GetDirectoryItems(CURL& url, CFileItemList& items, bool useDir);
+  void ResendDeferredPathUpdates();
 
   /*! \brief Translate the folder to start in from the given quick path
    \param url the folder the user wants
@@ -233,4 +236,7 @@ protected:
   std::string m_libraryFilterNodePath;
   std::string m_libraryFilterDbPath;
   bool m_backgroundLoad = false;
+  // A listing waits in the busy dialog, which handles GUI messages meanwhile
+  bool m_listing = false;
+  std::vector<std::string> m_deferredPathUpdates;
 };

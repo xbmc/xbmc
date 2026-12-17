@@ -1,8 +1,10 @@
-set(SOURCES Mmap.cpp
+set(SOURCES Descriptors.cpp
+            Mmap.cpp
             PosixInterfaceForCLog.cpp
             SharedMemory.cpp)
 
-set(HEADERS FileHandle.h
+set(HEADERS Descriptors.h
+            FileHandle.h
             Mmap.h
             PosixInterfaceForCLog.h
             SharedMemory.h)

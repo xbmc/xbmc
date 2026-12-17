@@ -17,6 +17,7 @@
 #include <vector>
 
 class CJNIMediaCodec;
+class CJNIMediaCodecBufferInfo;
 class CJNIMediaCrypto;
 class CJNIMediaFormat;
 class CJNIByteBuffer;
@@ -63,13 +64,13 @@ protected:
   bool m_opened = false, m_codecIsFed = false;
   int m_samplerate = 0;
   int m_channels = 0;
-  uint8_t* m_buffer;
-  int m_bufferSize = 0;
+  std::vector<uint8_t> m_buffer;
   int m_bufferUsed = 0;
   AEAudioFormat m_format;
   double m_currentPts = DVD_NOPTS_VALUE;
 
   std::shared_ptr<CJNIMediaCodec> m_codec;
-  CJNIMediaCrypto* m_crypto = nullptr;
+  std::unique_ptr<CJNIMediaCodecBufferInfo> m_bufferInfo;
+  std::unique_ptr<CJNIMediaCrypto> m_crypto;
   std::shared_ptr<CDVDAudioCodec> m_decryptCodec;
 };

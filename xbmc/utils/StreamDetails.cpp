@@ -561,6 +561,16 @@ void CStreamDetails::SetVideoDuration(int idx, const int duration)
     item->m_iDuration = duration;
 }
 
+void CStreamDetails::SetAllVideoDurations(int duration)
+{
+  std::unique_lock lock(m_critSection);
+  for (const auto& item : m_vecItems)
+  {
+    if (item->m_eType == CStreamDetail::VIDEO)
+      static_cast<CStreamDetailVideo&>(*item).m_iDuration = duration;
+  }
+}
+
 std::string CStreamDetails::GetStereoMode(int idx) const
 {
   std::unique_lock lock(m_critSection);

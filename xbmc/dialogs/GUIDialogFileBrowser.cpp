@@ -29,6 +29,7 @@
 #include "guilib/GUIWindowManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "messaging/ApplicationMessenger.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "network/GUIDialogNetworkSetup.h"
 #include "network/Network.h"
@@ -45,6 +46,9 @@
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
+
+#include <algorithm>
+#include <utility>
 
 using namespace KODI::MESSAGING;
 using namespace XFILE;
@@ -309,8 +313,19 @@ bool CGUIDialogFileBrowser::OnMessage(CGUIMessage& message)
       {
         if (IsActive())
         {
-          if((message.GetStringParam() == m_Directory->GetPath()) ||
-             (m_Directory->IsMultiPath() && XFILE::CMultiPathDirectory::HasPath(m_Directory->GetPath(), message.GetStringParam())))
+          if (m_listing)
+          {
+            // For any path, as the running listing may be for it. Updating now would start a
+            // second listing on m_rootDir, which would release the directory the running one
+            // still uses.
+            if (std::ranges::find(m_deferredPathUpdates, message.GetStringParam()) ==
+                m_deferredPathUpdates.end())
+              m_deferredPathUpdates.emplace_back(message.GetStringParam());
+          }
+          else if ((message.GetStringParam() == m_Directory->GetPath()) ||
+                   (m_Directory->IsMultiPath() &&
+                    XFILE::CMultiPathDirectory::HasPath(m_Directory->GetPath(),
+                                                        message.GetStringParam())))
           {
             int iItem = m_viewControl.GetSelectedItem();
             Update(m_Directory->GetPath());
@@ -364,8 +379,26 @@ void CGUIDialogFileBrowser::Update(const std::string &strDirectory)
     CFileItemList items;
     std::string strParentPath;
 
-    CGetDirectoryItems runnable(m_rootDir, pathToUrl, items, m_useFileDirectories, false);
-    if (!CGUIDialogBusy::Wait(&runnable, 100, true))
+    // Keeps the directory implementation, which holds what it needs from the user (a login)
+    CGetDirectoryItems runnable(m_rootDir, pathToUrl, items, m_useFileDirectories, true);
+    // A sources or media change lists the root while this listing waits, which doesn't use the
+    // directory implementation: only the outermost listing asks, releases it and ends the deferral
+    const bool nested = m_listing;
+    m_listing = true;
+    bool finished = CGUIDialogBusy::Wait(&runnable, 100, true);
+    // The listing runs on another thread, which can't ask, so ask here and list again until it
+    // works or the user cancels
+    while (!nested && finished && !runnable.GetResult() &&
+           CServiceBroker::GetAppMessenger()->IsProcessThread() && m_rootDir.GetDirImpl() &&
+           m_rootDir.GetDirImpl()->ProcessRequirements())
+      finished = CGUIDialogBusy::Wait(&runnable, 100, true);
+    if (!nested)
+    {
+      m_rootDir.ReleaseDirImpl();
+      m_listing = false;
+      ResendDeferredPathUpdates();
+    }
+    if (!finished)
     {
       // cancelled
       return;
@@ -482,6 +515,17 @@ void CGUIDialogFileBrowser::Update(const std::string &strDirectory)
 
   if (m_browsingForImages)
     m_thumbLoader.Load(*m_vecItems);
+}
+
+void CGUIDialogFileBrowser::ResendDeferredPathUpdates()
+{
+  // Queued, so they are handled after the listing is shown, against the directory shown then
+  for (const auto& path : std::exchange(m_deferredPathUpdates, {}))
+  {
+    CGUIMessage message(GUI_MSG_NOTIFY_ALL, GetID(), 0, GUI_MSG_UPDATE_PATH);
+    message.SetStringParam(path);
+    CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(message, GetID());
+  }
 }
 
 void CGUIDialogFileBrowser::FrameMove()

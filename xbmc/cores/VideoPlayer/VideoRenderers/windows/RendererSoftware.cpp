@@ -269,7 +269,7 @@ void CRendererSoftware::RenderImpl(CD3DTexture& target, CRect& sourceRect, CPoin
     return;
   }
 
-  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex];
+  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex].get();
 
   const DirectFormat* direct = FindDirectFormat(buf->av_format);
   const bool written = (direct && direct->texture == target.GetFormat())
@@ -382,7 +382,7 @@ void CRendererSoftware::FinalOutput(CD3DTexture& source, CD3DTexture& target, co
   float brightness = m_videoSettings.m_Brightness * 0.01f;
 
   // swscale leaves the range of an RGB source as it is, so expand it here
-  const CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex];
+  const CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex].get();
   if (!buf->full_range && (av_pix_fmt_desc_get(buf->av_format)->flags & AV_PIX_FMT_FLAG_RGB))
   {
     // Limited range is 16 to 235 of 255 in an 8 bit texture and 64 to 940 of 1023 in a 10 bit one

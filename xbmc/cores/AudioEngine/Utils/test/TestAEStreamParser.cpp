@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -229,4 +230,111 @@ TEST(TestAEStreamParser, ADtsHdHraStreamIsStillHra)
   ASSERT_EQ(4u, types.size());
   for (const CAEStreamInfo::DataType type : types)
     EXPECT_EQ(CAEStreamInfo::STREAM_TYPE_DTSHD, type);
+}
+
+namespace
+{
+//! A plain 48 kHz 5.1 640 kbps AC-3 frame (2560 bytes) with a valid CRC-16.
+std::vector<uint8_t> Ac3Frame640k()
+{
+  std::vector<uint8_t> frame(2560, 0);
+  frame[0] = 0x0B;
+  frame[1] = 0x77;
+  frame[4] = 0x24; // fscod=0 (48 kHz), frmsizecod=36 (640 kbps -> 1280 words = 2560 bytes)
+  frame[5] = 0x40; // bsid=8 (plain AC-3)
+  frame[6] = 0xE1; // acmod=7 (3/2), lfeon=1 (5.1)
+  // CRC-16-ANSI (0x8005) over bytes [2..2557] so TrySyncAC3()'s full-frame CRC check passes
+  frame[frame.size() - 2] = 0x95;
+  frame[frame.size() - 1] = 0xF2;
+  return frame;
+}
+
+//! An E-AC-3 frame (48 kHz, 6 blocks, 5.1), either independent (strmtyp=0) or dependent (strmtyp=1).
+std::vector<uint8_t> Eac3Frame(unsigned int bytes, bool dependent)
+{
+  std::vector<uint8_t> frame(bytes, 0);
+  const unsigned int words = bytes / 2 - 1;
+  frame[0] = 0x0B;
+  frame[1] = 0x77;
+  frame[2] = static_cast<uint8_t>((dependent ? 0x40 : 0x00) | ((words >> 8) & 0x07));
+  frame[3] = static_cast<uint8_t>(words & 0xFF);
+  frame[4] = 0x3F; // fscod=0 (48 kHz), numblkscod=3 (6 blocks), acmod=7, lfeon=1
+  frame[5] = 0x80; // bsid=16 (E-AC-3)
+  return frame;
+}
+//! Packet size and reported frame size for every packet, fed PACKET_SIZE bytes a call.
+std::vector<std::pair<unsigned int, unsigned int>> FrameSizes(const std::vector<uint8_t>& stream,
+                                                              CAEStreamInfo::DataType expectedType)
+{
+  CAEStreamParser parser;
+  std::vector<std::pair<unsigned int, unsigned int>> sizes;
+  std::vector<uint8_t> data = stream;
+  size_t pos = 0;
+  while (pos < data.size())
+  {
+    uint8_t* out = nullptr;
+    unsigned int outSize = 0;
+    const size_t available = std::min(PACKET_SIZE, data.size() - pos);
+    const int used =
+        parser.AddData(data.data() + pos, static_cast<unsigned int>(available), &out, &outSize);
+    const std::unique_ptr<uint8_t[]> packet(out);
+    if (outSize > 0)
+    {
+      EXPECT_EQ(expectedType, parser.GetDataType());
+      sizes.emplace_back(outSize, parser.GetStreamInfo().m_frameSize);
+    }
+    if (used <= 0 && outSize == 0)
+      break;
+    pos += used;
+  }
+  return sizes;
+}
+} // namespace
+
+TEST(TestAEStreamParser, PlainAc3FrameSizeIsNotDoubled)
+{
+  std::vector<uint8_t> stream;
+  for (int i = 0; i < 4; ++i)
+    Append(stream, Ac3Frame640k());
+
+  const auto sizes = FrameSizes(stream, CAEStreamInfo::STREAM_TYPE_AC3);
+  ASSERT_GE(sizes.size(), 3u);
+  for (const auto& [packetSize, frameSize] : sizes)
+  {
+    EXPECT_EQ(2560u, packetSize);
+    EXPECT_EQ(2560u, frameSize);
+  }
+}
+
+TEST(TestAEStreamParser, IndependentEac3FrameSizeIsNotDoubled)
+{
+  std::vector<uint8_t> stream;
+  for (int i = 0; i < 4; ++i)
+    Append(stream, Eac3Frame(3072, false));
+
+  const auto sizes = FrameSizes(stream, CAEStreamInfo::STREAM_TYPE_EAC3);
+  ASSERT_GE(sizes.size(), 3u);
+  for (const auto& [packetSize, frameSize] : sizes)
+  {
+    EXPECT_EQ(3072u, packetSize);
+    EXPECT_EQ(3072u, frameSize);
+  }
+}
+
+TEST(TestAEStreamParser, Eac3WithDependentSubstreamCombinesBothFrameSizes)
+{
+  std::vector<uint8_t> stream;
+  for (int i = 0; i < 4; ++i)
+  {
+    Append(stream, Eac3Frame(3072, false));
+    Append(stream, Eac3Frame(512, true));
+  }
+
+  const auto sizes = FrameSizes(stream, CAEStreamInfo::STREAM_TYPE_EAC3);
+  ASSERT_GE(sizes.size(), 3u);
+  for (const auto& [packetSize, frameSize] : sizes)
+  {
+    EXPECT_EQ(3584u, packetSize);
+    EXPECT_EQ(3584u, frameSize);
+  }
 }

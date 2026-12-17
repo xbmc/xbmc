@@ -25,9 +25,14 @@
 #include <vector>
 
 class CArchive;
-class TiXmlNode;
 class TiXmlElement;
 class CVariant;
+
+namespace tinyxml2
+{
+class XMLElement;
+class XMLNode;
+} // namespace tinyxml2
 
 enum class VideoAssetType;
 
@@ -92,10 +97,10 @@ public:
    \sa ParseNative
    */
   bool Load(const TiXmlElement *element, bool append = false, bool prioritise = false);
-  bool Save(TiXmlNode* node,
+  bool Save(tinyxml2::XMLNode* node,
             const std::string& tag,
             bool savePathInfo = true,
-            const TiXmlElement* additionalNode = nullptr);
+            const tinyxml2::XMLElement* additionalNode = nullptr);
   void Merge(CVideoInfoTag& other);
   void Archive(CArchive& ar) override;
   void Serialize(CVariant& value) const override;
@@ -117,6 +122,8 @@ public:
   const std::map<std::string, std::string, std::less<>>& GetUniqueIDs() const;
   const std::string& GetDefaultUniqueID() const;
   bool HasUniqueID() const;
+  //! An episode bookmark can start at zero and need not have a known total duration.
+  bool HasEpisodeBookmark() const;
   bool HasConflictingUniqueID(const CVideoInfoTag& other) const;
   virtual bool HasYear() const;
   virtual int GetYear() const;
@@ -290,7 +297,7 @@ public:
      * @brief Store all data to XML.
      * @param movie The XML element to write the data to.
      */
-    void Save(TiXmlNode* movie) const;
+    void Save(tinyxml2::XMLNode* movie) const;
 
     /*!
      * @brief Restore all data from XML.
@@ -453,6 +460,7 @@ public:
   RatingMap m_ratings;
   int m_iIdRating;
   int m_iUserRating;
+  // A negative position denotes an absent episode bookmark; zero is a valid start.
   CBookmark m_EpBookmark;
   int m_iBookmarkId;
   int m_iIdShow;
@@ -478,7 +486,7 @@ protected:
    * \param[in] node the XML node to append to
    * \return true for success, false otherwise.
    */
-  bool SaveTvShowSeasons(TiXmlNode* node) const;
+  bool SaveTvShowSeasons(tinyxml2::XMLNode* node) const;
 
 private:
   /* \brief Parse our native XML format for video info.

@@ -11,6 +11,7 @@
 #include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 
 #include <map>
+#include <memory>
 
 #include <d3d11_4.h>
 
@@ -27,9 +28,11 @@ extern "C"
 enum RenderMethod;
 class CDolbyVisionEffect;
 
-class CRendererShaders : public CRendererHQ
+class CRendererShaders : public CRendererHQ, private ID3DResource
 {
   class CRenderBufferImpl;
+  struct PlaneCache;
+
 public:
   ~CRendererShaders() override;
 
@@ -56,20 +59,27 @@ protected:
   static bool IsHWPicSupported(const VideoPicture& picture);
 
 private:
+  void OnDestroyDevice(bool fatal) override { ResetShaderResources(); }
+  void OnCreateDevice() override {}
+  void ResetShaderResources();
   static AVColorPrimaries GetSrcPrimaries(AVColorPrimaries srcPrimaries, unsigned int width, unsigned int height);
   DXGI_FORMAT CalcIntermediateTargetFormat() const;
 #if defined(TARGET_WINDOWS_STORE)
+  void ResetDolbyVisionEffect();
   bool RenderDolbyVision(CD3DTexture& target, CRenderBuffer* buf);
   void DisableDolbyVisionEffect(const char* reason);
   bool UploadDolbyVisionFrame(CRenderBuffer* buf);
 
   std::unique_ptr<CDolbyVisionEffect> m_dvEffect;
   ID3D11Texture2D* m_dvOutput = nullptr;
+  ID3D11Texture2D* m_dvCopiedTarget{nullptr}; // holds the current m_dvOutput
   uint64_t m_dvFrameIdx = UINT64_MAX; // last frame fed to the effect
   bool m_dvEffectDolbyVisionOutput = false; // m_DolbyVisionOutput when the effect was opened
   CD3DTexture m_dvUpload; // P010 copy of a software decoded frame
 #endif
 
+  // The render buffers own the cache so Flush(false) releases it with the last buffer.
+  std::weak_ptr<PlaneCache> m_planeCache;
   AVColorPrimaries m_srcPrimaries = AVCOL_PRI_BT709;
   std::unique_ptr<CYUV2RGBShader> m_colorShader;
   AVColorTransferCharacteristic m_colorShaderHueSat = AVCOL_TRC_UNSPECIFIED;
@@ -78,14 +88,16 @@ private:
 class CRendererShaders::CRenderBufferImpl : public CRenderBuffer
 {
 public:
-  explicit CRenderBufferImpl(AVPixelFormat av_pix_format, unsigned width, unsigned height);
+  explicit CRenderBufferImpl(CRendererShaders& renderer);
   ~CRenderBufferImpl();
 
   void AppendPicture(const VideoPicture& picture) override;
   bool UploadBuffer() override;
+  HRESULT GetResource(ID3D11Resource** ppResource, unsigned* index) const override;
   unsigned GetViewCount() const override;
   ID3D11View* GetView(unsigned viewIdx) override;
   void ReleasePicture() override;
+  void ResetViews();
 
 private:
   bool UploadFromGPU();
@@ -93,5 +105,6 @@ private:
 
   unsigned m_viewCount = 0;
   CD3DTexture m_textures[YuvImage::MAX_PLANES];
+  std::shared_ptr<PlaneCache> m_planeCache;
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_planes[2];
 };

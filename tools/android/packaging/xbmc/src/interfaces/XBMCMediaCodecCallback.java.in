@@ -14,8 +14,8 @@ public class XBMCMediaCodecCallback extends MediaCodec.Callback
   private volatile long mActiveGeneration = 0;
   private final Handler mMainHandler = new Handler(Looper.getMainLooper());
 
-  native void _onInputBufferAvailable(MediaCodec codec, int index);
-  native void _onOutputBufferAvailable(MediaCodec codec, int index, MediaCodec.BufferInfo info);
+  native void _onInputBufferAvailable(int index);
+  native void _onOutputBufferAvailable(int index, long presentationTimeUs, int flags);
   native void _onOutputFormatChanged(MediaCodec codec, MediaFormat format);
   native void _onError(MediaCodec codec, MediaCodec.CodecException e);
   native void _onStartError();
@@ -54,14 +54,14 @@ public class XBMCMediaCodecCallback extends MediaCodec.Callback
   public void onInputBufferAvailable(MediaCodec codec, int index) {
     if (!isCurrentGeneration())
       return;
-    _onInputBufferAvailable(codec, index);
+    _onInputBufferAvailable(index);
   }
 
   @Override
   public void onOutputBufferAvailable(MediaCodec codec, int index, MediaCodec.BufferInfo info) {
     if (!isCurrentGeneration())
       return;
-    _onOutputBufferAvailable(codec, index, info);
+    _onOutputBufferAvailable(index, info.presentationTimeUs, info.flags);
   }
 
   @Override

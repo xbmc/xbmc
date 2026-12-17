@@ -36,7 +36,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <memory>
 #include <mutex>
+#include <new>
 
 #include <Windows.h>
 #include <dxva.h>
@@ -76,6 +78,12 @@ DEFINE_GUID(DXVA_NoEncrypt, 0x1b81beD0, 0xa0c7, 0x11d3, 0xb9, 0x84, 0x00, 0xc0, 
 
 namespace
 {
+struct SurfaceRef
+{
+  CDecoder* decoder;
+  CVideoBufferPool::shared_ptr pool;
+};
+
 constexpr int PROFILES_MPEG2_SIMPLE[] = {AV_PROFILE_MPEG2_SIMPLE, AV_PROFILE_UNKNOWN};
 constexpr int PROFILES_MPEG2_MAIN[] = {AV_PROFILE_MPEG2_SIMPLE, AV_PROFILE_MPEG2_MAIN,
                                        AV_PROFILE_UNKNOWN};
@@ -412,7 +420,7 @@ bool CContext::CreateContext()
 
 void CContext::DestroyContext()
 {
-  delete[] m_input_list;
+  m_input_list.clear();
   m_pD3D11Device = nullptr;
   m_pD3D11Context = nullptr;
 #ifdef _DEBUG
@@ -431,10 +439,8 @@ void CContext::DestroyContext()
 
 void CContext::QueryCaps()
 {
-  m_input_count = m_pD3D11Device->GetVideoDecoderProfileCount();
-
-  m_input_list = new GUID[m_input_count];
-  for (unsigned i = 0; i < m_input_count; i++)
+  m_input_list.assign(m_pD3D11Device->GetVideoDecoderProfileCount(), GUID{});
+  for (size_t i = 0; i < m_input_list.size(); i++)
   {
     if (FAILED(m_pD3D11Device->GetVideoDecoderProfile(i, &m_input_list[i])))
     {
@@ -461,7 +467,7 @@ bool CContext::GetFormatAndConfig(AVCodecContext* avctx, D3D11_VIDEO_DECODER_DES
       continue;
 
     bool supported = false;
-    for (unsigned i = 0; i < m_input_count && !supported; i++)
+    for (size_t i = 0; i < m_input_list.size() && !supported; i++)
     {
       supported = IsEqualGUID(m_input_list[i], *mode.guid) != 0;
     }
@@ -1210,6 +1216,8 @@ void CDecoder::Close()
   std::unique_lock lock(m_section);
   m_pD3D11Decoder = nullptr;
   m_pD3D11Context = nullptr;
+  m_avD3D11Context->decoder = nullptr;
+  m_avD3D11Context->video_context = nullptr;
 
   if (m_videoBuffer)
   {
@@ -1622,7 +1630,12 @@ CDVDVideoCodec::VCReturn CDecoder::Check(AVCodecContext* avctx)
   if (avctx->refs > m_refs)
   {
     CLog::LogF(LOGWARNING, "number of required reference frames increased, recreating decoder.");
-    Close();
+    if (!Open(avctx, avctx, avctx->pix_fmt))
+    {
+      CLog::LogF(LOGERROR, "decoder was not able to reopen.");
+      Close();
+      return CDVDVideoCodec::VC_ERROR;
+    }
     return CDVDVideoCodec::VC_FLUSHED;
   }
 
@@ -1682,7 +1695,15 @@ bool CDecoder::OpenDecoder()
 
   if (!m_dxvaContext->CreateDecoder(m_format, *m_avD3D11Context->cfg, m_pD3D11Decoder.GetAddressOf(),
                                      m_pD3D11Context.GetAddressOf()))
+  {
+    // the surfaces are not owned by the buffer pool yet
+    for (unsigned i = 0; i < m_avD3D11Context->surface_count; i++)
+    {
+      m_avD3D11Context->surface[i]->Release();
+      m_avD3D11Context->surface[i] = nullptr;
+    }
     return false;
+  }
 
   if (m_dxvaContext->IsContextShared())
   {
@@ -1710,19 +1731,16 @@ bool CDecoder::Supports(enum AVPixelFormat fmt)
 
 void CDecoder::FFReleaseBuffer(void* opaque, uint8_t* data)
 {
-  auto decoder = static_cast<CDecoder*>(opaque);
-  decoder->ReleaseBuffer(data);
-}
-
-void CDecoder::ReleaseBuffer(uint8_t* data)
-{
-  const auto view = reinterpret_cast<ID3D11VideoDecoderOutputView*>(data);
-  if (!m_bufferPool->ReturnView(view))
+  std::unique_ptr<SurfaceRef> ref{static_cast<SurfaceRef*>(opaque)};
+  const auto view = reinterpret_cast<ID3D11View*>(data);
+  if (!ref->pool->ReturnView(view))
   {
     CLog::LogF(LOGWARNING, "return of invalid surface.");
   }
 
-  Release();
+  auto* decoder = ref->decoder;
+  ref.reset();
+  decoder->Release();
 }
 
 int CDecoder::FFGetBuffer(AVCodecContext* avctx, AVFrame* pic, int flags)
@@ -1735,10 +1753,15 @@ int CDecoder::FFGetBuffer(AVCodecContext* avctx, AVFrame* pic, int flags)
 
 int CDecoder::GetBuffer(AVCodecContext* avctx, AVFrame* pic)
 {
-  if (!m_pD3D11Decoder)
+  std::unique_lock lock(m_section);
+  if (!m_pD3D11Decoder || !m_bufferPool)
     return -1;
 
-  ID3D11View* view = m_bufferPool->GetView();
+  std::unique_ptr<SurfaceRef> ref{new (std::nothrow) SurfaceRef{this, m_bufferPool}};
+  if (!ref)
+    return AVERROR(ENOMEM);
+
+  ID3D11View* view = ref->pool->GetView();
   if (view == nullptr)
   {
     CLog::LogF(LOGERROR, "no surface available.");
@@ -1754,12 +1777,14 @@ int CDecoder::GetBuffer(AVCodecContext* avctx, AVFrame* pic)
 
   pic->data[0] = reinterpret_cast<uint8_t*>(view);
   pic->data[3] = reinterpret_cast<uint8_t*>(view);
-  AVBufferRef* buffer = av_buffer_create(pic->data[3], 0, CDecoder::FFReleaseBuffer, this, 0);
+  AVBufferRef* buffer = av_buffer_create(pic->data[3], 0, FFReleaseBuffer, ref.get(), 0);
   if (!buffer)
   {
+    ref->pool->ReturnView(view);
     CLog::LogF(LOGERROR, "error creating buffer.");
     return -1;
   }
+  ref.release();
   pic->buf[0] = buffer;
 
 #if LIBAVCODEC_VERSION_MAJOR < 60
@@ -1778,6 +1803,8 @@ unsigned CDecoder::GetAllowedReferences()
 
 void CDecoder::CloseDXVADecoder()
 {
-  std::unique_lock lock(m_section);
-  m_pD3D11Decoder = nullptr;
+  // Called with CContext::m_section held, so a busy decoder is skipped instead of waited for
+  std::unique_lock lock(m_section, std::try_to_lock);
+  if (lock.owns_lock())
+    m_pD3D11Decoder = nullptr;
 }

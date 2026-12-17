@@ -54,7 +54,7 @@ important, as `xml` tags are case-sensitive.
 | shadowcolor         | Specifies the color of the drop shadow on the text, in **AARRGGBB** format, or a name from the [colour theme](http://kodi.wiki/view/Colour_Themes).
 | angle               | Specifies the angle at which the text should be drawn, measured counter clockwise from the horizontal.
 | scrollout           | If set to False the fadelabel will only scroll until the last char is to the right side of the width of the fadelabel instead of all the way out to the left.
-| pauseatend          | Specifies the time that the text will wait until it fades away before it scrolls again or moves to the next item.
+| pauseatend          | Specifies the time that the text will wait until it fades away before it scrolls again or moves to the next item. Scrolling text also waits this long at its start before it starts to scroll.
 | resetonlabelchange  | If set to false the fadelabel will not reset the scrolling offset when the label's content changes. Useful if you have things such as the play time (in seconds) inside a fadelabel. Defaults to true.
 | scrollspeed         | Scroll speed of text in pixels per second. Defaults to 60.
 | scroll              | If set to false, the labels won't scroll. Defaults to true.

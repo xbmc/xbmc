@@ -92,42 +92,38 @@ TEST(TestMPLSParser, InvalidExtensionDataIsIgnored)
 TEST(TestM2TSParser, General)
 {
   XFILE::StreamMap streams;
-  EXPECT_EQ(XFILE::CM2TSParser::GetStreamsFromFile(
-                XBMC_REF_FILE_PATH("xbmc/utils/test/data/bluray/"), 1, "M2TS", streams),
-            true);
-  if (!streams.empty())
+  ASSERT_TRUE(XFILE::CM2TSParser::GetStreamsFromFile(
+      XBMC_REF_FILE_PATH("xbmc/utils/test/data/bluray/"), 1, "M2TS", streams));
+  ASSERT_FALSE(streams.empty());
+
+  const auto videoStreams{XFILE::CM2TSParser::GetVideoStreams(streams)};
+  ASSERT_EQ(videoStreams.size(), 1);
+  // The base layer, which the Dolby Vision enhancement layer is taken with, with the frame size and
+  // bit depth of its sequence parameter set
+  const auto& v{videoStreams[0].get()};
+  EXPECT_EQ(v.pid, 0x1011u);
+  EXPECT_EQ(v.width, 3840u);
+  EXPECT_EQ(v.height, 2160u);
+  EXPECT_EQ(v.bitDepth, 10u);
+  EXPECT_EQ(v.dolbyVision, true);
+  EXPECT_EQ(v.streamType, XFILE::ENCODING_TYPE::VIDEO_HEVC);
+
+  const auto audioStreams{XFILE::CM2TSParser::GetAudioStreams(streams)};
+  ASSERT_EQ(audioStreams.size(), 4);
+  const auto& trueHd{audioStreams[0].get()};
+  EXPECT_EQ(trueHd.isAtmos, true);
+  EXPECT_EQ(trueHd.streamType, XFILE::ENCODING_TYPE::AUDIO_TRUHD);
+  const auto& stereo{audioStreams[1].get()};
+  EXPECT_EQ(stereo.channels, 2);
+  EXPECT_EQ(stereo.isAtmos, false);
+  EXPECT_EQ(stereo.streamType, XFILE::ENCODING_TYPE::AUDIO_AC3);
+  for (const size_t i : {2, 3})
   {
-    const auto videoStreams{XFILE::CM2TSParser::GetVideoStreams(streams)};
-    EXPECT_EQ(videoStreams.size(), 1);
-    if (videoStreams.size() == 1)
-    {
-      const auto& v{videoStreams[0].get()};
-      EXPECT_EQ(v.width, 3840);
-      EXPECT_EQ(v.height, 2160);
-      EXPECT_EQ(v.dolbyVision, true);
-      EXPECT_EQ(v.streamType, XFILE::ENCODING_TYPE::VIDEO_HEVC);
-    }
-    const auto audioStreams{XFILE::CM2TSParser::GetAudioStreams(streams)};
-    EXPECT_EQ(audioStreams.size(), 4);
-    if (audioStreams.size() == 4)
-    {
-      auto& a{audioStreams[0].get()};
-      EXPECT_EQ(a.isAtmos, true);
-      EXPECT_EQ(a.streamType, XFILE::ENCODING_TYPE::AUDIO_TRUHD);
-      a = audioStreams[1].get();
-      EXPECT_EQ(a.channels, 2);
-      EXPECT_EQ(a.isAtmos, false);
-      EXPECT_EQ(a.streamType, XFILE::ENCODING_TYPE::AUDIO_AC3);
-      a = audioStreams[2].get();
-      EXPECT_EQ(a.channels, 6);
-      EXPECT_EQ(a.isAtmos, false);
-      EXPECT_EQ(a.streamType, XFILE::ENCODING_TYPE::AUDIO_AC3);
-      a = audioStreams[3].get();
-      EXPECT_EQ(a.channels, 6);
-      EXPECT_EQ(a.isAtmos, false);
-      EXPECT_EQ(a.streamType, XFILE::ENCODING_TYPE::AUDIO_AC3);
-    }
-    const auto subtitleStreams{XFILE::CM2TSParser::GetSubtitleStreams(streams)};
-    EXPECT_EQ(subtitleStreams.size(), 4);
+    const auto& surround{audioStreams[i].get()};
+    EXPECT_EQ(surround.channels, 6);
+    EXPECT_EQ(surround.isAtmos, false);
+    EXPECT_EQ(surround.streamType, XFILE::ENCODING_TYPE::AUDIO_AC3);
   }
+
+  EXPECT_EQ(XFILE::CM2TSParser::GetSubtitleStreams(streams).size(), 4);
 }

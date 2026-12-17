@@ -41,10 +41,9 @@ void CJNIXBMCMediaCodecCallback::RegisterNatives(JNIEnv* env)
   if (cClass)
   {
     JNINativeMethod methods[] = {
-        {"_onInputBufferAvailable", "(Landroid/media/MediaCodec;I)V",
+        {"_onInputBufferAvailable", "(I)V",
          reinterpret_cast<void*>(&CJNIXBMCMediaCodecCallback::_onInputBufferAvailable)},
-        {"_onOutputBufferAvailable",
-         "(Landroid/media/MediaCodec;ILandroid/media/MediaCodec$BufferInfo;)V",
+        {"_onOutputBufferAvailable", "(IJI)V",
          reinterpret_cast<void*>(&CJNIXBMCMediaCodecCallback::_onOutputBufferAvailable)},
         {"_onOutputFormatChanged", "(Landroid/media/MediaCodec;Landroid/media/MediaFormat;)V",
          reinterpret_cast<void*>(&CJNIXBMCMediaCodecCallback::_onOutputFormatChanged)},
@@ -57,23 +56,19 @@ void CJNIXBMCMediaCodecCallback::RegisterNatives(JNIEnv* env)
   }
 }
 
-void CJNIXBMCMediaCodecCallback::_onInputBufferAvailable(JNIEnv* env,
-                                                         jobject thiz,
-                                                         jobject codec,
-                                                         jint index)
+void CJNIXBMCMediaCodecCallback::_onInputBufferAvailable(JNIEnv* env, jobject thiz, jint index)
 {
   CJNIXBMCMediaCodecCallback* inst = find_instance(thiz);
   if (inst)
-    inst->onInputBufferAvailable(CJNIMediaCodec(jhobject::fromJNI(codec)), index);
+    inst->onInputBufferAvailable(index);
 }
 
 void CJNIXBMCMediaCodecCallback::_onOutputBufferAvailable(
-    JNIEnv* env, jobject thiz, jobject codec, jint index, jobject info)
+    JNIEnv* env, jobject thiz, jint index, jlong presentationTimeUs, jint flags)
 {
   CJNIXBMCMediaCodecCallback* inst = find_instance(thiz);
   if (inst)
-    inst->onOutputBufferAvailable(CJNIMediaCodec(jhobject::fromJNI(codec)), index,
-                                  CJNIMediaCodecBufferInfo(jhobject::fromJNI(info)));
+    inst->onOutputBufferAvailable(index, presentationTimeUs, flags);
 }
 
 void CJNIXBMCMediaCodecCallback::_onOutputFormatChanged(JNIEnv* env,

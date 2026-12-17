@@ -35,6 +35,7 @@ namespace XBMCAddon
       PythonCallbackHandler();
       bool isStateOk(AddonClass* obj) override;
       bool shouldRemoveCallback(AddonClass* obj, void* threadState) override;
+      const void* queueKey() const override { return objectThreadState; }
     };
   }
 }

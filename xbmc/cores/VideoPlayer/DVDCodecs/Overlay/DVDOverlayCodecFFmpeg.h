@@ -33,6 +33,7 @@ public:
 
 private:
   AVCodecContext* m_pCodecContext;
+  AVPacket* m_packet{nullptr};
   AVSubtitle      m_Subtitle;
   int             m_SubtitleIndex;
   double          m_StartTime;

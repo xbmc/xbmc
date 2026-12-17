@@ -69,30 +69,40 @@ bool CRenderBufferOpenGLES::UploadTexture()
 
   glPixelStorei(GL_UNPACK_ALIGNMENT, m_bpp);
 
+  const uint8_t* pixels = m_data.data();
+
   if (m_bpp == 4 && m_pixelFormat == GL_RGBA && !m_swizzle)
   {
-    // XOR Swap RGBA -> BGRA
-    // GLES 2.0 doesn't support strided textures (unless GL_UNPACK_ROW_LENGTH_EXT is supported)
-    uint8_t* pixels = const_cast<uint8_t*>(m_data.data());
-    for (unsigned int y = 0; y < m_height; ++y, pixels += stride)
+    // Swap RGBA -> BGRA in a copy: a savestate thumbnail still reads the frame
+    m_converted.resize(m_data.size());
+    for (size_t i = 0; i < m_data.size(); i += 4)
     {
-      for (int x = 0; x < stride; x += 4)
-        std::swap(pixels[x], pixels[x + 2]);
-      glTexSubImage2D(m_textureTarget, 0, 0, y, m_width, 1, m_pixelFormat, m_pixelType, pixels);
+      m_converted[i] = m_data[i + 2];
+      m_converted[i + 1] = m_data[i + 1];
+      m_converted[i + 2] = m_data[i];
+      // X is not alpha, and shows through on a surface that has alpha
+      m_converted[i + 3] = 0xFF;
     }
+    pixels = m_converted.data();
+  }
+
+  if (stride == static_cast<int>(m_width * m_bpp))
+  {
+    // Rows without padding upload in one call on any GLES version
+    glTexSubImage2D(m_textureTarget, 0, 0, 0, m_width, m_height, m_pixelFormat, m_pixelType,
+                    pixels);
   }
   else if (CGLExtensions::IsExtensionSupported(CGLExtensions::EXT_unpack_subimage))
   {
 #ifdef GL_UNPACK_ROW_LENGTH_EXT
     glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, stride / m_bpp);
     glTexSubImage2D(m_textureTarget, 0, 0, 0, m_width, m_height, m_pixelFormat, m_pixelType,
-                    m_data.data());
+                    pixels);
     glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, 0);
 #endif
   }
   else
   {
-    uint8_t* pixels = const_cast<uint8_t*>(m_data.data());
     for (unsigned int y = 0; y < m_height; ++y, pixels += stride)
       glTexSubImage2D(m_textureTarget, 0, 0, y, m_width, 1, m_pixelFormat, m_pixelType, pixels);
   }

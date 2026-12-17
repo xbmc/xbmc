@@ -127,7 +127,8 @@ bool CDVDAudioCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
   }
 
   m_pFrame = av_frame_alloc();
-  if (!m_pFrame)
+  m_packet = av_packet_alloc();
+  if (!m_pFrame || !m_packet)
   {
     Dispose();
     return false;
@@ -147,6 +148,7 @@ bool CDVDAudioCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
 
 void CDVDAudioCodecFFmpeg::Dispose()
 {
+  av_packet_free(&m_packet);
   av_frame_free(&m_pFrame);
   avcodec_free_context(&m_pCodecContext);
 }
@@ -161,14 +163,7 @@ bool CDVDAudioCodecFFmpeg::AddData(const DemuxPacket &packet)
     Reset();
   }
 
-  AVPacket* avpkt = av_packet_alloc();
-  if (!avpkt)
-  {
-    CLog::Log(LOGERROR, "CDVDAudioCodecFFmpeg::{} - av_packet_alloc failed: {}", __FUNCTION__,
-              strerror(errno));
-    return false;
-  }
-
+  AVPacket* const avpkt = m_packet;
   avpkt->data = packet.pData;
   avpkt->size = packet.iSize;
   avpkt->dts = (packet.dts == DVD_NOPTS_VALUE)
@@ -185,8 +180,9 @@ bool CDVDAudioCodecFFmpeg::AddData(const DemuxPacket &packet)
   //! @todo: properly handle avpkt side_data. this works around our improper use of the side_data
   // as we pass pointers to ffmpeg allocated memory for the side_data. we should really be allocating
   // and storing our own AVPacket. This will require some extensive changes.
-  av_buffer_unref(&avpkt->buf);
-  av_free(avpkt);
+  avpkt->side_data = nullptr;
+  avpkt->side_data_elems = 0;
+  av_packet_unref(avpkt);
 
   // try again
   if (ret == AVERROR(EAGAIN))

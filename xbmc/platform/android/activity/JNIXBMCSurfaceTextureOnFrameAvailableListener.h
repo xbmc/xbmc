@@ -24,10 +24,11 @@ public:
 
   static void RegisterNatives(JNIEnv* env);
 
+  virtual void onFrameAvailable() {}
   void onFrameAvailable(CJNISurfaceTexture) override {}
 
 protected:
-  static void _onFrameAvailable(JNIEnv* env, jobject thiz, jobject surface);
+  static void _onFrameAvailable(JNIEnv* env, jobject thiz);
 };
 
 } // namespace jni

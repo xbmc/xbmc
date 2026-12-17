@@ -33,6 +33,7 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WindowSystemFactory.h"
 
+#import "platform/darwin/ios-common/DarwinEmbedKeyboard.h"
 #import "platform/darwin/ios/IOSScreenManager.h"
 #import "platform/darwin/ios/XBMCController.h"
 
@@ -435,6 +436,11 @@ bool CWinSystemIOS::HasCursor()
 {
   // apple touch devices
   return false;
+}
+
+bool CWinSystemIOS::UseNativeKeyboard()
+{
+  return !CDarwinEmbedKeyboard::hasExternalKeyboard();
 }
 
 void CWinSystemIOS::NotifyAppActiveChange(bool bActivated)

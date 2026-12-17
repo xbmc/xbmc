@@ -68,7 +68,7 @@ sudo apt install autoconf bison build-essential curl default-jdk flex gawk git g
 > If you're running a 32bit Debian/Ubuntu distribution,  remove `lib32stdc++6 lib32z1 lib32z1-dev` from the command.
 
 > [!NOTE]  
-> Gradle 8.0+ requires JDK 17+. Check java version by running `java --version`. If version is < 17, set `JAVA_HOME` environment variable to java 17+ home directory.
+> Kodi's Android build compiles with the Java 21 toolchain, and Gradle needs JDK 17 or later to run. Check the java version by running `java --version`. If it is older than 21, install JDK 21 (`openjdk-21-jdk-headless` on Debian/Ubuntu) and set the `JAVA_HOME` environment variable to its home directory. Without a local JDK 21, Gradle downloads one.
 
 **[back to top](#table-of-contents)**
 

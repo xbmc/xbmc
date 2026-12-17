@@ -60,6 +60,10 @@ extern "C" int XBMC_Run(bool renderGUI)
   }
 #endif
 
+#if defined(TARGET_ANDROID)
+  CXBMCApp::SetKodiRunning(true);
+#endif
+
   status = g_application.Run();
 
 #ifdef TARGET_WINDOWS_DESKTOP

@@ -8,10 +8,12 @@
 
 #pragma once
 
-#include <string>
-#include <set>
-#include <vector>
+#include <functional>
 #include <map>
+#include <mutex>
+#include <set>
+#include <string>
+#include <vector>
 
 #ifdef TARGET_WINDOWS
 #undef SetPort // WIN32INCLUDES this is defined as SetPortA in WinSpool.h which is being included _somewhere_
@@ -121,10 +123,14 @@ public:
   /// @return false if it was already there
   bool AddServiceType(const std::string& fcr_service_type);
 
-  /// remove the specified service from discovery
+  /// remove the specified service from discovery, until it is added again
   /// @param fcr_service_type the service type as string, e.g. _smb._tcp.
-  /// @return if it was not found
+  /// @return false if it was not found
   bool RemoveServiceType(const std::string& fcr_service_type);
+
+  /// set the function to call when the found services change, replacing an earlier one
+  /// @param callback called on the thread of the platform browser, so it must not block
+  void SetServicesChangedCallback(std::function<void()> callback);
 
 protected:
   //singleton: we don't want to get instantiated nor copied or deleted from outside
@@ -139,6 +145,9 @@ protected:
   virtual std::vector<ZeroconfService> doGetFoundServices() = 0;
   virtual bool doResolveService(ZeroconfService& fr_service, double f_timeout) = 0;
 
+  // for the platform browsers: call after services were found or lost
+  void ServicesChanged();
+
 private:
   struct ServiceInfo
   {
@@ -150,6 +159,9 @@ private:
   typedef std::set<std::string> tServices;
   tServices m_services;
   bool m_started = false;
+
+  std::mutex m_servicesChangedMutex;
+  std::function<void()> m_servicesChanged;
 
   static CZeroconfBrowser* smp_instance;
 };

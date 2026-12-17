@@ -22,7 +22,6 @@
 using namespace jni;
 
 static std::string s_className = std::string(CCompileInfo::GetClass()) + "/XBMCMainView";
-CEvent CJNIXBMCMainView::m_surfaceCreated;
 CJNIXBMCMainView* CJNIXBMCMainView::m_instance = nullptr;
 
 void CJNIXBMCMainView::RegisterNatives(JNIEnv* env)
@@ -99,19 +98,12 @@ void CJNIXBMCMainView::surfaceCreated(CJNISurfaceHolder holder)
 {
   if (m_callback)
     m_callback->surfaceCreated(holder);
-  m_surfaceCreated.Set();
 }
 
 void CJNIXBMCMainView::surfaceDestroyed(CJNISurfaceHolder holder)
 {
-  m_surfaceCreated.Reset();
   if (m_callback)
     m_callback->surfaceDestroyed(holder);
-}
-
-bool CJNIXBMCMainView::waitForSurface(unsigned int millis)
-{
-  return m_surfaceCreated.Wait(std::chrono::milliseconds(millis));
 }
 
 bool CJNIXBMCMainView::isCreated() const

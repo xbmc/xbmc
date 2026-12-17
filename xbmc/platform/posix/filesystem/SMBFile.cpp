@@ -1202,19 +1202,7 @@ bool CSMB::CallsOneAtATime() const
   return !m_threadSupport || m_loggingContexts > 0 || m_sambaLogLevel > 0;
 }
 
-void CSMB::Call(CSmbContext& context, const std::function<void(SMBCCTX*)>& call)
-{
-  MakeCall(context, call, false);
-}
-
-void CSMB::CallOnOpenFile(CSmbContext& context, const std::function<void(SMBCCTX*)>& call)
-{
-  MakeCall(context, call, true);
-}
-
-void CSMB::MakeCall(CSmbContext& context,
-                    const std::function<void(SMBCCTX*)>& call,
-                    bool onOpenFile)
+void CSMB::MakeCall(CSmbContext& context, CCallRef call, bool onOpenFile)
 {
   // A read, write or seek of a file already open is made beside other calls, unless all are made
   // one at a time. It counts itself before it looks, so that a context made to log either sees it,
@@ -1261,7 +1249,7 @@ void CSMB::MakeCall(CSmbContext& context,
 
 void CSMB::EndCallBeside()
 {
-  if (--m_callsBeside == 0)
+  if (--m_callsBeside == 0 && m_besideWaiters > 0)
   {
     const std::lock_guard besideLock(m_besideLock);
     m_besideEnded.notify_all();
@@ -1411,7 +1399,9 @@ std::shared_ptr<CSmbContext> CSMB::NewContext(const std::string& key)
     // the reads, writes and seeks made beside other calls until now end first: those after take
     // their turns
     std::unique_lock besideLock(m_besideLock);
+    ++m_besideWaiters;
     m_besideEnded.wait(besideLock, [this] { return m_callsBeside == 0; });
+    --m_besideWaiters;
   }
   m_sambaLogLevel = logLevel;
   smbc_setDebug(context, logLevel);
@@ -1723,7 +1713,7 @@ bool CSMBFile::Open(const CURL& url)
   // when opening smb://server xbms will try to find folder.jpg in all shares
   // listed, which will create lot's of open sessions.
 
-  const std::string strFileName = GetAuthenticatedPath(m_fileOperations.Resolve(url));
+  const std::string strFileName = GetAuthenticatedPath(url);
   // the file stays on this context until it is closed
   CSmbContextLease context = m_fileOperations.GetContext(url);
   if (context)
@@ -1966,16 +1956,16 @@ bool CSMBFile::ReopenAtPositionLocked(int64_t offset,
   return true;
 }
 
-void CSMBFile::ReleaseContextIfDone()
+void CSMBFile::ReleaseContextIfDone(std::unique_lock<CCriticalSection>& lock)
 {
-  std::unique_lock lock(m_lock);
+  if (!lock.owns_lock())
+    lock.lock();
   if (!m_file && !m_reopenEnabled)
     m_context.Reset();
 }
 
 ssize_t CSMBFile::Read(void* lpBuf, size_t uiBufSize)
 {
-  const CAtExit releaseIfDone{[this] { ReleaseContextIfDone(); }};
   if (uiBufSize > SSIZE_MAX)
     uiBufSize = SSIZE_MAX;
 
@@ -1985,6 +1975,7 @@ ssize_t CSMBFile::Read(void* lpBuf, size_t uiBufSize)
   // regardless of buffer size.
   // To overcome this, force return "0" in that case.
   std::unique_lock lock(m_lock);
+  const CAtExit releaseIfDone{[this, &lock] { ReleaseContextIfDone(lock); }};
   if (uiBufSize == 0 && lpBuf == NULL)
     return !m_file ? -1 : 0;
 
@@ -2225,8 +2216,8 @@ ssize_t CSMBFile::Read(void* lpBuf, size_t uiBufSize)
 
 int64_t CSMBFile::Seek(int64_t iFilePosition, int iWhence)
 {
-  const CAtExit releaseIfDone{[this] { ReleaseContextIfDone(); }};
   std::unique_lock lock(m_lock);
+  const CAtExit releaseIfDone{[this, &lock] { ReleaseContextIfDone(lock); }};
   if (m_file && !m_reopenEnabled)
     return m_fileOperations.Seek(*m_context, m_file, iFilePosition, iWhence);
 

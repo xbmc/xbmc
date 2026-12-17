@@ -77,7 +77,9 @@
 #include "utils/log.h"
 #include "view/GUIViewState.h"
 
+#include <algorithm>
 #include <optional>
+#include <utility>
 
 #define CONTROL_BTNVIEWASICONS       2
 #define CONTROL_BTNSORTBY            3
@@ -438,8 +440,19 @@ bool CGUIMediaWindow::OnMessage(CGUIMessage& message)
       {
         if (IsActive())
         {
-          if((message.GetStringParam() == m_vecItems->GetPath()) ||
-             (m_vecItems->IsMultiPath() && XFILE::CMultiPathDirectory::HasPath(m_vecItems->GetPath(), message.GetStringParam())))
+          if (m_listing)
+          {
+            // For any path, as the running listing may be for it. Refreshing now would start a
+            // second listing on m_rootDir, which would release the directory the running one
+            // still uses.
+            if (std::ranges::find(m_deferredPathUpdates, message.GetStringParam()) ==
+                m_deferredPathUpdates.end())
+              m_deferredPathUpdates.emplace_back(message.GetStringParam());
+          }
+          else if ((message.GetStringParam() == m_vecItems->GetPath()) ||
+                   (m_vecItems->IsMultiPath() &&
+                    XFILE::CMultiPathDirectory::HasPath(m_vecItems->GetPath(),
+                                                        message.GetStringParam())))
             Refresh();
         }
       }
@@ -1024,6 +1037,11 @@ bool CGUIMediaWindow::Update(const std::string &strDirectory, bool updateFilterP
   // Restore selected item from history
   RestoreSelectedItemFromHistory();
 
+  // The path the history holds for this listing, such as a library node opened by
+  // ActivateWindow(), stands for it and isn't a folder of its own to go back to
+  if (!URIUtils::PathEquals(path, m_vecItems->GetPath(), true) &&
+      URIUtils::PathEquals(m_history.GetParentPath(), path, true))
+    m_history.RemoveParentPath();
   m_history.AddPath(m_vecItems->GetPath(), m_strFilterPath);
 
   return true;
@@ -1335,14 +1353,10 @@ bool CGUIMediaWindow::GoParentFolder()
 
   const std::string currentPath = m_vecItems->GetPath();
   std::string parentPath = m_history.GetParentPath();
-  // Check if a) the current folder is on the stack more than once, (parent is
-  // often same as current), OR
-  // b) the parent is an xml file (happens when ActivateWindow() called with
-  // a node file) and so current path is the result of expanding the xml.
+  // Check if the current folder is on the stack more than once, (parent is
+  // often same as current).
   // Keep going until there's nothing left or they dont match anymore.
-  while (!parentPath.empty() &&
-         (URIUtils::PathEquals(parentPath, currentPath, true) ||
-          StringUtils::EndsWith(parentPath, ".xml/") || StringUtils::EndsWith(parentPath, ".xml")))
+  while (!parentPath.empty() && URIUtils::PathEquals(parentPath, currentPath, true))
   {
     m_history.RemoveParentPath();
     parentPath = m_history.GetParentPath();
@@ -2309,6 +2323,10 @@ bool CGUIMediaWindow::GetDirectoryItems(CURL &url, CFileItemList &items, bool us
     bool ret = true;
     XFILE::CGetDirectoryItems getItems(m_rootDir, url, items, useDir, true);
 
+    // A sources or media change lists the root while this listing waits, which doesn't use the
+    // directory implementation: only the outermost listing releases it and ends the deferral
+    const bool nested = m_listing;
+    m_listing = true;
     if (!CGUIDialogBusy::Wait(&getItems, 100, true))
     {
       // cancelled
@@ -2327,12 +2345,28 @@ bool CGUIMediaWindow::GetDirectoryItems(CURL &url, CFileItemList &items, bool us
       }
     }
 
-    m_rootDir.ReleaseDirImpl();
+    if (!nested)
+    {
+      m_rootDir.ReleaseDirImpl();
+      m_listing = false;
+      ResendDeferredPathUpdates();
+    }
     return ret;
   }
   else
   {
     return m_rootDir.GetDirectory(url, items, useDir, false);
+  }
+}
+
+void CGUIMediaWindow::ResendDeferredPathUpdates()
+{
+  // Queued, so they are handled after the listing is shown, against the directory shown then
+  for (const auto& path : std::exchange(m_deferredPathUpdates, {}))
+  {
+    CGUIMessage message(GUI_MSG_NOTIFY_ALL, GetID(), 0, GUI_MSG_UPDATE_PATH);
+    message.SetStringParam(path);
+    CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(message, GetID());
   }
 }
 

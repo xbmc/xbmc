@@ -11,11 +11,13 @@
 #include "FileItem.h"
 #include "FileItemList.h"
 #include "ServiceBroker.h"
+#include "interfaces/AnnouncementManager.h"
 #include "network/IWSDiscovery.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
 
 #include "platform/posix/filesystem/SMBWSDiscoveryListener.h"
+#include "platform/posix/filesystem/SMBWSDiscoveryUtils.h"
 
 #include <algorithm>
 #include <chrono>
@@ -73,22 +75,12 @@ bool CWSDiscoveryPosix::IsRunning()
 
 bool CWSDiscoveryPosix::GetServerList(CFileItemList& items)
 {
+  m_listed = true;
   {
     std::unique_lock lock(m_critWSD);
 
-    for (const auto& item : m_vecWSDInfo)
+    for (const auto& host : GetServerHosts(m_vecWSDInfo))
     {
-      auto found = item.computer.find('/');
-      std::string host;
-      if (found != std::string::npos)
-        host = item.computer.substr(0, found);
-      else
-      {
-        if (item.xaddrs_host.empty())
-          continue;
-        host = item.xaddrs_host;
-      }
-
       CFileItemPtr pItem = std::make_shared<CFileItem>(host);
       pItem->SetPath("smb://" + host + '/');
       pItem->SetFolder(true);
@@ -119,9 +111,19 @@ bool CWSDiscoveryPosix::GetCached(const std::string& strHostName, std::string& s
 
 void CWSDiscoveryPosix::SetItems(std::vector<wsd_req_info> entries)
 {
+  bool changed = false;
   {
     std::unique_lock lock(m_critWSD);
+    changed = GetServerHosts(entries) != GetServerHosts(m_vecWSDInfo);
     m_vecWSDInfo = std::move(entries);
+  }
+
+  // Refreshes smb:// if it is open, as the mDNS servers do
+  if (changed && m_listed)
+  {
+    if (const auto announcer = CServiceBroker::GetAnnouncementManager(); announcer)
+      announcer->Announce(
+          ANNOUNCEMENT::SourcesEvent{ANNOUNCEMENT::EVENT::SOURCES::Updated{"smb://"}});
   }
 }
 } // namespace WSDiscovery

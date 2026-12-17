@@ -22,8 +22,8 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/BitStream/DolbyVisionRpu.h"
 #include "utils/CPUInfo.h"
-#include "utils/DolbyVisionRpu.h"
 #include "utils/StringUtils.h"
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
@@ -233,7 +233,7 @@ void CDVDVideoCodecFFmpeg::CDropControl::Process(int64_t pts, bool drop)
       }
     }
   }
-  else if (m_state == VALID && !drop)
+  else if (m_state == VALID && !drop && pts != AV_NOPTS_VALUE && m_lastPTS != AV_NOPTS_VALUE)
   {
     if (std::abs(pts - m_lastPTS - m_diffPTS) > m_diffPTS * 0.2)
     {
@@ -485,11 +485,10 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
   }
 
   m_pFilterFrame = av_frame_alloc();
-  if (!m_pFilterFrame)
+  m_packet = av_packet_alloc();
+  if (!m_pFilterFrame || !m_packet)
   {
-    av_frame_free(&m_pFrame);
-    av_frame_free(&m_pDecodedFrame);
-    avcodec_free_context(&m_pCodecContext);
+    Dispose();
     return false;
   }
 
@@ -505,6 +504,7 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
 
 void CDVDVideoCodecFFmpeg::Dispose()
 {
+  av_packet_free(&m_packet);
   av_frame_free(&m_pFrame);
   av_frame_free(&m_pDecodedFrame);
   av_frame_free(&m_pFilterFrame);
@@ -627,14 +627,7 @@ bool CDVDVideoCodecFFmpeg::AddData(const DemuxPacket &packet)
   m_pCodecContext->reordered_opaque = pts_dtoi(packet.pts);
 #endif
 
-  AVPacket* avpkt = av_packet_alloc();
-  if (!avpkt)
-  {
-    CLog::Log(LOGERROR, "CDVDVideoCodecFFmpeg::{} - av_packet_alloc failed: {}", __FUNCTION__,
-              strerror(errno));
-    return false;
-  }
-
+  AVPacket* const avpkt = m_packet;
   avpkt->data = packet.pData;
   avpkt->size = packet.iSize;
   avpkt->dts = (packet.dts == DVD_NOPTS_VALUE)
@@ -643,8 +636,6 @@ bool CDVDVideoCodecFFmpeg::AddData(const DemuxPacket &packet)
   avpkt->pts = (packet.pts == DVD_NOPTS_VALUE)
                    ? AV_NOPTS_VALUE
                    : static_cast<int64_t>(packet.pts / DVD_TIME_BASE * AV_TIME_BASE);
-  avpkt->side_data = static_cast<AVPacketSideData*>(packet.pSideData);
-  avpkt->side_data_elems = packet.iSideDataElems;
 
   // FFmpeg doesn't export the AV1 RPU, so keep it for the frame with the same pts
   if (m_exportDoviRpu && m_hints.codec == AV_CODEC_ID_AV1 && avpkt->pts != AV_NOPTS_VALUE)
@@ -658,13 +649,16 @@ bool CDVDVideoCodecFFmpeg::AddData(const DemuxPacket &packet)
     }
   }
 
+  avpkt->side_data = static_cast<AVPacketSideData*>(packet.pSideData);
+  avpkt->side_data_elems = packet.iSideDataElems;
   int ret = avcodec_send_packet(m_pCodecContext, avpkt);
 
   //! @todo: properly handle avpkt side_data. this works around our improper use of the side_data
   // as we pass pointers to ffmpeg allocated memory for the side_data. we should really be allocating
   // and storing our own AVPacket. This will require some extensive changes.
-  av_buffer_unref(&avpkt->buf);
-  av_free(avpkt);
+  avpkt->side_data = nullptr;
+  avpkt->side_data_elems = 0;
+  av_packet_unref(avpkt);
 
   // try again
   if (ret == AVERROR(EAGAIN))
@@ -747,22 +741,7 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
 
   // process ffmpeg
   if (m_codecControlFlags & DVD_CODEC_CTRL_DRAIN)
-  {
-    AVPacket* avpkt = av_packet_alloc();
-    if (!avpkt)
-    {
-      CLog::Log(LOGERROR, "CDVDVideoCodecFFmpeg::{} - av_packet_alloc failed: {}", __FUNCTION__,
-                strerror(errno));
-      return VC_ERROR;
-    }
-    avpkt->data = nullptr;
-    avpkt->size = 0;
-    avpkt->dts = AV_NOPTS_VALUE;
-    avpkt->pts = AV_NOPTS_VALUE;
-    avcodec_send_packet(m_pCodecContext, avpkt);
-
-    av_packet_free(&avpkt);
-  }
+    avcodec_send_packet(m_pCodecContext, nullptr);
 
   int ret = avcodec_receive_frame(m_pCodecContext, m_pDecodedFrame);
 

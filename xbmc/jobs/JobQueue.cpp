@@ -38,6 +38,10 @@ CJobQueue::CJobQueue(bool lifo, unsigned int jobsAtOnce, CJob::PRIORITY priority
 CJobQueue::~CJobQueue()
 {
   CancelJobs();
+
+  // A job of ours may be completing right now, past where cancelling reaches
+  if (const auto jobManager = CServiceBroker::GetJobManager())
+    jobManager->RemoveCallback(this);
 }
 
 void CJobQueue::OnJobComplete(unsigned int jobID, bool success, CJob* job)

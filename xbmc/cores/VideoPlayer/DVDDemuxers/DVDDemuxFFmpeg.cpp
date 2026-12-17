@@ -40,6 +40,7 @@
 #include <memory>
 #include <mutex>
 #include <sstream>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -115,6 +116,33 @@ std::optional<CLanguageTag> LanguageInTitle(std::string_view title)
     return std::nullopt;
 
   return CLanguageTag::TryParse(std::string{title.substr(begin + 1, end - begin - 1)});
+}
+
+/*!
+ * \brief The URL FFmpeg is given for a file it reads through Kodi: for a probe of an MP4, the
+ * file's path without its protocol and user details ("//server/share/file.mp4"), else its path.
+ *
+ * As FFmpeg ends reading an MP4's header, it sizes its read buffer, and how far it reads on rather
+ * than seeks, for a network protocol by walking every pair of the file's streams over their index
+ * (ff_configure_buffers_for_index()), which takes seconds on a slow CPU for a file with dozens of
+ * subtitle tracks. It skips that for a local file, and takes a URL for one where it doesn't start
+ * with a protocol. FFmpeg opens nothing by this URL (it would for external tracks, which are off).
+ * Without the walk, a probe that reads frames reads less and seeks a little more.
+ */
+std::string UrlForFFmpeg(const std::string& path, const AVInputFormat* format, bool fileinfo)
+{
+  if (!fileinfo || !format || !format->name ||
+      std::string_view{format->name} != "mov,mp4,m4a,3gp,3g2,mj2")
+    return path;
+
+  const CURL url{path};
+  if (url.GetProtocol().empty())
+    return path;
+
+  const std::string withoutUserDetails{url.GetWithoutUserDetails()};
+  const std::size_t slashes = withoutUserDetails.find("//");
+  return slashes == std::string::npos ? "/" + withoutUserDetails
+                                      : withoutUserDetails.substr(slashes);
 }
 } // namespace
 
@@ -483,7 +511,8 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
       av_dict_set_int(&options, "sample_rate", samplerate, 0);
     }
 
-    if (avformat_open_input(&m_pFormatContext, strFile.c_str(), iformat, &options) < 0)
+    const std::string ffmpegUrl{UrlForFFmpeg(strFile, iformat, fileinfo)};
+    if (avformat_open_input(&m_pFormatContext, ffmpegUrl.c_str(), iformat, &options) < 0)
     {
       CLog::Log(LOGERROR, "{} - Error, could not open file {}", __FUNCTION__,
                 CURL::GetRedacted(strFile));
@@ -740,6 +769,7 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
 
 void CDVDDemuxFFmpeg::Dispose()
 {
+  m_seekPosition.reset();
   m_pkt.result = -1;
   av_packet_unref(&m_pkt.pkt);
 
@@ -777,6 +807,7 @@ bool CDVDDemuxFFmpeg::Reset()
 
 void CDVDDemuxFFmpeg::Flush()
 {
+  m_seekPosition.reset();
   if (m_pFormatContext)
   {
     if (m_pFormatContext->pb)
@@ -1401,6 +1432,7 @@ void CDVDDemuxFFmpeg::FlushInputSeek()
 
 bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
 {
+  m_seekPosition.reset();
   bool hitEnd = false;
 
   if (!m_pInput)
@@ -1517,7 +1549,15 @@ bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
         // force eof
         // files of realtime streams may grow
         if (!m_pInput->IsRealtime())
+        {
           m_pInput->Close();
+          // drop what was read ahead from the input, or it is still played out
+          if (m_ioContext)
+          {
+            avio_flush(m_ioContext);
+            avformat_flush(m_pFormatContext);
+          }
+        }
         else
           ret = 0;
       }
@@ -1557,6 +1597,12 @@ bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
     CLog::Log(LOGDEBUG, "{} - seek ended up on time {}", __FUNCTION__,
               (int)(m_currentPts / DVD_TIME_BASE * 1000));
 
+  // Only a video landing tells where decoding can start.
+  if (ret >= 0 && !hitEnd && m_currentPts != DVD_NOPTS_VALUE && m_pkt.result >= 0 &&
+      static_cast<unsigned int>(m_pkt.pkt.stream_index) < m_pFormatContext->nb_streams &&
+      m_pFormatContext->streams[m_pkt.pkt.stream_index]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO)
+    m_seekPosition = m_currentPts;
+
   // in this case the start time is requested time
   if (startpts)
     *startpts = DVD_MSEC_TO_TIME(time);
@@ -1574,6 +1620,7 @@ bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
 
 bool CDVDDemuxFFmpeg::SeekByte(int64_t pos)
 {
+  m_seekPosition.reset();
   std::unique_lock lock(m_critSection);
   int ret = av_seek_frame(m_pFormatContext, -1, pos, AVSEEK_FLAG_BYTE);
 
@@ -2308,6 +2355,20 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
         delete stream;
         return nullptr;
       }
+
+      // A clip can carry streams that only another playlist sharing it presents, eg. the audio of
+      // another cut of a seamless branching disc, which is wrong in the parts of this one
+      const auto bluray{std::static_pointer_cast<CDVDInputStreamBluray>(m_pInput)};
+      if (!bluray->IsPresentedStream(pStream->id))
+      {
+        CLog::Log(LOGDEBUG,
+                  "CDVDDemuxFFmpeg::AddStream - discarding bluray stream 0x{:04x} not presented by "
+                  "the playlist",
+                  pStream->id);
+        pStream->discard = AVDISCARD_ALL;
+        delete stream;
+        return nullptr;
+      }
       stream->dvdNavId = pStream->id;
 
       auto it = std::find_if(m_streams.begin(), m_streams.end(),
@@ -2326,7 +2387,6 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
         delete stream;
         return nullptr;
       }
-      const auto bluray{std::static_pointer_cast<CDVDInputStreamBluray>(m_pInput)};
       std::string blurayLanguage;
       bluray->GetStreamInfo(pStream->id, blurayLanguage);
       stream->language = CLanguageTag::Parse(blurayLanguage);
@@ -2474,6 +2534,7 @@ std::chrono::milliseconds CDVDDemuxFFmpeg::GetChapterPos(int chapterIdx)
 
 bool CDVDDemuxFFmpeg::SeekChapter(int chapter, double* startpts)
 {
+  m_seekPosition.reset();
   if (chapter < 1)
     chapter = 1;
 

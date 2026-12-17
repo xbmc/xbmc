@@ -13,8 +13,12 @@
 #include "utils/TimeFormat.h"
 
 #include <atomic>
+#include <cstdint>
 #include <ctime>
 #include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -87,6 +91,15 @@ private:
                                                    std::time_t duration) const;
   std::vector<std::pair<float, float>> GetBookmarks(const CDataCacheCore& data,
                                                     std::time_t duration) const;
+
+  struct ContentRangesCacheEntry
+  {
+    uint64_t generation;
+    std::time_t duration;
+    std::string values;
+  };
+  mutable std::mutex m_contentRangesMutex;
+  mutable std::unordered_map<int, ContentRangesCacheEntry> m_contentRangesCache;
 
   std::unique_ptr<CFileItem> m_currentItem;
   std::atomic_bool m_playerShowTime{false};
