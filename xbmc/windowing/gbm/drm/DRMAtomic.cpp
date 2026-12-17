@@ -29,9 +29,55 @@
 
 using namespace KODI::WINDOWING::GBM;
 
+namespace
+{
+
+class CTestFramebuffer
+{
+public:
+  CTestFramebuffer(int fd, uint32_t width, uint32_t height, uint32_t format) : m_fd(fd)
+  {
+    const bool nv12 = format == DRM_FORMAT_NV12;
+    drm_mode_create_dumb dumb{};
+    dumb.width = width;
+    dumb.height = nv12 ? height * 3 / 2 : height;
+    dumb.bpp = nv12 ? 8 : 32;
+    if (drmIoctl(fd, DRM_IOCTL_MODE_CREATE_DUMB, &dumb) < 0)
+      return;
+
+    m_handle = dumb.handle;
+    const uint32_t handles[4] = {m_handle, nv12 ? m_handle : 0};
+    const uint32_t pitches[4] = {dumb.pitch, nv12 ? dumb.pitch : 0};
+    const uint32_t offsets[4] = {0, nv12 ? dumb.pitch * height : 0};
+    drmModeAddFB2(fd, width, height, format, handles, pitches, offsets, &m_fb, 0);
+  }
+  CTestFramebuffer(const CTestFramebuffer&) = delete;
+  ~CTestFramebuffer()
+  {
+    drm_mode_destroy_dumb dumb{.handle = m_handle};
+    if (m_fb)
+      drmModeRmFB(m_fd, m_fb);
+    if (m_handle)
+      drmIoctl(m_fd, DRM_IOCTL_MODE_DESTROY_DUMB, &dumb);
+  }
+
+  uint32_t Get() const { return m_fb; }
+
+private:
+  const int m_fd;
+  uint32_t m_handle{0};
+  uint32_t m_fb{0};
+};
+
+} // unnamed namespace
+
 void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool videoLayer)
 {
   m_videoPlaneRefused = false;
+
+  CDRMPlane* outputPlane = GetOutputPlane();
+
+  bool carriesLevels = AddPlaneLevels(*m_req, m_plane_levels);
 
   if (m_old_crtc != nullptr)
   {
@@ -42,11 +88,13 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
       flags |= DRM_MODE_ATOMIC_ALLOW_MODESET;
     }
 
+    const auto id = [](const CDRMPlane* plane) { return plane ? plane->GetId() : 0; };
+    // the page plane goes off unless this frame shows a page on it
+    const uint32_t page = m_req->Lights(m_overlay_plane) ? id(m_overlay_plane) : 0;
+
     for (const auto& plane : m_planes)
     {
-      if (m_gui_plane != nullptr && m_gui_plane->GetId() == plane->GetId())
-        continue;
-      if (m_video_plane != nullptr && m_video_plane->GetId() == plane->GetId())
+      if (IsStackedPlane(plane->GetId(), id(outputPlane), id(m_video_plane), page))
         continue;
 
       uint64_t planeid = plane->GetPropertyValue("CRTC_ID").value_or(0);
@@ -81,12 +129,6 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     if (!AddProperty(m_crtc, "ACTIVE", m_active ? 1 : 0))
       return;
   }
-
-  // In Direct-To-Plane (dual plane) mode m_gui_plane is the output
-  // (gui overlay on top of m_video_plane). In single-plane flip-flop mode
-  // FindVideoPlane has made m_video_plane the output and nulled m_gui_plane.
-  // Pick whichever is live.
-  CDRMPlane* outputPlane = m_gui_plane ? m_gui_plane : m_video_plane;
 
   if (rendered)
   {
@@ -134,6 +176,7 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
       m_videoPlaneRefused = PassesWithout(m_video_plane, flags);
 
     ret = UseLastRequest() ? 0 : -1;
+    carriesLevels = false;
 
     // update the old atomic request with the new fb id to avoid tearing
     if (ret == 0 && rendered)
@@ -176,6 +219,8 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     // after Disable()). Without this, stale cached values cause
     // incorrect plane cleanup on subsequent video playback.
     m_req->CacheProperties();
+    if (carriesLevels)
+      m_plane_levels.clear();
 
     if (rendered)
       m_flipFailed = false;
@@ -293,16 +338,33 @@ bool CDRMAtomic::InitDrm()
   if (!CDRMUtils::InitDrm())
     return false;
 
+  std::vector<PlaneZpos> zpos;
+  for (const auto& plane : m_planes)
+    zpos.push_back(plane->GetZpos());
+  m_original_levels = MutablePlaneLevels(zpos);
+
   CLog::LogF(LOGDEBUG, "initialized atomic DRM");
 
   return true;
 }
 
+CDRMAtomic::~CDRMAtomic()
+{
+  std::unique_lock lock(m_reqLock);
+
+  // here, not in DestroyDrm(), which ~CDRMUtils() reaches only as CDRMUtils::DestroyDrm()
+  CDRMAtomicRequest restore;
+  if (AddPlaneLevels(restore, m_original_levels) && restore.HasProperties() &&
+      drmModeAtomicCommit(m_fd, restore.Get(), 0, nullptr) < 0)
+    CLog::LogF(LOGERROR, "restoring the zpos levels failed: {}", strerror(errno));
+}
+
 void CDRMAtomic::DestroyDrm()
 {
   {
-    // release the queued requests, and with them the blobs they own, while the fd is still open
     std::unique_lock lock(m_reqLock);
+
+    // release the queued requests, and with them the blobs they own, while the fd is still open
     m_req = nullptr;
     m_atomicRequestQueue.clear();
   }
@@ -426,6 +488,88 @@ bool CDRMAtomic::PassesWithout(CDRMObject* object, int flags)
   return drmModeAtomicCommit(m_fd, request.Get(), flags | DRM_MODE_ATOMIC_TEST_ONLY, nullptr) == 0;
 }
 
+bool CDRMAtomic::AddPlaneLevels(CDRMAtomicRequest& request, const PlaneLevels& levels)
+{
+  for (const auto& plane : m_planes)
+  {
+    const auto level = levels.find(plane->GetId());
+    if (level == levels.end() || plane->GetPropertyValue("zpos") == level->second)
+      continue;
+
+    if (!request.AddProperty(plane.get(), "zpos", level->second))
+      return false;
+  }
+
+  return true;
+}
+
+bool CDRMAtomic::TestPlaneRoles(const PlaneRoles& roles, CDRMCrtc* crtc, uint32_t fb, bool lit)
+{
+  const uint32_t width = m_mode->hdisplay;
+  const uint32_t height = m_mode->vdisplay;
+  const CTestFramebuffer page(m_fd, width, height, DRM_FORMAT_ARGB8888);
+  const CTestFramebuffer video(m_fd, width, height, DRM_FORMAT_NV12);
+  const CDRMPropertyBlob mode(m_fd, m_mode, sizeof(*m_mode));
+  CDRMAtomicRequest request;
+
+  if ((roles.page && !page.Get()) || (lit && !video.Get()))
+  {
+    CLog::LogF(LOGDEBUG, "no buffer to test the planes with");
+    return false;
+  }
+
+  if (m_crtc != crtc)
+  {
+    request.AddProperty(m_crtc, "ACTIVE", 0);
+    request.AddProperty(m_crtc, "MODE_ID", 0);
+  }
+  request.AddProperty(m_connector, "CRTC_ID", crtc->GetCrtcId());
+  request.AddProperty(crtc, "MODE_ID", mode.Get());
+  request.AddProperty(crtc, "ACTIVE", 1);
+  if (!AddPlaneLevels(request, roles.levels))
+    return false;
+
+  const auto shown = [&](uint32_t id) -> uint32_t
+  {
+    if (id == roles.gui)
+      return fb;
+    if (id == roles.page)
+      return page.Get();
+    return id == roles.video && lit ? video.Get() : 0;
+  };
+
+  for (const auto& plane : m_planes)
+  {
+    const uint32_t id = plane->GetId();
+    if (!IsStackedPlane(id, roles.gui, roles.video, roles.page) &&
+        plane->GetPropertyValue("CRTC_ID") != crtc->GetCrtcId())
+      continue;
+
+    const uint32_t planeFb = shown(id);
+    request.AddProperty(plane.get(), "FB_ID", planeFb);
+    request.AddProperty(plane.get(), "CRTC_ID", planeFb ? crtc->GetCrtcId() : 0);
+    if (!planeFb)
+      continue;
+
+    request.AddProperty(plane.get(), "SRC_X", 0);
+    request.AddProperty(plane.get(), "SRC_Y", 0);
+    request.AddProperty(plane.get(), "SRC_W", (id == roles.gui ? m_width : width) << 16);
+    request.AddProperty(plane.get(), "SRC_H", (id == roles.gui ? m_height : height) << 16);
+    request.AddProperty(plane.get(), "CRTC_X", 0);
+    request.AddProperty(plane.get(), "CRTC_Y", 0);
+    request.AddProperty(plane.get(), "CRTC_W", width);
+    request.AddProperty(plane.get(), "CRTC_H", height);
+  }
+
+  const uint32_t flags = DRM_MODE_ATOMIC_TEST_ONLY | DRM_MODE_ATOMIC_ALLOW_MODESET;
+  if (drmModeAtomicCommit(m_fd, request.Get(), flags, nullptr) == 0)
+    return true;
+
+  CLog::LogF(LOGDEBUG, "test commit with the video plane {} failed: {}", lit ? "lit" : "unlit",
+             strerror(errno));
+  return false;
+}
+
 CDRMAtomic::CDRMAtomicRequest::CDRMAtomicRequest() : m_atomicRequest(drmModeAtomicAlloc())
 {
 }
@@ -481,6 +625,16 @@ void CDRMAtomic::CDRMAtomicRequest::RemoveProperty(const char* name)
     for (const auto& [propertyId, value] : properties)
       drmModeAtomicAddProperty(m_atomicRequest.get(), object->GetId(), propertyId, value);
   }
+}
+
+bool CDRMAtomic::CDRMAtomicRequest::Lights(CDRMObject* plane) const
+{
+  const auto properties = m_atomicRequestItems.find(plane);
+  if (properties == m_atomicRequestItems.end())
+    return false;
+
+  const auto fb = properties->second.find(plane->GetPropertyId("FB_ID"));
+  return fb != properties->second.end() && fb->second != 0;
 }
 
 void CDRMAtomic::CDRMAtomicRequest::CacheProperties()

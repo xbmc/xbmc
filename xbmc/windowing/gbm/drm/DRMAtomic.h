@@ -30,7 +30,7 @@ class CDRMAtomic : public CDRMUtils
 {
 public:
   CDRMAtomic() = default;
-  ~CDRMAtomic() override = default;
+  ~CDRMAtomic() override;
   void FlipPage(struct gbm_bo* bo, bool rendered, bool videoLayer, bool async) override;
   bool SetVideoMode(const RESOLUTION_INFO& res, struct gbm_bo* bo) override;
   bool SetActive(bool active) override;
@@ -62,6 +62,10 @@ public:
   // connector required. Used to decide atomic-vs-legacy before falling back.
   static bool SupportsAtomicModesetting();
 
+protected:
+  bool StacksPlanes() const override { return true; }
+  bool TestPlaneRoles(const PlaneRoles& roles, CDRMCrtc* crtc, uint32_t fb, bool lit) override;
+
 private:
   void DrmAtomicCommit(int fb_id, int flags, bool rendered, bool videoLayer);
   bool UseLastRequest();
@@ -86,6 +90,10 @@ private:
     bool CopyWithout(const CDRMAtomicRequest& source, CDRMObject* object);
     void HoldBlob(std::shared_ptr<CDRMPropertyBlob> blob) { m_blobs.push_back(std::move(blob)); }
     void RemoveProperty(const char* name);
+    //! \brief Whether the request puts a framebuffer on the plane
+    bool Lights(CDRMObject* plane) const;
+    //! \brief Whether the request sets any property
+    bool HasProperties() const { return !m_atomicRequestItems.empty(); }
     void CacheProperties();
     void LogAtomicRequest();
 
@@ -108,11 +116,16 @@ private:
     std::unique_ptr<drmModeAtomicReq, DrmModeAtomicReqDeleter> m_atomicRequest;
   };
 
+  //! \brief Add the levels that differ from what the planes have
+  bool AddPlaneLevels(CDRMAtomicRequest& request, const PlaneLevels& levels);
+
   CDRMAtomicRequest* m_req = nullptr;
   // Guards m_req: properties may be queued from the video thread (e.g. live HDR metadata
   // refresh) while the render thread builds and commits the request in FlipPage().
   CCriticalSection m_reqLock;
   std::deque<std::unique_ptr<CDRMAtomicRequest>> m_atomicRequestQueue;
+  // the zpos levels the planes had before Kodi set its own, restored on leaving
+  PlaneLevels m_original_levels;
 };
 
 } // namespace GBM

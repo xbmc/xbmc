@@ -35,6 +35,8 @@ bool COffScreenModeSetting::InitDrm()
   if (it != formats.end())
     it->active = true;
 
+  UpdateDirectToPlane();
+
   CLog::LogF(LOGDEBUG, "initialized offscreen DRM");
   return true;
 }
