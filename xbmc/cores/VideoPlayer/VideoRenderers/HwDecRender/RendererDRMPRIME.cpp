@@ -63,16 +63,15 @@ CRendererDRMPRIME::~CRendererDRMPRIME()
 
 CBaseRenderer* CRendererDRMPRIME::Create(CVideoBuffer* buffer)
 {
-  auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
   auto buf = dynamic_cast<CVideoBufferDRMPRIME*>(buffer);
-  if (buf && settings->GetInt(CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER) == 0)
+  if (buf)
   {
     auto winSystem = static_cast<CWinSystemGbm*>(CServiceBroker::GetWinSystem());
     if (!winSystem)
       return nullptr;
 
     auto drm = std::static_pointer_cast<CDRMAtomic>(winSystem->GetDrm());
-    if (!drm)
+    if (!drm || !drm->IsDirectToPlane())
       return nullptr;
 
     uint32_t format;

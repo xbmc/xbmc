@@ -610,8 +610,6 @@ void CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async)
 
     //! @todo unify D2P and single-plane teardown behind one winsystem plane API
     m_DRM->ReleaseVideoPlane();
-    auto* gui = m_DRM->GetGuiPlane();
-    m_DRM->FindGuiPlane(gui->GetFormat(), gui->GetModifier());
   }
 }
 
@@ -705,22 +703,7 @@ std::vector<std::string> CWinSystemGbm::GetConnectedOutputs()
 
 bool CWinSystemGbm::SetVideoOutput(const VideoPicture* videoPicture)
 {
-  // Base: flip the gui/video plane role for the single shared output
-  // plane on GBM. videoPicture set means a video is starting and the
-  // output plane should be tracked as the video plane; nullptr means
-  // playback ended and the plane reverts to the gui role.
-  //
-  // Format and modifier come from whichever plane is currently active.
-  // EGL backends override this and rebuild the GBM/EGL output surface
-  // at the target bit depth before chaining here, so by the time we
-  // run the active plane's cached format reflects the post-rebuild
-  // surface (e.g. AR30 for 10-bit content).
-  CDRMPlane* current = m_DRM->GetGuiPlane() ? m_DRM->GetGuiPlane() : m_DRM->GetVideoPlane();
-  if (!current)
-    return false;
-
-  return videoPicture ? m_DRM->FindVideoPlane(current->GetFormat(), current->GetModifier())
-                      : m_DRM->FindGuiPlane(current->GetFormat(), current->GetModifier());
+  return m_DRM->GetGuiPlane() != nullptr;
 }
 
 void CWinSystemGbm::SetColorimetry(const VideoPicture* videoPicture)
