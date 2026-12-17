@@ -504,7 +504,7 @@ void CGUIEditControl::ProcessText(unsigned int currentTime)
     // render the text on the left
     changed |= m_label.SetScrolling(HasFocus());
     changed |= m_label.SetColor(GetTextColor());
-    changed |= m_label.Process(currentTime);
+    m_label.Process(currentTime, *this);
 
     m_clipRect.x1 += leftTextWidth + TEXT_SPACE;
   }
@@ -549,7 +549,7 @@ void CGUIEditControl::ProcessText(unsigned int currentTime)
     else
       changed |= m_label2.SetOverflow(CGUILabel::OVER_FLOW_TRUNCATE_LEFT);
 
-    changed |= m_label2.Process(currentTime);
+    m_label2.Process(currentTime, *this);
     CServiceBroker::GetWinSystem()->GetGfxContext().RestoreClipRegion();
   }
   if (changed)

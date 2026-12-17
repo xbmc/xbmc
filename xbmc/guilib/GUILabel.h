@@ -19,6 +19,8 @@
 #include "utils/ColorUtils.h"
 #include "utils/Geometry.h"
 
+class CGUIControl;
+
 class CLabelInfo
 {
 public:
@@ -93,10 +95,8 @@ public:
 
   virtual ~CGUILabel() = default;
 
-  /*! \brief Process the label
-   \return bool stating if process caused control to change
-   */
-  bool Process(unsigned int currentTime);
+  /*! \brief Process the label and mark its control dirty when the text moves. */
+  void Process(unsigned int currentTime, CGUIControl& control);
 
   /*! \brief Render the label on screen
    */

@@ -9,6 +9,7 @@
 #include "ServiceBroker.h"
 #include "guilib/GUIFont.h"
 #include "guilib/GUIFontTTF.h"
+#include "guilib/GUIListLabel.h"
 #include "guilib/Texture.h"
 #include "guilib/test/TestGUIStubs.h"
 #include "test/TestUtils.h"
@@ -334,4 +335,37 @@ TEST_F(TestGUIFontTTF, FittingLengthKeepsClustersTogether)
     SCOPED_TRACE(maxWidth);
     EXPECT_EQ(m_font->GetFittingLengthInternal(text, maxWidth) % 2, 0u);
   }
+}
+
+TEST_F(TestGUIFontTTF, ScrollingListLabelWaitsWithoutRedrawing)
+{
+  CGUIFont font("test", FONT_STYLE_NORMAL, 0, 0, 1.0f, 20.0f, m_font.get());
+  CLabelInfo info;
+  info.font = &font;
+  CGUIListLabel label(0, 1, 0, 0, 50, 20, info, {}, CGUIControl::FOCUS);
+  label.SetLabel("A title wider than the label");
+  label.SetFocus(true);
+
+  CDirtyRegionList dirtyRegions;
+  label.DoProcess(0, dirtyRegions);
+  ASSERT_FALSE(dirtyRegions.empty());
+  dirtyRegions.clear();
+  for (unsigned int time = 10; time < 1000; time += 10)
+  {
+    label.DoProcess(time, dirtyRegions);
+    ASSERT_TRUE(dirtyRegions.empty()) << time;
+    ASSERT_TRUE(label.IsControlDirty()) << time;
+  }
+  label.DoProcess(1000, dirtyRegions);
+  EXPECT_FALSE(dirtyRegions.empty());
+
+  dirtyRegions.clear();
+  label.SetLabel("Another title wider than the label");
+  label.DoProcess(1100, dirtyRegions);
+  EXPECT_FALSE(dirtyRegions.empty());
+  dirtyRegions.clear();
+  label.DoProcess(2099, dirtyRegions);
+  EXPECT_TRUE(dirtyRegions.empty());
+  label.DoProcess(2100, dirtyRegions);
+  EXPECT_FALSE(dirtyRegions.empty());
 }

@@ -35,7 +35,7 @@ CGUIRSSControl::CGUIRSSControl(int parentID,
     m_label(labelInfo),
     m_channelColor(channelColor),
     m_headlineColor(headlineColor),
-    m_scrollInfo(0, 0, labelInfo.scrollSpeed, "")
+    m_scrollInfo(0, labelInfo.scrollSpeed, "")
 {
   m_pReader = NULL;
   m_rtl = false;

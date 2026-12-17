@@ -8,6 +8,8 @@
 
 #include "GUILabel.h"
 
+#include "GUIControl.h"
+
 #include <limits>
 
 CGUILabel::CGUILabel(float posX,
@@ -20,7 +22,7 @@ CGUILabel::CGUILabel(float posX,
     m_textLayout(labelInfo.font, overflow == OVER_FLOW_WRAP, height),
     m_scrolling(overflow == OVER_FLOW_SCROLL),
     m_overflowType(overflow),
-    m_scrollInfo(50, 0, labelInfo.scrollSpeed, labelInfo.scrollSuffix),
+    m_scrollInfo(0, labelInfo.scrollSpeed, labelInfo.scrollSuffix),
     m_renderRect(),
     m_maxRect(posX, posY, posX + width, posY + height)
 {
@@ -93,22 +95,27 @@ KODI::UTILS::COLOR::Color CGUILabel::GetColor() const
   return m_label.textColor;
 }
 
-bool CGUILabel::Process(unsigned int currentTime)
+void CGUILabel::Process(unsigned int currentTime, CGUIControl& control)
 {
-  //! @todo Add the correct processing
-
   bool overFlows = (m_renderRect.Width() + 0.5f < m_textLayout.GetTextWidth()); // 0.5f to deal with floating point rounding issues
   bool renderSolid = (m_color == COLOR_DISABLED);
 
   if (overFlows && m_scrolling && !renderSolid)
   {
     if (m_maxScrollLoops < m_scrollInfo.m_loopCount)
+    {
       SetScrolling(false);
-    else
-      return m_textLayout.UpdateScrollinfo(m_scrollInfo);
-  }
+      return;
+    }
 
-  return false;
+    const CScrollInfo::FrameTime now{currentTime};
+    if (!m_scrollInfo.m_waitStart)
+      m_scrollInfo.m_waitStart = now;
+    if (now - *m_scrollInfo.m_waitStart < CScrollInfo::DEFAULT_SCROLL_DELAY)
+      control.MarkDirtyRegion(CGUIControl::DIRTY_STATE_CHILD);
+    else if (m_textLayout.UpdateScrollinfo(m_scrollInfo))
+      control.MarkDirtyRegion();
+  }
 }
 
 void CGUILabel::Render()
