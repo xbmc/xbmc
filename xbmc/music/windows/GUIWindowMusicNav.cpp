@@ -884,8 +884,7 @@ bool CGUIWindowMusicNav::GetSongsFromPlayList(const std::string& strPlayList, CF
 
   if (m_guiState.get() && !m_guiState->HideParentDirItems())
   {
-    CFileItemPtr pItem(new CFileItem(".."));
-    pItem->SetPath(strParentPath);
+    CFileItemPtr pItem(new CFileItem(strParentPath, ".."));
     items.Add(pItem);
   }
 
