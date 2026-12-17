@@ -38,6 +38,7 @@
 #include <float.h>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string.h>
 
 #include "system_egl.h"
@@ -46,6 +47,43 @@
 
 using namespace KODI;
 using namespace std::chrono_literals;
+
+namespace
+{
+bool IsSameMode(const RESOLUTION_INFO& a, const RESOLUTION_INFO& b)
+{
+  return a.iScreenWidth == b.iScreenWidth && a.iScreenHeight == b.iScreenHeight &&
+         (a.dwFlags & D3DPRESENTFLAG_MODEMASK) == (b.dwFlags & D3DPRESENTFLAG_MODEMASK) &&
+         std::fabs(a.fRefreshRate - b.fRefreshRate) < FLT_EPSILON;
+}
+
+// The display mode at position res, if it is one of Android's
+std::optional<RESOLUTION_INFO> GetDisplayMode(RESOLUTION res)
+{
+  const CDisplaySettings& displaySettings = CDisplaySettings::GetInstance();
+  if (res < RES_CUSTOM || static_cast<size_t>(res) >= displaySettings.ResolutionInfoSize())
+    return {};
+
+  return displaySettings.GetResolutionInfo(res);
+}
+
+// The position of mode in the list. A mode Android doesn't offer now is added without an id: Kodi
+// can still draw with it, but doesn't request it.
+RESOLUTION FindOrKeepDisplayMode(RESOLUTION_INFO mode)
+{
+  CDisplaySettings& displaySettings = CDisplaySettings::GetInstance();
+  for (size_t i = RES_CUSTOM; i < displaySettings.ResolutionInfoSize(); ++i)
+  {
+    if (IsSameMode(displaySettings.GetResolutionInfo(i), mode))
+      return static_cast<RESOLUTION>(i);
+  }
+
+  CLog::LogF(LOGDEBUG, "Android doesn't offer {} now, keeping it", mode.strMode);
+  mode.strId.clear();
+  displaySettings.AddResolutionInfo(mode);
+  return static_cast<RESOLUTION>(displaySettings.ResolutionInfoSize() - 1);
+}
+} // unnamed namespace
 
 CWinSystemAndroid::CWinSystemAndroid()
 {
@@ -123,18 +161,11 @@ bool CWinSystemAndroid::CreateNewWindow(const std::string& name,
   m_stereo_mode = CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoMode();
   m_bFullScreen = fullScreen;
 
-  m_nativeWindow = CXBMCApp::Get().GetNativeWindow(2000);
+  m_nativeWindow = CXBMCApp::Get().GetNativeWindow();
   if (!m_nativeWindow)
   {
     CLog::Log(LOGERROR, "CWinSystemAndroid::CreateNewWindow: failed");
     return false;
-  }
-
-  if (m_dispModesUpdatePending)
-  {
-    CLog::LogF(LOGDEBUG, "display modes update was pending, refreshing resolutions");
-    UpdateResolutions(false);
-    m_dispModesUpdatePending = false;
   }
 
   m_android->SetNativeResolution(res);
@@ -146,10 +177,14 @@ bool CWinSystemAndroid::CreateNewWindow(const std::string& name,
 bool CWinSystemAndroid::DestroyWindow()
 {
   CLog::Log(LOGINFO, "CWinSystemAndroid::{}", __FUNCTION__);
-  m_dispModesUpdatePending = false;
   m_nativeWindow.reset();
   m_bWindowCreated = false;
   return true;
+}
+
+bool CWinSystemAndroid::HasCurrentWindow() const
+{
+  return m_nativeWindow && CXBMCApp::Get().IsNativeWindow(m_nativeWindow);
 }
 
 void CWinSystemAndroid::UpdateResolutions()
@@ -167,7 +202,10 @@ void CWinSystemAndroid::UpdateResolutions(bool bUpdateDesktopRes)
     CLog::Log(LOGWARNING, "CWinSystemAndroid::{} failed.", __FUNCTION__);
   }
 
-  const RESOLUTION_INFO resWindow = CDisplaySettings::GetInstance().GetResolutionInfo(RES_WINDOW);
+  CDisplaySettings& displaySettings = CDisplaySettings::GetInstance();
+  CGraphicContext& gfx = GetGfxContext();
+
+  const RESOLUTION_INFO resWindow = displaySettings.GetResolutionInfo(RES_WINDOW);
 
   RESOLUTION_INFO resDesktop;
   if (bUpdateDesktopRes)
@@ -181,42 +219,57 @@ void CWinSystemAndroid::UpdateResolutions(bool bUpdateDesktopRes)
           resDesktop.fRefreshRate > 0.0f)
       {
         // The current mode may be absent from Android's supported modes.
-        CServiceBroker::GetWinSystem()->GetGfxContext().ResetOverscan(resDesktop);
-        CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP) = resDesktop;
+        gfx.ResetOverscan(resDesktop);
+        displaySettings.GetResolutionInfo(RES_DESKTOP) = resDesktop;
       }
     }
   }
   else
   {
     // Do not replace Kodi's desktop res, just update the data.
-    resDesktop = CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP);
+    resDesktop = displaySettings.GetResolutionInfo(RES_DESKTOP);
   }
 
-  CDisplaySettings::GetInstance().ClearCustomResolutions();
+  // The current and the video resolution are positions in the list, which is rebuilt below
+  const std::optional<RESOLUTION_INFO> currentMode =
+      GetDisplayMode(displaySettings.GetCurrentResolution());
+  const std::optional<RESOLUTION_INFO> videoMode = GetDisplayMode(gfx.GetVideoResolution());
+
+  displaySettings.ClearCustomResolutions();
 
   for (auto& res : resolutions)
   {
-    CServiceBroker::GetWinSystem()->GetGfxContext().ResetOverscan(res);
-    CDisplaySettings::GetInstance().AddResolutionInfo(res);
+    gfx.ResetOverscan(res);
+    displaySettings.AddResolutionInfo(res);
 
-    if (resDesktop.iScreenWidth == res.iScreenWidth &&
-        resDesktop.iScreenHeight == res.iScreenHeight &&
-        (resDesktop.dwFlags & D3DPRESENTFLAG_MODEMASK) == (res.dwFlags & D3DPRESENTFLAG_MODEMASK) &&
-        std::fabs(resDesktop.fRefreshRate - res.fRefreshRate) < FLT_EPSILON)
-    {
-      CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP) = res;
-    }
+    if (IsSameMode(resDesktop, res))
+      displaySettings.GetResolutionInfo(RES_DESKTOP) = res;
 
-    if (resWindow.iScreenWidth == res.iScreenWidth &&
-        resWindow.iScreenHeight == res.iScreenHeight &&
-        (resWindow.dwFlags & D3DPRESENTFLAG_MODEMASK) == (res.dwFlags & D3DPRESENTFLAG_MODEMASK) &&
-        std::fabs(resWindow.fRefreshRate - res.fRefreshRate) < FLT_EPSILON)
-    {
-      CDisplaySettings::GetInstance().GetResolutionInfo(RES_WINDOW) = res;
-    }
+    if (IsSameMode(resWindow, res))
+      displaySettings.GetResolutionInfo(RES_WINDOW) = res;
   }
 
-  CDisplaySettings::GetInstance().ApplyCalibrations();
+  // Before ApplyModeChange() below: the GUI reads the calibration when it is resized
+  displaySettings.ApplyCalibrations();
+
+  if (currentMode)
+    displaySettings.SetCurrentResolution(FindOrKeepDisplayMode(*currentMode));
+
+  if (videoMode)
+  {
+    const RESOLUTION video = FindOrKeepDisplayMode(*videoMode);
+    if (video != gfx.GetVideoResolution())
+    {
+      CLog::LogF(LOGDEBUG, "{} moved from position {} to {}", videoMode->strMode,
+                 static_cast<int>(gfx.GetVideoResolution()), static_cast<int>(video));
+      gfx.ApplyModeChange(video);
+    }
+
+    // Request a kept mode again once Android offers it, possibly under a new id
+    const RESOLUTION_INFO resVideo = displaySettings.GetResolutionInfo(video);
+    if (videoMode->strId.empty() && !resVideo.strId.empty() && HasCurrentWindow())
+      m_android->SetNativeResolution(resVideo);
+  }
 }
 
 void CWinSystemAndroid::OnTimeout()
@@ -278,17 +331,8 @@ void CWinSystemAndroid::UpdateDisplayModes()
   // re-fetch display modes
   m_android->UpdateDisplayModes();
 
-  if (m_nativeWindow)
-  {
-    // update display settings
-    UpdateResolutions(false);
-  }
-  else
-  {
-    // Window not yet recreated after standby/wake - defer resolution update
-    // to CreateNewWindow() so CDisplaySettings gets fresh Android mode IDs
-    m_dispModesUpdatePending = true;
-  }
+  // Also without a window, so that the next one is created with the current mode ids
+  UpdateResolutions(false);
 }
 
 bool CWinSystemAndroid::Minimize()

@@ -87,22 +87,23 @@ bool CWinSystemAndroidGLESContext::CreateNewWindow(const std::string& name,
 {
   m_pGLContext.DestroySurface();
 
-  if (!CWinSystemAndroid::CreateNewWindow(name, fullScreen, res))
+  while (CWinSystemAndroid::CreateNewWindow(name, fullScreen, res))
   {
-    return false;
+    if (CreateSurface() && m_pGLContext.BindContext())
+      return true;
+
+    // Drop the window and its surface, so that the next display setup tries again
+    const bool taken = !HasCurrentWindow();
+    m_pGLContext.DestroySurface();
+    DestroyWindow();
+
+    // Before Kodi runs, the activity doesn't wait for it to let go of a window. If it took this one
+    // back meanwhile, go on with its next one.
+    if (!taken)
+      break;
   }
 
-  if (!CreateSurface())
-  {
-    return false;
-  }
-
-  if (!m_pGLContext.BindContext())
-  {
-    return false;
-  }
-
-  return true;
+  return false;
 }
 
 bool CWinSystemAndroidGLESContext::ResizeWindow(int newWidth, int newHeight, int newLeft, int newTop)
@@ -260,9 +261,13 @@ bool CWinSystemAndroidGLESContext::SetHDR(const VideoPicture* videoPicture)
             std::make_unique<AVMasteringDisplayMetadata>(videoPicture->displayMetadata);
       // TODO: discuss with NVIDIA why this prevent turning HDR display off
       //m_lightMetadata = !videoPicture || m_HDRColorSpace == EGL_NONE ? nullptr : std::unique_ptr<AVContentLightMetadata>(new AVContentLightMetadata(videoPicture->lightMetadata));
-      m_pGLContext.DestroySurface();
-      CreateSurface();
-      m_pGLContext.BindContext();
+      // Without a window, the next one gets its surface in this colourspace
+      if (m_nativeWindow)
+      {
+        m_pGLContext.DestroySurface();
+        CreateSurface();
+        m_pGLContext.BindContext();
+      }
     }
   }
 #endif

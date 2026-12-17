@@ -9,6 +9,7 @@
 #include "JNIXBMCJsonHandler.h"
 
 #include "CompileInfo.h"
+#include "XBMCApp.h"
 #include "interfaces/json-rpc/JSONRPC.h"
 #include "interfaces/json-rpc/JSONServiceDescription.h"
 #include "interfaces/json-rpc/JSONUtils.h"
@@ -36,6 +37,11 @@ void CJNIXBMCJsonHandler::RegisterNatives(JNIEnv *env)
 
 jstring CJNIXBMCJsonHandler::_requestJSON(JNIEnv *env, jobject thiz, jstring request)
 {
+  // Callers handle null
+  const auto kodi = CXBMCApp::LockRunningKodi();
+  if (!kodi)
+    return nullptr;
+
   CJNIClient client;
   CJNITransportLayer transportLayer;
 

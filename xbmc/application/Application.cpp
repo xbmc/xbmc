@@ -1796,6 +1796,12 @@ bool CApplication::Stop(int exitCode)
 
     m_ServiceManager->GetNetwork().NetworkMessage(CNetworkBase::SERVICES_DOWN, 0);
 
+#if defined(TARGET_ANDROID)
+    // Waits for calls from Java threads. After the messenger has stopped, so that they don't wait
+    // for this thread in turn.
+    CXBMCApp::SetKodiRunning(false);
+#endif
+
 #ifdef HAS_ZEROCONF
     if(CZeroconfBrowser::IsInstantiated())
     {
@@ -2404,6 +2410,9 @@ void CApplication::ProcessSlow()
 #ifdef TARGET_ANDROID
   // Pass the slow loop to droid
   CXBMCApp::Get().ProcessSlow();
+  // It can run Kodi's loop, which may have stopped Kodi
+  if (m_bStop)
+    return;
 #endif
 
   // check for any idle curl connections
