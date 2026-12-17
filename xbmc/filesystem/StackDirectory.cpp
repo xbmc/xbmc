@@ -43,8 +43,7 @@ bool CStackDirectory::GetDirectory(const CURL& url, CFileItemList& items)
 
   for (const std::string& i : files)
   {
-    auto item = std::make_shared<CFileItem>(i);
-    item->SetPath(i);
+    auto item = std::make_shared<CFileItem>(i, i);
     item->SetFolder(false);
     items.Add(item);
   }

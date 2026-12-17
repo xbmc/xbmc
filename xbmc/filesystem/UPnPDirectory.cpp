@@ -209,8 +209,8 @@ CUPnPDirectory::GetDirectory(const CURL& url, CFileItemList &items)
             NPT_String name = (*device)->GetFriendlyName();
             NPT_String uuid = (*device)->GetUUID();
 
-            auto pItem{std::make_shared<CFileItem>(static_cast<const char*>(name))};
-            pItem->SetPath(static_cast<const char*>("upnp://" + uuid + "/"));
+            auto pItem{std::make_shared<CFileItem>(static_cast<const char*>("upnp://" + uuid + "/"),
+                                                   static_cast<const char*>(name))};
             pItem->SetFolder(true);
             pItem->SetArt(KODI::ART::TYPE::THUMB,
                           static_cast<const char*>((*device)->GetIconUrl("image/png")));

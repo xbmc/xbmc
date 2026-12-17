@@ -967,8 +967,7 @@ bool CBlurayDirectory::GetDirectory(const CURL& url, CFileItemList& items)
   }
 
   url3.SetFileName("menu");
-  const std::shared_ptr<CFileItem> item{std::make_shared<CFileItem>()};
-  item->SetPath(url3.Get());
+  const std::shared_ptr<CFileItem> item{std::make_shared<CFileItem>(url3.Get(), "")};
   items.Add(item);
 
   return true;

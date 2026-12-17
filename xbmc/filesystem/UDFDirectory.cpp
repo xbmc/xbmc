@@ -58,10 +58,9 @@ bool CUDFDirectory::GetDirectory(const CURL& url, CFileItemList& items)
       std::string filename = dirent.d_name;
       if (filename != "." && filename != "..")
       {
-        CFileItemPtr pItem(new CFileItem(filename));
         std::string strDir(strRoot + filename);
         URIUtils::AddSlashAtEnd(strDir);
-        pItem->SetPath(strDir);
+        CFileItemPtr pItem(new CFileItem(strDir, filename));
         pItem->SetFolder(true);
 
         items.Add(pItem);
@@ -70,8 +69,7 @@ bool CUDFDirectory::GetDirectory(const CURL& url, CFileItemList& items)
     else
     {
       std::string filename = dirent.d_name;
-      CFileItemPtr pItem(new CFileItem(filename));
-      pItem->SetPath(strRoot + filename);
+      CFileItemPtr pItem(new CFileItem(strRoot + filename, filename));
       pItem->SetFolder(false);
 
       // A file's size is held in its own entry rather than the directory's, so it costs a read
