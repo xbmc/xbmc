@@ -52,6 +52,7 @@ CGUITextBox::CGUITextBox(const CGUITextBox& from)
   : CGUIControl(from), CGUITextLayout(from), m_autoScrollCondition(from.m_autoScrollCondition)
 {
   m_pageControl = from.m_pageControl;
+  m_resetOnLoad = from.m_resetOnLoad;
   m_scrollTime = from.m_scrollTime;
   m_autoScrollTime = from.m_autoScrollTime;
   m_autoScrollDelay = from.m_autoScrollDelay;
@@ -451,6 +452,19 @@ bool CGUITextBox::GetCondition(int condition, int data) const
 std::string CGUITextBox::GetDescription() const
 {
   return GetText();
+}
+
+void CGUITextBox::SetInitialVisibility()
+{
+  if (m_resetOnLoad)
+  {
+    m_offset = 0;
+    m_scrollOffset = 0;
+    m_scrollSpeed = 0;
+    m_lastRenderTime = 0;
+    ResetAutoScrolling();
+  }
+  CGUIControl::SetInitialVisibility();
 }
 
 void CGUITextBox::UpdateVisibility(const CGUIListItem *item)

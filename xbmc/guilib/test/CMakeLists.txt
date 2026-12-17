@@ -15,6 +15,7 @@ set(SOURCES TestFFmpegImage.cpp
             TestGUIPanelContainer.cpp
             TestGUILabel.cpp
             TestGUIListItemLayout.cpp
+            TestGUITextBox.cpp
             TestGUITextLayout.cpp
             TestGUITexture.cpp
             TestLibraryGUIInfo.cpp

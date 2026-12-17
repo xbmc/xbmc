@@ -1679,6 +1679,9 @@ CGUIControl* CGUIControlFactory::Create(int parentID,
 
       CGUITextBox* tcontrol = static_cast<CGUITextBox*>(control);
 
+      bool resetOnLoad = false;
+      XMLUtils::GetBoolean(pControlNode, "resetonload", resetOnLoad);
+      tcontrol->SetResetOnLoad(resetOnLoad);
       tcontrol->SetPageControl(pageControl);
       if (!infoLabels.empty())
         tcontrol->SetInfo(infoLabels[0]);
