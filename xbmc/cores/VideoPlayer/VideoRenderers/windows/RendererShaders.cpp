@@ -181,10 +181,10 @@ void CRendererShaders::ResetShaderResources()
   m_intermediateState = {};
   if (auto cache = m_planeCache.lock())
     *cache = {};
-  for (const auto& [index, buffer] : m_renderBuffers)
+  for (const auto& buffer : m_renderBuffers)
   {
     if (buffer)
-      static_cast<CRenderBufferImpl*>(buffer)->ResetViews();
+      static_cast<CRenderBufferImpl*>(buffer.get())->ResetViews();
   }
 #if defined(TARGET_WINDOWS_STORE)
   ResetDolbyVisionEffect();
