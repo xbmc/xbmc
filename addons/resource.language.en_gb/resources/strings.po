@@ -26726,3 +26726,33 @@ msgstr ""
 msgctxt "#40868"
 msgid "{0:s} Subtitles"
 msgstr ""
+
+#. Label of the button next to the value field in the smart playlist rule editor, opening a browser to pick the value. Same text as #1024 "Browse", separate string so it can be translated for this usage
+#: addons/skin.estuary/xml/SmartPlaylistRule.xml
+msgctxt "#40869"
+msgid "Browse"
+msgstr ""
+
+#. Label of the button in the information dialog of a TV show, season or movie set that opens it to browse its contents, shown in place of "Play". Same text as #1024 "Browse", separate string so it can be translated for this usage
+#: addons/skin.estuary/xml/Variables.xml
+msgctxt "#40870"
+msgid "Browse"
+msgstr ""
+
+#. Option of the list of actions to take when a disc is inserted, opening the disc's contents for browsing. Same text as #1024 "Browse", separate string so it can be translated for this usage
+#: xbmc/Autorun.cpp
+msgctxt "#40871"
+msgid "Browse"
+msgstr ""
+
+#. Label of the button next to the server address in the "Add network location" dialog, opening a browser to pick a server. Same text as #1024 "Browse", separate string so it can be translated for this usage
+#: xbmc/network/GUIDialogNetworkSetup.cpp
+msgctxt "#40872"
+msgid "Browse"
+msgstr ""
+
+#. Entry in the single-list file browser (opened by the "Skin.SetFile" builtin with an add-on type), leading to the file browser. Same text as #20153 "Browse...", separate string so it can be translated for this usage
+#: xbmc/dialogs/GUIDialogFileBrowser.cpp
+msgctxt "#40873"
+msgid "Browse..."
+msgstr ""
