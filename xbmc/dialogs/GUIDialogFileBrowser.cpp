@@ -364,12 +364,16 @@ void CGUIDialogFileBrowser::Update(const std::string &strDirectory)
     CFileItemList items;
     std::string strParentPath;
 
-    CGetDirectoryItems runnable(m_rootDir, pathToUrl, items, m_useFileDirectories, false);
-    if (!CGUIDialogBusy::Wait(&runnable, 100, true))
-    {
-      // cancelled
+    CGetDirectoryItems runnable(m_rootDir, pathToUrl, items, m_useFileDirectories, true);
+    bool cancelled = !CGUIDialogBusy::Wait(&runnable, 100, true);
+    // The worker thread can't prompt for credentials, so do it here and retry
+    if (!cancelled && !runnable.GetResult() && m_rootDir.GetDirImpl() &&
+        m_rootDir.GetDirImpl()->ProcessRequirements())
+      cancelled = !CGUIDialogBusy::Wait(&runnable, 100, true);
+    m_rootDir.ReleaseDirImpl();
+
+    if (cancelled)
       return;
-    }
     else if (!runnable.GetResult())
     {
       CLog::Log(LOGERROR, "CGUIDialogFileBrowser::GetDirectory({}) failed",
