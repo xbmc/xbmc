@@ -21,6 +21,7 @@
 
 #include "platform/darwin/DarwinUtils.h"
 
+#include <algorithm>
 #include <mutex>
 #include <sstream>
 
@@ -786,13 +787,15 @@ bool CAESinkDARWINTVOS::Initialize(AEAudioFormat& format, std::string& device)
     case CAEStreamInfo::STREAM_TYPE_AC3:
       if (!format.m_streamInfo.m_frameSize)
         format.m_streamInfo.m_frameSize = 1536;
-      format.m_frames = format.m_streamInfo.m_frameSize;
+      // a ring of at least 12288 bytes, more than one render callback, also for small frames
+      format.m_frames = std::max(format.m_streamInfo.m_frameSize, 1536u);
       buffer_size = format.m_frames * 8;
       break;
     case CAEStreamInfo::STREAM_TYPE_EAC3:
       if (!format.m_streamInfo.m_frameSize)
         format.m_streamInfo.m_frameSize = 1536;
-      format.m_frames = format.m_streamInfo.m_frameSize;
+      // a ring of at least 12288 bytes, more than one render callback, also for small frames
+      format.m_frames = std::max(format.m_streamInfo.m_frameSize, 1536u);
       buffer_size = format.m_frames * 8;
       break;
     case CAEStreamInfo::STREAM_TYPE_DTS_512:

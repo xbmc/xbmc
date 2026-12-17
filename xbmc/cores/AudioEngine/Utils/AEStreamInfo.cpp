@@ -394,6 +394,7 @@ bool CAEStreamParser::TrySyncAC3(uint8_t* data,
     {
       // concatenate the main and dependent frames
       m_fsize += fsizeMain;
+      m_info.m_frameSize = m_fsize;
       return true;
     }
 
@@ -413,7 +414,7 @@ bool CAEStreamParser::TrySyncAC3(uint8_t* data,
     m_info.m_channels = AC3Channels[acmod] + lfeon;
     m_syncFunc = &CAEStreamParser::SyncAC3;
     m_info.m_type = CAEStreamInfo::STREAM_TYPE_AC3;
-    m_info.m_frameSize += m_fsize;
+    m_info.m_frameSize = m_fsize;
     m_info.m_repeat = 1;
 
     CLog::Log(LOGINFO, "CAEStreamParser::TrySyncAC3 - AC3 stream detected ({} channels, {}Hz)",
@@ -472,6 +473,7 @@ bool CAEStreamParser::TrySyncAC3(uint8_t* data,
       {
         // concatenate the main and dependent frames
         m_fsize += fsizeMain;
+        m_info.m_frameSize = m_fsize;
         return true;
       }
     }
@@ -484,7 +486,10 @@ bool CAEStreamParser::TrySyncAC3(uint8_t* data,
     m_info.m_channels = AC3Channels[acmod] + lfeon;
     m_syncFunc = &CAEStreamParser::SyncAC3;
     m_info.m_type = CAEStreamInfo::STREAM_TYPE_EAC3;
-    m_info.m_frameSize += m_fsize;
+    if (wantEAC3dependent)
+      m_info.m_frameSize += m_fsize;
+    else
+      m_info.m_frameSize = m_fsize;
 
     CLog::Log(LOGINFO, "CAEStreamParser::TrySyncAC3 - E-AC3 stream detected ({} channels, {}Hz)",
               m_info.m_channels, m_info.m_sampleRate);
