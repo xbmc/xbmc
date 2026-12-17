@@ -308,7 +308,7 @@ JSONRPC_STATUS CPlayerOperations::GetItem(const CVariant& parameterObject, CVari
       {
         if (!CAudioLibrary::FillFileItem(fileItem->GetPath(), fileItem, parameterObject))
         {
-          // Fallback to item details held by GUI but ensure path unchanged
+          // Fallback to item details held by GUI
           //! @todo  remove this once there is no route to playback that updates
           // GUI item without also updating app item e.g. start playback of a
           // non-library item via JSON
@@ -317,11 +317,9 @@ JSONRPC_STATUS CPlayerOperations::GetItem(const CVariant& parameterObject, CVari
           if (currentMusicTag != NULL)
           {
             std::string originalLabel = fileItem->GetLabel();
-            std::string originalPath = fileItem->GetPath();
             fileItem->SetFromMusicInfoTag(*currentMusicTag);
             if (fileItem->GetLabel().empty())
               fileItem->SetLabel(originalLabel);
-            fileItem->SetPath(originalPath); // Ensure path unchanged
           }
         }
 

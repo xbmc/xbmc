@@ -348,7 +348,6 @@ bool CFileOperations::FillFileItem(
           return false;
 
         item->SetLabel(label);
-        item->SetPath(strFilename);
         item->SetFolder(isDir);
       }
       else
