@@ -59,50 +59,50 @@ public:
 
     CFileItemList options;
 
-    const auto itemAll{std::make_shared<CFileItem>(StringUtils::Format(
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(593)))}; // All
-    itemAll->SetPath("all");
+    const auto itemAll{std::make_shared<CFileItem>(
+        "all", StringUtils::Format(
+                   CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(593)))}; // All
     options.Add(itemAll);
 
     // if channels are cleared, groups, EPG data and providers must also be cleared
-    const auto itemChannels{std::make_shared<CFileItem>(StringUtils::Format(
-        "{}, {}, {}, {}",
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(19019), // Channels
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(19146), // Groups
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(19069), // Guide
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(19334)))}; // Providers
-    itemChannels->SetPath("channels");
+    const auto itemChannels{std::make_shared<CFileItem>(
+        "channels",
+        StringUtils::Format(
+            "{}, {}, {}, {}",
+            CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(19019), // Channels
+            CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(19146), // Groups
+            CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(19069), // Guide
+            CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(19334)))}; // Providers
     itemChannels->Select(true); // preselect this item in dialog
     options.Add(itemChannels);
 
     const auto itemGroups{std::make_shared<CFileItem>(
+        "groups",
         CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(19146))}; // Groups
-    itemGroups->SetPath("groups");
     options.Add(itemGroups);
 
     const auto itemGuide{std::make_shared<CFileItem>(
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(19069))}; // Guide
-    itemGuide->SetPath("guide");
+        "guide", CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(19069))}; // Guide
     options.Add(itemGuide);
 
     const auto itemProviders{std::make_shared<CFileItem>(
+        "providers",
         CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(19334))}; // Providers
-    itemProviders->SetPath("providers");
     options.Add(itemProviders);
 
     const auto itemReminders{std::make_shared<CFileItem>(
+        "reminders",
         CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(19215))}; // Reminders
-    itemReminders->SetPath("reminders");
     options.Add(itemReminders);
 
     const auto itemRecordings{std::make_shared<CFileItem>(
+        "recordings",
         CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(19017))}; // Recordings
-    itemRecordings->SetPath("recordings");
     options.Add(itemRecordings);
 
     const auto itemClients{std::make_shared<CFileItem>(
+        "clients",
         CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(24019))}; // PVR clients
-    itemClients->SetPath("clients");
     options.Add(itemClients);
 
     pDlgSelect->Reset();

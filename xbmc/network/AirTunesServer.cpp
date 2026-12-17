@@ -160,8 +160,7 @@ void CAirTunesServer::RefreshCoverArt(const char *outputFilename/* = NULL*/)
   if (!pipeName.empty())
   {
     // UpdateInfo overwrites the mime type, and an empty url clears the previous thumbnail.
-    CFileItem* item = new CFileItem();
-    item->SetPath(pipeName);
+    CFileItem* item = new CFileItem(pipeName, "");
     item->SetMimeType("audio/x-xbmc-pcm");
     item->SetArt(KODI::ART::TYPE::THUMB, CFile::Exists(coverArtFile) ? coverArtFile : "");
 
@@ -401,8 +400,7 @@ void* CAirTunesServer::AudioOutputFunctions::audio_init(void *cls, int bits, int
 
   CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_STOP);
 
-  CFileItem *item = new CFileItem();
-  item->SetPath(pipe->GetName());
+  CFileItem* item = new CFileItem(pipe->GetName(), "");
   item->SetMimeType("audio/x-xbmc-pcm");
   m_streamStarted = true;
   m_sampleRate = samplerate;
