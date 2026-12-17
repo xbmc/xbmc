@@ -81,8 +81,7 @@ bool CWSDiscoveryPosix::GetServerList(CFileItemList& items)
 
     for (const auto& host : GetServerHosts(m_vecWSDInfo))
     {
-      CFileItemPtr pItem = std::make_shared<CFileItem>(host);
-      pItem->SetPath("smb://" + host + '/');
+      CFileItemPtr pItem = std::make_shared<CFileItem>("smb://" + host + '/', host);
       pItem->SetFolder(true);
       items.Add(pItem);
     }
