@@ -58,13 +58,15 @@ void CGUIPanelContainer::Process(unsigned int currentTime, CDirtyRegionList &dir
 
   int current = (offset - cacheBefore) * m_itemsPerRow;
   int col = 0;
+  m_activeItems.clear();
   while (pos < end && !m_items.empty())
   {
     if (current >= (int)m_items.size())
       break;
     if (current >= 0)
     {
-      std::shared_ptr<CGUIListItem> item = m_items[current];
+      std::shared_ptr<CGUIListItem>& item = m_items[current];
+      m_activeItems.push_back(current);
       item->SetCurrentItem(current + 1);
       bool focused = (current == GetOffset() * m_itemsPerRow + GetCursor()) && m_bHasFocus;
 

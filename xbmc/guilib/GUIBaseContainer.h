@@ -269,7 +269,15 @@ protected:
   // Cached render items to avoid per-frame vector allocation
   std::vector<RENDERITEM> m_renderItems;
 
+  // Indices of the items processed this frame, used by AssignDepth()
+  std::vector<int> m_activeItems;
+
 private:
+  // Last FreeMemory() arguments; the scan is skipped while they are unchanged
+  int m_freeKeepStart{0};
+  int m_freeKeepEnd{0};
+  size_t m_freeItemCount{0};
+
   bool OnContextMenu();
 
   int m_cursor;

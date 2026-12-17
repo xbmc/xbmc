@@ -50,7 +50,7 @@ CGUIBaseContainer::RENDERITEM::RENDERITEM(float newPosX,
                                           bool newFocused)
   : posX(newPosX),
     posY(newPosY),
-    item(newItem),
+    item(std::move(newItem)),
     focused(newFocused)
 {
 }
@@ -212,6 +212,7 @@ void CGUIBaseContainer::Process(unsigned int currentTime, CDirtyRegionList &dirt
   end += cacheAfter * m_layout->Size(m_orientation);
 
   int current = offset - cacheBefore;
+  m_activeItems.clear();
   while (pos < end && !m_items.empty())
   {
     int itemNo = CorrectOffset(current, 0);
@@ -220,7 +221,8 @@ void CGUIBaseContainer::Process(unsigned int currentTime, CDirtyRegionList &dirt
     bool focused = (current == GetOffset() + GetCursor());
     if (itemNo >= 0)
     {
-      std::shared_ptr<CGUIListItem> item = m_items[itemNo];
+      std::shared_ptr<CGUIListItem>& item = m_items[itemNo];
+      m_activeItems.push_back(itemNo);
       item->SetCurrentItem(itemNo + 1);
 
       // render our item
@@ -366,7 +368,7 @@ void CGUIBaseContainer::Render()
       bool focused = (current == GetOffset() + GetCursor());
       if (itemNo >= 0)
       {
-        std::shared_ptr<CGUIListItem> item = m_items[itemNo];
+        const std::shared_ptr<CGUIListItem>& item = m_items[itemNo];
         // render our item
         if (focused)
         {
@@ -389,9 +391,9 @@ void CGUIBaseContainer::Render()
     if (focusedItem)
     {
       if (m_orientation == VERTICAL)
-        m_renderItems.emplace_back(origin.x, focusedPos, focusedItem, true);
+        m_renderItems.emplace_back(origin.x, focusedPos, std::move(focusedItem), true);
       else
-        m_renderItems.emplace_back(focusedPos, origin.y, focusedItem, true);
+        m_renderItems.emplace_back(focusedPos, origin.y, std::move(focusedItem), true);
     }
 
     if (CServiceBroker::GetWinSystem()->GetGfxContext().GetRenderOrder() ==
@@ -1148,13 +1150,16 @@ void CGUIBaseContainer::UpdateVisibility(const CGUIListItem *item)
 
 void CGUIBaseContainer::AssignDepth()
 {
-  std::shared_ptr<CGUIListItem> focusedItem = nullptr;
-  int32_t current = 0;
+  CGUIListItem* focusedItem = nullptr;
+  const int focusedNo = GetOffset() + GetCursor();
 
-  for (const auto& item : m_items)
+  for (const int itemNo : m_activeItems)
   {
-    bool focused = (current == GetOffset() + GetCursor());
-    if (focused)
+    if (itemNo < 0 || itemNo >= static_cast<int>(m_items.size()))
+      continue;
+
+    CGUIListItem* item = m_items[itemNo].get();
+    if (itemNo == focusedNo)
     {
       focusedItem = item;
     }
@@ -1165,7 +1170,6 @@ void CGUIBaseContainer::AssignDepth()
       if (item->GetLayout())
         item->GetLayout()->AssignDepth();
     }
-    current++;
   }
 
   if (focusedItem)
@@ -1263,6 +1267,7 @@ void CGUIBaseContainer::CalculateLayout()
 
   // Pre-allocate render items vector to avoid per-frame allocations
   m_renderItems.reserve(m_itemsPerPage + m_cacheItems * 2 + 1);
+  m_activeItems.reserve(m_itemsPerPage + m_cacheItems * 2 + 1);
 
   // ensure that the scroll offset is a multiple of our size
   m_scroller.SetValue(GetOffset() * m_layout->Size(m_orientation));
@@ -1413,6 +1418,9 @@ void CGUIBaseContainer::Reset()
   m_releasedItems.insert(m_items.begin(), m_items.end());
 
   m_items.clear();
+  m_renderItems.clear();
+  m_activeItems.clear();
+  m_freeItemCount = 0;
   m_lastItem.reset();
   ResetAutoScrolling();
   m_lastPageControlOffset.reset();
@@ -1461,6 +1469,13 @@ void CGUIBaseContainer::SetRenderOffset(const CPoint &offset)
 
 void CGUIBaseContainer::FreeMemory(int keepStart, int keepEnd)
 {
+  if (keepStart == m_freeKeepStart && keepEnd == m_freeKeepEnd && m_items.size() == m_freeItemCount)
+    return;
+
+  m_freeKeepStart = keepStart;
+  m_freeKeepEnd = keepEnd;
+  m_freeItemCount = m_items.size();
+
   if (keepStart < keepEnd)
   { // remove before keepStart and after keepEnd
     for (int i = 0; i < keepStart && i < (int)m_items.size(); ++i)
