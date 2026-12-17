@@ -457,7 +457,13 @@ void CDirectory::FilterFileDirectories(CFileItemList &items, const std::string &
         expandImages && pItem->IsDiscImage() ? FileFolderType::ONBROWSE : FileFolderType::ALWAYS;
     if (!pItem->IsFolder() && pItem->IsFileFolder(mode))
     {
-      std::unique_ptr<IFileDirectory> pDirectory(CFileDirectoryFactory::Create(pItem->GetURL(),pItem.get(),mask));
+      auto [pDirectory, newItem]{CFileDirectoryFactory::Create(pItem->GetURL(), *pItem, mask)};
+      if (newItem)
+      {
+        *(items.begin() + i) = newItem;
+        pItem = std::move(newItem);
+      }
+
       if (pDirectory)
         pItem->SetFolder(true);
       else if (pItem->IsFolder())

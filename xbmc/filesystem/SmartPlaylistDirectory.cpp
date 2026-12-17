@@ -164,13 +164,14 @@ bool CSmartPlaylistDirectory::GetDirectory(const MEDIA::CLibraryQuery& playlist,
   for (const std::string& virtualFolder : references->GetVirtualFolders())
   {
     CFileItemPtr pItem = std::make_shared<CFileItem>(virtualFolder, true);
-    IFileDirectory* dir = CFileDirectoryFactory::Create(pItem->GetURL(), pItem.get());
+    auto [dir, newItem]{CFileDirectoryFactory::Create(pItem->GetURL(), *pItem)};
 
-    if (dir != NULL)
+    if (dir)
     {
+      if (newItem)
+        pItem = std::move(newItem);
       pItem->SetSpecialSort(SortSpecial::TOP);
       items.Add(pItem);
-      delete dir;
     }
   }
 

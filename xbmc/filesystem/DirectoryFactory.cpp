@@ -122,11 +122,11 @@ IDirectory* CDirectoryFactory::Create(const CURL& url)
     canBeFileDirectory = !item.IsFolder();
   }
 
-  IFileDirectory* pDir = nullptr;
   if (canBeFileDirectory)
-    pDir = CFileDirectoryFactory::Create(url, &item);
-  if (pDir)
-    return pDir;
+  {
+    if (auto pDir{CFileDirectoryFactory::Create(url, item).directory}; pDir)
+      return pDir.release();
+  }
 
   if (!url.GetProtocol().empty() && CServiceBroker::IsAddonInterfaceUp())
   {

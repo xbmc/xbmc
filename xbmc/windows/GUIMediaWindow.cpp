@@ -1126,13 +1126,19 @@ bool CGUIMediaWindow::OnClick(int iItem, const std::string &player)
 
   if (!pItem->IsFolder() && pItem->IsFileFolder(FileFolderType::MASK_ONCLICK))
   {
-    XFILE::IFileDirectory *pFileDirectory = nullptr;
-    pFileDirectory = XFILE::CFileDirectoryFactory::Create(pItem->GetURL(), pItem.get(), "");
-    if(pFileDirectory)
+    auto [pFileDirectory, newItem]{XFILE::CFileDirectoryFactory::Create(pItem->GetURL(), *pItem)};
+    if (newItem)
+    {
+      // play, queue and the view read the item from the listing
+      *(m_vecItems->begin() + iItem) = newItem;
+      pItem = std::move(newItem);
+      m_viewControl.SetItems(*m_vecItems);
+    }
+
+    if (pFileDirectory)
       pItem->SetFolder(true);
     else if (pItem->IsFolder())
       pItem->SetFolder(false);
-    delete pFileDirectory;
   }
 
   if (pItem->IsScript())
