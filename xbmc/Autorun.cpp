@@ -619,6 +619,6 @@ void CAutorun::SettingOptionVideoDiscActionsFiller(const SettingConstPtr& settin
   list.emplace_back(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(208), // Play
                     static_cast<int>(AutoDVDAction::PLAY));
   list.emplace_back(
-      CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(1024), // Browse
+      CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(40871), // Browse
       static_cast<int>(AutoDVDAction::BROWSE));
 }
