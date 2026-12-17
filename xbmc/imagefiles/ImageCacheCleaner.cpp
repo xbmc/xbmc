@@ -16,6 +16,9 @@
 #include "utils/log.h"
 #include "video/VideoDatabase.h"
 
+#include <string_view>
+#include <unordered_set>
+
 namespace IMAGE_FILES
 {
 std::optional<IMAGE_FILES::CImageCacheCleaner> CImageCacheCleaner::Create()
@@ -100,9 +103,10 @@ CleanerResult CImageCacheCleaner::ScanOldestCache(unsigned int imageLimit)
   CLog::LogF(LOGDEBUG, "found {} old cached images to process", processedCount);
 
   auto usedImages = GetUsedImages(images);
+  const std::unordered_set<std::string_view> usedImageSet(usedImages.begin(), usedImages.end());
 
-  std::erase_if(images, [&usedImages](const std::string& image)
-                { return std::ranges::find(usedImages, image) != usedImages.cend(); });
+  std::erase_if(images,
+                [&usedImageSet](const std::string& image) { return usedImageSet.contains(image); });
 
   m_textureDB->SetKeepCachedImages(usedImages);
 
