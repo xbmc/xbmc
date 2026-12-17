@@ -482,8 +482,7 @@ bool CGUIWindowFileManager::Update(int iList, const std::string &strDirectory)
   { // add 'add source button'
     const std::string& strLabel =
         CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(1026);
-    CFileItemPtr pItem(new CFileItem(strLabel));
-    pItem->SetPath(ITEM::PLACEHOLDER::ADD_SOURCE);
+    CFileItemPtr pItem(new CFileItem(ITEM::PLACEHOLDER::ADD_SOURCE, strLabel));
     pItem->SetArt(ART::TYPE::ICON, ART::DEFAULT::ADD_SOURCE);
     pItem->SetLabel(strLabel);
     pItem->SetLabelPreformatted(true);
@@ -493,8 +492,7 @@ bool CGUIWindowFileManager::Update(int iList, const std::string &strDirectory)
   }
   else if (items.IsEmpty() || CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(CSettings::SETTING_FILELISTS_SHOWPARENTDIRITEMS))
   {
-    CFileItemPtr pItem(new CFileItem(".."));
-    pItem->SetPath(m_rootDir.IsSource(strDirectory) ? "" : strParentPath);
+    CFileItemPtr pItem(new CFileItem(m_rootDir.IsSource(strDirectory) ? "" : strParentPath, ".."));
     pItem->SetFolder(true);
     pItem->SetIsShareOrDrive(false);
     m_vecItems[iList]->AddFront(pItem, 0);

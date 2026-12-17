@@ -202,9 +202,8 @@ bool CGUIPortList::AddItems(const CPortNode& port,
     const ControllerPtr& controller = controllerNode.GetController();
 
     // Create the list item
-    CFileItemPtr item = std::make_shared<CFileItem>(itemLabel);
+    CFileItemPtr item = std::make_shared<CFileItem>(port.GetAddress(), itemLabel);
     item->SetLabel2(controller->Layout().Label());
-    item->SetPath(port.GetAddress());
     item->SetArt(ART::TYPE::ICON, controller->Layout().ImagePath());
     m_vecItems->Add(std::move(item));
     ++itemId;
@@ -226,10 +225,9 @@ bool CGUIPortList::AddItems(const CPortNode& port,
   else
   {
     // Create the list item
-    CFileItemPtr item = std::make_shared<CFileItem>(itemLabel);
+    CFileItemPtr item = std::make_shared<CFileItem>(port.GetAddress(), itemLabel);
     item->SetLabel2(
         CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(13298)); // "Disconnected"
-    item->SetPath(port.GetAddress());
     item->SetArt(ART::TYPE::ICON, ART::DEFAULT::ADDON_NONE);
     m_vecItems->Add(std::move(item));
     ++itemId;

@@ -112,8 +112,7 @@ void CAppParamParser::ParseArg(const std::string &arg)
     m_params->SetSettingsFile(arg.substr(11));
   else if (!arg.empty() && arg[0] != '-')
   {
-    const CFileItemPtr item = std::make_shared<CFileItem>(arg);
-    item->SetPath(arg);
+    const CFileItemPtr item = std::make_shared<CFileItem>(arg, arg);
     m_params->GetPlaylist().Add(item);
   }
 }

@@ -184,9 +184,9 @@ void CGUIActivePortList::AddItem(const ControllerPtr& controller,
   if (controller && controller->Topology().ProvidesInput())
   {
     // Add GUI item
-    CFileItemPtr item = std::make_shared<CFileItem>(controller->Layout().Label());
+    CFileItemPtr item =
+        std::make_shared<CFileItem>(controllerAddress, controller->Layout().Label());
     item->SetArt(ART::TYPE::ICON, controller->Layout().ImagePath());
-    item->SetPath(controllerAddress);
     m_vecItems->Add(std::move(item));
   }
 }
