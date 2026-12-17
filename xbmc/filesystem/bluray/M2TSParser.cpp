@@ -941,7 +941,12 @@ bool ReadClip(const std::string& clipFile, ClipDetails details, StreamMap& strea
     for (AVStream* stream : std::span{context->streams, context->nb_streams})
     {
       if (!analysedPids.insert(stream->id).second || stream->codecpar->codec_id == AV_CODEC_ID_NONE)
+      {
         stream->codecpar->codec_type = AVMEDIA_TYPE_DATA;
+        // Without a codec too, as avformat_find_stream_info() would otherwise open the core's AC-3
+        // decoder for its packets, which fails for a stream of data and logs an error
+        stream->codecpar->codec_id = AV_CODEC_ID_NONE;
+      }
       else if (stream->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE)
       {
         stream->codecpar->width = GRAPHICS_PLANE_WIDTH;
