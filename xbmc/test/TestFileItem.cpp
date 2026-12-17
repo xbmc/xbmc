@@ -1312,6 +1312,26 @@ TEST(TestFileItemList, StackRecordsWhatItsPartsAre)
   EXPECT_NE(digestOf(middle, 100, older, 100), stack);
 }
 
+TEST(TestFileItemList, StackKeepsThePathsOfItsParts)
+{
+  CFileItemList items(R"(D:\Movies\)");
+  for (const char* name : {"movie_part1", "movie_part2"})
+  {
+    auto item{std::make_shared<CFileItem>(std::string{R"(D:\Movies\)"} + name + R"(\VIDEO_TS.IFO)",
+                                          false)};
+    item->SetLabel(name);
+    items.Add(std::move(item));
+  }
+  const auto firstPart{items[0]};
+  const std::string firstPath{firstPart->GetPath()};
+
+  items.Stack();
+
+  ASSERT_EQ(1, items.Size());
+  EXPECT_TRUE(URIUtils::IsStack(items[0]->GetPath()));
+  EXPECT_EQ(firstPath, firstPart->GetPath());
+}
+
 TEST(TestFileItemList, StackSkipsUnchangedFolders)
 {
   std::error_code ec;
