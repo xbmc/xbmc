@@ -189,7 +189,6 @@ void CSavestateDatabase::GetSavestateItem(const ISavestate& savestate,
 
   item.SetLabel(label);
   item.SetLabel2(label2);
-  item.SetPath(savestatePath);
   // Overwriting a savestate rewrites its thumbnail at the same path, so the
   // time it was made is part of the image's URL. Otherwise the GUI keeps
   // showing the image it already has for that path.

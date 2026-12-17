@@ -287,7 +287,7 @@ void CDialogInGameSaves::OnNewSave()
 
   savestate->Finalize();
 
-  CFileItemPtr item = std::make_shared<CFileItem>();
+  CFileItemPtr item = std::make_shared<CFileItem>(savestatePath, false);
   CSavestateDatabase::GetSavestateItem(*savestate, savestatePath, *item);
 
   // The thumbnail is written with the savestate, so it comes with the real info
@@ -443,7 +443,7 @@ CFileItemPtr CDialogInGameSaves::TranslateMessageItem(
     item = std::make_shared<CFileItem>(*messageItem);
   else if (!messagePath.empty())
   {
-    item = std::make_shared<CFileItem>();
+    item = std::make_shared<CFileItem>(messagePath, false);
 
     // Load savestate if no item info was given
     auto savestate = RETRO::CSavestateDatabase::AllocateSavestate();
