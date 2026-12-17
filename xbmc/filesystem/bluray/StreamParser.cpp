@@ -93,6 +93,34 @@ VideoStreamInfo PopulateVideoStreamInfo(const StreamInformation& stream,
   }
   else
   {
+    switch (stream.coding)
+    {
+      using enum ENCODING_TYPE;
+      case VIDEO_MPEG2:
+        vsi.codecName = "mpeg2";
+        break;
+      case VIDEO_VC1:
+        vsi.codecName = "vc1";
+        break;
+      case VIDEO_H264:
+        vsi.codecName = "h264";
+        break;
+      case VIDEO_HEVC:
+        vsi.codecName = "hevc";
+        break;
+      default:
+        vsi.codecName = "";
+        break;
+    }
+
+    vsi.hdrType = StreamHdrType::HDR_TYPE_NONE; // Not stored in BLURAY_TITLE_INFO
+  }
+
+  // The frame size of the playlist's video format, where the m2ts has not been analysed or its
+  // analysis found none, for want of a frame FFmpeg could decode or, of HEVC, of a sequence
+  // parameter set
+  if (vsi.width == 0 || vsi.height == 0)
+  {
     switch (stream.format)
     {
       case BLURAY_VIDEO_FORMAT_480I:
@@ -123,28 +151,6 @@ VideoStreamInfo PopulateVideoStreamInfo(const StreamInformation& stream,
         vsi.width = 0;
         break;
     }
-
-    switch (stream.coding)
-    {
-      using enum ENCODING_TYPE;
-      case VIDEO_MPEG2:
-        vsi.codecName = "mpeg2";
-        break;
-      case VIDEO_VC1:
-        vsi.codecName = "vc1";
-        break;
-      case VIDEO_H264:
-        vsi.codecName = "h264";
-        break;
-      case VIDEO_HEVC:
-        vsi.codecName = "hevc";
-        break;
-      default:
-        vsi.codecName = "";
-        break;
-    }
-
-    vsi.hdrType = StreamHdrType::HDR_TYPE_NONE; // Not stored in BLURAY_TITLE_INFO
   }
 
   // The display aspect ratio the elementary stream signals is the accurate one, as it accounts for
