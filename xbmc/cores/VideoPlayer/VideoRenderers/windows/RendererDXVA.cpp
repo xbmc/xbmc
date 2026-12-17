@@ -183,7 +183,7 @@ void CRendererDXVA::CheckVideoParameters()
 {
   __super::CheckVideoParameters();
 
-  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex];
+  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex].get();
   if (m_enumerator)
   {
     const SupportedConversionsArgs args{buf->primaries, buf->color_space, buf->color_transfer,
@@ -223,7 +223,7 @@ void CRendererDXVA::RenderImpl(CD3DTexture& target, CRect& sourceRect, CPoint(&d
 
   CWIN32Util::CropSource(src, dst, trg, m_renderOrientation);
 
-  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex];
+  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex].get();
   CRenderBuffer* views[8] = {};
   FillBuffersSet(views);
 
@@ -270,7 +270,7 @@ void CRendererDXVA::FillBuffersSet(CRenderBuffer* (&buffers)[8])
   int past = 0;
   int future = 0;
 
-  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex];
+  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex].get();
   buffers[2] = buf;
 
   // set future frames
@@ -284,7 +284,7 @@ void CRendererDXVA::FillBuffersSet(CRenderBuffer* (&buffers)[8])
         // a future frame may not be loaded yet
         if (m_renderBuffers[i]->IsLoaded() || m_renderBuffers[i]->UploadBuffer())
         {
-          buffers[1 - future++] = m_renderBuffers[i];
+          buffers[1 - future++] = m_renderBuffers[i].get();
           found = true;
           break;
         }
@@ -304,7 +304,7 @@ void CRendererDXVA::FillBuffersSet(CRenderBuffer* (&buffers)[8])
       {
         if (m_renderBuffers[i]->IsLoaded())
         {
-          buffers[3 + past++] = m_renderBuffers[i];
+          buffers[3 + past++] = m_renderBuffers[i].get();
           found = true;
           break;
         }

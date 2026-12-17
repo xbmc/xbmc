@@ -284,7 +284,7 @@ void CRendererShaders::RenderImpl(CD3DTexture& target, CRect& sourceRect, CPoint
   DX::DeviceResources::Get()->GetD3DContext()->RSSetViewports(1, &viewPort);
   DX::Windowing()->ResetScissors();
 
-  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex];
+  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex].get();
 
   // view sized target: convert and scale in one pass, the output pass then copies 1:1
   const bool viewSized = target.GetWidth() != m_sourceWidth || target.GetHeight() != m_sourceHeight;
@@ -357,7 +357,7 @@ void CRendererShaders::DisableDolbyVisionEffect(const char* reason)
   CreateIntermediateTarget(m_sourceWidth, m_sourceHeight, false, CalcIntermediateTargetFormat());
   m_reuseIntermediate = false;
   if (m_iNumBuffers)
-    StopDolbyVisionOutput(m_renderBuffers[m_iBufferIndex]);
+    StopDolbyVisionOutput(m_renderBuffers[m_iBufferIndex].get());
 }
 
 bool CRendererShaders::RenderDolbyVision(CD3DTexture& target, CRenderBuffer* buf)
@@ -479,7 +479,7 @@ void CRendererShaders::CheckVideoParameters()
 {
   __super::CheckVideoParameters();
 
-  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex];
+  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex].get();
   if (buf->primaries != m_srcPrimaries)
   {
     // source params is changed, reset shader

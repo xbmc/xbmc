@@ -48,7 +48,7 @@ protected:
   virtual bool LockVertexBuffer(void **data);
   virtual bool UnlockVertexBuffer();
   virtual bool LoadEffect(const std::string& filename, DefinesMap* defines);
-  virtual bool Execute(const std::vector<CD3DTexture*>& targets, unsigned int vertexIndexStep);
+  virtual bool Execute(std::span<CD3DTexture* const> targets, unsigned int vertexIndexStep);
   virtual void SetStepParams(unsigned stepIndex) { }
 
   /*!

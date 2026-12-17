@@ -276,6 +276,9 @@ bool CRendererBase::Configure(const VideoPicture& picture, float fps, unsigned o
 
 void CRendererBase::AddVideoPicture(const VideoPicture& picture, int index)
 {
+  if (index < 0 || index >= NUM_BUFFERS)
+    return;
+
   if (m_renderBuffers[index])
   {
     m_renderBuffers[index]->AppendPicture(picture);
@@ -302,7 +305,7 @@ void CRendererBase::Render(CD3DTexture& target, const CRect& sourceRect, const C
   if (m_iNumBuffers == 0)
     return;
 
-  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex];
+  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex].get();
   bool uploaded = false;
   if (!buf->IsLoaded())
   {
@@ -404,6 +407,9 @@ int CRendererBase::NextBuffer() const
 
 void CRendererBase::ReleaseBuffer(int idx)
 {
+  if (idx < 0 || idx >= NUM_BUFFERS)
+    return;
+
   if (m_renderBuffers[idx])
     m_renderBuffers[idx]->ReleasePicture();
 }
@@ -424,17 +430,13 @@ bool CRendererBase::Flush(bool saveBuffers)
 
 bool CRendererBase::CreateRenderBuffer(int index)
 {
-  m_renderBuffers.insert(std::make_pair(index, CreateBuffer()));
+  m_renderBuffers[index].reset(CreateBuffer());
   return true;
 }
 
 void CRendererBase::DeleteRenderBuffer(int index)
 {
-  if (m_renderBuffers[index])
-  {
-    delete m_renderBuffers[index];
-    m_renderBuffers.erase(index);
-  }
+  m_renderBuffers[index].reset();
 }
 
 bool CRendererBase::CreateIntermediateTarget(unsigned width,
@@ -537,7 +539,7 @@ void CRendererBase::UpdateVideoFilters()
 
 void CRendererBase::CheckVideoParameters()
 {
-  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex];
+  CRenderBuffer* buf = m_renderBuffers[m_iBufferIndex].get();
   ETONEMAPMETHOD method = m_videoSettings.m_ToneMapMethod;
 
   bool isHDRPQ = (buf->color_transfer == AVCOL_TRC_SMPTE2084 && buf->primaries == AVCOL_PRI_BT2020);
@@ -847,7 +849,10 @@ void CRendererBase::ProcessHDR(CRenderBuffer* rb)
 
 DEBUG_INFO_VIDEO CRendererBase::GetDebugInfo(int idx)
 {
-  CRenderBuffer* rb = m_renderBuffers[idx];
+  if (idx < 0 || idx >= NUM_BUFFERS)
+    return {};
+
+  CRenderBuffer* rb = m_renderBuffers[idx].get();
 
   const char* px = av_get_pix_fmt_name(rb->pixelFormat);
   const char* pr = av_color_primaries_name(rb->primaries);

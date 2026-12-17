@@ -8,6 +8,7 @@
 #pragma once
 
 #include "LutLoader.h"
+#include "VideoRenderers/BaseRenderer.h"
 #include "VideoRenderers/ColorManager.h"
 #include "VideoRenderers/DebugInfo.h"
 #include "VideoRenderers/RenderInfo.h"
@@ -16,6 +17,7 @@
 #include "cores/VideoSettings.h"
 #include "guilib/D3DResource.h"
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -258,7 +260,7 @@ protected:
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_pLUTView;
   CLutLoader m_lut;
   CVideoSettings& m_videoSettings;
-  std::map<int, CRenderBuffer*> m_renderBuffers;
+  std::array<std::unique_ptr<CRenderBuffer>, NUM_BUFFERS> m_renderBuffers;
 
   DXGI_HDR_METADATA_HDR10 m_lastHdr10 = {};
   HDR_TYPE m_HdrType = HDR_TYPE::HDR_INVALID;

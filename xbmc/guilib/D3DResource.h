@@ -15,6 +15,7 @@
 
 #include <map>
 #include <set>
+#include <vector>
 
 #include <DirectXMath.h>
 #include <d3dx11effect.h>
@@ -216,6 +217,9 @@ public:
 
 private:
   bool CreateEffect();
+  ID3DX11EffectVariable* FindVariable(LPCSTR handle);
+  ID3DX11EffectConstantBuffer* FindConstantBuffer(LPCSTR handle);
+  ID3DX11EffectTechnique* FindTechnique(LPCSTR handle);
 
   std::string m_effectString;
   DefinesMap m_defines;
@@ -223,6 +227,10 @@ private:
   Microsoft::WRL::ComPtr<ID3DX11EffectTechnique> m_techniquie;
   Microsoft::WRL::ComPtr<ID3DX11EffectPass> m_currentPass;
   std::set<std::string> m_includePaths;
+  // lookup results by name, valid until m_effect is released
+  std::vector<std::pair<std::string, ID3DX11EffectVariable*>> m_varCache;
+  std::vector<std::pair<std::string, ID3DX11EffectConstantBuffer*>> m_cbCache;
+  std::vector<std::pair<std::string, ID3DX11EffectTechnique*>> m_techCache;
 };
 
 class CD3DBuffer : public ID3DResource

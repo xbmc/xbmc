@@ -618,6 +618,10 @@ void CD3DEffect::Release()
 
 void CD3DEffect::OnDestroyDevice(bool fatal)
 {
+  // the cached handles belong to m_effect
+  m_varCache.clear();
+  m_cbCache.clear();
+  m_techCache.clear();
   m_effect = nullptr;
   m_techniquie = nullptr;
   m_currentPass = nullptr;
@@ -682,11 +686,46 @@ HRESULT CD3DEffect::Close(LPCVOID pData)
   return S_OK;
 }
 
+namespace
+{
+template<typename T, typename Lookup>
+T* FindCached(std::vector<std::pair<std::string, T*>>& cache, LPCSTR name, Lookup lookup)
+{
+  for (const auto& [cachedName, cached] : cache)
+  {
+    if (cachedName == name)
+      return cached;
+  }
+
+  T* found = lookup();
+  cache.emplace_back(name, found);
+  return found;
+}
+} // namespace
+
+ID3DX11EffectVariable* CD3DEffect::FindVariable(LPCSTR handle)
+{
+  return FindCached(m_varCache, handle,
+                    [this, handle] { return m_effect->GetVariableByName(handle); });
+}
+
+ID3DX11EffectConstantBuffer* CD3DEffect::FindConstantBuffer(LPCSTR handle)
+{
+  return FindCached(m_cbCache, handle,
+                    [this, handle] { return m_effect->GetConstantBufferByName(handle); });
+}
+
+ID3DX11EffectTechnique* CD3DEffect::FindTechnique(LPCSTR handle)
+{
+  return FindCached(m_techCache, handle,
+                    [this, handle] { return m_effect->GetTechniqueByName(handle); });
+}
+
 bool CD3DEffect::SetFloatArray(LPCSTR handle, const float* val, unsigned int count)
 {
   if (m_effect)
   {
-    return S_OK == m_effect->GetVariableByName(handle)->SetRawValue(val, 0, sizeof(float) * count);
+    return S_OK == FindVariable(handle)->SetRawValue(val, 0, sizeof(float) * count);
   }
   return false;
 }
@@ -695,7 +734,7 @@ bool CD3DEffect::SetMatrix(LPCSTR handle, const float* mat)
 {
   if (m_effect)
   {
-    return S_OK == m_effect->GetVariableByName(handle)->AsMatrix()->SetMatrix(mat);
+    return S_OK == FindVariable(handle)->AsMatrix()->SetMatrix(mat);
   }
   return false;
 }
@@ -704,7 +743,7 @@ bool CD3DEffect::SetTechnique(LPCSTR handle)
 {
   if (m_effect)
   {
-    m_techniquie = m_effect->GetTechniqueByName(handle);
+    m_techniquie = FindTechnique(handle);
     if (!m_techniquie->IsValid())
       m_techniquie = nullptr;
 
@@ -722,7 +761,7 @@ bool CD3DEffect::SetTexture(LPCSTR handle, ID3D11ShaderResourceView* resourceVie
 {
   if (m_effect)
   {
-    ID3DX11EffectShaderResourceVariable* var = m_effect->GetVariableByName(handle)->AsShaderResource();
+    ID3DX11EffectShaderResourceVariable* var = FindVariable(handle)->AsShaderResource();
     if (var->IsValid())
       return SUCCEEDED(var->SetResource(resourceView));
   }
@@ -733,7 +772,7 @@ bool CD3DEffect::SetResources(LPCSTR handle, ID3D11ShaderResourceView** ppSRView
 {
   if (m_effect)
   {
-    ID3DX11EffectShaderResourceVariable* var = m_effect->GetVariableByName(handle)->AsShaderResource();
+    ID3DX11EffectShaderResourceVariable* var = FindVariable(handle)->AsShaderResource();
     if (var->IsValid())
       return SUCCEEDED(var->SetResourceArray(ppSRViews, 0, count));
   }
@@ -744,7 +783,7 @@ bool CD3DEffect::SetConstantBuffer(LPCSTR handle, ID3D11Buffer *buffer)
 {
   if (m_effect)
   {
-    ID3DX11EffectConstantBuffer* effectbuffer = m_effect->GetConstantBufferByName(handle);
+    ID3DX11EffectConstantBuffer* effectbuffer = FindConstantBuffer(handle);
     if (effectbuffer->IsValid())
       return (S_OK == effectbuffer->SetConstantBuffer(buffer));
   }
@@ -755,7 +794,7 @@ bool CD3DEffect::SetScalar(LPCSTR handle, float value)
 {
   if (m_effect)
   {
-    ID3DX11EffectScalarVariable* scalar = m_effect->GetVariableByName(handle)->AsScalar();
+    ID3DX11EffectScalarVariable* scalar = FindVariable(handle)->AsScalar();
     if (scalar->IsValid())
       return (S_OK == scalar->SetFloat(value));
   }
