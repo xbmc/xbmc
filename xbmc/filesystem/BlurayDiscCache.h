@@ -89,6 +89,14 @@ public:
                PlaylistMap& playlistmap,
                ClipMap& clipmap,
                CFileItemList& itemmap) const;
+  /*!
+   \brief Get whether the disc's playlists have been read, without copying them as GetMaps() does.
+   A disc they were read from is a bluray, while it is still the disc at the path.
+   \param[out] fingerprint of the disc they were read from, as CheckDisc() was last given it; set
+   only when true is returned
+   \return true if the disc's playlists have been read
+   */
+  bool HasMaps(const std::string& path, std::string& fingerprint) const;
   bool GetClipStreamInfo(const std::string& path,
                          const std::string& clipFiles,
                          StreamMap& streams) const;
@@ -136,6 +144,13 @@ public:
    index or image
    */
   void CheckDisc(const std::string& path, const std::string& fingerprint);
+
+  /*!
+   \brief Identify a disc's content by the modification time and size of its index or image, as
+   CheckDisc() is given it.
+   \return empty if the file can't be found
+   */
+  static std::string GetFingerprint(const std::string& discFile);
 
 private:
   /*!
