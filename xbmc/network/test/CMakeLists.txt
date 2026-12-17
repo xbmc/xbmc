@@ -1,7 +1,8 @@
 set(SOURCES TestDNSNameCache.cpp
             TestNetwork.cpp
             TestNetworkFileItemClassify.cpp
-            TestTCPServer.cpp)
+            TestTCPServer.cpp
+            TestZeroconfBrowser.cpp)
 
 if(TARGET ${APP_NAME_LC}::MicroHttpd)
   list(APPEND SOURCES TestWebServer.cpp)

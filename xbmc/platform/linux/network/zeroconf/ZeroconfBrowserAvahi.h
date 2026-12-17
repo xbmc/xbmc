@@ -38,6 +38,10 @@ class CZeroconfBrowserAvahi : public CZeroconfBrowser
     bool doResolveService(CZeroconfBrowser::ZeroconfService& fr_service, double f_timeout) override;
     ///@}
 
+    /// resolve to an IPv4 address over IPv4 if ipv4, else to any address over the protocol the
+    /// service was found on, up to f_timeout
+    bool resolveAddress(CZeroconfBrowser::ZeroconfService& fr_service, bool ipv4, double f_timeout);
+
     /// avahi callbacks
     ///@{
     static void clientCallback(AvahiClient *c, AvahiClientState state, AVAHI_GCC_UNUSED void * userdata);
@@ -91,4 +95,6 @@ class CZeroconfBrowserAvahi : public CZeroconfBrowser
     tDiscoveredServices m_discovered_services;
     CZeroconfBrowser::ZeroconfService m_resolving_service;
     CEvent m_resolved_event;
+    // The resolver of the running doResolveService call, only compared, never dereferenced
+    AvahiServiceResolver* mp_resolver = nullptr;
 };

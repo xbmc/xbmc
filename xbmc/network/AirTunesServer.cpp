@@ -561,7 +561,12 @@ void  CAirTunesServer::AudioOutputFunctions::audio_destroy(void *cls, void *sess
   // no need to browse for dacp services while we don't receive
   // any airtunes streams...
   CZeroconfBrowser::GetInstance()->RemoveServiceType(ZEROCONF_DACP_SERVICE);
+#if defined(HAS_ZEROCONF) && defined(HAS_FILESYSTEM_SMB) && !defined(TARGET_WINDOWS)
+  // ...but keep the browser running: it also finds the SMB servers of smb://
+  // (CNetworkServices::Start)
+#else
   CZeroconfBrowser::GetInstance()->Stop();
+#endif
   CAirTunesServer::EnableActionProcessing(false);
 }
 

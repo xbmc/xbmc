@@ -12,6 +12,7 @@
 #include "threads/Thread.h"
 
 #include <atomic>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -81,10 +82,10 @@ private:
 
   /*
    * Use unicast Get to request computer name
-   * in/out    (wsd_req_info&) host info to be updated
-   * return    (void)
+   * in        (wsd_req_info&) host info
+   * return    (string) pub:Computer value, empty if not found, nullopt if the request failed
    */
-  void UnicastGet(wsd_req_info& info);
+  std::optional<std::string> UnicastGet(const wsd_req_info& info);
 
 private:
   template<std::size_t SIZE>
@@ -93,10 +94,6 @@ private:
 
   // Debug print WSD packet data
   void PrintWSDInfo(const WSDiscovery::wsd_req_info& info);
-
-  // compare WSD entry address
-  bool equalsAddress(const WSDiscovery::wsd_req_info& lhs,
-                     const WSDiscovery::wsd_req_info& rhs) const;
 
   // Socket FD for send/recv
   int fd;

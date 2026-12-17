@@ -77,7 +77,9 @@
 #include "utils/log.h"
 #include "view/GUIViewState.h"
 
+#include <algorithm>
 #include <optional>
+#include <utility>
 
 #define CONTROL_BTNVIEWASICONS       2
 #define CONTROL_BTNSORTBY            3
@@ -438,8 +440,19 @@ bool CGUIMediaWindow::OnMessage(CGUIMessage& message)
       {
         if (IsActive())
         {
-          if((message.GetStringParam() == m_vecItems->GetPath()) ||
-             (m_vecItems->IsMultiPath() && XFILE::CMultiPathDirectory::HasPath(m_vecItems->GetPath(), message.GetStringParam())))
+          if (m_listing)
+          {
+            // For any path, as the running listing may be for it. Refreshing now would start a
+            // second listing on m_rootDir, which would release the directory the running one
+            // still uses.
+            if (std::ranges::find(m_deferredPathUpdates, message.GetStringParam()) ==
+                m_deferredPathUpdates.end())
+              m_deferredPathUpdates.emplace_back(message.GetStringParam());
+          }
+          else if ((message.GetStringParam() == m_vecItems->GetPath()) ||
+                   (m_vecItems->IsMultiPath() &&
+                    XFILE::CMultiPathDirectory::HasPath(m_vecItems->GetPath(),
+                                                        message.GetStringParam())))
             Refresh();
         }
       }
@@ -2310,6 +2323,10 @@ bool CGUIMediaWindow::GetDirectoryItems(CURL &url, CFileItemList &items, bool us
     bool ret = true;
     XFILE::CGetDirectoryItems getItems(m_rootDir, url, items, useDir, true);
 
+    // A sources or media change lists the root while this listing waits, which doesn't use the
+    // directory implementation: only the outermost listing releases it and ends the deferral
+    const bool nested = m_listing;
+    m_listing = true;
     if (!CGUIDialogBusy::Wait(&getItems, 100, true))
     {
       // cancelled
@@ -2328,12 +2345,28 @@ bool CGUIMediaWindow::GetDirectoryItems(CURL &url, CFileItemList &items, bool us
       }
     }
 
-    m_rootDir.ReleaseDirImpl();
+    if (!nested)
+    {
+      m_rootDir.ReleaseDirImpl();
+      m_listing = false;
+      ResendDeferredPathUpdates();
+    }
     return ret;
   }
   else
   {
     return m_rootDir.GetDirectory(url, items, useDir, false);
+  }
+}
+
+void CGUIMediaWindow::ResendDeferredPathUpdates()
+{
+  // Queued, so they are handled after the listing is shown, against the directory shown then
+  for (const auto& path : std::exchange(m_deferredPathUpdates, {}))
+  {
+    CGUIMessage message(GUI_MSG_NOTIFY_ALL, GetID(), 0, GUI_MSG_UPDATE_PATH);
+    message.SetStringParam(path);
+    CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(message, GetID());
   }
 }
 
