@@ -63,8 +63,7 @@ bool CPlayListASX::LoadAsxIniInfo(std::istream& stream)
       value += stream.get();
 
     CLog::Log(LOGINFO, "Adding element {}={}", name, value);
-    CFileItemPtr newItem(new CFileItem(value));
-    newItem->SetPath(value);
+    CFileItemPtr newItem(new CFileItem(value, value));
     if (VIDEO::IsVideo(*newItem) &&
         !newItem->HasVideoInfoTag()) // File is a video and needs a VideoInfoTag
       newItem->GetVideoInfoTag()->Reset(); // Force VideoInfoTag creation
@@ -158,8 +157,7 @@ bool CPlayListASX::LoadData(std::istream& stream)
               title = value;
 
             CLog::Log(LOGINFO, "Adding element {}, {}", title, value);
-            CFileItemPtr newItem(new CFileItem(title));
-            newItem->SetPath(value);
+            CFileItemPtr newItem(new CFileItem(value, title));
             Add(newItem);
           }
           refElement = refElement->NextSiblingElement("ref");

@@ -100,8 +100,7 @@ bool CPlayListB4S::LoadData(std::istream& stream)
         std::string strInfo = pNodeInfo->FirstChild()->Value();
         strFileName = URIUtils::SubstitutePath(strFileName);
         CUtil::GetQualifiedFilename(m_strBasePath, strFileName);
-        CFileItemPtr newItem(new CFileItem(strInfo));
-        newItem->SetPath(strFileName);
+        CFileItemPtr newItem(new CFileItem(strFileName, strInfo));
         newItem->GetMusicInfoTag()->SetDuration(lDuration);
         Add(newItem);
       }
