@@ -30,6 +30,10 @@ bool CPlatformWin10::InitStageOne()
 
   XFILE::CCurlFile::PreloadCaCertsBlob(); // load CA certs file into memory
 
+  // used by FFmpeg
+  CEnvironment::setenv("SSL_CERT_FILE",
+                       CSpecialProtocol::TranslatePath("special://xbmc/system/certs/cacert.pem"));
+
   CEnvironment::setenv("PYTHONHOME", "system\\python");
   CEnvironment::setenv(
       "PYTHONPATH", "system\\python\\DLLs;system\\python\\Lib;system\\python\\Lib\\site-packages");
