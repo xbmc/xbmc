@@ -39,7 +39,11 @@ IF "%BUILD_CACHE_ENTRIES%" == "" SET BUILD_CACHE_ENTRIES=2
 SET FORMED_TARGET_RESTORED=NO
 CALL :getBuildHash
 IF NOT "%BUILD_CACHE_ENTRIES%" == "0" IF EXIST "%BUILD_CACHE_DIR%\%BUILD_HASH%\%TARGETPLATFORM%" CALL :restoreCachedBuild
-IF EXIST "%BUILD_CACHE_DIR%" PowerShell -NoProfile -Command "Get-ChildItem -LiteralPath '%BUILD_CACHE_DIR%' -Directory | Sort-Object CreationTime -Descending | Select-Object -Skip %BUILD_CACHE_ENTRIES% | ForEach-Object { cmd /c rmdir /S /Q $_.FullName }"
+IF EXIST "%BUILD_CACHE_DIR%" PowerShell -NoProfile -Command ^
+  "Get-ChildItem -LiteralPath $env:BUILD_CACHE_DIR -Directory |" ^
+  "Where-Object { -not (Test-Path -LiteralPath (Join-Path $_.FullName 'output')) } |" ^
+  "Sort-Object CreationTime -Descending | Select-Object -Skip $env:BUILD_CACHE_ENTRIES |" ^
+  "ForEach-Object { cmd /c rmdir /S /Q $_.FullName }"
 
 REM Change to the BuildDependencies directory, if we're not there already
 PUSHD %BUILD_DEPS_PATH%
