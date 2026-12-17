@@ -98,6 +98,8 @@ public:
 protected:
   bool OpenDrm(bool needConnector);
   drm_fb* DrmFbGetFromBo(struct gbm_bo* bo);
+  //! \brief Whether the display takes the zpos levels; shows nothing of them
+  virtual bool TestPlaneLevels(const PlaneLevels& levels) { return levels.empty(); }
 
   int m_fd{-1};
   CDRMConnector* m_connector{nullptr};
@@ -107,6 +109,8 @@ protected:
   CDRMCrtc* m_orig_crtc{nullptr};
   CDRMPlane* m_video_plane{nullptr};
   CDRMPlane* m_gui_plane{nullptr};
+  // zpos levels of a plane choice, for the next commit to carry
+  PlaneLevels m_plane_levels;
   drmModeModeInfo* m_mode = nullptr;
 
   int m_width = 0;
@@ -118,6 +122,9 @@ protected:
   std::vector<std::unique_ptr<CDRMPlane>> m_planes;
 
 private:
+  //! \brief Keep the levels for the next commit when the display takes them
+  bool SetPlaneLevels(PlaneLevels levels);
+  bool StackPlanes(CDRMPlane* bottom, CDRMPlane* top);
   bool FindConnector();
   bool FindEncoder();
   bool FindCrtc();
