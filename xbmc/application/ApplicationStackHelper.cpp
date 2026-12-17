@@ -553,7 +553,7 @@ void CApplicationStackHelper::SetStackPartPath(const CFileItem& item)
 
   // Update stack paths and file item
   m_stackPaths[partNumber] = newPath;
-  m_originalStackItems[partNumber]->SetPath(newPath);
+  m_originalStackItems[partNumber]->SetDynPath(newPath);
 
   // Generate new stack:// path
   paths[partNumber] = newPath;

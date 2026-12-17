@@ -200,6 +200,32 @@ TEST_F(TestStacks, TestChosenDiscStackPartWithoutTimes)
   EXPECT_EQ(options.starttime, 0.0);
 }
 
+TEST_F(TestStacks, TestResolvedDiscStackPartKeepsItsPath)
+{
+  const std::string movieFolder =
+      XBMC_REF_FILE_PATH("xbmc/video/test/testdata/moviestack_dvdiso/Movie_(2001)");
+  CFileItemList items;
+  CDirectory::GetDirectory(movieFolder, items, VIDEO_EXTENSIONS, DIR_FLAG_DEFAULTS);
+  items.Stack();
+  ASSERT_EQ(items.Size(), 1);
+
+  CApplicationStackHelper stackHelper;
+  ASSERT_TRUE(stackHelper.InitializeStack(*items.Get(0)));
+
+  std::vector<std::string> paths;
+  CStackDirectory::GetPaths(items.Get(0)->GetDynPath(), paths);
+  ASSERT_EQ(paths.size(), 2);
+
+  const std::string playlist{"bluray://part1/BDMV/PLAYLIST/00800.mpls"};
+  CFileItem part{paths[0], false};
+  part.SetDynPath(playlist);
+  stackHelper.SetStackPartPath(part);
+
+  const CFileItem& stackPart{stackHelper.SetStackPartAsCurrent(0)};
+  EXPECT_EQ(stackPart.GetPath(), paths[0]);
+  EXPECT_EQ(stackPart.GetDynPath(), playlist);
+}
+
 TEST_F(TestStacks, TestDiscStackPartLeftBySeekKeepsItsPosition)
 {
   const std::string movieFolder =
