@@ -150,6 +150,9 @@ namespace XFILE
       void SetCommonOptions(CReadState* state, bool failOnError = true);
       void SetRequestHeaders(CReadState* state);
       void SetCorrectHeaders(CReadState* state);
+      /*! \brief Connect the current state at \p pos.
+       \return The HTTP response code, see CReadState::Connect() */
+      long Reconnect(int64_t pos);
       bool Service(const std::string& strURL, std::string& strHTML);
       std::string GetInfoString(int infoType);
 

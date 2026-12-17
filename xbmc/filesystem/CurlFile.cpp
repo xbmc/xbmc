@@ -1484,6 +1484,9 @@ int64_t CCurlFile::Seek(int64_t iFilePosition, int iWhence)
   if(m_state->Seek(nextPos))
     return nextPos;
 
+  // Disconnect() resets the size, keep it for the end of file check and to restore it on failure
+  const int64_t fileSize = m_state->m_fileSize;
+
   if (m_multisession)
   {
     if (!m_oldState)
@@ -1513,18 +1516,54 @@ int64_t CCurlFile::Seek(int64_t iFilePosition, int iWhence)
   else
     m_state->Disconnect();
 
-  // re-setup common curl options
-  SetCommonOptions(m_state);
+  long response = Reconnect(nextPos);
 
-  /* caller might have changed some headers (needed for daap)*/
-  //! @todo daap is gone. is this needed for something else?
-  SetRequestHeaders(m_state);
+  // A server that limits the number of connections per file rejects the reconnect with an HTTP
+  // error, possibly until it has released the connection closed above
+  if (response >= 400 && (fileSize == 0 || nextPos < fileSize))
+  {
+    if (m_multisession)
+    {
+      CLog::Log(LOGWARNING,
+                "CCurlFile::{} - <{}> Reconnect for seek failed with {}, disabling multi session",
+                __FUNCTION__, CURL::GetRedacted(m_url), response);
+      if (m_oldState)
+      {
+        delete m_state;
+        m_state = m_oldState;
+        m_oldState = nullptr;
+      }
+      m_multisession = false;
+      return Seek(iFilePosition, iWhence);
+    }
 
-  m_state->m_filePos = nextPos;
-  m_state->m_sendRange = true;
-  m_state->m_bRetry = m_allowRetry;
+    const int maxRetries =
+        std::min(CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_curlretries, 3);
+    for (int retry = 0; retry < maxRetries && response == 403; ++retry)
+    {
+      const auto delay = 500ms * (1 << retry);
+      CLog::Log(LOGWARNING,
+                "CCurlFile::{} - <{}> Reconnect for seek failed with {}, retry in {} ms",
+                __FUNCTION__, CURL::GetRedacted(m_url), response, delay.count());
+      m_state->Disconnect();
+      KODI::TIME::Sleep(delay);
+      response = Reconnect(nextPos);
+    }
 
-  long response = m_state->Connect(m_bufferSize);
+    if (response >= 400)
+    {
+      CLog::Log(LOGERROR, "CCurlFile::{} - <{}> Seek to {} failed with {}", __FUNCTION__,
+                CURL::GetRedacted(m_url), nextPos, response);
+      // Leave the state disconnected: FillBuffer() must not reconnect at position 0, and the
+      // next Seek() must not match the current position
+      m_state->Disconnect();
+      m_state->m_fileSize = fileSize;
+      m_state->m_bLastError = false;
+      m_state->m_filePos = -1;
+      return -1;
+    }
+  }
+
   if(response < 0 && (m_state->m_fileSize == 0 || m_state->m_fileSize != m_state->m_filePos))
   {
     if(m_multisession)
@@ -1549,6 +1588,22 @@ int64_t CCurlFile::Seek(int64_t iFilePosition, int iWhence)
   SetCorrectHeaders(m_state);
 
   return m_state->m_filePos;
+}
+
+long CCurlFile::Reconnect(int64_t pos)
+{
+  // re-setup common curl options
+  SetCommonOptions(m_state);
+
+  /* caller might have changed some headers (needed for daap)*/
+  //! @todo daap is gone. is this needed for something else?
+  SetRequestHeaders(m_state);
+
+  m_state->m_filePos = pos;
+  m_state->m_sendRange = true;
+  m_state->m_bRetry = m_allowRetry;
+
+  return m_state->Connect(m_bufferSize);
 }
 
 int64_t CCurlFile::GetLength()
