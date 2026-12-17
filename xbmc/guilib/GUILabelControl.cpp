@@ -128,7 +128,7 @@ void CGUILabelControl::Process(unsigned int currentTime, CDirtyRegionList &dirty
 
   changed |= m_label.SetColor(IsDisabled() ? CGUILabel::COLOR_DISABLED : CGUILabel::COLOR_TEXT);
   changed |= m_label.SetMaxRect(m_posX, m_posY, GetMaxWidth(), m_height);
-  changed |= m_label.Process(currentTime);
+  m_label.Process(currentTime, *this);
 
   if (changed)
     MarkDirtyRegion();

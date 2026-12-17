@@ -28,10 +28,11 @@ CGUIFadeLabelControl::CGUIFadeLabelControl(int parentID,
                                            bool randomized)
   : CGUIControl(parentID, controlID, posX, posY, width, height),
     m_label(labelInfo),
-    m_scrollInfo(timeToDelayAtEnd ? 0 : 50, labelInfo.offsetX, labelInfo.scrollSpeed),
+    m_scrollInfo(labelInfo.offsetX, labelInfo.scrollSpeed),
     m_textLayout(labelInfo.font, false),
     m_fadeAnim(CAnimation::CreateFader(100, 0, timeToDelayAtEnd, 200)),
-    m_pauseAtStart(timeToDelayAtEnd)
+    m_pauseAtStart(timeToDelayAtEnd ? CScrollInfo::FrameTime{timeToDelayAtEnd}
+                                    : CScrollInfo::DEFAULT_SCROLL_DELAY)
 {
   m_currentLabel = 0;
   ControlType = GUICONTROL_FADELABEL;
@@ -92,6 +93,7 @@ void CGUIFadeLabelControl::Process(unsigned int currentTime, CDirtyRegionList &d
   if (m_currentLabel >= m_infoLabels.size() )
     m_currentLabel = 0;
 
+  const CScrollInfo::FrameTime now{currentTime};
   if (m_textLayout.Update(GetLabel()))
   { // changed label - update our suffix based on length of available text
     float width, height;
@@ -106,7 +108,7 @@ void CGUIFadeLabelControl::Process(unsigned int currentTime, CDirtyRegionList &d
     {
       m_scrollInfo.Reset();
       m_fadeAnim.ResetAnimation();
-      m_labelStartTime = currentTime;
+      m_labelStartTime = now;
     }
     MarkDirtyRegion();
   }
@@ -116,7 +118,7 @@ void CGUIFadeLabelControl::Process(unsigned int currentTime, CDirtyRegionList &d
     m_allLabelsShown = true;
     // without a reset, time the start pause from when the text turns long
     if (!m_scrollInfo.m_widthValid)
-      m_labelStartTime = currentTime;
+      m_labelStartTime = now;
   }
 
   if (m_currentLabel != m_lastLabel)
@@ -124,7 +126,7 @@ void CGUIFadeLabelControl::Process(unsigned int currentTime, CDirtyRegionList &d
     m_scrollInfo.Reset();
     m_fadeAnim.QueueAnimation(ANIM_PROCESS_REVERSE);
     m_lastLabel = m_currentLabel;
-    m_labelStartTime = currentTime;
+    m_labelStartTime = now;
     MarkDirtyRegion();
   }
 
@@ -146,7 +148,7 @@ void CGUIFadeLabelControl::Process(unsigned int currentTime, CDirtyRegionList &d
       moveToNextLabel = true;
 
     // Hold the start of the text as long as its end, so it can be read first
-    const bool pausingAtStart = currentTime - m_labelStartTime < m_pauseAtStart;
+    const bool pausingAtStart = now - m_labelStartTime < m_pauseAtStart;
 
     // Track if any animation/scrolling is active for dirty marking
     const bool animating =
@@ -180,7 +182,7 @@ void CGUIFadeLabelControl::Process(unsigned int currentTime, CDirtyRegionList &d
         // with no initial wait the reset text would already move on this frame
         m_scrollInfo.SetSpeed(0);
         m_fadeAnim.QueueAnimation(ANIM_PROCESS_REVERSE);
-        m_labelStartTime = currentTime;
+        m_labelStartTime = now;
       }
     }
 

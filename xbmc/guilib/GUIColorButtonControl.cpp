@@ -205,7 +205,7 @@ void CGUIColorButtonControl::ProcessInfoText(unsigned int currentTime)
     SetInvalid();
 
   changed |= m_labelInfo.SetColor(GetTextColor());
-  changed |= m_labelInfo.Process(currentTime);
+  m_labelInfo.Process(currentTime, *this);
   if (changed)
     MarkDirtyRegion();
 }

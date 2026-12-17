@@ -32,11 +32,10 @@ TransformMatrix GetFontColorTransform(const CGraphicContext& context)
 }
 } // namespace
 
-CScrollInfo::CScrollInfo(unsigned int wait /* = 50 */,
-                         float pos /* = 0 */,
+CScrollInfo::CScrollInfo(float pos /* = 0 */,
                          int speed /* = defaultSpeed */,
                          const std::string& scrollSuffix /* = " | " */)
-  : m_initialWait(wait), m_initialPos(pos)
+  : m_initialPos(pos)
 
 {
   SetSpeed(speed ? speed : defaultSpeed);
@@ -55,9 +54,9 @@ float CScrollInfo::GetPixelsPerFrame()
   if (0 == m_pixelSpeed)
     return 0; // not scrolling
 
-  unsigned int currentTime = CTimeUtils::GetFrameTime();
-  float delta =
-      m_lastFrameTime ? static_cast<float>(currentTime - m_lastFrameTime) : m_averageFrameTime;
+  const FrameTime currentTime{CTimeUtils::GetFrameTime()};
+  float delta = m_lastFrameTime ? static_cast<float>((currentTime - *m_lastFrameTime).count())
+                                : m_averageFrameTime;
   if (delta > 100)
     delta = 100; // assume a minimum of 10 fps
   m_lastFrameTime = currentTime;
@@ -158,12 +157,6 @@ bool CGUIFont::UpdateScrollInfo(std::span<const character_t> text, CScrollInfo& 
   //   If the string is smaller than the viewport, then it may be plotted even
   //   more times than that.
   //
-  if (scrollInfo.m_waitTime)
-  {
-    scrollInfo.m_waitTime--;
-    return true;
-  }
-
   if (text.empty())
     return false;
 
@@ -240,7 +233,7 @@ void CGUIFont::DrawScrollingText(float x,
   for (const auto& color : colors)
     renderColors.emplace_back(transform.TransformColor(color ? color : m_textColor));
 
-  bool scroll = !scrollInfo.m_waitTime && scrollInfo.m_pixelSpeed;
+  const bool scroll = scrollInfo.IsScrolling();
   if (shadowColor)
   {
     shadowColor = transform.TransformColor(shadowColor);
