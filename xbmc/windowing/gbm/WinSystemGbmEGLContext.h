@@ -56,10 +56,13 @@ protected:
    * and call this function there with appropriate parameters
    */
   bool InitWindowSystemEGL(EGLint renderableType, EGLint apiType);
-  bool ChooseEGLConfig(EGLint renderableType, int bitDepth = 8);
+  bool ChooseEGLConfig(EGLint renderableType, int bitDepth = 8, bool outputPlane = false);
   virtual bool CreateContext() = 0;
 
   EGLint m_renderableType{0};
+
+  //! the roles were chosen for a different window size while the output was on another plane
+  bool m_planeRolesToRechoose{false};
 
   std::unique_ptr<KODI::UTILS::EGL::CEGLFence> m_eglFence;
 

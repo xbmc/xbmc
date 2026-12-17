@@ -5,6 +5,7 @@ set(SOURCES DRMAtomic.cpp
             DRMLegacy.cpp
             DRMObject.cpp
             DRMPlane.cpp
+            DRMPlaneStack.cpp
             DRMUtils.cpp
             OffScreenModeSetting.cpp)
 
@@ -15,7 +16,12 @@ set(HEADERS DRMAtomic.h
             DRMLegacy.h
             DRMObject.h
             DRMPlane.h
+            DRMPlaneStack.h
             DRMUtils.h
             OffScreenModeSetting.h)
 
 core_add_library(windowing_gbm_drm)
+
+if(ENABLE_TESTING)
+  add_subdirectory(test)
+endif()

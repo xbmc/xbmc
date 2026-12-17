@@ -71,19 +71,22 @@ bool CWinSystemGbmEGLContext::InitWindowSystemEGL(EGLint renderableType, EGLint 
   return true;
 }
 
-bool CWinSystemGbmEGLContext::ChooseEGLConfig(EGLint renderableType, int bitDepth)
+bool CWinSystemGbmEGLContext::ChooseEGLConfig(EGLint renderableType, int bitDepth, bool outputPlane)
 {
   // Pick the highest active output format whose bpp is in range for the
   // requested bit depth. Policy: when bitDepth > 8, accept only entries
   // with bpp >= 10 and bpp <= bitDepth (do not silently fall back to 8).
   // When bitDepth <= 8, accept entries with bpp <= 8.
   auto outputformats = m_DRM->GetOutputFormats();
+  auto* gui = m_DRM->GetGuiPlane();
 
   std::vector<outputformat> candidates;
   std::ranges::copy_if(outputformats, std::back_inserter(candidates),
-                       [bitDepth](const outputformat& format)
+                       [bitDepth, gui, outputPlane, this](const outputformat& format)
                        {
-                         if (!format.active)
+                         if (!format.active ||
+                             (outputPlane ? !m_DRM->FindOutputPlane(format.drm)
+                                          : (gui && !gui->SupportsFormat(format.drm))))
                            return false;
                          if (bitDepth > 8)
                            return format.bpp >= 10 && format.bpp <= bitDepth;
@@ -174,9 +177,22 @@ bool CWinSystemGbmEGLContext::CreateNewWindow(const std::string& name,
   // Offscreen has no CRTC and no scanout planes; FindGuiPlane has nothing to
   // assign, so skip the call rather than violate its post-condition that
   // m_gui_plane is set on success.
-  if (m_DRM->GetCrtc() && !m_DRM->FindGuiPlane(gbm_bo_get_format(bo), modifier))
+  if (m_DRM->GetCrtc())
   {
-    return false;
+    if (m_DRM->GetOutputPlane() != m_DRM->GetGuiPlane())
+    {
+      CDRMPlane* plane = m_DRM->FindOutputPlane(gbm_bo_get_format(bo));
+      if (!plane)
+      {
+        return false;
+      }
+      m_DRM->SetOutputPlane(plane);
+      m_planeRolesToRechoose = true;
+    }
+    else if (!m_DRM->FindGuiPlane(gbm_bo_get_format(bo), modifier, bo))
+    {
+      return false;
+    }
   }
   m_bFullScreen = fullScreen;
   m_nWidth = res.iWidth;
@@ -196,13 +212,11 @@ bool CWinSystemGbmEGLContext::DestroyWindow()
 
 bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
 {
-  // Override: the base only flips the gui/video plane role. On EGL
-  // backends we additionally rebuild the GBM and EGL output surface
-  // to a wider format (e.g. AR24 -> AR30) when the video needs more
-  // than 8-bit through the single output plane, then chain to the
-  // base so plane-role tracking sees the new format. EGL context survives
-  // across the rebuild, no shader-rebuild. The next flip forces a modeset
-  // when needed (amdgpu), on other drivers it is a fast flip."
+  // Override: on EGL backends we rebuild the GBM and EGL output surface
+  // to a wider format of the GUI plane (e.g. AR24 -> AR30) when the video
+  // needs more than 8-bit. EGL context survives across the rebuild, no
+  // shader-rebuild. The next flip forces a modeset when needed (amdgpu),
+  // on other drivers it is a fast flip.
   const int bitDepth = videoPicture ? videoPicture->colorBits : 8;
 
   // a direct to plane video directly followed by one rendered with EGL, which shows gui and video
@@ -215,9 +229,21 @@ bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
   // the surface only if that pick changed the native visual ID.
   uint32_t currentFormat = m_eglContext.GetConfigAttrib(EGL_NATIVE_VISUAL_ID);
 
-  if (!ChooseEGLConfig(m_renderableType, bitDepth))
+  bool chosen = ChooseEGLConfig(m_renderableType, bitDepth);
+  CDRMPlane* outputPlane = nullptr;
+  if (!chosen && bitDepth > 8 && !m_DRM->GetVideoPlane())
+  {
+    // no direct-to-plane video shows, so the output can move to the first plane that takes the
+    // format the GUI plane lacks
+    chosen = ChooseEGLConfig(m_renderableType, bitDepth, true);
+    if (chosen)
+      outputPlane = m_DRM->FindOutputPlane(m_eglContext.GetConfigAttrib(EGL_NATIVE_VISUAL_ID));
+  }
+
+  if (!chosen)
   {
     CLog::LogF(LOGERROR, "failed to choose EGL config for {}-bit", bitDepth);
+    CWinSystemGbm::SetVideoOutput(videoPicture);
     return false;
   }
 
@@ -228,16 +254,11 @@ bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
     m_eglContext.DestroySurface();
 
     std::vector<uint64_t> fallbackModifiers = {DRM_FORMAT_MOD_LINEAR};
-    std::vector<uint64_t>* modifiers = &fallbackModifiers;
+    const std::vector<uint64_t>* modifiers = &fallbackModifiers;
 
-    for (auto& fmt : m_DRM->GetOutputFormats())
-    {
-      if (fmt.drm == format && fmt.active)
-      {
-        modifiers = &fmt.modifiers;
-        break;
-      }
-    }
+    CDRMPlane* plane = outputPlane ? outputPlane : m_DRM->GetGuiPlane();
+    if (plane && !plane->GetModifiersForFormat(format).empty())
+      modifiers = &plane->GetModifiersForFormat(format);
 
     if (!m_GBM->GetDevice().CreateSurface(m_nWidth, m_nHeight, format, modifiers->data(),
                                           modifiers->size()))
@@ -272,28 +293,31 @@ bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
     if (m_DRM->HasQuirk(KODI::WINDOWING::GBM::QUIRK_NEEDSPRIMARY))
       m_DRM->SetActive(true);
 
-    // The chained base reads the active plane's cached format and
-    // modifier to decide which DRM plane satisfies the new role.
-    // After a surface rebuild that cache is stale, so refresh it from
-    // the new GBM front buffer (made available by TrySwapBuffers above)
-    // before chaining.
-    if (auto* plane = m_DRM->GetGuiPlane() ? m_DRM->GetGuiPlane() : m_DRM->GetVideoPlane())
+    // After a surface rebuild the plane's cached format and modifier are stale, so refresh them
+    // from the new GBM front buffer (made available by TrySwapBuffers above).
+    struct gbm_bo* bo = plane ? m_GBM->GetDevice().GetSurface().LockFrontBuffer().Get() : nullptr;
+    if (bo)
     {
-      if (struct gbm_bo* bo = m_GBM->GetDevice().GetSurface().LockFrontBuffer().Get())
-      {
-        plane->SetFormat(gbm_bo_get_format(bo));
+      plane->SetFormat(gbm_bo_get_format(bo));
 #if defined(HAS_GBM_MODIFIERS)
-        plane->SetModifier(gbm_bo_get_modifier(bo));
+      const uint64_t modifier = gbm_bo_get_modifier(bo);
 #else
-        plane->SetModifier(DRM_FORMAT_MOD_LINEAR);
+      const uint64_t modifier = DRM_FORMAT_MOD_LINEAR;
 #endif
+      plane->SetModifier(modifier);
+
+      // a window was created while the output was on another plane: choose the roles again so
+      // they fit this window
+      if (!outputPlane && m_planeRolesToRechoose)
+      {
+        m_planeRolesToRechoose = false;
+        m_DRM->FindGuiPlane(format, modifier, bo);
       }
     }
   }
 
-  // Chain to base for the fine-plane part: routes through FindVideoPlane
-  // if videoPicture set or FindGuiPlane if videoPicture was nullptr, using
-  // the now-current cached format/modifier on the active plane.
+  m_DRM->SetOutputPlane(outputPlane);
+
   return CWinSystemGbm::SetVideoOutput(videoPicture);
 }
 

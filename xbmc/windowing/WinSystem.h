@@ -244,10 +244,9 @@ public:
    * \brief Signal the role of the output surface: video playback or idle GUI.
    *
    * Called by video renderers at Configure (with videoPicture) and at UnInit
-   * (nullptr). On platforms with a flip-flop plane-role model (single-plane
-   * GBM), implementations adopt the output plane as the video plane while
-   * a video is playing and revert it to the gui plane on disable. Returns
-   * true if the role transition was applied.
+   * (nullptr). GBM gives its output surface the bit depth of the video where
+   * the plane of the GUI has a format for it, and 8 bits on disable. Returns
+   * true if the output has that bit depth.
    */
   virtual bool SetVideoOutput(const VideoPicture* videoPicture) { return false; }
 
