@@ -288,6 +288,21 @@ bool CDRMUtils::FindVideoPlane(uint32_t format, uint64_t modifier)
   return false;
 }
 
+bool CDRMUtils::SetPlaneLevels(PlaneLevels levels)
+{
+  if (!TestPlaneLevels(levels))
+    return false;
+
+  m_plane_levels = std::move(levels);
+  return true;
+}
+
+bool CDRMUtils::StackPlanes(CDRMPlane* bottom, CDRMPlane* top)
+{
+  PlaneLevels levels = m_plane_levels;
+  return top->MoveOnTopOf(bottom, levels) && SetPlaneLevels(std::move(levels));
+}
+
 bool CDRMUtils::FindVideoAndGuiPlane(uint32_t format,
                                      uint64_t modifier,
                                      uint64_t width,
@@ -334,7 +349,7 @@ bool CDRMUtils::FindVideoAndGuiPlane(uint32_t format,
       {
         if (video_plane->GetId() == gui_plane->GetId() ||
             !video_plane->Check(width, height, format, modifier, crtc, PLANE_TYPE_ANY) ||
-            !gui_plane->MoveOnTopOf(video_plane.get()))
+            !StackPlanes(video_plane.get(), gui_plane.get()))
           continue;
 
         gui_plane->SetFormat(m_gui_plane->GetFormat());
@@ -761,6 +776,7 @@ void CDRMUtils::DestroyDrm()
   m_orig_crtc = nullptr;
   m_video_plane = nullptr;
   m_gui_plane = nullptr;
+  m_plane_levels.clear();
 }
 
 RESOLUTION_INFO CDRMUtils::GetResolutionInfo(drmModeModeInfoPtr mode)

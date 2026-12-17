@@ -37,6 +37,8 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
   // referencing an invalid id and the kernel rejects with EINVAL.
   CDRMPropertyBlob modeBlob;
 
+  bool carriesLevels = AddPlaneLevels(*m_req, m_plane_levels);
+
   if (m_old_crtc != nullptr)
   {
     if (m_old_crtc->GetId() != m_crtc->GetId())
@@ -145,6 +147,7 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     auto oldRequest = m_atomicRequestQueue.front().get();
     CDRMAtomicRequest::LogAtomicDiff(m_req, oldRequest);
     m_req = oldRequest;
+    carriesLevels = false;
 
     // update the old atomic request with the new fb id to avoid tearing
     if (rendered)
@@ -165,6 +168,8 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     // after Disable()). Without this, stale cached values cause
     // incorrect plane cleanup on subsequent video playback.
     m_req->CacheProperties();
+    if (carriesLevels)
+      m_plane_levels.clear();
 
     if (m_atomicRequestQueue.size() > 1)
       m_atomicRequestQueue.pop_front();
@@ -361,6 +366,36 @@ bool CDRMAtomic::CommitProperty(CDRMObject* object, const char* name, uint64_t v
   }
 
   request.CacheProperties();
+  return true;
+}
+
+bool CDRMAtomic::AddPlaneLevels(CDRMAtomicRequest& request, const PlaneLevels& levels)
+{
+  for (const auto& plane : m_planes)
+  {
+    const auto level = levels.find(plane->GetId());
+    if (level == levels.end() || plane->GetPropertyValue("zpos") == level->second)
+      continue;
+
+    if (!request.AddProperty(plane.get(), "zpos", level->second))
+      return false;
+  }
+
+  return true;
+}
+
+bool CDRMAtomic::TestPlaneLevels(const PlaneLevels& levels)
+{
+  CDRMAtomicRequest request;
+  if (!AddPlaneLevels(request, levels))
+    return false;
+
+  if (drmModeAtomicCommit(m_fd, request.Get(), DRM_MODE_ATOMIC_TEST_ONLY, nullptr) < 0)
+  {
+    CLog::LogF(LOGDEBUG, "test commit of zpos levels failed: {}", strerror(errno));
+    return false;
+  }
+
   return true;
 }
 

@@ -152,69 +152,43 @@ bool CDRMPlane::Check(
   return true;
 }
 
-bool CDRMPlane::MoveOnTopOf(CDRMPlane* other)
+PlaneZpos CDRMPlane::GetZpos(const PlaneLevels& levels)
+{
+  const auto [min, max] =
+      GetRangePropertyLimits("zpos").value_or(std::pair<uint64_t, uint64_t>(0, 0));
+  const auto level = levels.find(GetId());
+
+  return {.id = GetId(),
+          .available = SupportsProperty("zpos"),
+          .immutable = IsPropertyImmutable("zpos").value_or(true),
+          .level = level != levels.end() ? level->second : GetPropertyValue("zpos").value_or(0),
+          .min = min,
+          .max = max};
+}
+
+bool CDRMPlane::MoveOnTopOf(CDRMPlane* other, PlaneLevels& levels)
 {
   if (other == nullptr)
     return false;
 
-  const bool zpos_available = SupportsProperty("zpos") && other->SupportsProperty("zpos");
+  const PlaneZpos top = GetZpos(levels);
+  const PlaneZpos bottom = other->GetZpos(levels);
 
-  const uint64_t zpos = GetPropertyValue("zpos").value_or(0);
-  const uint64_t other_zpos = other->GetPropertyValue("zpos").value_or(0);
+  CLog::LogF(LOGDEBUG, "zpos_available: {}", top.available && bottom.available);
+  CLog::LogF(LOGDEBUG, "plane {} zpos: {}[{}-{}], immutable: {}", top.id, top.level, top.min,
+             top.max, top.immutable);
+  CLog::LogF(LOGDEBUG, "plane {} zpos: {}[{}-{}], immutable: {}", bottom.id, bottom.level,
+             bottom.min, bottom.max, bottom.immutable);
 
-  const bool zpos_immutable = IsPropertyImmutable("zpos").value_or(true);
-  const bool other_zpos_immutable = other->IsPropertyImmutable("zpos").value_or(true);
-
-  const auto [zpos_min, zpos_max] =
-      GetRangePropertyLimits("zpos").value_or(std::pair<uint64_t, uint64_t>(0, 0));
-  const auto [other_zpos_min, other_zpos_max] =
-      other->GetRangePropertyLimits("zpos").value_or(std::pair<uint64_t, uint64_t>(0, 0));
-
-  CLog::LogF(LOGDEBUG, "zpos_available: {}", zpos_available);
-  CLog::LogF(LOGDEBUG, "plane {} zpos: {}[{}-{}], immutable: {}", GetId(), zpos, zpos_min, zpos_max,
-             zpos_immutable);
-  CLog::LogF(LOGDEBUG, "plane {} zpos: {}[{}-{}], immutable: {}", other->GetId(), other_zpos,
-             other_zpos_min, other_zpos_max, other_zpos_immutable);
-
-  if (zpos > other_zpos)
-    return true;
-
-  if (!zpos_available && GetId() > other->GetId())
-    return true;
-
-  if (!other_zpos_immutable && zpos_immutable && zpos > other_zpos_min)
-  {
-    if (other->SetProperty("zpos", other_zpos_min))
-    {
-      CLog::LogF(LOGDEBUG, "moving down plane {}, zpos [{}->{}] under plane {} zpos {}",
-                 other->GetId(), other_zpos, other_zpos_min, GetId(), zpos);
-      return true;
-    }
+  const std::optional<PlaneLevels> moved = StackPlaneLevels(bottom, top);
+  if (!moved)
     return false;
-  }
 
-  if (other_zpos_immutable && !zpos_immutable && zpos_max > other_zpos)
+  for (const auto& [id, level] : *moved)
   {
-    if (SetProperty("zpos", zpos_max))
-    {
-      CLog::LogF(LOGDEBUG, "moving up plane {}, zpos [{}->{}] on top of plane {} zpos {}", GetId(),
-                 zpos, zpos_max, other->GetId(), other_zpos);
-      return true;
-    }
-    return false;
+    CLog::LogF(LOGDEBUG, "moving plane {} to zpos {}", id, level);
+    levels[id] = level;
   }
 
-  if (!other_zpos_immutable && !zpos_immutable && zpos_max > other_zpos_min)
-  {
-    bool success = SetProperty("zpos", zpos_max) && other->SetProperty("zpos", other_zpos_min);
-    if (success)
-    {
-      CLog::LogF(LOGDEBUG,
-                 "moving up plane {} zpos [{}->{}] and moving down plane {} zpos [{}->{}]", GetId(),
-                 zpos, zpos_max, other->GetId(), other_zpos, other_zpos_min);
-    }
-    return success;
-  }
-
-  return false;
+  return true;
 }
