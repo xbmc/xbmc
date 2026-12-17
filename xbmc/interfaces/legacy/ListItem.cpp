@@ -51,7 +51,7 @@ namespace XBMCAddon
       if (!label2.empty())
         item->SetLabel2( label2 );
       if (!path.empty())
-        item->SetPath(path);
+        setPathRaw(path);
     }
 
     ListItem::~ListItem()
@@ -1010,7 +1010,8 @@ namespace XBMCAddon
 
     void ListItem::setPathRaw(const std::string& path)
     {
-      item->SetPath(path);
+      // In place: the info tags handed out and the GUI may hold on to this item
+      *item = CFileItem{*item, path};
     }
 
     void ListItem::setCountRaw(int count)

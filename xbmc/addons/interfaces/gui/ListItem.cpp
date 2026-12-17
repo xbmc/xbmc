@@ -63,7 +63,7 @@ KODI_GUI_LISTITEM_HANDLE Interface_GUIListItem::create(KODI_HANDLE kodiBase,
   if (label2)
     item->get()->SetLabel2(label2);
   if (path)
-    item->get()->SetPath(path);
+    **item = CFileItem{**item, path};
 
   return item;
 }
@@ -287,7 +287,8 @@ void Interface_GUIListItem::set_path(KODI_HANDLE kodiBase,
   }
 
   Interface_GUIGeneral::lock();
-  item->get()->SetPath(path);
+  // In place: the GUI may hold on to this item
+  **item = CFileItem{**item, path};
   Interface_GUIGeneral::unlock();
 }
 

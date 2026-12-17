@@ -308,6 +308,37 @@ assert xbmcgui.ListItem('main', '', '', True).getLabel() == 'main'
 )py"));
 }
 
+TEST_F(TestPythonBindings, InfoTagOutlivesSetPath)
+{
+  if (!s_pythonUp)
+    GTEST_SKIP() << "python runtime not initialized";
+  ASSERT_TRUE(s_mainImportOk);
+  EXPECT_TRUE(RunPy(R"py(
+import xbmcgui
+li = xbmcgui.ListItem('setpath', '', '/a/old.mkv', True)
+tag = li.getVideoInfoTag()
+li.setPath('/a/new.mkv')
+tag.setTitle('title')
+assert li.getPath() == '/a/new.mkv', li.getPath()
+assert li.getVideoInfoTag().getTitle() == 'title', li.getVideoInfoTag().getTitle()
+)py"));
+}
+
+TEST_F(TestPythonBindings, AddDirectoryItemKeepsTheListItem)
+{
+  if (!s_pythonUp)
+    GTEST_SKIP() << "python runtime not initialized";
+  ASSERT_TRUE(s_mainImportOk);
+  EXPECT_TRUE(RunPy(R"py(
+import xbmcgui, xbmcplugin
+li = xbmcgui.ListItem('add', '', '/a/item.mkv', True)
+xbmcplugin.addDirectoryItem(-1, 'plugin://plugin.test/', li, True)
+xbmcplugin.addDirectoryItems(-1, [('plugin://plugin.test/', li, True)])
+assert li.getPath() == '/a/item.mkv', li.getPath()
+assert not li.isFolder()
+)py"));
+}
+
 // shared types must take process-wide method-cache tags; Player.__init__ consults the metatype first, so base and metatype count too (xbmc/xbmc#29309)
 TEST_F(TestPythonBindings, SharedTypesImmutable)
 {

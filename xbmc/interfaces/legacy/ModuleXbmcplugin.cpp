@@ -24,11 +24,11 @@ namespace XBMCAddon
       if (listItem == nullptr)
         throw new XBMCAddon::WrongTypeException("None not allowed as argument for listitem");
       AddonClass::Ref<xbmcgui::ListItem> pListItem(listItem);
-      pListItem->item->SetPath(url);
-      pListItem->item->SetFolder(isFolder);
+      CFileItem item{*pListItem->item, url};
+      item.SetFolder(isFolder);
 
       // call the directory class to add our item
-      return XFILE::CPluginDirectory::AddItem(handle, pListItem->item.get(), totalItems);
+      return XFILE::CPluginDirectory::AddItem(handle, &item, totalItems);
     }
 
     bool addDirectoryItems(int handle,
@@ -41,9 +41,9 @@ namespace XBMCAddon
         const String& url = item.first();
         const XBMCAddon::xbmcgui::ListItem* pListItem = item.second();
         bool bIsFolder = item.GetNumValuesSet() > 2 ? item.third() : false;
-        pListItem->item->SetPath(url);
-        pListItem->item->SetFolder(bIsFolder);
-        fitems.Add(pListItem->item);
+        auto fitem{std::make_shared<CFileItem>(*pListItem->item, url)};
+        fitem->SetFolder(bIsFolder);
+        fitems.Add(std::move(fitem));
       }
 
       // call the directory class to add our items

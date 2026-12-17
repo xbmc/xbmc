@@ -44,10 +44,7 @@ namespace XBMCAddon
       if (listitem != NULL)
       {
         // an optional listitem was passed
-        // set m_strPath to the passed url
-        listitem->item->SetPath(url);
-
-        items.Add(listitem->item);
+        items.Add(std::make_shared<CFileItem>(*listitem->item, url));
       }
       else
       {
