@@ -13,6 +13,8 @@
 #include "utils/Geometry.h"
 #include "utils/MemUtils.h"
 
+#include <vector>
+
 #include <DirectXMath.h>
 #include <wrl/client.h>
 
@@ -32,6 +34,7 @@ struct Vertex {
 };
 
 class ID3DResource;
+class TransformMatrix;
 enum class STENCIL_LAYER;
 
 class CGUIShaderDX
@@ -78,6 +81,14 @@ public:
    * \param[in] depth value -1=far to 1=near (GL convention).
    */
   void SetDepth(float depth);
+
+  /*!
+   * \brief Sets the output dependent pixel shader constants, to be called once per frame.
+   * \param limitedRange true for limited (16-235) range output
+   * \param transferPQ true when the output is HDR10 PQ
+   * \param sdrPeakLuminance peak luminance in nits of the GUI SDR content, used with PQ only
+   */
+  void SetColorParams(bool limitedRange, bool transferPQ, float sdrPeakLuminance);
 
   void SetShaderClip(float x1, float y1, float x2, float y2);
   void SetTexStep(float stepX, float stepY, float stepX2, float stepY2);
@@ -163,14 +174,19 @@ private:
   bool CreateBuffers(void);
   bool CreateSamplers(void);
   void SetSamplers(void);
-  void ApplyChanges(void);
-  void ClipToScissorParams(void);
+  void ApplyChanges(ID3D11DeviceContext* context, bool transferPQ);
+  void ClipToScissorParams(const TransformMatrix& guiMatrix);
   void DrawQuad(Vertex& v1, Vertex& v2, Vertex& v3, Vertex& v4, STENCIL_LAYER mask);
 
   // GUI constants
   cbViewPort m_cbViewPort = {};
   CWorldViewProj m_cbWorldViewProj;
   float m_depth = 1.f;
+  // Pixel shader constants, see SetColorParams
+  float m_blackLevel = 0.f;
+  float m_colorRange = 1.f;
+  float m_sdrPeakLum = 0.f;
+  int m_PQ = 0;
   // Font vertex shader constants
   DirectX::XMFLOAT4 m_shaderClip; // clip rect (x1,y1,x2,y2) in font-local coords
   DirectX::XMFLOAT2 m_texStep; // step (1/resolution) for the input texture 1
@@ -199,7 +215,20 @@ private:
   Microsoft::WRL::ComPtr<ID3D11Buffer> m_pVPBuffer;
   Microsoft::WRL::ComPtr<ID3D11Buffer> m_pVertexBuffer;
 
+  class CStencilState;
+  struct StencilStateEntry
+  {
+    Microsoft::WRL::ComPtr<ID3D11DepthStencilState> base;
+    STENCIL_LAYER layer;
+    STENCIL_LAYER mask;
+    Microsoft::WRL::ComPtr<ID3D11DepthStencilState> state;
+  };
+  std::vector<StencilStateEntry> m_stencilStates;
+  Microsoft::WRL::ComPtr<ID3D11BlendState> m_colorWriteDisabledState;
+
   // clip to scissors params
+  bool m_clipDirty = true;
+  float m_clipGuiMatrix[3][4] = {};
   bool m_clipPossible = false;
   float m_clipXFactor = 0.0f;
   float m_clipXOffset = 0.0f;

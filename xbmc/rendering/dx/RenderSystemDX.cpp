@@ -330,6 +330,13 @@ bool CRenderSystemDX::BeginRender()
 
   m_limitedColorRange = CServiceBroker::GetWinSystem()->UseLimitedColor();
   m_inScene = m_deviceResources->Begin();
+  if (m_inScene && m_pGUIShader)
+  {
+    const bool transferPQ = m_deviceResources->IsTransferPQ();
+    m_pGUIShader->SetColorParams(
+        m_limitedColorRange, transferPQ,
+        transferPQ ? CServiceBroker::GetWinSystem()->GetGuiSdrPeakLuminance() : 0.0f);
+  }
   return m_inScene;
 }
 
