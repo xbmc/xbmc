@@ -616,8 +616,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       }
       else
       {
-        CFileItemPtr item(new CFileItem(URIUtils::GetFileName(strDirectory)));
-        item->SetPath(strDirectory);
+        CFileItemPtr item(new CFileItem(strDirectory, URIUtils::GetFileName(strDirectory)));
         item->SetFolder(true);
         items.Add(item);
         items.SetPath(URIUtils::GetParentPath(item->GetPath()));
@@ -3169,8 +3168,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
       if (bFound)
       {
-        CFileItem scraperItem;
-        scraperItem.SetPath(file->strPath);
+        CFileItem scraperItem{file->strPath, ""};
         if (!scraper->GetVideoDetails({}, guide->cScraperUrl, false /*fMovie*/,
                                       *scraperItem.GetVideoInfoTag()))
         {

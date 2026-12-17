@@ -76,9 +76,8 @@ void CVideoFileItemListModifier::AddQueuingFolder(CFileItemList& items)
     {
       const std::string& strLabel =
           CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(20366);
-      pItem = std::make_shared<CFileItem>(strLabel); // "All Seasons"
       videoUrl.AppendPath("-1/");
-      pItem->SetPath(videoUrl.ToString());
+      pItem = std::make_shared<CFileItem>(videoUrl.ToString(), strLabel); // "All Seasons"
       // set the number of watched and unwatched items accordingly
       int watched = 0;
       int unwatched = 0;
@@ -127,11 +126,11 @@ void CVideoFileItemListModifier::AddQueuingFolder(CFileItemList& items)
   }
   break;
   case NodeType::MUSICVIDEOS_ALBUM:
-    pItem = std::make_shared<CFileItem>(
-        "* " +
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(16100)); // "* All Videos"
     videoUrl.AppendPath("-1/");
-    pItem->SetPath(videoUrl.ToString());
+    pItem = std::make_shared<CFileItem>(
+        videoUrl.ToString(),
+        "* " + CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(
+                   16100)); // "* All Videos"
     break;
   default:
     break;
