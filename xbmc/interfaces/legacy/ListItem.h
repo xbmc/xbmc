@@ -1242,6 +1242,36 @@ namespace XBMCAddon
 #ifdef DOXYGEN_SHOULD_USE_THIS
       ///
       /// \ingroup python_xbmcgui_listitem
+      /// @brief \python_func{ setChapters(chapters) }
+      /// Sets chapters for this listitem.
+      ///
+      /// The chapters are used during video playback when the played file or stream
+      /// provides no chapters of its own.
+      ///
+      /// @param chapters           list - tuples of `(start, name)`, start in seconds
+      ///                           (float), name (string).
+      ///
+      ///
+      ///-----------------------------------------------------------------------
+      ///
+      /// **Example:**
+      /// ~~~~~~~~~~~~~{.py}
+      /// ...
+      /// listitem.setChapters([(0.0, 'Intro'), (43.3, 'Report'), (152.2, 'Interview')])
+      /// ...
+      /// ~~~~~~~~~~~~~
+      ///
+      ///-----------------------------------------------------------------------
+      /// @python_v23 New function added.
+      ///
+      setChapters(...);
+#else
+      void setChapters(const std::vector<Tuple<float, String>>& chapters);
+#endif
+
+#ifdef DOXYGEN_SHOULD_USE_THIS
+      ///
+      /// \ingroup python_xbmcgui_listitem
       /// @brief \python_func{ getPath() }
       /// Returns the path of this listitem.
       ///

@@ -783,6 +783,8 @@ protected:
 
   CEdl m_Edl;
   bool m_SkipCommercials;
+  std::vector<std::pair<std::string, std::chrono::milliseconds>> m_itemChapters;
+  bool m_useItemChapters{false};
 
   bool m_HasVideo;
   bool m_HasAudio;
