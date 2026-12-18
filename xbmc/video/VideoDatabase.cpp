@@ -3367,8 +3367,6 @@ bool CVideoDatabase::DescribePath(const std::string& path, CFileItem& item)
   if (!GetFileInfo(path, file))
     return false;
   AddFilePlayState(file, *item.GetVideoInfoTag());
-  if (item.GetPath().empty())
-    item.SetPath(path);
   return true;
 }
 
