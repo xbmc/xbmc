@@ -1408,6 +1408,16 @@ bool CDVDInputStreamBluray::OnMenu()
     return true;
   }
 
+  // A disc that lists no titles, such as a copy of the movie alone, has no menu to show, and
+  // calling its top menu can end playback
+  const BLURAY_DISC_INFO* discInfo{bd_get_disc_info(m_bd)};
+  if (discInfo && discInfo->num_titles == 0)
+  {
+    CLog::Log(LOGDEBUG,
+              "CDVDInputStreamBluray::OnMenu - popup failed, and the disc lists no titles");
+    return false;
+  }
+
   CLog::Log(LOGDEBUG, "CDVDInputStreamBluray::OnMenu - popup failed, trying root");
 
   if (bd_user_input(m_bd, -1, BD_VK_ROOT_MENU) >= 0)
