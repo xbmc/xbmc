@@ -1,6 +1,6 @@
 --- a/cipher/asm-common-aarch64.h
 +++ b/cipher/asm-common-aarch64.h
-@@ -67,7 +67,12 @@
+@@ -69,7 +69,12 @@
  #ifdef HAVE_GCC_ASM_CFI_DIRECTIVES
  /* CFI directives to emit DWARF stack unwinding information. */
  # define CFI_STARTPROC()            .cfi_startproc; AARCH64_HINT_BTI_C
