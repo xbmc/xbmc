@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <span>
@@ -468,6 +469,33 @@ void CDVDInputStreamBluray::UpdateClipInfo(unsigned int playItem)
               playItem);
 }
 
+void CDVDInputStreamBluray::MarkMenuPlaylist()
+{
+  // BD-J doesn't report its pop-up menus, so only an HDMV title's menus count
+  if (!m_title || m_title->bdj)
+    return;
+
+  // The menu can open after its playlist was recorded
+  std::unique_lock lock(m_statesLock);
+  const bool playlistRecorded{m_titleInfo && !m_playedPlaylists.empty() &&
+                              m_playedPlaylists.back().playlist ==
+                                  static_cast<int>(m_titleInfo->playlist)};
+
+  // Playlists played before the first menu are taken as warnings and trailers, so once a possible
+  // main title has played without a menu, later menus aren't counted
+  const auto before{playlistRecorded ? std::prev(m_playedPlaylists.end())
+                                     : m_playedPlaylists.end()};
+  if (std::none_of(m_playedPlaylists.begin(), before,
+                   [](const PlaylistInformation& p) { return p.inMenu; }) &&
+      std::any_of(m_playedPlaylists.begin(), before,
+                  [](const PlaylistInformation& p) { return p.duration > MIN_PLAYLIST_DURATION; }))
+    return;
+
+  m_menuPlaylist = true;
+  if (playlistRecorded)
+    m_playedPlaylists.back().inMenu = true;
+}
+
 void CDVDInputStreamBluray::ProcessEvent() {
 
   int pid = -1;
@@ -592,6 +620,7 @@ void CDVDInputStreamBluray::ProcessEvent() {
   case BD_EVENT_PLAYLIST:
     CLog::Log(LOGDEBUG, "CDVDInputStreamBluray - BD_EVENT_PLAYLIST {}", m_event.param);
     m_playlist = m_event.param;
+    m_menuPlaylist = false;
     FreeTitleInfo();
     m_titleInfo = bd_get_playlist_info(m_bd, m_playlist, m_angle);
     break;
@@ -639,7 +668,17 @@ void CDVDInputStreamBluray::ProcessEvent() {
     m_menu = (m_event.param != 0);
     if (!m_menu)
       m_isInMainMenu = false;
+    else if (!m_popupMenu)
+      MarkMenuPlaylist();
     m_player->OnDiscNavResult(&m_event.param, BD_EVENT_MENU);
+    break;
+
+  case BD_EVENT_POPUP:
+    CLog::Log(LOGDEBUG, "CDVDInputStreamBluray - BD_EVENT_POPUP {}", m_event.param);
+    m_popupMenu = (m_event.param != 0);
+    // A menu that replaces a pop-up menu is reported open before the pop-up menu ends
+    if (!m_popupMenu && m_menu)
+      MarkMenuPlaylist();
     break;
 
   case BD_EVENT_IDLE:
@@ -1543,10 +1582,15 @@ void CDVDInputStreamBluray::SaveCurrentState(const CStreamDetails& details)
   if (!m_titleInfo)
     return;
 
+  // libbluray reports a menu only when it opens or closes, so a playlist that follows one with a
+  // menu open, and loads its own menu graphics at once, reports nothing
+  if (m_menu && !m_popupMenu && !m_menuPlaylist)
+    MarkMenuPlaylist();
+
   // Details for this playlist
   SavePlaylistDetails(m_playedPlaylists, m_startWatchTime,
                       {.playlist = static_cast<int>(m_titleInfo->playlist),
-                       .inMenu = m_isInMainMenu,
+                       .inMenu = m_isInMainMenu || m_menuPlaylist,
                        .duration = std::chrono::milliseconds(GetTotalTime()),
                        .details = details});
 
