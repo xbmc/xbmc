@@ -111,12 +111,8 @@ bool CFileOperationJob::DoProcessFolder(FileAction action, const std::string& st
 {
   // check whether this folder is a filedirectory - if so, we don't process it's contents
   CFileItem item(strPath, false);
-  IFileDirectory *file = CFileDirectoryFactory::Create(item.GetURL(), &item);
-  if (file)
-  {
-    delete file;
+  if (CFileDirectoryFactory::Create(item.GetURL(), item).directory)
     return true;
-  }
 
   CFileItemList items;
   CDirectory::GetDirectory(strPath, items, "", DIR_FLAG_NO_FILE_DIRS | DIR_FLAG_GET_HIDDEN);

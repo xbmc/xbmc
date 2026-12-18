@@ -580,13 +580,18 @@ void CGUIWindowFileManager::OnClick(int iList, int iItem)
 
   if (!pItem->IsFolder() && pItem->IsFileFolder(FileFolderType::MASK_ALL))
   {
-    XFILE::IFileDirectory *pFileDirectory = NULL;
-    pFileDirectory = XFILE::CFileDirectoryFactory::Create(pItem->GetURL(), pItem.get(), "");
-    if(pFileDirectory)
+    auto [pFileDirectory, newItem]{XFILE::CFileDirectoryFactory::Create(pItem->GetURL(), *pItem)};
+    if (newItem)
+    {
+      *(m_vecItems[iList]->begin() + iItem) = newItem;
+      pItem = std::move(newItem);
+      UpdateControl(iList, iItem);
+    }
+
+    if (pFileDirectory)
       pItem->SetFolder(true);
     else if (pItem->IsFolder())
       pItem->SetFolder(false);
-    delete pFileDirectory;
   }
 
   if (pItem->IsFolder())
