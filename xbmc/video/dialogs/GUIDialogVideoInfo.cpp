@@ -1431,19 +1431,15 @@ bool CGUIDialogVideoInfo::DeleteVideoItem(const std::shared_ptr<CFileItem>& item
 
     if (URIUtils::IsBlurayPath(strDeletePath) || VIDEO::IsDVDFile(*item) || VIDEO::IsBDFile(*item))
       strDeletePath = URIUtils::GetDiscBase(strDeletePath);
-    if (URIUtils::HasSlashAtEnd(strDeletePath))
-      item->SetFolder(true);
 
     // check if the file/directory can be deleted
     if (CUtil::SupportsWriteFileOperations(strDeletePath))
     {
-      item->SetPath(strDeletePath);
-
       // HACK: stacked files need to be treated as folders in order to be deleted
-      if (item->IsStack())
-        item->SetFolder(true);
-
-      CFileUtils::DeleteItemWithConfirm(item);
+      const auto deleteItem{std::make_shared<CFileItem>(strDeletePath, false)};
+      deleteItem->SetFolder(item->IsFolder() || URIUtils::HasSlashAtEnd(strDeletePath) ||
+                            URIUtils::IsStack(strDeletePath));
+      CFileUtils::DeleteItemWithConfirm(deleteItem);
     }
   }
 

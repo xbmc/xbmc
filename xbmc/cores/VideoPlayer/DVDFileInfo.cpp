@@ -464,7 +464,7 @@ bool CDVDFileInfo::CanExtract(const CFileItem& fileItem)
   if (URIUtils::IsDiscImageStack(fileItem.GetDynPath()))
     return false;
 
-  return IsExtractableLocation(fileItem.GetPath());
+  return IsExtractableLocation(fileItem.GetDynPath());
 }
 
 bool CDVDFileInfo::IsExtractableLocation(const std::string& path)
