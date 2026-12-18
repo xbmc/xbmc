@@ -56,6 +56,12 @@ public:
   virtual unsigned int AddPackets(uint8_t **data, unsigned int frames, unsigned int offset) = 0;
 
   /*!
+   * @brief Presentation time of the data passed to the following AddPackets calls
+   * @param ms presentation time in ms of the first frame of the next buffer
+   */
+  virtual void SetPresentationTime(double ms) {}
+
+  /*!
    * @brief instruct the sink to add a pause
    * @param millis ms to pause
    */
@@ -78,6 +84,12 @@ public:
     PCM and IEC sinks keep the default no-op.
    */
   virtual void Flush() {}
+
+  /*
+    Indicates if the sink holds its output while the stream is paused, e.g. for a video presented
+    against it. Such a sink is kept open and gets no drain as long as the pause lasts.
+  */
+  virtual bool HoldsPausedOutput() { return false; }
 
   /*
     Indicates if sink can handle volume control.
