@@ -18,6 +18,8 @@
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/StackDirectory.h"
+#include "filesystem/VideoDatabaseDirectory.h"
+#include "filesystem/VideoDatabaseDirectory/QueryParams.h"
 #include "media/MediaType.h"
 #include "network/NetworkFileItemClassify.h"
 #include "playlists/PlayListFileItemClassify.h"
@@ -611,6 +613,48 @@ std::shared_ptr<CFileItem> LoadVideoFilesFolderInfo(const CFileItem& folder)
     }
   }
   return loadedItem;
+}
+
+std::shared_ptr<CFileItem> UpdateMediaId(const std::shared_ptr<CFileItem>& item, int oldDbId)
+{
+  if (!IsVideoDb(*item) || !item->HasVideoInfoTag())
+    return item;
+
+  const CVideoInfoTag& tag{*item->GetVideoInfoTag()};
+  if (tag.m_iDbId <= 0 || tag.m_iDbId == oldDbId)
+    return item;
+
+  // the path of a season holds its number
+  const auto idOf{[type = tag.GetMediaType()](const std::string& path) -> long
+                  {
+                    XFILE::VIDEODATABASEDIRECTORY::CQueryParams params;
+                    XFILE::CVideoDatabaseDirectory::GetQueryParams(path, params);
+                    if (type == MEDIA::TYPE::MOVIE)
+                      return params.GetMovieId();
+                    if (type == MEDIA::TYPE::TV_SHOW)
+                      return params.GetTvShowId();
+                    if (type == MEDIA::TYPE::EPISODE)
+                      return params.GetEpisodeId();
+                    if (type == MEDIA::TYPE::MUSIC_VIDEO)
+                      return params.GetMVideoId();
+                    return -1;
+                  }};
+
+  // the id's segment is the first whose path carries it, and may carry the file's extension
+  CURL url{item->GetPath()};
+  std::vector<std::string> segments{StringUtils::Split(url.GetFileName(), '/')};
+  std::string path{url.GetWithoutFilename()};
+  for (auto& segment : segments)
+  {
+    path += segment + "/";
+    if (idOf(path) != oldDbId)
+      continue;
+
+    segment.replace(0, segment.find_first_not_of("0123456789"), std::to_string(tag.m_iDbId));
+    url.SetFileName(StringUtils::Join(segments, "/"));
+    return std::make_shared<CFileItem>(*item, url.Get());
+  }
+  return item;
 }
 
 std::string NormaliseEditionName(const std::string& name)

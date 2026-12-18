@@ -173,6 +173,14 @@ ResumeInformation GetItemResumeInformation(const CFileItem& item);
 std::shared_ptr<CFileItem> LoadVideoFilesFolderInfo(const CFileItem& folder);
 
 /*!
+ \brief A refresh adds a library item again with a new id, which its videodb:// path holds
+ \param item the refreshed item
+ \param oldDbId the item's id before the refresh
+ \return a copy of the item under the path of its new id, or the item if its path keeps no id
+ */
+std::shared_ptr<CFileItem> UpdateMediaId(const std::shared_ptr<CFileItem>& item, int oldDbId);
+
+/*!
  \brief Reduce an edition name to its lower case words, so that two can be compared regardless of
  the punctuation and separators a filesystem allows (ex. "Director's Cut" vs "Directors.Cut").
  Apostrophes are dropped and every other punctuation character becomes a word separator. Non-ascii
