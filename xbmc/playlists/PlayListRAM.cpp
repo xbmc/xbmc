@@ -28,8 +28,7 @@ bool CPlayListRAM::LoadData(std::istream& stream)
     strMMS += stream.get();
 
   CLog::Log(LOGINFO, "Adding element {}", strMMS);
-  CFileItemPtr newItem(new CFileItem(strMMS));
-  newItem->SetPath(strMMS);
+  CFileItemPtr newItem(new CFileItem(strMMS, strMMS));
   Add(newItem);
   return true;
 }

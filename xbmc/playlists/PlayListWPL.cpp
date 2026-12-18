@@ -95,8 +95,7 @@ bool CPlayListWPL::LoadData(std::istream& stream)
       std::string strFileNameClean = URIUtils::SubstitutePath(strFileName);
       CUtil::GetQualifiedFilename(m_strBasePath, strFileNameClean);
       std::string strDescription = URIUtils::GetFileName(strFileNameClean);
-      CFileItemPtr newItem(new CFileItem(strDescription));
-      newItem->SetPath(strFileNameClean);
+      CFileItemPtr newItem(new CFileItem(strFileNameClean, strDescription));
       Add(newItem);
     }
     pMediaElement = pMediaElement->NextSiblingElement();

@@ -118,8 +118,7 @@ bool CPlayListXML::Load( const std::string& strFileName )
          name += " [" + lang + "]";
 
        std::string info = name;
-       CFileItemPtr newItem( new CFileItem(info) );
-       newItem->SetPath(url);
+       CFileItemPtr newItem(new CFileItem(url, info));
 
        // Set language as metadata
        if ( !lang.empty() )
