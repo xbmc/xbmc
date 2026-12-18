@@ -1,6 +1,6 @@
 --- a/lib/Crypto/Util/_raw_api.py
 +++ b/lib/Crypto/Util/_raw_api.py
-@@ -498,20 +498,11 @@
+@@ -555,20 +555,11 @@
      @cdecl, the C function declarations.
      """
  

@@ -1,6 +1,6 @@
 --- a/lib/Crypto/Util/_raw_api.py
 +++ b/lib/Crypto/Util/_raw_api.py
-@@ -302,8 +302,8 @@
+@@ -362,8 +362,8 @@
      _c_ssize_t = ctypes.c_ssize_t
  
      _PyBUF_SIMPLE = 0
@@ -11,7 +11,7 @@
      _py_object = ctypes.py_object
      _c_ssize_p = ctypes.POINTER(_c_ssize_t)
  
-@@ -340,20 +340,17 @@
+@@ -400,20 +400,17 @@
          elif isinstance(data, _buffer_type):
              # memoryview objects can be read-only, which from_buffer()
              # does not accept
