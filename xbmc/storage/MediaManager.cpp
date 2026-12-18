@@ -1767,12 +1767,12 @@ bool CMediaManager::playStubFile(const CFileItem& item)
   strLine2 = CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(436).c_str();
 
   CXBMCTinyXML2 discStubXML;
-  if (discStubXML.LoadFile(item.GetPath()))
+  if (discStubXML.LoadFile(item.GetDynPath()))
   {
     auto* pRootElement = discStubXML.RootElement();
     if (!pRootElement || StringUtils::CompareNoCase(pRootElement->Value(), "discstub") != 0)
       CLog::Log(LOGINFO, "No <discstub> node found for {}. Using default info dialog message",
-                item.GetPath());
+                item.GetDynPath());
     else
     {
       XMLUtils::GetString(pRootElement, "title", strLine1);

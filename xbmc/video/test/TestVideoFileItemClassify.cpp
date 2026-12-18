@@ -16,6 +16,7 @@
 #include "test/TestUtils.h"
 #include "utils/FileExtensionProvider.h"
 #include "utils/FileUtils.h"
+#include "utils/ItemProperties.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "video/VideoFileItemClassify.h"
@@ -73,6 +74,15 @@ const auto discstub_tests = std::array{
 INSTANTIATE_TEST_SUITE_P(TestVideoFileItemClassify,
                          DiscStubTest,
                          testing::ValuesIn(discstub_tests));
+
+TEST(TestVideoFileItemClassify, HybridFolderIsDiscStubByItsFile)
+{
+  CFileItem item("videodb://movies/titles/1/-2/", true);
+  item.SetProperty(ITEM::PROPERTY::IS_HYBRID_FOLDER, true);
+  item.GetVideoInfoTag()->m_strPath = "/home/user/";
+  item.GetVideoInfoTag()->m_strFileNameAndPath = "/home/user/test.disc";
+  EXPECT_TRUE(VIDEO::IsDiscStub(item));
+}
 
 struct VideoClassifyTest
 {

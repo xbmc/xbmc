@@ -7,14 +7,10 @@
  */
 
 #include "FileItem.h"
-#include "utils/ItemProperties.h"
 #include "utils/SaveFileStateJob.h"
-#include "utils/Variant.h"
 #include "video/VideoInfoTag.h"
 
 #include <gtest/gtest.h>
-
-using namespace KODI;
 
 // Playback reads a disc's state back by its label and serial, not by the drive's files
 TEST(TestSaveFileStateJob, ADvdIsTrackedByTheDisc)
@@ -28,8 +24,8 @@ TEST(TestSaveFileStateJob, ADvdIsTrackedByTheDisc)
 // The stack helper reads a resumed stack's state back by the add-on's url
 TEST(TestSaveFileStateJob, AStackAnAddOnResolvedToIsTrackedByTheAddOnsUrl)
 {
-  CFileItem item{"stack:///videos/film-cd1.mkv , /videos/film-cd2.mkv", false};
-  item.SetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL, "plugin://plugin.video.example/?id=1");
+  CFileItem item{"plugin://plugin.video.example/?id=1", false};
+  item.SetDynPath("stack:///videos/film-cd1.mkv , /videos/film-cd2.mkv");
 
   EXPECT_EQ("plugin://plugin.video.example/?id=1", CSaveFileState::ProgressTrackingFileOf(item));
 }

@@ -970,8 +970,12 @@ bool CVideoPlayer::OpenInputStream()
     // find any available external subtitles
     std::vector<std::string> filenames;
 
-    if (!URIUtils::IsUPnP(m_item.GetPath()) &&
-        !m_item.GetProperty("no-ext-subs-scan").asBoolean(false))
+    // A library item's source is the file of its tag
+    const std::string& source{URIUtils::IsVideoDb(m_item.GetPath()) && m_item.HasVideoInfoTag()
+                                  ? m_item.GetVideoInfoTag()->m_strFileNameAndPath
+                                  : m_item.GetPath()};
+
+    if (!URIUtils::IsUPnP(source) && !m_item.GetProperty("no-ext-subs-scan").asBoolean(false))
       CUtil::ScanForExternalSubtitles(m_item.GetSubtitleAnchorPath(), filenames,
                                       m_item.HasVideoInfoTag() ? m_item.GetVideoInfoTag()
                                                                : nullptr);

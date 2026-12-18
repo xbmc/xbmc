@@ -366,5 +366,5 @@ failure:
 
 bool CUPnPDirectory::Resolve(CFileItem& item) const
 {
-  return GetResource(item.GetURL(), item);
+  return GetResource(item.GetDynURL(), item);
 }

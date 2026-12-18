@@ -140,10 +140,8 @@ const char* NavTableOf(MEDIA::TYPE kind)
 // The file a play count is kept for, as SetPlayCount and AddFile find it
 std::string PlayCountFileOf(const CFileItem& item)
 {
-  if (const std::string original{
-          item.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString()};
-      URIUtils::IsPlugin(original))
-    return original;
+  if (URIUtils::IsPlugin(item.GetPath()))
+    return item.GetPath();
   if (CUtil::UseDynPathForAddOrUpdate(item))
     return item.GetDynPath();
   if (IsVideoDb(item) && item.HasVideoInfoTag())
@@ -7781,16 +7779,7 @@ CDateTime CVideoDatabase::SetPlayCount(const CFileItem& item, int count, const C
 
 CDateTime CVideoDatabase::WritePlayCount(const CFileItem& item, int count, const CDateTime& date)
 {
-  int id{-1};
-  if (item.HasProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL) &&
-      URIUtils::IsPlugin(item.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString()))
-  {
-    CFileItem item2(item);
-    item2.SetPath(item.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString());
-    id = AddFile(item2);
-  }
-  else
-    id = AddFile(item);
+  const int id{AddFile(item)};
   if (id < 0)
     return {};
 

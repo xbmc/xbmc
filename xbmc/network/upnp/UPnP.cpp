@@ -26,7 +26,6 @@
 #include "profiles/ProfileManager.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
-#include "utils/ItemProperties.h"
 #include "utils/SystemInfo.h"
 #include "utils/TimeUtils.h"
 #include "utils/URIUtils.h"
@@ -204,11 +203,7 @@ public:
   bool MarkWatched(const CFileItem& item, const bool watched)
   {
     if (watched)
-    {
-      CFileItem temp(item);
-      temp.SetProperty(KODI::ITEM::PROPERTY::ORIGINAL_LISTITEM_URL, item.GetPath());
-      return SaveFileState(temp, CBookmark(), watched);
-    }
+      return SaveFileState(item, CBookmark(), watched);
     else
     {
       m_logger->debug("Marking video item {} as watched", item.GetPath());
@@ -222,8 +217,8 @@ public:
 
   bool SaveFileState(const CFileItem& item, const CBookmark& bookmark, const bool updatePlayCount)
   {
-    std::string path = item.GetProperty(KODI::ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString();
-    if (!item.HasVideoInfoTag() || path.empty())
+    const std::string& path{item.GetPath()};
+    if (!item.HasVideoInfoTag() || !URIUtils::IsUPnP(path))
     {
       return false;
     }
