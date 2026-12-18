@@ -1553,7 +1553,8 @@ int64_t CCurlFile::Seek(int64_t iFilePosition, int iWhence)
       response = Reconnect(nextPos);
     }
 
-    if (response >= 400)
+    // 0: a retry failed before the server responded
+    if (response >= 400 || response == 0)
     {
       CLog::Log(LOGERROR, "CCurlFile::{} - <{}> Seek to {} failed with {}", __FUNCTION__, logUrl,
                 nextPos, response);
