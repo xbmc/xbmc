@@ -1,6 +1,6 @@
 --- a/lib/replace/wscript
 +++ b/lib/replace/wscript
-@@ -663,8 +663,6 @@
+@@ -731,8 +731,6 @@
      conf.CHECK_FUNCS_IN('crypt_r', 'crypt', checklibc=True)
      conf.CHECK_FUNCS_IN('crypt_rn', 'crypt', checklibc=True)
  

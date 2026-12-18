@@ -1,6 +1,6 @@
 --- a/lib/replace/replace.h
 +++ b/lib/replace/replace.h
-@@ -284,7 +284,6 @@
+@@ -298,7 +298,6 @@
  
  #if !defined(HAVE_DECL_ENVIRON)
  # ifdef __APPLE__
