@@ -5030,6 +5030,11 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
     {
       bool enable = (*static_cast<int*>(pData) != 0);
       m_VideoPlayerVideo->EnableSubtitle(enable);
+      // Kept with the menu's stream choices (see UpdateContentState), so that the disc played
+      // without its menu shows what the menu chose
+      if (std::static_pointer_cast<CDVDInputStreamBluray>(m_pInputStream)->GetSupportedMenuType() ==
+          MenuType::NATIVE)
+        m_processInfo->GetVideoSettingsLocked().SetSubtitleVisible(enable);
     }
     break;
     case BD_EVENT_STILL_TIME:
