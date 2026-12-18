@@ -5165,14 +5165,13 @@ bool CMusicDatabase::GetGenresNav(const std::string& strBaseDir,
     // get data from returned rows
     while (!m_pDS->eof())
     {
-      auto pItem{std::make_shared<CFileItem>(m_pDS->fv("genre.strGenre").get_asString())};
-      pItem->GetMusicInfoTag()->SetGenre(m_pDS->fv("genre.strGenre").get_asString());
-      pItem->GetMusicInfoTag()->SetDatabaseId(m_pDS->fv("genre.idGenre").get_asInt(), "genre");
-
       CMusicDbUrl itemUrl = musicUrl;
       std::string strDir = StringUtils::Format("{}/", m_pDS->fv("genre.idGenre").get_asInt());
       itemUrl.AppendPath(strDir);
-      pItem->SetPath(itemUrl.ToString());
+      auto pItem{std::make_shared<CFileItem>(itemUrl.ToString(),
+                                             m_pDS->fv("genre.strGenre").get_asString())};
+      pItem->GetMusicInfoTag()->SetGenre(m_pDS->fv("genre.strGenre").get_asString());
+      pItem->GetMusicInfoTag()->SetDatabaseId(m_pDS->fv("genre.idGenre").get_asInt(), "genre");
 
       pItem->SetFolder(true);
       items.Add(std::move(pItem));
@@ -5282,15 +5281,14 @@ bool CMusicDatabase::GetSourcesNav(const std::string& strBaseDir,
     // get data from returned rows
     while (!m_pDS->eof())
     {
-      auto pItem{std::make_shared<CFileItem>(m_pDS->fv("source.strName").get_asString())};
-      pItem->GetMusicInfoTag()->SetTitle(m_pDS->fv("source.strName").get_asString());
-      pItem->GetMusicInfoTag()->SetDatabaseId(m_pDS->fv("source.idSource").get_asInt(), "source");
-
       CMusicDbUrl itemUrl = musicUrl;
       std::string strDir = StringUtils::Format("{}/", m_pDS->fv("source.idSource").get_asInt());
       itemUrl.AppendPath(strDir);
       itemUrl.AddOption("sourceid", m_pDS->fv("source.idSource").get_asInt());
-      pItem->SetPath(itemUrl.ToString());
+      auto pItem{std::make_shared<CFileItem>(itemUrl.ToString(),
+                                             m_pDS->fv("source.strName").get_asString())};
+      pItem->GetMusicInfoTag()->SetTitle(m_pDS->fv("source.strName").get_asString());
+      pItem->GetMusicInfoTag()->SetDatabaseId(m_pDS->fv("source.idSource").get_asInt(), "source");
 
       pItem->SetFolder(true);
       items.Add(std::move(pItem));
@@ -5361,19 +5359,17 @@ bool CMusicDatabase::GetYearsNav(const std::string& strBaseDir,
     // get data from returned rows
     while (!m_pDS->eof())
     {
-      auto pItem{std::make_shared<CFileItem>(m_pDS->fv(0).get_asString())};
-      pItem->GetMusicInfoTag()->SetYear(m_pDS->fv(0).get_asInt());
-      if (useOriginalYears)
-        pItem->GetMusicInfoTag()->SetDatabaseId(-1, "originalyear");
-      else
-        pItem->GetMusicInfoTag()->SetDatabaseId(-1, "year");
-
       CMusicDbUrl itemUrl = musicUrl;
       std::string strDir = StringUtils::Format("{}/", m_pDS->fv(0).get_asInt());
       itemUrl.AppendPath(strDir);
       if (useOriginalYears)
         itemUrl.AddOption("useoriginalyear", true);
-      pItem->SetPath(itemUrl.ToString());
+      auto pItem{std::make_shared<CFileItem>(itemUrl.ToString(), m_pDS->fv(0).get_asString())};
+      pItem->GetMusicInfoTag()->SetYear(m_pDS->fv(0).get_asInt());
+      if (useOriginalYears)
+        pItem->GetMusicInfoTag()->SetDatabaseId(-1, "originalyear");
+      else
+        pItem->GetMusicInfoTag()->SetDatabaseId(-1, "year");
 
       pItem->SetFolder(true);
       items.Add(std::move(pItem));
@@ -5432,14 +5428,13 @@ bool CMusicDatabase::GetRolesNav(const std::string& strBaseDir,
     while (!m_pDS->eof())
     {
       std::string labelValue = m_pDS->fv("role.strRole").get_asString();
-      auto pItem{std::make_shared<CFileItem>(labelValue)};
-      pItem->GetMusicInfoTag()->SetTitle(labelValue);
-      pItem->GetMusicInfoTag()->SetDatabaseId(m_pDS->fv("role.idRole").get_asInt(), "role");
       CMusicDbUrl itemUrl = musicUrl;
       std::string strDir = StringUtils::Format("{}/", m_pDS->fv("role.idRole").get_asInt());
       itemUrl.AppendPath(strDir);
       itemUrl.AddOption("roleid", m_pDS->fv("role.idRole").get_asInt());
-      pItem->SetPath(itemUrl.ToString());
+      auto pItem{std::make_shared<CFileItem>(itemUrl.ToString(), labelValue)};
+      pItem->GetMusicInfoTag()->SetTitle(labelValue);
+      pItem->GetMusicInfoTag()->SetDatabaseId(m_pDS->fv("role.idRole").get_asInt(), "role");
 
       pItem->SetFolder(true);
       items.Add(std::move(pItem));
@@ -5536,12 +5531,10 @@ bool CMusicDatabase::GetCommonNav(const std::string& strBaseDir,
     while (!m_pDS->eof())
     {
       std::string labelValue = m_pDS->fv(labelField.c_str()).get_asString();
-      auto pItem{std::make_shared<CFileItem>(labelValue)};
-
       CMusicDbUrl itemUrl = musicUrl;
       std::string strDir = StringUtils::Format("{}/", labelValue);
       itemUrl.AppendPath(strDir);
-      pItem->SetPath(itemUrl.ToString());
+      auto pItem{std::make_shared<CFileItem>(itemUrl.ToString(), labelValue)};
 
       pItem->SetFolder(true);
       items.Add(std::move(pItem));
@@ -10415,12 +10408,12 @@ bool CMusicDatabase::GetSources(CFileItemList& items)
           sourcePaths.clear();
         }
         idSource = m_pDS->fv("source.idSource").get_asInt();
-        auto pItem{std::make_shared<CFileItem>(m_pDS->fv("source.strName").get_asString())};
+        // Set item path as source URL encoded multipath too
+        auto pItem{std::make_shared<CFileItem>(m_pDS->fv("source.strMultiPath").get_asString(),
+                                               m_pDS->fv("source.strName").get_asString())};
         pItem->GetMusicInfoTag()->SetDatabaseId(idSource, "source");
         // Set tag URL for "file" property in AudioLibary processing
         pItem->GetMusicInfoTag()->SetURL(m_pDS->fv("source.strMultipath").get_asString());
-        // Set item path as source URL encoded multipath too
-        pItem->SetPath(m_pDS->fv("source.strMultiPath").get_asString());
 
         pItem->SetFolder(true);
         items.Add(std::move(pItem));
@@ -11155,11 +11148,11 @@ bool CMusicDatabase::GetGenresJSON(CFileItemList& items, bool bSources)
         }
         idGenre = m_pDS->fv("genre.idGenre").get_asInt();
         std::string strGenre = m_pDS->fv("genre.strGenre").get_asString();
-        auto pItem{std::make_shared<CFileItem>(strGenre)};
+        auto pItem{std::make_shared<CFileItem>(
+            StringUtils::Format("{}{}/", MUSIC::DB_PATH::GENRES, idGenre), strGenre)};
         pItem->GetMusicInfoTag()->SetTitle(strGenre);
         pItem->GetMusicInfoTag()->SetGenre(strGenre);
         pItem->GetMusicInfoTag()->SetDatabaseId(idGenre, "genre");
-        pItem->SetPath(StringUtils::Format("{}{}/", MUSIC::DB_PATH::GENRES, idGenre));
         pItem->SetFolder(true);
         items.Add(std::move(pItem));
       }
