@@ -2216,6 +2216,19 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
         return nullptr;
       }
 
+      // Menus are drawn by libbluray, which reads the interactive graphics stream itself. FFmpeg
+      // has no codec for it and can probe it as audio that never decodes, stalling playback.
+      if (HDMV_PID_IG_FIRST <= pStream->id && pStream->id <= HDMV_PID_IG_LAST)
+      {
+        CLog::Log(LOGDEBUG,
+                  "CDVDDemuxFFmpeg::AddStream - discarding bluray interactive graphics stream "
+                  "0x{:04x}",
+                  pStream->id);
+        pStream->discard = AVDISCARD_ALL;
+        delete stream;
+        return nullptr;
+      }
+
       // A clip can carry streams that only another playlist sharing it presents, eg. the audio of
       // another cut of a seamless branching disc, which is wrong in the parts of this one
       const auto bluray{std::static_pointer_cast<CDVDInputStreamBluray>(m_pInput)};
