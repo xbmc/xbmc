@@ -23,6 +23,7 @@ public:
   // Player functions
   void AddVideoPicture(const VideoPicture& picture, int index) override;
   void ReleaseBuffer(int idx) override;
+  bool ConfigChanged(const VideoPicture& picture) override;
 
   // Feature support
   CRenderInfo GetRenderInfo() override;

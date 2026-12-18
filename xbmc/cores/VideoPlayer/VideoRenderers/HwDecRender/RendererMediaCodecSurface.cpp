@@ -79,6 +79,13 @@ bool CRendererMediaCodecSurface::Configure(const VideoPicture &picture, float fp
   return true;
 }
 
+bool CRendererMediaCodecSurface::ConfigChanged(const VideoPicture& picture)
+{
+  // Buffers with a surface texture have no video view, so they need the other renderer.
+  const auto* buffer = dynamic_cast<CMediaCodecVideoBuffer*>(picture.videoBuffer);
+  return buffer && buffer->HasSurfaceTexture();
+}
+
 CRenderInfo CRendererMediaCodecSurface::GetRenderInfo()
 {
   CRenderInfo info;
