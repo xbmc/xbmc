@@ -101,6 +101,8 @@ namespace XBMCAddon { namespace xbmc {
 %template() std::vector<XBMCAddon::xbmcgui::ListItem const*>;
 %template() XBMCAddon::Tuple<std::string, std::string>;
 %template() std::vector<XBMCAddon::Tuple<std::string, std::string> >;
+%template() XBMCAddon::Tuple<float, std::string>;
+%template() std::vector<XBMCAddon::Tuple<float, std::string> >;
 %template() XBMCAddon::Alternative<std::string, std::vector<std::string> >;
 %template() XBMCAddon::Alternative<std::string, XBMCAddon::xbmcgui::ListItem const*>;
 %template() std::vector<XBMCAddon::Alternative<std::string, XBMCAddon::xbmcgui::ListItem const*> >;
