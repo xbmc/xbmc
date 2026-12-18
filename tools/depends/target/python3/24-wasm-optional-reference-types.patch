@@ -1,7 +1,7 @@
 diff --git a/Python/emscripten_syscalls.c b/Python/emscripten_syscalls.c
 --- a/Python/emscripten_syscalls.c
 +++ b/Python/emscripten_syscalls.c
-@@ -44,6 +44,8 @@ int __syscall_umask(int mask) {
+@@ -47,6 +47,8 @@ int __syscall_umask(int mask) {
  #include <errno.h>
  #include <fcntl.h>
 
@@ -10,8 +10,7 @@ diff --git a/Python/emscripten_syscalls.c b/Python/emscripten_syscalls.c
  // Variant of EM_JS that does C preprocessor substitution on the body
  #define EM_JS_MACROS(ret, func_name, args, body...)                            \
    EM_JS(ret, func_name, args, body)
-@@ -270,5 +272,6 @@ int __syscall_poll(intptr_t fds, int nfds, int timeout) {
-     }
+@@ -275,4 +277,5 @@ int __syscall_poll(intptr_t fds, int nfds, int timeout) {
      return __block_for_int(p);
  }
 +#endif

@@ -1,6 +1,6 @@
 --- a/Makefile.pre.in
 +++ b/Makefile.pre.in
-@@ -3420,3 +3420,12 @@
+@@ -3559,3 +3559,12 @@
  # Local Variables:
  # mode: makefile
  # End:

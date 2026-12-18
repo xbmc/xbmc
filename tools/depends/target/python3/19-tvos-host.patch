@@ -88,7 +88,7 @@
  PLATFORM_TRIPLET=darwin
 --- a/configure.ac
 +++ b/configure.ac
-@@ -345,6 +345,9 @@
+@@ -361,6 +361,9 @@
  	*-apple-ios*)
  		ac_sys_system=iOS
  		;;
@@ -98,7 +98,7 @@
  	*-*-darwin*)
  		ac_sys_system=Darwin
  		;;
-@@ -763,8 +766,8 @@
+@@ -779,8 +782,8 @@
      esac
    ],[
      case $ac_sys_system in
@@ -109,7 +109,7 @@
          APP_STORE_COMPLIANCE_PATCH="Mac/Resources/app-store-compliance.patch"
          AC_MSG_RESULT([applying default app store compliance patch])
          ;;
-@@ -815,6 +818,26 @@
+@@ -833,6 +836,26 @@
  				;;
  		esac
  		;;
@@ -136,7 +136,7 @@
  	*-*-darwin*)
  		case "$host_cpu" in
  		arm*)
-@@ -907,6 +930,8 @@
+@@ -927,6 +950,8 @@
    # On iOS, defining _POSIX_C_SOURCE also disables platform specific features.
    iOS/*)
      define_xopen_source=no;;
@@ -145,7 +145,7 @@
    # On QNX 6.3.2, defining _XOPEN_SOURCE prevents netdb.h from
    # defining NI_NUMERICHOST.
    QNX/6.3.2)
-@@ -967,6 +992,7 @@
+@@ -987,6 +1012,7 @@
  
  # Record the value of IPHONEOS_DEPLOYMENT_TARGET enforced by the selected host triple.
  AC_SUBST([IPHONEOS_DEPLOYMENT_TARGET])
@@ -153,7 +153,7 @@
  
  # checks for alternative programs
  
-@@ -1010,6 +1036,14 @@
+@@ -1030,6 +1056,14 @@
      AS_VAR_APPEND([CFLAGS], [" -mios-version-min=${IPHONEOS_DEPLOYMENT_TARGET}"])
      AS_VAR_APPEND([LDFLAGS], [" -mios-version-min=${IPHONEOS_DEPLOYMENT_TARGET}"])
    ],
@@ -168,7 +168,7 @@
  )
  
  if test "$ac_sys_system" = "Darwin"
-@@ -1197,6 +1231,7 @@
+@@ -1217,6 +1251,7 @@
  AS_CASE([$ac_sys_system],
    [Darwin*], [MULTIARCH=""],
    [iOS], [MULTIARCH=""],
@@ -176,7 +176,7 @@
    [FreeBSD*], [MULTIARCH=""],
    [MULTIARCH=$($CC --print-multiarch 2>/dev/null)]
  )
-@@ -1218,7 +1253,7 @@
+@@ -1238,7 +1273,7 @@
  dnl use a single "fat" binary at runtime. SOABI_PLATFORM is the component of
  dnl the PLATFORM_TRIPLET that will be used in binary module extensions.
  AS_CASE([$ac_sys_system],
@@ -185,7 +185,7 @@
    [SOABI_PLATFORM=$PLATFORM_TRIPLET]
  )
  
-@@ -3781,7 +3816,7 @@
+@@ -3827,7 +3862,7 @@
  	Linux-android*) LINKFORSHARED="-pie -Xlinker -export-dynamic";;
  	Linux*|GNU*) LINKFORSHARED="-Xlinker -export-dynamic";;
  	# -u libsys_s pulls in all symbols in libsys
@@ -194,7 +194,7 @@
  		LINKFORSHARED="$extra_undefs -framework CoreFoundation"
  
  		# Issue #18075: the default maximum stack size (8MBytes) is too
-@@ -3807,6 +3842,8 @@
+@@ -3853,6 +3888,8 @@
  			LINKFORSHARED="$LINKFORSHARED"
  		elif test $ac_sys_system = "iOS"; then
  			LINKFORSHARED="-Wl,-stack_size,$stack_size $LINKFORSHARED "'$(PYTHONFRAMEWORKDIR)/$(PYTHONFRAMEWORK)'
@@ -203,7 +203,7 @@
  		fi
  		;;
  	OpenUNIX*|UnixWare*) LINKFORSHARED="-Wl,-Bexport";;
-@@ -4313,7 +4350,7 @@
+@@ -4364,7 +4401,7 @@
        dnl when do we need USING_APPLE_OS_LIBFFI?
        ctypes_malloc_closure=yes
      ],
@@ -212,7 +212,7 @@
        ctypes_malloc_closure=yes
      ],
      [sunos5], [AS_VAR_APPEND([LIBFFI_LIBS], [" -mimpure-text"])]
-@@ -5492,9 +5529,9 @@
+@@ -5543,9 +5580,9 @@
  AC_CHECK_FUNCS([ \
    accept4 alarm bind_textdomain_codeset chmod chown clearenv \
    clock closefrom close_range confstr \
@@ -224,7 +224,7 @@
    gai_strerror getegid geteuid getgid getgrent getgrgid getgrgid_r \
    getgrnam_r getgrouplist gethostname getitimer getloadavg getlogin getlogin_r \
    getpeername getpgid getpid getppid getpriority _getpty \
-@@ -5502,8 +5539,7 @@
+@@ -5553,8 +5590,7 @@
    getspnam getuid getwd grantpt if_nameindex initgroups kill killpg lchown linkat \
    lockf lstat lutimes madvise mbrtowc memrchr mkdirat mkfifo mkfifoat \
    mknod mknodat mktime mmap mremap nice openat opendir pathconf pause pipe \
@@ -234,7 +234,7 @@
    pread preadv preadv2 process_vm_readv \
    pthread_cond_timedwait_relative_np pthread_condattr_setclock pthread_init \
    pthread_kill pthread_get_name_np pthread_getname_np pthread_set_name_np \
-@@ -5513,7 +5549,7 @@
+@@ -5564,7 +5600,7 @@
    sched_setparam sched_setscheduler sem_clockwait sem_getvalue sem_open \
    sem_timedwait sem_unlink sendfile setegid seteuid setgid sethostname \
    setitimer setlocale setpgid setpgrp setpriority setregid setresgid \
@@ -243,7 +243,7 @@
    sigfillset siginterrupt sigpending sigrelse sigtimedwait sigwait \
    sigwaitinfo snprintf splice strftime strlcpy strsignal symlinkat sync \
    sysconf sysctlbyname tcgetpgrp tcsetpgrp tempnam timegm times tmpfile \
-@@ -5543,10 +5579,18 @@
+@@ -5636,10 +5672,18 @@
  # found by configure), but either raise a compilation error (because the
  # header definition prevents usage - autoconf doesn't use the headers), or
  # raise an error if used at runtime. Force these symbols off.
@@ -263,7 +263,7 @@
  AC_CHECK_DECL([dirfd],
                [AC_DEFINE([HAVE_DIRFD], [1],
                           [Define if you have the 'dirfd' function or macro.])],
-@@ -5873,21 +5917,23 @@
+@@ -5966,21 +6010,23 @@
                   @%:@include <sys/prctl.h>])]
  )
  # check for openpty, login_tty, and forkpty
@@ -301,7 +301,7 @@
  # check for long file support functions
  AC_CHECK_FUNCS([fseek64 fseeko fstatvfs ftell64 ftello statvfs])
  
-@@ -8082,6 +8128,7 @@
+@@ -8175,6 +8221,7 @@
    NetBSD*) _PYTHREAD_NAME_MAXLEN=15;; # gh-131268
    Darwin) _PYTHREAD_NAME_MAXLEN=63;;
    iOS) _PYTHREAD_NAME_MAXLEN=63;;
@@ -309,7 +309,7 @@
    FreeBSD*) _PYTHREAD_NAME_MAXLEN=19;; # gh-131268
    OpenBSD*) _PYTHREAD_NAME_MAXLEN=23;; # gh-131268
    *) _PYTHREAD_NAME_MAXLEN=;;
-@@ -8106,7 +8153,7 @@
+@@ -8199,7 +8246,7 @@
    [VxWorks*], [PY_STDLIB_MOD_SET_NA([_scproxy], [termios], [grp])],
    dnl The _scproxy module is available on macOS
    [Darwin], [],
