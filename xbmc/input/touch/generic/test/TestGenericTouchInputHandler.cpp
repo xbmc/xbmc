@@ -11,8 +11,9 @@
 
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
+#include <mutex>
 #include <numbers>
-#include <thread>
 
 #include <gtest/gtest.h>
 
@@ -48,11 +49,19 @@ public:
     swipeDirection = direction;
     swipePointers = pointers;
   }
+  // runs on the hold timer thread
   void OnLongPress(float x, float y, int32_t pointers) override
   {
+    std::lock_guard lock(m_longPressMutex);
     ++longPresses;
     longPressPointers = pointers;
     longPressX = x;
+    m_longPressed.notify_all();
+  }
+  bool WaitForLongPress(std::chrono::milliseconds timeout)
+  {
+    std::unique_lock lock(m_longPressMutex);
+    return m_longPressed.wait_for(lock, timeout, [this] { return longPresses > 0; });
   }
   void OnTap(float x, float y, int32_t pointers) override
   {
@@ -72,6 +81,8 @@ public:
   int longPresses = 0;
   int32_t longPressPointers = 0;
   float longPressX = 0.0f;
+  std::mutex m_longPressMutex;
+  std::condition_variable m_longPressed;
   int taps = 0;
   int32_t tapPointers = 0;
   float tapX = 0.0f;
@@ -395,7 +406,7 @@ TEST_F(TestGenericTouchInputHandler, HeldFingerMovementIsNoSwipeOfTheNextGesture
   EXPECT_EQ(m_recorder.swipes, swipes);
 }
 
-//! Disabled because it sleeps through the real 500 ms hold timer, which makes it slow and
+//! Disabled because it waits for the real 500 ms hold timer, which makes it slow and
 //! timing dependent. The tap position test above covers the same state. To run it, pass
 //! --gtest_also_run_disabled_tests.
 TEST_F(TestGenericTouchInputHandler, DISABLED_TwoFingerLongPressAfterTheRestingFingerMoved)
@@ -421,8 +432,7 @@ TEST_F(TestGenericTouchInputHandler, DISABLED_TwoFingerLongPressAfterTheRestingF
   m_handler.UpdateTouchPointer(0, 1000, 800, 13 * frame);
   m_handler.HandleTouchInput(TouchInputDown, 1400, 800, 13 * frame, 1);
 
-  std::this_thread::sleep_for(900ms);
-
+  ASSERT_TRUE(m_recorder.WaitForLongPress(2s));
   EXPECT_EQ(m_recorder.longPresses, 1);
   EXPECT_EQ(m_recorder.longPressPointers, 2);
   EXPECT_FLOAT_EQ(m_recorder.longPressX, 1200.0f);
