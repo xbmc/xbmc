@@ -95,10 +95,9 @@ bool CWin32Directory::GetDirectory(const CURL& url, CFileItemList &items)
 
     // calculation of size and date costs a little on win32
     // so DIR_FLAG_NO_FILE_INFO flag is ignored
-    const auto& item = fileItems.emplace_back(std::make_shared<CFileItem>(itemName));
+    const auto& item = fileItems.emplace_back(std::make_shared<CFileItem>(itemPath, itemName));
 
     item->SetFolder(isDir);
-    item->SetPath(itemPath);
 
     using KODI::TIME::FileTime;
     FileTime localTime{};

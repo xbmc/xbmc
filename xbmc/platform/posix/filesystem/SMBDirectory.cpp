@@ -184,8 +184,7 @@ void AddZeroconfServers(CFileItemList& items)
     if (server.port != SMB_DEFAULT_PORT)
       serverUrl.SetPort(server.port);
 
-    const auto item = std::make_shared<CFileItem>(server.name);
-    item->SetPath(serverUrl.Get());
+    const auto item = std::make_shared<CFileItem>(serverUrl.Get(), server.name);
     item->SetFolder(true);
     items.Add(item);
   }
@@ -271,8 +270,7 @@ bool CSMBDirectory::GetDirectory(const CURL& url, CFileItemList& items)
           if (isDir)
             URIUtils::AddSlashAtEnd(path);
 
-          const auto& item = fileItems.emplace_back(std::make_shared<CFileItem>(name));
-          item->SetPath(path);
+          const auto& item = fileItems.emplace_back(std::make_shared<CFileItem>(path, name));
           item->SetDateTime(GetDirEntryTime(st));
           item->SetFolder(isDir);
           if (!isDir)
@@ -327,8 +325,8 @@ bool CSMBDirectory::GetDirectory(const CURL& url, CFileItemList& items)
               path = URIUtils::AddFileToFolder(path, dirent->name);
               URIUtils::AddSlashAtEnd(path);
 
-              const auto& item = fileItems.emplace_back(std::make_shared<CFileItem>(dirent->name));
-              item->SetPath(path);
+              const auto& item =
+                  fileItems.emplace_back(std::make_shared<CFileItem>(path, dirent->name));
               item->SetFolder(true);
             }
           }
