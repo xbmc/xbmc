@@ -75,7 +75,6 @@
 /xbmc/imagefiles/ @rmrector
 /xbmc/input/ @garbear
 /xbmc/interfaces/builtins/PVR*.* @ksooo
-/xbmc/interfaces/json-rpc/ @malard
 /xbmc/interfaces/json-rpc/PVR*.* @ksooo
 /xbmc/language/i18n/ @CrystalP
 /xbmc/music/ @notspiff
