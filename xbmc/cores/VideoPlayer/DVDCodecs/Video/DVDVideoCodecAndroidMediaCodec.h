@@ -11,6 +11,7 @@
 #include "DVDStreamInfo.h"
 #include "DVDVideoCodec.h"
 #include "cores/VideoPlayer/Buffers/VideoBuffer.h"
+#include "cores/VideoPlayer/DVDCodecs/DVDCodecs.h"
 #include "threads/SingleLock.h"
 #include "threads/Thread.h"
 #include "utils/Geometry.h"
@@ -24,6 +25,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -158,7 +160,9 @@ public:
   VCReturn GetPicture(VideoPicture* pVideoPicture) override;
   const char* GetName() override { return m_formatname.c_str(); }
   void SetCodecControl(int flags) override;
+  void SetPlayerClock(CDVDClock* clock) override { m_playerClock = clock; }
   unsigned GetAllowedReferences() override;
+  void Reopen() override;
 
 protected:
   void Dispose();
@@ -171,6 +175,8 @@ protected:
   int GetOutputPicture(void);
   void ConfigureOutputFormat(CJNIMediaFormat& mediaformat);
   void UpdateFpsDuration();
+  VCReturn GetTunnelPicture(VideoPicture* pVideoPicture);
+  double TunnelVideoDelay();
 
   // surface handling functions
   static void CallbackInitSurfaceTexture(void*);
@@ -209,6 +215,24 @@ protected:
   bool m_render_surface;
   mpeg2_sequence* m_mpeg2_sequence = nullptr;
   bool m_useDTSforPTS = false;
+
+  // tunneled playback: frames are rendered by the codec, synchronized to the audio session
+  CDVDStreamInfo m_openHints;
+  CDVDCodecOptions m_openOptions;
+  bool m_tunnelSupported = false;
+  bool m_tunneled = false;
+  std::atomic<bool> m_tunnelReopen{false};
+  bool m_tunnelDisabled = false;
+  int m_audioSessionId = 0;
+  int64_t m_tunnelNoAudioSince = 0;
+  double m_tunnelLastPts = DVD_NOPTS_VALUE;
+  std::multiset<double> m_tunnelPts;
+  std::multiset<double> m_tunnelDropPts;
+  int64_t m_tunnelLastInput = 0;
+  bool m_tunnelShown = false;
+  bool m_tunnelPaced = false;
+  CDVDClock* m_playerClock = nullptr; // set by VideoPlayerVideo, outlives the codec
+  int64_t m_tunnelPrevCall = 0;
 
   // CJNISurfaceHolderCallback interface
 public:

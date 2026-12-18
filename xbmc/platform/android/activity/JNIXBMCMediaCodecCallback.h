@@ -26,6 +26,7 @@ public:
   ~CJNIXBMCMediaCodecCallback() override;
 
   void Unregister();
+  void Reregister();
 
   static void RegisterNatives(JNIEnv* env);
 

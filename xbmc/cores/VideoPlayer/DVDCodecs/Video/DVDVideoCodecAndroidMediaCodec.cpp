@@ -14,6 +14,7 @@
 
 #include "DVDVideoCodecAndroidMediaCodec.h"
 
+#include "DVDClock.h"
 #include "DVDCodecs/DVDFactoryCodec.h"
 #include "ServiceBroker.h"
 #include "cores/VideoPlayer/Buffers/VideoBuffer.h"
@@ -36,6 +37,7 @@
 #include "windowing/android/AndroidUtils.h"
 #include "windowing/android/WinSystemAndroidGLESContext.h"
 
+#include "platform/android/activity/AndroidTunnel.h"
 #include "platform/android/activity/JNIXBMCSurfaceTextureOnFrameAvailableListener.h"
 #include "platform/android/activity/XBMCApp.h"
 
@@ -49,7 +51,9 @@
 
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
+#include <androidjni/AudioManager.h>
 #include <androidjni/ByteBuffer.h>
+#include <androidjni/Context.h>
 #include <androidjni/MediaCodec.h>
 #include <androidjni/MediaCodecCodecException.h>
 #include <androidjni/MediaCodecCryptoInfo.h>
@@ -461,6 +465,10 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
   }
   m_opened = false;
   m_needSecureDecoder = false;
+  m_openHints = hints;
+  m_openOptions = options;
+  m_tunnelSupported = false;
+  m_tunneled = false;
 
   // mediacodec crashes with null size. Trap this...
   if (!hints.width || !hints.height)
@@ -1000,6 +1008,8 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
           CLog::Log(LOGERROR, "CDVDVideoCodecAndroidMediaCodec::Open cannot create codec");
           continue;
         }
+        m_tunnelSupported = codec_caps.isFeatureSupported(
+            CJNIMediaCodecInfoCodecCapabilities::FEATURE_TunneledPlayback);
         break;
       }
     }
@@ -1048,8 +1058,89 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
   m_videobuffer.iDisplayWidth  = m_hints.width;
   m_videobuffer.iDisplayHeight = m_hints.height;
 
+  if (m_render_surface && !m_needSecureDecoder && !m_tunnelDisabled && m_tunnelSupported &&
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_videoMediaCodecTunneling &&
+      !m_processInfo.IsTunnelingAllowed())
+    CLog::Log(LOGINFO, "CDVDVideoCodecAndroidMediaCodec::Open tunneled playback: false (no RAW "
+                       "passthrough audio expected)");
+  else if (m_render_surface && !m_needSecureDecoder && !m_tunnelDisabled && m_tunnelSupported &&
+           CServiceBroker::GetSettingsComponent()
+               ->GetAdvancedSettings()
+               ->m_videoMediaCodecTunneling)
+  {
+    CJNIAudioManager audioManager(CXBMCApp::getSystemService(CJNIContext::AUDIO_SERVICE));
+    m_audioSessionId = audioManager.generateAudioSessionId();
+    if (xbmc_jnienv()->ExceptionCheck())
+    {
+      xbmc_jnienv()->ExceptionClear();
+      m_audioSessionId = 0;
+    }
+    m_tunneled = m_audioSessionId > 0;
+    CLog::Log(LOGINFO, "CDVDVideoCodecAndroidMediaCodec::Open tunneled playback: {} (session {})",
+              m_tunneled, m_audioSessionId);
+  }
+  m_tunnelPts.clear();
+  m_tunnelLastPts = DVD_NOPTS_VALUE;
+  m_tunnelDropPts.clear();
+  m_tunnelLastInput = 0;
+  m_tunnelNoAudioSince = 0;
+  m_tunnelShown = false;
+  m_tunnelPaced = false;
+  m_tunnelPrevCall = 0;
+
   if (!ConfigureMediaCodec())
+  {
+    if (m_tunneled)
+    {
+      CLog::Log(LOGWARNING,
+                "CDVDVideoCodecAndroidMediaCodec::Open tunneled configure/start failed, "
+                "retrying without tunneled playback");
+      m_tunnelDisabled = true;
+      m_tunneled = false;
+      m_audioSessionId = 0;
+      if (m_codec)
+      {
+        m_codec->setCallback(jni::jhobject(nullptr));
+        xbmc_jnienv()->ExceptionClear();
+        m_codec->release();
+        xbmc_jnienv()->ExceptionClear();
+        m_codec = nullptr;
+      }
+      if (m_crypto)
+      {
+        delete m_crypto;
+        m_crypto = nullptr;
+      }
+      if (m_jnivideoview)
+      {
+        m_jnivideoview->release();
+        m_jnivideoview.reset();
+      }
+      m_bitstream.reset();
+      av_bsf_free(&m_hlgFilter);
+      av_packet_free(&m_hlgPacket);
+      m_state = MEDIACODEC_STATE_STOPPED;
+      m_InstanceGuard.exchange(false);
+      CDVDStreamInfo retryHints = m_openHints;
+      CDVDCodecOptions retryOptions = m_openOptions;
+      return Open(retryHints, retryOptions);
+    }
     goto FAIL;
+  }
+
+  if (m_tunneled)
+  {
+    CAndroidTunnel::SetSessionId(m_audioSessionId);
+    m_processInfo.SetVideoTunneled(true);
+    const bool decodeOnlySupported =
+        CJNIBase::GetSDKVersion() >= 34 && CJNIMediaCodec::BUFFER_FLAG_DECODE_ONLY != 0;
+    m_processInfo.SetVideoSeekToKeyFrame(!decodeOnlySupported);
+  }
+  else
+  {
+    m_processInfo.SetTunnelingAllowed(false);
+    m_processInfo.SetVideoSeekToKeyFrame(false);
+  }
 
   if (m_codecname.starts_with("OMX.Nvidia"))
     m_invalidPTSValue = AV_NOPTS_VALUE;
@@ -1076,6 +1167,7 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
   return true;
 
 FAIL:
+  m_tunneled = false;
   m_InstanceGuard.exchange(false);
   ReleaseSurfaceTexture();
   if (m_crypto)
@@ -1105,6 +1197,19 @@ void CDVDVideoCodecAndroidMediaCodec::Dispose()
     return;
 
   CLog::LogF(LOGDEBUG, "call");
+
+  if (m_tunneled)
+  {
+    CAndroidTunnel::SetSessionId(0);
+    m_processInfo.SetVideoTunneled(false);
+    m_processInfo.SetVideoSeekToKeyFrame(false);
+    m_tunneled = false;
+  }
+  m_tunnelReopen = false;
+  m_tunnelPts.clear();
+  m_tunnelLastPts = DVD_NOPTS_VALUE;
+  m_tunnelDropPts.clear();
+  m_tunnelLastInput = 0;
 
   if (m_videoBufferPool)
   {
@@ -1154,7 +1259,9 @@ void CDVDVideoCodecAndroidMediaCodec::Dispose()
 
 bool CDVDVideoCodecAndroidMediaCodec::AddData(const DemuxPacket &packet)
 {
-  if (!m_opened || m_state == MEDIACODEC_STATE_STOPPED)
+  // tunneled, but the audio cannot be tunneled anymore: keep the packet for the reopened decoder
+  if (!m_opened || m_state == MEDIACODEC_STATE_STOPPED ||
+      (m_tunneled && !m_processInfo.IsTunnelingAllowed()))
     return false;
 
   double pts(packet.pts), dts(packet.dts);
@@ -1335,7 +1442,24 @@ bool CDVDVideoCodecAndroidMediaCodec::AddData(const DemuxPacket &packet)
         m_dtsShift = (dts == DVD_NOPTS_VALUE) ? 0 : dts;
 
       int64_t presentationTimeUs = m_invalidPTSValue;
-      if (pts != DVD_NOPTS_VALUE)
+      double tpts = DVD_NOPTS_VALUE;
+      if (m_tunneled)
+      {
+        // the codec renders by itself against the audio timestamps: keep VideoPlayer's timeline
+        tpts = (pts != DVD_NOPTS_VALUE) ? pts : dts;
+        // a packet without timestamps follows the previous one by a frame
+        // (decode order: approximate for reordered streams, but it keeps the start sync going)
+        if (tpts == DVD_NOPTS_VALUE && m_tunnelLastPts != DVD_NOPTS_VALUE)
+          tpts = m_tunnelLastPts +
+                 std::clamp<double>(m_fpsDuration, DVD_TIME_BASE / 120, DVD_TIME_BASE / 5);
+        // the audio offset delays the video (like the render manager does without tunneling)
+        presentationTimeUs =
+            (tpts != DVD_NOPTS_VALUE)
+                ? static_cast<int64_t>(tpts + TunnelVideoDelay()) + CAndroidTunnel::PTS_OFFSET_US
+                : 0;
+        m_tunnelLastInput = CurrentHostCounter();
+      }
+      else if (pts != DVD_NOPTS_VALUE)
       {
         presentationTimeUs = (pts - m_dtsShift);
         m_useDTSforPTS = false;
@@ -1346,6 +1470,9 @@ bool CDVDVideoCodecAndroidMediaCodec::AddData(const DemuxPacket &packet)
         presentationTimeUs = 0;
 
       int flags = 0;
+      if (m_tunneled && (m_codecControlFlags & DVD_CODEC_CTRL_DROP) &&
+          CJNIBase::GetSDKVersion() >= 34 && CJNIMediaCodec::BUFFER_FLAG_DECODE_ONLY != 0)
+        flags |= CJNIMediaCodec::BUFFER_FLAG_DECODE_ONLY;
       int offset = 0;
 
       if (!cryptoInfo)
@@ -1361,6 +1488,14 @@ bool CDVDVideoCodecAndroidMediaCodec::AddData(const DemuxPacket &packet)
         xbmc_jnienv()->ExceptionDescribe();
         xbmc_jnienv()->ExceptionClear();
         CLog::Log(LOGERROR, "CDVDVideoCodecAndroidMediaCodec::AddData error");
+      }
+      else if (m_tunneled && tpts != DVD_NOPTS_VALUE)
+      {
+        m_tunnelLastPts = tpts;
+        m_tunnelPts.insert(tpts);
+        // the player drops these pictures (before the seek target)
+        if (m_codecControlFlags & DVD_CODEC_CTRL_DROP)
+          m_tunnelDropPts.insert(tpts);
       }
     }
     else
@@ -1378,6 +1513,10 @@ void CDVDVideoCodecAndroidMediaCodec::Reset()
   {
     // now we can flush the actual MediaCodec object
     CLog::Log(LOGDEBUG, "CDVDVideoCodecAndroidMediaCodec::Reset Current state ({})", m_state);
+    // stopped with its surface (app in the background): nothing to flush, surfaceCreated()
+    // configures it again or has it reopened
+    const bool stopped = m_state == MEDIACODEC_STATE_STOPPED;
+    if (!stopped)
     {
       {
         std::lock_guard<std::mutex> lock(m_queueMutex);
@@ -1425,7 +1564,10 @@ void CDVDVideoCodecAndroidMediaCodec::Reset()
       }
     }
 
-    if (m_state == MEDIACODEC_STATE_ERROR)
+    if (stopped)
+    {
+    }
+    else if (m_state == MEDIACODEC_STATE_ERROR)
     {
       {
         std::lock_guard<std::mutex> lock(m_queueMutex);
@@ -1459,6 +1601,14 @@ void CDVDVideoCodecAndroidMediaCodec::Reset()
 
     // Invalidate our local VideoPicture bits
     m_videobuffer.pts = DVD_NOPTS_VALUE;
+    m_tunnelPts.clear();
+    m_tunnelLastPts = DVD_NOPTS_VALUE;
+    m_tunnelDropPts.clear();
+    m_tunnelLastInput = 0;
+    m_tunnelShown = false;
+    m_tunnelPaced = false;
+    m_tunnelPrevCall = 0;
+    m_tunnelNoAudioSince = 0;
 
     m_dtsShift = DVD_NOPTS_VALUE;
 
@@ -1469,6 +1619,12 @@ void CDVDVideoCodecAndroidMediaCodec::Reset()
 
 bool CDVDVideoCodecAndroidMediaCodec::Reconfigure(CDVDStreamInfo &hints)
 {
+  // a tunneled codec is bound to its audio session and start state: open it again
+  if (m_tunneled)
+  {
+    CLog::Log(LOGDEBUG, "CDVDVideoCodecAndroidMediaCodec::Reconfigure: false (tunneled)");
+    return false;
+  }
   // The codec and the bitstream converter are set up with the SPS/PPS of the extradata.
   // The rotation is applied at configure time and Equal() does not compare it.
   if (m_hints.orientation == hints.orientation &&
@@ -1487,8 +1643,29 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecAndroidMediaCodec::GetPicture(VideoPictur
   if (!m_opened)
     return VC_NONE;
 
+  // tunneled, but the audio cannot be tunneled anymore (AddData takes no input): reopen without,
+  // also from an error, but not without a surface (app in the background, see surfaceCreated())
+  if (m_tunneled && !m_processInfo.IsTunnelingAllowed() && m_state != MEDIACODEC_STATE_STOPPED)
+  {
+    CLog::Log(LOGWARNING, "CDVDVideoCodecAndroidMediaCodec: audio cannot be tunneled, reopening "
+                          "without tunneled playback");
+    m_tunnelDisabled = true;
+    return VC_REOPEN;
+  }
+
   if (m_state == MEDIACODEC_STATE_ERROR || m_state == MEDIACODEC_STATE_ENDOFSTREAM)
     return VC_EOF;
+
+  if (m_tunneled)
+  {
+    // the surface came back after the app was in the background, see surfaceCreated()
+    if (m_tunnelReopen.exchange(false))
+    {
+      CLog::Log(LOGINFO, "CDVDVideoCodecAndroidMediaCodec: surface back, reopening the tunnel");
+      return VC_REOPEN;
+    }
+    return GetTunnelPicture(pVideoPicture);
+  }
 
   if (m_OutputDuration < m_fpsDuration || (m_codecControlFlags & DVD_CODEC_CTRL_DRAIN) != 0)
   {
@@ -1543,6 +1720,151 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecAndroidMediaCodec::GetPicture(VideoPictur
     return VC_EOF;
 
   return VC_NONE;
+}
+
+// the audio offset, which the render manager applies to the video; limited so that the decoder
+// timestamps stay positive (they are offset by PTS_OFFSET_US)
+double CDVDVideoCodecAndroidMediaCodec::TunnelVideoDelay()
+{
+  constexpr double MAX_DELAY = DVD_SEC_TO_TIME(5.0);
+  return std::clamp(
+      DVD_SEC_TO_TIME(static_cast<double>(m_processInfo.GetVideoSettings().m_AudioDelay)),
+      -MAX_DELAY, MAX_DELAY);
+}
+
+// Tunneled mode has no output buffers: the codec renders each frame when the audio clock reaches
+// it. VideoPlayer still gets one placeholder picture per frame (in presentation order) so that
+// its clock, the render manager and the video surface position keep working.
+CDVDVideoCodec::VCReturn CDVDVideoCodecAndroidMediaCodec::GetTunnelPicture(
+    VideoPicture* pVideoPicture)
+{
+  constexpr size_t REORDER_DEPTH = 16;
+  constexpr int64_t AUDIO_TIMEOUT_S = 8;
+
+  // fall back when no HW A/V sync audio feeds the tunnel for a while (none at all, or it went
+  // away for good); counted from the first input after open/flush or from the detach
+  // nor while paused: no audio is written then, as after the tunnel reopened during a pause
+  if (CAndroidTunnel::IsAudioAttached() || m_processInfo.GetNewSpeed() == 0.0f)
+    m_tunnelNoAudioSince = 0;
+  else if (m_tunnelNoAudioSince == 0 && m_tunnelLastInput != 0)
+    m_tunnelNoAudioSince = CurrentHostCounter();
+  if (m_tunnelNoAudioSince != 0 &&
+      CurrentHostCounter() - m_tunnelNoAudioSince > AUDIO_TIMEOUT_S * CurrentHostFrequency())
+  {
+    CLog::Log(LOGWARNING, "CDVDVideoCodecAndroidMediaCodec: no HW A/V sync audio joined the "
+                          "tunnel, reopening without tunneled playback");
+    m_tunnelDisabled = true;
+    m_processInfo.SetTunnelingAllowed(false);
+    return VC_REOPEN;
+  }
+
+  const bool drain = (m_codecControlFlags & DVD_CODEC_CTRL_DRAIN) != 0;
+  bool haveInput;
+  {
+    std::lock_guard<std::mutex> lock(m_queueMutex);
+    haveInput = !m_inputBuffers.empty();
+  }
+
+  // The player did not call for a while: it waited for packets that did not come (stalled input).
+  // A call without a picture after such a wait makes it take the stream for a still frame.
+  const int64_t callNow = CurrentHostCounter();
+  const bool playerWaited =
+      m_tunnelPrevCall != 0 && callNow - m_tunnelPrevCall > CurrentHostFrequency() * 3 / 20;
+  m_tunnelPrevCall = callNow;
+
+  // no more input for a while (e.g. the player waits for the start): do not hold pictures back
+  const bool inputStalled = m_tunnelLastInput != 0 &&
+                            CurrentHostCounter() - m_tunnelLastInput > CurrentHostFrequency() / 10;
+  // Once playing, hand the placeholders over shortly before they are due. The decoder takes
+  // input up to the whole audio buffer (~2 s) ahead, but the render manager only has a few
+  // buffers: placeholders that find none are dropped, and the subtitles, which are drawn with the
+  // rendered placeholders, then change late, end early or are missed. The input is not held back.
+  // Pacing starts once the clock runs after open/flush (the player may still drop the first
+  // placeholder while it starts) and then also holds placeholders while the clock is paused
+  // (buffering). Not after the player waited for input (see above), nor in trick play.
+  bool due = true;
+  if (!drain && !playerWaited && m_tunnelShown && !m_tunnelPts.empty() &&
+      CAndroidTunnel::IsAudioAttached())
+  {
+    if (CDVDClock* clock = m_playerClock; clock && clock->GetClockSpeed() > 0)
+    {
+      if (!clock->IsPaused())
+        m_tunnelPaced = true;
+      if (m_tunnelPaced)
+      {
+        const double lead =
+            std::clamp<double>(2.0 * m_fpsDuration, DVD_MSEC_TO_TIME(40), DVD_MSEC_TO_TIME(100));
+        // the render manager presents them later by the audio offset
+        due = *m_tunnelPts.begin() + TunnelVideoDelay() <= clock->GetClock() + lead;
+      }
+    }
+  }
+
+  if (!m_tunnelPts.empty() && due &&
+      (drain || m_tunnelPts.size() > REORDER_DEPTH || !haveInput || inputStalled))
+  {
+    auto first = m_tunnelPts.begin();
+    // the player hands back the previous placeholder, release it like GetOutputPicture does
+    if (pVideoPicture->videoBuffer)
+    {
+      pVideoPicture->videoBuffer->Release();
+      pVideoPicture->videoBuffer = nullptr;
+    }
+    m_videobuffer.videoBuffer = m_videoBufferPool->Get();
+    static_cast<CMediaCodecVideoBuffer*>(m_videobuffer.videoBuffer)
+        ->Set(-1, m_surfaceTexture, m_frameAvailable, m_jnivideoview);
+    m_videobuffer.pts = *first;
+    m_videobuffer.dts = DVD_NOPTS_VALUE;
+    m_tunnelPts.erase(first);
+    bool dropPacket = false;
+    if (auto it = m_tunnelDropPts.find(m_videobuffer.pts); it != m_tunnelDropPts.end())
+    {
+      m_tunnelDropPts.erase(it);
+      dropPacket = true;
+    }
+
+    pVideoPicture->videoBuffer = nullptr;
+    pVideoPicture->SetParams(m_videobuffer);
+    pVideoPicture->videoBuffer = m_videobuffer.videoBuffer;
+    m_videobuffer.videoBuffer = nullptr;
+    // The hardware shows the tunneled frames. The first placeholder after open/flush goes to the
+    // renderer (to complete the player's start sync); the rest must not wait for render buffers,
+    // which are freed by the clock that only starts once the tunnel has video. Once in sync they
+    // are rendered when a buffer is free, for subtitles and the render position.
+    // Placeholders of packets the player drops do not count, the player would drop the one shown.
+    if (dropPacket)
+      pVideoPicture->iFlags |= DVP_FLAG_DROPPED;
+    else if (m_tunnelShown)
+      pVideoPicture->iFlags |= DVP_FLAG_NOWAIT;
+    else
+      m_tunnelShown = true;
+    return VC_PICTURE;
+  }
+
+  if (drain)
+    return VC_EOF;
+
+  if (haveInput)
+    return VC_BUFFER;
+
+  std::unique_lock<std::mutex> lock(m_queueMutex);
+  m_queueCond.wait_for(lock, std::chrono::milliseconds(10), [this]
+                       { return !m_inputBuffers.empty() || m_state == MEDIACODEC_STATE_ERROR; });
+  return m_inputBuffers.empty() ? VC_NONE : VC_BUFFER;
+}
+
+void CDVDVideoCodecAndroidMediaCodec::Reopen()
+{
+  CLog::Log(LOGINFO, "CDVDVideoCodecAndroidMediaCodec::Reopen (tunneling {})",
+            m_tunnelDisabled ? "disabled" : "allowed");
+  CAndroidTunnel::SetOutputLost(true);
+  Dispose();
+  // Dispose() removed this instance from the callback map, Open() does not add it back
+  Reregister();
+  CDVDStreamInfo hints = m_openHints;
+  CDVDCodecOptions options = m_openOptions;
+  if (!Open(hints, options))
+    CLog::Log(LOGERROR, "CDVDVideoCodecAndroidMediaCodec::Reopen failed");
 }
 
 void CDVDVideoCodecAndroidMediaCodec::SetCodecControl(int flags)
@@ -1766,7 +2088,9 @@ bool CDVDVideoCodecAndroidMediaCodec::ConfigureMediaCodec(void)
     // Handle rotation
     mediaformat.setInteger(CJNIMediaFormat::KEY_ROTATION, m_hints.orientation);
     mediaformat.setFeatureEnabled(CJNIMediaCodecInfoCodecCapabilities::FEATURE_TunneledPlayback,
-                                  false);
+                                  m_tunneled);
+    if (m_tunneled)
+      mediaformat.setInteger(CJNIMediaFormat::KEY_AUDIO_SESSION_ID, m_audioSessionId);
     if (m_needSecureDecoder)
       mediaformat.setFeatureEnabled(CJNIMediaCodecInfoCodecCapabilities::FEATURE_SecurePlayback,
                                     true);
@@ -2222,6 +2546,13 @@ void CDVDVideoCodecAndroidMediaCodec::surfaceChanged(CJNISurfaceHolder holder, i
 
 void CDVDVideoCodecAndroidMediaCodec::surfaceCreated(CJNISurfaceHolder holder)
 {
+  // A tunneled codec configured again on the new surface gets no input buffers on some HALs, and
+  // its stop() hangs later. The player opens a new one, bound to the audio session again.
+  if (m_state == MEDIACODEC_STATE_STOPPED && m_tunneled)
+  {
+    m_tunnelReopen = true;
+    return;
+  }
   if (m_state == MEDIACODEC_STATE_STOPPED)
   {
     ConfigureMediaCodec();
