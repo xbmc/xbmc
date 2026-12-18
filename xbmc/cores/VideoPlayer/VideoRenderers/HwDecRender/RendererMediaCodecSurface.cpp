@@ -186,24 +186,3 @@ void CRendererMediaCodecSurface::RenderUpdate(int index, int index2, bool clear,
     m_lastIndex = index;
   }
 }
-
-void CRendererMediaCodecSurface::ReorderDrawPoints()
-{
-  CBaseRenderer::ReorderDrawPoints();
-
-  // Handle orientation
-  switch (m_renderOrientation)
-  {
-    case 90:
-    case 270:
-    {
-      double scale = static_cast<double>(m_surfDestRect.Height() / m_surfDestRect.Width());
-      int diff = static_cast<int>(static_cast<double>(m_surfDestRect.Height()) * scale -
-                                  static_cast<double>(m_surfDestRect.Width())) /
-                 2;
-      m_surfDestRect = CRect(m_surfDestRect.x1 - diff, m_surfDestRect.y1, m_surfDestRect.x2 + diff, m_surfDestRect.y2);
-    }
-    default:
-      break;
-  }
-}
