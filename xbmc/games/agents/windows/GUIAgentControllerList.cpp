@@ -220,8 +220,7 @@ void CGUIAgentControllerList::AddItem(const CAgentController& agentController)
   const ControllerPtr controller = agentController.GetController();
   const std::string& path = agentController.GetPeripheralLocation();
 
-  CFileItemPtr item = std::make_shared<CFileItem>(label);
-  item->SetPath(path);
+  CFileItemPtr item = std::make_shared<CFileItem>(path, label);
   if (controller)
   {
     item->SetProperty(ITEM::PROPERTY::ADDON_ID, controller->ID());

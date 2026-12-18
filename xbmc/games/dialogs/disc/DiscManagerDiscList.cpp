@@ -179,8 +179,7 @@ void CDiscManagerDiscList::UpdateItems()
   // item's discIndex bound to the original model slot for click handling.
   for (const DiscListDisplayRow& row : rows)
   {
-    auto item = std::make_shared<CFileItem>(row.label);
-    item->SetPath(row.path);
+    auto item = std::make_shared<CFileItem>(row.path, row.label);
     item->Select(row.selected);
     item->SetProperty(std::string{ITEM_PROPERTY_DISC_INDEX}, static_cast<int64_t>(row.discIndex));
     item->SetProperty(std::string{ITEM_PROPERTY_IS_NO_DISC}, false);
@@ -198,7 +197,6 @@ void CDiscManagerDiscList::UpdateItems()
   {
     auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
     auto noDiscItem = std::make_shared<CFileItem>(strings.Get(35274)); // "No disc"
-    noDiscItem->SetPath("");
     noDiscItem->Select(discList.IsSelectedNoDisc());
     noDiscItem->SetProperty(std::string{ITEM_PROPERTY_DISC_INDEX},
                             static_cast<int64_t>(discList.Size()));

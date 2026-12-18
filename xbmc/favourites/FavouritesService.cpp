@@ -134,8 +134,7 @@ bool LoadFromFile(const std::string& strPath, CFileItemList& items)
           CFavouritesURL(CExecString(favourite->FirstChild()->Value())).GetURL());
       if (!items.Contains(favURL))
       {
-        const auto item{std::make_shared<CFileItem>(name)};
-        item->SetPath(favURL);
+        const auto item{std::make_shared<CFileItem>(favURL, name)};
         if (thumb)
           item->SetArt(ART::TYPE::THUMB, thumb);
         items.Add(item);

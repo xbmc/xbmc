@@ -499,9 +499,9 @@ bool CProfileManager::DeleteProfile(unsigned int index)
   // Grab the directory before we erase the profile from the vector.
   std::string strDirectory = profile->getDirectory();
 
-  CFileItemPtr item =
-      std::make_shared<CFileItem>(URIUtils::AddFileToFolder(GetUserDataFolder(), strDirectory));
-  item->SetPath(URIUtils::AddFileToFolder(GetUserDataFolder(), strDirectory + "/"));
+  CFileItemPtr item = std::make_shared<CFileItem>(
+      URIUtils::AddFileToFolder(GetUserDataFolder(), strDirectory + "/"),
+      URIUtils::AddFileToFolder(GetUserDataFolder(), strDirectory));
   item->SetFolder(true);
   item->Select(true);
 

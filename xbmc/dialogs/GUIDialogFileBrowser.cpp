@@ -421,8 +421,7 @@ void CGUIDialogFileBrowser::Update(const std::string &strDirectory)
     {
       if (URIUtils::GetParentPath(strDirectory, strParentPath))
       {
-        auto pItem = std::make_shared<CFileItem>("..");
-        pItem->SetPath(strParentPath);
+        auto pItem = std::make_shared<CFileItem>(strParentPath, "..");
         pItem->SetFolder(true);
         pItem->SetIsShareOrDrive(false);
         items.AddFront(pItem, 0);
@@ -433,7 +432,6 @@ void CGUIDialogFileBrowser::Update(const std::string &strDirectory)
       // yes, this is the root of a share
       // add parent path to the virtual directory
       auto pItem = std::make_shared<CFileItem>("..");
-      pItem->SetPath("");
       pItem->SetIsShareOrDrive(false);
       pItem->SetFolder(true);
       items.AddFront(pItem, 0);
@@ -472,16 +470,14 @@ void CGUIDialogFileBrowser::Update(const std::string &strDirectory)
        g_passwordManager.bMasterUser))
   { // we are in the virtual directory - add the "Add Network Location" item
     auto pItem = std::make_shared<CFileItem>(
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(1032));
-    pItem->SetPath("net://");
+        "net://", CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(1032));
     pItem->SetFolder(true);
     m_vecItems->Add(pItem);
   }
   if (m_Directory->GetPath().empty() && m_addSourceSection)
   {
     auto pItem = std::make_shared<CFileItem>(
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(21359));
-    pItem->SetPath("source://");
+        "source://", CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(21359));
     pItem->SetFolder(true);
     m_vecItems->Add(pItem);
   }

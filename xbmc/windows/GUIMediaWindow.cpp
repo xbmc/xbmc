@@ -839,8 +839,7 @@ bool CGUIMediaWindow::GetDirectory(const std::string &strDirectory, CFileItemLis
 
   if (!bHideParent)
   {
-    CFileItemPtr pItem(new CFileItem(".."));
-    pItem->SetPath(strParentPath);
+    CFileItemPtr pItem(new CFileItem(strParentPath, ".."));
     pItem->SetFolder(true);
     pItem->SetIsShareOrDrive(false);
     items.AddFront(pItem, 0);
@@ -990,8 +989,7 @@ bool CGUIMediaWindow::Update(const std::string &strDirectory, bool updateFilterP
   {
     const std::string& strLabel =
         CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(showLabel);
-    CFileItemPtr pItem(new CFileItem(strLabel));
-    pItem->SetPath(ITEM::PLACEHOLDER::ADD_SOURCE);
+    CFileItemPtr pItem(new CFileItem(ITEM::PLACEHOLDER::ADD_SOURCE, strLabel));
     pItem->SetArt(ART::TYPE::ICON, ART::DEFAULT::ADD_SOURCE);
     pItem->SetLabel(strLabel);
     pItem->SetLabelPreformatted(true);
@@ -2104,8 +2102,7 @@ void CGUIMediaWindow::OnFilterItems(const std::string &filter)
   // fileitems settings.
   if (m_vecItems->IsEmpty())
   {
-    CFileItemPtr pItem(new CFileItem(".."));
-    pItem->SetPath(m_history.GetParentPath());
+    CFileItemPtr pItem(new CFileItem(m_history.GetParentPath(), ".."));
     pItem->SetFolder(true);
     pItem->SetIsShareOrDrive(false);
     m_vecItems->AddFront(pItem, 0);

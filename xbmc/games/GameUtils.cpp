@@ -270,7 +270,6 @@ bool CGameUtils::ChooseAndSetDefaultGameClient(const CFileItem& item)
   {
     CFileItemPtr noneItem = std::make_shared<CFileItem>(
         CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(231)); // "None"
-    noneItem->SetPath("");
     items.Add(std::move(noneItem));
   }
 
