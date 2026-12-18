@@ -710,3 +710,12 @@ bool CVariant::isMember(const std::string &key) const
                                [](const auto&) { return false; }},
                     m_data);
 }
+
+const CVariant* CVariant::find(const std::string& key) const
+{
+  const VariantMap* map = std::get_if<VariantMap>(&m_data);
+  if (!map)
+    return nullptr;
+  auto it = map->find(key);
+  return it != map->end() ? &it->second : nullptr;
+}

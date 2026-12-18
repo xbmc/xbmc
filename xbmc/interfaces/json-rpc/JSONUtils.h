@@ -163,7 +163,9 @@ namespace JSONRPC
                                         const std::string& key,
                                         unsigned int position)
     {
-      return IsValueMember(parameterObject, key) ? parameterObject[key] : parameterObject[position];
+      if (const CVariant* value = parameterObject.find(key))
+        return *value;
+      return parameterObject[position];
     }
 
     /*!
@@ -186,11 +188,11 @@ namespace JSONRPC
                                         unsigned int position,
                                         const CVariant& fallback)
     {
-      return IsValueMember(parameterObject, key)
-                 ? parameterObject[key]
-                 : ((parameterObject.isArray() && parameterObject.size() > position)
-                        ? parameterObject[position]
-                        : fallback);
+      if (const CVariant* value = parameterObject.find(key))
+        return *value;
+      return (parameterObject.isArray() && parameterObject.size() > position)
+                 ? parameterObject[position]
+                 : fallback;
     }
 
     /*!
@@ -426,7 +428,8 @@ namespace JSONRPC
 
     static inline bool ParameterNotNull(const CVariant& parameterObject, const std::string& key)
     {
-      return parameterObject.isMember(key) && !parameterObject[key].isNull();
+      const CVariant* value = parameterObject.find(key);
+      return value && !value->isNull();
     }
 
     /*!
