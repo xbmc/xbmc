@@ -16,7 +16,7 @@ class CVideoLayerBridgeDRMPRIME;
 class CRendererDRMPRIME : public CBaseRenderer
 {
 public:
-  CRendererDRMPRIME() = default;
+  CRendererDRMPRIME();
   ~CRendererDRMPRIME() override;
 
   // Registration
