@@ -1522,11 +1522,14 @@ int64_t CCurlFile::Seek(int64_t iFilePosition, int iWhence)
   // error, possibly until it has released the connection closed above
   if (response >= 400 && (fileSize == 0 || nextPos < fileSize))
   {
+    // m_url can be a redirect target whose query holds a signature
+    const std::string logUrl = CURL::GetRedacted(CURL(m_url).GetWithoutOptions());
+
     if (m_multisession)
     {
       CLog::Log(LOGWARNING,
                 "CCurlFile::{} - <{}> Reconnect for seek failed with {}, disabling multi session",
-                __FUNCTION__, CURL::GetRedacted(m_url), response);
+                __FUNCTION__, logUrl, response);
       if (m_oldState)
       {
         delete m_state;
@@ -1534,7 +1537,7 @@ int64_t CCurlFile::Seek(int64_t iFilePosition, int iWhence)
         m_oldState = nullptr;
       }
       m_multisession = false;
-      return Seek(iFilePosition, iWhence);
+      return Seek(nextPos, SEEK_SET);
     }
 
     const int maxRetries =
@@ -1544,7 +1547,7 @@ int64_t CCurlFile::Seek(int64_t iFilePosition, int iWhence)
       const auto delay = 500ms * (1 << retry);
       CLog::Log(LOGWARNING,
                 "CCurlFile::{} - <{}> Reconnect for seek failed with {}, retry in {} ms",
-                __FUNCTION__, CURL::GetRedacted(m_url), response, delay.count());
+                __FUNCTION__, logUrl, response, delay.count());
       m_state->Disconnect();
       KODI::TIME::Sleep(delay);
       response = Reconnect(nextPos);
@@ -1552,8 +1555,8 @@ int64_t CCurlFile::Seek(int64_t iFilePosition, int iWhence)
 
     if (response >= 400)
     {
-      CLog::Log(LOGERROR, "CCurlFile::{} - <{}> Seek to {} failed with {}", __FUNCTION__,
-                CURL::GetRedacted(m_url), nextPos, response);
+      CLog::Log(LOGERROR, "CCurlFile::{} - <{}> Seek to {} failed with {}", __FUNCTION__, logUrl,
+                nextPos, response);
       // Leave the state disconnected: FillBuffer() must not reconnect at position 0, and the
       // next Seek() must not match the current position
       m_state->Disconnect();
