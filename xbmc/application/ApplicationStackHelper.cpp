@@ -295,7 +295,7 @@ bool CApplicationStackHelper::UpdateDiscStackAndTimes(const CFileItem& playedFil
     const std::chrono::milliseconds startPartTime{haveTimes ? times.back() : 0ms};
     const std::chrono::milliseconds totalTime{startPartTime + thisPartTime};
     CLog::LogF(LOGDEBUG, "Updating stack total time to {}ms (was {}ms)", totalTime.count(),
-               thisPartTime.count());
+               startPartTime.count());
 
     // Add this part's time to end of stacktimes
     times.emplace_back(totalTime);
