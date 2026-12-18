@@ -86,8 +86,6 @@ bool CPlayListXSPF::Load(const std::string& strFileName)
     {
       std::string label = GetXMLText(pCurTrack->FirstChildElement(TITLE_TAGNAME));
 
-      CFileItemPtr newItem(new CFileItem(label));
-
       CURL uri(location);
 
       // at the time of writing CURL doesn't handle file:// URI scheme the way
@@ -115,15 +113,9 @@ bool CPlayListXSPF::Load(const std::string& strFileName)
         StringUtils::Replace(localpath, "/", "\\");
 #endif
         localpath = URIUtils::GetRealPath(localpath);
-
-        newItem->SetPath(localpath);
-      }
-      else
-      {
-        newItem->SetURL(uri);
       }
 
-      Add(newItem);
+      Add(std::make_shared<CFileItem>(localpath.empty() ? uri.Get() : localpath, label));
     }
 
     pCurTrack = pCurTrack->NextSiblingElement(TRACK_TAGNAME);

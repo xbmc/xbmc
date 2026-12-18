@@ -112,18 +112,15 @@ bool CWinLibraryDirectory::GetDirectory(const CURL& url, CFileItemList& items)
     IStorageItem item = vectorView.GetAt(i);
     std::string itemName = FromW(item.Name().c_str());
 
-    CFileItemPtr pItem(new CFileItem(itemName));
-    pItem->SetFolder((item.Attributes() & FileAttributes::Directory) == FileAttributes::Directory);
+    const bool isFolder{(item.Attributes() & FileAttributes::Directory) ==
+                        FileAttributes::Directory};
+    CFileItemPtr pItem(new CFileItem(isFolder ? path + itemName + "/" : path + itemName, itemName));
+    pItem->SetFolder(isFolder);
     IStorageItemProperties storageItemProperties = item.as<IStorageItemProperties>();
     if (item != nullptr)
     {
       pItem->SetTitle(FromW(storageItemProperties.DisplayName().c_str()));
     }
-
-    if (pItem->IsFolder())
-      pItem->SetPath(path + itemName + "/");
-    else
-      pItem->SetPath(path + itemName);
 
     if (itemName.front() == '.')
       pItem->SetProperty("file:hidden", true);

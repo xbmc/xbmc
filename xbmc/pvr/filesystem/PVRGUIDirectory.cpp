@@ -462,9 +462,9 @@ void GetGetRecordingsSubDirectories(const CPVRRecordingsPath& recParentPath,
     std::shared_ptr<CFileItem> item;
     if (!results.Contains(strFilePath))
     {
-      item = std::make_shared<CFileItem>(strCurrent, true);
-      item->SetPath(strFilePath);
-      item->SetLabel(strCurrent);
+      item = std::make_shared<CFileItem>(strFilePath, strCurrent);
+      item->SetFolder(true);
+      item->FillInMimeType(false);
       item->SetLabelPreformatted(true);
       item->SetDateTime(recording->RecordingTimeAsLocalTime());
       item->SetProperty(KODI::ITEM::PROPERTY::TOTAL_EPISODES, 0);
