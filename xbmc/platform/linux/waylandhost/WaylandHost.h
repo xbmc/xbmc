@@ -11,6 +11,8 @@
 #include "threads/CriticalSection.h"
 #include "threads/Thread.h"
 
+#include "platform/posix/utils/FileHandle.h"
+
 #include <cstdint>
 #include <ctime>
 #include <functional>
@@ -86,11 +88,63 @@ public:
    */
   virtual void OnClientExited(pid_t pid, int status) = 0;
 
+  // kodi_web_v1, what the web client reports; an observer may ignore any of it
+  virtual void OnWebClientReady() {}
+  virtual void OnWebViewCreated(const std::string& profile, CWaylandSurface& surface) {}
+  virtual void OnWebViewUnavailable(const std::string& profile, const std::string& message) {}
+  virtual void OnWebFilterListPrepared(const std::string& name, bool prepared) {}
+  virtual void OnWebFilterListProgress(const std::string& name,
+                                       uint32_t stage,
+                                       uint32_t done,
+                                       uint32_t total)
+  {
+  }
+  virtual void OnWebViewUrl(const std::string& profile, const std::string& url) {}
+  virtual void OnWebViewTitle(const std::string& profile, const std::string& title) {}
+  virtual void OnWebViewProgress(const std::string& profile, uint32_t percent) {}
+  virtual void OnWebViewNavigationState(const std::string& profile,
+                                        bool canGoBack,
+                                        bool canGoForward)
+  {
+  }
+  virtual void OnWebViewError(const std::string& profile, uint32_t code, const std::string& message)
+  {
+  }
+  virtual void OnWebViewExit(const std::string& profile) {}
+  virtual void OnWebViewMediaState(const std::string& profile, bool video, bool audio, bool paused)
+  {
+  }
+  virtual void OnWebViewDestroyed(const std::string& profile) {}
+  virtual void OnWebViewTextFieldActivated(const std::string& profile, const std::string& text) {}
+
   // zwp_text_input_v3: a text field of the focused page takes the focus,
   // then reports its text and caret after every change
   virtual void OnTextInputEnabled(const TextInputState& state) {}
   virtual void OnTextInputUpdated(const TextInputState& state) {}
   virtual void OnTextInputDisabled() {}
+};
+
+enum class WebNavigation
+{
+  BACK,
+  FORWARD,
+  RELOAD,
+  STOP,
+};
+
+enum class WebViewError
+{
+  LOAD_FAILED,
+  TLS_FAILED,
+  ENGINE_CRASHED,
+  UNRESPONSIVE,
+  CONFIG_FAILED,
+};
+
+enum class WebFilterListStage
+{
+  CONVERT,
+  COMPILE,
 };
 
 struct WaylandHostConfig
@@ -208,11 +262,68 @@ public:
    */
   void FrameDone();
 
+  // kodi_web_v1, what Kodi asks of the web client; any thread
+  void WebWantView(std::string profile, std::string uplink);
+  void WebViewLoadUrl(std::string profile, std::string url);
+  void WebViewNavigate(std::string profile, WebNavigation action);
+  void WebViewSetActive(std::string profile, bool active);
+  void WebViewClose(std::string profile);
+  void WebViewSetUserAgent(std::string profile, std::string userAgent);
+  void WebViewSetViewport(std::string profile, uint32_t width, uint32_t height);
+  void WebViewSetSoftwareVideoDecoding(std::string profile, bool allowed);
+
   /*!
    * \brief Replace the surrounding text the enabled text input last reported;
    * any thread
    */
   void TextInputCommit(std::string text);
+
+  /*!
+   * \brief Hand the client a script or filter; any thread
+   */
+  void WebViewAddUserScript(std::string profile,
+                            std::string name,
+                            UTILS::POSIX::CFileHandle fd,
+                            uint32_t size);
+  void WebViewAddContentFilter(std::string profile,
+                               std::string name,
+                               UTILS::POSIX::CFileHandle fd,
+                               uint32_t size);
+
+  /*!
+   * \brief Apply a shared content filter list to a view; any thread
+   */
+  void WebViewAddContentFilterList(std::string profile, std::string name);
+
+  /*!
+   * \brief Keep a shared content filter list, in Adblock Plus syntax, for
+   * the web client, which gets it now and whenever it binds again; an empty
+   * path drops the list; any thread
+   */
+  void WebSetContentFilterList(std::string name, std::string path);
+
+  /*!
+   * \brief Tell the web client the direction the user's language is written
+   * in, now and whenever it binds again; any thread
+   */
+  void WebSetLayoutDirection(bool rightToLeft);
+
+  /*!
+   * \brief Have the web client discard a profile's storage, now or once it
+   * binds, until it reports that it has; any thread
+   */
+  void WebClearProfile(std::string profile);
+
+  static bool IsValidWebProfile(const std::string& profile);
+
+  struct WebView
+  {
+    CWaylandHost* host{nullptr};
+    wl_resource* resource{nullptr};
+    std::string profile;
+    CWaylandSurface* surface{nullptr};
+    bool active{false};
+  };
 
   struct TextInput
   {
@@ -227,6 +338,28 @@ public:
 
   // host thread only
   wl_display* GetDisplay() const { return m_display; }
+  void OnWebManagerBound(wl_resource* manager);
+  void OnWebManagerUnbound(wl_resource* manager);
+  void OnWebClientReady();
+  void OnWebViewCreate(wl_client* client,
+                       wl_resource* manager,
+                       uint32_t id,
+                       const char* profile,
+                       wl_resource* surfaceResource);
+  void OnWebViewUnavailable(const char* profile, const char* message);
+  void OnWebFilterListPrepared(const char* name, bool prepared);
+  void OnWebFilterListProgress(const char* name, uint32_t stage, uint32_t done, uint32_t total);
+  void OnWebProfileCleared(const char* profile);
+  void OnWebViewUrl(WebView& view, const char* url);
+  void OnWebViewTitle(WebView& view, const char* title);
+  void OnWebViewFavicon(WebView& view, wl_resource* buffer);
+  void OnWebViewProgress(WebView& view, uint32_t percent);
+  void OnWebViewNavigationState(WebView& view, uint32_t canGoBack, uint32_t canGoForward);
+  void OnWebViewError(WebView& view, uint32_t code, const char* message);
+  void OnWebViewExit(WebView& view);
+  void OnWebViewMediaState(WebView& view, bool video, bool audio, bool paused);
+  void OnWebViewTextFieldActivated(WebView& view, const char* text);
+  void OnWebViewResourceDestroyed(WebView& view);
   void AddTextInput(wl_client* client, uint32_t version, uint32_t id);
   void OnTextInputEnable(TextInput& input, bool enable);
   void OnTextInputSurroundingText(TextInput& input,
@@ -315,9 +448,18 @@ private:
   static void BindLinuxDmabuf(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void BindPresentation(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void BindTextInputManager(wl_client* client, void* data, uint32_t version, uint32_t id);
+  static void BindWebManager(wl_client* client, void* data, uint32_t version, uint32_t id);
 
+  WebView* FindWebView(const std::string& profile);
+  WebView* WebViewOf(const CWaylandSurface* surface);
+  bool ViewInFront(WebView& view) const;
+  void DoWebViewSetActive(WebView& view, bool active);
   void SendTextInputFocus(CWaylandSurface* surface, bool entered);
   void ResetTextInput(TextInput& input);
+  void SendWebViewFile(
+      const std::string& profile, const std::string& name, int fd, uint32_t size, bool script);
+  void SendContentFilterList(const std::string& name, const std::string& path);
+  void SendLayoutDirection();
 
   IWaylandHostObserver& m_observer;
   // changed only on the host thread
@@ -333,6 +475,13 @@ private:
 
   std::list<Client> m_clients;
   std::list<CWaylandSurface*> m_surfaces;
+  wl_resource* m_webManager{nullptr};
+  std::list<WebView> m_views;
+  std::map<std::string, std::string> m_filterLists;
+  // the lists the web client bound last has prepared
+  std::set<std::string> m_preparedFilterLists;
+  bool m_rightToLeft{false};
+  std::set<std::string> m_profilesToClear;
   std::list<TextInput> m_textInputs;
   std::list<wl_resource*> m_outputs;
   std::list<wl_resource*> m_keyboards;
