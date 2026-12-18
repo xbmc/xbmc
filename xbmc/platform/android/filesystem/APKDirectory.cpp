@@ -69,12 +69,10 @@ bool CAPKDirectory::GetDirectory(const CURL& url, CFileItemList &items)
     if (zip_stat_index(zip_archive, zip_index, zip_flags, &sb) != -1)
     {
       g_charsetConverter.unknownToUTF8(test_name);
-      CFileItemPtr pItem(new CFileItem(test_name));
+      CFileItemPtr pItem(new CFileItem(host + "/" + test_name, test_name.substr(path.size())));
       pItem->SetSize(sb.size);
       pItem->SetDateTime(sb.mtime);
       pItem->SetFolder(dir_marker > 0);
-      pItem->SetPath(host + "/" + test_name);
-      pItem->SetLabel(test_name.substr(path.size()));
       items.Add(pItem);
     }
   }

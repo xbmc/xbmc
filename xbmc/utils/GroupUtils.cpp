@@ -73,20 +73,18 @@ bool GroupUtils::Group(GroupBy groupBy, const std::string &baseDir, const CFileI
         continue;
       }
 
-      CFileItemPtr pItem(
-          new CFileItem((*set->second.begin())->GetVideoInfoTag()->m_set.GetTitle()));
-      pItem->GetVideoInfoTag()->m_iDbId = set->first;
-      pItem->GetVideoInfoTag()->SetMediaType(MEDIA::TYPE::VIDEO_COLLECTION);
-
       std::string basePath = StringUtils::Format("{}{}/", VIDEO::DB_PATH::MOVIE_SETS, set->first);
       CVideoDbUrl videoUrl;
-      if (!videoUrl.FromString(basePath))
-        pItem->SetPath(basePath);
-      else
+      if (videoUrl.FromString(basePath))
       {
         videoUrl.AddOptions((*set->second.begin())->GetURL().GetOptions());
-        pItem->SetPath(videoUrl.ToString());
+        basePath = videoUrl.ToString();
       }
+
+      CFileItemPtr pItem(
+          new CFileItem(basePath, (*set->second.begin())->GetVideoInfoTag()->m_set.GetTitle()));
+      pItem->GetVideoInfoTag()->m_iDbId = set->first;
+      pItem->GetVideoInfoTag()->SetMediaType(MEDIA::TYPE::VIDEO_COLLECTION);
       pItem->SetFolder(true);
 
       CVideoInfoTag* setInfo = pItem->GetVideoInfoTag();
