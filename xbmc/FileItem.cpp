@@ -277,7 +277,12 @@ CFileItem::CFileItem(const std::shared_ptr<CPVRRecording>& record)
 }
 
 CFileItem::CFileItem(const std::shared_ptr<CPVRTimerInfoTag>& timer)
-  : m_strPath(timer->Path()),
+  : CFileItem(timer->Path(), timer)
+{
+}
+
+CFileItem::CFileItem(std::string_view path, const std::shared_ptr<CPVRTimerInfoTag>& timer)
+  : m_strPath(path),
     m_dateTime(timer->StartAsLocalTime()),
     m_bCanQueue(false),
     m_pvrTimerInfoTag(timer)
