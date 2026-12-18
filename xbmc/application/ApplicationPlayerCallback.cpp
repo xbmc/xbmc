@@ -159,7 +159,7 @@ void UpdateRemovableBlurayPath(CFileItem& fileItem, bool updateStreamDetails)
       if (!url.Get().empty())
       {
         url.SetFileName(fileUrl.GetFileName());
-        fileItem.SetPath(url.Get());
+        fileItem = CFileItem{fileItem, url.Get()};
         fileItem.SetDynPath("");
 #ifdef HAS_OPTICAL_DRIVE
         CServiceBroker::GetMediaManager().ResetBlurayPlaylistStatus();
