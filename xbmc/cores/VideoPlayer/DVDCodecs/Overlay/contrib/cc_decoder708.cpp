@@ -6,6 +6,7 @@
 
 #include "utils/log.h"
 
+#include <algorithm>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -198,7 +199,10 @@ void printTVtoBuf (cc708_service_decoder *decoder)
       break;
   }
   if (empty)
+  {
+    decoder->text[0] = '\0';
     return; // Nothing to write
+  }
 
   for (unsigned char(&row)[I708_SCREENGRID_COLUMNS + 1] : decoder->tv.chars)
   {
@@ -300,10 +304,8 @@ void updateScreen (cc708_service_decoder *decoder)
     default: // Shouldn't happen, but skip the window just in case
       continue;
     }
-    if (top<0)
-      top=0;
-    if (left<0)
-      left=0;
+    top = std::clamp(top, 0, I708_SCREENGRID_ROWS - wnd[i]->row_count);
+    left = std::clamp(left, 0, I708_SCREENGRID_COLUMNS - wnd[i]->col_count);
     int copyrows=top + wnd[i]->row_count >= I708_SCREENGRID_ROWS ?
         I708_SCREENGRID_ROWS - top : wnd[i]->row_count;
     int copycols=left + wnd[i]->col_count >= I708_SCREENGRID_COLUMNS ?
@@ -313,7 +315,13 @@ void updateScreen (cc708_service_decoder *decoder)
       memcpy (decoder->tv.chars[top+j],wnd[i]->rows[j],copycols);
     }
   }
+
+  // CDVDDemuxCC adds a stream for a service on its first report, and stops decoding 608 once a
+  // 708 service has one
+  const bool wasEmpty = decoder->textlen == 0;
   printTVtoBuf(decoder);
+  if (wasEmpty && decoder->textlen == 0)
+    return;
   decoder->callback(decoder->service, decoder->userdata);
 }
 
@@ -398,6 +406,12 @@ int handle_708_extended_char (cc708_service_decoder *decoder, unsigned char *dat
 
 void process_cr (cc708_service_decoder *decoder)
 {
+  if (decoder->current_window == -1)
+    return;
+
+  const bool lastRow = decoder->windows[decoder->current_window].pen_row + 1 >=
+                       decoder->windows[decoder->current_window].row_count;
+
   switch (decoder->windows[decoder->current_window].attribs.print_dir)
   {
   case pd_left_to_right:
@@ -422,8 +436,9 @@ void process_cr (cc708_service_decoder *decoder)
     break;
   }
 
-  if (decoder->windows[decoder->current_window].anchor_point == anchorpoint_bottom_left ||
-      decoder->windows[decoder->current_window].anchor_point == anchorpoint_bottom_center)
+  if (lastRow &&
+      (decoder->windows[decoder->current_window].anchor_point == anchorpoint_bottom_left ||
+       decoder->windows[decoder->current_window].anchor_point == anchorpoint_bottom_center))
   {
     rollupWindow(decoder, decoder->current_window);
     updateScreen(decoder);
@@ -649,6 +664,10 @@ void handle_708_DFx_DefineWindow (cc708_service_decoder *decoder, int window, un
   if (decoder->windows[window].is_defined &&
       memcmp (decoder->windows[window].commands, data+1, 6)==0)
   {
+    // Encoders repeat a definition to select its window. Its visibility may still differ, as
+    // ToggleWindows, HideWindows and DisplayWindows don't change the definition.
+    decoder->windows[window].visible = (data[1] >> 5) & 0x1;
+    handle_708_CWx_SetCurrentWindow(decoder, window);
     return;
   }
   decoder->windows[window].number=window;
@@ -994,22 +1013,8 @@ void process_service_block (cc708_service_decoder *decoder, unsigned char *data,
     i+=used;
   }
 
-  // update rollup windows
-  int update = 0;
-  for (e708Window& window : decoder->windows)
-  {
-    if (window.is_defined && window.visible &&
-      (window.anchor_point == anchorpoint_bottom_left ||
-      window.anchor_point == anchorpoint_bottom_center))
-    {
-      update++;
-      break;
-    }
-  }
-  if (update)
-  {
-    updateScreen(decoder);
-  }
+  // Report even an unchanged screen: the overlay shows a caption for 20 s after each report of it
+  updateScreen(decoder);
 }
 
 bool check_current_packet_complete (cc708_service_decoder *decoders)
@@ -1161,6 +1166,7 @@ void ccx_decoders_708_init(cc708_service_decoder *decoders, void (*handler)(int 
     decoders[i].callback = handler;
     decoders[i].userdata = userdata;
     decoders[i].parent = parent;
+    decoders[i].textlen = 0;
   }
   decoders[0].parent->m_cc608decoder->callback = handler;
   decoders[0].parent->m_cc608decoder->userdata = userdata;
