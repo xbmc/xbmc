@@ -1111,13 +1111,50 @@ void CVideoPlayer::UpdateHasVideoAudio()
     m_HasAudio = false;
 }
 
+bool CVideoPlayer::TunnelAudioExpected()
+{
+  if (m_playerOptions.videoOnly || !m_pDemuxer || !m_pInputStream ||
+      CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_VIDEOPLAYER_USEDISPLAYASCLOCK) ||
+      (m_pInputStream->IsRealtime() && !m_pInputStream->AllowsRealtimeAudioPassthrough()))
+    return false;
+
+  PredicateAudioFilter af(m_processInfo->GetVideoSettings().m_AudioStream,
+                          m_playerOptions.preferStereo);
+  const auto streams = m_SelectionStreams.Get(StreamType::AUDIO, af);
+  if (streams.empty() || STREAM_SOURCE_MASK(streams.front().source) != STREAM_SOURCE_DEMUX)
+    return false;
+
+  const SelectionStream& selected = streams.front();
+  const CDemuxStream* stream = m_pDemuxer->GetStream(selected.demuxerId, selected.id);
+  if (!stream || stream->disabled)
+    return false;
+
+  const bool expected = m_processInfo->SupportsAudioTunneling(selected.codecId);
+  if (expected)
+    CLog::Log(LOGINFO, "VideoPlayer: tunneled playback possible (audio stream {} {})", selected.id,
+              selected.codec);
+  return expected;
+}
+
 void CVideoPlayer::OpenDefaultStreams(bool reset)
 {
   // if input stream dictate, we will open later
   // unless we are loading a bluray playlist directly in which case set now
   const bool noBlurayMenu{m_pInputStream->IsStreamType(DVDSTREAM_TYPE_BLURAY) &&
                           m_State.menuType == MenuType::NONE};
-  if (!noBlurayMenu && (m_dvd.iSelectedAudioStream >= 0 || m_dvd.iSelectedSPUStream >= 0))
+  const bool navStreams{!noBlurayMenu &&
+                        (m_dvd.iSelectedAudioStream >= 0 || m_dvd.iSelectedSPUStream >= 0)};
+  // tunneled video needs compatible audio on the same session, and the video opens first: a
+  // file opened while another plays starts from closed players when a tunnel is involved
+  if (reset || m_CurrentVideo.id < 0)
+  {
+    const bool tunnel = !navStreams && TunnelAudioExpected();
+    if (reset && (tunnel || m_processInfo->IsVideoTunneled()))
+      CloseStreamPlayers(false);
+    m_processInfo->SetTunnelingAllowed(tunnel);
+  }
+  if (navStreams)
     return;
 
   bool valid;
@@ -3212,6 +3249,7 @@ void CVideoPlayer::OnExit()
   const bool played{UpdateClosingItem(fileItem, m_bCloseRequest)};
 
   CloseStreamPlayers(!m_bAbortRequest);
+  m_processInfo->SetTunnelingAllowed(false);
   CloseStream(m_CurrentTeletext,!m_bAbortRequest);
   CloseStream(m_CurrentRadioRDS, !m_bAbortRequest);
   CloseStream(m_CurrentAudioID3, !m_bAbortRequest);
@@ -3832,6 +3870,28 @@ void CVideoPlayer::HandleMessages()
         mode.trickplay = true;
         mode.sync = true;
         mode.restore = false;
+        m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
+      }
+
+      // Tunneled playback goes on from where it paused, unless the output held for the pause was
+      // lost (track or decoder released, e.g. app in the background): then both restart from the
+      // current position, like a seek does. Never seek on live or unseekable streams.
+      if (speed == DVD_PLAYSPEED_PAUSE && m_playSpeed != DVD_PLAYSPEED_PAUSE)
+        m_processInfo->ResetTunnelOutputLost();
+      if (m_processInfo->TunnelOutputLost() && m_playSpeed == DVD_PLAYSPEED_PAUSE &&
+          speed == DVD_PLAYSPEED_NORMAL && CanSeek() &&
+          !(m_pInputStream && m_pInputStream->IsRealtime()) &&
+          (m_processInfo->IsTunnelingAllowed() || m_processInfo->IsVideoTunneled()))
+      {
+        CLog::Log(LOGDEBUG, "VideoPlayer: tunneled playback, resuming with a seek");
+        CDVDMsgPlayerSeek::CMode mode;
+        mode.time = static_cast<double>(GetTime());
+        // GetTime() is without EDL cuts; go back to the key frame, not forward past it
+        mode.backward = true;
+        mode.accurate = false;
+        mode.trickplay = false;
+        mode.sync = true;
+        mode.restore = true;
         m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
       }
 
@@ -4820,6 +4880,11 @@ bool CVideoPlayer::OpenAudioStream(CDVDStreamInfo& hint, bool reset)
     if (!player->OpenStream(hint))
       return false;
 
+    // audio the tunneled video cannot be presented against: the decoder reopens without
+    // tunneling before it takes more input (a track change seeks back to a key frame)
+    if (m_processInfo->IsTunnelingAllowed() && !m_processInfo->SupportsAudioTunneling(hint.codec))
+      m_processInfo->SetTunnelingAllowed(false);
+
     SendPresentationState(*player);
 
     static_cast<IDVDStreamPlayerAudio*>(player)->SetSpeed(m_streamPlayerSpeed);
@@ -5126,8 +5191,18 @@ void CVideoPlayer::FlushBuffers(const double pts,
   m_syncWait.reset();
   CLog::Log(LOGDEBUG, "CVideoPlayer::FlushBuffers - flushing buffers");
 
+  // Decoders that cannot drop pre-target frames (e.g. tunneled MediaCodec without
+  // BUFFER_FLAG_DECODE_ONLY) hold pictures before the target until audio starts, which waits
+  // for the first picture after it: the decoder runs out of input buffers first.
+  bool accurateStart = accurate;
+  if (accurateStart && pts != DVD_NOPTS_VALUE && m_processInfo->VideoSeekToKeyFrame())
+  {
+    CLog::Log(LOGDEBUG, "VideoPlayer: decoder requires key-frame seek");
+    accurateStart = false;
+  }
+
   double startpts;
-  if (accurate)
+  if (accurateStart)
     startpts = pts;
   else
     startpts = DVD_NOPTS_VALUE;

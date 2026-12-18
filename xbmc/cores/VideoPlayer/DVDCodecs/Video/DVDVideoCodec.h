@@ -128,6 +128,9 @@ private:
 #define DVP_FLAG_REPEAT_TOP_FIELD   0x00000002  //< Set to indicate that the top field should be repeated
 #define DVP_FLAG_INTERLACED         0x00000008  //< Set to indicate that this frame is interlaced
 #define DVP_FLAG_DROPPED            0x00000010  //< indicate that this picture has been dropped in decoder stage, will have no data
+// the decoder displays this picture itself (tunneled): render it only once in sync and only if
+// a buffer is free, never wait for one
+#define DVP_FLAG_NOWAIT             0x00000020
 
 #define DVD_CODEC_CTRL_SKIPDEINT    0x01000000  //< request to skip a deinterlacing cycle, if possible
 #define DVD_CODEC_CTRL_NO_POSTPROC  0x02000000  //< see GetCodecStats
@@ -144,6 +147,7 @@ private:
 #define DVP_QSCALE_MPEG2            2
 #define DVP_QSCALE_H264             3
 
+class CDVDClock;
 class CDVDStreamInfo;
 class CDVDCodecOption;
 class CDVDCodecOptions;
@@ -274,6 +278,12 @@ public:
    *
    */
   virtual void SetCodecControl(int flags) {}
+
+  /*!
+   * @brief The player's clock, for decoders that present the video themselves (tunneled playback)
+   * The clock outlives the decoder.
+   */
+  virtual void SetPlayerClock(CDVDClock* clock) {}
 
   /**
    * Re-open the decoder.

@@ -599,6 +599,7 @@ protected:
   bool OpenDemuxStream();
   void CloseDemuxer();
   void OpenDefaultStreams(bool reset = true);
+  bool TunnelAudioExpected();
   void UpdateHasVideoAudio();
 
   void UpdatePlayState(double timeout);

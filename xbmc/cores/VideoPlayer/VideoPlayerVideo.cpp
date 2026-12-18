@@ -236,6 +236,8 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint, std::unique_ptr<CDVDVid
   }
 
   m_pVideoCodec = std::move(codec);
+  if (m_pVideoCodec)
+    m_pVideoCodec->SetPlayerClock(m_pClock);
   m_hints = hint;
   m_stalled = m_messageQueue.GetPacketCount(CDVDMsg::DEMUXER_PACKET) == 0;
   m_rewindStalled = false;
@@ -857,6 +859,11 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
     if (m_speed != 0)
       pts += m_picture.iDuration * m_speed / abs(m_speed);
 
+    // pictures the decoder displays itself do not wait for render buffers, and are not rendered
+    // while the player waits for the clock to start (see DVP_FLAG_NOWAIT)
+    if ((m_picture.iFlags & DVP_FLAG_NOWAIT) && m_syncState == IDVDStreamPlayer::SYNC_WAITSYNC)
+      m_picture.iFlags |= DVP_FLAG_DROPPED;
+
     m_outputSate = OutputPicture(&m_picture, videoSettings);
 
     if (m_outputSate == OUTPUT_AGAIN)
@@ -1030,9 +1037,19 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(
   // don't wait when going ff
   if (m_speed > DVD_PLAYSPEED_NORMAL)
     maxWaitTime = std::max(timeToDisplay, 0ms);
+  const bool noWait = (pPicture->iFlags & DVP_FLAG_NOWAIT) != 0;
+  if (noWait)
+    maxWaitTime = 0ms;
   int buffer = m_renderManager.WaitForBuffer(m_bAbortOutput, maxWaitTime);
   if (buffer < 0)
   {
+    // the decoder displays it anyway: skip without counting it as a dropped frame
+    if (noWait)
+    {
+      pPicture->iFlags |= DVP_FLAG_DROPPED;
+      return OUTPUT_DROPPED;
+    }
+
     // The render buffer pool can fill up in trick-play FF, with more new pictures decoded than
     // are taken out at the display rate.
     // Drop the picture to let the renderer naturally drain the pool and make room for next iteration.
@@ -1059,6 +1076,11 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(
 
   if (!m_renderManager.AddVideoPicture(*pPicture, m_bAbortOutput, deintMethod, (m_syncState == ESyncState::SYNC_STARTING)))
   {
+    if (noWait)
+    {
+      pPicture->iFlags |= DVP_FLAG_DROPPED;
+      return OUTPUT_DROPPED;
+    }
     m_droppingStats.AddOutputDropGain(pPicture->pts, 1);
     return OUTPUT_DROPPED;
   }
