@@ -111,10 +111,12 @@ public:
   CFileItem(const CSong& song, const MUSIC_INFO::CMusicInfoTag& music);
   CFileItem(const CURL &path, const CAlbum& album);
   CFileItem(std::string_view path, const CAlbum& album);
-  explicit CFileItem(const CArtist& artist);
+  CFileItem(std::string_view path, const CArtist& artist);
   explicit CFileItem(const CGenre& genre);
   explicit CFileItem(const MUSIC_INFO::CMusicInfoTag& music);
   explicit CFileItem(const CVideoInfoTag& movie);
+  //! \brief An item filled in from the tag like CFileItem(tag), that refers to path instead
+  CFileItem(std::string_view path, const CVideoInfoTag& tag);
   explicit CFileItem(const std::shared_ptr<PVR::CPVREpgInfoTag>& tag);
   explicit CFileItem(const std::shared_ptr<PVR::CPVREpgSearchFilter>& filter);
   explicit CFileItem(const std::shared_ptr<PVR::CPVRChannelGroupMember>& channelGroupMember);

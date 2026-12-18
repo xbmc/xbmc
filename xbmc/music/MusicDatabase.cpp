@@ -5771,12 +5771,10 @@ bool CMusicDatabase::GetArtistsByWhere(const std::string& strBaseDir,
       try
       {
         CArtist artist = GetArtistFromDataset(record, false);
-        auto pItem{std::make_shared<CFileItem>(artist)};
-
         CMusicDbUrl itemUrl = musicUrl;
         std::string path = StringUtils::Format("{}/", artist.idArtist);
         itemUrl.AppendPath(path);
-        pItem->SetPath(itemUrl.ToString());
+        auto pItem{std::make_shared<CFileItem>(itemUrl.ToString(), artist)};
 
         pItem->GetMusicInfoTag()->SetDatabaseId(artist.idArtist, MEDIA::TYPE::ARTIST);
         // Set icon now to avoid slow per item processing in FillInDefaultIcon later
