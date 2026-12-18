@@ -13344,8 +13344,7 @@ void CVideoDatabase::ImportFromXML(const std::string &path)
         std::string filename = info.m_strTitle;
         if (info.HasYear())
           filename += StringUtils::Format("_{}", info.GetYear());
-        CFileItem artItem(item);
-        artItem.SetPath(GetSafeFile(moviesDir, filename) + ".avi");
+        CFileItem artItem{item, GetSafeFile(moviesDir, filename) + ".avi"};
         scanner.GetArtwork(&artItem, ContentType::MOVIES, useFolders, true, actorsDir, useRemoteArt,
                            &item);
         CopyArt(artItem, item);
@@ -13458,8 +13457,7 @@ void CVideoDatabase::ImportFromXML(const std::string &path)
         std::string filename = StringUtils::Join(info.m_artist, CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_videoItemSeparator) + "." + info.m_strTitle;
         if (info.HasYear())
           filename += StringUtils::Format("_{}", info.GetYear());
-        CFileItem artItem(item);
-        artItem.SetPath(GetSafeFile(musicvideosDir, filename) + ".avi");
+        CFileItem artItem{item, GetSafeFile(musicvideosDir, filename) + ".avi"};
         scanner.GetArtwork(&artItem, ContentType::MUSICVIDEOS, useFolders, true, actorsDir,
                            useRemoteArt, &item);
         CopyArt(artItem, item);
@@ -13479,10 +13477,9 @@ void CVideoDatabase::ImportFromXML(const std::string &path)
         DeleteTvShow(info.m_strPath);
         CFileItem showItem(info);
         bool useFolders = info.m_basePath.empty() ? LookupByFolders(showItem.GetPath(), true) : false;
-        CFileItem artItem(showItem);
         std::string artPath(GetSafeFile(tvshowsDir, info.m_strTitle));
         URIUtils::AddSlashAtEnd(artPath);
-        artItem.SetPath(artPath);
+        CFileItem artItem{showItem, artPath};
         scanner.GetArtwork(&artItem, ContentType::TVSHOWS, useFolders, true, actorsDir,
                            useRemoteArt, &showItem);
         CopyArt(artItem, showItem);
@@ -13513,8 +13510,7 @@ void CVideoDatabase::ImportFromXML(const std::string &path)
           CFileItem item(info2);
           const std::string filename =
               StringUtils::Format("s{:02}e{:02}.avi", info2.m_iSeason, info2.m_iEpisode);
-          CFileItem artItem2(item);
-          artItem2.SetPath(GetSafeFile(artPath, filename));
+          CFileItem artItem2{item, GetSafeFile(artPath, filename)};
           scanner.GetArtwork(&artItem2, ContentType::TVSHOWS, useFolders, true, actorsDir,
                              useRemoteArt, &item);
           CopyArt(artItem2, item);
