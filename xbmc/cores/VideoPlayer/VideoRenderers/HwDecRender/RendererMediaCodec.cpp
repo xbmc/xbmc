@@ -92,6 +92,16 @@ void CRendererMediaCodec::ReleaseBuffer(int idx)
   }
 }
 
+bool CRendererMediaCodec::ConfigChanged(const VideoPicture& picture)
+{
+  // Both buffer kinds report the same pixel format, so the base class cannot tell them apart.
+  const auto* buffer = dynamic_cast<CMediaCodecVideoBuffer*>(picture.videoBuffer);
+  if (buffer && !buffer->HasSurfaceTexture())
+    return true;
+
+  return CLinuxRendererGLES::ConfigChanged(picture);
+}
+
 CRenderInfo CRendererMediaCodec::GetRenderInfo()
 {
   CRenderInfo info;
