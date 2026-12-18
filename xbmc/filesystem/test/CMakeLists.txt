@@ -15,6 +15,7 @@ set(SOURCES TestAddonsPaths.cpp
             TestSourcesDirectory.cpp
             TestVideoDatabaseFile.cpp
             TestCurlHttpClient.cpp
+            TestCurlFile.cpp
             TestZipFile.cpp
             TestZipManager.cpp)
 
