@@ -823,9 +823,8 @@ bool CApplication::Initialize()
       uiInitializationFinished = firstWindow != WINDOW_STARTUP_ANIM;
     }
 
-#if defined(HAVE_WAYLAND_SERVER)
-    GetComponent<KODI::WEB::CWebClientManager>()->Start();
-#endif
+    if (!profileManager->UsingLoginScreen())
+      StartWebHost();
   }
 
   g_sysinfo.Refresh();
@@ -1591,10 +1590,7 @@ bool CApplication::Cleanup()
   {
     ResetCurrentItem();
     StopPlaying();
-
-#if defined(HAVE_WAYLAND_SERVER)
-    GetComponent<KODI::WEB::CWebClientManager>()->Stop();
-#endif
+    StopWebHost();
 
     if (m_ServiceManager)
       m_ServiceManager->DeinitStageThree();
@@ -2155,6 +2151,27 @@ bool CApplication::IsFullScreen()
   const int window = CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow();
   return IsPlayingFullScreenVideo() || window == WINDOW_VISUALISATION ||
          window == WINDOW_SLIDESHOW || window == WINDOW_FULLSCREEN_WEB;
+}
+
+void CApplication::StartWebHost()
+{
+#if defined(HAVE_WAYLAND_SERVER)
+  GetComponent<KODI::WEB::CWebClientManager>()->Start();
+#endif
+}
+
+void CApplication::StopWebHost()
+{
+#if defined(HAVE_WAYLAND_SERVER)
+  const auto appPlayer = GetComponent<CApplicationPlayer>();
+  if (appPlayer->GetCurrentPlayer() == KODI::WEB::PLAYER_NAME)
+  {
+    StopPlaying();
+    // StopPlaying() leaves a web app alone that is still opening
+    appPlayer->ClosePlayer();
+  }
+  GetComponent<KODI::WEB::CWebClientManager>()->Stop();
+#endif
 }
 
 void CApplication::StopServiceAddons()

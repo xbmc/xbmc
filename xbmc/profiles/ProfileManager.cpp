@@ -431,6 +431,7 @@ void CProfileManager::FinalizeLoadProfile()
   {
     pvrManager.Init();
     serviceAddons.Start();
+    g_application.StartWebHost();
     g_application.UpdateLibraries();
   }
 
@@ -469,6 +470,7 @@ void CProfileManager::LogOff()
     // LoadProfile() would stop them while holding m_critical
     g_application.StopServiceAddons();
   }
+  g_application.StopWebHost();
 
   LoadMasterProfileForLogin();
 
@@ -488,6 +490,10 @@ void CProfileManager::LogOff()
 
 bool CProfileManager::DeleteProfile(unsigned int index)
 {
+  // LoadProfile() below would stop it while holding m_critical
+  if (index == GetCurrentProfileIndex())
+    g_application.StopWebHost();
+
   std::unique_lock lock(m_critical);
   const CProfile* profile = GetProfile(index);
   if (!profile)

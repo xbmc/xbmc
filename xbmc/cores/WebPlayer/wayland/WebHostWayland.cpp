@@ -286,6 +286,9 @@ void CWebHostWayland::Stop()
   m_video.reset();
   m_views.clear();
   m_surfaces.clear();
+  // holds responses to the requests of the Kodi profile that was in use
+  if (XFILE::CDirectory::Exists(CACHE_TEMP))
+    XFILE::CDirectory::RemoveRecursive(CACHE_TEMP);
 }
 
 bool CWebHostWayland::HasCapability(WebCapability capability) const

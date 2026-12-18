@@ -496,7 +496,10 @@ void CApplicationMessageHandling::OnApplicationMessage(MESSAGING::ThreadMessage*
         const auto profileManager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
         // LoadProfile() would stop them while holding the profile lock
         if (static_cast<size_t>(profile) < profileManager->GetNumberOfProfiles())
+        {
           g_application.StopServiceAddons();
+          g_application.StopWebHost();
+        }
         profileManager->LoadProfile(static_cast<unsigned int>(profile));
       }
     }
