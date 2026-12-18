@@ -247,7 +247,6 @@ void CGUIDialogVideoManagerVersions::SetDefaultVideoVersion(const CFileItem& ver
   m_database.SetDefaultVideoVersion(itemType, dbId, version.GetVideoInfoTag()->m_iDbId);
 
   // update the video item
-  m_videoAsset->SetPath(version.GetPath());
   m_videoAsset->SetDynPath(version.GetPath());
 
   // update video details since we changed the video file for the item

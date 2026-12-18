@@ -1091,6 +1091,21 @@ TEST(TestFileItem, MergeInfoKeepsAResolvedDynPath)
   EXPECT_EQ("/resolved/real-stream.mkv", target.GetDynPath());
 }
 
+TEST(TestFileItem, SetFromVideoInfoTagKeepsThePathOfAnItem)
+{
+  CVideoInfoTag tag;
+  tag.m_strFileNameAndPath = "/movies/movie.mkv";
+
+  CFileItem item{"videodb://movies/titles/1", false};
+  item.SetFromVideoInfoTag(tag);
+  EXPECT_EQ("videodb://movies/titles/1", item.GetPath());
+  EXPECT_EQ("/movies/movie.mkv", item.GetDynPath());
+
+  const CFileItem newItem{tag};
+  EXPECT_EQ("/movies/movie.mkv", newItem.GetPath());
+  EXPECT_FALSE(newItem.IsFolder());
+}
+
 TEST(TestFileItem, GetSubtitleAnchorPathUsesDynPathForRegularFiles)
 {
   CFileItem item;

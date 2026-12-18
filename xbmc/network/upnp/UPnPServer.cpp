@@ -1428,7 +1428,6 @@ NPT_Result CUPnPServer::OnUpdateObject(PLT_ActionReference& action,
 
   if (updatelisting)
   {
-    updated.SetPath(path);
     if (IsVideoDb(updated))
       CUtil::DeleteVideoDatabaseDirectoryCache();
     else if (MUSIC::IsMusicDb(updated))
