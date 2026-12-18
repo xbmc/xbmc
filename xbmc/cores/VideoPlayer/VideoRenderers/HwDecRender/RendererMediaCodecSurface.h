@@ -39,9 +39,6 @@ public:
   bool Supports(ESCALINGMETHOD method) const override { return false; }
   bool Supports(ERENDERFEATURE feature) const override;
 
-protected:
-  void ReorderDrawPoints() override;
-
 private:
   void Reset();
   void ReleaseVideoBuffer(int idx, bool render);
