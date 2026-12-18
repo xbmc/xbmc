@@ -842,9 +842,8 @@ CFileItemPtr CAddonsDirectory::FileItemFromAddon(const AddonPtr &addon,
   if (!addon)
     return CFileItemPtr();
 
-  CFileItemPtr item(new CFileItem(addon));
+  auto item = std::make_shared<CFileItem>(path, addon);
   item->SetFolder(folder);
-  item->SetPath(path);
 
   std::string strLabel(addon->Name());
   if (CURL(path).GetHostName() == ADDONS::EndpointOf(ADDONS::SEARCH))
