@@ -8384,15 +8384,18 @@ bool CVideoDatabase::GetMusicVideoAlbumsNav(const std::string& strBaseDir, CFile
         isAlbum = false;
       }
 
-      CFileItemPtr pItem(new CFileItem(strAlbum));
-
       CVideoDbUrl itemUrl = videoUrl;
       std::string path = StringUtils::Format("{}/", idMVideo);
       if (!isAlbum)
       {
         itemUrl.AddOption("albumid", idMVideo);
         path += std::to_string(idMVideo);
+      }
+      itemUrl.AppendPath(path);
+      CFileItemPtr pItem(new CFileItem(itemUrl.ToString(), strAlbum));
 
+      if (!isAlbum)
+      {
         strSQL = PrepareSQL(
             "SELECT type, url FROM art WHERE media_id = %i AND media_type = 'musicvideo'",
             idMVideo);
@@ -8404,8 +8407,6 @@ bool CVideoDatabase::GetMusicVideoAlbumsNav(const std::string& strBaseDir, CFile
         }
         m_pDS2->close();
       }
-      itemUrl.AppendPath(path);
-      pItem->SetPath(itemUrl.ToString());
       pItem->SetFolder(isAlbum);
       pItem->SetLabelPreformatted(true);
 
@@ -13811,8 +13812,8 @@ bool CVideoDatabase::GetItemsForPath(const std::string& content,
     GetMusicVideosByWhere(VIDEO::DB_PATH::MUSICVIDEO_TITLES, filter, items, SortDescription(),
                           getDetails);
   }
-  for (const auto& item : items)
-    item->SetPath(item->GetVideoInfoTag()->m_basePath);
+  for (auto& item : items)
+    item = std::make_shared<CFileItem>(*item, item->GetVideoInfoTag()->m_basePath);
   return !items.IsEmpty();
 }
 
