@@ -2996,12 +2996,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
         continue;
       }
 
-      CFileItem item;
-      if (file->item)
-        item = *file->item;
-      else
+      CFileItem item{file->item ? *file->item : CFileItem{file->strPath, ""}};
+      if (!file->item)
       {
-        item.SetPath(file->strPath);
         item.GetVideoInfoTag()->m_iSeason = file->iSeason;
         item.GetVideoInfoTag()->m_iEpisode = file->iEpisode;
       }

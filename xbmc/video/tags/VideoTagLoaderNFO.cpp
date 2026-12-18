@@ -214,9 +214,7 @@ std::string CVideoTagLoaderNFO::FindNFO(const CFileItem& item,
     {
       // first try .nfo file matching first file in stack
       const std::string firstFile{CStackDirectory::GetFirstStackedFile(item.GetPath())};
-      CFileItem item2;
-      item2.SetPath(firstFile);
-      nfoFile = FindNFO(item2, movieFolder);
+      nfoFile = FindNFO(CFileItem{firstFile, ""}, movieFolder);
       // else try .nfo file matching stacked title
       if (nfoFile.empty())
       {
@@ -238,8 +236,7 @@ std::string CVideoTagLoaderNFO::FindNFO(const CFileItem& item,
             nfoFile.clear();
           }
         }
-        item2.SetPath(stackedTitlePath);
-        nfoFile = FindNFO(item2, movieFolder && !isFolderStack);
+        nfoFile = FindNFO(CFileItem{stackedTitlePath, ""}, movieFolder && !isFolderStack);
       }
     }
     else
@@ -278,9 +275,9 @@ std::string CVideoTagLoaderNFO::FindNFO(const CFileItem& item,
       URIUtils::RemoveSlashAtEnd(strPath); // need no slash for the check that follows
       if (StringUtils::EndsWithNoCase(strPath, "cd1"))
       {
-        CFileItem item2;
         strPath.erase(strPath.size() - 3);
-        item2.SetPath(URIUtils::AddFileToFolder(strPath, URIUtils::GetFileName(item.GetPath())));
+        const CFileItem item2{
+            URIUtils::AddFileToFolder(strPath, URIUtils::GetFileName(item.GetPath())), ""};
         nfoFile = FindNFO(item2, movieFolder);
         return nfoFile;
       }
