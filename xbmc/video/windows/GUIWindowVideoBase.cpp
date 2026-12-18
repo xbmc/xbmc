@@ -550,6 +550,11 @@ CGUIWindowVideoBase::ShowInfoResult CGUIWindowVideoBase::ShowInfo(
   bool listNeedsUpdating = false;
   bool refreshFailed = false;
   bool removed = false;
+  // A refresh can change an item's path. Listed copies of the item take its new info but keep the
+  // path they were listed under, so later notifications must name that path. The dialog can refresh
+  // several times and switch to other items, such as the movies of a set, so keep it per item.
+  //! @todo Give the listed copies the new path, so they need not be tracked here
+  std::map<std::string, std::string> listedPaths;
   // 3. Run a loop so that if we Refresh we re-run this block
   do
   {
@@ -558,11 +563,21 @@ CGUIWindowVideoBase::ShowInfoResult CGUIWindowVideoBase::ShowInfo(
     CGUIMessage reload(GUI_MSG_NOTIFY_ALL, 0, 0, GUI_MSG_REFRESH_THUMBS, 0, item);
     OnMessage(reload);
 
+    const int dbId{item->HasVideoInfoTag() ? item->GetVideoInfoTag()->m_iDbId : -1};
     if (!CVideoLibraryQueue::GetInstance().RefreshItemModal(item, needsRefresh,
                                                             pDlgInfo->RefreshAll(), removed))
     {
       refreshFailed = true;
       break;
+    }
+    const std::string oldPath{item->GetPath()};
+    item = VIDEO::UTILS::UpdateMediaId(item, dbId);
+    if (item->GetPath() != oldPath)
+    {
+      const auto it{listedPaths.find(oldPath)};
+      const std::string listedPath{it != listedPaths.end() ? it->second : oldPath};
+      listedPaths[item->GetPath()] = listedPath;
+      VIDEO::UTILS::NotifyItemPathChanged(*item, listedPath);
     }
 
     // remove directory caches and reload images
