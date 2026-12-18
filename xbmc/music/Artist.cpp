@@ -33,6 +33,9 @@ void CArtist::MergeScrapedArtist(const CArtist& source, bool override /* = true 
    a previously scraped mbid, merge the new scraped value, flagging it as being from the
    scraper rather than derived from music file tags.
    */
+  const bool sameArtist = !source.strMusicBrainzArtistID.empty() &&
+                          source.strMusicBrainzArtistID == strMusicBrainzArtistID;
+
   if (!source.strMusicBrainzArtistID.empty() && (strMusicBrainzArtistID.empty() || bScrapedMBID))
   {
     strMusicBrainzArtistID = source.strMusicBrainzArtistID;
@@ -45,23 +48,50 @@ void CArtist::MergeScrapedArtist(const CArtist& source, bool override /* = true 
   if ((override && !source.strSortName.empty()) || strSortName.empty())
     strSortName = source.strSortName;
 
-  strType = source.strType;
-  strGender = source.strGender;
-  strDisambiguation = source.strDisambiguation;
-  genre = source.genre;
-  strBiography = source.strBiography;
-  styles = source.styles;
-  moods = source.moods;
-  instruments = source.instruments;
-  strBorn = source.strBorn;
-  strFormed = source.strFormed;
-  strDied = source.strDied;
-  strDisbanded = source.strDisbanded;
-  yearsActive = source.yearsActive;
+  // Keep stored values the scrape leaves empty only when it carries the stored MusicBrainz ID, otherwise it may be another artist.
+  if (!sameArtist || !source.strType.empty())
+    strType = source.strType;
+
+  if (!sameArtist || !source.strGender.empty())
+    strGender = source.strGender;
+
+  if (!sameArtist || !source.strDisambiguation.empty())
+    strDisambiguation = source.strDisambiguation;
+
+  if (!sameArtist || !source.genre.empty())
+    genre = source.genre;
+
+  if (!sameArtist || !source.strBiography.empty())
+    strBiography = source.strBiography;
+
+  if (!sameArtist || !source.styles.empty())
+    styles = source.styles;
+
+  if (!sameArtist || !source.moods.empty())
+    moods = source.moods;
+
+  if (!sameArtist || !source.instruments.empty())
+    instruments = source.instruments;
+
+  if (!sameArtist || !source.strBorn.empty())
+    strBorn = source.strBorn;
+
+  if (!sameArtist || !source.strFormed.empty())
+    strFormed = source.strFormed;
+
+  if (!sameArtist || !source.strDied.empty())
+    strDied = source.strDied;
+
+  if (!sameArtist || !source.strDisbanded.empty())
+    strDisbanded = source.strDisbanded;
+
+  if (!sameArtist || !source.yearsActive.empty())
+    yearsActive = source.yearsActive;
 
   thumbURL = source.thumbURL; // Available remote art
+
   // Current artwork - thumb, fanart etc., to be stored in art table
-  if (!source.art.empty())
+  if (!sameArtist || !source.art.empty())
     art = source.art;
 
   discography = source.discography;
