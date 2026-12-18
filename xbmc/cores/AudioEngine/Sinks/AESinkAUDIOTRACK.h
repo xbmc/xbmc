@@ -39,12 +39,16 @@ public:
   void AddPause(unsigned int millis) override;
   void Drain() override;
   void Flush() override;
+  // HW A/V sync: a paused track holds the tunneled video, an emptied or released one lets it run on
+  bool HoldsPausedOutput() override { return m_hwSyncSession > 0; }
+  void SetPresentationTime(double ms) override;
   static void          EnumerateDevicesEx(AEDeviceInfoList &list, bool force = false);
   static void Register();
   static std::unique_ptr<IAESink> Create(std::string& device, AEAudioFormat& desiredFormat);
 
 protected:
-  static jni::CJNIAudioTrack *CreateAudioTrack(int stream, int sampleRate, int channelMask, int encoding, int bufferSize);
+  static jni::CJNIAudioTrack* CreateAudioTrack(
+      int stream, int sampleRate, int channelMask, int encoding, int bufferSize, int hwSyncSession);
   static bool IsSupported(int sampleRateInHz, int channelConfig, int audioFormat);
   static bool VerifySinkConfiguration(int sampleRate,
                                       int channelMask,
@@ -55,6 +59,9 @@ protected:
 
   int AudioTrackWrite(char* audioData, int offsetInBytes, int sizeInBytes);
   int AudioTrackWrite(char* audioData, int sizeInBytes, int64_t timestamp);
+  bool UpdateHwSync();
+  int TunnelSession() const;
+  void ResetPositions();
 
 private:
   jni::CJNIAudioTrack  *m_at_jni;
@@ -109,4 +116,22 @@ private:
   CJNIAudioTimestamp m_timestamp;
   XbmcThreads::EndTime<> m_stampTimer;
   bool m_superviseAudioDelay = false;
+
+  // tunneled playback: AudioTrack bound to the decoder's audio session with FLAG_HW_AV_SYNC
+  int m_atChannelMask = 0;
+  // RAW passthrough AudioTrack size without tunneling, and its playing time
+  unsigned int m_rawBaseBufferSize = 0;
+  double m_rawBaseSec = 0.0;
+  double m_rawByteRate = 0.0; // bytes per second of the RAW stream where known (AC3, E-AC3)
+  unsigned int RawBufferSize(int hwSyncSession) const;
+  void RestoreRawBufferSize();
+  double RawBufferSeconds(unsigned int bytes) const;
+  int m_tunnelSession = 0; // session requested by the decoder when the track was built
+  int m_hwSyncSession = 0; // session the track is actually bound to (0 = no HW A/V sync)
+  double m_ptsAnchorMs = 0.0;
+  double m_lastPtsMs = 0.0;
+  bool m_lastPtsSet = false;
+  bool m_ptsValid = false;
+  double m_hwSyncPauseMs = 0.0; // HW A/V sync: engine pause since the last write
+  int64_t m_resumeStampPos = 0; // HW sync: timestamp position when the track was resumed
 };

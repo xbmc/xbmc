@@ -31,6 +31,7 @@ set(HEADERS AndroidJoyStick.h
             AndroidKeyboard.h
             AndroidMouse.h
             AndroidTouch.h
+            AndroidTunnel.h
             EventLoop.h
             IActivityHandler.h
             JNIMainActivity.h

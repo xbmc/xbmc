@@ -18,9 +18,11 @@
 #include "utils/TimeUtils.h"
 #include "utils/log.h"
 
+#include "platform/android/activity/AndroidTunnel.h"
 #include "platform/android/activity/XBMCApp.h"
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 
 #include <androidjni/AudioFormat.h>
@@ -127,7 +129,8 @@ static int AEChannelMapToAUDIOTRACKChannelMask(CAEChannelInfo info)
   return CJNIAudioFormat::CHANNEL_OUT_STEREO;
 }
 
-jni::CJNIAudioTrack *CAESinkAUDIOTRACK::CreateAudioTrack(int stream, int sampleRate, int channelMask, int encoding, int bufferSize)
+jni::CJNIAudioTrack* CAESinkAUDIOTRACK::CreateAudioTrack(
+    int stream, int sampleRate, int channelMask, int encoding, int bufferSize, int hwSyncSession)
 {
   jni::CJNIAudioTrack *jniAt = NULL;
 
@@ -135,18 +138,22 @@ jni::CJNIAudioTrack *CAESinkAUDIOTRACK::CreateAudioTrack(int stream, int sampleR
   {
     CJNIAudioAttributesBuilder attrBuilder;
     attrBuilder.setUsage(CJNIAudioAttributes::USAGE_MEDIA);
-    attrBuilder.setContentType(CJNIAudioAttributes::CONTENT_TYPE_MUSIC);
+    if (hwSyncSession > 0)
+    {
+      attrBuilder.setContentType(CJNIAudioAttributes::CONTENT_TYPE_MOVIE);
+      attrBuilder.setFlags(CJNIAudioAttributes::FLAG_HW_AV_SYNC);
+    }
+    else
+      attrBuilder.setContentType(CJNIAudioAttributes::CONTENT_TYPE_MUSIC);
 
     CJNIAudioFormatBuilder fmtBuilder;
     fmtBuilder.setChannelMask(channelMask);
     fmtBuilder.setEncoding(encoding);
     fmtBuilder.setSampleRate(sampleRate);
 
-    jniAt = new CJNIAudioTrack(attrBuilder.build(),
-                               fmtBuilder.build(),
-                               bufferSize,
-                               CJNIAudioTrack::MODE_STREAM,
-                               CJNIAudioManager::AUDIO_SESSION_ID_GENERATE);
+    jniAt = new CJNIAudioTrack(
+        attrBuilder.build(), fmtBuilder.build(), bufferSize, CJNIAudioTrack::MODE_STREAM,
+        hwSyncSession > 0 ? hwSyncSession : CJNIAudioManager::AUDIO_SESSION_ID_GENERATE);
   }
   catch (const std::invalid_argument& e)
   {
@@ -174,15 +181,8 @@ int CAESinkAUDIOTRACK::AudioTrackWrite(char* audioData, int offsetInBytes, int s
 
 int CAESinkAUDIOTRACK::AudioTrackWrite(char* audioData, int sizeInBytes, int64_t timestamp)
 {
-  int     written = 0;
-  std::vector<char> buf;
-  buf.reserve(sizeInBytes);
-  memcpy(buf.data(), audioData, sizeInBytes);
-
-  CJNIByteBuffer bytebuf = CJNIByteBuffer::wrap(buf);
-  written = m_at_jni->write(bytebuf.get_raw(), sizeInBytes, CJNIAudioTrack::WRITE_BLOCKING, timestamp);
-
-  return written;
+  const CJNIByteBuffer buffer{jhobject{xbmc_jnienv()->NewDirectByteBuffer(audioData, sizeInBytes)}};
+  return m_at_jni->write(buffer, sizeInBytes, CJNIAudioTrack::WRITE_BLOCKING, timestamp);
 }
 
 CAEDeviceInfo CAESinkAUDIOTRACK::m_info;
@@ -523,7 +523,20 @@ bool CAESinkAUDIOTRACK::Initialize(AEAudioFormat &format, std::string &device)
     }
 
     if (m_passthrough && !m_info.m_wantsIECPassthrough)
-      m_audiotrackbuffer_sec = rawlength_in_seconds;
+    {
+      m_rawBaseBufferSize = m_min_buffer_size;
+      m_rawBaseSec = rawlength_in_seconds;
+      m_rawByteRate = 0.0;
+      const CAEStreamInfo& si = m_format.m_streamInfo;
+      if ((si.m_type == CAEStreamInfo::STREAM_TYPE_AC3 ||
+           si.m_type == CAEStreamInfo::STREAM_TYPE_EAC3) &&
+          si.m_frameSize > 0 && si.GetDuration() > 0.0)
+        m_rawByteRate = si.m_frameSize * std::max(si.m_repeat, 1u) * 1000.0 / si.GetDuration();
+      m_tunnelSession = TunnelSession();
+      m_min_buffer_size = RawBufferSize(m_tunnelSession);
+      m_audiotrackbuffer_sec =
+          m_tunnelSession > 0 ? RawBufferSeconds(m_min_buffer_size) : rawlength_in_seconds;
+    }
 
     CLog::Log(LOGINFO,
               "Created Audiotrackbuffer with playing time of {:f} ms min buffer size: {} bytes",
@@ -532,8 +545,27 @@ bool CAESinkAUDIOTRACK::Initialize(AEAudioFormat &format, std::string &device)
     m_audiotrackbuffer_sec_orig = m_audiotrackbuffer_sec;
 
     m_jniAudioFormat = m_encoding;
-    m_at_jni = CreateAudioTrack(stream, m_sink_sampleRate, atChannelMask,
-                                m_encoding, m_min_buffer_size);
+    m_atChannelMask = atChannelMask;
+    if (!m_passthrough || m_info.m_wantsIECPassthrough)
+      m_tunnelSession = 0; // RAW: already read above, with the buffer sized to match
+    m_hwSyncSession = m_tunnelSession;
+    m_at_jni = CreateAudioTrack(stream, m_sink_sampleRate, atChannelMask, m_encoding,
+                                m_min_buffer_size, m_hwSyncSession);
+    if (m_hwSyncSession > 0 && !IsInitialized())
+    {
+      CLog::Log(LOGWARNING,
+                "AESinkAUDIOTRACK - HW A/V sync track (session {}) failed, retrying "
+                "without tunneling",
+                m_hwSyncSession);
+      delete m_at_jni;
+      m_hwSyncSession = 0;
+      RestoreRawBufferSize();
+      m_at_jni = CreateAudioTrack(stream, m_sink_sampleRate, atChannelMask, m_encoding,
+                                  m_min_buffer_size, 0);
+    }
+    if (m_hwSyncSession > 0)
+      CLog::Log(LOGINFO, "AESinkAUDIOTRACK - tunneled: HW A/V sync on audio session {}",
+                m_hwSyncSession);
 
     if (!IsInitialized())
     {
@@ -591,6 +623,8 @@ void CAESinkAUDIOTRACK::Deinitialize()
     return;
 
   CLog::Log(LOGDEBUG, "CAESinkAUDIOTRACK::Deinitialize");
+  if (m_hwSyncSession > 0)
+    CAndroidTunnel::SetOutputLost(true);
 
   if (IsInitialized())
   {
@@ -615,6 +649,16 @@ void CAESinkAUDIOTRACK::Deinitialize()
 
   delete m_at_jni;
   m_at_jni = NULL;
+  if (m_hwSyncSession > 0)
+    CAndroidTunnel::DetachAudio(m_hwSyncSession);
+  m_hwSyncSession = 0;
+  m_tunnelSession = 0;
+  m_rawBaseBufferSize = 0;
+  m_rawBaseSec = 0.0;
+  m_rawByteRate = 0.0;
+  m_ptsValid = false;
+  m_lastPtsSet = false;
+  m_ptsAnchorMs = 0.0;
   m_rawNeedsFlush = false;
   m_delay = 0.0;
   m_hw_delay = 0.0;
@@ -677,6 +721,8 @@ void CAESinkAUDIOTRACK::GetDelay(AEDelayStatus& status)
 
   // latency works way better but is not available everyhwere
   const bool isRawPt = m_passthrough && !m_info.m_wantsIECPassthrough;
+  const bool hwSync = m_hwSyncSession > 0;
+  bool usedHwTimestamp = false;
   int latency = isRawPt ? -1 : m_at_jni->getLatency();
   if (latency != -1)
   {
@@ -689,22 +735,53 @@ void CAESinkAUDIOTRACK::GetDelay(AEDelayStatus& status)
   }
   else // use timestamp api
   {
-    if (m_stampTimer.IsTimePast())
+    // HW A/V sync: a paused track holds its audio, its position does not move
+    const bool playing = !hwSync || m_at_jni->getPlayState() == CJNIAudioTrack::PLAYSTATE_PLAYING;
+    if (m_stampTimer.IsTimePast() && playing)
     {
-      if (!m_at_jni->getTimestamp(m_timestamp))
+      const bool acquired = m_at_jni->getTimestamp(m_timestamp);
+      const int64_t framePos = acquired ? m_timestamp.get_framePosition() : 0;
+      const int64_t nanoTime = acquired ? m_timestamp.get_nanoTime() : 0;
+      if (!acquired)
       {
         CLog::Log(LOGDEBUG, "Could not acquire timestamp");
         m_stampTimer.Set(100ms);
       }
+      else if (hwSync && m_resumeStampPos != 0)
+      {
+        // After a resume the HAL reports the paused position for a while: use timestamps
+        // again once one taken after the resume has moved.
+        if (framePos > 0 && nanoTime >= m_flushTime)
+        {
+          if (m_resumeStampPos < 0)
+            m_resumeStampPos = framePos;
+          else if (framePos != m_resumeStampPos)
+          {
+            m_resumeStampPos = 0;
+            m_timestampFramePos = framePos;
+            m_timestampNanoTime = nanoTime;
+            m_timestampValid = true;
+          }
+        }
+        m_stampTimer.Set(100ms);
+      }
+      else if (hwSync && m_timestampValid && m_timestampFramePos > 0 &&
+               framePos == m_timestampFramePos &&
+               (CurrentHostCounter() - m_timestampNanoTime) < 2 * 1000 * 1000 * 1000LL)
+      {
+        // Some HALs briefly freeze framePosition while advancing nanoTime; keep extrapolating
+        // from the previous anchor (within the 2 s window) until framePosition advances again.
+        m_stampTimer.Set(100ms);
+      }
       else
       {
-        m_timestampFramePos = m_timestamp.get_framePosition();
-        m_timestampNanoTime = m_timestamp.get_nanoTime();
+        m_timestampFramePos = framePos;
+        m_timestampNanoTime = nanoTime;
         m_timestampValid = true;
         // check if frameposition is valid and nano timer less than 50 ms outdated
         if (m_timestampFramePos > 0 &&
             (CurrentHostCounter() - m_timestampNanoTime) < 50 * 1000 * 1000)
-          m_stampTimer.Set(1000ms);
+          m_stampTimer.Set(hwSync ? 200ms : 1000ms);
         else
           m_stampTimer.Set(100ms);
       }
@@ -712,7 +789,8 @@ void CAESinkAUDIOTRACK::GetDelay(AEDelayStatus& status)
 
     // check if last value was received less than 2 seconds ago
     const int64_t timestampAge = CurrentHostCounter() - m_timestampNanoTime;
-    bool validTimestamp = m_timestampFramePos > 0 && timestampAge < 2 * 1000 * 1000 * 1000;
+    bool validTimestamp =
+        playing && m_timestampFramePos > 0 && timestampAge < 2 * 1000 * 1000 * 1000;
     if (isRawPt)
     {
       // A future presentation time cannot be extrapolated with an unsigned delta.
@@ -765,13 +843,25 @@ void CAESinkAUDIOTRACK::GetDelay(AEDelayStatus& status)
                   m_timestampPos,
                   1000.0 * (static_cast<int64_t>(m_headPos - m_timestampPos)) / m_sink_sampleRate);
       }
-      // especially on seek timestamp reports nonsense
-      // AE knows what it has added - and sink carries it
-      m_hw_delay = m_duration_written - playtime;
-      if (m_hw_delay < delay)
-        m_hw_delay = 0;
+      if (hwSync)
+      {
+        // HW A/V sync: report delay directly from the HW timestamp position so a momentarily
+        // stalled playback head does not inflate the delay.
+        const double tsDelay = std::max(0.0, m_duration_written - playtime);
+        m_hw_delay = std::max(0.0, tsDelay - delay);
+        delay = tsDelay;
+        usedHwTimestamp = true;
+      }
       else
-        m_hw_delay -= delay; // part that delay would not have
+      {
+        // especially on seek timestamp reports nonsense
+        // AE knows what it has added - and sink carries it
+        m_hw_delay = m_duration_written - playtime;
+        if (m_hw_delay < delay)
+          m_hw_delay = 0;
+        else
+          m_hw_delay -= delay; // part that delay would not have
+      }
     }
     else if (m_timestampPos == 0 && latency != -1)
     {
@@ -809,10 +899,12 @@ void CAESinkAUDIOTRACK::GetDelay(AEDelayStatus& status)
   {
     CLog::Log(LOGDEBUG,
               "Delay below Audiotrack: {:f} ms Timestamp Delay: {:f} ms Delay with Pause: {:f} ms",
-              m_hw_delay * 1000, delay * 1000, (delay + m_hw_delay) * 1000 + m_pause_ms);
+              m_hw_delay * 1000, delay * 1000,
+              (usedHwTimestamp ? delay : delay + m_hw_delay) * 1000 + m_pause_ms);
   }
 
-  delay += m_hw_delay;
+  if (!usedHwTimestamp)
+    delay += m_hw_delay;
 
   if (delay < 0.0)
     delay = 0.0;
@@ -894,6 +986,8 @@ unsigned int CAESinkAUDIOTRACK::AddPackets(uint8_t **data, unsigned int frames, 
   // will result in the error condition triggering.
 
   const bool isRawPt = m_passthrough && !m_info.m_wantsIECPassthrough;
+  if (isRawPt && !UpdateHwSync())
+    return INT_MAX;
   bool forceBlock = false;
   if (!isRawPt)
   {
@@ -930,19 +1024,51 @@ unsigned int CAESinkAUDIOTRACK::AddPackets(uint8_t **data, unsigned int frames, 
   // write as many frames of audio as we can fit into our internal buffer.
   int written = 0;
   int loop_written = 0;
+  // Cap queued HW-sync audio at ~2 s (e.g. if the rounded buffer slightly exceeds 2 s or the
+  // stream byte rate is unknown), so a write burst does not make the delay jump.
+  constexpr double HW_SYNC_MAX_DELAY_S = 2.0;
+  // Not before the output started: the HAL may wait for more than that before it starts.
+  if (frames && m_hwSyncSession > 0 && m_headPos > 0 && m_delay > HW_SYNC_MAX_DELAY_S)
+    usleep(static_cast<useconds_t>(std::min(m_delay - HW_SYNC_MAX_DELAY_S, 0.1) * 1000000));
   if (frames)
   {
     if (m_startPending && m_startWriteCounter == 0)
       m_startWriteCounter = CurrentHostCounter();
 
+    m_hwSyncPauseMs = 0.0;
     if (m_at_jni->getPlayState() != CJNIAudioTrack::PLAYSTATE_PLAYING)
+    {
+      if (m_hwSyncSession > 0 && m_at_jni->getPlayState() == CJNIAudioTrack::PLAYSTATE_PAUSED)
+      {
+        CLog::Log(LOGDEBUG, "AESinkAUDIOTRACK - tunneled: track resumed");
+        // A timestamp from before the pause would be extrapolated over the pause: wait for one
+        // taken after the resume, as after a flush.
+        m_resumeStampPos = m_timestampPos > 0 ? -1 : 0;
+        m_timestampValid = false;
+        m_flushTime = CurrentHostCounter();
+        m_stampTimer.SetExpired();
+      }
       m_at_jni->play();
+    }
 
     bool retried = false;
     int size_left = size;
     while (written < size)
     {
-      loop_written = AudioTrackWrite((char*)out_buf, 0, size_left);
+      if (m_hwSyncSession > 0)
+      {
+        // nanoseconds, same timeline as the tunneled video decoder
+        const int64_t ts =
+            static_cast<int64_t>((m_ptsAnchorMs + m_duration_written * 1000.0) * 1000.0 +
+                                 CAndroidTunnel::PTS_OFFSET_US) *
+            1000;
+        loop_written = AudioTrackWrite((char*)out_buf, size_left, ts);
+        if (loop_written > 0 && !CAndroidTunnel::IsAudioAttached() &&
+            CAndroidTunnel::GetSessionId() == m_hwSyncSession)
+          CAndroidTunnel::SetAudioAttached(m_hwSyncSession);
+      }
+      else
+        loop_written = AudioTrackWrite((char*)out_buf, 0, size_left);
       written += loop_written;
       size_left -= loop_written;
 
@@ -1071,8 +1197,26 @@ void CAESinkAUDIOTRACK::AddPause(unsigned int millis)
   // RAW has no actual pause packet to write. On an empty track, booking a
   // pause as queued audio would report delay for audio which does not exist.
   const double queued = m_duration_written - static_cast<double>(m_headPos) / m_sink_sampleRate;
-  if (queued <= 0.0)
+  if (queued <= 0.0 && m_hwSyncSession <= 0)
   {
+    usleep(millis * 1000);
+    return;
+  }
+
+  // HW A/V sync: the track plays its queued audio through short gaps of the engine. A pause that
+  // lasts (the player paused) pauses the track, which holds its audio and the tunneled video, both
+  // go on from there on the next write. Nothing is played meanwhile, so no delay is booked.
+  if (m_hwSyncSession > 0)
+  {
+    constexpr double HW_SYNC_PAUSE_AFTER_MS = 100.0;
+    m_hwSyncPauseMs += millis;
+    if (m_hwSyncPauseMs >= HW_SYNC_PAUSE_AFTER_MS &&
+        m_at_jni->getPlayState() != CJNIAudioTrack::PLAYSTATE_PAUSED)
+    {
+      m_at_jni->pause();
+      CLog::Log(LOGDEBUG, "AESinkAUDIOTRACK - tunneled: track paused, {:.0f} ms queued",
+                queued * 1000.0);
+    }
     usleep(millis * 1000);
     return;
   }
@@ -1117,28 +1261,13 @@ void CAESinkAUDIOTRACK::Flush()
   {
     m_at_jni->pause();
     m_at_jni->flush();
-    m_rawNeedsFlush = false;
+    if (m_hwSyncSession > 0)
+      CAndroidTunnel::SetOutputLost(true);
   }
   // A post-flush timestamp must belong to the new playback-head epoch.
   // Do not let the cached pre-flush timestamp influence the next stream.
-  m_flushTime = CurrentHostCounter();
-  m_duration_written = 0.0;
-  m_headPos = 0;
-  m_headPosOld = 0;
-  m_timestampPos = 0;
-  m_timestampFramePos = 0;
-  m_timestampNanoTime = 0;
-  m_timestampValid = false;
-  m_stuckCounter = 0;
-  m_stuckIndicator = false;
-  m_pause_ms = 0.0;
-  m_delay = 0.0;
-  m_hw_delay = 0.0;
-  m_audiotrackbuffer_sec = m_audiotrackbuffer_sec_orig;
-  m_linearmovingaverage.clear();
-  m_stampTimer.SetExpired();
-  m_startPending = true;
-  m_startWriteCounter = 0;
+  ResetPositions();
+  m_lastPtsSet = false;
 }
 
 void CAESinkAUDIOTRACK::Drain()
@@ -1149,9 +1278,21 @@ void CAESinkAUDIOTRACK::Drain()
   CLog::Log(LOGDEBUG, "Draining Audio");
   if (IsInitialized())
   {
-    m_at_jni->stop();
-    // stay ready
-    m_at_jni->pause();
+    // HW A/V sync: a track paused with the player holds its audio, stop() would play it out and
+    // the tunneled video with it. The player resumes from a seek, so it is not needed anymore.
+    if (m_hwSyncSession > 0 && m_at_jni->getPlayState() == CJNIAudioTrack::PLAYSTATE_PAUSED)
+    {
+      m_at_jni->flush();
+      m_rawNeedsFlush = false;
+      CAndroidTunnel::SetOutputLost(true);
+      CLog::Log(LOGDEBUG, "AESinkAUDIOTRACK - tunneled: paused track flushed on drain");
+    }
+    else
+    {
+      m_at_jni->stop();
+      // stay ready
+      m_at_jni->pause();
+    }
   }
   m_duration_written = 0;
   m_headPos = 0;
@@ -1161,6 +1302,7 @@ void CAESinkAUDIOTRACK::Drain()
   m_timestampFramePos = 0;
   m_timestampNanoTime = 0;
   m_timestampValid = false;
+  m_resumeStampPos = 0;
   m_linearmovingaverage.clear();
   m_stampTimer.SetExpired();
   m_pause_ms = 0.0;
@@ -1168,6 +1310,150 @@ void CAESinkAUDIOTRACK::Drain()
     m_hw_delay = 0.0;
   m_startPending = true;
   m_startWriteCounter = 0;
+  m_ptsValid = false;
+  m_lastPtsSet = false;
+  m_ptsAnchorMs = 0.0;
+}
+
+void CAESinkAUDIOTRACK::SetPresentationTime(double ms)
+{
+  m_lastPtsMs = ms;
+  m_lastPtsSet = true;
+  if (m_hwSyncSession <= 0)
+    return;
+
+  // keep a continuous timeline, follow the engine only on real jumps
+  // (HW A/V sync is only used for RAW passthrough)
+  const double expected = m_ptsAnchorMs + m_duration_written * 1000.0;
+  const double tolerance = std::max(m_format.m_streamInfo.GetDuration() / 2.0, 5.0);
+  if (!m_ptsValid || std::abs(ms - expected) > tolerance)
+  {
+    if (m_ptsValid)
+      CLog::Log(LOGDEBUG, "AESinkAUDIOTRACK - tunneled: re-anchor pts {:.1f} ms (expected {:.1f})",
+                ms, expected);
+    m_ptsAnchorMs = ms - m_duration_written * 1000.0;
+    m_ptsValid = true;
+  }
+}
+
+// Bind the AudioTrack to the tunneled video decoder's audio session, or unbind it when tunneling
+// ends, rebuilding the track if the engine kept the sink open across the change.
+void CAESinkAUDIOTRACK::RestoreRawBufferSize()
+{
+  if (m_rawBaseBufferSize == 0)
+    return;
+  m_min_buffer_size = m_rawBaseBufferSize;
+  m_audiotrackbuffer_sec = m_rawBaseSec;
+  m_audiotrackbuffer_sec_orig = m_rawBaseSec;
+}
+
+// Seconds of audio a RAW buffer of this size holds. The base sizes assume a high bitrate; a
+// low bitrate E-AC3 stream fills them for much longer, and the track does not start before full.
+double CAESinkAUDIOTRACK::RawBufferSeconds(unsigned int bytes) const
+{
+  if (m_rawByteRate > 0.0)
+    return bytes / m_rawByteRate;
+  return m_rawBaseSec * bytes / std::max(m_rawBaseBufferSize, 1u);
+}
+
+// With HW A/V sync the timestamps decide when audio plays, so a deep AudioTrack buffer costs no
+// sync accuracy. Keep about 2 s queued (like ExoPlayer's max-bitrate sizing) so that the stalls of
+// the app or system seen on some TVs do not run the output dry.
+unsigned int CAESinkAUDIOTRACK::RawBufferSize(int hwSyncSession) const
+{
+  if (hwSyncSession <= 0 || m_rawBaseBufferSize == 0 || m_rawBaseSec <= 0.0)
+    return m_rawBaseBufferSize;
+  const double baseSec = RawBufferSeconds(m_rawBaseBufferSize);
+  const unsigned int factor =
+      std::clamp(static_cast<unsigned int>(std::lround(2.0 / baseSec)), 1u, 16u);
+  return m_rawBaseBufferSize * factor;
+}
+
+// The tunnel session to bind to: HW A/V sync is used for AC3 and E-AC3 (the tested formats).
+int CAESinkAUDIOTRACK::TunnelSession() const
+{
+  const CAEStreamInfo::DataType type = m_format.m_streamInfo.m_type;
+  if (type != CAEStreamInfo::STREAM_TYPE_AC3 && type != CAEStreamInfo::STREAM_TYPE_EAC3)
+    return 0;
+  return CAndroidTunnel::GetSessionId();
+}
+
+bool CAESinkAUDIOTRACK::UpdateHwSync()
+{
+  const int session = TunnelSession();
+  if (session == m_tunnelSession)
+    return true;
+
+  CLog::Log(LOGINFO, "AESinkAUDIOTRACK - tunnel session {} -> {}, recreating AudioTrack",
+            m_hwSyncSession, session);
+  CAndroidTunnel::SetOutputLost(true);
+  if (IsInitialized())
+  {
+    m_at_jni->pause();
+    m_at_jni->flush();
+  }
+  if (m_at_jni)
+  {
+    m_at_jni->release();
+    delete m_at_jni;
+    m_at_jni = nullptr;
+  }
+  if (m_hwSyncSession > 0)
+    CAndroidTunnel::DetachAudio(m_hwSyncSession);
+
+  m_tunnelSession = session;
+  m_hwSyncSession = session;
+  if (m_rawBaseBufferSize > 0)
+  {
+    m_min_buffer_size = RawBufferSize(session);
+    m_audiotrackbuffer_sec = session > 0 ? RawBufferSeconds(m_min_buffer_size) : m_rawBaseSec;
+    m_audiotrackbuffer_sec_orig = m_audiotrackbuffer_sec;
+  }
+  m_at_jni = CreateAudioTrack(CJNIAudioManager::STREAM_MUSIC, m_sink_sampleRate, m_atChannelMask,
+                              m_encoding, m_min_buffer_size, m_hwSyncSession);
+  if (m_hwSyncSession > 0 && !IsInitialized())
+  {
+    delete m_at_jni;
+    m_hwSyncSession = 0;
+    RestoreRawBufferSize();
+    m_at_jni = CreateAudioTrack(CJNIAudioManager::STREAM_MUSIC, m_sink_sampleRate, m_atChannelMask,
+                                m_encoding, m_min_buffer_size, 0);
+  }
+  ResetPositions();
+  // the engine announced the time of the packet being written right now
+  if (m_lastPtsSet)
+  {
+    m_ptsAnchorMs = m_lastPtsMs;
+    m_ptsValid = true;
+  }
+  return IsInitialized();
+}
+
+void CAESinkAUDIOTRACK::ResetPositions()
+{
+  m_flushTime = CurrentHostCounter();
+  m_duration_written = 0.0;
+  m_headPos = 0;
+  m_headPosOld = 0;
+  m_timestampPos = 0;
+  m_timestampFramePos = 0;
+  m_timestampNanoTime = 0;
+  m_timestampValid = false;
+  m_resumeStampPos = 0;
+  m_stuckCounter = 0;
+  m_stuckIndicator = false;
+  m_pause_ms = 0.0;
+  m_delay = 0.0;
+  m_hw_delay = 0.0;
+  m_audiotrackbuffer_sec = m_audiotrackbuffer_sec_orig;
+  m_linearmovingaverage.clear();
+  m_stampTimer.SetExpired();
+  m_startPending = true;
+  m_startWriteCounter = 0;
+  m_rawNeedsFlush = false;
+  m_ptsValid = false;
+  m_ptsAnchorMs = 0.0;
+  m_hwSyncPauseMs = 0.0;
 }
 
 void CAESinkAUDIOTRACK::Register()
