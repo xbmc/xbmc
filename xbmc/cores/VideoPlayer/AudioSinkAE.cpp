@@ -43,7 +43,10 @@ CAudioSinkAE::~CAudioSinkAE()
   std::unique_lock lock(m_critSection);
 }
 
-bool CAudioSinkAE::Create(const DVDAudioFrame &audioframe, AVCodecID codec, bool needresampler)
+bool CAudioSinkAE::Create(const DVDAudioFrame& audioframe,
+                          AVCodecID codec,
+                          bool needresampler,
+                          bool outputSynced)
 {
   CLog::Log(LOGINFO, "Creating audio stream (codec: {}, channels: {}, sample rate: {}, {})",
             avcodec_get_name(codec), audioframe.format.m_channelLayout.Count(),
@@ -57,11 +60,8 @@ bool CAudioSinkAE::Create(const DVDAudioFrame &audioframe, AVCodecID codec, bool
   options |= AESTREAM_PAUSED;
 
   AEAudioFormat format = audioframe.format;
-  m_pAudioStream = CServiceBroker::GetActiveAE()->MakeStream(
-    format,
-    options,
-    this
-  );
+  m_pAudioStream =
+      CServiceBroker::GetActiveAE()->MakeStream(format, options, outputSynced ? nullptr : this);
   if (!m_pAudioStream)
     return false;
 
@@ -236,7 +236,7 @@ bool CAudioSinkAE::IsPaused()
   return m_pAudioStream && m_bPaused;
 }
 
-double CAudioSinkAE::GetDelay()
+double CAudioSinkAE::GetDelay() const
 {
   std::unique_lock lock(m_critSection);
 
@@ -297,7 +297,7 @@ bool CAudioSinkAE::HasSinkFormatChanged()
   return m_pAudioStream->HasSinkFormatChanged();
 }
 
-double CAudioSinkAE::GetCacheTime()
+double CAudioSinkAE::GetCacheTime() const
 {
   std::unique_lock lock(m_critSection);
   if (!m_pAudioStream)

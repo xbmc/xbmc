@@ -19,7 +19,9 @@
 #include "utils/MathUtils.h"
 #include "utils/log.h"
 
+#include <algorithm>
 #include <mutex>
+#include <utility>
 
 #ifdef TARGET_RASPBERRY_PI
 #include "platform/linux/RBP.h"
@@ -187,6 +189,7 @@ void CVideoPlayerAudio::CloseStream(bool bWaitForBuffers)
   }
 
   m_audioSink.Destroy(true);
+  m_outputSynced = false;
 
   // uninit queue
   m_messageQueue.End();
@@ -348,6 +351,7 @@ void CVideoPlayerAudio::Process()
     {
       bool sync = std::static_pointer_cast<CDVDMsgBool>(pMsg)->m_value;
       m_audioSink.Flush();
+      m_outputError = 0.0;
       m_stalled = true;
       m_audioClock = 0;
       m_hasAudioTimestamp = false;
@@ -462,6 +466,47 @@ void CVideoPlayerAudio::Process()
   }
 }
 
+void CVideoPlayerAudio::MeasureOutputSync(const DVDAudioFrame& audioframe)
+{
+  // Measured while playing and averaged over a second, as the engine does for its own sync. The
+  // first second after a start, pause or stall is skipped, the output reports its delay once it
+  // presents.
+  if (m_syncState != IDVDStreamPlayer::SYNC_INSYNC || m_speed != DVD_PLAYSPEED_NORMAL)
+  {
+    m_errorCount = 0;
+    m_errorSkip = true;
+    m_outputError = 0.0;
+    return;
+  }
+  const double now = m_pClock->GetAbsoluteClock();
+  // packets stop coming in a pause or stall, after which the output starts again
+  if (now - m_errorLast > DVD_TIME_BASE / 4)
+  {
+    m_errorCount = 0;
+    m_errorSkip = true;
+  }
+  m_errorLast = now;
+  if (m_errorCount++ == 0)
+  {
+    m_errorStart = now;
+    m_errorSum = 0.0;
+  }
+  // the end of what was added, minus what is still to be played before it
+  const double added = audioframe.pts + audioframe.duration * audioframe.framesOut /
+                                            std::max(audioframe.nb_frames, 1u);
+  m_errorSum +=
+      added - m_audioSink.GetDelay() - (m_pClock->GetClock() + m_pClock->GetVsyncAdjust());
+  if (now - m_errorStart < DVD_TIME_BASE)
+    return;
+  const double error = m_errorSum / m_errorCount;
+  CLog::Log(LOGDEBUG, "CVideoPlayerAudio::{} - average error {:.1f} ms{}", __FUNCTION__,
+            error / DVD_TIME_BASE * 1000, m_errorSkip ? ", skipped" : "");
+  if (!m_errorSkip)
+    m_outputError = error;
+  m_errorCount = 0;
+  m_errorSkip = false;
+}
+
 bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
 {
   if (audioframe.nb_frames <= audioframe.framesOut)
@@ -532,15 +577,25 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
     const bool playbackStart = m_playbackStart.exchange(false);
 
     // we have successfully decoded an audio frame, setup renderer to match
-    if (!m_audioSink.IsValidFormat(audioframe))
+    // (also when the video falls back from tunneled playback for good)
+    if (!m_audioSink.IsValidFormat(audioframe) ||
+        (m_outputSynced && !m_processInfo.IsTunnelingAllowed()))
     {
       if (m_speed)
         m_audioSink.Drain();
 
       m_audioSink.Destroy(false);
 
-      if (!m_audioSink.Create(audioframe, m_streaminfo.codec, m_synctype == SYNC_RESAMPLE))
+      // Tunneled video is presented by the platform against the audio's timestamps
+      m_outputSynced = audioframe.passthrough && m_processInfo.IsVideoTunneled() &&
+                       m_processInfo.IsTunnelingAllowed() &&
+                       m_processInfo.SupportsAudioTunneling(m_streaminfo.codec);
+      if (!m_audioSink.Create(audioframe, m_streaminfo.codec, m_synctype == SYNC_RESAMPLE,
+                              m_outputSynced))
+      {
+        m_outputSynced = false;
         CLog::Log(LOGERROR, "{} - failed to create audio renderer", __FUNCTION__);
+      }
       else if (playbackStart || m_holdPending)
       {
         // Armed here, resolved once real audio has reached the sink: whether the wire format
@@ -576,7 +631,8 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
 
   if (m_synctype == SYNC_DISCON)
   {
-    double syncerror = m_audioSink.GetSyncError();
+    double syncerror =
+        m_outputSynced ? std::exchange(m_outputError, 0.0) : m_audioSink.GetSyncError();
 
     if (std::abs(syncerror) > DVD_MSEC_TO_TIME(m_disconAdjustTimeMs))
     {
@@ -595,6 +651,8 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
   m_audioClock += audioframe.duration * ((double)framesOutput / audioframe.nb_frames);
 
   audioframe.framesOut += framesOutput;
+  if (m_outputSynced)
+    MeasureOutputSync(audioframe);
 
   // INSYNC, not AddPackets: the sink is paused until the player syncs.
   if (m_holdPending && m_syncState == IDVDStreamPlayer::SYNC_INSYNC && framesOutput > 0 &&
@@ -685,6 +743,18 @@ void CVideoPlayerAudio::Flush(bool sync)
   m_messageQueue.Put(std::make_shared<CDVDMsgBool>(CDVDMsg::GENERAL_FLUSH, sync), 1);
 
   m_audioSink.AbortAddPackets();
+}
+
+bool CVideoPlayerAudio::HasData() const
+{
+  // tunneled video is shown on the clock of the audio output: it plays until that output is out
+  // (the delay past the stream's cache, which also counts the buffers lent to the stream, within
+  // rounding)
+  return m_messageQueue.GetDataSize() > 0 ||
+         (m_outputSynced && m_syncState == IDVDStreamPlayer::SYNC_INSYNC &&
+          (m_speed == DVD_PLAYSPEED_NORMAL || m_speed == DVD_PLAYSPEED_PAUSE) &&
+          m_audioSink.GetDelay() >
+              m_audioSink.GetCacheTime() * DVD_TIME_BASE + DVD_MSEC_TO_TIME(1));
 }
 
 bool CVideoPlayerAudio::AcceptsData() const

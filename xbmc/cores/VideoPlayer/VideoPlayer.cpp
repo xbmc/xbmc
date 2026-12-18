@@ -1941,7 +1941,8 @@ void CVideoPlayer::Process()
         continue;
       }
 
-      if (m_CurrentVideo.inited)
+      // tunneled pictures are shown on the audio clock until they are out, not drained early
+      if (m_CurrentVideo.inited && !m_processInfo->IsVideoTunneled())
       {
         m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::VIDEO_DRAIN));
       }

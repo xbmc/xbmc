@@ -45,7 +45,7 @@ public:
 
   // waits until all available data has been rendered
   bool AcceptsData() const override;
-  bool HasData() const override { return m_messageQueue.GetDataSize() > 0; }
+  bool HasData() const override;
   int  GetLevel() const override { return m_messageQueue.GetLevel(); }
   bool IsInited() const override { return m_messageQueue.IsInited(); }
   void SendMessage(std::shared_ptr<CDVDMsg> pMsg, int priority = 0) override
@@ -77,6 +77,8 @@ protected:
   void Process() override;
 
   bool ProcessDecoderOutput(DVDAudioFrame &audioframe);
+  //! Measures the sync error of an output synced by itself, see m_outputError
+  void MeasureOutputSync(const DVDAudioFrame& audioframe);
   void UpdatePlayerInfo();
   void OpenStream(CDVDStreamInfo& hints, std::unique_ptr<CDVDAudioCodec> codec);
   //! Switch codec if needed. Called when the sample rate gotten from the
@@ -107,6 +109,15 @@ protected:
   XbmcThreads::EndTime<> m_syncTimer;
 
   int m_synctype;
+  //! The output presents the audio at its timestamps, the sync error is measured here
+  std::atomic<bool> m_outputSynced{false};
+  double m_errorSum{0.0};
+  int m_errorCount{0};
+  double m_errorStart{0.0};
+  double m_errorLast{0.0};
+  bool m_errorSkip{true};
+  //! Set once a measurement is complete, taken by the next packet
+  double m_outputError{0.0};
   int m_prevsynctype;
 
   bool m_holdPending{false};
