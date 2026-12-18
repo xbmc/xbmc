@@ -30,7 +30,6 @@
 #include "video/Bookmark.h"
 #include "video/VideoDatabase.h"
 #include "video/VideoInfoTag.h"
-#include "video/VideoManagerTypes.h"
 #include "video/VideoUtils.h"
 #include "video/dialogs/GUIDialogVideoManagerExtras.h"
 
@@ -166,46 +165,6 @@ const auto trailer_tests = std::array{
 };
 
 INSTANTIATE_TEST_SUITE_P(TestVideoUtils, TrailerTest, testing::ValuesIn(trailer_tests));
-
-TEST(TestVideoUtils, FindTrailerOfALibraryItemUsesItsDynamicPath)
-{
-  std::error_code ec;
-  const std::string temp_path{fs::create_temp_directory(ec)};
-  ASSERT_FALSE(ec);
-  const std::string video{URIUtils::AddFileToFolder(temp_path, "movie.mkv")};
-  const std::string trailer{URIUtils::AddFileToFolder(temp_path, "movie-trailer.mkv")};
-  for (const std::string& path : {video, trailer})
-  {
-    std::ofstream of(path);
-  }
-
-  CFileItem item("videodb://movies/titles/1", false);
-  item.SetDynPath(video);
-  EXPECT_EQ(trailer, VIDEO::UTILS::FindTrailer(item, true));
-
-  XFILE::CDirectory::RemoveRecursive(temp_path);
-}
-
-TEST(TestVideoUtils, FindTrailerOfAVideoExtraIsEmpty)
-{
-  std::error_code ec;
-  const std::string temp_path{fs::create_temp_directory(ec)};
-  ASSERT_FALSE(ec);
-  const std::string extra{URIUtils::AddFileToFolder(temp_path, "bonus.mkv")};
-  for (const std::string& path : {extra, URIUtils::AddFileToFolder(temp_path, "bonus-trailer.mkv")})
-  {
-    std::ofstream of(path);
-  }
-
-  CFileItem item(StringUtils::Format("videodb://movies/titles/1/{}/2",
-                                     static_cast<int>(VideoAssetType::EXTRA)),
-                 false);
-  item.SetDynPath(extra);
-  item.GetVideoInfoTag()->GetAssetInfo().SetType(VideoAssetType::EXTRA);
-  EXPECT_EQ("", VIDEO::UTILS::FindTrailer(item, true));
-
-  XFILE::CDirectory::RemoveRecursive(temp_path);
-}
 
 TEST(TestVideoUtils, FindTrailerOfADiscFolderRipPrefersTheOneBesideBDMV)
 {

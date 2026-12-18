@@ -42,7 +42,6 @@
 #include "video/VideoInfoScanner.h"
 #include "video/VideoInfoTag.h"
 #include "video/VideoLibrary.h"
-#include "video/VideoManagerTypes.h"
 
 #include <algorithm>
 #include <array>
@@ -58,11 +57,6 @@ std::string FindTrailer(const CFileItem& item,
                         bool movieFolder,
                         KODI::REGEXP::RegExpCache* cache /* = nullptr */)
 {
-  // The library records trailers for movies, not for their extras
-  if (item.HasVideoInfoTag() &&
-      item.GetVideoInfoTag()->GetAssetInfo().GetType() == VideoAssetType::EXTRA)
-    return "";
-
   std::string strFile2;
   // A library item's path is videodb://; the file it points to is the dynamic path
   std::string strFile = item.GetDynPath();
@@ -83,7 +77,7 @@ std::string FindTrailer(const CFileItem& item,
     std::string strPath = URIUtils::GetDirectory(strFile);
     std::string strParent;
     URIUtils::GetParentPath(strPath, strParent);
-    strFile = URIUtils::AddFileToFolder(strParent, URIUtils::GetFileName(strFile));
+    strFile = URIUtils::AddFileToFolder(strParent, URIUtils::GetFileName(item.GetDynPath()));
   }
 
   if (URIUtils::IsBlurayPath(strFile))
