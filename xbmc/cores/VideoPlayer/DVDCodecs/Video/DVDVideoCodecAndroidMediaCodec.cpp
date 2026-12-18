@@ -54,6 +54,7 @@
 #include <androidjni/MediaCodecInfo.h>
 #include <androidjni/MediaCodecList.h>
 #include <androidjni/MediaCrypto.h>
+#include <androidjni/PackageManager.h>
 #include <androidjni/Surface.h>
 #include <androidjni/SurfaceTexture.h>
 #include <androidjni/UUID.h>
@@ -375,6 +376,18 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
       hints.profile, hints.ptsinvalid, hints.codec_tag, hints.extradata.GetSize());
 
   m_render_surface = CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(CSettings::SETTING_VIDEOPLAYER_USEMEDIACODECSURFACE);
+
+  // Many TVs ignore the rotation that MediaCodec applies to the video surface.
+  // Without the surface, the renderer rotates the picture itself.
+  // Encrypted streams keep the surface, as secure decoders can only output to one.
+  if (m_render_surface && hints.orientation != 0 && !hints.cryptoSession &&
+      CXBMCApp::Get().GetPackageManager().hasSystemFeature(CJNIPackageManager::FEATURE_LEANBACK))
+  {
+    CLog::LogF(LOGINFO, "Video is rotated by {} degrees, not using MediaCodec (Surface)",
+               hints.orientation);
+    m_render_surface = false;
+  }
+
   m_state = MEDIACODEC_STATE_UNINITIALIZED;
   m_codecControlFlags = 0;
   m_hints = hints;
@@ -958,6 +971,7 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
 
 FAIL:
   m_InstanceGuard.exchange(false);
+  ReleaseSurfaceTexture();
   if (m_crypto)
   {
     delete m_crypto;
@@ -1339,8 +1353,10 @@ void CDVDVideoCodecAndroidMediaCodec::Reset()
 
 bool CDVDVideoCodecAndroidMediaCodec::Reconfigure(CDVDStreamInfo &hints)
 {
-  // The codec and the bitstream converter are set up with the SPS/PPS of the extradata
-  if (m_hints.Equal(hints, CDVDStreamInfo::COMPARE_ALL & ~CDVDStreamInfo::COMPARE_ID))
+  // The codec and the bitstream converter are set up with the SPS/PPS of the extradata.
+  // The rotation is applied at configure time and Equal() does not compare it.
+  if (m_hints.orientation == hints.orientation &&
+      m_hints.Equal(hints, CDVDStreamInfo::COMPARE_ALL & ~CDVDStreamInfo::COMPARE_ID))
   {
     CLog::Log(LOGDEBUG, "CDVDVideoCodecAndroidMediaCodec::Reconfigure: true");
     m_hints = hints;
