@@ -178,7 +178,7 @@ bool CGUIWindowVideoNav::OnMessage(CGUIMessage& message)
               *(item.GetVideoInfoTag()) = XFILE::CVideoDatabaseFile::GetVideoTag(item.GetURL());
               if (!item.GetVideoInfoTag()->IsEmpty())
               {
-                item.SetPath(item.GetVideoInfoTag()->m_strFileNameAndPath);
+                item.SetDynPath(item.GetVideoInfoTag()->m_strFileNameAndPath);
                 OnItemInfo(item);
               }
             }

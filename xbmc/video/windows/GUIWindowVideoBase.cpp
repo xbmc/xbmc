@@ -529,22 +529,7 @@ CGUIWindowVideoBase::ShowInfoResult CGUIWindowVideoBase::ShowInfo(
     }
     // check if the item in the video info dialog has changed and if so, get the new item
     else if (pDlgInfo->GetCurrentListItem() != NULL)
-    {
       item = pDlgInfo->GetCurrentListItem();
-
-      if (VIDEO::IsVideoDb(*item) && item->HasVideoInfoTag())
-        item->SetPath(item->GetVideoInfoTag()->GetPath());
-      else if (!VIDEO::IsVideoDb(*item) && item->IsFolder())
-      {
-        // Info on folder containing a movie needs dyn path as path for refresh with correct name
-        //! @todo get rid of "videos with versions as folder" hack to be able to fix in CFileItem::GetBaseMoviePath()
-        item->SetPath(item->GetVideoInfoTag()->GetPath());
-        // The path now names the movie's file, so it is no folder either. Otherwise its nfo would
-        // be looked for in a listing of the file, which finds none
-        if (item->GetVideoInfoTag()->GetMediaType() == MEDIA::TYPE::MOVIE)
-          item->SetFolder(false);
-      }
-    }
   }
 
   const std::shared_ptr<CProfileManager> profileManager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
@@ -590,12 +575,7 @@ CGUIWindowVideoBase::ShowInfoResult CGUIWindowVideoBase::ShowInfo(
     item->SetArt(ART::TYPE::THUMB, pDlgInfo->GetThumbnail());
     needsRefresh = pDlgInfo->NeedRefresh();
     if (needsRefresh && pDlgInfo->GetCurrentListItem() != nullptr)
-    {
       item = pDlgInfo->GetCurrentListItem();
-
-      if (VIDEO::IsVideoDb(*item) && item->HasVideoInfoTag())
-        item->SetPath(item->GetVideoInfoTag()->GetPath());
-    }
     listNeedsUpdating = true;
   } while (needsRefresh);
 
