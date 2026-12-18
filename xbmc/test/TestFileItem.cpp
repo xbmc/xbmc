@@ -1017,6 +1017,18 @@ TEST(TestFileItem, TestSimplePathSet)
   EXPECT_EQ("/local/path/dynamic/file.txt", item.GetDynURL().Get());
 }
 
+TEST(TestFileItem, PathAndLabelAsTheyAre)
+{
+  const CFileItem item{"/local/path/folder", "label"};
+  EXPECT_EQ(item.GetPath(), "/local/path/folder");
+  EXPECT_EQ(item.GetLabel(), "label");
+  EXPECT_FALSE(item.IsFolder());
+  EXPECT_TRUE(item.GetMimeType().empty());
+
+  const std::string label{"other"};
+  EXPECT_EQ(CFileItem("/local/path/file.txt", label).GetLabel(), "other");
+}
+
 namespace
 {
 // A plugin item as it looks once playback has resolved it: the path is still the original

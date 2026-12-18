@@ -100,6 +100,11 @@ public:
   explicit CFileItem(const CGUIListItem& item);
   explicit CFileItem(const std::string& strLabel);
   explicit CFileItem(const char* strLabel);
+  //! \brief An item with path and label. Unlike CFileItem(path, isFolder), nothing is derived
+  //! from the path.
+  CFileItem(std::string_view path, std::string_view label);
+  //! \brief Keeps a string literal label from choosing CFileItem(std::string_view, bool)
+  CFileItem(std::string_view path, const char* label) : CFileItem(path, std::string_view{label}) {}
   CFileItem(const CURL& path, bool bIsFolder);
   CFileItem(std::string_view strPath, bool bIsFolder);
   explicit CFileItem(const CSong& song);

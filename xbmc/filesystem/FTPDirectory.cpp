@@ -81,16 +81,15 @@ bool CFTPDirectory::GetDirectory(const CURL& url2, CFileItemList &items)
       else
         url.RemoveProtocolOption("utf8");
 
-      CFileItemPtr pItem(new CFileItem(name));
-
-      pItem->SetFolder(parse.getFlagtrycwd() != 0);
+      const bool isFolder{parse.getFlagtrycwd() != 0};
       std::string filePath = path + name;
-      if (pItem->IsFolder())
+      if (isFolder)
         URIUtils::AddSlashAtEnd(filePath);
 
       /* qualify the url with host and all */
       url.SetFileName(filePath);
-      pItem->SetPath(url.Get());
+      CFileItemPtr pItem(new CFileItem(url.Get(), name));
+      pItem->SetFolder(isFolder);
 
       pItem->SetSize(parse.getSize());
       pItem->SetDateTime(parse.getTime());

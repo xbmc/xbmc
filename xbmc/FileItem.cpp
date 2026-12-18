@@ -365,6 +365,11 @@ CFileItem::CFileItem(const char* strLabel)
   SetLabel(std::string(strLabel));
 }
 
+CFileItem::CFileItem(std::string_view path, std::string_view label) : m_strPath(path)
+{
+  SetLabel(std::string{label});
+}
+
 CFileItem::CFileItem(const CURL& path, bool bIsFolder) : m_strPath(path.Get())
 {
   SetFolder(bIsFolder);
