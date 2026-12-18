@@ -219,8 +219,10 @@ bool CDAVCommon::ParseDavStatResponse(const tinyxml2::XMLNode* response, struct 
   return true;
 }
 
-void CDAVCommon::ParseDavDirectoryResponse(const tinyxml2::XMLElement* element, CFileItem& item)
+std::string CDAVCommon::ParseDavDirectoryResponse(const tinyxml2::XMLElement* element,
+                                                  CFileItem& item)
 {
+  std::string href;
   bool hasLength = false;
   bool hasMtime = false;
   time_t mtime = 0;
@@ -231,9 +233,8 @@ void CDAVCommon::ParseDavDirectoryResponse(const tinyxml2::XMLElement* element, 
   {
     if (ValueWithoutNamespace(responseChild, "href") && !responseChild->NoChildren())
     {
-      std::string path(responseChild->FirstChild()->Value());
-      URIUtils::RemoveSlashAtEnd(path);
-      item.SetPath(path);
+      href = responseChild->FirstChild()->Value();
+      URIUtils::RemoveSlashAtEnd(href);
     }
     else if (ValueWithoutNamespace(responseChild, "propstat"))
     {
@@ -294,4 +295,6 @@ void CDAVCommon::ParseDavDirectoryResponse(const tinyxml2::XMLElement* element, 
   // so leave DIR_PROPERTY_STAT_MTIME unset and let callers fall back to Stat().
   if (hasMtime && (item.IsFolder() || hasLength))
     item.SetProperty(DIR_PROPERTY_STAT_MTIME, static_cast<int64_t>(mtime));
+
+  return href;
 }

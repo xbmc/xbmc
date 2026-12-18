@@ -70,9 +70,8 @@ bool CDAVDirectory::GetDirectory(const CURL& url, CFileItemList &items)
     if (CDAVCommon::ValueWithoutNamespace(child, "response"))
     {
       CFileItem item;
-      CDAVCommon::ParseDavDirectoryResponse(child->ToElement(), item);
+      const CURL url3(CDAVCommon::ParseDavDirectoryResponse(child->ToElement(), item));
       const CURL& url2(url);
-      CURL url3(item.GetPath());
 
       std::string itemPath(URIUtils::AddFileToFolder(url2.GetWithoutFilename(), url3.GetFileName()));
 

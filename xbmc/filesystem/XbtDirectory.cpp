@@ -21,7 +21,7 @@ namespace XFILE
 
 static CFileItemPtr XBTFFileToFileItem(const CXBTFFile& entry, const std::string& label, const std::string& path, bool isFolder)
 {
-  CFileItemPtr item(new CFileItem(label));
+  CFileItemPtr item(new CFileItem(path, label));
   if (!isFolder)
     item->SetSize(static_cast<int64_t>(entry.GetUnpackedSize()));
 
