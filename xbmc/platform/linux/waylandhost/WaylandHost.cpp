@@ -19,11 +19,13 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <mutex>
 #include <signal.h>
 
 #include <drm_fourcc.h>
 #include <fcntl.h>
+#include <kodi-web-v1-server-protocol.h>
 #include <linux-dmabuf-v1-server-protocol.h>
 #include <poll.h>
 #include <presentation-time-server-protocol.h>
@@ -54,6 +56,9 @@ constexpr uint32_t XDG_WM_BASE_VERSION = 1;
 constexpr uint32_t LINUX_DMABUF_VERSION = 4;
 constexpr uint32_t PRESENTATION_VERSION = 1;
 constexpr uint32_t TEXT_INPUT_VERSION = 1;
+constexpr uint32_t WEB_MANAGER_VERSION = 1;
+// kodi_web_manager_v1: a profile identifier is 1 to 255 bytes
+constexpr size_t WEB_PROFILE_MAX = 255;
 // a client blocked in teardown, e.g. on a stale network mount, is killed after this
 constexpr std::chrono::seconds CLIENT_EXIT_TIMEOUT{25};
 
@@ -718,6 +723,152 @@ const struct zwp_text_input_manager_v3_interface TEXT_INPUT_MANAGER_IMPL = {
     TextInputManagerGetTextInput,
 };
 
+// kodi_web_v1
+
+CWaylandHost::WebView* ViewOf(wl_resource* resource)
+{
+  return static_cast<CWaylandHost::WebView*>(wl_resource_get_user_data(resource));
+}
+
+void WebViewUrlChanged(wl_client*, wl_resource* resource, const char* url)
+{
+  if (auto* view = ViewOf(resource))
+    view->host->OnWebViewUrl(*view, url);
+}
+
+void WebViewTitleChanged(wl_client*, wl_resource* resource, const char* title)
+{
+  if (auto* view = ViewOf(resource))
+    view->host->OnWebViewTitle(*view, title);
+}
+
+void WebViewFavicon(wl_client*, wl_resource* resource, wl_resource* buffer)
+{
+  if (auto* view = ViewOf(resource))
+    view->host->OnWebViewFavicon(*view, buffer);
+}
+
+void WebViewLoadProgress(wl_client*, wl_resource* resource, uint32_t percent)
+{
+  if (auto* view = ViewOf(resource))
+    view->host->OnWebViewProgress(*view, percent);
+}
+
+void WebViewNavigationState(wl_client*,
+                            wl_resource* resource,
+                            uint32_t canGoBack,
+                            uint32_t canGoForward)
+{
+  if (auto* view = ViewOf(resource))
+    view->host->OnWebViewNavigationState(*view, canGoBack, canGoForward);
+}
+
+void WebViewError(wl_client*, wl_resource* resource, uint32_t code, const char* message)
+{
+  if (auto* view = ViewOf(resource))
+    view->host->OnWebViewError(*view, code, message);
+}
+
+void WebViewExit(wl_client*, wl_resource* resource)
+{
+  if (auto* view = ViewOf(resource))
+    view->host->OnWebViewExit(*view);
+}
+
+void WebViewMediaState(
+    wl_client*, wl_resource* resource, uint32_t video, uint32_t audio, uint32_t paused)
+{
+  if (auto* view = ViewOf(resource))
+    view->host->OnWebViewMediaState(*view, video != 0, audio != 0, paused != 0);
+}
+
+void WebViewTextFieldActivated(wl_client*, wl_resource* resource, const char* text)
+{
+  if (auto* view = ViewOf(resource))
+    view->host->OnWebViewTextFieldActivated(*view, text);
+}
+
+void WebViewConsoleMessage(
+    wl_client*, wl_resource*, uint32_t, uint32_t, const char*, uint32_t, const char*)
+{
+}
+
+void WebViewConsoleOverflow(wl_client*, wl_resource*)
+{
+}
+
+const struct kodi_web_view_v1_interface WEB_VIEW_IMPL = {
+    DestroyResource,     WebViewUrlChanged,         WebViewTitleChanged,   WebViewFavicon,
+    WebViewLoadProgress, WebViewNavigationState,    WebViewError,          WebViewExit,
+    WebViewMediaState,   WebViewTextFieldActivated, WebViewConsoleMessage, WebViewConsoleOverflow,
+};
+
+void WebViewResourceDestroyed(wl_resource* resource)
+{
+  if (auto* view = ViewOf(resource))
+    view->host->OnWebViewResourceDestroyed(*view);
+}
+
+void WebManagerCreateView(wl_client* client,
+                          wl_resource* resource,
+                          uint32_t id,
+                          const char* profile,
+                          wl_resource* surface)
+{
+  HostOf(resource).OnWebViewCreate(client, resource, id, profile, surface);
+}
+
+void WebManagerReady(wl_client*, wl_resource* resource)
+{
+  HostOf(resource).OnWebClientReady();
+}
+
+void WebManagerViewUnavailable(wl_client*,
+                               wl_resource* resource,
+                               const char* profile,
+                               const char* message)
+{
+  HostOf(resource).OnWebViewUnavailable(profile, message);
+}
+
+void WebManagerContentFilterListPrepared(wl_client*,
+                                         wl_resource* resource,
+                                         const char* name,
+                                         uint32_t prepared)
+{
+  HostOf(resource).OnWebFilterListPrepared(name, prepared != 0);
+}
+
+void WebManagerProfileCleared(wl_client*, wl_resource* resource, const char* profile)
+{
+  HostOf(resource).OnWebProfileCleared(profile);
+}
+
+void WebManagerContentFilterListProgress(wl_client*,
+                                         wl_resource* resource,
+                                         const char* name,
+                                         uint32_t stage,
+                                         uint32_t done,
+                                         uint32_t total)
+{
+  HostOf(resource).OnWebFilterListProgress(name, stage, done, total);
+}
+
+const struct kodi_web_manager_v1_interface WEB_MANAGER_IMPL = {
+    DestroyResource,
+    WebManagerCreateView,
+    WebManagerReady,
+    WebManagerViewUnavailable,
+    WebManagerContentFilterListPrepared,
+    WebManagerProfileCleared,
+    WebManagerContentFilterListProgress,
+};
+
+void WebManagerResourceDestroyed(wl_resource* resource)
+{
+  HostOf(resource).OnWebManagerUnbound(resource);
+}
+
 wl_resource* BindGlobal(wl_client* client,
                         const wl_interface& interface,
                         uint32_t version,
@@ -1024,6 +1175,8 @@ bool CWaylandHost::CreateGlobals()
                                        this, BindPresentation));
   m_globals.push_back(wl_global_create(m_display, &zwp_text_input_manager_v3_interface,
                                        TEXT_INPUT_VERSION, this, BindTextInputManager));
+  m_globals.push_back(wl_global_create(m_display, &kodi_web_manager_v1_interface,
+                                       WEB_MANAGER_VERSION, this, BindWebManager));
 
   return std::all_of(m_globals.begin(), m_globals.end(), [](wl_global* g) { return g; });
 }
@@ -1043,7 +1196,9 @@ void CWaylandHost::DestroyAll()
       close(client.pidfd);
   }
   m_clients.clear();
+  m_views.clear();
   m_textInputs.clear();
+  m_webManager = nullptr;
 
   for (wl_global* global : m_globals)
   {
@@ -1368,6 +1523,430 @@ void CWaylandHost::BindTextInputManager(wl_client* client,
              &TEXT_INPUT_MANAGER_IMPL, data);
 }
 
+void CWaylandHost::BindWebManager(wl_client* client, void* data, uint32_t version, uint32_t id)
+{
+  wl_resource* resource = BindGlobal(client, kodi_web_manager_v1_interface, version,
+                                     WEB_MANAGER_VERSION, id, &WEB_MANAGER_IMPL, data);
+  if (!resource)
+    return;
+
+  wl_resource_set_destructor(resource, WebManagerResourceDestroyed);
+  static_cast<CWaylandHost*>(data)->OnWebManagerBound(resource);
+}
+
+void CWaylandHost::OnWebManagerBound(wl_resource* manager)
+{
+  if (m_webManager)
+    CLog::Log(LOGWARNING, "CWaylandHost::{}: a second web client bound the manager", __FUNCTION__);
+  m_webManager = manager;
+  m_preparedFilterLists.clear();
+  SendLayoutDirection();
+  for (const auto& [name, path] : m_filterLists)
+    SendContentFilterList(name, path);
+  for (const auto& profile : m_profilesToClear)
+    kodi_web_manager_v1_send_clear_profile(m_webManager, profile.c_str());
+}
+
+void CWaylandHost::SendLayoutDirection()
+{
+  kodi_web_manager_v1_send_layout_direction(
+      m_webManager, m_rightToLeft ? KODI_WEB_MANAGER_V1_LAYOUT_DIRECTION_RIGHT_TO_LEFT
+                                  : KODI_WEB_MANAGER_V1_LAYOUT_DIRECTION_LEFT_TO_RIGHT);
+}
+
+void CWaylandHost::OnWebManagerUnbound(wl_resource* manager)
+{
+  if (m_webManager == manager)
+    m_webManager = nullptr;
+}
+
+void CWaylandHost::OnWebClientReady()
+{
+  CLog::Log(LOGINFO, "CWaylandHost::{}: the web client is ready", __FUNCTION__);
+  m_observer.OnWebClientReady();
+}
+
+void CWaylandHost::OnWebViewCreate(wl_client* client,
+                                   wl_resource* manager,
+                                   uint32_t id,
+                                   const char* profile,
+                                   wl_resource* surfaceResource)
+{
+  if (!IsValidWebProfile(profile))
+  {
+    wl_resource_post_error(manager, KODI_WEB_MANAGER_V1_ERROR_INVALID_PROFILE,
+                           "invalid profile identifier");
+    return;
+  }
+
+  if (FindWebView(profile))
+  {
+    wl_resource_post_error(manager, KODI_WEB_MANAGER_V1_ERROR_DUPLICATE_PROFILE,
+                           "a view for profile %s exists", profile);
+    return;
+  }
+
+  auto* surface = SurfaceOf(surfaceResource);
+  if (!surface || WebViewOf(surface))
+  {
+    wl_resource_post_error(manager, KODI_WEB_MANAGER_V1_ERROR_INVALID_SURFACE,
+                           "the surface belongs to another view");
+    return;
+  }
+
+  wl_resource* resource =
+      wl_resource_create(client, &kodi_web_view_v1_interface, wl_resource_get_version(manager), id);
+  if (!resource)
+  {
+    wl_client_post_no_memory(client);
+    return;
+  }
+
+  m_views.push_back({this, resource, profile, surface});
+  wl_resource_set_implementation(resource, &WEB_VIEW_IMPL, &m_views.back(),
+                                 WebViewResourceDestroyed);
+  CLog::Log(LOGINFO, "CWaylandHost::{}: view for profile \"{}\" created", __FUNCTION__, profile);
+  m_observer.OnWebViewCreated(profile, *surface);
+}
+
+void CWaylandHost::OnWebViewUnavailable(const char* profile, const char* message)
+{
+  CLog::Log(LOGWARNING, "CWaylandHost::{}: no view for profile \"{}\": {}", __FUNCTION__, profile,
+            message);
+  m_observer.OnWebViewUnavailable(profile, message);
+}
+
+void CWaylandHost::OnWebFilterListPrepared(const char* name, bool prepared)
+{
+  CLog::Log(prepared ? LOGINFO : LOGWARNING, "CWaylandHost::{}: content filter list {} {}",
+            __FUNCTION__, name, prepared ? "is prepared" : "cannot be prepared");
+  if (prepared)
+    m_preparedFilterLists.insert(name);
+  else
+    m_preparedFilterLists.erase(name);
+  m_observer.OnWebFilterListPrepared(name, prepared);
+}
+
+void CWaylandHost::OnWebFilterListProgress(const char* name,
+                                           uint32_t stage,
+                                           uint32_t done,
+                                           uint32_t total)
+{
+  m_observer.OnWebFilterListProgress(name, stage, done, total);
+}
+
+void CWaylandHost::OnWebProfileCleared(const char* profile)
+{
+  CLog::Log(LOGINFO, "CWaylandHost::{}: the storage of profile \"{}\" is cleared", __FUNCTION__,
+            profile);
+  m_profilesToClear.erase(profile);
+}
+
+void CWaylandHost::OnWebViewUrl(WebView& view, const char* url)
+{
+  m_observer.OnWebViewUrl(view.profile, url);
+}
+
+void CWaylandHost::OnWebViewTitle(WebView& view, const char* title)
+{
+  m_observer.OnWebViewTitle(view.profile, title);
+}
+
+void CWaylandHost::OnWebViewFavicon(WebView& view, wl_resource* buffer)
+{
+  wl_shm_buffer* shm = wl_shm_buffer_get(buffer);
+  CLog::Log(LOGDEBUG, "CWaylandHost::{}: profile \"{}\" icon {}x{}", __FUNCTION__, view.profile,
+            shm ? wl_shm_buffer_get_width(shm) : 0, shm ? wl_shm_buffer_get_height(shm) : 0);
+  // the icon pixels are not consumed yet; give the buffer straight back
+  wl_buffer_send_release(buffer);
+}
+
+void CWaylandHost::OnWebViewProgress(WebView& view, uint32_t percent)
+{
+  m_observer.OnWebViewProgress(view.profile, percent);
+}
+
+void CWaylandHost::OnWebViewNavigationState(WebView& view,
+                                            uint32_t canGoBack,
+                                            uint32_t canGoForward)
+{
+  m_observer.OnWebViewNavigationState(view.profile, canGoBack != 0, canGoForward != 0);
+}
+
+void CWaylandHost::OnWebViewError(WebView& view, uint32_t code, const char* message)
+{
+  CLog::Log(LOGERROR, "CWaylandHost::{}: view for profile \"{}\" failed with code {}: {}",
+            __FUNCTION__, view.profile, code, message);
+  m_observer.OnWebViewError(view.profile, code, message);
+}
+
+void CWaylandHost::OnWebViewExit(WebView& view)
+{
+  CLog::Log(LOGINFO, "CWaylandHost::{}: the page of profile \"{}\" asks to leave", __FUNCTION__,
+            view.profile);
+  m_observer.OnWebViewExit(view.profile);
+}
+
+void CWaylandHost::OnWebViewMediaState(WebView& view, bool video, bool audio, bool paused)
+{
+  m_observer.OnWebViewMediaState(view.profile, video, audio, paused);
+}
+
+void CWaylandHost::OnWebViewTextFieldActivated(WebView& view, const char* text)
+{
+  const bool inFront = ViewInFront(view);
+  CLog::Log(LOGDEBUG, "CWaylandHost::{}: text field of profile \"{}\" tapped or clicked{}",
+            __FUNCTION__, view.profile, inFront ? "" : " without the keyboard focus");
+  if (inFront)
+    m_observer.OnWebViewTextFieldActivated(view.profile, text);
+}
+
+void CWaylandHost::OnWebViewResourceDestroyed(WebView& view)
+{
+  const std::string profile = view.profile;
+  m_views.remove_if([&view](const WebView& entry) { return &entry == &view; });
+  m_observer.OnWebViewDestroyed(profile);
+}
+
+CWaylandHost::WebView* CWaylandHost::FindWebView(const std::string& profile)
+{
+  auto it = std::find_if(m_views.begin(), m_views.end(),
+                         [&profile](const WebView& view) { return view.profile == profile; });
+  return it == m_views.end() ? nullptr : &*it;
+}
+
+CWaylandHost::WebView* CWaylandHost::WebViewOf(const CWaylandSurface* surface)
+{
+  auto it = std::find_if(m_views.begin(), m_views.end(),
+                         [surface](const WebView& view) { return view.surface == surface; });
+  return it == m_views.end() ? nullptr : &*it;
+}
+
+bool CWaylandHost::ViewInFront(WebView& view) const
+{
+  return view.active && view.surface && view.surface == m_keyboardFocus;
+}
+
+void CWaylandHost::WebWantView(std::string profile, std::string uplink)
+{
+  Post(
+      [this, profile = std::move(profile), uplink = std::move(uplink)]()
+      {
+        if (m_webManager)
+          kodi_web_manager_v1_send_want_view(m_webManager, profile.c_str(), uplink.c_str());
+        else
+          CLog::Log(LOGDEBUG,
+                    "CWaylandHost::{}: the web client is not connected, dropping the "
+                    "want for profile \"{}\"",
+                    __FUNCTION__, profile);
+      });
+}
+
+void CWaylandHost::WebViewLoadUrl(std::string profile, std::string url)
+{
+  Post(
+      [this, profile = std::move(profile), url = std::move(url)]()
+      {
+        if (auto* view = FindWebView(profile))
+          kodi_web_view_v1_send_load_url(view->resource, url.c_str());
+      });
+}
+
+void CWaylandHost::WebViewNavigate(std::string profile, WebNavigation action)
+{
+  Post(
+      [this, profile = std::move(profile), action]()
+      {
+        if (auto* view = FindWebView(profile))
+          kodi_web_view_v1_send_navigate(view->resource, static_cast<uint32_t>(action));
+      });
+}
+
+void CWaylandHost::WebViewSetActive(std::string profile, bool active)
+{
+  Post(
+      [this, profile = std::move(profile), active]()
+      {
+        if (auto* view = FindWebView(profile))
+          DoWebViewSetActive(*view, active);
+      });
+}
+
+void CWaylandHost::DoWebViewSetActive(WebView& view, bool active)
+{
+  view.active = active;
+  kodi_web_view_v1_send_set_active(view.resource, active ? 1 : 0);
+  if (!view.surface)
+    return;
+
+  if (active && view.surface->IsMapped())
+    SetKeyboardFocus(view.surface);
+  else if (!active && m_keyboardFocus == view.surface)
+    SetKeyboardFocus(nullptr);
+}
+
+void CWaylandHost::WebViewClose(std::string profile)
+{
+  Post(
+      [this, profile = std::move(profile)]()
+      {
+        if (auto* view = FindWebView(profile))
+          kodi_web_view_v1_send_close(view->resource);
+      });
+}
+
+void CWaylandHost::WebViewSetUserAgent(std::string profile, std::string userAgent)
+{
+  Post(
+      [this, profile = std::move(profile), userAgent = std::move(userAgent)]()
+      {
+        if (auto* view = FindWebView(profile))
+          kodi_web_view_v1_send_set_user_agent(view->resource, userAgent.c_str());
+      });
+}
+
+void CWaylandHost::WebViewSetViewport(std::string profile, uint32_t width, uint32_t height)
+{
+  Post(
+      [this, profile = std::move(profile), width, height]()
+      {
+        auto* view = FindWebView(profile);
+        if (view)
+          kodi_web_view_v1_send_set_viewport(view->resource, width, height);
+      });
+}
+
+void CWaylandHost::WebViewSetSoftwareVideoDecoding(std::string profile, bool allowed)
+{
+  Post(
+      [this, profile = std::move(profile), allowed]()
+      {
+        auto* view = FindWebView(profile);
+        if (view)
+          kodi_web_view_v1_send_set_software_video_decoding(view->resource, allowed ? 1 : 0);
+      });
+}
+
+void CWaylandHost::WebViewAddUserScript(std::string profile,
+                                        std::string name,
+                                        KODI::UTILS::POSIX::CFileHandle fd,
+                                        uint32_t size)
+{
+  // a task that never runs closes the descriptor with its last copy
+  Post([this, profile = std::move(profile), name = std::move(name),
+        file = std::make_shared<KODI::UTILS::POSIX::CFileHandle>(std::move(fd)), size]()
+       { SendWebViewFile(profile, name, *file, size, true); });
+}
+
+void CWaylandHost::WebViewAddContentFilter(std::string profile,
+                                           std::string name,
+                                           KODI::UTILS::POSIX::CFileHandle fd,
+                                           uint32_t size)
+{
+  Post([this, profile = std::move(profile), name = std::move(name),
+        file = std::make_shared<KODI::UTILS::POSIX::CFileHandle>(std::move(fd)), size]()
+       { SendWebViewFile(profile, name, *file, size, false); });
+}
+
+void CWaylandHost::WebViewAddContentFilterList(std::string profile, std::string name)
+{
+  Post(
+      [this, profile = std::move(profile), name = std::move(name)]()
+      {
+        if (auto* view = FindWebView(profile))
+          kodi_web_view_v1_send_add_content_filter_list(view->resource, name.c_str());
+      });
+}
+
+void CWaylandHost::WebSetLayoutDirection(bool rightToLeft)
+{
+  Post(
+      [this, rightToLeft]()
+      {
+        if (rightToLeft == m_rightToLeft)
+          return;
+        m_rightToLeft = rightToLeft;
+        if (m_webManager)
+          SendLayoutDirection();
+      });
+}
+
+void CWaylandHost::WebClearProfile(std::string profile)
+{
+  Post(
+      [this, profile = std::move(profile)]()
+      {
+        if (m_profilesToClear.insert(profile).second && m_webManager)
+          kodi_web_manager_v1_send_clear_profile(m_webManager, profile.c_str());
+      });
+}
+
+void CWaylandHost::WebSetContentFilterList(std::string name, std::string path)
+{
+  Post(
+      [this, name = std::move(name), path = std::move(path)]()
+      {
+        if (path.empty())
+        {
+          m_preparedFilterLists.erase(name);
+          if (m_filterLists.erase(name) && m_webManager)
+            kodi_web_manager_v1_send_remove_content_filter_list(m_webManager, name.c_str());
+          return;
+        }
+        m_filterLists[name] = path;
+        if (m_webManager)
+          SendContentFilterList(name, path);
+      });
+}
+
+void CWaylandHost::SendContentFilterList(const std::string& name, const std::string& path)
+{
+  const KODI::UTILS::POSIX::CFileHandle fd(open(path.c_str(), O_RDONLY | O_CLOEXEC));
+  struct stat st = {};
+  std::string reason;
+  if (!fd || fstat(fd, &st) != 0)
+    reason = strerror(errno);
+  else if (st.st_size > std::numeric_limits<uint32_t>::max())
+    reason = "larger than the web client takes";
+  if (!reason.empty())
+  {
+    const bool prepared = m_preparedFilterLists.count(name) > 0;
+    CLog::Log(prepared ? LOGWARNING : LOGERROR, "CWaylandHost::{}: cannot use {}: {}{}",
+              __FUNCTION__, path, reason,
+              prepared ? ", the web client keeps the list it has prepared" : "");
+    if (!prepared)
+      m_observer.OnWebFilterListPrepared(name, false);
+    return;
+  }
+
+  kodi_web_manager_v1_send_content_filter_list(m_webManager, name.c_str(), fd,
+                                               static_cast<uint32_t>(st.st_size));
+}
+
+bool CWaylandHost::IsValidWebProfile(const std::string& profile)
+{
+  if (profile.empty() || profile.size() > WEB_PROFILE_MAX || profile == "." || profile == "..")
+    return false;
+  return std::all_of(profile.begin(), profile.end(),
+                     [](char c)
+                     {
+                       return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                              (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+                     });
+}
+
+void CWaylandHost::SendWebViewFile(
+    const std::string& profile, const std::string& name, int fd, uint32_t size, bool script)
+{
+  if (auto* view = FindWebView(profile))
+  {
+    if (script)
+      kodi_web_view_v1_send_add_user_script(view->resource, name.c_str(), fd, size);
+    else
+      kodi_web_view_v1_send_add_content_filter(view->resource, name.c_str(), fd, size);
+  }
+}
+
 void CWaylandHost::SendDmabufFeedback(wl_resource* feedback)
 {
   zwp_linux_dmabuf_feedback_v1_send_format_table(feedback, m_formatTableFd, m_formatTableSize);
@@ -1473,6 +2052,11 @@ void CWaylandHost::OnSurfaceDestroyed(CWaylandSurface* surface)
     if (input.surface == surface)
       ResetTextInput(input);
   }
+  for (WebView& view : m_views)
+  {
+    if (view.surface == surface)
+      view.surface = nullptr;
+  }
   if (m_keyboardFocus == surface)
     m_keyboardFocus = nullptr;
   if (m_pointerFocus == surface)
@@ -1486,7 +2070,9 @@ void CWaylandHost::OnSurfaceDestroyed(CWaylandSurface* surface)
 
 void CWaylandHost::OnSurfaceMapped(CWaylandSurface& surface)
 {
-  SetKeyboardFocus(&surface);
+  const WebView* view = WebViewOf(&surface);
+  if (!view || view->active)
+    SetKeyboardFocus(&surface);
   m_observer.OnSurfaceMapped(surface);
 }
 
@@ -1683,6 +2269,9 @@ void CWaylandHost::TextInputCommit(std::string text)
       [this, text = std::move(text)]()
       {
         if (!m_keyboardFocus)
+          return;
+        auto* view = WebViewOf(m_keyboardFocus);
+        if (!view || !ViewInFront(*view))
           return;
         for (TextInput& input : m_textInputs)
         {
