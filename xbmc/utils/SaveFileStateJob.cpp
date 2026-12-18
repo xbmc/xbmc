@@ -36,7 +36,13 @@ void CSaveFileState::DoWork(CFileItem& item,
                             bool updatePlayCount)
 {
   std::string progressTrackingFile = item.GetPath();
-  if (CUtil::UseDynPathForAddOrUpdate(item))
+  // A disc in a drive is known by its label and serial, which playback reads its state back by
+  if (item.HasVideoInfoTag() &&
+      item.GetVideoInfoTag()->m_strFileNameAndPath.starts_with("removable://"))
+  {
+    progressTrackingFile = item.GetVideoInfoTag()->m_strFileNameAndPath;
+  }
+  else if (CUtil::UseDynPathForAddOrUpdate(item))
   {
     progressTrackingFile = item.GetDynPath();
   }
