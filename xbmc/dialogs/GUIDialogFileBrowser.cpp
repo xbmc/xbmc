@@ -388,8 +388,10 @@ void CGUIDialogFileBrowser::Update(const std::string &strDirectory)
     CFileItemList items;
     std::string strParentPath;
 
+    // Listed by reference, so a retry can drop the credentials of the path
+    CURL url(pathToUrl);
     // Keeps the directory implementation, which holds what it needs from the user (a login)
-    CGetDirectoryItems runnable(m_rootDir, pathToUrl, items, m_useFileDirectories, true);
+    CGetDirectoryItems runnable(m_rootDir, url, items, m_useFileDirectories, true);
     // A sources or media change lists the root while this listing waits, which doesn't use the
     // directory implementation: only the outermost listing asks, releases it and ends the deferral
     const bool nested = m_listing;
@@ -400,7 +402,13 @@ void CGUIDialogFileBrowser::Update(const std::string &strDirectory)
     while (!nested && finished && !runnable.GetResult() &&
            CServiceBroker::GetAppMessenger()->IsProcessThread() && m_rootDir.GetDirImpl() &&
            m_rootDir.GetDirImpl()->ProcessRequirements())
+    {
+      // A path with credentials skips the password manager, which holds the login just entered
+      url.SetDomain("");
+      url.SetUserName("");
+      url.SetPassword("");
       finished = CGUIDialogBusy::Wait(&runnable, 100, true);
+    }
     if (!nested)
     {
       m_rootDir.ReleaseDirImpl();
