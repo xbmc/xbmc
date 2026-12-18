@@ -1329,7 +1329,7 @@ std::shared_ptr<CFileItem> GetFileItem(const NPT_String& uri, const NPT_String& 
 
   if (item)
   {
-    item->SetPath((const char*)uri);
+    item = std::make_shared<CFileItem>(*item, (const char*)uri);
     GetResource(object, *item);
   }
   else
