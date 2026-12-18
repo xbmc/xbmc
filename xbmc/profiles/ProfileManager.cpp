@@ -431,6 +431,7 @@ void CProfileManager::FinalizeLoadProfile()
   {
     pvrManager.Init();
     serviceAddons.Start();
+    g_application.StartWebHost();
     g_application.UpdateLibraries();
   }
 
@@ -469,6 +470,7 @@ void CProfileManager::LogOff()
     // LoadProfile() would stop them while holding m_critical
     g_application.StopServiceAddons();
   }
+  g_application.StopWebHost();
 
   LoadMasterProfileForLogin();
 
