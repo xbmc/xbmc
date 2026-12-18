@@ -115,6 +115,7 @@ bool CPlayListPLS::Load(const std::string &strFile)
   }
 
   std::vector<std::shared_ptr<CFileItem>> items;
+  std::vector<std::string> paths;
 
   bool bFailed = false;
   while (file.ReadLine(strLine))
@@ -156,7 +157,9 @@ bool CPlayListPLS::Load(const std::string &strFile)
         strValue = URIUtils::SubstitutePath(strValue);
         CUtil::GetQualifiedFilename(m_strBasePath, strValue);
         g_charsetConverter.unknownToUTF8(strValue);
-        items[idx - 1]->SetPath(strValue);
+        if (paths.size() < idx)
+          paths.resize(idx);
+        paths[idx - 1] = strValue;
       }
       else if (StringUtils::StartsWith(strLeft, "title"))
       {
@@ -198,10 +201,10 @@ bool CPlayListPLS::Load(const std::string &strFile)
   else
   {
     // add entries
-    for (const auto& item : items)
+    for (size_t i = 0; i < paths.size(); ++i)
     {
-      if (!item->GetPath().empty())
-        Add(item);
+      if (!paths[i].empty())
+        Add(std::make_shared<CFileItem>(*items[i], paths[i]));
     }
   }
 
