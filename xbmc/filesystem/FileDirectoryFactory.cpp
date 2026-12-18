@@ -164,11 +164,11 @@ CFileDirectoryFactory::FileDirectory CFileDirectoryFactory::Create(const CURL& u
             // Paths returned may contain encoded urls but with capitals (eg. %2A rather than %2a)
             // CURL will always use lower case for encoded chars, so we need to normalize here
             // Otherwise there may be file/path mismatches later on
-            for (const auto& wrapItem : wrap->GetItems())
+            for (auto& wrapItem : wrap->GetItems())
             {
               CURL itemUrl{wrapItem->GetPath()};
               if (URIUtils::HasParentInHostname(itemUrl))
-                wrapItem->SetPath(itemUrl.Get());
+                wrapItem = std::make_shared<CFileItem>(*wrapItem, itemUrl.Get());
             }
 
             std::shared_ptr<CFileItem> newItem;
