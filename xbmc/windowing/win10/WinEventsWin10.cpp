@@ -66,12 +66,10 @@ void CWinEventsWin10::MessagePush(XBMC_Event *newEvent)
 {
   // push input events in the queue they may init modal dialog which init
   // deeper message loop and call the deeper MessagePump from there.
-  if ( newEvent->type == XBMC_KEYDOWN
-    || newEvent->type == XBMC_KEYUP
-    || newEvent->type == XBMC_MOUSEMOTION
-    || newEvent->type == XBMC_MOUSEBUTTONDOWN
-    || newEvent->type == XBMC_MOUSEBUTTONUP
-    || newEvent->type == XBMC_TOUCH)
+  if (newEvent->type == XBMC_KEYDOWN || newEvent->type == XBMC_KEYUP ||
+      newEvent->type == XBMC_MOUSEMOTION || newEvent->type == XBMC_MOUSEBUTTONDOWN ||
+      newEvent->type == XBMC_MOUSEBUTTONUP || newEvent->type == XBMC_MOUSEAWAY ||
+      newEvent->type == XBMC_TOUCH)
   {
     m_events.push(*newEvent);
   }
@@ -122,7 +120,7 @@ void CWinEventsWin10::InitEventHandlers(const CoreWindow& window)
   window.ResizeCompleted({ this, &CWinEventsWin10::OnWindowResizeCompleted });
   window.Closed({ this, &CWinEventsWin10::OnWindowClosed});
   window.VisibilityChanged(CWinEventsWin10::OnVisibilityChanged);
-  window.Activated(CWinEventsWin10::OnWindowActivationChanged);
+  window.Activated({this, &CWinEventsWin10::OnWindowActivationChanged});
   // mouse, touch and pen
   window.PointerPressed({ this, &CWinEventsWin10::OnPointerPressed });
   window.PointerMoved({ this, &CWinEventsWin10::OnPointerMoved });
@@ -292,6 +290,9 @@ void CWinEventsWin10::OnWindowActivationChanged(const CoreWindow& sender, const 
   bool active = g_application.GetRenderGUI();
   if (args.WindowActivationState() == CoreWindowActivationState::Deactivated)
   {
+    XBMC_Event newEvent = {};
+    newEvent.type = XBMC_MOUSEAWAY;
+    MessagePush(&newEvent);
     std::shared_ptr<CAppInboundProtocol> appPort = CServiceBroker::GetAppPort();
     if (appPort)
       appPort->SetRenderGUI(DX::Windowing()->WindowedMode());
@@ -412,7 +413,12 @@ void CWinEventsWin10::OnPointerExited(const CoreWindow&, const PointerEventArgs&
   if (point.PointerDevice().PointerDeviceType() == PointerDeviceType::Touch)
   {
     CGenericTouchInputHandler::GetInstance().HandleTouchInput(TouchInputAbort, position.X, position.Y, point.Timestamp(), 0, 10);
+    return;
   }
+
+  XBMC_Event newEvent = {};
+  newEvent.type = XBMC_MOUSEAWAY;
+  MessagePush(&newEvent);
 }
 
 void CWinEventsWin10::OnPointerWheelChanged(const CoreWindow&, const PointerEventArgs& args)

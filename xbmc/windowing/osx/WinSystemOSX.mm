@@ -1405,6 +1405,8 @@ void CWinSystemOSX::signalMouseExited()
     m_hasCursor = false;
     m_winEvents->signalMouseExited();
   }
+
+  m_winEvents->signalMouseInactive();
 }
 
 void CWinSystemOSX::SendInputEvent(NSEvent* nsEvent)

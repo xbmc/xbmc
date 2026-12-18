@@ -340,6 +340,10 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
       DX::Windowing()->NotifyAppFocusChange(g_application.m_AppFocused);
       if (uMsg == WM_KILLFOCUS)
       {
+        newEvent.type = XBMC_MOUSEAWAY;
+        if (appPort)
+          appPort->OnEvent(newEvent);
+
         std::string procfile;
         if (CWIN32Util::GetFocussedProcess(procfile))
           CLog::LogFC(LOGDEBUG, LOGWINDOWING, "Focus switched to process {}", procfile);
@@ -500,12 +504,24 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
         DX::Windowing()->ShowOSMouse(true);
       break;
     case WM_MOUSEMOVE:
+    {
+      TRACKMOUSEEVENT tme = {};
+      tme.cbSize = sizeof(tme);
+      tme.dwFlags = TME_LEAVE;
+      tme.hwndTrack = hWnd;
+      TrackMouseEvent(&tme);
       newEvent.type = XBMC_MOUSEMOTION;
       newEvent.motion.x = GET_X_LPARAM(lParam);
       newEvent.motion.y = GET_Y_LPARAM(lParam);
       if (appPort)
         appPort->OnEvent(newEvent);
       return(0);
+    }
+    case WM_MOUSELEAVE:
+      newEvent.type = XBMC_MOUSEAWAY;
+      if (appPort)
+        appPort->OnEvent(newEvent);
+      return 0;
     case WM_LBUTTONDOWN:
     case WM_MBUTTONDOWN:
     case WM_RBUTTONDOWN:

@@ -229,6 +229,13 @@
   }
 }
 
+- (void)signalMouseInactive
+{
+  XBMC_Event newEvent = {};
+  newEvent.type = XBMC_MOUSEAWAY;
+  [self MessagePush:&newEvent];
+}
+
 - (void)ProcessInputEvent:(NSEvent*)nsEvent
 {
   if (m_inputEnabled)

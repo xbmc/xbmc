@@ -14,7 +14,6 @@
 #include "cores/AudioEngine/Interfaces/AE.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
-#include "input/InputManager.h"
 #include "input/mouse/MouseStat.h"
 #include "messaging/ApplicationMessenger.h"
 #include "utils/CharsetConverter.h"
@@ -518,7 +517,10 @@ bool CWinEventsX11::MessagePump()
       // lose mouse coverage
       case LeaveNotify:
       {
-        CServiceBroker::GetInputManager().SetMouseActive(false);
+        XBMC_Event newEvent = {};
+        newEvent.type = XBMC_MOUSEAWAY;
+        if (appPort)
+          ret |= appPort->OnEvent(newEvent);
         break;
       }
 

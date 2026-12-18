@@ -25,6 +25,7 @@
 
 - (void)signalMouseEntered;
 - (void)signalMouseExited;
+- (void)signalMouseInactive;
 - (void)ProcessInputEvent:(NSEvent*)nsEvent;
 
 @end
