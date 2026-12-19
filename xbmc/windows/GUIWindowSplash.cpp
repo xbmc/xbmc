@@ -20,7 +20,7 @@
 
 CGUIWindowSplash::CGUIWindowSplash(void) : CGUIWindow(WINDOW_SPLASH, ""), m_image(nullptr)
 {
-  m_loadType = LOAD_ON_GUI_INIT;
+  SetLoadType(LOAD_ON_GUI_INIT);
 }
 
 CGUIWindowSplash::~CGUIWindowSplash(void) = default;

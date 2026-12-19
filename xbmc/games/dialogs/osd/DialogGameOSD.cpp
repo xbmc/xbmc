@@ -63,7 +63,7 @@ CDialogGameOSD::CDialogGameOSD()
     m_agentItems(std::make_unique<CFileItemList>())
 {
   // Initialize CGUIWindow
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 bool CDialogGameOSD::OnAction(const CAction& action)

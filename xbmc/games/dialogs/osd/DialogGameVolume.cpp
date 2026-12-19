@@ -34,7 +34,7 @@ CDialogGameVolume::CDialogGameVolume()
 {
   // Initialize CGUIWindow
   SetID(WINDOW_DIALOG_GAME_VOLUME);
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 bool CDialogGameVolume::OnMessage(CGUIMessage& message)

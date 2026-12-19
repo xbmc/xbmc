@@ -26,7 +26,7 @@ CGUIDialogSlider::CGUIDialogSlider(void)
 {
   m_callback = NULL;
   m_callbackData = NULL;
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 CGUIDialogSlider::~CGUIDialogSlider(void) = default;

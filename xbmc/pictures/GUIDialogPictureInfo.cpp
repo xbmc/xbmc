@@ -89,7 +89,7 @@ CGUIDialogPictureInfo::CGUIDialogPictureInfo(void)
   : CGUIDialog(WINDOW_DIALOG_PICTURE_INFO, "DialogPictureInfo.xml"),
     m_pictureInfo{std::make_unique<CFileItemList>()}
 {
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 void CGUIDialogPictureInfo::SetPicture(CFileItem *item)

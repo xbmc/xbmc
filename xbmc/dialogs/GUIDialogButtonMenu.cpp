@@ -15,7 +15,7 @@
 CGUIDialogButtonMenu::CGUIDialogButtonMenu(int id, const std::string &xmlFile)
 : CGUIDialog(id, xmlFile.c_str())
 {
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 CGUIDialogButtonMenu::~CGUIDialogButtonMenu(void) = default;

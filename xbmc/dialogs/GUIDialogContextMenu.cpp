@@ -75,7 +75,7 @@ CGUIDialogContextMenu::CGUIDialogContextMenu(void)
 {
   m_clickedButton = -1;
   m_backgroundImageSize = 0;
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
   m_coordX = 0.0f;
   m_coordY = 0.0f;
 }

@@ -34,7 +34,7 @@ CGUIWindowVisualisation::CGUIWindowVisualisation(void)
   : CGUIWindow(WINDOW_VISUALISATION, "MusicVisualisation.xml")
 {
   m_bShowPreset = false;
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
 }
 
 bool CGUIWindowVisualisation::OnAction(const CAction &action)
