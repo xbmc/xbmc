@@ -43,6 +43,7 @@ protected:
   std::string GetRootPath() override;
   std::string GetDirectoryPath() override;
   void OnPrepareFileItems(CFileItemList& items) override;
+  std::vector<CBackgroundInfoLoader*> GetItemLoaders() override { return {&m_thumbLoader}; }
   bool GetFilteredItems(const std::string& filter, CFileItemList& items) override;
 
 private:

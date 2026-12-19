@@ -8,6 +8,7 @@
 
 #include "GUIMediaWindow.h"
 
+#include "BackgroundInfoLoader.h"
 #include "ContextMenuManager.h"
 #include "FileItem.h"
 #include "FileItemList.h"
@@ -408,7 +409,49 @@ bool CGUIMediaWindow::OnMessage(CGUIMessage& message)
         if (IsActive() || (flag & GUI_MSG_FLAG_FORCE_UPDATE))
         {
           const bool replaceLabels = !(flag & GUI_MSG_FLAG_KEEP_CURRENT_LABELS);
-          m_vecItems->UpdateItem(newItem.get(), replaceLabels);
+          const std::string newPath{(flag & GUI_MSG_FLAG_PATH_CHANGED) ? message.GetStringParam()
+                                                                       : ""};
+
+          // the item that CFileItemList::UpdateItem() updates
+          const auto findListItem{
+              [&newItem](const CFileItemList& items)
+              {
+                const auto it{std::ranges::find_if(
+                    items, [&newItem](const auto& item)
+                    { return !item->IsParentFolder() && item->IsSamePath(newItem.get()); })};
+                return it != items.end() ? *it : nullptr;
+              }};
+          const std::shared_ptr<CFileItem> listItem{findListItem(*m_vecItems)};
+          // several items can match, such as a file listed twice, and the unfiltered items keep the
+          // listing's order, so their first match can be another item than the shown one
+          const bool isShared{listItem && std::ranges::find(*m_unfilteredItems, listItem) !=
+                                              m_unfilteredItems->end()};
+          const std::shared_ptr<CFileItem> unfilteredItem{
+              isShared ? listItem : findListItem(*m_unfilteredItems)};
+          std::vector<std::unique_ptr<CBackgroundInfoLoader::CItemHold>> holds;
+          for (CBackgroundInfoLoader* loader : GetItemLoaders())
+          {
+            holds.emplace_back(
+                std::make_unique<CBackgroundInfoLoader::CItemHold>(*loader, listItem.get()));
+            holds.emplace_back(
+                std::make_unique<CBackgroundInfoLoader::CItemHold>(*loader, unfilteredItem.get()));
+          }
+
+          // UpdateInfo() looks up a missing mime type by accessing the file, which blocks this
+          // thread. Skip that for an item a filter hides, and when its path changed, which can be
+          // announced several times for one item. Playback looks the mime type up when needed.
+          CFileItem info{*newItem};
+          info.SetContentLookup(false);
+
+          m_vecItems->UpdateItem(newPath.empty() ? newItem.get() : &info, replaceLabels, newPath);
+          if (listItem)
+            listItem->SetContentLookup(newItem->ContentLookup());
+          // filtering rebuilds the visible items from these, they can hold an item the filter hides
+          if (unfilteredItem && unfilteredItem != listItem)
+          {
+            m_unfilteredItems->UpdateItem(&info, replaceLabels, newPath);
+            unfilteredItem->SetContentLookup(newItem->ContentLookup());
+          }
 
           if (flag & GUI_MSG_FLAG_UPDATE_LIST)
           { // need the list updated as well
@@ -1715,6 +1758,7 @@ void CGUIMediaWindow::UpdateFileList()
     CServiceBroker::GetPlaylistPlayer().ClearPlaylist(playlistId);
     CServiceBroker::GetPlaylistPlayer().Reset();
 
+    bool pathFound{false};
     for (int i = 0; i < m_vecItems->Size(); i++)
     {
       CFileItemPtr pItem = m_vecItems->Get(i);
@@ -1724,10 +1768,16 @@ void CGUIMediaWindow::UpdateFileList()
       if (!PLAYLIST::IsPlayList(*pItem) && !pItem->IsZIP() && !pItem->IsRAR())
         CServiceBroker::GetPlaylistPlayer().Add(playlistId, pItem);
 
-      if (pItem->GetPath() == playlistItem.GetPath() &&
+      // the playlist can still have the old path of a listed item whose path changed. Several
+      // items can match it otherwise, such as the sources of one movie, so prefer the path.
+      const bool hasPath{pItem->GetPath() == playlistItem.GetPath()};
+      if ((hasPath || (!pathFound && pItem->IsSamePath(&playlistItem))) &&
           pItem->GetStartOffset() == playlistItem.GetStartOffset())
+      {
+        pathFound = hasPath;
         CServiceBroker::GetPlaylistPlayer().SetCurrentItemIdx(
             CServiceBroker::GetPlaylistPlayer().GetPlaylist(playlistId).size() - 1);
+      }
     }
   }
 }
