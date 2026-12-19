@@ -47,8 +47,12 @@ public:
 
   /*!
    \brief CJobQueue destructor
-   Cancels any in-process jobs, and destroys the job queue.
-   \sa CJob
+   Cancels any in-process jobs, waits for a callback into this queue that is already running, and
+   destroys the job queue.
+   An override of the callbacks in a subclass may still be running when this starts, after the
+   subclass part is gone; a subclass that has to rule that out calls CancelJobs() and
+   CJobManager::RemoveCallback() first thing in its own destructor.
+   \sa CJob, CJobManager::RemoveCallback()
    */
   ~CJobQueue() override;
 

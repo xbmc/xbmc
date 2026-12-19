@@ -13,6 +13,7 @@
 #include "test/MtTestUtils.h"
 #include "utils/XTimeUtils.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <memory>
@@ -438,4 +439,275 @@ TEST_F(TestJobManager, CallbacksCountTowardsTheConcurrencyLimit)
     callback->Release();
 
   EXPECT_TRUE(poll([&flags]() { return flags.finished.load(); }));
+}
+
+namespace
+{
+//! \brief Holds until released, telling when it has started and when it has been destroyed
+class HeldJob : public CJob
+{
+public:
+  struct Shared
+  {
+    std::atomic<bool> started{false};
+    std::atomic<bool> release{false};
+    std::atomic<int> created{0};
+    std::atomic<int> destroyed{0};
+  };
+
+  HeldJob(Shared& shared, bool reportProgress = false)
+    : m_shared(shared),
+      m_reportProgress(reportProgress)
+  {
+    ++m_shared.created;
+  }
+  ~HeldJob() override { ++m_shared.destroyed; }
+
+  const char* GetType() const override { return "HeldJob"; }
+
+  bool DoWork() override
+  {
+    m_shared.started = true;
+    if (m_reportProgress)
+      ShouldCancel(1, 2);
+    while (!m_shared.release)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    return true;
+  }
+
+private:
+  Shared& m_shared;
+  bool m_reportProgress{false};
+};
+
+//! \brief Equal to any other of its kind, so that the manager collapses them into one job
+class MergingJob : public HeldJob
+{
+public:
+  using HeldJob::HeldJob;
+  bool Equals(const CJob* job) const override
+  {
+    return dynamic_cast<const MergingJob*>(job) != nullptr;
+  }
+};
+
+//! \brief Counts the calls made to it, each held inside the call until released
+class HoldingCallback : public IJobCallback
+{
+public:
+  ~HoldingCallback() override
+  {
+    Release();
+    while (m_inside > 0)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  void OnJobComplete(unsigned int jobID, bool success, CJob* job) override { Hold(); }
+  void OnJobProgress(unsigned int jobID,
+                     unsigned int progress,
+                     unsigned int total,
+                     const CJob* job) override
+  {
+    Hold();
+  }
+
+  int GetCalls() const { return m_calls; }
+  void Release() { m_release = true; }
+
+private:
+  void Hold()
+  {
+    ++m_inside;
+    ++m_calls;
+    while (!m_release)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    --m_inside;
+  }
+
+  std::atomic<int> m_calls{0};
+  std::atomic<int> m_inside{0};
+  std::atomic<bool> m_release{false};
+};
+
+//! \brief Removes a callback on a thread of its own, so that a test can see whether that waits
+class Remover
+{
+public:
+  explicit Remover(const IJobCallback& callback)
+    : m_thread{[this, &callback]()
+               {
+                 CServiceBroker::GetJobManager()->RemoveCallback(&callback);
+                 m_done = true;
+               }}
+  {
+  }
+  ~Remover() { m_thread.join(); }
+
+  Remover(const Remover&) = delete;
+  Remover& operator=(const Remover&) = delete;
+
+  bool IsDone() const { return m_done; }
+
+private:
+  std::atomic<bool> m_done{false};
+  std::thread m_thread;
+};
+
+//! \brief Removes itself from within its own call
+class SelfRemovingCallback : public IJobCallback
+{
+public:
+  void OnJobComplete(unsigned int jobID, bool success, CJob* job) override
+  {
+    CServiceBroker::GetJobManager()->RemoveCallback(this);
+    m_removed = true;
+  }
+
+  bool HasRemoved() const { return m_removed; }
+
+private:
+  std::atomic<bool> m_removed{false};
+};
+
+//! \brief Hands itself to a new job as its first call ends, as a queue does with its next job
+class ResubmittingCallback : public HoldingCallback
+{
+public:
+  explicit ResubmittingCallback(HeldJob::Shared& next) : m_next(next) {}
+
+  void OnJobComplete(unsigned int jobID, bool success, CJob* job) override
+  {
+    HoldingCallback::OnJobComplete(jobID, success, job);
+    if (GetCalls() == 1)
+      CServiceBroker::GetJobManager()->AddJob(new HeldJob(m_next), this);
+  }
+
+private:
+  HeldJob::Shared& m_next;
+};
+
+//! \brief As Releaser, for held jobs and the calls held in a HoldingCallback
+class HeldReleaser
+{
+public:
+  explicit HeldReleaser(std::vector<HeldJob::Shared*> jobs, HoldingCallback* callback = nullptr)
+    : m_jobs(std::move(jobs)),
+      m_callback(callback)
+  {
+  }
+
+  ~HeldReleaser()
+  {
+    if (m_callback)
+      m_callback->Release();
+    for (HeldJob::Shared* shared : m_jobs)
+    {
+      shared->release = true;
+      poll([shared]() { return shared->destroyed == shared->created; });
+    }
+  }
+
+  HeldReleaser(const HeldReleaser&) = delete;
+  HeldReleaser& operator=(const HeldReleaser&) = delete;
+
+private:
+  std::vector<HeldJob::Shared*> m_jobs;
+  HoldingCallback* m_callback{nullptr};
+};
+
+/*! \brief Long enough to show that RemoveCallback() is waiting, short enough not to drag
+
+ The tests assume that RemoveCallback() gets to its wait within this time; if it doesn't, they pass
+ without showing the wait.
+ */
+constexpr unsigned int STILL_WAITING{300};
+} // namespace
+
+TEST_F(TestJobManager, RemoveCallbackWaitsForAProgressCallInProgress)
+{
+  HeldJob::Shared shared;
+  HoldingCallback callback;
+  const HeldReleaser releaser{{&shared}, &callback};
+  CServiceBroker::GetJobManager()->AddJob(new HeldJob(shared, true), &callback);
+  ASSERT_TRUE(poll([&callback]() { return callback.GetCalls() == 1; }));
+
+  {
+    const Remover remover{callback};
+    EXPECT_FALSE(poll(STILL_WAITING, [&remover]() { return remover.IsDone(); }));
+
+    callback.Release();
+    EXPECT_TRUE(poll([&remover]() { return remover.IsDone(); }));
+  }
+  shared.release = true;
+  EXPECT_TRUE(poll([&shared]() { return shared.destroyed == 1; }));
+  EXPECT_EQ(1, callback.GetCalls());
+}
+
+// A regression here hangs rather than fails: the callback would wait for itself forever
+TEST_F(TestJobManager, RemoveCallbackDoesNotWaitForACallOnItsOwnThread)
+{
+  HeldJob::Shared shared;
+  shared.release = true;
+  SelfRemovingCallback callback;
+  CServiceBroker::GetJobManager()->AddJob(new HeldJob(shared), &callback);
+
+  EXPECT_TRUE(poll([&callback]() { return callback.HasRemoved(); }));
+  EXPECT_TRUE(poll([&shared]() { return shared.destroyed == 1; }));
+}
+
+TEST_F(TestJobManager, RemoveCallbackStopsCallsForAJobAddedByTheCallItWaitsFor)
+{
+  HeldJob::Shared first;
+  first.release = true;
+  HeldJob::Shared next;
+  ResubmittingCallback callback{next};
+  const HeldReleaser releaser{{&first, &next}, &callback};
+  CServiceBroker::GetJobManager()->AddJob(new HeldJob(first), &callback);
+  ASSERT_TRUE(poll([&callback]() { return callback.GetCalls() == 1; }));
+
+  {
+    const Remover remover{callback};
+    EXPECT_FALSE(poll(STILL_WAITING, [&remover]() { return remover.IsDone(); }));
+
+    // Only now, with the removal waiting for the call, does the call hand the callback on
+    callback.Release();
+    EXPECT_TRUE(poll([&remover]() { return remover.IsDone(); }));
+  }
+  next.release = true;
+  ASSERT_TRUE(poll([&next]() { return next.destroyed == 1; }));
+  EXPECT_EQ(1, callback.GetCalls());
+}
+
+namespace
+{
+//! \brief Notes how many callbacks the job still had to notify when it got to this one
+class PendingCountingCallback : public IJobCallback
+{
+public:
+  void OnJobComplete(unsigned int jobID, bool success, CJob* job) override
+  {
+    m_pending = job->GetPendingCallbackCount();
+  }
+
+  size_t GetPending() const { return m_pending; }
+
+private:
+  std::atomic<size_t> m_pending{0};
+};
+} // namespace
+
+TEST_F(TestJobManager, PendingCallbackCountIncludesTheCallbackBeingCalled)
+{
+  HeldJob::Shared shared;
+  PendingCountingCallback first;
+  PendingCountingCallback second;
+  const HeldReleaser releaser{{&shared}};
+  CServiceBroker::GetJobManager()->AddJob(new MergingJob(shared), &first);
+  ASSERT_TRUE(poll([&shared]() { return shared.started.load(); }));
+  CServiceBroker::GetJobManager()->AddJob(new MergingJob(shared), &second);
+  shared.release = true;
+
+  ASSERT_TRUE(poll([&shared]() { return shared.destroyed == 2; }));
+  EXPECT_EQ(2u, std::max(first.GetPending(), second.GetPending()));
+  EXPECT_EQ(1u, std::min(first.GetPending(), second.GetPending()));
 }
