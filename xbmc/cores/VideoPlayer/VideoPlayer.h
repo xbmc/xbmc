@@ -776,6 +776,7 @@ protected:
   double m_stateClock{0.0}; // GetCaughtUpClock() when m_State.time was set
   mutable CCriticalSection m_StateSection;
   XbmcThreads::EndTime<> m_syncTimer;
+  XbmcThreads::EndTime<> m_catchUpTimer;
 
   std::optional<std::chrono::steady_clock::time_point> m_syncStartPtsWait;
 
