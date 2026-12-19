@@ -26726,3 +26726,21 @@ msgstr ""
 msgctxt "#40868"
 msgid "{0:s} Subtitles"
 msgstr ""
+
+#. Heading of notifications about FairPlay protected playback
+#: xbmc/platform/darwin/avplayer/AVPlayerDarwin.mm
+msgctxt "#40869"
+msgid "Protected playback"
+msgstr ""
+
+#. Notification shown when the system hides protected video
+#: xbmc/platform/darwin/avplayer/AVPlayerDarwin.mm
+msgctxt "#40870"
+msgid "The video is hidden while screen sharing, recording or an unprotected display is active."
+msgstr ""
+
+#. Notification shown when no FairPlay license could be obtained
+#: xbmc/platform/darwin/avplayer/AVPlayerDarwin.mm
+msgctxt "#40871"
+msgid "The license for this video could not be obtained."
+msgstr ""

@@ -1,4 +1,5 @@
 xbmc/cores/RetroPlayer/shaders/gl/test test/retroplayer/shaders/gl
+xbmc/platform/darwin/avplayer/test platform/darwin/avplayer/test
 xbmc/platform/darwin/osx/storage/test platform/darwin/osx/storage/test
 xbmc/platform/posix/filesystem/test platform/posix/filesystem/test
 xbmc/platform/posix/utils/test platform/posix/utils/test
