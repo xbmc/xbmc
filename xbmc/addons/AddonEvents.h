@@ -107,7 +107,7 @@ struct Load : AddonEvent
 };
 
 /**
- * Emitted after the add-on has been unloaded.
+ * Emitted before the add-on is unloaded.
  */
 struct Unload : AddonEvent
 {
