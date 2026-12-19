@@ -110,12 +110,19 @@ struct dirent *readdir(DIR *dir)
 
     if(dir && dir->handle != -1)
     {
-        if(!dir->result.d_name || _findnext(dir->handle, &dir->info) != -1)
-        {
-            result         = &dir->result;
-            result->d_name = dir->info.name;
-            result->d_type = (dir->info.attrib == _A_SUBDIR) ? DT_DIR : DT_UNKNOWN;
-        }
+      int saved_errno = errno;
+
+      if (!dir->result.d_name || _findnext(dir->handle, &dir->info) != -1)
+      {
+        result = &dir->result;
+        result->d_name = dir->info.name;
+        result->d_type = (dir->info.attrib == _A_SUBDIR) ? DT_DIR : DT_UNKNOWN;
+      }
+      else if (errno == ENOENT)
+      {
+        /* end of directory: POSIX readdir leaves errno unchanged */
+        errno = saved_errno;
+      }
     }
     else
     {
