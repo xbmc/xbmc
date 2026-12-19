@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <chrono>
+
 #include "PlatformDefs.h"
 
 namespace KODI::NETWORK
@@ -27,4 +29,13 @@ bool SetReusePort(SOCKET sock);
   \return True if the option was set or the platform skipped it (WASM).
  */
 bool SetIPv6Only(SOCKET sock, int v6only);
+
+/*!
+  \brief Set SOL_SOCKET / SO_SNDTIMEO, so a blocking send gives up when the peer
+  makes no room for the given time. On Windows the socket must not be used after
+  such a timeout. On Emscripten/WASM, unsupported; the implementation is a no-op
+  that returns true.
+  \return True if the option was set or the platform skipped it (WASM).
+ */
+bool SetSendTimeout(SOCKET sock, std::chrono::milliseconds timeout);
 } // namespace KODI::NETWORK
