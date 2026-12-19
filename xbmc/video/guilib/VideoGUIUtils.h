@@ -89,8 +89,9 @@ std::string GetResumeString(int64_t startOffset, unsigned int partNumber);
 bool ChooseDiscPlaylist(CFileItem& item);
 
 /*!
- \brief Tell any open window and playlist that an item's path has changed, so that they update the
- item.
+ \brief Tell any open window and playlist that an item's path has changed. Windows give a copy
+ listed under the old path the new path and update a copy listed under another path. Playlists only
+ take its information, so an entry keeps its path unless it is the very item a window lists.
  \param oldFileId [in] The library file id the item had before, when the change gave it a new one
  */
 void NotifyItemPathChanged(const CFileItem& item, const std::string& oldPath, int oldFileId = -1);

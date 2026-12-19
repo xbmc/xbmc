@@ -101,6 +101,7 @@ protected:
   void UpdateButtons() override;
   bool GetDirectory(const std::string& strDirectory, CFileItemList& items) override;
   bool Update(const std::string& strDirectory, bool updateFilterPath = true) override;
+  std::vector<CBackgroundInfoLoader*> GetItemLoaders() override { return {&m_thumbLoader}; }
   std::string GetStartFolder(const std::string& dir) override;
 
   std::string GetRootPath() override { return KODI::ADDONS::ROOT; }

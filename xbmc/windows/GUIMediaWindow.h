@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+class CBackgroundInfoLoader;
 class CFileItemList;
 class CGUIViewState;
 enum class SourceType;
@@ -85,6 +86,11 @@ protected:
   virtual void GetContextButtons(int itemNumber, CContextButtons& buttons) {}
   virtual bool OnContextButton(int itemNumber, CONTEXT_BUTTON button) { return false; }
   virtual bool OnAddMediaSource() { return false; }
+
+  /*! \brief Get the loaders that write listed items on their own thread
+   \return the loaders, from which an item update holds the items it writes
+   */
+  virtual std::vector<CBackgroundInfoLoader*> GetItemLoaders() { return {}; }
 
   virtual void FormatItemLabels(CFileItemList &items, const LABEL_MASKS &labelMasks);
   virtual void UpdateButtons();

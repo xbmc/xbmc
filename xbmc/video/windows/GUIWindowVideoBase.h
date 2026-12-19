@@ -66,6 +66,7 @@ public:
 protected:
   void OnScan(const std::string& strPath, bool scanAll = false);
   bool Update(const std::string &strDirectory, bool updateFilterPath = true) override;
+  std::vector<CBackgroundInfoLoader*> GetItemLoaders() override { return {&m_thumbLoader}; }
   bool GetDirectory(const std::string &strDirectory, CFileItemList &items) override;
   void OnItemLoaded(CFileItem* pItem) override {};
   void GetGroupedItems(CFileItemList &items) override;

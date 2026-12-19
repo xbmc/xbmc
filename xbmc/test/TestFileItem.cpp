@@ -1632,3 +1632,60 @@ TEST(TestFileItemList, AddSortMethodLeavesTheSortOrderToTheView)
   for (const auto& sort : details)
     EXPECT_EQ(SortOrder::NONE, sort.m_sortDescription.sortOrder);
 }
+
+TEST(TestFileItemList, UpdateItemWithANewPathGivesTheItemThePath)
+{
+  CFileItemList items("/movies/");
+  items.SetFastLookup(true);
+  const auto listed{std::make_shared<CFileItem>("/movies/a.mkv", false)};
+  listed->SetLabel("Old");
+  items.Add(listed);
+
+  CFileItem updated{"/movies/a.mkv", false};
+  updated.SetLabel("New");
+
+  EXPECT_TRUE(items.UpdateItem(&updated, true, "/movies/b.mkv"));
+  ASSERT_EQ(1, items.Size());
+  EXPECT_EQ(listed, items[0]);
+  EXPECT_EQ("/movies/b.mkv", listed->GetPath());
+  EXPECT_EQ("New", listed->GetLabel());
+  EXPECT_TRUE(items.Contains("/movies/b.mkv"));
+  EXPECT_FALSE(items.Contains("/movies/a.mkv"));
+}
+
+TEST(TestFileItemList, UpdateItemWithANewPathStillFindsAnotherItemWithTheOldPath)
+{
+  CFileItemList items("/movies/");
+  items.SetFastLookup(true);
+  items.Add(std::make_shared<CFileItem>("/movies/a.mkv", false));
+  const auto other{std::make_shared<CFileItem>("/movies/a.mkv", false)};
+  items.Add(other);
+
+  const CFileItem updated{"/movies/a.mkv", false};
+
+  EXPECT_TRUE(items.UpdateItem(&updated, true, "/movies/b.mkv"));
+  EXPECT_EQ(other, items.Get("/movies/a.mkv"));
+  EXPECT_TRUE(items.Contains("/movies/b.mkv"));
+}
+
+TEST(TestFileItemList, UpdateItemWithANewPathKeepsThePathOfAnItemListedUnderAnotherPath)
+{
+  CVideoInfoTag tag;
+  tag.SetMediaType(KODI::MEDIA::TYPE::MOVIE);
+  tag.m_iDbId = 1;
+  tag.m_iFileId = 1;
+  CFileItemList items("videodb://movies/titles/");
+  const auto listed{std::make_shared<CFileItem>("videodb://movies/titles/1", false)};
+  *listed->GetVideoInfoTag() = tag;
+  listed->SetLabel("Old");
+  items.Add(listed);
+
+  CFileItem updated{"/movies/a.iso/BDMV/PLAYLIST/00000.mpls", false};
+  *updated.GetVideoInfoTag() = tag;
+  updated.SetLabel("New");
+
+  EXPECT_TRUE(items.UpdateItem(&updated, true, "/movies/a.iso"));
+  EXPECT_EQ(listed, items[0]);
+  EXPECT_EQ("videodb://movies/titles/1", listed->GetPath());
+  EXPECT_EQ("New", listed->GetLabel());
+}

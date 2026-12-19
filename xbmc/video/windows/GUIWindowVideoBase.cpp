@@ -227,19 +227,6 @@ bool CGUIWindowVideoBase::OnMessage(CGUIMessage& message)
       }
     }
     break;
-    case GUI_MSG_NOTIFY_ALL:
-      if (message.GetParam1() == GUI_MSG_UPDATE_ITEM && message.GetItem())
-      {
-        const auto newItem{std::static_pointer_cast<CFileItem>(message.GetItem())};
-        // the item that CFileItemList::UpdateItem() updates
-        const auto it{std::ranges::find_if(
-            *m_vecItems, [&newItem](const auto& item)
-            { return !item->IsParentFolder() && item->IsSamePath(newItem.get()); })};
-        const std::shared_ptr<CFileItem> listItem{it != m_vecItems->end() ? *it : nullptr};
-        const CBackgroundInfoLoader::CItemHold itemHold{m_thumbLoader, listItem.get()};
-        return CGUIMediaWindow::OnMessage(message);
-      }
-      break;
     case GUI_MSG_PLAYBACK_AVSTARTED:
     {
       // queued after the player's switch to fullscreen, which deinitializes the window. External
@@ -551,11 +538,10 @@ CGUIWindowVideoBase::ShowInfoResult CGUIWindowVideoBase::ShowInfo(
   bool listNeedsUpdating = false;
   bool refreshFailed = false;
   bool removed = false;
-  // A refresh can change an item's path. Listed copies of the item take its new info but keep the
-  // path they were listed under, so later notifications must name that path. The dialog can refresh
-  // several times and switch to other items, such as the movies of a set, so keep it per item.
-  //! @todo Give the listed copies the new path, so they need not be tracked here
-  std::map<std::string, std::string> listedPaths;
+  // The playing item and playlist entries that no window lists can keep any path an item had in
+  // this dialog, so later refreshes have to name all of them. The dialog can switch to other items,
+  // such as the movies of a set, so keep them per item.
+  std::map<std::string, std::vector<std::string>> earlierPaths;
   // 3. Run a loop so that if we Refresh we re-run this block
   do
   {
@@ -575,10 +561,12 @@ CGUIWindowVideoBase::ShowInfoResult CGUIWindowVideoBase::ShowInfo(
     item = VIDEO::UTILS::UpdateMediaId(item, dbId);
     if (item->GetPath() != oldPath)
     {
-      const auto it{listedPaths.find(oldPath)};
-      const std::string listedPath{it != listedPaths.end() ? it->second : oldPath};
-      listedPaths[item->GetPath()] = listedPath;
-      VIDEO::UTILS::NotifyItemPathChanged(*item, listedPath);
+      VIDEO::UTILS::NotifyItemPathChanged(*item, oldPath);
+      std::vector<std::string> paths{earlierPaths[oldPath]};
+      for (const std::string& path : paths)
+        VIDEO::UTILS::NotifyItemPathChanged(*item, path);
+      paths.emplace_back(oldPath);
+      earlierPaths[item->GetPath()] = std::move(paths);
     }
 
     // remove directory caches and reload images
@@ -669,7 +657,8 @@ bool CGUIWindowVideoBase::UpdateMovieListItem(const std::string& listItemPath,
   std::shared_ptr<CFileItem> listItem;
   for (const auto& listedItem : *m_vecItems)
   {
-    if (listedItem->GetPath() == listItemPath)
+    // a refresh can have given the listed item the new path
+    if (listedItem->GetPath() == listItemPath || listedItem->GetPath() == item.GetPath())
     {
       listItem = listedItem;
       break;
