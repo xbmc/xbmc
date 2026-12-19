@@ -15,17 +15,18 @@ package @APP_PACKAGE@.channels;
 
 import android.app.job.JobParameters;
 import android.app.job.JobService;
-import android.content.ContentUris;
+import android.content.ContentProviderOperation;
 import android.content.Context;
 import android.content.Intent;
+import android.content.OperationApplicationException;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.PersistableBundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.RemoteException;
 import android.util.Log;
 import androidx.annotation.NonNull;
-import androidx.tvprovider.media.tv.Channel;
 import androidx.tvprovider.media.tv.PreviewProgram;
 import androidx.tvprovider.media.tv.TvContractCompat;
 
@@ -57,7 +58,8 @@ public class SyncProgramsJobService extends JobService
 
   private static final String TAG = "@APP_NAME@";
 
-  private SyncProgramsTask mSyncProgramsTask;
+  // One thread for all jobs: a channel's timed and triggered jobs can run at the same time.
+  private static final ExecutorService mExecutor = Executors.newSingleThreadExecutor();
 
   @Override
   public boolean onStartJob(final JobParameters jobParameters)
@@ -71,7 +73,7 @@ public class SyncProgramsJobService extends JobService
     }
     Log.d(TAG, "SyncProgramsJobService.onStartJob(): Scheduling syncing for programs for channel " + channelId);
 
-    mSyncProgramsTask =
+    SyncProgramsTask syncProgramsTask =
             new SyncProgramsTask(getApplicationContext())
             {
               @Override
@@ -80,11 +82,10 @@ public class SyncProgramsJobService extends JobService
                 // Daisy chain listening for the next change to the channel.
                 TvUtil.scheduleTriggeredSyncingProgramsForChannel(
                         SyncProgramsJobService.this, channelId);
-                mSyncProgramsTask = null;
                 jobFinished(jobParameters, !finished);
               }
             };
-    mSyncProgramsTask.execute(channelId);
+    syncProgramsTask.execute(channelId);
 
     return true;
   }
@@ -92,10 +93,6 @@ public class SyncProgramsJobService extends JobService
   @Override
   public boolean onStopJob(JobParameters jobParameters)
   {
-    if (mSyncProgramsTask != null)
-    {
-      mSyncProgramsTask.cancel();
-    }
     return true;
   }
 
@@ -113,30 +110,23 @@ public class SyncProgramsJobService extends JobService
   private class SyncProgramsTask
   {
     private final Context mContext;
-    private ExecutorService executor;
     private Handler handler;
 
     private SyncProgramsTask(Context context)
     {
       mContext = context;
-      executor = Executors.newSingleThreadExecutor();
       handler = new Handler(Looper.getMainLooper());
     }
 
     public void execute(Long... channelIds)
     {
-      executor.execute(() -> {
+      mExecutor.execute(() -> {
         Boolean finished = doInBackground(channelIds);
         handler.post(() -> onPostExecute(finished));
       });
     }
 
     protected void onPostExecute(Boolean finished) {};
-
-    protected void cancel()
-    {
-      executor.shutdown();
-    }
 
     protected Boolean doInBackground(Long... channelIds)
     {
@@ -154,8 +144,7 @@ public class SyncProgramsJobService extends JobService
                   XBMCDatabase.findSubscriptionByChannelId(mContext, channelId);
           if (subscription != null)
           {
-            List<Media> cachedMedias = XBMCDatabase.getMedias(mContext, channelId);
-            syncPrograms(channelId, subscription.getUri(), cachedMedias);
+            syncPrograms(channelId, subscription.getUri());
           }
         }
       }
@@ -163,20 +152,14 @@ public class SyncProgramsJobService extends JobService
     }
 
     /*
- * Syncs programs by querying the given channel id.
- *
- * If the channel is not browsable, the programs will be removed to avoid showing
- * stale programs when the channel becomes browsable in the future.
- *
- * If the channel is browsable, then it will check if the channel has any programs.
- *      If the channel does not have any programs, new programs will be added.
- *      If the channel does have programs, then a fresh list of programs will be fetched and the
- *          channel's programs will be updated.
- */
-    private void syncPrograms(long channelId, String uri, List<Media> initialMedias)
+     * Syncs programs by querying the given channel id.
+     *
+     * Channels that are not browsable are synced too: a launcher can refuse to show an empty channel,
+     * and one that is not the system's can't mark a channel as browsable.
+     */
+    private void syncPrograms(long channelId, String uri)
     {
       Log.d(TAG, "SyncProgramsJobService: Sync programs for channel: " + channelId);
-      List<Media> medias = new ArrayList<>(initialMedias);
 
       try (Cursor cursor =
                    getContentResolver()
@@ -189,79 +172,87 @@ public class SyncProgramsJobService extends JobService
       {
         if (cursor != null && cursor.moveToNext())
         {
-          Channel channel = Channel.fromCursor(cursor);
-          
           XBMCJsonRPC jsonrpc = new XBMCJsonRPC(mContext);
+          List<Media> medias;
           if (uri.isEmpty())
           {
             // Suggestion channel
-            Log.d(TAG, "SyncProgramsJobService: Suggestion channel is browsable: " + channelId);
-
-            deletePrograms(channelId, medias);
-            medias = createPrograms(channelId, jsonrpc.getSuggestions());
+            medias = jsonrpc.getSuggestions();
           }
           else
           {
-            Log.d(TAG, "SyncProgramsJobService: Channel is browsable: " + channelId);
-
             String xbmcURL = Uri.parse(uri).getFragment();
             List<File> files = jsonrpc.getFiles(xbmcURL);
 
-            deletePrograms(channelId, medias);
-            medias = createPrograms(channelId, jsonrpc.getMedias(files));
+            medias = jsonrpc.getMedias(files);
           }
           jsonrpc = null;
+
+          // Programs that can't be read are kept
+          if (medias != null)
+            replacePrograms(channelId, medias);
         }
-        XBMCDatabase.saveMedias(getApplicationContext(), channelId, medias);
       }
     }
 
-    private List<Media> createPrograms(long channelId, List<Media> medias)
+    /*
+     * Replaces all programs of the channel in one step, so that a launcher never shows it empty.
+     */
+    private void replacePrograms(long channelId, List<Media> medias)
     {
-      List<Media> mediasAdded = new ArrayList<>(medias.size());
+      List<PreviewProgram> programs = new ArrayList<>(medias.size());
       for (Media media : medias)
-      {
-        PreviewProgram previewProgram = buildProgram(channelId, media);
+        programs.add(buildProgram(channelId, media));
 
-        Uri programUri =
-                getContentResolver()
-                        .insert(
-                                TvContractCompat.PreviewPrograms.CONTENT_URI,
-                                previewProgram.toContentValues());
-
-        if (programUri != null)
-        {
-          long programId = ContentUris.parseId(programUri);
-          Log.d(TAG, "SyncProgramsJobService: Inserted new program: " + programId);
-          media.setProgramId(programId);
-          mediasAdded.add(media);
-        }
-      }
-
-      return mediasAdded;
-    }
-
-    private void deletePrograms(long channelId, List<Media> medias)
-    {
-      if (medias.isEmpty())
-      {
+      Uri programsUri = TvContractCompat.buildPreviewProgramsUriForChannel(channelId);
+      if (hasPrograms(programsUri, programs))
         return;
-      }
 
-      int count = 0;
-      for (Media media : medias)
+      ArrayList<ContentProviderOperation> operations = new ArrayList<>(programs.size() + 1);
+      operations.add(ContentProviderOperation.newDelete(programsUri).build());
+      for (PreviewProgram program : programs)
       {
-        count +=
-                getContentResolver()
-                        .delete(
-                                TvContractCompat.buildPreviewProgramUri(media.getProgramId()),
-                                null,
-                                null);
+        operations.add(
+                ContentProviderOperation.newInsert(TvContractCompat.PreviewPrograms.CONTENT_URI)
+                        .withValues(program.toContentValues())
+                        .build());
       }
-      Log.d(TAG, "SyncProgramsJobService: Deleted " + count + " programs for  channel " + channelId);
 
-      // Remove our local records to stay in sync with the TV Provider.
-      XBMCDatabase.removeMedias(getApplicationContext(), channelId);
+      try
+      {
+        getContentResolver().applyBatch(TvContractCompat.AUTHORITY, operations);
+        Log.d(TAG, "SyncProgramsJobService: Channel " + channelId + " now has " + programs.size() + " programs");
+      }
+      catch (RemoteException | OperationApplicationException e)
+      {
+        Log.e(TAG, "SyncProgramsJobService: Failed to replace the programs of channel " + channelId, e);
+      }
+    }
+
+    /*
+     * Whether the programs at the given URI are those listed, in that order.
+     */
+    private boolean hasPrograms(Uri programsUri, List<PreviewProgram> programs)
+    {
+      try (Cursor cursor =
+                   getContentResolver()
+                           .query(
+                                   programsUri,
+                                   null,
+                                   null,
+                                   null,
+                                   TvContractCompat.PreviewPrograms._ID))
+      {
+        if (cursor == null || cursor.getCount() != programs.size())
+          return false;
+
+        for (PreviewProgram program : programs)
+        {
+          if (!cursor.moveToNext() || PreviewProgram.fromCursor(cursor).hasAnyUpdatedValues(program))
+            return false;
+        }
+      }
+      return true;
     }
 
     @NonNull
@@ -272,10 +263,14 @@ public class SyncProgramsJobService extends JobService
       detailsIntent.setData(Uri.parse(media.getXbmcUrl()));
 
       PreviewProgram.Builder builder = new PreviewProgram.Builder();
+      // hasAnyUpdatedValues() compares only the values that are set, so set those the media may not have
       builder.setChannelId(channelId)
               .setTitle(media.getTitle())
               .setDescription(media.getDescription())
-              .setIntent(detailsIntent);
+              .setIntent(detailsIntent)
+              .setPosterArtUri(null)
+              .setPreviewVideoUri(null)
+              .setReviewRating(null);
 
       if(media.getCategory().equals(Media.MEDIA_TYPE_MOVIE))
         builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_MOVIE);
