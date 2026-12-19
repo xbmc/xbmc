@@ -1,7 +1,7 @@
 # Merge and review policy
 
-**Status:** Proposed
-**Review:** Dec 12 decisions recorded, feedback through Dec 19
+**Status:** Agreed
+**Review:** [Dec 12 agreement](https://github.com/xbmc/team/issues/145#issuecomment-7689877960), wording feedback through Dec 19
 **Author:** keithah
 **Affected areas:** xbmc/xbmc
 **Related issues:** xbmc/team#144, xbmc/team#145
@@ -40,13 +40,14 @@ their own rules. Release branches remain subject to the release manager's rules.
 | Tier | Scope | Requirements |
 | --- | --- | --- |
 | A | Typos, comments, translations and routine documentation | Merge immediately with green CI. |
-| B | Small, isolated, low-risk changes outside sensitive areas | Notify affected maintainers. Merge immediately with one approval. Without approval, wait 7 days. Affected code owners may merge their own changes within 48 hours. |
+| B | Small, isolated, low-risk changes outside sensitive areas | Notify affected maintainers. Merge immediately with one approval. Without approval, wait 7 days. Affected code owners may merge their own changes after 48 hours without approval. |
 | C (default) | Other changes, including sensitive work below D | Wait at least 7 days and obtain one knowledgeable approval. An affected code owner may self-merge after 14 days without approval. |
 | D | Breaking changes, major features, significant API or architectural changes and other high-impact work | Require an agreed design, two other team members' approvals including relevant expertise, and at least 14 days. |
 | Release | Release branches | Follow the release manager's rules. |
 
-Start the clock when the code is available for review. Early approval
-doesn't shorten C or D. Allow one weekend for C and two for D.
+Start the clock when the code is available for review, including while
+the PR is a draft. Marking it ready for review does not reset the clock.
+Early approval doesn't shorten C or D. Allow one weekend for C and two for D.
 All tiers require green CI or an explanation of known flaky failures.
 An approval comes from another team member. CI and bot reviews do
 not count. Unresolved objections and requests for more time pause merging,
@@ -202,11 +203,7 @@ A full AI-use policy remains a separate discussion.
 
 ## Merge plan
 
-1. Check the wording against the Dec 12 decisions through Dec 19.
-   Before merging this RFC, allow at least seven days including a
-   weekend and obtain positive responses from two other team members,
-   one with relevant expertise. Resolve outstanding objections through
-   discussion or a valid team poll. Seek missing responses or escalate.
+1. Merge the agreed policy after checking wording feedback through Dec 19.
 2. Communicate the tier rules to authors of PRs held during the pause.
 
 3. Update CONTRIBUTING.md, AGENTS.md and the PR template.
