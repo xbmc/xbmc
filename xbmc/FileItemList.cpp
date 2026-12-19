@@ -691,7 +691,10 @@ void ConvertDiscFoldersToFiles(std::vector<std::shared_ptr<CFileItem>>& items)
     if (!item->IsFolder() || item->GetProperty(PROPERTY_UNCHANGED).asBoolean())
       continue;
 
-    if (auto playPath{VIDEO::UTILS::GetOpticalMediaPath(*item)}; !playPath.empty())
+    std::string playPath{item->HasProperty(PROPERTY_DISC_PATH)
+                             ? item->GetProperty(PROPERTY_DISC_PATH).asString()
+                             : VIDEO::UTILS::GetOpticalMediaPath(*item)};
+    if (!playPath.empty())
     {
       CURL url(playPath);
       if (url.IsProtocol("udf"))
