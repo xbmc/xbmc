@@ -183,9 +183,11 @@ for dir in addons system ; do
   check_xbmc_dylib_depends_in_dir "$XBMC_HOME/$dir" build_framework_name
 done
 
-# TODO: enable for tvOS once Python is built as a real tvOS platform
-if [[ $PLATFORM_NAME == iphone* ]] ; then
-  log "Packaging python packages as frameworks"
-  pythonSitePackagesDir="$pythonDst/site-packages"
-  check_xbmc_dylib_depends_in_dir "$pythonSitePackagesDir" build_framework_name_python package_python_lib
-fi
+log "Packaging python packages as frameworks"
+pythonSitePackagesDir="$pythonDst/site-packages"
+# setuptools tags abi3 modules with the build python's platform, which the
+# target python doesn't look for
+while IFS= read -r -d '' libPath ; do
+  mv "$libPath" "${libPath%-darwin.so}.so"
+done < <(find "$pythonSitePackagesDir" -type f -name '*.abi3-darwin.so' -print0)
+check_xbmc_dylib_depends_in_dir "$pythonSitePackagesDir" build_framework_name_python package_python_lib
