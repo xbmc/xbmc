@@ -3499,13 +3499,18 @@ bool CMusicDatabase::GetSongByFileName(const std::string& strFileNameAndPath,
   SplitPath(strFileNameAndPath, strPath, strFileName);
   URIUtils::AddSlashAtEnd(strPath);
 
-  std::string strSQL = PrepareSQL("SELECT idSong FROM songview "
-                                  "WHERE strFileName='%s' AND strPath='%s'",
-                                  strFileName.c_str(), strPath.c_str());
-  if (startOffset)
-    strSQL += PrepareSQL(" AND iStartOffset=%" PRIi64, startOffset);
+  const std::string where{
+      PrepareSQL("WHERE strFileName='%s' AND strPath='%s'", strFileName.c_str(), strPath.c_str())};
+  const std::string strSQL{"SELECT idSong FROM songview " + where};
 
-  int idSong = GetSingleValueInt(strSQL);
+  // The tracks of a cue sheet share their file and are told apart by their start offset. Any other
+  // start offset is where playback of a file's only song starts, or the request to resume it.
+  int idSong{startOffset > 0
+                 ? GetSingleValueInt(strSQL + PrepareSQL(" AND iStartOffset=%" PRIi64, startOffset))
+                 : 0};
+  if (idSong <= 0 &&
+      (startOffset <= 0 || GetSingleValueInt("SELECT COUNT(1) FROM songview " + where) == 1))
+    idSong = GetSingleValueInt(strSQL);
   if (idSong > 0)
     return GetSong(idSong, song);
 

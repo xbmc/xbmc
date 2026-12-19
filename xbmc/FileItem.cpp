@@ -2155,7 +2155,7 @@ bool CFileItem::LoadMusicTag()
   if (musicDatabase.Open())
   {
     CSong song;
-    if (musicDatabase.GetSongByFileName(m_strPath, song))
+    if (musicDatabase.GetSongByFileName(m_strPath, song, GetStartOffset()))
     {
       GetMusicInfoTag()->SetSong(song);
       return true;
