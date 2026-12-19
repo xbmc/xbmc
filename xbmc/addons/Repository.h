@@ -60,6 +60,9 @@ public:
   };
   ResolveResult ResolvePathAndHash(AddonPtr const& addon) const;
 
+  //! Whether every parsed repository directory excludes this version of Kodi
+  bool ExcludesThisVersion() const { return m_excludesThisVersion; }
+
   // Implementation of CAddon
   void OnPostInstall(bool update, bool modal) override;
 
@@ -75,6 +78,7 @@ private:
       const CAddonExtensions& configuration, bool firstBuild);
 
   RepositoryDirList m_dirs;
+  bool m_excludesThisVersion{false};
 };
 
 using RepositoryPtr = std::shared_ptr<CRepository>;

@@ -125,6 +125,7 @@ CRepository::CRepository(const AddonInfoPtr& addonInfo) : CAddon(addonInfo, Addo
 
   const bool firstBuild{IsFirstBuild(ID(), Version())};
 
+  bool gatedOut = false;
   for (const auto& [_, addonExtensions] : Type(AddonType::REPOSITORY)->GetElements("dir"))
   {
     auto dir = ParseDirConfiguration(addonExtensions, firstBuild);
@@ -138,7 +139,10 @@ CRepository::CRepository(const AddonInfoPtr& addonInfo) : CAddon(addonInfo, Addo
     if ((dir->minversion.empty() || version >= dir->minversion) &&
         (dir->maxversion.empty() || version <= dir->maxversion))
       m_dirs.emplace_back(std::move(*dir));
+    else
+      gatedOut = true;
   }
+  m_excludesThisVersion = m_dirs.empty() && gatedOut;
 
   if (!firstBuild)
   {
