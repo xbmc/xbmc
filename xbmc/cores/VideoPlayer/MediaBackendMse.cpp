@@ -114,6 +114,36 @@ std::string Mime(bool video, const std::string& codec)
   return fmt::format("{}/mp4; codecs=\"{}\"", video ? "video" : "audio", codec);
 }
 
+// The MP4 sample entry of a Dolby Vision stream, nullptr for a codec that has none here.
+const char* DolbyVisionSampleEntry(AVCodecID codec)
+{
+  if (codec == AV_CODEC_ID_HEVC)
+    return "dvh1";
+  if (codec == AV_CODEC_ID_AV1)
+    return "dav1";
+  return nullptr;
+}
+
+// The codec string of a Dolby Vision stream, such as "dvh1.08.06"; empty for other streams
+// and for those to play as their base layer.
+std::string DolbyVisionCodecString(const CDVDStreamInfo& hint)
+{
+  const char* entry = DolbyVisionSampleEntry(hint.codec);
+  if (hint.dovi.dv_profile == 0 || !entry)
+    return {};
+  // Safari reports the profiles with an SDR base layer as supported but fails to decode them.
+  if (hint.dovi.dv_bl_signal_compatibility_id == 2)
+    return {};
+  return fmt::format("{}.{:02}.{:02}", entry, hint.dovi.dv_profile, hint.dovi.dv_level);
+}
+
+// Whether the browser decodes the stream as Dolby Vision.
+bool BrowserPlaysDolbyVision(const CDVDStreamInfo& hint)
+{
+  const std::string codec = DolbyVisionCodecString(hint);
+  return !codec.empty() && mse_is_type_supported(Mime(true, codec).c_str()) == 1;
+}
+
 // The size of the NAL unit lengths of avcC and hvcC extradata; 0 for Annex B.
 int NalLengthSize(const CDVDStreamInfo& hint)
 {
@@ -140,7 +170,9 @@ void SetExtradata(const CDVDStreamInfo& hint, AVCodecParameters& parameters)
   parameters.extradata_size = static_cast<int>(size);
 }
 
-void FillVideoParameters(const CDVDStreamInfo& hint, AVCodecParameters& parameters)
+void FillVideoParameters(const CDVDStreamInfo& hint,
+                         bool dolbyVision,
+                         AVCodecParameters& parameters)
 {
   parameters.codec_type = AVMEDIA_TYPE_VIDEO;
   parameters.codec_id = hint.codec;
@@ -155,6 +187,18 @@ void FillVideoParameters(const CDVDStreamInfo& hint, AVCodecParameters& paramete
   parameters.color_trc = hint.colorTransferCharacteristic;
   parameters.color_space = hint.colorSpace;
   SetExtradata(hint, parameters);
+  if (!dolbyVision)
+    return;
+
+  // The muxer writes the Dolby Vision configuration box from this.
+  AVPacketSideData* configuration =
+      av_packet_side_data_new(&parameters.coded_side_data, &parameters.nb_coded_side_data,
+                              AV_PKT_DATA_DOVI_CONF, sizeof(hint.dovi), 0);
+  if (!configuration)
+    return;
+  std::memcpy(configuration->data, &hint.dovi, sizeof(hint.dovi));
+  const char* entry = DolbyVisionSampleEntry(hint.codec);
+  parameters.codec_tag = MKTAG(entry[0], entry[1], entry[2], entry[3]);
 }
 
 // The bits per sample of FLAC extradata: STREAMINFO, possibly after the stream marker and a
@@ -268,8 +312,9 @@ bool CMediaBackendMse::SupportsVideo(const CDVDStreamInfo& hint)
   }
   if (hint.width <= 0 || hint.height <= 0)
     return false;
-  // Browsers have no Dolby Vision decoder, and profile 5 has no base layer they can show.
-  if (hint.dovi.dv_profile != 0 && hint.dovi.dv_bl_signal_compatibility_id == 0)
+  // Without a Dolby Vision decoder the base layer plays, and profile 5 has none to show.
+  const bool dolbyVision = BrowserPlaysDolbyVision(hint);
+  if (!dolbyVision && hint.dovi.dv_profile != 0 && hint.dovi.dv_bl_signal_compatibility_id == 0)
     return false;
   // Samsung TVs report H.264 above High profile (High 10 and up) as supported but cannot
   // decode it through MSE.
@@ -277,7 +322,8 @@ bool CMediaBackendMse::SupportsVideo(const CDVDStreamInfo& hint)
       tizen_emss_available())
     return false;
 
-  const std::string codec = WASM_MEDIA::VideoCodecString(hint);
+  const std::string codec =
+      dolbyVision ? DolbyVisionCodecString(hint) : WASM_MEDIA::VideoCodecString(hint);
   if (codec.empty())
     return false;
   const std::string mime = Mime(true, codec);
@@ -323,14 +369,16 @@ std::string CMediaBackendMse::Open(const CDVDStreamInfo& video,
     return {};
   }
 
-  m_video.codec = WASM_MEDIA::VideoCodecString(video);
+  m_dolbyVision = BrowserPlaysDolbyVision(video);
+  m_video.codec =
+      m_dolbyVision ? DolbyVisionCodecString(video) : WASM_MEDIA::VideoCodecString(video);
   AVCodecParameters* parameters = avcodec_parameters_alloc();
   if (!parameters)
   {
     Close();
     return {};
   }
-  FillVideoParameters(video, *parameters);
+  FillVideoParameters(video, m_dolbyVision, *parameters);
   bool added = m_video.writer.Open(*parameters) && AddTrack(m_video, Mime(true, m_video.codec));
   avcodec_parameters_free(&parameters);
 
@@ -636,7 +684,6 @@ bool CMediaBackendMse::CFragmentWriter::Start()
     Stop();
     return false;
   }
-  stream->codecpar->codec_tag = 0;
   stream->time_base = AVRational{1, DVD_TIME_BASE};
 
   constexpr int BUFFER_SIZE = 64 * 1024;

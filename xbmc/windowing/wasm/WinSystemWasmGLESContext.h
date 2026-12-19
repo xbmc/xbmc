@@ -58,6 +58,9 @@ public:
   std::string GetClipboardText() override;
   bool UseNativeKeyboard() override;
 
+  bool IsHDRDisplay() override { return m_hdrDisplay; }
+  CHDRCapabilities GetDisplayHDRCapabilities() const override;
+
 protected:
   std::unique_ptr<KODI::WINDOWING::IOSScreenSaver> GetOSScreenSaverImpl() override;
   void SetVSyncImpl(bool enable) override;
@@ -72,4 +75,6 @@ private:
   uint32_t m_lastVsyncSeen{0};
   bool m_framePending{false};
   bool m_firstFramePresented{false};
+  bool m_hdrDisplay{false};
+  bool m_dolbyVision{false};
 };
