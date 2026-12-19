@@ -18,6 +18,7 @@
 #include "input/mouse/interfaces/IMouseInputHandler.h"
 #include "peripherals/addons/AddonButtonMap.h"
 #include "peripherals/devices/Peripheral.h"
+#include "peripherals/devices/PeripheralJoystick.h"
 #include "utils/log.h"
 
 using namespace KODI;
@@ -87,6 +88,8 @@ bool CAddonInputHandling::Load()
     {
       m_joystickDriverHandler =
           std::make_unique<CInputHandling>(m_joystickInputHandler, m_buttonMap.get());
+      if (m_joystickInputHandler->WantsInputReports())
+        m_reportJoystick = dynamic_cast<CPeripheralJoystick*>(m_peripheral);
       if (m_joystickDriverReceiver != nullptr)
       {
         m_joystickInputReceiver =
@@ -143,8 +146,31 @@ bool CAddonInputHandling::OnAxisMotion(unsigned int axisIndex,
 
 void CAddonInputHandling::OnInputFrame(void)
 {
-  if (m_joystickDriverHandler)
+  if (m_joystickDriverHandler && !m_usingInputReports)
     m_joystickDriverHandler->OnInputFrame();
+}
+
+bool CAddonInputHandling::WantsInputReports() const
+{
+  return m_reportJoystick != nullptr;
+}
+
+void CAddonInputHandling::OnInputReport(const JoystickInputReport& report)
+{
+  m_usingInputReports = true;
+  for (unsigned int i = 0; i < report.buttons.size(); ++i)
+    m_joystickDriverHandler->OnButtonMotion(i, report.buttons[i] != 0);
+  for (unsigned int i = 0; i < report.hats.size(); ++i)
+    m_joystickDriverHandler->OnHatMotion(i, report.hats[i]);
+  for (unsigned int i = 0; i < report.axes.size(); ++i)
+  {
+    int center;
+    unsigned int range;
+    const float position = m_reportJoystick->FilterAxis(i, report.axes[i], center, range);
+    m_joystickDriverHandler->OnAxisMotion(i, position, center, range);
+  }
+  m_joystickDriverHandler->ProcessMotions();
+  m_joystickInputHandler->OnInputReport(report.timestampUs);
 }
 
 void CAddonInputHandling::OnMotion(const KODI::JOYSTICK::MotionState& state)
