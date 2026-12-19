@@ -760,6 +760,7 @@ CScroller::CScroller(unsigned int duration /* = 200 */,
   m_delta = 0;
   m_startTime = 0;
   m_startPosition = 0;
+  m_endPosition = 0;
   m_hasResumePoint = false;
   m_duration = duration > 0 ? duration : 1;
 }
@@ -778,6 +779,7 @@ CScroller& CScroller::operator=(const CScroller &right)
   m_delta = right.m_delta;
   m_startTime = right.m_startTime;
   m_startPosition = right.m_startPosition;
+  m_endPosition = right.m_endPosition;
   m_hasResumePoint = right.m_hasResumePoint;
   m_duration = right.m_duration;
   m_pTweener = right.m_pTweener;
@@ -794,6 +796,7 @@ void CScroller::ScrollTo(float endPos)
 
   m_delta = delta;
   m_startPosition = m_scrollValue;
+  m_endPosition = endPos;
   m_startTime = 0;
 }
 

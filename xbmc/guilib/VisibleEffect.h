@@ -249,6 +249,11 @@ public:
   float GetValue() const { return m_scrollValue; }
   void SetValue(float scrollValue) { m_scrollValue = scrollValue; }
 
+  /**
+   * Value the scroller ends at: the target while scrolling, the current value otherwise
+   */
+  float GetTarget() const { return m_delta != 0 ? m_endPosition : m_scrollValue; }
+
   bool IsScrolling() const { return m_delta != 0; }
   bool IsScrollingUp() const { return m_delta < 0; }
   bool IsScrollingDown() const { return m_delta > 0; }
@@ -261,6 +266,7 @@ private:
   float        m_scrollValue;
   float        m_delta;                   //!< Brief distance that we have to travel during scroll
   float        m_startPosition;           //!< Brief starting position of scroll
+  float m_endPosition; //!< Brief position the scroll ends at
   bool         m_hasResumePoint;          //!< Brief check if we should tween from middle of the tween
   unsigned int m_startTime;               //!< Brief starting time of scroll
 
