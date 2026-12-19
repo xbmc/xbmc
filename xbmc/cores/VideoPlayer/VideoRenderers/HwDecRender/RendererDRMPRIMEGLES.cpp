@@ -44,8 +44,8 @@ CBaseRenderer* CRendererDRMPRIMEGLES::Create(CVideoBuffer* buffer)
   if (!settings->GetBool(CSettings::SETTING_VIDEOPLAYER_USEPRIMEDECODER))
     return nullptr;
 
-  if (settings->GetInt(CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER) != 1)
-    return nullptr;
+  // with "direct to plane" selected this only gets the streams CRendererDRMPRIME refused: the
+  // factory tries renderers in id order, and "drm_prime" comes before "drm_prime_gles"
 
   auto buf = dynamic_cast<CVideoBufferDRMPRIME*>(buffer);
   if (!buf)
