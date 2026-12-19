@@ -330,21 +330,51 @@ void CDialogGameVideoFilter::InitVideoFilters()
   const std::string binAddonPath = CSpecialProtocol::TranslatePath(
       URIUtils::AddFileToFolder("special://xbmcbinaddons", PRESETS_ADDON_NAME));
 
+  // A list in the add-on's user data, which updates leave alone, replaces the add-on's own
+  const std::string userXmlPath = CSpecialProtocol::TranslatePath(
+      URIUtils::AddFileToFolder("special://profile/addon_data", PRESETS_ADDON_NAME, xmlFilename));
+  std::unique_ptr<CXBMCTinyXML2> userXml;
+  if (XFILE::CFile::Exists(userXmlPath))
+  {
+    userXml = std::make_unique<CXBMCTinyXML2>();
+    if (!userXml->LoadFile(userXmlPath) || !userXml->RootElement())
+    {
+      CLog::LogF(LOGERROR, "Couldn't load shader presets from XML, {}",
+                 CURL::GetRedacted(userXmlPath));
+      userXml.reset();
+    }
+  }
+
+  std::string presetsPath;
   for (const auto& basePath : {homeAddonPath, systemAddonPath, binAddonPath})
   {
-    xmlPath = URIUtils::AddFileToFolder(basePath, "resources", xmlFilename);
+    const std::string addonXmlPath = URIUtils::AddFileToFolder(basePath, "resources", xmlFilename);
 
-    CLog::LogF(LOGDEBUG, "Looking for shader preset XML at {}", CURL::GetRedacted(xmlPath));
+    CLog::LogF(LOGDEBUG, "Looking for shader preset XML at {}", CURL::GetRedacted(addonXmlPath));
 
-    if (XFILE::CFile::Exists(xmlPath))
+    if (!XFILE::CFile::Exists(addonXmlPath))
+      continue;
+
+    // The user's list has paths relative to the add-on's presets too
+    if (userXml)
     {
-      xml = std::make_unique<CXBMCTinyXML2>();
-      if (xml->LoadFile(xmlPath))
-        break;
-
-      CLog::LogF(LOGERROR, "Couldn't load shader presets from XML, {}", CURL::GetRedacted(xmlPath));
-      xml.reset();
+      xml = std::move(userXml);
+      xmlPath = userXmlPath;
+      presetsPath = URIUtils::GetBasePath(addonXmlPath);
+      break;
     }
+
+    xml = std::make_unique<CXBMCTinyXML2>();
+    if (xml->LoadFile(addonXmlPath))
+    {
+      xmlPath = addonXmlPath;
+      presetsPath = URIUtils::GetBasePath(addonXmlPath);
+      break;
+    }
+
+    CLog::LogF(LOGERROR, "Couldn't load shader presets from XML, {}",
+               CURL::GetRedacted(addonXmlPath));
+    xml.reset();
   }
 
   if (!xml)
@@ -361,8 +391,7 @@ void CDialogGameVideoFilter::InitVideoFilters()
 
     const tinyxml2::XMLNode* pathNode{GetFirstChildOfNode(*child, "path")};
     if (pathNode)
-      videoFilter.path =
-          URIUtils::AddFileToFolder(URIUtils::GetBasePath(xmlPath), pathNode->Value());
+      videoFilter.path = URIUtils::AddFileToFolder(presetsPath, pathNode->Value());
 
     const tinyxml2::XMLNode* nameNode{GetFirstChildOfNode(*child, "name")};
     if (nameNode)
@@ -378,7 +407,7 @@ void CDialogGameVideoFilter::InitVideoFilters()
     videoFilters.emplace_back(videoFilter);
   }
 
-  CLog::Log(LOGDEBUG, "Loaded {} shader presets from default XML, {}", videoFilters.size(),
+  CLog::Log(LOGDEBUG, "Loaded {} shader presets from XML, {}", videoFilters.size(),
             CURL::GetRedacted(xmlPath));
 
   for (const auto& videoFilter : videoFilters)
