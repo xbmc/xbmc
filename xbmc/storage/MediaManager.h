@@ -55,6 +55,11 @@ public:
 
   void GetLocalDrives(std::vector<CMediaSource>& localDrives, bool includeQ = true);
   void GetRemovableDrives(std::vector<CMediaSource>& removableDrives);
+  bool CanAddLocalDrive();
+  //! \sa IStorageProvider::AddLocalDrive
+  bool AddLocalDrive(CMediaSource& drive);
+  bool CanRemoveLocalDrive(const std::string& path);
+  bool RemoveLocalDrive(const std::string& path);
   void GetNetworkLocations(std::vector<CMediaSource>& locations, bool autolocations = true);
 
   bool AddNetworkLocation(const std::string &path);
