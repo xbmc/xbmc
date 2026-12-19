@@ -2607,7 +2607,7 @@ CVideoDatabase::GetResult CVideoDatabase::TryGetSeasonInfo(int idSeason,
         {
           details = *season->GetVideoInfoTag();
           if (item)
-            *item = *season;
+            *item = item->GetPath().empty() ? *season : CFileItem{*season, item->GetPath()};
           return GetResult::Ok;
         }
       }
@@ -2768,7 +2768,7 @@ CVideoDatabase::GetResult CVideoDatabase::TryGetSetInfo(int idSet,
 
     details = *(items[0]->GetVideoInfoTag());
     if (item)
-      *item = *items[0];
+      *item = item->GetPath().empty() ? *items[0] : CFileItem{*items[0], item->GetPath()};
     return details.IsEmpty() ? GetResult::NotFound : GetResult::Ok;
   }
   catch (...)
