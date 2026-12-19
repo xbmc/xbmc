@@ -112,6 +112,9 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
         // Whether the item moves below to the file it was played from
         const bool updateNeeded{CVideoDatabase::PlayedItemMovesFile(item)};
 
+        // A disc's play count stays on the drive's file, which SetPlayCount writes, not on its id
+        const bool discInDrive{progressTrackingFile.starts_with("removable://")};
+
         bool updateListing = false;
         // Whether a resume point was written, so that the item can move to the file below
         bool resumePointWritten{true};
@@ -128,7 +131,9 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
 
               // consider this item as played
               videodatabase.BeginTransaction();
-              const CDateTime newLastPlayed = videodatabase.IncrementPlayCount(item);
+              const CDateTime newLastPlayed =
+                  discInDrive ? videodatabase.IncrementPlayCount(CFileItem{item.GetPath(), false})
+                              : videodatabase.IncrementPlayCount(item);
               if (newLastPlayed.IsValid())
                 videodatabase.CommitTransaction();
               else
@@ -158,7 +163,9 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
           else
           {
             videodatabase.BeginTransaction();
-            const CDateTime newLastPlayed = videodatabase.UpdateLastPlayed(item);
+            const CDateTime newLastPlayed =
+                discInDrive ? videodatabase.UpdateLastPlayed(CFileItem{item.GetPath(), false})
+                            : videodatabase.UpdateLastPlayed(item);
             if (newLastPlayed.IsValid())
               videodatabase.CommitTransaction();
             else
