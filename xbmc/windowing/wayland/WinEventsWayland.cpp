@@ -274,4 +274,11 @@ void CWinEventsWayland::MessagePush(XBMC_Event* ev)
 {
   std::unique_lock lock(m_queueMutex);
   m_queue.emplace(*ev);
+  m_queueChanged.notify();
+}
+
+void CWinEventsWayland::WaitForEvent(std::chrono::milliseconds timeout)
+{
+  std::unique_lock lock(m_queueMutex);
+  m_queueChanged.wait(lock, timeout, [this] { return !m_queue.empty(); });
 }

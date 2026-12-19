@@ -20,6 +20,7 @@
 #include "utils/HDRCapabilities.h"
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -218,6 +219,9 @@ public:
   void DriveRenderLoop();
 
   // winsystem events
+  // Backends that wake on input drain their queue here. MessagePump() runs after input processing.
+  virtual void PumpInputEvents() {}
+  virtual void WaitForEvent(std::chrono::milliseconds timeout);
   virtual bool MessagePump() { return false; }
 
   // Access render system interface
