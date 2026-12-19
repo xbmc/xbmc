@@ -14,6 +14,7 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <string_view>
 
 class CSysfsPath
 {
@@ -35,7 +36,9 @@ public:
 
       file >> value;
 
-      if (file.bad())
+      // failbit is set when the extraction fails, e.g. the device disappeared,
+      // badbit only on I/O errors
+      if (!file)
       {
         CLog::LogF(LOGERROR, "error reading from '{}'", m_path);
         return std::nullopt;
@@ -56,3 +59,16 @@ private:
 
 template<>
 std::optional<std::string> CSysfsPath::Get<std::string>();
+
+/*! \brief Find a temperature input of a named hwmon device, "amdgpu" or
+ *         "amdgpu/temp2_input"; the first match, empty if there is no such
+ *         device or input */
+std::string HwmonTemperaturePath(std::string_view sensor);
+
+/*! \brief Find a temperature input of one specific hwmon device. \a sensor is
+ *         the device name or the identity of the device it is backed by, e.g.
+ *         the PCI address "0000:01:00.0", optionally followed by the input to
+ *         read after a slash. Empty if there is no such device or input, or if
+ *         the name matches more than one device and no identity was given to
+ *         tell them apart */
+std::string HwmonTemperaturePathExact(std::string_view sensor);
