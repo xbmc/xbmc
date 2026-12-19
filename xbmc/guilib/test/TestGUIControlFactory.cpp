@@ -6,6 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "FileItem.h"
 #include "GUIInfoManager.h"
 #include "ServiceBroker.h"
 #include "guilib/GUIAction.h"
@@ -13,16 +14,28 @@
 #include "guilib/GUIControlFactory.h"
 #include "guilib/GUIFont.h"
 #include "guilib/GUILabelControl.h"
+#include "guilib/GUIListContainer.h"
+#include "guilib/GUIListItemLayout.h"
+#include "guilib/GUITextBox.h"
 #include "guilib/GUITexture.h"
+#include "guilib/Tween.h"
+#include "guilib/VisibleEffect.h"
 #include "guilib/guiinfo/GUIInfoLabel.h"
+#include "guilib/listproviders/DirectoryProvider.h"
+#include "guilib/listproviders/MultiProvider.h"
+#include "guilib/listproviders/StaticProvider.h"
+#include "guilib/test/TestGUIStubs.h"
 #include "language/LanguageLoader.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "utils/SystemInfo.h"
-#include "utils/XBMCTinyXML.h"
+#include "utils/TransformMatrix.h"
 #include "utils/XBMCTinyXML2.h"
+#include "windowing/GraphicContext.h"
+#include "windowing/WinSystem.h"
 
 #include <limits>
+#include <memory>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -32,12 +45,12 @@ using namespace KODI;
 class CGFTestable : public CGUIControlFactory
 {
 public:
-  static std::string GetType(const TiXmlElement* pControlNode)
+  static std::string GetType(const tinyxml2::XMLElement* pControlNode)
   {
     return CGUIControlFactory::GetType(pControlNode);
   }
 
-  static bool GetIntRange(const TiXmlNode* pRootNode,
+  static bool GetIntRange(const tinyxml2::XMLNode* pRootNode,
                           const char* strTag,
                           int& iMinValue,
                           int& iMaxValue,
@@ -46,7 +59,7 @@ public:
     return CGUIControlFactory::GetIntRange(pRootNode, strTag, iMinValue, iMaxValue, iIntervalValue);
   }
 
-  static bool GetFloatRange(const TiXmlNode* pRootNode,
+  static bool GetFloatRange(const tinyxml2::XMLNode* pRootNode,
                             const char* strTag,
                             float& fMinValue,
                             float& fMaxValue,
@@ -56,7 +69,7 @@ public:
                                              fIntervalValue);
   }
 
-  static bool GetPosition(const TiXmlNode* node,
+  static bool GetPosition(const tinyxml2::XMLNode* node,
                           const char* tag,
                           const float parentSize,
                           float& value)
@@ -64,13 +77,16 @@ public:
     return CGUIControlFactory::GetPosition(node, tag, parentSize, value);
   }
 
-  static bool GetDimension(
-      const TiXmlNode* node, const char* strTag, const float parentSize, float& value, float& min)
+  static bool GetDimension(const tinyxml2::XMLNode* node,
+                           const char* strTag,
+                           const float parentSize,
+                           float& value,
+                           float& min)
   {
     return CGUIControlFactory::GetDimension(node, strTag, parentSize, value, min);
   }
 
-  static bool GetDimensions(const TiXmlNode* node,
+  static bool GetDimensions(const tinyxml2::XMLNode* node,
                             const char* leftTag,
                             const char* rightTag,
                             const char* centerLeftTag,
@@ -85,21 +101,23 @@ public:
                                              widthTag, parentSize, left, width, min_width);
   }
 
-  static bool GetMovingSpeedConfig(const TiXmlNode* pRootNode,
+  static bool GetMovingSpeedConfig(const tinyxml2::XMLNode* pRootNode,
                                    const char* strTag,
                                    UTILS::MOVING_SPEED::MapEventConfig& movingSpeedCfg)
   {
     return CGUIControlFactory::GetMovingSpeedConfig(pRootNode, strTag, movingSpeedCfg);
   }
 
-  static bool GetConditionalVisibility(const TiXmlNode* control,
+  static bool GetConditionalVisibility(const tinyxml2::XMLNode* control,
                                        std::string& condition,
                                        std::string& allowHiddenFocus)
   {
     return CGUIControlFactory::GetConditionalVisibility(control, condition, allowHiddenFocus);
   }
 
-  static bool GetString(const TiXmlNode* pRootNode, const char* strTag, std::string& strString)
+  static bool GetString(const tinyxml2::XMLNode* pRootNode,
+                        const char* strTag,
+                        std::string& strString)
   {
     return CGUIControlFactory::GetString(pRootNode, strTag, strString);
   }
@@ -407,7 +425,7 @@ const auto InfoLabelsTests = std::array{
                         <info>System.BuildVersionShort</info>
                       </root>)"s,
                    {{CSysInfo::GetVersion(), "foo"s}, {CSysInfo::GetVersionShort(), "foo"s}}},
-    InfoLabelsTest{R"(<root/)"s, {}},
+    InfoLabelsTest{R"(<root/>)"s, {}},
 };
 
 class TestGetIntRange : public testing::WithParamInterface<RangeTest<int>>, public testing::Test
@@ -663,7 +681,7 @@ class TestGetType : public testing::WithParamInterface<TypeTest>, public testing
 };
 
 const auto TypeTests = std::array{
-    TypeTest{R"(<root type="foo"/></root>)"s, "foo"s},
+    TypeTest{R"(<root type="foo"/>)"s, "foo"s},
     TypeTest{R"(<root><type>foo</type></root>)"s, "foo"s},
     TypeTest{R"(<root/>)"s, ""s},
 };
@@ -672,7 +690,7 @@ const auto TypeTests = std::array{
 
 TEST_P(TestGetActions, GetActions)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   CGUIAction action;
   EXPECT_EQ(CGFTestable::GetActions(doc.RootElement(), "test", action), GetParam().result);
@@ -687,7 +705,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory, TestGetActions, testing::ValuesI
 
 TEST_P(TestGetAlignment, GetAlignment)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   uint32_t align{};
   EXPECT_EQ(CGFTestable::GetAlignment(doc.RootElement(), "test", align), GetParam().result);
@@ -700,7 +718,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory,
 
 TEST_P(TestGetLabelAlignmentY, GetAlignmentY)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   uint32_t align = std::numeric_limits<uint32_t>::max();
   EXPECT_EQ(CGFTestable::GetLabelAlignmentY(doc.RootElement(), "test", align), GetParam().result);
@@ -713,7 +731,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory,
 
 TEST_P(TestAspectRatio, GetAspectRatio)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   CAspectRatio ratio;
   EXPECT_EQ(CGFTestable::GetAspectRatio(doc.RootElement(), "test", ratio), GetParam().result);
@@ -729,7 +747,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory,
 TEST_P(TestGetColor, GetColor)
 {
   CGUITestComponent comp;
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   UTILS::COLOR::Color value = std::numeric_limits<uint32_t>::max();
   EXPECT_EQ(CGFTestable::GetColor(doc.RootElement(), "test", value), GetParam().result);
@@ -740,7 +758,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory, TestGetColor, testing::ValuesIn(
 
 TEST_P(TestGetDimension, GetDimension)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   float min = 0.f, value = 0.f;
   EXPECT_EQ(CGFTestable::GetDimension(doc.RootElement(), "test", 0.1f, value, min),
@@ -755,7 +773,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory,
 
 TEST_P(TestGetDimensions, GetDimensions)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   float left = 0.f, width = 0.f, min_width = 0.f;
   EXPECT_EQ(CGFTestable::GetDimensions(doc.RootElement(), "left", "right", "center_left",
@@ -772,7 +790,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory,
 
 TEST_P(TestGetFloatRange, GetFloatRange)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   float min = 0.f, max = 0.f, interval = 0.f;
   EXPECT_EQ(CGFTestable::GetFloatRange(doc.RootElement(), "test", min, max, interval),
@@ -788,7 +806,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory,
 
 TEST_P(TestGetHitRect, GetHitRect)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   CRect rect, parentRect{1.0, 2.0, 3.0, 4.0};
   EXPECT_EQ(CGFTestable::GetHitRect(doc.RootElement(), rect, parentRect), GetParam().result);
@@ -805,7 +823,7 @@ TEST_P(TestGetInfoLabel, GetInfoLabel)
   CGUITestComponent comp;
   ASSERT_TRUE(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Load(
       KODI::LANGUAGE::CLanguageLoader::GetLanguagePath(), "resource.language.en_gb"));
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   KODI::GUILIB::GUIINFO::CGUIInfoLabel infoLabel;
   EXPECT_EQ(CGFTestable::GetInfoLabelFromElement(doc.RootElement(), infoLabel, 100),
@@ -823,7 +841,7 @@ TEST_P(TestGetInfoLabels, GetInfoLabels)
   CGUITestComponent comp;
   ASSERT_TRUE(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Load(
       KODI::LANGUAGE::CLanguageLoader::GetLanguagePath(), "resource.language.en_gb"));
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   std::vector<KODI::GUILIB::GUIINFO::CGUIInfoLabel> infoLabel;
   CGFTestable::GetInfoLabels(doc.RootElement(), "test", infoLabel, 100);
@@ -841,7 +859,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory,
 
 TEST_P(TestGetIntRange, GetIntRange)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   int min = 0, max = 0, interval = 0;
   EXPECT_EQ(CGFTestable::GetIntRange(doc.RootElement(), "test", min, max, interval),
@@ -855,7 +873,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory, TestGetIntRange, testing::Values
 
 TEST_P(TestGetMovingSpeed, GetMovingSpeed)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   UTILS::MOVING_SPEED::MapEventConfig config;
   EXPECT_EQ(CGFTestable::GetMovingSpeedConfig(doc.RootElement(), "test", config),
@@ -869,7 +887,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory,
 
 TEST_P(TestGetPosition, GetPosition)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   float pos = 0.f;
   EXPECT_EQ(CGFTestable::GetPosition(doc.RootElement(), "test", 0.1f, pos), GetParam().result);
@@ -880,7 +898,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory, TestGetPosition, testing::Values
 
 TEST_P(TestGetScroller, GetScroller)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   CScroller value;
   EXPECT_EQ(CGFTestable::GetScroller(doc.RootElement(), "test", value), GetParam().result);
@@ -905,7 +923,7 @@ TEST_P(TestGetString, GetString)
 {
   ASSERT_TRUE(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Load(
       KODI::LANGUAGE::CLanguageLoader::GetLanguagePath(), "resource.language.en_gb"));
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   std::string value;
   EXPECT_EQ(CGFTestable::GetString(doc.RootElement(), "test", value), GetParam().result);
@@ -917,7 +935,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory, TestGetString, testing::ValuesIn
 TEST_P(TestGetTexture, GetTexture)
 {
   CGUITestComponent comp;
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   CTextureInfo info;
   EXPECT_EQ(CGFTestable::GetTexture(doc.RootElement(), "test", info), GetParam().result);
@@ -937,7 +955,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory, TestGetTexture, testing::ValuesI
 TEST(TestGUIControlFactory, GetTextureMipmap)
 {
   CGUITestComponent comp;
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(R"(<root><test mipmap="true">foo.png</test></root>)"s);
   CTextureInfo info;
   EXPECT_TRUE(CGFTestable::GetTexture(doc.RootElement(), "test", info));
@@ -947,7 +965,7 @@ TEST(TestGUIControlFactory, GetTextureMipmap)
 TEST(TestGUIControlFactory, GetTextureMipmapFalse)
 {
   CGUITestComponent comp;
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(R"(<root><test mipmap="false">foo.png</test></root>)"s);
   CTextureInfo info;
   info.m_mipmap = true;
@@ -958,7 +976,7 @@ TEST(TestGUIControlFactory, GetTextureMipmapFalse)
 TEST(TestGUIControlFactory, GetTextureSubpixel)
 {
   CGUITestComponent comp;
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(R"(<root><test subpixel="true">foo.png</test></root>)"s);
   CTextureInfo info;
   EXPECT_TRUE(CGFTestable::GetTexture(doc.RootElement(), "test", info));
@@ -968,7 +986,7 @@ TEST(TestGUIControlFactory, GetTextureSubpixel)
 TEST(TestGUIControlFactory, GetTextureSubpixelFalse)
 {
   CGUITestComponent comp;
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(R"(<root><test subpixel="false">foo.png</test></root>)"s);
   CTextureInfo info;
   info.m_subpixel = true;
@@ -978,10 +996,363 @@ TEST(TestGUIControlFactory, GetTextureSubpixelFalse)
 
 TEST_P(TestGetType, GetType)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   std::string type;
   EXPECT_EQ(CGFTestable::GetType(doc.RootElement()), GetParam().type);
 }
 
 INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory, TestGetType, testing::ValuesIn(TypeTests));
+
+namespace
+{
+class CTestGUIComponentWithColors : public GUILIB::TEST::CTestGUIComponent
+{
+public:
+  CTestGUIComponentWithColors() : CTestGUIComponent(InfoManager::WITH)
+  {
+    m_guiColorManager = std::make_unique<CGUITestColorManager>();
+  }
+};
+
+class CTestTextBox : public CGUITextBox
+{
+public:
+  CTestTextBox() : CGUITextBox(0, 1, 0, 0, 100, 100, CLabelInfo()) {}
+
+  int GetAutoScrollDelay() const { return m_autoScrollDelay; }
+  int GetAutoScrollTime() const { return m_autoScrollTime; }
+  bool HasAutoScrollCondition() const { return m_autoScrollCondition != nullptr; }
+  bool HasAutoScrollRepeat() const { return m_autoScrollRepeatAnim != nullptr; }
+};
+
+class CTestListContainer : public CGUIListContainer
+{
+public:
+  CTestListContainer() : CGUIListContainer(0, 1, 0, 0, 100, 100, VERTICAL, CScroller(0), 0) {}
+
+  int GetAutoScrollMoveTime() const { return m_autoScrollMoveTime; }
+  bool IsAutoScrollReversed() const { return m_autoScrollIsReversed; }
+  bool HasAutoScrollCondition() const { return m_autoScrollCondition != nullptr; }
+  IListProvider* GetListProvider() const { return m_listProvider.get(); }
+  const auto& GetLayouts() const { return m_layouts; }
+  const auto& GetFocusedLayouts() const { return m_focusedLayouts; }
+};
+
+void ExpectNear(const TransformMatrix& actual, const TransformMatrix& expected)
+{
+  for (int row = 0; row < 3; ++row)
+  {
+    for (int column = 0; column < 4; ++column)
+    {
+      SCOPED_TRACE(testing::Message() << "m[" << row << "][" << column << "]");
+      EXPECT_NEAR(actual.m[row][column], expected.m[row][column], 1e-5f);
+    }
+  }
+  EXPECT_NEAR(actual.alpha, expected.alpha, 1e-5f);
+  EXPECT_NEAR(actual.red, expected.red, 1e-5f);
+  EXPECT_NEAR(actual.green, expected.green, 1e-5f);
+  EXPECT_NEAR(actual.blue, expected.blue, 1e-5f);
+}
+
+TransformMatrix AppliedTransform(CAnimation animation)
+{
+  animation.ApplyAnimation();
+  TransformMatrix matrix;
+  animation.RenderAnimation(matrix);
+  return matrix;
+}
+
+class TestGUIControlParsing : public testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    m_previousWinSystem = CServiceBroker::GetWinSystem();
+    m_previousGUI = CServiceBroker::GetGUI();
+    CServiceBroker::RegisterWinSystem(&m_winSystem);
+    m_gui = std::make_unique<CTestGUIComponentWithColors>();
+  }
+
+  void TearDown() override
+  {
+    m_gui.reset();
+    CServiceBroker::RegisterGUI(m_previousGUI);
+    CServiceBroker::RegisterWinSystem(m_previousWinSystem);
+  }
+
+  const tinyxml2::XMLElement* Parse(const std::string& xml)
+  {
+    EXPECT_TRUE(m_doc.Parse(xml)) << m_doc.ErrorStr();
+    return m_doc.RootElement();
+  }
+
+  std::unique_ptr<CGUIControl> Create(const std::string& xml)
+  {
+    const tinyxml2::XMLElement* root = Parse(xml);
+    if (!root)
+      return nullptr;
+    return std::unique_ptr<CGUIControl>(
+        CGUIControlFactory().Create(0, CRect(0, 0, 1920, 1080), root));
+  }
+
+private:
+  GUILIB::TEST::CTestWinSystem m_winSystem;
+  CWinSystemBase* m_previousWinSystem{nullptr};
+  CGUIComponent* m_previousGUI{nullptr};
+  std::unique_ptr<CTestGUIComponentWithColors> m_gui;
+  CXBMCTinyXML2 m_doc;
+};
+
+struct TextBoxAutoScrollTest
+{
+  std::string xml;
+  int delay;
+  int time;
+  bool condition;
+  bool repeat;
+};
+
+class TestTextBoxAutoScroll : public TestGUIControlParsing,
+                              public testing::WithParamInterface<TextBoxAutoScrollTest>
+{
+};
+
+const auto TextBoxAutoScrollTests = std::array{
+    TextBoxAutoScrollTest{
+        R"(<control><autoscroll delay="1000" time="2000" repeat="5000">true</autoscroll>
+           </control>)",
+        1000, 2000, true, true},
+    TextBoxAutoScrollTest{R"(<control><autoscroll>true</autoscroll></control>)", 3000, 0, true,
+                          false},
+    TextBoxAutoScrollTest{R"(<control><autoscroll delay="soon" time="slow"/></control>)", 3000, 0,
+                          false, false},
+    TextBoxAutoScrollTest{R"(<control/>)", 3000, 0, false, false},
+};
+
+struct ContainerAutoScrollTest
+{
+  std::string xml;
+  int time;
+  bool reversed;
+  bool condition;
+};
+
+class TestContainerAutoScroll : public TestGUIControlParsing,
+                                public testing::WithParamInterface<ContainerAutoScrollTest>
+{
+};
+
+const auto ContainerAutoScrollTests = std::array{
+    ContainerAutoScrollTest{
+        R"(<control><autoscroll time="1500" reverse="true">true</autoscroll></control>)", 1500,
+        true, true},
+    ContainerAutoScrollTest{R"(<control><autoscroll>true</autoscroll></control>)", 0, false, true},
+    ContainerAutoScrollTest{R"(<control><autoscroll time="slow"/></control>)", 0, false, false},
+    ContainerAutoScrollTest{R"(<control/>)", 0, false, false},
+};
+} // namespace
+
+TEST_F(TestGUIControlParsing, IdAttribute)
+{
+  const auto control = Create(R"(<control type="label" id="7"/>)");
+  ASSERT_NE(control, nullptr);
+  EXPECT_EQ(control->GetID(), 7);
+}
+
+TEST_F(TestGUIControlParsing, IdElement)
+{
+  const auto control = Create(R"(<control type="label"><id>8</id></control>)");
+  ASSERT_NE(control, nullptr);
+  EXPECT_EQ(control->GetID(), 8);
+}
+
+TEST_F(TestGUIControlParsing, IdAttributeOverridesIdElement)
+{
+  const auto control = Create(R"(<control type="label" id="7"><id>8</id></control>)");
+  ASSERT_NE(control, nullptr);
+  EXPECT_EQ(control->GetID(), 7);
+}
+
+TEST_F(TestGUIControlParsing, Animations)
+{
+  const auto control = Create(R"(<control type="group">
+    <animation effect="fade" start="20" end="80" time="200">WindowOpen</animation>
+    <animation effect="slide" end="10,20" time="200">WindowClose</animation>
+    <animation type="Focus" reversible="false">
+      <effect type="zoom" end="50" center="10,20" time="200"/>
+    </animation>
+    <animation type="Unfocus"><effect type="rotate" end="90" center="10,20" time="200"/></animation>
+    <animation type="Visible"><effect type="rotatey" end="90" center="10,20"/></animation>
+    <animation type="Hidden"><effect type="rotatex" end="90" center="10,20"/></animation>
+    <animation type="Conditional" condition="true" pulse="true">
+      <effect type="fadediffuse" start="white" end="navy" time="200"/>
+    </animation>
+    <animation effect="fade" start="20" end="80" time="200">VisibleChange</animation>
+  </control>)");
+  ASSERT_NE(control, nullptr);
+  const auto& animations = control->GetAnimations();
+  ASSERT_EQ(animations.size(), 9);
+
+  constexpr float degreeToRadian = 0.01745329252f;
+  TransformMatrix rotation;
+
+  EXPECT_EQ(animations[0].GetType(), ANIM_TYPE_WINDOW_OPEN);
+  EXPECT_TRUE(animations[0].IsReversible());
+  ExpectNear(AppliedTransform(animations[0]), TransformMatrix::CreateFader(0.8f));
+
+  EXPECT_EQ(animations[1].GetType(), ANIM_TYPE_WINDOW_CLOSE);
+  ExpectNear(AppliedTransform(animations[1]), TransformMatrix::CreateTranslation(10, 20));
+
+  EXPECT_EQ(animations[2].GetType(), ANIM_TYPE_FOCUS);
+  EXPECT_FALSE(animations[2].IsReversible());
+  TransformMatrix scaler;
+  scaler.SetScaler(0.5f, 0.5f, 10, 20);
+  ExpectNear(AppliedTransform(animations[2]), scaler);
+
+  EXPECT_EQ(animations[3].GetType(), ANIM_TYPE_UNFOCUS);
+  rotation.SetZRotation(-90 * degreeToRadian, 10, 20,
+                        CServiceBroker::GetWinSystem()->GetGfxContext().GetScalingPixelRatio());
+  ExpectNear(AppliedTransform(animations[3]), rotation);
+
+  EXPECT_EQ(animations[4].GetType(), ANIM_TYPE_VISIBLE);
+  rotation.SetYRotation(-90 * degreeToRadian, 10, 20);
+  ExpectNear(AppliedTransform(animations[4]), rotation);
+
+  EXPECT_EQ(animations[5].GetType(), ANIM_TYPE_HIDDEN);
+  rotation.SetXRotation(-90 * degreeToRadian, 10, 20);
+  ExpectNear(AppliedTransform(animations[5]), rotation);
+
+  EXPECT_EQ(animations[6].GetType(), ANIM_TYPE_CONDITIONAL);
+  CAnimation pulse = animations[6];
+  pulse.ApplyAnimation();
+  EXPECT_EQ(pulse.GetProcess(), ANIM_PROCESS_REVERSE);
+  ExpectNear(AppliedTransform(animations[6]),
+             TransformMatrix::CreateFader(1.0f, 0.0f, 0.0f, 0x80 / 255.0f));
+
+  // VisibleChange adds a hidden animation with start and end swapped
+  EXPECT_EQ(animations[7].GetType(), ANIM_TYPE_VISIBLE);
+  ExpectNear(AppliedTransform(animations[7]), TransformMatrix::CreateFader(0.8f));
+  EXPECT_EQ(animations[8].GetType(), ANIM_TYPE_HIDDEN);
+  ExpectNear(AppliedTransform(animations[8]), TransformMatrix::CreateFader(0.2f));
+}
+
+TEST_F(TestGUIControlParsing, AnimationTiming)
+{
+  const auto control = Create(R"(<control type="group">
+    <animation effect="fade" delay="100" time="200" tween="quadratic" easing="in">WindowOpen</animation>
+  </control>)");
+  ASSERT_NE(control, nullptr);
+  ASSERT_EQ(control->GetAnimations().size(), 1);
+  CAnimation animation = control->GetAnimations().front();
+
+  QuadTweener tweener;
+  tweener.SetEasing(EASE_IN);
+  animation.QueueAnimation(ANIM_PROCESS_NORMAL);
+  for (const auto& [time, alpha] :
+       {std::pair{1000u, 0.0f}, std::pair{1050u, 0.0f},
+        std::pair{1200u, tweener.Tween(0.5f, 0.0f, 1.0f, 1.0f)}, std::pair{1300u, 1.0f}})
+  {
+    SCOPED_TRACE(time);
+    animation.Animate(time, true);
+    TransformMatrix matrix;
+    animation.RenderAnimation(matrix);
+    EXPECT_NEAR(matrix.alpha, alpha, 1e-5f);
+  }
+}
+
+TEST_P(TestTextBoxAutoScroll, SetAutoScrolling)
+{
+  CTestTextBox textBox;
+  textBox.SetAutoScrolling(Parse(GetParam().xml));
+  EXPECT_EQ(textBox.GetAutoScrollDelay(), GetParam().delay);
+  EXPECT_EQ(textBox.GetAutoScrollTime(), GetParam().time);
+  EXPECT_EQ(textBox.HasAutoScrollCondition(), GetParam().condition);
+  EXPECT_EQ(textBox.HasAutoScrollRepeat(), GetParam().repeat);
+}
+
+INSTANTIATE_TEST_SUITE_P(TestGUIControlParsing,
+                         TestTextBoxAutoScroll,
+                         testing::ValuesIn(TextBoxAutoScrollTests));
+
+TEST_P(TestContainerAutoScroll, SetAutoScrolling)
+{
+  CTestListContainer container;
+  container.SetAutoScrolling(Parse(GetParam().xml));
+  EXPECT_EQ(container.GetAutoScrollMoveTime(), GetParam().time);
+  EXPECT_EQ(container.IsAutoScrollReversed(), GetParam().reversed);
+  EXPECT_EQ(container.HasAutoScrollCondition(), GetParam().condition);
+}
+
+INSTANTIATE_TEST_SUITE_P(TestGUIControlParsing,
+                         TestContainerAutoScroll,
+                         testing::ValuesIn(ContainerAutoScrollTests));
+
+TEST_F(TestGUIControlParsing, StaticContent)
+{
+  CTestListContainer container;
+  container.LoadListProvider(Parse(R"(<control><content>
+    <item id="3">
+      <label>First</label>
+      <label2>Second</label2>
+      <property name="key">value</property>
+      <onclick>Foo</onclick>
+    </item>
+    <item><label>Hidden</label><visible>false</visible></item>
+    <item/>
+    <item><label>Third</label></item>
+  </content></control>)"),
+                             0, false);
+  auto* provider = dynamic_cast<CStaticListProvider*>(container.GetListProvider());
+  ASSERT_NE(provider, nullptr);
+  provider->Update(true);
+  std::vector<std::shared_ptr<CGUIListItem>> items;
+  provider->Fetch(items);
+  ASSERT_EQ(items.size(), 2);
+  EXPECT_EQ(items[0]->GetLabel(), "First");
+  EXPECT_EQ(items[0]->GetLabel2(), "Second");
+  EXPECT_EQ(items[0]->GetProperty("key").asString(), "value");
+  EXPECT_EQ(std::static_pointer_cast<CFileItem>(items[0])->GetProgramCount(), 3);
+  EXPECT_EQ(items[1]->GetLabel(), "Third");
+}
+
+TEST_F(TestGUIControlParsing, ListProviders)
+{
+  {
+    CTestListContainer container;
+    container.LoadListProvider(
+        Parse(R"(<control><content target="videos">videodb://movies/</content></control>)"), 0,
+        false);
+    EXPECT_NE(dynamic_cast<CDirectoryProvider*>(container.GetListProvider()), nullptr);
+  }
+  {
+    CTestListContainer container;
+    container.LoadListProvider(Parse(R"(<control>
+      <content><item><label>A</label></item></content>
+      <content>videodb://movies/</content>
+    </control>)"),
+                               0, false);
+    EXPECT_NE(dynamic_cast<CMultiProvider*>(container.GetListProvider()), nullptr);
+  }
+  {
+    CTestListContainer container;
+    container.LoadListProvider(Parse(R"(<control><content/></control>)"), 0, false);
+    EXPECT_EQ(container.GetListProvider(), nullptr);
+  }
+}
+
+TEST_F(TestGUIControlParsing, ItemLayouts)
+{
+  CTestListContainer container;
+  container.LoadLayout(Parse(R"(<control>
+    <itemlayout width="50" height="10"><control type="label" id="5"/></itemlayout>
+    <itemlayout height="15" condition="false"/>
+    <focusedlayout height="20"/>
+  </control>)"));
+  ASSERT_EQ(container.GetLayouts().size(), 2);
+  EXPECT_EQ(container.GetLayouts().front().Size(VERTICAL), 10);
+  EXPECT_EQ(container.GetLayouts().front().Size(HORIZONTAL), 50);
+  EXPECT_EQ(container.GetLayouts().back().Size(VERTICAL), 15);
+  ASSERT_EQ(container.GetFocusedLayouts().size(), 1);
+  EXPECT_EQ(container.GetFocusedLayouts().front().Size(VERTICAL), 20);
+}

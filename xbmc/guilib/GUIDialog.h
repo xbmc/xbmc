@@ -64,7 +64,7 @@ public:
   bool IsSoundEnabled() const override { return m_enableSound; }
 
 protected:
-  bool Load(TiXmlElement *pRootElement) override;
+  bool Load(const tinyxml2::XMLElement* pRootElement) override;
   void SetDefaults() override;
   void OnWindowLoaded() override;
   using CGUIWindow::UpdateVisibility;

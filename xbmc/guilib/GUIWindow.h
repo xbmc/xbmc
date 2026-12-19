@@ -34,10 +34,13 @@ enum RenderOrder {
 };
 
 // forward
-class TiXmlElement;
-class CXBMCTinyXML;
 class CXBMCTinyXML2;
 class CVariant;
+
+namespace tinyxml2
+{
+class XMLElement;
+}
 
 class COrigin
 {
@@ -213,7 +216,7 @@ protected:
    \param pRootElement the XML element
    \return true if the window is loaded from the given XML otherwise false.
    */
-  virtual bool Load(TiXmlElement *pRootElement);
+  virtual bool Load(const tinyxml2::XMLElement* pRootElement);
 
   /*!
    \brief Prepare the XML for load
@@ -244,7 +247,9 @@ protected:
   void OnEditChanged(int id, std::string &text);
   bool SendMessage(int message, int id, int param1 = 0, int param2 = 0);
 
-  void LoadControl(TiXmlElement* pControl, CGUIControlGroup *pGroup, const CRect &rect);
+  void LoadControl(const tinyxml2::XMLElement* pControl,
+                   CGUIControlGroup* pGroup,
+                   const CRect& rect);
 
   std::vector<int> m_idRange;
   RESOLUTION_INFO m_coordsRes; // resolution that the window coordinates are in.

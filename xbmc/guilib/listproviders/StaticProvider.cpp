@@ -12,12 +12,14 @@
 #include "utils/TimeUtils.h"
 #include "utils/XMLUtils.h"
 
-CStaticListProvider::CStaticListProvider(const TiXmlElement* element, int parentID)
+#include <tinyxml2.h>
+
+CStaticListProvider::CStaticListProvider(const tinyxml2::XMLElement* element, int parentID)
   : IListProvider(parentID)
 {
   assert(element);
 
-  const TiXmlElement* item = element->FirstChildElement("item");
+  const tinyxml2::XMLElement* item = element->FirstChildElement("item");
   while (item)
   {
     if (item->FirstChild())
