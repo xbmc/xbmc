@@ -1247,7 +1247,7 @@ bool CVideoLibrary::FillFileItem(
       {
         ApplyPlaybackState(fileDetails, *item->GetVideoInfoTag());
         if (item->GetPath().empty())
-          item->SetPath(strFilename);
+          item = std::make_shared<CFileItem>(*item, strFilename);
         filled = true;
       }
     }
