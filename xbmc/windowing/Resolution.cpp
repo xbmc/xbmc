@@ -313,7 +313,8 @@ void CResolutionUtils::FindResolutionFromWhitelist(float fps, int width, int hei
 RESOLUTION CResolutionUtils::FindClosestRefreshRate(float fps, float maxDifference)
 {
   CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
-  const RESOLUTION_INFO curr = gfx.GetResInfo();
+  const RESOLUTION_INFO curr =
+      gfx.GetResInfo(CDisplaySettings::GetInstance().GetCurrentResolution());
 
   std::vector<RESOLUTION> candidates;
   const std::vector<CVariant> whitelist =
