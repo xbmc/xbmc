@@ -35,7 +35,7 @@ CGUIDialog::CGUIDialog(int id, const std::string &xmlFile, DialogModalityType mo
 
 CGUIDialog::~CGUIDialog(void) = default;
 
-bool CGUIDialog::Load(TiXmlElement* pRootElement)
+bool CGUIDialog::Load(const tinyxml2::XMLElement* pRootElement)
 {
   return CGUIWindow::Load(pRootElement);
 }

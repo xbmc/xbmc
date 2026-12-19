@@ -30,7 +30,6 @@
 #include "resources/ResourcesComponent.h"
 #include "utils/SystemInfo.h"
 #include "utils/TransformMatrix.h"
-#include "utils/XBMCTinyXML.h"
 #include "utils/XBMCTinyXML2.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
@@ -46,12 +45,12 @@ using namespace KODI;
 class CGFTestable : public CGUIControlFactory
 {
 public:
-  static std::string GetType(const TiXmlElement* pControlNode)
+  static std::string GetType(const tinyxml2::XMLElement* pControlNode)
   {
     return CGUIControlFactory::GetType(pControlNode);
   }
 
-  static bool GetIntRange(const TiXmlNode* pRootNode,
+  static bool GetIntRange(const tinyxml2::XMLNode* pRootNode,
                           const char* strTag,
                           int& iMinValue,
                           int& iMaxValue,
@@ -60,7 +59,7 @@ public:
     return CGUIControlFactory::GetIntRange(pRootNode, strTag, iMinValue, iMaxValue, iIntervalValue);
   }
 
-  static bool GetFloatRange(const TiXmlNode* pRootNode,
+  static bool GetFloatRange(const tinyxml2::XMLNode* pRootNode,
                             const char* strTag,
                             float& fMinValue,
                             float& fMaxValue,
@@ -70,7 +69,7 @@ public:
                                              fIntervalValue);
   }
 
-  static bool GetPosition(const TiXmlNode* node,
+  static bool GetPosition(const tinyxml2::XMLNode* node,
                           const char* tag,
                           const float parentSize,
                           float& value)
@@ -78,13 +77,16 @@ public:
     return CGUIControlFactory::GetPosition(node, tag, parentSize, value);
   }
 
-  static bool GetDimension(
-      const TiXmlNode* node, const char* strTag, const float parentSize, float& value, float& min)
+  static bool GetDimension(const tinyxml2::XMLNode* node,
+                           const char* strTag,
+                           const float parentSize,
+                           float& value,
+                           float& min)
   {
     return CGUIControlFactory::GetDimension(node, strTag, parentSize, value, min);
   }
 
-  static bool GetDimensions(const TiXmlNode* node,
+  static bool GetDimensions(const tinyxml2::XMLNode* node,
                             const char* leftTag,
                             const char* rightTag,
                             const char* centerLeftTag,
@@ -99,21 +101,23 @@ public:
                                              widthTag, parentSize, left, width, min_width);
   }
 
-  static bool GetMovingSpeedConfig(const TiXmlNode* pRootNode,
+  static bool GetMovingSpeedConfig(const tinyxml2::XMLNode* pRootNode,
                                    const char* strTag,
                                    UTILS::MOVING_SPEED::MapEventConfig& movingSpeedCfg)
   {
     return CGUIControlFactory::GetMovingSpeedConfig(pRootNode, strTag, movingSpeedCfg);
   }
 
-  static bool GetConditionalVisibility(const TiXmlNode* control,
+  static bool GetConditionalVisibility(const tinyxml2::XMLNode* control,
                                        std::string& condition,
                                        std::string& allowHiddenFocus)
   {
     return CGUIControlFactory::GetConditionalVisibility(control, condition, allowHiddenFocus);
   }
 
-  static bool GetString(const TiXmlNode* pRootNode, const char* strTag, std::string& strString)
+  static bool GetString(const tinyxml2::XMLNode* pRootNode,
+                        const char* strTag,
+                        std::string& strString)
   {
     return CGUIControlFactory::GetString(pRootNode, strTag, strString);
   }
@@ -421,7 +425,7 @@ const auto InfoLabelsTests = std::array{
                         <info>System.BuildVersionShort</info>
                       </root>)"s,
                    {{CSysInfo::GetVersion(), "foo"s}, {CSysInfo::GetVersionShort(), "foo"s}}},
-    InfoLabelsTest{R"(<root/)"s, {}},
+    InfoLabelsTest{R"(<root/>)"s, {}},
 };
 
 class TestGetIntRange : public testing::WithParamInterface<RangeTest<int>>, public testing::Test
@@ -677,7 +681,7 @@ class TestGetType : public testing::WithParamInterface<TypeTest>, public testing
 };
 
 const auto TypeTests = std::array{
-    TypeTest{R"(<root type="foo"/></root>)"s, "foo"s},
+    TypeTest{R"(<root type="foo"/>)"s, "foo"s},
     TypeTest{R"(<root><type>foo</type></root>)"s, "foo"s},
     TypeTest{R"(<root/>)"s, ""s},
 };
@@ -686,7 +690,7 @@ const auto TypeTests = std::array{
 
 TEST_P(TestGetActions, GetActions)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   CGUIAction action;
   EXPECT_EQ(CGFTestable::GetActions(doc.RootElement(), "test", action), GetParam().result);
@@ -701,7 +705,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory, TestGetActions, testing::ValuesI
 
 TEST_P(TestGetAlignment, GetAlignment)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   uint32_t align{};
   EXPECT_EQ(CGFTestable::GetAlignment(doc.RootElement(), "test", align), GetParam().result);
@@ -714,7 +718,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory,
 
 TEST_P(TestGetLabelAlignmentY, GetAlignmentY)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   uint32_t align = std::numeric_limits<uint32_t>::max();
   EXPECT_EQ(CGFTestable::GetLabelAlignmentY(doc.RootElement(), "test", align), GetParam().result);
@@ -727,7 +731,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory,
 
 TEST_P(TestAspectRatio, GetAspectRatio)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   CAspectRatio ratio;
   EXPECT_EQ(CGFTestable::GetAspectRatio(doc.RootElement(), "test", ratio), GetParam().result);
@@ -743,7 +747,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory,
 TEST_P(TestGetColor, GetColor)
 {
   CGUITestComponent comp;
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   UTILS::COLOR::Color value = std::numeric_limits<uint32_t>::max();
   EXPECT_EQ(CGFTestable::GetColor(doc.RootElement(), "test", value), GetParam().result);
@@ -754,7 +758,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory, TestGetColor, testing::ValuesIn(
 
 TEST_P(TestGetDimension, GetDimension)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   float min = 0.f, value = 0.f;
   EXPECT_EQ(CGFTestable::GetDimension(doc.RootElement(), "test", 0.1f, value, min),
@@ -769,7 +773,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory,
 
 TEST_P(TestGetDimensions, GetDimensions)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   float left = 0.f, width = 0.f, min_width = 0.f;
   EXPECT_EQ(CGFTestable::GetDimensions(doc.RootElement(), "left", "right", "center_left",
@@ -786,7 +790,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory,
 
 TEST_P(TestGetFloatRange, GetFloatRange)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   float min = 0.f, max = 0.f, interval = 0.f;
   EXPECT_EQ(CGFTestable::GetFloatRange(doc.RootElement(), "test", min, max, interval),
@@ -802,7 +806,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory,
 
 TEST_P(TestGetHitRect, GetHitRect)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   CRect rect, parentRect{1.0, 2.0, 3.0, 4.0};
   EXPECT_EQ(CGFTestable::GetHitRect(doc.RootElement(), rect, parentRect), GetParam().result);
@@ -819,7 +823,7 @@ TEST_P(TestGetInfoLabel, GetInfoLabel)
   CGUITestComponent comp;
   ASSERT_TRUE(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Load(
       KODI::LANGUAGE::CLanguageLoader::GetLanguagePath(), "resource.language.en_gb"));
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   KODI::GUILIB::GUIINFO::CGUIInfoLabel infoLabel;
   EXPECT_EQ(CGFTestable::GetInfoLabelFromElement(doc.RootElement(), infoLabel, 100),
@@ -837,7 +841,7 @@ TEST_P(TestGetInfoLabels, GetInfoLabels)
   CGUITestComponent comp;
   ASSERT_TRUE(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Load(
       KODI::LANGUAGE::CLanguageLoader::GetLanguagePath(), "resource.language.en_gb"));
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   std::vector<KODI::GUILIB::GUIINFO::CGUIInfoLabel> infoLabel;
   CGFTestable::GetInfoLabels(doc.RootElement(), "test", infoLabel, 100);
@@ -855,7 +859,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory,
 
 TEST_P(TestGetIntRange, GetIntRange)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   int min = 0, max = 0, interval = 0;
   EXPECT_EQ(CGFTestable::GetIntRange(doc.RootElement(), "test", min, max, interval),
@@ -869,7 +873,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory, TestGetIntRange, testing::Values
 
 TEST_P(TestGetMovingSpeed, GetMovingSpeed)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   UTILS::MOVING_SPEED::MapEventConfig config;
   EXPECT_EQ(CGFTestable::GetMovingSpeedConfig(doc.RootElement(), "test", config),
@@ -883,7 +887,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory,
 
 TEST_P(TestGetPosition, GetPosition)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   float pos = 0.f;
   EXPECT_EQ(CGFTestable::GetPosition(doc.RootElement(), "test", 0.1f, pos), GetParam().result);
@@ -894,7 +898,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory, TestGetPosition, testing::Values
 
 TEST_P(TestGetScroller, GetScroller)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   CScroller value;
   EXPECT_EQ(CGFTestable::GetScroller(doc.RootElement(), "test", value), GetParam().result);
@@ -919,7 +923,7 @@ TEST_P(TestGetString, GetString)
 {
   ASSERT_TRUE(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Load(
       KODI::LANGUAGE::CLanguageLoader::GetLanguagePath(), "resource.language.en_gb"));
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   std::string value;
   EXPECT_EQ(CGFTestable::GetString(doc.RootElement(), "test", value), GetParam().result);
@@ -931,7 +935,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory, TestGetString, testing::ValuesIn
 TEST_P(TestGetTexture, GetTexture)
 {
   CGUITestComponent comp;
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   CTextureInfo info;
   EXPECT_EQ(CGFTestable::GetTexture(doc.RootElement(), "test", info), GetParam().result);
@@ -951,7 +955,7 @@ INSTANTIATE_TEST_SUITE_P(TestGUIControlFactory, TestGetTexture, testing::ValuesI
 TEST(TestGUIControlFactory, GetTextureMipmap)
 {
   CGUITestComponent comp;
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(R"(<root><test mipmap="true">foo.png</test></root>)"s);
   CTextureInfo info;
   EXPECT_TRUE(CGFTestable::GetTexture(doc.RootElement(), "test", info));
@@ -961,7 +965,7 @@ TEST(TestGUIControlFactory, GetTextureMipmap)
 TEST(TestGUIControlFactory, GetTextureMipmapFalse)
 {
   CGUITestComponent comp;
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(R"(<root><test mipmap="false">foo.png</test></root>)"s);
   CTextureInfo info;
   info.m_mipmap = true;
@@ -972,7 +976,7 @@ TEST(TestGUIControlFactory, GetTextureMipmapFalse)
 TEST(TestGUIControlFactory, GetTextureSubpixel)
 {
   CGUITestComponent comp;
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(R"(<root><test subpixel="true">foo.png</test></root>)"s);
   CTextureInfo info;
   EXPECT_TRUE(CGFTestable::GetTexture(doc.RootElement(), "test", info));
@@ -982,7 +986,7 @@ TEST(TestGUIControlFactory, GetTextureSubpixel)
 TEST(TestGUIControlFactory, GetTextureSubpixelFalse)
 {
   CGUITestComponent comp;
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(R"(<root><test subpixel="false">foo.png</test></root>)"s);
   CTextureInfo info;
   info.m_subpixel = true;
@@ -992,7 +996,7 @@ TEST(TestGUIControlFactory, GetTextureSubpixelFalse)
 
 TEST_P(TestGetType, GetType)
 {
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   doc.Parse(GetParam().def);
   std::string type;
   EXPECT_EQ(CGFTestable::GetType(doc.RootElement()), GetParam().type);
@@ -1077,17 +1081,15 @@ protected:
     CServiceBroker::RegisterWinSystem(m_previousWinSystem);
   }
 
-  TiXmlElement* Parse(const std::string& xml)
+  const tinyxml2::XMLElement* Parse(const std::string& xml)
   {
-    m_doc.Clear();
-    m_doc.Parse(xml, TIXML_ENCODING_UTF8);
-    EXPECT_FALSE(m_doc.Error()) << m_doc.ErrorDesc();
+    EXPECT_TRUE(m_doc.Parse(xml)) << m_doc.ErrorStr();
     return m_doc.RootElement();
   }
 
   std::unique_ptr<CGUIControl> Create(const std::string& xml)
   {
-    TiXmlElement* root = Parse(xml);
+    const tinyxml2::XMLElement* root = Parse(xml);
     if (!root)
       return nullptr;
     return std::unique_ptr<CGUIControl>(
@@ -1099,7 +1101,7 @@ private:
   CWinSystemBase* m_previousWinSystem{nullptr};
   CGUIComponent* m_previousGUI{nullptr};
   std::unique_ptr<CTestGUIComponentWithColors> m_gui;
-  CXBMCTinyXML m_doc;
+  CXBMCTinyXML2 m_doc;
 };
 
 struct TextBoxAutoScrollTest

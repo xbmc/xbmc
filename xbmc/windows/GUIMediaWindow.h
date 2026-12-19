@@ -24,7 +24,10 @@ class CGUIViewState;
 enum class SourceType;
 struct LABEL_MASKS;
 
-class TiXmlElement;
+namespace tinyxml2
+{
+class XMLElement;
+}
 
 namespace KODI::MEDIA
 {
@@ -68,7 +71,7 @@ protected:
   // specializations of CGUIControlGroup
   CGUIControl *GetFirstFocusableControl(int id) override;
 
-  bool Load(TiXmlElement *pRootElement) override;
+  bool Load(const tinyxml2::XMLElement* pRootElement) override;
 
   // custom methods
   virtual void SetupShares();

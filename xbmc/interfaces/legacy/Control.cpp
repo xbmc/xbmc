@@ -31,7 +31,7 @@
 #include "guilib/GUIWindowManager.h"
 #include "guilib/listproviders/StaticProvider.h"
 #include "utils/StringUtils.h"
-#include "utils/XBMCTinyXML.h"
+#include "utils/XBMCTinyXML2.h"
 
 using namespace KODI;
 
@@ -809,11 +809,9 @@ namespace XBMCAddon
 
     void Control::setAnimations(const std::vector< Tuple<String,String> >& eventAttr)
     {
-      CXBMCTinyXML xmlDoc;
-      TiXmlElement xmlRootElement("control");
-      TiXmlNode *pRoot = xmlDoc.InsertEndChild(xmlRootElement);
-      if (!pRoot)
-        throw WindowException("TiXmlNode creation error");
+      CXBMCTinyXML2 xmlDoc;
+      tinyxml2::XMLElement* pRoot = xmlDoc.NewElement("control");
+      xmlDoc.InsertEndChild(pRoot);
 
       std::vector<CAnimation> animations;
 
@@ -827,16 +825,15 @@ namespace XBMCAddon
         const String& cEvent = pTuple.first();
         const String& cAttr = pTuple.second();
 
-        TiXmlElement pNode("animation");
+        tinyxml2::XMLElement* pNode = xmlDoc.NewElement("animation");
         std::vector<std::string> attrs = StringUtils::Split(cAttr, " ");
         for (const auto& i : attrs)
         {
           std::vector<std::string> attrs2 = StringUtils::Split(i, "=");
           if (attrs2.size() == 2)
-            pNode.SetAttribute(attrs2[0], attrs2[1]);
+            pNode->SetAttribute(attrs2[0].c_str(), attrs2[1].c_str());
         }
-        TiXmlText value(cEvent.c_str());
-        pNode.InsertEndChild(value);
+        pNode->InsertEndChild(xmlDoc.NewText(cEvent.c_str()));
         pRoot->InsertEndChild(pNode);
       }
 

@@ -20,7 +20,12 @@
 #include <vector>
 
 class CFileItem;
-class TiXmlElement;
+
+namespace tinyxml2
+{
+class XMLElement;
+}
+
 class CVariant;
 
 enum class InfoTagType
@@ -59,7 +64,7 @@ public:
     ALWAYS
   };
 
-  CDirectoryProvider(const TiXmlElement* element, int parentID);
+  CDirectoryProvider(const tinyxml2::XMLElement* element, int parentID);
   explicit CDirectoryProvider(const CDirectoryProvider& other);
   ~CDirectoryProvider() override;
 

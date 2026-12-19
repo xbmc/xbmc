@@ -35,7 +35,7 @@
 #include <algorithm>
 #include <memory>
 
-#include <tinyxml.h>
+#include <tinyxml2.h>
 
 using namespace KODI;
 
@@ -1349,17 +1349,18 @@ void CGUIBaseContainer::ScrollToOffset(int offset)
   SetOffset(offset);
 }
 
-void CGUIBaseContainer::SetAutoScrolling(const TiXmlNode *node)
+void CGUIBaseContainer::SetAutoScrolling(const tinyxml2::XMLNode* node)
 {
   if (!node) return;
-  const TiXmlElement *scroll = node->FirstChildElement("autoscroll");
+  const tinyxml2::XMLElement* scroll = node->FirstChildElement("autoscroll");
   if (scroll)
   {
-    scroll->Attribute("time", &m_autoScrollMoveTime);
+    scroll->QueryIntAttribute("time", &m_autoScrollMoveTime);
     if (scroll->Attribute("reverse"))
       m_autoScrollIsReversed = true;
     if (scroll->FirstChild())
-      m_autoScrollCondition = CServiceBroker::GetGUI()->GetInfoManager().Register(scroll->FirstChild()->ValueStr(), GetParentID());
+      m_autoScrollCondition = CServiceBroker::GetGUI()->GetInfoManager().Register(
+          scroll->FirstChild()->Value(), GetParentID());
   }
 }
 
@@ -1426,9 +1427,9 @@ void CGUIBaseContainer::Reset()
   m_lastPageControlOffset.reset();
 }
 
-void CGUIBaseContainer::LoadLayout(TiXmlElement *layout)
+void CGUIBaseContainer::LoadLayout(const tinyxml2::XMLElement* layout)
 {
-  TiXmlElement *itemElement = layout->FirstChildElement("itemlayout");
+  const tinyxml2::XMLElement* itemElement = layout->FirstChildElement("itemlayout");
   while (itemElement)
   { // we have a new item layout
     m_layouts.emplace_back();
@@ -1446,7 +1447,9 @@ void CGUIBaseContainer::LoadLayout(TiXmlElement *layout)
   }
 }
 
-void CGUIBaseContainer::LoadListProvider(TiXmlElement *content, int defaultItem, bool defaultAlways)
+void CGUIBaseContainer::LoadListProvider(const tinyxml2::XMLElement* content,
+                                         int defaultItem,
+                                         bool defaultAlways)
 {
   m_listProvider = IListProvider::Create(content, GetParentID());
   if (m_listProvider)

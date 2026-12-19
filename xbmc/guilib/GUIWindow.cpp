@@ -38,42 +38,6 @@
 
 using namespace KODI;
 
-namespace
-{
-std::unique_ptr<TiXmlElement> ToTinyXML(const tinyxml2::XMLElement& element)
-{
-  auto copy = std::make_unique<TiXmlElement>(element.Value());
-  for (const tinyxml2::XMLAttribute* attribute = element.FirstAttribute(); attribute;
-       attribute = attribute->Next())
-    copy->SetAttribute(attribute->Name(), attribute->Value());
-
-  for (const tinyxml2::XMLNode* child = element.FirstChild(); child; child = child->NextSibling())
-  {
-    if (const tinyxml2::XMLElement* childElement = child->ToElement())
-    {
-      copy->LinkEndChild(ToTinyXML(*childElement).release());
-    }
-    else if (const tinyxml2::XMLText* text = child->ToText())
-    {
-      auto textCopy = std::make_unique<TiXmlText>(text->Value());
-      textCopy->SetCDATA(text->CData());
-      copy->LinkEndChild(textCopy.release());
-    }
-    else if (child->ToComment())
-    {
-      copy->LinkEndChild(std::make_unique<TiXmlComment>(child->Value()).release());
-    }
-    else if (child->ToUnknown())
-    {
-      auto unknownCopy = std::make_unique<TiXmlUnknown>();
-      unknownCopy->SetValue(child->Value());
-      copy->LinkEndChild(unknownCopy.release());
-    }
-  }
-  return copy;
-}
-} // namespace
-
 bool CGUIWindow::icompare::operator()(const std::string &s1, const std::string &s2) const
 {
   return StringUtils::CompareNoCase(s1, s2) < 0;
@@ -195,8 +159,7 @@ bool CGUIWindow::LoadXML(const std::string &strPath, const std::string &strLower
   if (!preparedXML)
     return false;
 
-  //! @todo Remove the conversion when Load() reads tinyxml2
-  return Load(ToTinyXML(*preparedXML->RootElement()).get());
+  return Load(preparedXML->RootElement());
 }
 
 std::unique_ptr<CXBMCTinyXML2> CGUIWindow::Prepare(const CXBMCTinyXML2& windowXML)
@@ -219,7 +182,7 @@ std::unique_ptr<CXBMCTinyXML2> CGUIWindow::Prepare(const CXBMCTinyXML2& windowXM
   return preparedXML;
 }
 
-bool CGUIWindow::Load(TiXmlElement *pRootElement)
+bool CGUIWindow::Load(const tinyxml2::XMLElement* pRootElement)
 {
   if (!pRootElement)
     return false;
@@ -237,7 +200,7 @@ bool CGUIWindow::Load(TiXmlElement *pRootElement)
   CRect parentRect(0, 0, static_cast<float>(m_coordsRes.iWidth), static_cast<float>(m_coordsRes.iHeight));
   CGUIControlFactory::GetHitRect(pRootElement, m_hitRect, parentRect);
 
-  TiXmlElement *pChild = pRootElement->FirstChildElement();
+  const tinyxml2::XMLElement* pChild = pRootElement->FirstChildElement();
   while (pChild)
   {
     std::string strValue = pChild->Value();
@@ -280,7 +243,7 @@ bool CGUIWindow::Load(TiXmlElement *pRootElement)
       XMLUtils::GetFloat(pChild, "left", m_posX);
       XMLUtils::GetFloat(pChild, "top", m_posY);
 
-      TiXmlElement *originElement = pChild->FirstChildElement("origin");
+      const tinyxml2::XMLElement* originElement = pChild->FirstChildElement("origin");
       while (originElement)
       {
         COrigin origin;
@@ -305,7 +268,7 @@ bool CGUIWindow::Load(TiXmlElement *pRootElement)
     }
     else if (strValue == "controls")
     {
-      TiXmlElement *pControl = pChild->FirstChildElement();
+      const tinyxml2::XMLElement* pControl = pChild->FirstChildElement();
       while (pControl)
       {
         if (StringUtils::EqualsNoCase(pControl->Value(), "control"))
@@ -322,7 +285,9 @@ bool CGUIWindow::Load(TiXmlElement *pRootElement)
   return true;
 }
 
-void CGUIWindow::LoadControl(TiXmlElement* pControl, CGUIControlGroup *pGroup, const CRect &rect)
+void CGUIWindow::LoadControl(const tinyxml2::XMLElement* pControl,
+                             CGUIControlGroup* pGroup,
+                             const CRect& rect)
 {
   // get control type
   CGUIControlFactory factory;
@@ -350,7 +315,7 @@ void CGUIWindow::LoadControl(TiXmlElement* pControl, CGUIControlGroup *pGroup, c
     if (pGUIControl->IsGroup())
     {
       CGUIControlGroup *grp = static_cast<CGUIControlGroup*>(pGUIControl);
-      TiXmlElement *pSubControl = pControl->FirstChildElement("control");
+      const tinyxml2::XMLElement* pSubControl = pControl->FirstChildElement("control");
       CRect grpRect(grp->GetXPosition(), grp->GetYPosition(),
                     grp->GetXPosition() + grp->GetWidth(), grp->GetYPosition() + grp->GetHeight());
       while (pSubControl)

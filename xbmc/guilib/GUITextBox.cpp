@@ -18,7 +18,7 @@
 
 #include <algorithm>
 
-#include <tinyxml.h>
+#include <tinyxml2.h>
 
 using namespace KODI::GUILIB;
 
@@ -363,18 +363,19 @@ void CGUITextBox::ScrollToOffset(int offset, bool autoScroll)
   m_offset = offset;
 }
 
-void CGUITextBox::SetAutoScrolling(const TiXmlNode *node)
+void CGUITextBox::SetAutoScrolling(const tinyxml2::XMLNode* node)
 {
   if (!node) return;
-  const TiXmlElement *scroll = node->FirstChildElement("autoscroll");
+  const tinyxml2::XMLElement* scroll = node->FirstChildElement("autoscroll");
   if (scroll)
   {
-    scroll->Attribute("delay", &m_autoScrollDelay);
-    scroll->Attribute("time", &m_autoScrollTime);
+    scroll->QueryIntAttribute("delay", &m_autoScrollDelay);
+    scroll->QueryIntAttribute("time", &m_autoScrollTime);
     if (scroll->FirstChild())
-      m_autoScrollCondition = CServiceBroker::GetGUI()->GetInfoManager().Register(scroll->FirstChild()->ValueStr(), GetParentID());
+      m_autoScrollCondition = CServiceBroker::GetGUI()->GetInfoManager().Register(
+          scroll->FirstChild()->Value(), GetParentID());
     int repeatTime;
-    if (scroll->Attribute("repeat", &repeatTime))
+    if (scroll->QueryIntAttribute("repeat", &repeatTime) == tinyxml2::XML_SUCCESS)
       m_autoScrollRepeatAnim = new CAnimation(CAnimation::CreateFader(100, 0, repeatTime, 1000));
   }
 }
