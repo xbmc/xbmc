@@ -881,6 +881,7 @@ void CPeripheralAddon::UpdateBatteries()
       CLog::LogF(LOGDEBUG, "{}: battery {} percent, state {}", joystick->DeviceName(),
                  battery.level, static_cast<int>(battery.state));
       joystick->SetBattery(battery);
+      m_manager.SetChanged();
     }
   }
 }
