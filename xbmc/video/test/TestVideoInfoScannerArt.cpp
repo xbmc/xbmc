@@ -10,15 +10,18 @@
 #include "MediaSource.h"
 #include "ServiceBroker.h"
 #include "TextureCache.h"
+#include "filesystem/BlurayDiscCache.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
+#include "imagefiles/ImageFileURL.h"
 #include "interfaces/AnnouncementManager.h"
 #include "jobs/JobManager.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/MediaSourceSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/ArtTypes.h"
 #include "utils/Artwork.h"
 #include "utils/ItemProperties.h"
 #include "utils/RegExp.h"
@@ -30,6 +33,7 @@
 #include "video/VideoInfoScannerArt.h"
 #include "video/VideoInfoTag.h"
 #include "video/VideoManagerTypes.h"
+#include "video/VideoThumbLoader.h"
 
 #include <chrono>
 #include <filesystem>
@@ -39,6 +43,10 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+
+#if defined(TARGET_POSIX)
+#include <unistd.h>
+#endif
 
 using namespace KODI::VIDEO;
 
@@ -90,6 +98,10 @@ protected:
     m_settings.host = CSpecialProtocol::TranslatePath("special://temp/");
     ASSERT_EQ(CDatabase::ConnectionState::STATE_CONNECTED, m_db.Connect(DB_NAME, m_settings, true));
 
+    // The test environment has no cache of what discs hold, which a look-up reading a disc fills
+    m_previousDiscCache = CServiceBroker::GetBlurayDiscCache();
+    CServiceBroker::RegisterBlurayDiscCache(std::make_shared<XFILE::CBlurayDiscCache>());
+
     // One of the test's own, so a scan's announcements go nowhere
     m_previousAnnouncementManager = CServiceBroker::GetAnnouncementManager();
     CServiceBroker::RegisterAnnouncementManager(
@@ -134,6 +146,10 @@ protected:
     CServiceBroker::UnregisterAnnouncementManager();
     if (m_previousAnnouncementManager)
       CServiceBroker::RegisterAnnouncementManager(m_previousAnnouncementManager);
+    if (m_previousDiscCache)
+      CServiceBroker::RegisterBlurayDiscCache(m_previousDiscCache);
+    else
+      CServiceBroker::UnregisterBlurayDiscCache();
 
     m_db.Close();
     XFILE::CFile::Delete(m_settings.host + DB_NAME + ".db");
@@ -345,6 +361,7 @@ protected:
   CVideoDatabase m_db;
   std::shared_ptr<ANNOUNCEMENT::CAnnouncementManager> m_previousAnnouncementManager;
   std::shared_ptr<CJobManager> m_previousJobManager;
+  std::shared_ptr<XFILE::CBlurayDiscCache> m_previousDiscCache;
   const bool m_extractThumb{Settings()->GetBool(CSettings::SETTING_MYVIDEOS_EXTRACTTHUMB)};
   const bool m_retrieveAllArt{
       Settings()->GetBool(CSettings::SETTING_VIDEOLIBRARY_RETRIEVEALLARTONEXPORT)};
@@ -355,6 +372,30 @@ protected:
       Settings()->GetList(CSettings::SETTING_VIDEOLIBRARY_MOVIEART_WHITELIST)};
 };
 } // namespace
+
+#if defined(TARGET_POSIX)
+// An actors folder that couldn't be listed is listed again by the next video, rather than taken as
+// holding no thumbs for the rest of the scan
+TEST_F(TestVideoInfoScannerArt, AnActorsFolderThatCouldntBeListedIsListedAgain)
+{
+  if (geteuid() == 0)
+    GTEST_SKIP() << "root lists a folder whatever its permissions";
+  const std::string actors{Folder(m_root, ".actors")};
+  const std::string thumb{File(actors, "Actor_Name.jpg")};
+  const std::filesystem::path folder{actors};
+  const CVideoInfoScannerArt art;
+  std::vector<SActorInfo> cast(1);
+  cast[0].strName = "Actor Name";
+
+  std::filesystem::permissions(folder, std::filesystem::perms::none);
+  art.FetchActorThumbs(cast, actors);
+  std::filesystem::permissions(folder, std::filesystem::perms::owner_all);
+  ASSERT_EQ("", cast[0].thumb);
+
+  art.FetchActorThumbs(cast, actors);
+  EXPECT_EQ(thumb, cast[0].thumb);
+}
+#endif
 
 TEST_F(TestVideoInfoScannerArt, EachVersionOfABlurayRipHasItsOwnArtBesideBDMV)
 {
@@ -722,6 +763,66 @@ TEST_F(TestVideoInfoScannerArt, AMovieAndItsExtraOnADiscHaveTheirArtAgainAfterAn
   EXPECT_EQ(extraPoster, ExtraArt("poster"));
 }
 #endif
+
+// Each movie of a set takes the set's details from its set.nfo and its art from its folder
+TEST_F(TestVideoInfoScannerArt, EachMovieOfASetHasWhatItsInformationFolderHolds)
+{
+  const std::string sets{Folder(m_root, "Sets")};
+  const std::string saga{Folder(sets, "Saga")};
+  File(saga, "set.nfo", "<set><title>Saga</title><overview>From the set's nfo</overview></set>");
+  const std::string poster{File(saga, "poster.jpg")};
+  Settings()->SetString(CSettings::SETTING_VIDEOLIBRARY_MOVIESETSFOLDER, sets);
+  for (const std::string name : {"First", "Second"})
+  {
+    const std::string folder{Folder(m_root, name)};
+    File(folder, name + ".mkv");
+    File(folder, name + ".nfo",
+         "<movie><title>" + name + "</title><set><name>Saga</name></set></movie>");
+  }
+  Scan();
+
+  ASSERT_EQ(2, m_db.GetSingleValueInt("SELECT COUNT(*) FROM movie"));
+  EXPECT_EQ(2, m_db.GetSingleValueInt("SELECT COUNT(*) FROM movie JOIN sets ON movie.idSet = "
+                                      "sets.idSet WHERE sets.strSet = 'Saga'"));
+  EXPECT_EQ("From the set's nfo",
+            m_db.GetSingleValue("SELECT strOverview FROM sets WHERE strSet = 'Saga'"));
+  EXPECT_EQ(poster, m_db.GetSingleValue(
+                        "SELECT url FROM art WHERE media_type = 'set' AND type = 'poster'"));
+}
+
+// A set's information folder is read once for each set, not again for each of its movies
+TEST_F(TestVideoInfoScannerArt, AMovieSetsFolderIsReadOnceForEachSet)
+{
+  const std::string sets{Folder(m_root, "Sets")};
+  const std::string saga{Folder(sets, "Saga")};
+  File(saga, "set.nfo", "<set><title>Saga</title><overview>Read first</overview></set>");
+  Settings()->SetString(CSettings::SETTING_VIDEOLIBRARY_MOVIESETSFOLDER, sets);
+
+  const CVideoInfoScannerArt art;
+  const CVideoInfoScannerArt::MovieSetFolder& first{art.GetMovieSetFolder("Saga")};
+  File(saga, "set.nfo", "<set><title>Saga</title><overview>Read again</overview></set>");
+  const CVideoInfoScannerArt::MovieSetFolder& second{art.GetMovieSetFolder("Saga")};
+
+  EXPECT_EQ(saga, first.path);
+  ASSERT_TRUE(second.nfo);
+  EXPECT_EQ("Read first", second.nfo->GetOverview());
+}
+
+// A movie in a folder of its own has the art named after its file, and the folder's
+TEST_F(TestVideoInfoScannerArt, AMovieInAFolderOfItsOwnHasItsArtAndTheFolders)
+{
+  const std::string folder{Folder(m_root, "Film (2020)")};
+  File(folder, "Film (2020).mkv");
+  File(folder, "Film (2020).nfo", "<movie><title>Film</title></movie>");
+  const std::string poster{File(folder, "Film (2020)-poster.jpg")};
+  const std::string fanart{File(folder, "fanart.jpg")};
+
+  Scan();
+
+  ASSERT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM movie"));
+  EXPECT_EQ(poster, MovieArt("poster"));
+  EXPECT_EQ(fanart, MovieArt("fanart"));
+}
 
 // The art in a set's information folder follows the artwork level, as a movie's does: none at the
 // NONE level...
@@ -1124,4 +1225,56 @@ TEST_F(TestVideoInfoScannerArtTvShows, ASeasonsArtIsCountedInTheCaseItIsMatchedI
   AdvancedSettings()->m_caseSensitiveLocalArtMatch = false;
   KODI::ART::SeasonsArtwork matchedInAnyCase{seasonsArt()};
   EXPECT_EQ(poster2, matchedInAnyCase[2]["poster"]);
+}
+
+// A thumb made from a frame of the video is told from the rest of the art shown in the library, as
+// decoding the frame competes with a scan
+TEST(TestVideoInfoScannerArtPriority, AThumbMadeFromAFrameOfTheVideoIsAFrame)
+{
+  const std::string video{"smb://host/TV/Show/Show S01E01.mkv"};
+
+  EXPECT_EQ(ArtPriority::FRAME,
+            PriorityOfArt(KODI::ART::TYPE::THUMB,
+                          CVideoThumbLoader::GetEmbeddedThumbURL(CFileItem{video, false})));
+  EXPECT_EQ(ArtPriority::LIST,
+            PriorityOfArt(KODI::ART::TYPE::THUMB, "https://image.tmdb.org/t/p/original/still.jpg"));
+  EXPECT_EQ(ArtPriority::LIST,
+            PriorityOfArt(KODI::ART::TYPE::THUMB, "smb://host/TV/Show/Show S01E01-thumb.jpg"));
+  // An image the video holds is read from it, not decoded
+  EXPECT_EQ(ArtPriority::LIST, PriorityOfArt(KODI::ART::TYPE::POSTER,
+                                             IMAGE_FILES::URLFromFile(video, "video_poster")));
+  EXPECT_EQ(
+      ArtPriority::BACKGROUND,
+      PriorityOfArt(KODI::ART::TYPE::FANART, "https://image.tmdb.org/t/p/original/fanart.jpg"));
+}
+
+// A scan caches a thumb made from a frame of the video as it finds it, as it does the rest of the
+// art shown in the library, unless the frames are to be extracted after the scrape
+TEST(TestVideoInfoScannerArtPriority, AFrameIsCachedAsFoundUnlessFramesAreExtractedAfterTheScrape)
+{
+  const auto settings{CServiceBroker::GetSettingsComponent()->GetSettings()};
+  const auto advanced{CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()};
+  const int timing{settings->GetInt(CSettings::SETTING_VIDEOLIBRARY_ARTRETRIEVALTIMING)};
+  const bool framesAfterScrape{advanced->m_bVideoLibraryExtractFramesAfterScrape};
+  // In the background, after the scrape
+  settings->SetInt(CSettings::SETTING_VIDEOLIBRARY_ARTRETRIEVALTIMING, 1);
+
+  advanced->m_bVideoLibraryExtractFramesAfterScrape = false;
+  {
+    const CVideoInfoScannerArt art;
+    EXPECT_TRUE(art.CachedAsFound(ArtPriority::FRAME));
+    EXPECT_TRUE(art.CachedAsFound(ArtPriority::LIST));
+    EXPECT_FALSE(art.CachedAsFound(ArtPriority::BACKGROUND));
+  }
+
+  advanced->m_bVideoLibraryExtractFramesAfterScrape = true;
+  {
+    const CVideoInfoScannerArt art;
+    EXPECT_FALSE(art.CachedAsFound(ArtPriority::FRAME));
+    EXPECT_TRUE(art.CachedAsFound(ArtPriority::LIST));
+    EXPECT_FALSE(art.CachedAsFound(ArtPriority::BACKGROUND));
+  }
+
+  advanced->m_bVideoLibraryExtractFramesAfterScrape = framesAfterScrape;
+  settings->SetInt(CSettings::SETTING_VIDEOLIBRARY_ARTRETRIEVALTIMING, timing);
 }
