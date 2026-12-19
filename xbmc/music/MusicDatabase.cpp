@@ -4115,11 +4115,14 @@ void CMusicDatabase::IncrementPlayCount(const CFileItem& item)
     if (nullptr == m_pDS)
       return;
 
-    int idSong = GetSongIDFromPath(item.GetPath());
+    CSong song;
+    if (!GetSongByFileName(item.GetPath(), song, item.GetStartOffset()))
+      return;
+
     std::string strDateNow = CDateTime::GetCurrentDateTime().GetAsDBDateTime();
     std::string sql = PrepareSQL("UPDATE song SET iTimesPlayed = iTimesPlayed+1, lastplayed ='%s' "
                                  "WHERE idSong=%i",
-                                 strDateNow.c_str(), idSong);
+                                 strDateNow.c_str(), song.idSong);
     m_pDS->exec(sql);
   }
   catch (...)
