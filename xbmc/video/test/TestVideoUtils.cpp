@@ -18,6 +18,7 @@
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "interfaces/AnnouncementManager.h"
+#include "media/MediaType.h"
 #include "platform/Filesystem.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
@@ -884,4 +885,49 @@ TEST_F(TestDiscMainTitleSave, AnEpisodeMovesToItsPlaylistLeavingTheOtherOnTheIma
   EXPECT_EQ(664.0, first.GetVideoInfoTag()->GetResumePoint().timeInSeconds);
   const CFileItem second{Listed(VideoDbContentType::EPISODES, idEpisodes[1])};
   EXPECT_EQ(m_image, second.GetVideoInfoTag()->m_strFileNameAndPath);
+}
+
+namespace
+{
+std::shared_ptr<CFileItem> UpdatedItem(const std::string& path,
+                                       MEDIA::TYPE type,
+                                       int oldDbId,
+                                       int newDbId)
+{
+  auto item{std::make_shared<CFileItem>(path, path.ends_with('/'))};
+  item->GetVideoInfoTag()->SetMediaType(type);
+  item->GetVideoInfoTag()->m_iDbId = newDbId;
+  return VIDEO::UTILS::UpdateMediaId(item, oldDbId);
+}
+} // namespace
+
+TEST(TestVideoUtils, UpdateMediaIdPutsTheNewIdInThePath)
+{
+  using enum MEDIA::TYPE;
+  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1", MOVIE, 1, 6)->GetPath(),
+            "videodb://movies/titles/6");
+  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1?xsp=%7B%7D", MOVIE, 1, 6)->GetPath(),
+            "videodb://movies/titles/6?xsp=%7B%7D");
+  EXPECT_EQ(UpdatedItem("videodb://tvshows/titles/2/", TV_SHOW, 2, 7)->GetPath(),
+            "videodb://tvshows/titles/7/");
+  EXPECT_EQ(UpdatedItem("videodb://tvshows/titles/2/1/3", EPISODE, 3, 8)->GetPath(),
+            "videodb://tvshows/titles/2/1/8");
+  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1/-2/", MOVIE, 1, 6)->GetPath(),
+            "videodb://movies/titles/6/-2/");
+  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1/1/5?assetType=1", MOVIE, 1, 6)->GetPath(),
+            "videodb://movies/titles/6/1/5?assetType=1");
+  EXPECT_EQ(UpdatedItem("videodb://movies/genres/1/1", MOVIE, 1, 6)->GetPath(),
+            "videodb://movies/genres/1/6");
+  EXPECT_EQ(UpdatedItem("videodb://movies/titles/42.mkv?showinfo=true", MOVIE, 42, 43)->GetPath(),
+            "videodb://movies/titles/43.mkv?showinfo=true");
+}
+
+TEST(TestVideoUtils, UpdateMediaIdKeepsAPathWithoutTheOldId)
+{
+  using enum MEDIA::TYPE;
+  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1", MOVIE, 1, 1)->GetPath(),
+            "videodb://movies/titles/1");
+  EXPECT_EQ(UpdatedItem("videodb://tvshows/titles/2/1/", SEASON, 1, 4)->GetPath(),
+            "videodb://tvshows/titles/2/1/");
+  EXPECT_EQ(UpdatedItem("/movies/film.mkv", MOVIE, 1, 6)->GetPath(), "/movies/film.mkv");
 }
