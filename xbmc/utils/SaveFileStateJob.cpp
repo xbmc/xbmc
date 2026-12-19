@@ -56,10 +56,10 @@ std::string CSaveFileState::ProgressTrackingFileOf(const CFileItem& item)
         item.GetVideoInfoTag()
             ->m_strFileNameAndPath; // we need the file url of the video db item to create the bookmark
   }
-  else if (item.HasProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL) &&
+  else if (item.HasProperty(ITEM::PROPERTY::UNRESOLVED_PATH) &&
            URIUtils::IsBlurayPath(item.GetPath()))
   {
-    progressTrackingFile = item.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString();
+    progressTrackingFile = item.GetProperty(ITEM::PROPERTY::UNRESOLVED_PATH).asString();
   }
   return progressTrackingFile;
 }
@@ -106,11 +106,7 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
           CVideoInfoTag *tag = item.GetVideoInfoTag();
           CStreamDetails streams = tag->m_streamDetails;
           if (videodatabase.LoadVideoInfo(progressTrackingFile, *tag))
-          {
-            // A disc the add-on resolved to is not what its listing knows the item by
-            item.ClearProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL);
             tag->m_streamDetails = streams;
-          }
         }
 
         // Whether the item moves below to the file it was played from
@@ -272,8 +268,6 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
         {
           CUtil::DeleteVideoDatabaseDirectoryCache();
           CFileItemPtr msgItem(new CFileItem(item));
-          if (item.HasProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL))
-            msgItem->SetPath(item.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString());
           if (replacedFileId > 0)
             msgItem->SetProperty(ITEM::PROPERTY::REPLACED_FILE_ID, replacedFileId);
 

@@ -22,6 +22,7 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/lib/SettingsManager.h"
+#include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
 #include "video/VideoInfoTag.h"
 
@@ -1584,13 +1585,26 @@ TEST(TestFileItemIsSamePath, MusicDbItemResolvesThroughItsFile)
   EXPECT_FALSE(Same(dbItem, MakeItem("/music/b.mp3")));
 }
 
-TEST(TestFileItemIsSamePath, OriginalListItemUrlIsTheIdentity)
+TEST(TestFileItemIsSamePath, AResolvedDiscIsTheDiscItWasResolvedFrom)
 {
-  CFileItem resolved{MakeItem("/resolved/stream.mkv")};
-  resolved.SetProperty("original_listitem_url", "plugin://source/item/1");
+  const std::string playlist{"bluray://disc/BDMV/PLAYLIST/00800.mpls"};
+  CFileItem resolved{
+      MakeLibraryItem("videodb://movies/titles/1", playlist, 1, KODI::MEDIA::TYPE::MOVIE)};
+  resolved.GetVideoInfoTag()->SetFileNameAndPath(playlist);
+  resolved.SetProperty(KODI::ITEM::PROPERTY::UNRESOLVED_PATH, "/movies/Film.iso");
 
-  EXPECT_TRUE(Same(resolved, MakeItem("plugin://source/item/1")));
-  EXPECT_FALSE(Same(resolved, MakeItem("plugin://source/item/2")));
+  EXPECT_TRUE(Same(MakeItem("/movies/Film.iso"), resolved));
+  EXPECT_FALSE(Same(MakeItem("/movies/Other.iso"), resolved));
+}
+
+TEST(TestFileItemIsSamePath, AResolvedAddonItemIsNotTheDiscItWasResolvedFrom)
+{
+  CFileItem resolved{
+      MakeItem("plugin://plugin.video.test/play/1", "bluray://disc/BDMV/PLAYLIST/00800.mpls")};
+  resolved.SetProperty(KODI::ITEM::PROPERTY::UNRESOLVED_PATH, "/movies/Film.iso");
+
+  EXPECT_FALSE(Same(MakeItem("/movies/Film.iso"), resolved));
+  EXPECT_FALSE(Same(resolved, MakeItem("/movies/Film.iso")));
 }
 
 TEST(TestFileItemList, AddSortMethodLeavesTheSortOrderToTheView)
