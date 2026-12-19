@@ -38,6 +38,22 @@ protected:
     XFILE::CFile::Delete(m_settings.host + DB_NAME + ".db");
   }
 
+  // Tracks 1 and 2 of the cue sheet album.flac and the song song.flac, all in /music/.
+  void AddCueSheetAndSong()
+  {
+    ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO path (idPath, strPath) VALUES (1, '/music/')"));
+    ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO album (idAlbum, strAlbum) VALUES (1, 'Album')"));
+    ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO artist (idArtist, strArtist) VALUES (2, 'Artist')"));
+    ASSERT_TRUE(m_db.ExecuteQuery(
+        "INSERT INTO song (idSong, idAlbum, idPath, strTitle, strFileName, iStartOffset, "
+        "iTimesPlayed) VALUES "
+        "(1, 1, 1, 'Track 1', 'album.flac', 0, 0), (2, 1, 1, 'Track 2', 'album.flac', 60000, 0), "
+        "(3, 1, 1, 'Song', 'song.flac', 0, 0)"));
+    ASSERT_TRUE(m_db.ExecuteQuery(
+        "INSERT INTO song_artist (idArtist, idSong, idRole, iOrder, strArtist) VALUES "
+        "(2, 1, 1, 0, 'Artist'), (2, 2, 1, 0, 'Artist'), (2, 3, 1, 0, 'Artist')"));
+  }
+
   void ExpectNoScratchTables()
   {
     EXPECT_EQ("0", m_db.GetSingleValue("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
@@ -122,16 +138,7 @@ TEST_F(TestMusicDatabase, ExportSongHistory)
 
 TEST_F(TestMusicDatabase, GetSongByFileNameTellsCueSheetTracksApartByTheirStartOffset)
 {
-  ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO path (idPath, strPath) VALUES (1, '/music/')"));
-  ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO album (idAlbum, strAlbum) VALUES (1, 'Album')"));
-  ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO artist (idArtist, strArtist) VALUES (2, 'Artist')"));
-  ASSERT_TRUE(m_db.ExecuteQuery(
-      "INSERT INTO song (idSong, idAlbum, idPath, strTitle, strFileName, iStartOffset) VALUES "
-      "(1, 1, 1, 'Track 1', 'album.flac', 0), (2, 1, 1, 'Track 2', 'album.flac', 60000), "
-      "(3, 1, 1, 'Song', 'song.flac', 0)"));
-  ASSERT_TRUE(m_db.ExecuteQuery(
-      "INSERT INTO song_artist (idArtist, idSong, idRole, iOrder, strArtist) VALUES "
-      "(2, 1, 1, 0, 'Artist'), (2, 2, 1, 0, 'Artist'), (2, 3, 1, 0, 'Artist')"));
+  ASSERT_NO_FATAL_FAILURE(AddCueSheetAndSong());
 
   const auto songFor = [this](const std::string& file, int64_t startOffset)
   {
@@ -143,4 +150,16 @@ TEST_F(TestMusicDatabase, GetSongByFileNameTellsCueSheetTracksApartByTheirStartO
   EXPECT_EQ(songFor("/music/album.flac", 30000), -1);
   EXPECT_EQ(songFor("/music/song.flac", 30000), 3);
   EXPECT_EQ(songFor("/music/song.flac", STARTOFFSET_RESUME), 3);
+}
+
+TEST_F(TestMusicDatabase, IncrementPlayCountCountsTheCueSheetTrackThatWasPlayed)
+{
+  ASSERT_NO_FATAL_FAILURE(AddCueSheetAndSong());
+
+  CFileItem item{"/music/album.flac", false};
+  item.SetStartOffset(60000);
+  m_db.IncrementPlayCount(item);
+
+  EXPECT_EQ("0", m_db.GetSingleValue("SELECT iTimesPlayed FROM song WHERE idSong = 1"));
+  EXPECT_EQ("1", m_db.GetSingleValue("SELECT iTimesPlayed FROM song WHERE idSong = 2"));
 }
