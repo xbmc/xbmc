@@ -417,14 +417,12 @@ void CGUIWindowGames::OnItemInfo(int itemNumber)
 
 bool CGUIWindowGames::PlayGame(const CFileItem& item)
 {
-  CFileItem itemCopy(item);
-
   // Dereference file folders. The check here assumes all "is folder" items
   // passed CanPlay(), e.g. are definitely file folders.
+  CFileItem itemCopy{item.IsFolder() ? CFileItem{item, item.GetURL().GetHostName()} : item};
   if (itemCopy.IsFolder())
   {
     itemCopy.SetFolder(false);
-    itemCopy.SetPath(itemCopy.GetURL().GetHostName());
     itemCopy.GetGameInfoTag();
   }
 
