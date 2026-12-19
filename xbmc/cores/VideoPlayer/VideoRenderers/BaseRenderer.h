@@ -15,6 +15,7 @@
 #include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "utils/Geometry.h"
 
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -78,6 +79,13 @@ public:
   //! Default: capture unavailable.
   virtual bool CaptureVideoFrame(const KODI::RENDERING::CAPTURE::CaptureSpec& spec,
                                  KODI::RENDERING::CAPTURE::CaptureResult& result)
+  {
+    return false;
+  }
+  //! Start an asynchronous video capture; return true when the callback owns completion.
+  virtual bool CaptureVideoFrameAsync(const KODI::RENDERING::CAPTURE::CaptureSpec&,
+                                      std::function<void(KODI::RENDERING::CAPTURE::CaptureResult)>,
+                                      std::function<bool()>)
   {
     return false;
   }

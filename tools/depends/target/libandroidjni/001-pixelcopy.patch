@@ -1,0 +1,256 @@
+diff --git a/src/Bitmap.h b/src/Bitmap.h
+--- a/src/Bitmap.h
++++ b/src/Bitmap.h
+@@ -27,5 +27,5 @@
+   CJNIBitmap() : CJNIBase() {}
+-  CJNIBitmap(const jni::jhobject &object) : CJNIBase(object) {}
++  CJNIBitmap(const jni::jhobject& object) : CJNIBase(object) {}
+   ~CJNIBitmap() {}
+ 
+   enum Config
+@@ -40,4 +40,14 @@ public:
+   };
+ 
+   static CJNIBitmap createBitmap(int width, int height, CJNIBitmap::Config config);
++  static CJNIBitmap createScaledBitmapRegion(const CJNIBitmap& source,
++                                             int x,
++                                             int y,
++                                             int width,
++                                             int height,
++                                             int scaledWidth,
++                                             int scaledHeight,
++                                             bool filter);
++  jni::jhintArray getPixels(int width, int height) const;
++  void recycle();
+ };
+diff --git a/src/Bitmap.cpp b/src/Bitmap.cpp
+--- a/src/Bitmap.cpp
++++ b/src/Bitmap.cpp
+@@ -62,3 +62,44 @@ CJNIBitmap CJNIBitmap::createBitmap(int width, int height, CJNIBitmap::Config c
+       "android/graphics/Bitmap", "createBitmap",
+       "(IILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;", width, height, configValue));
+ }
++
++CJNIBitmap CJNIBitmap::createScaledBitmapRegion(const CJNIBitmap& source,
++                                                int x,
++                                                int y,
++                                                int width,
++                                                int height,
++                                                int scaledWidth,
++                                                int scaledHeight,
++                                                bool filter)
++{
++  jhobject matrix = new_object("android/graphics/Matrix", "<init>", "()V");
++  JNIEnv* env = xbmc_jnienv();
++  if (!matrix || env->ExceptionCheck())
++    return {};
++
++  call_method<void>(matrix, "setScale", "(FF)V", static_cast<jfloat>(scaledWidth) / width,
++                    static_cast<jfloat>(scaledHeight) / height);
++  if (env->ExceptionCheck())
++    return {};
++
++  return static_cast<CJNIBitmap>(call_static_method<jhobject>(
++      "android/graphics/Bitmap", "createBitmap",
++      "(Landroid/graphics/Bitmap;IIIILandroid/graphics/Matrix;Z)Landroid/graphics/Bitmap;",
++      source.get_raw(), x, y, width, height, matrix, static_cast<jboolean>(filter)));
++}
++
++jni::jhintArray CJNIBitmap::getPixels(int width, int height) const
++{
++  JNIEnv* env = xbmc_jnienv();
++  jhintArray pixels(env->NewIntArray(width * height));
++  if (!pixels)
++    return {};
++
++  call_method<void>(m_object, "getPixels", "([IIIIIII)V", pixels, 0, width, 0, 0, width, height);
++  return pixels;
++}
++
++void CJNIBitmap::recycle()
++{
++  call_method<void>(m_object, "recycle", "()V");
++}
+diff --git a/src/PixelCopy.h b/src/PixelCopy.h
+new file mode 100644
+new file mode 100644
+--- /dev/null
++++ b/src/PixelCopy.h
+@@ -0,0 +1,36 @@
++#pragma once
++
++/*
++ * Copyright (C) 2026 Team Kodi
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++#include "Bitmap.h"
++#include "JNIBase.h"
++#include "PixelCopyOnPixelCopyFinishedListener.h"
++#include "Rect.h"
++#include "Surface.h"
++#include "SurfaceView.h"
++
++class CJNIPixelCopy
++{
++public:
++  static constexpr int SUCCESS = 0;
++
++  static void request(const CJNISurface& source,
++                      const CJNIBitmap& destination,
++                      CJNIPixelCopyOnPixelCopyFinishedListener& listener,
++                      const jni::jhobject& handler);
++  static void request(const CJNISurfaceView& source,
++                      const CJNIBitmap& destination,
++                      CJNIPixelCopyOnPixelCopyFinishedListener& listener,
++                      const jni::jhobject& handler);
++  static void request(const CJNISurfaceView& source,
++                      const CJNIRect& sourceRect,
++                      const CJNIBitmap& destination,
++                      CJNIPixelCopyOnPixelCopyFinishedListener& listener,
++                      const jni::jhobject& handler);
++
++private:
++  CJNIPixelCopy() = delete;
++};
+diff --git a/src/PixelCopy.cpp b/src/PixelCopy.cpp
+new file mode 100644
+new file mode 100644
+--- /dev/null
++++ b/src/PixelCopy.cpp
+@@ -0,0 +1,47 @@
++/*
++ * Copyright (C) 2026 Team Kodi
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++#include "PixelCopy.h"
++
++#include "jutils-details.hpp"
++
++using namespace jni;
++
++void CJNIPixelCopy::request(const CJNISurface& source,
++                            const CJNIBitmap& destination,
++                            CJNIPixelCopyOnPixelCopyFinishedListener& listener,
++                            const jhobject& handler)
++{
++  call_static_method<void>(
++      "android/view/PixelCopy", "request",
++      "(Landroid/view/Surface;Landroid/graphics/Bitmap;"
++      "Landroid/view/PixelCopy$OnPixelCopyFinishedListener;Landroid/os/Handler;)V",
++      source.get_raw(), destination.get_raw(), listener.get_raw(), handler);
++}
++
++void CJNIPixelCopy::request(const CJNISurfaceView& source,
++                            const CJNIBitmap& destination,
++                            CJNIPixelCopyOnPixelCopyFinishedListener& listener,
++                            const jhobject& handler)
++{
++  call_static_method<void>(
++      "android/view/PixelCopy", "request",
++      "(Landroid/view/SurfaceView;Landroid/graphics/Bitmap;"
++      "Landroid/view/PixelCopy$OnPixelCopyFinishedListener;Landroid/os/Handler;)V",
++      source.get_raw(), destination.get_raw(), listener.get_raw(), handler);
++}
++
++void CJNIPixelCopy::request(const CJNISurfaceView& source,
++                            const CJNIRect& sourceRect,
++                            const CJNIBitmap& destination,
++                            CJNIPixelCopyOnPixelCopyFinishedListener& listener,
++                            const jhobject& handler)
++{
++  call_static_method<void>(
++      "android/view/PixelCopy", "request",
++      "(Landroid/view/SurfaceView;Landroid/graphics/Rect;Landroid/graphics/Bitmap;"
++      "Landroid/view/PixelCopy$OnPixelCopyFinishedListener;Landroid/os/Handler;)V",
++      source.get_raw(), sourceRect.get_raw(), destination.get_raw(), listener.get_raw(), handler);
++}
+diff --git a/src/PixelCopyOnPixelCopyFinishedListener.h b/src/PixelCopyOnPixelCopyFinishedListener.h
+new file mode 100644
+new file mode 100644
+--- /dev/null
++++ b/src/PixelCopyOnPixelCopyFinishedListener.h
+@@ -0,0 +1,24 @@
++/*
++ * Copyright (C) 2026 Team Kodi
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++#pragma once
++
++#include "JNIBase.h"
++
++class CJNIClassLoader;
++
++class CJNIPixelCopyOnPixelCopyFinishedListener
++  : public CJNIBase,
++    public CJNIInterfaceImplem<CJNIPixelCopyOnPixelCopyFinishedListener>
++{
++public:
++  explicit CJNIPixelCopyOnPixelCopyFinishedListener(CJNIClassLoader& loader);
++  ~CJNIPixelCopyOnPixelCopyFinishedListener() override;
++
++  virtual void onPixelCopyFinished(int copyResult) = 0;
++
++protected:
++  static void _onPixelCopyFinished(JNIEnv* env, jobject thiz, jint copyResult);
++};
+diff --git a/src/PixelCopyOnPixelCopyFinishedListener.cpp b/src/PixelCopyOnPixelCopyFinishedListener.cpp
+new file mode 100644
+new file mode 100644
+--- /dev/null
++++ b/src/PixelCopyOnPixelCopyFinishedListener.cpp
+@@ -0,0 +1,52 @@
++/*
++ * Copyright (C) 2026 Team Kodi
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++#include "PixelCopyOnPixelCopyFinishedListener.h"
++
++#include "ClassLoader.h"
++#include "jlog.hpp"
++#include "jutils-details.hpp"
++
++using namespace jni;
++
++static std::string s_className = "/interfaces/XBMCPixelCopyOnPixelCopyFinishedListener";
++
++CJNIPixelCopyOnPixelCopyFinishedListener::CJNIPixelCopyOnPixelCopyFinishedListener(
++    CJNIClassLoader& loader)
++  : CJNIBase(s_className)
++{
++  jhclass clazz = loader.loadClass(GetDotClassName());
++  JNINativeMethod methods[] = {
++      {"_onPixelCopyFinished", "(I)V",
++       (void*)&CJNIPixelCopyOnPixelCopyFinishedListener::_onPixelCopyFinished}};
++
++  const int rc =
++      xbmc_jnienv()->RegisterNatives(clazz, methods, sizeof(methods) / sizeof(methods[0]));
++  if (rc != JNI_OK)
++  {
++    LOGERROR("Cannot register natives to XBMCPixelCopyOnPixelCopyFinishedListener");
++    return;
++  }
++
++  m_object = new_object(clazz);
++  m_object.setGlobal();
++  add_instance(m_object, this);
++}
++
++CJNIPixelCopyOnPixelCopyFinishedListener::~CJNIPixelCopyOnPixelCopyFinishedListener()
++{
++  remove_instance(this);
++}
++
++void CJNIPixelCopyOnPixelCopyFinishedListener::_onPixelCopyFinished(JNIEnv* env,
++                                                                    jobject thiz,
++                                                                    jint copyResult)
++{
++  (void)env;
++
++  CJNIPixelCopyOnPixelCopyFinishedListener* inst = find_instance(thiz);
++  if (inst)
++    inst->onPixelCopyFinished(copyResult);
++}

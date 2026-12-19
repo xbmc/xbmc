@@ -25,6 +25,7 @@ enum class CaptureState
 {
   PENDING, //!< submitted and not yet latched, or standing by below the stack top
   LATCHED, //!< the stack top, serviced by this frame's taps
+  ASYNC, //!< capture is waiting for an asynchronous tap
   DONE,
   FAILED,
   CANCELLED,
