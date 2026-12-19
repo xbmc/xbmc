@@ -28,11 +28,12 @@ bool CSpecialProtocolDirectory::GetDirectory(const CURL& url, CFileItemList &ite
   if (CDirectory::GetDirectory(translatedPath, items, m_strFileMask, m_flags | DIR_FLAG_GET_HIDDEN))
   { // replace our paths as necessary
     items.SetURL(url);
-    for (int i = 0; i < items.Size(); i++)
+    for (auto& item : items)
     {
-      CFileItemPtr item = items[i];
       if (URIUtils::PathHasParent(item->GetPath(), translatedPath))
-        item->SetPath(URIUtils::AddFileToFolder(pathToUrl, item->GetPath().substr(translatedPath.size())));
+        item = std::make_shared<CFileItem>(
+            *item,
+            URIUtils::AddFileToFolder(pathToUrl, item->GetPath().substr(translatedPath.size())));
     }
     return true;
   }

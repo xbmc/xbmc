@@ -237,14 +237,13 @@ bool CDirectory::GetDirectory(const CURL& url,
 
         if (hide)
         {
-          for (int i = 0; i < items.Size(); ++i)
+          for (auto& item : items)
           {
-            CFileItemPtr item = items[i];
             CURL itemUrl = item->GetURL();
             itemUrl.SetDomain("");
             itemUrl.SetUserName("");
             itemUrl.SetPassword("");
-            item->SetPath(itemUrl.Get());
+            item = std::make_shared<CFileItem>(*item, itemUrl.Get());
           }
         }
       }
@@ -280,11 +279,8 @@ bool CDirectory::GetDirectory(const CURL& url,
     const std::string pathToUrl2(realURL.Get());
     if (pathToUrl != pathToUrl2)
     {
-      for (int i = 0; i < items.Size(); ++i)
-      {
-        CFileItemPtr item = items[i];
-        item->SetPath(URIUtils::SubstitutePath(item->GetPath(), true));
-      }
+      for (auto& item : items)
+        item = std::make_shared<CFileItem>(*item, URIUtils::SubstitutePath(item->GetPath(), true));
     }
 
     return true;
