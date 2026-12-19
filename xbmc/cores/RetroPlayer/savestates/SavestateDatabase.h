@@ -39,6 +39,7 @@ public:
                         const std::string& gamePath,
                         const std::string& gameClient = "");
 
+  //! Fills in the item of the savestate at savestatePath, which is the item's path
   static void GetSavestateItem(const ISavestate& savestate,
                                const std::string& savestatePath,
                                CFileItem& item);
