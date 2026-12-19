@@ -25,6 +25,7 @@ uniform sampler2D m_samp0;
 varying vec4 m_cord0;
 varying lowp vec4 m_colour;
 uniform float m_sdrPeak;
+uniform float m_sqrtAlpha;
 
 void main ()
 {
@@ -43,6 +44,8 @@ void main ()
 #endif
 
   rgb.rgb *= m_sdrPeak;
+
+  rgb.a = mix(rgb.a, sqrt(rgb.a), m_sqrtAlpha);
 
   gl_FragColor = rgb;
 }

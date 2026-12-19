@@ -153,6 +153,7 @@ public:
   GLint GUIShaderGetCoordStep();
   GLint GUIShaderGetDepth();
   GLint GUIShaderGetPma();
+  GLint GUIShaderGetSqrtAlpha();
   GLint GUIShaderGetGUIMatrix();
   GLint GUIShaderGetSnap();
   GLint GUIShaderGetAttrSnap();
