@@ -873,27 +873,32 @@ void CAESinkXAudio::Drain()
     // The StreamEnd event is manual reset so that it cannot be missed even if raised before this
     // code starts waiting for it
 
-    AddEndOfStreamPacket();
-
-    constexpr uint32_t waitSafety = 100; // extra ms wait in case of scheduler issue
-    DWORD waitRc =
-        WaitForSingleObject(m_voiceCallback.m_StreamEndEvent,
-                            m_framesInBuffers * 1000 / m_format.m_sampleRate + waitSafety);
-
-    if (waitRc != WAIT_OBJECT_0)
+    if (!AddEndOfStreamPacket())
     {
-      if (waitRc == WAIT_FAILED)
-      {
-        //! @todo use FormatMessage for a human readable error message
-        CLog::LogF(LOGERROR,
-                   "error WAIT_FAILED while waiting for queued buffers to drain. GetLastError:{}",
-                   GetLastError());
-      }
-      else
-      {
-        CLog::LogF(LOGERROR, "error {} while waiting for queued buffers to drain.", waitRc);
-      }
       m_isDirty = true;
+    }
+    else
+    {
+      constexpr uint32_t waitSafety = 100; // extra ms wait in case of scheduler issue
+      DWORD waitRc =
+          WaitForSingleObject(m_voiceCallback.m_StreamEndEvent,
+                              m_framesInBuffers * 1000 / m_format.m_sampleRate + waitSafety);
+
+      if (waitRc != WAIT_OBJECT_0)
+      {
+        if (waitRc == WAIT_FAILED)
+        {
+          //! @todo use FormatMessage for a human readable error message
+          CLog::LogF(LOGERROR,
+                     "error WAIT_FAILED while waiting for queued buffers to drain. GetLastError:{}",
+                     GetLastError());
+        }
+        else
+        {
+          CLog::LogF(LOGERROR, "error {} while waiting for queued buffers to drain.", waitRc);
+        }
+        m_isDirty = true;
+      }
     }
 
     StopAndFlush();
