@@ -31,6 +31,8 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WindowSystemFactory.h"
 
+#include "platform/wasm/MseBridge.h"
+
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -168,6 +170,13 @@ bool CWinSystemWasmGLESContext::InitWindowSystem()
   webcodecs_probe_texture_upload();
 
   VSYNC::InstallPump();
+
+  // clang-format off
+  m_hdrDisplay = MAIN_THREAD_EM_ASM_INT(({
+    return window.matchMedia('(dynamic-range: high)').matches ? 1 : 0;
+  })) != 0;
+  // clang-format on
+  m_dolbyVision = mse_is_type_supported("video/mp4; codecs=\"dvh1.05.06\"") == 1;
 
   CLog::Log(LOGINFO, "WASM: using main-thread WebGL2 context proxied to the Kodi thread ({}x{})",
             initW, initH);
@@ -323,6 +332,20 @@ bool CWinSystemWasmGLESContext::UseNativeKeyboard()
 {
   return !CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
       CSettings::SETTING_INPUT_USEAPPLICATIONKEYBOARD);
+}
+
+CHDRCapabilities CWinSystemWasmGLESContext::GetDisplayHDRCapabilities() const
+{
+  CHDRCapabilities capabilities;
+  if (!m_hdrDisplay)
+    return capabilities;
+
+  // The browser converts HDR10 and HLG video for the display itself.
+  capabilities.SetHDR10();
+  capabilities.SetHLG();
+  if (m_dolbyVision)
+    capabilities.SetDolbyVision();
+  return capabilities;
 }
 
 std::unique_ptr<KODI::WINDOWING::IOSScreenSaver> CWinSystemWasmGLESContext::GetOSScreenSaverImpl()
