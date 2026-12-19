@@ -333,11 +333,11 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
       break;
     case WM_SETFOCUS:
     case WM_KILLFOCUS:
-      g_application.m_AppFocused = uMsg == WM_SETFOCUS;
+      g_application.SetAppFocused(uMsg == WM_SETFOCUS);
       CLog::LogFC(LOGDEBUG, LOGWINDOWING, "window focus {}",
-                  g_application.m_AppFocused ? "set" : "lost");
+                  g_application.IsAppFocused() ? "set" : "lost");
 
-      DX::Windowing()->NotifyAppFocusChange(g_application.m_AppFocused);
+      DX::Windowing()->NotifyAppFocusChange(g_application.IsAppFocused());
       if (uMsg == WM_KILLFOCUS)
       {
         std::string procfile;
