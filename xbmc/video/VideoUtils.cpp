@@ -615,23 +615,28 @@ std::shared_ptr<CFileItem> LoadVideoFilesFolderInfo(const CFileItem& folder)
   return loadedItem;
 }
 
-std::shared_ptr<CFileItem> UpdateMediaId(const std::shared_ptr<CFileItem>& item, int oldDbId)
+std::shared_ptr<CFileItem> UpdateMediaId(const std::shared_ptr<CFileItem>& item,
+                                         int oldDbId,
+                                         int oldShowId /* = -1 */)
 {
   if (!IsVideoDb(*item) || !item->HasVideoInfoTag())
     return item;
 
   const CVideoInfoTag& tag{*item->GetVideoInfoTag()};
-  if (tag.m_iDbId <= 0 || tag.m_iDbId == oldDbId)
+  // the path of a season holds the id of its show and its number
+  const bool isSeason{tag.GetMediaType() == MEDIA::TYPE::SEASON};
+  const int oldId{isSeason ? oldShowId : oldDbId};
+  const int newId{isSeason ? tag.m_iIdShow : tag.m_iDbId};
+  if (oldId <= 0 || newId <= 0 || newId == oldId)
     return item;
 
-  // the path of a season holds its number
   const auto idOf{[type = tag.GetMediaType()](const std::string& path) -> long
                   {
                     XFILE::VIDEODATABASEDIRECTORY::CQueryParams params;
                     XFILE::CVideoDatabaseDirectory::GetQueryParams(path, params);
                     if (type == MEDIA::TYPE::MOVIE)
                       return params.GetMovieId();
-                    if (type == MEDIA::TYPE::TV_SHOW)
+                    if (type == MEDIA::TYPE::TV_SHOW || type == MEDIA::TYPE::SEASON)
                       return params.GetTvShowId();
                     if (type == MEDIA::TYPE::EPISODE)
                       return params.GetEpisodeId();
@@ -647,10 +652,10 @@ std::shared_ptr<CFileItem> UpdateMediaId(const std::shared_ptr<CFileItem>& item,
   for (auto& segment : segments)
   {
     path += segment + "/";
-    if (idOf(path) != oldDbId)
+    if (idOf(path) != oldId)
       continue;
 
-    segment.replace(0, segment.find_first_not_of("0123456789"), std::to_string(tag.m_iDbId));
+    segment.replace(0, segment.find_first_not_of("0123456789"), std::to_string(newId));
     url.SetFileName(StringUtils::Join(segments, "/"));
     return std::make_shared<CFileItem>(*item, url.Get());
   }
