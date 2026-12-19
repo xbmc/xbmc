@@ -23,6 +23,7 @@ typedef enum
   XBMC_MOUSEMOTION, /* Mouse moved */
   XBMC_MOUSEBUTTONDOWN, /* Mouse button pressed */
   XBMC_MOUSEBUTTONUP, /* Mouse button released */
+  XBMC_MOUSEAWAY, /* Mouse left the window or the window lost focus */
   XBMC_QUIT, /* User-requested quit */
   XBMC_VIDEORESIZE, /* User resized video mode */
   XBMC_SCREENCHANGE, /* Window moved to a different screen */

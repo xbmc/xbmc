@@ -100,6 +100,9 @@ void CAppInboundProtocol::HandleEvents()
       case XBMC_USEREVENT:
         CServiceBroker::GetAppMessenger()->PostMsg(static_cast<uint32_t>(newEvent.user.code));
         break;
+      case XBMC_MOUSEAWAY:
+        CServiceBroker::GetInputManager().SetMouseActive(false);
+        break;
       case XBMC_SETFOCUS:
       {
         // Reset the screensaver
