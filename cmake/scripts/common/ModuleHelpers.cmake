@@ -272,7 +272,7 @@ macro(BUILD_DEP_TARGET)
     # for host build tools (eg flatc) that may be a different arch to the core app
     if(WIN32 OR WINDOWS_STORE)
       if(CCACHE_FOUND AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND
-         CMAKE_GENERATOR MATCHES "Visual Studio")
+         (CMAKE_GENERATOR MATCHES "Visual Studio" OR CMAKE_GENERATOR STREQUAL "Ninja"))
         set(_ccache_project_include "-DCMAKE_PROJECT_INCLUDE=${PROJECTSOURCE}/cmake/scripts/windows/CCache.cmake")
         foreach(_ccache_arg IN LISTS CMAKE_ARGS)
           if(_ccache_arg MATCHES "^-DCMAKE_PROJECT_INCLUDE(:[^=]+)?=")
@@ -290,7 +290,7 @@ macro(BUILD_DEP_TARGET)
         unset(_ccache_arg)
         unset(_ccache_list_separator)
         unset(_ccache_project_include)
-      elseif(CMAKE_GENERATOR MATCHES "Visual Studio")
+      elseif(CMAKE_GENERATOR MATCHES "Visual Studio" OR CMAKE_GENERATOR STREQUAL "Ninja")
         # External projects retain their CMake cache when ccache is disabled.
         # Apply package initialization hooks after clearing the cached value.
         list(INSERT CMAKE_ARGS 1 -UCMAKE_PROJECT_INCLUDE -UCCACHE_PROGRAM)
@@ -911,7 +911,7 @@ function(create_mesonbinaries)
     string(STRIP "${input}" input)
 
     if(CCACHE_FOUND AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND
-       CMAKE_GENERATOR MATCHES "Visual Studio" AND
+       (CMAKE_GENERATOR MATCHES "Visual Studio" OR CMAKE_GENERATOR STREQUAL "Ninja") AND
        (meson_label_name STREQUAL "c" OR meson_label_name STREQUAL "cpp"))
       set(input "${meson_label_name} = ['${CCACHE_PROGRAM}', '${input}']")
     else()
