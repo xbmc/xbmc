@@ -47,6 +47,7 @@ public:
   void Close() override;
   std::string VideoCodecName() const override { return "mse-" + m_video.codec; }
   std::string AudioCodecName() const override { return "mse-" + m_audio.codec; }
+  bool PlaysDolbyVision() const override { return m_dolbyVision; }
   double MaxAudioAhead() const override { return WASM_MEDIA::MAX_FEED_AHEAD; }
 
   bool PrepareVideo(DemuxPacket& packet, Packet& out) override;
@@ -174,6 +175,7 @@ private:
   Track m_video;
   Track m_audio;
   bool m_withAudio{false};
+  bool m_dolbyVision{false};
   AVCodecID m_videoCodec{AV_CODEC_ID_NONE};
   AVCodecID m_audioCodec{AV_CODEC_ID_NONE};
   //! Whether the AAC configuration was taken from an ADTS header.
