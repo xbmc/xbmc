@@ -345,12 +345,26 @@ public:
 //--------------------------------------------------------------
 - (void) activateKeyboard:(UIView *)view
 {
-  [self.view addSubview:view];
+  // the external display is not interactive, show the keyboard on the device screen instead
+  UIView* host = [[IOSScreenManager sharedInstance] keyboardHostView];
+  if (host != nil)
+  {
+    for (UIGestureRecognizer* recognizer in host.gestureRecognizers)
+      recognizer.enabled = NO;
+    view.frame = host.bounds;
+    [host addSubview:view];
+  }
+  else
+  {
+    [self.view addSubview:view];
+  }
   m_glView.userInteractionEnabled = NO;
 }
 //--------------------------------------------------------------
 - (void) deactivateKeyboard:(UIView *)view
 {
+  for (UIGestureRecognizer* recognizer in view.superview.gestureRecognizers)
+    recognizer.enabled = YES;
   [view removeFromSuperview];
   m_glView.userInteractionEnabled = YES;
   [self becomeFirstResponder];
@@ -562,7 +576,7 @@ public:
   }
 }
 //--------------------------------------------------------------
-- (id)initWithFrame:(CGRect)frame withScreen:(UIScreen *)screen
+- (id)initWithWindowScene:(UIWindowScene*)windowScene
 {
   PRINT_SIGNATURE();
   m_screenIdx = 0;
@@ -575,9 +589,8 @@ public:
   m_isPlayingBeforeInactive = NO;
   m_bgTask = UIBackgroundTaskInvalid;
 
-  m_window = [[UIWindow alloc] initWithFrame:frame];
+  m_window = [[UIWindow alloc] initWithWindowScene:windowScene];
   [m_window setRootViewController:self];
-  m_window.screen = screen;
   /* Turn off autoresizing */
   m_window.autoresizingMask = 0;
   m_window.autoresizesSubviews = NO;
@@ -658,9 +671,7 @@ public:
   // this should make ios call prefersHomeIndicatorAutoHidden and
   // hide the home indicator on iPhoneX and other devices without
   // home button
-  if ([self respondsToSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)]) {
-    [self performSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)];
-  }
+  [self setNeedsUpdateOfHomeIndicatorAutoHidden];
 }
 //--------------------------------------------------------------
 - (BOOL)prefersHomeIndicatorAutoHidden
@@ -868,7 +879,7 @@ public:
   // reset the rotation of the view
   view.layer.transform = CATransform3DMakeRotation(static_cast<double>(angle), 0, 0.0, 1.0);
   view.layer.bounds = view.bounds;
-  m_window.screen = screen;
+  m_window.windowScene = [IOSScreenManager windowSceneForScreen:screen];
   [view setFrame:m_window.frame];
 }
 //--------------------------------------------------------------

@@ -15,92 +15,85 @@
 
 #import <AVFoundation/AVAudioSession.h>
 
-@implementation XBMCApplicationDelegate
-{
-  XBMCController* m_xbmcController;
-}
+@implementation XBMCSceneDelegate
 
-// - iOS6 rotation API - will be called on iOS7 runtime!--------
-// - on iOS7 first application is asked for supported orientation
-// - then the controller of the current view is asked for supported orientation
-// - if both say OK - rotation is allowed
-- (NSUInteger)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window
-{
-  return [[window rootViewController] supportedInterfaceOrientations];
-}
-
-- (void)applicationWillResignActive:(UIApplication *)application
+- (void)scene:(UIScene*)scene
+    willConnectToSession:(UISceneSession*)session
+                 options:(UISceneConnectionOptions*)connectionOptions
 {
   PRINT_SIGNATURE();
 
-  [m_xbmcController pauseAnimation];
-  [m_xbmcController becomeInactive];
-}
+  if (![scene isKindOfClass:UIWindowScene.class])
+    return;
 
-- (void)applicationDidBecomeActive:(UIApplication *)application
-{
-  PRINT_SIGNATURE();
-
-  [m_xbmcController resumeAnimation];
-  [m_xbmcController enterForeground];
-}
-
-- (void)applicationDidEnterBackground:(UIApplication *)application
-{
-  PRINT_SIGNATURE();
-
-  if (application.applicationState == UIApplicationStateBackground)
+  auto windowScene = static_cast<UIWindowScene*>(scene);
+  // UIKit can disconnect the scene in the background and reconnect it later.
+  // Kodi keeps running meanwhile, reuse its controller.
+  if (g_xbmcController)
   {
-    // the app is turn into background, not in by screen lock which has app state inactive.
-    [m_xbmcController enterBackground];
-  }
-}
-
-- (void)applicationWillTerminate:(UIApplication *)application
-{
-  PRINT_SIGNATURE();
-
-  [m_xbmcController stopAnimation];
-}
-
-- (void)applicationWillEnterForeground:(UIApplication *)application
-{
-  PRINT_SIGNATURE();
-}
-
-- (BOOL)application:(UIApplication*)app
-            openURL:(NSURL*)url
-            options:(NSDictionary<UIApplicationOpenURLOptionsKey, id>*)options
-{
-  return NO;
-}
-
-- (void)screenDidConnect:(NSNotification *)aNotification
-{
-  [IOSScreenManager updateResolutions];
-}
-
-- (void)screenDidDisconnect:(NSNotification *)aNotification
-{
-  [[IOSScreenManager sharedInstance] screenDisconnect];
-}
-
-- (void)registerScreenNotifications:(BOOL)bRegister
-{
-  NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
-
-  if( bRegister )
-  {
-    //register to screen notifications
-    [nc addObserver:self selector:@selector(screenDidConnect:) name:UIScreenDidConnectNotification object:nil];
-    [nc addObserver:self selector:@selector(screenDidDisconnect:) name:UIScreenDidDisconnectNotification object:nil];
+    g_xbmcController.view.window.windowScene = windowScene;
+    [[IOSScreenManager sharedInstance] deviceSceneReconnected];
   }
   else
+    g_xbmcController = [[XBMCController alloc] initWithWindowScene:windowScene];
+  [g_xbmcController startAnimation];
+}
+
+- (void)sceneWillResignActive:(UIScene*)scene
+{
+  PRINT_SIGNATURE();
+
+  [g_xbmcController pauseAnimation];
+  [g_xbmcController becomeInactive];
+}
+
+- (void)sceneDidBecomeActive:(UIScene*)scene
+{
+  PRINT_SIGNATURE();
+
+  [g_xbmcController resumeAnimation];
+  [g_xbmcController enterForeground];
+}
+
+- (void)sceneDidEnterBackground:(UIScene*)scene
+{
+  PRINT_SIGNATURE();
+
+  if (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground)
   {
-    //deregister from screen notifications
-    [nc removeObserver:self name:UIScreenDidConnectNotification object:nil];
-    [nc removeObserver:self name:UIScreenDidDisconnectNotification object:nil];
+    // the app is turn into background, not in by screen lock which has app state inactive.
+    [g_xbmcController enterBackground];
   }
+}
+
+@end
+
+@implementation XBMCExternalDisplaySceneDelegate
+
+- (void)scene:(UIScene*)scene
+    willConnectToSession:(UISceneSession*)session
+                 options:(UISceneConnectionOptions*)connectionOptions
+{
+  if ([scene isKindOfClass:UIWindowScene.class])
+    [[IOSScreenManager sharedInstance] externalSceneConnected:static_cast<UIWindowScene*>(scene)];
+}
+
+- (void)sceneDidDisconnect:(UIScene*)scene
+{
+  if ([scene isKindOfClass:UIWindowScene.class])
+    [[IOSScreenManager sharedInstance]
+        externalSceneDisconnected:static_cast<UIWindowScene*>(scene)];
+}
+
+@end
+
+@implementation XBMCApplicationDelegate
+
+- (void)applicationWillTerminate:(UIApplication*)application
+{
+  PRINT_SIGNATURE();
+
+  [g_xbmcController stopAnimation];
 }
 
 - (void)applicationDidFinishLaunching:(UIApplication *)application
@@ -108,11 +101,6 @@
   PRINT_SIGNATURE();
 
   [[UIDevice currentDevice] setBatteryMonitoringEnabled:YES];
-  UIScreen *currentScreen = [UIScreen mainScreen];
-
-  m_xbmcController = [[XBMCController alloc] initWithFrame: [currentScreen bounds] withScreen:currentScreen];
-  [m_xbmcController startAnimation];
-  [self registerScreenNotifications:YES];
 
   NSError *err = nil;
   if (![[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:&err])

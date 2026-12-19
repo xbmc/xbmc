@@ -21,6 +21,7 @@
   IOSEAGLView* __weak _glView;
   IOSExternalTouchController *_externalTouchController;
   UIInterfaceOrientation _lastTouchControllerOrientation;
+  UIWindowScene* __weak _externalScene;
 }
 @property (readonly, getter=GetScreenIdx)unsigned int  _screenIdx;
 @property (readonly, getter=isExternalScreen)bool _externalScreen;
@@ -31,16 +32,25 @@
 //- (id)      initWithView:(IOSEAGLView *)view;
 // change to screen with the given mode (might also change only the mode on the same screen)
 - (bool)    changeScreen: (unsigned int)screenIdx withMode:(UIScreenMode *)mode;
-// called when app detects disconnection of external screen - will move xbmc to the internal screen then
-- (void)    screenDisconnect;
-// wrapper for g_Windowing.UpdateResolutions();
-+ (void)    updateResolutions;
 // fades the screen from black back to full alpha after delaySecs seconds
 - (void)    fadeFromBlack:(CGFloat) delaySecs;
 // returns true if switching to screenIdx will change from internal to external screen
 - (bool)    willSwitchToExternal:(unsigned int) screenIdx;
 // returns true if switching to screenIdx will change from external to internal screen
 - (bool)    willSwitchToInternal:(unsigned int) screenIdx;
+// returns the connected window scene that is shown on the given screen
++ (UIWindowScene*)windowSceneForScreen:(UIScreen*)screen;
+// the device screen at index 0, followed by the external display if one is connected.
+// [UIScreen screens] does not report external displays to scene based apps.
++ (NSArray<UIScreen*>*)screens;
+// view on the device screen that hosts the native keyboard while the output is on the
+// external display, nil while the output is on the device screen
+- (UIView*)keyboardHostView;
+// called when UIKit reconnects the scene of the device screen
+- (void)deviceSceneReconnected;
+// called by the external display scene delegate
+- (void)externalSceneConnected:(UIWindowScene*)scene;
+- (void)externalSceneDisconnected:(UIWindowScene*)scene;
 // singleton access
 + (id)      sharedInstance;
 @end
