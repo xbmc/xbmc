@@ -158,6 +158,13 @@ namespace XBMCAddon
       void OnDeinitWindow(int nextWindowID) override
       { XBMC_TRACE; if(up()) P::OnDeinitWindow(nextWindowID); else checkedv(OnDeinitWindow(nextWindowID)); }
 
+      void OnWindowUnload() override
+      {
+        XBMC_TRACE;
+        checkedv(OnWindowUnload());
+        P::OnWindowUnload();
+      }
+
       bool IsModalDialog() const override
       {
         XBMC_TRACE;
