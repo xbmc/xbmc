@@ -144,3 +144,12 @@ TEST_F(TestJSONRPCErrorData, TheValidatorStillDescribesInvalidParams)
   EXPECT_EQ(InvalidParams, response["error"]["code"].asInteger());
   EXPECT_EQ("Test.Params", response["error"]["data"]["method"].asString());
 }
+
+//! \brief A literal null parses as JSON but is not a request, so it is invalid rather than unparseable
+TEST_F(TestJSONRPCErrorData, ANullRequestIsAnInvalidRequest)
+{
+  const CVariant response = Call("null");
+
+  EXPECT_EQ(InvalidRequest, response["error"]["code"].asInteger());
+  EXPECT_TRUE(response["id"].isNull());
+}

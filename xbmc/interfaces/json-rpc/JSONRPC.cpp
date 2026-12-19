@@ -234,7 +234,7 @@ std::string CJSONRPC::MethodCall(const std::string &inputString, ITransportLayer
 
   CLog::Log(LOGDEBUG, LOGJSONRPC, "JSONRPC: Incoming request: {}", inputString);
 
-  if (CJSONVariantParser::Parse(inputString, inputroot) && !inputroot.isNull())
+  if (CJSONVariantParser::Parse(inputString, inputroot))
   {
     if (inputroot.isArray())
     {
