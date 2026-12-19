@@ -26726,3 +26726,9 @@ msgstr ""
 msgctxt "#40868"
 msgid "{0:s} Subtitles"
 msgstr ""
+
+#. Context menu item for navigating to an artist from a music library album or song
+#: xbmc/music/ContextMenus.cpp
+msgctxt "#40870"
+msgid "Go to artist"
+msgstr ""
