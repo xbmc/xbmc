@@ -44,6 +44,10 @@ public:
       bool autosave,
       const std::string& savestatePath = "") = 0; // Returns the path of savestate on success
   virtual bool LoadSavestate(const std::string& savestatePath) = 0;
+  virtual bool LoadSavestateAtStart(const std::string& savestatePath)
+  {
+    return LoadSavestate(savestatePath);
+  }
 };
 } // namespace RETRO
 } // namespace KODI
