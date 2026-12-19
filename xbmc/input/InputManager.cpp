@@ -125,6 +125,17 @@ bool CInputManager::ProcessMouse(int windowId)
   // Reset the screensaver and idle timers
   auto& components = CServiceBroker::GetAppComponents();
   const auto appPower = components.GetComponent<CApplicationPowerHandling>();
+
+  if (mousekey == KEY_MOUSE_MOVE && (appPower->IsInScreenSaver() || appPower->IsDPMSActive()) &&
+      !CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_INPUT_POINTERWAKESSCREEN))
+  {
+    // the move is dropped, keep the pointer from popping up over the
+    // screensaver
+    m_Mouse.SetActive(false);
+    return true;
+  }
+
   appPower->ResetSystemIdleTimer();
   appPower->ResetScreenSaver();
 

@@ -28,6 +28,9 @@
           <default>false</default>
           <visible>false</visible>
         </setting>
+        <setting id="input.pointerwakesscreen">
+          <visible>false</visible>
+        </setting>
         <setting id="input.controllerconfig">
           <visible>false</visible>
         </setting>
