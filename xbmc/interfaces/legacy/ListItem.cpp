@@ -24,7 +24,11 @@
 #include "utils/log.h"
 #include "video/VideoInfoTag.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <iterator>
+#include <limits>
 #include <memory>
 #include <sstream>
 #include <utility>
@@ -917,6 +921,34 @@ namespace XBMCAddon
     {
       XBMCAddonUtils::GuiLock lock(languageHook, m_offscreen);
       addSubtitlesRaw(paths);
+    }
+
+    void ListItem::setChapters(const std::vector<Tuple<float, String>>& chapters)
+    {
+      XBMCAddonUtils::GuiLock lock(languageHook, m_offscreen);
+
+      std::vector<Tuple<float, String>> sorted;
+      std::ranges::copy_if(chapters, std::back_inserter(sorted),
+                           [](const auto& chapter)
+                           {
+                             const auto start = static_cast<double>(chapter.first());
+                             return chapter.GetNumValuesSet() == 2 && std::isfinite(start) &&
+                                    start >= 0 &&
+                                    start * 1000 <
+                                        static_cast<double>(std::numeric_limits<int64_t>::max());
+                           });
+      std::ranges::stable_sort(sorted, {}, [](const auto& chapter) { return chapter.first(); });
+
+      CVariant list{CVariant::VariantTypeArray};
+      for (const auto& chapter : sorted)
+      {
+        CVariant entry{CVariant::VariantTypeObject};
+        entry["start"] =
+            static_cast<int64_t>(std::llround(static_cast<double>(chapter.first()) * 1000));
+        entry["name"] = chapter.second();
+        list.push_back(entry);
+      }
+      item->SetProperty("chapters", list);
     }
 
     xbmc::InfoTagVideo* ListItem::getVideoInfoTag()

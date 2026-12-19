@@ -950,6 +950,7 @@ bool CVideoPlayer::OpenInputStream()
   if (m_pInputStream.use_count() > 1)
     throw std::runtime_error("m_pInputStream reference count is greater than 1");
   m_pInputStream.reset();
+  m_itemChapters.clear();
 
   // Flushes keep disc menu overlays, and the closed input stream can no longer remove them
   m_overlayContainer.Clear();
@@ -969,6 +970,13 @@ bool CVideoPlayer::OpenInputStream()
     CLog::Log(LOGERROR, "CVideoPlayer::OpenInputStream - error opening [{}]",
               CURL::GetRedacted(m_item.GetPath()));
     return false;
+  }
+
+  if (const CVariant& chapters = m_item.GetProperty("chapters"); chapters.isArray())
+  {
+    for (auto it = chapters.begin_array(); it != chapters.end_array(); ++it)
+      m_itemChapters.emplace_back((*it)["name"].asString(),
+                                  std::chrono::milliseconds{(*it)["start"].asInteger()});
   }
 
   // find any available external subtitles for non dvd files
@@ -3448,7 +3456,7 @@ void CVideoPlayer::HandleMessages()
       // set flag to indicate we have finished a seeking request
       if(!msg.GetTrickPlay())
       {
-        m_processInfo->SeekFinished(0);
+        m_processInfo->SeekFinished(msg.GetSeekOffset());
       }
 
       // dvd's will issue a HOP_CHANNEL that we need to skip
@@ -3456,6 +3464,22 @@ void CVideoPlayer::HandleMessages()
         m_dvd.state = DVDSTATE_SEEK;
 
       m_processInfo->SetStateSeeking(false);
+    }
+    else if (pMsg->IsType(CDVDMsg::PLAYER_SEEK_CHAPTER) && m_useItemChapters &&
+             m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK) == 0 &&
+             m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK_CHAPTER) == 0)
+    {
+      const int chapter{
+          std::max(1, std::static_pointer_cast<CDVDMsgPlayerSeekChapter>(pMsg)->GetChapter())};
+      if (const auto position = GetChapterPosMs(chapter); position && m_State.canseek)
+      {
+        CDVDMsgPlayerSeek::CMode mode;
+        mode.time = static_cast<double>(position->count());
+        mode.backward = true;
+        mode.seekOffset = position->count() - GetTime();
+        m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode), 2);
+        m_callback.OnPlayBackSeekChapter(chapter);
+      }
     }
     else if (pMsg->IsType(CDVDMsg::PLAYER_SEEK_CHAPTER) &&
              m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK) == 0 &&
@@ -6124,6 +6148,7 @@ void CVideoPlayer::UpdatePlayState(double timeout)
   std::shared_ptr<CDVDInputStream::IMenus> pMenu = std::dynamic_pointer_cast<CDVDInputStream::IMenus>(m_pInputStream);
 
   bool chapterNbEnabled{false};
+  bool hasOwnChapters{false};
 
   if (m_pDemuxer)
   {
@@ -6133,6 +6158,7 @@ void CVideoPlayer::UpdatePlayState(double timeout)
     state.rawChapters.clear();
     if (const int chapterCount = m_pDemuxer->GetChapterCount(); chapterCount > 0)
     {
+      hasOwnChapters = true;
       for (int i = 0, ie = chapterCount; i < ie; ++i)
       {
         const std::chrono::milliseconds rawStart{m_pDemuxer->GetChapterPos(i + 1)};
@@ -6195,6 +6221,7 @@ void CVideoPlayer::UpdatePlayState(double timeout)
       state.rawChapters.clear();
       if (const int chapterCount = pChapter->GetChapterCount(); chapterCount > 0)
       {
+        hasOwnChapters = true;
         for (int i = 0, ie = chapterCount; i < ie; ++i)
         {
           const std::chrono::milliseconds rawStart{pChapter->GetChapterPos(i + 1)};
@@ -6280,6 +6307,28 @@ void CVideoPlayer::UpdatePlayState(double timeout)
     // Before the realtime state, which the audio player acts on as soon as it sees it
     m_processInfo->SetRealtimeAudioPassthrough(m_pInputStream->AllowsRealtimeAudioPassthrough());
     m_processInfo->SetStateRealtime(realtime);
+  }
+
+  m_useItemChapters = false;
+  if (!hasOwnChapters && !m_itemChapters.empty() && state.timeMax > 0 && !IsInMenuInternal())
+  {
+    const std::chrono::milliseconds streamEnd{std::lround(state.timeMax)};
+    state.chapters.clear();
+    state.rawChapters.clear();
+    for (size_t i = 0; i < m_itemChapters.size(); ++i)
+    {
+      const auto& [name, start] = m_itemChapters[i];
+      const std::chrono::milliseconds end{i + 1 < m_itemChapters.size()
+                                              ? std::min(m_itemChapters[i + 1].second, streamEnd)
+                                              : streamEnd};
+      if (start >= streamEnd || IsChapterFullyCut(m_Edl, start, end))
+        continue;
+
+      state.chapters.emplace_back(name, m_Edl.GetTimeWithoutCuts(start));
+      state.rawChapters.emplace_back(static_cast<int>(i) + 1);
+    }
+    m_useItemChapters = !state.chapters.empty();
+    chapterNbEnabled = m_useItemChapters;
   }
 
   if (m_Edl.HasCuts())
