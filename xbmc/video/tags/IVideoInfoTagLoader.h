@@ -12,6 +12,9 @@
 #include "addons/Scraper.h"
 #include "filesystem/StackDirectory.h"
 
+#include <functional>
+#include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -19,8 +22,16 @@ class CFileItem;
 class CVideoInfoTag;
 class EmbeddedArt;
 
+namespace KODI::SCAN
+{
+class CDirectorySnapshot;
+}
+
 namespace KODI::VIDEO
 {
+//! \brief The listing a scan took of a folder itself, where it still holds it, else nullptr
+using SnapshotLookup =
+    std::function<std::shared_ptr<const SCAN::CDirectorySnapshot>(const std::string& folder)>;
 
 //! \brief Base class for video tag loaders.
 class IVideoInfoTagLoader
@@ -80,4 +91,4 @@ protected:
   CScraperUrl m_url; //!< URL for scraper
 };
 
-}
+} // namespace KODI::VIDEO

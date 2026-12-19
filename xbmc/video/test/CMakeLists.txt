@@ -16,8 +16,11 @@ set(SOURCES TestBookmark.cpp
             TestVideoInfoScanner.cpp
             TestVideoInfoScannerArt.cpp
             TestVideoInfoScannerExtras.cpp
+            TestVideoInfoScannerLookups.cpp
+            TestVideoInfoScannerWalk.cpp
             TestVideoInfoTag.cpp
             TestVideoItemArtworkHandler.cpp
+            TestVideoLibrary.cpp
             TestVideoLibraryQuery.cpp
             TestVideoStreamSelect.cpp
             TestVideoTagLoaderFFmpeg.cpp
