@@ -8,23 +8,36 @@
 
 #pragma once
 
+#include "FileItem.h"
+#include "FileItemList.h"
 #include "InfoScanner.h"
+#include "Util.h"
 #include "VideoDatabase.h"
 #include "VideoManagerTypes.h"
+#include "XBDateTime.h"
 #include "addons/Scraper.h"
+#include "addons/ScraperCalls.h"
 #include "settings/VideoVersionsSettings.h"
 #include "utils/RegExp.h"
 #include "utils/StreamDetails.h"
 #include "video/VideoInfoScannerArt.h"
 #include "video/VideoInfoScannerExtras.h"
+#include "video/VideoInfoScannerLookups.h"
+#include "video/VideoInfoScannerWalk.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <deque>
 #include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -38,26 +51,6 @@ namespace KODI::VIDEO
 class CFilenameAttributes;
 class IVideoInfoTagLoader;
 class ISetInfoTagLoader;
-
-typedef struct SScanSettings
-{
-  SScanSettings()
-  {
-    parent_name = false;
-    parent_name_root = false;
-    noupdate = false;
-    exclude = false;
-    m_allExtAudio = false;
-    recurse = 1;
-  }
-  bool parent_name; /* use the parent dirname as name of lookup */
-  bool
-      parent_name_root; /* use the name of directory where scan started as name for files in that dir */
-  int recurse; /* recurse into sub folders (indicate levels) */
-  bool noupdate; /* exclude from update library function */
-  bool exclude; /* exclude this path from scraping */
-  bool m_allExtAudio; /* treat all audio files in video directory as external tracks */
-} SScanSettings;
 
   class CVideoInfoScanner : public CInfoScanner
   {
@@ -177,19 +170,231 @@ typedef struct SScanSettings
     virtual void Process();
     std::pair<ScanComplete, ContentFound> DoScan(const std::string& strDirectory) override;
 
+    //! \brief The name of the video source holding \p folder, else the folder's own name
+    static std::string SourceName(const std::string& folder);
+
+    struct ItemLookups;
+    //! \brief A directory a scan visits, from its listing to its record
+    struct DirectoryScan
+    {
+      std::string path;
+      SScanSettings settings;
+      ADDON::ScraperPtr info;
+      ADDON::ContentType content{ADDON::ContentType::NONE};
+      bool foundDirectly{false};
+      bool isPlugin{false};
+      bool isArchive{false};
+      CFileItemList items;
+      //! Whether its listing is unchanged, so that its items aren't looked up
+      bool skip{false};
+      //! What is recorded for the directory once its items have been added
+      std::optional<FolderRecord> newRecord;
+      //! Whether an archive in it couldn't be listed, which leaves it unrecorded so that the next
+      //! scan lists it again
+      bool archiveLeftOut{false};
+      std::vector<std::string> extrasFolders;
+      bool extrasAddedAgain{false};
+      bool foundSomething{false};
+      bool lookupFailed{false};
+      //! Whether it holds nothing but folders to scan, and so takes no share of the progress
+      bool leftOut{false};
+      //! Whether the discs in its folders of extras are queued to be read ahead
+      bool extrasReadAhead{false};
+      //! The folders it holds to scan, by path, planned before its turn so that their movies are
+      //! looked up ahead
+      std::vector<std::pair<std::string, std::unique_ptr<DirectoryScan>>> plannedAhead;
+      std::unique_ptr<ItemLookups> lookups;
+    };
+
+    /*! \brief The first part of DoScan(): whether a directory is scanned, its listing and its items
+     \param inTurn whether the folders before it have all been added, as for DoScan(), so that the
+     progress title can name it while it is listed
+     \return the directory to scan, or nullptr where it is left alone
+     */
+    std::unique_ptr<DirectoryScan> PlanDirectory(const std::string& strDirectory,
+                                                 bool inTurn = false);
+    //! \brief The second part of DoScan(): the directory's items looked up and added
+    void RetrieveDirectory(DirectoryScan& scan);
+    void SetUpLookups(const DirectoryScan& scan, ItemLookups& batch);
+    //! \brief Name a directory's content, scraper and source in the progress title as its items
+    //! are added, or as it is planned in its turn, not as it is planned ahead, which may be while
+    //! those of the folders before it still are
+    void SetProgressTitle(const DirectoryScan& scan) const;
+    void EndRetrieve(DirectoryScan& scan, bool foundSomething, unsigned int failedLookups);
+    //! \brief The last part of DoScan(): extras, discs, the folders below and the record
+    std::pair<ScanComplete, ContentFound> FinishDirectory(DirectoryScan& scan);
+    void RemoveExtrasFolder(const std::string& folder);
+    void QueueExtrasFolder(DirectoryScan& scan, const std::string& folder);
+
+    //! \brief Whether a directory is scanned with the folders beside it, its movies looked up
+    //! alongside theirs
+    bool CanScanAlongside(const DirectoryScan& scan) const;
+    //! \brief Whether an item of a directory is a folder of extras, added to its movie
+    bool AddsAsExtras(const DirectoryScan& scan, const CFileItem& item);
+    //! \brief Whether an item of a directory is a folder it scans with those beside it
+    bool IsScannedAlongside(const DirectoryScan& scan,
+                            const CFileItem& item,
+                            bool addAsExtras) const;
+    /*! \brief Plan the folders a directory holds to scan, where they are few, as those of a movie's
+     discs are, so that their movies are looked up with those of the folders beside it
+     \param budget how many more folders may be planned ahead, the folders below them included
+     */
+    void PlanAhead(DirectoryScan& scan, size_t& budget);
+    //! \brief The folders a directory stands for: itself and those it planned ahead
+    static size_t CountPlanned(const DirectoryScan& scan);
+
+    /*!
+     \brief Count the folders a directory holds to scan, which its listing has found, and leave the
+     directory out of the progress where it holds nothing else
+     */
+    void CountFoldersFound(DirectoryScan& scan);
+    void FolderFinished();
+    //! \brief Show the progress of the whole scan \param share how much of the folder in hand is done
+    void ReportProgress(float share = 0.f);
+
+    /*! \brief Folders beside each other scanned together: their movies are looked up alongside each
+     other, and each folder is finished once its own are added. One holding folders to scan scans
+     them as it finishes, in a run of its own, while the look-ups of those after it go on; the movies
+     of those it planned ahead are looked up before its turn.
+     */
+    struct AlongsideBatch
+    {
+      std::vector<std::unique_ptr<DirectoryScan>> folders;
+      struct Entry
+      {
+        DirectoryScan* scan;
+        //! Which of the folders the entry is, where it is added here rather than only looked up
+        std::optional<size_t> folder;
+        std::optional<size_t> item;
+      };
+      std::vector<Entry> entries;
+      //! The lookups failed before a folder's items were added, against which its own are counted
+      std::vector<std::optional<unsigned int>> failedLookups;
+      //! The index in the run of its first entry
+      size_t first{0};
+      //! Whether it sets up folders in its turn, whose discs are queued then
+      bool setsUpFoldersInItsTurn{false};
+    };
+    //! \brief Have the movies of a batch looked up in a run, after those of the batches added before
+    void AddAlongside(CVideoLookups::CRun& run, AlongsideBatch& batch);
+    /*! \brief Add the folders of a batch as their movies are looked up, once the batches added
+     before it are added
+     \return false where the run ended first, as the scan stopped: no batch after it is added
+     */
+    bool HandBackAlongside(CVideoLookups::CRun& run, AlongsideBatch& batch);
+
+    //! \brief What AddVideo() reads before it writes a video: from the file system, never from
+    //! the database, so that it can be read for several videos alongside each other
+    struct PreparedVideo
+    {
+      ADDON::ContentType content{ADDON::ContentType::NONE};
+      CVideoInfoScannerArt::UseRemoteArtWithLocalScraper useRemoteArt{
+          CVideoInfoScannerArt::UseRemoteArtWithLocalScraper::YES};
+      std::string path;
+      KODI::ART::Artwork art;
+      KODI::ART::SeasonsArtwork seasonArt;
+      //! The dates added of the file, or the show's folders, where nothing gives them
+      std::vector<std::pair<std::string, CDateTime>> datesAdded;
+      //! A measurement of the picture's shape that found nothing, stored too so that the file isn't
+      //! measured again
+      std::optional<GEOMETRY::ContentGeometryRecord> unreadGeometry;
+    };
+
+    /*! \brief The first half of AddVideo(): the item's playlist, art, streams, trailer and date added
+     \param regexps the cache of regular expressions of the thread preparing the item
+     \param lastProbed the file the thread probed last, and its own streams
+     */
+    PreparedVideo PrepareVideo(
+        CFileItem* pItem,
+        const ADDON::ScraperPtr& scraper,
+        bool videoFolder,
+        bool useLocal,
+        const CVideoInfoTag* showInfo,
+        bool libraryImport,
+        ADDON::ContentType contentOverride,
+        KODI::REGEXP::RegExpCache& regexps,
+        std::optional<std::pair<std::string, CStreamDetails>>& lastProbed) const;
+
+    class CWriteBatch;
+
+    /*!
+     \brief The second half of AddVideo(): the item written in one transaction, and announced
+     \param batch where given, the item is written in the batch's transaction, and counted and
+     announced once that is committed
+     */
+    long WriteVideo(CFileItem* pItem,
+                    const PreparedVideo& video,
+                    bool videoFolder,
+                    const CVideoInfoTag* showInfo,
+                    bool libraryImport,
+                    CWriteBatch* batch = nullptr);
+
+    struct ShowLookup;
+    /*! \param lookup the show as it was looked up already, or nullptr to look it up now
+     */
     InfoRet RetrieveInfoForTvShow(CFileItem* pItem,
                                   bool bDirNames,
                                   ADDON::ScraperPtr& scraper,
                                   bool useLocal,
                                   CScraperUrl* pURL,
                                   bool fetchEpisodes,
-                                  CGUIDialogProgress* pDlgProgress);
+                                  CGUIDialogProgress* pDlgProgress,
+                                  ShowLookup* lookup = nullptr);
+    //! \brief How many threads a scan looks videos up on: enough to keep a scraper busy while up to
+    //! CScanProbe::ProbesAtOnce() of them probe, and others read
+    static size_t LookUpThreads() { return 8; }
+
+    /*! \brief What looking a video up found, for the scan thread to add. A video is looked up ahead
+     on a thread of its own, or in its turn on the scan thread, by the same functions.
+     */
+    struct VideoLookup
+    {
+      bool done{false};
+      InfoType nfoResult{InfoType::NONE};
+      std::unique_ptr<IVideoInfoTagLoader> loader;
+      //! The video as its nfo has it, or as the scraper has it where it was found
+      CFileItem item;
+      //! Whether the scraper found the video and its details were read
+      bool found{false};
+      //! What the scraper's search returned, where the video was searched for
+      std::optional<int> searchResult;
+      bool searchFound{false};
+      //! The title of the url its details were read from, where it has one
+      std::string urlTitle;
+    };
+
+    //! \brief What a video is looked up by, besides its name and its nfo
+    struct LookupRequest
+    {
+      //! The url of its details, as a refresh gives where the user chose a search result
+      const CScraperUrl* url{nullptr};
+      //! Whether a show's episode guide is fetched with it, rather than by its episodes
+      bool fetchGuide{true};
+      //! Whether a full nfo is all a show needs, which it isn't where the show is already in the
+      //! library and only a season of it is refreshed: the show is then looked up again
+      bool fullNfoIsTheShow{true};
+    };
+
+    //! \brief Show what a video was found as, in the progress shown, wherever it was looked up
+    void ShowFound(const VideoLookup& lookup, CGUIDialogProgress* pDlgProgress);
+
+    //! \brief What looking a movie up found, for RetrieveInfoForMovie() to add
+    struct MovieLookup : VideoLookup
+    {
+      std::string edition;
+      bool setUpdated{false};
+      std::optional<PreparedVideo> prepared;
+    };
+
+    /*! \param lookup the movie as it was looked up already, or nullptr to look it up now
+     */
     InfoRet RetrieveInfoForMovie(CFileItem* pItem,
                                  bool bDirNames,
                                  ADDON::ScraperPtr& scraper,
                                  bool useLocal,
                                  CScraperUrl* pURL,
-                                 CGUIDialogProgress* pDlgProgress);
+                                 CGUIDialogProgress* pDlgProgress,
+                                 MovieLookup* lookup = nullptr);
 
     /*!
      * \brief Get a movie's identifier (ex. "{tmdb=603}") from its filename or, failing that, from
@@ -206,6 +411,178 @@ typedef struct SScanSettings
                             const CFilenameAttributes& filenameAttributes,
                             std::string& identifierType,
                             std::string& identifier) const;
+
+    //! \brief Whether a movie can be looked up on a thread of its own: not one a refresh looks up
+    //! by its ids
+    bool CanLookUpMovieAlongside(const CFileItem& item) const;
+
+    //! UpdateSetInTag(), with each set's information folder read once for the scan
+    bool UpdateMovieSet(CVideoInfoTag& tag) const;
+
+    static bool UpdateSetInTag(CVideoInfoTag& tag,
+                               const CVideoInfoScannerArt::MovieSetFolder& folder);
+
+    /*! \brief The part of RetrieveInfoForMovie() that reads the movie's nfo, asks the scraper and
+     prepares the movie, which neither writes to the database nor shows a dialog. A disc is prepared
+     as it is added, as its playlists are chosen with those the library already has.
+     */
+    void LookUpMovie(const CFileItem& source,
+                     bool bDirNames,
+                     const ADDON::ScraperPtr& info2,
+                     bool useLocal,
+                     bool useFolderNames,
+                     const LookupRequest& request,
+                     MovieLookup& lookup) const;
+
+    /*! \brief What a video is looked up as, which decides where its name may give an identifier the
+     scraper can look it up by, and whether it is looked up by the ids a refresh gives
+     */
+    enum class LookupKind
+    {
+      //! By an identifier in its file's name, else in its folder's where folder names are used; by
+      //! a refresh's ids instead, where it gives them and no url
+      MOVIE,
+      //! By a refresh's ids, where it gives them and no url; else by an identifier in its folder's,
+      //! or its nfo's, title
+      TV_SHOW,
+      //! By an identifier in its folder's, or its nfo's, title
+      MUSIC_VIDEO,
+    };
+
+    /*! \brief The part of a look-up that finds the video with the scraper and reads its details: by
+     a refresh's ids or an identifier its name gives, by the url its nfo or a refresh gives, or by
+     searching for its title, as the look-up's nfo result has it. A search is recorded in the
+     look-up.
+     \param item the video as its nfo has it
+     \param url the url of its details a refresh gives, which its nfo's url replaces
+     \param[in,out] found the video, with its details where they were read
+     \return whether the video was found and its details read
+     */
+    bool FindVideo(const CFileItem& source,
+                   const CFileItem& item,
+                   LookupKind kind,
+                   bool bDirNames,
+                   const ADDON::ScraperPtr& info2,
+                   const CScraperUrl* url,
+                   VideoLookup& lookup,
+                   CFileItem& found,
+                   KODI::REGEXP::RegExpCache& regexps) const;
+
+    /*! \brief What a look-up that didn't find its video means, as decided on what its search
+     returned: the scan stopped, or the video not found
+     */
+    InfoRet LookupNotFound(const VideoLookup& lookup, CGUIDialogProgress* pDlgProgress);
+
+    //! \brief A show's episode guide as it was fetched with the show
+    struct FetchedGuide
+    {
+      EPISODELIST episodes;
+      //! The seasons it was asked for, those of the show's files then; all where none
+      std::set<int> seasons;
+    };
+
+    //! \brief What looking a show up found on a thread of its own, for RetrieveInfoForTvShow() to add
+    struct ShowLookup : VideoLookup
+    {
+      //! The show's episode guide, where it could be fetched
+      std::optional<FetchedGuide> guide;
+    };
+
+    /*! \brief The part of RetrieveInfoForTvShow() that reads the show's nfo, asks the scraper for it
+     and fetches its episode guide, which neither writes to the database nor shows a dialog. The
+     guide is asked for the seasons of the show's files, which are listed for it.
+     */
+    void LookUpShow(const CFileItem& source,
+                    bool bDirNames,
+                    const ADDON::ScraperPtr& info2,
+                    bool useLocal,
+                    const LookupRequest& request,
+                    ShowLookup& lookup);
+    /*! \brief The seasons a show's guide is asked for: those of the episodes its files are, as its
+     episodes ask for, from listings kept for them
+     \return all seasons (none) where an episode is matched by its date or title, nothing where no
+     file is an episode
+     */
+    std::optional<std::set<int>> SeasonsOnDisk(const std::string& show,
+                                               KODI::REGEXP::RegExpCache& regexps);
+
+    /*! \brief The part of RetrieveInfoForMusicVideo() that reads the music video's nfo and asks the
+     scraper for it, which neither writes to the database nor shows a dialog.
+     */
+    void LookUpMusicVideo(const CFileItem& source,
+                          bool bDirNames,
+                          const ADDON::ScraperPtr& info2,
+                          bool useLocal,
+                          const LookupRequest& request,
+                          VideoLookup& lookup) const;
+
+    //! \brief Have the discs of a directory's movies about to be looked up read ahead. Virtual, so
+    //! that a test can see the order they are queued in.
+    virtual void ReadDiscsAhead(const ItemLookups& batch);
+    //! \brief Have the discs in a directory's folders of extras read ahead
+    void ReadExtrasDiscsAhead(DirectoryScan& scan);
+    //! \brief Read what adding a disc's movie reads of the disc, into the disc cache
+    void ReadMovieDisc(const CFileItem& movie) const;
+    //! \brief Read what adding a folder of extras reads of the discs in it, into the disc cache
+    void ReadExtrasDiscs(const std::string& folder) const;
+    //! \brief Have the discs of a show's episodes read ahead, in the order the episodes are added
+    void ReadEpisodeDiscsAhead(const std::vector<std::string>& discs);
+    /*! \brief The discs of a show new to the scan, in the order its episodes are added, from the
+     listings EnumerateSeriesFolder() then lists the show from
+     */
+    std::vector<std::string> ShowDiscs(const std::string& show);
+    //! \brief Read what choosing the playlists of a disc's episodes reads, into the disc cache
+    void ReadEpisodeDisc(const std::string& disc) const;
+
+    //! \brief The edition a movie's file or folder name gives
+    std::string MovieEdition(const CFileItem& item,
+                             bool bDirNames,
+                             bool useFolderNames,
+                             KODI::REGEXP::RegExpCache& regexps) const;
+
+    //! \brief The items of a directory RetrieveVideoInfo() looks up and adds
+    struct ItemLookups
+    {
+      const CFileItemList* items{nullptr};
+      bool bDirNames{false};
+      ADDON::ContentType content{ADDON::ContentType::NONE};
+      bool useLocal{true};
+      CScraperUrl* pURL{nullptr};
+      bool fetchEpisodes{true};
+      CGUIDialogProgress* pDlgProgress{nullptr};
+      //! Whether the folder a movie is in names it, for the items of this directory
+      bool useFolderNames{false};
+      CVideoDatabase::FolderMovies folderMovies;
+      struct Candidate
+      {
+        ADDON::ScraperPtr info2;
+        bool lookUpAlongside{false};
+        //! Whether the show is looked up ahead of its turn
+        bool lookUpShow{false};
+      };
+      std::vector<std::optional<Candidate>> candidates;
+      std::vector<MovieLookup> lookups;
+      std::vector<ShowLookup> shows;
+      bool foundSomeInfo{false};
+      std::vector<int> seenPaths;
+    };
+
+    //! \brief Which of the items are looked up, and with which scraper, before any is
+    void PlanLookups(ItemLookups& batch);
+    //! \brief Look an item up, on any thread \param place its place in the run looking it up
+    void LookUpItem(ItemLookups& batch, size_t i, size_t place);
+    //! \brief Add an item once it is looked up \return false to look up no more
+    bool HandBackItem(ItemLookups& batch, size_t i);
+    void EndLookups(ItemLookups& batch);
+
+    /*! \brief The details the scraper has for an item, read by \p uniqueIDs, else from \p url, and
+     overridden by what \p loader, the item's nfo, gives where it isn't null
+     */
+    bool LookUpDetails(CFileItem& item,
+                       const ADDON::CScraper::UniqueIDs& uniqueIDs,
+                       CScraperUrl& url,
+                       const ADDON::ScraperPtr& scraper,
+                       VIDEO::IVideoInfoTagLoader* loader) const;
     InfoRet RetrieveInfoForMusicVideo(CFileItem* pItem,
                                       bool bDirNames,
                                       ADDON::ScraperPtr& scraper,
@@ -222,7 +599,8 @@ typedef struct SScanSettings
                                     const ADDON::ScraperPtr& scraper,
                                     bool useLocal,
                                     CGUIDialogProgress* progress = nullptr,
-                                    bool alreadyHasArt = false);
+                                    bool alreadyHasArt = false,
+                                    const FetchedGuide* guide = nullptr);
 
     /*! \brief Update the progress bar with the heading and line and check for cancellation
      \param progress CGUIDialogProgress bar
@@ -231,42 +609,6 @@ typedef struct SScanSettings
      \return true if the user has cancelled the scanner, false otherwise
      */
     bool ProgressCancelled(CGUIDialogProgress* progress, int heading, const std::string &line1);
-
-    /*! \brief Find a url for the given video using the given scraper
-     \param title title of the video to lookup
-     \param year year of the video to lookup
-     \param scraper scraper to use for the lookup
-     \param url [out] returned url from the scraper
-     \param progress CGUIDialogProgress bar
-     \return >0 on success, <0 on failure (cancellation), and 0 on no info found
-     */
-    int FindVideo(const std::string &title, int year, const ADDON::ScraperPtr &scraper, CScraperUrl &url, CGUIDialogProgress *progress);
-
-    /*! \brief Find a url for the given video using the given scraper
-     \param item the video to lookup
-     \param scraper scraper to use for the lookup
-     \param url [out] returned url from the scraper
-     \param progress CGUIDialogProgress bar
-     \return >0 on success, <0 on failure (cancellation), and 0 on no info found
-     */
-    int FindVideoUsingTag(CFileItem& item, const ADDON::ScraperPtr &scraper, CScraperUrl &url, CGUIDialogProgress *progress);
-
-    /*! \brief Retrieve detailed information for an item from an online source, optionally supplemented with local data
-     @todo sort out some better return codes.
-     \param pItem item to retrieve online details for.
-     \param uniqueIDs Unique IDs for additional information for scrapers.
-     \param url URL to use to retrieve online details.
-     \param scraper Scraper that handles parsing the online data.
-     \param nfoFile if set, we override the online data with the locally supplied data. Defaults to nullptr.
-     \param pDialog progress dialog to update and check for cancellation during processing. Defaults to nullptr.
-     \return true if information is found, false if an error occurred, the lookup was cancelled, or no information was found.
-     */
-    bool GetDetails(CFileItem* pItem,
-                    const ADDON::CScraper::UniqueIDs& uniqueIDs,
-                    CScraperUrl& url,
-                    const ADDON::ScraperPtr& scraper,
-                    VIDEO::IVideoInfoTagLoader* nfoFile = nullptr,
-                    CGUIDialogProgress* pDialog = nullptr);
 
     /*! \brief Extract episode and season numbers from a processed regexp
      \param reg Regular expression object with at least 2 matches
@@ -289,28 +631,6 @@ typedef struct SScanSettings
      \return true on success (1 match), false on failure (no matches)
      */
     bool GetEpisodeTitleFromRegExp(CRegExp& reg, EPISODE& episodeInfo);
-
-    /*! \brief Retrieve a "fast" hash of the given directory recursively (if available)
-     Performs a stat() on the directory, and uses modified time to create a "fast"
-     hash of each folder. If no modified time is available, the create time is used,
-     and if neither are available, an empty hash is returned.
-     In case exclude from scan expressions are present, the string array will be appended
-     to the md5 hash to ensure we're doing a re-scan whenever the user modifies those.
-     \param directory folder to hash (recursively)
-     \param excludes string array of exclude expressions
-     \return the md5 hash of the folder
-     */
-    std::string GetRecursiveFastHash(const std::string &directory, const std::vector<std::string> &excludes) const;
-
-    /*! \brief Decide whether a folder listing could use the "fast" hash
-     Fast hashing can be done whenever the folder contains no scannable subfolders, as the
-     fast hash technique uses modified time to determine when folder content changes, which
-     is generally not propagated up the directory tree.
-     \param items the directory listing
-     \param excludes string array of exclude expressions
-     \return true if this directory listing can be fast hashed, false otherwise
-     */
-    bool CanFastHash(const CFileItemList &items, const std::vector<std::string> &excludes) const;
 
     /*! \brief Queue a scanned directory to be cleaned, along with the paths holding its media
      A disc rip or archive is not anchored in the folder that was scanned but under a
@@ -337,18 +657,222 @@ typedef struct SScanSettings
                                   const ADDON::ScraperPtr& scraper,
                                   bool useLocal,
                                   const CVideoInfoTag& showInfo,
-                                  CGUIDialogProgress* pDlgProgress = nullptr);
+                                  CGUIDialogProgress* pDlgProgress = nullptr,
+                                  const FetchedGuide* fetchedGuide = nullptr);
+
+    //! \brief A show's episode guide, fetched by the first of its episodes that needs it, unless it
+    //! was fetched with the show
+    struct EpisodeGuide
+    {
+      std::mutex lock;
+      bool fetched{false};
+      bool failed{false};
+      EPISODELIST episodes;
+    };
+
+    //! \brief An episode a look-up found, to be written in its turn
+    struct FoundEpisode
+    {
+      //! The listed episode it was found for, which, as a reference, can't be left out
+      const EPISODE& source;
+      CFileItem item;
+      bool isFolder{false};
+      bool useLocal{true};
+      //! Whether its playlist is chosen when it is added, after those of the episodes before it
+      bool resolvePlaylist{false};
+      std::optional<PreparedVideo> prepared{};
+    };
+
+    //! \brief What looking up the episodes of a file found, for the scan thread to add
+    struct EpisodeLookup
+    {
+      std::vector<FoundEpisode> found;
+      unsigned int failedLookups{0};
+      //! The files of the episodes not added, and whether as their lookup failed
+      std::vector<std::pair<std::string, bool>> notAdded;
+    };
+
+    //! \brief What the look-ups of a show's episodes share
+    struct EpisodeLookups
+    {
+      const ADDON::ScraperPtr& scraper;
+      bool useLocal;
+      const CVideoInfoTag& showInfo;
+      //! How many of the episodes looked for each file holds
+      const std::unordered_map<std::string, int>& episodesOfFile;
+      //! The seasons the guide is fetched for, all where empty
+      const std::set<int>& seasons;
+      EpisodeGuide& guide;
+      CGUIDialogProgress* pDlgProgress;
+    };
+
+    /*! \brief Look the episodes of a file up, on any thread: their nfo, their entries in the show's
+     guide and their details, and prepare those not on a disc, which neither writes to the database
+     nor, but for the guide's fetch where the show has a dialog, shows a dialog
+     \param files the file's episodes, in the order listed
+     */
+    void LookUpEpisodes(const EpisodeLookups& show,
+                        const std::vector<EPISODELIST::const_iterator>& files,
+                        EpisodeLookup& lookup) const;
 
     enum class EpisodeResult
     {
       NO_MEDIA, //!< .nomedia file is present
       NO_FILES, //!< No episode candidate files found
       NO_EPISODES, //!< Episode candidate files found, but none could be parsed
-      NOT_CHANGED, //!< No new episodes found (directory hash unchanged)
+      NOT_CHANGED, //!< No new episodes found (its folders' records unchanged)
       FOUND_EPISODES //!< Episodes found
     };
 
     EpisodeResult EnumerateSeriesFolder(CFileItem* item, EPISODELIST& episodeList);
+
+    /*! \brief The episodes of the files listed for a show, of which a disc structure gives its index
+     \return whether any of the files could hold an episode
+     */
+    bool EnumerateShowFiles(CFileItemList& items, EPISODELIST& episodeList)
+    {
+      return EnumerateShowFiles(items, episodeList, m_regexpCache);
+    }
+    //! \brief As above, with a cache of the regular expressions of its own, as a look-up's thread has
+    bool EnumerateShowFiles(CFileItemList& items,
+                            EPISODELIST& episodeList,
+                            KODI::REGEXP::RegExpCache& regexps);
+
+    //! \brief As CVideoDatabase::GetScraperForPath(), from the rows of the path table the scan read
+    ADDON::ScraperPtr ScraperForPath(const std::string& path,
+                                     SScanSettings& settings,
+                                     bool& foundDirectly);
+    ADDON::ScraperPtr ScraperForPath(const std::string& path)
+    {
+      SScanSettings settings;
+      bool foundDirectly{false};
+      return ScraperForPath(path, settings, foundDirectly);
+    }
+    bool IsContentRoot(const std::string& folder);
+
+    /*! \brief A digest of everything that changes what a folder is scanned for, which its record is
+     stored with, so that a folder scanned otherwise before is scanned again
+     \param folder the folder, with a slash at its end
+     \return the digest, empty where the folder has no content
+     */
+    std::string FolderSettings(const std::string& folder) { return FolderSettingsOf(folder).scan; }
+
+    //! The digests of a folder's settings: as this scan has them, and as one adding extras has them
+    struct FolderSettingsDigests
+    {
+      std::string scan;
+      std::string addingExtras;
+    };
+    //! \brief The digests of a folder's settings, each empty where the folder has no content
+    const FolderSettingsDigests& FolderSettingsOf(const std::string& folder);
+    //! \brief The digest of a folder's settings, given whether extras are ignored
+    std::string FolderSettingsDigest(const ADDON::CScraper& scraper,
+                                     const SScanSettings& settings,
+                                     bool extrasIgnored) const;
+
+    //! \brief The listing of a folder, taken unless the scan took it already. Where the listing
+    //! gives a subfolder its own time (ListedTimeIsOwn()), that time is kept for FolderTime().
+    //! Taken on the scan's thread, and on a look-up's for a show looked up ahead. Virtual, so that a
+    //! test can fail one.
+    virtual std::shared_ptr<const CDirectorySnapshot> Snapshot(const std::string& folder);
+
+    //! \brief The modified time of a folder, as its parent's listing gave it or read now: the first
+    //! kept, where two threads read it at once
+    std::optional<int64_t> FolderTime(const std::string& folder);
+    static std::optional<int64_t> ReadModifiedTime(const std::string& path);
+
+    /*!
+     \brief Whether a listing gives each of its folders the folder's own modified time, so that
+     FolderTime() needn't read it again: an NFS listing does (with libnfs's directory cache off).
+     Elsewhere a folder's time in its parent's listing can lag behind its own, as on NTFS after a
+     file is added to it, so it is read from the folder itself.
+     */
+    virtual bool ListedTimeIsOwn(const std::string& folder) const;
+
+    //! \brief Whether a folder is an extras folder, or is below one
+    static bool IsInVideoExtrasFolder(const std::string& folder);
+    //! \brief Whether a folder of this name is part of the disc structure of the folder holding it
+    static bool IsDiscStructureFolder(std::string_view name);
+    //! \brief Whether a file of this name is a disc's index: INDEX.BDMV on a Blu-ray, INDEX.BDM on
+    //! an AVCHD disc
+    static bool IsDiscIndex(std::string_view name);
+    //! \brief Whether a folder is a show's disc structure folder holding the disc's index, below
+    //! which are only the disc's playlists and streams
+    bool HoldsDiscIndex(const CDirectorySnapshot& snapshot) const;
+
+    /*! \brief The folders of a listing that a scan looks into: neither hidden, nor an extras folder
+     a scan for movies ignores, nor part of the disc it holds (but in an extras folder, whose extras
+     are added from every folder below it), nor excluded.
+     \param tvShow whether the listing is of a show's folder, whose walk looks into a disc structure
+     down to the disc's index, and none of whose folders is excluded, as its episodes are tested by
+     their own paths
+     */
+    std::vector<std::string> ScannedSubfolders(const CDirectorySnapshot& snapshot,
+                                               const std::vector<std::string>& excludes,
+                                               bool tvShow = false);
+
+    //! \brief A record of a folder from its listing
+    FolderRecord RecordOf(const std::string& folder,
+                          const CDirectorySnapshot& snapshot,
+                          const std::vector<std::string>& excludes,
+                          bool tvShow = false);
+    /*! \brief The record stored of a folder. Where this scan ignores extras, one stored by a scan
+     adding them is taken for its own.
+     */
+    std::optional<FolderRecord> StoredRecord(const std::string& folder);
+    //! \brief The record of a folder, where it shows the folder unchanged without listing it
+    std::optional<FolderRecord> UnchangedRecord(const std::string& folder);
+    /*! \brief Whether a folder's record shows it unchanged, by its time or else by its listing
+     \param listing [out] the listing, where the folder had to be listed
+     */
+    bool FolderUnchanged(const std::string& folder,
+                         std::shared_ptr<const CDirectorySnapshot>& listing);
+
+    /*! \brief Whether a folder holds .nomedia, from its record where it is unchanged
+     \param list whether to list the folder, which a scan is about to, rather than look into it
+     */
+    bool FolderHasNoMedia(const std::string& folder, bool list = false);
+
+    /*! \brief Whether anything in a folder, or in a folder below it, has changed since their records
+     were stored. Only the folders with folders of their own to look into are listed.
+     */
+    bool FolderChanged(const std::string& folder, bool tvShow = false);
+
+    //! \brief The records of an extras folder and of the folders below it
+    FolderRecords ListFolderRecords(const std::string& folder);
+    /*!
+     \brief Store the records of folders in one transaction, unless one is open. Where it fails,
+     none is stored, and the next scan lists the folders again.
+     */
+    void StoreRecords(const FolderRecords& records);
+    /*! \brief Add the extras of an extras folder to the one movie of \p parent, and record its
+     folders once all of them could be listed, as they were listed before its extras were read, so
+     that their records show nothing added since
+     \return false where \p parent holds no single movie
+     */
+    bool AddExtrasFolder(const std::string& parent, const std::string& folder);
+
+    /*! \brief Add the extras folders beside a movie's disc that have changed since they were added
+     \param discFolder the listing of the folder holding the disc structure
+     \return whether an extras folder was added again, so may have lost an extra
+     */
+    bool AddExtrasBesideDisc(const CDirectorySnapshot& discFolder);
+
+    /*! \brief The files of a show that has changed, from a listing of each of its folders, and the
+     records of those folders
+     \return false where a folder of it couldn't be listed
+     */
+    bool CollectShowFiles(const std::string& folder,
+                          CFileItemList& files,
+                          FolderRecords& records,
+                          bool recorded = true);
+
+    void StoreShowRecords(const std::string& show);
+
+    //! \brief Forget the listings of a folder and of those below it, once the scan has left them
+    void ForgetListings(const std::string& folder);
+    //! \brief Forget what the look-ups listed of a folder and of those below it, once all are done
+    void ForgetLookUps(const std::string& folder);
     bool ProcessItemByVideoInfoTag(const CFileItem *item, EPISODELIST &episodeList);
 
     std::pair<VersionConversionResult, int> ProcessVideoVersion(VideoDbContentType itemType,
@@ -373,7 +897,7 @@ typedef struct SScanSettings
                                       bool useLocal);
 
     std::pair<InfoType, std::unique_ptr<IVideoInfoTagLoader>> ReadInfoTag(
-        CFileItem& item, const ADDON::ScraperPtr& scraper, bool lookInFolder, bool resetTag);
+        CFileItem& item, const ADDON::ScraperPtr& scraper, bool lookInFolder, bool resetTag) const;
 
     //! Sticky - never reset, so a scanner instance is good for one scan only
     std::atomic<bool> m_bStop{false};
@@ -381,8 +905,10 @@ typedef struct SScanSettings
     bool m_scanSubtree{false};
 
     //! Lookups so far that failed, rather than finding nothing. A directory in which one failed
-    //! isn't hashed, so that the next scan tries it again.
+    //! isn't recorded, so that the next scan tries it again.
     unsigned int m_failedLookups{0};
+    //! The archives (eg. rar://) the scan couldn't list
+    unsigned int m_unlistedArchives{0};
 
     //! What the scan did, logged once it has finished
     struct ScanSummary
@@ -411,8 +937,75 @@ typedef struct SScanSettings
     };
     ScanSummary m_summary;
 
+    //! \brief Count a video written, once committed, and announce it
+    void Added(ScanSummary::Item item, const CFileItem& video);
+
+    /*!
+     \brief The videos of a show written in one transaction while the scan has the next ready to
+     write, rather than a transaction each. The transaction is committed before the scan waits for
+     a video, reads a disc or calls the scraper, at the batch's limit, and as the batch ends, so that
+     the database isn't held while the scan waits on anything else. Each video is written after a
+     savepoint of its own, so that one that can't be written is undone alone. A video is counted
+     and announced once its transaction is committed.
+     */
+    class CWriteBatch
+    {
+    public:
+      explicit CWriteBatch(CVideoInfoScanner& scanner);
+      //! Commits the videos written
+      ~CWriteBatch();
+      CWriteBatch(const CWriteBatch&) = delete;
+      CWriteBatch& operator=(const CWriteBatch&) = delete;
+
+      //! \brief Begin the write of a video \return false where it can't be written in the batch
+      bool BeginVideo();
+      /*!
+       \brief End the write of a video
+       \param written whether it was written, else what was written of it is undone
+       \param item what the scan's summary counts of it
+       \param video the video, announced once committed
+       \return whether it is written, as it may have been committed at the batch's limit
+       */
+      bool EndVideo(bool written, ScanSummary::Item item, const CFileItem& video);
+      /*!
+       \brief Commit the videos written
+       \return false where the batch has failed: no video it held is written, and no more can be
+       */
+      bool Commit();
+
+    private:
+      //! \brief The transaction is lost, with the videos it held
+      void Abandon();
+
+      CVideoInfoScanner& m_scanner;
+      bool m_open{false};
+      bool m_failed{false};
+      std::chrono::steady_clock::time_point m_begun;
+      //! The videos written in the transaction, each with a copy to announce once committed
+      std::vector<std::pair<ScanSummary::Item, std::shared_ptr<const CFileItem>>> m_written;
+      size_t m_committed{0};
+      size_t m_transactions{0};
+    };
+
+    //! The most videos a batch writes in one transaction, and the longest it writes for
+    struct
+    {
+      size_t videos{100};
+      std::chrono::milliseconds time{1000};
+    } m_batchLimit;
+    //! Whether a batch is committed before the scan waits for the next video. Tests keep it open, to
+    //! know what it holds.
+    bool m_commitBeforeWaiting{true};
+    //! The most folders whose movies are looked up together (FOLDERS_LOOKED_UP_TOGETHER), which
+    //! tests lower
+    size_t m_foldersLookedUpTogether;
+    //! The transactions batches were committed in, or failed to be
+    unsigned int m_batchTransactions{0};
+
     SimilarVideoScanAction m_similarVideoAction{SimilarVideoScanAction::NONE};
     bool m_ignoreVideoExtras{false};
+    //! Whether hidden files are shown, which a scan reads once
+    bool m_showHidden{false};
 
     //! Whether RetrieveVideoInfo() leaves a movie's extras to AddMovieExtras()
     bool m_deferMovieExtras{false};
@@ -432,19 +1025,61 @@ typedef struct SScanSettings
     CVideoInfoScannerArt m_art;
     CVideoInfoScannerExtras m_extras{m_database, m_art};
 
+    /*!
+     \brief The gate the scan's calls to its scrapers go through, put on each of the scan's threads:
+     the call for the video being added goes first, then those of the videos looked up ahead of it,
+     in the order the scan adds them (see CVideoLookups::CPlace). Stop() lets those waiting through.
+     */
+    mutable ADDON::CScraperCalls m_scraperCalls{&CVideoLookups::Place};
+
+    //! The progress of the whole scan, by folder
+    CScanProgress m_progress;
+    //! The shows of a source counted as found, finished once their episodes are added
+    std::set<std::string, std::less<>> m_progressShows;
+
+    CScanPathTable m_pathTable{m_database};
+    //! Listings taken of folders the scan has yet to leave
+    std::unordered_map<std::string, std::shared_ptr<const CDirectorySnapshot>> m_snapshots;
+    //! The order the listings were taken in, the oldest let go of first
+    std::deque<std::string> m_snapshotOrder;
+    //! Held over the listings taken, which a look-up reads on its own thread \sa TakenSnapshot()
+    mutable std::mutex m_snapshotsLock;
+    //! The modified time of each folder, read before its listing
+    std::map<std::string, std::optional<int64_t>, std::less<>> m_listedTimes;
+    //! Held over the times, as a show looked up ahead is listed on a look-up's thread
+    std::mutex m_listedTimesLock;
     //! The file probed last, and its own streams, which its other episodes have too
     std::optional<std::pair<std::string, CStreamDetails>> m_lastProbed;
-    //! The folders of the files the scan has listed itself, whose listings the directory cache holds
-    //! as they were then \sa NoteListed()
+    //! The folders the scan has listed itself, whose listings the directory cache holds as they were
+    //! then, so that a video's subtitles are looked for in them \sa ListedFolder()
     std::set<std::string, std::less<>> m_listedFolders;
+    mutable std::mutex m_listedFoldersLock;
+
+    //! \brief The listing the scan took of a folder, where it still holds it, else nullptr; asked
+    //! from any thread
+    std::shared_ptr<const CDirectorySnapshot> TakenSnapshot(const std::string& folder) const
+    {
+      std::unique_lock lock(m_snapshotsLock);
+      const auto taken{m_snapshots.find(folder)};
+      return taken != m_snapshots.end() ? taken->second : nullptr;
+    }
+
+    //! Whether the scan has listed \p folder itself, asked from any thread
+    bool ListedFolder(const std::string& folder) const
+    {
+      std::unique_lock lock(m_listedFoldersLock);
+      return m_listedFolders.contains(folder);
+    }
+
+    mutable CFolderListings m_subtitleFolders;
+
+    //! The movies of the folder whose items are being added
+    const CVideoDatabase::FolderMovies* m_folderMovies{nullptr};
+    std::unordered_map<std::string, FolderSettingsDigests> m_folderSettings;
+    //! The records of the folders of each show, stored once its episodes are added
+    std::unordered_map<std::string, FolderRecords> m_showRecords;
 
   private:
-    /*!
-     * \brief Note the folders of the files a listing the scan has just taken holds, so that the
-     * subtitles of a video in one are looked for in that listing, from the directory cache
-     */
-    void NoteListed(const CFileItemList& items);
-
     /*!
      * \brief Count an item that wasn't added in the summary, and log it as an event
      * \param[in] type What the item is
@@ -473,20 +1108,28 @@ typedef struct SScanSettings
                                        std::string_view directory,
                                        std::function<void(const std::string&)> f);
 
+    //! \brief Read the editions known to the library, once
+    void LoadVideoVersionTypes();
+
     /*!
      * \brief Look for the name of an edition known to the library (ex. "Director's Cut") within the
-     *        name of the folder holding a disc. The longest match wins, and a match at the very
-     *        start of the folder name is ignored as that is a movie whose title is an edition name
-     *        (ex. "The Final Cut (2004)") rather than a version of another movie.
+     *        name of the folder holding a disc, once the editions have been read. The longest match
+     *        wins, and a match at the very start of the folder name is ignored as that is a movie
+     *        whose title is an edition name (ex. "The Final Cut (2004)") rather than a version of
+     *        another movie.
      * \param[in] folderName Name of the folder holding the disc
      * \return The edition's name as held in the library, empty if none was recognised
      */
-    std::string GetEditionFromFolderName(const std::string& folderName);
+    std::string FindEditionInFolderName(const std::string& folderName) const;
 
     mutable KODI::REGEXP::RegExpCache m_regexpCache;
 
     //! Editions known to the library, cached for the duration of a scan
     std::vector<std::string> m_videoVersionTypes;
     bool m_videoVersionTypesCached{false};
+
+    //! Last, so that its threads are joined before the members they use go. Mutable, as a look-up
+    //! drops a disc the scan turns out not to need.
+    mutable CDiscReadAhead m_discReadAhead{4, 2};
   };
   } // namespace KODI::VIDEO
