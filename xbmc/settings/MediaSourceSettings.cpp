@@ -25,6 +25,7 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 
 using KODI::MEDIA::MediaSection;
 
@@ -84,6 +85,7 @@ bool CMediaSourceSettings::Load()
 
 bool CMediaSourceSettings::Load(const std::string& file)
 {
+  std::unique_lock lock(m_critSection);
   Clear();
 
   if (!CFileUtils::Exists(file))
@@ -134,6 +136,7 @@ bool CMediaSourceSettings::Save(const std::string& file) const
 
 void CMediaSourceSettings::Clear()
 {
+  std::unique_lock lock(m_critSection);
   m_sections = {};
 }
 
@@ -174,6 +177,7 @@ bool CMediaSourceSettings::UpdateSource(MediaSection section,
                                         std::string_view strUpdateChild,
                                         const std::string& strUpdateValue)
 {
+  std::unique_lock lock(m_critSection);
   std::vector<CMediaSource>& shares = GetSources(section);
 
   for (auto& share : shares)
@@ -217,6 +221,7 @@ bool CMediaSourceSettings::DeleteSource(MediaSection section,
                                         std::string_view strPath,
                                         bool virtualSource /* = false */)
 {
+  std::unique_lock lock(m_critSection);
   std::vector<CMediaSource>& shares = GetSources(section);
 
   bool found = false;
@@ -240,6 +245,7 @@ bool CMediaSourceSettings::DeleteSource(MediaSection section,
 
 bool CMediaSourceSettings::AddShare(MediaSection section, const CMediaSource& share)
 {
+  std::unique_lock lock(m_critSection);
   std::vector<CMediaSource>& shares = GetSources(section);
 
   // translate dir and add to our current shares
@@ -277,6 +283,7 @@ bool CMediaSourceSettings::UpdateShare(MediaSection section,
                                        std::string_view oldName,
                                        const CMediaSource& share)
 {
+  std::unique_lock lock(m_critSection);
   std::vector<CMediaSource>& shares = GetSources(section);
 
   // update our current share list
@@ -300,6 +307,19 @@ bool CMediaSourceSettings::UpdateShare(MediaSection section,
 
   // Update our XML file as well
   return Save();
+}
+
+std::string CMediaSourceSettings::GetMatchingSourceName(MediaSection section,
+                                                        const std::string& path)
+{
+  std::unique_lock lock(m_critSection);
+  std::vector<CMediaSource>& sources{At(section).sources};
+  bool isSourceName{false};
+  const int source{CUtil::GetMatchingSource(path, sources, isSourceName)};
+  // A folder of the skin is matched as the second source, whether or not there is one
+  if (source >= 0 && source < static_cast<int>(sources.size()))
+    return sources[source].strName;
+  return {};
 }
 
 bool CMediaSourceSettings::GetSource(MediaSection section,
