@@ -13,12 +13,13 @@
 #include "threads/Thread.h"
 #include "video/TeletextDefines.h"
 
+class CDVDClock;
 class CDVDStreamInfo;
 
 class CDVDTeletextData : public CThread, public IDVDStreamPlayer
 {
 public:
-  explicit CDVDTeletextData(CProcessInfo &processInfo);
+  CDVDTeletextData(CDVDClock* clock, CProcessInfo& processInfo);
   ~CDVDTeletextData() override;
 
   bool CheckStream(CDVDStreamInfo &hints);
