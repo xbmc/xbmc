@@ -6,9 +6,11 @@ set(SOURCES TestBookmark.cpp
             TestSetTagLoaderNFO.cpp
             TestStacks.cpp
             TestVideoDatabase.cpp
+            TestVideoDatabaseActors.cpp
             TestVideoDatabaseContentGeometry.cpp
             TestVideoDatabaseDeclaredAspect.cpp
             TestVideoDatabaseGetResult.cpp
+            TestVideoDatabaseLinks.cpp
             TestVideoDatabaseMigration.cpp
             TestVideoDbPaths.cpp
             TestVideoDbUrl.cpp

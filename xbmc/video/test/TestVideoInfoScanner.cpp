@@ -931,6 +931,33 @@ TEST_F(TestVideoInfoScanner, AnAddedMovieIsAnnouncedByTypeAndId)
   EXPECT_EQ(1, announcements->CountUpdated(KODI::MEDIA::TYPE::MOVIE, m_db.GetMovieId(movie)));
 }
 
+TEST_F(TestVideoInfoScanner, AnActorWrittenWithAMovieNotAddedIsLookedUpAgain)
+{
+  // Undone fails once its cast is written, and Carol is then given the id Bob had
+  ASSERT_TRUE(m_db.ExecuteQuery("CREATE TRIGGER undo BEFORE UPDATE ON movie WHEN new.c00 = "
+                                "'Undone' BEGIN SELECT RAISE(ABORT, 'undone'); END"));
+  TestScanner scanner{m_settings};
+  const auto add{[this, &scanner](const std::string& title, const std::string& actor)
+                 {
+                   CFileItem item{File(m_root, title + ".mkv"), false};
+                   item.GetVideoInfoTag()->m_strTitle = title;
+                   SActorInfo cast;
+                   cast.strName = actor;
+                   item.GetVideoInfoTag()->m_cast.push_back(cast);
+                   return static_cast<int>(scanner.AddVideo(&item, nullptr, false, false, nullptr,
+                                                            true, ADDON::ContentType::MOVIES));
+                 }};
+  ASSERT_LT(add("Undone", "Bob"), 0);
+  ASSERT_GT(add("Carol", "Carol"), 0);
+
+  const int bob{add("Bob", "Bob")};
+
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, bob));
+  ASSERT_EQ(1u, tag.m_cast.size());
+  EXPECT_EQ("Bob", tag.m_cast[0].strName);
+}
+
 TEST_F(TestVideoInfoScanner, AMovieAddedToAScannedFolderIsFound)
 {
   Nfo(m_root, "First.nfo", "First");

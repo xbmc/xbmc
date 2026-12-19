@@ -427,6 +427,8 @@ typedef struct SScanSettings
     std::set<int> m_pathsToClean;
     std::shared_ptr<CAdvancedSettings> m_advancedSettings;
     CVideoDatabase::ScraperCache m_scraperCache;
+    //! The actors the scan has written, as its videos share their casts, directors and writers
+    CVideoDatabase::ActorCache m_actors;
 
     //! The artwork side of the scan
     CVideoInfoScannerArt m_art;
