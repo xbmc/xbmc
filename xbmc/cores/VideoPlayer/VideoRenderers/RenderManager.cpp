@@ -1163,6 +1163,11 @@ void CRenderManager::PrepareNextRender()
               frameOnScreen, renderPts, nextFramePts, (renderPts - nextFramePts),
               renderPts >= nextFramePts, m_forceNext);
 
+  // With clock sync, renderPts already selects the refresh nearest to the picture's pts. Taking
+  // the picture one refresh earlier is only right if it is blended with the previous one.
+  const bool allowEarly = !m_clockSync.m_enabled ||
+                          (m_pRenderer && m_pRenderer->Supports(RENDERFEATURE_FRAME_BLENDING));
+
   bool combined = false;
   if (m_presentsourcePast >= 0)
   {
@@ -1218,7 +1223,7 @@ void CRenderManager::PrepareNextRender()
 
     m_playerPort->UpdateRenderBuffers(m_queued.size(), m_discard.size(), m_free.size());
   }
-  else if (!combined && renderPts > (nextFramePts - frametime))
+  else if (!combined && allowEarly && renderPts > (nextFramePts - frametime))
   {
     m_lateframes = 0;
     m_presentstep = PRESENT_FLIP;
