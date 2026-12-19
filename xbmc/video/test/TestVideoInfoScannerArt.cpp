@@ -10,6 +10,7 @@
 #include "MediaSource.h"
 #include "ServiceBroker.h"
 #include "TextureCache.h"
+#include "filesystem/BlurayDiscCache.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
@@ -39,6 +40,10 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+
+#if defined(TARGET_POSIX)
+#include <unistd.h>
+#endif
 
 using namespace KODI::VIDEO;
 
@@ -90,6 +95,10 @@ protected:
     m_settings.host = CSpecialProtocol::TranslatePath("special://temp/");
     ASSERT_EQ(CDatabase::ConnectionState::STATE_CONNECTED, m_db.Connect(DB_NAME, m_settings, true));
 
+    // The test environment has no cache of what discs hold, which a look-up reading a disc fills
+    m_previousDiscCache = CServiceBroker::GetBlurayDiscCache();
+    CServiceBroker::RegisterBlurayDiscCache(std::make_shared<XFILE::CBlurayDiscCache>());
+
     // One of the test's own, so a scan's announcements go nowhere
     m_previousAnnouncementManager = CServiceBroker::GetAnnouncementManager();
     CServiceBroker::RegisterAnnouncementManager(
@@ -134,6 +143,10 @@ protected:
     CServiceBroker::UnregisterAnnouncementManager();
     if (m_previousAnnouncementManager)
       CServiceBroker::RegisterAnnouncementManager(m_previousAnnouncementManager);
+    if (m_previousDiscCache)
+      CServiceBroker::RegisterBlurayDiscCache(m_previousDiscCache);
+    else
+      CServiceBroker::UnregisterBlurayDiscCache();
 
     m_db.Close();
     XFILE::CFile::Delete(m_settings.host + DB_NAME + ".db");
@@ -345,6 +358,7 @@ protected:
   CVideoDatabase m_db;
   std::shared_ptr<ANNOUNCEMENT::CAnnouncementManager> m_previousAnnouncementManager;
   std::shared_ptr<CJobManager> m_previousJobManager;
+  std::shared_ptr<XFILE::CBlurayDiscCache> m_previousDiscCache;
   const bool m_extractThumb{Settings()->GetBool(CSettings::SETTING_MYVIDEOS_EXTRACTTHUMB)};
   const bool m_retrieveAllArt{
       Settings()->GetBool(CSettings::SETTING_VIDEOLIBRARY_RETRIEVEALLARTONEXPORT)};
@@ -355,6 +369,30 @@ protected:
       Settings()->GetList(CSettings::SETTING_VIDEOLIBRARY_MOVIEART_WHITELIST)};
 };
 } // namespace
+
+#if defined(TARGET_POSIX)
+// An actors folder that couldn't be listed is listed again by the next video, rather than taken as
+// holding no thumbs for the rest of the scan
+TEST_F(TestVideoInfoScannerArt, AnActorsFolderThatCouldntBeListedIsListedAgain)
+{
+  if (geteuid() == 0)
+    GTEST_SKIP() << "root lists a folder whatever its permissions";
+  const std::string actors{Folder(m_root, ".actors")};
+  const std::string thumb{File(actors, "Actor_Name.jpg")};
+  const std::filesystem::path folder{actors};
+  const CVideoInfoScannerArt art;
+  std::vector<SActorInfo> cast(1);
+  cast[0].strName = "Actor Name";
+
+  std::filesystem::permissions(folder, std::filesystem::perms::none);
+  art.FetchActorThumbs(cast, actors);
+  std::filesystem::permissions(folder, std::filesystem::perms::owner_all);
+  ASSERT_EQ("", cast[0].thumb);
+
+  art.FetchActorThumbs(cast, actors);
+  EXPECT_EQ(thumb, cast[0].thumb);
+}
+#endif
 
 TEST_F(TestVideoInfoScannerArt, EachVersionOfABlurayRipHasItsOwnArtBesideBDMV)
 {
