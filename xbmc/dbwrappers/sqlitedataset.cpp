@@ -418,7 +418,7 @@ int SqliteDatabase::postconnect()
     throw DbErrors("Cannot execute postconnect actions: no active connection...");
 
   static const char* sqlcmd{
-      "PRAGMA cache_size=4096; PRAGMA synchronous='NORMAL'; PRAGMA count_changes='OFF';"};
+      "PRAGMA cache_size=2048; PRAGMA synchronous='NORMAL'; PRAGMA count_changes='OFF';"};
   if (setErr(sqlite3_exec(getHandle(), sqlcmd, nullptr, nullptr, nullptr), sqlcmd) != SQLITE_OK)
   {
     throw DbErrors("%s", getErrorMsg());
