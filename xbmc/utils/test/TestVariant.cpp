@@ -449,3 +449,36 @@ TEST(TestVariant, ConstNullVariant_cant_be_changed)
   EXPECT_EQ(CVariant::VariantTypeConstNull, CVariant::ConstNullVariant.type());
   EXPECT_EQ(CVariant::VariantTypeConstNull, c3.type());
 }
+
+TEST(TestVariant, DeeplyNestedContainersAreDestroyedSafely)
+{
+  constexpr unsigned int depth = 300000;
+
+  {
+    CVariant root(CVariant::VariantTypeArray);
+    CVariant* current = &root;
+    for (unsigned int i = 0; i < depth; ++i)
+    {
+      current->push_back(CVariant(CVariant::VariantTypeArray));
+      current = &((*current)[(*current).size() - 1]);
+    }
+
+    root.clear();
+    EXPECT_TRUE(root.isArray());
+    EXPECT_EQ(0U, root.size());
+  }
+
+  {
+    CVariant root(CVariant::VariantTypeObject);
+    CVariant* current = &root;
+    for (unsigned int i = 0; i < depth; ++i)
+    {
+      (*current)["child"] = CVariant(CVariant::VariantTypeObject);
+      current = &(*current)["child"];
+    }
+
+    root.clear();
+    EXPECT_TRUE(root.isObject());
+    EXPECT_EQ(0U, root.size());
+  }
+}
