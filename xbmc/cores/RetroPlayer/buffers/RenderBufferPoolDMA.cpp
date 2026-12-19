@@ -8,8 +8,11 @@
 
 #include "RenderBufferPoolDMA.h"
 
+#include "RenderBufferDMA.h"
+#include "ServiceBroker.h"
 #include "cores/RetroPlayer/rendering/RenderVideoSettings.h"
 #include "cores/RetroPlayer/rendering/VideoRenderers/RPRendererDMAUtils.h"
+#include "messaging/ApplicationMessenger.h"
 
 #include <drm_fourcc.h>
 
@@ -48,4 +51,36 @@ bool CRenderBufferPoolDMA::ConfigureInternal()
   }
 
   return false;
+}
+
+void CRenderBufferPoolDMA::Return(IRenderBuffer* buffer)
+{
+  // Creating a fence flushes the GUI's rendering, so a drawn buffer is fenced
+  // by FlushRendered() between frames
+  if (static_cast<CRenderBufferDMA*>(buffer)->IsRenderPending())
+  {
+    std::unique_lock lock(m_pendingMutex);
+    m_pending.emplace_back(buffer);
+    return;
+  }
+
+  CBaseRenderBufferPool::Return(buffer);
+}
+
+void CRenderBufferPoolDMA::FlushRendered()
+{
+  if (!CServiceBroker::GetAppMessenger()->IsProcessThread())
+    return;
+
+  std::vector<std::unique_ptr<IRenderBuffer>> pending;
+  {
+    std::unique_lock lock(m_pendingMutex);
+    pending.swap(m_pending);
+  }
+
+  for (auto& buffer : pending)
+  {
+    static_cast<CRenderBufferDMA*>(buffer.get())->FenceRendered();
+    CBaseRenderBufferPool::Return(buffer.release());
+  }
 }
