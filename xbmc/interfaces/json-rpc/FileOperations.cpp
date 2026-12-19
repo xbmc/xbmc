@@ -17,6 +17,7 @@
 #include "Util.h"
 #include "VideoLibrary.h"
 #include "filesystem/Directory.h"
+#include "filesystem/File.h"
 #include "media/MediaLockState.h"
 #include "playlists/PlayListFileItemClassify.h"
 #include "settings/AdvancedSettings.h"
@@ -360,8 +361,15 @@ bool CFileOperations::FillFileItem(
   return status;
 }
 
-bool CFileOperations::FillFileItemList(const CVariant &parameterObject, CFileItemList &list)
+bool CFileOperations::FillFileItemList(const CVariant& parameterObject,
+                                       CFileItemList& list,
+                                       std::set<std::string>* visitedPaths)
 {
+  // a link to an enclosing directory can list with that directory's own path
+  std::set<std::string> visited;
+  if (!visitedPaths)
+    visitedPaths = &visited;
+
   if (parameterObject.isMember("directory"))
   {
     std::string media =  parameterObject["media"].asString();
@@ -370,6 +378,26 @@ bool CFileOperations::FillFileItemList(const CVariant &parameterObject, CFileIte
     std::string strPath = parameterObject["directory"].asString();
     if (!strPath.empty())
     {
+      std::string listedDirectory{strPath};
+      URIUtils::RemoveSlashAtEnd(listedDirectory);
+      if (!visitedPaths->insert(listedDirectory).second)
+        return true;
+
+      // a directory link lists under its own path but resolves to the target's inode;
+      // NFSv4 reports a zero device id, where inode numbers collide across filesystems
+      if (URIUtils::IsHD(listedDirectory) || URIUtils::IsNfs(listedDirectory))
+      {
+        struct __stat64 statBuffer;
+        if (CFile::Stat(listedDirectory, &statBuffer) == 0 && statBuffer.st_dev != 0 &&
+            statBuffer.st_ino != 0 &&
+            !visitedPaths
+                 ->insert(StringUtils::Format("inode:{}:{}",
+                                              static_cast<unsigned long long>(statBuffer.st_dev),
+                                              static_cast<unsigned long long>(statBuffer.st_ino)))
+                 .second)
+          return true;
+      }
+
       CFileItemList items;
       const MediaSection section{MediaSectionFromName(media).value_or(MediaSection::FILES)};
       const std::vector<std::string> regexps{CServiceBroker::GetSettingsComponent()
@@ -409,13 +437,13 @@ bool CFileOperations::FillFileItemList(const CVariant &parameterObject, CFileIte
           }
         }
 
-        if (parameterObject.isMember("recursive") && parameterObject["recursive"].isBoolean())
+        if (parameterObject["recursive"].asBoolean())
         {
           for (int i = 0; i < filteredDirectories.Size(); i++)
           {
             CVariant val = parameterObject;
             val["directory"] = filteredDirectories[i]->GetPath();
-            FillFileItemList(val, list);
+            FillFileItemList(val, list, visitedPaths);
           }
         }
 
