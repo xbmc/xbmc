@@ -60,7 +60,14 @@ public:
    */
   static void AddExternalSubtitles(CFileItem& item, CStreamDetails streams, int listingFlags = 0);
 
-  //! \param fileFlags as for GetFileStreamDetails()
+  /*!
+   * @brief Probe the duration of a file
+   * @param fileFlags as for GetFileStreamDetails()
+   * @note The probe runs on a worker, which is given up on after 30 s, and 5 s on the application
+   * thread for the other probes, but not for this one on the application thread: it opens the parts
+   * of a stack to play, and playback fails without their durations, so it waits as long as the
+   * parts take to open, unless the application stops.
+   */
   static bool GetFileDuration(const std::string& path, int& duration, unsigned int fileFlags = 0);
 
   /*!
@@ -88,8 +95,24 @@ public:
                                    const VideoPacketReader& readPackets,
                                    CStreamDetailVideo& details);
 
+  /*!
+   * @brief Stop the probes for good at shutdown, and wait for the workers to end
+   * @return false if workers are still blocked in I/O, which the services they use must outlive
+   */
+  static bool StopProbes();
+  //! Whether StopProbes() left workers blocked in I/O
+  static bool ProbesStillBlocked();
+
 private:
   //! \param fileFlags as for GetFileStreamDetails()
+  static bool ProbeFileDuration(const std::string& path, int& duration, unsigned int fileFlags);
+  static bool ProbeFileStreamDetails(CFileItem* pItem,
+                                     int listingFlags,
+                                     CStreamDetails* probed,
+                                     unsigned int fileFlags);
+  static std::unique_ptr<CTexture> ProbeThumbToTexture(const CFileItem& fileItem,
+                                                       int chapterNumber);
+
   static bool DemuxerToStreamDetails(const std::shared_ptr<CDVDInputStream>& pInputStream,
                                      CDVDDemux* pDemux,
                                      CStreamDetails& details,

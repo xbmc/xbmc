@@ -10,6 +10,7 @@
 #include "FileItem.h"
 #include "FileItemList.h"
 #include "test/MtTestUtils.h"
+#include "threads/CancellationScope.h"
 #include "threads/Event.h"
 
 #include <atomic>
@@ -38,6 +39,15 @@ public:
       m_lookupStarted.Set();
       m_continueLookup.Wait();
     }
+    if (item == m_waitForCancelOf)
+    {
+      // stands for a probe blocked in I/O, which only gives up when it is told to
+      m_lookupStarted.Set();
+      const auto end{std::chrono::steady_clock::now() + 10s};
+      while (!CCancellationScope::IsCancelled() && std::chrono::steady_clock::now() < end)
+        std::this_thread::sleep_for(10ms);
+      m_cancelled = CCancellationScope::IsCancelled();
+    }
     return Record("lookup:", *item);
   }
 
@@ -48,6 +58,8 @@ public:
   }
 
   const CFileItem* m_blockLookupOf{nullptr};
+  const CFileItem* m_waitForCancelOf{nullptr};
+  std::atomic<bool> m_cancelled{false};
   CEvent m_lookupStarted;
   CEvent m_continueLookup;
 
@@ -147,4 +159,60 @@ TEST(TestBackgroundInfoLoader, ItemHeldTwiceIsLoadedAfterBothHolds)
   ASSERT_TRUE(ConditionPoll::poll([&loader] { return !loader.IsLoading(); }));
   EXPECT_EQ(loader.Calls(),
             (std::vector<std::string>{"cached:b", "lookup:b", "cached:a", "lookup:a"}));
+}
+
+TEST(TestBackgroundInfoLoader, HoldCancelsLoadInProgress)
+{
+  CFileItemList items;
+  AddItems(items);
+  CRecordingLoader loader;
+  loader.m_waitForCancelOf = items[0].get();
+  loader.Load(items);
+  ASSERT_TRUE(loader.m_lookupStarted.Wait(5s));
+
+  // the load of the held item is blocked: the hold has to get it to give up, not wait for it
+  const auto start{std::chrono::steady_clock::now()};
+  {
+    const CBackgroundInfoLoader::CItemHold hold{loader, items[0].get()};
+    EXPECT_LT(std::chrono::steady_clock::now() - start, 5s);
+    EXPECT_TRUE(loader.m_cancelled);
+  }
+  ASSERT_TRUE(ConditionPoll::poll([&loader] { return !loader.IsLoading(); }));
+}
+
+TEST(TestBackgroundInfoLoader, HoldDoesNotCancelLoadOfOtherItem)
+{
+  CFileItemList items;
+  AddItems(items);
+  CRecordingLoader loader;
+  loader.m_blockLookupOf = items[0].get();
+  loader.Load(items);
+  ASSERT_TRUE(loader.m_lookupStarted.Wait(5s));
+
+  {
+    const CBackgroundInfoLoader::CItemHold hold{loader, items[1].get()};
+    EXPECT_FALSE(loader.m_cancelled);
+  }
+  loader.m_continueLookup.Set();
+  ASSERT_TRUE(ConditionPoll::poll([&loader] { return !loader.IsLoading(); }));
+}
+
+TEST(TestBackgroundInfoLoader, StopAsyncCancelsLoadInProgress)
+{
+  CFileItemList items;
+  AddItems(items);
+  CRecordingLoader loader;
+  loader.m_waitForCancelOf = items[0].get();
+  loader.Load(items);
+  ASSERT_TRUE(loader.m_lookupStarted.Wait(5s));
+
+  // as when an item is played from the list the loader is probing: stop, then hold the item
+  const auto start{std::chrono::steady_clock::now()};
+  loader.StopAsync();
+  {
+    const CBackgroundInfoLoader::CItemHold hold{loader, items[0].get()};
+    EXPECT_LT(std::chrono::steady_clock::now() - start, 5s);
+    EXPECT_TRUE(loader.m_cancelled);
+  }
+  loader.StopThread();
 }

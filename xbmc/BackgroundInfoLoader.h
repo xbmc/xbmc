@@ -43,13 +43,18 @@ public:
   virtual bool LoadItemLookup(CFileItem* pItem) { return false; }
 
   void StopThread(); // will actually stop the loader thread.
-  void StopAsync();  // will ask loader to stop as soon as possible, but not block
+  /*!
+   \brief Asks the loader to stop as soon as possible, without blocking. The item it is loading
+   is asked to give up too (see CCancellationScope), as that load may be blocked in I/O.
+   */
+  void StopAsync();
 
   /*!
    \brief Keeps the loader thread away from an item for as long as it lives, so that another thread
    can read or change the item meanwhile. Waits only while the loader thread is working on that
-   very item. The loader thread puts a held item aside and goes on with the other items, and loads
-   it between them once it is released, at the latest after them.
+   very item, which it is asked to give up (see CCancellationScope): a load blocked in I/O is
+   abandoned after a moment, not waited for. The loader thread puts a held item aside and goes on
+   with the other items, and loads it between them once it is released, at the latest after them.
    \note The item has to outlive the hold. A null item is not held.
    \note While the loader thread waits for a held item after the others, only stopping the loader
    wakes it; an abort of the progress callback does not.
@@ -106,6 +111,8 @@ private:
   ItemState ProcessItem(Stage stage, CFileItem* item, bool waitWhileHeld);
   ItemState BeginItem(const CFileItem* item, bool waitWhileHeld);
   void EndItem();
+  //! \return whether the load of \p item, running on the loader thread, is to be given up
+  bool IsLoadCancelled(const CFileItem* item);
 
   XbmcThreads::ConditionVariable m_itemChanged;
   const CFileItem* m_currentItem{nullptr}; //!< item the loader thread is working on

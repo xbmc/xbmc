@@ -12,6 +12,7 @@
 #include "FileItemList.h"
 #include "URL.h"
 #include "application/Application.h"
+#include "threads/CancellationScope.h"
 #include "threads/Thread.h"
 #include "utils/log.h"
 
@@ -173,7 +174,14 @@ CBackgroundInfoLoader::ItemState CBackgroundInfoLoader::ProcessItem(Stage stage,
   const char* name{stage == Stage::CACHED ? "LoadItemCached" : "LoadItemLookup"};
   try
   {
-    const bool loaded{stage == Stage::CACHED ? LoadItemCached(item) : LoadItemLookup(item)};
+    bool loaded{false};
+    {
+      // The load may block in I/O, so it is told to give up when the loader is stopped or when
+      // another thread asks for this very item (CItemHold), neither of which it could see
+      // otherwise
+      const CCancellationScope cancellation{[this, item] { return IsLoadCancelled(item); }};
+      loaded = stage == Stage::CACHED ? LoadItemCached(item) : LoadItemLookup(item);
+    }
     if (loaded && m_pObserver)
       m_pObserver->OnItemLoaded(item);
   }
@@ -246,6 +254,12 @@ CBackgroundInfoLoader::ItemState CBackgroundInfoLoader::BeginItem(const CFileIte
 
   m_currentItem = item;
   return ItemState::STARTED;
+}
+
+bool CBackgroundInfoLoader::IsLoadCancelled(const CFileItem* item)
+{
+  std::unique_lock lock(m_itemLock);
+  return m_bStop || std::ranges::find(m_heldItems, item) != m_heldItems.end();
 }
 
 void CBackgroundInfoLoader::EndItem()
