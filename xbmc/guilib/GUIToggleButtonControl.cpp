@@ -53,7 +53,7 @@ void CGUIToggleButtonControl::ProcessToggle(unsigned int currentTime)
   changed |= m_label.SetText(GetDescription());
   changed |= m_label.SetColor(GetTextColor());
   changed |= m_label.SetScrolling(HasFocus());
-  changed |= m_label.Process(currentTime);
+  m_label.Process(currentTime, *this);
 
   if (changed)
     MarkDirtyRegion();
