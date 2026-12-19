@@ -121,7 +121,7 @@ public:
   static RESOLUTION ChooseBestResolution(float fps, int width, int height, bool is3D);
 
   /*!
-   * \brief Find the mode of the current screen size with the refresh rate closest to fps
+   * \brief Find the mode of the GUI's screen size with the refresh rate closest to fps
    *
    * Considers the whitelisted modes, or every mode if the whitelist is empty.
    *
