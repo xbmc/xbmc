@@ -225,7 +225,7 @@ void CAESinkXAudio::Deinitialize()
 
 void CAESinkXAudio::GetDelay(AEDelayStatus& status)
 {
-  if (!m_initialized)
+  if (!m_initialized || m_isDirty)
   {
     status.SetDelay(0.0);
     return;
@@ -261,6 +261,10 @@ unsigned int CAESinkXAudio::AddPackets(uint8_t **data, unsigned int frames, unsi
 {
   if (!m_initialized)
     return 0;
+
+  // Voice in unknown state due to previous failure, signal AE to tear down the sink
+  if (m_isDirty)
+    return INT_MAX;
 
   HRESULT hr = S_OK;
 
@@ -889,6 +893,7 @@ void CAESinkXAudio::Drain()
       {
         CLog::LogF(LOGERROR, "error {} while waiting for queued buffers to drain.", waitRc);
       }
+      m_isDirty = true;
     }
 
     StopAndFlush();
@@ -900,6 +905,8 @@ void CAESinkXAudio::Drain()
 void CAESinkXAudio::StopAndFlush()
 {
   m_running = false;
+  m_sinkFrames = 0;
+
   if (!m_sourceVoice)
     return;
 
@@ -913,12 +920,10 @@ void CAESinkXAudio::StopAndFlush()
     if (WAIT_OBJECT_0 != WaitForSingleObject(m_voiceCallback.mBufferEnd.get(), 500))
     {
       CLog::LogF(LOGERROR, "timeout waiting for buffer flush - possible buffer memory leak");
+      m_isDirty = true;
       break;
     }
   }
-
-  m_sinkFrames = 0;
-  m_framesInBuffers = 0;
 }
 
 bool CAESinkXAudio::AddEndOfStreamPacket()
