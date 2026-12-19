@@ -22,13 +22,19 @@
 
 precision mediump float;
 
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+#define TEX_PREC highp
+#else
+#define TEX_PREC mediump
+#endif
+
 uniform sampler2D m_sampY;
 uniform sampler2D m_sampU;
 uniform sampler2D m_sampV;
-varying vec2 m_cordY;
-varying vec2 m_cordU;
-varying vec2 m_cordV;
-uniform vec2 m_step;
+varying TEX_PREC vec2 m_cordY;
+varying TEX_PREC vec2 m_cordU;
+varying TEX_PREC vec2 m_cordV;
+uniform TEX_PREC vec2 m_step;
 uniform mat4 m_yuvmat;
 uniform mat3 m_primMat;
 uniform float m_gammaDstInv;
@@ -66,10 +72,10 @@ void main()
 
 #elif defined(XBMC_YUY2) || defined(XBMC_UYVY)
 
-  vec2 stepxy = m_step;
-  vec2 pos    = m_cordY;
-  pos         = vec2(pos.x - stepxy.x * 0.25, pos.y);
-  vec2 f      = fract(pos / stepxy);
+  TEX_PREC vec2 stepxy = m_step;
+  TEX_PREC vec2 pos    = m_cordY;
+  pos                  = vec2(pos.x - stepxy.x * 0.25, pos.y);
+  TEX_PREC vec2 f      = fract(pos / stepxy);
 
   //y axis will be correctly interpolated by opengl
   //x axis will not, so we grab two pixels at the center of two columns and interpolate ourselves
@@ -99,10 +105,10 @@ void main()
   // 16-bit). Mesa imports DRM_FORMAT_Y210/Y212/Y216 as GL_RGBA16; channels
   // map RGBA -> Y0, Cb, Y1, Cr. Each texel spans two luma samples sharing
   // one chroma pair, like YUY2 but in wider channels.
-  vec2 stepxy = m_step;
-  vec2 pos    = m_cordY;
-  pos         = vec2(pos.x - stepxy.x * 0.25, pos.y);
-  vec2 f      = fract(pos / stepxy);
+  TEX_PREC vec2 stepxy = m_step;
+  TEX_PREC vec2 pos    = m_cordY;
+  pos                  = vec2(pos.x - stepxy.x * 0.25, pos.y);
+  TEX_PREC vec2 f      = fract(pos / stepxy);
 
   vec4 c1 = texture2D(m_sampY, vec2(pos.x + (0.5 - f.x) * stepxy.x, pos.y));
   vec4 c2 = texture2D(m_sampY, vec2(pos.x + (1.5 - f.x) * stepxy.x, pos.y));
