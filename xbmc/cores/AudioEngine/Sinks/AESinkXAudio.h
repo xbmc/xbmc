@@ -1,5 +1,5 @@
 /*
- *  Copyright (C) 2010-2018 Team Kodi
+ *  Copyright (C) 2010-2026 Team Kodi
  *  This file is part of Kodi - https://kodi.tv
  *
  *  SPDX-License-Identifier: GPL-2.0-or-later
@@ -86,9 +86,8 @@ private:
       STDMETHOD_(void, OnBufferStart)(void*) override {}
       STDMETHOD_(void, OnBufferEnd)(void* context) override
       {
+        delete static_cast<struct buffer_ctx*>(context);
         SetEvent(mBufferEnd.get());
-        struct buffer_ctx *ctx = static_cast<struct buffer_ctx*>(context);
-        delete ctx;
       }
 
       STDMETHOD_(void, OnLoopEnd)(void*) override {}
@@ -123,6 +122,12 @@ private:
      * \return the new buffer
      */
     XAUDIO2_BUFFER BuildXAudio2Buffer(uint8_t** data, unsigned int frames, unsigned int offset);
+
+    /*!
+     * \brief Stop the voice, flush its queued buffers and wait for the buffer end callbacks.
+     *        Errors and timeouts flag the sink as dirty, which will trigger a tear down.
+     */
+    void StopAndFlush();
 
     Microsoft::WRL::ComPtr<IXAudio2> m_xAudio2;
     IXAudio2MasteringVoice* m_masterVoice{nullptr};
