@@ -142,6 +142,12 @@ CFileItem::CFileItem(const CVideoInfoTag& movie)
   SetFromVideoInfoTag(movie);
 }
 
+CFileItem::CFileItem(std::string_view path, const CVideoInfoTag& tag) : CFileItem(tag)
+{
+  m_strPath = path;
+  m_urlPathValid.store(false, std::memory_order_release);
+}
+
 void CFileItem::FillMusicInfoTag(const std::shared_ptr<const CPVREpgInfoTag>& tag)
 {
   CMusicInfoTag* musictag = GetMusicInfoTag(); // create (!) the music tag.
@@ -324,7 +330,7 @@ CFileItem::CFileItem(std::string_view path, const std::shared_ptr<CPVRProvider>&
   FillInMimeType(false);
 }
 
-CFileItem::CFileItem(const CArtist& artist) : m_strPath(artist.strArtist)
+CFileItem::CFileItem(std::string_view path, const CArtist& artist) : m_strPath(path)
 {
   SetLabel(artist.strArtist);
   SetFolder(true);

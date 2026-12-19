@@ -9447,9 +9447,8 @@ bool CVideoDatabase::GetMoviesByWhere(
           if (!IsUnlocked(movie.m_strPath))
             return nullptr;
 
-          const auto item{std::make_shared<CFileItem>(movie)};
-
           CVideoDbUrl itemUrl{videoUrl};
+          bool hybridFolder{false};
           if (videoVersionNav)
           {
             itemUrl.AppendPath(std::to_string(movie.m_iDbId));
@@ -9460,14 +9459,7 @@ bool CVideoDatabase::GetMoviesByWhere(
             if (!items.HasProperty(ITEM::PROPERTY::CUSTOM_TITLE))
               items.SetProperty(ITEM::PROPERTY::CUSTOM_TITLE, movie.GetTitle());
 
-            if (movie.IsDefaultVideoVersion())
-              item->Select(true);
-
             itemUrl.AppendPath(std::to_string(movie.m_iFileId));
-
-            // Adjust item fields
-            // Use asset name as label instead of the movie name
-            item->SetLabel(movie.GetAssetInfo().GetTitle());
           }
           else
           {
@@ -9491,13 +9483,26 @@ bool CVideoDatabase::GetMoviesByWhere(
               // the versions and a virtual Extras folder (special assetType -2 value).
               static std::string hybridFolderPath{
                   std::to_string(static_cast<int>(VideoAssetType::VERSIONSANDEXTRASFOLDER)) + "/"};
-              item->SetProperty(ITEM::PROPERTY::IS_HYBRID_FOLDER, true);
-              item->SetFolder(true);
+              hybridFolder = true;
               itemUrl.AppendPath(hybridFolderPath);
             }
           }
 
-          item->SetPath(itemUrl.ToString());
+          const auto item{std::make_shared<CFileItem>(itemUrl.ToString(), movie)};
+          if (!videoVersionNav && assetsNav)
+          {
+            if (movie.IsDefaultVideoVersion())
+              item->Select(true);
+
+            // Adjust item fields
+            // Use asset name as label instead of the movie name
+            item->SetLabel(movie.GetAssetInfo().GetTitle());
+          }
+          if (hybridFolder)
+          {
+            item->SetProperty(ITEM::PROPERTY::IS_HYBRID_FOLDER, true);
+            item->SetFolder(true);
+          }
           item->SetDynPath(std::move(movie.m_strFileNameAndPath));
 
           item->SetOverlayImage(movie.GetPlayCount() > 0 ? CGUIListItem::ICON_OVERLAY_WATCHED
@@ -9544,17 +9549,15 @@ bool CVideoDatabase::GetTvShowsByWhere(const std::string& strBaseDir, const Filt
                         return [this, videoUrl](const dbiplus::sql_record* record, int details,
                                                 CFileItemList& items) -> CVideoInfoTag*
                         {
-                          auto pItem = std::make_shared<CFileItem>();
+                          CVideoDbUrl itemUrl = videoUrl;
+                          std::string path = StringUtils::Format("{}/", record->at(0).get_asInt());
+                          itemUrl.AppendPath(path);
+                          auto pItem = std::make_shared<CFileItem>(itemUrl.ToString(), true);
                           CVideoInfoTag movie = GetDetailsForTvShow(record, details, pItem.get());
                           if (!IsUnlocked(movie.m_strPath))
                             return nullptr;
 
                           pItem->SetFromVideoInfoTag(movie);
-
-                          CVideoDbUrl itemUrl = videoUrl;
-                          std::string path = StringUtils::Format("{}/", record->at(0).get_asInt());
-                          itemUrl.AppendPath(path);
-                          pItem->SetPath(itemUrl.ToString());
 
                           pItem->SetOverlayImage((pItem->GetVideoInfoTag()->GetPlayCount() > 0) &&
                                                          (pItem->GetVideoInfoTag()->m_iEpisode > 0)
@@ -9630,9 +9633,6 @@ bool CVideoDatabase::GetEpisodesByWhere(
           if (!IsUnlocked(episode.m_strPath))
             return nullptr;
 
-          auto pItem = std::make_shared<CFileItem>(episode);
-          formatter->FormatLabel(pItem.get());
-
           int idEpisode = record->at(0).get_asInt();
 
           CVideoDbUrl itemUrl = videoUrl;
@@ -9644,7 +9644,8 @@ bool CVideoDatabase::GetEpisodesByWhere(
           else
             path = std::to_string(idEpisode);
           itemUrl.AppendPath(path);
-          pItem->SetPath(itemUrl.ToString());
+          auto pItem = std::make_shared<CFileItem>(itemUrl.ToString(), episode);
+          formatter->FormatLabel(pItem.get());
           pItem->SetDynPath(std::move(episode.m_strFileNameAndPath));
 
           pItem->SetOverlayImage(episode.GetPlayCount() > 0 ? CGUIListItem::ICON_OVERLAY_WATCHED
@@ -10620,12 +10621,10 @@ bool CVideoDatabase::GetMusicVideosByWhere(
           if (!IsUnlocked(musicvideo.m_strPath))
             return nullptr;
 
-          auto item = std::make_shared<CFileItem>(musicvideo);
-
           CVideoDbUrl itemUrl = videoUrl;
           std::string path = std::to_string(record->at(0).get_asInt());
           itemUrl.AppendPath(path);
-          item->SetPath(itemUrl.ToString());
+          auto item = std::make_shared<CFileItem>(itemUrl.ToString(), musicvideo);
           item->SetDynPath(std::move(musicvideo.m_strFileNameAndPath));
 
           item->SetOverlayImage(musicvideo.GetPlayCount() > 0
@@ -14447,17 +14446,18 @@ void CVideoDatabase::GetVideoVersions(VideoDbContentType itemType,
       if (GetVideoAssetInfo(idFile, id, name, videoAssetType, *videoItem.GetVideoInfoTag(),
                             infoTag))
       {
-        auto item(std::make_shared<CFileItem>(infoTag));
-        item->SetTitle(name);
-        item->SetLabel(name);
-
+        std::shared_ptr<CFileItem> item;
         CVideoDbUrl itemUrl;
         if (itemUrl.FromString(StringUtils::Format("{}{}",
                                                    VIDEO::DB_PATH::MOVIE_VIDEO_VERSIONS, id)))
         {
           itemUrl.AddOption("mediaid", dbId);
-          item->SetPath(itemUrl.ToString());
+          item = std::make_shared<CFileItem>(itemUrl.ToString(), infoTag);
         }
+        else
+          item = std::make_shared<CFileItem>(infoTag);
+        item->SetTitle(name);
+        item->SetLabel(name);
 
         item->SetDynPath(std::move(infoTag.m_strFileNameAndPath));
 
