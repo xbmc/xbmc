@@ -938,3 +938,46 @@ TEST(TestVideoUtils, UpdateMediaIdKeepsAPathWithoutTheOldId)
             "videodb://movies/titles/1");
   EXPECT_EQ(UpdatedItem("/movies/film.mkv", MOVIE, 1, 6)->GetPath(), "/movies/film.mkv");
 }
+
+//! A DVD played from the drive, which CAutorun::RunDisc plays as the drive's VIDEO_TS.IFO with the
+//! disc's id as its tag's path
+class TestDiscInDriveSave : public TestDiscMainTitleSave
+{
+protected:
+  //! Loads what is saved against the disc's id, as CApplicationPlay does, and saves its state when
+  //! playback stops at \p seconds, or finishes if that is negative
+  //! \return the play count of the saved item, which the listings are updated with
+  int PlayDvd(double seconds)
+  {
+    CFileItem item{m_dvd, false};
+    item.GetVideoInfoTag()->m_strFileNameAndPath = m_discId;
+    m_db.LoadVideoInfo(m_discId, *item.GetVideoInfoTag());
+
+    CBookmark bookmark;
+    bookmark.timeInSeconds = seconds;
+    bookmark.totalTimeInSeconds = 7461.0;
+    CSaveFileState::DoWork(item, bookmark, seconds < 0.0);
+    return item.GetVideoInfoTag()->GetPlayCount();
+  }
+
+  const std::string m_dvd{"/TestDiscInDriveSave/VIDEO_TS/VIDEO_TS.IFO"};
+  const std::string m_discId{"removable://TestDiscInDriveSave_1234"};
+};
+
+TEST_F(TestDiscInDriveSave, ADvdKeepsCountingItsPlaysOnTheDrivesFile)
+{
+  CDateTime lastPlayed;
+  lastPlayed.SetFromDBDateTime("2026-01-01 20:00:00");
+  m_db.SetPlayCount(CFileItem{m_dvd, false}, 2, lastPlayed);
+
+  // Stopping part way gives the disc's id a file of its own, for its resume point
+  PlayDvd(664.0);
+  EXPECT_EQ(3, PlayDvd(-1.0));
+  EXPECT_EQ(3, m_db.GetPlayCount(m_dvd));
+
+  EXPECT_EQ(3, PlayDvd(100.0));
+  EXPECT_EQ(3, m_db.GetPlayCount(m_dvd));
+  CBookmark resumePoint;
+  ASSERT_TRUE(m_db.GetResumeBookMark(m_discId, resumePoint));
+  EXPECT_EQ(100.0, resumePoint.timeInSeconds);
+}
