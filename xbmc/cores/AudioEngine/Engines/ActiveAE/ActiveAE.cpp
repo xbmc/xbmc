@@ -2575,7 +2575,7 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     stream->m_syncError.Flush(100ms);
     stream->m_processingBuffers->SetRR(1.0, m_settings.atempoThreshold);
     stream->m_resampleIntegral = 0;
-    stream->m_lateStartHandedOver = false;
+    stream->m_startHandedOver = false;
     CLog::Log(LOGDEBUG,"ActiveAE - start sync of audio stream");
   }
 
@@ -2600,11 +2600,11 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
                                           : stream->GetErrorInterval();
   bool newerror = stream->m_syncError.Get(error, timeout);
 
-  if (newerror && stream->m_lateStartHandedOver)
+  if (newerror && stream->m_startHandedOver)
   {
-    // Mostly averaged before the player moved its clock to the late audio, so neither acted upon
-    // nor reported.
-    stream->m_lateStartHandedOver = false;
+    // Mostly averaged before the player moved its clock to the audio, so neither acted upon nor
+    // reported.
+    stream->m_startHandedOver = false;
     stream->m_syncError.Flush(timeout);
     newerror = false;
     CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error {:f} dropped", error);
@@ -2632,16 +2632,21 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
   }
   else if (newerror && stream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE)
   {
-    if (clockFollowsAudio && error < 0 && -error <= MAX_LATE_START_MS)
+    if (m_mode != MODE_RAW && keepAudible(error))
     {
+      // Adjusting here would interrupt the samples that stayed audible during the measurement,
+      // so the error is left to the player's clock or to the resampler.
       stream->m_syncState = CAESyncInfo::AESyncState::SYNC_INSYNC;
       stream->m_syncError.Flush(1000ms);
-      // Reports the error to the player right away
-      stream->m_syncError.Correction(error);
       stream->m_resampleIntegral = 0;
-      stream->m_lateStartHandedOver = true;
-      CLog::Log(LOGDEBUG,
-                "ActiveAE::SyncStream - average error of {:f}, left to the player's clock", error);
+      if (clockFollowsAudio)
+      {
+        // Reports the error to the player right away
+        stream->m_syncError.Correction(error);
+        stream->m_startHandedOver = true;
+      }
+      CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error of {:f}, left to the {}", error,
+                clockFollowsAudio ? "player's clock" : "resampler");
     }
     else
     {
