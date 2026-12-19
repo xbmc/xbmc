@@ -616,7 +616,8 @@ public:
           continue;
 
         // Note: This could involve a PVR add-on backend call!
-        if (recording->GetResumePoint().IsPartWay())
+        recording->UpdateResumePoint();
+        if (recording->GetLocalResumePoint().IsPartWay())
           inProgressEpisodes++;
       }
 

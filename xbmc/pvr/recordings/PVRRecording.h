@@ -57,7 +57,7 @@ private:
   std::string m_strRecordingId; /*!< unique ID of the recording on the client */
 };
 
-class CPVRRecording final : public CVideoInfoTag
+class CPVRRecording final : public CVideoInfoTag, public std::enable_shared_from_this<CPVRRecording>
 {
 public:
   static const std::string IMAGE_OWNER_PATTERN;
@@ -141,10 +141,21 @@ public:
                       const std::string& playerState) override;
 
   /*!
-   * @brief Get this recording's resume point. The value will be obtained from the backend if it supports server-side resume points.
+   * @brief Get this recording's resume point. If the backend supports server-side resume points,
+   * the value will be updated from the backend asynchronously, at most every 10 seconds. This
+   * function does not wait for the update; it always returns the locally known value. Use
+   * UpdateResumePoint() if the current value from the backend is needed.
    * @return the resume point.
    */
   CBookmark GetResumePoint() const override;
+
+  /*!
+   * @brief Update this recording's resume point from the backend, if it supports server-side
+   * resume points and the value was not obtained from the backend within the last 10 seconds.
+   * @note This involves a PVR add-on call, which can take a while. Use it only where the current
+   * value is needed, like before resuming playback, not to display the resume point.
+   */
+  void UpdateResumePoint();
 
   /*!
    * @brief Update this recording's size. The value will be obtained from the backend if it supports server-side size retrieval.
@@ -156,7 +167,7 @@ public:
    * @brief Get this recording's local resume point. The value will not be obtained from the backend even if it supports server-side resume points.
    * @return the resume point.
    */
-  CBookmark GetLocalResumePoint() const { return CVideoInfoTag::GetResumePoint(); }
+  CBookmark GetLocalResumePoint() const;
 
   /*!
    * @brief Retrieve the edit decision list (EDL) of a recording on the backend.
@@ -559,6 +570,16 @@ private:
 
   void UpdatePath();
 
+  /*!
+   * @brief Update this recording's resume point from the backend in a job.
+   */
+  void UpdateResumePointAsync() const;
+
+  /*!
+   * @brief Obtain this recording's resume point from the backend and store it locally.
+   */
+  void FetchResumePoint() const;
+
   int m_iClientId; /*!< ID of the backend */
   std::string m_strRecordingId; /*!< unique ID of the recording on the client */
   std::string m_strChannelName; /*!< name of the channel this was recorded from */
@@ -580,6 +601,8 @@ private:
   int m_iGenreType = 0; /*!< genre type */
   int m_iGenreSubType = 0; /*!< genre subtype */
   mutable XbmcThreads::EndTime<> m_resumePointRefetchTimeout;
+  mutable bool m_resumePointUpdatePending{false}; /*!< asynchronous update not yet finished */
+  unsigned int m_resumePointChangeCount{0}; /*!< incremented by SetResumePoint() */
   unsigned int m_iFlags = 0; /*!< the flags applicable to this recording */
   mutable XbmcThreads::EndTime<> m_recordingSizeRefetchTimeout;
   int64_t m_sizeInBytes = 0; /*!< the size of the recording in bytes */
