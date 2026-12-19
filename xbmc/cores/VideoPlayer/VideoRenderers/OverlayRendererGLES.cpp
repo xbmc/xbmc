@@ -380,6 +380,7 @@ void COverlayGlyphGLES::Render(SRenderState& state)
       dynamic_cast<CRenderSystemGLES*>(CServiceBroker::GetRenderSystem());
 
   renderSystem->EnableGUIShader(ShaderMethodGLES::SM_FONTS);
+  glUniform4f(renderSystem->GUIShaderGetUniCol(), 1.0f, 1.0f, 1.0f, 1.0f);
   GLint posLoc = renderSystem->GUIShaderGetPos();
   GLint colLoc = renderSystem->GUIShaderGetCol();
   GLint tex0Loc = renderSystem->GUIShaderGetCoord0();

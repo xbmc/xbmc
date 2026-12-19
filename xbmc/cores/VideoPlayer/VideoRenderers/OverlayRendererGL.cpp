@@ -290,6 +290,7 @@ void COverlayGlyphGL::Render(SRenderState& state)
 
   CRenderSystemGL* renderSystem = dynamic_cast<CRenderSystemGL*>(CServiceBroker::GetRenderSystem());
   renderSystem->EnableShader(ShaderMethodGL::SM_FONTS);
+  glUniform4f(renderSystem->ShaderGetUniCol(), 1.0f, 1.0f, 1.0f, 1.0f);
   GLint posLoc  = renderSystem->ShaderGetPos();
   GLint colLoc  = renderSystem->ShaderGetCol();
   GLint tex0Loc = renderSystem->ShaderGetCoord0();
