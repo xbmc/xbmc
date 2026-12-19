@@ -54,6 +54,9 @@ public:
   // connector required. Used to decide atomic-vs-legacy before falling back.
   static bool SupportsAtomicModesetting();
 
+protected:
+  bool TestPlaneLevels(const PlaneLevels& levels) override;
+
 private:
   void DrmAtomicCommit(int fb_id, int flags, bool rendered, bool videoLayer);
 
@@ -91,6 +94,9 @@ private:
 
     std::unique_ptr<drmModeAtomicReq, DrmModeAtomicReqDeleter> m_atomicRequest;
   };
+
+  //! \brief Add the levels that differ from what the planes have
+  bool AddPlaneLevels(CDRMAtomicRequest& request, const PlaneLevels& levels);
 
   CDRMAtomicRequest* m_req = nullptr;
   // Guards m_req: properties may be queued from the video thread (e.g. live HDR metadata

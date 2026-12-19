@@ -13,10 +13,13 @@
 #include "ServiceBroker.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "messaging/ApplicationMessenger.h"
 #include "settings/DisplaySettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "settings/lib/Setting.h"
 #include "settings/lib/SettingSection.h"
+#include "settings/lib/SettingsManager.h"
 #include "settings/windows/GUIControlSettings.h"
 #include "utils/log.h"
 #include "view/ViewStateSettings.h"
@@ -230,6 +233,20 @@ bool CGUIWindowSettingsCategory::Save()
   m_settings->Save();
 
   return true;
+}
+
+// an action setting without a handler of its own runs the built-in command it carries
+void CGUIWindowSettingsCategory::OnSettingAction(const std::shared_ptr<const CSetting>& setting)
+{
+  if (!setting || setting->GetType() != SettingType::Action)
+    return;
+
+  const auto action = std::static_pointer_cast<const CSettingAction>(setting);
+  if (!action->HasData() || GetSettingsManager()->HasCallbackBesides(setting->GetId(), this))
+    return;
+
+  CServiceBroker::GetAppMessenger()->PostMsg(TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr,
+                                             action->GetData());
 }
 
 CSettingsManager* CGUIWindowSettingsCategory::GetSettingsManager() const

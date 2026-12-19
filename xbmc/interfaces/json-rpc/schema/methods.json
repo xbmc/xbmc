@@ -6728,13 +6728,14 @@
     "params": [
       {
         "name": "content",
-        "description": "composite captures the full display output, video only the video frame, both writes two files, the video frame and the full composite, from the same rendered frame. Files are written asynchronously; the method acknowledges the request and does not wait for the write.",
+        "description": "composite captures the full display output, video only the video frame, both writes two files, the video frame and the full composite, from the same rendered frame, web only the page of the running web app, with its transparency. Files are written asynchronously; the method acknowledges the request and does not wait for the write.",
         "schema": {
           "type": "string",
           "enum": [
             "composite",
             "video",
-            "both"
+            "both",
+            "web"
           ],
           "default": "composite"
         }

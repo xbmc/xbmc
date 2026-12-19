@@ -80,6 +80,14 @@ public:
   // FindGuiPlane never releases a D2P video plane reservation; a caller that
   // means "video is over" states it here before revalidating the gui plane.
   void ReleaseVideoPlane() { m_video_plane = nullptr; }
+  //! \brief The formats and modifiers of the planes FindVideoAndGuiPlane() can take for video
+  std::vector<std::pair<uint32_t, uint64_t>> GetVideoFormats();
+  /*!
+   * \brief A free plane stacked between the video and the GUI plane, or nullptr. A commit
+   *        after a plane choice leaves the plane on until ReleaseOverlayPlane().
+   */
+  CDRMPlane* FindOverlayPlane(uint32_t format, uint64_t modifier, uint64_t width, uint64_t height);
+  void ReleaseOverlayPlane() { m_overlay_plane = nullptr; }
   bool HasQuirk(int quirk) const { return m_drm_quirks & quirk; }
 
   std::vector<std::string> GetConnectedConnectorNames();
@@ -98,6 +106,8 @@ public:
 protected:
   bool OpenDrm(bool needConnector);
   drm_fb* DrmFbGetFromBo(struct gbm_bo* bo);
+  //! \brief Whether the display takes the zpos levels; shows nothing of them
+  virtual bool TestPlaneLevels(const PlaneLevels& levels) { return levels.empty(); }
 
   int m_fd{-1};
   CDRMConnector* m_connector{nullptr};
@@ -107,6 +117,9 @@ protected:
   CDRMCrtc* m_orig_crtc{nullptr};
   CDRMPlane* m_video_plane{nullptr};
   CDRMPlane* m_gui_plane{nullptr};
+  CDRMPlane* m_overlay_plane{nullptr};
+  // zpos levels of a plane choice, for the next commit to carry
+  PlaneLevels m_plane_levels;
   drmModeModeInfo* m_mode = nullptr;
 
   int m_width = 0;
@@ -118,6 +131,22 @@ protected:
   std::vector<std::unique_ptr<CDRMPlane>> m_planes;
 
 private:
+  struct PlanePair
+  {
+    CDRMCrtc* crtc;
+    CDRMPlane* gui;
+    CDRMPlane* video;
+  };
+
+  //! \brief Keep the levels for the next commit when the display takes them
+  bool SetPlaneLevels(PlaneLevels levels);
+  bool StackPlanes(CDRMPlane* bottom, CDRMPlane* top);
+  bool StackPlanes(CDRMPlane* bottom, CDRMPlane* middle, CDRMPlane* top);
+  //! \brief End the overlay role of a plane that became the GUI or the video plane
+  void ReleaseTakenOverlayPlane();
+  bool GuiPlaneBlends() const;
+  //! \brief Each plane that fits the GUI with each plane it can be stacked above
+  std::vector<PlanePair> GetPlanePairs();
   bool FindConnector();
   bool FindEncoder();
   bool FindCrtc();

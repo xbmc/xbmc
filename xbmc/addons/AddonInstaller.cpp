@@ -1338,7 +1338,7 @@ bool CAddonUnInstallJob::DoWork()
   if (database.Open())
     database.OnPostUnInstall(m_addon->ID());
 
-  ADDON::OnPostUnInstall(m_addon);
+  ADDON::OnPostUnInstall(m_addon, m_removeData);
 
   if (m_recurseOrphaned == RecurseOrphaned::CHOICE_YES)
   {

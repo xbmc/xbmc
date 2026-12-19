@@ -45,7 +45,20 @@ CBaseRenderer::~CBaseRenderer() = default;
 
 float CBaseRenderer::GetAspectRatio() const
 {
+  if (HasPictureGeometry())
+    return static_cast<float>(m_pictureWidth) / static_cast<float>(m_pictureHeight);
+
   return m_sourceFrameRatio;
+}
+
+void CBaseRenderer::SetPictureGeometry(unsigned int width, unsigned int height)
+{
+  if (width == m_pictureWidth && height == m_pictureHeight)
+    return;
+
+  m_pictureWidth = width;
+  m_pictureHeight = height;
+  SetViewMode(m_videoSettings.m_ViewMode);
 }
 
 void CBaseRenderer::GetVideoRect(CRect& source, CRect& dest, CRect& view) const
@@ -310,8 +323,8 @@ void CBaseRenderer::ManageRenderArea()
 
   m_sourceRect.x1 = 0.0f;
   m_sourceRect.y1 = 0.0f;
-  m_sourceRect.x2 = (float)m_sourceWidth;
-  m_sourceRect.y2 = (float)m_sourceHeight;
+  m_sourceRect.x2 = static_cast<float>(HasPictureGeometry() ? m_pictureWidth : m_sourceWidth);
+  m_sourceRect.y2 = static_cast<float>(HasPictureGeometry() ? m_pictureHeight : m_sourceHeight);
 
   unsigned int stereo_mode  = CONF_FLAGS_STEREO_MODE_MASK(m_iFlags);
   auto stereo_view = CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoView();
@@ -532,7 +545,8 @@ void CBaseRenderer::SetViewMode(int viewMode)
       newHeight = screenHeight;
     }
     // now work out the zoom amount so that no zoom is done
-    CDisplaySettings::GetInstance().SetZoomAmount(m_sourceHeight / newHeight);
+    CDisplaySettings::GetInstance().SetZoomAmount(
+        static_cast<float>(HasPictureGeometry() ? m_pictureHeight : m_sourceHeight) / newHeight);
   }
   else if (mode == ViewModeCustom)
   {

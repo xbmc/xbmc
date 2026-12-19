@@ -114,6 +114,7 @@ public:
   virtual bool CanHaveAddonOrInstanceSettings() = 0;
   virtual bool HasSettings(AddonInstanceId id = ADDON_SETTINGS_ID) = 0;
   virtual bool HasUserSettings(AddonInstanceId id = ADDON_SETTINGS_ID) = 0;
+  virtual bool HasUserData() const = 0;
   virtual bool SaveSettings(AddonInstanceId id = ADDON_SETTINGS_ID) = 0;
   virtual void UpdateSetting(const std::string& key,
                              const std::string& value,
@@ -155,7 +156,7 @@ public:
   virtual void OnPreInstall() = 0;
   virtual void OnPostInstall(bool update, bool modal) = 0;
   virtual void OnPreUnInstall() = 0;
-  virtual void OnPostUnInstall() = 0;
+  virtual void OnPostUnInstall(bool removeData) = 0;
 };
 
 }; // namespace ADDON

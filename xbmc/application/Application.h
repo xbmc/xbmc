@@ -205,6 +205,17 @@ public:
   */
   void StopServiceAddons();
 
+  /*!
+  \brief Starts the web host for the profile in use.
+  */
+  void StartWebHost();
+
+  /*!
+  \brief Stops a web app and the web host, whose data belongs to the profile in use.
+  Call it without holding the profile lock.
+  */
+  void StopWebHost();
+
 protected:
   bool OnSettingsSaving() const override;
   void PlaybackCleanup();

@@ -29,7 +29,7 @@ using AddonInfoPtr = std::shared_ptr<CAddonInfo>;
 void OnPreInstall(const AddonPtr& addon);
 void OnPostInstall(const AddonPtr& addon, bool update, bool modal);
 void OnPreUnInstall(const AddonPtr& addon);
-void OnPostUnInstall(const AddonPtr& addon);
+void OnPostUnInstall(const AddonPtr& addon, bool removeData);
 
 class CAddon : public IAddon
 {
@@ -112,6 +112,7 @@ public:
   std::string Description() const override;
   std::string Path() const override;
   std::string Profile() const override;
+  bool HasUserData() const override;
   std::string LibPath() const override;
   std::string Author() const override;
   std::string ChangeLog() const override;
@@ -394,7 +395,7 @@ public:
   void OnPreInstall() override{};
   void OnPostInstall(bool update, bool modal) override{};
   void OnPreUnInstall() override{};
-  void OnPostUnInstall() override{};
+  void OnPostUnInstall(bool removeData) override {};
 
 protected:
   /*!
@@ -476,6 +477,19 @@ protected:
    * \sa SettingsFromXML
    */
   virtual bool SettingsToXML(CXBMCTinyXML& doc, AddonInstanceId id = ADDON_SETTINGS_ID) const;
+
+  /*!
+   * \brief Load the definition of the settings
+   *
+   * \param[in] path Path of the add-on's settings definition file
+   * \param[out] doc XML document to receive the definition
+   * \param[in] id Instance identifier to use, use @ref ADDON_SETTINGS_ID
+   *               to denote global add-on settings from settings.xml.
+   * \return true if a definition is loaded, false otherwise
+   */
+  virtual bool LoadSettingsDefinition(const std::string& path,
+                                      CXBMCTinyXML& doc,
+                                      AddonInstanceId id);
 
   const AddonInfoPtr m_addonInfo;
 

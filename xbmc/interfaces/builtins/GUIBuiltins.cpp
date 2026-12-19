@@ -368,36 +368,40 @@ static int RefreshRSS(const std::vector<std::string>& params)
 /*! \brief Take a screenshot.
  *  \param params The parameters.
  *  \details params[0] = URL to save file to. Blank to use default.
- *           Any parameter may be "video" for a video-only screenshot.
+ *           Any parameter may be "video" for a video-only screenshot, or "web" for
+ *           the page of the running web app.
  */
 static int Screenshot(const std::vector<std::string>& params)
 {
+  using KODI::RENDERING::CAPTURE::CaptureContent;
+
   std::string strSaveToPath;
-  bool video = false;
+  auto content = CaptureContent::COMPOSITE;
   for (const std::string& param : params)
   {
     if (StringUtils::EqualsNoCase(param, "sync"))
       CLog::Log(LOGERROR, "TakeScreenshot: the 'sync' parameter was removed; "
                           "the screenshot is written asynchronously");
     else if (StringUtils::EqualsNoCase(param, "video"))
-      video = true;
+      content = CaptureContent::VIDEO;
+    else if (StringUtils::EqualsNoCase(param, "web"))
+      content = CaptureContent::WEB;
     else if (strSaveToPath.empty())
       strSaveToPath = param;
   }
 
-  const auto content = video ? KODI::RENDERING::CAPTURE::CaptureContent::VIDEO
-                             : KODI::RENDERING::CAPTURE::CaptureContent::COMPOSITE;
-
-  if (video)
+  // a video-only or web capture has nothing to read when no video or web app is rendering
+  const auto& components = CServiceBroker::GetAppComponents();
+  const auto appPlayer = components.GetComponent<CApplicationPlayer>();
+  if (content == CaptureContent::VIDEO && !appPlayer->IsRenderingVideo())
   {
-    // a video-only capture has nothing to read when no video is rendering
-    const auto& components = CServiceBroker::GetAppComponents();
-    const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-    if (!appPlayer->IsRenderingVideo())
-    {
-      CLog::Log(LOGWARNING, "TakeScreenshot(video) with no video rendering");
-      return 0;
-    }
+    CLog::Log(LOGWARNING, "TakeScreenshot(video) with no video rendering");
+    return 0;
+  }
+  if (content == CaptureContent::WEB && !appPlayer->IsWebPlaying())
+  {
+    CLog::Log(LOGWARNING, "TakeScreenshot(web) with no web app playing");
+    return 0;
   }
 
   if (!strSaveToPath.empty())
@@ -651,12 +655,14 @@ static int ToggleDirty(const std::vector<std::string>&)
 ///     @param[in] ident                 Stereo mode identifier.
 ///   }
 ///   \table_row2_l{
-///     <b>`TakeScreenshot(url[\,video])`</b>
+///     <b>`TakeScreenshot(url[\,video|web])`</b>
 ///     ,
 ///     Takes a Screenshot
 ///     @param[in] url                   URL to save file to. Blank to use default.
 ///     @param[in] video                 Add "video" to capture the video frame only\,
 ///     without GUI\, OSD or subtitles (optional).
+///     @param[in] web                   Add "web" to capture the page of the running
+///     web app only\, with its transparency (optional).
 ///   }
 ///   \table_row2_l{
 ///     <b>`ToggleDirtyRegionVisualization`</b>

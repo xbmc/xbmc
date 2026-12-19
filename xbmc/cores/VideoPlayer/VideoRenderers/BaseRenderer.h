@@ -119,6 +119,13 @@ public:
   void SetFps(float fps) { m_fps = fps; }
   void SetViewMode(int viewMode);
 
+  /*!
+   * \brief Lay out a picture of this size, which the buffers show a part of; 0x0 for a picture
+   * the buffers hold as a whole. Only for a renderer that does not sample through the source
+   * rectangle.
+   */
+  void SetPictureGeometry(unsigned int width, unsigned int height);
+
   //! \brief Take VideoPicture::contentRect for the frame about to be drawn. Empty leaves the
   //! stored measurement in charge.
   void SetFrameContentRect(const CRectInt& rect) { m_frameContentRect = rect; }
@@ -192,5 +199,9 @@ protected:
   CVideoSettings m_videoSettings;
 
 private:
+  bool HasPictureGeometry() const { return m_pictureWidth > 0 && m_pictureHeight > 0; }
+
   bool m_alwaysClip = false;
+  unsigned int m_pictureWidth{0};
+  unsigned int m_pictureHeight{0};
 };
