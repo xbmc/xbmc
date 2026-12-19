@@ -950,7 +950,8 @@ public:
     CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_PAUSE_IF_PLAYING);
   }
   CWinSystemIOS* winSystem = dynamic_cast<CWinSystemIOS*>(CServiceBroker::GetWinSystem());
-  winSystem->OnAppFocusChange(false);
+  if (winSystem)
+    winSystem->OnAppFocusChange(false);
 }
 
 - (void)enterForeground

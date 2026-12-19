@@ -28,6 +28,7 @@ class CFileItem;
 {
   BOOL m_isPlayingBeforeInactive;
   UIBackgroundTaskIdentifier m_enterBackgroundTaskId;
+  NSUInteger m_appFocusTransition;
   bool m_nativeKeyboardActive;
   BOOL m_pause;
   BOOL m_animating;
