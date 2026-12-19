@@ -40,6 +40,7 @@ protected:
   void OnPath(int item);
   void OnPathAdd();
   void OnPathRemove(int item);
+  void ChangePath(int item, const std::string& path);
   void OnOK();
   void OnCancel();
   void UpdateButtons();
