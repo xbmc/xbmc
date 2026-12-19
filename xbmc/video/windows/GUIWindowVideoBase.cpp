@@ -493,8 +493,21 @@ CGUIWindowVideoBase::ShowInfoResult CGUIWindowVideoBase::ShowInfo(
   }
   else if (item->HasVideoInfoTag() && !item->GetVideoInfoTag()->IsEmpty())
   {
-    bHasInfo = true;
-    movieDetails = *item->GetVideoInfoTag();
+    const CVideoInfoTag* listedTag{item->GetVideoInfoTag()};
+    // a library movie can lack a scraper (removed or disabled after the scan); its stored
+    // details are still authoritative, so read them for changes made since the list was built
+    if (listedTag->GetMediaType() == MEDIA::TYPE::MOVIE && VIDEO::IsVideoDb(*item) &&
+        m_database.Open())
+    {
+      bHasInfo = m_database.GetMovieInfo(item->GetPath(), movieDetails, listedTag->m_iDbId,
+                                         listedTag->GetAssetInfo().GetId(), listedTag->m_iFileId);
+      m_database.Close();
+    }
+    if (!bHasInfo)
+    {
+      bHasInfo = true;
+      movieDetails = *listedTag;
+    }
   }
 
   // @todo add support to refresh movie version information

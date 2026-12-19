@@ -126,8 +126,14 @@ TEST_P(TrailerTest, FindTrailer)
   }
 
   CFileItem item(input_path, false);
-  EXPECT_EQ(VIDEO::UTILS::FindTrailer(item, true),
-            trailer.empty() ? "" : URIUtils::AddFileToFolder(temp_path, trailer));
+  const std::string found{trailer.empty() ? "" : URIUtils::AddFileToFolder(temp_path, trailer)};
+  EXPECT_EQ(VIDEO::UTILS::FindTrailer(item, true), found);
+
+  // A library item's path is videodb:// and its file the dynamic path;
+  // every case must behave the same through that indirection
+  CFileItem libraryItem("videodb://movies/titles/1", false);
+  libraryItem.SetDynPath(input_path);
+  EXPECT_EQ(VIDEO::UTILS::FindTrailer(libraryItem, true), found);
 
   if (!temp_root.empty())
     XFILE::CDirectory::RemoveRecursive(temp_root);

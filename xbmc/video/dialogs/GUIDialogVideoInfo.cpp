@@ -33,6 +33,7 @@
 #include "imagefiles/ImageFileURL.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "jobs/JobManager.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "music/MusicDatabase.h"
 #include "music/dialogs/GUIDialogMusicInfo.h"
@@ -482,23 +483,58 @@ void CGUIDialogVideoInfo::SetMovie(const CFileItem *item)
     }
   }
 
-  if (type == MEDIA::TYPE::MOVIE)
+  if (type == MEDIA::TYPE::MOVIE &&
+      m_movieItem->GetVideoInfoTag()->GetAssetInfo().GetType() != VideoAssetType::EXTRA)
   {
     // local trailers should always override non-local, so check
     // for a local one if the registered trailer is online
-    if (!VIDEO::IsVideoDb(*m_movieItem) &&
-        (m_movieItem->GetVideoInfoTag()->m_strTrailer.empty() ||
-         URIUtils::IsInternetStream(m_movieItem->GetVideoInfoTag()->m_strTrailer)))
+    if (m_movieItem->GetVideoInfoTag()->m_strTrailer.empty() ||
+        URIUtils::IsInternetStream(m_movieItem->GetVideoInfoTag()->m_strTrailer))
     {
       // As a scan finds a movie's trailer, by whether its source has movies in folders of their own
       const bool movieFolder{
           VIDEO::LIBRARY::LookupByFolders(m_movieItem->GetVideoInfoTag()->m_strFileNameAndPath)};
-      std::string localTrailer = VIDEO::UTILS::FindTrailer(*m_movieItem, movieFolder);
-      if (!localTrailer.empty())
+      if (VIDEO::IsVideoDb(*m_movieItem))
       {
-        m_movieItem->GetVideoInfoTag()->m_strTrailer = localTrailer;
-        VIDEO::LIBRARY::SetTrailerForMovie(m_movieItem->GetVideoInfoTag()->m_iDbId,
-                                           m_movieItem->GetVideoInfoTag()->m_strTrailer);
+        const std::shared_ptr<CProfileManager> profileManager =
+            CServiceBroker::GetSettingsComponent()->GetProfileManager();
+        // the job writes the library database, which a read-only profile may not change
+        if (profileManager->GetCurrentProfile().canWriteDatabases() ||
+            g_passwordManager.bMasterUser)
+        {
+          // Unlike a listed file's, a library movie's folder is not in the directory cache and may
+          // be on an unreachable share. A trailer found there shows from the next opening.
+          const int profileId{profileManager->GetCurrentProfileId()};
+          CServiceBroker::GetJobManager()->Submit(
+              [movie = std::make_shared<const CFileItem>(*m_movieItem), movieFolder, profileId]
+              {
+                const auto profileChanged = [profileId]
+                {
+                  return CServiceBroker::GetSettingsComponent()
+                             ->GetProfileManager()
+                             ->GetCurrentProfileId() != profileId;
+                };
+                // The job can outlive this dialog: after a profile switch the movie's database id
+                // belongs to another profile's database. The listing can take long enough for a
+                // switch to land during it, so check again before the write.
+                if (profileChanged())
+                  return;
+                const std::string localTrailer{VIDEO::UTILS::FindTrailer(*movie, movieFolder)};
+                if (localTrailer.empty() || profileChanged())
+                  return;
+                VIDEO::LIBRARY::SetTrailerForMovie(movie->GetVideoInfoTag()->m_iDbId, localTrailer);
+              });
+        }
+      }
+      else
+      {
+        std::string localTrailer = VIDEO::UTILS::FindTrailer(*m_movieItem, movieFolder);
+        if (!localTrailer.empty())
+        {
+          m_movieItem->GetVideoInfoTag()->m_strTrailer = localTrailer;
+          VIDEO::LIBRARY::SetTrailerForMovie(m_movieItem->GetVideoInfoTag()->m_iDbId,
+                                             m_movieItem->GetVideoInfoTag()->m_strTrailer);
+        }
       }
     }
   }
