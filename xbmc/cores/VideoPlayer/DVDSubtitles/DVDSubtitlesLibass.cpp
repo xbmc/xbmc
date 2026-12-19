@@ -620,6 +620,8 @@ void CDVDSubtitlesLibass::ApplyStyle(const std::shared_ptr<struct style>& subSty
   if (m_subtitleType == NATIVE)
   {
     ConfigureAssOverride(subStyle, style);
+    free(defaultStyle.Name);
+    free(defaultStyle.FontName);
     m_currentDefaultStyleId = m_track->default_style;
   }
 }
