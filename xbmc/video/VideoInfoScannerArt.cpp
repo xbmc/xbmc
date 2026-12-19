@@ -35,6 +35,7 @@
 #include "video/VideoInfoTag.h"
 #include "video/VideoManagerTypes.h"
 #include "video/VideoThumbLoader.h"
+#include "video/tags/SetInfoTagLoaderFactory.h"
 
 #include <algorithm>
 #include <chrono>
@@ -170,7 +171,10 @@ void CVideoInfoScannerArt::Cache(std::vector<ArtToCache> art) const
       if (a.priority == ArtPriority::LIST)
         CacheArtwork(a.url, false, a.hash);
       else
+      {
+        std::unique_lock lock(m_deferredArtLock);
         m_deferredArt.push_back(std::move(a));
+      }
     }
     return;
   }
@@ -218,6 +222,7 @@ void CVideoInfoScannerArt::Cache(std::vector<ArtToCache> art) const
 
 void CVideoInfoScannerArt::FlushDeferred()
 {
+  std::unique_lock lock(m_deferredArtLock);
   DedupeArt(m_deferredArt);
   if (m_deferredArt.empty())
     return;
@@ -297,12 +302,17 @@ void CVideoInfoScannerArt::GetArtwork(CFileItem* pItem,
     if (!pItem->SkipLocalArt())
     {
       bool useFolder = false;
+      std::string lookedUp;
       if (bApplyToDir && (content == ContentType::MOVIES || content == ContentType::MUSICVIDEOS))
       {
         std::string filename = ART::GetLocalArtBaseFilename(*pItem, useFolder);
         std::string directory = URIUtils::GetDirectory(filename);
         if (filename != directory)
-          ART::AddLocalItemArtwork(art, artTypes, filename, addAll, exactName, bApplyToDir);
+        {
+          ART::AddLocalItemArtwork(art, artTypes, filename, addAll, exactName, bApplyToDir,
+                                   &m_artFolders);
+          lookedUp = filename;
+        }
       }
 
       // Reset useFolder to false as GetLocalArtBaseFilename may modify it in
@@ -330,7 +340,7 @@ void CVideoInfoScannerArt::GetArtwork(CFileItem* pItem,
                                         StringUtils::Format("S{:02}E{:02}{}", tag.m_iSeason,
                                                             tag.m_iEpisode,
                                                             URIUtils::GetExtension(path))),
-              addAll, exactName, false);
+              addAll, exactName, false, &m_artFolders);
           isInFolder = false;
         }
       }
@@ -349,29 +359,31 @@ void CVideoInfoScannerArt::GetArtwork(CFileItem* pItem,
           const bool isDiscFolder{URIUtils::HasExtension(path, ".bdmv")};
           const bool isExtra{movieDetails.GetAssetInfo().GetType() == VideoAssetType::EXTRA};
           if (!isExtra && (bApplyToDir || isDiscFolder))
-            ART::AddLocalItemArtwork(art, artTypes, directory, addAll, exactName, true);
+            ART::AddLocalItemArtwork(art, artTypes, directory, addAll, exactName, true,
+                                     &m_artFolders);
           if (isDiscFolder)
             ART::AddLocalItemArtwork(
                 art, artTypes,
                 URIUtils::AddFileToFolder(directory, StringUtils::Format("{:05}.bdmv", playlist)),
-                addAll, exactName, false);
+                addAll, exactName, false, &m_artFolders);
           isInFolder = false;
         }
       }
       else
         path = ART::GetLocalArtBaseFilename(*pItem, useFolder);
-      ART::AddLocalItemArtwork(art, artTypes, path, addAll, exactName, isInFolder);
+      // Not again where it was looked up above, which would find the same
+      if (path != lookedUp || !isInFolder)
+        ART::AddLocalItemArtwork(art, artTypes, path, addAll, exactName, isInFolder, &m_artFolders);
     }
 
     if (moviePartOfSet)
     {
-      std::string movieSetInfoPath =
-          CVideoInfoScanner::GetMovieSetInfoFolder(movieDetails.m_set.GetTitle());
+      const std::string& movieSetInfoPath{GetMovieSetFolder(movieDetails.m_set.GetTitle()).path};
       if (!movieSetInfoPath.empty())
       {
         KODI::ART::Artwork movieSetArt;
         ART::AddLocalItemArtwork(movieSetArt, movieSetArtTypes, movieSetInfoPath, addAll, exactName,
-                                 true);
+                                 true, &m_artFolders);
         for (const auto& artItem : movieSetArt)
         {
           art["set." + artItem.first] = artItem.second;
@@ -563,20 +575,81 @@ void CVideoInfoScannerArt::GetSeasonThumbs(const CVideoInfoTag& show,
   }
 }
 
-void CVideoInfoScannerArt::FetchActorThumbs(
-    std::vector<SActorInfo>& actors,
-    const std::string& actorsDir,
-    UseRemoteArtWithLocalScraper useRemoteArt /* = YES */) const
+std::shared_ptr<const CVideoInfoScannerArt::ActorThumbs> CVideoInfoScannerArt::GetActorThumbs(
+    const std::string& actorsDir) const
+{
+  std::shared_ptr<ListedActorThumbs> folder;
+  {
+    std::unique_lock lock(m_actorThumbsLock);
+    auto& entry{m_actorThumbs[actorsDir]};
+    if (!entry)
+      entry = std::make_shared<ListedActorThumbs>();
+    folder = entry;
+  }
+  std::unique_lock lock(folder->lock);
+  if (!folder->listed)
+  {
+    // One that couldn't be listed is listed again by the next video, rather than taken as holding
+    // no thumbs for the rest of the scan
+    ActorThumbs thumbs;
+    if (!ListActorThumbs(actorsDir, thumbs))
+      return std::make_shared<const ActorThumbs>();
+    folder->thumbs = std::move(thumbs);
+    folder->listed = true;
+  }
+  // Not changed once listed
+  return {folder, &folder->thumbs};
+}
+
+void CVideoInfoScannerArt::ForgetFolder(const std::string& folder)
+{
+  {
+    std::unique_lock lock(m_actorThumbsLock);
+    std::erase_if(m_actorThumbs,
+                  [&folder](const auto& thumbs) { return thumbs.first.starts_with(folder); });
+  }
+  m_artFolders.Forget(folder);
+}
+
+const CVideoInfoScannerArt::MovieSetFolder& CVideoInfoScannerArt::GetMovieSetFolder(
+    const std::string& setTitle) const
+{
+  ReadMovieSet* set{nullptr};
+  {
+    std::unique_lock lock(m_movieSetsLock);
+    set = &m_movieSets.try_emplace(setTitle).first->second;
+  }
+  std::call_once(set->read, [&] { set->folder = ReadMovieSetFolder(setTitle); });
+  return set->folder;
+}
+
+CVideoInfoScannerArt::MovieSetFolder CVideoInfoScannerArt::ReadMovieSetFolder(
+    const std::string& setTitle)
+{
+  MovieSetFolder folder;
+  folder.path = CVideoInfoScanner::GetMovieSetInfoFolder(setTitle);
+  if (folder.path.empty())
+    return folder;
+
+  if (const std::unique_ptr setLoader{CSetInfoTagLoaderFactory::CreateLoader(setTitle)}; setLoader)
+  {
+    CSetInfoTag setTag;
+    if (setLoader->Load(setTag, false) != CInfoScanner::InfoType::NONE && !setTag.IsEmpty())
+      folder.nfo = std::move(setTag);
+  }
+  return folder;
+}
+
+bool CVideoInfoScannerArt::ListActorThumbs(const std::string& actorsDir, ActorThumbs& actorThumbs)
 {
   CFileItemList items;
   // don't try to fetch anything local with plugin source
-  if (!URIUtils::IsPlugin(actorsDir) && CDirectory::Exists(actorsDir))
-    CDirectory::GetDirectory(actorsDir, items, ".png|.jpg|.tbn", DIR_FLAG_NO_FILE_DIRS);
+  if (!URIUtils::IsPlugin(actorsDir) && CDirectory::Exists(actorsDir) &&
+      !CDirectory::GetDirectory(actorsDir, items, ".png|.jpg|.tbn", DIR_FLAG_NO_FILE_DIRS))
+    return false;
 
   // Index the thumbs by filename (without extension), and the hashes taken from the directory
   // listing by url
-  std::map<std::string, std::string> thumbs;
-  std::map<std::string, std::string> listedHashes;
   for (const auto& item : items)
   {
     if (item->IsFolder())
@@ -584,10 +657,23 @@ void CVideoInfoScannerArt::FetchActorThumbs(
 
     std::string name{URIUtils::GetFileName(item->GetPath())};
     URIUtils::RemoveExtension(name);
-    thumbs.try_emplace(std::move(name), item->GetPath());
+    actorThumbs.thumbs.try_emplace(std::move(name), item->GetPath());
     if (std::string hash{CTextureCacheJob::GetImageHash(*item)}; !hash.empty())
-      listedHashes.emplace(item->GetPath(), std::move(hash));
+      actorThumbs.listedHashes.emplace(item->GetPath(), std::move(hash));
   }
+  return true;
+}
+
+void CVideoInfoScannerArt::FetchActorThumbs(
+    std::vector<SActorInfo>& actors,
+    const std::string& actorsDir,
+    UseRemoteArtWithLocalScraper useRemoteArt /* = YES */) const
+{
+  if (actors.empty())
+    return;
+
+  const auto listed{GetActorThumbs(actorsDir)};
+  const auto& [thumbs, listedHashes]{*listed};
 
   for (auto& actor : actors)
   {
