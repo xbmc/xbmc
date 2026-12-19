@@ -99,6 +99,7 @@ public:
   DemuxPacket* ReadInternal(bool keep);
 
   bool SeekTime(double time, bool backwards = false, double* startpts = NULL) override;
+  bool CanSeek() override;
   std::optional<double> GetSeekPosition() const override { return m_seekPosition; }
   bool SeekByte(int64_t pos);
   int GetStreamLength() override;
