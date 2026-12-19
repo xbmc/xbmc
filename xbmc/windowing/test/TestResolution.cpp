@@ -6,9 +6,134 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "ServiceBroker.h"
+#include "guilib/test/TestGUIStubs.h"
+#include "settings/DisplaySettings.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
+#include "settings/lib/Setting.h"
+#include "utils/Variant.h"
+#include "windowing/GraphicContext.h"
 #include "windowing/Resolution.h"
 
+#include <cmath>
+#include <memory>
+#include <vector>
+
 #include <gtest/gtest.h>
+
+namespace
+{
+constexpr float HZ_23_976 = 24000.0f / 1001.0f;
+constexpr float HZ_47_952 = 48000.0f / 1001.0f;
+constexpr float HZ_59_94 = 60000.0f / 1001.0f;
+constexpr float HZ_119_88 = 120000.0f / 1001.0f;
+
+constexpr auto SETTING_DOUBLE = "videoscreen.whitelistdoublerefreshrate";
+constexpr auto SETTING_PULLDOWN = "videoscreen.whitelistpulldown";
+constexpr auto SETTING_HIGHEST = "videoscreen.highestrefreshrate";
+
+//! \brief Exposes the whitelist search, which reads the display modes and settings in place
+class CWhitelistSearch : public CResolutionUtils
+{
+public:
+  using CResolutionUtils::FindResolutionFromWhitelist;
+};
+
+testing::AssertionResult IsMode(const RESOLUTION_INFO& info,
+                                int width,
+                                int height,
+                                float refreshRate)
+{
+  if (info.iScreenWidth == width && info.iScreenHeight == height &&
+      std::abs(info.fRefreshRate - refreshRate) < 0.001f)
+    return testing::AssertionSuccess();
+
+  return testing::AssertionFailure() << "chose " << info.iScreenWidth << "x" << info.iScreenHeight
+                                     << " @ " << info.fRefreshRate;
+}
+} // namespace
+
+//! \brief Display modes, a GUI resolution and whitelist settings, all put back afterwards
+class TestResolutionWhitelist : public testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    CServiceBroker::RegisterWinSystem(&m_winSystem);
+    m_savedDesktop = CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP);
+    m_savedCurrent = CDisplaySettings::GetInstance().GetCurrentResolution();
+    m_savedWhitelist = m_settings->GetList(CSettings::SETTING_VIDEOSCREEN_WHITELIST);
+    m_savedDouble = m_settings->GetBool(SETTING_DOUBLE);
+    m_savedPulldown = m_settings->GetBool(SETTING_PULLDOWN);
+    m_savedHighest = m_settings->GetBool(SETTING_HIGHEST);
+    CDisplaySettings::GetInstance().ClearCustomResolutions();
+  }
+
+  void TearDown() override
+  {
+    m_settings->SetList(CSettings::SETTING_VIDEOSCREEN_WHITELIST, m_savedWhitelist);
+    m_settings->SetBool(SETTING_DOUBLE, m_savedDouble);
+    m_settings->SetBool(SETTING_PULLDOWN, m_savedPulldown);
+    m_settings->SetBool(SETTING_HIGHEST, m_savedHighest);
+    CDisplaySettings::GetInstance().ClearCustomResolutions();
+    CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP) = m_savedDesktop;
+    CDisplaySettings::GetInstance().SetCurrentResolution(m_savedCurrent);
+    CServiceBroker::UnregisterWinSystem();
+  }
+
+  static RESOLUTION AddMode(int width, int height, float refreshRate)
+  {
+    RESOLUTION_INFO info(width, height);
+    info.fRefreshRate = refreshRate;
+    info.dwFlags = D3DPRESENTFLAG_PROGRESSIVE;
+    CDisplaySettings::GetInstance().AddResolutionInfo(info);
+    return static_cast<RESOLUTION>(CDisplaySettings::GetInstance().ResolutionInfoSize() - 1);
+  }
+
+  static void SetGuiResolution(RESOLUTION res)
+  {
+    CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP) =
+        CDisplaySettings::GetInstance().GetResolutionInfo(res);
+    CDisplaySettings::GetInstance().SetCurrentResolution(res);
+  }
+
+  //! \param modes the user whitelist, empty for the default one
+  bool SetWhitelist(const std::vector<RESOLUTION>& modes,
+                    bool doubleRate,
+                    bool pulldown,
+                    bool highest = false) const
+  {
+    std::vector<CVariant> list;
+    for (const RESOLUTION res : modes)
+      list.emplace_back(CDisplaySettings::GetInstance().GetStringFromRes(res));
+
+    return m_settings->SetList(CSettings::SETTING_VIDEOSCREEN_WHITELIST, list) &&
+           m_settings->SetBool(SETTING_DOUBLE, doubleRate) &&
+           m_settings->SetBool(SETTING_PULLDOWN, pulldown) &&
+           m_settings->SetBool(SETTING_HIGHEST, highest);
+  }
+
+  //! \brief The mode chosen for a video, searching from the mode the display is in
+  static RESOLUTION_INFO Choose(float fps, int width, int height, RESOLUTION displayMode)
+  {
+    RESOLUTION res = displayMode;
+    CWhitelistSearch::FindResolutionFromWhitelist(fps, width, height, false, res);
+    return CDisplaySettings::GetInstance().GetResolutionInfo(res);
+  }
+
+  const std::shared_ptr<CSettings> m_settings{
+      CServiceBroker::GetSettingsComponent()->GetSettings()};
+
+private:
+  KODI::GUILIB::TEST::CTestWinSystem m_winSystem;
+  RESOLUTION_INFO m_savedDesktop;
+  RESOLUTION m_savedCurrent{RES_DESKTOP};
+  std::vector<CVariant> m_savedWhitelist;
+  bool m_savedDouble{false};
+  bool m_savedPulldown{false};
+  bool m_savedHighest{false};
+};
 
 // A declared shape is a statement about how the layout is meant to be seen, and DisplayRatio() is
 // what selection and the proportions hold both compare against. The two must agree, or a variant
@@ -58,4 +183,179 @@ TEST(TestResolution, NoDeclarationMeansThePixelsAreTheShape)
 
   EXPECT_NEAR(plain.fPixelRatio, 1.0f, 0.001f);
   EXPECT_NEAR(plain.DisplayRatio(), 1920.0f / 1080.0f, 0.001f);
+}
+
+// The default whitelist is the modes at least as big as the GUI resolution. The display can be in
+// a bigger mode when the search starts: "adjust refresh rate on start" stays in the last video's
+// mode after playback, and a renderer reconfigure searches again from the mode playback started
+// in. Measured from that mode, the list loses every mode the video fits.
+TEST_F(TestResolutionWhitelist, DefaultWhitelistStartsAtTheGuiResolution)
+{
+  AddMode(1920, 1080, 50.0f);
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  const RESOLUTION uhdFilm = AddMode(3840, 2160, HZ_23_976);
+  AddMode(3840, 2160, 50.0f);
+  SetGuiResolution(gui);
+  ASSERT_TRUE(SetWhitelist({}, false, false));
+
+  EXPECT_TRUE(IsMode(Choose(50.0f, 1920, 1080, gui), 1920, 1080, 50.0f));
+
+  // still in the mode a 4K film was played in
+  EXPECT_TRUE(IsMode(Choose(50.0f, 1920, 1080, uhdFilm), 1920, 1080, 50.0f));
+}
+
+// When no mode fits the video, the fallback is the GUI resolution at a matching rate (1x, 2x, 2.5x).
+// A mode only as wide as the GUI resolution is a different resolution.
+TEST_F(TestResolutionWhitelist, DesktopFallbackMatchesTheHeightToo)
+{
+  const RESOLUTION wuxga50 = AddMode(1920, 1200, 50.0f);
+  const RESOLUTION wuxga5994 = AddMode(1920, 1200, HZ_59_94);
+  const RESOLUTION fhd50 = AddMode(1920, 1080, 50.0f);
+  const RESOLUTION fhd5994 = AddMode(1920, 1080, HZ_59_94);
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  SetGuiResolution(gui);
+  ASSERT_TRUE(SetWhitelist({wuxga50, wuxga5994, fhd50, fhd5994, gui}, true, true));
+
+  EXPECT_TRUE(IsMode(Choose(50.0f, 1280, 720, gui), 1920, 1080, 50.0f));
+  EXPECT_TRUE(IsMode(Choose(25.0f, 1280, 720, gui), 1920, 1080, 50.0f));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1280, 720, gui), 1920, 1080, HZ_59_94));
+}
+
+// 3:2 pulldown judders. An exact rate at the GUI resolution is worth more than the video's own
+// size at a pulldown rate.
+TEST_F(TestResolutionWhitelist, PulldownComesAfterTheGuiResolutionAtAnExactRate)
+{
+  const RESOLUTION uhdFilm = AddMode(3840, 2160, HZ_23_976);
+  const RESOLUTION gui = AddMode(3840, 2160, 60.0f);
+  const RESOLUTION uhd5994 = AddMode(3840, 2160, HZ_59_94);
+  const RESOLUTION fhd47952 = AddMode(1920, 1080, HZ_47_952);
+  const RESOLUTION fhd5994 = AddMode(1920, 1080, HZ_59_94);
+  SetGuiResolution(gui);
+
+  ASSERT_TRUE(SetWhitelist({uhdFilm, gui, fhd5994}, false, true));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1920, 1080, gui), 3840, 2160, HZ_23_976));
+
+  // a double rate shows every frame twice, so the video's size still comes first
+  ASSERT_TRUE(SetWhitelist({uhdFilm, gui, fhd47952, fhd5994}, true, true));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1920, 1080, gui), 1920, 1080, HZ_47_952));
+
+  // and pulldown at the video's size is still preferred to pulldown at the GUI resolution
+  ASSERT_TRUE(SetWhitelist({gui, uhd5994, fhd5994}, false, true));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1920, 1080, gui), 1920, 1080, HZ_59_94));
+}
+
+// The default whitelist starts at the GUI resolution, so there the video's size at a pulldown rate
+// only exists for videos bigger than the GUI. The GUI resolution at the exact rate comes first too.
+TEST_F(TestResolutionWhitelist, DefaultWhitelistPullsDownOnlyWithoutAnExactRate)
+{
+  AddMode(1920, 1080, HZ_23_976);
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  AddMode(3840, 2160, HZ_59_94);
+  SetGuiResolution(gui);
+  ASSERT_TRUE(SetWhitelist({}, false, false));
+
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 3840, 2160, gui), 1920, 1080, HZ_23_976));
+}
+
+// Without a whitelist the double and pulldown rates are always allowed, so their switches are
+// hidden rather than shown switched off.
+TEST_F(TestResolutionWhitelist, RateSwitchesShowOnlyWithAWhitelist)
+{
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  SetGuiResolution(gui);
+
+  ASSERT_TRUE(SetWhitelist({}, false, false));
+  EXPECT_FALSE(m_settings->GetSetting(SETTING_DOUBLE)->IsVisible());
+  EXPECT_FALSE(m_settings->GetSetting(SETTING_PULLDOWN)->IsVisible());
+
+  ASSERT_TRUE(SetWhitelist({gui}, false, false));
+  EXPECT_TRUE(m_settings->GetSetting(SETTING_DOUBLE)->IsVisible());
+  EXPECT_TRUE(m_settings->GetSetting(SETTING_PULLDOWN)->IsVisible());
+}
+
+// The highest refresh rate is the highest whole multiple of the frame rate, the exact rate
+// included. Interlaced video that is first taken for progressive gets the same mode either way.
+TEST_F(TestResolutionWhitelist, HighestRefreshRateIsTheHighestWholeMultiple)
+{
+  AddMode(1920, 1080, HZ_23_976);
+  AddMode(1920, 1080, 50.0f);
+  AddMode(1920, 1080, HZ_59_94);
+  AddMode(1920, 1080, 100.0f);
+  AddMode(1920, 1080, HZ_119_88);
+  AddMode(1920, 1080, 120.0f);
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  SetGuiResolution(gui);
+
+  ASSERT_TRUE(SetWhitelist({}, false, false, false));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1920, 1080, gui), 1920, 1080, HZ_23_976));
+  EXPECT_TRUE(IsMode(Choose(25.0f, 1920, 1080, gui), 1920, 1080, 50.0f));
+
+  ASSERT_TRUE(SetWhitelist({}, false, false, true));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1920, 1080, gui), 1920, 1080, HZ_119_88));
+  EXPECT_TRUE(IsMode(Choose(24.0f, 1920, 1080, gui), 1920, 1080, 120.0f));
+  EXPECT_TRUE(IsMode(Choose(25.0f, 1920, 1080, gui), 1920, 1080, 100.0f));
+  EXPECT_TRUE(IsMode(Choose(50.0f, 1920, 1080, gui), 1920, 1080, 100.0f));
+}
+
+// It applies to a user whitelist too, without double refresh rates switched on.
+TEST_F(TestResolutionWhitelist, HighestRefreshRateWithAWhitelist)
+{
+  const RESOLUTION film = AddMode(1920, 1080, HZ_23_976);
+  const RESOLUTION fast = AddMode(1920, 1080, HZ_119_88);
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  SetGuiResolution(gui);
+
+  ASSERT_TRUE(SetWhitelist({film, fast, gui}, false, false, false));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1920, 1080, gui), 1920, 1080, HZ_23_976));
+
+  ASSERT_TRUE(SetWhitelist({film, fast, gui}, false, false, true));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1920, 1080, gui), 1920, 1080, HZ_119_88));
+}
+
+// The mode that fits the video best still comes first, the highest rate decides between the
+// modes that fit it equally well.
+TEST_F(TestResolutionWhitelist, HighestRefreshRateKeepsTheBestFit)
+{
+  AddMode(3840, 2160, 24.0f);
+  AddMode(4096, 2160, 120.0f);
+  const RESOLUTION gui = AddMode(3840, 2160, 60.0f);
+  SetGuiResolution(gui);
+  ASSERT_TRUE(SetWhitelist({}, false, false, true));
+
+  EXPECT_TRUE(IsMode(Choose(24.0f, 3840, 2160, gui), 3840, 2160, 24.0f));
+}
+
+// No mode fits the video: the GUI resolution, at its highest multiple.
+TEST_F(TestResolutionWhitelist, HighestRefreshRateAtTheGuiResolution)
+{
+  AddMode(1920, 1080, HZ_23_976);
+  AddMode(1920, 1080, 48000.0f / 1001.0f);
+  AddMode(1920, 1080, HZ_119_88);
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  SetGuiResolution(gui);
+
+  ASSERT_TRUE(SetWhitelist({}, false, false, false));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1280, 720, gui), 1920, 1080, HZ_23_976));
+
+  ASSERT_TRUE(SetWhitelist({}, false, false, true));
+  EXPECT_TRUE(IsMode(Choose(HZ_23_976, 1280, 720, gui), 1920, 1080, HZ_119_88));
+}
+
+// The highest refresh rate shows with or without a whitelist. It allows double refresh rates, so
+// that switch is hidden while it is on.
+TEST_F(TestResolutionWhitelist, HighestRefreshRateHidesTheDoubleSwitch)
+{
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  SetGuiResolution(gui);
+
+  ASSERT_TRUE(SetWhitelist({}, false, false, false));
+  EXPECT_TRUE(m_settings->GetSetting(SETTING_HIGHEST)->IsVisible());
+
+  ASSERT_TRUE(SetWhitelist({gui}, false, false, false));
+  EXPECT_TRUE(m_settings->GetSetting(SETTING_HIGHEST)->IsVisible());
+  EXPECT_TRUE(m_settings->GetSetting(SETTING_DOUBLE)->IsVisible());
+
+  ASSERT_TRUE(SetWhitelist({gui}, false, false, true));
+  EXPECT_FALSE(m_settings->GetSetting(SETTING_DOUBLE)->IsVisible());
+  EXPECT_TRUE(m_settings->GetSetting(SETTING_PULLDOWN)->IsVisible());
 }
