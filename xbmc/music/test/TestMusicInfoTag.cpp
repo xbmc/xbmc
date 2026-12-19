@@ -252,6 +252,105 @@ TEST(TestMusicInfoTag, SaveArtistPopulated)
             Saved(doc));
 }
 
+namespace
+{
+CArtist ScrapedArtist(const std::string& mbid)
+{
+  CArtist artist;
+  artist.strMusicBrainzArtistID = mbid;
+  artist.bScrapedMBID = true;
+  artist.strType = "Person";
+  artist.strGender = "Male";
+  artist.strDisambiguation = "Disambiguation";
+  artist.genre = {"Rock"};
+  artist.strBiography = "Biography";
+  artist.styles = {"Style"};
+  artist.moods = {"Mood"};
+  artist.instruments = {"Guitar"};
+  artist.strBorn = "1940";
+  artist.strFormed = "1960";
+  artist.strDied = "1980";
+  artist.strDisbanded = "1970";
+  artist.yearsActive = {"1960s"};
+  return artist;
+}
+
+void ExpectSameDetails(const CArtist& expected, const CArtist& actual)
+{
+  EXPECT_EQ(expected.strType, actual.strType);
+  EXPECT_EQ(expected.strGender, actual.strGender);
+  EXPECT_EQ(expected.strDisambiguation, actual.strDisambiguation);
+  EXPECT_EQ(expected.genre, actual.genre);
+  EXPECT_EQ(expected.strBiography, actual.strBiography);
+  EXPECT_EQ(expected.styles, actual.styles);
+  EXPECT_EQ(expected.moods, actual.moods);
+  EXPECT_EQ(expected.instruments, actual.instruments);
+  EXPECT_EQ(expected.strBorn, actual.strBorn);
+  EXPECT_EQ(expected.strFormed, actual.strFormed);
+  EXPECT_EQ(expected.strDied, actual.strDied);
+  EXPECT_EQ(expected.strDisbanded, actual.strDisbanded);
+  EXPECT_EQ(expected.yearsActive, actual.yearsActive);
+}
+} // namespace
+
+TEST(TestMusicInfoTag, MergeScrapedArtistKeepsWhatTheSameArtistsScrapeLacks)
+{
+  CArtist artist = ScrapedArtist("artist-mbid");
+  CArtist scraped;
+  scraped.strMusicBrainzArtistID = "artist-mbid";
+  scraped.strBiography = "New biography";
+  scraped.genre = {"Pop"};
+
+  artist.MergeScrapedArtist(scraped);
+
+  CArtist expected = ScrapedArtist("artist-mbid");
+  expected.strBiography = "New biography";
+  expected.genre = {"Pop"};
+  ExpectSameDetails(expected, artist);
+}
+
+TEST(TestMusicInfoTag, MergeScrapedArtistReplacesAllWithoutTheSameMBID)
+{
+  for (const std::string mbid : {"other-mbid", ""})
+  {
+    SCOPED_TRACE(mbid);
+    CArtist artist = ScrapedArtist("artist-mbid");
+    CArtist scraped;
+    scraped.strMusicBrainzArtistID = mbid;
+    scraped.strBiography = "Other biography";
+
+    artist.MergeScrapedArtist(scraped);
+
+    ExpectSameDetails(scraped, artist);
+  }
+}
+
+TEST(TestMusicInfoTag, MergeScrapedArtistReplacesAllWhenBothMBIDsAreMissing)
+{
+  CArtist artist = ScrapedArtist("");
+  CArtist scraped;
+  scraped.strBiography = "Other biography";
+
+  artist.MergeScrapedArtist(scraped);
+
+  ExpectSameDetails(scraped, artist);
+}
+
+TEST(TestMusicInfoTag, MergeScrapedArtistOverrideKeepsMissingDetails)
+{
+  CArtist artist = ScrapedArtist("artist-mbid");
+  CArtist scraped;
+  scraped.strMusicBrainzArtistID = "artist-mbid";
+  scraped.strBiography = "New biography";
+
+  artist.MergeScrapedArtist(scraped, true);
+
+  CArtist expected = ScrapedArtist("artist-mbid");
+  expected.strBiography = "New biography";
+
+  ExpectSameDetails(expected, artist);
+}
+
 TEST(TestMusicInfoTag, TrimmingGenresTrimsTheTagsOwnCopies)
 {
   MUSIC_INFO::CMusicInfoTag tag;
