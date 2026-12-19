@@ -7,7 +7,7 @@ msgstr ""
 "Project-Id-Version: KODI Main\n"
 "Report-Msgid-Bugs-To: translations@kodi.tv\n"
 "POT-Creation-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"PO-Revision-Date: 2026-12-14 10:18+0000\n"
+"PO-Revision-Date: 2026-12-19 11:27+0000\n"
 "Last-Translator: Alfonso Cachero <alfonso.cachero@gmail.com>\n"
 "Language-Team: Spanish (Spain) <https://kodi.weblate.cloud/projects/kodi-add-ons-skins/skin-estuary/es_es/>\n"
 "Language: es_es\n"
@@ -134,7 +134,7 @@ msgstr "Escoger qué valoración mostrar para el contenido"
 
 msgctxt "#31025"
 msgid "No favourites found. You can add items from media and other views by using the context menu."
-msgstr "No se encuentran Favoritos. Puedes añadir elementos desde el menú contextual del contenido y otras vistas."
+msgstr "No se han encontrado favoritos. Se pueden añadir elementos desde el contenido y otras vistas con el menú contextual."
 
 msgctxt "#31026"
 msgid "Timeshift"
@@ -167,7 +167,7 @@ msgstr "Ordenar"
 
 msgctxt "#31033"
 msgid "Your rating"
-msgstr "Tu valoración"
+msgstr "Valoración personal"
 
 msgctxt "#31034"
 msgid "Extended info"
@@ -207,7 +207,7 @@ msgstr "Opciones de lista de reproducción"
 
 msgctxt "#31043"
 msgid "Set the type and add rules to create a smart playlist. These playlists are dynamic and include all media items from your database which apply to your chosen rules."
-msgstr "Establezca el tipo y agregue reglas para crear una lista de reproducción inteligente. Estas listas de reproducción son dinámicas e incluyen todos los elementos de su base de datos que se ajusten a las reglas escogidas."
+msgstr "Establecer el tipo y añadir reglas para crear una lista de reproducción inteligente. Estas listas son dinámicas e incluyen todos los elementos de contenido de la base de datos que cumplen las reglas elegidas."
 
 msgctxt "#31044"
 msgid "Add group"
@@ -251,11 +251,11 @@ msgstr "Basada en Arial"
 
 msgctxt "#31054"
 msgid "Press [B]Left[/B] to step back, or [B]Right[/B] to step forward"
-msgstr "Presione [B]Izquierda[/B] para retroceder, o [B]Derecha[/B] para avanzar"
+msgstr "Pulsar [B]Izquierda[/B] para retroceder o [B]Derecha[/B] para avanzar"
 
 msgctxt "#31055"
 msgid "Press [B]Right[/B] to frame advance"
-msgstr "Presione [B]Derecha[/B] para avanzar"
+msgstr "Pulsar [B]Derecha[/B] para avanzar un fotograma"
 
 msgctxt "#31056"
 msgid "Go to playlist"
@@ -299,7 +299,7 @@ msgstr "Escoja ajustes por defecto"
 
 msgctxt "#31069"
 msgid "Last Updated"
-msgstr "Última actualización"
+msgstr "Última Actualización"
 
 msgctxt "#31071"
 msgid "by"
@@ -307,7 +307,7 @@ msgstr "por"
 
 msgctxt "#31072"
 msgid "Power Options"
-msgstr "Opciones de energía"
+msgstr "Opciones de Energía"
 
 msgctxt "#31073"
 msgid "Total length"
@@ -336,11 +336,11 @@ msgstr "En directo"
 
 msgctxt "#31082"
 msgid "Lyrics add-on"
-msgstr "Add-on para letras"
+msgstr "Addon para letras"
 
 msgctxt "#31083"
 msgid "Lyrics add-on settings"
-msgstr "Ajustes del add-on de letras"
+msgstr "Ajustes del Addon de letras"
 
 msgctxt "#31084"
 msgid "Visualisation settings"
@@ -372,7 +372,7 @@ msgstr "Opciones de canal"
 
 msgctxt "#31098"
 msgid "Select your Kodi user profile[CR]to login and continue"
-msgstr "Seleccione su perfil de usuario de Kodi[CR]para iniciar sesión y continuar"
+msgstr "Seleccionar el perfil de usuario de Kodi[CR]para iniciar sesión y continuar"
 
 #. viewtype name
 msgctxt "#31099"
@@ -396,11 +396,11 @@ msgstr "Muro"
 
 msgctxt "#31103"
 msgid "Enter text here..."
-msgstr "Introduzca el texto aquí..."
+msgstr "Introducir el texto aquí..."
 
 msgctxt "#31104"
 msgid "Your library is currently empty. In order to populate it with your personal media, enter \"Files\" section, add a media source and configure it. After the source has been added and indexed you will be able to browse your library."
-msgstr "Su biblioteca está actualmente vacía. Para llenarla con su contenido personal, vaya a la sección \"Archivos\", añada una fuente de contenido y configúrelo. Una vez que la fuente haya sido agregada e indexada, podrá navegar por su biblioteca."
+msgstr "La colección está vacía. Para llenarla con contenido personal, entrar en la sección \"Archivos\", añadir una fuente de contenido y configurarla. Cuando la fuente se haya añadido e indexado, se podrá navegar por la colección."
 
 msgctxt "#31105"
 msgid "Add video sources and set the appropriate content type in order to populate your video libraries."
@@ -431,7 +431,7 @@ msgstr "Entrar en la sección archivos"
 
 msgctxt "#31111"
 msgid "View your personal pictures or download one of the many image add-ons from the official repository."
-msgstr "Vea sus imágenes personales o descargue uno de los muchos complementos de imágenes del repositorio oficial."
+msgstr "Vea sus imágenes personales o descargue uno de los muchos Addons de imágenes del repositorio oficial."
 
 msgctxt "#31112"
 msgid "Audio streams"
@@ -439,7 +439,7 @@ msgstr "Transmisiones de audio"
 
 msgctxt "#31113"
 msgid "Search local library"
-msgstr "Buscar en biblioteca local"
+msgstr "Buscar en colección local"
 
 msgctxt "#31114"
 msgid "Search YouTube"
@@ -459,15 +459,15 @@ msgstr "Editar nodos"
 
 msgctxt "#31118"
 msgid "Enter add-on browser"
-msgstr "Entrar en el navegador de add-on"
+msgstr "Entrar en el navegador de Addon"
 
 msgctxt "#31119"
 msgid "You do not have any add-ons installed yet. Visit our add-on browser to browse through our collection and improve your Kodi experience."
-msgstr "Aún no tienes add-ons instalados. Visita nuestro explorador de add-on para navegar a través de nuestra colección y mejorar la experiencia Kodi."
+msgstr "Todavía no hay Addons instalados. El explorador de Addons permite recorrer nuestra colección y mejorar la experiencia con Kodi."
 
 msgctxt "#31120"
 msgid "You did not set up a weather provider yet. In order to view weather information, choose a weather provider and set up your location."
-msgstr "Aún no has configurado un proveedor meteorológico. Para ver información meteorológica, elije un proveedor meteorológico y configura tu ubicación."
+msgstr "Todavía no se ha configurado un proveedor meteorológico. Para ver la información meteorológica, elegir un proveedor y configurar la ubicación."
 
 msgctxt "#31121"
 msgid "Set weather provider"
@@ -475,7 +475,7 @@ msgstr "Establecer proveedor de meteorología"
 
 msgctxt "#31122"
 msgid "Unwatched TV Shows"
-msgstr "Programas de TV no vistos"
+msgstr "Programas de TV No Vistos"
 
 msgctxt "#31123"
 msgid "Same director"
@@ -487,11 +487,11 @@ msgstr "Detalles del Contenido"
 
 msgctxt "#31125"
 msgid "Press up for actor info"
-msgstr "Pulse Arriba para ver información del actor"
+msgstr "Pulsar arriba para ver la información del actor"
 
 msgctxt "#31126"
 msgid "Press OK to read plot"
-msgstr "Pulse OK para leer el argumento"
+msgstr "Pulsar OK para leer el argumento"
 
 msgctxt "#31127"
 msgid "Show icons"
@@ -507,7 +507,7 @@ msgstr "Los ajustes generales se aplican a todas las áreas del skin."
 
 msgctxt "#31130"
 msgid "Main menu-related settings: Configure the home screen to your likings."
-msgstr "Ajustes relacionados con el menú principal: Configura la pantalla de inicio a tu gusto."
+msgstr "Ajustes del menú principal: configurar la pantalla de inicio al gusto."
 
 msgctxt "#31131"
 msgid "Choose skin fanart pack"
@@ -515,11 +515,11 @@ msgstr "Elegir paquete de fanart para el skin"
 
 msgctxt "#31132"
 msgid "Select Program"
-msgstr "Elija programa"
+msgstr "Seleccionar Programa"
 
 msgctxt "#31133"
 msgid "Select Resolution"
-msgstr "Seleccionar resolución"
+msgstr "Seleccionar Resolución"
 
 msgctxt "#31134"
 msgid "Remaining"
@@ -531,7 +531,7 @@ msgstr "Binario"
 
 msgctxt "#31136"
 msgid "Click here to see latest changes..."
-msgstr "Haga clic aquí para ver los últimos cambios..."
+msgstr "Hacer clic aquí para ver los últimos cambios..."
 
 #. Label to show PVR info page
 msgctxt "#31137"
@@ -563,15 +563,15 @@ msgstr "Velocidad de reproducción"
 
 msgctxt "#31143"
 msgid "You did not set up PVR yet. In order to use PVR, choose a PVR client addon and configure it. Please visit http://kodi.wiki/view/PVR to learn more."
-msgstr "Aún no has configurado PVR. Para utilizar PVR, elije un complemento de cliente PVR y configuralo. Por favor, visita http://kodi.wiki/view/PVR para obtener más información."
+msgstr "Aún no has configurado PVR. Para utilizar PVR, elije un Addon de cliente PVR y configuralo. Por favor, visita http://kodi.wiki/view/PVR para obtener más información."
 
 msgctxt "#31144"
 msgid "Enter add-on browser"
-msgstr "Entrar en el explorador de add-ons"
+msgstr "Entrar en el explorador de Addons"
 
 msgctxt "#31145"
 msgid "Search add-ons"
-msgstr "Buscar add-ons"
+msgstr "Buscar Addons"
 
 msgctxt "#31146"
 msgid "In cinemas"
@@ -587,7 +587,7 @@ msgstr "Categorías"
 
 msgctxt "#31149"
 msgid "Choose genre fanart pack"
-msgstr "Elija el pack de fanart de género"
+msgstr "Elegir el paquete de fanart de géneros"
 
 msgctxt "#31150"
 msgid "Origin"
@@ -603,11 +603,11 @@ msgstr "Vídeos musicales aleatorios"
 
 msgctxt "#31153"
 msgid "You do not have any add-ons of this type installed. Enter the add-on browser to download add-ons created by our community."
-msgstr "No tienes ningun Add-on de este tipo instalado. Visita nuestro explorador de Add-ons para descargar alguno creado por nuestra comunidad."
+msgstr "No hay ningún Addon de este tipo instalado. En el explorador de Addons se pueden descargar los creados por nuestra comunidad."
 
 msgctxt "#31154"
 msgid "Press OK to switch between locations"
-msgstr "Pulse OK para cambiar entre ubicaciones"
+msgstr "Pulsar OK para cambiar de ubicación"
 
 msgctxt "#31155"
 msgid "No bookmarks created yet."
@@ -627,7 +627,7 @@ msgstr "Modo táctil"
 
 msgctxt "#31159"
 msgid "Artwork"
-msgstr "Ilustraciones"
+msgstr "Arte"
 
 msgctxt "#31160"
 msgid "Show media flags"
@@ -639,7 +639,7 @@ msgstr "Teclado numérico"
 
 msgctxt "#31162"
 msgid "Play your personal games or download one of the many game add-ons from the official repository."
-msgstr "Juega a tus juegos o descarga alguno de los múltiples add-ons del repositorio oficial."
+msgstr "Permite jugar a juegos propios o descargar alguno de los muchos Addons de juegos del repositorio oficial."
 
 msgctxt "#31163"
 msgid "Show Fanart background"
@@ -673,7 +673,7 @@ msgstr "Mostrar pósters en lugar de miniaturas para vídeos musicales"
 #. Description label for skin settings area
 msgctxt "#31169"
 msgid "Artwork related settings."
-msgstr "Ajustes relacionados con las ilustraciones."
+msgstr "Ajustes relacionados con el arte."
 
 #. Label for OSD settings category
 msgctxt "#31170"
@@ -683,7 +683,7 @@ msgstr "Información en pantalla"
 #. Helper text for the label of OSD settings category
 msgctxt "#31171"
 msgid "On screen display (OSD) related settings"
-msgstr "Ajustes relacionados con la Información en pantalla (OSD)"
+msgstr "Ajustes relacionados con la información en pantalla (OSD)"
 
 #. Setting Automatically close video OSD
 msgctxt "#31172"
@@ -720,7 +720,7 @@ msgstr "En cines (Servicio Skin Info)"
 
 msgctxt "#31179"
 msgid "Next aired (Skin Info Service)"
-msgstr "Siguiente Emisión (Servicio Skin Info)"
+msgstr "Siguiente emisión (servicio Skin Info)"
 
 # empty strings from id 31177 to 31596
 #. Button to select Player Process Info window
