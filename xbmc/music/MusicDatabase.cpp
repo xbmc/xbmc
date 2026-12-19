@@ -12865,6 +12865,7 @@ void CMusicDatabase::SetPropertiesFromAlbum(CFileItem& item, const CAlbum& album
     item.SetProperty("album_votes", album.iVotes);
 
   item.SetProperty("album_isboxset", album.bBoxedSet);
+  item.SetProperty("album_compilation", album.bCompilation);
   item.SetProperty("album_totaldiscs", album.iTotalDiscs);
   item.SetProperty("album_releasetype", AudioType::ToString(album.releaseType));
   item.SetProperty("album_duration",
