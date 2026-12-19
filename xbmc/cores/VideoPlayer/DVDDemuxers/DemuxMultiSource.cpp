@@ -15,6 +15,7 @@
 #include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "utils/log.h"
 
+#include <algorithm>
 
 CDemuxMultiSource::CDemuxMultiSource() = default;
 
@@ -202,6 +203,16 @@ DemuxPacket* CDemuxMultiSource::Read()
 
 bool CDemuxMultiSource::SeekTime(double time, bool backwards, double* startpts)
 {
+  // The other files follow the video's: where it can't be seeked in, none of them moves
+  if (!CanSeek())
+  {
+    CLog::Log(LOGDEBUG, "{} - the main demuxer can't seek to: {:f}", __FUNCTION__, time);
+    return false;
+  }
+
+  // Before the start each file would go to it but report a failure, and none be read on
+  time = std::max(time, 0.0);
+
   DemuxQueue demuxerQueue = DemuxQueue();
   bool ret = false;
   for (auto& iter : m_demuxerMap)
@@ -219,6 +230,17 @@ bool CDemuxMultiSource::SeekTime(double time, bool backwards, double* startpts)
   }
   m_demuxerQueue = demuxerQueue;
   return ret;
+}
+
+bool CDemuxMultiSource::CanSeek()
+{
+  // Open() drops the inputs it gets no demuxer for, so the video's has one
+  for (const auto& [demuxer, input] : m_DemuxerToInputStreamMap)
+  {
+    if (input == m_pInput->m_InputStreams.front())
+      return demuxer->CanSeek();
+  }
+  return false;
 }
 
 void CDemuxMultiSource::SetMissingStreamDetails(const DemuxPtr& demuxer)
