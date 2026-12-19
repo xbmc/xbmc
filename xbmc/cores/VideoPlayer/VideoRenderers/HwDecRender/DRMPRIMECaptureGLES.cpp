@@ -110,7 +110,8 @@ bool CaptureDRMPRIMEVideo(CVideoBufferDRMPRIME* buffer,
                             {static_cast<float>(width), 0.0f},
                             {static_cast<float>(width), static_cast<float>(height)},
                             {0.0f, static_cast<float>(height)}};
-    CRendererDRMPRIMEGLES::DrawTexture(*renderSystem, texture.GetTexture(), dest);
+    CRendererDRMPRIMEGLES::DrawTexture(*renderSystem, texture.GetTexture(),
+                                       {0.0f, 0.0f, 1.0f, 1.0f}, dest);
 
     glMatrixProject.PopLoad();
     glMatrixModview.PopLoad();
