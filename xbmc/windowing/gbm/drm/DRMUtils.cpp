@@ -213,6 +213,7 @@ bool CDRMUtils::FindGuiPlane(uint32_t format, uint64_t modifier)
       plane->SetModifier(modifier);
       m_old_crtc = m_crtc;
       m_crtc = crtc;
+      RefreshDisplacedRoutes();
       if (m_video_plane)
         CLog::LogF(LOGWARNING, "gui plane moved, releasing live D2P video plane reservation");
       m_video_plane = nullptr;
@@ -272,6 +273,7 @@ bool CDRMUtils::FindVideoPlane(uint32_t format, uint64_t modifier)
       plane->SetModifier(modifier);
       m_old_crtc = m_crtc;
       m_crtc = crtc;
+      RefreshDisplacedRoutes();
       m_gui_plane = nullptr;
       m_video_plane = plane.get();
       CLog::LogF(LOGINFO, "Using video plane [{}x{}] id:{}, format:{}, modifier:{}, crtc id:{}",
@@ -344,6 +346,7 @@ bool CDRMUtils::FindVideoAndGuiPlane(uint32_t format,
 
         m_old_crtc = m_crtc;
         m_crtc = crtc;
+        RefreshDisplacedRoutes();
 
         m_gui_plane = gui_plane.get();
         m_video_plane = video_plane.get();
@@ -449,8 +452,47 @@ bool CDRMUtils::OpenDrm(bool needConnector)
     return false;
   }
 
-  for (const auto device : devices)
+  // prefer a device whose output another client already drives: it has a
+  // proven working path, and starting on it keeps the display lit
+  auto drivenOutputs = [](drmDevicePtr device)
   {
+    const int fd = open(device->nodes[DRM_NODE_PRIMARY], O_RDONLY);
+    if (fd < 0)
+      return 0;
+
+    auto resources = drmModeGetResources(fd);
+    int driven = 0;
+    if (resources)
+    {
+      for (int i = 0; i < resources->count_connectors; i++)
+      {
+        auto connector = drmModeGetConnector(fd, resources->connectors[i]);
+        if (connector)
+        {
+          if (connector->connection == DRM_MODE_CONNECTED && connector->encoder_id > 0)
+            ++driven;
+          drmModeFreeConnector(connector);
+        }
+      }
+      drmModeFreeResources(resources);
+    }
+    close(fd);
+    return driven;
+  };
+
+  std::vector<int> driven(devices.size());
+  for (size_t i = 0; i < devices.size(); i++)
+    driven[i] = drivenOutputs(devices[i]);
+
+  std::vector<size_t> deviceOrder(devices.size());
+  for (size_t i = 0; i < devices.size(); i++)
+    deviceOrder[i] = i;
+  std::stable_sort(deviceOrder.begin(), deviceOrder.end(),
+                   [driven](size_t a, size_t b) { return driven[a] > driven[b]; });
+
+  for (const size_t i : deviceOrder)
+  {
+    const auto device = devices[i];
     if (!(device->available_nodes & 1 << DRM_NODE_PRIMARY))
       continue;
 
@@ -652,12 +694,9 @@ bool CDRMUtils::FindConnector()
   std::string connectorName = settings->GetString(CSettings::SETTING_VIDEOSCREEN_MONITOR);
   if (connectorName != "Default")
   {
-    connector = std::find_if(m_connectors.begin(), m_connectors.end(),
-                             [&connectorName](auto& connector)
-                             {
-                               return connector->GetEncoderId() > 0 && connector->IsConnected() &&
-                                      connector->GetName() == connectorName;
-                             });
+    connector =
+        std::find_if(m_connectors.begin(), m_connectors.end(), [&connectorName](auto& connector)
+                     { return connector->IsConnected() && connector->GetName() == connectorName; });
 
     if (connector == m_connectors.end())
     {
@@ -668,8 +707,21 @@ bool CDRMUtils::FindConnector()
 
   if (connectorName == "Default")
   {
+    // a connector another client already drives has a proven working path,
+    // so prefer it before falling back to any connected one
     connector = std::ranges::find_if(m_connectors, [](auto& conn)
-                                     { return conn->GetEncoderId() > 0 && conn->IsConnected(); });
+                                     { return conn->IsConnected() && conn->GetEncoderId() > 0; });
+    if (connector == m_connectors.end())
+    {
+      // a connector without usable modes fails later in FindPreferredMode,
+      // so prefer one that has modes before any connected one
+      connector =
+          std::ranges::find_if(m_connectors, [](auto& conn)
+                               { return conn->IsConnected() && conn->GetModesCount() > 0; });
+      if (connector == m_connectors.end())
+        connector =
+            std::ranges::find_if(m_connectors, [](auto& conn) { return conn->IsConnected(); });
+    }
   }
 
   if (connector == m_connectors.end())
@@ -686,30 +738,105 @@ bool CDRMUtils::FindConnector()
 
 bool CDRMUtils::FindEncoder()
 {
-  auto encoder = std::ranges::find_if(
-      m_encoders, [this](auto& enc) { return enc->GetEncoderId() == m_connector->GetEncoderId(); });
+  auto find = [this](bool idleOnly)
+  {
+    for (auto* encoder : m_connector->GetPossibleEncoders(m_encoders))
+    {
+      auto crtcs = encoder->GetPossibleCrtcs(m_crtcs);
+      if (crtcs.empty())
+        continue;
+      if (idleOnly && std::ranges::none_of(crtcs, [](auto* crtc) { return !crtc->GetModeValid(); }))
+        continue;
+      return encoder;
+    }
+    return static_cast<CDRMEncoder*>(nullptr);
+  };
 
-  if (encoder == m_encoders.end())
+  CDRMEncoder* encoder = nullptr;
+  if (m_connector->GetEncoderId() == 0)
+  {
+    encoder = find(true);
+    if (!encoder)
+      encoder = find(false);
+  }
+  else
+    encoder = find(false);
+
+  if (!encoder)
   {
     CLog::LogF(LOGDEBUG, "Failed to find encoder for connector id: {}",
                *m_connector->GetConnectorId());
     return false;
   }
 
-  CLog::LogF(LOGINFO, "Using encoder: {}", encoder->get()->GetEncoderId());
+  CLog::LogF(LOGINFO, "Using encoder: {}", encoder->GetEncoderId());
 
-  m_encoder = encoder->get();
+  m_encoder = encoder;
   return true;
+}
+
+// remember the routes a commit to m_crtc displaces: connectors on m_crtc
+// itself, and, when the encoder is attached to a different crtc, the
+// connectors the encoder leaves behind; the modeset detaches them and
+// RestoreOriginalMode() puts them back
+void CDRMUtils::RefreshDisplacedRoutes()
+{
+  m_orig_connectors.clear();
+
+  for (auto& conn : m_connectors)
+  {
+    if (conn->GetEncoderId() == 0 || conn.get() == m_connector)
+      continue;
+
+    auto encoder = std::ranges::find_if(m_encoders, [&conn](auto& enc)
+                                        { return enc->GetEncoderId() == conn->GetEncoderId(); });
+    if (encoder == m_encoders.end())
+      continue;
+
+    const uint32_t crtcId = encoder->get()->GetCrtcId();
+    if (crtcId == 0 || (crtcId != m_crtc->GetCrtcId() && crtcId != m_encoder->GetCrtcId()))
+      continue;
+
+    auto crtc =
+        std::ranges::find_if(m_crtcs, [crtcId](auto& c) { return c->GetCrtcId() == crtcId; });
+    if (crtc == m_crtcs.end() || !crtc->get()->GetModeValid())
+      continue;
+
+    m_orig_connectors.emplace_back(crtc->get(), conn.get());
+    CLog::LogF(LOGDEBUG, "Taking over crtc {} from {}", crtc->get()->GetCrtcId(), conn->GetName());
+  }
 }
 
 bool CDRMUtils::FindCrtc()
 {
-  for (auto& crtc : m_encoder->GetPossibleCrtcs(m_crtcs))
+  CDRMCrtc* attached = nullptr;
+
+  // The encoder may drive a crtc for another connector
+  if (m_encoder->GetCrtcId() > 0 && m_connector->GetEncoderId() == m_encoder->GetEncoderId())
   {
-    if (crtc->GetCrtcId() != m_encoder->GetCrtcId())
-      continue;
-    m_orig_crtc = crtc;
-    m_crtc = m_orig_crtc;
+    auto crtc = std::ranges::find_if(m_crtcs, [this](auto& c)
+                                     { return c->GetCrtcId() == m_encoder->GetCrtcId(); });
+    if (crtc != m_crtcs.end())
+      attached = crtc->get();
+  }
+
+  auto possible = m_encoder->GetPossibleCrtcs(m_crtcs, attached);
+  if (possible.empty())
+    return false;
+
+  m_crtc = possible.front();
+
+  // An unattached encoder prefers a crtc that is not driving another connector
+  if (!attached)
+  {
+    auto idle = std::ranges::find_if(possible, [](auto* crtc) { return !crtc->GetModeValid(); });
+    if (idle != possible.end())
+      m_crtc = *idle;
+  }
+
+  if (m_crtc == attached)
+  {
+    m_orig_crtc = m_crtc;
     if (m_orig_crtc->GetModeValid())
     {
       m_mode = m_orig_crtc->GetMode();
@@ -717,31 +844,65 @@ bool CDRMUtils::FindCrtc()
                  m_mode->hdisplay, m_mode->vdisplay,
                  m_mode->flags & DRM_MODE_FLAG_INTERLACE ? "i" : "", m_mode->vrefresh);
     }
-    return true;
+  }
+  else
+  {
+    RefreshDisplacedRoutes();
   }
 
-  return false;
+  return true;
 }
 
 bool CDRMUtils::RestoreOriginalMode()
 {
-  if (!m_orig_crtc)
+  std::vector<CDRMCrtc*> restored;
+
+  // restore every displaced route, grouped by crtc
+  for (const auto& [crtc, conn] : m_orig_connectors)
   {
-    return false;
+    if (std::ranges::find(restored, crtc) != restored.end())
+      continue;
+    restored.push_back(crtc);
+
+    std::vector<uint32_t> connectors;
+    for (const auto& [c, cconn] : m_orig_connectors)
+      if (c == crtc)
+        connectors.push_back(*cconn->GetConnectorId());
+
+    if (drmModeSetCrtc(m_fd, crtc->GetCrtcId(), crtc->GetBufferId(), crtc->GetX(), crtc->GetY(),
+                       connectors.data(), static_cast<int>(connectors.size()), crtc->GetMode()))
+    {
+      CLog::LogF(LOGERROR, "Failed to restore crtc {}", crtc->GetCrtcId());
+      return false;
+    }
   }
 
-  auto ret = drmModeSetCrtc(m_fd, m_orig_crtc->GetCrtcId(), m_orig_crtc->GetBufferId(),
-                            m_orig_crtc->GetX(), m_orig_crtc->GetY(), m_connector->GetConnectorId(),
-                            1, m_orig_crtc->GetMode());
-
-  if (ret)
+  if (m_orig_crtc && std::ranges::find(restored, m_orig_crtc) == restored.end())
   {
-    CLog::LogF(LOGERROR, "Failed to set original crtc mode");
-    return false;
+    // our own original route: put our connector back on its crtc
+    uint32_t connectorId = *m_connector->GetConnectorId();
+    if (drmModeSetCrtc(m_fd, m_orig_crtc->GetCrtcId(), m_orig_crtc->GetBufferId(),
+                       m_orig_crtc->GetX(), m_orig_crtc->GetY(), &connectorId, 1,
+                       m_orig_crtc->GetMode()))
+    {
+      CLog::LogF(LOGERROR, "Failed to set original crtc mode");
+      return false;
+    }
+    restored.push_back(m_orig_crtc);
+  }
+
+  // a crtc nothing drove before goes back to idle instead of leaking the
+  // last frame to whatever comes next
+  if (m_crtc && std::ranges::find(restored, m_crtc) == restored.end())
+  {
+    if (drmModeSetCrtc(m_fd, m_crtc->GetCrtcId(), 0, 0, 0, nullptr, 0, nullptr))
+    {
+      CLog::LogF(LOGERROR, "Failed to disable crtc {}", m_crtc->GetCrtcId());
+      return false;
+    }
   }
 
   CLog::LogF(LOGDEBUG, "Set original crtc mode");
-
   return true;
 }
 
@@ -759,6 +920,7 @@ void CDRMUtils::DestroyDrm()
   m_encoder = nullptr;
   m_crtc = nullptr;
   m_orig_crtc = nullptr;
+  m_orig_connectors.clear();
   m_video_plane = nullptr;
   m_gui_plane = nullptr;
 }

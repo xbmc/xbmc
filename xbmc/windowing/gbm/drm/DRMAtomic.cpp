@@ -75,6 +75,14 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
 
   if (flags & DRM_MODE_ATOMIC_ALLOW_MODESET)
   {
+    // the crtc may drive another connector; an atomic commit does not detach
+    // it like legacy SETCRTC, so clear the binding in the same request
+    for (const auto& [crtc, displaced] : m_orig_connectors)
+    {
+      AddProperty(displaced, "CRTC_ID", 0);
+      AddProperty(displaced, "ENCODER_ID", 0);
+    }
+
     if (!AddProperty(m_connector, "CRTC_ID", m_crtc->GetCrtcId()))
       return;
 
