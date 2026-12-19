@@ -42,6 +42,7 @@ struct drm_fb
   struct gbm_bo* bo = nullptr;
   uint32_t fb_id;
   uint32_t format;
+  drm_fb* next = nullptr;
 };
 
 struct outputformat
@@ -97,7 +98,7 @@ public:
 
 protected:
   bool OpenDrm(bool needConnector);
-  drm_fb* DrmFbGetFromBo(struct gbm_bo* bo);
+  drm_fb* DrmFbGetFromBo(struct gbm_bo* bo, bool opaque = false);
 
   int m_fd{-1};
   CDRMConnector* m_connector{nullptr};

@@ -29,6 +29,9 @@ void DrmFbDestroyCallback(gbm_bo* bo, void* data)
 {
   drm_fb* fb = static_cast<drm_fb*>(data);
 
+  if (fb->next)
+    DrmFbDestroyCallback(bo, fb->next);
+
   if (fb->fb_id > 0)
   {
     CLog::LogF(LOGDEBUG, "Removing framebuffer: {}", fb->fb_id);
@@ -60,17 +63,25 @@ bool CDRMUtils::SetMode(const RESOLUTION_INFO& res)
   return true;
 }
 
-drm_fb* CDRMUtils::DrmFbGetFromBo(struct gbm_bo* bo)
+drm_fb* CDRMUtils::DrmFbGetFromBo(struct gbm_bo* bo, bool opaque)
 {
+  uint32_t format = gbm_bo_get_format(bo);
+  if (opaque && format == DRM_FORMAT_ARGB8888)
+    format = DRM_FORMAT_XRGB8888;
+  else if (opaque && format == DRM_FORMAT_ARGB2101010)
+    format = DRM_FORMAT_XRGB2101010;
+
+  struct drm_fb* cached = static_cast<drm_fb*>(gbm_bo_get_user_data(bo));
+  for (struct drm_fb* fb = cached; fb; fb = fb->next)
   {
-    struct drm_fb* fb = static_cast<drm_fb*>(gbm_bo_get_user_data(bo));
-    if (fb)
+    if (fb->format == format)
       return fb;
   }
 
   struct drm_fb* fb = new drm_fb;
   fb->bo = bo;
-  fb->format = gbm_bo_get_format(bo);
+  fb->format = format;
+  fb->next = cached;
 
   uint32_t width, height, handles[4] = {0}, strides[4] = {0}, offsets[4] = {0};
 
