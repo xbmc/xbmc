@@ -12549,7 +12549,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
             std::string strFileName(movie.m_strTitle);
             if (movie.HasYear())
               strFileName += StringUtils::Format("_{}", movie.GetYear());
-            item.SetPath(GetSafeFile(moviesDir, strFileName) + ".avi");
+            item = CFileItem{item, GetSafeFile(moviesDir, strFileName) + ".avi"};
           }
           else if (multiMovie && URIUtils::IsBlurayPath(item.GetDynPath()) &&
                    (!isDefault || movie.HasVideoVersions()))
@@ -12785,7 +12785,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
           std::string strFileName(StringUtils::Join(movie.m_artist, CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_videoItemSeparator) + "." + movie.m_strTitle);
           if (movie.HasYear())
             strFileName += StringUtils::Format("_{}", movie.GetYear());
-          item.SetPath(GetSafeFile(musicvideosDir, strFileName) + ".avi");
+          item = CFileItem{item, GetSafeFile(musicvideosDir, strFileName) + ".avi"};
         }
         for (const auto& [type, url] : artwork)
         {
@@ -12894,7 +12894,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
       if (images && !bSkip)
       {
         if (singleFile)
-          item.SetPath(GetSafeFile(tvshowsDir, tvshow.m_strTitle));
+          item = CFileItem{item, GetSafeFile(tvshowsDir, tvshow.m_strTitle)};
 
         for (const auto& [type, url] : artwork)
         {
@@ -13031,7 +13031,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
           // Arbitrary name for art
           const std::string epName{
               StringUtils::Format("s{:02}e{:02}.avi", episode.m_iSeason, episode.m_iEpisode)};
-          fileItem.SetPath(URIUtils::AddFileToFolder(showDir, epName));
+          fileItem = CFileItem{fileItem, URIUtils::AddFileToFolder(showDir, epName)};
         }
 
         // Write art/actor images
