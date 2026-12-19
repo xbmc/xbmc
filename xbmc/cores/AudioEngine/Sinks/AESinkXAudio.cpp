@@ -215,26 +215,7 @@ void CAESinkXAudio::Deinitialize()
   if (!m_initialized && !m_isDirty)
     return;
 
-  if (m_sourceVoice)
-  {
-    m_sourceVoice->Stop();
-    m_sourceVoice->FlushSourceBuffers();
-
-    // Stop and FlushSourceBuffers are async, wait for queued buffers to be released by XAudio2.
-    // callbacks don't seem to be called otherwise, with memory leakage.
-    while (m_framesInBuffers.load() > 0)
-    {
-      if (WAIT_OBJECT_0 != WaitForSingleObject(m_voiceCallback.mBufferEnd.get(), 500))
-      {
-        CLog::LogF(LOGERROR, "timeout waiting for buffer flush - possible buffer memory leak");
-        break;
-      }
-    }
-
-    m_sinkFrames = 0;
-    m_framesInBuffers = 0;
-  }
-  m_running = false;
+  StopAndFlush();
 
   SafeDestroyVoice(&m_sourceVoice);
   SafeDestroyVoice(&m_masterVoice);
@@ -304,9 +285,8 @@ unsigned int CAESinkXAudio::AddPackets(uint8_t **data, unsigned int frames, unsi
     if (FAILED(hr))
     {
       CLog::LogF(LOGERROR, "voice start failed due to {}", CWIN32Util::FormatHRESULT(hr));
-      m_isDirty = true; //flag new device or re-init needed
-      // The voice owns the submitted buffer and must release it
-      m_sourceVoice->FlushSourceBuffers();
+      // The buffer is owned by the voice and will be flushed by the sink deinitialization
+      m_isDirty = true; // flag new device or re-init needed
       return INT_MAX;
     }
     m_sinkFrames += frames;
@@ -911,16 +891,34 @@ void CAESinkXAudio::Drain()
       }
     }
 
-    m_sourceVoice->Stop();
+    StopAndFlush();
+
     ResetEvent(m_voiceCallback.m_StreamEndEvent);
-
-    if (const auto pending = m_framesInBuffers.load(); pending > 0)
-      CLog::LogF(LOGERROR, "{} frames still outstanding after drain", pending);
-
-    m_sinkFrames = 0;
-    m_framesInBuffers = 0;
   }
+}
+
+void CAESinkXAudio::StopAndFlush()
+{
   m_running = false;
+  if (!m_sourceVoice)
+    return;
+
+  m_sourceVoice->Stop();
+  m_sourceVoice->FlushSourceBuffers();
+
+  // Stop and FlushSourceBuffers are async, wait for queued buffers to be released by XAudio2.
+  // Callbacks don't seem to be called otherwise, which would cause memory leaks.
+  while (m_framesInBuffers.load() > 0)
+  {
+    if (WAIT_OBJECT_0 != WaitForSingleObject(m_voiceCallback.mBufferEnd.get(), 500))
+    {
+      CLog::LogF(LOGERROR, "timeout waiting for buffer flush - possible buffer memory leak");
+      break;
+    }
+  }
+
+  m_sinkFrames = 0;
+  m_framesInBuffers = 0;
 }
 
 bool CAESinkXAudio::AddEndOfStreamPacket()
