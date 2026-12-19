@@ -1,5 +1,7 @@
-set(SOURCES NetworkPosix.cpp)
+set(SOURCES KernelNetwork.cpp
+            NetworkPosix.cpp)
 
-set(HEADERS NetworkPosix.h)
+set(HEADERS KernelNetwork.h
+            NetworkPosix.h)
 
 core_add_library(platform_posix_network)

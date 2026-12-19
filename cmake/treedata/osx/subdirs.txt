@@ -14,6 +14,7 @@ xbmc/platform/darwin/utils            platform/darwin/utils
 xbmc/platform/posix                   posix
 xbmc/platform/posix/filesystem        platform/posix/filesystem
 xbmc/platform/posix/network           platform/posix/network
+xbmc/platform/posix/network/bsd       platform/posix/network/bsd
 xbmc/platform/posix/storage/discs     platform/posix/storage/discs
 xbmc/platform/posix/threads           platform/posix/threads
 xbmc/platform/posix/utils             platform/posix/utils
