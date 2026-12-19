@@ -19,6 +19,7 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <stdexcept>
@@ -250,16 +251,16 @@ void CGUITexture::Render(int32_t depthOffset, int32_t overrideDepth)
     color = MIX_ALPHA(m_alpha, color);
   // clang-format on
 
-  color = CServiceBroker::GetWinSystem()->GetGfxContext().MergeColor(color);
+  CGraphicContext& context = CServiceBroker::GetWinSystem()->GetGfxContext();
+  color = context.MergeColor(color);
 
   if (overrideDepth >= 0)
   {
-    m_depth = CServiceBroker::GetWinSystem()->GetGfxContext().GetNormalizedDepth(overrideDepth +
-                                                                                 depthOffset);
+    m_depth = context.GetNormalizedDepth(overrideDepth + depthOffset);
   }
   else
   {
-    m_depth = CServiceBroker::GetWinSystem()->GetGfxContext().GetTransformDepth(depthOffset);
+    m_depth = context.GetTransformDepth(depthOffset);
   }
 
   bool hasAlpha =
@@ -268,17 +269,28 @@ void CGUITexture::Render(int32_t depthOffset, int32_t overrideDepth)
     hasAlpha |= m_diffuse.m_textures[0]->HasAlpha();
 
   // bail if it is not the appropriate render pass
-  RENDER_ORDER renderOrder = CServiceBroker::GetWinSystem()->GetGfxContext().GetRenderOrder();
+  RENDER_ORDER renderOrder = context.GetRenderOrder();
   if (hasAlpha && renderOrder == RENDER_ORDER_FRONT_TO_BACK)
     return;
   if (!hasAlpha && renderOrder == RENDER_ORDER_BACK_TO_FRONT)
     return;
 
+  if (context.HasClipRegion())
+  {
+    // A fixed-size border can extend past the opposite edge of the fitted image.
+    const CRect& border = m_info.border;
+    const CRect bounds(std::min(m_vertex.x1, m_vertex.x2 - border.x2),
+                       std::min(m_vertex.y1, m_vertex.y2 - border.y2),
+                       std::max(m_vertex.x2, m_vertex.x1 + border.x1),
+                       std::max(m_vertex.y2, m_vertex.y1 + border.y1));
+    if (!bounds.Intersects(context.GetClipRegion()))
+      return;
+  }
+
   // see if we need to clip the image
   if (m_vertex.Width() > m_width || m_vertex.Height() > m_height)
   {
-    if (!CServiceBroker::GetWinSystem()->GetGfxContext().SetClipRegion(m_posX, m_posY, m_width,
-                                                                       m_height))
+    if (!context.SetClipRegion(m_posX, m_posY, m_width, m_height))
       return;
   }
 
@@ -298,7 +310,7 @@ void CGUITexture::Render(int32_t depthOffset, int32_t overrideDepth)
   End();
 
   if (m_vertex.Width() > m_width || m_vertex.Height() > m_height)
-    CServiceBroker::GetWinSystem()->GetGfxContext().RestoreClipRegion();
+    context.RestoreClipRegion();
 }
 
 void CGUITexture::UpdateSegments()

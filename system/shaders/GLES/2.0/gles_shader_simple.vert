@@ -18,6 +18,7 @@ varying vec4 m_colour;
 uniform mat4 m_matrix;
 uniform vec4 m_cordStep;
 uniform float m_depth;
+uniform vec4 m_unicol;
 
 void main()
 {
@@ -26,6 +27,7 @@ void main()
   // set rendering depth
   gl_Position.z = m_depth * gl_Position.w;
   m_colour    = m_attrcol;
+  m_colour.a = clamp(m_attrcol.a * m_unicol.a, 0.0, 1.0);
   m_cord0.xy  = (m_attrcord0.xy - 0.5) * m_cordStep.xy;
   m_cord1     = m_attrcord1;
 }

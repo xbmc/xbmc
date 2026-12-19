@@ -3229,15 +3229,32 @@ CSong CMusicDatabase::GetSongFromDataset(const dbiplus::sql_record* const record
   return song;
 }
 
-void CMusicDatabase::GetFileItemFromDataset(CFileItem* item, const CMusicDbUrl& baseUrl)
+std::shared_ptr<CFileItem> CMusicDatabase::GetFileItemFromDataset(const CMusicDbUrl& baseUrl)
 {
-  GetFileItemFromDataset(m_pDS->get_sql_record(), item, baseUrl);
+  return GetFileItemFromDataset(m_pDS->get_sql_record(), baseUrl);
 }
 
-void CMusicDatabase::GetFileItemFromDataset(const dbiplus::sql_record* const record,
-                                            CFileItem* item,
-                                            const CMusicDbUrl& baseUrl) const
+std::shared_ptr<CFileItem> CMusicDatabase::GetFileItemFromDataset(
+    const dbiplus::sql_record* const record, const CMusicDbUrl& baseUrl) const
 {
+  std::string strRealPath = URIUtils::AddFileToFolder(record->at(song_strPath).get_asString(),
+                                                      record->at(song_strFileName).get_asString());
+  const std::string title{record->at(song_strTitle).get_asString()};
+  std::shared_ptr<CFileItem> item;
+  // Get filename with full path
+  if (!baseUrl.IsValid())
+    item = std::make_shared<CFileItem>(strRealPath, title);
+  else
+  {
+    CMusicDbUrl itemUrl = baseUrl;
+    std::string strFileName = record->at(song_strFileName).get_asString();
+    std::string strExt = URIUtils::GetExtension(strFileName);
+    std::string path = StringUtils::Format("{}{}", record->at(song_idSong).get_asInt(), strExt);
+    itemUrl.AppendPath(path);
+    item = std::make_shared<CFileItem>(itemUrl.ToString(), title);
+    item->SetDynPath(strRealPath);
+  }
+
   // get the artist string from songview (not the song_artist and artist tables)
   item->GetMusicInfoTag()->SetArtistDesc(record->at(song_strArtists).get_asString());
   // get the artist sort name string from songview (not the song_artist and artist tables)
@@ -3254,7 +3271,6 @@ void CMusicDatabase::GetFileItemFromDataset(const dbiplus::sql_record* const rec
   item->GetMusicInfoTag()->SetReleaseDate(record->at(song_strReleaseDate).get_asString());
   item->GetMusicInfoTag()->SetTitle(record->at(song_strTitle).get_asString());
   item->GetMusicInfoTag()->SetDiscSubtitle(record->at(song_strDiscSubtitle).get_asString());
-  item->SetLabel(record->at(song_strTitle).get_asString());
   item->SetStartOffset(record->at(song_iStartOffset).get_asInt64());
   item->SetProperty(ITEM::PROPERTY::ITEM_START, item->GetStartOffset());
   item->SetEndOffset(record->at(song_iEndOffset).get_asInt64());
@@ -3270,8 +3286,6 @@ void CMusicDatabase::GetFileItemFromDataset(const dbiplus::sql_record* const rec
   item->GetMusicInfoTag()->SetDateAdded(record->at(song_dateAdded).get_asString());
   item->GetMusicInfoTag()->SetDateNew(record->at(song_dateNew).get_asString());
   item->GetMusicInfoTag()->SetDateUpdated(record->at(song_dateModified).get_asString());
-  std::string strRealPath = URIUtils::AddFileToFolder(record->at(song_strPath).get_asString(),
-                                                      record->at(song_strFileName).get_asString());
   item->GetMusicInfoTag()->SetURL(strRealPath);
   item->GetMusicInfoTag()->SetCompilation(record->at(song_bCompilation).get_asInt() == 1);
   item->GetMusicInfoTag()->SetBoxset(record->at(song_bBoxedSet).get_asInt() == 1);
@@ -3291,19 +3305,7 @@ void CMusicDatabase::GetFileItemFromDataset(const dbiplus::sql_record* const rec
   item->GetMusicInfoTag()->SetSongVideoURL(record->at(song_songVideoURL).get_asString());
 
   item->GetMusicInfoTag()->SetLoaded(true);
-  // Get filename with full path
-  if (!baseUrl.IsValid())
-    item->SetPath(strRealPath);
-  else
-  {
-    CMusicDbUrl itemUrl = baseUrl;
-    std::string strFileName = record->at(song_strFileName).get_asString();
-    std::string strExt = URIUtils::GetExtension(strFileName);
-    std::string path = StringUtils::Format("{}{}", record->at(song_idSong).get_asInt(), strExt);
-    itemUrl.AppendPath(path);
-    item->SetPath(itemUrl.ToString());
-    item->SetDynPath(strRealPath);
-  }
+  return item;
 }
 
 void CMusicDatabase::GetFileItemFromArtistCredits(std::vector<CArtistCredit>& artistCredits,
@@ -3499,13 +3501,18 @@ bool CMusicDatabase::GetSongByFileName(const std::string& strFileNameAndPath,
   SplitPath(strFileNameAndPath, strPath, strFileName);
   URIUtils::AddSlashAtEnd(strPath);
 
-  std::string strSQL = PrepareSQL("SELECT idSong FROM songview "
-                                  "WHERE strFileName='%s' AND strPath='%s'",
-                                  strFileName.c_str(), strPath.c_str());
-  if (startOffset)
-    strSQL += PrepareSQL(" AND iStartOffset=%" PRIi64, startOffset);
+  const std::string where{
+      PrepareSQL("WHERE strFileName='%s' AND strPath='%s'", strFileName.c_str(), strPath.c_str())};
+  const std::string strSQL{"SELECT idSong FROM songview " + where};
 
-  int idSong = GetSingleValueInt(strSQL);
+  // The tracks of a cue sheet share their file and are told apart by their start offset. Any other
+  // start offset is where playback of a file's only song starts, or the request to resume it.
+  int idSong{startOffset > 0
+                 ? GetSingleValueInt(strSQL + PrepareSQL(" AND iStartOffset=%" PRIi64, startOffset))
+                 : 0};
+  if (idSong <= 0 &&
+      (startOffset <= 0 || GetSingleValueInt("SELECT COUNT(1) FROM songview " + where) == 1))
+    idSong = GetSingleValueInt(strSQL);
   if (idSong > 0)
     return GetSong(idSong, song);
 
@@ -3665,9 +3672,7 @@ bool CMusicDatabase::GetTop100(const std::string& strBaseDir, CFileItemList& ite
     items.Reserve(iRowsFound);
     while (!m_pDS->eof())
     {
-      auto item{std::make_shared<CFileItem>()};
-      GetFileItemFromDataset(item.get(), baseUrl);
-      items.Add(std::move(item));
+      items.Add(GetFileItemFromDataset(baseUrl));
       m_pDS->next();
     }
 
@@ -3776,9 +3781,7 @@ bool CMusicDatabase::GetTop100AlbumSongs(const std::string& strBaseDir, CFileIte
     items.Reserve(iRowsFound);
     while (!m_pDS->eof())
     {
-      auto item{std::make_shared<CFileItem>()};
-      GetFileItemFromDataset(item.get(), baseUrl);
-      items.Add(std::move(item));
+      items.Add(GetFileItemFromDataset(baseUrl));
       m_pDS->next();
     }
 
@@ -3923,9 +3926,7 @@ bool CMusicDatabase::GetRecentlyPlayedAlbumSongs(const std::string& strBaseDir,
           artistCredits.clear();
         }
         songId = record->at(song_idSong).get_asInt();
-        auto item{std::make_shared<CFileItem>()};
-        GetFileItemFromDataset(record, item.get(), baseUrl);
-        items.Add(std::move(item));
+        items.Add(GetFileItemFromDataset(record, baseUrl));
       }
       // Get song artist credits and contributors
       if (idSongArtistRole == ROLE_ARTIST)
@@ -4076,9 +4077,7 @@ bool CMusicDatabase::GetRecentlyAddedAlbumSongs(const std::string& strBaseDir,
           artistCredits.clear();
         }
         songId = record->at(song_idSong).get_asInt();
-        auto item{std::make_shared<CFileItem>()};
-        GetFileItemFromDataset(record, item.get(), baseUrl);
-        items.Add(std::move(item));
+        items.Add(GetFileItemFromDataset(record, baseUrl));
       }
       // Get song artist credits and contributors
       if (idSongArtistRole == ROLE_ARTIST)
@@ -4254,9 +4253,7 @@ bool CMusicDatabase::SearchSongs(const std::string& search, CFileItemList& items
 
     while (!m_pDS->eof())
     {
-      auto item{std::make_shared<CFileItem>()};
-      GetFileItemFromDataset(item.get(), baseUrl);
-      items.Add(std::move(item));
+      items.Add(GetFileItemFromDataset(baseUrl));
       m_pDS->next();
     }
 
@@ -6438,8 +6435,7 @@ bool CMusicDatabase::GetSongsFullByWhere(const std::string& baseDir,
             artistCredits.clear();
           }
           songId = record->at(song_idSong).get_asInt();
-          auto item{std::make_shared<CFileItem>()};
-          GetFileItemFromDataset(record, item.get(), musicUrl);
+          auto item{GetFileItemFromDataset(record, musicUrl)};
           //! @todo remove hack to use program count for sorting by database returned order
           count++;
           item->SetProgramCount(count);

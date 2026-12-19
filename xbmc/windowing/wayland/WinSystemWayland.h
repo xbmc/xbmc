@@ -100,7 +100,8 @@ public:
   std::vector<std::string> GetConnectedOutputs() override;
 
   // winevents override
-  bool MessagePump() override;
+  void PumpInputEvents() override;
+  void WaitForEvent(std::chrono::milliseconds timeout) override;
 
 protected:
   std::unique_ptr<KODI::WINDOWING::IOSScreenSaver> GetOSScreenSaverImpl() override;

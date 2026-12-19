@@ -59,8 +59,7 @@ std::string GetOwnLocalArt(const CFileItem& item, const std::string& artType)
     return {};
 
   // A library item's path is the database's, and its file is its dynamic path
-  CFileItem fileItem{item};
-  fileItem.SetPath(item.GetDynPath());
+  CFileItem fileItem{item, item.GetDynPath()};
 
   const CVideoInfoTag& tag{*item.GetVideoInfoTag()};
   ART::AdditionalIdentifiers identifiers;

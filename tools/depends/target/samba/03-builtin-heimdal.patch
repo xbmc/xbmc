@@ -1,6 +1,6 @@
 --- a/lib/ldb/wscript
 +++ b/lib/ldb/wscript
-@@ -381,10 +381,6 @@
+@@ -379,10 +379,6 @@
                       install=False)
 
      bld.SAMBA_BINARY('ldb_key_value_sub_txn_tdb_test',

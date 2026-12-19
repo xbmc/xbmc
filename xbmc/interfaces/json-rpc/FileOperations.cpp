@@ -59,12 +59,12 @@ JSONRPC_STATUS CFileOperations::GetRootDirectory(const CVariant& parameterObject
       items.Add(std::make_shared<CFileItem>(source));
     }
 
-    for (unsigned int i = 0; i < (unsigned int)items.Size(); i++)
+    for (auto& item : items)
     {
-      if (items[i]->IsSmb())
+      if (item->IsSmb())
       {
-        CURL url(items[i]->GetPath());
-        items[i]->SetPath(url.GetWithoutUserDetails());
+        CURL url(item->GetPath());
+        item = std::make_shared<CFileItem>(*item, url.GetWithoutUserDetails());
       }
     }
 
@@ -122,30 +122,29 @@ JSONRPC_STATUS CFileOperations::GetDirectory(const CVariant& parameterObject, CV
 
     CFileItemList filteredFiles;
     RegExpCache cache;
-    for (unsigned int i = 0; i < (unsigned int)items.Size(); i++)
+    for (auto& item : items)
     {
-      if (CUtil::ExcludeFileOrFolder(items[i]->GetPath(), regexps, &cache))
+      if (CUtil::ExcludeFileOrFolder(item->GetPath(), regexps, &cache))
         continue;
 
-      if (items[i]->IsSmb())
+      if (item->IsSmb())
       {
-        CURL url(items[i]->GetPath());
-        items[i]->SetPath(url.GetWithoutUserDetails());
+        CURL url(item->GetPath());
+        item = std::make_shared<CFileItem>(*item, url.GetWithoutUserDetails());
       }
 
-      if ((media == "video" && items[i]->HasVideoInfoTag()) ||
-          (media == "music" && items[i]->HasMusicInfoTag()) ||
-          (media == "pictures" && items[i]->HasPictureInfoTag()) ||
-           media == "files" ||
-           URIUtils::IsUPnP(items.GetPath()))
-          filteredFiles.Add(items[i]);
+      if ((media == "video" && item->HasVideoInfoTag()) ||
+          (media == "music" && item->HasMusicInfoTag()) ||
+          (media == "pictures" && item->HasPictureInfoTag()) || media == "files" ||
+          URIUtils::IsUPnP(items.GetPath()))
+        filteredFiles.Add(item);
       else
       {
         CFileItemPtr fileItem(new CFileItem());
-        if (FillFileItem(items[i], fileItem, section, parameterObject))
-            filteredFiles.Add(fileItem);
+        if (FillFileItem(item, fileItem, section, parameterObject))
+          filteredFiles.Add(fileItem);
         else
-            filteredFiles.Add(items[i]);
+          filteredFiles.Add(item);
       }
     }
 

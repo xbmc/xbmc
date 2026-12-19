@@ -19,6 +19,7 @@
 #include "settings/SettingsComponent.h"
 #include "settings/lib/Setting.h"
 #include "utils/StringUtils.h"
+#include "utils/XTimeUtils.h"
 #include "windowing/GraphicContext.h"
 
 #include <memory>
@@ -294,6 +295,11 @@ void CWinSystemBase::UnregisterRenderLoop(IRenderLoop *client)
   auto i = find(m_renderLoopClients.begin(), m_renderLoopClients.end(), client);
   if (i != m_renderLoopClients.end())
     m_renderLoopClients.erase(i);
+}
+
+void CWinSystemBase::WaitForEvent(std::chrono::milliseconds timeout)
+{
+  KODI::TIME::Sleep(timeout);
 }
 
 void CWinSystemBase::DriveRenderLoop()

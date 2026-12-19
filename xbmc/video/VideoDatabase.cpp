@@ -3367,8 +3367,6 @@ bool CVideoDatabase::DescribePath(const std::string& path, CFileItem& item)
   if (!GetFileInfo(path, file))
     return false;
   AddFilePlayState(file, *item.GetVideoInfoTag());
-  if (item.GetPath().empty())
-    item.SetPath(path);
   return true;
 }
 
@@ -8380,15 +8378,18 @@ bool CVideoDatabase::GetMusicVideoAlbumsNav(const std::string& strBaseDir, CFile
         isAlbum = false;
       }
 
-      CFileItemPtr pItem(new CFileItem(strAlbum));
-
       CVideoDbUrl itemUrl = videoUrl;
       std::string path = StringUtils::Format("{}/", idMVideo);
       if (!isAlbum)
       {
         itemUrl.AddOption("albumid", idMVideo);
         path += std::to_string(idMVideo);
+      }
+      itemUrl.AppendPath(path);
+      CFileItemPtr pItem(new CFileItem(itemUrl.ToString(), strAlbum));
 
+      if (!isAlbum)
+      {
         strSQL = PrepareSQL(
             "SELECT type, url FROM art WHERE media_id = %i AND media_type = 'musicvideo'",
             idMVideo);
@@ -8400,8 +8401,6 @@ bool CVideoDatabase::GetMusicVideoAlbumsNav(const std::string& strBaseDir, CFile
         }
         m_pDS2->close();
       }
-      itemUrl.AppendPath(path);
-      pItem->SetPath(itemUrl.ToString());
       pItem->SetFolder(isAlbum);
       pItem->SetLabelPreformatted(true);
 
@@ -12549,7 +12548,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
             std::string strFileName(movie.m_strTitle);
             if (movie.HasYear())
               strFileName += StringUtils::Format("_{}", movie.GetYear());
-            item.SetPath(GetSafeFile(moviesDir, strFileName) + ".avi");
+            item = CFileItem{item, GetSafeFile(moviesDir, strFileName) + ".avi"};
           }
           else if (multiMovie && URIUtils::IsBlurayPath(item.GetDynPath()) &&
                    (!isDefault || movie.HasVideoVersions()))
@@ -12785,7 +12784,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
           std::string strFileName(StringUtils::Join(movie.m_artist, CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_videoItemSeparator) + "." + movie.m_strTitle);
           if (movie.HasYear())
             strFileName += StringUtils::Format("_{}", movie.GetYear());
-          item.SetPath(GetSafeFile(musicvideosDir, strFileName) + ".avi");
+          item = CFileItem{item, GetSafeFile(musicvideosDir, strFileName) + ".avi"};
         }
         for (const auto& [type, url] : artwork)
         {
@@ -12894,7 +12893,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
       if (images && !bSkip)
       {
         if (singleFile)
-          item.SetPath(GetSafeFile(tvshowsDir, tvshow.m_strTitle));
+          item = CFileItem{item, GetSafeFile(tvshowsDir, tvshow.m_strTitle)};
 
         for (const auto& [type, url] : artwork)
         {
@@ -13031,7 +13030,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
           // Arbitrary name for art
           const std::string epName{
               StringUtils::Format("s{:02}e{:02}.avi", episode.m_iSeason, episode.m_iEpisode)};
-          fileItem.SetPath(URIUtils::AddFileToFolder(showDir, epName));
+          fileItem = CFileItem{fileItem, URIUtils::AddFileToFolder(showDir, epName)};
         }
 
         // Write art/actor images
@@ -13326,8 +13325,7 @@ void CVideoDatabase::ImportFromXML(const std::string &path)
         std::string filename = info.m_strTitle;
         if (info.HasYear())
           filename += StringUtils::Format("_{}", info.GetYear());
-        CFileItem artItem(item);
-        artItem.SetPath(GetSafeFile(moviesDir, filename) + ".avi");
+        CFileItem artItem{item, GetSafeFile(moviesDir, filename) + ".avi"};
         scanner.GetArtwork(&artItem, ContentType::MOVIES, useFolders, true, actorsDir, useRemoteArt,
                            &item);
         CopyArt(artItem, item);
@@ -13440,8 +13438,7 @@ void CVideoDatabase::ImportFromXML(const std::string &path)
         std::string filename = StringUtils::Join(info.m_artist, CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_videoItemSeparator) + "." + info.m_strTitle;
         if (info.HasYear())
           filename += StringUtils::Format("_{}", info.GetYear());
-        CFileItem artItem(item);
-        artItem.SetPath(GetSafeFile(musicvideosDir, filename) + ".avi");
+        CFileItem artItem{item, GetSafeFile(musicvideosDir, filename) + ".avi"};
         scanner.GetArtwork(&artItem, ContentType::MUSICVIDEOS, useFolders, true, actorsDir,
                            useRemoteArt, &item);
         CopyArt(artItem, item);
@@ -13461,10 +13458,9 @@ void CVideoDatabase::ImportFromXML(const std::string &path)
         DeleteTvShow(info.m_strPath);
         CFileItem showItem(info);
         bool useFolders = info.m_basePath.empty() ? LookupByFolders(showItem.GetPath(), true) : false;
-        CFileItem artItem(showItem);
         std::string artPath(GetSafeFile(tvshowsDir, info.m_strTitle));
         URIUtils::AddSlashAtEnd(artPath);
-        artItem.SetPath(artPath);
+        CFileItem artItem{showItem, artPath};
         scanner.GetArtwork(&artItem, ContentType::TVSHOWS, useFolders, true, actorsDir,
                            useRemoteArt, &showItem);
         CopyArt(artItem, showItem);
@@ -13495,8 +13491,7 @@ void CVideoDatabase::ImportFromXML(const std::string &path)
           CFileItem item(info2);
           const std::string filename =
               StringUtils::Format("s{:02}e{:02}.avi", info2.m_iSeason, info2.m_iEpisode);
-          CFileItem artItem2(item);
-          artItem2.SetPath(GetSafeFile(artPath, filename));
+          CFileItem artItem2{item, GetSafeFile(artPath, filename)};
           scanner.GetArtwork(&artItem2, ContentType::TVSHOWS, useFolders, true, actorsDir,
                              useRemoteArt, &item);
           CopyArt(artItem2, item);
@@ -13793,8 +13788,8 @@ bool CVideoDatabase::GetItemsForPath(const std::string& content,
     GetMusicVideosByWhere(VIDEO::DB_PATH::MUSICVIDEO_TITLES, filter, items, SortDescription(),
                           getDetails);
   }
-  for (const auto& item : items)
-    item->SetPath(item->GetVideoInfoTag()->m_basePath);
+  for (auto& item : items)
+    item = std::make_shared<CFileItem>(*item, item->GetVideoInfoTag()->m_basePath);
   return !items.IsEmpty();
 }
 

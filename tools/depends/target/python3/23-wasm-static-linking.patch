@@ -1,8 +1,7 @@
 diff --git a/Makefile.pre.in b/Makefile.pre.in
 --- a/Makefile.pre.in
 +++ b/Makefile.pre.in
-@@ -1011,9 +1011,12 @@ clinic: check-clean-src
- clinic-tests: check-clean-src $(srcdir)/Lib/test/clinic.test.c
+@@ -1015,7 +1015,10 @@ clinic-tests: check-clean-src $(srcdir)/Lib/test/clinic.test.c
  	$(PYTHON_FOR_REGEN) $(srcdir)/Tools/clinic/clinic.py -f $(srcdir)/Lib/test/clinic.test.c
  
 +# Objects linked into the interpreter only, not into libpython.
@@ -15,8 +14,7 @@ diff --git a/Makefile.pre.in b/Makefile.pre.in
 +	$(LINKCC) $(PY_CORE_EXE_LDFLAGS) $(LINKFORSHARED) -o $@ Programs/python.o $(PLATFORM_MAIN_OBJS) $(LINK_PYTHON_OBJS) $(LIBS) $(MODLIBS) $(SYSLIBS)
  
  platform: $(PYTHON_FOR_BUILD_DEPS) pybuilddir.txt
- 	$(RUNSHARED) $(PYTHON_FOR_BUILD) -c 'import sys ; from sysconfig import get_platform ; print("%s-%d.%d" % (get_platform(), *sys.version_info[:2]))' >platform
-@@ -1710,8 +1713,8 @@ regen-re: $(BUILDPYTHON)
+@@ -1713,8 +1716,8 @@ regen-re: $(BUILDPYTHON)
  	# using Tools/build/generate_re_casefix.py
  	$(RUNSHARED) ./$(BUILDPYTHON) $(srcdir)/Tools/build/generate_re_casefix.py $(srcdir)/Lib/re/_casefix.py
  
@@ -27,7 +25,7 @@ diff --git a/Makefile.pre.in b/Makefile.pre.in
  
  ############################################################################
  # "Bootstrap Python" used to run Programs/_freeze_module.py
-@@ -2335,7 +2338,7 @@ regen-slots: Python/slots.toml
+@@ -2339,7 +2342,7 @@ regen-slots: Python/slots.toml
  	$(PYTHON_FOR_REGEN) $(srcdir)/Tools/build/generate_slots.py \
  		--generate-all
  
@@ -36,7 +34,7 @@ diff --git a/Makefile.pre.in b/Makefile.pre.in
  
  
  ######################################################################
-@@ -3063,6 +3066,9 @@ libainstall: all scripts
+@@ -3067,6 +3070,9 @@ libainstall: all scripts
  			fi; \
  		fi; \
  		$(INSTALL_DATA) Programs/python.o $(DESTDIR)$(LIBPL)/python.o; \
@@ -49,7 +47,7 @@ diff --git a/Makefile.pre.in b/Makefile.pre.in
 diff --git a/Modules/_testinternalcapi.c b/Modules/_testinternalcapi.c
 --- a/Modules/_testinternalcapi.c
 +++ b/Modules/_testinternalcapi.c
-@@ -2970,7 +2970,7 @@ EM_JS(int, emscripten_set_up_async_input_device_js, (void), {
+@@ -3024,7 +3024,7 @@ EM_JS(int, emscripten_set_up_async_input_device_js, (void), {
          await sleep(5);
          return bufs[(idx ++) % 3];
      });
@@ -210,7 +208,7 @@ diff --git a/Python/emscripten_syscalls.c b/Python/emscripten_syscalls.c
 diff --git a/configure.ac b/configure.ac
 --- a/configure.ac
 +++ b/configure.ac
-@@ -5418,15 +5418,18 @@ fi
+@@ -5462,15 +5462,18 @@ fi
  dnl Platform-specific C and header files.
  PLATFORM_HEADERS=
  PLATFORM_OBJS=

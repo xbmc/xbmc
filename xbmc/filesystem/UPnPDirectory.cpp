@@ -327,9 +327,8 @@ CUPnPDirectory::GetDirectory(const CURL& url, CFileItemList &items)
 
             id = CURL::Encode(id);
             URIUtils::AddSlashAtEnd(id);
-            pItem->SetPath(static_cast<const char*>("upnp://" + uuid + "/" + id.c_str()));
-
-            items.Add(pItem);
+            items.Add(std::make_shared<CFileItem>(
+                *pItem, static_cast<const char*>("upnp://" + uuid + "/" + id.c_str())));
 
             ++entry;
         }

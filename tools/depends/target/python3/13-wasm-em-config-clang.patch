@@ -23,7 +23,7 @@ index 37f4c19..8b202055d0 100644
  
  GNULD=		@GNULD@
  
-@@ -3112,7 +3113,7 @@
+@@ -3228,7 +3229,7 @@
  
  Python/emscripten_trampoline_inner.wasm: $(srcdir)/Python/emscripten_trampoline_inner.c
  	# emcc has a path that ends with emsdk/upstream/emscripten/emcc, we're looking for emsdk/upstream/bin/clang.
@@ -36,7 +36,7 @@ diff --git a/configure.ac b/configure.ac
 index d2664cc..8a1261f 100644
 --- a/configure.ac
 +++ b/configure.ac
-@@ -994,6 +994,15 @@
+@@ -1032,6 +1032,15 @@
    ],
  )
  

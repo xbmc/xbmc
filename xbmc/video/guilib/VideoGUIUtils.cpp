@@ -680,8 +680,7 @@ bool ChooseDiscPlaylist(CFileItem& item)
 
 void NotifyItemPathChanged(const CFileItem& item, const std::string& oldPath, int oldFileId)
 {
-  CFileItem oldItem{item};
-  oldItem.SetPath(oldPath);
+  CFileItem oldItem{item, oldPath};
   if (oldFileId > 0 && item.HasVideoInfoTag() && item.GetVideoInfoTag()->m_iFileId != oldFileId)
     oldItem.SetProperty(ITEM::PROPERTY::REPLACED_FILE_ID, oldFileId);
   CGUIMessage msg{GUI_MSG_NOTIFY_ALL,

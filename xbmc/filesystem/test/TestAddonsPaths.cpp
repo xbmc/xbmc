@@ -66,3 +66,16 @@ TEST(TestAddonsDirectory, AddonLanguageListsTheParsedTags)
   EXPECT_EQ(itemFor("en_GB de nolanguage")->GetProperty("Addon.Language").asString(), "en-GB de");
   EXPECT_FALSE(itemFor("nolanguage")->HasProperty("Addon.Language"));
 }
+
+TEST(TestAddonsDirectory, AddonItemHasTheGivenPath)
+{
+  ADDON::CAddonInfoBuilderFromDB builder;
+  builder.SetId("plugin.video.test");
+  const auto addon = ADDON::CAddonBuilder::Generate(builder.get(), AddonType::UNKNOWN);
+  const auto item =
+      XFILE::CAddonsDirectory::FileItemFromAddon(addon, "addons://user/plugin.video.test/", true);
+
+  EXPECT_EQ(item->GetPath(), "addons://user/plugin.video.test/");
+  EXPECT_TRUE(item->IsFolder());
+  EXPECT_EQ(item->GetAddonInfo(), addon);
+}

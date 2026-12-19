@@ -43,6 +43,7 @@ cbuffer cbWorld : register(b0)
   float sdrPeakLum;
   int PQ;
   float depth;
+  float opacity;
 };
 
 inline float3 transferPQ(float3 x)

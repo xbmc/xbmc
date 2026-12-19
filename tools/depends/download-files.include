@@ -22,7 +22,7 @@ $(TARBALLS_LOCATION)/$(ARCHIVE).$(HASH_TYPE): download
 
 download:
 	@{\
-          cd $(TARBALLS_LOCATION) ;\
+          cd "$(TARBALLS_LOCATION)" || exit 1 ;\
           if [ -f "$(ARCHIVE)" ]; then \
             HASH_SUM="$$($(HASH_TOOL) $(ARCHIVE) | cut -f 1 -d " ")" ;\
             if [ "$${HASH_SUM}" = "$(SHA512)" ]; then \
@@ -32,12 +32,16 @@ download:
               echo "corrupt archive found $(ARCHIVE) - redownloading" ;\
             fi ;\
           fi ;\
+          TMP_DIR=$$(mktemp -d "./$(ARCHIVE).XXXXXX") || exit 1 ;\
+          trap 'rm -rf "$$TMP_DIR"' EXIT ;\
+          TMP_ARCHIVE="$$TMP_DIR/$(ARCHIVE)" ;\
           ATTEMPTS=1 ;\
           while [ "$${ATTEMPTS}" -le 3 ]; do \
             echo "download $(ARCHIVE) attempt $$ATTEMPTS" ;\
-            $(RETRIEVE_TOOL) $(RETRIEVE_TOOL_FLAGS) $(ARCHIVE) $(FULL_URL) ;\
-            HASH_SUM="$$($(HASH_TOOL) $(ARCHIVE) | cut -f 1 -d " ")" ;\
+            $(RETRIEVE_TOOL) $(RETRIEVE_TOOL_FLAGS) "$$TMP_ARCHIVE" $(FULL_URL) ;\
+            HASH_SUM="$$($(HASH_TOOL) "$$TMP_ARCHIVE" | cut -f 1 -d " ")" ;\
             if [ "$${HASH_SUM}" = "$(SHA512)" ]; then \
+              mv -f "$$TMP_ARCHIVE" "$(ARCHIVE)" || exit 1 ;\
               $(HASH_TOOL) $(ARCHIVE) > $(ARCHIVE).$(HASH_TYPE) ;\
               exit 0 ;\
             fi ;\
@@ -47,7 +51,6 @@ download:
             echo "Found value     : $${HASH_SUM}" ;\
             echo "Expected value  : $(SHA512)" ;\
             echo "retrying.." ;\
-            rm $(ARCHIVE) ;\
             sleep 3 ;\
           done ;\
           exit 1 ;\

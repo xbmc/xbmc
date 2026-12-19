@@ -1,0 +1,7 @@
+--- a/configure.ac
++++ b/configure.ac
+@@ -301,3 +301,3 @@
+         if test "$host_cpu" = aarch64; then
+-            CCAS="\$(SHELL) \$(top_srcdir)/build-aux/darwin-aarch64-as.sh $CCAS"
++            CCAS="\$(SHELL) \$(top_srcdir)/build-aux/darwin-aarch64-as.sh $CC"
+         fi

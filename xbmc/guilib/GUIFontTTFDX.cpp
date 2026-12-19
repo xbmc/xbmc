@@ -216,7 +216,7 @@ void CGUIFontTTFDX::LastEnd()
     matrix = XMMatrixMultiply(matrix, offset);
     matrix = XMMatrixMultiply(matrix, gui);
 
-    pGUIShader->SetWorld(matrix);
+    pGUIShader->SetWorld(matrix, context.GetGUIMatrix().alpha);
 
     // Set the static vertex buffer to active in the input assembler
     ID3D11Buffer* buffers[1] = {vBuffer->Get()};

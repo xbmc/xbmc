@@ -187,6 +187,8 @@ void CGUIFontTTFGLES::LastEnd()
     CGraphicContext& context = winSystem->GetGfxContext();
     CRect scissor = context.StereoCorrection(context.GetScissors());
 
+    glUniform4f(renderSystem->GUIShaderGetUniCol(), 1.0f, 1.0f, 1.0f, context.GetGUIMatrix().alpha);
+
     for (size_t i = 0; i < m_vertexTrans.size(); i++)
     {
       const CVertexBuffer& vertexBuffer = *m_vertexTrans[i].m_vertexBuffer;
@@ -365,8 +367,15 @@ std::unique_ptr<CTexture> CGUIFontTTFGLES::ReallocTexture(unsigned int& newHeigh
   if (m_textureHeight < newHeight)
     CLog::LogF(LOGWARNING, "allocated new texture with height of {}, requested {}", m_textureHeight,
                newHeight);
-  m_staticCache.Flush();
-  m_dynamicCache.Flush();
+
+  // GLES vertices store texel coordinates that the shader normalizes at draw time.
+  const bool heightOnlyGrowth = m_texture && m_textureWidth == m_texture->GetWidth() &&
+                                m_textureHeight > m_texture->GetHeight();
+  if (!heightOnlyGrowth)
+  {
+    m_staticCache.Flush();
+    m_dynamicCache.Flush();
+  }
 
   FillNewTexture(*newTexture);
   if (m_texture)

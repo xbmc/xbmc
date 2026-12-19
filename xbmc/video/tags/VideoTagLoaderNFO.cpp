@@ -167,31 +167,26 @@ std::string CVideoTagLoaderNFO::FindNFO(const CFileItem& item,
   {
     if (URIUtils::IsInArchive(item.GetPath())) // check outside the archive
     {
-      CFileItem item2(item);
       const CURL url(item.GetPath());
       const std::string strPath{URIUtils::GetDirectory(url.GetHostName())};
-      item2.SetPath(URIUtils::AddFileToFolder(strPath,
-                                            URIUtils::GetFileName(item.GetPath())));
-      nfoFile = FindNFO(item2, movieFolder);
+      nfoFile = FindNFO(CFileItem{item, URIUtils::AddFileToFolder(
+                                            strPath, URIUtils::GetFileName(item.GetPath()))},
+                        movieFolder);
       // else named after the archive, as exported (with -SxxEyy for one of several episodes)
       if (nfoFile.empty())
-      {
-        item2.SetPath(url.GetHostName());
-        nfoFile = FindNFO(item2, movieFolder);
-      }
+        nfoFile = FindNFO(CFileItem{item, url.GetHostName()}, movieFolder);
       return nfoFile;
     }
 
     // For bluray:// paths, use the real file name (either <movie>.iso or index.bdmv)
     if (URIUtils::IsBlurayPath(item.GetPath()))
     {
-      CFileItem item2(item);
       const std::string path{URIUtils::GetDiscFile(item.GetPath())};
       if (!path.empty())
       {
         // as the disc's file, which a library item's playlist would otherwise remain as, or a
         // movie with versions or extras listed as a folder
-        item2.SetPath(path);
+        CFileItem item2{item, path};
         item2.SetDynPath(path);
         item2.SetFolder(false);
         nfoFile = FindNFO(item2, movieFolder);
@@ -214,9 +209,7 @@ std::string CVideoTagLoaderNFO::FindNFO(const CFileItem& item,
     {
       // first try .nfo file matching first file in stack
       const std::string firstFile{CStackDirectory::GetFirstStackedFile(item.GetPath())};
-      CFileItem item2;
-      item2.SetPath(firstFile);
-      nfoFile = FindNFO(item2, movieFolder);
+      nfoFile = FindNFO(CFileItem{firstFile, ""}, movieFolder);
       // else try .nfo file matching stacked title
       if (nfoFile.empty())
       {
@@ -238,8 +231,7 @@ std::string CVideoTagLoaderNFO::FindNFO(const CFileItem& item,
             nfoFile.clear();
           }
         }
-        item2.SetPath(stackedTitlePath);
-        nfoFile = FindNFO(item2, movieFolder && !isFolderStack);
+        nfoFile = FindNFO(CFileItem{stackedTitlePath, ""}, movieFolder && !isFolderStack);
       }
     }
     else
@@ -278,9 +270,9 @@ std::string CVideoTagLoaderNFO::FindNFO(const CFileItem& item,
       URIUtils::RemoveSlashAtEnd(strPath); // need no slash for the check that follows
       if (StringUtils::EndsWithNoCase(strPath, "cd1"))
       {
-        CFileItem item2;
         strPath.erase(strPath.size() - 3);
-        item2.SetPath(URIUtils::AddFileToFolder(strPath, URIUtils::GetFileName(item.GetPath())));
+        const CFileItem item2{
+            URIUtils::AddFileToFolder(strPath, URIUtils::GetFileName(item.GetPath())), ""};
         nfoFile = FindNFO(item2, movieFolder);
         return nfoFile;
       }

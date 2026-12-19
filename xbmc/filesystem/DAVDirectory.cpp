@@ -89,13 +89,10 @@ bool CDAVDirectory::GetDirectory(const CURL& url, CFileItemList &items)
       // Add back protocol options
       if (!url2.GetProtocolOptions().empty())
         itemPath += "|" + url2.GetProtocolOptions();
-      item.SetPath(itemPath);
 
-      if (!item.IsURL(url))
-      {
-        CFileItemPtr pItem(new CFileItem(item));
+      auto pItem = std::make_shared<CFileItem>(item, itemPath);
+      if (!pItem->IsURL(url))
         items.Add(pItem);
-      }
     }
   }
 

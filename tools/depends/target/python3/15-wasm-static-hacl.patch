@@ -15,7 +15,7 @@ diff --git a/Makefile.pre.in b/Makefile.pre.in
 index 37f4c19..0b61362 100644
 --- a/Makefile.pre.in
 +++ b/Makefile.pre.in
-@@ -705,6 +705,12 @@
+@@ -730,6 +730,12 @@
  		$(LIBHACL_BLAKE2_OBJS)
  LIBHACL_HMAC_LIB_STATIC=Modules/_hacl/libHacl_HMAC.a
  LIBHACL_HMAC_LIB_SHARED=$(LIBHACL_HMAC_OBJS)

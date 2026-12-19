@@ -540,10 +540,11 @@ void XM_CALLCONV CGUIShaderDX::SetWVP(const XMMATRIX& w, const XMMATRIX& v, cons
   m_cbWorldViewProj.SetWVP(w, v, p);
 }
 
-void CGUIShaderDX::SetWorld(const XMMATRIX& value)
+void XM_CALLCONV CGUIShaderDX::SetWorld(const XMMATRIX& value, float opacity)
 {
   m_bIsWVPDirty = true;
   m_cbWorldViewProj.SetWorld(value);
+  m_opacity = opacity;
 }
 
 void CGUIShaderDX::SetView(const XMMATRIX& value)
@@ -640,6 +641,7 @@ void CGUIShaderDX::ApplyChanges(ID3D11DeviceContext* pContext, bool transferPQ)
 
     // Translate from GL convention (-1 far 1 near) to D3D (0 far 1 near)
     buffer->depth = m_depth / 2.f + 0.5f;
+    buffer->opacity = m_opacity;
 
     // Pixel shader constants
     buffer->blackLevel = m_blackLevel;

@@ -1,6 +1,6 @@
 --- a/source3/libsmb/libsmb_stat.c
 +++ b/source3/libsmb/libsmb_stat.c
-@@ -29,6 +29,12 @@
+@@ -30,6 +30,12 @@
  #include "../libcli/smb/smbXcli_base.h"
  #include "lib/util/time.h"
  
@@ -15,7 +15,7 @@
   */
 --- a/source4/torture/libsmbclient/libsmbclient.c
 +++ b/source4/torture/libsmbclient/libsmbclient.c
-@@ -30,6 +30,12 @@
+@@ -31,6 +31,12 @@
  #include "dynconfig.h"
  #include "lib/util/time.h"
  

@@ -125,6 +125,7 @@ public:
                      const std::shared_ptr<PVR::CPVRProvider>& provider);
   explicit CFileItem(const CMediaSource& share);
   explicit CFileItem(const std::shared_ptr<const ADDON::IAddon>& addonInfo);
+  CFileItem(std::string_view path, const std::shared_ptr<const ADDON::IAddon>& addonInfo);
   explicit CFileItem(const std::shared_ptr<const IEvent>& eventLogEntry);
 
   ~CFileItem() override;
