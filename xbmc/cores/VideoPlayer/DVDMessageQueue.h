@@ -14,7 +14,7 @@
 
 #include <algorithm>
 #include <atomic>
-#include <list>
+#include <deque>
 #include <string>
 
 struct DVDMessageListItem
@@ -25,9 +25,11 @@ struct DVDMessageListItem
   }
   DVDMessageListItem() { priority = 0; }
   DVDMessageListItem(const DVDMessageListItem&) = delete;
+  DVDMessageListItem(DVDMessageListItem&&) = default;
   ~DVDMessageListItem() = default;
 
   DVDMessageListItem& operator=(const DVDMessageListItem&) = delete;
+  DVDMessageListItem& operator=(DVDMessageListItem&&) = default;
 
   std::shared_ptr<CDVDMsg> message;
   int priority;
@@ -101,9 +103,11 @@ private:
   MsgQueueReturnCode Put(const std::shared_ptr<CDVDMsg>& pMsg, int priority, bool front);
   void UpdateTimeFront();
   void UpdateTimeBack();
+  bool IsDataBasedLocked() const;
 
   CEvent m_hEvent;
   mutable CCriticalSection m_section;
+  bool m_eventSignaled{false};
 
   std::atomic<bool> m_bAbortRequest = false;
   bool m_bInitialized;
@@ -117,7 +121,7 @@ private:
   int m_iMaxDataSize;
   std::string m_owner;
 
-  std::list<DVDMessageListItem> m_messages;
-  std::list<DVDMessageListItem> m_prioMessages;
+  std::deque<DVDMessageListItem> m_messages;
+  std::deque<DVDMessageListItem> m_prioMessages;
 };
 
