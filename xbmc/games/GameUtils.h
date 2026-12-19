@@ -83,6 +83,16 @@ public:
   static void NotifyBlockedByHardcore(uint32_t featureStringId);
 
   /*!
+   * \brief Save the playing game over its quick save, with a notification
+   */
+  static void QuickSave();
+
+  /*!
+   * \brief Load the playing game's quick save, with a notification
+   */
+  static void QuickLoad();
+
+  /*!
    * \brief Check if the file extension is supported by an add-on in
    *        a local or remote repository
    *

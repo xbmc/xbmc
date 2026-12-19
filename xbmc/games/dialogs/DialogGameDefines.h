@@ -11,6 +11,7 @@
 // Name of list item property for savestate captions
 constexpr auto SAVESTATE_LABEL = "savestate.label";
 constexpr auto SAVESTATE_CAPTION = "savestate.caption";
+constexpr auto SAVESTATE_AUTOSAVE = "savestate.autosave";
 constexpr auto SAVESTATE_GAME_CLIENT = "savestate.gameclient";
 constexpr auto SAVESTATE_GAME_CLIENT_VERSION = "savestate.gameclientversion";
 
