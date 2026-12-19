@@ -91,10 +91,9 @@ static int RunPlugin(const std::vector<std::string>& params)
 {
   if (!params.empty())
   {
-    CFileItem item(params[0]);
+    const CFileItem item{params[0], params[0]};
     if (!item.IsFolder())
     {
-      item.SetPath(params[0]);
       XFILE::CPluginDirectory::RunScriptWithParams(item.GetURL(), false);
     }
   }

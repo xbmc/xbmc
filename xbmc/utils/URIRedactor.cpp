@@ -207,8 +207,7 @@ std::string CURIRedactor::GetWithoutUserDetails(const CURL& url,
     for (int i = 0; i < items.Size(); ++i)
     {
       CURL member(items[i]->GetPath());
-      items[i]->SetPath(GetWithoutUserDetails(member, redact, credentialsRemoved));
-      newItems.push_back(items[i]->GetPath());
+      newItems.push_back(GetWithoutUserDetails(member, redact, credentialsRemoved));
     }
     dir.ConstructStackPath(newItems, strURL);
     return strURL;
