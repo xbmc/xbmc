@@ -11,6 +11,7 @@
 #endif
 #include "GenericTouchSwipeDetector.h"
 
+#include <algorithm>
 #include <math.h>
 #include <stdlib.h>
 
@@ -24,6 +25,10 @@
 // direction perpendicular to the swipe direction (in radians)
 // => tan(20 deg) = tan(20 * M_PI / 180)
 #define SWIPE_MAX_VARIANCE_ANGLE 0.36397023f
+// maximum distance a pointer may move back from the furthest point it reached in a direction (in
+// multiples of screen DPI). Platforms that resample touch input, such as Android, can report a
+// last position past where the pointer stops.
+#define SWIPE_MAX_RETREAT 0.25f
 
 CGenericTouchSwipeDetector::CGenericTouchSwipeDetector(ITouchActionHandler* handler, float dpi)
   : IGenericTouchGestureDetector(handler, dpi)
@@ -83,21 +88,29 @@ bool CGenericTouchSwipeDetector::OnTouchMove(unsigned int index, const Pointer& 
   if (index >= MAX_POINTERS)
     return false;
 
-  // only handle swipes of moved pointers
-  if (index >= m_size || m_done || !pointer.moving)
+  if (index >= m_size || m_done)
     return false;
 
-  float deltaXmovement = pointer.current.x - pointer.last.x;
-  float deltaYmovement = pointer.current.y - pointer.last.y;
+  Reach& reach = m_reach[index];
+  if (reach.downTime != pointer.down.time)
+    reach = {pointer.down.time, pointer.down.x, pointer.down.x, pointer.down.y, pointer.down.y};
+  reach.minX = std::min(reach.minX, pointer.current.x);
+  reach.maxX = std::max(reach.maxX, pointer.current.x);
+  reach.minY = std::min(reach.minY, pointer.current.y);
+  reach.maxY = std::max(reach.maxY, pointer.current.y);
 
-  if (deltaXmovement > 0.0f)
+  // only handle swipes of moved pointers
+  if (!pointer.moving)
+    return false;
+
+  const float maxRetreat = m_dpi * SWIPE_MAX_RETREAT;
+  if (pointer.current.x - reach.minX > maxRetreat)
     m_directions &= ~TouchMoveDirectionLeft;
-  else if (deltaXmovement < 0.0f)
+  if (reach.maxX - pointer.current.x > maxRetreat)
     m_directions &= ~TouchMoveDirectionRight;
-
-  if (deltaYmovement > 0.0f)
+  if (pointer.current.y - reach.minY > maxRetreat)
     m_directions &= ~TouchMoveDirectionUp;
-  else if (deltaYmovement < 0.0f)
+  if (reach.maxY - pointer.current.y > maxRetreat)
     m_directions &= ~TouchMoveDirectionDown;
 
   if (m_directions == TouchMoveDirectionNone)
