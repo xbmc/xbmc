@@ -12,6 +12,7 @@
 #include "filesystem/SpecialProtocol.h"
 #include "music/MusicDatabase.h"
 #include "music/Song.h"
+#include "music/tags/MusicInfoTag.h"
 #include "settings/AdvancedSettings.h"
 #include "utils/XBMCTinyXML2.h"
 #include "utils/XMLUtils.h"
@@ -143,4 +144,19 @@ TEST_F(TestMusicDatabase, GetSongByFileNameTellsCueSheetTracksApartByTheirStartO
   EXPECT_EQ(songFor("/music/album.flac", 30000), -1);
   EXPECT_EQ(songFor("/music/song.flac", 30000), 3);
   EXPECT_EQ(songFor("/music/song.flac", STARTOFFSET_RESUME), 3);
+}
+
+TEST_F(TestMusicDatabase, IncrementPlayCountOfACueSheetTrack)
+{
+  ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO path (idPath, strPath) VALUES (1, '/music/')"));
+  ASSERT_TRUE(m_db.ExecuteQuery(
+      "INSERT INTO song (idSong, idAlbum, idPath, strTitle, strFileName, iTimesPlayed) VALUES "
+      "(1, 1, 1, 'Track 1', 'album.flac', 0), (2, 1, 1, 'Track 2', 'album.flac', 0)"));
+
+  CFileItem item{"/music/album.flac", false};
+  item.GetMusicInfoTag()->SetDatabaseId(2, KODI::MEDIA::TYPE::SONG);
+  m_db.IncrementPlayCount(item);
+
+  EXPECT_EQ("0", m_db.GetSingleValue("SELECT iTimesPlayed FROM song WHERE idSong = 1"));
+  EXPECT_EQ("1", m_db.GetSingleValue("SELECT iTimesPlayed FROM song WHERE idSong = 2"));
 }

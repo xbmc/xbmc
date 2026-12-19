@@ -232,8 +232,9 @@ bool CGUIWindowVideoBase::OnMessage(CGUIMessage& message)
       {
         const auto newItem{std::static_pointer_cast<CFileItem>(message.GetItem())};
         // the item that CFileItemList::UpdateItem() updates
-        const auto it{std::ranges::find_if(*m_vecItems, [&newItem](const auto& item)
-                                           { return item->IsSamePath(newItem.get()); })};
+        const auto it{std::ranges::find_if(
+            *m_vecItems, [&newItem](const auto& item)
+            { return !item->IsParentFolder() && item->IsSamePath(newItem.get()); })};
         const std::shared_ptr<CFileItem> listItem{it != m_vecItems->end() ? *it : nullptr};
         const CBackgroundInfoLoader::CItemHold itemHold{m_thumbLoader, listItem.get()};
         return CGUIMediaWindow::OnMessage(message);

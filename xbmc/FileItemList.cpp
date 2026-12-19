@@ -1062,8 +1062,10 @@ bool CFileItemList::UpdateItem(const CFileItem* item, bool replaceLabels /* = tr
     return false;
 
   std::unique_lock lock(m_lock);
+  // ".." has the path of the item it leads back to, but is not that item
   const auto it =
-      std::ranges::find_if(m_items, [&item](const auto& pItem) { return pItem->IsSamePath(item); });
+      std::ranges::find_if(m_items, [&item](const auto& pItem)
+                           { return !pItem->IsParentFolder() && pItem->IsSamePath(item); });
   if (it != m_items.end())
     (*it)->UpdateInfo(*item, replaceLabels);
 
