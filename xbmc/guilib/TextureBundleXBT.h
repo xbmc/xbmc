@@ -29,7 +29,7 @@ public:
   ~CTextureBundleXBT();
 
   void SetThemeBundle(bool themeBundle);
-  bool HasFile(const std::string& Filename);
+  bool HasFile(const std::string& normalizedName);
   std::vector<std::string> GetTexturesFromPath(const std::string& path);
   static std::string Normalize(std::string name);
 
@@ -70,6 +70,7 @@ private:
   time_t m_TimeStamp;
 
   bool m_themeBundle;
+  bool m_openAttempted{false};
   std::string m_path;
   std::shared_ptr<CXBTFReader> m_XBTFReader;
 };

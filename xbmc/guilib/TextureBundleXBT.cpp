@@ -60,6 +60,7 @@ CTextureBundleXBT::~CTextureBundleXBT(void)
 
 void CTextureBundleXBT::CloseBundle()
 {
+  m_openAttempted = false;
   if (m_XBTFReader != nullptr && m_XBTFReader->IsOpen())
   {
     XFILE::CXbtManager::GetInstance().Release(CURL(m_path));
@@ -72,6 +73,10 @@ bool CTextureBundleXBT::OpenBundle()
   // Find the correct texture file (skin or theme)
   if (m_themeBundle)
   {
+    if (m_openAttempted && m_path.empty())
+      return false;
+
+    m_openAttempted = true;
     // if we are the theme bundle, we only load if the user has chosen
     // a valid theme (or the skin has a default one)
     std::string theme = CServiceBroker::GetSettingsComponent()->GetSettings()->GetString(CSettings::SETTING_LOOKANDFEEL_SKINTHEME);
@@ -82,6 +87,7 @@ bool CTextureBundleXBT::OpenBundle()
     }
     else
     {
+      m_path.clear();
       return false;
     }
   }
@@ -110,7 +116,7 @@ bool CTextureBundleXBT::OpenBundle()
   return true;
 }
 
-bool CTextureBundleXBT::HasFile(const std::string& Filename)
+bool CTextureBundleXBT::HasFile(const std::string& normalizedName)
 {
   if ((m_XBTFReader == nullptr || !m_XBTFReader->IsOpen()) && !OpenBundle())
     return false;
@@ -122,8 +128,7 @@ bool CTextureBundleXBT::HasFile(const std::string& Filename)
       return false;
   }
 
-  std::string name = Normalize(Filename);
-  return m_XBTFReader->Exists(name);
+  return m_XBTFReader->Exists(normalizedName);
 }
 
 std::vector<std::string> CTextureBundleXBT::GetTexturesFromPath(const std::string& path)
@@ -255,6 +260,7 @@ std::unique_ptr<CTexture> CTextureBundleXBT::ConvertFrameToTexture(const std::st
 
 void CTextureBundleXBT::SetThemeBundle(bool themeBundle)
 {
+  CloseBundle();
   m_themeBundle = themeBundle;
 }
 

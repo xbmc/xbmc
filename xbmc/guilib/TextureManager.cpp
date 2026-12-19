@@ -266,7 +266,6 @@ bool CGUITextureManager::HasTexture(const std::string &textureName, std::string 
     return false;
 
   // Check our loaded and bundled textures - we store in bundles using \\.
-  std::string bundledName = CTextureBundle::Normalize(textureName);
   for (int i = 0; i < (int)m_vecTextures.size(); ++i)
   {
     CTextureMap *pMap = m_vecTextures[i];
@@ -277,6 +276,7 @@ bool CGUITextureManager::HasTexture(const std::string &textureName, std::string 
     }
   }
 
+  const std::string bundledName = CTextureBundle::Normalize(textureName);
   for (int i = 0; i < 2; i++)
   {
     if (m_TexBundle[i].HasFile(bundledName))
@@ -298,15 +298,10 @@ const CTextureArray& CGUITextureManager::Load(const std::string& strTextureName,
   std::string strPath;
   static CTextureArray emptyTexture;
   int bundle = -1;
-  int size = 0;
 
   if (strTextureName.empty())
     return emptyTexture;
 
-  if (!HasTexture(strTextureName, &strPath, &bundle, &size))
-    return emptyTexture;
-
-  if (size) // we found the texture
   {
     std::unique_lock lockTextures(m_section);
     for (int i = 0; i < (int)m_vecTextures.size(); ++i)
@@ -318,8 +313,9 @@ const CTextureArray& CGUITextureManager::Load(const std::string& strTextureName,
         return pMap->GetTexture();
       }
     }
-    // Whoops, not there.
-    return emptyTexture;
+
+    if (!HasTexture(strTextureName, &strPath, &bundle))
+      return emptyTexture;
   }
 
   //Lock here, we will do stuff that could break rendering
@@ -375,6 +371,12 @@ const CTextureArray& CGUITextureManager::Load(const std::string& strTextureName,
 
     pMap->SetWidth((int)maxWidth);
     pMap->SetHeight((int)maxHeight);
+
+    if (pMap->IsEmpty())
+    {
+      delete pMap;
+      return emptyTexture;
+    }
 
     std::unique_lock lockTextures(m_section);
     m_vecTextures.push_back(pMap);
@@ -433,6 +435,12 @@ const CTextureArray& CGUITextureManager::Load(const std::string& strTextureName,
     pMap->SetHeight((int)maxHeight);
 
     file.Close();
+
+    if (pMap->IsEmpty())
+    {
+      delete pMap;
+      return emptyTexture;
+    }
 
     std::unique_lock lockTextures(m_section);
     m_vecTextures.push_back(pMap);
@@ -678,6 +686,7 @@ std::string CGUITextureManager::GetTexturePath(const std::string &textureName, b
 std::vector<std::string> CGUITextureManager::GetBundledTexturesFromPath(
     const std::string& texturePath)
 {
+  std::unique_lock lock(m_section);
   std::vector<std::string> items = m_TexBundle[0].GetTexturesFromPath(texturePath);
   if (items.empty())
     items = m_TexBundle[1].GetTexturesFromPath(texturePath);
