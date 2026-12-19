@@ -52,7 +52,7 @@
 						<width>300</width>
 						<include>SettingsItemCommon</include>
 						<align>center</align>
-						<label>$LOCALIZE[1024]</label>
+						<label>$LOCALIZE[40869]</label>
 					</control>
 				</control>
 			</control>
