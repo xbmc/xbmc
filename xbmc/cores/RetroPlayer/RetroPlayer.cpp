@@ -537,8 +537,10 @@ void CRetroPlayer::TriggerUpdateResolution()
   if (res == RES_INVALID)
     res = CDisplaySettings::GetInstance().GetCurrentResolution();
 
-  CLog::Log(LOGINFO, "RetroPlayer[PLAYER]: Display mode for a {:.3f} fps game: {}", fps,
-            gfx.GetResInfo(res).strMode);
+  // A game can change its frame rate often, mostly without needing another mode
+  if (res != gfx.GetVideoResolution())
+    CLog::Log(LOGINFO, "RetroPlayer[PLAYER]: Display mode for a {:.3f} fps game: {}", fps,
+              gfx.GetResInfo(res).strMode);
 
   gfx.SetVideoResolution(res, false);
 }
