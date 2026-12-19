@@ -375,7 +375,7 @@ bool CGUIWindowVideoBase::OnItemInfo(const CFileItem& fileItem)
         if (VIDEO::IsVideo(*i) && !PLAYLIST::IsPlayList(*i) &&
             !CUtil::ExcludeFileOrFolder(i->GetPath(), excludeFromScan, &cache))
         {
-          item.SetPath(i->GetPath());
+          item = CFileItem{item, i->GetPath()};
           item.SetFolder(false);
           bFoundFile = true;
           break;
