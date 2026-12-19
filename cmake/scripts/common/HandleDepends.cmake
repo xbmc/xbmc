@@ -76,7 +76,8 @@ function(add_addon_depends addon searchpath)
                        -DCMAKE_INSTALL_PREFIX=${OUTPUT_DIR}
                        -DCORE_SYSTEM_NAME=${CORE_SYSTEM_NAME}
                        -DENABLE_STATIC=1
-                       -DBUILD_SHARED_LIBS=0)
+                       -DBUILD_SHARED_LIBS=0
+                       ${ADDON_CCACHE_ARGS})
         # windows args
         if (CMAKE_SYSTEM_NAME STREQUAL WindowsStore OR CMAKE_SYSTEM_NAME STREQUAL Windows)
           list(APPEND BUILD_ARGS -DCMAKE_SYSTEM_NAME=${CMAKE_SYSTEM_NAME})
@@ -298,8 +299,19 @@ function(add_addon_depends addon searchpath)
                 list(APPEND submodules_git_options -c http.sslVerify=false)
               endif()
             endif()
+            set(record_revision)
+            if(WIN32 AND ADDON_DEPENDS_CACHE)
+              string(LENGTH "${revision}" revision_length)
+              if(NOT revision_length EQUAL 40 OR NOT revision MATCHES "^[0-9a-fA-F]+$")
+                # Record the actual checkout since a ref can move between configure and build.
+                set(refs_dir "${OUTPUT_DIR}/.build-refs")
+                file(APPEND "${refs_dir}/recipes" "${id} ${url} ${revision}\n")
+                set(record_revision COMMAND "${GIT_EXECUTABLE}" log -1 --format=%H "--output=${refs_dir}/${id}" HEAD)
+              endif()
+            endif()
             externalproject_add_step(${id} submodules
                                      COMMAND "${GIT_EXECUTABLE}" ${submodules_git_options} submodule update --init --recursive --depth 1
+                                     ${record_revision}
                                      COMMENT "Performing submodules step for '${id}'"
                                      DEPENDEES ${submodules_after}
                                      DEPENDERS ${submodules_before}

@@ -58,8 +58,7 @@ ECHO --------------------------------------------------
 ECHO Bootstrapping addons
 ECHO --------------------------------------------------
 
-rem execute cmake to generate makefiles processable by nmake
-cmake "%ADDONS_BOOTSTRAP_PATH%" -G "NMake Makefiles" ^
+cmake "%ADDONS_BOOTSTRAP_PATH%" -G Ninja ^
       -DCMAKE_BUILD_TYPE=Release ^
       -DCMAKE_INSTALL_PREFIX=%ADDONS_DEFINITION_PATH% ^
       -DBUILD_DIR=%BOOTSTRAP_BUILD_PATH% ^
@@ -70,10 +69,9 @@ IF ERRORLEVEL 1 (
   GOTO ERROR
 )
 
-rem execute nmake to prepare the buildsystem
-nmake
+cmake --build .
 IF ERRORLEVEL 1 (
-  ECHO nmake failed with error level: %ERRORLEVEL%
+  ECHO Bootstrap build failed with error level: %ERRORLEVEL%
 )
 rem everything was fine
 GOTO END
