@@ -5784,6 +5784,14 @@ constexpr std::array<InfoMap, 3> container_str = {{
 ///     @skinning_v19 **[New Infobool]** \link ListItem_Property_Album_Isboxset `ListItem.Property(Album_Isboxset)`\endlink
 ///     <p>
 ///   }
+///   \table_row3{   <b>`ListItem.Property(Album_Compilation)`</b>,
+///                  \anchor ListItem_Property_Album_Compilation
+///                  _string_,
+///     @return **True** if the album is a compilation.
+///     <p><hr>
+///     @skinning_v23 **[New Infobool]** \link ListItem_Property_Album_Compilation `ListItem.Property(Album_Compilation)`\endlink
+///     <p>
+///   }
 ///   \table_row3{   <b>`ListItem.Property(Album_Duration)`</b>,
 ///                  \anchor ListItem_Property_Album_Duration
 ///                  _string_,
