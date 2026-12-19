@@ -14,6 +14,8 @@
 #include "windowing/WinSystem.h"
 #include "windowing/gbm/drm/DRMAtomic.h"
 
+#include <cerrno>
+#include <cstring>
 #include <utility>
 
 using namespace KODI::WINDOWING::GBM;
@@ -26,8 +28,15 @@ CVideoLayerBridgeDRMPRIME::CVideoLayerBridgeDRMPRIME(std::shared_ptr<CDRMAtomic>
 
 CVideoLayerBridgeDRMPRIME::~CVideoLayerBridgeDRMPRIME()
 {
-  Release(m_prev_buffer);
-  Release(m_buffer);
+  // a refused plane-off commit leaves the plane still scanning these
+  // framebuffers; returning the buffers to the pool would let the decoder
+  // reuse them while they are on screen
+  auto plane = m_DRM->GetVideoPlane();
+  if (!plane || plane->GetPropertyValue("CRTC_ID").value_or(0) == 0)
+  {
+    Release(m_prev_buffer);
+    Release(m_buffer);
+  }
 
   // the plane-off commit from Disable has run by now, so these are plain frees
   for (uint32_t fbId : m_fbCache.TakeAll())
@@ -68,13 +77,13 @@ void CVideoLayerBridgeDRMPRIME::Release(CVideoBufferDRMPRIME* buffer)
   buffer->Release();
 }
 
-bool CVideoLayerBridgeDRMPRIME::PrepareBuffer(CVideoBufferDRMPRIME* buffer)
+uint32_t CVideoLayerBridgeDRMPRIME::PrepareBuffer(CVideoBufferDRMPRIME* buffer)
 {
   if (!buffer->AcquireDescriptor())
   {
     CLog::Log(LOGERROR, "CVideoLayerBridgeDRMPRIME::{} - failed to acquire descriptor",
               __FUNCTION__);
-    return false;
+    return 0;
   }
 
   const auto identity =
@@ -84,7 +93,7 @@ bool CVideoLayerBridgeDRMPRIME::PrepareBuffer(CVideoBufferDRMPRIME* buffer)
     buffer->ReleaseDescriptor();
     CLog::Log(LOGERROR, "CVideoLayerBridgeDRMPRIME::{} - failed to identify buffer memory",
               __FUNCTION__);
-    return false;
+    return 0;
   }
 
   uint32_t fbId = m_fbCache.Lookup(*identity);
@@ -94,22 +103,13 @@ bool CVideoLayerBridgeDRMPRIME::PrepareBuffer(CVideoBufferDRMPRIME* buffer)
     if (!fbId)
     {
       buffer->ReleaseDescriptor();
-      return false;
+      return 0;
     }
     m_fbCache.Insert(*identity, fbId);
   }
   buffer->ReleaseDescriptor();
 
-  if (m_buffer != buffer)
-    Acquire(buffer, fbId);
-  else
-    m_fb_id = fbId;
-
-  // reap after the id shift so protection covers the new presented pair
-  for (uint32_t doomed : m_fbCache.Reap({m_fb_id, m_prev_fb_id}))
-    drmModeRmFB(m_DRM->GetFileDescriptor(), doomed);
-
-  return true;
+  return fbId;
 }
 
 uint32_t CVideoLayerBridgeDRMPRIME::CreateFramebuffer(CVideoBufferDRMPRIME* buffer)
@@ -193,6 +193,8 @@ void CVideoLayerBridgeDRMPRIME::Configure(CVideoBufferDRMPRIME* buffer)
   for (uint32_t doomed : m_fbCache.Reap({m_fb_id, m_prev_fb_id}))
     drmModeRmFB(m_DRM->GetFileDescriptor(), doomed);
 
+  m_tested.reset();
+
   auto plane = m_DRM->GetVideoPlane();
   if (!plane)
     return;
@@ -216,19 +218,23 @@ void CVideoLayerBridgeDRMPRIME::SetVideoPlane(CVideoBufferDRMPRIME* buffer, cons
   if (!plane)
     return;
 
-  if (!PrepareBuffer(buffer))
+  const uint32_t fbId = PrepareBuffer(buffer);
+  if (!fbId)
     return;
 
-  m_DRM->AddProperty(plane, "FB_ID", m_fb_id);
-  m_DRM->AddProperty(plane, "CRTC_ID", m_DRM->GetCrtc()->GetCrtcId());
-  m_DRM->AddProperty(plane, "SRC_X", 0);
-  m_DRM->AddProperty(plane, "SRC_Y", 0);
-  m_DRM->AddProperty(plane, "SRC_W", buffer->GetWidth() << 16);
-  m_DRM->AddProperty(plane, "SRC_H", buffer->GetHeight() << 16);
-  m_DRM->AddProperty(plane, "CRTC_X", static_cast<int32_t>(destRect.x1) & ~1);
-  m_DRM->AddProperty(plane, "CRTC_Y", static_cast<int32_t>(destRect.y1) & ~1);
-  m_DRM->AddProperty(plane, "CRTC_W", (static_cast<uint32_t>(destRect.Width()) + 1) & ~1);
-  m_DRM->AddProperty(plane, "CRTC_H", (static_cast<uint32_t>(destRect.Height()) + 1) & ~1);
+  m_destRect = destRect;
+  // the last presented pair stays protected until the plane accepts the replacement
+  if (!AddPlaneProperties(plane, fbId, buffer, true))
+    return;
+
+  if (m_buffer != buffer)
+    Acquire(buffer, fbId);
+  else
+    m_fb_id = fbId;
+
+  // reap after the id shift so protection covers the new presented pair
+  for (uint32_t doomed : m_fbCache.Reap({m_fb_id, m_prev_fb_id}))
+    drmModeRmFB(m_DRM->GetFileDescriptor(), doomed);
 }
 
 void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane()
@@ -240,6 +246,89 @@ void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane()
   if (!plane)
     return;
 
-  m_DRM->AddProperty(plane, "FB_ID", m_fb_id);
-  m_DRM->AddProperty(plane, "CRTC_ID", m_DRM->GetCrtc()->GetCrtcId());
+  AddPlaneProperties(plane, m_fb_id, m_buffer, false);
+}
+
+bool CVideoLayerBridgeDRMPRIME::Refuses(uint32_t width, uint32_t height) const
+{
+  return m_refused == std::make_pair(width, height);
+}
+
+// the request that last set up the plane may never have reached the kernel
+bool CVideoLayerBridgeDRMPRIME::AddPlaneProperties(CDRMPlane* plane,
+                                                   uint32_t fbId,
+                                                   CVideoBufferDRMPRIME* buffer,
+                                                   bool recordRefusal)
+{
+  const Properties properties = {
+      {"FB_ID", fbId},
+      {"CRTC_ID", m_DRM->GetCrtc()->GetCrtcId()},
+      {"SRC_X", 0},
+      {"SRC_Y", 0},
+      {"SRC_W", buffer->GetWidth() << 16},
+      {"SRC_H", buffer->GetHeight() << 16},
+      {"CRTC_X", static_cast<int32_t>(m_destRect.x1) & ~1},
+      {"CRTC_Y", static_cast<int32_t>(m_destRect.y1) & ~1},
+      {"CRTC_W", (static_cast<uint32_t>(m_destRect.Width()) + 1) & ~1},
+      {"CRTC_H", (static_cast<uint32_t>(m_destRect.Height()) + 1) & ~1},
+  };
+
+  if (!PlaneAccepts(plane, std::make_pair(buffer->GetWidth(), buffer->GetHeight()), properties,
+                    recordRefusal))
+    return false;
+
+  for (const auto& [name, value] : properties)
+    m_DRM->AddProperty(plane, name, value);
+
+  return true;
+}
+
+// a new size or place is tested once, as a refused request would fail every frame
+bool CVideoLayerBridgeDRMPRIME::PlaneAccepts(CDRMPlane* plane,
+                                             const std::pair<uint32_t, uint32_t>& size,
+                                             const Properties& properties,
+                                             bool recordRefusal)
+{
+  const auto setup = std::make_pair(size, m_destRect);
+  if (m_tested == setup)
+  {
+    // the refusal stays pending until this size is tested and accepted again
+    if (!m_accepted && recordRefusal)
+      m_refused = size;
+    return m_accepted;
+  }
+
+  m_tested = setup;
+  m_accepted = m_DRM->TestProperties(plane, properties);
+  if (m_accepted)
+  {
+    if (m_refused == size)
+      m_refused.reset();
+    return true;
+  }
+
+  CLog::Log(LOGINFO,
+            "CVideoLayerBridgeDRMPRIME::{} - the video plane refuses {}x{} at {}x{}: {}, the "
+            "video is left to GL rendering",
+            __FUNCTION__, size.first, size.second, m_destRect.Width(), m_destRect.Height(),
+            strerror(errno));
+  // a repeated render tests the retained buffer, not the requested size, so it must
+  // not replace the pending refusal for the requested size
+  if (recordRefusal)
+    m_refused = size;
+  return false;
+}
+
+void CVideoLayerBridgeDRMPRIME::CommitRefused()
+{
+  if (!m_buffer)
+    return;
+
+  // leave m_tested set: the video-only properties pass, so a re-test would clear the refusal
+  m_accepted = false;
+  // a refusal for another size may still be awaited by the renderer, so do
+  // not overwrite it
+  const auto size = std::make_pair(m_buffer->GetWidth(), m_buffer->GetHeight());
+  if (!m_refused || *m_refused == size)
+    m_refused = size;
 }
