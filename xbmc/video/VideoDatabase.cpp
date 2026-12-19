@@ -78,6 +78,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cstdint>
 #include <iterator>
 #include <map>
@@ -85,6 +86,7 @@
 #include <mutex>
 #include <ranges>
 #include <set>
+#include <sstream>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -106,6 +108,32 @@ using KODI::MEDIA::PluralNameOf;
 
 namespace
 {
+// A tv show source's name of its season folders is kept with its scraper's settings
+constexpr const char* SEASON_FOLDER_ATTRIBUTE{"seasonfolder"};
+
+std::string GetSeasonFolder(const std::string& pathSettings)
+{
+  CXBMCTinyXML doc;
+  if (pathSettings.find(SEASON_FOLDER_ATTRIBUTE) == std::string::npos || !doc.Parse(pathSettings) ||
+      !doc.RootElement())
+    return {};
+  const char* name{doc.RootElement()->Attribute(SEASON_FOLDER_ATTRIBUTE)};
+  return name ? name : "";
+}
+
+std::string SetSeasonFolder(const std::string& pathSettings, const std::string& seasonFolder)
+{
+  CXBMCTinyXML doc;
+  if (seasonFolder.empty() ||
+      !doc.Parse(pathSettings.empty() ? R"(<settings version="2"/>)" : pathSettings) ||
+      !doc.RootElement())
+    return pathSettings;
+  doc.RootElement()->SetAttribute(SEASON_FOLDER_ATTRIBUTE, seasonFolder);
+  std::stringstream stream;
+  stream << *doc.RootElement();
+  return stream.str();
+}
+
 // Details a list loads for all its items at once instead of per item
 constexpr int LIST_DETAILS{VideoDbDetailsCast | VideoDbDetailsTag | VideoDbDetailsRating |
                            VideoDbDetailsUniqueID | VideoDbDetailsShowLink | VideoDbDetailsStream};
@@ -7408,11 +7436,14 @@ void CVideoDatabase::SetScraperForPath(const std::string& filePath, const Scrape
     else
     {
       std::string content = TranslateContent(scraper->Content());
+      std::string pathSettings{scraper->GetPathSettings()};
+      if (scraper->Content() == ContentType::TVSHOWS)
+        pathSettings = SetSeasonFolder(pathSettings, settings.m_seasonFolder);
       strSQL = PrepareSQL(
           "UPDATE path SET strContent='%s', strScraper='%s', scanRecursive=%i, useFolderNames=%i, "
           "strSettings='%s', noUpdate=%i, exclude=0, allAudio=%i WHERE idPath=%i",
           content.c_str(), scraper->ID().c_str(), settings.recurse, settings.parent_name,
-          scraper->GetPathSettings().c_str(), settings.noupdate, settings.m_allExtAudio, idPath);
+          pathSettings.c_str(), settings.noupdate, settings.m_allExtAudio, idPath);
     }
     m_pDS->exec(strSQL);
   }
@@ -9974,6 +10005,7 @@ ScraperPtr CVideoDatabase::GetScraperForPath(const std::string& strPath,
 
     int iFound = 1;
     ContentType content = ContentType::NONE;
+    std::string pathSettings;
     if (!m_pDS->eof())
     { // path is stored in db
 
@@ -10009,6 +10041,7 @@ ScraperPtr CVideoDatabase::GetScraperForPath(const std::string& strPath,
           settings.parent_name = m_pDS->fv("path.useFolderNames").get_asBool();
           settings.recurse = m_pDS->fv("path.scanRecursive").get_asInt();
           settings.noupdate = m_pDS->fv("path.noUpdate").get_asBool();
+          pathSettings = m_pDS->fv("path.strSettings").get_asString();
         }
       }
     }
@@ -10056,6 +10089,7 @@ ScraperPtr CVideoDatabase::GetScraperForPath(const std::string& strPath,
               settings.recurse = m_pDS->fv("path.scanRecursive").get_asInt();
               settings.noupdate = m_pDS->fv("path.noUpdate").get_asBool();
               settings.exclude = false;
+              pathSettings = m_pDS->fv("path.strSettings").get_asString();
             }
             // The first folder up with content decides, as the path's own row does. Without its
             // scraper there is none, rather than one set further up for other folders.
@@ -10072,15 +10106,19 @@ ScraperPtr CVideoDatabase::GetScraperForPath(const std::string& strPath,
 
     if (scraper->Content() == ContentType::TVSHOWS)
     {
-      settings.recurse = 0;
-      if(settings.parent_name) // single show
-      {
-        settings.parent_name_root = settings.parent_name = (iFound == 1);
-      }
-      else // show root
-      {
-        settings.parent_name_root = settings.parent_name = (iFound == 2);
-      }
+      // The levels of folders grouping shows below the path, which a source of shows stores: -1 at
+      // a show's folder, and less below it. A single show's source is the show's folder. Of a
+      // source scanned recursively, which stores INT_MAX, only its own folder is known to group
+      // shows.
+      settings.m_recursiveTvShows = !settings.parent_name && settings.recurse == INT_MAX;
+      if (settings.parent_name)
+        settings.recurse = -iFound;
+      else if (settings.m_recursiveTvShows)
+        settings.recurse = iFound == 1 ? INT_MAX : -iFound;
+      else
+        settings.recurse -= iFound - 1;
+      settings.parent_name_root = settings.parent_name = (settings.recurse == -1);
+      settings.m_seasonFolder = GetSeasonFolder(pathSettings);
     }
     else if (scraper->Content() == ContentType::MOVIES ||
              scraper->Content() == ContentType::MUSICVIDEOS)
@@ -10119,8 +10157,7 @@ bool CVideoDatabase::GetUseAllExternalAudioForVideo(const std::string& videoPath
 std::string CVideoDatabase::GetContentForPath(const std::string& strPath)
 {
   SScanSettings settings;
-  bool foundDirectly = false;
-  ScraperPtr scraper = GetScraperForPath(strPath, settings, foundDirectly);
+  ScraperPtr scraper = GetScraperForPath(strPath, settings);
   if (scraper)
   {
     if (scraper->Content() == ContentType::TVSHOWS)
@@ -10171,10 +10208,8 @@ std::string CVideoDatabase::GetContentForPath(const std::string& strPath)
         }
       }
 
-      // If the scraper was set directly on this path, it is a tvshows root
-      // unless the scraper is set for a single tv show in this folder
-      return foundDirectly && !settings.parent_name ? MEDIA::CONTENT::TVSHOWS
-                                                    : MEDIA::CONTENT::SEASONS;
+      // The folder of a source of shows, or one grouping them, holds shows
+      return settings.recurse >= 0 ? MEDIA::CONTENT::TVSHOWS : MEDIA::CONTENT::SEASONS;
     }
     return TranslateContent(scraper->Content());
   }
