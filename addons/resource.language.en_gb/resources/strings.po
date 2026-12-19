@@ -16421,7 +16421,7 @@ msgid "Couldn't connect"
 msgstr ""
 
 msgctxt "#24074"
-msgid "Needs to restart"
+msgid "The add-on needs to restart."
 msgstr ""
 
 msgctxt "#24075"
