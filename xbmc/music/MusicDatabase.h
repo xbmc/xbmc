@@ -23,6 +23,7 @@
 
 #include <cctype>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <string_view>
@@ -884,10 +885,9 @@ private:
   CMusicRole GetArtistRoleFromDataset(const dbiplus::sql_record* const record,
                                       int offset = 0) const;
   std::string GetMediaDateFromFile(const std::string& strFileNameAndPath) const;
-  void GetFileItemFromDataset(CFileItem* item, const CMusicDbUrl& baseUrl);
-  void GetFileItemFromDataset(const dbiplus::sql_record* const record,
-                              CFileItem* item,
-                              const CMusicDbUrl& baseUrl) const;
+  std::shared_ptr<CFileItem> GetFileItemFromDataset(const CMusicDbUrl& baseUrl);
+  std::shared_ptr<CFileItem> GetFileItemFromDataset(const dbiplus::sql_record* const record,
+                                                    const CMusicDbUrl& baseUrl) const;
   void GetFileItemFromArtistCredits(std::vector<CArtistCredit>& artistCredits,
                                     CFileItem* item) const;
 
