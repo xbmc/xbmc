@@ -428,6 +428,12 @@ CFileItem::CFileItem(const std::shared_ptr<const ADDON::IAddon>& addonInfo) : m_
 {
 }
 
+CFileItem::CFileItem(std::string_view path, const std::shared_ptr<const ADDON::IAddon>& addonInfo)
+  : m_strPath(path),
+    m_addonInfo(addonInfo)
+{
+}
+
 CFileItem::CFileItem(const std::shared_ptr<const IEvent>& eventLogEntry)
   : m_dateTime(eventLogEntry->GetDateTime()), m_eventLogEntry(eventLogEntry)
 {
