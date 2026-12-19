@@ -40,6 +40,7 @@ public:
   static void runNativeOnUiThread(UiThreadCallback callback, void* variant);
 
   CJNIRect getDisplayRect();
+  void setHomeScreen(bool enabled);
 
 private:
   static CJNIMainActivity *m_appInstance;
