@@ -27,6 +27,7 @@
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "interfaces/generic/ScriptInvocationManager.h"
+#include "language/LanguageLoader.h"
 #include "messaging/helpers/DialogHelper.h"
 #include "playlists/PlayListTypes.h"
 #include "utils/StringUtils.h"
@@ -385,6 +386,7 @@ static int UpdateRepos(const std::vector<std::string>& params)
 static int UpdateLocals(const std::vector<std::string>& params)
 {
   CServiceBroker::GetAddonMgr().FindAddons();
+  KODI::LANGUAGE::CLanguageLoader::GetInstance().ReloadAddonStrings();
 
   return 0;
 }
@@ -498,7 +500,7 @@ static int UpdateLocals(const std::vector<std::string>& params)
 ///   \table_row2_l{
 ///     <b>`UpdateLocalAddons`</b>
 ///     ,
-///     Triggers a scan of local add-on directories.
+///     Triggers a scan of local add-on directories and reads the add-ons' strings again.
 ///   }
 ///  \table_end
 ///

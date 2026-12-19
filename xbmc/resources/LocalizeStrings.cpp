@@ -197,7 +197,7 @@ bool CLocalizeStrings::LoadAddonStrings(const std::string& path,
   return m_addonStrings.insert_or_assign(addonId, std::move(strings)).second;
 }
 
-const std::string& CLocalizeStrings::GetAddonString(const std::string& addonId, uint32_t code) const
+std::string CLocalizeStrings::GetAddonString(const std::string& addonId, uint32_t code) const
 {
   std::shared_lock<CSharedSection> lock(m_addonStringsMutex);
   const auto i = m_addonStrings.find(addonId);
