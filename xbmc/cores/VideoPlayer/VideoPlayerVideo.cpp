@@ -779,6 +779,7 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
       m_picture.pts = m_picture.dts;
 
     // use forced aspect if any
+    m_picture.containerCrop = m_hints.containerCrop;
     if (m_fForcedAspectRatio != 0.0f)
     {
       m_picture.iDisplayWidth = (int) (m_picture.iDisplayHeight * m_fForcedAspectRatio);
