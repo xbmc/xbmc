@@ -308,6 +308,7 @@ private:
     //! \brief Return items.
     //! \return The items.
     const CFileItemList& GetItems() const { return m_items; }
+    CFileItemList& GetItems() { return m_items; }
 
   private:
     CFileItemList m_items; //!< Internal list of items, used for cache purposes.
