@@ -125,6 +125,7 @@ protected:
   bool CreatePackedYUVTexture(int index);
 
   void CalculateTextureSourceRects(int source, int num_planes);
+  int GetTextureField(int field);
 
   // renderers
   void RenderToFBO(int index, int field);
