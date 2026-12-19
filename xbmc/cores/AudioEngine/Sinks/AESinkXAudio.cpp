@@ -1,5 +1,5 @@
 /*
- *  Copyright (C) 2010-2018 Team Kodi
+ *  Copyright (C) 2010-2026 Team Kodi
  *  This file is part of Kodi - https://kodi.tv
  *
  *  SPDX-License-Identifier: GPL-2.0-or-later
@@ -215,35 +215,7 @@ void CAESinkXAudio::Deinitialize()
   if (!m_initialized && !m_isDirty)
     return;
 
-  if (m_running)
-  {
-    try
-    {
-      m_sourceVoice->Stop();
-      m_sourceVoice->FlushSourceBuffers();
-
-      // Stop and FlushSourceBuffers are async, wait for queued buffers to be released by XAudio2.
-      // callbacks don't seem to be called otherwise, with memory leakage.
-      XAUDIO2_VOICE_STATE state{};
-      do
-      {
-        if (WAIT_OBJECT_0 != WaitForSingleObject(m_voiceCallback.mBufferEnd.get(), 500))
-        {
-          CLog::LogF(LOGERROR, "timeout waiting for buffer flush - possible buffer memory leak");
-          break;
-        }
-        m_sourceVoice->GetState(&state, 0);
-      } while (state.BuffersQueued > 0);
-
-      m_sinkFrames = 0;
-      m_framesInBuffers = 0;
-    }
-    catch (...)
-    {
-      CLog::LogF(LOGERROR, "invalidated source voice - Releasing");
-    }
-  }
-  m_running = false;
+  StopAndFlush();
 
   SafeDestroyVoice(&m_sourceVoice);
   SafeDestroyVoice(&m_masterVoice);
@@ -253,7 +225,7 @@ void CAESinkXAudio::Deinitialize()
 
 void CAESinkXAudio::GetDelay(AEDelayStatus& status)
 {
-  if (!m_initialized)
+  if (!m_initialized || m_isDirty)
   {
     status.SetDelay(0.0);
     return;
@@ -290,6 +262,10 @@ unsigned int CAESinkXAudio::AddPackets(uint8_t **data, unsigned int frames, unsi
   if (!m_initialized)
     return 0;
 
+  // Voice in unknown state due to previous failure, signal AE to tear down the sink
+  if (m_isDirty)
+    return INT_MAX;
+
   HRESULT hr = S_OK;
 
   LARGE_INTEGER timerStart;
@@ -300,23 +276,24 @@ unsigned int CAESinkXAudio::AddPackets(uint8_t **data, unsigned int frames, unsi
   if (!m_running) //first time called, pre-fill buffer then start voice
   {
     m_sourceVoice->Stop();
+    // must increase before SubmitSourceBuffer for balance in case of error or immediate completion
+    m_framesInBuffers += frames;
     hr = m_sourceVoice->SubmitSourceBuffer(&xbuffer);
     if (FAILED(hr))
     {
       CLog::LogF(LOGERROR, "voice submit buffer failed due to {}", CWIN32Util::FormatHRESULT(hr));
-      delete xbuffer.pContext;
+      delete static_cast<struct buffer_ctx*>(xbuffer.pContext);
       return 0;
     }
     hr = m_sourceVoice->Start(0, XAUDIO2_COMMIT_NOW);
     if (FAILED(hr))
     {
       CLog::LogF(LOGERROR, "voice start failed due to {}", CWIN32Util::FormatHRESULT(hr));
-      m_isDirty = true; //flag new device or re-init needed
-      delete xbuffer.pContext;
+      // The buffer is owned by the voice and will be flushed by the sink deinitialization
+      m_isDirty = true; // flag new device or re-init needed
       return INT_MAX;
     }
     m_sinkFrames += frames;
-    m_framesInBuffers += frames;
     m_running = true; //signal that we're processing frames
     return frames;
   }
@@ -332,7 +309,8 @@ unsigned int CAESinkXAudio::AddPackets(uint8_t **data, unsigned int frames, unsi
     if (eventAudioCallback != WAIT_OBJECT_0)
     {
       CLog::LogF(LOGERROR, "voice buffer timed out");
-      delete xbuffer.pContext;
+      m_framesInBuffers += frames; // balance the destructor's subtraction
+      delete static_cast<struct buffer_ctx*>(xbuffer.pContext);
       return INT_MAX;
     }
   }
@@ -351,16 +329,17 @@ unsigned int CAESinkXAudio::AddPackets(uint8_t **data, unsigned int frames, unsi
                (int)m_avgTimeWaiting);
   }
 
+  // must increase before SubmitSourceBuffer for balance in case of error or immediate completion
+  m_framesInBuffers += frames;
   hr = m_sourceVoice->SubmitSourceBuffer(&xbuffer);
   if (FAILED(hr))
   {
     CLog::LogF(LOGERROR, "submitting buffer failed due to {}", CWIN32Util::FormatHRESULT(hr));
-    delete xbuffer.pContext;
+    delete static_cast<struct buffer_ctx*>(xbuffer.pContext);
     return INT_MAX;
   }
 
   m_sinkFrames += frames;
-  m_framesInBuffers += frames;
 
   return frames;
 }
@@ -886,18 +865,20 @@ void CAESinkXAudio::Drain()
 
   if (m_running)
   {
-    try
+    // Contrary to MS doc, the voice must play a buffer with end of stream flag for the voice
+    // SamplesPlayed counter to be reset.
+    // Per MS doc, Discontinuity() may not take effect until after the entire buffer queue is
+    // consumed, which wouldn't invoke the callback or reset the voice stats.
+    // Solution: submit a 1 sample buffer with end of stream flag and wait for StreamEnd callback
+    // The StreamEnd event is manual reset so that it cannot be missed even if raised before this
+    // code starts waiting for it
+
+    if (!AddEndOfStreamPacket())
     {
-      // Contrary to MS doc, the voice must play a buffer with end of stream flag for the voice
-      // SamplesPlayed counter to be reset.
-      // Per MS doc, Discontinuity() may not take effect until after the entire buffer queue is
-      // consumed, which wouldn't invoke the callback or reset the voice stats.
-      // Solution: submit a 1 sample buffer with end of stream flag and wait for StreamEnd callback
-      // The StreamEnd event is manual reset so that it cannot be missed even if raised before this
-      // code starts waiting for it
-
-      AddEndOfStreamPacket();
-
+      m_isDirty = true;
+    }
+    else
+    {
       constexpr uint32_t waitSafety = 100; // extra ms wait in case of scheduler issue
       DWORD waitRc =
           WaitForSingleObject(m_voiceCallback.m_StreamEndEvent,
@@ -916,20 +897,38 @@ void CAESinkXAudio::Drain()
         {
           CLog::LogF(LOGERROR, "error {} while waiting for queued buffers to drain.", waitRc);
         }
+        m_isDirty = true;
       }
-
-      m_sourceVoice->Stop();
-      ResetEvent(m_voiceCallback.m_StreamEndEvent);
-
-      m_sinkFrames = 0;
-      m_framesInBuffers = 0;
     }
-    catch (...)
+
+    StopAndFlush();
+
+    ResetEvent(m_voiceCallback.m_StreamEndEvent);
+  }
+}
+
+void CAESinkXAudio::StopAndFlush()
+{
+  m_running = false;
+  m_sinkFrames = 0;
+
+  if (!m_sourceVoice)
+    return;
+
+  m_sourceVoice->Stop();
+  m_sourceVoice->FlushSourceBuffers();
+
+  // Stop and FlushSourceBuffers are async, wait for queued buffers to be released by XAudio2.
+  // Callbacks don't seem to be called otherwise, which would cause memory leaks.
+  while (m_framesInBuffers.load() > 0)
+  {
+    if (WAIT_OBJECT_0 != WaitForSingleObject(m_voiceCallback.mBufferEnd.get(), 500))
     {
-      CLog::LogF(LOGERROR, "invalidated source voice - Releasing");
+      CLog::LogF(LOGERROR, "timeout waiting for buffer flush - possible buffer memory leak");
+      m_isDirty = true;
+      break;
     }
   }
-  m_running = false;
 }
 
 bool CAESinkXAudio::AddEndOfStreamPacket()
@@ -939,17 +938,18 @@ bool CAESinkXAudio::AddEndOfStreamPacket()
   XAUDIO2_BUFFER xbuffer = BuildXAudio2Buffer(nullptr, frames, 0);
   xbuffer.Flags = XAUDIO2_END_OF_STREAM;
 
+  // must increase before SubmitSourceBuffer for balance in case of error or immediate completion
+  m_framesInBuffers += frames;
+
   HRESULT hr = m_sourceVoice->SubmitSourceBuffer(&xbuffer);
 
   if (hr != S_OK)
   {
     CLog::LogF(LOGERROR, "SubmitSourceBuffer failed due to {:X}", hr);
-    delete xbuffer.pContext;
+    delete static_cast<struct buffer_ctx*>(xbuffer.pContext);
     return false;
   }
-
   m_sinkFrames += frames;
-  m_framesInBuffers += frames;
   return true;
 }
 
