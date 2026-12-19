@@ -1,7 +1,7 @@
 # Design process
 
-**Status:** Proposed
-**Review:** Dec 12 decisions recorded, feedback through Dec 19
+**Status:** Agreed
+**Review:** [Dec 12 agreement](https://github.com/xbmc/team/issues/145#issuecomment-7689877960), wording feedback through Dec 19
 **Author:** keithah
 **Affected areas:** xbmc/xbmc
 **Related issues:** xbmc/team#144, xbmc/team#145
@@ -170,9 +170,8 @@ be isolated as an add-on, optional feature or behind a core API.
 
 ## Merge plan
 
-1. Check the wording and [template](../design-template.md) against the
-   Dec 12 decisions through Dec 19. Follow the agreement process above
-   before merging the RFC.
+1. Merge the agreed process and [template](../design-template.md) after
+   checking wording feedback through Dec 19.
 
 2. Add `docs/design/README.md`.
 3. Add the Design label and update the PR template.
