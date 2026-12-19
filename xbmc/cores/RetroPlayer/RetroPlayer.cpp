@@ -525,8 +525,7 @@ void CRetroPlayer::TriggerUpdateResolution()
 
   const double fps = m_gameClient ? m_gameClient->GetFrameRate() : 0.0;
   m_displayModeFps = fps;
-  if (fps <= 0.0 ||
-      m_gameServices.GameSettings().AdjustRefreshRate() == ADJUST_REFRESHRATE_OFF)
+  if (fps <= 0.0 || m_gameServices.GameSettings().AdjustRefreshRate() == ADJUST_REFRESHRATE_OFF)
     return;
 
   // The mode closest to the game's own rate, as long as the game can be kept in step

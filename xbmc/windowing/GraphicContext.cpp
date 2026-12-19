@@ -326,10 +326,9 @@ void CGraphicContext::SetFullScreenVideo(bool bOnOff)
   if (!bOnOff && m_fullScreenVideoAdjustRefreshRate)
     SetFullScreenVideo(bOnOff, *m_fullScreenVideoAdjustRefreshRate);
   else
-    SetFullScreenVideo(bOnOff,
-                       static_cast<AdjustRefreshRate>(
-                           CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
-                               CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE)));
+    SetFullScreenVideo(bOnOff, static_cast<AdjustRefreshRate>(
+                                   CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+                                       CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE)));
 }
 
 void CGraphicContext::SetFullScreenVideo(bool bOnOff, AdjustRefreshRate adjustRefreshRate)
