@@ -1079,6 +1079,12 @@ std::string CVideoDatabase::GetRemovableBlurayPath(std::string originalPath)
   return {};
 }
 
+bool CVideoDatabase::GetDiscResumeBookMark(const std::string& discId, CBookmark& bookmark)
+{
+  const std::string playlist{GetRemovableBlurayPath(discId)};
+  return GetResumeBookMark(playlist.empty() ? discId : playlist, bookmark);
+}
+
 //********************************************************************************************************************************
 int CVideoDatabase::GetMovieId(const std::string& strFilenameAndPath)
 {

@@ -596,7 +596,7 @@ bool CAutorun::CanResumePlayDVD(const std::string& path)
     CVideoDatabase dbs;
     dbs.Open();
     CBookmark bookmark;
-    if (dbs.GetResumeBookMark(strUniqueId, bookmark))
+    if (dbs.GetDiscResumeBookMark(strUniqueId, bookmark))
       return true;
   }
   return false;

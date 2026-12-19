@@ -1484,3 +1484,33 @@ TEST_F(TestVideoDatabase, GetMovieInfoReadsTheMovieOfADiscImageWithoutOne)
   EXPECT_EQ(idMovie, tag.m_iDbId);
   EXPECT_EQ(main, tag.m_strFileNameAndPath);
 }
+
+TEST_F(TestVideoDatabase, ABlurayInADriveResumesFromThePlaylistLastPlayed)
+{
+  CURL disc{"bluray://"};
+  disc.SetHostName("removable://FILM_1234");
+  disc.SetFileName("BDMV/index.bdmv");
+  CURL playlist{disc};
+  playlist.SetFileName("BDMV/PLAYLIST/00800.mpls");
+  CBookmark resumePoint;
+  resumePoint.timeInSeconds = 600.0;
+  resumePoint.totalTimeInSeconds = 3600.0;
+  ASSERT_TRUE(m_db.AddBookMarkToFile(playlist.Get(), resumePoint, CBookmark::RESUME));
+
+  CBookmark found;
+  ASSERT_TRUE(m_db.GetDiscResumeBookMark(disc.Get(), found));
+  EXPECT_EQ(600.0, found.timeInSeconds);
+  EXPECT_FALSE(m_db.GetDiscResumeBookMark("removable://OTHER_5678", found));
+}
+
+TEST_F(TestVideoDatabase, ADvdInADriveResumesByItsDiscId)
+{
+  CBookmark resumePoint;
+  resumePoint.timeInSeconds = 600.0;
+  resumePoint.totalTimeInSeconds = 3600.0;
+  ASSERT_TRUE(m_db.AddBookMarkToFile("removable://FILM_1234", resumePoint, CBookmark::RESUME));
+
+  CBookmark found;
+  ASSERT_TRUE(m_db.GetDiscResumeBookMark("removable://FILM_1234", found));
+  EXPECT_EQ(600.0, found.timeInSeconds);
+}

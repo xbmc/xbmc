@@ -31,10 +31,13 @@
 using namespace KODI;
 using namespace KODI::VIDEO;
 
-void CSaveFileState::DoWork(CFileItem& item,
-                            CBookmark& bookmark,
-                            bool updatePlayCount)
+std::string CSaveFileState::ProgressTrackingFileOf(const CFileItem& item)
 {
+  // A disc in a drive is known by its label and serial, which playback reads its state back by
+  if (item.HasVideoInfoTag() &&
+      item.GetVideoInfoTag()->m_strFileNameAndPath.starts_with("removable://"))
+    return item.GetVideoInfoTag()->m_strFileNameAndPath;
+
   std::string progressTrackingFile = item.GetPath();
   if (CUtil::UseDynPathForAddOrUpdate(item))
   {
@@ -54,7 +57,12 @@ void CSaveFileState::DoWork(CFileItem& item,
         URIUtils::IsBlurayPath(item.GetPath()))
       progressTrackingFile = original;
   }
+  return progressTrackingFile;
+}
 
+void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePlayCount)
+{
+  const std::string progressTrackingFile{ProgressTrackingFileOf(item)};
   if (!progressTrackingFile.empty())
   {
 #ifdef HAS_UPNP
@@ -127,6 +135,9 @@ void CSaveFileState::DoWork(CFileItem& item,
               return false;
             }()};
 
+        // A disc's play count stays on the drive's file, which SetPlayCount writes, not on its id
+        const bool discInDrive{progressTrackingFile.starts_with("removable://")};
+
         bool updateListing = false;
         // Whether a resume point was written, so that the item can move to the file below
         bool resumePointWritten{true};
@@ -143,7 +154,9 @@ void CSaveFileState::DoWork(CFileItem& item,
 
               // consider this item as played
               videodatabase.BeginTransaction();
-              const CDateTime newLastPlayed = videodatabase.IncrementPlayCount(item);
+              const CDateTime newLastPlayed =
+                  discInDrive ? videodatabase.IncrementPlayCount(CFileItem{item.GetPath(), false})
+                              : videodatabase.IncrementPlayCount(item);
               if (newLastPlayed.IsValid())
                 videodatabase.CommitTransaction();
               else
@@ -171,7 +184,9 @@ void CSaveFileState::DoWork(CFileItem& item,
           else
           {
             videodatabase.BeginTransaction();
-            const CDateTime newLastPlayed = videodatabase.UpdateLastPlayed(item);
+            const CDateTime newLastPlayed =
+                discInDrive ? videodatabase.UpdateLastPlayed(CFileItem{item.GetPath(), false})
+                            : videodatabase.UpdateLastPlayed(item);
             if (newLastPlayed.IsValid())
               videodatabase.CommitTransaction();
             else
