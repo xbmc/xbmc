@@ -207,6 +207,8 @@ void CVideoPlayerSubtitle::Process(double pts, double offset)
     if(pts == DVD_NOPTS_VALUE)
       return;
 
+    std::unique_lock overlayLock(*m_pOverlayContainer);
+    m_pOverlayContainer->SetSubtitleFileTimeOffset(offset);
     if (pts + DVD_SEC_TO_TIME(1) < m_lastPts)
     {
       m_pOverlayContainer->ClearSubtitles();
@@ -220,9 +222,8 @@ void CVideoPlayerSubtitle::Process(double pts, double offset)
     // add all overlays which fit the pts
     while(pOverlay)
     {
-      pOverlay->iPTSStartTime -= offset;
-      if(pOverlay->iPTSStopTime != 0.0)
-        pOverlay->iPTSStopTime -= offset;
+      // Keep the overlay in the file clock used by libass for its cues.
+      pOverlay->SetFileTimeline();
 
       m_pOverlayContainer->ProcessAndAddOverlayIfValid(pOverlay);
       pOverlay = m_pSubtitleFileParser->Parse(pts);
