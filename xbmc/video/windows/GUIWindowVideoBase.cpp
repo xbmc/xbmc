@@ -717,6 +717,7 @@ bool CGUIWindowVideoBase::UpdateMovieListItem(const std::string& listItemPath,
         newItem->GetVideoInfoTag()->m_iDbId = -1;
       items.Add(newItem);
       LoadVideoInfo(items, m_database);
+      newItem = items.Get(0);
       if (!newItem->HasVideoInfoTag() ||
           newItem->GetVideoInfoTag()->m_iDbId != item.GetVideoInfoTag()->m_iDbId)
         newItem.reset();
@@ -1014,9 +1015,8 @@ void CGUIWindowVideoBase::LoadVideoInfo(CFileItemList& items,
     dbItems.SetFastLookup(true);
   }
 
-  for (int i = 0; i < items.Size(); i++)
+  for (auto& pItem : items)
   {
-    const auto& pItem{items[i]};
     std::shared_ptr<CFileItem> match;
 
     if (pItem->IsFolder() && !pItem->IsParentFolder())
@@ -1044,15 +1044,14 @@ void CGUIWindowVideoBase::LoadVideoInfo(CFileItemList& items,
         url.SetHostName(pItem->GetPath());
         if (pItem->HasVideoInfoTag())
           url.SetOptions("?show=" + std::to_string(pItem->GetVideoInfoTag()->m_iIdShow));
-        pItem->SetPath(url.Get());
+        pItem = std::make_shared<CFileItem>(*pItem, url.Get());
         pItem->SetFolder(true);
       }
       else if (stackItems)
       {
-        if (match->IsFolder())
-          pItem->SetPath(match->GetVideoInfoTag()->m_strPath);
-        else
-          pItem->SetPath(match->GetVideoInfoTag()->m_strFileNameAndPath);
+        pItem = std::make_shared<CFileItem>(
+            *pItem, match->IsFolder() ? match->GetVideoInfoTag()->m_strPath
+                                      : match->GetVideoInfoTag()->m_strFileNameAndPath);
         // if we switch from a file to a folder item it means we really shouldn't be sorting files and
         // folders separately
         if (pItem->IsFolder() != match->IsFolder())
@@ -1080,6 +1079,13 @@ void CGUIWindowVideoBase::LoadVideoInfo(CFileItemList& items,
                                    ? CGUIListItem::ICON_OVERLAY_WATCHED
                                    : CGUIListItem::ICON_OVERLAY_UNWATCHED);
     }
+  }
+
+  // the fast lookup map misses the items replaced above
+  if (items.GetFastLookup())
+  {
+    items.SetFastLookup(false);
+    items.SetFastLookup(true);
   }
 }
 
