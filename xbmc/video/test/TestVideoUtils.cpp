@@ -892,12 +892,15 @@ namespace
 std::shared_ptr<CFileItem> UpdatedItem(const std::string& path,
                                        MEDIA::TYPE type,
                                        int oldDbId,
-                                       int newDbId)
+                                       int newDbId,
+                                       int oldShowId = -1,
+                                       int newShowId = -1)
 {
   auto item{std::make_shared<CFileItem>(path, path.ends_with('/'))};
   item->GetVideoInfoTag()->SetMediaType(type);
   item->GetVideoInfoTag()->m_iDbId = newDbId;
-  return VIDEO::UTILS::UpdateMediaId(item, oldDbId);
+  item->GetVideoInfoTag()->m_iIdShow = newShowId;
+  return VIDEO::UTILS::UpdateMediaId(item, oldDbId, oldShowId);
 }
 } // namespace
 
@@ -920,6 +923,8 @@ TEST(TestVideoUtils, UpdateMediaIdPutsTheNewIdInThePath)
             "videodb://movies/genres/1/6");
   EXPECT_EQ(UpdatedItem("videodb://movies/titles/42.mkv?showinfo=true", MOVIE, 42, 43)->GetPath(),
             "videodb://movies/titles/43.mkv?showinfo=true");
+  EXPECT_EQ(UpdatedItem("videodb://tvshows/titles/2/1/", SEASON, 1, 4, 2, 7)->GetPath(),
+            "videodb://tvshows/titles/7/1/");
 }
 
 TEST(TestVideoUtils, UpdateMediaIdKeepsAPathWithoutTheOldId)
@@ -927,7 +932,9 @@ TEST(TestVideoUtils, UpdateMediaIdKeepsAPathWithoutTheOldId)
   using enum MEDIA::TYPE;
   EXPECT_EQ(UpdatedItem("videodb://movies/titles/1", MOVIE, 1, 1)->GetPath(),
             "videodb://movies/titles/1");
-  EXPECT_EQ(UpdatedItem("videodb://tvshows/titles/2/1/", SEASON, 1, 4)->GetPath(),
+  EXPECT_EQ(UpdatedItem("videodb://tvshows/titles/2/1/", SEASON, 1, 4, 2, 2)->GetPath(),
             "videodb://tvshows/titles/2/1/");
+  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1", MOVIE, -1, 6)->GetPath(),
+            "videodb://movies/titles/1");
   EXPECT_EQ(UpdatedItem("/movies/film.mkv", MOVIE, 1, 6)->GetPath(), "/movies/film.mkv");
 }
