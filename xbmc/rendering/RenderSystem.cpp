@@ -14,6 +14,7 @@
 #include "guilib/GUIImage.h"
 #include "guilib/GUILabelControl.h"
 #include "settings/AdvancedSettings.h"
+#include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "windowing/WinSystem.h"
 
@@ -38,9 +39,6 @@ void CRenderSystemBase::OnAdvancedSettingsLoaded()
   std::unique_lock lock(m_settingsSection);
 
   m_showSplashImage = advSettings->m_splashImage;
-  m_guiFrontToBackRendering = advSettings->m_guiFrontToBackRendering;
-  m_guiGeometryClear =
-      advSettings->m_guiGeometryClear ? ClearFunction::GEOMETRY : ClearFunction::FIXED_FUNCTION;
 }
 
 CRenderSystemBase::~CRenderSystemBase()
@@ -144,12 +142,14 @@ bool CRenderSystemBase::GetShowSplashImage()
 
 bool CRenderSystemBase::GetEnabledFrontToBackRendering()
 {
-  std::unique_lock lock(m_settingsSection);
-  return m_guiFrontToBackRendering;
+  return CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+      CSettings::SETTING_GUIRENDERING_FRONTTOBACKRENDERING);
 }
 
 ClearFunction CRenderSystemBase::GetClearFunction()
 {
-  std::unique_lock lock(m_settingsSection);
-  return m_guiGeometryClear;
+  return CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+             CSettings::SETTING_GUIRENDERING_GEOMETRYCLEAR)
+             ? ClearFunction::GEOMETRY
+             : ClearFunction::FIXED_FUNCTION;
 }

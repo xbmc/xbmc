@@ -10,8 +10,9 @@
 
 #include "ServiceBroker.h"
 #include "filesystem/SpecialProtocol.h"
-#include "settings/AdvancedSettings.h"
+#include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "settings/lib/SettingsManager.h"
 #include "utils/log.h"
 #include "windowing/android/WinSystemAndroidGLESContext.h"
 
@@ -24,6 +25,12 @@
 #include <androidjni/Build.h>
 #include <androidjni/Environment.h>
 #include <androidjni/PackageManager.h>
+
+namespace
+{
+constexpr int COLOR_TRANSPARENT = 0;
+constexpr int COLOR_BLACK = static_cast<int>(0xFF000000);
+} // namespace
 
 CPlatform* CPlatform::CreateInstance()
 {
@@ -50,13 +57,34 @@ bool CPlatformAndroid::InitStageThree()
   if (!CPlatformPosix::InitStageThree())
     return false;
 
-  if (CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_guiVideoLayoutTransparent)
-  {
-    CLog::Log(LOGINFO, "XBMCApp: VideoLayout view was set to transparent.");
-    CXBMCApp::Get().SetVideoLayoutBackgroundColor(0);
-  }
+  CServiceBroker::GetSettingsComponent()
+      ->GetSettings()
+      ->GetSettingsManager()
+      ->RegisterSettingsHandler(this);
+  OnSettingsLoaded();
 
   return true;
+}
+
+void CPlatformAndroid::DeinitStageThree()
+{
+  CServiceBroker::GetSettingsComponent()
+      ->GetSettings()
+      ->GetSettingsManager()
+      ->UnregisterSettingsHandler(this);
+
+  CPlatformPosix::DeinitStageThree();
+}
+
+void CPlatformAndroid::OnSettingsLoaded()
+{
+  // Called again whenever a profile is loaded, so the opaque color has to be restored as well
+  const bool transparent = CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+      CSettings::SETTING_GUIRENDERING_TRANSPARENTVIDEOLAYOUT);
+  if (transparent)
+    CLog::Log(LOGINFO, "XBMCApp: VideoLayout view was set to transparent.");
+
+  CXBMCApp::Get().SetVideoLayoutBackgroundColor(transparent ? COLOR_TRANSPARENT : COLOR_BLACK);
 }
 
 void CPlatformAndroid::PlatformSyslog()
