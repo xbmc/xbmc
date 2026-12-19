@@ -120,6 +120,7 @@ public:
   explicit CFileItem(const std::shared_ptr<PVR::CPVRChannelGroupMember>& channelGroupMember);
   explicit CFileItem(const std::shared_ptr<PVR::CPVRRecording>& record);
   explicit CFileItem(const std::shared_ptr<PVR::CPVRTimerInfoTag>& timer);
+  CFileItem(std::string_view path, const std::shared_ptr<PVR::CPVRTimerInfoTag>& timer);
   explicit CFileItem(const std::string_view path,
                      const std::shared_ptr<PVR::CPVRProvider>& provider);
   explicit CFileItem(const CMediaSource& share);

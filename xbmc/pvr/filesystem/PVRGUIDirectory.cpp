@@ -968,10 +968,8 @@ bool GetTimersRootDirectory(const CPVRTimersPath& path,
          (bRules && timer->ClientChannelUID() == PVR_TIMER_ANY_CHANNEL)) &&
         (bRules == timer->IsTimerRule()) && (!bHideDisabled || !timer->IsDisabled()))
     {
-      const auto item = std::make_shared<CFileItem>(timer);
       const CPVRTimersPath timersPath(path.AsString(), timer->ClientID(), timer->ClientIndex());
-      item->SetPath(timersPath.AsString());
-      results.Add(item);
+      results.Add(std::make_shared<CFileItem>(timersPath.AsString(), timer));
     }
   }
   return true;
@@ -994,9 +992,8 @@ bool GetTimersSubDirectory(const CPVRTimersPath& path,
         (iClientId == PVR_CLIENT_INVALID_UID || timer->ClientID() == iClientId) &&
         (timer->ParentClientIndex() == iParentId) && (!bHideDisabled || !timer->IsDisabled()))
     {
-      item = std::make_shared<CFileItem>(timer);
       const CPVRTimersPath timersPath(path.AsString(), timer->ClientID(), timer->ClientIndex());
-      item->SetPath(timersPath.AsString());
+      item = std::make_shared<CFileItem>(timersPath.AsString(), timer);
       results.Add(item);
     }
   }
