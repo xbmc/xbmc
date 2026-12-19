@@ -23,7 +23,7 @@ class CGUIDialogVideoManager : public CGUIDialog
 {
 public:
   explicit CGUIDialogVideoManager(int windowId);
-  ~CGUIDialogVideoManager() override = default;
+  ~CGUIDialogVideoManager() override;
 
   virtual void SetVideoAsset(const std::shared_ptr<CFileItem>& item);
   virtual void SetSelectedVideoAsset(const std::shared_ptr<CFileItem>& asset);

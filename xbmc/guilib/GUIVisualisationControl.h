@@ -46,6 +46,7 @@ public:
   CGUIVisualisationControl(
       int parentID, int controlID, float posX, float posY, float width, float height);
   CGUIVisualisationControl(const CGUIVisualisationControl& from);
+  ~CGUIVisualisationControl() override;
   CGUIVisualisationControl* Clone() const override
   {
     return new CGUIVisualisationControl(*this);

@@ -37,7 +37,7 @@ class CKeymapHandler : public IKeymapHandler, public JOYSTICK::IInputHandler
 public:
   CKeymapHandler(ACTION::IActionListener* actionHandler, const IKeymap* keymap);
 
-  ~CKeymapHandler() override = default;
+  ~CKeymapHandler() override;
 
   // implementation of IKeymapHandler
   bool HotkeysPressed(const std::set<std::string>& keyNames) const override;
