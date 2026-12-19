@@ -208,6 +208,10 @@ bool ResolveRecording(const CFileItem& item,
   if (ret != PVR_ERROR_NO_ERROR && ret != PVR_ERROR_NOT_IMPLEMENTED)
     return false;
 
+  // GetResumePoint() updates asynchronously only. Resume from the backend's current position.
+  if (item.GetStartOffset() == STARTOFFSET_RESUME)
+    item.GetPVRRecordingInfoTag()->UpdateResumePoint();
+
   return true;
 }
 } // unnamed namespace
