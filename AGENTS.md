@@ -35,6 +35,7 @@ Before submitting, review only comments you added or changed and remove anything
 
 Keep commit messages concise and focused on information needed to understand the change.
 
+* Follow the [commit message rules](docs/CONTRIBUTING.md#commit-messages): a Conventional Commits header `type(scope): subject` with a type and scopes from `conventionalcommit.json`. Pick the scope of the area the change touches, not a class name. Check the message with `.githooks/commit-msg <file>`.
 * Prefer a short subject and a brief body explaining why the change is needed.
 * Do not exhaustively describe implementation details that are already clear from the diff.
 * In a multi-commit series, avoid repeating context covered by earlier commits or the pull request description.
