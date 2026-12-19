@@ -202,7 +202,13 @@ bool CPeripheral::Initialise(void)
     legacyCandidates.emplace_back(
         StringUtils::Format("special://profile/peripheral_data/{}_{}.xml", busStr, safeDeviceName));
 
-    if (!safeMappedDeviceName.empty() && safeMappedDeviceName != safeDeviceName)
+    bool useMappedDeviceName =
+        !safeMappedDeviceName.empty() && safeMappedDeviceName != safeDeviceName;
+#if defined(TARGET_DARWIN)
+    // The GCController mapping name "joystick" is shared by every controller model.
+    useMappedDeviceName = useMappedDeviceName && m_busType != PERIPHERAL_BUS_GCCONTROLLER;
+#endif
+    if (useMappedDeviceName)
       legacyCandidates.emplace_back(StringUtils::Format(
           "special://profile/peripheral_data/{}_{}.xml", busStr, safeMappedDeviceName));
   }
