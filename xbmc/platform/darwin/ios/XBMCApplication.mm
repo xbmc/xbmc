@@ -15,64 +15,63 @@
 
 #import <AVFoundation/AVAudioSession.h>
 
-@implementation XBMCApplicationDelegate
-{
-  XBMCController* m_xbmcController;
-}
+@implementation XBMCSceneDelegate
 
-// - iOS6 rotation API - will be called on iOS7 runtime!--------
-// - on iOS7 first application is asked for supported orientation
-// - then the controller of the current view is asked for supported orientation
-// - if both say OK - rotation is allowed
-- (NSUInteger)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window
-{
-  return [[window rootViewController] supportedInterfaceOrientations];
-}
-
-- (void)applicationWillResignActive:(UIApplication *)application
+- (void)scene:(UIScene*)scene
+    willConnectToSession:(UISceneSession*)session
+                 options:(UISceneConnectionOptions*)connectionOptions
 {
   PRINT_SIGNATURE();
 
-  [m_xbmcController pauseAnimation];
-  [m_xbmcController becomeInactive];
+  if (![scene isKindOfClass:UIWindowScene.class])
+    return;
+
+  auto windowScene = static_cast<UIWindowScene*>(scene);
+  // UIKit can disconnect the scene in the background and reconnect it later.
+  // Kodi keeps running meanwhile, reuse its controller.
+  if (g_xbmcController)
+    g_xbmcController.view.window.windowScene = windowScene;
+  else
+    g_xbmcController = [[XBMCController alloc] initWithWindowScene:windowScene];
+  [g_xbmcController startAnimation];
 }
 
-- (void)applicationDidBecomeActive:(UIApplication *)application
+- (void)sceneWillResignActive:(UIScene*)scene
 {
   PRINT_SIGNATURE();
 
-  [m_xbmcController resumeAnimation];
-  [m_xbmcController enterForeground];
+  [g_xbmcController pauseAnimation];
+  [g_xbmcController becomeInactive];
 }
 
-- (void)applicationDidEnterBackground:(UIApplication *)application
+- (void)sceneDidBecomeActive:(UIScene*)scene
 {
   PRINT_SIGNATURE();
 
-  if (application.applicationState == UIApplicationStateBackground)
+  [g_xbmcController resumeAnimation];
+  [g_xbmcController enterForeground];
+}
+
+- (void)sceneDidEnterBackground:(UIScene*)scene
+{
+  PRINT_SIGNATURE();
+
+  if (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground)
   {
     // the app is turn into background, not in by screen lock which has app state inactive.
-    [m_xbmcController enterBackground];
+    [g_xbmcController enterBackground];
   }
 }
 
-- (void)applicationWillTerminate:(UIApplication *)application
+@end
+
+@implementation XBMCApplicationDelegate
+
+- (void)applicationWillTerminate:(UIApplication*)application
 {
   PRINT_SIGNATURE();
 
-  [m_xbmcController stopAnimation];
-}
-
-- (void)applicationWillEnterForeground:(UIApplication *)application
-{
-  PRINT_SIGNATURE();
-}
-
-- (BOOL)application:(UIApplication*)app
-            openURL:(NSURL*)url
-            options:(NSDictionary<UIApplicationOpenURLOptionsKey, id>*)options
-{
-  return NO;
+  [g_xbmcController stopAnimation];
 }
 
 - (void)screenDidConnect:(NSNotification *)aNotification
@@ -108,10 +107,6 @@
   PRINT_SIGNATURE();
 
   [[UIDevice currentDevice] setBatteryMonitoringEnabled:YES];
-  UIScreen *currentScreen = [UIScreen mainScreen];
-
-  m_xbmcController = [[XBMCController alloc] initWithFrame: [currentScreen bounds] withScreen:currentScreen];
-  [m_xbmcController startAnimation];
   [self registerScreenNotifications:YES];
 
   NSError *err = nil;
