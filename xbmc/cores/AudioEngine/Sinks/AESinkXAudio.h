@@ -123,6 +123,12 @@ private:
      */
     XAUDIO2_BUFFER BuildXAudio2Buffer(uint8_t** data, unsigned int frames, unsigned int offset);
 
+    /*!
+     * \brief Stop the voice, flush its queued buffers and wait for the buffer end callbacks.
+     *        Errors and timeouts flag the sink as dirty, which will trigger a tear down.
+     */
+    void StopAndFlush();
+
     Microsoft::WRL::ComPtr<IXAudio2> m_xAudio2;
     IXAudio2MasteringVoice* m_masterVoice{nullptr};
     IXAudio2SourceVoice* m_sourceVoice{nullptr};
