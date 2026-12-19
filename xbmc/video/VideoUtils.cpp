@@ -42,6 +42,7 @@
 #include "video/VideoInfoScanner.h"
 #include "video/VideoInfoTag.h"
 #include "video/VideoLibrary.h"
+#include "video/VideoManagerTypes.h"
 
 #include <algorithm>
 #include <array>
@@ -57,17 +58,23 @@ std::string FindTrailer(const CFileItem& item,
                         bool movieFolder,
                         KODI::REGEXP::RegExpCache* cache /* = nullptr */)
 {
+  // The library records trailers for movies, not for their extras
+  if (item.HasVideoInfoTag() &&
+      item.GetVideoInfoTag()->GetAssetInfo().GetType() == VideoAssetType::EXTRA)
+    return "";
+
   std::string strFile2;
-  std::string strFile = item.GetPath();
+  // A library item's path is videodb://; the file it points to is the dynamic path
+  std::string strFile = item.GetDynPath();
   if (item.IsStack())
   {
     std::string strPath;
-    URIUtils::GetParentPath(item.GetPath(), strPath);
+    URIUtils::GetParentPath(item.GetDynPath(), strPath);
     XFILE::CStackDirectory dir;
     std::string strPath2;
     strPath2 = dir.GetStackTitlePath(strFile);
     strFile = URIUtils::AddFileToFolder(strPath, URIUtils::GetFileName(strPath2));
-    CFileItem sitem(dir.GetFirstStackedFile(item.GetPath()), false);
+    CFileItem sitem(dir.GetFirstStackedFile(item.GetDynPath()), false);
     std::string strTBNFile(URIUtils::ReplaceExtension(ART::GetTBNFile(sitem), "-trailer"));
     strFile2 = URIUtils::AddFileToFolder(strPath, URIUtils::GetFileName(strTBNFile));
   }
@@ -76,7 +83,7 @@ std::string FindTrailer(const CFileItem& item,
     std::string strPath = URIUtils::GetDirectory(strFile);
     std::string strParent;
     URIUtils::GetParentPath(strPath, strParent);
-    strFile = URIUtils::AddFileToFolder(strParent, URIUtils::GetFileName(item.GetPath()));
+    strFile = URIUtils::AddFileToFolder(strParent, URIUtils::GetFileName(strFile));
   }
 
   if (URIUtils::IsBlurayPath(strFile))
@@ -97,7 +104,8 @@ std::string FindTrailer(const CFileItem& item,
 
   // no local trailer available for these
   if (NETWORK::IsInternetStream(item) || URIUtils::IsUPnP(strFile) || item.IsLiveTV() ||
-      item.IsPlugin() || item.IsDVD())
+      URIUtils::IsLiveTV(item.GetDynPath()) || URIUtils::HasPluginPath(item) || item.IsDVD() ||
+      URIUtils::IsDVD(item.GetDynPath()))
     return "";
 
   // Precompile our REs
