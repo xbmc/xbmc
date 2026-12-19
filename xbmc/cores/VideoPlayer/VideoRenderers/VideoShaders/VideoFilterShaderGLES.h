@@ -51,6 +51,10 @@ public:
   void SetQuadTransform(const std::array<GLfloat, 16>& transform) { m_quad = transform; }
   // The texture coordinates span rect.
   void SetTextureRect(const CRect& rect) { m_texRect = rect; }
+  // Output size for shaders whose constants depend on the render target.
+  virtual void SetOutputSize(float w, float h) {}
+  // Low-contrast limit for scalers with a bilinear fast path.
+  virtual void SetBilinearLimit(float limit) {}
 
 protected:
   int m_width;
@@ -124,6 +128,65 @@ protected:
     public:
       void OnCompiledAndLinked() override;
       bool OnEnabled() override;
+  };
+
+  // AMD FidelityFX Super Resolution 1.0 EASU upscale pass.
+  // Replaces the convolution scaling pass: reads source-resolution RGB,
+  // writes edge-adaptive upscaled output at the destination size.
+  class FSREASUFilterShader : public BaseVideoFilterShader
+  {
+  public:
+    FSREASUFilterShader();
+    void OnCompiledAndLinked() override;
+    bool OnEnabled() override;
+    bool GetTextureFilter(GLint& filter) override
+    {
+      filter = GL_NEAREST;
+      return true;
+    }
+    void SetOutputSize(float w, float h) override;
+    // Contrast below which EASU reduces to bilinear; raising it skips the
+    // outer taps in low-contrast (mostly noise) regions.
+    void SetBilinearLimit(float limit) override { m_bilinearLimit = limit; }
+
+  protected:
+    void UpdateConstants();
+
+    float m_outWidth = 0.0f;
+    float m_outHeight = 0.0f;
+    float m_bilinearLimit = 1.0f / 256.0f;
+
+    GLint m_hCon0 = -1;
+    GLint m_hBilinearLimit = -1;
+    GLint m_hOutSize = -1;
+
+    float m_con0[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+  };
+
+  // AMD FidelityFX Super Resolution 1.0 RCAS sharpening pass.
+  // Operates 1:1 at output resolution on the EASU result.
+  class FSRRCASFilterShader : public BaseVideoFilterShader
+  {
+  public:
+    FSRRCASFilterShader();
+    void OnCompiledAndLinked() override;
+    bool OnEnabled() override;
+    bool GetTextureFilter(GLint& filter) override
+    {
+      filter = GL_NEAREST;
+      return true;
+    }
+    void SetOutputSize(float w, float h) override;
+    void SetSharpness(float sharpness) { m_sharpness = sharpness; }
+
+  protected:
+    float m_outWidth = 0.0f;
+    float m_outHeight = 0.0f;
+    float m_sharpness = 0.2f;
+
+    GLint m_hSharpness = -1;
+    GLint m_hInSize = -1;
+    GLint m_hOutSize = -1;
   };
 
   } // namespace GLES

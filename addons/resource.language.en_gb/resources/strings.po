@@ -26726,3 +26726,9 @@ msgstr ""
 msgctxt "#40868"
 msgid "{0:s} Subtitles"
 msgstr ""
+
+#. Video scaling method in the video OSD settings dialog
+#: xbmc/video/dialogs/GUIDialogVideoSettings.cpp
+msgctxt "#40870"
+msgid "FSR1"
+msgstr ""
