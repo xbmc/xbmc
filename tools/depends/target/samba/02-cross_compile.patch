@@ -1,6 +1,6 @@
 --- a/buildtools/wafsamba/samba_autoconf.py
 +++ b/buildtools/wafsamba/samba_autoconf.py
-@@ -320,7 +320,7 @@
+@@ -323,7 +323,7 @@
 
 
  @conf
@@ -9,7 +9,7 @@
      '''check the size of a type'''
      for v in TO_LIST(vars):
          v_define = define
-@@ -333,6 +333,7 @@
+@@ -336,6 +336,7 @@
                        define=v_define,
                        quote=False,
                        headers=headers,
@@ -17,7 +17,7 @@
                        local_include=False,
                        msg="Checking if size of %s == %d" % (v, size)):
                  conf.DEFINE(v_define, size)
-@@ -843,7 +844,6 @@
+@@ -912,7 +913,6 @@
      for key in conf.env.define_key:
          conf.undefine(key, from_env=False)
      conf.env.define_key = []
@@ -31,8 +31,7 @@
 -from waflib import ConfigSet
 +from waflib import ConfigSet
 +from waflib.TaskGen import feature, after_method
-@@ -373,6 +374,22 @@
-         t.samba_deps_extended = t.samba_deps[:]
+@@ -374,5 +375,21 @@
          t.samba_includes_extended = TO_LIST(t.samba_includes)[:]
          t.cflags = getattr(t, 'samba_cflags', '')
 +        if getattr(t, 'samba_use_hostcc', False):
@@ -56,7 +55,7 @@
      '''replace dependencies based on builtin subsystems/libraries
 --- a/buildtools/wafsamba/wafsamba.py
 +++ b/buildtools/wafsamba/wafsamba.py
-@@ -564,6 +564,7 @@
+@@ -541,6 +541,7 @@
          samba_modules  = modules,
          top            = True,
          samba_subsystem= subsystem_name,
@@ -66,7 +65,7 @@
          samba_install  = install,
 --- a/buildtools/wafsamba/samba_conftests.py
 +++ b/buildtools/wafsamba/samba_conftests.py
-@@ -101,25 +101,24 @@
+@@ -103,25 +103,24 @@
                      else:
                          conf.DEFINE(flag_split[0], flag_split[1])
 
@@ -107,7 +106,7 @@
      return False
 --- a/lib/replace/wscript
 +++ b/lib/replace/wscript
-@@ -41,6 +41,7 @@
+@@ -62,6 +62,7 @@
      conf.CHECK_HEADERS('linux/types.h crypt.h locale.h acl/libacl.h compat.h')
      conf.CHECK_HEADERS('acl/libacl.h attr/xattr.h compat.h ctype.h dustat.h')
      conf.CHECK_HEADERS('fcntl.h fnmatch.h glob.h history.h krb5.h langinfo.h')
@@ -115,7 +114,7 @@
      conf.CHECK_HEADERS('locale.h ndir.h pwd.h')
      conf.CHECK_HEADERS('shadow.h sys/acl.h')
      conf.CHECK_HEADERS('sys/attributes.h attr/attributes.h sys/capability.h sys/dir.h sys/epoll.h')
-@@ -692,7 +693,7 @@
+@@ -756,7 +757,7 @@
      conf.CHECK_CODE('''#define LIBREPLACE_CONFIGURE_TEST_STRPTIME
                         #include "tests/strptime.c"''',
                         define='HAVE_WORKING_STRPTIME',
@@ -124,7 +123,7 @@
                         addmain=False,
                         msg='Checking for working strptime')
 
-@@ -707,7 +708,7 @@
+@@ -771,7 +772,7 @@
 
      conf.CHECK_CODE('#include "tests/snprintf.c"',
                      define="HAVE_C99_VSNPRINTF",
@@ -133,7 +132,7 @@
                      addmain=False,
                      msg="Checking for C99 vsnprintf")
 
-@@ -802,7 +803,7 @@
+@@ -866,7 +867,7 @@
                      exit(0);
                      ''',
                      define='HAVE_SECURE_MKSTEMP',
@@ -142,7 +141,7 @@
                      mandatory=True) # lets see if we get a mandatory failure for this one
 
      # look for a method of finding the list of network interfaces
-@@ -814,6 +815,7 @@
+@@ -878,6 +879,7 @@
                             #define %s 1
                             #define NO_CONFIG_H 1
                             #define AUTOCONF_TEST 1
@@ -150,7 +149,7 @@
                             #include "replace.c"
                             #include "inet_ntop.c"
                             #include "snprintf.c"
-@@ -824,7 +826,7 @@
+@@ -888,7 +890,7 @@
                             method,
                             lib='nsl socket' + bsd_for_strlcpy,
                             addmain=False,
@@ -161,7 +160,7 @@
      conf.RECURSE('system')
 --- a/lib/replace/replace.h
 +++ b/lib/replace/replace.h
-@@ -30,7 +30,21 @@
+@@ -31,7 +31,21 @@
  #ifndef NO_CONFIG_H
  #include "config.h"
 -#endif
@@ -199,22 +198,9 @@
 -        conf.DEFINE('HAVE_ETHTOOL', 1)
 +        if conf.CHECK_FUNCS('ethtool_cmd_speed', headers='linux/sockios.h linux/ethtool.h'):
 +            conf.DEFINE('HAVE_ETHTOOL', 1)
---- a/source3/lib/util.c
-+++ b/source3/lib/util.c
-@@ -51,6 +51,10 @@
- /* Max allowable allococation - 256mb - 0x10000000 */
- #define MAX_ALLOC_SIZE (1024*1024*256)
-
-+#ifndef YPERR_KEY
-+#define YPERR_KEY 5
-+#endif
-+
- static enum protocol_types Protocol = PROTOCOL_COREPLUS;
-
- enum protocol_types get_Protocol(void)
 --- a/source3/wscript
 +++ b/source3/wscript
-@@ -156,7 +156,7 @@
+@@ -155,7 +155,7 @@
 
      # Check for inotify support (Skip if we are SunOS)
      #NOTE: illumos provides sys/inotify.h but is not an exact match for linux
@@ -223,7 +209,7 @@
      if host_os.rfind('sunos') == -1:
          conf.CHECK_HEADERS('sys/inotify.h')
          if conf.env.HAVE_SYS_INOTIFY_H:
-@@ -455,8 +455,8 @@
+@@ -453,8 +453,8 @@
 
      # FIXME: these should be tests for features, but the old build system just
      # checks for OSes.
@@ -234,7 +220,7 @@
 
      # Python doesn't have case switches... :/
      # FIXME: original was *linux* | gnu* | k*bsd*-gnu | kopensolaris*-gnu | *qnx*)
-@@ -1027,7 +1027,7 @@
+@@ -999,7 +999,7 @@
                                  ''',
                                  'USE_SETREUID',
                                  addmain=False,
@@ -243,7 +229,7 @@
                                  msg="Checking whether setreuid is available")
      if not seteuid:
          seteuid = conf.CHECK_CODE('''
-@@ -1088,7 +1088,7 @@
+@@ -1060,7 +1060,7 @@
  ''',
                  'HAVE_FCNTL_LOCK',
                  addmain=False,
@@ -316,7 +302,7 @@
  	/*@*/;
 --- a/third_party/heimdal_build/wscript_build
 +++ b/third_party/heimdal_build/wscript_build
-@@ -72,6 +72,11 @@
+@@ -70,6 +70,11 @@
          + template_str \
          + ' --one-code-file "${SRC[0].abspath(env)}" ${ASN1NAME}'
 
@@ -328,7 +314,7 @@
      source = TO_LIST(source)
 
      if option_file is not None:
-@@ -98,7 +103,7 @@
+@@ -93,7 +98,7 @@
      t.env.ASN1OPTIONS  = options
      t.env.BLDBIN       = os.path.normpath(os.path.join(bld.srcnode.abspath(bld.env), '..'))
      if option_file is not None:
@@ -352,7 +338,7 @@
  #endif
 --- a/third_party/heimdal/lib/base/expand_path.c
 +++ b/third_party/heimdal/lib/base/expand_path.c
-@@ -31,6 +31,26 @@
+@@ -32,6 +32,26 @@
 
  #include "baselocl.h"
 
@@ -381,16 +367,16 @@
  typedef int PTYPE;
 --- a/wscript
 +++ b/wscript
-@@ -175,7 +175,7 @@
-     conf.SAMBA_CHECK_PYTHON()
-     conf.SAMBA_CHECK_PYTHON_HEADERS()
+@@ -210,7 +210,7 @@
+
+     conf.SAMBA_CHECK_RUST()
 
 -    if sys.platform == 'darwin' and not conf.env['HAVE_ENVIRON_DECL']:
 +    if os.getenv('HOST', sys.platform).find('darwin') > -1 and not conf.env['HAVE_ENVIRON_DECL']:
          # Mac OSX needs to have this and it's also needed that the python is compiled with this
          # otherwise you face errors about common symbols
          if not conf.CHECK_SHLIB_W_PYTHON("Checking if -fno-common is needed"):
-@@ -183,7 +183,7 @@
+@@ -218,7 +218,7 @@
          if not conf.CHECK_SHLIB_W_PYTHON("Checking if -undefined dynamic_lookup is not need"):
              conf.env.append_value('cshlib_LINKFLAGS', ['-undefined', 'dynamic_lookup'])
 

@@ -50,7 +50,7 @@ diff --git a/Python/emscripten_trampoline.c b/Python/emscripten_trampoline.c
 diff --git a/configure.ac b/configure.ac
 --- a/configure.ac
 +++ b/configure.ac
-@@ -2436,7 +2436,7 @@ AS_CASE([$ac_sys_system],
+@@ -2475,7 +2475,7 @@ AS_CASE([$ac_sys_system],
      dnl Include file system support
      AS_VAR_APPEND([LINKFORSHARED], [" -sFORCE_FILESYSTEM -lidbfs.js -lnodefs.js -lproxyfs.js -lworkerfs.js"])
      AS_VAR_APPEND([LINKFORSHARED], [" -sEXPORTED_RUNTIME_METHODS=FS,callMain,ENV,HEAPU32,TTY,ERRNO_CODES"])

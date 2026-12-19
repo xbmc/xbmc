@@ -25,13 +25,13 @@
  		goto fail;
 --- a/third_party/heimdal/lib/base/json.c
 +++ b/third_party/heimdal/lib/base/json.c
-@@ -41 +41 @@
+@@ -40 +40 @@
 -#ifndef WIN32
 +#if !defined(WIN32) && !defined(ANDROID)
-@@ -142 +142 @@
+@@ -141 +141 @@
 -#ifndef WIN32
 +#if !defined(WIN32) && !defined(ANDROID)
-@@ -151,8 +151,8 @@
+@@ -149,8 +149,8 @@
  int
  heim_locale_is_utf8(void)
  {
@@ -49,7 +49,7 @@
 +	umask(0077);
 --- a/source3/rpc_client/local_np.c
 +++ b/source3/rpc_client/local_np.c
-@@ -336 +336,3 @@
+@@ -338 +338,3 @@
 -	pid_t pid;
 +#ifndef ANDROID
 +	pid_t pid;
@@ -67,7 +67,7 @@
 +#endif
 --- a/nsswitch/libwbclient/wbc_sid.c
 +++ b/nsswitch/libwbclient/wbc_sid.c
-@@ -1054,9 +1054,13 @@
+@@ -1078,9 +1078,13 @@
  
  		wbcFreeMemory(name);
  
@@ -83,7 +83,7 @@
  	wbc_status = WBC_ERR_SUCCESS;
 --- a/nsswitch/winbind_struct_protocol.h
 +++ b/nsswitch/winbind_struct_protocol.h
-@@ -188,6 +188,11 @@
+@@ -186,6 +186,11 @@
  	WINBINDD_NUM_CMDS
  };
  
@@ -95,7 +95,7 @@
  typedef struct winbindd_pw {
  	fstring pw_name;
  	fstring pw_passwd;
-@@ -198,6 +203,10 @@
+@@ -196,6 +201,10 @@
  	fstring pw_shell;
  } WINBINDD_PW;
  
