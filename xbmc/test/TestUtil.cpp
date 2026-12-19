@@ -1284,6 +1284,25 @@ TEST(TestUtil, IsAnotherVersionsFile)
                                             "/movies/M3GAN/M3GAN.mkv"));
 }
 
+namespace
+{
+class CUtilArchiveCheck : public CUtil
+{
+public:
+  using CUtil::DetermineArchiveAndScanForAssociatedItems;
+};
+} // namespace
+
+// A video's .tar.gz is an archive to look in, not its audio or subtitle
+TEST(TestUtil, ACompoundArchiveIsLookedIn)
+{
+  std::vector<std::string> found;
+  EXPECT_NE(-1, CUtilArchiveCheck::DetermineArchiveAndScanForAssociatedItems(
+                    "/movies/Film.tar.gz", "Film", {".srt"}, found));
+  EXPECT_EQ(-1, CUtilArchiveCheck::DetermineArchiveAndScanForAssociatedItems(
+                    "/movies/Film.ac3", "Film", {".srt"}, found));
+}
+
 //! The external audio found for playlist 800 of the disc, sorted
 class TestVersionAudio : public TestVersionSubtitles
 {
