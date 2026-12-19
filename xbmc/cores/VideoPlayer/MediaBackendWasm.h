@@ -81,6 +81,8 @@ public:
   virtual std::string AudioCodecName() const = 0;
   //! Whether the backend confirmed hardware video decoding.
   virtual bool IsHardwareVideoDecoder() const { return false; }
+  //! Whether the open Dolby Vision stream plays as such, not as its base layer.
+  virtual bool PlaysDolbyVision() const { return false; }
   //! How far ahead of the playback position audio can be appended.
   virtual double MaxAudioAhead() const = 0;
 
