@@ -74,6 +74,10 @@ protected:
   void CheckScreenSaverAndDPMS();
   void InhibitScreenSaver(bool inhibit);
   void ResetScreenSaverTimer();
+  /*!
+   * \brief Restart Kodi's own screensaver countdown without reporting user activity to the OS.
+   */
+  void RestartScreenSaverCountdown();
   bool WakeUpScreenSaver(bool bPowerOffKeyPressed = false);
 
   void InhibitIdleShutdown(bool inhibit);
