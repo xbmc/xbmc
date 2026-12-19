@@ -6368,7 +6368,8 @@ void CVideoPlayer::UpdatePlayState(double timeout)
   }
   else
   {
-    state.canseek = true;
+    // A seek that fails moves the time all the same
+    state.canseek = !m_pDemuxer || m_pDemuxer->CanSeek();
     state.canpause = true;
   }
 
