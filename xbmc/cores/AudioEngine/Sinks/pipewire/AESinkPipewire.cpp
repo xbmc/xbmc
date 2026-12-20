@@ -250,6 +250,8 @@ using namespace KODI;
 
 std::unique_ptr<PIPEWIRE::CPipewire> pipewire;
 
+CAESinkPipewire::~CAESinkPipewire() = default;
+
 bool CAESinkPipewire::Register()
 {
   pipewire = PIPEWIRE::CPipewire::Create();

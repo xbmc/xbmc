@@ -25,6 +25,8 @@
 
 #include <EGL/eglext.h>
 
+CWinSystemAndroidGLESContext::~CWinSystemAndroidGLESContext() = default;
+
 void CWinSystemAndroidGLESContext::Register()
 {
   KODI::WINDOWING::CWindowSystemFactory::RegisterWindowSystem(CreateWinSystem);

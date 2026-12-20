@@ -20,7 +20,7 @@ class CCPUInfoDarwinEmbed : public CCPUInfoPosix
 {
 public:
   CCPUInfoDarwinEmbed();
-  ~CCPUInfoDarwinEmbed() = default;
+  ~CCPUInfoDarwinEmbed();
 
   int GetUsedPercentage() override;
   float GetCPUFrequency() override;

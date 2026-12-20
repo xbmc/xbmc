@@ -49,6 +49,8 @@ CWinSystemGbmGLContext::CWinSystemGbmGLContext()
 {
 }
 
+CWinSystemGbmGLContext::~CWinSystemGbmGLContext() = default;
+
 void CWinSystemGbmGLContext::Register()
 {
   CWindowSystemFactory::RegisterWindowSystem(CreateWinSystem, "gbm");

@@ -69,7 +69,7 @@ class CPVRTimers : public CPVRTimersContainer, private CThread, public CPowerSta
 {
 public:
   CPVRTimers();
-  ~CPVRTimers() override = default;
+  ~CPVRTimers() override;
 
   /*!
      * @brief start the timer update thread.
