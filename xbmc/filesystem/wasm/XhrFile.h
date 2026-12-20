@@ -12,6 +12,7 @@
 #include "utils/HttpHeader.h"
 
 #include <atomic>
+#include <chrono>
 #include <map>
 #include <memory>
 #include <string>
@@ -50,7 +51,7 @@ public:
   const std::vector<std::string> GetPropertyValues(XFILE::FileProperty type,
                                                    const std::string& name = "") const override;
   int IoControl(IOControl request, void* param) override;
-  double GetDownloadSpeed() override { return 0.0; }
+  double GetDownloadSpeed() override;
 
   bool Get(const std::string& url, std::string& body);
   bool Post(const std::string& url, const std::string& postData, std::string& body);
@@ -81,7 +82,7 @@ private:
                  const std::string& method,
                  const std::string& body,
                  int64_t rangeStart,
-                 int64_t rangeLength) const;
+                 int64_t rangeLength);
   int Head(const CURL& url);
   bool FillWindow(int64_t position, size_t want);
   void DropWindow();
@@ -115,5 +116,9 @@ private:
   int64_t m_filePos{0};
   int64_t m_fileSize{0};
   bool m_rangeSupported{false};
+
+  // What the requests of the open file received and how long they took.
+  int64_t m_downloadedBytes{0};
+  std::chrono::duration<double> m_downloadTime{0.0};
 };
 } // namespace XFILE
