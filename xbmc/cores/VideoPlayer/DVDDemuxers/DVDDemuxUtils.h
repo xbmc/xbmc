@@ -16,7 +16,6 @@
 #include <vector>
 
 struct AVChapter;
-struct AVPacket;
 
 struct ChapterFFmpeg
 {
@@ -38,7 +37,6 @@ public:
   static DemuxPacket* AllocateDemuxPacket(int iDataSize = 0);
   static DemuxPacket* AllocateDemuxPacket(unsigned int iDataSize,
                                           unsigned int encryptedSubsampleCount);
-  static void StoreSideData(DemuxPacket* pkt, AVPacket* src);
   static std::vector<ChapterFFmpeg> LoadChapters(std::span<AVChapter*> chapters);
 
   /*!
