@@ -71,7 +71,7 @@ if %PROCESSOR_ARCHITECTURE%=="x86" (
 	echo ERROR: msys2 is not available for 32bit OS
         exit /B 1
 )
-set msysfile=msys2-base-%arch%-%msysver%.tar.xz
+set msysfile=msys2-base-%arch%-%msysver%.tar.zst
 if %opt%==mintty (
     set sh=%instdir%\%msys2%\usr\bin\mintty.exe -d -i /msys2.ico /usr/bin/bash
 ) else (
