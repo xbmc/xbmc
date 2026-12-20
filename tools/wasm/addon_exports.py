@@ -6,14 +6,15 @@ Regenerate the symbols Kodi's wasm build exports to binary add-ons.
 Binary add-ons are Emscripten side modules loaded with dlopen(). Kodi links
 with -sMAIN_MODULE=2, so it exports only the symbols listed in
 cmake/scripts/wasm/addon-exports*.txt, and an add-on importing anything else
-fails to load. This script scans built add-ons and rewrites both lists with
-the union of their imports.
+fails to load. This script scans built add-ons and adds their imports to both
+lists.
 
 Usage:
-  python3 tools/wasm/addon_exports.py <add-on directory or library>...
+  python3 tools/wasm/addon_exports.py [--replace] <add-on directory or library>...
 
-Directories are searched recursively for side modules. Rerun it over all
-built add-ons whenever add-ons or Emscripten are updated, and commit the lists.
+Directories are searched recursively for side modules. Rerun it whenever
+add-ons or Emscripten are updated, and commit the lists. With --replace the
+lists keep only what the scanned add-ons import: pass all built add-ons.
 """
 
 import os
@@ -117,13 +118,20 @@ def libraries(paths):
                     yield full
 
 
+def listed(path):
+    with open(path) as f:
+        return {line.strip() for line in f if line.strip() and not line.startswith("#")}
+
+
 def main():
-    if len(sys.argv) < 2:
+    replace = "--replace" in sys.argv[1:]
+    paths = [arg for arg in sys.argv[1:] if arg != "--replace"]
+    if not paths:
         sys.exit(__doc__)
 
     symbols = set()
     count = 0
-    for path in libraries(sys.argv[1:]):
+    for path in libraries(paths):
         with open(path, "rb") as f:
             needed = side_module_imports(f.read())
         if needed is not None:
@@ -133,14 +141,22 @@ def main():
     if count == 0:
         sys.exit("no side modules found")
 
-    gl = sorted(s for s in symbols if s.startswith("gl") and s[2:3].isupper())
-    other = sorted(f"_{s}" for s in symbols - set(gl))
+    gl = {s for s in symbols if s.startswith("gl") and s[2:3].isupper()}
+    other = {f"_{s}" for s in symbols - gl}
 
     out_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "cmake",
                            "scripts", "wasm")
-    with open(os.path.join(out_dir, "addon-exports.txt"), "w") as f:
+    exports_path = os.path.join(out_dir, "addon-exports.txt")
+    gl_path = os.path.join(out_dir, "addon-exports-gl.txt")
+    if not replace:
+        other |= listed(exports_path)
+        gl |= listed(gl_path)
+    gl = sorted(gl)
+    other = sorted(other - {"_main"})
+
+    with open(exports_path, "w") as f:
         f.write(HEADER + "\n".join(["_main"] + other) + "\n")
-    with open(os.path.join(out_dir, "addon-exports-gl.txt"), "w") as f:
+    with open(gl_path, "w") as f:
         f.write(HEADER + "\n".join(gl) + "\n")
     print(f"{count} add-on libraries: {len(other) + 1} exported functions, {len(gl)} GL functions")
 
