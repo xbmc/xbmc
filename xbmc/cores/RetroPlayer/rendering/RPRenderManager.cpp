@@ -807,7 +807,9 @@ void CRPRenderManager::UpdateHdrOutput()
     if (renderer && renderer->ShaderPresetPending())
       return;
 
-    wanted = renderer && renderer->SupportsHdr() && !renderer->ShaderPresetFailed();
+    const CWinSystemBase* windowing = m_renderContext.Windowing();
+    wanted = renderer && renderer->SupportsHdr() && !renderer->ShaderPresetFailed() && windowing &&
+             windowing->IsHDRGameOutputValid();
   }
 
   // A display that refused HDR is asked again once something changes
