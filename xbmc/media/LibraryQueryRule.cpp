@@ -12,6 +12,7 @@
 #include "XBDateTime.h"
 #include "dbwrappers/Database.h"
 #include "dbwrappers/DatabaseQueryImpl.h"
+#include "language/LanguageTag.h"
 #include "media/LibraryQuery.h"
 #include "media/LibraryQueryReferences.h"
 #include "media/LibraryQueryType.h"
@@ -756,6 +757,18 @@ std::optional<std::string> CLibraryQueryRule::FormatParameter(const std::string&
   { // translate time to seconds
     std::string seconds = std::to_string(StringUtils::TimeStringToSeconds(param));
     return db.PrepareSQL(operatorString, seconds.c_str());
+  }
+  if (m_field == Field::AUDIO_LANGUAGE || m_field == Field::SUBTITLE_LANGUAGE)
+  { // streams store BCP 47 tags, but an upgraded library can still hold the value as written
+    std::vector<std::string> languages;
+    for (const std::string& language : StringUtils::Split(param, ','))
+    {
+      languages.push_back(language);
+      if (const auto tag = LANGUAGE::CLanguageTag::TryParse(language))
+        languages.push_back(tag->ToString());
+    }
+    return CDatabaseQueryRule::FormatParameter(operatorString, StringUtils::Join(languages, ","),
+                                               db);
   }
   return CDatabaseQueryRule::FormatParameter(operatorString, param, db);
 }
