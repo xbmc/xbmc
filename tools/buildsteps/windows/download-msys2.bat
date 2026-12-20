@@ -29,6 +29,7 @@ SET WORKSPACE=%CD%
 POPD
 
 set msysver=20261216
+set msyssha256=141780C768FA7EAA8C31A50EDD48CBCF3190380248423379694D7C0A445DBA43
 set msys2=msys64
 set arch=x86_64
 set instdir=%WORKSPACE%\project\BuildDependencies
@@ -84,15 +85,19 @@ if %opt%==mintty (
 if exist "%instdir%\%msys2%\msys2_shell.cmd" GOTO minttySettings
 	if not exist %downloaddir% mkdir %downloaddir%
 
-:download
 if exist "%downloaddir%\%msysfile%" (
-    setlocal EnableDelayedExpansion
-    for /F "tokens=*" %%A in ("%downloaddir%\%msysfile%") do set fileSize=%%~zA
-    if !fileSize!==0 del %downloaddir%\%msysfile%
-    endlocal
+    call :verifyMsysHash "%downloaddir%\%msysfile%"
+    if errorlevel 1 (
+        echo WARNING: SHA256 verification failed for cached %msysfile%, re-downloading...
+        del "%downloaddir%\%msysfile%"
+    ) else (
+        GOTO unpack
+    )
     )
 
-if exist "%downloaddir%\%msysfile%" GOTO unpack
+:download
+if exist "%downloaddir%\%msysfile%" del "%downloaddir%\%msysfile%"
+
     echo -------------------------------------------------------------------------------
     echo.- Download msys2 basic system (Kodi mirrors: %usemirror%)
     echo -------------------------------------------------------------------------------
@@ -110,6 +115,16 @@ if exist "%downloaddir%\%msysfile%" GOTO unpack
             goto download
         )
         echo ERROR: Unable to download msys2!
+        exit /B 1
+    )
+
+    call :verifyMsysHash "%downloaddir%\%msysfile%"
+    if errorlevel 1 (
+        if %usemirror%==yes (
+            set usemirror=no
+            goto download
+        )
+        echo ERROR: SHA256 verification failed for %msysfile%!
         exit /B 1
     )
 
@@ -448,3 +463,19 @@ echo.install msys2 system done
 echo.-------------------------------------------------------------------------------
 
 @echo on
+exit /B 0
+
+:verifyMsysHash
+echo -------------------------------------------------------------------------------
+echo.- Verify file integrity
+echo -------------------------------------------------------------------------------
+set "file_to_verify=%~1"
+set "actual_hash="
+for /f "delims=" %%a in ('PowerShell -NoProfile "Get-FileHash -LiteralPath $env:file_to_verify | Select-Object -ExpandProperty Hash"') do set "actual_hash=%%a"
+set "file_to_verify="
+if /i not "%actual_hash%"=="%msyssha256%" (
+    echo Expected SHA256: %msyssha256%
+    echo Actual SHA256:   %actual_hash%
+    exit /B 1
+)
+exit /B 0
