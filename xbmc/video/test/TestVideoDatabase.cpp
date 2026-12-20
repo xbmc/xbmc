@@ -368,6 +368,52 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryRejectsStaleMatchesAndAmbiguousR
   EXPECT_EQ(0, m_db.GetPlayCount(destination + "Two.mkv"));
 }
 
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryRollsBackOnLatePlayCount)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string destination{Folder(m_root, "New")};
+  MarkPlayed(source + "A.mkv", 1);
+  MarkPlayed(source + "B.mkv", 2);
+  const std::string first{File(destination, "A.mkv")};
+  const std::string second{File(destination, "B.mkv")};
+  const int id{m_db.AddFile(second)};
+  ASSERT_GT(id, 0);
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  ASSERT_EQ(2u, plan->matches.size());
+
+  // A second SQLite writer would block. The trigger runs after the recheck and rolls back too.
+  ASSERT_TRUE(m_db.ExecuteQuery(m_db.PrepareSQL(
+      "CREATE TRIGGER playSecond AFTER UPDATE OF playCount ON files WHEN NEW.idFile!=%i "
+      "BEGIN UPDATE files SET playCount=7 WHERE idFile=%i; END",
+      id, id)));
+  EXPECT_FALSE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_FALSE(m_db.InTransaction());
+  EXPECT_EQ(0, m_db.GetPlayCount(first));
+  EXPECT_EQ(0, m_db.GetPlayCount(second));
+}
+
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryRollsBackOnLateResumePoint)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string destination{Folder(m_root, "New")};
+  MarkPlayed(source + "Film.mkv", 2, 300.0);
+  const std::string target{File(destination, "Film.mkv")};
+  const int id{m_db.AddFile(target)};
+  ASSERT_GT(id, 0);
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  ASSERT_EQ(1u, plan->matches.size());
+
+  ASSERT_TRUE(m_db.ExecuteQuery(
+      "CREATE TRIGGER resumeFilm AFTER UPDATE OF playCount ON files "
+      "BEGIN INSERT INTO bookmark(idFile,type,timeInSeconds) VALUES(NEW.idFile,1,750); END"));
+  EXPECT_FALSE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_FALSE(m_db.InTransaction());
+  EXPECT_EQ(0, m_db.GetPlayCount(target));
+  EXPECT_EQ(0, Rows("bookmark", "idFile", id));
+}
+
 TEST_F(TestVideoDatabase, RestorePlaybackHistoryRollsBackEarlierWritesOnBookmarkFailure)
 {
   const std::string source{Folder(m_root, "Old", false)};

@@ -230,27 +230,59 @@ std::optional<CVideoDatabase::PlaybackHistoryPlan> CVideoDatabase::MatchPlayback
 bool CVideoDatabase::CopyPlaybackHistory(int sourceId, const std::string& target)
 {
   const int id{AddFile(target)};
-  if (id < 0 || id == sourceId ||
-      !ResultQuery(
-          PrepareSQL("SELECT playCount, lastPlayed FROM files WHERE idFile=%i", sourceId)) ||
-      m_pDS->eof())
+  if (id < 0 || id == sourceId)
+    return false;
+
+  // SQLite already holds the write lock. On MySQL, read the current destination by name
+  // in case another client created or played it after the transaction's snapshot.
+  std::string folder;
+  std::string filename;
+  SplitPath(target, folder, filename);
+  const std::string query{
+      PrepareSQL("SELECT src.playCount, src.lastPlayed, resume.idBookmark, f.idFile, %s %s"
+                 "JOIN files src ON src.idFile=%i "
+                 "LEFT JOIN bookmark resume ON resume.idFile=src.idFile AND resume.type=1 "
+                 "WHERE p.strPath='%s' AND f.strFilename='%s'%s",
+                 HAS_HISTORY, FILES, sourceId, folder.c_str(), filename.c_str(),
+                 m_sqlite ? "" : " FOR UPDATE")};
+  if (!m_pDS->query(query) || m_pDS->num_rows() != 1 || m_pDS->fv(3).get_asInt() != id ||
+      m_pDS->fv(4).get_asInt())
     return false;
 
   // SetPlayCount supplies today's date if none was recorded and announces before commit.
+  const bool hasPlayback{m_pDS->fv(0).get_asInt() > 0 || !m_pDS->fv(1).get_asString().empty()};
+  const bool hasResume{!m_pDS->fv(2).get_isNull()};
   const std::string count{m_pDS->fv(0).get_isNull() ? "NULL"
                                                     : std::to_string(m_pDS->fv(0).get_asInt())};
   const std::string date{
       m_pDS->fv(1).get_isNull() ? "NULL" : PrepareSQL("'%s'", m_pDS->fv(1).get_asString().c_str())};
   m_pDS->close();
 
-  return ExecuteQuery("UPDATE files SET playCount=" + count + ", lastPlayed=" + date +
-                      " WHERE idFile=" + std::to_string(id)) &&
-         ExecuteQuery(
-             PrepareSQL("INSERT INTO bookmark "
-                        "(idFile,timeInSeconds,totalTimeInSeconds,player,playerState,type) "
-                        "SELECT %i,timeInSeconds,totalTimeInSeconds,player,playerState,type "
-                        "FROM bookmark WHERE idFile=%i AND type=1",
-                        id, sourceId));
+  const auto writeOne = [this](const std::string& sql)
+  {
+    return ExecuteQuery(sql) &&
+           GetSingleValueInt(m_sqlite ? "SELECT changes()" : "SELECT ROW_COUNT()") == 1;
+  };
+
+  // MySQL reports zero changed rows for a resume-only file with no count or date to copy.
+  if (hasPlayback &&
+      !writeOne("UPDATE files SET playCount=" + count + ", lastPlayed=" + date +
+                PrepareSQL(" WHERE idFile=%i AND COALESCE(playCount,0)<=0 "
+                           "AND COALESCE(LENGTH(lastPlayed),0)=0 "
+                           "AND NOT EXISTS (SELECT 1 FROM bookmark WHERE idFile=%i AND type=1)",
+                           id, id)))
+    return false;
+
+  if (!hasResume)
+    return hasPlayback;
+
+  // MySQL disallows a subquery on the INSERT target. An anti-join excludes existing resumes.
+  return writeOne(PrepareSQL(
+      "INSERT INTO bookmark (idFile,timeInSeconds,totalTimeInSeconds,player,playerState,type) "
+      "SELECT %i,src.timeInSeconds,src.totalTimeInSeconds,src.player,src.playerState,src.type "
+      "FROM bookmark src LEFT JOIN bookmark dst ON dst.idFile=%i AND dst.type=1 "
+      "WHERE src.idFile=%i AND src.type=1 AND dst.idBookmark IS NULL",
+      id, id, sourceId));
 }
 
 bool CVideoDatabase::RestorePlaybackHistory(const PlaybackHistoryPlan& plan)
