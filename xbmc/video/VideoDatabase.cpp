@@ -3170,7 +3170,7 @@ CVideoDatabase::EditResult CVideoDatabase::EditItem(
       stored = SetDetailsForSeason(details, artwork, idShow, id) > 0;
       break;
     case MEDIA::TYPE::EPISODE:
-      stored = SetDetailsForEpisode(details, artwork, idShow, id) > 0 &&
+      stored = SetDetailsForEpisode(details, artwork, idShow, id, updatedDetails) > 0 &&
                StorePlayStateEdit(details.m_strFileNameAndPath, playState);
       break;
     case MEDIA::TYPE::MUSIC_VIDEO:
@@ -3958,7 +3958,8 @@ bool CVideoDatabase::DeleteFile(int idFile)
 int CVideoDatabase::SetDetailsForEpisode(CVideoInfoTag& details,
                                          const KODI::ART::Artwork& artwork,
                                          int idShow,
-                                         int idEpisode /* = -1 */)
+                                         int idEpisode /* = -1 */,
+                                         const std::set<std::string, std::less<>>& updatedDetails)
 {
   const auto filePath = details.GetPath();
   const bool inTransaction{m_pDB->in_transaction()};
@@ -3999,8 +4000,11 @@ int CVideoDatabase::SetDetailsForEpisode(CVideoInfoTag& details,
     details.m_iIdRating =
         AddRatings(idEpisode, MEDIA::TYPE::EPISODE, details.m_ratings, details.GetDefaultRating());
 
-    // add unique ids
-    details.m_iIdUniqueID = AddUniqueIDs(idEpisode, MEDIA::TYPE::EPISODE, details);
+    // add unique ids; other callers may hold a tag loaded with only the default one
+    if (updatedDetails.contains(UPDATED_DETAIL::UNIQUE_ID))
+      details.m_iIdUniqueID = UpdateUniqueIDs(idEpisode, MEDIA::TYPE::EPISODE, details);
+    else
+      details.m_iIdUniqueID = AddUniqueIDs(idEpisode, MEDIA::TYPE::EPISODE, details);
 
     if (details.HasStreamDetails() &&
         !SetStreamDetailsForFileId(details.m_streamDetails, GetAndFillFileId(details)))

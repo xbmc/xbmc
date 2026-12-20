@@ -889,6 +889,30 @@ TEST_F(TestVideoDatabase, AnEpisodeListedIsItsIdUnderItsSeasonAndItsShowSeasonAn
   EXPECT_EQ(show + "1/" + episode, everywhere[0]->GetPath());
 }
 
+TEST_F(TestVideoDatabase, SavingAnEpisodeLoadedWithoutItsUniqueIdsKeepsThem)
+{
+  const int idShow{AddTvShow("/shows/Show/")};
+  ASSERT_GT(idShow, 0);
+  CVideoInfoTag tag{Tag("/shows/Show/Show S01E01.mkv")};
+  tag.m_iSeason = 1;
+  tag.m_iEpisode = 1;
+  tag.SetUniqueID("100", "tmdb", true);
+  tag.SetUniqueID("tt1", "imdb");
+  const int idEpisode{m_db.SetDetailsForEpisode(tag, KODI::ART::Artwork{}, idShow)};
+  ASSERT_GT(idEpisode, 0);
+
+  // Loaded as for a listing, which the thumb extractor saves back
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetEpisodeInfo("", listed, idEpisode, VideoDbDetailsNone));
+  ASSERT_EQ(1u, listed.GetUniqueIDs().size());
+  ASSERT_GT(m_db.SetDetailsForEpisode(listed, KODI::ART::Artwork{}, idShow, idEpisode), 0);
+
+  CVideoInfoTag stored;
+  ASSERT_TRUE(m_db.GetEpisodeInfo("", stored, idEpisode));
+  EXPECT_EQ("tt1", stored.GetUniqueID("imdb"));
+  EXPECT_EQ("100", stored.GetUniqueID());
+}
+
 TEST_F(TestVideoDatabase, ATvShowListedIsAFolderWithItsEpisodeCounts)
 {
   const int idShow{AddTvShow("/shows/Show/")};

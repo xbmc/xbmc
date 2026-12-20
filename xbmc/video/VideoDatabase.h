@@ -422,7 +422,8 @@ public:
   int SetDetailsForEpisode(CVideoInfoTag& details,
                            const KODI::ART::Artwork& artwork,
                            int idShow,
-                           int idEpisode = -1);
+                           int idEpisode = -1,
+                           const std::set<std::string, std::less<>>& updatedDetails = {});
 
   /*!
    * @brief The FileInfo structure represents a DB record of the files table.
