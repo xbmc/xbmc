@@ -1282,8 +1282,12 @@ bool URIUtils::IsHostOnLAN(const std::string& host, LanCheckMode lanCheckMode)
 bool URIUtils::IsLocalOrLAN(const std::string& path)
 {
   // Check if item is on local drive or network share
-  // device:// is a folder of this device chosen in the browser (wasm)
-  return (IsHD(path) || IsProtocol(path, "device") ||
+  // device:// is a folder or USB storage of this device (wasm)
+  CURL url(path);
+  while (url.HasParentInHostname())
+    url = CURL(url.GetHostName());
+
+  return (IsHD(path) || url.IsProtocol("device") ||
           IsOnLAN(path, LanCheckMode::ANY_PRIVATE_SUBNET)) &&
          !IsInternetStream(path);
 }
