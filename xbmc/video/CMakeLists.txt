@@ -22,6 +22,7 @@ set(SOURCES Bookmark.cpp
             VideoDatabaseContentGeometry.cpp
             VideoDatabaseDDL.cpp
             VideoDatabaseMigration.cpp
+            VideoDatabasePlaybackHistory.cpp
             VideoDbUrl.cpp
             VideoEmbeddedImageFileLoader.cpp
             VideoFileItemClassify.cpp

@@ -178,6 +178,217 @@ protected:
 };
 } // namespace
 
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryFromAnOfflineParent)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string series{Folder(source, "Series", false)};
+  const std::string destination{Folder(m_root, "New")};
+  const std::string folder{Folder(destination, "Series")};
+  const std::string watched{File(folder, "One's.mkv")};
+  const std::string partial{File(folder, "Two.mkv")};
+  const std::string duplicate{File(Folder(destination, "Other"), "One's.mkv")};
+  const std::string control{File(folder, "Three.mkv")};
+  MarkPlayed(series + "One's.mkv", 3);
+  MarkPlayed(series + "Two.mkv", 0, 250.75);
+  MarkPlayed(series + "Missing.mkv", 2);
+  MarkPlayed(Folder(m_root, "Old2", false) + "Three.mkv", 4);
+  MarkPlayed(Folder(source, "Series2", false) + "Three.mkv", 1);
+  ASSERT_GT(m_db.AddFile(series + "Three.mkv"), 0);
+  const int browsed{m_db.AddFile(watched)};
+  ASSERT_GT(browsed, 0);
+  ASSERT_FALSE(XFILE::CDirectory::Exists(source));
+
+  const auto roots{m_db.GetPlaybackHistoryRoots(destination)};
+  ASSERT_TRUE(roots);
+  EXPECT_TRUE(roots->contains(source));
+  EXPECT_TRUE(roots->contains(series));
+  EXPECT_FALSE(roots->contains(destination));
+
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  EXPECT_EQ(2u, plan->matches.size());
+  EXPECT_EQ(2u, plan->skipped);
+  EXPECT_EQ(0u, plan->conflicts);
+  ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_EQ(browsed, m_db.AddFile(watched));
+  EXPECT_EQ(3, m_db.GetPlayCount(watched));
+  EXPECT_EQ(m_db.GetLastPlayed(series + "One's.mkv"), m_db.GetLastPlayed(watched));
+  EXPECT_EQ(3, m_db.GetPlayCount(series + "One's.mkv"));
+  EXPECT_EQ(0, m_db.GetPlayCount(duplicate));
+  EXPECT_EQ(0, m_db.GetPlayCount(control));
+  CBookmark bookmark;
+  ASSERT_TRUE(m_db.GetResumeBookMark(partial, bookmark));
+  EXPECT_DOUBLE_EQ(250.75, bookmark.timeInSeconds);
+  EXPECT_DOUBLE_EQ(3600.0, bookmark.totalTimeInSeconds);
+  EXPECT_TRUE(m_db.GetResumeBookMark(series + "Two.mkv", bookmark));
+
+  EXPECT_FALSE(m_db.RestorePlaybackHistory(*plan));
+  const auto second{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(second);
+  EXPECT_TRUE(second->matches.empty());
+  EXPECT_EQ(2u, second->conflicts);
+  EXPECT_EQ(3, m_db.GetPlayCount(watched));
+  EXPECT_EQ(1, Rows("bookmark", "idFile", m_db.AddFile(partial)));
+}
+
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryUsesLiteralNamesAndCopiesOnlyResumeBookmarks)
+{
+  const std::string source{Folder(m_root, "Olé_100%'s", false)};
+  const std::string destination{Folder(m_root, "New_100%'s")};
+  const std::string path{source + "Film.mkv"};
+  const std::string target{File(destination, "Film.mkv")};
+  const std::string control{File(destination, "Untouched.mkv")};
+  MarkPlayed(Folder(m_root, "Olé_100%'s2", false) + "Untouched.mkv", 7);
+  MarkPlayed(source + "untouched.mkv", 8);
+  MarkPlayed(path, 4);
+  CBookmark bookmark;
+  bookmark.timeInSeconds = 456.125;
+  bookmark.totalTimeInSeconds = 7200.0;
+  bookmark.player = "VideoPlayer";
+  bookmark.playerState = "saved state";
+  ASSERT_TRUE(m_db.AddBookMarkToFile(path, bookmark, CBookmark::RESUME));
+  ASSERT_TRUE(m_db.AddBookMarkToFile(path, bookmark, CBookmark::STANDARD));
+  bookmark.timeInSeconds = 15.0;
+  ASSERT_TRUE(m_db.AddBookMarkToFile(target, bookmark, CBookmark::STANDARD));
+
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  EXPECT_EQ(1u, plan->matches.size());
+  EXPECT_EQ(1u, plan->skipped);
+  ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_EQ(0, m_db.GetPlayCount(control));
+  EXPECT_EQ(4, m_db.GetPlayCount(target));
+  CBookmark resume;
+  ASSERT_TRUE(m_db.GetResumeBookMark(target, resume));
+  EXPECT_DOUBLE_EQ(456.125, resume.timeInSeconds);
+  EXPECT_EQ("VideoPlayer", resume.player);
+  EXPECT_EQ("saved state", resume.playerState);
+  EXPECT_EQ(2, Rows("bookmark", "idFile", m_db.AddFile(path)));
+  EXPECT_EQ(2, Rows("bookmark", "idFile", m_db.AddFile(target)));
+  EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM bookmark WHERE timeInSeconds=15"));
+}
+
+TEST_F(TestVideoDatabase, RestorePlaybackHistorySkipsDuplicateDestinationAndMissingFiles)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string destination{Folder(m_root, "New")};
+  const std::string target{File(destination, "Ambiguous.mkv")};
+  const std::string removed{File(destination, "Removed.mkv")};
+  MarkPlayed(source + "Ambiguous.mkv", 1);
+  MarkPlayed(source + "Removed.mkv", 2);
+  const int id{m_db.AddFile(target)};
+  ASSERT_GT(id, 0);
+  ASSERT_TRUE(m_db.ExecuteQuery(m_db.PrepareSQL(
+      "INSERT INTO files (idPath,strFilename) SELECT idPath,strFilename FROM files WHERE idFile=%i",
+      id)));
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  ASSERT_EQ(1u, plan->matches.size());
+  EXPECT_EQ(1u, plan->skipped);
+  ASSERT_TRUE(XFILE::CFile::Delete(removed));
+  EXPECT_FALSE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_EQ(0, m_db.GetPlayCount(target));
+  EXPECT_EQ(0, m_db.GetPlayCount(removed));
+}
+
+TEST_F(TestVideoDatabase, CancellingPlaybackHistoryAtPreviewLeavesNoRows)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string destination{Folder(m_root, "New")};
+  File(destination, "Movie.mkv");
+  MarkPlayed(source + "Movie.mkv", 2, 312.0);
+  {
+    const auto preview{m_db.PreviewPlaybackHistory(source, destination)};
+    ASSERT_TRUE(preview);
+    EXPECT_EQ(1u, preview->matches.size());
+  }
+  EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
+  EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM bookmark"));
+  EXPECT_EQ(2, m_db.GetPlayCount(source + "Movie.mkv"));
+  EXPECT_FALSE(m_db.PreviewPlaybackHistory(source, source));
+  EXPECT_FALSE(m_db.PreviewPlaybackHistory(source, Folder(source, "Child", false)));
+}
+
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryProtectsLibraryAndExistingState)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string destination{Folder(m_root, "New")};
+  for (const auto* name : {"Count.mkv", "Resume.mkv", "Date.mkv", "Library.mkv", "New.mkv"})
+  {
+    MarkPlayed(source + name, 2);
+    File(destination, name);
+  }
+  MarkPlayed(destination + "Count.mkv", 5);
+  MarkPlayed(destination + "Resume.mkv", 0, 510.0);
+  const CDateTime date{CDateTime::FromDBDateTime("2020-02-01 04:05:06")};
+  ASSERT_TRUE(m_db.SetPlayCount(CFileItem(destination + "Date.mkv", false), 0, date).IsValid());
+  const int movie{AddMovie(destination + "Library.mkv")};
+  ASSERT_GT(movie, 0);
+  ASSERT_GT(AddMovie(source + "OldMovie.mkv"), 0);
+  MarkPlayed(source + "OldMovie.mkv", 4);
+  File(destination, "OldMovie.mkv");
+
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  EXPECT_EQ(1u, plan->matches.size());
+  EXPECT_EQ(3u, plan->conflicts);
+  EXPECT_EQ(1u, plan->skipped);
+  ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_EQ(2, m_db.GetPlayCount(destination + "New.mkv"));
+  EXPECT_EQ(5, m_db.GetPlayCount(destination + "Count.mkv"));
+  EXPECT_EQ(date, m_db.GetLastPlayed(destination + "Date.mkv"));
+  CBookmark bookmark;
+  ASSERT_TRUE(m_db.GetResumeBookMark(destination + "Resume.mkv", bookmark));
+  EXPECT_DOUBLE_EQ(510.0, bookmark.timeInSeconds);
+  EXPECT_EQ(0, m_db.GetPlayCount(destination + "OldMovie.mkv"));
+  CVideoInfoTag details;
+  ASSERT_TRUE(m_db.GetMovieInfo("", details, movie));
+  EXPECT_EQ(0, details.GetPlayCount());
+}
+
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryRejectsStaleMatchesAndAmbiguousRecords)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string destination{Folder(m_root, "New")};
+  const std::string target{File(destination, "One.mkv")};
+  File(destination, "Two.mkv");
+  MarkPlayed(source + "One.mkv", 1);
+  MarkPlayed(source + "Two.mkv", 2);
+  ASSERT_TRUE(
+      m_db.ExecuteQuery("INSERT INTO files (idPath,strFilename,playCount) "
+                        "SELECT idPath,strFilename,3 FROM files WHERE strFilename='Two.mkv'"));
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  ASSERT_EQ(1u, plan->matches.size());
+  EXPECT_EQ(1u, plan->skipped);
+  MarkPlayed(target, 7);
+  EXPECT_FALSE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_EQ(7, m_db.GetPlayCount(target));
+  EXPECT_EQ(0, m_db.GetPlayCount(destination + "Two.mkv"));
+}
+
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryRollsBackEarlierWritesOnBookmarkFailure)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string destination{Folder(m_root, "New")};
+  MarkPlayed(source + "A.mkv", 2);
+  MarkPlayed(source + "B.mkv", 0, 300.0);
+  const std::string first{File(destination, "A.mkv")};
+  File(destination, "B.mkv");
+  ASSERT_GT(m_db.AddFile(first), 0);
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  ASSERT_EQ(2u, plan->matches.size());
+  ASSERT_TRUE(m_db.ExecuteQuery("CREATE TRIGGER refuseResume BEFORE INSERT ON bookmark "
+                                "BEGIN SELECT RAISE(ABORT, 'refused'); END"));
+  EXPECT_FALSE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_FALSE(m_db.InTransaction());
+  EXPECT_EQ(0, m_db.GetPlayCount(first));
+  EXPECT_FALSE(m_db.GetLastPlayed(first).IsValid());
+  EXPECT_EQ(3, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
+  EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM bookmark"));
+}
+
 TEST_F(TestVideoDatabase, GetPlayCountsForFilesInFolder)
 {
   MarkPlayed("/videos/watched.mkv", 2);

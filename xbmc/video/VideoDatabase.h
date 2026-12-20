@@ -254,6 +254,28 @@ public:
    */
   bool GetPlayCounts(const std::string &path, CFileItemList &items);
 
+  struct PlaybackHistoryPlan
+  {
+    std::string source;
+    std::string destination;
+    std::map<std::string, int> matches; //!< Destination file to source file ID
+    size_t skipped{0};
+    size_t conflicts{0};
+  };
+
+  //! \brief Whether a Files folder has a local path suitable for restoring playback history.
+  static bool IsPlaybackHistoryFolder(const std::string& path);
+
+  //! \brief Local folders with non-library history, including their parents on offline drives.
+  std::optional<std::set<std::string>> GetPlaybackHistoryRoots(const std::string& destination);
+
+  //! \brief Match recorded history to existing files without creating any database rows.
+  std::optional<PlaybackHistoryPlan> PreviewPlaybackHistory(const std::string& source,
+                                                            const std::string& destination);
+
+  //! \brief Recheck the confirmed matches and copy their playback state in one transaction.
+  bool RestorePlaybackHistory(const PlaybackHistoryPlan& plan);
+
   void UpdateMovieTitle(int idMovie,
                         const std::string& strNewMovieTitle,
                         VideoDbContentType iType = VideoDbContentType::MOVIES);
@@ -1767,6 +1789,8 @@ private:
    \sa SetPlayCount, IncrementPlayCount, GetPlayCounts
    */
   int GetPlayCount(int iFileId);
+
+  bool CopyPlaybackHistory(int sourceId, const std::string& target);
 
   /*! \brief Get the last played time of a file id
    \param iFileId file id to get the last played time for
