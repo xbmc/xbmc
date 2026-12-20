@@ -3193,7 +3193,8 @@ bool CVideoDatabase::DeleteFile(int idFile)
 int CVideoDatabase::SetDetailsForEpisode(CVideoInfoTag& details,
                                          const KODI::ART::Artwork& artwork,
                                          int idShow,
-                                         int idEpisode /* = -1 */)
+                                         int idEpisode /* = -1 */,
+                                         const std::set<std::string, std::less<>>& updatedDetails)
 {
   const auto filePath = details.GetPath();
   const bool inTransaction{m_pDB->in_transaction()};
@@ -3233,8 +3234,11 @@ int CVideoDatabase::SetDetailsForEpisode(CVideoInfoTag& details,
     // add ratings
     details.m_iIdRating = AddRatings(idEpisode, MediaTypeEpisode, details.m_ratings, details.GetDefaultRating());
 
-    // add unique ids
-    details.m_iIdUniqueID = AddUniqueIDs(idEpisode, MediaTypeEpisode, details);
+    // add unique ids; other callers may hold a tag loaded with only the default one
+    if (updatedDetails.contains("uniqueid"))
+      details.m_iIdUniqueID = UpdateUniqueIDs(idEpisode, MediaTypeEpisode, details);
+    else
+      details.m_iIdUniqueID = AddUniqueIDs(idEpisode, MediaTypeEpisode, details);
 
     if (details.HasStreamDetails() &&
         !SetStreamDetailsForFileId(details.m_streamDetails, GetAndFillFileId(details)))
