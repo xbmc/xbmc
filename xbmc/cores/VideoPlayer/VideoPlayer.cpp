@@ -1737,7 +1737,7 @@ void CVideoPlayer::Process()
     }
 
     // handle eventual seeks due to playspeed
-    HandlePlaySpeed();
+    HandlePlaySpeed(m_clock.GetAbsoluteClock());
 
     // update player state
     UpdatePlayState(200);
@@ -2299,7 +2299,7 @@ bool CVideoPlayer::ShouldWaitForSync(std::chrono::steady_clock::time_point now)
   return now - *m_syncWait < NAV_SYNC_WAIT_MAX;
 }
 
-void CVideoPlayer::HandlePlaySpeed()
+void CVideoPlayer::HandlePlaySpeed(const double now)
 {
   const bool isInMenu = IsInMenuInternal();
   const bool tolerateStall =
@@ -2628,11 +2628,19 @@ void CVideoPlayer::HandlePlaySpeed()
       else if (m_SpeedState.lastpts == m_VideoPlayerVideo->GetCurrentPts() &&
                (m_SpeedState.lastpts > m_State.dts || m_playSpeed > 0))
         check = false;
+      // when going ff, wait up to 2 seconds for a frame from after the last seek. The margin
+      // covers display latency and seeks landing slightly early.
+      else if (m_playSpeed > DVD_PLAYSPEED_NORMAL &&
+               m_VideoPlayerVideo->GetCurrentPts() <
+                   m_SpeedState.lastseekpts - DVD_MSEC_TO_TIME(1000) &&
+               now - m_SpeedState.lastabstime < DVD_MSEC_TO_TIME(2000))
+        check = false;
 
       if (check)
       {
         m_SpeedState.lastpts  = m_VideoPlayerVideo->GetCurrentPts();
         m_SpeedState.lasttime = GetTime();
+        m_SpeedState.lastabstime = now;
 
         double error;
         error  = m_clock.GetClock() - m_SpeedState.lastpts;
@@ -5112,6 +5120,7 @@ void CVideoPlayer::FlushBuffers(const double pts,
     startpts = DVD_NOPTS_VALUE;
 
   m_SpeedState.Reset(pts);
+  m_SpeedState.lastabstime = m_clock.GetAbsoluteClock();
 
   if (sync)
   {
