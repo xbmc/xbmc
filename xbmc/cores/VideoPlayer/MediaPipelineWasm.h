@@ -99,7 +99,6 @@ public:
   int GetVideoBitrate() const;
   std::string GetVideoInfo() const;
   std::string GetAudioInfo() const;
-  void GetVideoResolution(unsigned int& width, unsigned int& height) const;
 
 protected:
   void Process() override;
