@@ -270,8 +270,10 @@ public:
   std::optional<std::set<std::string>> GetPlaybackHistoryRoots(const std::string& destination);
 
   //! \brief Match recorded history to existing files without creating any database rows.
-  std::optional<PlaybackHistoryPlan> PreviewPlaybackHistory(const std::string& source,
-                                                            const std::string& destination);
+  std::optional<PlaybackHistoryPlan> PreviewPlaybackHistory(
+      const std::string& source,
+      const std::string& destination,
+      const std::function<bool()>& cancelled = {});
 
   //! \brief Recheck the confirmed matches and copy their playback state in one transaction.
   bool RestorePlaybackHistory(const PlaybackHistoryPlan& plan);
@@ -1790,6 +1792,11 @@ private:
    */
   int GetPlayCount(int iFileId);
 
+  std::optional<PlaybackHistoryPlan> MatchPlaybackHistory(
+      const std::string& source,
+      const std::string& destination,
+      const std::function<bool(const std::string&)>& hasFile,
+      const std::function<bool()>& cancelled);
   bool CopyPlaybackHistory(int sourceId, const std::string& target);
 
   /*! \brief Get the last played time of a file id

@@ -62,6 +62,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <system_error>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -387,6 +388,91 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryRollsBackEarlierWritesOnBookmark
   EXPECT_FALSE(m_db.GetLastPlayed(first).IsValid());
   EXPECT_EQ(3, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
   EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM bookmark"));
+}
+
+#ifdef TARGET_POSIX
+TEST_F(TestVideoDatabase, PlaybackHistoryDistinguishesMissingAndUnreadableFolders)
+{
+  namespace fs = std::filesystem;
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string destination{Folder(m_root, "New")};
+  const std::string series{Folder(destination, "Series")};
+  const std::string film{File(destination, "Film.mkv")};
+  const std::string episode{File(series, "Episode.mkv")};
+  MarkPlayed(source + "Film.mkv", 2);
+  MarkPlayed(source + "Series/Episode.mkv", 3, 405.0);
+  MarkPlayed(source + "Missing/Episode.mkv", 4);
+
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  ASSERT_EQ(2u, plan->matches.size());
+  EXPECT_EQ(1u, plan->skipped);
+
+  for (const auto& folder : {destination, series})
+  {
+    const auto permissions{fs::status(folder).permissions()};
+    fs::permissions(folder, fs::perms::none);
+    std::error_code error;
+    const fs::directory_iterator denied{folder, error};
+    if (!error)
+    {
+      fs::permissions(folder, permissions);
+      GTEST_SKIP() << "This user can read directories without permission";
+    }
+
+    EXPECT_FALSE(m_db.PreviewPlaybackHistory(source, destination));
+    EXPECT_FALSE(m_db.RestorePlaybackHistory(*plan));
+    fs::permissions(folder, permissions);
+    EXPECT_FALSE(m_db.InTransaction());
+    EXPECT_EQ(3, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
+    EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM bookmark"));
+  }
+
+  ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_EQ(2, m_db.GetPlayCount(film));
+  EXPECT_EQ(3, m_db.GetPlayCount(episode));
+}
+#endif
+
+TEST_F(TestVideoDatabase, PlaybackHistoryDriveDisappearsAfterPreview)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string destination{Folder(m_root, "New")};
+  const std::string film{File(destination, "Film.mkv")};
+  MarkPlayed(source + "Film.mkv", 2);
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  ASSERT_TRUE(XFILE::CFile::Delete(film));
+  ASSERT_TRUE(XFILE::CDirectory::Remove(destination));
+  EXPECT_FALSE(m_db.PreviewPlaybackHistory(source, destination));
+  EXPECT_FALSE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_FALSE(m_db.InTransaction());
+  EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
+  EXPECT_EQ(2, m_db.GetPlayCount(source + "Film.mkv"));
+
+  File(Folder(m_root, "New"), "Film.mkv");
+  ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_EQ(2, m_db.GetPlayCount(film));
+}
+
+TEST_F(TestVideoDatabase, PlaybackHistoryCancellationStopsDirectoryEnumeration)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string destination{Folder(m_root, "New")};
+  MarkPlayed(source + "Film.mkv", 3);
+  const std::string film{File(destination, "Film.mkv")};
+  for (int i = 0; i < 20; ++i)
+    File(destination, std::to_string(i) + ".mkv");
+
+  int checks{0};
+  EXPECT_FALSE(
+      m_db.PreviewPlaybackHistory(source, destination, [&checks] { return ++checks >= 8; }));
+  EXPECT_LT(checks, 20);
+  EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
+
+  const auto retry{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(retry);
+  EXPECT_TRUE(retry->matches.contains(film));
 }
 
 TEST_F(TestVideoDatabase, GetPlayCountsForFilesInFolder)

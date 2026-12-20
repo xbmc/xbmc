@@ -16,12 +16,12 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string>
-#include <system_error>
 
 namespace
 {
@@ -56,7 +56,7 @@ class CDestinationFiles
 public:
   explicit CDestinationFiles(const std::string& root) : m_root(NativePath(root)) {}
 
-  bool Contains(const std::string& relative)
+  bool Contains(const std::string& relative, const std::function<bool()>& cancelled = {})
   {
     fs::path folder{m_root};
     const fs::path path{NativePath(relative)};
@@ -68,17 +68,15 @@ public:
       auto [it, inserted] = m_entries.try_emplace(folder);
       if (inserted)
       {
-        std::error_code ec;
-        for (fs::directory_iterator entry{folder, ec}; !ec && entry != fs::directory_iterator{};
-             entry.increment(ec))
+        // A missing name is a skip. An incomplete listing must abort the whole operation.
+        for (const auto& entry : fs::directory_iterator{folder})
         {
-          std::error_code error;
-          const auto status{entry->symlink_status(error)};
+          if (cancelled && cancelled())
+            return false;
+          const auto status{entry.symlink_status()};
           if (fs::is_directory(status) || fs::is_regular_file(status))
-            it->second.emplace(entry->path().filename(), fs::is_directory(status));
+            it->second.emplace(entry.path().filename(), fs::is_directory(status));
         }
-        if (ec)
-          it->second.clear();
       }
       const auto found{it->second.find(component)};
       if (found == it->second.end())
@@ -131,80 +129,102 @@ std::optional<std::set<std::string>> CVideoDatabase::GetPlaybackHistoryRoots(
 }
 
 std::optional<CVideoDatabase::PlaybackHistoryPlan> CVideoDatabase::PreviewPlaybackHistory(
-    const std::string& source, const std::string& destination)
+    const std::string& source,
+    const std::string& destination,
+    const std::function<bool()>& cancelled)
 {
-  if (!SeparateFolders(source, destination) || !m_pDB)
-    return {};
-
-  PlaybackHistoryPlan plan;
-  plan.source = source;
-  plan.destination = destination;
   try
   {
-    const std::unique_ptr<dbiplus::Dataset> rows{m_pDB->CreateDataset()};
-    if (!rows->query(PrepareSQL("SELECT p.strPath, f.strFilename, f.idFile, %s, %s %s"
-                                "WHERE SUBSTR(p.strPath,1,%i)='%s'",
-                                HAS_HISTORY, IN_LIBRARY, FILES,
-                                static_cast<int>(StringUtils::utf8_strlen(source)),
-                                source.c_str())))
-      return {};
-
-    // Neither the path/name pair nor the resume bookmark is unique in the schema.
-    std::map<std::string, int> candidates;
-    for (; !rows->eof(); rows->next())
-    {
-      const std::string path{rows->fv(0).get_asString()};
-      const std::string name{rows->fv(1).get_asString()};
-      if (!path.starts_with(source) || name.find_first_of("/\\") != std::string::npos)
-        continue;
-
-      const int id{rows->fv(3).get_asInt() && !rows->fv(4).get_asInt() ? rows->fv(2).get_asInt()
-                                                                       : 0};
-      auto [it, inserted] = candidates.emplace(path.substr(source.size()) + name, id);
-      if (!inserted && (it->second || id))
-        it->second = -1;
-    }
-    rows->close();
-
     CDestinationFiles files{destination};
-    for (const auto& [relative, id] : candidates)
-    {
-      if (!id)
-        continue;
-      const std::string target{destination + relative};
-      if (id < 0 || !files.Contains(relative) || !KODI::VIDEO::IsVideo(CFileItem(target, false)))
-      {
-        ++plan.skipped;
-        continue;
-      }
-
-      std::string folder;
-      std::string filename;
-      SplitPath(target, folder, filename);
-      if (!rows->query(PrepareSQL(
-              "SELECT p.strPath, f.strFilename, %s, %s FROM path p "
-              "LEFT JOIN files f ON p.idPath=f.idPath AND f.strFilename='%s' "
-              "LEFT JOIN bookmark b ON b.idFile=f.idFile AND b.type=1 WHERE p.strPath='%s'",
-              HAS_HISTORY, IN_LIBRARY, filename.c_str(), folder.c_str())))
-        return {};
-
-      if (rows->num_rows() > 1 ||
-          (!rows->eof() && (rows->fv(0).get_asString() != folder || rows->fv(3).get_asInt() ||
-                            (!rows->fv(1).get_isNull() && rows->fv(1).get_asString() != filename))))
-        ++plan.skipped;
-      else if (!rows->eof() && rows->fv(2).get_asInt())
-        ++plan.conflicts;
-      else
-        plan.matches.emplace(target, id);
-      rows->close();
-    }
-    return plan;
+    return MatchPlaybackHistory(
+        source, destination, [&](const std::string& relative)
+        { return files.Contains(relative, cancelled); }, cancelled);
+  }
+  catch (const fs::filesystem_error& error)
+  {
+    CLog::LogF(LOGERROR, "Cannot read playback history destination: {}", error.code().message());
+    return {};
   }
   catch (...)
   {
     CLog::LogF(LOGERROR, "Failed to match playback history");
     return {};
   }
+}
+
+std::optional<CVideoDatabase::PlaybackHistoryPlan> CVideoDatabase::MatchPlaybackHistory(
+    const std::string& source,
+    const std::string& destination,
+    const std::function<bool(const std::string&)>& hasFile,
+    const std::function<bool()>& cancelled)
+{
+  if (!SeparateFolders(source, destination) || !m_pDB || (cancelled && cancelled()))
+    return {};
+
+  PlaybackHistoryPlan plan;
+  plan.source = source;
+  plan.destination = destination;
+  const std::unique_ptr<dbiplus::Dataset> rows{m_pDB->CreateDataset()};
+  if (!rows->query(PrepareSQL("SELECT p.strPath, f.strFilename, f.idFile, %s, %s %s"
+                              "WHERE SUBSTR(p.strPath,1,%i)='%s'",
+                              HAS_HISTORY, IN_LIBRARY, FILES,
+                              static_cast<int>(StringUtils::utf8_strlen(source)), source.c_str())))
+    return {};
+
+  // Neither the path/name pair nor the resume bookmark is unique in the schema.
+  std::map<std::string, int> candidates;
+  for (; !rows->eof(); rows->next())
+  {
+    if (cancelled && cancelled())
+      return {};
+    const std::string path{rows->fv(0).get_asString()};
+    const std::string name{rows->fv(1).get_asString()};
+    if (!path.starts_with(source) || name.find_first_of("/\\") != std::string::npos)
+      continue;
+
+    const int id{rows->fv(3).get_asInt() && !rows->fv(4).get_asInt() ? rows->fv(2).get_asInt() : 0};
+    auto [it, inserted] = candidates.emplace(path.substr(source.size()) + name, id);
+    if (!inserted && (it->second || id))
+      it->second = -1;
+  }
+  rows->close();
+
+  for (const auto& [relative, id] : candidates)
+  {
+    if (cancelled && cancelled())
+      return {};
+    if (!id)
+      continue;
+    const std::string target{destination + relative};
+    if (id < 0 || !hasFile(relative) || !KODI::VIDEO::IsVideo(CFileItem(target, false)))
+    {
+      ++plan.skipped;
+      continue;
+    }
+
+    std::string folder;
+    std::string filename;
+    SplitPath(target, folder, filename);
+    if (!rows->query(PrepareSQL(
+            "SELECT p.strPath, f.strFilename, %s, %s FROM path p "
+            "LEFT JOIN files f ON p.idPath=f.idPath AND f.strFilename='%s' "
+            "LEFT JOIN bookmark b ON b.idFile=f.idFile AND b.type=1 WHERE p.strPath='%s'",
+            HAS_HISTORY, IN_LIBRARY, filename.c_str(), folder.c_str())))
+      return {};
+
+    if (rows->num_rows() > 1 ||
+        (!rows->eof() && (rows->fv(0).get_asString() != folder || rows->fv(3).get_asInt() ||
+                          (!rows->fv(1).get_isNull() && rows->fv(1).get_asString() != filename))))
+      ++plan.skipped;
+    else if (!rows->eof() && rows->fv(2).get_asInt())
+      ++plan.conflicts;
+    else
+      plan.matches.emplace(target, id);
+    rows->close();
+  }
+  if (cancelled && cancelled())
+    return {};
+  return plan;
 }
 
 bool CVideoDatabase::CopyPlaybackHistory(int sourceId, const std::string& target)
@@ -235,22 +255,47 @@ bool CVideoDatabase::CopyPlaybackHistory(int sourceId, const std::string& target
 
 bool CVideoDatabase::RestorePlaybackHistory(const PlaybackHistoryPlan& plan)
 {
-  if (plan.matches.empty() || InTransaction() || !BeginTransaction())
+  if (plan.matches.empty() || InTransaction() || !SeparateFolders(plan.source, plan.destination))
     return false;
 
+  bool committed{false};
   try
   {
-    const auto current{PreviewPlaybackHistory(plan.source, plan.destination)};
-    if (current && current->matches == plan.matches &&
-        std::ranges::all_of(plan.matches, [this](const auto& match)
-                            { return CopyPlaybackHistory(match.second, match.first); }) &&
-        CommitTransaction())
-      return true;
+    // Directory enumeration and file timestamps can block on removable media. Finish both
+    // before taking the database write lock, then recheck the confirmed rows under the lock.
+    CDestinationFiles files{plan.destination};
+    for (const auto& [target, id] : plan.matches)
+    {
+      if (!target.starts_with(plan.destination) ||
+          !files.Contains(target.substr(plan.destination.size())))
+      {
+        ForgetPreparedDatesAdded();
+        return false;
+      }
+      PrepareDateAdded(target);
+    }
+
+    if (BeginTransaction())
+    {
+      const auto current{
+          MatchPlaybackHistory(plan.source, plan.destination, [&](const std::string& relative)
+                               { return plan.matches.contains(plan.destination + relative); }, {})};
+      committed = current && current->matches == plan.matches &&
+                  std::ranges::all_of(plan.matches, [this](const auto& match)
+                                      { return CopyPlaybackHistory(match.second, match.first); }) &&
+                  CommitTransaction();
+    }
+  }
+  catch (const fs::filesystem_error& error)
+  {
+    CLog::LogF(LOGERROR, "Cannot read playback history destination: {}", error.code().message());
   }
   catch (...)
   {
     CLog::LogF(LOGERROR, "Failed to restore playback history");
   }
-  RollbackTransaction();
-  return false;
+  if (!committed && InTransaction())
+    RollbackTransaction();
+  ForgetPreparedDatesAdded();
+  return committed;
 }

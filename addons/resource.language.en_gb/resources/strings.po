@@ -9558,7 +9558,7 @@ msgstr ""
 
 #: xbmc/video/windows/GUIWindowVideoNav.cpp
 msgctxt "#16112"
-msgid "Could not restore playback history. Check the folders and try again."
+msgid "Could not restore playback history. Check that the drive is connected and Kodi can read the destination folders, then try again."
 msgstr ""
 
 #: xbmc/video/windows/GUIWindowVideoNav.cpp

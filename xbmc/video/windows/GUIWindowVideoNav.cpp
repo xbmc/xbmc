@@ -65,10 +65,12 @@
 #include "video/jobs/VideoLibraryRefreshingSourceJob.h"
 #include "view/GUIViewState.h"
 
+#include <algorithm>
+#include <atomic>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <optional>
-#include <set>
 #include <utility>
 
 using namespace XFILE;
@@ -805,11 +807,29 @@ bool RestorePlaybackHistory(const std::string& destination)
       if (db.Open())
         work(db);
     }
+    void Cancel() override { cancelled = true; }
+
+    std::atomic_bool cancelled{false};
     std::function<void(CVideoDatabase&)> work;
   } job;
 
-  std::optional<std::set<std::string>> roots;
-  job.work = [&](CVideoDatabase& db) { roots = db.GetPlaybackHistoryRoots(destination); };
+  // Keep other drive roots within reach of a remote even if a drive has thousands of folders.
+  std::optional<std::multimap<size_t, std::string>> roots;
+  job.work = [&](CVideoDatabase& db)
+  {
+    if (const auto paths = db.GetPlaybackHistoryRoots(destination))
+    {
+      roots.emplace();
+      for (const auto& path : *paths)
+      {
+        if (job.cancelled)
+          return;
+        roots->emplace(
+            std::count_if(path.begin(), path.end(), [](char c) { return c == '/' || c == '\\'; }),
+            path);
+      }
+    }
+  };
   if (!CGUIDialogBusy::Wait(&job, 100, true))
     return false;
   if (!roots || roots->empty())
@@ -825,15 +845,18 @@ bool RestorePlaybackHistory(const std::string& destination)
 
   dialog->Reset();
   dialog->SetHeading(CVariant{16109});
-  for (const auto& path : *roots)
+  for (const auto& [depth, path] : *roots)
     dialog->Add(path);
   dialog->Open();
   if (!dialog->IsConfirmed() || dialog->GetSelectedItem() < 0)
     return false;
 
-  const auto& source = *std::next(roots->begin(), dialog->GetSelectedItem());
+  const auto& source = std::next(roots->begin(), dialog->GetSelectedItem())->second;
   std::optional<CVideoDatabase::PlaybackHistoryPlan> plan;
-  job.work = [&](CVideoDatabase& db) { plan = db.PreviewPlaybackHistory(source, destination); };
+  job.work = [&](CVideoDatabase& db)
+  {
+    plan = db.PreviewPlaybackHistory(source, destination, [&job] { return job.cancelled.load(); });
+  };
   if (!CGUIDialogBusy::Wait(&job, 100, true))
     return false;
   if (!plan)
