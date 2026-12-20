@@ -7969,6 +7969,14 @@ constexpr std::array<InfoMap, 3> container_str = {{
 ///     @skinning_v19 **[New Infolabel]** \link ListItem_IsBoxset `ListItem.IsBoxset`\endlink
 ///     <p>
 ///   }
+///   \table_row3{   <b>`ListItem.IsCompilation`</b>,
+///                  \anchor ListItem_IsCompilation
+///                  _boolean_,
+///     @return **True** if the item is a compilation album or a song of one.
+///     <p><hr>
+///     @skinning_v23 **[New Infobool]** \link ListItem_IsCompilation `ListItem.IsCompilation`\endlink
+///     <p>
+///   }
 ///   \table_row3{   <b>`ListItem.TotalDiscs`</b>,
 ///                  \anchor ListItem_TotalDiscs
 ///                  _boolean_,
@@ -8421,6 +8429,7 @@ constexpr std::array<InfoMap, 244> listitem_labels = {{
     {"currentitem",                   LISTITEM_CURRENTITEM},
     {"isnew",                         LISTITEM_IS_NEW},
     {"isboxset",                      LISTITEM_IS_BOXSET},
+    {"iscompilation",                 LISTITEM_IS_COMPILATION},
     {"totaldiscs",                    LISTITEM_TOTALDISCS},
     {"releasedate",                   LISTITEM_RELEASEDATE},
     {"originaldate",                  LISTITEM_ORIGINALDATE},

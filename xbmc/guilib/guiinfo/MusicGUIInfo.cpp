@@ -765,6 +765,13 @@ bool CMusicGUIInfo::GetBool(bool& value,
         return true;
       }
       break;
+    case LISTITEM_IS_COMPILATION:
+      if (tag)
+      {
+        value = tag->GetCompilation();
+        return true;
+      }
+      break;
     default:
       break;
   }
