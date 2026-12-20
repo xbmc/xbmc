@@ -24,7 +24,7 @@ namespace XBMCAddon
       if (listItem == nullptr)
         throw new XBMCAddon::WrongTypeException("None not allowed as argument for listitem");
       AddonClass::Ref<xbmcgui::ListItem> pListItem(listItem);
-      pListItem->item->SetPath(url);
+      pListItem->setPathRaw(url);
       pListItem->item->SetFolder(isFolder);
 
       // call the directory class to add our item
@@ -39,9 +39,9 @@ namespace XBMCAddon
       for (const auto& item : items)
       {
         const String& url = item.first();
-        const XBMCAddon::xbmcgui::ListItem* pListItem = item.second();
+        AddonClass::Ref<xbmcgui::ListItem> pListItem(item.second());
         bool bIsFolder = item.GetNumValuesSet() > 2 ? item.third() : false;
-        pListItem->item->SetPath(url);
+        pListItem->setPathRaw(url);
         pListItem->item->SetFolder(bIsFolder);
         fitems.Add(pListItem->item);
       }
