@@ -391,6 +391,50 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryRollsBackEarlierWritesOnBookmark
 }
 
 #ifdef TARGET_POSIX
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryFromOfflineAndroidVolume)
+{
+  CMediaSource volume;
+  volume.strPath = "/storage/1A2B-3C4D";
+  volume.m_ignore = true;
+  const CFileItem item{volume};
+  const std::string source{item.GetPath()};
+  ASSERT_EQ("/storage/1A2B-3C4D/", source);
+  EXPECT_TRUE(item.IsShareOrDrive());
+  EXPECT_TRUE(CVideoDatabase::IsPlaybackHistoryFolder(source));
+  EXPECT_FALSE(CVideoDatabase::IsPlaybackHistoryFolder("content://provider/tree/videos/"));
+
+  const std::string destination{Folder(m_root, "Replacement")};
+  const std::string watched{File(destination, "Film.mkv")};
+  const std::string partial{File(Folder(Folder(destination, "Series"), "Season 1"), "Film.mkv")};
+  const std::string control{File(Folder(destination, "Other"), "Film.mkv")};
+  MarkPlayed(source + "Series/Season 1/Film.mkv", 0, 247.125);
+  const auto roots{m_db.GetPlaybackHistoryRoots(destination)};
+  ASSERT_TRUE(roots);
+  EXPECT_TRUE(roots->contains(source));
+  MarkPlayed(source + "Film.mkv", 3);
+
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  ASSERT_EQ(2u, plan->matches.size());
+  ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_EQ(3, m_db.GetPlayCount(watched));
+  EXPECT_EQ(0, m_db.GetPlayCount(partial));
+  CBookmark bookmark;
+  ASSERT_TRUE(m_db.GetResumeBookMark(partial, bookmark));
+  EXPECT_DOUBLE_EQ(247.125, bookmark.timeInSeconds);
+  EXPECT_EQ(0, m_db.GetPlayCount(control));
+  EXPECT_FALSE(m_db.GetResumeBookMark(control, bookmark));
+
+  MarkPlayed(watched, 7);
+  const auto repeat{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(repeat);
+  EXPECT_TRUE(repeat->matches.empty());
+  EXPECT_EQ(2u, repeat->conflicts);
+  EXPECT_FALSE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_EQ(7, m_db.GetPlayCount(watched));
+  EXPECT_EQ(3, m_db.GetPlayCount(source + "Film.mkv"));
+}
+
 TEST_F(TestVideoDatabase, PlaybackHistoryDistinguishesMissingAndUnreadableFolders)
 {
   namespace fs = std::filesystem;
