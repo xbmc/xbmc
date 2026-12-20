@@ -234,6 +234,12 @@ protected:
   uint32_t m_angle = 0;
   bool m_menu = false;
   bool m_isInMainMenu = false;
+  //! The loaded menu is a pop-up menu. libbluray reports this only when it changes, also across
+  //! playlists.
+  bool m_popupMenu = false;
+  //! The playlist counts as a menu in any title: it has shown an HDMV menu other than its pop-up,
+  //! and the disc hadn't so far played a possible main title without any menu
+  bool m_menuPlaylist = false;
   bool m_hasOverlay = false;
   bool m_navmode = false;
   int m_dispTimeBeforeRead = 0;
@@ -301,6 +307,9 @@ protected:
     bool GetClipStreamLanguage(int pid, std::string& language) const;
     void OpenClipSpan();
     bool CanSelectStream() const;
+    //! Count the playlist as a menu, as it shows a menu other than its pop-up, unless the disc has
+    //! so far played a possible main title and no menu
+    void MarkMenuPlaylist();
 
     std::unique_ptr<CDVDInputStreamFile> m_pstream;
     std::string m_rootPath;
