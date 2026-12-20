@@ -38,23 +38,6 @@ constexpr int CONTROL_AGENT_LIST = 1200;
 constexpr int CONTROL_BACKGROUND = 2001;
 
 constexpr auto AGENT_REFRESH_INTERVAL = std::chrono::seconds(2);
-
-std::string BatteryStateToString(PERIPHERALS::PeripheralBatteryState state)
-{
-  switch (state)
-  {
-    case PERIPHERALS::PeripheralBatteryState::DISCHARGING:
-      return "discharging";
-    case PERIPHERALS::PeripheralBatteryState::CHARGING:
-      return "charging";
-    case PERIPHERALS::PeripheralBatteryState::FULL:
-      return "full";
-    default:
-      break;
-  }
-
-  return "";
-}
 } // namespace
 
 CDialogGameOSD::CDialogGameOSD()
@@ -185,8 +168,11 @@ void CDialogGameOSD::UpdateAgents()
   for (const auto& [agentNumber, battery] : m_agents)
   {
     auto item = std::make_shared<CFileItem>(std::to_string(agentNumber));
+    const char* state = PERIPHERALS::PeripheralTypeTranslator::BatteryStateToString(battery.state);
+    item->SetProperty("battery", battery.level);
+    item->SetProperty("batterystate", state);
     item->SetProperty("game.batterylevel", battery.level);
-    item->SetProperty("game.batterystate", BatteryStateToString(battery.state));
+    item->SetProperty("game.batterystate", state);
     m_agentItems->Add(std::move(item));
   }
 
