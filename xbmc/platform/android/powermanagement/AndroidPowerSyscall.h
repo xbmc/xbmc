@@ -10,6 +10,8 @@
 
 #include "powermanagement/IPowerSyscall.h"
 
+#include <atomic>
+
 class CAndroidPowerSyscall : public CPowerSyscallWithoutEvents
 {
 public:
@@ -42,5 +44,6 @@ private:
     SUSPENDED = 1,
     RESUMED = 2,
   };
-  STATE m_state = REPORTED;
+  std::atomic<STATE> m_state{REPORTED};
+  bool m_suspended{false};
 };
