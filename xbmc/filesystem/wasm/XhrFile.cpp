@@ -648,7 +648,8 @@ const std::string CXhrFile::GetProperty(XFILE::FileProperty type, const std::str
   switch (type)
   {
     case FileProperty::RESPONSE_PROTOCOL:
-      return m_httpHeader.GetProtoLine();
+      // XMLHttpRequest has the status but no status line.
+      return m_httpResponse > 0 ? "HTTP/1.1 " + std::to_string(m_httpResponse) : std::string();
     case FileProperty::RESPONSE_HEADER:
       return m_httpHeader.GetValue(name);
     case FileProperty::CONTENT_TYPE:
