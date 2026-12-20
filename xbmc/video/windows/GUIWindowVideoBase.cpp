@@ -565,6 +565,7 @@ CGUIWindowVideoBase::ShowInfoResult CGUIWindowVideoBase::ShowInfo(
     OnMessage(reload);
 
     const int dbId{item->HasVideoInfoTag() ? item->GetVideoInfoTag()->m_iDbId : -1};
+    const int showId{item->HasVideoInfoTag() ? item->GetVideoInfoTag()->m_iIdShow : -1};
     if (!CVideoLibraryQueue::GetInstance().RefreshItemModal(item, needsRefresh,
                                                             pDlgInfo->RefreshAll(), removed))
     {
@@ -572,7 +573,7 @@ CGUIWindowVideoBase::ShowInfoResult CGUIWindowVideoBase::ShowInfo(
       break;
     }
     const std::string oldPath{item->GetPath()};
-    item = VIDEO::UTILS::UpdateMediaId(item, dbId);
+    item = VIDEO::UTILS::UpdateMediaId(item, dbId, showId);
     if (item->GetPath() != oldPath)
     {
       const auto it{listedPaths.find(oldPath)};
