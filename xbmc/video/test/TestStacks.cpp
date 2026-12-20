@@ -885,16 +885,11 @@ TEST_F(TestStacks, TestMovieFilesStackFolderFilesDiscNPart)
 TEST_F(TestStacks, TestConstructStackPath)
 {
   CFileItemList items;
-  CFileItem item;
 
   // File stack
 
-  item.SetPath("smb://somepath/movie_part_1.mkv");
-  items.Add(std::make_shared<CFileItem>(item));
-
-  CFileItem item2;
-  item2.SetPath("smb://somepath/movie_part_2.mkv");
-  items.Add(std::make_shared<CFileItem>(item2));
+  items.Add(std::make_shared<CFileItem>("smb://somepath/movie_part_1.mkv", false));
+  items.Add(std::make_shared<CFileItem>("smb://somepath/movie_part_2.mkv", false));
 
   std::vector<int> index(2);
   index[0] = 0;
@@ -926,11 +921,8 @@ TEST_F(TestStacks, TestConstructStackPath)
 
   items.Clear();
 
-  item.SetPath("smb://somepath/movie/movie_part_1/file.mkv");
-  items.Add(std::make_shared<CFileItem>(item));
-
-  item2.SetPath("smb://somepath/movie/movie_part_2/file.mkv");
-  items.Add(std::make_shared<CFileItem>(item2));
+  items.Add(std::make_shared<CFileItem>("smb://somepath/movie/movie_part_1/file.mkv", false));
+  items.Add(std::make_shared<CFileItem>("smb://somepath/movie/movie_part_2/file.mkv", false));
 
   index[0] = 0;
   index[1] = 1;

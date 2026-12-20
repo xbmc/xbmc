@@ -25,8 +25,7 @@ std::shared_ptr<CFileItem> MakeMovieInSet(const std::string& movieTitle,
                                           const std::string& setTitle,
                                           const std::string& setSortTitle)
 {
-  auto item{std::make_shared<CFileItem>(movieTitle)};
-  item->SetPath("videodb://movies/titles/1");
+  auto item{std::make_shared<CFileItem>("videodb://movies/titles/1", movieTitle)};
 
   CVideoInfoTag* tag{item->GetVideoInfoTag()};
   tag->m_type = KODI::MEDIA::NameOf(KODI::MEDIA::TYPE::MOVIE);
@@ -41,8 +40,7 @@ std::shared_ptr<CFileItem> MakeMovieInSet(const std::string& movieTitle,
 
 std::shared_ptr<CFileItem> MakeStandaloneMovie(const std::string& movieTitle)
 {
-  auto item{std::make_shared<CFileItem>(movieTitle)};
-  item->SetPath("videodb://movies/titles/2");
+  auto item{std::make_shared<CFileItem>("videodb://movies/titles/2", movieTitle)};
 
   CVideoInfoTag* tag{item->GetVideoInfoTag()};
   tag->m_type = KODI::MEDIA::NameOf(KODI::MEDIA::TYPE::MOVIE);

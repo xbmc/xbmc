@@ -99,11 +99,9 @@ TEST(TestDirectory, CreateForDotM3uFolder)
 #ifdef HAVE_LIBBLURAY
 TEST(TestDirectory, BlurayResolve)
 {
-  CFileItem item;
-  CVideoInfoTag* tag{item.GetVideoInfoTag()};
-
   // Emulate first play of removable bluray disc
-  item.SetPath("E:\\BDMV\\index.bdmv");
+  CFileItem item{"E:\\BDMV\\index.bdmv", false};
+  CVideoInfoTag* tag{item.GetVideoInfoTag()};
   std::string pathToResolve{
       "bluray://removable%3a%2f%2fsometitle_0000000000000000000000000000000000000000%00%cc"
       "/BDMV/index.bdmv"};
