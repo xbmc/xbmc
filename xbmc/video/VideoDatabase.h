@@ -1128,6 +1128,12 @@ public:
    */
   std::string GetRemovableBlurayPath(std::string originalPath);
 
+  /*!
+   * \brief The resume point of a disc in a drive, by the id CMediaManager::GetDiskUniqueId gives.
+   * A Blu-ray's is kept against the playlist last played from it.
+   */
+  bool GetDiscResumeBookMark(const std::string& discId, CBookmark& bookmark);
+
 protected:
   int AddNewMovie(CVideoInfoTag& details);
   int AddNewMusicVideo(CVideoInfoTag& details);
