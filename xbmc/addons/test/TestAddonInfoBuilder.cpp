@@ -15,6 +15,9 @@
 #include "language/LanguageTag.h"
 #include "utils/XBMCTinyXML2.h"
 
+#include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <set>
 #include <string>
 
@@ -319,4 +322,35 @@ TEST_F(TestAddonInfoBuilder, EnglishIsTheFallbackHoweverItsKeyIsSpelled)
   }
 
   CLanguage::GetInstance().SetUI(previous);
+}
+
+TEST_F(TestAddonInfoBuilder, AScraperLibraryHasARemovedType)
+{
+  namespace fs = std::filesystem;
+
+  const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+  const fs::path root =
+      fs::temp_directory_path() / ("kodi-test-addoninfo-" + std::to_string(stamp));
+  ASSERT_TRUE(fs::create_directories(root));
+
+  const auto writeAddon = [&root](const std::string& id, const std::string& point)
+  {
+    fs::create_directories(root / id);
+    std::ofstream(root / id / "addon.xml")
+        << "<addon id=\"" << id << "\" name=\"Test\" version=\"1.0.0\" provider-name=\"Team Kodi\">"
+        << "<extension point=\"" << point << "\" library=\"lib.xml\"/>"
+        << "<extension point=\"xbmc.addon.metadata\"><platform>all</platform></extension>"
+        << "</addon>";
+    return (root / id).string();
+  };
+
+  const std::string library = writeAddon("metadata.common.test", "xbmc.metadata.scraper.library");
+  const std::string plugin = writeAddon("plugin.test", "xbmc.python.pluginsource");
+
+  EXPECT_EQ(nullptr, CAddonInfoBuilder::Generate(library));
+  EXPECT_TRUE(CAddonInfoBuilder::HasRemovedType(library));
+  EXPECT_FALSE(CAddonInfoBuilder::HasRemovedType(plugin));
+  EXPECT_FALSE(CAddonInfoBuilder::HasRemovedType((root / "missing").string()));
+
+  fs::remove_all(root);
 }
