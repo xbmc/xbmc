@@ -1,3 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    </resources>
+    <string name="suggestion_channel">おすすめ</string>
+    <string name="continue_button">続行</string>
+    <string name="networkperm_dialog">%1$sを動作させるには、ネットワークへのアクセスが必要です。次のダイアログで許可してください。許可しない場合、%1$sは終了します。</string>
+    <string name="record_audio_dialog">%1$sは音声録音の権限を要求しています。この権限は音声検索にのみ使用されます。次のダイアログで許可または拒否してください。</string>
+    <string name="asking_permissions">権限を要求中…</string>
+    <string name="clearing_cache">キャッシュをクリア中…</string>
+    <string name="waiting_external">外部ストレージを待機中…</string>
+    <string name="external_ok">外部ストレージの準備完了…</string>
+    <string name="starting">%1$sを起動中…</string>
+    <string name="first_run">初回起動の準備をしています。しばらくお待ちください…</string>
+    <string name="permission_denied">権限が拒否されました！終了します…</string>
+    <string name="no_find_apk">パッケージが見つかりません。</string>
+    <string name="no_read_apk">パッケージを読み取れません。</string>
+    <string name="no_write_cache">アプリケーションデータディレクトリに書き込めません。</string>
+    <string name="error_title">エラー</string>
+    <string name="info_title">情報</string>
+    <string name="exit_button">終了</string>
+    <string name="notice_dialog">%1$sを動作させるには、デバイスのメディアとファイルへのアクセスが必要です。次のダイアログで許可してください。許可しない場合、%1$sは終了します。</string>
+</resources>
