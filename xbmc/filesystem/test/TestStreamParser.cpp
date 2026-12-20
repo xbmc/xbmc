@@ -187,6 +187,30 @@ TEST(TestStreamParser, ThePresentedStreamsOfEveryPlayItemAreRecorded)
   EXPECT_EQ(p.presentedStreams, (std::set<unsigned int>{0x1101, 0x1102, 0x1201}));
 }
 
+TEST(TestStreamParser, ClipsFollowingOnFromTheOneBeforeAreCounted)
+{
+  const auto continuousJoins{
+      [](const std::vector<std::pair<std::chrono::milliseconds, std::chrono::milliseconds>>& times)
+      {
+        BlurayPlaylistInformation b;
+        for (const auto& [inTime, outTime] : times)
+        {
+          PlayItemInformation& playItem{b.playItems.emplace_back()};
+          playItem.inTime = inTime;
+          playItem.outTime = outTime;
+        }
+
+        PlaylistInformation p;
+        CStreamParser::ConvertBlurayPlaylistInformation(b, p, {}, StreamDetails::DEFER);
+        return p.continuousJoins;
+      }};
+
+  EXPECT_EQ(continuousJoins({{10s, 20s}}), 0U);
+  EXPECT_EQ(continuousJoins({{10s, 20s}, {20s, 50s}, {50s, 90s}}), 2U);
+  EXPECT_EQ(continuousJoins({{20s, 50s}, {50s, 90s}, {10s, 20s}}), 1U);
+  EXPECT_EQ(continuousJoins({{10s, 20s}, {10s, 20s}}), 0U);
+}
+
 TEST(TestStreamParser, TheFirstStreamOfEachTypeIsFlaggedAsTheDefault)
 {
   // A player starts with audio stream number 1 and presentation graphic stream number 1, so those

@@ -24,6 +24,7 @@
 
 #include <array>
 #include <chrono>
+#include <map>
 #include <memory>
 #include <numeric>
 #include <ranges>
@@ -4820,6 +4821,119 @@ TEST_F(TestDiscDirectoryHelper, GetMoviePlaylists_RemovesHundredsOfDuplicates)
 
   EXPECT_TRUE(helper.GetMoviePlaylists(url, items, allTitles, -1, GetTitle::ALL, clips, playlists));
   EXPECT_EQ(items.Size(), 200);
+}
+
+// Discs hide the movie among copies playing its clips in other orders, and among copies in its own
+// order with some of its clips swapped for substitutes
+// (Example: Dirty Dancing (1987) UHD, whose movie is playlist 706)
+TEST_F(TestDiscDirectoryHelper, GetMoviePlaylists_KeepsMovieAmongShuffledCopies)
+{
+  struct Copy
+  {
+    std::vector<unsigned int> clips;
+    unsigned int continuousJoins;
+    bool hasAudio{true};
+  };
+  const std::map<unsigned int, Copy> shuffled{
+      {16u, {{504u, 505u, 506u, 507u, 500u, 503u, 509u}, 1u}},
+      {427u, {{504u, 505u, 507u, 500u, 503u, 506u, 509u}, 4u}},
+      {827u, {{503u, 507u, 500u, 505u, 504u, 506u, 509u}, 2u}},
+      {999u, {{500u, 506u, 507u, 505u, 504u, 503u, 509u}, 1u}},
+  };
+  const std::map<unsigned int, Copy> movie{
+      {706u, {{505u, 507u, 500u, 504u, 503u, 506u, 509u}, 6u}},
+  };
+  // 501, 502 and 508 are the substitutes for 507, 506 and 504
+  const std::map<unsigned int, Copy> substituted{
+      {81u, {{505u, 501u, 500u, 508u, 503u, 502u, 509u}, 6u}},
+      {342u, {{505u, 501u, 500u, 504u, 503u, 502u, 509u}, 6u, false}},
+      {431u, {{505u, 507u, 500u, 504u, 503u, 502u, 509u}, 6u, false}},
+      {722u, {{505u, 507u, 500u, 508u, 503u, 502u, 509u}, 6u}},
+      {792u, {{505u, 501u, 500u, 504u, 503u, 506u, 509u}, 6u, false}},
+      {933u, {{505u, 501u, 500u, 508u, 503u, 506u, 509u}, 6u}},
+      {955u, {{505u, 507u, 500u, 508u, 503u, 506u, 509u}, 6u}},
+  };
+  const std::map<unsigned int, std::chrono::milliseconds> durations{
+      {500u, 238739ms}, {501u, 26735ms}, {502u, 17434ms}, {503u, 343677ms}, {504u, 17767ms},
+      {505u, 443902ms}, {506u, 17434ms}, {507u, 26735ms}, {508u, 17767ms},  {509u, 4935097ms}};
+
+  const auto expectMovie{
+      [&durations](const std::vector<std::map<unsigned int, Copy>>& discCopies)
+      {
+        PlaylistMap playlists;
+        ClipMap clips;
+        for (const auto& copies : discCopies)
+        {
+          for (const auto& [playlist, copy] : copies)
+          {
+            PlaylistInformation information{MakePlaylist(
+                playlist, 6023351ms, copy.clips, {3000s, 3023s}, copy.hasAudio ? "eng" : "",
+                MakeAudioStreams(copy.hasAudio ? 5 : 0), MakeSubtitleStreams(3))};
+            information.continuousJoins = copy.continuousJoins;
+            playlists.emplace(playlist, std::move(information));
+            for (const unsigned int clip : copy.clips)
+            {
+              clips[clip].duration = durations.at(clip);
+              clips[clip].playlists.emplace_back(playlist);
+            }
+          }
+        }
+        ASSERT_TRUE(Validate(clips, playlists));
+
+        CDiscDirectoryHelper helper;
+        const CURL url("bluray://test/");
+        const CFileItemList allTitles;
+        for (const GetTitle job : {GetTitle::MAIN, GetTitle::SINGLE})
+        {
+          CFileItemList items;
+          EXPECT_TRUE(helper.GetMoviePlaylists(url, items, allTitles, -1, job, clips, playlists));
+          ASSERT_EQ(items.Size(), 1);
+          EXPECT_EQ(GetPlaylistFromPath(items[0]->GetPath()), 706u);
+        }
+      }};
+
+  {
+    SCOPED_TRACE("as on the disc");
+    expectMovie({shuffled, movie, substituted});
+  }
+  {
+    SCOPED_TRACE("without the copies using substitutes");
+    expectMovie({shuffled, movie});
+  }
+}
+
+// Discs give each version of the movie its own copies of some clips, all played in one order, so
+// how many playlists use those says nothing of which is the movie
+// (Example: Hoppers (2026), whose playlists 800 to 804 differ only in such clips)
+TEST_F(TestDiscDirectoryHelper, GetMoviePlaylists_KeepsLowestNumberedOfVersionsInOneOrder)
+{
+  CDiscDirectoryHelper helper;
+  CURL url("bluray://test/");
+  CFileItemList items;
+  CFileItemList allTitles;
+
+  // 801's own copy of the clip is used by another playlist too, unlike 800's
+  PlaylistMap playlists{
+      {800u, MakePlaylist(800u, 120min, {1u, 2u}, {60min, 60min}, "eng", MakeAudioStreams(2))},
+      {801u, MakePlaylist(801u, 120min, {1u, 3u}, {60min, 60min}, "eng", MakeAudioStreams(2))},
+      {802u, MakePlaylist(802u, 120min, {1u, 3u}, {60min, 60min}, "eng", MakeAudioStreams(2))},
+  };
+  ClipMap clips{
+      {1u, MakeClip(119min, {800u, 801u, 802u})},
+      {2u, MakeClip(1min, {800u})},
+      {3u, MakeClip(1min, {801u, 802u})},
+  };
+  ASSERT_TRUE(Validate(clips, playlists));
+
+  EXPECT_TRUE(
+      helper.GetMoviePlaylists(url, items, allTitles, -1, GetTitle::MAIN, clips, playlists));
+  ASSERT_EQ(items.Size(), 1);
+  EXPECT_EQ(GetPlaylistFromPath(items[0]->GetPath()), 800u);
+
+  EXPECT_TRUE(
+      helper.GetMoviePlaylists(url, items, allTitles, -1, GetTitle::SINGLE, clips, playlists));
+  ASSERT_EQ(items.Size(), 1);
+  EXPECT_EQ(GetPlaylistFromPath(items[0]->GetPath()), 800u);
 }
 
 // Playlists of the same overall length cut into clips of the same durations are only the same

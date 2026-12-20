@@ -2510,9 +2510,10 @@ void InitialiseMoviePlaylistSearch(std::vector<PlaylistInformation>& playlists,
   LogMoviePlaylists("Candidate -", playlists);
 }
 
-//! \brief The sorted durations of a playlist's clips, or none at all if any of them is unknown.
-std::vector<std::chrono::milliseconds> GetSortedClipDurations(const PlaylistInformation& playlist,
-                                                              const ClipMap& clips)
+//! \brief The durations of a playlist's clips in the order it plays them, or none at all if any of
+//! them is unknown.
+std::vector<std::chrono::milliseconds> GetClipDurations(const PlaylistInformation& playlist,
+                                                        const ClipMap& clips)
 {
   std::vector<std::chrono::milliseconds> durations;
   durations.reserve(playlist.clips.size());
@@ -2523,6 +2524,14 @@ std::vector<std::chrono::milliseconds> GetSortedClipDurations(const PlaylistInfo
       return {};
     durations.emplace_back(it->second.duration);
   }
+  return durations;
+}
+
+//! \brief The sorted durations of a playlist's clips, or none at all if any of them is unknown.
+std::vector<std::chrono::milliseconds> GetSortedClipDurations(const PlaylistInformation& playlist,
+                                                              const ClipMap& clips)
+{
+  std::vector<std::chrono::milliseconds> durations{GetClipDurations(playlist, clips)};
   std::ranges::sort(durations);
   return durations;
 }
@@ -2604,7 +2613,8 @@ const PlaylistInformation& GetBestMoviePlaylist(const std::vector<PlaylistInform
   return *best;
 }
 
-bool IsRicherPresentation(const PlaylistInformation& a, const PlaylistInformation& b)
+//! \brief Whether a presents the content more fully than b, or nothing when neither does.
+std::optional<bool> IsRicherPresentation(const PlaylistInformation& a, const PlaylistInformation& b)
 {
   // Streams a picture-in-picture copy adds go with the secondary video, which Kodi does not play
   if (IsPictureInPicturePresentation(a) != IsPictureInPicturePresentation(b))
@@ -2617,7 +2627,94 @@ bool IsRicherPresentation(const PlaylistInformation& a, const PlaylistInformatio
     return a.chapters.size() > b.chapters.size();
   if (a.hasDolbyVision != b.hasDolbyVision)
     return a.hasDolbyVision;
-  return a.playlist < b.playlist;
+  return std::nullopt;
+}
+
+/*!
+ * \brief How a playlist stands among the copies of the movie a disc holds.
+ *
+ * A disc hiding the movie among copies that play its clips in other orders (see IsSamePresentation)
+ * can also hide it among copies in its own order that swap some of its clips for substitutes. The
+ * timestamps of the clips tell the first from the movie (see PlaylistInformation::continuousJoins)
+ * but not the second, whose substitutes are given those of the clips they replace. The substitutes
+ * are used by few other copies (eg. Dirty Dancing (1987) UHD, whose movie is playlist 706 and whose
+ * substitutes are each used by 4 copies, against at least 178 for the clips they replace).
+ *
+ * Copies all playing the clips in one order are no such decoys, even where each has its own copies
+ * of some clips: they are versions of the movie (eg. Hoppers (2026), whose playlists 800 to 804
+ * differ only in such clips), and how many playlists use those says nothing of which is the movie.
+ */
+struct CopyStanding
+{
+  //! Whether another copy of its presentation plays the clips in another order
+  bool shuffled{false};
+  //! The fewest playlists any one of its clips is used by
+  size_t leastClipUse{0};
+};
+
+std::vector<CopyStanding> GetCopyStandings(
+    const std::vector<PlaylistInformation>& playlists,
+    const ClipMap& clips,
+    const std::vector<std::vector<std::chrono::milliseconds>>& sortedClipDurations)
+{
+  std::vector<std::vector<std::chrono::milliseconds>> orders;
+  orders.reserve(playlists.size());
+  std::ranges::transform(playlists, std::back_inserter(orders),
+                         [&clips](const PlaylistInformation& playlist)
+                         { return GetClipDurations(playlist, clips); });
+
+  const auto clipUse{[&clips](unsigned int clip)
+                     {
+                       const auto it{clips.find(clip)};
+                       return it == clips.end() ? size_t{0} : it->second.playlists.size();
+                     }};
+
+  std::vector<CopyStanding> standings(playlists.size());
+  for (size_t i = 0; i < playlists.size(); ++i)
+  {
+    if (!playlists[i].clips.empty())
+      standings[i].leastClipUse =
+          std::ranges::min(playlists[i].clips | std::views::transform(clipUse));
+
+    for (size_t j = i + 1; j < playlists.size(); ++j)
+    {
+      if (orders[i] != orders[j] && IsSamePresentation(playlists[i], sortedClipDurations[i],
+                                                       playlists[j], sortedClipDurations[j]))
+      {
+        standings[i].shuffled = true;
+        standings[j].shuffled = true;
+      }
+    }
+  }
+  return standings;
+}
+
+/*!
+ * \brief Which of two copies of the same presentation to keep, and why.
+ *
+ * The fuller presentation is kept. Of shuffled copies presenting the content as fully, the one with
+ * more clips following on from the one before and then the one whose clips more playlists use (see
+ * CopyStanding). Otherwise the lowest numbered.
+ *
+ * \return whether to keep a, and the reason the other copy is rejected for
+ */
+std::pair<bool, std::string_view> ChooseCopy(const PlaylistInformation& a,
+                                             const CopyStanding& aStanding,
+                                             const PlaylistInformation& b,
+                                             const CopyStanding& bStanding)
+{
+  if (const std::optional<bool> richer{IsRicherPresentation(a, b)})
+    return {*richer, "presents the same content more fully"};
+  if (aStanding.shuffled || bStanding.shuffled)
+  {
+    if (a.continuousJoins != b.continuousJoins)
+      return {a.continuousJoins > b.continuousJoins,
+              "presents the same content with more clips following on from the one before"};
+    if (aStanding.leastClipUse != bStanding.leastClipUse)
+      return {aStanding.leastClipUse > bStanding.leastClipUse,
+              "presents the same content from clips more playlists use"};
+  }
+  return {a.playlist < b.playlist, "presents the same content as fully"};
 }
 
 //! \brief Whether a search wants one of each presentation or every playlist the disc holds
@@ -2652,6 +2749,7 @@ void RemoveDuplicateMoviePlaylists(std::vector<PlaylistInformation>& playlists,
   std::ranges::transform(playlists, std::back_inserter(clipDurations),
                          [&clips](const PlaylistInformation& playlist)
                          { return GetSortedClipDurations(playlist, clips); });
+  const std::vector<CopyStanding> standings{GetCopyStandings(playlists, clips, clipDurations)};
 
   std::unordered_set<unsigned int> duplicatePlaylists;
   for (size_t i = 0; i + 1 < playlists.size(); ++i)
@@ -2669,8 +2767,10 @@ void RemoveDuplicateMoviePlaylists(std::vector<PlaylistInformation>& playlists,
       // content
       const bool firstIsMain{std::cmp_equal(playlists[i].playlist, mainPlaylist)};
       const bool secondIsMain{std::cmp_equal(playlists[j].playlist, mainPlaylist)};
-      const bool keepFirst{firstIsMain ||
-                           (!secondIsMain && IsRicherPresentation(playlists[i], playlists[j]))};
+      const auto [keepFirst, reason] =
+          firstIsMain || secondIsMain
+              ? std::pair{firstIsMain, std::string_view{}}
+              : ChooseCopy(playlists[i], standings[i], playlists[j], standings[j]);
       const PlaylistInformation& duplicate{keepFirst ? playlists[j] : playlists[i]};
       const PlaylistInformation& kept{keepFirst ? playlists[i] : playlists[j]};
       const bool keptIsMain{keepFirst ? firstIsMain : secondIsMain};
@@ -2683,10 +2783,9 @@ void RemoveDuplicateMoviePlaylists(std::vector<PlaylistInformation>& playlists,
       }
 
       LogMoviePlaylist(
-          StringUtils::Format(keptIsMain
-                                  ? "Rejected (main playlist {} presents the same content) -"
-                                  : "Rejected (playlist {} presents the same content as fully) -",
-                              kept.playlist),
+          keptIsMain ? StringUtils::Format(
+                           "Rejected (main playlist {} presents the same content) -", kept.playlist)
+                     : StringUtils::Format("Rejected (playlist {} {}) -", kept.playlist, reason),
           duplicate);
       duplicatePlaylists.emplace(duplicate.playlist);
 
