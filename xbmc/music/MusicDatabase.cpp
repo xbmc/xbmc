@@ -3288,6 +3288,7 @@ std::shared_ptr<CFileItem> CMusicDatabase::GetFileItemFromDataset(
   item->GetMusicInfoTag()->SetDateUpdated(record->at(song_dateModified).get_asString());
   item->GetMusicInfoTag()->SetURL(strRealPath);
   item->GetMusicInfoTag()->SetCompilation(record->at(song_bCompilation).get_asInt() == 1);
+  item->SetProperty("album_compilation", item->GetMusicInfoTag()->GetCompilation());   // neu
   item->GetMusicInfoTag()->SetBoxset(record->at(song_bBoxedSet).get_asInt() == 1);
   // get the album artist string from songview (not the album_artist and artist tables)
   item->GetMusicInfoTag()->SetAlbumArtist(record->at(song_strAlbumArtists).get_asString());
