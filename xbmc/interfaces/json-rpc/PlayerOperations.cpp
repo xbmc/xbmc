@@ -723,14 +723,17 @@ JSONRPC_STATUS CPlayerOperations::Zoom(const CVariant& parameterObject, CVariant
 
 // Matching pairs of values from JSON type "Player.ViewMode" and C++ enum ViewMode
 // Additions to enum ViewMode need to be added here and in the JSON type
+// clang-format off
 std::map<std::string, ViewMode> viewModes =
 {
   {"normal", ViewModeNormal},
   {"stretch4x3", ViewModeStretch4x3},
   {"stretch16x9", ViewModeStretch16x9},
   {"stretchtofill", ViewModeStretchToFill},
+  {"fillandclip", ViewModeFillAndClip},
   {"original", ViewModeOriginal},
 };
+// clang-format on
 
 std::string GetStringFromViewMode(ViewMode viewMode)
 {

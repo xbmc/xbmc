@@ -82,6 +82,11 @@ CRect FitAspect(float aspect, const CRect& frame, float pixelRatio = 1.0f);
 //! it would take more.
 std::optional<float> StretchToFill(float pictureAspect, float screenAspect, float limit);
 
+//! \brief The centred part of \p source that shows at \p targetAspect, where the whole of
+//! \p source shows at \p pictureAspect: a wider picture loses its sides, a narrower one its top
+//! and bottom. \p source itself when either ratio is unknown.
+CRect ClipToAspect(const CRect& source, float pictureAspect, float targetAspect);
+
 //! \brief The resolved geometry reduced to what a render path reads.
 struct RenderGeometry
 {

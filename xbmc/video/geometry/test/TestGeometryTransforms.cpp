@@ -296,6 +296,51 @@ TEST(TestGeometryTransforms, StretchToFillLeavesAPictureThatWouldTakeMore)
   EXPECT_EQ(std::nullopt, StretchToFill(0.0f, SCREEN, 0.1f));
 }
 
+TEST(TestGeometryTransforms, ClipToAspectTakesTheSidesOffAWiderPicture)
+{
+  // A 2.40 picture, cut from a 3840x2160 frame, shown on a 16:9 screen.
+  const CRect source{0.0f, 280.0f, 3840.0f, 1880.0f};
+
+  const CRect clipped = ClipToAspect(source, 2.40f, 16.0f / 9.0f);
+
+  EXPECT_NEAR(497.78f, clipped.x1, 0.01f);
+  EXPECT_FLOAT_EQ(280.0f, clipped.y1);
+  EXPECT_NEAR(3342.22f, clipped.x2, 0.01f);
+  EXPECT_FLOAT_EQ(1880.0f, clipped.y2);
+}
+
+TEST(TestGeometryTransforms, ClipToAspectTakesTheTopAndBottomOffANarrowerPicture)
+{
+  // A 4:3 frame shown on a 16:9 screen.
+  const CRect source{0.0f, 0.0f, 1440.0f, 1080.0f};
+
+  const CRect clipped = ClipToAspect(source, 4.0f / 3.0f, 16.0f / 9.0f);
+
+  EXPECT_FLOAT_EQ(0.0f, clipped.x1);
+  EXPECT_FLOAT_EQ(135.0f, clipped.y1);
+  EXPECT_FLOAT_EQ(1440.0f, clipped.x2);
+  EXPECT_FLOAT_EQ(945.0f, clipped.y2);
+}
+
+TEST(TestGeometryTransforms, ClipToAspectKeepsAPictureAlreadyInTheTargetRatio)
+{
+  const CRect source{0.0f, 140.0f, 1920.0f, 940.0f};
+
+  EXPECT_EQ(source, ClipToAspect(source, 2.40f, 2.40f));
+}
+
+TEST(TestGeometryTransforms, ClipToAspectLeavesAnUnknownRatioAlone)
+{
+  const CRect source{0.0f, 0.0f, 1920.0f, 1080.0f};
+
+  EXPECT_EQ(source, ClipToAspect(source, 0.0f, 16.0f / 9.0f));
+  EXPECT_EQ(source, ClipToAspect(source, 2.40f, 0.0f));
+  EXPECT_EQ(source, ClipToAspect(source, -1.0f, 16.0f / 9.0f));
+
+  const CRect empty{};
+  EXPECT_EQ(empty, ClipToAspect(empty, 2.40f, 16.0f / 9.0f));
+}
+
 TEST(TestGeometryTransforms, FitAspectFitsADisplayRatioToWidePixels)
 {
   // A 2.40 raster on 1440x1080 output whose pixels are 4/3 wide.
