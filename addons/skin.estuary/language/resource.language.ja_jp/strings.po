@@ -7,8 +7,8 @@ msgstr ""
 "Project-Id-Version: KODI Main\n"
 "Report-Msgid-Bugs-To: translations@kodi.tv\n"
 "POT-Creation-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"PO-Revision-Date: 2026-12-14 10:18+0000\n"
-"Last-Translator: yohru <yohru7@gmail.com>\n"
+"PO-Revision-Date: 2026-12-20 14:54+0000\n"
+"Last-Translator: Lark8037 <youge1234youta@gmail.com>\n"
 "Language-Team: Japanese <https://kodi.weblate.cloud/projects/kodi-add-ons-skins/skin-estuary/ja_jp/>\n"
 "Language: ja_jp\n"
 "MIME-Version: 1.0\n"
@@ -19,15 +19,15 @@ msgstr ""
 
 msgctxt "Addon Summary"
 msgid "Estuary skin by phil65. (Kodi's default skin)"
-msgstr "Estuaryスキン by phil65 and Piers (Kodi デフォルトスキン)"
+msgstr "phil65によるEstuaryスキン（Kodiデフォルトスキン）"
 
 msgctxt "Addon Description"
 msgid "Estuary is the default skin for Kodi 17.0 and above. It attempts to be easy for first time Kodi users to understand and use."
-msgstr "EstuaryはKodi 17.0およびそれ以上のバージョンで標準のスキンです。ユーザーが初めてKodiに触れる際にわかりやすく使えるようにしてあります。"
+msgstr "EstuaryはKodi 17.0以降のデフォルトスキンです。初めてKodiを使う人にも分かりやすく、使いやすい設計になっています。"
 
 msgctxt "Addon Disclaimer"
 msgid "Estuary is the default skin for Kodi, removing it may cause issues"
-msgstr "EstuaryはKodiのデフォルトスキンなので、これを削除するとうまく動かなくなる可能性があります"
+msgstr "EstuaryはKodiのデフォルトスキンです。削除すると問題が発生する可能性があります。"
 
 msgctxt "#31000"
 msgid "Now playing"
@@ -47,7 +47,7 @@ msgstr "シネマモード"
 
 msgctxt "#31004"
 msgid "Change mode"
-msgstr "モード変更"
+msgstr "モードを変更"
 
 msgctxt "#31005"
 msgid "Watch as 2D"
@@ -55,7 +55,7 @@ msgstr "2Dで観る"
 
 msgctxt "#31006"
 msgid "Random movies"
-msgstr "ランダムムービー"
+msgstr "ランダムな映画"
 
 msgctxt "#31007"
 msgid "Unwatched movies"
@@ -63,31 +63,31 @@ msgstr "未視聴の映画"
 
 msgctxt "#31008"
 msgid "Enable category widgets"
-msgstr "カテゴリーウィジェット有効"
+msgstr "カテゴリーウィジェットを有効にする"
 
 msgctxt "#31009"
 msgid "Download icons"
-msgstr "ダウンロードアイコン"
+msgstr "アイコンをダウンロード"
 
 msgctxt "#31010"
 msgid "In progress movies"
-msgstr "進行中のムービー"
+msgstr "視聴中の映画"
 
 msgctxt "#31011"
 msgid "Most played albums"
-msgstr "最も再生したアルバム"
+msgstr "再生回数の多いアルバム"
 
 msgctxt "#31012"
 msgid "Random albums"
-msgstr "ランダムアルバム"
+msgstr "ランダムなアルバム"
 
 msgctxt "#31013"
 msgid "Random artists"
-msgstr "ランダムアーティスト"
+msgstr "ランダムなアーティスト"
 
 msgctxt "#31014"
 msgid "Unplayed albums"
-msgstr "再生していないアルバム"
+msgstr "未再生のアルバム"
 
 #. home screen recordings widget: recent tv / radio recordings
 msgctxt "#31015"
@@ -97,16 +97,16 @@ msgstr "最近の録画"
 #. home screen channel widget: recently played tv channels. (please note that in some non-english languages #31018 and #31016 might not be equal)
 msgctxt "#31016"
 msgid "Recently played channels"
-msgstr "最近再生したチャンネル"
+msgstr "最近視聴したチャンネル"
 
 msgctxt "#31017"
 msgid "Rated"
-msgstr "評価済"
+msgstr "レーティング"
 
 #. home screen channel widget: recently played radio channels. (please note that in some non-english languages #31018 and #31016 might not be equal)
 msgctxt "#31018"
 msgid "Recently played channels"
-msgstr "最近再生したチャンネル"
+msgstr "最近聴いたチャンネル"
 
 msgctxt "#31019"
 msgid "Forecast"
@@ -118,11 +118,11 @@ msgstr "アクション"
 
 msgctxt "#31021"
 msgid "Misc options"
-msgstr "その他オプション"
+msgstr "その他のオプション"
 
 msgctxt "#31022"
 msgid "Sort by"
-msgstr "ソート"
+msgstr "並べ替え"
 
 msgctxt "#31023"
 msgid "Viewtype"
@@ -130,11 +130,11 @@ msgstr "表示タイプ"
 
 msgctxt "#31024"
 msgid "Choose rating to display for media items"
-msgstr "メディアアイテムへ表示する評価を選択"
+msgstr "メディアアイテムに表示する評価を選択"
 
 msgctxt "#31025"
 msgid "No favourites found. You can add items from media and other views by using the context menu."
-msgstr ""
+msgstr "お気に入りは見つかりませんでした。メディアなどの画面からコンテキストメニューを使ってアイテムを追加できます。"
 
 msgctxt "#31026"
 msgid "Timeshift"
@@ -146,7 +146,7 @@ msgstr "次回の放送"
 
 msgctxt "#31028"
 msgid "Show fanart"
-msgstr "ファンアートを見る"
+msgstr "ファンアートを表示"
 
 msgctxt "#31029"
 msgid "Last logged in"
@@ -155,7 +155,7 @@ msgstr "最終ログイン"
 #. Label to show the system memory usage
 msgctxt "#31030"
 msgid "System memory usage"
-msgstr "システムメモリ使用量"
+msgstr "システムメモリー使用量"
 
 msgctxt "#31031"
 msgid "Version info"
@@ -163,15 +163,15 @@ msgstr "バージョン情報"
 
 msgctxt "#31032"
 msgid "Order"
-msgstr "並べ替え"
+msgstr "並べ替え順"
 
 msgctxt "#31033"
 msgid "Your rating"
-msgstr "評価"
+msgstr "マイ評価"
 
 msgctxt "#31034"
 msgid "Extended info"
-msgstr "メディア情報"
+msgstr "拡張情報"
 
 msgctxt "#31035"
 msgid "Pages"
@@ -195,7 +195,7 @@ msgstr "早送り"
 
 msgctxt "#31040"
 msgid "Edit widgets"
-msgstr ""
+msgstr "ウィジェットを編集"
 
 msgctxt "#31041"
 msgid "Camera manufacturer"
@@ -207,23 +207,23 @@ msgstr "プレイリストオプション"
 
 msgctxt "#31043"
 msgid "Set the type and add rules to create a smart playlist. These playlists are dynamic and include all media items from your database which apply to your chosen rules."
-msgstr "タイプとルールを指定してスマートプレイリストを作成します。すべてのデータベースから指定したルールを使用し動的なプレイリストを作ることができます。"
+msgstr "種類とルールを指定してスマートプレイリストを作成します。これらのプレイリストは動的で、選択したルールに一致するデータベース内のすべてのメディアアイテムが含まれます。"
 
 msgctxt "#31044"
 msgid "Add group"
-msgstr "グループ追加"
+msgstr "グループを追加"
 
 msgctxt "#31045"
 msgid "Rename group"
-msgstr "グループの名称変更"
+msgstr "グループ名を変更"
 
 msgctxt "#31046"
 msgid "Delete group"
-msgstr "グループ削除"
+msgstr "グループを削除"
 
 msgctxt "#31047"
 msgid "Movie title format"
-msgstr ""
+msgstr "映画タイトルの表示形式"
 
 msgctxt "#31048"
 msgid "Available"
@@ -231,15 +231,15 @@ msgstr "利用可能"
 
 msgctxt "#31049"
 msgid "Original title"
-msgstr ""
+msgstr "原題"
 
 msgctxt "#31050"
 msgid "Original title (Localised title)"
-msgstr ""
+msgstr "原題（邦題）"
 
 msgctxt "#31051"
 msgid "Localised title (Original title)"
-msgstr ""
+msgstr "邦題（原題）"
 
 msgctxt "#31052"
 msgid "filtered"
@@ -251,11 +251,11 @@ msgstr "Arialベース"
 
 msgctxt "#31054"
 msgid "Press [B]Left[/B] to step back, or [B]Right[/B] to step forward"
-msgstr "[B]左[/B] を押してバックか、[B]右[/B] を押してフォワード"
+msgstr "[B]左[/B]を押すと戻り、[B]右[/B]を押すと進みます"
 
 msgctxt "#31055"
 msgid "Press [B]Right[/B] to frame advance"
-msgstr "[B]右[/B] を押してフレームを進める"
+msgstr "[B]右[/B]を押すとコマ送りします"
 
 msgctxt "#31056"
 msgid "Go to playlist"
@@ -267,15 +267,15 @@ msgstr "起動時にログイン画面を表示"
 
 msgctxt "#31058"
 msgid "Automatic Login on startup"
-msgstr "スタートアップ時に自動ログイン"
+msgstr "起動時に自動ログイン"
 
 msgctxt "#31061"
 msgid "Main menu items"
-msgstr "メインメニューアイテム"
+msgstr "メインメニュー項目"
 
 msgctxt "#31062"
 msgid "Choose weather fanart pack"
-msgstr "天気のファンアートパック選択"
+msgstr "天気のファンアートパックを選択"
 
 msgctxt "#31063"
 msgid "Sections"
@@ -295,11 +295,11 @@ msgstr "イベントログ"
 
 msgctxt "#31068"
 msgid "Choose presets"
-msgstr "プリセット選択"
+msgstr "プリセットを選択"
 
 msgctxt "#31069"
 msgid "Last Updated"
-msgstr "最終更新時刻"
+msgstr "最終更新"
 
 msgctxt "#31071"
 msgid "by"
@@ -311,28 +311,28 @@ msgstr "電源オプション"
 
 msgctxt "#31073"
 msgid "Total length"
-msgstr "全長"
+msgstr "合計時間"
 
 msgctxt "#31074"
 msgid "Total duration"
-msgstr "総時間"
+msgstr "総再生時間"
 
 msgctxt "#31075"
 msgid "Movie sets"
-msgstr "ムービーセット"
+msgstr "映画セット"
 
 msgctxt "#31079"
 msgid "Cast not available"
-msgstr "キャストは利用できません"
+msgstr "出演者情報なし"
 
 msgctxt "#31080"
 msgid "Ends at"
-msgstr "終了時間"
+msgstr "終了時刻"
 
 #. Label to highlight that live stream is being played
 msgctxt "#31081"
 msgid "Live"
-msgstr ""
+msgstr "ライブ"
 
 msgctxt "#31082"
 msgid "Lyrics add-on"
@@ -344,7 +344,7 @@ msgstr "歌詞アドオン設定"
 
 msgctxt "#31084"
 msgid "Visualisation settings"
-msgstr "ビジュアライザ設定"
+msgstr "ビジュアライザー設定"
 
 msgctxt "#31089"
 msgid "Available groups"
@@ -356,11 +356,11 @@ msgstr "ビデオメニュー"
 
 msgctxt "#31093"
 msgid "Show weather info in top bar"
-msgstr "トップバーに天気予報を表示"
+msgstr "トップバーに天気情報を表示"
 
 msgctxt "#31095"
 msgid "Use slide animations"
-msgstr "スライドアニメーション使用"
+msgstr "スライドアニメーションを使用"
 
 msgctxt "#31096"
 msgid "Local subtitle available"
@@ -377,7 +377,7 @@ msgstr "Kodiユーザープロファイルを選択して[CR]ログインして�
 #. viewtype name
 msgctxt "#31099"
 msgid "IconWall"
-msgstr "アイコン壁紙"
+msgstr "アイコンウォール"
 
 #. viewtype name
 msgctxt "#31100"
@@ -396,15 +396,15 @@ msgstr "ウォール"
 
 msgctxt "#31103"
 msgid "Enter text here..."
-msgstr "テキスト入力..."
+msgstr "テキストを入力..."
 
 msgctxt "#31104"
 msgid "Your library is currently empty. In order to populate it with your personal media, enter \"Files\" section, add a media source and configure it. After the source has been added and indexed you will be able to browse your library."
-msgstr "現在ライブラリには何もありません。手持ちのメディアを追加するにはファイルセクションから設定してください。ソースを追加後インデックス化されライブラリを利用できるようになります。"
+msgstr "現在ライブラリは空です。手持ちのメディアを追加するには、「ファイル」セクションでメディアソースを追加して設定してください。ソースが追加されてインデックス化されると、ライブラリを参照できるようになります。"
 
 msgctxt "#31105"
 msgid "Add video sources and set the appropriate content type in order to populate your video libraries."
-msgstr "ビデオライブラリに追加するために、適切なコンテンツタイプのビデオソースを追加し設定します。"
+msgstr "ビデオライブラリを作成するには、ビデオソースを追加して適切なコンテンツの種類を設定してください。"
 
 msgctxt "#31106"
 msgid "Teletext"
@@ -418,84 +418,84 @@ msgstr "ワイドリスト"
 #. viewtype name
 msgctxt "#31108"
 msgid "MediaList"
-msgstr ""
+msgstr "メディアリスト"
 
 # empty strings from id 31108 to 31108
 msgctxt "#31109"
 msgid "Video streams"
-msgstr ""
+msgstr "映像ストリーム"
 
 msgctxt "#31110"
 msgid "Enter files section"
-msgstr "ファイルセクションに入る"
+msgstr "ファイルセクションを開く"
 
 msgctxt "#31111"
 msgid "View your personal pictures or download one of the many image add-ons from the official repository."
-msgstr "個人的な写真を表示またはオフィシャルリポジトリから画像アドオンをダウンロード。"
+msgstr "個人の写真を表示したり、公式リポジトリからさまざまな画像アドオンをダウンロードしたりできます。"
 
 msgctxt "#31112"
 msgid "Audio streams"
-msgstr "オーディオストリーム"
+msgstr "音声ストリーム"
 
 msgctxt "#31113"
 msgid "Search local library"
-msgstr "ローカルライブラリ検索"
+msgstr "ローカルライブラリを検索"
 
 msgctxt "#31114"
 msgid "Search YouTube"
-msgstr "YouTube検索"
+msgstr "YouTubeで検索"
 
 msgctxt "#31115"
 msgid "Subtitles streams"
-msgstr ""
+msgstr "字幕ストリーム"
 
 msgctxt "#31116"
 msgid "Remove this main menu item"
-msgstr "メインメニューから消去"
+msgstr "この項目をメインメニューから削除"
 
 msgctxt "#31117"
 msgid "Edit nodes"
-msgstr "ノード編集"
+msgstr "ノードを編集"
 
 msgctxt "#31118"
 msgid "Enter add-on browser"
-msgstr "アドオンブラウザー"
+msgstr "アドオンブラウザーを開く"
 
 msgctxt "#31119"
 msgid "You do not have any add-ons installed yet. Visit our add-on browser to browse through our collection and improve your Kodi experience."
-msgstr "アドオンはまだ何もインストールされていません。アドオンブラウザを利用してアドオンを追加しましょう。Kodiがより便利になります。"
+msgstr "アドオンはまだインストールされていません。アドオンブラウザーでさまざまなアドオンを追加し、Kodiをさらに活用しましょう。"
 
 msgctxt "#31120"
 msgid "You did not set up a weather provider yet. In order to view weather information, choose a weather provider and set up your location."
-msgstr "天気プロパイダーを設定していません。天気予報プロパイダーを選択し現在地を設定すれば天気予報を表示できます。"
+msgstr "天気プロバイダーが設定されていません。天気情報を表示するには、天気プロバイダーを選択して地域を設定してください。"
 
 msgctxt "#31121"
 msgid "Set weather provider"
-msgstr "天気プロパイダーを設定"
+msgstr "天気プロバイダーを設定"
 
 msgctxt "#31122"
 msgid "Unwatched TV Shows"
-msgstr "未視聴のTV番組"
+msgstr "未視聴のテレビ番組"
 
 msgctxt "#31123"
 msgid "Same director"
-msgstr "同じ監督"
+msgstr "同じ監督の作品"
 
 msgctxt "#31124"
 msgid "Media Details"
-msgstr ""
+msgstr "メディア詳細"
 
 msgctxt "#31125"
 msgid "Press up for actor info"
-msgstr "上を押して出演者情報"
+msgstr "上キーで出演者情報を表示"
 
 msgctxt "#31126"
 msgid "Press OK to read plot"
-msgstr "決定を押してあらすじを読む"
+msgstr "OKを押してあらすじを読む"
 
 msgctxt "#31127"
 msgid "Show icons"
-msgstr "アイコン表示"
+msgstr "アイコンを表示"
 
 msgctxt "#31128"
 msgid "Contributors"
@@ -503,23 +503,23 @@ msgstr "協力者"
 
 msgctxt "#31129"
 msgid "General settings applying to all areas of the skin."
-msgstr "このスキンのすべての範囲に一般設定を適用する。"
+msgstr "スキンのすべての領域に適用される一般設定です。"
 
 msgctxt "#31130"
 msgid "Main menu-related settings: Configure the home screen to your likings."
-msgstr "メインメニュー関連設定: 好きなようにホーム画面を設定できます。"
+msgstr "メインメニュー関連の設定：好みに合わせてホーム画面を構成できます。"
 
 msgctxt "#31131"
 msgid "Choose skin fanart pack"
-msgstr "スキンのファンアートパック選択"
+msgstr "スキンのファンアートパックを選択"
 
 msgctxt "#31132"
 msgid "Select Program"
-msgstr "プログラム選択"
+msgstr "プログラムを選択"
 
 msgctxt "#31133"
 msgid "Select Resolution"
-msgstr "解像度選択"
+msgstr "解像度を選択"
 
 msgctxt "#31134"
 msgid "Remaining"
@@ -531,7 +531,7 @@ msgstr "バイナリー"
 
 msgctxt "#31136"
 msgid "Click here to see latest changes..."
-msgstr "ここをクリックして最近の変更を見る..."
+msgstr "ここをクリックして最新の変更を表示..."
 
 #. Label to show PVR info page
 msgctxt "#31137"
@@ -555,7 +555,7 @@ msgstr "ピクセル形式"
 
 msgctxt "#31141"
 msgid "Changes for version"
-msgstr "バージョン変更"
+msgstr "変更点：バージョン"
 
 msgctxt "#31142"
 msgid "Play speed"
@@ -563,23 +563,23 @@ msgstr "再生速度"
 
 msgctxt "#31143"
 msgid "You did not set up PVR yet. In order to use PVR, choose a PVR client addon and configure it. Please visit http://kodi.wiki/view/PVR to learn more."
-msgstr "まだPVRを設定していません。PVRを使用するには、PVRクライアントアドオンを選択して設定します。詳細については、http://kodi.wiki/view/PVR をご覧ください。"
+msgstr "まだPVRが設定されていません。PVRを使用するには、PVRクライアントアドオンを選択して設定してください。詳細は http://kodi.wiki/view/PVR をご覧ください。"
 
 msgctxt "#31144"
 msgid "Enter add-on browser"
-msgstr "アドオンブラウザー"
+msgstr "アドオンブラウザーを開く"
 
 msgctxt "#31145"
 msgid "Search add-ons"
-msgstr "アドオン選択"
+msgstr "アドオンを検索"
 
 msgctxt "#31146"
 msgid "In cinemas"
-msgstr "映画館にて"
+msgstr "上映中の映画"
 
 msgctxt "#31147"
 msgid "In cinemas soon"
-msgstr "もうすぐ映画館で"
+msgstr "公開予定の映画"
 
 msgctxt "#31148"
 msgid "Categories"
@@ -587,39 +587,39 @@ msgstr "カテゴリー"
 
 msgctxt "#31149"
 msgid "Choose genre fanart pack"
-msgstr ""
+msgstr "ジャンルのファンアートパックを選択"
 
 msgctxt "#31150"
 msgid "Origin"
-msgstr "オリジン"
+msgstr "提供元"
 
 msgctxt "#31151"
 msgid "Unwatched music videos"
-msgstr "未視聴なミュージックビデオ"
+msgstr "未視聴のミュージックビデオ"
 
 msgctxt "#31152"
 msgid "Random music videos"
-msgstr "ランダムミュージックビデオ"
+msgstr "ランダムなミュージックビデオ"
 
 msgctxt "#31153"
 msgid "You do not have any add-ons of this type installed. Enter the add-on browser to download add-ons created by our community."
-msgstr "この種類のアドオンはインストールされていません。アドオンブラウザを使用して、私たちのコミュニティによって作成されたアドオンをダウンロードしてください。"
+msgstr "この種類のアドオンはインストールされていません。アドオンブラウザーを開いて、コミュニティが作成したアドオンをダウンロードしてください。"
 
 msgctxt "#31154"
 msgid "Press OK to switch between locations"
-msgstr "OKを押して場所を切り替える"
+msgstr "OKを押して地域を切り替え"
 
 msgctxt "#31155"
 msgid "No bookmarks created yet."
-msgstr "ブックマークをまだ作成していません。"
+msgstr "ブックマークはまだ作成されていません。"
 
 msgctxt "#31156"
 msgid "Choose background pattern"
-msgstr "背景のパターン選択"
+msgstr "背景パターンを選択"
 
 msgctxt "#31157"
 msgid "Edit categories"
-msgstr "カテゴリー編集"
+msgstr "カテゴリーを編集"
 
 msgctxt "#31158"
 msgid "Touch mode"
@@ -631,7 +631,7 @@ msgstr "アートワーク"
 
 msgctxt "#31160"
 msgid "Show media flags"
-msgstr "メディアのフラグを表示"
+msgstr "メディアフラグを表示"
 
 msgctxt "#31161"
 msgid "Numeric pad"
@@ -639,7 +639,7 @@ msgstr "テンキー"
 
 msgctxt "#31162"
 msgid "Play your personal games or download one of the many game add-ons from the official repository."
-msgstr "ゲームで遊ぶ、[CR]もしくは公式レポジトリからたくさんあるゲームのアドオンをダウンロードしてみる。"
+msgstr "手持ちのゲームをプレイしたり、公式リポジトリからさまざまなゲームアドオンをダウンロードしたりできます。"
 
 msgctxt "#31163"
 msgid "Show Fanart background"
@@ -648,7 +648,7 @@ msgstr "背景にファンアートを表示"
 #. Choose profile identifier
 msgctxt "#31164"
 msgid "Choose kind of profile identification"
-msgstr "プロファイルの確認と種類を選択"
+msgstr "プロファイルの識別方法を選択"
 
 #. Label for the kind of profile identification
 msgctxt "#31165"
@@ -663,12 +663,12 @@ msgstr "プロファイルアバター"
 #. Label of a setting
 msgctxt "#31167"
 msgid "Animate background"
-msgstr "アニメーション背景"
+msgstr "背景をアニメーション表示"
 
 #. Label of a setting
 msgctxt "#31168"
 msgid "Show posters instead of thumbs for musicvideos"
-msgstr "ミュージックビデオのサムネイルの代わりにポスターを表示する"
+msgstr "ミュージックビデオでサムネイルの代わりにポスターを表示"
 
 #. Description label for skin settings area
 msgctxt "#31169"
@@ -678,12 +678,12 @@ msgstr "アートワーク関連の設定。"
 #. Label for OSD settings category
 msgctxt "#31170"
 msgid "On screen display"
-msgstr "画面上に表示"
+msgstr "画面表示（OSD）"
 
 #. Helper text for the label of OSD settings category
 msgctxt "#31171"
 msgid "On screen display (OSD) related settings"
-msgstr "オンスクリーンディスプレイ(OSD)関連の設定"
+msgstr "オンスクリーンディスプレイ（OSD）関連の設定。"
 
 #. Setting Automatically close video OSD
 msgctxt "#31172"
@@ -693,50 +693,50 @@ msgstr "ビデオOSDを自動的に閉じる"
 #. Setting auto close time for video osd
 msgctxt "#31173"
 msgid "Video OSD autoclose time (seconds)"
-msgstr "ビデオOSDを自動的に閉じるまでの時間(秒)"
+msgstr "ビデオOSDを自動的に閉じるまでの時間（秒）"
 
 #. Setting to control what happens when clicking a music album on the home screen
 msgctxt "#31174"
 msgid "Default select action for albums on the home screen"
-msgstr "ホーム画面のアルバムのデフォルトの選択アクション"
+msgstr "ホーム画面でアルバムを選択したときのデフォルト動作"
 
 #. Setting to control what happens when clicking a TV show on the home screen
 msgctxt "#31175"
 msgid "Default select action for TV shows on the home screen"
-msgstr "ホーム画面上のテレビ番組のデフォルトの選択アクション"
+msgstr "ホーム画面でテレビ番組を選択したときのデフォルト動作"
 
 #. Setting to control what happens when clicking a movie set on the home screen
 msgctxt "#31176"
 msgid "Default select action for movie sets on the home screen"
-msgstr "ホーム画面でのムービーセットのデフォルトの選択アクション"
+msgstr "ホーム画面で映画セットを選択したときのデフォルト動作"
 
 msgctxt "#31177"
 msgid "Choose weather icon pack"
-msgstr ""
+msgstr "天気アイコンパックを選択"
 
 msgctxt "#31178"
 msgid "In cinemas (Skin Info Service)"
-msgstr ""
+msgstr "上映中（Skin Info Service）"
 
 msgctxt "#31179"
 msgid "Next aired (Skin Info Service)"
-msgstr ""
+msgstr "次回の放送（Skin Info Service）"
 
 # empty strings from id 31177 to 31596
 #. Button to select Player Process Info window
 msgctxt "#31597"
 msgid "Player info"
-msgstr "プレイヤー詳細"
+msgstr "プレーヤー情報"
 
 #. Label to show player cache
 msgctxt "#31598"
 msgid "Player cache"
-msgstr ""
+msgstr "プレーヤーキャッシュ"
 
 #. Label to show the video codec name
 msgctxt "#31599"
 msgid "Audio decoder"
-msgstr ""
+msgstr "オーディオデコーダー"
 
 # empty strings from id 31170 to 31599
 #. Label to show the video codec name
@@ -747,12 +747,12 @@ msgstr "ビデオコーデック"
 #. Label to show the video resolution
 msgctxt "#31601"
 msgid "Video resolution"
-msgstr "ビデオの解像度"
+msgstr "ビデオ解像度"
 
 #. Label to show the video aspect
 msgctxt "#31602"
 msgid "Video aspect"
-msgstr "ビデオ アスペクト"
+msgstr "ビデオのアスペクト比"
 
 #. Label to show the video bitrate
 msgctxt "#31603"
@@ -802,27 +802,27 @@ msgstr "システム"
 #. Audio channels
 msgctxt "#31612"
 msgid "channels"
-msgstr ""
+msgstr "チャンネル"
 
 #. Label to show the subtitle decoder name
 msgctxt "#31613"
 msgid "Subtitle decoder"
-msgstr ""
+msgstr "字幕デコーダー"
 
 #. Label to show the subtitle codec name
 msgctxt "#31614"
 msgid "Subtitle codec"
-msgstr ""
+msgstr "字幕コーデック"
 
 #. Label to show the subtitle language
 msgctxt "#31615"
 msgid "Subtitle language"
-msgstr ""
+msgstr "字幕言語"
 
 #. Label shown while playback waits for the audio device to lock on to a new audio format
 msgctxt "#31616"
 msgid "Waiting for audio"
-msgstr ""
+msgstr "音声出力を待機中"
 
 #~ msgctxt "#31025"
 #~ msgid "No favourites found. You can add any item from media views to this list by using the context menu."
