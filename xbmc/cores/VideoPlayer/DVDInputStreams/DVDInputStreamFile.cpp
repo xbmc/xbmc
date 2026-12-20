@@ -14,6 +14,12 @@
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
 
+#include <cerrno>
+
+#ifdef TARGET_POSIX
+#include "platform/posix/ConvUtils.h"
+#endif
+
 using namespace KODI;
 using namespace XFILE;
 
@@ -93,10 +99,16 @@ int CDVDInputStreamFile::Read(uint8_t* buf, int buf_size)
 {
   if(!m_pFile) return -1;
 
+  SetLastError(0);
   ssize_t ret = m_pFile->Read(buf, buf_size);
 
   if (ret < 0)
+  {
+    // EIO lasts until a seek; any other error, such as a stalled read, can recover
+    if (GetLastError() == EIO)
+      m_eof = true;
     return -1; // player will retry read in case of error until playback is stopped
+  }
 
   /* we currently don't support non completing reads */
   if (ret == 0)
