@@ -101,6 +101,7 @@
 #include <androidjni/MediaStore.h>
 #include <androidjni/NetworkInfo.h>
 #include <androidjni/PackageManager.h>
+#include <androidjni/PowerManager.h>
 #include <androidjni/Resources.h>
 #include <androidjni/System.h>
 #include <androidjni/SystemClock.h>
@@ -313,11 +314,11 @@ private:
 
 bool isDeviceInteractive()
 {
-  const jhobject powerManager = CXBMCApp::getSystemService("power");
+  CJNIPowerManager powerManager = CXBMCApp::getSystemService(CJNIContext::POWER_SERVICE);
   if (!powerManager)
     return false;
 
-  return call_method<jboolean>(powerManager, "isInteractive", "()Z") != JNI_FALSE;
+  return powerManager.isInteractive();
 }
 } // namespace
 
