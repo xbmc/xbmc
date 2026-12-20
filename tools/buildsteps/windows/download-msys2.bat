@@ -43,12 +43,22 @@ set hash_file=%instdir%\%msys2%\installed_hash.txt
 for /f "delims=" %%a in ('PowerShell "Get-FileHash %~nx0 | Select-Object -ExpandProperty Hash"') do set hash=%%a
 
 :: remove MSYS2 install if the installed hash is unknown (installed_hash.txt not found)
-if not exist %hash_file% if exist "%instdir%\%msys2%" rmdir "%instdir%\%msys2%" /S /Q
+if not exist %hash_file% if exist "%instdir%\%msys2%" (
+  echo -------------------------------------------------------------------------------
+  echo.- The existing installation doesn't have a script hash file. Deleting.
+  echo -------------------------------------------------------------------------------
+  rmdir "%instdir%\%msys2%" /S /Q
+)
 
 :: remove MSYS2 install if the installed hash is different from the current hash
 if exist %hash_file% (
   set /p installed_hash=<%hash_file%
-  if not !installed_hash!==%hash% rmdir "%instdir%\%msys2%" /S /Q
+  if not !installed_hash!==%hash% (
+    echo -------------------------------------------------------------------------------
+	echo.- The script hash of the existing installation doesn't match the current script. Deleting.
+    echo -------------------------------------------------------------------------------
+    rmdir "%instdir%\%msys2%" /S /Q
+  )
 )
 
 :: if KODI_MIRROR is not set externally to this script, set it to the default mirror URL
@@ -93,7 +103,7 @@ if exist "%downloaddir%\%msysfile%" (
     ) else (
         GOTO unpack
     )
-    )
+)
 
 :download
 if exist "%downloaddir%\%msysfile%" del "%downloaddir%\%msysfile%"
@@ -117,7 +127,7 @@ if exist "%downloaddir%\%msysfile%" del "%downloaddir%\%msysfile%"
         echo ERROR: Unable to download msys2!
         exit /B 1
     )
-
+	
     call :verifyMsysHash "%downloaddir%\%msysfile%"
     if errorlevel 1 (
         if %usemirror%==yes (
