@@ -495,8 +495,8 @@ void CGUIDialogFileBrowser::Update(const std::string &strDirectory)
     if (!m_addSourceSection && CServiceBroker::GetMediaManager().CanAddLocalDrive())
     {
       auto deviceItem = std::make_shared<CFileItem>(
+          ADD_DEVICE_FOLDER_PATH,
           CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(1045));
-      deviceItem->SetPath(ADD_DEVICE_FOLDER_PATH);
       deviceItem->SetFolder(true);
       m_vecItems->Add(deviceItem);
     }
