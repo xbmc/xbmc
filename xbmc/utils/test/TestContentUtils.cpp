@@ -31,8 +31,7 @@ constexpr const char* PLAYLIST_PATH{
  */
 CFileItem GetPlayedMovie()
 {
-  CFileItem movie;
-  movie.SetPath(MOVIE_PATH);
+  CFileItem movie{MOVIE_PATH, false};
   movie.SetArt("poster", "image://poster.jpg/");
 
   CVideoInfoTag* tag{movie.GetVideoInfoTag()};

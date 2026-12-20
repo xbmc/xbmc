@@ -976,8 +976,7 @@ const LocalArtTest local_art_tests[] = {
 
 TEST_P(TestLocalArt, GetLocalArt)
 {
-  CFileItem item;
-  item.SetPath(GetParam().file);
+  CFileItem item{GetParam().file, false};
   CVideoInfoTag* tag{item.GetVideoInfoTag()};
   tag->m_iSeason = GetParam().season;
   tag->m_iEpisode = GetParam().episode;
