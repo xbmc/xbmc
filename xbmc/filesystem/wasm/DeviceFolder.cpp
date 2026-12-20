@@ -195,8 +195,7 @@ bool CDeviceFolderDirectory::GetDirectory(const CURL& url, CFileItemList& items)
       continue;
 
     const bool isDir = fields[0] == "d";
-    auto item = std::make_shared<CFileItem>(fields[4]);
-    item->SetPath(base + fields[3] + (isDir ? "/" : ""));
+    auto item = std::make_shared<CFileItem>(base + fields[3] + (isDir ? "/" : ""), fields[4]);
     item->SetFolder(isDir);
     if (fields[3].starts_with('.'))
       item->SetProperty("file:hidden", true);
