@@ -124,6 +124,29 @@ public:
     HandleMessages();
   }
 
+  //! Plays video at \p speed on a clock that only moves with Advance()
+  void StartTrickPlay(int speed, std::unique_ptr<IDVDStreamPlayerVideo> videoPlayer)
+  {
+    m_messenger.Init();
+    m_VideoPlayerVideo = std::move(videoPlayer);
+    m_CurrentVideo.id = 0;
+    m_CurrentVideo.inited = true;
+    m_CurrentVideo.syncState = IDVDStreamPlayer::SYNC_INSYNC;
+    m_playSpeed = speed;
+    m_clock.Discontinuity(0.0);
+    m_clock.Pause(true);
+  }
+  //! Plays on for \p time, with the last seek \p sinceSeek ago
+  void Advance(std::chrono::milliseconds time, std::chrono::milliseconds sinceSeek = 0ms)
+  {
+    m_clock.Advance(DVD_MSEC_TO_TIME(static_cast<double>(time.count())));
+    UpdatePlayState(0);
+    HandlePlaySpeed(m_SpeedState.lastabstime +
+                    DVD_MSEC_TO_TIME(static_cast<double>(sinceSeek.count())));
+    HandleMessages();
+  }
+  CProcessInfo& GetProcessInfo() { return *m_processInfo; }
+
   //! Whether settings are kept for \p item as it closes
   bool InvokeUpdateClosingItem(CFileItem& item)
   {
@@ -602,7 +625,107 @@ public:
 private:
   bool m_isStreaming{false};
 };
+
+class CTestSeekDemux : public CTestDemux
+{
+public:
+  explicit CTestSeekDemux(int& seeks) : m_seeks(seeks) {}
+  int GetStreamLength() override { return 3600000; }
+  bool SeekTime(double time, bool backwards = false, double* startpts = nullptr) override
+  {
+    ++m_seeks;
+    if (startpts)
+      *startpts = DVD_MSEC_TO_TIME(time);
+    return true;
+  }
+
+private:
+  int& m_seeks;
+};
+
+//! Shows the frame at \p pts until told otherwise, like a decoder yet to output one after a flush
+class CTestStreamPlayerVideo : public IDVDStreamPlayerVideo
+{
+public:
+  CTestStreamPlayerVideo(CProcessInfo& processInfo, const double& pts)
+    : IDVDStreamPlayerVideo(processInfo),
+      m_pts(pts)
+  {
+  }
+  bool OpenStream(CDVDStreamInfo hint) override { return true; }
+  void CloseStream(bool bWaitForBuffers) override {}
+  void Flush(bool sync) override {}
+  void FlushMessages() override {}
+  bool AcceptsData() const override { return true; }
+  bool HasData() const override { return true; }
+  bool IsInited() const override { return true; }
+  bool IsStalled() const override { return false; }
+  void SendMessage(std::shared_ptr<CDVDMsg> pMsg, int priority = 0) override {}
+  void EnableSubtitle(bool bEnable) override {}
+  bool IsSubtitleEnabled() override { return false; }
+  double GetSubtitleDelay() override { return 0.0; }
+  void SetSubtitleDelay(double delay) override {}
+  double GetCurrentPts() override { return m_pts; }
+  double GetOutputDelay() override { return 0.0; }
+  std::string GetPlayerInfo() override { return {}; }
+  int GetVideoBitrate() override { return 0; }
+  void SetSpeed(int iSpeed) override {}
+
+private:
+  const double& m_pts;
+};
 } // namespace
+
+TEST_F(TestVideoPlayer, FastForwardWaitsForAFrameFromAfterTheSeek)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  int seeks{0};
+  double pts{DVD_MSEC_TO_TIME(1000)};
+  player.SetInputStream(std::make_shared<CTestInputStream>(DVDSTREAM_TYPE_FILE, CFileItem()));
+  player.SetDemuxer(std::make_unique<CTestSeekDemux>(seeks));
+  player.StartTrickPlay(32 * DVD_PLAYSPEED_NORMAL,
+                        std::make_unique<CTestStreamPlayerVideo>(player.GetProcessInfo(), pts));
+
+  player.Advance(10s);
+  ASSERT_EQ(1, seeks);
+
+  // the frame from before the seek stays on screen while the decoder restarts
+  for (int i = 0; i < 5; ++i)
+    player.Advance(5s);
+  EXPECT_EQ(1, seeks);
+
+  // another one from before the seek is shown late
+  pts = DVD_MSEC_TO_TIME(2000);
+  player.Advance(5s);
+  EXPECT_EQ(1, seeks);
+
+  // the first one from after the seek
+  pts = DVD_MSEC_TO_TIME(11000);
+  player.Advance(5s);
+  EXPECT_EQ(2, seeks);
+}
+
+TEST_F(TestVideoPlayer, FastForwardSeeksAgainWhenNoFrameArrives)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  int seeks{0};
+  const double pts{DVD_MSEC_TO_TIME(1000)};
+  player.SetInputStream(std::make_shared<CTestInputStream>(DVDSTREAM_TYPE_FILE, CFileItem()));
+  player.SetDemuxer(std::make_unique<CTestSeekDemux>(seeks));
+  player.StartTrickPlay(32 * DVD_PLAYSPEED_NORMAL,
+                        std::make_unique<CTestStreamPlayerVideo>(player.GetProcessInfo(), pts));
+
+  player.Advance(10s);
+  ASSERT_EQ(1, seeks);
+
+  player.Advance(5s, 1999ms);
+  EXPECT_EQ(1, seeks);
+
+  player.Advance(5s, 2s);
+  EXPECT_EQ(2, seeks);
+}
 
 TEST_F(TestVideoPlayer, IsStreamingLocalFileReturnsFalse)
 {
