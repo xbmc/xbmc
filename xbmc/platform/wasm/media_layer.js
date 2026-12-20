@@ -53,51 +53,18 @@ mergeInto(LibraryManager.library, {
       var rect = WasmMediaLayer.rect;
       var sx = canvas.width > 0 ? box.width / canvas.width : 1;
       var sy = canvas.height > 0 ? box.height / canvas.height : 1;
-      var left = box.left + (rect ? rect.x * sx : 0);
-      var top = box.top + (rect ? rect.y * sy : 0);
-      var width = rect ? rect.width * sx : box.width;
-      var height = rect ? rect.height * sy : box.height;
-
-      // Only part of the picture is shown: size the element so that part lands on the video
-      // area, and clip the rest away.
-      var src = rect ? rect.source : null;
-      var srcWidth = src ? src.x2 - src.x1 : 1;
-      var srcHeight = src ? src.y2 - src.y1 : 1;
-      if (src && srcWidth > 0 && srcHeight > 0 && (srcWidth < 1 || srcHeight < 1))
-      {
-        var fullWidth = width / srcWidth;
-        var fullHeight = height / srcHeight;
-        var cutLeft = src.x1 * fullWidth;
-        var cutTop = src.y1 * fullHeight;
-        video.style.left = (left - cutLeft) + 'px';
-        video.style.top = (top - cutTop) + 'px';
-        video.style.width = fullWidth + 'px';
-        video.style.height = fullHeight + 'px';
-        video.style.clipPath = 'inset(' + cutTop + 'px ' + (fullWidth - cutLeft - width) + 'px ' +
-                               (fullHeight - cutTop - height) + 'px ' + cutLeft + 'px)';
-        return;
-      }
-
-      video.style.left = left + 'px';
-      video.style.top = top + 'px';
-      video.style.width = width + 'px';
-      video.style.height = height + 'px';
-      video.style.clipPath = '';
+      video.style.left = (box.left + (rect ? rect.x * sx : 0)) + 'px';
+      video.style.top = (box.top + (rect ? rect.y * sy : 0)) + 'px';
+      video.style.width = (rect ? rect.width * sx : box.width) + 'px';
+      video.style.height = (rect ? rect.height * sy : box.height) + 'px';
     },
   },
 
   wasm_media_set_display_rect__deps : [ '$WasmMediaLayer' ],
   wasm_media_set_display_rect__proxy : 'sync',
-  wasm_media_set_display_rect : function(x, y, width, height, sourceX1, sourceY1, sourceX2,
-                                         sourceY2) {
-    WasmMediaLayer.rect = width > 0 && height > 0 ? {
-      x : x,
-      y : y,
-      width : width,
-      height : height,
-      source : {x1 : sourceX1, y1 : sourceY1, x2 : sourceX2, y2 : sourceY2}
-    }
-                                                  : null;
+  wasm_media_set_display_rect : function(x, y, width, height) {
+    WasmMediaLayer.rect =
+        width > 0 && height > 0 ? {x : x, y : y, width : width, height : height} : null;
     WasmMediaLayer.placeAll();
   },
 });

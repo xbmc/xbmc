@@ -14,8 +14,6 @@
 #include "windowing/WinSystem.h"
 #include "windowing/gbm/drm/DRMAtomic.h"
 
-#include <algorithm>
-#include <cmath>
 #include <utility>
 
 using namespace KODI::WINDOWING::GBM;
@@ -212,9 +210,7 @@ void CVideoLayerBridgeDRMPRIME::Configure(CVideoBufferDRMPRIME* buffer)
     m_DRM->AddProperty(plane, "COLOR_RANGE", colorRange.value());
 }
 
-void CVideoLayerBridgeDRMPRIME::SetVideoPlane(CVideoBufferDRMPRIME* buffer,
-                                              const CRect& srcRect,
-                                              const CRect& destRect)
+void CVideoLayerBridgeDRMPRIME::SetVideoPlane(CVideoBufferDRMPRIME* buffer, const CRect& destRect)
 {
   auto plane = m_DRM->GetVideoPlane();
   if (!plane)
@@ -223,24 +219,12 @@ void CVideoLayerBridgeDRMPRIME::SetVideoPlane(CVideoBufferDRMPRIME* buffer,
   if (!PrepareBuffer(buffer))
     return;
 
-  // The source is 16.16 fixed point, held inside the buffer: a picture cut to its content or
-  // to the screen's shape shows only part of it.
-  const float width = static_cast<float>(buffer->GetWidth());
-  const float height = static_cast<float>(buffer->GetHeight());
-  const CRect src = srcRect.IsEmpty() ? CRect(0.0f, 0.0f, width, height) : srcRect;
-  const auto fixed = [](float value, float limit)
-  { return static_cast<uint64_t>(std::lround(std::clamp(value, 0.0f, limit) * 65536.0f)); };
-  const uint64_t srcX = fixed(src.x1, width);
-  const uint64_t srcY = fixed(src.y1, height);
-  const uint64_t srcW = fixed(src.x2, width) - srcX;
-  const uint64_t srcH = fixed(src.y2, height) - srcY;
-
   m_DRM->AddProperty(plane, "FB_ID", m_fb_id);
   m_DRM->AddProperty(plane, "CRTC_ID", m_DRM->GetCrtc()->GetCrtcId());
-  m_DRM->AddProperty(plane, "SRC_X", srcX);
-  m_DRM->AddProperty(plane, "SRC_Y", srcY);
-  m_DRM->AddProperty(plane, "SRC_W", srcW);
-  m_DRM->AddProperty(plane, "SRC_H", srcH);
+  m_DRM->AddProperty(plane, "SRC_X", 0);
+  m_DRM->AddProperty(plane, "SRC_Y", 0);
+  m_DRM->AddProperty(plane, "SRC_W", buffer->GetWidth() << 16);
+  m_DRM->AddProperty(plane, "SRC_H", buffer->GetHeight() << 16);
   m_DRM->AddProperty(plane, "CRTC_X", static_cast<int32_t>(destRect.x1) & ~1);
   m_DRM->AddProperty(plane, "CRTC_Y", static_cast<int32_t>(destRect.y1) & ~1);
   m_DRM->AddProperty(plane, "CRTC_W", (static_cast<uint32_t>(destRect.Width()) + 1) & ~1);

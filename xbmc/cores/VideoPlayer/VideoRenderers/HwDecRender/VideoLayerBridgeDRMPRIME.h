@@ -37,10 +37,7 @@ public:
   void Disable() override;
 
   virtual void Configure(CVideoBufferDRMPRIME* buffer);
-  //! \brief Show \p srcRect of \p buffer, in the buffer's own pixels, at \p destRect on screen.
-  virtual void SetVideoPlane(CVideoBufferDRMPRIME* buffer,
-                             const CRect& srcRect,
-                             const CRect& destRect);
+  virtual void SetVideoPlane(CVideoBufferDRMPRIME* buffer, const CRect& destRect);
   virtual void UpdateVideoPlane();
 
 protected:

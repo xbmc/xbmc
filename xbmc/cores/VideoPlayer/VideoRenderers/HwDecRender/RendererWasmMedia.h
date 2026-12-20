@@ -42,6 +42,5 @@ protected:
 
 private:
   CRect m_placedRect;
-  CRect m_placedSource;
   bool m_configured{false};
 };
