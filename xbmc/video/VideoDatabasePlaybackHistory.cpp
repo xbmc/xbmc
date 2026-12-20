@@ -22,6 +22,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 
 namespace
 {
@@ -29,12 +30,18 @@ namespace fs = std::filesystem;
 
 constexpr const char* HAS_HISTORY =
     "(f.playCount > 0 OR LENGTH(f.lastPlayed) > 0 OR b.idBookmark IS NOT NULL)";
-constexpr const char* IN_LIBRARY = "(EXISTS (SELECT 1 FROM movie WHERE idFile=f.idFile) OR "
-                                   "EXISTS (SELECT 1 FROM episode WHERE idFile=f.idFile) OR "
-                                   "EXISTS (SELECT 1 FROM musicvideo WHERE idFile=f.idFile) OR "
-                                   "EXISTS (SELECT 1 FROM videoversion WHERE idFile=f.idFile))";
 constexpr const char* FILES = "FROM path p JOIN files f ON p.idPath=f.idPath "
                               "LEFT JOIN bookmark b ON b.idFile=f.idFile AND b.type=1 ";
+
+std::string InLibrary(std::string_view fileId = "f.idFile", std::string_view lock = "")
+{
+  // MySQL's FOR UPDATE applies only to the query block that contains it.
+  return StringUtils::Format("(EXISTS (SELECT 1 FROM movie WHERE idFile={0}{1}) OR "
+                             "EXISTS (SELECT 1 FROM episode WHERE idFile={0}{1}) OR "
+                             "EXISTS (SELECT 1 FROM musicvideo WHERE idFile={0}{1}) OR "
+                             "EXISTS (SELECT 1 FROM videoversion WHERE idFile={0}{1}))",
+                             fileId, lock);
+}
 
 bool SeparateFolders(const std::string& source, const std::string& destination)
 {
@@ -108,7 +115,7 @@ std::optional<std::set<std::string>> CVideoDatabase::GetPlaybackHistoryRoots(
   try
   {
     if (!ResultQuery(PrepareSQL("SELECT DISTINCT p.strPath %sWHERE %s AND NOT %s", FILES,
-                                HAS_HISTORY, IN_LIBRARY)))
+                                HAS_HISTORY, InLibrary().c_str())))
       return {};
 
     while (!m_pDS->eof())
@@ -164,10 +171,11 @@ std::optional<CVideoDatabase::PlaybackHistoryPlan> CVideoDatabase::MatchPlayback
   PlaybackHistoryPlan plan;
   plan.source = source;
   plan.destination = destination;
+  const std::string inLibrary{InLibrary()};
   const std::unique_ptr<dbiplus::Dataset> rows{m_pDB->CreateDataset()};
   if (!rows->query(PrepareSQL("SELECT p.strPath, f.strFilename, f.idFile, %s, %s %s"
                               "WHERE SUBSTR(p.strPath,1,%i)='%s'",
-                              HAS_HISTORY, IN_LIBRARY, FILES,
+                              HAS_HISTORY, inLibrary.c_str(), FILES,
                               static_cast<int>(StringUtils::utf8_strlen(source)), source.c_str())))
     return {};
 
@@ -209,7 +217,7 @@ std::optional<CVideoDatabase::PlaybackHistoryPlan> CVideoDatabase::MatchPlayback
             "SELECT p.strPath, f.strFilename, %s, %s FROM path p "
             "LEFT JOIN files f ON p.idPath=f.idPath AND f.strFilename='%s' "
             "LEFT JOIN bookmark b ON b.idFile=f.idFile AND b.type=1 WHERE p.strPath='%s'",
-            HAS_HISTORY, IN_LIBRARY, filename.c_str(), folder.c_str())))
+            HAS_HISTORY, inLibrary.c_str(), filename.c_str(), folder.c_str())))
       return {};
 
     if (rows->num_rows() > 1 ||
@@ -234,24 +242,27 @@ bool CVideoDatabase::CopyPlaybackHistory(int sourceId, const std::string& target
     return false;
 
   // SQLite already holds the write lock. On MySQL, read the current destination by name
-  // in case another client created or played it after the transaction's snapshot.
+  // in case another client created, played or scanned it after the transaction's snapshot.
   std::string folder;
   std::string filename;
   SplitPath(target, folder, filename);
-  const std::string query{
-      PrepareSQL("SELECT src.playCount, src.lastPlayed, resume.idBookmark, f.idFile, %s %s"
-                 "JOIN files src ON src.idFile=%i "
-                 "LEFT JOIN bookmark resume ON resume.idFile=src.idFile AND resume.type=1 "
-                 "WHERE p.strPath='%s' AND f.strFilename='%s'%s",
-                 HAS_HISTORY, FILES, sourceId, folder.c_str(), filename.c_str(),
-                 m_sqlite ? "" : " FOR UPDATE")};
+  const char* lock = m_sqlite ? "" : " FOR UPDATE";
+  const std::string inLibrary{InLibrary(std::to_string(id), lock)};
+  const std::string query{PrepareSQL(
+      "SELECT src.playCount, src.lastPlayed, resume.idBookmark, f.idFile, %s, %s %s"
+      "JOIN files src ON src.idFile=%i "
+      "LEFT JOIN bookmark resume ON resume.idFile=src.idFile AND resume.type=1 "
+      "WHERE p.strPath='%s' AND f.strFilename='%s'%s",
+      HAS_HISTORY, inLibrary.c_str(), FILES, sourceId, folder.c_str(), filename.c_str(), lock)};
   if (!m_pDS->query(query) || m_pDS->num_rows() != 1 || m_pDS->fv(3).get_asInt() != id ||
-      m_pDS->fv(4).get_asInt())
+      m_pDS->fv(4).get_asInt() || m_pDS->fv(5).get_asInt())
     return false;
 
-  // SetPlayCount supplies today's date if none was recorded and announces before commit.
+  // MySQL reports zero changed rows for a resume-only file with no count or date to copy.
   const bool hasPlayback{m_pDS->fv(0).get_asInt() > 0 || !m_pDS->fv(1).get_asString().empty()};
   const bool hasResume{!m_pDS->fv(2).get_isNull()};
+
+  // SetPlayCount supplies today's date if none was recorded and announces before commit.
   const std::string count{m_pDS->fv(0).get_isNull() ? "NULL"
                                                     : std::to_string(m_pDS->fv(0).get_asInt())};
   const std::string date{
@@ -264,13 +275,14 @@ bool CVideoDatabase::CopyPlaybackHistory(int sourceId, const std::string& target
            GetSingleValueInt(m_sqlite ? "SELECT changes()" : "SELECT ROW_COUNT()") == 1;
   };
 
-  // MySQL reports zero changed rows for a resume-only file with no count or date to copy.
+  // READ COMMITTED allows a scan to insert a library row even after the locking read.
   if (hasPlayback &&
       !writeOne("UPDATE files SET playCount=" + count + ", lastPlayed=" + date +
                 PrepareSQL(" WHERE idFile=%i AND COALESCE(playCount,0)<=0 "
                            "AND COALESCE(LENGTH(lastPlayed),0)=0 "
-                           "AND NOT EXISTS (SELECT 1 FROM bookmark WHERE idFile=%i AND type=1)",
-                           id, id)))
+                           "AND NOT EXISTS (SELECT 1 FROM bookmark WHERE idFile=%i AND type=1) "
+                           "AND NOT %s",
+                           id, id, inLibrary.c_str())))
     return false;
 
   if (!hasResume)
@@ -281,8 +293,8 @@ bool CVideoDatabase::CopyPlaybackHistory(int sourceId, const std::string& target
       "INSERT INTO bookmark (idFile,timeInSeconds,totalTimeInSeconds,player,playerState,type) "
       "SELECT %i,src.timeInSeconds,src.totalTimeInSeconds,src.player,src.playerState,src.type "
       "FROM bookmark src LEFT JOIN bookmark dst ON dst.idFile=%i AND dst.type=1 "
-      "WHERE src.idFile=%i AND src.type=1 AND dst.idBookmark IS NULL",
-      id, id, sourceId));
+      "WHERE src.idFile=%i AND src.type=1 AND dst.idBookmark IS NULL AND NOT %s",
+      id, id, sourceId, inLibrary.c_str()));
 }
 
 bool CVideoDatabase::RestorePlaybackHistory(const PlaybackHistoryPlan& plan)
