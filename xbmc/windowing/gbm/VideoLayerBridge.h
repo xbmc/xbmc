@@ -20,6 +20,8 @@ class CVideoLayerBridge
 public:
   virtual ~CVideoLayerBridge() = default;
   virtual void Disable() {}
+  //! \brief The commit that was to present the queued frame failed its test
+  virtual void CommitRefused() {}
 };
 
 } // namespace GBM

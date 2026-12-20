@@ -10,9 +10,14 @@
 
 #include "cores/VideoPlayer/Buffers/DmaBufIdentityCache.h"
 #include "cores/VideoPlayer/Interface/StreamInfo.h"
+#include "utils/Geometry.h"
 #include "windowing/gbm/VideoLayerBridge.h"
 
+#include <cstdint>
 #include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
 
 #include <drm_mode.h>
 
@@ -23,7 +28,8 @@ namespace WINDOWING
 namespace GBM
 {
 class CDRMAtomic;
-}
+class CDRMPlane;
+} // namespace GBM
 } // namespace WINDOWING
 } // namespace KODI
 
@@ -35,10 +41,14 @@ public:
   CVideoLayerBridgeDRMPRIME(std::shared_ptr<KODI::WINDOWING::GBM::CDRMAtomic> drm);
   ~CVideoLayerBridgeDRMPRIME() override;
   void Disable() override;
+  void CommitRefused() override;
 
   virtual void Configure(CVideoBufferDRMPRIME* buffer);
   virtual void SetVideoPlane(CVideoBufferDRMPRIME* buffer, const CRect& destRect);
   virtual void UpdateVideoPlane();
+
+  //! \brief Whether the video plane refused to show pictures of this size
+  bool Refuses(uint32_t width, uint32_t height) const;
 
 protected:
   std::shared_ptr<KODI::WINDOWING::GBM::CDRMAtomic> m_DRM;
@@ -46,7 +56,7 @@ protected:
 private:
   void Acquire(CVideoBufferDRMPRIME* buffer, uint32_t fbId);
   void Release(CVideoBufferDRMPRIME* buffer);
-  bool PrepareBuffer(CVideoBufferDRMPRIME* buffer);
+  uint32_t PrepareBuffer(CVideoBufferDRMPRIME* buffer);
   //! \brief Convert the buffer's descriptor to a framebuffer; 0 on failure.
   uint32_t CreateFramebuffer(CVideoBufferDRMPRIME* buffer);
 
@@ -57,4 +67,21 @@ private:
   CVideoBufferDRMPRIME* m_prev_buffer = nullptr;
   uint32_t m_fb_id{0};
   uint32_t m_prev_fb_id{0};
+
+  using Properties = std::vector<std::pair<const char*, uint64_t>>;
+
+  bool AddPlaneProperties(KODI::WINDOWING::GBM::CDRMPlane* plane,
+                          uint32_t fbId,
+                          CVideoBufferDRMPRIME* buffer,
+                          bool recordRefusal);
+  bool PlaneAccepts(KODI::WINDOWING::GBM::CDRMPlane* plane,
+                    const std::pair<uint32_t, uint32_t>& size,
+                    const Properties& properties,
+                    bool recordRefusal);
+
+  CRect m_destRect;
+  std::optional<std::pair<std::pair<uint32_t, uint32_t>, CRect>> m_tested;
+  bool m_accepted{false};
+
+  std::optional<std::pair<uint32_t, uint32_t>> m_refused;
 };

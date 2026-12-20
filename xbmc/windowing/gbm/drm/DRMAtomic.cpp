@@ -31,6 +31,8 @@ using namespace KODI::WINDOWING::GBM;
 
 void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool videoLayer)
 {
+  m_commitTestRefused = false;
+
   // Declared at function scope so the blob outlives drmModeAtomicCommit.
   // DRM requires the blob to remain alive for the duration of the commit;
   // destroying it before the commit returns leaves the atomic request
@@ -135,6 +137,7 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     m_req->LogAtomicRequest();
 
   auto ret = drmModeAtomicCommit(m_fd, m_req->Get(), flags | DRM_MODE_ATOMIC_TEST_ONLY, nullptr);
+  m_commitTestRefused = ret < 0;
   if (ret < 0)
   {
     CLog::LogF(LOGERROR,
@@ -362,6 +365,17 @@ bool CDRMAtomic::CommitProperty(CDRMObject* object, const char* name, uint64_t v
 
   request.CacheProperties();
   return true;
+}
+
+bool CDRMAtomic::TestProperties(CDRMObject* object,
+                                const std::vector<std::pair<const char*, uint64_t>>& properties)
+{
+  CDRMAtomicRequest request;
+  for (const auto& [name, value] : properties)
+    if (!request.AddProperty(object, name, value))
+      return false;
+
+  return drmModeAtomicCommit(m_fd, request.Get(), DRM_MODE_ATOMIC_TEST_ONLY, nullptr) == 0;
 }
 
 CDRMAtomic::CDRMAtomicRequest::CDRMAtomicRequest() : m_atomicRequest(drmModeAtomicAlloc())
