@@ -28,7 +28,7 @@ PUSHD %~dp0\..\..\..
 SET WORKSPACE=%CD%
 POPD
 
-set msysver=20231026
+set msysver=20261216
 set msys2=msys64
 set arch=x86_64
 set instdir=%WORKSPACE%\project\BuildDependencies
@@ -169,12 +169,12 @@ if not "%usemirror%"=="yes" GOTO preparedirs
     echo.-------------------------------------------------------------------------------
     setlocal EnableDelayedExpansion
 
-    for %%f in (msys,mingw32,mingw64) do (
+    for %%f in (msys,mingw) do (
         set filename=%instdir%\%msys2%\etc\pacman.d\mirrorlist.%%f
         set oldfile=!filename!.old
         if not exist !oldfile! if exist !filename! (
-            set mirror=%MSYS_MIRROR%/repos/%%f
-            if %%f==msys set mirror=!mirror!2/$arch
+            if %%f==msys set mirror=%MSYS_MIRROR%/repos/%%f2/$arch
+			if %%f==mingw set mirror=%MSYS_MIRROR%/repos/$repo
             move !filename! !oldfile!>nul
             for /F "usebackq delims=" %%a in (!oldfile!) do (
                 echo %%a | find /i "server = https://mirror.msys2.org/">nul && (
@@ -254,7 +254,12 @@ if exist %instdir%\%msys2%\usr\bin\make.exe GOTO rebase2
     if exist %instdir%\pacman.sh del %instdir%\pacman.sh
     (
     echo.echo -ne "\033]0;install base system\007"
+	echo.pacman-key --init
+	echo.pacman-key --populate
+	echo.pacman-key --refresh-keys
     echo.pacman --noconfirm -S $(cat /etc/pac-base-new.pk ^| sed -e 's#\\##'^)
+	:: stop gpg-agent and dirmngr, which lock files and prevent msys directory removal
+	echo.GNUPGHOME="/etc/pacman.d/gnupg" gpgconf --kill all
     echo.sleep ^3
     echo.exit
         )>>%instdir%\pacman.sh
