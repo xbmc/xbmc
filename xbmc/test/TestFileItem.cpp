@@ -1393,6 +1393,20 @@ TEST(TestFileItemList, StackSkipsUnchangedFolders)
   XFILE::CDirectory::RemoveRecursive(tempPath);
 }
 
+TEST(TestFileItemList, UpdateItemLeavesTheParentFolderItemAlone)
+{
+  CFileItemList items("musicdb://artists/1/2/");
+  auto parent{std::make_shared<CFileItem>("musicdb://artists/1/", true)};
+  parent->SetLabel("..");
+  items.Add(parent);
+
+  CFileItem artist{"musicdb://artists/1/", true};
+  artist.SetLabel("Artist");
+
+  EXPECT_FALSE(items.UpdateItem(&artist));
+  EXPECT_EQ("..", parent->GetLabel());
+}
+
 TEST(TestFileItemList, AssignKeepsTheListsOwnArt)
 {
   // A directory provider can describe what is being browsed with art on the

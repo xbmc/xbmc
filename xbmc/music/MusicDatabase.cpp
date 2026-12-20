@@ -4115,7 +4115,13 @@ void CMusicDatabase::IncrementPlayCount(const CFileItem& item)
     if (nullptr == m_pDS)
       return;
 
-    int idSong = GetSongIDFromPath(item.GetPath());
+    // The tracks of a cue sheet share their file as their path, so only their tag tells them apart
+    //! @todo Without a song tag, a cue sheet track is looked up by its file, which finds the
+    //! first track of the sheet
+    const CMusicInfoTag* tag{item.HasMusicInfoTag() ? item.GetMusicInfoTag() : nullptr};
+    const int idSong{tag && tag->GetMediaType() == MEDIA::TYPE::SONG && tag->GetDatabaseId() > 0
+                         ? tag->GetDatabaseId()
+                         : GetSongIDFromPath(item.GetPath())};
     std::string strDateNow = CDateTime::GetCurrentDateTime().GetAsDBDateTime();
     std::string sql = PrepareSQL("UPDATE song SET iTimesPlayed = iTimesPlayed+1, lastplayed ='%s' "
                                  "WHERE idSong=%i",
