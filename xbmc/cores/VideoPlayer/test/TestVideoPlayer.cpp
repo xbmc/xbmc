@@ -165,6 +165,7 @@ protected:
   static void TearDownTestSuite()
   {
     CServiceBroker::GetAppMessenger()->SetProcessThread({});
+    CServiceBroker::GetJobManager()->CancelJobs();
     CServiceBroker::UnregisterJobManager();
   }
 };
