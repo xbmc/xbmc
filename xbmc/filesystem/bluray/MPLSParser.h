@@ -19,8 +19,38 @@
 namespace XFILE
 {
 struct BlurayPlaylistInformation;
-enum class ASPECT_RATIO : uint8_t;
-enum class ENCODING_TYPE : uint8_t;
+
+enum class ENCODING_TYPE : uint8_t
+{
+  // Video
+  VIDEO_MPEG2 = 0x02,
+  VIDEO_VC1 = 0xea,
+  VIDEO_H264 = 0x1b,
+  VIDEO_H264_MVC = 0x20,
+  VIDEO_HEVC = 0x24,
+
+  // Audio
+  AUDIO_LPCM = 0x80,
+  AUDIO_AC3 = 0x81,
+  AUDIO_DTS = 0x82,
+  AUDIO_TRUHD = 0x83,
+  AUDIO_AC3PLUS = 0x84,
+  AUDIO_DTSHD = 0x85,
+  AUDIO_DTSHD_MASTER = 0x86,
+  AUDIO_AC3PLUS_SECONDARY = 0xa1,
+  AUDIO_DTSHD_SECONDARY = 0xa2,
+
+  // Other
+  SUB_PG = 0x90,
+  SUB_IG = 0x91,
+  SUB_TEXT = 0x92,
+};
+
+enum class ASPECT_RATIO : uint8_t
+{
+  RATIO_4_3 = 2,
+  RATIO_16_9 = 3
+};
 
 using namespace std::chrono_literals;
 
