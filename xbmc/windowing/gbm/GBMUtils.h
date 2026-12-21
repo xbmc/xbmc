@@ -127,8 +127,17 @@ public:
        */
       CGBMSurfaceBuffer& LockFrontBuffer();
 
+      /**
+       * @brief Whether the last LockFrontBuffer() released a buffer that may still be on screen
+       * because the implementation had no free one, so rendering into it must wait for the next
+       * flip. Does not cover a buffer released after a failed commit.
+       */
+      bool ReleasedBufferInUse() const { return m_releasedBufferInUse; }
+
     private:
       static constexpr size_t BUFFERS_HELD{2};
+
+      bool m_releasedBufferInUse{false};
 
       gbm_surface* m_surface{nullptr};
       std::queue<std::unique_ptr<CGBMSurfaceBuffer>> m_buffers;

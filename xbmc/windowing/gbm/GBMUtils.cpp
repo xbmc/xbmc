@@ -78,6 +78,7 @@ CGBMUtils::CGBMDevice::CGBMSurface::CGBMSurfaceBuffer& CGBMUtils::CGBMDevice::CG
     LockFrontBuffer()
 {
   m_buffers.emplace(std::make_unique<CGBMSurfaceBuffer>(m_surface));
+  m_releasedBufferInUse = false;
 
   /*
    * Hold the buffer being scanned out and the one just submitted; anything older cannot
@@ -93,6 +94,9 @@ CGBMUtils::CGBMDevice::CGBMSurface::CGBMSurfaceBuffer& CGBMUtils::CGBMDevice::CG
      */
     std::call_once(flag, [this]()
                    { CLog::Log(LOGDEBUG, "CGBMUtils - using {} buffers", m_buffers.size()); });
+
+    if (m_buffers.size() <= BUFFERS_HELD)
+      m_releasedBufferInUse = true;
 
     m_buffers.pop();
   }
