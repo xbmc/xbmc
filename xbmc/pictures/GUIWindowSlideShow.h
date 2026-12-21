@@ -179,7 +179,6 @@ private:
   bool m_bPlayingVideo;
   int m_iVideoSlide = -1;
   bool m_bPlayingMotion = false;
-  std::string m_motionClip;
   int m_iMotionSlide = -1;
   int m_iMotionClipsSlide = -1;
   mutable CCriticalSection m_motionClipsSection;

@@ -37,6 +37,7 @@
 #include "resources/ResourcesComponent.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/ItemProperties.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
@@ -360,6 +361,9 @@ bool CPlayListPlayer::Play(int iSong,
   playlist.SetPlayed(true);
 
   m_bPlaybackStarted = false;
+
+  // The slideshow plays its clips itself, but an update of the clip's item can mark an entry
+  item->ClearProperty(ITEM::PROPERTY::SLIDESHOW_CLIP);
 
   const auto playAttempt = std::chrono::steady_clock::now();
   bool ret = g_application.PlayFile(*item, player, bAutoPlay);

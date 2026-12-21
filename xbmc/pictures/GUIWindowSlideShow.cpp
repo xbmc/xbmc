@@ -48,6 +48,7 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/ArtTypes.h"
+#include "utils/ItemProperties.h"
 #include "utils/Random.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
@@ -201,6 +202,11 @@ void CGUIWindowSlideShow::OnPlayerEvent(const ANNOUNCEMENT::PlayerEvent& event)
   else if (const auto* resume = std::get_if<PLAYER::Resume>(&event))
     item = resume->item.get();
   else
+    return;
+
+  // A video played on the clip's player announces a resume of the clip, which can arrive once the
+  // video playlist is current
+  if (item && item->HasProperty(ITEM::PROPERTY::SLIDESHOW_CLIP))
     return;
 
   // Temporary: only the video playlist or a TV channel takes over the screen, as the v14 player
@@ -1455,12 +1461,13 @@ bool CGUIWindowSlideShow::PlayMotion()
             m_slides.at(m_iCurrentSlide)->GetPath());
   m_bPlayingVideo = true;
   m_bPlayingMotion = true;
-  m_motionClip = clip;
   m_iVideoSlide = m_iCurrentSlide;
   // The clip is part of the photo, so it mustn't switch the display mode like a film
   const bool startWindowed = CMediaSettings::GetInstance().DoesMediaStartWindowed();
   CMediaSettings::GetInstance().SetMediaStartWindowed(true);
-  const bool ret = g_application.PlayFile(CFileItem(clip, false), "");
+  CFileItem item(clip, false);
+  item.SetProperty(ITEM::PROPERTY::SLIDESHOW_CLIP, true);
+  const bool ret = g_application.PlayFile(item, "");
   CMediaSettings::GetInstance().SetMediaStartWindowed(startWindowed);
   if (!ret)
     EndMotion();
@@ -1470,7 +1477,6 @@ bool CGUIWindowSlideShow::PlayMotion()
 void CGUIWindowSlideShow::EndMotion()
 {
   m_bPlayingMotion = false;
-  m_motionClip.clear();
   m_bPlayingVideo = false;
   m_iVideoSlide = -1;
   MarkDirtyRegion();
@@ -1479,7 +1485,8 @@ void CGUIWindowSlideShow::EndMotion()
 void CGUIWindowSlideShow::CloseMotionClip()
 {
   // Another video can take over the player without the clip being stopped first
-  if (m_bPlayingMotion && g_application.CurrentFile() == m_motionClip)
+  if (m_bPlayingMotion &&
+      g_application.CurrentFileItem().HasProperty(ITEM::PROPERTY::SLIDESHOW_CLIP))
     CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->ClosePlayer();
 }
 
