@@ -11,6 +11,8 @@
 #include "web/WebTypes.h"
 
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace ADDON
 {
@@ -20,6 +22,14 @@ class CAddonType;
 
 namespace KODI::WEB
 {
+class CWebViewManager;
+
+//! \brief Whether web apps can be played: a backend runs whose pages the window system shows, see
+//! CWebViewManager::CanShowViews()
+bool WebAppsSupported(const CWebViewManager& manager);
+
+//! \brief WebAppsSupported() with Kodi's web view manager
+bool WebAppsSupported();
 
 //! \brief The text of the first \p element of a web app's manifest whose id is \p id
 std::string WebAppElement(const ADDON::CAddonType& type,
@@ -38,5 +48,28 @@ std::string WebAppStartUrl(ADDON::CAddon& webapp);
  * it, when the result is false.
  */
 bool WebAppViewSetup(ADDON::CAddon& webapp, WebViewSetup& setup, std::string& failed);
+
+//! \brief Whether two addresses name the same page: the same host and path, whatever their
+//! scheme, query or fragment
+bool IsSamePage(std::string_view url, std::string_view other);
+
+//! \brief Every address a web app may start at: its starturl elements and the manifest's default
+std::vector<std::string> WebAppStartUrls(const ADDON::CAddon& webapp);
+
+//! \brief The URLs of a web app's <handles> elements, http or https URLs without query or
+//! fragment. <handles> came with kodi.webapp 2.1.0, so an app that declares it imports kodi.webapp
+//! at 2.1.0 or later. A deep link to one reaches the app as given: Kodi loads the URL, and the
+//! app's userscript, which runs in every main-frame document, maps it to the app's page, no
+//! template or URL rewriting in Kodi
+std::vector<std::string> WebAppHandledUrls(const ADDON::CAddon& webapp);
+
+//! \brief Whether \p url is the page \p pattern names or one under it: the same protocol (http or
+//! https), host and port, and the pattern's path empty, ending in /, or followed in the url's
+//! path by /
+bool IsUnderPage(std::string_view url, std::string_view pattern);
+
+//! \brief Whether a web app opens \p url: one of its start pages, or a page under a URL its
+//! manifest declares with <handles>
+bool WebAppOpensUrl(const ADDON::CAddon& webapp, const std::string& url);
 
 } // namespace KODI::WEB

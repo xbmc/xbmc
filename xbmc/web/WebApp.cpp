@@ -9,13 +9,17 @@
 #include "WebApp.h"
 
 #include "ServiceBroker.h"
+#include "URL.h"
 #include "addons/Addon.h"
 #include "addons/AddonManager.h"
 #include "addons/addoninfo/AddonInfo.h"
 #include "addons/addoninfo/AddonType.h"
+#include "application/ApplicationComponents.h"
 #include "filesystem/File.h"
+#include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
+#include "web/WebViewManager.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -51,7 +55,25 @@ unsigned int ViewportSize(const ADDON::CExtValues& values, const std::string& at
 {
   return static_cast<unsigned int>(std::max(values.GetValue(attribute).asInteger(), 0));
 }
+
+//! \p page and \p other name the same host and port, the host case-insensitive
+bool SameHostAndPort(const CURL& page, const CURL& other)
+{
+  return !page.GetHostName().empty() &&
+         StringUtils::EqualsNoCase(page.GetHostName(), other.GetHostName()) &&
+         page.GetPort() == other.GetPort();
+}
 } // namespace
+
+bool WebAppsSupported(const CWebViewManager& manager)
+{
+  return manager.CanShowViews();
+}
+
+bool WebAppsSupported()
+{
+  return WebAppsSupported(*CServiceBroker::GetAppComponents().GetComponent<CWebViewManager>());
+}
 
 std::string WebAppElement(const ADDON::CAddonType& type,
                           const std::string& element,
@@ -118,6 +140,71 @@ bool WebAppViewSetup(ADDON::CAddon& webapp, WebViewSetup& setup, std::string& fa
     setup.documentStartScripts.push_back({std::string(source.begin(), source.end()), true});
   }
   return true;
+}
+
+bool IsSamePage(std::string_view url, std::string_view other)
+{
+  const CURL page{std::string(url)};
+  const CURL otherPage{std::string(other)};
+  return SameHostAndPort(page, otherPage) && page.GetFileName() == otherPage.GetFileName();
+}
+
+std::vector<std::string> WebAppStartUrls(const ADDON::CAddon& webapp)
+{
+  std::vector<std::string> urls;
+  const ADDON::CAddonType* type = webapp.Type(ADDON::AddonType::WEBAPP);
+  if (!type)
+    return urls;
+
+  for (const auto& [element, values] : type->GetValues())
+  {
+    if (element == "starturl")
+      urls.push_back(values.GetValue(element).asString());
+  }
+  if (const std::string url = type->GetValue("@starturl").asString(); !url.empty())
+    urls.push_back(url);
+  return urls;
+}
+
+std::vector<std::string> WebAppHandledUrls(const ADDON::CAddon& webapp)
+{
+  std::vector<std::string> urls;
+  const ADDON::CAddonType* type = webapp.Type(ADDON::AddonType::WEBAPP);
+  if (!type)
+    return urls;
+
+  for (const auto& [element, values] : type->GetValues())
+  {
+    if (element == "handles")
+      urls.push_back(values.GetValue(element).asString());
+  }
+  return urls;
+}
+
+bool IsUnderPage(std::string_view url, std::string_view pattern)
+{
+  const CURL page{std::string(url)};
+  const CURL patternPage{std::string(pattern)};
+  if (!SameHostAndPort(page, patternPage))
+    return false;
+
+  const std::string_view protocol = page.GetProtocol();
+  if ((protocol != "http" && protocol != "https") || protocol != patternPage.GetProtocol())
+    return false;
+
+  const std::string_view path = page.GetFileName();
+  const std::string_view patternPath = patternPage.GetFileName();
+  return path == patternPath ||
+         (path.starts_with(patternPath) &&
+          (patternPath.empty() || patternPath.back() == '/' || path.at(patternPath.size()) == '/'));
+}
+
+bool WebAppOpensUrl(const ADDON::CAddon& webapp, const std::string& url)
+{
+  return std::ranges::any_of(WebAppStartUrls(webapp),
+                             [&url](const std::string& start) { return IsSamePage(url, start); }) ||
+         std::ranges::any_of(WebAppHandledUrls(webapp), [&url](const std::string& pattern)
+                             { return IsUnderPage(url, pattern); });
 }
 
 } // namespace KODI::WEB

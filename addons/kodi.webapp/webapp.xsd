@@ -13,6 +13,13 @@
             </xs:simpleContent>
           </xs:complexType>
         </xs:element>
+        <xs:element name="handles">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="xs:anyURI"/>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
         <xs:element name="useragent">
           <xs:complexType>
             <xs:simpleContent>

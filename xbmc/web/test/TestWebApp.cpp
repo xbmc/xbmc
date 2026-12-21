@@ -16,9 +16,13 @@
 #include "utils/URIUtils.h"
 #include "utils/XBMCTinyXML2.h"
 #include "web/WebApp.h"
+#include "web/WebViewManager.h"
+#include "web/test/FakePageLayer.h"
+#include "web/test/FakeWebBackend.h"
 
 #include <memory>
 #include <string>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -119,4 +123,82 @@ TEST_F(TestWebApp, AUserScriptOfAModuleTheAppDoesNotImportIsRefused)
   std::string failed;
   EXPECT_FALSE(WebAppViewSetup(*webapp, setup, failed));
   EXPECT_EQ("webapp.module.test/" + URIUtils::GetFileName(m_path), failed);
+}
+
+TEST_F(TestWebApp, EveryStartUrlNamesAPageOfTheApp)
+{
+  const auto webapp = WebApp(R"xml(<extension point="kodi.webapp" starturl="https://example.com/">
+    <starturl id="other">https://example.com/other/</starturl>
+  </extension>)xml");
+
+  EXPECT_EQ((std::vector<std::string>{"https://example.com/other/", "https://example.com/"}),
+            WebAppStartUrls(*webapp));
+}
+
+TEST_F(TestWebApp, TheManifestNamesTheUrlsTheAppHandles)
+{
+  const auto webapp = WebApp(R"xml(<extension point="kodi.webapp">
+    <handles>https://www.youtube.com/watch</handles>
+    <handles>https://youtu.be/</handles>
+  </extension>)xml");
+
+  EXPECT_EQ((std::vector<std::string>{"https://www.youtube.com/watch", "https://youtu.be/"}),
+            WebAppHandledUrls(*webapp));
+}
+
+TEST_F(TestWebApp, AWebAppOpensItsStartPagesAndThePagesItHandles)
+{
+  const auto webapp =
+      WebApp(R"xml(<extension point="kodi.webapp" starturl="https://www.youtube.com/">
+    <handles>https://www.youtube.com/watch</handles>
+    <handles>https://youtu.be/</handles>
+  </extension>)xml");
+
+  EXPECT_TRUE(WebAppOpensUrl(*webapp, "https://www.youtube.com/"));
+  EXPECT_TRUE(WebAppOpensUrl(*webapp, "https://www.youtube.com/?app=1"));
+  EXPECT_TRUE(WebAppOpensUrl(*webapp, "https://www.youtube.com/watch?v=x"));
+  EXPECT_TRUE(WebAppOpensUrl(*webapp, "https://www.youtube.com/watch/x"));
+  EXPECT_TRUE(WebAppOpensUrl(*webapp, "https://youtu.be/dQw4w9WgXcQ"));
+  EXPECT_FALSE(WebAppOpensUrl(*webapp, "https://www.youtube.com/watchlater?v=x"));
+  EXPECT_FALSE(WebAppOpensUrl(*webapp, "https://example.com/watch?v=x"));
+  EXPECT_FALSE(WebAppOpensUrl(*webapp, "https://www.youtube.com:8080/watch?v=x"));
+  EXPECT_FALSE(WebAppOpensUrl(*webapp, "file:///srv/watch?v=x"));
+  EXPECT_FALSE(WebAppOpensUrl(*webapp, "http://www.youtube.com/watch?v=x"));
+  EXPECT_FALSE(WebAppOpensUrl(*webapp, "https://xwww.youtube.com/watch?v=x"));
+}
+
+TEST(TestWebAppPage, IsTheSameForAnySchemeQueryOrFragment)
+{
+  EXPECT_TRUE(IsSamePage("https://ht.la7.it/index.php?app=1", "http://ht.la7.it/index.php"));
+  EXPECT_TRUE(IsSamePage("http://TV.example.de/index.html#start",
+                         "http://tv.example.de/index.html?platform=hbbtv"));
+  EXPECT_FALSE(IsSamePage("https://ht.la7.it/other.php", "https://ht.la7.it/index.php"));
+  EXPECT_FALSE(IsSamePage("https://ht.la7.it:8080/index.php", "https://ht.la7.it/index.php"));
+  EXPECT_FALSE(IsSamePage("https://la7.it/index.php", "https://ht.la7.it/index.php"));
+  EXPECT_FALSE(IsSamePage("", ""));
+}
+
+TEST(TestWebAppsSupported, NeedABackendWhosePagesTheWindowSystemShows)
+{
+  using namespace KODI::WINDOWING;
+  ForgetStorageProfiles();
+  CWebViewManager manager;
+  EXPECT_FALSE(WebAppsSupported(manager));
+
+  auto pageLayers = std::make_shared<CFakePageLayers>();
+  pageLayers->m_caps = {};
+  EXPECT_FALSE(manager.Start(std::make_unique<CFakeWebBackend>(), pageLayers));
+  EXPECT_FALSE(WebAppsSupported(manager));
+
+  auto backend = std::make_unique<CFakeWebBackend>();
+  CFakeWebBackend* fake = backend.get();
+  pageLayers->m_caps.buffers = {PageBufferKind::DMA_BUF};
+  ASSERT_TRUE(manager.Start(std::move(backend), pageLayers));
+  EXPECT_TRUE(WebAppsSupported(manager));
+  fake->m_pageSource = {NativeViewKind::NSVIEW, {}};
+  EXPECT_FALSE(WebAppsSupported(manager));
+  pageLayers->m_caps.nativeViews = {NativeViewKind::NSVIEW};
+  EXPECT_TRUE(WebAppsSupported(manager));
+  manager.Stop();
+  EXPECT_FALSE(WebAppsSupported(manager));
 }
