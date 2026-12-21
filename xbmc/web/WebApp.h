@@ -1,0 +1,42 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#pragma once
+
+#include "web/WebTypes.h"
+
+#include <string>
+
+namespace ADDON
+{
+class CAddon;
+class CAddonType;
+} // namespace ADDON
+
+namespace KODI::WEB
+{
+
+//! \brief The text of the first \p element of a web app's manifest whose id is \p id
+std::string WebAppElement(const ADDON::CAddonType& type,
+                          const std::string& element,
+                          const std::string& id);
+
+//! \brief Where a web app starts: the starturl that its setting of that name picks, else the
+//! manifest's default
+std::string WebAppStartUrl(ADDON::CAddon& webapp);
+
+/*!
+ * \brief The view of a web app as its manifest describes it: start URL, user agent, viewport,
+ * user scripts and the app's own storage profile.
+ *
+ * \param[out] failed The file of the app that is missing or cannot be used, as the manifest names
+ * it, when the result is false.
+ */
+bool WebAppViewSetup(ADDON::CAddon& webapp, WebViewSetup& setup, std::string& failed);
+
+} // namespace KODI::WEB

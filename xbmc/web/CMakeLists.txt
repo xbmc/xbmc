@@ -1,4 +1,5 @@
-set(SOURCES WebBackendProcess.cpp
+set(SOURCES WebApp.cpp
+            WebBackendProcess.cpp
             WebChannel.cpp
             WebChannelStream.cpp
             WebEngineProgram.cpp
@@ -10,6 +11,7 @@ set(HEADERS IWebBackend.h
             IWebEngineTransport.h
             IWebKeyPolicy.h
             IWebViewOwner.h
+            WebApp.h
             WebBackendProcess.h
             WebChannel.h
             WebChannelStream.h

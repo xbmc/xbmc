@@ -57,6 +57,7 @@ enum class AddonType
   VIDEOCODEC,
   WEB_ENGINE,
   WEBAPP,
+  WEBAPP_MODULE,
 
   /**
     * @brief virtual addon types

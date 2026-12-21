@@ -1,0 +1,122 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#include "addons/Addon.h"
+#include "addons/Repository.h"
+#include "addons/addoninfo/AddonInfo.h"
+#include "addons/addoninfo/AddonInfoBuilder.h"
+#include "addons/addoninfo/AddonType.h"
+#include "filesystem/File.h"
+#include "test/TestUtils.h"
+#include "utils/URIUtils.h"
+#include "utils/XBMCTinyXML2.h"
+#include "web/WebApp.h"
+
+#include <memory>
+#include <string>
+
+#include <gtest/gtest.h>
+
+using namespace KODI::WEB;
+
+namespace
+{
+std::shared_ptr<ADDON::CAddon> WebApp(const std::string& extension, const std::string& path = {})
+{
+  const std::string xml =
+      R"xml(<addon id="webapp.test" name="Test" version="1.0.0" provider-name="Team Kodi">)xml" +
+      extension + R"xml(</addon>)xml";
+  CXBMCTinyXML2 doc;
+  EXPECT_TRUE(doc.Parse(xml));
+  const ADDON::AddonInfoPtr info =
+      ADDON::CAddonInfoBuilder::Generate(doc.RootElement(), ADDON::RepositoryDirInfo{});
+  if (!path.empty())
+    info->SetPath(path);
+  return std::make_shared<ADDON::CAddon>(info, ADDON::AddonType::WEBAPP);
+}
+
+class TestWebApp : public testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    m_script = XBMC_CREATETEMPFILE(".js");
+    ASSERT_NE(nullptr, m_script);
+    ASSERT_EQ(static_cast<ssize_t>(SOURCE.size()), m_script->Write(SOURCE.data(), SOURCE.size()));
+    m_path = XBMC_TEMPFILEPATH(m_script);
+    m_script->Close();
+  }
+
+  void TearDown() override { XBMC_DELETETEMPFILE(m_script); }
+
+  static constexpr std::string_view SOURCE{"window.kodi = true;"};
+  XFILE::CFile* m_script{nullptr};
+  std::string m_path;
+};
+} // namespace
+
+TEST_F(TestWebApp, TheManifestDescribesTheView)
+{
+  const auto webapp = WebApp(R"xml(<extension point="kodi.webapp" starturl="https://example.com/">
+    <useragent>Mozilla/5.0 (SMART-TV)</useragent>
+    <useragent id="other">Other/1.0</useragent>
+    <viewport width="1280" height="720"/>
+    <userscript>)xml" + URIUtils::GetFileName(m_path) +
+                                 R"xml(</userscript>
+  </extension>)xml",
+                             URIUtils::GetDirectory(m_path));
+
+  WebViewSetup setup;
+  std::string failed;
+  ASSERT_TRUE(WebAppViewSetup(*webapp, setup, failed));
+  EXPECT_EQ("webapp.test", setup.storageProfile);
+  EXPECT_EQ("Mozilla/5.0 (SMART-TV)", setup.userAgent);
+  EXPECT_EQ(1280u, setup.viewportWidth);
+  EXPECT_EQ(720u, setup.viewportHeight);
+  ASSERT_EQ(1u, setup.documentStartScripts.size());
+  EXPECT_EQ(SOURCE, setup.documentStartScripts[0].source);
+  EXPECT_TRUE(setup.documentStartScripts[0].allFrames);
+  EXPECT_EQ("https://example.com/", WebAppStartUrl(*webapp));
+}
+
+TEST_F(TestWebApp, AStartUrlElementComesBeforeTheAttribute)
+{
+  const auto webapp = WebApp(R"xml(<extension point="kodi.webapp" starturl="https://example.com/">
+    <starturl id="other">https://example.com/other/</starturl>
+    <starturl>https://example.com/tv/</starturl>
+  </extension>)xml");
+
+  EXPECT_EQ("https://example.com/tv/", WebAppStartUrl(*webapp));
+}
+
+TEST_F(TestWebApp, AMissingUserScriptIsNamed)
+{
+  const auto webapp = WebApp(R"xml(<extension point="kodi.webapp">
+    <userscript>missing.js</userscript>
+  </extension>)xml",
+                             URIUtils::GetDirectory(m_path));
+
+  WebViewSetup setup;
+  std::string failed;
+  EXPECT_FALSE(WebAppViewSetup(*webapp, setup, failed));
+  EXPECT_EQ("missing.js", failed);
+}
+
+TEST_F(TestWebApp, AUserScriptOfAModuleTheAppDoesNotImportIsRefused)
+{
+  const auto webapp = WebApp(R"xml(<extension point="kodi.webapp">
+    <userscript addon="webapp.module.test">)xml" +
+                                 URIUtils::GetFileName(m_path) + R"xml(</userscript>
+  </extension>)xml",
+                             URIUtils::GetDirectory(m_path));
+
+  WebViewSetup setup;
+  std::string failed;
+  EXPECT_FALSE(WebAppViewSetup(*webapp, setup, failed));
+  EXPECT_EQ("webapp.module.test/" + URIUtils::GetFileName(m_path), failed);
+}

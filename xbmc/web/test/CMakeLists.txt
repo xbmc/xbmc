@@ -1,4 +1,5 @@
-set(SOURCES TestWebBackendFactory.cpp
+set(SOURCES TestWebApp.cpp
+            TestWebBackendFactory.cpp
             TestWebBackendProcess.cpp
             TestWebChannel.cpp
             TestWebChannelStream.cpp
