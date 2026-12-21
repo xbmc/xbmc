@@ -25,7 +25,6 @@
 #include "utils/ArtTypes.h"
 #include "utils/DefaultArt.h"
 #include "utils/ItemProperties.h"
-#include "utils/RegExp.h"
 #include "utils/StreamUtils.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
@@ -4609,7 +4608,7 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
       }()};
   if (directory.empty())
   {
-    CLog::LogF(LOGERROR, "Unable to derive a bluray path from {}",
+    CLog::LogF(LOGERROR, "Unable to derive a disc path from {}",
                CURL::GetRedacted(item.GetDynPath()));
     return false;
   }
@@ -4617,7 +4616,7 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
   // Get playlists that are already used (to avoid duplicates in file table)
   std::vector<KODI::VIDEO::DiscPlaylist> usedPlaylists{};
 
-  // Add what the scraper knows to the bluray:// url, as CBlurayDirectory needs it to work out
+  // Add what the scraper knows to the disc url, as the disc's directory needs it to work out
   // which playlist an episode is. The duration narrows the candidates; the title is the only
   // thing that could tell one special from another.
   std::string directoryDuration{directory};
@@ -4689,16 +4688,14 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
            item.GetVideoInfoTag()->GetMediaType() == KODI::MEDIA::TYPE::VIDEO_VERSION &&
            item.GetProperty(KODI::ITEM::PROPERTY::FORCE_PLAYLIST_SELECTION).asBoolean(false)))
       {
-        usedPlaylists = KODI::VIDEO::LIBRARY::GetPlaylistsByPath(
-            URIUtils::GetBlurayPlaylistPath(item.GetDynPath()));
+        usedPlaylists =
+            KODI::VIDEO::LIBRARY::GetPlaylistsByPath(URIUtils::GetDiscTitlePath(item.GetDynPath()));
 
         // The playlist this item already uses is labelled like any other, but choosing it again
         // is no change and must not go through the reassignment
         reusablePlaylists = usedPlaylists;
-        if (CRegExp regex{true, CRegExp::autoUtf8, R"(\/(\d{5}).mpls$)"};
-            regex.RegFind(item.GetDynPath()) != -1)
+        if (const int playlist{URIUtils::GetDiscTitleFromPath(item.GetDynPath())}; playlist != -1)
         {
-          const int playlist{std::stoi(regex.GetMatch(1))};
           std::erase_if(reusablePlaylists, [&playlist](const KODI::VIDEO::DiscPlaylist& p)
                         { return p.playlist == playlist; });
         }
@@ -4796,7 +4793,7 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
 bool CDiscDirectoryHelper::ReadResolvedPlaylist(CFileItem& item)
 {
   const std::string path{item.GetDynPath()};
-  const int playlist{URIUtils::GetBlurayPlaylistFromPath(path)};
+  const int playlist{URIUtils::GetDiscTitleFromPath(path)};
   if (playlist < 0 || IsRemovableDisc(path))
     return false;
 
@@ -4804,7 +4801,7 @@ bool CDiscDirectoryHelper::ReadResolvedPlaylist(CFileItem& item)
   // the nfo's with its own and leave nothing for AddVideo() to redirect.
   const int wanted{PlaylistFromNfo(item, playlist)};
   const std::string wantedPath{wanted == playlist ? path
-                                                  : URIUtils::GetBlurayPlaylistPath(path, wanted)};
+                                                  : URIUtils::GetDiscTitlePath(path, wanted)};
 
   CFileItemList playlistItems;
   if (!GetItems(playlistItems, wantedPath, true))
@@ -4819,7 +4816,7 @@ bool CDiscDirectoryHelper::ReadResolvedPlaylist(CFileItem& item)
 bool CDiscDirectoryHelper::ReadEpisodePlaylist(CFileItem& item)
 {
   const std::string path{item.GetDynPath()};
-  const int playlist{URIUtils::GetBlurayPlaylistFromPath(path)};
+  const int playlist{URIUtils::GetDiscTitleFromPath(path)};
   if (playlist < 0 || IsRemovableDisc(path))
     return false;
 
@@ -4829,7 +4826,7 @@ bool CDiscDirectoryHelper::ReadEpisodePlaylist(CFileItem& item)
   std::string directory{URIUtils::GetDiscEpisodePath(path, season, episode)};
   if (!directory.empty())
   {
-    // CBlurayDirectory needs the duration to tell apart episodes sharing a playlist
+    // The disc's directory needs the duration to tell apart episodes sharing a playlist
     if (const unsigned int duration{tag->GetDuration()}; duration > 0)
     {
       CURL url{directory};
@@ -4845,7 +4842,7 @@ bool CDiscDirectoryHelper::ReadEpisodePlaylist(CFileItem& item)
       const CFileItem* matched{nullptr};
       for (const auto& candidate : episodeItems)
       {
-        if (URIUtils::GetBlurayPlaylistFromPath(candidate->GetDynPath()) == playlist)
+        if (URIUtils::GetDiscTitleFromPath(candidate->GetDynPath()) == playlist)
         {
           matched = candidate.get();
           break;
