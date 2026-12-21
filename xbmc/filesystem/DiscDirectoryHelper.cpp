@@ -4381,12 +4381,6 @@ int PlaylistFromNfo(const CFileItem& item, int storedPlaylist)
   return playlist > -1 ? playlist : storedPlaylist;
 }
 
-// A removable disc may not be in the drive, and reading its playlists would mean waiting on it
-bool IsRemovableDisc(const std::string& path)
-{
-  return path.starts_with("bluray://removable");
-}
-
 // Whether the playlist's duration is known to be the item's own. It is not when an episode could
 // not be matched against the disc, as the playlist may hold other episodes too.
 enum class PlaylistDuration : bool
@@ -4707,7 +4701,8 @@ bool CDiscDirectoryHelper::ReadResolvedPlaylist(CFileItem& item)
 {
   const std::string path{item.GetDynPath()};
   const int playlist{URIUtils::GetBlurayPlaylistFromPath(path)};
-  if (playlist < 0 || IsRemovableDisc(path))
+  // A removable disc may not be in the drive, and reading it would mean waiting on it
+  if (playlist < 0 || URIUtils::IsRemovableDiscPath(path))
     return false;
 
   // The nfo's choice wins over the stored path. Reading the stored playlist first would overwrite
@@ -4730,7 +4725,8 @@ bool CDiscDirectoryHelper::ReadEpisodePlaylist(CFileItem& item)
 {
   const std::string path{item.GetDynPath()};
   const int playlist{URIUtils::GetBlurayPlaylistFromPath(path)};
-  if (playlist < 0 || IsRemovableDisc(path))
+  // A removable disc may not be in the drive, and reading it would mean waiting on it
+  if (playlist < 0 || URIUtils::IsRemovableDiscPath(path))
     return false;
 
   const CVideoInfoTag* tag{item.GetVideoInfoTag()};

@@ -375,6 +375,13 @@ public:
    */
   static bool IsDiscMenuPath(const std::string& path);
 
+  /*! \brief Determines if a path is the disc url of a disc in the drive, named by its id rather
+   than by its path (eg. bluray://removable%3a%2f%2f<id>/...)
+   \param path path for determination.
+   \return true if path is a removable disc url
+   */
+  static bool IsRemovableDiscPath(const std::string& path);
+
   /*! \brief Determines if a file is from optical media (ie. index.bdmv, video_ts.ifo etc..)
    \param file file path for determination.
    \return true if file is from optical media

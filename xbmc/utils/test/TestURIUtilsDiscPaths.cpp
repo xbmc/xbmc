@@ -351,6 +351,17 @@ TEST(TestURIUtilsDiscPaths, IsDiscMenuPath)
   EXPECT_FALSE(URIUtils::IsDiscMenuPath("/somepath/path/menu"));
 }
 
+TEST(TestURIUtilsDiscPaths, IsRemovableDiscPath)
+{
+  EXPECT_TRUE(
+      URIUtils::IsRemovableDiscPath("bluray://removable%3a%2f%2fFILM_1234/BDMV/index.bdmv"));
+  EXPECT_TRUE(URIUtils::IsRemovableDiscPath(
+      "bluray://removable%3a%2f%2fFILM_1234/BDMV/PLAYLIST/00800.mpls"));
+  EXPECT_FALSE(
+      URIUtils::IsRemovableDiscPath("bluray://%2fsomepath%2fpath%2f/BDMV/PLAYLIST/00800.mpls"));
+  EXPECT_FALSE(URIUtils::IsRemovableDiscPath("removable://FILM_1234"));
+}
+
 TEST(TestURIUtilsDiscPaths, RemoveDiscPath)
 {
   for (const auto& [path, expected] : RemoveDiscPathCases)

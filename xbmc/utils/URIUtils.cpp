@@ -1801,6 +1801,11 @@ bool URIUtils::IsDiscMenuPath(const std::string& path)
   return IsDiscUrl(path) && GetFileName(path) == "menu";
 }
 
+bool URIUtils::IsRemovableDiscPath(const std::string& path)
+{
+  return IsDiscUrl(path) && IsProtocol(CURL(path).GetHostName(), "removable");
+}
+
 bool URIUtils::IsOpticalMediaFile(const std::string& file)
 {
   return IsBDFile(file) || IsDVDFile(file);
