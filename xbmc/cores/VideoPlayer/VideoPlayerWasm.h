@@ -24,7 +24,6 @@ class CVideoPlayerWasm final : public CVideoPlayer
 public:
   explicit CVideoPlayerWasm(IPlayerCallback& callback);
   ~CVideoPlayerWasm() override;
-  void GetVideoResolution(unsigned int& width, unsigned int& height) override;
 
 protected:
   bool CanTempo() override;

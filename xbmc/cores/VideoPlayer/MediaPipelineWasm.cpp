@@ -454,15 +454,6 @@ std::string CMediaPipelineWasm::GetAudioInfo() const
                      m_audioStats.GetBitrate() / 1024.0, std::max(0.0, m_fedAudioPts - m_position));
 }
 
-void CMediaPipelineWasm::GetVideoResolution(unsigned int& width, unsigned int& height) const
-{
-  if (m_videoHint.codec)
-  {
-    width = m_videoHint.width;
-    height = m_videoHint.height;
-  }
-}
-
 void CMediaPipelineWasm::UpdatePlayback()
 {
   const int error = m_backend->Error();

@@ -107,14 +107,6 @@ void CVideoPlayerWasm::CreatePlayers()
   m_players_created = true;
 }
 
-void CVideoPlayerWasm::GetVideoResolution(unsigned int& width, unsigned int& height)
-{
-  if (m_mediaPipeline)
-    m_mediaPipeline->GetVideoResolution(width, height);
-  else
-    CVideoPlayer::GetVideoResolution(width, height);
-}
-
 bool CVideoPlayerWasm::CanTempo()
 {
   return m_mediaPipeline || CVideoPlayer::CanTempo();
