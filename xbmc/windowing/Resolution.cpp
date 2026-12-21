@@ -376,6 +376,15 @@ void CResolutionUtils::FindResolutionFromWhitelist(
   }
 
   CLog::Log(LOGDEBUG, "[WHITELIST] No resolution matched");
+
+  // use the GUI resolution, not a mode an earlier video or disc menu left, unless that would leave
+  // a 3D or interlaced mode. GetResInfo() marks every mode as 3D while the GUI is rendered top and
+  // bottom, as for frame packing, so compare the modes themselves.
+  const CDisplaySettings& displaySettings = CDisplaySettings::GetInstance();
+  const RESOLUTION gui = displaySettings.GetCurrentResolution();
+  if ((displaySettings.GetResolutionInfo(gui).dwFlags & D3DPRESENTFLAG_MODEMASK) ==
+      (displaySettings.GetResolutionInfo(resolution).dwFlags & D3DPRESENTFLAG_MODEMASK))
+    resolution = gui;
 }
 
 bool CResolutionUtils::FindResolutionFromOverride(float fps, int width, bool is3D, RESOLUTION &resolution, float& weight, bool fallback)

@@ -40,6 +40,19 @@ public:
   using CResolutionUtils::FindResolutionFromWhitelist;
 };
 
+//! \brief Renders the GUI top and bottom, as for a frame-packed 3D mode
+class CTopBottomGraphicContext : public CGraphicContext
+{
+public:
+  CTopBottomGraphicContext() { m_stereoMode = RenderStereoMode::SPLIT_HORIZONTAL; }
+};
+
+class CWhitelistWinSystem : public KODI::GUILIB::TEST::CTestWinSystem
+{
+public:
+  void RenderTopBottom() { m_gfxContext = std::make_unique<CTopBottomGraphicContext>(); }
+};
+
 testing::AssertionResult IsMode(const RESOLUTION_INFO& info,
                                 int width,
                                 int height,
@@ -82,11 +95,14 @@ protected:
     CServiceBroker::UnregisterWinSystem();
   }
 
-  static RESOLUTION AddMode(int width, int height, float refreshRate)
+  static RESOLUTION AddMode(int width,
+                            int height,
+                            float refreshRate,
+                            unsigned int flags = D3DPRESENTFLAG_PROGRESSIVE)
   {
     RESOLUTION_INFO info(width, height);
     info.fRefreshRate = refreshRate;
-    info.dwFlags = D3DPRESENTFLAG_PROGRESSIVE;
+    info.dwFlags = flags;
     CDisplaySettings::GetInstance().AddResolutionInfo(info);
     return static_cast<RESOLUTION>(CDisplaySettings::GetInstance().ResolutionInfoSize() - 1);
   }
@@ -122,11 +138,13 @@ protected:
     return CDisplaySettings::GetInstance().GetResolutionInfo(res);
   }
 
+  void RenderTopBottom() { m_winSystem.RenderTopBottom(); }
+
   const std::shared_ptr<CSettings> m_settings{
       CServiceBroker::GetSettingsComponent()->GetSettings()};
 
 private:
-  KODI::GUILIB::TEST::CTestWinSystem m_winSystem;
+  CWhitelistWinSystem m_winSystem;
   RESOLUTION_INFO m_savedDesktop;
   RESOLUTION m_savedCurrent{RES_DESKTOP};
   std::vector<CVariant> m_savedWhitelist;
@@ -379,4 +397,32 @@ TEST_F(TestResolutionWhitelist, HighestRefreshRateHidesTheDoubleSwitch)
   ASSERT_TRUE(SetWhitelist({gui}, false, false, true));
   EXPECT_FALSE(m_settings->GetSetting(SETTING_DOUBLE)->IsVisible());
   EXPECT_TRUE(m_settings->GetSetting(SETTING_PULLDOWN)->IsVisible());
+}
+
+// When no mode matches, the display goes back to the GUI resolution rather than staying in the
+// mode a disc menu or an earlier video left it in.
+TEST_F(TestResolutionWhitelist, NoMatchFallsBackToTheGuiResolution)
+{
+  AddMode(1920, 1080, 50.0f);
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  const RESOLUTION menu = AddMode(3840, 2160, 24.0f);
+  SetGuiResolution(gui);
+  ASSERT_TRUE(SetWhitelist({}, false, false));
+
+  EXPECT_TRUE(IsMode(Choose(HZ_59_94, 1920, 1080, menu), 1920, 1080, 60.0f));
+}
+
+// The fallback does not replace a frame-packed 3D mode with the 2D GUI mode, including while the
+// GUI is rendered top and bottom for it.
+TEST_F(TestResolutionWhitelist, NoMatchKeepsA3DMode)
+{
+  const RESOLUTION gui = AddMode(1920, 1080, 60.0f);
+  const RESOLUTION framePacked = AddMode(1920, 2205, 24.0f, D3DPRESENTFLAG_MODE3DTB);
+  SetGuiResolution(gui);
+  ASSERT_TRUE(SetWhitelist({}, false, false));
+
+  EXPECT_TRUE(IsMode(Choose(HZ_59_94, 1920, 1080, framePacked), 1920, 2205, 24.0f));
+
+  RenderTopBottom();
+  EXPECT_TRUE(IsMode(Choose(HZ_59_94, 1920, 1080, framePacked), 1920, 2205, 24.0f));
 }
