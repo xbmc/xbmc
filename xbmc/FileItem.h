@@ -540,7 +540,7 @@ public:
   void SetFromAlbum(const CAlbum &album);
   /*! \brief Sets details using the information from the CSong object
    Sets the song in the music info tag and uses its information to set the
-   label, path, song-specific properties and artwork.
+   label, song-specific properties and artwork, and the path of an item that has none.
    \param song song details to use and set
    */
   void SetFromSong(const CSong &song);

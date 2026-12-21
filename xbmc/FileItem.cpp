@@ -1711,14 +1711,17 @@ void CFileItem::SetFromSong(const CSong &song)
 {
   if (!song.strTitle.empty())
     SetLabel(song.strTitle);
-  if (song.idSong > 0)
+  if (m_strPath.empty())
   {
-    std::string strExt = URIUtils::GetExtension(song.strFileName);
-    SetPath(StringUtils::Format("{}{}{}", MUSIC::DB_PATH::SONGS, song.idSong, strExt));
-  }
-  else if (!song.strFileName.empty())
-  {
-    SetPath(song.strFileName);
+    if (song.idSong > 0)
+    {
+      std::string strExt = URIUtils::GetExtension(song.strFileName);
+      SetPath(StringUtils::Format("{}{}{}", MUSIC::DB_PATH::SONGS, song.idSong, strExt));
+    }
+    else if (!song.strFileName.empty())
+    {
+      SetPath(song.strFileName);
+    }
   }
   GetMusicInfoTag()->SetSong(song);
   m_lStartOffset = song.iStartOffset;
