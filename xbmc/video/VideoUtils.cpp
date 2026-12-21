@@ -82,7 +82,7 @@ std::string FindTrailer(const CFileItem& item,
     strFile = URIUtils::AddFileToFolder(strParent, URIUtils::GetFileName(item.GetPath()));
   }
 
-  if (URIUtils::IsBlurayPath(strFile))
+  if (URIUtils::IsDiscUrl(strFile))
     strFile = URIUtils::GetDiscFile(strFile);
 
   // A disc folder rip's trailer is beside BDMV/VIDEO_TS, named after the movie as its subtitles

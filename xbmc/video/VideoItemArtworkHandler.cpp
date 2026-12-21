@@ -116,7 +116,7 @@ bool IsPlainArtAnothers(const CFileItem& item)
   if (!LIBRARY::GetEpisodeMap(tag.m_iIdShow, episodes))
     return false;
   const std::string& file{item.GetDynPath()};
-  return episodes.count(URIUtils::IsBlurayPath(file) ? URIUtils::GetDiscFile(file) : file) > 1;
+  return episodes.count(URIUtils::IsDiscUrl(file) ? URIUtils::GetDiscFile(file) : file) > 1;
 }
 
 //-------------------------------------------------------------------------------------------------

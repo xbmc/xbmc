@@ -120,19 +120,19 @@ std::shared_ptr<CFileItem> GetScanItem(const std::shared_ptr<CFileItem>& item)
   return item;
 }
 
-// The Blu-ray playlist path of a movie or music video is below its disc, so the settings are taken
-// from the disc's own path, as the scan does. A stack's settings are those of its first part, as
+// The disc title path of a movie or music video is below its disc, so the settings are taken from
+// the disc's own path, as the scan does. A stack's settings are those of its first part, as
 // GetScraperForPath() finds them.
 std::string GetSettingsPath(std::string path)
 {
   if (URIUtils::IsStack(path))
     path = XFILE::CStackDirectory::GetFirstStackedFile(path);
-  if (URIUtils::IsBlurayPath(path))
+  if (URIUtils::IsDiscUrl(path))
     path = URIUtils::GetDiscFile(path);
   return path;
 }
 
-// The files a path stands for: the parts of a stack, and the disc that a Blu-ray playlist is on
+// The files a path stands for: the parts of a stack, and the disc that a playlist or title is on
 std::vector<std::string> GetFiles(const std::string& path)
 {
   std::vector<std::string> files{path};
@@ -140,7 +140,7 @@ std::vector<std::string> GetFiles(const std::string& path)
     XFILE::CStackDirectory::GetPaths(path, files);
   for (std::string& file : files)
   {
-    if (URIUtils::IsBlurayPath(file))
+    if (URIUtils::IsDiscUrl(file))
       file = URIUtils::GetDiscFile(file);
   }
   return files;
@@ -168,14 +168,13 @@ bool IsPassedOver(const CFileItem& item)
 bool ReadStreamDetails(CFileItem& item)
 {
   const std::string path{item.GetPath()};
-  if (URIUtils::IsBlurayPath(path))
+  if (URIUtils::IsDiscUrl(path))
     return XFILE::CDiscDirectoryHelper::ReadResolvedPlaylist(item);
 
   // Read as a file, a stack of Blu-ray playlists has the length of its first disc only
   std::vector<std::string> parts;
   if (URIUtils::IsStack(path) && XFILE::CStackDirectory::GetPaths(path, parts) &&
-      std::ranges::any_of(parts,
-                          [](const std::string& part) { return URIUtils::IsBlurayPath(part); }))
+      std::ranges::any_of(parts, [](const std::string& part) { return URIUtils::IsDiscUrl(part); }))
     return VIDEO::CVideoInfoScanner::ReadBlurayStack(item);
 
   return CDVDFileInfo::GetFileStreamDetails(&item);
