@@ -149,9 +149,9 @@ public:
    */
   static std::string RemoveDiscPath(const std::string& path);
 
-  /*! \brief Given a bluray:// path, return the base .ISO or index.BDMV.
-   \param path bluray:// path.
-   \return the base .ISO or index.BDMV.
+  /*! \brief Given a disc url, return the base .ISO, index.BDMV or VIDEO_TS.IFO.
+   \param path disc url.
+   \return the base .ISO, index.BDMV or VIDEO_TS.IFO.
    */
   static std::string GetDiscFile(const std::string& path);
 
@@ -379,7 +379,7 @@ public:
   static bool IsBlurayMenuPath(const std::string& file);
 
   /*! \brief Determines if a path is a disc url, which names a disc and a title or menu on it
-   (eg. bluray://)
+   (eg. bluray://, or dvd:// with the disc in its host - without one it names the first drive)
    \param path path for determination.
    \return true if path is a disc url
    */

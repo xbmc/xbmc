@@ -103,6 +103,12 @@ const PathCase GetDiscFileCases[] = {
      "D:\\Movies\\movie.iso"},
     {"bluray://%5c%5cServer%5cMovies%5c/BDMV/PLAYLIST/00800.mpls",
      "\\\\Server\\Movies\\BDMV\\index.bdmv"},
+    {"dvd://%2fsomepath%2fpath%2f/title/01", "/somepath/path/VIDEO_TS/VIDEO_TS.IFO"},
+    {"dvd://udf%3a%2f%2f%252fsomepath%252fpath%252fmovie.iso%2f/title/01",
+     "/somepath/path/movie.iso"},
+    {"dvd://D%3a%5cMovies%5c/title/01", "D:\\Movies\\VIDEO_TS\\VIDEO_TS.IFO"},
+    // Without a disc in its host a dvd:// url names the drive, not a disc file
+    {"dvd://1", ""},
     {"bluray://udf%3a%2f%2f%255c%255cServer%255cMovies%255cmovie.iso%2f/BDMV/PLAYLIST/00800.mpls",
      "\\\\Server\\Movies\\movie.iso"},
     {"bluray://smb%3a%2f%2fsomepath%2fpath%2f/BDMV/PLAYLIST/00800.mpls",
@@ -341,6 +347,19 @@ const PartNumberCase PartNumberCases[] = {
 };
 
 } // namespace
+
+TEST(TestURIUtilsDiscPaths, ADvdUrlNamesTheDiscInItsHost)
+{
+  const CURL url{"dvd://D%3a%5cMovies%5c/root/episode/1/2?duration=1800"};
+  EXPECT_EQ("D:\\Movies\\", url.GetHostName());
+  EXPECT_EQ("root/episode/1/2", url.GetFileName());
+  EXPECT_EQ("1800", url.GetOption("duration"));
+  EXPECT_EQ("dvd://D%3a%5cMovies%5c/root/episode/1/2?duration=1800", url.Get());
+
+  // Without a disc it names the first drive, as it always has
+  EXPECT_EQ("1", CURL{"dvd://1"}.GetHostName());
+  EXPECT_EQ("dvd://1/", CURL{"dvd://1"}.Get());
+}
 
 TEST(TestURIUtilsDiscPaths, IsDiscMenuPath)
 {

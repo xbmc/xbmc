@@ -810,14 +810,16 @@ std::string URIUtils::RemoveDiscPath(const std::string& path)
 
 std::string URIUtils::GetDiscFile(const std::string& path)
 {
-  if (!IsBlurayPath(path))
+  if (!IsDiscUrl(path))
     return {};
 
   const CURL url(path);
-  const CURL url2(url.GetHostName()); // strip bluray://
+  const CURL url2(url.GetHostName()); // strip the disc url
 
   if (url2.IsProtocol("udf"))
     return url2.GetHostName(); // ISO so strip udf:// before return
+  if (url.IsProtocol("dvd"))
+    return AddFileToFolder(url2.Get(), "VIDEO_TS", "VIDEO_TS.IFO"); // VIDEO_TS
   return AddFileToFolder(url2.Get(), "BDMV", "index.bdmv"); // BDMV
 }
 
@@ -1210,8 +1212,9 @@ bool URIUtils::IsRemote(const std::string& strFile)
 
 bool URIUtils::IsOnDVD(const std::string& strFile)
 {
+  // A dvd:// url naming a disc may name one anywhere, as a bluray:// url does
   if (IsProtocol(strFile, "dvd"))
-    return true;
+    return !IsDiscUrl(strFile);
 
   if (IsProtocol(strFile, "udf"))
     return true;
@@ -1355,7 +1358,7 @@ bool URIUtils::IsDVD(const std::string& strFile)
 
 #if defined(TARGET_WINDOWS)
   if (IsProtocol(strFile, "dvd"))
-    return true;
+    return !IsDiscUrl(strFile);
 
   if(strFile.size() < 2 || (strFile.substr(1) != ":\\" && strFile.substr(1) != ":"))
     return false;
@@ -1805,7 +1808,7 @@ bool URIUtils::IsBlurayMenuPath(const std::string& file)
 
 bool URIUtils::IsDiscUrl(const std::string& path)
 {
-  return IsBlurayPath(path);
+  return IsBlurayPath(path) || (IsProtocol(path, "dvd") && CURL(path).IsDiscUrl());
 }
 
 bool URIUtils::IsDiscMenuPath(const std::string& path)
