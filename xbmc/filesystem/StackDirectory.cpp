@@ -324,7 +324,7 @@ std::vector<StackPartPlaylist> CStackDirectory::GetRelativePartPlaylists(
 
   for (const std::string& path : paths)
   {
-    const int playlist{URIUtils::GetBlurayPlaylistFromPath(path)};
+    const int playlist{URIUtils::GetDiscTitleFromPath(path)};
     if (playlist == -1)
       continue;
 

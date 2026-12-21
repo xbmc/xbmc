@@ -957,6 +957,11 @@ int URIUtils::GetBlurayPlaylistFromPath(const std::string& path)
   return playlist;
 }
 
+int URIUtils::GetDiscTitleFromPath(const std::string& path)
+{
+  return GetBlurayPlaylistFromPath(path);
+}
+
 bool URIUtils::CompareDiscPaths(const std::string& path1, const std::string& path2)
 {
   std::string base1{GetDiscBase(path1)};

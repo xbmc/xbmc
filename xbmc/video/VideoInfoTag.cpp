@@ -286,9 +286,9 @@ bool CVideoInfoTag::Save(tinyxml2::XMLNode* node,
     XMLUtils::SetString(movie, "filenameandpath", m_strFileNameAndPath);
     XMLUtils::SetString(movie, "basepath", m_basePath);
   }
-  if (URIUtils::IsBlurayPath(m_strFileNameAndPath))
+  if (URIUtils::IsDiscUrl(m_strFileNameAndPath))
   {
-    const int playlist{URIUtils::GetBlurayPlaylistFromPath(m_strFileNameAndPath)};
+    const int playlist{URIUtils::GetDiscTitleFromPath(m_strFileNameAndPath)};
     if (playlist != -1)
       XMLUtils::SetInt(movie, "playlist", playlist);
   }
