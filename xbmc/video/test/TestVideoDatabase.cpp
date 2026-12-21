@@ -273,6 +273,28 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryUsesLiteralNamesAndCopiesOnlyRes
   EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM bookmark WHERE timeInSeconds=15"));
 }
 
+TEST_F(TestVideoDatabase, RestorePlaybackHistorySkipsFilesDisplayedAsFolders)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string destination{Folder(m_root, "New")};
+  const std::string movie{File(destination, "Movie.mkv")};
+  MarkPlayed(source + "Movie.mkv", 3);
+  for (const char* name : {"Feed.rss", "List.m3u", "Disc.iso"})
+  {
+    MarkPlayed(source + name, 2);
+    File(destination, name);
+  }
+
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  ASSERT_EQ(1u, plan->matches.size());
+  EXPECT_TRUE(plan->matches.contains(movie));
+  EXPECT_EQ(3u, plan->skipped);
+  ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_EQ(3, m_db.GetPlayCount(movie));
+  EXPECT_EQ(5, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
+}
+
 TEST_F(TestVideoDatabase, PlaybackHistoryCountsAStackOnceAsSkipped)
 {
   const std::string source{Folder(m_root, "Old", false)};

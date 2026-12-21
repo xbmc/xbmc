@@ -65,7 +65,7 @@ class CDestinationFiles
 public:
   explicit CDestinationFiles(const std::string& root) : m_root(root) {}
 
-  bool Contains(std::string_view relative, const std::function<bool()>& cancelled = {})
+  bool ContainsVideo(std::string_view relative, const std::function<bool()>& cancelled = {})
   {
     std::string folder{m_root};
     const std::string_view separators{URIUtils::IsDOSPath(m_root) ? "/\\" : "/"};
@@ -84,7 +84,13 @@ public:
       if (found == it->second.end())
         return false;
       if (end == std::string_view::npos)
-        return !found->second;
+      {
+        if (found->second)
+          return false;
+        // Feeds, playlists and disc images can have video extensions but open as folders.
+        const CFileItem item{folder + found->first, false};
+        return KODI::VIDEO::IsVideo(item) && !item.IsFileFolder();
+      }
       if (!found->second)
         return false;
       folder += relative.substr(0, end + 1);
@@ -195,7 +201,7 @@ std::optional<CVideoDatabase::PlaybackHistoryPlan> CVideoDatabase::PreviewPlayba
     CDestinationFiles files{destination};
     return MatchPlaybackHistory(
         source, destination, [&](const std::string& relative)
-        { return files.Contains(relative, cancelled); }, cancelled);
+        { return files.ContainsVideo(relative, cancelled); }, cancelled);
   }
   catch (const std::system_error& error)
   {
@@ -264,7 +270,7 @@ std::optional<CVideoDatabase::PlaybackHistoryPlan> CVideoDatabase::MatchPlayback
     if (!id)
       continue;
     const std::string target{destination + relative};
-    if (id < 0 || !hasFile(relative) || !KODI::VIDEO::IsVideo(CFileItem(target, false)))
+    if (id < 0 || !hasFile(relative))
     {
       ++plan.skipped;
       continue;
@@ -391,7 +397,7 @@ bool CVideoDatabase::RestorePlaybackHistory(const PlaybackHistoryPlan& plan)
     for (const auto& [target, id] : plan.matches)
     {
       if (!target.starts_with(plan.destination) ||
-          !files.Contains(target.substr(plan.destination.size())))
+          !files.ContainsVideo(target.substr(plan.destination.size())))
         return false;
       copies.push_back({target, id, GetDateAdded(target)});
     }
