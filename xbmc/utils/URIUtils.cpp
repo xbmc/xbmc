@@ -622,9 +622,9 @@ bool URIUtils::GetParentPath(const std::string& strPath, std::string& strParent)
     strFile = url.GetHostName();
     return GetParentPath(strFile, strParent);
   }
-  else if (url.IsProtocol("bluray"))
+  else if (url.IsDiscUrl())
   {
-    const CURL url2(url.GetHostName()); // strip bluray://
+    const CURL url2(url.GetHostName()); // strip the disc url
     if (url2.IsProtocol("udf"))
     {
       strFile = url2.GetHostName(); // strip udf://
@@ -779,7 +779,7 @@ bool URIUtils::IsDiscPath(const std::string& path)
 
 std::string URIUtils::GetDiscBase(const std::string& file)
 {
-  std::string discFile{IsBlurayPath(file) ? GetDiscFile(file) : file};
+  std::string discFile{IsDiscUrl(file) ? GetDiscFile(file) : file};
   if (IsDiscImage(discFile))
     return discFile; // return .ISO
 
@@ -826,7 +826,7 @@ std::string URIUtils::GetDiscFile(const std::string& path)
 
 std::string URIUtils::GetDiscUnderlyingFile(const CURL& url)
 {
-  if (!url.IsProtocol("bluray"))
+  if (!url.IsDiscUrl())
     return {};
 
   const std::string& host = url.GetHostName();
@@ -1789,6 +1789,11 @@ bool URIUtils::IsBlurayPath(const std::string& strFile)
 bool URIUtils::IsBlurayMenuPath(const std::string& file)
 {
   return IsBlurayPath(file) && GetFileName(file) == "menu";
+}
+
+bool URIUtils::IsDiscUrl(const std::string& path)
+{
+  return IsBlurayPath(path);
 }
 
 bool URIUtils::IsOpticalMediaFile(const std::string& file)

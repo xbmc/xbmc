@@ -971,6 +971,11 @@ bool CURL::IsBlurayPath() const
   return IsProtocol("bluray");
 }
 
+bool CURL::IsDiscUrl() const
+{
+  return IsBlurayPath();
+}
+
 bool CURL::IsAndroidApp() const
 {
   return IsProtocol("androidapp");
