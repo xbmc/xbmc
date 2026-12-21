@@ -1019,8 +1019,7 @@ void CGUIWindowVideoNav::GetContextButtons(int itemNumber, CContextButtons &butt
     }
   }
 
-  if (item && VIDEO::IsBrowsableFolder(*item) && !item->IsParentFolder() &&
-      !PLAYLIST::IsPlayList(*item) && !PLAYLIST::IsSmartPlayList(*item) && !item->IsDiscImage() &&
+  if (item && VIDEO::IsBrowsableFolder(*item) && !item->IsParentFolder() && !item->IsFileFolder() &&
       !VIDEO::IsVideoDb(*m_vecItems) && !m_vecItems->IsPlugin() &&
       CVideoDatabase::IsPlaybackHistoryFolder(item->GetPath()) &&
       (profileManager->GetCurrentProfile().canWriteDatabases() || g_passwordManager.bMasterUser))
