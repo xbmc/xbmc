@@ -83,11 +83,12 @@ notified.
   (released in October 2024) or newer with development headers.
   CMake fetches the pybind11 3.1.0 headers. Packagers can drop SWIG.
 - **Add-ons.** The binding switch alone requires no change to imports or
-  `xbmc.python` dependencies. With a separate GIL, CPython rejects
-  incompatible native extensions. The prototype also disallows daemon
-  threads, `fork` and `exec` in that mode. Affected add-ons can request
-  the shared GIL.
-- **Shutdown.** If a worker misses the five-second shutdown deadline,
+  `xbmc.python` dependencies. Daemon threads work in both GIL modes.
+  With a separate GIL, CPython rejects incompatible native extensions
+  and disallows `fork` and `exec`. Affected add-ons can request the shared GIL.
+- **Shutdown.** Services should stop their daemon threads on abort. Kodi
+  waits for all Python threads to exit before destroying the subinterpreter.
+  If a worker misses the five-second shutdown deadline,
   Kodi exits without normal cleanup to avoid tearing down services the
   script is still using. Kodi saves settings first and honors pending
   power-off or reboot requests.
@@ -132,8 +133,8 @@ from parallel execution. Enabling independent GILs by default during
 v23 Alpha gives authors time to test their add-ons and dependencies,
 fix incompatibilities or request the shared GIL before the stable release.
 
-WebAssembly and scripts run without an add-on keep the shared GIL.
-Add-ons can opt out with
+Kodi keeps the shared GIL on CPython 3.13, on WebAssembly and for
+scripts run without an add-on. Add-ons can opt out with
 `<requires-shared-gil>true</requires-shared-gil>` under
 `xbmc.addon.metadata` in `addon.xml`. Kodi checks enabled Python module
 dependencies recursively, so marking `script.module.pil` covers indirect
@@ -198,13 +199,14 @@ cmake --build . --target kodi-test
 ./kodi-test --gtest_filter='TestPythonBindings.*:TestPythonRuntime*.*:TestScriptInvocationManager.*'
 ```
 
-All 50 tests passed on macOS with CPython 3.15. They check names against
-the stubs and exercise Python behavior, interpreter isolation, worker
-reuse and shutdown. To check the two leaks separately, repeat the scripts
-in [#30869](https://github.com/xbmc/xbmc/issues/30869) and
+All 73 tests passed on macOS with CPython 3.15. They check names against
+the stubs and exercise Python behavior, interpreter isolation, daemon
+threads, worker reuse and shutdown. To check the two leaks separately,
+repeat the scripts in [#30869](https://github.com/xbmc/xbmc/issues/30869) and
 [#31193](https://github.com/xbmc/xbmc/issues/31193) and verify that
 memory use levels off across runs.
 
 ## History
 
 - 2026-12-12 — Initial proposal based on the pybind11 proof of concept.
+- 2026-12-21 — Daemon threads no longer require the shared GIL.
