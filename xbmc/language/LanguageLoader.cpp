@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <mutex>
 #include <set>
 #include <string_view>
 
@@ -119,6 +120,17 @@ LanguageResourcePtr Resolve(std::string& language)
   return std::dynamic_pointer_cast<ADDON::CLanguageResource>(addon);
 }
 
+//! \brief Load the strings \p addon ships for the language pack \p locale.
+void LoadAddonStrings(const ADDON::IAddon& addon, const std::string& locale)
+{
+  // Skins keep their strings outside of resources/
+  const std::string path = addon.HasMainType(ADDON::AddonType::SKIN)
+                               ? URIUtils::AddFileToFolder(addon.Path(), "language/")
+                               : URIUtils::AddFileToFolder(addon.Path(), "resources", "language/");
+  CServiceBroker::GetResourcesComponent().GetLocalizeStrings().LoadAddonStrings(path, locale,
+                                                                                addon.ID());
+}
+
 //! \brief Load the strings every installed addon ships for the language pack \p locale.
 void LoadAddonStrings(const std::string& locale)
 {
@@ -126,15 +138,7 @@ void LoadAddonStrings(const std::string& locale)
   if (!CServiceBroker::GetAddonMgr().GetInstalledAddons(addons))
     return;
 
-  auto& resources = CServiceBroker::GetResourcesComponent();
-
-  std::ranges::for_each(
-      addons,
-      [&resources, &locale](const auto& addon)
-      {
-        const std::string path = URIUtils::AddFileToFolder(addon->Path(), "resources", "language/");
-        resources.GetLocalizeStrings().LoadAddonStrings(path, locale, addon->ID());
-      });
+  std::ranges::for_each(addons, [&locale](const auto& addon) { LoadAddonStrings(*addon, locale); });
 }
 
 /*!
@@ -246,7 +250,11 @@ bool CLanguageLoader::Load(std::string language /* = "" */, bool reloadServices 
     return false;
   }
 
-  LoadAddonStrings(language);
+  {
+    std::unique_lock lock(m_languageSection);
+    m_language = language;
+    LoadAddonStrings(language);
+  }
 
   ApplyStreamLanguage(CSettings::SETTING_LOCALE_AUDIOLANGUAGE);
   ApplyStreamLanguage(CSettings::SETTING_LOCALE_SUBTITLELANGUAGE);
@@ -264,8 +272,25 @@ bool CLanguageLoader::Load(std::string language /* = "" */, bool reloadServices 
   return true;
 }
 
+void CLanguageLoader::ReloadAddonStrings() const
+{
+  std::unique_lock lock(m_languageSection);
+  if (!m_language.empty())
+    LoadAddonStrings(m_language);
+}
+
 void CLanguageLoader::OnAddonEvent(const ADDON::AddonEvent& event)
 {
+  // Its files may have changed while it was disabled
+  if (typeid(event) == typeid(ADDON::AddonEvents::Enabled))
+  {
+    std::unique_lock lock(m_languageSection);
+    ADDON::AddonPtr addon;
+    if (!m_language.empty() &&
+        CServiceBroker::GetAddonMgr().GetAddon(event.addonId, addon, ADDON::OnlyEnabled::CHOICE_NO))
+      LoadAddonStrings(*addon, m_language);
+  }
+
   // Installing or updating an addon reloads it, which is announced as one of these two
   if ((typeid(event) == typeid(ADDON::AddonEvents::Enabled) ||
        typeid(event) == typeid(ADDON::AddonEvents::ReInstalled)) &&
