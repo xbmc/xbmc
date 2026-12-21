@@ -1,0 +1,334 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#include "ServiceBroker.h"
+#include "guilib/test/TestGUIStubs.h"
+#include "web/IWebViewOwner.h"
+#include "web/WebViewManager.h"
+#include "web/test/FakePageLayer.h"
+#include "web/test/FakeWebBackend.h"
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+using namespace KODI::WEB;
+
+namespace
+{
+class CFakeOwner : public IWebViewOwner
+{
+public:
+  void OnViewCreated(WebViewId view) override { m_created.push_back(view); }
+  void OnViewClosed(WebViewId view) override { m_closed.push_back(view); }
+  void OnViewNewDocument(WebViewId view, const std::string& url) override
+  {
+    m_documents.push_back(url);
+  }
+  std::string OnViewPageRequest(WebViewId view, const std::string& body) override
+  {
+    return "answer to " + body;
+  }
+  std::optional<WebDocument> OnViewDocumentRequest(WebViewId view,
+                                                   const WebDocumentRequest& document) override
+  {
+    WebDocument result;
+    result.url = document.url;
+    result.body = "<html/>";
+    return result;
+  }
+  std::optional<WebResource> OnViewResourceRequest(WebViewId view, const std::string& url) override
+  {
+    if (url != "orb://player")
+      return {};
+    WebResource result;
+    result.mimeType = "text/html";
+    return result;
+  }
+  WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) override
+  {
+    return WebKeyTarget::HOLD;
+  }
+  CRect OnViewPageRect(WebViewId view) override { return m_pageRect; }
+
+  CRect m_pageRect;
+  std::vector<WebViewId> m_created;
+  std::vector<WebViewId> m_closed;
+  std::vector<std::string> m_documents;
+};
+
+class TestWebViewManager : public ::testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    auto backend = std::make_unique<CFakeWebBackend>();
+    m_backend = backend.get();
+    ASSERT_TRUE(m_manager.Start(std::move(backend), m_pageLayers));
+  }
+
+  std::shared_ptr<CFakePageLayer> Layer(size_t made) const
+  {
+    return made < m_pageLayers->m_created.size() ? m_pageLayers->m_created[made].lock() : nullptr;
+  }
+
+  std::shared_ptr<CFakePageLayers> m_pageLayers{std::make_shared<CFakePageLayers>()};
+  CWebViewManager m_manager;
+  CFakeWebBackend* m_backend{nullptr};
+  std::shared_ptr<CFakeOwner> m_owner{std::make_shared<CFakeOwner>()};
+};
+} // unnamed namespace
+
+TEST(TestWebViewManagerWithoutBackend, OpensNoView)
+{
+  CWebViewManager manager;
+  EXPECT_FALSE(manager.HasBackend());
+  EXPECT_EQ(manager.OpenView(WebViewSetup(), std::make_shared<CFakeOwner>()), INVALID_WEB_VIEW);
+  EXPECT_FALSE(manager.CanShowViews());
+}
+
+TEST_F(TestWebViewManager, OpensViewsWithTheirSetup)
+{
+  WebViewSetup setup;
+  setup.storageProfile = "hbbtv.17";
+  setup.pageRequestPrompt = "__orb_bridge__";
+
+  const WebViewId first = m_manager.OpenView(setup, m_owner);
+  const WebViewId second = m_manager.OpenView(WebViewSetup(), m_owner);
+
+  EXPECT_NE(first, INVALID_WEB_VIEW);
+  EXPECT_NE(second, INVALID_WEB_VIEW);
+  EXPECT_NE(first, second);
+  ASSERT_EQ(m_backend->m_opened.count(first), 1U);
+  EXPECT_EQ(m_backend->m_opened[first].storageProfile, "hbbtv.17");
+  EXPECT_EQ(m_backend->m_opened[first].pageRequestPrompt, "__orb_bridge__");
+  EXPECT_TRUE(m_manager.CanShowViews());
+  EXPECT_EQ(m_manager.GetEngineProduct(), "FakeWebKit/1.0");
+}
+
+TEST_F(TestWebViewManager, OpensNoViewWhoseBackendHandsOverNothingTheWindowSystemTakes)
+{
+  m_backend->m_pageSource = {KODI::WINDOWING::NativeViewKind::ANDROID_VIEW, {}};
+  EXPECT_FALSE(m_manager.CanShowViews());
+  EXPECT_EQ(m_manager.OpenView(WebViewSetup(), m_owner), INVALID_WEB_VIEW);
+  EXPECT_TRUE(m_backend->m_opened.empty());
+
+  m_pageLayers->m_caps.nativeViews = {KODI::WINDOWING::NativeViewKind::ANDROID_VIEW};
+  EXPECT_TRUE(m_manager.CanShowViews());
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  EXPECT_TRUE(m_backend->m_opened.contains(view));
+
+  // a window system that has no layer now shows the page once it has one
+  m_pageLayers->m_creates = false;
+  m_manager.SetViewVisible(view, true);
+  EXPECT_FALSE(m_backend->m_visible[view]);
+  m_pageLayers->m_creates = true;
+  m_manager.SetViewVisible(view, true);
+  EXPECT_TRUE(m_backend->m_visible[view]);
+}
+
+TEST_F(TestWebViewManager, GivesTheShownViewAPageLayer)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  EXPECT_TRUE(m_pageLayers->m_created.empty());
+
+  m_manager.SetViewVisible(view, true);
+  const std::shared_ptr<CFakePageLayer> layer = Layer(0);
+  ASSERT_NE(layer, nullptr);
+  EXPECT_EQ(m_backend->m_layers[view], layer);
+  EXPECT_TRUE(layer->m_visible);
+
+  m_manager.SetViewVisible(view, true);
+  EXPECT_EQ(m_pageLayers->m_created.size(), 1U);
+  EXPECT_EQ(m_backend->m_layers[view], layer);
+}
+
+TEST_F(TestWebViewManager, TakesThePageLayerBackWhenTheViewHides)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.SetViewVisible(view, true);
+  std::shared_ptr<CFakePageLayer> layer = Layer(0);
+  ASSERT_NE(layer, nullptr);
+
+  m_manager.SetViewVisible(view, false);
+  EXPECT_EQ(m_backend->m_layers[view], nullptr);
+  EXPECT_FALSE(layer->m_visible);
+  layer.reset();
+  EXPECT_TRUE(m_pageLayers->m_created[0].expired());
+
+  m_manager.SetViewVisible(view, true);
+  layer = Layer(1);
+  ASSERT_NE(layer, nullptr);
+  m_manager.CloseView(view);
+  EXPECT_FALSE(layer->m_visible);
+  EXPECT_EQ(m_manager.GetShownView(), INVALID_WEB_VIEW);
+}
+
+// One view at a time is shown, each in a layer of its own
+TEST_F(TestWebViewManager, GivesTheNextShownViewALayerOfItsOwn)
+{
+  const WebViewId first = m_manager.OpenView(WebViewSetup(), m_owner);
+  const WebViewId second = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.SetViewVisible(first, true);
+  const std::shared_ptr<CFakePageLayer> firstLayer = Layer(0);
+  ASSERT_NE(firstLayer, nullptr);
+
+  m_manager.SetViewVisible(second, true);
+  const std::shared_ptr<CFakePageLayer> secondLayer = Layer(1);
+  ASSERT_NE(secondLayer, nullptr);
+  EXPECT_EQ(m_backend->m_layers[first], nullptr);
+  EXPECT_FALSE(firstLayer->m_visible);
+  EXPECT_EQ(m_backend->m_layers[second], secondLayer);
+  EXPECT_TRUE(secondLayer->m_visible);
+  EXPECT_EQ(m_manager.GetShownView(), second);
+
+  m_manager.SetViewVisible(first, false);
+  EXPECT_EQ(m_backend->m_layers[second], secondLayer);
+  EXPECT_TRUE(secondLayer->m_visible);
+}
+
+TEST_F(TestWebViewManager, PlacesThePageLayerWhereTheOwnerSaysThePageIs)
+{
+  const CRect pillarbox(240.0f, 0.0f, 1680.0f, 1080.0f);
+  const CRect screen(0.0f, 0.0f, 1920.0f, 1080.0f);
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_owner->m_pageRect = pillarbox;
+  m_manager.PlacePageLayer();
+
+  m_manager.SetViewVisible(view, true);
+  const std::shared_ptr<CFakePageLayer> layer = Layer(0);
+  ASSERT_NE(layer, nullptr);
+  m_manager.PlacePageLayer();
+  m_manager.PlacePageLayer();
+  m_owner->m_pageRect = screen;
+  m_manager.PlacePageLayer();
+  EXPECT_EQ(layer->m_destinations, (std::vector<CRect>{pillarbox, screen}));
+  using Placed = std::vector<std::pair<WebViewId, CRect>>;
+  EXPECT_EQ(m_backend->m_pageRects, (Placed{{view, pillarbox}, {view, screen}}));
+
+  m_manager.SetViewVisible(view, false);
+  m_manager.SetViewVisible(view, true);
+  const std::shared_ptr<CFakePageLayer> next = Layer(1);
+  ASSERT_NE(next, nullptr);
+  m_manager.PlacePageLayer();
+  EXPECT_EQ(next->m_destinations, std::vector<CRect>{screen});
+  EXPECT_EQ(layer->m_destinations.size(), 2U);
+  EXPECT_EQ(m_backend->m_pageRects.size(), 3U);
+}
+
+// The graphics context of a window system without a mode describes a 1280x720 screen.
+TEST_F(TestWebViewManager, CoversTheScreenWithAPageItsOwnerDoesNotPlace)
+{
+  KODI::GUILIB::TEST::CTestWinSystem winSystem;
+  CWinSystemBase* previous = CServiceBroker::GetWinSystem();
+  CServiceBroker::RegisterWinSystem(&winSystem);
+
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.SetViewVisible(view, true);
+  m_manager.PlacePageLayer();
+  const std::shared_ptr<CFakePageLayer> layer = Layer(0);
+
+  if (previous)
+    CServiceBroker::RegisterWinSystem(previous);
+  else
+    CServiceBroker::UnregisterWinSystem();
+  ASSERT_NE(layer, nullptr);
+  EXPECT_EQ(layer->m_destinations, std::vector<CRect>{CRect(0.0f, 0.0f, 1280.0f, 720.0f)});
+}
+
+TEST_F(TestWebViewManager, HandsEventsToTheOwner)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_backend->m_observer->OnViewCreated(view);
+  m_backend->m_observer->OnViewNewDocument(view, "https://example.org/");
+
+  EXPECT_EQ(m_owner->m_created, std::vector<WebViewId>{view});
+  EXPECT_EQ(m_owner->m_documents, std::vector<std::string>{"https://example.org/"});
+  EXPECT_EQ(m_backend->m_observer->OnViewKey(view, WebKey(), true, false), WebKeyTarget::HOLD);
+}
+
+TEST_F(TestWebViewManager, AnswersRequestsWithTheOwnersAnswers)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+
+  m_backend->m_observer->OnViewPageRequest(view, 7, "{}");
+  EXPECT_EQ(m_backend->m_pageAnswers[7], "answer to {}");
+
+  WebDocumentRequest document;
+  document.url = "https://example.org/app";
+  m_backend->m_observer->OnViewDocumentRequest(view, 8, document);
+  ASSERT_TRUE(m_backend->m_documentAnswers[8].has_value());
+  EXPECT_EQ(m_backend->m_documentAnswers[8]->url, "https://example.org/app");
+
+  m_backend->m_observer->OnViewResourceRequest(view, 9, "orb://player");
+  EXPECT_TRUE(m_backend->m_resourceAnswers[9].has_value());
+  m_backend->m_observer->OnViewResourceRequest(view, 10, "orb://other");
+  ASSERT_EQ(m_backend->m_resourceAnswers.count(10), 1U);
+  EXPECT_FALSE(m_backend->m_resourceAnswers[10].has_value());
+}
+
+TEST_F(TestWebViewManager, AnswersRequestsOfAViewWithoutOwner)
+{
+  m_backend->m_observer->OnViewPageRequest(42, 1, "{}");
+  m_backend->m_observer->OnViewDocumentRequest(42, 2, WebDocumentRequest());
+  m_backend->m_observer->OnViewResourceRequest(42, 3, "orb://player");
+
+  EXPECT_EQ(m_backend->m_pageAnswers[1], "");
+  ASSERT_EQ(m_backend->m_documentAnswers.count(2), 1U);
+  EXPECT_FALSE(m_backend->m_documentAnswers[2].has_value());
+  ASSERT_EQ(m_backend->m_resourceAnswers.count(3), 1U);
+  EXPECT_FALSE(m_backend->m_resourceAnswers[3].has_value());
+  EXPECT_EQ(m_backend->m_observer->OnViewKey(42, WebKey(), true, false), WebKeyTarget::KODI);
+}
+
+TEST_F(TestWebViewManager, ClosesAView)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  EXPECT_TRUE(m_manager.IsViewOpen(view));
+  m_manager.CloseView(view);
+  EXPECT_FALSE(m_manager.IsViewOpen(view));
+  m_backend->m_observer->OnViewClosed(view);
+  m_backend->m_observer->OnViewNewDocument(view, "https://example.org/");
+
+  EXPECT_EQ(m_backend->m_closed, std::vector<WebViewId>{view});
+  EXPECT_TRUE(m_owner->m_closed.empty());
+  EXPECT_TRUE(m_owner->m_documents.empty());
+}
+
+TEST_F(TestWebViewManager, TellsTheOwnerOfAViewTheEngineClosed)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_backend->m_observer->OnViewClosed(view);
+  m_backend->m_observer->OnViewClosed(view);
+
+  EXPECT_EQ(m_owner->m_closed, std::vector<WebViewId>{view});
+  EXPECT_FALSE(m_manager.IsViewOpen(view));
+}
+
+TEST_F(TestWebViewManager, ForgetsAnUnavailableView)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_backend->m_observer->OnViewUnavailable(view, "no engine");
+
+  EXPECT_FALSE(m_manager.IsViewOpen(view));
+  EXPECT_TRUE(m_owner->m_closed.empty());
+}
+
+TEST_F(TestWebViewManager, ClosesAllViewsOnStop)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.Stop();
+  m_backend = nullptr;
+
+  EXPECT_FALSE(m_manager.HasBackend());
+  EXPECT_EQ(m_owner->m_closed, std::vector<WebViewId>{view});
+  EXPECT_EQ(m_manager.OpenView(WebViewSetup(), m_owner), INVALID_WEB_VIEW);
+}

@@ -1,0 +1,162 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#pragma once
+
+#include "application/IApplicationComponent.h"
+#include "guilib/DispResource.h"
+#include "threads/CriticalSection.h"
+#include "utils/Geometry.h"
+#include "web/IWebBackend.h"
+#include "windowing/PageLayer.h"
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+
+namespace KODI::WEB
+{
+class IWebViewOwner;
+
+/*!
+ * The page layers views are shown in, those of the window system Kodi runs on unless a test brings
+ * its own, see CWinSystemBase::GetPageLayerCaps() and CWinSystemBase::CreatePageLayer().
+ */
+class IWebPageLayers
+{
+public:
+  virtual ~IWebPageLayers() = default;
+
+  virtual WINDOWING::PageLayerCaps GetCaps() const = 0;
+
+  //! May wait for Kodi's render thread, so the view manager calls it within none of its sections.
+  virtual std::shared_ptr<WINDOWING::IPageLayer> Create(const WINDOWING::PageSource& source) = 0;
+};
+
+/*!
+ * Kodi's side of the web view layer: holds the backend of the platform and hands each view's
+ * events to the feature that owns the view.
+ */
+class CWebViewManager : public IApplicationComponent,
+                        private IWebBackendObserver,
+                        private IRenderLoop
+{
+public:
+  CWebViewManager() = default;
+  ~CWebViewManager() override;
+
+  //! Start the backend of this build, if it has one.
+  void Start();
+
+  //! Start with the given backend, whose views are shown in the window system's page layers.
+  bool Start(std::unique_ptr<IWebBackend> backend);
+
+  bool Start(std::unique_ptr<IWebBackend> backend, std::shared_ptr<IWebPageLayers> pageLayers);
+
+  //! Stop the backend. Owners of views still open get OnViewClosed().
+  void Stop();
+
+  bool HasBackend() const;
+  bool HasCapability(WebCapability capability) const;
+
+  //! The page layers take what the backend hands over for a page, so that views open.
+  bool CanShowViews() const;
+
+  //! See IWebBackend::GetEngineProduct(); empty without a backend.
+  std::string GetEngineProduct() const;
+
+  //! See IWebBackend::GetOwnedSchemeUrl(); empty without a backend.
+  std::string GetOwnedSchemeUrl(const std::string& scheme, const std::string& path) const;
+
+  //! See IWebBackend::PrepareEngine(); at once without a backend.
+  void PrepareEngine(CEvent* cancel);
+
+  /*!
+   * \brief Open a view.
+   * \param setup the view's configuration, applied before it loads anything
+   * \param owner gets the view's events until OnViewClosed()
+   * \return the view, INVALID_WEB_VIEW without a backend or where CanShowViews() is false
+   */
+  WebViewId OpenView(const WebViewSetup& setup, const std::shared_ptr<IWebViewOwner>& owner);
+
+  //! Close the view. Its owner gets no further call for it once this returned, apart from one
+  //! already in progress on the backend's thread.
+  void CloseView(WebViewId view);
+
+  //! The view was opened and is neither closed nor unavailable.
+  bool IsViewOpen(WebViewId view) const;
+
+  /*!
+   * \brief Show or hide the view. The view made visible last, while it is visible, is the shown
+   * view: its page goes into a page layer made for it, which the backend gets until the view hides
+   * or another view is shown.
+   */
+  void SetViewVisible(WebViewId view, bool visible);
+
+  //! The view made visible last, while it is visible; INVALID_WEB_VIEW where none is.
+  WebViewId GetShownView() const;
+
+  //! Move the page layer of the shown view to where its owner says the page is; done for every
+  //! frame Kodi renders.
+  void PlacePageLayer();
+
+  bool GetViewSize(WebViewId view, float& width, float& height) const;
+  void LoadUrl(WebViewId view, const std::string& url);
+  void RunScript(WebViewId view, const std::string& script);
+
+private:
+  void OnViewCreated(WebViewId view) override;
+  void OnViewUnavailable(WebViewId view, const std::string& reason) override;
+  void OnViewClosed(WebViewId view) override;
+  void OnViewNewDocument(WebViewId view, const std::string& url) override;
+  void OnViewPageRequest(WebViewId view, WebRequestId request, const std::string& body) override;
+  void OnViewDocumentRequest(WebViewId view,
+                             WebRequestId request,
+                             const WebDocumentRequest& document) override;
+  void OnViewResourceRequest(WebViewId view, WebRequestId request, const std::string& url) override;
+  WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) override;
+  void OnViewKeyHeld(WebViewId view) override;
+
+  // implementation of IRenderLoop
+  void FrameMove() override { PlacePageLayer(); }
+
+  struct ReleasedView
+  {
+    std::shared_ptr<IWebViewOwner> owner;
+    std::shared_ptr<WINDOWING::IPageLayer> pageLayer; //!< the view was shown in it
+  };
+
+  std::shared_ptr<WINDOWING::IPageLayer> ChangeShownView(
+      IWebBackend& backend,
+      WebViewId view,
+      bool visible,
+      const std::shared_ptr<WINDOWING::IPageLayer>& layer);
+
+  std::shared_ptr<IWebBackend> Backend() const;
+  std::shared_ptr<IWebViewOwner> OwnerOf(WebViewId view) const;
+  ReleasedView ReleaseView(WebViewId view);
+
+  mutable CCriticalSection m_critSection;
+  std::shared_ptr<IWebBackend> m_backend;
+  std::shared_ptr<IWebPageLayers> m_pageLayers;
+  std::map<WebViewId, std::shared_ptr<IWebViewOwner>> m_owners;
+  WebViewId m_lastView{INVALID_WEB_VIEW};
+  std::set<WebViewId> m_visibleViews;
+  //! The view made visible last, while it is visible
+  WebViewId m_shownView{INVALID_WEB_VIEW};
+  //! Orders the changes of the shown view, whose layer is handed to the backend outside m_critSection
+  CCriticalSection m_shownViewSection;
+  //! The page layer of the shown view
+  std::shared_ptr<WINDOWING::IPageLayer> m_pageLayer;
+  //! Where m_pageLayer was placed last, on the render thread
+  std::optional<CRect> m_pageRect;
+};
+
+} // namespace KODI::WEB

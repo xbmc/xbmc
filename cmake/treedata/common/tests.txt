@@ -72,4 +72,5 @@ xbmc/utils/test                   test/utils
 xbmc/video/geometry/test          test/video/geometry
 xbmc/video/test                   test/video
 xbmc/view/test                    test/view
+xbmc/web/test                     test/web
 xbmc/windowing/test               test/windowing

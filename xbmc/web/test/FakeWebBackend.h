@@ -1,0 +1,104 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#pragma once
+
+#include "web/IWebBackend.h"
+
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace KODI::WEB
+{
+
+//! A backend that records the calls it gets and creates every view at once.
+class CFakeWebBackend : public IWebBackend
+{
+public:
+  bool Start(IWebBackendObserver& observer) override
+  {
+    m_observer = &observer;
+    return true;
+  }
+  void Stop() override {}
+  bool HasCapability(WebCapability capability) const override { return false; }
+  WINDOWING::PageSource GetPageSource() const override { return m_pageSource; }
+  std::string GetEngineProduct() const override { return "FakeWebKit/1.0"; }
+  std::string GetOwnedSchemeUrl(const std::string& scheme, const std::string& path) const override
+  {
+    if (m_ownedSchemeOrigin.empty())
+      return IWebBackend::GetOwnedSchemeUrl(scheme, path);
+    return m_ownedSchemeOrigin + "/" + scheme + "/" + path;
+  }
+  void PrepareEngine(CEvent* cancel) override {}
+  void OpenView(WebViewId view, const WebViewSetup& setup) override
+  {
+    m_opened[view] = setup;
+    if (m_createViews)
+      m_observer->OnViewCreated(view);
+  }
+  void CloseView(WebViewId view) override { m_closed.push_back(view); }
+  void SetViewVisible(WebViewId view, std::shared_ptr<WINDOWING::IPageLayer> layer) override
+  {
+    m_visible[view] = layer != nullptr;
+    m_layers[view] = std::move(layer);
+  }
+  void SetViewPageRect(WebViewId view, const CRect& screenPixels) override
+  {
+    m_pageRects.emplace_back(view, screenPixels);
+  }
+  bool GetViewSize(WebViewId view, float& width, float& height) const override
+  {
+    width = 1920.0f;
+    height = 1080.0f;
+    return m_opened.contains(view);
+  }
+  void LoadUrl(WebViewId view, const std::string& url) override { m_urls.emplace_back(view, url); }
+  void RunScript(WebViewId view, const std::string& script) override
+  {
+    m_scripts.emplace_back(view, script);
+  }
+  void AnswerPageRequest(WebViewId view, WebRequestId request, const std::string& answer) override
+  {
+    m_pageAnswers[request] = answer;
+  }
+  void AnswerDocumentRequest(WebViewId view,
+                             WebRequestId request,
+                             const std::optional<WebDocument>& document) override
+  {
+    m_documentAnswers[request] = document;
+  }
+  void AnswerResourceRequest(WebViewId view,
+                             WebRequestId request,
+                             const std::optional<WebResource>& resource) override
+  {
+    m_resourceAnswers[request] = resource;
+  }
+
+  WINDOWING::PageSource m_pageSource{{}, {WINDOWING::PageBufferKind::DMA_BUF}};
+  //! the secure origin the backend serves owned schemes at, none if empty
+  std::string m_ownedSchemeOrigin;
+  bool m_createViews{false};
+  IWebBackendObserver* m_observer{nullptr};
+  std::map<WebViewId, WebViewSetup> m_opened;
+  std::vector<WebViewId> m_closed;
+  std::map<WebViewId, bool> m_visible;
+  //! The page layer each view is shown in, nullptr while hidden
+  std::map<WebViewId, std::shared_ptr<WINDOWING::IPageLayer>> m_layers;
+  std::vector<std::pair<WebViewId, CRect>> m_pageRects;
+  std::vector<std::pair<WebViewId, std::string>> m_urls;
+  std::vector<std::pair<WebViewId, std::string>> m_scripts;
+  std::map<WebRequestId, std::string> m_pageAnswers;
+  std::map<WebRequestId, std::optional<WebDocument>> m_documentAnswers;
+  std::map<WebRequestId, std::optional<WebResource>> m_resourceAnswers;
+};
+
+} // namespace KODI::WEB
