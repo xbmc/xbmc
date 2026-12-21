@@ -16,6 +16,7 @@ set(SOURCES TestAddonsPaths.cpp
             TestLibraryPaths.cpp
             TestSmartPlaylistDirectory.cpp
             TestSourcesDirectory.cpp
+            TestTitleConverter.cpp
             TestVideoDatabaseFile.cpp
             TestCurlHttpClient.cpp
             TestCurlFile.cpp
