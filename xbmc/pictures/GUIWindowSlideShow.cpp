@@ -1304,6 +1304,13 @@ bool CGUIWindowSlideShow::OnMessage(CGUIMessage& message)
     }
     break;
 
+    case GUI_MSG_STOP_SLIDESHOW:
+      if (m_active)
+        OnAction(CAction(ACTION_STOP));
+      // Skip the skin's close animation, or what opens next is closed with it
+      Close(true);
+      return true;
+
     case GUI_MSG_PLAYLISTPLAYER_STOPPED:
       {
       }
