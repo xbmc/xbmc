@@ -35,6 +35,7 @@ protected:
   int GetSettingLevel() const override;
   std::shared_ptr<CSettingSection> GetSection() override;
   bool Save() override;
+  void OnSettingAction(const std::shared_ptr<const CSetting>& setting) override;
 
   // implementation of CGUIDialogSettingsManagerBase
   CSettingsManager* GetSettingsManager() const override;

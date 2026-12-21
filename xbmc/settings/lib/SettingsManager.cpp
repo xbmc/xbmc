@@ -466,6 +466,18 @@ void CSettingsManager::UnregisterCallback(ISettingCallback *callback)
     setting.callbacks.erase(callback);
 }
 
+bool CSettingsManager::HasCallbackBesides(const std::string& id,
+                                          const ISettingCallback* callback) const
+{
+  std::shared_lock lock(m_settingsCritical);
+  const auto setting = FindSetting(id);
+  if (setting == m_settings.end())
+    return false;
+
+  return std::ranges::any_of(setting->second.callbacks, [callback](const ISettingCallback* other)
+                             { return other != callback; });
+}
+
 void CSettingsManager::RegisterSettingType(const std::string &settingType, ISettingCreator *settingCreator)
 {
   std::unique_lock lock(m_critical);
