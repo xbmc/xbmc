@@ -352,6 +352,33 @@ TEST_F(TestScriptInvocationManager, ARunWithoutAHandleRunsOnAKeptThread)
   Manager().ReleasePluginHandle(1001);
 }
 
+// A run on a kept thread is no longer in progress once it is done, though the thread lives on, as a
+// plugin's run that doesn't end its directory is waited for until then
+TEST_F(TestScriptInvocationManager, ARunOnAKeptThreadIsNotInProgressOnceDone)
+{
+  int handle{1001};
+  const int id{Start(handle)};
+  ASSERT_TRUE(RunningAtOnce(1));
+  EXPECT_TRUE(Manager().IsRunInProgress(id));
+  ASSERT_TRUE(Finish(1));
+  EXPECT_TRUE(Eventually([id] { return !Manager().IsRunInProgress(id); }));
+  EXPECT_TRUE(Manager().IsRunning(id));
+  Manager().ReleasePluginHandle(handle);
+  {
+    std::unique_lock lock(m_handler.m_runs.lock);
+    m_handler.m_runs.finish = false;
+  }
+
+  // The next run on it is in progress from the start
+  int again{1002};
+  EXPECT_EQ(id, Start(again));
+  EXPECT_TRUE(Manager().IsRunInProgress(id));
+  ASSERT_TRUE(RunningAtOnce(1));
+  ASSERT_TRUE(Finish(2));
+  EXPECT_TRUE(Eventually([id] { return !Manager().IsRunInProgress(id); }));
+  Manager().ReleasePluginHandle(again);
+}
+
 // A run without a handle that took a kept thread, but whose script is gone by the time the run would
 // be queued, lets the thread go
 TEST_F(TestScriptInvocationManager, ARunWithoutAHandleThatIsNotQueuedLetsItsThreadGo)

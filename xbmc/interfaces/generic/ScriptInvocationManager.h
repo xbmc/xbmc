@@ -195,6 +195,13 @@ public:
   bool IsRunning(const std::string& scriptPath) const;
 
   /*!
+   * \brief Whether the run with the given id is still in progress.
+   * \note Unlike IsRunning(), false once a run on a thread kept to run the script again is done,
+   *       though the thread, and with it the id, lives on.
+   */
+  bool IsRunInProgress(int scriptId) const;
+
+  /*!
    * \brief Block until the given script is no longer running or the timeout expires.
    * \param scriptId ID of the script as returned by ExecuteAsync
    * \param timeout Maximum time to wait; pass std::chrono::milliseconds::max() to wait indefinitely
