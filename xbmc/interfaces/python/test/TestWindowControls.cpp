@@ -13,6 +13,7 @@
 #include "guilib/GUIWindowManager.h"
 #include "interfaces/legacy/Control.h"
 #include "interfaces/legacy/Window.h"
+#include "interfaces/legacy/WindowException.h"
 #include "messaging/ApplicationMessenger.h"
 #include "rendering/RenderSystem.h"
 #include "windowing/WinSystem.h"
@@ -177,4 +178,19 @@ TEST_F(TestWindowControls, UnloadedControlsLiveUntilDispose)
   GUIWindow(WINDOW_A)->FreeResources(true);
 
   EXPECT_FALSE(deleted);
+}
+
+TEST_F(TestWindowControls, ControlOfAnotherWindowIsNotRemoved)
+{
+  Window windowA(WINDOW_A);
+  Window windowB(WINDOW_B);
+  auto ownA = NewControl();
+  windowA.addControl(ownA.get()); // 3001 in A
+  auto ownB = NewControl();
+  windowB.addControl(ownB.get()); // 3001 in B
+  ASSERT_EQ(ownA->iControlId, ownB->iControlId);
+
+  EXPECT_THROW(windowA.removeControl(ownB.get()), XBMCAddon::xbmcgui::WindowException);
+  EXPECT_EQ(GUIWindow(WINDOW_B)->GetControl(ownB->iControlId), ownB->pGUIControl);
+  EXPECT_EQ(windowA.getControl(ownA->iControlId), ownA.get());
 }

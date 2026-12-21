@@ -576,7 +576,7 @@ namespace XBMCAddon
 
       {
         MaybeLock mlock(gcontext);
-        if(!ref(window)->GetControl(pControl->iControlId))
+        if (pControl->iParentId != iWindowId || !ref(window)->GetControl(pControl->iControlId))
           throw WindowException("Control does not exist in window");
       }
 
