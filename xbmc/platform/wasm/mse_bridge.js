@@ -289,6 +289,9 @@ mergeInto(LibraryManager.library, {
     try
     {
       source.media.duration = isFinite(seconds) ? seconds : Infinity;
+      // Without a duration a seek stops at the end of what is buffered.
+      if (!isFinite(seconds))
+        source.media.setLiveSeekableRange(0, Number.MAX_VALUE);
       return 0;
     }
     catch (e)
