@@ -14,6 +14,7 @@
 #include "filesystem/Directory.h"
 #include "language/LanguageLoader.h"
 #include "media/MediaType.h"
+#include "music/Artist.h"
 #include "music/tags/MusicInfoTag.h"
 #include "platform/Filesystem.h"
 #include "resources/LocalizeStrings.h"
@@ -22,6 +23,7 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/lib/SettingsManager.h"
+#include "utils/ArtTypes.h"
 #include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
 #include "video/VideoInfoTag.h"
@@ -1182,6 +1184,35 @@ TEST(TestFileItem, TestAssignment)
   EXPECT_EQ("My Item Label", item.GetLabel());
   EXPECT_EQ("/local/path/file.txt", item.GetURL().Get());
   EXPECT_EQ("/local/path/file.txt", item.GetDynURL().Get());
+}
+
+TEST(TestFileItem, VideoTagUnderAnotherPath)
+{
+  CVideoInfoTag tag;
+  tag.m_strTitle = "Movie";
+  tag.m_strFileNameAndPath = "/movies/movie.mkv";
+
+  const CFileItem item{"videodb://movies/titles/1", tag};
+
+  EXPECT_EQ("videodb://movies/titles/1", item.GetURL().Get());
+  EXPECT_EQ("Movie", item.GetLabel());
+  EXPECT_FALSE(item.IsFolder());
+  EXPECT_EQ(CFileItem{tag}.GetMimeType(), item.GetMimeType());
+  EXPECT_EQ(CFileItem{tag}.GetArt(KODI::ART::TYPE::ICON), item.GetArt(KODI::ART::TYPE::ICON));
+  EXPECT_EQ("/movies/movie.mkv", item.GetVideoInfoTag()->m_strFileNameAndPath);
+}
+
+TEST(TestFileItem, ArtistUnderAPath)
+{
+  CArtist artist;
+  artist.strArtist = "Artist";
+
+  const CFileItem item{"musicdb://artists/1/", artist};
+
+  EXPECT_EQ("musicdb://artists/1/", item.GetPath());
+  EXPECT_EQ("Artist", item.GetLabel());
+  EXPECT_TRUE(item.IsFolder());
+  EXPECT_EQ("Artist", item.GetMusicInfoTag()->GetArtistString());
 }
 
 TEST(TestFileItem, CopyUnderAnotherPath)
