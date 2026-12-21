@@ -1,4 +1,5 @@
-set(SOURCES TestWebApp.cpp
+set(SOURCES TestContentRules.cpp
+            TestWebApp.cpp
             TestWebChannel.cpp
             TestWebKeyRouter.cpp
             TestWebMediaReports.cpp
