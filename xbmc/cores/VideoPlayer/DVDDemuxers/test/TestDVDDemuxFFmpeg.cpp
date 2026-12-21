@@ -70,6 +70,20 @@ public:
 
   // the demuxer can't rewind to play a file that it has buffered whole
   int GetBlockSize() override { return 4096; }
+
+  int64_t Seek(int64_t offset, int whence) override
+  {
+    return m_lost ? -1 : CDVDInputStreamFile::Seek(offset, whence);
+  }
+  int64_t GetLength() override { return m_lost ? -1 : CDVDInputStreamFile::GetLength(); }
+  void Close() override
+  {
+    m_closed = true;
+    CDVDInputStreamFile::Close();
+  }
+
+  bool m_lost{false};
+  bool m_closed{false};
 };
 
 //! The DTS of the next packet with data, in seconds
@@ -121,4 +135,21 @@ TEST(TestDVDDemuxFFmpeg, ATransportStreamStartsAtZeroAndSeeksToTheTimeAskedFor)
 
   ASSERT_TRUE(demuxer.SeekTime(1500, true));
   EXPECT_NEAR(1.5, NextDts(demuxer), 0.001);
+}
+
+TEST(TestDVDDemuxFFmpeg, AFailedSeekInATransportStreamIsTheEndOnlyPastItsDuration)
+{
+  const auto input = std::make_shared<CTransportStreamFile>();
+  ASSERT_TRUE(input->Open());
+  CDVDDemuxFFmpeg demuxer;
+  ASSERT_TRUE(demuxer.Open(input, false));
+  ASSERT_NEAR(0.0, NextDts(demuxer), 0.001);
+  input->m_lost = true;
+  input->m_closed = false;
+
+  EXPECT_FALSE(demuxer.SeekTime(1500, true));
+  EXPECT_FALSE(input->m_closed);
+
+  EXPECT_FALSE(demuxer.SeekTime(4000, true));
+  EXPECT_TRUE(input->m_closed);
 }
