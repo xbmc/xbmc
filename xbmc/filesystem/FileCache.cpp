@@ -800,5 +800,11 @@ int CFileCache::IoControl(IOControl request, void* param)
   if (request == IOControl::SEEK_POSSIBLE)
     return m_seekPossible;
 
+  if (request == IOControl::CACHE_READ_ERROR)
+    return (m_bReadError.load(std::memory_order_acquire) ||
+            !m_sourcePositionValid.load(std::memory_order_acquire))
+               ? 1
+               : 0;
+
   return -1;
 }

@@ -793,10 +793,12 @@ TEST(TestFileCache, SourceReadErrorIsReportedWhenZeroReadsFollow)
   sourcePtr->ReleaseZeroReads();
   const ssize_t count = cache.Read(buffer, 1);
   const DWORD error = GetLastError();
+  const int readErrorControl = cache.IoControl(IOControl::CACHE_READ_ERROR, nullptr);
   cache.Close();
 
   EXPECT_EQ(-1, count);
   EXPECT_EQ(EIO, error);
+  EXPECT_EQ(1, readErrorControl);
 }
 
 TEST(TestFileCache, SourceReadZeroBeforeKnownSizeReportsErrorNotEOF)
@@ -840,9 +842,11 @@ TEST(TestFileCache, KnownSizeEndOfInputReportsEOF)
   unsigned char buffer[64];
   ASSERT_EQ(64, cache.Read(buffer, sizeof(buffer)));
   const ssize_t count = cache.Read(buffer, 1);
+  const int readErrorControl = cache.IoControl(IOControl::CACHE_READ_ERROR, nullptr);
   cache.Close();
 
   EXPECT_EQ(0, count);
+  EXPECT_EQ(0, readErrorControl);
 }
 
 TEST(TestFileCache, UnknownSizeSeekSeeksSource)

@@ -104,8 +104,9 @@ int CDVDInputStreamFile::Read(uint8_t* buf, int buf_size)
 
   if (ret < 0)
   {
-    // EIO lasts until a seek; any other error, such as a stalled read, can recover
-    if (GetLastError() == EIO)
+    // Only CFileCache reports permanent failure through EIO; other sources may return a
+    // transient EIO (e.g. soft NFS timeout or uncached SMB) that playback can retry.
+    if (GetLastError() == EIO && m_pFile->IoControl(IOControl::CACHE_READ_ERROR, nullptr) == 1)
       m_eof = true;
     return -1; // player will retry read in case of error until playback is stopped
   }

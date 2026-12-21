@@ -34,18 +34,19 @@ using namespace std::chrono_literals;
 
 CCacheStrategy::~CCacheStrategy() = default;
 
-void CCacheStrategy::EndOfInput() {
-  m_bEndOfInput = true;
+void CCacheStrategy::EndOfInput()
+{
+  m_bEndOfInput.store(true, std::memory_order_release);
 }
 
 bool CCacheStrategy::IsEndOfInput()
 {
-  return m_bEndOfInput;
+  return m_bEndOfInput.load(std::memory_order_acquire);
 }
 
 void CCacheStrategy::ClearEndOfInput()
 {
-  m_bEndOfInput = false;
+  m_bEndOfInput.store(false, std::memory_order_release);
 }
 
 CSimpleFileCache::CSimpleFileCache()
@@ -153,7 +154,7 @@ int CSimpleFileCache::ReadFromCache(char *pBuffer, size_t iMaxSize)
 {
   int64_t iAvailable = GetAvailableRead();
   if ( iAvailable <= 0 )
-    return m_bEndOfInput ? 0 : CACHE_RC_WOULD_BLOCK;
+    return IsEndOfInput() ? 0 : CACHE_RC_WOULD_BLOCK;
 
   size_t toRead = std::min(iMaxSize, static_cast<size_t>(iAvailable));
 
