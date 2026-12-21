@@ -10,6 +10,8 @@
 
 #include "ServiceBroker.h"
 #include "addons/WebEngine.h"
+#include "input/InputManager.h"
+#include "input/keyboard/Key.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/lib/Setting.h"
@@ -17,6 +19,7 @@
 #include "web/WebPageGeometry.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
+#include "windowing/XBMC_events.h"
 
 #include <cmath>
 #include <cstdint>
@@ -33,6 +36,10 @@ namespace
 
 // WebKit's product token, frozen on every port
 constexpr const char* ENGINE_PRODUCT = "AppleWebKit/605.1.15 (KHTML, like Gecko)";
+
+// keys pressed with these are shortcuts of Kodi rather than keys of a remote
+constexpr int COMBINATION_MODIFIERS =
+    XBMCKMOD_CTRL | XBMCKMOD_ALT | XBMCKMOD_SHIFT | XBMCKMOD_META | XBMCKMOD_SUPER;
 
 std::optional<WebEngineProgram> ActiveEngineProgram()
 {
@@ -99,6 +106,7 @@ bool CWebBackendProcess::Start(IWebBackendObserver& observer)
     return false;
 
   CServiceBroker::GetWinSystem()->Register(this);
+  CServiceBroker::GetInputManager().RegisterKeyboardEventHandler(this);
 
   std::unique_lock lock(m_critSection);
   m_started = true;
@@ -111,6 +119,7 @@ void CWebBackendProcess::Stop()
   if (!EndStarted())
     return;
 
+  CServiceBroker::GetInputManager().UnregisterKeyboardEventHandler(this);
   CServiceBroker::GetWinSystem()->Unregister(this);
   m_transport->Stop();
   StopTasks();
@@ -565,6 +574,84 @@ void CWebBackendProcess::OnStorageCleared(const std::string& profile)
   m_observer->OnStorageCleared(profile);
 }
 
+bool CWebBackendProcess::OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& key, bool pressed)
+{
+  if (m_passingToKodi)
+    return false;
+
+  const WebViewId view = KeyView();
+  if (view != m_keyView)
+  {
+    m_keyView = view;
+    m_viewKeys.clear();
+    m_keptKey.reset();
+  }
+  if (view == INVALID_WEB_VIEW)
+    return false;
+  if (!pressed && m_viewKeys.erase(keysym.scancode) == 0)
+    return false;
+  const bool repeat = pressed && !m_viewKeys.insert(keysym.scancode).second;
+
+  std::optional<XBMC_keysym> kept;
+  if (!pressed && m_keptKey && m_keptKey->scancode == keysym.scancode)
+    kept = std::exchange(m_keptKey, std::nullopt);
+
+  // the repeats of Kodi's keyboard tell a long press, by Kodi's own hold time
+  if (repeat && m_keptKey && m_keptKey->scancode == keysym.scancode &&
+      (key.GetModifiers() & CKey::MODIFIER_LONG))
+  {
+    m_keptKey.reset();
+    m_observer->OnViewKeyHeld(view);
+  }
+
+  WebKey webKey;
+  webKey.code = static_cast<int>(keysym.scancode);
+  webKey.keysym = keysym;
+  webKey.combination = (keysym.mod & COMBINATION_MODIFIERS) != 0;
+
+  const WebKeyTarget target = m_observer->OnViewKey(view, webKey, pressed, repeat);
+  switch (target)
+  {
+    case WebKeyTarget::HOLD:
+      m_keptKey = keysym;
+      return true;
+    case WebKeyTarget::NONE:
+      return true;
+    case WebKeyTarget::PAGE:
+      if (kept)
+        m_transport->SendKey({kept->sym, kept->unicode, kept->mod, {}, kept->scancode}, true);
+      m_transport->SendKey({keysym.sym, keysym.unicode, keysym.mod, {}, keysym.scancode}, pressed);
+      return true;
+    case WebKeyTarget::KODI:
+      if (kept)
+        PassKeyToKodi(*kept);
+      return false;
+  }
+  return false;
+}
+
+WebViewId CWebBackendProcess::KeyView() const
+{
+  std::unique_lock lock(m_critSection);
+  if (m_engine != EngineState::READY)
+    return INVALID_WEB_VIEW;
+
+  const auto view = m_views.find(m_shownView);
+  return view != m_views.end() && view->second && m_mappedViews.contains(m_shownView)
+             ? m_shownView
+             : INVALID_WEB_VIEW;
+}
+
+void CWebBackendProcess::PassKeyToKodi(const XBMC_keysym& keysym)
+{
+  XBMC_Event event{};
+  event.type = XBMC_KEYDOWN;
+  event.key.keysym = keysym;
+  m_passingToKodi = true;
+  CServiceBroker::GetInputManager().OnEvent(event);
+  m_passingToKodi = false;
+}
+
 void CWebBackendProcess::Send(const WebChannelMessage& message)
 {
   std::unique_lock lock(m_critSection);
@@ -577,6 +664,15 @@ void CWebBackendProcess::Send(const WebChannelMessage& message)
       pending.bodies.emplace_back(body);
     m_pending.push_back(std::move(pending));
   }
+}
+
+void CWebBackendProcess::OnViewMapped(WebViewId view, bool mapped)
+{
+  std::unique_lock lock(m_critSection);
+  if (mapped)
+    m_mappedViews.insert(view);
+  else
+    m_mappedViews.erase(view);
 }
 
 void CWebBackendProcess::OnViewBuffer(WebViewId view, WINDOWING::PageBuffer buffer)
@@ -722,6 +818,7 @@ void CWebBackendProcess::OnViewUnbound(WebViewId view)
 {
   std::unique_lock lock(m_critSection);
   m_boundViews.erase(view);
+  m_mappedViews.erase(view);
 }
 
 void CWebBackendProcess::OnEngineChannelMessage(unsigned int run, const WebChannelMessage& message)

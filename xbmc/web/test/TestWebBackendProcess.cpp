@@ -10,6 +10,10 @@
 #include "web/test/FakePageLayer.h"
 #include "web/test/FakeWebEngineTransport.h"
 
+#if defined(TARGET_LINUX) && defined(HAS_WEB_BACKEND)
+#include "web/wayland/WebEngineTransportWayland.h"
+#endif
+
 #include <gtest/gtest.h>
 
 using namespace KODI::WEB;
@@ -41,3 +45,26 @@ TEST(TestWebBackendProcess, ShowsAViewShownBeforeItsSurfaceIsBound)
   transport->ViewBound(2);
   EXPECT_EQ(transport->m_shownBuffers, (std::vector<WebViewId>{1}));
 }
+
+TEST(TestWebBackendProcess, FakeTransportRecordsNeutralInput)
+{
+  CFakeWebEngineTransport transport;
+  const WebInputKey key{XBMCK_LEFT, 0, static_cast<XBMCMod>(XBMCKMOD_CTRL), "ArrowLeft", 105};
+  transport.SendKey(key, true);
+
+  ASSERT_EQ(transport.m_keys.size(), 1U);
+  EXPECT_EQ(transport.m_keys.front().first.sym, XBMCK_LEFT);
+  EXPECT_EQ(transport.m_keys.front().first.unicode, 0U);
+  EXPECT_EQ(transport.m_keys.front().first.modifiers, static_cast<XBMCMod>(XBMCKMOD_CTRL));
+  EXPECT_EQ(transport.m_keys.front().first.code, "ArrowLeft");
+  EXPECT_EQ(transport.m_keys.front().first.nativeScancode, 105U);
+}
+
+#if defined(TARGET_LINUX) && defined(HAS_WEB_BACKEND)
+TEST(TestWebBackendProcess, MapsNeutralInputToEvdev)
+{
+  EXPECT_EQ(CWebEngineTransportWayland::EvdevKeyCode({XBMCK_UNKNOWN, 0, XBMCKMOD_NONE, {}, 30}),
+            30U);
+  EXPECT_FALSE(CWebEngineTransportWayland::EvdevKeyCode({}).has_value());
+}
+#endif

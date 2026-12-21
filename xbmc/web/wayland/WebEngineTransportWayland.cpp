@@ -107,6 +107,13 @@ WINDOWING::PageBuffer PageBufferOf(std::shared_ptr<CWaylandBuffer> buffer)
 namespace KODI::WEB
 {
 
+std::optional<uint32_t> CWebEngineTransportWayland::EvdevKeyCode(const WebInputKey& key)
+{
+  if (key.nativeScancode != 0)
+    return key.nativeScancode;
+  return {};
+}
+
 std::shared_ptr<IWebEngineTransport> CreateWebEngineTransport()
 {
   if (!CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
@@ -305,17 +312,33 @@ void CWebEngineTransportWayland::ShowCurrentBuffer(WebViewId view)
       });
 }
 
-void CWebEngineTransportWayland::OnSurfaceMapped(CWaylandSurface&)
+void CWebEngineTransportWayland::SendKey(const WebInputKey& key, bool down)
 {
+  if (const auto code = EvdevKeyCode(key))
+    m_host->KeyboardKey(*code, down);
 }
 
-void CWebEngineTransportWayland::OnSurfaceUnmapped(CWaylandSurface&)
+void CWebEngineTransportWayland::OnSurfaceMapped(CWaylandSurface& surface)
 {
+  const auto it = m_surfaceViews.find(&surface);
+  if (it != m_surfaceViews.end())
+    m_observer->OnViewMapped(it->second, true);
+}
+
+void CWebEngineTransportWayland::OnSurfaceUnmapped(CWaylandSurface& surface)
+{
+  const auto it = m_surfaceViews.find(&surface);
+  if (it != m_surfaceViews.end())
+    m_observer->OnViewMapped(it->second, false);
 }
 
 void CWebEngineTransportWayland::OnSurfaceDestroyed(CWaylandSurface& surface)
 {
-  m_surfaceViews.erase(&surface);
+  const auto it = m_surfaceViews.find(&surface);
+  if (it == m_surfaceViews.end())
+    return;
+  m_observer->OnViewMapped(it->second, false);
+  m_surfaceViews.erase(it);
 }
 
 void CWebEngineTransportWayland::OnSurfaceFrame(CWaylandSurface& surface,
@@ -346,6 +369,8 @@ void CWebEngineTransportWayland::OnBridgeViewBound(uint32_t view, CWaylandSurfac
   const auto size = m_viewSizes.find(view);
   if (size != m_viewSizes.end())
     surface.SetSize(size->second.first, size->second.second);
+  if (surface.IsMapped())
+    m_observer->OnViewMapped(view, true);
   m_observer->OnViewBound(view);
 }
 

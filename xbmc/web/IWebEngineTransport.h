@@ -20,6 +20,16 @@
 namespace KODI::WEB
 {
 
+//! A keyboard event expressed without a platform key code.
+struct WebInputKey
+{
+  XBMCKey sym{XBMCK_UNKNOWN}; //!< Kodi key symbol.
+  uint32_t unicode{0}; //!< Unicode value, if any.
+  XBMCMod modifiers{XBMCKMOD_NONE}; //!< Kodi modifier flags.
+  std::string code; //!< W3C KeyboardEvent.code.
+  uint32_t nativeScancode{0}; //!< Opaque to the process backend; interpreted by the transport.
+};
+
 class IWebEngineChannelObserver
 {
 public:
@@ -56,6 +66,8 @@ public:
   virtual void OnViewBound(WebViewId view) = 0;
   //! Called on the host thread; does not block.
   virtual void OnViewUnbound(WebViewId view) = 0;
+  //! Called on the host thread; does not block.
+  virtual void OnViewMapped(WebViewId view, bool mapped) = 0;
   //! Called on the host thread; does not block.
   virtual void OnViewBuffer(WebViewId view, WINDOWING::PageBuffer buffer) = 0;
   //! Called on the host thread; does not block.
@@ -98,6 +110,8 @@ public:
   virtual void SetViewSize(WebViewId view, int32_t width, int32_t height) = 0;
   //! Show the surface's current buffer; any thread, does not block.
   virtual void ShowCurrentBuffer(WebViewId view) = 0;
+  //! Send a host key code; any thread, does not block.
+  virtual void SendKey(const WebInputKey& key, bool down) = 0;
 };
 
 } // namespace KODI::WEB

@@ -75,6 +75,7 @@ public:
     m_viewSizes.emplace_back(view, width, height);
   }
   void ShowCurrentBuffer(WebViewId view) override { m_shownBuffers.push_back(view); }
+  void SendKey(const WebInputKey& key, bool down) override { m_keys.emplace_back(key, down); }
 
   void ProgramExited(unsigned int run, int status)
   {
@@ -90,6 +91,7 @@ public:
   }
   void ViewBound(WebViewId view) { m_observer->OnViewBound(view); }
   void ViewUnbound(WebViewId view) { m_observer->OnViewUnbound(view); }
+  void ViewMapped(WebViewId view, bool mapped) { m_observer->OnViewMapped(view, mapped); }
   void ClientEnded() { m_observer->OnClientConnectionEnded(); }
   void TransportEnded() { m_observer->OnTransportEnded(); }
 
@@ -108,6 +110,7 @@ public:
   std::vector<WebViewId> m_focus;
   std::vector<std::tuple<WebViewId, int32_t, int32_t>> m_viewSizes;
   std::vector<WebViewId> m_shownBuffers;
+  std::vector<std::pair<WebInputKey, bool>> m_keys;
 };
 
 } // namespace KODI::WEB

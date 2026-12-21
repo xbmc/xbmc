@@ -25,6 +25,8 @@ class CWebEngineTransportWayland final : public IWebEngineTransport,
                                          private IWebEngineChannelObserver
 {
 public:
+  //! Map a neutral key to an evdev code, if the key has one.
+  static std::optional<uint32_t> EvdevKeyCode(const WebInputKey& key);
   void SetObserver(IWebEngineTransportObserver& observer) override;
   bool Start() override;
   std::unique_ptr<IWebEngineChannel> StartEngine(std::string program,
@@ -41,6 +43,7 @@ public:
   void SetFocus(WebViewId view) override;
   void SetViewSize(WebViewId view, int32_t width, int32_t height) override;
   void ShowCurrentBuffer(WebViewId view) override;
+  void SendKey(const WebInputKey& key, bool down) override;
 
 private:
   void OnProgramExited(int status) override;
