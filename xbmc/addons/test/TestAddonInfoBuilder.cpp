@@ -99,6 +99,33 @@ AddonInfoPtr GenerateLanguagePack(const std::string& locale)
   EXPECT_TRUE(doc.Parse(xml));
   return CAddonInfoBuilder::Generate(doc.RootElement(), RepositoryDirInfo{});
 }
+
+AddonInfoPtr GenerateWithAssets(const std::string& extension, const std::string& asset)
+{
+  const std::string xml = R"xml(
+<addon id="assets.test"
+       name="Test"
+       version="1.0.0"
+       provider-name="Team Kodi">
+  )xml" + extension + R"xml(
+  <extension point="kodi.addon.metadata">
+    <assets>
+      <icon>)xml" + asset +
+                          R"xml(</icon>
+      <fanart>)xml" + asset +
+                          R"xml(</fanart>
+      <screenshot>)xml" + asset +
+                          R"xml(</screenshot>
+    </assets>
+    <platform>all</platform>
+  </extension>
+</addon>
+)xml";
+
+  CXBMCTinyXML2 doc;
+  EXPECT_TRUE(doc.Parse(xml));
+  return CAddonInfoBuilder::Generate(doc.RootElement(), RepositoryDirInfo{});
+}
 } // namespace
 
 class TestAddonInfoBuilder : public ::testing::Test
@@ -267,6 +294,39 @@ TEST_F(TestAddonInfoBuilder, ALanguagePackMustNameItsLanguage)
   EXPECT_EQ(nullptr, GenerateLanguagePack("en_UK"));
   EXPECT_EQ(nullptr, GenerateLanguagePack("not a language"));
   EXPECT_EQ(nullptr, GenerateLanguagePack(""));
+}
+
+TEST_F(TestAddonInfoBuilder, AWebAppMayNameAnHttpsUrlAsAnAsset)
+{
+  const std::string webApp = R"xml(<extension point="kodi.webapp"/>)xml";
+  const std::string url = "https://example.com/art.png";
+
+  AddonInfoPtr addon = GenerateWithAssets(webApp, url);
+  ASSERT_NE(nullptr, addon);
+  EXPECT_EQ(url, addon->Icon());
+  EXPECT_EQ(url, addon->Art().at("fanart"));
+  ASSERT_EQ(1u, addon->Screenshots().size());
+  EXPECT_EQ(url, addon->Screenshots()[0]);
+
+  addon = GenerateWithAssets(webApp, "http://example.com/art.png");
+  ASSERT_NE(nullptr, addon);
+  EXPECT_EQ("assets.test/http://example.com/art.png", addon->Icon());
+
+  addon = GenerateWithAssets(webApp, "resources/art.png");
+  ASSERT_NE(nullptr, addon);
+  EXPECT_EQ("assets.test/resources/art.png", addon->Icon());
+}
+
+TEST_F(TestAddonInfoBuilder, AnAssetOfAnyOtherAddonIsAFileOfTheAddon)
+{
+  const std::string plugin = R"xml(<extension point="xbmc.python.pluginsource"/>)xml";
+
+  const AddonInfoPtr addon = GenerateWithAssets(plugin, "https://example.com/art.png");
+  ASSERT_NE(nullptr, addon);
+  EXPECT_EQ("assets.test/https://example.com/art.png", addon->Icon());
+  EXPECT_EQ("assets.test/https://example.com/art.png", addon->Art().at("fanart"));
+  ASSERT_EQ(1u, addon->Screenshots().size());
+  EXPECT_EQ("assets.test/https://example.com/art.png", addon->Screenshots()[0]);
 }
 
 TEST_F(TestAddonInfoBuilder, ATranslationInNoLanguageIsIgnored)
