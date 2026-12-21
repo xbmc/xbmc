@@ -9,6 +9,8 @@
 #include "ServiceBroker.h"
 #include "filesystem/SpecialProtocol.h"
 #include "guilib/test/TestGUIStubs.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 #include "web/IWebViewOwner.h"
 #include "web/WebInputLimits.h"
 #include "web/WebViewManager.h"
@@ -168,6 +170,40 @@ TEST(TestWebViewManagerWithoutBackend, StartsNoBackendThePageLayersCannotShow)
   EXPECT_FALSE(manager.Start(std::move(backend), pageLayers));
   EXPECT_EQ(*starts, 0);
   EXPECT_FALSE(manager.CanShowViews());
+}
+
+TEST(TestWebViewManagerWithoutBackend, StartsNoBackendInAWindowSystemWithoutPageLayers)
+{
+  KODI::GUILIB::TEST::CTestWinSystem winSystem;
+  CWinSystemBase* previous = CServiceBroker::GetWinSystem();
+  CServiceBroker::RegisterWinSystem(&winSystem);
+
+  CWebViewManager manager;
+  auto backend = std::make_unique<CFakeWebBackend>();
+  const std::shared_ptr<int> starts = backend->m_starts;
+  EXPECT_FALSE(manager.Start(std::move(backend)));
+  EXPECT_EQ(*starts, 0);
+  EXPECT_FALSE(manager.CanShowViews());
+
+  if (previous)
+    CServiceBroker::RegisterWinSystem(previous);
+  else
+    CServiceBroker::UnregisterWinSystem();
+}
+
+TEST(TestWebViewManagerWithoutBackend, StartsNoBackendWithoutAnEngine)
+{
+  CWebViewManager manager;
+  manager.Start();
+  EXPECT_FALSE(manager.HasBackend());
+  EXPECT_FALSE(manager.CanShowViews());
+
+  // the setting can name an engine that is not installed, and nothing starts for it
+  const auto settings{CServiceBroker::GetSettingsComponent()->GetSettings()};
+  const std::string was{settings->GetString(CSettings::SETTING_WEB_ENGINE)};
+  settings->SetString(CSettings::SETTING_WEB_ENGINE, "webengine.test");
+  EXPECT_FALSE(manager.CanShowViews());
+  settings->SetString(CSettings::SETTING_WEB_ENGINE, was);
 }
 
 TEST(TestWebViewManagerWithoutBackend, KeepsAPrepareEngineAskedWithoutABackend)

@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "web/WebChannel.h"
+#include "web/IWebEngineTransport.h"
 #include "web/WebInputLimits.h"
 
 #include <atomic>
@@ -23,16 +23,6 @@
 namespace KODI::UTILS::POSIX
 {
 
-class IWebEngineChannelObserver
-{
-public:
-  virtual ~IWebEngineChannelObserver() = default;
-  //! A complete message arrived; its body views last until this call returns.
-  virtual void OnEngineChannelMessage(unsigned int run, const WEB::WebChannelMessage& message) = 0;
-  //! The peer ended the stream or the connection violated its framing.
-  virtual void OnEngineChannelEnded(unsigned int run, bool violation) = 0;
-};
-
 inline constexpr size_t MAX_ENGINE_FRAME_BYTES =
     8 +
     (sizeof(
@@ -43,19 +33,19 @@ inline constexpr size_t MAX_ENGINE_FRAME_BYTES =
     WEB::JSON_BYTES_PER_UTF16_CODE_UNIT * WEB::MAX_COOKIE_HEADER_BYTES;
 
 //! Owns Kodi's end of an engine channel socket and sends and receives framed messages.
-class CWebEngineChannelPosix
+class CWebEngineChannelPosix : public WEB::IWebEngineChannel
 {
 public:
   //! Take ownership of the socket descriptor.
-  CWebEngineChannelPosix(int fd, unsigned int run, IWebEngineChannelObserver& observer);
-  ~CWebEngineChannelPosix();
+  CWebEngineChannelPosix(int fd, unsigned int run, WEB::IWebEngineChannelObserver& observer);
+  ~CWebEngineChannelPosix() override;
 
   //! Set up the socket and start its I/O thread.
-  bool Start();
+  bool Start() override;
   //! Encode and queue a message; any thread.
-  void Send(const WEB::WebChannelMessage& message);
+  void Send(const WEB::WebChannelMessage& message) override;
   //! Stop and join the I/O thread, then close the descriptors.
-  void Close();
+  void Close() override;
 
 private:
   void Process();
@@ -65,7 +55,7 @@ private:
   const unsigned int m_run;
   int m_wakeRead{-1};
   int m_wakeWrite{-1};
-  IWebEngineChannelObserver& m_observer;
+  WEB::IWebEngineChannelObserver& m_observer;
   std::mutex m_mutex;
   std::mutex m_closeMutex;
   std::deque<std::vector<std::byte>> m_outgoing;

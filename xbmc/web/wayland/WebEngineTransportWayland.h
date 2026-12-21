@@ -1,0 +1,75 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#pragma once
+
+#include "web/IWebEngineTransport.h"
+#include "web/WebEngineProgram.h"
+
+#include "platform/linux/waylandhost/WaylandHost.h"
+
+#include <map>
+#include <memory>
+
+namespace KODI::WEB
+{
+
+class CWebEngineTransportWayland final : public IWebEngineTransport,
+                                         private WAYLANDHOST::IWaylandHostObserver,
+                                         private IWebEngineProgramObserver,
+                                         private IWebEngineChannelObserver
+{
+public:
+  void SetObserver(IWebEngineTransportObserver& observer) override;
+  bool Start() override;
+  std::unique_ptr<IWebEngineChannel> StartEngine(std::string program,
+                                                 std::map<std::string, std::string> environment,
+                                                 unsigned int run) override;
+  void TerminateEngine() override;
+  bool EngineFilesReplaced() const override;
+  void Stop() override;
+  WINDOWING::PageSource GetPageSource() const override;
+  void ServeClient(int fd) override;
+  void SetOutputMode(int32_t width, int32_t height, int32_t refreshMilliHz) override;
+  void SetScanout(bool scanout) override;
+  void FrameDone() override;
+  void SetFocus(WebViewId view) override;
+  void SetViewSize(WebViewId view, int32_t width, int32_t height) override;
+  void ShowCurrentBuffer(WebViewId view) override;
+
+private:
+  void OnProgramExited(int status) override;
+  void OnEngineChannelMessage(unsigned int run, const WebChannelMessage& message) override;
+  void OnEngineChannelEnded(unsigned int run, bool violation) override;
+  void OnSurfaceMapped(WAYLANDHOST::CWaylandSurface& surface) override;
+  void OnSurfaceUnmapped(WAYLANDHOST::CWaylandSurface& surface) override;
+  void OnSurfaceDestroyed(WAYLANDHOST::CWaylandSurface& surface) override;
+  void OnSurfaceFrame(WAYLANDHOST::CWaylandSurface& surface,
+                      std::shared_ptr<WAYLANDHOST::CWaylandBuffer> buffer) override;
+  void OnClientConnectionEnded() override;
+  void OnHostEnded() override;
+  void OnBridgeViewBound(uint32_t view, WAYLANDHOST::CWaylandSurface& surface) override;
+  void OnBridgeViewUnbound(uint32_t view) override;
+
+  IWebEngineTransportObserver* m_observer{nullptr};
+  std::unique_ptr<IWebEngineProgram> m_program;
+  unsigned int m_programRun{0};
+  struct Directories
+  {
+    std::string data;
+    std::string config;
+    std::string state;
+    std::string cache;
+  };
+  Directories m_directories;
+  std::shared_ptr<WAYLANDHOST::CWaylandHost> m_host;
+  std::map<WAYLANDHOST::CWaylandSurface*, WebViewId> m_surfaceViews;
+  std::map<WebViewId, std::pair<int32_t, int32_t>> m_viewSizes;
+};
+
+} // namespace KODI::WEB

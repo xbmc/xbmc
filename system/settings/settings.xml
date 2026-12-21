@@ -4176,6 +4176,21 @@
     <category id="web" label="40233" help="40234">
       <requirement>HAS_WAYLAND_WEB_BACKEND</requirement>
       <group id="1" label="40235">
+        <setting id="web.enabled" type="boolean" label="40236" help="40237">
+          <level>1</level>
+          <default>true</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="web.preload" type="boolean" parent="web.enabled" label="40238" help="40239">
+          <level>1</level>
+          <default>true</default>
+          <dependencies>
+            <dependency type="enable">
+              <condition setting="web.enabled" operator="is">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
         <setting id="web.engine" type="addon" label="40240" help="40241">
           <level>2</level>
           <default></default>

@@ -26107,7 +26107,29 @@ msgctxt "#40235"
 msgid "Web client"
 msgstr ""
 
-#empty strings from id 40236 to 40239
+#. Name of the setting that turns the web client on
+#: system/settings/settings.xml
+msgctxt "#40236"
+msgid "Show web pages"
+msgstr ""
+
+#. Help for setting Show web pages
+#: system/settings/settings.xml
+msgctxt "#40237"
+msgid "Kodi shows pages such as HbbTV applications in a web client of its own. Turning this off removes every web entry point. A change takes effect when Kodi is started again."
+msgstr ""
+
+#. Name of the setting that starts the web client ahead of its first page
+#: system/settings/settings.xml
+msgctxt "#40238"
+msgid "Start the web client ahead of use"
+msgstr ""
+
+#. Help for setting Start the web client ahead of use
+#: system/settings/settings.xml
+msgctxt "#40239"
+msgid "Pages then open at once, for example the HbbTV application of a channel that has just started. Turn off to save memory: the web client then starts when the first page is needed."
+msgstr ""
 
 #. Name of the setting that chooses the web engine add-on
 #: system/settings/settings.xml

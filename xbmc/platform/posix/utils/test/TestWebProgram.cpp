@@ -42,7 +42,7 @@ public:
   int m_status{-1};
 };
 
-class CChannelObserver : public IWebEngineChannelObserver
+class CChannelObserver : public KODI::WEB::IWebEngineChannelObserver
 {
 public:
   void OnEngineChannelMessage(unsigned int run, const WebChannelMessage& message) override

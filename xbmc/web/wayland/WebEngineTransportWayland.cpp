@@ -1,0 +1,359 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#include "WebEngineTransportWayland.h"
+
+#include "ServiceBroker.h"
+#include "filesystem/Directory.h"
+#include "filesystem/SpecialProtocol.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
+#include "utils/StringUtils.h"
+#include "utils/log.h"
+#include "web/IWebBackend.h"
+#include "windowing/GraphicContext.h"
+#include "windowing/WinSystem.h"
+
+#include "platform/linux/waylandhost/WaylandBuffer.h"
+#include "platform/linux/waylandhost/WaylandSurface.h"
+#include "platform/posix/utils/FileHandle.h"
+#include "platform/posix/utils/WebEngineChannelPosix.h"
+#include "platform/posix/utils/WebEngineProgramPosix.h"
+
+#if defined(HAVE_GBM)
+#include "windowing/gbm/WinSystemGbm.h"
+#include "windowing/gbm/drm/DRMUtils.h"
+
+#include "platform/linux/input/LibInputSettings.h"
+
+#include <sys/stat.h>
+#endif
+
+#include <cmath>
+#include <iterator>
+#include <tuple>
+
+#include <sys/socket.h>
+#include <unistd.h>
+#include <xf86drm.h>
+
+extern char** environ;
+
+using namespace KODI;
+using namespace KODI::WAYLANDHOST;
+
+namespace
+{
+
+WaylandHostConfig HostConfig()
+{
+  CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+  const RESOLUTION_INFO resolution = gfx.GetResInfo();
+  WaylandHostConfig config;
+  config.width = resolution.iScreenWidth;
+  config.height = resolution.iScreenHeight;
+  config.refreshMilliHz = static_cast<int32_t>(std::lround(gfx.GetFPS() * 1000.0f));
+#if defined(HAVE_GBM)
+  if (auto* gbm = dynamic_cast<WINDOWING::GBM::CWinSystemGbm*>(CServiceBroker::GetWinSystem()))
+  {
+    if (auto drm = gbm->GetDrm())
+    {
+      config.renderDevicePath = drm->GetRenderDevicePath();
+      struct stat st{};
+      if (fstat(drm->GetFileDescriptor(), &st) == 0)
+        config.scanoutDevice = st.st_rdev;
+    }
+    config.keyboardLayout = CServiceBroker::GetSettingsComponent()->GetSettings()->GetString(
+        CLibInputSettings::SETTING_INPUT_LIBINPUTKEYBOARDLAYOUT);
+    std::tie(config.physicalWidth, config.physicalHeight) = gbm->GetPhysicalSize();
+  }
+#endif
+  drmDevicePtr devices[16] = {};
+  const int count = drmGetDevices2(0, devices, std::size(devices));
+  for (int i = 0; i < count && config.renderDevicePath.empty(); ++i)
+    if (devices[i]->available_nodes & (1 << DRM_NODE_RENDER))
+      config.renderDevicePath = devices[i]->nodes[DRM_NODE_RENDER];
+  if (count > 0)
+    drmFreeDevices(devices, count);
+  return config;
+}
+
+WINDOWING::PageBuffer PageBufferOf(std::shared_ptr<CWaylandBuffer> buffer)
+{
+  WINDOWING::PageBuffer page;
+  page.kind = WINDOWING::PageBufferKind::DMA_BUF;
+  page.width = buffer->GetWidth();
+  page.height = buffer->GetHeight();
+  page.fourcc = buffer->GetFormat();
+  page.modifier = buffer->GetModifier();
+  page.planeCount = buffer->GetPlaneCount();
+  for (unsigned int i = 0; i < page.planeCount; ++i)
+  {
+    const DmaBufPlane& plane = buffer->GetPlane(i);
+    page.planes[i] = {plane.fd, plane.offset, plane.stride};
+  }
+  page.premultipliedAlpha = true;
+  page.release = [buffer = std::move(buffer)] { buffer->Unlock(); };
+  return page;
+}
+
+} // namespace
+
+namespace KODI::WEB
+{
+
+std::shared_ptr<IWebEngineTransport> CreateWebEngineTransport()
+{
+  if (!CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_WEB_ENABLED))
+    return nullptr;
+
+  return std::make_shared<CWebEngineTransportWayland>();
+}
+
+void CWebEngineTransportWayland::SetObserver(IWebEngineTransportObserver& observer)
+{
+  m_observer = &observer;
+}
+
+bool CWebEngineTransportWayland::Start()
+{
+  m_directories.data = CSpecialProtocol::TranslatePath("special://profile/webdata");
+  m_directories.config = CSpecialProtocol::TranslatePath("special://profile/webconfig");
+  m_directories.state = CSpecialProtocol::TranslatePath("special://profile/webstate");
+  m_directories.cache = CSpecialProtocol::TranslatePath(
+      "special://temp/webcache/" +
+      StringUtils::ToHexadecimal(KodiProfileKeyDigest().FinalizeRaw()));
+
+  WaylandHostConfig config = HostConfig();
+  if (config.renderDevicePath.empty())
+  {
+    CLog::LogF(LOGERROR, "no render device for the web engine");
+    return false;
+  }
+  CLog::LogF(LOGINFO, "hosting {}x{} ({}x{} mm) at {} mHz on {}", config.width, config.height,
+             config.physicalWidth, config.physicalHeight, config.refreshMilliHz,
+             config.renderDevicePath);
+  m_host =
+      std::make_shared<CWaylandHost>(static_cast<IWaylandHostObserver&>(*this), std::move(config));
+  if (!m_host->Start())
+  {
+    m_host.reset();
+    return false;
+  }
+  return true;
+}
+
+std::unique_ptr<IWebEngineChannel> CWebEngineTransportWayland::StartEngine(
+    std::string program, std::map<std::string, std::string> environment, unsigned int run)
+{
+  for (const std::string& directory :
+       {m_directories.data, m_directories.config, m_directories.state, m_directories.cache})
+    if (!directory.empty())
+      XFILE::CDirectory::Create(directory);
+
+  const std::pair<const char*, const std::string*> baseDirectories[] = {
+      {"XDG_DATA_HOME", &m_directories.data},
+      {"XDG_CONFIG_HOME", &m_directories.config},
+      {"XDG_STATE_HOME", &m_directories.state},
+      {"XDG_CACHE_HOME", &m_directories.cache},
+  };
+  for (const auto& [name, directory] : baseDirectories)
+    if (!directory->empty())
+      environment.emplace(name, *directory);
+
+  int waylandFds[2]{-1, -1};
+  int channelFds[2]{-1, -1};
+  if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, waylandFds) != 0 ||
+      socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, channelFds) != 0)
+  {
+    CLog::LogF(LOGERROR, "the web engine's connection failed: {}", strerror(errno));
+    for (const int fd : waylandFds)
+      if (fd >= 0)
+        close(fd);
+    for (const int fd : channelFds)
+      if (fd >= 0)
+        close(fd);
+    return {};
+  }
+
+  environment.emplace("WAYLAND_SOCKET", std::to_string(UTILS::POSIX::FIRST_INHERITED_DESCRIPTOR));
+  environment.emplace("KODI_WEB_CHANNEL",
+                      std::to_string(UTILS::POSIX::FIRST_INHERITED_DESCRIPTOR + 1));
+  auto channel = std::make_unique<UTILS::POSIX::CWebEngineChannelPosix>(
+      channelFds[0], run, static_cast<IWebEngineChannelObserver&>(*this));
+  channelFds[0] = -1;
+  if (!channel->Start())
+  {
+    close(waylandFds[0]);
+    close(waylandFds[1]);
+    close(channelFds[1]);
+    return {};
+  }
+
+  m_programRun = run;
+  if (!m_program)
+    m_program = std::make_unique<UTILS::POSIX::CWebEngineProgramPosix>(
+        static_cast<IWebEngineProgramObserver&>(*this));
+  m_program->Start(std::move(program), BuildProgramEnvironment(environ, environment),
+                   {waylandFds[1], channelFds[1]});
+  ServeClient(waylandFds[0]);
+  return channel;
+}
+
+void CWebEngineTransportWayland::TerminateEngine()
+{
+  if (m_program)
+    m_program->Terminate();
+}
+
+bool CWebEngineTransportWayland::EngineFilesReplaced() const
+{
+  return m_program && m_program->FilesReplaced();
+}
+
+void CWebEngineTransportWayland::Stop()
+{
+  if (m_host)
+    m_host->Stop();
+  m_program.reset();
+  m_surfaceViews.clear();
+  m_viewSizes.clear();
+  m_host.reset();
+}
+
+void CWebEngineTransportWayland::OnProgramExited(int status)
+{
+  m_observer->OnEngineProgramExited(m_programRun, status);
+}
+
+void CWebEngineTransportWayland::OnEngineChannelMessage(unsigned int run,
+                                                        const WebChannelMessage& message)
+{
+  m_observer->OnEngineChannelMessage(run, message);
+}
+
+void CWebEngineTransportWayland::OnEngineChannelEnded(unsigned int run, bool violation)
+{
+  m_observer->OnEngineChannelEnded(run, violation);
+}
+
+WINDOWING::PageSource CWebEngineTransportWayland::GetPageSource() const
+{
+  return {{}, {WINDOWING::PageBufferKind::DMA_BUF}};
+}
+
+void CWebEngineTransportWayland::ServeClient(int fd)
+{
+  m_host->ServeClient(UTILS::POSIX::CFileHandle(fd));
+}
+
+void CWebEngineTransportWayland::SetOutputMode(int32_t width,
+                                               int32_t height,
+                                               int32_t refreshMilliHz)
+{
+  m_host->SetOutputMode(width, height, refreshMilliHz);
+}
+
+void CWebEngineTransportWayland::SetScanout(bool scanout)
+{
+  m_host->SetScanout(scanout);
+}
+
+void CWebEngineTransportWayland::FrameDone()
+{
+  m_host->FrameDone();
+}
+
+void CWebEngineTransportWayland::SetFocus(WebViewId view)
+{
+  m_host->BridgeFocusView(view);
+}
+
+void CWebEngineTransportWayland::SetViewSize(WebViewId view, int32_t width, int32_t height)
+{
+  m_host->Post(
+      [this, view, width, height]
+      {
+        m_viewSizes[view] = {width, height};
+        for (const auto& [surface, bound] : m_surfaceViews)
+          if (bound == view)
+            surface->SetSize(width, height);
+      });
+}
+
+void CWebEngineTransportWayland::ShowCurrentBuffer(WebViewId view)
+{
+  m_host->Post(
+      [this, view]
+      {
+        for (const auto& [surface, bound] : m_surfaceViews)
+        {
+          if (bound != view || !surface->IsMapped())
+            continue;
+          if (auto buffer = surface->GetCurrentBuffer())
+          {
+            buffer->Lock();
+            m_observer->OnViewBuffer(view, PageBufferOf(std::move(buffer)));
+          }
+        }
+      });
+}
+
+void CWebEngineTransportWayland::OnSurfaceMapped(CWaylandSurface&)
+{
+}
+
+void CWebEngineTransportWayland::OnSurfaceUnmapped(CWaylandSurface&)
+{
+}
+
+void CWebEngineTransportWayland::OnSurfaceDestroyed(CWaylandSurface& surface)
+{
+  m_surfaceViews.erase(&surface);
+}
+
+void CWebEngineTransportWayland::OnSurfaceFrame(CWaylandSurface& surface,
+                                                std::shared_ptr<CWaylandBuffer> buffer)
+{
+  const auto it = m_surfaceViews.find(&surface);
+  if (it == m_surfaceViews.end())
+  {
+    buffer->Unlock();
+    return;
+  }
+  m_observer->OnViewBuffer(it->second, PageBufferOf(std::move(buffer)));
+}
+
+void CWebEngineTransportWayland::OnClientConnectionEnded()
+{
+  m_observer->OnClientConnectionEnded();
+}
+
+void CWebEngineTransportWayland::OnHostEnded()
+{
+  m_observer->OnTransportEnded();
+}
+
+void CWebEngineTransportWayland::OnBridgeViewBound(uint32_t view, CWaylandSurface& surface)
+{
+  m_surfaceViews[&surface] = view;
+  const auto size = m_viewSizes.find(view);
+  if (size != m_viewSizes.end())
+    surface.SetSize(size->second.first, size->second.second);
+  m_observer->OnViewBound(view);
+}
+
+void CWebEngineTransportWayland::OnBridgeViewUnbound(uint32_t view)
+{
+  std::erase_if(m_surfaceViews, [view](const auto& entry) { return entry.second == view; });
+  m_viewSizes.erase(view);
+  m_observer->OnViewUnbound(view);
+}
+
+} // namespace KODI::WEB

@@ -1,0 +1,103 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#pragma once
+
+#include "web/WebChannel.h"
+#include "web/WebTypes.h"
+#include "windowing/PageLayer.h"
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+
+namespace KODI::WEB
+{
+
+class IWebEngineChannelObserver
+{
+public:
+  virtual ~IWebEngineChannelObserver() = default;
+  //! Called on the channel I/O thread; message bodies stay valid through this call.
+  virtual void OnEngineChannelMessage(unsigned int run, const WebChannelMessage& message) = 0;
+  //! Called on the channel I/O thread at EOF or framing violation.
+  virtual void OnEngineChannelEnded(unsigned int run, bool violation) = 0;
+};
+
+class IWebEngineChannel : public IWebChannelTransport
+{
+public:
+  virtual ~IWebEngineChannel() = default;
+  //! Queue a message from any thread; returns without waiting for carriage I/O.
+  void Send(const WebChannelMessage& message) override = 0;
+  //! Start channel I/O; caller thread, may block during setup.
+  virtual bool Start() = 0;
+  //! Stop I/O, join its thread, and release carriage resources.
+  virtual void Close() = 0;
+};
+
+class IWebEngineTransportObserver
+{
+public:
+  virtual ~IWebEngineTransportObserver() = default;
+  //! Program exit callback; called from the program watcher thread and does not block.
+  virtual void OnEngineProgramExited(unsigned int run, int status) = 0;
+  //! A channel message callback; called from the channel I/O thread and does not block.
+  virtual void OnEngineChannelMessage(unsigned int run, const WebChannelMessage& message) = 0;
+  //! Channel EOF or framing violation; called from the channel I/O thread and does not block.
+  virtual void OnEngineChannelEnded(unsigned int run, bool violation) = 0;
+  //! Called on the host thread; does not block.
+  virtual void OnViewBound(WebViewId view) = 0;
+  //! Called on the host thread; does not block.
+  virtual void OnViewUnbound(WebViewId view) = 0;
+  //! Called on the host thread; does not block.
+  virtual void OnViewBuffer(WebViewId view, WINDOWING::PageBuffer buffer) = 0;
+  //! Called on the host thread; does not block.
+  virtual void OnClientConnectionEnded() = 0;
+  //! Called on the host thread; does not block.
+  virtual void OnTransportEnded() = 0;
+};
+
+class IWebEngineTransport
+{
+public:
+  virtual ~IWebEngineTransport() = default;
+  //! Install before Start; caller thread, does not block.
+  virtual void SetObserver(IWebEngineTransportObserver& observer) = 0;
+  //! Start the page host; caller thread, may block during setup.
+  virtual bool Start() = 0;
+  //! Start one engine run and return its channel; caller thread, may block during setup.
+  virtual std::unique_ptr<IWebEngineChannel> StartEngine(
+      std::string program, std::map<std::string, std::string> environment, unsigned int run) = 0;
+  //! Request engine termination; does not wait for process exit.
+  virtual void TerminateEngine() = 0;
+  //! Whether the running engine's files have been replaced; any thread, does not block beyond
+  //! reading a few files.
+  virtual bool EngineFilesReplaced() const = 0;
+  //! Stop the page host; caller thread, may block while joining its thread.
+  virtual void Stop() = 0;
+  //! Return this transport's page source; does not block.
+  virtual WINDOWING::PageSource GetPageSource() const = 0;
+  //! Serve the client socket; any thread, does not block.
+  virtual void ServeClient(int fd) = 0;
+  //! Set output dimensions, mode and refresh; any thread, does not block.
+  virtual void SetOutputMode(int32_t width, int32_t height, int32_t refreshMilliHz) = 0;
+  //! Set scanout allocation preference; any thread, does not block.
+  virtual void SetScanout(bool scanout) = 0;
+  //! Complete a page layer frame; any thread, does not block.
+  virtual void FrameDone() = 0;
+  //! Set focus to the view's surface, or none; any thread, does not block.
+  virtual void SetFocus(WebViewId view) = 0;
+  //! Set a view's surface size; any thread, does not block.
+  virtual void SetViewSize(WebViewId view, int32_t width, int32_t height) = 0;
+  //! Show the surface's current buffer; any thread, does not block.
+  virtual void ShowCurrentBuffer(WebViewId view) = 0;
+};
+
+} // namespace KODI::WEB

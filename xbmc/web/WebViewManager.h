@@ -10,6 +10,7 @@
 
 #include "application/IApplicationComponent.h"
 #include "guilib/DispResource.h"
+#include "settings/lib/ISettingCallback.h"
 #include "threads/CriticalSection.h"
 #include "utils/Geometry.h"
 #include "web/IWebBackend.h"
@@ -47,7 +48,8 @@ public:
  */
 class CWebViewManager : public IApplicationComponent,
                         private IWebBackendObserver,
-                        private IRenderLoop
+                        private IRenderLoop,
+                        private ISettingCallback
 {
 public:
   CWebViewManager() = default;
@@ -137,6 +139,13 @@ private:
   WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) override;
   void OnViewKeyHeld(WebViewId view) override;
   void OnStorageCleared(const std::string& profile) override;
+  //! The backend, once an engine is active
+  void StartBackend();
+  //! The fill and the start of the backend, where one does not run and web is enabled
+  void StartEngine();
+
+  // implementation of ISettingCallback
+  void OnSettingChanged(const std::shared_ptr<const CSetting>& setting) override;
 
   // implementation of IRenderLoop
   void FrameMove() override { PlacePageLayer(); }
@@ -184,6 +193,7 @@ private:
   std::optional<CRect> m_pageRect;
   //! A PrepareEngine() asked without a backend; the backend Start() registers next gets it
   bool m_prepareEngine{false};
+  bool m_settingsCallback{false};
   std::map<WebViewId, std::set<std::string>> m_refusedInputs;
 };
 

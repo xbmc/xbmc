@@ -9,8 +9,12 @@
 #include "WebViewManager.h"
 
 #include "ServiceBroker.h"
+#include "addons/WebEngine.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
+#include "settings/lib/Setting.h"
 #include "utils/Digest.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
@@ -112,10 +116,60 @@ CWebViewManager::~CWebViewManager()
 void CWebViewManager::Start()
 {
 #if defined(HAS_WEB_BACKEND)
+  CServiceBroker::GetSettingsComponent()->GetSettings()->RegisterCallback(
+      this, {CSettings::SETTING_WEB_ENGINE});
+  m_settingsCallback = true;
+
+  ADDON::SetDefaultWebEngine();
+  if (!ADDON::GetActiveWebEngine())
+  {
+    CLog::Log(LOGINFO, "CWebViewManager: no web engine add-on is active");
+    return;
+  }
+  StartBackend();
+#endif
+}
+
+void CWebViewManager::StartBackend()
+{
+#if defined(HAS_WEB_BACKEND)
+  const CWinSystemBase* winSystem = CServiceBroker::GetWinSystem();
+  if (!winSystem)
+  {
+    CLog::Log(LOGINFO, "CWebViewManager: the window system shows no web pages");
+    return;
+  }
+
+  const KODI::WINDOWING::PageLayerCaps caps = winSystem->GetPageLayerCaps();
+  if (caps.nativeViews.empty() && caps.buffers.empty())
+  {
+    CLog::Log(LOGINFO, "CWebViewManager: the window system shows no web pages");
+    return;
+  }
+
   std::unique_ptr<IWebBackend> backend = CreateWebBackend();
   if (backend && !Start(std::move(backend)))
     CLog::Log(LOGERROR, "CWebViewManager: the web backend did not start");
 #endif
+}
+
+void CWebViewManager::StartEngine()
+{
+#if defined(HAS_WEB_BACKEND)
+  if (Backend() || !CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+                       CSettings::SETTING_WEB_ENABLED))
+    return;
+
+  ADDON::SetDefaultWebEngine();
+  if (ADDON::GetActiveWebEngine())
+    StartBackend();
+#endif
+}
+
+void CWebViewManager::OnSettingChanged(const std::shared_ptr<const CSetting>& setting)
+{
+  if (setting->GetId() == CSettings::SETTING_WEB_ENGINE)
+    StartEngine();
 }
 
 bool CWebViewManager::Start(std::unique_ptr<IWebBackend> backend)
@@ -164,6 +218,8 @@ void CWebViewManager::Stop()
 {
   if (CWinSystemBase* winSystem = CServiceBroker::GetWinSystem())
     winSystem->UnregisterRenderLoop(this);
+  if (std::exchange(m_settingsCallback, false))
+    CServiceBroker::GetSettingsComponent()->GetSettings()->UnregisterCallback(this);
 
   std::shared_ptr<IWebBackend> backend;
   std::map<WebViewId, std::shared_ptr<IWebViewOwner>> owners;

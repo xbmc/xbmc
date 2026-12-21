@@ -1,4 +1,5 @@
-set(SOURCES WebChannel.cpp
+set(SOURCES WebBackendProcess.cpp
+            WebChannel.cpp
             WebChannelStream.cpp
             WebEngineProgram.cpp
             WebKeyRouter.cpp
@@ -6,8 +7,10 @@ set(SOURCES WebChannel.cpp
             WebViewManager.cpp)
 
 set(HEADERS IWebBackend.h
+            IWebEngineTransport.h
             IWebKeyPolicy.h
             IWebViewOwner.h
+            WebBackendProcess.h
             WebChannel.h
             WebChannelStream.h
             WebEngineProgram.h

@@ -1,4 +1,6 @@
-set(SOURCES TestWebChannel.cpp
+set(SOURCES TestWebBackendFactory.cpp
+            TestWebBackendProcess.cpp
+            TestWebChannel.cpp
             TestWebChannelStream.cpp
             TestWebEngineProgram.cpp
             TestWebKeyRouter.cpp
@@ -7,6 +9,7 @@ set(SOURCES TestWebChannel.cpp
 
 set(HEADERS FakePageLayer.h
             FakeWebBackend.h
+            FakeWebEngineTransport.h
             LogText.h)
 
 core_add_test_library(web_test)

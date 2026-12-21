@@ -12,6 +12,7 @@
 #include "web/WebTypes.h"
 #include "windowing/PageLayer.h"
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -20,6 +21,8 @@ class CEvent;
 
 namespace KODI::WEB
 {
+
+class IWebEngineTransport;
 
 /*!
  * What a backend reports to Kodi, from any of its threads. A request may be answered from inside
@@ -156,10 +159,19 @@ public:
   virtual void ResumeStorageClears() {}
 };
 
-/*!
- * The backend of this build, or nullptr where the user turned it off. Defined by the platform's
- * backend, which also defines HAS_WEB_BACKEND; not called without it.
- */
+//! Create the transport for a separately running engine on this platform, if it has one.
+std::shared_ptr<IWebEngineTransport> CreateWebEngineTransport();
+
+//! Create this platform's native web view backend, if it has one.
+std::unique_ptr<IWebBackend> CreatePlatformWebBackend();
+
+//! Choose a backend from the platform program path and the factories this build provides.
+std::unique_ptr<IWebBackend> CreateWebBackendForEngine(
+    const std::string& executablePath,
+    const std::function<std::shared_ptr<IWebEngineTransport>()>& transportFactory,
+    const std::function<std::unique_ptr<IWebBackend>()>& platformBackendFactory);
+
+//! The backend of this build, or nullptr where the platform has no available web backend.
 std::unique_ptr<IWebBackend> CreateWebBackend();
 
 /*!

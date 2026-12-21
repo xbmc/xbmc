@@ -1,0 +1,206 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#pragma once
+
+#include "guilib/DispResource.h"
+#include "threads/Condition.h"
+#include "threads/CriticalSection.h"
+#include "threads/Event.h"
+#include "threads/Thread.h"
+#include "web/IWebBackend.h"
+#include "web/IWebEngineTransport.h"
+#include "web/WebChannel.h"
+
+#include <functional>
+#include <list>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace KODI::WEB
+{
+
+//! The active engine program.
+struct WebEngineProgram
+{
+  std::string path; //!< Executable path.
+};
+
+/*!
+ * \brief The backend of a web engine program on every platform. Its channel uses a connection of
+ * its own.
+ *
+ * Engine messages are handed to the observer on a thread of their own, which may block on an
+ * answer while the host keeps serving the engine.
+ *
+ * The shown view's page goes into the page layer the view manager made for it: the buffer the
+ * view's surface shows when the layer comes, as a surface keeps its last one until the engine
+ * attaches another, and each buffer the engine attaches after it are handed to the layer and go
+ * back to the engine once the layer let go of them. The layer's frames tell the engine to draw the
+ * next, and the engine allocates its buffers for scanout by the display first while the layer
+ * shows them on a display plane. The buffers of every other surface go back at once.
+ *
+ */
+class CWebBackendProcess : public IWebBackend,
+                           private IWebBackendObserver,
+                           private IWebChannelTransport,
+                           private IWebEngineTransportObserver,
+                           private IDispResource,
+                           private CThread
+{
+public:
+  //! Construct the process backend over its platform transport and engine lookup.
+  explicit CWebBackendProcess(std::shared_ptr<IWebEngineTransport> transport,
+                              std::function<std::optional<WebEngineProgram>()> engineLookup = {});
+  ~CWebBackendProcess() override;
+
+  // implementation of IWebBackend
+  bool Start(IWebBackendObserver& observer) override;
+  void Stop() override;
+  bool HasCapability(WebCapability capability) const override;
+  WINDOWING::PageSource GetPageSource() const override;
+  std::string GetEngineProduct() const override;
+  void PrepareEngine(CEvent* cancel) override;
+  void OpenView(WebViewId view, const WebViewSetup& setup) override;
+  void CloseView(WebViewId view) override;
+  void SetViewVisible(WebViewId view, std::shared_ptr<WINDOWING::IPageLayer> layer) override;
+  void SetViewPageRect(WebViewId view, const CRect& screenPixels) override;
+  bool GetViewSize(WebViewId view, float& width, float& height) const override;
+  void LoadUrl(WebViewId view, const std::string& url) override;
+  void RunScript(WebViewId view, const std::string& script) override;
+  void AnswerPageRequest(WebViewId view, WebRequestId request, const std::string& answer) override;
+  void AnswerDocumentRequest(WebViewId view,
+                             WebRequestId request,
+                             const std::optional<WebDocument>& document) override;
+  void AnswerResourceRequest(WebViewId view,
+                             WebRequestId request,
+                             const std::optional<WebResource>& resource) override;
+  void ClearStorage(const std::string& profile) override;
+  void ResumeStorageClears() override;
+
+private:
+  enum class EngineState
+  {
+    STOPPED,
+    STARTING,
+    READY,
+    //! Kodi ended the engine, which has not exited yet; what comes meanwhile is for the next one
+    ENDING,
+  };
+
+  // implementation of IWebBackendObserver, for the channel's calls
+  void OnEngineReady() override;
+  void OnViewCreated(WebViewId view) override;
+  void OnViewUnavailable(WebViewId view, const std::string& reason) override;
+  void OnViewClosed(WebViewId view) override;
+  void OnViewNewDocument(WebViewId view, const std::string& url) override;
+  void OnViewPageRequest(WebViewId view, WebRequestId request, const std::string& body) override;
+  void OnViewDocumentRequest(WebViewId view,
+                             WebRequestId request,
+                             const WebDocumentRequest& document) override;
+  void OnViewResourceRequest(WebViewId view, WebRequestId request, const std::string& url) override;
+  WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) override;
+  void OnViewKeyHeld(WebViewId view) override;
+  void OnStorageCleared(const std::string& profile) override;
+
+  // implementation of IWebChannelTransport
+  void Send(const WebChannelMessage& message) override;
+
+  void OnViewBound(WebViewId view) override;
+  void OnViewUnbound(WebViewId view) override;
+  void OnViewBuffer(WebViewId view, WINDOWING::PageBuffer buffer) override;
+  void OnClientConnectionEnded() override;
+  void OnTransportEnded() override;
+  void OnEngineProgramExited(unsigned int run, int status) override;
+  void OnEngineChannelMessage(unsigned int run, const WebChannelMessage& message) override;
+  void OnEngineChannelEnded(unsigned int run, bool violation) override;
+
+  // implementation of IDispResource
+  void OnResetDisplay() override;
+
+  // implementation of CThread
+  void Process() override;
+
+  bool EndStarted();
+  bool EngineInTransition() const;
+  void SetEngineState(EngineState state);
+  void AwaitSettledEngine(std::unique_lock<CCriticalSection>& lock, CEvent& cancel);
+  void StartEngine();
+  void SetEngineReady(unsigned int run);
+  std::map<WebViewId, bool> EndEngine();
+  void ReportViewsEnded(const std::map<WebViewId, bool>& views);
+  bool MarkViewCreated(WebViewId view);
+  void ForgetView(WebViewId view);
+  std::shared_ptr<WINDOWING::IPageLayer> SetShownView(
+      WebViewId view, std::shared_ptr<WINDOWING::IPageLayer> layer = nullptr);
+  CSize SurfaceSize(WebViewId view) const;
+  CSize ViewSize(WebViewId view) const;
+  void SizeSurfaces();
+  void Receive(const WebChannelMessage& message);
+  void OnViewCreated(WebViewId view, unsigned int run);
+  void Reject(const std::string& reason);
+  void BeginEngineEnd();
+  void PostTask(std::function<void()> task);
+  std::list<std::function<void()>> TakeTasks();
+  void StopTasks();
+
+  IWebBackendObserver* m_observer{nullptr};
+  //! Shared with the frame callbacks of page layers, which may run after the backend stopped
+  std::shared_ptr<IWebEngineTransport> m_transport;
+  std::function<std::optional<WebEngineProgram>()> m_engineLookup;
+  std::unique_ptr<IWebEngineChannel> m_channelConnection;
+  CWebChannel m_channel{*this};
+  float m_width{0.0f};
+  float m_height{0.0f};
+
+  mutable CCriticalSection m_critSection;
+  XbmcThreads::ConditionVariable m_engineChanged;
+  //! Between Start() and Stop(), the transport may be used
+  bool m_started{false};
+  //! The host thread stopped on an error, so no engine of this backend starts any more
+  bool m_hostEnded{false};
+  EngineState m_engine{EngineState::STOPPED};
+  //! Set while m_engine is neither starting nor ending, for waits that may end on an event too
+  CEvent m_engineSettled{true, true};
+  //! Counts the engines started, so that a late ready of an engine that ended is told apart
+  unsigned int m_engineRun{0};
+  //! What Kodi sent before the engine was ready, sent once it is
+  struct PendingMessage
+  {
+    std::string envelope;
+    std::vector<std::string> bodies;
+  };
+  std::vector<PendingMessage> m_pending;
+  //! Storage profiles to clear that no engine reported cleared yet, sent to every engine ready
+  std::set<std::string> m_clears;
+  //! Open views, and whether the engine created them
+  std::map<WebViewId, bool> m_views;
+  std::set<WebViewId> m_createdViews;
+  std::set<WebViewId> m_boundViews;
+  //! The views of m_views opened while the engine was ending, opened in the next engine
+  std::map<WebViewId, WebViewSetup> m_nextViews;
+  //! An engine was asked for while the last one was ending
+  bool m_startAfterEnd{false};
+  //! The viewport the pages of each open view that names one are written for
+  std::map<WebViewId, CSize> m_viewports;
+  //! The size the surface of each view Kodi placed is laid out at, see SurfaceSize()
+  std::map<WebViewId, CSize> m_viewSizes;
+  WebViewId m_shownView{INVALID_WEB_VIEW};
+  //! The page layer of m_shownView; never called into, nor let go of, with m_critSection held
+  std::shared_ptr<WINDOWING::IPageLayer> m_pageLayer;
+
+  CCriticalSection m_taskSection;
+  XbmcThreads::ConditionVariable m_tasksQueued;
+  std::list<std::function<void()>> m_tasks;
+};
+
+} // namespace KODI::WEB

@@ -40,7 +40,7 @@ bool SetNonBlockingCloseOnExec(int fd)
 
 CWebEngineChannelPosix::CWebEngineChannelPosix(int fd,
                                                unsigned int run,
-                                               IWebEngineChannelObserver& observer)
+                                               WEB::IWebEngineChannelObserver& observer)
   : m_fd(fd),
     m_run(run),
     m_observer(observer)
