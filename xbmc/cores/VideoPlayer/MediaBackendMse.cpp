@@ -448,6 +448,29 @@ void CMediaBackendMse::Close()
   m_withAudio = false;
 }
 
+bool CMediaBackendMse::CanChangeVideo(const CDVDStreamInfo& from, const CDVDStreamInfo& to) const
+{
+  // A SourceBuffer takes another initialisation segment of its codec.
+  return from.codec == to.codec && from.hdrType == to.hdrType &&
+         BrowserPlaysDolbyVision(to) == m_dolbyVision;
+}
+
+bool CMediaBackendMse::ChangeVideo(const CDVDStreamInfo& video)
+{
+  AVCodecParameters* parameters = avcodec_parameters_alloc();
+  if (!parameters)
+    return false;
+  FillVideoParameters(video, m_dolbyVision, *parameters);
+  const bool changed = m_video.writer.Change(*parameters);
+  avcodec_parameters_free(&parameters);
+  if (!changed)
+    return false;
+  m_video.codec =
+      m_dolbyVision ? DolbyVisionCodecString(video) : WASM_MEDIA::VideoCodecString(video);
+  m_nalLengthSize = NalLengthSize(video);
+  return true;
+}
+
 bool CMediaBackendMse::PrepareVideo(DemuxPacket& packet, Packet& out)
 {
   if (packet.m_keyFrame)
@@ -652,6 +675,14 @@ void CMediaBackendMse::CFragmentWriter::Close()
 {
   Stop();
   avcodec_parameters_free(&m_parameters);
+  avcodec_parameters_free(&m_changed);
+}
+
+bool CMediaBackendMse::CFragmentWriter::Change(const AVCodecParameters& parameters)
+{
+  avcodec_parameters_free(&m_changed);
+  m_changed = avcodec_parameters_alloc();
+  return m_changed && avcodec_parameters_copy(m_changed, &parameters) >= 0;
 }
 
 bool CMediaBackendMse::CFragmentWriter::SetExtradata(const uint8_t* data, size_t size)
@@ -759,6 +790,22 @@ bool CMediaBackendMse::CFragmentWriter::Write(const Packet& packet, std::vector<
   sample->flags = packet.keyFrame ? AV_PKT_FLAG_KEY : 0;
   sample->stream_index = 0;
   av_packet_rescale_ts(sample, AVRational{1, DVD_TIME_BASE}, m_context->streams[0]->time_base);
+
+  if (m_changed)
+  {
+    // The new stream may start a little later, and the browser stalls on a gap.
+    if (m_held && sample->dts > m_held->dts)
+      m_held->duration = sample->dts - m_held->dts;
+    const bool finished = Finish(out);
+    avcodec_parameters_free(&m_parameters);
+    m_parameters = m_changed;
+    m_changed = nullptr;
+    if (!finished || !Restart())
+    {
+      av_packet_free(&sample);
+      return false;
+    }
+  }
 
   // MP4 needs decode times that rise in the track's time scale.
   if (m_started && sample->dts <= m_lastDts)
