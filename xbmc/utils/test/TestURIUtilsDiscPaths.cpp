@@ -133,6 +133,33 @@ const PathCase GetDiscUnderlyingFileCases[] = {
      "udf://smb%3a%2f%2fsomepath%2fpath%2fmovie.iso/file.ext"},
 };
 
+using ImageDisc = URIUtils::ImageDisc;
+
+struct DiscRootCase
+{
+  const char* path;
+  ImageDisc imageDisc;
+  const char* expected;
+};
+
+// Each leads back to its path with GetDiscFile()
+const DiscRootCase GetDiscPathCases[] = {
+    {"/somepath/path/BDMV/index.bdmv", ImageDisc::BLURAY, "bluray://%2fsomepath%2fpath%2f/"},
+    {"/somepath/path/VIDEO_TS/VIDEO_TS.IFO", ImageDisc::BLURAY, "dvd://%2fsomepath%2fpath%2f/"},
+    {"D:\\Movies\\VIDEO_TS\\VIDEO_TS.IFO", ImageDisc::BLURAY, "dvd://D%3a%5cMovies%5c/"},
+    {"smb://somepath/path/VIDEO_TS/VIDEO_TS.IFO", ImageDisc::BLURAY,
+     "dvd://smb%3a%2f%2fsomepath%2fpath%2f/"},
+    // An image's path doesn't tell which disc it holds
+    {"/somepath/path/movie.iso", ImageDisc::BLURAY,
+     "bluray://udf%3a%2f%2f%252fsomepath%252fpath%252fmovie.iso%2f/"},
+    {"/somepath/path/movie.iso", ImageDisc::DVD,
+     "dvd://udf%3a%2f%2f%252fsomepath%252fpath%252fmovie.iso%2f/"},
+    {"D:\\Movies\\movie.iso", ImageDisc::DVD,
+     "dvd://udf%3a%2f%2fD%253a%255cMovies%255cmovie.iso%2f/"},
+    {"smb://somepath/path/movie.iso", ImageDisc::DVD,
+     "dvd://udf%3a%2f%2fsmb%253a%252f%252fsomepath%252fpath%252fmovie.iso%2f/"},
+};
+
 struct BlurayTitlesCase
 {
   const char* file;
@@ -424,6 +451,43 @@ TEST(TestURIUtilsDiscPaths, GetDiscUnderlyingFile)
   {
     EXPECT_EQ(expected, URIUtils::GetDiscUnderlyingFile(CURL{path})) << path;
   }
+}
+
+TEST(TestURIUtilsDiscPaths, GetDiscPath)
+{
+  for (const auto& [path, imageDisc, expected] : GetDiscPathCases)
+  {
+    EXPECT_EQ(expected, URIUtils::GetDiscPath(path, imageDisc)) << path;
+    EXPECT_EQ(path, URIUtils::GetDiscFile(expected)) << expected;
+    // The root of a disc url is the disc's already, whatever an image would hold
+    EXPECT_EQ(expected, URIUtils::GetDiscPath(expected, ImageDisc::BLURAY)) << expected;
+    EXPECT_EQ(expected, URIUtils::GetDiscPath(expected, ImageDisc::DVD)) << expected;
+  }
+
+  EXPECT_EQ("dvd://%2fsomepath%2fpath%2f/",
+            URIUtils::GetDiscPath("dvd://%2fsomepath%2fpath%2f/title/01"));
+  EXPECT_EQ("bluray://%2fsomepath%2fpath%2f/",
+            URIUtils::GetDiscPath("bluray://%2fsomepath%2fpath%2f/BDMV/PLAYLIST/00800.mpls"));
+
+  // A dvd:// url couldn't lead back to these
+  EXPECT_EQ("", URIUtils::GetDiscPath("/somepath/path/VIDEO_TS.IFO"));
+  EXPECT_EQ("", URIUtils::GetDiscPath("/somepath/path/VIDEO_TS/VTS_01_0.IFO"));
+
+  EXPECT_EQ("", URIUtils::GetDiscPath("dvd://1"));
+  EXPECT_EQ("", URIUtils::GetDiscPath("/somepath/path/movie.mkv"));
+  EXPECT_EQ("", URIUtils::GetDiscPath("stack:///somepath/cd1.iso , /somepath/cd2.iso"));
+}
+
+// The paths on a disc keep to the disc url they are given
+TEST(TestURIUtilsDiscPaths, PathsOnADvd)
+{
+  const std::string dvd{URIUtils::GetDiscPath("/somepath/path/movie.iso", ImageDisc::DVD)};
+  EXPECT_EQ(dvd + "menu", URIUtils::GetDiscMenuPath(dvd));
+  EXPECT_EQ(dvd + "root/main", URIUtils::GetDiscMainTitlePath(dvd));
+  EXPECT_EQ(dvd + "root/titles", URIUtils::GetDiscTitlesPath(dvd));
+  EXPECT_EQ(dvd + "root/episode/3/4", URIUtils::GetDiscEpisodePath(dvd, 3, 4));
+  EXPECT_EQ("dvd://%2fsomepath%2fpath%2f/menu",
+            URIUtils::GetDiscMenuPath("/somepath/path/VIDEO_TS/VIDEO_TS.IFO"));
 }
 
 TEST(TestURIUtilsDiscPaths, GetDiscTitlesPath)

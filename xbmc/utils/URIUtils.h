@@ -161,6 +161,21 @@ public:
    */
   static std::string GetDiscUnderlyingFile(const CURL& url);
 
+  enum class ImageDisc
+  {
+    BLURAY,
+    DVD
+  };
+
+  /*! \brief Given a disc's file (eg. an .ISO, index.BDMV or VIDEO_TS.IFO) or a disc url, returns the
+   root of its disc url.
+   \param path the disc's file or a disc url.
+   \param imageDisc the disc held, if path is an image. Its path doesn't tell and it isn't read to,
+   see UTILS::DISCS::GetDiscImageType().
+   \return the root of the disc url, or empty if path names no disc or a disc url can't name it.
+   */
+  static std::string GetDiscPath(const std::string& path, ImageDisc imageDisc = ImageDisc::BLURAY);
+
   /*! \brief Given a disc's file (eg. an .ISO or index.BDMV), returns the disc url of its menu.
    \param path the disc's file.
    \return the disc url of the menu.
@@ -514,13 +529,6 @@ private:
    \return the bluray:// path.
    */
   static std::string GetBlurayPath(const std::string& path);
-
-  /*! \brief Given a disc's file (eg. an .ISO or index.BDMV) or a disc url, returns the root of its
-   disc url.
-   \param path the disc's file or a disc url.
-   \return the root of the disc url.
-   */
-  static std::string GetDiscPath(const std::string& path);
 
   static const CAdvancedSettings* m_advancedSettings;
 };

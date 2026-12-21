@@ -911,42 +911,53 @@ std::string URIUtils::GetBlurayPlaylistPath(const std::string& path, int playlis
                          playlist != -1 ? StringUtils::Format("{:05}.mpls", playlist) : "");
 }
 
-std::string URIUtils::GetDiscPath(const std::string& path)
-{
-  return GetBlurayPath(path);
-}
-
-std::string URIUtils::GetBlurayPath(const std::string& path)
+std::string URIUtils::GetDiscPath(const std::string& path,
+                                  ImageDisc imageDisc /* = ImageDisc::BLURAY */)
 {
   if (IsContainerPath(path))
     return {};
 
-  if (IsBlurayPath(path))
+  if (IsDiscUrl(path))
   {
-    // Already bluray:// path
     CURL url(path);
     url.SetFileName("");
     return url.Get();
   }
 
-  std::string newPath{};
+  std::string disc;
+  bool isDVD{false};
   if (IsDiscImage(path))
   {
     CURL url("udf://");
     url.SetHostName(path);
-    newPath = url.Get();
+    disc = url.Get();
+    isDVD = imageDisc == ImageDisc::DVD;
   }
   else if (IsBDFile(path))
-    newPath = GetDiscBasePath(path);
-
-  if (!newPath.empty())
+    disc = GetDiscBasePath(path);
+  else if (IsDVDFile(path))
   {
-    CURL url("bluray://");
-    url.SetHostName(newPath);
-    newPath = url.Get();
+    // A dvd:// url leads back to the VIDEO_TS.IFO in the disc's VIDEO_TS folder, so it can't name a
+    // disc copied without that folder, nor one of a disc's title sets
+    const std::string base{GetDiscBasePath(path)};
+    if (AddFileToFolder(base, "VIDEO_TS", "VIDEO_TS.IFO") == path)
+      disc = base;
+    isDVD = true;
   }
 
-  return newPath;
+  if (disc.empty())
+    return {};
+
+  CURL url(isDVD ? "dvd://" : "bluray://");
+  url.SetHostName(disc);
+  return url.Get();
+}
+
+std::string URIUtils::GetBlurayPath(const std::string& path)
+{
+  if (IsBlurayPath(path) || IsDiscImage(path) || IsBDFile(path))
+    return GetDiscPath(path);
+  return {};
 }
 
 int URIUtils::GetBlurayPlaylistFromPath(const std::string& path)
