@@ -16855,7 +16855,7 @@ msgstr ""
 
 #: system/settings/darwin_tvos.xml
 msgctxt "#24155"
-msgid "Time to wait before considering the Siri remote in idle state"
+msgid "Time to wait before considering the Siri remote in idle state."
 msgstr ""
 
 #: system/settings/darwin_tvos.xml
@@ -16885,7 +16885,7 @@ msgstr ""
 
 #: system/settings/darwin_tvos.xml
 msgctxt "#24161"
-msgid "This prevents you from accidental tap/swipe/pan action when you grab the remote in your hand"
+msgid "This prevents you from accidental tap/swipe/pan action when you grab the remote in your hand."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -16895,7 +16895,7 @@ msgstr ""
 
 #: system/settings/darwin_tvos.xml
 msgctxt "#24163"
-msgid "The higher the value, the more sensitive the pan gesture"
+msgid "The higher the value, the more sensitive the pan gesture."
 msgstr ""
 
 #. Header text for yes/no dialog about enable of broken add-on
@@ -22589,7 +22589,7 @@ msgstr ""
 #. Description of setting with label #36447 "Video file stream display order"
 #: system/settings/settings.xml
 msgctxt "#36448"
-msgid "Video files only: display order in the stream selection dialogs. [Media] stream order in the media, [Sorted] sorted using the stream attributes[CR]"
+msgid "Video files only: display order in the stream selection dialogs. [Media] stream order in the media, [Sorted] sorted using the stream attributes."
 msgstr ""
 
 #empty strings from id 36449 to 36459
@@ -23601,7 +23601,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#37025"
-msgid "Configure audio encoder settings such as quality and compression level"
+msgid "Configure audio encoder settings such as quality and compression level."
 msgstr ""
 
 #: system/settings/android.xml
@@ -24389,13 +24389,13 @@ msgstr ""
 
 #empty strings from id 38191 to 38206
 
-#. Description of setting "Pictures -> Show EXIF picture information"
+#. Label of setting "Pictures -> Show EXIF picture information"
 #: system/settings/settings.xml
 msgctxt "#38207"
 msgid "Show EXIF picture information"
 msgstr ""
 
-#. Help text of setting "Pictures -> Show EXIF picture information" with label #38207
+#. Help text of setting "Pictures -> Show EXIF picture information"
 #: system/settings/settings.xml
 msgctxt "#38208"
 msgid "If EXIF information exists (date, time, camera used, etc.), it will be displayed."
