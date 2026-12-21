@@ -26,6 +26,8 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
+import androidx.webkit.ProfileStore;
+import androidx.webkit.WebStorageCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
@@ -88,6 +90,7 @@ public class XBMCWebView extends WebView
   private static native boolean _selectsLikeEnter(int keyCode);
   private static native void _forwardKey(int keyCode, int metaState, boolean up);
   private static native void _setTopLayerSurface(Surface surface);
+  private static native void _storageCleared(String storageProfile);
   private static native void _log(String message);
 
   // Chromium calls its display code from the UI thread whichever thread it runs on, as it takes
@@ -96,7 +99,8 @@ public class XBMCWebView extends WebView
   // Used on the views' thread only.
   private static final Map<Integer, XBMCWebView> sViews = new HashMap<>();
   private static CountDownLatch sWarmup = null;
-  // Built by the warm-up for the first view, so its opening does not stall the video.
+  // Built by the warm-up for the first view, so its opening does not stall the video. It is set
+  // up by the view that takes it, in that view's profile.
   private static XBMCWebView sSpareView = null;
 
   private int mId = 0;
@@ -107,6 +111,7 @@ public class XBMCWebView extends WebView
   private volatile String mOwnedSchemeHost = "";
   private volatile boolean mDocumentRequests = false;
   private volatile String mDocumentStart = "";
+  private volatile CookieManager mCookies = null;
   private final Map<String, String> mLoadHeaders = new HashMap<>();
   // Key down kept until its release or until the key counts as held.
   private KeyEvent mKeptKey = null;
@@ -169,6 +174,8 @@ public class XBMCWebView extends WebView
         try
         {
           sSpareView = new XBMCWebView(Main.MainActivity);
+          if (!hasStorageProfiles())
+            _log("WebView without profiles: the views of all storage profiles share one store");
         }
         catch (Exception e)
         {
@@ -204,8 +211,10 @@ public class XBMCWebView extends WebView
         XBMCWebView webView = null;
         try
         {
+          final JSONObject json = new JSONObject(new String(setup, StandardCharsets.UTF_8));
           webView = takeSpareView();
-          webView.configure(view, new JSONObject(new String(setup, StandardCharsets.UTF_8)));
+          webView.setUp(json.getString("storageProfile"));
+          webView.configure(view, json);
           webView.attach();
         }
         catch (Exception e)
@@ -319,6 +328,48 @@ public class XBMCWebView extends WebView
     });
   }
 
+  // Each storage profile in a WebView profile of its own, whose data can also be discarded while
+  // the profile is loaded.
+  public static boolean hasStorageProfiles()
+  {
+    return WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+        && WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA);
+  }
+
+  // Kodi asks only while no view of the profile is open. Answered with _storageCleared().
+  public static void clearStorage(final String name, final String storageProfile)
+  {
+    // The WebView runtime starts on the views' thread before its profiles are used.
+    prepare(false);
+    runOnViews(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        final ProfileStore store = ProfileStore.getInstance();
+        try
+        {
+          store.deleteProfile(name);
+          _storageCleared(storageProfile);
+          return;
+        }
+        catch (IllegalStateException e)
+        {
+          // A profile a view used stays loaded until the process ends and cannot be deleted.
+        }
+        WebStorageCompat.deleteBrowsingData(store.getProfile(name).getWebStorage(), sHandler::post,
+                                            new Runnable()
+                                            {
+                                              @Override
+                                              public void run()
+                                              {
+                                                _storageCleared(storageProfile);
+                                              }
+                                            });
+      }
+    });
+  }
+
   // The view built by the warm-up, unless the display changed since.
   private static XBMCWebView takeSpareView()
   {
@@ -337,6 +388,20 @@ public class XBMCWebView extends WebView
   private XBMCWebView(Main activity)
   {
     super(activity);
+  }
+
+  // The WebView takes a profile only before any other use, attaching it to the view hierarchy
+  // aside. An empty name keeps the default profile.
+  private void setUp(String profile)
+  {
+    if (!profile.isEmpty() && hasStorageProfiles())
+    {
+      WebViewCompat.setProfile(this, profile);
+      mCookies = WebViewCompat.getProfile(this).getCookieManager();
+      _log("view in WebView profile " + profile);
+    }
+    else
+      mCookies = CookieManager.getInstance();
 
     setFocusable(true);
     setFocusableInTouchMode(true);
@@ -553,6 +618,10 @@ public class XBMCWebView extends WebView
     mKeptKey = null;
     Main.MainActivity.getWindowManager().removeView(mContainer);
     stopLoading();
+    // The WebView writes cookies on a schedule of its own, which the end of the process may cut
+    // short.
+    if (mCookies != null)
+      mCookies.flush();
     destroy();
   }
 
@@ -711,7 +780,7 @@ public class XBMCWebView extends WebView
   {
     try
     {
-      final String cookies = CookieManager.getInstance().getCookie(url);
+      final String cookies = mCookies.getCookie(url);
       final Object[] fetched = _documentRequest(mId, url, cookies != null ? cookies : "");
       if (fetched == null)
         return null;
@@ -721,7 +790,7 @@ public class XBMCWebView extends WebView
       final String charset = (String) fetched[2];
       final byte[] body = (byte[]) fetched[3];
       for (String cookie : (String[]) fetched[4])
-        CookieManager.getInstance().setCookie(finalUrl, cookie);
+        mCookies.setCookie(finalUrl, cookie);
 
       // A response served for a redirected request keeps the requested URL, so relative
       // links would resolve against the wrong location. Navigate to the final URL instead,

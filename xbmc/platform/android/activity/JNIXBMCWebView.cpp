@@ -262,9 +262,22 @@ jobjectArray ToStringArray(JNIEnv* env, const std::vector<std::string>& values)
   return array;
 }
 
+// The WebView keeps its profiles outside the Kodi profile.
+std::string ProfileName(const std::string& storageProfile)
+{
+  return storageProfile.empty() ? std::string()
+                                : StringUtils::ToHexadecimal(StorageProfileKey(storageProfile));
+}
+
+bool HasProfiles()
+{
+  return call_static_method<jboolean>(xbmc_jnienv(), ViewClass(), "hasStorageProfiles", "()Z");
+}
+
 std::string SetupJson(const WebViewSetup& setup)
 {
   CVariant json(CVariant::VariantTypeObject);
+  json["storageProfile"] = ProfileName(setup.storageProfile);
   json["userAgent"] = setup.userAgent;
   json["loadHeaders"] = CVariant(CVariant::VariantTypeArray);
   for (const auto& [name, value] : setup.loadHeaders)
@@ -318,6 +331,7 @@ void CJNIXBMCWebView::RegisterNatives(JNIEnv* env)
         {"_selectsLikeEnter", "(I)Z", (void*)&_selectsLikeEnter},
         {"_forwardKey", "(IIZ)V", (void*)&_forwardKey},
         {"_setTopLayerSurface", "(Landroid/view/Surface;)V", (void*)&_setTopLayerSurface},
+        {"_storageCleared", "(Ljava/lang/String;)V", (void*)&_storageCleared},
         {"_log", "(Ljava/lang/String;)V", (void*)&_log},
     };
     env->RegisterNatives(cClass, methods, sizeof(methods) / sizeof(methods[0]));
@@ -339,6 +353,11 @@ void CJNIXBMCWebView::Stop()
 
 bool CJNIXBMCWebView::HasCapability(WebCapability capability) const
 {
+  switch (capability)
+  {
+    case WebCapability::STORAGE_PROFILES:
+      return HasProfiles();
+  }
   return false;
 }
 
@@ -421,6 +440,12 @@ void CJNIXBMCWebView::AnswerResourceRequest(WebViewId view,
 
 void CJNIXBMCWebView::ClearStorage(const std::string& profile)
 {
+  if (HasProfiles())
+  {
+    CallView("clearStorage", "(Ljava/lang/String;Ljava/lang/String;)V",
+             jcast<jhstring>(ProfileName(profile)), jcast<jhstring>(profile));
+    return;
+  }
   // Without profiles of their own, the views share the WebView's data: nothing is the profile's.
   State().Notify([profile](IWebBackendObserver& observer) { observer.OnStorageCleared(profile); });
 }
@@ -566,6 +591,13 @@ void CJNIXBMCWebView::_setTopLayerSurface(JNIEnv* env, jclass clazz, jobject sur
   auto* winSystem = dynamic_cast<CWinSystemAndroidGLESContext*>(CServiceBroker::GetWinSystem());
   if (winSystem)
     winSystem->SetTopLayerWindow(surface ? ANativeWindow_fromSurface(env, surface) : nullptr);
+}
+
+void CJNIXBMCWebView::_storageCleared(JNIEnv* env, jclass clazz, jstring storageProfile)
+{
+  const CXBMCApp::CUiThreadWaits waits;
+  State().Notify([profile = ToString(storageProfile)](IWebBackendObserver& observer)
+                 { observer.OnStorageCleared(profile); });
 }
 
 void CJNIXBMCWebView::_log(JNIEnv* env, jclass clazz, jstring message)
