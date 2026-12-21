@@ -14,7 +14,6 @@
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
 
-#include <algorithm>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -23,6 +22,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace
 {
@@ -245,36 +245,53 @@ std::optional<CVideoDatabase::PlaybackHistoryPlan> CVideoDatabase::MatchPlayback
   return plan;
 }
 
-bool CVideoDatabase::CopyPlaybackHistory(int sourceId, const std::string& target)
+struct CVideoDatabase::PlaybackHistoryCopy
 {
-  const int id{AddFile(target)};
-  if (id < 0 || id == sourceId)
+  const std::string& target;
+  int sourceId;
+  CDateTime dateAdded;
+  int playCount{0};
+  std::unique_ptr<CBookmark> resume{};
+};
+
+bool CVideoDatabase::CopyPlaybackHistory(PlaybackHistoryCopy& copy)
+{
+  const int id{AddFile(copy.target, {}, copy.dateAdded)};
+  if (id < 0 || id == copy.sourceId)
     return false;
 
   // SQLite already holds the write lock. On MySQL, read the current destination by name
   // in case another client created, played or scanned it after the transaction's snapshot.
   std::string folder;
   std::string filename;
-  SplitPath(target, folder, filename);
+  SplitPath(copy.target, folder, filename);
   const char* lock = m_sqlite ? "" : " FOR UPDATE";
   const std::string inLibrary{InLibrary(std::to_string(id), lock)};
-  const std::string query{PrepareSQL(
-      "SELECT src.playCount, src.lastPlayed, resume.idBookmark, f.idFile, %s, %s %s"
-      "JOIN files src ON src.idFile=%i "
-      "LEFT JOIN bookmark resume ON resume.idFile=src.idFile AND resume.type=1 "
-      "WHERE p.strPath='%s' AND f.strFilename='%s'%s",
-      HAS_HISTORY, inLibrary.c_str(), FILES, sourceId, folder.c_str(), filename.c_str(), lock)};
+  const std::string query{
+      PrepareSQL("SELECT src.playCount, src.lastPlayed, resume.idBookmark, f.idFile, %s, %s, "
+                 "resume.timeInSeconds, resume.totalTimeInSeconds %s"
+                 "JOIN files src ON src.idFile=%i "
+                 "LEFT JOIN bookmark resume ON resume.idFile=src.idFile AND resume.type=1 "
+                 "WHERE p.strPath='%s' AND f.strFilename='%s'%s",
+                 HAS_HISTORY, inLibrary.c_str(), FILES, copy.sourceId, folder.c_str(),
+                 filename.c_str(), lock)};
   if (!m_pDS->query(query) || m_pDS->num_rows() != 1 || m_pDS->fv(3).get_asInt() != id ||
       m_pDS->fv(4).get_asInt() || m_pDS->fv(5).get_asInt())
     return false;
 
   // MySQL reports zero changed rows for a resume-only file with no count or date to copy.
-  const bool hasPlayback{m_pDS->fv(0).get_asInt() > 0 || !m_pDS->fv(1).get_asString().empty()};
+  copy.playCount = m_pDS->fv(0).get_asInt();
+  const bool hasPlayback{copy.playCount > 0 || !m_pDS->fv(1).get_asString().empty()};
   const bool hasResume{!m_pDS->fv(2).get_isNull()};
+  if (hasResume && m_announceFileChanges)
+  {
+    copy.resume = std::make_unique<CBookmark>();
+    copy.resume->timeInSeconds = m_pDS->fv(6).get_asDouble();
+    copy.resume->totalTimeInSeconds = m_pDS->fv(7).get_asDouble();
+  }
 
   // SetPlayCount supplies today's date if none was recorded and announces before commit.
-  const std::string count{m_pDS->fv(0).get_isNull() ? "NULL"
-                                                    : std::to_string(m_pDS->fv(0).get_asInt())};
+  const std::string count{m_pDS->fv(0).get_isNull() ? "NULL" : std::to_string(copy.playCount)};
   const std::string date{
       m_pDS->fv(1).get_isNull() ? "NULL" : PrepareSQL("'%s'", m_pDS->fv(1).get_asString().c_str())};
   m_pDS->close();
@@ -304,7 +321,7 @@ bool CVideoDatabase::CopyPlaybackHistory(int sourceId, const std::string& target
       "SELECT %i,src.timeInSeconds,src.totalTimeInSeconds,src.player,src.playerState,src.type "
       "FROM bookmark src LEFT JOIN bookmark dst ON dst.idFile=%i AND dst.type=1 "
       "WHERE src.idFile=%i AND src.type=1 AND dst.idBookmark IS NULL AND NOT %s",
-      id, id, sourceId, inLibrary.c_str()));
+      id, id, copy.sourceId, inLibrary.c_str()));
 }
 
 bool CVideoDatabase::RestorePlaybackHistory(const PlaybackHistoryPlan& plan)
@@ -313,20 +330,19 @@ bool CVideoDatabase::RestorePlaybackHistory(const PlaybackHistoryPlan& plan)
     return false;
 
   bool committed{false};
+  std::vector<PlaybackHistoryCopy> copies;
   try
   {
     // Directory enumeration and file timestamps can block on removable media. Finish both
     // before taking the database write lock, then recheck the confirmed rows under the lock.
     CDestinationFiles files{plan.destination};
+    copies.reserve(plan.matches.size());
     for (const auto& [target, id] : plan.matches)
     {
       if (!target.starts_with(plan.destination) ||
           !files.Contains(target.substr(plan.destination.size())))
-      {
-        ForgetPreparedDatesAdded();
         return false;
-      }
-      PrepareDateAdded(target);
+      copies.push_back({target, id, GetDateAdded(target)});
     }
 
     if (BeginTransaction())
@@ -334,10 +350,14 @@ bool CVideoDatabase::RestorePlaybackHistory(const PlaybackHistoryPlan& plan)
       const auto current{
           MatchPlaybackHistory(plan.source, plan.destination, [&](const std::string& relative)
                                { return plan.matches.contains(plan.destination + relative); }, {})};
-      committed = current && current->matches == plan.matches &&
-                  std::ranges::all_of(plan.matches, [this](const auto& match)
-                                      { return CopyPlaybackHistory(match.second, match.first); }) &&
-                  CommitTransaction();
+      bool success{current && current->matches == plan.matches};
+      for (auto& copy : copies)
+      {
+        if (!success)
+          break;
+        success = CopyPlaybackHistory(copy);
+      }
+      committed = success && CommitTransaction();
     }
   }
   catch (const fs::filesystem_error& error)
@@ -350,6 +370,15 @@ bool CVideoDatabase::RestorePlaybackHistory(const PlaybackHistoryPlan& plan)
   }
   if (!committed && InTransaction())
     RollbackTransaction();
-  ForgetPreparedDatesAdded();
+  if (committed && m_announceFileChanges)
+  {
+    for (const auto& copy : copies)
+    {
+      if (copy.playCount > 0)
+        AnnouncePlayCountChanged(copy.target, copy.playCount);
+      if (copy.resume)
+        AnnounceResumePointChanged(copy.target, *copy.resume);
+    }
+  }
   return committed;
 }

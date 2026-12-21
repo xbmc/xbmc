@@ -63,10 +63,13 @@
 #include <memory>
 #include <set>
 #include <string>
-#include <system_error>
 #include <tuple>
 #include <utility>
 #include <vector>
+
+#ifdef TARGET_POSIX
+#include <unistd.h>
+#endif
 
 #include <gtest/gtest.h>
 
@@ -553,9 +556,7 @@ TEST_F(TestVideoDatabase, PlaybackHistoryDistinguishesMissingAndUnreadableFolder
   {
     const auto permissions{fs::status(folder).permissions()};
     fs::permissions(folder, fs::perms::none);
-    std::error_code error;
-    const fs::directory_iterator denied{folder, error};
-    if (!error)
+    if (access(folder.c_str(), R_OK) == 0)
     {
       fs::permissions(folder, permissions);
       GTEST_SKIP() << "This user can read directories without permission";
@@ -2805,6 +2806,55 @@ std::shared_ptr<CFileItem> PluginItem(int playCount, double resumeSeconds = 0.0)
 }
 } // namespace
 
+TEST_F(TestPlayStateAnnouncements, RestorePlaybackHistoryAnnouncesOnlyCommittedChanges)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string destination{Folder(m_root, "New")};
+  m_db.SetAnnounceFileChanges(false);
+  MarkPlayed(source + "A.mkv", 3);
+  MarkPlayed(source + "B.mkv", 0, 250.75);
+  m_db.SetAnnounceFileChanges(true);
+  const std::string watched{File(destination, "A.mkv")};
+  const std::string partial{File(destination, "B.mkv")};
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  ASSERT_EQ(2u, plan->matches.size());
+
+  ASSERT_TRUE(m_db.ExecuteQuery("CREATE TRIGGER refuseResume BEFORE INSERT ON bookmark "
+                                "BEGIN SELECT RAISE(ABORT, 'refused'); END"));
+  EXPECT_FALSE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_TRUE(m_announcements->Files().empty());
+  ASSERT_TRUE(m_db.ExecuteQuery("DROP TRIGGER refuseResume"));
+  ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
+
+  const auto files{m_announcements->Files()};
+  ASSERT_EQ(2u, files.size());
+  EXPECT_EQ("OnPlayCountChanged", files[0].message);
+  EXPECT_EQ(watched, files[0].data["file"].asString());
+  EXPECT_EQ(3, files[0].data["playcount"].asInteger());
+  EXPECT_EQ("OnResumePointChanged", files[1].message);
+  EXPECT_EQ(partial, files[1].data["file"].asString());
+  EXPECT_DOUBLE_EQ(250.75, files[1].data["resume"]["position"].asDouble());
+  EXPECT_DOUBLE_EQ(3600.0, files[1].data["resume"]["total"].asDouble());
+}
+
+TEST_F(TestPlayStateAnnouncements, RestorePlaybackHistoryRespectsSuppressedAnnouncements)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string destination{Folder(m_root, "New")};
+  m_db.SetAnnounceFileChanges(false);
+  MarkPlayed(source + "Film.mkv", 2, 120.0);
+  const std::string target{File(destination, "Film.mkv")};
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_EQ(2, m_db.GetPlayCount(target));
+  CBookmark bookmark;
+  ASSERT_TRUE(m_db.GetResumeBookMark(target, bookmark));
+  EXPECT_DOUBLE_EQ(120.0, bookmark.timeInSeconds);
+  EXPECT_TRUE(m_announcements->Files().empty());
+}
+
 TEST_F(TestPlayStateAnnouncements, MarkingUnwatchedAnnouncesAPlayCountTheDatabaseNeverHad)
 {
   ASSERT_TRUE(MarkWatchedJob(PluginItem(1), false).Work(m_db));
@@ -3302,6 +3352,25 @@ private:
   const int m_previous;
 };
 } // namespace
+
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryDatesTheNewFileFromTheDestination)
+{
+  const CDateAddedPolicy dateAdded{1};
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string destination{Folder(m_root, "New")};
+  MarkPlayed(source + "Film.mkv", 2);
+  const std::string target{File(destination, "Film.mkv")};
+  MakeTwoDaysOld(target);
+  const CDateTime modified{CFileUtils::GetModificationDate(target, false)};
+  ASSERT_TRUE(modified.IsValid());
+
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_EQ(modified.GetAsDBDateTime(),
+            m_db.GetSingleValue(m_db.PrepareSQL("SELECT dateAdded FROM files WHERE idFile=%i",
+                                                m_db.AddFile(target))));
+}
 
 // The date a file is added with is read from the file before it is added, inside a transaction
 // that would otherwise wait on the file system

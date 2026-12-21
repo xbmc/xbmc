@@ -1754,6 +1754,9 @@ private:
   //! \brief SetPlayCount, without announcing the count
   CDateTime WritePlayCount(const CFileItem& item, int count, const CDateTime& date);
 
+  static void AnnouncePlayCountChanged(const std::string& file, int playCount);
+  static void AnnounceResumePointChanged(const std::string& file, const CBookmark& resumePoint);
+
   bool m_announceFileChanges{true};
 
   /*! \brief Helper to get a database id given a query.
@@ -1797,7 +1800,8 @@ private:
       const std::string& destination,
       const std::function<bool(const std::string&)>& hasFile,
       const std::function<bool()>& cancelled);
-  bool CopyPlaybackHistory(int sourceId, const std::string& target);
+  struct PlaybackHistoryCopy;
+  bool CopyPlaybackHistory(PlaybackHistoryCopy& copy);
 
   /*! \brief Get the last played time of a file id
    \param iFileId file id to get the last played time for
