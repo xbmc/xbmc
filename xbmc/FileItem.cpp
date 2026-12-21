@@ -1346,8 +1346,8 @@ bool CFileItem::IsSamePath(const CFileItem *item) const
     if (item->HasProperty(ITEM::PROPERTY::ITEM_START) || HasProperty(ITEM::PROPERTY::ITEM_START))
       return (item->GetProperty(ITEM::PROPERTY::ITEM_START) ==
               GetProperty(ITEM::PROPERTY::ITEM_START));
-    // See if we have associated a bluray playlist
-    if (URIUtils::IsBlurayPath(GetDynPath()) || URIUtils::IsBlurayPath(item->GetDynPath()))
+    // See if we have associated a disc title
+    if (URIUtils::IsDiscUrl(GetDynPath()) || URIUtils::IsDiscUrl(item->GetDynPath()))
     {
       if (HasVideoInfoTag() && item->HasVideoInfoTag())
       {
@@ -1395,7 +1395,7 @@ bool CFileItem::IsSamePath(const CFileItem *item) const
     return IsSamePath(&dbItem);
   }
   if (VIDEO::IsVideoDb(*item) && item->HasVideoInfoTag() &&
-      !URIUtils::IsBlurayPath(item->GetDynPath()))
+      !URIUtils::IsDiscUrl(item->GetDynPath()))
   {
     CFileItem dbItem(item->GetVideoInfoTag()->m_strFileNameAndPath, false);
     if (item->HasProperty(ITEM::PROPERTY::ITEM_START))
@@ -2063,7 +2063,7 @@ std::string CFileItem::GetBaseMoviePath(bool bUseFolderNames) const
   if (strMovieName.empty())
     return strMovieName;
 
-  if (URIUtils::IsBlurayPath(strMovieName))
+  if (URIUtils::IsDiscUrl(strMovieName))
   {
     strMovieName = bUseFolderNames ? URIUtils::GetDiscBasePath(strMovieName)
                                    : URIUtils::GetDiscBase(strMovieName);
@@ -2152,7 +2152,7 @@ std::string CFileItem::GetLocalMetadataPath() const
   if (IsFolder() && !IsFileFolder())
     return m_strPath;
 
-  if (URIUtils::IsBlurayPath(GetDynPath()) || VIDEO::IsDVDFile(*this) || VIDEO::IsBDFile(*this))
+  if (URIUtils::IsDiscUrl(GetDynPath()) || VIDEO::IsDVDFile(*this) || VIDEO::IsBDFile(*this))
     return URIUtils::GetDiscBasePath(GetDynPath());
 
   return URIUtils::GetParentPath(m_strPath);
