@@ -79,7 +79,7 @@ What the tags kept as strings becomes generic: cast, directors and artists are p
 | **Person** | anyone credited on items: actor, director, composer, the artist of a song or an album (a band and an orchestra too), … | reference; name; art; biography; external ids; date of birth (with the name, the merge key for people without a shared external id). Roles aren't properties of the person; they sit on the link to each item (one link per role). The local databases keep video people and music artists apart, so they are two sets of persons until merged by external id |
 | **Link** | a relation between two nodes (see the next table) | the relation; the two references; what belongs to the relation itself: position (child), role (person), label and position (related: a declared related type such as sequel, soundtrack or trailer; the position orders extras) |
 
-An **extra** isn't a building block of its own: it's a node linked to its item by a **related** link of an owned type (trailer, featurette, deleted scene, or the generic `extra`). Extras are nodes of two item types, whatever their media: `extra`, a playable extra (a trailer, a commentary, a poster scan; audio, video and pictures are told apart by the source's MIME type), and `extrafolder`, which holds extras and extras folders ("Behind the scenes", an artbook).
+An **extra** isn't a building block of its own: it's a node linked to its item by a **related** link of an owned type (`trailer`, or the generic `extra`). Extras are nodes of two item types, whatever their media: `extra`, a playable extra (a trailer, a commentary, a poster scan; audio, video and pictures are told apart by the source's MIME type), and `extrafolder`, which holds extras and extras folders ("Behind the scenes", an artbook).
 
 ## Relations between nodes
 
@@ -119,7 +119,7 @@ flowchart TB
   FC -- variant --> V3
   V1 -. source .-> SRC1
   V2 -. source .-> SRC2
-  FC -- "related: featurette (owned)" --> EX
+  FC -- "related: extra (owned)" --> EX
   P -- "person: actor" --> FC
   P -- "person: director" --> FC
   FC <-- "related: soundtrack" --> ALB
@@ -133,7 +133,8 @@ flowchart TB
 - **One level:** variants have no variants; two qualities of one edition are siblings. The parent is the logical item with a default variant, as in the local database today; an item without variants needs no variant node.
 - **Relations are generic, not per media type.** Movie + variant is what skins know as `videoversion`; song + variant or picture + variant (RAW + JPEG) need no new kind. Existing types such as `VIDEO_VERSION` stay as mappings at the boundary, like `ACTOR` / `DIRECTOR` / `WRITER` map to person + role.
 - **Variant or source?** If the user sees and chooses it with its own metadata, it's a variant. If it's a technical detail with nothing to show (a disc playlist, the parts of a stack, the episodes of a multi-episode file), it's a source. Several episodes can share one source with different locators, e.g. one Blu-ray ISO. Copies that differ in something the user cares about (edition, quality) are variants; identical copies are sources of one variant.
-- **Related types are declared** centrally, like category types, and say how Kodi treats a link. `owned`: the related node is an extra of the item, reached through the item and not listed in the library on its own; this says nothing about storage, as a service can add owned links to another backend's item. `inverse`: the type of the link seen from the other side (sequel and prequel); a backend gives a link once, and Kodi shows it from both nodes. A type neither owned nor with an inverse is symmetric. `extra` is the generic owned type, for an extra nothing more specific fits.
+- **Related types are declared** centrally, like category types, and say how Kodi treats a link. `owned`: the related node is an extra of the item, reached through the item and not listed in the library on its own; this says nothing about storage, as a service can add owned links to another backend's item. The target of an owned link is an `extra` or an `extrafolder`, and the target of any other link is not; Kodi leaves out an answer where the two don't match. `extra` is the generic owned type, for an extra nothing more specific fits.
+- **A link is named from the item it is asked for.** Asked for Insurrection's related items, a provider answers First Contact as its `prequel`, whether it stores the link from that side, from the other side as a `sequel`, or not at all. How a provider stores links is its own; Kodi shows the type it is given.
 - **Nested extras** come from the target, not the relation: an owned link can point to an `extrafolder`, whose children are ordinary child links and can be folders again. What is inside is reached only through the folder, which is a child of no library node.
 - **Collections can be mixed and ordered.** A set holds its members as children, possibly of several types (media server collections hold movies and series), with an order on the membership link. A collection is a container; **related** is a link between peers.
 - **Editing a relation** stays with the backend or service that holds it.
@@ -143,16 +144,17 @@ flowchart TB
 Related types as Kodi might declare them; the labels are strings of the declaring add-on:
 
 ```xml
-<related type="sequel" label="…" inverse="prequel"/>
-<related type="prequel" label="…" inverse="sequel"/>
-<related type="soundtrack" label="…" inverse="soundtrackof"/>
-<related type="spinoff" label="…" inverse="spunofffrom"/>
+<related type="sequel" label="…"/>
+<related type="prequel" label="…"/>
+<related type="soundtrack" label="…"/>
+<related type="soundtrackof" label="…"/>
+<related type="spinoff" label="…"/>
+<related type="spunofffrom" label="…"/>
 <related type="trailer" label="20410" owned="true"/>
-<related type="featurette" label="…" owned="true"/>
 <related type="extra" label="…" owned="true"/>
 ```
 
-| Link | Type | Owned | Seen from the other side |
+| Link | Type | Owned | Asked for the other item, a provider answers |
 |---|---|---|---|
 | First Contact → Insurrection | `sequel` | no | Insurrection → First Contact, `prequel` |
 | First Contact → its soundtrack album | `soundtrack` | no | the album → the movie, `soundtrackof` |
@@ -173,7 +175,7 @@ Extras are `extra` or `extrafolder` nodes whatever their media; the source's MIM
 Nested extras, an owned link to a folder whose children are ordinary child links:
 
 ```
-movie ──related (featurette, owned)──▶ "Behind the scenes" (extrafolder)
+movie ──related (extra, owned)──────▶ "Behind the scenes" (extrafolder)
                                           ├─child─▶ "Making of" (extra)
                                           └─child─▶ "Visual effects" (extrafolder)
                                                        └─child─▶ "Space battle breakdown" (extra)
