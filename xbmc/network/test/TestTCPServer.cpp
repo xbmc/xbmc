@@ -370,6 +370,18 @@ TEST_F(TestTCPServer, AnIncompleteRequestHoldsNoWorker)
   EXPECT_TRUE(ReadReply(client)) << "the request was not answered once complete";
 }
 
+TEST_F(TestTCPServer, ALargeValidRequestIsAnswered)
+{
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+
+  // Valid JSON-RPC request larger than the old 64 KiB cap (whitespace keeps the reply small)
+  std::string request = R"({"jsonrpc":"2.0",)";
+  request.append(100 * 1024, ' ');
+  request += R"("method":"JSONRPC.Ping","id":1})";
+  ASSERT_TRUE(Exchange(client, request));
+}
+
 TEST_F(TestTCPServer, AnOversizedRequestIsDropped)
 {
   const SOCKET client = Connect();
@@ -377,7 +389,7 @@ TEST_F(TestTCPServer, AnOversizedRequestIsDropped)
 
   // Never closed, so the partial request would be buffered forever
   std::string request = R"({"jsonrpc":"2.0","id":"oversized")";
-  request.append(70 * 1024, 'x');
+  request.append(4 * 1024 * 1024 + 1024, 'x');
   size_t sent = 0;
   while (sent < request.size())
   {
