@@ -974,11 +974,19 @@ int URIUtils::GetBlurayPlaylistFromPath(const std::string& path)
 
 std::string URIUtils::GetDiscTitlePath(const std::string& path, int title /* = -1 */)
 {
+  if (const std::string disc{GetDiscPath(path)}; IsProtocol(disc, "dvd"))
+    return AddFileToFolder(disc, "title", title != -1 ? StringUtils::Format("{:02}", title) : "");
+
   return GetBlurayPlaylistPath(path, title);
 }
 
 int URIUtils::GetDiscTitleFromPath(const std::string& path)
 {
+  if (IsProtocol(path, "dvd") && IsDiscUrl(path))
+  {
+    CRegExp regex{true, CRegExp::autoUtf8, R"(^title\/(\d{2})$)"};
+    return regex.RegFind(CURL(path).GetFileName()) != -1 ? std::stoi(regex.GetMatch(1)) : -1;
+  }
   return GetBlurayPlaylistFromPath(path);
 }
 

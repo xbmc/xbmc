@@ -559,3 +559,18 @@ TEST_F(TestDiscDirectoryListing, ADiscIsReadOnceAndCachedAsItsType)
   EXPECT_EQ(Numbers{}, List(unread, other));
   EXPECT_EQ(2, unread.m_reads);
 }
+
+TEST_F(TestDiscDirectoryListing, ADvdsTitlesHaveItsUrl)
+{
+  const std::string dvd{"dvd://%2fsomepath%2fMovie%2f/"};
+  CTestDisc disc{MoviePlaylists(), DiscType::DVD};
+  CFileItemList items;
+  EXPECT_TRUE(disc.GetDirectory(CURL{dvd + "root/main"}, items));
+  ASSERT_EQ(1, items.Size());
+  EXPECT_EQ(dvd + "title/02", items[0]->GetPath());
+
+  DiscType type{DiscType::UNKNOWN};
+  std::string fingerprint;
+  EXPECT_TRUE(m_cache->HasMaps(CURL{dvd}.GetHostName(), type, fingerprint));
+  EXPECT_EQ(DiscType::DVD, type);
+}

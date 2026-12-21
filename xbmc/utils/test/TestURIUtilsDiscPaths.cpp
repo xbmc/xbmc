@@ -488,6 +488,45 @@ TEST(TestURIUtilsDiscPaths, PathsOnADvd)
   EXPECT_EQ(dvd + "root/episode/3/4", URIUtils::GetDiscEpisodePath(dvd, 3, 4));
   EXPECT_EQ("dvd://%2fsomepath%2fpath%2f/menu",
             URIUtils::GetDiscMenuPath("/somepath/path/VIDEO_TS/VIDEO_TS.IFO"));
+
+  EXPECT_EQ(dvd + "title/", URIUtils::GetDiscTitlePath(dvd));
+  EXPECT_EQ(dvd + "title/01", URIUtils::GetDiscTitlePath(dvd, 1));
+  EXPECT_EQ(dvd + "title/12", URIUtils::GetDiscTitlePath(dvd + "title/01", 12));
+  EXPECT_EQ("dvd://%2fsomepath%2fpath%2f/title/99",
+            URIUtils::GetDiscTitlePath("/somepath/path/VIDEO_TS/VIDEO_TS.IFO", 99));
+
+  // The database keeps a title's url as the folder holding the titles and the file in it
+  std::string folder;
+  std::string file;
+  URIUtils::Split(dvd + "title/01", folder, file);
+  EXPECT_EQ(URIUtils::GetDiscTitlePath(dvd), folder);
+  EXPECT_EQ("01", file);
+}
+
+TEST(TestURIUtilsDiscPaths, GetDiscTitleFromPathOfADvd)
+{
+  EXPECT_EQ(1, URIUtils::GetDiscTitleFromPath("dvd://%2fsomepath%2fpath%2f/title/01"));
+  EXPECT_EQ(12, URIUtils::GetDiscTitleFromPath(
+                    "dvd://udf%3a%2f%2f%252fsomepath%252fpath%252fmovie.iso%2f/title/12"));
+
+  EXPECT_EQ(-1, URIUtils::GetDiscTitleFromPath("dvd://%2fsomepath%2fpath%2f/title/"));
+  EXPECT_EQ(-1, URIUtils::GetDiscTitleFromPath("dvd://%2fsomepath%2fpath%2f/menu"));
+  EXPECT_EQ(-1, URIUtils::GetDiscTitleFromPath("dvd://%2fsomepath%2fpath%2f/root/titles"));
+  EXPECT_EQ(-1, URIUtils::GetDiscTitleFromPath("dvd://%2fsomepath%2fpath%2f/root/episode/3/04"));
+  EXPECT_EQ(-1, URIUtils::GetDiscTitleFromPath("/somepath/path/VIDEO_TS/VIDEO_TS.IFO"));
+  // A title of the disc in the drive isn't named by a disc url
+  EXPECT_EQ(-1, URIUtils::GetDiscTitleFromPath("dvd://1/title/01"));
+}
+
+TEST(TestURIUtilsDiscPaths, TheBaseOfADvd)
+{
+  EXPECT_EQ("/somepath/path/", URIUtils::GetDiscBase("/somepath/path/VIDEO_TS/VIDEO_TS.IFO"));
+  EXPECT_EQ("/somepath/path/", URIUtils::GetDiscBase("dvd://%2fsomepath%2fpath%2f/title/01"));
+  EXPECT_EQ("/somepath/path/", URIUtils::GetDiscBasePath("dvd://%2fsomepath%2fpath%2f/title/01"));
+
+  const std::string image{"dvd://udf%3a%2f%2f%252fsomepath%252fpath%252fmovie.iso%2f/title/01"};
+  EXPECT_EQ("/somepath/path/movie.iso", URIUtils::GetDiscBase(image));
+  EXPECT_EQ("/somepath/path/", URIUtils::GetDiscBasePath(image));
 }
 
 TEST(TestURIUtilsDiscPaths, GetDiscTitlesPath)
