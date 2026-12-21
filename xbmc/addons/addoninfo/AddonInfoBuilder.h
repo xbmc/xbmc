@@ -49,6 +49,11 @@ public:
   static AddonInfoPtr Generate(IAddon& addon);
 
   /*!
+   * @brief Whether the add-on at the given path provides an add-on type Kodi no longer has.
+   */
+  static bool HasRemovedType(const std::string& addonPath);
+
+  /*!
     * @brief Parts used from CAddonDatabase
     */
   //@{

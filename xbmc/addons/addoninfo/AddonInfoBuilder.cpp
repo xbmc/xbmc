@@ -26,6 +26,7 @@
 #include "utils/log.h"
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <regex>
 #include <string_view>
@@ -34,6 +35,14 @@ namespace
 {
 // Note that all of these characters are url-safe
 const std::string VALID_ADDON_IDENTIFIER_CHARACTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_@!$";
+
+// Extension points of add-on types Kodi no longer has
+constexpr std::array<std::string_view, 1> REMOVED_TYPES{"xbmc.metadata.scraper.library"};
+
+bool IsRemovedType(std::string_view point)
+{
+  return std::ranges::find(REMOVED_TYPES, point) != REMOVED_TYPES.end();
+}
 
 std::string GetSharedLibraryNameRegexPattern()
 {
@@ -270,6 +279,27 @@ AddonInfoPtr CAddonInfoBuilder::Generate(IAddon& addon)
     return baseAddon->AddonInfo();
 
   return {};
+}
+
+bool CAddonInfoBuilder::HasRemovedType(const std::string& addonPath)
+{
+  CXBMCTinyXML2 xmlDoc;
+  if (!xmlDoc.LoadFile(
+          URIUtils::AddFileToFolder(CSpecialProtocol::TranslatePath(addonPath), "addon.xml")))
+    return false;
+
+  const auto* root = xmlDoc.RootElement();
+  if (root == nullptr)
+    return false;
+
+  for (const auto* child = root->FirstChildElement("extension"); child != nullptr;
+       child = child->NextSiblingElement("extension"))
+  {
+    const char* point = child->Attribute("point");
+    if (point != nullptr && IsRemovedType(point))
+      return true;
+  }
+  return false;
 }
 
 void CAddonInfoBuilder::SetInstallData(const AddonInfoPtr& addon,
@@ -595,6 +625,11 @@ bool CAddonInfoBuilder::ParseXML(const AddonInfoPtr& addon,
       AddonType type = CAddonInfo::TranslateType(point);
       if (type == AddonType::UNKNOWN || type >= AddonType::MAX_TYPES)
       {
+        if (IsRemovedType(point))
+        {
+          CLog::LogF(LOGDEBUG, "Add-on '{}' has the removed type {}", addon->m_id, point);
+          return false;
+        }
         CLog::LogF(LOGERROR, "File '{}' doesn't contain a valid add-on type name ({})",
                    addon->m_path, point);
         return false;

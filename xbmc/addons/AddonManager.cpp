@@ -20,6 +20,7 @@
 #include "addons/AddonRepos.h"
 #include "addons/AddonSystemSettings.h"
 #include "addons/AddonUpdateRules.h"
+#include "addons/FilesystemInstaller.h"
 #include "addons/IAddon.h"
 #include "addons/Scraper.h"
 #include "addons/addoninfo/AddonInfo.h"
@@ -1357,7 +1358,12 @@ void CAddonMgr::FindAddons(AddonInfoMap& addonmap, const std::string& path) cons
       if (CFileUtils::Exists(p + "addon.xml"))
       {
         AddonInfoPtr addonInfo = CAddonInfoBuilder::Generate(p);
-        if (addonInfo)
+        if (!addonInfo && path == "special://home/addons" && CAddonInfoBuilder::HasRemovedType(p))
+        {
+          CLog::Log(LOGINFO, "ADDON: removing {}, its add-on type no longer exists", p);
+          CFilesystemInstaller().UnInstallFromFilesystem(CSpecialProtocol::TranslatePath(p));
+        }
+        else if (addonInfo)
         {
           const auto it = addonmap.find(addonInfo->ID());
           if (it != addonmap.end())
