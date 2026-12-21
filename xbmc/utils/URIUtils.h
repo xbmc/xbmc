@@ -369,6 +369,12 @@ public:
    */
   static bool IsDiscUrl(const std::string& path);
 
+  /*! \brief Determines if a path is the disc url of a disc's menu (eg. bluray://.../menu)
+   \param path path for determination.
+   \return true if path is a disc menu url
+   */
+  static bool IsDiscMenuPath(const std::string& path);
+
   /*! \brief Determines if a file is from optical media (ie. index.bdmv, video_ts.ifo etc..)
    \param file file path for determination.
    \return true if file is from optical media

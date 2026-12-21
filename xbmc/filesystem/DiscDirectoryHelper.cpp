@@ -4723,7 +4723,7 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
         {
           for (int i = sourceItems.Size() - 1; i >= 0; --i)
           {
-            if (URIUtils::IsBlurayMenuPath(sourceItems[i]->GetDynPath()))
+            if (URIUtils::IsDiscMenuPath(sourceItems[i]->GetDynPath()))
               sourceItems.Remove(i);
           }
         }
