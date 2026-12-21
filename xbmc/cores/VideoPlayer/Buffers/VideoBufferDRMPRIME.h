@@ -36,7 +36,7 @@ public:
   virtual uint32_t GetWidth() const { return GetPicture().iWidth; }
   virtual uint32_t GetHeight() const { return GetPicture().iHeight; }
 
-  virtual AVDRMFrameDescriptor* GetDescriptor() const = 0;
+  AVDRMFrameDescriptor* GetDescriptor() const override = 0;
   virtual bool IsValid() const;
   virtual bool AcquireDescriptor() { return true; }
   virtual void ReleaseDescriptor() {}
