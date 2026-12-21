@@ -9480,7 +9480,10 @@ bool CVideoDatabase::GetMoviesByWhere(
               itemUrl.AppendPath(std::to_string(movie.m_iFileId));
               // for recognition by IsVideoAssetFile()
               //! @todo figure out a more efficient and robust way
-              itemUrl.AddOption("assetType", static_cast<int>(VideoAssetType::VERSION));
+              //! This makes versions look as if a virtual versions folder was navigated into.
+              //! Default version excluded so that refresh and other manage options remain enabled.
+              if (!movie.IsDefaultVideoVersion())
+                itemUrl.AddOption("assetType", static_cast<int>(VideoAssetType::VERSION));
               //! @todo reset hasvideoversions/hasvideoextras or not? have to let the implementation
               //! mature to decide.
             }
