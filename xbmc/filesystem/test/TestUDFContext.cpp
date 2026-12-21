@@ -155,7 +155,7 @@ TEST(TestUDFContext, AKeepFindsTheImageOfAUdfOrBlurayPath)
   CURL udf{"udf://"};
   udf.SetHostName(image);
   udf.SetFileName("BDMV/index.bdmv");
-  for (const std::string& path : {udf.Get(), URIUtils::GetBlurayAllEpisodesPath(image)})
+  for (const std::string& path : {udf.Get(), URIUtils::GetDiscAllEpisodesPath(image)})
   {
     const size_t before{CUDFContext::Mounts()};
     {

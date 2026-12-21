@@ -898,16 +898,16 @@ TEST_F(TestStacks, TestStackHasNoBlurayPath)
   const std::string bdStack{
       R"(stack://D:\Movies\Movie_PART1\BDMV\index.bdmv , D:\Movies\Movie_PART2\BDMV\index.bdmv)"};
 
-  EXPECT_TRUE(URIUtils::GetBlurayMainTitlePath(bdStack).empty());
+  EXPECT_TRUE(URIUtils::GetDiscMainTitlePath(bdStack).empty());
   EXPECT_TRUE(URIUtils::GetBlurayPlaylistPath(bdStack).empty());
   EXPECT_TRUE(URIUtils::GetBlurayPlaylistPath(bdStack, 800).empty());
-  EXPECT_TRUE(URIUtils::GetBlurayTitlesPath(bdStack).empty());
-  EXPECT_TRUE(URIUtils::GetBlurayEpisodePath(bdStack, 1, 2).empty());
-  EXPECT_TRUE(URIUtils::GetBlurayAllEpisodesPath(bdStack).empty());
-  EXPECT_TRUE(URIUtils::GetBlurayMenuPath(bdStack).empty());
+  EXPECT_TRUE(URIUtils::GetDiscTitlesPath(bdStack).empty());
+  EXPECT_TRUE(URIUtils::GetDiscEpisodePath(bdStack, 1, 2).empty());
+  EXPECT_TRUE(URIUtils::GetDiscAllEpisodesPath(bdStack).empty());
+  EXPECT_TRUE(URIUtils::GetDiscMenuPath(bdStack).empty());
 
   // A single disc folder is unaffected
-  EXPECT_EQ(URIUtils::GetBlurayMainTitlePath(R"(D:\Movies\Movie_PART1\BDMV\index.bdmv)"),
+  EXPECT_EQ(URIUtils::GetDiscMainTitlePath(R"(D:\Movies\Movie_PART1\BDMV\index.bdmv)"),
             R"(bluray://D%3a%5cMovies%5cMovie_PART1%5c/root/main)");
 }
 
