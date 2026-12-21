@@ -10,7 +10,6 @@
 
 #include "DVDCodecs/Overlay/DVDOverlay.h"
 #include "DVDCodecs/Overlay/DVDOverlayImage.h"
-#include "DVDInputStreams/BlurayDiscImage.h"
 #include "IVideoPlayer.h"
 #include "ServiceBroker.h"
 #include "URL.h"
@@ -169,7 +168,7 @@ bool CDVDInputStreamBluray::Open()
     openDisc = VIDEO::IsProtectedBlurayDisc(item);
 
     // A disc image is opened by libbluray as a stream
-    const std::string imageRoot{KODI::VIDEO::BLURAY::GetDiscImageRoot(strPath)};
+    const std::string imageRoot{URIUtils::GetDiscImageRoot(strPath)};
     if (!imageRoot.empty())
     {
       CFileItem image(imageRoot, false);

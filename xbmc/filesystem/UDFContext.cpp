@@ -160,13 +160,13 @@ private:
   std::atomic<size_t> m_mountsMade{0};
 };
 
-//! The image a path is on or is: of a udf:// URL, of a bluray:// URL of an image, or a disc image
+//! The image a path is on or is: of a udf:// URL, of a disc URL of an image, or a disc image
 std::string ImageOf(const std::string& path)
 {
   const CURL url{path};
   if (url.IsProtocol("udf"))
     return url.GetHostName();
-  if (url.IsProtocol("bluray"))
+  if (url.IsDiscUrl())
     return ImageOf(url.GetHostName());
   if (URIUtils::IsDiscImage(path))
     return path;

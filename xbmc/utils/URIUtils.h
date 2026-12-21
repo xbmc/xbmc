@@ -155,6 +155,13 @@ public:
    */
   static std::string GetDiscFile(const std::string& path);
 
+  /*! \brief Given a disc url, return the disc image it reads from. A udf:// root is unwrapped only
+   when it names the image itself, so a folder inside the image keeps its place.
+   \param path disc url.
+   \return the disc image, or empty if the disc is not one.
+   */
+  static std::string GetDiscImageRoot(const std::string& path);
+
   /*! \brief Given a bluray:// path, return the underlying file path (eg. smb://, udf:// etc..)
    \param url CURL containing bluray:// path.
    \return return the underlying file path.

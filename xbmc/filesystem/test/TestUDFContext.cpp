@@ -147,15 +147,17 @@ TEST(TestUDFContext, AMovedKeepKeepsTheVolumeWhereItIsMovedTo)
   EXPECT_EQ(before + 2, CUDFContext::Mounts());
 }
 
-// The image is found from a udf:// URL of a file on it and from a bluray:// URL of it, as well as
-// from its own path; the path of anything else keeps nothing
-TEST(TestUDFContext, AKeepFindsTheImageOfAUdfOrBlurayPath)
+// The image is found from a udf:// URL of a file on it and from a disc URL of it, as well as from
+// its own path; the path of anything else keeps nothing
+TEST(TestUDFContext, AKeepFindsTheImageOfAUdfOrDiscUrl)
 {
   const std::string image{Image()};
   CURL udf{"udf://"};
   udf.SetHostName(image);
   udf.SetFileName("BDMV/index.bdmv");
-  for (const std::string& path : {udf.Get(), URIUtils::GetDiscAllEpisodesPath(image)})
+  for (const std::string& path :
+       {udf.Get(), URIUtils::GetDiscAllEpisodesPath(image),
+        URIUtils::GetDiscTitlePath(URIUtils::GetDiscPath(image, URIUtils::ImageDisc::DVD), 1)})
   {
     const size_t before{CUDFContext::Mounts()};
     {

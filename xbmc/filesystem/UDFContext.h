@@ -105,8 +105,8 @@ class CUDFKeep
 {
 public:
   /*!
-   \param path a udf:// URL, a bluray:// URL of a disc image, or the path of a disc image. Nothing
-   is kept for any other.
+   \param path a udf:// URL, a disc URL of a disc image (bluray:// or dvd://), or the path of a disc
+   image. Nothing is kept for any other.
    */
   explicit CUDFKeep(const std::string& path);
   ~CUDFKeep();

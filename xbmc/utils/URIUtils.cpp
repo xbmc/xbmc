@@ -746,7 +746,7 @@ std::string URIUtils::GetContainingFolder(const std::string& strPath)
   if (const CURL url(strPath); url.IsDiscUrl())
   {
     const CURL disc(url.GetHostName());
-    basepath = disc.IsProtocol("udf") ? disc.GetHostName() : disc.Get(); // ISO, or its folder
+    basepath = disc.IsProtocol("udf") ? disc.GetHostName() : disc.Get(); // ISO, or a rip's folder
   }
   else if (IsArchive(url))
   {
@@ -821,6 +821,19 @@ std::string URIUtils::GetDiscFile(const std::string& path)
   if (url.IsProtocol("dvd"))
     return AddFileToFolder(url2.Get(), "VIDEO_TS", "VIDEO_TS.IFO"); // VIDEO_TS
   return AddFileToFolder(url2.Get(), "BDMV", "index.bdmv"); // BDMV
+}
+
+std::string URIUtils::GetDiscImageRoot(const std::string& path)
+{
+  if (!IsDiscUrl(path))
+    return {};
+
+  std::string root{CURL(path).GetHostName()};
+  const CURL url(root);
+  if (url.IsProtocol("udf") && url.GetFileName().empty())
+    root = url.GetHostName();
+
+  return IsDiscImage(root) ? root : std::string{};
 }
 
 std::string URIUtils::GetDiscUnderlyingFile(const CURL& url)

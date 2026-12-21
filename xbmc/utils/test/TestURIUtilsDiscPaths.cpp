@@ -118,6 +118,30 @@ const PathCase GetDiscFileCases[] = {
      "smb://somepath/path/movie.iso"},
 };
 
+const PathCase GetDiscImageRootCases[] = {
+    // As the library stores an image on a share
+    {"bluray://udf%3a%2f%2fsmb%253a%252f%252fhost%252fshare%252fmovie.iso%2f/menu",
+     "smb://host/share/movie.iso"},
+    {"bluray://udf%3a%2f%2fsmb%253a%252f%252fhost%252fshare%252fmovie.iso%2f/BDMV/PLAYLIST/"
+     "01743.mpls",
+     "smb://host/share/movie.iso"},
+    {"dvd://udf%3a%2f%2fsmb%253a%252f%252fhost%252fshare%252fmovie.iso%2f/title/01",
+     "smb://host/share/movie.iso"},
+    // As the host itself
+    {"bluray://smb%3a%2f%2fhost%2fshare%2fmovie.iso/BDMV/PLAYLIST/00800.mpls",
+     "smb://host/share/movie.iso"},
+    // A folder inside an image, and one on a share
+    {"bluray://udf%3a%2f%2fsmb%253a%252f%252fhost%252fshare%252fmovie.iso%2fDisc1%2f/BDMV/PLAYLIST/"
+     "00800.mpls",
+     ""},
+    {"bluray://udf%3a%2f%2fsmb%253a%252f%252fhost%252fshare%252fDisc%2f/BDMV/PLAYLIST/00800.mpls",
+     ""},
+    {"dvd://smb%3a%2f%2fhost%2fshare%2fDisc%2f/title/01", ""},
+    // Not disc urls
+    {"smb://host/share/movie.iso", ""},
+    {"dvd://1", ""},
+};
+
 const PathCase GetDiscUnderlyingFileCases[] = {
     {"bluray://%2fsomepath%2fpath%2f/file.ext", "/somepath/path/file.ext"},
     {"bluray://udf%3a%2f%2f%252fsomepath%252fpath%252fmovie.iso%2f/file.ext",
@@ -442,6 +466,14 @@ TEST(TestURIUtilsDiscPaths, GetDiscFile)
   for (const auto& [playlist, expected] : GetDiscFileCases)
   {
     EXPECT_EQ(expected, URIUtils::GetDiscFile(playlist)) << playlist;
+  }
+}
+
+TEST(TestURIUtilsDiscPaths, GetDiscImageRoot)
+{
+  for (const auto& [path, expected] : GetDiscImageRootCases)
+  {
+    EXPECT_EQ(expected, URIUtils::GetDiscImageRoot(path)) << path;
   }
 }
 
