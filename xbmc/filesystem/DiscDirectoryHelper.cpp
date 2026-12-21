@@ -4480,7 +4480,7 @@ int PlaylistFromNfo(const CFileItem& item, int storedPlaylist)
 // A removable disc may not be in the drive, and reading its playlists would mean waiting on it
 bool IsRemovableDisc(const std::string& path)
 {
-  return path.starts_with("bluray://removable");
+  return URIUtils::IsRemovableDiscPath(path);
 }
 
 // Whether the playlist's duration is known to be the item's own. It is not when an episode could

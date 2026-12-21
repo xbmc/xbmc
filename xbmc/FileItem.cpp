@@ -2552,8 +2552,8 @@ VideoDbContentType CFileItem::GetVideoContentType() const
       default:
         break;
     }
-    if (tag->m_strFileNameAndPath.starts_with("bluray://removable"))
-      // cannot tell if a removable bluray is a movie or a tv show
+    if (URIUtils::IsRemovableDiscPath(tag->m_strFileNameAndPath))
+      // cannot tell if a removable disc is a movie or a tv show
       return UNKNOWN;
   }
 
