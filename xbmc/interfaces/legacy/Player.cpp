@@ -104,7 +104,7 @@ namespace XBMCAddon
         if (listitem.isSet())
         {
           // set m_strPath to the passed url
-          listitem->setPathRaw(item);
+          listitem->setPath(item);
           CServiceBroker::GetAppMessenger()->PostMsg(
               TMSG_MEDIA_PLAY, 0, 0, static_cast<void*>(new CFileItem(*listitem->item)));
         }

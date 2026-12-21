@@ -42,16 +42,12 @@ namespace XBMCAddon
       item.reset();
 
       // create CFileItem
-      item = std::make_shared<CFileItem>();
+      item = std::make_shared<CFileItem>(path, label);
       if (!item) // not sure if this is really possible
         return;
 
-      if (!label.empty())
-        item->SetLabel( label );
       if (!label2.empty())
         item->SetLabel2( label2 );
-      if (!path.empty())
-        item->SetPath(path);
     }
 
     ListItem::~ListItem()
@@ -1010,7 +1006,8 @@ namespace XBMCAddon
 
     void ListItem::setPathRaw(const std::string& path)
     {
-      item->SetPath(path);
+      // replaced in place, as the item can be listed already
+      *item = CFileItem{*item, path};
     }
 
     void ListItem::setCountRaw(int count)
