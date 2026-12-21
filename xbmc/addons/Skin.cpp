@@ -486,6 +486,10 @@ void CSkinInfo::OnPostInstall(bool update, bool modal)
 {
   if (CServiceBroker::GetGUI()->GetSkinInfo() == nullptr)
   {
+    // During migration the main thread is waiting for us and will load the configured skin itself.
+    if (!CServiceBroker::IsServiceManagerUp())
+      return;
+
     CServiceBroker::GetAppMessenger()->SendMsg(TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr,
                                                fmt::format("LoadSkin({})", ID()));
     return;
