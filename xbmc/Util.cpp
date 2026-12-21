@@ -2229,7 +2229,7 @@ bool IsDiscExtrasOwnFile(const std::string& file,
 
   std::vector<std::string> ownNames{CUtil::GetVersionFileNames(videoPath, tag)};
   ownNames.emplace_back(
-      StringUtils::Format("{}-{:05}", videoName, URIUtils::GetBlurayPlaylistFromPath(videoPath)));
+      StringUtils::Format("{}-{:05}", videoName, URIUtils::GetDiscTitleFromPath(videoPath)));
   const std::string name{URIUtils::GetFileName(file)};
   return std::ranges::any_of(ownNames, [&name](const std::string& own)
                              { return StringUtils::StartsWithNoCase(name, own); });
@@ -2239,7 +2239,7 @@ bool IsDiscExtrasOwnFile(const std::string& file,
 std::vector<std::string> CUtil::GetVersionFileNames(const std::string& videoPath,
                                                     const CVideoInfoTag* tag /* = nullptr */)
 {
-  const int playlist{URIUtils::GetBlurayPlaylistFromPath(videoPath)};
+  const int playlist{URIUtils::GetDiscTitleFromPath(videoPath)};
   const std::string episode{GetEpisodeName(tag)};
   if (playlist < 0 && episode.empty())
     return {};
@@ -2267,7 +2267,7 @@ bool CUtil::IsAnotherVersionsFile(const std::string& file,
                                   const std::string& videoPath,
                                   const CVideoInfoTag* tag /* = nullptr */)
 {
-  const int playlist{URIUtils::GetBlurayPlaylistFromPath(videoPath)};
+  const int playlist{URIUtils::GetDiscTitleFromPath(videoPath)};
   const bool episode{!GetEpisodeName(tag).empty()};
   if (playlist < 0 && !episode)
     return false;
@@ -2303,7 +2303,7 @@ bool CUtil::IsAnotherVersionsFile(const std::string& file,
 bool CUtil::IsDiscPlaylistExtra(const std::string& videoPath, const CVideoInfoTag* tag)
 {
   if (!tag || tag->GetAssetInfo().GetType() != VideoAssetType::EXTRA || tag->m_iFileId <= 0 ||
-      URIUtils::GetBlurayPlaylistFromPath(videoPath) < 0)
+      URIUtils::GetDiscTitleFromPath(videoPath) < 0)
     return false;
 
   // A whole disc played from one of its playlists has the playlist's path in its tag, but the

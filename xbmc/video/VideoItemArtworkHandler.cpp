@@ -69,7 +69,7 @@ std::string GetOwnLocalArt(const CFileItem& item, const std::string& artType)
     identifiers = ART::AdditionalIdentifiers::SEASON_AND_EPISODE;
     ownName = StringUtils::Format("S{:02}E{:02}", tag.m_iSeason, tag.m_iEpisode);
   }
-  else if (const int playlist{URIUtils::GetBlurayPlaylistFromPath(item.GetDynPath())};
+  else if (const int playlist{URIUtils::GetDiscTitleFromPath(item.GetDynPath())};
            playlist > -1 &&
            (tag.GetMediaType() == MEDIA::TYPE::VIDEO_VERSION || tag.HasVideoVersions()))
   {

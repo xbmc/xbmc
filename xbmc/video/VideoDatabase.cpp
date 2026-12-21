@@ -12694,14 +12694,14 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
               strFileName += StringUtils::Format("_{}", movie.GetYear());
             item = CFileItem{item, GetSafeFile(moviesDir, strFileName) + ".avi"};
           }
-          else if (multiMovie && URIUtils::IsBlurayPath(item.GetDynPath()) &&
+          else if (multiMovie && URIUtils::IsDiscUrl(item.GetDynPath()) &&
                    (!isDefault || movie.HasVideoVersions()))
           {
             // If multi-movie file then art files are specific to version (ie. playlist for blurays).
             // A movie whose disc holds extras but no other version has the plain art, as a scan
             // reads it.
             item.SetProperty(ITEM::PROPERTY::BLURAY_PLAYLIST,
-                             URIUtils::GetBlurayPlaylistFromPath(item.GetPath()));
+                             URIUtils::GetDiscTitleFromPath(item.GetPath()));
             // Identifiers are only applied to items with a tag
             *item.GetVideoInfoTag() = movie;
             identifiers = ART::AdditionalIdentifiers::PLAYLIST;

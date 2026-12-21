@@ -727,14 +727,14 @@ std::pair<VersionConversionResult, int> CGUIDialogVideoManagerVersions::ProcessV
       std::string path;
       videodb.GetFilePathById(dbId, path, itemType);
 
-      if (URIUtils::IsBlurayPath(path))
+      if (URIUtils::IsDiscUrl(path))
       {
         if (!CGUIDialogYesNo::ShowAndGetInput(
                 CVariant{40008},
                 StringUtils::Format(
                     CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(40042),
                     item.GetVideoInfoTag()->GetTitle(),
-                    std::to_string(URIUtils::GetBlurayPlaylistFromPath(item.GetDynPath())),
+                    std::to_string(URIUtils::GetDiscTitleFromPath(item.GetDynPath())),
                     URIUtils::GetDiscBase(CURL::GetRedacted(item.GetDynPath())),
                     StringUtils::SecondsToTimeString(
                         static_cast<long>(item.GetVideoInfoTag()->GetDuration())))))

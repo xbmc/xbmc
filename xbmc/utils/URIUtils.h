@@ -235,6 +235,12 @@ public:
    */
   static int GetBlurayPlaylistFromPath(const std::string& path);
 
+  /*! \brief Given the disc url of a title, returns the title's number.
+   \param path the disc url
+   \return the title number, or -1 if the path names no title
+   */
+  static int GetDiscTitleFromPath(const std::string& path);
+
   /*! \brief Resolve two paths to their disc base (if needed) and compare for equality.
    \param path1 first path to resolve and compare
    \param path2 second path to resolve and compare
