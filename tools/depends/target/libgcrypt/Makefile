@@ -1,18 +1,11 @@
 include ../../Makefile.include LIBGCRYPT-VERSION ../../download-files.include
 DEPS = ../../Makefile.include Makefile LIBGCRYPT-VERSION ../../download-files.include \
-                                  01-darwin-arm64-cfi_endproc.patch
+                                  01-darwin-arm64-ccas.patch
 
-ifeq ($(findstring apple-darwin, $(HOST)), apple-darwin)
-  # required to fix asm link failure due C_SYMBOL_NAME macro not prepending _ to exported symbol
-  # exported symbols only have s single _ instead of double __
-  #   Undefined symbols for architecture x86_64:
-  #   "__gcry_mpih_add_n", referenced from:
-  CONFIGURE_FLAGS+= ac_cv_sys_symbol_underscore=yes
-  ifeq ($(OS), darwin_embedded)
-    # explicitly disable getentropy for ios/tvos as AC_CHECK_FUNCS(getentropy) incorrectly
-    # succeeds as of libgcrypt 1.9.4
-    CONFIGURE_FLAGS+= ac_cv_func_getentropy=no
-  endif
+ifeq ($(OS),darwin_embedded)
+  # explicitly disable getentropy for ios/tvos as AC_CHECK_FUNCS(getentropy) incorrectly
+  # succeeds as of libgcrypt 1.9.4
+  CONFIGURE_FLAGS+= ac_cv_func_getentropy=no
 endif
 
 ifeq ($(OS),wasm)
@@ -41,8 +34,8 @@ all: .installed-$(PLATFORM)
 .configured-$(PLATFORM): $(DEPS) | $(TARBALLS_LOCATION)/$(ARCHIVE).$(HASH_TYPE)
 	rm -rf $(PLATFORM)/*; mkdir -p $(PLATFORM)
 	cd $(PLATFORM); $(ARCHIVE_TOOL) $(ARCHIVE_TOOL_FLAGS) $(TARBALLS_LOCATION)/$(ARCHIVE)
-ifeq ($(findstring apple-darwin, $(HOST)), apple-darwin)
-	cd $(PLATFORM); patch -p1 -i ../01-darwin-arm64-cfi_endproc.patch
+ifeq ($(OS),darwin_embedded)
+	cd $(PLATFORM); patch -p1 -i ../01-darwin-arm64-ccas.patch
 endif
 	# do not build the tests or docs
 	sed $(SED_FLAG) -e "s|\$$(doc) tests||" "$(PLATFORM)/Makefile.am"

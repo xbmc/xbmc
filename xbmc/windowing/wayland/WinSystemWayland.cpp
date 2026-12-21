@@ -1571,7 +1571,7 @@ void CWinSystemWayland::PrepareFramePresentation()
   // our repaint and reliable timing rather than latency. With weston, latency
   // will usually be on the order of two frames plus a few milliseconds.
   // The frame timings become irregular though when nothing is rendered because
-  // kodi then sleeps for a fixed time without swapping buffers. This makes us
+  // Kodi then waits up to 40 ms without swapping buffers. This usually lets us
   // immediately attach the next buffer because the frame callback has already arrived when
   // this function is called and step 1. above is skipped. As we render with full
   // FPS during video playback anyway and the timing is otherwise not relevant,
@@ -1757,7 +1757,12 @@ void CWinSystemWayland::OnClose()
   CServiceBroker::GetAppMessenger()->PostMsg(TMSG_QUIT);
 }
 
-bool CWinSystemWayland::MessagePump()
+void CWinSystemWayland::PumpInputEvents()
 {
-  return m_winEvents->MessagePump();
+  m_winEvents->MessagePump();
+}
+
+void CWinSystemWayland::WaitForEvent(std::chrono::milliseconds timeout)
+{
+  dynamic_cast<CWinEventsWayland&>(*m_winEvents).WaitForEvent(timeout);
 }

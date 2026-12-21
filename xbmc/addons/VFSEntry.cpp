@@ -504,10 +504,8 @@ void VFSDirEntriesToCFileItemList(int num_entries, const VFSDirEntry* entries, C
     if (!entries[i].path)
       continue;
 
-    auto item = std::make_shared<CFileItem>();
-    if (entries[i].label)
-      item->SetLabel(entries[i].label);
-    item->SetPath(URIUtils::SanitiseUrlEncoding(entries[i].path));
+    auto item = std::make_shared<CFileItem>(URIUtils::SanitiseUrlEncoding(entries[i].path),
+                                            entries[i].label ? entries[i].label : "");
     if (std::in_range<int64_t>(entries[i].size))
       item->SetSize(static_cast<int64_t>(entries[i].size));
     if (entries[i].date_time != 0 &&

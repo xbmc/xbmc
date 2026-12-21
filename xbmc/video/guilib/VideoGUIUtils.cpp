@@ -333,14 +333,8 @@ void CAsyncGetItemsForPlaylist::GetItemsForPlaylist(const std::shared_ptr<CFileI
 
 std::string GetVideoDbItemPath(const CFileItem& item)
 {
-  std::string path = item.GetPath();
-  if (!URIUtils::IsVideoDb(path))
-    path = item.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString();
-
-  if (URIUtils::IsVideoDb(path))
-    return path;
-
-  return {};
+  const std::string& path{item.GetPath()};
+  return URIUtils::IsVideoDb(path) ? path : std::string{};
 }
 
 void AddItemToPlayListAndPlay(const std::shared_ptr<CFileItem>& itemToQueue,
@@ -686,8 +680,7 @@ bool ChooseDiscPlaylist(CFileItem& item)
 
 void NotifyItemPathChanged(const CFileItem& item, const std::string& oldPath, int oldFileId)
 {
-  CFileItem oldItem{item};
-  oldItem.SetPath(oldPath);
+  CFileItem oldItem{item, oldPath};
   if (oldFileId > 0 && item.HasVideoInfoTag() && item.GetVideoInfoTag()->m_iFileId != oldFileId)
     oldItem.SetProperty(ITEM::PROPERTY::REPLACED_FILE_ID, oldFileId);
   CGUIMessage msg{GUI_MSG_NOTIFY_ALL,

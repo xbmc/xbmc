@@ -25,6 +25,8 @@ CShaderLutGLES::CShaderLutGLES(std::string id, std::string path)
 {
 }
 
+CShaderLutGLES::~CShaderLutGLES() = default;
+
 bool CShaderLutGLES::Create(const ShaderLut& lut)
 {
   std::unique_ptr<CTexture> lutTexture(CreateLUTTexture(lut));

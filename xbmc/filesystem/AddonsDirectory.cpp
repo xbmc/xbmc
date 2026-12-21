@@ -170,10 +170,9 @@ static void AddCategory(const CURL& path,
                         AddonType iconType,
                         CFileItemList& items)
 {
-  auto item = std::make_shared<CFileItem>(label);
   CURL itemPath = path;
   itemPath.SetFileName(fileName);
-  item->SetPath(itemPath.Get());
+  auto item = std::make_shared<CFileItem>(itemPath.Get(), label);
   item->SetFolder(true);
   const std::string thumb = CAddonInfo::TranslateIconType(iconType);
   if (!thumb.empty() && CServiceBroker::GetGUI()->GetTextureManager().HasTexture(thumb))
@@ -248,8 +247,8 @@ static void GenerateMainCategoryListing(const CURL& path, const VECADDONS& addon
   if (std::ranges::any_of(addons, IsInfoProviderTypeAddon))
   {
     CFileItemPtr item(
-        new CFileItem(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(24993)));
-    item->SetPath(URIUtils::AddFileToFolder(path.Get(), CATEGORY_INFO_PROVIDERS));
+        new CFileItem(URIUtils::AddFileToFolder(path.Get(), CATEGORY_INFO_PROVIDERS),
+                      CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(24993)));
     item->SetFolder(true);
     const std::string thumb = ART::DEFAULT::ADDON_INFO_PROVIDER;
     if (CServiceBroker::GetGUI()->GetTextureManager().HasTexture(thumb))
@@ -259,8 +258,8 @@ static void GenerateMainCategoryListing(const CURL& path, const VECADDONS& addon
   if (std::ranges::any_of(addons, IsLookAndFeelTypeAddon))
   {
     CFileItemPtr item(
-        new CFileItem(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(24997)));
-    item->SetPath(URIUtils::AddFileToFolder(path.Get(), CATEGORY_LOOK_AND_FEEL));
+        new CFileItem(URIUtils::AddFileToFolder(path.Get(), CATEGORY_LOOK_AND_FEEL),
+                      CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(24997)));
     item->SetFolder(true);
     const std::string thumb = ART::DEFAULT::ADDON_LOOK_AND_FEEL;
     if (CServiceBroker::GetGUI()->GetTextureManager().HasTexture(thumb))
@@ -269,8 +268,8 @@ static void GenerateMainCategoryListing(const CURL& path, const VECADDONS& addon
   }
   if (std::ranges::any_of(addons, IsGameAddon))
   {
-    CFileItemPtr item(new CFileItem(CAddonInfo::TranslateType(AddonType::GAME, true)));
-    item->SetPath(URIUtils::AddFileToFolder(path.Get(), CATEGORY_GAME_ADDONS));
+    CFileItemPtr item(new CFileItem(URIUtils::AddFileToFolder(path.Get(), CATEGORY_GAME_ADDONS),
+                                    CAddonInfo::TranslateType(AddonType::GAME, true)));
     item->SetFolder(true);
     const std::string thumb = CAddonInfo::TranslateIconType(AddonType::GAME);
     if (CServiceBroker::GetGUI()->GetTextureManager().HasTexture(thumb))
@@ -414,12 +413,11 @@ static void UserInstalledAddons(const CURL& path, CFileItemList &items)
     GenerateMainCategoryListing(path, addons, items);
 
     //"All" node
-    CFileItemPtr item(new CFileItem());
-    item->SetFolder(true);
     CURL itemPath = path;
     itemPath.SetFileName("all");
-    item->SetPath(itemPath.Get());
-    item->SetLabel(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(593));
+    CFileItemPtr item(new CFileItem(
+        itemPath.Get(), CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(593)));
+    item->SetFolder(true);
     item->SetSpecialSort(SortSpecial::TOP);
     items.Add(item);
   }
@@ -842,9 +840,8 @@ CFileItemPtr CAddonsDirectory::FileItemFromAddon(const AddonPtr &addon,
   if (!addon)
     return CFileItemPtr();
 
-  CFileItemPtr item(new CFileItem(addon));
+  auto item = std::make_shared<CFileItem>(path, addon);
   item->SetFolder(folder);
-  item->SetPath(path);
 
   std::string strLabel(addon->Name());
   if (CURL(path).GetHostName() == ADDONS::EndpointOf(ADDONS::SEARCH))

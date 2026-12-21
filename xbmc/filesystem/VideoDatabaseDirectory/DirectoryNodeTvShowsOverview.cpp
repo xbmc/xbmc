@@ -58,13 +58,12 @@ bool CDirectoryNodeTvShowsOverview::GetContent(CFileItemList& items) const
 
   for (const Node& node : TvShowChildren)
   {
-    CFileItemPtr pItem(new CFileItem(
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(node.label)));
-
     CVideoDbUrl itemUrl = videoUrl;
     std::string strDir = StringUtils::Format("{}/", node.id);
     itemUrl.AppendPath(strDir);
-    pItem->SetPath(itemUrl.ToString());
+    CFileItemPtr pItem(new CFileItem(
+        itemUrl.ToString(),
+        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(node.label)));
 
     pItem->SetFolder(true);
     pItem->SetCanQueue(false);

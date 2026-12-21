@@ -61,8 +61,7 @@ bool CGUIListLabel::UpdateColors(const CGUIListItem* item)
 
 void CGUIListLabel::Process(unsigned int currentTime, CDirtyRegionList &dirtyregions)
 {
-  if (m_label.Process(currentTime))
-    MarkDirtyRegion();
+  m_label.Process(currentTime, *this);
 
   CGUIControl::Process(currentTime, dirtyregions);
 }
@@ -107,5 +106,6 @@ void CGUIListLabel::SetWidth(float width)
 
 void CGUIListLabel::SetLabel(const std::string &label)
 {
-  m_label.SetText(label);
+  if (m_label.SetText(label))
+    MarkDirtyRegion();
 }

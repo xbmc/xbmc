@@ -86,17 +86,26 @@ bool HasChaptersInMusicDb(const CURL& url)
   db.Close();
   return count > 1;
 }
+
+//! A folder without a directory, which the listing drops
+std::shared_ptr<CFileItem> FolderToRemove(const CFileItem& item)
+{
+  auto folder{std::make_shared<CFileItem>(item)};
+  folder->SetFolder(true);
+  return folder;
+}
 } // namespace
 
 CFileDirectoryFactory::CFileDirectoryFactory(void) = default;
 
 CFileDirectoryFactory::~CFileDirectoryFactory(void) = default;
 
-// return NULL + set pItem->IsFolder() to remove it completely from list.
-IFileDirectory* CFileDirectoryFactory::Create(const CURL& url, CFileItem* pItem, const std::string& strMask)
+CFileDirectoryFactory::FileDirectory CFileDirectoryFactory::Create(const CURL& url,
+                                                                   const CFileItem& item,
+                                                                   const std::string& strMask)
 {
   if (url.IsProtocol("stack")) // disqualify stack as we need to work with each of the parts instead
-    return NULL;
+    return {};
 
   /**
    * Check available binary addons which can contain files with underlaid
@@ -135,7 +144,7 @@ IFileDirectory* CFileDirectoryFactory::Create(const CURL& url, CFileItem* pItem,
                      addonInfo.second->ID(), strExtension);
           continue;
         }
-        return result.release();
+        return {std::move(result), nullptr};
       }
     }
 
@@ -149,70 +158,65 @@ IFileDirectory* CFileDirectoryFactory::Create(const CURL& url, CFileItem* pItem,
         auto exts = StringUtils::Split(vfsAddon->GetExtensions(), "|");
         if (std::ranges::find(exts, strExtension) != exts.end())
         {
-          CVFSEntryIFileDirectoryWrapper* wrap = new CVFSEntryIFileDirectoryWrapper(vfsAddon);
+          auto wrap{std::make_unique<CVFSEntryIFileDirectoryWrapper>(vfsAddon)};
           if (wrap->ContainsFiles(url))
           {
             // Paths returned may contain encoded urls but with capitals (eg. %2A rather than %2a)
             // CURL will always use lower case for encoded chars, so we need to normalize here
             // Otherwise there may be file/path mismatches later on
-            for (auto& item : wrap->GetItems())
+            for (auto& wrapItem : wrap->GetItems())
             {
-              CURL itemUrl{item->GetPath()};
+              CURL itemUrl{wrapItem->GetPath()};
               if (URIUtils::HasParentInHostname(itemUrl))
-                item->SetPath(itemUrl.Get());
+                wrapItem = std::make_shared<CFileItem>(*wrapItem, itemUrl.Get());
             }
 
+            std::shared_ptr<CFileItem> newItem;
             if (wrap->GetItems().Size() == 1)
             {
               // one STORED file - collapse it down
-              *pItem = *wrap->GetItems()[0];
+              newItem = std::make_shared<CFileItem>(*wrap->GetItems()[0]);
             }
             else
             {
               // compressed or more than one file -> create a dir
-              pItem->SetPath(wrap->GetItems().GetPath());
+              newItem = std::make_shared<CFileItem>(item, wrap->GetItems().GetPath());
             }
 
             // Check for folder, if yes return also wrap.
             // Needed to fix for e.g. RAR files with only one file inside
-            pItem->SetFolder(URIUtils::HasSlashAtEnd(pItem->GetPath()));
-            if (pItem->IsFolder())
-              return wrap;
-          }
-          else
-          {
-            pItem->SetFolder(true);
+            newItem->SetFolder(URIUtils::HasSlashAtEnd(newItem->GetPath()));
+            if (newItem->IsFolder())
+              return {std::move(wrap), std::move(newItem)};
+
+            return {nullptr, std::move(newItem)};
           }
 
-          delete wrap;
-          return nullptr;
+          return {nullptr, FolderToRemove(item)};
         }
       }
     }
   }
   /**@}*/
 
-  if (pItem->IsRSS())
-    return new CRSSDirectory();
+  if (item.IsRSS())
+    return {std::make_unique<CRSSDirectory>(), nullptr};
 
   if (url.IsProtocol("episodes"))
-    return new CEpisodesDirectory();
+    return {std::make_unique<CEpisodesDirectory>(), nullptr};
 
-  if (pItem->IsDiscImage())
+  if (item.IsDiscImage())
   {
 #if defined(HAS_ISO9660PP)
-    CISO9660Directory* iso = new CISO9660Directory();
-    if (iso->Exists(pItem->GetURL()))
-      return iso;
-
-    delete iso;
+    if (auto iso{std::make_unique<CISO9660Directory>()}; iso->Exists(item.GetURL()))
+      return {std::move(iso), nullptr};
 #endif
 
 #if defined(HAS_UDFREAD)
-    return new CUDFDirectory();
+    return {std::make_unique<CUDFDirectory>(), nullptr};
 #endif
 
-    return nullptr;
+    return {};
   }
 
 #if defined(TARGET_ANDROID)
@@ -223,18 +227,14 @@ IFileDirectory* CFileDirectoryFactory::Create(const CURL& url, CFileItem* pItem,
     CFileItemList items;
     CDirectory::GetDirectory(zipURL, items, strMask, DIR_FLAG_DEFAULTS);
     if (items.Size() == 0) // no files
-      pItem->SetFolder(true);
-    else if (items.Size() == 1 && items[0]->GetDepth() == 0 && !items[0]->IsFolder())
+      return {nullptr, FolderToRemove(item)};
+    if (items.Size() == 1 && items[0]->GetDepth() == 0 && !items[0]->IsFolder())
     {
       // one STORED file - collapse it down
-      *pItem = *items[0];
+      return {nullptr, std::make_shared<CFileItem>(*items[0])};
     }
-    else
-    { // compressed or more than one file -> create a apk dir
-      pItem->SetURL(zipURL);
-      return new CAPKDirectory;
-    }
-    return NULL;
+    // compressed or more than one file -> create a apk dir
+    return {std::make_unique<CAPKDirectory>(), std::make_shared<CFileItem>(item, zipURL.Get())};
   }
 #endif
   if (url.IsFileType("zip"))
@@ -244,61 +244,55 @@ IFileDirectory* CFileDirectoryFactory::Create(const CURL& url, CFileItem* pItem,
     CFileItemList items;
     CDirectory::GetDirectory(zipURL, items, strMask, DIR_FLAG_DEFAULTS);
     if (items.Size() == 0) // no files
-      pItem->SetFolder(true);
-    else if (items.Size() == 1 && items[0]->GetDepth() == 0 && !items[0]->IsFolder())
+      return {nullptr, FolderToRemove(item)};
+    if (items.Size() == 1 && items[0]->GetDepth() == 0 && !items[0]->IsFolder())
     {
       // one STORED file - collapse it down
-      *pItem = *items[0];
+      return {nullptr, std::make_shared<CFileItem>(*items[0])};
     }
-    else
-    { // compressed or more than one file -> create a zip dir
-      pItem->SetURL(zipURL);
-      return new CZipDirectory;
-    }
-    return NULL;
+    // compressed or more than one file -> create a zip dir
+    return {std::make_unique<CZipDirectory>(), std::make_shared<CFileItem>(item, zipURL.Get())};
   }
   if (url.IsFileType("xbt"))
   {
     CURL xbtUrl = URIUtils::CreateArchivePath("xbt", url);
-    pItem->SetURL(xbtUrl);
-
-    return new CXbtDirectory();
+    return {std::make_unique<CXbtDirectory>(), std::make_shared<CFileItem>(item, xbtUrl.Get())};
   }
   if (url.IsFileType("xsp"))
   { // XBMC Smart playlist - just XML renamed to XSP
     // read the name of the playlist in
     MEDIA::CLibraryQuery playlist;
+    std::shared_ptr<CFileItem> newItem;
     if (playlist.OpenAndReadName(url))
     {
-      pItem->SetLabel(playlist.GetName());
-      pItem->SetLabelPreformatted(true);
+      newItem = std::make_shared<CFileItem>(item);
+      newItem->SetLabel(playlist.GetName());
+      newItem->SetLabelPreformatted(true);
     }
-    IFileDirectory* pDir=new CSmartPlaylistDirectory;
-    return pDir; // treat as directory
+    return {std::make_unique<CSmartPlaylistDirectory>(), std::move(newItem)}; // treat as directory
   }
   if (CPlayListFactory::IsPlaylist(url))
   { // Playlist file
     // currently we only return the directory if it contains
     // more than one file.  Reason is that .pls and .m3u may be used
     // for links to http streams etc.
-    IFileDirectory *pDir = new CPlaylistFileDirectory();
+    auto pDir{std::make_unique<CPlaylistFileDirectory>()};
     CFileItemList items;
     if (pDir->GetDirectory(url, items))
     {
       if (items.Size() > 1)
-        return pDir;
+        return {std::move(pDir), nullptr};
     }
-    delete pDir;
-    return NULL;
+    return {};
   }
 
-  if (MUSIC::IsAudioBook(*pItem))
+  if (MUSIC::IsAudioBook(item))
   {
     // .mkv doubles as a video container — only treat a chaptered .mkv as an
     // audiobook when browsed from a Music source, or a chaptered movie in a
     // Video source would be expanded into chapter items.
     if (strExtension == ".mkv" && !IsUnderMusicSource(url.Get()))
-      return nullptr;
+      return {};
 
     // Already-expanded chapter rows (have a music tag and a play range of their
     // own) are going to return nullptr regardless, so skip the music-DB open for
@@ -309,17 +303,17 @@ IFileDirectory* CFileDirectoryFactory::Create(const CURL& url, CFileItem* pItem,
     // alone does not spot every expanded row: such a row is never the first, and
     // so always carries a start.
     const bool expandedRow =
-        pItem->HasMusicInfoTag() && (pItem->GetEndOffset() > 0 || pItem->GetStartOffset() > 0);
+        item.HasMusicInfoTag() && (item.GetEndOffset() > 0 || item.GetStartOffset() > 0);
     if (!expandedRow)
     {
       if (HasChaptersInMusicDb(url))
-        return nullptr;
+        return {};
       auto pDir = std::make_unique<CAudioBookFileDirectory>();
       if (pDir->ContainsFiles(url))
-        return pDir.release();
+        return {std::move(pDir), nullptr};
     }
-    return nullptr;
+    return {};
   }
-  return NULL;
+  return {};
 }
 

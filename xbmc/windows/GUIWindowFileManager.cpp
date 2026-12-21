@@ -96,12 +96,10 @@ CGUIWindowFileManager::CGUIWindowFileManager(void)
     : CGUIWindow(WINDOW_FILES, "FileManager.xml"),
       CJobQueue(false,2)
 {
-  m_Directory[0] = new CFileItem;
-  m_Directory[1] = new CFileItem;
+  m_Directory[0] = new CFileItem("?", "");
+  m_Directory[1] = new CFileItem("?", "");
   m_vecItems[0] = new CFileItemList;
   m_vecItems[1] = new CFileItemList;
-  m_Directory[0]->SetPath("?");
-  m_Directory[1]->SetPath("?");
   m_Directory[0]->SetFolder(true);
   m_Directory[1]->SetFolder(true);
   bCheckShareConnectivity = true;
@@ -204,8 +202,8 @@ bool CGUIWindowFileManager::OnMessage(CGUIMessage& message)
     { // Message is received even if window is inactive
       if (message.GetParam1() == GUI_MSG_WINDOW_RESET)
       {
-        m_Directory[0]->SetPath("?");
-        m_Directory[1]->SetPath("?");
+        *m_Directory[0] = CFileItem{*m_Directory[0], "?"};
+        *m_Directory[1] = CFileItem{*m_Directory[1], "?"};
         m_Directory[0]->SetFolder(true);
         m_Directory[1]->SetFolder(true);
         return true;
@@ -227,7 +225,7 @@ bool CGUIWindowFileManager::OnMessage(CGUIMessage& message)
             if (IsActive())
               Update(i, "");
             else
-              m_Directory[i]->SetPath("");
+              *m_Directory[i] = CFileItem{*m_Directory[i], ""};
           }
         }
         return true;
@@ -456,13 +454,14 @@ bool CGUIWindowFileManager::Update(int iList, const std::string &strDirectory)
   }
 
   std::string strOldDirectory=m_Directory[iList]->GetPath();
-  m_Directory[iList]->SetPath(strDirectory);
+  *m_Directory[iList] = CFileItem{*m_Directory[iList], strDirectory};
 
   CFileItemList items;
   if (!GetDirectory(iList, m_Directory[iList]->GetPath(), items))
   {
     if (strDirectory != strOldDirectory && GetDirectory(iList, strOldDirectory, items))
-      m_Directory[iList]->SetPath(strOldDirectory); // Fallback to old (previous) path)
+      *m_Directory[iList] =
+          CFileItem{*m_Directory[iList], strOldDirectory}; // Fallback to old (previous) path)
     else
       Update(iList, ""); // Fallback to root
 
@@ -482,8 +481,7 @@ bool CGUIWindowFileManager::Update(int iList, const std::string &strDirectory)
   { // add 'add source button'
     const std::string& strLabel =
         CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(1026);
-    CFileItemPtr pItem(new CFileItem(strLabel));
-    pItem->SetPath(ITEM::PLACEHOLDER::ADD_SOURCE);
+    CFileItemPtr pItem(new CFileItem(ITEM::PLACEHOLDER::ADD_SOURCE, strLabel));
     pItem->SetArt(ART::TYPE::ICON, ART::DEFAULT::ADD_SOURCE);
     pItem->SetLabel(strLabel);
     pItem->SetLabelPreformatted(true);
@@ -493,8 +491,7 @@ bool CGUIWindowFileManager::Update(int iList, const std::string &strDirectory)
   }
   else if (items.IsEmpty() || CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(CSettings::SETTING_FILELISTS_SHOWPARENTDIRITEMS))
   {
-    CFileItemPtr pItem(new CFileItem(".."));
-    pItem->SetPath(m_rootDir.IsSource(strDirectory) ? "" : strParentPath);
+    CFileItemPtr pItem(new CFileItem(m_rootDir.IsSource(strDirectory) ? "" : strParentPath, ".."));
     pItem->SetFolder(true);
     pItem->SetIsShareOrDrive(false);
     m_vecItems[iList]->AddFront(pItem, 0);
@@ -580,13 +577,18 @@ void CGUIWindowFileManager::OnClick(int iList, int iItem)
 
   if (!pItem->IsFolder() && pItem->IsFileFolder(FileFolderType::MASK_ALL))
   {
-    XFILE::IFileDirectory *pFileDirectory = NULL;
-    pFileDirectory = XFILE::CFileDirectoryFactory::Create(pItem->GetURL(), pItem.get(), "");
-    if(pFileDirectory)
+    auto [pFileDirectory, newItem]{XFILE::CFileDirectoryFactory::Create(pItem->GetURL(), *pItem)};
+    if (newItem)
+    {
+      *(m_vecItems[iList]->begin() + iItem) = newItem;
+      pItem = std::move(newItem);
+      UpdateControl(iList, iItem);
+    }
+
+    if (pFileDirectory)
       pItem->SetFolder(true);
     else if (pItem->IsFolder())
       pItem->SetFolder(false);
-    delete pFileDirectory;
   }
 
   if (pItem->IsFolder())
@@ -1271,8 +1273,8 @@ void CGUIWindowFileManager::SetInitialPath(const std::string &path)
   // otherwise, is this the first time accessing this window?
   else if (m_Directory[0]->GetPath() == "?")
   {
-    m_Directory[0]->SetPath(
-        strDestination = CMediaSourceSettings::GetInstance().GetDefaultSource(MediaSection::FILES));
+    strDestination = CMediaSourceSettings::GetInstance().GetDefaultSource(MediaSection::FILES);
+    *m_Directory[0] = CFileItem{*m_Directory[0], strDestination};
     CLog::Log(LOGINFO, "Attempting to default to: {}", strDestination);
   }
   // try to open the destination path
@@ -1281,13 +1283,13 @@ void CGUIWindowFileManager::SetInitialPath(const std::string &path)
     // open root
     if (StringUtils::EqualsNoCase(strDestination, "$ROOT"))
     {
-      m_Directory[0]->SetPath("");
+      *m_Directory[0] = CFileItem{*m_Directory[0], ""};
       CLog::Log(LOGINFO, "  Success! Opening root listing.");
     }
     else
     {
       // default parameters if the jump fails
-      m_Directory[0]->SetPath("");
+      *m_Directory[0] = CFileItem{*m_Directory[0], ""};
 
       bool bIsSourceName = false;
       std::vector<CMediaSource> shares;
@@ -1306,7 +1308,7 @@ void CGUIWindowFileManager::SetInitialPath(const std::string &path)
         else
           path = strDestination;
         URIUtils::RemoveSlashAtEnd(path);
-        m_Directory[0]->SetPath(path);
+        *m_Directory[0] = CFileItem{*m_Directory[0], path};
         CLog::Log(LOGINFO, "  Success! Opened destination path: {}", strDestination);
 
         // outside call: check the share for connectivity
@@ -1322,7 +1324,8 @@ void CGUIWindowFileManager::SetInitialPath(const std::string &path)
     }
   }
 
-  if (m_Directory[1]->GetPath() == "?") m_Directory[1]->SetPath("");
+  if (m_Directory[1]->GetPath() == "?")
+    *m_Directory[1] = CFileItem{*m_Directory[1], ""};
 }
 
 const CFileItem& CGUIWindowFileManager::CurrentDirectory(int indx) const

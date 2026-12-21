@@ -1,7 +1,7 @@
 diff --git a/Python/emscripten_syscalls.c b/Python/emscripten_syscalls.c
 --- a/Python/emscripten_syscalls.c
 +++ b/Python/emscripten_syscalls.c
-@@ -125,6 +125,10 @@ EM_JS_MACROS(void, _emscripten_promising_main_js, (void), {
+@@ -129,6 +129,10 @@ EM_JS_MACROS(void, _emscripten_promising_main_js, (void), {
      };
  })
  
@@ -12,7 +12,7 @@ diff --git a/Python/emscripten_syscalls.c b/Python/emscripten_syscalls.c
  __attribute__((constructor)) void _emscripten_promising_main(void) {
      _emscripten_promising_main_js();
  }
-@@ -192,6 +196,8 @@ EM_JS_MACROS(__externref_t, __maybe_fd_read_async, (
+@@ -196,6 +200,8 @@ EM_JS_MACROS(__externref_t, __maybe_fd_read_async, (
  };
  );
  
@@ -21,7 +21,7 @@ diff --git a/Python/emscripten_syscalls.c b/Python/emscripten_syscalls.c
  // Bind original fd_read syscall to __wasi_fd_read_orig().
  __wasi_errno_t __wasi_fd_read_orig(__wasi_fd_t fd, const __wasi_iovec_t *iovs,
                                     size_t iovs_len, __wasi_size_t *nread)
-@@ -273,6 +279,8 @@ EM_JS_MACROS(__externref_t, __maybe_poll_async, (intptr_t fds, int nfds, int tim
+@@ -277,6 +283,8 @@ EM_JS_MACROS(__externref_t, __maybe_poll_async, (intptr_t fds, int nfds, int tim
      })();
  });
  

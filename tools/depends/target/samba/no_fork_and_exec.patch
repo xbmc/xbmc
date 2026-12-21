@@ -128,7 +128,7 @@
  	return 1;
 --- a/source3/rpc_client/local_np.c
 +++ b/source3/rpc_client/local_np.c
-@@ -336 +336 @@
+@@ -338 +338 @@
 -	pid_t pid;
 +	/* Process spawning is not available on darwin embedded targets. */
 @@ -383,3 +383 @@
@@ -138,7 +138,7 @@
 +	ret = ENOSYS;
 --- a/source3/lib/util.c
 +++ b/source3/lib/util.c
-@@ -714 +714 @@
+@@ -681 +681 @@
 -	result = system(cmd);
 +	result = -1;
 --- a/third_party/heimdal/lib/roken/simple_exec.c
@@ -184,7 +184,7 @@
  	return wait_for_process_timed(pid, func, ptr, timeout);
 --- a/source4/libcli/resolve/dns_ex.c
 +++ b/source4/libcli/resolve/dns_ex.c
-@@ -622,7 +622,7 @@
+@@ -626,7 +626,7 @@
  	}
  	tevent_fd_set_auto_close(state->fde);
 

@@ -6,10 +6,13 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "FileItem.h"
 #include "FileItemList.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
 #include "music/MusicDatabase.h"
+#include "music/Song.h"
+#include "music/tags/MusicInfoTag.h"
 #include "settings/AdvancedSettings.h"
 #include "utils/XBMCTinyXML2.h"
 #include "utils/XMLUtils.h"
@@ -34,6 +37,22 @@ protected:
   {
     m_db.Close();
     XFILE::CFile::Delete(m_settings.host + DB_NAME + ".db");
+  }
+
+  // Tracks 1 and 2 of the cue sheet album.flac and the song song.flac, all in /music/.
+  void AddCueSheetAndSong()
+  {
+    ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO path (idPath, strPath) VALUES (1, '/music/')"));
+    ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO album (idAlbum, strAlbum) VALUES (1, 'Album')"));
+    ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO artist (idArtist, strArtist) VALUES (2, 'Artist')"));
+    ASSERT_TRUE(m_db.ExecuteQuery(
+        "INSERT INTO song (idSong, idAlbum, idPath, strTitle, strFileName, iStartOffset, "
+        "iTimesPlayed) VALUES "
+        "(1, 1, 1, 'Track 1', 'album.flac', 0, 0), (2, 1, 1, 'Track 2', 'album.flac', 60000, 0), "
+        "(3, 1, 1, 'Song', 'song.flac', 0, 0)"));
+    ASSERT_TRUE(m_db.ExecuteQuery(
+        "INSERT INTO song_artist (idArtist, idSong, idRole, iOrder, strArtist) VALUES "
+        "(2, 1, 1, 0, 'Artist'), (2, 2, 1, 0, 'Artist'), (2, 3, 1, 0, 'Artist')"));
   }
 
   void ExpectNoScratchTables()
@@ -116,4 +135,44 @@ TEST_F(TestMusicDatabase, ExportSongHistory)
       "<lastplayed>2020-01-02 03:04:05</lastplayed><rating max=\"10\">7.5</rating>"
       "<votes>10</votes><userrating max=\"10\">8</userrating></song></musicdb>",
       XMLUtils::NodeStringSerialization(doc.RootElement(), XMLUtils::SerializationFormat::COMPACT));
+}
+
+TEST_F(TestMusicDatabase, GetSongByFileNameTellsCueSheetTracksApartByTheirStartOffset)
+{
+  ASSERT_NO_FATAL_FAILURE(AddCueSheetAndSong());
+
+  const auto songFor = [this](const std::string& file, int64_t startOffset)
+  {
+    CSong song;
+    return m_db.GetSongByFileName(file, song, startOffset) ? song.idSong : -1;
+  };
+
+  EXPECT_EQ(songFor("/music/album.flac", 60000), 2);
+  EXPECT_EQ(songFor("/music/album.flac", 30000), -1);
+  EXPECT_EQ(songFor("/music/song.flac", 30000), 3);
+  EXPECT_EQ(songFor("/music/song.flac", STARTOFFSET_RESUME), 3);
+}
+
+TEST_F(TestMusicDatabase, IncrementPlayCountOfACueSheetTrack)
+{
+  ASSERT_NO_FATAL_FAILURE(AddCueSheetAndSong());
+
+  CFileItem item{"/music/album.flac", false};
+  item.GetMusicInfoTag()->SetDatabaseId(2, KODI::MEDIA::TYPE::SONG);
+  m_db.IncrementPlayCount(item);
+
+  EXPECT_EQ("0", m_db.GetSingleValue("SELECT iTimesPlayed FROM song WHERE idSong = 1"));
+  EXPECT_EQ("1", m_db.GetSingleValue("SELECT iTimesPlayed FROM song WHERE idSong = 2"));
+}
+
+TEST_F(TestMusicDatabase, IncrementPlayCountOfACueSheetTrackWithoutASongTag)
+{
+  ASSERT_NO_FATAL_FAILURE(AddCueSheetAndSong());
+
+  CFileItem item{"/music/album.flac", false};
+  item.SetStartOffset(60000);
+  m_db.IncrementPlayCount(item);
+
+  EXPECT_EQ("0", m_db.GetSingleValue("SELECT iTimesPlayed FROM song WHERE idSong = 1"));
+  EXPECT_EQ("1", m_db.GetSingleValue("SELECT iTimesPlayed FROM song WHERE idSong = 2"));
 }

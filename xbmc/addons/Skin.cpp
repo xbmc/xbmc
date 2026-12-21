@@ -378,7 +378,7 @@ void CSkinInfo::ProcessTimers() const
 {
   m_skinTimerManager->Process();
 }
-void CSkinInfo::ResolveIncludes(TiXmlElement* node,
+void CSkinInfo::ResolveIncludes(tinyxml2::XMLElement* node,
                                 std::map<INFO::InfoPtr, bool>* xmlIncludeConditions /* = nullptr */)
 {
   if(xmlIncludeConditions)
@@ -589,16 +589,16 @@ void GetFontsetsFromFile(const std::string& fontsetFilePath,
                          const std::string& settingValue,
                          bool* currentValueSet)
 {
-  CXBMCTinyXML xmlDoc;
+  CXBMCTinyXML2 xmlDoc;
   if (xmlDoc.LoadFile(fontsetFilePath))
   {
-    TiXmlElement* rootElement = xmlDoc.RootElement();
+    tinyxml2::XMLElement* rootElement = xmlDoc.RootElement();
     auto skin = CServiceBroker::GetGUI()->GetSkinInfo();
     if (skin)
       skin->ResolveIncludes(rootElement);
-    if (rootElement && (rootElement->ValueStr() == "fonts"))
+    if (rootElement && (std::string_view{rootElement->Value()} == "fonts"))
     {
-      const TiXmlElement* fontsetElement = rootElement->FirstChildElement("fontset");
+      const tinyxml2::XMLElement* fontsetElement = rootElement->FirstChildElement("fontset");
       while (fontsetElement)
       {
         const char* idAttr = fontsetElement->Attribute("id");

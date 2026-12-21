@@ -261,7 +261,7 @@ The build produces four files in the build directory:
 |---|---|
 | `kodi.js` | Emscripten loader and JS glue |
 | `kodi.wasm` | Compiled Kodi |
-| `kodi.data` | Virtual filesystem image: `addons`, `media`, `system` and `userdata` mounted at `/kodi`, plus the Python standard library |
+| `kodi.data` | Virtual filesystem image: `addons`, `media`, `system` and `userdata` mounted at `/kodi`, plus the Python standard library. It is LZ4-compressed: it stays compressed in memory and is decompressed as files are read. Its files are read-only and cannot be memory-mapped |
 | `audio_worklet_processor.js` | Audio processor, loaded by `kodi.js` as an `AudioWorklet` module |
 
 **[back to top](#table-of-contents)**
@@ -406,6 +406,12 @@ Audio goes out through a Web Audio `AudioWorklet` whose JavaScript processor rea
 Audio only starts after the first user interaction (keyboard, mouse or touch); this is the browser's autoplay policy.
 
 For manual validation use at least one H.264 MP4 and one VP9 WebM sample and check that playback starts in sync, that pause/resume and repeated seeks keep lip-sync, and that end of stream drains cleanly.
+
+## Folders of this device
+
+In a browser with the File System Access API (desktop Chromium browsers), the file browser has an **Add folder from this device...** entry next to **Add network location...**. It opens the browser's folder picker; the chosen folder then appears among the local drives as `device://<folder name>/` and can be added as a source. **Remove** in its context menu there makes Kodi forget the folder. This is also the way to play from a network share: mount it in the operating system and choose the mounted folder.
+
+The browser keeps the access for later sessions and may ask to confirm it again. Access is read-only. The browser refuses some folders, such as the home folder, the desktop and the documents and downloads folders; their subfolders are accepted.
 
 ## Samsung TV information
 

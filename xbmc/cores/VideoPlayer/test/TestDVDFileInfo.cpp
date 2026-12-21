@@ -135,3 +135,15 @@ TEST_F(TestDVDFileInfo, AnUnresolvedAddonItemIsNotProbed)
 
   EXPECT_FALSE(CDVDFileInfo::GetFileStreamDetails(&item));
 }
+
+// A library item's path is its videodb:// url, the file it plays is its dyn path
+TEST_F(TestDVDFileInfo, ALibraryItemIsJudgedByItsFile)
+{
+  CFileItem item{"videodb://movies/titles/1", false};
+
+  item.SetDynPath(TestFile("h264_8bit_320x240.mkv"));
+  EXPECT_TRUE(CDVDFileInfo::CanExtract(item));
+
+  item.SetDynPath("ftp://192.0.2.1/movies/movie.mkv");
+  EXPECT_FALSE(CDVDFileInfo::CanExtract(item));
+}

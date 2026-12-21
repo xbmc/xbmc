@@ -20,6 +20,7 @@
 #include "addons/AddonRepos.h"
 #include "addons/AddonSystemSettings.h"
 #include "addons/AddonUpdateRules.h"
+#include "addons/FilesystemInstaller.h"
 #include "addons/IAddon.h"
 #include "addons/Scraper.h"
 #include "addons/addoninfo/AddonInfo.h"
@@ -1218,12 +1219,14 @@ std::vector<DependencyInfo> CAddonMgr::GetDepsRecursive(const std::string& id,
   for (const auto& dep : root_addon->GetDependencies())
     toProcess.push_back(dep);
 
-  while (!toProcess.empty())
+  // Expand each addon at most once so cyclic dependency metadata cannot loop forever
+  std::set<std::string> expanded{root_addon->ID()};
+
+  for (size_t i = 0; i < toProcess.size(); ++i)
   {
-    auto current_dep = *toProcess.begin();
-    toProcess.erase(toProcess.begin());
+    auto current_dep = toProcess[i];
     if (StringUtils::StartsWith(current_dep.id, "xbmc.") ||
-        StringUtils::StartsWith(current_dep.id, "kodi."))
+        StringUtils::StartsWith(current_dep.id, "kodi.") || current_dep.id == root_addon->ID())
       continue;
 
     const auto added_it = std::ranges::find_if(added, [&current_dep](const DependencyInfo& d)
@@ -1231,9 +1234,18 @@ std::vector<DependencyInfo> CAddonMgr::GetDepsRecursive(const std::string& id,
     if (added_it != added.end())
     {
       if (current_dep.version < added_it->version)
+      {
+        if (added_it->versionMin < current_dep.versionMin)
+          added_it->versionMin = current_dep.versionMin;
+        added_it->optional = added_it->optional && current_dep.optional;
         continue;
+      }
+
+      if (current_dep.versionMin < added_it->versionMin)
+        current_dep.versionMin = added_it->versionMin;
 
       bool aopt = added_it->optional;
+      current_dep.optional = current_dep.optional && aopt;
       added.erase(added_it);
       added.push_back(current_dep);
       if (!current_dep.optional && aopt)
@@ -1243,7 +1255,8 @@ std::vector<DependencyInfo> CAddonMgr::GetDepsRecursive(const std::string& id,
       added.push_back(current_dep);
 
     AddonPtr current_addon;
-    if (FindInstallableById(current_dep.id, current_addon))
+    if (FindInstallableById(current_dep.id, current_addon) &&
+        expanded.insert(current_addon->ID()).second)
     {
       for (const auto& item : current_addon->GetDependencies())
         toProcess.push_back(item);
@@ -1345,7 +1358,12 @@ void CAddonMgr::FindAddons(AddonInfoMap& addonmap, const std::string& path) cons
       if (CFileUtils::Exists(p + "addon.xml"))
       {
         AddonInfoPtr addonInfo = CAddonInfoBuilder::Generate(p);
-        if (addonInfo)
+        if (!addonInfo && path == "special://home/addons" && CAddonInfoBuilder::HasRemovedType(p))
+        {
+          CLog::Log(LOGINFO, "ADDON: removing {}, its add-on type no longer exists", p);
+          CFilesystemInstaller().UnInstallFromFilesystem(CSpecialProtocol::TranslatePath(p));
+        }
+        else if (addonInfo)
         {
           const auto it = addonmap.find(addonInfo->ID());
           if (it != addonmap.end())

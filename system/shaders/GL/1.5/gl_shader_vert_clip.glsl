@@ -19,6 +19,7 @@ uniform mat4 m_matrix;
 uniform vec4 m_shaderClip;
 uniform vec4 m_cordStep;
 uniform float m_depth;
+uniform vec4 m_unicol;
 
 // this shader can be used in cases where clipping via glScissor() is not
 // possible (e.g. when rotating). it can't discard triangles, but it may 
@@ -40,4 +41,5 @@ void main()
   m_cord1 = m_attrcord1 - clipDist * m_cordStep.zw;
 
   m_colour = m_attrcol;
+  m_colour.a = clamp(m_attrcol.a * m_unicol.a, 0.0, 1.0);
 }

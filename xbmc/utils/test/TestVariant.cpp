@@ -360,6 +360,40 @@ TEST(TestVariant, isMember)
   EXPECT_FALSE(a.isMember("key2"));
 }
 
+TEST(TestVariant, find)
+{
+  CVariant a;
+  a["key1"] = "string1";
+  a["key2"] = CVariant(CVariant::VariantTypeNull);
+
+  const CVariant* value = a.find("key1");
+  ASSERT_NE(nullptr, value);
+  EXPECT_STREQ("string1", value->asString().c_str());
+
+  // A member holding a null value is still found
+  value = a.find("key2");
+  ASSERT_NE(nullptr, value);
+  EXPECT_TRUE(value->isNull());
+
+  EXPECT_EQ(nullptr, a.find("key3"));
+
+  const CVariant& constRef = a;
+  ASSERT_NE(nullptr, constRef.find("key1"));
+
+  CVariant array(CVariant::VariantTypeArray);
+  EXPECT_EQ(nullptr, array.find("key1"));
+  EXPECT_EQ(nullptr, CVariant(42).find("key1"));
+  EXPECT_EQ(nullptr, CVariant(CVariant::VariantTypeConstNull).find("key1"));
+
+  // find does not modify the variant, unlike non-const operator[]
+  CVariant nullVariant;
+  EXPECT_EQ(nullptr, nullVariant.find("key1"));
+  EXPECT_TRUE(nullVariant.isNull());
+  EXPECT_FALSE(nullVariant.isObject());
+
+  EXPECT_EQ(nullptr, CVariant::ConstNullVariant.find("key1"));
+}
+
 TEST(TestVariant, asBoolean)
 {
   EXPECT_TRUE(CVariant("true").asBoolean());

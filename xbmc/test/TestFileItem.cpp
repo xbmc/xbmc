@@ -14,6 +14,7 @@
 #include "filesystem/Directory.h"
 #include "language/LanguageLoader.h"
 #include "media/MediaType.h"
+#include "music/Artist.h"
 #include "music/tags/MusicInfoTag.h"
 #include "platform/Filesystem.h"
 #include "resources/LocalizeStrings.h"
@@ -22,6 +23,8 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/lib/SettingsManager.h"
+#include "utils/ArtTypes.h"
+#include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
 #include "video/VideoInfoTag.h"
 
@@ -519,15 +522,13 @@ TEST_P(TestFileItemBasePath, GetBaseMoviePath)
   const bool old = settings->GetAdvancedSettings()->m_ignoreFolderNamesInArchives;
   settings->GetAdvancedSettings()->m_ignoreFolderNamesInArchives = false;
 
-  CFileItem item;
-  item.SetPath(GetParam().file);
+  CFileItem item{GetParam().file, false};
   std::string path = item.GetBaseMoviePath(GetParam().use_folder);
   std::string compare = GetParam().base;
   EXPECT_EQ(compare, path);
 
   settings->GetAdvancedSettings()->m_ignoreFolderNamesInArchives = true;
 
-  item.SetPath(GetParam().file);
   path = item.GetBaseMoviePath(GetParam().use_folder);
   compare = GetParam().base2 ? GetParam().base2 : GetParam().base;
   EXPECT_EQ(compare, path);
@@ -846,15 +847,13 @@ TEST_P(TestFileItemMovieName, GetMovieName)
   const bool old = settings->GetAdvancedSettings()->m_ignoreFolderNamesInArchives;
   settings->GetAdvancedSettings()->m_ignoreFolderNamesInArchives = false;
 
-  CFileItem item;
-  item.SetPath(GetParam().file);
+  CFileItem item{GetParam().file, false};
   std::string path = item.GetMovieName(GetParam().use_folder);
   std::string compare = GetParam().name;
   EXPECT_EQ(compare, path);
 
   settings->GetAdvancedSettings()->m_ignoreFolderNamesInArchives = true;
 
-  item.SetPath(GetParam().file);
   path = item.GetMovieName(GetParam().use_folder);
   compare = GetParam().name2 ? GetParam().name2 : GetParam().name;
   EXPECT_EQ(compare, path);
@@ -999,8 +998,7 @@ const TestFileData BasePaths[] = {
 
 TEST_P(TestFileItemLocalMetadataPath, GetLocalMetadataPath)
 {
-  CFileItem item;
-  item.SetPath(GetParam().file);
+  CFileItem item{GetParam().file, false};
   item.SetFolder(GetParam().use_folder);
   EXPECT_EQ(GetParam().base, item.GetLocalMetadataPath());
 }
@@ -1009,12 +1007,23 @@ INSTANTIATE_TEST_SUITE_P(NameMovies, TestFileItemLocalMetadataPath, ValuesIn(Bas
 
 TEST(TestFileItem, TestSimplePathSet)
 {
-  CFileItem item;
-  item.SetPath("/local/path/regular/file.txt");
+  CFileItem item{"/local/path/regular/file.txt", false};
   item.SetDynPath("/local/path/dynamic/file.txt");
 
   EXPECT_EQ("/local/path/regular/file.txt", item.GetURL().Get());
   EXPECT_EQ("/local/path/dynamic/file.txt", item.GetDynURL().Get());
+}
+
+TEST(TestFileItem, PathAndLabelAsTheyAre)
+{
+  const CFileItem item{"/local/path/folder", "label"};
+  EXPECT_EQ(item.GetPath(), "/local/path/folder");
+  EXPECT_EQ(item.GetLabel(), "label");
+  EXPECT_FALSE(item.IsFolder());
+  EXPECT_TRUE(item.GetMimeType().empty());
+
+  const std::string label{"other"};
+  EXPECT_EQ(CFileItem("/local/path/file.txt", label).GetLabel(), "other");
 }
 
 namespace
@@ -1024,8 +1033,7 @@ namespace
 // See CPluginDirectory::GetPluginResult.
 CFileItem MakeResolvedPluginItem()
 {
-  CFileItem item;
-  item.SetPath("plugin://plugin.video.test/play/1");
+  CFileItem item{"plugin://plugin.video.test/play/1", false};
   item.SetDynPath("/resolved/real-stream.mkv");
   return item;
 }
@@ -1033,8 +1041,7 @@ CFileItem MakeResolvedPluginItem()
 // What an add-on hands to Player.updateInfoTag: the original url, and no dyn path of its own.
 CFileItem MakeAddonUpdateItem()
 {
-  CFileItem item;
-  item.SetPath("plugin://plugin.video.test/play/1");
+  CFileItem item{"plugin://plugin.video.test/play/1", false};
   return item;
 }
 } // namespace
@@ -1054,13 +1061,11 @@ TEST(TestFileItem, UpdateInfoKeepsAResolvedDynPath)
 
 TEST(TestFileItem, UpdateInfoUpdatesLabelForResolvedStrm)
 {
-  CFileItem target;
-  target.SetPath("/library/movie.strm");
+  CFileItem target{"/library/movie.strm", false};
   target.SetDynPath("https://example.com/movie.mp4");
   target.SetLabel("Library title");
 
-  CFileItem source;
-  source.SetPath("/library/movie.strm");
+  CFileItem source{"/library/movie.strm", false};
   source.SetDynPath("https://example.com/movie.mp4");
   source.SetLabel("Updated title");
 
@@ -1091,10 +1096,24 @@ TEST(TestFileItem, MergeInfoKeepsAResolvedDynPath)
   EXPECT_EQ("/resolved/real-stream.mkv", target.GetDynPath());
 }
 
+TEST(TestFileItem, SetFromVideoInfoTagKeepsThePathOfAnItem)
+{
+  CVideoInfoTag tag;
+  tag.m_strFileNameAndPath = "/movies/movie.mkv";
+
+  CFileItem item{"videodb://movies/titles/1", false};
+  item.SetFromVideoInfoTag(tag);
+  EXPECT_EQ("videodb://movies/titles/1", item.GetPath());
+  EXPECT_EQ("/movies/movie.mkv", item.GetDynPath());
+
+  const CFileItem newItem{tag};
+  EXPECT_EQ("/movies/movie.mkv", newItem.GetPath());
+  EXPECT_FALSE(newItem.IsFolder());
+}
+
 TEST(TestFileItem, GetSubtitleAnchorPathUsesDynPathForRegularFiles)
 {
-  CFileItem item;
-  item.SetPath("/local/path/video.mkv");
+  CFileItem item{"/local/path/video.mkv", false};
   item.SetDynPath("smb://server/share/video.mkv");
 
   EXPECT_EQ("smb://server/share/video.mkv", item.GetSubtitleAnchorPath());
@@ -1102,8 +1121,7 @@ TEST(TestFileItem, GetSubtitleAnchorPathUsesDynPathForRegularFiles)
 
 TEST(TestFileItem, GetSubtitleAnchorPathUsesPathForStrmFiles)
 {
-  CFileItem item;
-  item.SetPath("/local/path/video.strm");
+  CFileItem item{"/local/path/video.strm", false};
   item.SetDynPath("https://example.com/video.m3u8");
 
   EXPECT_EQ("/local/path/video.strm", item.GetSubtitleAnchorPath());
@@ -1111,8 +1129,7 @@ TEST(TestFileItem, GetSubtitleAnchorPathUsesPathForStrmFiles)
 
 TEST(TestFileItem, GetSubtitleAnchorPathUsesDynPathForPluginStrmRoutes)
 {
-  CFileItem item;
-  item.SetPath("plugin://plugin.video.example/play/video.strm");
+  CFileItem item{"plugin://plugin.video.example/play/video.strm", false};
   item.SetDynPath("https://example.com/video.m3u8");
 
   EXPECT_EQ("https://example.com/video.m3u8", item.GetSubtitleAnchorPath());
@@ -1120,8 +1137,7 @@ TEST(TestFileItem, GetSubtitleAnchorPathUsesDynPathForPluginStrmRoutes)
 
 TEST(TestFileItem, TestLabel)
 {
-  CFileItem item("My Item Label");
-  item.SetPath("/local/path/file.txt");
+  CFileItem item("/local/path/file.txt", "My Item Label");
 
   EXPECT_EQ("My Item Label", item.GetLabel());
   EXPECT_EQ("/local/path/file.txt", item.GetURL().Get());
@@ -1145,8 +1161,7 @@ TEST(TestFileItem, TestCURLConstructor)
 
 TEST(TestFileItem, TestAssignment)
 {
-  CFileItem itemToCopy("My Item Label");
-  itemToCopy.SetPath("/local/path/file.txt");
+  CFileItem itemToCopy("/local/path/file.txt", "My Item Label");
 
   CFileItem item("Alternative Label");
   item = itemToCopy;
@@ -1156,10 +1171,53 @@ TEST(TestFileItem, TestAssignment)
   EXPECT_EQ("/local/path/file.txt", item.GetDynURL().Get());
 }
 
+TEST(TestFileItem, VideoTagUnderAnotherPath)
+{
+  CVideoInfoTag tag;
+  tag.m_strTitle = "Movie";
+  tag.m_strFileNameAndPath = "/movies/movie.mkv";
+
+  const CFileItem item{"videodb://movies/titles/1", tag};
+
+  EXPECT_EQ("videodb://movies/titles/1", item.GetURL().Get());
+  EXPECT_EQ("Movie", item.GetLabel());
+  EXPECT_FALSE(item.IsFolder());
+  EXPECT_EQ(CFileItem{tag}.GetMimeType(), item.GetMimeType());
+  EXPECT_EQ(CFileItem{tag}.GetArt(KODI::ART::TYPE::ICON), item.GetArt(KODI::ART::TYPE::ICON));
+  EXPECT_EQ("/movies/movie.mkv", item.GetVideoInfoTag()->m_strFileNameAndPath);
+}
+
+TEST(TestFileItem, ArtistUnderAPath)
+{
+  CArtist artist;
+  artist.strArtist = "Artist";
+
+  const CFileItem item{"musicdb://artists/1/", artist};
+
+  EXPECT_EQ("musicdb://artists/1/", item.GetPath());
+  EXPECT_EQ("Artist", item.GetLabel());
+  EXPECT_TRUE(item.IsFolder());
+  EXPECT_EQ("Artist", item.GetMusicInfoTag()->GetArtistString());
+}
+
+TEST(TestFileItem, CopyUnderAnotherPath)
+{
+  CFileItem item("videodb://movies/titles/1", "Movie");
+  item.SetDynPath("/movies/movie.mkv");
+  item.GetVideoInfoTag()->m_strTitle = "Movie";
+
+  const CFileItem copy{item, "/movies/movie.mkv"};
+
+  EXPECT_EQ("/movies/movie.mkv", copy.GetURL().Get());
+  EXPECT_EQ("/movies/movie.mkv", copy.GetDynPath());
+  EXPECT_EQ("Movie", copy.GetLabel());
+  EXPECT_EQ("Movie", copy.GetVideoInfoTag()->m_strTitle);
+  EXPECT_EQ("videodb://movies/titles/1", item.GetPath());
+}
+
 TEST(TestFileItem, MimeType)
 {
-  CFileItem item("Internet Movies List");
-  item.SetPath("http://testdomain.com/api/movies");
+  CFileItem item("http://testdomain.com/api/movies", "Internet Movies List");
 
   item.FillInMimeType(true);
   EXPECT_EQ("Internet Movies List", item.GetLabel());
@@ -1296,6 +1354,26 @@ TEST(TestFileItemList, StackRecordsWhatItsPartsAre)
   EXPECT_NE(digestOf(middle, 100, older, 100), stack);
 }
 
+TEST(TestFileItemList, StackKeepsThePathsOfItsParts)
+{
+  CFileItemList items(R"(D:\Movies\)");
+  for (const char* name : {"movie_part1", "movie_part2"})
+  {
+    auto item{std::make_shared<CFileItem>(std::string{R"(D:\Movies\)"} + name + R"(\VIDEO_TS.IFO)",
+                                          false)};
+    item->SetLabel(name);
+    items.Add(std::move(item));
+  }
+  const auto firstPart{items[0]};
+  const std::string firstPath{firstPart->GetPath()};
+
+  items.Stack();
+
+  ASSERT_EQ(1, items.Size());
+  EXPECT_TRUE(URIUtils::IsStack(items[0]->GetPath()));
+  EXPECT_EQ(firstPath, firstPart->GetPath());
+}
+
 TEST(TestFileItemList, StackSkipsUnchangedFolders)
 {
   std::error_code ec;
@@ -1327,6 +1405,20 @@ TEST(TestFileItemList, StackSkipsUnchangedFolders)
   }
 
   XFILE::CDirectory::RemoveRecursive(tempPath);
+}
+
+TEST(TestFileItemList, UpdateItemLeavesTheParentFolderItemAlone)
+{
+  CFileItemList items("musicdb://artists/1/2/");
+  auto parent{std::make_shared<CFileItem>("musicdb://artists/1/", true)};
+  parent->SetLabel("..");
+  items.Add(parent);
+
+  CFileItem artist{"musicdb://artists/1/", true};
+  artist.SetLabel("Artist");
+
+  EXPECT_FALSE(items.UpdateItem(&artist));
+  EXPECT_EQ("..", parent->GetLabel());
 }
 
 TEST(TestFileItemList, AssignKeepsTheListsOwnArt)
@@ -1521,13 +1613,26 @@ TEST(TestFileItemIsSamePath, MusicDbItemResolvesThroughItsFile)
   EXPECT_FALSE(Same(dbItem, MakeItem("/music/b.mp3")));
 }
 
-TEST(TestFileItemIsSamePath, OriginalListItemUrlIsTheIdentity)
+TEST(TestFileItemIsSamePath, AResolvedDiscIsTheDiscItWasResolvedFrom)
 {
-  CFileItem resolved{MakeItem("/resolved/stream.mkv")};
-  resolved.SetProperty("original_listitem_url", "plugin://source/item/1");
+  const std::string playlist{"bluray://disc/BDMV/PLAYLIST/00800.mpls"};
+  CFileItem resolved{
+      MakeLibraryItem("videodb://movies/titles/1", playlist, 1, KODI::MEDIA::TYPE::MOVIE)};
+  resolved.GetVideoInfoTag()->SetFileNameAndPath(playlist);
+  resolved.SetProperty(KODI::ITEM::PROPERTY::UNRESOLVED_PATH, "/movies/Film.iso");
 
-  EXPECT_TRUE(Same(resolved, MakeItem("plugin://source/item/1")));
-  EXPECT_FALSE(Same(resolved, MakeItem("plugin://source/item/2")));
+  EXPECT_TRUE(Same(MakeItem("/movies/Film.iso"), resolved));
+  EXPECT_FALSE(Same(MakeItem("/movies/Other.iso"), resolved));
+}
+
+TEST(TestFileItemIsSamePath, AResolvedAddonItemIsNotTheDiscItWasResolvedFrom)
+{
+  CFileItem resolved{
+      MakeItem("plugin://plugin.video.test/play/1", "bluray://disc/BDMV/PLAYLIST/00800.mpls")};
+  resolved.SetProperty(KODI::ITEM::PROPERTY::UNRESOLVED_PATH, "/movies/Film.iso");
+
+  EXPECT_FALSE(Same(MakeItem("/movies/Film.iso"), resolved));
+  EXPECT_FALSE(Same(resolved, MakeItem("/movies/Film.iso")));
 }
 
 TEST(TestFileItemList, AddSortMethodLeavesTheSortOrderToTheView)

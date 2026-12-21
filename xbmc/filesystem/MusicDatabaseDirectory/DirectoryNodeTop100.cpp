@@ -49,10 +49,10 @@ bool CDirectoryNodeTop100::GetContent(CFileItemList& items) const
 {
   for (const Node& node : Top100Children)
   {
-    CFileItemPtr pItem(new CFileItem(
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(node.label)));
     std::string strDir = StringUtils::Format("{}/", node.id);
-    pItem->SetPath(BuildPath() + strDir);
+    CFileItemPtr pItem(new CFileItem(
+        BuildPath() + strDir,
+        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(node.label)));
     pItem->SetFolder(true);
     items.Add(pItem);
   }

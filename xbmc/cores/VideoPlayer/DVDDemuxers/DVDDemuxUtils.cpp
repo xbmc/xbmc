@@ -10,7 +10,6 @@
 
 #include "cores/VideoPlayer/Interface/DemuxCrypto.h"
 #include "utils/MemUtils.h"
-#include "utils/log.h"
 
 extern "C"
 {
@@ -31,24 +30,8 @@ void CDVDDemuxUtils::FreeDemuxPacket(DemuxPacket* pPacket)
       KODI::MEMORY::AlignedFree(pPacket->pData);
     if (pPacket->iSideDataElems)
     {
-      AVPacket* avPkt = av_packet_alloc();
-      if (!avPkt)
-      {
-        CLog::Log(LOGERROR, "CDVDDemuxUtils::{} - av_packet_alloc failed: {}", __FUNCTION__,
-                  strerror(errno));
-      }
-      else
-      {
-        avPkt->side_data = static_cast<AVPacketSideData*>(pPacket->pSideData);
-        avPkt->side_data_elems = pPacket->iSideDataElems;
-
-        //! @todo: properly handle avpkt side_data. this works around our improper use of the side_data
-        // as we pass pointers to ffmpeg allocated memory for the side_data. we should really be allocating
-        // and storing our own AVPacket. This will require some extensive changes.
-
-        // here we make use of ffmpeg to free the side_data, we shouldn't have to allocate an intermediate AVPacket though
-        av_packet_free(&avPkt);
-      }
+      auto* sideData = static_cast<AVPacketSideData*>(pPacket->pSideData);
+      av_packet_side_data_free(&sideData, &pPacket->iSideDataElems);
     }
     if (pPacket->cryptoInfo)
       delete pPacket->cryptoInfo;
@@ -91,30 +74,6 @@ DemuxPacket* CDVDDemuxUtils::AllocateDemuxPacket(unsigned int iDataSize, unsigne
   if (ret && encryptedSubsampleCount > 0)
     ret->cryptoInfo = new DemuxCryptoInfo(encryptedSubsampleCount);
   return ret;
-}
-
-void CDVDDemuxUtils::StoreSideData(DemuxPacket *pkt, AVPacket *src)
-{
-  AVPacket* avPkt = av_packet_alloc();
-  if (!avPkt)
-  {
-    CLog::Log(LOGERROR, "CDVDDemuxUtils::{} - av_packet_alloc failed: {}", __FUNCTION__,
-              strerror(errno));
-    return;
-  }
-
-  // here we make allocate an intermediate AVPacket to allow ffmpeg to allocate the side_data
-  // via the copy below. we then reference this allocated memory in the DemuxPacket. this behaviour
-  // is bad and will require a larger rework.
-  av_packet_copy_props(avPkt, src);
-  pkt->pSideData = avPkt->side_data;
-  pkt->iSideDataElems = avPkt->side_data_elems;
-
-  //! @todo: properly handle avpkt side_data. this works around our improper use of the side_data
-  // as we pass pointers to ffmpeg allocated memory for the side_data. we should really be allocating
-  // and storing our own AVPacket. This will require some extensive changes.
-  av_buffer_unref(&avPkt->buf);
-  av_free(avPkt);
 }
 
 std::vector<ChapterFFmpeg> CDVDDemuxUtils::LoadChapters(std::span<AVChapter*> chapters)

@@ -42,6 +42,7 @@
 #include "utils/FontUtils.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
+#include "utils/XBMCTinyXML2.h"
 #include "utils/XMLUtils.h"
 #include "utils/log.h"
 
@@ -55,7 +56,7 @@ namespace
 {
 constexpr const char* XML_FONTCACHE_FILENAME = "fontcache.xml";
 
-bool LoadXMLData(const std::string& filepath, CXBMCTinyXML& xmlDoc)
+bool LoadXMLData(const std::string& filepath, CXBMCTinyXML2& xmlDoc)
 {
   if (!CFileUtils::Exists(filepath))
   {
@@ -67,8 +68,8 @@ bool LoadXMLData(const std::string& filepath, CXBMCTinyXML& xmlDoc)
     CLog::LogF(LOGERROR, "Couldn't load '{}'", filepath);
     return false;
   }
-  TiXmlElement* pRootElement = xmlDoc.RootElement();
-  if (!pRootElement || pRootElement->ValueStr() != "fonts")
+  const tinyxml2::XMLElement* pRootElement = xmlDoc.RootElement();
+  if (!pRootElement || std::string_view{pRootElement->Value()} != "fonts")
   {
     CLog::LogF(LOGERROR, "Couldn't load '{}' XML content doesn't start with <fonts>", filepath);
     return false;
@@ -431,17 +432,17 @@ bool GUIFontManager::LoadFontsFromFile(const std::string& fontsetFilePath,
                                        std::string& firstFontset,
                                        bool resolveIncludes)
 {
-  CXBMCTinyXML xmlDoc;
+  CXBMCTinyXML2 xmlDoc;
   if (LoadXMLData(fontsetFilePath, xmlDoc))
   {
-    TiXmlElement* rootElement = xmlDoc.RootElement();
+    tinyxml2::XMLElement* rootElement = xmlDoc.RootElement();
     if (resolveIncludes)
     {
       auto skin = CServiceBroker::GetGUI()->GetSkinInfo();
       if (skin)
         skin->ResolveIncludes(rootElement);
     }
-    const TiXmlElement* fontsetElement = rootElement->FirstChildElement("fontset");
+    const tinyxml2::XMLElement* fontsetElement = rootElement->FirstChildElement("fontset");
     while (fontsetElement)
     {
       const char* idAttr = fontsetElement->Attribute("id");
@@ -456,7 +457,7 @@ bool GUIFontManager::LoadFontsFromFile(const std::string& fontsetFilePath,
           // Found the requested fontset, so load the fonts and return
           CLog::LogF(LOGINFO, "Loading <fontset> with name '{}' from '{}'", fontSet,
                      fontsetFilePath);
-          LoadFonts(fontsetElement->FirstChild("font"));
+          LoadFonts(fontsetElement->FirstChildElement("font"));
           return true;
         }
       }
@@ -583,7 +584,7 @@ void GUIFontManager::OnAddonEvent(const ADDON::AddonEvent& event)
                                                "ReloadSkin");
 }
 
-void GUIFontManager::LoadFonts(const TiXmlNode* fontNode)
+void GUIFontManager::LoadFonts(const tinyxml2::XMLNode* fontNode)
 {
   while (fontNode)
   {
@@ -610,11 +611,11 @@ void GUIFontManager::LoadFonts(const TiXmlNode* fontNode)
       LoadTTF(fontName, fileName, textColor, shadowColor, iSize, iStyle, false, lineSpacing,
               aspect);
     }
-    fontNode = fontNode->NextSibling("font");
+    fontNode = fontNode->NextSiblingElement("font");
   }
 }
 
-void GUIFontManager::GetStyle(const TiXmlNode* fontNode, int& iStyle)
+void GUIFontManager::GetStyle(const tinyxml2::XMLNode* fontNode, int& iStyle)
 {
   std::string style;
   iStyle = FONT_STYLE_NORMAL;
@@ -680,30 +681,30 @@ void GUIFontManager::LoadUserFonts()
     return;
 
   CLog::LogF(LOGDEBUG, "Updating user fonts cache...");
-  CXBMCTinyXML xmlDoc;
+  CXBMCTinyXML2 xmlDoc;
   std::string userFontCacheFilepath =
       URIUtils::AddFileToFolder(KODI::UTILS::FONT::FONTPATH::USER, XML_FONTCACHE_FILENAME);
   if (LoadXMLData(userFontCacheFilepath, xmlDoc))
   {
     // Load in cache the fonts metadata previously stored in the XML
-    TiXmlElement* pRootElement = xmlDoc.RootElement();
+    const tinyxml2::XMLElement* pRootElement = xmlDoc.RootElement();
     if (pRootElement)
     {
-      const TiXmlNode* fontNode = pRootElement->FirstChild("font");
+      const tinyxml2::XMLElement* fontNode = pRootElement->FirstChildElement("font");
       while (fontNode)
       {
         std::string filename;
         XMLUtils::GetString(fontNode, "filename", filename);
 
         std::set<std::string> familyNames;
-        for (const TiXmlElement* fnChildNode = fontNode->FirstChildElement("familyname");
+        for (const tinyxml2::XMLElement* fnChildNode = fontNode->FirstChildElement("familyname");
              fnChildNode; fnChildNode = fnChildNode->NextSiblingElement("familyname"))
         {
           familyNames.emplace(fnChildNode->GetText());
         }
 
         m_userFontsCache.emplace_back(filename, familyNames);
-        fontNode = fontNode->NextSibling("font");
+        fontNode = fontNode->NextSiblingElement("font");
       }
     }
   }
@@ -758,18 +759,16 @@ void GUIFontManager::LoadUserFonts()
   // If the cache is changed save an updated XML cache file
   if (isCacheChanged)
   {
-    CXBMCTinyXML xmlDoc;
-    TiXmlDeclaration decl("1.0", "UTF-8", "yes");
-    xmlDoc.InsertEndChild(decl);
-    TiXmlElement xmlMainElement("fonts");
+    CXBMCTinyXML2 xmlDoc;
+    xmlDoc.InsertEndChild(
+        xmlDoc.NewDeclaration(R"(xml version="1.0" encoding="UTF-8" standalone="yes")"));
 
-    TiXmlNode* fontsNode = xmlDoc.InsertEndChild(xmlMainElement);
+    tinyxml2::XMLNode* fontsNode = xmlDoc.InsertEndChild(xmlDoc.NewElement("fonts"));
     if (fontsNode)
     {
       for (const FontMetadata& fontMetadata : m_userFontsCache)
       {
-        TiXmlElement fontElement("font");
-        TiXmlNode* fontNode = fontsNode->InsertEndChild(fontElement);
+        tinyxml2::XMLNode* fontNode = fontsNode->InsertEndChild(xmlDoc.NewElement("font"));
         XMLUtils::SetString(fontNode, "filename", fontMetadata.m_filename);
         for (const std::string& familyName : fontMetadata.m_familyNames)
         {

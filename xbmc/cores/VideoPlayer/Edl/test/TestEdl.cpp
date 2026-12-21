@@ -45,9 +45,8 @@ TEST_F(TestEdl, TestParsingMplayerTimeBasedEDL)
   CEdl edl;
 
   // create a dummy "media" fileitem whose corresponding edl file is testdata/mplayertimebased.edl
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"), false};
   const bool found = edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
   // expect kodi to be able to parse the file correctly
   EXPECT_EQ(found, true);
@@ -131,8 +130,7 @@ TEST_F(TestEdl, TestParsingEDLFromItemProperty)
 {
   CEdl edl;
 
-  CFileItem mediaItem;
-  mediaItem.SetPath("https://example.com/stream.mpd");
+  CFileItem mediaItem{"https://example.com/stream.mpd", false};
   mediaItem.SetProperty(
       "edlpath",
       XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebasedmixed.edl"));
@@ -146,8 +144,8 @@ TEST_F(TestEdl, TestEDLPropertyTakesPriorityOverVideoReDo)
 {
   CEdl edl;
 
-  CFileItem mediaItem;
-  mediaItem.SetPath(XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/videoredo.mkv"));
+  CFileItem mediaItem{XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/videoredo.mkv"),
+                      false};
   mediaItem.SetProperty(
       "edlpath",
       XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebasedmixed.edl"));
@@ -162,9 +160,10 @@ TEST_F(TestEdl, TestParsingMplayerTimeBasedInterleavedCutsEDL)
 
   // create a dummy "media" fileitem whose corresponding edl file is testdata/mplayertimebasedinterleavedcuts.edl
   // this is an edl file with commbreaks interleaved with cuts
-  CFileItem mediaItem;
-  mediaItem.SetPath(XBMC_REF_FILE_PATH(
-      "xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebasedinterleavedcuts.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH(
+          "xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebasedinterleavedcuts.mkv"),
+      false};
   const bool found = edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
   // expect kodi to be able to parse the file correctly
   EXPECT_EQ(found, true);
@@ -192,9 +191,8 @@ TEST_F(TestEdl, TestParsingMplayerFrameBasedEDL)
 
   // create a dummy "media" fileitem whose corresponding edl file is testdata/mplayerframebased.edl
   // this is an edl file with frame based edit points
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayerframebased.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayerframebased.mkv"), false};
   const bool found = edl.ReadEditDecisionLists(mediaItem, fps, 0ms);
   // expect kodi to be able to parse the file correctly
   EXPECT_EQ(found, true);
@@ -219,9 +217,9 @@ TEST_F(TestEdl, TestParsingMplayerTimeBasedMixedEDL)
 
   // create a dummy "media" fileitem whose corresponding edl file is testdata/mplayertimebasedmixed.edl
   // this file has edit points with seconds and others with seconds timestrings
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebasedmixed.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebasedmixed.mkv"),
+      false};
   bool found = edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
   // expect kodi to be able to parse the file correctly
   EXPECT_EQ(found, true);
@@ -250,8 +248,8 @@ TEST_F(TestEdl, TestParsingVideoRedoEDL)
 
   // create a dummy "media" fileitem whose corresponding edl file is testdata/videoredo.Vprj
   // this is an edl file in VideoReDo format
-  CFileItem mediaItem;
-  mediaItem.SetPath(XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/videoredo.mkv"));
+  CFileItem mediaItem{XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/videoredo.mkv"),
+                      false};
   bool found = edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
   EXPECT_EQ(found, true);
   EXPECT_EQ(edl.HasEdits(), true);
@@ -273,8 +271,8 @@ TEST_F(TestEdl, TestSnapStreamEDL)
 
   // create a dummy "media" fileitem whose corresponding edl file is testdata/snapstream.mkv.chapters.xml
   // this is an edl file in SnapStream BeyondTV format
-  CFileItem mediaItem;
-  mediaItem.SetPath(XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/snapstream.mkv"));
+  CFileItem mediaItem{XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/snapstream.mkv"),
+                      false};
   const bool found = edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
   EXPECT_EQ(found, true);
   // this format only supports commbreak types
@@ -294,9 +292,8 @@ TEST_F(TestEdl, TestComSkipVersion1EDL)
 
   // create a dummy "media" fileitem whose corresponding edl file is testdata/comskipversion1.txt
   // this is an edl file in ComSkip (version 1) format
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/comskipversion1.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/comskipversion1.mkv"), false};
   bool found = edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
   // fps was not supplied, kodi will not be able to process the file
   EXPECT_EQ(found, false);
@@ -322,9 +319,8 @@ TEST_F(TestEdl, TestComSkipVersion2EDL)
 
   // create a dummy "media" fileitem whose corresponding edl file is testdata/comskipversion2.txt
   // this is an edl file in ComSkip (version 2) format where fps is obtained from the file
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/comskipversion2.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/comskipversion2.mkv"), false};
   const bool found = edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
   EXPECT_EQ(found, true);
   // fps is obtained from the file as it always takes precedence (note we supplied 0 above),
@@ -377,9 +373,9 @@ TEST_F(TestEdl, TestCommBreakAdvancedSettings)
   EXPECT_EQ(advancedSettings->m_iEdlMaxStartGap, 5 * 60);
 
   // create a dummy "media" fileitem whose corresponding edl file is testdata/edlautowindautowait.txt
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/edlautowindautowait.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/edlautowindautowait.mkv"),
+      false};
   bool found = edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
   EXPECT_EQ(found, true);
   // confirm the start and end times of all the commbreaks match
@@ -447,9 +443,9 @@ TEST_F(TestEdl, TestCommBreakAdvancedSettingsRemoveSmallCommbreaks)
   EXPECT_EQ(advancedSettings->m_iEdlMaxCommBreakLength, 0);
   EXPECT_EQ(advancedSettings->m_iEdlMaxStartGap, 0);
 
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/edlautowindautowait.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/edlautowindautowait.mkv"),
+      false};
   const bool found = edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
   EXPECT_EQ(found, true);
   EXPECT_EQ(edl.GetEditList().size(), 3);
@@ -476,9 +472,9 @@ TEST_F(TestEdl, TestMergeSmallCommbreaks)
   EXPECT_EQ(advancedSettings->m_iEdlMaxCommBreakLength, 8 * 30 + 10);
   EXPECT_EQ(advancedSettings->m_iEdlMaxStartGap, 5 * 60);
 
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/edlautowindautowait.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/edlautowindautowait.mkv"),
+      false};
   const bool found = edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
   EXPECT_EQ(found, true);
   // kodi should merge all commbreaks into a single one starting at the first point (0)
@@ -509,9 +505,9 @@ TEST_F(TestEdl, TestMergeSmallCommbreaksAdvanced)
   EXPECT_EQ(advancedSettings->m_iEdlCommBreakAutowait, 0);
   EXPECT_EQ(advancedSettings->m_iEdlCommBreakAutowind, 0);
 
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/edlautowindautowait.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/edlautowindautowait.mkv"),
+      false};
   const bool found = edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
   EXPECT_EQ(found, true);
   // kodi should merge all commbreaks into two
@@ -539,8 +535,7 @@ TEST_F(TestEdl, TestMultipleEpisodeEdlProcess)
   // Helper: build a CFileItem tagged as the given episode
   auto testItem = [](int episode) -> CFileItem
   {
-    CFileItem item;
-    item.SetPath("/path/to/video.mkv");
+    CFileItem item{"/path/to/video.mkv", false};
     CVideoInfoTag* tag = item.GetVideoInfoTag();
     tag->SetMediaType(KODI::MEDIA::TYPE::EPISODE);
     tag->m_iIdShow = 1;
@@ -716,9 +711,8 @@ TEST_F(TestParseEditsForEpisode, EmptyMultiEpisodeResultIsNoOp)
 {
   // ParseEditsForEpisode with an empty result should not modify the existing edits
   CEdl edl;
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"), false};
   edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
   const size_t editsBefore = edl.GetRawEditList().size();
   const size_t markersBefore = edl.GetSceneMarkers().size();
@@ -736,9 +730,8 @@ TEST_F(TestParseEditsForEpisode, EditsOutsideEpisodeWindowAreRemoved)
   // Apply a multi-episode window starting at 10s - meaning the cut is before the window.
   // The cut [5.3s - 7.1s] should be removed.
   CEdl edl;
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"), false};
   edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
 
   // Sanity check: cut exists before ParseEditsForEpisode
@@ -758,9 +751,8 @@ TEST_F(TestParseEditsForEpisode, EpisodeStartCutIsAddedToEditList)
 {
   // After ParseEditsForEpisode with a start cut, that cut should be present in the raw edit list
   CEdl edl;
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"), false};
   edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
 
   const std::chrono::milliseconds fileDuration = 1000s;
@@ -781,9 +773,8 @@ TEST_F(TestParseEditsForEpisode, EpisodeEndCutIsAddedToEditList)
 {
   // After ParseEditsForEpisode with an end cut, that cut should be present in the raw edit list
   CEdl edl;
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"), false};
   edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
 
   const std::chrono::milliseconds fileDuration = 1000s;
@@ -805,9 +796,8 @@ TEST_F(TestParseEditsForEpisode, TotalCutTimeIsRecalculatedAfterEpisodeWindow)
   // Verify m_totalCutTime is correct after episode window filtering removes cuts
   // mplayertimebased has cut [5.3s - 7.1s] = 1800ms
   CEdl edl;
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"), false};
   edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
   EXPECT_EQ(edl.GetTotalCutTime(), 1800ms);
 
@@ -824,9 +814,8 @@ TEST_F(TestParseEditsForEpisode, SceneMarkersOutsideEpisodeWindowAreRemoved)
 {
   // Scene markers outside the episode window should be removed by ParseEditsForEpisode
   CEdl edl;
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"), false};
   edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
 
   // There should be 4 scene markers initially
@@ -856,9 +845,8 @@ TEST_F(TestParseEditsForEpisode, BothStartAndEndCutsApplied)
 {
   // Apply both a start and end cut, verify both appear in edit list
   CEdl edl;
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"), false};
   edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
 
   const std::chrono::milliseconds fileDuration = 1000s;
@@ -888,9 +876,8 @@ TEST_F(TestParseEditsForEpisode, EditsWithinEpisodeWindowAreRetained)
   // mplayertimebased has: cut [5.3s-7.1s], mute [15s-16.7s], commbreak [420s-822s]
   // Apply window [4s - 900s] → cut, mute and commbreak within should survive
   CEdl edl;
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"), false};
   edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
 
   const size_t editsBeforeEpisodeWindow = edl.GetRawEditList().size();
@@ -930,9 +917,8 @@ TEST_F(TestParseEditsForEpisode, EditStraddlingEpisodeStartIsClamped)
   // The cut straddles the episode start: starts at 5.3s (outside), ends at 7.1s (inside).
   // Expected: cut is clamped to [6s - 7.1s], not removed.
   CEdl edl;
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"), false};
   edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
   EXPECT_TRUE(edl.HasCuts());
 
@@ -964,9 +950,8 @@ TEST_F(TestParseEditsForEpisode, EditStraddlingBothBoundariesIsClamped)
   // The commbreak straddles the episode window: starts at 420s (outside), ends at 822s (outside).
   // Expected: commbreak is clamped to [500s - 600s], not removed.
   CEdl edl;
-  CFileItem mediaItem;
-  mediaItem.SetPath(
-      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"));
+  CFileItem mediaItem{
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/Edl/test/testdata/mplayertimebased.mkv"), false};
   edl.ReadEditDecisionLists(mediaItem, 0, 0ms);
 
   const std::chrono::milliseconds fileDuration = 1000s;

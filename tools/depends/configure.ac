@@ -104,6 +104,11 @@ AC_ARG_WITH([rendersystem],
   [render system to use])],
   [app_rendersystem=$withval])
 
+AC_ARG_WITH([target-platform],
+  [AS_HELP_STRING([--with-target-platform],
+  [windowing platforms to build the dependencies for (linux), e.g. "wayland gbm" [host default]])],
+  [use_target_platform=$withval])
+
 AC_ARG_WITH([target-cflags],
   [AS_HELP_STRING([--with-target-cflags],
   [C compiler flags (target)])],
@@ -571,6 +576,21 @@ case $host in
     AC_MSG_ERROR(unsupported host ($use_host))
 esac
 
+if test -n "$use_target_platform"; then
+  if test "$platform_os" != "linux" || test "$target_platform" = "webos"; then
+    AC_MSG_ERROR(--with-target-platform is only supported for linux hosts other than webos)
+  fi
+  for p in $use_target_platform; do
+    case $p in
+      x11|wayland|gbm)
+        ;;
+      *)
+        AC_MSG_ERROR(unsupported target platform ($p) - must be x11 or wayland or gbm)
+    esac
+  done
+  target_platform=$use_target_platform
+fi
+
 case $use_platform in
   ios|ios-simulator|tvos|tvos-simulator|macos)
     ;;
@@ -752,7 +772,7 @@ fi
 
 CXXFLAGS="$platform_cxxflags $platform_includes"
 CXX_CACHED="$CXX"
-AX_CXX_COMPILE_STDCXX([20], [noext], [mandatory])
+AX_CXX_COMPILE_STDCXX([23], [noext], [mandatory])
 CXX="$CXX_CACHED"
 
 if test "$ffmpeg_options" = "default"; then
@@ -931,35 +951,44 @@ cp -vf target/Toolchain_binaddons.cmake $prefix/$deps_dir/share
 cp -vf native/config.site.native $prefix/$tool_dir/share/config.site
 cp -vf native/Toolchain-Native.cmake $prefix/$tool_dir/share
 
+print_cfg() {
+  label="$1"
+  val="$2"
+  if test -z "$val"; then
+    printf "%s\n" "$label"
+  else
+    printf "%-20s %s\n" "$label" "$(printf "%s" "$val" | fold -s -w 79 | sed '2,$s/^/                     /')"
+  fi
+}
 
-echo -e "\n\n#------- configuration -------#"
-echo -e "ccache:\t\t $use_ccache"
-echo -e "build type:\t\t $build_type"
-echo -e "build system:\t $use_build"
-echo -e "build cpu:\t\t $use_buildcpu"
-echo -e "build includes:\t $host_includes"
-echo -e "toolchain:\t\t $use_toolchain"
-echo -e "cpu:\t\t\t $use_cpu"
-echo -e "host:\t\t $use_host"
-echo -e "CC:\t\t $CC"
-echo -e "CXX:\t\t $CXX"
-echo -e "asflags:\t\t $platform_asflags"
-echo -e "cflags:\t\t $platform_cflags"
-echo -e "cxxflags:\t\t $platform_cxxflags"
-echo -e "cppflags:\t\t $platform_cppflags"
-echo -e "ldflags:\t\t $platform_ldflags"
-echo -e "target_platform:\t $target_platform"
-echo -e "platform_includes:\t $platform_includes"
-echo -e "ffmpeg options:\t $ffmpeg_options"
-echo -e "prefix:\t\t $prefix"
-echo -e "depends:\t\t $prefix/$deps_dir"
+print_cfg "#------- configuration -------#"
+print_cfg "ccache:" "$use_ccache"
+print_cfg "build type:" "$build_type"
+print_cfg "build system:" "$use_build"
+print_cfg "build cpu:" "$use_buildcpu"
+print_cfg "build includes:" "$host_includes"
+print_cfg "toolchain:" "$use_toolchain"
+print_cfg "cpu:" "$use_cpu"
+print_cfg "host:" "$use_host"
+print_cfg "CC:" "$CC"
+print_cfg "CXX:" "$CXX"
+print_cfg "asflags:" "$platform_asflags"
+print_cfg "cflags:" "$platform_cflags"
+print_cfg "cxxflags:" "$platform_cxxflags"
+print_cfg "cppflags:" "$platform_cppflags"
+print_cfg "ldflags:" "$platform_ldflags"
+print_cfg "target_platform:" "$target_platform"
+print_cfg "platform_includes:" "$platform_includes"
+print_cfg "ffmpeg options:" "$ffmpeg_options"
+print_cfg "prefix:" "$prefix"
+print_cfg "depends:" "$prefix/$deps_dir"
 if test "$platform_os" = "android"; then
-  echo -e "ndk-api-level:\t $use_ndk_api"
-  echo -e "build-tools:\t $build_tools_path"
+  print_cfg "ndk-api-level:" "$use_ndk_api"
+  print_cfg "build-tools:" "$build_tools_path"
 fi
 if test "$platform_os" = "darwin_embedded"; then
   if test "$use_platform" = "ios"; then
     simulator_sdk_path=[`$use_xcrun --sdk iphonesimulator --show-sdk-path`]
-    echo -e "use simulator:\t $simulator_sdk_path"
+    print_cfg "use simulator:" "$simulator_sdk_path"
   fi
 fi

@@ -18,11 +18,11 @@
 #include "interfaces/info/SkinVariable.h"
 #include "utils/Set.h"
 #include "utils/StringUtils.h"
-#include "utils/XBMCTinyXML.h"
 #include "utils/XMLUtils.h"
 #include "utils/log.h"
 
 #include <algorithm>
+#include <cstring>
 
 namespace
 {
@@ -65,6 +65,25 @@ constexpr auto EXPRESSION_NODES = make_set<std::string_view>({
     "visible",
 });
 
+tinyxml2::XMLNode* InsertBeforeChild(tinyxml2::XMLNode* parent,
+                                     tinyxml2::XMLNode* beforeThis,
+                                     tinyxml2::XMLNode* addThis)
+{
+  tinyxml2::XMLNode* previous = beforeThis->PreviousSibling();
+  return previous ? parent->InsertAfterChild(previous, addThis) : parent->InsertFirstChild(addThis);
+}
+
+tinyxml2::XMLElement* CopyTo(CXBMCTinyXML2& doc, const tinyxml2::XMLElement& element)
+{
+  return doc.InsertEndChild(element.DeepClone(&doc))->ToElement();
+}
+
+bool IsChildOfInclude(const tinyxml2::XMLNode& node)
+{
+  const tinyxml2::XMLElement* parent = node.Parent() ? node.Parent()->ToElement() : nullptr;
+  return parent && strcmp(parent->Value(), "include") == 0;
+}
+
 } // namespace
 
 using namespace KODI::GUILIB;
@@ -82,6 +101,7 @@ void CGUIIncludes::Clear()
   m_files.clear();
   m_expressions.clear();
   m_skinMapManager.Clear();
+  m_definitions.Clear();
 }
 
 void CGUIIncludes::Load(const std::string &file)
@@ -98,15 +118,15 @@ bool CGUIIncludes::Load_Internal(const std::string &file)
   if (HasLoaded(file))
     return true;
 
-  CXBMCTinyXML doc;
+  CXBMCTinyXML2 doc;
   if (!doc.LoadFile(file))
   {
-    CLog::Log(LOGINFO, "Error loading include file {}: {} (row: {}, col: {})", file,
-              doc.ErrorDesc(), doc.ErrorRow(), doc.ErrorCol());
+    CLog::Log(LOGINFO, "Error loading include file {}: {} (line: {})", file, doc.ErrorStr(),
+              doc.ErrorLineNum());
     return false;
   }
 
-  TiXmlElement *root = doc.RootElement();
+  const tinyxml2::XMLElement* root = doc.RootElement();
   if (!root || !StringUtils::EqualsNoCase(root->Value(), "includes"))
   {
     CLog::Log(LOGERROR, "Error loading include file {}: Root element <includes> required.", file);
@@ -126,82 +146,81 @@ bool CGUIIncludes::Load_Internal(const std::string &file)
   return true;
 }
 
-void CGUIIncludes::LoadDefaults(const TiXmlElement *node)
+void CGUIIncludes::LoadDefaults(const tinyxml2::XMLElement* node)
 {
   if (!node)
     return;
 
-  const TiXmlElement* child = node->FirstChildElement("default");
+  const tinyxml2::XMLElement* child = node->FirstChildElement("default");
   while (child)
   {
     const char *type = child->Attribute("type");
-    if (type && child->FirstChild())
-      m_defaults.try_emplace(type, *child);
+    if (type && child->FirstChild() && !m_defaults.contains(type))
+      m_defaults.try_emplace(type, CopyTo(m_definitions, *child));
 
     child = child->NextSiblingElement("default");
   }
 }
 
-void CGUIIncludes::LoadExpressions(const TiXmlElement *node)
+void CGUIIncludes::LoadExpressions(const tinyxml2::XMLElement* node)
 {
   if (!node)
     return;
 
-  const TiXmlElement* child = node->FirstChildElement("expression");
+  const tinyxml2::XMLElement* child = node->FirstChildElement("expression");
   while (child)
   {
     const char *tagName = child->Attribute("name");
     if (tagName && child->FirstChild())
-      m_expressions.try_emplace(tagName, "[" + child->FirstChild()->ValueStr() + "]");
+      m_expressions.try_emplace(tagName, "[" + std::string{child->FirstChild()->Value()} + "]");
 
     child = child->NextSiblingElement("expression");
   }
 }
 
-
-void CGUIIncludes::LoadConstants(const TiXmlElement *node)
+void CGUIIncludes::LoadConstants(const tinyxml2::XMLElement* node)
 {
   if (!node)
     return;
 
-  const TiXmlElement* child = node->FirstChildElement("constant");
+  const tinyxml2::XMLElement* child = node->FirstChildElement("constant");
   while (child)
   {
     const char *tagName = child->Attribute("name");
     if (tagName && child->FirstChild())
-      m_constants.try_emplace(tagName, child->FirstChild()->ValueStr());
+      m_constants.try_emplace(tagName, child->FirstChild()->Value());
 
     child = child->NextSiblingElement("constant");
   }
 }
 
-void CGUIIncludes::LoadVariables(const TiXmlElement *node)
+void CGUIIncludes::LoadVariables(const tinyxml2::XMLElement* node)
 {
   if (!node)
     return;
 
-  const TiXmlElement* child = node->FirstChildElement("variable");
+  const tinyxml2::XMLElement* child = node->FirstChildElement("variable");
   while (child)
   {
     const char *tagName = child->Attribute("name");
-    if (tagName && child->FirstChild())
-      m_skinvariables.try_emplace(tagName, *child);
+    if (tagName && child->FirstChild() && !m_skinvariables.contains(tagName))
+      m_skinvariables.try_emplace(tagName, CopyTo(m_definitions, *child));
 
     child = child->NextSiblingElement("variable");
   }
 }
 
-void CGUIIncludes::LoadMaps(const TiXmlElement* node)
+void CGUIIncludes::LoadMaps(const tinyxml2::XMLElement* node)
 {
   m_skinMapManager.LoadMaps(node);
 }
 
-void CGUIIncludes::LoadIncludes(const TiXmlElement *node)
+void CGUIIncludes::LoadIncludes(const tinyxml2::XMLElement* node)
 {
   if (!node)
     return;
 
-  const TiXmlElement* child = node->FirstChildElement("include");
+  const tinyxml2::XMLElement* child = node->FirstChildElement("include");
   while (child)
   {
     const char *tagName = child->Attribute("name");
@@ -209,16 +228,17 @@ void CGUIIncludes::LoadIncludes(const TiXmlElement *node)
     {
       // we'll parse and store parameter list with defaults when include definition is first encountered
       // if there's a <definition> tag only use its body as the actually included part
-      const TiXmlElement *definitionTag = child->FirstChildElement("definition");
-      const TiXmlElement *includeBody = definitionTag ? definitionTag : child;
+      const tinyxml2::XMLElement* definitionTag = child->FirstChildElement("definition");
+      const tinyxml2::XMLElement* includeBody = definitionTag ? definitionTag : child;
 
       // if there's a <param> tag there also must be a <definition> tag
       Params defaultParams;
       bool haveParamTags = GetParameters(child, "default", defaultParams);
       if (haveParamTags && !definitionTag)
         CLog::Log(LOGWARNING, "Skin has invalid include definition: {}", tagName);
-      else
-        m_includes.try_emplace(tagName, *includeBody, std::move(defaultParams));
+      else if (!m_includes.contains(tagName))
+        m_includes.try_emplace(tagName, CopyTo(m_definitions, *includeBody),
+                               std::move(defaultParams));
     }
     else if (child->Attribute("file"))
     {
@@ -278,12 +298,12 @@ void CGUIIncludes::FlattenSkinVariableConditions()
 {
   for (auto& variable : m_skinvariables)
   {
-    TiXmlElement* valueNode = variable.second.FirstChildElement("value");
+    tinyxml2::XMLElement* valueNode = variable.second->FirstChildElement("value");
     while (valueNode)
     {
       const char *condition = valueNode->Attribute("condition");
       if (condition)
-        valueNode->SetAttribute("condition", ResolveExpressions(condition));
+        valueNode->SetAttribute("condition", ResolveExpressions(condition).c_str());
 
       valueNode = valueNode->NextSiblingElement("value");
     }
@@ -300,7 +320,8 @@ bool CGUIIncludes::HasLoaded(const std::string &file) const
   return false;
 }
 
-void CGUIIncludes::Resolve(TiXmlElement *node, std::map<INFO::InfoPtr, bool>* xmlIncludeConditions /* = NULL */)
+void CGUIIncludes::Resolve(tinyxml2::XMLElement* node,
+                           std::map<INFO::InfoPtr, bool>* xmlIncludeConditions /* = nullptr */)
 {
   if (!node)
     return;
@@ -310,7 +331,7 @@ void CGUIIncludes::Resolve(TiXmlElement *node, std::map<INFO::InfoPtr, bool>* xm
   ResolveExpressions(node);
   ResolveIncludes(node, xmlIncludeConditions);
 
-  TiXmlElement *child = node->FirstChildElement();
+  tinyxml2::XMLElement* child = node->FirstChildElement();
   while (child)
   {
     // recursive call
@@ -319,9 +340,9 @@ void CGUIIncludes::Resolve(TiXmlElement *node, std::map<INFO::InfoPtr, bool>* xm
   }
 }
 
-void CGUIIncludes::SetDefaults(TiXmlElement *node)
+void CGUIIncludes::SetDefaults(tinyxml2::XMLElement* node)
 {
-  if (node->ValueStr() != "control")
+  if (std::string_view{node->Value()} != "control")
     return;
 
   std::string type = XMLUtils::GetAttribute(node, "type");
@@ -329,14 +350,14 @@ void CGUIIncludes::SetDefaults(TiXmlElement *node)
   if (it != m_defaults.end())
   {
     // we don't insert <left> et. al. if <posx> or <posy> is specified
-    bool hasPosX(node->FirstChild("posx") != nullptr);
-    bool hasPosY(node->FirstChild("posy") != nullptr);
+    bool hasPosX(node->FirstChildElement("posx") != nullptr);
+    bool hasPosY(node->FirstChildElement("posy") != nullptr);
 
-    const TiXmlElement &element = (*it).second;
-    const TiXmlElement *tag = element.FirstChildElement();
+    const tinyxml2::XMLElement* element = (*it).second;
+    const tinyxml2::XMLElement* tag = element->FirstChildElement();
     while (tag)
     {
-      std::string value = tag->ValueStr();
+      std::string_view value = tag->Value();
       bool skip(false);
       if (hasPosX && (value == "left" || value == "right" || value == "centerleft" || value == "centerright"))
         skip = true;
@@ -344,66 +365,65 @@ void CGUIIncludes::SetDefaults(TiXmlElement *node)
         skip = true;
       // we insert at the end of block
       if (!skip)
-        node->InsertEndChild(*tag);
+        node->InsertEndChild(tag->DeepClone(node->GetDocument()));
       tag = tag->NextSiblingElement();
     }
   }
 }
 
-void CGUIIncludes::ResolveConstants(TiXmlElement *node)
+void CGUIIncludes::ResolveConstants(tinyxml2::XMLElement* node)
 {
   if (!node)
     return;
 
-  TiXmlNode *child = node->FirstChild();
-  if (child && child->Type() == TiXmlNode::TINYXML_TEXT &&
-      CONSTANT_NODES.contains(node->ValueStr()))
+  tinyxml2::XMLNode* child = node->FirstChild();
+  if (child && child->ToText() && CONSTANT_NODES.contains(node->Value()))
   {
-    child->SetValue(ResolveConstant(child->ValueStr()));
+    child->SetValue(ResolveConstant(child->Value()).c_str());
   }
   else
   {
-    TiXmlAttribute *attribute = node->FirstAttribute();
+    const tinyxml2::XMLAttribute* attribute = node->FirstAttribute();
     while (attribute)
     {
       if (CONSTANT_ATTRIBUTES.contains(attribute->Name()))
-        attribute->SetValue(ResolveConstant(attribute->ValueStr()));
+        node->SetAttribute(attribute->Name(), ResolveConstant(attribute->Value()).c_str());
 
       attribute = attribute->Next();
     }
   }
 }
 
-void CGUIIncludes::ResolveExpressions(TiXmlElement *node)
+void CGUIIncludes::ResolveExpressions(tinyxml2::XMLElement* node)
 {
   if (!node)
     return;
 
-  TiXmlNode *child = node->FirstChild();
-  if (child && child->Type() == TiXmlNode::TINYXML_TEXT &&
-      EXPRESSION_NODES.contains(node->ValueStr()))
+  tinyxml2::XMLNode* child = node->FirstChild();
+  if (child && child->ToText() && EXPRESSION_NODES.contains(node->Value()))
   {
-    child->SetValue(ResolveExpressions(child->ValueStr()));
+    child->SetValue(ResolveExpressions(child->Value()).c_str());
   }
   else
   {
-    TiXmlAttribute *attribute = node->FirstAttribute();
+    const tinyxml2::XMLAttribute* attribute = node->FirstAttribute();
     while (attribute)
     {
       if (EXPRESSION_ATTRIBUTE == attribute->Name())
-        attribute->SetValue(ResolveExpressions(attribute->ValueStr()));
+        node->SetAttribute(attribute->Name(), ResolveExpressions(attribute->Value()).c_str());
 
       attribute = attribute->Next();
     }
   }
 }
 
-void CGUIIncludes::ResolveIncludes(TiXmlElement *node, std::map<INFO::InfoPtr, bool>* xmlIncludeConditions /* = NULL */)
+void CGUIIncludes::ResolveIncludes(
+    tinyxml2::XMLElement* node, std::map<INFO::InfoPtr, bool>* xmlIncludeConditions /* = nullptr */)
 {
   if (!node)
     return;
 
-  TiXmlElement *include = node->FirstChildElement("include");
+  tinyxml2::XMLElement* include = node->FirstChildElement("include");
   while (include)
   {
     // file: load includes from specified XML file
@@ -476,12 +496,12 @@ void CGUIIncludes::ResolveIncludes(TiXmlElement *node, std::map<INFO::InfoPtr, b
     }
     else
     {
-      const TiXmlNode *child = include->FirstChild();
-      if (child && child->Type() == TiXmlNode::TINYXML_TEXT)
+      const tinyxml2::XMLNode* child = include->FirstChild();
+      if (child && child->ToText())
       {
         // <include>MyControl</include>
         // old-style includes for backward compatibility
-        tagName = child->ValueStr();
+        tagName = child->Value();
       }
     }
 
@@ -489,18 +509,20 @@ void CGUIIncludes::ResolveIncludes(TiXmlElement *node, std::map<INFO::InfoPtr, b
     auto it = m_includes.find(tagName);
     if (it != m_includes.end())
     {
-      const TiXmlElement *includeDefinition = &it->second.first;
+      const tinyxml2::XMLElement* includeDefinition = it->second.first;
 
       // combine passed include parameters with their default values into a single list (no overwrites)
       const Params& defaultParams = it->second.second;
       params.insert(defaultParams.begin(), defaultParams.end());
 
       // process include definition
-      const TiXmlElement *includeDefinitionChild = includeDefinition->FirstChildElement();
+      const tinyxml2::XMLElement* includeDefinitionChild = includeDefinition->FirstChildElement();
       while (includeDefinitionChild)
       {
         // insert before <include> element to keep order of occurrence in xml file
-        TiXmlElement *insertedNode = static_cast<TiXmlElement*>(node->InsertBeforeChild(include, *includeDefinitionChild));
+        tinyxml2::XMLElement* insertedNode =
+            InsertBeforeChild(node, include, includeDefinitionChild->DeepClone(node->GetDocument()))
+                ->ToElement();
 
         // process nested
         InsertNested(node, include, insertedNode);
@@ -512,7 +534,7 @@ void CGUIIncludes::ResolveIncludes(TiXmlElement *node, std::map<INFO::InfoPtr, b
       }
 
       // remove the include element itself
-      node->RemoveChild(include);
+      node->DeleteChild(include);
 
       include = node->FirstChildElement("include");
     }
@@ -524,12 +546,14 @@ void CGUIIncludes::ResolveIncludes(TiXmlElement *node, std::map<INFO::InfoPtr, b
   }
 }
 
-void CGUIIncludes::InsertNested(TiXmlElement *controls, TiXmlElement *include, TiXmlElement *node)
+void CGUIIncludes::InsertNested(tinyxml2::XMLElement* controls,
+                                tinyxml2::XMLElement* include,
+                                tinyxml2::XMLElement* node)
 {
-  TiXmlElement *target;
-  TiXmlElement *nested;
+  tinyxml2::XMLElement* target;
+  tinyxml2::XMLElement* nested;
 
-  if (node->ValueStr() == "nested")
+  if (std::string_view{node->Value()} == "nested")
   {
     nested = node;
     target = controls;
@@ -543,23 +567,25 @@ void CGUIIncludes::InsertNested(TiXmlElement *controls, TiXmlElement *include, T
   if (nested)
   {
     // copy all child elements except param elements
-    const TiXmlElement *child = include->FirstChildElement();
+    const tinyxml2::XMLElement* child = include->FirstChildElement();
     while (child)
     {
-      if (child->ValueStr() != "param")
+      if (std::string_view{child->Value()} != "param")
       {
         // insert before <nested> element to keep order of occurrence in xml file
-        target->InsertBeforeChild(nested, *child);
+        InsertBeforeChild(target, nested, child->DeepClone(target->GetDocument()));
       }
       child = child->NextSiblingElement();
     }
     if (nested != node)
-      target->RemoveChild(nested);
+      target->DeleteChild(nested);
   }
 
 }
 
-bool CGUIIncludes::GetParameters(const TiXmlElement *include, const char *valueAttribute, Params& params)
+bool CGUIIncludes::GetParameters(const tinyxml2::XMLElement* include,
+                                 const char* valueAttribute,
+                                 Params& params)
 {
   bool foundAny = false;
 
@@ -572,7 +598,7 @@ bool CGUIIncludes::GetParameters(const TiXmlElement *include, const char *valueA
 
   if (include)
   {
-    const TiXmlElement *param = include->FirstChildElement("param");
+    const tinyxml2::XMLElement* param = include->FirstChildElement("param");
     foundAny = param != NULL;  // doesn't matter if param isn't entirely valid
     while (param)
     {
@@ -588,9 +614,9 @@ bool CGUIIncludes::GetParameters(const TiXmlElement *include, const char *valueA
         else
         {
           // <param name="posx">120</param>
-          const TiXmlNode *child = param->FirstChild();
-          if (child && child->Type() == TiXmlNode::TINYXML_TEXT)
-            paramValue = child->ValueStr();                           // and then tag value
+          const tinyxml2::XMLNode* child = param->FirstChild();
+          if (child && child->ToText())
+            paramValue = child->Value(); // and then tag value
         }
 
         params.insert({ paramName, paramValue });                     // no overwrites
@@ -602,57 +628,56 @@ bool CGUIIncludes::GetParameters(const TiXmlElement *include, const char *valueA
   return foundAny;
 }
 
-void CGUIIncludes::ResolveParametersForNode(TiXmlElement *node, const Params& params)
+void CGUIIncludes::ResolveParametersForNode(tinyxml2::XMLElement* node, const Params& params)
 {
   if (!node)
     return;
   std::string newValue;
   // run through this element's attributes, resolving any parameters
-  TiXmlAttribute *attribute = node->FirstAttribute();
+  const tinyxml2::XMLAttribute* attribute = node->FirstAttribute();
   while (attribute)
   {
-    ResolveParamsResult result = ResolveParameters(attribute->ValueStr(), newValue, params);
+    ResolveParamsResult result = ResolveParameters(attribute->Value(), newValue, params);
     if (result == SINGLE_UNDEFINED_PARAM_RESOLVED && strcmp(node->Value(), "param") == 0 &&
-        strcmp(attribute->Name(), "value") == 0 && node->Parent() && strcmp(node->Parent()->Value(), "include") == 0)
+        strcmp(attribute->Name(), "value") == 0 && IsChildOfInclude(*node))
     {
       // special case: passing <param name="someName" value="$PARAM[undefinedParam]" /> to the nested include
       // this usually happens when trying to forward a missing parameter from the enclosing include to the nested include
       // problem: since 'undefinedParam' is not defined, it expands to <param name="someName" value="" /> and overrides any default value set with <param name="someName" default="someValue" /> in the nested include
       // to prevent this, we'll completely remove this parameter from the nested include call so that the default value can be correctly picked up later
-      node->Parent()->RemoveChild(node);
+      node->Parent()->DeleteChild(node);
       return;
     }
     else if (result != NO_PARAMS_FOUND)
-      attribute->SetValue(newValue);
+      node->SetAttribute(attribute->Name(), newValue.c_str());
     attribute = attribute->Next();
   }
   // run through this element's value and children, resolving any parameters
-  TiXmlNode *child = node->FirstChild();
+  tinyxml2::XMLNode* child = node->FirstChild();
   if (child)
   {
-    if (child->Type() == TiXmlNode::TINYXML_TEXT)
+    if (child->ToText())
     {
-      ResolveParamsResult result = ResolveParameters(child->ValueStr(), newValue, params);
+      ResolveParamsResult result = ResolveParameters(child->Value(), newValue, params);
       if (result == SINGLE_UNDEFINED_PARAM_RESOLVED && strcmp(node->Value(), "param") == 0 &&
-          node->Parent() && strcmp(node->Parent()->Value(), "include") == 0)
+          IsChildOfInclude(*node))
       {
         // special case: passing <param name="someName">$PARAM[undefinedParam]</param> to the nested include
         // we'll remove the offending param tag same as above
-        node->Parent()->RemoveChild(node);
+        node->Parent()->DeleteChild(node);
       }
       else if (result != NO_PARAMS_FOUND)
-        child->SetValue(newValue);
+        child->SetValue(newValue.c_str());
     }
-    else if (child->Type() == TiXmlNode::TINYXML_ELEMENT ||
-             child->Type() == TiXmlNode::TINYXML_COMMENT)
+    else if (child->ToElement() || child->ToComment())
     {
       do
       {
         // save next as current child might be removed from the tree
-        TiXmlElement* next = child->NextSiblingElement();
+        tinyxml2::XMLElement* next = child->NextSiblingElement();
 
-        if (child->Type() == TiXmlNode::TINYXML_ELEMENT)
-          ResolveParametersForNode(static_cast<TiXmlElement*>(child), params);
+        if (child->ToElement())
+          ResolveParametersForNode(child->ToElement(), params);
 
         child = next;
       }
@@ -726,7 +751,7 @@ const INFO::CSkinVariableString* CGUIIncludes::CreateSkinVariable(const std::str
 {
   const auto it = m_skinvariables.find(name);
   if (it != m_skinvariables.end())
-    return INFO::CSkinVariable::CreateFromXML(it->second, context);
+    return INFO::CSkinVariable::CreateFromXML(*it->second, context);
   return NULL;
 }
 

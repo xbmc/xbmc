@@ -114,6 +114,9 @@ namespace XBMCAddon
         ret->item = std::make_shared<CFileItem>(str);
         return ret;
       }
+
+      //! \brief setPath() without the GUI lock
+      void setPathRaw(const std::string& path);
 #endif
 
 #ifndef DOXYGEN_SHOULD_SKIP_THIS
@@ -1344,7 +1347,6 @@ private:
       const MUSIC_INFO::CMusicInfoTag* GetMusicInfoTag() const;
 
       void setTitleRaw(const std::string& title);
-      void setPathRaw(const std::string& path);
       void setCountRaw(int count);
       void setSizeRaw(int64_t size);
       void setDateTimeRaw(const std::string& dateTime);

@@ -94,6 +94,29 @@ bool HasLocalArt(const CFileItem& item, ADDON::ContentType content, bool useFold
                            exactName, useFolderNames);
   return !art.empty();
 }
+
+// A library item is refreshed from its file or folder. So is a folder that stands for what its tag
+// holds, such as a season's folder for its show. A folder that stands for the movie in it is no
+// folder then, as the movie's nfo is looked for next to its file.
+std::shared_ptr<CFileItem> GetScanItem(const std::shared_ptr<CFileItem>& item)
+{
+  if (!item || !item->HasVideoInfoTag())
+    return item;
+
+  const CVideoInfoTag& tag{*item->GetVideoInfoTag()};
+  if (VIDEO::IsVideoDb(*item))
+    return std::make_shared<CFileItem>(*item, tag.GetPath());
+
+  if (item->IsFolder() && !tag.GetPath().empty())
+  {
+    auto scanItem{std::make_shared<CFileItem>(*item, tag.GetPath())};
+    //! @todo get rid of "videos with versions as folder" hack to be able to fix in CFileItem::GetBaseMoviePath()
+    if (tag.GetMediaType() == MEDIA::TYPE::MOVIE)
+      scanItem->SetFolder(false);
+    return scanItem;
+  }
+  return item;
+}
 } // unnamed namespace
 
 CVideoLibraryRefreshingJob::CVideoLibraryRefreshingJob(std::shared_ptr<CFileItem> item,
@@ -103,6 +126,7 @@ CVideoLibraryRefreshingJob::CVideoLibraryRefreshingJob(std::shared_ptr<CFileItem
                                                        const std::string& searchTitle /* = "" */)
   : CVideoLibraryProgressJob(nullptr),
     m_item(std::move(item)),
+    m_scanItem(GetScanItem(m_item)),
     m_forceRefresh(forceRefresh),
     m_refreshAll(refreshAll),
     m_ignoreNfo(ignoreNfo),
@@ -120,7 +144,7 @@ bool CVideoLibraryRefreshingJob::Equals(const CJob* job) const
   if (refreshingJob == nullptr)
     return false;
 
-  return m_item->GetPath() == refreshingJob->m_item->GetPath();
+  return m_scanItem->GetPath() == refreshingJob->m_scanItem->GetPath();
 }
 
 bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
@@ -131,12 +155,12 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
 
   CLog::Log(LOGDEBUG,
             "CVideoLibraryRefreshingJob: refreshing '{}' (ignore nfo: {}, refresh all: {})",
-            CURL::GetRedacted(m_item->GetPath()), m_ignoreNfo, m_refreshAll);
+            CURL::GetRedacted(m_scanItem->GetPath()), m_ignoreNfo, m_refreshAll);
 
   // determine the scraper for the item's path. The Blu-ray playlist path of a movie or music video
   // is below its disc, so the settings are taken from the disc's own path, as the scan does. A
   // stack's settings are those of its first part, as GetScraperForPath() finds them.
-  std::string settingsPath{m_item->GetPath()};
+  std::string settingsPath{m_scanItem->GetPath()};
   if (m_item->GetVideoContentType() == VideoDbContentType::MOVIES ||
       m_item->GetVideoContentType() == VideoDbContentType::MUSICVIDEOS)
   {
@@ -176,8 +200,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
           scraper = std::dynamic_pointer_cast<CScraper>(addon);
 
           // See if Movie NFO
-          movie->SetPath(movie->GetDynPath());
-          const auto nfo{std::make_unique<CVideoTagLoaderNFO>(*movie, scraper, true)};
+          const CFileItem movieFile{*movie, movie->GetDynPath()};
+          const auto nfo{std::make_unique<CVideoTagLoaderNFO>(movieFile, scraper, true)};
           if (nfo->HasInfo())
           {
             // Movie NFO found - see if it has set overview
@@ -253,14 +277,14 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
   if (!scraper)
     return false;
 
-  if (URIUtils::IsPlugin(m_item->GetPath()) &&
+  if (URIUtils::IsPlugin(m_scanItem->GetPath()) &&
       !XFILE::CPluginDirectory::IsMediaLibraryScanningAllowed(TranslateContent(scraper->Content()),
-                                                              m_item->GetPath()))
+                                                              m_scanItem->GetPath()))
   {
     CLog::Log(LOGINFO,
               "CVideoLibraryRefreshingJob: Plugin '{}' does not support media library scanning and "
               "refreshing",
-              CURL::GetRedacted(m_item->GetPath()));
+              CURL::GetRedacted(m_scanItem->GetPath()));
     return false;
   }
 
@@ -276,7 +300,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
   // get the item's correct title
   std::string itemTitle = m_searchTitle;
   if (itemTitle.empty())
-    itemTitle = m_item->GetMovieName(scanSettings.parent_name_root);
+    itemTitle = m_scanItem->GetMovieName(scanSettings.parent_name_root);
 
   CScraperUrl scraperUrl;
   bool needsRefresh = m_forceRefresh;
@@ -302,7 +326,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       bool haveLoader{false};
       if (const std::unique_ptr<VIDEO::IVideoInfoTagLoader> loader{
               VIDEO::CVideoInfoTagLoaderFactory::CreateLoader(
-                  *m_item, scraper, scanSettings.parent_name_root, m_forceRefresh)};
+                  *m_scanItem, scraper, scanSettings.parent_name_root, m_forceRefresh)};
           loader)
       {
         haveLoader = true;
@@ -316,11 +340,11 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
         if (!advancedSettings->m_bVideoLibraryImportResumePoint)
           tag->SetResumePoint(CBookmark());
 
-        if (nfoResult == CInfoScanner::InfoType::FULL && m_item->IsPlugin() &&
+        if (nfoResult == CInfoScanner::InfoType::FULL && m_scanItem->IsPlugin() &&
             scraper->IsLocalInformationOnly())
         {
           // get video info and art from plugin source with metadata.local scraper
-          if (scraper->Content() == ADDON::ContentType::TVSHOWS && !m_item->IsFolder() &&
+          if (scraper->Content() == ADDON::ContentType::TVSHOWS && !m_scanItem->IsFolder() &&
               tag->m_iIdShow < 0)
             // preserve show_id for episode
             tag->m_iIdShow = m_item->GetVideoInfoTag()->m_iIdShow;
@@ -345,7 +369,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       CLog::Log(LOGDEBUG, "CVideoLibraryRefreshingJob: {} gave '{}' for '{}'",
                 haveLoader ? "a tag loader" : "no tag loader",
                 result < NFO_RESULTS.size() ? NFO_RESULTS[result] : "?",
-                CURL::GetRedacted(m_item->GetPath()));
+                CURL::GetRedacted(m_scanItem->GetPath()));
 
       // if there's no NFO remember it in case we have to refresh again
       if (nfoResult == CInfoScanner::InfoType::ERROR_NFO)
@@ -365,15 +389,16 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       if (needsRefresh && IsModal() && !scraper->IsLocalInformationOnly() &&
           nfoResult != CInfoScanner::InfoType::ERROR_NFO &&
           (nfoResult != CInfoScanner::InfoType::NONE ||
-           scraper->Content() == ADDON::ContentType::TVSHOWS || VIDEO::IsBrowsableFolder(*m_item) ||
+           scraper->Content() == ADDON::ContentType::TVSHOWS ||
+           VIDEO::IsBrowsableFolder(*m_scanItem) ||
            scanSettings.parent_name != scanSettings.parent_name_root ||
-           HasLocalArt(*m_item, scraper->Content(), scanSettings.parent_name)))
+           HasLocalArt(*m_scanItem, scraper->Content(), scanSettings.parent_name)))
       {
         int heading = 20159;
         if (scraper->Content() == ADDON::ContentType::MOVIES)
           heading = 13346;
         else if (scraper->Content() == ADDON::ContentType::TVSHOWS)
-          heading = m_item->IsFolder() ? 20351 : 20352;
+          heading = m_scanItem->IsFolder() ? 20351 : 20352;
         else if (scraper->Content() == ADDON::ContentType::MUSICVIDEOS)
           heading = 20393;
         if (CGUIDialogYesNo::ShowAndGetInput(heading, 20446))
@@ -387,7 +412,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     }
 
     // no need to re-fetch the episode guide for episodes
-    if (scraper->Content() == ADDON::ContentType::TVSHOWS && !m_item->IsFolder())
+    if (scraper->Content() == ADDON::ContentType::TVSHOWS && !m_scanItem->IsFolder())
       hasDetails = true;
 
     // Without anyone to choose from what a search finds, a movie or tv show is looked up by the ids
@@ -416,13 +441,20 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
           CFilenameAttributes(itemTitle, nullptr).HasIdentifier())
       {
         CFileItemList items;
-        items.Add(m_item);
-        items.SetPath(m_item->IsFolder() ? URIUtils::GetParentPath(m_item->GetPath())
-                                         : URIUtils::GetDirectory(m_item->GetPath()));
+        items.Add(m_scanItem);
+        items.SetPath(m_scanItem->IsFolder() ? URIUtils::GetParentPath(m_scanItem->GetPath())
+                                             : URIUtils::GetDirectory(m_scanItem->GetPath()));
         VIDEO::CVideoInfoScanner scanner;
         if (scanner.RetrieveVideoInfo(items, scanSettings.parent_name_root, scraper->Content(),
                                       !ignoreNfo, nullptr, m_refreshAll, GetProgressDialog()))
         {
+          if (m_scanItem != m_item)
+          {
+            // the scan may have chosen one of a disc's playlists
+            m_item->SetDynPath(m_scanItem->GetDynPath());
+            *m_item->GetVideoInfoTag() = *m_scanItem->GetVideoInfoTag();
+            m_item->SetArt(m_scanItem->GetArt());
+          }
           return true;
         }
       }
@@ -553,7 +585,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
         }
         CLog::Log(LOGWARNING,
                   "CVideoLibraryRefreshingJob: no details found for '{}', so it is left as it is",
-                  CURL::GetRedacted(m_item->GetPath()));
+                  CURL::GetRedacted(m_scanItem->GetPath()));
         failure = true;
         break;
       }
@@ -565,7 +597,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
         CLog::Log(LOGWARNING,
                   "CVideoLibraryRefreshingJob: the details found for '{}' are of another film by "
                   "their ids, so it is left as it is",
-                  CURL::GetRedacted(m_item->GetPath()));
+                  CURL::GetRedacted(m_scanItem->GetPath()));
         failure = true;
         break;
       }
@@ -583,7 +615,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     m_item->ClearArt();
 
     // put together the list of items to refresh
-    std::string path = m_item->GetPath();
+    std::string path = m_scanItem->GetPath();
     std::string discFile;
     CFileItemList items;
     if (m_item->HasVideoInfoTag() && m_item->GetVideoInfoTag()->m_iDbId > 0)
@@ -634,20 +666,20 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       path = discFile.empty() ? m_item->GetVideoInfoTag()->m_strPath : discFile;
     }
     else
-      items.Add(std::make_shared<CFileItem>(*m_item));
+      items.Add(std::make_shared<CFileItem>(*m_scanItem));
 
     // an item created from a video info tag is given the default icon, which is not art to save
     for (const auto& item : items)
       item->ClearArt();
 
     // set the proper path of the list of items to lookup
-    items.SetPath(VIDEO::IsBrowsableFolder(*m_item) ? URIUtils::GetParentPath(path)
-                                                    : URIUtils::GetDirectory(path));
+    items.SetPath(VIDEO::IsBrowsableFolder(*m_scanItem) ? URIUtils::GetParentPath(path)
+                                                        : URIUtils::GetDirectory(path));
 
     int headingLabel = 198;
     if (scraper->Content() == ADDON::ContentType::TVSHOWS)
     {
-      if (m_item->IsFolder())
+      if (m_scanItem->IsFolder())
         headingLabel = 20353;
       else
         headingLabel = 20361;
@@ -722,7 +754,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
         db.DeleteMusicVideo(origDbId);
       else if (scraper->Content() == ADDON::ContentType::TVSHOWS)
       {
-        if (!m_item->IsFolder())
+        if (!m_scanItem->IsFolder())
         {
           mediaPath = db.GetSingleValue(db.PrepareSQL(
               "SELECT strPath FROM path JOIN files ON files.idPath = path.idPath "
@@ -828,17 +860,17 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
             db.RollbackTransaction();
           db.SetAnnounceFileChanges(true);
         }
-        m_item->SetPath(m_item->GetVideoInfoTag()->m_strFileNameAndPath);
+        m_item->SetDynPath(m_item->GetVideoInfoTag()->m_strFileNameAndPath);
       }
       else
-        db.GetMovieInfo(m_item->GetPath(), *m_item->GetVideoInfoTag());
+        db.GetMovieInfo(m_scanItem->GetPath(), *m_item->GetVideoInfoTag());
     }
     else if (scraper->Content() == ADDON::ContentType::MUSICVIDEOS)
-      db.GetMusicVideoInfo(m_item->GetPath(), *m_item->GetVideoInfoTag());
+      db.GetMusicVideoInfo(m_scanItem->GetPath(), *m_item->GetVideoInfoTag());
     else if (scraper->Content() == ADDON::ContentType::TVSHOWS)
     {
       // update tvshow/season info to get updated episode numbers
-      if (m_item->IsFolder())
+      if (m_scanItem->IsFolder())
       {
         // Note: don't use any database ids (m_iDbId, m_idSeason, m_IdShow) of m_item's video
         // info tag here. The db information might have been deleted and recreated afterwards,
@@ -846,13 +878,13 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
         bool hasInfo = false;
         const CVideoInfoTag* videoTag = m_item->GetVideoInfoTag();
         if (videoTag && videoTag->GetMediaType() == MEDIA::TYPE::SEASON && videoTag->m_iSeason != -1)
-          hasInfo = db.GetSeasonInfo(m_item->GetPath(), videoTag->m_iSeason,
+          hasInfo = db.GetSeasonInfo(m_scanItem->GetPath(), videoTag->m_iSeason,
                                      *m_item->GetVideoInfoTag(), m_item.get());
         if (!hasInfo)
-          db.GetTvShowInfo(m_item->GetPath(), *m_item->GetVideoInfoTag());
+          db.GetTvShowInfo(m_scanItem->GetPath(), *m_item->GetVideoInfoTag());
       }
       else
-        db.GetEpisodeInfo(m_item->GetPath(), *m_item->GetVideoInfoTag());
+        db.GetEpisodeInfo(m_scanItem->GetPath(), *m_item->GetVideoInfoTag());
     }
 
     if (hasAdditionalAssets)

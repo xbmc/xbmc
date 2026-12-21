@@ -40,8 +40,7 @@ TEST_F(TestLabelFormatter, FormatLabel)
   ASSERT_NE(nullptr, (tmpfile = XBMC_CREATETEMPFILE("")));
   tmpfilepath = XBMC_TEMPFILEPATH(tmpfile);
 
-  CFileItemPtr item(new CFileItem(tmpfilepath));
-  item->SetPath(tmpfilepath);
+  CFileItemPtr item(new CFileItem(tmpfilepath, tmpfilepath));
   item->SetFolder(false);
   item->Select(true);
 
@@ -60,8 +59,7 @@ TEST_F(TestLabelFormatter, FormatLabel2)
   ASSERT_NE(nullptr, (tmpfile = XBMC_CREATETEMPFILE("")));
   tmpfilepath = XBMC_TEMPFILEPATH(tmpfile);
 
-  CFileItemPtr item(new CFileItem(tmpfilepath));
-  item->SetPath(tmpfilepath);
+  CFileItemPtr item(new CFileItem(tmpfilepath, tmpfilepath));
   item->SetFolder(false);
   item->Select(true);
 
@@ -110,9 +108,7 @@ protected:
 
   static std::string LabelFor(const std::string& path, const std::string& label)
   {
-    CFileItem item;
-    item.SetPath(path);
-    item.SetLabel(label);
+    CFileItem item{path, label};
     item.SetFolder(false);
 
     CLabelFormatter formatter("%L", "");

@@ -22,7 +22,6 @@
 #include "utils/MathUtils.h"
 #include "utils/SystemInfo.h"
 #include "utils/TimeUtils.h"
-#include "utils/XTimeUtils.h"
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
@@ -365,7 +364,7 @@ void CRenderSystemGLES::PresentRender(bool rendered, bool videoLayer)
 
   // if video is rendered to a separate layer, we should not block this thread
   if (!rendered && !videoLayer)
-    KODI::TIME::Sleep(40ms);
+    CServiceBroker::GetWinSystem()->WaitForEvent(40ms);
 }
 
 void CRenderSystemGLES::SetVSync(bool enable)

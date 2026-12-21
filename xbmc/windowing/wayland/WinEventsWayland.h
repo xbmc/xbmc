@@ -9,8 +9,10 @@
 #pragma once
 
 #include "../WinEvents.h"
+#include "threads/Condition.h"
 #include "threads/CriticalSection.h"
 
+#include <chrono>
 #include <queue>
 
 namespace wayland
@@ -31,6 +33,7 @@ class CWinEventsWayland : public IWinEvents
 public:
   bool MessagePump() override;
   void MessagePush(XBMC_Event* ev);
+  void WaitForEvent(std::chrono::milliseconds timeout);
   /// Write buffered messages to the compositor
   static void Flush();
   /// Do a roundtrip on the specified queue from the event processing thread
@@ -41,6 +44,7 @@ private:
   static void SetDisplay(wayland::display_t* display);
 
   CCriticalSection m_queueMutex;
+  XbmcThreads::ConditionVariable m_queueChanged;
   std::queue<XBMC_Event> m_queue;
 };
 

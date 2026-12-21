@@ -25,7 +25,7 @@ public:
   void ReleaseBuffer(int idx) override;
   bool Configure(const VideoPicture& picture, float fps, unsigned int orientation) override;
   bool IsConfigured() override { return m_bConfigured; }
-  bool ConfigChanged(const VideoPicture& picture) override { return false; }
+  bool ConfigChanged(const VideoPicture& picture) override;
   CRenderInfo GetRenderInfo() override;
   void UnInit() override{};
   void Update() override{};
@@ -38,9 +38,6 @@ public:
   // Feature support
   bool Supports(ESCALINGMETHOD method) const override { return false; }
   bool Supports(ERENDERFEATURE feature) const override;
-
-protected:
-  void ReorderDrawPoints() override;
 
 private:
   void Reset();

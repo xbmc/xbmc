@@ -41,9 +41,10 @@ bool IsDiscStub(const CFileItem& item)
 {
   if (IsVideoDb(item) && item.HasVideoInfoTag())
   {
-    CFileItem dbItem(item.IsFolder() ? item.GetVideoInfoTag()->m_strPath
-                                     : item.GetVideoInfoTag()->m_strFileNameAndPath,
-                     item.IsFolder());
+    const bool isFolder{IsBrowsableFolder(item)};
+    CFileItem dbItem(isFolder ? item.GetVideoInfoTag()->m_strPath
+                              : item.GetVideoInfoTag()->m_strFileNameAndPath,
+                     isFolder);
     return IsDiscStub(dbItem);
   }
 

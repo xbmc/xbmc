@@ -134,8 +134,7 @@ bool LoadFromFile(const std::string& strPath, CFileItemList& items)
           CFavouritesURL(CExecString(favourite->FirstChild()->Value())).GetURL());
       if (!items.Contains(favURL))
       {
-        const auto item{std::make_shared<CFileItem>(name)};
-        item->SetPath(favURL);
+        const auto item{std::make_shared<CFileItem>(favURL, name)};
         if (thumb)
           item->SetArt(ART::TYPE::THUMB, thumb);
         items.Add(item);
@@ -258,12 +257,11 @@ bool CFavouritesService::AddOrRemove(const CFileItem& item, int contextWindow)
     else
     {
       // create our new favourite item
-      const auto favourite{std::make_shared<CFileItem>(item.GetLabel())};
+      const std::string favUrl{CFavouritesURL(item, contextWindow).GetURL()};
+      const auto favourite{std::make_shared<CFileItem>(favUrl, item.GetLabel())};
       if (item.GetLabel().empty())
         favourite->SetLabel(CUtil::GetTitleFromPath(item.GetPath(), item.IsFolder()));
       favourite->SetArt(ART::TYPE::THUMB, ContentUtils::GetPreferredArtImage(item));
-      const std::string favUrl{CFavouritesURL(item, contextWindow).GetURL()};
-      favourite->SetPath(favUrl);
       m_favourites.Add(favourite);
     }
     Persist();

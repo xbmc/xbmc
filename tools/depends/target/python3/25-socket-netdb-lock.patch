@@ -1,0 +1,63 @@
+--- src.orig/Modules/socketmodule.c
++++ src/Modules/socketmodule.c
+@@ -1176,7 +1176,7 @@
+ /* Lock to allow python interpreter to continue, but only allow one
+    thread to be in gethostbyname or getaddrinfo */
+ #if defined(USE_GETHOSTBYNAME_LOCK)
+-static PyThread_type_lock netdb_lock;
++static PyMutex netdb_lock = {0};
+ #endif
+ 
+ 
+@@ -6228,7 +6228,7 @@
+ #endif
+ #else /* not HAVE_GETHOSTBYNAME_R */
+ #ifdef USE_GETHOSTBYNAME_LOCK
+-    PyThread_acquire_lock(netdb_lock, 1);
++    PyMutex_Lock(&netdb_lock);
+ #endif
+     _Py_COMP_DIAG_PUSH
+     _Py_COMP_DIAG_IGNORE_DEPR_DECLS
+@@ -6245,7 +6245,7 @@
+     ret = gethost_common(state, h, SAS2SA(&addr), sizeof(addr),
+                          sa->sa_family, h_error);
+ #ifdef USE_GETHOSTBYNAME_LOCK
+-    PyThread_release_lock(netdb_lock);
++    PyMutex_Unlock(&netdb_lock);
+ #endif
+ finally:
+     PyMem_Free(name);
+@@ -6334,7 +6334,7 @@
+ #endif
+ #else /* not HAVE_GETHOSTBYNAME_R */
+ #ifdef USE_GETHOSTBYNAME_LOCK
+-    PyThread_acquire_lock(netdb_lock, 1);
++    PyMutex_Lock(&netdb_lock);
+ #endif
+     _Py_COMP_DIAG_PUSH
+     _Py_COMP_DIAG_IGNORE_DEPR_DECLS
+@@ -6345,7 +6345,7 @@
+     Py_END_ALLOW_THREADS
+     ret = gethost_common(state, h, SAS2SA(&addr), sizeof(addr), af, h_error);
+ #ifdef USE_GETHOSTBYNAME_LOCK
+-    PyThread_release_lock(netdb_lock);
++    PyMutex_Unlock(&netdb_lock);
+ #endif
+ finally:
+     PyMem_Free(ip_num);
+@@ -9316,15 +9316,6 @@
+ #endif
+ #endif /* _MSTCPIP_ */
+ 
+-    /* Initialize gethostbyname lock */
+-#if defined(USE_GETHOSTBYNAME_LOCK)
+-    netdb_lock = PyThread_allocate_lock();
+-    if (netdb_lock == NULL) {
+-        PyErr_NoMemory();
+-        goto error;
+-    }
+-#endif
+-
+ #ifdef MS_WINDOWS
+     /* remove some flags on older version Windows during run-time */
+     if (remove_unusable_flags(m) < 0) {

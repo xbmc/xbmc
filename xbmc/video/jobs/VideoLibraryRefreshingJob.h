@@ -51,6 +51,8 @@ protected:
 
 private:
   std::shared_ptr<CFileItem> m_item;
+  //! The item looked up and scanned, which receives the results in m_item
+  std::shared_ptr<CFileItem> m_scanItem;
   bool m_forceRefresh;
   bool m_refreshAll;
   bool m_ignoreNfo;

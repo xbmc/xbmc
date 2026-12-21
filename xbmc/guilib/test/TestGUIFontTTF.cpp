@@ -7,10 +7,14 @@
  */
 
 #include "ServiceBroker.h"
+#include "guilib/GUIFont.h"
 #include "guilib/GUIFontTTF.h"
+#include "guilib/GUIListLabel.h"
 #include "guilib/Texture.h"
 #include "guilib/test/TestGUIStubs.h"
 #include "test/TestUtils.h"
+#include "utils/TransformMatrix.h"
+#include "windowing/GraphicContext.h"
 
 #include <array>
 #include <memory>
@@ -45,6 +49,7 @@ public:
   using CGUIFontTTF::RenderCharacter;
 
   std::vector<uint8_t> m_pixels;
+  mutable unsigned int m_buffersCreated{0};
 
 private:
   std::unique_ptr<CTexture> ReallocTexture(unsigned int& newHeight) override
@@ -63,6 +68,11 @@ private:
   {
     m_pixels.assign(pixels, pixels + pitch * (y2 - y1));
     return true;
+  }
+  CVertexBuffer CreateVertexBuffer(const std::vector<SVertex>& vertices) const override
+  {
+    ++m_buffersCreated;
+    return {};
   }
   void DeleteHardwareTexture() override {}
   bool FirstBegin() override { return false; }
@@ -98,6 +108,29 @@ protected:
   CWinSystemBase* m_previousWinSystem{nullptr};
   std::unique_ptr<CTestFont> m_font;
 };
+
+TEST_F(TestGUIFontTTF, FadeAndZoomReuseTextAndShadowBuffers)
+{
+  CGUIFont font("test", 0, 0xffffffff, 0x80000000, 1.0f, 20.0f, m_font.get());
+  const vecText text{U'A', U'B'};
+  auto& context = m_winSystem.GetGfxContext();
+
+  font.DrawText(0, 0, 0, 0, text, 0, 0);
+  ASSERT_EQ(m_font->m_buffersCreated, 2u);
+
+  context.AddTransform(TransformMatrix::CreateFader(0.5f));
+  font.DrawText(0, 0, 0, 0, text, 0, 0);
+  context.RemoveTransform();
+  EXPECT_EQ(m_font->m_buffersCreated, 2u);
+
+  context.AddTransform(TransformMatrix::CreateScaler(1.2f, 1.2f));
+  font.DrawText(0, 0, 0, 0, text, 0, 0);
+  context.RemoveTransform();
+  EXPECT_EQ(m_font->m_buffersCreated, 2u);
+
+  font.DrawText(0, 0, 0x80ffffff, 0, text, 0, 0);
+  EXPECT_EQ(m_font->m_buffersCreated, 3u);
+}
 
 TEST_F(TestGUIFontTTF, MissingSymbolUsesFallback)
 {
@@ -302,4 +335,37 @@ TEST_F(TestGUIFontTTF, FittingLengthKeepsClustersTogether)
     SCOPED_TRACE(maxWidth);
     EXPECT_EQ(m_font->GetFittingLengthInternal(text, maxWidth) % 2, 0u);
   }
+}
+
+TEST_F(TestGUIFontTTF, ScrollingListLabelWaitsWithoutRedrawing)
+{
+  CGUIFont font("test", FONT_STYLE_NORMAL, 0, 0, 1.0f, 20.0f, m_font.get());
+  CLabelInfo info;
+  info.font = &font;
+  CGUIListLabel label(0, 1, 0, 0, 50, 20, info, {}, CGUIControl::FOCUS);
+  label.SetLabel("A title wider than the label");
+  label.SetFocus(true);
+
+  CDirtyRegionList dirtyRegions;
+  label.DoProcess(0, dirtyRegions);
+  ASSERT_FALSE(dirtyRegions.empty());
+  dirtyRegions.clear();
+  for (unsigned int time = 10; time < 1000; time += 10)
+  {
+    label.DoProcess(time, dirtyRegions);
+    ASSERT_TRUE(dirtyRegions.empty()) << time;
+    ASSERT_TRUE(label.IsControlDirty()) << time;
+  }
+  label.DoProcess(1000, dirtyRegions);
+  EXPECT_FALSE(dirtyRegions.empty());
+
+  dirtyRegions.clear();
+  label.SetLabel("Another title wider than the label");
+  label.DoProcess(1100, dirtyRegions);
+  EXPECT_FALSE(dirtyRegions.empty());
+  dirtyRegions.clear();
+  label.DoProcess(2099, dirtyRegions);
+  EXPECT_TRUE(dirtyRegions.empty());
+  label.DoProcess(2100, dirtyRegions);
+  EXPECT_FALSE(dirtyRegions.empty());
 }

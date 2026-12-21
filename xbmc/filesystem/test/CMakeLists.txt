@@ -8,6 +8,7 @@ set(SOURCES TestAddonsPaths.cpp
             TestDiscDirectoryHelper.cpp
             TestFile.cpp
             TestFileCache.cpp
+            TestFileDirectoryFactory.cpp
             TestFileFactory.cpp
             TestFTPParse.cpp
             TestLibraryPaths.cpp
@@ -15,6 +16,7 @@ set(SOURCES TestAddonsPaths.cpp
             TestSourcesDirectory.cpp
             TestVideoDatabaseFile.cpp
             TestCurlHttpClient.cpp
+            TestCurlFile.cpp
             TestZipFile.cpp
             TestZipManager.cpp)
 

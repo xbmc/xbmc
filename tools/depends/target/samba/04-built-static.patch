@@ -54,7 +54,7 @@
          else:
              builtin_target = None
          empty_target = None
-@@ -239,6 +245,15 @@
+@@ -239,6 +246,15 @@
      # separately for the install library and the build library
      if builtin_target:
 -        __t = __SAMBA_SUBSYSTEM_BUILTIN(bld, builtin_target, source,
@@ -71,7 +71,7 @@
                                          deps=deps,
                                          public_deps=public_deps,
                                          includes=includes,
-@@ -245,6 +254,8 @@
+@@ -245,6 +261,8 @@
                                          header_path=header_path,
 -                                        builtin_cflags=builtin_cflags,
 +                                        builtin_cflags=TO_LIST(cflags) + TO_LIST(builtin_cflags) + builtin_extra_cflags,
@@ -81,7 +81,7 @@
 +                                        autoproto=autoproto if obj_target is None else None,
 +                                        autoproto_extra_source=autoproto_extra_source,
                                          local_include=local_include,
-@@ -277,8 +293,13 @@
+@@ -277,8 +295,13 @@
                              __require_builtin_deps=require_builtin_deps,
                              global_include = global_include)
      else:
@@ -96,7 +96,7 @@
                                   __force_empty=True,
                                   __require_builtin_deps=True)
          et.samba_builtin_subsystem = builtin_subsystem
-@@ -321,7 +327,7 @@
+@@ -322,7 +345,7 @@
      if bld.env['ENABLE_RELRO'] is True:
          ldflags.extend(TO_LIST('-Wl,-z,relro,-z,now'))
 
@@ -105,7 +105,7 @@
      if pyext:
          features += ' pyext'
      if pyembed:
-@@ -810,6 +816,11 @@
+@@ -812,6 +835,11 @@
          SET_TARGET_TYPE(bld, modname, 'DISABLED')
          return
 
@@ -137,10 +137,10 @@
                                               group=group,
 --- a/buildtools/wafsamba/samba_deps.py
 +++ b/buildtools/wafsamba/samba_deps.py
-@@ -56,0 +58,2 @@
+@@ -56,0 +57,2 @@
 +        builtin_subsystem = getattr(subsystem, 'samba_builtin_subsystem', None)
 +        builtin_modules = []
-@@ -68,0 +72,8 @@
+@@ -68,0 +71,8 @@
 +                if builtin_subsystem is not None:
 +                    module = bld.get_tgen_by_name(module_name)
 +                    builtin_module = getattr(module, 'samba_builtin_subsystem', None)
@@ -149,12 +149,12 @@
 +                        "Builtin subsystem %s: module %s has no builtin target" %
 +                        (builtin_subsystem.sname, module_name))
 +                    builtin_modules.append(builtin_module.sname)
-@@ -69,0 +81,4 @@
+@@ -69,0 +80,4 @@
 +        if builtin_subsystem is not None:
 +            builtin_subsystem.samba_deps_extended.extend(builtin_modules)
 +            builtin_subsystem.samba_deps_extended = unique_list(
 +                builtin_subsystem.samba_deps_extended)
-@@ -206 +221,3 @@
+@@ -207 +221,3 @@
 -    if sname.endswith('.objlist'):
 +    if sname.endswith('.builtin.objlist'):
 +        sname = sname[0:-16]
@@ -205,7 +205,7 @@
 -                 subsystem='ldb')
 --- a/third_party/heimdal/lib/hcrypto/camellia-ntt.h
 +++ b/third_party/heimdal/lib/hcrypto/camellia-ntt.h
-@@ -35,6 +35,10 @@
+@@ -40,6 +40,10 @@
 
  typedef u32 KEY_TABLE_TYPE[CAMELLIA_TABLE_WORD_LEN];
 

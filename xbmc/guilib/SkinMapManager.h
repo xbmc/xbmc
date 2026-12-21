@@ -13,7 +13,10 @@
 #include <unordered_map>
 #include <vector>
 
-class TiXmlElement;
+namespace tinyxml2
+{
+class XMLElement;
+}
 
 namespace KODI::GUILIB
 {
@@ -69,7 +72,7 @@ public:
    alias another map, optionally with override entries.
    \param node the root element of an includes file
   */
-  void LoadMaps(const TiXmlElement* node);
+  void LoadMaps(const tinyxml2::XMLElement* node);
 
   /*! \brief Look up a value in the named map, following ref chains recursively.
    \param mapName  the skin-defined map to search

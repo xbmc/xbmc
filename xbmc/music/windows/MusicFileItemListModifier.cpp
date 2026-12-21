@@ -80,10 +80,10 @@ void CMusicFileItemListModifier::AddQueuingFolder(CFileItemList& items)
   switch (nodeChildType)
   {
     case NodeType::ARTIST:
-      pItem = std::make_shared<CFileItem>(
-          CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(15103)); // "All Artists"
       musicUrl.AppendPath("-1/");
-      pItem->SetPath(musicUrl.ToString());
+      pItem = std::make_shared<CFileItem>(
+          musicUrl.ToString(),
+          CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(15103)); // "All Artists"
       break;
 
     //  All album related nodes
@@ -91,18 +91,18 @@ void CMusicFileItemListModifier::AddQueuingFolder(CFileItemList& items)
     case NodeType::ALBUM_RECENTLY_PLAYED:
     case NodeType::ALBUM_RECENTLY_ADDED:
     case NodeType::ALBUM_TOP100:
-      pItem = std::make_shared<CFileItem>(
-          CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(15102)); // "All Albums"
       musicUrl.AppendPath("-1/");
-      pItem->SetPath(musicUrl.ToString());
+      pItem = std::make_shared<CFileItem>(
+          musicUrl.ToString(),
+          CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(15102)); // "All Albums"
       break;
 
     //  Disc node
     case NodeType::DISC:
-      pItem = std::make_shared<CFileItem>(
-          CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(38075)); // "All Discs"
       musicUrl.AppendPath("-1/");
-      pItem->SetPath(musicUrl.ToString());
+      pItem = std::make_shared<CFileItem>(
+          musicUrl.ToString(),
+          CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(38075)); // "All Discs"
       break;
 
     default:

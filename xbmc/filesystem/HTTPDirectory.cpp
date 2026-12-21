@@ -184,13 +184,12 @@ bool CHTTPDirectory::GetDirectory(const CURL& url, CFileItemList &items)
       // if same, we consider it as a valid item.
       if (strLinkTemp != ".." && !strLinkTemp.empty() && NameMatchesLink(strNameTemp, strLinkTemp))
       {
-        CFileItemPtr pItem(new CFileItem(strNameTemp));
-        pItem->SetProperty(KODI::ITEM::PROPERTY::IS_HTTP_DIRECTORY, true);
         CURL url2(url);
 
         url2.SetFileName(strBasePath + strLinkBase);
         url2.SetOptions(strLinkOptions);
-        pItem->SetURL(url2);
+        CFileItemPtr pItem(new CFileItem(url2.Get(), strNameTemp));
+        pItem->SetProperty(KODI::ITEM::PROPERTY::IS_HTTP_DIRECTORY, true);
 
         if(URIUtils::HasSlashAtEnd(pItem->GetPath(), true))
           pItem->SetFolder(true);

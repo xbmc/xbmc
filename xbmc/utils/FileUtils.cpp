@@ -49,8 +49,7 @@ using KODI::MEDIA::MediaSection;
 
 bool CFileUtils::DeleteItem(const std::string &strPath)
 {
-  CFileItemPtr item(new CFileItem(strPath));
-  item->SetPath(strPath);
+  CFileItemPtr item(new CFileItem(strPath, strPath));
   item->SetFolder(URIUtils::HasSlashAtEnd(strPath));
   item->Select(true);
   return DeleteItem(item);

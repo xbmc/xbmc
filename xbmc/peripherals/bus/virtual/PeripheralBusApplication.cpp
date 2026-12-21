@@ -97,8 +97,8 @@ void CPeripheralBusApplication::GetDirectory(const std::string& strPath, CFileIt
       if (!controller)
         controller = CServiceBroker::GetGameControllerManager().GetDefaultKeyboard();
 
-      std::shared_ptr<CFileItem> item = std::make_shared<CFileItem>(peripheral->DeviceName());
-      item->SetPath(peripheral->FileLocation());
+      std::shared_ptr<CFileItem> item =
+          std::make_shared<CFileItem>(peripheral->FileLocation(), peripheral->DeviceName());
       item->SetProperty("bus", PeripheralTypeTranslator::BusTypeToString(m_type));
       item->SetProperty("location", peripheral->Location());
       item->SetProperty("class", PeripheralTypeTranslator::TypeToString(peripheral->Type()));
@@ -116,8 +116,8 @@ void CPeripheralBusApplication::GetDirectory(const std::string& strPath, CFileIt
       if (!controller)
         controller = CServiceBroker::GetGameControllerManager().GetDefaultMouse();
 
-      std::shared_ptr<CFileItem> item = std::make_shared<CFileItem>(peripheral->DeviceName());
-      item->SetPath(peripheral->FileLocation());
+      std::shared_ptr<CFileItem> item =
+          std::make_shared<CFileItem>(peripheral->FileLocation(), peripheral->DeviceName());
       item->SetProperty("bus", PeripheralTypeTranslator::BusTypeToString(m_type));
       item->SetProperty("location", peripheral->Location());
       item->SetProperty("class", PeripheralTypeTranslator::TypeToString(peripheral->Type()));

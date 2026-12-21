@@ -46,6 +46,8 @@ CDialogGameSaves::CDialogGameSaves()
 {
 }
 
+CDialogGameSaves::~CDialogGameSaves() = default;
+
 bool CDialogGameSaves::OnMessage(CGUIMessage& message)
 {
   switch (message.GetMessage())

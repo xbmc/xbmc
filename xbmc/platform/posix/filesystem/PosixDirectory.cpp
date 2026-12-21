@@ -60,39 +60,38 @@ bool CPosixDirectory::GetDirectory(const CURL& url, CFileItemList& items)
       std::string itemPath(root + name);
       std::string itemLabel(name);
       CCharsetConverter::unknownToUTF8(itemLabel);
-      const auto& item = fileItems.emplace_back(std::make_shared<CFileItem>(itemLabel));
 
       // Unix-based readdir implementations may return an incorrect dirent.d_ino value that
       // is not equal to the (correct) stat() obtained one. In this case the file type
       // could not be determined and the value of dirent.d_type is set to DT_UNKNOWN.
       // In order to get a correct value we have to incur the cost of calling stat.
       bool isDir = entry->d_type == DT_DIR;
-      if (entry->d_type == DT_UNKNOWN || entry->d_type == DT_LNK ||
-          !(m_flags & DIR_FLAG_NO_FILE_INFO))
-      {
-        if (stat(itemPath.c_str(), &buffer) == 0)
-        {
-          isDir = S_ISDIR(buffer.st_mode);
-
-          KODI::TIME::FileTime fileTime;
-          KODI::TIME::FileTime localTime;
-          KODI::TIME::TimeTToFileTime(buffer.st_mtime, &fileTime);
-          KODI::TIME::FileTimeToLocalFileTime(&fileTime, &localTime);
-
-          item->SetDateTime(localTime);
-          item->SetSize(isDir ? 0 : buffer.st_size);
-
-          // raw values; the DateTime above is local-time converted
-          item->SetProperty(DIR_PROPERTY_STAT_MTIME, static_cast<int64_t>(buffer.st_mtime));
-          item->SetProperty(DIR_PROPERTY_STAT_CTIME, static_cast<int64_t>(buffer.st_ctime));
-        }
-      }
+      const bool hasStat{(entry->d_type == DT_UNKNOWN || entry->d_type == DT_LNK ||
+                          !(m_flags & DIR_FLAG_NO_FILE_INFO)) &&
+                         stat(itemPath.c_str(), &buffer) == 0};
+      if (hasStat)
+        isDir = S_ISDIR(buffer.st_mode);
 
       if (isDir)
         itemPath.push_back('/');
 
+      const auto& item = fileItems.emplace_back(std::make_shared<CFileItem>(itemPath, itemLabel));
       item->SetFolder(isDir);
-      item->SetPath(itemPath);
+
+      if (hasStat)
+      {
+        KODI::TIME::FileTime fileTime;
+        KODI::TIME::FileTime localTime;
+        KODI::TIME::TimeTToFileTime(buffer.st_mtime, &fileTime);
+        KODI::TIME::FileTimeToLocalFileTime(&fileTime, &localTime);
+
+        item->SetDateTime(localTime);
+        item->SetSize(isDir ? 0 : buffer.st_size);
+
+        // raw values; the DateTime above is local-time converted
+        item->SetProperty(DIR_PROPERTY_STAT_MTIME, static_cast<int64_t>(buffer.st_mtime));
+        item->SetProperty(DIR_PROPERTY_STAT_CTIME, static_cast<int64_t>(buffer.st_ctime));
+      }
 
       if (name.starts_with('.'))
         item->SetProperty("file:hidden", true);

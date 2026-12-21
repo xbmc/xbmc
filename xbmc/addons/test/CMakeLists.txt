@@ -1,7 +1,9 @@
 set(SOURCES TestAddonBuilder.cpp
             TestAddonDatabase.cpp
             TestAddonInfoBuilder.cpp
+            TestAddonInstaller.cpp
             TestAddonVersion.cpp
+            TestGetDepsRecursive.cpp
             TestRepository.cpp
             TestResource.cpp
             TestScraper.cpp

@@ -346,8 +346,8 @@ void CPeripheralAddon::GetDirectory(const std::string& strPath, CFileItemList& i
     if (peripheral->IsHidden())
       continue;
 
-    CFileItemPtr peripheralFile(new CFileItem(peripheral->DeviceName()));
-    peripheralFile->SetPath(peripheral->FileLocation());
+    CFileItemPtr peripheralFile(
+        new CFileItem(peripheral->FileLocation(), peripheral->DeviceName()));
     peripheralFile->SetProperty("vendor", peripheral->VendorIdAsString());
     peripheralFile->SetProperty("product", peripheral->ProductIdAsString());
     peripheralFile->SetProperty(
@@ -881,6 +881,7 @@ void CPeripheralAddon::UpdateBatteries()
       CLog::LogF(LOGDEBUG, "{}: battery {} percent, state {}", joystick->DeviceName(),
                  battery.level, static_cast<int>(battery.state));
       joystick->SetBattery(battery);
+      m_manager.SetChanged();
     }
   }
 }

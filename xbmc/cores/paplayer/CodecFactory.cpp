@@ -57,7 +57,7 @@ ICodec* CodecFactory::CreateCodecDemux(const CFileItem& file, unsigned int filec
       if (addonInfo.first == ADDON::AddonType::AUDIODECODER)
       {
         std::unique_ptr<CAudioDecoder> result = std::make_unique<CAudioDecoder>(addonInfo.second);
-        if (!result->CreateDecoder() && result->SupportsFile(file.GetPath()))
+        if (!result->CreateDecoder() && result->SupportsFile(file.GetDynPath()))
           continue;
 
         return result.release();

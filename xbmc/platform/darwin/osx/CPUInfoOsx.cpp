@@ -97,6 +97,8 @@ CCPUInfoOsx::CCPUInfoOsx() : m_resourceCounter(new CPosixResourceCounter())
     m_cpuFeatures |= CPU_FEATURE_MMX2;
 }
 
+CCPUInfoOsx::~CCPUInfoOsx() = default;
+
 int CCPUInfoOsx::GetUsedPercentage()
 {
   if (!m_nextUsedReadTime.IsTimePast())

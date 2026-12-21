@@ -130,12 +130,6 @@ void CApplicationPlay::GetOptionsAndUpdateItem()
           VIDEO::IsVideoDb(m_item))
         path = videoInfoTagPath;
     }
-    else if (m_item.HasProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL) &&
-             URIUtils::IsPlugin(
-                 m_item.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString()))
-    {
-      path = m_item.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString();
-    }
 
     // Note that we need to load the tag from database also if the item already has a tag,
     // because for example the (full) video info for strm files will be loaded here.

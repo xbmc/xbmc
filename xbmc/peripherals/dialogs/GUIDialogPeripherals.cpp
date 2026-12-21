@@ -119,6 +119,7 @@ void CGUIDialogPeripherals::Show(CPeripherals& manager)
         pSettingsDialog->SetProperty("class", pItem->GetProperty("class"));
         pSettingsDialog->SetProperty("version", pItem->GetProperty("version"));
         pSettingsDialog->SetProperty("battery", pItem->GetProperty("battery"));
+        pSettingsDialog->SetProperty("batterystate", pItem->GetProperty("batterystate"));
 
         // Open settings dialog
         pSettingsDialog->SetFileItem(pItem.get());
@@ -197,6 +198,8 @@ void CGUIDialogPeripherals::UpdatePeripheralsSync()
       continue;
 
     const PeripheralBattery battery = peripheral->GetBattery();
+    item->SetProperty("batterystate",
+                      PeripheralTypeTranslator::BatteryStateToString(battery.state));
     if (battery.state == PeripheralBatteryState::WIRED)
     {
       // "Wired"

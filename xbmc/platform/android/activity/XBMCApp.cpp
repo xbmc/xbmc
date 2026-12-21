@@ -101,6 +101,7 @@
 #include <androidjni/MediaStore.h>
 #include <androidjni/NetworkInfo.h>
 #include <androidjni/PackageManager.h>
+#include <androidjni/PowerManager.h>
 #include <androidjni/Resources.h>
 #include <androidjni/System.h>
 #include <androidjni/SystemClock.h>
@@ -109,6 +110,7 @@
 #include <androidjni/View.h>
 #include <androidjni/Window.h>
 #include <androidjni/WindowManager.h>
+#include <androidjni/jutils-details.hpp>
 #include <crossguid/guid.hpp>
 #include <dlfcn.h>
 #include <jni.h>
@@ -309,6 +311,15 @@ public:
 private:
   std::function<void()> m_function;
 };
+
+bool isDeviceInteractive()
+{
+  CJNIPowerManager powerManager = CXBMCApp::getSystemService(CJNIContext::POWER_SERVICE);
+  if (!powerManager)
+    return false;
+
+  return powerManager.isInteractive();
+}
 } // namespace
 
 void CXBMCApp::onResume()
@@ -1384,6 +1395,12 @@ void CXBMCApp::onReceive(CJNIIntent intent)
     // screen but it is actually sent in response to changes in the overall interactive state of
     // the device.
     CLog::Log(LOGINFO, "Got device sleep intent");
+    if (isDeviceInteractive())
+    {
+      CLog::Log(LOGINFO, "Ignoring stale sleep intent while device is interactive");
+      return;
+    }
+    m_wakeUp = false;
     OnSleep();
   }
   else if (action == CJNIIntent::ACTION_MEDIA_BUTTON)
@@ -1556,7 +1573,7 @@ void CXBMCApp::HandleIntent(CJNIIntent intent)
               });
           if (!CGUIDialogBusy::Wait(&getTag, 100, true) || g_application.IsStopping())
             return;
-          item->SetPath(item->GetVideoInfoTag()->m_strFileNameAndPath);
+          item->SetDynPath(item->GetVideoInfoTag()->m_strFileNameAndPath);
         }
 
         CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PLAY, 0, 0,

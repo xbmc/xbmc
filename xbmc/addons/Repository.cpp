@@ -125,11 +125,16 @@ CRepository::CRepository(const AddonInfoPtr& addonInfo) : CAddon(addonInfo, Addo
 
   const bool firstBuild{IsFirstBuild(ID(), Version())};
 
+  bool gatedOut = false;
+  bool malformed = false;
   for (const auto& [_, addonExtensions] : Type(AddonType::REPOSITORY)->GetElements("dir"))
   {
     auto dir = ParseDirConfiguration(addonExtensions, firstBuild);
     if (!dir)
+    {
+      malformed = true;
       continue;
+    }
     if (firstBuild && dir->hashType == CDigest::Type::MD5)
     {
       CLog::LogF(LOGWARNING, "Repository has MD5 hashes enabled - this hash function is broken and "
@@ -138,7 +143,10 @@ CRepository::CRepository(const AddonInfoPtr& addonInfo) : CAddon(addonInfo, Addo
     if ((dir->minversion.empty() || version >= dir->minversion) &&
         (dir->maxversion.empty() || version <= dir->maxversion))
       m_dirs.emplace_back(std::move(*dir));
+    else
+      gatedOut = true;
   }
+  m_excludesThisVersion = m_dirs.empty() && gatedOut && !malformed;
 
   if (!firstBuild)
   {
@@ -282,43 +290,92 @@ CRepository::FetchStatus CRepository::FetchIfChanged(std::string_view oldChecksu
                                                      int& recheckAfter) const
 {
   checksum = "";
-  std::vector<std::tuple<RepositoryDirInfo const&, std::string>> dirChecksums;
+
+  // Digests are stored per directory, separated by newlines (digests cannot
+  // contain whitespace). A directory whose checksum cannot be fetched keeps its
+  // previous digest for the change comparison only; the stored checksum records
+  // an empty digest so its content is fetched again once it responds.
+  const std::vector<std::string> oldDigests = StringUtils::Split(oldChecksum, '\n');
+
+  struct DirState
+  {
+    RepositoryDirInfo const* dir;
+    std::string digest;
+    std::string compareDigest;
+    bool fetched = false;
+  };
+  std::vector<DirState> states;
   std::vector<int> recheckAfterTimes;
 
+  size_t dirIndex = 0;
   for (const auto& dir : m_dirs)
   {
-    if (!dir.checksum.empty())
+    if (dir.checksum.empty())
+      continue;
+
+    DirState state{&dir, {}, {}, false};
+    std::string part;
+    int recheckAfterThisDir;
+    if (FetchChecksum(dir.checksum, part, recheckAfterThisDir) && !part.empty())
     {
-      std::string part;
-      int recheckAfterThisDir;
-      if (!FetchChecksum(dir.checksum, part, recheckAfterThisDir))
-      {
-        recheckAfter = 1 * 60 * 60; // retry after 1 hour
-        CLog::Log(LOGERROR, "CRepository: failed read '{}'", dir.checksum);
-        return FetchStatus::FETCH_ERROR;
-      }
-      dirChecksums.emplace_back(dir, part);
+      state.digest = part;
+      state.compareDigest = part;
+      state.fetched = true;
       recheckAfterTimes.push_back(recheckAfterThisDir);
-      checksum += part;
     }
+    else
+    {
+      // Each directory lists its own add-ons with no fallback between them, so an
+      // unreachable directory's add-ons drop out until it responds again
+      CLog::Log(LOGWARNING, "CRepository: failed read '{}'", dir.checksum);
+      if (dirIndex < oldDigests.size())
+        state.compareDigest = oldDigests[dirIndex];
+    }
+    states.push_back(std::move(state));
+    dirIndex++;
   }
 
-  // Default interval: 24 h
-  recheckAfter = 24 * 60 * 60;
-  if (dirChecksums.size() == m_dirs.size() && !dirChecksums.empty())
+  if (states.empty())
   {
-    // Use smallest update interval out of all received (individual intervals per directory are
-    // not possible)
-    recheckAfter = *std::ranges::min_element(recheckAfterTimes);
-    // If all directories have checksums and they match the last one, nothing has changed
-    if (dirChecksums.size() == m_dirs.size() && oldChecksum == checksum)
-      return FetchStatus::NOT_MODIFIED;
+    recheckAfter = 24 * 60 * 60;
+    return FetchStatus::OK;
   }
 
-  for (const auto& [repoInfo, digest] : dirChecksums)
+  if (recheckAfterTimes.empty())
   {
+    recheckAfter = 1 * 60 * 60; // retry after 1 hour
+    return FetchStatus::FETCH_ERROR;
+  }
+
+  std::string compareChecksum;
+  for (size_t i = 0; i < states.size(); i++)
+  {
+    if (i)
+    {
+      checksum += '\n';
+      compareChecksum += '\n';
+    }
+    checksum += states[i].digest;
+    compareChecksum += states[i].compareDigest;
+  }
+
+  // Use the smallest interval received (individual intervals per directory are not possible)
+  recheckAfter = *std::ranges::min_element(recheckAfterTimes);
+  if (recheckAfterTimes.size() < states.size())
+  {
+    // A directory is unreachable, retry sooner so its content is not stale for long
+    recheckAfter = std::min(recheckAfter, 1 * 60 * 60);
+  }
+  // If the checksums match the last ones, nothing has changed
+  if (oldChecksum == compareChecksum)
+    return FetchStatus::NOT_MODIFIED;
+
+  for (const auto& state : states)
+  {
+    if (!state.fetched)
+      continue;
     std::vector<AddonInfoPtr> tmp;
-    if (!FetchIndex(repoInfo, digest, tmp))
+    if (!FetchIndex(*state.dir, state.digest, tmp))
       return FetchStatus::FETCH_ERROR;
     addons.insert(addons.end(), tmp.begin(), tmp.end());
   }

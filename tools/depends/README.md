@@ -58,4 +58,6 @@ Paths below are examples. If you want to build Kodi, follow our **[build guides]
 **Native**
 `./configure --with-toolchain=/usr --prefix=/opt/xbmc-deps --host=x86_64-linux-gnu --with-rendersystem=gl`
 
+The windowing platforms to build the dependencies for default to the host's. Choose them with `--with-target-platform`, e.g. `--with-target-platform="wayland"`.
+
 Cross compiling is a PITA.

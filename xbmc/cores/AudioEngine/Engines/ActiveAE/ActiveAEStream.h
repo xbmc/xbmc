@@ -149,7 +149,7 @@ protected:
   friend class CActiveAE;
   friend class CEngineStats;
   CActiveAEStream(AEAudioFormat *format, unsigned int streamid, CActiveAE *ae);
-  ~CActiveAEStream() override = default;
+  ~CActiveAEStream() override;
   void FadingFinished();
   void IncFreeBuffers();
   void DecFreeBuffers();
@@ -283,8 +283,8 @@ protected:
   CSyncError m_syncError;
   double m_lastSyncError;
   CAESyncInfo::AESyncState m_syncState;
-  // Whether late audio was left to the player's clock and no error was averaged since
-  bool m_lateStartHandedOver{false};
+  // Whether the start error was left to the player's clock and no error was averaged since
+  bool m_startHandedOver{false};
 };
 }
 

@@ -18,6 +18,7 @@
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "interfaces/AnnouncementManager.h"
+#include "media/MediaType.h"
 #include "platform/Filesystem.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
@@ -642,7 +643,7 @@ namespace
 //! (see its ApplyPlaylistDetails()): the paths in the tag point at the playlist too
 void PickPlaylist(CFileItem& item, const std::string& playlist)
 {
-  item.SetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL, item.GetDynPath());
+  item.SetProperty(ITEM::PROPERTY::UNRESOLVED_PATH, item.GetDynPath());
   item.SetDynPath(playlist);
   item.GetVideoInfoTag()->SetFileNameAndPath(playlist);
 }
@@ -884,4 +885,99 @@ TEST_F(TestDiscMainTitleSave, AnEpisodeMovesToItsPlaylistLeavingTheOtherOnTheIma
   EXPECT_EQ(664.0, first.GetVideoInfoTag()->GetResumePoint().timeInSeconds);
   const CFileItem second{Listed(VideoDbContentType::EPISODES, idEpisodes[1])};
   EXPECT_EQ(m_image, second.GetVideoInfoTag()->m_strFileNameAndPath);
+}
+
+namespace
+{
+std::shared_ptr<CFileItem> UpdatedItem(const std::string& path,
+                                       MEDIA::TYPE type,
+                                       int oldDbId,
+                                       int newDbId,
+                                       int oldShowId = -1,
+                                       int newShowId = -1)
+{
+  auto item{std::make_shared<CFileItem>(path, path.ends_with('/'))};
+  item->GetVideoInfoTag()->SetMediaType(type);
+  item->GetVideoInfoTag()->m_iDbId = newDbId;
+  item->GetVideoInfoTag()->m_iIdShow = newShowId;
+  return VIDEO::UTILS::UpdateMediaId(item, oldDbId, oldShowId);
+}
+} // namespace
+
+TEST(TestVideoUtils, UpdateMediaIdPutsTheNewIdInThePath)
+{
+  using enum MEDIA::TYPE;
+  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1", MOVIE, 1, 6)->GetPath(),
+            "videodb://movies/titles/6");
+  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1?xsp=%7B%7D", MOVIE, 1, 6)->GetPath(),
+            "videodb://movies/titles/6?xsp=%7B%7D");
+  EXPECT_EQ(UpdatedItem("videodb://tvshows/titles/2/", TV_SHOW, 2, 7)->GetPath(),
+            "videodb://tvshows/titles/7/");
+  EXPECT_EQ(UpdatedItem("videodb://tvshows/titles/2/1/3", EPISODE, 3, 8)->GetPath(),
+            "videodb://tvshows/titles/2/1/8");
+  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1/-2/", MOVIE, 1, 6)->GetPath(),
+            "videodb://movies/titles/6/-2/");
+  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1/1/5?assetType=1", MOVIE, 1, 6)->GetPath(),
+            "videodb://movies/titles/6/1/5?assetType=1");
+  EXPECT_EQ(UpdatedItem("videodb://movies/genres/1/1", MOVIE, 1, 6)->GetPath(),
+            "videodb://movies/genres/1/6");
+  EXPECT_EQ(UpdatedItem("videodb://movies/titles/42.mkv?showinfo=true", MOVIE, 42, 43)->GetPath(),
+            "videodb://movies/titles/43.mkv?showinfo=true");
+  EXPECT_EQ(UpdatedItem("videodb://tvshows/titles/2/1/", SEASON, 1, 4, 2, 7)->GetPath(),
+            "videodb://tvshows/titles/7/1/");
+}
+
+TEST(TestVideoUtils, UpdateMediaIdKeepsAPathWithoutTheOldId)
+{
+  using enum MEDIA::TYPE;
+  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1", MOVIE, 1, 1)->GetPath(),
+            "videodb://movies/titles/1");
+  EXPECT_EQ(UpdatedItem("videodb://tvshows/titles/2/1/", SEASON, 1, 4, 2, 2)->GetPath(),
+            "videodb://tvshows/titles/2/1/");
+  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1", MOVIE, -1, 6)->GetPath(),
+            "videodb://movies/titles/1");
+  EXPECT_EQ(UpdatedItem("/movies/film.mkv", MOVIE, 1, 6)->GetPath(), "/movies/film.mkv");
+}
+
+//! A DVD played from the drive, which CAutorun::RunDisc plays as the drive's VIDEO_TS.IFO with the
+//! disc's id as its tag's path
+class TestDiscInDriveSave : public TestDiscMainTitleSave
+{
+protected:
+  //! Loads what is saved against the disc's id, as CApplicationPlay does, and saves its state when
+  //! playback stops at \p seconds, or finishes if that is negative
+  //! \return the play count of the saved item, which the listings are updated with
+  int PlayDvd(double seconds)
+  {
+    CFileItem item{m_dvd, false};
+    item.GetVideoInfoTag()->m_strFileNameAndPath = m_discId;
+    m_db.LoadVideoInfo(m_discId, *item.GetVideoInfoTag());
+
+    CBookmark bookmark;
+    bookmark.timeInSeconds = seconds;
+    bookmark.totalTimeInSeconds = 7461.0;
+    CSaveFileState::DoWork(item, bookmark, seconds < 0.0);
+    return item.GetVideoInfoTag()->GetPlayCount();
+  }
+
+  const std::string m_dvd{"/TestDiscInDriveSave/VIDEO_TS/VIDEO_TS.IFO"};
+  const std::string m_discId{"removable://TestDiscInDriveSave_1234"};
+};
+
+TEST_F(TestDiscInDriveSave, ADvdKeepsCountingItsPlaysOnTheDrivesFile)
+{
+  CDateTime lastPlayed;
+  lastPlayed.SetFromDBDateTime("2026-01-01 20:00:00");
+  m_db.SetPlayCount(CFileItem{m_dvd, false}, 2, lastPlayed);
+
+  // Stopping part way gives the disc's id a file of its own, for its resume point
+  PlayDvd(664.0);
+  EXPECT_EQ(3, PlayDvd(-1.0));
+  EXPECT_EQ(3, m_db.GetPlayCount(m_dvd));
+
+  EXPECT_EQ(3, PlayDvd(100.0));
+  EXPECT_EQ(3, m_db.GetPlayCount(m_dvd));
+  CBookmark resumePoint;
+  ASSERT_TRUE(m_db.GetResumeBookMark(m_discId, resumePoint));
+  EXPECT_EQ(100.0, resumePoint.timeInSeconds);
 }

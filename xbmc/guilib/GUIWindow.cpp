@@ -28,6 +28,7 @@
 #include "utils/ColorUtils.h"
 #include "utils/StringUtils.h"
 #include "utils/Variant.h"
+#include "utils/XBMCTinyXML2.h"
 #include "utils/XMLUtils.h"
 #include "utils/log.h"
 #include "windowing/WinSystem.h"
@@ -36,6 +37,42 @@
 #include <ranges>
 
 using namespace KODI;
+
+namespace
+{
+std::unique_ptr<TiXmlElement> ToTinyXML(const tinyxml2::XMLElement& element)
+{
+  auto copy = std::make_unique<TiXmlElement>(element.Value());
+  for (const tinyxml2::XMLAttribute* attribute = element.FirstAttribute(); attribute;
+       attribute = attribute->Next())
+    copy->SetAttribute(attribute->Name(), attribute->Value());
+
+  for (const tinyxml2::XMLNode* child = element.FirstChild(); child; child = child->NextSibling())
+  {
+    if (const tinyxml2::XMLElement* childElement = child->ToElement())
+    {
+      copy->LinkEndChild(ToTinyXML(*childElement).release());
+    }
+    else if (const tinyxml2::XMLText* text = child->ToText())
+    {
+      auto textCopy = std::make_unique<TiXmlText>(text->Value());
+      textCopy->SetCDATA(text->CData());
+      copy->LinkEndChild(textCopy.release());
+    }
+    else if (child->ToComment())
+    {
+      copy->LinkEndChild(std::make_unique<TiXmlComment>(child->Value()).release());
+    }
+    else if (child->ToUnknown())
+    {
+      auto unknownCopy = std::make_unique<TiXmlUnknown>();
+      unknownCopy->SetValue(child->Value());
+      copy->LinkEndChild(unknownCopy.release());
+    }
+  }
+  return copy;
+}
+} // namespace
 
 bool CGUIWindow::icompare::operator()(const std::string &s1, const std::string &s2) const
 {
@@ -127,20 +164,21 @@ bool CGUIWindow::Load(const std::string& strFileName, bool bContainsPath)
 bool CGUIWindow::LoadXML(const std::string &strPath, const std::string &strLowerPath)
 {
   // load window xml if we don't have it stored yet
-  if (!m_windowXMLRootElement)
+  if (!m_windowXML)
   {
-    CXBMCTinyXML xmlDoc;
+    auto xmlDoc = std::make_unique<CXBMCTinyXML2>();
     std::string strPathLower = strPath;
     StringUtils::ToLower(strPathLower);
-    if (!xmlDoc.LoadFile(strPath) && !xmlDoc.LoadFile(strPathLower) && !xmlDoc.LoadFile(strLowerPath))
+    if (!xmlDoc->LoadFile(strPath) && !xmlDoc->LoadFile(strPathLower) &&
+        !xmlDoc->LoadFile(strLowerPath))
     {
-      CLog::Log(LOGERROR, "Unable to load window XML: {}. Line {}\n{}", strPath, xmlDoc.ErrorRow(),
-                xmlDoc.ErrorDesc());
+      CLog::Log(LOGERROR, "Unable to load window XML: {}. Line {}\n{}", strPath,
+                xmlDoc->ErrorLineNum(), xmlDoc->ErrorStr());
       return false;
     }
 
     // xml need a <window> root element
-    if (!StringUtils::EqualsNoCase(xmlDoc.RootElement()->Value(), "window"))
+    if (!StringUtils::EqualsNoCase(xmlDoc->RootElement()->Value(), "window"))
     {
       CLog::Log(LOGERROR, "XML file {} does not contain a <window> root element",
                 GetProperty("xmlfile").asString());
@@ -148,29 +186,37 @@ bool CGUIWindow::LoadXML(const std::string &strPath, const std::string &strLower
     }
 
     // store XML for further processing if window's load type is LOAD_EVERY_TIME or a reload is needed
-    m_windowXMLRootElement.reset(static_cast<TiXmlElement*>(xmlDoc.RootElement()->Clone()));
+    m_windowXML = std::move(xmlDoc);
   }
   else
     CLog::Log(LOGDEBUG, "Using already stored xml root node for {}", strPath);
 
-  return Load(Prepare(m_windowXMLRootElement).get());
+  const std::unique_ptr<CXBMCTinyXML2> preparedXML = Prepare(*m_windowXML);
+  if (!preparedXML)
+    return false;
+
+  //! @todo Remove the conversion when Load() reads tinyxml2
+  return Load(ToTinyXML(*preparedXML->RootElement()).get());
 }
 
-std::unique_ptr<TiXmlElement> CGUIWindow::Prepare(const std::unique_ptr<TiXmlElement>& rootElement)
+std::unique_ptr<CXBMCTinyXML2> CGUIWindow::Prepare(const CXBMCTinyXML2& windowXML)
 {
+  const tinyxml2::XMLElement* rootElement = windowXML.RootElement();
   if (!rootElement)
     return nullptr;
 
   // copy the root element as we will manipulate it
-  auto preparedRoot = std::make_unique<TiXmlElement>(*rootElement);
+  auto preparedXML = std::make_unique<CXBMCTinyXML2>();
+  tinyxml2::XMLElement* preparedRoot =
+      preparedXML->InsertEndChild(rootElement->DeepClone(preparedXML.get()))->ToElement();
 
   // Resolve any includes, constants, expressions that may be present
   // and save include's conditions to the given map
   auto skin = CServiceBroker::GetGUI()->GetSkinInfo();
   if (skin)
-    skin->ResolveIncludes(preparedRoot.get(), &m_xmlIncludeConditions);
+    skin->ResolveIncludes(preparedRoot, &m_xmlIncludeConditions);
 
-  return preparedRoot;
+  return preparedXML;
 }
 
 bool CGUIWindow::Load(TiXmlElement *pRootElement)
@@ -831,7 +877,7 @@ void CGUIWindow::FreeResources(bool forceUnload /*= false */)
   if (m_loadType == LOAD_EVERY_TIME || forceUnload) ClearAll();
   if (forceUnload)
   {
-    m_windowXMLRootElement.reset();
+    m_windowXML.reset();
     m_xmlIncludeConditions.clear();
   }
 }

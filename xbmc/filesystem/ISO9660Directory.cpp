@@ -50,18 +50,16 @@ bool CISO9660Directory::GetDirectory(const CURL& url, CFileItemList& items)
       {
         if (filename != "." && filename != "..")
         {
-          CFileItemPtr pItem(new CFileItem(filename));
           std::string strDir(strRoot + filename);
           URIUtils::AddSlashAtEnd(strDir);
-          pItem->SetPath(strDir);
+          CFileItemPtr pItem(new CFileItem(strDir, filename));
           pItem->SetFolder(true);
           items.Add(pItem);
         }
       }
       else
       {
-        CFileItemPtr pItem(new CFileItem(filename));
-        pItem->SetPath(strRoot + filename);
+        CFileItemPtr pItem(new CFileItem(strRoot + filename, filename));
         pItem->SetFolder(false);
         pItem->SetSize(file->p_stat->size);
         items.Add(pItem);

@@ -23,7 +23,7 @@ class CGUIDialogPVRItemsViewBase : public CGUIDialog
 public:
   CGUIDialogPVRItemsViewBase() = delete;
   CGUIDialogPVRItemsViewBase(int id, const std::string& xmlFile);
-  ~CGUIDialogPVRItemsViewBase() override = default;
+  ~CGUIDialogPVRItemsViewBase() override;
 
   void OnWindowLoaded() override;
   void OnWindowUnload() override;

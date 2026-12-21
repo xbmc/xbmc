@@ -41,9 +41,9 @@ bool CMusicFileDirectory::GetDirectory(const CURL& url, CFileItemList &items)
     std::string strLabel = StringUtils::Format(
         "{} - {} {:02}", strFileName,
         CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(554), i + 1);
-    CFileItemPtr pItem(new CFileItem(strLabel));
-    strLabel = StringUtils::Format("{}{}-{}.{}", strPath, strFileName, i + 1, m_strExt);
-    pItem->SetPath(strLabel);
+    const std::string strFile{
+        StringUtils::Format("{}{}-{}.{}", strPath, strFileName, i + 1, m_strExt)};
+    CFileItemPtr pItem(new CFileItem(strFile, strLabel));
 
     /*
      * Try fist to load tag about related stream track. If them fails or not
@@ -51,7 +51,7 @@ bool CMusicFileDirectory::GetDirectory(const CURL& url, CFileItemList &items)
      * are all the same).
      */
     MUSIC_INFO::CMusicInfoTag tag;
-    if (Load(strLabel, tag, nullptr))
+    if (Load(strFile, tag, nullptr))
       *pItem->GetMusicInfoTag() = tag;
     else if (m_tag.Loaded())
       *pItem->GetMusicInfoTag() = m_tag;

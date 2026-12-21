@@ -126,6 +126,14 @@ TEST(TestDAVCommon, StatResponseSkipsNon200Propstat)
   EXPECT_FALSE(CDAVCommon::ParseDavStatResponse(response, st));
 }
 
+TEST(TestDAVCommon, DirectoryResponseReturnsHref)
+{
+  CFileItem item;
+  EXPECT_EQ("/dav/x", CDAVCommon::ParseDavDirectoryResponse(
+                          FirstResponse(StatResponseXml("<D:resourcetype/>").c_str()), item));
+  EXPECT_TRUE(item.GetPath().empty());
+}
+
 TEST(TestDAVCommon, DirectoryResponseSetsMtimeOnlyWithCompleteStat)
 {
   const char* fileProps = "<D:resourcetype/><D:getcontentlength>10</D:getcontentlength>"

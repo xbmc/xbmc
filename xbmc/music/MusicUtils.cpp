@@ -652,14 +652,8 @@ void ShowToastNotification(const CFileItem& item, int titleId)
 
 std::string GetMusicDbItemPath(const CFileItem& item)
 {
-  std::string path = item.GetPath();
-  if (!URIUtils::IsMusicDb(path))
-    path = item.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString();
-
-  if (URIUtils::IsMusicDb(path))
-    return path;
-
-  return {};
+  const std::string& path{item.GetPath()};
+  return URIUtils::IsMusicDb(path) ? path : std::string{};
 }
 
 void AddItemToPlayListAndPlay(const std::shared_ptr<CFileItem>& itemToQueue,

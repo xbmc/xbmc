@@ -40,6 +40,7 @@ PS_INPUT VS(VS_INPUT input)
   output.tex2 = input.tex2 - clipDist * m_texStep2;
   
   output.color = input.color;
+  output.color.a = saturate(input.color.a * opacity);
   
   return output;
 }

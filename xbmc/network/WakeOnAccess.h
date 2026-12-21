@@ -54,6 +54,7 @@ public:
 
 private:
   CWakeOnAccess();
+  ~CWakeOnAccess() override;
   std::string GetSettingFile();
   void LoadFromXML();
   void SaveToXML();

@@ -953,7 +953,7 @@ bool CBlurayDirectory::GetDirectory(const CURL& url, CFileItemList& items)
   // (so properly recognised in cache as bluray:// files for CFile:Exists() etc..)
   CURL url3{m_url};
   const std::string baseFileName{url3.GetFileName()};
-  for (const auto& item : items)
+  for (auto& item : items)
   {
     std::string path{item->GetPath()};
     URIUtils::RemoveSlashAtEnd(path);
@@ -963,12 +963,11 @@ bool CBlurayDirectory::GetDirectory(const CURL& url, CFileItemList& items)
       URIUtils::AddSlashAtEnd(fileName);
 
     url3.SetFileName(URIUtils::AddFileToFolder(baseFileName, fileName));
-    item->SetPath(url3.Get());
+    item = std::make_shared<CFileItem>(*item, url3.Get());
   }
 
   url3.SetFileName("menu");
-  const std::shared_ptr<CFileItem> item{std::make_shared<CFileItem>()};
-  item->SetPath(url3.Get());
+  const std::shared_ptr<CFileItem> item{std::make_shared<CFileItem>(url3.Get(), "")};
   items.Add(item);
 
   return true;

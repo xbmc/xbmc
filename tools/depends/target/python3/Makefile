@@ -12,7 +12,8 @@ DEPS = ../../Makefile.include Makefile PYTHON3-VERSION ../../download-files.incl
                                  21-wasm-em-js-deps.patch \
                                  22-wasm-trampoline-static.patch \
                                  23-wasm-static-linking.patch \
-                                 24-wasm-optional-reference-types.patch
+                                 24-wasm-optional-reference-types.patch \
+                                 25-socket-netdb-lock.patch
 
 ifeq ($(findstring apple-darwin, $(HOST)), apple-darwin)
   ifeq ($(OS), darwin_embedded)
@@ -143,6 +144,8 @@ all: .installed-$(PLATFORM)
 	cd $(PLATFORM); $(ARCHIVE_TOOL) $(ARCHIVE_TOOL_FLAGS) $(TARBALLS_LOCATION)/$(ARCHIVE)
 	cd $(PLATFORM); patch -p1 -i ../apple.patch
 	cd $(PLATFORM); patch -p1 -i ../static-compile.patch
+# Merged upstream (python/cpython#150453, 3.16); drop it once our python includes it.
+	cd $(PLATFORM); patch -p1 -i ../25-socket-netdb-lock.patch
 
 ifeq ($(OS),android)
 	cd $(PLATFORM); patch -p1 -i ../10-android-modules.patch

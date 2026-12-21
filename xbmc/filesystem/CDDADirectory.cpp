@@ -57,11 +57,10 @@ bool CCDDADirectory::GetDirectory(const CURL& url, CFileItemList &items)
     // Format standard cdda item label
     std::string strLabel = StringUtils::Format("Track {:02}", i);
 
-    CFileItemPtr pItem(new CFileItem(strLabel));
-    pItem->SetFolder(false);
     CURL trackUrl{url};
     trackUrl.SetFileName(StringUtils::Format("{:02}.cdda", i));
-    pItem->SetPath(trackUrl.Get());
+    CFileItemPtr pItem(new CFileItem(trackUrl.Get(), strLabel));
+    pItem->SetFolder(false);
 
     struct __stat64 s64;
     if (CFile::Stat(pItem->GetPath(), &s64) == 0)

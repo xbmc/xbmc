@@ -278,38 +278,39 @@ bool CGUIWindowGames::GetDirectory(const std::string& strDirectory, CFileItemLis
     if (item->IsFolder() || !item->IsFileFolder(FileFolderType::ALWAYS))
       continue;
 
-    const std::string originalPath = item->GetPath();
-
-    // This will turn the item into a file folder as a side effect
-    std::unique_ptr<XFILE::IFileDirectory> pDirectory{
-        XFILE::CFileDirectoryFactory::Create(CURL{originalPath}, item.get())};
+    auto [pDirectory, fileFolder]{XFILE::CFileDirectoryFactory::Create(item->GetURL(), *item)};
     if (pDirectory)
     {
       // Check for empty file folders
       CFileItemList fileFolderItems;
-      if (!pDirectory->GetDirectory(item->GetURL(), fileFolderItems) || fileFolderItems.IsEmpty())
+      const CURL fileFolderUrl{fileFolder ? fileFolder->GetURL() : item->GetURL()};
+      if (!pDirectory->GetDirectory(fileFolderUrl, fileFolderItems) || fileFolderItems.IsEmpty())
       {
         items.Remove(i);
         --i;
         continue;
       }
 
-      // Check if file folder contains games or subfolders
-      if (std::ranges::any_of(fileFolderItems,
-                              [](const CFileItemPtr& fileFolderItem) {
+      // Show the file folder if it contains games or subfolders, else keep the regular file
+      if (fileFolder &&
+          std::ranges::any_of(fileFolderItems,
+                              [](const CFileItemPtr& fileFolderItem)
+                              {
                                 return fileFolderItem->IsFolder() ||
                                        CGameUtils::HasGameExtension(fileFolderItem->GetPath());
                               }))
       {
-        continue;
+        *(items.begin() + i) = std::move(fileFolder);
       }
-
-      // If the file folder contains no games, turn it back into a regular file
-      item->SetFolder(false);
-      item->SetPath(originalPath);
     }
     else
     {
+      if (fileFolder)
+      {
+        item = fileFolder;
+        *(items.begin() + i) = std::move(fileFolder);
+      }
+
       // File folder contains a single file and was collapsed down. Remove it
       // if not a game.
       if (!CGameUtils::HasGameExtension(item->GetPath()))

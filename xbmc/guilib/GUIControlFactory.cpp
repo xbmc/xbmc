@@ -653,6 +653,19 @@ bool CGUIControlFactory::GetColor(const TiXmlNode* control,
   return false;
 }
 
+bool CGUIControlFactory::GetColor(const tinyxml2::XMLNode* control,
+                                  const char* strTag,
+                                  KODI::UTILS::COLOR::Color& value)
+{
+  const tinyxml2::XMLElement* node = control->FirstChildElement(strTag);
+  if (node && node->FirstChild())
+  {
+    value = CServiceBroker::GetGUI()->GetColorManager().GetColor(node->FirstChild()->Value());
+    return true;
+  }
+  return false;
+}
+
 bool CGUIControlFactory::GetInfoColor(const TiXmlNode* control,
                                       const char* strTag,
                                       GUIINFO::CGUIInfoColor& value,

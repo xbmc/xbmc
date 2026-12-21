@@ -18,8 +18,6 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/URIUtils.h"
-#include "video/VideoFileItemClassify.h"
-#include "video/VideoInfoTag.h"
 
 #include <charconv>
 
@@ -33,25 +31,19 @@ bool CVideoGeneratedImageFileLoader::CanLoad(const std::string& specialType) con
 
 namespace
 {
-void SetupRarOptions(CFileItem& item, const std::string& path)
+std::string GetPathWithRarOptions(const std::string& path)
 {
-  std::string path2(path);
-  if (IsVideoDb(item) && item.HasVideoInfoTag())
-    path2 = item.GetVideoInfoTag()->m_strFileNameAndPath;
-  CURL url(path2);
+  CURL url(path);
   std::string opts = url.GetOptions();
   if (opts.find("flags") != std::string::npos)
-    return;
+    return path;
   if (!opts.empty())
     opts += "&flags=8";
   else
     opts = "?flags=8";
   url.SetOptions(opts);
-  if (IsVideoDb(item) && item.HasVideoInfoTag())
-    item.GetVideoInfoTag()->m_strFileNameAndPath = url.Get();
-  else
-    item.SetPath(url.Get());
   g_directoryCache.ClearDirectory(CURL(url.GetWithoutFilename()));
+  return url.Get();
 }
 } // namespace
 
@@ -65,10 +57,8 @@ std::unique_ptr<CTexture> CVideoGeneratedImageFileLoader::Load(
   }
 
   const std::string& filePath = imageFile.GetTargetFile();
-  CFileItem item{filePath, false};
-
-  if (URIUtils::IsInRAR(filePath))
-    SetupRarOptions(item, filePath);
+  const CFileItem item{URIUtils::IsInRAR(filePath) ? GetPathWithRarOptions(filePath) : filePath,
+                       false};
 
   std::string chapterOption = imageFile.GetOption("chapter");
   int chapter = 0;

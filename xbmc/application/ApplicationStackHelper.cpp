@@ -20,7 +20,6 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/MediaSettings.h"
 #include "settings/SettingsComponent.h"
-#include "utils/ItemProperties.h"
 #include "utils/SaveFileStateJob.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
@@ -213,9 +212,8 @@ void CApplicationStackHelper::GetStackPartAndOptions(CFileItem& item,
   bool updated{false};
 
   std::string path{item.GetDynPath()}; // stack:// path
-  if (item.HasProperty(KODI::ITEM::PROPERTY::ORIGINAL_LISTITEM_URL) &&
-      URIUtils::IsPlugin(item.GetProperty(KODI::ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString()))
-    path = item.GetProperty(KODI::ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString();
+  if (URIUtils::IsPlugin(item.GetPath()))
+    path = item.GetPath();
 
   if (restart)
   {
@@ -295,7 +293,7 @@ bool CApplicationStackHelper::UpdateDiscStackAndTimes(const CFileItem& playedFil
     const std::chrono::milliseconds startPartTime{haveTimes ? times.back() : 0ms};
     const std::chrono::milliseconds totalTime{startPartTime + thisPartTime};
     CLog::LogF(LOGDEBUG, "Updating stack total time to {}ms (was {}ms)", totalTime.count(),
-               thisPartTime.count());
+               startPartTime.count());
 
     // Add this part's time to end of stacktimes
     times.emplace_back(totalTime);
@@ -548,12 +546,11 @@ void CApplicationStackHelper::SetStackPartPath(const CFileItem& item)
   const std::string oldPath{m_stackPaths[partNumber]};
   auto node{m_stackMap.extract(oldPath)};
   node.key() = newPath;
-  node.mapped()->stackItem->SetPath(newPath);
   m_stackMap.insert(std::move(node));
 
   // Update stack paths and file item
   m_stackPaths[partNumber] = newPath;
-  m_originalStackItems[partNumber]->SetPath(newPath);
+  m_originalStackItems[partNumber]->SetDynPath(newPath);
 
   // Generate new stack:// path
   paths[partNumber] = newPath;

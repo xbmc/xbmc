@@ -45,7 +45,7 @@ namespace XBMCAddon
       {
         // an optional listitem was passed
         // set m_strPath to the passed url
-        listitem->item->SetPath(url);
+        listitem->setPathRaw(url);
 
         items.Add(listitem->item);
       }
@@ -62,8 +62,7 @@ namespace XBMCAddon
 
     bool PlayList::load(const char* cFileName)
     {
-      CFileItem item(cFileName);
-      item.SetPath(cFileName);
+      CFileItem item{cFileName, cFileName};
 
       if (PLAYLIST::IsPlayList(item))
       {

@@ -16,10 +16,12 @@
 
 #include <atomic>
 #include <chrono>
+#include <deque>
 #include <functional>
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -233,6 +235,22 @@ namespace XFILE
     int64_t m_fileSize = 0;
     struct nfsfh *m_pFileHandle;
     CNfsContextLease m_context;
+
+  private:
+    struct ReadAheadSlot;
+
+    // The read-ahead members are used with the context lock held.
+    void FillReadAhead(uint64_t position);
+    ssize_t ReadFromReadAhead(uint64_t position, void* lpBuf, size_t uiBufSize);
+    void DiscardReadAhead();
+    static void OnReadAhead(int err, struct nfs_context* nfs, void* data, void* privateData);
+
+    // reads in flight ahead of the position, in file order
+    std::deque<std::unique_ptr<ReadAheadSlot>> m_readAhead;
+    // where the last read of a whole chunk ended
+    std::optional<uint64_t> m_wholeChunkEnd;
+    // reads were left to libnfs when it failed to answer them, as on a failed connection
+    bool m_readsLeftToLibnfs{false};
   };
 }
 

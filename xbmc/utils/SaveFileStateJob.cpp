@@ -42,10 +42,8 @@ std::string CSaveFileState::ProgressTrackingFileOf(const CFileItem& item)
     return item.GetVideoInfoTag()->m_strFileNameAndPath;
 
   // An add-on's item is listed, and so read back, by its own url, whatever that resolves to
-  if (const std::string original{
-          item.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString()};
-      URIUtils::IsPlugin(original) && !IsVideoDb(item))
-    return original;
+  if (URIUtils::IsPlugin(item.GetPath()))
+    return item.GetPath();
 
   std::string progressTrackingFile = item.GetPath();
   if (CUtil::UseDynPathForAddOrUpdate(item))
@@ -58,13 +56,10 @@ std::string CSaveFileState::ProgressTrackingFileOf(const CFileItem& item)
         item.GetVideoInfoTag()
             ->m_strFileNameAndPath; // we need the file url of the video db item to create the bookmark
   }
-  else if (item.HasProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL))
+  else if (item.HasProperty(ITEM::PROPERTY::UNRESOLVED_PATH) &&
+           URIUtils::IsBlurayPath(item.GetPath()))
   {
-    // only use original_listitem_url for Python, UPnP and Bluray sources
-    std::string original = item.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString();
-    if (URIUtils::IsPlugin(original) || URIUtils::IsUPnP(original) ||
-        URIUtils::IsBlurayPath(item.GetPath()))
-      progressTrackingFile = original;
+    progressTrackingFile = item.GetProperty(ITEM::PROPERTY::UNRESOLVED_PATH).asString();
   }
   return progressTrackingFile;
 }
@@ -84,12 +79,6 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
         CFileItem updatedItem(item);
         if (updatedItem.HasVideoInfoTag())
           updatedItem.GetVideoInfoTag()->SetResumePoint(bookmark);
-        if (updatedItem.HasProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL))
-          updatedItem.SetPath(
-              updatedItem.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString());
-        else
-          updatedItem.SetPath(
-              progressTrackingFile); // fallback to progressTrackingFile which should be the upnp path
 
         CGUIMessage message(GUI_MSG_NOTIFY_ALL, 0, 0, GUI_MSG_UPDATE_ITEM, 0,
                             std::make_shared<CFileItem>(updatedItem));
@@ -117,15 +106,18 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
           CVideoInfoTag *tag = item.GetVideoInfoTag();
           CStreamDetails streams = tag->m_streamDetails;
           if (videodatabase.LoadVideoInfo(progressTrackingFile, *tag))
-          {
-            item.SetPath(progressTrackingFile);
-            item.ClearProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL);
             tag->m_streamDetails = streams;
-          }
         }
 
         // Whether the item moves below to the file it was played from
         const bool updateNeeded{CVideoDatabase::PlayedItemMovesFile(item)};
+
+        // A disc's play count stays on the drive's file, which SetPlayCount writes, not on its id
+        const bool discInDrive{progressTrackingFile.starts_with("removable://")};
+        // The listings updated below take it from the item
+        if (discInDrive && item.HasVideoInfoTag())
+          item.GetVideoInfoTag()->SetPlayCount(
+              videodatabase.GetPlayCount(CFileItem{item.GetPath(), false}));
 
         bool updateListing = false;
         // Whether a resume point was written, so that the item can move to the file below
@@ -143,7 +135,9 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
 
               // consider this item as played
               videodatabase.BeginTransaction();
-              const CDateTime newLastPlayed = videodatabase.IncrementPlayCount(item);
+              const CDateTime newLastPlayed =
+                  discInDrive ? videodatabase.IncrementPlayCount(CFileItem{item.GetPath(), false})
+                              : videodatabase.IncrementPlayCount(item);
               if (newLastPlayed.IsValid())
                 videodatabase.CommitTransaction();
               else
@@ -173,7 +167,9 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
           else
           {
             videodatabase.BeginTransaction();
-            const CDateTime newLastPlayed = videodatabase.UpdateLastPlayed(item);
+            const CDateTime newLastPlayed =
+                discInDrive ? videodatabase.UpdateLastPlayed(CFileItem{item.GetPath(), false})
+                            : videodatabase.UpdateLastPlayed(item);
             if (newLastPlayed.IsValid())
               videodatabase.CommitTransaction();
             else
@@ -283,8 +279,6 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
         {
           CUtil::DeleteVideoDatabaseDirectoryCache();
           CFileItemPtr msgItem(new CFileItem(item));
-          if (item.HasProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL))
-            msgItem->SetPath(item.GetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL).asString());
           if (replacedFileId > 0)
             msgItem->SetProperty(ITEM::PROPERTY::REPLACED_FILE_ID, replacedFileId);
 
@@ -351,7 +345,7 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
 
         // UPnP announce resume point changes to clients
         // however not if playcount is modified as that already announces
-        if (updated && MUSIC::IsMusicDb(item))
+        if (updated && item.HasMusicInfoTag() && item.GetMusicInfoTag()->GetDatabaseId() > 0)
         {
           const MEDIA::TYPE type{item.GetMusicInfoTag()->GetMediaType()};
           CServiceBroker::GetAnnouncementManager()->Announce(

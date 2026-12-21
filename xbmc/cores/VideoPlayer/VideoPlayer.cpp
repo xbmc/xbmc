@@ -109,6 +109,14 @@ bool IsKnownLanguage(const CLanguageTag& language)
 {
   return !language.IsUndetermined();
 }
+
+//! A Blu-ray opened on one of its playlists, not its menu, names the title it plays. So does a
+//! playlist file opened directly, which CDVDInputStreamBluray plays as that title.
+bool IsBlurayPlaylist(const std::string& path)
+{
+  return (URIUtils::IsBlurayPath(path) && !URIUtils::IsBlurayMenuPath(path)) ||
+         URIUtils::HasExtension(path, ".mpls");
+}
 } // unnamed namespace
 
 /*!
@@ -730,6 +738,17 @@ int CSelectionStreams::CountTypeOfSource(StreamType type, StreamSource source) c
     [&](const SelectionStream& stream) {return (stream.type == type) && (stream.source == source);});
 }
 
+bool CSelectionStreams::Matches(StreamType type,
+                                StreamSource source,
+                                const std::vector<CDemuxStream*>& streams) const
+{
+  // Stream ids are unique, so equal counts and each stream found mean the same streams
+  const auto contains = [&](const CDemuxStream* stream)
+  { return Contains(type, source, stream->demuxerId, stream->uniqueId); };
+  return std::cmp_equal(streams.size(), CountTypeOfSource(type, source)) &&
+         std::ranges::all_of(streams, contains);
+}
+
 int CSelectionStreams::CountType(StreamType type) const
 {
   return std::count_if(m_Streams.begin(), m_Streams.end(),
@@ -970,8 +989,12 @@ bool CVideoPlayer::OpenInputStream()
     // find any available external subtitles
     std::vector<std::string> filenames;
 
-    if (!URIUtils::IsUPnP(m_item.GetPath()) &&
-        !m_item.GetProperty("no-ext-subs-scan").asBoolean(false))
+    // A library item's source is the file of its tag
+    const std::string& source{URIUtils::IsVideoDb(m_item.GetPath()) && m_item.HasVideoInfoTag()
+                                  ? m_item.GetVideoInfoTag()->m_strFileNameAndPath
+                                  : m_item.GetPath()};
+
+    if (!URIUtils::IsUPnP(source) && !m_item.GetProperty("no-ext-subs-scan").asBoolean(false))
       CUtil::ScanForExternalSubtitles(m_item.GetSubtitleAnchorPath(), filenames,
                                       m_item.HasVideoInfoTag() ? m_item.GetVideoInfoTag()
                                                                : nullptr);
@@ -1934,8 +1957,9 @@ void CVideoPlayer::Process()
             break;
 
           first = false;
-          if (m_pCCDemuxer->GetNrOfStreams() !=
-              m_SelectionStreams.CountTypeOfSource(StreamType::SUBTITLE, STREAM_SOURCE_VIDEOMUX))
+          // The number alone misses the 708 stream replacing the 608 one in a single read
+          if (!m_SelectionStreams.Matches(StreamType::SUBTITLE, STREAM_SOURCE_VIDEOMUX,
+                                          m_pCCDemuxer->GetStreams()))
           {
             m_SelectionStreams.Clear(StreamType::SUBTITLE, STREAM_SOURCE_VIDEOMUX);
             m_SelectionStreams.Update(NULL, m_pCCDemuxer.get(), "");
@@ -3137,6 +3161,35 @@ void CVideoPlayer::SendPlayerMessage(std::shared_ptr<CDVDMsg> pMsg, unsigned int
     player->SendMessage(std::move(pMsg), 0);
 }
 
+bool CVideoPlayer::UpdateClosingItem(CFileItem& item, bool& closed)
+{
+  const bool openedOnPlaylist{IsBlurayPlaylist(item.GetDynPath())};
+  UpdateFileItemStreamDetails(item, UpdateStreamDetails::UPDATE_IF_FLAGGED);
+
+  // For blurays/DVDs played through the menu, the last stream may not be the main title
+  // In which case get the main title stream details
+  // If we determine it was stopped in a menu then closed should be false (and the OnPlaybackEnded routines triggered)
+  //  and m_State can be set to show we are finished (so a bookmark isn't created) by setting time to timeMax
+  // If we decide nothing was played then the state is cleared
+  // For other input streams no action is taken (as NONE is returned by the default virtual function)
+  constexpr double STREAM_FINISHED{std::numeric_limits<double>::max()};
+  switch (m_pInputStream->UpdateItemFromSavedStates(item, m_State.time, closed))
+  {
+    using enum CDVDInputStream::UpdateState;
+    case FINISHED:
+      m_State.timeMax = m_State.time = STREAM_FINISHED;
+      break;
+    case NOT_PLAYED:
+      m_State.Clear();
+      // A playlist opened on its own is what played, however short, and a DVD's settings are always
+      // its own file's. What a Blu-ray menu would play isn't known.
+      return openedOnPlaylist || m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD);
+    case NONE:
+      break;
+  }
+  return true;
+}
+
 void CVideoPlayer::OnExit()
 {
   CLog::Log(LOGINFO, "CVideoPlayer::OnExit()");
@@ -3152,29 +3205,7 @@ void CVideoPlayer::OnExit()
     CLog::Log(LOGINFO, "VideoPlayer: eof, waiting for queues to empty");
 
   CFileItem fileItem(m_item);
-  UpdateFileItemStreamDetails(fileItem, UpdateStreamDetails::UPDATE_IF_FLAGGED);
-
-  // For blurays/DVDs played through the menu, the last stream may not be the main title
-  // In which case get the main title stream details
-  // If we determine it was stopped in a menu then m_bCloseRequest should be false (and the OnPlaybackEnded routines triggered)
-  //  and m_State can be set to show we are finished (so a bookmark isn't created) by setting time to timeMax
-  // If we decide nothing was played then the state is cleared
-  // For other input streams no action is taken (as NONE is returned by the default virtual function)
-  constexpr double STREAM_FINISHED{std::numeric_limits<double>::max()};
-  const CDVDInputStream::UpdateState updateState{
-      m_pInputStream->UpdateItemFromSavedStates(fileItem, m_State.time, m_bCloseRequest)};
-  switch (updateState)
-  {
-    using enum CDVDInputStream::UpdateState;
-    case FINISHED:
-      m_State.timeMax = m_State.time = STREAM_FINISHED;
-      break;
-    case NOT_PLAYED:
-      m_State.Clear();
-      break;
-    case NONE:
-      break;
-  }
+  const bool played{UpdateClosingItem(fileItem, m_bCloseRequest)};
 
   CloseStreamPlayers(!m_bAbortRequest);
   CloseStream(m_CurrentTeletext,!m_bAbortRequest);
@@ -3190,10 +3221,11 @@ void CVideoPlayer::OnExit()
   CServiceBroker::GetWinSystem()->UnregisterRenderLoop(this);
 
   IPlayerCallback *cb = &m_callback;
-  CVideoSettings vs = m_processInfo->GetVideoSettings();
-  m_outboundEvents->Submit([=]() {
-    cb->StoreVideoSettings(fileItem, vs);
-  });
+  if (played)
+  {
+    CVideoSettings vs = m_processInfo->GetVideoSettings();
+    m_outboundEvents->Submit([=]() { cb->StoreVideoSettings(fileItem, vs); });
+  }
 
   CBookmark bookmark;
   bookmark.totalTimeInSeconds = 0;
@@ -3252,11 +3284,21 @@ void CVideoPlayer::HandleMessages()
 
       IPlayerCallback *cb = &m_callback;
       CFileItem fileItem(m_item);
-      UpdateFileItemStreamDetails(fileItem, UpdateStreamDetails::UPDATE_IF_FLAGGED);
-      CVideoSettings vs = m_processInfo->GetVideoSettings();
-      m_outboundEvents->Submit([=]() {
-        cb->StoreVideoSettings(fileItem, vs);
-      });
+      bool played{true};
+      // Leaving a playlist here isn't its end, eg. a seek into another part of a disc stack, so it
+      // is saved as opened and not judged stopped or finished
+      if (IsBlurayPlaylist(fileItem.GetDynPath()))
+        UpdateFileItemStreamDetails(fileItem, UpdateStreamDetails::UPDATE_IF_FLAGGED);
+      else
+      {
+        bool closed{true};
+        played = UpdateClosingItem(fileItem, closed);
+      }
+      if (played)
+      {
+        CVideoSettings vs = m_processInfo->GetVideoSettings();
+        m_outboundEvents->Submit([=]() { cb->StoreVideoSettings(fileItem, vs); });
+      }
 
       CBookmark bookmark;
       bookmark.totalTimeInSeconds = 0;
@@ -5215,6 +5257,11 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
     {
       bool enable = (*static_cast<int*>(pData) != 0);
       m_VideoPlayerVideo->EnableSubtitle(enable);
+      // Kept with the menu's stream choices (see UpdateContentState), so that the disc played
+      // without its menu shows what the menu chose
+      if (std::static_pointer_cast<CDVDInputStreamBluray>(m_pInputStream)->GetSupportedMenuType() ==
+          MenuType::NATIVE)
+        m_processInfo->GetVideoSettingsLocked().SetSubtitleVisible(enable);
     }
     break;
     case BD_EVENT_STILL_TIME:
@@ -6338,7 +6385,8 @@ void CVideoPlayer::UpdatePlayState(double timeout)
   }
   else
   {
-    state.canseek = true;
+    // A seek that fails moves the time all the same
+    state.canseek = !m_pDemuxer || m_pDemuxer->CanSeek();
     state.canpause = true;
   }
 

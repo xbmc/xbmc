@@ -36,7 +36,8 @@ namespace XFILE
       // stat data. Returns false when the response has no usable properties.
       static bool ParseDavStatResponse(const tinyxml2::XMLNode* response, struct __stat64& stat);
       // Parses a single <response> element of a depth:1 PROPFIND listing reply
-      // into a file item.
-      static void ParseDavDirectoryResponse(const tinyxml2::XMLElement* element, CFileItem& item);
+      // into a file item. Returns the href of the response.
+      static std::string ParseDavDirectoryResponse(const tinyxml2::XMLElement* element,
+                                                   CFileItem& item);
   };
 }

@@ -378,6 +378,30 @@ void CMediaManager::GetRemovableDrives(std::vector<CMediaSource>& removableDrive
     m_platformStorage->GetRemovableDrives(removableDrives);
 }
 
+bool CMediaManager::CanAddLocalDrive()
+{
+  std::unique_lock lock(m_CritSecStorageProvider);
+  return m_platformStorage && m_platformStorage->CanAddLocalDrive();
+}
+
+bool CMediaManager::AddLocalDrive(CMediaSource& drive)
+{
+  // Not under the lock, which the GUI thread needs while the user answers
+  return m_platformStorage && m_platformStorage->AddLocalDrive(drive);
+}
+
+bool CMediaManager::CanRemoveLocalDrive(const std::string& path)
+{
+  std::unique_lock lock(m_CritSecStorageProvider);
+  return m_platformStorage && m_platformStorage->CanRemoveLocalDrive(path);
+}
+
+bool CMediaManager::RemoveLocalDrive(const std::string& path)
+{
+  std::unique_lock lock(m_CritSecStorageProvider);
+  return m_platformStorage && m_platformStorage->RemoveLocalDrive(path);
+}
+
 void CMediaManager::GetNetworkLocations(std::vector<CMediaSource>& locations, bool autolocations)
 {
   for (unsigned int i = 0; i < m_locations.size(); i++)
@@ -1767,12 +1791,12 @@ bool CMediaManager::playStubFile(const CFileItem& item)
   strLine2 = CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(436).c_str();
 
   CXBMCTinyXML2 discStubXML;
-  if (discStubXML.LoadFile(item.GetPath()))
+  if (discStubXML.LoadFile(item.GetDynPath()))
   {
     auto* pRootElement = discStubXML.RootElement();
     if (!pRootElement || StringUtils::CompareNoCase(pRootElement->Value(), "discstub") != 0)
       CLog::Log(LOGINFO, "No <discstub> node found for {}. Using default info dialog message",
-                item.GetPath());
+                item.GetDynPath());
     else
     {
       XMLUtils::GetString(pRootElement, "title", strLine1);

@@ -1683,6 +1683,10 @@ protected:
   int SetFileForUnknown(const std::string& fileAndPath, int oldIdFile, int newIdFile);
 
 private:
+  //! \brief Move a file's rows in a table keyed by idFile to another file, unless that file has
+  //! rows there already.
+  void MoveFileRows(const char* table, int oldIdFile, int newIdFile);
+
   //! \brief Announce an update for an item named by its stored media type, which an actor has
   //! but no KODI::MEDIA::TYPE names.
   static void AnnounceUpdate(const std::string& mediaType, int id);

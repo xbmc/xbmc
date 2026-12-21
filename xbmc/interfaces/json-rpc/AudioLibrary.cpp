@@ -1130,7 +1130,7 @@ bool CAudioLibrary::FillFileItem(
     else
     {
       CSong song;
-      if (musicdatabase.GetSongByFileName(strFilename, song))
+      if (musicdatabase.GetSongByFileName(strFilename, song, item->GetStartOffset()))
       {
         item->SetFromSong(song);
         FillItemArtistIDs(song.GetArtistIDArray(), item);

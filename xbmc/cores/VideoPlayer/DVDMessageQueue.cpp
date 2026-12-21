@@ -49,13 +49,10 @@ void CDVDMessageQueue::Flush(CDVDMsg::Message type)
 {
   std::unique_lock lock(m_section);
 
-  m_messages.remove_if([type](const DVDMessageListItem &item){
-    return type == CDVDMsg::NONE || item.message->IsType(type);
-  });
-
-  m_prioMessages.remove_if([type](const DVDMessageListItem &item){
-    return type == CDVDMsg::NONE || item.message->IsType(type);
-  });
+  const auto match = [type](const DVDMessageListItem& item)
+  { return type == CDVDMsg::NONE || item.message->IsType(type); };
+  std::erase_if(m_messages, match);
+  std::erase_if(m_prioMessages, match);
 
   if (type == CDVDMsg::DEMUXER_PACKET ||  type == CDVDMsg::NONE)
   {
@@ -72,7 +69,11 @@ void CDVDMessageQueue::Abort()
   m_bAbortRequest = true;
 
   // inform waiter for abort action
-  m_hEvent.Set();
+  if (!m_eventSignaled)
+  {
+    m_hEvent.Set();
+    m_eventSignaled = true;
+  }
 }
 
 void CDVDMessageQueue::End()
@@ -154,7 +155,11 @@ MsgQueueReturnCode CDVDMessageQueue::Put(const std::shared_ptr<CDVDMsg>& pMsg,
   }
 
   // inform waiter for new packet
-  m_hEvent.Set();
+  if (!m_eventSignaled)
+  {
+    m_hEvent.Set();
+    m_eventSignaled = true;
+  }
 
   return MSGQ_OK;
 }
@@ -175,7 +180,7 @@ MsgQueueReturnCode CDVDMessageQueue::Get(std::shared_ptr<CDVDMsg>& pMsg,
 
   while (!m_bAbortRequest)
   {
-    std::list<DVDMessageListItem> &msgs = (priority > 0 || !m_prioMessages.empty()) ? m_prioMessages : m_messages;
+    auto& msgs = (priority > 0 || !m_prioMessages.empty()) ? m_prioMessages : m_messages;
 
     if (!msgs.empty() && (msgs.back().priority >= priority || m_drain))
     {
@@ -184,8 +189,7 @@ MsgQueueReturnCode CDVDMessageQueue::Get(std::shared_ptr<CDVDMsg>& pMsg,
 
       if (item.message->IsType(CDVDMsg::DEMUXER_PACKET) && item.priority == 0)
       {
-        DemuxPacket* packet =
-            std::static_pointer_cast<CDVDMsgDemuxerPacket>(item.message)->GetPacket();
+        DemuxPacket* packet = static_cast<CDVDMsgDemuxerPacket*>(item.message.get())->GetPacket();
         if (packet)
         {
           m_iDataSize -= packet->iSize;
@@ -206,6 +210,7 @@ MsgQueueReturnCode CDVDMessageQueue::Get(std::shared_ptr<CDVDMsg>& pMsg,
     else
     {
       m_hEvent.Reset();
+      m_eventSignaled = false;
       lock.unlock();
 
       // wait for a new message
@@ -229,8 +234,7 @@ void CDVDMessageQueue::UpdateTimeFront()
     auto &item = m_messages.front();
     if (item.message->IsType(CDVDMsg::DEMUXER_PACKET))
     {
-      DemuxPacket* packet =
-          std::static_pointer_cast<CDVDMsgDemuxerPacket>(item.message)->GetPacket();
+      DemuxPacket* packet = static_cast<CDVDMsgDemuxerPacket*>(item.message.get())->GetPacket();
       if (packet)
       {
         if (packet->dts != DVD_NOPTS_VALUE)
@@ -252,8 +256,7 @@ void CDVDMessageQueue::UpdateTimeBack()
     auto &item = m_messages.back();
     if (item.message->IsType(CDVDMsg::DEMUXER_PACKET))
     {
-      DemuxPacket* packet =
-          std::static_pointer_cast<CDVDMsgDemuxerPacket>(item.message)->GetPacket();
+      DemuxPacket* packet = static_cast<CDVDMsgDemuxerPacket*>(item.message.get())->GetPacket();
       if (packet)
       {
         if (packet->dts != DVD_NOPTS_VALUE)
@@ -317,7 +320,7 @@ int CDVDMessageQueue::GetLevel(bool dataLevel) const
   if (m_iDataSize == 0)
     return 0;
 
-  if (IsDataBased() || dataLevel)
+  if (IsDataBasedLocked() || dataLevel)
   {
     return std::min(100,
                     static_cast<int>(static_cast<int64_t>(100) * m_iDataSize / m_iMaxDataSize));
@@ -339,7 +342,7 @@ double CDVDMessageQueue::GetTimeSize() const
 {
   std::unique_lock lock(m_section);
 
-  if (IsDataBased())
+  if (IsDataBasedLocked())
     return 0.0;
   else
     return (m_TimeFront - m_TimeBack) / DVD_TIME_BASE;
@@ -349,6 +352,11 @@ bool CDVDMessageQueue::IsDataBased() const
 {
   std::unique_lock lock(m_section);
 
+  return IsDataBasedLocked();
+}
+
+bool CDVDMessageQueue::IsDataBasedLocked() const
+{
   return (m_TimeBack == DVD_NOPTS_VALUE  ||
           m_TimeFront == DVD_NOPTS_VALUE ||
           m_TimeFront <= m_TimeBack);

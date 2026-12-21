@@ -174,10 +174,9 @@ bool CWin32SMBDirectory::GetDirectory(const CURL& url, CFileItemList &items)
 
     // calculation of size and date costs a little on win32
     // so DIR_FLAG_NO_FILE_INFO flag is ignored
-    const auto& item = fileItems.emplace_back(std::make_shared<CFileItem>(itemName));
+    const auto& item = fileItems.emplace_back(std::make_shared<CFileItem>(itemPath, itemName));
 
     item->SetFolder(isDir);
-    item->SetPath(itemPath);
 
     using KODI::TIME::FileTime;
     FileTime localTime{};
@@ -484,8 +483,8 @@ static bool localGetNetworkResources(struct _NETRESOURCEW* basePathToScanPtr, co
               std::string remoteNameUtf8;
               if (g_charsetConverter.wToUTF8(remoteName.substr(2), remoteNameUtf8, true) && !remoteNameUtf8.empty())
               {
-                CFileItemPtr pItem(new CFileItem(remoteNameUtf8));
-                pItem->SetPath(urlPrefixForItems + remoteNameUtf8 + '/');
+                CFileItemPtr pItem(
+                    new CFileItem(urlPrefixForItems + remoteNameUtf8 + '/', remoteNameUtf8));
                 pItem->SetFolder(true);
                 items.Add(pItem);
               }
@@ -518,8 +517,8 @@ static bool localGetNetworkResources(struct _NETRESOURCEW* basePathToScanPtr, co
                 std::string shareNameUtf8;
                 if (g_charsetConverter.wToUTF8(serverShareName.substr(slashPos + 1), shareNameUtf8, true) && !shareNameUtf8.empty())
                 {
-                  CFileItemPtr pItem(new CFileItem(shareNameUtf8));
-                  pItem->SetPath(urlPrefixForItems + shareNameUtf8 + '/');
+                  CFileItemPtr pItem(
+                      new CFileItem(urlPrefixForItems + shareNameUtf8 + '/', shareNameUtf8));
                   pItem->SetFolder(true);
                   if (curResource.dwDisplayType == RESOURCEDISPLAYTYPE_SHAREADMIN)
                     pItem->SetProperty("file:hidden", true);
@@ -630,8 +629,8 @@ static bool localGetShares(const std::wstring& serverNameToScan, const std::stri
           if (curShare.shi1_netname && curShare.shi1_netname[0] &&
               g_charsetConverter.wToUTF8(curShare.shi1_netname, shareNameUtf8, true) && !shareNameUtf8.empty())
           {
-            CFileItemPtr pItem(new CFileItem(shareNameUtf8));
-            pItem->SetPath(urlPrefixForItems + shareNameUtf8 + '/');
+            CFileItemPtr pItem(
+                new CFileItem(urlPrefixForItems + shareNameUtf8 + '/', shareNameUtf8));
             pItem->SetFolder(true);
             if ((curShare.shi1_type & STYPE_SPECIAL) != 0 || shareNameUtf8.back() == '$')
               pItem->SetProperty("file:hidden", true);
@@ -688,8 +687,7 @@ static bool localGetServers(const std::string& urlPrefixForItems, CFileItemList&
         hostName = ip;
       }
 
-      CFileItemPtr pItem = std::make_shared<CFileItem>(label);
-      pItem->SetPath(urlPrefixForItems + hostName + '/');
+      CFileItemPtr pItem = std::make_shared<CFileItem>(urlPrefixForItems + hostName + '/', label);
       pItem->SetFolder(true);
       items.Add(pItem);
     }

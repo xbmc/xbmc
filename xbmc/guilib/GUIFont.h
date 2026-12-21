@@ -16,7 +16,9 @@
 #include "utils/ColorUtils.h"
 
 #include <assert.h>
+#include <chrono>
 #include <math.h>
+#include <optional>
 #include <span>
 #include <stdint.h>
 #include <string>
@@ -62,33 +64,33 @@ constexpr int FONT_STYLES_COUNT = 7;
 class CScrollInfo
 {
 public:
-  CScrollInfo(unsigned int wait = 50,
-              float pos = 0,
-              int speed = defaultSpeed,
-              const std::string& scrollSuffix = " | ");
+  // Match the GUI frame counter so elapsed time survives wraparound.
+  using FrameTime = std::chrono::duration<unsigned int, std::milli>;
+
+  CScrollInfo(float pos = 0, int speed = defaultSpeed, const std::string& scrollSuffix = " | ");
 
   void SetSpeed(int speed) { m_pixelSpeed = speed * 0.001f; }
   void Reset()
   {
-    m_waitTime = m_initialWait;
+    m_waitStart.reset();
     // pixelPos is where we start the current letter, so is measured
     // to the left of the text rendering's left edge.  Thus, a negative
     // value will mean the text starts to the right
     m_pixelPos = -m_initialPos;
     // privates:
     m_averageFrameTime = 1000.f / fabs((float)defaultSpeed);
-    m_lastFrameTime = 0;
+    m_lastFrameTime.reset();
     m_textWidth = 0;
     m_totalWidth = 0;
     m_widthValid = false;
     m_loopCount = 0;
   }
   float GetPixelsPerFrame();
+  bool IsScrolling() const { return m_lastFrameTime.has_value() && m_pixelSpeed; }
 
   float m_pixelPos;
   float m_pixelSpeed;
-  unsigned int m_waitTime;
-  unsigned int m_initialWait;
+  std::optional<FrameTime> m_waitStart;
   float m_initialPos;
   vecText m_suffix;
   mutable float m_textWidth;
@@ -98,10 +100,11 @@ public:
   unsigned int m_loopCount;
 
   static const int defaultSpeed = 60;
+  static constexpr std::chrono::seconds DEFAULT_SCROLL_DELAY{1};
 
 private:
   float m_averageFrameTime;
-  uint32_t m_lastFrameTime;
+  std::optional<FrameTime> m_lastFrameTime;
 };
 
 /*!

@@ -95,28 +95,39 @@ class CFileItem : public CGUIListItem, public IArchivable, public ISerializable,
 public:
   CFileItem();
   CFileItem(const CFileItem& item);
+  //! \brief A copy of item that refers to path instead
+  CFileItem(const CFileItem& item, std::string_view path);
   explicit CFileItem(const CGUIListItem& item);
   explicit CFileItem(const std::string& strLabel);
   explicit CFileItem(const char* strLabel);
+  //! \brief An item with path and label. Unlike CFileItem(path, isFolder), nothing is derived
+  //! from the path.
+  CFileItem(std::string_view path, std::string_view label);
+  //! \brief Keeps a string literal label from choosing CFileItem(std::string_view, bool)
+  CFileItem(std::string_view path, const char* label) : CFileItem(path, std::string_view{label}) {}
   CFileItem(const CURL& path, bool bIsFolder);
   CFileItem(std::string_view strPath, bool bIsFolder);
   explicit CFileItem(const CSong& song);
   CFileItem(const CSong& song, const MUSIC_INFO::CMusicInfoTag& music);
   CFileItem(const CURL &path, const CAlbum& album);
   CFileItem(std::string_view path, const CAlbum& album);
-  explicit CFileItem(const CArtist& artist);
+  CFileItem(std::string_view path, const CArtist& artist);
   explicit CFileItem(const CGenre& genre);
   explicit CFileItem(const MUSIC_INFO::CMusicInfoTag& music);
   explicit CFileItem(const CVideoInfoTag& movie);
+  //! \brief An item filled in from the tag like CFileItem(tag), that refers to path instead
+  CFileItem(std::string_view path, const CVideoInfoTag& tag);
   explicit CFileItem(const std::shared_ptr<PVR::CPVREpgInfoTag>& tag);
   explicit CFileItem(const std::shared_ptr<PVR::CPVREpgSearchFilter>& filter);
   explicit CFileItem(const std::shared_ptr<PVR::CPVRChannelGroupMember>& channelGroupMember);
   explicit CFileItem(const std::shared_ptr<PVR::CPVRRecording>& record);
   explicit CFileItem(const std::shared_ptr<PVR::CPVRTimerInfoTag>& timer);
+  CFileItem(std::string_view path, const std::shared_ptr<PVR::CPVRTimerInfoTag>& timer);
   explicit CFileItem(const std::string_view path,
                      const std::shared_ptr<PVR::CPVRProvider>& provider);
   explicit CFileItem(const CMediaSource& share);
   explicit CFileItem(const std::shared_ptr<const ADDON::IAddon>& addonInfo);
+  CFileItem(std::string_view path, const std::shared_ptr<const ADDON::IAddon>& addonInfo);
   explicit CFileItem(const std::shared_ptr<const IEvent>& eventLogEntry);
 
   ~CFileItem() override;

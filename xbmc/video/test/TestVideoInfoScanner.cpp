@@ -247,14 +247,13 @@ private:
     {
       std::string title;
       std::string episodeUrl;
-      CFileItem item;
-      CVideoInfoTag& tag{*item.GetVideoInfoTag()};
       XMLUtils::GetString(episode, "title", title);
       XMLUtils::GetString(episode, "url", episodeUrl);
+      CFileItem item{episodeUrl, false};
+      CVideoInfoTag& tag{*item.GetVideoInfoTag()};
       XMLUtils::GetInt(episode, "season", tag.m_iSeason);
       XMLUtils::GetInt(episode, "epnum", tag.m_iEpisode);
       tag.SetTitle(title);
-      item.SetPath(episodeUrl);
       XFILE::CPluginDirectory::AddItem(handle, &item, 0);
     }
     XFILE::CPluginDirectory::EndOfDirectory(handle, true, false, false);

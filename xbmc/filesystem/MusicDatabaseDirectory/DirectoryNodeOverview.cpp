@@ -78,11 +78,10 @@ bool CDirectoryNodeOverview::GetContent(CFileItemList& items) const
     if (i == 9 && !hasCompilations)
       continue;
 
-    CFileItemPtr pItem(
-        new CFileItem(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(
-            OverviewChildren[i].label)));
     std::string strDir = StringUtils::Format("{}/", OverviewChildren[i].id);
-    pItem->SetPath(BuildPath() + strDir);
+    CFileItemPtr pItem(new CFileItem(
+        BuildPath() + strDir, CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(
+                                  OverviewChildren[i].label)));
     pItem->SetFolder(true);
     pItem->SetCanQueue(false);
     items.Add(pItem);

@@ -138,16 +138,17 @@ void CGUIGameControllerProvider::UpdateItems()
       continue;
     }
 
-    CFileItemPtr fileItem = std::make_shared<CFileItem>();
+    CFileItemPtr fileItem;
 
     // Set the item state for the current port index
     if (portIndex++ == m_portIndex && controller)
     {
-      fileItem->SetLabel(controller->Layout().Label());
-      fileItem->SetPath(m_peripheralLocation);
+      fileItem = std::make_shared<CFileItem>(m_peripheralLocation, controller->Layout().Label());
       fileItem->SetProperty(ITEM::PROPERTY::ADDON_ID, controller->ID());
       fileItem->SetArt(ART::TYPE::ICON, controller->Layout().ImagePath());
     }
+    else
+      fileItem = std::make_shared<CFileItem>();
 
     guiItem = std::move(fileItem);
   }

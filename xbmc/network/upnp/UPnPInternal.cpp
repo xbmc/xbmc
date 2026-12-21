@@ -32,7 +32,6 @@
 #include "utils/ArtTypes.h"
 #include "utils/Base64.h"
 #include "utils/ContentUtils.h"
-#include "utils/ItemProperties.h"
 #include "utils/Set.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
@@ -1250,8 +1249,6 @@ bool GetResource(const PLT_MediaObject* entry, CFileItem& item)
 
   PLT_MediaItemResource resource;
 
-  // store original path so we remember it
-  item.SetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL, item.GetPath());
   item.SetProperty("original_listitem_mime", item.GetMimeType());
 
   // get a sorted list based on our preference
@@ -1332,7 +1329,7 @@ std::shared_ptr<CFileItem> GetFileItem(const NPT_String& uri, const NPT_String& 
 
   if (item)
   {
-    item->SetPath((const char*)uri);
+    item = std::make_shared<CFileItem>(*item, (const char*)uri);
     GetResource(object, *item);
   }
   else

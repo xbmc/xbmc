@@ -472,7 +472,7 @@ static bool FindMime(const SResources& resources, const std::string& mime)
   return false;
 }
 
-static void ParseItem(CFileItem* item, tinyxml2::XMLElement* root, const std::string& path)
+static std::string ParseItem(CFileItem* item, tinyxml2::XMLElement* root, const std::string& path)
 {
   SResources resources;
   ParseItem(item, resources, root, path);
@@ -532,24 +532,25 @@ static void ParseItem(CFileItem* item, tinyxml2::XMLElement* root, const std::st
     }
   }
 
+  std::string itemPath;
   if(best != resources.end())
   {
     item->SetMimeType(best->mime);
-    item->SetPath(best->path);
+    itemPath = best->path;
     item->SetSize(best->size);
 
     if(best->duration)
       item->SetProperty("duration", StringUtils::SecondsToTimeString(best->duration));
 
     /* handling of mimetypes for directories are sub optimal at best */
-    if(best->mime == "application/rss+xml" && StringUtils::StartsWithNoCase(item->GetPath(), "http://"))
-      item->SetPath("rss://" + item->GetPath().substr(7));
+    if (best->mime == "application/rss+xml" && StringUtils::StartsWithNoCase(itemPath, "http://"))
+      itemPath = "rss://" + itemPath.substr(7);
 
-    if(best->mime == "application/rss+xml" && StringUtils::StartsWithNoCase(item->GetPath(), "https://"))
-      item->SetPath("rsss://" + item->GetPath().substr(8));
+    if (best->mime == "application/rss+xml" && StringUtils::StartsWithNoCase(itemPath, "https://"))
+      itemPath = "rsss://" + itemPath.substr(8);
 
-    if(StringUtils::StartsWithNoCase(item->GetPath(), "rss://")
-      || StringUtils::StartsWithNoCase(item->GetPath(), "rsss://"))
+    if (StringUtils::StartsWithNoCase(itemPath, "rss://") ||
+        StringUtils::StartsWithNoCase(itemPath, "rsss://"))
       item->SetFolder(true);
     else
       item->SetFolder(false);
@@ -581,6 +582,8 @@ static void ParseItem(CFileItem* item, tinyxml2::XMLElement* root, const std::st
     if(!vtag->GetDuration())
       item->SetLabel2(StringUtils::SecondsToTimeString(vtag->GetDuration()));
   }
+
+  return itemPath;
 }
 
 bool CRSSDirectory::GetDirectory(const CURL& url, CFileItemList &items)
@@ -625,15 +628,15 @@ bool CRSSDirectory::GetDirectory(const CURL& url, CFileItemList &items)
   {
     // Create new item,
     CFileItemPtr item(new CFileItem());
-    ParseItem(item.get(), child, pathToUrl);
+    const std::string itemPath{ParseItem(item.get(), child, pathToUrl)};
 
     item->SetProperty("isrss", "1");
     // Use channel image if item doesn't have one
     if (!item->HasArt(KODI::ART::TYPE::THUMB) && items.HasArt(KODI::ART::TYPE::THUMB))
       item->SetArt(KODI::ART::TYPE::THUMB, items.GetArt(KODI::ART::TYPE::THUMB));
 
-    if (!item->GetPath().empty())
-      items.Add(item);
+    if (!itemPath.empty())
+      items.Add(std::make_shared<CFileItem>(*item, itemPath));
   }
 
   items.AddSortMethod(SortBy::NONE, 231,

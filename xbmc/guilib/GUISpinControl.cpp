@@ -503,7 +503,7 @@ void CGUISpinControl::Process(unsigned int currentTime, CDirtyRegionList &dirtyr
   changed |= m_imgspinUpFocus->Process(currentTime);
   changed |= m_imgspinUpDisabled->Process(currentTime);
   changed |= m_imgspinDownDisabled->Process(currentTime);
-  changed |= m_label.Process(currentTime);
+  m_label.Process(currentTime, *this);
 
   if (changed)
     MarkDirtyRegion();

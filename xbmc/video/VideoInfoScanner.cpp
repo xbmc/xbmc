@@ -547,8 +547,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
             hashed.Add(item);
             continue;
           }
-          auto folder{std::make_shared<CFileItem>(*item)};
-          folder->SetPath(discFolder);
+          auto folder{std::make_shared<CFileItem>(*item, discFolder)};
           folder->SetFolder(true);
           hashed.Add(folder);
         }
@@ -616,8 +615,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       }
       else
       {
-        CFileItemPtr item(new CFileItem(URIUtils::GetFileName(strDirectory)));
-        item->SetPath(strDirectory);
+        CFileItemPtr item(new CFileItem(strDirectory, URIUtils::GetFileName(strDirectory)));
         item->SetFolder(true);
         items.Add(item);
         items.SetPath(URIUtils::GetParentPath(item->GetPath()));
@@ -1406,8 +1404,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
         continue;
       }
 
-      CFileItem partItem{*item};
-      partItem.SetPath(path);
+      CFileItem partItem{*item, path};
       partItem.SetDynPath(path);
 
       partItem.GetVideoInfoTag()->m_streamDetails.Reset();
@@ -1508,7 +1505,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     CLog::LogF(LOGDEBUG, "Resolved {} of {} parts of {} to {} ({}s total)", blurays, paths.size(),
                CURL::GetRedacted(originalPath), CURL::GetRedacted(stackPath), totalDuration);
 
-    item->SetProperty(ITEM::PROPERTY::ORIGINAL_LISTITEM_URL, originalPath);
+    item->SetProperty(ITEM::PROPERTY::UNRESOLVED_PATH, originalPath);
     return true;
   }
 
@@ -2996,12 +2993,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
         continue;
       }
 
-      CFileItem item;
-      if (file->item)
-        item = *file->item;
-      else
+      CFileItem item{file->item ? *file->item : CFileItem{file->strPath, ""}};
+      if (!file->item)
       {
-        item.SetPath(file->strPath);
         item.GetVideoInfoTag()->m_iSeason = file->iSeason;
         item.GetVideoInfoTag()->m_iEpisode = file->iEpisode;
       }
@@ -3169,8 +3163,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
       if (bFound)
       {
-        CFileItem scraperItem;
-        scraperItem.SetPath(file->strPath);
+        CFileItem scraperItem{file->strPath, ""};
         if (!scraper->GetVideoDetails({}, guide->cScraperUrl, false /*fMovie*/,
                                       *scraperItem.GetVideoInfoTag()))
         {

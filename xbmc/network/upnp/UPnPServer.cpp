@@ -1310,8 +1310,7 @@ NPT_Result CUPnPServer::OnUpdateObject(PLT_ActionReference& action,
                                        const PLT_HttpRequestContext& context)
 {
   const std::string path = DecodeObjectId(CURL::Decode(object_id)).GetChars();
-  CFileItem updated;
-  updated.SetPath(path);
+  CFileItem updated{path, ""};
   m_logger->info("OnUpdateObject: {} from {}", path,
                  (const char*)context.GetRemoteAddress().GetIpAddress().ToString());
 
@@ -1428,7 +1427,6 @@ NPT_Result CUPnPServer::OnUpdateObject(PLT_ActionReference& action,
 
   if (updatelisting)
   {
-    updated.SetPath(path);
     if (IsVideoDb(updated))
       CUtil::DeleteVideoDatabaseDirectoryCache();
     else if (MUSIC::IsMusicDb(updated))
