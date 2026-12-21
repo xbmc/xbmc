@@ -356,6 +356,10 @@ void CRenderManager::FrameMove()
       FrameWait(50ms);
     }
 
+    const CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+    if (gfx.GetVideoResolution() != m_latencyResolution || gfx.GetFPS() != m_latencyRefreshRate)
+      UpdateLatencyTweak();
+
     CheckEnableClockSync();
   }
   {
@@ -850,7 +854,9 @@ void CRenderManager::UpdateLatencyTweak()
   const bool isHDREnabled = CServiceBroker::GetWinSystem()->GetOSHDRStatus() == HDR_STATUS::HDR_ON;
 
   float refresh = fps;
-  if (CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution() == RES_WINDOW)
+  m_latencyResolution = CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution();
+  m_latencyRefreshRate = fps;
+  if (m_latencyResolution == RES_WINDOW)
     refresh = 0; // No idea about refresh rate when windowed, just get the default latency
   m_latencyTweak = static_cast<double>(
       CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->GetLatencyTweak(refresh,
