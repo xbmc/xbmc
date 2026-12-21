@@ -46,6 +46,12 @@ if(NOT TARGET LIBRARY::${CMAKE_FIND_PACKAGE_NAME})
     set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_libType static)
     set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_C_FLAGS "-D_XBMC")
 
+    if(WIN32 OR WINDOWS_STORE)
+      # Export the API from the dvdnav dll libdvdread is linked into, so that Kodi can read a
+      # disc's information files. Elsewhere it is exported already, as the static build keeps it.
+      string(APPEND ${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_C_FLAGS " -DDVDREAD_API_EXPORT")
+    endif()
+
     if("webos" IN_LIST CORE_PLATFORM_NAME_LC)
       # PATH_MAX not defined in limits.h. Just match windows size libdvdcss uses.
       # webos sysroot is glibc 2.12, which predates _DEFAULT_SOURCE (glibc 2.19). The
