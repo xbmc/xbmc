@@ -16,6 +16,7 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#include <algorithm>
 #include <cassert>
 #include <mutex>
 
@@ -37,6 +38,31 @@
 static float zoomamount[10] = { 1.0f, 1.2f, 1.5f, 2.0f, 2.8f, 4.0f, 6.0f, 9.0f, 13.5f, 20.0f };
 
 using KODI::UTILS::COLOR::Color;
+
+namespace
+{
+// Fastest at PEAK of the way: quick to start, long to settle
+float Ease(float progress)
+{
+  constexpr float PEAK = 0.3f;
+  constexpr float HALF_PI = static_cast<float>(M_PI) / 2;
+  if (progress < PEAK)
+    return PEAK * (1 - cos(progress / PEAK * HALF_PI));
+  return PEAK + (1 - PEAK) * sin((progress - PEAK) / (1 - PEAK) * HALF_PI);
+}
+
+// wider pictures pan across the screen
+constexpr float PANORAMA_RATIO = 2.4f;
+// screen widths a second
+constexpr float PANORAMA_SPEED = 0.015f;
+
+// how much larger than the screen a floating picture is drawn
+float FloatMargin()
+{
+  return 2 * CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_slideshowPanAmount /
+         100;
+}
+} // namespace
 
 CSlideShowPic::CSlideShowPic() : m_pImage(nullptr)
 {
@@ -133,10 +159,20 @@ void CSlideShowPic::SetTexture_Internal(int iSlideNumber,
   m_transitionStart.type = transEffect;
   m_transitionStart.start = 0;
 
+  // the size as shown, turned by its orientation
+  const bool turned = m_pImage->GetOrientation() == 5 || m_pImage->GetOrientation() == 7;
+  const float width = turned ? m_fHeight : m_fWidth;
+  const float height = turned ? m_fWidth : m_fHeight;
+
   // initialize our display effect
   if (dispEffect == EFFECT_RANDOM)
   {
-    if (((m_fWidth / m_fHeight) > 1.9f) || ((m_fHeight / m_fWidth) > 1.9f))
+    const RESOLUTION_INFO res = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
+    const float screenWidth = static_cast<float>(res.Overscan.right - res.Overscan.left);
+    const float screenHeight = static_cast<float>(res.Overscan.bottom - res.Overscan.top);
+    // only if it fills the screen without being enlarged, and is wider than the screen then
+    if (width / height >= PANORAMA_RATIO &&
+        width / height > screenWidth / screenHeight * res.fPixelRatio && height >= screenHeight)
       m_displayEffect = EFFECT_PANORAMA;
     else
       m_displayEffect = (DISPLAY_EFFECT)((rand() % (EFFECT_RANDOM - 1)) + 1);
@@ -170,36 +206,27 @@ void CSlideShowPic::SetTexture_Internal(int iSlideNumber,
   m_fZoomAmount = 1;
   m_fZoomLeft = 0;
   m_fZoomTop = 0;
-  m_fPosX = m_fPosY = 0.0f;
-  m_fPosZ = 1.0f;
-  m_fVelocityX = m_fVelocityY = m_fVelocityZ = 0.0f;
+  m_fStartX = m_fStartY = m_fEndX = m_fEndY = 0.0f;
+  m_fStartZ = m_fEndZ = 1.0f;
+  m_fFocusX = m_fFocusY = 0.0f;
+  m_iEffectFrame = 0;
   int iFrames = std::max((int)(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS() * CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_SLIDESHOW_STAYTIME)), 1);
   if (m_displayEffect == EFFECT_PANORAMA)
   {
+    const float fps = CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS();
     RESOLUTION_INFO res = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
     float fScreenWidth  = (float)res.Overscan.right  - res.Overscan.left;
     float fScreenHeight = (float)res.Overscan.bottom - res.Overscan.top;
 
-    if (m_fWidth > m_fHeight)
-    {
-      iFrames = (int)(iFrames * (m_fWidth - m_fHeight) / m_fHeight);
-      m_iTotalFrames = m_transitionStart.length + m_transitionEnd.length + iFrames;
+    iFrames = (int)(iFrames * (width - height) / height);
+    m_iTotalFrames = m_transitionStart.length + m_transitionEnd.length + iFrames;
+    const float seconds = m_iTotalFrames / fps;
 
-      m_fPosX = 0.5f - (fScreenWidth / fScreenHeight) * (m_fHeight / m_fWidth) * 0.5f;
-      if (rand() % 2)
-        m_fPosX = -m_fPosX;
-      m_fVelocityX = -m_fPosX * 2.0f / m_iTotalFrames;
-    }
-    else
-    {
-      iFrames = (int)(iFrames * (m_fHeight - (0.5f * m_fWidth)) / m_fWidth);
-      m_iTotalFrames = m_transitionStart.length + m_transitionEnd.length + iFrames;
-
-      m_fPosY = 0.5f - (fScreenHeight / fScreenWidth) * (m_fWidth / m_fHeight) * 0.5f;
-      if (rand() % 2)
-        m_fPosY = -m_fPosY;
-      m_fVelocityY = -m_fPosY * 2.0f / m_iTotalFrames;
-    }
+    const float screen = (fScreenWidth / fScreenHeight) * (height / width) * res.fPixelRatio;
+    m_fStartX = std::min(0.5f - screen * 0.5f, PANORAMA_SPEED * seconds * 0.5f * screen);
+    if (rand() % 2)
+      m_fStartX = -m_fStartX;
+    m_fEndX = -m_fStartX;
   }
   else
   {
@@ -210,22 +237,43 @@ void CSlideShowPic::SetTexture_Internal(int iSlideNumber,
       // Calculate start and end positions
       // choose a random direction
       float angle = (rand() % 1000) / 1000.0f * 2 * (float)M_PI;
-      m_fPosX = cos(angle) * CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_slideshowPanAmount * m_iTotalFrames * 0.00005f;
-      m_fPosY = sin(angle) * CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_slideshowPanAmount * m_iTotalFrames * 0.00005f;
-      m_fVelocityX = -m_fPosX * 2.0f / m_iTotalFrames;
-      m_fVelocityY = -m_fPosY * 2.0f / m_iTotalFrames;
+      // as far as the margin hides
+      const float reach = FloatMargin() / (2 * (1 + FloatMargin()));
+      m_fStartX = cos(angle) * reach;
+      m_fStartY = sin(angle) * reach;
+      m_fEndX = -m_fStartX;
+      m_fEndY = -m_fStartY;
     }
     else if (m_displayEffect == EFFECT_ZOOM)
     {
-      m_fPosZ = 1.0f;
-      m_fVelocityZ = 0.0001f * CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_slideshowZoomAmount;
+      const float zoom =
+          1.0f +
+          CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_slideshowZoomAmount /
+              100;
+      if (rand() % 2)
+        m_fEndZ = zoom;
+      else
+        m_fStartZ = zoom;
+      // around a point in the middle half of the picture
+      m_fFocusX = ((rand() % 1000) / 1000.0f - 0.5f) * 0.5f;
+      m_fFocusY = ((rand() % 1000) / 1000.0f - 0.5f) * 0.5f;
     }
   }
+  UpdateDisplayEffect(0.0f);
 
   m_transitionEnd.start = m_transitionStart.length + iFrames;
 
   m_bDrawNextImage = false;
   m_bIsLoaded = true;
+}
+
+void CSlideShowPic::UpdateDisplayEffect(float progress)
+{
+  const float eased = Ease(progress);
+  m_fPosZ = m_fStartZ + (m_fEndZ - m_fStartZ) * eased;
+  // keep the focus where it was at zoom 1
+  m_fPosX = m_fStartX + (m_fEndX - m_fStartX) * eased + m_fFocusX * (1 / m_fPosZ - 1);
+  m_fPosY = m_fStartY + (m_fEndY - m_fStartY) * eased + m_fFocusY * (1 / m_fPosZ - 1);
 }
 
 void CSlideShowPic::SetOriginalSize(int iOriginalWidth, int iOriginalHeight, bool bFullSize)
@@ -343,51 +391,8 @@ void CSlideShowPic::Process(unsigned int currentTime, CDirtyRegionList &dirtyreg
   // now just display
   if (!m_bNoEffect && !bPaused)
   {
-    if (m_displayEffect == EFFECT_PANORAMA)
-    {
-      m_fPosX += m_fVelocityX;
-      m_fPosY += m_fVelocityY;
-    }
-    else if (m_displayEffect == EFFECT_FLOAT)
-    {
-      m_fPosX += m_fVelocityX;
-      m_fPosY += m_fVelocityY;
-      float fMoveAmount = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_slideshowPanAmount * m_iTotalFrames * 0.0001f;
-      if (m_fPosX > fMoveAmount)
-      {
-        m_fPosX = fMoveAmount;
-        m_fVelocityX = -m_fVelocityX;
-      }
-      if (m_fPosX < -fMoveAmount)
-      {
-        m_fPosX = -fMoveAmount;
-        m_fVelocityX = -m_fVelocityX;
-      }
-      if (m_fPosY > fMoveAmount)
-      {
-        m_fPosY = fMoveAmount;
-        m_fVelocityY = -m_fVelocityY;
-      }
-      if (m_fPosY < -fMoveAmount)
-      {
-        m_fPosY = -fMoveAmount;
-        m_fVelocityY = -m_fVelocityY;
-      }
-    }
-    else if (m_displayEffect == EFFECT_ZOOM)
-    {
-      m_fPosZ += m_fVelocityZ;
-/*      if (m_fPosZ > 1.0f + 0.01f*CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt("Slideshow.ZoomAmount"))
-      {
-        m_fPosZ = 1.0f + 0.01f * CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt("Slideshow.ZoomAmount");
-        m_fVelocityZ = -m_fVelocityZ;
-      }
-      if (m_fPosZ < 1.0f)
-      {
-        m_fPosZ = 1.0f;
-        m_fVelocityZ = -m_fVelocityZ;
-      }*/
-    }
+    m_iEffectFrame++;
+    UpdateDisplayEffect(std::min(static_cast<float>(m_iEffectFrame) / m_iTotalFrames, 1.0f));
   }
   if (m_displayEffect != EFFECT_NO_TIMEOUT && bPaused && !m_bTransitionImmediately)
   { // paused - increment the last transition start time
@@ -455,16 +460,14 @@ void CSlideShowPic::Process(unsigned int currentTime, CDirtyRegionList &dirtyreg
     fScaleInv = fScreenHeight / (m_fWidth * fPixelRatio);
 
   float fScale = si * si * (fScaleInv - fScaleNorm) + fScaleNorm;
+  // the size as shown
+  const float width = si * si * (m_fHeight - m_fWidth) + m_fWidth;
+  const float height = si * si * (m_fWidth - m_fHeight) + m_fHeight;
   // scale if we need to due to the effect we're using
   if (m_displayEffect == EFFECT_PANORAMA)
-  {
-    if (m_fWidth > m_fHeight)
-      fScale *= m_fWidth / fScreenWidth * fScreenHeight / m_fHeight;
-    else
-      fScale *= m_fHeight / fScreenHeight * fScreenWidth / m_fWidth;
-  }
+    fScale = std::max(fScale, fScreenHeight / (height * fPixelRatio));
   if (m_displayEffect == EFFECT_FLOAT)
-    fScale *= (1.0f + CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_slideshowPanAmount * m_iTotalFrames * 0.0001f);
+    fScale *= 1 + FloatMargin();
   if (m_displayEffect == EFFECT_ZOOM)
     fScale *= m_fPosZ;
   // zoom image
@@ -478,6 +481,19 @@ void CSlideShowPic::Process(unsigned int currentTime, CDirtyRegionList &dirtyreg
     // center it
     x[i] += 0.5f * fScreenWidth + fOffsetX;
     y[i] += 0.5f * fScreenHeight + fOffsetY;
+  }
+  // add offset from display effects
+  float fPosX = m_fPosX * width * fScale;
+  if (m_displayEffect == EFFECT_PANORAMA)
+  {
+    // a turned panorama can be narrower than the screen
+    const float travel = std::max(0.0f, (width * fScale - fScreenWidth) * 0.5f);
+    fPosX = std::clamp(fPosX, -travel, travel);
+  }
+  for (int i = 0; i < 4; i++)
+  {
+    x[i] += fPosX;
+    y[i] += m_fPosY * height * fScale * fPixelRatio;
   }
   // shift if we're zooming
   if (m_fZoomAmount > 1)
@@ -515,12 +531,6 @@ void CSlideShowPic::Process(unsigned int currentTime, CDirtyRegionList &dirtyreg
       for (float& i : y)
         i += m_fZoomTop * h;
     }
-  }
-  // add offset from display effects
-  for (int i = 0; i < 4; i++)
-  {
-    x[i] += m_fPosX * m_fWidth * fScale;
-    y[i] += m_fPosY * m_fHeight * fScale;
   }
 
   UpdateVertices(m_ax, m_ay, x, y, dirtyregions);
