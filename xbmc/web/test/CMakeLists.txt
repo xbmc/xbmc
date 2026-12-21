@@ -1,4 +1,5 @@
-set(SOURCES TestWebChannel.cpp
+set(SOURCES TestWebApp.cpp
+            TestWebChannel.cpp
             TestWebKeyRouter.cpp
             TestWebPageGeometry.cpp
             TestWebViewManager.cpp)

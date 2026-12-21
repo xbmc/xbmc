@@ -26151,7 +26151,15 @@ msgctxt "#40243"
 msgid "Web apps"
 msgstr ""
 
-#empty strings from id 40244 to 40399
+#empty strings from id 40244 to 40258
+
+#. Name of the add-on type that holds files web apps share
+#: xbmc/addons/addoninfo/AddonInfo.cpp
+msgctxt "#40259"
+msgid "Web app modules"
+msgstr ""
+
+#empty strings from id 40260 to 40399
 
 # Video versions
 

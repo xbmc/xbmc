@@ -1,4 +1,5 @@
-set(SOURCES WebChannel.cpp
+set(SOURCES WebApp.cpp
+            WebChannel.cpp
             WebKeyRouter.cpp
             WebPageGeometry.cpp
             WebViewManager.cpp)
@@ -6,6 +7,7 @@ set(SOURCES WebChannel.cpp
 set(HEADERS IWebBackend.h
             IWebKeyPolicy.h
             IWebViewOwner.h
+            WebApp.h
             WebChannel.h
             WebKeyRouter.h
             WebLayers.h
