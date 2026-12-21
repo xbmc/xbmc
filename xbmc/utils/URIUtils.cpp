@@ -1796,6 +1796,11 @@ bool URIUtils::IsDiscUrl(const std::string& path)
   return IsBlurayPath(path);
 }
 
+bool URIUtils::IsDiscMenuPath(const std::string& path)
+{
+  return IsDiscUrl(path) && GetFileName(path) == "menu";
+}
+
 bool URIUtils::IsOpticalMediaFile(const std::string& file)
 {
   return IsBDFile(file) || IsDVDFile(file);

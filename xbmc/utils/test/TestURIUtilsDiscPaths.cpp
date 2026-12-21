@@ -342,6 +342,15 @@ const PartNumberCase PartNumberCases[] = {
 
 } // namespace
 
+TEST(TestURIUtilsDiscPaths, IsDiscMenuPath)
+{
+  EXPECT_TRUE(URIUtils::IsDiscMenuPath("bluray://%2fsomepath%2fpath%2f/menu"));
+  EXPECT_TRUE(URIUtils::IsDiscMenuPath(
+      "bluray://udf%3a%2f%2f%252fsomepath%252fpath%252fmovie.iso%2f/menu"));
+  EXPECT_FALSE(URIUtils::IsDiscMenuPath("bluray://%2fsomepath%2fpath%2f/BDMV/PLAYLIST/00800.mpls"));
+  EXPECT_FALSE(URIUtils::IsDiscMenuPath("/somepath/path/menu"));
+}
+
 TEST(TestURIUtilsDiscPaths, RemoveDiscPath)
 {
   for (const auto& [path, expected] : RemoveDiscPathCases)
