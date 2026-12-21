@@ -1,8 +1,13 @@
-set(SOURCES TestWebKeyRouter.cpp
+set(SOURCES TestWebChannel.cpp
+            TestWebKeyRouter.cpp
             TestWebPageGeometry.cpp
             TestWebViewManager.cpp)
 
 set(HEADERS FakePageLayer.h
             FakeWebBackend.h)
+
+if(HAVE_LINUX_MEMFD)
+  list(APPEND SOURCES TestWebChannelBody.cpp)
+endif()
 
 core_add_test_library(web_test)

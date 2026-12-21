@@ -1,14 +1,21 @@
-set(SOURCES WebKeyRouter.cpp
+set(SOURCES WebChannel.cpp
+            WebKeyRouter.cpp
             WebPageGeometry.cpp
             WebViewManager.cpp)
 
 set(HEADERS IWebBackend.h
             IWebKeyPolicy.h
             IWebViewOwner.h
+            WebChannel.h
             WebKeyRouter.h
             WebLayers.h
             WebPageGeometry.h
             WebTypes.h
             WebViewManager.h)
+
+if(HAVE_LINUX_MEMFD)
+  list(APPEND SOURCES WebChannelBody.cpp)
+  list(APPEND HEADERS WebChannelBody.h)
+endif()
 
 core_add_library(web)
