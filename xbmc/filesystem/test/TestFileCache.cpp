@@ -103,7 +103,10 @@ public:
 
     if (m_continuousReadSize > 0)
     {
-      m_continuousGate.Wait();
+      if (m_position >= m_gateAfterBytes)
+        m_continuousGate.Wait();
+      if (m_readDelay.count() > 0)
+        std::this_thread::sleep_for(m_readDelay);
       const size_t count = std::min(size, m_continuousReadSize);
       for (size_t index = 0; index < count; ++index)
         static_cast<unsigned char*>(buffer)[index] = static_cast<unsigned char>(m_position + index);
@@ -164,6 +167,8 @@ public:
   void SetFirstReadSize(size_t size) { m_firstReadSize = size; }
   void SetSeekPossible(int possible) { m_seekPossible = possible; }
   void SetContinuousReadSize(size_t size) { m_continuousReadSize = size; }
+  void SetGateAfterBytes(int64_t bytes) { m_gateAfterBytes = bytes; }
+  void SetReadDelay(std::chrono::milliseconds delay) { m_readDelay = delay; }
   void OpenContinuousGate() { m_continuousGate.Set(); }
   void SetFailReads(int count = -1) { m_failReads = count; }
   int64_t GetSourcePosition() const { return m_position; }
@@ -191,6 +196,8 @@ private:
   int m_chunkSize{64 * 1024};
   int m_seekPossible{1};
   size_t m_continuousReadSize{0};
+  int64_t m_gateAfterBytes{0};
+  std::chrono::milliseconds m_readDelay{0};
   CEvent m_continuousGate{true};
   size_t m_firstReadSize{1};
   size_t m_nextSeekOutcome{0};
@@ -269,6 +276,8 @@ public:
     m_forwardCacheSize = forwardSize;
     m_maxForward = forwardSize;
   }
+
+  uint32_t GetSourceRate() const { return m_sourceRate.load(); }
 
   bool WaitForCachedBytes(int64_t minimum, std::chrono::milliseconds timeout)
   {
@@ -413,6 +422,8 @@ TEST(TestFileCache, FailedSourceSeekLeavesCacheReadPositionUnchanged)
   auto firstSeek =
       std::async(std::launch::async, [&]() { return SeekWithError(cache, 256 * 1024); });
   sourcePtr->AllowFirstRead();
+  EXPECT_TRUE(sourcePtr->WaitForSeek(5s));
+  EXPECT_LT(cache.GetSourceRate(), 1024u);
   const bool firstSeekReady = firstSeek.wait_for(5s) == std::future_status::ready;
   SeekResult firstResult{};
   if (firstSeekReady)
@@ -636,6 +647,578 @@ TEST(TestFileCache, InWindowForwardSeekSucceedsWhenDataArrives)
   cache.Close();
 }
 
+TEST(TestFileCache, ForwardSeekBeyondFloorFillsThroughAtScaledRate)
+{
+  using namespace std::chrono_literals;
+
+  // At 1 MiB/s with a 250 ms budget, the scaled fill-through window is 256 KiB:
+  // a 200 KiB gap is waited through even though it exceeds the 100000-byte floor.
+  constexpr size_t backSize = 128 * 1024;
+  constexpr size_t frontSize = 512 * 1024;
+  CSeekWaitCircularCache cache{frontSize, backSize};
+  ASSERT_EQ(CACHE_RC_OK, cache.Open());
+
+  constexpr int64_t initialBytes = 256 * 1024;
+  std::vector<char> chunk(32 * 1024);
+  int64_t written = 0;
+  while (written < initialBytes)
+  {
+    for (size_t i = 0; i < chunk.size(); ++i)
+      chunk[i] = static_cast<char>(written + i);
+    written += cache.WriteToCache(chunk.data(), chunk.size());
+  }
+
+  cache.SetWriteRate(1024 * 1024);
+
+  constexpr int64_t target = initialBytes + 200 * 1024;
+  std::thread writer(
+      [&]()
+      {
+        if (!cache.WaitForSeekWait(5s))
+          return;
+        while (cache.CachedDataEndPos() < target + static_cast<int64_t>(chunk.size()))
+        {
+          const int64_t end = cache.CachedDataEndPos();
+          for (size_t i = 0; i < chunk.size(); ++i)
+            chunk[i] = static_cast<char>(end + i);
+          if (cache.WriteToCache(chunk.data(), chunk.size()) == 0)
+            std::this_thread::sleep_for(1ms);
+        }
+      });
+
+  const int64_t result = cache.Seek(target);
+  writer.join();
+
+  EXPECT_EQ(target, result);
+  EXPECT_TRUE(cache.IsReadPositionValid());
+  char byte = 0;
+  EXPECT_EQ(1, cache.ReadFromCache(&byte, 1));
+  EXPECT_EQ(static_cast<char>(target), byte);
+  cache.Close();
+}
+
+TEST(TestFileCache, ForwardSeekScaledFillStallingFailsAfterBudget)
+{
+  using namespace std::chrono_literals;
+
+  // A 200 KiB gap is inside the scaled window (1 MiB/s * 250 ms = 256 KiB),
+  // but nothing ever fills it. The seek must give up after the first budget
+  // instead of waiting out the full 1 s scaled timeout.
+  constexpr size_t backSize = 128 * 1024;
+  constexpr size_t frontSize = 512 * 1024;
+  CCircularCache cache{frontSize, backSize};
+  ASSERT_EQ(CACHE_RC_OK, cache.Open());
+
+  std::vector<char> chunk(32 * 1024, 0x5a);
+  int64_t written = 0;
+  while (written < 256 * 1024)
+    written += cache.WriteToCache(chunk.data(), chunk.size());
+
+  cache.SetWriteRate(1024 * 1024);
+
+  const int64_t target = cache.CachedDataEndPos() + 200 * 1024;
+  const auto start = std::chrono::steady_clock::now();
+  const int64_t result = cache.Seek(target);
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+
+  EXPECT_EQ(CACHE_RC_ERROR, result);
+  EXPECT_GE(elapsed, 200ms);
+  EXPECT_LT(elapsed, 600ms);
+  cache.Close();
+}
+
+TEST(TestFileCache, ForwardSeekScaledFillOnPaceSucceeds)
+{
+  using namespace std::chrono_literals;
+
+  // The writer fills the 200 KiB gap at ~400 KiB/s: not done within the first
+  // 250 ms step, but on pace at every check and complete well inside the 1 s
+  // scaled timeout, so the seek waits for the fill and succeeds. The writer
+  // paces itself against the elapsed clock so a late wakeup is caught up on
+  // the next loop instead of shifting the whole schedule.
+  constexpr size_t backSize = 128 * 1024;
+  constexpr size_t frontSize = 512 * 1024;
+  CSeekWaitCircularCache cache{frontSize, backSize};
+  ASSERT_EQ(CACHE_RC_OK, cache.Open());
+
+  std::vector<char> chunk(4 * 1024);
+  int64_t written = 0;
+  while (written < 256 * 1024)
+  {
+    for (size_t i = 0; i < chunk.size(); ++i)
+      chunk[i] = static_cast<char>(written + i);
+    written += cache.WriteToCache(chunk.data(), chunk.size());
+  }
+
+  cache.SetWriteRate(1024 * 1024);
+
+  const int64_t startEnd = cache.CachedDataEndPos();
+  const int64_t target = startEnd + 200 * 1024;
+  std::thread writer(
+      [&]()
+      {
+        if (!cache.WaitForSeekWait(5s))
+          return;
+        const auto start = std::chrono::steady_clock::now();
+        while (cache.CachedDataEndPos() < target + static_cast<int64_t>(chunk.size()))
+        {
+          const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+              std::chrono::steady_clock::now() - start);
+          const int64_t due = startEnd + elapsed.count() * 400 * 1024 / 1000; // 400 KiB/s
+          const int64_t end = cache.CachedDataEndPos();
+          if (end >= due)
+          {
+            std::this_thread::sleep_for(5ms);
+            continue;
+          }
+          for (size_t i = 0; i < chunk.size(); ++i)
+            chunk[i] = static_cast<char>(end + i);
+          if (cache.WriteToCache(chunk.data(), chunk.size()) == 0)
+            std::this_thread::sleep_for(1ms);
+        }
+      });
+
+  const int64_t result = cache.Seek(target);
+  writer.join();
+
+  EXPECT_EQ(target, result);
+  EXPECT_TRUE(cache.IsReadPositionValid());
+  char byte = 0;
+  EXPECT_EQ(1, cache.ReadFromCache(&byte, 1));
+  EXPECT_EQ(static_cast<char>(target), byte);
+  cache.Close();
+}
+
+TEST(TestFileCache, ForwardSeekScaledFillBurstThenStallFails)
+{
+  using namespace std::chrono_literals;
+
+  // A 150 KiB burst inside the first step passes the first pace check for the
+  // 200 KiB gap, but the fill then stalls completely. The rolling pace check
+  // must give up once the second step delivers nothing, costing about two
+  // steps instead of the full 1 s scaled timeout.
+  constexpr size_t backSize = 128 * 1024;
+  constexpr size_t frontSize = 512 * 1024;
+  CSeekWaitCircularCache cache{frontSize, backSize};
+  ASSERT_EQ(CACHE_RC_OK, cache.Open());
+
+  std::vector<char> chunk(32 * 1024);
+  int64_t written = 0;
+  while (written < 256 * 1024)
+    written += cache.WriteToCache(chunk.data(), chunk.size());
+
+  cache.SetWriteRate(1024 * 1024);
+
+  const int64_t target = cache.CachedDataEndPos() + 200 * 1024;
+  std::thread writer(
+      [&]()
+      {
+        if (!cache.WaitForSeekWait(5s))
+          return;
+        int64_t burst = 150 * 1024;
+        while (burst > 0)
+        {
+          const auto part = static_cast<size_t>(std::min<int64_t>(chunk.size(), burst));
+          const int wrote = cache.WriteToCache(chunk.data(), part);
+          if (wrote == 0)
+            std::this_thread::sleep_for(1ms);
+          else
+            burst -= wrote;
+        }
+      });
+
+  const auto start = std::chrono::steady_clock::now();
+  const int64_t result = cache.Seek(target);
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  writer.join();
+
+  EXPECT_EQ(CACHE_RC_ERROR, result);
+  EXPECT_GE(elapsed, 400ms);
+  EXPECT_LT(elapsed, 800ms);
+  cache.Close();
+}
+
+TEST(TestFileCache, ForwardSeekBeyondRateWindowFailsFast)
+{
+  using namespace std::chrono_literals;
+
+  // Writable space (1 MiB) is larger than the gap (300 KiB), so only the
+  // rate-scaled cap (1 MiB/s * 250 ms = 256 KiB) rejects this seek.
+  constexpr size_t backSize = 128 * 1024;
+  constexpr size_t frontSize = 1024 * 1024;
+  CSeekWaitCircularCache cache{frontSize, backSize};
+  ASSERT_EQ(CACHE_RC_OK, cache.Open());
+
+  std::vector<char> chunk(32 * 1024, 0x5a);
+  int64_t written = 0;
+  while (written < 256 * 1024)
+    written += cache.WriteToCache(chunk.data(), chunk.size());
+
+  cache.SetWriteRate(1024 * 1024);
+
+  const int64_t target = cache.CachedDataEndPos() + 300 * 1024;
+  const int64_t result = cache.Seek(target);
+
+  EXPECT_EQ(CACHE_RC_ERROR, result);
+  EXPECT_FALSE(cache.WaitForSeekWait(0ms));
+  cache.Close();
+}
+
+TEST(TestFileCache, ForwardSeekBeyondWritableSpaceFailsFast)
+{
+  using namespace std::chrono_literals;
+
+  // The rate-scaled window (10 MiB/s * 250 ms = 2.5 MiB) is larger than the
+  // gap (600 KiB), so only the writable-space cap (512 KiB) rejects this seek.
+  constexpr size_t backSize = 128 * 1024;
+  constexpr size_t frontSize = 512 * 1024;
+  CSeekWaitCircularCache cache{frontSize, backSize};
+  ASSERT_EQ(CACHE_RC_OK, cache.Open());
+
+  std::vector<char> chunk(32 * 1024, 0x5a);
+  int64_t written = 0;
+  while (written < 256 * 1024)
+    written += cache.WriteToCache(chunk.data(), chunk.size());
+
+  cache.SetWriteRate(10 * 1024 * 1024);
+
+  const int64_t target = cache.CachedDataEndPos() + 600 * 1024;
+  const int64_t result = cache.Seek(target);
+
+  EXPECT_EQ(CACHE_RC_ERROR, result);
+  EXPECT_FALSE(cache.WaitForSeekWait(0ms));
+  cache.Close();
+}
+
+TEST(TestFileCache, ForwardSeekFloorAppliesWhenWriteRateZeroOrLow)
+{
+  using namespace std::chrono_literals;
+
+  constexpr size_t backSize = 128 * 1024;
+  constexpr size_t frontSize = 512 * 1024;
+  CSeekWaitCircularCache cache{frontSize, backSize};
+  ASSERT_EQ(CACHE_RC_OK, cache.Open());
+
+  std::vector<char> chunk(32 * 1024, 0x5a);
+  int64_t written = 0;
+  while (written < 128 * 1024)
+    written += cache.WriteToCache(chunk.data(), chunk.size());
+
+  const int64_t initialEnd = cache.CachedDataEndPos();
+
+  // Unknown rate uses the 100000-byte floor
+  cache.SetWriteRate(0);
+  EXPECT_EQ(CACHE_RC_ERROR, cache.Seek(initialEnd + 100000));
+  EXPECT_FALSE(cache.WaitForSeekWait(0ms));
+
+  // Low rate (10 KB/s * 250 ms = 2500 B) also clamps to the 100000-byte floor
+  cache.SetWriteRate(10000);
+  EXPECT_EQ(CACHE_RC_ERROR, cache.Seek(initialEnd + 100000));
+  EXPECT_FALSE(cache.WaitForSeekWait(0ms));
+
+  const int64_t target = initialEnd + 90000;
+  std::thread writer(
+      [&]()
+      {
+        if (!cache.WaitForSeekWait(5s))
+          return;
+        while (cache.CachedDataEndPos() < target + static_cast<int64_t>(chunk.size()))
+        {
+          if (cache.WriteToCache(chunk.data(), chunk.size()) == 0)
+            std::this_thread::sleep_for(1ms);
+        }
+      });
+
+  EXPECT_EQ(target, cache.Seek(target));
+  writer.join();
+  cache.Close();
+}
+
+TEST(TestFileCache, ForwardFillThroughPreservesUnreadCursorWhenSpaceAvailable)
+{
+  using namespace std::chrono_literals;
+
+  // With 512 KiB writable space and 256 KiB written starting at cursor 0,
+  // seeking to 456 KiB fits without moving m_cur, so unread data stays visible
+  // to WaitForData(0, 0ms) during the wait.
+  constexpr size_t backSize = 128 * 1024;
+  constexpr size_t frontSize = 512 * 1024;
+  CSeekWaitCircularCache cache{frontSize, backSize};
+  ASSERT_EQ(CACHE_RC_OK, cache.Open());
+
+  std::vector<char> chunk(32 * 1024, 0x33);
+  int64_t written = 0;
+  while (written < 256 * 1024)
+    written += cache.WriteToCache(chunk.data(), chunk.size());
+
+  cache.SetWriteRate(1024 * 1024);
+
+  constexpr int64_t target = 256 * 1024 + 200 * 1024;
+  auto seekResult = std::async(std::launch::async, [&]() { return cache.Seek(target); });
+  ASSERT_TRUE(cache.WaitForSeekWait(2s));
+  EXPECT_EQ(256 * 1024, cache.WaitForData(0, 0ms));
+  cache.EndOfInput();
+  EXPECT_EQ(CACHE_RC_ERROR, seekResult.get());
+  EXPECT_TRUE(cache.IsReadPositionValid());
+  char byte = 0;
+  EXPECT_EQ(1, cache.ReadFromCache(&byte, 1));
+  EXPECT_EQ(0x33, byte);
+  cache.Close();
+}
+
+TEST(TestFileCache, ForwardFillThroughDoesNotReseekSourceAndPreservesWindow)
+{
+  using namespace std::chrono_literals;
+
+  auto source = std::make_unique<CGatedFileCacheSource>();
+  auto* sourcePtr = source.get();
+  sourcePtr->SetLength(768 * 1024);
+  sourcePtr->SetChunkSize(64 * 1024);
+  sourcePtr->SetFirstReadSize(64 * 1024);
+  sourcePtr->SetContinuousReadSize(64 * 1024);
+  // Gate only after several unblocked reads have measured source throughput
+  sourcePtr->SetGateAfterBytes(512 * 1024);
+  sourcePtr->SetReadDelay(1ms);
+  TestFileCache cache{READ_AUDIO_VIDEO, std::move(source)};
+  ContinuousGateOpener gateOpener{sourcePtr};
+
+  constexpr size_t backSize = 256 * 1024;
+  constexpr size_t frontSize = 768 * 1024;
+  // Wrap in a double cache like multi-stream video playback does, so the
+  // rate hint has to be forwarded to the active cache to take effect
+  auto circular = std::make_unique<CSeekWaitCircularCache>(frontSize, backSize);
+  auto* strategyPtr = circular.get();
+  cache.SetCacheStrategy(std::make_unique<CDoubleCache>(circular.release()), frontSize);
+
+  constexpr int64_t initialBytes = 512 * 1024;
+  ASSERT_TRUE(cache.Open(CURL{"http://server/movie.mkv"}));
+  sourcePtr->AllowFirstRead();
+  ASSERT_TRUE(cache.WaitForCachedBytes(initialBytes, 5s));
+  ASSERT_GT(cache.GetSourceRate(), 1024u * 1024u);
+
+  // Enable rate throttling (32 KB/s) that would stall a 200 KiB fill past the
+  // 1s scaled timeout if fill-through did not bypass the limiter
+  uint32_t throttleRate = 32 * 1024;
+  ASSERT_EQ(0, cache.IoControl(IOControl::CACHE_SETRATE, &throttleRate));
+
+  std::vector<unsigned char> buffer(128 * 1024);
+  ASSERT_EQ(static_cast<ssize_t>(buffer.size()), cache.Read(buffer.data(), buffer.size()));
+  const int64_t readPos = cache.GetPosition();
+  ASSERT_EQ(static_cast<int64_t>(buffer.size()), readPos);
+
+  constexpr int64_t target = initialBytes + 200 * 1024;
+  auto seekResult = std::async(std::launch::async, [&]() { return cache.Seek(target, SEEK_SET); });
+  const bool seekWaitEntered = strategyPtr->WaitForSeekWait(2s);
+  sourcePtr->OpenContinuousGate();
+  const bool seekReady = seekResult.wait_for(5s) == std::future_status::ready;
+  if (!seekReady)
+  {
+    cache.Close();
+    ASSERT_TRUE(seekReady);
+  }
+  ASSERT_TRUE(seekWaitEntered);
+
+  EXPECT_EQ(target, seekResult.get());
+  EXPECT_EQ(target, cache.GetPosition());
+  EXPECT_FALSE(sourcePtr->WaitForSeek(0ms));
+
+  unsigned char value = 0xff;
+  EXPECT_EQ(1, cache.Read(&value, 1));
+  EXPECT_EQ(static_cast<unsigned char>(target), value);
+
+  // Backward coverage survived the fill-through without reseeking the source
+  EXPECT_EQ(readPos, cache.Seek(readPos, SEEK_SET));
+  EXPECT_EQ(1, cache.Read(&value, 1));
+  EXPECT_EQ(static_cast<unsigned char>(readPos), value);
+  EXPECT_FALSE(sourcePtr->WaitForSeek(0ms));
+
+  cache.Close();
+}
+
+TEST(TestFileCache, ForwardFillThroughNonDivisibleChunkSizeReachesTarget)
+{
+  using namespace std::chrono_literals;
+
+  // Writable space (448 KiB) is not divisible by chunkSize (128 KiB), leaving
+  // a tail smaller than one chunk. Without partial reads during fill-through,
+  // a seek gap of 420 KiB stalls at 384 KiB and reseeks the source.
+  constexpr size_t chunkSize = 128 * 1024;
+  constexpr size_t frontSize = 3 * chunkSize + 64 * 1024;
+  constexpr size_t backSize = 1024 * 1024;
+  constexpr int64_t initialBytes = 1280 * 1024;
+
+  auto source = std::make_unique<CGatedFileCacheSource>();
+  auto* sourcePtr = source.get();
+  sourcePtr->SetLength(2 * 1024 * 1024);
+  sourcePtr->SetChunkSize(static_cast<int>(chunkSize));
+  sourcePtr->SetFirstReadSize(chunkSize);
+  sourcePtr->SetContinuousReadSize(chunkSize);
+  sourcePtr->SetGateAfterBytes(initialBytes);
+  sourcePtr->SetReadDelay(1ms);
+  TestFileCache cache{READ_AUDIO_VIDEO, std::move(source)};
+  ContinuousGateOpener gateOpener{sourcePtr};
+
+  auto circular = std::make_unique<CSeekWaitCircularCache>(frontSize, backSize);
+  auto* strategyPtr = circular.get();
+  cache.SetCacheStrategy(std::move(circular), frontSize);
+
+  ASSERT_TRUE(cache.Open(CURL{"http://server/movie.mkv"}));
+  sourcePtr->AllowFirstRead();
+  ASSERT_TRUE(cache.WaitForCachedBytes(initialBytes, 5s));
+  ASSERT_GT(cache.GetSourceRate(), 1700u * 1024u);
+
+  constexpr int64_t target = initialBytes + 420 * 1024;
+  auto seekResult = std::async(std::launch::async, [&]() { return cache.Seek(target, SEEK_SET); });
+  const bool seekWaitEntered = strategyPtr->WaitForSeekWait(2s);
+  sourcePtr->OpenContinuousGate();
+  const bool seekReady = seekResult.wait_for(5s) == std::future_status::ready;
+  if (!seekReady)
+  {
+    cache.Close();
+    ASSERT_TRUE(seekReady);
+  }
+  ASSERT_TRUE(seekWaitEntered);
+
+  EXPECT_EQ(target, seekResult.get());
+  EXPECT_FALSE(sourcePtr->WaitForSeek(0ms));
+  unsigned char value = 0xff;
+  EXPECT_EQ(1, cache.Read(&value, 1));
+  EXPECT_EQ(static_cast<unsigned char>(target), value);
+  cache.Close();
+}
+
+TEST(TestFileCache, SeekPastEOFOnSeekableSourceSkipsFillThrough)
+{
+  using namespace std::chrono_literals;
+
+  // Target (600 KiB) is past EOF (576 KiB) while within the 100000-byte floor
+  // past cached end (512 KiB). Seek must skip fill-through immediately rather
+  // than waiting on the gated source.
+  constexpr size_t chunkSize = 64 * 1024;
+  constexpr size_t frontSize = 768 * 1024;
+  constexpr size_t backSize = 256 * 1024;
+  constexpr int64_t initialBytes = 512 * 1024;
+
+  auto source = std::make_unique<CGatedFileCacheSource>();
+  auto* sourcePtr = source.get();
+  sourcePtr->SetLength(576 * 1024);
+  sourcePtr->SetChunkSize(static_cast<int>(chunkSize));
+  sourcePtr->SetFirstReadSize(chunkSize);
+  sourcePtr->SetContinuousReadSize(chunkSize);
+  sourcePtr->SetGateAfterBytes(initialBytes);
+  sourcePtr->SetReadDelay(1ms);
+  TestFileCache cache{READ_AUDIO_VIDEO, std::move(source)};
+  ContinuousGateOpener gateOpener{sourcePtr};
+
+  auto circular = std::make_unique<CSeekWaitCircularCache>(frontSize, backSize);
+  auto* strategyPtr = circular.get();
+  cache.SetCacheStrategy(std::move(circular), frontSize);
+
+  ASSERT_TRUE(cache.Open(CURL{"mock://server/movie.mkv"}));
+  sourcePtr->AllowFirstRead();
+  ASSERT_TRUE(cache.WaitForCachedBytes(initialBytes, 5s));
+  ASSERT_GT(cache.GetSourceRate(), 1024u * 1024u);
+
+  auto seekResult =
+      std::async(std::launch::async, [&]() { return cache.Seek(600 * 1024, SEEK_SET); });
+  const bool seekRequested = cache.WaitForSeekRequest(500ms);
+  const bool seekWaitEntered = strategyPtr->WaitForSeekWait(0ms);
+  sourcePtr->OpenContinuousGate();
+  const bool seekReady = seekResult.wait_for(5s) == std::future_status::ready;
+  if (!seekReady)
+  {
+    cache.Close();
+    ASSERT_TRUE(seekReady);
+  }
+
+  ASSERT_TRUE(seekRequested);
+  EXPECT_FALSE(seekWaitEntered);
+  cache.Close();
+}
+
+TEST(TestFileCache, ForwardSeekBeyondFloorOnShareReseeksSource)
+{
+  using namespace std::chrono_literals;
+
+  auto source = std::make_unique<CGatedFileCacheSource>();
+  auto* sourcePtr = source.get();
+  sourcePtr->SetFirstReadSize(64 * 1024);
+  sourcePtr->SetContinuousReadSize(64 * 1024);
+  sourcePtr->SetGateAfterBytes(512 * 1024);
+  sourcePtr->SetReadDelay(1ms);
+  TestFileCache cache{READ_AUDIO_VIDEO, std::move(source)};
+  ContinuousGateOpener gateOpener{sourcePtr};
+  auto circular = std::make_unique<CSeekWaitCircularCache>(768 * 1024, 256 * 1024);
+  auto* strategyPtr = circular.get();
+  cache.SetCacheStrategy(std::move(circular), 768 * 1024);
+
+  ASSERT_TRUE(cache.Open(CURL{"nfs://server/movie.mkv"}));
+  sourcePtr->AllowFirstRead();
+  ASSERT_TRUE(cache.WaitForCachedBytes(512 * 1024, 5s));
+
+  auto seekResult =
+      std::async(std::launch::async, [&]() { return cache.Seek(712 * 1024, SEEK_SET); });
+  EXPECT_TRUE(cache.WaitForSeekRequest(5s));
+  EXPECT_FALSE(strategyPtr->WaitForSeekWait(0ms));
+  sourcePtr->OpenContinuousGate();
+  EXPECT_EQ(712 * 1024, seekResult.get());
+  cache.Close();
+}
+
+TEST(TestFileCache, SeekPastEOFOnNonSeekableSourceKeepsFloor)
+{
+  using namespace std::chrono_literals;
+
+  auto source = std::make_unique<CGatedFileCacheSource>();
+  auto* sourcePtr = source.get();
+  sourcePtr->SetSeekPossible(0);
+  sourcePtr->SetLength(640 * 1024);
+  sourcePtr->SetFirstReadSize(64 * 1024);
+  sourcePtr->SetContinuousReadSize(64 * 1024);
+  sourcePtr->SetGateAfterBytes(512 * 1024);
+  sourcePtr->SetReadDelay(1ms);
+  TestFileCache cache{READ_AUDIO_VIDEO, std::move(source)};
+  ContinuousGateOpener gateOpener{sourcePtr};
+  auto circular = std::make_unique<CSeekWaitCircularCache>(768 * 1024, 256 * 1024);
+  auto* strategyPtr = circular.get();
+  cache.SetCacheStrategy(std::move(circular), 768 * 1024);
+
+  ASSERT_TRUE(cache.Open(CURL{"http://server/movie.mkv"}));
+  sourcePtr->AllowFirstRead();
+  ASSERT_TRUE(cache.WaitForCachedBytes(512 * 1024, 5s));
+
+  // 188 KiB past the cached end: inside the scaled window, beyond the floor
+  EXPECT_EQ(-1, cache.Seek(700 * 1024, SEEK_SET));
+  EXPECT_FALSE(strategyPtr->WaitForSeekWait(0ms));
+  sourcePtr->OpenContinuousGate();
+  cache.Close();
+}
+
+TEST(TestFileCache, FailedReadDuringFillThroughIsRetriedPromptly)
+{
+  using namespace std::chrono_literals;
+
+  auto source = std::make_unique<CGatedFileCacheSource>();
+  auto* sourcePtr = source.get();
+  sourcePtr->SetFirstReadSize(64 * 1024);
+  sourcePtr->SetContinuousReadSize(64 * 1024);
+  TestFileCache cache{READ_AUDIO_VIDEO, std::move(source)};
+  ContinuousGateOpener gateOpener{sourcePtr};
+  cache.SetCacheStrategy(std::make_unique<CCircularCache>(192 * 1024, 64 * 1024), 192 * 1024);
+
+  ASSERT_TRUE(cache.Open(CURL{"mock://server/movie.mkv"}));
+  sourcePtr->OpenContinuousGate();
+  sourcePtr->AllowFirstRead();
+  // The full cache keeps the worker from reading until the seek makes room
+  ASSERT_TRUE(cache.WaitForCachedBytes(256 * 1024, 5s));
+  sourcePtr->SetFailReads(1);
+
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_EQ(306 * 1024, cache.Seek(306 * 1024, SEEK_SET));
+  EXPECT_LT(std::chrono::steady_clock::now() - start, 1s);
+  cache.Close();
+}
+
 TEST(TestFileCache, SeekBeyondWaitWindowDoesNotMutateCache)
 {
   using namespace std::chrono_literals;
@@ -699,10 +1282,10 @@ TEST(TestFileCache, NonSeekableSourceFailedSeekFailsReadsWhenPositionOverwritten
   ASSERT_EQ(32, cache.GetPosition());
   EXPECT_EQ(32, cache.Seek(32, SEEK_SET));
 
-  // Seek within the 100000-byte wait window past the end of the 96 KiB stream.
+  // Seek within the wait window past the end of the 96 KiB stream.
   // The worker writes the final 16 KiB chunk and hits EOF, wrapping the buffer
   // past offset 32 so the wait fails and the unread position is lost.
-  EXPECT_EQ(-1, cache.Seek(static_cast<int64_t>(cacheSize) + 90000, SEEK_SET));
+  EXPECT_EQ(-1, cache.Seek(static_cast<int64_t>(cacheSize) + 32768, SEEK_SET));
   EXPECT_EQ(32, cache.GetPosition());
   EXPECT_EQ(-1, cache.Seek(32, SEEK_SET));
 

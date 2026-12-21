@@ -18,6 +18,15 @@
 using namespace XFILE;
 using namespace std::chrono_literals;
 
+namespace
+{
+constexpr int64_t FILL_THROUGH_FLOOR = 100000;
+// The scaled window is what the source delivers in one step at the estimated rate.
+constexpr auto FILL_THROUGH_STEP = 250ms;
+constexpr auto FILL_THROUGH_FLOOR_TIMEOUT = 5s;
+constexpr auto FILL_THROUGH_SCALED_TIMEOUT = 1s;
+} // namespace
+
 CCircularCache::CCircularCache(size_t front, size_t back)
   : CCacheStrategy(),
     m_buf(NULL),
@@ -212,23 +221,72 @@ bool CCircularCache::IsReadPositionValid()
   return m_curValid;
 }
 
+void CCircularCache::SetWriteRate(uint32_t rate)
+{
+  m_writeRate.store(rate, std::memory_order_relaxed);
+}
+
 int64_t CCircularCache::Seek(int64_t pos)
 {
   std::unique_lock lock(m_sync);
 
-  // if seek is a bit over what we have, try to wait a few seconds for the data to be available.
-  // we try to avoid a (heavy) seek on the source
-  if (pos > m_end && pos - m_end < 100000)
+  /* If the seek is a bit over what we have, wait for the data to become
+   * available: filling the gap contiguously avoids a (heavy) seek on the
+   * source and keeps the cached window intact. Cap by writable space so an
+   * unfillable gap fails immediately instead of timing out.
+   */
+  const int64_t writeRate = m_writeRate.load(std::memory_order_relaxed);
+  const int64_t scaledGap = writeRate * FILL_THROUGH_STEP.count() / 1000;
+  const int64_t writableSpace =
+      m_size >= m_size_back ? static_cast<int64_t>(m_size - m_size_back) : 0;
+  const int64_t maxFillGap = std::min(writableSpace, std::max(FILL_THROUGH_FLOOR, scaledGap));
+  if (pos > m_end && pos - m_end < maxFillGap)
   {
-    /* Make everything in the cache (back & forward) back-cache, to make sure
-     * there's sufficient forward space. Increasing it with only 100000 may not be
-     * sufficient due to variable filesystem chunksize
+    /* Advance m_cur only as far as needed to give the writer writable space
+     * up to pos, leaving as much back buffer protected as possible. Also keep
+     * pos - m_cur within the 32-bit target WaitForData takes.
      */
     const int64_t originalCur = m_cur;
-    m_cur = m_end;
+    const int64_t minCurForSpace = pos - std::min<int64_t>(writableSpace, UINT32_MAX);
+    if (minCurForSpace > m_cur)
+      m_cur = minCurForSpace;
+
+    const auto waitAvail = static_cast<uint32_t>(pos - m_cur);
+    const int64_t startEnd = m_end;
+    const bool scaled = pos - m_end >= FILL_THROUGH_FLOOR;
 
     lock.unlock();
-    WaitForData((size_t)(pos - m_cur), 5s);
+    if (!scaled)
+    {
+      WaitForData(waitAvail, FILL_THROUGH_FLOOR_TIMEOUT);
+    }
+    else
+    {
+      /* Check the pace after every step and give up once the bytes still
+       * missing exceed what the remaining steps can deliver at the rate of
+       * the last step alone: when the rate estimate exceeds the true link
+       * rate the gap is not fillable in practice, and a fill falling behind
+       * then costs a step instead of the full timeout. Measuring each step
+       * on its own keeps an initial burst from network buffers from passing
+       * the check for a fill that cannot sustain the pace.
+       */
+      int64_t lastEnd = startEnd;
+      std::chrono::milliseconds remaining = FILL_THROUGH_SCALED_TIMEOUT;
+      bool onTrack = true;
+      while (onTrack && remaining >= FILL_THROUGH_STEP)
+      {
+        WaitForData(waitAvail, FILL_THROUGH_STEP);
+        remaining -= FILL_THROUGH_STEP;
+        lock.lock();
+        const int64_t end = m_end;
+        lock.unlock();
+        if (pos <= end)
+          break;
+        const int64_t delivered = end - lastEnd;
+        lastEnd = end;
+        onTrack = pos - end <= delivered * (remaining / FILL_THROUGH_STEP);
+      }
+    }
     lock.lock();
 
     if (pos < m_beg || pos > m_end)

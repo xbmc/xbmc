@@ -12,6 +12,8 @@
 #include "threads/CriticalSection.h"
 #include "threads/Event.h"
 
+#include <atomic>
+
 #if defined(TARGET_WINDOWS)
 #include <windows.h>
 #endif
@@ -34,6 +36,7 @@ public:
 
     int64_t Seek(int64_t pos) override;
     bool IsReadPositionValid() override;
+    void SetWriteRate(uint32_t rate) override;
     bool Reset(int64_t pos) override;
 
     int64_t CachedDataEndPosIfSeekTo(int64_t iFilePosition) override;
@@ -55,6 +58,7 @@ protected:
     HANDLE            m_handle;
 #endif
     bool m_curValid = true; /**< false when a failed seek wait overwrote m_cur */
+    std::atomic<uint32_t> m_writeRate{0}; /**< measured source write rate hint in bytes/s */
 };
 
 } // namespace XFILE

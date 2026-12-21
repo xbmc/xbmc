@@ -15,6 +15,7 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "threads/Thread.h"
+#include "utils/URIUtils.h"
 #include "utils/log.h"
 
 #include <mutex>
@@ -100,6 +101,46 @@ private:
   int64_t  m_size;
 };
 
+// Measures throughput while inside source Read() calls. A network source keeps
+// receiving into libcurl and socket buffers while the cache is throttled or
+// full, so later reads can return buffered data almost at once and the estimate
+// can far exceed the true link rate; CCircularCache::Seek caps the wait cost
+// when a scaled fill-through falls behind.
+class CSourceReadRate
+{
+public:
+  void Reset()
+  {
+    m_bytes = 0;
+    m_elapsed = std::chrono::microseconds::zero();
+  }
+
+  uint32_t AddSample(int64_t bytes, std::chrono::microseconds elapsed)
+  {
+    if (bytes <= 0 || elapsed.count() <= 0)
+      return 0;
+
+    if (m_elapsed >= 1s)
+    {
+      m_bytes /= 2;
+      m_elapsed /= 2;
+    }
+
+    m_bytes += bytes;
+    m_elapsed += elapsed;
+    // Bias by 250 ms (matching the fill-through budget) so a tiny buffered
+    // read cannot make a slow source look fast enough to trigger fill-through.
+    constexpr auto timeBias = 250ms;
+    const auto biasedUs = (m_elapsed + timeBias).count();
+    const double bytesPerSec = (static_cast<double>(m_bytes) * 1000000.0) / biasedUs;
+    return static_cast<uint32_t>(std::min(static_cast<double>(UINT32_MAX), bytesPerSec));
+  }
+
+private:
+  int64_t m_bytes{0};
+  std::chrono::microseconds m_elapsed{0};
+};
+
 CFileCache::CFileCache(const unsigned int flags)
   : CFileCache(flags, std::make_unique<CFileCacheSource>())
 {
@@ -162,6 +203,9 @@ bool CFileCache::Open(const CURL& url)
 
   // check if source can seek
   m_seekPossible = m_source->IoControl(IOControl::SEEK_POSSIBLE, NULL);
+
+  // Reseeking an SMB or NFS file costs one round trip, less than waiting for a larger gap to fill
+  m_scaleFillThrough = URIUtils::IsInternetStream(url, true);
 
   // Determine the best chunk size we can use
   m_chunkSize = CFile::DetermineChunkSize(m_source->GetChunkSize(),
@@ -245,9 +289,12 @@ bool CFileCache::Open(const CURL& url)
   m_writePos = 0;
   m_writeRate = 1024 * 1024;
   m_writeRateActual = 0;
+  m_sourceRate = 0;
+  m_reseekMs = 250;
   m_writeRateLowSpeed = 0;
   m_bFilling = true;
   m_sourcePositionValid = true;
+  m_fillThrough = false;
   m_seekEvent.Reset();
   m_seekEnded.Reset();
 
@@ -284,10 +331,14 @@ void CFileCache::Process()
 
   CWriteRate limiter;
   CWriteRate average;
+  CSourceReadRate sourceRate;
+  // The source buffers data while the worker pauses, so later reads do not show the link speed
+  bool paused = false;
 
   // A source read failure no later read has recovered from, so the end of
   // input can record it rather than end of file
   bool sourceReadFailed = false;
+  int failedReads = 0;
 
   while (!m_bStop)
   {
@@ -313,8 +364,13 @@ void CFileCache::Process()
       bool sourceSeekFailed = false;
       if (!cacheReachEOF || !m_sourcePositionValid)
       {
+        const auto seekStart = std::chrono::steady_clock::now();
         const int64_t sourceSeekResult = m_source->Seek(cacheMaxPos, SEEK_SET);
         const DWORD sourceSeekError = GetLastError();
+        const auto seekTime = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - seekStart);
+        if (sourceSeekResult == cacheMaxPos && seekTime > 0ms)
+          m_reseekMs = static_cast<uint32_t>(std::min<int64_t>(seekTime.count(), 250));
         if (sourceSeekResult != cacheMaxPos)
         {
           CLog::Log(LOGERROR, "CFileCache::{} - <{}> error {} seeking. Seek returned {}",
@@ -335,6 +391,9 @@ void CFileCache::Process()
             limiter.Reset(m_writePos);
             if (completeReset)
             {
+              sourceRate.Reset();
+              paused = false;
+              m_sourceRate = 0;
               m_bFilling = true;
               m_writeRateLowSpeed = 0;
             }
@@ -362,6 +421,9 @@ void CFileCache::Process()
           CLog::Log(LOGDEBUG,
                     "CFileCache::{} - <{}> cache completely reset for seek to position {}",
                     __FUNCTION__, m_sourcePath, m_seekPos);
+          sourceRate.Reset();
+          paused = false;
+          m_sourceRate = 0;
           m_bFilling = true;
           m_writeRateLowSpeed = 0;
         }
@@ -377,11 +439,13 @@ void CFileCache::Process()
     {
       // cache level [0.0 - 1.0]; unknown forward capacity reads as an empty cache
       const double level =
-          m_maxForward > 0 ? static_cast<double>(m_writePos - m_readPos) / m_maxForward : 0.0;
+          m_maxForward > 0
+              ? std::min(1.0, static_cast<double>(m_writePos - m_readPos) / m_maxForward)
+              : 0.0;
       readFactor = static_cast<float>(level * -2.5 + 4.0); // read factor [4.0x - 1.5x]
     }
 
-    while (m_writeRate)
+    while (m_writeRate && !m_fillThrough)
     {
       if (m_writePos - m_readPos < m_writeRate * readFactor)
       {
@@ -392,6 +456,7 @@ void CFileCache::Process()
       if (limiter.Rate(m_writePos) < m_writeRate * readFactor)
         break;
 
+      paused = true;
       if (m_seekEvent.Wait(m_processWait.load()))
       {
         if (!m_bStop)
@@ -406,23 +471,41 @@ void CFileCache::Process()
     if (m_fileSize != 0)
       maxSourceRead = std::min(maxSourceRead, m_fileSize - m_writePos);
 
+    // While a forward seek waits to fill through, read a whole chunk into any free
+    // space: the write loop below writes the rest once the seek has made room.
+    const bool fillAnySpace = m_fillThrough && maxWrite > 0;
+
     /* Only read from source if there's enough write space in the cache
      * else we may keep disposing data and seeking back on (slow) source
      */
-    if (maxWrite < maxSourceRead)
+    if (maxWrite < maxSourceRead && !fillAnySpace)
     {
       // Wait until sufficient cache write space is available
+      paused = true;
       m_pCache->GetSpaceEvent().Wait(5ms);
       continue;
     }
 
     ssize_t iRead = 0;
     if (maxSourceRead > 0)
+    {
+      const auto readStart = std::chrono::steady_clock::now();
       iRead = m_source->Read(buffer.get(), maxSourceRead);
-    if (iRead < 0)
-      sourceReadFailed = true;
-    else if (iRead > 0)
-      sourceReadFailed = false;
+      if (iRead < 0)
+        sourceReadFailed = true;
+      else if (iRead > 0)
+      {
+        sourceReadFailed = false;
+        if (!paused)
+        {
+          const auto readElapsed = std::chrono::duration_cast<std::chrono::microseconds>(
+              std::chrono::steady_clock::now() - readStart);
+          if (const uint32_t rate = sourceRate.AddSample(iRead, readElapsed); rate > 0)
+            m_sourceRate = rate;
+        }
+      }
+    }
+    failedReads = iRead > 0 ? 0 : failedReads + 1;
     if (iRead <= 0)
     {
       // Check for actual EOF and retry as long as we still have data in our cache
@@ -431,12 +514,25 @@ void CFileCache::Process()
         CLog::Log(LOGWARNING, "CFileCache::{} - <{}> source read returned {}! Will retry",
                   __FUNCTION__, m_sourcePath, iRead);
 
-        // Wait a bit:
-        if (m_seekEvent.Wait(2000ms))
+        // The retry failed too: end the seek's wait, so that it reseeks the source
+        const bool endSeekWait =
+            m_fillThrough && m_seekPossible != 0 && m_forwardCacheSize != 0 && failedReads > 1;
+        if (endSeekWait)
+          m_pCache->EndOfInput();
+
+        // Wait a bit, but less while a seek waits for the data:
+        for (auto waited = 0ms; waited < (m_fillThrough ? 100ms : 2000ms); waited += 100ms)
         {
-          if (!m_bStop)
-            m_seekEvent.Set(); // hack so that later we realize seek is needed
+          if (m_seekEvent.Wait(100ms))
+          {
+            if (!m_bStop)
+              m_seekEvent.Set(); // hack so that later we realize seek is needed
+            break;
+          }
         }
+
+        if (endSeekWait)
+          m_pCache->ClearEndOfInput();
 
         // and retry:
         continue; // while (!m_bStop)
@@ -674,7 +770,19 @@ int64_t CFileCache::Seek(int64_t iFilePosition, int iWhence)
     return m_readPos;
 
   const bool sourcePositionInvalid = !m_sourcePositionValid;
-  if ((m_nSeekResult = m_pCache->Seek(iTarget)) != iTarget || sourcePositionInvalid)
+  const bool pastEOF = m_fileSize > 0 && iTarget > m_fileSize;
+  m_nSeekResult = CACHE_RC_ERROR;
+  if (!pastEOF || m_seekPossible == 0)
+  {
+    m_pCache->SetWriteRate(
+        pastEOF || !m_scaleFillThrough
+            ? 0
+            : static_cast<uint32_t>(uint64_t{m_sourceRate.load()} * m_reseekMs.load() / 250));
+    m_fillThrough = !pastEOF && iTarget > m_pCache->CachedDataEndPos();
+    m_nSeekResult = m_pCache->Seek(iTarget);
+    m_fillThrough = false;
+  }
+  if (m_nSeekResult != iTarget || sourcePositionInvalid)
   {
     if (m_seekPossible == 0)
     {
