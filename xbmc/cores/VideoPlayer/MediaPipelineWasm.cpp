@@ -242,8 +242,8 @@ bool CMediaPipelineWasm::Load()
   }
   m_picture.stereoMode = m_videoHint.stereo_mode;
   m_picture.hdrType = m_videoHint.hdrType;
-  // Backends show the base layer of Dolby Vision.
-  if (m_picture.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION)
+  // A backend without a Dolby Vision decoder shows the base layer.
+  if (m_picture.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION && !m_backend->PlaysDolbyVision())
   {
     if (m_videoHint.colorTransferCharacteristic == AVCOL_TRC_SMPTE2084)
       m_picture.hdrType = StreamHdrType::HDR_TYPE_HDR10;
