@@ -278,8 +278,10 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistorySkipsFilesDisplayedAsFolders)
   const std::string source{Folder(m_root, "Old", false)};
   const std::string destination{Folder(m_root, "New")};
   const std::string movie{File(destination, "Movie.mkv")};
+  const std::string disc{File(destination, "Disc.iso")};
   MarkPlayed(source + "Movie.mkv", 3);
-  for (const char* name : {"Feed.rss", "List.m3u", "Disc.iso"})
+  MarkPlayed(source + "Disc.iso", 2, 135.5);
+  for (const char* name : {"Feed.rss", "List.m3u"})
   {
     MarkPlayed(source + name, 2);
     File(destination, name);
@@ -287,12 +289,17 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistorySkipsFilesDisplayedAsFolders)
 
   const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
   ASSERT_TRUE(plan);
-  ASSERT_EQ(1u, plan->matches.size());
+  ASSERT_EQ(2u, plan->matches.size());
   EXPECT_TRUE(plan->matches.contains(movie));
-  EXPECT_EQ(3u, plan->skipped);
+  EXPECT_TRUE(plan->matches.contains(disc));
+  EXPECT_EQ(2u, plan->skipped);
   ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
   EXPECT_EQ(3, m_db.GetPlayCount(movie));
-  EXPECT_EQ(5, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
+  EXPECT_EQ(2, m_db.GetPlayCount(disc));
+  CBookmark resume;
+  ASSERT_TRUE(m_db.GetResumeBookMark(disc, resume));
+  EXPECT_DOUBLE_EQ(135.5, resume.timeInSeconds);
+  EXPECT_EQ(6, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
 }
 
 TEST_F(TestVideoDatabase, PlaybackHistoryCountsAStackOnceAsSkipped)

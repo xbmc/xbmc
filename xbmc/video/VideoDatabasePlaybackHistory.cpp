@@ -87,9 +87,9 @@ public:
       {
         if (found->second)
           return false;
-        // Feeds, playlists and disc images can have video extensions but open as folders.
+        // Videos > Files can open feeds and playlists as folders despite their video extensions.
         const CFileItem item{folder + found->first, false};
-        return KODI::VIDEO::IsVideo(item) && !item.IsFileFolder();
+        return KODI::VIDEO::IsVideo(item) && !item.IsFileFolder(FileFolderType::MASK_ONCLICK);
       }
       if (!found->second)
         return false;
