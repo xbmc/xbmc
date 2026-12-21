@@ -16,9 +16,6 @@
 #include "URIPolicy.h"
 #include "URL.h"
 #include "Util.h"
-#ifdef HAVE_LIBBLURAY
-#include "filesystem/BlurayDirectory.h"
-#endif
 #include "filesystem/MultiPathDirectory.h"
 #include "filesystem/SpecialProtocol.h"
 #include "filesystem/StackDirectory.h"
@@ -746,12 +743,12 @@ std::string URIUtils::GetContainingFolder(const std::string& strPath)
   if ((IsBDFile(strPath) || IsDVDFile(strPath)) && IsDiscPath(GetDirectory(strPath)))
     basepath = GetDiscBasePath(strPath);
 
-#ifdef HAVE_LIBBLURAY
-  if (IsBlurayPath(strPath))
-    basepath = CBlurayDirectory::GetBasePath(CURL(strPath));
-#endif
-
-  if (const CURL url(strPath); IsArchive(url))
+  if (const CURL url(strPath); url.IsDiscUrl())
+  {
+    const CURL disc(url.GetHostName());
+    basepath = disc.IsProtocol("udf") ? disc.GetHostName() : disc.Get(); // ISO, or its folder
+  }
+  else if (IsArchive(url))
   {
     if (const std::string & hostname{url.GetHostName()}; !hostname.empty())
       basepath = hostname;
