@@ -430,20 +430,24 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryRollsBackOnLateLibraryEntry)
   ASSERT_TRUE(plan);
   ASSERT_EQ(1u, plan->matches.size());
 
-  // Simulate a scan before the play count is copied and between the two writes.
-  for (const char* event : {"INSERT", "UPDATE OF playCount"})
+  // Scan either file before copying the play count or between the two writes.
+  for (const auto& fileId : {std::string{"NEW.idFile"}, std::to_string(plan->matches.at(target))})
   {
-    SCOPED_TRACE(event);
-    ASSERT_TRUE(
-        m_db.ExecuteQuery(m_db.PrepareSQL("CREATE TRIGGER scanFile AFTER %s ON files "
-                                          "BEGIN INSERT INTO movie(idFile) VALUES(NEW.idFile); END",
-                                          event)));
-    EXPECT_FALSE(m_db.RestorePlaybackHistory(*plan));
-    EXPECT_FALSE(m_db.InTransaction());
-    EXPECT_EQ(0, m_db.GetPlayCount(target));
-    EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
-    EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM bookmark"));
-    ASSERT_TRUE(m_db.ExecuteQuery("DROP TRIGGER scanFile"));
+    SCOPED_TRACE(fileId);
+    for (const char* event : {"INSERT", "UPDATE OF playCount"})
+    {
+      SCOPED_TRACE(event);
+      ASSERT_TRUE(
+          m_db.ExecuteQuery(m_db.PrepareSQL("CREATE TRIGGER scanFile AFTER %s ON files "
+                                            "BEGIN INSERT INTO movie(idFile) VALUES(%s); END",
+                                            event, fileId.c_str())));
+      EXPECT_FALSE(m_db.RestorePlaybackHistory(*plan));
+      EXPECT_FALSE(m_db.InTransaction());
+      EXPECT_EQ(0, m_db.GetPlayCount(target));
+      EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
+      EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM bookmark"));
+      ASSERT_TRUE(m_db.ExecuteQuery("DROP TRIGGER scanFile"));
+    }
   }
 }
 

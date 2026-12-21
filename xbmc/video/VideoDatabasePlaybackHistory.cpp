@@ -40,14 +40,14 @@ constexpr const char* HAS_HISTORY =
 constexpr const char* FILES = "FROM path p JOIN files f ON p.idPath=f.idPath "
                               "LEFT JOIN bookmark b ON b.idFile=f.idFile AND b.type=1 ";
 
-std::string InLibrary(std::string_view fileId = "f.idFile", std::string_view lock = "")
+std::string InLibrary(std::string_view fileIds = "f.idFile", std::string_view lock = "")
 {
   // MySQL's FOR UPDATE applies only to the query block that contains it.
-  return StringUtils::Format("(EXISTS (SELECT 1 FROM movie WHERE idFile={0}{1}) OR "
-                             "EXISTS (SELECT 1 FROM episode WHERE idFile={0}{1}) OR "
-                             "EXISTS (SELECT 1 FROM musicvideo WHERE idFile={0}{1}) OR "
-                             "EXISTS (SELECT 1 FROM videoversion WHERE idFile={0}{1}))",
-                             fileId, lock);
+  return StringUtils::Format("(EXISTS (SELECT 1 FROM movie WHERE idFile IN ({0}){1}) OR "
+                             "EXISTS (SELECT 1 FROM episode WHERE idFile IN ({0}){1}) OR "
+                             "EXISTS (SELECT 1 FROM musicvideo WHERE idFile IN ({0}){1}) OR "
+                             "EXISTS (SELECT 1 FROM videoversion WHERE idFile IN ({0}){1}))",
+                             fileIds, lock);
 }
 
 bool SeparateFolders(const std::string& source, const std::string& destination)
@@ -316,7 +316,8 @@ bool CVideoDatabase::CopyPlaybackHistory(PlaybackHistoryCopy& copy)
   std::string filename;
   SplitPath(copy.target, folder, filename);
   const char* lock = m_sqlite ? "" : " FOR UPDATE";
-  const std::string inLibrary{InLibrary(std::to_string(id), lock)};
+  // A concurrent scan can add either file to the library after the rematch.
+  const std::string inLibrary{InLibrary(PrepareSQL("%i,%i", copy.sourceId, id), lock)};
   const std::string query{
       PrepareSQL("SELECT src.playCount, src.lastPlayed, resume.idBookmark, f.idFile, %s, %s, "
                  "resume.timeInSeconds, resume.totalTimeInSeconds %s"
