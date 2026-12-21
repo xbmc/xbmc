@@ -2216,10 +2216,8 @@ std::shared_ptr<CFileItem> GenerateEpisodeItem(const CURL& url,
                                                std::chrono::milliseconds episodeDuration = 0ms)
 {
   auto& localizeStrings{CServiceBroker::GetResourcesComponent().GetLocalizeStrings()};
-  CURL path{url};
-  std::string buf{StringUtils::Format("BDMV/PLAYLIST/{:05}.mpls", playlist)};
-  path.SetFileName(buf);
-  const auto item{std::make_shared<CFileItem>(path.Get(), false)};
+  const auto item{
+      std::make_shared<CFileItem>(URIUtils::GetDiscTitlePath(url.Get(), playlist), false)};
 
   // Get clips
   const std::chrono::milliseconds duration{episodeDuration > 0ms ? episodeDuration
@@ -2243,6 +2241,7 @@ std::shared_ptr<CFileItem> GenerateEpisodeItem(const CURL& url,
 
   // Get episode title
   const std::string& title{episode.strTitle};
+  std::string buf;
   if (isSpecial)
   {
     if (title.empty())
@@ -2482,9 +2481,8 @@ std::shared_ptr<CFileItem> GenerateAllEpisodesItem(const CURL& url,
                                                    const PlaylistNames& names)
 {
   auto& localizeStrings{CServiceBroker::GetResourcesComponent().GetLocalizeStrings()};
-  CURL path{url};
-  path.SetFileName(StringUtils::Format("BDMV/PLAYLIST/{:05}.mpls", playlist));
-  const auto item{std::make_shared<CFileItem>(path.Get(), false)};
+  const auto item{
+      std::make_shared<CFileItem>(URIUtils::GetDiscTitlePath(url.Get(), playlist), false)};
 
   // Get clips
   const std::chrono::milliseconds duration{information.duration};
@@ -3163,10 +3161,8 @@ std::shared_ptr<CFileItem> GenerateMovieItem(const CURL& url,
                                              const PlaylistNames& names)
 {
   auto& localizeStrings{CServiceBroker::GetResourcesComponent().GetLocalizeStrings()};
-  CURL path{url};
-  std::string buf{StringUtils::Format("BDMV/PLAYLIST/{:05}.mpls", playlist)};
-  path.SetFileName(buf);
-  const auto item{std::make_shared<CFileItem>(path.Get(), false)};
+  const auto item{
+      std::make_shared<CFileItem>(URIUtils::GetDiscTitlePath(url.Get(), playlist), false)};
 
   // Get clips
   const std::chrono::milliseconds duration{information.duration};
@@ -3175,11 +3171,10 @@ std::shared_ptr<CFileItem> GenerateMovieItem(const CURL& url,
   itemTag->SetDuration(static_cast<int>(duration.count() / 1000));
   item->SetProperty(KODI::ITEM::PROPERTY::BLURAY_PLAYLIST, playlist);
 
-  buf = StringUtils::Format(
-      playlist == mainPlaylist
-          ? localizeStrings.Get(25004) /* Main Title */
-          : localizeStrings.Get(25005) /* Title */,
-      playlist);
+  const std::string buf{StringUtils::Format(playlist == mainPlaylist
+                                                ? localizeStrings.Get(25004) /* Main Title */
+                                                : localizeStrings.Get(25005) /* Title */,
+                                            playlist)};
   item->SetTitle(buf);
   item->SetLabel(buf);
 

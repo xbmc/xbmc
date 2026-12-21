@@ -957,6 +957,11 @@ int URIUtils::GetBlurayPlaylistFromPath(const std::string& path)
   return playlist;
 }
 
+std::string URIUtils::GetDiscTitlePath(const std::string& path, int title /* = -1 */)
+{
+  return GetBlurayPlaylistPath(path, title);
+}
+
 int URIUtils::GetDiscTitleFromPath(const std::string& path)
 {
   return GetBlurayPlaylistFromPath(path);

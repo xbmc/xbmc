@@ -455,6 +455,16 @@ TEST(TestURIUtilsDiscPaths, GetBlurayPlaylistPath)
   }
 }
 
+TEST(TestURIUtilsDiscPaths, GetDiscTitlePath)
+{
+  for (const auto& [file, titleFolder, title] : GetBlurayPlaylistPathCases)
+  {
+    EXPECT_EQ(titleFolder, URIUtils::GetDiscTitlePath(file)) << file;
+    EXPECT_EQ(title, URIUtils::GetDiscTitlePath(file, 800)) << file;
+    EXPECT_EQ(title, URIUtils::GetDiscTitlePath(title, 800)) << title;
+  }
+}
+
 TEST(TestURIUtilsDiscPaths, GetDiscTitleFromPath)
 {
   for (const auto& [file, title, expected] : GetDiscBaseCases)
