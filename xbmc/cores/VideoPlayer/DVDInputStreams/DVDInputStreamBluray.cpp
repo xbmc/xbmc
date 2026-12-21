@@ -1530,8 +1530,8 @@ CDVDInputStream::ENextStream CDVDInputStreamBluray::NextStream()
   }
 
   // A jump within the playlist can be reported behind the event that held the stream, e.g. a
-  // play item change. A new playlist also starts with a seek, but it follows the end of the
-  // previous one, or a playlist stop that already flushed.
+  // play item change. A new playlist also starts with a seek, and a jump to another playlist
+  // is left as before.
   if (seek && !playlist && !m_seekFlushed && !m_readToEnd)
     m_player->OnDiscNavResult(nullptr, BD_EVENT_SEEK);
   m_seekFlushed = false;

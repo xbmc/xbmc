@@ -1873,7 +1873,11 @@ void CVideoPlayer::Process()
 
         SetCaching(CACHESTATE_DONE);
         CLog::Log(LOGINFO, "VideoPlayer: next stream, wait for old streams to be finished");
-        CloseStreamPlayers(true);
+        // After a jump by the disc program the players were flushed and nothing of the old
+        // position is meant to play out. Waiting for their buffers could also wait for drain
+        // messages that the queued flush erases.
+        CloseStreamPlayers(!m_dvd.seekFlushed);
+        m_dvd.seekFlushed = false;
 
         m_syncStartPtsWait.reset();
         m_CurrentAudio.Clear();
@@ -5236,10 +5240,11 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
       break;
     case BD_EVENT_SEEK:
       // Called from within a demuxer read, so only the players are flushed here. A queued
-      // GENERAL_FLUSH would be handled only after the old streams have played out. The
-      // subtitle player is left alone, it holds the menu overlays of a still open menu.
+      // GENERAL_FLUSH would be handled only after the old streams have played out. Old
+      // subtitles are cleared when the subtitle stream is reopened after the jump.
       m_VideoPlayerAudio->Flush(false);
       m_VideoPlayerVideo->Flush(false);
+      m_dvd.seekFlushed = true;
       break;
     case BD_EVENT_AUDIO_STREAM:
       m_dvd.iSelectedAudioStream = *static_cast<int*>(pData);

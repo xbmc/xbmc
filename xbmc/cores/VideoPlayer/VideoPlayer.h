@@ -759,10 +759,12 @@ protected:
       iDVDStillTime = std::chrono::milliseconds::zero();
       iDVDStillStartTime = {};
       syncClock = false;
+      seekFlushed = false;
     }
 
     int state;                // current dvdstate
     bool syncClock;
+    bool seekFlushed; // players were flushed for a jump by the disc program
     std::chrono::milliseconds
         iDVDStillTime; // total time in ticks we should display the still before continuing
     std::chrono::time_point<std::chrono::steady_clock>
