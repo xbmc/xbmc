@@ -4173,6 +4173,22 @@
         </setting>
       </group>
     </category>
+    <category id="web" label="40233" help="40234">
+      <requirement>HAS_WAYLAND_WEB_BACKEND</requirement>
+      <group id="1" label="40235">
+        <setting id="web.engine" type="addon" label="40240" help="40241">
+          <level>2</level>
+          <default></default>
+          <constraints>
+            <addontype>kodi.webengine</addontype>
+            <allowempty>true</allowempty>
+          </constraints>
+          <control type="button" format="addon">
+            <show more="false" details="true">installed</show>
+          </control>
+        </setting>
+      </group>
+    </category>
     <category id="powermanagement" label="14095" help="36387">
       <group id="1" label="14255">
         <setting id="powermanagement.displaysoff" type="integer" label="1450" help="36388">

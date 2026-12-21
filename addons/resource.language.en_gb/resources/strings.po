@@ -26089,7 +26089,45 @@ msgctxt "#40232"
 msgid "When exporting the library with images, retrieve art that isn't cached yet. Turn off to only export art that is already cached."
 msgstr ""
 
-#empty strings from id 40233 to 40399
+#. Settings category for pages shown inside Kodi
+#: system/settings/settings.xml
+msgctxt "#40233"
+msgid "Web"
+msgstr ""
+
+#. Help for the Web settings category
+#: system/settings/settings.xml
+msgctxt "#40234"
+msgid "This category contains the settings of the web client Kodi starts to show pages."
+msgstr ""
+
+#. Settings group with the web client's settings
+#: system/settings/settings.xml
+msgctxt "#40235"
+msgid "Web client"
+msgstr ""
+
+#empty strings from id 40236 to 40239
+
+#. Name of the setting that chooses the web engine add-on
+#: system/settings/settings.xml
+msgctxt "#40240"
+msgid "Web engine"
+msgstr ""
+
+#. Help for setting Web engine
+#: system/settings/settings.xml
+msgctxt "#40241"
+msgid "The add-on whose engine shows web pages. Where none is chosen and exactly one is installed and enabled, Kodi takes that one."
+msgstr ""
+
+#. Name of the add-on type of web engines
+#: xbmc/addons/addoninfo/AddonInfo.cpp
+msgctxt "#40242"
+msgid "Web engines"
+msgstr ""
+
+#empty strings from id 40243 to 40399
 
 # Video versions
 

@@ -8,6 +8,7 @@ set(SOURCES TestAddonBuilder.cpp
             TestResource.cpp
             TestScraper.cpp
             TestSkin.cpp
-            TestVFSEntry.cpp)
+            TestVFSEntry.cpp
+            TestWebEngine.cpp)
 
 core_add_test_library(addons_test)

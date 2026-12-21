@@ -347,6 +347,7 @@ public:
   static constexpr auto SETTING_WEATHER_CURRENTLOCATION = "weather.currentlocation";
   static constexpr auto SETTING_WEATHER_ADDON = "weather.addon";
   static constexpr auto SETTING_WEATHER_ADDONSETTINGS = "weather.addonsettings";
+  static constexpr auto SETTING_WEB_ENGINE = "web.engine";
   static constexpr auto SETTING_SERVICES_DEVICENAME = "services.devicename";
   static constexpr auto SETTING_SERVICES_DEVICEUUID = "services.deviceuuid";
   static constexpr auto SETTING_SERVICES_UPNP = "services.upnp";

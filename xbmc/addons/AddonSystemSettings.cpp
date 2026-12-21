@@ -43,6 +43,7 @@ constexpr auto activeSettings = make_map<ADDON::AddonType, const char*>({
     {ADDON::AddonType::SCRIPT_WEATHER, CSettings::SETTING_WEATHER_ADDON},
     {ADDON::AddonType::SKIN, CSettings::SETTING_LOOKANDFEEL_SKIN},
     {ADDON::AddonType::WEB_INTERFACE, CSettings::SETTING_SERVICES_WEBSKIN},
+    {ADDON::AddonType::WEB_ENGINE, CSettings::SETTING_WEB_ENGINE},
     {ADDON::AddonType::VISUALIZATION, CSettings::SETTING_MUSICPLAYER_VISUALISATION},
 });
 }

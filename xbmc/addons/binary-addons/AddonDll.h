@@ -110,7 +110,6 @@ public:
 
   bool Initialized() const { return m_initialized; }
 
-protected:
   static std::string GetDllPath(const std::string& strFileName);
 
 private:
