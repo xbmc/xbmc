@@ -6,17 +6,28 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "ServiceBroker.h"
+#include "ServiceManager.h"
 #include "addons/Repository.h"
 #include "addons/Skin.h"
 #include "addons/addoninfo/AddonInfoBuilder.h"
 #include "addons/addoninfo/AddonType.h"
+#include "application/Application.h"
+#include "guilib/test/TestGUIStubs.h"
+#include "messaging/ApplicationMessenger.h"
+#include "messaging/IMessageTarget.h"
+#include "messaging/ThreadMessage.h"
 #include "utils/XBMCTinyXML2.h"
 
+#include <memory>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include <gtest/gtest.h>
 
 using namespace ADDON;
+using namespace KODI::MESSAGING;
 
 namespace
 {
@@ -61,4 +72,45 @@ TEST(TestSkin, AnAspectThatIsNoRatioLeavesThePixelShape)
     ASSERT_EQ(skin.m_resolutions.size(), 1u) << aspect;
     EXPECT_FLOAT_EQ(skin.m_resolutions[0].fPixelRatio, 1.0f) << aspect;
   }
+}
+
+TEST(TestSkin, PostInstallLoadsSkinOnlyAfterStartup)
+{
+  class CRecordingTarget : public IMessageTarget
+  {
+  public:
+    int GetMessageMask() override { return TMSG_MASK_APPLICATION; }
+    void OnApplicationMessage(ThreadMessage* msg) override
+    {
+      if (msg->dwMessage == TMSG_EXECUTE_BUILT_IN)
+        m_commands.push_back(msg->strParam);
+    }
+
+    std::vector<std::string> m_commands;
+  } target;
+
+  const auto previousMessenger = CServiceBroker::GetAppMessenger();
+  auto* previousGUI = CServiceBroker::GetGUI();
+  auto& initLevel = g_application.m_ServiceManager->init_level;
+  const int previousLevel = initLevel;
+  auto messenger = std::make_shared<CApplicationMessenger>();
+  messenger->RegisterReceiver(&target);
+  messenger->SetGUIThread(std::this_thread::get_id());
+  CServiceBroker::RegisterAppMessenger(messenger);
+  {
+    KODI::GUILIB::TEST::CTestGUIComponent gui;
+    CSkinInfo skin{SkinWithAspect("16:9")};
+
+    initLevel = 2; // Add-on migration, before the first skin load.
+    skin.OnPostInstall(true, false);
+    messenger->ProcessMessages();
+    EXPECT_EQ(target.m_commands, std::vector<std::string>{});
+
+    initLevel = 3; // The active skin was unloaded for an update.
+    skin.OnPostInstall(true, false);
+    initLevel = previousLevel;
+  }
+  CServiceBroker::RegisterGUI(previousGUI);
+  CServiceBroker::RegisterAppMessenger(previousMessenger);
+  EXPECT_EQ(target.m_commands, std::vector<std::string>{"LoadSkin(skin.test)"});
 }
