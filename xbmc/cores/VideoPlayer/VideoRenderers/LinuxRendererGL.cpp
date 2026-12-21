@@ -822,7 +822,7 @@ void CLinuxRendererGL::UpdateVideoFilter()
   // configuration changes. Also reload when non-linear stretch is currently
   // active, because its shader bakes in viewport-dependent stretch parameters
   // and we may be here due to a viewport change.
-  if (m_scalingMethod != m_videoSettings.m_ScalingMethod || nonLinStretchChanged || cmsChanged ||
+  if (m_scalingMethodGui != m_videoSettings.m_ScalingMethod || nonLinStretchChanged || cmsChanged ||
       m_nonLinStretch)
     m_reloadShaders = true;
 

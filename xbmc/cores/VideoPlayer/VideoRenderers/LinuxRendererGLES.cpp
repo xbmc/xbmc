@@ -684,7 +684,7 @@ void CLinuxRendererGLES::UpdateVideoFilter()
   }
 
   // Viewport-only change doesn't need shader reload -- only method changes do
-  if (m_scalingMethod != m_videoSettings.m_ScalingMethod)
+  if (m_scalingMethodGui != m_videoSettings.m_ScalingMethod)
     m_reloadShaders = true;
 
   const ESCALINGMETHOD previousMethod = m_scalingMethod;
