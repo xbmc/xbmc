@@ -391,6 +391,9 @@ void CSettingConditions::Initialize()
 #endif
     m_simpleConditions.emplace("has_web_server");
 #endif
+#if defined(HAS_WEB_BACKEND) && defined(HAVE_WAYLAND_SERVER)
+  m_simpleConditions.emplace("has_wayland_web_backend");
+#endif
 #ifdef HAS_FILESYSTEM_SMB
   m_simpleConditions.emplace("has_filesystem_smb");
 #endif

@@ -26089,7 +26089,61 @@ msgctxt "#40232"
 msgid "When exporting the library with images, retrieve art that isn't cached yet. Turn off to only export art that is already cached."
 msgstr ""
 
-#empty strings from id 40233 to 40399
+#. Settings category for pages shown inside Kodi
+#: system/settings/settings.xml
+msgctxt "#40233"
+msgid "Web"
+msgstr ""
+
+#. Help for the Web settings category
+#: system/settings/settings.xml
+msgctxt "#40234"
+msgid "This category contains the settings of the web client Kodi starts to show pages."
+msgstr ""
+
+#. Settings group with the web client's settings
+#: system/settings/settings.xml
+msgctxt "#40235"
+msgid "Web client"
+msgstr ""
+
+#. Name of the setting that turns the web client on
+#: system/settings/settings.xml
+msgctxt "#40236"
+msgid "Show web pages"
+msgstr ""
+
+#. Help for setting Show web pages
+#: system/settings/settings.xml
+msgctxt "#40237"
+msgid "Kodi shows pages such as HbbTV applications in a web client of its own. Turning this off removes every web entry point. A change takes effect when Kodi is started again."
+msgstr ""
+
+#. Name of the setting that starts the web client ahead of its first page
+#: system/settings/settings.xml
+msgctxt "#40238"
+msgid "Start the web client ahead of use"
+msgstr ""
+
+#. Help for setting Start the web client ahead of use
+#: system/settings/settings.xml
+msgctxt "#40239"
+msgid "Pages then open at once, for example the HbbTV application of a channel that has just started. Turn off to save memory: the web client then starts when the first page is needed."
+msgstr ""
+
+#. Name of the setting holding the web client's executable
+#: system/settings/settings.xml
+msgctxt "#40240"
+msgid "Client command"
+msgstr ""
+
+#. Help for setting Client command
+#: system/settings/settings.xml
+msgctxt "#40241"
+msgid "The program Kodi starts as its web client. It connects to Kodi as a Wayland client over an inherited socket and shows the requested pages."
+msgstr ""
+
+#empty strings from id 40242 to 40399
 
 # Video versions
 

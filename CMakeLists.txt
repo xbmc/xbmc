@@ -329,6 +329,12 @@ if(NOT TARGET ${APP_NAME_LC}::UDEV)
   core_optional_dep(LibUSB)
 endif()
 
+# Linux runs its web engine as a client of Kodi's Wayland host
+if(TARGET ${APP_NAME_LC}::WaylandServer AND HAVE_LINUX_MEMFD)
+  set(HAS_WEB_BACKEND TRUE)
+  list(APPEND DEP_DEFINES -DHAS_WEB_BACKEND)
+endif()
+
 if(ENABLE_UPNP)
   list(APPEND DEP_DEFINES "-DHAS_UPNP=1")
 endif()

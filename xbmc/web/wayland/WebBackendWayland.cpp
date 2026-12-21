@@ -1,0 +1,866 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#include "WebBackendWayland.h"
+
+#include "ServiceBroker.h"
+#include "filesystem/SpecialProtocol.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
+#include "utils/log.h"
+#include "web/WebChannelBody.h"
+#include "web/WebPageGeometry.h"
+#include "windowing/GraphicContext.h"
+#include "windowing/WinSystem.h"
+
+#include "platform/linux/waylandhost/WaylandBuffer.h"
+#include "platform/linux/waylandhost/WaylandSurface.h"
+
+#if defined(HAVE_GBM)
+#include "windowing/gbm/WinSystemGbm.h"
+#include "windowing/gbm/drm/DRMUtils.h"
+
+#include "platform/linux/input/LibInputSettings.h"
+#endif
+
+#include <cmath>
+#include <cstdint>
+#include <iterator>
+#include <limits>
+#include <mutex>
+#include <optional>
+#include <string_view>
+#include <tuple>
+#include <utility>
+
+#include <sys/stat.h>
+#include <xf86drm.h>
+
+using namespace KODI::WEB;
+using namespace KODI::WAYLANDHOST;
+
+namespace
+{
+
+// WebKit's product token, frozen on every port
+constexpr const char* ENGINE_PRODUCT = "AppleWebKit/605.1.15 (KHTML, like Gecko)";
+constexpr const char* DATA_DIRECTORY = "special://profile/webdata";
+constexpr const char* CACHE_DIRECTORY = "special://temp/webcache";
+
+KODI::WINDOWING::PageBuffer PageBufferOf(std::shared_ptr<CWaylandBuffer> buffer)
+{
+  KODI::WINDOWING::PageBuffer page;
+  page.kind = KODI::WINDOWING::PageBufferKind::DMA_BUF;
+  page.width = buffer->GetWidth();
+  page.height = buffer->GetHeight();
+  page.fourcc = buffer->GetFormat();
+  page.modifier = buffer->GetModifier();
+  page.planeCount = buffer->GetPlaneCount();
+  for (unsigned int i = 0; i < page.planeCount; ++i)
+  {
+    const DmaBufPlane& plane = buffer->GetPlane(i);
+    page.planes[i] = {plane.fd, plane.offset, plane.stride};
+  }
+  page.premultipliedAlpha = true;
+  page.release = [buffer = std::move(buffer)] { buffer->Unlock(); };
+  return page;
+}
+
+std::string FirstRenderNode()
+{
+  std::string path;
+  drmDevicePtr devices[16] = {};
+  const int count = drmGetDevices2(0, devices, std::size(devices));
+  for (int i = 0; i < count && path.empty(); ++i)
+  {
+    if (devices[i]->available_nodes & (1 << DRM_NODE_RENDER))
+      path = devices[i]->nodes[DRM_NODE_RENDER];
+  }
+  if (count > 0)
+    drmFreeDevices(devices, count);
+  return path;
+}
+
+// pages lay out at the screen's resolution, whatever size Kodi's GUI renders at
+WaylandHostConfig OutputMode()
+{
+  CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+  const RESOLUTION_INFO resolution = gfx.GetResInfo();
+  WaylandHostConfig mode;
+  mode.width = resolution.iScreenWidth;
+  mode.height = resolution.iScreenHeight;
+  mode.refreshMilliHz = static_cast<int32_t>(std::lround(gfx.GetFPS() * 1000.0f));
+  return mode;
+}
+
+WaylandHostConfig HostConfig()
+{
+  WaylandHostConfig config = OutputMode();
+
+#if defined(HAVE_GBM)
+  if (auto* gbm =
+          dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbm*>(CServiceBroker::GetWinSystem()))
+  {
+    if (auto drm = gbm->GetDrm())
+    {
+      config.renderDevicePath = drm->GetRenderDevicePath();
+      struct stat st{};
+      if (fstat(drm->GetFileDescriptor(), &st) == 0)
+        config.scanoutDevice = st.st_rdev;
+    }
+    config.keyboardLayout = CServiceBroker::GetSettingsComponent()->GetSettings()->GetString(
+        CLibInputSettings::SETTING_INPUT_LIBINPUTKEYBOARDLAYOUT);
+    std::tie(config.physicalWidth, config.physicalHeight) = gbm->GetPhysicalSize();
+  }
+#endif
+  if (config.renderDevicePath.empty())
+    config.renderDevicePath = FirstRenderNode();
+  return config;
+}
+
+std::optional<BridgeBody> BodyOf(std::string_view data)
+{
+  if (data.size() > std::numeric_limits<uint32_t>::max())
+    return {};
+
+  KODI::UTILS::POSIX::CFileHandle fd = WriteWebChannelBody(data);
+  if (!fd)
+    return {};
+
+  return BridgeBody{std::move(fd), static_cast<uint32_t>(data.size())};
+}
+
+std::optional<BridgeMessage> BridgeMessageOf(const WebChannelMessage& message)
+{
+  std::optional<BridgeBody> envelope = BodyOf(message.envelope);
+  if (!envelope)
+    return {};
+
+  BridgeMessage result{std::move(*envelope), {}};
+  for (const std::string_view body : message.bodies)
+  {
+    std::optional<BridgeBody> written = BodyOf(body);
+    if (!written)
+      return {};
+    result.bodies.push_back(std::move(*written));
+  }
+  return result;
+}
+
+} // unnamed namespace
+
+std::unique_ptr<IWebBackend> KODI::WEB::CreateWebBackend()
+{
+  if (!CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_WEB_ENABLED))
+    return nullptr;
+
+  return std::make_unique<CWebBackendWayland>();
+}
+
+CWebBackendWayland::CWebBackendWayland() : CThread("WebBackendWayland")
+{
+}
+
+CWebBackendWayland::~CWebBackendWayland()
+{
+  Stop();
+}
+
+bool CWebBackendWayland::Start(IWebBackendObserver& observer)
+{
+  WaylandHostConfig config = HostConfig();
+  if (config.renderDevicePath.empty())
+  {
+    CLog::LogF(LOGERROR, "no render device for the web engine");
+    return false;
+  }
+
+  CLog::LogF(LOGINFO, "hosting {}x{} ({}x{} mm) at {} mHz on {}", config.width, config.height,
+             config.physicalWidth, config.physicalHeight, config.refreshMilliHz,
+             config.renderDevicePath);
+
+  m_observer = &observer;
+  m_width = static_cast<float>(config.width);
+  m_height = static_cast<float>(config.height);
+  m_host =
+      std::make_shared<CWaylandHost>(static_cast<IWaylandHostObserver&>(*this), std::move(config));
+  if (!m_host->Start())
+  {
+    m_host.reset();
+    return false;
+  }
+
+  CServiceBroker::GetWinSystem()->Register(this);
+
+  std::unique_lock lock(m_critSection);
+  m_started = true;
+  Create();
+  return true;
+}
+
+void CWebBackendWayland::Stop()
+{
+  if (!EndStarted())
+    return;
+
+  CServiceBroker::GetWinSystem()->Unregister(this);
+  m_host->Stop();
+  StopTasks();
+  StopThread(true);
+  m_host.reset();
+  m_observer = nullptr;
+}
+
+bool CWebBackendWayland::EndStarted()
+{
+  std::shared_ptr<WINDOWING::IPageLayer> layer;
+  std::unique_lock lock(m_critSection);
+  if (!m_started)
+    return false;
+
+  m_started = false;
+  SetEngineState(EngineState::STOPPED);
+  m_pending.clear();
+  m_clears.clear();
+  m_views.clear();
+  m_nextViews.clear();
+  m_startAfterEnd = false;
+  layer = SetShownView(INVALID_WEB_VIEW);
+  m_engineChanged.notifyAll();
+  return true;
+}
+
+bool CWebBackendWayland::HasCapability(WebCapability capability) const
+{
+  switch (capability)
+  {
+    case WebCapability::STORAGE_PROFILES:
+      return true;
+  }
+  return false;
+}
+
+KODI::WINDOWING::PageSource CWebBackendWayland::GetPageSource() const
+{
+  return {{}, {WINDOWING::PageBufferKind::DMA_BUF}};
+}
+
+std::string CWebBackendWayland::GetEngineProduct() const
+{
+  return ENGINE_PRODUCT;
+}
+
+void CWebBackendWayland::PrepareEngine(CEvent* cancel)
+{
+  if (!CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_WEB_PRELOAD))
+    return;
+
+  std::unique_lock lock(m_critSection);
+  StartEngine();
+  if (cancel)
+    AwaitSettledEngine(lock, *cancel);
+}
+
+// with m_critSection held
+bool CWebBackendWayland::EngineInTransition() const
+{
+  return m_engine == EngineState::STARTING || m_engine == EngineState::ENDING;
+}
+
+// with m_critSection held
+void CWebBackendWayland::SetEngineState(EngineState state)
+{
+  m_engine = state;
+  if (EngineInTransition())
+    m_engineSettled.Reset();
+  else
+    m_engineSettled.Set();
+}
+
+// with m_critSection held by lock, which the wait releases
+void CWebBackendWayland::AwaitSettledEngine(std::unique_lock<CCriticalSection>& lock,
+                                            CEvent& cancel)
+{
+  while (EngineInTransition())
+  {
+    lock.unlock();
+    XbmcThreads::CEventGroup events{&m_engineSettled, &cancel};
+    const CEvent* woken = events.wait();
+    lock.lock();
+    if (woken == &cancel)
+      return;
+  }
+}
+
+void CWebBackendWayland::StartEngine()
+{
+  if (!m_started || m_hostEnded)
+    return;
+  if (m_engine == EngineState::ENDING)
+    m_startAfterEnd = true;
+  if (m_engine != EngineState::STOPPED)
+    return;
+
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  // the engine keeps the storage of its profiles under XDG_DATA_HOME, which in Kodi's profile
+  // survives restarts and follows the Kodi profile in use
+  std::map<std::string, std::string> env{
+      {"WPE_PLATFORM", "wayland"},
+      {"XDG_DATA_HOME", CSpecialProtocol::TranslatePath(DATA_DIRECTORY)},
+      {"XDG_CACHE_HOME", CSpecialProtocol::TranslatePath(CACHE_DIRECTORY)}};
+
+  SetEngineState(EngineState::STARTING);
+  m_host->SpawnClient({settings->GetString(CSettings::SETTING_WEB_CLIENTCOMMAND)}, std::move(env));
+}
+
+void CWebBackendWayland::OpenView(WebViewId view, const WebViewSetup& setup)
+{
+  std::unique_lock lock(m_critSection);
+  if (m_hostEnded)
+  {
+    PostTask([this, view] { m_observer->OnViewUnavailable(view, "the web host has stopped"); });
+    return;
+  }
+  m_views[view] = false;
+  if (m_engine == EngineState::ENDING)
+  {
+    m_nextViews[view] = setup;
+    m_startAfterEnd = true;
+    return;
+  }
+  if (setup.viewportWidth > 0 && setup.viewportHeight > 0)
+    m_viewports[view] =
+        CSize(static_cast<float>(setup.viewportWidth), static_cast<float>(setup.viewportHeight));
+  StartEngine();
+  m_channel.OpenView(view, setup);
+}
+
+void CWebBackendWayland::CloseView(WebViewId view)
+{
+  std::unique_lock lock(m_critSection);
+  if (m_nextViews.erase(view) > 0)
+  {
+    m_views.erase(view);
+    PostTask([this, view] { OnViewClosed(view); });
+    return;
+  }
+  m_channel.CloseView(view);
+}
+
+void CWebBackendWayland::SetViewVisible(WebViewId view,
+                                        std::shared_ptr<WINDOWING::IPageLayer> layer)
+{
+  const bool visible = layer != nullptr;
+  const bool scanout = visible && layer->GetAllocation().scanout;
+  std::shared_ptr<WINDOWING::IPageLayer> hidden;
+  std::weak_ptr<CWaylandHost> host;
+  {
+    std::unique_lock lock(m_critSection);
+    if (!m_views.contains(view))
+      return;
+
+    if (visible)
+      hidden = SetShownView(view, layer);
+    else if (m_shownView == view)
+      hidden = SetShownView(INVALID_WEB_VIEW);
+    if (m_started)
+    {
+      m_host->BridgeFocusView(m_shownView);
+      if (visible)
+      {
+        m_host->SetScanout(scanout);
+        m_host->Post([this, view] { ShowCurrentBuffer(view); });
+      }
+      host = m_host;
+    }
+    m_channel.SetViewVisible(view, visible);
+  }
+
+  if (visible)
+    layer->SetFrameCallback(
+        [host]
+        {
+          if (const auto running = host.lock())
+            running->FrameDone();
+        });
+}
+
+// The engine lays a page out at its surface's size, so the page shows evenly scaled and keeps its
+// viewport.
+void CWebBackendWayland::SetViewPageRect(WebViewId view, const CRect& screenPixels)
+{
+  std::unique_lock lock(m_critSection);
+  if (!m_views.contains(view))
+    return;
+
+  const auto viewport = m_viewports.find(view);
+  const CSize size =
+      PageSurfaceSize(screenPixels, viewport != m_viewports.end() ? viewport->second : CSize(),
+                      CSize(m_width, m_height));
+  if (size.IsZero() || size == ViewSize(view))
+    return;
+
+  CLog::LogF(LOGDEBUG, "view {} lays its page out at {:.0f}x{:.0f}", view, size.Width(),
+             size.Height());
+  m_viewSizes[view] = size;
+  if (m_started)
+    m_host->Post([this] { SizeSurfaces(); });
+}
+
+bool CWebBackendWayland::GetViewSize(WebViewId view, float& width, float& height) const
+{
+  std::unique_lock lock(m_critSection);
+  if (!m_views.contains(view))
+    return false;
+
+  const CSize size = ViewSize(view);
+  width = size.Width();
+  height = size.Height();
+  return true;
+}
+
+// With m_critSection held; empty for the output's size. Until Kodi places the page, a page with a
+// viewport is laid out for the whole screen, so that it does not load at a size it then loses.
+CSize CWebBackendWayland::SurfaceSize(WebViewId view) const
+{
+  const auto placed = m_viewSizes.find(view);
+  if (placed != m_viewSizes.end())
+    return placed->second;
+
+  const auto viewport = m_viewports.find(view);
+  if (viewport == m_viewports.end())
+    return {};
+  return PageSurfaceSize(CRect(0.0f, 0.0f, m_width, m_height), viewport->second,
+                         CSize(m_width, m_height));
+}
+
+// with m_critSection held
+CSize CWebBackendWayland::ViewSize(WebViewId view) const
+{
+  const CSize size = SurfaceSize(view);
+  return size.IsZero() ? CSize(m_width, m_height) : size;
+}
+
+// on the host thread, the only one the surfaces may be used on
+void CWebBackendWayland::SizeSurfaces()
+{
+  std::unique_lock lock(m_critSection);
+  for (const auto& [surface, view] : m_surfaceViews)
+  {
+    const CSize size = SurfaceSize(view);
+    surface->SetSize(static_cast<int32_t>(size.Width()), static_cast<int32_t>(size.Height()));
+  }
+}
+
+void CWebBackendWayland::OnResetDisplay()
+{
+  const WaylandHostConfig mode = OutputMode();
+  std::unique_lock lock(m_critSection);
+  if (!m_started)
+    return;
+
+  m_width = static_cast<float>(mode.width);
+  m_height = static_cast<float>(mode.height);
+  m_host->SetOutputMode(mode.width, mode.height, mode.refreshMilliHz);
+  m_host->Post([this] { SizeSurfaces(); });
+}
+
+void CWebBackendWayland::LoadUrl(WebViewId view, const std::string& url)
+{
+  m_channel.LoadUrl(view, url);
+}
+
+void CWebBackendWayland::RunScript(WebViewId view, const std::string& script)
+{
+  m_channel.RunScript(view, script);
+}
+
+void CWebBackendWayland::AnswerPageRequest(WebViewId view,
+                                           WebRequestId request,
+                                           const std::string& answer)
+{
+  m_channel.AnswerPageRequest(view, request, answer);
+}
+
+void CWebBackendWayland::AnswerDocumentRequest(WebViewId view,
+                                               WebRequestId request,
+                                               const std::optional<WebDocument>& document)
+{
+  m_channel.AnswerDocumentRequest(view, request, document);
+}
+
+void CWebBackendWayland::AnswerResourceRequest(WebViewId view,
+                                               WebRequestId request,
+                                               const std::optional<WebResource>& resource)
+{
+  m_channel.AnswerResourceRequest(view, request, resource);
+}
+
+void CWebBackendWayland::ClearStorage(const std::string& profile)
+{
+  std::unique_lock lock(m_critSection);
+  // The client keeps the profile's data, so it is started for the clear.
+  StartEngine();
+  if (m_clears.insert(profile).second && m_engine == EngineState::READY)
+    m_channel.ClearStorage(profile);
+}
+
+// a READY engine has every kept clear already, a starting one gets them when it is ready
+void CWebBackendWayland::ResumeStorageClears()
+{
+  std::unique_lock lock(m_critSection);
+  if (!m_clears.empty())
+    StartEngine();
+}
+
+void CWebBackendWayland::OnViewCreated(WebViewId view)
+{
+  if (!MarkViewCreated(view))
+    return;
+
+  m_observer->OnViewCreated(view);
+}
+
+bool CWebBackendWayland::MarkViewCreated(WebViewId view)
+{
+  std::unique_lock lock(m_critSection);
+  const auto it = m_views.find(view);
+  if (it == m_views.end())
+    return false;
+
+  it->second = true;
+  return true;
+}
+
+void CWebBackendWayland::OnViewUnavailable(WebViewId view, const std::string& reason)
+{
+  ForgetView(view);
+  m_observer->OnViewUnavailable(view, reason);
+}
+
+void CWebBackendWayland::OnViewClosed(WebViewId view)
+{
+  ForgetView(view);
+  m_observer->OnViewClosed(view);
+}
+
+void CWebBackendWayland::ForgetView(WebViewId view)
+{
+  std::shared_ptr<WINDOWING::IPageLayer> layer;
+  std::unique_lock lock(m_critSection);
+  m_views.erase(view);
+  m_viewports.erase(view);
+  m_viewSizes.erase(view);
+  if (m_shownView != view)
+    return;
+
+  layer = SetShownView(INVALID_WEB_VIEW);
+  if (m_started)
+    m_host->BridgeFocusView(INVALID_WEB_VIEW);
+}
+
+// with m_critSection held; the caller lets go of the layer returned once it released the section
+std::shared_ptr<KODI::WINDOWING::IPageLayer> CWebBackendWayland::SetShownView(
+    WebViewId view, std::shared_ptr<WINDOWING::IPageLayer> layer)
+{
+  m_shownView = view;
+  return std::exchange(m_pageLayer, std::move(layer));
+}
+
+void CWebBackendWayland::OnViewNewDocument(WebViewId view, const std::string& url)
+{
+  m_observer->OnViewNewDocument(view, url);
+}
+
+void CWebBackendWayland::OnViewPageRequest(WebViewId view,
+                                           WebRequestId request,
+                                           const std::string& body)
+{
+  m_observer->OnViewPageRequest(view, request, body);
+}
+
+void CWebBackendWayland::OnViewDocumentRequest(WebViewId view,
+                                               WebRequestId request,
+                                               const WebDocumentRequest& document)
+{
+  m_observer->OnViewDocumentRequest(view, request, document);
+}
+
+void CWebBackendWayland::OnViewResourceRequest(WebViewId view,
+                                               WebRequestId request,
+                                               const std::string& url)
+{
+  m_observer->OnViewResourceRequest(view, request, url);
+}
+
+WebKeyTarget CWebBackendWayland::OnViewKey(WebViewId view,
+                                           const WebKey& key,
+                                           bool down,
+                                           bool repeat)
+{
+  return m_observer->OnViewKey(view, key, down, repeat);
+}
+
+void CWebBackendWayland::OnViewKeyHeld(WebViewId view)
+{
+  m_observer->OnViewKeyHeld(view);
+}
+
+void CWebBackendWayland::OnStorageCleared(const std::string& profile)
+{
+  {
+    std::unique_lock lock(m_critSection);
+    m_clears.erase(profile);
+  }
+  m_observer->OnStorageCleared(profile);
+}
+
+void CWebBackendWayland::Send(const WebChannelMessage& message)
+{
+  std::optional<BridgeMessage> bridge = BridgeMessageOf(message);
+  if (!bridge)
+  {
+    CLog::LogF(LOGERROR, "cannot pass a message to the web engine");
+    return;
+  }
+
+  std::unique_lock lock(m_critSection);
+  if (m_engine == EngineState::READY)
+    m_host->BridgeSend(std::move(*bridge));
+  else if (m_engine == EngineState::STARTING)
+    m_pending.push_back(std::move(*bridge));
+}
+
+void CWebBackendWayland::OnSurfaceMapped(CWaylandSurface& surface)
+{
+}
+
+void CWebBackendWayland::OnSurfaceUnmapped(CWaylandSurface& surface)
+{
+}
+
+void CWebBackendWayland::OnSurfaceDestroyed(CWaylandSurface& surface)
+{
+  std::unique_lock lock(m_critSection);
+  m_surfaceViews.erase(&surface);
+}
+
+void CWebBackendWayland::OnSurfaceFrame(CWaylandSurface& surface,
+                                        std::shared_ptr<CWaylandBuffer> buffer)
+{
+  std::shared_ptr<WINDOWING::IPageLayer> layer;
+  {
+    std::unique_lock lock(m_critSection);
+    const auto bound = m_surfaceViews.find(&surface);
+    if (bound != m_surfaceViews.end() && bound->second == m_shownView)
+      layer = m_pageLayer;
+  }
+
+  if (layer)
+    layer->SetBuffer(PageBufferOf(std::move(buffer)));
+  else
+    buffer->Unlock();
+}
+
+// on the host thread, the only one the surfaces may be read on
+void CWebBackendWayland::ShowCurrentBuffer(WebViewId view)
+{
+  std::shared_ptr<WINDOWING::IPageLayer> layer;
+  std::shared_ptr<CWaylandBuffer> buffer;
+  {
+    std::unique_lock lock(m_critSection);
+    if (view != m_shownView || !m_pageLayer)
+      return;
+    for (const auto& [surface, bound] : m_surfaceViews)
+    {
+      if (bound == view && surface->IsMapped())
+        buffer = surface->GetCurrentBuffer();
+    }
+    layer = m_pageLayer;
+  }
+
+  if (!buffer)
+    return;
+  buffer->Lock();
+  layer->SetBuffer(PageBufferOf(std::move(buffer)));
+}
+
+void CWebBackendWayland::OnClientExited(pid_t pid, int status)
+{
+  CLog::LogF(LOGINFO, "the web engine (pid {}) ended with status {}", pid, status);
+  PostTask([this, views = EndEngine()]() { ReportViewsEnded(views); });
+}
+
+void CWebBackendWayland::OnHostEnded()
+{
+  CLog::LogF(LOGERROR, "the web host has stopped, so web views are unavailable");
+  {
+    std::unique_lock lock(m_critSection);
+    m_hostEnded = true;
+  }
+  PostTask([this, views = EndEngine()]() { ReportViewsEnded(views); });
+}
+
+std::map<WebViewId, bool> CWebBackendWayland::EndEngine()
+{
+  std::shared_ptr<WINDOWING::IPageLayer> layer;
+  std::unique_lock lock(m_critSection);
+  SetEngineState(EngineState::STOPPED);
+  m_pending.clear();
+  m_viewports.clear();
+  m_viewSizes.clear();
+  layer = SetShownView(INVALID_WEB_VIEW);
+  m_engineChanged.notifyAll();
+  std::map<WebViewId, bool> ended = std::exchange(m_views, {});
+  const std::map<WebViewId, WebViewSetup> next = std::exchange(m_nextViews, {});
+  for (const auto& [view, setup] : next)
+    ended.erase(view);
+  if (std::exchange(m_startAfterEnd, false))
+    StartEngine();
+  for (const auto& [view, setup] : next)
+    OpenView(view, setup);
+  return ended;
+}
+
+void CWebBackendWayland::ReportViewsEnded(const std::map<WebViewId, bool>& views)
+{
+  for (const auto& [view, created] : views)
+  {
+    if (created)
+      m_observer->OnViewClosed(view);
+    else
+      m_observer->OnViewUnavailable(view, "the web engine ended");
+  }
+}
+
+void CWebBackendWayland::OnBridgeReady()
+{
+  std::unique_lock lock(m_critSection);
+  if (m_engine != EngineState::STARTING)
+    return;
+
+  CLog::LogF(LOGINFO, "the web engine is ready");
+  SetEngineState(EngineState::READY);
+  for (BridgeMessage& message : m_pending)
+    m_host->BridgeSend(std::move(message));
+  m_pending.clear();
+  for (const std::string& profile : m_clears)
+    m_channel.ClearStorage(profile);
+  m_engineChanged.notifyAll();
+}
+
+void CWebBackendWayland::OnBridgeViewBound(uint32_t view, CWaylandSurface& surface)
+{
+  std::unique_lock lock(m_critSection);
+  m_surfaceViews[&surface] = view;
+  SizeSurfaces();
+}
+
+void CWebBackendWayland::OnBridgeViewUnbound(uint32_t view)
+{
+  std::unique_lock lock(m_critSection);
+  std::erase_if(m_surfaceViews, [view](const auto& bound) { return bound.second == view; });
+}
+
+void CWebBackendWayland::OnBridgeMessage(BridgeMessage message)
+{
+  // std::function takes only copyable functions, and the descriptors move
+  auto shared = std::make_shared<BridgeMessage>(std::move(message));
+  PostTask([this, shared]() { Receive(*shared); });
+}
+
+void CWebBackendWayland::Receive(const BridgeMessage& message)
+{
+  std::optional<std::string> envelope =
+      ReadWebChannelBody(message.envelope.fd, message.envelope.size);
+  if (!envelope)
+  {
+    Reject("the envelope of a message cannot be read");
+    return;
+  }
+
+  std::vector<std::string> bodies;
+  for (const BridgeBody& body : message.bodies)
+  {
+    std::optional<std::string> data = ReadWebChannelBody(body.fd, body.size);
+    if (!data)
+    {
+      Reject("a body of a message cannot be read");
+      return;
+    }
+    bodies.push_back(std::move(*data));
+  }
+
+  WebChannelMessage received{std::move(*envelope), {}};
+  received.bodies.assign(bodies.begin(), bodies.end());
+  if (!m_channel.Receive(received, *this))
+    Reject("a message breaks the rules of the channel");
+}
+
+void CWebBackendWayland::Reject(const std::string& reason)
+{
+  CLog::LogF(LOGERROR, "ending the web engine: {}", reason);
+  std::unique_lock lock(m_critSection);
+  if (!m_started)
+    return;
+
+  m_host->BridgeReject(reason);
+  BeginEngineEnd();
+}
+
+// with m_critSection held; what was sent for the engine ends with it, what comes until it has
+// ended is for the next one
+void CWebBackendWayland::BeginEngineEnd()
+{
+  if (m_engine == EngineState::STOPPED || m_engine == EngineState::ENDING)
+    return;
+
+  SetEngineState(EngineState::ENDING);
+  m_pending.clear();
+  m_host->TerminateClients();
+}
+
+void CWebBackendWayland::Process()
+{
+  while (!m_bStop)
+  {
+    for (const auto& task : TakeTasks())
+    {
+      if (m_bStop)
+        break;
+      task();
+    }
+  }
+}
+
+void CWebBackendWayland::PostTask(std::function<void()> task)
+{
+  std::unique_lock lock(m_taskSection);
+  if (m_bStop)
+    return;
+
+  m_tasks.push_back(std::move(task));
+  m_tasksQueued.notifyAll();
+}
+
+std::list<std::function<void()>> CWebBackendWayland::TakeTasks()
+{
+  std::unique_lock lock(m_taskSection);
+  m_tasksQueued.wait(lock, [this] { return m_bStop || !m_tasks.empty(); });
+  return std::exchange(m_tasks, {});
+}
+
+void CWebBackendWayland::StopTasks()
+{
+  std::unique_lock lock(m_taskSection);
+  m_bStop = true;
+  m_tasks.clear();
+  m_tasksQueued.notifyAll();
+}
