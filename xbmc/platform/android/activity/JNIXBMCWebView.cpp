@@ -278,7 +278,12 @@ std::string SetupJson(const WebViewSetup& setup)
   json["viewportHeight"] = setup.viewportHeight;
   json["documentStartScripts"] = CVariant(CVariant::VariantTypeArray);
   for (const WebScript& script : setup.documentStartScripts)
-    json["documentStartScripts"].push_back(script.source);
+  {
+    CVariant entry(CVariant::VariantTypeObject);
+    entry["source"] = script.source;
+    entry["allFrames"] = script.allFrames;
+    json["documentStartScripts"].push_back(entry);
+  }
   json["transparent"] = setup.transparent;
   json["pageRequestPrompt"] = setup.pageRequestPrompt;
   json["ownedSchemes"] = CVariant(CVariant::VariantTypeArray);
