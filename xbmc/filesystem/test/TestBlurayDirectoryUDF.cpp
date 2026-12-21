@@ -55,8 +55,8 @@ TEST(TestBlurayDirectoryUDF, AnImagesVolumeIsMountedOnceReadFromAndKeptWhileTheD
 
 // A scan asks whether a disc image is a bluray for each episode on it. Once the disc's playlists are
 // cached that is answered without mounting the image again, though the listing that answered it
-// without a mount is gone from the directory cache - unless the image has been replaced since, or
-// what is cached was read from it as another type of disc.
+// without a mount is gone from the directory cache - unless the image has been replaced since. An
+// image whose titles were read as a dvd's is no bluray, and isn't mounted to tell either.
 TEST(TestBlurayDirectoryUDF, AnImageWhosePlaylistsAreCachedIsABlurayWithoutBeingMounted)
 {
   const auto cache{std::make_shared<CDiscCache>()};
@@ -85,7 +85,7 @@ TEST(TestBlurayDirectoryUDF, AnImageWhosePlaylistsAreCachedIsABlurayWithoutBeing
   const bool replaced{::UTILS::DISCS::IsBlurayDiscImage(image)};
   const size_t afterReplaced{CUDFContext::Mounts()};
 
-  // Nor do titles read from it as another type of disc
+  // Titles read from it as a dvd's tell that it is one
   cache->CheckDisc(disc, CDiscCache::GetFingerprint(image));
   cache->SetMaps(disc, ::UTILS::DISCS::DiscType::DVD, {}, {}, {});
   g_directoryCache.Clear();
@@ -104,6 +104,6 @@ TEST(TestBlurayDirectoryUDF, AnImageWhosePlaylistsAreCachedIsABlurayWithoutBeing
   EXPECT_EQ(afterProbe, afterKnown);
   EXPECT_TRUE(replaced);
   EXPECT_EQ(afterKnown + 1, afterReplaced);
-  EXPECT_TRUE(otherType);
-  EXPECT_EQ(afterReplaced + 1, afterOtherType);
+  EXPECT_FALSE(otherType);
+  EXPECT_EQ(afterReplaced, afterOtherType);
 }

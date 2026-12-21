@@ -21,6 +21,9 @@
 #if defined(HAVE_LIBBLURAY)
 #include "filesystem/DirectoryCache.h"
 #endif
+#if defined(HAS_UDFREAD)
+#include "filesystem/UDFContext.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -47,17 +50,12 @@ UTILS::DISCS::DiscInfo UTILS::DISCS::ProbeDVDDiscInfo(const std::string& mediaPa
   return info;
 }
 
-bool UTILS::DISCS::IsBlurayDiscImage(const CFileItem& item)
-{
-  return IsBlurayDiscImage(item.GetDynPath());
-}
-
-bool UTILS::DISCS::IsBlurayDiscImage(const std::string& path)
+UTILS::DISCS::DiscType UTILS::DISCS::GetDiscImageType(const std::string& path)
 {
   if (!URIUtils::IsDiscImage(path))
-    return false;
+    return DiscType::UNKNOWN;
 
-  // A disc's index is almost always in its BDMV folder, and each probe mounts the image
+  // A disc's index is almost always in its BDMV folder
   static constexpr std::array<std::string_view, 4> blurayFiles = {
       "BDMV/index.bdmv",
       "BDMV/INDEX.BDM",
@@ -80,22 +78,43 @@ bool UTILS::DISCS::IsBlurayDiscImage(const std::string& path)
                         return g_directoryCache.FileExists(URIUtils::SubstitutePath(url), inCache);
                       }};
   if (std::ranges::any_of(blurayFiles, isListed))
-    return true;
+    return DiscType::BLURAY;
 #endif
 
-  // A disc whose playlists the disc cache holds as a bluray's was read as one, so it isn't mounted
-  // again to be probed while the image is the one they were read from.
+  // A disc whose titles the disc cache holds was read as the type they are held as, so it isn't
+  // mounted again to be probed while the image is the one they were read from.
   const std::shared_ptr<XFILE::CDiscCache> cache{CServiceBroker::GetDiscCache()};
   DiscType type{DiscType::UNKNOWN};
   std::string fingerprint;
-  if (cache && cache->HasMaps(disc, type, fingerprint) && type == DiscType::BLURAY &&
+  if (cache && cache->HasMaps(disc, type, fingerprint) && type != DiscType::UNKNOWN &&
       !fingerprint.empty() && fingerprint == XFILE::CDiscCache::GetFingerprint(path))
-    return true;
+    return type;
 
-  return std::ranges::any_of(blurayFiles,
-                             [&url](std::string_view file)
-                             {
-                               url.SetFileName(std::string(file));
-                               return XFILE::CFile::Exists(url.Get());
-                             });
+#if defined(HAS_UDFREAD)
+  // Held so that the probes share one mount
+  const std::shared_ptr<XFILE::CUDFContext> volume{XFILE::CUDFContext::Get(path)};
+  if (!volume)
+    return DiscType::UNKNOWN;
+#endif
+
+  const auto exists{[&url](std::string_view file)
+                    {
+                      url.SetFileName(std::string(file));
+                      return XFILE::CFile::Exists(url.Get());
+                    }};
+  if (std::ranges::any_of(blurayFiles, exists))
+    return DiscType::BLURAY;
+  if (exists("VIDEO_TS/VIDEO_TS.IFO"))
+    return DiscType::DVD;
+  return DiscType::UNKNOWN;
+}
+
+bool UTILS::DISCS::IsBlurayDiscImage(const CFileItem& item)
+{
+  return IsBlurayDiscImage(item.GetDynPath());
+}
+
+bool UTILS::DISCS::IsBlurayDiscImage(const std::string& path)
+{
+  return GetDiscImageType(path) == DiscType::BLURAY;
 }

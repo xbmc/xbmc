@@ -58,6 +58,13 @@ struct DiscInfo
 */
 DiscInfo ProbeDVDDiscInfo(const std::string& mediaPath);
 
+/*! \brief Find what type of disc a disc image holds. The image is mounted to be probed, unless the
+    disc or directory cache tells.
+    \param path The path of the image
+    \return the type, or DiscType::UNKNOWN if the path is not a disc image or it can't be probed
+*/
+DiscType GetDiscImageType(const std::string& path);
+
 /*! \brief Probe a FileItem to see it is a bluray disc image
     \param item The FileItem to probe
     \return true if the item is a bluray disc image, false otherwise
