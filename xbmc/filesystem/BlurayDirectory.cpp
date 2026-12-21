@@ -7,7 +7,7 @@
  */
 #include "BlurayDirectory.h"
 
-#include "BlurayDiscCache.h"
+#include "DiscCache.h"
 #include "File.h"
 #include "FileItem.h"
 #include "FileItemList.h"
@@ -98,9 +98,9 @@ std::string GetCachePath(const CURL& url, const std::string& realPath)
 //! while its index or image is unchanged
 void CheckCachedDisc(const std::string& cachePath, const std::string& discFile)
 {
-  const std::string fingerprint{CBlurayDiscCache::GetFingerprint(discFile)};
+  const std::string fingerprint{CDiscCache::GetFingerprint(discFile)};
   if (!fingerprint.empty())
-    CServiceBroker::GetBlurayDiscCache()->CheckDisc(cachePath, fingerprint);
+    CServiceBroker::GetDiscCache()->CheckDisc(cachePath, fingerprint);
 }
 
 bool GetPlaylistInfoFromCache(const CURL& url,
@@ -113,7 +113,7 @@ bool GetPlaylistInfoFromCache(const CURL& url,
   const std::string path{GetCachePath(url, realPath)};
 
   // Check cache
-  if (CServiceBroker::GetBlurayDiscCache()->GetPlaylistInfo(path, playlist, bpi))
+  if (CServiceBroker::GetDiscCache()->GetPlaylistInfo(path, playlist, bpi))
   {
     if (streamDetails == StreamDetails::DEFER || bpi.clipStreamsRead)
       return true;
@@ -122,7 +122,7 @@ bool GetPlaylistInfoFromCache(const CURL& url,
     // Retrieve that rather than parsing the .mpls a second time
     if (CMPLSParser::ReadClipStreams(url, bpi, clipCache))
     {
-      CServiceBroker::GetBlurayDiscCache()->SetPlaylistInfo(path, playlist, bpi);
+      CServiceBroker::GetDiscCache()->SetPlaylistInfo(path, playlist, bpi);
       return true;
     }
   }
@@ -133,7 +133,7 @@ bool GetPlaylistInfoFromCache(const CURL& url,
     return false;
 
   // Cache and return
-  CServiceBroker::GetBlurayDiscCache()->SetPlaylistInfo(path, playlist, bpi);
+  CServiceBroker::GetDiscCache()->SetPlaylistInfo(path, playlist, bpi);
 
   return true;
 }
@@ -156,14 +156,14 @@ bool GetPlaylistInfoFromDisc(const CURL& url,
 
     // Read once for each clip, as the playlists of a disc's extras often play parts of one
     const std::string clipFiles{GetStreamClipFiles(bpi)};
-    if (!CServiceBroker::GetBlurayDiscCache()->GetClipStreamInfo(path, clipFiles, streams))
+    if (!CServiceBroker::GetDiscCache()->GetClipStreamInfo(path, clipFiles, streams))
     {
       // Retrieve from disc
       if (!CM2TSParser::GetStreams(url, bpi, streams))
         return false;
 
       // Cache and return
-      CServiceBroker::GetBlurayDiscCache()->SetClipStreamInfo(path, clipFiles, streams);
+      CServiceBroker::GetDiscCache()->SetClipStreamInfo(path, clipFiles, streams);
     }
   }
 
@@ -503,7 +503,7 @@ bool CBlurayDirectory::GetPlaylistsInformation(const CURL& url,
   {
     // Check cache
     const std::string path{GetCachePath(url, realPath)};
-    if (CServiceBroker::GetBlurayDiscCache()->GetMaps(path, playlists, clips, allTitles))
+    if (CServiceBroker::GetDiscCache()->GetMaps(path, playlists, clips, allTitles))
     {
       CLog::LogF(LOGDEBUG, "Playlist information for {} retrieved from cache", path);
       return false;
@@ -558,7 +558,7 @@ bool CBlurayDirectory::GetPlaylistsInformation(const CURL& url,
     }
 
     // Cache
-    CServiceBroker::GetBlurayDiscCache()->SetMaps(path, playlists, clips, allTitles);
+    CServiceBroker::GetDiscCache()->SetMaps(path, playlists, clips, allTitles);
     CLog::LogF(LOGDEBUG, "Playlist information for {} cached", path);
 
     return true;
@@ -638,7 +638,7 @@ std::optional<std::string> CBlurayDirectory::GetBlurayTitle()
 {
   const std::string path{GetCachePath(m_url, m_realPath)};
 
-  if (std::string title; CServiceBroker::GetBlurayDiscCache()->GetDiscTitle(path, title))
+  if (std::string title; CServiceBroker::GetDiscCache()->GetDiscTitle(path, title))
     return title;
 
   const std::string title{GetDiscInfoString(DiscInfo::TITLE)};
@@ -647,7 +647,7 @@ std::optional<std::string> CBlurayDirectory::GetBlurayTitle()
   if (!m_blurayInitialized)
     return std::nullopt;
 
-  CServiceBroker::GetBlurayDiscCache()->SetDiscTitle(path, title);
+  CServiceBroker::GetDiscCache()->SetDiscTitle(path, title);
   return title;
 }
 
@@ -672,14 +672,14 @@ std::optional<std::string> CBlurayDirectory::GetBlurayID()
 {
   const std::string path{GetCachePath(m_url, m_realPath)};
 
-  if (std::string id; CServiceBroker::GetBlurayDiscCache()->GetDiscId(path, id))
+  if (std::string id; CServiceBroker::GetDiscCache()->GetDiscId(path, id))
     return id;
 
   const std::string id{GetDiscInfoString(DiscInfo::ID)};
   if (!m_blurayInitialized)
     return std::nullopt;
 
-  CServiceBroker::GetBlurayDiscCache()->SetDiscId(path, id);
+  CServiceBroker::GetDiscCache()->SetDiscId(path, id);
   return id;
 }
 
@@ -1017,8 +1017,7 @@ bool CBlurayDirectory::HasMenuSupport()
 {
   const std::string path{GetCachePath(m_url, m_realPath)};
 
-  if (bool menuSupport{false};
-      CServiceBroker::GetBlurayDiscCache()->GetMenuSupport(path, menuSupport))
+  if (bool menuSupport{false}; CServiceBroker::GetDiscCache()->GetMenuSupport(path, menuSupport))
     return menuSupport;
 
   // Only libbluray can answer this, so the disc has to be opened
@@ -1027,7 +1026,7 @@ bool CBlurayDirectory::HasMenuSupport()
 
   const BLURAY_DISC_INFO* discInfo{GetDiscInfo()};
   const bool menuSupport{discInfo && !discInfo->no_menu_support};
-  CServiceBroker::GetBlurayDiscCache()->SetMenuSupport(path, menuSupport);
+  CServiceBroker::GetDiscCache()->SetMenuSupport(path, menuSupport);
 
   CLog::LogF(LOGDEBUG, "Disc {} {} menus", CURL::GetRedacted(m_realPath),
              menuSupport ? "supports" : "does not support");
@@ -1040,7 +1039,7 @@ bool CBlurayDirectory::GetProjectInformation(const PlaylistMap& playlists,
 {
   const std::string path{GetCachePath(m_url, m_realPath)};
 
-  if (CServiceBroker::GetBlurayDiscCache()->GetProject(path, information))
+  if (CServiceBroker::GetDiscCache()->GetProject(path, information))
     return true;
 
   // The disc says which playlists it has and how long they are, so a record naming one it does not
@@ -1054,7 +1053,7 @@ bool CBlurayDirectory::GetProjectInformation(const PlaylistMap& playlists,
   // A disc that could not be read has not said it has no project, so it is asked again rather
   // than written off for as long as it stays in the drive
   if (result != ProjectReadResult::FAILED)
-    CServiceBroker::GetBlurayDiscCache()->SetProject(path, information);
+    CServiceBroker::GetDiscCache()->SetProject(path, information);
 
   CProjectParser::LogProject(information);
   return result != ProjectReadResult::FAILED;
@@ -1064,13 +1063,12 @@ int CBlurayDirectory::GetMainPlaylist()
 {
   const std::string path{GetCachePath(m_url, m_realPath)};
 
-  if (int mainPlaylist{-1};
-      CServiceBroker::GetBlurayDiscCache()->GetMainPlaylist(path, mainPlaylist))
+  if (int mainPlaylist{-1}; CServiceBroker::GetDiscCache()->GetMainPlaylist(path, mainPlaylist))
     return mainPlaylist;
 
   // Cache main playlist from disc.inf (or -1 if not found)
   const int mainPlaylist{GetMainPlaylistFromDisc(m_url)};
-  CServiceBroker::GetBlurayDiscCache()->SetMainPlaylist(path, mainPlaylist);
+  CServiceBroker::GetDiscCache()->SetMainPlaylist(path, mainPlaylist);
 
   return mainPlaylist;
 }

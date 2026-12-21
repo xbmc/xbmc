@@ -12,9 +12,9 @@
 #include "URL.h"
 #include "filesystem/BlurayCallback.h"
 #include "filesystem/BlurayDirectory.h"
-#include "filesystem/BlurayDiscCache.h"
 #include "filesystem/Directory.h"
 #include "filesystem/DirectoryCache.h"
+#include "filesystem/DiscCache.h"
 #include "filesystem/DiscDirectoryHelper.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
@@ -359,8 +359,8 @@ TEST_F(TestBlurayDirectory, ProcessPlaylist_CarriesThePlaylistThrough)
 // A disc folder can hold other files named after a playlist, eg. a checksum of each file
 TEST_F(TestBlurayDirectory, GetPlaylists_IgnoresOtherFilesNamedAfterAPlaylist)
 {
-  const auto previousCache{CServiceBroker::GetBlurayDiscCache()};
-  CServiceBroker::RegisterBlurayDiscCache(std::make_shared<CBlurayDiscCache>());
+  const auto previousCache{CServiceBroker::GetDiscCache()};
+  CServiceBroker::RegisterDiscCache(std::make_shared<CDiscCache>());
 
   const std::string disc{CSpecialProtocol::TranslatePath("special://temp/TestBlurayDirectory/")};
   const std::string playlistFolder{URIUtils::AddFileToFolder(disc, "BDMV", "PLAYLIST")};
@@ -386,9 +386,9 @@ TEST_F(TestBlurayDirectory, GetPlaylists_IgnoresOtherFilesNamedAfterAPlaylist)
 
   CDirectory::RemoveRecursive(disc);
   if (previousCache)
-    CServiceBroker::RegisterBlurayDiscCache(previousCache);
+    CServiceBroker::RegisterDiscCache(previousCache);
   else
-    CServiceBroker::UnregisterBlurayDiscCache();
+    CServiceBroker::UnregisterDiscCache();
 
   EXPECT_TRUE(found);
   ASSERT_EQ(items.Size(), 1);

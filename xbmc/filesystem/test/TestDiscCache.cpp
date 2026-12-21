@@ -9,8 +9,8 @@
 #include "FileItemList.h"
 #include "ServiceBroker.h"
 #include "filesystem/BlurayDirectory.h"
-#include "filesystem/BlurayDiscCache.h"
 #include "filesystem/Directory.h"
+#include "filesystem/DiscCache.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
 #include "filesystem/bluray/M2TSParser.h"
@@ -69,7 +69,7 @@ using namespace std::chrono_literals;
 
 // A playlist's streams are named by the clip files they are read from: its longest clip, and a 3D
 // playlist's stereo clip too
-TEST(TestBlurayDiscCache, GetStreamClipFiles_NamesTheLongestClipAndAStereoClip)
+TEST(TestDiscCache, GetStreamClipFiles_NamesTheLongestClipAndAStereoClip)
 {
   const std::string part{GetStreamClipFiles(Playlist({{848, 10min}}))};
   EXPECT_EQ(part, GetStreamClipFiles(Playlist({{847, 1min}, {848, 30min}})));
@@ -80,9 +80,9 @@ TEST(TestBlurayDiscCache, GetStreamClipFiles_NamesTheLongestClipAndAStereoClip)
 
 // The streams read for one playlist serve each playlist playing the same clip files, as the
 // playlists of a disc's extras often play parts of one clip, and go with the disc
-TEST(TestBlurayDiscCache, ClipStreamInfo_ServesEachPlaylistPlayingTheSameFiles)
+TEST(TestDiscCache, ClipStreamInfo_ServesEachPlaylistPlayingTheSameFiles)
 {
-  CBlurayDiscCache cache;
+  CDiscCache cache;
   StreamMap streams;
   streams.emplace(0x1011, std::make_shared<TSVideoStreamInfo>());
   cache.SetClipStreamInfo(DISC, GetStreamClipFiles(Playlist({{848, 10min}})), streams);
@@ -101,13 +101,13 @@ TEST(TestBlurayDiscCache, ClipStreamInfo_ServesEachPlaylistPlayingTheSameFiles)
 // A disc in a drive is probed for its name before it is ever listed, so the probe records which
 // disc its name came from too. Eg. a removable drive holding a disc folder, replaced by another
 // under the same drive letter.
-TEST(TestBlurayDiscCache, ProbeDisc_DropsWhatAReplacedDiscCached)
+TEST(TestDiscCache, ProbeDisc_DropsWhatAReplacedDiscCached)
 {
-  const auto previousCache{CServiceBroker::GetBlurayDiscCache()};
-  const auto cache{std::make_shared<CBlurayDiscCache>()};
-  CServiceBroker::RegisterBlurayDiscCache(cache);
+  const auto previousCache{CServiceBroker::GetDiscCache()};
+  const auto cache{std::make_shared<CDiscCache>()};
+  CServiceBroker::RegisterDiscCache(cache);
 
-  const std::string disc{CSpecialProtocol::TranslatePath("special://temp/TestBlurayDiscCache/")};
+  const std::string disc{CSpecialProtocol::TranslatePath("special://temp/TestDiscCache/")};
   ASSERT_TRUE(CDirectory::Create(disc));
   ASSERT_TRUE(CDirectory::Create(URIUtils::AddFileToFolder(disc, "BDMV")));
   WriteIndex(disc, "first disc");
@@ -124,16 +124,16 @@ TEST(TestBlurayDiscCache, ProbeDisc_DropsWhatAReplacedDiscCached)
 
   CDirectory::RemoveRecursive(disc);
   if (previousCache)
-    CServiceBroker::RegisterBlurayDiscCache(previousCache);
+    CServiceBroker::RegisterDiscCache(previousCache);
   else
-    CServiceBroker::UnregisterBlurayDiscCache();
+    CServiceBroker::UnregisterDiscCache();
 }
 
 // A disc is held once anything is cached for it, but only one whose playlists were read is known to
 // have them, and from which disc they were read
-TEST(TestBlurayDiscCache, HasMaps_OnlyOnceTheDiscsPlaylistsAreRead)
+TEST(TestDiscCache, HasMaps_OnlyOnceTheDiscsPlaylistsAreRead)
 {
-  CBlurayDiscCache cache;
+  CDiscCache cache;
   cache.CheckDisc(DISC, "1:1");
   cache.SetMenuSupport(DISC, true);
   std::string fingerprint;
@@ -147,24 +147,24 @@ TEST(TestBlurayDiscCache, HasMaps_OnlyOnceTheDiscsPlaylistsAreRead)
 
 // A disc is told from one replaced at its path by its index's or image's time and size, which a
 // file that isn't there has none of
-TEST(TestBlurayDiscCache, GetFingerprint_OnlyOfAFileThatIsThere)
+TEST(TestDiscCache, GetFingerprint_OnlyOfAFileThatIsThere)
 {
   const std::string disc{
-      CSpecialProtocol::TranslatePath("special://temp/TestBlurayDiscCacheFingerprint/")};
+      CSpecialProtocol::TranslatePath("special://temp/TestDiscCacheFingerprint/")};
   ASSERT_TRUE(CDirectory::Create(disc));
   ASSERT_TRUE(CDirectory::Create(URIUtils::AddFileToFolder(disc, "BDMV")));
   WriteIndex(disc, "a disc");
   const std::string index{URIUtils::AddFileToFolder(disc, "BDMV", "index.bdmv")};
-  const std::string fingerprint{CBlurayDiscCache::GetFingerprint(index)};
+  const std::string fingerprint{CDiscCache::GetFingerprint(index)};
   CDirectory::RemoveRecursive(disc);
 
   EXPECT_TRUE(fingerprint.ends_with(":6")) << fingerprint;
-  EXPECT_TRUE(CBlurayDiscCache::GetFingerprint(index).empty());
+  EXPECT_TRUE(CDiscCache::GetFingerprint(index).empty());
 }
 
-TEST(TestBlurayDiscCache, CheckDisc_KeepsTheSameDisc)
+TEST(TestDiscCache, CheckDisc_KeepsTheSameDisc)
 {
-  CBlurayDiscCache cache;
+  CDiscCache cache;
   cache.CheckDisc(DISC, "1:100");
   cache.SetDiscTitle(DISC, "Movie");
 
@@ -178,9 +178,9 @@ TEST(TestBlurayDiscCache, CheckDisc_KeepsTheSameDisc)
 // Playlists and their streams read while the disc couldn't be told apart, as when its index or
 // image couldn't be stat-ed, may be another disc's once it can be, so they are read again - the
 // maps a listing makes as well as the playlists it makes them from. Its name is kept.
-TEST(TestBlurayDiscCache, CheckDisc_DropsPlaylistsReadBeforeTheDiscWasKnown)
+TEST(TestDiscCache, CheckDisc_DropsPlaylistsReadBeforeTheDiscWasKnown)
 {
-  CBlurayDiscCache cache;
+  CDiscCache cache;
   cache.SetDiscTitle(DISC, "Movie");
   cache.SetPlaylistInfo(DISC, 800, Playlist({{848, 10min}}));
   const std::string clipFiles{GetStreamClipFiles(Playlist({{848, 10min}}))};
@@ -212,9 +212,9 @@ TEST(TestBlurayDiscCache, CheckDisc_DropsPlaylistsReadBeforeTheDiscWasKnown)
   EXPECT_EQ("1:100", fingerprint);
 }
 
-TEST(TestBlurayDiscCache, CheckDisc_DropsAReplacedDisc)
+TEST(TestDiscCache, CheckDisc_DropsAReplacedDisc)
 {
-  CBlurayDiscCache cache;
+  CDiscCache cache;
   cache.CheckDisc(DISC, "1:100");
   cache.SetDiscTitle(DISC, "Movie");
 

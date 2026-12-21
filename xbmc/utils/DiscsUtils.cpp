@@ -16,9 +16,9 @@
 //! @todo it's wrong to include videoplayer scoped files, refactor
 // dvd inputstream so they can be used by other components. Or just use libdvdnav directly.
 #include "cores/VideoPlayer/DVDInputStreams/DVDInputStreamNavigator.h"
+#include "filesystem/DiscCache.h"
 #include "filesystem/File.h"
 #if defined(HAVE_LIBBLURAY)
-#include "filesystem/BlurayDiscCache.h"
 #include "filesystem/DirectoryCache.h"
 #endif
 
@@ -67,13 +67,12 @@ bool UTILS::DISCS::IsBlurayDiscImage(const std::string& path)
   CURL url("udf://");
   url.SetHostName(path);
 
+  const std::string disc{url.Get()};
+
 #if defined(HAVE_LIBBLURAY)
   // The directory cache answers the probe from memory while it holds the disc's listing, so it is
   // asked first, as a stat of the image is a round trip. It doesn't hold a listing for long while
-  // other discs are read, though, and a scan asks once for each episode on a disc. A disc whose
-  // playlists the disc cache holds was read as a bluray, so it isn't mounted again to be probed
-  // while the image is the one they were read from.
-  const std::string disc{url.Get()};
+  // other discs are read, though, and a scan asks once for each episode on a disc.
   const auto isListed{[&url](std::string_view file)
                       {
                         url.SetFileName(std::string(file));
@@ -82,13 +81,15 @@ bool UTILS::DISCS::IsBlurayDiscImage(const std::string& path)
                       }};
   if (std::ranges::any_of(blurayFiles, isListed))
     return true;
+#endif
 
-  const std::shared_ptr<XFILE::CBlurayDiscCache> cache{CServiceBroker::GetBlurayDiscCache()};
+  // A disc whose playlists the disc cache holds was read as a bluray, so it isn't mounted again to
+  // be probed while the image is the one they were read from.
+  const std::shared_ptr<XFILE::CDiscCache> cache{CServiceBroker::GetDiscCache()};
   std::string fingerprint;
   if (cache && cache->HasMaps(disc, fingerprint) && !fingerprint.empty() &&
-      fingerprint == XFILE::CBlurayDiscCache::GetFingerprint(path))
+      fingerprint == XFILE::CDiscCache::GetFingerprint(path))
     return true;
-#endif
 
   return std::ranges::any_of(blurayFiles,
                              [&url](std::string_view file)

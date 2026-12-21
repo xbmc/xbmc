@@ -25,8 +25,8 @@
 #include "filesystem/AddonsPaths.h"
 #ifdef HAVE_LIBBLURAY
 #include "filesystem/BlurayDirectory.h"
-#include "filesystem/BlurayDiscCache.h"
 #endif
+#include "filesystem/DiscCache.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
 #include "guilib/GUIComponent.h"
@@ -1776,9 +1776,9 @@ void CMediaManager::RemoveDiscInfo(const std::string& devicePath)
     m_mapDiscInfo.erase(strDevice);
   }
 
-#ifdef HAVE_LIBBLURAY
-  CServiceBroker::GetBlurayDiscCache()->ClearDisc(strDevice);
-#endif
+  // Gone while Kodi quits, when a disc can still be taken out
+  if (const auto cache{CServiceBroker::GetDiscCache()})
+    cache->ClearDisc(strDevice);
 }
 
 bool CMediaManager::playStubFile(const CFileItem& item)

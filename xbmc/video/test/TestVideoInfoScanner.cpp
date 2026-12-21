@@ -18,8 +18,8 @@
 #include "addons/IAddon.h"
 #include "addons/Scraper.h"
 #include "events/EventLog.h"
-#include "filesystem/BlurayDiscCache.h"
 #include "filesystem/Directory.h"
+#include "filesystem/DiscCache.h"
 #include "filesystem/DiscDirectoryHelper.h"
 #include "filesystem/File.h"
 #include "filesystem/PluginDirectory.h"
@@ -427,8 +427,8 @@ protected:
     CServiceBroker::RegisterAnnouncementManager(
         std::make_shared<ANNOUNCEMENT::CAnnouncementManager>());
     // Neither has it the cache of what discs hold, which reading a disc's playlists fills
-    m_previousDiscCache = CServiceBroker::GetBlurayDiscCache();
-    CServiceBroker::RegisterBlurayDiscCache(std::make_shared<XFILE::CBlurayDiscCache>());
+    m_previousDiscCache = CServiceBroker::GetDiscCache();
+    CServiceBroker::RegisterDiscCache(std::make_shared<XFILE::CDiscCache>());
 
     // A movie source using folder names, whose movies are read from their nfos. The clean looks
     // for each file's video source among the sources.
@@ -481,9 +481,9 @@ protected:
     if (m_previousAnnouncementManager)
       CServiceBroker::RegisterAnnouncementManager(m_previousAnnouncementManager);
     if (m_previousDiscCache)
-      CServiceBroker::RegisterBlurayDiscCache(m_previousDiscCache);
+      CServiceBroker::RegisterDiscCache(m_previousDiscCache);
     else
-      CServiceBroker::UnregisterBlurayDiscCache();
+      CServiceBroker::UnregisterDiscCache();
 
     if (m_videoDatabase)
       CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_databaseVideo =
@@ -587,9 +587,9 @@ protected:
     CFileItemList titles;
     titles.Add(title);
 
-    const auto cache{CServiceBroker::GetBlurayDiscCache()};
+    const auto cache{CServiceBroker::GetDiscCache()};
     const std::string disc{CURL{title->GetPath()}.GetHostName()};
-    cache->CheckDisc(disc, XFILE::CBlurayDiscCache::GetFingerprint(index));
+    cache->CheckDisc(disc, XFILE::CDiscCache::GetFingerprint(index));
     cache->SetMaps(disc, {{playlist, information}},
                    {{1, {.duration = information.duration, .playlists = {playlist}}}}, titles);
     return index;
@@ -944,7 +944,7 @@ protected:
   std::optional<DatabaseSettings> m_videoDatabase;
   TestDatabase m_db;
   std::shared_ptr<ANNOUNCEMENT::CAnnouncementManager> m_previousAnnouncementManager;
-  std::shared_ptr<XFILE::CBlurayDiscCache> m_previousDiscCache;
+  std::shared_ptr<XFILE::CDiscCache> m_previousDiscCache;
   const bool m_fastHash{
       CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_bVideoLibraryUseFastHash};
   const bool m_extractFlags{CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
@@ -2078,7 +2078,7 @@ TEST_F(TestVideoInfoScanner, ARefreshReadsEveryDiscOfAStackKeptAsAVersion)
                           video.packetIdentifier = 0x1011;
                           playItem.videoStreams.emplace_back(video);
                           const std::string disc{CURL{playlist}.GetHostName()};
-                          const auto cache{CServiceBroker::GetBlurayDiscCache()};
+                          const auto cache{CServiceBroker::GetDiscCache()};
                           cache->SetPlaylistInfo(disc, 800, read);
                           cache->SetClipStreamInfo(disc, XFILE::GetStreamClipFiles(read), {});
                           return playlist;
@@ -2891,9 +2891,8 @@ TEST_F(TestVideoInfoScanner, ARefreshOfAMovieOnASharedDiscKeepsItsEdition)
   playItem.angleClips.emplace_back(1, "M2TS");
   read.clipStreamsRead = true;
   const std::string cached{CURL{film}.GetHostName()};
-  CServiceBroker::GetBlurayDiscCache()->SetPlaylistInfo(cached, 800, read);
-  CServiceBroker::GetBlurayDiscCache()->SetClipStreamInfo(cached, XFILE::GetStreamClipFiles(read),
-                                                          {});
+  CServiceBroker::GetDiscCache()->SetPlaylistInfo(cached, 800, read);
+  CServiceBroker::GetDiscCache()->SetClipStreamInfo(cached, XFILE::GetStreamClipFiles(read), {});
   CFileItem found{film, false};
   ASSERT_TRUE(XFILE::CDiscDirectoryHelper::ReadResolvedPlaylist(found));
   ASSERT_FALSE(found.GetVideoInfoTag()->GetAssetInfo().GetTitle().empty());
@@ -3679,8 +3678,8 @@ TEST_F(TestVideoInfoScanner, ARefreshedMovieWhoseOtherPlaylistJoinsAnotherKeepsI
     titles.Add(std::make_shared<CFileItem>(
         URIUtils::GetBlurayPlaylistPath(disc, static_cast<int>(playlist)), false));
   }
-  CServiceBroker::GetBlurayDiscCache()->SetMaps(CURL{titles[0]->GetPath()}.GetHostName(), playlists,
-                                                clips, titles);
+  CServiceBroker::GetDiscCache()->SetMaps(CURL{titles[0]->GetPath()}.GetHostName(), playlists,
+                                          clips, titles);
   const int idOther{AddFilm(File(Folder(m_root, "Film Extended (2010)"), "Film.mkv"))};
   ASSERT_GT(idOther, 0);
   const int idFilm{AddFilm(disc)};

@@ -55,14 +55,12 @@
 #include "dialogs/GUIDialogKaiToast.h"
 #include "events/EventLog.h"
 #include "events/NotificationEvent.h"
-#include "language/LanguageLoader.h"
-#ifdef HAVE_LIBBLURAY
-#include "filesystem/BlurayDiscCache.h"
-#endif
 #include "filesystem/Directory.h"
 #include "filesystem/DirectoryCache.h"
+#include "filesystem/DiscCache.h"
 #include "filesystem/DllLibCurl.h"
 #include "filesystem/File.h"
+#include "language/LanguageLoader.h"
 #include "music/MusicFileItemClassify.h"
 #include "network/DNSNameCache.h"
 #include "network/NetworkFileItemClassify.h"
@@ -370,9 +368,7 @@ bool CApplication::Create()
   m_pMsgHandling = std::make_shared<CApplicationMessageHandling>(*this);
   CServiceBroker::RegisterAppPort(std::static_pointer_cast<CAppInboundProtocol>(m_pMsgHandling));
 
-#ifdef HAVE_LIBBLURAY
-  CServiceBroker::RegisterBlurayDiscCache(std::make_shared<CBlurayDiscCache>());
-#endif
+  CServiceBroker::RegisterDiscCache(std::make_shared<CDiscCache>());
 
   if (!m_ServiceManager->InitStageTwo(
           settingsComponent->GetProfileManager()->GetProfileUserDataFolder()))
@@ -1582,9 +1578,7 @@ bool CApplication::Cleanup()
     if (m_ServiceManager)
       m_ServiceManager->DeinitStageThree();
 
-#ifdef HAVE_LIBBLURAY
-    CServiceBroker::UnregisterBlurayDiscCache();
-#endif
+    CServiceBroker::UnregisterDiscCache();
 
     CServiceBroker::UnregisterSpeechRecognition();
 

@@ -9,8 +9,8 @@
 #include "ServiceBroker.h"
 #include "URL.h"
 #include "filesystem/BlurayDirectory.h"
-#include "filesystem/BlurayDiscCache.h"
 #include "filesystem/DirectoryCache.h"
+#include "filesystem/DiscCache.h"
 #include "filesystem/File.h"
 #include "filesystem/UDFContext.h"
 #include "test/TestUtils.h"
@@ -58,9 +58,9 @@ TEST(TestBlurayDirectoryUDF, AnImagesVolumeIsMountedOnceReadFromAndKeptWhileTheD
 // without a mount is gone from the directory cache - unless the image has been replaced since.
 TEST(TestBlurayDirectoryUDF, AnImageWhosePlaylistsAreCachedIsABlurayWithoutBeingMounted)
 {
-  const auto cache{std::make_shared<CBlurayDiscCache>()};
-  const auto previousCache{CServiceBroker::GetBlurayDiscCache()};
-  CServiceBroker::RegisterBlurayDiscCache(cache);
+  const auto cache{std::make_shared<CDiscCache>()};
+  const auto previousCache{CServiceBroker::GetDiscCache()};
+  CServiceBroker::RegisterDiscCache(cache);
 
   const std::string image{Image()};
   g_directoryCache.Clear();
@@ -71,7 +71,7 @@ TEST(TestBlurayDirectoryUDF, AnImageWhosePlaylistsAreCachedIsABlurayWithoutBeing
   // Cached as a listing of the disc caches its playlists, by its bluray:// path's host (the image
   // has none of its own to list), after checking which image it is
   const std::string disc{CURL{URIUtils::GetDiscTitlesPath(image)}.GetHostName()};
-  cache->CheckDisc(disc, CBlurayDiscCache::GetFingerprint(image));
+  cache->CheckDisc(disc, CDiscCache::GetFingerprint(image));
   cache->SetMaps(disc, {}, {}, {});
   g_directoryCache.Clear();
   const bool known{::UTILS::DISCS::IsBlurayDiscImage(image)};
@@ -85,9 +85,9 @@ TEST(TestBlurayDirectoryUDF, AnImageWhosePlaylistsAreCachedIsABlurayWithoutBeing
   const size_t afterReplaced{CUDFContext::Mounts()};
 
   if (previousCache)
-    CServiceBroker::RegisterBlurayDiscCache(previousCache);
+    CServiceBroker::RegisterDiscCache(previousCache);
   else
-    CServiceBroker::UnregisterBlurayDiscCache();
+    CServiceBroker::UnregisterDiscCache();
 
   // One not read yet is probed, which mounts it
   EXPECT_TRUE(probed);

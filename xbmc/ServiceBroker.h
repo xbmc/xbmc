@@ -132,7 +132,7 @@ class ISpeechRecognition;
 
 namespace XFILE
 {
-class CBlurayDiscCache;
+class CDiscCache;
 }
 
 class CServiceBroker
@@ -254,9 +254,9 @@ public:
   static void UnregisterDNSNameCache();
   static std::shared_ptr<CDNSNameCache> GetDNSNameCache();
 
-  static void RegisterBlurayDiscCache(const std::shared_ptr<XFILE::CBlurayDiscCache>& cache);
-  static void UnregisterBlurayDiscCache();
-  static std::shared_ptr<XFILE::CBlurayDiscCache> GetBlurayDiscCache();
+  static void RegisterDiscCache(const std::shared_ptr<XFILE::CDiscCache>& cache);
+  static void UnregisterDiscCache();
+  static std::shared_ptr<XFILE::CDiscCache> GetDiscCache();
 
 private:
   std::shared_ptr<CAppParams> m_appParams;
@@ -278,7 +278,7 @@ private:
   std::shared_ptr<speech::ISpeechRecognition> m_speechRecognition;
   std::shared_ptr<CSlideShowDelegator> m_slideshowDelegator;
   std::shared_ptr<CDNSNameCache> m_dnsNameCache;
-  std::shared_ptr<XFILE::CBlurayDiscCache> m_blurayDiscCache;
+  std::shared_ptr<XFILE::CDiscCache> m_discCache;
 };
 
 XBMC_GLOBAL_REF(CServiceBroker, g_serviceBroker);

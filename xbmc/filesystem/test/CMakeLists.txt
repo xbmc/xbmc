@@ -22,8 +22,8 @@ set(SOURCES TestAddonsPaths.cpp
 
 if(TARGET ${APP_NAME_LC}::Bluray)
   list(APPEND SOURCES TestBlurayDirectory.cpp
-                      TestBlurayDiscCache.cpp
                       TestBlurayPlaylistHints.cpp
+                      TestDiscCache.cpp
                       TestDiscDirectoryHelperProject.cpp
                       TestM2TSParser.cpp
                       TestMovieObjectParser.cpp

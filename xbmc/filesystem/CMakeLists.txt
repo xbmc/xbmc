@@ -14,6 +14,7 @@ set(SOURCES AddonsDirectory.cpp
             DirectoryFactory.cpp
             DirectoryHistory.cpp
             DllLibCurl.cpp
+            DiscCache.cpp
             DiscDirectoryHelper.cpp
             EpisodesDirectory.cpp
             EventsDirectory.cpp
@@ -84,6 +85,7 @@ set(HEADERS AddonsDirectory.h
             DirectoryFactory.h
             DirectoryHistory.h
             DllLibCurl.h
+	    DiscCache.h
 	    DiscDirectoryHelper.h
             EpisodesDirectory.h
             EventsDirectory.h
@@ -164,11 +166,9 @@ endif()
 
 if(TARGET ${APP_NAME_LC}::Bluray)
   list(APPEND SOURCES BlurayCallback.cpp
-		      BlurayDiscCache.cpp
                       BlurayDirectory.cpp
                       BlurayFile.cpp)
   list(APPEND HEADERS BlurayCallback.h
-		      BlurayDiscCache.h
                       BlurayDirectory.h
                       BlurayFile.h)
 endif()
