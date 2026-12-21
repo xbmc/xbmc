@@ -181,21 +181,31 @@ std::optional<CVideoDatabase::PlaybackHistoryPlan> CVideoDatabase::MatchPlayback
 
   // Neither the path/name pair nor the resume bookmark is unique in the schema.
   std::map<std::string, int> candidates;
+  std::set<std::string> unsupported;
   for (; !rows->eof(); rows->next())
   {
     if (cancelled && cancelled())
       return {};
     const std::string path{rows->fv(0).get_asString()};
     const std::string name{rows->fv(1).get_asString()};
-    if (!path.starts_with(source) || name.find_first_of("/\\") != std::string::npos)
+    if (!path.starts_with(source))
       continue;
 
     const int id{rows->fv(3).get_asInt() && !rows->fv(4).get_asInt() ? rows->fv(2).get_asInt() : 0};
+    // A stack stores its whole URL as the file name, including all member paths.
+    if (name.find_first_of("/\\") != std::string::npos)
+    {
+      if (id)
+        unsupported.insert(path + name);
+      continue;
+    }
+
     auto [it, inserted] = candidates.emplace(path.substr(source.size()) + name, id);
     if (!inserted && (it->second || id))
       it->second = -1;
   }
   rows->close();
+  plan.skipped = unsupported.size();
 
   for (const auto& [relative, id] : candidates)
   {

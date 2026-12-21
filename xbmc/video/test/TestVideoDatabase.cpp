@@ -23,6 +23,7 @@
 #include "filesystem/File.h"
 #include "filesystem/MultiPathDirectory.h"
 #include "filesystem/SpecialProtocol.h"
+#include "filesystem/StackDirectory.h"
 #ifdef HAVE_LIBBLURAY
 #include "filesystem/bluray/StreamParser.h"
 #endif
@@ -267,6 +268,29 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryUsesLiteralNamesAndCopiesOnlyRes
   EXPECT_EQ(2, Rows("bookmark", "idFile", m_db.AddFile(path)));
   EXPECT_EQ(2, Rows("bookmark", "idFile", m_db.AddFile(target)));
   EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM bookmark WHERE timeInSeconds=15"));
+}
+
+TEST_F(TestVideoDatabase, PlaybackHistoryCountsAStackOnceAsSkipped)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string destination{Folder(m_root, "New")};
+  std::string stack;
+  ASSERT_TRUE(XFILE::CStackDirectory::ConstructStackPath(
+      {source + "Film-cd1.mkv", source + "Film-cd2.mkv"}, stack));
+  MarkPlayed(stack, 2, 300.0);
+  const int id{m_db.AddFile(stack)};
+  ASSERT_GT(id, 0);
+  ASSERT_TRUE(m_db.ExecuteQuery(
+      m_db.PrepareSQL("INSERT INTO bookmark(idFile,type,timeInSeconds) VALUES(%i,1,150)", id)));
+  File(destination, "Film-cd1.mkv");
+  File(destination, "Film-cd2.mkv");
+
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  EXPECT_TRUE(plan->matches.empty());
+  EXPECT_EQ(1u, plan->skipped);
+  EXPECT_EQ(0u, plan->conflicts);
+  EXPECT_EQ(2, m_db.GetPlayCount(stack));
 }
 
 TEST_F(TestVideoDatabase, RestorePlaybackHistorySkipsDuplicateDestinationAndMissingFiles)
