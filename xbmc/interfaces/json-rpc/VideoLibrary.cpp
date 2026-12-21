@@ -332,7 +332,6 @@ JSONRPC_STATUS CVideoLibrary::GetEpisodeDetails(const CVariant& parameterObject,
   if (!videodatabase.GetEpisodeInfo("", infos, id, RequiresAdditionalDetails(KODI::MEDIA::TYPE::EPISODE, parameterObject)) || infos.m_iDbId <= 0)
     return NotFound;
 
-  CFileItemPtr pItem = std::make_shared<CFileItem>(infos);
   // We need to set the correct base path to get the valid fanart
   int tvshowid = infos.m_iIdShow;
   if (tvshowid <= 0)
@@ -340,7 +339,7 @@ JSONRPC_STATUS CVideoLibrary::GetEpisodeDetails(const CVariant& parameterObject,
 
   std::string basePath =
       StringUtils::Format("{}{}/{}/{}", KODI::VIDEO::DB_PATH::TVSHOW_TITLES, tvshowid, infos.m_iSeason, id);
-  pItem->SetPath(basePath);
+  CFileItemPtr pItem = std::make_shared<CFileItem>(basePath, infos);
 
   HandleFileItem("episodeid", true, "episodedetails", pItem, parameterObject, parameterObject["properties"], result, false);
   return OK;

@@ -158,9 +158,8 @@ protected:
                               const std::string& artType,
                               bool asset = false)
   {
-    const auto item{std::make_shared<CFileItem>(tag)};
-    if (!asset)
-      item->SetPath("videodb://library/1");
+    const auto item{asset ? std::make_shared<CFileItem>(tag)
+                          : std::make_shared<CFileItem>("videodb://library/1", tag)};
     item->SetDynPath(tag.m_strFileNameAndPath);
     return VIDEO::IVideoItemArtworkHandlerFactory::Create(item, MEDIA::NameOf(tag.GetMediaType()),
                                                           artType)
@@ -436,8 +435,8 @@ TEST_F(TestVideoItemArtworkHandler, ChoosingTheEmbeddedFanartMakesItTheFanart)
   ASSERT_GT(idMovie, 0);
   tag.m_iDbId = idMovie;
   tag.SetMediaType(MEDIA::TYPE::MOVIE);
-  const auto item{std::make_shared<CFileItem>(tag)};
-  item->SetPath(StringUtils::Format("videodb://movies/titles/{}", idMovie));
+  const auto item{
+      std::make_shared<CFileItem>(StringUtils::Format("videodb://movies/titles/{}", idMovie), tag)};
 
   const std::string embedded{"image://video@film.mkv/"};
   VIDEO::IVideoItemArtworkHandlerFactory::Create(item, MEDIA::NameOf(MEDIA::TYPE::MOVIE),
@@ -463,8 +462,8 @@ TEST_F(TestVideoItemArtworkHandler, ChoosingARemoteFanartAfterTheEmbeddedOneMake
   ASSERT_GT(idMovie, 0);
   tag.m_iDbId = idMovie;
   tag.SetMediaType(MEDIA::TYPE::MOVIE);
-  const auto item{std::make_shared<CFileItem>(tag)};
-  item->SetPath(StringUtils::Format("videodb://movies/titles/{}", idMovie));
+  const auto item{
+      std::make_shared<CFileItem>(StringUtils::Format("videodb://movies/titles/{}", idMovie), tag)};
 
   const auto handler{VIDEO::IVideoItemArtworkHandlerFactory::Create(
       item, MEDIA::NameOf(MEDIA::TYPE::MOVIE), ART::TYPE::FANART)};

@@ -341,8 +341,7 @@ TEST(TestAnnouncementEvents, AnItemTheLibraryAlreadyNamesIsNotLookedUp)
   CVideoInfoTag tag;
   tag.m_iDbId = 7;
   tag.SetMediaType(KODI::MEDIA::TYPE::MOVIE);
-  const auto movie = std::make_shared<CFileItem>(tag);
-  movie->SetPath("/movies/film.mkv");
+  const auto movie = std::make_shared<CFileItem>("/movies/film.mkv", tag);
   const Announcement announcement{PlayerEvent{EVENT::PLAYER::Play{movie, 1, VIDEO}}};
 
   EXPECT_EQ(movie, ItemOf(WithLibraryDetails(announcement)));

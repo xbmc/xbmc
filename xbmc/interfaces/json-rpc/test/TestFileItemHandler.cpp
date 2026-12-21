@@ -58,8 +58,7 @@ std::shared_ptr<CFileItem> MakeMovie()
   movie.m_strTitle = "Easter Parade";
   movie.m_strFileNameAndPath = DEFAULT_VERSION;
 
-  auto item{std::make_shared<CFileItem>(movie)};
-  item->SetPath("videodb://movies/titles/42");
+  auto item{std::make_shared<CFileItem>("videodb://movies/titles/42", movie)};
   item->SetDynPath(DEFAULT_VERSION);
 
   return item;
