@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 namespace PVR
@@ -36,6 +37,12 @@ public:
    * \return false if the data is not a valid AIT section.
    */
   static bool Parse(const uint8_t* data, size_t size, CAITSection& section);
+
+  /*!
+   * \brief Parse an XML AIT (ETSI TS 102 809, 5.4) into one section of its HbbTV applications.
+   * \return false if the data is not an XML AIT.
+   */
+  static bool ParseXML(std::string_view xml, CAITSection& section);
 };
 
 } // namespace PVR
