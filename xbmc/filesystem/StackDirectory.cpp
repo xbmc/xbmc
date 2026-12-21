@@ -257,10 +257,10 @@ std::string CStackDirectory::GetParentPath(const std::string& stackPath)
 
 namespace
 {
-// Whether a path refers to a disc (bluray://, VIDEO_TS, BDMV, or disc image)
+// Whether a path refers to a disc (disc url, VIDEO_TS, BDMV, or disc image)
 bool IsDiscPart(const std::string& path)
 {
-  return URIUtils::IsBlurayPath(path) || URIUtils::IsBDFile(path) || URIUtils::IsDVDFile(path) ||
+  return URIUtils::IsDiscUrl(path) || URIUtils::IsBDFile(path) || URIUtils::IsDVDFile(path) ||
          URIUtils::IsDiscImage(path);
 }
 

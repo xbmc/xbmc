@@ -36,10 +36,10 @@ std::string CEdlFileParser::GetEdlFilePath(const CFileItem& item) const
     return item.GetProperty("edlpath").asString();
 
   const std::string& path{item.GetDynPath()};
-  const bool isBluray{URIUtils::IsBlurayPath(path)};
+  const bool isDisc{URIUtils::IsDiscUrl(path)};
   const CVideoInfoTag* tag{item.HasVideoInfoTag() ? item.GetVideoInfoTag() : nullptr};
   const std::vector<std::string> ownNames{CUtil::GetVersionFileNames(path, tag)};
-  if (!isBluray && !URIUtils::IsOpticalMediaFile(path) && ownNames.empty())
+  if (!isDisc && !URIUtils::IsOpticalMediaFile(path) && ownNames.empty())
     return URIUtils::ReplaceExtension(path, ".edl");
 
   // A disc's is beside it, as its art and subtitles are: an episode's or version's named as its
@@ -61,7 +61,7 @@ std::string CEdlFileParser::GetEdlFilePath(const CFileItem& item) const
     //! @todo Up to v21 a disc folder rip's EDL was looked for inside BDMV/VIDEO_TS, as index.edl or
     //! VIDEO_TS.edl. Deprecate in v23.
     edlFiles.emplace_back(
-        URIUtils::ReplaceExtension(isBluray ? URIUtils::GetDiscFile(path) : path, ".edl"));
+        URIUtils::ReplaceExtension(isDisc ? URIUtils::GetDiscFile(path) : path, ".edl"));
   }
 
   for (const std::string& edlFile : edlFiles)

@@ -45,8 +45,8 @@ using namespace XFILE;
 
 bool CApplicationPlay::ResolvePath()
 {
-  // Get bluray:// path for resolution if present
-  if (m_item.HasVideoInfoTag() && m_item.GetVideoInfoTag()->GetPath().starts_with("bluray://"))
+  // Get the disc url for resolution if present
+  if (m_item.HasVideoInfoTag() && URIUtils::IsDiscUrl(m_item.GetVideoInfoTag()->GetPath()))
     m_item.SetDynPath(m_item.GetVideoInfoTag()->m_strFileNameAndPath);
 
   // Translate/Resolve the url if needed - recursively, but only limited times.
