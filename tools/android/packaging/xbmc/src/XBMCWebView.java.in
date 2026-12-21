@@ -26,6 +26,9 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -58,6 +61,13 @@ public class XBMCWebView extends WebView
   // and "Escape".
   private static final int SCANCODE_ENTER = 28;
   private static final int SCANCODE_ESCAPE = 1;
+
+  // Chromium hands a media key the page leaves to the system, which sends it to Kodi's media
+  // session as well. The page gets the key all the same, marked handled.
+  private static final String MEDIA_KEYS_SCRIPT =
+      "['keydown','keyup'].forEach(function(t){window.addEventListener(t,function(e){"
+      + "if(/^(Media|HeadsetHook$|Eject$|MicrophoneVolumeMute$)/.test(e.key))e.preventDefault();"
+      + "},true);});\n";
 
   private static native void _viewCreated(int view);
   private static native void _viewUnavailable(int view, String reason);
@@ -400,11 +410,19 @@ public class XBMCWebView extends WebView
     mOwnedSchemes = schemes;
     mOwnedSchemeHost = setup.getString("ownedSchemeHost");
 
-    final int viewportWidth = setup.optInt("viewportWidth");
-    final int viewportHeight = setup.optInt("viewportHeight");
+    // As on WPE, a view without a stated viewport lays out at the window's size in pixels.
+    int viewportWidth = setup.optInt("viewportWidth");
+    int viewportHeight = setup.optInt("viewportHeight");
+    if (viewportWidth <= 0 || viewportHeight <= 0)
+    {
+      viewportWidth = mDisplay.width();
+      viewportHeight = mDisplay.height();
+    }
     placeViewport(viewportWidth, viewportHeight);
-    mDocumentStart = documentStart(viewportWidth, viewportHeight,
-                                   setup.getJSONArray("documentStartScripts"));
+    JSONArray scripts = setup.getJSONArray("documentStartScripts");
+    boolean everyDocument = addEveryDocumentScripts(viewportWidth, viewportHeight, scripts,
+                                                    !setup.optBoolean("documentRequests"));
+    mDocumentStart = documentStart(viewportWidth, viewportHeight, scripts, everyDocument);
     mPageRequestPrompt = setup.optString("pageRequestPrompt");
     mDocumentRequests = setup.optBoolean("documentRequests");
   }
@@ -427,27 +445,91 @@ public class XBMCWebView extends WebView
     setInitialScale(Math.round(scale * 100));
   }
 
-  // What goes right after <head> of the documents supplied by the owner: the viewport, and the
-  // scripts that run at document start.
-  private static String documentStart(int viewportWidth, int viewportHeight, JSONArray scripts)
+  // Where the WebView runs scripts at document start, the screen script and the scripts for every
+  // frame run in every document of the view, also in those it loads itself. False where it does
+  // not: then they go into the documents supplied by the owner only. The scripts for the main
+  // frame go there too, so a view whose owner supplies no documents gets them in every document,
+  // run in the top frame only; a guard does that, which keeps their top-level let, const and
+  // class declarations to the script.
+  private boolean addEveryDocumentScripts(int viewportWidth, int viewportHeight,
+                                          JSONArray scripts, boolean mainFrameScripts)
       throws Exception
   {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+      return false;
+
+    Set<String> everyOrigin = Collections.singleton("*");
+    WebViewCompat.addDocumentStartJavaScript(this, MEDIA_KEYS_SCRIPT, everyOrigin);
+    if (viewportWidth > 0 && viewportHeight > 0)
+    {
+      WebViewCompat.addDocumentStartJavaScript(this, viewportScript(viewportWidth), everyOrigin);
+      WebViewCompat.addDocumentStartJavaScript(this, screenScript(viewportWidth, viewportHeight),
+                                               everyOrigin);
+    }
+    for (int i = 0; i < scripts.length(); ++i)
+    {
+      JSONObject script = scripts.getJSONObject(i);
+      if (script.optBoolean("allFrames"))
+        WebViewCompat.addDocumentStartJavaScript(this, script.getString("source"), everyOrigin);
+      else if (mainFrameScripts)
+        WebViewCompat.addDocumentStartJavaScript(
+            this, "if (window === window.top) {\n" + script.getString("source") + "\n}\n",
+            everyOrigin);
+    }
+    return true;
+  }
+
+  // What goes right after <head> of the documents supplied by the owner: the viewport, and the
+  // scripts that run at document start, except those already run in every document.
+  private static String documentStart(int viewportWidth, int viewportHeight, JSONArray scripts,
+                                      boolean everyDocument) throws Exception
+  {
     StringBuilder injection = new StringBuilder();
-    // Without it, the layout viewport is the view size in device independent pixels and only
-    // the visual viewport is scaled to the declared viewport.
-    if (viewportWidth > 0)
+    if (viewportWidth > 0 && viewportHeight > 0 && !everyDocument)
       injection.append("<meta name=\"viewport\" content=\"width=").append(viewportWidth)
           .append("\"/>");
 
     StringBuilder script = new StringBuilder();
-    if (viewportWidth > 0 && viewportHeight > 0)
+    if (viewportWidth > 0 && viewportHeight > 0 && !everyDocument)
       script.append(screenScript(viewportWidth, viewportHeight));
     for (int i = 0; i < scripts.length(); ++i)
-      script.append(scripts.getString(i)).append('\n');
+    {
+      JSONObject entry = scripts.getJSONObject(i);
+      if (!everyDocument || !entry.optBoolean("allFrames"))
+        script.append(entry.getString("source")).append('\n');
+    }
     // CDATA keeps the script intact in XHTML documents.
     if (script.length() > 0)
       injection.append("<script>//<![CDATA[\n").append(script).append("\n//]]></script>");
     return injection.toString();
+  }
+
+  // Without the element the page lays out at 980 pixels; the page's own one is kept to the width,
+  // as other backends zoom the view to the viewport whatever the page declares.
+  private static String viewportScript(int width)
+  {
+    return "if (window === window.top) {\n"
+        + "(function () {\n"
+        + "  var content = 'width=" + width + "';\n"
+        + "  function keep(node) {\n"
+        + "    if (node.localName === 'meta' && node.name.toLowerCase() === 'viewport'\n"
+        + "        && node.content !== content)\n"
+        + "      node.content = content;\n"
+        + "  }\n"
+        + "  var meta = document.createElement('meta');\n"
+        + "  meta.name = 'viewport';\n"
+        + "  meta.content = content;\n"
+        + "  document.documentElement.appendChild(meta);\n"
+        + "  new MutationObserver(function (records) {\n"
+        + "    records.forEach(function (record) {\n"
+        + "      if (record.type === 'attributes')\n"
+        + "        keep(record.target);\n"
+        + "      record.addedNodes.forEach(keep);\n"
+        + "    });\n"
+        + "  }).observe(document, {childList: true, subtree: true, attributes: true,\n"
+        + "                        attributeFilter: ['name', 'content']});\n"
+        + "})();\n"
+        + "}\n";
   }
 
   // Pages size full screen content by the screen, which here is the viewport. The WebView
