@@ -156,7 +156,9 @@ mergeInto(LibraryManager.library, {
       if (typeof video.requestVideoFrameCallback !== 'function')
         return;
       var frame = function(now, metadata) {
-        Mse.setPosition(source, metadata.mediaTime);
+        // A frame from before a seek can still arrive after it.
+        if (!video.seeking)
+          Mse.setPosition(source, metadata.mediaTime);
         source.frameRequest = video.requestVideoFrameCallback(frame);
       };
       source.frameRequest = video.requestVideoFrameCallback(frame);
