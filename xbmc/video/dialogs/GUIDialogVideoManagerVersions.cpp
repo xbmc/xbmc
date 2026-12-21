@@ -269,7 +269,7 @@ bool CGUIDialogVideoManagerVersions::AddVideoVersion()
   if (m_selectedVideoAsset && m_selectedVideoAsset->IsBluray())
   {
     // First see if the existing video asset has a playlist
-    if (!URIUtils::IsBlurayPath(m_selectedVideoAsset->GetDynPath()))
+    if (!URIUtils::IsDiscUrl(m_selectedVideoAsset->GetDynPath()))
     {
       const int dlgResult{CGUIDialogYesNo::ShowAndGetInput(CVariant{40030}, CVariant{40041})};
       if (dlgResult == CGUIDialogYesNo::DIALOG_RESULT_YES &&
@@ -774,7 +774,7 @@ std::pair<VersionConversionResult, int> CGUIDialogVideoManagerVersions::ProcessV
   PostProcessList(list, dbId);
 
   // Remove same disc items (unless there is only 1 other item)
-  if (URIUtils::IsBlurayPath(item.GetDynPath()) && list.Size() > 2)
+  if (URIUtils::IsDiscUrl(item.GetDynPath()) && list.Size() > 2)
   {
     const std::string base{URIUtils::GetDiscBase(item.GetDynPath())};
     erase_if(list,
@@ -972,7 +972,7 @@ bool CGUIDialogVideoManagerVersions::AddSimilarMovieAsVersion(
   }
 
   // Choose playlist for blurays, unless one has already been determined
-  if (itemMovie->IsBluray() && !URIUtils::IsBlurayPath(itemMovie->GetDynPath()) &&
+  if (itemMovie->IsBluray() && !URIUtils::IsDiscUrl(itemMovie->GetDynPath()) &&
       !ChoosePlaylist(itemMovie, ReplaceExistingFile::YES))
     return false;
 

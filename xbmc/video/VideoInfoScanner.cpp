@@ -1657,11 +1657,11 @@ CVideoInfoScanner::~CVideoInfoScanner()
   }
 
   // Whether a path points at a disc in any of the forms one takes - an image, a BDMV/VIDEO_TS
-  // structure or a bluray:// playlist.
+  // structure or a disc url.
   bool IsDisc(const std::string& path)
   {
     return URIUtils::IsDiscImage(path) || URIUtils::IsOpticalMediaFile(path) ||
-           URIUtils::IsBlurayPath(path);
+           URIUtils::IsDiscUrl(path);
   }
 
   } // unnamed namespace
@@ -1752,7 +1752,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
     // For a movie refreshed in place on a playlist: whether the library has the disc itself too
     const bool isDiscStored{
-        m_movieInPlace > 0 && URIUtils::IsBlurayPath(pItem->GetDynPath()) &&
+        m_movieInPlace > 0 && URIUtils::IsDiscUrl(pItem->GetDynPath()) &&
         m_database.GetVideoVersionInfo(URIUtils::GetDiscFile(pItem->GetDynPath())).IsAsset()};
 
     if (m_handle)
@@ -2619,9 +2619,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
     const std::string editionInPlace{
         m_movieInPlace > 0 ? pItem->GetVideoInfoTag()->GetAssetInfo().GetTitle() : std::string{}};
 
-    // A bluray:// path means a playlist has been chosen, so get details here (if not present)
-    // An episode is matched against the disc, as its playlist may hold other episodes too
-    if (!libraryImport && URIUtils::IsBlurayPath(path) &&
+    // A disc url means a title has been chosen, so get details here (if not present)
+    // An episode is matched against the disc, as its title may hold other episodes too
+    if (!libraryImport && URIUtils::IsDiscUrl(path) &&
         !pItem->GetVideoInfoTag()->HasStreamDetails())
     {
       const bool read{content == ContentType::TVSHOWS && pItem->GetVideoInfoTag()->m_iEpisode > -1

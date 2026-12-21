@@ -183,7 +183,7 @@ bool CVideoLibraryRefreshingSourceJob::Work(CVideoDatabase& db)
       mediaPath = CStackDirectory::GetFirstStackedFile(mediaPath);
     if (URIUtils::IsInArchive(mediaPath))
       mediaPath = CURL(mediaPath).GetHostName();
-    if (URIUtils::IsBlurayPath(mediaPath))
+    if (URIUtils::IsDiscUrl(mediaPath))
       mediaPath = URIUtils::GetDiscFile(mediaPath);
     if (!URIUtils::IsPlugin(mediaPath) &&
         !(refreshAll ? CDirectory::Exists(mediaPath) : CFile::Exists(mediaPath)))

@@ -225,8 +225,8 @@ std::string GetFileToCheck(std::string file)
   if (URIUtils::IsInArchive(file))
     file = CURL(file).GetHostName();
 
-  // if bluray:// get actual path
-  if (URIUtils::IsBlurayPath(file))
+  // if a disc url get actual path
+  if (URIUtils::IsDiscUrl(file))
     file = URIUtils::GetDiscFile(file);
 
   return file;
@@ -1161,7 +1161,7 @@ int CVideoDatabase::GetFileId(const CFileItem &item)
 {
   int fileId = -1;
 
-  if (URIUtils::IsBlurayPath(item.GetDynPath()) && CUtil::UseDynPathForAddOrUpdate(item))
+  if (URIUtils::IsDiscUrl(item.GetDynPath()) && CUtil::UseDynPathForAddOrUpdate(item))
     return GetFileId(item.GetDynPath());
 
   if (item.HasVideoInfoTag())
@@ -3997,7 +3997,7 @@ bool CVideoDatabase::DeleteFile(int idFile)
       m_pDS->exec(sql);
 
       // Delete path if orphan (and not base directory - needs to remain to prevent re-adding on library update)
-      if (idPath >= 0 && URIUtils::IsBlurayPath(strPath))
+      if (idPath >= 0 && URIUtils::IsDiscUrl(strPath))
       {
         sql = PrepareSQL("DELETE FROM path WHERE idPath = %i "
                          "AND NOT EXISTS (SELECT 1 FROM files WHERE files.idPath = %i)",
@@ -4395,7 +4395,7 @@ bool CVideoDatabase::IsPathInUse(const std::string& path)
     CStackDirectory::GetPaths(path, parts);
     return std::ranges::any_of(
         parts, [this](const std::string& part)
-        { return IsPathInUse(URIUtils::IsBlurayPath(part) ? URIUtils::GetDiscBase(part) : part); });
+        { return IsPathInUse(URIUtils::IsDiscUrl(part) ? URIUtils::GetDiscBase(part) : part); });
   }
 
   if (!m_pDB || !m_pDS)
@@ -4794,7 +4794,7 @@ bool CVideoDatabase::GetEpisodeMap(int idShow,
         VIDEODB_ID_EPISODE_EPISODE)};
     pDS.query(sql);
 
-    // Generate map of episodes in each file (finding base file for bluray://) of show
+    // Generate map of episodes in each file (finding base file for a disc url) of show
     int index{1};
     std::string episodeFile{};
     while (!pDS.eof())
@@ -4802,7 +4802,7 @@ bool CVideoDatabase::GetEpisodeMap(int idShow,
       EpisodeInformation episodeInformation;
       const std::string file{URIUtils::AddFileToFolder(pDS.fv("strPath").get_asString(),
                                                        pDS.fv("strFileName").get_asString())};
-      const std::string baseFile{URIUtils::IsBlurayPath(file) ? URIUtils::GetDiscFile(file) : file};
+      const std::string baseFile{URIUtils::IsDiscUrl(file) ? URIUtils::GetDiscFile(file) : file};
       // Different scrapers put duration in different places
       //! @todo simplify this (and its SQL) once scrapers agree where the duration is stored
       const unsigned int streamDetailsDuration{pDS.fv("duration").get_asUInt()};
@@ -7587,9 +7587,9 @@ bool CVideoDatabase::ScraperInUse(const std::string &scraperID) const
 
 bool CVideoDatabase::LookupByFolders(const std::string &path, bool shows)
 {
-  // A playlist's path (bluray://.../BDMV/PLAYLIST/) is deeper than its disc's, so would be taken
+  // A title's path (eg. bluray://.../BDMV/PLAYLIST/) is deeper than its disc's, so would be taken
   // for a folder below the source's root
-  const std::string itemPath{URIUtils::IsBlurayPath(path) ? URIUtils::GetDiscFile(path) : path};
+  const std::string itemPath{URIUtils::IsDiscUrl(path) ? URIUtils::GetDiscFile(path) : path};
   SScanSettings settings;
   bool foundDirectly = false;
   ScraperPtr scraper = GetScraperForPath(itemPath, settings, foundDirectly);
@@ -10298,7 +10298,7 @@ std::string CVideoDatabase::GetContentForPath(const std::string& strPath)
         while (!m_pDS->eof())
         {
           const CURL url(m_pDS->fv(0).get_asString());
-          if ((url.GetFileName().empty() && URIUtils::IsArchive(url)) || url.IsBlurayPath())
+          if ((url.GetFileName().empty() && URIUtils::IsArchive(url)) || url.IsDiscUrl())
             return MEDIA::CONTENT::EPISODES; // Episodes in root of archive
           m_pDS->next();
         }
@@ -12284,8 +12284,8 @@ std::vector<int> CVideoDatabase::CleanMediaType(MEDIA::TYPE mediaType,
         sourcePath = parentPath;
 
       int sourcePathID = GetPathId(sourcePath);
-      // A disc's playlists are never a folder that exists, so a loose one's is the disc's folder
-      if (looseAsset && URIUtils::IsBlurayPath(sourcePath))
+      // A disc's titles are never a folder that exists, so a loose one's is the disc's folder
+      if (looseAsset && URIUtils::IsDiscUrl(sourcePath))
         sourcePath = URIUtils::GetDiscBasePath(sourcePath);
       auto sourcePathsDeleteDecision = sourcePathsDeleteDecisions.find(sourcePathID);
       // A loose asset's decision is its own, not one for a default version in the same folder
@@ -12528,7 +12528,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
         const std::string filePath{pDS3->fv("strPath").get_asString()};
         std::string fullPath;
         ConstructPath(fullPath, filePath, fileName);
-        if (URIUtils::IsBlurayPath(fullPath))
+        if (URIUtils::IsDiscUrl(fullPath))
           fullPath = URIUtils::GetDiscFile(fullPath);
         // non-const for move
         std::string hash{fmt::format("{}{}", fileId, fullPath)};
@@ -12667,7 +12667,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
           else if (nfoFile.empty())
           {
             std::string file{item.GetDynPath()};
-            if (URIUtils::IsBlurayPath(file))
+            if (URIUtils::IsDiscUrl(file))
               file = URIUtils::GetDiscFile(item.GetDynPath());
 
             CFileItem fileItem(file, false);
@@ -13525,7 +13525,7 @@ void CVideoDatabase::ImportFromXML(const std::string &path)
           item.ClearArt();
           if (!exportedArt.empty())
             item.SetArt(exportedArt);
-          else if (!URIUtils::IsBlurayPath(item.GetPath()))
+          else if (!URIUtils::IsDiscUrl(item.GetPath()))
           {
             CFileItem fileItem(item.GetPath(), false);
             scanner.GetArtwork(&fileItem, ContentType::MOVIES, true, true, "", useRemoteArt);
@@ -13730,10 +13730,10 @@ void CVideoDatabase::InvalidatePathHash(const std::string& strPath)
   SScanSettings settings;
   bool foundDirectly;
 
-  // A disc rip is anchored in files/path on its disc structure (a bluray:// playlist row,
+  // A disc rip is anchored in files/path on its disc structure (a disc title row,
   // or a BDMV/ or VIDEO_TS/ row), but the scanner hashes the movie folder that contains
   // that structure.
-  const std::string path{URIUtils::IsBlurayPath(strPath) || URIUtils::IsDiscPath(strPath)
+  const std::string path{URIUtils::IsDiscUrl(strPath) || URIUtils::IsDiscPath(strPath)
                              ? URIUtils::GetDiscBasePath(strPath)
                              : strPath};
 
@@ -15042,7 +15042,7 @@ bool CVideoDatabase::RemoveVideoAsset(int idFile)
   const int idMovie{GetSingleValueInt(
       PrepareSQL("SELECT idMedia FROM videoversion WHERE idFile = %i AND media_type = '%s'", idFile,
                  NameOf(MEDIA::TYPE::MOVIE).c_str()))};
-  if (!UnlinkVideoAsset(idFile) || (URIUtils::IsBlurayPath(path) && !DeleteFile(idFile)))
+  if (!UnlinkVideoAsset(idFile) || (URIUtils::IsDiscUrl(path) && !DeleteFile(idFile)))
   {
     if (!inTransaction)
       RollbackTransaction();

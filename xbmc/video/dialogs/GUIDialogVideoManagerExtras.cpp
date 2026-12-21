@@ -129,14 +129,14 @@ bool CGUIDialogVideoManagerExtras::AddVideoExtra()
                          return item;
                        }};
   const auto discOf{[](const std::string& path)
-                    { return URIUtils::IsBlurayPath(path) ? URIUtils::GetDiscFile(path) : path; }};
+                    { return URIUtils::IsDiscUrl(path) ? URIUtils::GetDiscFile(path) : path; }};
 
   // As Manage versions does, the disc of the extra selected is offered first: a playlist for the
   // extra where it plays the whole disc, then another extra from it
   std::string selectedDisc;
   if (m_selectedVideoAsset && m_selectedVideoAsset->IsBluray())
   {
-    if (!URIUtils::IsBlurayPath(m_selectedVideoAsset->GetDynPath()) &&
+    if (!URIUtils::IsDiscUrl(m_selectedVideoAsset->GetDynPath()) &&
         CGUIDialogYesNo::ShowAndGetInput(CVariant{40015}, CVariant{40052}) &&
         !ChoosePlaylist(m_selectedVideoAsset, ReplaceExistingFile::YES))
       return false;
