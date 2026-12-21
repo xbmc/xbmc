@@ -22,6 +22,7 @@
 #ifndef _USE_MATH_DEFINES
 #define _USE_MATH_DEFINES
 #endif
+#include <cmath>
 #include <cstddef>
 #include <math.h>
 
@@ -58,6 +59,8 @@ void CSlideShowPic::Close()
   std::unique_lock lock(m_textureAccess);
   m_pImage.reset();
   m_gainMap.reset();
+  m_backdrop.reset();
+  m_hasBackdrop = false;
   m_bIsLoaded = false;
   m_bDrawNextImage = false;
   m_bTransitionImmediately = false;
@@ -100,11 +103,13 @@ bool CSlideShowPic::IsAnimating() const
 
 void CSlideShowPic::SetTexture(int iSlideNumber,
                                std::unique_ptr<CTexture> pTexture,
+                               std::unique_ptr<CTexture> backdrop,
                                DISPLAY_EFFECT dispEffect,
                                TRANSITION_EFFECT transEffect)
 {
   std::unique_lock lock(m_textureAccess);
   Close();
+  SetBackdrop(std::move(backdrop));
   SetTexture_Internal(iSlideNumber, std::move(pTexture), dispEffect, transEffect);
 }
 
@@ -276,6 +281,13 @@ bool CSlideShowPic::HasGainMap()
   return m_gainMap != nullptr;
 }
 
+void CSlideShowPic::SetBackdrop(std::unique_ptr<CTexture> backdrop)
+{
+  std::unique_lock lock(m_textureAccess);
+  m_backdrop = std::move(backdrop);
+  m_hasBackdrop = m_backdrop != nullptr;
+}
+
 static CRect GetRectangle(const float x[4], const float y[4])
 {
   CRect rect;
@@ -428,6 +440,21 @@ void CSlideShowPic::Process(unsigned int currentTime, CDirtyRegionList &dirtyreg
   x[3] = -m_fWidth * co - m_fHeight * si;
   y[3] = -m_fWidth * si + m_fHeight * co;
 
+  // the backdrop is stretched to cover the screen, also while it turns
+  const float halfWidth = 0.5f * fScreenWidth;
+  const float halfHeight = 0.5f * fScreenHeight / fPixelRatio;
+  const float coverX = halfWidth * std::abs(co) + halfHeight * std::abs(si);
+  const float coverY = halfWidth * std::abs(si) + halfHeight * std::abs(co);
+  const float cornerX[4] = {-coverX, coverX, coverX, -coverX};
+  const float cornerY[4] = {-coverY, -coverY, coverY, coverY};
+  float dx[4];
+  float dy[4];
+  for (int i = 0; i < 4; i++)
+  {
+    dx[i] = cornerX[i] * co - cornerY[i] * si + halfWidth + fOffsetX;
+    dy[i] = (cornerX[i] * si + cornerY[i] * co) * fPixelRatio + 0.5f * fScreenHeight + fOffsetY;
+  }
+
   // calculate our scale amounts
   float fSourceAR = m_fWidth / m_fHeight;
   float fSourceInvAR = 1 / fSourceAR;
@@ -524,6 +551,20 @@ void CSlideShowPic::Process(unsigned int currentTime, CDirtyRegionList &dirtyreg
   }
 
   UpdateVertices(m_ax, m_ay, x, y, dirtyregions);
+
+  // only where the picture leaves black bars, or turns
+  const CRect rect = GetRectangle(x, y);
+  m_bDrawBackdrop =
+      m_hasBackdrop && m_showBackdrop && !m_bIsComic &&
+      (std::abs(si * co) > 0.001f || rect.x1 > fOffsetX + 1 || rect.y1 > fOffsetY + 1 ||
+       rect.x2 < fOffsetX + fScreenWidth - 1 || rect.y2 < fOffsetY + fScreenHeight - 1);
+  if (m_bDrawBackdrop)
+    UpdateVertices(m_dx, m_dy, dx, dy, dirtyregions);
+  else
+  {
+    const float empty[4] = {};
+    UpdateVertices(m_dx, m_dy, empty, empty, dirtyregions);
+  }
 
   // now render the image in the top right corner if we're zooming
   if (m_fZoomAmount == 1 || m_bIsComic)
@@ -780,7 +821,11 @@ void CSlideShowPic::Render(bool picture /* = true */)
   std::unique_lock lock(m_textureAccess);
 
   if (picture)
+  {
+    if (m_bDrawBackdrop && m_backdrop)
+      Render(m_dx, m_dy, m_backdrop.get(), (m_alpha << 24) | 0xFFFFFF);
     Render(m_ax, m_ay, m_pImage.get(), (m_alpha << 24) | 0xFFFFFF);
+  }
 
   // now render the image in the top right corner if we're zooming
   if (m_fZoomAmount == 1.0f || m_bIsComic) return ;
@@ -793,6 +838,9 @@ void CSlideShowPic::Render(bool picture /* = true */)
 bool CSlideShowPic::RenderHdr()
 {
   std::unique_lock lock(m_textureAccess);
+  if (m_bDrawBackdrop && m_backdrop &&
+      !RenderHdr(m_dx, m_dy, m_backdrop.get(), nullptr, {}, (m_alpha << 24) | 0xFFFFFF))
+    return false;
   return RenderHdr(m_ax, m_ay, m_pImage.get(), m_gainMap.get(), m_gainMapParams,
                    (m_alpha << 24) | 0xFFFFFF);
 }

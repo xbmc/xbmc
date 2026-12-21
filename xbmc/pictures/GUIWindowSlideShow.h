@@ -121,7 +121,8 @@ public:
                  bool bFullSize,
                  const std::string& motionClip,
                  std::unique_ptr<CTexture> gainMap,
-                 const KODI::PICTURE::GainMapParams& gainMapParams);
+                 const KODI::PICTURE::GainMapParams& gainMapParams,
+                 std::unique_ptr<CTexture> backdrop);
 
   static void RunSlideShow(const std::vector<std::string>& paths, int start = 0);
 

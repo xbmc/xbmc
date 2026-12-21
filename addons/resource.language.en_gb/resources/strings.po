@@ -23394,7 +23394,19 @@ msgctxt "#36646"
 msgid "During a slideshow, show the date and time from a picture's EXIF metadata, if it has them. Not every skin supports this."
 msgstr ""
 
-#empty strings from id 36647 to 36898
+#. Label of a setting to fill the black bars around a picture with a blurred copy of it
+#: system/settings/settings.xml
+msgctxt "#36647"
+msgid "Show a blurred background"
+msgstr ""
+
+#. Description of setting with label #36647 "Show a blurred background"
+#: system/settings/settings.xml
+msgctxt "#36648"
+msgid "During a slideshow, fill the black bars around a picture that doesn't fill the screen with a blurred, darker copy of the picture."
+msgstr ""
+
+#empty strings from id 36649 to 36898
 
 #. Description of setting with label #729 "Enable SSL"
 #: system/settings/settings.xml
