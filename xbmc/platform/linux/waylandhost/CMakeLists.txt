@@ -1,5 +1,6 @@
 if(TARGET ${APP_NAME_LC}::WaylandServer AND HAVE_LINUX_MEMFD)
-  set(PROTOCOLS ${WAYLAND_SERVER_PROTOCOLS})
+  set(PROTOCOLS ${WAYLAND_SERVER_PROTOCOLS}
+                kodi-bridge-v1:${CMAKE_CURRENT_SOURCE_DIR}/protocol/kodi-bridge-v1.xml)
 
   set(SOURCES WaylandBuffer.cpp
               WaylandHost.cpp

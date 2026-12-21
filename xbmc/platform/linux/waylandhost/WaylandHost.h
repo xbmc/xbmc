@@ -94,6 +94,10 @@ public:
    */
   virtual void OnHostEnded() = 0;
 
+  // kodi_bridge_v1 view bindings
+  virtual void OnBridgeViewBound(uint32_t view, CWaylandSurface& surface) {}
+  virtual void OnBridgeViewUnbound(uint32_t view) {}
+
   // zwp_text_input_v3: a text field of the focused page takes the focus,
   // then reports its text and caret after every change
   virtual void OnTextInputEnabled(const TextInputState& state) {}
@@ -238,6 +242,19 @@ public:
    */
   void TextInputCommit(std::string text);
 
+  /*!
+   * \brief Give the keyboard focus to the surface bound to a view, 0 for none; any thread
+   */
+  void BridgeFocusView(uint32_t view);
+
+  struct BridgeView
+  {
+    CWaylandHost* host{nullptr};
+    wl_resource* resource{nullptr};
+    uint32_t view{0};
+    CWaylandSurface* surface{nullptr};
+  };
+
   struct TextInput
   {
     CWaylandHost* host{nullptr};
@@ -251,6 +268,13 @@ public:
 
   // host thread only
   wl_display* GetDisplay() const { return m_display; }
+  void OnBridgeManagerDestroyed(wl_resource* manager);
+  void OnBridgeCreateView(wl_client* client,
+                          wl_resource* manager,
+                          uint32_t id,
+                          uint32_t view,
+                          wl_resource* surfaceResource);
+  void OnBridgeViewDestroyed(BridgeView& view);
   void AddTextInput(wl_client* client, uint32_t version, uint32_t id);
   void OnTextInputEnable(TextInput& input, bool enable);
   void OnTextInputSurroundingText(TextInput& input,
@@ -339,6 +363,10 @@ private:
   static void BindLinuxDmabuf(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void BindPresentation(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void BindTextInputManager(wl_client* client, void* data, uint32_t version, uint32_t id);
+  static void BindBridgeManager(wl_client* client, void* data, uint32_t version, uint32_t id);
+
+  void DoBridgeFocusView(uint32_t view);
+  BridgeView* BridgeViewOf(const CWaylandSurface* surface);
 
   void SendTextInputFocus(CWaylandSurface* surface, bool entered);
   void ResetTextInput(TextInput& input);
@@ -357,6 +385,9 @@ private:
   std::list<Client> m_clients;
   std::list<CWaylandSurface*> m_surfaces;
   std::list<TextInput> m_textInputs;
+  wl_resource* m_bridgeManager{nullptr};
+  std::list<BridgeView> m_bridgeViews;
+  uint32_t m_bridgeFocus{0};
   std::list<wl_resource*> m_outputs;
   std::list<wl_resource*> m_keyboards;
   std::list<wl_resource*> m_pointers;
