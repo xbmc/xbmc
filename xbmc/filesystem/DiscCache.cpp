@@ -79,6 +79,7 @@ void CDiscCache::Evict()
 }
 
 void CDiscCache::SetMaps(const std::string& path,
+                         UTILS::DISCS::DiscType type,
                          const PlaylistMap& playlistmap,
                          const ClipMap& clipmap,
                          const CFileItemList& itemmap)
@@ -89,6 +90,7 @@ void CDiscCache::SetMaps(const std::string& path,
   disc.playlistMap = playlistmap;
   disc.clipMap = clipmap;
   disc.itemMap.Copy(itemmap);
+  disc.type = type;
   disc.mapsSet = true;
 }
 
@@ -116,7 +118,9 @@ bool CDiscCache::GetMaps(const std::string& path,
   return false;
 }
 
-bool CDiscCache::HasMaps(const std::string& path, std::string& fingerprint) const
+bool CDiscCache::HasMaps(const std::string& path,
+                         UTILS::DISCS::DiscType& type,
+                         std::string& fingerprint) const
 {
   std::unique_lock lock(m_cs);
 
@@ -124,6 +128,7 @@ bool CDiscCache::HasMaps(const std::string& path, std::string& fingerprint) cons
   if (!disc || !disc->mapsSet)
     return false;
 
+  type = disc->type;
   fingerprint = disc->fingerprint;
   return true;
 }

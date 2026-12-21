@@ -136,13 +136,15 @@ TEST(TestDiscCache, HasMaps_OnlyOnceTheDiscsPlaylistsAreRead)
   CDiscCache cache;
   cache.CheckDisc(DISC, "1:1");
   cache.SetMenuSupport(DISC, true);
+  ::UTILS::DISCS::DiscType type{};
   std::string fingerprint;
-  EXPECT_FALSE(cache.HasMaps(DISC, fingerprint));
+  EXPECT_FALSE(cache.HasMaps(DISC, type, fingerprint));
 
-  cache.SetMaps(DISC, {}, {}, {});
-  EXPECT_TRUE(cache.HasMaps(DISC, fingerprint));
+  cache.SetMaps(DISC, ::UTILS::DISCS::DiscType::BLURAY, {}, {}, {});
+  EXPECT_TRUE(cache.HasMaps(DISC, type, fingerprint));
+  EXPECT_EQ(::UTILS::DISCS::DiscType::BLURAY, type);
   EXPECT_EQ("1:1", fingerprint);
-  EXPECT_FALSE(cache.HasMaps("D:\\Movies\\Other\\", fingerprint));
+  EXPECT_FALSE(cache.HasMaps("D:\\Movies\\Other\\", type, fingerprint));
 }
 
 // A disc is told from one replaced at its path by its index's or image's time and size, which a
@@ -187,12 +189,13 @@ TEST(TestDiscCache, CheckDisc_DropsPlaylistsReadBeforeTheDiscWasKnown)
   StreamMap streams;
   streams.emplace(0x1011, std::make_shared<TSVideoStreamInfo>());
   cache.SetClipStreamInfo(DISC, clipFiles, streams);
-  cache.SetMaps(DISC, {}, {}, {});
+  cache.SetMaps(DISC, ::UTILS::DISCS::DiscType::BLURAY, {}, {}, {});
 
   cache.CheckDisc(DISC, "1:100");
 
+  ::UTILS::DISCS::DiscType type{};
   std::string fingerprint;
-  EXPECT_FALSE(cache.HasMaps(DISC, fingerprint));
+  EXPECT_FALSE(cache.HasMaps(DISC, type, fingerprint));
   PlaylistMap playlists;
   ClipMap clips;
   CFileItemList items;
@@ -206,9 +209,9 @@ TEST(TestDiscCache, CheckDisc_DropsPlaylistsReadBeforeTheDiscWasKnown)
   EXPECT_EQ(title, "Movie");
 
   // Read again, they are the known disc's
-  cache.SetMaps(DISC, {}, {}, {});
+  cache.SetMaps(DISC, ::UTILS::DISCS::DiscType::BLURAY, {}, {}, {});
   cache.CheckDisc(DISC, "1:100");
-  EXPECT_TRUE(cache.HasMaps(DISC, fingerprint));
+  EXPECT_TRUE(cache.HasMaps(DISC, type, fingerprint));
   EXPECT_EQ("1:100", fingerprint);
 }
 

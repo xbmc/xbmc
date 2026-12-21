@@ -590,7 +590,7 @@ protected:
     const auto cache{CServiceBroker::GetDiscCache()};
     const std::string disc{CURL{title->GetPath()}.GetHostName()};
     cache->CheckDisc(disc, XFILE::CDiscCache::GetFingerprint(index));
-    cache->SetMaps(disc, {{playlist, information}},
+    cache->SetMaps(disc, ::UTILS::DISCS::DiscType::BLURAY, {{playlist, information}},
                    {{1, {.duration = information.duration, .playlists = {playlist}}}}, titles);
     return index;
   }
@@ -3678,8 +3678,9 @@ TEST_F(TestVideoInfoScanner, ARefreshedMovieWhoseOtherPlaylistJoinsAnotherKeepsI
     titles.Add(std::make_shared<CFileItem>(
         URIUtils::GetBlurayPlaylistPath(disc, static_cast<int>(playlist)), false));
   }
-  CServiceBroker::GetDiscCache()->SetMaps(CURL{titles[0]->GetPath()}.GetHostName(), playlists,
-                                          clips, titles);
+  CServiceBroker::GetDiscCache()->SetMaps(CURL{titles[0]->GetPath()}.GetHostName(),
+                                          ::UTILS::DISCS::DiscType::BLURAY, playlists, clips,
+                                          titles);
   const int idOther{AddFilm(File(Folder(m_root, "Film Extended (2010)"), "Film.mkv"))};
   ASSERT_GT(idOther, 0);
   const int idFilm{AddFilm(disc)};

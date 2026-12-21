@@ -83,12 +83,13 @@ bool UTILS::DISCS::IsBlurayDiscImage(const std::string& path)
     return true;
 #endif
 
-  // A disc whose playlists the disc cache holds was read as a bluray, so it isn't mounted again to
-  // be probed while the image is the one they were read from.
+  // A disc whose playlists the disc cache holds as a bluray's was read as one, so it isn't mounted
+  // again to be probed while the image is the one they were read from.
   const std::shared_ptr<XFILE::CDiscCache> cache{CServiceBroker::GetDiscCache()};
+  DiscType type{DiscType::UNKNOWN};
   std::string fingerprint;
-  if (cache && cache->HasMaps(disc, fingerprint) && !fingerprint.empty() &&
-      fingerprint == XFILE::CDiscCache::GetFingerprint(path))
+  if (cache && cache->HasMaps(disc, type, fingerprint) && type == DiscType::BLURAY &&
+      !fingerprint.empty() && fingerprint == XFILE::CDiscCache::GetFingerprint(path))
     return true;
 
   return std::ranges::any_of(blurayFiles,

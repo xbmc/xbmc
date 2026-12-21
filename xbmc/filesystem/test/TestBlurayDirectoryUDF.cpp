@@ -55,7 +55,8 @@ TEST(TestBlurayDirectoryUDF, AnImagesVolumeIsMountedOnceReadFromAndKeptWhileTheD
 
 // A scan asks whether a disc image is a bluray for each episode on it. Once the disc's playlists are
 // cached that is answered without mounting the image again, though the listing that answered it
-// without a mount is gone from the directory cache - unless the image has been replaced since.
+// without a mount is gone from the directory cache - unless the image has been replaced since, or
+// what is cached was read from it as another type of disc.
 TEST(TestBlurayDirectoryUDF, AnImageWhosePlaylistsAreCachedIsABlurayWithoutBeingMounted)
 {
   const auto cache{std::make_shared<CDiscCache>()};
@@ -72,17 +73,24 @@ TEST(TestBlurayDirectoryUDF, AnImageWhosePlaylistsAreCachedIsABlurayWithoutBeing
   // has none of its own to list), after checking which image it is
   const std::string disc{CURL{URIUtils::GetDiscTitlesPath(image)}.GetHostName()};
   cache->CheckDisc(disc, CDiscCache::GetFingerprint(image));
-  cache->SetMaps(disc, {}, {}, {});
+  cache->SetMaps(disc, ::UTILS::DISCS::DiscType::BLURAY, {}, {}, {});
   g_directoryCache.Clear();
   const bool known{::UTILS::DISCS::IsBlurayDiscImage(image)};
   const size_t afterKnown{CUDFContext::Mounts()};
 
   // Playlists read from another image at the same path don't tell what this one is
   cache->CheckDisc(disc, "1:1");
-  cache->SetMaps(disc, {}, {}, {});
+  cache->SetMaps(disc, ::UTILS::DISCS::DiscType::BLURAY, {}, {}, {});
   g_directoryCache.Clear();
   const bool replaced{::UTILS::DISCS::IsBlurayDiscImage(image)};
   const size_t afterReplaced{CUDFContext::Mounts()};
+
+  // Nor do titles read from it as another type of disc
+  cache->CheckDisc(disc, CDiscCache::GetFingerprint(image));
+  cache->SetMaps(disc, ::UTILS::DISCS::DiscType::DVD, {}, {}, {});
+  g_directoryCache.Clear();
+  const bool otherType{::UTILS::DISCS::IsBlurayDiscImage(image)};
+  const size_t afterOtherType{CUDFContext::Mounts()};
 
   if (previousCache)
     CServiceBroker::RegisterDiscCache(previousCache);
@@ -96,4 +104,6 @@ TEST(TestBlurayDirectoryUDF, AnImageWhosePlaylistsAreCachedIsABlurayWithoutBeing
   EXPECT_EQ(afterProbe, afterKnown);
   EXPECT_TRUE(replaced);
   EXPECT_EQ(afterKnown + 1, afterReplaced);
+  EXPECT_TRUE(otherType);
+  EXPECT_EQ(afterReplaced + 1, afterOtherType);
 }

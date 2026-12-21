@@ -11,6 +11,7 @@
 #include "DiscDirectoryHelper.h"
 #include "FileItemList.h"
 #include "threads/CriticalSection.h"
+#include "utils/DiscsUtils.h"
 
 #include <cstdint>
 #include <map>
@@ -26,6 +27,8 @@
 struct Disc
 {
   bool mapsSet{false};
+  //! The format of the disc the maps were read from
+  UTILS::DISCS::DiscType type{UTILS::DISCS::DiscType::UNKNOWN};
   XFILE::PlaylistMap playlistMap;
   XFILE::ClipMap clipMap;
   CFileItemList itemMap;
@@ -71,6 +74,7 @@ public:
   void Clear();
 
   void SetMaps(const std::string& path,
+               UTILS::DISCS::DiscType type,
                const PlaylistMap& playlistmap,
                const ClipMap& clipmap,
                const CFileItemList& itemmap);
@@ -84,12 +88,16 @@ public:
                CFileItemList& itemmap) const;
   /*!
    \brief Get whether the disc's playlists have been read, without copying them as GetMaps() does.
-   A disc they were read from is a bluray, while it is still the disc at the path.
+   A disc they were read from is of the type they were read as, while it is still the disc at the
+   path.
+   \param[out] type of the disc they were read from; set only when true is returned
    \param[out] fingerprint of the disc they were read from, as CheckDisc() was last given it; set
    only when true is returned
    \return true if the disc's playlists have been read
    */
-  bool HasMaps(const std::string& path, std::string& fingerprint) const;
+  bool HasMaps(const std::string& path,
+               UTILS::DISCS::DiscType& type,
+               std::string& fingerprint) const;
 
   /*!
    \brief Get whether this disc supports menus, if already determined.

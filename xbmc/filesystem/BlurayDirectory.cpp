@@ -558,7 +558,8 @@ bool CBlurayDirectory::GetPlaylistsInformation(const CURL& url,
     }
 
     // Cache
-    CServiceBroker::GetDiscCache()->SetMaps(path, playlists, clips, allTitles);
+    CServiceBroker::GetDiscCache()->SetMaps(path, UTILS::DISCS::DiscType::BLURAY, playlists, clips,
+                                            allTitles);
     CLog::LogF(LOGDEBUG, "Playlist information for {} cached", path);
 
     return true;
