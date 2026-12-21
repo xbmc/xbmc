@@ -114,6 +114,13 @@ protected:
     return true;
   }
 
+  // As CPythonInvoker, so that a thread let go as its run ends doesn't stop the run
+  void onExecutionDone() override
+  {
+    setState(InvokerStateExecutionDone);
+    ILanguageInvoker::onExecutionDone();
+  }
+
 private:
   SRuns& m_runs;
   bool m_stopped{false};
