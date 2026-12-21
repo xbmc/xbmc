@@ -4577,35 +4577,35 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
         if (item.GetVideoContentType() == VideoDbContentType::EPISODES && !forceSelection)
         {
           const CVideoInfoTag* tag{item.GetVideoInfoTag()};
-          return URIUtils::GetBlurayEpisodePath(item.GetDynPath(), tag->m_iSeason, tag->m_iEpisode);
+          return URIUtils::GetDiscEpisodePath(item.GetDynPath(), tag->m_iSeason, tag->m_iEpisode);
         }
 
         using enum MenuDecision;
         using enum VideoDbContentType;
         if (isExtra && (playback == SILENT || playback == SHOW_SIMPLE_MENU))
-          return URIUtils::GetBlurayExtrasPath(item.GetDynPath());
+          return URIUtils::GetDiscExtrasPath(item.GetDynPath());
 
         // Playlists > 70% longest
         if (playback == SHOW_SIMPLE_MENU)
         {
           if (item.GetVideoContentType() == EPISODES || item.GetVideoContentType() == TVSHOWS)
-            return URIUtils::GetBlurayTitlesPath(item.GetDynPath(), URIUtils::GetAllTitles::LONG,
-                                                 URIUtils::AllTitlesOptions::EPISODES);
+            return URIUtils::GetDiscTitlesPath(item.GetDynPath(), URIUtils::GetAllTitles::LONG,
+                                               URIUtils::AllTitlesOptions::EPISODES);
           else
-            return URIUtils::GetBlurayTitlesPath(item.GetDynPath(), URIUtils::GetAllTitles::LONG,
-                                                 URIUtils::AllTitlesOptions::MOVIES);
+            return URIUtils::GetDiscTitlesPath(item.GetDynPath(), URIUtils::GetAllTitles::LONG,
+                                               URIUtils::AllTitlesOptions::MOVIES);
         }
 
         if (item.GetVideoContentType() == EPISODES || item.GetVideoContentType() == TVSHOWS ||
             forceSelection)
           // Single main title
-          return URIUtils::GetBlurayMainTitlePath(item.GetDynPath());
+          return URIUtils::GetDiscMainTitlePath(item.GetDynPath());
         else if (returnMultipleItems)
           // Versions
-          return URIUtils::GetBlurayMainTitlePath(item.GetDynPath(), URIUtils::GetAllTitles::ALL);
+          return URIUtils::GetDiscMainTitlePath(item.GetDynPath(), URIUtils::GetAllTitles::ALL);
         else
           // Single main title
-          return URIUtils::GetBlurayMainTitlePath(item.GetDynPath());
+          return URIUtils::GetDiscMainTitlePath(item.GetDynPath());
       }()};
   if (directory.empty())
   {
@@ -4635,8 +4635,7 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
   // Get items. A disc naming no extras is no failure, so is not logged as one. To choose from, the
   // playlists its titles play are offered instead.
   CFileItemList sourceItems;
-  const bool listingExtras{isExtra &&
-                           directory == URIUtils::GetBlurayExtrasPath(item.GetDynPath())};
+  const bool listingExtras{isExtra && directory == URIUtils::GetDiscExtrasPath(item.GetDynPath())};
   const auto getExtras{[&sourceItems, silent](const std::string& path)
                        {
                          return GetDirectoryItems(path, sourceItems, CDirectory::CHints(),
@@ -4645,7 +4644,7 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
                        }};
   if (listingExtras
           ? !getExtras(directoryDuration) &&
-                (silent || !getExtras(URIUtils::GetBlurayExtraTitlesPath(item.GetDynPath())))
+                (silent || !getExtras(URIUtils::GetDiscExtraTitlesPath(item.GetDynPath())))
           : !GetItems(sourceItems, directoryDuration, silent))
   {
     // No main movie or episode playlist found
@@ -4656,10 +4655,10 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
     const std::string fallbackDirectory{
         item.GetVideoContentType() == VideoDbContentType::EPISODES ||
                 item.GetVideoContentType() == VideoDbContentType::TVSHOWS
-            ? URIUtils::GetBlurayTitlesPath(item.GetDynPath(), URIUtils::GetAllTitles::ALL,
-                                            URIUtils::AllTitlesOptions::EPISODES)
-            : URIUtils::GetBlurayTitlesPath(item.GetDynPath(), URIUtils::GetAllTitles::ALL,
-                                            URIUtils::AllTitlesOptions::MOVIES)};
+            ? URIUtils::GetDiscTitlesPath(item.GetDynPath(), URIUtils::GetAllTitles::ALL,
+                                          URIUtils::AllTitlesOptions::EPISODES)
+            : URIUtils::GetDiscTitlesPath(item.GetDynPath(), URIUtils::GetAllTitles::ALL,
+                                          URIUtils::AllTitlesOptions::MOVIES)};
     if (!GetItems(sourceItems, fallbackDirectory, silent))
     {
       CGUIDialogOK::ShowAndGetInput(
@@ -4827,7 +4826,7 @@ bool CDiscDirectoryHelper::ReadEpisodePlaylist(CFileItem& item)
   const CVideoInfoTag* tag{item.GetVideoInfoTag()};
   const int season{tag->m_iSeason};
   const int episode{tag->m_iEpisode};
-  std::string directory{URIUtils::GetBlurayEpisodePath(path, season, episode)};
+  std::string directory{URIUtils::GetDiscEpisodePath(path, season, episode)};
   if (!directory.empty())
   {
     // CBlurayDirectory needs the duration to tell apart episodes sharing a playlist

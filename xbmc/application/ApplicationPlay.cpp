@@ -264,7 +264,7 @@ bool CApplicationPlay::GetPlaylistIfDisc()
         m_player = CServiceBroker::GetPlayerCoreFactory().GetDefaultPlayer(m_item);
 
       // Generate a bluray:// menu path
-      m_item.SetDynPath(URIUtils::GetBlurayMenuPath(m_item.GetDynPath()));
+      m_item.SetDynPath(URIUtils::GetDiscMenuPath(m_item.GetDynPath()));
       break;
     }
     case SHOW_SIMPLE_MENU:
