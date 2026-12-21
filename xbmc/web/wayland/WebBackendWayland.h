@@ -9,6 +9,8 @@
 #pragma once
 
 #include "guilib/DispResource.h"
+#include "input/keyboard/XBMC_keyboard.h"
+#include "input/keyboard/interfaces/IKeyboardEventHandler.h"
 #include "threads/Condition.h"
 #include "threads/CriticalSection.h"
 #include "threads/Event.h"
@@ -22,6 +24,8 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -34,7 +38,8 @@ namespace KODI::WEB
  * kodi_bridge_v1.
  *
  * Messages of the engine are taken off the host thread and handed to the observer on a thread of
- * their own, which may block on an answer while the host keeps serving the engine.
+ * their own, which may block on an answer while the host keeps serving the engine. Keys reach Kodi
+ * first and go to the shown view where the view's owner says so.
  *
  * The shown view's page goes into the page layer the view manager made for it: the buffer the
  * view's surface shows when the layer comes, as a surface keeps its last one until the engine
@@ -47,6 +52,7 @@ class CWebBackendWayland : public IWebBackend,
                            private IWebBackendObserver,
                            private IWebChannelTransport,
                            private WAYLANDHOST::IWaylandHostObserver,
+                           private KEYBOARD::IKeyboardEventHandler,
                            private IDispResource,
                            private CThread
 {
@@ -118,11 +124,17 @@ private:
   void OnBridgeViewUnbound(uint32_t view) override;
   void OnBridgeMessage(WAYLANDHOST::BridgeMessage message) override;
 
+  // implementation of IKeyboardEventHandler
+  bool OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& key, bool pressed) override;
+
   // implementation of IDispResource
   void OnResetDisplay() override;
 
   // implementation of CThread
   void Process() override;
+
+  WebViewId KeyView() const;
+  void PassKeyToKodi(const XBMC_keysym& keysym);
 
   bool EndStarted();
   bool EngineInTransition() const;
@@ -177,9 +189,17 @@ private:
   //! The size the surface of each view Kodi placed is laid out at, see SurfaceSize()
   std::map<WebViewId, CSize> m_viewSizes;
   std::map<WAYLANDHOST::CWaylandSurface*, WebViewId> m_surfaceViews;
+  //! Views whose surface the host shows; input reaches the page of no other view
+  std::set<WebViewId> m_mappedViews;
   WebViewId m_shownView{INVALID_WEB_VIEW};
   //! The page layer of m_shownView; never called into, nor let go of, with m_critSection held
   std::shared_ptr<WINDOWING::IPageLayer> m_pageLayer;
+
+  // on the thread of Kodi's input only
+  WebViewId m_keyView{INVALID_WEB_VIEW};
+  std::set<uint32_t> m_viewKeys; //!< keys whose press m_keyView's owner got
+  std::optional<XBMC_keysym> m_keptKey; //!< press kept for WebKeyTarget::HOLD
+  bool m_passingToKodi{false};
 
   CCriticalSection m_taskSection;
   XbmcThreads::ConditionVariable m_tasksQueued;
