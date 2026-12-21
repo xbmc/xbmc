@@ -31,7 +31,7 @@ using namespace KODI;
 CGUIWindowFavourites::CGUIWindowFavourites()
   : CGUIMediaWindow(WINDOW_FAVOURITES, "MyFavourites.xml")
 {
-  m_loadType = KEEP_IN_MEMORY;
+  SetLoadType(KEEP_IN_MEMORY);
   CServiceBroker::GetFavouritesService().Events().Subscribe(
       this,
       [this](const CFavouritesService::FavouritesUpdated& /*event*/)
