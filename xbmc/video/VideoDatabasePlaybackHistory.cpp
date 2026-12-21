@@ -14,7 +14,6 @@
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
 
-#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -22,12 +21,20 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
+
+#ifdef TARGET_DARWIN_EMBEDDED
+#include <cerrno>
+
+#include <dirent.h>
+#include <sys/stat.h>
+#else
+#include <filesystem>
+#endif
 
 namespace
 {
-namespace fs = std::filesystem;
-
 constexpr const char* HAS_HISTORY =
     "(f.playCount > 0 OR LENGTH(f.lastPlayed) > 0 OR b.idBookmark IS NOT NULL)";
 constexpr const char* FILES = "FROM path p JOIN files f ON p.idPath=f.idPath "
@@ -51,53 +58,96 @@ bool SeparateFolders(const std::string& source, const std::string& destination)
          !destination.starts_with(source);
 }
 
-fs::path NativePath(const std::string& path)
-{
-  return std::u8string{reinterpret_cast<const char8_t*>(path.data()), path.size()};
-}
-
 // Only list folders needed by recorded names. A successful stat alone need not mean
 // that the spelling matches, e.g. on a case-insensitive USB drive.
 class CDestinationFiles
 {
 public:
-  explicit CDestinationFiles(const std::string& root) : m_root(NativePath(root)) {}
+  explicit CDestinationFiles(const std::string& root) : m_root(root) {}
 
-  bool Contains(const std::string& relative, const std::function<bool()>& cancelled = {})
+  bool Contains(std::string_view relative, const std::function<bool()>& cancelled = {})
   {
-    fs::path folder{m_root};
-    const fs::path path{NativePath(relative)};
-    if (path.has_root_path() || path.filename().empty())
-      return false;
-
-    for (const auto& component : path)
+    std::string folder{m_root};
+    const std::string_view separators{URIUtils::IsDOSPath(m_root) ? "/\\" : "/"};
+    while (!relative.empty())
     {
+      const auto end{relative.find_first_of(separators)};
+      const auto name{relative.substr(0, end)};
+      if (name.empty() || name == "." || name == "..")
+        return false;
+
       auto [it, inserted] = m_entries.try_emplace(folder);
-      if (inserted)
-      {
-        // A missing name is a skip. An incomplete listing must abort the whole operation.
-        for (const auto& entry : fs::directory_iterator{folder})
-        {
-          if (cancelled && cancelled())
-            return false;
-          const auto status{entry.symlink_status()};
-          if (fs::is_directory(status) || fs::is_regular_file(status))
-            it->second.emplace(entry.path().filename(), fs::is_directory(status));
-        }
-      }
-      const auto found{it->second.find(component)};
+      if (inserted && !List(folder, it->second, cancelled))
+        return false;
+
+      const auto found{it->second.find(name)};
       if (found == it->second.end())
         return false;
-      folder /= component;
+      if (end == std::string_view::npos)
+        return !found->second;
       if (!found->second)
-        return folder == m_root / path;
+        return false;
+      folder += relative.substr(0, end + 1);
+      relative.remove_prefix(end + 1);
     }
     return false;
   }
 
 private:
-  fs::path m_root;
-  std::map<fs::path, std::map<fs::path, bool>> m_entries;
+  using Entries = std::map<std::string, bool, std::less<>>;
+
+  // A missing name is a skip. An incomplete listing must abort the whole operation.
+  static bool List(const std::string& folder,
+                   Entries& entries,
+                   const std::function<bool()>& cancelled)
+  {
+#ifdef TARGET_DARWIN_EMBEDDED
+    // std::filesystem requires iOS and tvOS 13. Kodi also supports version 12.
+    const std::unique_ptr<DIR, int (*)(DIR*)> dir{opendir(folder.c_str()), closedir};
+    if (!dir)
+      throw std::system_error(errno, std::generic_category());
+    while (true)
+    {
+      errno = 0;
+      const auto* entry = readdir(dir.get());
+      if (!entry)
+      {
+        if (errno)
+          throw std::system_error(errno, std::generic_category());
+        return true;
+      }
+      if (cancelled && cancelled())
+        return false;
+
+      const std::string name{entry->d_name};
+      if (name == "." || name == "..")
+        continue;
+      struct stat status{};
+      if (lstat((folder + name).c_str(), &status) != 0)
+        throw std::system_error(errno, std::generic_category());
+      if (S_ISDIR(status.st_mode) || S_ISREG(status.st_mode))
+        entries.emplace(name, S_ISDIR(status.st_mode));
+    }
+#else
+    namespace fs = std::filesystem;
+    const std::u8string path{reinterpret_cast<const char8_t*>(folder.data()), folder.size()};
+    for (const auto& entry : fs::directory_iterator{path})
+    {
+      if (cancelled && cancelled())
+        return false;
+      const auto status{entry.symlink_status()};
+      if (fs::is_directory(status) || fs::is_regular_file(status))
+      {
+        const auto name{entry.path().filename().u8string()};
+        entries.emplace(reinterpret_cast<const char*>(name.c_str()), fs::is_directory(status));
+      }
+    }
+    return true;
+#endif
+  }
+
+  const std::string m_root;
+  std::map<std::string, Entries> m_entries;
 };
 } // unnamed namespace
 
@@ -147,7 +197,7 @@ std::optional<CVideoDatabase::PlaybackHistoryPlan> CVideoDatabase::PreviewPlayba
         source, destination, [&](const std::string& relative)
         { return files.Contains(relative, cancelled); }, cancelled);
   }
-  catch (const fs::filesystem_error& error)
+  catch (const std::system_error& error)
   {
     CLog::LogF(LOGERROR, "Cannot read playback history destination: {}", error.code().message());
     return {};
@@ -360,7 +410,7 @@ bool CVideoDatabase::RestorePlaybackHistory(const PlaybackHistoryPlan& plan)
       committed = success && CommitTransaction();
     }
   }
-  catch (const fs::filesystem_error& error)
+  catch (const std::system_error& error)
   {
     CLog::LogF(LOGERROR, "Cannot read playback history destination: {}", error.code().message());
   }
