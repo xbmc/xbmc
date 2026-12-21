@@ -281,3 +281,87 @@ TEST(TestTitleConverter, AClipIsOfOneTitleSet)
   EXPECT_EQ(3U, titles[1].playlist);
   EXPECT_EQ(Clips({2}), titles[1].clips);
 }
+
+namespace
+{
+//! A movie of three chapters
+PlaylistInformation MakeMovie(unsigned int playlist, float aspectRatio)
+{
+  PlaylistInformation movie;
+  movie.playlist = playlist;
+  movie.duration = 90min;
+  movie.chapters = {0min, 30min, 60min};
+  movie.videoStreams.emplace_back().videoAspectRatio = aspectRatio;
+  movie.audioStreams.emplace_back().codecName = "ac3";
+  movie.pgStreams.emplace_back().codecName = "dvd_subtitle";
+  return movie;
+}
+
+//! The titles left of these two once the aspect copies are removed
+std::vector<unsigned int> TitlesLeft(const PlaylistInformation& first,
+                                     const PlaylistInformation& second)
+{
+  std::vector<PlaylistInformation> titles{first, second};
+  RemoveAspectCopies(titles);
+  std::vector<unsigned int> left;
+  for (const PlaylistInformation& title : titles)
+    left.emplace_back(title.playlist);
+  return left;
+}
+} // namespace
+
+TEST(TestTitleConverter, TheFourByThreeCopyOfAMovieIsRemoved)
+{
+  const PlaylistInformation wide{MakeMovie(1, 16.0f / 9.0f)};
+  PlaylistInformation narrow{MakeMovie(2, 4.0f / 3.0f)};
+  EXPECT_EQ(Clips({1}), TitlesLeft(wide, narrow));
+  EXPECT_EQ(Clips({1}), TitlesLeft(narrow, wide));
+
+  // The copies are encoded apart, so aren't of quite the same length
+  narrow.duration += 5s;
+  narrow.chapters[2] -= 5s;
+  EXPECT_EQ(Clips({1}), TitlesLeft(wide, narrow));
+}
+
+TEST(TestTitleConverter, ATitleDifferingInMoreThanItsAspectIsKept)
+{
+  const PlaylistInformation wide{MakeMovie(1, 16.0f / 9.0f)};
+  const PlaylistInformation narrow{MakeMovie(2, 4.0f / 3.0f)};
+  const Clips both{1, 2};
+
+  EXPECT_EQ(both, TitlesLeft(wide, MakeMovie(2, 16.0f / 9.0f)));
+  EXPECT_EQ(both, TitlesLeft(wide, MakeMovie(2, 0.0f))); // Of no known aspect
+
+  PlaylistInformation other{narrow};
+  other.duration += 1min;
+  EXPECT_EQ(both, TitlesLeft(wide, other));
+
+  other = narrow;
+  other.chapters[1] += 1min;
+  EXPECT_EQ(both, TitlesLeft(wide, other));
+
+  other = narrow;
+  other.chapters.pop_back();
+  EXPECT_EQ(both, TitlesLeft(wide, other));
+
+  other = narrow;
+  other.audioStreams[0].channels = 2;
+  EXPECT_EQ(both, TitlesLeft(wide, other));
+
+  other = narrow;
+  other.pgStreams.clear();
+  EXPECT_EQ(both, TitlesLeft(wide, other));
+}
+
+// Trailers or episodes may well be as long as each other
+TEST(TestTitleConverter, ShortTitlesAndThoseOfOneChapterAreNotTakenForCopies)
+{
+  PlaylistInformation wide{MakeMovie(1, 16.0f / 9.0f)};
+  PlaylistInformation narrow{MakeMovie(2, 4.0f / 3.0f)};
+  wide.chapters = narrow.chapters = {0min};
+  EXPECT_EQ(Clips({1, 2}), TitlesLeft(wide, narrow));
+
+  wide.chapters = narrow.chapters = {0min, 1min};
+  wide.duration = narrow.duration = 2min;
+  EXPECT_EQ(Clips({1, 2}), TitlesLeft(wide, narrow));
+}

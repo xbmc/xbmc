@@ -29,5 +29,12 @@ struct DiscInformation;
  A title whose title set could not be read is left out.
  */
 std::vector<PlaylistInformation> ConvertTitles(const DiscInformation& disc);
+
+/*!
+ \brief Remove the 4:3 copy of a movie the disc also has in 16:9, as they are one presentation of it
+ rather than two versions. Titles are taken to be copies only where they are long enough to be a
+ movie, offer the same streams, and have the same chapters starting at about the same times.
+ */
+void RemoveAspectCopies(std::vector<PlaylistInformation>& titles);
 } // namespace DVD
 } // namespace XFILE

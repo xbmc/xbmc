@@ -12,6 +12,7 @@
 #include "cores/VideoPlayer/Interface/StreamInfo.h"
 #include "filesystem/DiscDirectoryHelper.h"
 #include "language/LanguageTag.h"
+#include "utils/log.h"
 
 #include <algorithm>
 #include <chrono>
@@ -322,6 +323,24 @@ PlaylistInformation ConvertTitle(const TitleSet& titleSet,
     information.pgStreams.emplace_back(ToSubtitleStream(titleSet.subpictureStreams[stream]));
   return information;
 }
+
+bool IsAspectCopy(const PlaylistInformation& copy, const PlaylistInformation& original)
+{
+  const auto areClose = [](std::chrono::milliseconds a, std::chrono::milliseconds b)
+  { return std::chrono::abs(a - b) <= MOVIE_EQUAL_LENGTH_TOLERANCE; };
+  // Streams compare equal whatever their channels
+  const auto areAlike = [](const AudioStreamInfo& a, const AudioStreamInfo& b)
+  { return a == b && a.channels == b.channels; };
+
+  const float copyAspectRatio{copy.videoStreams.front().videoAspectRatio};
+  return copyAspectRatio > 0.0f &&
+         copyAspectRatio < original.videoStreams.front().videoAspectRatio &&
+         copy.duration >= MIN_MOVIE_DURATION && areClose(copy.duration, original.duration) &&
+         std::ranges::equal(copy.audioStreams, original.audioStreams, areAlike) &&
+         copy.pgStreams == original.pgStreams &&
+         // A title of a single chapter has nothing to tell it apart from another as long
+         copy.chapters.size() > 1 && std::ranges::equal(copy.chapters, original.chapters, areClose);
+}
 } // namespace
 
 std::vector<PlaylistInformation> ConvertTitles(const DiscInformation& disc)
@@ -354,5 +373,22 @@ std::vector<PlaylistInformation> ConvertTitles(const DiscInformation& disc)
                                        clips.at(title.titleSet)));
   }
   return titles;
+}
+
+void RemoveAspectCopies(std::vector<PlaylistInformation>& titles)
+{
+  std::set<unsigned int> copies;
+  for (const PlaylistInformation& title : titles)
+  {
+    const auto original{std::ranges::find_if(titles, [&title](const PlaylistInformation& other)
+                                             { return IsAspectCopy(title, other); })};
+    if (original == titles.end())
+      continue;
+    CLog::LogF(LOGDEBUG, "Discarding title {} - the 4:3 copy of title {}", title.playlist,
+               original->playlist);
+    copies.emplace(title.playlist);
+  }
+  std::erase_if(titles, [&copies](const PlaylistInformation& title)
+                { return copies.contains(title.playlist); });
 }
 } // namespace XFILE::DVD
