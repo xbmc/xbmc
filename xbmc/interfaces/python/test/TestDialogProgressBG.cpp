@@ -1,0 +1,112 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#include "ServiceBroker.h"
+#include "dialogs/GUIDialogExtendedProgressBar.h"
+#include "guilib/GUIComponent.h"
+#include "guilib/GUIWindowManager.h"
+#include "guilib/WindowIDs.h"
+#include "guilib/test/TestGUIStubs.h"
+#include "interfaces/legacy/Dialog.h"
+#include "messaging/ApplicationMessenger.h"
+#include "messaging/IMessageTarget.h"
+#include "messaging/ThreadMessage.h"
+
+#include <cstdint>
+#include <memory>
+#include <thread>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+using namespace KODI::MESSAGING;
+
+namespace
+{
+using KODI::GUILIB::TEST::CTestGUIComponent;
+using KODI::GUILIB::TEST::CTestWinSystem;
+using XBMCAddon::AddonClass;
+using XBMCAddon::xbmcgui::DialogProgressBG;
+
+//! \brief Records the messages the window manager would receive on the GUI thread
+class CRecordingTarget : public IMessageTarget
+{
+public:
+  int GetMessageMask() override { return TMSG_MASK_WINDOWMANAGER; }
+  void OnApplicationMessage(ThreadMessage* msg) override { m_messages.push_back(*msg); }
+
+  std::vector<ThreadMessage> m_messages;
+};
+
+//! \brief Lets the test call the hook a skin load runs
+class CLoadableProgressBar : public CGUIDialogExtendedProgressBar
+{
+public:
+  using CGUIDialogExtendedProgressBar::OnWindowLoaded;
+};
+
+class TestDialogProgressBG : public ::testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    CServiceBroker::RegisterWinSystem(&m_winSystem);
+    m_gui = std::make_unique<CTestGUIComponent>();
+    // the window manager owns the dialog
+    m_dialog = new CLoadableProgressBar();
+    CServiceBroker::GetGUI()->GetWindowManager().Add(m_dialog);
+
+    m_previousMessenger = CServiceBroker::GetAppMessenger();
+    m_messenger = std::make_shared<CApplicationMessenger>();
+    m_messenger->RegisterReceiver(&m_target);
+    // CGUIWindow::Close() then closes inline instead of waiting for the GUI thread
+    m_messenger->SetProcessThread(std::this_thread::get_id());
+    CServiceBroker::RegisterAppMessenger(m_messenger);
+  }
+
+  void TearDown() override
+  {
+    if (m_previousMessenger)
+      CServiceBroker::RegisterAppMessenger(m_previousMessenger);
+    else
+      CServiceBroker::UnregisterAppMessenger();
+    m_gui.reset();
+    CServiceBroker::UnregisterWinSystem();
+  }
+
+  //! \brief Whether a skin load would open the dialog again
+  bool SkinLoadOpensTheDialog()
+  {
+    m_messenger->ProcessMessages();
+    m_target.m_messages.clear();
+    m_dialog->OnWindowLoaded();
+    m_messenger->ProcessMessages();
+    return !m_target.m_messages.empty() &&
+           m_target.m_messages.front().dwMessage == static_cast<uint32_t>(TMSG_GUI_DIALOG_OPEN);
+  }
+
+private:
+  CTestWinSystem m_winSystem;
+  std::unique_ptr<CTestGUIComponent> m_gui;
+  CLoadableProgressBar* m_dialog{nullptr};
+  CRecordingTarget m_target;
+  std::shared_ptr<CApplicationMessenger> m_previousMessenger;
+  std::shared_ptr<CApplicationMessenger> m_messenger;
+};
+} // unnamed namespace
+
+TEST_F(TestDialogProgressBG, DroppedDialogIsNotShownAgain)
+{
+  AddonClass::Ref<DialogProgressBG> progress(new DialogProgressBG());
+  progress->create("title", "text");
+  ASSERT_TRUE(SkinLoadOpensTheDialog());
+
+  // as when the script ends without close()
+  progress = AddonClass::Ref<DialogProgressBG>();
+  EXPECT_FALSE(SkinLoadOpensTheDialog());
+}

@@ -562,10 +562,10 @@ namespace XBMCAddon
     {
       XBMC_TRACE;
 
-      if (dlg && open)
+      if (handle && open)
       {
-        DelayedCallGuard dg;
-        dlg->Close();
+        handle->MarkFinished();
+        open = false;
       }
     }
 
@@ -580,7 +580,6 @@ namespace XBMCAddon
 
       CGUIDialogProgressBarHandle* pHandle = pDialog->GetHandle(heading);
 
-      dlg = pDialog;
       handle = pHandle;
       open = true;
 
