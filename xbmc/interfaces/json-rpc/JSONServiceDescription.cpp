@@ -1678,6 +1678,9 @@ void CJSONServiceDescription::ResolveReferences()
 {
   for (const auto& it : m_types)
     it.second->ResolveReference();
+
+  for (const auto& [missingReference, _] : m_incompleteDefinitions)
+    CLog::Log(LOGERROR, "JSONRPC: Type \"{}\" is referenced but never defined", missingReference);
 }
 
 void CJSONServiceDescription::Cleanup()
@@ -1833,9 +1836,12 @@ bool CJSONServiceDescription::AddType(const std::string &jsonType)
 
   if (!globalType->Parse(descriptionObject[typeName]))
   {
-    CLog::Log(LOGWARNING, "JSONRPC: Could not parse type \"{}\"", typeName);
     CJSONServiceDescription::removeReferenceTypeDefinition(typeName);
-    if (!globalType->missingReference.empty())
+    if (globalType->missingReference.empty())
+    {
+      CLog::Log(LOGWARNING, "JSONRPC: Could not parse type \"{}\"", typeName);
+    }
+    else
     {
       IncompleteSchemaDefinition incomplete;
       incomplete.Schema = modJsonType;
