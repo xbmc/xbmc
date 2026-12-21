@@ -3708,7 +3708,7 @@ msgstr ""
 #. Help of 'Guide data title search' edit field in PVR timer settings dialog
 #: xbmc/pvr/dialogs/GUIDialogPVRTimerSettings.cpp
 msgctxt "#805"
-msgid "Enter the search string to use to lookup matching events in the guide."
+msgid "Enter the search string to use to look up matching events in the guide."
 msgstr ""
 
 #. Label of "Fulltext search" edit field in PVR timer settings dialog
@@ -5048,7 +5048,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#2204"
-msgid "Select this option if you want to passthrough DTS-HD formats as DTS, otherwise, DTS-HD formats will be played via PCM."
+msgid "Select this option if you want to passthrough DTS-HD formats as DTS. Otherwise, DTS-HD formats will be played via PCM."
 msgstr ""
 
 #empty strings from id 2205 to 9999
@@ -25228,7 +25228,7 @@ msgstr ""
 #. Helper text for gui sound volume setting
 #: system/settings/settings.xml
 msgctxt "#39176"
-msgid "Relative volume for gui sounds."
+msgid "Relative volume for GUI sounds."
 msgstr ""
 
 #. Dialog caption related to the speech to text process
@@ -25814,7 +25814,7 @@ msgctxt "#40041"
 msgid "Assign playlist to current movie version?"
 msgstr ""
 
-#. Different video version found dialog text for blu-rays
+#. Different video version found dialog text for Blu-rays
 #: xbmc/video/dialogs/GUIDialogVideoManagerVersions.cpp
 msgctxt "#40042"
 msgid "Found a different version of the movie \"{0:s}\" in playlist {1:s} of {2:s} - length {3:s}. Would you like to convert it into an additional version of the original?"
