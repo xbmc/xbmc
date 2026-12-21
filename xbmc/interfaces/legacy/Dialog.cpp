@@ -582,6 +582,8 @@ namespace XBMCAddon
 
       CGUIDialogProgressBarHandle* pHandle = pDialog->GetHandle(heading);
 
+      if (handle && open)
+        handle->MarkFinished();
       handle = pHandle;
       open = true;
 

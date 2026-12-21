@@ -110,3 +110,13 @@ TEST_F(TestDialogProgressBG, DroppedDialogIsNotShownAgain)
   progress = AddonClass::Ref<DialogProgressBG>();
   EXPECT_FALSE(SkinLoadOpensTheDialog());
 }
+
+TEST_F(TestDialogProgressBG, ReplacedDialogIsNotShownAgain)
+{
+  AddonClass::Ref<DialogProgressBG> progress(new DialogProgressBG());
+  progress->create("first", "text");
+  progress->create("second", "text");
+
+  progress = AddonClass::Ref<DialogProgressBG>();
+  EXPECT_FALSE(SkinLoadOpensTheDialog());
+}
