@@ -20,6 +20,7 @@
 #include "rendering/capture/CaptureMetadata.h"
 #include "rendering/capture/CaptureService.h"
 #include "settings/AdvancedSettings.h"
+#include "settings/DisplaySettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "threads/SingleLock.h"
@@ -30,6 +31,7 @@
 
 #include <memory>
 #include <mutex>
+#include <utility>
 
 using namespace std::chrono_literals;
 
@@ -357,7 +359,11 @@ void CRenderManager::FrameMove()
     }
 
     const CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
-    if (gfx.GetVideoResolution() != m_latencyResolution || gfx.GetFPS() != m_latencyRefreshRate)
+    const RESOLUTION resolution = gfx.GetVideoResolution();
+    const RESOLUTION_INFO& mode =
+        std::as_const(CDisplaySettings::GetInstance()).GetResolutionInfo(resolution);
+    if (resolution != m_latencyResolution || gfx.GetFPS() != m_latencyRefreshRate ||
+        mode.iScreenHeight != m_latencyHeight)
       UpdateLatencyTweak();
 
     CheckEnableClockSync();
@@ -855,12 +861,15 @@ void CRenderManager::UpdateLatencyTweak()
 
   float refresh = fps;
   m_latencyResolution = CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution();
+  const RESOLUTION_INFO& mode =
+      std::as_const(CDisplaySettings::GetInstance()).GetResolutionInfo(m_latencyResolution);
   m_latencyRefreshRate = fps;
+  m_latencyHeight = mode.iScreenHeight;
   if (m_latencyResolution == RES_WINDOW)
     refresh = 0; // No idea about refresh rate when windowed, just get the default latency
   m_latencyTweak = static_cast<double>(
-      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->GetLatencyTweak(refresh,
-                                                                                     isHDREnabled));
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->GetLatencyTweak(
+          refresh, isHDREnabled, mode.iScreenHeight));
 }
 
 void CRenderManager::UpdateResolution()
