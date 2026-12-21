@@ -31,6 +31,10 @@
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
 
+#if defined(TARGET_DARWIN)
+#include "platform/darwin/avplayer/AVPlayerDarwin.h"
+#endif
+
 #include <mutex>
 #include <sstream>
 #include <utility>
@@ -130,6 +134,15 @@ void CPlayerCoreFactory::GetPlayers(const CFileItem& item, std::vector<std::stri
         defaultInputstreamPlayerOverride = ForcedPlayer::AUDIO_DEFAULT;
     }
   }
+
+#if defined(TARGET_DARWIN)
+  if (CAVPlayerDarwin::Handles(item))
+  {
+    CLog::Log(LOGDEBUG, "CPlayerCoreFactory::GetPlayers: FairPlay item, using AVPlayer");
+    players = {PLAYERCORE_NAME_AVPLAYER};
+    return;
+  }
+#endif
 
   std::vector<std::string>validPlayers;
   GetPlayers(validPlayers);
@@ -382,6 +395,11 @@ bool CPlayerCoreFactory::LoadConfiguration(const std::string &file, bool clear)
     auto retroPlayer = std::make_unique<CPlayerCoreConfig>("RetroPlayer", "game", nullptr);
     retroPlayer->m_bPlaysGame = true;
     m_vecPlayerConfigs.emplace_back(std::move(retroPlayer));
+
+#if defined(TARGET_DARWIN)
+    m_vecPlayerConfigs.emplace_back(std::make_unique<CPlayerCoreConfig>(
+        PLAYERCORE_NAME_AVPLAYER, PLAYERCORE_TYPE_AVPLAYER, nullptr));
+#endif
   }
 
   if (StringUtils::CompareNoCase(pConfig->Value(), "playercorefactory") != 0)
