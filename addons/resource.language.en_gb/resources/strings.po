@@ -26143,7 +26143,15 @@ msgctxt "#40241"
 msgid "The program Kodi starts as its web client. It connects to Kodi as a Wayland client over an inherited socket and shows the requested pages."
 msgstr ""
 
-#empty strings from id 40242 to 40399
+#empty strings from id 40242 to 40242
+
+#. Add-on type: a web application shown through Kodi's web view
+#: xbmc/addons/addoninfo/AddonInfo.cpp
+msgctxt "#40243"
+msgid "Web apps"
+msgstr ""
+
+#empty strings from id 40244 to 40399
 
 # Video versions
 
