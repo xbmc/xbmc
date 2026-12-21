@@ -11,6 +11,8 @@
 #include "threads/CriticalSection.h"
 #include "threads/Thread.h"
 
+#include "platform/posix/utils/FileHandle.h"
+
 #include <cstdint>
 #include <ctime>
 #include <functional>
@@ -64,6 +66,24 @@ struct TextInputState
 };
 
 /*!
+ * \brief A file descriptor of kodi_bridge_v1 and the size of what it holds
+ */
+struct BridgeBody
+{
+  UTILS::POSIX::CFileHandle fd;
+  uint32_t size{0};
+};
+
+/*!
+ * \brief A message of kodi_bridge_v1: its envelope and the bodies it refers to
+ */
+struct BridgeMessage
+{
+  BridgeBody envelope;
+  std::vector<BridgeBody> bodies;
+};
+
+/*!
  * \brief Receives what the clients do. All methods run on the host thread.
  */
 class IWaylandHostObserver
@@ -92,6 +112,12 @@ public:
    * and none is seen to end; the running ones were asked to terminate
    */
   virtual void OnHostEnded() = 0;
+
+  // kodi_bridge_v1, what the engine does; an observer may ignore any of it
+  virtual void OnBridgeReady() {}
+  virtual void OnBridgeViewBound(uint32_t view, CWaylandSurface& surface) {}
+  virtual void OnBridgeViewUnbound(uint32_t view) {}
+  virtual void OnBridgeMessage(BridgeMessage message) {}
 
   // zwp_text_input_v3: a text field of the focused page takes the focus,
   // then reports its text and caret after every change
@@ -229,6 +255,31 @@ public:
    */
   void TextInputCommit(std::string text);
 
+  /*!
+   * \brief Send a message to the engine bound to kodi_bridge_v1, dropped while none is; any
+   * thread
+   */
+  void BridgeSend(BridgeMessage message);
+
+  /*!
+   * \brief End the connection of the engine bound to kodi_bridge_v1 for a message Kodi cannot
+   * take; any thread
+   */
+  void BridgeReject(std::string reason);
+
+  /*!
+   * \brief Give the keyboard focus to the surface bound to a view, 0 for none; any thread
+   */
+  void BridgeFocusView(uint32_t view);
+
+  struct BridgeView
+  {
+    CWaylandHost* host{nullptr};
+    wl_resource* resource{nullptr};
+    uint32_t view{0};
+    CWaylandSurface* surface{nullptr};
+  };
+
   struct TextInput
   {
     CWaylandHost* host{nullptr};
@@ -242,6 +293,16 @@ public:
 
   // host thread only
   wl_display* GetDisplay() const { return m_display; }
+  void OnBridgeManagerDestroyed(wl_resource* manager);
+  void OnBridgeReady(wl_resource* manager);
+  void OnBridgeCreateView(wl_client* client,
+                          wl_resource* manager,
+                          uint32_t id,
+                          uint32_t view,
+                          wl_resource* surfaceResource);
+  void OnBridgeViewDestroyed(BridgeView& view);
+  void OnBridgeBody(wl_resource* manager, UTILS::POSIX::CFileHandle fd, uint32_t size);
+  void OnBridgeMessage(wl_resource* manager, UTILS::POSIX::CFileHandle fd, uint32_t size);
   void AddTextInput(wl_client* client, uint32_t version, uint32_t id);
   void OnTextInputEnable(TextInput& input, bool enable);
   void OnTextInputSurroundingText(TextInput& input,
@@ -342,6 +403,12 @@ private:
   static void BindLinuxDmabuf(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void BindPresentation(wl_client* client, void* data, uint32_t version, uint32_t id);
   static void BindTextInputManager(wl_client* client, void* data, uint32_t version, uint32_t id);
+  static void BindBridgeManager(wl_client* client, void* data, uint32_t version, uint32_t id);
+
+  void DoBridgeSend(const BridgeMessage& message);
+  void DoBridgeReject(const std::string& reason);
+  void DoBridgeFocusView(uint32_t view);
+  BridgeView* BridgeViewOf(const CWaylandSurface* surface);
 
   void SendTextInputFocus(CWaylandSurface* surface, bool entered);
   void ResetTextInput(TextInput& input);
@@ -361,6 +428,10 @@ private:
   std::list<Client> m_clients;
   std::list<CWaylandSurface*> m_surfaces;
   std::list<TextInput> m_textInputs;
+  wl_resource* m_bridgeManager{nullptr};
+  std::vector<BridgeBody> m_bridgeBodies;
+  std::list<BridgeView> m_bridgeViews;
+  uint32_t m_bridgeFocus{0};
   std::list<wl_resource*> m_outputs;
   std::list<wl_resource*> m_keyboards;
   std::list<wl_resource*> m_pointers;

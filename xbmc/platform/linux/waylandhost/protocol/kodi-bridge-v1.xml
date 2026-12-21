@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="kodi_bridge_v1">
+
+  <copyright>
+    Copyright (C) 2026 Team Kodi
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+
+  <description summary="a message channel between a compositor and its web engine">
+    This protocol connects a compositor with a web engine that it hosts as
+    one of its clients. The compositor spawns the engine itself and the
+    engine connects over an inherited socket. The engine is the Wayland
+    client.
+
+    What the compositor asks of the engine and what the engine reports
+    travel as messages over a channel of the manager. The protocol carries
+    the messages without reading them; their format is agreed between the
+    compositor and the engine. A message is a JSON document, the envelope,
+    together with the bodies it refers to, such as scripts or documents,
+    each of which travels in a file descriptor of its own. The protocol
+    itself only binds a view, as the messages name it, to the surface the
+    view draws into.
+
+    Warning! The protocol described in this file is experimental and
+    backward incompatible changes may be made. Backward compatible changes
+    may be added together with the corresponding interface version bump.
+    Backward incompatible changes are done by bumping the version number in
+    the protocol and interface names and resetting the interface version.
+  </description>
+
+  <interface name="kodi_bridge_manager_v1" version="1">
+    <description summary="the engine's channel to the compositor">
+      The global through which the engine joins the compositor. An engine
+      binds it once.
+
+      A message is sent as zero or more body requests or events followed by
+      one message request or event. The bodies belong to the message that
+      follows them, numbered from 0 in the order they were sent. Each file
+      descriptor is a memfd of the given size, sealed against writing,
+      shrinking and growing, which the receiver reads from offset 0 and
+      closes.
+    </description>
+
+    <enum name="error">
+      <entry name="invalid_view" value="0"
+             summary="the view is 0 or already bound to a surface"/>
+      <entry name="invalid_surface" value="1"
+             summary="the surface already belongs to a view"/>
+      <entry name="invalid_message" value="2"
+             summary="a message could not be read or broke the channel's rules"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">
+        Destroy the manager. Views bound through it are unaffected.
+      </description>
+    </request>
+
+    <request name="ready">
+      <description summary="the engine is ready for views">
+        Sent once, when the engine can create views. The compositor asks
+        for no view before it.
+      </description>
+    </request>
+
+    <request name="create_view">
+      <description summary="bind a view to its surface">
+        Bind the view a message named to the surface the view draws into.
+        The engine makes the surface an xdg_toplevel through xdg_wm_base as
+        usual. The binding lasts until the view object is destroyed.
+      </description>
+      <arg name="id" type="new_id" interface="kodi_bridge_view_v1"/>
+      <arg name="view" type="uint" summary="the view, as messages name it"/>
+      <arg name="surface" type="object" interface="wl_surface"
+           summary="the surface the view draws into"/>
+    </request>
+
+    <request name="body">
+      <description summary="a body of the engine's next message"/>
+      <arg name="fd" type="fd" summary="sealed memfd holding the body"/>
+      <arg name="size" type="uint" summary="size of the body in bytes"/>
+    </request>
+
+    <request name="message">
+      <description summary="a message from the engine">
+        The envelope of a message from the engine, whose bodies are those
+        sent since the previous message.
+      </description>
+      <arg name="fd" type="fd" summary="sealed memfd holding the envelope"/>
+      <arg name="size" type="uint" summary="size of the envelope in bytes"/>
+    </request>
+
+    <event name="body">
+      <description summary="a body of the compositor's next message"/>
+      <arg name="fd" type="fd" summary="sealed memfd holding the body"/>
+      <arg name="size" type="uint" summary="size of the body in bytes"/>
+    </event>
+
+    <event name="message">
+      <description summary="a message from the compositor">
+        The envelope of a message from the compositor, whose bodies are
+        those sent since the previous message.
+      </description>
+      <arg name="fd" type="fd" summary="sealed memfd holding the envelope"/>
+      <arg name="size" type="uint" summary="size of the envelope in bytes"/>
+    </event>
+  </interface>
+
+  <interface name="kodi_bridge_view_v1" version="1">
+    <description summary="the binding of a view to its surface">
+      Created by create_view. The engine destroys it when the view is
+      gone, before or together with its surface.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="end the binding"/>
+    </request>
+  </interface>
+</protocol>

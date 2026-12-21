@@ -24,6 +24,7 @@
 
 #include <drm_fourcc.h>
 #include <fcntl.h>
+#include <kodi-bridge-v1-server-protocol.h>
 #include <linux-dmabuf-v1-server-protocol.h>
 #include <poll.h>
 #include <presentation-time-server-protocol.h>
@@ -54,6 +55,7 @@ constexpr uint32_t XDG_WM_BASE_VERSION = 1;
 constexpr uint32_t LINUX_DMABUF_VERSION = 4;
 constexpr uint32_t PRESENTATION_VERSION = 1;
 constexpr uint32_t TEXT_INPUT_VERSION = 1;
+constexpr uint32_t BRIDGE_MANAGER_VERSION = 1;
 // a client blocked in teardown, e.g. on a stale network mount, is killed after this
 constexpr std::chrono::seconds CLIENT_EXIT_TIMEOUT{25};
 
@@ -714,6 +716,52 @@ const struct zwp_text_input_manager_v3_interface TEXT_INPUT_MANAGER_IMPL = {
     TextInputManagerGetTextInput,
 };
 
+CWaylandHost::BridgeView* BridgeViewOf(wl_resource* resource)
+{
+  return static_cast<CWaylandHost::BridgeView*>(wl_resource_get_user_data(resource));
+}
+
+const struct kodi_bridge_view_v1_interface BRIDGE_VIEW_IMPL = {
+    DestroyResource,
+};
+
+void BridgeViewResourceDestroyed(wl_resource* resource)
+{
+  if (auto* view = BridgeViewOf(resource))
+    view->host->OnBridgeViewDestroyed(*view);
+}
+
+void BridgeManagerReady(wl_client*, wl_resource* resource)
+{
+  HostOf(resource).OnBridgeReady(resource);
+}
+
+void BridgeManagerCreateView(
+    wl_client* client, wl_resource* resource, uint32_t id, uint32_t view, wl_resource* surface)
+{
+  HostOf(resource).OnBridgeCreateView(client, resource, id, view, surface);
+}
+
+void BridgeManagerBody(wl_client*, wl_resource* resource, int32_t fd, uint32_t size)
+{
+  HostOf(resource).OnBridgeBody(resource, KODI::UTILS::POSIX::CFileHandle(fd), size);
+}
+
+void BridgeManagerMessage(wl_client*, wl_resource* resource, int32_t fd, uint32_t size)
+{
+  HostOf(resource).OnBridgeMessage(resource, KODI::UTILS::POSIX::CFileHandle(fd), size);
+}
+
+const struct kodi_bridge_manager_v1_interface BRIDGE_MANAGER_IMPL = {
+    DestroyResource,   BridgeManagerReady,   BridgeManagerCreateView,
+    BridgeManagerBody, BridgeManagerMessage,
+};
+
+void BridgeManagerResourceDestroyed(wl_resource* resource)
+{
+  HostOf(resource).OnBridgeManagerDestroyed(resource);
+}
+
 wl_resource* BindGlobal(wl_client* client,
                         const wl_interface& interface,
                         uint32_t version,
@@ -1025,6 +1073,8 @@ bool CWaylandHost::CreateGlobals()
                                        this, BindPresentation));
   m_globals.push_back(wl_global_create(m_display, &zwp_text_input_manager_v3_interface,
                                        TEXT_INPUT_VERSION, this, BindTextInputManager));
+  m_globals.push_back(wl_global_create(m_display, &kodi_bridge_manager_v1_interface,
+                                       BRIDGE_MANAGER_VERSION, this, BindBridgeManager));
 
   return std::all_of(m_globals.begin(), m_globals.end(), [](wl_global* g) { return g; });
 }
@@ -1045,6 +1095,9 @@ void CWaylandHost::DestroyAll()
   }
   m_clients.clear();
   m_textInputs.clear();
+  m_bridgeManager = nullptr;
+  m_bridgeBodies.clear();
+  m_bridgeViews.clear();
 
   for (wl_global* global : m_globals)
   {
@@ -1415,6 +1468,146 @@ void CWaylandHost::BindTextInputManager(wl_client* client,
              &TEXT_INPUT_MANAGER_IMPL, data);
 }
 
+void CWaylandHost::BindBridgeManager(wl_client* client, void* data, uint32_t version, uint32_t id)
+{
+  wl_resource* resource = BindGlobal(client, kodi_bridge_manager_v1_interface, version,
+                                     BRIDGE_MANAGER_VERSION, id, &BRIDGE_MANAGER_IMPL, data);
+  if (!resource)
+    return;
+
+  wl_resource_set_destructor(resource, BridgeManagerResourceDestroyed);
+  auto* host = static_cast<CWaylandHost*>(data);
+  host->m_bridgeManager = resource;
+  host->m_bridgeBodies.clear();
+}
+
+void CWaylandHost::OnBridgeManagerDestroyed(wl_resource* manager)
+{
+  if (manager != m_bridgeManager)
+    return;
+
+  m_bridgeManager = nullptr;
+  m_bridgeBodies.clear();
+}
+
+void CWaylandHost::OnBridgeReady(wl_resource* manager)
+{
+  if (manager == m_bridgeManager)
+    m_observer.OnBridgeReady();
+}
+
+void CWaylandHost::OnBridgeCreateView(wl_client* client,
+                                      wl_resource* manager,
+                                      uint32_t id,
+                                      uint32_t view,
+                                      wl_resource* surfaceResource)
+{
+  if (view == 0 || std::ranges::find(m_bridgeViews, view, &BridgeView::view) != m_bridgeViews.end())
+  {
+    wl_resource_post_error(manager, KODI_BRIDGE_MANAGER_V1_ERROR_INVALID_VIEW,
+                           "view %u is invalid or bound", view);
+    return;
+  }
+
+  CWaylandSurface* surface = SurfaceOf(surfaceResource);
+  if (!surface || BridgeViewOf(surface))
+  {
+    wl_resource_post_error(manager, KODI_BRIDGE_MANAGER_V1_ERROR_INVALID_SURFACE,
+                           "the surface belongs to another view");
+    return;
+  }
+
+  wl_resource* resource = wl_resource_create(client, &kodi_bridge_view_v1_interface,
+                                             wl_resource_get_version(manager), id);
+  if (!resource)
+  {
+    wl_client_post_no_memory(client);
+    return;
+  }
+
+  m_bridgeViews.push_back({this, resource, view, surface});
+  wl_resource_set_implementation(resource, &BRIDGE_VIEW_IMPL, &m_bridgeViews.back(),
+                                 BridgeViewResourceDestroyed);
+  m_observer.OnBridgeViewBound(view, *surface);
+  if (view == m_bridgeFocus && surface->IsMapped())
+    SetKeyboardFocus(surface);
+}
+
+void CWaylandHost::OnBridgeViewDestroyed(BridgeView& view)
+{
+  const uint32_t id = view.view;
+  m_bridgeViews.remove_if([&view](const BridgeView& bound) { return &bound == &view; });
+  m_observer.OnBridgeViewUnbound(id);
+}
+
+void CWaylandHost::OnBridgeBody(wl_resource* manager, UTILS::POSIX::CFileHandle fd, uint32_t size)
+{
+  if (manager == m_bridgeManager)
+    m_bridgeBodies.push_back({std::move(fd), size});
+}
+
+void CWaylandHost::OnBridgeMessage(wl_resource* manager,
+                                   UTILS::POSIX::CFileHandle fd,
+                                   uint32_t size)
+{
+  if (manager != m_bridgeManager)
+    return;
+
+  BridgeMessage message{{std::move(fd), size}, std::move(m_bridgeBodies)};
+  m_bridgeBodies.clear();
+  m_observer.OnBridgeMessage(std::move(message));
+}
+
+void CWaylandHost::BridgeSend(BridgeMessage message)
+{
+  // std::function takes only copyable functions, and the descriptors move
+  auto shared = std::make_shared<BridgeMessage>(std::move(message));
+  Post([this, shared]() { DoBridgeSend(*shared); });
+}
+
+void CWaylandHost::DoBridgeSend(const BridgeMessage& message)
+{
+  if (!m_bridgeManager)
+    return;
+
+  for (const BridgeBody& body : message.bodies)
+    kodi_bridge_manager_v1_send_body(m_bridgeManager, body.fd, body.size);
+  kodi_bridge_manager_v1_send_message(m_bridgeManager, message.envelope.fd, message.envelope.size);
+}
+
+void CWaylandHost::BridgeReject(std::string reason)
+{
+  Post([this, reason = std::move(reason)]() { DoBridgeReject(reason); });
+}
+
+void CWaylandHost::DoBridgeReject(const std::string& reason)
+{
+  if (m_bridgeManager)
+    wl_resource_post_error(m_bridgeManager, KODI_BRIDGE_MANAGER_V1_ERROR_INVALID_MESSAGE, "%s",
+                           reason.c_str());
+}
+
+void CWaylandHost::BridgeFocusView(uint32_t view)
+{
+  Post([this, view]() { DoBridgeFocusView(view); });
+}
+
+void CWaylandHost::DoBridgeFocusView(uint32_t view)
+{
+  m_bridgeFocus = view;
+  const auto bound = std::ranges::find(m_bridgeViews, view, &BridgeView::view);
+  if (bound == m_bridgeViews.end() || !bound->surface || !bound->surface->IsMapped())
+    SetKeyboardFocus(nullptr);
+  else
+    SetKeyboardFocus(bound->surface);
+}
+
+CWaylandHost::BridgeView* CWaylandHost::BridgeViewOf(const CWaylandSurface* surface)
+{
+  const auto bound = std::ranges::find(m_bridgeViews, surface, &BridgeView::surface);
+  return bound != m_bridgeViews.end() ? &*bound : nullptr;
+}
+
 void CWaylandHost::AddDmabufFeedback(wl_client* client, uint32_t version, uint32_t id)
 {
   wl_resource* feedback =
@@ -1570,6 +1763,8 @@ void CWaylandHost::OnSurfaceDestroyed(CWaylandSurface* surface)
     if (input.surface == surface)
       ResetTextInput(input);
   }
+  if (BridgeView* view = BridgeViewOf(surface))
+    view->surface = nullptr;
   if (m_keyboardFocus == surface)
     m_keyboardFocus = nullptr;
   if (m_pointerFocus == surface)
@@ -1583,7 +1778,9 @@ void CWaylandHost::OnSurfaceDestroyed(CWaylandSurface* surface)
 
 void CWaylandHost::OnSurfaceMapped(CWaylandSurface& surface)
 {
-  SetKeyboardFocus(&surface);
+  const BridgeView* view = BridgeViewOf(&surface);
+  if (!view || view->view == m_bridgeFocus)
+    SetKeyboardFocus(&surface);
   m_observer.OnSurfaceMapped(surface);
 }
 
