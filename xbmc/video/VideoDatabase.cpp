@@ -4600,26 +4600,24 @@ void CVideoDatabase::DeleteResumeBookMark(const CFileItem& item)
     AnnounceUpdate(content, tag->m_iDbId);
 }
 
-void CVideoDatabase::GetEpisodesByBlurayPath(const std::string& path,
-                                             std::vector<CVideoInfoTag>& episodes)
+void CVideoDatabase::GetEpisodesByDiscPath(const std::string& path,
+                                           std::vector<CVideoInfoTag>& episodes)
 {
   try
   {
-    // url will be in vfs format (ie. bluray://.../episode/1/1)
+    // url will be a disc url (eg. bluray://.../episode/1/1)
     // episode database entries will either have basepath path (ie. ISO/BDMV) if not yet played ...
     const std::string baseFileAndPath{URIUtils::GetDiscFile(path)};
     std::string baseFile;
     std::string basePath;
     SplitPath(baseFileAndPath, basePath, baseFile);
 
-    // ... or bluray:// path (ie. bluray://.../BDMV/00000.mpls) if already played
-    CURL url{path};
-    url.SetFileName("");
-    const std::string blurayPath{URIUtils::AddFileToFolder(url.Get(), "BDMV", "PLAYLIST", "")};
+    // ... or a title's disc url (eg. bluray://.../BDMV/PLAYLIST/00000.mpls) if already played
+    const std::string titlesPath{URIUtils::GetDiscTitlePath(path)};
     const std::string sql{
         PrepareSQL("select idFile from episode_view "
                    "where (strPath = '%s' and strFileName = '%s') or strPath = '%s'",
-                   basePath.c_str(), baseFile.c_str(), blurayPath.c_str())};
+                   basePath.c_str(), baseFile.c_str(), titlesPath.c_str())};
     m_pDS->query(sql);
     if (!m_pDS->eof())
       return GetEpisodesByFileId(m_pDS->fv("idFile").get_asInt(), episodes);
