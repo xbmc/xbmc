@@ -1731,11 +1731,10 @@ void CFileItem::SetFromSong(const CSong &song)
 }
 
 /**
-* @todo Ideally this (and SetPath) would not be available outside of construction
+* @todo Ideally SetPath would not be available outside of construction
 * for CFileItem objects, or at least restricted to essentially be equivalent
 * to construction. This would require re-formulating a bunch of CFileItem
-* construction, and also allowing CFileItemList to have its own (public)
-* SetURL() function, so for now we give direct access.
+* construction, so for now we give direct access.
 */
 const std::string& CFileItem::GetPath() const
 {
@@ -1747,11 +1746,6 @@ void CFileItem::SetPath(std::string path)
   std::unique_lock lock(m_urlMutex);
   m_strPath = std::move(path);
   m_urlPathValid.store(false, std::memory_order_release);
-}
-
-void CFileItem::SetURL(const CURL& url)
-{
-  SetPath(url.Get());
 }
 
 const CURL& CFileItem::GetCachedURL(CURL& url,
