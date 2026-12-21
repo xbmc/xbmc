@@ -187,3 +187,22 @@ TEST(TestJSONVariantParser, CanParseArray)
   ASSERT_TRUE(variant[0]["foo"].isString());
   ASSERT_STREQ("bar", variant[0]["foo"].asString().c_str());
 }
+
+TEST(TestJSONVariantParser, BoundsContainerDepth)
+{
+  CVariant variant;
+  ASSERT_TRUE(CJSONVariantParser::Parse("[0]", variant, 1));
+  EXPECT_FALSE(CJSONVariantParser::Parse("[[0]]", variant, 1));
+
+  ASSERT_TRUE(CJSONVariantParser::Parse("{\"a\":0}", variant, 1));
+  EXPECT_FALSE(CJSONVariantParser::Parse("{\"a\":{\"b\":0}}", variant, 1));
+
+  ASSERT_TRUE(CJSONVariantParser::Parse("[[0]]", variant, 2));
+  EXPECT_FALSE(CJSONVariantParser::Parse("[[[0]]]", variant, 2));
+
+  ASSERT_TRUE(CJSONVariantParser::Parse("{\"a\":{\"b\":0}}", variant, 2));
+  EXPECT_FALSE(CJSONVariantParser::Parse("{\"a\":{\"b\":{\"c\":0}}}", variant, 2));
+
+  const std::string deepArray = std::string(1000, '[') + "0" + std::string(1000, ']');
+  ASSERT_TRUE(CJSONVariantParser::Parse(deepArray, variant));
+}

@@ -113,6 +113,7 @@ public:
   void RunScript(WebViewId view, const std::string& script);
 
 private:
+  void OnEngineReady() override {}
   void OnViewCreated(WebViewId view) override;
   void OnViewUnavailable(WebViewId view, const std::string& reason) override;
   void OnViewClosed(WebViewId view) override;

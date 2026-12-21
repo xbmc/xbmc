@@ -1,4 +1,6 @@
-set(SOURCES TestWebKeyRouter.cpp
+set(SOURCES TestWebChannel.cpp
+            TestWebChannelStream.cpp
+            TestWebKeyRouter.cpp
             TestWebPageGeometry.cpp
             TestWebViewManager.cpp)
 

@@ -13,7 +13,7 @@
 class CJSONVariantParserHandler : public nlohmann::json::json_sax_t
 {
 public:
-  explicit CJSONVariantParserHandler(CVariant& parsedObject);
+  CJSONVariantParserHandler(CVariant& parsedObject, std::optional<std::size_t> maxDepth);
 
   bool null() override;
   bool binary(binary_t& b) override;
@@ -48,6 +48,7 @@ private:
   std::vector<CVariant *> m_parse;
   std::string m_key;
   CVariant m_root;
+  std::optional<std::size_t> m_maxDepth;
 
   enum class PARSE_STATUS
   {
@@ -58,9 +59,14 @@ private:
   PARSE_STATUS m_status = PARSE_STATUS::Variable;
 };
 
-CJSONVariantParserHandler::CJSONVariantParserHandler(CVariant& parsedObject)
-  : m_parsedObject(parsedObject), m_parse(), m_key()
-{ }
+CJSONVariantParserHandler::CJSONVariantParserHandler(CVariant& parsedObject,
+                                                     std::optional<std::size_t> maxDepth)
+  : m_parsedObject(parsedObject),
+    m_parse(),
+    m_key(),
+    m_maxDepth(maxDepth)
+{
+}
 
 bool CJSONVariantParserHandler::null()
 {
@@ -102,6 +108,9 @@ bool CJSONVariantParserHandler::binary(binary_t& b)
 
 bool CJSONVariantParserHandler::start_object(std::size_t elements)
 {
+  if (m_maxDepth && m_parse.size() + 1 > *m_maxDepth)
+    return false;
+
   PushObject(CVariant::VariantTypeObject);
 
   return true;
@@ -123,6 +132,9 @@ bool CJSONVariantParserHandler::end_object()
 
 bool CJSONVariantParserHandler::start_array(std::size_t elements)
 {
+  if (m_maxDepth && m_parse.size() + 1 > *m_maxDepth)
+    return false;
+
   PushObject(CVariant::VariantTypeArray);
 
   return true;
@@ -194,16 +206,20 @@ void CJSONVariantParserHandler::PopObject()
   }
 }
 
-bool CJSONVariantParser::Parse(const char* json, CVariant& data)
+bool CJSONVariantParser::Parse(const char* json,
+                               CVariant& data,
+                               std::optional<std::size_t> maxDepth)
 {
   if (json == nullptr)
     return false;
 
-  CJSONVariantParserHandler handler(data);
+  CJSONVariantParserHandler handler(data, maxDepth);
   return nlohmann::json::sax_parse(json, &handler);
 }
 
-bool CJSONVariantParser::Parse(const std::string& json, CVariant& data)
+bool CJSONVariantParser::Parse(const std::string& json,
+                               CVariant& data,
+                               std::optional<std::size_t> maxDepth)
 {
-  return Parse(json.c_str(), data);
+  return Parse(json.c_str(), data, maxDepth);
 }

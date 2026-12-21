@@ -30,6 +30,9 @@ class IWebBackendObserver
 public:
   virtual ~IWebBackendObserver() = default;
 
+  //! The engine can take views now.
+  virtual void OnEngineReady() = 0;
+
   virtual void OnViewCreated(WebViewId view) = 0;
   virtual void OnViewUnavailable(WebViewId view, const std::string& reason) = 0;
 

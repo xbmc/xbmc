@@ -10,6 +10,8 @@
 
 #include "utils/Variant.h"
 
+#include <cstddef>
+#include <optional>
 #include <string>
 
 class CJSONVariantParser
@@ -17,6 +19,10 @@ class CJSONVariantParser
 public:
   CJSONVariantParser() = delete;
 
-  static bool Parse(const char* json, CVariant& data);
-  static bool Parse(const std::string& json, CVariant& data);
+  static bool Parse(const char* json,
+                    CVariant& data,
+                    std::optional<std::size_t> maxDepth = std::nullopt);
+  static bool Parse(const std::string& json,
+                    CVariant& data,
+                    std::optional<std::size_t> maxDepth = std::nullopt);
 };
