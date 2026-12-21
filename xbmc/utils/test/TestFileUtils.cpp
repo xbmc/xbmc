@@ -25,8 +25,7 @@ TEST(TestFileUtils, DeleteItem_CFileItemPtr)
   ASSERT_NE(nullptr, (tmpfile = XBMC_CREATETEMPFILE("")));
   tmpfilepath = XBMC_TEMPFILEPATH(tmpfile);
 
-  CFileItemPtr item(new CFileItem(tmpfilepath));
-  item->SetPath(tmpfilepath);
+  CFileItemPtr item(new CFileItem(tmpfilepath, tmpfilepath));
   item->SetFolder(false);
   item->Select(true);
   tmpfile->Close();  //Close tmpfile before we try to delete it

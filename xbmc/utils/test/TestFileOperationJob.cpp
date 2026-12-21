@@ -26,8 +26,7 @@ TEST(TestFileOperationJob, ActionCopy)
   tmpfilepath = XBMC_TEMPFILEPATH(tmpfile);
   tmpfile->Close();
 
-  CFileItemPtr item(new CFileItem(tmpfilepath));
-  item->SetPath(tmpfilepath);
+  CFileItemPtr item(new CFileItem(tmpfilepath, tmpfilepath));
   item->SetFolder(false);
   item->Select(true);
   items.Add(item);
@@ -60,8 +59,7 @@ TEST(TestFileOperationJob, ActionMove)
   tmpfilepath = XBMC_TEMPFILEPATH(tmpfile);
   tmpfile->Close();
 
-  CFileItemPtr item(new CFileItem(tmpfilepath));
-  item->SetPath(tmpfilepath);
+  CFileItemPtr item(new CFileItem(tmpfilepath, tmpfilepath));
   item->SetFolder(false);
   item->Select(true);
   items.Add(item);
@@ -96,8 +94,7 @@ TEST(TestFileOperationJob, ActionDelete)
   tmpfilepath = XBMC_TEMPFILEPATH(tmpfile);
   tmpfile->Close();
 
-  CFileItemPtr item(new CFileItem(tmpfilepath));
-  item->SetPath(tmpfilepath);
+  CFileItemPtr item(new CFileItem(tmpfilepath, tmpfilepath));
   item->SetFolder(false);
   item->Select(true);
   items.Add(item);
@@ -121,8 +118,7 @@ TEST(TestFileOperationJob, ActionDelete)
   EXPECT_FALSE(XFILE::CFile::Exists(tmpfilepath));
 
   items.Clear();
-  CFileItemPtr item2(new CFileItem(destfile));
-  item2->SetPath(destfile);
+  CFileItemPtr item2(new CFileItem(destfile, destfile));
   item2->SetFolder(false);
   item2->Select(true);
   items.Add(item2);
@@ -148,8 +144,7 @@ TEST(TestFileOperationJob, ActionReplace)
   tmpfilepath = XBMC_TEMPFILEPATH(tmpfile);
   tmpfile->Close();
 
-  CFileItemPtr item(new CFileItem(tmpfilepath));
-  item->SetPath(tmpfilepath);
+  CFileItemPtr item(new CFileItem(tmpfilepath, tmpfilepath));
   item->SetFolder(false);
   item->Select(true);
   items.Add(item);
@@ -196,8 +191,7 @@ TEST(TestFileOperationJob, ActionCreateFolder)
   destpath += ".createfolder";
   ASSERT_FALSE(XFILE::CFile::Exists(destpath));
 
-  CFileItemPtr item(new CFileItem(destpath));
-  item->SetPath(destpath);
+  CFileItemPtr item(new CFileItem(destpath, destpath));
   item->SetFolder(true);
   item->Select(true);
   items.Add(item);
@@ -232,8 +226,7 @@ TEST(TestFileOperationJob, ActionDeleteFolder)
   destpath += ".deletefolder";
   ASSERT_FALSE(XFILE::CFile::Exists(destpath));
 
-  CFileItemPtr item(new CFileItem(destpath));
-  item->SetPath(destpath);
+  CFileItemPtr item(new CFileItem(destpath, destpath));
   item->SetFolder(true);
   item->Select(true);
   items.Add(item);
@@ -264,8 +257,7 @@ TEST(TestFileOperationJob, GetFunctions)
   tmpfilepath = XBMC_TEMPFILEPATH(tmpfile);
   tmpfile->Close();
 
-  CFileItemPtr item(new CFileItem(tmpfilepath));
-  item->SetPath(tmpfilepath);
+  CFileItemPtr item(new CFileItem(tmpfilepath, tmpfilepath));
   item->SetFolder(false);
   item->Select(true);
   items.Add(item);
@@ -299,8 +291,7 @@ TEST(TestFileOperationJob, ExternalProgressBarStaysOpen)
   tmpfile->Close();
 
   CFileItemList items;
-  CFileItemPtr item(new CFileItem(tmpfilepath));
-  item->SetPath(tmpfilepath);
+  CFileItemPtr item(new CFileItem(tmpfilepath, tmpfilepath));
   item->SetFolder(false);
   item->Select(true);
   items.Add(item);
