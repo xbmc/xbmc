@@ -319,11 +319,15 @@ void CVideoPlayerAudio::Process()
                 m_messageQueue.GetLevel(), m_audioSink.GetDelay());
 
       double delay = m_audioSink.GetDelay();
-      if (pts > m_audioClock - delay + 0.5 * DVD_TIME_BASE)
+      const bool flush{pts > m_audioClock - delay + 0.5 * DVD_TIME_BASE};
+      if (flush)
       {
         m_audioSink.Flush();
       }
-      m_audioClock = pts + delay;
+      // Keep the stream's own clock once it has had a timestamp: flushing the sink
+      // does not discard decoded or queued packets
+      if (!m_hasAudioTimestamp)
+        m_audioClock = pts + (flush ? m_audioSink.GetDelay() : delay);
       if (m_speed != DVD_PLAYSPEED_PAUSE)
         m_audioSink.Resume();
       m_syncState = IDVDStreamPlayer::SYNC_INSYNC;
