@@ -108,12 +108,14 @@ void CGUIDialogExtendedProgressBar::OnWindowLoaded()
     CServiceBroker::GetAppMessenger()->PostMsg(TMSG_GUI_DIALOG_OPEN, GetID());
 }
 
-void CGUIDialogExtendedProgressBar::Process(unsigned int currentTime, CDirtyRegionList &dirtyregions)
+void CGUIDialogExtendedProgressBar::DoProcess(unsigned int currentTime,
+                                              CDirtyRegionList& dirtyregions)
 {
+  // ahead of the dirty check, so a finished handle is seen with smartredraw too
   if (m_active)
     UpdateState(currentTime);
 
-  CGUIDialog::Process(currentTime, dirtyregions);
+  CGUIDialog::DoProcess(currentTime, dirtyregions);
 }
 
 void CGUIDialogExtendedProgressBar::UpdateState(unsigned int currentTime)

@@ -48,7 +48,7 @@ public:
   CGUIDialogExtendedProgressBar(void);
   ~CGUIDialogExtendedProgressBar(void) override = default;
   bool OnMessage(CGUIMessage& message) override;
-  void Process(unsigned int currentTime, CDirtyRegionList &dirtyregions) override;
+  void DoProcess(unsigned int currentTime, CDirtyRegionList& dirtyregions) override;
 
   CGUIDialogProgressBarHandle *GetHandle(const std::string &strTitle);
 
