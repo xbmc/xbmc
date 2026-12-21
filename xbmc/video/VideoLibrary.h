@@ -88,7 +88,7 @@ void GetEpisodesByBasePath(const std::string& path,
                            std::vector<CVideoInfoTag>& episodes,
                            int idShow);
 
-void GetEpisodesByBlurayPath(const std::string& path, std::vector<CVideoInfoTag>& episodes);
+void GetEpisodesByDiscPath(const std::string& path, std::vector<CVideoInfoTag>& episodes);
 
 void GetEpisodesByFile(const std::string& strFilenameAndPath, std::vector<CVideoInfoTag>& episodes);
 

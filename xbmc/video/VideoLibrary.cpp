@@ -112,9 +112,9 @@ void GetEpisodesByBasePath(const std::string& path,
   WithDatabase([&](CVideoDatabase& db) { db.GetEpisodesByBasePath(path, episodes, idShow); });
 }
 
-void GetEpisodesByBlurayPath(const std::string& path, std::vector<CVideoInfoTag>& episodes)
+void GetEpisodesByDiscPath(const std::string& path, std::vector<CVideoInfoTag>& episodes)
 {
-  WithDatabase([&](CVideoDatabase& db) { db.GetEpisodesByBlurayPath(path, episodes); });
+  WithDatabase([&](CVideoDatabase& db) { db.GetEpisodesByDiscPath(path, episodes); });
 }
 
 void GetEpisodesByFile(const std::string& strFilenameAndPath, std::vector<CVideoInfoTag>& episodes)

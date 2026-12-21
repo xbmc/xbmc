@@ -643,6 +643,27 @@ TEST_F(TestVideoDatabase, RecentlyAddedListsTheNewestFirstUpToTheLimit)
   EXPECT_FALSE(m_db.GetRecentlyAdded(KODI::MEDIA::TYPE::TV_SHOW, shows));
 }
 
+TEST_F(TestVideoDatabase, AnEpisodeOnADiscIsFoundByTheDiscFileOrATitleOfTheDisc)
+{
+  const int idShow{AddTvShow("/tv/Show/")};
+  ASSERT_GT(AddEpisode(idShow, "/tv/Show/D1/BDMV/index.bdmv", 1), 0);
+  ASSERT_GT(AddEpisode(idShow, "bluray://%2ftv%2fShow%2fD2%2f/BDMV/PLAYLIST/00800.mpls", 2), 0);
+
+  std::vector<CVideoInfoTag> unplayed;
+  m_db.GetEpisodesByDiscPath("bluray://%2ftv%2fShow%2fD1%2f/root/episode/1/1", unplayed);
+  ASSERT_EQ(1u, unplayed.size());
+  EXPECT_EQ(1, unplayed[0].m_iEpisode);
+
+  std::vector<CVideoInfoTag> played;
+  m_db.GetEpisodesByDiscPath("bluray://%2ftv%2fShow%2fD2%2f/root/episode/1/2", played);
+  ASSERT_EQ(1u, played.size());
+  EXPECT_EQ(2, played[0].m_iEpisode);
+
+  std::vector<CVideoInfoTag> otherDisc;
+  m_db.GetEpisodesByDiscPath("bluray://%2ftv%2fShow%2fD3%2f/root/episode/1/1", otherDisc);
+  EXPECT_TRUE(otherDisc.empty());
+}
+
 TEST_F(TestVideoDatabase, TotalsCountWhatHasBeenWatched)
 {
   ASSERT_GT(AddMovie("/movies/one.mkv"), 0);
