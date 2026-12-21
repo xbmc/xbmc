@@ -21,6 +21,7 @@
 #include "addons/Skin.h"
 #include "addons/SkinResource.h"
 #include "addons/UISoundsResource.h"
+#include "addons/WebApp.h"
 #include "addons/WebEngine.h"
 #include "addons/Webinterface.h"
 #include "addons/addoninfo/AddonInfo.h"
@@ -87,8 +88,9 @@ AddonPtr CAddonBuilder::Generate(const AddonInfoPtr& info, AddonType type)
     case AddonType::SUBTITLE_MODULE:
     case AddonType::SCRIPT_WEATHER:
     case AddonType::WEBAPP_MODULE:
-    case AddonType::WEBAPP:
       return std::make_shared<CAddon>(info, type);
+    case AddonType::WEBAPP:
+      return std::make_shared<CWebApp>(info);
     case AddonType::WEB_ENGINE:
       return std::make_shared<CWebEngine>(info);
     case AddonType::WEB_INTERFACE:

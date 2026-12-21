@@ -31,6 +31,7 @@ set(SOURCES Addon.cpp
             UISoundsResource.cpp
             VFSEntry.cpp
             Visualization.cpp
+            WebApp.cpp
             WebEngine.cpp
             Webinterface.cpp)
 
@@ -75,6 +76,7 @@ set(HEADERS Addon.h
             UISoundsResource.h
             VFSEntry.h
             Visualization.h
+            WebApp.h
             WebEngine.h
             Webinterface.h)
 
