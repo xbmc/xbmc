@@ -1,4 +1,5 @@
 xbmc/filesystem                         filesystem
 xbmc/filesystem/bluray                  filesystem/bluray
+xbmc/filesystem/dvd                     filesystem/dvd
 xbmc/filesystem/MusicDatabaseDirectory  filesystem/musicdatabase
 xbmc/filesystem/VideoDatabaseDirectory  filesystem/videodatabase
