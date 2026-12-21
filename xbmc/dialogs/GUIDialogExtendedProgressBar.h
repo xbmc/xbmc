@@ -51,6 +51,7 @@ public:
   CGUIDialogProgressBarHandle *GetHandle(const std::string &strTitle);
 
 protected:
+  void OnWindowLoaded() override;
   void UpdateState(unsigned int currentTime);
 
   CCriticalSection                           m_critSection;
