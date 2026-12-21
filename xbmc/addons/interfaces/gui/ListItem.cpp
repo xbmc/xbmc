@@ -56,14 +56,10 @@ KODI_GUI_LISTITEM_HANDLE Interface_GUIListItem::create(KODI_HANDLE kodiBase,
     return nullptr;
   }
 
-  auto* fileItem{new CFileItem()};
-  auto* item{new std::shared_ptr<CFileItem>(fileItem)};
-  if (label)
-    item->get()->SetLabel(label);
+  auto* item{new std::shared_ptr<CFileItem>(
+      std::make_shared<CFileItem>(path ? path : "", label ? label : ""))};
   if (label2)
     item->get()->SetLabel2(label2);
-  if (path)
-    item->get()->SetPath(path);
 
   return item;
 }
@@ -287,7 +283,8 @@ void Interface_GUIListItem::set_path(KODI_HANDLE kodiBase,
   }
 
   Interface_GUIGeneral::lock();
-  item->get()->SetPath(path);
+  // replaced in place, as the item can be listed already
+  *item->get() = CFileItem{*item->get(), path};
   Interface_GUIGeneral::unlock();
 }
 
