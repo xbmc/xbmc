@@ -45,6 +45,7 @@
 #include "utils/StringUtils.h"
 #include "utils/SystemInfo.h"
 #include "utils/TimeUtils.h"
+#include "web/WebApp.h"
 #include "windowing/WinSystem.h"
 #include "windows/GUIMediaWindow.h"
 
@@ -686,6 +687,9 @@ bool CSystemGUIInfo::GetBool(bool& value,
       return true;
     case SYSTEM_SUPPORTS_CPU_USAGE:
       value = CServiceBroker::GetCPUInfo()->SupportsCPUUsage();
+      return true;
+    case SYSTEM_SUPPORTS_WEB_APPS:
+      value = KODI::WEB::WebAppsSupported();
       return true;
     case SYSTEM_GET_BOOL:
       value = CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(info.GetData3());

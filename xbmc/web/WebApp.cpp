@@ -13,9 +13,11 @@
 #include "addons/AddonManager.h"
 #include "addons/addoninfo/AddonInfo.h"
 #include "addons/addoninfo/AddonType.h"
+#include "application/ApplicationComponents.h"
 #include "filesystem/File.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
+#include "web/WebViewManager.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -52,6 +54,16 @@ unsigned int ViewportSize(const ADDON::CExtValues& values, const std::string& at
   return static_cast<unsigned int>(std::max(values.GetValue(attribute).asInteger(), 0));
 }
 } // namespace
+
+bool WebAppsSupported(const CWebViewManager& manager)
+{
+  return manager.CanShowViews();
+}
+
+bool WebAppsSupported()
+{
+  return WebAppsSupported(*CServiceBroker::GetAppComponents().GetComponent<CWebViewManager>());
+}
 
 std::string WebAppElement(const ADDON::CAddonType& type,
                           const std::string& element,

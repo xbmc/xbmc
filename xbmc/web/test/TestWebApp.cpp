@@ -16,9 +16,13 @@
 #include "utils/URIUtils.h"
 #include "utils/XBMCTinyXML2.h"
 #include "web/WebApp.h"
+#include "web/WebViewManager.h"
+#include "web/test/FakePageLayer.h"
+#include "web/test/FakeWebBackend.h"
 
 #include <memory>
 #include <string>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -119,4 +123,27 @@ TEST_F(TestWebApp, AUserScriptOfAModuleTheAppDoesNotImportIsRefused)
   std::string failed;
   EXPECT_FALSE(WebAppViewSetup(*webapp, setup, failed));
   EXPECT_EQ("webapp.module.test/" + URIUtils::GetFileName(m_path), failed);
+}
+
+TEST(TestWebAppsSupported, NeedABackendWhosePagesTheWindowSystemShows)
+{
+  using namespace KODI::WINDOWING;
+  ForgetStorageProfiles();
+  CWebViewManager manager;
+  EXPECT_FALSE(WebAppsSupported(manager));
+
+  auto backend = std::make_unique<CFakeWebBackend>();
+  CFakeWebBackend* fake = backend.get();
+  auto pageLayers = std::make_shared<CFakePageLayers>();
+  pageLayers->m_caps = {};
+  ASSERT_TRUE(manager.Start(std::move(backend), pageLayers));
+  EXPECT_FALSE(WebAppsSupported(manager));
+  pageLayers->m_caps.buffers = {PageBufferKind::DMA_BUF};
+  EXPECT_TRUE(WebAppsSupported(manager));
+  fake->m_pageSource = {NativeViewKind::NSVIEW, {}};
+  EXPECT_FALSE(WebAppsSupported(manager));
+  pageLayers->m_caps.nativeViews = {NativeViewKind::NSVIEW};
+  EXPECT_TRUE(WebAppsSupported(manager));
+  manager.Stop();
+  EXPECT_FALSE(WebAppsSupported(manager));
 }

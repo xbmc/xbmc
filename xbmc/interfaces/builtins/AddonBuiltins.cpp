@@ -12,6 +12,7 @@
 #include "GUIPassword.h"
 #include "GUIUserMessages.h"
 #include "ServiceBroker.h"
+#include "addons/Addon.h"
 #include "addons/AddonInstaller.h"
 #include "addons/AddonManager.h"
 #include "addons/AddonSystemSettings.h"
@@ -22,6 +23,11 @@
 #include "addons/gui/GUIDialogAddonSettings.h"
 #include "addons/gui/GUIWindowAddonBrowser.h"
 #include "application/Application.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPlayer.h"
+#include "application/ApplicationPowerHandling.h"
+#include "cores/WebPlayer/WebPlayerDefs.h"
+#include "dialogs/GUIDialogKaiToast.h"
 #include "filesystem/PluginDirectory.h"
 #include "games/tags/GameInfoTag.h"
 #include "guilib/GUIComponent.h"
@@ -30,9 +36,12 @@
 #include "language/LanguageLoader.h"
 #include "messaging/helpers/DialogHelper.h"
 #include "playlists/PlayListTypes.h"
+#include "resources/LocalizeStrings.h"
+#include "resources/ResourcesComponent.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
+#include "web/WebApp.h"
 
 #include <memory>
 
@@ -107,7 +116,7 @@ static int RunPlugin(const std::vector<std::string>& params)
 template<bool OnlyApple = false>
 static int RunScript(const std::vector<std::string>& params);
 
-/*! \brief Run a script, plugin or game add-on.
+/*! \brief Run a script, plugin, game or web app add-on.
  *  \param params The parameters.
  *  \details params[0] = add-on id.
  *           params[1] is blank for no add-on parameters
@@ -115,6 +124,7 @@ static int RunScript(const std::vector<std::string>& params);
  *           params[1] = add-on parameters in url format
  *           or
  *           params[1,...] = additional parameters in format param=value.
+ *           For a web app, params[1] = the URL to open in place of its start URL.
  */
 static int RunAddon(const std::vector<std::string>& params)
 {
@@ -179,6 +189,42 @@ static int RunAddon(const std::vector<std::string>& params)
       // re-parse it with CUtil::SplitParams, which ends a parameter at any comma not inside
       // quotes.
       RunScript(params);
+    }
+    else if (addonMgr.GetAddon(addonid, addon, AddonType::WEBAPP, OnlyEnabled::CHOICE_YES))
+    {
+      if (!WEB::WebAppsSupported())
+      {
+        CLog::Log(LOGERROR, "RunAddon cannot open {}: web apps are not available", addonid);
+        const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+        CGUIDialogKaiToast::QueueNotification(
+            CGUIDialogKaiToast::Error, StringUtils::Format(strings.Get(13329), addon->Name()),
+            strings.Get(40260));
+        return false;
+      }
+
+      addonMgr.UpdateLastUsed(addonid);
+      auto& components = CServiceBroker::GetAppComponents();
+      const auto appPlayer = components.GetComponent<CApplicationPlayer>();
+      const auto appPower = components.GetComponent<CApplicationPowerHandling>();
+      appPower->ResetScreenSaver();
+      appPower->WakeUpScreenSaverAndDPMS();
+      // a web app already shown comes back as it was
+      if (params.size() < 2 && appPlayer->IsWebPlaying() &&
+          g_application.CurrentFileItem().GetProperty(WEB::PROPERTY_PROFILE).asString() == addonid)
+      {
+        CServiceBroker::GetGUI()->GetWindowManager().SwitchToFullScreen();
+        return 0;
+      }
+
+      const auto webapp = std::static_pointer_cast<CAddon>(addon);
+      CFileItem item(params.size() >= 2 ? params[1] : WEB::WebAppStartUrl(*webapp), false);
+      item.SetLabel(addon->Name());
+      item.SetProperty(WEB::PROPERTY_PROFILE, addonid);
+      if (!g_application.PlayMedia(item, WEB::PLAYER_NAME, PLAYLIST::Id::TYPE_NONE))
+      {
+        CLog::Log(LOGERROR, "RunAddon could not open {}", addonid);
+        return false;
+      }
     }
     else if (addonMgr.GetAddon(addonid, addon, AddonType::GAMEDLL, OnlyEnabled::CHOICE_YES))
     {

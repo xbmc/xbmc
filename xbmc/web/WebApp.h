@@ -20,6 +20,14 @@ class CAddonType;
 
 namespace KODI::WEB
 {
+class CWebViewManager;
+
+//! \brief Whether web apps can be played: a backend runs whose pages the window system shows, see
+//! CWebViewManager::CanShowViews()
+bool WebAppsSupported(const CWebViewManager& manager);
+
+//! \brief WebAppsSupported() with Kodi's web view manager
+bool WebAppsSupported();
 
 //! \brief The text of the first \p element of a web app's manifest whose id is \p id
 std::string WebAppElement(const ADDON::CAddonType& type,
