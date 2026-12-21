@@ -78,6 +78,7 @@
 #include "view/GUIViewState.h"
 
 #include <algorithm>
+#include <map>
 #include <optional>
 #include <utility>
 
@@ -2058,9 +2059,9 @@ void CGUIMediaWindow::OnFilterItems(const std::string &filter)
 
   // apply the "filter" option to any folder item so that
   // the filter can be passed down to the sub-directory
-  for (int index = 0; index < m_vecItems->Size(); index++)
+  std::map<std::shared_ptr<CFileItem>, std::shared_ptr<CFileItem>> replacedItems;
+  for (auto& pItem : *m_vecItems)
   {
-    CFileItemPtr pItem = m_vecItems->Get(index);
     // if the item is a folder we need to copy the path of
     // the filtered item to be able to keep the applied filters
     if (pItem->IsFolder())
@@ -2073,7 +2074,23 @@ void CGUIMediaWindow::OnFilterItems(const std::string &filter)
         itemUrl.SetOption("filter", filterOption);
       else
         itemUrl.RemoveOption("filter");
-      pItem->SetPath(itemUrl.Get());
+      const std::string path{itemUrl.Get()};
+      if (path != pItem->GetPath())
+      {
+        auto newItem{std::make_shared<CFileItem>(*pItem, path)};
+        replacedItems.emplace(pItem, newItem);
+        pItem = std::move(newItem);
+      }
+    }
+  }
+
+  // the unfiltered items share their instances with the filtered ones
+  if (!replacedItems.empty())
+  {
+    for (auto& pItem : *m_unfilteredItems)
+    {
+      if (const auto it{replacedItems.find(pItem)}; it != replacedItems.end())
+        pItem = it->second;
     }
   }
 
