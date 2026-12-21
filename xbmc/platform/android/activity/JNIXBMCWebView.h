@@ -74,6 +74,7 @@ private:
   static jboolean _selectsLikeEnter(JNIEnv* env, jclass clazz, jint keyCode);
   static void _forwardKey(JNIEnv* env, jclass clazz, jint keyCode, jint metaState, jboolean up);
   static void _setTopLayerSurface(JNIEnv* env, jclass clazz, jobject surface);
+  static void _storageCleared(JNIEnv* env, jclass clazz, jstring storageProfile);
   static void _log(JNIEnv* env, jclass clazz, jstring message);
 };
 
