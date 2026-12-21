@@ -134,7 +134,6 @@ public:
   CGUIListItem* Clone() const override { return new CFileItem(*this); }
 
   const CURL& GetURL() const;
-  void SetURL(const CURL& url);
   bool IsURL(const CURL& url) const;
   const std::string& GetPath() const;
   void SetPath(std::string path);

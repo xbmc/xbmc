@@ -59,6 +59,11 @@ CFileItemList::~CFileItemList()
   Clear();
 }
 
+void CFileItemList::SetURL(const CURL& url)
+{
+  SetPath(url.Get());
+}
+
 CFileItemPtr CFileItemList::operator[](int iItem) const
 {
   return Get(iItem);
