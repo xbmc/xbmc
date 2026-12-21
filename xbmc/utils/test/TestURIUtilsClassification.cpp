@@ -54,6 +54,7 @@ const std::array Predicates{
     Predicate{"IsDVD", URIUtils::IsDVD, nullptr, true},
     Predicate{"IsDVDFile", URIUtils::IsDVDFile, [](const CURL& url) { return url.IsDVDFile(); }},
     Predicate{"IsDiscImage", URIUtils::IsDiscImage, [](const CURL& url) { return url.IsDiscImage(); }},
+    Predicate{"IsDiscUrl", URIUtils::IsDiscUrl, [](const CURL& url) { return url.IsDiscUrl(); }},
     Predicate{"IsFTP", URIUtils::IsFTP},
     Predicate{"IsFavourite", URIUtils::IsFavourite, [](const CURL& url) { return url.IsFavourite(); }},
     Predicate{"IsHD", URIUtils::IsHD},
@@ -154,7 +155,7 @@ const PathKind PathKinds[] = {
     {"/home/user/movies/movie.iso", {"IsDiscImage", "IsHD"}},
     {"/home/user/BDMV/index.bdmv", {"IsBDFile", "IsHD"}},
     {"/home/user/VIDEO_TS/VIDEO_TS.IFO", {"IsDVDFile", "IsHD"}},
-    {"bluray://udf%3a%2f%2fsmb%253a%252f%252fsomepath%252fpath%252fmovie.iso%2f/BDMV/PLAYLIST/00800.mpls", {"IsBlurayPath", "HasParentInHostname", "IsSmb", "IsNetworkFilesystem", "IsURL"}},
+    {"bluray://udf%3a%2f%2fsmb%253a%252f%252fsomepath%252fpath%252fmovie.iso%2f/BDMV/PLAYLIST/00800.mpls", {"IsBlurayPath", "IsDiscUrl", "HasParentInHostname", "IsSmb", "IsNetworkFilesystem", "IsURL"}},
     {"udf://%2fhome%2fuser%2fmovie.iso/VIDEO_TS/VIDEO_TS.IFO", {"IsDVDFile", "HasParentInHostname", "IsHD", "IsURL"}},
     {"iso9660://%2fhome%2fuser%2fmovie.iso/VIDEO_TS/VIDEO_TS.IFO", {"IsISO9660", "IsDVDFile", "HasParentInHostname", "IsHD", "IsURL"}},
     {"cdda://local/01.cdda", {"IsCDDA", "IsURL"}},
@@ -208,6 +209,11 @@ const PredicateExample PredicateExamples[] = {
     {"IsDVD", "udf://path/in/video_ts.ifo", true},
     {"IsDVD", "dvd://1", true},
 #endif
+    {"IsDiscUrl", "bluray://path/to/file", true},
+    {"IsDiscUrl", "bluray://path/menu", true},
+    // A dvd:// path with no disc in its host names the drive
+    {"IsDiscUrl", "dvd://1", false},
+    {"IsDiscUrl", "dvd://", false},
     {"IsFTP", "ftp://path/in/ftp", true},
     {"IsHD", "/path/to/file", true},
     {"IsHD", "file:///path/to/file", true},

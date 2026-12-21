@@ -127,7 +127,7 @@ public:
 
   static bool IsDiscPath(const std::string& path);
 
-  /*! \brief Given a bluray:// path or disc file path (index.bdmv/video_ts.ifo), return the base .ISO or folder
+  /*! \brief Given a disc url or disc file path (index.bdmv/video_ts.ifo), return the base .ISO or folder
    containing the disc file structure.
    \param file source path.
    \return the base .ISO or folder containing the disc file structure.
@@ -135,7 +135,7 @@ public:
    */
   static std::string GetDiscBase(const std::string& file);
 
-  /*! \brief Given a bluray:// path or disc file path (index.bdmv/video_ts.ifo), return the folder
+  /*! \brief Given a disc url or disc file path (index.bdmv/video_ts.ifo), return the folder
    containing the disc file structure or ISO.
    \param file source path.
    \return the folder containing the .ISO or disc file structure.
@@ -155,8 +155,8 @@ public:
    */
   static std::string GetDiscFile(const std::string& path);
 
-  /*! \brief Given a bluray:// path, return the underlying file path (eg. smb://, udf:// etc..)
-   \param url CURL containing bluray:// path.
+  /*! \brief Given a disc url, return the underlying file path (eg. smb://, udf:// etc..)
+   \param url the disc url.
    \return return the underlying file path.
    */
   static std::string GetDiscUnderlyingFile(const CURL& url);
@@ -361,6 +361,13 @@ public:
   static bool IsDiscImageStack(const std::string& file);
   static bool IsBlurayPath(const std::string& strFile);
   static bool IsBlurayMenuPath(const std::string& file);
+
+  /*! \brief Determines if a path is a disc url, which names a disc and a title or menu on it
+   (eg. bluray://)
+   \param path path for determination.
+   \return true if path is a disc url
+   */
+  static bool IsDiscUrl(const std::string& path);
 
   /*! \brief Determines if a file is from optical media (ie. index.bdmv, video_ts.ifo etc..)
    \param file file path for determination.

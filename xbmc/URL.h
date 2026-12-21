@@ -284,6 +284,7 @@ public:
   bool IsMusicDb() const;
   bool IsVideoDb() const;
   bool IsBlurayPath() const;
+  bool IsDiscUrl() const;
   bool IsAndroidApp() const;
   bool IsLibraryFolder() const;
   bool IsUPnP() const;
