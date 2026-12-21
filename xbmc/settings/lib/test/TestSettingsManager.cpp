@@ -308,3 +308,20 @@ TEST(TestSettingsManager, AWriteDuringARejectedChangeIsNotLost)
   EXPECT_TRUE(secondResult);
   EXPECT_EQ(1, setting->GetValue()) << "the second write reported success but did not survive";
 }
+
+TEST(TestSettingsManager, HasCallbackBesides)
+{
+  CSettingsManager manager;
+  ISettingCallback window;
+  ISettingCallback handler;
+
+  manager.RegisterCallback(&window, {"test.action"});
+  EXPECT_FALSE(manager.HasCallbackBesides("test.action", &window));
+  EXPECT_FALSE(manager.HasCallbackBesides("test.other", &window));
+
+  manager.RegisterCallback(&handler, {"test.action"});
+  EXPECT_TRUE(manager.HasCallbackBesides("test.action", &window));
+
+  manager.UnregisterCallback(&handler);
+  EXPECT_FALSE(manager.HasCallbackBesides("test.action", &window));
+}
