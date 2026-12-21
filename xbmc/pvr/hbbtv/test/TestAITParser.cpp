@@ -292,3 +292,116 @@ TEST(TestAITParser, RejectsDataOfAnotherLength)
   EXPECT_FALSE(Parse(data, section));
   EXPECT_FALSE(CAITParser::Parse(data.data(), 8, section));
 }
+
+// An XML AIT in the syntax of ETSI TS 102 809, 5.4, with an HbbTV and an HTML5 instance.
+constexpr const char* XML_AIT = R"(<?xml version="1.0" encoding="UTF-8"?>
+<mhp:ServiceDiscovery xmlns:mhp="urn:dvb:mhp:2009"
+                      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <mhp:ApplicationDiscovery DomainName="example.org">
+    <mhp:ApplicationList>
+      <mhp:Application>
+        <mhp:appName Language="eng">News</mhp:appName>
+        <mhp:applicationIdentifier>
+          <mhp:orgId>17</mhp:orgId>
+          <mhp:appId>2</mhp:appId>
+        </mhp:applicationIdentifier>
+        <mhp:applicationDescriptor>
+          <mhp:type><mhp:OtherApp>application/vnd.hbbtv.xhtml+xml</mhp:OtherApp></mhp:type>
+          <mhp:controlCode>AUTOSTART</mhp:controlCode>
+          <mhp:visibility>NOT_VISIBLE_USERS</mhp:visibility>
+          <mhp:serviceBound>false</mhp:serviceBound>
+          <mhp:priority>1a</mhp:priority>
+          <mhp:version>1</mhp:version>
+        </mhp:applicationDescriptor>
+        <mhp:applicationUsageDescriptor>
+          <mhp:ApplicationUsage>urn:dvb:mhp:2009:digitalText</mhp:ApplicationUsage>
+        </mhp:applicationUsageDescriptor>
+        <mhp:applicationTransport xsi:type="mhp:HTTPTransportType">
+          <mhp:URLBase>https://example.org/</mhp:URLBase>
+        </mhp:applicationTransport>
+        <mhp:applicationLocation>news/index.html?id=1</mhp:applicationLocation>
+      </mhp:Application>
+      <mhp:Application>
+        <mhp:appName Language="eng">News</mhp:appName>
+        <mhp:applicationIdentifier>
+          <mhp:orgId>17</mhp:orgId>
+          <mhp:appId>3</mhp:appId>
+        </mhp:applicationIdentifier>
+        <mhp:applicationDescriptor>
+          <mhp:type><mhp:OtherApp>text/html</mhp:OtherApp></mhp:type>
+          <mhp:controlCode>PRESENT</mhp:controlCode>
+          <mhp:priority>1</mhp:priority>
+          <mhp:version>1</mhp:version>
+        </mhp:applicationDescriptor>
+        <mhp:applicationTransport xsi:type="mhp:HTTPTransportType">
+          <mhp:URLBase>https://example.org/</mhp:URLBase>
+        </mhp:applicationTransport>
+        <mhp:applicationLocation>web/</mhp:applicationLocation>
+      </mhp:Application>
+    </mhp:ApplicationList>
+  </mhp:ApplicationDiscovery>
+</mhp:ServiceDiscovery>
+)";
+
+TEST(TestAITParser, ParsesXmlAit)
+{
+  CAITSection section;
+  ASSERT_TRUE(CAITParser::ParseXML(XML_AIT, section));
+  EXPECT_EQ(section.applicationType, 0x0010);
+  ASSERT_EQ(section.applications.size(), 1u);
+
+  const CPVRHbbTVApplication& app = section.applications[0];
+  EXPECT_EQ(app.organisationId, 17u);
+  EXPECT_EQ(app.applicationId, 2u);
+  EXPECT_EQ(app.controlCode, static_cast<uint8_t>(HbbTVControlCode::AUTOSTART));
+  EXPECT_EQ(app.visibility, 0x01);
+  EXPECT_FALSE(app.serviceBound);
+  EXPECT_EQ(app.priority, 0x1a);
+  EXPECT_EQ(app.usageType, 0x01);
+  EXPECT_EQ(app.name, "News");
+  EXPECT_EQ(app.url, "https://example.org/news/index.html?id=1");
+}
+
+TEST(TestAITParser, TakesXmlAitDefaultsWithoutPrefix)
+{
+  constexpr const char* xml = R"(<ServiceDiscovery
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <ApplicationDiscovery DomainName="example.org">
+    <ApplicationList>
+      <Application>
+        <appName>Text</appName>
+        <applicationIdentifier><orgId>4096</orgId><appId>1</appId></applicationIdentifier>
+        <applicationDescriptor>
+          <type><OtherApp>application/vnd.hbbtv.xhtml+xml</OtherApp></type>
+          <controlCode>PRESENT</controlCode>
+          <priority>2</priority>
+          <version>1</version>
+        </applicationDescriptor>
+        <applicationTransport xsi:type="HTTPTransportType">
+          <URLBase>http://example.org/text/</URLBase>
+        </applicationTransport>
+        <applicationLocation>index.html</applicationLocation>
+      </Application>
+    </ApplicationList>
+  </ApplicationDiscovery>
+</ServiceDiscovery>)";
+
+  CAITSection section;
+  ASSERT_TRUE(CAITParser::ParseXML(xml, section));
+  ASSERT_EQ(section.applications.size(), 1u);
+
+  const CPVRHbbTVApplication& app = section.applications[0];
+  EXPECT_EQ(app.organisationId, 4096u);
+  EXPECT_EQ(app.controlCode, static_cast<uint8_t>(HbbTVControlCode::PRESENT));
+  EXPECT_EQ(app.visibility, 0x03);
+  EXPECT_TRUE(app.serviceBound);
+  EXPECT_EQ(app.usageType, 0x00);
+  EXPECT_EQ(app.url, "http://example.org/text/index.html");
+}
+
+TEST(TestAITParser, RejectsOtherXml)
+{
+  CAITSection section;
+  EXPECT_FALSE(CAITParser::ParseXML("<html><body/></html>", section));
+  EXPECT_FALSE(CAITParser::ParseXML("<mhp:ServiceDiscovery", section));
+}

@@ -8,8 +8,12 @@
 
 #include "PVRHbbTV.h"
 
+#include "FileItem.h"
 #include "ServiceBroker.h"
+#include "URL.h"
+#include "addons/kodi-dev-kit/include/kodi/c-api/addon-instance/pvr/pvr_general.h"
 #include "application/ApplicationComponents.h"
+#include "filesystem/File.h"
 #include "jobs/JobManager.h"
 #include "pvr/PVRManager.h"
 #include "pvr/guilib/hbbtv/PVRGUIHbbTVBridge.h"
@@ -20,8 +24,11 @@
 #include "utils/log.h"
 #include "web/WebViewManager.h"
 
+#include <cstdint>
 #include <mutex>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 using namespace PVR;
 using namespace KODI::WEB;
@@ -36,11 +43,18 @@ CWebViewManager& Views()
 
 void CPVRHbbTV::OnSection(const CAITSection& section)
 {
+  TakeSection(section, std::nullopt);
+}
+
+void CPVRHbbTV::TakeSection(const CAITSection& section, std::optional<unsigned int> channelTable)
+{
   if (!section.currentNext)
     return;
 
   {
     std::unique_lock lock(m_critSection);
+    if (channelTable && *channelTable != m_channelTable)
+      return;
     if (m_version != section.version)
     {
       m_sections.clear();
@@ -71,15 +85,62 @@ void CPVRHbbTV::PrepareEngine(CEvent* cancel)
   Views().PrepareEngine(cancel);
 }
 
-void CPVRHbbTV::OnPlaybackStarted()
+void CPVRHbbTV::OnPlaybackStarted(const CFileItem& item)
 {
-  std::unique_lock lock(m_critSection);
-  m_avStarted = false;
+  if (EndChannelTable())
+    Clear();
+
+  const std::string url = item.HasPVRChannelInfoTag()
+                              ? item.GetProperty(PVR_STREAM_PROPERTY_AITURL).asString()
+                              : std::string();
+  unsigned int channelTable;
+  {
+    std::unique_lock lock(m_critSection);
+    m_avStarted = false;
+    m_channelTableInForce = !url.empty();
+    channelTable = m_channelTable;
+  }
+  if (url.empty())
+    return;
+
+  CServiceBroker::GetJobManager()->Submit(
+      [url, channelTable]
+      { CServiceBroker::GetPVRManager().Get<CPVRHbbTV>().LoadChannelTable(url, channelTable); });
 }
 
 void CPVRHbbTV::OnPlaybackStopped()
 {
-  CloseApplication();
+  if (EndChannelTable())
+    Clear();
+  else
+    CloseApplication();
+}
+
+bool CPVRHbbTV::EndChannelTable()
+{
+  std::unique_lock lock(m_critSection);
+  ++m_channelTable;
+  return std::exchange(m_channelTableInForce, false);
+}
+
+void CPVRHbbTV::LoadChannelTable(const std::string& url, unsigned int channelTable)
+{
+  std::vector<uint8_t> data;
+  XFILE::CFile file;
+  if (file.LoadFile(url, data) <= 0)
+  {
+    CLog::LogF(LOGERROR, "cannot load the AIT of the channel from {}", CURL::GetRedacted(url));
+    return;
+  }
+
+  const std::string_view xml(reinterpret_cast<const char*>(data.data()), data.size());
+  CAITSection section;
+  if (!CAITParser::ParseXML(xml, section))
+  {
+    CLog::LogF(LOGERROR, "the AIT of the channel at {} is no XML AIT", CURL::GetRedacted(url));
+    return;
+  }
+  TakeSection(section, channelTable);
 }
 
 void CPVRHbbTV::OnAVStarted()

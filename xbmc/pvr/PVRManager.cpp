@@ -862,7 +862,7 @@ void CPVRManager::OnPlaybackStarted(const CFileItem& item)
   m_playbackState->OnPlaybackStarted(item);
   Get<PVR::GUI::Channels>().OnPlaybackStarted(item);
   m_epgContainer->OnPlaybackStarted();
-  Get<CPVRHbbTV>().OnPlaybackStarted();
+  Get<CPVRHbbTV>().OnPlaybackStarted(item);
 }
 
 void CPVRManager::OnAVStarted()

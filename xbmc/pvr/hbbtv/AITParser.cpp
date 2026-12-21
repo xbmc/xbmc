@@ -9,9 +9,16 @@
 #include "AITParser.h"
 
 #include "utils/Crc32.h"
+#include "utils/StringUtils.h"
+#include "utils/XBMCTinyXML2.h"
 
 #include <algorithm>
+#include <array>
+#include <cstdlib>
 #include <functional>
+#include <optional>
+#include <string>
+#include <utility>
 
 using namespace PVR;
 
@@ -158,6 +165,133 @@ std::string SelectUrlBase(const std::vector<TransportProtocol>& protocols,
   }
   return protocols.empty() ? std::string() : protocols.front().urlBase;
 }
+
+// The XML encoding of ETSI TS 102 809, 5.4, with the values of 5.4.4.5, 5.4.4.13 and table 12
+constexpr uint16_t AIT_APPLICATION_TYPE_HBBTV = 0x0010;
+constexpr std::string_view HBBTV_MIME_TYPE = "application/vnd.hbbtv.xhtml+xml";
+constexpr std::string_view USAGE_DIGITAL_TEXT = "urn:dvb:mhp:2009:digitalText";
+constexpr uint8_t USAGE_TYPE_DIGITAL_TEXT = 0x01;
+constexpr uint8_t VISIBILITY_VISIBLE_ALL = 0x03;
+
+constexpr std::array<std::pair<std::string_view, HbbTVControlCode>, 8> CONTROL_CODES = {{
+    {"AUTOSTART", HbbTVControlCode::AUTOSTART},
+    {"PRESENT", HbbTVControlCode::PRESENT},
+    {"DESTROY", HbbTVControlCode::DESTROY},
+    {"KILL", HbbTVControlCode::KILL},
+    {"PREFETCH", HbbTVControlCode::PREFETCH},
+    {"REMOTE", HbbTVControlCode::REMOTE},
+    {"DISABLED", HbbTVControlCode::DISABLED},
+    {"PLAYBACK_AUTOSTART", HbbTVControlCode::PLAYBACK_AUTOSTART},
+}};
+
+constexpr std::array<std::pair<std::string_view, uint8_t>, 3> VISIBILITIES = {{
+    {"NOT_VISIBLE_ALL", 0x00},
+    {"NOT_VISIBLE_USERS", 0x01},
+    {"VISIBLE_ALL", VISIBILITY_VISIBLE_ALL},
+}};
+
+// Instances use a namespace prefix of their choice, or none.
+std::string_view LocalName(const tinyxml2::XMLElement& element)
+{
+  const std::string_view name = element.Name();
+  const size_t colon = name.find(':');
+  return colon == std::string_view::npos ? name : name.substr(colon + 1);
+}
+
+const tinyxml2::XMLElement* Child(const tinyxml2::XMLElement* parent, std::string_view name)
+{
+  if (!parent)
+    return nullptr;
+
+  for (const auto* child = parent->FirstChildElement(); child; child = child->NextSiblingElement())
+  {
+    if (StringUtils::EqualsNoCase(LocalName(*child), name))
+      return child;
+  }
+  return nullptr;
+}
+
+std::string ChildText(const tinyxml2::XMLElement* parent, std::string_view name)
+{
+  const tinyxml2::XMLElement* child = Child(parent, name);
+  std::string text = child && child->GetText() ? child->GetText() : "";
+  return StringUtils::Trim(text);
+}
+
+template<typename T, size_t N>
+std::optional<T> Lookup(const std::array<std::pair<std::string_view, T>, N>& values,
+                        std::string_view name)
+{
+  const auto it = std::ranges::find(values, name, &std::pair<std::string_view, T>::first);
+  return it != values.end() ? std::optional<T>(it->second) : std::nullopt;
+}
+
+std::string HttpUrlBase(const tinyxml2::XMLElement& application)
+{
+  for (const auto* child = application.FirstChildElement(); child;
+       child = child->NextSiblingElement())
+  {
+    const char* type = child->Attribute("xsi:type");
+    if (StringUtils::EqualsNoCase(LocalName(*child), "applicationTransport") && type &&
+        StringUtils::EndsWith(type, "HTTPTransportType"))
+      return ChildText(child, "URLBase");
+  }
+  return {};
+}
+
+std::optional<CPVRHbbTVApplication> ParseXMLApplication(const tinyxml2::XMLElement& element)
+{
+  const tinyxml2::XMLElement* descriptor = Child(&element, "applicationDescriptor");
+  if (ChildText(Child(descriptor, "type"), "OtherApp") != HBBTV_MIME_TYPE)
+    return {};
+
+  const auto controlCode = Lookup(CONTROL_CODES, ChildText(descriptor, "controlCode"));
+  const std::string urlBase = HttpUrlBase(element);
+  if (!controlCode || urlBase.empty())
+    return {};
+
+  CPVRHbbTVApplication app;
+  const tinyxml2::XMLElement* identifier = Child(&element, "applicationIdentifier");
+  app.organisationId =
+      static_cast<uint32_t>(std::strtoul(ChildText(identifier, "orgId").c_str(), nullptr, 10));
+  app.applicationId =
+      static_cast<uint16_t>(std::strtoul(ChildText(identifier, "appId").c_str(), nullptr, 10));
+  app.controlCode = static_cast<uint8_t>(*controlCode);
+  app.priority =
+      static_cast<uint8_t>(std::strtoul(ChildText(descriptor, "priority").c_str(), nullptr, 16));
+  app.visibility =
+      Lookup(VISIBILITIES, ChildText(descriptor, "visibility")).value_or(VISIBILITY_VISIBLE_ALL);
+  const std::string serviceBound = ChildText(descriptor, "serviceBound");
+  app.serviceBound = serviceBound != "false" && serviceBound != "0";
+  if (ChildText(Child(&element, "applicationUsageDescriptor"), "ApplicationUsage") ==
+      USAGE_DIGITAL_TEXT)
+    app.usageType = USAGE_TYPE_DIGITAL_TEXT;
+  app.name = ChildText(&element, "appName");
+  app.url = urlBase + ChildText(&element, "applicationLocation");
+  return app;
+}
+
+std::vector<const tinyxml2::XMLElement*> Children(const tinyxml2::XMLElement& parent,
+                                                  std::string_view name)
+{
+  std::vector<const tinyxml2::XMLElement*> children;
+  for (const auto* child = parent.FirstChildElement(); child; child = child->NextSiblingElement())
+  {
+    if (StringUtils::EqualsNoCase(LocalName(*child), name))
+      children.push_back(child);
+  }
+  return children;
+}
+
+void AddXMLApplications(const tinyxml2::XMLElement& list,
+                        std::vector<CPVRHbbTVApplication>& applications)
+{
+  for (const auto* element : Children(list, "Application"))
+  {
+    if (auto app = ParseXMLApplication(*element))
+      applications.emplace_back(std::move(*app));
+  }
+}
 } // unnamed namespace
 
 bool CAITParser::Parse(const uint8_t* data, size_t size, CAITSection& section)
@@ -249,4 +383,24 @@ bool CAITParser::Parse(const uint8_t* data, size_t size, CAITSection& section)
   }
 
   return reader.Ok();
+}
+
+bool CAITParser::ParseXML(std::string_view xml, CAITSection& section)
+{
+  CXBMCTinyXML2 document;
+  if (!document.Parse(xml))
+    return false;
+
+  const tinyxml2::XMLElement* root = document.RootElement();
+  if (!root || !StringUtils::EqualsNoCase(LocalName(*root), "ServiceDiscovery"))
+    return false;
+
+  section = {};
+  section.applicationType = AIT_APPLICATION_TYPE_HBBTV;
+  for (const auto* discovery : Children(*root, "ApplicationDiscovery"))
+  {
+    for (const auto* list : Children(*discovery, "ApplicationList"))
+      AddXMLApplications(*list, section.applications);
+  }
+  return true;
 }

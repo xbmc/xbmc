@@ -21,6 +21,7 @@
 #include <vector>
 
 class CEvent;
+class CFileItem;
 
 namespace PVR
 {
@@ -29,7 +30,8 @@ class CPVRGUIHbbTVApplication;
 
 /*!
  * Interactive applications signalled for the channel currently being played. Fed by the
- * AIT stream of the playing channel, empty whenever no such stream is open.
+ * AIT stream of the playing channel, or by the XML AIT its PVR client names for it, and empty
+ * whenever neither is in force.
  */
 class CPVRHbbTV : public IPVRComponent
 {
@@ -41,10 +43,10 @@ public:
   void Clear();
 
   //! Playback of a new item started, its picture is not settled yet.
-  void OnPlaybackStarted();
+  void OnPlaybackStarted(const CFileItem& item);
 
-  //! Playback of the item ended, and with it an application the channel started, or one started
-  //! by URL on a channel without an AIT.
+  //! Playback of the item ended, and with it an application the channel started, whatever the
+  //! source of its AIT, or one started by URL on a channel without any.
   void OnPlaybackStopped();
 
   //! Audio and video of the playing item are in sync.
@@ -80,10 +82,16 @@ public:
   static std::string StorageProfile(uint32_t organisationId);
 
 private:
+  void TakeSection(const CAITSection& section, std::optional<unsigned int> channelTable);
+  bool EndChannelTable();
+  void LoadChannelTable(const std::string& url, unsigned int channelTable);
   void Autostart();
   bool Launch(const std::string& url, uint32_t organisationId);
 
   mutable CCriticalSection m_critSection;
+  //! Counts the XML AITs of channels, so that one loaded for a channel no longer playing is dropped
+  unsigned int m_channelTable{0};
+  bool m_channelTableInForce{false};
   std::optional<uint8_t> m_version;
   bool m_autostartDone{false}; // once per channel, so a closed application stays closed
   bool m_avStarted{false};
