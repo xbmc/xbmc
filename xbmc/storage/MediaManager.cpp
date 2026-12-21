@@ -1391,7 +1391,8 @@ bool CMediaManager::IsPlayingFromDrive(const std::string& translatedDevicePath)
 
 bool CMediaManager::IsPathOnDrive(std::string path, const std::vector<std::string>& roots)
 {
-  if (URIUtils::IsBlurayPath(path))
+  // A disc url names its disc, which is on the drive only if its file is
+  if (URIUtils::IsDiscUrl(path))
     path = URIUtils::GetDiscFile(path);
 
   // These name a drive, where no drive means the first one, or wrap a disc image that may be on one
@@ -1742,7 +1743,7 @@ UTILS::DISCS::DiscInfo CMediaManager::GetDiscInfo(const std::string& mediaPath)
   // Try finding VIDEO_TS/VIDEO_TS.IFO - this indicates a DVD disc is inserted
   std::string pathVideoTS = URIUtils::AddFileToFolder(mediaPath, "VIDEO_TS", "VIDEO_TS.IFO");
   // correct the filename if needed
-  if (StringUtils::StartsWith(mediaPath, "dvd://") ||
+  if ((StringUtils::StartsWith(mediaPath, "dvd://") && !URIUtils::IsDiscUrl(mediaPath)) ||
       StringUtils::StartsWith(mediaPath, "iso9660://"))
   {
     pathVideoTS = TranslateDevicePath("");

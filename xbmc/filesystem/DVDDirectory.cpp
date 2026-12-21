@@ -17,8 +17,9 @@ using namespace XFILE;
 
 bool CDVDDirectory::Resolve(CFileItem& item) const
 {
+  // Only a dvd:// url without a disc in its host names the drive
   const CURL url{item.GetDynPath()};
-  if (url.GetProtocol() != "dvd")
+  if (url.GetProtocol() != "dvd" || url.IsDiscUrl())
   {
     return false;
   }
