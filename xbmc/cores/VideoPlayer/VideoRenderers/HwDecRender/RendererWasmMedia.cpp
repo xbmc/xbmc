@@ -19,7 +19,7 @@
 
 CRendererWasmMedia::~CRendererWasmMedia()
 {
-  wasm_media_set_display_rect(0, 0, 0, 0);
+  wasm_media_set_display_rect(0, 0, 0, 0, 0.0, 0.0, 1.0, 1.0);
 }
 
 CBaseRenderer* CRendererWasmMedia::Create(CVideoBuffer* buffer)
@@ -85,12 +85,23 @@ void CRendererWasmMedia::ManageRenderArea()
 {
   CBaseRenderer::ManageRenderArea();
 
-  if (m_destRect.IsEmpty() || m_destRect == m_placedRect)
+  // The part of the picture shown, as fractions of the frame: a picture cut to its content or
+  // to the screen's shape shows only part of it.
+  const float width = static_cast<float>(m_sourceWidth);
+  const float height = static_cast<float>(m_sourceHeight);
+  const CRect source = width > 0.0f && height > 0.0f
+                           ? CRect(m_sourceRect.x1 / width, m_sourceRect.y1 / height,
+                                   m_sourceRect.x2 / width, m_sourceRect.y2 / height)
+                           : CRect(0.0f, 0.0f, 1.0f, 1.0f);
+
+  if (m_destRect.IsEmpty() || (m_destRect == m_placedRect && source == m_placedSource))
     return;
 
   wasm_media_set_display_rect(static_cast<int>(std::lround(m_destRect.x1)),
                               static_cast<int>(std::lround(m_destRect.y1)),
                               static_cast<int>(std::lround(m_destRect.Width())),
-                              static_cast<int>(std::lround(m_destRect.Height())));
+                              static_cast<int>(std::lround(m_destRect.Height())), source.x1,
+                              source.y1, source.x2, source.y2);
   m_placedRect = m_destRect;
+  m_placedSource = source;
 }
