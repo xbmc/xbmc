@@ -10,6 +10,7 @@
 
 #include "guilib/GUIDialog.h"
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
@@ -38,7 +39,7 @@ private:
   float m_fPercentage = 0;
   std::string       m_strTitle;
   std::string       m_strText;
-  bool m_bFinished = false;
+  std::atomic<bool> m_bFinished{false};
 };
 
 class CGUIDialogExtendedProgressBar : public CGUIDialog
