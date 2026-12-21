@@ -235,6 +235,14 @@ public:
    */
   static int GetBlurayPlaylistFromPath(const std::string& path);
 
+  /*! \brief Given a disc's file (eg. an .ISO or index.BDMV) or a disc url, returns the disc url of
+   one of its titles (eg. bluray://.../BDMV/PLAYLIST/xxxxx.mpls).
+   \param path the disc's file or a disc url.
+   \param title (optional) the title, or -1 for the folder holding the titles
+   \return the disc url of the title, or empty for a stack or multipath
+   */
+  static std::string GetDiscTitlePath(const std::string& path, int title = -1);
+
   /*! \brief Given the disc url of a title, returns the title's number.
    \param path the disc url
    \return the title number, or -1 if the path names no title
