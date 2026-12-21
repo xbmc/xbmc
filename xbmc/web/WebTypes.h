@@ -1,0 +1,141 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#pragma once
+
+#include "input/keyboard/XBMC_keyboard.h"
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace KODI::WEB
+{
+
+//! Names one view for its whole life. Kodi assigns it; 0 is no view.
+using WebViewId = unsigned int;
+constexpr WebViewId INVALID_WEB_VIEW = 0;
+
+//! Names one request a view's page or engine made, unique per view.
+using WebRequestId = uint64_t;
+
+/*!
+ * Where a view is shown.
+ */
+enum class WebPlacement
+{
+  PAGE, //!< the page of a player, in place of a video
+  OVERLAY, //!< above Kodi's own playback, below Kodi's GUI
+};
+
+/*!
+ * What a backend offers. Each answer holds at the moment of the call.
+ */
+enum class WebCapability
+{
+  STORAGE_PROFILES, //!< views of different storage profiles share no cookies or storage
+};
+
+/*!
+ * A script run in every document at document start, before the page's scripts.
+ */
+struct WebScript
+{
+  std::string source;
+  bool allFrames{false}; //!< in every frame, not only in the main frame
+};
+
+/*!
+ * How a view is configured before it loads its first page.
+ */
+struct WebViewSetup
+{
+  //! Cookies, storage and cache of the view. Views of different profiles share none of them
+  //! where the backend offers WebCapability::STORAGE_PROFILES.
+  std::string storageProfile;
+  WebPlacement placement{WebPlacement::OVERLAY};
+  //! The User-Agent the view presents, empty for the engine's own.
+  std::string userAgent;
+  //! Header fields added to the requests of LoadUrl(), as name and value.
+  std::vector<std::pair<std::string, std::string>> loadHeaders;
+  //! The CSS viewport the pages are written for, 0 for the view's size. The page is zoomed to
+  //! fit the view, aspect ratio kept.
+  unsigned int viewportWidth{0};
+  unsigned int viewportHeight{0};
+  //! Run in order.
+  std::vector<WebScript> documentStartScripts;
+  //! Show what is behind the view where the page draws nothing.
+  bool transparent{false};
+  //! The message of window.prompt() that marks a page request to Kodi, empty for none.
+  std::string pageRequestPrompt;
+  //! URL schemes whose requests the view's owner answers.
+  std::vector<std::string> ownedSchemes;
+  //! Ask the owner for main-frame documents before the engine loads them: for every document where
+  //! the engine asks before it sends the request, for those it cannot show where it asks on the
+  //! response.
+  bool documentRequests{false};
+};
+
+/*!
+ * A main-frame document the engine is about to load.
+ */
+struct WebDocumentRequest
+{
+  std::string url;
+  //! The MIME type of the response, empty when the engine asks before it sent the request.
+  std::string mimeType;
+  //! The value of the Cookie header the engine would send, empty for none.
+  std::string cookies;
+};
+
+/*!
+ * A main-frame document the owner supplies in place of the engine's own load.
+ */
+struct WebDocument
+{
+  std::string url; //!< where the document came from, after redirects
+  std::string mimeType;
+  std::string charset;
+  std::string body;
+  std::vector<std::string> setCookies; //!< values of Set-Cookie headers for the view to keep
+};
+
+/*!
+ * A resource of an owned scheme, see WebViewSetup::ownedSchemes.
+ */
+struct WebResource
+{
+  std::string mimeType;
+  std::string charset;
+  std::string body;
+  bool noStore{false}; //!< the response carries Cache-Control: no-store
+};
+
+/*!
+ * A key event a view got from the platform before Kodi did.
+ */
+struct WebKey
+{
+  int code{0}; //!< the platform's code of the key, tells the keys apart
+  XBMC_keysym keysym{}; //!< the key as Kodi knows it
+  bool combination{false}; //!< pressed together with a modifier key
+};
+
+/*!
+ * Who gets a key event a view got from the platform before Kodi did.
+ */
+enum class WebKeyTarget
+{
+  PAGE, //!< the page gets the event
+  KODI, //!< the backend hands the event to Kodi's input
+  NONE, //!< nobody, or the owner dealt with it
+  HOLD, //!< keep the event, report the key as held if it is still down after the hold time
+};
+
+} // namespace KODI::WEB

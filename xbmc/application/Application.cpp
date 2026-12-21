@@ -156,6 +156,7 @@
 #include "video/dialogs/GUIDialogVideoBookmarks.h"
 #include "video/geometry/ContentGeometryScanner.h"
 #include "video/geometry/EffectiveGeometry.h"
+#include "web/WebViewManager.h"
 #ifdef TARGET_WINDOWS
 #include "win32util.h"
 #endif
@@ -244,6 +245,7 @@ CApplication::CApplication(void)
   RegisterComponent(std::make_shared<CApplicationSkinHandling>(this, this, m_bInitializing));
   RegisterComponent(std::make_shared<CApplicationVolumeHandling>());
   RegisterComponent(std::make_shared<CApplicationStackHelper>());
+  RegisterComponent(std::make_shared<KODI::WEB::CWebViewManager>());
 }
 
 CApplication::~CApplication(void)
@@ -703,6 +705,8 @@ bool CApplication::Initialize()
     const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
 
     CServiceBroker::GetGUI()->GetWindowManager().CreateWindows();
+
+    GetComponent<KODI::WEB::CWebViewManager>()->Start();
 
     skinHandling->m_confirmSkinChange = false;
 
@@ -1578,6 +1582,7 @@ bool CApplication::Cleanup()
   {
     ResetCurrentItem();
     StopPlaying();
+    GetComponent<KODI::WEB::CWebViewManager>()->Stop();
 
     if (m_ServiceManager)
       m_ServiceManager->DeinitStageThree();

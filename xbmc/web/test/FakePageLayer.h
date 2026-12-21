@@ -1,0 +1,71 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#pragma once
+
+#include "utils/Geometry.h"
+#include "web/WebViewManager.h"
+#include "windowing/PageLayer.h"
+
+#include <functional>
+#include <memory>
+#include <utility>
+#include <vector>
+
+namespace KODI::WEB
+{
+
+//! A page layer that records what it is told
+class CFakePageLayer : public WINDOWING::IPageLayer
+{
+public:
+  void SetBuffer(WINDOWING::PageBuffer buffer) override { ++m_buffers; }
+  void SetNativeView(WINDOWING::NativeViewKind kind,
+                     void* view,
+                     WINDOWING::IPageLayerInput* input) override
+  {
+    m_nativeView = view;
+  }
+  void SetDestination(const CRect& screenPixels) override
+  {
+    m_destinations.push_back(screenPixels);
+  }
+  void SetVisible(bool visible) override { m_visible = visible; }
+  void SetFrameCallback(std::function<void()> callback) override
+  {
+    m_frameCallback = std::move(callback);
+  }
+  WINDOWING::PageAllocation GetAllocation() const override { return {}; }
+
+  int m_buffers{0};
+  void* m_nativeView{nullptr};
+  std::vector<CRect> m_destinations;
+  bool m_visible{false};
+  std::function<void()> m_frameCallback;
+};
+
+//! Page layers of a window system that takes DMA-BUF buffers, as the fake backend hands over
+class CFakePageLayers : public IWebPageLayers
+{
+public:
+  WINDOWING::PageLayerCaps GetCaps() const override { return m_caps; }
+  std::shared_ptr<WINDOWING::IPageLayer> Create(const WINDOWING::PageSource& source) override
+  {
+    if (!m_creates || !m_caps.Takes(source))
+      return nullptr;
+    auto layer = std::make_shared<CFakePageLayer>();
+    m_created.push_back(layer);
+    return layer;
+  }
+
+  WINDOWING::PageLayerCaps m_caps{{}, {WINDOWING::PageBufferKind::DMA_BUF}};
+  bool m_creates{true};
+  std::vector<std::weak_ptr<CFakePageLayer>> m_created;
+};
+
+} // namespace KODI::WEB

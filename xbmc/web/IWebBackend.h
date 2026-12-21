@@ -1,0 +1,149 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#pragma once
+
+#include "web/WebTypes.h"
+#include "windowing/PageLayer.h"
+
+#include <memory>
+#include <optional>
+#include <string>
+
+class CEvent;
+
+namespace KODI::WEB
+{
+
+/*!
+ * What a backend reports to Kodi, from any of its threads. A request may be answered from inside
+ * the call, which may block on the answer, so a backend makes it on a thread that may block. A
+ * backend accepts calls of IWebBackend made from inside these calls.
+ */
+class IWebBackendObserver
+{
+public:
+  virtual ~IWebBackendObserver() = default;
+
+  virtual void OnViewCreated(WebViewId view) = 0;
+  virtual void OnViewUnavailable(WebViewId view, const std::string& reason) = 0;
+
+  //! The view is gone, closed by Kodi or on the engine's own account.
+  virtual void OnViewClosed(WebViewId view) = 0;
+
+  //! A new document started in the view's main frame.
+  virtual void OnViewNewDocument(WebViewId view, const std::string& url) = 0;
+
+  //! The page sent a request, see WebViewSetup::pageRequestPrompt. Answered with
+  //! IWebBackend::AnswerPageRequest(), from inside this call or later.
+  virtual void OnViewPageRequest(WebViewId view, WebRequestId request, const std::string& body) = 0;
+
+  //! See WebViewSetup::documentRequests. Answered with IWebBackend::AnswerDocumentRequest().
+  virtual void OnViewDocumentRequest(WebViewId view,
+                                     WebRequestId request,
+                                     const WebDocumentRequest& document) = 0;
+
+  //! See WebViewSetup::ownedSchemes. Answered with IWebBackend::AnswerResourceRequest().
+  virtual void OnViewResourceRequest(WebViewId view,
+                                     WebRequestId request,
+                                     const std::string& url) = 0;
+
+  //! A key event the view got before Kodi did.
+  virtual WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) = 0;
+
+  //! The key kept for WebKeyTarget::HOLD is still down after KODI::KEYBOARD::KEY_HOLD_TRESHOLD.
+  virtual void OnViewKeyHeld(WebViewId view) = 0;
+};
+
+/*!
+ * A web engine on one platform, as Kodi uses it. Methods may be called on any thread.
+ */
+class IWebBackend
+{
+public:
+  virtual ~IWebBackend() = default;
+
+  //! Kodi calls the observer from now on until Stop() returned.
+  virtual bool Start(IWebBackendObserver& observer) = 0;
+
+  //! Returns once the engine ended and no observer call is made any more.
+  virtual void Stop() = 0;
+
+  virtual bool HasCapability(WebCapability capability) const = 0;
+
+  //! What the backend hands a page layer for the page of a view: a native view of the platform,
+  //! or buffers with the page's pictures.
+  virtual WINDOWING::PageSource GetPageSource() const = 0;
+
+  //! The engine's product token for a User-Agent, such as "AppleWebKit/605.1.15 (KHTML, like
+  //! Gecko)".
+  virtual std::string GetEngineProduct() const = 0;
+
+  //! The URL a page loads \p path of an owned scheme at, see WebViewSetup::ownedSchemes; a backend
+  //! whose engine keeps APIs such as encrypted media from the documents of such a scheme serves
+  //! them at a URL relative to the page's scheme, and asks the owner for them by the scheme's URL.
+  virtual std::string GetOwnedSchemeUrl(const std::string& scheme, const std::string& path) const
+  {
+    return scheme + "://" + path;
+  }
+
+  /*!
+   * \brief Start the engine ahead of the first view, so that it opens without a stall.
+   * \param cancel null to return at once; else return once the engine is ready or ended, or once
+   * \p cancel is set, which the caller sets where it stops waiting
+   */
+  virtual void PrepareEngine(CEvent* cancel) = 0;
+
+  //! Answered with OnViewCreated() or OnViewUnavailable(). The view loads nothing until
+  //! LoadUrl(), which comes after OnViewCreated().
+  virtual void OpenView(WebViewId view, const WebViewSetup& setup) = 0;
+
+  //! Answered with OnViewClosed(). The view's storage profile stays.
+  virtual void CloseView(WebViewId view) = 0;
+
+  /*!
+   * \brief Show the page of the view in a page layer of the window system, or hide it with
+   * nullptr. The backend hands the layer what GetPageSource() names until the view hides or
+   * closes; one view at a time is shown.
+   */
+  virtual void SetViewVisible(WebViewId view, std::shared_ptr<WINDOWING::IPageLayer> layer) = 0;
+
+  //! Where the page layer shows the page of the shown view, in screen pixels; a backend whose
+  //! engine draws into buffers of its own has the view's drawn at a size for it.
+  virtual void SetViewPageRect(WebViewId view, const CRect& screenPixels) {}
+
+  //! Size of the view, in the platform's units; false if there is no such view.
+  virtual bool GetViewSize(WebViewId view, float& width, float& height) const = 0;
+
+  virtual void LoadUrl(WebViewId view, const std::string& url) = 0;
+
+  //! Run a script in the document of the view's main frame.
+  virtual void RunScript(WebViewId view, const std::string& script) = 0;
+
+  virtual void AnswerPageRequest(WebViewId view,
+                                 WebRequestId request,
+                                 const std::string& answer) = 0;
+
+  //! std::nullopt lets the engine load the document itself.
+  virtual void AnswerDocumentRequest(WebViewId view,
+                                     WebRequestId request,
+                                     const std::optional<WebDocument>& document) = 0;
+
+  //! std::nullopt answers that there is no such resource.
+  virtual void AnswerResourceRequest(WebViewId view,
+                                     WebRequestId request,
+                                     const std::optional<WebResource>& resource) = 0;
+};
+
+/*!
+ * The backend of this build, or nullptr where the user turned it off. Defined by the platform's
+ * backend, which also defines HAS_WEB_BACKEND; not called without it.
+ */
+std::unique_ptr<IWebBackend> CreateWebBackend();
+
+} // namespace KODI::WEB
