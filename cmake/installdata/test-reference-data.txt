@@ -132,3 +132,5 @@ xbmc/utils/test/resources/zipfile.zip
 xbmc/utils/test/resources/rarfile.rar
 xbmc/utils/test/resources/archives_in_zip.zip
 xbmc/utils/test/resources/archives_in_rar.rar
+xbmc/web/test/data/filters.txt
+xbmc/web/test/data/filters.json

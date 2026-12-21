@@ -1,2 +1,3 @@
 xbmc/web web
+xbmc/web/filters web/filters
 xbmc/cores/WebPlayer cores/webplayer
