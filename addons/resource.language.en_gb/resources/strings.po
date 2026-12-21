@@ -26743,24 +26743,24 @@ msgstr ""
 
 #. Label of the button in the "Add media source" dialog that opens a browser to pick the source's path
 #: addons/skin.estuary/xml/SmartPlaylistRule.xml
-msgctxt "#40870"
+msgctxt "#40871"
 msgid "Choose"
 msgstr ""
 
 #. Label of the button in the information dialog of a TV show, season or movie set that opens it to browse its contents, shown in place of "Play"
 #: addons/skin.estuary/xml/Variables.xml
-msgctxt "#40871"
+msgctxt "#40872"
 msgid "Explore"
 msgstr ""
 
 #. Option of the list of actions to take when a disc is inserted, opening the disc's contents for browsing
 #: xbmc/Autorun.cpp
-msgctxt "#40872"
+msgctxt "#40873"
 msgid "Browse disc"
 msgstr ""
 
 #. Label of the button next to the server address in the "Add network location" dialog, opening a browser to pick a server
 #: xbmc/network/GUIDialogNetworkSetup.cpp
-msgctxt "#40873"
+msgctxt "#40874"
 msgid "Browse"
 msgstr "Search..."
