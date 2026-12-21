@@ -7,6 +7,8 @@
  */
 
 #include "CompileInfo.h"
+#include "ServiceBroker.h"
+#include "addons/AddonManager.h"
 #include "addons/Repository.h"
 #include "addons/addoninfo/AddonInfo.h"
 #include "addons/addoninfo/AddonInfoBuilder.h"
@@ -353,4 +355,51 @@ TEST_F(TestAddonInfoBuilder, AScraperLibraryHasARemovedType)
   EXPECT_FALSE(CAddonInfoBuilder::HasRemovedType((root / "missing").string()));
 
   fs::remove_all(root);
+}
+
+TEST_F(TestAddonInfoBuilder, AWebAppNeedsAKodiThatOffersTheWebAppVersionItImports)
+{
+  const auto generate = [](const std::string& xml)
+  {
+    CXBMCTinyXML2 doc;
+    EXPECT_TRUE(doc.Parse(xml));
+    return CAddonInfoBuilder::Generate(doc.RootElement(), RepositoryDirInfo{});
+  };
+  const auto webApp = [&generate](const std::string& version)
+  {
+    return generate(R"xml(
+<addon id="webapp.test" name="Test" version="1.0.0" provider-name="Team Kodi">
+  <requires>
+    <import addon="kodi.webapp" version=")xml" +
+                    version + R"xml("/>
+  </requires>
+  <extension point="kodi.webapp"/>
+</addon>
+)xml");
+  };
+  const AddonInfoPtr first = webApp("1.0.0");
+  const AddonInfoPtr current = webApp("2.0.0");
+  ASSERT_NE(nullptr, first);
+  ASSERT_NE(nullptr, current);
+
+  EXPECT_TRUE(CServiceBroker::GetAddonMgr().IsCompatible(first));
+  EXPECT_TRUE(CServiceBroker::GetAddonMgr().IsCompatible(current));
+
+  for (const std::string version : {"1.0.0", "1.4.0"})
+  {
+    const AddonInfoPtr olderType = generate(R"xml(
+<addon id="kodi.webapp" version=")xml" + version +
+                                            R"xml(" provider-name="Team Kodi">
+  <backwards-compatibility abi="1.0.0"/>
+</addon>
+)xml");
+    ASSERT_NE(nullptr, olderType);
+    const auto offered = [&olderType](const AddonInfoPtr& app)
+    {
+      const DependencyInfo& type = app->GetDependencies().front();
+      return olderType->MeetsVersion(type.versionMin, type.version);
+    };
+    EXPECT_TRUE(offered(first)) << version;
+    EXPECT_FALSE(offered(current)) << version;
+  }
 }

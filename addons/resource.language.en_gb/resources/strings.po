@@ -26149,7 +26149,13 @@ msgctxt "#40242"
 msgid "Web engines"
 msgstr ""
 
-#empty strings from id 40243 to 40399
+#. Add-on type: a web application shown through Kodi's web view
+#: xbmc/addons/addoninfo/AddonInfo.cpp
+msgctxt "#40243"
+msgid "Web apps"
+msgstr ""
+
+#empty strings from id 40244 to 40399
 
 # Video versions
 

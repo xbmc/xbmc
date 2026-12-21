@@ -56,6 +56,7 @@ enum class AddonType
   GAME_CONTROLLER,
   VIDEOCODEC,
   WEB_ENGINE,
+  WEBAPP,
 
   /**
     * @brief virtual addon types
