@@ -121,7 +121,8 @@ public:
                  bool bFullSize,
                  const std::string& motionClip,
                  std::unique_ptr<CTexture> gainMap,
-                 const KODI::PICTURE::GainMapParams& gainMapParams);
+                 const KODI::PICTURE::GainMapParams& gainMapParams,
+                 std::unique_ptr<CTexture> backdrop);
 
   static void RunSlideShow(const std::vector<std::string>& paths, int start = 0);
 
@@ -196,6 +197,7 @@ private:
   std::atomic_bool m_replacePictures{false};
   bool m_reloadAsSRGB[2]{false, false}; //!< slot is loading again as sRGB after leaving HDR
   std::unique_ptr<CTexture> m_sRGBTexture[2]; //!< loaded sRGB copy, swapped in by Process()
+  std::unique_ptr<CTexture> m_sRGBBackdrop[2]; //!< the sRGB copy's backdrop
   int m_sRGBReloadSlide[2]{-1, -1}; //!< slide each slot last tried to load again as sRGB
   std::string m_picturePath[2]; //!< file each slot's picture is from, as a shuffle moves the slides
 

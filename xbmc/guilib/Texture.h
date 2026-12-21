@@ -84,6 +84,7 @@ public:
    ImageColorMode::KEEP_GAMUT and isn't sRGB, see IImage::GetColorMatrix()
    */
   const std::optional<ImageColorMatrix>& GetColorMatrix() const { return m_colorMatrix; }
+  void SetColorMatrix(const std::optional<ImageColorMatrix>& matrix) { m_colorMatrix = matrix; }
 
   bool LoadFromMemory(unsigned int width,
                       unsigned int height,
