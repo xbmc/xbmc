@@ -115,6 +115,18 @@ std::optional<T> HbbTVId(const std::string& text)
     return {};
   return value;
 }
+
+//! \p url with the query parameter, which the fragment, if any, still follows
+std::string WithQueryParameter(const std::string& url, const std::string& parameter)
+{
+  const size_t fragment = url.find('#');
+  std::string result = url.substr(0, fragment);
+  result += result.find('?') == std::string::npos ? '?' : '&';
+  result += parameter;
+  if (fragment != std::string::npos)
+    result += url.substr(fragment);
+  return result;
+}
 } // namespace
 
 bool WebAppsSupported(const CWebViewManager& manager)
@@ -191,6 +203,11 @@ bool WebAppNamesHbbTVApplication(const ADDON::CAddonType& type,
   return ids.organisation == organisation && (!ids.application || ids.application == application);
 }
 
+bool WebAppHasRedButton(const ADDON::CAddonType& type)
+{
+  return !type.GetValue("redbutton@on").empty() || !type.GetValue("redbutton@off").empty();
+}
+
 std::string WebAppElement(const ADDON::CAddonType& type,
                           const std::string& element,
                           const std::string& id)
@@ -212,7 +229,15 @@ std::string WebAppStartUrl(ADDON::CAddon& webapp)
   std::string url = WebAppElement(*type, "starturl", webapp.GetSetting("starturl"));
   if (url.empty())
     url = type->GetValue("@starturl").asString();
-  return url;
+
+  bool redButtonHides = false;
+  if (!WebAppHasRedButton(*type) ||
+      !webapp.GetSettingBool(SETTING_RED_BUTTON_HIDES, redButtonHides))
+    return url;
+
+  const std::string parameter =
+      type->GetValue(redButtonHides ? "redbutton@on" : "redbutton@off").asString();
+  return parameter.empty() ? url : WithQueryParameter(url, parameter);
 }
 
 std::vector<std::string> WebAppContentFilterLists(const ADDON::CAddon& webapp)

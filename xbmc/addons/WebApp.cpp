@@ -93,17 +93,21 @@ void CWebApp::OnPostUnInstall(bool removeData)
     views->ClearStorage(ID());
 }
 
-// the encrypted media setting is for apps whose manifest says they can do without it
+// the encrypted media setting is for apps whose manifest says they can do without it, the red
+// button setting for those that name its query parameters
 void CWebApp::DropUnusedKodiSettings(TiXmlElement& section) const
 {
   const CAddonType* type = Type(AddonType::WEBAPP);
   const bool encryptedMedia = type && KODI::WEB::WebAppEncryptedMediaOptional(*type);
+  const bool redButton = type && KODI::WEB::WebAppHasRedButton(*type);
 
   for (TiXmlElement* category = section.FirstChildElement("category"); category;)
   {
     TiXmlElement* next = category->NextSiblingElement("category");
     if (!encryptedMedia)
       DropSetting(*category, KODI::WEB::SETTING_ENCRYPTED_MEDIA);
+    if (!redButton)
+      DropSetting(*category, KODI::WEB::SETTING_RED_BUTTON_HIDES);
     DropEmptyGroups(*category);
     if (!category->FirstChildElement("group"))
       section.RemoveChild(category);
