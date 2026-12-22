@@ -89,7 +89,8 @@ struct WebViewSetup
   std::vector<std::string> contentFilterLists;
   //! Show what is behind the view where the page draws nothing.
   bool transparent{false};
-  //! The message of window.prompt() that marks a page request to Kodi, empty for none.
+  //! The message of window.prompt() that marks a page request to the view's owner, empty if the
+  //! owner takes none.
   std::string pageRequestPrompt;
   //! URL schemes whose requests the view's owner answers.
   std::vector<std::string> ownedSchemes;
@@ -212,6 +213,20 @@ struct WebMediaState
   bool playing{false}; //!< some media play
 
   bool operator==(const WebMediaState&) const = default;
+};
+
+/*!
+ * A key system for encrypted media that the document of a view can use, named as
+ * inputstream.adaptive names it, such as "com.widevine.alpha".
+ */
+struct WebKeySystem
+{
+  std::string name;
+  //! The strongest robustness the engine offers of those Kodi asks for, as the key system names
+  //! it; empty where Kodi asks for none or the engine offers none of them.
+  std::string robustness;
+
+  bool operator==(const WebKeySystem&) const = default;
 };
 
 /*!

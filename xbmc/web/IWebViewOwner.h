@@ -13,6 +13,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace KODI::WEB
 {
@@ -38,6 +39,10 @@ public:
   virtual void OnViewNewDocument(WebViewId view, const std::string& url) {}
 
   virtual std::string OnViewPageRequest(WebViewId view, const std::string& body) { return {}; }
+
+  //! The key systems the view's document can use changed, see
+  //! CWebViewManager::GetViewKeySystems().
+  virtual void OnViewKeySystems(WebViewId view, const std::vector<WebKeySystem>& keySystems) {}
 
   //! std::nullopt lets the engine load the document itself.
   virtual std::optional<WebDocument> OnViewDocumentRequest(WebViewId view,

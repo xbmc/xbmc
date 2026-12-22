@@ -30,6 +30,25 @@ inline void ForgetStorageProfiles()
   XFILE::CFile::Delete("special://profile/webprofiles-to-clear.txt");
 }
 
+//! The secret of the key systems probe, the last string of the first script CWebViewManager gives
+//! a view.
+inline std::string KeySystemsSecretOf(const WebViewSetup& opened)
+{
+  if (opened.documentStartScripts.empty())
+    return {};
+  const std::string& probe = opened.documentStartScripts.front().source;
+  const size_t end = probe.rfind('"');
+  if (end == std::string::npos || end == 0)
+    return {};
+  const size_t start = probe.rfind('"', end - 1);
+  return start == std::string::npos ? std::string() : probe.substr(start + 1, end - start - 1);
+}
+
+inline std::string KeySystemsReport(const WebViewSetup& opened, const std::string& entries)
+{
+  return "kodi-key-systems:" + KeySystemsSecretOf(opened) + ":" + entries;
+}
+
 //! A backend that records the calls it gets and creates every view at once.
 class CFakeWebBackend : public IWebBackend
 {

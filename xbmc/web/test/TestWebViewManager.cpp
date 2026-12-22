@@ -10,6 +10,7 @@
 #include "filesystem/SpecialProtocol.h"
 #include "guilib/test/TestGUIStubs.h"
 #include "web/IWebViewOwner.h"
+#include "web/WebKeySystems.h"
 #include "web/WebViewManager.h"
 #include "web/test/FakePageLayer.h"
 #include "web/test/FakeWebBackend.h"
@@ -38,6 +39,10 @@ public:
   std::string OnViewPageRequest(WebViewId view, const std::string& body) override
   {
     return "answer to " + body;
+  }
+  void OnViewKeySystems(WebViewId view, const std::vector<WebKeySystem>& keySystems) override
+  {
+    m_keySystems.push_back(keySystems);
   }
   std::optional<WebDocument> OnViewDocumentRequest(WebViewId view,
                                                    const WebDocumentRequest& document) override
@@ -69,6 +74,7 @@ public:
   std::vector<WebViewId> m_closed;
   std::vector<WebViewId> m_exits;
   std::vector<std::string> m_documents;
+  std::vector<std::vector<WebKeySystem>> m_keySystems;
 };
 
 //! The storage clears of the Wayland backend: each is kept until an engine answers it, once, and
@@ -486,7 +492,9 @@ TEST_F(TestWebViewManager, TellsWhatTheShownPagesPlay)
 
 TEST_F(TestWebViewManager, AnswersRequestsWithTheOwnersAnswers)
 {
-  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  WebViewSetup setup;
+  setup.pageRequestPrompt = "__orb_bridge__";
+  const WebViewId view = m_manager.OpenView(setup, m_owner);
 
   m_backend->m_observer->OnViewPageRequest(view, 7, "{}");
   EXPECT_EQ(m_backend->m_pageAnswers[7], "answer to {}");
@@ -502,6 +510,82 @@ TEST_F(TestWebViewManager, AnswersRequestsWithTheOwnersAnswers)
   m_backend->m_observer->OnViewResourceRequest(view, 10, "orb://other");
   ASSERT_EQ(m_backend->m_resourceAnswers.count(10), 1U);
   EXPECT_FALSE(m_backend->m_resourceAnswers[10].has_value());
+}
+
+TEST_F(TestWebViewManager, ProbesTheKeySystemsBeforeEveryOtherScript)
+{
+  WebViewSetup bridge;
+  bridge.pageRequestPrompt = "__orb_bridge__";
+  bridge.documentStartScripts.push_back({"owner();", true});
+  const WebViewId withPrompt = m_manager.OpenView(bridge, m_owner);
+  const WebViewId withoutPrompt = m_manager.OpenView(WebViewSetup(), m_owner);
+
+  const WebViewSetup& opened = m_backend->m_opened[withPrompt];
+  EXPECT_EQ(opened.pageRequestPrompt, "__orb_bridge__");
+  ASSERT_EQ(opened.documentStartScripts.size(), 2U);
+  EXPECT_EQ(opened.documentStartScripts[0].source,
+            KeySystemsProbeScript("__orb_bridge__", KeySystemsSecretOf(opened)));
+  EXPECT_FALSE(opened.documentStartScripts[0].allFrames);
+  EXPECT_EQ(opened.documentStartScripts[1].source, "owner();");
+
+  const WebViewSetup& other = m_backend->m_opened[withoutPrompt];
+  ASSERT_FALSE(other.pageRequestPrompt.empty());
+  ASSERT_EQ(other.documentStartScripts.size(), 1U);
+  EXPECT_EQ(other.documentStartScripts[0].source,
+            KeySystemsProbeScript(other.pageRequestPrompt, KeySystemsSecretOf(other)));
+}
+
+TEST_F(TestWebViewManager, GivesEveryViewAKeySystemsSecretOfItsOwn)
+{
+  const WebViewId first = m_manager.OpenView(WebViewSetup(), m_owner);
+  const WebViewId second = m_manager.OpenView(WebViewSetup(), m_owner);
+
+  const std::string secret = KeySystemsSecretOf(m_backend->m_opened[first]);
+  EXPECT_EQ(secret.size(), 32U);
+  EXPECT_EQ(secret.find_first_not_of("0123456789abcdef"), std::string::npos);
+  EXPECT_NE(secret, KeySystemsSecretOf(m_backend->m_opened[second]));
+  for (const WebScript& script : m_backend->m_opened[first].documentStartScripts)
+    EXPECT_EQ(script.source.find(secret) == std::string::npos,
+              &script != &m_backend->m_opened[first].documentStartScripts.front());
+}
+
+TEST_F(TestWebViewManager, TakesTheKeySystemsADocumentReports)
+{
+  WebViewSetup bridge;
+  bridge.pageRequestPrompt = "__orb_bridge__";
+  const WebViewId view = m_manager.OpenView(bridge, m_owner);
+  EXPECT_TRUE(m_manager.GetViewKeySystems(view).empty());
+  const WebViewSetup& opened = m_backend->m_opened[view];
+
+  m_backend->m_observer->OnViewPageRequest(view, 1, KeySystemsReport(opened, "org.w3.clearkey="));
+  m_backend->m_observer->OnViewPageRequest(view, 2, KeySystemsReport(opened, "org.w3.clearkey="));
+  m_backend->m_observer->OnViewPageRequest(view, 3, "{}");
+
+  const std::vector<WebKeySystem> clearKey = {{KEY_SYSTEM_CLEARKEY, ""}};
+  EXPECT_EQ(m_manager.GetViewKeySystems(view), clearKey);
+  EXPECT_EQ(m_owner->m_keySystems, std::vector<std::vector<WebKeySystem>>{clearKey});
+  EXPECT_EQ(m_backend->m_pageAnswers[1], "");
+  EXPECT_EQ(m_backend->m_pageAnswers[3], "answer to {}");
+
+  m_backend->m_observer->OnViewPageRequest(view, 4, KeySystemsReport(opened, ""));
+  EXPECT_TRUE(m_manager.GetViewKeySystems(view).empty());
+  EXPECT_EQ(m_owner->m_keySystems.size(), 2U);
+
+  m_backend->m_observer->OnViewPageRequest(view, 5, KeySystemsReport(opened, "org.w3.clearkey="));
+  m_manager.CloseView(view);
+  EXPECT_TRUE(m_manager.GetViewKeySystems(view).empty());
+}
+
+TEST_F(TestWebViewManager, KeepsPageRequestsFromAnOwnerThatTakesNone)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  const std::string report = KeySystemsReport(m_backend->m_opened[view], "");
+  m_backend->m_observer->OnViewPageRequest(view, 1, "{}");
+  m_backend->m_observer->OnViewPageRequest(view, 2, report);
+
+  EXPECT_EQ(m_backend->m_pageAnswers[1], "");
+  EXPECT_EQ(m_backend->m_pageAnswers[2], "");
+  EXPECT_EQ(m_owner->m_keySystems, std::vector<std::vector<WebKeySystem>>{{}});
 }
 
 TEST_F(TestWebViewManager, AnswersRequestsOfAViewWithoutOwner)

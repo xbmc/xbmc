@@ -97,7 +97,8 @@ public:
 
   /*!
    * \brief Open a view. Its shared content filter lists that state no expiry are checked against
-   * the server again, see CContentFilterLists::Revalidate().
+   * the server again, see CContentFilterLists::Revalidate(). Every document of its main frame
+   * reports the key systems it can use, see GetViewKeySystems().
    * \param setup the view's configuration, applied before it loads anything
    * \param owner gets the view's events until OnViewClosed()
    * \return the view, INVALID_WEB_VIEW without a backend or where CanShowViews() is false
@@ -146,6 +147,10 @@ public:
   //! What the pages of the shown views play: the media of those of them that play, combined. A
   //! page that plays is the user's activity as Kodi's own playback is.
   WebMediaState GetPlayingMedia() const;
+
+  //! The key systems the view's last document reported it can use, as the page sees them, before
+  //! any script of the page or of Kodi's ran; none until it reported.
+  std::vector<WebKeySystem> GetViewKeySystems(WebViewId view) const;
 
   //! Discard the data of a storage profile, see IWebBackend::ClearStorage(). The backend is asked
   //! once none of the profile's views is open; views of the profile opened meanwhile open once it
@@ -218,6 +223,7 @@ private:
 
   std::shared_ptr<IWebBackend> Backend() const;
   std::shared_ptr<IWebViewOwner> OwnerOf(WebViewId view) const;
+  void TakeKeySystems(WebViewId view, const std::vector<WebKeySystem>& keySystems);
   ReleasedView ReleaseView(WebViewId view);
   bool IsProfileOpen(const std::string& profile) const;
   void ClearReleasedProfile(const std::string& profile);
@@ -247,7 +253,12 @@ private:
   //! Areas the backend was told, on the render thread only
   std::map<WebViewId, CRect> m_pointerAreas;
   std::map<WebViewId, WebMediaState> m_mediaStates;
+  std::map<WebViewId, std::vector<WebKeySystem>> m_keySystems;
+  //! The secret the key systems probe of a view reports with, see KeySystemsProbeScript()
+  std::map<WebViewId, std::string> m_keySystemsSecrets;
   std::map<WebViewId, WebNavigationState> m_navigation;
+  //! Views whose owner takes page requests, see WebViewSetup::pageRequestPrompt
+  std::set<WebViewId> m_ownerPageRequests;
   std::unique_ptr<CContentFilterLists> m_contentFilterLists;
   std::set<std::string> m_wantedContentFilterLists;
   CEvent m_contentFilterListsChanged;
