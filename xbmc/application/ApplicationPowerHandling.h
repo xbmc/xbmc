@@ -39,6 +39,8 @@ class CApplicationPowerHandling : public IApplicationComponent, public ISettingC
 
 public:
   bool IsInScreenSaver() const { return m_screensaverActive; }
+  //! Whether a slideshow opened now belongs to a screensaver add-on, and ends with it
+  bool WakeStopsSlideshow() const { return m_screensaverActive && m_wakeStopsSlideshow; }
   bool IsScreenSaverInhibited() const;
   void ResetScreenSaver();
   void SetScreenSaverLockFailed() { m_iScreenSaveLock = -1; }
