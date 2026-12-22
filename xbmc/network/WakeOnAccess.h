@@ -15,6 +15,7 @@
 #include "settings/lib/ISettingsHandler.h"
 #include "threads/CriticalSection.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -24,7 +25,15 @@ public:
   static CWakeOnAccess &GetInstance();
 
   bool WakeUpHost (const CURL& fileUrl);
-  bool WakeUpHost (const std::string& hostName, const std::string& customMessage);
+  /*!
+   \brief Wake a host up, if it is set up for that and doesn't answer.
+   \param serviceReady Whether the service wanted on the host is there. Only a host that was asleep
+          is asked, once a second after it has answered, until it is or the time for that is up.
+   \return false if the host couldn't be woken up, or its service didn't come in time
+   */
+  bool WakeUpHost(const std::string& hostName,
+                  const std::string& customMessage,
+                  const std::function<bool()>& serviceReady);
 
   void QueueMACDiscoveryForAllRemotes();
 
@@ -75,8 +84,11 @@ private:
 
   bool m_enabled = false;
 
-  bool WakeUpHost(const std::string& hostName, const std::string& customMessage, bool upnpMode);
-  bool WakeUpHost(const WakeUpEntry& server);
+  bool WakeUpHost(const std::string& hostName,
+                  const std::string& customMessage,
+                  bool upnpMode,
+                  const std::function<bool()>& serviceReady);
+  bool WakeUpHost(const WakeUpEntry& server, const std::function<bool()>& serviceReady);
 
   std::vector<struct UPnPServer> m_UPnPServers; // list of wakeable upnp servers
 };

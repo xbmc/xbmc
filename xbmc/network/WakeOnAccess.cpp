@@ -35,6 +35,7 @@
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
 
+#include <future>
 #include <limits.h>
 #include <mutex>
 
@@ -54,6 +55,7 @@
 #define DEFAULT_WAIT_FOR_ONLINE_SEC_1 (40)   // wait at 40 seconds after sending magic packet
 #define DEFAULT_WAIT_FOR_ONLINE_SEC_2 (40)   // same for extended wait
 #define DEFAULT_WAIT_FOR_SERVICES_SEC (5)    // wait 5 seconds after host go online to launch file sharing daemons
+#define WAIT_FOR_SERVICE_READY_SEC (120) // then wait at most 2 minutes for a service we can ask
 
 using namespace std::chrono_literals;
 using KODI::MEDIA::MediaSection;
@@ -367,6 +369,33 @@ private:
   const std::string m_host;
 };
 
+class ServiceReadyWaiter : public WaitCondition
+{
+public:
+  explicit ServiceReadyWaiter(const std::function<bool()>& ready) : m_ready(ready) {}
+  bool SuccessWaiting() const override
+  {
+    if (!m_try.valid())
+    {
+      // on another thread, as it can take long and the dialog has to go on meanwhile
+      if (m_nextTry.IsTimePast())
+        m_try = std::async(std::launch::async, m_ready);
+      return false;
+    }
+
+    if (m_try.wait_for(0s) != std::future_status::ready)
+      return false;
+
+    m_nextTry.Set(1s);
+    return m_try.get();
+  }
+
+private:
+  const std::function<bool()>& m_ready;
+  mutable XbmcThreads::EndTime<> m_nextTry{0s};
+  mutable std::future<bool> m_try; // waits for a running attempt when destroyed
+};
+
 class PingResponseWaiter : public WaitCondition, private IJobCallback
 {
 public:
@@ -468,17 +497,22 @@ bool CWakeOnAccess::WakeUpHost(const CURL& url)
   const std::string& hostName = url.GetHostName();
 
   if (!hostName.empty())
-    return WakeUpHost(hostName, url.Get(), url.IsProtocol("upnp"));
+    return WakeUpHost(hostName, url.Get(), url.IsProtocol("upnp"), {});
 
   return true;
 }
 
-bool CWakeOnAccess::WakeUpHost(const std::string& hostName, const std::string& customMessage)
+bool CWakeOnAccess::WakeUpHost(const std::string& hostName,
+                               const std::string& customMessage,
+                               const std::function<bool()>& serviceReady)
 {
-  return WakeUpHost(hostName, customMessage, false);
+  return WakeUpHost(hostName, customMessage, false, serviceReady);
 }
 
-bool CWakeOnAccess::WakeUpHost(const std::string& hostName, const std::string& customMessage, bool upnpMode)
+bool CWakeOnAccess::WakeUpHost(const std::string& hostName,
+                               const std::string& customMessage,
+                               bool upnpMode,
+                               const std::function<bool()>& serviceReady)
 {
   if (!IsEnabled())
     return true; // bail if feature is turned off
@@ -496,7 +530,7 @@ bool CWakeOnAccess::WakeUpHost(const std::string& hostName, const std::string& c
       CLog::Log(LOGWARNING, "WakeOnAccess recursively called on gui-thread [{}]",
                 NestDetect::Level());
 
-    bool ret = WakeUpHost(server);
+    bool ret = WakeUpHost(server, serviceReady);
 
     if (!ret) // extra log if we fail for some reason
       CLog::Log(LOGWARNING, "WakeOnAccess failed to bring up [{}] - there may be trouble ahead !",
@@ -509,7 +543,7 @@ bool CWakeOnAccess::WakeUpHost(const std::string& hostName, const std::string& c
   return true;
 }
 
-bool CWakeOnAccess::WakeUpHost(const WakeUpEntry& server)
+bool CWakeOnAccess::WakeUpHost(const WakeUpEntry& server, const std::function<bool()>& serviceReady)
 {
   std::string heading = StringUtils::Format(LOCALIZED(13027), server.friendlyName);
 
@@ -575,6 +609,22 @@ bool CWakeOnAccess::WakeUpHost(const WakeUpEntry& server)
     dlg.ShowAndWait (waitObj, server.wait_services_sec, LOCALIZED(13032));
 
     CLog::Log(LOGINFO, "WakeOnAccess sequence completed, server started");
+  }
+
+  // the host answers before all it runs has started, so ask the service itself where we can
+
+  if (serviceReady)
+  {
+    ServiceReadyWaiter waitObj(serviceReady);
+
+    if (dlg.ShowAndWait(waitObj, WAIT_FOR_SERVICE_READY_SEC, LOCALIZED(13032)) !=
+        ProgressDialogHelper::Success)
+    {
+      CLog::Log(LOGWARNING, "WakeOnAccess timeout/cancel while waiting for the service");
+      return false;
+    }
+
+    CLog::Log(LOGINFO, "WakeOnAccess service is ready");
   }
   return true;
 }

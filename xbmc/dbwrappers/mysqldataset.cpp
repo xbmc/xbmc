@@ -66,6 +66,13 @@ struct MySQLDbVersion
   unsigned int m_patch{0};
 };
 
+// Whether a connection failed without an answer from the database server
+bool IsServerUnreachable(unsigned int error)
+{
+  return error == CR_CONNECTION_ERROR || error == CR_CONN_HOST_ERROR ||
+         error == CR_SERVER_GONE_ERROR || error == CR_SERVER_LOST;
+}
+
 MySQLDbVersion VersionNumber(std::string_view str)
 {
   // Expected format: xx.yy.zz
@@ -194,6 +201,24 @@ void MysqlDatabase::configure_connection()
     throw DbErrors("Can't configure the session: '%s' (%d)", db.c_str(), ret);
 }
 
+bool MysqlDatabase::ConnectToServer()
+{
+  disconnect();
+
+  conn = mysql_init(conn);
+  if (!key.empty() || !cert.empty() || !ca.empty() || !capath.empty() || !ciphers.empty())
+  {
+    mysql_ssl_set(conn, key.empty() ? nullptr : key.c_str(), cert.empty() ? nullptr : cert.c_str(),
+                  ca.empty() ? nullptr : ca.c_str(), capath.empty() ? nullptr : capath.c_str(),
+                  ciphers.empty() ? nullptr : ciphers.c_str());
+  }
+  mysql_options(conn, MYSQL_OPT_CONNECT_TIMEOUT, &connect_timeout);
+
+  return mysql_real_connect(conn, host.c_str(), login.c_str(), passwd.c_str(), nullptr,
+                            std::atoi(port.c_str()), nullptr,
+                            compression ? CLIENT_COMPRESS : 0) != nullptr;
+}
+
 int MysqlDatabase::connect(bool create_new)
 {
   if (host.empty() || db.empty())
@@ -226,26 +251,24 @@ int MysqlDatabase::connect(bool create_new)
   {
     disconnect();
 
-    if (!conn)
+    // A server just woken up may not take connections yet. Any answer from it will do here, as the
+    // connection below reports what is wrong with it.
+    const auto serverReady = [this]
+    { return ConnectToServer() || !IsServerUnreachable(mysql_errno(conn)); };
+
+    if (!CWakeOnAccess::GetInstance().WakeUpHost(host, "MySQL : " + db, serverReady))
     {
+      if (conn && mysql_errno(conn)) // the server woke up, but its database didn't
+        CLog::Log(LOGERROR, "Unable to open database: {} [{}]({})", db, mysql_errno(conn),
+                  mysql_error(conn));
+
+      // query_with_reconnect() goes on with this handle, which must not be a half set up connection
+      disconnect();
       conn = mysql_init(conn);
-      if (!key.empty() || !cert.empty() || !ca.empty() || !capath.empty() || !ciphers.empty())
-      {
-        mysql_ssl_set(conn, key.empty() ? nullptr : key.c_str(),
-                      cert.empty() ? nullptr : cert.c_str(), ca.empty() ? nullptr : ca.c_str(),
-                      capath.empty() ? nullptr : capath.c_str(),
-                      ciphers.empty() ? nullptr : ciphers.c_str());
-      }
-      mysql_options(conn, MYSQL_OPT_CONNECT_TIMEOUT, &connect_timeout);
+      return DB_CONNECTION_NONE;
     }
 
-    if (!CWakeOnAccess::GetInstance().WakeUpHost(host, "MySQL : " + db))
-      return DB_CONNECTION_NONE;
-
-    // establish connection with just user credentials
-    if (mysql_real_connect(conn, host.c_str(), login.c_str(), passwd.c_str(), nullptr,
-                           std::atoi(port.c_str()), nullptr,
-                           compression ? CLIENT_COMPRESS : 0) != nullptr)
+    if (ConnectToServer())
     {
       static bool showed_ver_info = false;
       if (!showed_ver_info)
