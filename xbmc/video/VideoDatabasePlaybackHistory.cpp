@@ -104,6 +104,7 @@ public:
 private:
   using Entries = std::map<std::string, bool, std::less<>>;
 
+  // Skip symbolic links because they can lead outside the selected folder.
   // A missing name is a skip. An incomplete listing must abort the whole operation.
   static bool List(const std::string& folder,
                    Entries& entries,
@@ -172,8 +173,9 @@ std::optional<std::set<std::string>> CVideoDatabase::GetPlaybackHistoryRoots(
   std::set<std::string> roots;
   try
   {
-    if (!ResultQuery(PrepareSQL("SELECT DISTINCT p.strPath %sWHERE %s AND NOT %s", FILES,
-                                HAS_HISTORY, InLibrary().c_str())))
+    if (!ResultQuery(PrepareSQL("SELECT DISTINCT p.strPath %sWHERE %s "
+                                "AND LENGTH(f.strFilename) > 0 AND NOT %s",
+                                FILES, HAS_HISTORY, InLibrary().c_str())))
       return {};
 
     while (!m_pDS->eof())

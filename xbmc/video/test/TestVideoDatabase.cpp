@@ -194,6 +194,10 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryFromAnOfflineParent)
   const std::string duplicate{File(Folder(destination, "Other"), "One's.mkv")};
   const std::string control{File(folder, "Three.mkv")};
   ASSERT_TRUE(m_db.IncrementPlayCount(CFileItem(series, true)).IsValid());
+  const auto folderOnly{m_db.GetPlaybackHistoryRoots(destination)};
+  ASSERT_TRUE(folderOnly);
+  EXPECT_TRUE(folderOnly->empty());
+
   MarkPlayed(series + "One's.mkv", 3);
   MarkPlayed(series + "Two.mkv", 0, 250.75);
   MarkPlayed(series + "Missing.mkv", 2);
