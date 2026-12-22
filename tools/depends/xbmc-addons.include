@@ -87,12 +87,24 @@ endif
          $(CMAKE) -DCMAKE_INSTALL_PREFIX=$(INSTALL_PREFIX) $(ADDON_SRC_PREFIX_ARG) $(CMAKE_EXTRA) \
          $(TOOLCHAIN) -DBUILD_DIR=$(ADDON_BUILD_DIR)/build -DADDON_MAKE_DIR=$(BUILDDIR) \
          -DADDONS_TO_BUILD="$(ADDONS)" $(ADDON_PROJECT_DIR)
-	cd $(PLATFORM) && \
-         for addon in $$($(MAKE) supported_addons | awk '/^ALL_ADDONS_BUILDING: .*$$/ { first = $$1; $$1 = ""; print $$0 }'); do \
-           $(MAKE) $$addon && echo $$addon >> $(ADDON_PROJECT_DIR)/.success || echo $$addon >> $(ADDON_PROJECT_DIR)/.failure ;\
+	# An explicit dependency prefix is shared, so only parallelize within each add-on.
+	# Collect results after all jobs finish so each Jenkins list has a single writer.
+	cd $(PLATFORM) && mkdir -p addon-results && rm -f addon-results/* || exit 1; \
+         addons=$$($(MAKE) supported_addons | awk '/^ALL_ADDONS_BUILDING: .*$$/ { first = $$1; $$1 = ""; print $$0 }'); \
+         if grep -q '^ADDON_DEPENDS_PATH:[^=]*=.' CMakeCache.txt; then \
+           for addon in $$addons; do $(MAKE) $$addon; done; \
+         else \
+           $(MAKE) -k all; \
+         fi; \
+         for addon in $$addons; do \
+           if [ -f "addon-results/$$addon" ]; then \
+             echo $$addon >> $(ADDON_PROJECT_DIR)/.success; \
+           else \
+             echo $$addon >> $(ADDON_PROJECT_DIR)/.failure; \
+           fi; \
          done
 ifneq ($(CROSS_COMPILING),yes)
-	@[ -f $(ADDON_PROJECT_DIR)/.failure ] && echo "Following Addons failed to build:" $(shell cat $(ADDON_PROJECT_DIR)/.failure) || :
+	@[ -f $(ADDON_PROJECT_DIR)/.failure ] && echo "Following Addons failed to build:" $$(cat $(ADDON_PROJECT_DIR)/.failure) || :
 	@cd $(PLATFORM); $(MAKE) need-sudo | grep -q TRUE && $(MAKE) sudo-install || :
 endif
 	touch $@
@@ -113,6 +125,7 @@ endif
 	cd $(ADDON_BUILD_DIR)/stage && find . -name "$(BINARY_ADDON_ID)" -prune -o \
          -type d -exec mkdir -p "$(ADDON_INSTALL_DIR)/{}" \;
 	cp -R $(ADDON_BUILD_DIR)/stage/. "$(ADDON_INSTALL_DIR)/"
+	touch $(PLATFORM)/addon-results/$(BINARY_ADDON_ID)
 
 $(TOOLCHAIN_FILE): $(abs_top_srcdir)/target/Toolchain_binaddons.cmake
 	mkdir -p $(ADDON_DEPS_DIR)/share
