@@ -8367,6 +8367,7 @@ bool CVideoDatabase::GetMusicVideoAlbumsNav(const std::string& strBaseDir, CFile
     std::list <int> idMVideoList;
     std::list <std::pair<std::string, std::string>> idData;
 
+    items.SetFastLookup(true);
     const int firstNewItem{items.Size()};
 
     while (!m_pDS->eof())
