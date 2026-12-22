@@ -42,7 +42,9 @@
 #include "utils/SystemInfo.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
+#include "video/geometry/GeometryTransforms.h"
 #include "web/WebKeySystems.h"
+#include "web/WebLayers.h"
 #include "web/WebRemoteKeys.h"
 #include "web/WebViewManager.h"
 #include "windowing/GraphicContext.h"
@@ -61,6 +63,7 @@ using namespace PVR;
 using namespace KODI::WEB;
 using KODI::LANGUAGE::CLanguage;
 using KODI::LANGUAGE::CTerritory;
+using KODI::VIDEO::GEOMETRY::FitAspect;
 
 namespace
 {
@@ -640,10 +643,12 @@ std::string PlayerPage(const std::string& url,
 CPVRGUIHbbTVApplication::CPVRGUIHbbTVApplication(std::string url,
                                                  bool encryptedMedia,
                                                  std::vector<WebKeySystem> keySystems,
-                                                 BroadcastPresenter presentBroadcast)
+                                                 BroadcastPresenter presentBroadcast,
+                                                 BroadcastView broadcastView)
   : m_url(std::move(url)),
     m_secret(KODI::UTILITY::RandomToken()),
     m_presentBroadcast(std::move(presentBroadcast)),
+    m_broadcastView(std::move(broadcastView)),
     m_encryptedMedia(encryptedMedia),
     m_drmInUserAgent(encryptedMedia && !DrmSystemIdsOf(keySystems).empty()),
     m_planeWidth(APP_PLANE_WIDTH),
@@ -769,26 +774,58 @@ void CPVRGUIHbbTVApplication::NotifyBroadcastPresenting() const
 
 void CPVRGUIHbbTVApplication::PresentBroadcast(const CRect& window, bool released)
 {
-  CGraphicContext& context = CServiceBroker::GetWinSystem()->GetGfxContext();
-  const RESOLUTION_INFO info = context.GetResInfo();
-  const float width = static_cast<float>(info.iScreenWidth);
-  const float height = static_cast<float>(info.iScreenHeight);
-  context.SetPlacedVideoWindow(
-      CRect(window.x1 * width, window.y1 * height, window.x2 * width, window.y2 * height));
+  CServiceBroker::GetWinSystem()->GetGfxContext().SetPlacedVideoWindow(window);
   CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->SetDecodersReleased(
       released);
 }
 
-void CPVRGUIHbbTVApplication::ApplyBroadcastPresentation() const
+CPVRGUIHbbTVApplication::BroadcastPicture CPVRGUIHbbTVApplication::PlayingBroadcast()
 {
-  CRect videoWindow;
+  const auto appPlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  return {appPlayer->GetVideoSettings(), appPlayer->GetRenderAspectRatio()};
+}
+
+CRect CPVRGUIHbbTVApplication::PageRect(const CVideoSettings& videoSettings)
+{
+  float planeWidth;
+  float planeHeight;
+  bool changed;
+  {
+    std::unique_lock lock(m_critSection);
+    planeWidth = m_planeWidth;
+    planeHeight = m_planeHeight;
+    changed = !m_geometrySettings || *m_geometrySettings != videoSettings;
+    if (changed)
+      m_geometrySettings = videoSettings;
+  }
+  if (changed)
+  {
+    m_pageGeometry.SetVideoSettings(videoSettings);
+    m_pageGeometry.SetViewMode(videoSettings.m_ViewMode);
+  }
+  return m_pageGeometry.GetPageRect(static_cast<unsigned int>(planeWidth),
+                                    static_cast<unsigned int>(planeHeight));
+}
+
+void CPVRGUIHbbTVApplication::ApplyBroadcastPresentation()
+{
+  const BroadcastPicture broadcast = m_broadcastView();
+  const CRect page = PageRect(broadcast.videoSettings);
+  CRect window;
   bool released = false;
   {
     std::unique_lock lock(m_critSection);
-    videoWindow = m_videoWindow;
+    if (m_shown)
+    {
+      const CSize plane(m_planeWidth, m_planeHeight);
+      const CRect object = FitAspect(broadcast.aspect, m_videoRect);
+      window = PlaceWebLayers(page, plane, object, broadcast.aspect).video;
+    }
+    m_presentedPage = m_shown ? page : CRect();
+    m_presentedAspect = broadcast.aspect;
     released = m_presentationSuspended || m_videoLayerHeld || m_serviceDeselected;
   }
-  m_presentBroadcast(videoWindow, released);
+  m_presentBroadcast(window, released);
 }
 
 void CPVRGUIHbbTVApplication::OfferVideoLayer(bool offered) const
@@ -809,34 +846,11 @@ void CPVRGUIHbbTVApplication::OnViewVideoLayer(WebViewId view, bool held)
 
 void CPVRGUIHbbTVApplication::SetVideoRectangle(float x, float y, float width, float height)
 {
-  float planeWidth;
-  float planeHeight;
+  bool fullScreen;
   {
     std::unique_lock lock(m_critSection);
-    planeWidth = m_planeWidth;
-    planeHeight = m_planeHeight;
-  }
-
-  CRect videoWindow;
-  const bool fullScreen = x == 0.0f && y == 0.0f && width == planeWidth && height == planeHeight;
-  if (!fullScreen)
-  {
-    // The application plane is the largest centred area of its aspect in the view, and Kodi's
-    // full screen video window covers the view.
-    float viewWidth;
-    float viewHeight;
-    if (!Views().GetViewSize(View(), viewWidth, viewHeight))
-      return;
-    const float scale = std::min(viewWidth / planeWidth, viewHeight / planeHeight);
-    const float offsetX = (viewWidth - planeWidth * scale) / 2;
-    const float offsetY = (viewHeight - planeHeight * scale) / 2;
-    videoWindow = CRect((offsetX + x * scale) / viewWidth, (offsetY + y * scale) / viewHeight,
-                        (offsetX + (x + width) * scale) / viewWidth,
-                        (offsetY + (y + height) * scale) / viewHeight);
-  }
-  {
-    std::unique_lock lock(m_critSection);
-    m_videoWindow = videoWindow;
+    fullScreen = x == 0.0f && y == 0.0f && width == m_planeWidth && height == m_planeHeight;
+    m_videoRect = fullScreen ? CRect() : CRect(x, y, x + width, y + height);
   }
   CLog::Log(LOGDEBUG, "HbbTV bridge: broadcast video {}", fullScreen ? "in full screen" : "scaled");
   ApplyBroadcastPresentation();
@@ -1023,6 +1037,7 @@ bool CPVRGUIHbbTVApplication::HandleMethod(const std::string& method,
       m_shown = shown;
     }
     Views().SetViewVisible(View(), shown);
+    ApplyBroadcastPresentation();
     return false;
   }
   if (method == "Configuration.getCapabilities")
@@ -1199,9 +1214,26 @@ std::optional<CRect> CPVRGUIHbbTVApplication::OnViewPointerArea(WebViewId view)
   if (!TakesPointer())
     return {};
 
-  // The application plane fills the screen.
-  const CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
-  return CRect(0.0f, 0.0f, static_cast<float>(gfx.GetWidth()), static_cast<float>(gfx.GetHeight()));
+  const RESOLUTION_INFO resolution = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
+  std::unique_lock lock(m_critSection);
+  return ScreenPixelsToGui(m_pageRect, resolution);
+}
+
+// Kodi's view settings, the display or the broadcast's aspect ratio may have changed since the
+// broadcast was placed.
+CRect CPVRGUIHbbTVApplication::OnViewPageRect(WebViewId view)
+{
+  const BroadcastPicture broadcast = m_broadcastView();
+  const CRect page = PageRect(broadcast.videoSettings);
+  bool moved;
+  {
+    std::unique_lock lock(m_critSection);
+    m_pageRect = page;
+    moved = m_shown && (page != m_presentedPage || broadcast.aspect != m_presentedAspect);
+  }
+  if (moved)
+    ApplyBroadcastPresentation();
+  return page;
 }
 
 bool CPVRGUIHbbTVApplication::OnAction(const CAction& action)
@@ -1255,15 +1287,16 @@ void CPVRGUIHbbTVApplication::ResetPresentation(bool viewGone)
 {
   {
     std::unique_lock lock(m_critSection);
-    if (m_videoWindow.IsEmpty() && !m_presentationSuspended &&
-        !(viewGone && (m_videoLayerHeld || m_serviceDeselected)))
+    if (m_videoRect.IsEmpty() && !m_presentationSuspended &&
+        !(viewGone && (m_videoLayerHeld || m_serviceDeselected || m_shown)))
       return;
-    m_videoWindow = CRect();
+    m_videoRect = CRect();
     m_presentationSuspended = false;
     if (viewGone)
     {
       m_videoLayerHeld = false;
       m_serviceDeselected = false;
+      m_shown = false;
     }
   }
   if (!viewGone)

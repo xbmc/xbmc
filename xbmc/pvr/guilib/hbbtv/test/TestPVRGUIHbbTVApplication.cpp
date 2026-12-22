@@ -12,6 +12,8 @@
 #include "addons/addoninfo/AddonInfoBuilder.h"
 #include "addons/addoninfo/AddonType.h"
 #include "application/ApplicationComponents.h"
+#include "application/ApplicationContentGeometry.h"
+#include "guilib/test/TestGUIStubs.h"
 #include "language/LangInfo.h"
 #include "language/Language.h"
 #include "language/LanguageTag.h"
@@ -32,6 +34,7 @@
 #include "web/test/FakePageLayer.h"
 #include "web/test/FakeWebBackend.h"
 #include "web/test/LogText.h"
+#include "windowing/GraphicContext.h"
 
 #include <memory>
 #include <string>
@@ -69,11 +72,25 @@ WebViewSetup WebAppOfPage(const std::string& elements)
   return setup;
 }
 
+// to the screen pixel, as aspect ratios in float are inexact
+void ExpectRect(const CRect& actual, const CRect& expected)
+{
+  EXPECT_NEAR(actual.x1, expected.x1, 0.5f);
+  EXPECT_NEAR(actual.y1, expected.y1, 0.5f);
+  EXPECT_NEAR(actual.x2, expected.x2, 0.5f);
+  EXPECT_NEAR(actual.y2, expected.y2, 0.5f);
+}
+
+// The graphics context of a window system without a mode describes a 1280x720 screen.
 class TestPVRGUIHbbTVApplication : public ::testing::Test
 {
 protected:
   void SetUp() override
   {
+    m_previousWinSystem = CServiceBroker::GetWinSystem();
+    CServiceBroker::RegisterWinSystem(&m_winSystem);
+    m_winSystem.GetGfxContext().SetViewWindow(0.0f, 0.0f, 1280.0f, 720.0f);
+    CServiceBroker::GetAppComponents().GetComponent<CApplicationContentGeometry>()->Clear();
     ForgetStorageProfiles();
     auto backend = std::make_unique<CFakeWebBackend>();
     backend->m_createViews = true;
@@ -85,6 +102,10 @@ protected:
   {
     Views().Stop();
     ForgetStorageProfiles();
+    if (m_previousWinSystem)
+      CServiceBroker::RegisterWinSystem(m_previousWinSystem);
+    else
+      CServiceBroker::UnregisterWinSystem();
   }
 
   static CWebViewManager& Views()
@@ -130,6 +151,20 @@ protected:
     return body;
   }
 
+  // A shown application above a broadcast of m_broadcast, whose placements m_placed records
+  void ShowAboveBroadcast(const WebViewSetup& webApp = {})
+  {
+    auto place = [placed = m_placed](const CRect& window, bool) { placed->push_back(window); };
+    m_application = std::make_shared<CPVRGUIHbbTVApplication>(
+        APP_URL, true, std::vector<WebKeySystem>{}, place, [this] { return m_broadcast; });
+    m_view = Views().OpenView(m_application->Setup("hbbtv.00000011", webApp), m_application);
+    Request(R"({"method":"Manager.showApplication"})");
+  }
+
+  KODI::GUILIB::TEST::CTestWinSystem m_winSystem;
+  CWinSystemBase* m_previousWinSystem{nullptr};
+  CPVRGUIHbbTVApplication::BroadcastPicture m_broadcast;
+  const std::shared_ptr<std::vector<CRect>> m_placed{std::make_shared<std::vector<CRect>>()};
   CFakeWebBackend* m_backend{nullptr};
   std::shared_ptr<CFakePageLayers> m_pageLayers{std::make_shared<CFakePageLayers>()};
   std::shared_ptr<CPVRGUIHbbTVApplication> m_application{
@@ -215,26 +250,93 @@ TEST_F(TestPVRGUIHbbTVApplication, AWebAppOfThePageThatNamesNoneKeepsTheHbbTVDef
   EXPECT_EQ(setup.viewportHeight, 720U);
 }
 
-// The fake backend's views are 1920x1080, which a 1440x1080 viewport fills in height
+// A 1440x1080 viewport is a 4:3 page, which Kodi's view settings put at 160,0 960x720
 TEST_F(TestPVRGUIHbbTVApplication, TheBroadcastIsPlacedInTheViewportOfTheWebApp)
 {
-  auto presented = std::make_shared<std::vector<CRect>>();
-  m_application = std::make_shared<CPVRGUIHbbTVApplication>(
-      APP_URL, true, std::vector<WebKeySystem>{},
-      [presented](const CRect& window, bool) { presented->push_back(window); });
+  m_broadcast.aspect = 4.0f / 3.0f;
   WebViewSetup webApp;
   webApp.viewportWidth = 1440;
   webApp.viewportHeight = 1080;
-  m_view = Views().OpenView(m_application->Setup("hbbtv.00000011", webApp), m_application);
+  ShowAboveBroadcast(webApp);
 
   Request(R"({"method":"Broadcast.setVideoRectangle",
               "params":{"x":0,"y":0,"width":720,"height":540}})");
   Request(R"({"method":"Broadcast.setVideoRectangle",
               "params":{"x":0,"y":0,"width":1440,"height":1080}})");
 
-  ASSERT_EQ(presented->size(), 2U);
-  EXPECT_EQ(presented->at(0), CRect(0.125f, 0.0f, 0.5f, 0.5f));
-  EXPECT_TRUE(presented->at(1).IsEmpty());
+  ASSERT_EQ(m_placed->size(), 3U);
+  ExpectRect(m_placed->at(0), CRect(160.0f, 0.0f, 1120.0f, 720.0f));
+  ExpectRect(m_placed->at(1), CRect(160.0f, 0.0f, 640.0f, 360.0f));
+  ExpectRect(m_placed->at(2), CRect(160.0f, 0.0f, 1120.0f, 720.0f));
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, LaysTheApplicationOutAsThePlayersViewModeSays)
+{
+  ShowAboveBroadcast();
+  Views().PlacePageLayer();
+  ASSERT_EQ(m_pageLayers->m_created.size(), 1U);
+  const std::shared_ptr<CFakePageLayer> layer = m_pageLayers->m_created.front().lock();
+  ASSERT_TRUE(layer);
+  ASSERT_FALSE(layer->m_destinations.empty());
+  ExpectRect(layer->m_destinations.back(), CRect(0.0f, 0.0f, 1280.0f, 720.0f));
+
+  m_broadcast.videoSettings.m_ViewMode = ViewModeStretch4x3;
+  Views().PlacePageLayer();
+  ExpectRect(layer->m_destinations.back(), CRect(160.0f, 0.0f, 1120.0f, 720.0f));
+}
+
+// The application's rectangle is in its plane, which the page's rectangle maps onto the screen
+TEST_F(TestPVRGUIHbbTVApplication, ScalesTheBroadcastThroughThePageRectangle)
+{
+  m_broadcast.aspect = 16.0f / 9.0f;
+  ShowAboveBroadcast();
+  Views().PlacePageLayer();
+  Request(R"({"method":"Broadcast.setVideoRectangle",
+              "params":{"x":640,"y":0,"width":640,"height":360}})");
+  ASSERT_FALSE(m_placed->empty());
+  ExpectRect(m_placed->back(), CRect(640.0f, 0.0f, 1280.0f, 360.0f));
+
+  m_broadcast.videoSettings.m_ViewMode = ViewModeStretch4x3;
+  Views().PlacePageLayer();
+  ExpectRect(m_placed->back(), CRect(640.0f, 0.0f, 1120.0f, 360.0f));
+}
+
+// The application's object shows the broadcast by its aspect ratio, 480x360 of 640x360 for 4:3,
+// which a stretch of the page then deforms with the page
+TEST_F(TestPVRGUIHbbTVApplication, KeepsTheBroadcastsAspectInTheApplicationsRectangle)
+{
+  m_broadcast.aspect = 4.0f / 3.0f;
+  ShowAboveBroadcast();
+  Views().PlacePageLayer();
+  Request(R"({"method":"Broadcast.setVideoRectangle",
+              "params":{"x":640,"y":0,"width":640,"height":360}})");
+  ASSERT_FALSE(m_placed->empty());
+  ExpectRect(m_placed->back(), CRect(720.0f, 0.0f, 1200.0f, 360.0f));
+
+  m_broadcast.videoSettings.m_ViewMode = ViewModeStretch4x3;
+  Views().PlacePageLayer();
+  ExpectRect(m_placed->back(), CRect(700.0f, 0.0f, 1060.0f, 360.0f));
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, FitsTheBroadcastToThePageWithoutARectangle)
+{
+  m_broadcast.aspect = 4.0f / 3.0f;
+  ShowAboveBroadcast();
+
+  ASSERT_EQ(m_placed->size(), 1U);
+  ExpectRect(m_placed->back(), CRect(160.0f, 0.0f, 1120.0f, 720.0f));
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, LeavesTheBroadcastToKodiWhileTheApplicationIsHidden)
+{
+  ShowAboveBroadcast();
+  Request(R"({"method":"Broadcast.setVideoRectangle",
+              "params":{"x":640,"y":0,"width":640,"height":360}})");
+  ASSERT_FALSE(m_placed->empty());
+  EXPECT_FALSE(m_placed->back().IsEmpty());
+
+  Request(R"({"method":"Manager.hideApplication"})");
+  EXPECT_TRUE(m_placed->back().IsEmpty());
 }
 
 TEST_F(TestPVRGUIHbbTVApplication, LoadsTheApplicationOnceTheViewIsCreated)
@@ -700,22 +802,23 @@ TEST_F(TestPVRGUIHbbTVApplication, ASuspendedBroadcastReleasesItsDecodersAndKeep
       APP_URL, true, std::vector<WebKeySystem>{}, [presented](const CRect& window, bool released)
       { presented->emplace_back(window, released); });
   Open();
+  Request(R"({"method":"Manager.showApplication"})");
 
   Request(R"({"method":"Broadcast.setVideoRectangle",
               "params":{"x":640,"y":0,"width":640,"height":360}})");
   Request(R"({"method":"Broadcast.setPresentationSuspended",
               "params":{"presentationSuspended":true}})");
 
-  ASSERT_EQ(presented->size(), 2U);
-  EXPECT_FALSE(presented->at(0).first.IsEmpty());
-  EXPECT_FALSE(presented->at(0).second);
-  EXPECT_EQ(presented->at(1).first, presented->at(0).first);
-  EXPECT_TRUE(presented->at(1).second);
+  ASSERT_EQ(presented->size(), 3U);
+  EXPECT_FALSE(presented->at(1).first.IsEmpty());
+  EXPECT_FALSE(presented->at(1).second);
+  EXPECT_EQ(presented->at(2).first, presented->at(1).first);
+  EXPECT_TRUE(presented->at(2).second);
 
   m_application->ResetBroadcastPresentation();
-  ASSERT_EQ(presented->size(), 3U);
-  EXPECT_TRUE(presented->at(2).first.IsEmpty());
-  EXPECT_FALSE(presented->at(2).second);
+  ASSERT_EQ(presented->size(), 4U);
+  EXPECT_TRUE(presented->at(3).first.IsEmpty());
+  EXPECT_FALSE(presented->at(3).second);
 }
 
 namespace
