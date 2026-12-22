@@ -489,9 +489,12 @@ foreach(addon ${addons})
           if(_isMultiConfig)
             set(config --config $<CONFIG>)
           endif()
-          add_custom_target(package-${id}
-                    COMMAND ${CMAKE_COMMAND} --build ${id}-prefix/src/${id}-build ${config} --target addon-package
-                    DEPENDS ${id})
+          if(CMAKE_GENERATOR STREQUAL "Unix Makefiles")
+            set(package_command $(MAKE) -C ${id}-prefix/src/${id}-build addon-package)
+          else()
+            set(package_command ${CMAKE_COMMAND} --build ${id}-prefix/src/${id}-build ${config} --target addon-package)
+          endif()
+          add_custom_target(package-${id} COMMAND ${package_command} DEPENDS ${id})
           add_dependencies(package-addons package-${id})
 
         else()
