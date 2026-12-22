@@ -825,7 +825,8 @@ bool CAddonInfoBuilder::ParseXMLExtension(CAddonExtensions& addonExt,
         childExtension.emplace_back(id, SExtValue(childElementText));
       }
 
-      if (!childExtension.empty())
+      // an element such as <hbbtv/> tells by being there
+      if (!childExtension.empty() || !childElement->FirstChildElement())
         addonExt.m_values.emplace_back(id, std::move(childExtension));
 
       if (childElementText.empty())
