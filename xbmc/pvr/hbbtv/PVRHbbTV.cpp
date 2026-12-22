@@ -307,14 +307,20 @@ bool CPVRHbbTV::Launch(const std::string& url, uint32_t organisationId)
 
   CloseApplication();
 
+  std::vector<WebKeySystem> keySystems;
+  {
+    std::unique_lock lock(m_critSection);
+    keySystems = m_keySystems;
+  }
   const WebViewSetup webApp = WebAppOfPage(url);
-  auto application = std::make_shared<CPVRGUIHbbTVApplication>(url);
+  auto application = std::make_shared<CPVRGUIHbbTVApplication>(
+      url,
+      CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_PVRPLAYBACK_HBBTVENCRYPTEDMEDIA),
+      std::move(keySystems));
   WebViewSetup setup = application->Setup(StorageProfile(organisationId), webApp);
   const std::vector<std::string> lists = ContentFilterLists();
   setup.contentFilterLists.insert(setup.contentFilterLists.begin(), lists.begin(), lists.end());
-  setup.encryptedMedia =
-      webApp.encryptedMedia && CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
-                                   CSettings::SETTING_PVRPLAYBACK_HBBTVENCRYPTEDMEDIA);
   Views().WantContentFilterLists(setup.contentFilterLists);
   setup.contentFilterLists = HandedContentFilterLists(setup.contentFilterLists);
   const WebViewId view = Views().OpenView(setup, application);
@@ -347,6 +353,8 @@ void CPVRHbbTV::CloseApplication()
     std::unique_lock lock(m_critSection);
     std::swap(view, m_view);
     std::swap(application, m_application);
+    if (application)
+      m_keySystems = application->ReportedKeySystems().value_or(m_keySystems);
   }
   if (view != INVALID_WEB_VIEW)
     Views().CloseView(view);
