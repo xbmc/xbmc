@@ -81,6 +81,18 @@ private:
   static void _keyHeld(JNIEnv* env, jclass clazz, jint view);
   static void _input(JNIEnv* env, jclass clazz, jint view);
   static void _mediaReport(JNIEnv* env, jclass clazz, jint view, jstring report);
+  static jboolean _blocks(JNIEnv* env,
+                          jclass clazz,
+                          jint view,
+                          jstring url,
+                          jstring topUrl,
+                          jboolean mainFrame,
+                          jstring method,
+                          jstring accept,
+                          jboolean range,
+                          jboolean ping);
+  static jstring _hiddenStyle(
+      JNIEnv* env, jclass clazz, jint view, jstring url, jstring topUrl, jboolean mainFrame);
   static jint _keyHoldTime(JNIEnv* env, jclass clazz);
   static jboolean _selectsLikeEnter(JNIEnv* env, jclass clazz, jint keyCode);
   static void _forwardKey(JNIEnv* env, jclass clazz, jint keyCode, jint metaState, jboolean up);
