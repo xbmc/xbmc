@@ -391,6 +391,7 @@ std::string SetupJson(const WebViewSetup& setup)
     json["ownedSchemes"].push_back(scheme);
   json["ownedSchemeHost"] = OWNED_SCHEME_HOST;
   json["documentRequests"] = setup.documentRequests;
+  json["encryptedMedia"] = setup.encryptedMedia;
   json["contentFilters"] = !setup.contentFilters.empty() || !setup.contentFilterLists.empty();
   json["mediaReportHandler"] = MEDIA_REPORT_HANDLER;
   json["mediaReportScript"] = MediaReportScript();
