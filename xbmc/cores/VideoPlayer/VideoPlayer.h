@@ -114,6 +114,7 @@ struct SPlayerState
 };
 
 class CDVDInputStream;
+class CDVDInputStreamNavigator;
 
 class CDVDDemux;
 class CDemuxStream;
@@ -599,6 +600,11 @@ protected:
   bool OpenDemuxStream();
   void CloseDemuxer();
   void OpenDefaultStreams(bool reset = true);
+  /*!
+   * \brief Choose the audio and subtitles of a DVD's title opened on its own by the settings, as
+   *        no menu does. The navigator reports the choice, which opens the streams.
+   */
+  void ChooseDVDTitleStreams(CDVDInputStreamNavigator& navigator);
   void UpdateHasVideoAudio();
 
   void UpdatePlayState(double timeout);

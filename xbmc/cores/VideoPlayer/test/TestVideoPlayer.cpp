@@ -14,6 +14,7 @@
 #if defined(HAVE_LIBBLURAY)
 #include "cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h"
 #endif
+#include "cores/VideoPlayer/DVDInputStreams/DVDInputStreamNavigator.h"
 #include "cores/VideoPlayer/DVDOverlayContainer.h"
 #include "cores/VideoPlayer/Interface/InputStreamConstants.h"
 #include "cores/VideoPlayer/VideoPlayer.h"
@@ -21,6 +22,7 @@
 #include "interfaces/AnnouncementEvents.h"
 #include "interfaces/AnnouncementManager.h"
 #include "jobs/JobManager.h"
+#include "language/Language.h"
 #include "language/LanguageTag.h"
 #include "messaging/ApplicationMessenger.h"
 #include "settings/AdvancedSettings.h"
@@ -153,6 +155,18 @@ public:
     s.source = source;
     m_SelectionStreams.m_Streams.emplace_back(s);
   }
+  void AddDVDStream(StreamType type, const char* language, StreamFlags flags = FLAG_NONE)
+  {
+    SelectionStream s;
+    s.type = type;
+    s.type_index = m_SelectionStreams.CountType(type);
+    s.id = s.type_index;
+    s.source = STREAM_SOURCE_NAV;
+    s.language = KODI::LANGUAGE::CLanguageTag::Parse(language);
+    s.flags = flags;
+    m_SelectionStreams.m_Streams.emplace_back(s);
+  }
+  void InvokeOpenDefaultStreams() { OpenDefaultStreams(); }
   void SetCurrentSubtitle(int id, int source)
   {
     m_CurrentSubtitle.id = id;
@@ -1088,6 +1102,133 @@ TEST_F(TestVideoPlayer, ADvdClosedBeforeALongTitlePlayedKeepsItsSettings)
 
   CFileItem closing{item};
   EXPECT_TRUE(player.InvokeUpdateClosingItem(closing));
+}
+
+namespace
+{
+//! A DVD's title opened on its own, which records the streams chosen and lacks one of its audio
+class CTestDVDTitle : public CDVDInputStreamNavigator
+{
+public:
+  explicit CTestDVDTitle(int missingAudio = -1)
+    : CDVDInputStreamNavigator(nullptr, CFileItem{"dvd://%2fmovies%2fFilm%2f/title/04", false}),
+      m_missingAudio(missingAudio)
+  {
+    m_title.emplace(OpenedTitle{.number = 4, .follower = {1, {1}}});
+  }
+  bool SetActiveAudioStream(int id) override
+  {
+    if (id == m_missingAudio)
+      return false;
+    m_audio = id;
+    return true;
+  }
+  bool SetActiveSubtitleStream(int id) override
+  {
+    m_subtitle = id;
+    return true;
+  }
+  void EnableSubtitleStream(bool enable) override { m_subtitleOn = enable; }
+
+  int m_audio{-1};
+  int m_subtitle{-1};
+  std::optional<bool> m_subtitleOn;
+
+private:
+  int m_missingAudio;
+};
+
+class TestVideoPlayerDVDTitle : public TestVideoPlayer
+{
+protected:
+  void SetUp() override
+  {
+    m_player.AddDVDStream(StreamType::AUDIO, "fr");
+    m_player.AddDVDStream(StreamType::AUDIO, "en");
+    m_player.AddDVDStream(StreamType::AUDIO, "en");
+    m_player.AddDVDStream(StreamType::SUBTITLE, "fr");
+    m_player.AddDVDStream(StreamType::SUBTITLE, "en");
+  }
+  void TearDown() override { SetLanguages("mediadefault", "forced_only"); }
+
+  static void SetLanguages(const char* audio, const char* subtitle)
+  {
+    KODI::LANGUAGE::CLanguage::GetInstance().SetAudio(audio);
+    KODI::LANGUAGE::CLanguage::GetInstance().SetSubtitle(subtitle);
+  }
+  void Open(const std::shared_ptr<CTestDVDTitle>& title)
+  {
+    m_player.SetInputStream(title);
+    m_player.InvokeOpenDefaultStreams();
+  }
+
+  CTestPlayerCallback m_callback;
+  CTestVideoPlayer m_player{m_callback};
+};
+} // namespace
+
+TEST_F(TestVideoPlayerDVDTitle, StreamsAreChosenByTheLanguageSettings)
+{
+  SetLanguages("en", "fr");
+  const auto title{std::make_shared<CTestDVDTitle>()};
+  Open(title);
+
+  EXPECT_EQ(1, title->m_audio);
+  EXPECT_EQ(0, title->m_subtitle);
+  EXPECT_EQ(true, title->m_subtitleOn);
+}
+
+// Subtitles show by default, which is for the settings to narrow
+TEST_F(TestVideoPlayerDVDTitle, SubtitlesNotWantedAreHidden)
+{
+  for (const char* subtitle : {"forced_only", "none"})
+  {
+    SCOPED_TRACE(subtitle);
+    SetLanguages("en", subtitle);
+    const auto title{std::make_shared<CTestDVDTitle>()};
+    Open(title);
+
+    EXPECT_EQ(1, title->m_audio);
+    EXPECT_EQ(false, title->m_subtitleOn);
+  }
+}
+
+TEST_F(TestVideoPlayerDVDTitle, AForcedSubtitleIsShownWhenOnlyThoseAreWanted)
+{
+  m_player.AddDVDStream(StreamType::SUBTITLE, "en", FLAG_FORCED);
+  SetLanguages("en", "forced_only");
+  const auto title{std::make_shared<CTestDVDTitle>()};
+  Open(title);
+
+  EXPECT_EQ(2, title->m_subtitle);
+  EXPECT_EQ(true, title->m_subtitleOn);
+}
+
+TEST_F(TestVideoPlayerDVDTitle, StreamsChosenBeforeAreKept)
+{
+  SetLanguages("en", "forced_only");
+  CVideoSettings settings{m_player.GetVideoSettings()};
+  settings.m_isDefaultVideoSettings = false;
+  settings.m_AudioStream = 0;
+  settings.m_SubtitleStream = 1;
+  settings.m_SubtitleOn = true;
+  m_player.SetVideoSettings(settings);
+  const auto title{std::make_shared<CTestDVDTitle>()};
+  Open(title);
+
+  EXPECT_EQ(0, title->m_audio);
+  EXPECT_EQ(1, title->m_subtitle);
+  EXPECT_EQ(true, title->m_subtitleOn);
+}
+
+// A disc lists the streams of all the titles that share its files
+TEST_F(TestVideoPlayerDVDTitle, AStreamTheTitleLacksIsPassedOver)
+{
+  SetLanguages("en", "none");
+  const auto title{std::make_shared<CTestDVDTitle>(1)};
+  Open(title);
+
+  EXPECT_EQ(2, title->m_audio);
 }
 
 namespace

@@ -1120,6 +1120,16 @@ void CVideoPlayer::OpenDefaultStreams(bool reset)
   if (!noBlurayMenu && (m_dvd.iSelectedAudioStream >= 0 || m_dvd.iSelectedSPUStream >= 0))
     return;
 
+  if (m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
+  {
+    const auto navigator{std::static_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream)};
+    if (navigator->GetSupportedMenuType() == MenuType::NONE)
+    {
+      ChooseDVDTitleStreams(*navigator);
+      return;
+    }
+  }
+
   bool valid;
 
   // open video stream
@@ -1277,6 +1287,36 @@ void CVideoPlayer::OpenDefaultStreams(bool reset)
 
   if (noBlurayMenu)
     SynchronizeDemuxer();
+}
+
+void CVideoPlayer::ChooseDVDTitleStreams(CDVDInputStreamNavigator& navigator)
+{
+  const CVideoSettings settings{m_processInfo->GetVideoSettings()};
+
+  CLanguageTag audioLanguage;
+  PredicateAudioFilter paf(settings.m_AudioStream, m_playerOptions.preferStereo);
+  for (const auto& stream : m_SelectionStreams.Get(StreamType::AUDIO, paf))
+  {
+    if (navigator.SetActiveAudioStream(stream.id))
+    {
+      audioLanguage = stream.language;
+      break;
+    }
+  }
+
+  // A hidden subtitle stays chosen, as the disc can force parts of it to be shown
+  bool visible{settings.m_SubtitleOn};
+  PredicateSubtitlePriority psp(audioLanguage, settings.m_SubtitleStream);
+  for (const auto& stream : m_SelectionStreams.Get(StreamType::SUBTITLE, psp))
+  {
+    if (navigator.SetActiveSubtitleStream(stream.id))
+    {
+      if (settings.m_isDefaultVideoSettings.value_or(true) && !psp.relevant(stream))
+        visible = false;
+      break;
+    }
+  }
+  SetSubtitleVisibleInternal(visible);
 }
 
 bool CVideoPlayer::ReadPacket(DemuxPacket*& packet, CDemuxStream*& stream)

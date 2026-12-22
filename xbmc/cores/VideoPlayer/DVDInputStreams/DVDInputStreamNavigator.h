@@ -104,15 +104,15 @@ public:
   int GetSubTitleStreamCount();
   SubtitleStreamInfo GetSubtitleStreamInfo(const int iId);
 
-  bool SetActiveSubtitleStream(int iId);
-  void EnableSubtitleStream(bool bEnable);
+  virtual bool SetActiveSubtitleStream(int iId);
+  virtual void EnableSubtitleStream(bool bEnable);
   bool IsSubtitleStreamEnabled();
 
   int GetActiveAudioStream();
   int GetAudioStreamCount();
   int GetActiveAngle();
   bool SetAngle(int angle);
-  bool SetActiveAudioStream(int iId);
+  virtual bool SetActiveAudioStream(int iId);
   AudioStreamInfo GetAudioStreamInfo(const int iId);
 
   bool GetState(std::string &xmlstate) override;
