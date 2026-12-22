@@ -15,6 +15,7 @@ set(SOURCES AddonsDirectory.cpp
             DirectoryHistory.cpp
             DllLibCurl.cpp
             DiscCache.cpp
+            DiscDirectory.cpp
             DiscDirectoryHelper.cpp
             EpisodesDirectory.cpp
             EventsDirectory.cpp
@@ -86,6 +87,7 @@ set(HEADERS AddonsDirectory.h
             DirectoryHistory.h
             DllLibCurl.h
 	    DiscCache.h
+            DiscDirectory.h
 	    DiscDirectoryHelper.h
             EpisodesDirectory.h
             EventsDirectory.h

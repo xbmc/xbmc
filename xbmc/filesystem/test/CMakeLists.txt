@@ -5,6 +5,7 @@ set(SOURCES TestAddonsPaths.cpp
             TestDataURI.cpp
             TestDirectory.cpp
             TestDirectoryCache.cpp
+            TestDiscDirectory.cpp
             TestDiscDirectoryHelper.cpp
             TestFile.cpp
             TestFileCache.cpp

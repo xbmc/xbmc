@@ -21,35 +21,21 @@
 #include "bluray/StreamParser.h"
 #include "filesystem/BlurayCallback.h"
 #include "filesystem/Directory.h"
-#include "filesystem/DirectoryFactory.h"
 #include "language/Language.h"
-#if defined(HAS_UDFREAD)
-#include "filesystem/UDFContext.h"
-#endif
-#include "language/LanguageTag.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
-#include "utils/EpisodeUtils.h"
-#include "utils/ItemProperties.h"
 #include "utils/RegExp.h"
-#include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 #include "video/VideoInfoTag.h"
 
-#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <map>
 #include <memory>
-#include <ranges>
 #include <string>
-#include <string_view>
-#include <unordered_set>
 #include <vector>
 
-#include <fmt/format.h>
-#include <fmt/ranges.h>
 #include <libbluray/bluray-version.h>
 #include <libbluray/bluray.h>
 
@@ -59,50 +45,6 @@ namespace XFILE
 {
 namespace // Bluray parsing
 {
-// Average number of times a playlist's clips must be played for it to be considered a loop
-// rather than a movie that revisits a clip
-constexpr size_t MIN_LOOPED_CLIP_PLAYS{3};
-
-void AddOptionsAndSortMethods(const CURL& url,
-                              CFileItemList& items,
-                              CDiscDirectoryHelper::AllTitles allTitlesType,
-                              bool blurayMenuSupport)
-{
-  // Add all titles and menu options
-  std::string file{url.GetFileName()};
-  URIUtils::RemoveSlashAtEnd(file);
-  CDiscDirectoryHelper::AddRootOptions(url, items, allTitlesType,
-                                       (!StringUtils::EndsWith(file, "/all")
-                                            ? AddMenuAndAllTitlesOptions::ADD_ALL_TITLES
-                                            : AddMenuAndAllTitlesOptions::NONE) |
-                                           (blurayMenuSupport ? AddMenuAndAllTitlesOptions::ADD_MENU
-                                                              : AddMenuAndAllTitlesOptions::NONE));
-
-  items.AddSortMethod(SortBy::TRACK_NUMBER, 554,
-                      LABEL_MASKS("%L", "%D", "%L", "")); // FileName, Duration | Foldername, empty
-  items.AddSortMethod(SortBy::SIZE, 553,
-                      LABEL_MASKS("%L", "%I", "%L", "%I")); // FileName, Size | Foldername, Size
-}
-
-std::string GetCachePath(const CURL& url, const std::string& realPath)
-{
-  if (url.Get().empty())
-    return realPath;
-  std::string path{url.GetHostName()};
-  if (path.empty())
-    path = url.Get(); // Could be drive letter
-  return path;
-}
-
-//! A disc folder or image can be replaced at the same path, so what is cached for it is only kept
-//! while its index or image is unchanged
-void CheckCachedDisc(const std::string& cachePath, const std::string& discFile)
-{
-  const std::string fingerprint{CDiscCache::GetFingerprint(discFile)};
-  if (!fingerprint.empty())
-    CServiceBroker::GetDiscCache()->CheckDisc(cachePath, fingerprint);
-}
-
 bool GetPlaylistInfoFromCache(const CURL& url,
                               const std::string& realPath,
                               unsigned int playlist,
@@ -110,7 +52,7 @@ bool GetPlaylistInfoFromCache(const CURL& url,
                               BlurayPlaylistInformation& bpi,
                               std::map<unsigned int, ClipInformation>& clipCache)
 {
-  const std::string path{GetCachePath(url, realPath)};
+  const std::string path{CDiscDirectory::GetCachePath(url, realPath)};
 
   // Check cache
   if (CServiceBroker::GetDiscCache()->GetPlaylistInfo(path, playlist, bpi))
@@ -152,7 +94,7 @@ bool GetPlaylistInfoFromDisc(const CURL& url,
   StreamMap streams;
   if (streamDetails == StreamDetails::INCLUDE)
   {
-    const std::string path{GetCachePath(url, realPath)};
+    const std::string path{CDiscDirectory::GetCachePath(url, realPath)};
 
     // Read once for each clip, as the playlists of a disc's extras often play parts of one
     const std::string clipFiles{GetStreamClipFiles(bpi)};
@@ -217,45 +159,6 @@ bool GetPlaylistsFromDisc(const CURL& url,
   return true;
 }
 
-void RemoveDuplicatePlaylists(std::vector<PlaylistInformation>& playlists)
-{
-  // The stream number table describes what a playlist exposes rather than what its clip contains,
-  // so two playlists sharing a clip but offering different streams are not seen as identical.
-  // The duration is compared as well as the chapters, as two playlists can play the same clips
-  // from the same chapter starts but to different out times (ie. they are distinct cuts).
-  // Kodi does not play the secondary video, so a picture-in-picture copy is a copy all the same -
-  // but it is the one discarded, as it never leads the movie search. Of other copies the one with
-  // a Dolby Vision enhancement layer is kept, then the lowest numbered.
-  const auto isDiscarded{[](const PlaylistInformation& a, const PlaylistInformation& b)
-                         {
-                           if (a.hasSecondaryVideo != b.hasSecondaryVideo)
-                             return a.hasSecondaryVideo;
-                           if (a.hasDolbyVision != b.hasDolbyVision)
-                             return b.hasDolbyVision;
-                           return a.playlist > b.playlist;
-                         }};
-
-  std::unordered_set<unsigned int> duplicatePlaylists;
-  for (size_t i = 0; i + 1 < playlists.size(); ++i)
-  {
-    for (size_t j = i + 1; j < playlists.size(); ++j)
-    {
-      if (playlists[i].duration == playlists[j].duration &&
-          playlists[i].audioStreams == playlists[j].audioStreams &&
-          playlists[i].pgStreams == playlists[j].pgStreams &&
-          playlists[i].presentedStreams == playlists[j].presentedStreams &&
-          playlists[i].chapters == playlists[j].chapters &&
-          playlists[i].clips == playlists[j].clips)
-      {
-        duplicatePlaylists.emplace(isDiscarded(playlists[i], playlists[j]) ? playlists[i].playlist
-                                                                           : playlists[j].playlist);
-      }
-    }
-  }
-  std::erase_if(playlists, [&duplicatePlaylists](const PlaylistInformation& p)
-                { return duplicatePlaylists.contains(p.playlist); });
-}
-
 bool SetStreamDetails(const CURL& url,
                       const std::string& realPath,
                       CFileItem& item,
@@ -268,29 +171,6 @@ bool SetStreamDetails(const CURL& url,
 
   CStreamParser::SetStreamDetails(title, item.GetVideoInfoTag()->m_streamDetails);
   return true;
-}
-
-std::shared_ptr<CFileItem> GetFileItem(const CURL& url,
-                                       const std::string& realPath,
-                                       PlaylistInformation& title,
-                                       std::map<unsigned int, ClipInformation>& clipCache,
-                                       StreamDetails getStreamDetails)
-{
-  CURL path{url};
-  path.SetFileName(StringUtils::Format("BDMV/PLAYLIST/{:05}.mpls", title.playlist));
-  const auto item{std::make_shared<CFileItem>(path.Get(), false)};
-  const int duration{static_cast<int>(title.duration.count() / 1000)};
-  item->GetVideoInfoTag()->SetDuration(duration);
-  item->SetProperty(KODI::ITEM::PROPERTY::BLURAY_PLAYLIST, title.playlist);
-
-  // Stream details are deferred when the playlist is only a candidate
-  // as parsing the m2ts is expensive
-  if (getStreamDetails == StreamDetails::INCLUDE &&
-      !SetStreamDetails(url, realPath, *item, title, clipCache))
-    CLog::LogF(LOGDEBUG, "Unable to get stream details for playlist {} of {}", title.playlist,
-               CURL::GetRedacted(url.Get()));
-
-  return item;
 }
 
 int GetMainPlaylistFromDisc(const CURL& url)
@@ -326,258 +206,6 @@ int GetMainPlaylistFromDisc(const CURL& url)
 }
 
 } // namespace
-
-bool CBlurayDirectory::FilterPlaylists(std::vector<PlaylistInformation>& playlists)
-{
-  // Log each removal, as a playlist dropped here is otherwise indistinguishable from one that
-  // isn't on the disc at all
-  const auto Remove{[&playlists](std::string_view reason, const auto& shouldRemove)
-                    {
-                      for (const auto& playlist : playlists | std::views::filter(shouldRemove))
-                        CLog::LogFC(LOGDEBUG, LOGBLURAY, "Discarding playlist {} - {}",
-                                    playlist.playlist, reason);
-                      std::erase_if(playlists, shouldRemove);
-                    }};
-
-  // Remove playlists with no clips
-  Remove("no clips", [](const PlaylistInformation& playlist) { return playlist.clips.empty(); });
-
-  // Remove all clips less than a second in length
-  Remove("shorter than a second",
-         [](const PlaylistInformation& playlist) { return playlist.duration < 1s; });
-
-  // Remove looping playlists - a few clips played over and over, as a menu background or a reel
-  // assembled from everything on the disc (some discs have a playlist of 3 clips repeated 80 times).
-  // A movie may revisit a clip, so a playlist is only discarded when its clips are played
-  // MIN_LOOPED_CLIP_PLAYS times over
-  Remove(
-      "looping clips",
-      [](const PlaylistInformation& playlist)
-      {
-        const std::unordered_set<unsigned int> clips{playlist.clips.begin(), playlist.clips.end()};
-        if (clips.size() == playlist.clips.size())
-          return false; // No clip is played more than once
-
-        return clips.size() == 1 || playlist.clips.size() >= clips.size() * MIN_LOOPED_CLIP_PLAYS;
-      });
-
-  // Remove duplicate playlists
-  RemoveDuplicatePlaylists(playlists);
-
-  return !playlists.empty();
-}
-
-namespace
-{
-void AddPlaylists(const CURL& url,
-                  const std::string& realPath,
-                  CFileItemList& items,
-                  std::vector<PlaylistInformation>& playlists,
-                  std::map<unsigned int, ClipInformation>& clipCache)
-{
-  if (playlists.empty())
-    return;
-
-  for (auto& title : playlists)
-    items.Add(GetFileItem(url, realPath, title, clipCache, StreamDetails::DEFER));
-}
-
-//! The streams' languages, comma separated
-template<typename Streams>
-std::string LanguagesOf(const Streams& streams)
-{
-  const auto language = [](const auto& stream) { return stream.language.ToString(); };
-  return fmt::format("{}", fmt::join(streams | std::views::transform(language), ","));
-}
-} // namespace
-
-bool CBlurayDirectory::GetPlaylists(const CURL& url,
-                                    const std::string& realPath,
-                                    int flags,
-                                    int playlist,
-                                    CFileItemList& items,
-                                    std::map<unsigned int, ClipInformation>& clipCache)
-{
-  try
-  {
-    std::vector<PlaylistInformation> playlists;
-    if (playlist >= 0)
-    {
-      // Single playlist. Read the stream details now, as GetFileItem wants them straight away and
-      // asking for them later would mean reading the .mpls a second time.
-      PlaylistInformation& t = playlists.emplace_back();
-      if (!GetPlaylistInfoFromDisc(url, realPath, playlist, StreamDetails::INCLUDE, t, clipCache))
-      {
-        CLog::LogF(LOGDEBUG, "Unable to get playlist {}", playlist);
-        playlists.pop_back();
-        return false;
-      }
-
-      // Generate FileItem including stream details
-      items.Add(GetFileItem(url, realPath, playlists[0], clipCache, StreamDetails::INCLUDE));
-    }
-    else
-    {
-      // Get all playlists for movie/episode determination in DiscDirectoryHelper
-      // or to retrieve all playlists
-
-      // Get all playlists on disc (parse all .mpls files)
-      if (!GetPlaylistsFromDisc(url, realPath, flags, playlists, clipCache))
-        return false;
-
-      // Remove invalid playlists (no clips, looping clips, duplicate playlists, length < 1s)
-      if (!FilterPlaylists(playlists))
-        return false; // No playlists remain
-
-      // Generate FileItemList (stream details are filled in later, per selected playlist)
-      AddPlaylists(url, realPath, items, playlists, clipCache);
-    }
-
-    return !items.IsEmpty();
-  }
-  catch (const std::out_of_range& e)
-  {
-    CLog::LogF(LOGERROR, "Exception getting playlists - error {}", e.what());
-    return false;
-  }
-  catch (const std::exception& e)
-  {
-    CLog::LogF(LOGERROR, "Exception getting playlists - error {}", e.what());
-    return false;
-  }
-  catch (...)
-  {
-    CLog::LogF(LOGERROR, "Exception getting playlists");
-    return false;
-  }
-}
-
-void CBlurayDirectory::ProcessPlaylist(PlaylistMap& playlists,
-                                       PlaylistInformation& titleInfo,
-                                       ClipMap& clips)
-{
-  const unsigned int playlist{titleInfo.playlist};
-
-  // Record which playlists each clip belongs to, and how long it is
-  for (const auto& clip : titleInfo.clips)
-  {
-    const auto& it = clips.find(clip);
-    if (it == clips.end())
-    {
-      // First reference to clip
-      ClipInfo clipInfo;
-      clipInfo.duration = titleInfo.clipDuration[clip];
-      clipInfo.playlists.push_back(playlist);
-      clips[clip] = clipInfo;
-    }
-    else
-    {
-      // Additional reference to clip, add this playlist
-      if (std::ranges::find(it->second.playlists, playlist) == it->second.playlists.end())
-        it->second.playlists.push_back(playlist);
-    }
-  }
-
-  // Get languages
-  titleInfo.languages = LanguagesOf(titleInfo.audioStreams);
-
-  // Saved as a whole, so a field added to PlaylistInformation reaches the playlist map without
-  // having to be added here too
-  PlaylistInformation info{titleInfo};
-
-  // The duration of each clip is held once, in the clip map above
-  info.clipDuration.clear();
-
-  playlists[playlist] = std::move(info);
-}
-
-bool CBlurayDirectory::GetPlaylistsInformation(const CURL& url,
-                                               const std::string& realPath,
-                                               int flags,
-                                               CFileItemList& allTitles,
-                                               ClipMap& clips,
-                                               PlaylistMap& playlists,
-                                               std::map<unsigned int, ClipInformation>& clipCache)
-{
-  try
-  {
-    // Check cache
-    const std::string path{GetCachePath(url, realPath)};
-    if (CServiceBroker::GetDiscCache()->GetMaps(path, playlists, clips, allTitles))
-    {
-      CLog::LogF(LOGDEBUG, "Playlist information for {} retrieved from cache", path);
-      return false;
-    }
-
-    // Get all titles on disc
-    GetPlaylists(url, realPath, flags, ALL_PLAYLISTS, allTitles, clipCache);
-
-    // Get information on all playlists
-    // Including relationship between clips and playlists
-    // List all playlists
-    CLog::LogF(LOGDEBUG, "*** Playlist information ***");
-
-    for (const auto& title : allTitles)
-    {
-      const int playlist{title->GetProperty(KODI::ITEM::PROPERTY::BLURAY_PLAYLIST).asInteger32(-1)};
-      PlaylistInformation titleInfo;
-      if (playlist == -1 || !GetPlaylistInfoFromDisc(url, realPath, playlist, StreamDetails::DEFER,
-                                                     titleInfo, clipCache))
-      {
-        CLog::LogF(LOGDEBUG, "Unable to get playlist {}", playlist);
-        continue;
-      }
-
-      ProcessPlaylist(playlists, titleInfo, clips);
-
-      CLog::LogF(LOGDEBUG,
-                 "Playlist {}, Duration {}, Langs {}, Subs {}, Clips {}, Continuous joins {}",
-                 playlist, title->GetVideoInfoTag()->GetDuration(), titleInfo.languages,
-                 LanguagesOf(titleInfo.pgStreams), fmt::join(titleInfo.clips, ","),
-                 titleInfo.continuousJoins);
-    }
-
-    // List clip info (automatically sorted as map)
-    for (const auto& c : clips)
-    {
-      const auto& [clip, clipInformation] = c;
-      CLog::LogF(LOGDEBUG, "Clip {:d} duration {:.3f} - playlists {}", clip,
-                 std::chrono::duration<double>(clipInformation.duration).count(),
-                 fmt::join(clipInformation.playlists, ","));
-    }
-
-    CLog::LogF(LOGDEBUG, "*** Playlist information End ***");
-
-    // Nothing could be read from the disc
-    // Don't cache in case temporary read error etc.
-    if (playlists.empty() || clips.empty())
-    {
-      CLog::LogF(LOGERROR, "No playlist information could be read from {}, so not caching it",
-                 CURL::GetRedacted(path));
-      return false;
-    }
-
-    // Cache
-    CServiceBroker::GetDiscCache()->SetMaps(path, UTILS::DISCS::DiscType::BLURAY, playlists, clips,
-                                            allTitles);
-    CLog::LogF(LOGDEBUG, "Playlist information for {} cached", path);
-
-    return true;
-  }
-  catch (const std::out_of_range& e)
-  {
-    CLog::LogF(LOGERROR, "Error getting playlists information - error {}", e.what());
-  }
-  catch (const std::exception& e)
-  {
-    CLog::LogF(LOGERROR, "Error getting playlists information - error {}", e.what());
-  }
-  catch (...)
-  {
-    CLog::LogF(LOGERROR, "Error getting playlists information");
-  }
-  return false;
-}
 
 CBlurayDirectory::CBlurayDirectory()
 {
@@ -725,212 +353,73 @@ std::string CBlurayDirectory::GetDiscInfoString(DiscInfo info)
 bool CBlurayDirectory::GetDirectory(const CURL& url, CFileItemList& items)
 {
   Dispose();
-  m_url = url;
+  return CDiscDirectory::GetDirectory(url, items);
+}
 
-  // Deal with options
-  unsigned int duration{0};
-  if (m_url.HasOption("duration"))
+bool CBlurayDirectory::ReadPlaylists(std::vector<PlaylistInformation>& playlists)
+{
+  return GetPlaylistsFromDisc(m_url, m_realPath, m_flags, playlists, m_clipCache);
+}
+
+bool CBlurayDirectory::GetPlaylist(unsigned int playlist, CFileItemList& items)
+{
+  try
   {
-    duration = StringUtils::ToUint32(m_url.GetOption("duration"), 0);
-    m_url.RemoveOption("duration");
-  }
+    // Read the stream details now, as asking for them later would mean reading the .mpls a second
+    // time
+    PlaylistInformation information;
+    if (!GetPlaylistInfoFromDisc(m_url, m_realPath, playlist, StreamDetails::INCLUDE, information,
+                                 m_clipCache))
+    {
+      CLog::LogF(LOGDEBUG, "Unable to get playlist {}", playlist);
+      return false;
+    }
 
-  // What the scraper calls the episode
-  std::string title;
-  if (m_url.HasOption("title"))
+    const auto item{CreatePlaylistItem(m_url, information)};
+    if (!SetStreamDetails(m_url, m_realPath, *item, information, m_clipCache))
+      CLog::LogF(LOGDEBUG, "Unable to get stream details for playlist {} of {}", playlist,
+                 CURL::GetRedacted(m_url.Get()));
+    items.Add(item);
+    return true;
+  }
+  catch (const std::exception& e)
   {
-    title = m_url.GetOption("title");
-    m_url.RemoveOption("title");
+    CLog::LogF(LOGERROR, "Exception getting playlist {} - error {}", playlist, e.what());
   }
-
-  std::string root{m_url.GetHostName()};
-  std::string file{m_url.GetFileName()};
-  URIUtils::RemoveSlashAtEnd(file);
-  URIUtils::RemoveSlashAtEnd(root);
-
-  // Resolve the path but leave the disc closed.
-  // Most requests are now served from the disc cache or by parsing a single playlist.
-  // Neither needs libbluray or disc.inf, so both are deferred.
-  SetRealPath(root);
-
-  CheckCachedDisc(GetCachePath(m_url, m_realPath), URIUtils::GetDiscFile(m_url.Get()));
-
-  //
-  // These options also return 'All Titles' and 'Menu' options (if supported on disc)
-  //
-  // /root/titles                       - get main (length >70% longest) playlists (sorted by longest -> shortest - for movies)
-  // /root/titles/episodes              - get main playlists (sorted by longest -> shortest - for episodes)
-  //
-  // These options just return the requested playlist(s) (or nothing if not found)
-  //
-  // /root/main	                        - get the single main movie playlist only (assumes longest)
-  // /root/main/all                     - get all possible main movie playlists (ie. multiple versions on disc)
-  // /root/episode/<season>/<episode>   - get playlists that correspond with S<season>E<episode>
-  // /root/episode/all                  - get all episodes
-  // /root/extras                       - get the playlists the disc names as extras of the movie
-  // /root/extras/titles                - get the playlists the disc's titles play that may be extras
-  //
-  // /root/titles/all                   - get all playlists (sorted by longest -> shortest - for movies)
-  // /root/titles/episodes/all          - get all playlists (sorted by playlist number - for episodes)
-  //
-
-  if (StringUtils::StartsWith(file, "root"))
+  catch (...)
   {
-    ClipMap clips;
-    PlaylistMap playlists;
-    CFileItemList allTitles;
-    GetPlaylistsInformation(m_url, m_realPath, m_flags, allTitles, clips, playlists, m_clipCache);
-
-    // A disc whose playlists could not be read says nothing about its project either, as every
-    // record would be rejected as naming a playlist the disc does not have
-    ProjectInformation projectInformation;
-    if (!playlists.empty() &&
-        CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_parseBlurayProjectFile)
-      GetProjectInformation(playlists, projectInformation);
-
-    CDiscDirectoryHelper helper{[this](unsigned int playlist, CFileItem& item)
-                                { SetPlaylistStreamDetails(playlist, item); }};
-    helper.SetPlaylistHints(std::make_shared<CBlurayPlaylistHints>(projectInformation));
-
-    if (StringUtils::StartsWith(file, "root/titles") && file != "root/titles/episodes")
-    {
-
-      if (file == "root/titles")
-        helper.GetMoviePlaylists(m_url, items, allTitles, GetMainPlaylist(), GetTitle::MAIN, clips,
-                                 playlists);
-      else if (file == "root/titles/all")
-        helper.GetMoviePlaylists(m_url, items, allTitles, GetMainPlaylist(), GetTitle::ALL, clips,
-                                 playlists);
-      else if (file == "root/titles/episodes/all")
-        helper.GetAllEpisodePlaylists(m_url, items, allTitles, GetTitle::ALL, {}, clips, playlists);
-      else
-        CLog::LogF(LOGDEBUG, "Invalid path {} for bluray playlist parsing", file);
-
-      if (items.IsEmpty())
-        return false;
-
-      // Add all titles and menu option (if menus supported on disc)
-      AddOptionsAndSortMethods(m_url, items, CDiscDirectoryHelper::AllTitles::MOVIES,
-                               HasMenuSupport());
-
-      return true;
-    }
-
-    if (StringUtils::StartsWith(file, "root/main"))
-    {
-      if (file == "root/main")
-        helper.GetMoviePlaylists(m_url, items, allTitles, GetMainPlaylist(), GetTitle::SINGLE,
-                                 clips, playlists);
-      else if (file == "root/main/all")
-        helper.GetMoviePlaylists(m_url, items, allTitles, GetMainPlaylist(), GetTitle::MAIN, clips,
-                                 playlists);
-      else
-        CLog::LogF(LOGDEBUG, "Invalid path {} for bluray playlist parsing", file);
-
-      return !items.IsEmpty();
-    }
-
-    if (file == "root/extras/titles")
-    {
-      MovieObjectInformation information;
-      CMovieObjectParser::GetMovieObject(m_url, information);
-      helper.GetMovieTitleExtraPlaylists(m_url, items, allTitles, GetMainPlaylist(), clips,
-                                         playlists, information.titlePlaylists);
-      return true;
-    }
-
-    // A disc naming no extras has none to list, which is no failure
-    if (file == "root/extras")
-    {
-      helper.GetMovieExtraPlaylists(m_url, items, allTitles, GetMainPlaylist(), clips, playlists);
-      return true;
-    }
-
-    if (StringUtils::StartsWith(file, "root/episode") || file == "root/titles/episodes")
-    {
-      // Get episodes on disc by parsing file/path
-      // Done first as if called from VideoInfoScanner during library scan
-      //  not all episodes may be in database yet
-      std::string path = URIUtils::GetDiscBase(m_url.Get());
-      URIUtils::RemoveSlashAtEnd(path);
-      CFileItem item(path, false);
-      Episodes episodesOnDisc;
-      CEpisodeUtils::EnumerateEpisodeItem(&item, episodesOnDisc);
-
-      // Now get any available information from database
-      const std::vector<CVideoInfoTag> episodesInDatabase{
-          CDiscDirectoryHelper::GetEpisodesOnDisc(m_url)};
-      if (!episodesInDatabase.empty())
-      {
-        // Update data with database information (where available)
-        for (auto& episode : episodesOnDisc)
-        {
-          const auto& it{std::ranges::find_if(
-              episodesInDatabase, [&episode](const CVideoInfoTag& e)
-              { return e.m_iSeason == episode.iSeason && e.m_iEpisode == episode.iEpisode; })};
-          if (it != episodesInDatabase.end())
-          {
-            episode.duration = it->GetDuration();
-            episode.strTitle = it->GetTitle();
-          }
-        }
-      }
-
-      int episodeIndex{-1};
-      if (file != "root/episode/all" && file != "root/titles/episodes")
-      {
-        // Get desired episode from path
-        CRegExp regex{true, CRegExp::autoUtf8, R"((root\/episode\/)(\d{1,4})\/(\d{1,4}))"};
-        if (regex.RegFind(file) == -1)
-          return false; // Invalid episode path
-        const int season{std::stoi(regex.GetMatch(2))};
-        const int episode{std::stoi(regex.GetMatch(3))};
-
-        // Check desired episode is on disc
-        const auto& it{
-            std::ranges::find_if(episodesOnDisc, [&season, &episode](const Episode& e)
-                                 { return e.iSeason == season && e.iEpisode == episode; })};
-        if (it == episodesOnDisc.end())
-          return false; // Episode not on disc
-        episodeIndex = static_cast<int>(std::distance(episodesOnDisc.begin(), it));
-
-        // Add duration and title from scraper
-        if (duration > 0)
-          it->duration = duration;
-        if (!title.empty())
-          it->strTitle = title;
-      }
-
-      // Get episode playlists
-      bool success{false};
-      if (file == "root/titles/episodes")
-      {
-        helper.GetAllEpisodePlaylists(m_url, items, allTitles, GetTitle::MAIN, episodesOnDisc,
-                                      clips, playlists);
-        success = !items.IsEmpty();
-        AddOptionsAndSortMethods(m_url, items, CDiscDirectoryHelper::AllTitles::EPISODES,
-                                 HasMenuSupport());
-      }
-      else
-      {
-        helper.GetEpisodePlaylists(m_url, items, allTitles, episodeIndex, episodesOnDisc, clips,
-                                   playlists);
-        success = !items.IsEmpty();
-        AddOptionsAndSortMethods(m_url, items, CDiscDirectoryHelper::AllTitles::EPISODES,
-                                 HasMenuSupport());
-      }
-
-      return success;
-    }
-
-    return false;
+    CLog::LogF(LOGERROR, "Exception getting playlist {}", playlist);
   }
+  return false;
+}
 
+std::shared_ptr<const IPlaylistHints> CBlurayDirectory::GetPlaylistHints(
+    const PlaylistMap& playlists)
+{
+  // A disc whose playlists could not be read says nothing about its project either, as every
+  // record would be rejected as naming a playlist the disc does not have
+  ProjectInformation projectInformation;
+  if (!playlists.empty() &&
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_parseBlurayProjectFile)
+    GetProjectInformation(playlists, projectInformation);
+
+  return std::make_shared<CBlurayPlaylistHints>(projectInformation);
+}
+
+std::vector<unsigned int> CBlurayDirectory::GetTitlePlaylists()
+{
+  MovieObjectInformation information;
+  CMovieObjectParser::GetMovieObject(m_url, information);
+  return information.titlePlaylists;
+}
+
+bool CBlurayDirectory::ListPath(CFileItemList& items)
+{
   // Single playlist (eg. bluray://host/BDMV/PLAYLIST/00001.mpls)
   if (URIUtils::IsBlurayPath(m_url.Get()))
   {
     if (const int playlist{URIUtils::GetBlurayPlaylistFromPath(m_url.Get())}; playlist >= 0)
-      return GetPlaylists(m_url, m_realPath, m_flags, playlist, items, m_clipCache);
+      return GetPlaylist(static_cast<unsigned int>(playlist), items);
     return false;
   }
 
@@ -963,18 +452,6 @@ bool CBlurayDirectory::GetDirectory(const CURL& url, CFileItemList& items)
   items.Add(item);
 
   return true;
-}
-
-void CBlurayDirectory::SetRealPath(const std::string& root)
-{
-  m_realPath = root;
-
-  if (const auto fileHandler{CDirectoryFactory::Create(CURL{root})}; fileHandler)
-    m_realPath = fileHandler->ResolveMountPoint(root);
-
-#if defined(HAS_UDFREAD)
-  m_udfKeep.emplace(root);
-#endif
 }
 
 bool CBlurayDirectory::EnsureBlurayOpen()
