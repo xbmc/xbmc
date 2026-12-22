@@ -13,6 +13,9 @@
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
 
+#include <string>
+#include <utility>
+
 #ifdef TARGET_WINDOWS
 #include <mutex>
 
@@ -106,30 +109,33 @@ void SetDirentFromStat(struct nfsdirent& dirent, const nfs_stat_64& targetStat)
 // path only if it is a file that libnfs resolves by that path to the same file: libnfs resolves an
 // absolute link from the link's folder on NFSv4, and on NFSv3 drops the rest of a path that goes
 // through one, so a file inside a linked folder couldn't be opened.
-// Locks the context for each call made on it.
-bool ResolveSymlink(CNfsContext& context,
-                    const std::string& dirName,
+// Locks the context for each call made on it, and replaces it, by one for dirUrl, if the server has
+// dropped its client.
+bool ResolveSymlink(const CURL& dirUrl,
+                    CNfsContextLease& context,
+                    const std::string& fullpath,
                     struct nfsdirent& dirent,
                     std::string& targetUrl)
 {
-  const std::string fullpath{dirName + dirent.name};
   nfs_stat_64 targetStat{};
 
   char link[NFS_MAX_PATH];
-  std::unique_lock lock(context);
-  if (nfs_readlink(context.GetNfsContext(), fullpath.c_str(), link, NFS_MAX_PATH) != 0)
+  std::unique_lock lock(*context);
+  if (gNfsConnection.Call(dirUrl, context, lock, [&](struct nfs_context* nfs)
+                          { return nfs_readlink(nfs, fullpath.c_str(), link, NFS_MAX_PATH); }) != 0)
   {
     CLog::LogF(LOGERROR, "Failed to readlink '{}' ({})", fullpath,
-               nfs_get_error(context.GetNfsContext()));
+               nfs_get_error(context->GetNfsContext()));
     return false;
   }
 
   if (link[0] != '/')
   {
-    if (nfs_stat64(context.GetNfsContext(), fullpath.c_str(), &targetStat) != 0)
+    if (gNfsConnection.Call(dirUrl, context, lock, [&](struct nfs_context* nfs)
+                            { return nfs_stat64(nfs, fullpath.c_str(), &targetStat); }) != 0)
     {
       CLog::LogF(LOGERROR, "Failed to stat '{}' on link resolve ({})", fullpath,
-                 nfs_get_error(context.GetNfsContext()));
+                 nfs_get_error(context->GetNfsContext()));
       return false;
     }
     lock.unlock();
@@ -141,7 +147,7 @@ bool ResolveSymlink(CNfsContext& context,
   CURL url;
   url.SetPort(2049);
   url.SetProtocol("nfs");
-  url.SetHostName(context.GetConnectedIp());
+  url.SetHostName(context->GetConnectedIp());
   url.SetFileName(link);
   if (gNfsConnection.stat(url, &targetStat) != 0)
   {
@@ -156,7 +162,8 @@ bool ResolveSymlink(CNfsContext& context,
     lock.lock();
     // A fileid identifies a file only together with its filesystem's id, which libnfs 5.0.2
     // leaves at 0 on NFSv4.
-    if (nfs_stat64(context.GetNfsContext(), fullpath.c_str(), &linkStat) == 0 &&
+    if (gNfsConnection.Call(dirUrl, context, lock, [&](struct nfs_context* nfs)
+                            { return nfs_stat64(nfs, fullpath.c_str(), &linkStat); }) == 0 &&
         linkStat.nfs_dev != 0 && linkStat.nfs_dev == targetStat.nfs_dev &&
         linkStat.nfs_ino == targetStat.nfs_ino)
       return true;
@@ -228,7 +235,7 @@ bool CNFSDirectory::GetDirectory(const CURL& url, CFileItemList &items)
 {
   // We accept nfs://server/path[/file]]]]
   std::string strDirName = "";
-  const CNfsContextLease context = gNfsConnection.GetContext(url, strDirName);
+  CNfsContextLease context = gNfsConnection.GetContext(url, strDirName);
   if (!context)
   {
     //connect has failed - so try to get the exported filesystems if no path is given to the url
@@ -245,15 +252,20 @@ bool CNFSDirectory::GetDirectory(const CURL& url, CFileItemList &items)
 
   struct nfsdir* nfsdir = nullptr;
   std::unique_lock lock(*context);
-  if (nfs_opendir(context->GetNfsContext(), strDirName.c_str(), &nfsdir) != 0)
+  if (gNfsConnection.Call(url, context, lock, [&](struct nfs_context* nfs)
+                          { return nfs_opendir(nfs, strDirName.c_str(), &nfsdir); }) != 0)
   {
     CLog::LogF(LOGERROR, "Failed to open '{}' ({})", strDirName,
                nfs_get_error(context->GetNfsContext()));
     return false;
   }
-  // nfs_readdir() only walks the entries nfs_opendir() read, in an nfsdir that nothing else on the
-  // context touches until nfs_closedir() frees it. So the context is locked only for the calls
-  // that use it, and other users of a shared context get in between.
+  // Copied, as resolving a symlink can replace the context that the nfsdir belongs to.
+  std::vector<std::pair<std::string, struct nfsdirent>> entries;
+  while (const struct nfsdirent* dirent = nfs_readdir(context->GetNfsContext(), nfsdir))
+    entries.emplace_back(dirent->name, *dirent);
+  nfs_closedir(context->GetNfsContext(), nfsdir);
+  // the context is locked only for the calls that use it, and other users of a shared context get
+  // in between
   lock.unlock();
 
   std::string myStrPath(url.Get());
@@ -261,14 +273,8 @@ bool CNFSDirectory::GetDirectory(const CURL& url, CFileItemList &items)
   URIUtils::AddSlashAtEnd(strDirName);
 
   std::vector<std::shared_ptr<CFileItem>> fileItems;
-  struct nfsdirent* cachedDirent = nullptr;
-  while ((cachedDirent = nfs_readdir(context->GetNfsContext(), nfsdir)) != nullptr)
+  for (auto& [name, dirent] : entries)
   {
-    // The next nfs_opendir() of this folder gets the same entries from the context's cache while
-    // the folder is unchanged, so a symlink is resolved into a copy.
-    struct nfsdirent dirent = *cachedDirent;
-    const std::string name{dirent.name};
-
     if (name == "." || name == ".." || name == "lost+found")
       continue;
 
@@ -276,7 +282,7 @@ bool CNFSDirectory::GetDirectory(const CURL& url, CFileItemList &items)
     if (dirent.type == NF3LNK)
     {
       std::string targetUrl;
-      if (!ResolveSymlink(*context, strDirName, dirent, targetUrl))
+      if (!ResolveSymlink(url, context, strDirName + name, dirent, targetUrl))
         continue;
       if (!targetUrl.empty())
         path = std::move(targetUrl);
@@ -299,9 +305,6 @@ bool CNFSDirectory::GetDirectory(const CURL& url, CFileItemList &items)
       item->SetProperty("file:hidden", true);
   }
   items.AddItems(std::move(fileItems));
-
-  lock.lock();
-  nfs_closedir(context->GetNfsContext(), nfsdir); //close the dir
   return true;
 }
 
@@ -315,12 +318,13 @@ bool CNFSDirectory::Create(const CURL& url2)
   CURL url(folderName);
   folderName = "";
 
-  const CNfsContextLease context = gNfsConnection.GetContext(url, folderName);
+  CNfsContextLease context = gNfsConnection.GetContext(url, folderName);
   if (!context)
     return false;
 
   std::unique_lock lock(*context);
-  ret = nfs_mkdir(context->GetNfsContext(), folderName.c_str());
+  ret = gNfsConnection.Call(url, context, lock, [&](struct nfs_context* nfs)
+                            { return nfs_mkdir(nfs, folderName.c_str()); });
 
   success = (ret == 0 || -EEXIST == ret);
   if (!success)
@@ -338,12 +342,13 @@ bool CNFSDirectory::Remove(const CURL& url2)
   CURL url(folderName);
   folderName = "";
 
-  const CNfsContextLease context = gNfsConnection.GetContext(url, folderName);
+  CNfsContextLease context = gNfsConnection.GetContext(url, folderName);
   if (!context)
     return false;
 
   std::unique_lock lock(*context);
-  ret = nfs_rmdir(context->GetNfsContext(), folderName.c_str());
+  ret = gNfsConnection.Call(url, context, lock, [&](struct nfs_context* nfs)
+                            { return nfs_rmdir(nfs, folderName.c_str()); });
 
   if (ret != 0 && ret != -ENOENT)
   {
@@ -363,13 +368,14 @@ bool CNFSDirectory::Exists(const CURL& url2)
   CURL url(folderName);
   folderName = "";
 
-  const CNfsContextLease context = gNfsConnection.GetContext(url, folderName);
+  CNfsContextLease context = gNfsConnection.GetContext(url, folderName);
   if (!context)
     return false;
 
   nfs_stat_64 info;
   std::unique_lock lock(*context);
-  ret = nfs_stat64(context->GetNfsContext(), folderName.c_str(), &info);
+  ret = gNfsConnection.Call(url, context, lock, [&](struct nfs_context* nfs)
+                            { return nfs_stat64(nfs, folderName.c_str(), &info); });
 
   if (ret != 0)
   {

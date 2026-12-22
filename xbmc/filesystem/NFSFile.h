@@ -21,6 +21,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -134,6 +135,8 @@ public:
 
   // Stops handing context out. It is dropped once its last user releases it.
   void Retire(const CNfsContext& context);
+  // The same for all contexts of context's export, unless context has been retired already.
+  void RetireExport(const CNfsContext& context);
   void RetireAll();
 
   // Removes the contexts without users that have expired, or every one without users if all.
@@ -162,6 +165,14 @@ public:
   CNfsContextLease GetContext(const CURL& url, std::string& relativePath);
   // no longer hands context out, its users keep it until they release it
   void RetireContext(const CNfsContext& context);
+  // the same after a call on context, still locked, gave an error for which ClientDropped() holds
+  void RetireDroppedContext(const CNfsContext& context, int ret);
+  // Runs call on context, which lock holds. If the server has dropped the context's NFSv4 client or
+  // session, runs it once more on a new context for url, which context and lock then hold.
+  int Call(const CURL& url,
+           CNfsContextLease& context,
+           std::unique_lock<CNfsContext>& lock,
+           const std::function<int(struct nfs_context*)>& call);
   std::list<std::string> GetExportList(const CURL &url);
   //this functions splits the url into the exportpath (feed to mount) and the rest of the path
   //relative to the mounted export
