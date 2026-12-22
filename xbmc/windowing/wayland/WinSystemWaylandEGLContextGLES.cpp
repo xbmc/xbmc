@@ -17,6 +17,7 @@
 #include "cores/VideoPlayer/VideoRenderers/HwDecRender/RendererDRMPRIMEGLES.h"
 #include "cores/VideoPlayer/VideoRenderers/LinuxRendererGLES.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderFactory.h"
+#include "rendering/gles/PageDrawerGLES.h"
 #include "rendering/gles/ScreenshotSurfaceGLES.h"
 #include "utils/BufferObjectFactory.h"
 #include "utils/DMAHeapBufferObject.h"
@@ -82,7 +83,26 @@ bool CWinSystemWaylandEGLContextGLES::InitWindowSystem()
 
   CScreenshotSurfaceGLES::Register();
 
+  m_pageLayers = std::make_unique<LINUX::CComposedPageLayers>(RENDERING::CreatePageDrawerGLES);
+
   return true;
+}
+
+bool CWinSystemWaylandEGLContextGLES::DestroyRenderSystem()
+{
+  m_pageLayers.reset();
+  return CRenderSystemGLESImpl::DestroyRenderSystem();
+}
+
+KODI::WINDOWING::PageLayerCaps CWinSystemWaylandEGLContextGLES::GetPageLayerCaps() const
+{
+  return m_pageLayers ? m_pageLayers->GetCaps() : PageLayerCaps();
+}
+
+std::shared_ptr<KODI::WINDOWING::IPageLayer> CWinSystemWaylandEGLContextGLES::CreatePageLayer(
+    const PageSource& source)
+{
+  return m_pageLayers ? m_pageLayers->Create(source) : nullptr;
 }
 
 bool CWinSystemWaylandEGLContextGLES::CreateContext()

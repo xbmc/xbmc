@@ -142,6 +142,7 @@ public:
   void Process(unsigned int, CDirtyRegionList&) override {}
   void ProcessVideoControl(unsigned int) override { ++passes; }
   void Render() override {}
+  bool IsVisible() const override { return false; }
   unsigned int passes{0};
 };
 } // namespace

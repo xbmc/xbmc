@@ -10,6 +10,9 @@
 
 #include "WinSystemWaylandEGLContext.h"
 #include "rendering/gles/RenderSystemGLES.h"
+#include "windowing/linux/PageLayerComposed.h"
+
+#include <memory>
 
 #ifdef TARGET_WEBOS
 #include "rendering/gles/RenderSystemGLESWebOS.h"
@@ -41,6 +44,10 @@ public:
   // Implementation of CWinSystemBase via CWinSystemWaylandEGLContext
   CRenderSystemBase *GetRenderSystem() override { return this; }
   bool InitWindowSystem() override;
+  bool DestroyRenderSystem() override;
+
+  PageLayerCaps GetPageLayerCaps() const override;
+  std::shared_ptr<IPageLayer> CreatePageLayer(const PageSource& source) override;
 
 protected:
   bool CreateContext() override;
@@ -52,6 +59,9 @@ protected:
     void operator()(CVaapiProxy *p) const;
   };
   std::unique_ptr<CVaapiProxy, delete_CVaapiProxy> m_vaapiProxy;
+
+private:
+  std::unique_ptr<LINUX::CComposedPageLayers> m_pageLayers;
 };
 
 }

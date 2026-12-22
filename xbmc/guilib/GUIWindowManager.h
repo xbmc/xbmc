@@ -262,6 +262,9 @@ public:
 
   bool HasVisibleControls();
 
+  //! The overlay of SetMediaOverlay() draws something above the active media window.
+  bool HasVisibleMediaOverlay();
+
 #ifdef _DEBUG
   void DumpTextureUse();
 #endif

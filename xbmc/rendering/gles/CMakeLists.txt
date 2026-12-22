@@ -18,5 +18,10 @@ if("webos" IN_LIST CORE_PLATFORM_NAME_LC)
   list(APPEND HEADERS RenderSystemGLESWebOS.h)
 endif()
 
+  if("gbm" IN_LIST CORE_PLATFORM_NAME_LC OR "wayland" IN_LIST CORE_PLATFORM_NAME_LC)
+    list(APPEND SOURCES PageDrawerGLES.cpp)
+    list(APPEND HEADERS PageDrawerGLES.h)
+  endif()
+
   core_add_library(rendering_gles)
 endif()

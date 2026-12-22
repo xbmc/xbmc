@@ -1,6 +1,7 @@
 set(SOURCES RenderSystem.cpp)
 
-set(HEADERS RenderSystem.h
+set(HEADERS IPageDrawer.h
+            RenderSystem.h
             RenderSystemTypes.h)
 
 if(TARGET ${APP_NAME_LC}::OpenGl OR TARGET ${APP_NAME_LC}::OpenGLES)
