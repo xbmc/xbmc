@@ -75,7 +75,7 @@ A backend answers with the item's record, or with nothing if it doesn't have the
 
 A listed item carries a **base set**, plus the **detail sets** the caller asks for.
 
-The base set is what Kodi's own listings of the item's type carry without extra details. For a movie, that is its title, plot, year, genres, rating, runtime, play state and art; for an album, its title, artists, year, genres and art.
+The base set is what Kodi's own listings of the item's type carry without extra details. For a movie, that is its title, plot, year, genres, rating, runtime, progress and art; for an album, its title, artists, year, genres and art.
 
 Detail sets are larger parts of an item that not every listing needs. Each media type has its own. The detail sets that exist today are those of video items: `cast`, `ratings`, `tag`, `uniqueid`, `streamdetails`, `showlink` and `bookmark`. They follow what the video database loads on request. Other types get detail sets when a caller needs them.
 
@@ -164,7 +164,7 @@ How a backend stores the people of its library is its own business. The local da
 - **Carrying and browsing are separate.** A content type is browsed by every category type it carries, unless it says otherwise. Music, for example, carries moods and styles but has no node for them.
 - **A value** has its type and its text, and optionally the backend's id of it, external ids and art (such as a studio logo).
   - Values from several backends merge by an external id they share, otherwise by type and text.
-  - Nothing is stored on a value, so merging by text can't send play state or edits to the wrong item. Items and people are different: they merge by external id only.
+  - Nothing is stored on a value, so merging by text can't send progress or edits to the wrong item. Items and people are different: they merge by external id only.
 - **The text is the value as the backend reported it,** never a label that Kodi translated for display. A backend without ids identifies its values by their text, so a changed text is a different value to it.
 - **Tags** have no type and no declaration besides their node, and they merge by text. Adding a tag to an item, or removing it, is a write of its own.
 - **Kodi's category types** are `genre` (movies, TV shows, music videos, music), `studio` (movies, TV shows, music videos), `country` (movies), and in music `recordlabel`, `mood` and `style`, which are carried but not browsed. Skins keep their labels: a category of a type that Kodi has a field for fills that field (`ListItem.Genre`, `ListItem.Studio`, `ListItem.Country`). Later, `ListItem.Category(type)` shows a category of any type.
@@ -226,7 +226,7 @@ A type add-on can declare a group of its own, for a kind of media that fits none
     </contenttype>
     <contenttype id="x-comics" group="x-books" label="30202">
       <itemtype id="x-comicseries">
-        <holds type="x-comic" shows="playstate"/>
+        <holds type="x-comic" shows="progress"/>
       </itemtype>
       <itemtype id="x-comic"/>
     </contenttype>
@@ -256,18 +256,18 @@ Which item types may hold which other types is declared once, for Kodi's types a
   - Declaring children is what makes a type a collection. `*` declares a collection of any types, such as the folders and box sets of a server, or playlists.
   - A type declares every type it can hold directly. A show holds episodes as well as seasons, for servers whose shows have no seasons. Flattened seasons are only a way of showing a show, not its structure.
 - **Extras** are nodes of the item types `extra` and `extrafolder` (see [library model](library-model.md)). `extrafolder` declares what it holds, `extra` and `extrafolder`, rather than `*`, so a change to an extra affects only listings of extras. Whether an item is a folder is part of its type, as for every collection, because Kodi often has only a reference.
-- **Each held type comes with the aspects of it that the holder shows.** These are data the holder takes from its children, named as capabilities (`playstate`, `userrating`, …). A season, a show, a set and an album show the `playstate` of their children (watched counts, in progress). A collection that declares nothing shows nothing. A holder's own data, such as its rating or its title, isn't declared here.
+- **Each held type comes with the aspects of it that the holder shows.** These are data the holder takes from its children, named as capabilities (`progress`, `userrating`, …). A season, a show, a set and an album show the `progress` of their children (watched counts, in progress). A collection that declares nothing shows nothing. A holder's own data, such as its rating or its title, isn't declared here.
 
   ```xml
   <itemtype id="tvshow">
-    <holds type="season" shows="playstate"/>
-    <holds type="episode" shows="playstate"/>
+    <holds type="season" shows="progress"/>
+    <holds type="episode" shows="progress"/>
   </itemtype>
   ```
 - **Kodi builds its lookup tables from it** in one place: the media types of the media core, which both the library and the GUI build on. The tables give:
   - the possible parents of a type, and the chains up to the top (episode → season → tvshow);
   - whether a type is a collection;
-  - which types a change affects: the changed type and, going up step by step, every type that holds the previous one and shows one of the changed aspects. A change of play state of an episode goes up from episode to season to tvshow; a change of rating of an episode affects episodes only. A change that names no aspects may be of anything, so it goes up along every relation that shows something. Added and removed items always affect the types that hold them, because of counts and empty collections.
+  - which types a change affects: the changed type and, going up step by step, every type that holds the previous one and shows one of the changed aspects. A change of progress of an episode goes up from episode to season to tvshow; a change of rating of an episode affects episodes only. A change that names no aspects may be of anything, so it goes up along every relation that shows something. Added and removed items always affect the types that hold them, because of counts and empty collections.
 - **Core features use the tables** instead of their own type checks:
   - **The folder role.** Whether an item is a folder follows from its type alone. So Kodi gives a collection a folder path (its identity path ends in `/`) and opens it as a listing, and "play all", queueing and context menus need no call to the backend.
   - **Reloading.** A library event carries the types its change affects, so listeners need no lookup. Windows and widgets reload when they list one of those types. An episode marked watched reloads the TV shows widget, whose watched counts come from it; an episode that was rated doesn't.
@@ -297,9 +297,9 @@ A backend can offer content of types that Kodi doesn't know: home videos, podcas
       <!-- a category type, declared once; any content type can name it -->
       <category type="x-occasion" label="30110"/>
       <contenttype id="x-homevideos" group="video picture" label="30100" icon="resources/homevideos.png">
-        <!-- an event holds home videos and shows their play state (watched counts) -->
+        <!-- an event holds home videos and shows their progress (watched counts) -->
         <itemtype id="x-event" label="30101">
-          <holds type="x-homevideo" shows="playstate"/>
+          <holds type="x-homevideo" shows="progress"/>
         </itemtype>
         <itemtype id="x-homevideo" label="30102"/>
         <!-- the kinds it is browsed by, each a node named after it: its item types and Kodi's facets;

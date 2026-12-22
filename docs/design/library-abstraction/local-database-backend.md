@@ -34,7 +34,7 @@ About 180 places outside the database classes check `IsVideoDb()` / `IsMusicDb()
 
 ## Writes go through the backend too
 
-Every write to a library item goes through the item's backend, the local databases included: play state, user rating, art, title and sort title, refresh and removal. Dialogs and jobs ask the library manager and never check which backend an item belongs to, so each of them works one way for every item.
+Every write to a library item goes through the item's backend, the local databases included: progress, user rating, art, title and sort title, refresh and removal. Dialogs and jobs ask the library manager and never check which backend an item belongs to, so each of them works one way for every item.
 
 Whether a write is offered is the item's capability, for local items too ([How Kodi answers](backends.md#how-kodi-answers)). The database backend answers with what its databases can do, such as no user rating for artists; what the GUI can do is the GUI's layer, the same for every backend. Until the local library moves behind the database backend, Kodi's own tables answer for local items and mix both.
 

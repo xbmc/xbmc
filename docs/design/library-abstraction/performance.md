@@ -29,7 +29,7 @@ Kodi also runs on small devices such as a Raspberry Pi 3, so the abstraction mus
 
 ### Synchronous calls, concurrency in Kodi
 
-Backend calls are synchronous; concurrency is Kodi's job. A backend answers a call on whatever thread asks, and Kodi never calls from the GUI thread. Calls to one instance may arrive concurrently (documented in the binary API), so a slow listing doesn't block, for example, the play state written at playback stop.
+Backend calls are synchronous; concurrency is Kodi's job. A backend answers a call on whatever thread asks, and Kodi never calls from the GUI thread. Calls to one instance may arrive concurrently (documented in the binary API), so a slow listing doesn't block, for example, the progress written at playback stop.
 
 ### Parallel and progressive
 
@@ -45,11 +45,11 @@ Skin conditions and counts answer from a cache or "unknown" and ask in the backg
 
 ### Writes
 
-**Writes while the server is down** (play state, rating): the write fails, is logged and the user is told; the old state stays. There is no queue in Kodi; queueing writes for later is a possible nice to have.
+**Writes while the server is down** (progress, rating): the write fails, is logged and the user is told; the old state stays. There is no queue in Kodi; queueing writes for later is a possible nice to have.
 
 **Edits from dialogs wait under the busy dialog:** rating, title, art, refresh and remove from an info dialog are sent while the busy dialog shows, so a failure is reported on the spot, while the user is still in the dialog.
 
-**Writes without a dialog run in the background:** a rating while playing, the play state after playback, marking a TV show watched (one write per episode, from a job).
+**Writes without a dialog run in the background:** a rating while playing, the progress after playback, marking a TV show watched (one write per episode, from a job).
 
 Either way the windows show the change once the backend reports it. A possible improvement, if a slow server makes the wait a nuisance or a dialog ever edits many items at once: write in the background too, with the busy state showing the pending write.
 

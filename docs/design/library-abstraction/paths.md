@@ -128,7 +128,7 @@ Combined paths are used even while only one backend has the node, so favourites 
 | Action | Goes to |
 |---|---|
 | playback | a variant or source of any member, chosen by backend priority (local first) or by the user; Kodi asks its owner |
-| play state from playback | the member played |
+| progress from playback | the member played |
 | explicit edits (watched, rating, title, art) | every member that supports them |
 | metadata shown | the member of the highest backend priority |
 | refresh and delete | the member the user picks (Kodi asks which backend) |
@@ -145,7 +145,7 @@ New paths use the group's id of the highest priority (e.g. tmdb > tvdb > imdb), 
 
 An item without an external id (home videos, …) keeps its identity path in combined views and is listed once per backend that has it.
 
-Titles, years or names are never a merge key: they aren't unique, and a wrong merge sends play state and edits to the wrong item. Items of two backends without a shared id stay separate entries. A manual "merge with" is a possible later addition.
+Titles, years or names are never a merge key: they aren't unique, and a wrong merge sends progress and edits to the wrong item. Items of two backends without a shared id stay separate entries. A manual "merge with" is a possible later addition.
 
 ### External ids per media type
 
@@ -166,7 +166,7 @@ A backend's show offers "All seasons" and is flattened (`videolibrary.flattentvs
 A show can have several episode orders: aired, DVD, absolute, and the alternative orders of TMDB / TVDB. An order can move episodes between seasons, so it's chosen per show, not per season.
 
 - Every member reports the order or orders its numbers belong to (default: aired); a backend can offer several.
-- Orders aren't variants: they arrange the same episodes, so play state and edits stay on one episode.
+- Orders aren't variants: they arrange the same episodes, so progress and edits stay on one episode.
 - The UI works as for versions and sets. Flattened (the default), the show lists its seasons in one order: the highest-priority member's, or the one last chosen, remembered per show. The user switches with a toggle or "sort by". Not flattened, drilling into the show lists its orders first.
 - The default order has no path segment, others do: `…/tmdb:1399/dvd/1/`.
 - Episodes without an external id appear only in their backend's order.
@@ -174,7 +174,7 @@ A show can have several episode orders: aired, DVD, absolute, and the alternativ
 
 ## Extras and related items
 
-Extras have identity paths like every node with an identity, not paths below their item: `…/items/extra/<id>`, `…/items/extrafolder/<id>/`. Ownership decides where a node is listed, not how it is addressed: play state, playback and edits name an extra by its reference, and an extra a service adds to another backend's item belongs to that service, so a path below the item would mix two backends.
+Extras have identity paths like every node with an identity, not paths below their item: `…/items/extra/<id>`, `…/items/extrafolder/<id>/`. Ownership decides where a node is listed, not how it is addressed: progress, playback and edits name an extra by its reference, and an extra a service adds to another backend's item belongs to that service, so a path below the item would mix two backends.
 
 An item's related nodes are listings of the relation, as `within/` is:
 

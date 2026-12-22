@@ -37,7 +37,7 @@ Further benefits:
 - **Library core (new):** the backend interface, the library manager, the item reference and the type structure, in `xbmc/library/`. The interface builds on the existing library query work (`CLibraryQuery`, `LIBRARY_QUERY`, `media/LibraryQueryDatabase.h`, `VIDEO::LIBRARY`).
 - **Video and music databases:** they become the backends `database/video` and `database/music`. The schema doesn't change, and how data gets into the databases (sources, scanning, scrapers, cleaning) stays untouched.
 - **GUI:** the library windows, the info dialogs, the context menus, the "Manage" dialogs, the version and set managers, the filter dialog and the view states. They ask an item what it supports and identify it by its reference instead of its database id.
-- **Playback:** saving the play state goes to the backend that keeps it; resume, stream details, playlists and party mode work with backend items.
+- **Playback:** saving the progress goes to the backend that keeps it; resume, stream details, playlists and party mode work with backend items.
 - **File system:** a new `media://` protocol for combined and per-backend listings. `videodb://` and `musicdb://` keep meaning the local databases.
 - **Add-ons:** a new add-on type `kodi.library.backend` and the Python module `kodilibrary`. Python add-ons need a small API extension to have several instances, as PVR clients have.
 - **Skins:** `ListItem.Can(…)`, the `ListItem.Backend*` labels and `media://` paths for combined views. Estuary is changed to use them.
@@ -97,7 +97,7 @@ flowchart LR
 - **Backends apply a query completely or refuse it.** Every backend supports the rules and sorts behind the special listings; for anything else it applies every rule of a query or declines it, never part of it.
 - **Existing paths keep working.** `videodb://` / `musicdb://` keep meaning the local databases, so skins, add-ons and favourites don't break.
 - **Python first, binary later.** The C API is designed once the interface has proven itself.
-- **Kodi is the frontend, not a backend's admin tool.** The backend interface carries what a media player needs: listing, playing, play state, ratings, art choice, small edits, refreshing an item, and change reports. How a library is managed (its sources, scanning, scrapers, cleaning) is the backend's own business, done with its own tools; the local databases are one such library, and their management screens stay theirs, not part of the abstraction. So how the data gets into our local databases stays untouched (refactoring this is a project on its own)
+- **Kodi is the frontend, not a backend's admin tool.** The backend interface carries what a media player needs: listing, playing, progress, ratings, art choice, small edits, refreshing an item, and change reports. How a library is managed (its sources, scanning, scrapers, cleaning) is the backend's own business, done with its own tools; the local databases are one such library, and their management screens stay theirs, not part of the abstraction. So how the data gets into our local databases stays untouched (refactoring this is a project on its own)
 - **Out of scope:** exposing backends through Kodi's own JSON-RPC API (could be done later if desired) and merging the info tags into one (persisted info from backend vs videoplayer).
 
 ### Design
@@ -146,7 +146,7 @@ Each step of a phase is meant as its own PR. The steps of each phase, with a che
 | 3 | Backend interface and manager, with the local databases as the only backends; the type structure | none |
 | **Implementation** | | |
 | 4 | Python add-on backends, `media://` paths, combined views | remote content in the library (dummy python backend for testing) |
-| 5 | Change notifications, then write-back: play state, ratings, art, edits per backend | windows update from what a backend reports; library features for remote items |
+| 5 | Change notifications, then write-back: progress, ratings, art, edits per backend | windows update from what a backend reports; library features for remote items |
 | 6 | Library model: items, variants, sources and relations as the backend boundary, before phase 7 freezes it | versions, extras and related media from any backend or service; duplicates folded |
 | 7 | Binary add-on backends | none |
 | 8 | Onboarding: Kodi discovers servers in the network and offers the matching backend add-on | "Jellyfin server found, add it?" |
@@ -181,7 +181,7 @@ To test: build the branch, install one of the add-ons and enable it in Add-ons >
 6. Any objections to the `media://` grammar, while `videodb://` / `musicdb://` stay?
 7. From 4.6 on, should existing smart playlists list from every backend, or stay local unless edited?
 8. Would extending the Python API for add-on instances be acceptable, or is there a preferred way?
-9. Versions and extras from providers: is this direction welcome? Where should the version chooser and play state per version live when versions come from several backends, and should "trailer" become a relation kind?
+9. Versions and extras from providers: is this direction welcome? Where should the version chooser and progress per version live when versions come from several backends, and should "trailer" become a relation kind?
 10. Library model: is a model record next to the existing info tags (identity, variants, sources, typed relations) welcome as the backend boundary, with `CFileItem` built only for presentation?
 11. Variants: is "same external id means variant, otherwise a separate item" the right rule, and should the edition be a free label or a known set (theatrical, director's cut, extended, …)?
 12. Collections: should sets become able to hold mixed types (movies and TV shows) with an explicit order, as media server collections do?
