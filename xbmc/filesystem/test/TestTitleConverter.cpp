@@ -12,6 +12,7 @@
 #include "filesystem/dvd/TitleConverter.h"
 
 #include <chrono>
+#include <map>
 #include <set>
 #include <vector>
 
@@ -207,6 +208,94 @@ TEST(TestTitleConverter, AChapterThatIsNotInItsChainIsLeftOut)
                                                         {.programChain = 7, .program = 1}}})};
 
   EXPECT_EQ(Times({0s}), ConvertTitles(disc)[0].chapters);
+}
+
+namespace
+{
+//! Has a title play its third chain and then its first, three chapters and two
+CTitleTimeline MakeTimelineOfTwoChains()
+{
+  const DiscInformation disc{
+      MakeDisc({MakeChain(1, {MakeCell(3, 1, 30s), MakeCell(3, 2, 40s)}),
+                MakeChain(1, {MakeCell(2, 1, 5min)}),
+                MakeChain(1, {MakeCell(1, 1, 10s), MakeCell(1, 2, 0s), MakeCell(1, 3, 20s)})},
+               {{{.programChain = 3, .program = 1},
+                 {.programChain = 3, .program = 3},
+                 {.programChain = 9, .program = 1},
+                 {.programChain = 1, .program = 1},
+                 {.programChain = 1, .program = 2}}})};
+  return {disc.titleSets.at(1), disc.titles[0]};
+}
+} // namespace
+
+TEST(TestTitleTimeline, TheTimeRunsOnFromOneChainToTheNext)
+{
+  const CTitleTimeline timeline{MakeTimelineOfTwoChains()};
+  EXPECT_EQ(100s, timeline.GetDuration());
+  EXPECT_EQ(0s, timeline.GetCellStart(3, 1));
+  EXPECT_EQ(10s, timeline.GetCellStart(3, 3));
+  EXPECT_EQ(30s, timeline.GetCellStart(1, 1));
+  EXPECT_EQ(60s, timeline.GetCellStart(1, 2));
+
+  EXPECT_FALSE(timeline.GetCellStart(2, 1)); // Of no chapter
+  EXPECT_FALSE(timeline.GetCellStart(1, 0));
+  EXPECT_FALSE(timeline.GetCellStart(1, 3));
+}
+
+// So that they are the numbers the disc plays them by
+TEST(TestTitleTimeline, ChaptersKeepTheirNumbersWhereOneCannotBePlayed)
+{
+  const CTitleTimeline timeline{MakeTimelineOfTwoChains()};
+  const std::map<unsigned int, std::chrono::milliseconds> chapters{
+      {1, 0s}, {2, 10s}, {4, 30s}, {5, 60s}};
+  EXPECT_EQ(chapters, timeline.GetChapters());
+
+  EXPECT_EQ(1U, timeline.GetChapter(0s));
+  EXPECT_EQ(1U, timeline.GetChapter(9999ms));
+  EXPECT_EQ(2U, timeline.GetChapter(10s));
+  EXPECT_EQ(4U, timeline.GetChapter(30s));
+  EXPECT_EQ(5U, timeline.GetChapter(100s));
+}
+
+TEST(TestTitleTimeline, ATimeIsFoundInTheChainThatPlaysThen)
+{
+  const CTitleTimeline timeline{MakeTimelineOfTwoChains()};
+  const auto expectAt = [&timeline](std::chrono::milliseconds time, unsigned int programChain,
+                                    std::chrono::milliseconds chainTime)
+  {
+    SCOPED_TRACE(time.count());
+    const auto position{timeline.GetPosition(time)};
+    ASSERT_TRUE(position);
+    EXPECT_EQ(programChain, position->programChain);
+    EXPECT_EQ(chainTime, position->time);
+  };
+  expectAt(0s, 3, 0s);
+  expectAt(29999ms, 3, 29999ms);
+  expectAt(30s, 1, 0s);
+  expectAt(75s, 1, 45s);
+  expectAt(100s, 1, 70s);
+  EXPECT_FALSE(timeline.GetPosition(100001ms));
+}
+
+TEST(TestTitleTimeline, AnglesPlayAtTheSameTime)
+{
+  const DiscInformation disc{MakeDisc({MakeChain(1, {MakeCell(1, 1, 10s), MakeCell(2, 1, 60s, 1),
+                                                     MakeCell(3, 1, 60s, 2), MakeCell(5, 1, 20s)})},
+                                      {{{.programChain = 1, .program = 1}}})};
+  const CTitleTimeline timeline{disc.titleSets.at(1), disc.titles[0]};
+  EXPECT_EQ(90s, timeline.GetDuration());
+  EXPECT_EQ(10s, timeline.GetCellStart(1, 2));
+  EXPECT_EQ(10s, timeline.GetCellStart(1, 3));
+  EXPECT_EQ(70s, timeline.GetCellStart(1, 4));
+}
+
+TEST(TestTitleTimeline, ATitleThatPlaysNothingHasNoTimes)
+{
+  const DiscInformation disc{MakeDisc({}, {{}})};
+  const CTitleTimeline timeline{disc.titleSets.at(1), disc.titles[0]};
+  EXPECT_EQ(0s, timeline.GetDuration());
+  EXPECT_EQ(0U, timeline.GetChapter(0s));
+  EXPECT_FALSE(timeline.GetPosition(0s));
 }
 
 TEST(TestTitleConverter, OnlyTheStreamsATitleOffersAreItsOwn)

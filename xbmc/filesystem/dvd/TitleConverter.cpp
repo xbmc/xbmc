@@ -245,17 +245,14 @@ PlaylistInformation ConvertTitle(const TitleSet& titleSet,
   PlaylistInformation information;
   information.playlist = title.number;
 
-  std::map<unsigned int, std::chrono::milliseconds> chainStarts;
   std::set<unsigned int> audioStreams;
   std::set<unsigned int> subpictureStreams;
   for (const unsigned int number : chains)
   {
-    chainStarts.emplace(number, information.duration);
     for (const Clip& clip : clips.at(number))
     {
       information.clips.emplace_back(clip.id);
       information.clipDuration.emplace(clip.id, clip.duration);
-      information.duration += clip.duration;
     }
 
     // The title set's streams that the chain offers
@@ -278,20 +275,10 @@ PlaylistInformation ConvertTitle(const TitleSet& titleSet,
     }
   }
 
-  for (const PartOfTitle& chapter : GetChapters(titleSet, title))
-  {
-    const ProgramChain* chain{GetProgramChain(titleSet, chapter.programChain)};
-    if (!chain || chapter.program == 0 || chapter.program > chain->programs.size())
-      continue;
-
-    std::chrono::milliseconds start{chainStarts.at(chapter.programChain)};
-    for (unsigned int cell = 1; cell < chain->programs[chapter.program - 1]; ++cell)
-    {
-      if (IsPlayed(chain->cells[cell - 1]))
-        start += chain->cells[cell - 1].duration;
-    }
+  const CTitleTimeline timeline{titleSet, title};
+  information.duration = timeline.GetDuration();
+  for (const auto& [number, start] : timeline.GetChapters())
     information.chapters.emplace_back(start);
-  }
 
   information.videoStreams.emplace_back(ToVideoStream(titleSet.video, title));
   for (const unsigned int stream : audioStreams)
@@ -368,6 +355,70 @@ std::vector<unsigned int> GetProgramChains(const TitleSet& titleSet, const Title
       chains.emplace_back(static_cast<unsigned int>(entry - titleSet.programChains.begin()) + 1);
   }
   return chains;
+}
+
+CTitleTimeline::CTitleTimeline(const TitleSet& titleSet, const Title& title)
+{
+  for (const unsigned int number : GetProgramChains(titleSet, title))
+  {
+    Chain& chain{m_chains.emplace_back(Chain{.number = number, .start = m_duration})};
+    for (const Cell& cell : GetProgramChain(titleSet, number)->cells)
+    {
+      if (IsPlayed(cell))
+      {
+        chain.cells.emplace_back(m_duration);
+        m_duration += cell.duration;
+      }
+      else // Another angle of the cell before
+        chain.cells.emplace_back(chain.cells.empty() ? m_duration : chain.cells.back());
+    }
+  }
+
+  const std::vector<PartOfTitle>& chapters{DVD::GetChapters(titleSet, title)};
+  for (unsigned int i = 0; i < chapters.size(); ++i)
+  {
+    const PartOfTitle& chapter{chapters[i]};
+    const ProgramChain* chain{GetProgramChain(titleSet, chapter.programChain)};
+    if (!chain || chapter.program == 0 || chapter.program > chain->programs.size())
+      continue;
+    if (const auto start{GetCellStart(chapter.programChain, chain->programs[chapter.program - 1])})
+      m_chapters.emplace(i + 1, *start);
+  }
+}
+
+unsigned int CTitleTimeline::GetChapter(std::chrono::milliseconds time) const
+{
+  unsigned int playing{0};
+  for (const auto& [number, start] : m_chapters)
+  {
+    if (start <= time && (playing == 0 || start >= m_chapters.at(playing)))
+      playing = number;
+  }
+  return playing;
+}
+
+std::optional<std::chrono::milliseconds> CTitleTimeline::GetCellStart(unsigned int programChain,
+                                                                      unsigned int cell) const
+{
+  const auto chain{std::ranges::find(m_chains, programChain, &Chain::number)};
+  if (chain == m_chains.end() || cell == 0 || cell > chain->cells.size())
+    return std::nullopt;
+  return chain->cells[cell - 1];
+}
+
+std::optional<CTitleTimeline::Position> CTitleTimeline::GetPosition(
+    std::chrono::milliseconds time) const
+{
+  if (time > m_duration)
+    return std::nullopt;
+
+  // The last to have started, passing over a chain that plays nothing
+  const auto chain{
+      std::ranges::find_if(m_chains.rbegin(), m_chains.rend(), [time](const Chain& candidate)
+                           { return !candidate.cells.empty() && candidate.start <= time; })};
+  if (chain == m_chains.rend())
+    return std::nullopt;
+  return Position{.programChain = chain->number, .time = time - chain->start};
 }
 
 std::vector<PlaylistInformation> ConvertTitles(const DiscInformation& disc)

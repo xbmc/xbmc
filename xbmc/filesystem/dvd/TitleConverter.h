@@ -8,6 +8,9 @@
 
 #pragma once
 
+#include <chrono>
+#include <map>
+#include <optional>
 #include <vector>
 
 namespace XFILE
@@ -27,6 +30,59 @@ struct TitleSet;
  but leaves before playing them).
  */
 std::vector<unsigned int> GetProgramChains(const TitleSet& titleSet, const Title& title);
+
+/*!
+ \brief When each part of a title plays, counted from the title's start.
+
+ The disc counts from the start of a program chain, of which a title can play several. The angles of
+ an angle block play at the same time.
+ */
+class CTitleTimeline
+{
+public:
+  CTitleTimeline(const TitleSet& titleSet, const Title& title);
+
+  std::chrono::milliseconds GetDuration() const { return m_duration; }
+
+  //! \brief The start of each chapter, by its number. One that can't be played has none.
+  const std::map<unsigned int, std::chrono::milliseconds>& GetChapters() const
+  {
+    return m_chapters;
+  }
+
+  //! \brief The number of the chapter playing at a time, or 0 for none.
+  unsigned int GetChapter(std::chrono::milliseconds time) const;
+
+  /*!
+   \brief The start of a cell of a program chain, both numbered from 1.
+   \return nothing where the title doesn't play it
+   */
+  std::optional<std::chrono::milliseconds> GetCellStart(unsigned int programChain,
+                                                        unsigned int cell) const;
+
+  struct Position
+  {
+    unsigned int programChain{0};
+    //! Counted from the start of the program chain
+    std::chrono::milliseconds time{0};
+  };
+
+  //! \brief What plays at a time, or nothing where that is past the title's end.
+  std::optional<Position> GetPosition(std::chrono::milliseconds time) const;
+
+private:
+  struct Chain
+  {
+    unsigned int number{0};
+    std::chrono::milliseconds start{0};
+    std::vector<std::chrono::milliseconds> cells{};
+  };
+
+  std::chrono::milliseconds m_duration{0};
+  //! In the order played
+  std::vector<Chain> m_chains;
+  std::map<unsigned int, std::chrono::milliseconds> m_chapters;
+};
 
 /*!
  \brief Describe the titles of a disc as CDiscDirectoryHelper takes the playlists of one, a title
