@@ -101,7 +101,8 @@ public:
   //! if the application asked for it. Runs on the GUI thread, where the dialog is modal.
   void ShowKeyboard();
 
-  //! Broadcast back to full screen and presented, if the application changed it.
+  //! Broadcast back to full screen and presented, if the application changed it, at once, as for an
+  //! application whose view is gone.
   void ResetBroadcastPresentation();
 
   /*!
@@ -138,6 +139,7 @@ public:
   void OnViewKeyHeld(KODI::WEB::WebViewId view) override;
   std::optional<CRect> OnViewPointerArea(KODI::WEB::WebViewId view) override;
   bool OnViewTakesKeys(KODI::WEB::WebViewId view) override;
+  void OnViewVideoLayer(KODI::WEB::WebViewId view, bool held) override;
 
 private:
   //! The shown application takes pointer and touch input while it takes keys.
@@ -151,6 +153,8 @@ private:
   void SetPresentationSuspended(bool suspended);
   void NotifyBroadcastPresenting() const;
   void ApplyBroadcastPresentation() const;
+  void ResetPresentation(bool viewGone);
+  void OfferVideoLayer(bool offered) const;
   void RunScript(const std::string& script) const;
   KODI::WEB::WebViewId View() const;
   //! The DVB DRM system IDs of the key systems the pages can use.
@@ -184,6 +188,8 @@ private:
   // Broadcast presentation requested by the application.
   CRect m_videoWindow; // screen fractions, empty = full screen
   bool m_presentationSuspended{false};
+  // The application's media holds Kodi's video layer, which the broadcast takes back once left.
+  bool m_videoLayerHeld{false};
   std::vector<KODI::WEB::WebKeySystem> m_keySystems;
   bool m_keySystemsReported{false};
 };
