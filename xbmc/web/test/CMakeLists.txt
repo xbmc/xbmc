@@ -1,4 +1,5 @@
 set(SOURCES TestContentFilterLists.cpp
+            TestContentRuleMatcher.cpp
             TestContentRules.cpp
             TestWebApp.cpp
             TestWebChannel.cpp

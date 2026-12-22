@@ -14,6 +14,8 @@
 #include "utils/log.h"
 #include "web/WebMediaReports.h"
 #include "web/WebPointer.h"
+#include "web/filters/ContentFilterViews.h"
+#include "web/filters/ContentRuleMatcher.h"
 #include "windowing/PageLayer.h"
 
 #include "platform/win32/CharsetConverter.h"
@@ -471,6 +473,38 @@ std::wstring KeyEventParameters(const XBMC_keysym& keysym, bool down)
   return KeyEventParameters(name ? name : text, "", virtualKey, name ? "" : text, down);
 }
 
+uint32_t ResourceTypesOf(COREWEBVIEW2_WEB_RESOURCE_CONTEXT context, bool mainFrameDocument)
+{
+  switch (context)
+  {
+    case COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT:
+      return mainFrameDocument ? RESOURCE_TOP_DOCUMENT : RESOURCE_CHILD_DOCUMENT;
+    case COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET:
+      return RESOURCE_STYLE_SHEET;
+    case COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE:
+      return RESOURCE_IMAGE;
+    case COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA:
+    case COREWEBVIEW2_WEB_RESOURCE_CONTEXT_TEXT_TRACK:
+      return RESOURCE_MEDIA;
+    case COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT:
+      return RESOURCE_FONT;
+    case COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT:
+      return RESOURCE_SCRIPT;
+    case COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST:
+    case COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH:
+    case COREWEBVIEW2_WEB_RESOURCE_CONTEXT_EVENT_SOURCE:
+      return RESOURCE_FETCH;
+    case COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET:
+      return RESOURCE_WEBSOCKET;
+    case COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING:
+      return RESOURCE_PING;
+    case COREWEBVIEW2_WEB_RESOURCE_CONTEXT_CSP_VIOLATION_REPORT:
+      return RESOURCE_CSP_REPORT;
+    default:
+      return RESOURCE_OTHER;
+  }
+}
+
 std::string Hex(const std::string& bytes)
 {
   static const char digits[] = "0123456789abcdef";
@@ -632,6 +666,8 @@ public:
                              const std::optional<WebResource>& resource);
   void ClearStorage(const std::string& profile);
   void EndEngine();
+
+  CContentFilterViews m_filters;
 
   // Kodi's input thread only
   std::set<uint32_t> m_viewKeys;
@@ -1072,6 +1108,7 @@ void CWebBackendWin32State::OpenView(WebViewId view, const WebViewSetup& setup)
 {
   View& opened = m_views[view];
   opened.setup = setup;
+  const bool filtersReady = m_filters.AddView(view, setup);
 
   EngineState engine;
   {
@@ -1085,6 +1122,7 @@ void CWebBackendWin32State::OpenView(WebViewId view, const WebViewSetup& setup)
     // WebView2 takes its URL schemes when it starts only
     m_schemes.insert(setup.ownedSchemes.begin(), setup.ownedSchemes.end());
     m_views.erase(view);
+    m_filters.RemoveView(view);
     Notify(
         [view, scheme = *missing](IWebBackendObserver& observer)
         {
@@ -1096,12 +1134,15 @@ void CWebBackendWin32State::OpenView(WebViewId view, const WebViewSetup& setup)
   if (engine == EngineState::FAILED)
   {
     m_views.erase(view);
+    m_filters.RemoveView(view);
     Notify([view](IWebBackendObserver& observer)
            { observer.OnViewUnavailable(view, "WebView2 did not start"); });
     return;
   }
 
   m_schemes.insert(setup.ownedSchemes.begin(), setup.ownedSchemes.end());
+  if (!filtersReady)
+    CLog::Log(LOGDEBUG, "CWebBackendWin32: view {} waits for its content filter lists", view);
   if (engine == EngineState::READY)
   {
     CreateView(view);
@@ -1248,7 +1289,8 @@ void CWebBackendWin32State::ScriptAdded(WebViewId view)
   if (it == m_views.end() || --it->second.scriptsPending > 0 || it->second.created)
     return;
   it->second.created = true;
-  Notify([view](IWebBackendObserver& observer) { observer.OnViewCreated(view); });
+  if (m_filters.Created(view))
+    Notify([view](IWebBackendObserver& observer) { observer.OnViewCreated(view); });
 }
 
 void CWebBackendWin32State::ListenTo(WebViewId view, ICoreWebView2* webview)
@@ -1387,7 +1429,9 @@ void CWebBackendWin32State::ListenTo(WebViewId view, ICoreWebView2* webview)
   const View& opened = m_views.at(view);
   for (const std::string& scheme : opened.setup.ownedSchemes)
     filter(ToW(scheme + ":*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
-  if (opened.setup.documentRequests)
+  if (m_filters.HasFilters(view))
+    filter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+  else if (opened.setup.documentRequests)
     filter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT);
   webview->add_WebResourceRequested(
       Callback<ICoreWebView2WebResourceRequestedEventHandler>(
@@ -1480,6 +1524,21 @@ void CWebBackendWin32State::OnResourceRequested(WebViewId view,
       std::ranges::find(opened.setup.ownedSchemes, scheme) != opened.setup.ownedSchemes.end();
   const bool mainFrameDocument =
       context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && url == opened.mainFrameUrl;
+
+  if (!owned && m_filters.HasFilters(view))
+  {
+    ContentLoad load;
+    load.url = url;
+    load.topUrl = opened.mainFrameUrl;
+    load.types = ResourceTypesOf(context, mainFrameDocument);
+    ComPtr<ICoreWebView2WebResourceResponse> blocked;
+    if (m_filters.Blocks(view, load) && SUCCEEDED(m_environment->CreateWebResourceResponse(
+                                            nullptr, 403, L"Blocked", L"", &blocked)))
+    {
+      args->put_Response(blocked.Get());
+      return;
+    }
+  }
 
   Pending pending;
   pending.resource = args;
@@ -1590,6 +1649,7 @@ void CWebBackendWin32State::ForgetView(WebViewId view)
     m_views.erase(it);
   }
   std::erase(m_waitingViews, view);
+  m_filters.RemoveView(view);
   std::unique_lock lock(m_section);
   m_sizes.erase(view);
   m_pointerAreas.erase(view);
@@ -2101,12 +2161,13 @@ void CWebBackendWin32::ClearStorage(const std::string& profile)
 
 void CWebBackendWin32::SetContentFilterList(const std::string& name, const std::string& file)
 {
-  if (file.empty())
-    return;
-
-  CLog::Log(LOGWARNING, "CWebBackendWin32: content filter list {} cannot be applied", name);
-  m_state->Notify([name](IWebBackendObserver& observer)
-                  { observer.OnContentFilterListPrepared(name, false); });
+  std::vector<WebViewId> created;
+  const bool prepared = m_state->m_filters.SetList(name, file, created);
+  if (!file.empty())
+    m_state->Notify([name, prepared](IWebBackendObserver& observer)
+                    { observer.OnContentFilterListPrepared(name, prepared); });
+  for (const WebViewId view : created)
+    m_state->Notify([view](IWebBackendObserver& observer) { observer.OnViewCreated(view); });
 }
 
 bool CWebBackendWin32::OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& key, bool pressed)
