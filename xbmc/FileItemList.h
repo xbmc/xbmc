@@ -77,6 +77,7 @@ public:
   CFileItemList();
   explicit CFileItemList(const std::string& strPath);
   ~CFileItemList() override;
+  using CFileItem::SetPath;
   void SetURL(const CURL& url);
   void Archive(CArchive& ar) override;
   CFileItemPtr operator[](int iItem) const;

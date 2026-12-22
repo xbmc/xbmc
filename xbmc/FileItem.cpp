@@ -1733,12 +1733,6 @@ void CFileItem::SetFromSong(const CSong &song)
   FillInMimeType(false);
 }
 
-/**
-* @todo Ideally SetPath would not be available outside of construction
-* for CFileItem objects, or at least restricted to essentially be equivalent
-* to construction. This would require re-formulating a bunch of CFileItem
-* construction, so for now we give direct access.
-*/
 const std::string& CFileItem::GetPath() const
 {
   return m_strPath;

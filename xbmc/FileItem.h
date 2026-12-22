@@ -136,7 +136,6 @@ public:
   const CURL& GetURL() const;
   bool IsURL(const CURL& url) const;
   const std::string& GetPath() const;
-  void SetPath(std::string path);
   bool IsPath(const std::string& path, bool ignoreURLOptions = false) const;
 
   const CURL& GetDynURL() const;
@@ -561,6 +560,10 @@ public:
   void LoadEmbeddedCue();
   bool HasCueDocument() const;
   bool LoadTracksFromCueDocument(CFileItemList& scannedItems);
+
+protected:
+  //! \brief The path of an item is given on construction, only derived classes can change it
+  void SetPath(std::string path);
 
 private:
   /*! \brief Recalculate item's MIME type if it is not set or is set to "application/octet-stream".
