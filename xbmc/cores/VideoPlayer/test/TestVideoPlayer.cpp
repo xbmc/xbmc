@@ -45,6 +45,7 @@
 #include <thread>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -1103,6 +1104,76 @@ TEST_F(TestVideoPlayer, ADvdClosedBeforeALongTitlePlayedKeepsItsSettings)
 
   CFileItem closing{item};
   EXPECT_TRUE(player.InvokeUpdateClosingItem(closing));
+}
+
+namespace
+{
+//! A disc of half an hour, a length that only the input stream knows
+class CTestTimedInputStream : public CTestInputStream, public CDVDInputStream::IDisplayTime
+{
+public:
+  using CTestInputStream::CTestInputStream;
+  CDVDInputStream::IDisplayTime* GetIDisplayTime() override { return this; }
+  int GetTotalTime() override { return 1800000; }
+  int GetTime() override { return 0; }
+};
+
+class CTestChapterDemux : public CTestDemux
+{
+public:
+  explicit CTestChapterDemux(std::vector<std::chrono::milliseconds> chapters)
+    : m_chapters(std::move(chapters))
+  {
+  }
+  int GetChapterCount() override { return static_cast<int>(m_chapters.size()); }
+  std::chrono::milliseconds GetChapterPos(int chapter) override { return m_chapters[chapter - 1]; }
+
+private:
+  std::vector<std::chrono::milliseconds> m_chapters;
+};
+} // namespace
+
+// Such as an episode of several in a title, followed by the others
+TEST_F(TestVideoPlayer, TheLastChapterOfADiscIsCutWithTheRestOfIt)
+{
+  struct Case
+  {
+    std::string cut;
+    std::vector<std::chrono::milliseconds> chapters;
+    int left;
+  };
+  const std::vector<Case> cases{
+      {"600 1800 0\n", {0min, 10min, 20min}, 1},
+      // Playback ends at a cut that stops just before the end
+      {"600 1799.99 0\n", {0min, 10min, 20min}, 1},
+      {"600 1799 0\n", {0min, 10min, 20min}, 2},
+      // A chapter that starts where the disc ends holds nothing
+      {"600 1800 0\n", {0min, 10min, 20min, 30min}, 1},
+      {"600 1799.99 0\n", {0min, 10min, 20min, 30min}, 1},
+      {"600 1200 0\n", {0min, 10min, 20min}, 2},
+  };
+
+  for (const auto& [cut, chapters, left] : cases)
+  {
+    SCOPED_TRACE(cut + std::to_string(chapters.size()));
+    XFILE::CFile* cuts{XBMC_CREATETEMPFILE(".edl")};
+    ASSERT_NE(nullptr, cuts);
+    EXPECT_EQ(static_cast<ssize_t>(cut.size()), cuts->Write(cut.data(), cut.size()));
+    cuts->Close();
+    CFileItem item{URIUtils::GetBlurayPlaylistPath("/movies/Film/Film.iso", 800), false};
+    item.SetProperty("edlpath", XBMC_TEMPFILEPATH(cuts));
+
+    CTestPlayerCallback callback;
+    CTestVideoPlayer player(callback);
+    player.SetItem(item);
+    player.SetInputStream(std::make_shared<CTestTimedInputStream>(DVDSTREAM_TYPE_FILE, item));
+    player.SetDemuxer(std::make_unique<CTestChapterDemux>(chapters));
+    ASSERT_TRUE(player.ReadEdits(item));
+    player.InvokeUpdatePlayState();
+
+    EXPECT_EQ(left, player.GetChapterCount());
+    EXPECT_TRUE(XBMC_DELETETEMPFILE(cuts));
+  }
 }
 
 namespace
