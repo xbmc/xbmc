@@ -16,6 +16,7 @@
 #include "web/WebKeyRouter.h"
 #include "web/WebTypes.h"
 
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -43,6 +44,13 @@ namespace PVR
 class CPVRGUIHbbTVApplication : public KODI::WEB::IWebViewOwner
 {
 public:
+  //! Where the broadcast shows, in fractions of the screen (empty for full screen), and whether
+  //! its decoders are released.
+  using BroadcastPresenter = std::function<void(const CRect& window, bool released)>;
+
+  //! Shows the broadcast through Kodi's player.
+  static void PresentBroadcast(const CRect& window, bool released);
+
   /*!
    * \param encryptedMedia whether the application's view offers its pages encrypted media
    * \param keySystems the key systems the view's pages are expected to use until its first
@@ -50,7 +58,8 @@ public:
    */
   CPVRGUIHbbTVApplication(std::string url,
                           bool encryptedMedia = true,
-                          std::vector<KODI::WEB::WebKeySystem> keySystems = {});
+                          std::vector<KODI::WEB::WebKeySystem> keySystems = {},
+                          BroadcastPresenter presentBroadcast = PresentBroadcast);
 
   /*!
    * The setup of the application's view, which the application keeps to. A web app of the
@@ -92,7 +101,7 @@ public:
   //! if the application asked for it. Runs on the GUI thread, where the dialog is modal.
   void ShowKeyboard();
 
-  //! Broadcast back to full screen and audible, if the application changed it.
+  //! Broadcast back to full screen and presented, if the application changed it.
   void ResetBroadcastPresentation();
 
   /*!
@@ -149,6 +158,7 @@ private:
 
   const std::string m_url;
   const std::string m_secret;
+  const BroadcastPresenter m_presentBroadcast;
   mutable CCriticalSection m_critSection;
   bool m_encryptedMedia;
   //! The view's User-Agent is set before its first document reports key systems
