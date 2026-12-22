@@ -1408,7 +1408,8 @@ bool CFileItem::IsAlbum() const
 
 void CFileItem::UpdateInfo(const CFileItem& item,
                            bool replaceLabels /* = true */,
-                           MultipleEpisodes replaceEpisodes /* = DONT_GROUP_MULTIPLE_EPISODES */)
+                           MultipleEpisodes replaceEpisodes /* = DONT_GROUP_MULTIPLE_EPISODES */,
+                           bool lookupMimeType /* = true */)
 {
   if (item.HasVideoInfoTag())
   { // copy info across
@@ -1506,7 +1507,7 @@ void CFileItem::UpdateInfo(const CFileItem& item,
 
   SetContentLookup(item.m_doContentLookup);
   SetMimeType(item.m_mimetype);
-  UpdateMimeType(m_doContentLookup);
+  UpdateMimeType(m_doContentLookup && lookupMimeType);
 }
 
 void CFileItem::MergeInfo(const CFileItem& item)

@@ -136,7 +136,9 @@ public:
    */
   void SetCurrentItem(const CFileItem& item);
   void ResetCurrentItem();
-  void UpdateCurrentItem(const CFileItem& item, bool replaceLabels = true);
+  void UpdateCurrentItem(const CFileItem& item,
+                         bool replaceLabels = true,
+                         bool lookupMimeType = true);
 
   // Current song stuff
   void SetCurrentAlbumThumb(const std::string& thumbFileName);

@@ -463,7 +463,7 @@ void CPlayListPlayer::SetCurrentPlaylist(Id playlistId)
   m_bPlayedFirstFile = false;
 }
 
-void CPlayListPlayer::ClearPlaylist(Id playlistId)
+void CPlayListPlayer::ClearPlaylist(Id playlistId, bool notify /* = true */)
 {
   // clear our applications playlist file
   g_application.m_strPlayListFile.clear();
@@ -477,7 +477,7 @@ void CPlayListPlayer::ClearPlaylist(Id playlistId)
     m_iCurrentSong = -1;
 
   // its likely that the playlist changed
-  if (CServiceBroker::GetGUI() != nullptr)
+  if (notify && CServiceBroker::GetGUI() != nullptr)
   {
     CGUIMessage msg(GUI_MSG_PLAYLIST_CHANGED, 0, 0);
     CServiceBroker::GetGUI()->GetWindowManager().SendMessage(msg);

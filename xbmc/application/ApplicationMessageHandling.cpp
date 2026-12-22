@@ -612,8 +612,11 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
         if (m_app.CurrentFileItem().IsSamePath(item.get()))
         {
           const bool replaceLabels = !(message.GetParam2() & GUI_MSG_FLAG_KEEP_CURRENT_LABELS);
-          m_app.CurrentFileItem().UpdateInfo(*item, replaceLabels);
-          CServiceBroker::GetGUI()->GetInfoManager().UpdateCurrentItem(*item, replaceLabels);
+          const bool lookupMimeType = !(message.GetParam2() & GUI_MSG_FLAG_NO_MIME_LOOKUP);
+          m_app.CurrentFileItem().UpdateInfo(
+              *item, replaceLabels, MultipleEpisodes::DONT_GROUP_MULTIPLE_EPISODES, lookupMimeType);
+          CServiceBroker::GetGUI()->GetInfoManager().UpdateCurrentItem(*item, replaceLabels,
+                                                                       lookupMimeType);
         }
       }
     }

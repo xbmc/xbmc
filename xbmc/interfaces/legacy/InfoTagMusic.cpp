@@ -43,96 +43,115 @@ namespace XBMCAddon
 
     int InfoTagMusic::getDbId()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetDatabaseId();
     }
 
     String InfoTagMusic::getURL()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetURL();
     }
 
     String InfoTagMusic::getTitle()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetTitle();
     }
 
     String InfoTagMusic::getMediaType()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetType();
     }
 
     String InfoTagMusic::getArtist()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetArtistString();
     }
 
     String InfoTagMusic::getAlbumArtist()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetAlbumArtistString();
     }
 
     String InfoTagMusic::getAlbum()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetAlbum();
     }
 
     String InfoTagMusic::getGenre()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return StringUtils::Join(infoTag->GetGenre(), CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_musicItemSeparator);
     }
 
     std::vector<String> InfoTagMusic::getGenres()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetGenre();
     }
 
     int InfoTagMusic::getDuration()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetDuration();
     }
 
     int InfoTagMusic::getYear()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetYear();
     }
 
     int InfoTagMusic::getRating()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetRating();
     }
 
     int InfoTagMusic::getUserRating()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetUserrating();
     }
 
     int InfoTagMusic::getTrack()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetTrackNumber();
     }
 
     int InfoTagMusic::getDisc()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetDiscNumber();
     }
 
     String InfoTagMusic::getReleaseDate()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetReleaseDate();
     }
 
     int InfoTagMusic::getListeners()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetListeners();
     }
 
     int InfoTagMusic::getPlayCount()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetPlayCount();
     }
 
     String InfoTagMusic::getLastPlayed()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       CLog::Log(LOGWARNING, "InfoTagMusic.getLastPlayed() is deprecated and might be removed in "
                             "future Kodi versions. Please use InfoTagMusic.getLastPlayedAsW3C().");
 
@@ -141,46 +160,55 @@ namespace XBMCAddon
 
     String InfoTagMusic::getLastPlayedAsW3C()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetLastPlayed().GetAsW3CDateTime();
     }
 
     String InfoTagMusic::getComment()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetComment();
     }
 
     String InfoTagMusic::getLyrics()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetLyrics();
     }
 
     String InfoTagMusic::getMusicBrainzTrackID()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetMusicBrainzTrackID();
     }
 
     std::vector<String> InfoTagMusic::getMusicBrainzArtistID()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetMusicBrainzArtistID();
     }
 
     String InfoTagMusic::getMusicBrainzAlbumID()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetMusicBrainzAlbumID();
     }
 
     String InfoTagMusic::getMusicBrainzReleaseGroupID()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetMusicBrainzReleaseGroupID();
     }
 
     std::vector<String> InfoTagMusic::getMusicBrainzAlbumArtistID()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetMusicBrainzAlbumArtistID();
     }
 
     String InfoTagMusic::getSongVideoURL()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook, offscreen);
       return infoTag->GetSongVideoURL();
     }
 

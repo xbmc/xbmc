@@ -50,6 +50,22 @@ namespace XBMCAddonUtils
     bool m_offScreen = false;
   };
 
+  /*
+   * Holds the graphics lock, as updateInfoTag()'s update of the playing item and playlists does.
+   * Only releases the GIL if it has to wait. Does nothing for offscreen items.
+   */
+  class PlayingItemLock
+  {
+  public:
+    explicit PlayingItemLock(XBMCAddon::LanguageHook* languageHook, bool offScreen = false);
+    ~PlayingItemLock();
+
+  private:
+    XBMCAddon::LanguageHook* m_languageHook;
+    bool m_offScreen;
+    bool m_gilReleased = false;
+  };
+
   class InvertSingleLockGuard
   {
     std::unique_lock<CCriticalSection>& lock;

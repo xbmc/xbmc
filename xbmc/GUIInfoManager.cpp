@@ -12664,9 +12664,12 @@ void CGUIInfoManager::ResetCurrentItem()
   m_infoProviders.InitCurrentItem(nullptr);
 }
 
-void CGUIInfoManager::UpdateCurrentItem(const CFileItem& item, bool replaceLabels /* = true */)
+void CGUIInfoManager::UpdateCurrentItem(const CFileItem& item,
+                                        bool replaceLabels /* = true */,
+                                        bool lookupMimeType /* = true */)
 {
-  m_currentFile->UpdateInfo(item, replaceLabels);
+  m_currentFile->UpdateInfo(item, replaceLabels, MultipleEpisodes::DONT_GROUP_MULTIPLE_EPISODES,
+                            lookupMimeType);
 }
 
 void CGUIInfoManager::SetCurrentItem(const CFileItem& item)

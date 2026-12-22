@@ -122,7 +122,7 @@ public:
   */
   void Reset();
 
-  void ClearPlaylist(Id playlistId);
+  void ClearPlaylist(Id playlistId, bool notify = true);
   void Clear();
 
   /*! \brief Set shuffle state of a playlist.

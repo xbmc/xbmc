@@ -25,6 +25,10 @@
 #include "guilib/GUIWindowManager.h"
 #include "messaging/ApplicationMessenger.h"
 #include "settings/MediaSettings.h"
+#include "windowing/GraphicContext.h"
+#include "windowing/WinSystem.h"
+
+#include <mutex>
 
 using namespace KODI;
 
@@ -378,6 +382,7 @@ namespace XBMCAddon
       if (!getAppPlayer()->IsPlaying())
         throw PlayerException("Kodi is not playing any file");
 
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook);
       return g_application.CurrentFileItem().GetDynPath();
     }
 
@@ -387,6 +392,7 @@ namespace XBMCAddon
       if (!getAppPlayer()->IsPlaying())
         throw PlayerException("Kodi is not playing any item");
 
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook);
       CFileItemPtr itemPtr = std::make_shared<CFileItem>(g_application.CurrentFileItem());
       return new XBMCAddon::xbmcgui::ListItem(itemPtr);
     }
@@ -397,6 +403,7 @@ namespace XBMCAddon
       if (!getAppPlayer()->IsPlayingVideo())
         throw PlayerException("Kodi is not playing any videofile");
 
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook);
       const CVideoInfoTag* movie = CServiceBroker::GetGUI()->GetInfoManager().GetCurrentMovieTag();
       if (movie)
         return new InfoTagVideo(movie);
@@ -418,6 +425,7 @@ namespace XBMCAddon
       if (getAppPlayer()->IsPlayingVideo() || !getAppPlayer()->IsPlayingAudio())
         throw PlayerException("Kodi is not playing any music file");
 
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook);
       const MUSIC_INFO::CMusicInfoTag* tag = CServiceBroker::GetGUI()->GetInfoManager().GetCurrentSongTag();
       if (tag)
         return new InfoTagMusic(tag);
@@ -431,8 +439,32 @@ namespace XBMCAddon
       if (!getAppPlayer()->IsPlaying())
         throw PlayerException("Kodi is not playing any file");
 
-      CGUIMessage msg(GUI_MSG_NOTIFY_ALL, 0, 0, GUI_MSG_UPDATE_ITEM, 0, item->item);
-      CServiceBroker::GetGUI()->GetWindowManager().SendMessage(msg);
+      // a copy, the add-on's other threads can change theirs during the update
+      std::shared_ptr<CFileItem> copy;
+      {
+        const XBMCAddonUtils::PlayingItemLock lock(languageHook);
+        copy = std::make_shared<CFileItem>(*item->item);
+      }
+      // no type request to the stream's server, the main thread would wait for it
+      CGUIMessage msg(GUI_MSG_NOTIFY_ALL, 0, 0, GUI_MSG_UPDATE_ITEM, GUI_MSG_FLAG_NO_MIME_LOOKUP,
+                      copy);
+      MESSAGING::ThreadMessageCallback update{
+          [](void* data)
+          {
+            CGUIMessage& message = *static_cast<CGUIMessage*>(data);
+            CFileItem& newItem = static_cast<CFileItem&>(*message.GetItem());
+            const std::unique_lock gfxLock(CServiceBroker::GetWinSystem()->GetGfxContext());
+            const CFileItem& playing = g_application.CurrentFileItem();
+            // keep the type it plays with
+            if ((newItem.GetMimeType().empty() ||
+                 newItem.GetMimeType() == "application/octet-stream") &&
+                playing.IsSamePath(&newItem))
+              newItem.SetMimeType(playing.GetMimeType());
+            CServiceBroker::GetGUI()->GetWindowManager().SendMessage(message);
+          },
+          &msg};
+      DelayedCallGuard dc(languageHook);
+      CServiceBroker::GetAppMessenger()->SendMsg(TMSG_CALLBACK, -1, -1, &update);
     }
 
     InfoTagGame* Player::getGameInfoTag()
@@ -441,6 +473,7 @@ namespace XBMCAddon
       if (!getAppPlayer()->IsPlayingGame())
         throw PlayerException("Kodi is not playing any game file");
 
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook);
       const KODI::GAME::CGameInfoTag* game =
           CServiceBroker::GetGUI()->GetInfoManager().GetCurrentGameTag();
       if (game)
@@ -455,6 +488,7 @@ namespace XBMCAddon
       if (getAppPlayer()->IsPlayingVideo() || !getAppPlayer()->IsPlayingRDS())
         throw PlayerException("Kodi is not playing any music file with RDS");
 
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook);
       std::shared_ptr<CFileItem> item = g_application.CurrentFileItemPtr();
       if (item && item->HasPVRChannelInfoTag())
         return new InfoTagRadioRDS(item->GetPVRChannelInfoTag());

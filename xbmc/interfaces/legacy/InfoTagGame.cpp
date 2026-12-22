@@ -42,71 +42,85 @@ InfoTagGame::~InfoTagGame()
 
 String InfoTagGame::getTitle()
 {
+  const PlayingItemLock lock(languageHook, offscreen);
   return infoTag->GetTitle();
 }
 
 String InfoTagGame::getPlatform()
 {
+  const PlayingItemLock lock(languageHook, offscreen);
   return infoTag->GetPlatform();
 }
 
 std::vector<String> InfoTagGame::getGenres()
 {
+  const PlayingItemLock lock(languageHook, offscreen);
   return infoTag->GetGenres();
 }
 
 String InfoTagGame::getPublisher()
 {
+  const PlayingItemLock lock(languageHook, offscreen);
   return infoTag->GetPublisher();
 }
 
 String InfoTagGame::getDeveloper()
 {
+  const PlayingItemLock lock(languageHook, offscreen);
   return infoTag->GetDeveloper();
 }
 
 String InfoTagGame::getOverview()
 {
+  const PlayingItemLock lock(languageHook, offscreen);
   return infoTag->GetOverview();
 }
 
 unsigned int InfoTagGame::getYear()
 {
+  const PlayingItemLock lock(languageHook, offscreen);
   return infoTag->GetYear();
 }
 
 String InfoTagGame::getGameClient()
 {
+  const PlayingItemLock lock(languageHook, offscreen);
   return infoTag->GetGameClient();
 }
 
 String InfoTagGame::getOriginalTitle()
 {
+  const PlayingItemLock lock(languageHook, offscreen);
   return infoTag->GetOriginalTitle();
 }
 
 float InfoTagGame::getRating()
 {
+  const PlayingItemLock lock(languageHook, offscreen);
   return infoTag->GetRating();
 }
 
 unsigned int InfoTagGame::getPlayers()
 {
+  const PlayingItemLock lock(languageHook, offscreen);
   return infoTag->GetPlayers();
 }
 
 String InfoTagGame::getAgeRating()
 {
+  const PlayingItemLock lock(languageHook, offscreen);
   return infoTag->GetAgeRating();
 }
 
 String InfoTagGame::getTrailer()
 {
+  const PlayingItemLock lock(languageHook, offscreen);
   return infoTag->GetTrailer();
 }
 
 std::vector<String> InfoTagGame::getTags()
 {
+  const PlayingItemLock lock(languageHook, offscreen);
   return infoTag->GetTags();
 }
 

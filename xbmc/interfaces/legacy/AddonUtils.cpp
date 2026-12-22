@@ -14,6 +14,8 @@
 #include "application/Application.h"
 #include "guilib/GUIComponent.h"
 #include "utils/XBMCTinyXML2.h"
+#include "windowing/GraphicContext.h"
+#include "windowing/WinSystem.h"
 #ifdef ENABLE_XBMC_TRACE_API
 #include "utils/log.h"
 #endif
@@ -38,6 +40,35 @@ namespace XBMCAddonUtils
       g_application.UnlockFrameMoveGuard();
 
     if (m_languageHook)
+      m_languageHook->DelayedCallClose();
+  }
+
+  PlayingItemLock::PlayingItemLock(XBMCAddon::LanguageHook* languageHook, bool offScreen)
+    : m_languageHook(languageHook),
+      m_offScreen(offScreen)
+  {
+    if (m_offScreen)
+      return;
+
+    CGraphicContext& gfxContext = CServiceBroker::GetWinSystem()->GetGfxContext();
+    if (gfxContext.try_lock())
+      return;
+
+    if (m_languageHook)
+    {
+      m_languageHook->DelayedCallOpen();
+      m_gilReleased = true;
+    }
+    gfxContext.lock();
+  }
+
+  PlayingItemLock::~PlayingItemLock()
+  {
+    if (m_offScreen)
+      return;
+
+    CServiceBroker::GetWinSystem()->GetGfxContext().unlock();
+    if (m_gilReleased)
       m_languageHook->DelayedCallClose();
   }
 

@@ -8,9 +8,16 @@
 
 #include "PlayList.h"
 
+#include "AddonUtils.h"
 #include "FileItemList.h"
+#include "GUIUserMessages.h"
+#include "LanguageHook.h"
 #include "PlayListPlayer.h"
 #include "ServiceBroker.h"
+#include "guilib/GUIComponent.h"
+#include "guilib/GUIMessage.h"
+#include "guilib/GUIWindowManager.h"
+#include "messaging/ApplicationMessenger.h"
 #include "playlists/PlayListFactory.h"
 #include "playlists/PlayListFileItemClassify.h"
 #include "utils/URIUtils.h"
@@ -57,6 +64,7 @@ namespace XBMCAddon
         items.Add(item);
       }
 
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook);
       pPlayList->Insert(items, index);
     }
 
@@ -78,18 +86,33 @@ namespace XBMCAddon
             //hmmm unable to load playlist?
             return false;
 
-          // clear current playlist
-          CServiceBroker::GetPlaylistPlayer().ClearPlaylist(PLAYLIST::Id{this->iPlayList});
-
-          // add each item of the playlist to the playlistplayer
-          for (int i=0; i < pPlayList->size(); ++i)
           {
-            CFileItemPtr playListItem =(*pPlayList)[i];
-            if (playListItem->GetLabel().empty())
-              playListItem->SetLabel(URIUtils::GetFileName(playListItem->GetPath()));
+            const XBMCAddonUtils::PlayingItemLock lock(languageHook);
+            // clear current playlist
+            CServiceBroker::GetPlaylistPlayer().ClearPlaylist(PLAYLIST::Id{this->iPlayList}, false);
 
-            this->pPlayList->Add(playListItem);
+            // add each item of the playlist to the playlistplayer
+            for (int i = 0; i < pPlayList->size(); ++i)
+            {
+              CFileItemPtr playListItem = (*pPlayList)[i];
+              if (playListItem->GetLabel().empty())
+                playListItem->SetLabel(URIUtils::GetFileName(playListItem->GetPath()));
+
+              this->pPlayList->Add(playListItem);
+            }
           }
+
+          // the main thread draws the playlist window, so it has to refresh it too
+          // not a TMSG_GUI_MESSAGE, those wait while a script is being stopped
+          MESSAGING::ThreadMessageCallback refresh{
+              [](void*)
+              {
+                CGUIMessage msg(GUI_MSG_PLAYLIST_CHANGED, 0, 0);
+                CServiceBroker::GetGUI()->GetWindowManager().SendMessage(msg);
+              },
+              nullptr};
+          DelayedCallGuard dg(languageHook);
+          CServiceBroker::GetAppMessenger()->SendMsg(TMSG_CALLBACK, -1, -1, &refresh);
         }
       }
       else
@@ -101,26 +124,31 @@ namespace XBMCAddon
 
     void PlayList::remove(const char* filename)
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook);
       pPlayList->Remove(filename);
     }
 
     void PlayList::clear()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook);
       pPlayList->Clear();
     }
 
     int PlayList::size()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook);
       return pPlayList->size();
     }
 
     void PlayList::shuffle()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook);
       pPlayList->Shuffle();
     }
 
     void PlayList::unshuffle()
     {
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook);
       pPlayList->UnShuffle();
     }
 
@@ -131,7 +159,8 @@ namespace XBMCAddon
 
     XBMCAddon::xbmcgui::ListItem* PlayList::operator [](long i)
     {
-      int iPlayListSize = size();
+      const XBMCAddonUtils::PlayingItemLock lock(languageHook);
+      int iPlayListSize = pPlayList->size();
 
       long pos = i;
       if (pos < 0) pos += iPlayListSize;

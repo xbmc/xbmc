@@ -48,11 +48,13 @@ InfoTagPicture::~InfoTagPicture()
 
 String InfoTagPicture::getResolution()
 {
+  const PlayingItemLock lock(languageHook, offscreen);
   return infoTag->GetInfo(SLIDESHOW_RESOLUTION);
 }
 
 String InfoTagPicture::getDateTimeTaken()
 {
+  const PlayingItemLock lock(languageHook, offscreen);
   return infoTag->GetDateTimeTaken().GetAsW3CDateTime();
 }
 

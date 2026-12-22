@@ -15,6 +15,10 @@
 #include "URL.h"
 #include "playlists/PlayList.h"
 #include "utils/ItemProperties.h"
+#include "windowing/GraphicContext.h"
+#include "windowing/WinSystem.h"
+
+#include <mutex>
 
 using namespace KODI;
 using namespace XFILE;
@@ -34,6 +38,8 @@ bool CPlaylistDirectory::GetDirectory(const CURL& url, CFileItemList &items)
   if (playlistId == PLAYLIST::Id::TYPE_NONE)
     return false;
 
+  // add-ons change the playlists with this lock held
+  const std::unique_lock lock(CServiceBroker::GetWinSystem()->GetGfxContext());
   const PLAYLIST::CPlayList& playlist = CServiceBroker::GetPlaylistPlayer().GetPlaylist(playlistId);
   items.Reserve(playlist.size());
 

@@ -501,11 +501,12 @@ public:
    \param item the item used to supplement information
    \param replaceLabels whether to replace labels (defaults to true)
    \param replaceEpisodes whether to list all episodes on multi-episode disc (defaults to not)
+   \param lookupMimeType whether the server may be asked for a missing mime type (defaults to true)
    */
-  void UpdateInfo(
-      const CFileItem& item,
-      bool replaceLabels = true,
-      MultipleEpisodes replaceEpisodes = MultipleEpisodes::DONT_GROUP_MULTIPLE_EPISODES);
+  void UpdateInfo(const CFileItem& item,
+                  bool replaceLabels = true,
+                  MultipleEpisodes replaceEpisodes = MultipleEpisodes::DONT_GROUP_MULTIPLE_EPISODES,
+                  bool lookupMimeType = true);
 
   /*! \brief Merge an item with information from another item
   We take metadata/art information from the given item and supplement the current
