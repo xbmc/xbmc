@@ -57,7 +57,7 @@ A backend add-on declares itself in its `addon.xml`. Everything Kodi needs to kn
   <!-- the backend: what it can serve and what it supports -->
   <extension point="kodi.library.backend"
              content="movies tvshows music x-homevideos x-audiobooks x-podcasts">
-    <capability type="playstate"/>
+    <capability type="progress"/>
     <capability type="userrating"/>
     <capability type="chooseart" upload="true"/>
     <capability type="refresh"/>
@@ -67,7 +67,7 @@ A backend add-on declares itself in its `addon.xml`. Everything Kodi needs to kn
   <extension point="kodi.library.types">
     <contenttype id="x-podcasts" group="audio" label="30210">
       <itemtype id="x-podcast">
-        <holds type="x-podcastepisode" shows="playstate"/>
+        <holds type="x-podcastepisode" shows="progress"/>
       </itemtype>
       <itemtype id="x-podcastepisode"/>
     </contenttype>
@@ -116,7 +116,7 @@ A capability is something the user can do with an item: mark it watched, rate it
 
 | Capability | What Kodi offers | How it is stored |
 |---|---|---|
-| `playstate` | watched marks, "Mark as watched / unwatched", resume for items that play, the play state saved after playback | update call: play count, last played, resume point |
+| `progress` | watched marks, "Mark as watched / unwatched", resume for items that play, the progress saved after playback | update call: finish count, last used, current position |
 | `userrating` | "Set my rating", the rating while playing | update call: user rating |
 | `chooseart` | the art dialog | art calls to list the choices, update call to store the chosen image |
 | `editdetails` | editing the title and the sort title | update call: title, sort title |
@@ -138,7 +138,7 @@ A listed item may narrow what the add-on declared, for example an item the user 
 
 ```python
 item = kodilibrary.Item("4711", "movie")
-item.setCapabilities(["playstate"])
+item.setCapabilities(["progress"])
 ```
 
 Without such a list, everything the add-on declared applies to the item. An item can only narrow, never add a capability the add-on didn't declare. A backend narrows where its server can't do something for an item, for example genres it can't rename or remove.
@@ -166,7 +166,7 @@ A backend serves its content already filtered by its server for the user it logs
 
 ### Stored or not
 
-A declared capability means the backend stores what it changes. A backend that doesn't declare `playstate` has no play state: Kodi ignores what it lists for it and keeps none itself, and its items offer no watched marks or resume. Kodi keeping such state for backends is a possible follow-up ([Playback paths and special listings](playback-and-listings.md#future-addition-item-state-kodi-keeps-for-backends)).
+A declared capability means the backend stores what it changes. A backend that doesn't declare `progress` has no progress: Kodi ignores what it lists for it and keeps none itself, and its items offer no watched marks or resume. Kodi keeping such state for backends is a possible follow-up ([Playback paths and special listings](playback-and-listings.md#future-addition-item-state-kodi-keeps-for-backends)).
 
 ### The write has the last word
 
@@ -185,7 +185,7 @@ Every backend answers the same calls, whatever it is built with: the local datab
 | **content types** | yes | what it can serve; for add-ons this comes from `addon.xml` | |
 | **has content** | no | what it has, asked when it connects and after items were added or removed; drives `Library.HasContent()` and hides empty content types | |
 | **is available** | no | before calling it: an unavailable backend stays listed, marked, and requests to it fail at once | |
-| **update** | no | a change the user made: play state, user rating, chosen art, title, sort title | `playstate`, `userrating`, `chooseart`, `editdetails` |
+| **update** | no | a change the user made: progress, user rating, chosen art, title, sort title | `progress`, `userrating`, `chooseart`, `editdetails` |
 | **art types**, **art choices** | no | the art dialog: the art types of an item, then the images and folders to choose from | `chooseart` |
 | **refresh** | no | "Refresh": look up the item's information again | `refresh` |
 | **remove** | no | "Remove from library"; what happens to the files is the backend's decision | `delete` |
@@ -305,7 +305,7 @@ class Backend(kodilibrary.Backend):
         request.setBaseUrl(server.url)
         request.setHeaders({"Authorization": server.token})
 
-    def update(self, reference, changes):     # playstate, userrating, chooseart, editdetails
+    def update(self, reference, changes):     # progress, userrating, chooseart, editdetails
         if changes.hasPlayCount():
             server.setPlayCount(reference.getId(), changes.getPlayCount())
 
@@ -338,7 +338,7 @@ Whoever stores a change reports it, once, whatever caused it: a write from Kodi,
 
 ```python
 ref = kodilibrary.Reference("movie", "4711")
-backend.notifyChanged([ref], ["playstate"])   # play state of one movie changed
+backend.notifyChanged([ref], ["progress"])    # progress of one movie changed
 backend.notifyChanged([ref])                  # anything may have changed
 backend.notifyAdded([kodilibrary.Reference("episode", "981")])
 backend.notifyRemoved([ref])

@@ -43,7 +43,7 @@ So backends need no resolvers of their own. A backend that resolves an item to a
 
 ### State and path checks
 
-**State that Kodi keeps locally is keyed by the stable path.** That state is the stream details Kodi detected itself. The play state (play count, last played, resume point) belongs to the backend. A backend that doesn't keep a play state has none for now: Kodi ignores what it lists and keeps none itself. Kodi keeping it is a possible follow-up, see [Future addition: item state Kodi keeps for backends](#future-addition-item-state-kodi-keeps-for-backends). For backends that keep the play state, no local state is mixed in.
+**State that Kodi keeps locally is keyed by the stable path.** That state is the stream details Kodi detected itself. The progress (finish count, last used, current position) belongs to the backend. A backend that doesn't keep progress has none for now: Kodi ignores what it lists and keeps none itself. Kodi keeping it is a possible follow-up, see [Future addition: item state Kodi keeps for backends](#future-addition-item-state-kodi-keeps-for-backends). For backends that keep progress, no local state is mixed in.
 
 **Code that inspects the path before playback reads the item's source description instead.** This is the code for detecting stacks and discs, the resume menu, filters by file mode, and lookups of files next to the item. The source description comes with the listing; only the URL comes when playback starts. For now the description gives the MIME type. Kodi resolves a backend item before its checks for stacks, disc stubs and playlists, so a backend can resolve to a stack, a disc image or a Blu-ray folder.
 
@@ -106,7 +106,7 @@ The access description:
 
 **What an item supports comes from its backend.** The add-on declares its capabilities in `addon.xml`, a listed item may narrow them, and Kodi never offers anything else; see [Library backends](backends.md#capabilities).
 
-**One write call covers field edits**: play state, user rating, the choice of art, title and sort title. The call names what changed. Relational features (sets, tags, versions) get calls of their own when they move to backends. Managing versions and extras stays with the backend that owns them.
+**One write call covers field edits**: progress, user rating, the choice of art, title and sort title. The call names what changed. Relational features (sets, tags, versions) get calls of their own when they move to backends. Managing versions and extras stays with the backend that owns them.
 
 **When a write runs** is described in [Performance](performance.md): edits from a dialog wait under the busy dialog, and other writes run in the background. The same section describes what happens while a server is down. Either way, the windows show the change when the backend reports it (see [Change notifications](#change-notifications)).
 
@@ -134,7 +134,7 @@ There is one art dialog for every library item, local or remote, and everything 
 
 | Event | Names | Example |
 |---|---|---|
-| item changed | the items, and optionally the aspects (`playstate`, `userrating`, `chooseart`, `editdetails`) | a movie marked watched in the server's web interface |
+| item changed | the items, and optionally the aspects (`progress`, `userrating`, `chooseart`, `editdetails`) | a movie marked watched in the server's web interface |
 | items added | the items | a new episode on the server |
 | items removed | the items | a movie deleted on the server |
 | content type changed | a content type such as `movies` or `x-…`, not a Kodi section | many changes at once, for example after a scan on the server |
@@ -158,7 +158,7 @@ There is one art dialog for every library item, local or remote, and everything 
 
 ### Busy state instead of optimistic updates
 
-**Kodi doesn't update optimistically.** While a write is pending, Kodi keeps a busy state per item reference and aspect. Skins see it in every view of the item, for example as `ListItem.IsUpdating(playstate)`, and Kodi disables the matching actions. The busy state shows only after about 250 ms, so with the local database it never shows. The windows show the change only once the backend has reported it.
+**Kodi doesn't update optimistically.** While a write is pending, Kodi keeps a busy state per item reference and aspect. Skins see it in every view of the item, for example as `ListItem.IsUpdating(progress)`, and Kodi disables the matching actions. The busy state shows only after about 250 ms, so with the local database it never shows. The windows show the change only once the backend has reported it.
 
 The busy state ends:
 
@@ -245,29 +245,29 @@ Users whose media server and Kodi reach the same storage often want Kodi to read
 - **The backend offers the file as a playback option** with the play method `directpath`. Its URL is the file's path as the server sees it. Media servers report this path: Jellyfin as the `Path` of a media source, Plex as the `file` of a part, and Kodi's JSON-RPC as `file`. The path comes only with the answer to the resolve request, so listings don't have to carry it.
 - **Kodi maps the path** to one it can open, with prefix mappings that the user sets per backend instance (such as `/media/` → `nfs://nas/media/`). Kodi does the mapping, not the add-on, so every backend gets the same feature and the same settings. Paths that are already network paths need no mapping.
 - **Kodi plays a mapped direct path first**, wherever the backend listed it, if the file can be reached. Otherwise, or without a mapping, it plays the next option. A share that doesn't answer must not stall playback for long, so the check has a short timeout, and a failed mapping is remembered for the session.
-- The server then sees no playback session. The play state still reaches it through the update call.
+- The server then sees no playback session. The progress still reaches it through the update call.
 
 ## Future addition: item state Kodi keeps for backends
 
-This isn't part of the initial implementation. In the initial implementation, a backend that doesn't store the play state has none: Kodi ignores what it lists and keeps nothing, and its items offer no watched marks, resume or user rating. A follow-up could have Kodi keep this state itself, for read-only servers, simple add-ons that serve a fixed list, or servers where the user has no write access.
+This isn't part of the initial implementation. In the initial implementation, a backend that doesn't store progress has none: Kodi ignores what it lists and keeps nothing, and its items offer no watched marks, resume or user rating. A follow-up could have Kodi keep this state itself, for read-only servers, simple add-ons that serve a fixed list, or servers where the user has no write access.
 
 **The state would be stored in a database of its own**, not in the video database's `files` and `bookmark` tables. Those tables are keyed by path and belong to the video library, so songs and custom types don't fit, and the video library's cleanup and migrations touch them. Instead, there would be an item state database per profile (in `special://profile/Database/`, like the others), with one table keyed by the item reference:
 
 | Column | |
 |---|---|
 | `backend`, `type`, `id` | the item reference (`<provider>/<instance>`, the media type including custom `x-` types, the backend's id); the primary key. A variant id once variants exist (6.3) |
-| `playcount`, `lastplayed` | play state |
-| `resume`, `total` (+ player state) | resume point |
+| `finishcount`, `lastused` | finish count, last used |
+| `position`, `length` (+ player state) | current position |
 | `userrating` | user rating |
 | `updated` | when Kodi last changed the row |
 
-Kodi keeps an aspect only for a backend that doesn't store it itself, decided per capability (`playstate`, `userrating`). The columns of an aspect are empty where Kodi keeps nothing. Indexes on `(backend, lastplayed)` and `(backend, type, id)` serve listings and lookups.
+Kodi keeps an aspect only for a backend that doesn't store it itself, decided per capability (`progress`, `userrating`). The columns of an aspect are empty where Kodi keeps nothing. Indexes on `(backend, lastplayed)` and `(backend, type, id)` serve listings and lookups.
 
 **What it makes possible:**
 
-- Watched marks, resume, marking watched or unwatched, and user ratings for the items of every backend, with the same menus and skin labels as elsewhere. Kodi answers the capabilities `playstate`, `resume` and `userrating` for such a backend.
+- Watched marks, resume, marking watched or unwatched, and user ratings for the items of every backend, with the same menus and skin labels as elsewhere. Kodi answers the capabilities `progress`, `resume` and `userrating` for such a backend.
 - State per profile for backends, also where the server knows only one user.
-- Listings by play state or rating, through rewriting the query (see below): in progress, recently played, unwatched, and smart playlists with `playcount`, `lastplayed`, `inprogress` or `userrating` rules.
+- Listings by progress or rating, through rewriting the query (see below): in progress, recently played, unwatched, and smart playlists with `playcount`, `lastplayed`, `inprogress` or `userrating` rules.
 - Kodi reports its own writes as a backend would (change notifications), so windows and widgets update the same way.
 
 **How listings would use it.** Every listing of a backend goes through `CLibraryManager::ListFrom()`, which applies the rows of the listed items, with one query per listing, by reference.

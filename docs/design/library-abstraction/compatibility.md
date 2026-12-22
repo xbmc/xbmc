@@ -9,11 +9,11 @@
 | **Paths and listings** | `media://` (new), library nodes, smart playlists listing from every backend; `videodb://` / `musicdb://` stay local | behaviour changes only once a backend is enabled |
 | **Item identity** | references instead of database ids wherever code asks "which item is this" | **main risk:** code that silently does nothing for items without a database id |
 | **GUI windows and dialogs** | library windows, info dialogs, context menus, "Manage", version and set managers, the version chooser, view states for `media://`, the filter dialog, watched filters | moderate: many places assume database ids or `videodb://` paths |
-| **Playback** | variant chooser with items from several providers, resume and play state per variant, saving after playback, stream details, playlists and party mode with backend items | moderate |
+| **Playback** | variant chooser with items from several providers, progress per variant, saving after playback, stream details, playlists and party mode with backend items | moderate |
 | **Skins** | new labels (`ListItem.Backend*`), `media://` paths for combined views; `ListItem.DBID` is empty for backend items; relation flags from other providers may arrive late | skins with hard-coded `videodb://` paths keep working but show the local library only; `DBID`-based actions don't apply to backend items |
 | **Python add-ons** | new add-on type and protocol; plugins can't set the reserved reference properties; add-on instances need a small API extension | scripts and context-menu add-ons that identify items by database id don't apply to backend items |
 | **Other services** | Kodi's own UPnP server and NFO export serve the local library; scanning and cleaning stay database-only | expectation gaps, no breakage |
-| **Locks and profiles** | media source locks work by path and don't cover backend content: a backend serves its content already filtered by its server for the user it logs in as, and each Kodi profile can log in as its own server user; read-only profiles vs. play state kept on a server | none; parental controls are the server's |
+| **Locks and profiles** | media source locks work by path and don't cover backend content: a backend serves its content already filtered by its server for the user it logs in as, and each Kodi profile can log in as its own server user; read-only profiles vs. progress kept on a server | none; parental controls are the server's |
 | **Performance** | combined views ask every backend; network latency; paging across backends | slow servers slow combined views down; needs per-instance "include in combined views" and timeouts |
 
 **What changes for users and skins once a backend is enabled**
