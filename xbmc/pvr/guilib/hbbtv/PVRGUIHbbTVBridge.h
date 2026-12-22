@@ -9,11 +9,13 @@
 #pragma once
 
 #include "URL.h"
+#include "cores/VideoSettings.h"
 #include "pvr/guilib/hbbtv/PVRGUIHbbTVKeyPolicy.h"
 #include "threads/CriticalSection.h"
 #include "utils/Geometry.h"
 #include "web/IWebViewOwner.h"
 #include "web/WebKeyRouter.h"
+#include "web/WebPageGeometry.h"
 #include "web/WebTypes.h"
 
 #include <functional>
@@ -40,16 +42,31 @@ namespace PVR
  * Takes the JSON requests the polyfill sends through window.prompt() and returns the JSON
  * responses. Broadcast related calls are mapped onto Kodi's PVR manager, everything else gets a
  * static default answer.
+ *
+ * Kodi's view settings place the application's page as the picture of its plane. While the page
+ * is shown, the broadcast is fitted by its aspect ratio into the rectangle the application gives
+ * it, else into the whole page, and mapped through the page's rectangle onto the screen.
  */
 class CPVRGUIHbbTVApplication : public KODI::WEB::IWebViewOwner
 {
 public:
-  //! Where the broadcast shows, in fractions of the screen (empty for full screen), and whether
-  //! its decoders are released.
+  //! Where the broadcast shows, in screen pixels (empty where Kodi's view settings place it), and
+  //! whether its decoders are released.
   using BroadcastPresenter = std::function<void(const CRect& window, bool released)>;
+
+  //! The broadcast as Kodi's player shows it: the view settings and the aspect ratio
+  struct BroadcastPicture
+  {
+    CVideoSettings videoSettings;
+    float aspect{1.0f};
+  };
+  using BroadcastView = std::function<BroadcastPicture()>;
 
   //! Shows the broadcast through Kodi's player.
   static void PresentBroadcast(const CRect& window, bool released);
+
+  //! The broadcast Kodi's player shows now.
+  static BroadcastPicture PlayingBroadcast();
 
   /*!
    * \param encryptedMedia whether the application's view offers its pages encrypted media
@@ -59,7 +76,8 @@ public:
   CPVRGUIHbbTVApplication(std::string url,
                           bool encryptedMedia = true,
                           std::vector<KODI::WEB::WebKeySystem> keySystems = {},
-                          BroadcastPresenter presentBroadcast = PresentBroadcast);
+                          BroadcastPresenter presentBroadcast = PresentBroadcast,
+                          BroadcastView broadcastView = PlayingBroadcast);
 
   /*!
    * The setup of the application's view, which the application keeps to. A web app of the
@@ -139,11 +157,14 @@ public:
   void OnViewKeyHeld(KODI::WEB::WebViewId view) override;
   std::optional<CRect> OnViewPointerArea(KODI::WEB::WebViewId view) override;
   bool OnViewTakesKeys(KODI::WEB::WebViewId view) override;
+  CRect OnViewPageRect(KODI::WEB::WebViewId view) override;
   void OnViewVideoLayer(KODI::WEB::WebViewId view, bool held) override;
 
 private:
   //! The shown application takes pointer and touch input while it takes keys.
   bool TakesPointer() const;
+  //! Where Kodi's view settings put the application's plane, in screen pixels
+  CRect PageRect(const CVideoSettings& videoSettings);
   // Returns true if the call produced a result (possibly null), false if it is void.
   bool HandleMethod(const std::string& method,
                     const CVariant& params,
@@ -155,7 +176,7 @@ private:
   bool SelectServiceAgain(bool present);
   bool ServiceDeselected() const;
   void NotifyBroadcastPresenting() const;
-  void ApplyBroadcastPresentation() const;
+  void ApplyBroadcastPresentation();
   void ResetPresentation(bool viewGone);
   void OfferVideoLayer(bool offered) const;
   void RunScript(const std::string& script) const;
@@ -166,6 +187,8 @@ private:
   const std::string m_url;
   const std::string m_secret;
   const BroadcastPresenter m_presentBroadcast;
+  const BroadcastView m_broadcastView;
+  KODI::WEB::CWebPageGeometry m_pageGeometry;
   mutable CCriticalSection m_critSection;
   bool m_encryptedMedia;
   //! The view's User-Agent is set before its first document reports key systems
@@ -188,8 +211,15 @@ private:
   bool m_handover{false};
   bool m_textInputActive{false};
   bool m_shown{false};
+  //! The view settings m_pageGeometry was given last
+  std::optional<CVideoSettings> m_geometrySettings;
+  //! The page's rectangle and the broadcast's aspect ratio the broadcast was placed for last
+  CRect m_presentedPage;
+  float m_presentedAspect{0.0f};
+  //! Where the page is, in screen pixels, as the view manager asked last
+  CRect m_pageRect;
   // Broadcast presentation requested by the application.
-  CRect m_videoWindow; // screen fractions, empty = full screen
+  CRect m_videoRect; // in the application plane, empty = the whole page
   bool m_presentationSuspended{false};
   // The application's media holds Kodi's video layer, which the broadcast takes back once left.
   bool m_videoLayerHeld{false};
