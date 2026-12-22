@@ -217,6 +217,38 @@ inline Bytes TitleSetIfo(
   return ifo;
 }
 
+//! Add the time maps of the program chains, each an interval in seconds and its entries, and where
+//! the title set's units start
+inline void PutSeekTables(
+    Bytes& ifo,
+    const std::vector<std::pair<unsigned int, std::vector<uint32_t>>>& timeMaps,
+    const std::vector<uint32_t>& units)
+{
+  ifo.resize((ifo.size() + SECTOR - 1) / SECTOR * SECTOR);
+  const size_t maps{ifo.size()};
+  Put32(ifo, 212, static_cast<uint32_t>(maps / SECTOR));
+  Put16(ifo, maps, static_cast<unsigned int>(timeMaps.size()));
+  size_t offset{8 + timeMaps.size() * 4};
+  for (size_t i = 0; i < timeMaps.size(); ++i)
+  {
+    const auto& [interval, entries]{timeMaps[i]};
+    Put32(ifo, maps + 8 + i * 4, static_cast<uint32_t>(offset));
+    Put8(ifo, maps + offset, interval);
+    Put16(ifo, maps + offset + 2, static_cast<unsigned int>(entries.size()));
+    for (size_t j = 0; j < entries.size(); ++j)
+      Put32(ifo, maps + offset + 4 + j * 4, entries[j]);
+    offset += 4 + entries.size() * 4;
+  }
+  Put32(ifo, maps + 4, static_cast<uint32_t>(offset - 1));
+
+  ifo.resize((ifo.size() + SECTOR - 1) / SECTOR * SECTOR);
+  const size_t map{ifo.size()};
+  Put32(ifo, 228, static_cast<uint32_t>(map / SECTOR));
+  Put32(ifo, map, static_cast<uint32_t>(4 + units.size() * 4 - 1));
+  for (size_t i = 0; i < units.size(); ++i)
+    Put32(ifo, map + 4 + i * 4, units[i]);
+}
+
 inline void Write(const std::string& path, const Bytes& bytes)
 {
   CFile file;

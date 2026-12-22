@@ -133,6 +133,30 @@ TEST(TestIFOReader, ATitleSetGivesItsStreamsChaptersAndCells)
   EXPECT_FALSE(chain.subpictureStreams[1].has_value());
 }
 
+TEST(TestIFOReader, ATitleSetGivesWhatIsNeededToSeek)
+{
+  const ChainEntry chain{.title = 1,
+                         .entry = true,
+                         .time = Time(0, 1, 0, 0),
+                         .programs = {1},
+                         .cells = {{Time(0, 1, 0, 0), 1, 1}}};
+  Bytes ifo{TitleSetIfo({{{1, 1}}}, {chain, chain})};
+  // An entry's highest bit isn't of the sector, and a unit can be out of place
+  PutSeekTables(ifo, {{4, {100, 0x80000000 | 200, 300}}, {0, {}}}, {0, 100, 300, 200});
+  const DiscInformation information{ReadDisc(
+      WriteDisc({{"VIDEO_TS.IFO", VideoManagerIfo(1, {{.titleSet = 1, .titleSetTitle = 1}})},
+                 {"VTS_01_0.IFO", ifo}}))};
+
+  ASSERT_TRUE(information.titleSets.contains(1));
+  const TitleSet& titleSet{information.titleSets.at(1)};
+  ASSERT_EQ(titleSet.programChains.size(), 2u);
+  EXPECT_EQ(titleSet.programChains[0].timeMapInterval, 4s);
+  EXPECT_EQ(titleSet.programChains[0].timeMap, (std::vector<uint32_t>{100, 200, 300}));
+  EXPECT_EQ(titleSet.programChains[1].timeMapInterval, 0s);
+  EXPECT_TRUE(titleSet.programChains[1].timeMap.empty());
+  EXPECT_EQ(titleSet.units, (std::vector<uint32_t>{0, 100, 200, 300}));
+}
+
 TEST(TestIFOReader, TheCellsOfAnAngleBlockAreNumberedByAngle)
 {
   const DiscInformation information{ReadDisc(WriteDisc(

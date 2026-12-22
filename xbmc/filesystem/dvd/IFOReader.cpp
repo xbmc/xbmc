@@ -244,6 +244,27 @@ TitleSet ToTitleSet(const ifo_handle_t& ifo)
     for (unsigned int i = 0; i < programChains->nr_of_pgci_srp; ++i)
       titleSet.programChains.emplace_back(ToProgramChain(programChains->pgci_srp[i]));
   }
+
+  if (const vts_tmapt_t* timeMaps{ifo.vts_tmapt})
+  {
+    const size_t count{std::min<size_t>(timeMaps->nr_of_tmaps, titleSet.programChains.size())};
+    for (size_t i = 0; i < count; ++i)
+    {
+      const vts_tmap_t& timeMap{timeMaps->tmap[i]};
+      ProgramChain& programChain{titleSet.programChains[i]};
+      programChain.timeMapInterval = std::chrono::seconds{timeMap.tmu};
+      // The highest bit tells of a discontinuity
+      for (unsigned int j = 0; j < timeMap.nr_of_entries; ++j)
+        programChain.timeMap.emplace_back(timeMap.map_ent[j] & 0x7FFFFFFF);
+    }
+  }
+
+  if (const vobu_admap_t* units{ifo.vts_vobu_admap})
+  {
+    const size_t count{(units->last_byte + 1 - VOBU_ADMAP_SIZE) / sizeof(uint32_t)};
+    titleSet.units.assign(units->vobu_start_sectors, units->vobu_start_sectors + count);
+    std::ranges::sort(titleSet.units); // Some discs have a few out of place
+  }
   return titleSet;
 }
 
@@ -329,10 +350,18 @@ bool CIFOReader::ReadDisc(const std::string& disc, DiscInformation& information)
     if (!titleSet || !dll.ifoRead_VTS_PTT_SRPT(titleSet.get()) ||
         !dll.ifoRead_PGCIT(titleSet.get()))
       titleSet.reset(dll.ifoOpen(reader.get(), static_cast<int>(number)));
-    if (titleSet && titleSet->vtsi_mat)
-      information.titleSets.emplace(number, ToTitleSet(*titleSet));
-    else
+    if (!titleSet || !titleSet->vtsi_mat)
+    {
       CLog::LogF(LOGDEBUG, "Title set {} could not be read", number);
+      continue;
+    }
+
+    // Only for seeking, so the title set is of use without them
+    if (!titleSet->vts_tmapt)
+      dll.ifoRead_VTS_TMAPT(titleSet.get());
+    if (!titleSet->vts_vobu_admap)
+      dll.ifoRead_TITLE_VOBU_ADMAP(titleSet.get());
+    information.titleSets.emplace(number, ToTitleSet(*titleSet));
   }
   return true;
 }

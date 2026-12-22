@@ -28,6 +28,8 @@ public:
   virtual int ifoRead_TT_SRPT(ifo_handle_t* ifo) = 0;
   virtual int ifoRead_VTS_PTT_SRPT(ifo_handle_t* ifo) = 0;
   virtual int ifoRead_PGCIT(ifo_handle_t* ifo) = 0;
+  virtual int ifoRead_VTS_TMAPT(ifo_handle_t* ifo) = 0;
+  virtual int ifoRead_TITLE_VOBU_ADMAP(ifo_handle_t* ifo) = 0;
   virtual void ifoClose(ifo_handle_t* ifo) = 0;
 };
 
@@ -52,6 +54,8 @@ class DllDvdRead : public DllDynamic, DllDvdReadInterface
   DEFINE_METHOD1(int, ifoRead_TT_SRPT, (ifo_handle_t * p1))
   DEFINE_METHOD1(int, ifoRead_VTS_PTT_SRPT, (ifo_handle_t * p1))
   DEFINE_METHOD1(int, ifoRead_PGCIT, (ifo_handle_t * p1))
+  DEFINE_METHOD1(int, ifoRead_VTS_TMAPT, (ifo_handle_t * p1))
+  DEFINE_METHOD1(int, ifoRead_TITLE_VOBU_ADMAP, (ifo_handle_t * p1))
   DEFINE_METHOD1(void, ifoClose, (ifo_handle_t * p1))
   BEGIN_METHOD_RESOLVE()
   RESOLVE_METHOD(DVDOpen2)
@@ -63,6 +67,8 @@ class DllDvdRead : public DllDynamic, DllDvdReadInterface
   RESOLVE_METHOD(ifoRead_TT_SRPT)
   RESOLVE_METHOD(ifoRead_VTS_PTT_SRPT)
   RESOLVE_METHOD(ifoRead_PGCIT)
+  RESOLVE_METHOD(ifoRead_VTS_TMAPT)
+  RESOLVE_METHOD(ifoRead_TITLE_VOBU_ADMAP)
   RESOLVE_METHOD(ifoClose)
   END_METHOD_RESOLVE()
 };

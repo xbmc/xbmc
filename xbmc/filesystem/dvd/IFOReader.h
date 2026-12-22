@@ -115,6 +115,10 @@ struct ProgramChain
   std::array<std::optional<unsigned int>, MAX_AUDIO_STREAMS> audioStreams{};
   //! For each sub-picture stream of the title set, the streams the chain shows for it, or none
   std::array<std::optional<SubpictureStreams>, MAX_SUBPICTURE_STREAMS> subpictureStreams{};
+  //! The sector playing at each interval from the chain's start, the first being that at one
+  //! interval. Not all chains have them.
+  std::chrono::seconds timeMapInterval{0};
+  std::vector<uint32_t> timeMap;
 };
 
 /*! \brief A chapter - where in a title's program chains it starts. */
@@ -137,6 +141,8 @@ struct TitleSet
   //! The chapters of each title of the set, title n at n - 1. A title whose chapters could not be
   //! read has none.
   std::vector<std::vector<PartOfTitle>> titles;
+  //! The first sector of each video object unit (VOBU), which is what playback can start at, sorted
+  std::vector<uint32_t> units;
 };
 
 /*! \brief A title of the disc's title table. */
