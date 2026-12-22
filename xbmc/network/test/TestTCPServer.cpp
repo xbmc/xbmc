@@ -370,6 +370,48 @@ TEST_F(TestTCPServer, AnIncompleteRequestHoldsNoWorker)
   EXPECT_TRUE(ReadReply(client)) << "the request was not answered once complete";
 }
 
+TEST_F(TestTCPServer, ALargeValidRequestIsAnswered)
+{
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+
+  // Valid JSON-RPC request larger than the old 64 KiB cap (whitespace keeps the reply small)
+  std::string request = R"({"jsonrpc":"2.0",)";
+  request.append(100 * 1024, ' ');
+  request += R"("method":"JSONRPC.Ping","id":1})";
+  ASSERT_TRUE(Exchange(client, request));
+}
+
+TEST_F(TestTCPServer, AnOversizedRequestIsDropped)
+{
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+
+  // Never closed, so the partial request would be buffered forever
+  std::string request = R"({"jsonrpc":"2.0","id":"oversized")";
+  request.append(4 * 1024 * 1024 + 1024, 'x');
+  size_t sent = 0;
+  while (sent < request.size())
+  {
+    // The server may close before the rest is sent
+    const int written =
+        send(client, request.data() + sent, static_cast<int>(request.size() - sent), 0);
+    if (written <= 0)
+      break;
+    sent += written;
+  }
+
+  // The server drops the connection rather than buffering it without bound
+  fd_set readable;
+  FD_ZERO(&readable);
+  FD_SET(client, &readable);
+  timeval wait{5, 0};
+  ASSERT_EQ(1, select(static_cast<int>(client) + 1, &readable, nullptr, nullptr, &wait))
+      << "the connection was not dropped";
+  char discarded[1];
+  EXPECT_LE(recv(client, discarded, sizeof(discarded), 0), 0) << "the connection was not dropped";
+}
+
 TEST_F(TestTCPServer, APeerThatStopsReadingHoldsUpNoAnnouncement)
 {
   // The test environment never starts its announcement thread, so run one for this test

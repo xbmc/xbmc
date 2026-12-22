@@ -71,6 +71,9 @@ namespace
 {
 constexpr size_t maxBufferLength = 64 * 1024;
 
+// Unfinished JSON-RPC request buffered per client, beyond which the peer is dropped
+constexpr size_t maxRequestBufferLength = 4 * 1024 * 1024;
+
 // Output queued for a peer that has stopped reading, beyond which it is dropped
 constexpr size_t maxQueuedOutput = 16 * 1024 * 1024;
 
@@ -962,6 +965,13 @@ void CTCPServer::CTCPClient::PushBuffer(CTCPServer* host, const char* buffer, in
     if (m_beginChar != 0)
     {
       m_buffer.push_back(c);
+      if (m_buffer.size() > maxRequestBufferLength)
+      {
+        CLog::Log(LOGINFO, "JSONRPC Server: client buffer size {} exceeded",
+                  maxRequestBufferLength);
+        RequestClose();
+        return;
+      }
       if (inObject)
       {
         if (!inString)
