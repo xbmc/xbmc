@@ -1238,6 +1238,8 @@ bool CWebBackendOSX::HasCapability(WebCapability capability) const
 {
   switch (capability)
   {
+    case WebCapability::PLATFORM_KEY_SYSTEMS:
+      return true;
     case WebCapability::STORAGE_PROFILES:
       if (@available(macOS 14.0, *))
         return true;

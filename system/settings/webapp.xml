@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<settings version="1">
+  <section id="kodi.webapp">
+    <category id="video" label="40261" help="40262">
+      <group id="1">
+        <setting id="encryptedmedia" type="boolean" label="40269" help="40270">
+          <level>1</level>
+          <default>false</default>
+          <dependencies>
+            <dependency type="visible">
+              <condition on="property" name="InfoBool">System.SupportsWebKeySystems</condition>
+            </dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
+      </group>
+    </category>
+  </section>
+</settings>

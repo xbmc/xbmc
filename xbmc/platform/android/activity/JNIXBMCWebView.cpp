@@ -42,6 +42,8 @@
 #include <android/keycodes.h>
 #include <android/native_window_jni.h>
 #include <androidjni/Context.h>
+#include <androidjni/MediaDrm.h>
+#include <androidjni/UUID.h>
 #include <androidjni/jutils-details.hpp>
 
 using namespace jni;
@@ -54,6 +56,10 @@ constexpr const char* ENGINE_PRODUCT = "AppleWebKit/537.36 (KHTML, like Gecko)";
 // Chromium counts a page of a scheme of its client as insecure and keeps encrypted media from it.
 // The host androidx.webkit's WebViewAssetLoader uses never reaches the network.
 constexpr const char* OWNED_SCHEME_HOST = "appassets.androidplatform.net";
+
+// The WebView offers pages the platform's Widevine only.
+constexpr int64_t WIDEVINE_UUID_MSB = static_cast<int64_t>(0xEDEF8BA979D64ACEULL);
+constexpr int64_t WIDEVINE_UUID_LSB = static_cast<int64_t>(0xA3C827DCD51D21EDULL);
 
 /*!
  * Answers to requests the views wait for. Once closed, every request is answered with nothing.
@@ -452,6 +458,8 @@ bool CJNIXBMCWebView::HasCapability(WebCapability capability) const
   {
     case WebCapability::STORAGE_PROFILES:
       return HasProfiles();
+    case WebCapability::PLATFORM_KEY_SYSTEMS:
+      return CJNIMediaDrm::isCryptoSchemeSupported(CJNIUUID(WIDEVINE_UUID_MSB, WIDEVINE_UUID_LSB));
   }
   return false;
 }

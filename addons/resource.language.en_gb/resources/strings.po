@@ -26190,7 +26190,31 @@ msgctxt "#40260"
 msgid "Web apps are not available."
 msgstr ""
 
-#empty strings from id 40261 to 40270
+#. Label of the category of the video settings Kodi gives web apps
+#: system/settings/webapp.xml
+msgctxt "#40261"
+msgid "Video"
+msgstr ""
+
+#. Help text of the category of the video settings Kodi gives web apps
+#: system/settings/webapp.xml
+msgctxt "#40262"
+msgid "How the app plays video."
+msgstr ""
+
+#empty strings from id 40263 to 40268
+
+#. Label of the setting that lets a web app use the DRM of the system, such as Widevine
+#: system/settings/webapp.xml
+msgctxt "#40269"
+msgid "Allow DRM-protected video"
+msgstr ""
+
+#. Help text of the setting that lets a web app use the DRM of the system, such as Widevine
+#: system/settings/webapp.xml
+msgctxt "#40270"
+msgid "Let the app play protected video through the DRM of the system, such as Widevine. Off offers the app no DRM, and a service such as YouTube then serves its free video in the clear. Where the DRM decodes video in software, as Widevine does on Linux, small devices may be too slow for high resolutions."
+msgstr ""
 
 #. Progress text while Kodi converts a content filter list to the engine's rules
 #: xbmc/cores/WebPlayer/WebPlayer.cpp

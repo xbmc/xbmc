@@ -296,6 +296,8 @@ bool CWebBackendWayland::HasCapability(WebCapability capability) const
 {
   switch (capability)
   {
+    case WebCapability::PLATFORM_KEY_SYSTEMS:
+      return false;
     case WebCapability::STORAGE_PROFILES:
     case WebCapability::INPUT_FROM_KODI:
       return true;

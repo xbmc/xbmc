@@ -549,6 +549,26 @@ TEST_F(TestWebViewManager, GivesEveryViewAKeySystemsSecretOfItsOwn)
               &script != &m_backend->m_opened[first].documentStartScripts.front());
 }
 
+TEST_F(TestWebViewManager, TakesEncryptedMediaFromTheFramesOfAViewWithoutIt)
+{
+  WebViewSetup withheld;
+  withheld.encryptedMedia = false;
+  withheld.documentStartScripts.push_back({"owner();", true});
+  const WebViewId view = m_manager.OpenView(withheld, m_owner);
+  const WebViewId other = m_manager.OpenView(WebViewSetup(), m_owner);
+
+  const std::vector<WebScript>& scripts = m_backend->m_opened[view].documentStartScripts;
+  ASSERT_EQ(scripts.size(), 3U);
+  const WebViewSetup& opened = m_backend->m_opened[view];
+  EXPECT_EQ(scripts[0].source,
+            KeySystemsProbeScript(opened.pageRequestPrompt, KeySystemsSecretOf(opened)));
+  EXPECT_EQ(scripts[1].source, WithheldEncryptedMediaScript());
+  EXPECT_TRUE(scripts[1].allFrames);
+  EXPECT_EQ(scripts[2].source, "owner();");
+  EXPECT_FALSE(m_backend->m_opened[view].encryptedMedia);
+  EXPECT_EQ(m_backend->m_opened[other].documentStartScripts.size(), 1U);
+}
+
 TEST_F(TestWebViewManager, TakesTheKeySystemsADocumentReports)
 {
   WebViewSetup bridge;

@@ -355,6 +355,9 @@ WebViewId CWebViewManager::OpenView(const WebViewSetup& ownerSetup,
   WebViewSetup setup = ownerSetup;
   if (setup.pageRequestPrompt.empty())
     setup.pageRequestPrompt = KEY_SYSTEMS_PROMPT;
+  if (!setup.encryptedMedia)
+    setup.documentStartScripts.insert(setup.documentStartScripts.begin(),
+                                      {WithheldEncryptedMediaScript(), true});
   const std::string keySystemsSecret = KODI::UTILITY::RandomToken();
   setup.documentStartScripts.insert(
       setup.documentStartScripts.begin(),

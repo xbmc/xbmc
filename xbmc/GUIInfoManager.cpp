@@ -2061,6 +2061,14 @@ constexpr std::array<InfoMap, 10> weather = {{
 ///     @skinning_v23 **[New Boolean Condition]** \link System_SupportsWebApps `
 ///     System.SupportsWebApps`\endlink <p>
 ///   }
+///   \table_row3{   <b>`System.SupportsWebKeySystems`</b>,
+///                  \anchor System_SupportsWebKeySystems
+///                  _boolean_,
+///     @return **True** if web pages can play DRM-protected video here.
+///     <p><hr>
+///     @skinning_v23 **[New Boolean Condition]** \link System_SupportsWebKeySystems `
+///     System.SupportsWebKeySystems`\endlink <p>
+///   }
 ///   \table_row3{   <b>`System.SupportedHDRTypes`</b>,
 ///                  \anchor System_SupportedHDRTypes
 ///                  _string_,
@@ -2076,7 +2084,7 @@ constexpr std::array<InfoMap, 10> weather = {{
 ///     <p>
 ///   }
 // clang-format off
-constexpr std::array<InfoMap, 78> system_labels = {{
+constexpr std::array<InfoMap, 79> system_labels = {{
     {"hasnetwork",              SYSTEM_ETHERNET_LINK_ACTIVE},
     {"hasmediadvd",             SYSTEM_MEDIA_DVD},
     {"hasmediaaudiocd",         SYSTEM_MEDIA_AUDIO_CD},
@@ -2153,6 +2161,7 @@ constexpr std::array<InfoMap, 78> system_labels = {{
     {"addonupdatecount",        SYSTEM_ADDON_UPDATE_COUNT},
     {"supportscpuusage",        SYSTEM_SUPPORTS_CPU_USAGE},
     {"supportswebapps",         SYSTEM_SUPPORTS_WEB_APPS},
+    {"supportswebkeysystems",   SYSTEM_SUPPORTS_WEB_KEY_SYSTEMS},
     {"supportedhdrtypes",       SYSTEM_SUPPORTED_HDR_TYPES},
     {"isscreensaverinhibited",  SYSTEM_IS_SCREENSAVER_INHIBITED},
 }};

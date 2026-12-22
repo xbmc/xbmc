@@ -47,6 +47,11 @@
             <xs:attribute name="height" type="xs:nonNegativeInteger" use="required"/>
           </xs:complexType>
         </xs:element>
+        <xs:element name="encryptedmedia">
+          <xs:complexType>
+            <xs:attribute name="optional" type="trueOrFalse"/>
+          </xs:complexType>
+        </xs:element>
       </xs:choice>
       <xs:attribute name="point" type="simpleIdentifier" use="required"/>
       <xs:attribute name="starturl" type="xs:anyURI"/>
@@ -55,6 +60,12 @@
   <xs:simpleType name="simpleIdentifier">
     <xs:restriction base="xs:string">
       <xs:pattern value="kodi\.webapp"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="trueOrFalse">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="true"/>
+      <xs:enumeration value="false"/>
     </xs:restriction>
   </xs:simpleType>
 </xs:schema>

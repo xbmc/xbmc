@@ -110,6 +110,28 @@ bool WebAppsSupported()
   return WebAppsSupported(*CServiceBroker::GetAppComponents().GetComponent<CWebViewManager>());
 }
 
+bool WebKeySystemsSupported(const CWebViewManager& manager)
+{
+  return manager.HasCapability(WebCapability::PLATFORM_KEY_SYSTEMS);
+}
+
+bool WebKeySystemsSupported()
+{
+  return WebKeySystemsSupported(
+      *CServiceBroker::GetAppComponents().GetComponent<CWebViewManager>());
+}
+
+bool WebAppEncryptedMediaOptional(const ADDON::CAddonType& type)
+{
+  for (const auto& [element, values] : type.GetValues())
+  {
+    if (element == "encryptedmedia" &&
+        values.GetValue("encryptedmedia@optional").asString() == "true")
+      return true;
+  }
+  return false;
+}
+
 std::string WebAppElement(const ADDON::CAddonType& type,
                           const std::string& element,
                           const std::string& id)
@@ -180,6 +202,10 @@ bool WebAppViewSetup(ADDON::CAddon& webapp, WebViewSetup& setup, std::string& fa
   }
 
   setup.storageProfile = webapp.ID();
+
+  bool allowed = false;
+  setup.encryptedMedia = !WebAppEncryptedMediaOptional(*type) ||
+                         (webapp.GetSettingBool(SETTING_ENCRYPTED_MEDIA, allowed) && allowed);
 
   const std::string identity = webapp.GetSetting("identity");
   setup.userAgent = identity == "custom" ? webapp.GetSetting("useragent")
