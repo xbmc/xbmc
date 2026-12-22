@@ -15,6 +15,7 @@
 #include "language/LanguageLoader.h"
 #include "media/MediaType.h"
 #include "music/Artist.h"
+#include "music/Song.h"
 #include "music/tags/MusicInfoTag.h"
 #include "platform/Filesystem.h"
 #include "resources/LocalizeStrings.h"
@@ -1109,6 +1110,20 @@ TEST(TestFileItem, SetFromVideoInfoTagKeepsThePathOfAnItem)
   const CFileItem newItem{tag};
   EXPECT_EQ("/movies/movie.mkv", newItem.GetPath());
   EXPECT_FALSE(newItem.IsFolder());
+}
+
+TEST(TestFileItem, SetFromSongKeepsThePathOfAnItem)
+{
+  CSong song;
+  song.idSong = 1;
+  song.strFileName = "/music/song.mp3";
+
+  CFileItem item{"/music/song.mp3", false};
+  item.SetFromSong(song);
+  EXPECT_EQ("/music/song.mp3", item.GetPath());
+
+  const CFileItem newItem{song};
+  EXPECT_EQ("musicdb://songs/1.mp3", newItem.GetPath());
 }
 
 TEST(TestFileItem, GetSubtitleAnchorPathUsesDynPathForRegularFiles)
