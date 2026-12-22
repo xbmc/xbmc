@@ -31,6 +31,10 @@ class CWebViewManager;
 //! it gets it
 constexpr const char* SETTING_ENCRYPTED_MEDIA = "encryptedmedia";
 
+//! \brief The setting of a web app whose manifest names the query parameters of its red button,
+//! whether the red button hides the app as on a television
+constexpr const char* SETTING_RED_BUTTON_HIDES = "redbuttonhides";
+
 //! \brief The setting of every web app, whether its pages may play video only a software decoder
 //! handles
 constexpr const char* SETTING_SOFTWARE_VIDEO_DECODING = "softwarevideodecoding";
@@ -89,13 +93,17 @@ bool WebAppNamesHbbTVApplication(const ADDON::CAddonType& type,
                                  uint32_t organisation,
                                  uint16_t application);
 
+//! \brief Whether a web app's manifest names the query parameters of its start URL that tell the
+//! app whether the red button hides it, <redbutton on="..." off="..."/>
+bool WebAppHasRedButton(const ADDON::CAddonType& type);
+
 //! \brief The text of the first \p element of a web app's manifest whose id is \p id
 std::string WebAppElement(const ADDON::CAddonType& type,
                           const std::string& element,
                           const std::string& id);
 
 //! \brief Where a web app starts: the starturl that its setting of that name picks, else the
-//! manifest's default
+//! manifest's default, with the query parameter that its red button setting picks
 std::string WebAppStartUrl(ADDON::CAddon& webapp);
 
 //! \brief The shared content filter lists a web app names

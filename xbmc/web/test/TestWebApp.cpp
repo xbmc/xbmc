@@ -179,6 +179,32 @@ TEST_F(TestWebApp, AnHbbTVAppNamesItsOrganisationAndApplication)
   EXPECT_FALSE(none.application.has_value());
 }
 
+TEST_F(TestWebApp, TheRedButtonSettingPicksAQueryParameterOfTheStartUrl)
+{
+  const auto webapp = std::make_shared<ADDON::CWebApp>(WebAppInfo(
+      R"xml(<extension point="kodi.webapp" starturl="https://example.com/tv?a=1#top">
+    <redbutton on="close=1" off="noclose=1"/>
+  </extension>)xml",
+      URIUtils::GetDirectory(m_path)));
+  EXPECT_TRUE(WebAppHasRedButton(*webapp->Type(ADDON::AddonType::WEBAPP)));
+  ASSERT_TRUE(webapp->HasSettings());
+  EXPECT_EQ("https://example.com/tv?a=1&noclose=1#top", WebAppStartUrl(*webapp));
+
+  ASSERT_TRUE(webapp->UpdateSettingBool(SETTING_RED_BUTTON_HIDES, true));
+  EXPECT_EQ("https://example.com/tv?a=1&close=1#top", WebAppStartUrl(*webapp));
+}
+
+TEST_F(TestWebApp, AnAppWithoutARedButtonStartsWhereItsManifestSays)
+{
+  const auto webapp = std::make_shared<ADDON::CWebApp>(
+      WebAppInfo(R"xml(<extension point="kodi.webapp" starturl="https://example.com/tv"/>)xml",
+                 URIUtils::GetDirectory(m_path)));
+  EXPECT_FALSE(WebAppHasRedButton(*webapp->Type(ADDON::AddonType::WEBAPP)));
+  bool hides = false;
+  EXPECT_FALSE(webapp->GetSettingBool(SETTING_RED_BUTTON_HIDES, hides));
+  EXPECT_EQ("https://example.com/tv", WebAppStartUrl(*webapp));
+}
+
 TEST_F(TestWebApp, AnAppPlaysVideoDecodedInSoftwareOnceAllowed)
 {
   const auto webapp = std::make_shared<ADDON::CWebApp>(
