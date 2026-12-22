@@ -189,6 +189,9 @@ protected:
   virtual void SetViewModeGeometry(const ViewModeGeometry& geometry);
   //! \brief The geometry ManageRenderArea() lays the picture out with
   virtual ViewModeGeometry GetViewModeGeometry() const;
+  //! \brief The window a feature placed full screen video in, in GUI coordinates; empty where
+  //! the view settings place the picture in the view window
+  virtual CRect GetPlacedVideoWindow() const;
 
   //! \brief The content geometry's part of ManageRenderArea(): cut to the frame's own
   //! measurement, fit the mask opening, then honour a maintained ratio.
