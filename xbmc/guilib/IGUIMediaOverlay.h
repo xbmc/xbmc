@@ -23,4 +23,8 @@ public:
   virtual void Process(unsigned int currentTime, CDirtyRegionList& dirtyRegions) = 0;
 
   virtual void Render() = 0;
+
+  //! Render() draws something, which the frames Kodi does not render keep showing; on the render
+  //! thread.
+  virtual bool IsVisible() const = 0;
 };

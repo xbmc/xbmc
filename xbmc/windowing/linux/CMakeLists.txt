@@ -1,5 +1,5 @@
-set(SOURCES "")
-set(HEADERS "")
+set(SOURCES PageLayerComposed.cpp)
+set(HEADERS PageLayerComposed.h)
 
 if(TARGET ${APP_NAME_LC}::DBus)
   list(APPEND SOURCES OSScreenSaverFreedesktop.cpp)

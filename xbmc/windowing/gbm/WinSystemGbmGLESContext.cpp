@@ -23,6 +23,7 @@
 #include "cores/VideoPlayer/VideoRenderers/RenderFactory.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
+#include "rendering/gles/PageDrawerGLES.h"
 #include "rendering/gles/ScreenshotSurfaceGLES.h"
 
 extern "C"
@@ -120,7 +121,23 @@ bool CWinSystemGbmGLESContext::InitWindowSystem()
   CDMAHeapBufferObject::Register();
 #endif
 
+  PageAllocation allocation;
+  allocation.renderDevicePath = m_DRM->GetRenderDevicePath();
+  m_pageLayers =
+      std::make_unique<LINUX::CComposedPageLayers>(RENDERING::CreatePageDrawerGLES, allocation);
+
   return true;
+}
+
+KODI::WINDOWING::PageLayerCaps CWinSystemGbmGLESContext::GetPageLayerCaps() const
+{
+  return m_pageLayers ? m_pageLayers->GetCaps() : PageLayerCaps();
+}
+
+std::shared_ptr<KODI::WINDOWING::IPageLayer> CWinSystemGbmGLESContext::CreatePageLayer(
+    const PageSource& source)
+{
+  return m_pageLayers ? m_pageLayers->Create(source) : nullptr;
 }
 
 bool CWinSystemGbmGLESContext::SetFullScreen(bool fullScreen,
@@ -241,6 +258,7 @@ void CWinSystemGbmGLESContext::CompositeGui()
 
 bool CWinSystemGbmGLESContext::DestroyRenderSystem()
 {
+  m_pageLayers.reset();
   m_guiComposite.Disable();
   return CRenderSystemGLES::DestroyRenderSystem();
 }

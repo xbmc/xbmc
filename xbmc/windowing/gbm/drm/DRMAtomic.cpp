@@ -164,6 +164,7 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
   //! in place to match the surrounding master code pattern.
   else if (m_gui_plane && m_video_plane &&
            !CServiceBroker::GetGUI()->GetWindowManager().HasVisibleControls() &&
+           !CServiceBroker::GetGUI()->GetWindowManager().HasVisibleMediaOverlay() &&
            !CServiceBroker::GetAppComponents()
                 .GetComponent<CApplicationPlayer>()
                 ->HasVisibleOverlay() &&

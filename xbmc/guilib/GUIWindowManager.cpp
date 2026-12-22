@@ -2061,6 +2061,12 @@ bool CGUIWindowManager::HasVisibleControls()
     return true;
 }
 
+bool CGUIWindowManager::HasVisibleMediaOverlay()
+{
+  std::unique_lock lock(CServiceBroker::GetWinSystem()->GetGfxContext());
+  return m_mediaOverlay && IsMediaWindow(GetActiveWindow()) && m_mediaOverlay->IsVisible();
+}
+
 void CGUIWindowManager::ClearWindowHistory()
 {
   while (!m_windowHistory.empty())
