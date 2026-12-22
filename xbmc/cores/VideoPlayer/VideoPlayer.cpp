@@ -1120,14 +1120,10 @@ void CVideoPlayer::OpenDefaultStreams(bool reset)
   if (!noBlurayMenu && (m_dvd.iSelectedAudioStream >= 0 || m_dvd.iSelectedSPUStream >= 0))
     return;
 
-  if (m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
+  if (IsDVDTitle())
   {
-    const auto navigator{std::static_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream)};
-    if (navigator->GetSupportedMenuType() == MenuType::NONE)
-    {
-      ChooseDVDTitleStreams(*navigator);
-      return;
-    }
+    ChooseDVDTitleStreams();
+    return;
   }
 
   bool valid;
@@ -1289,8 +1285,16 @@ void CVideoPlayer::OpenDefaultStreams(bool reset)
     SynchronizeDemuxer();
 }
 
-void CVideoPlayer::ChooseDVDTitleStreams(CDVDInputStreamNavigator& navigator)
+bool CVideoPlayer::IsDVDTitle() const
 {
+  return m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD) &&
+         std::static_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream)
+                 ->GetSupportedMenuType() == MenuType::NONE;
+}
+
+void CVideoPlayer::ChooseDVDTitleStreams()
+{
+  auto& navigator{static_cast<CDVDInputStreamNavigator&>(*m_pInputStream)};
   const CVideoSettings settings{m_processInfo->GetVideoSettings()};
 
   CLanguageTag audioLanguage;
@@ -1587,6 +1591,10 @@ void CVideoPlayer::Prepare()
 
   // Update stack and offsets in fileItem (for Blurays/DVDs)
   m_pInputStream->UpdateStack(fileItem);
+
+  // A DVD's streams open once their packets are read, but a title's cuts say where to start
+  if (IsDVDTitle())
+    ReadEditDecisionLists();
 
   /*
    * Check to see if the demuxer should start at something other than time 0. This will be the case
@@ -2948,6 +2956,22 @@ std::chrono::milliseconds CVideoPlayer::GetSourceStreamLength() const
   }
 
   return 0ms;
+}
+
+void CVideoPlayer::ReadEditDecisionLists()
+{
+  m_Edl.Clear();
+  float fFramesPerSecond = 0.0f;
+  if (m_CurrentVideo.hint.fpsscale > 0.0f)
+    fFramesPerSecond = static_cast<float>(m_CurrentVideo.hint.fpsrate) /
+                       static_cast<float>(m_CurrentVideo.hint.fpsscale);
+  m_Edl.ReadEditDecisionLists(m_item, fFramesPerSecond, GetSourceStreamLength());
+  CServiceBroker::GetDataCacheCore().SetEditList(m_Edl.GetEditList());
+  CServiceBroker::GetDataCacheCore().SetFileEdits(
+      m_Edl.AreEpisodesCut() ? m_Edl.GetRawEditList() : std::vector<EDL::Edit>{},
+      GetSourceStreamLength());
+  CServiceBroker::GetDataCacheCore().SetCuts(m_Edl.GetCutMarkers());
+  CServiceBroker::GetDataCacheCore().SetSceneMarkers(m_Edl.GetSceneMarkers());
 }
 
 bool CVideoPlayer::CheckSceneSkip(const CCurrentStream& current)
@@ -4964,18 +4988,7 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
 
     SendPresentationState(*player);
 
-    // look for any EDL files
-    m_Edl.Clear();
-    float fFramesPerSecond = 0.0f;
-    if (m_CurrentVideo.hint.fpsscale > 0.0f)
-      fFramesPerSecond = static_cast<float>(m_CurrentVideo.hint.fpsrate) / static_cast<float>(m_CurrentVideo.hint.fpsscale);
-    m_Edl.ReadEditDecisionLists(m_item, fFramesPerSecond, GetSourceStreamLength());
-    CServiceBroker::GetDataCacheCore().SetEditList(m_Edl.GetEditList());
-    CServiceBroker::GetDataCacheCore().SetFileEdits(
-        m_Edl.AreEpisodesCut() ? m_Edl.GetRawEditList() : std::vector<EDL::Edit>{},
-        GetSourceStreamLength());
-    CServiceBroker::GetDataCacheCore().SetCuts(m_Edl.GetCutMarkers());
-    CServiceBroker::GetDataCacheCore().SetSceneMarkers(m_Edl.GetSceneMarkers());
+    ReadEditDecisionLists();
 
     VECBOOKMARKS bm;
     if (CBookmark::GetBookmarksForFile(m_item.GetDynPath(), bm, {CBookmark::STANDARD}))
