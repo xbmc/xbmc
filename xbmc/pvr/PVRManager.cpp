@@ -427,6 +427,11 @@ void CPVRManager::Deinit()
   m_addons.reset();
 }
 
+CEvent& CPVRManager::GetStopEvent()
+{
+  return CThread::GetStopEvent();
+}
+
 CPVRManager::ManagerState CPVRManager::GetState() const
 {
   std::unique_lock lock(m_managerStateMutex);

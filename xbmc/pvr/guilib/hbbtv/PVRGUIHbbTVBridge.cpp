@@ -517,6 +517,18 @@ std::string KeyEventScript(int virtualKey, const std::string& type)
                              type, virtualKey, virtualKey);
 }
 
+// The engine's product token for a user agent, waiting for the engine to report it where the
+// backend does not know it yet; cancelled by the PVR manager, which ends the applications
+std::string EngineProduct()
+{
+  std::string product = Views().GetEngineProduct();
+  if (!product.empty())
+    return product;
+
+  Views().AwaitEngine(CServiceBroker::GetPVRManager().GetStopEvent());
+  return Views().GetEngineProduct();
+}
+
 // User-Agent for the application's requests, ending with the given browser engine product.
 std::string UserAgent(const std::string& engine)
 {
@@ -616,7 +628,7 @@ WebViewSetup CPVRGUIHbbTVApplication::Setup(const std::string& storageProfile,
   WebViewSetup setup;
   setup.storageProfile = storageProfile;
   setup.userAgent =
-      webApp.userAgent.empty() ? UserAgent(Views().GetEngineProduct()) : webApp.userAgent;
+      webApp.userAgent.empty() ? UserAgent(EngineProduct()) : webApp.userAgent;
   setup.loadHeaders.emplace_back("Accept", ACCEPT_HEADER);
   setup.viewportWidth =
       viewport ? webApp.viewportWidth : static_cast<unsigned int>(APP_PLANE_WIDTH);

@@ -312,6 +312,9 @@ bool CPVRHbbTV::Launch(const std::string& url, uint32_t organisationId)
   WebViewSetup setup = application->Setup(StorageProfile(organisationId), webApp);
   const std::vector<std::string> lists = ContentFilterLists();
   setup.contentFilterLists.insert(setup.contentFilterLists.begin(), lists.begin(), lists.end());
+  setup.encryptedMedia =
+      webApp.encryptedMedia && CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+                                   CSettings::SETTING_PVRPLAYBACK_HBBTVENCRYPTEDMEDIA);
   Views().WantContentFilterLists(setup.contentFilterLists);
   setup.contentFilterLists = HandedContentFilterLists(setup.contentFilterLists);
   const WebViewId view = Views().OpenView(setup, application);

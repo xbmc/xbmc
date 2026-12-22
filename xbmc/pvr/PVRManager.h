@@ -199,6 +199,11 @@ public:
   void Deinit();
 
   /*!
+   * @brief Get the event set once the PVR manager stops.
+   */
+  CEvent& GetStopEvent();
+
+  /*!
    * @brief Propagate event on system sleep
    */
   void OnSleep() override;
