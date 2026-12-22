@@ -144,6 +144,8 @@ Below a variant, **sources** tell where it is played from: a file, a stream, a d
 - A backend describes the one copy it plays for each item or variant. Copies that a user tells apart are variants. Different ways of delivering one copy are playback options.
 - A variant has several sources only when Kodi folds duplicates: the same content exists locally and on a server, or on two servers. Kodi then builds one source per member, each with its owner, and picks one when playback starts, by availability or by preference.
 - The parts of a stack aren't several sources. They are ordered parts of one source, and all of them are needed for one playback.
+- **A locator says which part of a source an item is**, when the item isn't the whole source. It is a start and an end time (an episode in a file that holds several episodes, a song in an audio file split by a CUE sheet), or a disc playlist or title (an episode on a Blu-ray or DVD image or folder). Several items can share one source with different locators.
+- The locator belongs to the item, not to the way the source is delivered. So it comes with the source description in the listing, and not with the playback options that resolving the source returns. Kodi applies the locator to whichever playback option it plays, with its existing chain: start and end times as it does for CUE sheets and files holding several episodes, and the playlist or title as it does for Blu-ray and DVD playlists.
 
 ```mermaid
 flowchart TB
@@ -376,9 +378,16 @@ A variant is a [record](#record) of its item's type, with its own reference. Wha
 | MIME type | text, optional | tells Kodi the player before it resolves the source |
 | container | text, optional | |
 | parts | ordered list, optional | a stack: one source with several parts, all needed for one playback |
-| locator | a disc playlist or title, or a start and end time; optional | which part of the source the item is |
+| locator | [locator](#locator), optional | which part of the source the item is, when it isn't the whole source |
 
 For local sources the listing gives the URL. For remote sources the owner resolves it when playback starts (see [Playback paths](playback-and-listings.md#kodi-builds-the-path-the-backend-resolves-the-source)).
+
+### Locator
+
+| Property | Value | Description |
+|---|---|---|
+| start, end | time, optional | the part of a file the item is, such as one episode of a file that holds several, or a song of a file split by a CUE sheet |
+| playlist or title | number, optional | the part of a disc the item is, such as an episode on a Blu-ray or DVD image or folder |
 
 ### Category
 
