@@ -849,7 +849,7 @@ constexpr int ALPHANUM_HIDE_INPUT{2};
     class DialogProgressBG : public AddonClass
     {
       CGUIDialogProgressBarHandle* handle = nullptr;
-      bool open = false;
+      bool created = false;
 
     protected:
       void deallocating() override;
