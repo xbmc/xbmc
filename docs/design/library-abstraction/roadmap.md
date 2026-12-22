@@ -1,5 +1,7 @@
 # Roadmap
 
+The order of the phases is a proposal. It may change depending on what the proof of concept shows, for example the library model coming together with the Python add-on backends.
+
 ## Prerequisites
 
 ### Phase 1: item capabilities
@@ -108,3 +110,4 @@ Later: a generic library window that can show any group, with an entry for skins
 - Choosing how a source plays: direct play, direct stream or transcode by what Kodi says it can play, and direct paths mapped per backend; see [Future addition: choosing how a source plays](playback-and-listings.md#future-addition-choosing-how-a-source-plays)
 - Deprecating `videodb://` / `musicdb://` in favour of `media://`, with at least one release of overlap
 - JSON-RPC, on top of v15
+- mixed content listings for collections
