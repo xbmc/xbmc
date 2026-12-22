@@ -83,6 +83,7 @@ TEST_F(TestWebCdm, KeepsTheEngineReportOfTheAddonThatStartedIt)
   reported.cdmFromKodi = true;
   reported.uplink = true;
   reported.videoToKodi = true;
+  reported.audioToKodi = true;
   reported.contentRules = true;
   SaveEngineAbilities(file, "webengine.test", "1.0.0", reported);
   EXPECT_EQ(LoadEngineAbilities(file, "webengine.test", "1.0.0"), reported);
@@ -95,6 +96,7 @@ TEST_F(TestWebCdm, KeepsTheEngineReportOfTheAddonThatStartedIt)
   reported.cdmFromKodi = false;
   reported.uplink = false;
   reported.videoToKodi = false;
+  reported.audioToKodi = false;
   reported.contentRules = false;
   SaveEngineAbilities(file, "webengine.test", "1.0.0", reported);
   EXPECT_EQ(LoadEngineAbilities(file, "webengine.test", "1.0.0"), reported);

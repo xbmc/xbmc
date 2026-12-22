@@ -9,8 +9,10 @@
 #include "WebEngineTransportWayland.h"
 
 #include "ServiceBroker.h"
+#include "WebAudioServer.h"
 #include "filesystem/Directory.h"
 #include "filesystem/SpecialProtocol.h"
+#include "kodi-web-audio.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/StringUtils.h"
@@ -71,6 +73,8 @@ using namespace KODI::WAYLANDHOST;
 
 namespace
 {
+
+constexpr const char* AUDIO_SOCKET = "special://temp/webaudio.sock";
 
 WaylandHostConfig HostConfig()
 {
@@ -314,6 +318,12 @@ bool CWebEngineTransportWayland::Start()
     m_host.reset();
     return false;
   }
+  auto audio = std::make_unique<CWebAudioServer>();
+  if (audio->Start(CSpecialProtocol::TranslatePath(AUDIO_SOCKET)))
+  {
+    std::lock_guard lock(m_socketSection);
+    m_audio = std::move(audio);
+  }
   return true;
 }
 
@@ -391,11 +401,14 @@ void CWebEngineTransportWayland::Stop()
     m_host->Stop();
   m_program.reset();
   std::unique_ptr<CVideoLayer> videoLayer;
+  std::unique_ptr<CWebAudioServer> audio;
   {
     std::lock_guard lock(m_socketSection);
     videoLayer = std::move(m_videoLayer);
+    audio = std::move(m_audio);
   }
   videoLayer.reset();
+  audio.reset();
   m_surfaceViews.clear();
   m_viewSizes.clear();
   m_host.reset();
@@ -405,6 +418,12 @@ bool CWebEngineTransportWayland::HasVideoLayer() const
 {
   std::lock_guard lock(m_socketSection);
   return m_videoLayer != nullptr;
+}
+
+bool CWebEngineTransportWayland::HasAudio() const
+{
+  std::lock_guard lock(m_socketSection);
+  return m_audio != nullptr;
 }
 
 bool CWebEngineTransportWayland::VideoLayerWanted() const
@@ -463,6 +482,8 @@ void CWebEngineTransportWayland::UpdateVideoLayer(WebViewId view,
 #else
   (void)view;
 #endif
+  if (m_audio)
+    environment.emplace(KODI_WEB_AUDIO_ENV, m_audio->GetPath());
 }
 
 void CWebEngineTransportWayland::SetVideoLayerView(WebViewId view, bool granted)

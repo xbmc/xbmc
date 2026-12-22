@@ -62,6 +62,7 @@ public:
   bool EngineFilesReplaced() const override { return m_engineFilesReplaced; }
   void Stop() override { ++m_stops; }
   bool HasVideoLayer() const override { return m_hasVideoLayer; }
+  bool HasAudio() const override { return m_hasAudio; }
   bool VideoLayerWanted() const override { return m_videoLayerWanted; }
   bool VideoPlaneOfferChanged() const override { return m_videoPlaneOfferChanged; }
   void UpdateVideoLayer(WebViewId view, std::map<std::string, std::string>& environment) override
@@ -132,10 +133,11 @@ public:
 
   IWebEngineTransportObserver* m_observer{nullptr};
   WINDOWING::PageSource m_pageSource{{}, {WINDOWING::PageBufferKind::CPU}};
-  bool m_engineFilesReplaced{false};
   bool m_hasVideoLayer{false};
+  bool m_hasAudio{false};
   bool m_videoLayerWanted{false};
   bool m_videoPlaneOfferChanged{false};
+  bool m_engineFilesReplaced{false};
   std::vector<std::tuple<std::string, std::map<std::string, std::string>, unsigned int>> m_starts;
   std::vector<CFakeWebEngineChannel*> m_channels;
   std::vector<std::pair<std::string, std::vector<std::string>>> m_sent;

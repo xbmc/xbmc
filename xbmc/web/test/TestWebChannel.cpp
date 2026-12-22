@@ -47,10 +47,10 @@ public:
   void OnEngineStale() override { m_calls.emplace_back("stale"); }
   void OnEngineAbilities(const WebEngineAbilities& abilities) override
   {
-    m_calls.push_back(fmt::format("abilities {} {} {} {} {} {} {}", abilities.engine,
+    m_calls.push_back(fmt::format("abilities {} {} {} {} {} {} {} {}", abilities.engine,
                                   abilities.product, abilities.encryptedMedia,
                                   abilities.cdmFromKodi, abilities.uplink, abilities.videoToKodi,
-                                  abilities.contentRules));
+                                  abilities.audioToKodi, abilities.contentRules));
   }
   void OnEngineReady() override { m_calls.emplace_back("ready"); }
   void OnViewVideo(WebViewId view, const std::string& videoId) override
@@ -333,15 +333,15 @@ struct IncomingCase
 const std::vector<IncomingCase> INCOMING = {
     {R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
         "encryptedMedia":true,"cdmFromKodi":true,"uplink":true,"videoToKodi":true,
-        "contentRules":true,"product":"AppleWebKit/605.1.15"}})",
+        "audioToKodi":true,"contentRules":true,"product":"AppleWebKit/605.1.15"}})",
      {},
-     "abilities WPE WebKit 2.54.5 AppleWebKit/605.1.15 true true true true true",
+     "abilities WPE WebKit 2.54.5 AppleWebKit/605.1.15 true true true true true true",
      ""},
     {R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
         "encryptedMedia":false,"cdmFromKodi":false,"uplink":false,"videoToKodi":false,
-        "contentRules":false}})",
+        "audioToKodi":false,"contentRules":false}})",
      {},
-     "abilities WPE WebKit 2.54.5  false false false false false",
+     "abilities WPE WebKit 2.54.5  false false false false false false",
      ""},
     {R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":3}})", {}, "created 3", ""},
     {R"({"v":1,"k":"ev","id":0,"op":"view.video","b":{"view":3,"videoId":"page-3"}})",
@@ -461,8 +461,11 @@ const std::vector<std::string> INVALID = {
     R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
         "encryptedMedia":true,"cdmFromKodi":true,"uplink":true,"videoToKodi":true}})",
     R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
+        "encryptedMedia":true,"cdmFromKodi":true,"uplink":true,"videoToKodi":true,
+        "audioToKodi":true}})",
+    R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
         "product":true,"encryptedMedia":true,"cdmFromKodi":true,"uplink":true,"videoToKodi":true,
-        "contentRules":true}})",
+        "audioToKodi":true,"contentRules":true}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":0}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":-1}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":"3"}})",

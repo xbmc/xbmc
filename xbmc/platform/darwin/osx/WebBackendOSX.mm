@@ -1253,6 +1253,9 @@ bool CWebBackendOSX::HasCapability(WebCapability capability) const
     case WebCapability::UPLINK:
     case WebCapability::TEXT_ENTRY_IN_ANY_FRAME:
       return false;
+    case WebCapability::AUDIO_THROUGH_KODI:
+      // WKWebView plays pages' audio through the system mixer
+      return false;
   }
   return false;
 }

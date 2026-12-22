@@ -237,6 +237,8 @@ bool CWebBackendProcess::HasCapability(WebCapability capability) const
       return m_abilities.uplink;
     case WebCapability::VIDEO_LAYER:
       return VideoLayerChosen();
+    case WebCapability::AUDIO_THROUGH_KODI:
+      return m_transport->HasAudio() && m_abilities.audioToKodi;
   }
   return false;
 }

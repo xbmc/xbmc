@@ -1,4 +1,5 @@
 set(SOURCES WebApp.cpp
+            WebAudioSink.cpp
             WebBackendProcess.cpp
             WebCdm.cpp
             WebChannel.cpp
@@ -18,6 +19,7 @@ set(HEADERS IWebBackend.h
             IWebPageVideo.h
             IWebViewOwner.h
             WebApp.h
+            WebAudioSink.h
             WebBackendProcess.h
             WebCdm.h
             WebChannel.h

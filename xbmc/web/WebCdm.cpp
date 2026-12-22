@@ -109,6 +109,7 @@ std::optional<WebEngineAbilities> LoadEngineAbilities(const std::string& file,
   abilities.cdmFromKodi = report["cdmFromKodi"].asBoolean();
   abilities.uplink = report["uplink"].asBoolean();
   abilities.videoToKodi = report["videoToKodi"].asBoolean();
+  abilities.audioToKodi = report["audioToKodi"].asBoolean();
   abilities.contentRules = report["contentRules"].asBoolean();
   return abilities;
 }
@@ -127,6 +128,7 @@ void SaveEngineAbilities(const std::string& file,
   report["cdmFromKodi"] = abilities.cdmFromKodi;
   report["uplink"] = abilities.uplink;
   report["videoToKodi"] = abilities.videoToKodi;
+  report["audioToKodi"] = abilities.audioToKodi;
   report["contentRules"] = abilities.contentRules;
 
   std::string content;

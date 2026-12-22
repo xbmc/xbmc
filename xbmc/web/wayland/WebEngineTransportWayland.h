@@ -20,14 +20,15 @@
 
 namespace KODI::WEB
 {
+class CWebAudioServer;
 
 /*!
  * \brief The Linux transport for a web engine program, with its Wayland host, buffers, seat and
- * video socket.
+ * two sockets.
  *
  * The engine's video sinks hand page-video frames to the kodi-web-video socket, each naming the
  * video identifier its view reported (view.video); only the frames of the view holding Kodi's
- * video layer are shown.
+ * video layer are shown. The audio socket carries page audio through Kodi's audio engine.
  */
 class CWebEngineTransportWayland final : public IWebEngineTransport,
                                          private WAYLANDHOST::IWaylandHostObserver,
@@ -50,6 +51,7 @@ public:
   bool EngineFilesReplaced() const override;
   void Stop() override;
   bool HasVideoLayer() const override;
+  bool HasAudio() const override;
   bool VideoLayerWanted() const override;
   bool VideoPlaneOfferChanged() const override;
   void UpdateVideoLayer(WebViewId view, std::map<std::string, std::string>& environment) override;
@@ -113,6 +115,7 @@ private:
   mutable std::mutex m_socketSection;
   std::unique_ptr<CVideoLayer> m_videoLayer;
   bool m_videoPlaneOffered{false};
+  std::unique_ptr<CWebAudioServer> m_audio;
   std::map<WAYLANDHOST::CWaylandSurface*, WebViewId> m_surfaceViews;
   std::map<WebViewId, std::pair<int32_t, int32_t>> m_viewSizes;
 };

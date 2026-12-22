@@ -148,6 +148,8 @@ public:
   virtual void Stop() = 0;
   //! Whether Kodi's video layer socket is available; does not block.
   virtual bool HasVideoLayer() const = 0;
+  //! Whether Kodi's audio socket is available; does not block.
+  virtual bool HasAudio() const = 0;
   //! Whether the current settings and DRM device permit a video socket; does not block.
   virtual bool VideoLayerWanted() const = 0;
   //! Whether the current DRM formats differ from the last engine offer; does not block.
