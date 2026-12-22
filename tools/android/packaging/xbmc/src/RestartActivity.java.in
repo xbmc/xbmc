@@ -2,6 +2,7 @@ package @APP_PACKAGE@;
 
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -9,6 +10,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.View;
 import android.widget.TextView;
@@ -25,9 +27,13 @@ public class RestartActivity extends Activity
 {
   private static final String TAG = "@APP_NAME@";
   private static final int POLL_INTERVAL_MS = 200;
+  private static final int SLOW_POLL_INTERVAL_MS = 1000;
+  private static final long RESTART_TIMEOUT_MS = 15000;
   private static final String EXTRA_PID = "pid";
 
   private final Handler mHandler = new Handler(Looper.getMainLooper());
+  private long mRestartDeadline;
+  private AlertDialog mTimeoutDialog;
 
   // Called in the main process. A later launch replaces the one handed over before.
   public static void handOver(Context context, Intent launchIntent)
@@ -99,31 +105,83 @@ public class RestartActivity extends Activity
     TextView textView = findViewById(R.id.textView1);
     textView.setText(getString(R.string.starting, "@APP_NAME@"));
 
+    mRestartDeadline = SystemClock.elapsedRealtime() + RESTART_TIMEOUT_MS;
+  }
+
+  @Override
+  protected void onStart()
+  {
+    super.onStart();
     mHandler.post(this::restartWhenMainProcessExited);
+  }
+
+  @Override
+  protected void onStop()
+  {
+    // Don't launch Kodi in the background if the user has left this screen.
+    mHandler.removeCallbacksAndMessages(null);
+    dismissTimeoutDialog();
+    super.onStop();
   }
 
   @Override
   protected void onNewIntent(Intent intent)
   {
     super.onNewIntent(intent);
+    int previousPid = getIntent().getIntExtra(EXTRA_PID, 0);
     setIntent(intent);
+    // A different process gets its own wait; repeated launches of the same
+    // process must not indefinitely postpone the timeout.
+    if (previousPid != intent.getIntExtra(EXTRA_PID, 0))
+    {
+      mRestartDeadline = SystemClock.elapsedRealtime() + RESTART_TIMEOUT_MS;
+      dismissTimeoutDialog();
+    }
   }
 
   @Override
   protected void onDestroy()
   {
     mHandler.removeCallbacksAndMessages(null);
+    dismissTimeoutDialog();
     super.onDestroy();
+  }
+
+  private void dismissTimeoutDialog()
+  {
+    if (mTimeoutDialog != null)
+    {
+      mTimeoutDialog.dismiss();
+      mTimeoutDialog = null;
+    }
   }
 
   private void restartWhenMainProcessExited()
   {
+    if (isFinishing())
+      return;
+
     if (isProcessRunning(getIntent().getIntExtra(EXTRA_PID, 0)))
     {
-      mHandler.postDelayed(this::restartWhenMainProcessExited, POLL_INTERVAL_MS);
+      boolean timedOut = SystemClock.elapsedRealtime() >= mRestartDeadline;
+      if (timedOut && mTimeoutDialog == null)
+      {
+        // The old process may still be saving data. Don't kill it or start a
+        // new instance until it exits. Keep checking while the user waits.
+        Log.w(TAG, "RestartActivity: main process did not exit within timeout");
+        mTimeoutDialog = new AlertDialog.Builder(this)
+            .setTitle(R.string.info_title)
+            .setMessage(getString(R.string.restart_timeout, "@APP_NAME@"))
+            .setPositiveButton(R.string.exit_button, (dialog, which) -> finish())
+            .setOnCancelListener(dialog -> finish())
+            .show();
+      }
+      mHandler.postDelayed(this::restartWhenMainProcessExited,
+                           timedOut ? SLOW_POLL_INTERVAL_MS : POLL_INTERVAL_MS);
       return;
     }
 
+    dismissTimeoutDialog();
     Log.d(TAG, "RestartActivity: main process exited; restarting");
     @SuppressWarnings("deprecation")
     Intent intent = getIntent().getParcelableExtra(Intent.EXTRA_INTENT);
