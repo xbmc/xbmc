@@ -82,7 +82,14 @@ public:
   void SetDiscTitle(const std::string& path, const std::string& title);
   void SetDiscId(const std::string& path, const std::string& id);
 
+  /*!
+   \brief Get what a disc's playlists were read as.
+   \param type the type of disc to have been read. An image's path doesn't tell which type it holds,
+   so the maps may be of the other.
+   \return true if the maps are held
+   */
   bool GetMaps(const std::string& path,
+               UTILS::DISCS::DiscType type,
                PlaylistMap& playlistmap,
                ClipMap& clipmap,
                CFileItemList& itemmap) const;

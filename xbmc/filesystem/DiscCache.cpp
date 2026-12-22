@@ -102,13 +102,14 @@ void CDiscCache::SetMenuSupport(const std::string& path, bool menuSupport)
 }
 
 bool CDiscCache::GetMaps(const std::string& path,
+                         UTILS::DISCS::DiscType type,
                          PlaylistMap& playlistmap,
                          ClipMap& clipmap,
                          CFileItemList& itemmap) const
 {
   std::unique_lock lock(m_cs);
 
-  if (const Disc* disc{Find(path)}; disc && disc->mapsSet)
+  if (const Disc* disc{Find(path)}; disc && disc->mapsSet && disc->type == type)
   {
     clipmap = disc->clipMap;
     playlistmap = disc->playlistMap;

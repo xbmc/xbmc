@@ -67,9 +67,9 @@ private:
 
   UTILS::DISCS::DiscType GetDiscType() const override { return UTILS::DISCS::DiscType::BLURAY; }
   bool ReadPlaylists(std::vector<PlaylistInformation>& playlists) override;
-  void SetPlaylistStreamDetails(unsigned int playlist, CFileItem& item) override;
+  void SetPlaylistStreamDetails(const PlaylistInformation& playlist, CFileItem& item) override;
   std::shared_ptr<const IPlaylistHints> GetPlaylistHints(const PlaylistMap& playlists) override;
-  std::vector<unsigned int> GetTitlePlaylists() override;
+  std::vector<unsigned int> GetTitlePlaylists(const PlaylistMap& playlists) override;
   bool ListPath(CFileItemList& items) override;
 
   /*!

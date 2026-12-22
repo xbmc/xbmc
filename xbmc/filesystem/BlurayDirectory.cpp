@@ -169,7 +169,7 @@ bool SetStreamDetails(const CURL& url,
                                clipCache))
     return false;
 
-  CStreamParser::SetStreamDetails(title, item.GetVideoInfoTag()->m_streamDetails);
+  CDiscDirectory::SetStreamDetails(title, item.GetVideoInfoTag()->m_streamDetails);
   return true;
 }
 
@@ -252,14 +252,15 @@ bool CBlurayDirectory::Resolve(CFileItem& item) const
   return true;
 }
 
-void CBlurayDirectory::SetPlaylistStreamDetails(unsigned int playlist, CFileItem& item)
+void CBlurayDirectory::SetPlaylistStreamDetails(const PlaylistInformation& playlist,
+                                                CFileItem& item)
 {
   // Only the playlist number is needed, the rest is read from the disc (or the disc cache)
   PlaylistInformation information;
-  information.playlist = playlist;
+  information.playlist = playlist.playlist;
 
   if (!XFILE::SetStreamDetails(m_url, m_realPath, item, information, m_clipCache))
-    CLog::LogF(LOGDEBUG, "Unable to get stream details for playlist {} of {}", playlist,
+    CLog::LogF(LOGDEBUG, "Unable to get stream details for playlist {} of {}", playlist.playlist,
                CURL::GetRedacted(m_url.Get()));
 }
 
@@ -376,7 +377,7 @@ bool CBlurayDirectory::GetPlaylist(unsigned int playlist, CFileItemList& items)
     }
 
     const auto item{CreatePlaylistItem(m_url, information)};
-    if (!SetStreamDetails(m_url, m_realPath, *item, information, m_clipCache))
+    if (!XFILE::SetStreamDetails(m_url, m_realPath, *item, information, m_clipCache))
       CLog::LogF(LOGDEBUG, "Unable to get stream details for playlist {} of {}", playlist,
                  CURL::GetRedacted(m_url.Get()));
     items.Add(item);
@@ -406,7 +407,7 @@ std::shared_ptr<const IPlaylistHints> CBlurayDirectory::GetPlaylistHints(
   return std::make_shared<CBlurayPlaylistHints>(projectInformation);
 }
 
-std::vector<unsigned int> CBlurayDirectory::GetTitlePlaylists()
+std::vector<unsigned int> CBlurayDirectory::GetTitlePlaylists(const PlaylistMap& playlists)
 {
   MovieObjectInformation information;
   CMovieObjectParser::GetMovieObject(m_url, information);

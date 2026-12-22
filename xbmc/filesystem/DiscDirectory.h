@@ -24,6 +24,7 @@
 
 class CFileItem;
 class CFileItemList;
+class CStreamDetails;
 
 class TestDiscDirectory;
 
@@ -56,6 +57,12 @@ public:
   //! What the disc cache knows a disc by
   static std::string GetCachePath(const CURL& url, const std::string& realPath);
 
+  /*!
+   \brief Set the stream details of a playlist's item: its first video stream, with both HDR types,
+   its audio streams and its subtitles.
+   */
+  static void SetStreamDetails(const PlaylistInformation& p, CStreamDetails& details);
+
 protected:
   //! The format of the discs read
   virtual UTILS::DISCS::DiscType GetDiscType() const = 0;
@@ -71,16 +78,19 @@ protected:
    Reading them can be slow, so it is only done once a playlist is known to be wanted rather than
    for every playlist on the disc during playlist determination. Handed to CDiscDirectoryHelper as a
    StreamDetailsProvider so that it stays agnostic of the disc type.
-   \param playlist the playlist to describe
+   \param playlist the playlist to describe, as ReadPlaylists() read it
    \param item the item to populate
    */
-  virtual void SetPlaylistStreamDetails(unsigned int playlist, CFileItem& item) = 0;
+  virtual void SetPlaylistStreamDetails(const PlaylistInformation& playlist, CFileItem& item) = 0;
 
   //! \brief Get whether this disc supports menus.
   virtual bool HasMenuSupport() = 0;
 
-  //! \brief The playlists the disc's titles play, in the order of the titles.
-  virtual std::vector<unsigned int> GetTitlePlaylists() = 0;
+  /*!
+   \brief The playlists the disc's titles play, in the order of the titles.
+   \param playlists those on the disc that may be a movie or episode
+   */
+  virtual std::vector<unsigned int> GetTitlePlaylists(const PlaylistMap& playlists) = 0;
 
   //! \brief List a path of the disc that is not below root/, eg. one of its playlists.
   virtual bool ListPath(CFileItemList& items) = 0;
@@ -101,6 +111,12 @@ protected:
   //! \brief The item of a playlist, without its stream details.
   static std::shared_ptr<CFileItem> CreatePlaylistItem(const CURL& url,
                                                        const PlaylistInformation& playlist);
+
+  /*!
+   \brief Describe the playlists on the disc that may be a movie or episode and the clips they
+   share, from the disc cache where it holds them.
+   */
+  void GetPlaylistsInformation(CFileItemList& allTitles, ClipMap& clips, PlaylistMap& playlists);
 
   CURL m_url;
   std::string m_realPath;
@@ -129,12 +145,6 @@ private:
   static void ProcessPlaylist(PlaylistMap& playlists,
                               PlaylistInformation& titleInfo,
                               ClipMap& clips);
-
-  /*!
-   \brief Describe the playlists on the disc that may be a movie or episode and the clips they
-   share, from the disc cache where it holds them.
-   */
-  void GetPlaylistsInformation(CFileItemList& allTitles, ClipMap& clips, PlaylistMap& playlists);
 
 #if defined(HAS_UDFREAD)
   //! Keeps a disc image's UDF volume mounted, once read from, for as long as this disc is in use.

@@ -6,6 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "filesystem/DiscDirectory.h"
 #include "filesystem/DiscDirectoryHelper.h"
 #include "filesystem/bluray/PlaylistStructure.h"
 #include "filesystem/bluray/StreamParser.h"
@@ -465,7 +466,7 @@ TEST(TestStreamParser, StreamDetailsKeepTheSecondHdrType)
   p.audioStreams.emplace_back(audio);
 
   CStreamDetails details;
-  CStreamParser::SetStreamDetails(p, details);
+  CDiscDirectory::SetStreamDetails(p, details);
 
   EXPECT_EQ(details.GetVideoHdrType(), "dolbyvision");
   EXPECT_EQ(details.GetVideoHdrType(0, true), "hdr10plus");
@@ -481,7 +482,7 @@ TEST(TestStreamParser, StreamDetailsKeepTheSecondHdrType)
 
   // and without a second type there is one video stream
   p.videoStreams = {AnalysedVideo(true, true, false)};
-  CStreamParser::SetStreamDetails(p, details);
+  CDiscDirectory::SetStreamDetails(p, details);
   EXPECT_EQ(details.GetVideoStreamCount(), 1);
   EXPECT_EQ(details.GetVideoHdrType(1), "hdr10plus");
 }
@@ -497,7 +498,7 @@ TEST(TestStreamParser, StreamDetailsOfAPlaylistWithoutVideoReplaceThoseBefore)
   p.audioStreams.emplace_back(audio);
 
   CStreamDetails details;
-  CStreamParser::SetStreamDetails(p, details);
+  CDiscDirectory::SetStreamDetails(p, details);
   ASSERT_EQ(details.GetVideoStreamCount(), 2);
 
   // Neither the video nor the audio before are kept with those of a playlist without video
@@ -505,7 +506,7 @@ TEST(TestStreamParser, StreamDetailsOfAPlaylistWithoutVideoReplaceThoseBefore)
   audioOnly.duration = 1h;
   audio.codecName = "ac3";
   audioOnly.audioStreams.emplace_back(audio);
-  CStreamParser::SetStreamDetails(audioOnly, details);
+  CDiscDirectory::SetStreamDetails(audioOnly, details);
   EXPECT_EQ(details.GetVideoStreamCount(), 0);
   EXPECT_EQ(details.GetAudioStreamCount(), 1);
   EXPECT_EQ(details.GetAudioCodec(), "ac3");

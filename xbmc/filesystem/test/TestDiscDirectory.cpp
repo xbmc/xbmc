@@ -368,9 +368,9 @@ private:
     playlists = m_playlists;
     return !playlists.empty();
   }
-  void SetPlaylistStreamDetails(unsigned int playlist, CFileItem& item) override {}
+  void SetPlaylistStreamDetails(const PlaylistInformation& playlist, CFileItem& item) override {}
   bool HasMenuSupport() override { return m_menuSupport; }
-  Numbers GetTitlePlaylists() override { return m_titlePlaylists; }
+  Numbers GetTitlePlaylists(const PlaylistMap& playlists) override { return m_titlePlaylists; }
   bool ListPath(CFileItemList& items) override
   {
     m_listed = m_url.GetFileName();

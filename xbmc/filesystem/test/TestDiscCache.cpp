@@ -199,7 +199,7 @@ TEST(TestDiscCache, CheckDisc_DropsPlaylistsReadBeforeTheDiscWasKnown)
   PlaylistMap playlists;
   ClipMap clips;
   CFileItemList items;
-  EXPECT_FALSE(cache.GetMaps(DISC, playlists, clips, items));
+  EXPECT_FALSE(cache.GetMaps(DISC, ::UTILS::DISCS::DiscType::BLURAY, playlists, clips, items));
   BlurayPlaylistInformation playlist;
   EXPECT_FALSE(cache.GetPlaylistInfo(DISC, 800, playlist));
   StreamMap found;
@@ -213,6 +213,10 @@ TEST(TestDiscCache, CheckDisc_DropsPlaylistsReadBeforeTheDiscWasKnown)
   cache.CheckDisc(DISC, "1:100");
   EXPECT_TRUE(cache.HasMaps(DISC, type, fingerprint));
   EXPECT_EQ("1:100", fingerprint);
+
+  // But not another type of disc's
+  EXPECT_TRUE(cache.GetMaps(DISC, ::UTILS::DISCS::DiscType::BLURAY, playlists, clips, items));
+  EXPECT_FALSE(cache.GetMaps(DISC, ::UTILS::DISCS::DiscType::DVD, playlists, clips, items));
 }
 
 TEST(TestDiscCache, CheckDisc_DropsAReplacedDisc)
