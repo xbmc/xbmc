@@ -20,6 +20,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
 #include <string>
 
@@ -327,6 +328,30 @@ TEST_F(TestAddonInfoBuilder, AnAssetOfAnyOtherAddonIsAFileOfTheAddon)
   EXPECT_EQ("assets.test/https://example.com/art.png", addon->Art().at("fanart"));
   ASSERT_EQ(1u, addon->Screenshots().size());
   EXPECT_EQ("assets.test/https://example.com/art.png", addon->Screenshots()[0]);
+}
+
+TEST_F(TestAddonInfoBuilder, AnExtensionKeepsAnElementWithoutValue)
+{
+  const std::string xml = R"xml(
+<addon id="webapp.test" name="Test" version="1.0.0" provider-name="Team Kodi">
+  <extension point="kodi.webapp">
+    <hbbtv/>
+    <viewport width="1280" height="720"/>
+  </extension>
+</addon>
+)xml";
+
+  CXBMCTinyXML2 doc;
+  ASSERT_TRUE(doc.Parse(xml));
+  const AddonInfoPtr addon = CAddonInfoBuilder::Generate(doc.RootElement(), RepositoryDirInfo{});
+  ASSERT_NE(nullptr, addon);
+  const CAddonType* type = addon->Type(AddonType::WEBAPP);
+  ASSERT_NE(nullptr, type);
+
+  std::map<std::string, size_t> elements;
+  for (const auto& [element, values] : type->GetValues())
+    elements[element] = values.size();
+  EXPECT_EQ((std::map<std::string, size_t>{{"hbbtv", 0}, {"viewport", 2}}), elements);
 }
 
 TEST_F(TestAddonInfoBuilder, ATranslationInNoLanguageIsIgnored)
