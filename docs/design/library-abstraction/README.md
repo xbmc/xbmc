@@ -144,12 +144,12 @@ Each step of a phase is meant as its own PR. The steps of each phase, with a che
 | Phase | What | Visible change |
 |---|---|---|
 | **Prerequisites** | | |
-| 1 | Item capabilities: one place that answers "what does this item support" | `ListItem.Can(…)` for skins |
+| 1 | Item capabilities: one place that answers "what does this item support"; the version manager read-only for items that can't manage versions | `ListItem.Can(…)` for skins; the versions of any item shown in the version manager |
 | 2 | Item identity and a generic browse model | none |
-| 3 | Backend interface and manager, with the local databases as the only backends; the type structure | none |
+| 3 | Backend interface and manager, with the local databases as the only backends; the type structure; change notifications | none |
 | **Implementation** | | |
 | 4 | Python add-on backends, `media://` paths, combined views | remote content in the library (dummy python backend for testing) |
-| 5 | Change notifications, then write-back: progress, ratings, art, edits per backend | windows update from what a backend reports; library features for remote items |
+| 5 | Write-back: progress, ratings, art, edits per backend | library features for remote items |
 | 6 | Library model: items, variants, sources and relations as the backend boundary, before phase 7 freezes it | versions, extras and related media from any backend or service; duplicates folded |
 | 7 | Binary add-on backends | none |
 | 8 | Onboarding: Kodi discovers servers in the network and offers the matching backend add-on | "Jellyfin server found, add it?" |
