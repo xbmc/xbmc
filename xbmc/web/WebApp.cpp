@@ -23,8 +23,10 @@
 #include "web/filters/ContentRules.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <iterator>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -100,6 +102,19 @@ void AddContentFilterLists(const ADDON::AddonPtr& addon, std::vector<std::string
   if (const auto webapp = std::dynamic_pointer_cast<ADDON::CAddon>(addon))
     std::ranges::move(WebAppContentFilterLists(*webapp), std::back_inserter(lists));
 }
+
+template<typename T>
+std::optional<T> HbbTVId(const std::string& text)
+{
+  const bool hexadecimal = StringUtils::StartsWithNoCase(text, "0x");
+  const char* first = text.data() + (hexadecimal ? 2 : 0);
+  const char* last = text.data() + text.size();
+  T value{};
+  const auto [end, error] = std::from_chars(first, last, value, hexadecimal ? 16 : 10);
+  if (first == last || error != std::errc() || end != last)
+    return {};
+  return value;
+}
 } // namespace
 
 bool WebAppsSupported(const CWebViewManager& manager)
@@ -154,6 +169,26 @@ bool WebAppEncryptedMediaOptional(const ADDON::CAddonType& type)
       return true;
   }
   return false;
+}
+
+bool WebAppIsHbbTVApplication(const ADDON::CAddonType& type)
+{
+  return std::ranges::any_of(type.GetValues(),
+                             [](const auto& value) { return value.first == "hbbtv"; });
+}
+
+WebAppHbbTVIds WebAppHbbTVApplicationIds(const ADDON::CAddonType& type)
+{
+  return {HbbTVId<uint32_t>(type.GetValue("hbbtv@orgid").asString()),
+          HbbTVId<uint16_t>(type.GetValue("hbbtv@appid").asString())};
+}
+
+bool WebAppNamesHbbTVApplication(const ADDON::CAddonType& type,
+                                 uint32_t organisation,
+                                 uint16_t application)
+{
+  const WebAppHbbTVIds ids = WebAppHbbTVApplicationIds(type);
+  return ids.organisation == organisation && (!ids.application || ids.application == application);
 }
 
 std::string WebAppElement(const ADDON::CAddonType& type,
@@ -315,6 +350,21 @@ std::shared_ptr<ADDON::CAddon> EnabledWebAppOfPage(const std::string& url)
     auto webapp = std::dynamic_pointer_cast<ADDON::CAddon>(addon);
     if (webapp && std::ranges::any_of(WebAppStartUrls(*webapp), [&url](const std::string& start)
                                       { return IsSamePage(url, start); }))
+      return webapp;
+  }
+  return {};
+}
+
+std::shared_ptr<ADDON::CAddon> EnabledWebAppOfHbbTVApplication(uint32_t organisation,
+                                                               uint16_t application)
+{
+  ADDON::VECADDONS addons;
+  CServiceBroker::GetAddonMgr().GetAddons(addons, ADDON::AddonType::WEBAPP);
+  for (const auto& addon : addons)
+  {
+    auto webapp = std::dynamic_pointer_cast<ADDON::CAddon>(addon);
+    const ADDON::CAddonType* type = webapp ? webapp->Type(ADDON::AddonType::WEBAPP) : nullptr;
+    if (type && WebAppNamesHbbTVApplication(*type, organisation, application))
       return webapp;
   }
   return {};

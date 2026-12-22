@@ -30,6 +30,9 @@
 #include "input/keyboard/KeyboardStat.h"
 #include "interfaces/generic/ScriptInvocationManager.h"
 #include "messaging/ApplicationMessenger.h"
+#include "pvr/PVRManager.h"
+#include "pvr/guilib/hbbtv/PVRGUIHbbTVBridge.h"
+#include "pvr/hbbtv/PVRHbbTV.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "threads/Event.h"
@@ -70,7 +73,11 @@ using namespace KODI::WEB;
 
 namespace
 {
-bool ViewSetupFor(const std::string& profile, WebViewSetup& setup)
+// A web app of HbbTV pages is a bookmark of an application, with no broadcast behind it.
+bool ViewSetupFor(const std::string& profile,
+                  const std::string& url,
+                  WebViewSetup& setup,
+                  std::shared_ptr<PVR::CPVRGUIHbbTVApplication>& hbbtv)
 {
   if (profile == DEFAULT_PROFILE)
   {
@@ -90,11 +97,21 @@ bool ViewSetupFor(const std::string& profile, WebViewSetup& setup)
   }
 
   std::string failed;
-  if (!WebAppViewSetup(*webapp, setup, failed))
+  WebViewSetup webApp;
+  if (!WebAppViewSetup(*webapp, webApp, failed))
   {
     CLog::Log(LOGERROR, "CWebPlayer: web app {} cannot use its file {}", profile, failed);
     return false;
   }
+  if (!WebAppIsHbbTVApplication(*webapp->Type(ADDON::AddonType::WEBAPP)))
+  {
+    setup = std::move(webApp);
+    return true;
+  }
+
+  CLog::Log(LOGINFO, "CWebPlayer: web app {} runs as an HbbTV application", profile);
+  hbbtv = CServiceBroker::GetPVRManager().Get<PVR::CPVRHbbTV>().CreateApplication(url);
+  setup = hbbtv->Setup(PVR::CPVRHbbTV::WebAppStorageProfile(*webapp), webApp);
   return true;
 }
 
@@ -325,7 +342,9 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
   }
 
   WebViewSetup setup;
-  if (!ViewSetupFor(file.GetProperty(PROPERTY_PROFILE).asString(DEFAULT_PROFILE), setup))
+  std::shared_ptr<PVR::CPVRGUIHbbTVApplication> hbbtv;
+  if (!ViewSetupFor(file.GetProperty(PROPERTY_PROFILE).asString(DEFAULT_PROFILE), file.GetDynPath(),
+                    setup, hbbtv))
   {
     m_manager.reset();
     return false;
@@ -381,10 +400,20 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
   const bool closed = m_openFailed;
   playLock.unlock();
 
-  m_owner = std::make_shared<CWebPlayerViewOwner>(static_cast<IWebPlayerView&>(*this));
+  m_hbbtv = std::move(hbbtv);
   m_keyboard = std::make_shared<CWebPlayerKeyboard>(m_manager);
   m_keyboardKey = NO_KEYBOARD_KEY;
+  m_owner = std::make_shared<CWebPlayerViewOwner>(static_cast<IWebPlayerView&>(*this), m_hbbtv);
   m_view = closed ? INVALID_WEB_VIEW : m_manager->OpenView(setup, m_owner);
+  // the application that is closed leaves its page, which ends the player
+  if (m_view != INVALID_WEB_VIEW && m_hbbtv)
+    CServiceBroker::GetPVRManager().Get<PVR::CPVRHbbTV>().RunApplication(
+        m_view, m_hbbtv,
+        [owner = std::weak_ptr<CWebPlayerViewOwner>(m_owner), view = m_view.load()]
+        {
+          if (const auto viewOwner = owner.lock())
+            viewOwner->OnViewExit(view);
+        });
   // Kodi plays nothing beside the web player, so the page's video may take the video layer
   if (m_view != INVALID_WEB_VIEW)
   {
@@ -442,6 +471,7 @@ bool CWebPlayer::CloseFile(bool reopen)
   m_owner.reset();
   m_keyboard->End();
   m_keyboard.reset();
+  m_hbbtv.reset();
   m_view = INVALID_WEB_VIEW;
   m_manager.reset();
 
@@ -499,6 +529,9 @@ bool CWebPlayer::OnAction(const CAction& action)
   // Kodi keeps drawing its pointer over the page that takes it, and does nothing else with it.
   if (action.IsMouse() || action.IsGesture())
     return !KodiTakesKeys();
+
+  if (m_hbbtv)
+    return m_hbbtv->OnAction(action);
 
   const std::optional<WebRemoteKey> key = WebRemoteKeyFor(action);
   if (!key || !m_manager)
@@ -611,7 +644,9 @@ void CWebPlayer::OnViewCreated(WebViewId view)
 {
   CLog::Log(LOGINFO, "CWebPlayer: view {} loads {}", view, UrlForLog(m_url));
   m_view = view;
-  m_manager->LoadUrl(view, m_url);
+  // an HbbTV application loads its own documents
+  if (!m_hbbtv)
+    m_manager->LoadUrl(view, m_url);
   m_visibility.ViewCreated();
   // the page layer shows the page as soon as the engine draws
   Start();

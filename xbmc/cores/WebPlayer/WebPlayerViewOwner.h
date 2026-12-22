@@ -13,8 +13,11 @@
 #include "web/IWebViewOwner.h"
 #include "web/WebTypes.h"
 
+#include <memory>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace KODI::WEB
 {
@@ -42,7 +45,16 @@ public:
 class CWebPlayerViewOwner : public IWebViewOwner
 {
 public:
-  explicit CWebPlayerViewOwner(IWebPlayerView& player) : m_player(&player) {}
+  /*!
+   * \param pages the owner of the view's pages, such as an HbbTV application, which loads them,
+   * answers their requests and takes their keys; the player alone where there is none
+   */
+  explicit CWebPlayerViewOwner(IWebPlayerView& player,
+                               std::shared_ptr<IWebViewOwner> pages = nullptr)
+    : m_player(&player),
+      m_pages(std::move(pages))
+  {
+  }
 
   //! No call reaches the player once this returned.
   void Detach();
@@ -55,18 +67,26 @@ public:
   void OnViewUnavailable(WebViewId view, const std::string& reason) override;
   void OnViewClosed(WebViewId view) override;
   void OnViewExit(WebViewId view) override;
+  void OnViewNewDocument(WebViewId view, const std::string& url) override;
+  std::string OnViewPageRequest(WebViewId view, const std::string& body) override;
+  void OnViewKeySystems(WebViewId view, const std::vector<WebKeySystem>& keySystems) override;
   void OnViewMediaState(WebViewId view, const WebMediaState& state) override;
+  std::optional<WebDocument> OnViewDocumentRequest(WebViewId view,
+                                                   const WebDocumentRequest& document) override;
+  std::optional<WebResource> OnViewResourceRequest(WebViewId view, const std::string& url) override;
   WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) override;
   void OnViewKeyHeld(WebViewId view) override;
   void OnViewTextField(WebViewId view, const std::optional<WebTextField>& field) override;
   std::optional<CRect> OnViewPointerArea(WebViewId view) override;
   CRect OnViewPageRect(WebViewId view) override;
+  void OnViewVideoLayer(WebViewId view, bool held) override;
 
 private:
   CCriticalSection m_critSection;
   //! Keys come on Kodi's GUI thread, which a frame's call into the player may be waiting for.
   CCriticalSection m_keySection;
   IWebPlayerView* m_player;
+  const std::shared_ptr<IWebViewOwner> m_pages;
   CCriticalSection m_areaSection;
   std::optional<CRect> m_pointerArea;
   CRect m_pageRect;

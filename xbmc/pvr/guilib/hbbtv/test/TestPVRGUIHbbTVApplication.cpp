@@ -54,8 +54,8 @@ namespace
 {
 constexpr const char* APP_URL = "http://hbbtv.example.org/app/index.html";
 
-// The view a web app whose start URL is the application's page sets up, with the given elements
-WebViewSetup WebAppOfPage(const std::string& elements)
+// A web app whose start URL is the application's page, with the given elements
+std::shared_ptr<ADDON::CAddon> WebAppOfPageAddon(const std::string& elements)
 {
   const std::string xml =
       std::string(R"xml(<addon id="webapp.test" name="Test" version="1.0.0">)xml") +
@@ -63,12 +63,17 @@ WebViewSetup WebAppOfPage(const std::string& elements)
       "</extension></addon>";
   CXBMCTinyXML2 doc;
   EXPECT_TRUE(doc.Parse(xml));
-  const auto webapp = std::make_shared<ADDON::CAddon>(
+  return std::make_shared<ADDON::CAddon>(
       ADDON::CAddonInfoBuilder::Generate(doc.RootElement(), ADDON::RepositoryDirInfo{}),
       ADDON::AddonType::WEBAPP);
+}
+
+// The view such a web app sets up
+WebViewSetup WebAppOfPage(const std::string& elements)
+{
   WebViewSetup setup;
   std::string failed;
-  EXPECT_TRUE(WebAppViewSetup(*webapp, setup, failed));
+  EXPECT_TRUE(WebAppViewSetup(*WebAppOfPageAddon(elements), setup, failed));
   return setup;
 }
 
@@ -937,6 +942,56 @@ TEST_F(TestPVRGUIHbbTVVideoLayer, AnApplicationThatWentWithoutTheServicePresents
   EXPECT_EQ(*m_events, (Events{"released", "presented"}));
 }
 
+// A web app's application runs in a view of the web player, with no broadcast behind it
+TEST_F(TestPVRGUIHbbTVApplication, AnApplicationWithoutABroadcastPresentsNoChannel)
+{
+  m_application = std::make_shared<CPVRGUIHbbTVApplication>(APP_URL, true,
+                                                            std::vector<WebKeySystem>{}, nullptr);
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+  Open();
+  Views().SetViewVisible(m_view, true);
+  const size_t scripts = m_backend->m_scripts.size();
+
+  EXPECT_EQ(Request(R"({"method":"Broadcast.getCurrentChannel"})"), R"({"error":"SecurityError"})");
+  EXPECT_EQ(Request(R"({"method":"Broadcast.getComponents","params":{"type":-1}})"),
+            R"({"result":[]})");
+  Request(R"({"method":"Broadcast.setVideoRectangle",
+              "params":{"x":640,"y":0,"width":640,"height":360}})");
+  Request(R"({"method":"Broadcast.setPresentationSuspended",
+              "params":{"presentationSuspended":true}})");
+  Request(R"({"method":"Broadcast.setPresentationSuspended",
+              "params":{"presentationSuspended":false}})");
+
+  EXPECT_EQ(m_backend->m_scripts.size(), scripts);
+  EXPECT_TRUE(m_backend->m_videoLayerGrants.empty());
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, AnApplicationOfAnotherViewOwnerOutlivesTheChannel)
+{
+  CPVRHbbTV hbbtv;
+  m_application = hbbtv.CreateApplication(APP_URL);
+  Open();
+  int ended = 0;
+  hbbtv.RunApplication(m_view, m_application, [&ended] { ++ended; });
+  EXPECT_EQ(hbbtv.GetApplication(), m_application);
+
+  hbbtv.Clear();
+  hbbtv.OnPlaybackStopped();
+  EXPECT_TRUE(hbbtv.IsApplicationRunning());
+  EXPECT_EQ(ended, 0);
+
+  hbbtv.CloseApplication();
+  EXPECT_EQ(ended, 1);
+  EXPECT_TRUE(m_backend->m_closed.empty());
+
+  ASSERT_TRUE(hbbtv.LaunchApplication(APP_URL));
+  const WebViewId channelView = hbbtv.GetApplicationView();
+  hbbtv.Clear();
+  EXPECT_FALSE(hbbtv.IsApplicationRunning());
+  EXPECT_EQ(m_backend->m_closed, std::vector<WebViewId>{channelView});
+  EXPECT_EQ(ended, 1);
+}
+
 TEST_F(TestPVRGUIHbbTVApplication, AnApplicationEndsWithItsChannelWhereNoAITSignalledIt)
 {
   CPVRHbbTV hbbtv;
@@ -952,4 +1007,12 @@ TEST_F(TestPVRGUIHbbTVApplication, AnApplicationEndsWithItsChannelWhereNoAITSign
 TEST(TestPVRHbbTVStorageProfile, NamesTheBroadcasterOrganisation)
 {
   EXPECT_EQ(CPVRHbbTV::StorageProfile(0x17), "hbbtv.00000017");
+}
+
+TEST(TestPVRHbbTVStorageProfile, AWebAppOfAnOrganisationSharesItsStorage)
+{
+  EXPECT_EQ(CPVRHbbTV::WebAppStorageProfile(*WebAppOfPageAddon(R"xml(<hbbtv orgid="0x17"/>)xml")),
+            "hbbtv.00000017");
+  EXPECT_EQ(CPVRHbbTV::WebAppStorageProfile(*WebAppOfPageAddon(R"xml(<hbbtv/>)xml")),
+            "webapp.test");
 }

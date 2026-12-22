@@ -32,6 +32,11 @@ class CFileItem;
 class CGUIDialogProgress;
 class CProcessInfo;
 
+namespace PVR
+{
+class CPVRGUIHbbTVApplication;
+}
+
 namespace KODI::WEB
 {
 class CWebViewManager;
@@ -40,7 +45,8 @@ class CWebViewManager;
  * \brief Plays a web page, such as a web app's: a page view of the web view layer loads the
  * item's URL, and the window system shows it in its page layer while the fullscreen web window is
  * the media window. Kodi's view settings place the page as a picture of the viewport it is written
- * for, else of the screen.
+ * for, else of the screen. The pages of a web app that says they are HbbTV applications run as one
+ * without a broadcast, which takes their keys.
  */
 class CWebPlayer : public IPlayer,
                    public IRenderLoop,
@@ -119,6 +125,7 @@ private:
   std::unique_ptr<CProcessInfo> m_processInfo;
   CWebPlayerMedia m_media;
   std::shared_ptr<CWebViewManager> m_manager;
+  std::shared_ptr<PVR::CPVRGUIHbbTVApplication> m_hbbtv;
   std::shared_ptr<CWebPlayerViewOwner> m_owner;
   std::atomic<WebViewId> m_view{INVALID_WEB_VIEW};
   CWebPageGeometry m_pageGeometry;

@@ -10,7 +10,9 @@
 #include "threads/Event.h"
 #include "utils/Geometry.h"
 
+#include <memory>
 #include <optional>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -61,6 +63,42 @@ public:
   CEvent m_inCall;
   CEvent m_callDone;
 };
+
+class CFakePages : public IWebViewOwner
+{
+public:
+  void OnViewCreated(WebViewId view) override { m_calls.emplace_back("created"); }
+  void OnViewClosed(WebViewId view) override { m_calls.emplace_back("closed"); }
+  void OnViewNewDocument(WebViewId view, const std::string& url) override
+  {
+    m_calls.emplace_back("document " + url);
+  }
+  std::string OnViewPageRequest(WebViewId view, const std::string& body) override
+  {
+    return "answer to " + body;
+  }
+  std::optional<WebResource> OnViewResourceRequest(WebViewId view, const std::string& url) override
+  {
+    WebResource resource;
+    resource.body = url;
+    return resource;
+  }
+  WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) override
+  {
+    m_calls.emplace_back("key");
+    return WebKeyTarget::HOLD;
+  }
+  void OnViewTextField(WebViewId view, const std::optional<WebTextField>& field) override
+  {
+    m_calls.emplace_back("text field");
+  }
+  void OnViewMediaState(WebViewId view, const WebMediaState& state) override
+  {
+    m_calls.emplace_back("media state");
+  }
+
+  std::vector<std::string> m_calls;
+};
 } // unnamed namespace
 
 TEST(TestWebPlayerViewOwner, TellsThePlayerOfTheFocusedTextField)
@@ -81,6 +119,17 @@ TEST(TestWebPlayerViewOwner, TellsThePlayerOfTheFocusedTextField)
   EXPECT_EQ(player.m_textFields.size(), 2U);
 }
 
+TEST(TestWebPlayerViewOwner, LeavesTheTextFieldToThePagesOwner)
+{
+  CFakePlayer player;
+  const auto pages = std::make_shared<CFakePages>();
+  CWebPlayerViewOwner owner(player, pages);
+
+  owner.OnViewTextField(1, WebTextField{});
+  EXPECT_EQ(pages->m_calls, std::vector<std::string>{"text field"});
+  EXPECT_TRUE(player.m_textFields.empty());
+}
+
 TEST(TestWebPlayerViewOwner, EndsThePlayWhenThePageAsksToLeave)
 {
   CFakePlayer player;
@@ -91,6 +140,27 @@ TEST(TestWebPlayerViewOwner, EndsThePlayWhenThePageAsksToLeave)
 
   owner.Detach();
   owner.OnViewExit(1);
+  EXPECT_EQ(player.m_ends, std::vector<bool>{false});
+}
+
+TEST(TestWebPlayerViewOwner, LeavesThePagesToTheirOwner)
+{
+  CFakePlayer player;
+  const auto pages = std::make_shared<CFakePages>();
+  CWebPlayerViewOwner owner(player, pages);
+
+  owner.OnViewCreated(1);
+  owner.OnViewNewDocument(1, "http://example.org/");
+  EXPECT_EQ(owner.OnViewPageRequest(1, "{}"), "answer to {}");
+  EXPECT_EQ(owner.OnViewKey(1, WebKey{}, true, false), WebKeyTarget::HOLD);
+  const std::optional<WebResource> resource = owner.OnViewResourceRequest(1, "orb://player");
+  ASSERT_TRUE(resource.has_value());
+  EXPECT_EQ(resource->body, "orb://player");
+  owner.OnViewClosed(1);
+
+  EXPECT_EQ(pages->m_calls,
+            (std::vector<std::string>{"created", "document http://example.org/", "key", "closed"}));
+  EXPECT_EQ(player.m_calls, 2);
   EXPECT_EQ(player.m_ends, std::vector<bool>{false});
 }
 
@@ -172,4 +242,15 @@ TEST(TestWebPlayerViewOwner, TellsThePlayerWhatThePagePlays)
   owner.Detach();
   owner.OnViewMediaState(1, {false, true, true});
   EXPECT_EQ(player.m_mediaStates.size(), 2U);
+}
+
+TEST(TestWebPlayerViewOwner, TellsThePlayerAndThePagesOwnerWhatThePagePlays)
+{
+  CFakePlayer player;
+  const auto pages = std::make_shared<CFakePages>();
+  CWebPlayerViewOwner owner(player, pages);
+
+  owner.OnViewMediaState(1, {false, true, true});
+  EXPECT_EQ(pages->m_calls, std::vector<std::string>{"media state"});
+  EXPECT_EQ(player.m_mediaStates, (std::vector<WebMediaState>{{false, true, true}}));
 }

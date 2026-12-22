@@ -12,6 +12,7 @@
 #include "ServiceBroker.h"
 #include "URL.h"
 #include "addons/Addon.h"
+#include "addons/addoninfo/AddonType.h"
 #include "addons/kodi-dev-kit/include/kodi/c-api/addon-instance/pvr/pvr_general.h"
 #include "application/ApplicationComponents.h"
 #include "filesystem/File.h"
@@ -77,11 +78,16 @@ std::vector<std::string> HandedContentFilterLists(const std::vector<std::string>
   return handed;
 }
 
-// An application is the same however it starts: the web app of its page, if one is enabled, is
-// its view as the web app opens it, see CPVRGUIHbbTVApplication::Setup().
-WebViewSetup WebAppOfPage(const std::string& url)
+// An application is the same however it starts: the enabled web app that names it, else the one
+// of its page, is its view as the web app opens it, see CPVRGUIHbbTVApplication::Setup().
+WebViewSetup WebAppOfApplication(const std::string& url,
+                                 const std::optional<CPVRHbbTVApplication>& signalled)
 {
-  const std::shared_ptr<ADDON::CAddon> webapp = EnabledWebAppOfPage(url);
+  std::shared_ptr<ADDON::CAddon> webapp;
+  if (signalled)
+    webapp = EnabledWebAppOfHbbTVApplication(signalled->organisationId, signalled->applicationId);
+  if (!webapp)
+    webapp = EnabledWebAppOfPage(url);
   if (!webapp)
     return {};
 
@@ -173,7 +179,7 @@ void CPVRHbbTV::OnPlaybackStopped()
   if (EndChannelTable())
     Clear();
   else
-    CloseApplication();
+    CloseChannelApplication();
 }
 
 bool CPVRHbbTV::EndChannelTable()
@@ -247,7 +253,18 @@ void CPVRHbbTV::Clear()
     m_sections.clear();
     m_autostartDone = false;
   }
-  CloseApplication();
+  CloseChannelApplication();
+}
+
+void CPVRHbbTV::CloseChannelApplication()
+{
+  bool channelApplication = false;
+  {
+    std::unique_lock lock(m_critSection);
+    channelApplication = !m_endApplication;
+  }
+  if (channelApplication)
+    CloseApplication();
 }
 
 bool CPVRHbbTV::HasApplications() const
@@ -285,19 +302,19 @@ std::optional<CPVRHbbTVApplication> CPVRHbbTV::GetAutostartApplication() const
 
 bool CPVRHbbTV::LaunchApplication(const std::string& url)
 {
-  uint32_t organisationId = 0;
+  std::optional<CPVRHbbTVApplication> signalled;
   for (const auto& app : GetApplications())
   {
     if (app.url == url)
     {
-      organisationId = app.organisationId;
+      signalled = app;
       break;
     }
   }
-  return Launch(url, organisationId);
+  return Launch(url, signalled);
 }
 
-bool CPVRHbbTV::Launch(const std::string& url, uint32_t organisationId)
+bool CPVRHbbTV::Launch(const std::string& url, const std::optional<CPVRHbbTVApplication>& signalled)
 {
   if (!Views().HasBackend())
   {
@@ -312,13 +329,14 @@ bool CPVRHbbTV::Launch(const std::string& url, uint32_t organisationId)
     std::unique_lock lock(m_critSection);
     keySystems = m_keySystems;
   }
-  const WebViewSetup webApp = WebAppOfPage(url);
+  const WebViewSetup webApp = WebAppOfApplication(url, signalled);
   auto application = std::make_shared<CPVRGUIHbbTVApplication>(
       url,
       CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
           CSettings::SETTING_PVRPLAYBACK_HBBTVENCRYPTEDMEDIA),
       std::move(keySystems));
-  WebViewSetup setup = application->Setup(StorageProfile(organisationId), webApp);
+  WebViewSetup setup =
+      application->Setup(StorageProfile(signalled ? signalled->organisationId : 0), webApp);
   const std::vector<std::string> lists = ContentFilterLists();
   setup.contentFilterLists.insert(setup.contentFilterLists.begin(), lists.begin(), lists.end());
   Views().WantContentFilterLists(setup.contentFilterLists);
@@ -333,6 +351,24 @@ bool CPVRHbbTV::Launch(const std::string& url, uint32_t organisationId)
   return true;
 }
 
+std::shared_ptr<CPVRGUIHbbTVApplication> CPVRHbbTV::CreateApplication(const std::string& url)
+{
+  CloseApplication();
+
+  std::unique_lock lock(m_critSection);
+  return std::make_shared<CPVRGUIHbbTVApplication>(url, true, m_keySystems, nullptr);
+}
+
+void CPVRHbbTV::RunApplication(WebViewId view,
+                               std::shared_ptr<CPVRGUIHbbTVApplication> application,
+                               std::function<void()> end)
+{
+  std::unique_lock lock(m_critSection);
+  m_view = view;
+  m_application = std::move(application);
+  m_endApplication = std::move(end);
+}
+
 bool CPVRHbbTV::LaunchAutostartApplication()
 {
   const auto app = GetAutostartApplication();
@@ -342,21 +378,28 @@ bool CPVRHbbTV::LaunchAutostartApplication()
     return false;
   }
   CLog::Log(LOGINFO, "Starting HbbTV application '{}'", app->name);
-  return Launch(app->url, app->organisationId);
+  return Launch(app->url, app);
 }
 
 void CPVRHbbTV::CloseApplication()
 {
   WebViewId view = INVALID_WEB_VIEW;
   std::shared_ptr<CPVRGUIHbbTVApplication> application;
+  std::function<void()> end;
   {
     std::unique_lock lock(m_critSection);
     std::swap(view, m_view);
     std::swap(application, m_application);
+    std::swap(end, m_endApplication);
     if (application)
       m_keySystems = application->ReportedKeySystems().value_or(m_keySystems);
   }
-  if (view != INVALID_WEB_VIEW)
+  if (end)
+  {
+    if (Views().IsViewOpen(view))
+      end();
+  }
+  else if (view != INVALID_WEB_VIEW)
     Views().CloseView(view);
   if (application)
     application->ResetBroadcastPresentation();
@@ -382,6 +425,14 @@ std::shared_ptr<CPVRGUIHbbTVApplication> CPVRHbbTV::GetApplication() const
 std::string CPVRHbbTV::StorageProfile(uint32_t organisationId)
 {
   return StringUtils::Format("{}{:08x}", STORAGE_PROFILE_PREFIX, organisationId);
+}
+
+std::string CPVRHbbTV::WebAppStorageProfile(const ADDON::CAddon& webapp)
+{
+  const ADDON::CAddonType* type = webapp.Type(ADDON::AddonType::WEBAPP);
+  const std::optional<uint32_t> organisation =
+      type ? WebAppHbbTVApplicationIds(*type).organisation : std::nullopt;
+  return organisation ? StorageProfile(*organisation) : webapp.ID();
 }
 
 void CPVRHbbTV::ClearStoredData()

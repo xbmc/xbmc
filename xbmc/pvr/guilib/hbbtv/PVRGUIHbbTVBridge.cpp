@@ -809,6 +809,9 @@ CRect CPVRGUIHbbTVApplication::PageRect(const CVideoSettings& videoSettings)
 
 void CPVRGUIHbbTVApplication::ApplyBroadcastPresentation()
 {
+  if (!HasBroadcast())
+    return;
+
   const BroadcastPicture broadcast = m_broadcastView();
   const CRect page = PageRect(broadcast.videoSettings);
   CRect window;
@@ -966,7 +969,7 @@ bool CPVRGUIHbbTVApplication::HandleMethod(const std::string& method,
   }
   if (method == "Broadcast.getComponents")
   {
-    if (ServiceDeselected())
+    if (!HasBroadcast() || ServiceDeselected())
       result = EmptyArray();
     else
       result = Components(static_cast<int>(params["type"].asInteger(COMPONENT_TYPE_ALL)));
@@ -974,13 +977,15 @@ bool CPVRGUIHbbTVApplication::HandleMethod(const std::string& method,
   }
   if (method == "Broadcast.setVideoRectangle")
   {
-    SetVideoRectangle(params["x"].asFloat(), params["y"].asFloat(), params["width"].asFloat(),
-                      params["height"].asFloat());
+    if (HasBroadcast())
+      SetVideoRectangle(params["x"].asFloat(), params["y"].asFloat(), params["width"].asFloat(),
+                        params["height"].asFloat());
     return false;
   }
   if (method == "Broadcast.setPresentationSuspended")
   {
-    SetPresentationSuspended(params["presentationSuspended"].asBoolean());
+    if (HasBroadcast())
+      SetPresentationSuspended(params["presentationSuspended"].asBoolean());
     return false;
   }
   if (method == "Broadcast.getVolume" || method == "Broadcast.setVolume")
@@ -1145,7 +1150,7 @@ std::string CPVRGUIHbbTVApplication::OnViewPageRequest(WebViewId view, const std
     const std::string method = request["method"].asString();
     CVariant result;
     bool known = true;
-    if (IsCurrentChannelRequest(method) && ServiceDeselected())
+    if (IsCurrentChannelRequest(method) && (!HasBroadcast() || ServiceDeselected()))
       response["error"] = "SecurityError";
     else if (HandleMethod(method, request["params"], result, known))
       response["result"] = result;

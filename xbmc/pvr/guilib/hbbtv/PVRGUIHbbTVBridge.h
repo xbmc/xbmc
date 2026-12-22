@@ -39,7 +39,8 @@ namespace PVR
  *
  * Takes the JSON requests the polyfill sends through window.prompt() and returns the JSON
  * responses. Broadcast related calls are mapped onto Kodi's PVR manager, everything else gets a
- * static default answer.
+ * static default answer. An application without a broadcast, such as one a web app starts in a
+ * view of its player, presents no channel, as one that left the broadcast service.
  *
  * Kodi's view settings place the application's page as the picture of its plane. While the page
  * is shown, the broadcast is fitted by its aspect ratio into the rectangle the application gives
@@ -70,6 +71,8 @@ public:
    * \param encryptedMedia whether the application's view offers its pages encrypted media
    * \param keySystems the key systems the view's pages are expected to use until its first
    * document reported them, such as those of the previous application
+   * \param presentBroadcast nullptr for an application without a broadcast, whose view's owner
+   * alone offers it Kodi's video layer
    */
   CPVRGUIHbbTVApplication(std::string url,
                           bool encryptedMedia = true,
@@ -168,6 +171,7 @@ private:
   void DeselectService();
   bool SelectServiceAgain(bool present);
   bool ServiceDeselected() const;
+  bool HasBroadcast() const { return static_cast<bool>(m_presentBroadcast); }
   void NotifyBroadcastPresenting() const;
   void ApplyBroadcastPresentation();
   void ResetPresentation(bool viewGone);

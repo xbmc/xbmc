@@ -10,7 +10,9 @@
 
 #include "web/WebTypes.h"
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -68,6 +70,25 @@ bool WebUplinkSupported();
 //! <encryptedmedia optional="true"/>
 bool WebAppEncryptedMediaOptional(const ADDON::CAddonType& type);
 
+//! \brief Whether a web app's manifest says its pages are HbbTV applications, <hbbtv/>
+bool WebAppIsHbbTVApplication(const ADDON::CAddonType& type);
+
+//! \brief The HbbTV organisation and application of a web app's pages, as its manifest names them in
+//! decimal or, after 0x, in hexadecimal: <hbbtv orgid="..." appid="..."/>
+struct WebAppHbbTVIds
+{
+  std::optional<uint32_t> organisation;
+  std::optional<uint16_t> application;
+};
+
+WebAppHbbTVIds WebAppHbbTVApplicationIds(const ADDON::CAddonType& type);
+
+//! \brief Whether a web app's manifest names the HbbTV application of the organisation: its orgid
+//! with its appid, or its orgid alone for every application of the organisation
+bool WebAppNamesHbbTVApplication(const ADDON::CAddonType& type,
+                                 uint32_t organisation,
+                                 uint16_t application);
+
 //! \brief The text of the first \p element of a web app's manifest whose id is \p id
 std::string WebAppElement(const ADDON::CAddonType& type,
                           const std::string& element,
@@ -107,5 +128,9 @@ std::vector<std::string> WebAppStartUrls(const ADDON::CAddon& webapp);
 
 //! \brief The enabled web app that may start at the page of \p url, if there is one
 std::shared_ptr<ADDON::CAddon> EnabledWebAppOfPage(const std::string& url);
+
+//! \brief The enabled web app that names the HbbTV application of the organisation, if there is one
+std::shared_ptr<ADDON::CAddon> EnabledWebAppOfHbbTVApplication(uint32_t organisation,
+                                                               uint16_t application);
 
 } // namespace KODI::WEB

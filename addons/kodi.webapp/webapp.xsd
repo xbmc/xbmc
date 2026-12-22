@@ -52,6 +52,12 @@
             <xs:attribute name="optional" type="trueOrFalse"/>
           </xs:complexType>
         </xs:element>
+        <xs:element name="hbbtv">
+          <xs:complexType>
+            <xs:attribute name="orgid" type="hbbtvId"/>
+            <xs:attribute name="appid" type="hbbtvId"/>
+          </xs:complexType>
+        </xs:element>
       </xs:choice>
       <xs:attribute name="point" type="simpleIdentifier" use="required"/>
       <xs:attribute name="starturl" type="xs:anyURI"/>
@@ -60,6 +66,11 @@
   <xs:simpleType name="simpleIdentifier">
     <xs:restriction base="xs:string">
       <xs:pattern value="kodi\.webapp"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="hbbtvId">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="0[xX][0-9a-fA-F]{1,8}|[0-9]{1,10}"/>
     </xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="trueOrFalse">
