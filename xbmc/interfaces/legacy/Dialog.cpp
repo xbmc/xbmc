@@ -564,10 +564,11 @@ namespace XBMCAddon
     {
       XBMC_TRACE;
 
-      if (handle && open)
+      std::unique_lock lock(*this);
+      if (handle)
       {
         handle->MarkFinished();
-        open = false;
+        handle = nullptr;
       }
     }
 
@@ -582,23 +583,27 @@ namespace XBMCAddon
 
       CGUIDialogProgressBarHandle* pHandle = pDialog->GetHandle(heading);
 
-      if (handle && open)
-        handle->MarkFinished();
-      handle = pHandle;
-      open = true;
-
       pHandle->SetTitle(heading);
       if (!message.empty())
         pHandle->SetText(message);
+
+      std::unique_lock lock(*this);
+      if (handle)
+        handle->MarkFinished();
+      handle = pHandle;
+      created = true;
     }
 
     void DialogProgressBG::update(int percent, const String& heading, const String& message)
     {
       DelayedCallGuard dcguard(languageHook);
+      std::unique_lock lock(*this);
       CGUIDialogProgressBarHandle* pHandle = handle;
 
-      if (pHandle == NULL)
+      if (!created)
         throw WindowException("Dialog not created.");
+      if (pHandle == NULL)
+        return;
 
       if (percent >= 0 && percent <= 100)
         pHandle->SetPercentage((float)percent);
@@ -611,17 +616,24 @@ namespace XBMCAddon
     void DialogProgressBG::close()
     {
       DelayedCallGuard dcguard(languageHook);
-      if (handle == NULL)
+      std::unique_lock lock(*this);
+
+      if (!created)
         throw WindowException("Dialog not created.");
+      if (!handle)
+        return;
+
       handle->MarkFinished();
-      open = false;
+      handle = nullptr;
     }
 
     bool DialogProgressBG::isFinished()
     {
-      if (handle == NULL)
+      std::unique_lock lock(*this);
+
+      if (!created)
         throw WindowException("Dialog not created.");
-      return handle->IsFinished();
+      return !handle || handle->IsFinished();
     }
 
   }

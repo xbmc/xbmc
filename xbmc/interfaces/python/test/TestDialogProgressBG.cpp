@@ -13,6 +13,7 @@
 #include "guilib/WindowIDs.h"
 #include "guilib/test/TestGUIStubs.h"
 #include "interfaces/legacy/Dialog.h"
+#include "interfaces/legacy/WindowException.h"
 #include "messaging/ApplicationMessenger.h"
 #include "messaging/IMessageTarget.h"
 #include "messaging/ThreadMessage.h"
@@ -32,6 +33,7 @@ using KODI::GUILIB::TEST::CTestGUIComponent;
 using KODI::GUILIB::TEST::CTestWinSystem;
 using XBMCAddon::AddonClass;
 using XBMCAddon::xbmcgui::DialogProgressBG;
+using XBMCAddon::xbmcgui::WindowException;
 
 //! \brief Records the messages the window manager would receive on the GUI thread
 class CRecordingTarget : public IMessageTarget
@@ -48,6 +50,7 @@ class CLoadableProgressBar : public CGUIDialogExtendedProgressBar
 {
 public:
   using CGUIDialogExtendedProgressBar::OnWindowLoaded;
+  using CGUIDialogExtendedProgressBar::UpdateState;
 };
 
 class TestDialogProgressBG : public ::testing::Test
@@ -90,6 +93,9 @@ protected:
            m_target.m_messages.front().dwMessage == static_cast<uint32_t>(TMSG_GUI_DIALOG_OPEN);
   }
 
+  //! \brief Frees the finished handles, as the GUI thread does
+  void FreeFinishedHandles() { m_dialog->UpdateState(0); }
+
 private:
   CTestWinSystem m_winSystem;
   std::unique_ptr<CTestGUIComponent> m_gui;
@@ -119,4 +125,23 @@ TEST_F(TestDialogProgressBG, ReplacedDialogIsNotShownAgain)
 
   progress = AddonClass::Ref<DialogProgressBG>();
   EXPECT_FALSE(SkinLoadOpensTheDialog());
+}
+
+TEST_F(TestDialogProgressBG, ClosedDialogIsLeftAlone)
+{
+  AddonClass::Ref<DialogProgressBG> progress(new DialogProgressBG());
+  EXPECT_THROW(progress->update(50, "title", "text"), WindowException);
+  EXPECT_THROW(progress->isFinished(), WindowException);
+
+  progress->create("title", "text");
+  EXPECT_FALSE(progress->isFinished());
+  progress->close();
+  FreeFinishedHandles();
+
+  EXPECT_NO_THROW(progress->update(50, "title", "text"));
+  EXPECT_TRUE(progress->isFinished());
+  EXPECT_NO_THROW(progress->close());
+
+  progress->create("again", "text");
+  EXPECT_FALSE(progress->isFinished());
 }
