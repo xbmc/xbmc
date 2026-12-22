@@ -1290,9 +1290,8 @@ void CVideoPlayer::OpenDefaultStreams(bool reset)
 
 bool CVideoPlayer::IsDVDTitle() const
 {
-  return m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD) &&
-         std::static_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream)
-                 ->GetSupportedMenuType() == MenuType::NONE;
+  const auto navigator{std::dynamic_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream)};
+  return navigator && navigator->GetSupportedMenuType() == MenuType::NONE;
 }
 
 void CVideoPlayer::ChooseDVDTitleStreams()
@@ -1562,9 +1561,10 @@ void CVideoPlayer::Prepare()
   {
     CLog::Log(LOGINFO, "VideoPlayer: playing a file with menus");
 
-    if (!m_playerOptions.state.empty() && !(m_pInputStream->IsStreamType(DVDSTREAM_TYPE_BLURAY) &&
-                                            m_State.menuType == MenuType::NONE))
-
+    // A title or playlist opened on its own is resumed by its time
+    if (!m_playerOptions.state.empty() && !IsDVDTitle() &&
+        !(m_pInputStream->IsStreamType(DVDSTREAM_TYPE_BLURAY) &&
+          m_State.menuType == MenuType::NONE))
     {
       discStateRestored = ptr->SetState(m_playerOptions.state);
     }
@@ -3236,6 +3236,13 @@ bool CVideoPlayer::UpdateClosingItem(CFileItem& item, bool& closed)
 {
   const bool openedOnPlaylist{IsBlurayPlaylist(item.GetDynPath())};
   UpdateFileItemStreamDetails(item, UpdateStreamDetails::UPDATE_IF_FLAGGED);
+
+  // A DVD's title opened on its own is what played, however short it is if it is the item itself
+  constexpr std::chrono::duration<double, std::milli> SHORT_TITLE{
+      CDVDInputStream::MIN_PLAYLIST_DURATION};
+  const bool isShort{m_State.timeMax > 0.0 && m_State.timeMax <= SHORT_TITLE.count()};
+  if (IsDVDTitle() && (!isShort || CDVDInputStream::IsItemsOwnTitle(item)))
+    return true;
 
   // For blurays/DVDs played through the menu, the last stream may not be the main title
   // In which case get the main title stream details

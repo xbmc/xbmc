@@ -25,6 +25,7 @@
 #include "jobs/JobManager.h"
 #include "language/Language.h"
 #include "language/LanguageTag.h"
+#include "media/MediaType.h"
 #include "messaging/ApplicationMessenger.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
@@ -35,6 +36,7 @@
 #include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
+#include "video/VideoInfoTag.h"
 
 #include <cmath>
 #include <memory>
@@ -169,6 +171,12 @@ public:
     m_SelectionStreams.m_Streams.emplace_back(s);
   }
   void InvokeOpenDefaultStreams() { OpenDefaultStreams(); }
+  void SetStateTime(double time, double timeMax = 0.0)
+  {
+    m_State.time = time;
+    m_State.timeMax = timeMax;
+  }
+  double GetStateTime() const { return m_State.time; }
   void SetCurrentSubtitle(int id, int source)
   {
     m_CurrentSubtitle.id = id;
@@ -1304,6 +1312,49 @@ TEST_F(TestVideoPlayerDVDTitle, AStreamTheTitleLacksIsPassedOver)
   Open(title);
 
   EXPECT_EQ(2, title->m_audio);
+}
+
+// The five minutes a title must last to be taken for the main one are for those a menu plays
+TEST_F(TestVideoPlayerDVDTitle, AShortTitleKeepsWhereItWasLeft)
+{
+  const auto title{std::make_shared<CTestDVDTitle>()};
+  m_player.SetInputStream(title);
+  m_player.SetStateTime(50000.0, 90000.0);
+
+  const std::string path{"dvd://%2fmovies%2fFilm%2f/title/04"};
+  CFileItem closing{path, false};
+  EXPECT_TRUE(m_player.InvokeUpdateClosingItem(closing));
+  EXPECT_EQ(50000.0, m_player.GetStateTime());
+  EXPECT_EQ(path, closing.GetDynPath());
+}
+
+// As for a Blu-ray, a trailer picked from a movie's disc doesn't make the movie watched. It is saved
+// as the movie's file, so the movie plays it from then on.
+TEST_F(TestVideoPlayerDVDTitle, AShortTitleOfAMovieIsNotItsMainTitle)
+{
+  const std::string path{"dvd://%2fmovies%2fFilm%2f/title/04"};
+  CFileItem picked{"/movies/Film/VIDEO_TS/VIDEO_TS.IFO", false};
+  picked.SetDynPath(path);
+  picked.SetProperty(KODI::ITEM::PROPERTY::UNRESOLVED_PATH, picked.GetPath());
+  CFileItem movie{path, false};
+  movie.GetVideoInfoTag()->SetMediaType(KODI::MEDIA::TYPE::MOVIE);
+  CFileItem episode{path, false};
+  episode.GetVideoInfoTag()->SetMediaType(KODI::MEDIA::TYPE::EPISODE);
+
+  constexpr double SHORT{90000.0};
+  constexpr double LONG{5400000.0};
+  const auto timeKept{[this](CFileItem item, double timeMax)
+                      {
+                        m_player.SetInputStream(std::make_shared<CTestDVDTitle>());
+                        m_player.SetStateTime(timeMax, timeMax);
+                        EXPECT_TRUE(m_player.InvokeUpdateClosingItem(item));
+                        return m_player.GetStateTime();
+                      }};
+  EXPECT_EQ(0.0, timeKept(picked, SHORT));
+  EXPECT_EQ(0.0, timeKept(movie, SHORT));
+  EXPECT_EQ(SHORT, timeKept(episode, SHORT));
+  EXPECT_EQ(LONG, timeKept(picked, LONG));
+  EXPECT_EQ(LONG, timeKept(movie, LONG));
 }
 
 namespace

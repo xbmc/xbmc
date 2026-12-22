@@ -13,9 +13,12 @@
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationStackHelper.h"
 #include "cores/VideoPlayer/Interface/InputStreamConstants.h"
+#include "media/MediaType.h"
 #include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
+#include "utils/Variant.h"
 #include "utils/log.h"
+#include "video/VideoInfoTag.h"
 
 #include <algorithm>
 #include <chrono>
@@ -158,6 +161,14 @@ void ProcessMenuPlaylists(std::vector<CDVDInputStream::PlaylistInformation>& pla
   }
 }
 } // namespace
+
+bool CDVDInputStream::IsItemsOwnTitle(const CFileItem& item)
+{
+  const std::string path{item.GetDynPath()};
+  const bool isMovie{item.HasVideoInfoTag() &&
+                     item.GetVideoInfoTag()->GetMediaType() == KODI::MEDIA::TYPE::MOVIE};
+  return !isMovie && item.GetProperty(KODI::ITEM::PROPERTY::UNRESOLVED_PATH).asString(path) == path;
+}
 
 CDVDInputStream::UpdateState CDVDInputStream::UpdateItemFromPlaylistDetails(
     DVDStreamType type,
