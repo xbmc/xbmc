@@ -21,11 +21,14 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/StringUtils.h"
+#include "utils/Variant.h"
 #include "utils/log.h"
 #include "web/WebViewManager.h"
+#include "web/filters/ContentFilterLists.h"
 
 #include <cstdint>
 #include <mutex>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -40,6 +43,32 @@ constexpr std::string_view STORAGE_PROFILE_PREFIX = "hbbtv.";
 CWebViewManager& Views()
 {
   return *CServiceBroker::GetAppComponents().GetComponent<CWebViewManager>();
+}
+
+std::vector<std::string> ContentFilterLists()
+{
+  std::vector<std::string> lists;
+  for (const CVariant& list : CServiceBroker::GetSettingsComponent()->GetSettings()->GetList(
+           CSettings::SETTING_PVRPLAYBACK_HBBTVCONTENTFILTERLISTS))
+    lists.emplace_back(list.asString());
+  return lists;
+}
+
+// A view waits for a list until the backend has its rules, which an application started while a
+// list is fetched the first time, or cannot be fetched, would wait for without end.
+std::vector<std::string> HandedContentFilterLists()
+{
+  std::vector<std::string> handed;
+  for (const std::string& list : ContentFilterLists())
+  {
+    const ContentFilterListState state = Views().GetContentFilterListState(list);
+    if (state == ContentFilterListState::PREPARING || state == ContentFilterListState::PREPARED)
+      handed.emplace_back(list);
+    else
+      CLog::LogFC(LOGWARNING, LOGPVR, "HbbTV application starts without content filter list {}",
+                  list);
+  }
+  return handed;
 }
 } // namespace
 
@@ -84,6 +113,7 @@ void CPVRHbbTV::PrepareEngine(CEvent* cancel)
           CSettings::SETTING_PVRPLAYBACK_ENABLEHBBTV))
     return;
 
+  Views().WantContentFilterLists(ContentFilterLists());
   Views().PrepareEngine(cancel);
 }
 
@@ -249,9 +279,11 @@ bool CPVRHbbTV::Launch(const std::string& url, uint32_t organisationId)
 
   CloseApplication();
 
+  Views().WantContentFilterLists(ContentFilterLists());
   auto application = std::make_shared<CPVRGUIHbbTVApplication>(url);
-  const WebViewId view =
-      Views().OpenView(application->Setup(StorageProfile(organisationId)), application);
+  WebViewSetup setup = application->Setup(StorageProfile(organisationId));
+  setup.contentFilterLists = HandedContentFilterLists();
+  const WebViewId view = Views().OpenView(setup, application);
   if (view == INVALID_WEB_VIEW)
     return false;
 

@@ -9,6 +9,7 @@
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
+#include "settings/lib/SettingDefinitions.h"
 #include "threads/CriticalSection.h"
 #include "threads/Event.h"
 #include "utils/HttpHeader.h"
@@ -223,6 +224,18 @@ TEST(TestContentFilterListExpiry, AResponseToRevalidateOrWithoutCachingHeadersSt
   EXPECT_EQ(HttpExpiresSeconds(HeaderOf("Cache-Control: no-cache, max-age=7200\r\n")), 0);
   EXPECT_EQ(HttpExpiresSeconds(HeaderOf("Cache-Control: max-age=7200, No-Store\r\n")), 0);
   EXPECT_EQ(HttpExpiresSeconds(HeaderOf("Last-Modified: Thu, 01 Jan 2026 12:00:00 GMT\r\n")), 0);
+}
+
+TEST(TestContentFilterListSetting, OffersTheConfiguredLists)
+{
+  std::vector<StringSettingOption> options;
+  std::string current;
+  SettingOptionsContentFilterListsFiller(nullptr, options, current);
+
+  std::vector<std::string> names;
+  for (const StringSettingOption& option : options)
+    names.emplace_back(option.value);
+  EXPECT_EQ(names, (std::vector<std::string>{"easylist", "easyprivacy"}));
 }
 
 TEST_F(TestContentFilterLists, AFetchedListIsConvertedAndHandedOver)
