@@ -171,6 +171,12 @@ public:
     m_SelectionStreams.m_Streams.emplace_back(s);
   }
   void InvokeOpenDefaultStreams() { OpenDefaultStreams(); }
+  int InvokeAddSubtitleFile(const std::string& path) { return AddSubtitleFile(path); }
+  void InvokeUpdateContent()
+  {
+    UpdateContent();
+    UpdateContentState();
+  }
   void SetStateTime(double time, double timeMax = 0.0)
   {
     m_State.time = time;
@@ -1355,6 +1361,79 @@ TEST_F(TestVideoPlayerDVDTitle, AShortTitleOfAMovieIsNotItsMainTitle)
   EXPECT_EQ(SHORT, timeKept(episode, SHORT));
   EXPECT_EQ(LONG, timeKept(picked, LONG));
   EXPECT_EQ(LONG, timeKept(movie, LONG));
+}
+
+namespace
+{
+class TestVideoPlayerDVDTitleSubtitleFile : public TestVideoPlayerDVDTitle
+{
+protected:
+  void SetUp() override
+  {
+    m_file = XBMC_CREATETEMPFILE(".en.srt");
+    ASSERT_NE(nullptr, m_file);
+    const std::string text{"1\n00:00:01,000 --> 00:00:02,000\nText\n\n"};
+    EXPECT_EQ(static_cast<ssize_t>(text.size()), m_file->Write(text.data(), text.size()));
+    m_file->Close();
+    // Found as the disc is opened, so before its streams are known
+    m_index = m_player.InvokeAddSubtitleFile(XBMC_TEMPFILEPATH(m_file));
+    TestVideoPlayerDVDTitle::SetUp();
+  }
+  void TearDown() override
+  {
+    TestVideoPlayerDVDTitle::TearDown();
+    EXPECT_TRUE(XBMC_DELETETEMPFILE(m_file));
+  }
+
+  XFILE::CFile* m_file{nullptr};
+  int m_index{-1};
+};
+} // namespace
+
+TEST_F(TestVideoPlayerDVDTitleSubtitleFile, IsChosenBeforeTheDiscsOwn)
+{
+  SetLanguages("en", "en");
+  const auto title{std::make_shared<CTestDVDTitle>()};
+  Open(title);
+  m_player.InvokeUpdateContent();
+
+  EXPECT_EQ(m_index, m_player.GetSubtitle());
+  EXPECT_EQ(-1, title->m_subtitle);
+  EXPECT_EQ(true, title->m_subtitleOn);
+  EXPECT_TRUE(m_player.GetSubtitleVisible());
+}
+
+// The disc's streams are reported at each seek, and one that has no subtitles has them hidden. One
+// that has some may hide them as well.
+TEST_F(TestVideoPlayerDVDTitleSubtitleFile, IsNotHiddenByTheDisc)
+{
+  SetLanguages("en", "en");
+  const auto title{std::make_shared<CTestDVDTitle>()};
+  Open(title);
+  m_player.InvokeUpdateContent();
+
+  for (const int stream : {-1, 0x80})
+  {
+    SCOPED_TRACE(stream);
+    dvdnav_spu_stream_change_event_t hidden{};
+    hidden.physical_wide = stream;
+    m_player.OnDiscNavResult(&hidden, DVDNAV_SPU_STREAM_CHANGE);
+    EXPECT_EQ(true, title->m_subtitleOn);
+    EXPECT_TRUE(m_player.GetSubtitleVisible());
+  }
+}
+
+TEST_F(TestVideoPlayerDVDTitle, TheDiscHidesItsOwnSubtitles)
+{
+  SetLanguages("en", "en");
+  const auto title{std::make_shared<CTestDVDTitle>()};
+  Open(title);
+  ASSERT_EQ(true, title->m_subtitleOn);
+
+  dvdnav_spu_stream_change_event_t hidden{};
+  hidden.physical_wide = 0x80;
+  m_player.OnDiscNavResult(&hidden, DVDNAV_SPU_STREAM_CHANGE);
+  EXPECT_EQ(false, title->m_subtitleOn);
 }
 
 namespace

@@ -120,6 +120,13 @@ bool IsBlurayPlaylist(const std::string& path)
   return (URIUtils::IsBlurayPath(path) && !URIUtils::IsBlurayMenuPath(path)) ||
          URIUtils::HasExtension(path, ".mpls");
 }
+
+//! A subtitle of a file of its own, rather than of the video played
+bool IsSubtitleFile(int source)
+{
+  return STREAM_SOURCE_MASK(source) == STREAM_SOURCE_DEMUX_SUB ||
+         STREAM_SOURCE_MASK(source) == STREAM_SOURCE_TEXT;
+}
 } // unnamed namespace
 
 /*!
@@ -985,8 +992,8 @@ bool CVideoPlayer::OpenInputStream()
     return false;
   }
 
-  // find any available external subtitles for non dvd files
-  if (!m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD) &&
+  // find any available external subtitles for non dvd files, or for a dvd's title
+  if ((!m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD) || IsDVDTitle()) &&
       !m_pInputStream->IsStreamType(DVDSTREAM_TYPE_PVRMANAGER))
   {
     // find any available external subtitles
@@ -1315,7 +1322,10 @@ void CVideoPlayer::ChooseDVDTitleStreams()
   PredicateSubtitlePriority psp(audioLanguage, settings.m_SubtitleStream);
   for (const auto& stream : m_SelectionStreams.Get(StreamType::SUBTITLE, psp))
   {
-    if (navigator.SetActiveSubtitleStream(stream.id))
+    // The navigator knows only the disc's own
+    if (IsSubtitleFile(stream.source)
+            ? OpenStream(m_CurrentSubtitle, stream.demuxerId, stream.id, stream.source)
+            : navigator.SetActiveSubtitleStream(stream.id))
     {
       if (settings.m_isDefaultVideoSettings.value_or(true) && !psp.relevant(stream))
         visible = false;
@@ -1944,7 +1954,9 @@ void CVideoPlayer::Process()
         m_syncStartPtsWait.reset();
         m_CurrentAudio.Clear();
         m_CurrentVideo.Clear();
-        m_CurrentSubtitle.Clear();
+        // The streams of a DVD's title are chosen once, before it gets here as it starts
+        if (!IsDVDTitle() || !IsSubtitleFile(m_CurrentSubtitle.source))
+          m_CurrentSubtitle.Clear();
         continue;
       }
 
@@ -3738,10 +3750,14 @@ void CVideoPlayer::HandleMessages()
         if(st.source == STREAM_SOURCE_NAV && m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
         {
           std::shared_ptr<CDVDInputStreamNavigator> pStream = std::static_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream);
+          // It is reported again only where it changes, not where a file's was shown over it
+          const bool changes{pStream->GetActiveSubtitleStream() != st.id};
           if(pStream->SetActiveSubtitleStream(st.id))
           {
-            m_dvd.iSelectedSPUStream = -1;
+            if (changes)
+              m_dvd.iSelectedSPUStream = -1;
             CloseStream(m_CurrentSubtitle, false);
+            UpdateContentState(); // It opens only once the disc next shows one
           }
         }
         else if (!st.IsCurrent(m_CurrentSubtitle) || m_CurrentSubtitle.demuxDisabled)
@@ -4454,8 +4470,14 @@ bool CVideoPlayer::GetSubtitleVisible() const
 {
   if (m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
   {
-    std::shared_ptr<CDVDInputStreamNavigator> pStream = std::static_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream);
-    return pStream->IsSubtitleStreamEnabled();
+    std::unique_lock lock(m_content.m_section);
+    const int source{
+        m_content.m_selectionStreams.Get(StreamType::SUBTITLE, m_content.m_subtitleIndex).source};
+    lock.unlock();
+
+    if (!IsSubtitleFile(source))
+      return std::static_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream)
+          ->IsSubtitleStreamEnabled();
   }
 
   return m_VideoPlayerVideo->IsSubtitleEnabled();
@@ -5473,7 +5495,10 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
         int iStream = event->physical_wide;
         bool visible = !(iStream & 0x80);
 
-        SetSubtitleVisibleInternal(visible);
+        // A disc without subtitles has them hidden, which says nothing of a file's. Nor does a title
+        // that hides its own, whereas in a disc's menus it is the user who does.
+        if ((iStream >= 0 && !IsDVDTitle()) || !IsSubtitleFile(m_CurrentSubtitle.source))
+          SetSubtitleVisibleInternal(visible);
 
         if (iStream >= 0)
           m_dvd.iSelectedSPUStream = (iStream & ~0x80);
@@ -6928,8 +6953,10 @@ void CVideoPlayer::UpdateContentState()
                                                             -1, nav->GetActiveAudioStream());
 
     // only update the subtitle index in libdvdnav if the subtitle is provided by the dvd itself,
-    // i.e. for external subtitles the index is always greater than the subtitlecount in dvdnav
-    if (m_content.m_subtitleIndex < nav->GetSubTitleStreamCount())
+    // i.e. for external subtitles added while playing the index is always greater than the
+    // subtitlecount in dvdnav, and those of a title come before the dvd's
+    if (!IsSubtitleFile(m_CurrentSubtitle.source) &&
+        m_content.m_subtitleIndex < nav->GetSubTitleStreamCount())
     {
       m_content.m_subtitleIndex = m_SelectionStreams.TypeIndexOf(
           StreamType::SUBTITLE, STREAM_SOURCE_NAV, -1, nav->GetActiveSubtitleStream());

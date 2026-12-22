@@ -2699,12 +2699,13 @@ CVideoInfoScanner::~CVideoInfoScanner()
       }
       else if (movieDetails.HasNFOStreamDetails())
         CLog::LogF(LOGDEBUG, "Filestream details from NFO file for {}", CURL::GetRedacted(path));
-      else if (URIUtils::IsBlurayPath(path) || URIUtils::IsBDFile(path))
+      else if (URIUtils::IsDiscUrl(path) || URIUtils::IsBDFile(path))
       {
-        // A bluray's streams are read from its playlist, so it isn't probed, but the player loads
-        // its external subtitles too. A dvd's aren't looked for, as the player loads none.
+        // A disc's streams are read from its playlist or title, so it isn't probed, but the player
+        // loads its external subtitles too. Those of a dvd known by its own file aren't looked for,
+        // as that plays its menu, for which the player loads none.
         CDVDFileInfo::AddExternalSubtitles(*pItem, movieDetails.m_streamDetails, listingFlags);
-        CLog::LogF(LOGDEBUG, "Filestream details from the playlist of bluray {}",
+        CLog::LogF(LOGDEBUG, "Filestream details from the playlist or title of disc {}",
                    CURL::GetRedacted(path));
       }
       else if (const std::string firstPart{URIUtils::IsStack(path)
