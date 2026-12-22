@@ -17,6 +17,8 @@
 #include "utils/StringUtils.h"
 #include "utils/Variant.h"
 
+#include <algorithm>
+#include <limits>
 #include <set>
 #include <stdlib.h>
 #include <string.h>
@@ -74,9 +76,14 @@ namespace JSONRPC
       if (size < 0)
         size = 0;
 
-      start = (int)parameterObject["limits"]["start"].asInteger();
-      end   = (int)parameterObject["limits"]["end"].asInteger();
-      end = (end <= 0 || end > size) ? size : end;
+      // The schema allows any non-negative integer, so read as int64 and clamp
+      // before narrowing: an unbounded value must not wrap negative and index
+      // outside the window (a negative start reaches CFileItemList::Get as -1)
+      const int64_t requestedStart = parameterObject["limits"]["start"].asInteger();
+      const int64_t requestedEnd = parameterObject["limits"]["end"].asInteger();
+
+      start = static_cast<int>(std::clamp<int64_t>(requestedStart, 0, size));
+      end = (requestedEnd <= 0 || requestedEnd > size) ? size : static_cast<int>(requestedEnd);
       start = start > end ? end : start;
 
       result["limits"]["start"] = start;
@@ -111,8 +118,12 @@ namespace JSONRPC
 
     static void ParseLimits(const CVariant &parameterObject, int &limitStart, int &limitEnd)
     {
-      limitStart = (int)parameterObject["limits"]["start"].asInteger();
-      limitEnd = (int)parameterObject["limits"]["end"].asInteger();
+      // Clamp before narrowing for the same reason as HandleLimits; the database
+      // layers take these as LIMIT/OFFSET and guard on limitStart > 0
+      limitStart = static_cast<int>(std::clamp<int64_t>(parameterObject["limits"]["start"].asInteger(),
+                                                       0, std::numeric_limits<int>::max()));
+      limitEnd = static_cast<int>(std::clamp<int64_t>(parameterObject["limits"]["end"].asInteger(),
+                                                     0, std::numeric_limits<int>::max()));
     }
 
     /*!

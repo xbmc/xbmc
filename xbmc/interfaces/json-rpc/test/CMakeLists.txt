@@ -6,6 +6,7 @@ set(SOURCES TestAddonsExecuteAddon.cpp
             TestJSONRPCPermission.cpp
             TestJSONRPCStatus.cpp
             TestJSONServiceDescription.cpp
+            TestJSONUtils.cpp
             TestPVREpgFields.cpp
             TestPlayerOpenDirectory.cpp
             TestSetConfiguration.cpp

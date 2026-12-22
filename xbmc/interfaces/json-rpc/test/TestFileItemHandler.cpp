@@ -7,9 +7,11 @@
  */
 
 #include "FileItem.h"
+#include "FileItemList.h"
 #include "ThumbLoader.h"
 #include "interfaces/json-rpc/FileItemHandler.h"
 #include "media/MediaType.h"
+#include "utils/JSONVariantParser.h"
 #include "utils/Variant.h"
 #include "video/VideoInfoTag.h"
 
@@ -33,6 +35,17 @@ public:
                                        const CVariant& fields)
   {
     return HandleWith(item, fields);
+  }
+
+  static void HandleList(const char* ID,
+                         bool allowFile,
+                         const char* resultname,
+                         CFileItemList& items,
+                         const CVariant& parameterObject,
+                         CVariant& result,
+                         int size)
+  {
+    HandleFileItemList(ID, allowFile, resultname, items, parameterObject, result, size);
   }
 
 private:
@@ -75,4 +88,20 @@ TEST(TestFileItemHandler, FieldsComeFromTheListGivenRatherThanFromTheParameters)
 
   EXPECT_EQ("file", object["filetype"].asString());
   EXPECT_EQ(DEFAULT_VERSION, object["file"].asString());
+}
+
+TEST(TestFileItemHandler, AStartBeyondTheListIsClampedInsteadOfWrappingNegative)
+{
+  // limits.start has no schema maximum; an unbounded value must not wrap negative
+  // and index before the first item (CFileItemList::Get(-1) is null, not an error)
+  CVariant parameterObject;
+  ASSERT_TRUE(CJSONVariantParser::Parse(R"({"limits":{"start":4294967295}})", parameterObject));
+
+  CFileItemList items;
+  CVariant result;
+  CTestFileItemHandler::HandleList("id", true, "files", items, parameterObject, result, 0);
+
+  EXPECT_EQ(0, result["limits"]["start"].asInteger());
+  EXPECT_EQ(0, result["limits"]["end"].asInteger());
+  EXPECT_EQ(0, result["limits"]["total"].asInteger());
 }
