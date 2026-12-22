@@ -22,7 +22,9 @@
 #include "web/test/FakePageLayer.h"
 #include "web/test/FakeWebBackend.h"
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -127,6 +129,54 @@ TEST_F(TestWebApp, AnAppThatCanDoWithoutEncryptedMediaGetsItOnceAllowed)
   ASSERT_TRUE(webapp->UpdateSettingBool(SETTING_ENCRYPTED_MEDIA, true));
   ASSERT_TRUE(WebAppViewSetup(*webapp, setup, failed));
   EXPECT_TRUE(setup.encryptedMedia);
+}
+
+TEST_F(TestWebApp, AnAppSaysWhetherItsPagesAreHbbTVApplications)
+{
+  EXPECT_TRUE(WebAppIsHbbTVApplication(
+      *WebApp(R"xml(<extension point="kodi.webapp"><hbbtv/></extension>)xml")
+           ->Type(ADDON::AddonType::WEBAPP)));
+  EXPECT_FALSE(WebAppIsHbbTVApplication(
+      *WebApp(R"xml(<extension point="kodi.webapp"/>)xml")->Type(ADDON::AddonType::WEBAPP)));
+}
+
+TEST_F(TestWebApp, AnHbbTVAppNamesItsOrganisationAndApplication)
+{
+  const auto named = WebApp(R"xml(<extension point="kodi.webapp">
+    <hbbtv orgid="0x13" appid="10"/>
+  </extension>)xml");
+  const ADDON::CAddonType& type = *named->Type(ADDON::AddonType::WEBAPP);
+  EXPECT_TRUE(WebAppIsHbbTVApplication(type));
+  EXPECT_EQ(std::optional<uint32_t>(0x13), WebAppHbbTVApplicationIds(type).organisation);
+  EXPECT_EQ(std::optional<uint16_t>(10), WebAppHbbTVApplicationIds(type).application);
+  EXPECT_TRUE(WebAppNamesHbbTVApplication(type, 0x13, 10));
+  EXPECT_FALSE(WebAppNamesHbbTVApplication(type, 0x13, 11));
+  EXPECT_FALSE(WebAppNamesHbbTVApplication(type, 0x14, 10));
+
+  const auto organisation = WebApp(R"xml(<extension point="kodi.webapp">
+    <hbbtv orgid="19"/>
+  </extension>)xml");
+  const ADDON::CAddonType& organisationType = *organisation->Type(ADDON::AddonType::WEBAPP);
+  EXPECT_EQ(std::optional<uint32_t>(19), WebAppHbbTVApplicationIds(organisationType).organisation);
+  EXPECT_FALSE(WebAppHbbTVApplicationIds(organisationType).application.has_value());
+  EXPECT_TRUE(WebAppNamesHbbTVApplication(organisationType, 19, 0));
+  EXPECT_TRUE(WebAppNamesHbbTVApplication(organisationType, 19, 0xffff));
+  EXPECT_FALSE(WebAppNamesHbbTVApplication(organisationType, 20, 0));
+
+  const auto application = WebApp(R"xml(<extension point="kodi.webapp">
+    <hbbtv appid="10"/>
+  </extension>)xml");
+  const ADDON::CAddonType& applicationType = *application->Type(ADDON::AddonType::WEBAPP);
+  EXPECT_FALSE(WebAppHbbTVApplicationIds(applicationType).organisation.has_value());
+  EXPECT_FALSE(WebAppNamesHbbTVApplication(applicationType, 0, 10));
+  EXPECT_FALSE(WebAppNamesHbbTVApplication(applicationType, 0x13, 10));
+
+  const auto invalid = WebApp(R"xml(<extension point="kodi.webapp">
+    <hbbtv orgid="0x" appid="70000"/>
+  </extension>)xml");
+  const WebAppHbbTVIds none = WebAppHbbTVApplicationIds(*invalid->Type(ADDON::AddonType::WEBAPP));
+  EXPECT_FALSE(none.organisation.has_value());
+  EXPECT_FALSE(none.application.has_value());
 }
 
 TEST_F(TestWebApp, AnAppPlaysVideoDecodedInSoftwareOnceAllowed)

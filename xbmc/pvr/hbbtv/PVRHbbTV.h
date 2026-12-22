@@ -14,6 +14,7 @@
 #include "web/WebTypes.h"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -22,6 +23,11 @@
 
 class CEvent;
 class CFileItem;
+
+namespace ADDON
+{
+class CAddon;
+}
 
 namespace PVR
 {
@@ -39,7 +45,8 @@ public:
   //! Take over the applications of one AIT section. A new table version replaces all sections.
   void OnSection(const CAITSection& section);
 
-  //! Forget the applications and terminate a running one. Called when the AIT stream closes.
+  //! Forget the applications and terminate a running one the channel started. Called when the AIT
+  //! stream closes.
   void Clear();
 
   //! Playback of a new item started, its picture is not settled yet.
@@ -69,6 +76,21 @@ public:
   //! Start the autostart application of the playing channel, if there is one.
   bool LaunchAutostartApplication();
 
+  /*!
+   * An application at the given URL without a broadcast, such as a web app's, for a view another
+   * feature opens and closes, see RunApplication(). Closes the running application.
+   */
+  std::shared_ptr<CPVRGUIHbbTVApplication> CreateApplication(const std::string& url);
+
+  /*!
+   * The application of CreateApplication() runs in the view, as the running application, which no
+   * channel closes.
+   * \param end ends the view's owner, which closes the view, where the application is closed
+   */
+  void RunApplication(KODI::WEB::WebViewId view,
+                      std::shared_ptr<CPVRGUIHbbTVApplication> application,
+                      std::function<void()> end);
+
   void CloseApplication();
   bool IsApplicationRunning() const;
 
@@ -81,6 +103,10 @@ public:
   //! Cookies, storage and cache of the applications of one broadcaster organisation.
   static std::string StorageProfile(uint32_t organisationId);
 
+  //! The storage profile of a web app whose pages are HbbTV applications: that of its
+  //! organisation's applications where its manifest names the organisation, else its own.
+  static std::string WebAppStorageProfile(const ADDON::CAddon& webapp);
+
   //! Close the running application and discard the data of every broadcaster organisation's
   //! applications.
   void ClearStoredData();
@@ -88,9 +114,11 @@ public:
 private:
   void TakeSection(const CAITSection& section, std::optional<unsigned int> channelTable);
   bool EndChannelTable();
+  void CloseChannelApplication();
   void LoadChannelTable(const std::string& url, unsigned int channelTable);
   void Autostart();
-  bool Launch(const std::string& url, uint32_t organisationId);
+  //! \param signalled the application as the AIT signals it, if it does
+  bool Launch(const std::string& url, const std::optional<CPVRHbbTVApplication>& signalled);
 
   mutable CCriticalSection m_critSection;
   //! Counts the XML AITs of channels, so that one loaded for a channel no longer playing is dropped
@@ -102,6 +130,8 @@ private:
   std::map<uint8_t, std::vector<CPVRHbbTVApplication>> m_sections;
   KODI::WEB::WebViewId m_view{KODI::WEB::INVALID_WEB_VIEW};
   std::shared_ptr<CPVRGUIHbbTVApplication> m_application;
+  //! Ends the owner of the running application's view, for one that runs without the channel
+  std::function<void()> m_endApplication;
   //! What the last application's documents reported, expected of the next one's
   std::vector<KODI::WEB::WebKeySystem> m_keySystems;
 };
