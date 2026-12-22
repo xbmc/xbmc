@@ -12,6 +12,7 @@
 #include "input/keyboard/KeyboardTypes.h"
 #include "threads/CriticalSection.h"
 #include "threads/SharedSection.h"
+#include "utils/Digest.h"
 #include "utils/log.h"
 #include "web/WebMediaReports.h"
 #include "windowing/WinSystem.h"
@@ -24,7 +25,9 @@
 #include <map>
 #include <mutex>
 #include <shared_mutex>
+#include <string>
 #include <utility>
+#include <vector>
 
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
@@ -105,6 +108,11 @@ public:
   // window and shows the top layer.
   NSMutableArray<KodiWebView*>* m_views{[NSMutableArray new]};
   WKWebView* m_warmupView{nil};
+  // Main thread only. Shared content filter lists by name: the identifier of the rules compiled
+  // last, of the rules being compiled, and what waits for a list that is not compiled yet.
+  std::map<std::string, std::string> m_ruleLists;
+  std::map<std::string, std::string> m_ruleListsCompiling;
+  std::map<std::string, std::vector<void (^)(WKContentRuleList*)>> m_ruleListWaiters;
 
 private:
   CSharedSection m_observerSection;
@@ -1027,6 +1035,162 @@ void ShowTopLayerOfLastView(const std::shared_ptr<CWebBackendOSXState>& state)
 {
   SetTopLayerSink(state->m_views.lastObject.topLayerView);
 }
+
+std::string SharedRuleListPrefix(const std::string& name)
+{
+  return "list." + name + ".";
+}
+
+// The store keeps compiled rules across runs, under an identifier of their content: rules are
+// compiled once.
+NSString* RuleListIdentifier(const std::string& prefix, const std::string& rules)
+{
+  return ToNSString(prefix +
+                    KODI::UTILITY::CDigest::Calculate(KODI::UTILITY::CDigest::Type::SHA256, rules));
+}
+
+void RemoveOtherRuleLists(NSString* prefix, NSString* kept)
+{
+  WKContentRuleListStore* store = WKContentRuleListStore.defaultStore;
+  [store getAvailableContentRuleListIdentifiers:^(NSArray<NSString*>* identifiers) {
+    for (NSString* identifier in identifiers)
+    {
+      if ([identifier hasPrefix:prefix] && ![identifier isEqualToString:kept])
+        [store removeContentRuleListForIdentifier:identifier
+                                completionHandler:^(NSError* error){
+                                }];
+    }
+  }];
+}
+
+void CompileRuleList(NSString* identifier,
+                     NSString* rules,
+                     void (^done)(WKContentRuleList* list, NSError* error))
+{
+  WKContentRuleListStore* store = WKContentRuleListStore.defaultStore;
+  [store lookUpContentRuleListForIdentifier:identifier
+                          completionHandler:^(WKContentRuleList* list, NSError* error) {
+                            if (list)
+                            {
+                              done(list, nil);
+                              return;
+                            }
+                            [store compileContentRuleListForIdentifier:identifier
+                                                encodedContentRuleList:rules
+                                                     completionHandler:done];
+                          }];
+}
+
+// Calls back with the shared list once it is compiled; a list not handed to the backend yet is
+// waited for.
+void WhenRuleListCompiled(const std::shared_ptr<CWebBackendOSXState>& state,
+                          const std::string& name,
+                          void (^ready)(WKContentRuleList* list))
+{
+  const auto compiled = state->m_ruleLists.find(name);
+  if (state->m_ruleListsCompiling.contains(name) || compiled == state->m_ruleLists.end())
+  {
+    state->m_ruleListWaiters[name].push_back(ready);
+    return;
+  }
+  [WKContentRuleListStore.defaultStore
+      lookUpContentRuleListForIdentifier:ToNSString(compiled->second)
+                       completionHandler:^(WKContentRuleList* list, NSError* error) {
+                         ready(list);
+                       }];
+}
+
+void ResolveRuleListWaiters(const std::shared_ptr<CWebBackendOSXState>& state,
+                            const std::string& name)
+{
+  const auto waiters = state->m_ruleListWaiters.find(name);
+  if (waiters == state->m_ruleListWaiters.end())
+    return;
+
+  const std::vector<void (^)(WKContentRuleList*)> ready = std::move(waiters->second);
+  state->m_ruleListWaiters.erase(waiters);
+  for (const auto& call : ready)
+  {
+    if (state->m_ruleLists.contains(name))
+      WhenRuleListCompiled(state, name, call);
+    else
+      call(nil);
+  }
+}
+
+void RuleListCompiled(const std::shared_ptr<CWebBackendOSXState>& state,
+                      const std::string& name,
+                      NSString* identifier,
+                      WKContentRuleList* list,
+                      NSError* error)
+{
+  const auto compiling = state->m_ruleListsCompiling.find(name);
+  if (compiling == state->m_ruleListsCompiling.end() || compiling->second != ToString(identifier))
+    return;
+
+  state->m_ruleListsCompiling.erase(compiling);
+  if (list)
+  {
+    state->m_ruleLists[name] = ToString(identifier);
+    RemoveOtherRuleLists(ToNSString(SharedRuleListPrefix(name)), identifier);
+  }
+  else
+  {
+    CLog::Log(LOGERROR, "CWebBackendOSX: content filter list {}: {}", name,
+              ToString(error.localizedDescription));
+  }
+
+  const bool prepared = state->m_ruleLists.contains(name);
+  state->Notify([name, prepared](IWebBackendObserver& observer)
+                { observer.OnContentFilterListPrepared(name, prepared); });
+  ResolveRuleListWaiters(state, name);
+}
+
+// Adds the view's own filters and the shared lists it names to its content, then calls back.
+void ApplyContentFilters(const std::shared_ptr<CWebBackendOSXState>& state,
+                         KodiWebView* webView,
+                         const WebViewSetup& setup,
+                         void (^applied)())
+{
+  WKUserContentController* content = webView.webView.configuration.userContentController;
+  const WebViewId view = webView.viewId;
+  __block size_t pending = 1;
+  void (^add)(WKContentRuleList*) = ^(WKContentRuleList* list) {
+    if (list)
+      [content addContentRuleList:list];
+    if (--pending == 0)
+      applied();
+  };
+
+  for (const std::string& name : setup.contentFilterLists)
+  {
+    ++pending;
+    const std::string list = name;
+    WhenRuleListCompiled(state, list, ^(WKContentRuleList* compiled) {
+      if (!compiled)
+        CLog::Log(LOGERROR, "CWebBackendOSX: view {}: content filter list {} not applied", view,
+                  list);
+      add(compiled);
+    });
+  }
+
+  for (const WebContentFilter& filter : setup.contentFilters)
+  {
+    ++pending;
+    const std::string prefix = "app." + setup.storageProfile + "." + filter.name + ".";
+    NSString* identifier = RuleListIdentifier(prefix, filter.rules);
+    CompileRuleList(identifier, ToNSString(filter.rules),
+                    ^(WKContentRuleList* list, NSError* error) {
+                      if (list)
+                        RemoveOtherRuleLists(ToNSString(prefix), identifier);
+                      else
+                        CLog::Log(LOGERROR, "CWebBackendOSX: view {}: content filter {}: {}", view,
+                                  prefix, ToString(error.localizedDescription));
+                      add(list);
+                    });
+  }
+  add(nil);
+}
 } // unnamed namespace
 
 CWebBackendOSX::CWebBackendOSX() : m_state(std::make_shared<CWebBackendOSXState>())
@@ -1123,12 +1287,18 @@ void CWebBackendOSX::OpenView(WebViewId view, const WebViewSetup& setup)
       return;
     }
 
-    [state->m_views addObject:[[KodiWebView alloc] initWithState:state
-                                                            view:view
-                                                           setup:viewSetup
-                                                          parent:parent]];
+    KodiWebView* webView = [[KodiWebView alloc] initWithState:state
+                                                         view:view
+                                                        setup:viewSetup
+                                                       parent:parent];
+    [state->m_views addObject:webView];
     ShowTopLayerOfLastView(state);
-    state->Notify([view](IWebBackendObserver& observer) { observer.OnViewCreated(view); });
+    // the page loads only after OnViewCreated(), by then with its content filters
+    __weak KodiWebView* created = webView;
+    ApplyContentFilters(state, webView, viewSetup, ^{
+      if ([state->m_views containsObject:created])
+        state->Notify([view](IWebBackendObserver& observer) { observer.OnViewCreated(view); });
+    });
   });
 }
 
@@ -1272,12 +1442,36 @@ void CWebBackendOSX::ClearStorage(const std::string& profile)
 
 void CWebBackendOSX::SetContentFilterList(const std::string& name, const std::string& file)
 {
-  if (file.empty())
-    return;
+  const auto state = m_state;
+  const std::string list = name;
+  NSString* path = ToNSString(file);
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (path.length == 0)
+    {
+      state->m_ruleLists.erase(list);
+      state->m_ruleListsCompiling.erase(list);
+      RemoveOtherRuleLists(ToNSString(SharedRuleListPrefix(list)), nil);
+      ResolveRuleListWaiters(state, list);
+      return;
+    }
 
-  CLog::Log(LOGWARNING, "CWebBackendOSX: content filter list {} cannot be applied", name);
-  m_state->Notify([name](IWebBackendObserver& observer)
-                  { observer.OnContentFilterListPrepared(name, false); });
+    NSError* error = nil;
+    NSString* rules = [NSString stringWithContentsOfFile:path
+                                                encoding:NSUTF8StringEncoding
+                                                   error:&error];
+    if (!rules)
+    {
+      state->m_ruleListsCompiling[list] = std::string();
+      RuleListCompiled(state, list, nil, nil, error);
+      return;
+    }
+
+    NSString* identifier = RuleListIdentifier(SharedRuleListPrefix(list), ToString(rules));
+    state->m_ruleListsCompiling[list] = ToString(identifier);
+    CompileRuleList(identifier, rules, ^(WKContentRuleList* compiled, NSError* compileError) {
+      RuleListCompiled(state, list, identifier, compiled, compileError);
+    });
+  });
 }
 
 std::unique_ptr<IWebBackend> KODI::WEB::CreateWebBackend()
