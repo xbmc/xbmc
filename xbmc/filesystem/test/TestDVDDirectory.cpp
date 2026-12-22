@@ -1,0 +1,202 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#include "DVDTestDisc.h"
+#include "FileItem.h"
+#include "FileItemList.h"
+#include "ServiceBroker.h"
+#include "URL.h"
+#include "filesystem/Directory.h"
+#include "filesystem/DiscCache.h"
+#include "filesystem/File.h"
+#include "utils/StreamDetails.h"
+#include "utils/URIUtils.h"
+#include "video/VideoInfoTag.h"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+using namespace XFILE;
+using namespace XFILE::DVD::TEST;
+
+namespace
+{
+//! A chain of one cell, playing the title set's first audio stream and first sub-picture stream
+ChainEntry OneCell(unsigned int title, unsigned int vobId, uint32_t time)
+{
+  return {.title = title,
+          .entry = true,
+          .time = time,
+          .programs = {1},
+          .cells = {{.time = time, .vobId = vobId, .cellId = 1}},
+          .audio = {0x8000},
+          .subpictures = {0x80000000}};
+}
+
+class TestDVDDirectory : public ::testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    m_previousCache = CServiceBroker::GetDiscCache();
+    CServiceBroker::RegisterDiscCache(std::make_shared<CDiscCache>());
+
+    // A movie of 100 minutes, the same again, an extra of 10, and half a second of a logo
+    const uint32_t movie{Time(1, 40, 0, 0)};
+    m_disc = WriteDisc({{"VIDEO_TS.IFO", VideoManagerIfo(1, {{1, 1}, {1, 2}, {1, 3}, {1, 4}})},
+                        {"VTS_01_0.IFO", TitleSetIfo({{{1, 1}}, {{2, 1}}, {{3, 1}}, {{4, 1}}},
+                                                     {OneCell(1, 1, movie), OneCell(2, 1, movie),
+                                                      OneCell(3, 2, Time(0, 10, 0, 0)),
+                                                      OneCell(4, 3, Time(0, 0, 0, 12))})}});
+    m_url = URIUtils::GetDiscPath(URIUtils::AddFileToFolder(m_disc, "VIDEO_TS", "VIDEO_TS.IFO"));
+  }
+
+  void TearDown() override
+  {
+    CDirectory::RemoveRecursive(m_disc);
+    if (m_previousCache)
+      CServiceBroker::RegisterDiscCache(m_previousCache);
+    else
+      CServiceBroker::UnregisterDiscCache();
+  }
+
+  //! The titles listed for a path of the disc
+  std::vector<int> List(const std::string& path)
+  {
+    m_items.Clear();
+    m_listed = CDirectory::GetDirectory(m_url + path, m_items, "", DIR_FLAG_BYPASS_CACHE);
+    std::vector<int> titles;
+    for (const auto& item : m_items)
+    {
+      if (const int title{URIUtils::GetDiscTitleFromPath(item->GetPath())}; title >= 0)
+        titles.emplace_back(title);
+    }
+    return titles;
+  }
+
+  std::string m_disc;
+  std::string m_url;
+  CFileItemList m_items;
+  bool m_listed{false};
+
+private:
+  std::shared_ptr<CDiscCache> m_previousCache;
+};
+
+using Titles = std::vector<int>;
+} // namespace
+
+TEST_F(TestDVDDirectory, TheMovieIsListedWithItsStreams)
+{
+  ASSERT_EQ(Titles({1}), List("root/main"));
+  EXPECT_EQ(m_url + "title/01", m_items[0]->GetPath());
+
+  const CVideoInfoTag& tag{*m_items[0]->GetVideoInfoTag()};
+  EXPECT_EQ(6000U, tag.GetDuration());
+  const CStreamDetails& streams{tag.m_streamDetails};
+  EXPECT_EQ("mpeg2", streams.GetVideoCodec());
+  EXPECT_EQ(576, streams.GetVideoHeight());
+  EXPECT_EQ(6000, streams.GetVideoDuration());
+  // Only those the title offers of the title set's
+  ASSERT_EQ(1, streams.GetAudioStreamCount());
+  EXPECT_EQ("ac3", streams.GetAudioCodec());
+  EXPECT_EQ(6, streams.GetAudioChannels());
+  EXPECT_EQ("en", streams.GetAudioLanguage().ToString());
+  ASSERT_EQ(1, streams.GetSubtitleStreamCount());
+  EXPECT_EQ("fr", streams.GetSubtitleLanguage().ToString());
+}
+
+// The second title is the first again, and the fourth is too short to be anything
+TEST_F(TestDVDDirectory, TitlesThatAreNoneOfTheirOwnAreLeftOut)
+{
+  EXPECT_EQ(Titles({1, 3}), List("root/titles/all"));
+  EXPECT_EQ(m_url + "menu", m_items[m_items.Size() - 1]->GetPath());
+  EXPECT_EQ(Titles({3}), List("root/extras/titles"));
+}
+
+TEST_F(TestDVDDirectory, ATitleIsListedByItsNumber)
+{
+  EXPECT_EQ(Titles({3}), List("title/03"));
+  EXPECT_EQ(600U, m_items[0]->GetVideoInfoTag()->GetDuration());
+  EXPECT_EQ(1, m_items[0]->GetVideoInfoTag()->m_streamDetails.GetAudioStreamCount());
+
+  // One left out of the lists can still have been stored, or be named by an nfo
+  EXPECT_EQ(Titles({2}), List("title/02"));
+
+  EXPECT_EQ(Titles{}, List("title/05"));
+  EXPECT_FALSE(m_listed);
+  EXPECT_EQ(Titles{}, List("title/00"));
+  EXPECT_FALSE(m_listed);
+  EXPECT_EQ(Titles{}, List("menu"));
+  EXPECT_FALSE(m_listed);
+}
+
+TEST_F(TestDVDDirectory, ATitleIsListedByItsNumberWhereTheDiscHasNoneToListOtherwise)
+{
+  WriteDisc({{"VIDEO_TS.IFO", VideoManagerIfo(1, {{1, 1}})},
+             {"VTS_01_0.IFO", TitleSetIfo({{{1, 1}}}, {OneCell(1, 1, Time(0, 0, 0, 12))})}});
+
+  EXPECT_EQ(Titles{}, List("root/titles/all"));
+  EXPECT_EQ(Titles({1}), List("title/01"));
+}
+
+TEST_F(TestDVDDirectory, WhatWasReadIsKept)
+{
+  EXPECT_EQ(Titles({1}), List("root/main"));
+  CDirectory::RemoveRecursive(URIUtils::AddFileToFolder(m_disc, "VIDEO_TS"));
+  EXPECT_EQ(Titles({1, 3}), List("root/titles/all"));
+}
+
+TEST_F(TestDVDDirectory, ADiscThatCannotBeReadListsNothing)
+{
+  CDirectory::RemoveRecursive(URIUtils::AddFileToFolder(m_disc, "VIDEO_TS"));
+  EXPECT_EQ(Titles{}, List("root/main"));
+  EXPECT_FALSE(m_listed);
+  EXPECT_EQ(Titles{}, List("title/01"));
+  EXPECT_FALSE(m_listed);
+}
+
+// The path of an image doesn't tell its type, so what it was cached as is not taken for the other's
+TEST_F(TestDVDDirectory, WhatWasReadAsABlurayIsNotTheDvds)
+{
+  PlaylistMap playlists;
+  playlists[7].playlist = 7;
+  CServiceBroker::GetDiscCache()->SetMaps(CURL{m_url}.GetHostName(),
+                                          ::UTILS::DISCS::DiscType::BLURAY, playlists, {}, {});
+  EXPECT_EQ(Titles({1}), List("root/main"));
+}
+
+TEST_F(TestDVDDirectory, TheDriveHasNothingToList)
+{
+  CFileItemList items;
+  EXPECT_FALSE(CDirectory::GetDirectory("dvd://", items, "", DIR_FLAG_BYPASS_CACHE));
+  EXPECT_FALSE(CDirectory::GetDirectory("dvd://1", items, "", DIR_FLAG_BYPASS_CACHE));
+}
+
+TEST_F(TestDVDDirectory, ATitleExistsWhereItsDiscDoesButIsNoFileToOpen)
+{
+  for (const char* path : {"title/01", "menu"})
+  {
+    EXPECT_TRUE(CFile::Exists(m_url + path)) << path;
+    struct __stat64 disc = {};
+    struct __stat64 title = {};
+    ASSERT_EQ(0, CFile::Stat(URIUtils::GetDiscFile(m_url), &disc));
+    ASSERT_EQ(0, CFile::Stat(m_url + path, &title)) << path;
+    EXPECT_EQ(disc.st_size, title.st_size) << path;
+    CFile file;
+    EXPECT_FALSE(file.Open(m_url + path)) << path;
+    EXPECT_FALSE(CFile::Delete(m_url + path)) << path;
+  }
+  EXPECT_FALSE(CFile::Exists(m_url + "root/main"));
+
+  CDirectory::RemoveRecursive(URIUtils::AddFileToFolder(m_disc, "VIDEO_TS"));
+  EXPECT_FALSE(CFile::Exists(m_url + "title/01"));
+}

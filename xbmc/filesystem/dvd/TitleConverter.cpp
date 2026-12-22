@@ -9,6 +9,7 @@
 #include "TitleConverter.h"
 
 #include "IFOReader.h"
+#include "ServiceBroker.h"
 #include "cores/VideoPlayer/Interface/StreamInfo.h"
 #include "filesystem/DiscDirectoryHelper.h"
 #include "language/LanguageTag.h"
@@ -23,6 +24,9 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <fmt/format.h>
+#include <fmt/ranges.h>
 
 using namespace KODI::LANGUAGE;
 
@@ -324,6 +328,35 @@ PlaylistInformation ConvertTitle(const TitleSet& titleSet,
   return information;
 }
 
+//! What a title is made of, so that a disc whose titles are misjudged can be described from its log
+void LogTitle(const TitleSet& titleSet,
+              const Title& title,
+              const std::vector<unsigned int>& chains,
+              const PlaylistInformation& information)
+{
+  if (!CServiceBroker::GetLogging().CanLogComponent(LOGBLURAY))
+    return;
+
+  std::vector<int64_t> chapters;
+  for (const std::chrono::milliseconds chapter : information.chapters)
+    chapters.emplace_back(chapter.count());
+  CLog::LogF(LOGDEBUG,
+             "Title {} is title {} of title set {}, duration {} ms, {} angle(s), chapters {}",
+             title.number, title.titleSetTitle, title.titleSet, information.duration.count(),
+             title.angles, fmt::join(chapters, ","));
+
+  for (const unsigned int number : chains)
+  {
+    std::vector<std::string> cells;
+    for (const Cell& cell : GetProgramChain(titleSet, number)->cells)
+      cells.emplace_back(fmt::format("{}/{}{} {}", cell.vobId, cell.cellId,
+                                     cell.angle > 0 ? fmt::format(" angle {}", cell.angle) : "",
+                                     cell.duration.count()));
+    CLog::LogF(LOGDEBUG, "Title {} program chain {} - VOB/cell duration(ms) {}", title.number,
+               number, fmt::join(cells, ", "));
+  }
+}
+
 bool IsAspectCopy(const PlaylistInformation& copy, const PlaylistInformation& original)
 {
   const auto areClose = [](std::chrono::milliseconds a, std::chrono::milliseconds b)
@@ -368,9 +401,12 @@ std::vector<PlaylistInformation> ConvertTitles(const DiscInformation& disc)
   for (const Title& title : disc.titles)
   {
     const auto chains{titleChains.find(title.number)};
-    if (chains != titleChains.end())
-      titles.emplace_back(ConvertTitle(disc.titleSets.at(title.titleSet), title, chains->second,
-                                       clips.at(title.titleSet)));
+    if (chains == titleChains.end())
+      continue;
+
+    const TitleSet& titleSet{disc.titleSets.at(title.titleSet)};
+    titles.emplace_back(ConvertTitle(titleSet, title, chains->second, clips.at(title.titleSet)));
+    LogTitle(titleSet, title, chains->second, titles.back());
   }
   return titles;
 }

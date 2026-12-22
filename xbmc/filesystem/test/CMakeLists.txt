@@ -7,6 +7,7 @@ set(SOURCES TestAddonsPaths.cpp
             TestDirectoryCache.cpp
             TestDiscDirectory.cpp
             TestDiscDirectoryHelper.cpp
+            TestDVDDirectory.cpp
             TestFile.cpp
             TestFileCache.cpp
             TestFileDirectoryFactory.cpp

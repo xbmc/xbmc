@@ -10,6 +10,7 @@
 
 #include "CurlFile.h"
 #include "DAVFile.h"
+#include "DVDFile.h"
 #include "DataFile.h"
 #include "PlatformFileSystem.h"
 #include "ShoutcastFile.h"
@@ -110,6 +111,8 @@ IFile* CFileFactory::CreateLoader(const CURL& url)
 #ifdef HAVE_LIBBLURAY
   else if (url.IsProtocol("bluray")) return new CBlurayFile();
 #endif
+  else if (url.IsProtocol("dvd") && url.IsDiscUrl())
+    return new CDVDFile();
   else if (url.IsProtocol("resource"))
     return new CResourceFile();
 

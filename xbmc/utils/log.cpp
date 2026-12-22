@@ -76,9 +76,7 @@ constexpr auto componentMap = make_map<int, ComponentInfo>({
   {LOGWSDISCOVERY,  {"wsdiscovery", 37050}},
 #endif
   {LOGADDONS,       {"addons",      39124}},
-#ifdef HAVE_LIBBLURAY
-  {LOGBLURAY,       {"bluray",      39126}},
-#endif
+  {LOGBLURAY,       {"bluray",      39139}},
 });
 // clang-format on
 

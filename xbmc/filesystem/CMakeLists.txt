@@ -17,6 +17,8 @@ set(SOURCES AddonsDirectory.cpp
             DiscCache.cpp
             DiscDirectory.cpp
             DiscDirectoryHelper.cpp
+            DVDDirectory.cpp
+            DVDFile.cpp
             EpisodesDirectory.cpp
             EventsDirectory.cpp
             FavouritesDirectory.cpp
@@ -88,6 +90,8 @@ set(HEADERS AddonsDirectory.h
             DllLibCurl.h
 	    DiscCache.h
             DiscDirectory.h
+            DVDDirectory.h
+            DVDFile.h
 	    DiscDirectoryHelper.h
             EpisodesDirectory.h
             EventsDirectory.h
@@ -177,11 +181,9 @@ endif()
 
 if(ENABLE_OPTICAL)
   list(APPEND SOURCES CDDADirectory.cpp
-                      CDDAFile.cpp
-                      DVDDirectory.cpp)
+                      CDDAFile.cpp)
   list(APPEND HEADERS CDDADirectory.h
-                      CDDAFile.h
-                      DVDDirectory.h)
+                      CDDAFile.h)
 endif()
 
 if(TARGET ${APP_NAME_LC}::NFS)
