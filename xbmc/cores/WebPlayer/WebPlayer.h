@@ -23,8 +23,10 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 class CFileItem;
+class CGUIDialogProgress;
 class CProcessInfo;
 class CVideoBuffer;
 
@@ -87,6 +89,8 @@ private:
   void Start();
   void PlacePage();
   void ShowView(bool shown);
+  bool AwaitContentFilterLists(const std::vector<std::string>& lists);
+  void EndContentFilterListWait();
 
   std::unique_ptr<CProcessInfo> m_processInfo;
   std::shared_ptr<CWebViewManager> m_manager;
@@ -107,6 +111,9 @@ private:
   CCriticalSection m_playLock;
   bool m_opening{false};
   bool m_openFailed{false};
+  bool m_closedWhileOpening{false};
+  bool m_startWhenOpen{false};
+  CGUIDialogProgress* m_filterDialog{nullptr};
   CWebPlayerVisibility m_visibility{[this](bool shown) { ShowView(shown); }};
   CWebKeyRouter m_keyRouter{*this};
 };

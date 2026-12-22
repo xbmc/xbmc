@@ -9,6 +9,9 @@
 #include "WebViewManager.h"
 
 #include "ServiceBroker.h"
+#include "addons/AddonEvents.h"
+#include "addons/AddonManager.h"
+#include "addons/AddonSystemSettings.h"
 #include "addons/WebEngine.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPowerHandling.h"
@@ -22,7 +25,9 @@
 #include "utils/Utf8Utils.h"
 #include "utils/log.h"
 #include "web/IWebViewOwner.h"
+#include "web/WebApp.h"
 #include "web/WebInputLimits.h"
+#include "web/filters/ContentFilterLists.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
@@ -30,6 +35,7 @@
 #include <cstdint>
 #include <mutex>
 #include <set>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -67,6 +73,7 @@ CRect ScreenRect()
 
 constexpr const char* PROFILES_TO_CLEAR = "special://profile/webprofiles-to-clear.txt";
 constexpr const char* PROFILES_USED = "special://profile/webprofiles.txt";
+constexpr const char* CONTENT_FILTER_LISTS = "special://profile/webdata/filterlists/";
 
 std::set<std::string> LoadProfiles(const char* path)
 {
@@ -137,9 +144,13 @@ CWebViewManager::~CWebViewManager()
 void CWebViewManager::Start()
 {
 #if defined(HAS_WEB_BACKEND)
-  CServiceBroker::GetSettingsComponent()->GetSettings()->RegisterCallback(
-      this, {CSettings::SETTING_WEB_ENGINE});
-  m_settingsCallback = true;
+  if (!std::exchange(m_addonEvents, true))
+  {
+    CServiceBroker::GetAddonMgr().Events().Subscribe(this, [this](const ADDON::AddonEvent& event)
+                                                     { OnAddonEvent(event); });
+    CServiceBroker::GetSettingsComponent()->GetSettings()->RegisterCallback(
+        this, {CSettings::SETTING_WEB_ENGINE});
+  }
 
   ADDON::SetDefaultWebEngine();
   if (!ADDON::GetActiveWebEngine())
@@ -169,8 +180,14 @@ void CWebViewManager::StartBackend()
   }
 
   std::unique_ptr<IWebBackend> backend = CreateWebBackend();
-  if (backend && !Start(std::move(backend)))
+  if (!backend)
+    return;
+  if (!Start(std::move(backend)))
+  {
     CLog::Log(LOGERROR, "CWebViewManager: the web backend did not start");
+    return;
+  }
+  StartContentFilterLists();
 #endif
 }
 
@@ -187,10 +204,70 @@ void CWebViewManager::StartEngine()
 #endif
 }
 
+void CWebViewManager::StartContentFilterLists()
+{
+  auto lists = std::make_unique<CContentFilterLists>(
+      ConfiguredContentFilterLists(), CSpecialProtocol::TranslatePath(CONTENT_FILTER_LISTS),
+      [this](const std::string& name, const std::string& file)
+      {
+        if (const auto backend = Backend())
+          backend->SetContentFilterList(name, file);
+      },
+      m_contentFilterListsChanged);
+  lists->RemoveUnconfigured();
+  std::vector<std::string> wanted;
+  {
+    std::unique_lock lock(m_critSection);
+    m_contentFilterLists = std::move(lists);
+    wanted.assign(m_wantedContentFilterLists.begin(), m_wantedContentFilterLists.end());
+  }
+  WantContentFilterLists(wanted);
+
+  // the lists of a web app are fetched when it is enabled, not when it opens
+  WantContentFilterLists(EnabledWebAppContentFilterLists());
+}
+
+void CWebViewManager::OnAddonEvent(const ADDON::AddonEvent& event)
+{
+  if (typeid(event) == typeid(ADDON::AddonEvents::ReInstalled) ||
+      typeid(event) == typeid(ADDON::AddonEvents::Enabled))
+    WantContentFilterLists(EnabledWebAppContentFilterLists(event.addonId));
+
+  if (typeid(event) == typeid(ADDON::AddonEvents::Enabled))
+  {
+    if (CServiceBroker::GetAddonMgr().GetAddonInfo(event.addonId, ADDON::AddonType::WEB_ENGINE))
+      StartEngine();
+  }
+  else if (typeid(event) == typeid(ADDON::AddonEvents::Disabled))
+  {
+    // the setting cannot keep naming an engine that is disabled
+    if (const auto info =
+            CServiceBroker::GetAddonMgr().GetAddonInfo(event.addonId, ADDON::AddonType::WEB_ENGINE))
+      ADDON::CAddonSystemSettings::GetInstance().UnsetActive(info);
+  }
+}
+
 void CWebViewManager::OnSettingChanged(const std::shared_ptr<const CSetting>& setting)
 {
   if (setting->GetId() == CSettings::SETTING_WEB_ENGINE)
     StartEngine();
+}
+
+void CWebViewManager::WantContentFilterLists(const std::vector<std::string>& names)
+{
+  std::unique_lock lock(m_critSection);
+  m_wantedContentFilterLists.insert(names.begin(), names.end());
+  if (!m_contentFilterLists)
+    return;
+  for (const std::string& name : names)
+    m_contentFilterLists->Want(name);
+}
+
+ContentFilterListState CWebViewManager::GetContentFilterListState(const std::string& name) const
+{
+  std::unique_lock lock(m_critSection);
+  return m_contentFilterLists ? m_contentFilterLists->GetState(name)
+                              : ContentFilterListState::UNKNOWN;
 }
 
 bool CWebViewManager::Start(std::unique_ptr<IWebBackend> backend)
@@ -239,8 +316,19 @@ void CWebViewManager::Stop()
 {
   if (CWinSystemBase* winSystem = CServiceBroker::GetWinSystem())
     winSystem->UnregisterRenderLoop(this);
-  if (std::exchange(m_settingsCallback, false))
+  if (std::exchange(m_addonEvents, false))
+  {
+    CServiceBroker::GetAddonMgr().Events().Unsubscribe(this);
     CServiceBroker::GetSettingsComponent()->GetSettings()->UnregisterCallback(this);
+  }
+
+  std::unique_ptr<CContentFilterLists> lists;
+  {
+    std::unique_lock lock(m_critSection);
+    lists = std::move(m_contentFilterLists);
+  }
+  // before the backend goes, which the lists are handed to
+  lists.reset();
 
   std::shared_ptr<IWebBackend> backend;
   std::map<WebViewId, std::shared_ptr<IWebViewOwner>> owners;
@@ -351,6 +439,11 @@ WebViewId CWebViewManager::OpenView(const WebViewSetup& setup,
     backend = m_backend;
     view = ++m_lastView;
     m_owners.emplace(view, owner);
+    if (m_contentFilterLists)
+    {
+      for (const std::string& list : setup.contentFilterLists)
+        m_contentFilterLists->Revalidate(list);
+    }
     if (!setup.storageProfile.empty())
       AddProfile(PROFILES_USED, setup.storageProfile);
 
@@ -875,6 +968,15 @@ void CWebViewManager::OnStorageCleared(const std::string& profile)
 
   for (const auto& [view, setup] : released)
     backend->OpenView(view, setup);
+}
+
+void CWebViewManager::OnContentFilterListPrepared(const std::string& name, bool prepared)
+{
+  CLog::Log(prepared ? LOGINFO : LOGERROR, "CWebViewManager: content filter list {} {}", name,
+            prepared ? "prepared" : "cannot be prepared");
+  std::unique_lock lock(m_critSection);
+  if (m_contentFilterLists)
+    m_contentFilterLists->OnPrepared(name, prepared);
 }
 
 std::shared_ptr<IWebBackend> CWebViewManager::Backend() const

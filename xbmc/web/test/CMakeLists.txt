@@ -1,4 +1,5 @@
-set(SOURCES TestContentRules.cpp
+set(SOURCES TestContentFilterLists.cpp
+            TestContentRules.cpp
             TestWebApp.cpp
             TestWebBackendFactory.cpp
             TestWebBackendProcess.cpp

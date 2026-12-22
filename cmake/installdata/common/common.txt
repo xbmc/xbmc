@@ -3,6 +3,7 @@ sounds/*
 system/addon-manifest.xml
 system/aspectratios.xml
 system/colors.xml
+system/contentfilterlists.xml
 system/dialogcolors.xml
 system/keyboardlayouts/*
 system/keymaps/*

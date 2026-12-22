@@ -538,6 +538,7 @@ void CAdvancedSettings::Initialize()
   m_curlDisableIPV6 = false;      //Certain hardware/OS combinations have trouble
                                   //with ipv6.
   m_curlDisableHTTP2 = false;
+  m_webFilterLists.clear();
 
 #if defined(TARGET_WINDOWS_DESKTOP)
   m_minimizeToTray = false;
@@ -1075,6 +1076,24 @@ void CAdvancedSettings::ParseSettingsFile(const std::string &file)
       else
         CLog::Log(LOGWARNING, "advancedsettings.xml: <smbmaxconnections> '{}' isn't a number",
                   text);
+    }
+  }
+
+  pElement = pRootElement->FirstChildElement("webapps");
+  if (pElement)
+  {
+    const TiXmlElement* pLists = pElement->FirstChildElement("contentfilterlists");
+    const TiXmlElement* pList = pLists ? pLists->FirstChildElement("list") : nullptr;
+    for (; pList; pList = pList->NextSiblingElement("list"))
+    {
+      const std::string name = XMLUtils::GetAttribute(pList, "name");
+      if (name.empty())
+      {
+        CLog::Log(LOGWARNING, "Ignoring a content filter list without a name");
+        continue;
+      }
+      const TiXmlNode* url = pList->FirstChild();
+      m_webFilterLists[name] = url ? url->ValueStr() : "";
     }
   }
 

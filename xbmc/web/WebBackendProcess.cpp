@@ -12,6 +12,7 @@
 #include "addons/WebEngine.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPowerHandling.h"
+#include "filesystem/File.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "input/InputManager.h"
@@ -572,6 +573,39 @@ void CWebBackendProcess::ResumeStorageClears()
     StartEngine();
 }
 
+void CWebBackendProcess::SetContentFilterList(const std::string& name, const std::string& file)
+{
+  std::unique_lock lock(m_critSection);
+  if (file.empty())
+    m_filterLists.erase(name);
+  else
+    m_filterLists[name] = file;
+  if (m_engine != EngineState::READY)
+    return;
+  lock.unlock();
+
+  SendContentFilterList(name, file);
+}
+
+void CWebBackendProcess::SendContentFilterList(const std::string& name, const std::string& file)
+{
+  if (file.empty())
+  {
+    m_channel.SetContentFilterList(name, std::nullopt);
+    return;
+  }
+
+  std::vector<uint8_t> rules;
+  if (XFILE::CFile().LoadFile(file, rules) <= 0)
+  {
+    CLog::LogF(LOGERROR, "the rules of content filter list {} cannot be read from {}", name, file);
+    m_observer->OnContentFilterListPrepared(name, false);
+    return;
+  }
+  m_channel.SetContentFilterList(
+      name, std::string_view(reinterpret_cast<const char*>(rules.data()), rules.size()));
+}
+
 void CWebBackendProcess::OnViewCreated(WebViewId view)
 {
   unsigned int run;
@@ -733,6 +767,11 @@ void CWebBackendProcess::OnStorageCleared(const std::string& profile)
     m_clears.erase(profile);
   }
   m_observer->OnStorageCleared(profile);
+}
+
+void CWebBackendProcess::OnContentFilterListPrepared(const std::string& name, bool prepared)
+{
+  m_observer->OnContentFilterListPrepared(name, prepared);
 }
 
 bool CWebBackendProcess::OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& key, bool pressed)
@@ -1152,6 +1191,12 @@ void CWebBackendProcess::SetEngineReady(unsigned int run)
   for (const std::string& profile : m_clears)
     m_channel.ClearStorage(profile);
   m_engineChanged.notifyAll();
+  const std::map<std::string, std::string> lists = m_filterLists;
+  lock.unlock();
+
+  // a view that names a list waits in the engine until it comes
+  for (const auto& [name, file] : lists)
+    SendContentFilterList(name, file);
 }
 
 void CWebBackendProcess::OnViewBound(WebViewId view)
