@@ -269,12 +269,17 @@ CDVDInputStream::UpdateState CDVDInputStream::UpdateItemFromPlaylistDetails(
   item.SetProperty(KODI::ITEM::PROPERTY::BLURAY_PLAYLIST, playlist);
   CLog::LogF(LOGDEBUG, "Main playlist {}", playlist);
 
-  if (type == DVDSTREAM_TYPE_DVD &&
-      item.GetProperty(KODI::ITEM::PROPERTY::UPDATE_STREAM_DETAILS).asBoolean(false) &&
-      item.HasVideoInfoTag())
+  if (type == DVDSTREAM_TYPE_DVD)
   {
     // Update streamdetails for DVD titles (bluray handled when playlist selected)
-    item.GetVideoInfoTag()->m_streamDetails = it3->details;
+    if (item.GetProperty(KODI::ITEM::PROPERTY::UPDATE_STREAM_DETAILS).asBoolean(false) &&
+        item.HasVideoInfoTag())
+      item.GetVideoInfoTag()->m_streamDetails = it3->details;
+
+    // Convert a dvd:// path of the disc's menu to one with the title. A disc opened by its file is
+    // saved as that.
+    if (const std::string path{item.GetDynPath()}; URIUtils::IsDiscUrl(path))
+      item.SetDynPath(URIUtils::GetDiscTitlePath(path, playlist));
   }
   else if (type == DVDSTREAM_TYPE_BLURAY)
   {

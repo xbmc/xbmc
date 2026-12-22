@@ -1436,6 +1436,25 @@ TEST_F(TestVideoPlayerDVDTitle, TheDiscHidesItsOwnSubtitles)
   EXPECT_EQ(false, title->m_subtitleOn);
 }
 
+// Whereas a disc opened by its file keeps its state there
+TEST(TestDVDPlayedThroughItsMenu, OneOpenedByItsUrlIsSavedAsTheTitlePlayed)
+{
+  const std::string disc{"dvd://%2fmovies%2fFilm%2f/"};
+  const std::string file{"/movies/Film/VIDEO_TS/VIDEO_TS.IFO"};
+  for (const auto& [opened, saved] : {std::pair{disc + "menu", disc + "title/03"}, {file, file}})
+  {
+    SCOPED_TRACE(opened);
+    std::vector<CDVDInputStream::PlaylistInformation> played{
+        {.playlist = 3, .duration = 90min, .watchedTime = 10min, .details = {}}};
+    CFileItem item{opened, false};
+    bool closed{true};
+    EXPECT_EQ(CDVDInputStream::UpdateState::NONE,
+              CDVDInputStream::UpdateItemFromPlaylistDetails(DVDSTREAM_TYPE_DVD, played, item,
+                                                             600000.0, closed));
+    EXPECT_EQ(saved, item.GetDynPath());
+  }
+}
+
 namespace
 {
 SelectionStream CaptionSelection(int id)
