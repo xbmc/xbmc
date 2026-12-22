@@ -11,6 +11,7 @@
 #include "FileItem.h"
 #include "ServiceBroker.h"
 #include "URL.h"
+#include "addons/Addon.h"
 #include "addons/kodi-dev-kit/include/kodi/c-api/addon-instance/pvr/pvr_general.h"
 #include "application/ApplicationComponents.h"
 #include "filesystem/File.h"
@@ -23,10 +24,13 @@
 #include "utils/StringUtils.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
+#include "web/WebApp.h"
 #include "web/WebViewManager.h"
 #include "web/filters/ContentFilterLists.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -56,11 +60,13 @@ std::vector<std::string> ContentFilterLists()
 
 // A view waits for a list until the backend has its rules, which an application started while a
 // list is fetched the first time, or cannot be fetched, would wait for without end.
-std::vector<std::string> HandedContentFilterLists()
+std::vector<std::string> HandedContentFilterLists(const std::vector<std::string>& lists)
 {
   std::vector<std::string> handed;
-  for (const std::string& list : ContentFilterLists())
+  for (const std::string& list : lists)
   {
+    if (std::ranges::find(handed, list) != handed.end())
+      continue;
     const ContentFilterListState state = Views().GetContentFilterListState(list);
     if (state == ContentFilterListState::PREPARING || state == ContentFilterListState::PREPARED)
       handed.emplace_back(list);
@@ -69,6 +75,28 @@ std::vector<std::string> HandedContentFilterLists()
                   list);
   }
   return handed;
+}
+
+// An application is the same however it starts: the web app of its page, if one is enabled, is
+// its view as the web app opens it, see CPVRGUIHbbTVApplication::Setup().
+WebViewSetup WebAppOfPage(const std::string& url)
+{
+  const std::shared_ptr<ADDON::CAddon> webapp = EnabledWebAppOfPage(url);
+  if (!webapp)
+    return {};
+
+  WebViewSetup webAppSetup;
+  std::string failed;
+  if (!WebAppViewSetup(*webapp, webAppSetup, failed))
+  {
+    CLog::LogFC(LOGERROR, LOGPVR, "HbbTV application starts without web app {}: {} cannot be used",
+                webapp->ID(), failed);
+    return {};
+  }
+
+  CLog::LogFC(LOGINFO, LOGPVR, "HbbTV application takes the view setup of web app {}",
+              webapp->ID());
+  return webAppSetup;
 }
 } // namespace
 
@@ -279,10 +307,13 @@ bool CPVRHbbTV::Launch(const std::string& url, uint32_t organisationId)
 
   CloseApplication();
 
-  Views().WantContentFilterLists(ContentFilterLists());
+  const WebViewSetup webApp = WebAppOfPage(url);
   auto application = std::make_shared<CPVRGUIHbbTVApplication>(url);
-  WebViewSetup setup = application->Setup(StorageProfile(organisationId));
-  setup.contentFilterLists = HandedContentFilterLists();
+  WebViewSetup setup = application->Setup(StorageProfile(organisationId), webApp);
+  const std::vector<std::string> lists = ContentFilterLists();
+  setup.contentFilterLists.insert(setup.contentFilterLists.begin(), lists.begin(), lists.end());
+  Views().WantContentFilterLists(setup.contentFilterLists);
+  setup.contentFilterLists = HandedContentFilterLists(setup.contentFilterLists);
   const WebViewId view = Views().OpenView(setup, application);
   if (view == INVALID_WEB_VIEW)
     return false;

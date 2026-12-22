@@ -353,4 +353,18 @@ bool WebAppOpensUrl(const ADDON::CAddon& webapp, const std::string& url)
                              { return IsUnderPage(url, pattern); });
 }
 
+std::shared_ptr<ADDON::CAddon> EnabledWebAppOfPage(const std::string& url)
+{
+  ADDON::VECADDONS addons;
+  CServiceBroker::GetAddonMgr().GetAddons(addons, ADDON::AddonType::WEBAPP);
+  for (const auto& addon : addons)
+  {
+    auto webapp = std::dynamic_pointer_cast<ADDON::CAddon>(addon);
+    if (webapp && std::ranges::any_of(WebAppStartUrls(*webapp), [&url](const std::string& start)
+                                      { return IsSamePage(url, start); }))
+      return webapp;
+  }
+  return {};
+}
+
 } // namespace KODI::WEB

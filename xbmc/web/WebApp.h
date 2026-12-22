@@ -10,6 +10,7 @@
 
 #include "web/WebTypes.h"
 
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -119,5 +120,8 @@ bool IsUnderPage(std::string_view url, std::string_view pattern);
 //! \brief Whether a web app opens \p url: one of its start pages, or a page under a URL its
 //! manifest declares with <handles>
 bool WebAppOpensUrl(const ADDON::CAddon& webapp, const std::string& url);
+
+//! \brief The enabled web app that may start at the page of \p url, if there is one
+std::shared_ptr<ADDON::CAddon> EnabledWebAppOfPage(const std::string& url);
 
 } // namespace KODI::WEB
