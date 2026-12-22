@@ -14,6 +14,7 @@
 #include "cores/IPlayer.h"
 #include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "utils/Geometry.h"
+#include "windowing/Resolution.h"
 
 #include <utility>
 #include <vector>
@@ -43,6 +44,15 @@ enum RenderMethods
 };
 
 struct VideoPicture;
+
+//! The zoom, pixel ratio, vertical shift and non-linear stretch a view mode gives a picture
+struct ViewModeGeometry
+{
+  float zoomAmount{1.0f};
+  float pixelRatio{1.0f};
+  float verticalShift{0.0f};
+  bool nonLinearStretch{false};
+};
 
 namespace KODI::RENDERING::CAPTURE
 {
@@ -119,6 +129,25 @@ public:
   void SetFps(float fps) { m_fps = fps; }
   void SetViewMode(int viewMode);
 
+  /*!
+   * \brief The geometry a view mode gives a picture, without changing any setting
+   * \param viewMode the view mode as stored
+   * \param sourceFrameRatio the picture's aspect ratio
+   * \param sourceHeight the picture's height, which Original shows unscaled
+   * \param info the calibrated resolution the picture is shown at
+   * \param settings the video settings holding the custom geometry
+   * \param shapeStated whether a screen shape is stated, which shows the view modes that do not
+   * survive it as Normal
+   * \param stretch43 the view mode a 4:3 picture is shown in under Normal
+   */
+  static ViewModeGeometry ViewModeGeometryFor(int viewMode,
+                                              float sourceFrameRatio,
+                                              unsigned int sourceHeight,
+                                              const RESOLUTION_INFO& info,
+                                              const CVideoSettings& settings,
+                                              bool shapeStated,
+                                              int stretch43);
+
   //! \brief Take VideoPicture::contentRect for the frame about to be drawn. Empty leaves the
   //! stored measurement in charge.
   void SetFrameContentRect(const CRectInt& rect) { m_frameContentRect = rect; }
@@ -154,6 +183,12 @@ protected:
                             float inputFrameRatio, float zoomAmount, float verticalShift);
   void CalculateFrameAspectRatio(unsigned int desired_width, unsigned int desired_height);
   virtual void ManageRenderArea();
+
+  //! \brief Keep the geometry SetViewMode() computed: in the display settings, which the
+  //! renderers of Kodi's playback share
+  virtual void SetViewModeGeometry(const ViewModeGeometry& geometry);
+  //! \brief The geometry ManageRenderArea() lays the picture out with
+  virtual ViewModeGeometry GetViewModeGeometry() const;
 
   //! \brief The content geometry's part of ManageRenderArea(): cut to the frame's own
   //! measurement, fit the mask opening, then honour a maintained ratio.

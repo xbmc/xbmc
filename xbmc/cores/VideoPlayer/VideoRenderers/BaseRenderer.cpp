@@ -346,12 +346,27 @@ void CBaseRenderer::ManageRenderArea()
 
   float contentRatio = GetAspectRatio();
   const CRect renderWindow = ApplyContentGeometry(contentRatio);
+  const ViewModeGeometry geometry = GetViewModeGeometry();
 
   CalcNormalRenderRect(renderWindow.x1, renderWindow.y1, renderWindow.Width(),
-                       renderWindow.Height(),
-                       contentRatio * CDisplaySettings::GetInstance().GetPixelRatio(),
-                       CDisplaySettings::GetInstance().GetZoomAmount(),
-                       CDisplaySettings::GetInstance().GetVerticalShift());
+                       renderWindow.Height(), contentRatio * geometry.pixelRatio,
+                       geometry.zoomAmount, geometry.verticalShift);
+}
+
+void CBaseRenderer::SetViewModeGeometry(const ViewModeGeometry& geometry)
+{
+  CDisplaySettings& display = CDisplaySettings::GetInstance();
+  display.SetZoomAmount(geometry.zoomAmount);
+  display.SetPixelRatio(geometry.pixelRatio);
+  display.SetVerticalShift(geometry.verticalShift);
+  display.SetNonLinearStretched(geometry.nonLinearStretch);
+}
+
+ViewModeGeometry CBaseRenderer::GetViewModeGeometry() const
+{
+  const CDisplaySettings& display = CDisplaySettings::GetInstance();
+  return {display.GetZoomAmount(), display.GetPixelRatio(), display.GetVerticalShift(),
+          display.IsNonLinearStretched()};
 }
 
 CRect CBaseRenderer::ApplyContentGeometry(float& contentRatio)
@@ -470,30 +485,26 @@ EShaderFormat CBaseRenderer::GetShaderFormat()
   return ret;
 }
 
-void CBaseRenderer::SetViewMode(int viewMode)
+ViewModeGeometry CBaseRenderer::ViewModeGeometryFor(int viewMode,
+                                                    float sourceFrameRatio,
+                                                    unsigned int sourceHeight,
+                                                    const RESOLUTION_INFO& info,
+                                                    const CVideoSettings& settings,
+                                                    bool shapeStated,
+                                                    int stretch43)
 {
   viewMode = ViewModeFromStored(viewMode);
 
-  m_videoSettings.m_ViewMode = viewMode;
-
   // A stated screen shape collapses the computed view modes to Normal. The stored choice is
   // kept.
-  const bool shapeStated = CServiceBroker::GetWinSystem()->GetGfxContext().IsRasterShapeStated();
   const int mode =
       shapeStated && !CViewModeSettings::SurvivesStatedShape(viewMode) ? ViewModeNormal : viewMode;
 
-  // get our calibrated full screen resolution
-  RESOLUTION_INFO info = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
   float screenWidth  = (float)(info.Overscan.right  - info.Overscan.left);
   float screenHeight = (float)(info.Overscan.bottom - info.Overscan.top);
 
-  // and the source frame ratio
-  float sourceFrameRatio = GetAspectRatio();
-
   bool is43 =
       (sourceFrameRatio < 8.f / (3.f * sqrt(3.f)) && mode == ViewModeNormal && !shapeStated);
-  const int stretch43 = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
-      CSettings::SETTING_VIDEOPLAYER_STRETCH43);
 
   // Splitres scaling factor
   float xscale = (float)info.iScreenWidth  / (float)info.iWidth;
@@ -502,29 +513,23 @@ void CBaseRenderer::SetViewMode(int viewMode)
   screenWidth   *= xscale;
   screenHeight  *= yscale;
 
-  CDisplaySettings::GetInstance().SetVerticalShift(0.0f);
-  CDisplaySettings::GetInstance().SetNonLinearStretched(false);
+  ViewModeGeometry geometry;
 
   if (mode == ViewModeStretch4x3)
   { // stretch image to 4:3 ratio
-    CDisplaySettings::GetInstance().SetZoomAmount(1.0);
-    // now we need to set CDisplaySettings::GetInstance().GetPixelRatio() so that
-    // fOutputFrameRatio = 4:3.
-    CDisplaySettings::GetInstance().SetPixelRatio((4.0f / 3.0f) / sourceFrameRatio);
+    // now we need to set the pixel ratio so that fOutputFrameRatio = 4:3.
+    geometry.pixelRatio = (4.0f / 3.0f) / sourceFrameRatio;
   }
   else if (mode == ViewModeStretch16x9 || (is43 && stretch43 == ViewModeStretch16x9))
   { // stretch image to 16:9 ratio
-    CDisplaySettings::GetInstance().SetZoomAmount(1.0);
     // stretch to the limits of the 16:9 screen.
     // incorrect behaviour, but it's what the users want, so...
-    CDisplaySettings::GetInstance().SetPixelRatio((screenWidth / screenHeight) * info.fPixelRatio / sourceFrameRatio);
+    geometry.pixelRatio = (screenWidth / screenHeight) * info.fPixelRatio / sourceFrameRatio;
   }
   else if (mode == ViewModeOriginal)
   { // zoom image so that the height is the original size
-    CDisplaySettings::GetInstance().SetPixelRatio(1.0);
-    // get the size of the media file
     // calculate the desired output ratio
-    float outputFrameRatio = sourceFrameRatio * CDisplaySettings::GetInstance().GetPixelRatio() / info.fPixelRatio;
+    float outputFrameRatio = sourceFrameRatio * geometry.pixelRatio / info.fPixelRatio;
     // now calculate the correct zoom amount.  First zoom to full width.
     float newHeight = screenWidth / outputFrameRatio;
     if (newHeight > screenHeight)
@@ -532,25 +537,35 @@ void CBaseRenderer::SetViewMode(int viewMode)
       newHeight = screenHeight;
     }
     // now work out the zoom amount so that no zoom is done
-    CDisplaySettings::GetInstance().SetZoomAmount(m_sourceHeight / newHeight);
+    geometry.zoomAmount = static_cast<float>(sourceHeight) / newHeight;
   }
   else if (mode == ViewModeCustom)
   {
-    CDisplaySettings::GetInstance().SetZoomAmount(1.0f);
-    CDisplaySettings::GetInstance().SetPixelRatio(m_videoSettings.m_CustomPixelRatio);
-    CDisplaySettings::GetInstance().SetNonLinearStretched(m_videoSettings.m_CustomNonLinStretch);
-    CDisplaySettings::GetInstance().SetVerticalShift(m_videoSettings.m_CustomVerticalShift);
-  }
-  else // if (CMediaSettings::GetInstance().GetCurrentVideoSettings().m_ViewMode == ViewModeNormal)
-  {
-    CDisplaySettings::GetInstance().SetPixelRatio(1.0);
-    CDisplaySettings::GetInstance().SetZoomAmount(1.0);
+    geometry.pixelRatio = settings.m_CustomPixelRatio;
+    geometry.nonLinearStretch = settings.m_CustomNonLinStretch;
+    geometry.verticalShift = settings.m_CustomVerticalShift;
   }
 
+  return geometry;
+}
+
+void CBaseRenderer::SetViewMode(int viewMode)
+{
+  m_videoSettings.m_ViewMode = ViewModeFromStored(viewMode);
+
+  // get our calibrated full screen resolution
+  CGraphicContext& context = CServiceBroker::GetWinSystem()->GetGfxContext();
+  const int stretch43 = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+      CSettings::SETTING_VIDEOPLAYER_STRETCH43);
+  const ViewModeGeometry geometry = ViewModeGeometryFor(
+      m_videoSettings.m_ViewMode, GetAspectRatio(), m_sourceHeight, context.GetResInfo(),
+      m_videoSettings, context.IsRasterShapeStated(), stretch43);
+  SetViewModeGeometry(geometry);
+
   //@TODO
-  m_videoSettings.m_CustomPixelRatio = CDisplaySettings::GetInstance().GetPixelRatio();
-  m_videoSettings.m_CustomNonLinStretch = CDisplaySettings::GetInstance().IsNonLinearStretched();
-  m_videoSettings.m_CustomVerticalShift = CDisplaySettings::GetInstance().GetVerticalShift();
+  m_videoSettings.m_CustomPixelRatio = geometry.pixelRatio;
+  m_videoSettings.m_CustomNonLinStretch = geometry.nonLinearStretch;
+  m_videoSettings.m_CustomVerticalShift = geometry.verticalShift;
 }
 
 void CBaseRenderer::MarkDirty()
