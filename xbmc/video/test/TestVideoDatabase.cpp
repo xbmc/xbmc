@@ -3198,6 +3198,53 @@ TEST_F(TestVideoDatabase, GetMovieIdFindsTheMovieOnTheDiscPlaylistsOfADiscImageW
   EXPECT_EQ(idMovie, m_db.GetMovieId(disc));
 }
 
+// An image doesn't tell which disc it holds
+TEST_F(TestVideoDatabase, AMovieOnATitleOfADvdIsFoundByTheDiscsFile)
+{
+  for (const auto& [file, disc] :
+       {std::pair{std::string{"/movies/Film/VIDEO_TS/VIDEO_TS.IFO"},
+                  URIUtils::GetDiscPath("/movies/Film/VIDEO_TS/VIDEO_TS.IFO")},
+        std::pair{std::string{"/movies/Other.iso"},
+                  URIUtils::GetDiscPath("/movies/Other.iso", URIUtils::ImageDisc::DVD)}})
+  {
+    SCOPED_TRACE(file);
+    EXPECT_EQ(-1, m_db.GetMovieId(file));
+    const int idMovie{AddMovie(URIUtils::GetDiscTitlePath(disc, 2))};
+    ASSERT_GT(idMovie, 0);
+    EXPECT_EQ(idMovie, m_db.GetMovieId(file));
+
+    // As it is left when its movie moves onto one of its titles
+    ASSERT_GT(m_db.AddFile(file), 0);
+    EXPECT_EQ(idMovie, m_db.GetMovieId(file));
+
+    CFileItem item{file, false};
+    item.GetVideoInfoTag()->SetMediaType(KODI::MEDIA::TYPE::MOVIE);
+    CFileItemList same;
+    m_db.GetSameVideoItems(item, same, CVideoDatabase::Path);
+    ASSERT_EQ(1, same.Size());
+    EXPECT_EQ(idMovie, same[0]->GetVideoInfoTag()->m_iDbId);
+  }
+}
+
+// Only a VIDEO_TS.IFO in its VIDEO_TS folder has titles of its own
+TEST_F(TestVideoDatabase, AMovieOnADvdsFileIsFoundAsBefore)
+{
+  for (const std::string file : {"/movies/Film/VIDEO_TS/VIDEO_TS.IFO", "/movies/Flat/VIDEO_TS.IFO"})
+  {
+    SCOPED_TRACE(file);
+    const int idMovie{AddMovie(file)};
+    ASSERT_GT(idMovie, 0);
+    EXPECT_EQ(idMovie, m_db.GetMovieId(file));
+
+    CFileItem item{file, false};
+    item.GetVideoInfoTag()->SetMediaType(KODI::MEDIA::TYPE::MOVIE);
+    CFileItemList same;
+    m_db.GetSameVideoItems(item, same, CVideoDatabase::Path);
+    EXPECT_EQ(1, same.Size());
+  }
+  EXPECT_EQ(-1, m_db.GetMovieId("/movies/Flat/VTS_01_0.IFO"));
+}
+
 // The movie GetMovieId() finds for such a disc image is read through its default version, as the
 // image's own file is none of its versions
 TEST_F(TestVideoDatabase, GetMovieInfoReadsTheMovieOfADiscImageWithoutOne)
