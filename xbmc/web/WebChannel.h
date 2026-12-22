@@ -54,7 +54,8 @@ public:
  *
  * Kodi to the engine:
  * - ev view.open: view, setup (WebViewSetup; placement "page" or "overlay", loadHeaders as
- *   [{name, value}], documentStartScripts as [{source: body, allFrames}])
+ *   [{name, value}], documentStartScripts as [{source: body, allFrames}], contentFilters as
+ *   [{name, rules: body}])
  * - ev view.close, view.show, view.hide: view
  * - ev navigation.load: view, url
  * - ev navigation.back, navigation.forward, navigation.reload: view
@@ -65,6 +66,7 @@ public:
  * - rep channel.resource: view, and unless there is none resource (WebResource, its body a body)
  * - rep input.key: view, target ("page", "kodi", "none" or "hold")
  * - ev profile.clear: profile
+ * - ev filter.list: name, rules (body); ev filter.remove: name
  *
  * The engine to Kodi, "id" of a "req" being its WebRequestId:
  * - ev view.created, view.closed, input.held: view
@@ -78,6 +80,7 @@ public:
  * - req input.key: view, code, scancode, sym, mod, unicode, combination, down, repeat
  * - ev media.state: view, video, audio, paused (WebMediaState, "paused" for none playing)
  * - ev profile.cleared: profile
+ * - ev filter.prepared: name, prepared
  *
  * An event of the engine that is none of these is ignored, so that an engine may report more than
  * this version of Kodi takes. Any other message of another version, or one that breaks these
@@ -93,6 +96,8 @@ public:
   void OpenView(WebViewId view, const WebViewSetup& setup);
   void CloseView(WebViewId view);
   void ClearStorage(const std::string& profile);
+  //! std::nullopt drops the list.
+  void SetContentFilterList(const std::string& name, const std::optional<std::string_view>& rules);
   void SetViewVisible(WebViewId view, bool visible);
   void LoadUrl(WebViewId view, const std::string& url);
   void Navigate(WebViewId view, WebNavigation navigation);

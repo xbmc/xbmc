@@ -2099,6 +2099,16 @@ void CWebBackendWin32::ClearStorage(const std::string& profile)
   state->Post([state, profile] { state->ClearStorage(profile); });
 }
 
+void CWebBackendWin32::SetContentFilterList(const std::string& name, const std::string& file)
+{
+  if (file.empty())
+    return;
+
+  CLog::Log(LOGWARNING, "CWebBackendWin32: content filter list {} cannot be applied", name);
+  m_state->Notify([name](IWebBackendObserver& observer)
+                  { observer.OnContentFilterListPrepared(name, false); });
+}
+
 bool CWebBackendWin32::OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& key, bool pressed)
 {
   std::set<uint32_t>& viewKeys = m_state->m_viewKeys;

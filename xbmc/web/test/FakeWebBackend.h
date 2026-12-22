@@ -111,6 +111,10 @@ public:
   //! Answered by the test with OnStorageCleared()
   void ClearStorage(const std::string& profile) override { m_cleared.push_back(profile); }
   void ResumeStorageClears() override { ++m_clearsResumed; }
+  void SetContentFilterList(const std::string& name, const std::string& file) override
+  {
+    m_filterLists[name] = file;
+  }
 
   std::set<WebCapability> m_capabilities;
   WINDOWING::PageSource m_pageSource{{}, {WINDOWING::PageBufferKind::DMA_BUF}};
@@ -134,6 +138,7 @@ public:
   std::map<WebRequestId, std::optional<WebResource>> m_resourceAnswers;
   std::vector<std::string> m_cleared;
   int m_clearsResumed{0};
+  std::map<std::string, std::string> m_filterLists;
 };
 
 } // namespace KODI::WEB

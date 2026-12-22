@@ -26156,7 +26156,27 @@ msgctxt "#40243"
 msgid "Web apps"
 msgstr ""
 
-#empty strings from id 40244 to 40258
+#empty strings from id 40244 to 40250
+
+#. Progress text while a web app waits for a content filter list to download
+#: xbmc/cores/WebPlayer/WebPlayer.cpp
+msgctxt "#40251"
+msgid "Fetching the content filter list {0:s}"
+msgstr ""
+
+#. Progress text while the web engine prepares a content filter list
+#: xbmc/cores/WebPlayer/WebPlayer.cpp
+msgctxt "#40252"
+msgid "Preparing the content filter list {0:s}"
+msgstr ""
+
+#. Notification text when a web app cannot open without a content filter list
+#: xbmc/cores/WebPlayer/WebPlayer.cpp
+msgctxt "#40253"
+msgid "The content filter list {0:s} is not available."
+msgstr ""
+
+#empty strings from id 40254 to 40258
 
 #. Name of the add-on type that holds files web apps share
 #: xbmc/addons/addoninfo/AddonInfo.cpp

@@ -55,6 +55,7 @@ public:
                              KODI::WEB::WebRequestId request,
                              const std::optional<KODI::WEB::WebResource>& resource) override;
   void ClearStorage(const std::string& profile) override;
+  void SetContentFilterList(const std::string& name, const std::string& file) override;
 
 private:
   static void _viewCreated(JNIEnv* env, jclass clazz, jint view);

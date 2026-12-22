@@ -23,6 +23,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -123,6 +124,55 @@ TEST_F(TestWebApp, AUserScriptOfAModuleTheAppDoesNotImportIsRefused)
   std::string failed;
   EXPECT_FALSE(WebAppViewSetup(*webapp, setup, failed));
   EXPECT_EQ("webapp.module.test/" + URIUtils::GetFileName(m_path), failed);
+}
+
+TEST_F(TestWebApp, TheManifestNamesContentFilters)
+{
+  constexpr std::string_view filters{"! ads\n||ads.example^\n"};
+  XFILE::CFile* file = XBMC_CREATETEMPFILE(".txt");
+  ASSERT_NE(nullptr, file);
+  ASSERT_EQ(static_cast<ssize_t>(filters.size()), file->Write(filters.data(), filters.size()));
+  const std::string path = XBMC_TEMPFILEPATH(file);
+  file->Close();
+  const auto webapp = WebApp(R"xml(<extension point="kodi.webapp">
+    <contentfilter list="easyprivacy"/>
+    <contentfilter>)xml" + URIUtils::GetFileName(path) +
+                                 R"xml(</contentfilter>
+  </extension>)xml",
+                             URIUtils::GetDirectory(path));
+
+  WebViewSetup setup;
+  std::string failed;
+  EXPECT_TRUE(WebAppViewSetup(*webapp, setup, failed));
+  XBMC_DELETETEMPFILE(file);
+
+  EXPECT_EQ(std::vector<std::string>{"easyprivacy"}, setup.contentFilterLists);
+  ASSERT_EQ(1u, setup.contentFilters.size());
+  EXPECT_EQ(URIUtils::GetFileName(path), setup.contentFilters[0].name);
+  EXPECT_NE(std::string::npos, setup.contentFilters[0].rules.find(R"(ads\\.example)"))
+      << setup.contentFilters[0].rules;
+  EXPECT_EQ(std::vector<std::string>{"easyprivacy"}, WebAppContentFilterLists(*webapp));
+}
+
+TEST_F(TestWebApp, AContentFilterFileWithoutRulesIsRefused)
+{
+  constexpr std::string_view filters{"! no filters\n"};
+  XFILE::CFile* file = XBMC_CREATETEMPFILE(".txt");
+  ASSERT_NE(nullptr, file);
+  ASSERT_EQ(static_cast<ssize_t>(filters.size()), file->Write(filters.data(), filters.size()));
+  const std::string path = XBMC_TEMPFILEPATH(file);
+  file->Close();
+  const auto webapp = WebApp(R"xml(<extension point="kodi.webapp">
+    <contentfilter>)xml" + URIUtils::GetFileName(path) +
+                                 R"xml(</contentfilter>
+  </extension>)xml",
+                             URIUtils::GetDirectory(path));
+
+  WebViewSetup setup;
+  std::string failed;
+  EXPECT_FALSE(WebAppViewSetup(*webapp, setup, failed));
+  XBMC_DELETETEMPFILE(file);
+  EXPECT_EQ(URIUtils::GetFileName(path), failed);
 }
 
 TEST(TestWebAppsSupported, NeedABackendWhosePagesTheWindowSystemShows)

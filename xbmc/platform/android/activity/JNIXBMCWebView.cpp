@@ -552,6 +552,16 @@ void CJNIXBMCWebView::ClearStorage(const std::string& profile)
   State().Notify([profile](IWebBackendObserver& observer) { observer.OnStorageCleared(profile); });
 }
 
+void CJNIXBMCWebView::SetContentFilterList(const std::string& name, const std::string& file)
+{
+  if (file.empty())
+    return;
+
+  CLog::Log(LOGWARNING, "CJNIXBMCWebView: content filter list {} cannot be applied", name);
+  State().Notify([&name](IWebBackendObserver& observer)
+                 { observer.OnContentFilterListPrepared(name, false); });
+}
+
 // The views call on the UI thread, which Kodi's thread may wait for, so their calls into Kodi
 // hold CXBMCApp::CUiThreadWaits.
 void CJNIXBMCWebView::_viewCreated(JNIEnv* env, jclass clazz, jint view)

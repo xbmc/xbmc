@@ -80,6 +80,10 @@ public:
 
   //! The storage of the profile is discarded, see IWebBackend::ClearStorage().
   virtual void OnStorageCleared(const std::string& profile) = 0;
+
+  //! The backend prepared the rules of a shared content filter list, or cannot, see
+  //! IWebBackend::SetContentFilterList(). Where it cannot, views keep the rules it prepared last.
+  virtual void OnContentFilterListPrepared(const std::string& name, bool prepared) = 0;
 };
 
 /*!
@@ -185,6 +189,15 @@ public:
   //! needs to answer the clears it was asked for, such as an engine where the last one ended
   //! before it answered; nothing where every clear is answered anyway.
   virtual void ResumeStorageClears() {}
+
+  /*!
+   * \brief Prepare a shared content filter list, or replace one, for the views that name it in
+   * WebViewSetup::contentFilterLists, also those of an engine started later. A view opened before
+   * the list is prepared loads nothing until it is. Answered with OnContentFilterListPrepared().
+   * \param file the list's rules, as WebContentFilter::rules, in a file that stays until the next
+   * call for the list; empty drops the list
+   */
+  virtual void SetContentFilterList(const std::string& name, const std::string& file) = 0;
 };
 
 /*!

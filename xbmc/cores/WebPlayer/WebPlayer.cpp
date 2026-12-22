@@ -18,6 +18,8 @@
 #include "cores/DataCacheCore.h"
 #include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "cores/VideoPlayer/Process/ProcessInfo.h"
+#include "dialogs/GUIDialogKaiToast.h"
+#include "dialogs/GUIDialogProgress.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/WindowIDs.h"
@@ -27,14 +29,21 @@
 #include "input/keyboard/Key.h"
 #include "input/keyboard/KeyboardStat.h"
 #include "messaging/ApplicationMessenger.h"
+#include "resources/LocalizeStrings.h"
+#include "resources/ResourcesComponent.h"
+#include "utils/StringUtils.h"
+#include "utils/Variant.h"
 #include "utils/log.h"
 #include "web/WebApp.h"
 #include "web/WebRemoteKeys.h"
 #include "web/WebViewManager.h"
+#include "web/filters/ContentFilterLists.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#include <cstdint>
 #include <mutex>
+#include <utility>
 
 using namespace KODI::WEB;
 
@@ -103,6 +112,48 @@ bool IsKodiKey(const XBMC_keysym& keysym)
       return false;
   }
 }
+
+//! The shared list a web app still waits for and the message telling why, or one it cannot have
+struct ContentFilterListWait
+{
+  std::string list;
+  uint32_t message{0};
+  bool failed{false};
+};
+
+ContentFilterListWait NextContentFilterListWait(const CWebViewManager& manager,
+                                                const std::vector<std::string>& lists)
+{
+  ContentFilterListWait wait;
+  for (const std::string& list : lists)
+  {
+    switch (manager.GetContentFilterListState(list))
+    {
+      case ContentFilterListState::PREPARED:
+        break;
+      case ContentFilterListState::FETCHING:
+        // "Fetching the content filter list {0:s}"
+        return {list, 40251, false};
+      case ContentFilterListState::PREPARING:
+        // "Preparing the content filter list {0:s}"
+        if (wait.list.empty())
+          wait = {list, 40252, false};
+        break;
+      default:
+        return {list, 0, true};
+    }
+  }
+  return wait;
+}
+
+void NotifyMissingContentFilterList(const std::string& app, const std::string& list)
+{
+  CLog::Log(LOGERROR, "CWebPlayer: {} cannot open without the content filter list {}", app, list);
+  const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  // "The content filter list {0:s} is not available."
+  CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Error, app,
+                                        StringUtils::Format(strings.Get(40253), list));
+}
 } // unnamed namespace
 
 CWebPlayer::CWebPlayer(IPlayerCallback& callback) : IPlayer(callback)
@@ -120,6 +171,11 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
 {
   CloseFile();
 
+  std::unique_lock playLock(m_playLock);
+  if (m_opening)
+    return false;
+  playLock.unlock();
+
   m_manager = CServiceBroker::GetAppComponents().GetComponent<CWebViewManager>();
   if (!m_manager || !m_manager->HasBackend())
   {
@@ -135,6 +191,17 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
     return false;
   }
   setup.placement = WebPlacement::PAGE;
+
+  m_manager->WantContentFilterLists(setup.contentFilterLists);
+  const ContentFilterListWait wait =
+      NextContentFilterListWait(*m_manager, setup.contentFilterLists);
+  if (wait.failed)
+  {
+    NotifyMissingContentFilterList(file.GetLabel().empty() ? file.GetDynPath() : file.GetLabel(),
+                                   wait.list);
+    m_manager.reset();
+    return false;
+  }
 
   m_item = std::make_unique<CFileItem>(file);
   m_options = options;
@@ -159,18 +226,22 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
   m_processInfo->SetFrameAdvance(false);
   m_processInfo->SetStateRealtime(true);
 
-  std::unique_lock playLock(m_playLock);
+  playLock.lock();
   m_opening = true;
   m_openFailed = false;
+  m_closedWhileOpening = false;
+  m_startWhenOpen = false;
   playLock.unlock();
 
   m_owner = std::make_shared<CWebPlayerViewOwner>(static_cast<IWebPlayerView&>(*this));
   m_view = m_manager->OpenView(setup, m_owner);
   CServiceBroker::GetWinSystem()->RegisterRenderLoop(this);
+  const bool filtered =
+      m_view != INVALID_WEB_VIEW && AwaitContentFilterLists(setup.contentFilterLists);
 
   playLock.lock();
   m_opening = false;
-  if (m_view == INVALID_WEB_VIEW || m_openFailed)
+  if (m_view == INVALID_WEB_VIEW || m_openFailed || !filtered)
   {
     playLock.unlock();
     CLog::Log(LOGERROR, "CWebPlayer: no view for {}", UrlForLog(m_url));
@@ -180,6 +251,8 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
   m_playing = true;
   m_callback.OnPlayBackStarted(*m_item);
   m_callback.OnPlayBackPaused();
+  if (std::exchange(m_startWhenOpen, false))
+    Start();
   return true;
 }
 
@@ -187,6 +260,18 @@ bool CWebPlayer::CloseFile(bool reopen)
 {
   if (!m_manager)
     return true;
+
+  // the dialog OpenFile() waits in runs other playback requests; OpenFile() then ends itself
+  std::unique_lock playLock(m_playLock);
+  if (m_opening)
+  {
+    m_openFailed = true;
+    m_closedWhileOpening = true;
+    EndContentFilterListWait();
+    return true;
+  }
+  const bool closedWhileOpening = std::exchange(m_closedWhileOpening, false);
+  playLock.unlock();
 
   CServiceBroker::GetWinSystem()->UnregisterRenderLoop(this);
   m_visibility.End();
@@ -197,7 +282,9 @@ bool CWebPlayer::CloseFile(bool reopen)
   m_view = INVALID_WEB_VIEW;
   m_manager.reset();
 
-  CServiceBroker::GetDataCacheCore().Reset();
+  // by now the cache may serve the player that took over
+  if (!closedWhileOpening)
+    CServiceBroker::GetDataCacheCore().Reset();
 
   if (wasPlaying)
     m_callback.OnPlayBackStopped();
@@ -335,6 +422,7 @@ void CWebPlayer::OnViewEnded(bool error)
   if (m_opening)
   {
     m_openFailed = true;
+    EndContentFilterListWait();
     return;
   }
   if (!m_playing.exchange(false))
@@ -378,12 +466,83 @@ bool CWebPlayer::PageWantsKey(const WebKey& key) const
   return !IsKodiKey(key.keysym);
 }
 
+// Kodi takes OnAVStarted() only after OnPlayBackStarted(), which OpenFile() reports at its end.
 void CWebPlayer::Start()
 {
+  std::unique_lock lock(m_playLock);
+  if (m_opening)
+  {
+    m_startWhenOpen = true;
+    return;
+  }
+  lock.unlock();
+
   if (!m_visibility.Start(m_options.fullscreen))
     return;
 
   if (m_options.fullscreen)
     CServiceBroker::GetAppMessenger()->PostMsg(TMSG_SWITCHTOFULLSCREEN);
   m_callback.OnAVStarted(*m_item);
+}
+
+// A web app opens only with its shared content filter lists; the user waits while they are fetched
+// and prepared, or cancels.
+bool CWebPlayer::AwaitContentFilterLists(const std::vector<std::string>& lists)
+{
+  const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  const std::string heading = m_item->GetLabel().empty() ? m_url : m_item->GetLabel();
+  CGUIDialogProgress* dialog = nullptr;
+  ContentFilterListWait wait;
+
+  while (!(wait = NextContentFilterListWait(*m_manager, lists)).list.empty() && !wait.failed)
+  {
+    std::unique_lock lock(m_playLock);
+    if (m_openFailed)
+      break;
+    lock.unlock();
+
+    if (!dialog)
+    {
+      dialog = CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogProgress>(
+          WINDOW_DIALOG_PROGRESS);
+      if (!dialog)
+        return false;
+      dialog->SetHeading(CVariant{heading});
+      dialog->SetLine(1, CVariant{""});
+      dialog->SetLine(2, CVariant{""});
+      dialog->ShowProgressBar(false);
+      dialog->SetCanCancel(true);
+      lock.lock();
+      m_filterDialog = dialog;
+      lock.unlock();
+      dialog->Open();
+    }
+    dialog->SetLine(0, CVariant{StringUtils::Format(strings.Get(wait.message), wait.list)});
+    if (!dialog->WaitOnEvent(m_manager->ContentFilterListsChanged()))
+      break;
+  }
+  if (dialog)
+    dialog->Close();
+
+  std::unique_lock lock(m_playLock);
+  m_filterDialog = nullptr;
+  if (m_openFailed)
+    return false;
+  lock.unlock();
+
+  if (wait.failed)
+  {
+    NotifyMissingContentFilterList(heading, wait.list);
+    return false;
+  }
+  return wait.list.empty();
+}
+
+// With m_playLock held. A window that follows a stop is refused while the dialog is modal.
+void CWebPlayer::EndContentFilterListWait()
+{
+  if (m_manager)
+    m_manager->ContentFilterListsChanged().Set();
+  if (m_filterDialog)
+    m_filterDialog->Close(true, 0, true, false);
 }

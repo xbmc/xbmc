@@ -18,9 +18,12 @@
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 #include "web/WebViewManager.h"
+#include "web/filters/ContentRules.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
+#include <utility>
 #include <vector>
 
 namespace KODI::WEB
@@ -49,9 +52,51 @@ bool FolderOfFile(const ADDON::CAddon& webapp, const std::string& module, std::s
   return true;
 }
 
+bool LoadFile(const ADDON::CAddon& webapp,
+              const std::string& module,
+              const std::string& file,
+              std::string& content)
+{
+  std::string folder;
+  std::vector<uint8_t> data;
+  if (!FolderOfFile(webapp, module, folder) ||
+      XFILE::CFile().LoadFile(URIUtils::AddFileToFolder(folder, file), data) < 0)
+    return false;
+
+  content.assign(data.begin(), data.end());
+  return true;
+}
+
+//! The filters of a file of the app, under the name of the file, which no other filter of the
+//! view has
+bool AddContentFilter(WebViewSetup& setup,
+                      const std::string& module,
+                      const std::string& file,
+                      const std::string& filters)
+{
+  const std::string name =
+      module.empty() ? URIUtils::GetFileName(file) : module + "." + URIUtils::GetFileName(file);
+  if (std::ranges::any_of(setup.contentFilters,
+                          [&name](const WebContentFilter& filter) { return filter.name == name; }))
+    return false;
+
+  ContentRules rules = ConvertAdblockFilters(filters);
+  if (rules.count == 0 || rules.count > MAX_CONTENT_RULES)
+    return false;
+
+  setup.contentFilters.push_back({name, std::move(rules.json)});
+  return true;
+}
+
 unsigned int ViewportSize(const ADDON::CExtValues& values, const std::string& attribute)
 {
   return static_cast<unsigned int>(std::max(values.GetValue(attribute).asInteger(), 0));
+}
+
+void AddContentFilterLists(const ADDON::AddonPtr& addon, std::vector<std::string>& lists)
+{
+  if (const auto webapp = std::dynamic_pointer_cast<ADDON::CAddon>(addon))
+    std::ranges::move(WebAppContentFilterLists(*webapp), std::back_inserter(lists));
 }
 } // namespace
 
@@ -89,6 +134,42 @@ std::string WebAppStartUrl(ADDON::CAddon& webapp)
   return url;
 }
 
+std::vector<std::string> WebAppContentFilterLists(const ADDON::CAddon& webapp)
+{
+  std::vector<std::string> lists;
+  const ADDON::CAddonType* type = webapp.Type(ADDON::AddonType::WEBAPP);
+  if (!type)
+    return lists;
+
+  for (const auto& [element, values] : type->GetValues())
+  {
+    const std::string list = values.GetValue("contentfilter@list").asString();
+    if (element == "contentfilter" && !list.empty())
+      lists.push_back(list);
+  }
+  return lists;
+}
+
+std::vector<std::string> EnabledWebAppContentFilterLists()
+{
+  std::vector<std::string> lists;
+  ADDON::VECADDONS addons;
+  CServiceBroker::GetAddonMgr().GetAddons(addons, ADDON::AddonType::WEBAPP);
+  for (const auto& addon : addons)
+    AddContentFilterLists(addon, lists);
+  return lists;
+}
+
+std::vector<std::string> EnabledWebAppContentFilterLists(const std::string& id)
+{
+  std::vector<std::string> lists;
+  ADDON::AddonPtr addon;
+  if (CServiceBroker::GetAddonMgr().GetAddon(id, addon, ADDON::AddonType::WEBAPP,
+                                             ADDON::OnlyEnabled::CHOICE_YES))
+    AddContentFilterLists(addon, lists);
+  return lists;
+}
+
 bool WebAppViewSetup(ADDON::CAddon& webapp, WebViewSetup& setup, std::string& failed)
 {
   const ADDON::CAddonType* type = webapp.Type(ADDON::AddonType::WEBAPP);
@@ -112,22 +193,28 @@ bool WebAppViewSetup(ADDON::CAddon& webapp, WebViewSetup& setup, std::string& fa
       setup.viewportHeight = ViewportSize(values, "viewport@height");
       continue;
     }
-    if (element != "userscript")
+    const std::string list = values.GetValue("contentfilter@list").asString();
+    if (element == "contentfilter" && !list.empty())
+    {
+      setup.contentFilterLists.push_back(list);
+      continue;
+    }
+    if (element != "userscript" && element != "contentfilter")
       continue;
 
-    const std::string file = values.GetValue("userscript").asString();
-    const std::string module = values.GetValue("userscript@addon").asString();
-    std::string folder;
-    std::vector<uint8_t> source;
-    if (!FolderOfFile(webapp, module, folder) ||
-        XFILE::CFile().LoadFile(URIUtils::AddFileToFolder(folder, file), source) < 0)
+    const std::string file = values.GetValue(element).asString();
+    const std::string module = values.GetValue(element + "@addon").asString();
+    std::string content;
+    if (!LoadFile(webapp, module, file, content) ||
+        (element == "contentfilter" && !AddContentFilter(setup, module, file, content)))
     {
       failed = module.empty() ? file : module + "/" + file;
       CLog::LogF(LOGERROR, "{}: the web app's file {} is missing or cannot be used", webapp.ID(),
                  failed);
       return false;
     }
-    setup.documentStartScripts.push_back({std::string(source.begin(), source.end()), true});
+    if (element == "userscript")
+      setup.documentStartScripts.push_back({std::move(content), true});
   }
   return true;
 }

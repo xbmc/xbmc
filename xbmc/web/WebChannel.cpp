@@ -60,6 +60,15 @@ CVariant SetupToVariant(const WebViewSetup& setup, std::vector<std::string_view>
     scripts.push_back(std::move(entry));
   }
 
+  CVariant filters(CVariant::VariantTypeArray);
+  for (const WebContentFilter& filter : setup.contentFilters)
+  {
+    CVariant entry(CVariant::VariantTypeObject);
+    entry["name"] = filter.name;
+    entry["rules"] = AddBody(bodies, filter.rules);
+    filters.push_back(std::move(entry));
+  }
+
   CVariant result(CVariant::VariantTypeObject);
   result["storageProfile"] = setup.storageProfile;
   result["userAgent"] = setup.userAgent;
@@ -67,6 +76,8 @@ CVariant SetupToVariant(const WebViewSetup& setup, std::vector<std::string_view>
   result["viewportWidth"] = setup.viewportWidth;
   result["viewportHeight"] = setup.viewportHeight;
   result["documentStartScripts"] = std::move(scripts);
+  result["contentFilters"] = std::move(filters);
+  result["contentFilterLists"] = setup.contentFilterLists;
   result["transparent"] = setup.transparent;
   result["pageRequestPrompt"] = setup.pageRequestPrompt;
   result["ownedSchemes"] = setup.ownedSchemes;
@@ -381,6 +392,17 @@ std::optional<CVariant> ReceiveStorageCleared(CReader& reader,
   return {};
 }
 
+std::optional<CVariant> ReceiveFilterListPrepared(CReader& reader,
+                                                  WebRequestId,
+                                                  IWebBackendObserver& observer)
+{
+  const std::string name = reader.String("name");
+  const bool prepared = reader.Bool("prepared");
+  if (!reader.Failed())
+    observer.OnContentFilterListPrepared(name, prepared);
+  return {};
+}
+
 struct Operation
 {
   std::string_view kind;
@@ -388,7 +410,7 @@ struct Operation
   Handler handler;
 };
 
-constexpr std::array<Operation, 15> OPERATIONS{{
+constexpr std::array<Operation, 16> OPERATIONS{{
     {KIND_EVENT, "view.created", ReceiveViewCreated},
     {KIND_EVENT, "view.unavailable", ReceiveViewUnavailable},
     {KIND_EVENT, "view.closed", ReceiveViewClosed},
@@ -404,6 +426,7 @@ constexpr std::array<Operation, 15> OPERATIONS{{
     {KIND_EVENT, "input.held", ReceiveKeyHeld},
     {KIND_EVENT, "media.state", ReceiveMediaState},
     {KIND_EVENT, "profile.cleared", ReceiveStorageCleared},
+    {KIND_EVENT, "filter.prepared", ReceiveFilterListPrepared},
 }};
 
 } // namespace
@@ -426,6 +449,22 @@ void CWebChannel::ClearStorage(const std::string& profile)
   CVariant body(CVariant::VariantTypeObject);
   body["profile"] = profile;
   Send(KIND_EVENT, 0, "profile.clear", body, {});
+}
+
+void CWebChannel::SetContentFilterList(const std::string& name,
+                                       const std::optional<std::string_view>& rules)
+{
+  CVariant body(CVariant::VariantTypeObject);
+  body["name"] = name;
+  if (!rules)
+  {
+    Send(KIND_EVENT, 0, "filter.remove", body, {});
+    return;
+  }
+
+  std::vector<std::string_view> bodies;
+  body["rules"] = AddBody(bodies, *rules);
+  Send(KIND_EVENT, 0, "filter.list", body, std::move(bodies));
 }
 
 void CWebChannel::SetViewVisible(WebViewId view, bool visible)

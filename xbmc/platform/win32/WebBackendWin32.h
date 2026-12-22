@@ -99,6 +99,7 @@ public:
                              WebRequestId request,
                              const std::optional<WebResource>& resource) override;
   void ClearStorage(const std::string& profile) override;
+  void SetContentFilterList(const std::string& name, const std::string& file) override;
 
   // KEYBOARD::IKeyboardEventHandler
   bool OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& key, bool pressed) override;

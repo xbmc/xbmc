@@ -1,5 +1,7 @@
-set(SOURCES ContentRules.cpp)
+set(SOURCES ContentFilterLists.cpp
+            ContentRules.cpp)
 
-set(HEADERS ContentRules.h)
+set(HEADERS ContentFilterLists.h
+            ContentRules.h)
 
 core_add_library(web_filters)

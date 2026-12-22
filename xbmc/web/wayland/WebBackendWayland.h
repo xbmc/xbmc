@@ -93,6 +93,7 @@ public:
                              const std::optional<WebResource>& resource) override;
   void ClearStorage(const std::string& profile) override;
   void ResumeStorageClears() override;
+  void SetContentFilterList(const std::string& name, const std::string& file) override;
 
 private:
   enum class EngineState
@@ -123,6 +124,7 @@ private:
   void OnViewInput(WebViewId view) override;
   void OnViewMediaState(WebViewId view, const WebMediaState& state) override;
   void OnStorageCleared(const std::string& profile) override;
+  void OnContentFilterListPrepared(const std::string& name, bool prepared) override;
 
   // implementation of IWebChannelTransport
   void Send(const WebChannelMessage& message) override;
@@ -177,6 +179,7 @@ private:
   void SetEngineState(EngineState state);
   void AwaitSettledEngine(std::unique_lock<CCriticalSection>& lock, CEvent& cancel);
   void StartEngine();
+  void SendContentFilterList(const std::string& name, const std::string& file);
   std::map<WebViewId, bool> EndEngine();
   void ReportViewsEnded(const std::map<WebViewId, bool>& views);
   bool MarkViewCreated(WebViewId view);
@@ -232,6 +235,8 @@ private:
   std::shared_ptr<WINDOWING::IPageLayer> m_pageLayer;
   //! Where the pages of views take the pointer, see SetViewPointerArea()
   std::map<WebViewId, CRect> m_pointerAreas;
+  //! The files of the shared content filter lists, sent to every engine started
+  std::map<std::string, std::string> m_filterLists;
 
   // on the thread of Kodi's input only
   WebViewId m_keyView{INVALID_WEB_VIEW};

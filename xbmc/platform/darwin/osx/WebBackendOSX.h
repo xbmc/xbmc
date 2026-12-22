@@ -60,6 +60,7 @@ public:
                              WebRequestId request,
                              const std::optional<WebResource>& resource) override;
   void ClearStorage(const std::string& profile) override;
+  void SetContentFilterList(const std::string& name, const std::string& file) override;
 
 private:
   std::shared_ptr<CWebBackendOSXState> m_state;

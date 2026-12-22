@@ -105,6 +105,10 @@ public:
   {
     m_calls.push_back(fmt::format("cleared {}", profile));
   }
+  void OnContentFilterListPrepared(const std::string& name, bool prepared) override
+  {
+    m_calls.push_back(fmt::format("filter list {} {}", name, prepared));
+  }
 
   CWebChannel* m_channel{nullptr};
   std::string m_pageAnswer;
@@ -161,6 +165,15 @@ void OpenPageView(CWebChannel& channel)
   channel.OpenView(4, WebViewSetup());
 }
 
+void OpenFilteredView(CWebChannel& channel)
+{
+  WebViewSetup setup;
+  setup.documentStartScripts = {{"var a = 1;", true}};
+  setup.contentFilters = {{"ads.txt", R"([{"action":{"type":"block"}}])"}};
+  setup.contentFilterLists = {"easylist", "easyprivacy"};
+  channel.OpenView(5, setup);
+}
+
 void AnswerWithDocument(CWebChannel& channel)
 {
   channel.AnswerDocumentRequest(3, 8,
@@ -184,17 +197,34 @@ const std::vector<OutgoingCase> OUTGOING = {
          "loadHeaders":[{"name":"Accept-Language","value":"de"}],
          "viewportWidth":1280,"viewportHeight":720,
          "documentStartScripts":[{"source":0,"allFrames":false},{"source":1,"allFrames":true}],
+         "contentFilters":[],"contentFilterLists":[],
          "transparent":true,"pageRequestPrompt":"__orb_bridge__","ownedSchemes":["orb"],
          "documentRequests":true}}})",
      {"var a = 1;", "var b = 2;"}},
     {OpenPageView,
      R"({"v":1,"k":"ev","id":0,"op":"view.open","b":{"view":4,"setup":{
          "storageProfile":"","userAgent":"","loadHeaders":[],
-         "viewportWidth":0,"viewportHeight":0,"documentStartScripts":[],"transparent":false,
-         "pageRequestPrompt":"","ownedSchemes":[],"documentRequests":false}}})",
+         "viewportWidth":0,"viewportHeight":0,"documentStartScripts":[],"contentFilters":[],
+         "contentFilterLists":[],"transparent":false,"pageRequestPrompt":"","ownedSchemes":[],
+         "documentRequests":false}}})",
      {}},
+    {OpenFilteredView,
+     R"({"v":1,"k":"ev","id":0,"op":"view.open","b":{"view":5,"setup":{
+         "storageProfile":"","userAgent":"","loadHeaders":[],
+         "viewportWidth":0,"viewportHeight":0,
+         "documentStartScripts":[{"source":0,"allFrames":true}],
+         "contentFilters":[{"name":"ads.txt","rules":1}],
+         "contentFilterLists":["easylist","easyprivacy"],"transparent":false,
+         "pageRequestPrompt":"","ownedSchemes":[],"documentRequests":false}}})",
+     {"var a = 1;", R"([{"action":{"type":"block"}}])"}},
     {[](CWebChannel& channel) { channel.ClearStorage("webapp.test"); },
      R"({"v":1,"k":"ev","id":0,"op":"profile.clear","b":{"profile":"webapp.test"}})",
+     {}},
+    {[](CWebChannel& channel) { channel.SetContentFilterList("easylist", R"([{"a":1}])"); },
+     R"({"v":1,"k":"ev","id":0,"op":"filter.list","b":{"name":"easylist","rules":0}})",
+     {R"([{"a":1}])"}},
+    {[](CWebChannel& channel) { channel.SetContentFilterList("easylist", std::nullopt); },
+     R"({"v":1,"k":"ev","id":0,"op":"filter.remove","b":{"name":"easylist"}})",
      {}},
     {[](CWebChannel& channel) { channel.CloseView(3); },
      R"({"v":1,"k":"ev","id":0,"op":"view.close","b":{"view":3}})",
@@ -315,6 +345,14 @@ const std::vector<IncomingCase> INCOMING = {
      {},
      "cleared webapp.test",
      ""},
+    {R"({"v":1,"k":"ev","id":0,"op":"filter.prepared","b":{"name":"easylist","prepared":true}})",
+     {},
+     "filter list easylist true",
+     ""},
+    {R"({"v":1,"k":"ev","id":0,"op":"filter.prepared","b":{"name":"easylist","prepared":false}})",
+     {},
+     "filter list easylist false",
+     ""},
 };
 
 const std::vector<std::string> INVALID = {
@@ -331,6 +369,7 @@ const std::vector<std::string> INVALID = {
     R"({"v":1,"k":"ev","id":0,"op":"navigation.state","b":{"view":3,"canGoBack":true}})",
     R"({"v":1,"k":"ev","id":0,"op":"navigation.title","b":{"view":3,"title":null}})",
     R"({"v":1,"k":"ev","id":0,"op":"media.state","b":{"view":3,"video":true,"audio":false}})",
+    R"({"v":1,"k":"ev","id":0,"op":"filter.prepared","b":{"name":"easylist"}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":0}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":-1}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":"3"}})",

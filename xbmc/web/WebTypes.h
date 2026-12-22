@@ -56,6 +56,15 @@ struct WebScript
 };
 
 /*!
+ * Content blocker rules of a view's own, see ConvertAdblockFilters().
+ */
+struct WebContentFilter
+{
+  std::string name; //!< tells the filters of a view apart
+  std::string rules; //!< JSON, as WebKit's content blockers take it
+};
+
+/*!
  * How a view is configured before it loads its first page.
  */
 struct WebViewSetup
@@ -74,6 +83,10 @@ struct WebViewSetup
   unsigned int viewportHeight{0};
   //! Run in order.
   std::vector<WebScript> documentStartScripts;
+  //! Applied with the shared lists of contentFilterLists before the first page loads.
+  std::vector<WebContentFilter> contentFilters;
+  //! Shared content filter lists, see IWebBackend::SetContentFilterList().
+  std::vector<std::string> contentFilterLists;
   //! Show what is behind the view where the page draws nothing.
   bool transparent{false};
   //! The message of window.prompt() that marks a page request to Kodi, empty for none.

@@ -1270,6 +1270,16 @@ void CWebBackendOSX::ClearStorage(const std::string& profile)
   state->Notify([name](IWebBackendObserver& observer) { observer.OnStorageCleared(name); });
 }
 
+void CWebBackendOSX::SetContentFilterList(const std::string& name, const std::string& file)
+{
+  if (file.empty())
+    return;
+
+  CLog::Log(LOGWARNING, "CWebBackendOSX: content filter list {} cannot be applied", name);
+  m_state->Notify([name](IWebBackendObserver& observer)
+                  { observer.OnContentFilterListPrepared(name, false); });
+}
+
 std::unique_ptr<IWebBackend> KODI::WEB::CreateWebBackend()
 {
   return std::make_unique<CWebBackendOSX>();

@@ -11,6 +11,7 @@
 #include "application/IApplicationComponent.h"
 #include "guilib/DispResource.h"
 #include "threads/CriticalSection.h"
+#include "threads/Event.h"
 #include "utils/Geometry.h"
 #include "web/IWebBackend.h"
 #include "windowing/PageLayer.h"
@@ -22,10 +23,18 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <vector>
+
+namespace ADDON
+{
+struct AddonEvent;
+}
 
 namespace KODI::WEB
 {
+class CContentFilterLists;
 class IWebViewOwner;
+enum class ContentFilterListState;
 
 /*!
  * The page layers views are shown in, those of the window system Kodi runs on unless a test brings
@@ -86,7 +95,8 @@ public:
   void PrepareEngine(CEvent* cancel);
 
   /*!
-   * \brief Open a view.
+   * \brief Open a view. Its shared content filter lists that state no expiry are checked against
+   * the server again, see CContentFilterLists::Revalidate().
    * \param setup the view's configuration, applied before it loads anything
    * \param owner gets the view's events until OnViewClosed()
    * \return the view, INVALID_WEB_VIEW without a backend or where CanShowViews() is false
@@ -146,6 +156,16 @@ public:
   //! \p prefix, such as the profiles of one feature.
   void ClearStorageStartingWith(std::string_view prefix);
 
+  //! Keep the shared content filter lists up to date that views are to name in
+  //! WebViewSetup::contentFilterLists, and hand them to the backend; any thread, also before the
+  //! backend started, which then gets them. A list whose fetch failed is fetched again.
+  void WantContentFilterLists(const std::vector<std::string>& names);
+
+  ContentFilterListState GetContentFilterListState(const std::string& name) const;
+
+  //! Set whenever the state of a shared content filter list changes.
+  CEvent& ContentFilterListsChanged() { return m_contentFilterListsChanged; }
+
 private:
   void OnViewCreated(WebViewId view) override;
   void OnViewUnavailable(WebViewId view, const std::string& reason) override;
@@ -165,6 +185,10 @@ private:
   void OnViewInput(WebViewId view) override;
   void OnViewMediaState(WebViewId view, const WebMediaState& state) override;
   void OnStorageCleared(const std::string& profile) override;
+  void OnContentFilterListPrepared(const std::string& name, bool prepared) override;
+
+  void StartContentFilterLists();
+  void OnAddonEvent(const ADDON::AddonEvent& event);
 
   // implementation of IRenderLoop
   void FrameMove() override
@@ -219,6 +243,10 @@ private:
   std::map<WebViewId, CRect> m_pointerAreas;
   std::map<WebViewId, WebMediaState> m_mediaStates;
   std::map<WebViewId, WebNavigationState> m_navigation;
+  std::unique_ptr<CContentFilterLists> m_contentFilterLists;
+  std::set<std::string> m_wantedContentFilterLists;
+  CEvent m_contentFilterListsChanged;
+  bool m_addonEvents{false};
 };
 
 } // namespace KODI::WEB

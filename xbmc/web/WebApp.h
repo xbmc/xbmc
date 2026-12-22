@@ -11,6 +11,7 @@
 #include "web/WebTypes.h"
 
 #include <string>
+#include <vector>
 
 namespace ADDON
 {
@@ -38,9 +39,18 @@ std::string WebAppElement(const ADDON::CAddonType& type,
 //! manifest's default
 std::string WebAppStartUrl(ADDON::CAddon& webapp);
 
+//! \brief The shared content filter lists a web app names
+std::vector<std::string> WebAppContentFilterLists(const ADDON::CAddon& webapp);
+
+//! \brief The shared content filter lists the enabled web apps name
+std::vector<std::string> EnabledWebAppContentFilterLists();
+
+//! \brief The shared content filter lists the web app \p id names, if it is enabled
+std::vector<std::string> EnabledWebAppContentFilterLists(const std::string& id);
+
 /*!
  * \brief The view of a web app as its manifest describes it: start URL, user agent, viewport,
- * user scripts and the app's own storage profile.
+ * user scripts, content filters and the app's own storage profile.
  *
  * \param[out] failed The file of the app that is missing or cannot be used, as the manifest names
  * it, when the result is false.
