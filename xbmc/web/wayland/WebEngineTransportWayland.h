@@ -15,10 +15,20 @@
 
 #include <map>
 #include <memory>
+#include <mutex>
+#include <string>
 
 namespace KODI::WEB
 {
 
+/*!
+ * \brief The Linux transport for a web engine program, with its Wayland host, buffers, seat and
+ * video socket.
+ *
+ * The engine's video sinks hand page-video frames to the kodi-web-video socket, each naming the
+ * video identifier its view reported (view.video); only the frames of the view holding Kodi's
+ * video layer are shown.
+ */
 class CWebEngineTransportWayland final : public IWebEngineTransport,
                                          private WAYLANDHOST::IWaylandHostObserver,
                                          private IWebEngineProgramObserver,
@@ -29,6 +39,8 @@ public:
   static std::optional<uint32_t> EvdevKeyCode(const WebInputKey& key);
   //! Map a DOM pointer button to an evdev code, if the button has one.
   static std::optional<uint32_t> EvdevButtonCode(WebPointerButton button);
+  CWebEngineTransportWayland();
+  ~CWebEngineTransportWayland() override;
   void SetObserver(IWebEngineTransportObserver& observer) override;
   bool Start() override;
   std::unique_ptr<IWebEngineChannel> StartEngine(std::string program,
@@ -37,6 +49,14 @@ public:
   void TerminateEngine() override;
   bool EngineFilesReplaced() const override;
   void Stop() override;
+  bool HasVideoLayer() const override;
+  bool VideoLayerWanted() const override;
+  bool VideoPlaneOfferChanged() const override;
+  void UpdateVideoLayer(WebViewId view, std::map<std::string, std::string>& environment) override;
+  void SetVideoLayerView(WebViewId view, bool granted) override;
+  void SetViewVideo(WebViewId view, std::string videoId) override;
+  void CloseVideoView(WebViewId view) override;
+  void EndVideoEngine() override;
   WINDOWING::PageSource GetPageSource() const override;
   void ServeClient(int fd) override;
   void SetOutputMode(int32_t width, int32_t height, int32_t refreshMilliHz) override;
@@ -55,6 +75,11 @@ public:
   void TouchCancel() override;
 
 private:
+  class CVideoLayer;
+
+  void OnVideoFrame(CVideoBuffer* frame, const WebVideoFormat& format);
+  void OnVideoRect(const CRect& rect);
+  void OnVideoClear();
   void OnProgramExited(int status) override;
   void OnEngineChannelMessage(unsigned int run, const WebChannelMessage& message) override;
   void OnEngineChannelEnded(unsigned int run, bool violation) override;
@@ -80,6 +105,9 @@ private:
   };
   Directories m_directories;
   std::shared_ptr<WAYLANDHOST::CWaylandHost> m_host;
+  mutable std::mutex m_socketSection;
+  std::unique_ptr<CVideoLayer> m_videoLayer;
+  bool m_videoPlaneOffered{false};
   std::map<WAYLANDHOST::CWaylandSurface*, WebViewId> m_surfaceViews;
   std::map<WebViewId, std::pair<int32_t, int32_t>> m_viewSizes;
 };

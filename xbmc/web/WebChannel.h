@@ -71,9 +71,11 @@ public:
  *   empty for none)
  *
  * The engine to Kodi, "id" of a "req" being its WebRequestId:
- * - ev engine.abilities: engine, encryptedMedia, cdmFromKodi, contentRules (WebEngineAbilities)
+ * - ev engine.abilities: engine, encryptedMedia, cdmFromKodi, videoToKodi, contentRules
+ *   (WebEngineAbilities)
  * - ev engine.ready
  * - ev view.created, view.closed, input.held: view
+ * - ev view.video: view, videoId (string)
  * - ev view.unavailable: view, reason
  * - ev navigation.document, navigation.url: view, url
  * - ev navigation.title: view, title

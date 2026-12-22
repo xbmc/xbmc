@@ -49,7 +49,8 @@ public:
   std::function<void()> m_frameCallback;
 };
 
-//! Page layers of a window system that takes DMA-BUF buffers, as the fake backend hands over
+//! Page layers of a window system that takes DMA-BUF buffers, as the fake backend hands over, and
+//! shows a page's video on its video layer
 class CFakePageLayers : public IWebPageLayers
 {
 public:
@@ -63,7 +64,7 @@ public:
     return layer;
   }
 
-  WINDOWING::PageLayerCaps m_caps{{}, {WINDOWING::PageBufferKind::DMA_BUF}};
+  WINDOWING::PageLayerCaps m_caps{{}, {WINDOWING::PageBufferKind::DMA_BUF}, false, true};
   bool m_creates{true};
   std::vector<std::weak_ptr<CFakePageLayer>> m_created;
 };

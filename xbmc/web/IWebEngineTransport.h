@@ -17,6 +17,8 @@
 #include <memory>
 #include <string>
 
+class CVideoBuffer;
+
 namespace KODI::WEB
 {
 
@@ -100,6 +102,12 @@ public:
   virtual void OnClientConnectionEnded() = 0;
   //! Called on the host thread; does not block.
   virtual void OnTransportEnded() = 0;
+  //! Called on the video socket thread; does not block.
+  virtual void OnVideoFrame(CVideoBuffer* frame, const WebVideoFormat& format) = 0;
+  //! Called on the video socket thread; does not block.
+  virtual void OnVideoRect(const CRect& rect) = 0;
+  //! Called on the video socket thread; does not block.
+  virtual void OnVideoClear() = 0;
 };
 
 class IWebEngineTransport
@@ -120,6 +128,23 @@ public:
   virtual bool EngineFilesReplaced() const = 0;
   //! Stop the page host; caller thread, may block while joining its thread.
   virtual void Stop() = 0;
+  //! Whether Kodi's video layer socket is available; does not block.
+  virtual bool HasVideoLayer() const = 0;
+  //! Whether the current settings and DRM device permit a video socket; does not block.
+  virtual bool VideoLayerWanted() const = 0;
+  //! Whether the current DRM formats differ from the last engine offer; does not block.
+  virtual bool VideoPlaneOfferChanged() const = 0;
+  //! Prepare the video socket and environment for an engine run; caller thread, may block.
+  virtual void UpdateVideoLayer(WebViewId view,
+                                std::map<std::string, std::string>& environment) = 0;
+  //! Grant or withdraw Kodi's video layer; any thread, does not block.
+  virtual void SetVideoLayerView(WebViewId view, bool granted) = 0;
+  //! Set a view's video identifier; any thread, does not block.
+  virtual void SetViewVideo(WebViewId view, std::string videoId) = 0;
+  //! Close the view's video sinks; any thread, does not block.
+  virtual void CloseVideoView(WebViewId view) = 0;
+  //! End video sinks for the engine; any thread, does not block.
+  virtual void EndVideoEngine() = 0;
   //! Return this transport's page source; does not block.
   virtual WINDOWING::PageSource GetPageSource() const = 0;
   //! Serve the client socket; any thread, does not block.

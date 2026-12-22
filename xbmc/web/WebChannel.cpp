@@ -246,6 +246,17 @@ std::optional<CVariant> ReceiveViewCreated(CReader& reader,
   return {};
 }
 
+std::optional<CVariant> ReceiveViewVideo(CReader& reader,
+                                         WebRequestId,
+                                         IWebBackendObserver& observer)
+{
+  const WebViewId view = reader.View();
+  const std::string videoId = reader.String("videoId");
+  if (!reader.Failed())
+    observer.OnViewVideo(view, videoId);
+  return {};
+}
+
 std::optional<CVariant> ReceiveViewUnavailable(CReader& reader,
                                                WebRequestId,
                                                IWebBackendObserver& observer)
@@ -466,6 +477,7 @@ std::optional<CVariant> ReceiveEngineAbilities(CReader& reader,
   abilities.product = reader.OptionalString("product");
   abilities.encryptedMedia = reader.Bool("encryptedMedia");
   abilities.cdmFromKodi = reader.Bool("cdmFromKodi");
+  abilities.videoToKodi = reader.Bool("videoToKodi");
   abilities.contentRules = reader.Bool("contentRules");
   if (!reader.Failed())
     observer.OnEngineAbilities(abilities);
@@ -488,10 +500,11 @@ struct Operation
   Handler handler;
 };
 
-constexpr std::array<Operation, 20> OPERATIONS{{
+constexpr std::array<Operation, 21> OPERATIONS{{
     {KIND_EVENT, "engine.abilities", ReceiveEngineAbilities},
     {KIND_EVENT, "engine.ready", ReceiveEngineReady},
     {KIND_EVENT, "view.created", ReceiveViewCreated},
+    {KIND_EVENT, "view.video", ReceiveViewVideo},
     {KIND_EVENT, "view.unavailable", ReceiveViewUnavailable},
     {KIND_EVENT, "view.closed", ReceiveViewClosed},
     {KIND_EVENT, "view.exit", ReceiveViewExit},

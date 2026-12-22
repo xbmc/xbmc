@@ -165,6 +165,8 @@ bool CWebBackendProcess::Start(IWebBackendObserver& observer)
   CServiceBroker::GetInputManager().RegisterKeyboardEventHandler(this);
   CServiceBroker::GetInputManager().RegisterMouseDriverHandler(this);
   CGenericTouchInputHandler::GetInstance().RegisterEventHandler(this);
+  CServiceBroker::GetSettingsComponent()->GetSettings()->RegisterCallback(
+      this, {CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER, CSettings::SETTING_WEB_ENGINE});
 
   std::unique_lock lock(m_critSection);
   m_started = true;
@@ -181,6 +183,7 @@ void CWebBackendProcess::Stop()
   CGenericTouchInputHandler::GetInstance().UnregisterEventHandler(this);
   CServiceBroker::GetInputManager().UnregisterMouseDriverHandler(this);
   CServiceBroker::GetInputManager().UnregisterKeyboardEventHandler(this);
+  CServiceBroker::GetSettingsComponent()->GetSettings()->UnregisterCallback(this);
   CServiceBroker::GetWinSystem()->UnregisterRenderLoop(this);
   CServiceBroker::GetWinSystem()->Unregister(this);
   m_transport->Stop();
@@ -201,6 +204,7 @@ bool CWebBackendProcess::EndStarted()
 
   m_started = false;
   SetEngineState(EngineState::STOPPED);
+  m_staleRun.reset();
   m_pending.clear();
   m_clears.clear();
   m_views.clear();
@@ -208,6 +212,7 @@ bool CWebBackendProcess::EndStarted()
   m_startAfterEnd = false;
   m_pointerAreas.clear();
   m_takesKeys.clear();
+  m_videoLayerView = INVALID_WEB_VIEW;
   layer = SetShownView(INVALID_WEB_VIEW);
   m_engineChanged.notifyAll();
   return true;
@@ -225,8 +230,16 @@ bool CWebBackendProcess::HasCapability(WebCapability capability) const
       return true;
     case WebCapability::CDM_FROM_KODI:
       return m_abilities.cdmFromKodi;
+    case WebCapability::VIDEO_LAYER:
+      return VideoLayerChosen();
   }
   return false;
+}
+
+// the user's choice applies to the next grant, as it applies to the next video Kodi plays
+bool CWebBackendProcess::VideoLayerChosen() const
+{
+  return m_transport->HasVideoLayer() && m_transport->VideoLayerWanted() && m_abilities.videoToKodi;
 }
 
 KODI::WINDOWING::PageSource CWebBackendProcess::GetPageSource() const
@@ -308,6 +321,7 @@ void CWebBackendProcess::StartEngine()
   if (!m_cdmDirectory.empty())
     env.emplace("KODI_WEB_CDM_DIR", m_cdmDirectory);
   m_engineCdm = WidevineCdmIn(m_cdmDirectory);
+  m_transport->UpdateVideoLayer(m_videoLayerView, env);
 
   SetEngineState(EngineState::STARTING);
   ++m_engineRun;
@@ -325,14 +339,115 @@ void CWebBackendProcess::SetCdmDirectory(const std::string& directory)
 {
   std::unique_lock lock(m_critSection);
   m_cdmDirectory = directory;
-  if (!m_started || m_engine == EngineState::STOPPED || WidevineCdmIn(directory) == m_engineCdm)
+  if (WidevineCdmIn(directory) != m_engineCdm)
+    EndEngineAndWait(lock, "another Widevine CDM");
+}
+
+void CWebBackendProcess::StopEngine()
+{
+  std::unique_lock lock(m_critSection);
+  EndEngineAndWait(lock, "other settings");
+}
+
+// with m_critSection held; a later run means the one ended is over, as an engine starts only once
+// the last one stopped, and another thread may start one before this one wakes
+void CWebBackendProcess::EndEngineAndWait(std::unique_lock<CCriticalSection>& lock,
+                                          const std::string& reason)
+{
+  if (!m_started || m_engine == EngineState::STOPPED)
     return;
 
-  CLog::LogF(LOGINFO, "ending the web engine, which started with another Widevine CDM");
+  if (m_engine != EngineState::ENDING)
+    CLog::LogF(LOGINFO, "ending the web engine, which started with {}", reason);
   const unsigned int run = m_engineRun;
   BeginEngineEnd();
   m_engineChanged.wait(lock, [this, run]
                        { return m_engine == EngineState::STOPPED || m_engineRun != run; });
+}
+
+// with m_critSection held; the observer takes an engine's report of what it can do for that of an
+// engine started after the staleness, so a starting engine is reported stale after its own report
+void CWebBackendProcess::ReportEngineStale()
+{
+  if (m_engine == EngineState::STARTING)
+  {
+    m_staleRun = m_engineRun;
+    return;
+  }
+  PostTask([this] { m_observer->OnEngineStale(); });
+}
+
+// The engine learns about Kodi's video layer only when it starts, see StartEngine().
+void CWebBackendProcess::OnSettingChanged(const std::shared_ptr<const CSetting>& setting)
+{
+  if (setting->GetId() == CSettings::SETTING_WEB_ENGINE)
+  {
+    std::unique_lock lock(m_critSection);
+    if (m_started && m_engine != EngineState::STOPPED && m_engine != EngineState::ENDING)
+      ReportEngineStale();
+    return;
+  }
+
+  std::unique_lock lock(m_critSection);
+  const bool wanted = m_transport->VideoLayerWanted();
+  if (!m_started || m_engine == EngineState::STOPPED || m_engine == EngineState::ENDING ||
+      wanted == m_transport->HasVideoLayer())
+    return;
+
+  ReportEngineStale();
+}
+
+void CWebBackendProcess::SetViewVideoLayer(WebViewId view, bool granted)
+{
+  {
+    std::unique_lock lock(m_critSection);
+    if (!m_transport->HasVideoLayer())
+      return;
+
+    if (granted)
+    {
+      if (m_videoLayerView == view || !m_views.contains(view))
+        return;
+      m_videoLayerView = view;
+      m_transport->SetVideoLayerView(view, true);
+    }
+    else
+    {
+      if (m_videoLayerView != view)
+        return;
+      m_videoLayerView = INVALID_WEB_VIEW;
+      m_transport->SetVideoLayerView(view, false);
+    }
+  }
+  m_observer->OnViewVideoLayer(view, granted);
+}
+
+WebViewId CWebBackendProcess::VideoLayerView() const
+{
+  return m_videoLayerView;
+}
+
+void CWebBackendProcess::OnVideoFrame(CVideoBuffer* frame, const WebVideoFormat& format)
+{
+  const WebViewId view = VideoLayerView();
+  if (view == INVALID_WEB_VIEW)
+  {
+    frame->Release();
+    return;
+  }
+  m_observer->OnViewVideoFrame(view, frame, format);
+}
+
+void CWebBackendProcess::OnVideoRect(const CRect& rect)
+{
+  if (const WebViewId view = VideoLayerView(); view != INVALID_WEB_VIEW)
+    m_observer->OnViewVideoRect(view, rect);
+}
+
+void CWebBackendProcess::OnVideoClear()
+{
+  if (const WebViewId view = VideoLayerView(); view != INVALID_WEB_VIEW)
+    m_observer->OnViewVideoClear(view);
 }
 
 void CWebBackendProcess::OpenView(WebViewId view, const WebViewSetup& setup)
@@ -547,6 +662,12 @@ void CWebBackendProcess::OnResetDisplay()
   m_height = static_cast<float>(resolution.iScreenHeight);
   m_transport->SetOutputMode(resolution.iScreenWidth, resolution.iScreenHeight, refresh);
   SizeSurfaces();
+
+  // the plane roles, chosen again before a display reset, decide whether a video plane is offered
+  if (m_engine == EngineState::STOPPED || !m_transport->VideoPlaneOfferChanged())
+    return;
+
+  PostTask([this] { m_observer->OnEngineStale(); });
 }
 
 void CWebBackendProcess::LoadUrl(WebViewId view, const std::string& url)
@@ -751,8 +872,14 @@ void CWebBackendProcess::OnViewUnavailable(WebViewId view, const std::string& re
 
 void CWebBackendProcess::OnViewClosed(WebViewId view)
 {
+  m_transport->CloseVideoView(view);
   ForgetView(view);
   m_observer->OnViewClosed(view);
+}
+
+void CWebBackendProcess::OnViewVideo(WebViewId view, const std::string& videoId)
+{
+  m_transport->SetViewVideo(view, videoId);
 }
 
 void CWebBackendProcess::OnViewExit(WebViewId view)
@@ -889,6 +1016,13 @@ bool CWebBackendProcess::OnViewContentCheck(WebViewId view,
   if (load.types == RESOURCE_TOP_DOCUMENT || load.types == RESOURCE_CHILD_DOCUMENT)
     hiddenStyle = m_filters.HiddenStyle(view, load);
   return false;
+}
+
+void CWebBackendProcess::OnViewVideoFrame(WebViewId view,
+                                          CVideoBuffer* frame,
+                                          const WebVideoFormat& format)
+{
+  frame->Release();
 }
 
 bool CWebBackendProcess::OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& key, bool pressed)
@@ -1241,9 +1375,12 @@ void CWebBackendProcess::OnTransportEnded()
 
 std::map<WebViewId, bool> CWebBackendProcess::EndEngine()
 {
+  m_transport->EndVideoEngine();
   std::shared_ptr<WINDOWING::IPageLayer> layer;
   std::unique_lock lock(m_critSection);
   auto connection = std::move(m_channelConnection);
+  // the next engine starts with the settings as they are then
+  m_staleRun.reset();
   m_pending.clear();
   m_viewports.clear();
   m_viewSizes.clear();
@@ -1315,6 +1452,7 @@ void CWebBackendProcess::SetEngineReady(unsigned int run)
   const std::map<std::string, std::string> lists = m_filterLists;
   const std::string addon = m_engineAddon;
   const std::string version = m_engineVersion;
+  const bool stale = std::exchange(m_staleRun, std::nullopt) == run;
   lock.unlock();
 
   if (!reported)
@@ -1323,6 +1461,8 @@ void CWebBackendProcess::SetEngineReady(unsigned int run)
     SaveEngineAbilities(ENGINE_REPORT, addon, version, {});
     m_observer->OnEngineAbilities({});
   }
+  if (stale)
+    m_observer->OnEngineStale();
 
   // a view that names a list waits in the engine until it comes
   for (const auto& [name, file] : lists)

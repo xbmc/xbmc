@@ -58,6 +58,7 @@ public:
   void ClearStorage(const std::string& profile) override;
   void SetContentFilterList(const std::string& name, const std::string& file) override;
   void SetCdmDirectory(const std::string& directory) override {}
+  void SetViewVideoLayer(KODI::WEB::WebViewId view, bool granted) override {}
 
 private:
   static void _viewCreated(JNIEnv* env, jclass clazz, jint view);

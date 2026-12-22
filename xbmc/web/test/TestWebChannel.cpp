@@ -44,13 +44,19 @@ public:
 class CRecordingObserver : public IWebBackendObserver
 {
 public:
+  void OnEngineStale() override { m_calls.emplace_back("stale"); }
   void OnEngineAbilities(const WebEngineAbilities& abilities) override
   {
-    m_calls.push_back(fmt::format("abilities {} {} {} {} {}", abilities.engine, abilities.product,
-                                  abilities.encryptedMedia, abilities.cdmFromKodi,
+    m_calls.push_back(fmt::format("abilities {} {} {} {} {} {}", abilities.engine,
+                                  abilities.product, abilities.encryptedMedia,
+                                  abilities.cdmFromKodi, abilities.videoToKodi,
                                   abilities.contentRules));
   }
   void OnEngineReady() override { m_calls.emplace_back("ready"); }
+  void OnViewVideo(WebViewId view, const std::string& videoId) override
+  {
+    m_calls.push_back(fmt::format("video {} {}", view, videoId));
+  }
   void OnViewCreated(WebViewId view) override
   {
     m_calls.push_back(fmt::format("created {}", view));
@@ -133,6 +139,12 @@ public:
     }
     return true;
   }
+  void OnViewVideoLayer(WebViewId view, bool held) override {}
+  void OnViewVideoFrame(WebViewId view, CVideoBuffer* frame, const WebVideoFormat& format) override
+  {
+  }
+  void OnViewVideoRect(WebViewId view, const CRect& rect) override {}
+  void OnViewVideoClear(WebViewId view) override {}
 
   CWebChannel* m_channel{nullptr};
   std::string m_pageAnswer;
@@ -316,17 +328,21 @@ struct IncomingCase
 
 const std::vector<IncomingCase> INCOMING = {
     {R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
-        "encryptedMedia":true,"cdmFromKodi":true,"contentRules":true,
+        "encryptedMedia":true,"cdmFromKodi":true,"videoToKodi":true,"contentRules":true,
         "product":"AppleWebKit/605.1.15"}})",
      {},
-     "abilities WPE WebKit 2.54.5 AppleWebKit/605.1.15 true true true",
+     "abilities WPE WebKit 2.54.5 AppleWebKit/605.1.15 true true true true",
      ""},
     {R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
-        "encryptedMedia":false,"cdmFromKodi":false,"contentRules":false}})",
+        "encryptedMedia":false,"cdmFromKodi":false,"videoToKodi":false,"contentRules":false}})",
      {},
-     "abilities WPE WebKit 2.54.5  false false false",
+     "abilities WPE WebKit 2.54.5  false false false false",
      ""},
     {R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":3}})", {}, "created 3", ""},
+    {R"({"v":1,"k":"ev","id":0,"op":"view.video","b":{"view":3,"videoId":"page-3"}})",
+     {},
+     "video 3 page-3",
+     ""},
     {R"({"v":1,"k":"ev","id":0,"op":"view.unavailable","b":{"view":3,"reason":"no engine"}})",
      {},
      "unavailable 3 no engine",
@@ -435,7 +451,10 @@ const std::vector<std::string> INVALID = {
     R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
         "encryptedMedia":true,"cdmFromKodi":true}})",
     R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
-        "product":true,"encryptedMedia":true,"cdmFromKodi":true}})",
+        "encryptedMedia":true,"cdmFromKodi":true,"videoToKodi":true}})",
+    R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
+        "product":true,"encryptedMedia":true,"cdmFromKodi":true,"videoToKodi":true,
+        "contentRules":true}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":0}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":-1}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":"3"}})",

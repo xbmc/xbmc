@@ -21,4 +21,8 @@ set(HEADERS FakePageLayer.h
             FakeWebEngineTransport.h
             LogText.h)
 
+if(HAS_WEB_BACKEND AND TARGET ${APP_NAME_LC}::WaylandServer AND TARGET ${APP_NAME_LC}::OpenGLES)
+  list(APPEND SOURCES TestWebVideoServer.cpp)
+endif()
+
 core_add_test_library(web_test)

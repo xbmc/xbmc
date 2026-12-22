@@ -27,11 +27,32 @@
 
 #if defined(HAVE_GBM)
 #include "windowing/gbm/WinSystemGbm.h"
+#include "windowing/gbm/drm/DRMAtomic.h"
 #include "windowing/gbm/drm/DRMUtils.h"
 
 #include "platform/linux/input/LibInputSettings.h"
 
 #include <sys/stat.h>
+#endif
+
+#if defined(HAS_GLES)
+#include "WebVideoServer.h"
+#include "kodi-web-video.h"
+#endif
+
+#if defined(HAVE_GBM) && defined(HAS_GLES) && defined(HAVE_LINUX_DMA_HEAP)
+#include "FileItem.h"
+#include "FileItemList.h"
+#include "filesystem/Directory.h"
+#include "utils/DMAHeapBufferObject.h"
+#include "utils/URIUtils.h"
+
+#include <algorithm>
+#include <cerrno>
+#include <cstring>
+
+#include <drm_fourcc.h>
+#include <xf86drmMode.h>
 #endif
 
 #include <cmath>
@@ -103,6 +124,95 @@ WINDOWING::PageBuffer PageBufferOf(std::shared_ptr<CWaylandBuffer> buffer)
   return page;
 }
 
+#if defined(HAVE_GBM) && defined(HAS_GLES)
+constexpr const char* VIDEO_SOCKET = "special://temp/webvideo.sock";
+
+// pages' video goes to a display plane where Kodi's own video goes to one
+bool VideoOnPlane()
+{
+  constexpr int PRIME_RENDER_DIRECT = 0;
+  return CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+             CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER) == PRIME_RENDER_DIRECT;
+}
+
+std::shared_ptr<KODI::WINDOWING::GBM::CDRMAtomic> AtomicDrm()
+{
+  using namespace KODI::WINDOWING::GBM;
+  auto* gbm = dynamic_cast<CWinSystemGbm*>(CServiceBroker::GetWinSystem());
+  return gbm ? std::dynamic_pointer_cast<CDRMAtomic>(gbm->GetDrm()) : nullptr;
+}
+
+std::vector<std::pair<uint32_t, uint64_t>> PlaneVideoFormats(
+    const std::shared_ptr<KODI::WINDOWING::GBM::CDRMAtomic>& drm)
+{
+  if (!drm || !VideoOnPlane())
+    return {};
+  return drm->GetVideoFormats();
+}
+#endif
+
+#if defined(HAVE_GBM) && defined(HAS_GLES) && defined(HAVE_LINUX_DMA_HEAP)
+constexpr const char* DMA_HEAP_DIR = "/dev/dma_heap/";
+constexpr const char* SYSTEM_DMA_HEAP = "system";
+
+// the system heap first, which leaves contiguous memory to the devices that need it
+std::vector<std::string> DmaHeaps()
+{
+  CFileItemList items;
+  std::vector<std::string> heaps;
+  if (!XFILE::CDirectory::GetDirectory(DMA_HEAP_DIR, items, "", XFILE::DIR_FLAG_NO_FILE_DIRS))
+    return heaps;
+
+  for (const auto& item : items)
+    heaps.push_back(URIUtils::GetFileName(item->GetPath()));
+  std::ranges::sort(heaps, {}, [](const std::string& heap)
+                    { return std::make_pair(heap != SYSTEM_DMA_HEAP, heap); });
+  return heaps;
+}
+
+// a screen-sized NV12 frame, as a page's video brings: a smaller one may be contiguous from any heap
+bool HeapScansOut(int drmFd, const std::string& heap, uint32_t width, uint32_t height)
+{
+  CDMAHeapBufferObject buffer(DMA_HEAP_DIR + heap);
+  const uint32_t lumaSize = width * height;
+  if (!buffer.CreateBufferObject(static_cast<uint64_t>(lumaSize) + lumaSize / 2))
+    return false;
+
+  uint32_t handle = 0;
+  if (drmPrimeFDToHandle(drmFd, buffer.GetFd(), &handle) < 0)
+  {
+    CLog::Log(LOGDEBUG, "CWebEngineTransportWayland: cannot import from dma-heap {}: {}", heap,
+              strerror(errno));
+    return false;
+  }
+
+  const uint32_t handles[4] = {handle, handle};
+  const uint32_t pitches[4] = {width, width};
+  const uint32_t offsets[4] = {0, lumaSize};
+  uint32_t fbId = 0;
+  const bool added = drmModeAddFB2(drmFd, width, height, DRM_FORMAT_NV12, handles, pitches, offsets,
+                                   &fbId, 0) == 0;
+  if (added)
+    drmModeRmFB(drmFd, fbId);
+  else
+    CLog::Log(LOGDEBUG, "CWebEngineTransportWayland: no framebuffer from dma-heap {}: {}", heap,
+              strerror(errno));
+
+  drm_gem_close close{};
+  close.handle = handle;
+  drmIoctl(drmFd, DRM_IOCTL_GEM_CLOSE, &close);
+  return added;
+}
+
+std::string ScanoutDmaHeap(int drmFd, uint32_t width, uint32_t height)
+{
+  for (const std::string& heap : DmaHeaps())
+    if (HeapScansOut(drmFd, heap, width, height))
+      return heap;
+  return {};
+}
+#endif
+
 } // namespace
 
 namespace KODI::WEB
@@ -141,6 +251,38 @@ std::shared_ptr<IWebEngineTransport> CreateWebEngineTransport()
 
   return std::make_shared<CWebEngineTransportWayland>();
 }
+
+#if defined(HAS_GLES)
+class CWebEngineTransportWayland::CVideoLayer : public IWebVideoObserver
+{
+public:
+  explicit CVideoLayer(CWebEngineTransportWayland& transport) : m_transport(transport)
+  {
+    m_server.SetObserver(this);
+  }
+  ~CVideoLayer() override { m_server.Stop(); }
+
+  CWebVideoServer& Server() { return m_server; }
+
+  void OnWebVideoFrame(CVideoBuffer* frame, const WebVideoFormat& format) override
+  {
+    m_transport.OnVideoFrame(frame, format);
+  }
+  void OnWebVideoClear() override { m_transport.OnVideoClear(); }
+  void OnWebVideoRect(const CRect& rect) override { m_transport.OnVideoRect(rect); }
+
+private:
+  CWebEngineTransportWayland& m_transport;
+  CWebVideoServer m_server;
+};
+#else
+class CWebEngineTransportWayland::CVideoLayer
+{
+};
+#endif
+
+CWebEngineTransportWayland::CWebEngineTransportWayland() = default;
+CWebEngineTransportWayland::~CWebEngineTransportWayland() = default;
 
 void CWebEngineTransportWayland::SetObserver(IWebEngineTransportObserver& observer)
 {
@@ -248,9 +390,143 @@ void CWebEngineTransportWayland::Stop()
   if (m_host)
     m_host->Stop();
   m_program.reset();
+  std::unique_ptr<CVideoLayer> videoLayer;
+  {
+    std::lock_guard lock(m_socketSection);
+    videoLayer = std::move(m_videoLayer);
+  }
+  videoLayer.reset();
   m_surfaceViews.clear();
   m_viewSizes.clear();
   m_host.reset();
+}
+
+bool CWebEngineTransportWayland::HasVideoLayer() const
+{
+  std::lock_guard lock(m_socketSection);
+  return m_videoLayer != nullptr;
+}
+
+bool CWebEngineTransportWayland::VideoLayerWanted() const
+{
+#if defined(HAVE_GBM) && defined(HAS_GLES)
+  return AtomicDrm() && VideoOnPlane();
+#else
+  return false;
+#endif
+}
+
+bool CWebEngineTransportWayland::VideoPlaneOfferChanged() const
+{
+  std::lock_guard lock(m_socketSection);
+#if defined(HAVE_GBM) && defined(HAS_GLES)
+  return !PlaneVideoFormats(AtomicDrm()).empty() != m_videoPlaneOffered;
+#else
+  return false;
+#endif
+}
+
+void CWebEngineTransportWayland::UpdateVideoLayer(WebViewId view,
+                                                  std::map<std::string, std::string>& environment)
+{
+  // Destroy the server after releasing the lock so its socket thread can re-enter the transport.
+  std::unique_ptr<CVideoLayer> stoppedVideo;
+  std::lock_guard lock(m_socketSection);
+#if defined(HAVE_GBM) && defined(HAS_GLES)
+  const auto drm = AtomicDrm();
+  std::vector<std::pair<uint32_t, uint64_t>> formats = PlaneVideoFormats(drm);
+  m_videoPlaneOffered = !formats.empty();
+  if (formats.empty())
+    stoppedVideo = std::move(m_videoLayer);
+  else if (!m_videoLayer)
+  {
+    std::function<std::string()> dmaHeap;
+#if defined(HAVE_LINUX_DMA_HEAP)
+    const RESOLUTION_INFO mode = drm->GetCurrentMode();
+    dmaHeap = [drm, width = static_cast<uint32_t>(mode.iScreenWidth),
+               height = static_cast<uint32_t>(mode.iScreenHeight)]
+    { return ScanoutDmaHeap(drm->GetFileDescriptor(), width, height); };
+#endif
+
+    m_videoLayer = std::make_unique<CVideoLayer>(*this);
+    if (!m_videoLayer->Server().Start(CSpecialProtocol::TranslatePath(VIDEO_SOCKET),
+                                      std::move(formats), std::move(dmaHeap)))
+      stoppedVideo = std::move(m_videoLayer);
+    else if (view != INVALID_WEB_VIEW)
+    {
+      m_videoLayer->Server().SetVideoLayerView(view);
+      m_videoLayer->Server().Accept();
+    }
+  }
+  if (m_videoLayer)
+    environment.emplace(KODI_WEB_VIDEO_ENV, m_videoLayer->Server().GetPath());
+#else
+  (void)view;
+#endif
+}
+
+void CWebEngineTransportWayland::SetVideoLayerView(WebViewId view, bool granted)
+{
+#if defined(HAS_GLES)
+  std::lock_guard lock(m_socketSection);
+  if (!m_videoLayer)
+    return;
+  m_videoLayer->Server().SetVideoLayerView(granted ? view : INVALID_WEB_VIEW);
+  if (granted)
+    m_videoLayer->Server().Accept();
+  else
+    m_videoLayer->Server().Decline();
+#else
+  (void)view;
+  (void)granted;
+#endif
+}
+
+void CWebEngineTransportWayland::SetViewVideo(WebViewId view, std::string videoId)
+{
+#if defined(HAS_GLES)
+  std::lock_guard lock(m_socketSection);
+  if (m_videoLayer)
+    m_videoLayer->Server().SetViewVideo(view, std::move(videoId));
+#else
+  (void)view;
+  (void)videoId;
+#endif
+}
+
+void CWebEngineTransportWayland::CloseVideoView(WebViewId view)
+{
+#if defined(HAS_GLES)
+  std::lock_guard lock(m_socketSection);
+  if (m_videoLayer)
+    m_videoLayer->Server().CloseView(view);
+#else
+  (void)view;
+#endif
+}
+
+void CWebEngineTransportWayland::EndVideoEngine()
+{
+#if defined(HAS_GLES)
+  std::lock_guard lock(m_socketSection);
+  if (m_videoLayer)
+    m_videoLayer->Server().EndEngine();
+#endif
+}
+
+void CWebEngineTransportWayland::OnVideoFrame(CVideoBuffer* frame, const WebVideoFormat& format)
+{
+  m_observer->OnVideoFrame(frame, format);
+}
+
+void CWebEngineTransportWayland::OnVideoRect(const CRect& rect)
+{
+  m_observer->OnVideoRect(rect);
+}
+
+void CWebEngineTransportWayland::OnVideoClear()
+{
+  m_observer->OnVideoClear();
 }
 
 void CWebEngineTransportWayland::OnProgramExited(int status)

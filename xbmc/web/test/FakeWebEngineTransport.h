@@ -61,6 +61,23 @@ public:
   void TerminateEngine() override { ++m_terminations; }
   bool EngineFilesReplaced() const override { return m_engineFilesReplaced; }
   void Stop() override { ++m_stops; }
+  bool HasVideoLayer() const override { return m_hasVideoLayer; }
+  bool VideoLayerWanted() const override { return m_videoLayerWanted; }
+  bool VideoPlaneOfferChanged() const override { return m_videoPlaneOfferChanged; }
+  void UpdateVideoLayer(WebViewId view, std::map<std::string, std::string>& environment) override
+  {
+    m_videoLayerUpdates.push_back(view);
+  }
+  void SetVideoLayerView(WebViewId view, bool granted) override
+  {
+    m_videoLayerViews.emplace_back(view, granted);
+  }
+  void SetViewVideo(WebViewId view, std::string videoId) override
+  {
+    m_viewVideos.emplace_back(view, std::move(videoId));
+  }
+  void CloseVideoView(WebViewId view) override { m_closedVideoViews.push_back(view); }
+  void EndVideoEngine() override { ++m_videoEngineEnds; }
   WINDOWING::PageSource GetPageSource() const override { return m_pageSource; }
   void ServeClient(int fd) override { m_clients.push_back(fd); }
   void SetOutputMode(int32_t width, int32_t height, int32_t refreshMilliHz) override
@@ -111,6 +128,9 @@ public:
   IWebEngineTransportObserver* m_observer{nullptr};
   WINDOWING::PageSource m_pageSource{{}, {WINDOWING::PageBufferKind::CPU}};
   bool m_engineFilesReplaced{false};
+  bool m_hasVideoLayer{false};
+  bool m_videoLayerWanted{false};
+  bool m_videoPlaneOfferChanged{false};
   std::vector<std::tuple<std::string, std::map<std::string, std::string>, unsigned int>> m_starts;
   std::vector<CFakeWebEngineChannel*> m_channels;
   std::vector<std::pair<std::string, std::vector<std::string>>> m_sent;
@@ -131,6 +151,11 @@ public:
   std::vector<std::pair<WebTouchPoint, WebTouchAction>> m_touchPoints;
   int m_touchFrames{0};
   int m_touchCancels{0};
+  std::vector<WebViewId> m_videoLayerUpdates;
+  std::vector<std::pair<WebViewId, bool>> m_videoLayerViews;
+  std::vector<std::pair<WebViewId, std::string>> m_viewVideos;
+  std::vector<WebViewId> m_closedVideoViews;
+  int m_videoEngineEnds{0};
 };
 
 } // namespace KODI::WEB

@@ -79,6 +79,7 @@ public:
     ++*m_enginesPrepared;
     *m_preparedAtOnce = cancel == nullptr;
   }
+  void StopEngine() override { ++m_enginesStopped; }
   void AwaitEngine(CEvent& cancel) override { ++m_engineAwaited; }
   void OpenView(WebViewId view, const WebViewSetup& setup) override
   {
@@ -150,6 +151,11 @@ public:
   {
     m_cdmDirectories.push_back(directory);
   }
+  //! Answered by the test with OnViewVideoLayer()
+  void SetViewVideoLayer(WebViewId view, bool granted) override
+  {
+    m_videoLayerGrants.emplace_back(view, granted);
+  }
 
   std::set<WebCapability> m_capabilities;
   std::vector<WebKeySystem> m_platformKeySystems;
@@ -160,6 +166,7 @@ public:
   std::shared_ptr<int> m_enginesPrepared{std::make_shared<int>(0)};
   //! Whether the last PrepareEngine() call had a null cancel
   std::shared_ptr<bool> m_preparedAtOnce{std::make_shared<bool>(false)};
+  int m_enginesStopped{0};
   bool m_createViews{false};
   IWebBackendObserver* m_observer{nullptr};
   std::map<WebViewId, WebViewSetup> m_opened;
@@ -181,6 +188,7 @@ public:
   int m_clearsResumed{0};
   std::map<std::string, std::string> m_filterLists;
   std::vector<std::string> m_cdmDirectories;
+  std::vector<std::pair<WebViewId, bool>> m_videoLayerGrants;
   unsigned int m_engineAwaited{0};
 };
 
