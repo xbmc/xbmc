@@ -78,7 +78,7 @@ CEdlParserResult CMultipleEpisodeEdlParser::Process(const CFileItem& item,
 
   // Now see which episode comes next in the file (to determine the end of this episode). The file
   // may not hold the one numbered next (eg. S01E01E02E03E05).
-  // Note the FileMap only includes episodes in this file, or on this disc for a Blu-ray
+  // Note the FileMap only includes episodes in this file, or on this disc
   // Otherwise default to the end of the file
   const EpisodeInformation* next{nullptr};
   for (const EpisodeInformation& other : fileMap | std::views::values)

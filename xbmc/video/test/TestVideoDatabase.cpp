@@ -658,6 +658,40 @@ TEST_F(TestVideoDatabase, AnEpisodeOnADiscIsFoundByTheDiscFileOrATitleOfTheDisc)
   EXPECT_TRUE(otherDisc.empty());
 }
 
+TEST_F(TestVideoDatabase, AnEpisodeOnADvdIsFoundByTheDiscFileOrATitleOfTheDisc)
+{
+  const int idShow{AddTvShow("/tv/Show/")};
+  for (const auto& [file, disc] :
+       {std::pair{std::string{"/tv/Show/D1/VIDEO_TS/VIDEO_TS.IFO"},
+                  URIUtils::GetDiscPath("/tv/Show/D1/VIDEO_TS/VIDEO_TS.IFO")},
+        std::pair{std::string{"/tv/Show/D2.iso"},
+                  URIUtils::GetDiscPath("/tv/Show/D2.iso", URIUtils::ImageDisc::DVD)}})
+  {
+    SCOPED_TRACE(file);
+    // A disc's episodes share its file until each is given its title
+    const int idFirst{AddEpisode(idShow, file, 1)};
+    ASSERT_GT(idFirst, 0);
+    const std::string url{URIUtils::GetDiscEpisodePath(disc, 1, 1)};
+    std::vector<CVideoInfoTag> episodes;
+    m_db.GetEpisodesByDiscPath(url, episodes);
+    ASSERT_EQ(1u, episodes.size());
+    EXPECT_EQ(idFirst, episodes[0].m_iDbId);
+
+    const int idSecond{AddEpisode(idShow, URIUtils::GetDiscTitlePath(disc, 3), 2)};
+    ASSERT_GT(idSecond, 0);
+    EXPECT_EQ(idFirst, m_db.GetEpisodeId(file, 1, 1));
+    EXPECT_EQ(idSecond, m_db.GetEpisodeId(file, 2, 1));
+    EXPECT_EQ(-1, m_db.GetEpisodeId(file, 3, 1));
+
+    m_db.DeleteEpisode(idFirst);
+    episodes.clear();
+    m_db.GetEpisodesByDiscPath(url, episodes);
+    ASSERT_EQ(1u, episodes.size());
+    EXPECT_EQ(idSecond, episodes[0].m_iDbId);
+    m_db.DeleteEpisode(idSecond);
+  }
+}
+
 TEST_F(TestVideoDatabase, TotalsCountWhatHasBeenWatched)
 {
   ASSERT_GT(AddMovie("/movies/one.mkv"), 0);

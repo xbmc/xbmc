@@ -1495,9 +1495,10 @@ int CVideoDatabase::GetEpisodeId(const std::string& strFilenameAndPath, int epis
     }
 
     if (idReturnEpisode == -1 && episode != -1 && season != -1 &&
-        (URIUtils::IsDiscImage(strFilenameAndPath) || URIUtils::IsBDFile(strFilenameAndPath)))
+        (URIUtils::IsDiscImage(strFilenameAndPath) || URIUtils::IsBDFile(strFilenameAndPath) ||
+         URIUtils::IsDVDFile(strFilenameAndPath)))
     {
-      // Consider the possibility the path could be bluray://
+      // Consider the possibility the path could be bluray:// or dvd://
       // In which case strFilenameAndPath is the basepath (in case of files) or
       // <basepath>/file.iso (in case of ISO)
       std::string path;
