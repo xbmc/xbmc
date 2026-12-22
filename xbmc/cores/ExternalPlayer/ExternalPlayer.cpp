@@ -30,6 +30,8 @@
 #include "utils/log.h"
 #include "video/Bookmark.h"
 #include "windowing/WinSystem.h"
+
+#include <mutex>
 #if defined(TARGET_WINDOWS)
   #include "utils/CharsetConverter.h"
   #include <Windows.h>
@@ -86,6 +88,8 @@ bool CExternalPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &opti
 {
   try
   {
+    m_bAbortRequest = false;
+
     m_file = file;
     m_bIsPlaying = true;
     m_time = 0;
@@ -106,16 +110,19 @@ bool CExternalPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &opti
 
 bool CExternalPlayer::CloseFile(bool reopen)
 {
-  m_bAbortRequest = true;
-
-  if (m_dialog && m_dialog->IsActive()) m_dialog->Close();
+  {
+    std::unique_lock lock(m_processLock);
+    m_bAbortRequest = true;
 
 #if defined(TARGET_WINDOWS_DESKTOP)
-  if (m_bIsPlaying && m_processInfo.hProcess)
-  {
-    TerminateProcess(m_processInfo.hProcess, 1);
-  }
+    if (m_processInfo.hProcess)
+      TerminateProcess(m_processInfo.hProcess, 1);
 #endif
+  }
+
+  if (m_dialog && m_dialog->IsActive())
+    m_dialog->Close();
+
   CServiceBroker::GetDataCacheCore().Reset();
   return true;
 }
@@ -414,11 +421,16 @@ bool CExternalPlayer::ExecuteAppW32(const char* strPath, const char* strSwitches
   g_charsetConverter.utf8ToW(strPath, WstrPath, false);
   g_charsetConverter.utf8ToW(strSwitches, WstrSwitches, false);
 
-  if (m_bAbortRequest) return false;
+  BOOL ret;
+  {
+    // A CloseFile() is either seen here or finds the process
+    std::unique_lock lock(m_processLock);
+    if (m_bAbortRequest)
+      return false;
 
-  BOOL ret = CreateProcessW(WstrPath.empty() ? NULL : WstrPath.c_str(),
-                            (LPWSTR) WstrSwitches.c_str(), NULL, NULL, FALSE, NULL,
-                            NULL, NULL, &si, &m_processInfo);
+    ret = CreateProcessW(WstrPath.empty() ? NULL : WstrPath.c_str(), (LPWSTR)WstrSwitches.c_str(),
+                         NULL, NULL, FALSE, NULL, NULL, NULL, &si, &m_processInfo);
+  }
 
   if (ret == FALSE)
   {
@@ -446,6 +458,7 @@ bool CExternalPlayer::ExecuteAppW32(const char* strPath, const char* strSwitches
         break;
     }
 
+    std::unique_lock lock(m_processLock);
     CloseHandle(m_processInfo.hThread);
     m_processInfo.hThread = 0;
     CloseHandle(m_processInfo.hProcess);
@@ -459,6 +472,9 @@ bool CExternalPlayer::ExecuteAppW32(const char* strPath, const char* strSwitches
 bool CExternalPlayer::ExecuteAppLinux(const char* strSwitches)
 {
   CLog::Log(LOGINFO, "{}: {}", __FUNCTION__, strSwitches);
+
+  if (m_bAbortRequest)
+    return false;
 
   int ret = system(strSwitches);
   if (ret != 0)
@@ -474,6 +490,9 @@ bool CExternalPlayer::ExecuteAppLinux(const char* strSwitches)
 bool CExternalPlayer::ExecuteAppAndroid(const char* strSwitches,const char* strPath)
 {
   CLog::Log(LOGINFO, "{}: {}", __FUNCTION__, strSwitches);
+
+  if (m_bAbortRequest)
+    return false;
 
   bool ret = CXBMCApp::StartActivity(strSwitches, "android.intent.action.VIEW", "video/*", strPath);
 
