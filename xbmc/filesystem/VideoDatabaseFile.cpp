@@ -9,10 +9,14 @@
 #include "VideoDatabaseFile.h"
 
 #include "URL.h"
+#include "filesystem/VideoDatabaseDirectory.h"
+#include "filesystem/VideoDatabaseDirectory/QueryParams.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "video/VideoInfoTag.h"
 #include "video/VideoLibrary.h"
+
+#include <limits>
 
 using namespace XFILE;
 
@@ -68,32 +72,51 @@ VideoDbContentType CVideoDatabaseFile::GetType(const CURL& url)
   return type;
 }
 
-
 std::string CVideoDatabaseFile::TranslatePath(const CURL& url)
 {
-  std::string strFileName = URIUtils::GetFileName(url.Get());
-  if (strFileName.empty())
+  if (!url.IsProtocol("videodb"))
     return "";
 
-  URIUtils::RemoveExtension(strFileName);
-  if (!StringUtils::IsNaturalNumber(strFileName))
+  const std::string urlPath = url.Get();
+
+  if (URIUtils::GetFileName(urlPath).empty())
     return "";
-  long idDb = atol(strFileName.c_str());
 
   VideoDbContentType type = GetType(url);
   if (type == VideoDbContentType::UNKNOWN)
     return "";
 
-  std::string realFilename;
-  // The last path element of a movie version or extra is its file id
-  if (url.HasOption("assetType"))
+  XFILE::VIDEODATABASEDIRECTORY::CQueryParams params;
+  if (!XFILE::CVideoDatabaseDirectory::GetQueryParams(urlPath, params))
+    return "";
+
+  // A file id is most accurate when available.
+  if (long idFile = params.GetVideoAssetId(); idFile != -1)
   {
-    CVideoInfoTag tag;
-    if (KODI::VIDEO::LIBRARY::GetFileInfo("", tag, static_cast<int>(idDb)))
-      realFilename = tag.m_strFileNameAndPath;
+    if (idFile >= 0 && idFile <= std::numeric_limits<int>::max())
+    {
+      CVideoInfoTag tag;
+      if (KODI::VIDEO::LIBRARY::GetFileInfo("", tag, static_cast<int>(idFile)))
+        return tag.m_strFileNameAndPath;
+    }
   }
   else
-    KODI::VIDEO::LIBRARY::GetFilePathById(idDb, realFilename, type);
+  {
+    long idMedia = -1;
+    if (type == VideoDbContentType::MOVIES)
+      idMedia = params.GetMovieId();
+    else if (type == VideoDbContentType::EPISODES)
+      idMedia = params.GetEpisodeId();
+    else if (type == VideoDbContentType::MUSICVIDEOS)
+      idMedia = params.GetMVideoId();
 
-  return realFilename;
+    if (idMedia >= 0 && idMedia <= std::numeric_limits<int>::max())
+    {
+      std::string realFilename;
+      KODI::VIDEO::LIBRARY::GetFilePathById(static_cast<int>(idMedia), realFilename, type);
+      return realFilename;
+    }
+  }
+
+  return "";
 }
