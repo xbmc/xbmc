@@ -302,7 +302,9 @@ void CBaseRenderer::CalculateFrameAspectRatio(unsigned int desired_width, unsign
 
 void CBaseRenderer::ManageRenderArea()
 {
-  const CRect newRect = CServiceBroker::GetWinSystem()->GetGfxContext().GetViewWindow();
+  const CRect placed = GetPlacedVideoWindow();
+  const CRect newRect =
+      placed.IsEmpty() ? CServiceBroker::GetWinSystem()->GetGfxContext().GetViewWindow() : placed;
   if (newRect.Width() != m_viewRect.Width() || newRect.Height() != m_viewRect.Height())
     CLog::LogFC(LOGDEBUG, LOGVIDEO, "viewRect {:.0f}x{:.0f} -> {:.0f}x{:.0f}", m_viewRect.Width(),
                 m_viewRect.Height(), newRect.Width(), newRect.Height());
@@ -344,6 +346,13 @@ void CBaseRenderer::ManageRenderArea()
       break;
   }
 
+  if (!placed.IsEmpty())
+  {
+    m_destRect = placed;
+    ReorderDrawPoints();
+    return;
+  }
+
   float contentRatio = GetAspectRatio();
   const CRect renderWindow = ApplyContentGeometry(contentRatio);
   const ViewModeGeometry geometry = GetViewModeGeometry();
@@ -360,6 +369,11 @@ void CBaseRenderer::SetViewModeGeometry(const ViewModeGeometry& geometry)
   display.SetPixelRatio(geometry.pixelRatio);
   display.SetVerticalShift(geometry.verticalShift);
   display.SetNonLinearStretched(geometry.nonLinearStretch);
+}
+
+CRect CBaseRenderer::GetPlacedVideoWindow() const
+{
+  return CServiceBroker::GetWinSystem()->GetGfxContext().GetPlacedVideoWindow();
 }
 
 ViewModeGeometry CBaseRenderer::GetViewModeGeometry() const
