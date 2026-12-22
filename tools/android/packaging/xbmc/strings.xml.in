@@ -19,6 +19,7 @@
     <string name="waiting_external">Waiting for external storage…</string>
     <string name="external_ok">External storage OK…</string>
     <string name="starting">Starting %1$s…</string>
+    <string name="restart_timeout">%1$s is taking longer than usual to shut down. It will start automatically once shutdown finishes. You can exit and try again later. If it remains stuck, force stop %1$s in your device settings. Unsaved changes may be lost.</string>
     <string name="first_run">Preparing for first run. Please wait…</string>
     <string name="permission_denied">Permission denied!! Exiting…</string>
     <string name="no_find_apk">Cannot find package.</string>
