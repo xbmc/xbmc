@@ -164,7 +164,8 @@ CDVDInputStream::UpdateState CDVDInputStream::UpdateItemFromPlaylistDetails(
     std::vector<PlaylistInformation>& playedPlaylists,
     CFileItem& item,
     double time,
-    bool& closed)
+    bool& closed,
+    std::chrono::milliseconds minDuration)
 {
   using enum UpdateState;
   if (playedPlaylists.empty())
@@ -190,12 +191,12 @@ CDVDInputStream::UpdateState CDVDInputStream::UpdateItemFromPlaylistDetails(
   // Decide if main title ever played
   if (mainTitlePlayed)
   {
-    mainTitlePlayed = [&playedPlaylists]
+    mainTitlePlayed = [&playedPlaylists, minDuration]
     {
       if (playedPlaylists.empty())
         return false; // No playlists played
-      if (std::ranges::none_of(playedPlaylists, [](const PlaylistInformation& p)
-                               { return p.duration > MIN_PLAYLIST_DURATION; }))
+      if (std::ranges::none_of(playedPlaylists, [minDuration](const PlaylistInformation& p)
+                               { return p.duration > minDuration; }))
         return false; // No playlists with sufficient duration
       return true;
     }();
@@ -214,8 +215,8 @@ CDVDInputStream::UpdateState CDVDInputStream::UpdateItemFromPlaylistDetails(
 
   // Find the playlist that was played the longest (of those that remain)
   auto filteredPlaylists{playedPlaylists |
-                         std::views::filter([](const PlaylistInformation& p)
-                                            { return p.duration > MIN_PLAYLIST_DURATION; })};
+                         std::views::filter([minDuration](const PlaylistInformation& p)
+                                            { return p.duration > minDuration; })};
 
   if (std::ranges::empty(filteredPlaylists))
   {
@@ -239,8 +240,11 @@ CDVDInputStream::UpdateState CDVDInputStream::UpdateItemFromPlaylistDetails(
           return false; // If watched main playlist more than once then assume finished (as some discs repeat automatically)
         if (endPlaylist.playlist != it3->playlist)
           return false; // If the main playlist is not the last playlist watched then assume main playlist watched completely
-        if (endPlaylist.position == 0ms ||
-            endPlaylist.duration - endPlaylist.position < CLOSE_TO_END)
+        // Five seconds can be much of a short playlist, so a stop has to be closer to its end
+        const std::chrono::milliseconds closeToEnd{
+            closed ? std::min<std::chrono::milliseconds>(CLOSE_TO_END, endPlaylist.duration / 10)
+                   : CLOSE_TO_END};
+        if (endPlaylist.position == 0ms || endPlaylist.duration - endPlaylist.position < closeToEnd)
           return false; // If within 5 seconds of the end then assume watched (as sometimes slight mismatch between time and total time
         return true;
       }()};
@@ -263,9 +267,10 @@ CDVDInputStream::UpdateState CDVDInputStream::UpdateItemFromPlaylistDetails(
   }
   else if (type == DVDSTREAM_TYPE_BLURAY)
   {
-    // Covert dynpath to a bluray:// path with playlist
+    // Convert dynpath to a bluray:// path with playlist, unless it is that of a playlist already
     const std::string path{item.GetDynPath()};
-    item.SetDynPath(URIUtils::GetBlurayPlaylistPath(path, playlist));
+    if (!URIUtils::HasExtension(path, ".mpls"))
+      item.SetDynPath(URIUtils::GetBlurayPlaylistPath(path, playlist));
   }
 
   return stoppedBeforeEnd ? NONE : FINISHED;
