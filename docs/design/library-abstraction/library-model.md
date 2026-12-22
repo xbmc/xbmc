@@ -1,4 +1,4 @@
-# Library model: storage, model, presentation (needs discussion)
+# Library model: storage, model, presentation
 
 Today the local library mixes three things: how items are stored (tables), what they are (movies, versions, people, sets) and how they're shown (`videodb://` paths that mirror the tables, `CFileItem`s carrying database ids). With several backends these need to be separate:
 
@@ -22,19 +22,42 @@ flowchart LR
   V -- "edits (one change set per item)" --> N
 ```
 
-- **Storage** is each backend's business. Kodi core doesn't care whether an item is a table row, a server item or a disc.
-- **The model** is what backends answer in and what edits target: nodes with identity, metadata, variants, sources and typed links.
-- **Presentation** is Kodi's: paths, views, which relations are shown and how (e.g. versions as a list or a chooser, as the existing "flatten versions" setting decides). Backends don't shape it.
+- **Storage** is each backend's own business. Kodi core doesn't care whether an item is a row in a table, an item on a server or a file on a disc.
+- **The model** is the shape in which backends answer Kodi, and the shape that edits are made in. It consists of nodes that have an identity, metadata, variants, sources and typed links to other nodes.
+- **Presentation** is Kodi's business: the paths, the views, and which relations are shown and how. For example, Kodi decides whether the versions of a movie are shown as a list or in a chooser, as the existing "flatten versions" setting does today. Backends have no say in this.
 
-A node's data is a **record**: generic, not a wrapper around `CVideoInfoTag` / `CMusicInfoTag`, so new and custom types (pictures, books, games) fit without new fields:
+## Records
 
-- **common metadata** every node can have: title, sort title, original title, description (a movie's plot, an album's review, a person's biography), three dates (`began`: premiered, first aired, released, born, formed, taken; `ended`: a show's end, died, disbanded; `added`), duration, ratings by source, user rating, art;
-- **type metadata**, only what one type has: a movie's certification and tagline, an album's type, a song's lyrics, a person's gender; Kodi's types have fixed fields, custom types the fields their type add-on declares;
-- categories and tags, links (people with roles, related nodes, the position below the parent), holders, variants, the source, progress and hints for listings.
+The data of a node is called a **record**. A record is generic: it is not a wrapper around `CVideoInfoTag` or `CMusicInfoTag`. This way new types and custom types, such as pictures, books or games, fit into the model without new fields. A record has these parts:
 
-**Holders:** a node names the items holding it, by reference and with their titles if the backend has them: at least its direct holders, one per holder type the type structure declares (an episode its season, a season its show, a song its album), and optionally those further up (an episode also its show), which save Kodi requests. Only the backend knows an item's holders in every listing, such as "recently added" or a search. Kodi fills in what is missing by asking for the holders by their references (a season's show, a missing title), once per backend and holder type for a listing, and cached.
+- **Common metadata** is what any node can have: a title, a sort title, an original title, a description, three dates, a duration, ratings by source, a user rating and art. The description is a movie's plot, an album's review or a person's biography. The three dates are `began` (premiered, first aired, released, born, formed, taken), `ended` (the end of a TV show, died, disbanded) and `added`.
+- **Type metadata** is what only one type has, such as the certification and tagline of a movie, the type of an album, the lyrics of a song or the gender of a person. Kodi's own types have fixed fields. A custom type has the fields that its type add-on declares.
+- **Categories and tags.**
+- **Links** to other nodes that the record carries itself: the people credited on it with their roles, and its holders.
+- **Progress**, **variants** and **the source**, described below.
+- **Has links**, for listings: which other links the node has, such as variants, extras or children, and how many if the backend knows. The nodes at the other end of these links are listed on request.
 
-**Progress** is what the user did with an item, in terms that fit every type, also those that aren't played: how often they finished it (a movie watched, a song played, a book read, a picture viewed), when they last used it, and where they stand in it, as a current position and the length it was taken against, in the unit of the item's type (seconds for video and audio, pages for a book, children for a picture album read in order).
+### Holders
+
+The holders of a node are the items that hold it: the season holds an episode, the TV show holds a season, and the album holds a song. A record names its holders by their references, and with their titles if the backend has them.
+
+- A backend must name the **direct holders** of a node, one for each holder type that the type structure declares. An episode names its season, and a season names its TV show.
+- A backend may also name the **holders further up**, such as the TV show of an episode. These are true relations of the model, and they save Kodi requests. A backend that has them at hand anyway, such as a server that sends the series name with every episode, should give them.
+- The backend gives the holders, not Kodi, because only the backend knows them in every listing. In "recently added", in a search or in a smart playlist, the parent of the listing isn't the holder of the items.
+- **A holder carries the node's position below it**: the episode number below the season, the season number below the TV show, the track number below the album. So the position shows in every listing, such as "recently added", and not only in a listing of the holder's children.
+- Kodi fills in what is missing. For example, it gets the TV show of a season, or the missing title of a holder, by asking for the holders by their references. It asks once per backend and holder type for a whole listing, and caches the answers.
+
+### Progress
+
+Progress is what the user did with an item. It is described in terms that fit every type, including types that aren't played:
+
+- how often the user finished it: a movie watched, a song played, a book read, a picture viewed;
+- when the user last used it;
+- where the user stands in it: a current position, and the length that position was taken against.
+
+The current position and the length are measured in the unit of the item's type: seconds for video and audio, pages for a book, and children for a picture album that is viewed in order.
+
+### Common metadata by type
 
 How the common metadata maps to some types:
 
@@ -52,7 +75,9 @@ How the common metadata maps to some types:
 | user rating | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ |
 | art | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-The type metadata of Kodi's types, only what one type has:
+### Type metadata
+
+The type metadata of Kodi's own types holds only what one type has:
 
 | Type | Fields |
 |---|---|
@@ -65,36 +90,60 @@ The type metadata of Kodi's types, only what one type has:
 | song | lyrics, BPM, comment |
 | person | gender, kind (person, group, orchestra, …), disambiguation, instruments |
 
-What the tags kept as strings becomes generic: cast, directors and artists are person links, season, episode and track numbers the position, genres and studios categories, IMDb or MusicBrainz ids external ids.
+Much of what the info tags keep as plain strings becomes generic in the record:
 
-**In two steps.** First the add-on APIs speak the model: a backend add-on answers in records, and its bridge builds the `CFileItem` Kodi works with, through one converter that maps the record to the info tags and the item's library properties. Inside Kodi nothing changes, and what add-on authors depend on, the Python API and later the binary one, is model-shaped from the start. Later, as the goal, records cross the backend interface and the library manager converts them, which features working on the model inside Kodi need (folding duplicates, relations through providers, generic views of custom types); add-ons don't change then. The local databases keep answering list items until the model has proven itself. A list item doesn't keep its record: it keeps its library identity (reference, source, variant data), and more data about an item is asked of the library by the reference.
+- cast, directors and artists become links to persons;
+- season, episode and track numbers become the position below the parent;
+- genres and studios become categories;
+- IMDb and MusicBrainz ids become external ids.
+
+### In two steps
+
+The model is introduced in two steps.
+
+1. **The add-on APIs speak the model.** A backend add-on answers in records. Its bridge turns each record into the `CFileItem` that Kodi works with, through one converter that fills the info tags and the library properties of the item. Nothing changes inside Kodi. What add-on authors depend on, the Python API now and the binary API later, has the shape of the model from the start.
+2. **Records cross the backend interface.** This is the long-term goal. Backends hand records to the library manager, and the library manager converts them. Features that work on the model inside Kodi need this: folding duplicates, relations through providers, and generic views of custom types. Add-ons don't change in this step.
+
+The local databases keep answering list items until the model has proven itself.
+
+A list item doesn't keep its record. It keeps only its library identity: its reference, its source and its variant data. When Kodi needs more data about an item, it asks the library for it by the reference.
 
 ## Building blocks of the model
 
-| Building block | What it is | Suggested properties |
-|---|---|---|
-| **Reference** | which item, collection or person something is; part of every node | backend instance (`<provider>/<instance>`), type, id (a string, unique within the instance); external ids (IMDb, TMDB, TVDB, MusicBrainz, TMDB collection, …) |
-| **Media item** | something you watch or listen to: movie, episode, music video, song, picture, … | reference; common and type metadata (above); default variant; hints for the listing (has variants, has extras, has related); progress if it has no variants |
-| **Variant** | one form of a media item: an edition or a quality, the same item in another format | reference; parent reference; labels by type, as its content type declares them (movies: edition "Director's Cut – Remastered", release "Blu-ray Remux"); whether it is the default; metadata overriding the parent's (art, runtime, title suffix); stream details (which give the quality); progress (finish count, last used, current position and length); sources |
-| **Source** | where a variant is played from; nothing of its own to show. Several sources of one variant are interchangeable copies (alternatives), not pieces | id; owner (the backend that resolves it); a description that comes with the listing: kind (file, disc image, disc folder, stream), ordered parts (a stack is one source with several parts), container, locator (disc playlist or title, start/end time); the URL, listed for local sources, resolved by the owner at play time for remote ones |
-| **Collection** | a node that holds other nodes: set, TV show, season, album, extras folder | reference; metadata (title, plot, art); children, possibly of several types (a set with movies and series); each child's position (episode number, track number, order in a set) |
-| **Category** | a typed value items carry and are browsed by: genre, studio, country, mood, platform, … | its type (declared once, see [browse model](browse-model.md#categories-and-tags)); its value (the text); optionally the backend's id, external ids and art. A category can be identified by something other than its text (an external id), even where a backend doesn't give one. Merged across backends by an external id both have, otherwise by type and text |
-| **Tag** | a free label on items, usually the user's | its text, by which it is identified and merged |
-| **Person** | anyone credited on items: actor, director, composer, the artist of a song or an album (a band and an orchestra too), … | reference; name; art; biography; external ids; date of birth (with the name, the merge key for people without a shared external id). Roles aren't properties of the person; they sit on the link to each item (one link per role). The local databases keep video people and music artists apart, so they are two sets of persons until merged by external id |
-| **Link** | a relation between two nodes (see the next table) | the relation; the two references; what belongs to the relation itself: position (child), role (person), label and position (related: a declared related type such as sequel, soundtrack or trailer; the position orders extras) |
+Each building block has a table of its properties in the [model reference](#model-reference) at the end of this document.
 
-An **extra** isn't a building block of its own: it's a node linked to its item by a **related** link of an owned type (`trailer`, or the generic `extra`). Extras are nodes of two item types, whatever their media: `extra`, a playable extra (a trailer, a commentary, a poster scan; audio, video and pictures are told apart by the source's MIME type), and `extrafolder`, which holds extras and extras folders ("Behind the scenes", an artbook).
+| Building block | What it is |
+|---|---|
+| **[Reference](#reference)** | Which item, collection or person something is. Every node has one. |
+| **[Record](#record)** | The data of a node, whatever kind of node it is. |
+| **Media item** | Something you watch or listen to: a movie, an episode, a music video, a song, a picture, … Its data is a record. If it has variants, its progress and its source are on the variants. |
+| **[Variant](#variant)** | One form of a media item: an edition, a quality, or the same item in another format. |
+| **[Source](#source)** | Where a variant is played from. A source has nothing of its own to show. Several sources of one variant are interchangeable copies, not pieces of it. |
+| **Collection** | A node that holds other nodes: a set, a TV show, a season, an album, an extras folder. Its data is a record; its children are linked to it by [child links](#link), possibly of several types (a set holding movies and TV shows). |
+| **[Category](#category)** | A typed value that items carry and that the user can browse by: a genre, a studio, a country, a mood, a platform, … |
+| **Tag** | A free label on items, usually set by the user. It is only its text, by which it is identified and merged. |
+| **[Person](#person)** | Anyone credited on items: an actor, a director, a composer, the artist of a song or an album (also a band or an orchestra), … |
+| **[Link](#link)** | A relation between two nodes, of one of four kinds: child, variant, related or person (see the next section). |
+
+An **extra** isn't a building block of its own. It is a node that is linked to its item by a **related** link of an owned type: `trailer`, or the generic `extra`. Extras are nodes of one of two item types, whatever their media:
+
+- `extra` is a playable extra, such as a trailer, a commentary or a poster scan. Kodi tells audio, video and pictures apart by the MIME type of the source.
+- `extrafolder` holds extras and further extras folders, such as "Behind the scenes" or an artbook.
 
 ## Relations between nodes
 
 | Relation | Between | Carries | Example |
 |---|---|---|---|
-| **child** (browse) | container → item | position (track, episode, collection order) | show → season → episode, album → song, set → movies |
-| **variant** | same media type, one level | the variant node holds its labels (edition, release, …); quality follows from its streams | theatrical and director's cut of a movie, 4K and 1080p side by side, a song as FLAC and MP3 |
-| **related** | any type ↔ any type | a declared related type (sequel, soundtrack, trailer, …); a position | Star Trek TNG ↔ its movies, a movie ↔ its soundtrack album; a movie → its trailers and featurettes (extras) |
-| **person** | person ↔ item | role (actor, director, composer, …); one link per role | an actor who also directed the film |
+| **child** (browse) | a container and an item | the position (track, episode, order in a collection) | show → season → episode, album → song, set → movies |
+| **variant** | items of the same media type, one level deep | nothing; the variant node holds its own labels (edition, release, …), and its quality follows from its streams | the theatrical cut and the director's cut of a movie; 4K and 1080p side by side; a song as FLAC and as MP3 |
+| **related** | any type and any type | a declared related type (sequel, soundtrack, trailer, …) and a position | Star Trek TNG and its movies; a movie and its soundtrack album; a movie and its trailers and featurettes (extras) |
+| **person** | a person and an item | the role (actor, director, composer, …); one link per role | an actor who also directed the film |
 
-Below a variant, **sources** say where it is played from: a file, a stream, a disc playlist. A backend describes the one copy it plays per item or variant; copies a user tells apart are variants, and ways to deliver one copy are playback options. Several sources of one variant come only from folding duplicates: the same content locally and on a server, or on two servers, one source per member with its owner, built by Kodi; Kodi picks one at play time, by availability or preference. The parts of a stack aren't several sources but ordered parts of one source: all of them are needed for one playback. Sources have nothing of their own to show.
+Below a variant, **sources** tell where it is played from: a file, a stream, a disc playlist. Sources have nothing of their own to show.
+
+- A backend describes the one copy it plays for each item or variant. Copies that a user tells apart are variants. Different ways of delivering one copy are playback options.
+- A variant has several sources only when Kodi folds duplicates: the same content exists locally and on a server, or on two servers. Kodi then builds one source per member, each with its owner, and picks one when playback starts, by availability or by preference.
+- The parts of a stack aren't several sources. They are ordered parts of one source, and all of them are needed for one playback.
 
 ```mermaid
 flowchart TB
@@ -131,21 +180,31 @@ flowchart TB
 
 **Rules**
 
-- **Variant or separate item?** Same identity in the external system the backend follows means variant: a director's cut or remaster of a movie has the same IMDb/TMDB id, and a remastered song keeps its MusicBrainz recording id. Different identity means a separate item, linked through **related** if at all: a live recording has its own recording id and lives on its own album. The backend decides; the model allows both.
-- **Variants are regular nodes of the item's type** (a movie's variants are movies) with their own reference. They inherit what they don't override (plot, cast) and override what differs (art, runtime, streams). The **labels** belong to the variant node; quality isn't a label but follows from its stream details.
-- **Variant labels by type, declared per content type.** A variant tells what Kodi can't see in its streams with labels of types its content type declares: movies, TV shows and music videos an `edition` (theatrical, director's cut, extended) and a `release` (Blu-ray rip, remux, WEB-DL, TV recording); music an `edition` (deluxe, remaster) and a `release` (CD, vinyl, web); a custom content type its own, such as games a `region` and a `revision`, or books a `format` and a `translation`. Labels are free text; a type its content type doesn't declare is left out. What differs in the streams (resolution, HDR, 3D, languages, codecs) stays with stream details, the same for every backend. Skins show the labels joined in declared order (`ListItem.VariantName`, for any type; `ListItem.HasVariants` and `ListItem.IsDefaultVariant` alike), and a label by type for custom types later (`ListItem.VariantLabel(region)`). The video labels skins use today (`ListItem.VideoVersionName`, `HasVideoVersions`, `IsDefaultVideoVersionName`) stay, and the generic ones fall back to them for the local library's versions.
-- **One level:** variants have no variants; two qualities of one edition are siblings. The parent is the logical item with a default variant, as in the local database today; an item without variants needs no variant node.
-- **Relations are generic, not per media type.** Movie + variant is what skins know as `videoversion`; song + variant or picture + variant (RAW + JPEG) need no new kind. Existing types such as `VIDEO_VERSION` stay as mappings at the boundary, like `ACTOR` / `DIRECTOR` / `WRITER` map to person + role.
-- **Variant or source?** If the user sees and chooses it with its own metadata, it's a variant. If it's a technical detail with nothing to show (a disc playlist, the parts of a stack, the episodes of a multi-episode file), it's a source. Several episodes can share one source with different locators, e.g. one Blu-ray ISO. Copies that differ in something the user cares about (edition, quality) are variants; identical copies are sources of one variant.
-- **Related types are declared** centrally, like category types, and say how Kodi treats a link. `owned`: the related node is an extra of the item, reached through the item and not listed in the library on its own; this says nothing about storage, as a service can add owned links to another backend's item. The target of an owned link is an `extra` or an `extrafolder`, and the target of any other link is not; Kodi leaves out an answer where the two don't match. `extra` is the generic owned type, for an extra nothing more specific fits.
-- **A link is named from the item it is asked for.** Asked for Insurrection's related items, a provider answers First Contact as its `prequel`, whether it stores the link from that side, from the other side as a `sequel`, or not at all. How a provider stores links is its own; Kodi shows the type it is given.
-- **Nested extras** come from the target, not the relation: an owned link can point to an `extrafolder`, whose children are ordinary child links and can be folders again. What is inside is reached only through the folder, which is a child of no library node.
-- **Collections can be mixed and ordered.** A set holds its members as children, possibly of several types (media server collections hold movies and series), with an order on the membership link. A collection is a container; **related** is a link between peers.
-- **Editing a relation** stays with the backend or service that holds it.
+- **Variant or separate item?** If two items have the same identity in the external system the backend follows, they are variants. A director's cut or a remaster of a movie has the same IMDb or TMDB id, and a remastered song keeps its MusicBrainz recording id. If they have different identities, they are separate items, linked through **related** if at all. A live recording, for example, has its own recording id and is on its own album. The backend decides; the model allows both.
+- **Variants are regular nodes of the item's type.** The variants of a movie are movies, each with its own reference. A variant inherits what it doesn't override (plot, cast) and overrides what differs (art, runtime, streams). The **labels** belong to the variant node. Quality isn't a label; it follows from the stream details.
+- **Variant labels have types, declared per content type.** A variant uses labels to tell what Kodi can't see in its streams. The label types are declared by its content type:
+  - movies, TV shows and music videos: an `edition` (theatrical, director's cut, extended) and a `release` (Blu-ray rip, remux, WEB-DL, TV recording);
+  - music: an `edition` (deluxe, remaster) and a `release` (CD, vinyl, web);
+  - a custom content type declares its own, such as a `region` and a `revision` for games, or a `format` and a `translation` for books.
+
+  Labels are free text. A label of a type that its content type doesn't declare is left out. What differs in the streams (resolution, HDR, 3D, languages, codecs) stays in the stream details, which are the same for every backend.
+
+  Skins show the labels joined in their declared order with `ListItem.VariantName`, for any type, along with `ListItem.HasVariants` and `ListItem.IsDefaultVariant`. Later, custom types get a label by type (`ListItem.VariantLabel(region)`). The video labels that skins use today (`ListItem.VideoVersionName`, `HasVideoVersions`, `IsDefaultVideoVersionName`) stay, and for the versions of the local library the generic labels fall back to them.
+- **Variants are one level deep.** Variants have no variants of their own; two qualities of one edition are siblings. The parent is the logical item and has a default variant, as in the local database today. An item without variants needs no variant node.
+- **Relations are generic, not per media type.** A movie with a variant is what skins know as `videoversion`. A song with a variant, or a picture with a variant (RAW and JPEG), needs no new kind of relation. Existing types such as `VIDEO_VERSION` stay as mappings at the boundary, just as `ACTOR`, `DIRECTOR` and `WRITER` map to a person link with a role.
+- **Variant or source?** If the user sees and chooses it, and it has its own metadata, it is a variant. If it is a technical detail with nothing to show, it is a source: a disc playlist, the parts of a stack, the episodes of a file that holds several. Several episodes can share one source with different locators, such as one Blu-ray ISO. Copies that differ in something the user cares about (edition, quality) are variants; identical copies are sources of one variant.
+- **Related types are declared** centrally, like category types, and they tell Kodi how to treat a link.
+  - An `owned` related type makes the related node an extra of the item. The extra is reached through the item and isn't listed in the library on its own. "Owned" says nothing about storage: a service can add owned links to an item of another backend.
+  - The target of an owned link is an `extra` or an `extrafolder`, and the target of any other link is not. Kodi leaves out an answer where the two don't match.
+  - `extra` is the generic owned type, for an extra that no more specific type fits.
+- **A link is named from the item it is asked for.** When Kodi asks for the related items of Insurrection, a provider answers First Contact as its `prequel`. That holds whether the provider stores the link from that side, stores it from the other side as a `sequel`, or doesn't store it at all. How a provider stores links is its own business; Kodi shows the type it is given.
+- **Nested extras come from the target, not from the relation.** An owned link can point to an `extrafolder`. The children of that folder are ordinary child links, and they can be folders again. The contents are reached only through the folder, which is not a child of any library node.
+- **Collections can be mixed and ordered.** A set holds its members as children, possibly of several types (the collections of media servers hold movies and TV shows), and the membership link carries an order. A collection is a container, whereas **related** is a link between peers.
+- **Editing a relation** is the job of the backend or service that holds it.
 
 **Related types and extras: examples**
 
-Related types as Kodi might declare them; the labels are strings of the declaring add-on:
+Related types as Kodi might declare them. The labels are strings of the declaring add-on:
 
 ```xml
 <related type="sequel" label="…"/>
@@ -163,20 +222,20 @@ Related types as Kodi might declare them; the labels are strings of the declarin
 | First Contact → Insurrection | `sequel` | no | Insurrection → First Contact, `prequel` |
 | First Contact → its soundtrack album | `soundtrack` | no | the album → the movie, `soundtrackof` |
 | TNG → Deep Space Nine | `spinoff` | no | Deep Space Nine → TNG, `spunofffrom` |
-| First Contact → its theatrical trailer | `trailer` | yes | none: an extra is reached through its item only |
-| First Contact → "Behind the scenes" | `extra` | yes | none |
+| First Contact → its theatrical trailer | `trailer` | yes | nothing: an extra is reached only through its item |
+| First Contact → "Behind the scenes" | `extra` | yes | nothing |
 
-Extras are `extra` or `extrafolder` nodes whatever their media; the source's MIME type tells Kodi how to play them:
+Extras are `extra` or `extrafolder` nodes, whatever their media. The MIME type of the source tells Kodi how to play them:
 
-| Extra | Item type | Source MIME type | Kodi |
+| Extra | Item type | Source MIME type | What Kodi does |
 |---|---|---|---|
 | a trailer | `extra` | `video/mp4` | plays it |
 | a commentary or an interview | `extra` | `audio/flac` | plays it |
 | a poster scan | `extra` | `image/jpeg` | shows it in the picture viewer |
-| an artbook as images | `extrafolder` with an `extra` per page | `image/jpeg` | opens the folder; playing it is a slideshow |
-| a game's soundtrack | `extrafolder` with an `extra` per track | `audio/…` | plays it like an album |
+| an artbook as images | `extrafolder` with an `extra` per page | `image/jpeg` | opens the folder; playing it starts a slideshow |
+| the soundtrack of a game | `extrafolder` with an `extra` per track | `audio/…` | plays it like an album |
 
-Nested extras, an owned link to a folder whose children are ordinary child links:
+Nested extras: an owned link points to a folder, whose children are ordinary child links.
 
 ```
 movie ──related (extra, owned)──────▶ "Behind the scenes" (extrafolder)
@@ -187,29 +246,182 @@ movie ──related (extra, owned)──────▶ "Behind the scenes" (ext
 
 **Resolving relations**
 
-The far end of a relation (variant, extra, related item, collection member, person) can be named in two ways, and whoever can resolve it answers:
+The far end of a relation (a variant, an extra, a related item, a member of a collection, a person) can be named in two ways. Whoever can resolve it answers:
 
 | Target named by | Resolved by | Example |
 |---|---|---|
-| **internal reference** `{backend instance, type, id}` | the backend that owns the id | a media server linking a series to a movie by its own item id; the local database's movie ↔ TV show link; Jellyfin media sources as variants |
-| **external ids** (IMDb, TMDB, TVDB, MusicBrainz, a TMDB collection id, …) | any backend, provider or service that knows items with those ids | TNG's movies found in the local library and on a server by their TMDB ids; an extras service listing trailers for a TMDB id; "the 4K copy on server B" as a variant; collection members by a TMDB collection id |
+| an **internal reference** `{backend instance, type, id}` | the backend that owns the id | a media server linking a TV show to a movie by its own item id; the link between a movie and a TV show in the local database; Jellyfin's media sources as variants |
+| **external ids** (IMDb, TMDB, TVDB, MusicBrainz, a TMDB collection id, …) | any backend, provider or service that knows items with those ids | the movies of TNG, found in the local library and on a server by their TMDB ids; an extras service listing trailers for a TMDB id; "the 4K copy on server B" as a variant; the members of a collection, by a TMDB collection id |
 
-- **Providers don't have to own the node they add to.** A backend answers for its own items and can also offer its items as variants, extras or related items of another backend's node, matched by external ids. A service owns no browsable library at all and only answers relation lookups (extras, trailers, related media).
-- **Kodi asks every provider that can answer for the node's type and merges the results.** Every result carries its own reference, so drilling in, playback and edits reach its owner; `ListItem.Backend*` shows where it comes from.
-- **The same match by external ids folds duplicates in phase 6 (library model)**, so it's built once. A folded node belongs to Kodi and consists of members, one per backend; what goes to which member is in [Paths](paths.md#three-kinds-of-paths). Episode orders (aired, DVD, …) are no variants but alternative arrangements of the same episodes, chosen per show (same place).
-- **Targets nobody can resolve** (a related movie in no library, a server that's offline) are left out, or shown as unavailable where that's useful (e.g. "missing from the collection").
-- **Cost:** resolving by external ids may ask several providers, so it happens lazily (info dialog, play time) and is cached; listings carry at most a hint that relations exist.
+- **A provider doesn't have to own the node it adds to.** A backend answers for its own items. It can also offer its items as variants, extras or related items of a node of another backend, matched by external ids. A service owns no browsable library at all and only answers lookups of relations (extras, trailers, related media).
+- **Kodi asks every provider that can answer for the node's type, and merges the results.** Every result carries its own reference, so opening it, playing it and editing it reach its owner. `ListItem.Backend*` shows where it comes from.
+- **The same match by external ids folds duplicates in phase 6 (library model)**, so it is built only once. A folded node belongs to Kodi and consists of members, one per backend. What goes to which member is described in [Paths](paths.md#three-kinds-of-paths). Episode orders (aired, DVD, …) aren't variants: they are alternative arrangements of the same episodes, chosen per show (described in the same place).
+- **Targets that nobody can resolve**, such as a related movie that is in no library or a server that is offline, are left out. Where it is useful, they are shown as unavailable instead, for example "missing from the collection".
+- **Cost:** resolving by external ids may ask several providers. So it happens lazily, in the info dialog or when playback starts, and the results are cached. Listings carry at most a hint that relations exist.
 
 **Loading relations lazily**
 
-Asking several backends and services per listed item would make every listing as slow as the slowest provider. So:
+Asking several backends and services about every listed item would make every listing as slow as the slowest provider. So:
 
-- **Listings carry hints only:** "has variants", "has extras", "has related"; a related link of an owned type counts as an extra, any other as related. The local database already computes the first two per row; media servers usually send them with their listings (e.g. a media source count). Providers matching by external ids contribute no hints.
-- **An item's own variants as a detail:** the item's own backend knows its variants when it gives the item, so a listing can ask for them as a detail, as for stream details or cast. Kodi asks for it where it lists every variant instead of its item (flattened listings, `videolibrary.flattenversions`), which then show only the variants of the item's own backend. Elsewhere the listing carries the hint, and the variants are asked for per item: the hybrid folder and the info dialog, through the relation request of every provider once relations exist.
-- **Details are resolved on demand:** in the info dialog, at play time (version chooser), or when a skin asks about an item that has no hint. The GUI evaluates only visible items, so on-demand resolving is naturally limited to what's on screen. Infolabels are evaluated on the GUI thread, so the first answer is the hint (or "unknown", i.e. false); a background job resolves the item and refreshes it.
-- **Results are cached** per item reference and dropped when the item or its backend changes.
-- **For skins this means** relation flags from other providers may arrive a moment later; flags from the item's own backend are there with the listing.
-- **Artwork and stream details of backend items** load for visible items first, not for the whole listing up front.
-- **Progress** belongs to the variant, not to its sources (as the local database keeps play state per file and media servers per media source), so the finish count and the current position survive switching between copies; a parent's progress is derived from its variants.
+- **Listings carry hints only:** the "has links" of each record, which tell whether it has variants, extras or related items, and how many if the backend knows. A related link of an owned type counts as an extra, any other as a related item. The local database already computes the first two for every row, and media servers usually send them with their listings (for example, a count of media sources). Providers that match by external ids contribute no hints.
+- **The item's own variants can be asked for as a detail.** The backend of an item knows its variants when it gives the item, so a listing can ask for them as a detail, just like stream details or the cast. Kodi asks for them where it lists every variant instead of its item (flattened listings, `videolibrary.flattenversions`). Such listings show only the variants from the item's own backend. Everywhere else the listing carries the hint, and Kodi asks for the variants item by item: in the hybrid folder and in the info dialog, and, once relations exist, through the relation request to every provider.
+- **Details are resolved on demand:** in the info dialog, when playback starts (the version chooser), or when a skin asks about an item that has no hint. The GUI evaluates only visible items, so resolving on demand is naturally limited to what is on screen. Info labels are evaluated on the GUI thread, so the first answer is the hint, or "unknown", which counts as false. A background job then resolves the item and refreshes it.
+- **Results are cached** per item reference, and dropped when the item or its backend changes.
+- **For skins this means** that relation flags from other providers may arrive a moment later. Flags from the item's own backend come with the listing.
+- **Artwork and stream details of backend items** load for the visible items first, not for the whole listing up front.
+- **Progress belongs to the variant**, not to its sources, just as the local database keeps the play state per file and media servers keep it per media source. This way the finish count and the current position survive switching between copies. The progress of a parent is derived from its variants.
 
-The add-on APIs speak the model before the binary API (phase 7) freezes them: backends answer in model records, and edits name the item by its reference rather than by a GUI item.
+The add-on APIs speak the model before the binary API (phase 7) freezes them: backends answer in records, and edits name an item by its reference rather than by a GUI item.
+
+## Model reference
+
+The properties of the building blocks. The tables don't prescribe a programming language: they describe what each class holds, for the Python API, the binary API and Kodi's own code alike. "Optional" means a backend may leave the property out.
+
+### Reference
+
+| Property | Value | Description |
+|---|---|---|
+| backend instance | text | `<provider>/<instance>`, such as `library.backend.mediaserver/srv-4f2a.anna` |
+| type | media type | `movie`, `episode`, `person`, a custom `x-…` type, … |
+| id | text | the backend's own id; unique within the instance only |
+| external ids | map of id type to id, optional | such as `imdb: tt0117731`, `tmdb: 199`; also for people and collections (a TMDB collection id) |
+
+### Record
+
+The data of any node: a media item, a variant, a collection or a person. Which properties apply depends on the node's type (see "Common metadata by type").
+
+In the answer to a listing of extras or related items, each record comes with its related [link](#link) to the listing's parent: its related type (the link's subtype) and its position. These belong to the link, not to the record: the same node can be the sequel of one node and the prequel of another. A listing of children needs nothing extra, because each child's position is on its holder link, which the record carries.
+
+| Property | Value | Description |
+|---|---|---|
+| reference | [reference](#reference) | which node it is |
+| holders | list of [links](#link) of the kind child | the links to the items holding it, each with the node's position below that item: the direct ones always, those further up optionally |
+| title | text | also the label Kodi shows |
+| sort title | text, optional | for a person, the sort name, such as "Spielberg, Steven" |
+| original title | text, optional | |
+| description | text, optional | a plot, a review, a biography, a caption |
+| began | date, optional | premiered, first aired, released, born, formed, taken; may be partial (a year, or a year and month) |
+| ended | date, optional | the end of a show, died, disbanded; may be partial |
+| added | date and time, optional | when it was added to the library |
+| duration | seconds, optional | |
+| ratings | list of [rating](#rating), optional | |
+| user rating | number from 1 to 10, optional | |
+| art | map of art type to image, optional | an image is a URL, or a path relative to the backend's server; the art of holders is prefixed with their type (`album.thumb`) |
+| type metadata | the fields of the node's type | see "Type metadata"; for a custom type, the fields its type add-on declares |
+| categories | list of [category](#category), optional | |
+| tags | list of text, optional | |
+| people | list of [links](#link) of the kind person, optional | who is credited on it, and in which role |
+| variants | list of [variant](#variant) | when the listing asks for them as a detail |
+| source | [source](#source), optional | the one copy the backend plays; for a playable item without variants |
+| progress | [progress](#progress), optional | for a playable item without variants |
+| has links | map of [link kind](#has-links) to [count](#count), optional | which other links it has, and how many if the backend knows; a kind that is missing means unknown |
+| total | number, optional | of a value, such as a genre: the total of the listing it leads to |
+
+### Rating
+
+| Property | Value | Description |
+|---|---|---|
+| source | text | who rated: `imdb`, `tmdb`, `default`, … |
+| value | number | |
+| votes | number, optional | |
+| default | yes or no | the rating Kodi shows |
+
+### Progress
+
+| Property | Value | Description |
+|---|---|---|
+| finish count | number | how often the user finished the item |
+| last used | date and time, optional | when the user last used it |
+| current position | number, optional | where the user stands in it, in the unit of its type (seconds, pages, children) |
+| length | number, optional | the length the current position was taken against, in the same unit |
+
+### Count
+
+| Property | Value | Description |
+|---|---|---|
+| total | number, optional | how many there are; missing if the backend only knows that there are some |
+| finished | number, optional | how many of them the user finished |
+
+### Has links
+
+The keys of a record's "has links". They are one vocabulary for every type, so a new kind of relation needs no new property. Where a record holds its variants (asked for as a detail), they also mean that it has variants.
+
+| Key | Counts | Example |
+|---|---|---|
+| `variant` | its variant links | the editions of a movie |
+| `extra` | its related links of an owned type | the trailers and featurettes of a movie |
+| `related` | its related links of any other type | the sequel of a movie |
+| `child` | its child links | the seasons of a show |
+| `item` | the playable nodes anywhere below it, through child links | the episodes of a show |
+
+A count with a total of 0 means none. Skins keep their labels (`ListItem.HasVariants`, `TotalEpisodes`, `WatchedEpisodes`, …), which Kodi fills from the counts.
+
+### Variant
+
+A variant is a [record](#record) of its item's type, with its own reference. What it doesn't set, it takes from its item (plot, cast); it sets what differs (art, runtime, stream details, source, progress). In addition it has:
+
+| Property | Value | Description |
+|---|---|---|
+| labels | map of label type to text | for what its streams don't tell, such as `edition: Director's Cut`; the types its content type declares |
+| default | yes or no | whether it is the variant its item plays |
+| stream details | video, audio and subtitle streams, optional | they tell its quality |
+
+### Source
+
+| Property | Value | Description |
+|---|---|---|
+| id | text | the owner's id of the source; resolving names it |
+| owner | backend instance | the backend that resolves it |
+| kind | file, disc image, disc folder or stream | |
+| MIME type | text, optional | tells Kodi the player before it resolves the source |
+| container | text, optional | |
+| parts | ordered list, optional | a stack: one source with several parts, all needed for one playback |
+| locator | a disc playlist or title, or a start and end time; optional | which part of the source the item is |
+
+For local sources the listing gives the URL. For remote sources the owner resolves it when playback starts (see [Playback paths](playback-and-listings.md#kodi-builds-the-path-the-backend-resolves-the-source)).
+
+### Category
+
+| Property | Value | Description |
+|---|---|---|
+| type | category type | declared once, such as `genre` (see [browse model](browse-model.md#categories-and-tags)) |
+| value | text | the value as the backend has it, never translated |
+| id | text, optional | the backend's id, if it keeps values as items of their own |
+| external ids | map of id type to id, optional | such as `tmdb: 878` |
+| art | map of art type to image, optional | such as the logo of a studio |
+| total | number, optional | of a listed value: the total of the listing it leads to |
+
+A category can be identified by something other than its text, such as an external id, even where a backend doesn't give one. Values from several backends are merged by an external id they share, otherwise by type and text.
+
+### Person
+
+A person is a [record](#record) of the type `person`. Its title is its name, its sort title its sort name, its description its biography, and `began` and `ended` its dates of birth and death, or of forming and disbanding. Its type metadata is its gender, its kind (person, group, orchestra, …), a disambiguation and its instruments.
+
+Without a shared external id, people are merged by name and date of birth. Roles aren't properties of the person: they are on the [link](#link) to each item, one link per role. The local databases keep video people and music artists apart, so they are two sets of persons until they are merged by external id.
+
+### Link
+
+A link is a relation between two nodes. Its kind says what the relation is, and the other properties depend on the kind.
+
+| Property | Value | Description |
+|---|---|---|
+| kind | child, variant, related or person | |
+| subtype | text, optional | the declared vocabulary of the kind: the role of a person link (`actor`, `director`, `artist`, …, see [browse model](browse-model.md#people); one link per role), the related type of a related link (`sequel`, `soundtrack`, `trailer`, …, named from the node it is asked for) |
+| from | [reference](#reference) | the collection (child), the item (variant, related), the person (person) |
+| to | [reference](#reference) | what it holds (child), the variant (variant), the related node (related), the item the person is credited on (person) |
+| title, thumb | text and image, optional | of the node at the other end, so Kodi can show it without asking for it: the title of a holder, the name and thumb of a person |
+| label | text, optional | the link's own text, which belongs to neither node: for an actor, the character they play |
+| position | [position](#position), optional | the order of children (the episode, the track, the order in a set), of extras, and of the cast |
+
+Links travel in one of three ways, by how many of them a node has and how often Kodi needs them:
+
+- **In the record:** links that are few and always needed. These are the people credited on a node, and its holders, which are its child links seen from the child, with its position below each holder.
+- **With each node of a listing of extras or related items:** each listed record comes with its related link to the node the listing is of, with the related type and the position. A related node doesn't name the nodes it is related to, so this link can't be in its record.
+- **Only as a hint:** for all other links, the record says that it [has links](#has-links) of their kind, and how many if the backend knows. Kodi lists the nodes at the other end on request.
+
+### Position
+
+| Property | Value | Description |
+|---|---|---|
+| number | number | the episode number, the track number, the order in a set, the number of a season, the order of an extra or in the cast |
+| group | number, optional | the season of an episode or the disc of a track, so that the node shows both numbers with only its direct holder |
