@@ -32,6 +32,10 @@ constexpr const char* KEY_SYSTEM_CLEARKEY = "org.w3.clearkey";
  */
 std::string KeySystemsProbeScript(const std::string& prompt, const std::string& secret);
 
+//! \brief A document-start script for every frame that takes the API of encrypted media, standard
+//! and prefixed, from the pages, see WebViewSetup::encryptedMedia
+const std::string& WithheldEncryptedMediaScript();
+
 /*!
  * \brief The key systems a report of the script of KeySystemsProbeScript() names; names of other
  * key systems are left out, and \p keySystems holds no value for a report without \p secret.

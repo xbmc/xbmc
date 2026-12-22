@@ -87,6 +87,33 @@ TEST(TestWebKeySystems, TellsOtherRequestsApart)
   EXPECT_FALSE(ParseKeySystemsReport("kodi-key-systems", SECRET, keySystems));
 }
 
+TEST(TestWebKeySystems, WithholdingTakesEveryWayToTheKeySystems)
+{
+  const std::string& script = WithheldEncryptedMediaScript();
+  EXPECT_NE(script.find("delete win.Navigator.prototype.requestMediaKeySystemAccess"),
+            std::string::npos);
+  const std::vector<std::string> names{"'mediaKeys'",           "'setMediaKeys'",
+                                       "'onencrypted'",         "'onwaitingforkey'",
+                                       "'webkitSetMediaKeys'",  "'MediaKeySystemAccess'",
+                                       "'MediaKeys'",           "'MediaKeySession'",
+                                       "'MediaKeyStatusMap'",   "'MediaKeyMessageEvent'",
+                                       "'MediaEncryptedEvent'", "'WebKitMediaKeys'"};
+  for (const std::string& name : names)
+    EXPECT_NE(script.find(name), std::string::npos) << name;
+  EXPECT_NE(script.find("withhold(window);"), std::string::npos);
+}
+
+// A frame with a document made by a script runs no document start script on every engine
+TEST(TestWebKeySystems, WithholdingReachesTheFramesAScriptMakes)
+{
+  const std::string& script = WithheldEncryptedMediaScript();
+  const std::vector<std::string> ways{
+      "'appendChild'",   "'insertAdjacentHTML'", "'innerHTML'",      "'write'",
+      "'contentWindow'", "'contentDocument'",    "MutationObserver", "addEventListener('load'"};
+  for (const std::string& way : ways)
+    EXPECT_NE(script.find(way), std::string::npos) << way;
+}
+
 TEST(TestWebKeySystems, ProbeReportsWithThePromptAndTheSecretOfTheView)
 {
   const std::string script = KeySystemsProbeScript("__orb_bridge__", SECRET);

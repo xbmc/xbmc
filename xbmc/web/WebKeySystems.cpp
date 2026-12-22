@@ -76,6 +76,105 @@ constexpr const char* PROBE_SCRIPT =
    navigator.requestMediaKeySystemAccess && navigator.requestMediaKeySystemAccess.bind(navigator),
 )JS";
 
+// A frame whose document a script makes, such as an empty iframe, runs no document start script
+// on some engines. The frame holding it withholds there as well, as soon as the frame is put into
+// the document, reached through its element, parsed or loaded.
+constexpr const char* WITHHELD_ENCRYPTED_MEDIA_SCRIPT = R"JS((function () {
+  var inserting = [
+    ['Node', ['appendChild', 'insertBefore', 'replaceChild']],
+    ['Element', ['append', 'prepend', 'before', 'after', 'replaceWith', 'replaceChildren',
+                 'insertAdjacentElement', 'insertAdjacentHTML', 'setHTMLUnsafe']],
+    ['CharacterData', ['before', 'after', 'replaceWith']],
+    ['Document', ['append', 'prepend', 'replaceChildren', 'write', 'writeln']],
+    ['ShadowRoot', ['setHTMLUnsafe']],
+    ['Range', ['insertNode', 'surroundContents']]
+  ];
+  var setting = [['Element', ['innerHTML', 'outerHTML']], ['ShadowRoot', ['innerHTML']]];
+  var framing = ['HTMLIFrameElement', 'HTMLFrameElement', 'HTMLObjectElement'];
+  var withheld = new WeakSet();
+
+  function withholdInFrames(win) {
+    for (var i = 0; i < win.length; ++i) {
+      try {
+        withhold(win[i]);
+      } catch (e) {
+      }
+      withholdInFrames(win[i]);
+    }
+  }
+  function after(win, original) {
+    return function () {
+      var result = original.apply(this, arguments);
+      withholdInFrames(win);
+      return result;
+    };
+  }
+  function watch(win) {
+    inserting.forEach(function (entry) {
+      var type = win[entry[0]];
+      entry[1].forEach(function (name) {
+        if (type && Object.prototype.hasOwnProperty.call(type.prototype, name))
+          type.prototype[name] = after(win, type.prototype[name]);
+      });
+    });
+    setting.forEach(function (entry) {
+      var type = win[entry[0]];
+      entry[1].forEach(function (name) {
+        var property = type && Object.getOwnPropertyDescriptor(type.prototype, name);
+        if (!property || !property.set)
+          return;
+        property.set = after(win, property.set);
+        Object.defineProperty(type.prototype, name, property);
+      });
+    });
+    framing.forEach(function (typeName) {
+      var type = win[typeName];
+      ['contentWindow', 'contentDocument'].forEach(function (name) {
+        var property = type && Object.getOwnPropertyDescriptor(type.prototype, name);
+        if (!property || !property.get)
+          return;
+        var get = property.get;
+        property.get = function () {
+          var content = get.call(this);
+          try {
+            if (content)
+              withhold(content.defaultView || content);
+          } catch (e) {
+          }
+          return content;
+        };
+        Object.defineProperty(type.prototype, name, property);
+      });
+    });
+    new MutationObserver(function () {
+      withholdInFrames(win);
+    }).observe(win.document, {childList: true, subtree: true});
+    win.document.addEventListener('load', function () {
+      withholdInFrames(win);
+    }, true);
+  }
+  function withhold(win) {
+    if (withheld.has(win.Navigator))
+      return;
+    withheld.add(win.Navigator);
+    delete win.Navigator.prototype.requestMediaKeySystemAccess;
+    if (win.HTMLMediaElement) {
+      ['mediaKeys', 'setMediaKeys', 'onencrypted', 'onwaitingforkey', 'webkitKeys',
+       'webkitSetMediaKeys', 'onwebkitneedkey'].forEach(function (name) {
+        delete win.HTMLMediaElement.prototype[name];
+      });
+    }
+    ['MediaKeySystemAccess', 'MediaKeys', 'MediaKeySession', 'MediaKeyStatusMap',
+     'MediaKeyMessageEvent', 'MediaEncryptedEvent', 'WebKitMediaKeys', 'WebKitMediaKeySession',
+     'WebKitMediaKeyMessageEvent', 'WebKitMediaKeyNeededEvent'].forEach(function (name) {
+      delete win[name];
+    });
+    watch(win);
+  }
+  withhold(window);
+})();
+)JS";
+
 std::string Quoted(const std::string& text)
 {
   std::string quoted;
@@ -97,6 +196,12 @@ std::string KODI::WEB::KeySystemsProbeScript(const std::string& prompt, const st
   std::string probesJson;
   CJSONVariantWriter::Write(probes, probesJson, true);
   return PROBE_SCRIPT + Quoted(prompt) + ", " + probesJson + ", " + Quoted(secret) + ");\n";
+}
+
+const std::string& KODI::WEB::WithheldEncryptedMediaScript()
+{
+  static const std::string script = WITHHELD_ENCRYPTED_MEDIA_SCRIPT;
+  return script;
 }
 
 bool KODI::WEB::ParseKeySystemsReport(std::string_view body,

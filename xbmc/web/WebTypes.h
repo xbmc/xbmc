@@ -44,6 +44,9 @@ enum class WebCapability
   //! the shown view, see IWebBackend::SetViewPointerArea(); elsewhere the platform hands its input
   //! to the page itself
   INPUT_FROM_KODI,
+  //! pages may get key systems of the platform's DRM, such as Widevine on Android; each document
+  //! reports those it can use, see CWebViewManager::GetViewKeySystems()
+  PLATFORM_KEY_SYSTEMS,
 };
 
 /*!
@@ -98,6 +101,9 @@ struct WebViewSetup
   //! the engine asks before it sends the request, for those it cannot show where it asks on the
   //! response.
   bool documentRequests{false};
+  //! Offer the pages the key systems of encrypted media. Without, the manager takes the API from
+  //! every frame's documents, and a backend whose platform asks per view denies them too.
+  bool encryptedMedia{true};
 };
 
 /*!

@@ -157,6 +157,7 @@ WebViewSetup HbbTVSetup()
   setup.pageRequestPrompt = "__orb_bridge__";
   setup.ownedSchemes = {"orb"};
   setup.documentRequests = true;
+  setup.encryptedMedia = true;
   return setup;
 }
 
@@ -176,6 +177,7 @@ void OpenFilteredView(CWebChannel& channel)
   setup.documentStartScripts = {{"var a = 1;", true}};
   setup.contentFilters = {{"ads.txt", R"([{"action":{"type":"block"}}])"}};
   setup.contentFilterLists = {"easylist", "easyprivacy"};
+  setup.encryptedMedia = false;
   channel.OpenView(5, setup);
 }
 
@@ -204,14 +206,14 @@ const std::vector<OutgoingCase> OUTGOING = {
          "documentStartScripts":[{"source":0,"allFrames":false},{"source":1,"allFrames":true}],
          "contentFilters":[],"contentFilterLists":[],
          "transparent":true,"pageRequestPrompt":"__orb_bridge__","ownedSchemes":["orb"],
-         "documentRequests":true}}})",
+         "documentRequests":true,"encryptedMedia":true}}})",
      {"var a = 1;", "var b = 2;"}},
     {OpenPageView,
      R"({"v":1,"k":"ev","id":0,"op":"view.open","b":{"view":4,"setup":{
          "storageProfile":"","userAgent":"","loadHeaders":[],
          "viewportWidth":0,"viewportHeight":0,"documentStartScripts":[],"contentFilters":[],
          "contentFilterLists":[],"transparent":false,"pageRequestPrompt":"","ownedSchemes":[],
-         "documentRequests":false}}})",
+         "documentRequests":false,"encryptedMedia":true}}})",
      {}},
     {OpenFilteredView,
      R"({"v":1,"k":"ev","id":0,"op":"view.open","b":{"view":5,"setup":{
@@ -220,7 +222,8 @@ const std::vector<OutgoingCase> OUTGOING = {
          "documentStartScripts":[{"source":0,"allFrames":true}],
          "contentFilters":[{"name":"ads.txt","rules":1}],
          "contentFilterLists":["easylist","easyprivacy"],"transparent":false,
-         "pageRequestPrompt":"","ownedSchemes":[],"documentRequests":false}}})",
+         "pageRequestPrompt":"","ownedSchemes":[],"documentRequests":false,
+         "encryptedMedia":false}}})",
      {"var a = 1;", R"([{"action":{"type":"block"}}])"}},
     {[](CWebChannel& channel) { channel.ClearStorage("webapp.test"); },
      R"({"v":1,"k":"ev","id":0,"op":"profile.clear","b":{"profile":"webapp.test"}})",

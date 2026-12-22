@@ -11,10 +11,17 @@
 #include "addons/Addon.h"
 #include "addons/addoninfo/AddonType.h"
 
+#include <string>
+
+class TiXmlElement;
+
 namespace ADDON
 {
 
-//! \brief A web app, whose pages keep their data in a storage profile outside its add-on data
+/*!
+ * \brief A web app, whose pages keep their data in a storage profile outside its add-on data, and
+ * whose settings include those Kodi defines for web apps in system/settings/webapp.xml
+ */
 class CWebApp : public CAddon
 {
 public:
@@ -22,6 +29,14 @@ public:
 
   bool HasUserData() const override { return true; }
   void OnPostUnInstall(bool removeData) override;
+
+protected:
+  bool LoadSettingsDefinition(const std::string& path,
+                              CXBMCTinyXML& doc,
+                              AddonInstanceId id) override;
+
+private:
+  void DropUnusedKodiSettings(TiXmlElement& section) const;
 };
 
 } // namespace ADDON

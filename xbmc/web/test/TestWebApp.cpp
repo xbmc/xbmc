@@ -8,6 +8,7 @@
 
 #include "addons/Addon.h"
 #include "addons/Repository.h"
+#include "addons/WebApp.h"
 #include "addons/addoninfo/AddonInfo.h"
 #include "addons/addoninfo/AddonInfoBuilder.h"
 #include "addons/addoninfo/AddonType.h"
@@ -31,7 +32,7 @@ using namespace KODI::WEB;
 
 namespace
 {
-std::shared_ptr<ADDON::CAddon> WebApp(const std::string& extension, const std::string& path = {})
+ADDON::AddonInfoPtr WebAppInfo(const std::string& extension, const std::string& path)
 {
   const std::string xml =
       R"xml(<addon id="webapp.test" name="Test" version="1.0.0" provider-name="Team Kodi">)xml" +
@@ -42,7 +43,12 @@ std::shared_ptr<ADDON::CAddon> WebApp(const std::string& extension, const std::s
       ADDON::CAddonInfoBuilder::Generate(doc.RootElement(), ADDON::RepositoryDirInfo{});
   if (!path.empty())
     info->SetPath(path);
-  return std::make_shared<ADDON::CAddon>(info, ADDON::AddonType::WEBAPP);
+  return info;
+}
+
+std::shared_ptr<ADDON::CAddon> WebApp(const std::string& extension, const std::string& path = {})
+{
+  return std::make_shared<ADDON::CAddon>(WebAppInfo(extension, path), ADDON::AddonType::WEBAPP);
 }
 
 class TestWebApp : public testing::Test
@@ -87,6 +93,38 @@ TEST_F(TestWebApp, TheManifestDescribesTheView)
   EXPECT_EQ(SOURCE, setup.documentStartScripts[0].source);
   EXPECT_TRUE(setup.documentStartScripts[0].allFrames);
   EXPECT_EQ("https://example.com/", WebAppStartUrl(*webapp));
+}
+
+TEST_F(TestWebApp, AnAppGetsEncryptedMediaUnlessItCanDoWithout)
+{
+  const auto webapp = std::make_shared<ADDON::CWebApp>(
+      WebAppInfo(R"xml(<extension point="kodi.webapp"/>)xml", URIUtils::GetDirectory(m_path)));
+  EXPECT_FALSE(WebAppEncryptedMediaOptional(*webapp->Type(ADDON::AddonType::WEBAPP)));
+  EXPECT_FALSE(webapp->HasSettings());
+
+  WebViewSetup setup;
+  setup.encryptedMedia = false;
+  std::string failed;
+  ASSERT_TRUE(WebAppViewSetup(*webapp, setup, failed));
+  EXPECT_TRUE(setup.encryptedMedia);
+}
+
+TEST_F(TestWebApp, AnAppThatCanDoWithoutEncryptedMediaGetsItOnceAllowed)
+{
+  const auto webapp = std::make_shared<ADDON::CWebApp>(WebAppInfo(
+      R"xml(<extension point="kodi.webapp"><encryptedmedia optional="true"/></extension>)xml",
+      URIUtils::GetDirectory(m_path)));
+  EXPECT_TRUE(WebAppEncryptedMediaOptional(*webapp->Type(ADDON::AddonType::WEBAPP)));
+  ASSERT_TRUE(webapp->HasSettings());
+
+  WebViewSetup setup;
+  std::string failed;
+  ASSERT_TRUE(WebAppViewSetup(*webapp, setup, failed));
+  EXPECT_FALSE(setup.encryptedMedia);
+
+  ASSERT_TRUE(webapp->UpdateSettingBool(SETTING_ENCRYPTED_MEDIA, true));
+  ASSERT_TRUE(WebAppViewSetup(*webapp, setup, failed));
+  EXPECT_TRUE(setup.encryptedMedia);
 }
 
 TEST_F(TestWebApp, AStartUrlElementComesBeforeTheAttribute)
