@@ -4,6 +4,7 @@ set(SOURCES WebApp.cpp
             WebChannelStream.cpp
             WebEngineProgram.cpp
             WebKeyRouter.cpp
+            WebKeySystems.cpp
             WebMediaReports.cpp
             WebPageGeometry.cpp
             WebRemoteKeys.cpp
@@ -19,6 +20,7 @@ set(HEADERS IWebBackend.h
             WebChannelStream.h
             WebEngineProgram.h
             WebKeyRouter.h
+            WebKeySystems.h
             WebLayers.h
             WebMediaReports.h
             WebPageGeometry.h

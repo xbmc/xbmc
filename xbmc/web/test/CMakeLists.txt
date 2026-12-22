@@ -8,6 +8,7 @@ set(SOURCES TestContentFilterLists.cpp
             TestWebChannelStream.cpp
             TestWebEngineProgram.cpp
             TestWebKeyRouter.cpp
+            TestWebKeySystems.cpp
             TestWebMediaReports.cpp
             TestWebPageGeometry.cpp
             TestWebPointer.cpp
