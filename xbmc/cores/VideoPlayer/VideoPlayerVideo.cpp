@@ -520,7 +520,7 @@ void CVideoPlayerVideo::Process()
       while (!m_bStop && m_pVideoCodec)
       {
         m_pVideoCodec->SetCodecControl(DVD_CODEC_CTRL_DRAIN);
-        bool cont = ProcessDecoderOutput(frametime, pts);
+        bool cont = ProcessDecoderOutput(frametime, pts, false);
 
         if (!cont)
           break;
@@ -539,7 +539,7 @@ void CVideoPlayerVideo::Process()
       while (!m_bStop && m_pVideoCodec)
       {
         m_pVideoCodec->SetCodecControl(DVD_CODEC_CTRL_DRAIN);
-        if (!ProcessDecoderOutput(frametime, pts))
+        if (!ProcessDecoderOutput(frametime, pts, false))
           break;
       }
     }
@@ -663,6 +663,10 @@ void CVideoPlayerVideo::Process()
               m_packets.size() * frametime > DVD_SEC_TO_TIME(10))
             m_packets.pop_front();
         }
+        else
+        {
+          m_packets.clear();
+        }
 
         m_videoStats.AddSampleBytes(pPacket->iSize);
         UpdatePlayerInfo();
@@ -695,7 +699,7 @@ void CVideoPlayerVideo::UpdatePlayerInfo()
   m_processInfo.SetVideoQueueDataLevel(std::min(99, m_messageQueue.GetLevel(true)));
 }
 
-bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
+bool CVideoPlayerVideo::ProcessDecoderOutput(double& frametime, double& pts, bool recover)
 {
   CDVDVideoCodec::VCReturn decoderState = m_pVideoCodec->GetPicture(&m_picture);
 
@@ -723,18 +727,44 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
     return false;
   }
 
-  if (decoderState == CDVDVideoCodec::VC_REOPEN)
+  if (decoderState == CDVDVideoCodec::VC_REOPEN ||
+      (decoderState == CDVDVideoCodec::VC_FATAL &&
+       !(m_hints.codecOptions & (CODEC_FORCE_SOFTWARE | CODEC_SKIP_HW_CODECS))))
   {
-    while (!m_packets.empty())
+    // with recover false the caller replaces or stops the stream, and the retained
+    // packets would reach a decoder of another stream
+    if (recover)
     {
-      auto msg = std::static_pointer_cast<CDVDMsgDemuxerPacket>(m_packets.front().message);
-      m_packets.pop_front();
-      SendMessage(msg, 10);
-    }
+      // in order, ahead of packets that an earlier reopen resent and that are still queued
+      while (!m_packets.empty())
+      {
+        auto msg = std::static_pointer_cast<CDVDMsgDemuxerPacket>(m_packets.back().message);
+        m_packets.pop_back();
+        SendMessageBack(msg, 10);
+      }
 
-    m_pVideoCodec->Reopen();
-    m_packets.clear();
-    m_renderManager.DiscardBuffer();
+      if (decoderState == CDVDVideoCodec::VC_REOPEN)
+      {
+        m_pVideoCodec->Reopen();
+      }
+      else
+      {
+        CLog::Log(LOGWARNING,
+                  "CVideoPlayerVideo - video decoder {} failed, opening the stream without "
+                  "platform video codecs",
+                  m_pVideoCodec->GetName());
+        CDVDStreamInfo hint(m_hints);
+        hint.codecOptions |= CODEC_SKIP_HW_CODECS;
+        OpenStream(hint, nullptr);
+        if (m_picture.videoBuffer)
+        {
+          m_picture.videoBuffer->Release();
+          m_picture.videoBuffer = nullptr;
+        }
+      }
+      m_packets.clear();
+      m_renderManager.DiscardBuffer();
+    }
     return false;
   }
 
