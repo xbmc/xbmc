@@ -277,7 +277,13 @@ public:
   //! or as a TV show by its folder
   bool HasVideoInfo(const CFileItem& item);
 
-  void GetFilePathById(int idMovie, std::string& filePath, VideoDbContentType iType);
+  /*!
+   * \brief Find in the database the path of the media item of type \p type and identifier \p idMedia.
+   * \param[in] idMedia identifier of the media item
+   * \param[out] filePath path retrieved from the database
+   * \param[in] type type of the media item
+   */
+  void GetFilePathById(int idMedia, std::string& filePath, VideoDbContentType type);
   std::string GetGenreById(int id) const;
   std::string GetCountryById(int id) const;
   std::string GetSetById(int id) const;
