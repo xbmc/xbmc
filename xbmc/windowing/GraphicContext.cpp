@@ -417,6 +417,28 @@ RESOLUTION_INFO CGraphicContext::GetRasterResInfo() const
   return info;
 }
 
+void CGraphicContext::SetPlacedVideoWindow(const CRect& screenPixels)
+{
+  std::unique_lock lock(*this);
+  m_placedVideoWindow = screenPixels;
+}
+
+CRect CGraphicContext::GetPlacedVideoWindow() const
+{
+  if (!m_bFullScreenVideo || m_bCalibrating || m_placedVideoWindow.IsEmpty())
+    return {};
+
+  RESOLUTION_INFO adjusted;
+  const RESOLUTION_INFO& info = GetResInfo(adjusted);
+  if (info.iScreenWidth <= 0 || info.iScreenHeight <= 0)
+    return {};
+
+  const float scaleX = static_cast<float>(info.iWidth) / static_cast<float>(info.iScreenWidth);
+  const float scaleY = static_cast<float>(info.iHeight) / static_cast<float>(info.iScreenHeight);
+  return CRect(m_placedVideoWindow.x1 * scaleX, m_placedVideoWindow.y1 * scaleY,
+               m_placedVideoWindow.x2 * scaleX, m_placedVideoWindow.y2 * scaleY);
+}
+
 void CGraphicContext::SetFullScreenVideo(bool bOnOff, CEvent* abortEvent)
 {
   std::unique_lock lock(*this);

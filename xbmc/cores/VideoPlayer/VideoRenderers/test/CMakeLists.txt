@@ -1,4 +1,5 @@
-set(SOURCES TestBaseRendererViewMode.cpp)
+set(SOURCES TestBaseRendererPlacedWindow.cpp
+            TestBaseRendererViewMode.cpp)
 
 set(HEADERS TestRenderer.h)
 
