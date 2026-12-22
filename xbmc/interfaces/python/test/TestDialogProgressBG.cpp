@@ -8,6 +8,7 @@
 
 #include "ServiceBroker.h"
 #include "dialogs/GUIDialogExtendedProgressBar.h"
+#include "guilib/DirtyRegion.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/WindowIDs.h"
@@ -17,6 +18,8 @@
 #include "messaging/ApplicationMessenger.h"
 #include "messaging/IMessageTarget.h"
 #include "messaging/ThreadMessage.h"
+#include "settings/AdvancedSettings.h"
+#include "settings/SettingsComponent.h"
 
 #include <cstdint>
 #include <memory>
@@ -45,10 +48,12 @@ public:
   std::vector<ThreadMessage> m_messages;
 };
 
-//! \brief Lets the test call the hook a skin load runs
+//! \brief Lets the test call the hook a skin load runs and see the dialog's state
 class CLoadableProgressBar : public CGUIDialogExtendedProgressBar
 {
 public:
+  using CGUIDialogExtendedProgressBar::m_active;
+  using CGUIDialogExtendedProgressBar::m_handles;
   using CGUIDialogExtendedProgressBar::OnWindowLoaded;
   using CGUIDialogExtendedProgressBar::UpdateState;
 };
@@ -70,10 +75,13 @@ protected:
     // CGUIWindow::Close() then closes inline instead of waiting for the GUI thread
     m_messenger->SetProcessThread(std::this_thread::get_id());
     CServiceBroker::RegisterAppMessenger(m_messenger);
+
+    m_previousSmartRedraw = AdvancedSettings().m_guiSmartRedraw;
   }
 
   void TearDown() override
   {
+    AdvancedSettings().m_guiSmartRedraw = m_previousSmartRedraw;
     if (m_previousMessenger)
       CServiceBroker::RegisterAppMessenger(m_previousMessenger);
     else
@@ -96,13 +104,20 @@ protected:
   //! \brief Frees the finished handles, as the GUI thread does
   void FreeFinishedHandles() { m_dialog->UpdateState(0); }
 
+  static CAdvancedSettings& AdvancedSettings()
+  {
+    return *CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
+  }
+
+  CLoadableProgressBar* m_dialog{nullptr};
+
 private:
   CTestWinSystem m_winSystem;
   std::unique_ptr<CTestGUIComponent> m_gui;
-  CLoadableProgressBar* m_dialog{nullptr};
   CRecordingTarget m_target;
   std::shared_ptr<CApplicationMessenger> m_previousMessenger;
   std::shared_ptr<CApplicationMessenger> m_messenger;
+  bool m_previousSmartRedraw{false};
 };
 } // unnamed namespace
 
@@ -136,6 +151,12 @@ TEST_F(TestDialogProgressBG, ClosedDialogIsLeftAlone)
   progress->create("title", "text");
   EXPECT_FALSE(progress->isFinished());
   progress->close();
+
+  // the dialog still holds the finished handle, so a write to it would show
+  progress->update(50, "title", "text");
+  ASSERT_EQ(1u, m_dialog->m_handles.size());
+  EXPECT_EQ(0.0f, m_dialog->m_handles.front()->Percentage());
+
   FreeFinishedHandles();
 
   EXPECT_NO_THROW(progress->update(50, "title", "text"));
@@ -144,4 +165,24 @@ TEST_F(TestDialogProgressBG, ClosedDialogIsLeftAlone)
 
   progress->create("again", "text");
   EXPECT_FALSE(progress->isFinished());
+}
+
+TEST_F(TestDialogProgressBG, SmartRedrawClosesTheDialogOnceFinished)
+{
+  AdvancedSettings().m_guiSmartRedraw = true;
+
+  AddonClass::Ref<DialogProgressBG> progress(new DialogProgressBG());
+  progress->create("title", "text");
+  m_dialog->m_active = true;
+
+  // once clean, the window skips Process()
+  CDirtyRegionList regions;
+  m_dialog->DoProcess(0, regions);
+  m_dialog->DoProcess(0, regions);
+  EXPECT_FALSE(m_dialog->IsControlDirty());
+  EXPECT_TRUE(m_dialog->IsDialogRunning());
+
+  progress->close();
+  m_dialog->DoProcess(0, regions);
+  EXPECT_FALSE(m_dialog->IsDialogRunning());
 }
