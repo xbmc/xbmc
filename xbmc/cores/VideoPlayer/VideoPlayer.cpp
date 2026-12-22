@@ -105,6 +105,9 @@ constexpr auto EMPTY_PACKET_MAX_SLEEP = 10ms;
 // sleep 1/N of the run so far, at least 1 ms, so a long read is picked up about 1/N late
 constexpr int EMPTY_PACKET_SLEEP_DIVISOR = 8;
 
+// a cut or skip to this close to the end of the stream ends playback
+constexpr auto STREAM_END_MARGIN = 50ms;
+
 bool IsKnownLanguage(const CLanguageTag& language)
 {
   return !language.IsUndetermined();
@@ -2930,7 +2933,7 @@ bool CVideoPlayer::IsNearStreamEnd(std::chrono::milliseconds time) const
   // Cut/skip time arithmetic can produce a result fractionally past the true stream end due to
   // millisecond rounding, which would cause the demuxer to stall rather than ending cleanly.
   const auto streamLength{GetSourceStreamLength()};
-  return streamLength > 0ms && time + 50ms >= streamLength;
+  return streamLength > 0ms && time + STREAM_END_MARGIN >= streamLength;
 }
 
 void CVideoPlayer::QueueAutoSceneSkip(std::chrono::milliseconds seekTime)
@@ -6161,7 +6164,12 @@ void CVideoPlayer::UpdatePlayState(double timeout)
 
   if (m_pDemuxer)
   {
-    const std::chrono::milliseconds rawStreamLength{m_pDemuxer->GetStreamLength()};
+    const std::chrono::milliseconds rawStreamLength{GetSourceStreamLength()};
+    // No chapter is played beyond where playback ends (see IsNearStreamEnd()). The length is 0 when
+    // it is unknown (e.g. live/network streams)
+    const std::chrono::milliseconds playbackEnd{rawStreamLength > STREAM_END_MARGIN
+                                                    ? rawStreamLength - STREAM_END_MARGIN
+                                                    : std::chrono::milliseconds::max()};
 
     state.chapters.clear();
     state.rawChapters.clear();
@@ -6170,13 +6178,10 @@ void CVideoPlayer::UpdatePlayState(double timeout)
       for (int i = 0, ie = chapterCount; i < ie; ++i)
       {
         const std::chrono::milliseconds rawStart{m_pDemuxer->GetChapterPos(i + 1)};
-        // GetStreamLength() returns 0 when the duration is unknown (e.g. live/network
-        // streams)
-        const std::chrono::milliseconds rawEnd{
-            i + 1 < ie ? m_pDemuxer->GetChapterPos(i + 2)
-                       : (rawStreamLength > rawStart ? rawStreamLength
-                                                     : std::chrono::milliseconds::max())};
-        if (IsChapterFullyCut(m_Edl, rawStart, rawEnd))
+        const std::chrono::milliseconds rawEnd{i + 1 < ie ? m_pDemuxer->GetChapterPos(i + 2)
+                                                          : playbackEnd};
+        if (IsChapterFullyCut(m_Edl, std::min(rawStart, playbackEnd),
+                              std::min(rawEnd, playbackEnd)))
           continue;
 
         auto& p = state.chapters.emplace_back(std::string{}, m_Edl.GetTimeWithoutCuts(rawStart));
