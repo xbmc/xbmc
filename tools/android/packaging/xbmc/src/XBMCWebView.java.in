@@ -23,6 +23,7 @@ import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
+import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -44,6 +45,7 @@ import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -146,6 +148,7 @@ public class XBMCWebView extends WebView
   // Pages load the resources of the owned schemes from http(s)://<host>/<scheme>/<path>.
   private volatile String mOwnedSchemeHost = "";
   private volatile boolean mDocumentRequests = false;
+  private volatile boolean mEncryptedMedia = false;
   private volatile String mDocumentStart = "";
   private volatile boolean mContentFilters = false;
   // The URL of the main frame's document; the WebView's own getter is for its thread only.
@@ -611,6 +614,7 @@ public class XBMCWebView extends WebView
     mDocumentStart = documentStart(viewportWidth, viewportHeight, scripts, everyDocument);
     mPageRequestPrompt = setup.optString("pageRequestPrompt");
     mDocumentRequests = setup.optBoolean("documentRequests");
+    mEncryptedMedia = setup.optBoolean("encryptedMedia");
     mContentFilters = setup.optBoolean("contentFilters");
     if (mContentFilters)
       addHiddenStyles();
@@ -1100,6 +1104,18 @@ public class XBMCWebView extends WebView
       else
         result.confirm(new String(answer, StandardCharsets.UTF_8));
       return true;
+    }
+
+    // EME needs protected media for the platform's Widevine; every other resource stays denied.
+    @Override
+    public void onPermissionRequest(PermissionRequest request)
+    {
+      final boolean protectedMedia = Arrays.asList(request.getResources())
+                                         .contains(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID);
+      if (mEncryptedMedia && protectedMedia)
+        request.grant(new String[] {PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID});
+      else
+        request.deny();
     }
 
     @Override
