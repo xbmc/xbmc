@@ -33,6 +33,10 @@
 #include <nfsc/libnfs-raw-mount.h>
 #include <nfsc/libnfs.h>
 
+#ifdef LIBNFS_FEATURE_NFS4_2
+#include <nfsc/libnfs-raw.h> // for rpc_disconnect(), needs libnfs.h first
+#endif
+
 #ifdef TARGET_WINDOWS
 #include <fcntl.h>
 #include <sys\stat.h>
@@ -109,10 +113,11 @@ struct nfs_context* InitNfsContext()
 // Whether a call's result means the server has dropped the context's NFSv4 client, as when its
 // lease expired. libnfs up to 6.0.2 looks NFSv4 errors up in its NFSv3 table, so NFS4ERR_EXPIRED
 // and the other NFSv4-only errors come back as -ERANGE, and NFS4ERR_DELAY as -EAGAIN; later
-// versions return NFS4ERR_EXPIRED as -EAGAIN. Any other error in those groups costs one retry.
+// versions return NFS4ERR_EXPIRED as -EAGAIN, and the loss of an NFSv4.2 session as -ENOTCONN. Any
+// other error in those groups costs one retry.
 bool ClientDropped(const CNfsContext& context, int ret)
 {
-  return context.GetNfsVersion() == 4 && (ret == -ERANGE || ret == -EAGAIN);
+  return context.GetNfsVersion() == 4 && (ret == -ERANGE || ret == -EAGAIN || ret == -ENOTCONN);
 }
 
 // Serialises NFSv4 creates. libnfs makes their verifiers from an unguarded static, and two creates
@@ -649,8 +654,21 @@ void CNfsConnection::mount(CNfsContext& context, const std::string& hostName)
 
   //we connect to the directory of the path. This will be the "root" path of this connection then.
   //So all fileoperations are relative to this mountpoint...
-  const int nfsRet =
+  int nfsRet =
       nfs_mount(pNfsContext, context.m_resolvedHostName.c_str(), context.m_exportPath.c_str());
+
+#ifdef LIBNFS_FEATURE_NFS4_2
+  // libnfs doesn't negotiate the minor version, and has no error code for its refusal
+  if (nfsRet != 0 && nfs_get_version(pNfsContext) == NFS_V4_2 &&
+      StringUtils::Contains(nfs_get_error(pNfsContext), "NFS4ERR_MINOR_VERS_MISMATCH"))
+  {
+    CLog::Log(LOGDEBUG, "NFS: Server {} doesn't support NFSv4.2, trying NFSv4.0", hostName);
+    rpc_disconnect(nfs_get_rpc_context(pNfsContext), "changing the NFSv4 minor version");
+    nfs_set_version(pNfsContext, context.m_nfsVersion);
+    nfsRet =
+        nfs_mount(pNfsContext, context.m_resolvedHostName.c_str(), context.m_exportPath.c_str());
+  }
+#endif
 
   if (nfsRet != 0)
   {
@@ -839,7 +857,15 @@ int CNfsConnection::setOptions(struct nfs_context* context)
 
   const int nfsVersion = settings->GetInt(SETTING_NFS_VERSION);
 
-  int ret = nfs_set_version(context, nfsVersion);
+  int ret = -1;
+#ifdef LIBNFS_FEATURE_NFS4_2
+  // Version 4 is NFSv4.0 to libnfs, which servers may have turned off. This call fails where libnfs
+  // was built without NFSv4.2.
+  if (nfsVersion == 4)
+    ret = nfs_set_version(context, NFS_V4_2);
+#endif
+  if (ret != 0)
+    ret = nfs_set_version(context, nfsVersion);
   if (ret != 0)
   {
     CLog::Log(LOGERROR, "NFS: Failed to set nfs version: {} ({})", nfsVersion,
