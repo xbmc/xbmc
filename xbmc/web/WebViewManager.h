@@ -36,6 +36,7 @@ namespace KODI::WEB
 class CContentFilterLists;
 class IWebViewOwner;
 enum class ContentFilterListState;
+struct ContentFilterListProgress;
 
 /*!
  * The page layers views are shown in, those of the window system Kodi runs on unless a test brings
@@ -169,6 +170,7 @@ public:
   void WantContentFilterLists(const std::vector<std::string>& names);
 
   ContentFilterListState GetContentFilterListState(const std::string& name) const;
+  ContentFilterListProgress GetContentFilterListProgress(const std::string& name) const;
 
   //! Set whenever the state of a shared content filter list changes.
   CEvent& ContentFilterListsChanged() { return m_contentFilterListsChanged; }
@@ -194,6 +196,9 @@ private:
   void OnViewMediaState(WebViewId view, const WebMediaState& state) override;
   void OnStorageCleared(const std::string& profile) override;
   void OnContentFilterListPrepared(const std::string& name, bool prepared) override;
+  void OnContentFilterListCompiling(const std::string& name,
+                                    uint64_t done,
+                                    uint64_t total) override;
 
   void StartContentFilterLists();
   //! The backend and its content filter lists, once an engine is active

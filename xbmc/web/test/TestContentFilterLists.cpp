@@ -237,6 +237,7 @@ TEST_F(TestContentFilterLists, AFetchedListIsConvertedAndHandedOver)
 
   EXPECT_EQ(std::vector<std::string>{"easylist easylist.json"}, lists.Handed());
   EXPECT_EQ(ContentFilterListState::PREPARING, lists.GetState("easylist"));
+  EXPECT_EQ(ContentFilterListStage::NONE, lists.GetProgress("easylist").stage);
   std::vector<uint8_t> rules;
   ASSERT_GT(XFILE::CFile().LoadFile(lists.PathOf("easylist", ".json"), rules), 0);
   EXPECT_NE(std::string::npos, std::string(rules.begin(), rules.end()).find(R"(ads\\.example)"));
@@ -285,6 +286,23 @@ TEST_F(TestContentFilterLists, AListWithoutRulesCannotBePrepared)
   WaitFor(changed, [&lists]
           { return lists.GetState("easylist") == ContentFilterListState::PREPARE_FAILED; });
   EXPECT_TRUE(lists.Handed().empty());
+}
+
+TEST_F(TestContentFilterLists, TheBackendTellsHowFarItCompiles)
+{
+  CEvent changed;
+  CTestLists lists(m_directory, changed);
+
+  lists.OnCompiling("easylist", 40, 100);
+  lists.OnCompiling("other", 1, 2);
+
+  const ContentFilterListProgress progress = lists.GetProgress("easylist");
+  EXPECT_EQ(ContentFilterListStage::COMPILE, progress.stage);
+  EXPECT_EQ(40u, progress.done);
+  EXPECT_EQ(100u, progress.total);
+  EXPECT_EQ(ContentFilterListStage::NONE, lists.GetProgress("other").stage);
+  lists.OnPrepared("easylist", true);
+  EXPECT_EQ(ContentFilterListStage::NONE, lists.GetProgress("easylist").stage);
 }
 
 TEST_F(TestContentFilterLists, AListThatStatesNoPeriodIsCheckedWhenAViewStarts)
