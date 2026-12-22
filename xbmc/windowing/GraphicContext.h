@@ -87,7 +87,11 @@ public:
   float GetDisplayLatency() const;
   bool IsFullScreenRoot() const;
   void ToggleFullScreen();
-  void SetFullScreenVideo(bool bOnOff);
+  /*!
+   * \brief Enter or leave full screen video, switching the video resolution if needed
+   * \param abortEvent see SetVideoResolution()
+   */
+  void SetFullScreenVideo(bool bOnOff, CEvent* abortEvent = nullptr);
   bool IsFullScreenVideo() const;
   bool IsValidResolution(RESOLUTION res);
   /*!
