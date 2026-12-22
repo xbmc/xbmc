@@ -6612,12 +6612,16 @@ void CVideoPlayer::PresentAgain()
   m_rendererRequest = RendererRequest::PREINIT;
 }
 
-// A multicast is read on at little cost, at the pace its sender sets, and is dropped by its reader
-// once it is not drained. Fetching a source on request costs while nothing of it is presented.
+// A broadcast's carrier is read on at little cost, at the pace its sender sets, and brings the
+// signalling of its applications along; a multicast is moreover dropped by its reader once it is
+// not drained. A source fetched on request carries nothing else, and fetching it costs while
+// nothing of it is presented.
 bool CVideoPlayer::IsPacedBySender() const
 {
   if (!m_pInputStream->IsRealtime())
     return false;
+  if (m_CurrentAIT.id >= 0)
+    return true;
 
   const CURL url(m_pInputStream->GetFileName());
   return url.IsProtocol("udp") || url.IsProtocol("rtp");

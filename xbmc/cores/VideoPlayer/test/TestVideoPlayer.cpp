@@ -155,6 +155,7 @@ public:
     return DropsVideoBeforeKeyFrame(packet);
   }
   void InvokeOpenDefaultStreams() { OpenDefaultStreams(false); }
+  void SetCurrentAITId(int id) { m_CurrentAIT.id = id; }
   int GetDemuxerSpeed() const { return m_demuxerSpeed; }
 
   //! Whether settings are kept for \p item as it closes
@@ -1222,6 +1223,8 @@ private:
   bool m_keyFrames;
 };
 
+constexpr const char* CHANNEL = "pvr://channels/tv/All channels/pvr.test_1.pvr";
+
 CFileItem Source(const std::string& path, bool realtime)
 {
   CFileItem item{path, false};
@@ -1299,6 +1302,24 @@ TEST_F(TestVideoPlayer, AReleasedStoredSourceIsNotReadAndGoesOnWhereItWas)
   EXPECT_EQ(source.resets, 0);
 }
 
+// A broadcast that carries the signalling of its applications goes on while released
+TEST_F(TestVideoPlayer, AReleasedBroadcastWithItsSignallingIsReadOn)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  ReleasedSource source;
+  PlaySource(player, source, Source(CHANNEL, true));
+  player.SetCurrentAITId(17);
+
+  ReleaseDecoders(player, true);
+  EXPECT_FALSE(player.IsInputSuspended());
+  EXPECT_EQ(source.demuxerSpeed, DVD_PLAYSPEED_NORMAL);
+
+  ReleaseDecoders(player, false);
+  EXPECT_EQ(source.input->m_opened, 0);
+  EXPECT_EQ(source.resets, 0);
+}
+
 // A multicast arrives whether read or not, and is read on
 TEST_F(TestVideoPlayer, AReleasedMulticastIsReadOn)
 {
@@ -1309,6 +1330,19 @@ TEST_F(TestVideoPlayer, AReleasedMulticastIsReadOn)
 
   ReleaseDecoders(player, true);
   EXPECT_FALSE(player.IsInputSuspended());
+}
+
+// A timeshift of a broadcast is fetched on request, its signalling notwithstanding
+TEST_F(TestVideoPlayer, AReleasedTimeshiftIsNotReadEvenWithItsSignalling)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  ReleasedSource source;
+  PlaySource(player, source, Source(CHANNEL, false));
+  player.SetCurrentAITId(17);
+
+  ReleaseDecoders(player, true);
+  EXPECT_TRUE(player.IsInputSuspended());
 }
 
 // The streams of a source that changes while released open, as ever, without audio and video,

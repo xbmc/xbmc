@@ -626,9 +626,11 @@ std::string PlayerPage(const std::string& url,
 
 CPVRGUIHbbTVApplication::CPVRGUIHbbTVApplication(std::string url,
                                                  bool encryptedMedia,
-                                                 std::vector<WebKeySystem> keySystems)
+                                                 std::vector<WebKeySystem> keySystems,
+                                                 BroadcastPresenter presentBroadcast)
   : m_url(std::move(url)),
     m_secret(KODI::UTILITY::RandomToken()),
+    m_presentBroadcast(std::move(presentBroadcast)),
     m_encryptedMedia(encryptedMedia),
     m_drmInUserAgent(encryptedMedia && !DrmSystemIdsOf(keySystems).empty()),
     m_planeWidth(APP_PLANE_WIDTH),
@@ -752,6 +754,18 @@ void CPVRGUIHbbTVApplication::NotifyBroadcastPresenting() const
   RunScript(EventScript("ChannelStatusChanged", event));
 }
 
+void CPVRGUIHbbTVApplication::PresentBroadcast(const CRect& window, bool released)
+{
+  CGraphicContext& context = CServiceBroker::GetWinSystem()->GetGfxContext();
+  const RESOLUTION_INFO info = context.GetResInfo();
+  const float width = static_cast<float>(info.iScreenWidth);
+  const float height = static_cast<float>(info.iScreenHeight);
+  context.SetPlacedVideoWindow(
+      CRect(window.x1 * width, window.y1 * height, window.x2 * width, window.y2 * height));
+  CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->SetDecodersReleased(
+      released);
+}
+
 void CPVRGUIHbbTVApplication::ApplyBroadcastPresentation() const
 {
   CRect videoWindow;
@@ -761,20 +775,7 @@ void CPVRGUIHbbTVApplication::ApplyBroadcastPresentation() const
     videoWindow = m_videoWindow;
     suspended = m_presentationSuspended;
   }
-
-  // While suspended the broadcast is parked outside the screen and muted.
-  const CRect window = suspended ? CRect(-1.0f, -1.0f, -0.5f, -0.5f) : videoWindow;
-  CGraphicContext& context = CServiceBroker::GetWinSystem()->GetGfxContext();
-  const RESOLUTION_INFO info = context.GetResInfo();
-  const float width = static_cast<float>(info.iScreenWidth);
-  const float height = static_cast<float>(info.iScreenHeight);
-  context.SetPlacedVideoWindow(
-      CRect(window.x1 * width, window.y1 * height, window.x2 * width, window.y2 * height));
-
-  const auto appVolume =
-      CServiceBroker::GetAppComponents().GetComponent<CApplicationVolumeHandling>();
-  if (appVolume->IsMuted() != suspended)
-    appVolume->SetMute(suspended);
+  m_presentBroadcast(videoWindow, suspended);
 }
 
 void CPVRGUIHbbTVApplication::SetVideoRectangle(float x, float y, float width, float height)

@@ -215,6 +215,28 @@ TEST_F(TestPVRGUIHbbTVApplication, AWebAppOfThePageThatNamesNoneKeepsTheHbbTVDef
   EXPECT_EQ(setup.viewportHeight, 720U);
 }
 
+// The fake backend's views are 1920x1080, which a 1440x1080 viewport fills in height
+TEST_F(TestPVRGUIHbbTVApplication, TheBroadcastIsPlacedInTheViewportOfTheWebApp)
+{
+  auto presented = std::make_shared<std::vector<CRect>>();
+  m_application = std::make_shared<CPVRGUIHbbTVApplication>(
+      APP_URL, true, std::vector<WebKeySystem>{},
+      [presented](const CRect& window, bool) { presented->push_back(window); });
+  WebViewSetup webApp;
+  webApp.viewportWidth = 1440;
+  webApp.viewportHeight = 1080;
+  m_view = Views().OpenView(m_application->Setup("hbbtv.00000011", webApp), m_application);
+
+  Request(R"({"method":"Broadcast.setVideoRectangle",
+              "params":{"x":0,"y":0,"width":720,"height":540}})");
+  Request(R"({"method":"Broadcast.setVideoRectangle",
+              "params":{"x":0,"y":0,"width":1440,"height":1080}})");
+
+  ASSERT_EQ(presented->size(), 2U);
+  EXPECT_EQ(presented->at(0), CRect(0.125f, 0.0f, 0.5f, 0.5f));
+  EXPECT_TRUE(presented->at(1).IsEmpty());
+}
+
 TEST_F(TestPVRGUIHbbTVApplication, LoadsTheApplicationOnceTheViewIsCreated)
 {
   const WebViewId view = Open();
@@ -669,6 +691,31 @@ TEST_F(TestPVRGUIHbbTVApplication, TheNextApplicationExpectsTheKeySystemsOfTheLa
   const WebViewId second = hbbtv.GetApplicationView();
   EXPECT_TRUE(StringUtils::StartsWith(m_backend->m_opened[second].userAgent, "HbbTV/1.6.1 (+DRM;"));
   hbbtv.CloseApplication();
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, ASuspendedBroadcastReleasesItsDecodersAndKeepsItsPlace)
+{
+  auto presented = std::make_shared<std::vector<std::pair<CRect, bool>>>();
+  m_application = std::make_shared<CPVRGUIHbbTVApplication>(
+      APP_URL, true, std::vector<WebKeySystem>{}, [presented](const CRect& window, bool released)
+      { presented->emplace_back(window, released); });
+  Open();
+
+  Request(R"({"method":"Broadcast.setVideoRectangle",
+              "params":{"x":640,"y":0,"width":640,"height":360}})");
+  Request(R"({"method":"Broadcast.setPresentationSuspended",
+              "params":{"presentationSuspended":true}})");
+
+  ASSERT_EQ(presented->size(), 2U);
+  EXPECT_FALSE(presented->at(0).first.IsEmpty());
+  EXPECT_FALSE(presented->at(0).second);
+  EXPECT_EQ(presented->at(1).first, presented->at(0).first);
+  EXPECT_TRUE(presented->at(1).second);
+
+  m_application->ResetBroadcastPresentation();
+  ASSERT_EQ(presented->size(), 3U);
+  EXPECT_TRUE(presented->at(2).first.IsEmpty());
+  EXPECT_FALSE(presented->at(2).second);
 }
 
 TEST_F(TestPVRGUIHbbTVApplication, AnApplicationEndsWithItsChannelWhereNoAITSignalledIt)
