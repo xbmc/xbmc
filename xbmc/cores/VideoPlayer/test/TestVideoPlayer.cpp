@@ -19,6 +19,7 @@
 #include "cores/VideoPlayer/Interface/InputStreamConstants.h"
 #include "cores/VideoPlayer/VideoPlayer.h"
 #include "filesystem/File.h"
+#include "filesystem/dvd/IFOReader.h"
 #include "interfaces/AnnouncementEvents.h"
 #include "interfaces/AnnouncementManager.h"
 #include "jobs/JobManager.h"
@@ -1114,7 +1115,10 @@ public:
     : CDVDInputStreamNavigator(nullptr, CFileItem{"dvd://%2fmovies%2fFilm%2f/title/04", false}),
       m_missingAudio(missingAudio)
   {
-    m_title.emplace(OpenedTitle{.number = 4, .follower = {1, {1}}});
+    m_title.emplace(OpenedTitle{.number = 4,
+                                .follower = {1, {1}},
+                                .titleSet = {},
+                                .timeline = {XFILE::DVD::TitleSet{}, XFILE::DVD::Title{}}});
   }
   bool SetActiveAudioStream(int id) override
   {

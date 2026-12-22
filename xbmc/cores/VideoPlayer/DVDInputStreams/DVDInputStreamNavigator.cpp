@@ -10,11 +10,10 @@
 
 #include "../DVDDemuxSPU.h"
 #include "DVDDiscImage.h"
+#include "DVDTitleSearch.h"
 #include "FileItem.h"
 #include "ServiceBroker.h"
 #include "filesystem/IFileTypes.h"
-#include "filesystem/dvd/IFOReader.h"
-#include "filesystem/dvd/TitleConverter.h"
 #include "language/Language.h"
 #if defined(TARGET_WINDOWS_STORE)
 #include "filesystem/SpecialProtocol.h"
@@ -346,6 +345,18 @@ bool CDVDInputStreamNavigator::Open()
   m_iPart = m_iPartCount = 0;
   m_iTime = m_iTotalTime = 0;
 
+  if (m_title)
+  {
+    // The player asks for these before the first cell plays
+    const auto& chapters{m_title->timeline.GetChapters()};
+    m_iTitle = m_title->number;
+    m_iPart = static_cast<int>(m_title->timeline.GetChapter(0ms));
+    m_iPartCount = chapters.empty() ? 0 : static_cast<int>(chapters.rbegin()->first);
+    m_iTotalTime = static_cast<int>(m_title->timeline.GetDuration().count());
+    for (const auto& [number, start] : chapters)
+      m_mapTitleChapters[m_iTitle][static_cast<int>(number)] = start.count();
+  }
+
   // For playlist/chapter watch time
   m_startWatchTime = std::chrono::steady_clock::now();
 
@@ -380,10 +391,11 @@ bool CDVDInputStreamNavigator::OpenTitle(const std::string& disc, int number)
   int length{0};
   m_dll.dvdnav_get_next_cache_block(m_dvdnav, &buffer, &event, &length);
 
-  m_title.emplace(
-      OpenedTitle{.number = number,
-                  .follower = {static_cast<int>(title->titleSet),
-                               XFILE::DVD::GetProgramChains(titleSet->second, *title)}});
+  m_title.emplace(OpenedTitle{.number = number,
+                              .follower = {static_cast<int>(title->titleSet),
+                                           XFILE::DVD::GetProgramChains(titleSet->second, *title)},
+                              .titleSet = titleSet->second,
+                              .timeline = {titleSet->second, *title}});
   return true;
 }
 
@@ -393,6 +405,50 @@ int CDVDInputStreamNavigator::EndTitle()
   m_bEOF = true;
   m_pVideoPlayer->OnDiscNavResult(nullptr, DVDNAV_STOP);
   return NAVRESULT_ERROR;
+}
+
+bool CDVDInputStreamNavigator::OnTitleCell(int programChain, int cell)
+{
+  if (!m_title->follower.OnCell(programChain, cell))
+    return false;
+
+  const std::chrono::milliseconds start{
+      m_title->timeline.GetCellStart(programChain, cell).value_or(0ms)};
+  m_title->offset = start - std::chrono::milliseconds{m_dll.dvdnav_get_current_time(m_dvdnav) / 90};
+  m_iTime = static_cast<int>(start.count());
+  // libdvdnav's is that of the first title sharing the program chain
+  m_iPart = static_cast<int>(m_title->timeline.GetChapter(start));
+  CLog::LogF(LOGDEBUG, "Title {}, chapter {}, program chain {}, cell {} at {} ms", m_iTitle,
+             m_iPart, programChain, cell, m_iTime);
+  return true;
+}
+
+bool CDVDInputStreamNavigator::SeekTitle(std::chrono::milliseconds time)
+{
+  const auto position{m_title->timeline.GetPosition(time)};
+  if (!position)
+    return false;
+
+  int32_t title{0};
+  int32_t programChain{0};
+  int32_t program{0};
+  m_dll.dvdnav_current_title_program(m_dvdnav, &title, &programChain, &program);
+  if (programChain != static_cast<int32_t>(position->programChain))
+  {
+    // The commands a program chain starts with can change the streams
+    const bool enabled{IsSubtitleStreamEnabled()};
+    const int audio{GetActiveAudioStream()};
+    const int subtitle{GetActiveSubtitleStream()};
+    if (m_dll.dvdnav_program_play(m_dvdnav, m_title->number,
+                                  static_cast<int32_t>(position->programChain),
+                                  1) != DVDNAV_STATUS_OK)
+      return false;
+    SetActiveSubtitleStream(subtitle);
+    SetActiveAudioStream(audio);
+    EnableSubtitleStream(enabled);
+  }
+  return m_dll.dvdnav_time_search(m_dvdnav, GetSearchTime(m_title->titleSet, position->programChain,
+                                                          position->time)) == DVDNAV_STATUS_OK;
 }
 
 void CDVDInputStreamNavigator::Close()
@@ -629,16 +685,13 @@ int CDVDInputStreamNavigator::ProcessBlock(uint8_t* dest_buffer, int* read)
           int32_t program{0};
           m_dll.dvdnav_current_title_program(m_dvdnav, &reportedTitle, &programChain, &program);
           const int cell{reinterpret_cast<const dvdnav_cell_change_event_t*>(buf)->cellN};
-          if (!m_title->follower.OnCell(programChain, cell))
-          {
-            iNavresult = EndTitle();
-            break;
-          }
+          iNavresult = OnTitleCell(programChain, cell)
+                           ? m_pVideoPlayer->OnDiscNavResult(buf, DVDNAV_CELL_CHANGE)
+                           : EndTitle();
+          break;
         }
 
         m_dll.dvdnav_current_title_info(m_dvdnav, &m_iTitle, &m_iPart);
-        if (m_title)
-          m_iTitle = m_title->number; // Another may play the same program chain
         m_dll.dvdnav_get_number_of_titles(m_dvdnav, &m_iTitleCount);
         if(m_iTitle > 0)
           m_dll.dvdnav_get_number_of_parts(m_dvdnav, m_iTitle, &m_iPartCount);
@@ -744,6 +797,8 @@ int CDVDInputStreamNavigator::ProcessBlock(uint8_t* dest_buffer, int* read)
         m_iVobUnitStop = pci->pci_gi.vobu_e_ptm;
 
         m_iTime = (int) ( m_dll.dvdnav_get_current_time(m_dvdnav)  / 90 );
+        if (m_title)
+          m_iTime += static_cast<int>(m_title->offset.count());
 
         iNavresult = m_pVideoPlayer->OnDiscNavResult((void*)pci, DVDNAV_NAV_PACKET);
       }
@@ -1343,7 +1398,9 @@ int CDVDInputStreamNavigator::GetTime()
 
 bool CDVDInputStreamNavigator::PosTime(int iTimeInMsec)
 {
-  if( m_dll.dvdnav_jump_to_sector_by_time(m_dvdnav, iTimeInMsec * 90, 0) == DVDNAV_STATUS_ERR )
+  if (m_title
+          ? !SeekTitle(std::chrono::milliseconds{iTimeInMsec})
+          : m_dll.dvdnav_jump_to_sector_by_time(m_dvdnav, iTimeInMsec * 90, 0) == DVDNAV_STATUS_ERR)
   {
     CLog::Log(LOGDEBUG, "dvdnav: dvdnav_jump_to_sector_by_time failed( {} )",
               m_dll.dvdnav_err_to_string(m_dvdnav));
@@ -1371,7 +1428,8 @@ bool CDVDInputStreamNavigator::SeekChapter(int iChapter)
   int audio    = GetActiveAudioStream();
   int subtitle = GetActiveSubtitleStream();
 
-  if (iChapter == (m_iPart + 1))
+  // In a title the next program isn't always the next chapter, nor of the title at all
+  if (!m_title && iChapter == (m_iPart + 1))
   {
     if (m_dll.dvdnav_next_pg_search(m_dvdnav) == DVDNAV_STATUS_ERR)
     {
@@ -1380,7 +1438,7 @@ bool CDVDInputStreamNavigator::SeekChapter(int iChapter)
       return false;
     }
   }
-  else if (iChapter == (m_iPart - 1))
+  else if (!m_title && iChapter == (m_iPart - 1))
   {
     if (m_dll.dvdnav_prev_pg_search(m_dvdnav) == DVDNAV_STATUS_ERR)
     {

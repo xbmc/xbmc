@@ -17,6 +17,8 @@
 #include "DVDTitleFollower.h"
 #include "DllDvdNav.h"
 #include "cores/MenuType.h"
+#include "filesystem/dvd/IFOReader.h"
+#include "filesystem/dvd/TitleConverter.h"
 #include "threads/CriticalSection.h"
 #include "utils/Geometry.h"
 #include "video/VideoInfoTag.h"
@@ -166,6 +168,15 @@ protected:
   //! \brief End playback, as the title opened has ended.
   int EndTitle();
 
+  /*!
+   \brief A cell of the title opened plays next.
+   \return whether it is part of the title, which has ended otherwise
+   */
+  bool OnTitleCell(int programChain, int cell);
+
+  //! \brief Move within the title opened, to a time counted from its start.
+  bool SeekTitle(std::chrono::milliseconds time);
+
   static void SetAudioStreamName(AudioStreamInfo &info, const audio_attr_t &audio_attributes);
   static void SetSubtitleStreamName(SubtitleStreamInfo &info, const subp_attr_t &subp_attributes);
 
@@ -211,6 +222,10 @@ protected:
   {
     int number;
     CDVDTitleFollower follower;
+    XFILE::DVD::TitleSet titleSet;
+    XFILE::DVD::CTitleTimeline timeline;
+    //! What to add to libdvdnav's time, which is of the program chain, for that of the title
+    std::chrono::milliseconds offset{0};
   };
   std::optional<OpenedTitle> m_title;
 

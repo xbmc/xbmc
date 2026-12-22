@@ -7,6 +7,7 @@ set(SOURCES BlurayStateSerializer.cpp
             DVDInputStreamNavigator.cpp
             DVDStateSerializer.cpp
             DVDTitleFollower.cpp
+            DVDTitleSearch.cpp
             InputStreamAddon.cpp
             InputStreamMultiSource.cpp
             InputStreamPVRBase.cpp
@@ -22,6 +23,7 @@ set(HEADERS BlurayStateSerializer.h
             DVDInputStreamNavigator.h
             DVDStateSerializer.h
             DVDTitleFollower.h
+            DVDTitleSearch.h
             DllDvdNav.h
             InputStreamAddon.h
             InputStreamMultiStreams.h
