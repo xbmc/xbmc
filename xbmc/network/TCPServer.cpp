@@ -682,7 +682,9 @@ bool CTCPServer::CTCPClient::SetAnnouncementFlags(int flags)
 
 void CTCPServer::CTCPClient::Send(const char *data, unsigned int size)
 {
-  if (m_disconnecting)
+  // An empty message (a notification-only request has no response) must not be
+  // queued: send() of zero bytes returns 0, which the writer takes as a failure
+  if (size == 0 || m_disconnecting)
     return;
 
   {
