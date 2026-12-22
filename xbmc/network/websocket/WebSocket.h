@@ -65,6 +65,9 @@ public:
   virtual const char* GetFrameData() const { return m_data; }
   virtual const char* GetApplicationData() const { return m_applicationData; }
 
+  //! \brief Copy the borrowed frame bytes so the frame stays valid after the caller's buffer is gone
+  void OwnData();
+
 protected:
   bool m_free;
   const char *m_data;
@@ -129,6 +132,7 @@ protected:
   int m_version;
   WebSocketState m_state;
   CWebSocketMessage *m_message;
+  uint64_t m_messageBytes{0};
 
   virtual CWebSocketFrame* GetFrame(const char* data, uint64_t length) = 0;
   virtual CWebSocketFrame* GetFrame(WebSocketFrameOpcode opcode, const char* data = NULL, uint32_t length = 0, bool final = true, bool masked = false, int32_t mask = 0, int8_t extension = 0) = 0;
