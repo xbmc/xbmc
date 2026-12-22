@@ -11,6 +11,7 @@ Library features were gated by ad-hoc checks in dialogs, context menus and skins
 - **1.3** The music info dialogs, the video context menus and the music window ask the item
 - **1.4** `ListItem.Can(capability)` for skins
 - **1.5** Estuary uses `ListItem.Can(…)` where it stood in for "is editable"
+- **1.6** The version manager dialog opens read-only for an item whose origin can't manage versions, instead of not opening at all. Later, a backend that supports it can offer single actions in it, such as merging two items into versions of one
 
 ### Phase 2: item identity and browse model
 
@@ -25,6 +26,7 @@ No visible change; the existing tests stay green, and tests with a fake backend 
 - **3.2** The special listings (recently added, in progress, recently played, singles, box sets, compilations) as filter nodes, which list through the manager like any smart playlist
 - **3.3** The database backends answer listing requests with their existing queries; database paths stay inside them
 - **3.4** The type structure: which item types hold which, as lookup tables in the media core
+- **3.5** Change notifications: a library event without the audio / video split, carrying the backend and the types a change affects; a dispatcher combining reports; windows and widgets update from it; the local databases report through it, and their writers stop updating windows themselves
 
 ## Implementation
 
@@ -34,7 +36,7 @@ No visible change; the existing tests stay green, and tests with a fake backend 
 - **4.2** Add-on type `kodi.library.backend`, one backend per enabled instance. Instances reuse the generic instance settings only PVR clients use so far; Python add-ons need a small API extension for them (until then: one instance)
 - **4.3** Python backends as resident objects in the add-on's service, module `kodilibrary`
 - **4.4** `media://` paths: identity, combined and browse paths; Kodi sets every path
-- **4.5** The `backends` library node
+- **4.5** The `backends` library node; unavailable instances stay listed, marked
 - **4.6** Combined views across all instances: each instance sorts, the manager merges; duplicates show twice for now. From here, a query without a backend lists combined, so filter nodes, smart playlists, widgets and `Library.*` conditions include every backend. Skins get `ListItem.BackendName`, `BackendIcon`, `BackendProvider`, `Backend`, and a user-chosen `BackendBadge` / `BackendColor` to show where an item comes from
 - **4.7** Kodi reports database paths while only the local database serves a media type; Estuary's nodes and widgets switch to `library://` / `media://`
 
@@ -42,20 +44,19 @@ After phase 4, remote content can be browsed and played in the standard views; i
 
 Order in practice: phases 3–5 are built against the backend interface with the database backends and a fake backend; the add-on parts of each step come as separate commits right after it and are meant to be PR'ed late, together. Where a step changes how changes travel, the local databases follow in a commit right after it too.
 
-### Phase 5: change notifications and write-back
+### Phase 5: write-back
 
-Whoever stores a change reports it, the local databases included, and windows update from the report. Then backends report capabilities per item, and edits go to the item's backend (one `UpdateItem(reference, changes)`; relational features get their own calls).
+Backends report capabilities per item, and edits go to the item's backend (one `UpdateItem(reference, changes)`; relational features get their own calls). The windows update from the backend's report of the change (3.5).
 
-- **5.1** Change notifications: a library event without the audio / video split, carrying the types a change affects; a dispatcher combining reports; windows and widgets update from it; the local databases report through it and their writers stop updating windows themselves; unavailable instances stay, marked
-- **5.2** The capability resolver asks the item's backend
-- **5.3** Play count and resume
-- **5.4** User rating
-- **5.5** Artwork choice
-- **5.6** Title and sort title
-- **5.7** Refresh and delete
-- **5.8** Busy state: `ListItem.IsUpdating(aspect)` while a write waits for its backend
-- **5.9** Sets and tags
-- **5.10** Managing versions and extras stays with the owning backend; listing them moves to "Related items" (below)
+- **5.1** The capability resolver asks the item's backend
+- **5.2** Progress: finish count, last used, resume point
+- **5.3** User rating
+- **5.4** Artwork choice
+- **5.5** Title and sort title
+- **5.6** Refresh and delete
+- **5.7** Busy state: `ListItem.IsUpdating(aspect)` while a write waits for its backend
+- **5.8** Sets and tags
+- **5.9** Managing versions and extras stays with the owning backend; listing them moves to "Related items" (below)
 
 ### Related items: versions and extras from providers (needs discussion)
 
