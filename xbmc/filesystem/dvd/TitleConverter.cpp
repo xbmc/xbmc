@@ -72,33 +72,6 @@ const std::vector<PartOfTitle>& GetChapters(const TitleSet& titleSet, const Titl
 }
 
 /*!
- \brief The numbers of the program chains a title plays, in order, which are those its chapters are
- in. The chain that one names as next isn't taken, as it may only be where skipping past the last
- chapter leads (example The Famous Five (1978) DVD, where that chain has the episode's cells again,
- but leaves before playing them).
- */
-std::vector<unsigned int> GetProgramChains(const TitleSet& titleSet, const Title& title)
-{
-  std::vector<unsigned int> chains;
-  for (const PartOfTitle& chapter : GetChapters(titleSet, title))
-  {
-    if (GetProgramChain(titleSet, chapter.programChain) &&
-        std::ranges::find(chains, chapter.programChain) == chains.end())
-      chains.emplace_back(chapter.programChain);
-  }
-
-  if (chains.empty())
-  {
-    const auto entry{
-        std::ranges::find_if(titleSet.programChains, [&title](const ProgramChain& chain)
-                             { return chain.entry && chain.title == title.titleSetTitle; })};
-    if (entry != titleSet.programChains.end())
-      chains.emplace_back(static_cast<unsigned int>(entry - titleSet.programChains.begin()) + 1);
-  }
-  return chains;
-}
-
-/*!
  \brief Divide the cells of a title set's program chains into clips.
  \param chains the chains that titles play
  \param nextClip the number to give the next clip, which is its own on the disc
@@ -375,6 +348,27 @@ bool IsAspectCopy(const PlaylistInformation& copy, const PlaylistInformation& or
          copy.chapters.size() > 1 && std::ranges::equal(copy.chapters, original.chapters, areClose);
 }
 } // namespace
+
+std::vector<unsigned int> GetProgramChains(const TitleSet& titleSet, const Title& title)
+{
+  std::vector<unsigned int> chains;
+  for (const PartOfTitle& chapter : GetChapters(titleSet, title))
+  {
+    if (GetProgramChain(titleSet, chapter.programChain) &&
+        std::ranges::find(chains, chapter.programChain) == chains.end())
+      chains.emplace_back(chapter.programChain);
+  }
+
+  if (chains.empty())
+  {
+    const auto entry{
+        std::ranges::find_if(titleSet.programChains, [&title](const ProgramChain& chain)
+                             { return chain.entry && chain.title == title.titleSetTitle; })};
+    if (entry != titleSet.programChains.end())
+      chains.emplace_back(static_cast<unsigned int>(entry - titleSet.programChains.begin()) + 1);
+  }
+  return chains;
+}
 
 std::vector<PlaylistInformation> ConvertTitles(const DiscInformation& disc)
 {

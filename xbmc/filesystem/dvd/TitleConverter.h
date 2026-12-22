@@ -17,6 +17,16 @@ struct PlaylistInformation;
 namespace DVD
 {
 struct DiscInformation;
+struct Title;
+struct TitleSet;
+
+/*!
+ \brief The numbers of the program chains a title plays, in order, which are those its chapters are
+ in. The chain that one names as next isn't taken, as it may only be where skipping past the last
+ chapter leads (example The Famous Five (1978) DVD, where that chain has the episode's cells again,
+ but leaves before playing them).
+ */
+std::vector<unsigned int> GetProgramChains(const TitleSet& titleSet, const Title& title);
 
 /*!
  \brief Describe the titles of a disc as CDiscDirectoryHelper takes the playlists of one, a title

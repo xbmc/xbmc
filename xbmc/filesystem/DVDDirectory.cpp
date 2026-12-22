@@ -94,12 +94,15 @@ bool CDVDDirectory::ListPath(CFileItemList& items)
 
 bool CDVDDirectory::Resolve(CFileItem& item) const
 {
-  // Only a dvd:// url without a disc in its host names the drive
   const CURL url{item.GetDynPath()};
-  if (url.GetProtocol() != "dvd" || url.IsDiscUrl())
+  if (url.GetProtocol() != "dvd")
   {
     return false;
   }
+
+  // A disc in the host is played by its url. Without one the url names the drive.
+  if (url.IsDiscUrl())
+    return true;
 
   item.SetDynPath(CServiceBroker::GetMediaManager().TranslateDevicePath(""));
   return true;

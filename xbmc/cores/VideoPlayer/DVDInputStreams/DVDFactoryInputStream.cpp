@@ -109,7 +109,8 @@ std::shared_ptr<CDVDInputStream> CDVDFactoryInputStream::CreateInputStream(
   }
 #endif
 
-  if (VIDEO::IsDVDFile(fileitem, false, true))
+  if (VIDEO::IsDVDFile(fileitem, false, true) ||
+      (URIUtils::IsProtocol(file, "dvd") && URIUtils::IsDiscUrl(file)))
     return std::make_shared<CDVDInputStreamNavigator>(pPlayer, fileitem);
   else if (URIUtils::IsPVRChannel(file))
     return std::make_shared<CInputStreamPVRChannel>(fileitem);

@@ -27,6 +27,7 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/PlayerUtils.h"
+#include "utils/URIUtils.h"
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
 #include "windowing/WinSystem.h"
@@ -127,7 +128,8 @@ bool CApplicationPlayer::OpenFile(const CFileItem& item, const CPlayerOptions& o
   {
     bool needToClose = false;
 
-    if (item.IsDiscImage() || VIDEO::IsDVDFile(item))
+    if (item.IsDiscImage() || VIDEO::IsDVDFile(item) ||
+        URIUtils::IsProtocol(item.GetDynPath(), "dvd"))
       needToClose = true;
 
     if (player->m_name != newPlayer)

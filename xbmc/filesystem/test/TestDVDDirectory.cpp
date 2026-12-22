@@ -12,6 +12,7 @@
 #include "ServiceBroker.h"
 #include "URL.h"
 #include "filesystem/Directory.h"
+#include "filesystem/DirectoryFactory.h"
 #include "filesystem/DiscCache.h"
 #include "filesystem/File.h"
 #include "utils/StreamDetails.h"
@@ -179,6 +180,19 @@ TEST_F(TestDVDDirectory, TheDriveHasNothingToList)
   CFileItemList items;
   EXPECT_FALSE(CDirectory::GetDirectory("dvd://", items, "", DIR_FLAG_BYPASS_CACHE));
   EXPECT_FALSE(CDirectory::GetDirectory("dvd://1", items, "", DIR_FLAG_BYPASS_CACHE));
+}
+
+// The application plays nothing whose directory can't resolve it
+TEST_F(TestDVDDirectory, ATitleIsPlayedByItsUrl)
+{
+  for (const char* path : {"title/01", "menu"})
+  {
+    CFileItem item{m_url + path, false};
+    const std::unique_ptr<IDirectory> directory{CDirectoryFactory::Create(item)};
+    ASSERT_NE(nullptr, directory);
+    EXPECT_TRUE(directory->Resolve(item)) << path;
+    EXPECT_EQ(m_url + path, item.GetDynPath());
+  }
 }
 
 TEST_F(TestDVDDirectory, ATitleExistsWhereItsDiscDoesButIsNoFileToOpen)
