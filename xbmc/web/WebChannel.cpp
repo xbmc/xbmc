@@ -424,6 +424,7 @@ std::optional<CVariant> ReceiveEngineAbilities(CReader& reader,
   abilities.engine = reader.String("engine");
   abilities.encryptedMedia = reader.Bool("encryptedMedia");
   abilities.cdmFromKodi = reader.Bool("cdmFromKodi");
+  abilities.videoToKodi = reader.Bool("videoToKodi");
   if (!reader.Failed())
     observer.OnEngineAbilities(abilities);
   return {};

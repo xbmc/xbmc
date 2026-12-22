@@ -1246,6 +1246,7 @@ bool CWebBackendOSX::HasCapability(WebCapability capability) const
       return false;
     case WebCapability::INPUT_FROM_KODI:
     case WebCapability::CDM_FROM_KODI:
+    case WebCapability::VIDEO_LAYER:
       return false;
   }
   return false;

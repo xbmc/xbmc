@@ -1131,6 +1131,7 @@ void CWebBackendWin32State::OpenView(WebViewId view, const WebViewSetup& setup)
     Notify(
         [view, scheme = *missing](IWebBackendObserver& observer)
         {
+          observer.OnEngineStale();
           observer.OnViewUnavailable(view, "WebView2 runs without the URL scheme " + scheme +
                                                " and takes it when it starts again");
         });
@@ -2032,6 +2033,7 @@ bool CWebBackendWin32::HasCapability(WebCapability capability) const
     case WebCapability::PLATFORM_KEY_SYSTEMS:
       return true;
     case WebCapability::CDM_FROM_KODI:
+    case WebCapability::VIDEO_LAYER:
       return false;
   }
   return false;

@@ -461,6 +461,7 @@ bool CJNIXBMCWebView::HasCapability(WebCapability capability) const
       return HasProfiles();
     case WebCapability::INPUT_FROM_KODI:
     case WebCapability::CDM_FROM_KODI:
+    case WebCapability::VIDEO_LAYER:
       return false;
     case WebCapability::PLATFORM_KEY_SYSTEMS:
       return CJNIMediaDrm::isCryptoSchemeSupported(CJNIUUID(WIDEVINE_UUID_MSB, WIDEVINE_UUID_LSB));

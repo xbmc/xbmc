@@ -67,8 +67,23 @@ public:
   }
   std::optional<CRect> OnViewPointerArea(WebViewId view) override { return m_area; }
   CRect OnViewPageRect(WebViewId view) override { return m_pageRect; }
+  void OnViewVideoLayer(WebViewId view, bool held) override
+  {
+    m_videoLayer.emplace_back(view, held);
+  }
+  void OnViewVideoFrame(WebViewId view, CVideoBuffer* frame, const WebVideoFormat& format) override
+  {
+    m_videoFrames.push_back(view);
+    frame->Release();
+  }
+  void OnViewVideoRect(WebViewId view, const CRect& rect) override { m_videoRect = rect; }
+  void OnViewVideoClear(WebViewId view) override { ++m_videoClears; }
 
   WebKeyTarget m_keyTarget{WebKeyTarget::HOLD};
+  std::vector<std::pair<WebViewId, bool>> m_videoLayer;
+  std::vector<WebViewId> m_videoFrames;
+  CRect m_videoRect;
+  int m_videoClears{0};
   std::optional<CRect> m_area;
   CRect m_pageRect;
   std::vector<WebViewId> m_created;
@@ -76,6 +91,26 @@ public:
   std::vector<WebViewId> m_exits;
   std::vector<std::string> m_documents;
   std::vector<std::vector<WebKeySystem>> m_keySystems;
+};
+
+class CTestFrame : public CVideoBuffer
+{
+public:
+  explicit CTestFrame(int id) : CVideoBuffer(id) {}
+};
+
+class CTestFramePool : public IVideoBufferPool
+{
+public:
+  CVideoBuffer* Get() override
+  {
+    m_frame.Acquire(GetPtr());
+    return &m_frame;
+  }
+  void Return(int id) override { ++m_returned; }
+
+  CTestFrame m_frame{0};
+  int m_returned{0};
 };
 
 //! The storage clears of the Wayland backend: each is kept until an engine answers it, once, and
@@ -131,6 +166,26 @@ public:
     if (m_running)
       EndEngine();
   }
+};
+
+//! Reports the engine stale while it stops, as a task of the backend's thread running then does
+class CStaleOnStopBackend : public CFakeWebBackend
+{
+public:
+  void Stop() override { m_observer->OnEngineStale(); }
+};
+
+//! Runs a function of the test while it ends the engine, as another thread of Kodi may then
+class CActsWhileStoppingBackend : public CFakeWebBackend
+{
+public:
+  void StopEngine() override
+  {
+    CFakeWebBackend::StopEngine();
+    m_whileStopping();
+  }
+
+  std::function<void()> m_whileStopping;
 };
 
 class TestWebViewManager : public ::testing::Test
@@ -889,6 +944,277 @@ TEST_F(TestWebViewManager, HandsOverTheCdmBeforeTheClearsLeftFromTheLastRun)
   m_manager.ClearStorage("webapp.test");
   const CCdmEndsEngineBackend* backend = Restart<CCdmEndsEngineBackend>();
   EXPECT_EQ(backend->m_log, std::vector<std::string>{CEngineLogBackend::CLEAR + "webapp.test"});
+}
+
+TEST_F(TestWebViewManager, GrantsTheVideoLayerToTheShownViewWhileItsOwnerOffersIt)
+{
+  using Grants = std::vector<std::pair<WebViewId, bool>>;
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+
+  m_manager.OfferVideoLayer(view, true);
+  EXPECT_TRUE(m_backend->m_videoLayerGrants.empty());
+  m_manager.SetViewVisible(view, true);
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{view, true}}));
+  EXPECT_EQ(m_manager.GetViewMediaPath(view), WebMediaPath::ENGINE);
+
+  m_backend->m_observer->OnViewVideoLayer(view, true);
+  EXPECT_EQ(m_owner->m_videoLayer, (Grants{{view, true}}));
+  EXPECT_EQ(m_manager.GetViewMediaPath(view), WebMediaPath::VIDEO_LAYER);
+
+  m_manager.OfferVideoLayer(view, false);
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{view, true}, {view, false}}));
+  m_backend->m_observer->OnViewVideoLayer(view, false);
+  EXPECT_EQ(m_owner->m_videoLayer, (Grants{{view, true}, {view, false}}));
+  EXPECT_EQ(m_manager.GetViewMediaPath(view), WebMediaPath::ENGINE);
+
+  m_manager.OfferVideoLayer(view, true);
+  m_manager.SetViewVisible(view, false);
+  EXPECT_EQ(m_backend->m_videoLayerGrants,
+            (Grants{{view, true}, {view, false}, {view, true}, {view, false}}));
+}
+
+TEST_F(TestWebViewManager, GrantsTheVideoLayerToNoViewButTheOneShownLast)
+{
+  using Grants = std::vector<std::pair<WebViewId, bool>>;
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+  const auto other = std::make_shared<CFakeOwner>();
+  const WebViewId page = m_manager.OpenView(WebViewSetup(), m_owner);
+  const WebViewId overlay = m_manager.OpenView(WebViewSetup(), other);
+
+  m_manager.OfferVideoLayer(page, true);
+  m_manager.SetViewVisible(page, true);
+  m_manager.SetViewVisible(overlay, true);
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{page, true}, {page, false}}));
+
+  m_manager.OfferVideoLayer(overlay, true);
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{page, true}, {page, false}, {overlay, true}}));
+
+  m_manager.CloseView(overlay);
+  EXPECT_EQ(m_backend->m_closed, std::vector<WebViewId>{overlay});
+  EXPECT_EQ(m_backend->m_videoLayerGrants,
+            (Grants{{page, true}, {page, false}, {overlay, true}, {overlay, false}}));
+
+  m_backend->m_observer->OnViewVideoLayer(overlay, false);
+  EXPECT_TRUE(other->m_videoLayer.empty());
+}
+
+TEST_F(TestWebViewManager, WithdrawsTheVideoLayerFromAViewTheEngineClosed)
+{
+  using Grants = std::vector<std::pair<WebViewId, bool>>;
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.OfferVideoLayer(view, true);
+  m_manager.SetViewVisible(view, true);
+  m_backend->m_observer->OnViewVideoLayer(view, true);
+
+  m_backend->m_observer->OnViewClosed(view);
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{view, true}, {view, false}}));
+  EXPECT_EQ(m_manager.GetViewMediaPath(view), WebMediaPath::ENGINE);
+}
+
+TEST_F(TestWebViewManager, IgnoresAnOfferForAViewItDoesNotHave)
+{
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+  m_manager.OfferVideoLayer(42, true);
+  m_manager.SetViewVisible(42, true);
+  EXPECT_TRUE(m_backend->m_videoLayerGrants.empty());
+}
+
+// An engine that started with settings changed since, such as the render method, ends where no page
+// runs in it, and the next view starts it with the settings as they are then
+TEST_F(TestWebViewManager, EndsAStaleEngineAtOnceWhereNoViewIsOpen)
+{
+  m_backend->m_observer->OnEngineStale();
+  EXPECT_EQ(m_backend->m_enginesStopped, 1);
+
+  m_manager.OpenView(WebViewSetup(), m_owner);
+  EXPECT_EQ(m_backend->m_enginesStopped, 1);
+}
+
+// A running page is never ended for a setting: the engine ends once the last view closed
+TEST_F(TestWebViewManager, EndsAStaleEngineOnceItsLastViewClosed)
+{
+  const WebViewId first = m_manager.OpenView(WebViewSetup(), m_owner);
+  const WebViewId second = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_backend->m_observer->OnEngineStale();
+  EXPECT_EQ(m_backend->m_enginesStopped, 0);
+
+  m_backend->m_observer->OnViewClosed(first);
+  EXPECT_EQ(m_backend->m_enginesStopped, 0);
+  m_backend->m_observer->OnViewUnavailable(second, "gone");
+  EXPECT_EQ(m_backend->m_enginesStopped, 1);
+
+  m_backend->m_observer->OnViewClosed(second);
+  EXPECT_EQ(m_backend->m_enginesStopped, 1);
+}
+
+// An engine that started again meanwhile, for another reason, has the settings as they are; the
+// engine that ended reports its views gone before the next one reports what it can do
+TEST_F(TestWebViewManager, KeepsAnEngineThatStartedAgainAfterTheSettingChanged)
+{
+  const WebViewId ended = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_backend->m_observer->OnEngineStale();
+  const WebViewId next = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_backend->m_observer->OnViewClosed(ended);
+  m_backend->m_observer->OnEngineAbilities(WebEngineAbilities{});
+
+  m_backend->m_observer->OnViewClosed(next);
+  EXPECT_EQ(m_backend->m_enginesStopped, 0);
+}
+
+TEST_F(TestWebViewManager, EndsAStaleEngineOnlyOnceTheClearItWasAskedForIsAnswered)
+{
+  m_manager.ClearStorage("webapp.test");
+  m_backend->m_observer->OnEngineStale();
+  EXPECT_EQ(m_backend->m_enginesStopped, 0);
+
+  m_backend->m_observer->OnStorageCleared("webapp.test");
+  EXPECT_EQ(m_backend->m_enginesStopped, 1);
+}
+
+TEST_F(TestWebViewManager, EndsAStaleEngineWhoseLastViewClosedDuringAClearOnceTheClearIsAnswered)
+{
+  WebViewSetup setup;
+  setup.storageProfile = "hbbtv.00000011";
+  const WebViewId closed = m_manager.OpenView(setup, m_owner);
+  m_backend->m_observer->OnEngineStale();
+  m_manager.CloseView(closed);
+  m_manager.ClearStorageStartingWith("hbbtv.");
+  m_backend->m_observer->OnViewClosed(closed);
+  EXPECT_EQ(m_backend->m_enginesStopped, 0);
+
+  m_backend->m_observer->OnStorageCleared("hbbtv.00000011");
+  EXPECT_EQ(m_backend->m_enginesStopped, 1);
+}
+
+TEST_F(TestWebViewManager, EndsNoEngineOfTheNextBackendForAnEngineStaleWhenItsBackendStopped)
+{
+  m_manager.OpenView(WebViewSetup(), m_owner);
+  m_backend->m_observer->OnEngineStale();
+  CFakeWebBackend* next = Restart<CFakeWebBackend>();
+
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  next->m_observer->OnViewUnavailable(view, "the web engine ended");
+  EXPECT_EQ(next->m_enginesStopped, 0);
+}
+
+TEST_F(TestWebViewManager, EndsNoEngineOfTheNextBackendForAnEngineReportedStaleWhileStopping)
+{
+  Restart<CStaleOnStopBackend>();
+  CFakeWebBackend* next = Restart<CFakeWebBackend>();
+
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  next->m_observer->OnViewUnavailable(view, "the web engine ended");
+  EXPECT_EQ(next->m_enginesStopped, 0);
+}
+
+// A view opened while a stale engine ends would end with it; it goes to the next engine instead
+TEST_F(TestWebViewManager, OpensAViewOpenedWhileAStaleEngineEndsOnceItHasEnded)
+{
+  CActsWhileStoppingBackend* backend = Restart<CActsWhileStoppingBackend>();
+  WebViewId view = INVALID_WEB_VIEW;
+  bool openedWhileStopping = true;
+  backend->m_whileStopping = [this, backend, &view, &openedWhileStopping]
+  {
+    view = m_manager.OpenView(WebViewSetup(), m_owner);
+    openedWhileStopping = backend->m_opened.contains(view);
+  };
+
+  backend->m_observer->OnEngineStale();
+  EXPECT_EQ(backend->m_enginesStopped, 1);
+  EXPECT_FALSE(openedWhileStopping);
+  EXPECT_TRUE(backend->m_opened.contains(view));
+}
+
+TEST_F(TestWebViewManager, OpensNoViewClosedWhileAStaleEngineEnds)
+{
+  CActsWhileStoppingBackend* backend = Restart<CActsWhileStoppingBackend>();
+  WebViewId view = INVALID_WEB_VIEW;
+  backend->m_whileStopping = [this, &view]
+  {
+    view = m_manager.OpenView(WebViewSetup(), m_owner);
+    m_manager.CloseView(view);
+  };
+
+  backend->m_observer->OnEngineStale();
+  EXPECT_FALSE(backend->m_opened.contains(view));
+  EXPECT_TRUE(backend->m_closed.empty());
+}
+
+// As with EGL picked over a display plane for Kodi's video: pages compose their video themselves
+TEST_F(TestWebViewManager, GrantsTheVideoLayerOnlyWhereTheWindowSystemShowsPageVideo)
+{
+  using Grants = std::vector<std::pair<WebViewId, bool>>;
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+  m_pageLayers->m_caps.pageVideoOnVideoLayer = false;
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+
+  m_manager.OfferVideoLayer(view, true);
+  m_manager.SetViewVisible(view, true);
+  EXPECT_FALSE(m_manager.HasCapability(WebCapability::VIDEO_LAYER));
+  EXPECT_TRUE(m_backend->m_videoLayerGrants.empty());
+  EXPECT_EQ(m_manager.GetViewMediaPath(view), WebMediaPath::ENGINE);
+
+  m_pageLayers->m_caps.pageVideoOnVideoLayer = true;
+  m_manager.SetViewVisible(view, false);
+  m_manager.SetViewVisible(view, true);
+  EXPECT_TRUE(m_manager.HasCapability(WebCapability::VIDEO_LAYER));
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{view, true}}));
+
+  m_backend->m_capabilities.erase(WebCapability::VIDEO_LAYER);
+  m_manager.OfferVideoLayer(view, true);
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{view, true}, {view, false}}));
+}
+
+// An engine tells what it can do once it started, which may be after a view opened
+TEST_F(TestWebViewManager, GrantsTheOfferedVideoLayerOnceTheEngineReportsItsFrames)
+{
+  using Grants = std::vector<std::pair<WebViewId, bool>>;
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.OfferVideoLayer(view, true);
+  m_manager.SetViewVisible(view, true);
+  EXPECT_TRUE(m_backend->m_videoLayerGrants.empty());
+
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+  WebEngineAbilities abilities;
+  abilities.videoToKodi = true;
+  m_backend->m_observer->OnEngineAbilities(abilities);
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{view, true}}));
+}
+
+TEST_F(TestWebViewManager, WithdrawsTheVideoLayerWhereTheNewEngineCannotServeIt)
+{
+  using Grants = std::vector<std::pair<WebViewId, bool>>;
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.OfferVideoLayer(view, true);
+  m_manager.SetViewVisible(view, true);
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{view, true}}));
+
+  m_backend->m_capabilities.erase(WebCapability::VIDEO_LAYER);
+  m_backend->m_observer->OnEngineAbilities(WebEngineAbilities{});
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{view, true}, {view, false}}));
+}
+
+TEST_F(TestWebViewManager, HandsThePageVideoOfAViewToItsOwner)
+{
+  const auto pool = std::make_shared<CTestFramePool>();
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  const CRect rect(10.0f, 20.0f, 330.0f, 200.0f);
+
+  m_backend->m_observer->OnViewVideoRect(view, rect);
+  m_backend->m_observer->OnViewVideoFrame(view, pool->Get(), WebVideoFormat());
+  m_backend->m_observer->OnViewVideoClear(view);
+  EXPECT_EQ(m_owner->m_videoRect, rect);
+  EXPECT_EQ(m_owner->m_videoFrames, std::vector<WebViewId>{view});
+  EXPECT_EQ(m_owner->m_videoClears, 1);
+  EXPECT_EQ(pool->m_returned, 1);
+
+  m_manager.CloseView(view);
+  m_backend->m_observer->OnViewVideoFrame(view, pool->Get(), WebVideoFormat());
+  EXPECT_EQ(m_owner->m_videoFrames.size(), 1U);
+  EXPECT_EQ(pool->m_returned, 2);
 }
 
 TEST(TestWebStorageProfileKey, DiffersBetweenNamesAndKodiProfiles)

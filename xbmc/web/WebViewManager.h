@@ -155,6 +155,20 @@ public:
   //! any script of the page or of Kodi's ran; none until it reported.
   std::vector<WebKeySystem> GetViewKeySystems(WebViewId view) const;
 
+  /*!
+   * \brief The owner offers Kodi's video layer to the video of the view's page, or takes the offer
+   * back. The view shown last, while it is shown, is granted the layer as long as its owner offers
+   * it, and the layer is withdrawn otherwise, see IWebBackend::SetViewVideoLayer(); the owner hears
+   * with IWebViewOwner::OnViewVideoLayer() when the page's video takes the layer and when it lets go
+   * of it. An owner offers the layer only while Kodi's own playback leaves it free: the player of a
+   * page view while it plays, the owner of an overlay view while Kodi's player has released its
+   * decoders.
+   */
+  void OfferVideoLayer(WebViewId view, bool offered);
+
+  //! How the video of the view's page reaches the screen now.
+  WebMediaPath GetViewMediaPath(WebViewId view) const;
+
   //! Hand the backend the Widevine CDM installed now, see IWebBackend::SetCdmDirectory(), which may
   //! wait for the engine to end; done when the backend starts, before it is known whether the
   //! engine takes the CDM from Kodi.
@@ -186,6 +200,7 @@ public:
 
 private:
   void OnEngineAbilities(const WebEngineAbilities& abilities) override;
+  void OnEngineStale() override;
   void OnViewCreated(WebViewId view) override;
   void OnViewUnavailable(WebViewId view, const std::string& reason) override;
   void OnViewClosed(WebViewId view) override;
@@ -208,8 +223,14 @@ private:
   void OnContentFilterListCompiling(const std::string& name,
                                     uint64_t done,
                                     uint64_t total) override;
+  void OnViewVideoLayer(WebViewId view, bool held) override;
+  void OnViewVideoFrame(WebViewId view, CVideoBuffer* frame, const WebVideoFormat& format) override;
+  void OnViewVideoRect(WebViewId view, const CRect& rect) override;
+  void OnViewVideoClear(WebViewId view) override;
 
   void StartContentFilterLists();
+  void UpdateVideoLayer();
+  void StopStaleEngine();
   void OnAddonEvent(const ADDON::AddonEvent& event);
 
   // implementation of IRenderLoop
@@ -237,6 +258,8 @@ private:
   std::shared_ptr<IWebViewOwner> OwnerOf(WebViewId view) const;
   void TakeKeySystems(WebViewId view, const std::vector<WebKeySystem>& keySystems);
   ReleasedView ReleaseView(WebViewId view);
+  std::vector<std::pair<WebViewId, WebViewSetup>> TakeHeldViews(
+      const std::function<bool(const WebViewSetup&)>& released);
   bool IsProfileOpen(const std::string& profile) const;
   void ClearReleasedProfile(const std::string& profile);
 
@@ -247,7 +270,8 @@ private:
   std::map<WebViewId, std::shared_ptr<IWebViewOwner>> m_owners;
   //! Storage profiles of the views the backend was asked to open.
   std::map<WebViewId, std::string> m_viewProfiles;
-  //! Views opened while the data of their storage profile is being discarded.
+  //! Views opened while the data of their storage profile is being discarded, or while a stale
+  //! engine ends.
   std::map<WebViewId, WebViewSetup> m_heldViews;
   std::set<std::string> m_profilesWaiting; //!< to clear once their views are closed
   std::set<std::string> m_profilesClearing; //!< the backend is clearing them
@@ -261,7 +285,17 @@ private:
   std::shared_ptr<WINDOWING::IPageLayer> m_pageLayer;
   //! Where m_pageLayer was placed last, on the render thread
   std::optional<CRect> m_pageRect;
+  std::set<WebViewId> m_videoLayerOffers;
+  //! The view whose page's video goes to the video layer, as the backend reported
+  WebViewId m_videoLayerView{INVALID_WEB_VIEW};
+  //! Orders the grants of the video layer, which are made outside m_critSection
+  CCriticalSection m_videoLayerSection;
+  WebViewId m_videoLayerGrant{INVALID_WEB_VIEW};
   std::set<WebViewId> m_createdViews;
+  //! The running engine started with settings changed since, see OnEngineStale()
+  bool m_engineStale{false};
+  //! StopStaleEngine() is ending the engine
+  bool m_engineStopping{false};
   //! Areas the backend was told, on the render thread only
   std::map<WebViewId, CRect> m_pointerAreas;
   std::map<WebViewId, WebMediaState> m_mediaStates;

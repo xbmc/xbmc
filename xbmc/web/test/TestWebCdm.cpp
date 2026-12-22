@@ -75,12 +75,14 @@ TEST_F(TestWebCdm, KeepsTheEngineReportOfTheClientThatStartedIt)
   reported.engine = "WPE WebKit 2.54.5";
   reported.encryptedMedia = true;
   reported.cdmFromKodi = true;
+  reported.videoToKodi = true;
   SaveEngineAbilities(file, "/usr/bin/kodi-webview", reported);
   EXPECT_EQ(LoadEngineAbilities(file, "/usr/bin/kodi-webview"), reported);
   EXPECT_FALSE(LoadEngineAbilities(file, "/opt/other/kodi-webview"));
 
   reported.engine = "WPE WebKit 2.56.0";
   reported.cdmFromKodi = false;
+  reported.videoToKodi = false;
   SaveEngineAbilities(file, "/usr/bin/kodi-webview", reported);
   EXPECT_EQ(LoadEngineAbilities(file, "/usr/bin/kodi-webview"), reported);
 

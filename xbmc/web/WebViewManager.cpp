@@ -309,6 +309,8 @@ void CWebViewManager::Stop()
     m_profilesClearing.clear();
     m_visibleViews.clear();
     m_shownView = INVALID_WEB_VIEW;
+    m_videoLayerOffers.clear();
+    m_videoLayerView = INVALID_WEB_VIEW;
     m_createdViews.clear();
     m_mediaStates.clear();
     m_keySystems.clear();
@@ -317,9 +319,15 @@ void CWebViewManager::Stop()
     m_ownerPageRequests.clear();
   }
   m_pointerAreas.clear();
+  UpdateVideoLayer();
 
   if (backend)
     backend->Stop();
+  // the backend may report the engine stale until its Stop() returned
+  {
+    std::unique_lock lock(m_critSection);
+    m_engineStale = false;
+  }
   if (pageLayer)
     pageLayer->SetVisible(false);
 
@@ -334,8 +342,16 @@ bool CWebViewManager::HasBackend() const
 
 bool CWebViewManager::HasCapability(WebCapability capability) const
 {
-  const auto backend = Backend();
-  return backend && backend->HasCapability(capability);
+  std::shared_ptr<IWebBackend> backend;
+  std::shared_ptr<IWebPageLayers> pageLayers;
+  {
+    std::unique_lock lock(m_critSection);
+    backend = m_backend;
+    pageLayers = m_pageLayers;
+  }
+  if (!backend || !backend->HasCapability(capability))
+    return false;
+  return capability != WebCapability::VIDEO_LAYER || pageLayers->GetCaps().pageVideoOnVideoLayer;
 }
 
 bool CWebViewManager::CanShowViews() const
@@ -428,11 +444,14 @@ WebViewId CWebViewManager::OpenView(const WebViewSetup& ownerSetup,
       AddProfile(PROFILES_USED, setup.storageProfile);
 
     clearing = m_profilesClearing.contains(setup.storageProfile);
-    held = clearing || m_profilesWaiting.contains(setup.storageProfile);
+    held = clearing || m_profilesWaiting.contains(setup.storageProfile) || m_engineStopping;
     if (held)
     {
-      CLog::LogF(LOGDEBUG, "view {} waits until the data of storage profile '{}' is discarded",
-                 view, setup.storageProfile);
+      if (clearing || m_profilesWaiting.contains(setup.storageProfile))
+        CLog::LogF(LOGDEBUG, "view {} waits until the data of storage profile '{}' is discarded",
+                   view, setup.storageProfile);
+      else
+        CLog::LogF(LOGDEBUG, "view {} waits until the stale web engine has ended", view);
       m_heldViews.emplace(view, setup);
     }
     else
@@ -460,6 +479,7 @@ void CWebViewManager::CloseView(WebViewId view)
 
   if (const auto backend = Backend())
     backend->CloseView(view);
+  UpdateVideoLayer();
   ClearReleasedProfile(released.profileToClear);
 }
 
@@ -497,6 +517,7 @@ void CWebViewManager::SetViewVisible(WebViewId view, bool visible)
   const std::shared_ptr<IPageLayer> unused = ChangeShownView(*backend, view, visible, layer);
   if (unused)
     unused->SetVisible(false);
+  UpdateVideoLayer();
 }
 
 // returns the layer the backend no longer shows a page in, if any
@@ -587,6 +608,59 @@ void CWebViewManager::PlacePageLayer()
   layer->SetDestination(rect);
   if (const std::shared_ptr<IWebBackend> backend = Backend())
     backend->SetViewPageRect(view, rect);
+}
+
+void CWebViewManager::OfferVideoLayer(WebViewId view, bool offered)
+{
+  {
+    std::unique_lock lock(m_critSection);
+    if (offered && m_owners.contains(view))
+      m_videoLayerOffers.insert(view);
+    else
+      m_videoLayerOffers.erase(view);
+  }
+  UpdateVideoLayer();
+}
+
+void CWebViewManager::UpdateVideoLayer()
+{
+  std::unique_lock grantLock(m_videoLayerSection);
+  std::shared_ptr<IWebBackend> backend;
+  WebViewId granted = INVALID_WEB_VIEW;
+  {
+    std::unique_lock lock(m_critSection);
+    backend = m_backend;
+    if (m_videoLayerOffers.contains(m_shownView))
+      granted = m_shownView;
+  }
+  if (!backend)
+  {
+    m_videoLayerGrant = INVALID_WEB_VIEW;
+    return;
+  }
+  if (!HasCapability(WebCapability::VIDEO_LAYER))
+    granted = INVALID_WEB_VIEW;
+  if (granted == m_videoLayerGrant)
+    return;
+
+  const WebViewId withdrawn = std::exchange(m_videoLayerGrant, granted);
+  if (withdrawn != INVALID_WEB_VIEW)
+  {
+    CLog::Log(LOGDEBUG, "CWebViewManager: Kodi's video layer is withdrawn from view {}", withdrawn);
+    backend->SetViewVideoLayer(withdrawn, false);
+  }
+  if (granted != INVALID_WEB_VIEW)
+  {
+    CLog::Log(LOGDEBUG, "CWebViewManager: Kodi's video layer is granted to view {}", granted);
+    backend->SetViewVideoLayer(granted, true);
+  }
+}
+
+WebMediaPath CWebViewManager::GetViewMediaPath(WebViewId view) const
+{
+  std::unique_lock lock(m_critSection);
+  return view != INVALID_WEB_VIEW && view == m_videoLayerView ? WebMediaPath::VIDEO_LAYER
+                                                              : WebMediaPath::ENGINE;
 }
 
 bool CWebViewManager::GetViewSize(WebViewId view, float& width, float& height) const
@@ -725,8 +799,57 @@ void CWebViewManager::ClearStorageStartingWith(std::string_view prefix)
 
 void CWebViewManager::OnEngineAbilities(const WebEngineAbilities& abilities)
 {
-  CLog::Log(LOGINFO, "CWebViewManager: web engine with encrypted media {}, Kodi's CDM {}",
-            abilities.encryptedMedia, abilities.cdmFromKodi);
+  CLog::Log(LOGINFO,
+            "CWebViewManager: web engine with encrypted media {}, Kodi's CDM {}, video to Kodi {}",
+            abilities.encryptedMedia, abilities.cdmFromKodi, abilities.videoToKodi);
+  {
+    std::unique_lock lock(m_critSection);
+    m_engineStale = false;
+  }
+  UpdateVideoLayer();
+}
+
+void CWebViewManager::OnEngineStale()
+{
+  {
+    std::unique_lock lock(m_critSection);
+    m_engineStale = true;
+  }
+  StopStaleEngine();
+}
+
+// A page running in the engine keeps it, and so does a clear it was asked for, so the engine ends
+// once no view and no clear is left, and the next view starts it again. A view opened while it
+// ends would end with it, so it waits for the end.
+void CWebViewManager::StopStaleEngine()
+{
+  std::shared_ptr<IWebBackend> backend;
+  {
+    std::unique_lock lock(m_critSection);
+    if (!m_engineStale || !m_owners.empty() || !m_profilesClearing.empty() || !m_backend)
+      return;
+    m_engineStale = false;
+    m_engineStopping = true;
+    backend = m_backend;
+  }
+  CLog::Log(LOGINFO, "CWebViewManager: ending the web engine, which started with other settings");
+  backend->StopEngine();
+
+  std::vector<std::pair<WebViewId, WebViewSetup>> released;
+  {
+    std::unique_lock lock(m_critSection);
+    m_engineStopping = false;
+    if (m_backend != backend)
+      return;
+    released = TakeHeldViews(
+        [this](const WebViewSetup& setup)
+        {
+          return !m_profilesClearing.contains(setup.storageProfile) &&
+                 !m_profilesWaiting.contains(setup.storageProfile);
+        });
+  }
+  for (const auto& [view, setup] : released)
+    backend->OpenView(view, setup);
 }
 
 void CWebViewManager::OnViewCreated(WebViewId view)
@@ -746,9 +869,11 @@ void CWebViewManager::OnViewUnavailable(WebViewId view, const std::string& reaso
   const ReleasedView released = ReleaseView(view);
   if (released.pageLayer)
     released.pageLayer->SetVisible(false);
+  UpdateVideoLayer();
   if (released.owner)
     released.owner->OnViewUnavailable(view, reason);
   ClearReleasedProfile(released.profileToClear);
+  StopStaleEngine();
 }
 
 void CWebViewManager::OnViewClosed(WebViewId view)
@@ -756,9 +881,11 @@ void CWebViewManager::OnViewClosed(WebViewId view)
   const ReleasedView released = ReleaseView(view);
   if (released.pageLayer)
     released.pageLayer->SetVisible(false);
+  UpdateVideoLayer();
   if (released.owner)
     released.owner->OnViewClosed(view);
   ClearReleasedProfile(released.profileToClear);
+  StopStaleEngine();
 }
 
 void CWebViewManager::OnViewExit(WebViewId view)
@@ -931,22 +1058,16 @@ void CWebViewManager::OnStorageCleared(const std::string& profile)
                              { return held.second.storageProfile == profile; }))
       RemoveProfile(PROFILES_USED, profile);
     m_profilesClearing.erase(profile);
-    for (auto it = m_heldViews.begin(); it != m_heldViews.end();)
-    {
-      if (it->second.storageProfile != profile)
-      {
-        ++it;
-        continue;
-      }
-      m_viewProfiles.emplace(it->first, profile);
-      released.emplace_back(it->first, std::move(it->second));
-      it = m_heldViews.erase(it);
-    }
+    // a stale engine that is ending opens them once it has ended
+    if (!m_engineStopping)
+      released = TakeHeldViews([&profile](const WebViewSetup& setup)
+                               { return setup.storageProfile == profile; });
     backend = m_backend;
   }
 
   for (const auto& [view, setup] : released)
     backend->OpenView(view, setup);
+  StopStaleEngine();
 }
 
 void CWebViewManager::OnContentFilterListPrepared(const std::string& name, bool prepared)
@@ -965,6 +1086,48 @@ void CWebViewManager::OnContentFilterListCompiling(const std::string& name,
   std::unique_lock lock(m_critSection);
   if (m_contentFilterLists)
     m_contentFilterLists->OnCompiling(name, done, total);
+}
+
+void CWebViewManager::OnViewVideoLayer(WebViewId view, bool held)
+{
+  std::shared_ptr<IWebViewOwner> owner;
+  {
+    std::unique_lock lock(m_critSection);
+    if (held && m_owners.contains(view))
+      m_videoLayerView = view;
+    else if (!held && m_videoLayerView == view)
+      m_videoLayerView = INVALID_WEB_VIEW;
+    const auto it = m_owners.find(view);
+    if (it == m_owners.end())
+      return;
+    owner = it->second;
+  }
+
+  CLog::Log(LOGINFO, "CWebViewManager: the video of view {} {} Kodi's video layer", view,
+            held ? "goes to" : "leaves");
+  owner->OnViewVideoLayer(view, held);
+}
+
+void CWebViewManager::OnViewVideoFrame(WebViewId view,
+                                       CVideoBuffer* frame,
+                                       const WebVideoFormat& format)
+{
+  if (const auto owner = OwnerOf(view))
+    owner->OnViewVideoFrame(view, frame, format);
+  else
+    frame->Release();
+}
+
+void CWebViewManager::OnViewVideoRect(WebViewId view, const CRect& rect)
+{
+  if (const auto owner = OwnerOf(view))
+    owner->OnViewVideoRect(view, rect);
+}
+
+void CWebViewManager::OnViewVideoClear(WebViewId view)
+{
+  if (const auto owner = OwnerOf(view))
+    owner->OnViewVideoClear(view);
 }
 
 std::shared_ptr<IWebBackend> CWebViewManager::Backend() const
@@ -997,6 +1160,9 @@ CWebViewManager::ReleasedView CWebViewManager::ReleaseView(WebViewId view)
     released.pageLayer = std::move(m_pageLayer);
     m_pageRect.reset();
   }
+  m_videoLayerOffers.erase(view);
+  if (m_videoLayerView == view)
+    m_videoLayerView = INVALID_WEB_VIEW;
   m_createdViews.erase(view);
   m_mediaStates.erase(view);
   m_keySystems.erase(view);
@@ -1021,6 +1187,25 @@ CWebViewManager::ReleasedView CWebViewManager::ReleaseView(WebViewId view)
     released.profileToClear = name;
   }
   return released;
+}
+
+// with m_critSection held; the views taken are the backend's to open
+std::vector<std::pair<WebViewId, WebViewSetup>> CWebViewManager::TakeHeldViews(
+    const std::function<bool(const WebViewSetup&)>& released)
+{
+  std::vector<std::pair<WebViewId, WebViewSetup>> taken;
+  for (auto it = m_heldViews.begin(); it != m_heldViews.end();)
+  {
+    if (!released(it->second))
+    {
+      ++it;
+      continue;
+    }
+    m_viewProfiles.emplace(it->first, it->second.storageProfile);
+    taken.emplace_back(it->first, std::move(it->second));
+    it = m_heldViews.erase(it);
+  }
+  return taken;
 }
 
 bool CWebViewManager::IsProfileOpen(const std::string& profile) const

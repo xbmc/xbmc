@@ -43,10 +43,12 @@ public:
 class CRecordingObserver : public IWebBackendObserver
 {
 public:
+  void OnEngineStale() override { m_calls.emplace_back("stale"); }
   void OnEngineAbilities(const WebEngineAbilities& abilities) override
   {
-    m_calls.push_back(fmt::format("abilities {} {} {}", abilities.engine, abilities.encryptedMedia,
-                                  abilities.cdmFromKodi));
+    m_calls.push_back(fmt::format("abilities {} {} {} {}", abilities.engine,
+                                  abilities.encryptedMedia, abilities.cdmFromKodi,
+                                  abilities.videoToKodi));
   }
   void OnViewCreated(WebViewId view) override
   {
@@ -118,6 +120,12 @@ public:
   {
     m_calls.push_back(fmt::format("compiling {} {}/{}", name, done, total));
   }
+  void OnViewVideoLayer(WebViewId view, bool held) override {}
+  void OnViewVideoFrame(WebViewId view, CVideoBuffer* frame, const WebVideoFormat& format) override
+  {
+  }
+  void OnViewVideoRect(WebViewId view, const CRect& rect) override {}
+  void OnViewVideoClear(WebViewId view) override {}
 
   CWebChannel* m_channel{nullptr};
   std::string m_pageAnswer;
@@ -298,14 +306,14 @@ struct IncomingCase
 
 const std::vector<IncomingCase> INCOMING = {
     {R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
-        "encryptedMedia":true,"cdmFromKodi":true}})",
+        "encryptedMedia":true,"cdmFromKodi":true,"videoToKodi":true}})",
      {},
-     "abilities WPE WebKit 2.54.5 true true",
+     "abilities WPE WebKit 2.54.5 true true true",
      ""},
     {R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
-        "encryptedMedia":false,"cdmFromKodi":false}})",
+        "encryptedMedia":false,"cdmFromKodi":false,"videoToKodi":false}})",
      {},
-     "abilities WPE WebKit 2.54.5 false false",
+     "abilities WPE WebKit 2.54.5 false false false",
      ""},
     {R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":3}})", {}, "created 3", ""},
     {R"({"v":1,"k":"ev","id":0,"op":"view.unavailable","b":{"view":3,"reason":"no engine"}})",
@@ -400,6 +408,8 @@ const std::vector<std::string> INVALID = {
         "encryptedMedia":1,"cdmFromKodi":true}})",
     R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"encryptedMedia":true,
         "cdmFromKodi":true}})",
+    R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
+        "encryptedMedia":true,"cdmFromKodi":true}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":0}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":-1}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":"3"}})",

@@ -18,6 +18,7 @@
 #include <string>
 
 class CEvent;
+class CVideoBuffer;
 
 namespace KODI::WEB
 {
@@ -34,6 +35,10 @@ public:
 
   //! The engine started and tells what it can do, before it is ready for views.
   virtual void OnEngineAbilities(const WebEngineAbilities& abilities) = 0;
+
+  //! The running engine started with settings of Kodi's that changed since, such as the render
+  //! method that decides about Kodi's video layer; see IWebBackend::StopEngine().
+  virtual void OnEngineStale() = 0;
 
   virtual void OnViewCreated(WebViewId view) = 0;
   virtual void OnViewUnavailable(WebViewId view, const std::string& reason) = 0;
@@ -94,6 +99,26 @@ public:
   virtual void OnContentFilterListCompiling(const std::string& name,
                                             uint64_t done,
                                             uint64_t total) = 0;
+
+  //! The video of the view's page goes to Kodi's video layer from now on, or no longer does, see
+  //! IWebBackend::SetViewVideoLayer(). Once it no longer does, Kodi's own player may use the layer.
+  virtual void OnViewVideoLayer(WebViewId view, bool held) = 0;
+
+  /*!
+   * \brief A frame of the video of a WebPlacement::PAGE view's page is due on Kodi's video layer,
+   * which the view holds.
+   * \param frame passed with a reference the observer releases
+   */
+  virtual void OnViewVideoFrame(WebViewId view,
+                                CVideoBuffer* frame,
+                                const WebVideoFormat& format) = 0;
+
+  //! Where on the view the video of its page shows, in the view's pixels, with the page's
+  //! object-fit applied; an empty rectangle leaves the placement to Kodi.
+  virtual void OnViewVideoRect(WebViewId view, const CRect& rect) = 0;
+
+  //! The video of the view's page ended, and nothing shows until its next frame.
+  virtual void OnViewVideoClear(WebViewId view) = 0;
 };
 
 /*!
@@ -146,6 +171,10 @@ public:
   //! Start the engine now and return once it is ready or ended, so that the capabilities that
   //! depend on the engine hold, or once \p cancel is set; returns at once where none does.
   virtual void AwaitEngine(CEvent& cancel) = 0;
+
+  //! End the running engine, which has no view, so that the next view starts it again with Kodi's
+  //! settings as they are then; returns once it ended. See IWebBackendObserver::OnEngineStale().
+  virtual void StopEngine() {}
 
   //! Answered with OnViewCreated() or OnViewUnavailable(). The view loads nothing until
   //! LoadUrl(), which comes after OnViewCreated().
@@ -227,6 +256,14 @@ public:
    * the directory holds now ends first, and with it its views; the call returns once it ended.
    */
   virtual void SetCdmDirectory(const std::string& directory) = 0;
+
+  /*!
+   * \brief Grant Kodi's video layer to the video of the view's page, or withdraw it; one view at a
+   * time holds a grant. Answered with OnViewVideoLayer() once the page's video goes to the layer,
+   * which never comes from a backend without WebCapability::VIDEO_LAYER or for a view whose video
+   * it cannot show there, and once it no longer does.
+   */
+  virtual void SetViewVideoLayer(WebViewId view, bool granted) = 0;
 };
 
 /*!

@@ -13,6 +13,7 @@
 #include "input/keyboard/interfaces/IKeyboardEventHandler.h"
 #include "input/mouse/interfaces/IMouseDriverHandler.h"
 #include "input/touch/ITouchEventHandler.h"
+#include "settings/lib/ISettingCallback.h"
 #include "threads/Condition.h"
 #include "threads/CriticalSection.h"
 #include "threads/Event.h"
@@ -51,6 +52,11 @@ namespace KODI::WEB
  * back to the engine once the layer let go of them. The layer's frames tell the engine to draw the
  * next, and the engine allocates its buffers for scanout by the display first while the layer
  * shows them on a display plane. The buffers of every other surface go back at once.
+ *
+ * Where Kodi shows its own video on a display plane, the engine's video sinks hand the frames of
+ * pages' video to the kodi-web-video socket. They are taken while a view holds Kodi's video layer
+ * and attributed to that view, as the socket does not tell the views apart: a sink of another view
+ * that connects meanwhile can take the plane.
  */
 class CWebBackendWayland : public IWebBackend,
                            private IWebBackendObserver,
@@ -61,6 +67,7 @@ class CWebBackendWayland : public IWebBackend,
                            private ITouchEventHandler,
                            private IDispResource,
                            private IRenderLoop,
+                           private ISettingCallback,
                            private CThread
 {
 public:
@@ -75,6 +82,7 @@ public:
   std::string GetEngineProduct() const override;
   void PrepareEngine(CEvent* cancel) override;
   void AwaitEngine(CEvent& cancel) override;
+  void StopEngine() override;
   void OpenView(WebViewId view, const WebViewSetup& setup) override;
   void CloseView(WebViewId view) override;
   void SetViewVisible(WebViewId view, std::shared_ptr<WINDOWING::IPageLayer> layer) override;
@@ -96,8 +104,11 @@ public:
   void ResumeStorageClears() override;
   void SetContentFilterList(const std::string& name, const std::string& file) override;
   void SetCdmDirectory(const std::string& directory) override;
+  void SetViewVideoLayer(WebViewId view, bool granted) override;
 
 private:
+  class CVideoLayer;
+
   enum class EngineState
   {
     STOPPED,
@@ -109,6 +120,7 @@ private:
 
   // implementation of IWebBackendObserver, for the channel's calls
   void OnEngineAbilities(const WebEngineAbilities& abilities) override;
+  void OnEngineStale() override { m_observer->OnEngineStale(); }
   void OnViewCreated(WebViewId view) override;
   void OnViewUnavailable(WebViewId view, const std::string& reason) override;
   void OnViewClosed(WebViewId view) override;
@@ -131,6 +143,10 @@ private:
   void OnContentFilterListCompiling(const std::string& name,
                                     uint64_t done,
                                     uint64_t total) override;
+  void OnViewVideoLayer(WebViewId view, bool held) override {}
+  void OnViewVideoFrame(WebViewId view, CVideoBuffer* frame, const WebVideoFormat& format) override;
+  void OnViewVideoRect(WebViewId view, const CRect& rect) override {}
+  void OnViewVideoClear(WebViewId view) override {}
 
   // implementation of IWebChannelTransport
   void Send(const WebChannelMessage& message) override;
@@ -181,6 +197,18 @@ private:
   void LeavePage();
 
   bool EndStarted();
+  void UpdateVideoLayer();
+  bool VideoLayerChosen() const;
+  void EndEngineAndWait(std::unique_lock<CCriticalSection>& lock, const std::string& reason);
+  void ReportEngineStale();
+
+  // implementation of ISettingCallback
+  void OnSettingChanged(const std::shared_ptr<const CSetting>& setting) override;
+
+  void OnVideoFrame(CVideoBuffer* frame, const WebVideoFormat& format);
+  void OnVideoRect(const CRect& rect);
+  void OnVideoClear();
+  WebViewId VideoLayerView() const;
   bool EngineInTransition() const;
   void SetEngineState(EngineState state);
   void AwaitSettledEngine(std::unique_lock<CCriticalSection>& lock, CEvent& cancel);
@@ -222,6 +250,8 @@ private:
   CEvent m_engineSettled{true, true};
   //! Counts the engines started, so that a late ready of an engine that ended is told apart
   unsigned int m_engineRun{0};
+  //! The starting engine that is stale already, reported so once it is ready
+  std::optional<unsigned int> m_staleRun;
   //! What the engine reported last, kept across Kodi runs; none before any did
   WebEngineAbilities m_abilities;
   bool m_abilitiesReported{false};
@@ -255,6 +285,12 @@ private:
   std::string m_cdmDirectory;
   //! The CDM the running engine loaded, see WidevineCdmIn()
   std::string m_engineCdm;
+  //! The socket of the video sinks, while an engine started now gets it
+  std::unique_ptr<CVideoLayer> m_videoLayer;
+  bool m_videoPlaneOffered{false};
+  //! The view whose page's video goes to Kodi's video layer; read by the socket's thread, which the
+  //! socket's end waits for
+  std::atomic<WebViewId> m_videoLayerView{INVALID_WEB_VIEW};
 
   // on the thread of Kodi's input only
   WebViewId m_keyView{INVALID_WEB_VIEW};

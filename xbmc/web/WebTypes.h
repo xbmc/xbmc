@@ -15,6 +15,11 @@
 #include <utility>
 #include <vector>
 
+extern "C"
+{
+#include <libavutil/pixfmt.h>
+}
+
 namespace KODI::WEB
 {
 
@@ -50,6 +55,40 @@ enum class WebCapability
   //! the engine decrypts with the Widevine CDM Kodi installs, see IWebBackend::SetCdmDirectory();
   //! where the engine tells it when it starts, known once it started, see IWebBackend::AwaitEngine()
   CDM_FROM_KODI,
+  //! the running engine, as it tells when it starts, hands the decoded frames of a page's video to
+  //! Kodi, which shows them on its video layer under the page; the view manager offers that where
+  //! the window system shows a page's video there, as the render method that puts Kodi's own video
+  //! on a display plane does, see PageLayerCaps::pageVideoOnVideoLayer and
+  //! CWebViewManager::OfferVideoLayer()
+  VIDEO_LAYER,
+};
+
+/*!
+ * How the video of a view's page reaches the screen.
+ */
+enum class WebMediaPath
+{
+  ENGINE, //!< the engine decodes the video and draws it into the page
+  //! the engine decodes the video and Kodi shows the frames on its video layer, under a hole the
+  //! page leaves for them, see WebCapability::VIDEO_LAYER
+  VIDEO_LAYER,
+  //! Kodi's player fetches and decodes the media the page names, as the page's owner asks it to,
+  //! and shows them under the page; no backend or owner offers it
+  KODI_PLAYER,
+};
+
+/*!
+ * How to show a frame of a page's video on Kodi's video layer.
+ */
+struct WebVideoFormat
+{
+  //! pixel aspect ratio
+  uint32_t parN{1};
+  uint32_t parD{1};
+  AVColorSpace colorSpace{AVCOL_SPC_UNSPECIFIED};
+  bool fullRange{false};
+  AVColorPrimaries primaries{AVCOL_PRI_UNSPECIFIED};
+  AVColorTransferCharacteristic transfer{AVCOL_TRC_UNSPECIFIED};
 };
 
 /*!
@@ -60,6 +99,8 @@ struct WebEngineAbilities
   std::string engine; //!< the engine and its version, such as "WPE WebKit 2.54.5"
   bool encryptedMedia{false}; //!< pages have the API of encrypted media
   bool cdmFromKodi{false}; //!< see WebCapability::CDM_FROM_KODI
+  //! pages' video goes to Kodi's video socket, which Kodi named, see WebCapability::VIDEO_LAYER
+  bool videoToKodi{false};
 
   bool operator==(const WebEngineAbilities&) const = default;
 };
