@@ -1,4 +1,5 @@
-set(SOURCES TestWebViewManager.cpp)
+set(SOURCES TestWebPageGeometry.cpp
+            TestWebViewManager.cpp)
 
 set(HEADERS FakePageLayer.h
             FakeWebBackend.h)
