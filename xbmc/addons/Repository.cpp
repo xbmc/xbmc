@@ -190,7 +190,7 @@ void CRepository::OnPostInstall(bool update, bool modal)
 {
   // The repo may contain game add-ons, which can introduce new file
   // extensions to the list of known game extensions
-  CServiceBroker::GetGameServices().OnAddonRepoInstalled();
+  KODI::GAME::CGameServices::OnAddonRepoInstalled();
 }
 
 bool CRepository::FetchChecksum(const std::string& url,

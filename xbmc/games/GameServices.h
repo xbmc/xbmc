@@ -96,8 +96,11 @@ public:
    *
    * If the repo contains game add-ons, it can introduce new file extensions
    * to the list of known game extensions.
+   *
+   * Static because repository add-ons can be installed by the startup
+   * migration job, before game services are created.
    */
-  void OnAddonRepoInstalled();
+  static void OnAddonRepoInstalled();
 
 private:
   // Construction parameters
