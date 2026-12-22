@@ -9,6 +9,7 @@
 #include "WebBackendWayland.h"
 
 #include "ServiceBroker.h"
+#include "WebAudioServer.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPowerHandling.h"
 #include "filesystem/File.h"
@@ -19,6 +20,7 @@
 #include "input/keyboard/Key.h"
 #include "input/mouse/MouseTypes.h"
 #include "input/touch/generic/GenericTouchInputHandler.h"
+#include "kodi-web-audio.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/log.h"
@@ -87,6 +89,7 @@ constexpr const char* ENGINE_PRODUCT = "AppleWebKit/605.1.15 (KHTML, like Gecko)
 constexpr const char* DATA_DIRECTORY = "special://profile/webdata";
 constexpr const char* CACHE_DIRECTORY = "special://temp/webcache";
 constexpr const char* ENGINE_REPORT = "special://profile/webengine.json";
+constexpr const char* AUDIO_SOCKET = "special://temp/webaudio.sock";
 
 // keys pressed with these are shortcuts of Kodi rather than keys of a remote
 constexpr int COMBINATION_MODIFIERS =
@@ -394,6 +397,10 @@ bool CWebBackendWayland::Start(IWebBackendObserver& observer)
     return false;
   }
 
+  auto audio = std::make_unique<CWebAudioServer>();
+  if (!audio->Start(CSpecialProtocol::TranslatePath(AUDIO_SOCKET)))
+    audio.reset();
+
   CServiceBroker::GetWinSystem()->RegisterRenderLoop(this);
   CServiceBroker::GetWinSystem()->Register(this);
   CServiceBroker::GetSettingsComponent()->GetSettings()->RegisterCallback(
@@ -405,6 +412,7 @@ bool CWebBackendWayland::Start(IWebBackendObserver& observer)
   std::unique_lock lock(m_critSection);
   m_started = true;
   m_abilities = reported.value_or(WebEngineAbilities{});
+  m_audio = std::move(audio);
   Create();
   return true;
 }
@@ -422,11 +430,14 @@ void CWebBackendWayland::Stop()
   CServiceBroker::GetWinSystem()->Unregister(this);
   m_host->Stop();
   std::unique_ptr<CVideoLayer> videoLayer;
+  std::unique_ptr<CWebAudioServer> audio;
   {
     std::unique_lock lock(m_critSection);
     videoLayer = std::move(m_videoLayer);
+    audio = std::move(m_audio);
   }
   videoLayer.reset();
+  audio.reset();
   StopTasks();
   StopThread(true);
   m_host.reset();
@@ -473,6 +484,8 @@ bool CWebBackendWayland::HasCapability(WebCapability capability) const
       return m_abilities.uplink;
     case WebCapability::VIDEO_LAYER:
       return VideoLayerChosen();
+    case WebCapability::AUDIO_THROUGH_KODI:
+      return m_audio && m_abilities.audioToKodi;
   }
   return false;
 }
@@ -564,6 +577,9 @@ void CWebBackendWayland::StartEngine()
   if (!m_cdmDirectory.empty())
     env.emplace("KODI_WEB_CDM_DIR", m_cdmDirectory);
   m_engineCdm = WidevineCdmIn(m_cdmDirectory);
+  // kodi-webview routes pages' audio to its sinks only where the socket is named
+  if (m_audio)
+    env.emplace(KODI_WEB_AUDIO_ENV, m_audio->GetPath());
   UpdateVideoLayer();
 #if defined(HAS_GLES)
   // kodi-webview routes pages' video to its sinks only where the socket is named

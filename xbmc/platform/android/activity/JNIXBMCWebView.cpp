@@ -468,6 +468,9 @@ bool CJNIXBMCWebView::HasCapability(WebCapability capability) const
     case WebCapability::UPLINK:
     case WebCapability::TEXT_ENTRY_IN_ANY_FRAME:
       return false;
+    case WebCapability::AUDIO_THROUGH_KODI:
+      // WebView plays pages' audio through the system mixer
+      return false;
     case WebCapability::PLATFORM_KEY_SYSTEMS:
       return CJNIMediaDrm::isCryptoSchemeSupported(CJNIUUID(WIDEVINE_UUID_MSB, WIDEVINE_UUID_LSB));
   }

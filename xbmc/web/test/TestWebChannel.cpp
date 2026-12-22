@@ -46,9 +46,9 @@ public:
   void OnEngineStale() override { m_calls.emplace_back("stale"); }
   void OnEngineAbilities(const WebEngineAbilities& abilities) override
   {
-    m_calls.push_back(fmt::format("abilities {} {} {} {} {}", abilities.engine,
+    m_calls.push_back(fmt::format("abilities {} {} {} {} {} {}", abilities.engine,
                                   abilities.encryptedMedia, abilities.cdmFromKodi, abilities.uplink,
-                                  abilities.videoToKodi));
+                                  abilities.videoToKodi, abilities.audioToKodi));
   }
   void OnViewCreated(WebViewId view) override
   {
@@ -309,14 +309,16 @@ struct IncomingCase
 
 const std::vector<IncomingCase> INCOMING = {
     {R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
-        "encryptedMedia":true,"cdmFromKodi":true,"uplink":true,"videoToKodi":true}})",
+        "encryptedMedia":true,"cdmFromKodi":true,"uplink":true,"videoToKodi":true,
+        "audioToKodi":true}})",
      {},
-     "abilities WPE WebKit 2.54.5 true true true true",
+     "abilities WPE WebKit 2.54.5 true true true true true",
      ""},
     {R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
-        "encryptedMedia":false,"cdmFromKodi":false,"uplink":false,"videoToKodi":false}})",
+        "encryptedMedia":false,"cdmFromKodi":false,"uplink":false,"videoToKodi":false,
+        "audioToKodi":false}})",
      {},
-     "abilities WPE WebKit 2.54.5 false false false false",
+     "abilities WPE WebKit 2.54.5 false false false false false",
      ""},
     {R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":3}})", {}, "created 3", ""},
     {R"({"v":1,"k":"ev","id":0,"op":"view.unavailable","b":{"view":3,"reason":"no engine"}})",
@@ -416,6 +418,8 @@ const std::vector<std::string> INVALID = {
         "encryptedMedia":true,"cdmFromKodi":true}})",
     R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
         "encryptedMedia":true,"cdmFromKodi":true,"uplink":true}})",
+    R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
+        "encryptedMedia":true,"cdmFromKodi":true,"uplink":true,"videoToKodi":true}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":0}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":-1}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":"3"}})",

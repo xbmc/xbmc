@@ -77,6 +77,7 @@ TEST_F(TestWebCdm, KeepsTheEngineReportOfTheClientThatStartedIt)
   reported.cdmFromKodi = true;
   reported.uplink = true;
   reported.videoToKodi = true;
+  reported.audioToKodi = true;
   SaveEngineAbilities(file, "/usr/bin/kodi-webview", reported);
   EXPECT_EQ(LoadEngineAbilities(file, "/usr/bin/kodi-webview"), reported);
   EXPECT_FALSE(LoadEngineAbilities(file, "/opt/other/kodi-webview"));
@@ -85,6 +86,7 @@ TEST_F(TestWebCdm, KeepsTheEngineReportOfTheClientThatStartedIt)
   reported.cdmFromKodi = false;
   reported.uplink = false;
   reported.videoToKodi = false;
+  reported.audioToKodi = false;
   SaveEngineAbilities(file, "/usr/bin/kodi-webview", reported);
   EXPECT_EQ(LoadEngineAbilities(file, "/usr/bin/kodi-webview"), reported);
 

@@ -36,6 +36,7 @@
 
 namespace KODI::WEB
 {
+class CWebAudioServer;
 
 /*!
  * \brief The web backend of Linux: the engine is a process spawned as the client of a Wayland
@@ -57,6 +58,9 @@ namespace KODI::WEB
  * pages' video to the kodi-web-video socket. They are taken while a view holds Kodi's video layer
  * and handed to the observer as that view's, as the socket does not tell the views apart: a sink of
  * another view that connects meanwhile can take the plane.
+ *
+ * The engine's audio sinks play pages' audio through Kodi's audio engine over the kodi-web-audio
+ * socket, which the backend serves from its start to its stop.
  */
 class CWebBackendWayland : public IWebBackend,
                            private IWebBackendObserver,
@@ -293,6 +297,8 @@ private:
   //! The socket of the video sinks, while an engine started now gets it
   std::unique_ptr<CVideoLayer> m_videoLayer;
   bool m_videoPlaneOffered{false};
+  //! The socket of the audio sinks, which every engine started gets
+  std::unique_ptr<CWebAudioServer> m_audio;
   //! The view whose page's video goes to Kodi's video layer; read by the socket's thread, which the
   //! socket's end waits for
   std::atomic<WebViewId> m_videoLayerView{INVALID_WEB_VIEW};

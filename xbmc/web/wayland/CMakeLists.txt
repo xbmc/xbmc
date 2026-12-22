@@ -1,7 +1,12 @@
 if(HAS_WEB_BACKEND AND TARGET ${APP_NAME_LC}::WaylandServer)
-  set(SOURCES WebBackendWayland.cpp)
+  set(SOURCES WebAudioServer.cpp
+              WebAudioSink.cpp
+              WebBackendWayland.cpp)
 
-  set(HEADERS WebBackendWayland.h)
+  set(HEADERS WebAudioServer.h
+              WebAudioSink.h
+              WebBackendWayland.h
+              kodi-web-audio.h)
 
   if(TARGET ${APP_NAME_LC}::OpenGLES)
     list(APPEND SOURCES WebVideoServer.cpp)

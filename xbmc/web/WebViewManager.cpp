@@ -931,9 +931,9 @@ void CWebViewManager::OnEngineAbilities(const WebEngineAbilities& abilities)
 {
   CLog::Log(LOGINFO,
             "CWebViewManager: web engine with encrypted media {}, Kodi's CDM {}, uplinks {}, "
-            "video to Kodi {}",
+            "video to Kodi {}, audio to Kodi {}",
             abilities.encryptedMedia, abilities.cdmFromKodi, abilities.uplink,
-            abilities.videoToKodi);
+            abilities.videoToKodi, abilities.audioToKodi);
   {
     std::unique_lock lock(m_critSection);
     m_engineStale = false;

@@ -58,6 +58,10 @@ enum class WebCapability
   //! the engine binds a view's connections to the uplink its setup names, see
   //! WebViewSetup::uplink; where the engine tells it when it starts, known once it started
   UPLINK,
+  //! the running engine, as it tells when it starts, plays pages' audio as streams of Kodi's audio
+  //! engine, so Kodi's volume and mute apply to it as to Kodi's own audio; elsewhere pages play
+  //! through the platform's mixer, beside Kodi's audio and out of reach of its volume and mute
+  AUDIO_THROUGH_KODI,
   //! the backend enters text into the focused field of a page whatever frame holds it, see
   //! IWebBackend::EnterText(); elsewhere only in the main frame and in frames of its origin
   TEXT_ENTRY_IN_ANY_FRAME,
@@ -102,6 +106,9 @@ struct WebEngineAbilities
   bool uplink{false}; //!< see WebCapability::UPLINK
   //! pages' video goes to Kodi's video socket, which Kodi named, see WebCapability::VIDEO_LAYER
   bool videoToKodi{false};
+  //! pages' audio goes to Kodi's audio socket, which Kodi named, see
+  //! WebCapability::AUDIO_THROUGH_KODI
+  bool audioToKodi{false};
 
   bool operator==(const WebEngineAbilities&) const = default;
 };

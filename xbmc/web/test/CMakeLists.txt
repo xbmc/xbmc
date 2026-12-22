@@ -22,6 +22,11 @@ if(HAVE_LINUX_MEMFD)
   list(APPEND SOURCES TestWebChannelBody.cpp)
 endif()
 
+if(HAS_WEB_BACKEND AND TARGET ${APP_NAME_LC}::WaylandServer)
+  list(APPEND SOURCES TestWebAudioServer.cpp
+                      TestWebAudioSink.cpp)
+endif()
+
 if(HAS_WEB_BACKEND AND TARGET ${APP_NAME_LC}::WaylandServer AND TARGET ${APP_NAME_LC}::OpenGLES)
   list(APPEND SOURCES TestWebVideoServer.cpp)
 endif()

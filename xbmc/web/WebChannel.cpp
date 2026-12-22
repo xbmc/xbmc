@@ -429,6 +429,7 @@ std::optional<CVariant> ReceiveEngineAbilities(CReader& reader,
   abilities.cdmFromKodi = reader.Bool("cdmFromKodi");
   abilities.uplink = reader.Bool("uplink");
   abilities.videoToKodi = reader.Bool("videoToKodi");
+  abilities.audioToKodi = reader.Bool("audioToKodi");
   if (!reader.Failed())
     observer.OnEngineAbilities(abilities);
   return {};
