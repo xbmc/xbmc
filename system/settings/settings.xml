@@ -2206,6 +2206,17 @@
             <multiselect>true</multiselect>
           </control>
         </setting>
+        <setting id="pvrplayback.hbbtvencryptedmedia" type="boolean" label="40269" help="40248">
+          <level>1</level>
+          <default>true</default>
+          <dependencies>
+            <dependency type="enable" setting="pvrplayback.enablehbbtv">true</dependency>
+            <dependency type="visible">
+              <condition on="property" name="haswebkeysystems" />
+            </dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
         <setting id="pvrplayback.clearhbbtvdata" type="action" label="40244" help="40245">
           <level>2</level>
           <data>PVR.HbbTVClearData</data>

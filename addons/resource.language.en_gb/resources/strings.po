@@ -26214,7 +26214,13 @@ msgctxt "#40247"
 msgid "Shared lists of filters that keep HbbTV applications from loading advertisements and trackers. Kodi keeps the chosen lists up to date."
 msgstr ""
 
-#empty strings from id 40248 to 40250
+#. Help for the setting Allow DRM-protected video of HbbTV applications
+#: system/settings/settings.xml
+msgctxt "#40248"
+msgid "Let HbbTV applications play protected video through the DRM of the system, such as Widevine. Off offers them no DRM, and protected video of a broadcaster does not play."
+msgstr ""
+
+#empty strings from id 40249 to 40250
 
 #. Progress text while a web app waits for a content filter list to download
 #: xbmc/cores/WebPlayer/WebPlayer.cpp
@@ -26298,7 +26304,8 @@ msgstr ""
 
 #empty strings from id 40265 to 40268
 
-#. Label of the setting that lets a web app use the DRM of the system, such as Widevine
+#. Label of the setting that lets web pages use the DRM of the system, such as Widevine
+#: system/settings/settings.xml
 #: system/settings/webapp.xml
 msgctxt "#40269"
 msgid "Allow DRM-protected video"

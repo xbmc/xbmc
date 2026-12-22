@@ -26,6 +26,7 @@
 #include "settings/SettingsComponent.h"
 #include "utils/FontUtils.h"
 #include "utils/StringUtils.h"
+#include "web/WebApp.h"
 #include "web/WebViewManager.h"
 #include "windowing/WinSystem.h"
 
@@ -152,6 +153,13 @@ bool HasWebBackend(const std::string& /*condition*/,
   return CServiceBroker::GetAppComponents()
       .GetComponent<KODI::WEB::CWebViewManager>()
       ->HasBackend();
+}
+
+bool HasWebKeySystems(const std::string& /*condition*/,
+                      const std::string& /*value*/,
+                      const SettingConstPtr& /*setting*/)
+{
+  return KODI::WEB::WebKeySystemsSupported();
 }
 
 bool IsMasterUser(const std::string& /*condition*/,
@@ -503,6 +511,7 @@ void CSettingConditions::Initialize()
   m_complexConditions.try_emplace("supportsdolbyvision", SupportsDolbyVision);
   m_complexConditions.try_emplace("ishdrdisplay", IsHDRDisplay);
   m_complexConditions.try_emplace("haswebbackend", HasWebBackend);
+  m_complexConditions.try_emplace("haswebkeysystems", HasWebKeySystems);
   m_complexConditions.try_emplace("ismasteruser", IsMasterUser);
   m_complexConditions.try_emplace("hassubtitlesfontextensions", HasSubtitlesFontExtensions);
   m_complexConditions.try_emplace("profilecanwritedatabase", ProfileCanWriteDatabase);
