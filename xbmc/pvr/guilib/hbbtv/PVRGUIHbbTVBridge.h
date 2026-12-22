@@ -17,6 +17,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 class CAction;
 class CVariant;
@@ -40,16 +41,27 @@ namespace PVR
 class CPVRGUIHbbTVApplication : public KODI::WEB::IWebViewOwner
 {
 public:
-  explicit CPVRGUIHbbTVApplication(std::string url);
+  /*!
+   * \param encryptedMedia whether the application's view offers its pages encrypted media
+   * \param keySystems the key systems the view's pages are expected to use until its first
+   * document reported them, such as those of the previous application
+   */
+  CPVRGUIHbbTVApplication(std::string url,
+                          bool encryptedMedia = true,
+                          std::vector<KODI::WEB::WebKeySystem> keySystems = {});
 
   /*!
    * The setup of the application's view, which the application keeps to. A web app of the
    * application's page, as its own view's setup describes it, overrides the HbbTV User-Agent and
-   * the 1280x720 application plane with those it names, and adds its user scripts after the
-   * polyfill, its content filters and its shared content filter lists.
+   * the 1280x720 application plane with those it names, withholds encrypted media where it does
+   * so, and adds its user scripts after the polyfill, its content filters and its shared content
+   * filter lists.
    */
   KODI::WEB::WebViewSetup Setup(const std::string& storageProfile,
                                 const KODI::WEB::WebViewSetup& webApp = {});
+
+  //! The key systems the documents of the application's view reported last, if any did.
+  std::optional<std::vector<KODI::WEB::WebKeySystem>> ReportedKeySystems() const;
 
   //! The secret the polyfill's requests carry, made for this application alone; empty where no
   //! random token could be made, which leaves every request refused.
@@ -98,6 +110,8 @@ public:
   void OnViewClosed(KODI::WEB::WebViewId view) override;
   void OnViewNewDocument(KODI::WEB::WebViewId view, const std::string& url) override;
   std::string OnViewPageRequest(KODI::WEB::WebViewId view, const std::string& body) override;
+  void OnViewKeySystems(KODI::WEB::WebViewId view,
+                        const std::vector<KODI::WEB::WebKeySystem>& keySystems) override;
   std::optional<KODI::WEB::WebDocument> OnViewDocumentRequest(
       KODI::WEB::WebViewId view, const KODI::WEB::WebDocumentRequest& document) override;
   std::optional<KODI::WEB::WebResource> OnViewResourceRequest(KODI::WEB::WebViewId view,
@@ -123,10 +137,15 @@ private:
   void ApplyBroadcastPresentation() const;
   void RunScript(const std::string& script) const;
   KODI::WEB::WebViewId View() const;
+  //! The DVB DRM system IDs of the key systems the pages can use.
+  std::vector<std::string> DrmSystemIds() const;
 
   const std::string m_url;
   const std::string m_secret;
   mutable CCriticalSection m_critSection;
+  bool m_encryptedMedia;
+  //! The view's User-Agent is set before its first document reports key systems
+  bool m_drmInUserAgent;
   KODI::WEB::WebViewId m_view{KODI::WEB::INVALID_WEB_VIEW};
   std::string m_userAgent;
   //! The origin of the main document the view started last, the origin the player page expects of
@@ -147,6 +166,8 @@ private:
   // Broadcast presentation requested by the application.
   CRect m_videoWindow; // screen fractions, empty = full screen
   bool m_presentationSuspended{false};
+  std::vector<KODI::WEB::WebKeySystem> m_keySystems;
+  bool m_keySystemsReported{false};
 };
 
 } // namespace PVR

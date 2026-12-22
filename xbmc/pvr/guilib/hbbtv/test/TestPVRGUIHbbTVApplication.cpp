@@ -27,6 +27,7 @@
 #include "utils/Variant.h"
 #include "utils/XBMCTinyXML2.h"
 #include "web/WebApp.h"
+#include "web/WebKeySystems.h"
 #include "web/WebViewManager.h"
 #include "web/test/FakePageLayer.h"
 #include "web/test/FakeWebBackend.h"
@@ -36,6 +37,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -591,6 +593,82 @@ TEST_F(TestPVRGUIHbbTVApplication, ClearingTheDataClosesTheApplicationAndClearsI
   EXPECT_FALSE(hbbtv.IsApplicationRunning());
   EXPECT_EQ(m_backend->m_closed, std::vector<WebViewId>{view});
   EXPECT_EQ(m_backend->m_cleared, std::vector<std::string>{CPVRHbbTV::StorageProfile(0)});
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, AdvertisesNoDrmSystemWhileNoneIsKnown)
+{
+  Open();
+  EXPECT_EQ(Request(R"({"method":"Drm.getSupportedDRMSystemIDs"})"), R"({"result":[]})");
+  EXPECT_NE(Request(R"({"method":"Configuration.getCapabilities"})").find(R"("optionStrings":[])"),
+            std::string::npos);
+  EXPECT_TRUE(StringUtils::StartsWith(m_backend->m_opened[m_view].userAgent, "HbbTV/1.6.1 (;"));
+  EXPECT_FALSE(m_application->ReportedKeySystems().has_value());
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, AdvertisesTheDrmSystemsItsDocumentsCanUse)
+{
+  constexpr const char* WIDEVINE_READY =
+      R"({"DRMSystem":"urn:dvb:casystemid:19156","DRMSystemIDs":["urn:dvb:casystemid:19156"],"status":0})";
+  Open();
+  const size_t scripts = m_backend->m_scripts.size();
+  ReportKeySystems("com.widevine.alpha=SW_SECURE_DECODE;org.w3.clearkey=");
+
+  EXPECT_EQ(Request(R"({"method":"Drm.getSupportedDRMSystemIDs"})"),
+            std::string(R"({"result":[)") + WIDEVINE_READY + "]}");
+  EXPECT_NE(
+      Request(R"({"method":"Configuration.getCapabilities"})").find(R"("optionStrings":["+DRM"])"),
+      std::string::npos);
+  ASSERT_EQ(m_backend->m_scripts.size(), scripts + 1);
+  EXPECT_EQ(m_backend->m_scripts.back().second,
+            std::string("document.dispatchBridgeEvent('DRMSystemStatusChange',") + WIDEVINE_READY +
+                ")");
+
+  ReportKeySystems("org.w3.clearkey=");
+  EXPECT_EQ(Request(R"({"method":"Drm.getSupportedDRMSystemIDs"})"), R"({"result":[]})");
+  ASSERT_EQ(m_backend->m_scripts.size(), scripts + 2);
+  EXPECT_NE(m_backend->m_scripts.back().second.find(R"("status":1)"), std::string::npos);
+  const std::vector<WebKeySystem> clearKey = {{KEY_SYSTEM_CLEARKEY, ""}};
+  EXPECT_EQ(m_application->ReportedKeySystems(), clearKey);
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, AdvertisesNoDrmSystemWithoutEncryptedMedia)
+{
+  m_application = std::make_shared<CPVRGUIHbbTVApplication>(
+      APP_URL, false, std::vector<WebKeySystem>{{KEY_SYSTEM_WIDEVINE, ""}});
+  Open();
+  ReportKeySystems("com.widevine.alpha=");
+
+  EXPECT_FALSE(m_backend->m_opened[m_view].encryptedMedia);
+  EXPECT_TRUE(StringUtils::StartsWith(m_backend->m_opened[m_view].userAgent, "HbbTV/1.6.1 (;"));
+  EXPECT_EQ(Request(R"({"method":"Drm.getSupportedDRMSystemIDs"})"), R"({"result":[]})");
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, AWebAppOfThePageMayWithholdEncryptedMedia)
+{
+  m_application = std::make_shared<CPVRGUIHbbTVApplication>(
+      APP_URL, true, std::vector<WebKeySystem>{{KEY_SYSTEM_WIDEVINE, ""}});
+  const WebViewSetup webApp = WebAppOfPage(R"xml(<encryptedmedia optional="true"/>)xml");
+  m_view = Views().OpenView(m_application->Setup("hbbtv.00000011", webApp), m_application);
+  ReportKeySystems("com.widevine.alpha=");
+
+  EXPECT_FALSE(m_backend->m_opened[m_view].encryptedMedia);
+  EXPECT_TRUE(StringUtils::StartsWith(m_backend->m_opened[m_view].userAgent, "HbbTV/1.6.1 (;"));
+  EXPECT_EQ(Request(R"({"method":"Drm.getSupportedDRMSystemIDs"})"), R"({"result":[]})");
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, TheNextApplicationExpectsTheKeySystemsOfTheLastOne)
+{
+  CPVRHbbTV hbbtv;
+  ASSERT_TRUE(hbbtv.LaunchApplication(APP_URL));
+  const WebViewId first = hbbtv.GetApplicationView();
+  EXPECT_TRUE(StringUtils::StartsWith(m_backend->m_opened[first].userAgent, "HbbTV/1.6.1 (;"));
+  m_backend->m_observer->OnViewPageRequest(
+      first, ++m_request, KeySystemsReport(m_backend->m_opened[first], "com.widevine.alpha="));
+
+  ASSERT_TRUE(hbbtv.LaunchApplication(APP_URL));
+  const WebViewId second = hbbtv.GetApplicationView();
+  EXPECT_TRUE(StringUtils::StartsWith(m_backend->m_opened[second].userAgent, "HbbTV/1.6.1 (+DRM;"));
+  hbbtv.CloseApplication();
 }
 
 TEST_F(TestPVRGUIHbbTVApplication, AnApplicationEndsWithItsChannelWhereNoAITSignalledIt)

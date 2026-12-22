@@ -42,6 +42,7 @@
 #include "utils/SystemInfo.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
+#include "web/WebKeySystems.h"
 #include "web/WebRemoteKeys.h"
 #include "web/WebViewManager.h"
 #include "windowing/GraphicContext.h"
@@ -86,6 +87,12 @@ constexpr int CHANNEL_CHANGE_OK = -1;
 constexpr int CHANNEL_STATUS_UNKNOWN_CHANNEL = 5;
 // OIPF channel status reported through the ChannelStatusChanged event.
 constexpr int CHANNEL_STATUS_PRESENTING = -3;
+
+// DRM systems as DVB CA_System_IDs name them (ETSI TS 102 796 annex B.1), and their OIPF status.
+constexpr const char* DRM_SYSTEM_ID_WIDEVINE = "urn:dvb:casystemid:19156";
+constexpr const char* DRM_SYSTEM_ID_PLAYREADY = "urn:dvb:casystemid:19219";
+constexpr int DRM_STATUS_READY = 0;
+constexpr int DRM_STATUS_UNKNOWN = 1;
 
 // HbbTV applications address the video in a 1280x720 plane.
 constexpr float APP_PLANE_WIDTH = 1280.0f;
@@ -376,11 +383,38 @@ std::shared_ptr<CPVRChannelGroupMember> FindByCcid(const std::string& ccid)
   return {};
 }
 
-CVariant Capabilities()
+// Clear Key is no DRM system (ETSI TS 102 796 annex B.3), and key systems without a DVB CA_System_ID
+// stay unnamed.
+std::vector<std::string> DrmSystemIdsOf(const std::vector<WebKeySystem>& keySystems)
+{
+  std::vector<std::string> ids;
+  for (const WebKeySystem& keySystem : keySystems)
+  {
+    if (keySystem.name == KEY_SYSTEM_WIDEVINE)
+      ids.emplace_back(DRM_SYSTEM_ID_WIDEVINE);
+    else if (keySystem.name == KEY_SYSTEM_PLAYREADY)
+      ids.emplace_back(DRM_SYSTEM_ID_PLAYREADY);
+  }
+  return ids;
+}
+
+CVariant DrmSystemStatus(const std::string& id, int status)
+{
+  CVariant system(CVariant::VariantTypeObject);
+  system["DRMSystem"] = id;
+  system["DRMSystemIDs"] = EmptyArray();
+  system["DRMSystemIDs"].push_back(id);
+  system["status"] = status;
+  return system;
+}
+
+// "+DRM" says that the XML capabilities have a <drm> element (ETSI TS 102 796 table 13).
+CVariant Capabilities(bool drm)
 {
   CVariant c(CVariant::VariantTypeObject);
   c["optionStrings"] = EmptyArray();
-  c["optionStrings"].push_back("+DRM");
+  if (drm)
+    c["optionStrings"].push_back("+DRM");
   c["profileNameFragments"] = EmptyArray();
   c["profileNameFragments"].push_back("+TRICKMODE");
   c["parentalSchemes"] = EmptyArray();
@@ -440,7 +474,6 @@ const std::map<std::string, CVariant>& StaticResults()
       {"ParentalControl.getPINLength", 4},
       {"ParentalControl.verifyPIN", false},
       {"ParentalControl.requestApproval", false},
-      {"Configuration.getCapabilities", Capabilities()},
       {"Configuration.getAudioProfiles", EmptyArray()},
       {"Configuration.getVideoProfiles", EmptyArray()},
       {"Configuration.getVideoDisplayFormats", EmptyArray()},
@@ -456,7 +489,6 @@ const std::map<std::string, CVariant>& StaticResults()
       {"Configuration.getDttNetworkIds", EmptyArray()},
       {"Configuration.getDeviceId", ""},
       {"Configuration.requestAccessToDistinctiveIdentifier", false},
-      {"Drm.getSupportedDRMSystemIDs", EmptyArray()},
       {"Drm.sendDRMMessage", ""},
       {"Drm.canPlayContent", false},
       {"Drm.canRecordContent", false},
@@ -512,11 +544,11 @@ std::string KeyEventScript(int virtualKey, const std::string& type)
 }
 
 // User-Agent for the application's requests, ending with the given browser engine product.
-std::string UserAgent(const std::string& engine)
+std::string UserAgent(const std::string& engine, bool drm)
 {
   // HbbTV token: (capabilities;vendor;model;software version;hardware version;family)
-  return StringUtils::Format("HbbTV/1.6.1 (+DRM;{};{};{};;) Mozilla/5.0 (Linux; SmartTV) {}",
-                             CCompileInfo::GetAppName(), CSysInfo::GetOsName(),
+  return StringUtils::Format("HbbTV/1.6.1 ({};{};{};{};;) Mozilla/5.0 (Linux; SmartTV) {}",
+                             drm ? "+DRM" : "", CCompileInfo::GetAppName(), CSysInfo::GetOsName(),
                              CSysInfo::GetVersionShort(), engine);
 }
 
@@ -592,13 +624,18 @@ std::string PlayerPage(const std::string& url,
 }
 } // unnamed namespace
 
-CPVRGUIHbbTVApplication::CPVRGUIHbbTVApplication(std::string url)
+CPVRGUIHbbTVApplication::CPVRGUIHbbTVApplication(std::string url,
+                                                 bool encryptedMedia,
+                                                 std::vector<WebKeySystem> keySystems)
   : m_url(std::move(url)),
     m_secret(KODI::UTILITY::RandomToken()),
+    m_encryptedMedia(encryptedMedia),
+    m_drmInUserAgent(encryptedMedia && !DrmSystemIdsOf(keySystems).empty()),
     m_planeWidth(APP_PLANE_WIDTH),
     m_planeHeight(APP_PLANE_HEIGHT),
     m_keyPolicy(*this),
-    m_keyRouter(m_keyPolicy)
+    m_keyRouter(m_keyPolicy),
+    m_keySystems(std::move(keySystems))
 {
 }
 
@@ -606,11 +643,19 @@ WebViewSetup CPVRGUIHbbTVApplication::Setup(const std::string& storageProfile,
                                             const WebViewSetup& webApp)
 {
   const bool viewport = webApp.viewportWidth > 0 && webApp.viewportHeight > 0;
+  bool drmInUserAgent = false;
 
   WebViewSetup setup;
+  {
+    std::unique_lock lock(m_critSection);
+    m_encryptedMedia = m_encryptedMedia && webApp.encryptedMedia;
+    m_drmInUserAgent = m_drmInUserAgent && m_encryptedMedia;
+    setup.encryptedMedia = m_encryptedMedia;
+    drmInUserAgent = m_drmInUserAgent;
+  }
   setup.storageProfile = storageProfile;
-  setup.userAgent =
-      webApp.userAgent.empty() ? UserAgent(Views().GetEngineProduct()) : webApp.userAgent;
+  setup.userAgent = webApp.userAgent.empty() ? UserAgent(Views().GetEngineProduct(), drmInUserAgent)
+                                             : webApp.userAgent;
   setup.loadHeaders.emplace_back("Accept", ACCEPT_HEADER);
   setup.viewportWidth =
       viewport ? webApp.viewportWidth : static_cast<unsigned int>(APP_PLANE_WIDTH);
@@ -642,6 +687,45 @@ WebViewId CPVRGUIHbbTVApplication::View() const
 {
   std::unique_lock lock(m_critSection);
   return m_view;
+}
+
+std::optional<std::vector<WebKeySystem>> CPVRGUIHbbTVApplication::ReportedKeySystems() const
+{
+  std::unique_lock lock(m_critSection);
+  if (!m_keySystemsReported)
+    return {};
+  return m_keySystems;
+}
+
+std::vector<std::string> CPVRGUIHbbTVApplication::DrmSystemIds() const
+{
+  std::unique_lock lock(m_critSection);
+  if (!m_encryptedMedia)
+    return {};
+  return DrmSystemIdsOf(m_keySystems);
+}
+
+void CPVRGUIHbbTVApplication::OnViewKeySystems(WebViewId view,
+                                               const std::vector<WebKeySystem>& keySystems)
+{
+  const std::vector<std::string> before = DrmSystemIds();
+  {
+    std::unique_lock lock(m_critSection);
+    m_keySystems = keySystems;
+    m_keySystemsReported = true;
+  }
+  const std::vector<std::string> after = DrmSystemIds();
+
+  for (const std::string& id : before)
+  {
+    if (std::ranges::find(after, id) == after.end())
+      RunScript(EventScript("DRMSystemStatusChange", DrmSystemStatus(id, DRM_STATUS_UNKNOWN)));
+  }
+  for (const std::string& id : after)
+  {
+    if (std::ranges::find(before, id) == before.end())
+      RunScript(EventScript("DRMSystemStatusChange", DrmSystemStatus(id, DRM_STATUS_READY)));
+  }
 }
 
 void CPVRGUIHbbTVApplication::RunScript(const std::string& script) const
@@ -847,6 +931,18 @@ bool CPVRGUIHbbTVApplication::HandleMethod(const std::string& method,
     }
     Views().SetViewVisible(View(), shown);
     return false;
+  }
+  if (method == "Configuration.getCapabilities")
+  {
+    result = Capabilities(!DrmSystemIds().empty());
+    return true;
+  }
+  if (method == "Drm.getSupportedDRMSystemIDs")
+  {
+    result = EmptyArray();
+    for (const std::string& id : DrmSystemIds())
+      result.push_back(DrmSystemStatus(id, DRM_STATUS_READY));
+    return true;
   }
   if (method == "Manager.getKeyValues")
   {

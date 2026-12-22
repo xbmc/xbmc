@@ -102,6 +102,8 @@ private:
   std::map<uint8_t, std::vector<CPVRHbbTVApplication>> m_sections;
   KODI::WEB::WebViewId m_view{KODI::WEB::INVALID_WEB_VIEW};
   std::shared_ptr<CPVRGUIHbbTVApplication> m_application;
+  //! What the last application's documents reported, expected of the next one's
+  std::vector<KODI::WEB::WebKeySystem> m_keySystems;
 };
 
 } // namespace PVR
