@@ -383,6 +383,20 @@ std::shared_ptr<CPVRChannelGroupMember> FindByCcid(const std::string& ccid)
   return {};
 }
 
+// ORB takes a refused current channel for a broadcast-independent application
+bool IsCurrentChannelRequest(const std::string& method)
+{
+  return method == "Broadcast.getCurrentChannel" || method == "Broadcast.getCurrentChannelForEvent";
+}
+
+bool IsPlayingChannel(const CPVRChannelGroupMember& member)
+{
+  const auto playing =
+      CServiceBroker::GetPVRManager().PlaybackState()->GetPlayingChannelGroupMember();
+  return playing && playing->Channel()->ClientID() == member.Channel()->ClientID() &&
+         playing->Channel()->UniqueID() == member.Channel()->UniqueID();
+}
+
 // Clear Key is no DRM system (ETSI TS 102 796 annex B.3), and key systems without a DVB CA_System_ID
 // stay unnamed.
 std::vector<std::string> DrmSystemIdsOf(const std::vector<WebKeySystem>& keySystems)
@@ -449,7 +463,6 @@ const std::map<std::string, CVariant>& StaticResults()
   static const std::map<std::string, CVariant> results = {
       {"Broadcast.setChannelToTriplet", 0},
       {"Broadcast.setChannelToDsd", 0},
-      {"Broadcast.setChannelToNull", CHANNEL_CHANGE_OK},
       {"Broadcast.getProgrammes", EmptyArray()},
       {"Broadcast.getPrivateAudioComponent", CVariant()},
       {"Broadcast.getPrivateVideoComponent", CVariant()},
@@ -773,7 +786,7 @@ void CPVRGUIHbbTVApplication::ApplyBroadcastPresentation() const
   {
     std::unique_lock lock(m_critSection);
     videoWindow = m_videoWindow;
-    released = m_presentationSuspended || m_videoLayerHeld;
+    released = m_presentationSuspended || m_videoLayerHeld || m_serviceDeselected;
   }
   m_presentBroadcast(videoWindow, released);
 }
@@ -842,9 +855,11 @@ void CPVRGUIHbbTVApplication::SetPresentationSuspended(bool suspended)
 {
   CLog::Log(LOGDEBUG, "HbbTV bridge: broadcast presentation {}",
             suspended ? "suspended" : "resumed");
+  bool deselected = false;
   {
     std::unique_lock lock(m_critSection);
     m_presentationSuspended = suspended;
+    deselected = m_serviceDeselected;
   }
   if (suspended)
   {
@@ -855,7 +870,46 @@ void CPVRGUIHbbTVApplication::SetPresentationSuspended(bool suspended)
 
   OfferVideoLayer(false);
   ApplyBroadcastPresentation();
-  NotifyBroadcastPresenting();
+  if (!deselected)
+    NotifyBroadcastPresenting();
+}
+
+void CPVRGUIHbbTVApplication::DeselectService()
+{
+  CLog::Log(LOGDEBUG, "HbbTV bridge: the application leaves the broadcast service");
+  {
+    std::unique_lock lock(m_critSection);
+    m_serviceDeselected = true;
+  }
+  ApplyBroadcastPresentation();
+}
+
+bool CPVRGUIHbbTVApplication::SelectServiceAgain(bool present)
+{
+  bool suspended = false;
+  {
+    std::unique_lock lock(m_critSection);
+    if (!m_serviceDeselected)
+      return false;
+    m_serviceDeselected = false;
+    suspended = m_presentationSuspended;
+  }
+  CLog::Log(LOGDEBUG, "HbbTV bridge: the application selects the broadcast service again");
+  // The polyfill takes the selected channel as current on this event, ahead of its status.
+  RunScript(EventScript("TransitionedToBroadcastRelated", CVariant(CVariant::VariantTypeObject)));
+  if (!present)
+    return true;
+
+  ApplyBroadcastPresentation();
+  if (!suspended)
+    NotifyBroadcastPresenting();
+  return true;
+}
+
+bool CPVRGUIHbbTVApplication::ServiceDeselected() const
+{
+  std::unique_lock lock(m_critSection);
+  return m_serviceDeselected;
 }
 
 bool CPVRGUIHbbTVApplication::HandleMethod(const std::string& method,
@@ -863,7 +917,7 @@ bool CPVRGUIHbbTVApplication::HandleMethod(const std::string& method,
                                            CVariant& result,
                                            bool& known)
 {
-  if (method == "Broadcast.getCurrentChannel" || method == "Broadcast.getCurrentChannelForEvent")
+  if (IsCurrentChannelRequest(method))
   {
     result = ChannelToVariant(
         CServiceBroker::GetPVRManager().PlaybackState()->GetPlayingChannelGroupMember());
@@ -879,16 +933,29 @@ bool CPVRGUIHbbTVApplication::HandleMethod(const std::string& method,
   if (method == "Broadcast.setChannelToCcid")
   {
     const auto member = FindByCcid(params["ccid"].asString());
-    if (member && CServiceBroker::GetPVRManager().Get<PVR::GUI::Playback>().SwitchToChannel(
-                      CFileItem(member)))
+    if (!member)
+      result = CHANNEL_STATUS_UNKNOWN_CHANNEL;
+    else if (const bool playing = IsPlayingChannel(*member); SelectServiceAgain(playing) && playing)
+      result = CHANNEL_CHANGE_OK;
+    else if (CServiceBroker::GetPVRManager().Get<PVR::GUI::Playback>().SwitchToChannel(
+                 CFileItem(member)))
       result = CHANNEL_CHANGE_OK;
     else
       result = CHANNEL_STATUS_UNKNOWN_CHANNEL;
     return true;
   }
+  if (method == "Broadcast.setChannelToNull")
+  {
+    DeselectService();
+    result = CHANNEL_CHANGE_OK;
+    return true;
+  }
   if (method == "Broadcast.getComponents")
   {
-    result = Components(static_cast<int>(params["type"].asInteger(COMPONENT_TYPE_ALL)));
+    if (ServiceDeselected())
+      result = EmptyArray();
+    else
+      result = Components(static_cast<int>(params["type"].asInteger(COMPONENT_TYPE_ALL)));
     return true;
   }
   if (method == "Broadcast.setVideoRectangle")
@@ -1063,7 +1130,9 @@ std::string CPVRGUIHbbTVApplication::OnViewPageRequest(WebViewId view, const std
     const std::string method = request["method"].asString();
     CVariant result;
     bool known = true;
-    if (HandleMethod(method, request["params"], result, known))
+    if (IsCurrentChannelRequest(method) && ServiceDeselected())
+      response["error"] = "SecurityError";
+    else if (HandleMethod(method, request["params"], result, known))
       response["result"] = result;
     if (known)
       CLog::Log(LOGDEBUG, "HbbTV bridge: {}", method);
@@ -1186,12 +1255,16 @@ void CPVRGUIHbbTVApplication::ResetPresentation(bool viewGone)
 {
   {
     std::unique_lock lock(m_critSection);
-    if (m_videoWindow.IsEmpty() && !m_presentationSuspended && !(viewGone && m_videoLayerHeld))
+    if (m_videoWindow.IsEmpty() && !m_presentationSuspended &&
+        !(viewGone && (m_videoLayerHeld || m_serviceDeselected)))
       return;
     m_videoWindow = CRect();
     m_presentationSuspended = false;
     if (viewGone)
+    {
       m_videoLayerHeld = false;
+      m_serviceDeselected = false;
+    }
   }
   if (!viewGone)
     OfferVideoLayer(false);

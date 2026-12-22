@@ -144,6 +144,9 @@ private:
                     bool& known);
   void SetVideoRectangle(float x, float y, float width, float height);
   void SetPresentationSuspended(bool suspended);
+  void DeselectService();
+  bool SelectServiceAgain(bool present);
+  bool ServiceDeselected() const;
   void NotifyBroadcastPresenting() const;
   void ApplyBroadcastPresentation() const;
   void ResetPresentation(bool viewGone);
@@ -182,6 +185,8 @@ private:
   bool m_presentationSuspended{false};
   // The application's media holds Kodi's video layer, which the broadcast takes back once left.
   bool m_videoLayerHeld{false};
+  // The application left the broadcast service (setChannel(null)) and runs without it.
+  bool m_serviceDeselected{false};
   std::vector<KODI::WEB::WebKeySystem> m_keySystems;
   bool m_keySystemsReported{false};
 };

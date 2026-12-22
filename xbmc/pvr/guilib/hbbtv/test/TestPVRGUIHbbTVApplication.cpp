@@ -797,6 +797,43 @@ TEST_F(TestPVRGUIHbbTVVideoLayer, AnApplicationThatWentPresentsTheBroadcastAtOnc
   EXPECT_EQ(*m_events, (Events{"released", "granted", "withdrawn", "presented"}));
 }
 
+TEST_F(TestPVRGUIHbbTVVideoLayer, AnApplicationThatLeavesTheServiceHasNoBroadcast)
+{
+  Record();
+
+  EXPECT_EQ(Request(R"({"method":"Broadcast.setChannelToNull","params":{}})"), R"({"result":-1})");
+  EXPECT_EQ(*m_events, Events{"released"});
+  EXPECT_EQ(Request(R"({"method":"Broadcast.getCurrentChannel"})"), R"({"error":"SecurityError"})");
+  EXPECT_EQ(Request(R"({"method":"Broadcast.getCurrentChannelForEvent"})"),
+            R"({"error":"SecurityError"})");
+  EXPECT_EQ(Request(R"({"method":"Broadcast.getComponents","params":{"type":-1}})"),
+            R"({"result":[]})");
+}
+
+// ORB releases its video/broadcast object, which ends the suspension, after leaving the service
+TEST_F(TestPVRGUIHbbTVVideoLayer, TheBroadcastStaysReleasedWithoutTheService)
+{
+  Record();
+  Suspend();
+
+  Request(R"({"method":"Broadcast.setChannelToNull","params":{}})");
+  Request(R"({"method":"Broadcast.setPresentationSuspended",
+              "params":{"presentationSuspended":false}})");
+  m_backend->m_observer->OnViewNewDocument(m_view, APP_URL);
+  EXPECT_EQ(*m_events, (Events{"released", "granted", "released", "withdrawn", "released"}));
+  EXPECT_EQ(Request(R"({"method":"Broadcast.getCurrentChannel"})"), R"({"error":"SecurityError"})");
+}
+
+TEST_F(TestPVRGUIHbbTVVideoLayer, AnApplicationThatWentWithoutTheServicePresentsTheBroadcast)
+{
+  Record();
+  Request(R"({"method":"Broadcast.setChannelToNull","params":{}})");
+
+  Views().CloseView(m_view);
+  m_application->ResetBroadcastPresentation();
+  EXPECT_EQ(*m_events, (Events{"released", "presented"}));
+}
+
 TEST_F(TestPVRGUIHbbTVApplication, AnApplicationEndsWithItsChannelWhereNoAITSignalledIt)
 {
   CPVRHbbTV hbbtv;
