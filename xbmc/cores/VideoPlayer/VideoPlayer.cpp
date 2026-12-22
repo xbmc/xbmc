@@ -5244,7 +5244,9 @@ void CVideoPlayer::FlushBuffers(const double pts,
     auto msg = std::make_shared<CDVDMsgGeneralSynchronize>(1s, SYNCSOURCE_AUDIO | SYNCSOURCE_VIDEO);
     m_VideoPlayerAudio->SendMessage(msg, 1);
     m_VideoPlayerVideo->SendMessage(msg, 1);
-    msg->Wait(m_bStop, 0);
+    // neither answers before its stream has been opened, as when a DVD is resumed
+    if (m_VideoPlayerAudio->IsInited() || m_VideoPlayerVideo->IsInited())
+      msg->Wait(m_bStop, 0);
 
     // purge any pending PLAYER_STARTED messages
     m_messenger.Flush(CDVDMsg::PLAYER_STARTED);
