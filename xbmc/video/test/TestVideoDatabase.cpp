@@ -2973,23 +2973,25 @@ TEST_F(TestVideoDatabase, AddingAnotherMoviesFileAsAVersionStoresItsArtAndStream
 
 TEST_F(TestVideoDatabase, RevertingAPlaylistMovesItsMovieToTheDisc)
 {
-  const std::string disc{"/movies/Film/BDMV/index.bdmv"};
-  const int idMovie{AddMovie(URIUtils::GetBlurayPlaylistPath(disc, 800))};
-  ASSERT_GT(idMovie, 0);
-  const int idPlaylistFile{m_db.GetFileIdByMovie(idMovie)};
-  const std::vector<KODI::VIDEO::DiscPlaylist> playlists{{.playlist = 800,
-                                                          .idFile = idPlaylistFile,
-                                                          .mediaType = VideoDbContentType::MOVIES,
-                                                          .idMedia = idMovie,
-                                                          .itemType = VideoAssetType::VERSION}};
+  for (const std::string disc :
+       {"/movies/Film/BDMV/index.bdmv", "/movies/Other/VIDEO_TS/VIDEO_TS.IFO"})
+  {
+    SCOPED_TRACE(disc);
+    const int idMovie{AddMovie(URIUtils::GetDiscTitlePath(disc, 80))};
+    ASSERT_GT(idMovie, 0);
+    const int idPlaylistFile{m_db.GetFileIdByMovie(idMovie)};
+    const auto playlists{m_db.GetPlaylistsByPath(URIUtils::GetDiscTitlePath(disc))};
+    ASSERT_EQ(1u, playlists.size());
+    EXPECT_EQ(80, playlists[0].playlist);
 
-  std::vector<CVideoDatabase::PlaylistRevert> reverted;
-  ASSERT_EQ(CVideoDatabase::PlaylistRevertResult::DONE,
-            m_db.RevertPlaylistsToDisc(disc, playlists, reverted));
-  ASSERT_EQ(1u, reverted.size());
-  EXPECT_EQ(idMovie, reverted[0].details.m_iDbId);
-  EXPECT_EQ(idPlaylistFile, reverted[0].oldIdFile);
-  EXPECT_EQ(disc, reverted[0].details.m_strFileNameAndPath);
+    std::vector<CVideoDatabase::PlaylistRevert> reverted;
+    ASSERT_EQ(CVideoDatabase::PlaylistRevertResult::DONE,
+              m_db.RevertPlaylistsToDisc(disc, playlists, reverted));
+    ASSERT_EQ(1u, reverted.size());
+    EXPECT_EQ(idMovie, reverted[0].details.m_iDbId);
+    EXPECT_EQ(idPlaylistFile, reverted[0].oldIdFile);
+    EXPECT_EQ(disc, reverted[0].details.m_strFileNameAndPath);
+  }
 }
 
 TEST_F(TestVideoDatabase, APlayedItemMovesToTheFileItWasPlayedFromOnlyWhenThatChanged)
@@ -3264,6 +3266,33 @@ TEST_F(TestVideoDatabase, ExtrasOnADiscAreItsPlaylists)
       extras.emplace(playlist.playlist);
   }
   EXPECT_EQ(extras, (std::set<int>{1244, 1245}));
+}
+
+// So that choosing one of them says what has it, and takes it from that
+TEST_F(TestVideoDatabase, TheTitlesOfADvdInUseAreFound)
+{
+  const int idShow{AddTvShow("/tv/Show/")};
+  for (const std::string& disc :
+       {URIUtils::GetDiscPath("/tv/Show/D1/VIDEO_TS/VIDEO_TS.IFO"),
+        URIUtils::GetDiscPath("/tv/Show/D2.iso", URIUtils::ImageDisc::DVD)})
+  {
+    SCOPED_TRACE(disc);
+    const int idEpisode{AddEpisode(idShow, URIUtils::GetDiscTitlePath(disc, 3), 5)};
+    ASSERT_GT(idEpisode, 0);
+    const int idMovie{AddMovie(URIUtils::GetDiscTitlePath(disc, 12))};
+    ASSERT_GT(idMovie, 0);
+    // Played, but nothing in the library has it
+    ASSERT_GT(m_db.AddFile(URIUtils::GetDiscTitlePath(disc, 2)), 0);
+
+    auto titles{m_db.GetPlaylistsByPath(URIUtils::GetDiscTitlePath(disc))};
+    std::ranges::sort(titles, {}, &KODI::VIDEO::DiscPlaylist::playlist);
+    ASSERT_EQ(2u, titles.size());
+    EXPECT_EQ(3, titles[0].playlist);
+    EXPECT_EQ(idEpisode, titles[0].idMedia);
+    EXPECT_EQ("S01E05", titles[0].title);
+    EXPECT_EQ(12, titles[1].playlist);
+    EXPECT_EQ(idMovie, titles[1].idMedia);
+  }
 }
 
 // A name used for both a version and an extra is a type of each kind, so neither is stored with a

@@ -4331,9 +4331,9 @@ std::vector<DiscPlaylist> CVideoDatabase::GetPlaylistsByPath(const std::string& 
 
     while (!m_pDS->eof())
     {
-      const int filenameIndex{m_pDS->fieldIndex("strFilename")};
-      std::string filename{m_pDS->fv(filenameIndex).get_asString()};
-      if (StringUtils::EndsWithNoCase(filename, ".mpls"))
+      std::string titlePath;
+      ConstructPath(titlePath, path, m_pDS->fv("strFilename").get_asString());
+      if (const int playlist{URIUtils::GetDiscTitleFromPath(titlePath)}; playlist >= 0)
       {
         const int idFileIndex{m_pDS->fieldIndex("idFile")};
         const int idEpisodeIndex{m_pDS->fieldIndex("idEpisode")};
@@ -4342,36 +4342,31 @@ std::vector<DiscPlaylist> CVideoDatabase::GetPlaylistsByPath(const std::string& 
         const int idMovie{m_pDS->fv(idMovieIndex).get_asInt()};
         CDateTime dateAdded;
         dateAdded.SetFromDBDateTime(m_pDS->fv("dateAdded").get_asString());
-        filename.erase(filename.size() - 5); // remove extension
-        if (filename.size() == 5)
+        if (idEpisode > 0)
         {
-          if (idEpisode > 0)
-          {
-            if (idMovie > 0)
-              CLog::LogF(LOGWARNING,
-                         "playlist {} of '{}' is claimed by both episode {} and movie {}", filename,
-                         path, idEpisode, idMovie);
+          if (idMovie > 0)
+            CLog::LogF(LOGWARNING, "playlist {} of '{}' is claimed by both episode {} and movie {}",
+                       playlist, path, idEpisode, idMovie);
 
-            const std::string title{StringUtils::Format("S{:02}E{:02}",
-                                                        m_pDS->fv("episodeSeason").get_asInt(),
-                                                        m_pDS->fv("episodeNumber").get_asInt())};
-            playlists.emplace_back(DiscPlaylist{.playlist = std::stoi(filename),
-                                                .idFile = m_pDS->fv(idFileIndex).get_asInt(),
-                                                .mediaType = VideoDbContentType::EPISODES,
-                                                .idMedia = idEpisode,
-                                                .title = title,
-                                                .dateAdded = dateAdded});
-          }
-          else if (idMovie > 0)
-          {
-            playlists.emplace_back(DiscPlaylist{
-                .playlist = std::stoi(filename),
-                .idFile = m_pDS->fv(idFileIndex).get_asInt(),
-                .mediaType = VideoDbContentType::MOVIES,
-                .idMedia = idMovie,
-                .itemType = static_cast<VideoAssetType>(m_pDS->fv("itemType").get_asInt()),
-                .dateAdded = dateAdded});
-          }
+          const std::string title{StringUtils::Format("S{:02}E{:02}",
+                                                      m_pDS->fv("episodeSeason").get_asInt(),
+                                                      m_pDS->fv("episodeNumber").get_asInt())};
+          playlists.emplace_back(DiscPlaylist{.playlist = playlist,
+                                              .idFile = m_pDS->fv(idFileIndex).get_asInt(),
+                                              .mediaType = VideoDbContentType::EPISODES,
+                                              .idMedia = idEpisode,
+                                              .title = title,
+                                              .dateAdded = dateAdded});
+        }
+        else if (idMovie > 0)
+        {
+          playlists.emplace_back(DiscPlaylist{
+              .playlist = playlist,
+              .idFile = m_pDS->fv(idFileIndex).get_asInt(),
+              .mediaType = VideoDbContentType::MOVIES,
+              .idMedia = idMovie,
+              .itemType = static_cast<VideoAssetType>(m_pDS->fv("itemType").get_asInt()),
+              .dateAdded = dateAdded});
         }
       }
       m_pDS->next();

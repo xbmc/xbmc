@@ -4860,8 +4860,9 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
            item.GetVideoInfoTag()->GetMediaType() == KODI::MEDIA::TYPE::VIDEO_VERSION &&
            item.GetProperty(KODI::ITEM::PROPERTY::FORCE_PLAYLIST_SELECTION).asBoolean(false)))
       {
+        // From the disc url, as the path of an image doesn't tell which disc it holds
         usedPlaylists =
-            KODI::VIDEO::LIBRARY::GetPlaylistsByPath(URIUtils::GetDiscTitlePath(item.GetDynPath()));
+            KODI::VIDEO::LIBRARY::GetPlaylistsByPath(URIUtils::GetDiscTitlePath(directory));
 
         // The playlist this item already uses is labelled like any other, but choosing it again
         // is no change and must not go through the reassignment

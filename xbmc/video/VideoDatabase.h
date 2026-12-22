@@ -461,8 +461,8 @@ public:
   bool SetStreamDetailsForFileId(const CStreamDetails& details, int idFile);
 
   /*!
-   * \brief Get all playlists from a single bluray:// path in the database
-   * \param[in] path The bluray:// path
+   * \brief Get all playlists or titles of a disc that are used in the database
+   * \param[in] path The path of the disc's titles (see URIUtils::GetDiscTitlePath)
    * \return vector array of playlist numbers and idFiles
    */
   std::vector<KODI::VIDEO::DiscPlaylist> GetPlaylistsByPath(const std::string& path);
