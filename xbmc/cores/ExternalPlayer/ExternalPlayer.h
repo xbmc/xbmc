@@ -63,7 +63,10 @@ private:
   void GetCustomRegexpReplacers(TiXmlElement *pRootElement, std::vector<std::string>& settings);
   void Process() override;
 
+  void WaitForThread();
+
   CCriticalSection m_processLock; //!< for the player's process, and a stop while it is launched
+  bool m_runsUntilClosed{false}; //!< The player runs and Kodi can't end it
   std::atomic<bool> m_bAbortRequest;
   bool m_bIsPlaying;
   std::chrono::time_point<std::chrono::steady_clock> m_playbackStartTime;
