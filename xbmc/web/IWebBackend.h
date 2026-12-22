@@ -32,6 +32,9 @@ class IWebBackendObserver
 public:
   virtual ~IWebBackendObserver() = default;
 
+  //! The engine started and tells what it can do, before it is ready for views.
+  virtual void OnEngineAbilities(const WebEngineAbilities& abilities) = 0;
+
   virtual void OnViewCreated(WebViewId view) = 0;
   virtual void OnViewUnavailable(WebViewId view, const std::string& reason) = 0;
 
@@ -140,6 +143,10 @@ public:
    */
   virtual void PrepareEngine(CEvent* cancel) = 0;
 
+  //! Start the engine now and return once it is ready or ended, so that the capabilities that
+  //! depend on the engine hold, or once \p cancel is set; returns at once where none does.
+  virtual void AwaitEngine(CEvent& cancel) = 0;
+
   //! Answered with OnViewCreated() or OnViewUnavailable(). The view loads nothing until
   //! LoadUrl(), which comes after OnViewCreated().
   virtual void OpenView(WebViewId view, const WebViewSetup& setup) = 0;
@@ -213,6 +220,13 @@ public:
    * call for the list; empty drops the list
    */
   virtual void SetContentFilterList(const std::string& name, const std::string& file) = 0;
+
+  /*!
+   * \brief The directory the engine loads the Widevine CDM from, empty for none; an engine without
+   * WebCapability::CDM_FROM_KODI loads nothing from it. An engine that runs with another CDM than
+   * the directory holds now ends first, and with it its views; the call returns once it ended.
+   */
+  virtual void SetCdmDirectory(const std::string& directory) = 0;
 };
 
 /*!

@@ -112,7 +112,8 @@ bool WebAppsSupported()
 
 bool WebKeySystemsSupported(const CWebViewManager& manager)
 {
-  return manager.HasCapability(WebCapability::PLATFORM_KEY_SYSTEMS);
+  return manager.HasCapability(WebCapability::PLATFORM_KEY_SYSTEMS) ||
+         manager.HasCapability(WebCapability::CDM_FROM_KODI);
 }
 
 bool WebKeySystemsSupported()

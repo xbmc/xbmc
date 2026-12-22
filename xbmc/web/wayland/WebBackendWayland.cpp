@@ -22,6 +22,7 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/log.h"
+#include "web/WebCdm.h"
 #include "web/WebChannelBody.h"
 #include "web/WebPageGeometry.h"
 #include "web/WebRemoteKeys.h"
@@ -63,6 +64,7 @@ namespace
 constexpr const char* ENGINE_PRODUCT = "AppleWebKit/605.1.15 (KHTML, like Gecko)";
 constexpr const char* DATA_DIRECTORY = "special://profile/webdata";
 constexpr const char* CACHE_DIRECTORY = "special://temp/webcache";
+constexpr const char* ENGINE_REPORT = "special://profile/webengine.json";
 
 // keys pressed with these are shortcuts of Kodi rather than keys of a remote
 constexpr int COMBINATION_MODIFIERS =
@@ -232,6 +234,12 @@ bool CWebBackendWayland::Start(IWebBackendObserver& observer)
              config.physicalWidth, config.physicalHeight, config.refreshMilliHz,
              config.renderDevicePath);
 
+  const std::optional<WebEngineAbilities> reported = LoadEngineAbilities(
+      ENGINE_REPORT, CServiceBroker::GetSettingsComponent()->GetSettings()->GetString(
+                         CSettings::SETTING_WEB_CLIENTCOMMAND));
+  if (reported)
+    CLog::LogF(LOGINFO, "the web engine reported last as {}", reported->engine);
+
   m_observer = &observer;
   m_width = static_cast<float>(config.width);
   m_height = static_cast<float>(config.height);
@@ -251,6 +259,7 @@ bool CWebBackendWayland::Start(IWebBackendObserver& observer)
 
   std::unique_lock lock(m_critSection);
   m_started = true;
+  m_abilities = reported.value_or(WebEngineAbilities{});
   Create();
   return true;
 }
@@ -294,6 +303,7 @@ bool CWebBackendWayland::EndStarted()
 
 bool CWebBackendWayland::HasCapability(WebCapability capability) const
 {
+  std::unique_lock lock(m_critSection);
   switch (capability)
   {
     case WebCapability::PLATFORM_KEY_SYSTEMS:
@@ -301,6 +311,8 @@ bool CWebBackendWayland::HasCapability(WebCapability capability) const
     case WebCapability::STORAGE_PROFILES:
     case WebCapability::INPUT_FROM_KODI:
       return true;
+    case WebCapability::CDM_FROM_KODI:
+      return m_abilities.cdmFromKodi;
   }
   return false;
 }
@@ -325,6 +337,13 @@ void CWebBackendWayland::PrepareEngine(CEvent* cancel)
   StartEngine();
   if (cancel)
     AwaitSettledEngine(lock, *cancel);
+}
+
+void CWebBackendWayland::AwaitEngine(CEvent& cancel)
+{
+  std::unique_lock lock(m_critSection);
+  StartEngine();
+  AwaitSettledEngine(lock, cancel);
 }
 
 // with m_critSection held
@@ -374,9 +393,30 @@ void CWebBackendWayland::StartEngine()
       {"WPE_PLATFORM", "wayland"},
       {"XDG_DATA_HOME", CSpecialProtocol::TranslatePath(DATA_DIRECTORY)},
       {"XDG_CACHE_HOME", CSpecialProtocol::TranslatePath(CACHE_DIRECTORY)}};
+  // the client reads the CDM once, when it starts
+  if (!m_cdmDirectory.empty())
+    env.emplace("KODI_WEB_CDM_DIR", m_cdmDirectory);
+  m_engineCdm = WidevineCdmIn(m_cdmDirectory);
 
   SetEngineState(EngineState::STARTING);
-  m_host->SpawnClient({settings->GetString(CSettings::SETTING_WEB_CLIENTCOMMAND)}, std::move(env));
+  ++m_engineRun;
+  m_abilitiesReported = false;
+  m_engineClient = settings->GetString(CSettings::SETTING_WEB_CLIENTCOMMAND);
+  m_host->SpawnClient({m_engineClient}, std::move(env));
+}
+
+void CWebBackendWayland::SetCdmDirectory(const std::string& directory)
+{
+  std::unique_lock lock(m_critSection);
+  m_cdmDirectory = directory;
+  if (!m_started || m_engine == EngineState::STOPPED || WidevineCdmIn(directory) == m_engineCdm)
+    return;
+
+  CLog::LogF(LOGINFO, "ending the web engine, which started with another Widevine CDM");
+  const unsigned int run = m_engineRun;
+  BeginEngineEnd();
+  m_engineChanged.wait(lock, [this, run]
+                       { return m_engine == EngineState::STOPPED || m_engineRun != run; });
 }
 
 void CWebBackendWayland::OpenView(WebViewId view, const WebViewSetup& setup)
@@ -656,6 +696,19 @@ void CWebBackendWayland::SendContentFilterList(const std::string& name, const st
   }
   m_channel.SetContentFilterList(
       name, std::string_view(reinterpret_cast<const char*>(rules.data()), rules.size()));
+}
+
+void CWebBackendWayland::OnEngineAbilities(const WebEngineAbilities& abilities)
+{
+  std::string client;
+  {
+    std::unique_lock lock(m_critSection);
+    m_abilities = abilities;
+    m_abilitiesReported = true;
+    client = m_engineClient;
+  }
+  SaveEngineAbilities(ENGINE_REPORT, client, abilities);
+  m_observer->OnEngineAbilities(abilities);
 }
 
 void CWebBackendWayland::OnViewCreated(WebViewId view)
@@ -1210,10 +1263,20 @@ void CWebBackendWayland::ReportViewsEnded(const std::map<WebViewId, bool>& views
 void CWebBackendWayland::OnBridgeReady()
 {
   std::unique_lock lock(m_critSection);
-  if (m_engine != EngineState::STARTING)
+  // after the messages the engine sent before, its abilities among them
+  PostTask([this, run = m_engineRun]() { SetEngineReady(run); });
+}
+
+void CWebBackendWayland::SetEngineReady(unsigned int run)
+{
+  std::unique_lock lock(m_critSection);
+  if (m_engine != EngineState::STARTING || m_engineRun != run)
     return;
 
   CLog::LogF(LOGINFO, "the web engine is ready");
+  const bool reported = std::exchange(m_abilitiesReported, true);
+  if (!reported)
+    m_abilities = {};
   SetEngineState(EngineState::READY);
   for (BridgeMessage& message : m_pending)
     m_host->BridgeSend(std::move(message));
@@ -1221,14 +1284,20 @@ void CWebBackendWayland::OnBridgeReady()
   for (const std::string& profile : m_clears)
     m_channel.ClearStorage(profile);
   m_engineChanged.notifyAll();
+  const std::map<std::string, std::string> lists = m_filterLists;
+  const std::string client = m_engineClient;
+  lock.unlock();
 
-  // read off the host's thread; a view that names a list waits in the engine until it comes
-  PostTask(
-      [this, lists = m_filterLists]()
-      {
-        for (const auto& [name, file] : lists)
-          SendContentFilterList(name, file);
-      });
+  if (!reported)
+  {
+    CLog::LogF(LOGWARNING, "the web engine did not tell what it can do");
+    SaveEngineAbilities(ENGINE_REPORT, client, {});
+    m_observer->OnEngineAbilities({});
+  }
+
+  // a view that names a list waits in the engine until it comes
+  for (const auto& [name, file] : lists)
+    SendContentFilterList(name, file);
 }
 
 void CWebBackendWayland::OnBridgeViewBound(uint32_t view, CWaylandSurface& surface)

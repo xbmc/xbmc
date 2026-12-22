@@ -93,6 +93,7 @@ private:
   void ShowView(bool shown);
   bool AwaitContentFilterLists(const std::vector<std::string>& lists);
   void EndContentFilterListWait();
+  void PrepareCdm(const std::string& profile, const WebViewSetup& setup);
 
   std::unique_ptr<CProcessInfo> m_processInfo;
   std::shared_ptr<CWebViewManager> m_manager;

@@ -2,6 +2,7 @@ set(SOURCES TestContentFilterLists.cpp
             TestContentRuleMatcher.cpp
             TestContentRules.cpp
             TestWebApp.cpp
+            TestWebCdm.cpp
             TestWebChannel.cpp
             TestWebKeyRouter.cpp
             TestWebKeySystems.cpp

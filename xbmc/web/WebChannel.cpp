@@ -416,6 +416,19 @@ std::optional<CVariant> ReceiveFilterListProgress(CReader& reader,
   return {};
 }
 
+std::optional<CVariant> ReceiveEngineAbilities(CReader& reader,
+                                               WebRequestId,
+                                               IWebBackendObserver& observer)
+{
+  WebEngineAbilities abilities;
+  abilities.engine = reader.String("engine");
+  abilities.encryptedMedia = reader.Bool("encryptedMedia");
+  abilities.cdmFromKodi = reader.Bool("cdmFromKodi");
+  if (!reader.Failed())
+    observer.OnEngineAbilities(abilities);
+  return {};
+}
+
 struct Operation
 {
   std::string_view kind;
@@ -423,7 +436,8 @@ struct Operation
   Handler handler;
 };
 
-constexpr std::array<Operation, 17> OPERATIONS{{
+constexpr std::array<Operation, 18> OPERATIONS{{
+    {KIND_EVENT, "engine.abilities", ReceiveEngineAbilities},
     {KIND_EVENT, "view.created", ReceiveViewCreated},
     {KIND_EVENT, "view.unavailable", ReceiveViewUnavailable},
     {KIND_EVENT, "view.closed", ReceiveViewClosed},

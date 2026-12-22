@@ -43,6 +43,11 @@ public:
 class CRecordingObserver : public IWebBackendObserver
 {
 public:
+  void OnEngineAbilities(const WebEngineAbilities& abilities) override
+  {
+    m_calls.push_back(fmt::format("abilities {} {} {}", abilities.engine, abilities.encryptedMedia,
+                                  abilities.cdmFromKodi));
+  }
   void OnViewCreated(WebViewId view) override
   {
     m_calls.push_back(fmt::format("created {}", view));
@@ -292,6 +297,16 @@ struct IncomingCase
 };
 
 const std::vector<IncomingCase> INCOMING = {
+    {R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
+        "encryptedMedia":true,"cdmFromKodi":true}})",
+     {},
+     "abilities WPE WebKit 2.54.5 true true",
+     ""},
+    {R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
+        "encryptedMedia":false,"cdmFromKodi":false}})",
+     {},
+     "abilities WPE WebKit 2.54.5 false false",
+     ""},
     {R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":3}})", {}, "created 3", ""},
     {R"({"v":1,"k":"ev","id":0,"op":"view.unavailable","b":{"view":3,"reason":"no engine"}})",
      {},
@@ -379,6 +394,12 @@ const std::vector<std::string> INVALID = {
     R"({"v":1,"k":"ev","id":0,"op":"navigation.title","b":{"view":3,"title":null}})",
     R"({"v":1,"k":"ev","id":0,"op":"media.state","b":{"view":3,"video":true,"audio":false}})",
     R"({"v":1,"k":"ev","id":0,"op":"filter.prepared","b":{"name":"easylist"}})",
+    R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
+        "encryptedMedia":true}})",
+    R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
+        "encryptedMedia":1,"cdmFromKodi":true}})",
+    R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"encryptedMedia":true,
+        "cdmFromKodi":true}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":0}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":-1}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":"3"}})",

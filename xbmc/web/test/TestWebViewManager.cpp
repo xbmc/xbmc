@@ -120,6 +120,19 @@ public:
   bool m_running{false};
 };
 
+//! Ends the running engine at each hand-over of the CDM, as the Wayland backend ends an engine
+//! started without the CDM that is installed
+class CCdmEndsEngineBackend : public CEngineLogBackend
+{
+public:
+  void SetCdmDirectory(const std::string& directory) override
+  {
+    CEngineLogBackend::SetCdmDirectory(directory);
+    if (m_running)
+      EndEngine();
+  }
+};
+
 class TestWebViewManager : public ::testing::Test
 {
 protected:
@@ -869,6 +882,13 @@ TEST_F(TestWebViewManager, OpensTheViewsHeldForAClearOnceTheNextEngineAnswersIt)
 
   EXPECT_TRUE(backend->m_opened.contains(view)) << ::testing::PrintToString(backend->m_log);
   EXPECT_EQ(backend->m_cleared, std::vector<std::string>{"webapp.test"});
+}
+
+TEST_F(TestWebViewManager, HandsOverTheCdmBeforeTheClearsLeftFromTheLastRun)
+{
+  m_manager.ClearStorage("webapp.test");
+  const CCdmEndsEngineBackend* backend = Restart<CCdmEndsEngineBackend>();
+  EXPECT_EQ(backend->m_log, std::vector<std::string>{CEngineLogBackend::CLEAR + "webapp.test"});
 }
 
 TEST(TestWebStorageProfileKey, DiffersBetweenNamesAndKodiProfiles)

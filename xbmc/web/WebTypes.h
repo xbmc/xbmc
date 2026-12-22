@@ -47,6 +47,21 @@ enum class WebCapability
   //! pages may get key systems of the platform's DRM, such as Widevine on Android; each document
   //! reports those it can use, see CWebViewManager::GetViewKeySystems()
   PLATFORM_KEY_SYSTEMS,
+  //! the engine decrypts with the Widevine CDM Kodi installs, see IWebBackend::SetCdmDirectory();
+  //! where the engine tells it when it starts, known once it started, see IWebBackend::AwaitEngine()
+  CDM_FROM_KODI,
+};
+
+/*!
+ * What an engine that runs as a process of its own reports it can do when it starts.
+ */
+struct WebEngineAbilities
+{
+  std::string engine; //!< the engine and its version, such as "WPE WebKit 2.54.5"
+  bool encryptedMedia{false}; //!< pages have the API of encrypted media
+  bool cdmFromKodi{false}; //!< see WebCapability::CDM_FROM_KODI
+
+  bool operator==(const WebEngineAbilities&) const = default;
 };
 
 /*!

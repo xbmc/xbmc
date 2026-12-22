@@ -81,6 +81,7 @@ public:
   WINDOWING::PageSource GetPageSource() const override;
   std::string GetEngineProduct() const override;
   void PrepareEngine(CEvent* cancel) override;
+  void AwaitEngine(CEvent& cancel) override;
   void StopEngine();
   void OpenView(WebViewId view, const WebViewSetup& setup) override;
   void CloseView(WebViewId view) override;
@@ -101,6 +102,7 @@ public:
                              const std::optional<WebResource>& resource) override;
   void ClearStorage(const std::string& profile) override;
   void SetContentFilterList(const std::string& name, const std::string& file) override;
+  void SetCdmDirectory(const std::string& directory) override {}
 
   // KEYBOARD::IKeyboardEventHandler
   bool OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& key, bool pressed) override;

@@ -1,4 +1,5 @@
 set(SOURCES WebApp.cpp
+            WebCdm.cpp
             WebChannel.cpp
             WebKeyRouter.cpp
             WebKeySystems.cpp
@@ -11,6 +12,7 @@ set(HEADERS IWebBackend.h
             IWebKeyPolicy.h
             IWebViewOwner.h
             WebApp.h
+            WebCdm.h
             WebChannel.h
             WebKeyRouter.h
             WebKeySystems.h

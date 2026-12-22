@@ -69,6 +69,7 @@ public:
  * - ev filter.list: name, rules (body); ev filter.remove: name
  *
  * The engine to Kodi, "id" of a "req" being its WebRequestId:
+ * - ev engine.abilities: engine, encryptedMedia, cdmFromKodi (WebEngineAbilities)
  * - ev view.created, view.closed, input.held: view
  * - ev view.unavailable: view, reason
  * - ev navigation.document, navigation.url: view, url

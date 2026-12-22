@@ -74,6 +74,7 @@ public:
   WINDOWING::PageSource GetPageSource() const override;
   std::string GetEngineProduct() const override;
   void PrepareEngine(CEvent* cancel) override;
+  void AwaitEngine(CEvent& cancel) override;
   void OpenView(WebViewId view, const WebViewSetup& setup) override;
   void CloseView(WebViewId view) override;
   void SetViewVisible(WebViewId view, std::shared_ptr<WINDOWING::IPageLayer> layer) override;
@@ -94,6 +95,7 @@ public:
   void ClearStorage(const std::string& profile) override;
   void ResumeStorageClears() override;
   void SetContentFilterList(const std::string& name, const std::string& file) override;
+  void SetCdmDirectory(const std::string& directory) override;
 
 private:
   enum class EngineState
@@ -106,6 +108,7 @@ private:
   };
 
   // implementation of IWebBackendObserver, for the channel's calls
+  void OnEngineAbilities(const WebEngineAbilities& abilities) override;
   void OnViewCreated(WebViewId view) override;
   void OnViewUnavailable(WebViewId view, const std::string& reason) override;
   void OnViewClosed(WebViewId view) override;
@@ -182,6 +185,7 @@ private:
   void SetEngineState(EngineState state);
   void AwaitSettledEngine(std::unique_lock<CCriticalSection>& lock, CEvent& cancel);
   void StartEngine();
+  void SetEngineReady(unsigned int run);
   void SendContentFilterList(const std::string& name, const std::string& file);
   std::map<WebViewId, bool> EndEngine();
   void ReportViewsEnded(const std::map<WebViewId, bool>& views);
@@ -216,6 +220,13 @@ private:
   EngineState m_engine{EngineState::STOPPED};
   //! Set while m_engine is neither starting nor ending, for waits that may end on an event too
   CEvent m_engineSettled{true, true};
+  //! Counts the engines started, so that a late ready of an engine that ended is told apart
+  unsigned int m_engineRun{0};
+  //! What the engine reported last, kept across Kodi runs; none before any did
+  WebEngineAbilities m_abilities;
+  bool m_abilitiesReported{false};
+  //! The command that started the engine, which the kept report belongs to
+  std::string m_engineClient;
   //! What Kodi sent before the engine was ready, sent once it is
   std::vector<WAYLANDHOST::BridgeMessage> m_pending;
   //! Storage profiles to clear that no engine reported cleared yet, sent to every engine ready
@@ -240,6 +251,10 @@ private:
   std::map<WebViewId, CRect> m_pointerAreas;
   //! The files of the shared content filter lists, sent to every engine started
   std::map<std::string, std::string> m_filterLists;
+  //! The directory of the Widevine CDM an engine started now loads, see SetCdmDirectory()
+  std::string m_cdmDirectory;
+  //! The CDM the running engine loaded, see WidevineCdmIn()
+  std::string m_engineCdm;
 
   // on the thread of Kodi's input only
   WebViewId m_keyView{INVALID_WEB_VIEW};

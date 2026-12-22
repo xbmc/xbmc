@@ -18,6 +18,7 @@
 #include "cores/DataCacheCore.h"
 #include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "cores/VideoPlayer/Process/ProcessInfo.h"
+#include "dialogs/GUIDialogBusy.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "dialogs/GUIDialogProgress.h"
 #include "guilib/GUIComponent.h"
@@ -28,13 +29,19 @@
 #include "input/actions/ActionIDs.h"
 #include "input/keyboard/Key.h"
 #include "input/keyboard/KeyboardStat.h"
+#include "interfaces/generic/ScriptInvocationManager.h"
 #include "messaging/ApplicationMessenger.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
+#include "threads/Event.h"
+#include "threads/IRunnable.h"
 #include "utils/StringUtils.h"
+#include "utils/URIUtils.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
 #include "web/WebApp.h"
+#include "web/WebCdm.h"
+#include "web/WebKeySystems.h"
 #include "web/WebRemoteKeys.h"
 #include "web/WebViewManager.h"
 #include "web/filters/ContentFilterLists.h"
@@ -43,8 +50,11 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <mutex>
+#include <string>
 #include <utility>
+#include <vector>
 
 using namespace KODI::WEB;
 
@@ -77,6 +87,56 @@ bool ViewSetupFor(const std::string& profile, WebViewSetup& setup)
   }
   return true;
 }
+
+// inputstreamhelper's Widevine check, if any, run to its end, then the CDM installed now handed to
+// the backend, which may wait for an engine with another CDM to end. Whether the engine takes the
+// CDM from Kodi is known once it started.
+class CCdmStep : public IRunnable
+{
+public:
+  CCdmStep(std::shared_ptr<CWebViewManager> manager, ADDON::AddonPtr helper, std::string webapp)
+    : m_manager(std::move(manager)),
+      m_helper(std::move(helper)),
+      m_webapp(std::move(webapp))
+  {
+    if (!m_helper)
+      return;
+    m_script = m_helper->LibPath();
+    m_arguments = {URIUtils::GetFileName(m_script), "check_inputstream", "mpd",
+                   KEY_SYSTEM_WIDEVINE};
+  }
+
+  void Run() override
+  {
+    if (m_helper)
+    {
+      m_manager->AwaitEngine(m_cancelled);
+      if (!m_cancelled.Signaled() && m_manager->HasCapability(WebCapability::CDM_FROM_KODI))
+      {
+        CLog::Log(LOGINFO, "CWebPlayer: {} checks the Widevine CDM for {}", INPUTSTREAMHELPER,
+                  m_webapp);
+        CScriptInvocationManager::GetInstance().ExecuteSync(m_script, m_helper, m_arguments);
+      }
+    }
+    m_manager->UpdateCdm();
+  }
+
+  void Cancel() override
+  {
+    m_cancelled.Set();
+    if (m_helper)
+      CScriptInvocationManager::GetInstance().Stop(m_script);
+  }
+
+private:
+  std::shared_ptr<CWebViewManager> m_manager;
+  //! The user stopped waiting, for the engine as for the script
+  CEvent m_cancelled{true};
+  ADDON::AddonPtr m_helper;
+  std::string m_webapp;
+  std::string m_script;
+  std::vector<std::string> m_arguments;
+};
 
 // The keys of the web window's own commands, Kodi's built-in functions and the volume stay with
 // Kodi; the page gets every other key, the colour keys included.
@@ -249,8 +309,14 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
   m_startWhenOpen = false;
   playLock.unlock();
 
+  PrepareCdm(file.GetProperty(PROPERTY_PROFILE).asString(DEFAULT_PROFILE), setup);
+
+  playLock.lock();
+  const bool closed = m_openFailed;
+  playLock.unlock();
+
   m_owner = std::make_shared<CWebPlayerViewOwner>(static_cast<IWebPlayerView&>(*this));
-  m_view = m_manager->OpenView(setup, m_owner);
+  m_view = closed ? INVALID_WEB_VIEW : m_manager->OpenView(setup, m_owner);
   CServiceBroker::GetWinSystem()->RegisterRenderLoop(this);
   const bool filtered =
       m_view != INVALID_WEB_VIEW && AwaitContentFilterLists(setup.contentFilterLists);
@@ -503,6 +569,27 @@ void CWebPlayer::Start()
 
 // A web app opens only with its shared content filter lists; the user waits while they are fetched
 // and prepared, or cancels.
+// inputstreamhelper offers the Widevine CDM a web app may use before the engine starts with it,
+// and the app opens whatever the user decides; a CDM may also have come or gone otherwise
+void CWebPlayer::PrepareCdm(const std::string& profile, const WebViewSetup& setup)
+{
+  ADDON::CAddonMgr& addons = CServiceBroker::GetAddonMgr();
+  ADDON::AddonPtr webapp;
+  ADDON::AddonPtr helper;
+  const bool wanted =
+      addons.GetAddon(profile, webapp, ADDON::AddonType::WEBAPP, ADDON::OnlyEnabled::CHOICE_YES) &&
+      WebAppWantsCdm(*webapp, setup) &&
+      addons.GetAddon(INPUTSTREAMHELPER, helper, ADDON::AddonType::SCRIPT,
+                      ADDON::OnlyEnabled::CHOICE_YES);
+  if (!wanted && m_manager->IsCdmCurrent())
+    return;
+
+  // the busy dialog keeps Kodi drawing and steps back for the script's own dialogs
+  CCdmStep step(m_manager, std::move(helper), profile);
+  if (!CGUIDialogBusy::Wait(&step, 0, true))
+    CLog::Log(LOGINFO, "CWebPlayer: the Widevine CDM check was cancelled");
+}
+
 bool CWebPlayer::AwaitContentFilterLists(const std::vector<std::string>& lists)
 {
   const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();

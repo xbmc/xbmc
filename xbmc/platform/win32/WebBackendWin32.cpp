@@ -1097,6 +1097,10 @@ void CWebBackendWin32State::OnEnvironment(HRESULT result, ICoreWebView2Environme
         &token);
   }
 
+  WebEngineAbilities abilities;
+  abilities.engine = "WebView2 " + EngineVersion();
+  abilities.encryptedMedia = true;
+  Notify([abilities](IWebBackendObserver& observer) { observer.OnEngineAbilities(abilities); });
   SetEngineState(EngineState::READY);
 
   for (const WebViewId view : std::exchange(m_waitingViews, {}))
@@ -2027,6 +2031,8 @@ bool CWebBackendWin32::HasCapability(WebCapability capability) const
     case WebCapability::INPUT_FROM_KODI:
     case WebCapability::PLATFORM_KEY_SYSTEMS:
       return true;
+    case WebCapability::CDM_FROM_KODI:
+      return false;
   }
   return false;
 }
@@ -2060,6 +2066,11 @@ void CWebBackendWin32::PrepareEngine(CEvent* cancel)
   state->Post([state] { state->StartEngine(); });
   if (cancel)
     state->AwaitEngineState();
+}
+
+void CWebBackendWin32::AwaitEngine(CEvent& cancel)
+{
+  PrepareEngine(&cancel);
 }
 
 void CWebBackendWin32::StopEngine()
