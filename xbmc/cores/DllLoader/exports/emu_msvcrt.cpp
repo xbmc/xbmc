@@ -55,6 +55,7 @@
 #include "filesystem/SpecialProtocol.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "threads/CriticalSection.h"
 #include "util/EmuFileWrapper.h"
 #include "utils/log.h"
 #ifndef TARGET_POSIX
@@ -67,6 +68,8 @@
 #include "platform/Environment.h"
 #include "utils/StringUtils.h"
 #include "utils/XTimeUtils.h"
+
+#include <atomic>
 
 #if defined(TARGET_WINDOWS)
 #include "platform/win32/CharsetConverter.h"
@@ -86,7 +89,8 @@ using namespace XFILE;
 struct SDirData
 {
   CFileItemList items;
-  int curr_index;
+  //! Read by any thread that looks for a free entry
+  std::atomic<int> curr_index;
   struct dirent *last_entry;
   SDirData()
   {
@@ -98,6 +102,33 @@ struct SDirData
 #define MAX_OPEN_DIRS 10
 static SDirData vecDirsOpen[MAX_OPEN_DIRS];
 bool bVecDirsInited = false;
+
+//! Held to take or free an entry of vecDirsOpen, as any thread may open a folder
+static CCriticalSection vecDirsLock;
+
+//! Take a free entry, before it is filled so that no other thread takes it meanwhile
+static SDirData* TakeDir()
+{
+  std::unique_lock lock(vecDirsLock);
+  for (SDirData& dir : vecDirsOpen)
+  {
+    if (dir.curr_index == -1)
+    {
+      dir.curr_index = 0;
+      bVecDirsInited = true;
+      return &dir;
+    }
+  }
+  CLog::Log(LOGDEBUG, "Dll: Max open dirs reached");
+  return nullptr;
+}
+
+static void FreeDir(SDirData& dir)
+{
+  std::unique_lock lock(vecDirsLock);
+  dir.items.Clear();
+  dir.curr_index = -1;
+}
 extern void update_cache_dialog(const char* tmp);
 
 #define EMU_MAX_ENVIRONMENT_ITEMS 100
@@ -834,27 +865,23 @@ extern "C"
       StringUtils::Replace(strReplaced, "*","");
       url.SetFileName(strReplaced);
     }
-    int iDirSlot=0; // locate next free directory
-    while ((iDirSlot < MAX_OPEN_DIRS) && (vecDirsOpen[iDirSlot].curr_index != -1)) iDirSlot++;
-    if (iDirSlot >= MAX_OPEN_DIRS)
+    SDirData* dir{TakeDir()};
+    if (!dir)
       return -1; // no free slots
     strURL = url.Get();
-    bVecDirsInited = true;
-    vecDirsOpen[iDirSlot].items.Clear();
-    XFILE::CDirectory::GetDirectory(strURL, vecDirsOpen[iDirSlot].items, strMask, DIR_FLAG_DEFAULTS);
-    if (vecDirsOpen[iDirSlot].items.Size())
+    XFILE::CDirectory::GetDirectory(strURL, dir->items, strMask, DIR_FLAG_DEFAULTS);
+    if (dir->items.Size())
     {
       int size = sizeof(data->name);
-      strncpy(data->name,vecDirsOpen[iDirSlot].items[0]->GetLabel().c_str(), size);
+      strncpy(data->name, dir->items[0]->GetLabel().c_str(), size);
       if (size)
         data->name[size - 1] = '\0';
-      data->size = static_cast<_fsize_t>(vecDirsOpen[iDirSlot].items[0]->GetSize());
+      data->size = static_cast<_fsize_t>(dir->items[0]->GetSize());
       data->time_write = 0;
       data->time_access = 0;
-      vecDirsOpen[iDirSlot].curr_index = 0;
-      return (intptr_t)&vecDirsOpen[iDirSlot];
+      return (intptr_t)dir;
     }
-    vecDirsOpen[iDirSlot].curr_index = -1;
+    FreeDir(*dir);
     return -1; // whatever != NULL
   }
 
@@ -928,8 +955,7 @@ extern "C"
     if (found >= MAX_OPEN_DIRS)
       return _findclose(handle);
 
-    vecDirsOpen[found].items.Clear();
-    vecDirsOpen[found].curr_index = -1;
+    FreeDir(vecDirsOpen[found]);
     return 0;
   }
 
@@ -949,25 +975,15 @@ extern "C"
       return opendir(CUtil::ValidatePath(url.Get()).c_str());
     }
 
-    // locate next free directory
-    int iDirSlot=0;
-    while ((iDirSlot<MAX_OPEN_DIRS) && (vecDirsOpen[iDirSlot].curr_index != -1)) iDirSlot++;
-    if (iDirSlot >= MAX_OPEN_DIRS)
-    {
-      CLog::Log(LOGDEBUG, "Dll: Max open dirs reached");
+    SDirData* dir{TakeDir()};
+    if (!dir)
       return NULL; // no free slots
-    }
 
-    bVecDirsInited = true;
-    vecDirsOpen[iDirSlot].items.Clear();
+    if (XFILE::CDirectory::GetDirectory(url.Get(), dir->items, "", DIR_FLAG_DEFAULTS))
+      return (DIR*)dir;
 
-    if (XFILE::CDirectory::GetDirectory(url.Get(), vecDirsOpen[iDirSlot].items, "", DIR_FLAG_DEFAULTS))
-    {
-      vecDirsOpen[iDirSlot].curr_index = 0;
-      return (DIR *)&vecDirsOpen[iDirSlot];
-    }
-    else
-      return NULL;
+    FreeDir(*dir);
+    return NULL;
   }
 
   struct dirent *dll_readdir(DIR *dirp)
@@ -1027,12 +1043,11 @@ extern "C"
       return closedir(dirp);
 
     SDirData* dirData = reinterpret_cast<SDirData*>(dirp);
-    dirData->items.Clear();
     if (dirData->last_entry)
     {
       dirData->last_entry = NULL;
     }
-    dirData->curr_index = -1;
+    FreeDir(*dirData);
     return 0;
   }
 
