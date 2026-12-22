@@ -116,6 +116,16 @@ void CPlayerSelectionRule::GetPlayers(const CFileItem& item, std::vector<std::st
 {
   CLog::Log(LOGDEBUG, "CPlayerSelectionRule::GetPlayers: considering rule: {}", m_name);
 
+  // A DVD's title is matched as its disc, which is what an external player is given
+  if (const std::string& path{item.GetDynPath()};
+      URIUtils::IsProtocol(path, "dvd") && URIUtils::IsDiscUrl(path))
+  {
+    CFileItem disc{item};
+    disc.SetDynPath(URIUtils::GetDiscFile(path));
+    GetPlayers(disc, validPlayers, players);
+    return;
+  }
+
   if (m_bStreamDetails && !item.HasVideoInfoTag())
     return;
   if (m_tAudio >= 0 && (m_tAudio > 0) != MUSIC::IsAudio(item))
