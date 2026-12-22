@@ -29,7 +29,10 @@ namespace
 int vfs_file_read(void* h, uint8_t* buf, int size)
 {
   CFile* pFile = static_cast<CFile*>(h);
-  return pFile->Read(buf, size);
+  const int len = pFile->Read(buf, size);
+  if (len == 0)
+    return AVERROR_EOF;
+  return len;
 }
 
 int64_t vfs_file_seek(void* h, int64_t pos, int whence)

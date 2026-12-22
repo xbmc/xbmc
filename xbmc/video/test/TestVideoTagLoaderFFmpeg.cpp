@@ -454,3 +454,13 @@ TEST_F(TestVideoTagLoaderFFmpeg, ALookupFindingNoImageSaysSoThoughItsArtHoldsOne
 
   EXPECT_FALSE(KODI::VIDEO::CVideoEmbeddedImageFileLoader::GetEmbeddedArt(m_path, "fanart", art));
 }
+
+// FFmpeg reads an empty file to its end, and has to be told that it is there
+TEST_F(TestVideoTagLoaderFFmpeg, AnEmptyFileHoldsNoInfo)
+{
+  XFILE::CFile file;
+  ASSERT_TRUE(file.OpenForWrite(m_mkv, true));
+  file.Close();
+
+  EXPECT_FALSE(CVideoTagLoaderFFmpeg(CFileItem(m_mkv, false), nullptr, false).HasInfo());
+}
