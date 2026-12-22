@@ -19,6 +19,7 @@
 #include "interfaces/AnnouncementManager.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
+#include "settings/lib/SettingDefinitions.h"
 #include "utils/HttpHeader.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
@@ -250,6 +251,15 @@ std::map<std::string, std::string> KODI::WEB::ConfiguredContentFilterLists()
       ++list;
   }
   return lists;
+}
+
+void KODI::WEB::SettingOptionsContentFilterListsFiller(
+    const std::shared_ptr<const CSetting>& setting,
+    std::vector<StringSettingOption>& list,
+    std::string& current)
+{
+  for (const auto& [name, url] : ConfiguredContentFilterLists())
+    list.emplace_back(name, name);
 }
 
 CContentFilterLists::CContentFilterLists(std::map<std::string, std::string> lists,

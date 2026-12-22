@@ -17,11 +17,15 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <string_view>
+#include <vector>
 
 class CHttpHeader;
+class CSetting;
+struct StringSettingOption;
 
 namespace KODI::WEB
 {
@@ -51,6 +55,11 @@ int64_t ExpiresSecondsLeft(const std::string& publishedDate,
  * system/contentfilterlists.xml, which the advanced settings add to or replace by name.
  */
 std::map<std::string, std::string> ConfiguredContentFilterLists();
+
+//! The shared content filter lists as the options of a setting that names some of them.
+void SettingOptionsContentFilterListsFiller(const std::shared_ptr<const CSetting>& setting,
+                                            std::vector<StringSettingOption>& list,
+                                            std::string& current);
 
 enum class ContentFilterListState
 {

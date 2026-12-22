@@ -2189,6 +2189,23 @@
           </dependencies>
           <control type="toggle" />
         </setting>
+        <setting id="pvrplayback.hbbtvcontentfilterlists" type="list[string]" label="40246" help="40247">
+          <level>1</level>
+          <default>easyprivacy</default>
+          <constraints>
+            <options>contentfilterlists</options>
+            <delimiter>|</delimiter>
+          </constraints>
+          <dependencies>
+            <dependency type="enable" setting="pvrplayback.enablehbbtv">true</dependency>
+            <dependency type="visible">
+              <condition on="property" name="haswebbackend" />
+            </dependency>
+          </dependencies>
+          <control type="list" format="string">
+            <multiselect>true</multiselect>
+          </control>
+        </setting>
         <setting id="pvrplayback.clearhbbtvdata" type="action" label="40244" help="40245">
           <level>2</level>
           <data>PVR.HbbTVClearData</data>
