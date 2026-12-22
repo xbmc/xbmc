@@ -124,6 +124,7 @@ private:
                 SortOrder order = SortOrder::ASCENDING,
                 SortAttribute sortAttributes = SortAttributeNone);
   bool PlayVideo();
+  void VideoStopped();
   CSlideShowPic::DISPLAY_EFFECT GetDisplayEffect(int iSlideNumber) const;
   void RenderPause();
   void RenderErrorMessage();
@@ -156,6 +157,7 @@ private:
   bool m_bPause;
   bool m_bPlayingVideo;
   int m_iVideoSlide = -1;
+  bool m_openingVideo = false; //!< The file of a video slide is being resolved
   bool m_bErrorMessage;
 
   std::vector<CFileItemPtr> m_slides;
