@@ -156,7 +156,9 @@ mergeInto(LibraryManager.library, {
       if (typeof video.requestVideoFrameCallback !== 'function')
         return;
       var frame = function(now, metadata) {
-        Mse.setPosition(source, metadata.mediaTime);
+        // A frame from before a seek can still arrive after it.
+        if (!video.seeking)
+          Mse.setPosition(source, metadata.mediaTime);
         source.frameRequest = video.requestVideoFrameCallback(frame);
       };
       source.frameRequest = video.requestVideoFrameCallback(frame);
@@ -289,6 +291,9 @@ mergeInto(LibraryManager.library, {
     try
     {
       source.media.duration = isFinite(seconds) ? seconds : Infinity;
+      // Without a duration a seek stops at the end of what is buffered.
+      if (!isFinite(seconds))
+        source.media.setLiveSeekableRange(0, Number.MAX_VALUE);
       return 0;
     }
     catch (e)
