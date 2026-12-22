@@ -199,6 +199,14 @@ ContentFilterListState CWebViewManager::GetContentFilterListState(const std::str
                               : ContentFilterListState::UNKNOWN;
 }
 
+ContentFilterListProgress CWebViewManager::GetContentFilterListProgress(
+    const std::string& name) const
+{
+  std::unique_lock lock(m_critSection);
+  return m_contentFilterLists ? m_contentFilterLists->GetProgress(name)
+                              : ContentFilterListProgress{};
+}
+
 bool CWebViewManager::Start(std::unique_ptr<IWebBackend> backend)
 {
   return Start(std::move(backend), std::make_shared<CWindowSystemPageLayers>());
@@ -814,6 +822,15 @@ void CWebViewManager::OnContentFilterListPrepared(const std::string& name, bool 
   std::unique_lock lock(m_critSection);
   if (m_contentFilterLists)
     m_contentFilterLists->OnPrepared(name, prepared);
+}
+
+void CWebViewManager::OnContentFilterListCompiling(const std::string& name,
+                                                   uint64_t done,
+                                                   uint64_t total)
+{
+  std::unique_lock lock(m_critSection);
+  if (m_contentFilterLists)
+    m_contentFilterLists->OnCompiling(name, done, total);
 }
 
 std::shared_ptr<IWebBackend> CWebViewManager::Backend() const

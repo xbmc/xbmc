@@ -403,6 +403,19 @@ std::optional<CVariant> ReceiveFilterListPrepared(CReader& reader,
   return {};
 }
 
+std::optional<CVariant> ReceiveFilterListProgress(CReader& reader,
+                                                  WebRequestId,
+                                                  IWebBackendObserver& observer)
+{
+  const std::string name = reader.String("name");
+  const std::string stage = reader.String("stage");
+  const uint64_t done = reader.Unsigned("done");
+  const uint64_t total = reader.Unsigned("total");
+  if (!reader.Failed() && stage == "compile")
+    observer.OnContentFilterListCompiling(name, done, total);
+  return {};
+}
+
 struct Operation
 {
   std::string_view kind;
@@ -410,7 +423,7 @@ struct Operation
   Handler handler;
 };
 
-constexpr std::array<Operation, 16> OPERATIONS{{
+constexpr std::array<Operation, 17> OPERATIONS{{
     {KIND_EVENT, "view.created", ReceiveViewCreated},
     {KIND_EVENT, "view.unavailable", ReceiveViewUnavailable},
     {KIND_EVENT, "view.closed", ReceiveViewClosed},
@@ -427,6 +440,7 @@ constexpr std::array<Operation, 16> OPERATIONS{{
     {KIND_EVENT, "media.state", ReceiveMediaState},
     {KIND_EVENT, "profile.cleared", ReceiveStorageCleared},
     {KIND_EVENT, "filter.prepared", ReceiveFilterListPrepared},
+    {KIND_EVENT, "filter.progress", ReceiveFilterListProgress},
 }};
 
 } // namespace

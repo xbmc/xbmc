@@ -12,6 +12,7 @@
 #include "web/WebTypes.h"
 #include "windowing/PageLayer.h"
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -84,6 +85,12 @@ public:
   //! The backend prepared the rules of a shared content filter list, or cannot, see
   //! IWebBackend::SetContentFilterList(). Where it cannot, views keep the rules it prepared last.
   virtual void OnContentFilterListPrepared(const std::string& name, bool prepared) = 0;
+
+  //! How far the engine has compiled the rules of a shared content filter list, in units of work
+  //! it counts; from an engine that reports it.
+  virtual void OnContentFilterListCompiling(const std::string& name,
+                                            uint64_t done,
+                                            uint64_t total) = 0;
 };
 
 /*!

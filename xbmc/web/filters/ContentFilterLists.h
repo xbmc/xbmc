@@ -62,6 +62,25 @@ enum class ContentFilterListState
   PREPARE_FAILED,
 };
 
+enum class ContentFilterListStage
+{
+  NONE,
+  FETCH,
+  CONVERT,
+  COMPILE,
+};
+
+/*!
+ * Units of work done in the stage of a list's way to the backend; total is 0 where the stage does
+ * not know it.
+ */
+struct ContentFilterListProgress
+{
+  ContentFilterListStage stage{ContentFilterListStage::NONE};
+  uint64_t done{0};
+  uint64_t total{0};
+};
+
 /*!
  * \brief Keeps the shared content filter lists that views want in Kodi's profile, as Adblock Plus
  * filters and as the content rules converted from them, and hands the rules to the backend.
@@ -102,8 +121,13 @@ public:
 
   ContentFilterListState GetState(const std::string& name) const;
 
+  ContentFilterListProgress GetProgress(const std::string& name) const;
+
   //! See IWebBackendObserver::OnContentFilterListPrepared().
   void OnPrepared(const std::string& name, bool prepared);
+
+  //! See IWebBackendObserver::OnContentFilterListCompiling().
+  void OnCompiling(const std::string& name, uint64_t done, uint64_t total);
 
 protected:
   enum class Result
@@ -130,6 +154,9 @@ protected:
 
   //! End the thread of the lists; a class that overrides Fetch() calls it in its destructor.
   void EndFetching();
+
+  //! Report how far a stage of the list has got, or with ContentFilterListStage::NONE that it ended.
+  void SetProgress(const std::string& name, const ContentFilterListProgress& progress);
 
   std::string PathOf(const std::string& name, const char* extension) const;
 
@@ -158,6 +185,7 @@ private:
   std::set<std::string> m_fetchFailed;
   std::set<std::string> m_prepared;
   std::set<std::string> m_prepareFailed;
+  std::map<std::string, ContentFilterListProgress> m_progress;
   //! When a list is checked again, on the uptime clock
   std::map<std::string, std::chrono::nanoseconds> m_rechecks;
   //! Lists checked again when a view that uses them starts

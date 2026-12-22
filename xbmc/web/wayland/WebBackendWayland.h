@@ -125,6 +125,9 @@ private:
   void OnViewMediaState(WebViewId view, const WebMediaState& state) override;
   void OnStorageCleared(const std::string& profile) override;
   void OnContentFilterListPrepared(const std::string& name, bool prepared) override;
+  void OnContentFilterListCompiling(const std::string& name,
+                                    uint64_t done,
+                                    uint64_t total) override;
 
   // implementation of IWebChannelTransport
   void Send(const WebChannelMessage& message) override;

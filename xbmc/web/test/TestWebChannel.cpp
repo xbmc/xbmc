@@ -109,6 +109,10 @@ public:
   {
     m_calls.push_back(fmt::format("filter list {} {}", name, prepared));
   }
+  void OnContentFilterListCompiling(const std::string& name, uint64_t done, uint64_t total) override
+  {
+    m_calls.push_back(fmt::format("compiling {} {}/{}", name, done, total));
+  }
 
   CWebChannel* m_channel{nullptr};
   std::string m_pageAnswer;
@@ -352,6 +356,11 @@ const std::vector<IncomingCase> INCOMING = {
     {R"({"v":1,"k":"ev","id":0,"op":"filter.prepared","b":{"name":"easylist","prepared":false}})",
      {},
      "filter list easylist false",
+     ""},
+    {R"({"v":1,"k":"ev","id":0,"op":"filter.progress","b":{"name":"easylist","stage":"compile",
+        "done":40,"total":57108}})",
+     {},
+     "compiling easylist 40/57108",
      ""},
 };
 

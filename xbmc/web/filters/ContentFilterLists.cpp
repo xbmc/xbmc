@@ -44,6 +44,9 @@ constexpr const char* LIST = ".txt";
 constexpr const char* RULES = ".json";
 constexpr const char* META = ".meta";
 
+//! CGUIDialogProgress shows whole percent
+constexpr uint64_t PROGRESS_STEPS = 100;
+
 //! url, ETag, Last-Modified, Date of the fetch, period of "! Expires:" or the caching headers in
 //! seconds
 enum MetaLine
@@ -340,9 +343,35 @@ ContentFilterListState CContentFilterLists::GetState(const std::string& name) co
   return ContentFilterListState::FETCHING;
 }
 
+ContentFilterListProgress CContentFilterLists::GetProgress(const std::string& name) const
+{
+  std::unique_lock lock(m_critSection);
+  const auto progress = m_progress.find(name);
+  return progress == m_progress.end() ? ContentFilterListProgress{} : progress->second;
+}
+
+void CContentFilterLists::SetProgress(const std::string& name,
+                                      const ContentFilterListProgress& progress)
+{
+  std::unique_lock lock(m_critSection);
+  if (progress.stage == ContentFilterListStage::NONE)
+    m_progress.erase(name);
+  else
+    m_progress[name] = progress;
+  lock.unlock();
+  m_changed.Set();
+}
+
+void CContentFilterLists::OnCompiling(const std::string& name, uint64_t done, uint64_t total)
+{
+  if (m_lists.contains(name))
+    SetProgress(name, {ContentFilterListStage::COMPILE, done, total});
+}
+
 void CContentFilterLists::OnPrepared(const std::string& name, bool prepared)
 {
   std::unique_lock lock(m_critSection);
+  m_progress.erase(name);
   if (prepared)
   {
     m_prepared.insert(name);
@@ -418,6 +447,9 @@ void CContentFilterLists::CheckDue()
 
     const FetchResult fetched = Fetch(name, m_lists.at(name));
     std::unique_lock lock(m_critSection);
+    const auto progress = m_progress.find(name);
+    if (progress != m_progress.end() && progress->second.stage == ContentFilterListStage::FETCH)
+      m_progress.erase(progress);
     m_toCheck.erase(name);
     if (fetched.recheck.count() > 0)
       m_rechecks[name] = Uptime() + fetched.recheck;
@@ -480,7 +512,16 @@ bool CContentFilterLists::Convert(const std::string& name)
   if (!list)
     return false;
 
-  const ContentRules rules = ConvertAdblockFilters(*list);
+  uint64_t step = 0;
+  const auto progress = [this, &name, &step](size_t done, size_t total)
+  {
+    if (done * PROGRESS_STEPS / total == step)
+      return;
+    step = done * PROGRESS_STEPS / total;
+    SetProgress(name, {ContentFilterListStage::CONVERT, done, total});
+  };
+  const ContentRules rules = ConvertAdblockFilters(*list, progress);
+  SetProgress(name, {});
   CLog::LogF(LOGINFO, "{}: {} rules; {}", name, rules.count, FormatContentFilterStats(rules.stats));
   if (rules.count == 0 || rules.count > MAX_CONTENT_RULES)
   {
@@ -504,6 +545,7 @@ void CContentFilterLists::Hand(const std::string& name)
     m_handed.insert(name);
     m_fetchFailed.erase(name);
     m_prepareFailed.erase(name);
+    m_progress.erase(name);
   }
   SetChanged();
   m_handOver(name, PathOf(name, RULES));
@@ -584,7 +626,10 @@ CContentFilterLists::FetchResult CContentFilterLists::Fetch(const std::string& n
   std::vector<char> buffer(64 * 1024);
   ssize_t read;
   while ((read = http.Read(buffer.data(), buffer.size())) > 0 && !m_bStop)
+  {
     list.append(buffer.data(), read);
+    SetProgress(name, {ContentFilterListStage::FETCH, list.size(), total});
+  }
   const std::string etag = http.GetHttpHeader().GetValue("etag");
   const std::string modified = http.GetHttpHeader().GetValue("last-modified");
   const std::string fetched = http.GetHttpHeader().GetValue("date");

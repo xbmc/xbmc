@@ -81,6 +81,7 @@ public:
  * - ev media.state: view, video, audio, paused (WebMediaState, "paused" for none playing)
  * - ev profile.cleared: profile
  * - ev filter.prepared: name, prepared
+ * - ev filter.progress: name, stage ("compile"; another stage is ignored), done, total
  *
  * An event of the engine that is none of these is ignored, so that an engine may report more than
  * this version of Kodi takes. Any other message of another version, or one that breaks these

@@ -41,6 +41,7 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <mutex>
 #include <utility>
@@ -144,6 +145,21 @@ ContentFilterListWait NextContentFilterListWait(const CWebViewManager& manager,
     }
   }
   return wait;
+}
+
+uint32_t ContentFilterListStageMessage(uint32_t message, ContentFilterListStage stage)
+{
+  switch (stage)
+  {
+    case ContentFilterListStage::CONVERT:
+      // "Converting the content filter list {0:s}"
+      return 40271;
+    case ContentFilterListStage::COMPILE:
+      // "Compiling the content filter list {0:s}"
+      return 40272;
+    default:
+      return message;
+  }
 }
 
 void NotifyMissingContentFilterList(const std::string& app, const std::string& list)
@@ -517,7 +533,18 @@ bool CWebPlayer::AwaitContentFilterLists(const std::vector<std::string>& lists)
       lock.unlock();
       dialog->Open();
     }
-    dialog->SetLine(0, CVariant{StringUtils::Format(strings.Get(wait.message), wait.list)});
+    const ContentFilterListProgress progress = m_manager->GetContentFilterListProgress(wait.list);
+    const uint32_t message = ContentFilterListStageMessage(wait.message, progress.stage);
+    dialog->SetLine(0, CVariant{StringUtils::Format(strings.Get(message), wait.list)});
+    if (lists.size() > 1)
+    {
+      const auto position = std::ranges::find(lists, wait.list) - lists.begin() + 1;
+      // "List {0:d} of {1:d}"
+      dialog->SetLine(1, CVariant{StringUtils::Format(strings.Get(40273), position, lists.size())});
+    }
+    dialog->ShowProgressBar(progress.total > 0);
+    if (progress.total > 0)
+      dialog->SetPercentage(static_cast<int>(progress.done * 100 / progress.total));
     if (!dialog->WaitOnEvent(m_manager->ContentFilterListsChanged()))
       break;
   }

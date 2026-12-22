@@ -794,6 +794,13 @@ void CWebBackendWayland::OnContentFilterListPrepared(const std::string& name, bo
   m_observer->OnContentFilterListPrepared(name, prepared);
 }
 
+void CWebBackendWayland::OnContentFilterListCompiling(const std::string& name,
+                                                      uint64_t done,
+                                                      uint64_t total)
+{
+  m_observer->OnContentFilterListCompiling(name, done, total);
+}
+
 bool CWebBackendWayland::OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& key, bool pressed)
 {
   if (m_passingToKodi)

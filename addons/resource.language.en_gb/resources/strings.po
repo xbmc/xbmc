@@ -26190,7 +26190,28 @@ msgctxt "#40260"
 msgid "Web apps are not available."
 msgstr ""
 
-#empty strings from id 40261 to 40275
+#empty strings from id 40261 to 40270
+
+#. Progress text while Kodi converts a content filter list to the engine's rules
+#: xbmc/cores/WebPlayer/WebPlayer.cpp
+msgctxt "#40271"
+msgid "Converting the content filter list {0:s}"
+msgstr ""
+
+#. Progress text while the web engine compiles a content filter list
+#: xbmc/cores/WebPlayer/WebPlayer.cpp
+msgctxt "#40272"
+msgid "Compiling the content filter list {0:s}"
+msgstr ""
+
+#. Progress text naming which of a web app's content filter lists the dialog is about
+#: xbmc/cores/WebPlayer/WebPlayer.cpp
+msgctxt "#40273"
+msgid "List {0:d} of {1:d}"
+msgstr ""
+
+#empty strings from id 40274 to 40275
+
 #. Web OSD button going back in the page's history
 #: addons/skin.estuary/xml/DialogWebOSD.xml
 msgctxt "#40276"
