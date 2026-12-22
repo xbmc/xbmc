@@ -303,8 +303,19 @@ TEST_F(TestNfsContextPool, RetiredContextIsDestroyedWithItsLastLease)
 }
 
 #if defined(LIBNFS_FEATURE_NFS4_2) && !defined(TARGET_WINDOWS)
-// A server that refuses the minor version of every NFSv4 call it gets, on libnfs's fixed port
-TEST(TestNfsMount, ARefusedMinorVersionIsFollowedByTheOther)
+class TestNfsMount : public Test
+{
+protected:
+  // NFSv4 errors, by their numbers in RFC 7530
+  static constexpr uint32_t ACCESS_DENIED{13};
+  static constexpr uint32_t MINOR_VERS_MISMATCH{10021};
+
+  // Mounts from a server that answers every NFSv4 call with error, on libnfs's fixed port, and gives
+  // the minor versions that it was called with
+  void Mount(uint32_t error, std::vector<uint32_t>& minorVersions);
+};
+
+void TestNfsMount::Mount(uint32_t error, std::vector<uint32_t>& minorVersions)
 {
   struct nfs_context* const context{nfs_init_context()};
   ASSERT_NE(nullptr, context);
@@ -326,7 +337,6 @@ TEST(TestNfsMount, ARefusedMinorVersionIsFollowedByTheOther)
   }
 
   std::atomic<bool> stop{false};
-  std::vector<uint32_t> minorVersions;
   std::thread server(
       [&]
       {
@@ -348,11 +358,11 @@ TEST(TestNfsMount, ARefusedMinorVersionIsFollowedByTheOther)
             if (recv(client, call.data(), bytes, MSG_WAITALL) != static_cast<ssize_t>(bytes))
               break;
             // Accepts the NULL call libnfs starts with. The answer to a COMPOUND goes on with
-            // NFS4ERR_MINOR_VERS_MISMATCH, an empty tag and no results.
+            // the error, an empty tag and no results.
             const bool compound{call[5] != 0};
             const uint32_t size{compound ? 36U : 24U};
             const uint32_t reply[]{
-                htonl(0x80000000 | size), call[0], htonl(1), 0, 0, 0, 0, htonl(10021), 0, 0};
+                htonl(0x80000000 | size), call[0], htonl(1), 0, 0, 0, 0, htonl(error), 0, 0};
             if (compound)
             {
               // the minor version is after the credential, the verifier and the tag
@@ -373,7 +383,22 @@ TEST(TestNfsMount, ARefusedMinorVersionIsFollowedByTheOther)
   stop = true;
   server.join();
   close(listener);
-  EXPECT_EQ((std::vector<uint32_t>{0, 2}), minorVersions);
+}
+
+TEST_F(TestNfsMount, ARefusedMinorVersionIsFollowedByTheOther)
+{
+  std::vector<uint32_t> minorVersions;
+  Mount(MINOR_VERS_MISMATCH, minorVersions);
+  if (!IsSkipped())
+    EXPECT_EQ((std::vector<uint32_t>{0, 2}), minorVersions);
+}
+
+TEST_F(TestNfsMount, AnotherErrorIsNot)
+{
+  std::vector<uint32_t> minorVersions;
+  Mount(ACCESS_DENIED, minorVersions);
+  if (!IsSkipped())
+    EXPECT_EQ((std::vector<uint32_t>{0}), minorVersions);
 }
 #endif
 
