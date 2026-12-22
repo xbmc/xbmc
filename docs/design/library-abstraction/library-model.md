@@ -30,7 +30,11 @@ A node's data is a **record**: generic, not a wrapper around `CVideoInfoTag` / `
 
 - **common metadata** every node can have: title, sort title, original title, description (a movie's plot, an album's review, a person's biography), three dates (`began`: premiered, first aired, released, born, formed, taken; `ended`: a show's end, died, disbanded; `added`), duration, ratings by source, user rating, art;
 - **type metadata**, only what one type has: a movie's certification and tagline, an album's type, a song's lyrics, a person's gender; Kodi's types have fixed fields, custom types the fields their type add-on declares;
-- categories and tags, links (people with roles, related nodes, the position below the parent), variants, the source, play state and hints for listings.
+- categories and tags, links (people with roles, related nodes, the position below the parent), holders, variants, the source, progress and hints for listings.
+
+**Holders:** a node names the items holding it, by reference and with their titles if the backend has them: at least its direct holders, one per holder type the type structure declares (an episode its season, a season its show, a song its album), and optionally those further up (an episode also its show), which save Kodi requests. Only the backend knows an item's holders in every listing, such as "recently added" or a search. Kodi fills in what is missing by asking for the holders by their references (a season's show, a missing title), once per backend and holder type for a listing, and cached.
+
+**Progress** is what the user did with an item, in terms that fit every type, also those that aren't played: how often they finished it (a movie watched, a song played, a book read, a picture viewed), when they last used it, and where they stand in it, as a current position and the length it was taken against, in the unit of the item's type (seconds for video and audio, pages for a book, children for a picture album read in order).
 
 How the common metadata maps to some types:
 
@@ -70,8 +74,8 @@ What the tags kept as strings becomes generic: cast, directors and artists are p
 | Building block | What it is | Suggested properties |
 |---|---|---|
 | **Reference** | which item, collection or person something is; part of every node | backend instance (`<provider>/<instance>`), type, id (a string, unique within the instance); external ids (IMDb, TMDB, TVDB, MusicBrainz, TMDB collection, …) |
-| **Media item** | something you watch or listen to: movie, episode, music video, song, picture, … | reference; common and type metadata (above); default variant; hints for the listing (has variants, has extras, has related); play state if it has no variants |
-| **Variant** | one form of a media item: an edition or a quality, the same item in another format | reference; parent reference; labels by type, as its content type declares them (movies: edition "Director's Cut – Remastered", release "Blu-ray Remux"); whether it is the default; metadata overriding the parent's (art, runtime, title suffix); stream details (which give the quality); play state (play count, last played, resume point); sources |
+| **Media item** | something you watch or listen to: movie, episode, music video, song, picture, … | reference; common and type metadata (above); default variant; hints for the listing (has variants, has extras, has related); progress if it has no variants |
+| **Variant** | one form of a media item: an edition or a quality, the same item in another format | reference; parent reference; labels by type, as its content type declares them (movies: edition "Director's Cut – Remastered", release "Blu-ray Remux"); whether it is the default; metadata overriding the parent's (art, runtime, title suffix); stream details (which give the quality); progress (finish count, last used, current position and length); sources |
 | **Source** | where a variant is played from; nothing of its own to show. Several sources of one variant are interchangeable copies (alternatives), not pieces | id; owner (the backend that resolves it); a description that comes with the listing: kind (file, disc image, disc folder, stream), ordered parts (a stack is one source with several parts), container, locator (disc playlist or title, start/end time); the URL, listed for local sources, resolved by the owner at play time for remote ones |
 | **Collection** | a node that holds other nodes: set, TV show, season, album, extras folder | reference; metadata (title, plot, art); children, possibly of several types (a set with movies and series); each child's position (episode number, track number, order in a set) |
 | **Category** | a typed value items carry and are browsed by: genre, studio, country, mood, platform, … | its type (declared once, see [browse model](browse-model.md#categories-and-tags)); its value (the text); optionally the backend's id, external ids and art. A category can be identified by something other than its text (an external id), even where a backend doesn't give one. Merged across backends by an external id both have, otherwise by type and text |
@@ -206,6 +210,6 @@ Asking several backends and services per listed item would make every listing as
 - **Results are cached** per item reference and dropped when the item or its backend changes.
 - **For skins this means** relation flags from other providers may arrive a moment later; flags from the item's own backend are there with the listing.
 - **Artwork and stream details of backend items** load for visible items first, not for the whole listing up front.
-- **Play state** belongs to the variant, not to its sources (as the local database keeps it per file and media servers per media source), so watched state and resume point survive switching between copies; a parent's watched state is derived from its variants.
+- **Progress** belongs to the variant, not to its sources (as the local database keeps play state per file and media servers per media source), so the finish count and the current position survive switching between copies; a parent's progress is derived from its variants.
 
 The add-on APIs speak the model before the binary API (phase 7) freezes them: backends answer in model records, and edits name the item by its reference rather than by a GUI item.
