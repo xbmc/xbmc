@@ -5,882 +5,883 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: KODI Main\n"
-"Report-Msgid-Bugs-To: https://github.com/xbmc/xbmc/issues/\n"
+"Report-Msgid-Bugs-To: translations@kodi.tv\n"
 "POT-Creation-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"Last-Translator: Automatically generated\n"
-"Language-Team: none\n"
+"PO-Revision-Date: 2026-12-22 18:19+0000\n"
+"Last-Translator: asereze <lmelonimamo@yahoo.it>\n"
+"Language-Team: Sardinian (Italy) <https://kodi.weblate.cloud/projects/kodi-add-ons-skins/skin-estuary/sc_it/>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Language: sc_it\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
+"X-Generator: Weblate 2026.12.2\n"
 
 msgctxt "Addon Summary"
 msgid "Estuary skin by phil65. (Kodi's default skin)"
-msgstr ""
+msgstr "Bestimenta Estuary de phil65. (Sa bestimenta predefinida de Kodi)"
 
 msgctxt "Addon Description"
 msgid "Estuary is the default skin for Kodi 17.0 and above. It attempts to be easy for first time Kodi users to understand and use."
-msgstr ""
+msgstr "Estuary est sa bestimenta predefinida de Kodi dae sa versione 17.0 in susu. Chircat de èssere fàtzile de cumprèndere e de impreare pro chie impreat Kodi pro sa prima borta."
 
 msgctxt "Addon Disclaimer"
 msgid "Estuary is the default skin for Kodi, removing it may cause issues"
-msgstr ""
+msgstr "Estuary est sa bestimenta predefinida de Kodi, si la bogas podent capitare problemas"
 
 #: /xml/Home.xml /xml/DialogSeekBar.xml
 msgctxt "#31000"
 msgid "Now playing"
-msgstr ""
+msgstr "In riprodutzione como"
 
 #: /xml/Home.xml
 msgctxt "#31001"
 msgid "Search..."
-msgstr ""
+msgstr "Chirca..."
 
 #: /xml/SkinSettings.xml
 msgctxt "#31002"
 msgid "Show media fanart as background"
-msgstr ""
+msgstr "Ammustra sa fanart de sos cuntenutos comente isfundu"
 
 #: /xml/DialogVideoInfo.xml
 msgctxt "#31003"
 msgid "Cinema mode"
-msgstr ""
+msgstr "Modalidade tzìnema"
 
 #: /xml/VideoOSD.xml
 msgctxt "#31004"
 msgid "Change mode"
-msgstr ""
+msgstr "Càmbia sa modalidade"
 
 #: /xml/VideoOSD.xml
 msgctxt "#31005"
 msgid "Watch as 2D"
-msgstr ""
+msgstr "Bide in 2D"
 
 #: /xml/Home.xml
 msgctxt "#31006"
 msgid "Random movies"
-msgstr ""
+msgstr "Films a casu"
 
 #: /xml/Home.xml
 msgctxt "#31007"
 msgid "Unwatched movies"
-msgstr ""
+msgstr "Films non bidos"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31008"
 msgid "Enable category widgets"
-msgstr ""
+msgstr "Abìlita sos trastos de sas categorias"
 
 #: /xml/MyVideoNav.xml
 msgctxt "#31009"
 msgid "Download icons"
-msgstr ""
+msgstr "Iscàrriga sas iconas"
 
 #: /xml/Home.xml
 msgctxt "#31010"
 msgid "In progress movies"
-msgstr ""
+msgstr "Films in cursu"
 
 #: /xml/Home.xml
 msgctxt "#31011"
 msgid "Most played albums"
-msgstr ""
+msgstr "Albums prus riproduidos"
 
 #: /xml/Home.xml
 msgctxt "#31012"
 msgid "Random albums"
-msgstr ""
+msgstr "Albums a casu"
 
 #: /xml/Home.xml
 msgctxt "#31013"
 msgid "Random artists"
-msgstr ""
+msgstr "Artistas a casu"
 
 #: /xml/Home.xml
 msgctxt "#31014"
 msgid "Unplayed albums"
-msgstr ""
+msgstr "Albums non riproduidos"
 
 #. home screen recordings widget: recent tv / radio recordings
 #: /xml/Home.xml
 msgctxt "#31015"
 msgid "Recent recordings"
-msgstr ""
+msgstr "Registratziones reghentes"
 
 #. home screen channel widget: recently played tv channels. (please note that in some non-english languages #31018 and #31016 might not be equal)
 #: /xml/Home.xml
 msgctxt "#31016"
 msgid "Recently played channels"
-msgstr ""
+msgstr "Canales bidos de reghente"
 
 #: /xml/DialogVideoInfo.xml
 msgctxt "#31017"
 msgid "Rated"
-msgstr ""
+msgstr "Classificatzione"
 
 #. home screen channel widget: recently played radio channels. (please note that in some non-english languages #31018 and #31016 might not be equal)
 #: /xml/Home.xml
 msgctxt "#31018"
 msgid "Recently played channels"
-msgstr ""
+msgstr "Canales ascurtados de reghente"
 
 #: /xml/Home.xml /xml/MyWeather.xml
 msgctxt "#31019"
 msgid "Forecast"
-msgstr ""
+msgstr "Previsiones"
 
 #: /xml/MyMusicNav.xml /xml/MyPics.xml /xml/MyVideoNav.xml
 msgctxt "#31020"
 msgid "Actions"
-msgstr ""
+msgstr "Atziones"
 
 #: /xml/AddonBrowser.xml /xml/DialogPVRChannelManager.xml /xml/Includes_MediaMenu.xml /xml/EventLog.xml
 msgctxt "#31021"
 msgid "Misc options"
-msgstr ""
+msgstr "Optziones vàrias"
 
 #: /xml/Includes_MediaMenu.xml /xml/Includes.xml
 msgctxt "#31022"
 msgid "Sort by"
-msgstr ""
+msgstr "Òrdina pro"
 
 #: /xml/Includes_MediaMenu.xml
 msgctxt "#31023"
 msgid "Viewtype"
-msgstr ""
+msgstr "Tipu de vista"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31024"
 msgid "Choose rating to display for media items"
-msgstr ""
+msgstr "Issèbera cale votu ammustrare pro sos elementos multimediales"
 
 #: /xml/Home.xml
 #: /xml/MyFavourites.xml
 msgctxt "#31025"
 msgid "No favourites found. You can add items from media and other views by using the context menu."
-msgstr ""
+msgstr "Perunu preferidu agatadu. Podes annànghere elementos dae sas vistas multimediales e dae àteras vistas impreende su menù de cuntestu."
 
 #: /xml/DialogSeekBar.xml
 msgctxt "#31026"
 msgid "Timeshift"
-msgstr ""
+msgstr "In diferida"
 
 msgctxt "#31027"
 msgid "Next aired"
-msgstr ""
+msgstr "Trasmissione imbeniente"
 
 #: /xml/DialogAlbumInfo.xml /xml/DialogVideoInfo.xml
 msgctxt "#31028"
 msgid "Show fanart"
-msgstr ""
+msgstr "Ammustra sa fanart"
 
 #: /xml/SettingsProfile.xml
 msgctxt "#31029"
 msgid "Last logged in"
-msgstr ""
+msgstr "Ùrtimu atzessu"
 
 #. Label to show the system memory usage
 #: /xml/SettingsSystemInfo.xml
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31030"
 msgid "System memory usage"
-msgstr ""
+msgstr "Impreu de sa memòria de su sistema"
 
 #: /xml/SettingsSystemInfo.xml
 msgctxt "#31031"
 msgid "Version info"
-msgstr ""
+msgstr "Informatziones de sa versione"
 
 #: /xml/EventLog.xml /xml/Includes_MediaMenu.xml /xml/SmartPlaylistEditor.xml
 msgctxt "#31032"
 msgid "Order"
-msgstr ""
+msgstr "Òrdine"
 
 #: /xml/DialogVideoInfo.xml /xml/DialogSongInfo.xml
 msgctxt "#31033"
 msgid "Your rating"
-msgstr ""
+msgstr "Su votu tuo"
 
 #: /xml/DialogVideoInfo.xml
 msgctxt "#31034"
 msgid "Extended info"
-msgstr ""
+msgstr "Informatziones estèndidas"
 
 #: /xml/DialogPVRChannelManager.xml /xml/DialogPVRChannelsOSD.xml /xml/DialogPVRGuideOSD.xml /xml/Variables.xml /xml/FileBrowser.xml
 msgctxt "#31035"
 msgid "Pages"
-msgstr ""
+msgstr "Pàginas"
 
 #: /xml/FileBrowser.xml /xml/Variables.xml /xml/MyPVRRecordings.xml
 msgctxt "#31036"
 msgid "items"
-msgstr ""
+msgstr "elementos"
 
 #: /xml/Includes.xml
 msgctxt "#31037"
 msgid "Selected track"
-msgstr ""
+msgstr "Rasta seletzionada"
 
 #: /xml/Variables.xml
 msgctxt "#31038"
 msgid "Rewind"
-msgstr ""
+msgstr "Torrada in segus"
 
 #: /xml/Variables.xml
 msgctxt "#31039"
 msgid "Fast forward"
-msgstr ""
+msgstr "Avantzamentu lestru"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31040"
 msgid "Edit widgets"
-msgstr ""
+msgstr "Modìfica sos trastos"
 
 #: /xml/Variables.xml /xml/MyPics.xml
 msgctxt "#31041"
 msgid "Camera manufacturer"
-msgstr ""
+msgstr "Produtore de sa màchina fotogràfica"
 
 #: /xml/SmartPlaylistEditor.xml
 msgctxt "#31042"
 msgid "Playlist options"
-msgstr ""
+msgstr "Optziones de s'iscalita"
 
 #: /xml/SmartPlaylistEditor.xml
 msgctxt "#31043"
 msgid "Set the type and add rules to create a smart playlist. These playlists are dynamic and include all media items from your database which apply to your chosen rules."
-msgstr ""
+msgstr "Imposta su tipu e annanghe règulas pro creare un'iscalita inteligente. Custas iscalitas sunt dinàmicas e cuntenent totu sos elementos multimediales de sa base de datos tua chi currispondent a sas règulas chi as isseberadu."
 
 #: /xml/DialogPVRGroupManager.xml
 msgctxt "#31044"
 msgid "Add group"
-msgstr ""
+msgstr "Annanghe unu grupu"
 
 #: /xml/DialogPVRGroupManager.xml
 msgctxt "#31045"
 msgid "Rename group"
-msgstr ""
+msgstr "Càmbia su nùmene de su grupu"
 
 #: /xml/DialogPVRGroupManager.xml
 msgctxt "#31046"
 msgid "Delete group"
-msgstr ""
+msgstr "Iscantzella su grupu"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31047"
 msgid "Movie title format"
-msgstr ""
+msgstr "Formadu de su tìtulu de sos films"
 
 #: /xml/DialogVideoInfo.xml
 msgctxt "#31048"
 msgid "Available"
-msgstr ""
+msgstr "Disponìbiles"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31049"
 msgid "Original title"
-msgstr ""
+msgstr "Tìtulu originale"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31050"
 msgid "Original title (Localised title)"
-msgstr ""
+msgstr "Tìtulu originale (Tìtulu traduidu)"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31051"
 msgid "Localised title (Original title)"
-msgstr ""
+msgstr "Tìtulu traduidu (Tìtulu originale)"
 
 #: /xml/Includes.xml
 msgctxt "#31052"
 msgid "filtered"
-msgstr ""
+msgstr "filtrados"
 
 #: /xml/Font.xml
 msgctxt "#31053"
 msgid "Arial based"
-msgstr ""
+msgstr "Basadu in Arial"
 
 #: /xml/Variables.xml
 msgctxt "#31054"
 msgid "Press [B]Left[/B] to step back, or [B]Right[/B] to step forward"
-msgstr ""
+msgstr "Incarca [B]Manca[/B] pro andare unu passu in segus, o [B]Dereta[/B] pro andare unu passu a in antis"
 
 #: /xml/Variables.xml
 msgctxt "#31055"
 msgid "Press [B]Right[/B] to frame advance"
-msgstr ""
+msgstr "Incarca [B]Dereta[/B] pro passare a su fotogramma imbeniente"
 
 #: /xml/MyMusicNav.xml /xml/MyVideoNav.xml
 msgctxt "#31056"
 msgid "Go to playlist"
-msgstr ""
+msgstr "Bae a s'iscalita"
 
 #: /xml/SettingsProfile.xml
 msgctxt "#31057"
 msgid "Show login screen on startup"
-msgstr ""
+msgstr "Ammustra s'ischermu de atzessu a s'aviu"
 
 #: /xml/SettingsProfile.xml
 msgctxt "#31058"
 msgid "Automatic Login on startup"
-msgstr ""
+msgstr "Atzessu automàticu a s'aviu"
 
 #empty strings from id 31059 to 31060
 #: /xml/SkinSettings.xml
 msgctxt "#31061"
 msgid "Main menu items"
-msgstr ""
+msgstr "Elementos de su menù printzipale"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31062"
 msgid "Choose weather fanart pack"
-msgstr ""
+msgstr "Issèbera su pachete de fanart de su mèteu"
 
 #: /xml/Includes_MediaMenu.xml
 msgctxt "#31063"
 msgid "Sections"
-msgstr ""
+msgstr "Setziones"
 
 #empty string with id 31064
 #: /xml/MyVideoPlaylist.xml
 msgctxt "#31065"
 msgid "Video playlist"
-msgstr ""
+msgstr "Iscalita de vìdeos"
 
 #: /xml/MyMusicPlaylist.xml
 msgctxt "#31066"
 msgid "Music playlist"
-msgstr ""
+msgstr "Iscalita musicale"
 
 #: /xml/EventLog.xml
 msgctxt "#31067"
 msgid "Event log"
-msgstr ""
+msgstr "Registru de sos eventos"
 
 #: /xml/Custom_1105_MusicOSDSettings.xml
 msgctxt "#31068"
 msgid "Choose presets"
-msgstr ""
+msgstr "Issèbera sas impostatziones predefinidas"
 
 #: /xml/AddonBrowser.xml
 msgctxt "#31069"
 msgid "Last Updated"
-msgstr ""
+msgstr "Ùrtima atualizatzione"
 
 #empty string with id 31070
 #: /xml/DialogAddonInfo.xml
 msgctxt "#31071"
 msgid "by"
-msgstr ""
+msgstr "de"
 
 #: /xml/DialogButtonMenu.xml /xml/LoginScreen.xml
 msgctxt "#31072"
 msgid "Power Options"
-msgstr ""
+msgstr "Optziones de energia"
 
 #: /xml/MyPlaylist.xml
 msgctxt "#31073"
 msgid "Total length"
-msgstr ""
+msgstr "Durada totale"
 
 #: /xml/MyPlaylist.xml
 msgctxt "#31074"
 msgid "Total duration"
-msgstr ""
+msgstr "Durada totale"
 
 #: /xml/Home.xml
 msgctxt "#31075"
 msgid "Movie sets"
-msgstr ""
+msgstr "Colletziones de films"
 
 #empty strings from id 31076 to 31078
 #: /xml/DialogVideoInfo.xml
 msgctxt "#31079"
 msgid "Cast not available"
-msgstr ""
+msgstr "Atores non disponìbiles"
 
 #: /xml/VideoOSD.xml
 msgctxt "#31080"
 msgid "Ends at"
-msgstr ""
+msgstr "Ora de fine"
 
 #. Label to highlight that live stream is being played
 #: /xml/Custom_1109_TopBarOverlay.xml
 msgctxt "#31081"
 msgid "Live"
-msgstr ""
+msgstr "In direta"
 
 #: /xml/Custom_1105_MusicOSDSettings.xml
 msgctxt "#31082"
 msgid "Lyrics add-on"
-msgstr ""
+msgstr "Cumplementu de sos testos de sas cantzones"
 
 #: /xml/Custom_1105_MusicOSDSettings.xml
 msgctxt "#31083"
 msgid "Lyrics add-on settings"
-msgstr ""
+msgstr "Impostatziones de su cumplementu de sos testos de sas cantzones"
 
 #: /xml/Custom_1105_MusicOSDSettings.xml
 msgctxt "#31084"
 msgid "Visualisation settings"
-msgstr ""
+msgstr "Impostatziones de sa visualizatzione"
 
 #empty strings from id 31085 to 31088
 #: /xml/DialogPVRGroupManager.xml
 msgctxt "#31089"
 msgid "Available groups"
-msgstr ""
+msgstr "Grupos disponìbiles"
 
 #empty strings from id 31090 to 31091
 #: /xml/VideoOSD.xml /xml/Variables.xml
 msgctxt "#31092"
 msgid "Video menu"
-msgstr ""
+msgstr "Menù de su vìdeu"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31093"
 msgid "Show weather info in top bar"
-msgstr ""
+msgstr "Ammustra sas informatziones de su mèteu in s'istanga de susu"
 
 #empty string with id 31094
 #: /xml/SkinSettings.xml
 msgctxt "#31095"
 msgid "Use slide animations"
-msgstr ""
+msgstr "Imprea sas animatziones de iscurrimentu"
 
 #: /xml/DialogSubtitles.xml
 msgctxt "#31096"
 msgid "Local subtitle available"
-msgstr ""
+msgstr "Sutatìtulu locale disponìbile"
 
 #: /xml/DialogPVRChannelManager.xml
 msgctxt "#31097"
 msgid "Channel options"
-msgstr ""
+msgstr "Optziones de su canale"
 
 #: /xml/LoginScreen.xml
 msgctxt "#31098"
 msgid "Select your Kodi user profile[CR]to login and continue"
-msgstr ""
+msgstr "Seletziona su profilu de utente tuo de Kodi[CR]pro fàghere s'atzessu e sighire"
 
 #. viewtype name
 #: /xml/View_52_IconWall.xml
 msgctxt "#31099"
 msgid "IconWall"
-msgstr ""
+msgstr "Muru de iconas"
 
 #. viewtype name
 #: /xml/View_53_Shift.xml
 msgctxt "#31100"
 msgid "Shift"
-msgstr ""
+msgstr "Iscurrimentu"
 
 #. viewtype name
 #: /xml/View_54_InfoWall.xml
 msgctxt "#31101"
 msgid "InfoWall"
-msgstr ""
+msgstr "Muru de informatziones"
 
 #. viewtype name
 #: /xml/View_500_Wall.xml
 msgctxt "#31102"
 msgid "Wall"
-msgstr ""
+msgstr "Muru"
 
 #: /xml/SmartPlaylistRule.xml
 msgctxt "#31103"
 msgid "Enter text here..."
-msgstr ""
+msgstr "Inserta su testu inoghe..."
 
 #: /xml/Home.xml
 msgctxt "#31104"
 msgid "Your library is currently empty. In order to populate it with your personal media, enter \"Files\" section, add a media source and configure it. After the source has been added and indexed you will be able to browse your library."
-msgstr ""
+msgstr "Sa biblioteca tua como est bòida. Pro la prenare cun sos cuntenutos multimediales tuos, intra in sa setzione \"Archìvios\", annanghe una fonte de cuntenutos e cunfigura·la. A pustis chi sa fonte est istada annanta e catalogada, as a pòdere esplorare sa biblioteca tua."
 
 #: /xml/Home.xml
 msgctxt "#31105"
 msgid "Add video sources and set the appropriate content type in order to populate your video libraries."
-msgstr ""
+msgstr "Annanghe fontes de vìdeos e imposta su tipu de cuntenutu adatu pro prenare sas bibliotecas de vìdeos tuas."
 
 #: /xml/Variables.xml
 msgctxt "#31106"
 msgid "Teletext"
-msgstr ""
+msgstr "Televìdeu"
 
 #. viewtype name
 #: /xml/View_55_WideList.xml
 msgctxt "#31107"
 msgid "WideList"
-msgstr ""
+msgstr "Lista ampra"
 
 #. viewtype name
 #: /xml/View_504_MediaList.xml
 msgctxt "#31108"
 msgid "MediaList"
-msgstr ""
+msgstr "Lista multimediale"
 
 #: /xml/VideoOSD.xml
 msgctxt "#31109"
 msgid "Video streams"
-msgstr ""
+msgstr "Flussos de vìdeu"
 
 #: /xml/Home.xml
 msgctxt "#31110"
 msgid "Enter files section"
-msgstr ""
+msgstr "Intra in sa setzione de sos archìvios"
 
 #: /xml/Home.xml
 msgctxt "#31111"
 msgid "View your personal pictures or download one of the many image add-ons from the official repository."
-msgstr ""
+msgstr "Bide sas immàgines tuas o iscàrriga unu de sos medas cumplementos de immàgines dae su depòsitu ufitziale."
 
 #: /xml/VideoOSD.xml
 msgctxt "#31112"
 msgid "Audio streams"
-msgstr ""
+msgstr "Flussos de àudio"
 
 #: /xml/Custom_1107_SearchDialog.xml
 msgctxt "#31113"
 msgid "Search local library"
-msgstr ""
+msgstr "Chirca in sa biblioteca locale"
 
 #: /xml/Custom_1107_SearchDialog.xml
 msgctxt "#31114"
 msgid "Search YouTube"
-msgstr ""
+msgstr "Chirca in YouTube"
 
 #: /xml/VideoOSD.xml
 msgctxt "#31115"
 msgid "Subtitles streams"
-msgstr ""
+msgstr "Flussos de sutatìtulos"
 
 #: /xml/Includes_Home.xml
 msgctxt "#31116"
 msgid "Remove this main menu item"
-msgstr ""
+msgstr "Boga custu elementu dae su menù printzipale"
 
 #: /xml/MyVideoNav.xml
 msgctxt "#31117"
 msgid "Edit nodes"
-msgstr ""
+msgstr "Modìfica sos nodos"
 
 #: /xml/Home.xml
 msgctxt "#31118"
 msgid "Enter add-on browser"
-msgstr ""
+msgstr "Intra in s'esploradore de cumplementos"
 
 #: /xml/Home.xml
 msgctxt "#31119"
 msgid "You do not have any add-ons installed yet. Visit our add-on browser to browse through our collection and improve your Kodi experience."
-msgstr ""
+msgstr "Non tenes galu perunu cumplementu installadu. Bìsita s'esploradore de cumplementos nostru pro esplorare sa colletzione nostra e megiorare s'esperièntzia tua cun Kodi."
 
 #: /xml/Home.xml
 msgctxt "#31120"
 msgid "You did not set up a weather provider yet. In order to view weather information, choose a weather provider and set up your location."
-msgstr ""
+msgstr "No as galu cunfiguradu perunu frunidore de su mèteu. Pro bìdere sas informatziones de su mèteu, issèbera unu frunidore e cunfigura su logu tuo."
 
 #: /xml/Home.xml
 msgctxt "#31121"
 msgid "Set weather provider"
-msgstr ""
+msgstr "Imposta su frunidore de su mèteu"
 
 #: /xml/Home.xml
 msgctxt "#31122"
 msgid "Unwatched TV Shows"
-msgstr ""
+msgstr "Sèries TV non bidas"
 
 #: /xml/DialogVideoInfo.xml
 msgctxt "#31123"
 msgid "Same director"
-msgstr ""
+msgstr "De su matessi regista"
 
 #: /xml/DialogVideoInfo.xml
 msgctxt "#31124"
 msgid "Media Details"
-msgstr ""
+msgstr "Detàllios de su cuntenutu"
 
 #: /xml/DialogVideoInfo.xml
 msgctxt "#31125"
 msgid "Press up for actor info"
-msgstr ""
+msgstr "Incarca Susu pro sas informatziones de s'atore"
 
 #: /xml/DialogVideoInfo.xml
 msgctxt "#31126"
 msgid "Press OK to read plot"
-msgstr ""
+msgstr "Incarca AB pro lèghere sa trama"
 
 #: /xml/Includes_MediaMenu.xml
 msgctxt "#31127"
 msgid "Show icons"
-msgstr ""
+msgstr "Ammustra sas iconas"
 
 #: /xml/Variables.xml
 msgctxt "#31128"
 msgid "Contributors"
-msgstr ""
+msgstr "Collaboradores"
 
 #: /xml/Variables.xml
 msgctxt "#31129"
 msgid "General settings applying to all areas of the skin."
-msgstr ""
+msgstr "Impostatziones generales chi balent pro totu sas àreas de sa bestimenta."
 
 #: /xml/Variables.xml
 msgctxt "#31130"
 msgid "Main menu-related settings: Configure the home screen to your likings."
-msgstr ""
+msgstr "Impostatziones de su menù printzipale: cunfigura s'ischermu printzipale comente ti praghet."
 
 #: /xml/SkinSettings.xml
 msgctxt "#31131"
 msgid "Choose skin fanart pack"
-msgstr ""
+msgstr "Issèbera su pachete de fanart de sa bestimenta"
 
 #: /xml/Custom_1101_SettingsList.xml
 msgctxt "#31132"
 msgid "Select Program"
-msgstr ""
+msgstr "Seletziona su programma"
 
 #: /xml/Custom_1101_SettingsList.xml
 msgctxt "#31133"
 msgid "Select Resolution"
-msgstr ""
+msgstr "Seletziona sa risolutzione"
 
 #: /xml/DialogSeekBar.xml
 msgctxt "#31134"
 msgid "Remaining"
-msgstr ""
+msgstr "Chi abarrat"
 
 #: /xml/DialogAddonInfo.xml
 msgctxt "#31135"
 msgid "Binary"
-msgstr ""
+msgstr "Binàriu"
 
 #: /xml/DialogAddonInfo.xml
 msgctxt "#31136"
 msgid "Click here to see latest changes..."
-msgstr ""
+msgstr "Incarca inoghe pro bìdere sas ùrtimas modìficas..."
 
 #. Label to show PVR info page
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31137"
 msgid "PVR"
-msgstr ""
+msgstr "PVR"
 
 #. Label to show player info page
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31138"
 msgid "Player"
-msgstr ""
+msgstr "Leghidore"
 
 #. Label to show video decoder name
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31139"
 msgid "Video decoder"
-msgstr ""
+msgstr "Decodificadore de vìdeu"
 
 #. Label to show the video pixel format
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31140"
 msgid "Pixel format"
-msgstr ""
+msgstr "Formadu de sos pixels"
 
 #: /xml/DialogAddonInfo.xml
 msgctxt "#31141"
 msgid "Changes for version"
-msgstr ""
+msgstr "Modìficas de sa versione"
 
 #: /xml/Variables.xml
 msgctxt "#31142"
 msgid "Play speed"
-msgstr ""
+msgstr "Velotzidade de riprodutzione"
 
 #: /xml/Home.xml
 msgctxt "#31143"
 msgid "You did not set up PVR yet. In order to use PVR, choose a PVR client addon and configure it. Please visit http://kodi.wiki/view/PVR to learn more."
-msgstr ""
+msgstr "No as galu cunfiguradu su PVR. Pro impreare su PVR, issèbera unu cumplementu de cliente PVR e cunfigura·lu. Pro ischire de prus, pro praghere bìsita http://kodi.wiki/view/PVR."
 
 #: /xml/Home.xml
 msgctxt "#31144"
 msgid "Enter add-on browser"
-msgstr ""
+msgstr "Intra in s'esploradore de cumplementos"
 
 #: /xml/Custom_1107_SearchDialog.xml
 msgctxt "#31145"
 msgid "Search add-ons"
-msgstr ""
+msgstr "Chirca cumplementos"
 
 msgctxt "#31146"
 msgid "In cinemas"
-msgstr ""
+msgstr "In sos tzìnemas"
 
 msgctxt "#31147"
 msgid "In cinemas soon"
-msgstr ""
+msgstr "Prestu in sos tzìnemas"
 
 #: /xml/Home.xml
 msgctxt "#31148"
 msgid "Categories"
-msgstr ""
+msgstr "Categorias"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31149"
 msgid "Choose genre fanart pack"
-msgstr ""
+msgstr "Issèbera su pachete de fanart de sos gèneres"
 
 #: /xml/DialogAddonInfo.xml
 msgctxt "#31150"
 msgid "Origin"
-msgstr ""
+msgstr "Orìgine"
 
 #: /xml/Home.xml
 msgctxt "#31151"
 msgid "Unwatched music videos"
-msgstr ""
+msgstr "Vìdeos musicales non bidos"
 
 #: /xml/Home.xml
 msgctxt "#31152"
 msgid "Random music videos"
-msgstr ""
+msgstr "Vìdeos musicales a casu"
 
 #: /xml/Includes.xml
 msgctxt "#31153"
 msgid "You do not have any add-ons of this type installed. Enter the add-on browser to download add-ons created by our community."
-msgstr ""
+msgstr "Non tenes perunu cumplementu de custu tipu installadu. Intra in s'esploradore de cumplementos pro iscarrigare cumplementos creados dae sa comunidade nostra."
 
 #: /xml/MyWeather.xml
 msgctxt "#31154"
 msgid "Press OK to switch between locations"
-msgstr ""
+msgstr "Incarca AB pro passare dae unu logu a s'àteru"
 
 #: /xml/VideoOSDBookmarks.xml
 msgctxt "#31155"
 msgid "No bookmarks created yet."
-msgstr ""
+msgstr "No est istadu creadu galu perunu sinnalibru."
 
 #: /xml/SkinSettings.xml
 msgctxt "#31156"
 msgid "Choose background pattern"
-msgstr ""
+msgstr "Issèbera su motivu de s'isfundu"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31157"
 msgid "Edit categories"
-msgstr ""
+msgstr "Modìfica sas categorias"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31158"
 msgid "Touch mode"
-msgstr ""
+msgstr "Modalidade tàtile"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31159"
 msgid "Artwork"
-msgstr ""
+msgstr "Illustratziones"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31160"
 msgid "Show media flags"
-msgstr ""
+msgstr "Ammustra sos indicadores multimediales"
 
 #: /xml/DialogNumeric.xml
 msgctxt "#31161"
 msgid "Numeric pad"
-msgstr ""
+msgstr "Tecladu numèricu"
 
 #: /xml/Home.xml
 msgctxt "#31162"
 msgid "Play your personal games or download one of the many game add-ons from the official repository."
-msgstr ""
+msgstr "Gioga a sos giogos tuos o iscàrriga unu de sos medas cumplementos de giogos dae su depòsitu ufitziale."
 
 #: /xml/Custom_1105_MusicOSDSettings.xml
 msgctxt "#31163"
 msgid "Show Fanart background"
-msgstr ""
+msgstr "Ammustra s'isfundu de fanart"
 
 #. Choose profile identifier
 #: /xml/SkinSettings.xml
 msgctxt "#31164"
 msgid "Choose kind of profile identification"
-msgstr ""
+msgstr "Issèbera su tipu de identificatzione de su profilu"
 
 #. Label for the kind of profile identification
 #: /xml/SkinSettings.xml
 msgctxt "#31165"
 msgid "Profile name"
-msgstr ""
+msgstr "Nùmene de su profilu"
 
 #. Label for the kind of profile identification
 #: /xml/SkinSettings.xml
 msgctxt "#31166"
 msgid "Profile avatar"
-msgstr ""
+msgstr "Immàgine de su profilu"
 
 #. Label of a setting
 #: /xml/SkinSettings.xml
 msgctxt "#31167"
 msgid "Animate background"
-msgstr ""
+msgstr "Isfundu animadu"
 
 #. Label of a setting
 #: /xml/SkinSettings.xml
 msgctxt "#31168"
 msgid "Show posters instead of thumbs for musicvideos"
-msgstr ""
+msgstr "Ammustra sos cartellones imbetzes de sas miniaturas pro sos vìdeos musicales"
 
 #. Description label for skin settings area
 #: /xml/Variables.xml
 msgctxt "#31169"
 msgid "Artwork related settings."
-msgstr ""
+msgstr "Impostatziones de sas illustratziones."
 
 #. Label for OSD settings category
 #: /xml/SkinSettings.xml
 msgctxt "#31170"
 msgid "On screen display"
-msgstr ""
+msgstr "Visualizatzione in s'ischermu"
 
 #. Helper text for the label of OSD settings category
 #: /xml/SkinSettings.xml
 msgctxt "#31171"
 msgid "On screen display (OSD) related settings"
-msgstr ""
+msgstr "Impostatziones de sa visualizatzione in s'ischermu (OSD)"
 
 #. Setting Automatically close video OSD
 #: /xml/SkinSettings.xml
 msgctxt "#31172"
 msgid "Automatically close video OSD"
-msgstr ""
+msgstr "Serra in automàticu s'OSD de su vìdeu"
 
 #. Setting auto close time for video osd
 #: /xml/SkinSettings.xml
 msgctxt "#31173"
 msgid "Video OSD autoclose time (seconds)"
-msgstr ""
+msgstr "Tempus pro serrare in automàticu s'OSD de su vìdeu (segundos)"
 
 #. Setting to control what happens when clicking a music album on the home screen
 #: /xml/SkinSettings.xml
 msgctxt "#31174"
 msgid "Default select action for albums on the home screen"
-msgstr ""
+msgstr "Atzione de seletzione predefinida pro sos albums in s'ischermu printzipale"
 
 #. Setting to control what happens when clicking a TV show on the home screen
 #: /xml/SkinSettings.xml
 msgctxt "#31175"
 msgid "Default select action for TV shows on the home screen"
-msgstr ""
+msgstr "Atzione de seletzione predefinida pro sas sèries TV in s'ischermu printzipale"
 
 #. Setting to control what happens when clicking a movie set on the home screen
 #: /xml/SkinSettings.xml
 msgctxt "#31176"
 msgid "Default select action for movie sets on the home screen"
-msgstr ""
+msgstr "Atzione de seletzione predefinida pro sas colletziones de films in s'ischermu printzipale"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31177"
 msgid "Choose weather icon pack"
-msgstr ""
+msgstr "Issèbera su pachete de iconas de su mèteu"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31178"
@@ -897,118 +898,118 @@ msgstr ""
 #: /xml/Includes_SettingsDialog.xml
 msgctxt "#31597"
 msgid "Player info"
-msgstr ""
+msgstr "Informatziones de su leghidore"
 
 #. Label to show player cache
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31598"
 msgid "Player cache"
-msgstr ""
+msgstr "Memòria temporànea de su leghidore"
 
 #. Label to show the video codec name
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31599"
 msgid "Audio decoder"
-msgstr ""
+msgstr "Decodificadore de àudio"
 
 #. Label to show the video codec name
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31600"
 msgid "Video codec"
-msgstr ""
+msgstr "Codec de vìdeu"
 
 #. Label to show the video resolution
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31601"
 msgid "Video resolution"
-msgstr ""
+msgstr "Risolutzione de su vìdeu"
 
 #. Label to show the video aspect
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31602"
 msgid "Video aspect"
-msgstr ""
+msgstr "Proportzione de su vìdeu"
 
 #. Label to show the video bitrate
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31603"
 msgid "Video bitrate"
-msgstr ""
+msgstr "Velotzidade de bit de su vìdeu"
 
 #. Label to show the audio codec name
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31604"
 msgid "Audio codec"
-msgstr ""
+msgstr "Codec de àudio"
 
 #. Label to show the number of audio channels
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31605"
 msgid "Audio channels"
-msgstr ""
+msgstr "Canales de àudio"
 
 #. Label to show the audio bitrate
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31606"
 msgid "Audio bitrate"
-msgstr ""
+msgstr "Velotzidade de bit de s'àudio"
 
 #. Label to show the screen resolution
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31607"
 msgid "Screen resolution"
-msgstr ""
+msgstr "Risolutzione de s'ischermu"
 
 #. Label to show the system rendering speed
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31608"
 msgid "System rendering speed"
-msgstr ""
+msgstr "Velotzidade de rendering de su sistema"
 
 #. Label to show the system CPU usage
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31609"
 msgid "System CPU usage"
-msgstr ""
+msgstr "Impreu de sa CPU de su sistema"
 
 #. Label to show the media (metadata) info page
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31610"
 msgid "Media"
-msgstr ""
+msgstr "Cuntenutu multimediale"
 
 #. Label to show the system info page
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31611"
 msgid "System"
-msgstr ""
+msgstr "Sistema"
 
 #. Audio channels
 #: /xml/Includes_DialogSelect.xml
 msgctxt "#31612"
 msgid "channels"
-msgstr ""
+msgstr "canales"
 
 #. Label to show the subtitle decoder name
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31613"
 msgid "Subtitle decoder"
-msgstr ""
+msgstr "Decodificadore de sutatìtulos"
 
 #. Label to show the subtitle codec name
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31614"
 msgid "Subtitle codec"
-msgstr ""
+msgstr "Codec de sutatìtulos"
 
 #. Label to show the subtitle language
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31615"
 msgid "Subtitle language"
-msgstr ""
+msgstr "Limba de sos sutatìtulos"
 
 #. Label shown while playback waits for the audio device to lock on to a new audio format
 #: /xml/VideoFullScreen.xml
 msgctxt "#31616"
 msgid "Waiting for audio"
-msgstr ""
+msgstr "Isetende s'àudio"
