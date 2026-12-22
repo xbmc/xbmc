@@ -40,6 +40,7 @@
 #include "video/VideoFileItemClassify.h"
 #include "video/VideoInfoTag.h"
 
+#include <algorithm>
 #include <chrono>
 #include <memory>
 
@@ -276,6 +277,31 @@ bool IsFinished(double timeInSeconds, double totalTimeInSeconds)
   constexpr double FINISH_THRESHOLD{1.0}; // 1 second from end is considered finished
   return totalTimeInSeconds > 0.0 && (totalTimeInSeconds - timeInSeconds) <= FINISH_THRESHOLD;
 }
+} // namespace
+
+namespace KODI::APPLICATION
+{
+void UpdateTimedStackBookmark(CBookmark& bookmark,
+                              const CFileItem& file,
+                              const std::shared_ptr<CApplicationStackHelper>& stackHelper)
+{
+  const bool partFinished{IsFinished(bookmark.timeInSeconds, bookmark.totalTimeInSeconds)};
+  stackHelper->SetCurrentPartFinished(partFinished);
+
+  ConvertRelativeStackTimesToAbsolute(bookmark, file, stackHelper);
+
+  // The time of a disc's title that finished is past any end (see CVideoPlayer::UpdateClosingItem),
+  // which would finish the whole stack
+  if (const int nextPart{stackHelper->GetStackPartNumber(file) + 1};
+      partFinished && nextPart < stackHelper->GetTotalPartNumbers())
+    bookmark.timeInSeconds = std::min(
+        bookmark.timeInSeconds,
+        static_cast<double>(stackHelper->GetStackPartStartTime(nextPart).count()) / 1000.0);
+}
+} // namespace KODI::APPLICATION
+
+namespace
+{
 
 void UpdateStackAndItem(const CFileItem& file,
                         CFileItem& fileItem,
@@ -321,10 +347,7 @@ void UpdateStackAndItem(const CFileItem& file,
   }
   else
   {
-    stackHelper->SetCurrentPartFinished(
-        IsFinished(bookmark.timeInSeconds, bookmark.totalTimeInSeconds));
-
-    ConvertRelativeStackTimesToAbsolute(bookmark, file, stackHelper);
+    APPLICATION::UpdateTimedStackBookmark(bookmark, file, stackHelper);
   }
 }
 

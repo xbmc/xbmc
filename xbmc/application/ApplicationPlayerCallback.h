@@ -37,3 +37,17 @@ public:
   void RequestVideoSettings(const CFileItem& fileItem) override;
   void StoreVideoSettings(const CFileItem& fileItem, const CVideoSettings& vs) override;
 };
+
+namespace KODI::APPLICATION
+{
+/*!
+ \brief Update the bookmark of a part closed by the player for the whole stack, of which all parts
+ are timed.
+ \param bookmark The player's bookmark, relative to the part
+ \param file The part closed
+ \param stackHelper The stack being played
+ */
+void UpdateTimedStackBookmark(CBookmark& bookmark,
+                              const CFileItem& file,
+                              const std::shared_ptr<CApplicationStackHelper>& stackHelper);
+} // namespace KODI::APPLICATION
