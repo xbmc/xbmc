@@ -333,3 +333,229 @@ TEST_F(TestDiscDirectory, ProcessPlaylist_CarriesThePlaylistThrough)
   EXPECT_EQ(clips[1u].duration, 1h);
   EXPECT_EQ(clips[1u].playlists, (std::vector<unsigned int>{801u}));
 }
+
+//
+// ---- GetDirectory ----------------------------------------------------------
+//
+
+namespace
+{
+using Numbers = std::vector<unsigned int>;
+
+//! A disc holding the playlists it is given
+class CTestDisc : public CDiscDirectory
+{
+public:
+  explicit CTestDisc(std::vector<PlaylistInformation> playlists, DiscType type = DiscType::BLURAY)
+    : m_playlists(std::move(playlists)),
+      m_type(type)
+  {
+  }
+
+  bool m_menuSupport{false};
+  Numbers m_titlePlaylists;
+
+  //! How often the disc has been read
+  int m_reads{0};
+  //! The path listed that is not below root/
+  std::string m_listed;
+
+private:
+  DiscType GetDiscType() const override { return m_type; }
+  bool ReadPlaylists(std::vector<PlaylistInformation>& playlists) override
+  {
+    ++m_reads;
+    playlists = m_playlists;
+    return !playlists.empty();
+  }
+  void SetPlaylistStreamDetails(unsigned int playlist, CFileItem& item) override {}
+  bool HasMenuSupport() override { return m_menuSupport; }
+  Numbers GetTitlePlaylists() override { return m_titlePlaylists; }
+  bool ListPath(CFileItemList& items) override
+  {
+    m_listed = m_url.GetFileName();
+    return true;
+  }
+
+  std::vector<PlaylistInformation> m_playlists;
+  DiscType m_type;
+};
+
+class TestDiscDirectoryListing : public ::testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    m_previousCache = CServiceBroker::GetDiscCache();
+    m_cache = std::make_shared<CDiscCache>();
+    CServiceBroker::RegisterDiscCache(m_cache);
+  }
+
+  void TearDown() override
+  {
+    if (m_previousCache)
+      CServiceBroker::RegisterDiscCache(m_previousCache);
+    else
+      CServiceBroker::UnregisterDiscCache();
+  }
+
+  std::shared_ptr<CDiscCache> m_cache;
+
+private:
+  std::shared_ptr<CDiscCache> m_previousCache;
+};
+
+//! The numbers of the playlists listed, without the options to list all titles or show the menu
+Numbers Listed(const CFileItemList& items)
+{
+  Numbers numbers;
+  for (const auto& item : items)
+  {
+    if (const int number{URIUtils::GetDiscTitleFromPath(item->GetPath())}; number >= 0)
+      numbers.emplace_back(static_cast<unsigned int>(number));
+  }
+  return numbers;
+}
+
+Numbers List(CDiscDirectory& disc, const std::string& path)
+{
+  CFileItemList items;
+  disc.GetDirectory(CURL{path}, items);
+  return Listed(items);
+}
+
+bool HasPath(const CFileItemList& items, const std::string& path)
+{
+  return std::ranges::any_of(items, [&path](const auto& item) { return item->GetPath() == path; });
+}
+
+const std::string MOVIE{"bluray://%2fsomepath%2fMovie%2f/"};
+const std::string EPISODES{"bluray://%2fsomepath%2fShow%2fS01E01E02%2f/"};
+
+//! A movie, a longer cut of it, and an extra
+std::vector<PlaylistInformation> MoviePlaylists()
+{
+  std::vector<PlaylistInformation> playlists{MakePlaylist(1u, 110min, {1u}, {0min, 50min}),
+                                             MakePlaylist(2u, 120min, {2u}, {0min, 60min}),
+                                             MakePlaylist(3u, 20min, {3u}, {0min})};
+  for (PlaylistInformation& playlist : playlists)
+    playlist.audioStreams.emplace_back().language = CLanguageTag::Parse("eng");
+  return playlists;
+}
+
+std::vector<PlaylistInformation> EpisodePlaylists()
+{
+  return {MakePlaylist(1u, 45min, {1u}, {0min, 20min}),
+          MakePlaylist(2u, 46min, {2u}, {0min, 20min}), MakePlaylist(3u, 2min, {3u}, {0min})};
+}
+} // namespace
+
+TEST_F(TestDiscDirectoryListing, TheMovieAndItsVersions)
+{
+  CTestDisc disc{MoviePlaylists()};
+  EXPECT_EQ(Numbers({2}), List(disc, MOVIE + "root/main"));
+  EXPECT_EQ(Numbers({2, 1}), List(disc, MOVIE + "root/main/all"));
+  EXPECT_EQ(Numbers({2, 1}), List(disc, MOVIE + "root/titles"));
+  EXPECT_EQ(Numbers({2, 1, 3}), List(disc, MOVIE + "root/titles/all"));
+}
+
+TEST_F(TestDiscDirectoryListing, EpisodesByTheDiscsName)
+{
+  CTestDisc disc{EpisodePlaylists()};
+  EXPECT_EQ(Numbers({1}), List(disc, EPISODES + "root/episode/1/1"));
+  EXPECT_EQ(Numbers({2}), List(disc, EPISODES + "root/episode/1/2"));
+  EXPECT_EQ(Numbers({1, 2}), List(disc, EPISODES + "root/titles/episodes"));
+
+  // Not on the disc, or no episode
+  EXPECT_EQ(Numbers{}, List(disc, EPISODES + "root/episode/1/3"));
+  EXPECT_EQ(Numbers{}, List(disc, EPISODES + "root/episode/2/1"));
+  EXPECT_EQ(Numbers{}, List(disc, EPISODES + "root/episode/one"));
+}
+
+// The second playlist holds two episodes, which the scraper's length for one agrees with or doesn't
+TEST_F(TestDiscDirectoryListing, AnEpisodesLengthIsTakenFromTheUrlAndNotLeftInIt)
+{
+  CTestDisc disc{
+      {MakePlaylist(1u, 45min, {1u}, {0min, 20min}), MakePlaylist(2u, 90min, {2u}, {0min, 45min})}};
+  const std::string episode{"bluray://%2fsomepath%2fShow%2fS01E01E02E03%2f/root/episode/1/3"};
+  EXPECT_EQ(Numbers{}, List(disc, episode + "?duration=600"));
+
+  CFileItemList items;
+  EXPECT_TRUE(disc.GetDirectory(CURL{episode + "?duration=2700&title=Pilot"}, items));
+  EXPECT_EQ(Numbers({2}), Listed(items));
+  for (const auto& item : items)
+    EXPECT_EQ(std::string::npos, item->GetPath().find('?')) << item->GetPath();
+}
+
+TEST_F(TestDiscDirectoryListing, ExtrasAreTheTitlesThatAreNotTheMovie)
+{
+  CTestDisc disc{MoviePlaylists()};
+  disc.m_titlePlaylists = {3u, 2u};
+
+  // The disc names none, which is no failure
+  CFileItemList items;
+  EXPECT_TRUE(disc.GetDirectory(CURL{MOVIE + "root/extras"}, items));
+  EXPECT_TRUE(items.IsEmpty());
+
+  EXPECT_EQ(Numbers({3}), List(disc, MOVIE + "root/extras/titles"));
+}
+
+TEST_F(TestDiscDirectoryListing, TheMenuIsOfferedWhereTheDiscHasOneAndAllTitlesWhereNotListed)
+{
+  CTestDisc disc{MoviePlaylists()};
+  CFileItemList items;
+  EXPECT_TRUE(disc.GetDirectory(CURL{MOVIE + "root/titles"}, items));
+  EXPECT_TRUE(HasPath(items, MOVIE + "root/titles/all/"));
+  EXPECT_FALSE(HasPath(items, MOVIE + "menu"));
+
+  disc.m_menuSupport = true;
+  items.Clear();
+  EXPECT_TRUE(disc.GetDirectory(CURL{MOVIE + "root/titles/all"}, items));
+  EXPECT_FALSE(HasPath(items, MOVIE + "root/titles/all/"));
+  EXPECT_TRUE(HasPath(items, MOVIE + "menu"));
+
+  // Neither is offered with the main title, which is asked for to be played
+  items.Clear();
+  EXPECT_TRUE(disc.GetDirectory(CURL{MOVIE + "root/main"}, items));
+  EXPECT_EQ(1, items.Size());
+}
+
+TEST_F(TestDiscDirectoryListing, AnUnknownPathBelowRootListsNothing)
+{
+  CTestDisc disc{MoviePlaylists()};
+  for (const char* path : {"root", "root/other", "root/titles/other", "root/main/other"})
+  {
+    CFileItemList items;
+    EXPECT_FALSE(disc.GetDirectory(CURL{MOVIE + path}, items)) << path;
+    EXPECT_TRUE(items.IsEmpty()) << path;
+  }
+}
+
+TEST_F(TestDiscDirectoryListing, APathNotBelowRootIsTheFormatsToList)
+{
+  CTestDisc disc{MoviePlaylists()};
+  CFileItemList items;
+  EXPECT_TRUE(disc.GetDirectory(CURL{MOVIE + "BDMV/PLAYLIST/00001.mpls"}, items));
+  EXPECT_EQ("BDMV/PLAYLIST/00001.mpls", disc.m_listed);
+  EXPECT_EQ(0, disc.m_reads);
+}
+
+TEST_F(TestDiscDirectoryListing, ADiscIsReadOnceAndCachedAsItsType)
+{
+  CTestDisc disc{MoviePlaylists()};
+  List(disc, MOVIE + "root/main");
+  EXPECT_EQ(Numbers({2, 1, 3}), List(disc, MOVIE + "root/titles/all"));
+  EXPECT_EQ(1, disc.m_reads);
+
+  DiscType type{DiscType::UNKNOWN};
+  std::string fingerprint;
+  EXPECT_TRUE(m_cache->HasMaps(CURL{MOVIE}.GetHostName(), type, fingerprint));
+  EXPECT_EQ(DiscType::BLURAY, type);
+
+  // One nothing could be read from is asked again
+  CTestDisc unread{{}};
+  const std::string other{"bluray://%2fsomepath%2fOther%2f/root/main"};
+  EXPECT_EQ(Numbers{}, List(unread, other));
+  EXPECT_EQ(Numbers{}, List(unread, other));
+  EXPECT_EQ(2, unread.m_reads);
+}
