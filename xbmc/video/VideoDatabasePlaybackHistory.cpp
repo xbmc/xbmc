@@ -25,6 +25,10 @@
 #include <system_error>
 #include <vector>
 
+#ifdef TARGET_WINDOWS
+#include "platform/win32/WIN32Util.h"
+#endif
+
 #ifdef TARGET_DARWIN_EMBEDDED
 #include <cerrno>
 
@@ -139,7 +143,11 @@ private:
     }
 #else
     namespace fs = std::filesystem;
+#ifdef TARGET_WINDOWS
+    const std::wstring path{CWIN32Util::ConvertPathToWin32Form(folder)};
+#else
     const std::u8string path{reinterpret_cast<const char8_t*>(folder.data()), folder.size()};
+#endif
     for (const auto& entry : fs::directory_iterator{path})
     {
       if (cancelled && cancelled())

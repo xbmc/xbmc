@@ -278,6 +278,22 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryUsesLiteralNamesAndCopiesOnlyRes
   EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM bookmark WHERE timeInSeconds=15"));
 }
 
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryBeyondWindowsMaxPath)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string destination{Folder(m_root, "New")};
+  const std::string component(132, 'a');
+  const std::string nested{URIUtils::AddFileToFolder(component, component)};
+  const std::string movie{File(Folder(destination, nested), "Film.mkv")};
+  MarkPlayed(Folder(source, nested, false) + "Film.mkv", 2);
+
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  ASSERT_TRUE(plan->matches.contains(movie));
+  ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_EQ(2, m_db.GetPlayCount(movie));
+}
+
 TEST_F(TestVideoDatabase, RestorePlaybackHistoryIncludesDiscImagesAndPlaylistFiles)
 {
   const std::string source{Folder(m_root, "Old", false)};
