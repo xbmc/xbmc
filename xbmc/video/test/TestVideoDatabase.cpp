@@ -979,6 +979,27 @@ TEST_F(TestVideoDatabase, AMusicVideoListedIsItsIdAndAnArtistsListIsTitledWithTh
   EXPECT_EQ("Singer", byArtist.GetProperty(KODI::ITEM::PROPERTY::CUSTOM_TITLE).asString());
 }
 
+TEST_F(TestVideoDatabase, AMusicVideoAlbumListingIsNotDuplicatedWhenRepeated)
+{
+  CVideoInfoTag tag{Tag("/musicvideos/Song.mkv")};
+  tag.m_strAlbum = "Album";
+  tag.m_artist = {"Singer"};
+  const int idVideo{m_db.SetDetailsForMusicVideo(tag, KODI::ART::Artwork{})};
+  ASSERT_GT(idVideo, 0);
+
+  CFileItemList items;
+  ASSERT_TRUE(
+      m_db.GetMusicVideoAlbumsNav("videodb://musicvideos/albums/", items, CDatabase::Filter()));
+  ASSERT_EQ(1, items.Size());
+  EXPECT_EQ("videodb://musicvideos/albums/" + std::to_string(idVideo) + "/", items[0]->GetPath());
+  EXPECT_EQ("Album", items[0]->GetLabel());
+  EXPECT_TRUE(items[0]->IsFolder());
+
+  ASSERT_TRUE(
+      m_db.GetMusicVideoAlbumsNav("videodb://musicvideos/albums/", items, CDatabase::Filter()));
+  EXPECT_EQ(1, items.Size());
+}
+
 TEST_F(TestVideoDatabase, AnItemOfABrowseListingIsOfTheKindBrowsedBy)
 {
   CVideoInfoTag movie{Tag("/videos/film.mkv")};
