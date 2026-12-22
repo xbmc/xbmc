@@ -4,6 +4,7 @@ set(SOURCES TestContentFilterLists.cpp
             TestWebApp.cpp
             TestWebBackendFactory.cpp
             TestWebBackendProcess.cpp
+            TestWebCdm.cpp
             TestWebChannel.cpp
             TestWebChannelStream.cpp
             TestWebEngineProgram.cpp

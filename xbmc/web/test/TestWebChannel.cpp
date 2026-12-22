@@ -10,6 +10,7 @@
 #include "utils/Variant.h"
 #include "web/IWebBackend.h"
 #include "web/WebChannel.h"
+#include "web/filters/ContentRuleMatcher.h"
 
 #include <functional>
 #include <string>
@@ -43,6 +44,12 @@ public:
 class CRecordingObserver : public IWebBackendObserver
 {
 public:
+  void OnEngineAbilities(const WebEngineAbilities& abilities) override
+  {
+    m_calls.push_back(fmt::format("abilities {} {} {} {} {}", abilities.engine, abilities.product,
+                                  abilities.encryptedMedia, abilities.cdmFromKodi,
+                                  abilities.contentRules));
+  }
   void OnEngineReady() override { m_calls.emplace_back("ready"); }
   void OnViewCreated(WebViewId view) override
   {
@@ -113,6 +120,18 @@ public:
   void OnContentFilterListCompiling(const std::string& name, uint64_t done, uint64_t total) override
   {
     m_calls.push_back(fmt::format("compiling {} {}/{}", name, done, total));
+  }
+  bool OnViewContentCheck(WebViewId view,
+                          const ContentLoad& load,
+                          std::string& hiddenStyle) override
+  {
+    m_calls.push_back(fmt::format("check {} {} {} {}", view, load.url, load.topUrl, load.types));
+    if (load.types == RESOURCE_TOP_DOCUMENT)
+    {
+      hiddenStyle = ".ad{display:none}";
+      return false;
+    }
+    return true;
   }
 
   CWebChannel* m_channel{nullptr};
@@ -296,6 +315,17 @@ struct IncomingCase
 };
 
 const std::vector<IncomingCase> INCOMING = {
+    {R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
+        "encryptedMedia":true,"cdmFromKodi":true,"contentRules":true,
+        "product":"AppleWebKit/605.1.15"}})",
+     {},
+     "abilities WPE WebKit 2.54.5 AppleWebKit/605.1.15 true true true",
+     ""},
+    {R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
+        "encryptedMedia":false,"cdmFromKodi":false,"contentRules":false}})",
+     {},
+     "abilities WPE WebKit 2.54.5  false false false",
+     ""},
     {R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":3}})", {}, "created 3", ""},
     {R"({"v":1,"k":"ev","id":0,"op":"view.unavailable","b":{"view":3,"reason":"no engine"}})",
      {},
@@ -366,6 +396,19 @@ const std::vector<IncomingCase> INCOMING = {
      {},
      "compiling easylist 40/57108",
      ""},
+    {R"({"v":1,"k":"req","id":11,"op":"filter.check","b":{"view":3,"url":"https://ads.example/a.js",
+        "topUrl":"https://e.org/","mainFrame":false,"method":"GET","accept":"*/*","range":false,
+        "ping":false}})",
+     {},
+     "check 3 https://ads.example/a.js https://e.org/ 16",
+     R"({"v":1,"k":"rep","id":11,"op":"filter.check","b":{"view":3,"block":true,"style":""}})"},
+    {R"({"v":1,"k":"req","id":13,"op":"filter.check","b":{"view":3,"url":"https://e.org/",
+        "topUrl":"https://e.org/","mainFrame":true,"method":"GET","accept":"text/html",
+        "range":false,"ping":false}})",
+     {},
+     "check 3 https://e.org/ https://e.org/ 1",
+     R"({"v":1,"k":"rep","id":13,"op":"filter.check","b":{"view":3,"block":false,
+         "style":".ad{display:none}"}})"},
 };
 
 const std::vector<std::string> INVALID = {
@@ -383,6 +426,16 @@ const std::vector<std::string> INVALID = {
     R"({"v":1,"k":"ev","id":0,"op":"navigation.title","b":{"view":3,"title":null}})",
     R"({"v":1,"k":"ev","id":0,"op":"media.state","b":{"view":3,"video":true,"audio":false}})",
     R"({"v":1,"k":"ev","id":0,"op":"filter.prepared","b":{"name":"easylist"}})",
+    R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
+        "encryptedMedia":true}})",
+    R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
+        "encryptedMedia":1,"cdmFromKodi":true}})",
+    R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"encryptedMedia":true,
+        "cdmFromKodi":true}})",
+    R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
+        "encryptedMedia":true,"cdmFromKodi":true}})",
+    R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
+        "product":true,"encryptedMedia":true,"cdmFromKodi":true}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":0}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":-1}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":"3"}})",
@@ -391,6 +444,11 @@ const std::vector<std::string> INVALID = {
         "sym":13,"mod":0,"unicode":0,"combination":false,"down":true,"repeat":false}})",
     R"({"v":1,"k":"req","id":10,"op":"input.key","b":{"view":3,"code":1,"scancode":28,
         "sym":13,"mod":0,"unicode":65536,"combination":false,"down":true,"repeat":false}})",
+    R"({"v":1,"k":"req","id":11,"op":"filter.check","b":{"view":3,"url":"https://e.org/",
+        "topUrl":"https://e.org/","mainFrame":true,"method":"GET","accept":"text/html",
+        "range":false}})",
+    R"({"v":1,"k":"req","id":11,"op":"filter.check","b":{"view":3,"url":3,"topUrl":"https://e.org/",
+        "mainFrame":true,"method":"GET","accept":"text/html","range":false,"ping":false}})",
 };
 
 const std::vector<std::string> IGNORED = {
@@ -398,6 +456,7 @@ const std::vector<std::string> IGNORED = {
     R"({"v":1,"k":"ev","id":0,"op":"view.open","b":{"view":3}})",
     R"({"v":1,"k":"ev","id":0,"op":"channel.page","b":{"view":3,"body":0}})",
     R"({"v":1,"k":"ev","id":0,"op":"channel.console","b":{"view":3,"message":"hi","error":true}})",
+    R"({"v":1,"k":"ev","id":0,"op":"filter.check","b":{"view":3}})",
 };
 
 class TestWebChannelOutgoing : public testing::TestWithParam<OutgoingCase>

@@ -27,6 +27,7 @@
 #include "utils/log.h"
 #include "web/IWebViewOwner.h"
 #include "web/WebApp.h"
+#include "web/WebCdm.h"
 #include "web/WebInputLimits.h"
 #include "web/WebKeySystems.h"
 #include "web/filters/ContentFilterLists.h"
@@ -321,6 +322,8 @@ bool CWebViewManager::Start(std::unique_ptr<IWebBackend> backend,
     prepareEngine = std::exchange(m_prepareEngine, false);
   }
 
+  // before the clears: an engine a clear starts without the CDM would end at the hand-over
+  UpdateCdm();
   for (const std::string& profile : profiles)
     started->ClearStorage(profile);
 
@@ -330,6 +333,30 @@ bool CWebViewManager::Start(std::unique_ptr<IWebBackend> backend,
   if (CWinSystemBase* winSystem = CServiceBroker::GetWinSystem())
     winSystem->RegisterRenderLoop(this);
   return true;
+}
+
+void CWebViewManager::UpdateCdm()
+{
+  const auto backend = Backend();
+  if (!backend)
+    return;
+
+  const std::string directory = WidevineCdmDirectory();
+  {
+    std::unique_lock lock(m_critSection);
+    m_handedCdm = WidevineCdmIn(directory);
+  }
+  backend->SetCdmDirectory(directory);
+}
+
+bool CWebViewManager::IsCdmCurrent() const
+{
+  if (!HasCapability(WebCapability::CDM_FROM_KODI))
+    return true;
+
+  const std::string installed = WidevineCdmIn(WidevineCdmDirectory());
+  std::unique_lock lock(m_critSection);
+  return installed == m_handedCdm;
 }
 
 void CWebViewManager::Stop()
@@ -439,6 +466,12 @@ void CWebViewManager::PrepareEngine(CEvent* cancel)
     backend = m_backend;
   }
   backend->PrepareEngine(cancel);
+}
+
+void CWebViewManager::AwaitEngine(CEvent& cancel)
+{
+  if (const auto backend = Backend())
+    backend->AwaitEngine(cancel);
 }
 
 WebViewId CWebViewManager::OpenView(const WebViewSetup& ownerSetup,
@@ -830,6 +863,12 @@ void CWebViewManager::ClearStorageStartingWith(std::string_view prefix)
     if (profile.starts_with(prefix))
       ClearStorage(profile);
   }
+}
+
+void CWebViewManager::OnEngineAbilities(const WebEngineAbilities& abilities)
+{
+  CLog::Log(LOGINFO, "CWebViewManager: web engine with encrypted media {}, Kodi's CDM {}",
+            abilities.encryptedMedia, abilities.cdmFromKodi);
 }
 
 void CWebViewManager::OnViewCreated(WebViewId view)

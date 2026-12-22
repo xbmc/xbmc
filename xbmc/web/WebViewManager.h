@@ -98,6 +98,9 @@ public:
   //! gets it, without a wait.
   void PrepareEngine(CEvent* cancel);
 
+  //! See IWebBackend::AwaitEngine(); at once without a backend.
+  void AwaitEngine(CEvent& cancel);
+
   /*!
    * \brief Open a view. Its shared content filter lists that state no expiry are checked against
    * the server again, see CContentFilterLists::Revalidate(). Every document of its main frame
@@ -163,6 +166,14 @@ public:
   //! own with GetViewKeySystems()
   std::vector<WebKeySystem> GetEngineKeySystems() const;
 
+  //! Hand the backend the Widevine CDM installed now, see IWebBackend::SetCdmDirectory(), which may
+  //! wait for the engine to end; done when the backend starts, before it is known whether the
+  //! engine takes the CDM from Kodi.
+  void UpdateCdm();
+
+  //! The backend was handed the Widevine CDM installed now, or takes none from Kodi.
+  bool IsCdmCurrent() const;
+
   //! Discard the data of a storage profile, see IWebBackend::ClearStorage(). The backend is asked
   //! once none of the profile's views is open; views of the profile opened meanwhile open once it
   //! reported the data gone. The request is kept in Kodi's profile until then, so one made while
@@ -185,6 +196,7 @@ public:
   CEvent& ContentFilterListsChanged() { return m_contentFilterListsChanged; }
 
 private:
+  void OnEngineAbilities(const WebEngineAbilities& abilities) override;
   void OnEngineReady() override {}
   void OnViewCreated(WebViewId view) override;
   void OnViewUnavailable(WebViewId view, const std::string& reason) override;
@@ -290,6 +302,8 @@ private:
   std::map<WebViewId, std::set<std::string>> m_refusedInputs;
   //! Views whose owner takes page requests, see WebViewSetup::pageRequestPrompt
   std::set<WebViewId> m_ownerPageRequests;
+  //! The CDM the backend was handed last, see WidevineCdmIn()
+  std::string m_handedCdm;
   std::unique_ptr<CContentFilterLists> m_contentFilterLists;
   std::set<std::string> m_wantedContentFilterLists;
   CEvent m_contentFilterListsChanged;

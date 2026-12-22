@@ -35,6 +35,7 @@ public:
   std::string GetEngineProduct() const override;
   std::string GetOwnedSchemeUrl(const std::string& scheme, const std::string& path) const override;
   void PrepareEngine(CEvent* cancel) override;
+  void AwaitEngine(CEvent& cancel) override {}
   void OpenView(KODI::WEB::WebViewId view, const KODI::WEB::WebViewSetup& setup) override;
   void CloseView(KODI::WEB::WebViewId view) override;
   void SetViewVisible(KODI::WEB::WebViewId view,
@@ -56,6 +57,7 @@ public:
                              const std::optional<KODI::WEB::WebResource>& resource) override;
   void ClearStorage(const std::string& profile) override;
   void SetContentFilterList(const std::string& name, const std::string& file) override;
+  void SetCdmDirectory(const std::string& directory) override {}
 
 private:
   static void _viewCreated(JNIEnv* env, jclass clazz, jint view);

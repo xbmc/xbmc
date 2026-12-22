@@ -9,6 +9,7 @@
 #include "WebBackendProcess.h"
 
 #include "ServiceBroker.h"
+#include "addons/AddonVersion.h"
 #include "addons/WebEngine.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPowerHandling.h"
@@ -23,8 +24,10 @@
 #include "settings/SettingsComponent.h"
 #include "settings/lib/Setting.h"
 #include "utils/log.h"
+#include "web/WebCdm.h"
 #include "web/WebPageGeometry.h"
 #include "web/WebRemoteKeys.h"
+#include "web/filters/ContentRuleMatcher.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 #include "windowing/XBMC_events.h"
@@ -42,8 +45,7 @@ using namespace KODI::WEB;
 namespace
 {
 
-// WebKit's product token, frozen on every port
-constexpr const char* ENGINE_PRODUCT = "AppleWebKit/605.1.15 (KHTML, like Gecko)";
+constexpr const char* ENGINE_REPORT = "special://profile/webengine.json";
 
 uint32_t RemoteNativeScancode(WebRemoteKey key)
 {
@@ -93,7 +95,7 @@ std::optional<WebEngineProgram> ActiveEngineProgram()
   const auto engine = ADDON::GetActiveWebEngine();
   if (!engine)
     return {};
-  return WebEngineProgram{engine->ExecutablePath()};
+  return WebEngineProgram{engine->ExecutablePath(), engine->ID(), engine->Version().asString()};
 }
 
 } // unnamed namespace
@@ -145,6 +147,12 @@ CWebBackendProcess::~CWebBackendProcess()
 
 bool CWebBackendProcess::Start(IWebBackendObserver& observer)
 {
+  std::optional<WebEngineAbilities> reported;
+  if (const auto engine = m_engineLookup())
+    reported = LoadEngineAbilities(ENGINE_REPORT, engine->addonId, engine->version);
+  if (reported)
+    CLog::LogF(LOGINFO, "the web engine reported last as {}", reported->engine);
+
   m_observer = &observer;
   const RESOLUTION_INFO resolution = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
   m_width = static_cast<float>(resolution.iScreenWidth);
@@ -160,6 +168,7 @@ bool CWebBackendProcess::Start(IWebBackendObserver& observer)
 
   std::unique_lock lock(m_critSection);
   m_started = true;
+  m_abilities = reported.value_or(WebEngineAbilities{});
   Create();
   return true;
 }
@@ -206,6 +215,7 @@ bool CWebBackendProcess::EndStarted()
 
 bool CWebBackendProcess::HasCapability(WebCapability capability) const
 {
+  std::unique_lock lock(m_critSection);
   switch (capability)
   {
     case WebCapability::PLATFORM_KEY_SYSTEMS:
@@ -213,6 +223,8 @@ bool CWebBackendProcess::HasCapability(WebCapability capability) const
     case WebCapability::STORAGE_PROFILES:
     case WebCapability::INPUT_FROM_KODI:
       return true;
+    case WebCapability::CDM_FROM_KODI:
+      return m_abilities.cdmFromKodi;
   }
   return false;
 }
@@ -224,7 +236,8 @@ KODI::WINDOWING::PageSource CWebBackendProcess::GetPageSource() const
 
 std::string CWebBackendProcess::GetEngineProduct() const
 {
-  return ENGINE_PRODUCT;
+  std::unique_lock lock(m_critSection);
+  return m_abilities.product;
 }
 
 void CWebBackendProcess::PrepareEngine(CEvent* cancel)
@@ -237,6 +250,13 @@ void CWebBackendProcess::PrepareEngine(CEvent* cancel)
   StartEngine();
   if (cancel)
     AwaitSettledEngine(lock, *cancel);
+}
+
+void CWebBackendProcess::AwaitEngine(CEvent& cancel)
+{
+  std::unique_lock lock(m_critSection);
+  StartEngine();
+  AwaitSettledEngine(lock, cancel);
 }
 
 // with m_critSection held
@@ -284,14 +304,35 @@ void CWebBackendProcess::StartEngine()
     return;
 
   std::map<std::string, std::string> env;
+  // the client reads the CDM once, when it starts
+  if (!m_cdmDirectory.empty())
+    env.emplace("KODI_WEB_CDM_DIR", m_cdmDirectory);
+  m_engineCdm = WidevineCdmIn(m_cdmDirectory);
 
   SetEngineState(EngineState::STARTING);
   ++m_engineRun;
+  m_abilitiesReported = false;
+  m_engineAddon = engine->addonId;
+  m_engineVersion = engine->version;
   m_channelConnection = m_transport->StartEngine(engine->path, std::move(env), m_engineRun);
   if (!m_channelConnection)
   {
     PostTask([this] { ReportViewsEnded(EndEngine()); });
   }
+}
+
+void CWebBackendProcess::SetCdmDirectory(const std::string& directory)
+{
+  std::unique_lock lock(m_critSection);
+  m_cdmDirectory = directory;
+  if (!m_started || m_engine == EngineState::STOPPED || WidevineCdmIn(directory) == m_engineCdm)
+    return;
+
+  CLog::LogF(LOGINFO, "ending the web engine, which started with another Widevine CDM");
+  const unsigned int run = m_engineRun;
+  BeginEngineEnd();
+  m_engineChanged.wait(lock, [this, run]
+                       { return m_engine == EngineState::STOPPED || m_engineRun != run; });
 }
 
 void CWebBackendProcess::OpenView(WebViewId view, const WebViewSetup& setup)
@@ -322,6 +363,7 @@ void CWebBackendProcess::OpenView(WebViewId view, const WebViewSetup& setup)
     m_startAfterEnd = true;
     return;
   }
+  m_filters.AddView(view, setup);
   if (setup.viewportWidth > 0 && setup.viewportHeight > 0)
     m_viewports[view] =
         CSize(static_cast<float>(setup.viewportWidth), static_cast<float>(setup.viewportHeight));
@@ -591,6 +633,11 @@ void CWebBackendProcess::SetContentFilterList(const std::string& name, const std
 
 void CWebBackendProcess::SendContentFilterList(const std::string& name, const std::string& file)
 {
+  if (!EngineAppliesContentRules())
+  {
+    PrepareContentFilterList(name, file);
+    return;
+  }
   if (file.empty())
   {
     m_channel.SetContentFilterList(name, std::nullopt);
@@ -606,6 +653,50 @@ void CWebBackendProcess::SendContentFilterList(const std::string& name, const st
   }
   m_channel.SetContentFilterList(
       name, std::string_view(reinterpret_cast<const char*>(rules.data()), rules.size()));
+}
+
+bool CWebBackendProcess::EngineAppliesContentRules() const
+{
+  std::unique_lock lock(m_critSection);
+  return m_abilities.contentRules;
+}
+
+void CWebBackendProcess::PrepareContentFilterList(const std::string& name, const std::string& file)
+{
+  std::vector<WebViewId> created;
+  const bool prepared = m_filters.SetList(name, file, created);
+  PostTask(
+      [this, name, prepared, file, created]
+      {
+        if (!file.empty())
+          m_observer->OnContentFilterListPrepared(name, prepared);
+        std::vector<WebViewId> views;
+        {
+          std::unique_lock lock(m_critSection);
+          for (const WebViewId view : created)
+          {
+            if (const auto it = m_views.find(view); it != m_views.end() && it->second)
+              views.push_back(view);
+          }
+        }
+        for (const WebViewId view : views)
+          m_observer->OnViewCreated(view);
+      });
+}
+
+void CWebBackendProcess::OnEngineAbilities(const WebEngineAbilities& abilities)
+{
+  std::string addon;
+  std::string version;
+  {
+    std::unique_lock lock(m_critSection);
+    m_abilities = abilities;
+    m_abilitiesReported = true;
+    addon = m_engineAddon;
+    version = m_engineVersion;
+  }
+  SaveEngineAbilities(ENGINE_REPORT, addon, version, abilities);
+  m_observer->OnEngineAbilities(abilities);
 }
 
 void CWebBackendProcess::OnViewCreated(WebViewId view)
@@ -632,6 +723,11 @@ void CWebBackendProcess::OnViewCreated(WebViewId view, unsigned int run)
     }
     if (!MarkViewCreated(view))
       return;
+  }
+  if (!EngineAppliesContentRules() && !m_filters.Created(view))
+  {
+    // PrepareContentFilterList() reports the view once its lists are set
+    return;
   }
   m_observer->OnViewCreated(view);
 }
@@ -675,6 +771,7 @@ void CWebBackendProcess::ForgetView(WebViewId view)
   m_viewSizes.erase(view);
   m_pointerAreas.erase(view);
   m_takesKeys.erase(view);
+  m_filters.RemoveView(view);
   if (m_shownView != view)
     return;
 
@@ -781,6 +878,17 @@ void CWebBackendProcess::OnContentFilterListCompiling(const std::string& name,
                                                       uint64_t total)
 {
   m_observer->OnContentFilterListCompiling(name, done, total);
+}
+
+bool CWebBackendProcess::OnViewContentCheck(WebViewId view,
+                                            const ContentLoad& load,
+                                            std::string& hiddenStyle)
+{
+  if (m_filters.Blocks(view, load))
+    return true;
+  if (load.types == RESOURCE_TOP_DOCUMENT || load.types == RESOURCE_CHILD_DOCUMENT)
+    hiddenStyle = m_filters.HiddenStyle(view, load);
+  return false;
 }
 
 bool CWebBackendProcess::OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& key, bool pressed)
@@ -1147,6 +1255,7 @@ std::map<WebViewId, bool> CWebBackendProcess::EndEngine()
   for (const auto& [view, setup] : next)
     ended.erase(view);
   const bool restart = std::exchange(m_startAfterEnd, false);
+  m_filters.RemoveViews();
   SetEngineState(EngineState::STOPPED);
   m_engineChanged.notifyAll();
   lock.unlock();
@@ -1188,6 +1297,9 @@ void CWebBackendProcess::SetEngineReady(unsigned int run)
     return;
 
   CLog::LogF(LOGINFO, "the web engine is ready");
+  const bool reported = std::exchange(m_abilitiesReported, true);
+  if (!reported)
+    m_abilities = {};
   SetEngineState(EngineState::READY);
   for (PendingMessage& message : m_pending)
   {
@@ -1201,7 +1313,16 @@ void CWebBackendProcess::SetEngineReady(unsigned int run)
     m_channel.ClearStorage(profile);
   m_engineChanged.notifyAll();
   const std::map<std::string, std::string> lists = m_filterLists;
+  const std::string addon = m_engineAddon;
+  const std::string version = m_engineVersion;
   lock.unlock();
+
+  if (!reported)
+  {
+    CLog::LogF(LOGWARNING, "the web engine did not tell what it can do");
+    SaveEngineAbilities(ENGINE_REPORT, addon, version, {});
+    m_observer->OnEngineAbilities({});
+  }
 
   // a view that names a list waits in the engine until it comes
   for (const auto& [name, file] : lists)

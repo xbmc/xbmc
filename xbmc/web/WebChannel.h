@@ -67,8 +67,11 @@ public:
  * - rep input.key: view, target ("page", "kodi", "none" or "hold")
  * - ev profile.clear: profile
  * - ev filter.list: name, rules (body); ev filter.remove: name
+ * - rep filter.check: view, block, style (a style sheet hiding elements of the document,
+ *   empty for none)
  *
  * The engine to Kodi, "id" of a "req" being its WebRequestId:
+ * - ev engine.abilities: engine, encryptedMedia, cdmFromKodi, contentRules (WebEngineAbilities)
  * - ev engine.ready
  * - ev view.created, view.closed, input.held: view
  * - ev view.unavailable: view, reason
@@ -83,6 +86,8 @@ public:
  * - ev profile.cleared: profile
  * - ev filter.prepared: name, prepared
  * - ev filter.progress: name, stage ("compile"; another stage is ignored), done, total
+ * - req filter.check: view, url, topUrl, mainFrame, method, accept, range, ping; from an
+ *   engine that applies no content rules, once per load
  *
  * An event of the engine that is none of these is ignored, so that an engine may report more than
  * this version of Kodi takes. Any other message of another version, or one that breaks these

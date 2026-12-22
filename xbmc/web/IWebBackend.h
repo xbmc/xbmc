@@ -23,6 +23,7 @@ class CEvent;
 
 namespace KODI::WEB
 {
+struct ContentLoad;
 
 class IWebEngineTransport;
 
@@ -36,6 +37,8 @@ class IWebBackendObserver
 public:
   virtual ~IWebBackendObserver() = default;
 
+  //! The engine started and tells what it can do, before it is ready for views.
+  virtual void OnEngineAbilities(const WebEngineAbilities& abilities) = 0;
   //! The engine can take views now.
   virtual void OnEngineReady() = 0;
 
@@ -100,6 +103,14 @@ public:
   virtual void OnContentFilterListCompiling(const std::string& name,
                                             uint64_t done,
                                             uint64_t total) = 0;
+
+  //! Whether the content rules of the view block a load, for an engine that applies none itself
+  //! (WebEngineAbilities::contentRules); \p hiddenStyle takes the style sheet that hides the
+  //! elements of a document it loads. Answered from inside the call.
+  virtual bool OnViewContentCheck(WebViewId view, const ContentLoad& load, std::string& hiddenStyle)
+  {
+    return false;
+  }
 };
 
 /*!
@@ -131,7 +142,8 @@ public:
   virtual WINDOWING::PageSource GetPageSource() const = 0;
 
   //! The engine's product token for a User-Agent, such as "AppleWebKit/605.1.15 (KHTML, like
-  //! Gecko)".
+  //! Gecko)", as the engine reports it; empty while the backend does not know it yet, see
+  //! AwaitEngine().
   virtual std::string GetEngineProduct() const = 0;
 
   //! The URL a page loads \p path of an owned scheme at, see WebViewSetup::ownedSchemes; a backend
@@ -148,6 +160,10 @@ public:
    * \p cancel is set, which the caller sets where it stops waiting
    */
   virtual void PrepareEngine(CEvent* cancel) = 0;
+
+  //! Start the engine now and return once it is ready or ended, so that the capabilities that
+  //! depend on the engine hold, or once \p cancel is set; returns at once where none does.
+  virtual void AwaitEngine(CEvent& cancel) = 0;
 
   //! Answered with OnViewCreated() or OnViewUnavailable(). The view loads nothing until
   //! LoadUrl(), which comes after OnViewCreated().
@@ -225,6 +241,13 @@ public:
    * call for the list; empty drops the list
    */
   virtual void SetContentFilterList(const std::string& name, const std::string& file) = 0;
+
+  /*!
+   * \brief The directory the engine loads the Widevine CDM from, empty for none; an engine without
+   * WebCapability::CDM_FROM_KODI loads nothing from it. An engine that runs with another CDM than
+   * the directory holds now ends first, and with it its views; the call returns once it ended.
+   */
+  virtual void SetCdmDirectory(const std::string& directory) = 0;
 };
 
 //! Create the transport for a separately running engine on this platform, if it has one.

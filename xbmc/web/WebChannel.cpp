@@ -13,6 +13,7 @@
 #include "utils/Variant.h"
 #include "utils/log.h"
 #include "web/IWebBackend.h"
+#include "web/filters/ContentRuleMatcher.h"
 
 #include <algorithm>
 #include <array>
@@ -138,6 +139,18 @@ public:
   std::string String(const std::string& key)
   {
     const CVariant* value = Member(key, &CVariant::isString);
+    return value ? value->asString() : std::string{};
+  }
+
+  // A member that may be absent; empty where it is, failed where it is not a string
+  std::string OptionalString(const std::string& key)
+  {
+    const CVariant* value = m_object.find(key);
+    if (value && !value->isString())
+    {
+      Fail(key);
+      return std::string{};
+    }
     return value ? value->asString() : std::string{};
   }
 
@@ -418,6 +431,47 @@ std::optional<CVariant> ReceiveFilterListProgress(CReader& reader,
   return {};
 }
 
+std::optional<CVariant> ReceiveContentCheck(CReader& reader,
+                                            WebRequestId,
+                                            IWebBackendObserver& observer)
+{
+  ContentLoad load;
+  const WebViewId view = reader.View();
+  load.url = reader.String("url");
+  load.topUrl = reader.String("topUrl");
+  const bool mainFrame = reader.Bool("mainFrame");
+  const std::string method = reader.String("method");
+  const std::string accept = reader.String("accept");
+  const bool range = reader.Bool("range");
+  const bool ping = reader.Bool("ping");
+  if (reader.Failed())
+    return {};
+
+  load.types = GuessContentResourceTypes(mainFrame, method, accept, load.url, range, ping);
+  std::string style;
+  const bool block = observer.OnViewContentCheck(view, load, style);
+
+  CVariant reply = ViewBody(view);
+  reply["block"] = block;
+  reply["style"] = style;
+  return reply;
+}
+
+std::optional<CVariant> ReceiveEngineAbilities(CReader& reader,
+                                               WebRequestId,
+                                               IWebBackendObserver& observer)
+{
+  WebEngineAbilities abilities;
+  abilities.engine = reader.String("engine");
+  abilities.product = reader.OptionalString("product");
+  abilities.encryptedMedia = reader.Bool("encryptedMedia");
+  abilities.cdmFromKodi = reader.Bool("cdmFromKodi");
+  abilities.contentRules = reader.Bool("contentRules");
+  if (!reader.Failed())
+    observer.OnEngineAbilities(abilities);
+  return {};
+}
+
 std::optional<CVariant> ReceiveEngineReady(CReader& reader,
                                            WebRequestId,
                                            IWebBackendObserver& observer)
@@ -434,7 +488,8 @@ struct Operation
   Handler handler;
 };
 
-constexpr std::array<Operation, 18> OPERATIONS{{
+constexpr std::array<Operation, 20> OPERATIONS{{
+    {KIND_EVENT, "engine.abilities", ReceiveEngineAbilities},
     {KIND_EVENT, "engine.ready", ReceiveEngineReady},
     {KIND_EVENT, "view.created", ReceiveViewCreated},
     {KIND_EVENT, "view.unavailable", ReceiveViewUnavailable},
@@ -453,6 +508,7 @@ constexpr std::array<Operation, 18> OPERATIONS{{
     {KIND_EVENT, "profile.cleared", ReceiveStorageCleared},
     {KIND_EVENT, "filter.prepared", ReceiveFilterListPrepared},
     {KIND_EVENT, "filter.progress", ReceiveFilterListProgress},
+    {KIND_REQUEST, "filter.check", ReceiveContentCheck},
 }};
 
 } // namespace

@@ -79,6 +79,7 @@ public:
     ++*m_enginesPrepared;
     *m_preparedAtOnce = cancel == nullptr;
   }
+  void AwaitEngine(CEvent& cancel) override { ++m_engineAwaited; }
   void OpenView(WebViewId view, const WebViewSetup& setup) override
   {
     m_opened[view] = setup;
@@ -145,6 +146,10 @@ public:
   {
     m_filterLists[name] = file;
   }
+  void SetCdmDirectory(const std::string& directory) override
+  {
+    m_cdmDirectories.push_back(directory);
+  }
 
   std::set<WebCapability> m_capabilities;
   std::vector<WebKeySystem> m_platformKeySystems;
@@ -175,6 +180,8 @@ public:
   std::vector<std::string> m_cleared;
   int m_clearsResumed{0};
   std::map<std::string, std::string> m_filterLists;
+  std::vector<std::string> m_cdmDirectories;
+  unsigned int m_engineAwaited{0};
 };
 
 } // namespace KODI::WEB

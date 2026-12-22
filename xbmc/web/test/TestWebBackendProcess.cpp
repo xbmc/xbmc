@@ -30,6 +30,7 @@ TEST(TestWebBackendProcess, ReportsTransportPageSourceAndPortableCapabilities)
             std::vector<KODI::WINDOWING::PageBufferKind>{KODI::WINDOWING::PageBufferKind::CPU});
   EXPECT_TRUE(backend.HasCapability(WebCapability::STORAGE_PROFILES));
   EXPECT_TRUE(backend.HasCapability(WebCapability::INPUT_FROM_KODI));
+  EXPECT_FALSE(backend.HasCapability(WebCapability::CDM_FROM_KODI));
 }
 
 TEST(TestWebBackendProcess, FakeTransportRecordsNeutralInput)
@@ -58,7 +59,8 @@ TEST(TestWebBackendProcess, FakeTransportRecordsNeutralInput)
 TEST(TestWebBackendProcess, ShowsAViewShownBeforeItsSurfaceIsBound)
 {
   auto transport = std::make_shared<CFakeWebEngineTransport>();
-  CWebBackendProcess backend(transport, [] { return WebEngineProgram{"engine"}; });
+  CWebBackendProcess backend(transport,
+                             [] { return WebEngineProgram{"engine", "webengine.test", "1.0"}; });
 
   backend.OpenView(1, WebViewSetup());
   backend.SetViewVisible(1, std::make_shared<CFakePageLayer>());
