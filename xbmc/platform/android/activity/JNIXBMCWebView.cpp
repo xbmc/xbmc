@@ -19,6 +19,8 @@
 #include "utils/log.h"
 #include "web/WebMediaReports.h"
 #include "web/WebRemoteKeys.h"
+#include "web/filters/ContentFilterViews.h"
+#include "web/filters/ContentRuleMatcher.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 #include "windowing/android/WinSystemAndroidGLESContext.h"
@@ -131,6 +133,7 @@ public:
     std::unique_lock lock(m_viewSection);
     m_openViews.clear();
     m_media.clear();
+    m_filters.RemoveViews();
     CXBMCApp::Get().SetIgnoreAudioFocusLoss(false);
   }
 
@@ -201,6 +204,8 @@ public:
   CPendingAnswers<std::string> m_pages;
   CPendingAnswers<std::optional<WebDocument>> m_documents;
   CPendingAnswers<std::optional<WebResource>> m_resources;
+  //! The WebView has no content blocker of its own: its requests are matched here.
+  CContentFilterViews m_filters;
 
 private:
   CSharedSection m_observerSection;
@@ -380,6 +385,7 @@ std::string SetupJson(const WebViewSetup& setup)
     json["ownedSchemes"].push_back(scheme);
   json["ownedSchemeHost"] = OWNED_SCHEME_HOST;
   json["documentRequests"] = setup.documentRequests;
+  json["contentFilters"] = !setup.contentFilters.empty() || !setup.contentFilterLists.empty();
   json["mediaReportHandler"] = MEDIA_REPORT_HANDLER;
   json["mediaReportScript"] = MediaReportScript();
 
@@ -411,6 +417,11 @@ void CJNIXBMCWebView::RegisterNatives(JNIEnv* env)
         {"_keyHeld", "(I)V", (void*)&_keyHeld},
         {"_input", "(I)V", (void*)&_input},
         {"_mediaReport", "(ILjava/lang/String;)V", (void*)&_mediaReport},
+        {"_blocks",
+         "(ILjava/lang/String;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ZZ)Z",
+         (void*)&_blocks},
+        {"_hiddenStyle", "(ILjava/lang/String;Ljava/lang/String;Z)Ljava/lang/String;",
+         (void*)&_hiddenStyle},
         {"_keyHoldTime", "()I", (void*)&_keyHoldTime},
         {"_selectsLikeEnter", "(I)Z", (void*)&_selectsLikeEnter},
         {"_forwardKey", "(IIZ)V", (void*)&_forwardKey},
@@ -468,6 +479,7 @@ void CJNIXBMCWebView::PrepareEngine(CEvent* cancel)
 
 void CJNIXBMCWebView::OpenView(WebViewId view, const WebViewSetup& setup)
 {
+  State().m_filters.AddView(view, setup);
   CallView("open", "(I[B)V", static_cast<jint>(view), ToBytes(SetupJson(setup)));
 }
 
@@ -554,12 +566,17 @@ void CJNIXBMCWebView::ClearStorage(const std::string& profile)
 
 void CJNIXBMCWebView::SetContentFilterList(const std::string& name, const std::string& file)
 {
-  if (file.empty())
-    return;
+  std::vector<WebViewId> created;
+  const bool prepared = State().m_filters.SetList(name, file, created);
+  if (!file.empty())
+    State().Notify([&name, prepared](IWebBackendObserver& observer)
+                   { observer.OnContentFilterListPrepared(name, prepared); });
 
-  CLog::Log(LOGWARNING, "CJNIXBMCWebView: content filter list {} cannot be applied", name);
-  State().Notify([&name](IWebBackendObserver& observer)
-                 { observer.OnContentFilterListPrepared(name, false); });
+  for (const WebViewId view : created)
+  {
+    if (State().IsViewOpen(view))
+      State().Notify([view](IWebBackendObserver& observer) { observer.OnViewCreated(view); });
+  }
 }
 
 // The views call on the UI thread, which Kodi's thread may wait for, so their calls into Kodi
@@ -568,13 +585,15 @@ void CJNIXBMCWebView::_viewCreated(JNIEnv* env, jclass clazz, jint view)
 {
   const CXBMCApp::CUiThreadWaits waits;
   State().SetViewOpen(view, true);
-  State().Notify([view](IWebBackendObserver& observer) { observer.OnViewCreated(view); });
+  if (State().m_filters.Created(view))
+    State().Notify([view](IWebBackendObserver& observer) { observer.OnViewCreated(view); });
 }
 
 void CJNIXBMCWebView::_viewUnavailable(JNIEnv* env, jclass clazz, jint view, jstring reason)
 {
   const CXBMCApp::CUiThreadWaits waits;
   State().SetViewOpen(view, false);
+  State().m_filters.RemoveView(view);
   State().Notify([view, text = ToString(reason)](IWebBackendObserver& observer)
                  { observer.OnViewUnavailable(view, text); });
 }
@@ -583,6 +602,7 @@ void CJNIXBMCWebView::_viewClosed(JNIEnv* env, jclass clazz, jint view)
 {
   const CXBMCApp::CUiThreadWaits waits;
   State().SetViewOpen(view, false);
+  State().m_filters.RemoveView(view);
   State().Notify([view](IWebBackendObserver& observer) { observer.OnViewClosed(view); });
 }
 
@@ -713,6 +733,37 @@ void CJNIXBMCWebView::_mediaReport(JNIEnv* env, jclass clazz, jint view, jstring
   if (state)
     State().Notify([view, state = *state](IWebBackendObserver& observer)
                    { observer.OnViewMediaState(view, state); });
+}
+
+jboolean CJNIXBMCWebView::_blocks(JNIEnv* env,
+                                  jclass clazz,
+                                  jint view,
+                                  jstring url,
+                                  jstring topUrl,
+                                  jboolean mainFrame,
+                                  jstring method,
+                                  jstring accept,
+                                  jboolean range,
+                                  jboolean ping)
+{
+  ContentLoad load;
+  load.url = ToString(url);
+  load.topUrl = ToString(topUrl);
+  load.types = GuessContentResourceTypes(mainFrame, ToString(method), ToString(accept), load.url,
+                                         range, ping);
+  return State().m_filters.Blocks(view, load);
+}
+
+jstring CJNIXBMCWebView::_hiddenStyle(
+    JNIEnv* env, jclass clazz, jint view, jstring url, jstring topUrl, jboolean mainFrame)
+{
+  ContentLoad document;
+  document.url = ToString(url);
+  document.topUrl = ToString(topUrl);
+  document.types = mainFrame ? RESOURCE_TOP_DOCUMENT : RESOURCE_CHILD_DOCUMENT;
+  const std::string style = State().m_filters.HiddenStyle(view, document);
+  // selectors are ASCII, which the modified UTF-8 of JNI takes as it is
+  return style.empty() ? nullptr : env->NewStringUTF(style.c_str());
 }
 
 jint CJNIXBMCWebView::_keyHoldTime(JNIEnv* env, jclass clazz)

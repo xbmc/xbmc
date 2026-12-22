@@ -76,6 +76,16 @@ public class XBMCWebView extends WebView
   private static final int SCANCODE_ENTER = 28;
   private static final int SCANCODE_ESCAPE = 1;
 
+  // The WebView has no content blocker: every document asks Kodi for the style that hides what
+  // the content rules hide in it.
+  private static final String CONTENT_FILTER_HANDLER = "kodiContentFilter";
+  private static final String CONTENT_FILTER_SCRIPT =
+      "(function(){var h=window." + CONTENT_FILTER_HANDLER + ";if(!h)return;"
+      + "h.onmessage=function(e){var s=document.createElement('style');s.textContent=e.data;"
+      + "var r=document.head||document.documentElement;if(r){r.appendChild(s);return;}"
+      + "document.addEventListener('DOMContentLoaded',function(){document.head.appendChild(s);});};"
+      + "h.postMessage(location.href);})();\n";
+
   // Chromium hands a media key the page leaves to the system, which sends it to Kodi's media
   // session as well. The page gets the key all the same, marked handled.
   private static final String MEDIA_KEYS_SCRIPT =
@@ -105,6 +115,13 @@ public class XBMCWebView extends WebView
   private static native void _keyHeld(int view);
   private static native void _input(int view);
   private static native void _mediaReport(int view, String report);
+  // Whether the content rules of the view block the request.
+  private static native boolean _blocks(int view, String url, String topUrl, boolean mainFrame,
+                                        String method, String accept, boolean range,
+                                        boolean ping);
+  // The style that hides what the content rules of the view hide in a document, null for none.
+  private static native String _hiddenStyle(int view, String url, String topUrl,
+                                            boolean mainFrame);
   private static native int _keyHoldTime();
   private static native boolean _selectsLikeEnter(int keyCode);
   private static native void _forwardKey(int keyCode, int metaState, boolean up);
@@ -130,6 +147,9 @@ public class XBMCWebView extends WebView
   private volatile String mOwnedSchemeHost = "";
   private volatile boolean mDocumentRequests = false;
   private volatile String mDocumentStart = "";
+  private volatile boolean mContentFilters = false;
+  // The URL of the main frame's document; the WebView's own getter is for its thread only.
+  private volatile String mTopUrl = "";
   private volatile CookieManager mCookies = null;
   private final Map<String, String> mLoadHeaders = new HashMap<>();
   // Key down kept until its release or until the key counts as held.
@@ -591,7 +611,40 @@ public class XBMCWebView extends WebView
     mDocumentStart = documentStart(viewportWidth, viewportHeight, scripts, everyDocument);
     mPageRequestPrompt = setup.optString("pageRequestPrompt");
     mDocumentRequests = setup.optBoolean("documentRequests");
+    mContentFilters = setup.optBoolean("contentFilters");
+    if (mContentFilters)
+      addHiddenStyles();
     addMediaReports(setup.getString("mediaReportHandler"), setup.getString("mediaReportScript"));
+  }
+
+  // Without a message listener the requests are still matched, but nothing of a document is
+  // hidden.
+  private void addHiddenStyles()
+  {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+        || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+    {
+      _log("view " + mId + ": the WebView hides no elements of the content rules");
+      return;
+    }
+
+    Set<String> everyOrigin = Collections.singleton("*");
+    WebViewCompat.addWebMessageListener(this, CONTENT_FILTER_HANDLER, everyOrigin,
+        new WebViewCompat.WebMessageListener()
+        {
+          @Override
+          public void onPostMessage(WebView view, WebMessageCompat message, Uri sourceOrigin,
+                                    boolean isMainFrame, JavaScriptReplyProxy replyProxy)
+          {
+            String url = message.getData();
+            if (url == null)
+              return;
+            String style = _hiddenStyle(mId, url, isMainFrame ? url : mTopUrl, isMainFrame);
+            if (style != null)
+              replyProxy.postMessage(style);
+          }
+        });
+    WebViewCompat.addDocumentStartJavaScript(this, CONTENT_FILTER_SCRIPT, everyOrigin);
   }
 
   // The script reports what the media of every frame do, which Kodi counts as activity while they
@@ -950,24 +1003,67 @@ public class XBMCWebView extends WebView
     }
   }
 
+  private boolean blocks(WebResourceRequest request, String url)
+  {
+    final String method = request.getMethod();
+    String accept = "";
+    boolean range = false;
+    boolean ping = false;
+    Map<String, String> headers = request.getRequestHeaders();
+    if (headers != null)
+    {
+      for (Map.Entry<String, String> header : headers.entrySet())
+      {
+        final String name = header.getKey();
+        final String value = header.getValue() != null ? header.getValue() : "";
+        // WebKit filters the request a CORS preflight precedes, never the preflight.
+        if ("OPTIONS".equals(method) && "Access-Control-Request-Method".equalsIgnoreCase(name))
+          return false;
+        if ("Accept".equalsIgnoreCase(name))
+          accept = value;
+        else if ("Range".equalsIgnoreCase(name))
+          range = true;
+        else if ("Ping-From".equalsIgnoreCase(name) || "Ping-To".equalsIgnoreCase(name)
+                 || ("Content-Type".equalsIgnoreCase(name)
+                     && value.regionMatches(true, 0, "text/ping", 0, 9)))
+          ping = true;
+      }
+    }
+    final boolean mainFrame = request.isForMainFrame();
+    return _blocks(mId, url, mainFrame ? url : mTopUrl, mainFrame, method, accept, range, ping);
+  }
+
+  private static WebResourceResponse blocked()
+  {
+    return new WebResourceResponse("text/plain", "UTF-8", 403, "Blocked",
+                                   Collections.<String, String>emptyMap(),
+                                   new ByteArrayInputStream(new byte[0]));
+  }
+
   private class ViewClient extends WebViewClient
   {
     @Override
     public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request)
     {
+      final String url = request.getUrl().toString();
+      if (request.isForMainFrame())
+        mTopUrl = url;
+      if (mContentFilters && blocks(request, url))
+        return blocked();
       if (!"GET".equals(request.getMethod()))
         return null;
-      final String owned = ownedSchemeUrl(request.getUrl().toString());
+      final String owned = ownedSchemeUrl(url);
       if (owned != null)
         return resource(owned);
       if (!request.isForMainFrame() || !mDocumentRequests)
         return null;
-      return document(request.getUrl().toString());
+      return document(url);
     }
 
     @Override
     public void onPageStarted(WebView view, String url, Bitmap favicon)
     {
+      mTopUrl = url;
       _newDocument(mId, url);
     }
 
