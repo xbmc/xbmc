@@ -274,6 +274,27 @@ TEST_F(TestWebApp, AContentFilterFileWithoutRulesIsRefused)
   EXPECT_EQ(URIUtils::GetFileName(path), failed);
 }
 
+TEST_F(TestWebApp, EveryStartUrlNamesAPageOfTheApp)
+{
+  const auto webapp = WebApp(R"xml(<extension point="kodi.webapp" starturl="https://example.com/">
+    <starturl id="other">https://example.com/other/</starturl>
+  </extension>)xml");
+
+  EXPECT_EQ((std::vector<std::string>{"https://example.com/other/", "https://example.com/"}),
+            WebAppStartUrls(*webapp));
+}
+
+TEST(TestWebAppPage, IsTheSameForAnySchemeQueryOrFragment)
+{
+  EXPECT_TRUE(IsSamePage("https://ht.la7.it/index.php?app=1", "http://ht.la7.it/index.php"));
+  EXPECT_TRUE(IsSamePage("http://TV.example.de/index.html#start",
+                         "http://tv.example.de/index.html?platform=hbbtv"));
+  EXPECT_FALSE(IsSamePage("https://ht.la7.it/other.php", "https://ht.la7.it/index.php"));
+  EXPECT_FALSE(IsSamePage("https://ht.la7.it:8080/index.php", "https://ht.la7.it/index.php"));
+  EXPECT_FALSE(IsSamePage("https://la7.it/index.php", "https://ht.la7.it/index.php"));
+  EXPECT_FALSE(IsSamePage("", ""));
+}
+
 TEST(TestWebAppsSupported, NeedABackendWhosePagesTheWindowSystemShows)
 {
   using namespace KODI::WINDOWING;

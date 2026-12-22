@@ -9,12 +9,14 @@
 #include "WebApp.h"
 
 #include "ServiceBroker.h"
+#include "URL.h"
 #include "addons/Addon.h"
 #include "addons/AddonManager.h"
 #include "addons/addoninfo/AddonInfo.h"
 #include "addons/addoninfo/AddonType.h"
 #include "application/ApplicationComponents.h"
 #include "filesystem/File.h"
+#include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 #include "web/WebViewManager.h"
@@ -276,6 +278,46 @@ bool WebAppViewSetup(ADDON::CAddon& webapp, WebViewSetup& setup, std::string& fa
       setup.documentStartScripts.push_back({std::move(content), true});
   }
   return true;
+}
+
+bool IsSamePage(std::string_view url, std::string_view other)
+{
+  const CURL page{std::string(url)};
+  const CURL otherPage{std::string(other)};
+  return !page.GetHostName().empty() &&
+         StringUtils::EqualsNoCase(page.GetHostName(), otherPage.GetHostName()) &&
+         page.GetPort() == otherPage.GetPort() && page.GetFileName() == otherPage.GetFileName();
+}
+
+std::vector<std::string> WebAppStartUrls(const ADDON::CAddon& webapp)
+{
+  std::vector<std::string> urls;
+  const ADDON::CAddonType* type = webapp.Type(ADDON::AddonType::WEBAPP);
+  if (!type)
+    return urls;
+
+  for (const auto& [element, values] : type->GetValues())
+  {
+    if (element == "starturl")
+      urls.push_back(values.GetValue(element).asString());
+  }
+  if (const std::string url = type->GetValue("@starturl").asString(); !url.empty())
+    urls.push_back(url);
+  return urls;
+}
+
+std::shared_ptr<ADDON::CAddon> EnabledWebAppOfPage(const std::string& url)
+{
+  ADDON::VECADDONS addons;
+  CServiceBroker::GetAddonMgr().GetAddons(addons, ADDON::AddonType::WEBAPP);
+  for (const auto& addon : addons)
+  {
+    auto webapp = std::dynamic_pointer_cast<ADDON::CAddon>(addon);
+    if (webapp && std::ranges::any_of(WebAppStartUrls(*webapp), [&url](const std::string& start)
+                                      { return IsSamePage(url, start); }))
+      return webapp;
+  }
+  return {};
 }
 
 } // namespace KODI::WEB

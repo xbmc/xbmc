@@ -10,7 +10,9 @@
 
 #include "web/WebTypes.h"
 
+#include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ADDON
@@ -95,5 +97,15 @@ std::vector<std::string> EnabledWebAppContentFilterLists(const std::string& id);
  * it, when the result is false.
  */
 bool WebAppViewSetup(ADDON::CAddon& webapp, WebViewSetup& setup, std::string& failed);
+
+//! \brief Whether two addresses name the same page: the same host and path, whatever their
+//! scheme, query or fragment
+bool IsSamePage(std::string_view url, std::string_view other);
+
+//! \brief Every address a web app may start at: its starturl elements and the manifest's default
+std::vector<std::string> WebAppStartUrls(const ADDON::CAddon& webapp);
+
+//! \brief The enabled web app that may start at the page of \p url, if there is one
+std::shared_ptr<ADDON::CAddon> EnabledWebAppOfPage(const std::string& url);
 
 } // namespace KODI::WEB

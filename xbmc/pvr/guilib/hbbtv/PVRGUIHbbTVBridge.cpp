@@ -595,28 +595,46 @@ std::string PlayerPage(const std::string& url,
 CPVRGUIHbbTVApplication::CPVRGUIHbbTVApplication(std::string url)
   : m_url(std::move(url)),
     m_secret(KODI::UTILITY::RandomToken()),
+    m_planeWidth(APP_PLANE_WIDTH),
+    m_planeHeight(APP_PLANE_HEIGHT),
     m_keyPolicy(*this),
     m_keyRouter(m_keyPolicy)
 {
 }
 
-WebViewSetup CPVRGUIHbbTVApplication::Setup(const std::string& storageProfile) const
+WebViewSetup CPVRGUIHbbTVApplication::Setup(const std::string& storageProfile,
+                                            const WebViewSetup& webApp)
 {
+  const bool viewport = webApp.viewportWidth > 0 && webApp.viewportHeight > 0;
+
   WebViewSetup setup;
   setup.storageProfile = storageProfile;
-  setup.userAgent = UserAgent(Views().GetEngineProduct());
+  setup.userAgent =
+      webApp.userAgent.empty() ? UserAgent(Views().GetEngineProduct()) : webApp.userAgent;
   setup.loadHeaders.emplace_back("Accept", ACCEPT_HEADER);
-  setup.viewportWidth = static_cast<unsigned int>(APP_PLANE_WIDTH);
-  setup.viewportHeight = static_cast<unsigned int>(APP_PLANE_HEIGHT);
+  setup.viewportWidth =
+      viewport ? webApp.viewportWidth : static_cast<unsigned int>(APP_PLANE_WIDTH);
+  setup.viewportHeight =
+      viewport ? webApp.viewportHeight : static_cast<unsigned int>(APP_PLANE_HEIGHT);
   setup.documentStartScripts.push_back({HIDE_SCROLL_BARS_SCRIPT, true});
   if (std::string polyfill =
           PolyfillScript(m_url, Views().GetOwnedSchemeUrl(ORB_SCHEME, ORB_PLAYER), m_secret);
       !polyfill.empty())
     setup.documentStartScripts.push_back({std::move(polyfill), false});
+  setup.documentStartScripts.insert(setup.documentStartScripts.end(),
+                                    webApp.documentStartScripts.begin(),
+                                    webApp.documentStartScripts.end());
+  setup.contentFilters = webApp.contentFilters;
+  setup.contentFilterLists = webApp.contentFilterLists;
   setup.transparent = true;
   setup.pageRequestPrompt = BRIDGE_PROMPT;
   setup.ownedSchemes.emplace_back(ORB_SCHEME);
   setup.documentRequests = true;
+
+  std::unique_lock lock(m_critSection);
+  m_userAgent = setup.userAgent;
+  m_planeWidth = static_cast<float>(setup.viewportWidth);
+  m_planeHeight = static_cast<float>(setup.viewportHeight);
   return setup;
 }
 
@@ -677,20 +695,27 @@ void CPVRGUIHbbTVApplication::ApplyBroadcastPresentation() const
 
 void CPVRGUIHbbTVApplication::SetVideoRectangle(float x, float y, float width, float height)
 {
+  float planeWidth;
+  float planeHeight;
+  {
+    std::unique_lock lock(m_critSection);
+    planeWidth = m_planeWidth;
+    planeHeight = m_planeHeight;
+  }
+
   CRect videoWindow;
-  const bool fullScreen =
-      x == 0.0f && y == 0.0f && width == APP_PLANE_WIDTH && height == APP_PLANE_HEIGHT;
+  const bool fullScreen = x == 0.0f && y == 0.0f && width == planeWidth && height == planeHeight;
   if (!fullScreen)
   {
-    // The application plane is the largest centred 16:9 area of the view, and Kodi's full
-    // screen video window covers the view.
+    // The application plane is the largest centred area of its aspect in the view, and Kodi's
+    // full screen video window covers the view.
     float viewWidth;
     float viewHeight;
     if (!Views().GetViewSize(View(), viewWidth, viewHeight))
       return;
-    const float scale = std::min(viewWidth / APP_PLANE_WIDTH, viewHeight / APP_PLANE_HEIGHT);
-    const float offsetX = (viewWidth - APP_PLANE_WIDTH * scale) / 2;
-    const float offsetY = (viewHeight - APP_PLANE_HEIGHT * scale) / 2;
+    const float scale = std::min(viewWidth / planeWidth, viewHeight / planeHeight);
+    const float offsetX = (viewWidth - planeWidth * scale) / 2;
+    const float offsetY = (viewHeight - planeHeight * scale) / 2;
     videoWindow = CRect((offsetX + x * scale) / viewWidth, (offsetY + y * scale) / viewHeight,
                         (offsetX + (x + width) * scale) / viewWidth,
                         (offsetY + (y + height) * scale) / viewHeight);
@@ -1075,7 +1100,12 @@ void CPVRGUIHbbTVApplication::OnViewNewDocument(WebViewId view, const std::strin
 std::optional<WebDocument> CPVRGUIHbbTVApplication::OnViewDocumentRequest(
     WebViewId view, const WebDocumentRequest& document)
 {
-  return FetchDocument(document.url, UserAgent(Views().GetEngineProduct()), document.cookies);
+  std::string userAgent;
+  {
+    std::unique_lock lock(m_critSection);
+    userAgent = m_userAgent;
+  }
+  return FetchDocument(document.url, userAgent, document.cookies);
 }
 
 std::optional<WebResource> CPVRGUIHbbTVApplication::OnViewResourceRequest(WebViewId view,

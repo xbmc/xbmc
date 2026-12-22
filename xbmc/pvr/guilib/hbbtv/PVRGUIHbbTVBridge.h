@@ -42,8 +42,14 @@ class CPVRGUIHbbTVApplication : public KODI::WEB::IWebViewOwner
 public:
   explicit CPVRGUIHbbTVApplication(std::string url);
 
-  //! The setup of the application's view.
-  KODI::WEB::WebViewSetup Setup(const std::string& storageProfile) const;
+  /*!
+   * The setup of the application's view, which the application keeps to. A web app of the
+   * application's page, as its own view's setup describes it, overrides the HbbTV User-Agent and
+   * the 1280x720 application plane with those it names, and adds its user scripts after the
+   * polyfill, its content filters and its shared content filter lists.
+   */
+  KODI::WEB::WebViewSetup Setup(const std::string& storageProfile,
+                                const KODI::WEB::WebViewSetup& webApp = {});
 
   //! The secret the polyfill's requests carry, made for this application alone; empty where no
   //! random token could be made, which leaves every request refused.
@@ -122,11 +128,15 @@ private:
   const std::string m_secret;
   mutable CCriticalSection m_critSection;
   KODI::WEB::WebViewId m_view{KODI::WEB::INVALID_WEB_VIEW};
+  std::string m_userAgent;
   //! The origin of the main document the view started last, the origin the player page expects of
   //! the document that embeds it
   std::string m_documentOrigin;
   //! A request without the secret was refused, which is logged once per start
   bool m_refusedWithoutSecret{false};
+  //! The plane the application lays out in and addresses the video in, its view's viewport
+  float m_planeWidth;
+  float m_planeHeight;
   CPVRGUIHbbTVKeyPolicy m_keyPolicy;
   KODI::WEB::CWebKeyRouter m_keyRouter;
   int m_keySet{0};

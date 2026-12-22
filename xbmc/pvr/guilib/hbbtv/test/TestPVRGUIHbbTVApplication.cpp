@@ -7,6 +7,10 @@
  */
 
 #include "ServiceBroker.h"
+#include "addons/Addon.h"
+#include "addons/Repository.h"
+#include "addons/addoninfo/AddonInfoBuilder.h"
+#include "addons/addoninfo/AddonType.h"
 #include "application/ApplicationComponents.h"
 #include "language/LangInfo.h"
 #include "language/Language.h"
@@ -21,6 +25,8 @@
 #include "utils/JSONVariantWriter.h"
 #include "utils/StringUtils.h"
 #include "utils/Variant.h"
+#include "utils/XBMCTinyXML2.h"
+#include "web/WebApp.h"
 #include "web/WebViewManager.h"
 #include "web/test/FakePageLayer.h"
 #include "web/test/FakeWebBackend.h"
@@ -42,6 +48,24 @@ using KODI::LANGUAGE::CTerritory;
 namespace
 {
 constexpr const char* APP_URL = "http://hbbtv.example.org/app/index.html";
+
+// The view a web app whose start URL is the application's page sets up, with the given elements
+WebViewSetup WebAppOfPage(const std::string& elements)
+{
+  const std::string xml =
+      std::string(R"xml(<addon id="webapp.test" name="Test" version="1.0.0">)xml") +
+      R"xml(<extension point="kodi.webapp" starturl=")xml" + APP_URL + R"xml(">)xml" + elements +
+      "</extension></addon>";
+  CXBMCTinyXML2 doc;
+  EXPECT_TRUE(doc.Parse(xml));
+  const auto webapp = std::make_shared<ADDON::CAddon>(
+      ADDON::CAddonInfoBuilder::Generate(doc.RootElement(), ADDON::RepositoryDirInfo{}),
+      ADDON::AddonType::WEBAPP);
+  WebViewSetup setup;
+  std::string failed;
+  EXPECT_TRUE(WebAppViewSetup(*webapp, setup, failed));
+  return setup;
+}
 
 class TestPVRGUIHbbTVApplication : public ::testing::Test
 {
@@ -155,6 +179,38 @@ TEST_F(TestPVRGUIHbbTVApplication, NamesThePlayerPageWhereTheEngineServesIt)
                 R"(document.kodiPlayerUrl="https://kodi.test/orb/player";)"),
             std::string::npos);
   EXPECT_EQ(setup.ownedSchemes, std::vector<std::string>{"orb"});
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, AWebAppOfThePageSetsUpTheViewAsItsOwn)
+{
+  WebViewSetup webApp =
+      WebAppOfPage(R"xml(<useragent>Mozilla/5.0 (SMART-TV) WebApp/1.0</useragent>)xml"
+                   R"xml(<viewport width="1440" height="1080"/>)xml");
+  webApp.documentStartScripts.push_back({"window.app = true;", true});
+  webApp.contentFilterLists.emplace_back("easyprivacy");
+
+  m_view = Views().OpenView(m_application->Setup("hbbtv.00000011", webApp), m_application);
+  const WebViewSetup& setup = m_backend->m_opened[m_view];
+
+  EXPECT_EQ(setup.storageProfile, "hbbtv.00000011");
+  EXPECT_EQ(setup.userAgent, "Mozilla/5.0 (SMART-TV) WebApp/1.0");
+  EXPECT_EQ(setup.viewportWidth, 1440U);
+  EXPECT_EQ(setup.viewportHeight, 1080U);
+  ASSERT_FALSE(setup.documentStartScripts.empty());
+  EXPECT_EQ(setup.documentStartScripts.back().source, "window.app = true;");
+  EXPECT_EQ(setup.contentFilterLists, std::vector<std::string>{"easyprivacy"});
+  EXPECT_EQ(setup.pageRequestPrompt, "__orb_bridge__");
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, AWebAppOfThePageThatNamesNoneKeepsTheHbbTVDefaults)
+{
+  m_view =
+      Views().OpenView(m_application->Setup("hbbtv.00000011", WebAppOfPage("")), m_application);
+  const WebViewSetup& setup = m_backend->m_opened[m_view];
+
+  EXPECT_TRUE(StringUtils::StartsWith(setup.userAgent, "HbbTV/1.6.1 ("));
+  EXPECT_EQ(setup.viewportWidth, 1280U);
+  EXPECT_EQ(setup.viewportHeight, 720U);
 }
 
 TEST_F(TestPVRGUIHbbTVApplication, LoadsTheApplicationOnceTheViewIsCreated)
