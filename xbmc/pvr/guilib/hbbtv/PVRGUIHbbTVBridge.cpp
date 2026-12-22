@@ -769,13 +769,29 @@ void CPVRGUIHbbTVApplication::PresentBroadcast(const CRect& window, bool release
 void CPVRGUIHbbTVApplication::ApplyBroadcastPresentation() const
 {
   CRect videoWindow;
-  bool suspended = false;
+  bool released = false;
   {
     std::unique_lock lock(m_critSection);
     videoWindow = m_videoWindow;
-    suspended = m_presentationSuspended;
+    released = m_presentationSuspended || m_videoLayerHeld;
   }
-  m_presentBroadcast(videoWindow, suspended);
+  m_presentBroadcast(videoWindow, released);
+}
+
+void CPVRGUIHbbTVApplication::OfferVideoLayer(bool offered) const
+{
+  if (const WebViewId view = View(); view != INVALID_WEB_VIEW)
+    Views().OfferVideoLayer(view, offered);
+}
+
+void CPVRGUIHbbTVApplication::OnViewVideoLayer(WebViewId view, bool held)
+{
+  {
+    std::unique_lock lock(m_critSection);
+    m_videoLayerHeld = held;
+  }
+  if (!held)
+    ApplyBroadcastPresentation();
 }
 
 void CPVRGUIHbbTVApplication::SetVideoRectangle(float x, float y, float width, float height)
@@ -820,6 +836,8 @@ void CPVRGUIHbbTVApplication::SetVideoRectangle(float x, float y, float width, f
     RunScript(VideoHoleScript(x, y, width, height));
 }
 
+// The broadcast releases its decoders before the application's media is offered Kodi's video
+// layer, and takes them back once that media left the layer, so that the two never share it.
 void CPVRGUIHbbTVApplication::SetPresentationSuspended(bool suspended)
 {
   CLog::Log(LOGDEBUG, "HbbTV bridge: broadcast presentation {}",
@@ -828,9 +846,16 @@ void CPVRGUIHbbTVApplication::SetPresentationSuspended(bool suspended)
     std::unique_lock lock(m_critSection);
     m_presentationSuspended = suspended;
   }
+  if (suspended)
+  {
+    ApplyBroadcastPresentation();
+    OfferVideoLayer(true);
+    return;
+  }
+
+  OfferVideoLayer(false);
   ApplyBroadcastPresentation();
-  if (!suspended)
-    NotifyBroadcastPresenting();
+  NotifyBroadcastPresenting();
 }
 
 bool CPVRGUIHbbTVApplication::HandleMethod(const std::string& method,
@@ -1152,13 +1177,24 @@ void CPVRGUIHbbTVApplication::ShowKeyboard()
 
 void CPVRGUIHbbTVApplication::ResetBroadcastPresentation()
 {
+  ResetPresentation(true);
+}
+
+// A view that is gone holds no layer any more; one that stays presents the broadcast once the
+// media of its document left the layer.
+void CPVRGUIHbbTVApplication::ResetPresentation(bool viewGone)
+{
   {
     std::unique_lock lock(m_critSection);
-    if (m_videoWindow.IsEmpty() && !m_presentationSuspended)
+    if (m_videoWindow.IsEmpty() && !m_presentationSuspended && !(viewGone && m_videoLayerHeld))
       return;
     m_videoWindow = CRect();
     m_presentationSuspended = false;
+    if (viewGone)
+      m_videoLayerHeld = false;
   }
+  if (!viewGone)
+    OfferVideoLayer(false);
   ApplyBroadcastPresentation();
 }
 
@@ -1191,7 +1227,7 @@ void CPVRGUIHbbTVApplication::OnViewNewDocument(WebViewId view, const std::strin
     m_keySet = 0;
     m_documentOrigin = OriginOf(url);
   }
-  ResetBroadcastPresentation();
+  ResetPresentation(false);
 }
 
 std::optional<WebDocument> CPVRGUIHbbTVApplication::OnViewDocumentRequest(

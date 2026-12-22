@@ -718,6 +718,85 @@ TEST_F(TestPVRGUIHbbTVApplication, ASuspendedBroadcastReleasesItsDecodersAndKeep
   EXPECT_FALSE(presented->at(2).second);
 }
 
+namespace
+{
+using Events = std::vector<std::string>;
+} // unnamed namespace
+
+class TestPVRGUIHbbTVVideoLayer : public TestPVRGUIHbbTVApplication
+{
+protected:
+  // the broadcast's decoders and the grants of Kodi's video layer, in the order they changed
+  void Record()
+  {
+    m_application = std::make_shared<CPVRGUIHbbTVApplication>(
+        APP_URL, true, std::vector<WebKeySystem>{}, [events = m_events](const CRect&, bool released)
+        { events->push_back(released ? "released" : "presented"); });
+    m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+    m_backend->m_onVideoLayerGrant = [events = m_events](WebViewId, bool granted)
+    { events->push_back(granted ? "granted" : "withdrawn"); };
+    Open();
+    Views().SetViewVisible(m_view, true);
+  }
+
+  // the application presenting the broadcast again tells it so through Kodi's PVR manager, which
+  // kodi-test does not run; a new document presents it again the same way
+  void Suspend()
+  {
+    Request(R"({"method":"Broadcast.setPresentationSuspended",
+                "params":{"presentationSuspended":true}})");
+  }
+
+  const std::shared_ptr<Events> m_events{std::make_shared<Events>()};
+};
+
+TEST_F(TestPVRGUIHbbTVVideoLayer, TheBroadcastReleasesItsDecodersBeforeTheMediaIsOfferedTheLayer)
+{
+  Record();
+
+  Suspend();
+  EXPECT_EQ(*m_events, (Events{"released", "granted"}));
+}
+
+TEST_F(TestPVRGUIHbbTVVideoLayer, TheBroadcastIsPresentedAgainOnceTheMediaLeftTheLayer)
+{
+  Record();
+  Suspend();
+  m_backend->m_observer->OnViewVideoLayer(m_view, true);
+
+  m_backend->m_observer->OnViewNewDocument(m_view, APP_URL);
+  EXPECT_EQ(*m_events, (Events{"released", "granted", "withdrawn", "released"}));
+  Request(R"({"method":"Broadcast.setVideoRectangle",
+              "params":{"x":640,"y":0,"width":640,"height":360}})");
+  EXPECT_EQ(m_events->back(), "released");
+
+  // the broadcast takes the layer back once the page video left it, at the next frame
+  m_backend->m_observer->OnViewVideoLayer(m_view, false);
+  EXPECT_EQ(m_events->back(), "released");
+  Views().UpdatePageVideo();
+  EXPECT_EQ(m_events->back(), "presented");
+}
+
+TEST_F(TestPVRGUIHbbTVVideoLayer, TheBroadcastIsPresentedAtOnceWhereTheMediaNeverHeldTheLayer)
+{
+  Record();
+  Suspend();
+
+  m_backend->m_observer->OnViewNewDocument(m_view, APP_URL);
+  EXPECT_EQ(*m_events, (Events{"released", "granted", "withdrawn", "presented"}));
+}
+
+TEST_F(TestPVRGUIHbbTVVideoLayer, AnApplicationThatWentPresentsTheBroadcastAtOnce)
+{
+  Record();
+  Suspend();
+  m_backend->m_observer->OnViewVideoLayer(m_view, true);
+
+  Views().CloseView(m_view);
+  m_application->ResetBroadcastPresentation();
+  EXPECT_EQ(*m_events, (Events{"released", "granted", "withdrawn", "presented"}));
+}
+
 TEST_F(TestPVRGUIHbbTVApplication, AnApplicationEndsWithItsChannelWhereNoAITSignalledIt)
 {
   CPVRHbbTV hbbtv;

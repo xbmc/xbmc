@@ -11,6 +11,7 @@
 #include "filesystem/File.h"
 #include "web/IWebBackend.h"
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -152,6 +153,8 @@ public:
   void SetViewVideoLayer(WebViewId view, bool granted) override
   {
     m_videoLayerGrants.emplace_back(view, granted);
+    if (m_onVideoLayerGrant)
+      m_onVideoLayerGrant(view, granted);
   }
 
   std::set<WebCapability> m_capabilities;
@@ -184,6 +187,8 @@ public:
   std::map<std::string, std::string> m_filterLists;
   std::vector<std::string> m_cdmDirectories;
   std::vector<std::pair<WebViewId, bool>> m_videoLayerGrants;
+  //! Told of every grant as it is made, in the order of the other calls of the test
+  std::function<void(WebViewId view, bool granted)> m_onVideoLayerGrant;
   unsigned int m_engineAwaited{0};
 };
 
