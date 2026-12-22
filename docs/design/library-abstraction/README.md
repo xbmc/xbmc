@@ -163,7 +163,7 @@ Expected breakage along the way: none until phase 4. From phase 4.6 on, with a b
 
 ## Proof of concept
 
-Phases 1 to 5 are implemented and working on the branch [`da-anda/xbmc` `feat/library-backends`](https://github.com/da-anda/xbmc/tree/feat/library-backends). Backend items can be browsed, shown and edited, but not played yet: backends resolve sources when playback starts, which comes with the library model in phase 6.
+The branch [`da-anda/xbmc` `feat/library-backends`](https://github.com/da-anda/xbmc/tree/feat/library-backends) implements phases 1 to 5, except the read-only version manager (1.6) and sets and tags for backends (5.8). Of phase 6, it implements sources resolved when playback starts, access descriptions for art, an item's own variants, categories, and extras and related items. Backend items can be browsed, played and edited. The record model is next.
 
 Add-ons to test with:
 
