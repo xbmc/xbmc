@@ -9,6 +9,7 @@
 #include "FileItem.h"
 #include "VideoDatabase.h"
 #include "dbwrappers/dataset.h"
+#include "playlists/PlayListFileItemClassify.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
@@ -87,9 +88,10 @@ public:
       {
         if (found->second)
           return false;
-        // Videos > Files can open feeds and playlists as folders despite their video extensions.
+        // Playlist files such as .strm links can have playback history of their own.
         const CFileItem item{folder + found->first, false};
-        return KODI::VIDEO::IsVideo(item) && !item.IsFileFolder(FileFolderType::MASK_ONCLICK);
+        return KODI::VIDEO::IsVideo(item) && (KODI::PLAYLIST::IsPlayList(item) ||
+                                              !item.IsFileFolder(FileFolderType::MASK_ONCLICK));
       }
       if (!found->second)
         return false;
@@ -244,7 +246,8 @@ std::optional<CVideoDatabase::PlaybackHistoryPlan> CVideoDatabase::MatchPlayback
       return {};
     const std::string path{rows->fv(0).get_asString()};
     const std::string name{rows->fv(1).get_asString()};
-    if (!path.starts_with(source))
+    // Marking a folder watched stores a row without a file name.
+    if (name.empty() || !path.starts_with(source))
       continue;
 
     const int id{rows->fv(3).get_asInt() && !rows->fv(4).get_asInt() ? rows->fv(2).get_asInt() : 0};

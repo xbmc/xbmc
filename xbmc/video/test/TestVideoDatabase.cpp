@@ -193,6 +193,7 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryFromAnOfflineParent)
   const std::string partial{File(folder, "Two.mkv")};
   const std::string duplicate{File(Folder(destination, "Other"), "One's.mkv")};
   const std::string control{File(folder, "Three.mkv")};
+  ASSERT_TRUE(m_db.IncrementPlayCount(CFileItem(series, true)).IsValid());
   MarkPlayed(series + "One's.mkv", 3);
   MarkPlayed(series + "Two.mkv", 0, 250.75);
   MarkPlayed(series + "Missing.mkv", 2);
@@ -273,33 +274,40 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryUsesLiteralNamesAndCopiesOnlyRes
   EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM bookmark WHERE timeInSeconds=15"));
 }
 
-TEST_F(TestVideoDatabase, RestorePlaybackHistorySkipsFilesDisplayedAsFolders)
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryIncludesDiscImagesAndPlaylistFiles)
 {
   const std::string source{Folder(m_root, "Old", false)};
   const std::string destination{Folder(m_root, "New")};
   const std::string movie{File(destination, "Movie.mkv")};
   const std::string disc{File(destination, "Disc.iso")};
+  const std::string link{File(destination, "Link.strm")};
+  const std::string list{File(destination, "List.m3u")};
+  File(destination, "Feed.rss");
   MarkPlayed(source + "Movie.mkv", 3);
   MarkPlayed(source + "Disc.iso", 2, 135.5);
-  for (const char* name : {"Feed.rss", "List.m3u"})
-  {
-    MarkPlayed(source + name, 2);
-    File(destination, name);
-  }
+  MarkPlayed(source + "Link.strm", 1, 251.25);
+  MarkPlayed(source + "List.m3u", 2);
+  MarkPlayed(source + "Feed.rss", 2);
 
   const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
   ASSERT_TRUE(plan);
-  ASSERT_EQ(2u, plan->matches.size());
+  ASSERT_EQ(4u, plan->matches.size());
   EXPECT_TRUE(plan->matches.contains(movie));
   EXPECT_TRUE(plan->matches.contains(disc));
-  EXPECT_EQ(2u, plan->skipped);
+  EXPECT_TRUE(plan->matches.contains(link));
+  EXPECT_TRUE(plan->matches.contains(list));
+  EXPECT_EQ(1u, plan->skipped);
   ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
   EXPECT_EQ(3, m_db.GetPlayCount(movie));
   EXPECT_EQ(2, m_db.GetPlayCount(disc));
+  EXPECT_EQ(1, m_db.GetPlayCount(link));
+  EXPECT_EQ(2, m_db.GetPlayCount(list));
   CBookmark resume;
   ASSERT_TRUE(m_db.GetResumeBookMark(disc, resume));
   EXPECT_DOUBLE_EQ(135.5, resume.timeInSeconds);
-  EXPECT_EQ(6, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
+  ASSERT_TRUE(m_db.GetResumeBookMark(link, resume));
+  EXPECT_DOUBLE_EQ(251.25, resume.timeInSeconds);
+  EXPECT_EQ(9, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
 }
 
 TEST_F(TestVideoDatabase, PlaybackHistoryCountsAStackOnceAsSkipped)
