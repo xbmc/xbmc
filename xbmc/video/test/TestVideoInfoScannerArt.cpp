@@ -238,6 +238,21 @@ protected:
     return folder;
   }
 
+  //! A dvd folder rip of two versions, titles 1 and 2
+  //! \return the folder holding VIDEO_TS
+  std::string DvdRipWithTwoVersions()
+  {
+    const std::string folder{Folder(m_root, "M3GAN")};
+    const std::string videoTs{Folder(folder, "VIDEO_TS")};
+    File(videoTs, "VIDEO_TS.IFO");
+    std::string nfo{TwoVersionsNfo()};
+    StringUtils::Replace(nfo, "80", "");
+    StringUtils::Replace(nfo, "<playlist>1<", "<playlist>2<");
+    StringUtils::Replace(nfo, "<playlist>0<", "<playlist>1<");
+    File(videoTs, "VIDEO_TS.nfo", nfo);
+    return folder;
+  }
+
   //! A bluray ISO of two versions, M3GAN.iso
   //! \return the folder holding the ISO
   std::string IsoWithTwoVersions()
@@ -367,6 +382,20 @@ TEST_F(TestVideoInfoScannerArt, EachVersionOfABlurayRipHasItsOwnArtBesideBDMV)
   ASSERT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM movie"));
   EXPECT_EQ(poster800, MovieArt("poster"));
   EXPECT_EQ(poster801, VersionArt("poster"));
+}
+
+// Named by the title in five digits, as a playlist is, alone or after the disc's file
+TEST_F(TestVideoInfoScannerArt, EachVersionOfADvdRipHasItsOwnArtBesideVIDEO_TS)
+{
+  const std::string folder{DvdRipWithTwoVersions()};
+  const std::string poster1{File(folder, "VIDEO_TS-00001-poster.jpg")};
+  const std::string poster2{File(folder, "00002-poster.jpg")};
+
+  Scan();
+
+  ASSERT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM movie"));
+  EXPECT_EQ(poster1, MovieArt("poster"));
+  EXPECT_EQ(poster2, VersionArt("poster"));
 }
 
 TEST_F(TestVideoInfoScannerArt, EachVersionOfABlurayRipInADiscFolderHasItsOwnArtBesideBDMV)
