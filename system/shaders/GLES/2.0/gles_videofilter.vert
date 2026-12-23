@@ -12,6 +12,7 @@ void main ()
 {
   mat4 mvp = m_proj * m_model;
   gl_Position = mvp * (m_quad * m_attrpos);
-  gl_Position.z = -1. * gl_Position.w;
+  // Same depth as m_depth = -1 in gles_shader.vert
+  gl_Position.z = -0.99 * gl_Position.w;
   cord = m_texRect.xy + m_attrcord.xy * m_texRect.zw;
 }

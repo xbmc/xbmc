@@ -78,7 +78,8 @@ void main ()
   }
 
   gl_Position = m_matrix * pos;
-  gl_Position.z = m_depth * gl_Position.w;
+  // Scaled to keep m_depth = +/-1 off the clip planes (dropped by Mali Utgard)
+  gl_Position.z = m_depth * 0.99 * gl_Position.w;
   m_colour = m_attrcol;
   m_cord0 = cord0;
   m_cord1 = cord1;
