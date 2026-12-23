@@ -11,6 +11,7 @@
 #include "filesystem/UDFContext.h"
 #include "test/TestUtils.h"
 #include "utils/DiscsUtils.h"
+#include "utils/URIUtils.h"
 
 #include <string>
 
@@ -44,6 +45,26 @@ TEST(TestDiscsUtils, GetDiscImageType)
   EXPECT_EQ(DiscType::UNKNOWN, GetDiscImageType("/somepath/path/BDMV/index.bdmv"));
   EXPECT_EQ(DiscType::UNKNOWN, GetDiscImageType("/somepath/path/VIDEO_TS/VIDEO_TS.IFO"));
   EXPECT_EQ(DiscType::UNKNOWN, GetDiscImageType("/somepath/path/movie.mkv"));
+}
+
+TEST(TestDiscsUtils, TheUrlOfADiscNamesTheTypeOfDisc)
+{
+  using ::UTILS::DISCS::GetDiscUrl;
+  EXPECT_EQ(URIUtils::GetDiscPath(BlurayImage(), URIUtils::ImageDisc::BLURAY),
+            GetDiscUrl(BlurayImage()));
+  EXPECT_EQ(URIUtils::GetDiscPath(DVDImage(), URIUtils::ImageDisc::DVD), GetDiscUrl(DVDImage()));
+
+  const std::string bluray{"bluray://%2fmovies%2fFilm%2f/"};
+  EXPECT_EQ(bluray, GetDiscUrl("/movies/Film/BDMV/index.bdmv"));
+  EXPECT_EQ(bluray, GetDiscUrl(URIUtils::GetDiscTitlePath(bluray, 800)));
+  const std::string dvd{"dvd://%2fmovies%2fFilm%2f/"};
+  EXPECT_EQ(dvd, GetDiscUrl("/movies/Film/VIDEO_TS/VIDEO_TS.IFO"));
+  EXPECT_EQ(dvd, GetDiscUrl(URIUtils::GetDiscTitlePath(dvd, 2)));
+
+  // Not a disc whose titles a url could name
+  for (const char* path : {"/movies/Film.mkv", "/movies/Film/VIDEO_TS.IFO",
+                           "/movies/Film/VIDEO_TS/VTS_01_0.IFO", "dvd://", "dvd://1", ""})
+    EXPECT_EQ("", GetDiscUrl(path)) << path;
 }
 
 // An image is probed for a bluray first, so a dvd's is probed for every file a disc may have

@@ -109,6 +109,22 @@ UTILS::DISCS::DiscType UTILS::DISCS::GetDiscImageType(const std::string& path)
   return DiscType::UNKNOWN;
 }
 
+std::string UTILS::DISCS::GetDiscUrl(const std::string& path)
+{
+  if (!URIUtils::IsDiscImage(path))
+    return URIUtils::GetDiscPath(path);
+
+  switch (GetDiscImageType(path))
+  {
+    case DiscType::BLURAY:
+      return URIUtils::GetDiscPath(path, URIUtils::ImageDisc::BLURAY);
+    case DiscType::DVD:
+      return URIUtils::GetDiscPath(path, URIUtils::ImageDisc::DVD);
+    default:
+      return {};
+  }
+}
+
 bool UTILS::DISCS::IsBlurayDiscImage(const CFileItem& item)
 {
   return IsBlurayDiscImage(item.GetDynPath());

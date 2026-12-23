@@ -14,6 +14,9 @@
 #include "dialogs/GUIDialogBusy.h"
 #include "dialogs/GUIDialogOK.h"
 #include "dialogs/GUIDialogSimpleMenu.h"
+#if defined(HAS_UDFREAD)
+#include "filesystem/UDFContext.h"
+#endif
 #include "media/MediaType.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
@@ -24,6 +27,7 @@
 #include "threads/IRunnable.h"
 #include "utils/ArtTypes.h"
 #include "utils/DefaultArt.h"
+#include "utils/DiscsUtils.h"
 #include "utils/ItemProperties.h"
 #include "utils/StreamUtils.h"
 #include "utils/StringUtils.h"
@@ -4738,9 +4742,18 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
       silent && (isExtra || (action != SimilarVideoScanAction::NONE &&
                              item.GetVideoContentType() == VideoDbContentType::MOVIES))};
 
+#if defined(HAS_UDFREAD)
+  // An image is probed, as its path doesn't tell which disc it holds. It then stays mounted for its
+  // titles to be read.
+  std::optional<CUDFKeep> udfKeep{std::in_place, item.GetDynPath()};
+#endif
+  const std::string disc{UTILS::DISCS::GetDiscUrl(item.GetDynPath())};
   const std::string directory{
-      [&item, &playback, &returnMultipleItems, isExtra]
+      [&item, &disc, &playback, &returnMultipleItems, isExtra]
       {
+        if (disc.empty())
+          return std::string{};
+
         const bool forceSelection{
             item.GetProperty(KODI::ITEM::PROPERTY::FORCE_PLAYLIST_SELECTION).asBoolean(false)};
 
@@ -4748,35 +4761,35 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
         if (item.GetVideoContentType() == VideoDbContentType::EPISODES && !forceSelection)
         {
           const CVideoInfoTag* tag{item.GetVideoInfoTag()};
-          return URIUtils::GetDiscEpisodePath(item.GetDynPath(), tag->m_iSeason, tag->m_iEpisode);
+          return URIUtils::GetDiscEpisodePath(disc, tag->m_iSeason, tag->m_iEpisode);
         }
 
         using enum MenuDecision;
         using enum VideoDbContentType;
         if (isExtra && (playback == SILENT || playback == SHOW_SIMPLE_MENU))
-          return URIUtils::GetDiscExtrasPath(item.GetDynPath());
+          return URIUtils::GetDiscExtrasPath(disc);
 
         // Playlists > 70% longest
         if (playback == SHOW_SIMPLE_MENU)
         {
           if (item.GetVideoContentType() == EPISODES || item.GetVideoContentType() == TVSHOWS)
-            return URIUtils::GetDiscTitlesPath(item.GetDynPath(), URIUtils::GetAllTitles::LONG,
+            return URIUtils::GetDiscTitlesPath(disc, URIUtils::GetAllTitles::LONG,
                                                URIUtils::AllTitlesOptions::EPISODES);
           else
-            return URIUtils::GetDiscTitlesPath(item.GetDynPath(), URIUtils::GetAllTitles::LONG,
+            return URIUtils::GetDiscTitlesPath(disc, URIUtils::GetAllTitles::LONG,
                                                URIUtils::AllTitlesOptions::MOVIES);
         }
 
         if (item.GetVideoContentType() == EPISODES || item.GetVideoContentType() == TVSHOWS ||
             forceSelection)
           // Single main title
-          return URIUtils::GetDiscMainTitlePath(item.GetDynPath());
+          return URIUtils::GetDiscMainTitlePath(disc);
         else if (returnMultipleItems)
           // Versions
-          return URIUtils::GetDiscMainTitlePath(item.GetDynPath(), URIUtils::GetAllTitles::ALL);
+          return URIUtils::GetDiscMainTitlePath(disc, URIUtils::GetAllTitles::ALL);
         else
           // Single main title
-          return URIUtils::GetDiscMainTitlePath(item.GetDynPath());
+          return URIUtils::GetDiscMainTitlePath(disc);
       }()};
   if (directory.empty())
   {
@@ -4806,17 +4819,16 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
   // Get items. A disc naming no extras is no failure, so is not logged as one. To choose from, the
   // playlists its titles play are offered instead.
   CFileItemList sourceItems;
-  const bool listingExtras{isExtra && directory == URIUtils::GetDiscExtrasPath(item.GetDynPath())};
+  const bool listingExtras{isExtra && directory == URIUtils::GetDiscExtrasPath(disc)};
   const auto getExtras{[&sourceItems, silent](const std::string& path)
                        {
                          return GetDirectoryItems(path, sourceItems, CDirectory::CHints(),
                                                   silent) &&
                                 !sourceItems.IsEmpty();
                        }};
-  if (listingExtras
-          ? !getExtras(directoryDuration) &&
-                (silent || !getExtras(URIUtils::GetDiscExtraTitlesPath(item.GetDynPath())))
-          : !GetItems(sourceItems, directoryDuration, silent))
+  if (listingExtras ? !getExtras(directoryDuration) &&
+                          (silent || !getExtras(URIUtils::GetDiscExtraTitlesPath(disc)))
+                    : !GetItems(sourceItems, directoryDuration, silent))
   {
     // No main movie or episode playlist found
     if (silent)
@@ -4826,9 +4838,9 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
     const std::string fallbackDirectory{
         item.GetVideoContentType() == VideoDbContentType::EPISODES ||
                 item.GetVideoContentType() == VideoDbContentType::TVSHOWS
-            ? URIUtils::GetDiscTitlesPath(item.GetDynPath(), URIUtils::GetAllTitles::ALL,
+            ? URIUtils::GetDiscTitlesPath(disc, URIUtils::GetAllTitles::ALL,
                                           URIUtils::AllTitlesOptions::EPISODES)
-            : URIUtils::GetDiscTitlesPath(item.GetDynPath(), URIUtils::GetAllTitles::ALL,
+            : URIUtils::GetDiscTitlesPath(disc, URIUtils::GetAllTitles::ALL,
                                           URIUtils::AllTitlesOptions::MOVIES)};
     if (!GetItems(sourceItems, fallbackDirectory, silent))
     {
@@ -4845,6 +4857,10 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
                    AddMenuAndAllTitlesOptions::ADD_ALL_TITLES);
   }
 
+#if defined(HAS_UDFREAD)
+  udfKeep.reset(); // Not while the user chooses
+#endif
+
   // Select item
   CFileItem selectedItem;
   if (!silent)
@@ -4860,9 +4876,7 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
            item.GetVideoInfoTag()->GetMediaType() == KODI::MEDIA::TYPE::VIDEO_VERSION &&
            item.GetProperty(KODI::ITEM::PROPERTY::FORCE_PLAYLIST_SELECTION).asBoolean(false)))
       {
-        // From the disc url, as the path of an image doesn't tell which disc it holds
-        usedPlaylists =
-            KODI::VIDEO::LIBRARY::GetPlaylistsByPath(URIUtils::GetDiscTitlePath(directory));
+        usedPlaylists = KODI::VIDEO::LIBRARY::GetPlaylistsByPath(URIUtils::GetDiscTitlePath(disc));
 
         // The playlist this item already uses is labelled like any other, but choosing it again
         // is no change and must not go through the reassignment

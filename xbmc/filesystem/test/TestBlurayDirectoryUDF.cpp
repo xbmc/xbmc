@@ -6,11 +6,14 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "FileItem.h"
+#include "FileItemList.h"
 #include "ServiceBroker.h"
 #include "URL.h"
 #include "filesystem/BlurayDirectory.h"
 #include "filesystem/DirectoryCache.h"
 #include "filesystem/DiscCache.h"
+#include "filesystem/DiscDirectoryHelper.h"
 #include "filesystem/File.h"
 #include "filesystem/UDFContext.h"
 #include "test/TestUtils.h"
@@ -106,4 +109,33 @@ TEST(TestBlurayDirectoryUDF, AnImageWhosePlaylistsAreCachedIsABlurayWithoutBeing
   EXPECT_EQ(afterKnown + 1, afterReplaced);
   EXPECT_FALSE(otherType);
   EXPECT_EQ(afterReplaced, afterOtherType);
+}
+
+// What an image holds is asked first, as its path doesn't tell
+TEST(TestBlurayDirectoryUDF, ChoosingAPlaylistOrTitleOfAnImageMountsItOnce)
+{
+  const auto previousCache{CServiceBroker::GetDiscCache()};
+
+  for (const std::string& image :
+       {XBMC_REF_FILE_PATH(
+            "xbmc/video/test/testdata/moviestack_blurayiso/Movie_(2001)/Movie_(2001)_part1.iso"),
+        XBMC_REF_FILE_PATH(
+            "xbmc/video/test/testdata/moviestack_dvdiso/Movie_(2001)/Movie_(2001)_dvd1.iso")})
+  {
+    SCOPED_TRACE(image);
+    g_directoryCache.Clear();
+    CServiceBroker::RegisterDiscCache(std::make_shared<CDiscCache>());
+    const CFileItem item{image, false};
+    CFileItemList items;
+    const size_t before{CUDFContext::Mounts()};
+
+    CDiscDirectoryHelper::GetOrShowPlaylistSelection(item, items, MenuDecision::SILENT);
+
+    EXPECT_EQ(before + 1, CUDFContext::Mounts());
+  }
+
+  if (previousCache)
+    CServiceBroker::RegisterDiscCache(previousCache);
+  else
+    CServiceBroker::UnregisterDiscCache();
 }

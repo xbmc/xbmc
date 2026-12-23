@@ -65,6 +65,14 @@ DiscInfo ProbeDVDDiscInfo(const std::string& mediaPath);
 */
 DiscType GetDiscImageType(const std::string& path);
 
+/*! \brief Get the url of the disc that a path is on, whose titles or playlists can be listed and
+    played. An image is probed for the type of disc it holds.
+    \param path The path of a disc's file, or a disc url
+    \return the url, which is empty if there is no such disc, or an image can't be probed
+    \sa URIUtils::GetDiscPath
+*/
+std::string GetDiscUrl(const std::string& path);
+
 /*! \brief Probe a FileItem to see it is a bluray disc image
     \param item The FileItem to probe
     \return true if the item is a bluray disc image, false otherwise
