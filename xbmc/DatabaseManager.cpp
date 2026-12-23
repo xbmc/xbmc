@@ -54,11 +54,11 @@ CDatabase::ConnectionState WaitForServer(CDatabase& db,
   const XbmcThreads::EndTime<> timeout{2min};
   while (state == CDatabase::ConnectionState::STATE_SERVER_STARTING && !timeout.IsTimePast())
   {
+    KODI::TIME::Sleep(1s);
 #if defined(TARGET_POSIX)
     if (CPlatformPosix::IsQuitRequested())
       break;
 #endif
-    KODI::TIME::Sleep(1s);
     state = db.Connect(dbName, settings, false);
   }
   return state;
