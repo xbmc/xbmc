@@ -139,6 +139,24 @@ TEST_F(TestVideoDatabaseFile, MovieNoVersion)
   EXPECT_TRUE(XFILE::CFile::Exists(videoDbUrl, false)) << "url: " << videoDbUrl;
 }
 
+TEST_F(TestVideoDatabaseFile, InvalidMovieUrl)
+{
+  AddMovie();
+  ASSERT_GT(m_idMovie, 0);
+
+  std::string videoDbUrl{"videodb://movies/titles/" + std::to_string(m_idMovie) + "-folder.jpg"};
+  EXPECT_FALSE(XFILE::CFile::Exists(videoDbUrl, false)) << "url: " << videoDbUrl;
+
+  videoDbUrl = "videodb://movies/titles/" + std::to_string(m_idMovie) + "-folder.jpg/-2/";
+  EXPECT_FALSE(XFILE::CFile::Exists(videoDbUrl, false)) << "url: " << videoDbUrl;
+
+  videoDbUrl = "videodb://movies/titles/" + std::to_string(m_idMovie) + "/folder.jpg";
+  EXPECT_FALSE(XFILE::CFile::Exists(videoDbUrl, false)) << "url: " << videoDbUrl;
+
+  videoDbUrl = "videodb://movies/titles/folder.jpg";
+  EXPECT_FALSE(XFILE::CFile::Exists(videoDbUrl, false)) << "url: " << videoDbUrl;
+}
+
 // A library listing is not kept in the directory cache
 TEST_F(TestVideoDatabaseFile, LibraryListingIsNotCached)
 {

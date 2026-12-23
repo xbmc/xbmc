@@ -11,6 +11,8 @@
 #include "DirectoryNode.h"
 #include "video/VideoDatabase.h"
 
+#include <charconv>
+
 using namespace XFILE::VIDEODATABASEDIRECTORY;
 
 CQueryParams::CQueryParams()
@@ -34,74 +36,96 @@ CQueryParams::CQueryParams()
 
 void CQueryParams::SetQueryParam(NodeType nodeType, const std::string& strNodeName)
 {
-  long idDb=atol(strNodeName.c_str());
+  //! @todo validation of node names should probably happen during url parsing rather than
+  // afterwards, but the potential impact would be much larger.
 
-  switch (nodeType)
+  // nodes with non-numeric values
+  if (nodeType == NodeType::OVERVIEW)
   {
-    case NodeType::OVERVIEW:
       if (strNodeName == "tvshows")
         m_idContent = static_cast<long>(VideoDbContentType::TVSHOWS);
       else if (strNodeName == "musicvideos")
         m_idContent = static_cast<long>(VideoDbContentType::MUSICVIDEOS);
       else
         m_idContent = static_cast<long>(VideoDbContentType::MOVIES);
-      break;
+
+      return;
+  }
+
+  // nodes with signed numeric values stored in a long field
+  long* field{nullptr};
+
+  switch (nodeType)
+  {
     case NodeType::GENRE:
-      m_idGenre = idDb;
+      field = &m_idGenre;
       break;
     case NodeType::COUNTRY:
-      m_idCountry = idDb;
+      field = &m_idCountry;
       break;
     case NodeType::YEAR:
-      m_idYear = idDb;
+      field = &m_idYear;
       break;
     case NodeType::ACTOR:
-      m_idActor = idDb;
+      field = &m_idActor;
       break;
     case NodeType::DIRECTOR:
-      m_idDirector = idDb;
+      field = &m_idDirector;
       break;
     case NodeType::TITLE_MOVIES:
     case NodeType::RECENTLY_ADDED_MOVIES:
-      m_idMovie = idDb;
+      field = &m_idMovie;
       break;
     case NodeType::TITLE_TVSHOWS:
     case NodeType::INPROGRESS_TVSHOWS:
-      m_idShow = idDb;
+      field = &m_idShow;
       break;
     case NodeType::SEASONS:
-      m_idSeason = idDb;
+      field = &m_idSeason;
       break;
     case NodeType::EPISODES:
     case NodeType::RECENTLY_ADDED_EPISODES:
-      m_idEpisode = idDb;
+      field = &m_idEpisode;
       break;
     case NodeType::STUDIO:
-      m_idStudio = idDb;
+      field = &m_idStudio;
       break;
     case NodeType::TITLE_MUSICVIDEOS:
     case NodeType::RECENTLY_ADDED_MUSICVIDEOS:
-      m_idMVideo = idDb;
+      field = &m_idMVideo;
       break;
     case NodeType::MUSICVIDEOS_ALBUM:
-      m_idAlbum = idDb;
+      field = &m_idAlbum;
       break;
     case NodeType::SETS:
-      m_idSet = idDb;
+      field = &m_idSet;
       break;
     case NodeType::TAGS:
-      m_idTag = idDb;
+      field = &m_idTag;
       break;
     case NodeType::VIDEOVERSIONS:
-      m_idVideoVersion = idDb;
+      field = &m_idVideoVersion;
       break;
     case NodeType::MOVIE_ASSET_TYPES:
-      m_videoAssetType = idDb;
+      field = &m_videoAssetType;
       break;
     case NodeType::MOVIE_ASSETS:
-      m_idVideoAsset = idDb;
+      field = &m_idVideoAsset;
       break;
     default:
       break;
+  }
+
+  if (field)
+  {
+    //! @todo: remove partial emulation of previous atol-based implementation in case of invalid
+    //! number. Check that callers don't rely on it (error detection maybe?)
+    *field = 0;
+    const char* end = strNodeName.data() + strNodeName.size();
+
+    auto [ptr, ec] = std::from_chars(strNodeName.data(), end, *field);
+
+    if (ec != std::errc() || ptr != end)
+      m_isValid = false;
   }
 }

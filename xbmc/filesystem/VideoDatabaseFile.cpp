@@ -87,7 +87,7 @@ std::string CVideoDatabaseFile::TranslatePath(const CURL& url)
     return "";
 
   XFILE::VIDEODATABASEDIRECTORY::CQueryParams params;
-  if (!XFILE::CVideoDatabaseDirectory::GetQueryParams(urlPath, params))
+  if (!XFILE::CVideoDatabaseDirectory::GetQueryParams(urlPath, params) || !params.IsValid())
     return "";
 
   // A file id is most accurate when available.
