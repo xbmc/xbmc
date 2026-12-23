@@ -159,6 +159,10 @@ public:
   //! any script of the page or of Kodi's ran; none until it reported.
   std::vector<WebKeySystem> GetViewKeySystems(WebViewId view) const;
 
+  //! The key systems the engine offers, whatever a view's encrypted media; a view reports its
+  //! own with GetViewKeySystems()
+  std::vector<WebKeySystem> GetEngineKeySystems() const;
+
   //! Discard the data of a storage profile, see IWebBackend::ClearStorage(). The backend is asked
   //! once none of the profile's views is open; views of the profile opened meanwhile open once it
   //! reported the data gone. The request is kept in Kodi's profile until then, so one made while
@@ -275,6 +279,11 @@ private:
   std::map<WebViewId, bool> m_takesKeys;
   std::map<WebViewId, WebMediaState> m_mediaStates;
   std::map<WebViewId, std::vector<WebKeySystem>> m_keySystems;
+  //! The key systems the probe reports the engine offers, see GetEngineKeySystems()
+  std::vector<WebKeySystem> m_engineKeySystems;
+  //! The key systems a view reports without a page report: the platform's key systems, or none
+  //! where the view's encrypted media is withheld, see IWebBackend::GetPlatformKeySystems()
+  std::map<WebViewId, std::vector<WebKeySystem>> m_platformKeySystems;
   //! The secret the key systems probe of a view reports with, see KeySystemsProbeScript()
   std::map<WebViewId, std::string> m_keySystemsSecrets;
   std::map<WebViewId, WebNavigationState> m_navigation;

@@ -77,6 +77,7 @@ public:
   bool Start(IWebBackendObserver& observer) override;
   void Stop() override;
   bool HasCapability(WebCapability capability) const override;
+  std::vector<WebKeySystem> GetPlatformKeySystems() const override;
   WINDOWING::PageSource GetPageSource() const override;
   std::string GetEngineProduct() const override;
   void PrepareEngine(CEvent* cancel) override;

@@ -372,6 +372,7 @@ void CWebViewManager::Stop()
     m_createdViews.clear();
     m_mediaStates.clear();
     m_keySystems.clear();
+    m_engineKeySystems.clear();
     m_keySystemsSecrets.clear();
     m_navigation.clear();
     m_refusedInputs.clear();
@@ -450,6 +451,10 @@ WebViewId CWebViewManager::OpenView(const WebViewSetup& ownerSetup,
     return INVALID_WEB_VIEW;
   }
 
+  const auto platform = Backend();
+  const std::vector<WebKeySystem> platformKeySystems =
+      platform ? platform->GetPlatformKeySystems() : std::vector<WebKeySystem>();
+
   WebViewSetup setup = ownerSetup;
   if (setup.pageRequestPrompt.empty())
     setup.pageRequestPrompt = KEY_SYSTEMS_PROMPT;
@@ -457,9 +462,10 @@ WebViewId CWebViewManager::OpenView(const WebViewSetup& ownerSetup,
     setup.documentStartScripts.insert(setup.documentStartScripts.begin(),
                                       {WithheldEncryptedMediaScript(), true});
   const std::string keySystemsSecret = KODI::UTILITY::RandomToken();
-  setup.documentStartScripts.insert(
-      setup.documentStartScripts.begin(),
-      {KeySystemsProbeScript(setup.pageRequestPrompt, keySystemsSecret), false});
+  if (platformKeySystems.empty())
+    setup.documentStartScripts.insert(
+        setup.documentStartScripts.begin(),
+        {KeySystemsProbeScript(setup.pageRequestPrompt, keySystemsSecret), false});
 
   std::shared_ptr<IWebBackend> backend;
   WebViewId view = INVALID_WEB_VIEW;
@@ -476,6 +482,9 @@ WebViewId CWebViewManager::OpenView(const WebViewSetup& ownerSetup,
     m_keySystemsSecrets.emplace(view, keySystemsSecret);
     if (!ownerSetup.pageRequestPrompt.empty())
       m_ownerPageRequests.insert(view);
+    if (!platformKeySystems.empty() || !setup.encryptedMedia)
+      m_platformKeySystems.emplace(view, setup.encryptedMedia ? platformKeySystems
+                                                              : std::vector<WebKeySystem>());
     if (m_contentFilterLists)
     {
       for (const std::string& list : setup.contentFilterLists)
@@ -863,6 +872,15 @@ void CWebViewManager::OnViewExit(WebViewId view)
 
 void CWebViewManager::OnViewNewDocument(WebViewId view, const std::string& url)
 {
+  std::optional<std::vector<WebKeySystem>> platformKeySystems;
+  {
+    std::unique_lock lock(m_critSection);
+    const auto it = m_platformKeySystems.find(view);
+    if (it != m_platformKeySystems.end())
+      platformKeySystems = it->second;
+  }
+  if (platformKeySystems)
+    TakeKeySystems(view, *platformKeySystems);
   if (const auto owner = OwnerOf(view))
     owner->OnViewNewDocument(view, url);
 }
@@ -916,7 +934,12 @@ void CWebViewManager::OnViewPageRequest(WebViewId view,
   std::optional<std::vector<WebKeySystem>> keySystems;
   const bool report = ParseKeySystemsReport(body, keySystemsSecret, keySystems);
   if (keySystems)
+  {
+    std::unique_lock lock(m_critSection);
+    m_engineKeySystems = *keySystems;
+    lock.unlock();
     TakeKeySystems(view, *keySystems);
+  }
 
   std::shared_ptr<IWebViewOwner> owner;
   if (!report)
@@ -935,22 +958,27 @@ void CWebViewManager::OnViewPageRequest(WebViewId view,
 void CWebViewManager::TakeKeySystems(WebViewId view, const std::vector<WebKeySystem>& keySystems)
 {
   std::shared_ptr<IWebViewOwner> owner;
+  std::vector<WebKeySystem> reported = keySystems;
   {
     std::unique_lock lock(m_critSection);
     const auto it = m_owners.find(view);
     if (it == m_owners.end())
       return;
 
+    const auto withheld = m_platformKeySystems.find(view);
+    if (withheld != m_platformKeySystems.end() && withheld->second.empty())
+      reported.clear();
+
     const auto known = m_keySystems.find(view);
-    if (known != m_keySystems.end() && known->second == keySystems)
+    if (known != m_keySystems.end() && known->second == reported)
       return;
 
     CLog::Log(LOGDEBUG, "CWebViewManager: key systems of view {}: {}", view,
-              KeySystemsForLog(keySystems));
-    m_keySystems[view] = keySystems;
+              KeySystemsForLog(reported));
+    m_keySystems[view] = reported;
     owner = it->second;
   }
-  owner->OnViewKeySystems(view, keySystems);
+  owner->OnViewKeySystems(view, reported);
 }
 
 std::vector<WebKeySystem> CWebViewManager::GetViewKeySystems(WebViewId view) const
@@ -958,6 +986,19 @@ std::vector<WebKeySystem> CWebViewManager::GetViewKeySystems(WebViewId view) con
   std::unique_lock lock(m_critSection);
   const auto it = m_keySystems.find(view);
   return it != m_keySystems.end() ? it->second : std::vector<WebKeySystem>();
+}
+
+std::vector<WebKeySystem> CWebViewManager::GetEngineKeySystems() const
+{
+  const auto backend = Backend();
+  if (backend)
+  {
+    const std::vector<WebKeySystem> platform = backend->GetPlatformKeySystems();
+    if (!platform.empty())
+      return platform;
+  }
+  std::unique_lock lock(m_critSection);
+  return m_engineKeySystems;
 }
 
 void CWebViewManager::OnViewDocumentRequest(WebViewId view,
@@ -1118,6 +1159,7 @@ CWebViewManager::ReleasedView CWebViewManager::ReleaseView(WebViewId view)
   m_createdViews.erase(view);
   m_mediaStates.erase(view);
   m_keySystems.erase(view);
+  m_platformKeySystems.erase(view);
   m_keySystemsSecrets.erase(view);
   m_navigation.erase(view);
   m_refusedInputs.erase(view);
