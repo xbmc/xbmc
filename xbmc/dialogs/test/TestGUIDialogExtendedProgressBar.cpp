@@ -8,7 +8,6 @@
 
 #include "ServiceBroker.h"
 #include "dialogs/GUIDialogExtendedProgressBar.h"
-#include "guilib/GUIMessage.h"
 #include "guilib/WindowIDs.h"
 #include "guilib/test/TestGUIStubs.h"
 #include "messaging/ApplicationMessenger.h"
@@ -96,16 +95,13 @@ public:
   bool IsRunning() const { return m_active; }
   unsigned int CloseCount() const { return m_closeCount; }
 
-  bool OnMessage(CGUIMessage& message) override
+protected:
+  // Use the virtual deinitialization callback instead of inspecting CGUIMessage,
+  // whose GetMessage implementation is not exported to the Windows test binary.
+  void OnDeinitWindow(int /*nextWindowID*/) override
   {
-    if (message.GetMessage() == GUI_MSG_WINDOW_DEINIT)
-    {
-      m_active = false;
-      ++m_closeCount;
-      return true;
-    }
-
-    return CGUIDialogExtendedProgressBar::OnMessage(message);
+    m_active = false;
+    ++m_closeCount;
   }
 
 private:
