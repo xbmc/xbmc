@@ -780,7 +780,7 @@ bool IsDiscMenuPlayable(const CFileItem& item, const std::string& player)
   {
     // The rules that choose the player can go by the path and the stream details
     CFileItem menuItem{item};
-    menuItem.SetDynPath(URIUtils::GetDiscMenuPath(item.GetDynPath()));
+    menuItem.SetDynPath(URIUtils::GetDiscMenuPath(::UTILS::DISCS::GetDiscUrl(item.GetDynPath())));
     DropStreamDetailsForDiscMenu(menuItem);
     menuPlayer = players.GetDefaultPlayer(menuItem);
   }
