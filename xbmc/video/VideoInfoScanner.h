@@ -126,6 +126,9 @@ typedef struct SScanSettings
                            bool fetchEpisodes = true,
                            CGUIDialogProgress* pDlgProgress = nullptr);
 
+    /*! \brief The paths of the videos RetrieveVideoInfo() added, or added again to their movie */
+    const std::vector<std::string>& GetAddedPaths() const { return m_addedPaths; }
+
     /*! \brief Look the videos up with these scrapers, as CVideoDatabase::GetScraperForPath()
      cached them, so that the details already read with them are read from their cache.
      */
@@ -376,6 +379,9 @@ typedef struct SScanSettings
 
     SimilarVideoScanAction m_similarVideoAction{SimilarVideoScanAction::NONE};
     bool m_ignoreVideoExtras{false};
+
+    //! The paths of the videos AddVideo() added
+    std::vector<std::string> m_addedPaths;
 
     //! The ids RetrieveVideoInfo() looks movies and tv shows up by, where it would otherwise search
     ADDON::CScraper::UniqueIDs m_uniqueIDs;
