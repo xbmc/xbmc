@@ -220,6 +220,10 @@ public:
   // winsystem events
   virtual bool MessagePump() { return false; }
 
+  // system power events
+  virtual void OnSleep() {}
+  virtual void OnWake() {}
+
   // Access render system interface
   virtual CGraphicContext& GetGfxContext() const;
 

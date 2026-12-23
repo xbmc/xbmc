@@ -12,8 +12,6 @@
 #include "LibInputPointer.h"
 #include "LibInputSettings.h"
 #include "LibInputTouch.h"
-#include "ServiceBroker.h"
-#include "interfaces/AnnouncementManager.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
 
@@ -104,31 +102,14 @@ CLibInputHandler::CLibInputHandler() : CThread("libinput")
   m_pointer = std::make_unique<CLibInputPointer>();
   m_touch = std::make_unique<CLibInputTouch>();
   m_settings = std::make_unique<CLibInputSettings>(this);
-
-  CServiceBroker::GetAnnouncementManager()->AddAnnouncer(this, ANNOUNCEMENT::System);
 }
 
 CLibInputHandler::~CLibInputHandler()
 {
-  CServiceBroker::GetAnnouncementManager()->RemoveAnnouncer(this);
   StopThread();
 
   libinput_unref(m_li);
   udev_unref(m_udev);
-}
-
-void CLibInputHandler::OnSystemEvent(const ANNOUNCEMENT::SystemEvent& event)
-{
-  std::unique_lock lock(m_libinputSection);
-
-  if (std::holds_alternative<ANNOUNCEMENT::EVENT::SYSTEM::Sleep>(event))
-    libinput_suspend(m_li);
-  else if (std::holds_alternative<ANNOUNCEMENT::EVENT::SYSTEM::Wake>(event))
-  {
-    auto ret = libinput_resume(m_li);
-    if (ret < 0)
-      CLog::Log(LOGERROR, "CLibInputHandler::{} - failed to resume monitoring", __FUNCTION__);
-  }
 }
 
 bool CLibInputHandler::SetKeymap(const std::string& layout)
@@ -140,6 +121,28 @@ void CLibInputHandler::Start()
 {
   Create();
   SetPriority(ThreadPriority::LOWEST);
+}
+
+void CLibInputHandler::Suspend()
+{
+  std::unique_lock lock(m_libinputSection);
+
+  if (!m_li)
+    return;
+
+  libinput_suspend(m_li);
+}
+
+void CLibInputHandler::Resume()
+{
+  std::unique_lock lock(m_libinputSection);
+
+  if (!m_li)
+    return;
+
+  auto ret = libinput_resume(m_li);
+  if (ret < 0)
+    CLog::Log(LOGERROR, "CLibInputHandler::{} - failed to resume monitoring", __FUNCTION__);
 }
 
 void CLibInputHandler::Process()

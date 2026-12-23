@@ -38,10 +38,7 @@
 #include "utils/ItemProperties.h"
 #include "utils/log.h"
 #include "weather/WeatherManager.h"
-
-#if defined(TARGET_DARWIN_OSX) || defined(TARGET_WINDOWS)
 #include "windowing/WinSystem.h"
-#endif
 
 #if defined(TARGET_POSIX) && defined(HAS_FILESYSTEM_SMB)
 #include "platform/posix/filesystem/SMBFile.h"
@@ -200,6 +197,7 @@ void CPowerManager::OnSleep()
 {
   CServiceBroker::GetAnnouncementManager()->Announce(
       ANNOUNCEMENT::SystemEvent{ANNOUNCEMENT::EVENT::SYSTEM::Sleep{}});
+  CServiceBroker::GetWinSystem()->OnSleep();
 
   CGUIDialogBusyNoCancel* dialog =
       CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogBusyNoCancel>(
@@ -270,6 +268,7 @@ void CPowerManager::OnWake()
 
   CServiceBroker::GetAnnouncementManager()->Announce(
       ANNOUNCEMENT::SystemEvent{ANNOUNCEMENT::EVENT::SYSTEM::Wake{}});
+  CServiceBroker::GetWinSystem()->OnWake();
 }
 
 void CPowerManager::OnLowBattery()

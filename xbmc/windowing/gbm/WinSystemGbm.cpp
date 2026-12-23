@@ -313,6 +313,16 @@ bool CWinSystemGbm::DestroyWindowSystem()
   return true;
 }
 
+void CWinSystemGbm::OnSleep()
+{
+  m_libinput->Suspend();
+}
+
+void CWinSystemGbm::OnWake()
+{
+  m_libinput->Resume();
+}
+
 void CWinSystemGbm::UpdateResolutions()
 {
   RESOLUTION_INFO current = m_DRM->GetCurrentMode();
