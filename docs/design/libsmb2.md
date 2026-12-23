@@ -41,9 +41,18 @@ The native Windows SMB implementation remains unchanged.
 
 ## What breaks
 
-The most significant compatibility change is the removal of SMBv1 support.
-Users with older NAS devices or routers that exclusively support SMBv1 would
-need to enable a newer protocol or use an alternative file-sharing protocol.
+Kodi would keep the `smb://` URL format, stored credentials and workgroup
+setting. Some existing sources would still need changes.
+
+- **SMBv1-only servers.** Kodi already defaults to SMBv2.1 as the minimum
+  protocol. Users would lose the option to enable SMBv1. They would need to
+  enable SMBv2 or SMBv3 on the server or use another file-sharing protocol.
+- **DFS namespaces.** The bundled client would not follow DFS referrals.
+  Users would need to point their sources directly at the target shares.
+- **Server names.** Kodi would lose Samba's NetBIOS broadcast and WINS
+  lookups. Even on SMBv2 or SMBv3, a source such as `smb://NAS/media/`
+  would stop working if only Samba could resolve `NAS`. Users could replace
+  `NAS` with a resolvable hostname or the server's IP address.
 
 The following Samba-specific functionality would also be removed:
 
@@ -52,11 +61,7 @@ The following Samba-specific functionality would also be removed:
 - DOS code page overrides
 - Custom `smb.conf` configuration
 
-The proposed bundled library does not support Kerberos authentication or
-DFS referrals. Users accessing DFS namespaces would need to configure the
-underlying target shares directly.
-
-Existing SMB URLs, stored credentials and workgroup settings remain supported.
+The bundled client would not support Kerberos authentication.
 
 ## Open questions
 
