@@ -703,8 +703,12 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
     m_fRotate = 0.0f;
   }
 
-  if (bPlayVideo && !PlayVideo())
-      return;
+  if (bPlayVideo)
+  {
+    // The slides can be cleared while the video is opened
+    PlayVideo();
+    return;
+  }
 
   if (m_Image[m_iCurrentPic]->IsLoaded())
     CServiceBroker::GetGUI()->GetInfoManager().GetInfoProviders().GetPicturesInfoProvider().SetCurrentSlide(m_slides.at(m_iCurrentSlide).get());
