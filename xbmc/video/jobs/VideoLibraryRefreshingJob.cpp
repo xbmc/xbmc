@@ -53,6 +53,7 @@
 #include <array>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -617,6 +618,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     // put together the list of items to refresh
     std::string path = m_scanItem->GetPath();
     std::string discFile;
+    std::string discStack;
+    std::string stackPath; // the stack as it is added again, perhaps to another movie
     CFileItemList items;
     if (m_item->HasVideoInfoTag() && m_item->GetVideoInfoTag()->m_iDbId > 0)
     {
@@ -625,6 +628,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       if (const std::string & filePath{m_item->GetVideoInfoTag()->m_strFileNameAndPath};
           scraper->Content() == ADDON::ContentType::MOVIES)
       {
+        if (XFILE::CStackDirectory::HasDiscPart(filePath))
+          discStack = filePath;
         if (URIUtils::IsBlurayPath(filePath))
           discFile = URIUtils::GetDiscFile(filePath);
         else if (::UTILS::DISCS::IsBlurayDiscImage(filePath) || URIUtils::IsBDFile(filePath))
@@ -701,19 +706,40 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
              "SELECT COUNT(1) FROM videoversion WHERE idMedia = %i AND media_type = '%s'", origDbId,
              MEDIA::NameOf(MEDIA::TYPE::MOVIE).c_str())) > 1)};
 
-    // the disc's watched state, carried over if a single playlist is found on it again
+    // the watched state of the disc, carried over if a single playlist is found on it again, or of
+    // the stack of discs, which is of their playlists where it was stored as the discs
     CVideoDatabase::FileRecord discFileState;
     CBookmark discResumePoint;
     VECBOOKMARKS discBookmarks;
-    if (!discFile.empty())
+    if (!discFile.empty() || !discStack.empty())
     {
-      const CVideoInfoTag& tag{*m_item->GetVideoInfoTag()};
-      discFileState = {.m_idFile = tag.m_iFileId,
-                       .m_playCount = tag.GetPlayCount(),
-                       .m_lastPlayed = tag.m_lastPlayed,
-                       .m_dateAdded = tag.m_dateAdded};
-      db.GetResumeBookMark(tag.m_strFileNameAndPath, discResumePoint);
-      db.GetBookMarksForFile(tag.m_strFileNameAndPath, discBookmarks);
+      // Read from the database, as it may have been played since the item was, which may have moved
+      // the movie to another of the disc's playlists, before another version was made the default
+      const int idOnDisc{db.GetSingleValueInt(db.PrepareSQL(
+          "SELECT files.idFile FROM videoversion "
+          "JOIN files ON files.idFile = videoversion.idFile "
+          "JOIN movie ON movie.idMovie = videoversion.idMedia "
+          "WHERE movie.idMovie = %i AND videoversion.media_type = '%s' AND "
+          "videoversion.itemType = %i AND files.idPath = %i "
+          "ORDER BY movie.idFile = files.idFile DESC, files.lastPlayed DESC",
+          origDbId, MEDIA::NameOf(MEDIA::TYPE::MOVIE).c_str(),
+          static_cast<int>(VideoAssetType::VERSION),
+          discFile.empty() ? -1 : db.GetPathId(URIUtils::GetBlurayPlaylistPath(discFile))))};
+      // A stack isn't found by its discs when another movie is on them too
+      const auto stacks{db.GetMoviesOfDiscStack(discStack)};
+      const auto own{std::ranges::find(stacks, origDbId, &std::pair<int, std::string>::first)};
+      CVideoInfoTag tag;
+      if (db.GetFileInfo(m_item->GetVideoInfoTag()->m_strFileNameAndPath, tag) ||
+          (idOnDisc > 0 && db.GetFileInfo({}, tag, idOnDisc)) ||
+          (own != stacks.end() && db.GetFileInfo(own->second, tag)))
+      {
+        discFileState = {.m_idFile = tag.m_iFileId,
+                         .m_playCount = tag.GetPlayCount(),
+                         .m_lastPlayed = tag.m_lastPlayed,
+                         .m_dateAdded = tag.m_dateAdded};
+        db.GetResumeBookMark(tag.m_strFileNameAndPath, discResumePoint);
+        db.GetBookMarksForFile(tag.m_strFileNameAndPath, discBookmarks);
+      }
     }
 
     // A movie or episode is added again for the same files, so the hashes of its folders are kept
@@ -789,6 +815,19 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     scanner.DeferMovieExtras();
     scanner.UseScrapers(scrapers);
     scanner.LookUpBy(uniqueIDs);
+    // Other movies on the same discs that were watched, which keep that. An nfo can give one a play
+    // count or resume point that isn't its own, so this is read before the scan.
+    auto watchedStacks{db.GetMoviesOfDiscStack(discStack)};
+    std::erase_if(watchedStacks,
+                  [&db](const auto& stack)
+                  {
+                    CVideoInfoTag tag;
+                    VECBOOKMARKS bookmarks;
+                    db.GetBookMarksForFile(stack.second, bookmarks);
+                    return bookmarks.empty() && db.GetFileInfo(stack.second, tag) &&
+                           tag.GetPlayCount() <= 0 && !tag.GetResumePoint().IsSet();
+                  });
+
     if (!scanner.RetrieveVideoInfo(items, scanSettings.parent_name_root, scraper->Content(),
                                    !ignoreNfo, scraperUrl.HasUrls() ? &scraperUrl : nullptr,
                                    m_refreshAll, GetProgressDialog()))
@@ -819,25 +858,58 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       // disc's playlists, as a file left by an older version's disc entry shadows the disc itself
       const int playlistPathId{
           discFile.empty() ? -1 : db.GetPathId(URIUtils::GetBlurayPlaylistPath(discFile))};
-      const int idMovie{playlistPathId < 0
-                            ? 0
-                            : db.GetSingleValueInt(db.PrepareSQL(
-                                  "SELECT idMovie FROM movie JOIN files ON files.idFile = "
-                                  "movie.idFile WHERE files.idPath = %i",
-                                  playlistPathId))};
-      if (idMovie > 0 && db.GetMovieInfo({}, *m_item->GetVideoInfoTag(), idMovie))
+      int idMovie{0};
+      bool isOnlyStack{false};
+      if (!discStack.empty())
+      {
+        auto stacks{db.GetMoviesOfDiscStack(discStack)};
+        // None is added when the same refresh was queued twice
+        if (const auto added{scanner.GetAddedPaths()}; !added.empty())
+          std::erase_if(stacks, [&added](const auto& stack)
+                        { return std::ranges::find(added, stack.second) == added.end(); });
+        auto stack{std::ranges::find(stacks, discStack, &std::pair<int, std::string>::second)};
+        if (stack == stacks.end() && stacks.size() == 1)
+          stack = stacks.begin();
+        isOnlyStack = stack != stacks.end();
+        if (isOnlyStack)
+          std::tie(idMovie, stackPath) = *stack;
+        else if (!stacks.empty() &&
+                 std::ranges::all_of(stacks, [&stacks](const auto& other)
+                                     { return other.first == stacks.front().first; }))
+          std::tie(idMovie, stackPath) = stacks.front();
+      }
+      else if (playlistPathId >= 0)
+        idMovie = db.GetSingleValueInt(
+            db.PrepareSQL("SELECT idMovie FROM movie JOIN files ON files.idFile = "
+                          "movie.idFile WHERE files.idPath = %i",
+                          playlistPathId));
+      if (idMovie > 0 && db.GetMovieInfo(stackPath, *m_item->GetVideoInfoTag(), idMovie))
       {
         const CVideoInfoTag& tag{*m_item->GetVideoInfoTag()};
 
-        // it is only known which playlist was watched when the disc has just the one
-        if (discFileState.m_idFile > 0 && tag.m_iFileId != discFileState.m_idFile &&
-            db.GetSingleValueInt(db.PrepareSQL(
-                "SELECT COUNT(1) FROM videoversion "
-                "JOIN files ON files.idFile = videoversion.idFile "
-                "WHERE files.idPath = %i AND videoversion.media_type = '%s' AND "
-                "videoversion.itemType = %i",
-                playlistPathId, MEDIA::NameOf(MEDIA::TYPE::MOVIE).c_str(), static_cast<int>(VideoAssetType::VERSION))) == 1)
+        // it is only known which playlist was watched when the disc, or stack, has just the one.
+        // What was watched of a movie already on the stack's playlists is its own.
+        const bool isFoundAgain{
+            discStack.empty()
+                ? db.GetSingleValueInt(db.PrepareSQL(
+                      "SELECT COUNT(1) FROM videoversion "
+                      "JOIN files ON files.idFile = videoversion.idFile "
+                      "WHERE files.idPath = %i AND videoversion.media_type = '%s' AND "
+                      "videoversion.itemType = %i",
+                      playlistPathId, MEDIA::NameOf(MEDIA::TYPE::MOVIE).c_str(),
+                      static_cast<int>(VideoAssetType::VERSION))) == 1
+                : isOnlyStack && std::ranges::find(watchedStacks, stackPath,
+                                                   &std::pair<int, std::string>::second) ==
+                                     watchedStacks.end()};
+        if (discFileState.m_idFile > 0 && tag.m_iFileId != discFileState.m_idFile && isFoundAgain)
         {
+          // the play count or last played date that an nfo gave the playlist stays when the disc
+          // had none
+          if (discFileState.m_playCount <= 0)
+            discFileState.m_playCount = tag.GetPlayCount();
+          if (!discFileState.m_lastPlayed.IsValid())
+            discFileState.m_lastPlayed = tag.m_lastPlayed;
+
           // UNKNOWN, as with MOVIES SetFileForMovie() keeps the old file and its settings when the
           // new one is already a version of the movie, which the playlist is. This moves the file's
           // state and settings and removes the old file, which takes its bookmarks with it, so they
@@ -852,7 +924,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
                                   { return db.AddBookMarkToFile(path, bookmark); }))
           {
             db.CommitTransaction();
-            db.GetMovieInfo({}, *m_item->GetVideoInfoTag(), idMovie);
+            db.GetMovieInfo(stackPath, *m_item->GetVideoInfoTag(), idMovie);
           }
           else
             db.RollbackTransaction();
@@ -903,7 +975,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       {
         CGUIDialogVideoManagerVersions::RemovePartNumberFromTitle(videoTag->m_iDbId,
                                                                   VideoDbContentType::MOVIES, db);
-        db.GetMovieInfo({}, *videoTag, videoTag->m_iDbId);
+        db.GetMovieInfo(stackPath, *videoTag, videoTag->m_iDbId);
       }
 
       if (!CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(

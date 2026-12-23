@@ -136,6 +136,15 @@ typedef struct SScanSettings
      */
     void DeferMovieExtras() { m_deferMovieExtras = true; }
 
+    /*! \brief The paths of the videos RetrieveVideoInfo() added, or added again to their movie */
+    std::vector<std::string> GetAddedPaths() const
+    {
+      std::vector<std::string> paths;
+      for (const auto& item : m_summary.added)
+        paths.emplace_back(item.path);
+      return paths;
+    }
+
     /*! \brief Look the videos up with these scrapers, as CVideoDatabase::GetScraperForPath()
      cached them, so that the details already read with them are read from their cache.
      */

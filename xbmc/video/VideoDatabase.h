@@ -1453,6 +1453,15 @@ public:
   int GetMovieId(const std::string& strFilenameAndPath);
 
   /*!
+   \brief The versions of the library's movies that are a stack of the same discs.
+   A part that is the disc itself matches any of its playlists, but one of those matches no
+   other. A version that a removed movie has left isn't included.
+   \param stackPath a stack:// path of which at least one part is a disc
+   \return the movie and the path of each, those that are a movie's own file first
+   */
+  std::vector<std::pair<int, std::string>> GetMoviesOfDiscStack(const std::string& stackPath);
+
+  /*!
    \brief The movie whose files lie in a folder or below it, other than below excludedFolder.
    Files on a disc or in an archive in the folder count too.
    \return the movie, or -1 if there is none or more than one
