@@ -149,6 +149,11 @@ typedef struct SScanSettings
      */
     void LookUpBy(const ADDON::CScraper::UniqueIDs& uniqueIDs) { m_uniqueIDs = uniqueIDs; }
 
+    /*! \brief Use the url RetrieveVideoInfo() is given for a movie rather than an id in its name,
+     as a search has found it, or the user has chosen it there.
+     */
+    void PreferUrl() { m_preferUrl = true; }
+
     /*! \brief Add the extras of a refreshed movie: those its discs name, and those of the extras
      folders beside it, which a scan finds as it lists the movie's folders.
      \param dbId the movie, once its versions and extras are its own
@@ -419,6 +424,9 @@ typedef struct SScanSettings
 
     //! The ids RetrieveVideoInfo() looks movies and tv shows up by, where it would otherwise search
     ADDON::CScraper::UniqueIDs m_uniqueIDs;
+
+    //! Whether an id in a movie's name comes after the url RetrieveVideoInfo() is given
+    bool m_preferUrl{false};
 
     //! Whether the folder a movie is in names it (the scraper's "movies are in separate folders")
     bool m_useFolderNames{false};
