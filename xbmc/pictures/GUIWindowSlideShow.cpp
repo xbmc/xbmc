@@ -701,6 +701,9 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
     m_iZoomFactor = 1;
     m_fZoom = 1.0f;
     m_fRotate = 0.0f;
+
+    // The next frame loads the picture if it isn't loaded yet
+    MarkDirtyRegion();
   }
 
   if (bPlayVideo)
@@ -1138,6 +1141,7 @@ bool CGUIWindowSlideShow::OnMessage(CGUIMessage& message)
         {
           m_bPlayingVideo = false;
           m_iVideoSlide = -1;
+          MarkDirtyRegion();
           if (m_bSlideShow)
           {
             m_bPause = false;
@@ -1166,6 +1170,7 @@ bool CGUIWindowSlideShow::OnMessage(CGUIMessage& message)
           CLog::Log(LOGINFO, "set video {} unplayable", m_slides.at(m_iVideoSlide)->GetPath());
           m_slides.at(m_iVideoSlide)->SetProperty("unplayable", true);
           m_bPlayingVideo = false;
+          MarkDirtyRegion();
         }
         break;
   }
@@ -1259,6 +1264,7 @@ bool CGUIWindowSlideShow::PlayVideo()
   {
     CLog::Log(LOGINFO, "set video {} unplayable", item->GetPath());
     item->SetProperty("unplayable", true);
+    MarkDirtyRegion();
   }
   // m_iVideoSlide stays set, so the video isn't retried while it's showing
   m_bPlayingVideo = false;
