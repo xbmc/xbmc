@@ -4572,7 +4572,7 @@ void CDiscDirectoryHelper::AddRootOptions(const CURL& url,
     path.SetFileName("menu");
     auto item{std::make_shared<CFileItem>(path.Get(), false)};
     item->SetLabel(
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(25003) /* Menu */);
+        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(25026) /* Menu */);
     item->SetSpecialSort(SortSpecial::BOTTOM);
     item->SetArt(KODI::ART::TYPE::ICON, KODI::ART::DEFAULT::PROGRAM);
     items.Add(item);
