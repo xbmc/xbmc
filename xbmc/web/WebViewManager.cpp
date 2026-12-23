@@ -352,6 +352,10 @@ WebViewId CWebViewManager::OpenView(const WebViewSetup& ownerSetup,
     return INVALID_WEB_VIEW;
   }
 
+  const auto platform = Backend();
+  const std::vector<WebKeySystem> platformKeySystems =
+      platform ? platform->GetPlatformKeySystems() : std::vector<WebKeySystem>();
+
   WebViewSetup setup = ownerSetup;
   if (setup.pageRequestPrompt.empty())
     setup.pageRequestPrompt = KEY_SYSTEMS_PROMPT;
@@ -359,9 +363,10 @@ WebViewId CWebViewManager::OpenView(const WebViewSetup& ownerSetup,
     setup.documentStartScripts.insert(setup.documentStartScripts.begin(),
                                       {WithheldEncryptedMediaScript(), true});
   const std::string keySystemsSecret = KODI::UTILITY::RandomToken();
-  setup.documentStartScripts.insert(
-      setup.documentStartScripts.begin(),
-      {KeySystemsProbeScript(setup.pageRequestPrompt, keySystemsSecret), false});
+  if (platformKeySystems.empty())
+    setup.documentStartScripts.insert(
+        setup.documentStartScripts.begin(),
+        {KeySystemsProbeScript(setup.pageRequestPrompt, keySystemsSecret), false});
 
   std::shared_ptr<IWebBackend> backend;
   WebViewId view = INVALID_WEB_VIEW;
@@ -378,6 +383,9 @@ WebViewId CWebViewManager::OpenView(const WebViewSetup& ownerSetup,
     m_keySystemsSecrets.emplace(view, keySystemsSecret);
     if (!ownerSetup.pageRequestPrompt.empty())
       m_ownerPageRequests.insert(view);
+    if (!platformKeySystems.empty())
+      m_platformKeySystems.emplace(view, setup.encryptedMedia ? platformKeySystems
+                                                              : std::vector<WebKeySystem>());
     if (m_contentFilterLists)
     {
       for (const std::string& list : setup.contentFilterLists)
@@ -722,6 +730,15 @@ void CWebViewManager::OnViewExit(WebViewId view)
 
 void CWebViewManager::OnViewNewDocument(WebViewId view, const std::string& url)
 {
+  std::optional<std::vector<WebKeySystem>> platformKeySystems;
+  {
+    std::unique_lock lock(m_critSection);
+    const auto it = m_platformKeySystems.find(view);
+    if (it != m_platformKeySystems.end())
+      platformKeySystems = it->second;
+  }
+  if (platformKeySystems)
+    TakeKeySystems(view, *platformKeySystems);
   if (const auto owner = OwnerOf(view))
     owner->OnViewNewDocument(view, url);
 }
@@ -944,6 +961,7 @@ CWebViewManager::ReleasedView CWebViewManager::ReleaseView(WebViewId view)
   m_createdViews.erase(view);
   m_mediaStates.erase(view);
   m_keySystems.erase(view);
+  m_platformKeySystems.erase(view);
   m_keySystemsSecrets.erase(view);
   m_navigation.erase(view);
   m_ownerPageRequests.erase(view);

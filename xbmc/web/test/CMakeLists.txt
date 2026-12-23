@@ -12,7 +12,8 @@ set(SOURCES TestContentFilterLists.cpp
             TestWebViewManager.cpp)
 
 set(HEADERS FakePageLayer.h
-            FakeWebBackend.h)
+            FakeWebBackend.h
+            LogText.h)
 
 if(HAVE_LINUX_MEMFD)
   list(APPEND SOURCES TestWebChannelBody.cpp)

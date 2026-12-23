@@ -12,6 +12,7 @@
 #include "input/keyboard/Key.h"
 #include "input/keyboard/XBMC_keyboard.h"
 #include "utils/log.h"
+#include "web/WebKeySystems.h"
 #include "web/WebMediaReports.h"
 #include "web/WebPointer.h"
 #include "web/filters/ContentFilterViews.h"
@@ -2024,9 +2025,18 @@ bool CWebBackendWin32::HasCapability(WebCapability capability) const
   {
     case WebCapability::STORAGE_PROFILES:
     case WebCapability::INPUT_FROM_KODI:
+    case WebCapability::PLATFORM_KEY_SYSTEMS:
       return true;
   }
   return false;
+}
+
+std::vector<WebKeySystem> CWebBackendWin32::GetPlatformKeySystems() const
+{
+  // PlayReady's hardware level is not offered on every machine and is not named here
+  return {{KEY_SYSTEM_WIDEVINE, "SW_SECURE_DECODE"},
+          {KEY_SYSTEM_PLAYREADY, ""},
+          {KEY_SYSTEM_CLEARKEY, ""}};
 }
 
 KODI::WINDOWING::PageSource CWebBackendWin32::GetPageSource() const

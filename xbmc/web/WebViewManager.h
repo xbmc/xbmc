@@ -254,6 +254,8 @@ private:
   std::map<WebViewId, CRect> m_pointerAreas;
   std::map<WebViewId, WebMediaState> m_mediaStates;
   std::map<WebViewId, std::vector<WebKeySystem>> m_keySystems;
+  //! Views whose backend names the platform's key systems, see IWebBackend::GetPlatformKeySystems()
+  std::map<WebViewId, std::vector<WebKeySystem>> m_platformKeySystems;
   //! The secret the key systems probe of a view reports with, see KeySystemsProbeScript()
   std::map<WebViewId, std::string> m_keySystemsSecrets;
   std::map<WebViewId, WebNavigationState> m_navigation;

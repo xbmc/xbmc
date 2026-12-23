@@ -63,6 +63,7 @@ public:
   {
     return m_capabilities.contains(capability);
   }
+  std::vector<WebKeySystem> GetPlatformKeySystems() const override { return m_platformKeySystems; }
   WINDOWING::PageSource GetPageSource() const override { return m_pageSource; }
   std::string GetEngineProduct() const override { return "FakeWebKit/1.0"; }
   std::string GetOwnedSchemeUrl(const std::string& scheme, const std::string& path) const override
@@ -136,6 +137,7 @@ public:
   }
 
   std::set<WebCapability> m_capabilities;
+  std::vector<WebKeySystem> m_platformKeySystems;
   WINDOWING::PageSource m_pageSource{{}, {WINDOWING::PageBufferKind::DMA_BUF}};
   //! the secure origin the backend serves owned schemes at, none if empty
   std::string m_ownedSchemeOrigin;

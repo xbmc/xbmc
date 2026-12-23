@@ -109,6 +109,14 @@ public:
 
   virtual bool HasCapability(WebCapability capability) const = 0;
 
+  /*!
+   * \brief The key systems every document of the engine can use, for an engine that must not be
+   * asked from a page: asking WebView2 for PlayReady makes it refuse PlayReady to every later
+   * document of its browser process. Empty, as by default, to ask each document at its start, see
+   * KeySystemsProbeScript().
+   */
+  virtual std::vector<WebKeySystem> GetPlatformKeySystems() const { return {}; }
+
   //! What the backend hands a page layer for the page of a view: a native view of the platform,
   //! or buffers with the page's pictures.
   virtual WINDOWING::PageSource GetPageSource() const = 0;

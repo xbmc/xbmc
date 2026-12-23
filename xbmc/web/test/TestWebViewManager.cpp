@@ -14,6 +14,7 @@
 #include "web/WebViewManager.h"
 #include "web/test/FakePageLayer.h"
 #include "web/test/FakeWebBackend.h"
+#include "web/test/LogText.h"
 
 #include <memory>
 #include <optional>
@@ -594,6 +595,71 @@ TEST_F(TestWebViewManager, TakesTheKeySystemsADocumentReports)
   m_backend->m_observer->OnViewPageRequest(view, 5, KeySystemsReport(opened, "org.w3.clearkey="));
   m_manager.CloseView(view);
   EXPECT_TRUE(m_manager.GetViewKeySystems(view).empty());
+}
+
+TEST_F(TestWebViewManager, NamesThePlatformsKeySystemsWithoutAskingThePage)
+{
+  const std::vector<WebKeySystem> playReady = {{"com.microsoft.playready.recommendation", ""}};
+  m_backend->m_platformKeySystems = playReady;
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  WebViewSetup withheld;
+  withheld.encryptedMedia = false;
+  const WebViewId other = m_manager.OpenView(withheld, m_owner);
+
+  for (const WebScript& script : m_backend->m_opened[view].documentStartScripts)
+    EXPECT_EQ(script.source.find("kodi-key-systems:"), std::string::npos);
+  EXPECT_TRUE(m_manager.GetViewKeySystems(view).empty());
+
+  m_backend->m_observer->OnViewNewDocument(view, "https://example.org/");
+  m_backend->m_observer->OnViewNewDocument(other, "https://example.org/");
+  EXPECT_EQ(m_manager.GetViewKeySystems(view), playReady);
+  EXPECT_TRUE(m_manager.GetViewKeySystems(other).empty());
+
+  m_backend->m_observer->OnViewNewDocument(view, "https://example.org/next");
+  const std::vector<std::vector<WebKeySystem>> reported = {playReady, {}};
+  EXPECT_EQ(m_owner->m_keySystems, reported);
+}
+
+TEST_F(TestWebViewManager, TakesTheKeySystemsOnlyWithTheSecretOfTheView)
+{
+  WebViewSetup bridge;
+  bridge.pageRequestPrompt = "__orb_bridge__";
+  const WebViewId view = m_manager.OpenView(bridge, m_owner);
+  const WebViewId other = m_manager.OpenView(bridge, m_owner);
+  m_backend->m_observer->OnViewPageRequest(
+      view, 1, KeySystemsReport(m_backend->m_opened[view], "org.w3.clearkey="));
+  const std::vector<WebKeySystem> clearKey = {{KEY_SYSTEM_CLEARKEY, ""}};
+  ASSERT_EQ(m_manager.GetViewKeySystems(view), clearKey);
+
+  const std::vector<std::string> reports = {
+      "kodi-key-systems:", "kodi-key-systems:com.widevine.alpha=", "kodi-key-systems::",
+      KeySystemsReport(m_backend->m_opened[other], "com.widevine.alpha=")};
+  WebRequestId request = 1;
+  for (const std::string& report : reports)
+  {
+    m_backend->m_observer->OnViewPageRequest(view, ++request, report);
+    EXPECT_EQ(m_backend->m_pageAnswers[request], "") << report;
+  }
+
+  EXPECT_EQ(m_manager.GetViewKeySystems(view), clearKey);
+  EXPECT_EQ(m_owner->m_keySystems, std::vector<std::vector<WebKeySystem>>{clearKey});
+}
+
+TEST_F(TestWebViewManager, LogsTheNamesOfTheKeySystemsAlone)
+{
+  WebViewSetup bridge;
+  bridge.pageRequestPrompt = "__orb_bridge__";
+  const WebViewId view = m_manager.OpenView(bridge, m_owner);
+  const CLogText log;
+
+  const std::string report =
+      KeySystemsReport(m_backend->m_opened[view], "org.w3.clearkey=pagetext1;pagetext2=");
+  m_backend->m_observer->OnViewPageRequest(view, 1, report);
+  const std::string text = log.Text();
+
+  EXPECT_NE(text.find(KEY_SYSTEM_CLEARKEY), std::string::npos);
+  EXPECT_EQ(text.find("pagetext"), std::string::npos);
+  EXPECT_EQ(text.find(KeySystemsSecretOf(m_backend->m_opened[view])), std::string::npos);
 }
 
 TEST_F(TestWebViewManager, KeepsPageRequestsFromAnOwnerThatTakesNone)
