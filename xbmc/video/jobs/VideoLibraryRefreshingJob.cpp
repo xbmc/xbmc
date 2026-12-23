@@ -54,6 +54,8 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -96,6 +98,20 @@ bool HasLocalArt(const CFileItem& item, ADDON::ContentType content, bool useFold
   ART::AddLocalItemArtwork(art, artTypes, ART::GetLocalArtBaseFilename(item, useFolder), addAll,
                            exactName, useFolderNames);
   return !art.empty();
+}
+
+// The titles that a scan would store of a movie's dvd
+std::set<int> GetTitlesToStore(const std::string& discFile)
+{
+  CFileItem disc{discFile, false};
+  disc.GetVideoInfoTag()->SetMediaType(MEDIA::TYPE::MOVIE);
+  CFileItemList items;
+  XFILE::CDiscDirectoryHelper::GetOrShowPlaylistSelection(disc, items, XFILE::MenuDecision::SILENT);
+
+  std::set<int> titles;
+  for (const auto& item : items)
+    titles.emplace(URIUtils::GetDiscTitleFromPath(item->GetDynPath()));
+  return titles;
 }
 
 // A library item is refreshed from its file or folder. So is a folder that stands for what its tag
@@ -409,6 +425,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     std::unique_ptr<KODI::ART::Artwork> pluginArt;
     std::string embeddedTitle;
     int embeddedYear{-1};
+    bool hasFullNfo{false};
 
     if (!ignoreNfo)
     {
@@ -423,6 +440,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
         haveLoader = true;
         std::unique_ptr<CVideoInfoTag> tag(new CVideoInfoTag());
         nfoResult = loader->Load(*tag, false);
+        hasFullNfo = nfoResult == CInfoScanner::InfoType::FULL;
 
         // keep some properties only if advancedsettings.xml says so
         const auto advancedSettings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
@@ -496,6 +514,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
         if (CGUIDialogYesNo::ShowAndGetInput(heading, 20446))
         {
           hasDetails = false;
+          hasFullNfo = false;
           ignoreNfo = true;
           scraperUrl.Clear();
           scraper = originalScraper;
@@ -751,26 +770,28 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     std::string discStack;
     std::string stackPath; // the stack as it is added again, perhaps to another movie
     bool inPlace{false}; // where another movie is on the disc too
+    std::optional<std::set<int>> titlesToStore; // where only some may be chosen again
     CFileItemList items;
     if (m_item->HasVideoInfoTag() && m_item->GetVideoInfoTag()->m_iDbId > 0)
     {
-      // a bluray movie is refreshed from its disc, so that its playlists are chosen again. Older
-      // versions stored the disc itself (the ISO, index.bdmv or VIDEO_TS.IFO) rather than a
-      // playlist or title. A dvd's title is kept, as only its main one would be chosen.
+      // a movie on a bluray or dvd is refreshed from its disc, so that its playlists or titles are
+      // chosen again. Older versions stored the disc itself (the ISO, index.bdmv or VIDEO_TS.IFO).
       if (const std::string & filePath{m_item->GetVideoInfoTag()->m_strFileNameAndPath};
           scraper->Content() == ADDON::ContentType::MOVIES)
       {
         if (XFILE::CStackDirectory::HasDiscPart(filePath))
           discStack = filePath;
-        if (URIUtils::IsBlurayPath(filePath))
+        const std::string discUrl{::UTILS::DISCS::GetDiscUrl(filePath)};
+        const bool isDvd{URIUtils::IsProtocol(discUrl, "dvd")};
+        const bool isTitle{URIUtils::IsDiscUrl(filePath)};
+        if (isTitle)
           discFile = URIUtils::GetDiscFile(filePath);
         else if (VIDEO::UTILS::IsUnresolvedDisc(CFileItem{filePath, false}))
           discFile = filePath;
 
         // A disc that another movie is on too, or a version or extra of one, would be found as that
         // movie once this one is removed. So this one isn't, and stays on its own file.
-        const std::string disc{URIUtils::IsDiscUrl(filePath) ? URIUtils::GetDiscFile(filePath)
-                                                             : filePath};
+        const std::string disc{isTitle ? URIUtils::GetDiscFile(filePath) : filePath};
         std::string titlesPathIds;
         for (const std::string& titles : URIUtils::GetDiscTitlesPaths(disc))
           titlesPathIds += std::to_string(db.GetPathId(titles)) + ',';
@@ -792,8 +813,16 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
           db.GetScraperForPath(GetSettingsPath(m_item->GetVideoInfoTag()->m_strFileNameAndPath),
                                scanSettings, &scrapers);
         }
+
+        // Only those titles of a dvd that surely are the movie or a version of it are stored, so
+        // the user may have chosen another, which is kept. A full nfo decides for itself.
+        if (isDvd && !discFile.empty() && !hasFullNfo)
+          titlesToStore = GetTitlesToStore(discFile);
+        if (isTitle && titlesToStore &&
+            !titlesToStore->contains(URIUtils::GetDiscTitleFromPath(filePath)))
+          discFile.clear();
         if (!discFile.empty())
-          titlesPath = URIUtils::GetDiscTitlePath(::UTILS::DISCS::GetDiscUrl(filePath));
+          titlesPath = URIUtils::GetDiscTitlePath(discUrl);
       }
 
       // for a tvshow we need to handle all paths of it
@@ -926,8 +955,11 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
           {
             // the default version goes with the movie
             const int idFile{version->GetVideoInfoTag()->m_iDbId};
-            const std::string file{version->GetDynPath()};
-            if ((file == discFile || URIUtils::GetDiscFile(file) == discFile) &&
+            const std::string versionPath{version->GetDynPath()};
+            if ((versionPath == discFile ||
+                 (URIUtils::GetDiscFile(versionPath) == discFile &&
+                  (!titlesToStore ||
+                   titlesToStore->contains(URIUtils::GetDiscTitleFromPath(versionPath))))) &&
                 !db.IsDefaultVideoVersion(idFile))
               unlinked =
                   unlinked && db.UnlinkVideoAsset(idFile, DeleteMovieHashAction::HASH_PRESERVE);
@@ -1161,9 +1193,15 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
                { return version->GetDynPath() == videoTag->m_strFileNameAndPath; });
       db.UpdateAssetsOwner(videoTag->GetMediaType(), origDbId, videoTag->m_iDbId);
 
-      // The versions kept are on other discs than the one refreshed, so the movie the disc was added
-      // as again isn't named by it
-      if (!keptVersions.IsEmpty() && videoTag->m_iDbId > 0)
+      // With a version kept that is on another disc than the one refreshed, the movie the disc was
+      // added as again isn't named by it
+      if (videoTag->m_iDbId > 0 &&
+          std::ranges::any_of(keptVersions,
+                              [&videoTag](const auto& version)
+                              {
+                                return !URIUtils::CompareDiscPaths(version->GetDynPath(),
+                                                                   videoTag->m_strFileNameAndPath);
+                              }))
       {
         CGUIDialogVideoManagerVersions::RemovePartNumberFromTitle(videoTag->m_iDbId,
                                                                   VideoDbContentType::MOVIES, db);

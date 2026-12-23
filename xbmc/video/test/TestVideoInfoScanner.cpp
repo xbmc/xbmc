@@ -4151,7 +4151,7 @@ TEST_F(TestVideoInfoScanner, ARefreshOfASourceKeepsAMovieOnTheTitleOfItsDvd)
                            CVideoDatabase::FileRecord{.m_idFile = tag.m_iFileId, .m_playCount = 3}),
       0);
   ASSERT_TRUE(m_db.CommitTransaction());
-  Nfo(folder, "movie.nfo", "Film refreshed");
+  File(folder, "movie.nfo", "<movie><title>Film refreshed</title><playlist>2</playlist></movie>");
 
   TestRefreshingSourceJob refresh{m_root};
   ASSERT_TRUE(refresh.Work(m_db));
@@ -4191,7 +4191,7 @@ TEST_F(TestVideoInfoScanner, ARefreshMovesAMovieFromItsDvdToTheTitle)
   EXPECT_DOUBLE_EQ(600.0, tag.GetResumePoint().timeInSeconds);
 }
 
-// The title chosen of a DVD isn't its main one, which a refresh would choose
+// The title chosen of a DVD isn't one that a scan would store
 TEST_F(TestVideoInfoScanner, ARefreshKeepsTheTitleChosenOfADvd)
 {
   UseTestScraper();
@@ -4211,6 +4211,187 @@ TEST_F(TestVideoInfoScanner, ARefreshKeepsTheTitleChosenOfADvd)
   EXPECT_EQ(title, tag.m_strFileNameAndPath);
   ASSERT_TRUE(m_db.GetStreamDetails(tag));
   EXPECT_EQ(95 * 60, tag.m_streamDetails.GetVideoDuration());
+}
+
+// A refresh finds the other cut of the movie on its dvd, and leaves the title the user added
+TEST_F(TestVideoInfoScanner, ARefreshChoosesTheVersionsOnADvdAgain)
+{
+  UseTestScraper();
+  GroupSimilarVideosAutomatically();
+  FilmFound();
+  const std::string disc{DvdRipOfCuts(Folder(m_root, "Film (2010)"))};
+  const int idMovie{AddFilm(URIUtils::GetDiscTitlePath(disc, 1))};
+  ASSERT_GT(idMovie, 0);
+  const std::string added{URIUtils::GetDiscTitlePath(disc, 3)};
+  CFileItem version{added, false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, version));
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  ASSERT_EQ(1, CountMovies());
+  const int idRefreshed{m_db.GetSingleValueInt("SELECT idMovie FROM movie")};
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idRefreshed));
+  EXPECT_EQ(URIUtils::GetDiscTitlePath(disc, 2), tag.m_strFileNameAndPath);
+  EXPECT_EQ(idRefreshed, m_db.GetMovieId(URIUtils::GetDiscTitlePath(disc, 1)));
+  EXPECT_EQ(idRefreshed, m_db.GetMovieId(added));
+  EXPECT_EQ(3, m_db.GetSingleValueInt("SELECT COUNT(*) FROM videoversion"));
+}
+
+// A version kept on the disc refreshed doesn't make the movie one of several discs
+TEST_F(TestVideoInfoScanner, ARefreshOfADvdWithATitleAddedKeepsTheDiscInItsName)
+{
+  const Strings strings;
+  ASSERT_TRUE(strings.loaded);
+  UseTestScraper();
+  GroupSimilarVideosAutomatically();
+  FilmFound();
+  const std::string disc{DvdRip(Folder(Folder(m_root, "Film (2010)"), "Disc 1"), {{100}, {95}})};
+  Scan();
+  const int idMovie{m_db.GetMovieId(disc)};
+  ASSERT_EQ("Film (Disc 1)", m_db.GetMovieTitle(idMovie));
+  CFileItem version{URIUtils::GetDiscTitlePath(disc, 2), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, version));
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  const int idRefreshed{m_db.GetMovieId(URIUtils::GetDiscTitlePath(disc, 1))};
+  EXPECT_EQ("Film (Disc 1)", m_db.GetMovieTitle(idRefreshed));
+  EXPECT_EQ(idRefreshed, m_db.GetMovieId(version.GetPath()));
+}
+
+// A movie is on the title that its nfo names of the dvd, or else is the whole dvd again
+TEST_F(TestVideoInfoScanner, ARefreshFromAnNfoTakesTheTitleItNamesOfADvd)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string disc{DvdRipOfCuts(folder)};
+  const int idMovie{AddFilm(URIUtils::GetDiscTitlePath(disc, 2))};
+  ASSERT_GT(idMovie, 0);
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idMovie));
+
+  File(folder, "movie.nfo", "<movie><title>Film</title><playlist>3</playlist></movie>");
+  ASSERT_TRUE(Refresh(tag));
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetMovieId(disc)));
+  EXPECT_EQ(URIUtils::GetDiscTitlePath(disc, 3), tag.m_strFileNameAndPath);
+
+  Nfo(folder, "movie.nfo", "Film");
+  ASSERT_TRUE(Refresh(tag));
+  EXPECT_EQ(1, CountMovies());
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetMovieId(disc)));
+  EXPECT_EQ(disc, tag.m_strFileNameAndPath);
+}
+
+// The DVD itself is another version, by which the scan would take the movie removed for still there
+TEST_F(TestVideoInfoScanner, ARefreshKeepsAMovieWhoseOtherVersionIsTheDvdItself)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string disc{DvdRip(Folder(m_root, "Film (2010)"), {{100}, {95}})};
+  const std::string title{URIUtils::GetDiscTitlePath(disc, 1)};
+  const int idMovie{AddFilm(title)};
+  ASSERT_GT(idMovie, 0);
+  const std::string cut{File(Folder(m_root, "Cut"), "Film.mkv")};
+  for (const std::string& file : {disc, cut})
+  {
+    CFileItem version{file, false};
+    ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                   VideoAssetType::VERSION, version));
+  }
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  ASSERT_EQ(1, CountMovies());
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetSingleValueInt("SELECT idMovie FROM movie")));
+  EXPECT_EQ(title, tag.m_strFileNameAndPath);
+  EXPECT_EQ(tag.m_iDbId, m_db.GetVideoVersionInfo(cut).m_idMedia);
+}
+
+// The main title of the DVD is an extra of the movie. It stays one, and the movie stays where it was.
+TEST_F(TestVideoInfoScanner, ARefreshKeepsAMovieWhoseExtraIsOnTheMainTitleOfItsDvd)
+{
+  UseTestScraper();
+  FilmFound();
+  for (const int title : {-1, 2})
+  {
+    SCOPED_TRACE(title);
+    const std::string disc{DvdRip(Folder(m_root, "Film " + std::to_string(title)), {{100}, {95}})};
+    const std::string film{title < 0 ? disc : URIUtils::GetDiscTitlePath(disc, title)};
+    const int idFilm{AddFilm(film)};
+    ASSERT_GT(idFilm, 0);
+    CFileItem extra{URIUtils::GetDiscTitlePath(disc, 1), false};
+    ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idFilm, VIDEO_VERSION_ID_DEFAULT,
+                                   VideoAssetType::EXTRA, extra));
+    CVideoInfoTag tag;
+    ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idFilm));
+
+    ASSERT_TRUE(Refresh(tag));
+
+    ASSERT_EQ(1, CountMovies());
+    ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetSingleValueInt("SELECT idMovie FROM movie")));
+    EXPECT_EQ(film, tag.m_strFileNameAndPath);
+    const VideoAssetInfo asset{m_db.GetVideoVersionInfo(extra.GetPath())};
+    EXPECT_TRUE(asset.IsAsset(VideoAssetType::EXTRA));
+    EXPECT_EQ(tag.m_iDbId, asset.m_idMedia);
+    ASSERT_TRUE(m_db.DeleteMovie(tag.m_iDbId));
+  }
+}
+
+// The nfo names the title of an extra for the movie, whose own file that becomes
+TEST_F(TestVideoInfoScanner, ARefreshedMovieTakesTheTitleOfItsOwnExtraByItsNfo)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string disc{DvdRip(folder, {{100}, {95}})};
+  File(folder, "movie.nfo", "<movie><title>New</title><playlist>2</playlist></movie>");
+  const std::string film{URIUtils::GetDiscTitlePath(disc, 2)};
+  const int idMovie{AddFilm(URIUtils::GetDiscTitlePath(disc, 1))};
+  ASSERT_GT(idMovie, 0);
+  CFileItem extra{film, false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::EXTRA, extra));
+  const std::string cut{File(Folder(m_root, "Cut"), "Film.mkv")};
+  CFileItem version{cut, false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, version));
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idMovie));
+
+  ASSERT_TRUE(Refresh(tag));
+
+  ASSERT_EQ(1, CountMovies());
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetSingleValueInt("SELECT idMovie FROM movie")));
+  EXPECT_EQ("New", tag.m_strTitle);
+  EXPECT_EQ(film, tag.m_strFileNameAndPath);
+  EXPECT_TRUE(m_db.GetVideoVersionInfo(film).IsAsset(VideoAssetType::VERSION));
+  EXPECT_EQ(tag.m_iDbId, m_db.GetVideoVersionInfo(cut).m_idMedia);
+}
+
+// The DVD of the default version is no other file than its title
+TEST_F(TestVideoInfoScanner, ARefreshOfADvdInTheFileViewIsStillOfTheDvd)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string disc{DvdRip(folder, {{100}, {95}})};
+  File(folder, "movie.nfo", "<movie><title>New</title><playlist>2</playlist></movie>");
+  const std::string title{URIUtils::GetDiscTitlePath(disc, 2)};
+  const int idMovie{AddFilm(title)};
+  ASSERT_GT(idMovie, 0);
+  const auto item{std::make_shared<CFileItem>(disc, false)};
+  ASSERT_TRUE(m_db.GetMovieInfo({}, *item->GetVideoInfoTag(), idMovie));
+
+  ASSERT_TRUE((TestRefreshingJob{item, true, false}.Work(m_db)));
+
+  ASSERT_EQ(1, CountMovies());
+  EXPECT_EQ("New", item->GetVideoInfoTag()->m_strTitle);
+  EXPECT_EQ(title, item->GetVideoInfoTag()->m_strFileNameAndPath);
 }
 
 // Merging the discs of a film as an earlier disc is refreshed makes the movie of a later one a
