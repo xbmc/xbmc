@@ -15167,8 +15167,14 @@ bool CVideoDatabase::AddVideoAsset(VideoDbContentType itemType,
     const int idMovie{GetSingleValueInt(
         PrepareSQL("SELECT idMedia FROM videoversion WHERE idFile = %i", idExisting))};
     if (idMovie > 0 && idMovie != dbId)
-      return CanAddVideoAsset(idExisting) &&
-             ConvertVideoToVersion(itemType, idMovie, dbId, idVideoAsset, videoAssetType);
+    {
+      if (!CanAddVideoAsset(idExisting) ||
+          !ConvertVideoToVersion(itemType, idMovie, dbId, idVideoAsset, videoAssetType))
+        return false;
+      if (item.HasVideoInfoTag())
+        item.GetVideoInfoTag()->m_iFileId = idExisting;
+      return true;
+    }
   }
 
   const bool inTransaction{m_pDB->in_transaction()};

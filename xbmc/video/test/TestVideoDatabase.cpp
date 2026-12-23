@@ -2713,6 +2713,7 @@ TEST_F(TestVideoDatabase, AddingAnotherMoviesFileAsAVersionKeepsTheCallersTransa
 
   m_db.BeginTransaction();
   CFileItem other{"/movies/Other.mkv", false};
+  CVideoInfoTag* tag{other.GetVideoInfoTag()};
   const bool added{m_db.AddVideoAsset(VideoDbContentType::MOVIES, idTarget,
                                       VIDEO_VERSION_ID_DEFAULT, VideoAssetType::VERSION, other)};
   const bool stillOpen{m_db.InTransaction()};
@@ -2721,6 +2722,8 @@ TEST_F(TestVideoDatabase, AddingAnotherMoviesFileAsAVersionKeepsTheCallersTransa
   ASSERT_TRUE(added);
   EXPECT_TRUE(stillOpen);
   EXPECT_EQ(idTarget, m_db.GetVideoVersionInfo("/movies/Other.mkv").m_idMedia);
+  // The file is given back as that of any version added is
+  EXPECT_EQ(m_db.GetVideoVersionInfo("/movies/Other.mkv").m_idFile, tag->m_iFileId);
 }
 
 TEST_F(TestVideoDatabase, RevertingAPlaylistMovesItsMovieToTheDisc)
