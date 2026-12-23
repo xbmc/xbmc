@@ -22,6 +22,7 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <cstdint>
 #include <future>
 #include <memory>
 #include <string>
@@ -323,6 +324,93 @@ protected:
     return false;
   }
 
+  static bool RecvBytes(SOCKET client, void* data, size_t size, std::chrono::milliseconds timeout)
+  {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    char* out = static_cast<char*>(data);
+    size_t done = 0;
+    while (done < size)
+    {
+      fd_set readable;
+      FD_ZERO(&readable);
+      FD_SET(client, &readable);
+      const auto remaining = std::max(0us, std::chrono::duration_cast<std::chrono::microseconds>(
+                                               deadline - std::chrono::steady_clock::now()));
+      timeval wait = {static_cast<long>(remaining.count() / 1000000),
+                      static_cast<decltype(timeval::tv_usec)>(remaining.count() % 1000000)};
+      if (select(static_cast<int>(client) + 1, &readable, nullptr, nullptr, &wait) != 1)
+        return false;
+      const int read = recv(client, out + done, size - done, 0);
+      if (read <= 0)
+        return false;
+      done += read;
+    }
+    return true;
+  }
+
+  // Clients must mask what they send; the server never does
+  static std::string MaskedTextFrame(const std::string& payload)
+  {
+    static const unsigned char mask[4] = {0x12, 0x34, 0x56, 0x78};
+    std::string frame;
+    frame.push_back(static_cast<char>(0x81));
+    if (payload.size() < 126)
+    {
+      frame.push_back(static_cast<char>(0x80 | payload.size()));
+    }
+    else
+    {
+      frame.push_back(static_cast<char>(0x80 | 126));
+      frame.push_back(static_cast<char>((payload.size() >> 8) & 0xFF));
+      frame.push_back(static_cast<char>(payload.size() & 0xFF));
+    }
+    frame.append(reinterpret_cast<const char*>(mask), 4);
+    for (size_t i = 0; i < payload.size(); ++i)
+      frame.push_back(static_cast<char>(payload[i] ^ mask[i % 4]));
+    return frame;
+  }
+
+  static testing::AssertionResult ReadWebSocketText(SOCKET client,
+                                                    std::string& payload,
+                                                    std::chrono::milliseconds timeout = 5s)
+  {
+    unsigned char header[2];
+    if (!RecvBytes(client, header, sizeof(header), timeout))
+      return testing::AssertionFailure() << "no websocket frame arrived";
+    if ((header[0] & 0x0F) != 0x1)
+      return testing::AssertionFailure()
+             << "opcode " << static_cast<int>(header[0] & 0x0F) << " is not a text frame";
+    if (!(header[0] & 0x80))
+      return testing::AssertionFailure() << "frame is not final";
+    if (header[1] & 0x80)
+      return testing::AssertionFailure() << "a server frame must not be masked";
+
+    uint64_t length = header[1] & 0x7F;
+    if (length == 126)
+    {
+      unsigned char extended[2];
+      if (!RecvBytes(client, extended, sizeof(extended), timeout))
+        return testing::AssertionFailure() << "truncated extended frame length";
+      length = (static_cast<uint64_t>(extended[0]) << 8) | extended[1];
+    }
+    else if (length == 127)
+    {
+      unsigned char extended[8];
+      if (!RecvBytes(client, extended, sizeof(extended), timeout))
+        return testing::AssertionFailure() << "truncated extended frame length";
+      length = 0;
+      for (unsigned char byte : extended)
+        length = (length << 8) | byte;
+    }
+    if (length > (16u << 20))
+      return testing::AssertionFailure() << "absurd frame length " << length;
+
+    payload.assign(length, '\0');
+    if (length > 0 && !RecvBytes(client, payload.data(), length, timeout))
+      return testing::AssertionFailure() << "truncated frame payload";
+    return testing::AssertionSuccess();
+  }
+
   int m_port{0};
   std::vector<SOCKET> m_clients;
   std::unique_ptr<CTestMethods> m_methods;
@@ -550,4 +638,36 @@ TEST_F(TestTCPServer, StopWaitsForRequestsAfterTheServerThreadHasExited)
   CTCPServer::StopServer(true);
 
   EXPECT_TRUE(returned) << "StopJSONRPCServer(true) did not wait for a running request";
+}
+
+TEST_F(TestTCPServer, AWebSocketRequestIsAnswered)
+{
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+
+  const std::string handshake = "GET / HTTP/1.1\r\n"
+                                "Host: localhost\r\n"
+                                "Upgrade: websocket\r\n"
+                                "Connection: Upgrade\r\n"
+                                "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                                "Sec-WebSocket-Version: 13\r\n"
+                                "\r\n";
+  ASSERT_EQ(static_cast<int>(handshake.size()),
+            send(client, handshake.data(), static_cast<int>(handshake.size()), 0))
+      << "socket error " << SocketError();
+  ASSERT_TRUE(ReadUntil(client, "\r\n\r\n", 5s)) << "the upgrade got no handshake response";
+
+  const std::string frame = MaskedTextFrame(R"({"jsonrpc":"2.0","id":1,"method":"Test.Record"})");
+  ASSERT_EQ(static_cast<int>(frame.size()),
+            send(client, frame.data(), static_cast<int>(frame.size()), 0))
+      << "socket error " << SocketError();
+
+  std::string payload;
+  const auto replyFrame = ReadWebSocketText(client, payload);
+  ASSERT_TRUE(replyFrame) << replyFrame.message();
+
+  CVariant reply;
+  ASSERT_TRUE(CJSONVariantParser::Parse(payload, reply)) << "unparseable reply: " << payload;
+  EXPECT_EQ(reply["id"].asInteger(), 1);
+  EXPECT_EQ(reply["result"].asString(), "OK");
 }

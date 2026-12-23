@@ -73,5 +73,6 @@ CWebSocket* CWebSocketManager::Handle(const char* data, unsigned int length, std
   if (websocket->Handshake(data, length, response))
     return websocket;
 
+  delete websocket;
   return NULL;
 }
