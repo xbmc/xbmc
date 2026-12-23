@@ -267,6 +267,14 @@ public:
    */
   static std::string GetDiscTitlePath(const std::string& path, int title = -1);
 
+  /*! \brief Given a disc's file, returns the folders that its titles are stored under.
+   \param file The disc's file. An image isn't opened to see which disc it holds, as this is asked for
+   any file listed, so it has the folders of both.
+   \return none if the file isn't a disc's, or is one that can't have titles
+   \sa GetDiscTitlePath
+   */
+  static std::vector<std::string> GetDiscTitlesPaths(const std::string& file);
+
   /*! \brief Given the disc url of a title, returns the title's number.
    \param path the disc url
    \return the title number, or -1 if the path names no title

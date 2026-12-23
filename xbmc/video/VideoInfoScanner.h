@@ -392,17 +392,17 @@ typedef struct SScanSettings
                                           CVideoDatabase& db);
 
     /*!
-     * \brief Add bluray playlists found for the same disc as movie and/or versions.
-     * \param[in] blurayItems all candidate playlists found for the disc
+     * \brief Add the titles found for the same disc, ie. a bluray's playlists, as movie and/or versions.
+     * \param[in] discItems all candidate titles found for the disc
      * \param[in] scraper scraper used for the lookup
      * \param[in] bDirNames whether directory names are used for identification
      * \param[in] useLocal whether to use local information for artwork etc.
      * \return InfoRet::INFO_ERROR on failure, InfoRet::ADDED if movie added, InfoRet::HAVE_ALREADY if versions added
      */
-    InfoRet AddBlurayPlaylistVersions(const CFileItemList& blurayItems,
-                                      const ADDON::ScraperPtr& scraper,
-                                      bool bDirNames,
-                                      bool useLocal);
+    InfoRet AddDiscTitleVersions(const CFileItemList& discItems,
+                                 const ADDON::ScraperPtr& scraper,
+                                 bool bDirNames,
+                                 bool useLocal);
 
     std::pair<InfoType, std::unique_ptr<IVideoInfoTagLoader>> ReadInfoTag(
         CFileItem& item, const ADDON::ScraperPtr& scraper, bool lookInFolder, bool resetTag);

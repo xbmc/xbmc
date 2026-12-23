@@ -33,18 +33,6 @@ using namespace XFILE::DVD::TEST;
 
 namespace
 {
-//! A chain of one cell, playing the title set's first audio stream and first sub-picture stream
-ChainEntry OneCell(unsigned int title, unsigned int vobId, uint32_t time)
-{
-  return {.title = title,
-          .entry = true,
-          .time = time,
-          .programs = {1},
-          .cells = {{.time = time, .vobId = vobId, .cellId = 1}},
-          .audio = {0x8000},
-          .subpictures = {0x80000000}};
-}
-
 class TestDVDDirectory : public ::testing::Test
 {
 protected:

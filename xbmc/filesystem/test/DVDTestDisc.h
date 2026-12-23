@@ -118,6 +118,18 @@ struct ChainEntry
   uint32_t badStart{0};
 };
 
+//! A chain of one cell, playing the title set's first audio stream and first sub-picture stream
+inline ChainEntry OneCell(unsigned int title, unsigned int vobId, uint32_t time)
+{
+  return {.title = title,
+          .entry = true,
+          .time = time,
+          .programs = {1},
+          .cells = {{.time = time, .vobId = vobId, .cellId = 1}},
+          .audio = {0x8000},
+          .subpictures = {0x80000000}};
+}
+
 //! A program chain, its program map, cell playback and cell position tables following it
 inline Bytes ProgramChainBytes(const ChainEntry& chain)
 {

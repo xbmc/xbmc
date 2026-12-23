@@ -44,6 +44,7 @@
 #include "video/VideoFileItemClassify.h"
 #include "video/VideoInfoScanner.h"
 #include "video/VideoThumbLoader.h"
+#include "video/VideoUtils.h"
 #include "video/dialogs/GUIDialogVideoManagerVersions.h"
 #include "video/tags/IVideoInfoTagLoader.h"
 #include "video/tags/VideoInfoTagLoaderFactory.h"
@@ -531,18 +532,23 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       // The scan is given the disc of a movie. With another movie on it, its name doesn't tell
       // which of them the id is of, unlike a title that is entered.
       const std::string file{m_scanItem->GetPath()};
-      const std::string disc{URIUtils::IsBlurayPath(file) ? URIUtils::GetDiscFile(file) : file};
+      const std::string disc{URIUtils::IsDiscUrl(file) ? URIUtils::GetDiscFile(file) : file};
       const auto isOther{[id = m_item->GetVideoInfoTag()->m_iDbId](int idMedia)
                          { return idMedia > 0 && idMedia != id; }};
-      const bool isNamed{
-          !useEmbeddedTitle ||
-          (!isOther(db.GetVideoVersionInfo(disc).m_idMedia) &&
-           std::ranges::none_of(db.GetPlaylistsByPath(URIUtils::GetBlurayPlaylistPath(disc)),
-                                [&isOther](const auto& playlist)
-                                {
-                                  return playlist.mediaType == VideoDbContentType::MOVIES &&
-                                         isOther(playlist.idMedia);
-                                }))};
+      const bool isNamed{!useEmbeddedTitle ||
+                         (!isOther(db.GetVideoVersionInfo(disc).m_idMedia) &&
+                          std::ranges::none_of(URIUtils::GetDiscTitlesPaths(disc),
+                                               [&db, &isOther](const std::string& titles)
+                                               {
+                                                 return std::ranges::any_of(
+                                                     db.GetPlaylistsByPath(titles),
+                                                     [&isOther](const auto& playlist)
+                                                     {
+                                                       return playlist.mediaType ==
+                                                                  VideoDbContentType::MOVIES &&
+                                                              isOther(playlist.idMedia);
+                                                     });
+                                               }))};
 
       std::string type;
       std::string id;
@@ -741,6 +747,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     // put together the list of items to refresh
     std::string path = m_scanItem->GetPath();
     std::string discFile;
+    std::string titlesPath; // where the disc's playlists or titles are stored
     std::string discStack;
     std::string stackPath; // the stack as it is added again, perhaps to another movie
     bool inPlace{false}; // where another movie is on the disc too
@@ -748,7 +755,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     if (m_item->HasVideoInfoTag() && m_item->GetVideoInfoTag()->m_iDbId > 0)
     {
       // a bluray movie is refreshed from its disc, so that its playlists are chosen again. Older
-      // versions stored the disc itself (the ISO or index.bdmv) rather than a playlist.
+      // versions stored the disc itself (the ISO, index.bdmv or VIDEO_TS.IFO) rather than a
+      // playlist or title. A dvd's title is kept, as only its main one would be chosen.
       if (const std::string & filePath{m_item->GetVideoInfoTag()->m_strFileNameAndPath};
           scraper->Content() == ADDON::ContentType::MOVIES)
       {
@@ -756,23 +764,25 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
           discStack = filePath;
         if (URIUtils::IsBlurayPath(filePath))
           discFile = URIUtils::GetDiscFile(filePath);
-        else if (::UTILS::DISCS::IsBlurayDiscImage(filePath) || URIUtils::IsBDFile(filePath))
+        else if (VIDEO::UTILS::IsUnresolvedDisc(CFileItem{filePath, false}))
           discFile = filePath;
 
         // A disc that another movie is on too, or a version or extra of one, would be found as that
         // movie once this one is removed. So this one isn't, and stays on its own file.
-        const std::string disc{URIUtils::IsBlurayPath(filePath) ? URIUtils::GetDiscFile(filePath)
-                                                                : filePath};
-        if ((URIUtils::IsDiscImage(disc) || URIUtils::IsBDFile(disc)) &&
+        const std::string disc{URIUtils::IsDiscUrl(filePath) ? URIUtils::GetDiscFile(filePath)
+                                                             : filePath};
+        std::string titlesPathIds;
+        for (const std::string& titles : URIUtils::GetDiscTitlesPaths(disc))
+          titlesPathIds += std::to_string(db.GetPathId(titles)) + ',';
+        if (!titlesPathIds.empty() &&
             db.GetSingleValueInt(db.PrepareSQL(
                 "SELECT COUNT(1) FROM videoversion "
                 "JOIN files ON files.idFile = videoversion.idFile "
                 "JOIN movie ON movie.idMovie = videoversion.idMedia "
-                "WHERE (files.idPath = %i OR files.idFile = %i) AND "
+                "WHERE (files.idPath IN (%s-1) OR files.idFile = %i) AND "
                 "videoversion.media_type = '%s' AND movie.idMovie <> %i",
-                db.GetPathId(URIUtils::GetBlurayPlaylistPath(disc)),
-                db.GetVideoVersionInfo(disc).m_idFile, MEDIA::NameOf(MEDIA::TYPE::MOVIE).c_str(),
-                m_item->GetVideoInfoTag()->m_iDbId)) > 0)
+                titlesPathIds.c_str(), db.GetVideoVersionInfo(disc).m_idFile,
+                MEDIA::NameOf(MEDIA::TYPE::MOVIE).c_str(), m_item->GetVideoInfoTag()->m_iDbId)) > 0)
         {
           discFile.clear();
           inPlace = true;
@@ -782,6 +792,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
           db.GetScraperForPath(GetSettingsPath(m_item->GetVideoInfoTag()->m_strFileNameAndPath),
                                scanSettings, &scrapers);
         }
+        if (!discFile.empty())
+          titlesPath = URIUtils::GetDiscTitlePath(::UTILS::DISCS::GetDiscUrl(filePath));
       }
 
       // for a tvshow we need to handle all paths of it
@@ -864,7 +876,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
              MEDIA::NameOf(MEDIA::TYPE::MOVIE).c_str())) > 1)};
 
     // the watched state of the disc, carried over if a single playlist is found on it again, or of
-    // the stack of discs, which is of their playlists where it was stored as the discs
+    // the stack of discs, which is of other playlists or titles where it was stored as the discs
     CVideoDatabase::FileRecord discFileState;
     CBookmark discResumePoint;
     VECBOOKMARKS discBookmarks;
@@ -1026,8 +1038,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     {
       // the disc's main playlist may differ from the one refreshed, so the movie is found by the
       // disc's playlists, as a file left by an older version's disc entry shadows the disc itself
-      const int playlistPathId{
-          discFile.empty() ? -1 : db.GetPathId(URIUtils::GetBlurayPlaylistPath(discFile))};
+      const int playlistPathId{discFile.empty() ? -1 : db.GetPathId(titlesPath)};
       int idMovie{0};
       bool isOnlyStack{false};
       if (!discStack.empty())

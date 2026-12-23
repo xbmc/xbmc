@@ -26,6 +26,7 @@
 #include "filesystem/SpecialProtocol.h"
 #include "filesystem/StackDirectory.h"
 #include "filesystem/bluray/PlaylistStructure.h"
+#include "filesystem/test/DVDTestDisc.h"
 #include "interfaces/AnnouncementManager.h"
 #include "interfaces/generic/ILanguageInvocationHandler.h"
 #include "interfaces/generic/ILanguageInvoker.h"
@@ -47,6 +48,7 @@
 #include "utils/Variant.h"
 #include "utils/XBMCTinyXML.h"
 #include "utils/XMLUtils.h"
+#include "video/EpisodeFileMap.h"
 #include "video/FilenameAttributes.h"
 #include "video/SetInfoTag.h"
 #include "video/VideoDatabase.h"
@@ -66,6 +68,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -368,7 +371,7 @@ public:
   InfoRet AddPlaylists(const CFileItemList& playlists)
   {
     m_similarVideoAction = SimilarVideoScanAction::AUTO;
-    return AddBlurayPlaylistVersions(playlists, nullptr, true, false);
+    return AddDiscTitleVersions(playlists, nullptr, true, false);
   }
 
   //! Groups the similar videos it finds without asking
@@ -535,6 +538,46 @@ protected:
     const std::string disc{File(videoTs, "VIDEO_TS.IFO")};
     File(videoTs, "VTS_01_0.IFO");
     File(videoTs, "VTS_01_1.VOB");
+    return disc;
+  }
+
+  //! A dvd folder rip that can be read, holding titles of these lengths in minutes, or with
+  //! chapters of these lengths
+  //! \return the rip's VIDEO_TS.IFO
+  static std::string DvdRip(const std::string& folder,
+                            const std::vector<std::vector<unsigned int>>& titles)
+  {
+    using namespace XFILE::DVD::TEST;
+    std::vector<TitleEntry> entries;
+    std::vector<std::vector<std::pair<unsigned int, unsigned int>>> chapters;
+    std::vector<ChainEntry> chains;
+    const auto time{[](unsigned int minutes) { return Time(minutes / 60, minutes % 60, 0, 0); }};
+    for (const auto& lengths : titles)
+    {
+      const auto title{static_cast<unsigned int>(entries.size() + 1)};
+      entries.push_back({.titleSet = 1,
+                         .titleSetTitle = title,
+                         .chapters = static_cast<unsigned int>(lengths.size())});
+      ChainEntry chain{
+          OneCell(title, title, time(std::accumulate(lengths.begin(), lengths.end(), 0u)))};
+      chain.programs.clear();
+      chain.cells.clear();
+      auto& parts{chapters.emplace_back()};
+      for (const unsigned int minutes : lengths)
+      {
+        const auto chapter{static_cast<unsigned int>(parts.size() + 1)};
+        parts.emplace_back(title, chapter);
+        chain.programs.emplace_back(chapter);
+        chain.cells.push_back({.time = time(minutes), .vobId = title, .cellId = chapter});
+      }
+      chains.push_back(chain);
+    }
+
+    const std::string videoTs{Folder(folder, "VIDEO_TS")};
+    const std::string disc{URIUtils::AddFileToFolder(videoTs, "VIDEO_TS.IFO")};
+    Write(disc, Padded(VideoManagerIfo(1, entries)));
+    Write(URIUtils::AddFileToFolder(videoTs, "VTS_01_0.IFO"),
+          Padded(TitleSetIfo(chapters, chains)));
     return disc;
   }
 
@@ -1447,6 +1490,62 @@ TEST_F(TestVideoInfoScanner, ADvdFolderRipIsOneMovie)
 
   EXPECT_EQ(1, CountMovies());
   EXPECT_GT(m_db.GetMovieId(disc), 0);
+}
+
+// A movie on a dvd is stored as the title it is, with what the disc tells of its streams. Another
+// title as long isn't made a version of it.
+TEST_F(TestVideoInfoScanner, AMovieIsTheMainTitleOfItsDvd)
+{
+  UseTestScraper();
+  GroupSimilarVideosAutomatically();
+  FilmFound();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string disc{DvdRip(folder, {{10}, {100}, {95}})};
+
+  Scan();
+
+  ASSERT_EQ(1, CountMovies());
+  EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM videoversion"));
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetMovieId(disc)));
+  EXPECT_EQ(URIUtils::GetDiscTitlePath(disc, 2), tag.m_strFileNameAndPath);
+  ASSERT_TRUE(m_db.GetStreamDetails(tag));
+  EXPECT_EQ("mpeg2", tag.m_streamDetails.GetVideoCodec());
+  EXPECT_EQ(100 * 60, tag.m_streamDetails.GetVideoDuration());
+
+  Touch(folder);
+  Scan();
+
+  EXPECT_EQ(1, CountMovies());
+}
+
+TEST_F(TestVideoInfoScanner, AMovieOnADvdThatCantBeReadIsTheDvd)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string disc{DvdRip(Folder(m_root, "Film (2010)"))};
+
+  Scan();
+
+  EXPECT_EQ(1, CountMovies());
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetMovieId(disc)));
+  EXPECT_EQ(disc, tag.m_strFileNameAndPath);
+}
+
+// A full nfo is all that is read of its movie, so no title is chosen for it
+TEST_F(TestVideoInfoScanner, AMovieWithAnNfoIsItsDvd)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  Nfo(folder, "movie.nfo", "Film");
+  const std::string disc{DvdRip(folder, {{100}})};
+
+  Scan();
+
+  EXPECT_EQ(1, CountMovies());
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetMovieId(disc)));
+  EXPECT_EQ(disc, tag.m_strFileNameAndPath);
 }
 
 TEST_F(TestVideoInfoScanner, AFolderHoldingANomediaFileIsSkipped)
@@ -3942,6 +4041,55 @@ TEST_F(TestVideoInfoScanner, ARefreshOfASourceKeepsAMovieOnTheTitleOfItsDvd)
   EXPECT_EQ(3, refreshed.GetPlayCount());
 }
 
+// A movie an older version stored as its DVD is moved to the disc's main title by a refresh, with
+// what was watched of it
+TEST_F(TestVideoInfoScanner, ARefreshMovesAMovieFromItsDvdToTheTitle)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string disc{DvdRip(Folder(m_root, "Film (2010)"), {{10}, {100}})};
+  const int idMovie{AddFilm(disc)};
+  ASSERT_GT(idMovie, 0);
+  m_db.SetPlayCount(CFileItem{disc, false}, 3);
+  CBookmark resume;
+  resume.timeInSeconds = 600.0;
+  resume.totalTimeInSeconds = 6000.0;
+  ASSERT_TRUE(m_db.AddBookMarkToFile(disc, resume, CBookmark::RESUME));
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  EXPECT_EQ(1, CountMovies());
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetMovieId(disc)));
+  EXPECT_EQ(URIUtils::GetDiscTitlePath(disc, 2), tag.m_strFileNameAndPath);
+  EXPECT_EQ(3, tag.GetPlayCount());
+  EXPECT_DOUBLE_EQ(600.0, tag.GetResumePoint().timeInSeconds);
+}
+
+// The title chosen of a DVD isn't its main one, which a refresh would choose
+TEST_F(TestVideoInfoScanner, ARefreshKeepsTheTitleChosenOfADvd)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string disc{DvdRip(Folder(m_root, "Film (2010)"), {{100}, {95}})};
+  const std::string title{URIUtils::GetDiscTitlePath(disc, 2)};
+  const int idMovie{AddFilm(title)};
+  ASSERT_GT(idMovie, 0);
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  EXPECT_EQ(1, CountMovies());
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetMovieId(disc)));
+  EXPECT_EQ(title, tag.m_strFileNameAndPath);
+  ASSERT_TRUE(m_db.GetStreamDetails(tag));
+  EXPECT_EQ(95 * 60, tag.m_streamDetails.GetVideoDuration());
+}
+
 // Merging the discs of a film as an earlier disc is refreshed makes the movie of a later one a
 // version, which is still refreshed from its own disc. The disc refreshed last is the default.
 TEST_F(TestVideoInfoScanner, ARefreshOfASourceRefreshesADiscMergedBeforeItsTurn)
@@ -4440,6 +4588,35 @@ protected:
     return File(folder, name);
   }
 
+  //! A show whose first season the test scraper has episodes of, up to this one, each given a
+  //! duration in minutes unless it is not known
+  std::string ScrapedShow(int episodes, int minutes)
+  {
+    UseTestScraper();
+    const std::string show{Folder(m_root, "Show")};
+    File(show, "tvshow.nfo",
+         "<tvshow><title>Show</title><episodeguide>guide</episodeguide></tvshow>");
+    std::string guide{"<episodeguide>"};
+    for (int episode = 1; episode <= episodes; ++episode)
+    {
+      const std::string number{std::to_string(episode)};
+      guide += "<episode><title>Episode " + number + "</title><url>episode-" + number +
+               "</url><epnum>" + number + "</epnum><season>1</season></episode>";
+      Page("episode-" + number, "<details><title>Episode " + number + "</title><runtime>" +
+                                    std::to_string(minutes) + "</runtime></details>");
+    }
+    Page("guide", guide + "</episodeguide>");
+    return show;
+  }
+
+  //! The file an episode of the first season of the only show is stored as
+  std::string FileOfEpisode(int episode)
+  {
+    return m_db.GetSingleValue(m_db.PrepareSQL("SELECT strPath || strFileName FROM episode_view "
+                                               "WHERE c12='1' AND c13='%i'",
+                                               episode));
+  }
+
   //! Caches the art a scan finds, as the cast's thumbs are, in a texture cache of the test's own
   void UseTextureCache()
   {
@@ -4630,6 +4807,64 @@ TEST_F(TestVideoInfoScannerTvShows, ABlurayRipInAShowIsOneEpisode)
 
 // Read file by file, the rip's index and movie object were each the episode, and its playlists and
 // stream were specials
+// Each episode on a dvd is stored as the title it is
+TEST_F(TestVideoInfoScannerTvShows, TheEpisodesOfADvdAreItsTitles)
+{
+  const std::string folder{Folder(ScrapedShow(3, 30), "Show S01E01E02E03")};
+  const std::string disc{DvdRip(folder, {{2}, {29}, {30}, {31}})};
+
+  Scan();
+
+  ASSERT_EQ(3, CountEpisodes());
+  for (int episode = 1; episode <= 3; ++episode)
+  {
+    EXPECT_EQ(URIUtils::GetDiscTitlePath(disc, episode + 1), FileOfEpisode(episode));
+    CVideoInfoTag tag;
+    ASSERT_TRUE(m_db.GetEpisodeInfo({}, tag, m_db.GetEpisodeId(disc, episode, 1)));
+    EXPECT_EQ((28 + episode) * 60U, tag.GetDuration());
+    ASSERT_TRUE(m_db.GetStreamDetails(tag));
+    EXPECT_EQ("mpeg2", tag.m_streamDetails.GetVideoCodec());
+  }
+
+  Touch(folder);
+  Scan();
+
+  EXPECT_EQ(3, CountEpisodes());
+}
+
+// Episodes that share a title of a dvd are stored with where each starts, for each to play alone
+TEST_F(TestVideoInfoScannerTvShows, TheEpisodesOfADvdsTitleHaveWhereTheyStart)
+{
+  const std::string folder{Folder(ScrapedShow(3, 30), "Show S01E01E02E03")};
+  const std::string disc{DvdRip(folder, {{30, 30, 30}})};
+
+  Scan();
+
+  ASSERT_EQ(3, CountEpisodes());
+  EpisodeFileMap episodes;
+  ASSERT_TRUE(m_db.GetEpisodeMap(m_db.GetSingleValueInt("SELECT idShow FROM tvshow"), episodes));
+  ASSERT_EQ(3u, episodes.size());
+  for (const auto& [_, episode] : episodes)
+  {
+    EXPECT_EQ(URIUtils::GetDiscTitlePath(disc, 1), FileOfEpisode(episode.episode));
+    EXPECT_DOUBLE_EQ((episode.episode - 1) * 1800.0, episode.bookmark.timeInSeconds);
+  }
+}
+
+// None of the titles is as long as the episodes are, so none is stored for later playback to use
+// without asking
+TEST_F(TestVideoInfoScannerTvShows, AnEpisodeNotFoundOnItsDvdIsTheDvd)
+{
+  const std::string folder{Folder(ScrapedShow(2, 60), "Show S01E01E02")};
+  const std::string disc{DvdRip(folder, {{11}, {10}, {12}, {11}})};
+
+  Scan();
+
+  ASSERT_EQ(2, CountEpisodes());
+  EXPECT_EQ(disc, FileOfEpisode(1));
+  EXPECT_EQ(disc, FileOfEpisode(2));
+}
+
 TEST_F(TestVideoInfoScannerTvShows, AnAvchdRipOfAnEpisodeIsOneEpisode)
 {
   const std::string show{Show("Show")};

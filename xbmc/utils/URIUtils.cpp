@@ -993,6 +993,23 @@ std::string URIUtils::GetDiscTitlePath(const std::string& path, int title /* = -
   return GetBlurayPlaylistPath(path, title);
 }
 
+std::vector<std::string> URIUtils::GetDiscTitlesPaths(const std::string& file)
+{
+  std::vector<std::string> discs;
+  if (IsDiscImage(file))
+    discs = {GetDiscPath(file, ImageDisc::BLURAY), GetDiscPath(file, ImageDisc::DVD)};
+  else if (IsBDFile(file) || IsDVDFile(file))
+    discs = {GetDiscPath(file)};
+
+  std::vector<std::string> paths;
+  for (const std::string& disc : discs)
+  {
+    if (!disc.empty())
+      paths.emplace_back(GetDiscTitlePath(disc));
+  }
+  return paths;
+}
+
 int URIUtils::GetDiscTitleFromPath(const std::string& path)
 {
   if (IsProtocol(path, "dvd") && IsDiscUrl(path))

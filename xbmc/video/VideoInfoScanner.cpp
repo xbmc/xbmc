@@ -1360,7 +1360,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
   namespace
   {
-  void ResolveBlurayPlaylist(CFileItem* item, CFileItemList& items); // Forward declaration
+  void ResolveDiscTitles(CFileItem* item, CFileItemList& items); // Forward declaration
 
   // A bluray needing playlist resolution, ie. a disc image holding a BDMV or a BDMV folder itself
   bool IsBluray(const std::string& path)
@@ -1414,7 +1414,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       else
       {
         CFileItemList partItems;
-        ResolveBlurayPlaylist(&partItem, partItems);
+        ResolveDiscTitles(&partItem, partItems);
         resolved = !partItems.IsEmpty();
       }
 
@@ -1588,11 +1588,12 @@ CVideoInfoScanner::~CVideoInfoScanner()
     return true;
   }
 
-  // Populates CFileItemList items with every candidate (version) bluray playlist found for item (if any).
-  // item is updated in place to the first (main) playlist; any further items are additional playlists presumed to
+  // Populates CFileItemList items with every candidate (version) title of the disc found for item (if any), ie.
+  // a bluray's playlists or the title of a dvd.
+  // item is updated in place to the first (main) title; any further items are additional titles presumed to
   // be other versions of the same movie (only populated when returned by CDiscDirectoryHelper when
   // not SimilarVideoScanAction::NONE).
-  void ResolveBlurayPlaylist(CFileItem* item, CFileItemList& items)
+  void ResolveDiscTitles(CFileItem* item, CFileItemList& items)
   {
     // Resolve each part of stack individually
     if (URIUtils::IsStack(item->GetDynPath()))
@@ -1601,7 +1602,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       return;
     }
 
-    if (IsBluray(item->GetPath()))
+    if (UTILS::IsUnresolvedDisc(*item))
     {
       if (CDiscDirectoryHelper::GetOrShowPlaylistSelection(*item, items, MenuDecision::SILENT) &&
           !items.IsEmpty())
@@ -1778,35 +1779,35 @@ CVideoInfoScanner::~CVideoInfoScanner()
         editionFromFilename = GetEditionFromFolderName(pItem->GetMovieName(true));
     }
 
-    // Handle sets, filename-derived edition, bluray playlist(s) (if any) and add to the library
+    // Handle sets, filename-derived edition, disc title(s) (if any) and add to the library
     const auto HandleMovieSetAndVersions = [this, pItem, &info2, bDirNames, useLocal, isDiscStored,
                                             &editionFromFilename]() -> InfoRet
     {
       if (UpdateSetInTag(*pItem->GetVideoInfoTag()) && !AddSet(pItem->GetVideoInfoTag()->m_set))
         return InfoRet::INFO_ERROR;
 
-      // Determine bluray playlist(s) (if possible)
-      // Also populates streamdetails if playlist(s) found
-      CFileItemList blurayItems;
+      // Determine disc title(s) (if possible)
+      // Also populates streamdetails if title(s) found
+      CFileItemList discItems;
       if (m_movieInPlace < 0)
       {
         ApplyEdition(pItem, editionFromFilename);
         const CFileItem unresolved{*pItem};
-        ResolveBlurayPlaylist(pItem, blurayItems);
+        ResolveDiscTitles(pItem, discItems);
 
         // An extra stays one, also while a refresh has yet to give it back to its movie, unless an
         // nfo that adds to the scraper's details names its playlist for the movie
         const int playlist{unresolved.GetProperty(ITEM::PROPERTY::BLURAY_PLAYLIST).asInteger32(-1)};
-        if (erase_if(blurayItems,
+        if (erase_if(discItems,
                      [this, playlist](const std::shared_ptr<CFileItem>& item)
                      {
-                       return URIUtils::GetBlurayPlaylistFromPath(item->GetDynPath()) != playlist &&
+                       return URIUtils::GetDiscTitleFromPath(item->GetDynPath()) != playlist &&
                               m_database.GetVideoVersionInfo(item->GetDynPath())
                                   .IsAsset(VideoAssetType::EXTRA);
                      }) > 0)
         {
-          if (!blurayItems.IsEmpty())
-            *pItem = *blurayItems[0];
+          if (!discItems.IsEmpty())
+            *pItem = *discItems[0];
           else if (!m_refreshedFile.empty())
           {
             // As it was before it was given the duration and streams of the extra
@@ -1817,8 +1818,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
       }
       else
         StayOnFile(*pItem, isDiscStored);
-      if (!blurayItems.IsEmpty())
-        return AddBlurayPlaylistVersions(blurayItems, info2, bDirNames, useLocal);
+      if (!discItems.IsEmpty())
+        return AddDiscTitleVersions(discItems, info2, bDirNames, useLocal);
 
       const int movieDbId{static_cast<int>(AddVideo(pItem, info2, bDirNames, useLocal))};
       if (movieDbId < 0)
@@ -2665,7 +2666,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       // NFO - Local NFO (CVideoTagLoaderNFO)
       // NFO - NFO embedded in MKV (CVideoTagLoaderFFmpeg::LoadMKV() → CNfoFile::GetDetails())
       // NFO - Library import (ImportFromXML)
-      // MEDIA - Bluray (ResolveBlurayPlaylist())
+      // MEDIA - Disc (ResolveDiscTitles())
       // EXTERNAL - Plugin content (CVideoTagLoaderPlugin)
 
       // The folder the subtitles are looked for in is read from the cache where the scan has just
@@ -3317,12 +3318,12 @@ CVideoInfoScanner::~CVideoInfoScanner()
         if (scraperItem.GetVideoInfoTag()->m_iEpisode == -1)
           scraperItem.GetVideoInfoTag()->m_iEpisode = guide->iEpisode;
 
-        // Determine bluray playlist(s) (if possible)
-        // Also populates streamdetails if playlist(s) found
+        // Determine disc title (if possible)
+        // Also populates streamdetails if title found
         // Resolved as an episode whether or not the scraper gave the media type
         scraperItem.GetVideoInfoTag()->SetMediaType(MEDIA::TYPE::EPISODE);
-        CFileItemList blurayItems;
-        ResolveBlurayPlaylist(&scraperItem, blurayItems);
+        CFileItemList discItems;
+        ResolveDiscTitles(&scraperItem, discItems);
 
         if (AddVideo(&scraperItem, info, file->isFolder, useLocal, &showInfo, false,
                      ContentType::TVSHOWS) < 0)
@@ -3497,12 +3498,14 @@ CVideoInfoScanner::~CVideoInfoScanner()
     return 0;    // didn't find anything
   }
 
-  CInfoScanner::InfoRet CVideoInfoScanner::AddBlurayPlaylistVersions(
-      const CFileItemList& blurayItems, const ScraperPtr& scraper, bool bDirNames, bool useLocal)
+  CInfoScanner::InfoRet CVideoInfoScanner::AddDiscTitleVersions(const CFileItemList& discItems,
+                                                                const ScraperPtr& scraper,
+                                                                bool bDirNames,
+                                                                bool useLocal)
   {
-    if (blurayItems.IsEmpty())
+    if (discItems.IsEmpty())
     {
-      CLog::LogF(LOGDEBUG, "No bluray playlist versions to add for the movie");
+      CLog::LogF(LOGDEBUG, "No disc title versions to add for the movie");
       return InfoRet::NOT_NEEDED;
     }
 
@@ -3510,12 +3513,12 @@ CVideoInfoScanner::~CVideoInfoScanner()
     bool versioned{false};
     bool known{false};
     int targetDbId{-1};
-    for (const auto& item : blurayItems)
+    for (const auto& item : discItems)
     {
       // The playlists are ordered with the disc's main title first, so only that one may become
       // the default version - otherwise each playlist added after it displaces it in turn, leaving
       // the shortest of them as the default
-      const bool isMainPlaylist{item == blurayItems.Get(0)};
+      const bool isMainPlaylist{item == discItems.Get(0)};
 
       // A playlist already in the library keeps its movie, which the disc's new playlists join.
       // Adding it again would return that movie, which a declined merge below would then delete.
@@ -3531,7 +3534,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
           AddVideo(item.get(), scraper, bDirNames, useLocal, nullptr, false, ContentType::MOVIES))};
       if (newMovieDbId < 0)
       {
-        CLog::LogF(LOGERROR, "Failed to add bluray playlist '{}' for movie",
+        CLog::LogF(LOGERROR, "Failed to add disc title '{}' for movie",
                    CURL::GetRedacted(item->GetDynPath()));
         continue;
       }
@@ -3547,7 +3550,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
           ContentToVideoDbType(ContentType::MOVIES), newMovieDbId, targetDbId, isMainPlaylist);
       if (result == VersionConversionResult::SUCCESS)
       {
-        CLog::LogF(LOGDEBUG, "Added bluray playlist '{}' as a version of movie id {}",
+        CLog::LogF(LOGDEBUG, "Added disc title '{}' as a version of movie id {}",
                    CURL::GetRedacted(item->GetDynPath()), chosenTargetMovieDbId);
         m_summary.added.back().type = ScanSummary::Type::VERSION;
         targetDbId = chosenTargetMovieDbId;
@@ -3569,7 +3572,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
           m_summary.added.pop_back();
         }
         CLog::LogF(LOGDEBUG,
-                   "Not adding bluray playlist '{}' as a version - declined or merge not possible",
+                   "Not adding disc title '{}' as a version - declined or merge not possible",
                    CURL::GetRedacted(item->GetDynPath()));
       }
     }

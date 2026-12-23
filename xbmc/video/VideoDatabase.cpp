@@ -262,29 +262,6 @@ void LogMissingScraper(const std::string& scraperID)
               scraperID);
 }
 
-/*!
- \brief The paths that the titles of a disc are stored under
- \param file The disc's file. An image isn't opened to see which disc it holds, as this is asked for
- any file listed, so it has the paths of both.
- \return none if the file isn't a disc's, or is one that can't have titles
- */
-std::vector<std::string> GetDiscTitlesPaths(const std::string& file)
-{
-  std::vector<std::string> discs;
-  if (URIUtils::IsDiscImage(file))
-    discs = {URIUtils::GetDiscPath(file, URIUtils::ImageDisc::BLURAY),
-             URIUtils::GetDiscPath(file, URIUtils::ImageDisc::DVD)};
-  else if (URIUtils::IsBDFile(file) || URIUtils::IsDVDFile(file))
-    discs = {URIUtils::GetDiscPath(file)};
-
-  std::vector<std::string> paths;
-  for (const std::string& disc : discs)
-  {
-    if (!disc.empty())
-      paths.emplace_back(URIUtils::GetDiscTitlePath(disc));
-  }
-  return paths;
-}
 } // unnamed namespace
 
 CVideoDatabase::FileInformation::FileInformation(std::string&& newPath,
@@ -1269,7 +1246,7 @@ int CVideoDatabase::GetMovieId(const std::string& strFilenameAndPath)
     // needed for query parameters
     int idMovie{-1};
     int idFile{GetFileId(strFilenameAndPath)};
-    std::vector<std::string> paths{GetDiscTitlesPaths(strFilenameAndPath)};
+    std::vector<std::string> paths{URIUtils::GetDiscTitlesPaths(strFilenameAndPath)};
     const bool isDisc{!paths.empty()};
 
     // A disc's own file is left without a movie when its movie moves onto the disc's playlists, so
@@ -4450,9 +4427,8 @@ bool CVideoDatabase::IsPathInUse(const std::string& path)
   SplitPath(path, filePath, fileName);
   where += PrepareSQL(" OR (path.strPath='%s' AND files.strFilename='%s')", filePath.c_str(),
                       fileName.c_str());
-  if (const std::string playlists{URIUtils::GetBlurayPlaylistPath(path)};
-      URIUtils::IsBlurayPath(playlists))
-    where += PrepareSQL(" OR path.strPath='%s'", playlists.c_str());
+  for (const std::string& titles : URIUtils::GetDiscTitlesPaths(path))
+    where += PrepareSQL(" OR path.strPath='%s'", titles.c_str());
 
   const auto isPartOfPath{[&path, &folder](const std::string& part)
                           {
@@ -5589,7 +5565,7 @@ void CVideoDatabase::GetSameVideoItems(const CFileItem& item,
       if (matchingMask & Path)
       {
         const std::string& filenameAndPath{item.GetDynPath()};
-        std::vector<std::string> paths{GetDiscTitlesPaths(filenameAndPath)};
+        std::vector<std::string> paths{URIUtils::GetDiscTitlesPaths(filenameAndPath)};
         // A DVD's own file can still have a movie too
         if (paths.empty() || URIUtils::IsDVDFile(filenameAndPath))
         {

@@ -1469,8 +1469,8 @@ public:
 
   /*!
    \brief The versions of the library's movies that are a stack of the same discs.
-   A part that is the disc itself matches any of its playlists, but one of those matches no
-   other. A version that a removed movie has left isn't included.
+   A part that is the disc itself matches any of its playlists or titles, but one of those matches
+   no other. A version that a removed movie has left isn't included.
    \param stackPath a stack:// path of which at least one part is a disc
    \return the movie and the path of each, those that are a movie's own file first
    */
@@ -1562,9 +1562,9 @@ protected:
   int GetFileId(const std::string& url);
 
   /*! \brief Get the id of a stack of discs, however its parts are expressed.
-   A stack holding a bluray folders or disc images may be stored resolved to the
-   bluray:// playlist of each part, whereas the scraper will be looking for a
-   stack:// of the base paths.
+   A stack holding disc folders or disc images may be stored resolved to the
+   bluray:// playlist or dvd:// title of each part, whereas the scraper will be
+   looking for a stack:// of the base paths.
    \param stackPath a stack:// path of which at least one part is a disc
    \return id of the file, -1 if it is not in the db or several stacks match.
    */

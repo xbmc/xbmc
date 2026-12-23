@@ -1484,6 +1484,9 @@ TEST_F(TestVideoDatabase, APathIsInUseUntilTheLastItemPlayingFromItIsRemoved)
   const std::string index{"/movies/Disc/BDMV/index.bdmv"};
   const std::string dvd{"/movies/Dvd/VIDEO_TS/VIDEO_TS.IFO"};
   const std::string second{"/movies/Second/BDMV/index.bdmv"};
+  const std::string dvdImage{URIUtils::GetDiscPath(image, URIUtils::ImageDisc::DVD)};
+  const auto title{[](const std::string& disc, int number)
+                   { return URIUtils::GetDiscTitlePath(disc, number); }};
   const std::string dav{"davs://nas/Film/BDMV/index.bdmv|verifypeer=false"};
   const std::string stack{"stack://" + playlist(index, 800) + " , " + playlist(second, 800)};
   const std::string imageStack{"stack://" + image + " , /movies/Other.iso"};
@@ -1510,6 +1513,10 @@ TEST_F(TestVideoDatabase, APathIsInUseUntilTheLastItemPlayingFromItIsRemoved)
            Case{stack, stack, playlist(second, 801)},
            // The folder of a disc can hold more than the disc
            Case{"/movies/Dvd/", dvd, "/movies/Dvd/Film.mkv"},
+           Case{"/movies/Dvd/", title(dvd, 1), title(dvd, 2)},
+           Case{"/movies/Dvd/", dvd, title(dvd, 1)},
+           Case{image, title(dvdImage, 1), title(dvdImage, 2)},
+           Case{"/movies/Dvd/", dvd, "stack://" + title(dvd, 1) + " , " + image},
            Case{"/movies/Dvd/", dvd, "/movies/Dvd/VIDEO_TS/VTS_01_1.VOB"},
            Case{"/movies/Dvd/", dvd,
                 "stack://zip://%2fmovies%2fDvd%2fA%20cd1.zip/A cd1.avi , "

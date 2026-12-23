@@ -17,6 +17,7 @@
 #include "utils/URIUtils.h"
 
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -533,6 +534,24 @@ TEST(TestURIUtilsDiscPaths, PathsOnADvd)
   URIUtils::Split(dvd + "title/01", folder, file);
   EXPECT_EQ(URIUtils::GetDiscTitlePath(dvd), folder);
   EXPECT_EQ("01", file);
+}
+
+// Those of an image are of either disc, as it isn't opened
+TEST(TestURIUtilsDiscPaths, GetDiscTitlesPaths)
+{
+  using Paths = std::vector<std::string>;
+  EXPECT_EQ(Paths{"dvd://%2fsomepath%2fpath%2f/title/"},
+            URIUtils::GetDiscTitlesPaths("/somepath/path/VIDEO_TS/VIDEO_TS.IFO"));
+  EXPECT_EQ(Paths{"bluray://%2fsomepath%2fpath%2f/BDMV/PLAYLIST/"},
+            URIUtils::GetDiscTitlesPaths("/somepath/path/BDMV/index.bdmv"));
+
+  const std::string image{"/somepath/path/movie.iso"};
+  EXPECT_EQ((Paths{URIUtils::GetBlurayPlaylistPath(image),
+                   URIUtils::GetDiscPath(image, ImageDisc::DVD) + "title/"}),
+            URIUtils::GetDiscTitlesPaths(image));
+
+  EXPECT_EQ(Paths{}, URIUtils::GetDiscTitlesPaths("/somepath/path/VIDEO_TS.IFO"));
+  EXPECT_EQ(Paths{}, URIUtils::GetDiscTitlesPaths("/somepath/path/movie.mkv"));
 }
 
 TEST(TestURIUtilsDiscPaths, GetDiscTitleFromPathOfADvd)
