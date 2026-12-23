@@ -9,7 +9,7 @@
 **Kodi asks for the URL to play when playback starts.** It calls `ResolveSource(source)`, which asks the owner of the source how the source can be played. The owner answers with a list of playback options, in the order it prefers them. Each option has a URL, the headers the URL needs, and its play method.
 
 - Kodi plays the first option, and skins can show its play method (`Player.PlayMethod`). The list leaves room for [Kodi choosing among the options](#future-addition-choosing-how-a-source-plays) later.
-- The playback options deliver the whole source. If the item is only a part of it, such as one episode of a file that holds several, the source description from the listing carries a locator, and Kodi applies it to the option it plays (see [library model](library-model.md#relations-between-nodes)).
+- The playback options deliver the whole source. If the item is only a part of it, such as one episode of a file that holds several, the source description from the listing carries a locator, and Kodi gives it to the player with the option it plays (see [library model](library-model.md#relations-between-nodes)).
 - Once duplicates are folded, the sources of one item can come from several backends, one per member. Kodi then asks the owner of the source it picks.
 - The call is required for every remote backend, and there is no fallback to a URL from the listing, because such URLs go stale (tokens, transcoding sessions). The cost is one call each time playback starts. Media servers usually want that call anyway, for example to choose between direct play and transcoding.
 
