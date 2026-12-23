@@ -23,8 +23,8 @@
 #include "web/filters/ContentFilterViews.h"
 #include "web/filters/ContentRuleMatcher.h"
 #include "windowing/GraphicContext.h"
+#include "windowing/PageLayer.h"
 #include "windowing/WinSystem.h"
-#include "windowing/android/WinSystemAndroidGLESContext.h"
 
 #include "platform/android/activity/AndroidKey.h"
 #include "platform/android/activity/XBMCApp.h"
@@ -32,6 +32,7 @@
 #include <atomic>
 #include <future>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <shared_mutex>
@@ -41,7 +42,6 @@
 
 #include <android/input.h>
 #include <android/keycodes.h>
-#include <android/native_window_jni.h>
 #include <androidjni/Context.h>
 #include <androidjni/MediaDrm.h>
 #include <androidjni/UUID.h>
@@ -49,6 +49,8 @@
 
 using namespace jni;
 using namespace KODI::WEB;
+using KODI::WINDOWING::IPageLayer;
+using KODI::WINDOWING::NativeViewKind;
 
 namespace
 {
@@ -108,6 +110,47 @@ private:
   std::map<std::pair<WebViewId, WebRequestId>, std::promise<T>> m_promises;
 };
 
+//! The input of a view's page in the window of its page layer, which goes to its XBMCWebView.
+class CViewInput : public KODI::WINDOWING::IPageLayerInput
+{
+public:
+  explicit CViewInput(jobject view) : m_view(jhobject::fromJNI(view)) { m_view.setGlobal(); }
+
+  jobject View() const { return m_view.get(); }
+
+  bool OnKey(const void* nativeEvent) override
+  {
+    return call_method<jboolean>(m_view, "takeKey", "(Landroid/view/KeyEvent;)Z",
+                                 ToObject(nativeEvent)) == JNI_TRUE;
+  }
+
+  bool OnPointer(const void* nativeEvent) override
+  {
+    return call_method<jboolean>(m_view, "takePointerEvent", "(Landroid/view/MotionEvent;)Z",
+                                 ToObject(nativeEvent)) == JNI_TRUE;
+  }
+
+  bool TakesPointer() const override
+  {
+    return call_method<jboolean>(m_view, "takesPointer", "()Z") == JNI_TRUE;
+  }
+
+private:
+  static jobject ToObject(const void* event)
+  {
+    return static_cast<jobject>(const_cast<void*>(event));
+  }
+
+  jhobject m_view;
+};
+
+//! A view on the UI thread: its input, and the page layer it is in.
+struct ShownView
+{
+  std::unique_ptr<CViewInput> input;
+  std::shared_ptr<IPageLayer> layer;
+};
+
 /*!
  * What the backend shares with the views, whose calls arrive through static methods.
  */
@@ -140,6 +183,7 @@ public:
     std::unique_lock lock(m_viewSection);
     m_openViews.clear();
     m_media.clear();
+    m_viewLayers.clear();
     m_filters.RemoveViews();
     CXBMCApp::Get().SetIgnoreAudioFocusLoss(false);
   }
@@ -196,6 +240,50 @@ public:
     return m_openViews.contains(view);
   }
 
+  //! The page layer Kodi shows the view in, nullptr while it hides the view.
+  void SetViewLayer(WebViewId view, std::shared_ptr<IPageLayer> layer)
+  {
+    std::unique_lock lock(m_viewSection);
+    if (layer)
+      m_viewLayers[view] = std::move(layer);
+    else
+      m_viewLayers.erase(view);
+  }
+
+  //! UI thread: the view goes into the layer Kodi shows it in, and into the same one again once
+  //! its input changed.
+  void HandOver(WebViewId view, jobject webView)
+  {
+    std::shared_ptr<IPageLayer> layer;
+    {
+      std::unique_lock lock(m_viewSection);
+      const auto it = m_viewLayers.find(view);
+      if (it != m_viewLayers.end())
+        layer = it->second;
+    }
+
+    ShownView& shown = m_shownViews[view];
+    if (!shown.input)
+      shown.input = std::make_unique<CViewInput>(webView);
+    if (shown.layer && shown.layer != layer)
+      shown.layer->SetNativeView(NativeViewKind::ANDROID_VIEW, nullptr, nullptr);
+    shown.layer = std::move(layer);
+    if (shown.layer)
+      shown.layer->SetNativeView(NativeViewKind::ANDROID_VIEW, shown.input->View(),
+                                 shown.input.get());
+  }
+
+  //! UI thread: the layer lets go of the view, so that its input can go.
+  void ViewDestroyed(WebViewId view)
+  {
+    const auto it = m_shownViews.find(view);
+    if (it == m_shownViews.end())
+      return;
+    if (it->second.layer)
+      it->second.layer->SetNativeView(NativeViewKind::ANDROID_VIEW, nullptr, nullptr);
+    m_shownViews.erase(it);
+  }
+
   //! The view's media state if the report changed it.
   std::optional<WebMediaState> TakeMediaReport(WebViewId view, std::string_view report)
   {
@@ -221,6 +309,8 @@ private:
   mutable CCriticalSection m_viewSection;
   std::set<WebViewId> m_openViews;
   std::map<WebViewId, CWebMediaReports> m_media;
+  std::map<WebViewId, std::shared_ptr<IPageLayer>> m_viewLayers;
+  std::map<WebViewId, ShownView> m_shownViews; // UI thread only
 };
 
 CWebViewState& State()
@@ -433,8 +523,8 @@ void CJNIXBMCWebView::RegisterNatives(JNIEnv* env)
          (void*)&_hiddenStyle},
         {"_keyHoldTime", "()I", (void*)&_keyHoldTime},
         {"_selectsLikeEnter", "(I)Z", (void*)&_selectsLikeEnter},
-        {"_forwardKey", "(IIZ)V", (void*)&_forwardKey},
-        {"_setTopLayerSurface", "(Landroid/view/Surface;)V", (void*)&_setTopLayerSurface},
+        {"_handOver", "(ILandroid/view/View;)V", (void*)&_handOver},
+        {"_viewDestroyed", "(I)V", (void*)&_viewDestroyed},
         {"_storageCleared", "(Ljava/lang/String;)V", (void*)&_storageCleared},
         {"_log", "(Ljava/lang/String;)V", (void*)&_log},
     };
@@ -506,13 +596,14 @@ void CJNIXBMCWebView::OpenView(WebViewId view, const WebViewSetup& setup)
 
 void CJNIXBMCWebView::CloseView(WebViewId view)
 {
+  State().SetViewLayer(view, nullptr);
   CallView("close", "(I)V", static_cast<jint>(view));
 }
 
-void CJNIXBMCWebView::SetViewVisible(WebViewId view,
-                                     std::shared_ptr<KODI::WINDOWING::IPageLayer> layer)
+void CJNIXBMCWebView::SetViewVisible(WebViewId view, std::shared_ptr<IPageLayer> layer)
 {
-  CallView("show", "(IZ)V", static_cast<jint>(view), static_cast<jboolean>(layer != nullptr));
+  State().SetViewLayer(view, std::move(layer));
+  CallView("show", "(I)V", static_cast<jint>(view));
 }
 
 void CJNIXBMCWebView::SetViewPointerArea(WebViewId view, const std::optional<CRect>& area)
@@ -800,29 +891,15 @@ jboolean CJNIXBMCWebView::_selectsLikeEnter(JNIEnv* env, jclass clazz, jint keyC
   return key == XBMCK_RETURN || key == XBMCK_KP_ENTER;
 }
 
-void CJNIXBMCWebView::_forwardKey(
-    JNIEnv* env, jclass clazz, jint keyCode, jint metaState, jboolean up)
+void CJNIXBMCWebView::_handOver(JNIEnv* env, jclass clazz, jint view, jobject webView)
 {
-  const auto kodi = CXBMCApp::LockRunningKodi();
-  if (!kodi)
-    return;
-
   const CXBMCApp::CUiThreadWaits waits;
-  CAndroidKey::XBMC_Key(keyCode, TranslateKeyCode(keyCode),
-                        CAndroidKey::TranslateMetaState(metaState), 0, up);
+  State().HandOver(view, webView);
 }
 
-void CJNIXBMCWebView::_setTopLayerSurface(JNIEnv* env, jclass clazz, jobject surface)
+void CJNIXBMCWebView::_viewDestroyed(JNIEnv* env, jclass clazz, jint view)
 {
-  // A view closed after Stop() goes while Kodi takes its window system down
-  const auto kodi = CXBMCApp::LockRunningKodi();
-  if (!kodi)
-    return;
-
-  const CXBMCApp::CUiThreadWaits waits;
-  auto* winSystem = dynamic_cast<CWinSystemAndroidGLESContext*>(CServiceBroker::GetWinSystem());
-  if (winSystem)
-    winSystem->SetTopLayerWindow(surface ? ANativeWindow_fromSurface(env, surface) : nullptr);
+  State().ViewDestroyed(view);
 }
 
 void CJNIXBMCWebView::_storageCleared(JNIEnv* env, jclass clazz, jstring storageProfile)
