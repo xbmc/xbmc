@@ -26,6 +26,8 @@
 #include "messaging/ApplicationMessenger.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 #include "utils/StringUtils.h"
 
 #include <atomic>
@@ -34,6 +36,7 @@
 #include <string>
 
 #import <AVFoundation/AVAudioSession.h>
+#import <CoreMotion/CoreMotion.h>
 
 // the screen is not looked at while an external display is in use - dim it soon
 const CGFloat touchScreenDimTimeoutSecs = 5.0;
@@ -166,6 +169,10 @@ void PostGesture(Gesture gesture)
   UIImpactFeedbackGenerator* _lightFeedback;
   UIImpactFeedbackGenerator* _mediumFeedback;
   UIImpactFeedbackGenerator* _heavyFeedback;
+  CMMotionManager* _motionManager;
+  // down on the screen as the device is held, in portrait coordinates
+  CGPoint _down;
+  bool _hasDown;
 }
 //--------------------------------------------------------------
 - (id)init
@@ -216,6 +223,11 @@ void PostGesture(Gesture gesture)
     _active = true;
     _idleTimerWasDisabled = [UIApplication sharedApplication].idleTimerDisabled;
     [UIApplication sharedApplication].idleTimerDisabled = YES;
+    // the setting can be turned on any time, the first swipe then already needs to know how
+    // the device is held
+    _motionManager = [[CMMotionManager alloc] init];
+    _motionManager.deviceMotionUpdateInterval = 0.1;
+    [_motionManager startDeviceMotionUpdates];
     // the system volume HUD only shows up on the device screen
     [[AVAudioSession sharedInstance] addObserver:self
                                       forKeyPath:@"outputVolume"
@@ -369,6 +381,33 @@ void PostGesture(Gesture gesture)
   [self performSwipe:_panGesture];
 }
 //--------------------------------------------------------------
+// The view stays in landscape, the device may be held upright or turned around. Returns the
+// translation in the directions as the device is held, the gravity decides what is down.
+- (CGPoint)heldTranslation:(CGPoint)t
+{
+  if (!CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_INPUT_TOUCHREMOTEFOLLOWSORIENTATION))
+    return t;
+
+  CMDeviceMotion* motion = _motionManager.deviceMotion;
+  const double tilt = motion ? hypot(motion.gravity.x, motion.gravity.y) : 0.0;
+  // lying flat there is no down, keep the last one
+  if (tilt > 0.3)
+  {
+    _down = CGPointMake(motion.gravity.x / tilt, -motion.gravity.y / tilt);
+    _hasDown = true;
+  }
+  if (!_hasDown)
+    return t;
+
+  // the view axes in portrait coordinates
+  const bool landscapeRight =
+      _internalWindow.windowScene.interfaceOrientation == UIInterfaceOrientationLandscapeRight;
+  const CGPoint p = landscapeRight ? CGPointMake(-t.y, t.x) : CGPointMake(t.y, -t.x);
+  const CGPoint right = CGPointMake(_down.y, -_down.x);
+  return CGPointMake(p.x * right.x + p.y * right.y, p.x * _down.x + p.y * _down.y);
+}
+//--------------------------------------------------------------
 - (IBAction)handlePan:(UIPanGestureRecognizer*)sender
 {
   switch (sender.state)
@@ -379,7 +418,7 @@ void PostGesture(Gesture gesture)
       if (_panning)
         return;
 
-      const CGPoint t = [sender translationInView:self.view];
+      const CGPoint t = [self heldTranslation:[sender translationInView:self.view]];
       if (MAX(fabs(t.x), fabs(t.y)) < swipeThreshold)
         return;
 
@@ -461,6 +500,7 @@ void PostGesture(Gesture gesture)
 
   [self stopSleepTimer];
   [self stopRepeat];
+  [_motionManager stopDeviceMotionUpdates];
   [[AVAudioSession sharedInstance] removeObserver:self forKeyPath:@"outputVolume"];
   [UIApplication sharedApplication].idleTimerDisabled = _idleTimerWasDisabled;
   _internalWindow.hidden = YES;
