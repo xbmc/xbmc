@@ -252,6 +252,25 @@ TEST_F(TestWebViewManager, GivesTheNextShownViewALayerOfItsOwn)
   EXPECT_TRUE(secondLayer->m_visible);
 }
 
+TEST_F(TestWebViewManager, ShowsTheShownViewInANewLayerOnceTheLayersAreLost)
+{
+  m_manager.OnPageLayersLost();
+  EXPECT_TRUE(m_pageLayers->m_created.empty());
+
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.SetViewVisible(view, true);
+  const std::shared_ptr<CFakePageLayer> lost = Layer(0);
+  ASSERT_NE(lost, nullptr);
+
+  m_manager.OnPageLayersLost();
+  const std::shared_ptr<CFakePageLayer> layer = Layer(1);
+  ASSERT_NE(layer, nullptr);
+  EXPECT_FALSE(lost->m_visible);
+  EXPECT_TRUE(layer->m_visible);
+  EXPECT_EQ(m_backend->m_layers[view], layer);
+  EXPECT_EQ(m_manager.GetShownView(), view);
+}
+
 TEST_F(TestWebViewManager, PlacesThePageLayerWhereTheOwnerSaysThePageIs)
 {
   const CRect pillarbox(240.0f, 0.0f, 1680.0f, 1080.0f);

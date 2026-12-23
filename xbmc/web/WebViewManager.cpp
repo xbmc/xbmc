@@ -364,6 +364,21 @@ WebViewId CWebViewManager::GetShownView() const
   return m_shownView;
 }
 
+void CWebViewManager::OnPageLayersLost()
+{
+  WebViewId view = INVALID_WEB_VIEW;
+  {
+    std::unique_lock lock(m_critSection);
+    if (!m_pageLayer)
+      return;
+    view = m_shownView;
+  }
+  CLog::Log(LOGINFO, "CWebViewManager: the page layers were lost, view {} is shown in a new one",
+            view);
+  SetViewVisible(view, false);
+  SetViewVisible(view, true);
+}
+
 void CWebViewManager::PlacePageLayer()
 {
   std::shared_ptr<IPageLayer> layer;

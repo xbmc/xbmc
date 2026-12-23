@@ -44,7 +44,9 @@ enum class NativeViewKind
   NSVIEW, //!< an NSView, macOS
   ANDROID_VIEW, //!< an android.view.View, as a JNI global reference
   HWND, //!< a window, Windows
-  DCOMP_VISUAL, //!< a DirectComposition visual, Windows
+  //! a DirectComposition visual the page layer holds, which the backend fills, Windows; see
+  //! IPageLayer::GetNativeContainer()
+  DCOMP_VISUAL,
 };
 
 //! How a window system shows Kodi's GUI above a page the platform shows
@@ -52,6 +54,7 @@ enum class TopLayerKind
 {
   NONE,
   OPENGL, //!< an OpenGL or OpenGL ES 3 offscreen layer, see CWinSystemBase::BeginTopLayer()
+  DIRECT3D11, //!< a Direct3D 11 swap chain with alpha above the page, see BeginTopLayer() too
 };
 
 struct PageBufferPlane
@@ -201,6 +204,14 @@ public:
   //! input in its window goes to \p input. Called on the platform's UI thread, it takes effect
   //! before it returns, so the input the layer held before is no longer used.
   virtual void SetNativeView(NativeViewKind kind, void* view, IPageLayerInput* input) = 0;
+
+  /*!
+   * \brief The container the backend puts the platform's view of the page into, for a kind of view
+   * the window system composes itself: an IDCompositionVisual for NativeViewKind::DCOMP_VISUAL. The
+   * backend names it in SetNativeView() once its page is in it, and nullptr there once it left.
+   * \return nullptr for every other kind
+   */
+  virtual void* GetNativeContainer(NativeViewKind kind) { return nullptr; }
 
   //! Where the page is shown, in screen pixels.
   virtual void SetDestination(const CRect& screenPixels) = 0;

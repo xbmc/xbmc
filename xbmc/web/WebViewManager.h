@@ -104,6 +104,10 @@ public:
   //! The view made visible last, while it is visible; INVALID_WEB_VIEW where none is.
   WebViewId GetShownView() const;
 
+  //! Called by the window system once it lost the page layers it made, as Windows loses them with
+  //! its Direct3D device: the shown view is hidden and shown again, in a new page layer.
+  void OnPageLayersLost();
+
   //! Move the page layer of the shown view to where its owner says the page is; done for every
   //! frame Kodi renders.
   void PlacePageLayer();
