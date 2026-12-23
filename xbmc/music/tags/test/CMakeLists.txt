@@ -1,6 +1,7 @@
 set(SOURCES TestMatroskaTagChapterRanges.cpp
             TestMatroskaTagMapping.cpp
             TestMatroskaTagReaderFFmpeg.cpp
+            TestMusicInfoTagLoaderFFmpeg.cpp
             TestMusicInfoTagLoaderMatroska.cpp
             TestTagLoaderTagLib.cpp)
 

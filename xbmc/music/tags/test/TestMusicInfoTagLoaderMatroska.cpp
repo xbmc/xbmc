@@ -7,6 +7,7 @@
  */
 
 #include "URL.h"
+#include "filesystem/File.h"
 #include "music/Artist.h"
 #include "music/tags/MatroskaTagReader.h"
 #include "music/tags/MusicInfoTag.h"
@@ -121,3 +122,15 @@ TEST(TestMusicInfoTagLoaderMatroska, DoesNotGiveTheOnlyChapterATagNamingAnotherO
   EXPECT_EQ("TAG Stray Title", fileTitle->second);
 }
 #endif
+
+TEST(TestMusicInfoTagLoaderMatroska, GivesUpOnAnEmptyFile)
+{
+  XFILE::CFile* file = XBMC_CREATETEMPFILE(".mkv");
+  ASSERT_NE(nullptr, file);
+  file->Close();
+
+  CMusicInfoTag tag;
+  CMusicInfoTagLoaderMatroska loader;
+  EXPECT_FALSE(loader.Load(XBMC_TEMPFILEPATH(file), tag, nullptr));
+  XBMC_DELETETEMPFILE(file);
+}
