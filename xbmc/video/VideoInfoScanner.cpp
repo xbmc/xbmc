@@ -1362,14 +1362,15 @@ CVideoInfoScanner::~CVideoInfoScanner()
   {
   void ResolveDiscTitles(CFileItem* item, CFileItemList& items); // Forward declaration
 
-  // A bluray needing playlist resolution, ie. a disc image holding a BDMV or a BDMV folder itself
+  // A bluray without a playlist, ie. a disc image holding a BDMV or a BDMV folder itself
   bool IsBluray(const std::string& path)
   {
     return ::UTILS::DISCS::IsBlurayDiscImage(path) || URIUtils::IsBDFile(path);
   }
 
-  // A part without a playlist has one chosen for it, unless choosePlaylists is false
-  bool ResolveBlurayStack(CFileItem* item, bool choosePlaylists = true)
+  // A disc in the stack without a playlist or title has one chosen for it, unless chooseTitles is
+  // false
+  bool ResolveDiscStack(CFileItem* item, bool chooseTitles = true)
   {
     const std::string originalPath{item->GetDynPath()};
 
@@ -1377,30 +1378,30 @@ CVideoInfoScanner::~CVideoInfoScanner()
     if (!CStackDirectory::GetPaths(originalPath, paths) || paths.empty())
       return false;
 
-    std::vector<std::string> playlistPaths;
-    playlistPaths.reserve(paths.size());
-    std::vector<size_t> fileParts; // Indices of the non-bluray members, durations retrieved below
+    std::vector<std::string> titlePaths;
+    titlePaths.reserve(paths.size());
+    std::vector<size_t> fileParts; // Indices of the non-disc members, durations retrieved below
     std::vector<std::chrono::milliseconds> partDurations(paths.size(),
                                                          std::chrono::milliseconds{0});
     CStreamDetails streamDetails;
     int totalDuration{0};
-    size_t blurays{0};
+    size_t discs{0};
 
     for (size_t partIndex{0}; const std::string& path : paths)
     {
       const size_t part{partIndex++};
 
-      // Only resolve blurays
-      const bool playlistChosen{URIUtils::GetBlurayPlaylistFromPath(path) > -1};
-      if (!IsBluray(path) && !playlistChosen)
+      // Only resolve discs
+      const bool titleChosen{URIUtils::GetDiscTitleFromPath(path) > -1};
+      if (!titleChosen && !UTILS::IsUnresolvedDisc(CFileItem{path, false}))
       {
         fileParts.emplace_back(part);
-        playlistPaths.emplace_back(path);
+        titlePaths.emplace_back(path);
         continue;
       }
-      if (!playlistChosen && !choosePlaylists)
+      if (!titleChosen && !chooseTitles)
       {
-        playlistPaths.emplace_back(path);
+        titlePaths.emplace_back(path);
         continue;
       }
 
@@ -1409,7 +1410,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
       partItem.GetVideoInfoTag()->m_streamDetails.Reset();
       bool resolved;
-      if (playlistChosen)
+      if (titleChosen)
         resolved = CDiscDirectoryHelper::ReadResolvedPlaylist(partItem); // Refresh
       else
       {
@@ -1420,27 +1421,27 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
       if (!resolved)
       {
-        CLog::LogF(LOGERROR, "Unable to resolve a bluray playlist for {} of {}",
+        CLog::LogF(LOGERROR, "Unable to resolve a playlist or title for {} of {}",
                    CURL::GetRedacted(path), CURL::GetRedacted(originalPath));
-        playlistPaths.emplace_back(path);
+        titlePaths.emplace_back(path);
         continue;
       }
 
       const CStreamDetails& partDetails{partItem.GetVideoInfoTag()->m_streamDetails};
 
       // Take the first streamdetails but update the duration
-      if (blurays == 0)
+      if (discs == 0)
         streamDetails = partDetails;
       const int partDuration{partDetails.GetVideoDuration()}; // seconds
       totalDuration += partDuration;
       partDurations[part] = std::chrono::seconds{partDuration};
 
-      ++blurays;
-      playlistPaths.emplace_back(partItem.GetDynPath());
+      ++discs;
+      titlePaths.emplace_back(partItem.GetDynPath());
     }
 
-    // Not a stack of blurays at all, so there is nothing to do
-    if (blurays == 0)
+    // Not a stack of discs at all, so there is nothing to do
+    if (discs == 0)
       return false;
 
     // Durations of any plain file members
@@ -1462,7 +1463,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
                               { return duration > std::chrono::milliseconds{0}; }))};
 
     std::string stackPath;
-    if (!CStackDirectory::ConstructStackPath(playlistPaths, stackPath))
+    if (!CStackDirectory::ConstructStackPath(titlePaths, stackPath))
       return false;
 
     item->SetDynPath(stackPath);
@@ -1493,7 +1494,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
         tag->m_streamDetails = streamDetails;
 
       // Record where each part ends, so that playback does not have to derive the durations again
-      // (a resolved bluray:// playlist cannot be demuxed for its duration)
+      // (a resolved playlist or title cannot be demuxed for its duration)
       LIBRARY::SetStackTimes(stackPath, times);
     }
     else
@@ -1502,14 +1503,14 @@ CVideoInfoScanner::~CVideoInfoScanner()
                  "stack times can be recorded",
                  knownDurations, paths.size(), CURL::GetRedacted(originalPath));
 
-    CLog::LogF(LOGDEBUG, "Resolved {} of {} parts of {} to {} ({}s total)", blurays, paths.size(),
+    CLog::LogF(LOGDEBUG, "Resolved {} of {} parts of {} to {} ({}s total)", discs, paths.size(),
                CURL::GetRedacted(originalPath), CURL::GetRedacted(stackPath), totalDuration);
 
     item->SetProperty(ITEM::PROPERTY::UNRESOLVED_PATH, originalPath);
     return true;
   }
 
-  // Rebuilds a stack from the playlists an nfo recorded for its parts, matching on the part paths
+  // Rebuilds a stack from the playlists or titles an nfo recorded for its parts, matching on the part paths
   // rather than their order so that a part that has been added, removed or renamed cannot end up
   // with another part's playlist. Returns whether any playlist was applied
   bool ApplyStackParts(CFileItem* item, const std::vector<XFILE::StackPartPlaylist>& stackParts)
@@ -1532,7 +1533,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
       const auto part{std::ranges::find_if(stackParts,
                                            [&path](const XFILE::StackPartPlaylist& stackPart)
                                            { return URIUtils::PathEquals(stackPart.file, path); })};
-      if (part == stackParts.end() || !IsBluray(path))
+      std::string titlePath;
+      if (part != stackParts.end() && UTILS::IsUnresolvedDisc(CFileItem{path, false}))
+        titlePath = ::UTILS::DISCS::GetDiscTitleUrl(path, part->playlist);
+      if (titlePath.empty())
       {
         CLog::LogF(LOGDEBUG, "No playlist to apply to {} of {}", CURL::GetRedacted(path),
                    CURL::GetRedacted(originalPath));
@@ -1540,7 +1544,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
         continue;
       }
 
-      playlistPaths.emplace_back(URIUtils::GetBlurayPlaylistPath(path, part->playlist));
+      playlistPaths.emplace_back(titlePath);
       ++applied;
     }
 
@@ -1559,7 +1563,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
   // Gives an nfo entry after the first of a stacked movie a file of its own: the stack with the
   // playlists the entry records for its parts, or the one playlist it records of the stack's only
   // bluray, as an extra or a version on that disc. Returns false where the entry records neither,
-  // or the playlist could be on more than one disc, as it would then take the stack's own file.
+  // or the playlist could be on more than one disc, as it would then take the stack's own file. A
+  // number alone is taken for a playlist, as a dvd in the stack can have a title of that number.
   bool PlaceStackEntry(CFileItem* item,
                        const std::string& stackPath,
                        const std::vector<XFILE::StackPartPlaylist>& stackParts,
@@ -1571,7 +1576,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     {
       if (!ApplyStackParts(item, stackParts))
         return false;
-      ResolveBlurayStack(item, false);
+      ResolveDiscStack(item, false);
       return true;
     }
     if (playlist < 0)
@@ -1598,7 +1603,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     // Resolve each part of stack individually
     if (URIUtils::IsStack(item->GetDynPath()))
     {
-      ResolveBlurayStack(item);
+      ResolveDiscStack(item);
       return;
     }
 
@@ -1667,10 +1672,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
   } // unnamed namespace
 
-  bool CVideoInfoScanner::ReadBlurayStack(CFileItem& item)
+  bool CVideoInfoScanner::ReadDiscStack(CFileItem& item)
   {
     std::vector<std::string> parts;
-    if (!ResolveBlurayStack(&item, false) || !item.GetVideoInfoTag()->HasStreamDetails() ||
+    if (!ResolveDiscStack(&item, false) || !item.GetVideoInfoTag()->HasStreamDetails() ||
         !CStackDirectory::GetPaths(item.GetDynPath(), parts))
       return false;
 
@@ -1879,7 +1884,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       // Refreshing the recorded playlists gives the durations, and so the stack times, that the
       // nfo does not hold. A part the nfo records no playlist for stays the disc.
       if (URIUtils::IsStack(item.GetDynPath()) && ApplyStackParts(&item, loader->GetStackParts()))
-        ResolveBlurayStack(&item, false);
+        ResolveDiscStack(&item, false);
 
       CVideoInfoTag* tag{item.GetVideoInfoTag()};
       if (m_movieInPlace < 0 && tag->HasVideoVersions())
@@ -2727,10 +2732,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
       else if (const std::string firstPart{URIUtils::IsStack(path)
                                                ? CStackDirectory::GetFirstStackedFile(path)
                                                : std::string{}};
-               URIUtils::IsBlurayPath(firstPart) || URIUtils::IsBDFile(firstPart))
+               URIUtils::IsDiscUrl(firstPart) || URIUtils::IsBDFile(firstPart))
       {
-        // A stack of blurays has the streams of its first disc's playlist, and the subtitles the
-        // player loads as it plays that disc
+        // A stack of discs has the streams of its first disc's playlist or title, and the subtitles
+        // the player loads as it plays that disc
         CFileItem firstDisc{*pItem};
         firstDisc.SetDynPath(firstPart);
         CUtil::GetVideoBasePathAndFileName(firstDisc.GetSubtitleAnchorPath(), subtitleFolder,
@@ -2739,7 +2744,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
             firstDisc, movieDetails.m_streamDetails,
             m_listedFolders.contains(subtitleFolder) ? DIR_FLAG_READ_CACHE : DIR_FLAG_DEFAULTS);
         movieDetails.m_streamDetails = firstDisc.GetVideoInfoTag()->m_streamDetails;
-        CLog::LogF(LOGDEBUG, "Filestream details from the playlists of bluray stack {}",
+        CLog::LogF(LOGDEBUG, "Filestream details from the playlists or titles of disc stack {}",
                    CURL::GetRedacted(path));
       }
       else

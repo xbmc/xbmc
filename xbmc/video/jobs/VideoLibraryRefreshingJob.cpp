@@ -188,12 +188,12 @@ bool ReadStreamDetails(CFileItem& item)
   if (URIUtils::IsDiscUrl(path))
     return XFILE::CDiscDirectoryHelper::ReadResolvedPlaylist(item);
 
-  // Read as a file, a stack of Blu-ray playlists has the length of its first disc only
+  // Read as a file, a stack of disc playlists or titles has the length of its first disc only
   std::vector<std::string> parts;
   if (URIUtils::IsStack(path) && XFILE::CStackDirectory::GetPaths(path, parts) &&
       std::ranges::any_of(parts,
                           [](const std::string& part) { return URIUtils::IsDiscUrl(part); }))
-    return VIDEO::CVideoInfoScanner::ReadBlurayStack(item);
+    return VIDEO::CVideoInfoScanner::ReadDiscStack(item);
 
   return CDVDFileInfo::GetFileStreamDetails(&item);
 }

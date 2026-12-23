@@ -1352,6 +1352,116 @@ TEST_F(TestVideoInfoScanner, AnNfoEntryOfAStackOnTheMoviesFileIsSkipped)
 }
 #endif
 
+// A movie on two dvds is the stack of the title that each part is, with what the discs tell of it
+TEST_F(TestVideoInfoScanner, AStackOfDvdsIsTheStackOfTheirTitles)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{DvdRip(Folder(folder, "Part 1"), {{60}, {3}})};
+  const std::string second{DvdRip(Folder(folder, "Part 2"), {{3}, {50}})};
+
+  Scan();
+
+  ASSERT_EQ(1, CountMovies());
+  const std::string stack{"stack://" + URIUtils::GetDiscTitlePath(first, 1) + " , " +
+                          URIUtils::GetDiscTitlePath(second, 2)};
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetMovieId("stack://" + first + " , " + second)));
+  EXPECT_EQ(stack, tag.m_strFileNameAndPath);
+  ASSERT_TRUE(m_db.GetStreamDetails(tag));
+  EXPECT_EQ("mpeg2", tag.m_streamDetails.GetVideoCodec());
+  EXPECT_EQ(110 * 60, tag.m_streamDetails.GetVideoDuration());
+  std::vector<std::chrono::milliseconds> times;
+  ASSERT_TRUE(m_db.GetStackTimes(stack, times));
+  EXPECT_EQ(
+      (std::vector<std::chrono::milliseconds>{std::chrono::minutes{60}, std::chrono::minutes{110}}),
+      times);
+
+  Touch(folder);
+  Scan();
+  ASSERT_TRUE(Refresh(tag));
+
+  EXPECT_EQ(1, CountMovies());
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetMovieId(stack)));
+  EXPECT_EQ(stack, tag.m_strFileNameAndPath);
+}
+
+// A refresh also gives a stack that an older version stored as its dvds the titles they are, and
+// it keeps what was watched of it
+TEST_F(TestVideoInfoScanner, ARefreshGivesAStackOfDvdsTheirTitles)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{DvdRip(Folder(folder, "Part 1"), {{60}, {3}})};
+  const std::string second{DvdRip(Folder(folder, "Part 2"), {{3}, {50}})};
+  const std::string discs{"stack://" + first + " , " + second};
+  CVideoInfoTag listed;
+  listed.m_strTitle = "Film";
+  listed.m_strFileNameAndPath = discs;
+  listed.m_strPath = folder;
+  const int idMovie{m_db.SetDetailsForMovie(listed, KODI::ART::Artwork{})};
+  ASSERT_GT(idMovie, 0);
+  m_db.SetPlayCount(CFileItem{discs, false}, 3);
+  CBookmark resume;
+  resume.timeInSeconds = 4000.0;
+  resume.totalTimeInSeconds = 6600.0;
+  ASSERT_TRUE(m_db.AddBookMarkToFile(discs, resume, CBookmark::RESUME));
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  EXPECT_EQ(1, CountMovies());
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetMovieId(discs)));
+  EXPECT_EQ("stack://" + URIUtils::GetDiscTitlePath(first, 1) + " , " +
+                URIUtils::GetDiscTitlePath(second, 2),
+            tag.m_strFileNameAndPath);
+  EXPECT_EQ(3, tag.GetPlayCount());
+  EXPECT_DOUBLE_EQ(4000.0, tag.GetResumePoint().timeInSeconds);
+  EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
+}
+
+// An exported nfo names the title of each dvd in a stack. One no dvd can have leaves its part the
+// disc, as the nfo may be that of a bluray in its place.
+TEST_F(TestVideoInfoScanner, AnNfoNamesTheTitlesOfAStackOfDvds)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{DvdRip(Folder(folder, "Part 1"), {{60}, {55}})};
+  const std::string second{DvdRip(Folder(folder, "Part 2"), {{3}, {50}})};
+  const auto nfo{
+      [&folder](int secondTitle)
+      {
+        File(folder, "movie.nfo",
+             "<movie><title>Film</title><stack>"
+             "<part><file>Part 1/VIDEO_TS/VIDEO_TS.IFO</file><playlist>2</playlist></part>"
+             "<part><file>Part 2/VIDEO_TS/VIDEO_TS.IFO</file><playlist>" +
+                 std::to_string(secondTitle) + "</playlist></part></stack></movie>");
+      }};
+  nfo(2);
+
+  Scan();
+
+  ASSERT_EQ(1, CountMovies());
+  const std::string stack{"stack://" + URIUtils::GetDiscTitlePath(first, 2) + " , " +
+                          URIUtils::GetDiscTitlePath(second, 2)};
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetSingleValueInt("SELECT idMovie FROM movie")));
+  EXPECT_EQ(stack, tag.m_strFileNameAndPath);
+  ASSERT_TRUE(m_db.GetStreamDetails(tag));
+  EXPECT_EQ(105 * 60, tag.m_streamDetails.GetVideoDuration());
+
+  ASSERT_TRUE(m_db.DeleteMovie(tag.m_iDbId));
+  nfo(800);
+  Touch(folder);
+  Scan();
+
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetSingleValueInt("SELECT idMovie FROM movie")));
+  EXPECT_EQ("stack://" + URIUtils::GetDiscTitlePath(first, 2) + " , " + second,
+            tag.m_strFileNameAndPath);
+}
+
 TEST_F(TestVideoInfoScanner, PlaylistsOfADiscAlreadyInTheLibraryKeepTheirMovie)
 {
   const std::string disc{File(Folder(m_root, "Film (2010)"), "FILM.iso")};
@@ -2345,6 +2455,35 @@ TEST_F(TestVideoInfoScanner, ARefreshReadsEveryDiscOfAStackKeptAsAVersion)
   EXPECT_LE(60 * 60, mixedTag.m_streamDetails.GetVideoDuration());
   ASSERT_EQ(1, mixedTag.m_streamDetails.GetSubtitleStreamCount());
   EXPECT_EQ("eng", mixedTag.m_streamDetails.GetSubtitleLanguage(1).AsIso6392B());
+}
+
+// So is a version that is a stack of the titles of dvds
+TEST_F(TestVideoInfoScanner, ARefreshReadsEveryDvdOfAStackKeptAsAVersion)
+{
+  CServiceBroker::GetSettingsComponent()->GetSettings()->SetBool(
+      CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, true);
+  UseTestScraper();
+  FilmFound();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string film{File(folder, "Film.mkv")};
+  const int idMovie{AddFilm(film)};
+  ASSERT_GT(idMovie, 0);
+  CFileItem stack{
+      "stack://" + URIUtils::GetDiscTitlePath(DvdRip(Folder(folder, "Part 1"), {{60}, {3}}), 1) +
+          " , " + URIUtils::GetDiscTitlePath(DvdRip(Folder(folder, "Part 2"), {{3}, {50}}), 2),
+      false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, stack));
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo(film, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  EXPECT_EQ(m_db.GetMovieId(film), m_db.GetVideoVersionInfo(stack.GetPath()).m_idMedia);
+  CVideoInfoTag tag;
+  tag.m_iFileId = m_db.GetVideoVersionInfo(stack.GetPath()).m_idFile;
+  ASSERT_TRUE(m_db.GetStreamDetails(tag));
+  EXPECT_EQ(110 * 60, tag.m_streamDetails.GetVideoDuration());
 }
 
 // The stack becomes a version of a movie beside it as it is added again. What was watched of the
