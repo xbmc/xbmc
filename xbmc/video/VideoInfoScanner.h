@@ -138,8 +138,24 @@ typedef struct SScanSettings
 
     /*! \brief Add a movie in place of this one, which has been removed. It isn't taken for being
      there by the versions and extras it has left.
+     \param file the file it had, which it stays on when its disc offers nothing but its extras
      */
-    void ReplaceMovie(int dbId) { m_database.ReplaceMovie(dbId); }
+    void ReplaceMovie(int dbId, const std::string& file = {})
+    {
+      m_database.ReplaceMovie(dbId);
+      m_replacedFile = file;
+    }
+
+    /*! \brief Add a movie on its own file alone, a whole disc or one of its playlists, while
+     another movie is on that disc. The disc isn't taken for the other movie, and none of its
+     playlists is chosen for this one, unless its nfo names one.
+     \param disc the movie's own file
+     */
+    void KeepDisc(const std::string& disc)
+    {
+      m_discKept = disc;
+      m_database.FindDiscByFileAlone(disc);
+    }
 
     /*! \brief Look the videos up with these scrapers, as CVideoDatabase::GetScraperForPath()
      cached them, so that the details already read with them are read from their cache.
@@ -370,12 +386,16 @@ typedef struct SScanSettings
      * \param[in] scraper scraper used for the lookup
      * \param[in] bDirNames whether directory names are used for identification
      * \param[in] useLocal whether to use local information for artwork etc.
+     * \param[in,out] pItem the item of the disc, given the path of the playlist or file added first
+     * \param[in] unresolved the item of the disc as it was before its playlists were chosen
      * \return InfoRet::INFO_ERROR on failure, InfoRet::ADDED if movie added, InfoRet::HAVE_ALREADY if versions added
      */
     InfoRet AddBlurayPlaylistVersions(const CFileItemList& blurayItems,
                                       const ADDON::ScraperPtr& scraper,
                                       bool bDirNames,
-                                      bool useLocal);
+                                      bool useLocal,
+                                      CFileItem* pItem = nullptr,
+                                      const CFileItem* unresolved = nullptr);
 
     std::pair<InfoType, std::unique_ptr<IVideoInfoTagLoader>> ReadInfoTag(
         CFileItem& item, const ADDON::ScraperPtr& scraper, bool lookInFolder, bool resetTag);
@@ -421,6 +441,20 @@ typedef struct SScanSettings
 
     //! Whether RetrieveVideoInfo() leaves a movie's extras to AddMovieExtras()
     bool m_deferMovieExtras{false};
+
+    //! The disc, or the playlist of one, that RetrieveVideoInfo() adds a movie as
+    std::string m_discKept;
+
+    //! The file of the movie replaced, as given to ReplaceMovie()
+    std::string m_replacedFile;
+
+    //! Whether a file is a version or extra of another movie, or the file of one that has versions.
+    //! A movie without can become a version of this one.
+    bool IsOfOtherMovie(const std::string& path, int movieId = -1);
+
+    //! Has a movie kept on its disc pass over the playlist that its nfo names, if that is of
+    //! another movie, as IsOfOtherMovie() tells
+    void LeavePlaylistOfOtherMovie(CFileItem& item);
 
     //! The ids RetrieveVideoInfo() looks movies and tv shows up by, where it would otherwise search
     ADDON::CScraper::UniqueIDs m_uniqueIDs;

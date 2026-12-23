@@ -1242,13 +1242,14 @@ int CVideoDatabase::GetMovieId(const std::string& strFilenameAndPath)
     int idMovie{-1};
     int idFile{GetFileId(strFilenameAndPath)};
     int idPath{-1};
-    bool isDisc{false};
+    const bool isDisc{
+        (URIUtils::IsBDFile(strFilenameAndPath) || URIUtils::IsDiscImage(strFilenameAndPath)) &&
+        strFilenameAndPath != m_discFoundByFileAlone};
     std::string strPath;
 
     // A disc's own file is left without a movie when its movie moves onto the disc's playlists, so
     // the disc is then looked up by its playlists as it is when it has no file
-    if (idFile >= 0 &&
-        (URIUtils::IsBDFile(strFilenameAndPath) || URIUtils::IsDiscImage(strFilenameAndPath)) &&
+    if (idFile >= 0 && isDisc &&
         GetSingleValueInt(PrepareSQL("SELECT COUNT(1) FROM videoversion "
                                      "WHERE idFile = %i AND media_type = '%s' AND itemType = %i",
                                      idFile, NameOf(MEDIA::TYPE::MOVIE).c_str(),
@@ -1257,11 +1258,8 @@ int CVideoDatabase::GetMovieId(const std::string& strFilenameAndPath)
 
     if (idFile < 0)
     {
-      if (URIUtils::IsBDFile(strFilenameAndPath) || URIUtils::IsDiscImage(strFilenameAndPath))
-      {
+      if (isDisc)
         strPath = URIUtils::GetBlurayPlaylistPath(strFilenameAndPath);
-        isDisc = true;
-      }
       else
       {
         std::string strFile;

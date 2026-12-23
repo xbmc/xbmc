@@ -1460,6 +1460,13 @@ public:
   void ReplaceMovie(int idMovie) { m_replacedMovie = idMovie; }
 
   /*!
+   \brief Have GetMovieId() find a disc by its own file alone, not by the playlists on it.
+   A refresh removes a movie stored as the disc before it adds it again, and would otherwise find
+   another movie by them.
+   */
+  void FindDiscByFileAlone(const std::string& disc) { m_discFoundByFileAlone = disc; }
+
+  /*!
    \brief The movie whose files lie in a folder or below it, other than below excludedFolder.
    Files on a disc or in an archive in the folder count too.
    \return the movie, or -1 if there is none or more than one
@@ -1739,6 +1746,7 @@ private:
 
   bool m_announceFileChanges{true};
   int m_replacedMovie{-1};
+  std::string m_discFoundByFileAlone;
 
   /*! \brief Helper to get a database id given a query.
    Returns an integer, -1 if not found, and greater than 0 if found.
