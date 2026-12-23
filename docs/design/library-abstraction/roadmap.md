@@ -4,6 +4,14 @@ The order of the phases is a proposal. It may change depending on what the proof
 
 ## Prerequisites
 
+### Phase 0: playing a part of a source
+
+Independent of everything else here; its testing and discussion can happen while the library work goes on.
+
+- **0.1** Players get the part of a source to play in one way: a start and an end time, or an index. CUE tracks and audiobook chapters (start and end offsets) and Blu-ray playlists (an index) move to it. A player says which parts it can play; Kodi doesn't play an item whose part the player can't play
+- **0.2** VideoPlayer plays a part given by times, as PAPlayer does for a CUE track: playback starts at the start and stops at the end, and the time shown, seeking, chapters and progress are within the part. It also starts a DVD at a title given by an index
+- **0.3** The local databases fill it: an episode in a file that holds several gets its start and end, an episode on a disc its playlist. The scanner stores them; the episode bookmarks and playlist paths of existing databases are read as parts. This is a change to the video database and its scanner, for the maintainers of the video library: where an episode's end comes from when only its start is known, and how a resume point a file's episodes share today is split among them
+
 ### Phase 1: item capabilities
 
 Library features were gated by ad-hoc checks in dialogs, context menus and skins (`DBID` / `DBType` / `IsPlugin`). One resolver answers this instead; backends later become one more origin in it. Plugin listings that set a database id can no longer edit the library item that id belongs to.

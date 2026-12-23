@@ -153,8 +153,10 @@ Below a variant, **sources** tell where it is played from: a file, a stream, a d
 - A backend describes the one copy it plays for each item or variant. Copies that a user tells apart are variants. Different ways of delivering one copy are playback options.
 - A variant has several sources only when Kodi folds duplicates: the same content exists locally and on a server, or on two servers. Kodi then builds one source per member, each with its owner, and picks one when playback starts, by availability or by preference.
 - The parts of a stack aren't several sources. They are ordered parts of one source, and all of them are needed for one playback.
-- **A locator says which part of a source an item is**, when the item isn't the whole source. It is a start and an end time (an episode in a file that holds several episodes, a song in an audio file split by a CUE sheet), or a disc playlist or title (an episode on a Blu-ray or DVD image or folder). Several items can share one source with different locators.
-- The locator belongs to the item, not to the way the source is delivered. So it comes with the source description in the listing, and not with the playback options that resolving the source returns. Kodi applies the locator to whichever playback option it plays, with its existing chain: start and end times as it does for CUE sheets and files holding several episodes, and the playlist or title as it does for Blu-ray and DVD playlists.
+- **A locator says which part of a source an item is**, when the item isn't the whole source. It is a start and an end time (an episode in a file that holds several episodes, a song in an audio file split by a CUE sheet), or an index, the number of a part the source itself counts (a playlist of a Blu-ray, a title of a DVD). Several items can share one source with different locators.
+- The locator belongs to the item, not to the way the source is delivered. So it comes with the source description in the listing, and not with the playback options that resolving the source returns. Kodi gives it to the player together with the playback option it plays.
+- The player plays only the part. As for a track of a CUE sheet, playback starts at the start and stops at the end, and the time shown, seeking and the item's progress are within the part: a resume point of an episode is counted from the episode's start, not from the file's.
+- A player that can't play a part isn't used for an item with a locator. If no player can play it, Kodi doesn't play the item, rather than playing the whole source: otherwise the progress it saves would be the file's, not the item's, and would be wrong for the backend.
 
 ```mermaid
 flowchart TB
@@ -281,7 +283,7 @@ box set ──child──▶ album ──child──▶ song: 4th movement (reco
                                         └── person: conductor, orchestra
 ```
 
-Works are optional. Most backends know only recordings and releases, so the model doesn't require the layers above them. A backend that knows works, for example from MusicBrainz work ids, gives them as nodes of the type `work`, with their parts as holders and their recordings as related links. Kodi's own type `work` and the related types `recordingof`, `arrangementof` and `basedon` would be declared when a backend gives works. Works also help when folding duplicates (6.6): two recordings of the same work from different backends are related through the work's external id, without being folded into one item, because they are different recordings.
+Works are optional. Most backends know only recordings and releases, so the model doesn't require the layers above them. A backend that knows works, for example from MusicBrainz work ids, gives them as nodes of the type `work`, with their parts as holders and their recordings as related links. Kodi's own type `work` and the related types `recordingof`, `arrangementof` and `basedon` would be declared when a backend gives works. Works also help when folding duplicates: two recordings of the same work from different backends are related through the work's external id, without being folded into one item, because they are different recordings.
 
 **Resolving relations**
 
@@ -434,7 +436,7 @@ For local sources the listing gives the URL. For remote sources the owner resolv
 | Property | Value | Description |
 |---|---|---|
 | start, end | time, optional | the part of a file the item is, such as one episode of a file that holds several, or a song of a file split by a CUE sheet |
-| playlist or title | number, optional | the part of a disc the item is, such as an episode on a Blu-ray or DVD image or folder |
+| index | number, optional | the number of the part the item is, as the source counts its parts: a playlist of a Blu-ray, a title of a DVD, each in an image or a folder |
 
 ### Category
 
