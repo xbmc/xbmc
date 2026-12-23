@@ -1014,7 +1014,8 @@ int URIUtils::GetDiscTitleFromPath(const std::string& path)
 {
   if (IsProtocol(path, "dvd") && IsDiscUrl(path))
   {
-    CRegExp regex{true, CRegExp::autoUtf8, R"(^title\/(\d{2})$)"};
+    // The first title is 1
+    CRegExp regex{true, CRegExp::autoUtf8, R"(^title\/(?!00)(\d{2})$)"};
     return regex.RegFind(CURL(path).GetFileName()) != -1 ? std::stoi(regex.GetMatch(1)) : -1;
   }
   return GetBlurayPlaylistFromPath(path);

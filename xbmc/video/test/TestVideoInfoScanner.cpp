@@ -1548,6 +1548,82 @@ TEST_F(TestVideoInfoScanner, AMovieWithAnNfoIsItsDvd)
   EXPECT_EQ(disc, tag.m_strFileNameAndPath);
 }
 
+// An nfo can say which title of a dvd its movie is, as an exported one does
+TEST_F(TestVideoInfoScanner, AnNfoNamesTheTitleOfADvd)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  File(folder, "movie.nfo", "<movie><title>Film</title><playlist>2</playlist></movie>");
+  const std::string disc{DvdRip(folder, {{100}, {95}})};
+
+  Scan();
+
+  EXPECT_EQ(1, CountMovies());
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetMovieId(disc)));
+  EXPECT_EQ(URIUtils::GetDiscTitlePath(disc, 2), tag.m_strFileNameAndPath);
+  ASSERT_TRUE(m_db.GetStreamDetails(tag));
+  EXPECT_EQ(95 * 60, tag.m_streamDetails.GetVideoDuration());
+}
+
+// As that of a bluray the dvd has taken the place of
+TEST_F(TestVideoInfoScanner, AnNfoNamingATitleNoDvdCanHaveIsOfTheDvd)
+{
+  for (const std::string playlist : {"0", "800"})
+  {
+    const std::string folder{Folder(m_root, "Film " + playlist)};
+    File(folder, "movie.nfo",
+         "<movie><title>Film</title><playlist>" + playlist + "</playlist></movie>");
+    const std::string disc{DvdRip(folder, {{100}})};
+
+    Scan();
+
+    CVideoInfoTag tag;
+    ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetMovieId(disc)));
+    EXPECT_EQ(disc, tag.m_strFileNameAndPath);
+  }
+}
+
+// Neither has a file of its own then, so the second doesn't take that of the first
+TEST_F(TestVideoInfoScanner, AnNfoEntryNamingATitleNoDvdCanHaveIsSkipped)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string disc{DvdRip(folder, {{100}, {20}})};
+  File(URIUtils::GetDirectory(disc), "VIDEO_TS.nfo",
+       "<movies><movie><title>Film</title><playlist>800</playlist></movie>"
+       "<movie><title>Film</title><playlist>805</playlist>"
+       "<videoassettitle>Extra</videoassettitle><videoassettype>2</videoassettype></movie>"
+       "</movies>");
+
+  Scan();
+
+  ASSERT_EQ(1, CountMovies());
+  EXPECT_EQ(0, CountExtras());
+  EXPECT_EQ(m_db.GetSingleValueInt("SELECT idMovie FROM movie"), m_db.GetMovieId(disc));
+  EXPECT_EQ(VideoAssetType::VERSION, m_db.GetVideoVersionInfo(disc).m_assetType);
+}
+
+// The versions an nfo holds of a movie on one dvd are its titles
+TEST_F(TestVideoInfoScanner, TheVersionsAnNfoNamesOfADvdAreItsTitles)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string disc{DvdRip(folder, {{100}, {95}})};
+  File(URIUtils::GetDirectory(disc), "VIDEO_TS.nfo",
+       "<movies><movie><title>Film</title><playlist>2</playlist>"
+       "<hasvideoversions>true</hasvideoversions></movie>"
+       "<movie><title>Film</title><playlist>1</playlist>"
+       "<videoassettitle>Extended</videoassettitle></movie></movies>");
+
+  Scan();
+
+  ASSERT_EQ(1, CountMovies());
+  const int idMovie{m_db.GetSingleValueInt("SELECT idMovie FROM movie")};
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idMovie));
+  EXPECT_EQ(URIUtils::GetDiscTitlePath(disc, 2), tag.m_strFileNameAndPath);
+  EXPECT_EQ(idMovie, m_db.GetMovieId(URIUtils::GetDiscTitlePath(disc, 1)));
+  EXPECT_EQ(2, m_db.GetSingleValueInt("SELECT COUNT(*) FROM videoversion"));
+}
+
 TEST_F(TestVideoInfoScanner, AFolderHoldingANomediaFileIsSkipped)
 {
   const std::string folder{Folder(m_root, "Film (2010)")};

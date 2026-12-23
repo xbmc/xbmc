@@ -1959,6 +1959,18 @@ CVideoInfoScanner::~CVideoInfoScanner()
           tag->m_fanart.Clear();
         }
 
+        // An entry with a playlist that no title of a dvd can be, as in the nfo of a bluray the dvd
+        // has taken the place of, would be left with the file of the entry before it
+        if (const int playlist{loader->GetBlurayPlaylist()};
+            playlist > -1 && stackPath.empty() &&
+            !::UTILS::DISCS::GetDiscUrl(item.GetDynPath()).empty() &&
+            ::UTILS::DISCS::GetDiscTitleUrl(item.GetDynPath(), playlist).empty())
+        {
+          CLog::LogF(LOGDEBUG, "Entry {} of the nfo of {} names no title it can have - skipped",
+                     index, CURL::GetRedacted(item.GetDynPath()));
+          continue;
+        }
+
         // A <playlist> nfo element identifies the disc playlist the info belongs to.
         // The item is reused for every entry, so a version without one must not inherit the
         // playlist of the entry before it
@@ -2608,11 +2620,14 @@ CVideoInfoScanner::~CVideoInfoScanner()
     // The versions loop in RetrieveInfoForMovie() reuses one item for every <movie> in the nfo, so
     // the dynpath may still hold the previous version's playlist.
     if (playlist > -1 &&
-        (::UTILS::DISCS::IsBlurayDiscImage(path) || URIUtils::IsBDFile(path) ||
-         (URIUtils::IsBlurayPath(path) && URIUtils::GetBlurayPlaylistFromPath(path) != playlist)))
+        (UTILS::IsUnresolvedDisc(*pItem) ||
+         (URIUtils::IsDiscUrl(path) && URIUtils::GetDiscTitleFromPath(path) != playlist)))
     {
-      path = URIUtils::GetBlurayPlaylistPath(path, playlist);
-      pItem->SetDynPath(path);
+      if (const std::string title{::UTILS::DISCS::GetDiscTitleUrl(path, playlist)}; !title.empty())
+      {
+        path = title;
+        pItem->SetDynPath(path);
+      }
     }
 
     // The edition that an nfo gives a movie refreshed in place. Reading the playlist below calls

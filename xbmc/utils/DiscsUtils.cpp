@@ -109,6 +109,16 @@ UTILS::DISCS::DiscType UTILS::DISCS::GetDiscImageType(const std::string& path)
   return DiscType::UNKNOWN;
 }
 
+std::string UTILS::DISCS::GetDiscTitleUrl(const std::string& path, int title)
+{
+  const std::string disc{GetDiscUrl(path)};
+  if (disc.empty() || title < 0)
+    return {};
+
+  const std::string url{URIUtils::GetDiscTitlePath(disc, title)};
+  return URIUtils::GetDiscTitleFromPath(url) == title ? url : std::string{};
+}
+
 std::string UTILS::DISCS::GetDiscUrl(const std::string& path)
 {
   if (!URIUtils::IsDiscImage(path))

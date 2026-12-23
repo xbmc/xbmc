@@ -67,6 +67,25 @@ TEST(TestDiscsUtils, TheUrlOfADiscNamesTheTypeOfDisc)
     EXPECT_EQ("", GetDiscUrl(path)) << path;
 }
 
+TEST(TestDiscsUtils, GetDiscTitleUrlOnlyOfATitleTheDiscCanHave)
+{
+  using ::UTILS::DISCS::GetDiscTitleUrl;
+
+  const std::string dvd{"/movies/Film/VIDEO_TS/VIDEO_TS.IFO"};
+  EXPECT_EQ(URIUtils::GetDiscTitlePath(dvd, 2), GetDiscTitleUrl(dvd, 2));
+  EXPECT_EQ(URIUtils::GetDiscTitlePath(dvd, 2),
+            GetDiscTitleUrl(URIUtils::GetDiscTitlePath(dvd, 5), 2));
+  for (const int title : {-1, 0, 100, 800})
+    EXPECT_EQ("", GetDiscTitleUrl(dvd, title)) << title;
+
+  const std::string bluray{"/movies/Film/BDMV/index.bdmv"};
+  EXPECT_EQ(URIUtils::GetDiscTitlePath(bluray, 0), GetDiscTitleUrl(bluray, 0));
+  EXPECT_EQ(URIUtils::GetDiscTitlePath(bluray, 800), GetDiscTitleUrl(bluray, 800));
+  EXPECT_EQ("", GetDiscTitleUrl(bluray, -1));
+
+  EXPECT_EQ("", GetDiscTitleUrl("/movies/Film.mkv", 1));
+}
+
 // An image is probed for a bluray first, so a dvd's is probed for every file a disc may have
 TEST(TestDiscsUtils, ADvdImageIsMountedOnceToBeProbed)
 {

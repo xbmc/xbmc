@@ -561,6 +561,7 @@ TEST(TestURIUtilsDiscPaths, GetDiscTitleFromPathOfADvd)
                     "dvd://udf%3a%2f%2f%252fsomepath%252fpath%252fmovie.iso%2f/title/12"));
 
   EXPECT_EQ(-1, URIUtils::GetDiscTitleFromPath("dvd://%2fsomepath%2fpath%2f/title/"));
+  EXPECT_EQ(-1, URIUtils::GetDiscTitleFromPath("dvd://%2fsomepath%2fpath%2f/title/00"));
   EXPECT_EQ(-1, URIUtils::GetDiscTitleFromPath("dvd://%2fsomepath%2fpath%2f/menu"));
   EXPECT_EQ(-1, URIUtils::GetDiscTitleFromPath("dvd://%2fsomepath%2fpath%2f/root/titles"));
   EXPECT_EQ(-1, URIUtils::GetDiscTitleFromPath("dvd://%2fsomepath%2fpath%2f/root/episode/3/04"));

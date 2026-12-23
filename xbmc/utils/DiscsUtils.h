@@ -65,6 +65,15 @@ DiscInfo ProbeDVDDiscInfo(const std::string& mediaPath);
 */
 DiscType GetDiscImageType(const std::string& path);
 
+/*! \brief Get the disc url of a title of the disc that a path is on, by its number.
+    \param path The path of a disc's file, or a disc url
+    \param title The number of a dvd's title, or of a bluray's playlist
+    \return the url, which is empty if there is no such disc, or it can't have a title so numbered: a
+    dvd's are 1 to 99, while an nfo may be that of a bluray it has taken the place of
+    \sa GetDiscUrl
+*/
+std::string GetDiscTitleUrl(const std::string& path, int title);
+
 /*! \brief Get the url of the disc that a path is on, whose titles or playlists can be listed and
     played. An image is probed for the type of disc it holds.
     \param path The path of a disc's file, or a disc url

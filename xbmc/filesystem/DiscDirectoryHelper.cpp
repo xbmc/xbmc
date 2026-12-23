@@ -4997,17 +4997,15 @@ bool CDiscDirectoryHelper::ReadResolvedPlaylist(CFileItem& item)
 
   // The nfo's choice wins over the stored path. Reading the stored playlist first would overwrite
   // the nfo's with its own and leave nothing for AddVideo() to redirect.
-  const int wanted{PlaylistFromNfo(item, playlist)};
-  const std::string wantedPath{wanted == playlist ? path
-                                                  : URIUtils::GetDiscTitlePath(path, wanted)};
+  const std::string nfoPath{UTILS::DISCS::GetDiscTitleUrl(path, PlaylistFromNfo(item, playlist))};
+  const std::string& wantedPath{nfoPath.empty() ? path : nfoPath};
 
   CFileItemList playlistItems;
   if (!GetItems(playlistItems, wantedPath, true))
     return false;
 
   ApplyPlaylistDetails(item, *playlistItems[0]);
-  CLog::LogF(LOGDEBUG, "Read the details of playlist {} for {}", wanted,
-             CURL::GetRedacted(wantedPath));
+  CLog::LogF(LOGDEBUG, "Read the details of {}", CURL::GetRedacted(wantedPath));
   return true;
 }
 
