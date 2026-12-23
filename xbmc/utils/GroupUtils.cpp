@@ -78,6 +78,8 @@ bool GroupUtils::Group(GroupBy groupBy, const std::string &baseDir, const CFileI
       if (videoUrl.FromString(basePath))
       {
         videoUrl.AddOptions((*set->second.begin())->GetURL().GetOptions());
+        // A movie listed as one of its versions doesn't make the set one of versions
+        videoUrl.RemoveOption("assetType");
         basePath = videoUrl.ToString();
       }
 

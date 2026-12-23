@@ -8,6 +8,7 @@
 
 #include "FileItem.h"
 #include "FileItemList.h"
+#include "URL.h"
 #include "media/MediaType.h"
 #include "utils/GroupUtils.h"
 #include "utils/SortUtils.h"
@@ -65,6 +66,27 @@ TEST(TestGroupUtils, GroupBySetCarriesSetSortTitle)
   // the grouped set item is what the library list sorts, so it must carry the set's sort title
   EXPECT_EQ(sets[0]->GetVideoInfoTag()->m_strTitle, "The Lord of the Rings Collection");
   EXPECT_EQ(sets[0]->GetVideoInfoTag()->m_strSortTitle, "Lord of the Rings, The");
+}
+
+// With versions flattened the movies are listed as versions, by paths that say so. The set's path
+// lists movies.
+TEST(TestGroupUtils, GroupBySetOfFlattenedVersionsIsASetOfMovies)
+{
+  CFileItemList items;
+  for (const std::string path : {"videodb://movies/genres/5/1/1/10?assetType=1&genreid=5",
+                                 "videodb://movies/genres/5/1/1/11?assetType=1&genreid=5"})
+  {
+    const auto movie{MakeMovieInSet("A Movie", 3, "A Set", "")};
+    items.Add(std::make_shared<CFileItem>(*movie, path));
+  }
+
+  CFileItemList sets;
+  ASSERT_TRUE(GroupUtils::Group(GroupBySet, "videodb://movies/sets/", items, sets));
+  ASSERT_EQ(sets.Size(), 1);
+
+  const CURL url{sets[0]->GetURL()};
+  EXPECT_FALSE(url.HasOption("assetType"));
+  EXPECT_EQ("5", url.GetOption("genreid"));
 }
 
 TEST(TestGroupUtils, GroupBySetWithoutSortTitleLeavesItEmpty)
