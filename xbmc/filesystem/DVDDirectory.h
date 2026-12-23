@@ -32,6 +32,9 @@ private:
   //! Playing the disc from its start, as its menu is reached, needs nothing of it
   bool HasMenuSupport() override { return true; }
   std::vector<unsigned int> GetTitlePlaylists(const PlaylistMap& playlists) override;
+  std::vector<unsigned int> GetVersions(const std::vector<unsigned int>& titles,
+                                        const PlaylistMap& playlists,
+                                        const ClipMap& clips) override;
   bool ListPath(CFileItemList& items) override;
 
   //! \brief Read every title of the disc's title table.

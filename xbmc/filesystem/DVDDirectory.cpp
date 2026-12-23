@@ -62,6 +62,13 @@ std::vector<unsigned int> CDVDDirectory::GetTitlePlaylists(const PlaylistMap& pl
   return {titles.begin(), titles.end()};
 }
 
+std::vector<unsigned int> CDVDDirectory::GetVersions(const std::vector<unsigned int>& titles,
+                                                     const PlaylistMap& playlists,
+                                                     const ClipMap& clips)
+{
+  return DVD::GetVersions(titles, playlists, clips);
+}
+
 bool CDVDDirectory::ListPath(CFileItemList& items)
 {
   const int number{URIUtils::GetDiscTitleFromPath(m_url.Get())};

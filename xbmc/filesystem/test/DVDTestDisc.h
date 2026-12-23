@@ -130,6 +130,17 @@ inline ChainEntry OneCell(unsigned int title, unsigned int vobId, uint32_t time)
           .subpictures = {0x80000000}};
 }
 
+//! A chain of these cells, each a chapter of its own, playing the same streams
+inline ChainEntry EachCell(unsigned int title, const std::vector<CellEntry>& cells, uint32_t time)
+{
+  ChainEntry chain{OneCell(title, 0, time)};
+  chain.programs.clear();
+  chain.cells = cells;
+  for (unsigned int cell = 1; cell <= cells.size(); ++cell)
+    chain.programs.emplace_back(cell);
+  return chain;
+}
+
 //! A program chain, its program map, cell playback and cell position tables following it
 inline Bytes ProgramChainBytes(const ChainEntry& chain)
 {

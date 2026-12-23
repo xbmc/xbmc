@@ -15,6 +15,7 @@
 
 namespace XFILE
 {
+struct ClipInfo;
 struct PlaylistInformation;
 
 namespace DVD
@@ -102,5 +103,22 @@ std::vector<PlaylistInformation> ConvertTitles(const DiscInformation& disc);
  movie, offer the same streams, and have the same chapters starting at about the same times.
  */
 void RemoveAspectCopies(std::vector<PlaylistInformation>& titles);
+
+/*!
+ \brief Tell which titles are versions of a movie, for a scan to store without asking.
+
+ Unlike a Blu-ray's, a DVD's extras have the resolution and languages of its movie, so a title nearly
+ as long can as well be a documentary or another film. The versions on one side of a DVD play the
+ same video but for the scenes they differ in, so one has to play most of the movie's, in order.
+ That also leaves out the titles a copy protection adds, which play the movie's cells in disorder.
+ \param titles the numbers of those that may be the movie, which is the first
+ \param information of the disc's titles, by number
+ \param clips those the titles play, by number
+ \return the movie and its versions, in the order given
+ */
+std::vector<unsigned int> GetVersions(
+    const std::vector<unsigned int>& titles,
+    const std::map<unsigned int, PlaylistInformation>& information,
+    const std::map<unsigned int, ClipInfo>& clips);
 } // namespace DVD
 } // namespace XFILE

@@ -114,6 +114,30 @@ TEST_F(TestDVDDirectory, TitlesThatAreNoneOfTheirOwnAreLeftOut)
   EXPECT_EQ(Titles({3}), List("root/extras/titles"));
 }
 
+// The longer cut of a movie, the shorter one, and a documentary as long
+TEST_F(TestDVDDirectory, OnlyACutOfTheMovieIsAVersionToStore)
+{
+  const uint32_t half{Time(0, 45, 0, 0)};
+  const uint32_t scene{Time(0, 4, 0, 0)};
+  const CellEntry first{.time = half, .vobId = 1, .cellId = 1};
+  const CellEntry added{.time = scene, .vobId = 2, .cellId = 1};
+  const CellEntry second{.time = half, .vobId = 1, .cellId = 2};
+  const CellEntry otherFirst{.time = half, .vobId = 3, .cellId = 1};
+  const CellEntry otherSecond{.time = half, .vobId = 3, .cellId = 2};
+  WriteDisc(
+      {{"VIDEO_TS.IFO", VideoManagerIfo(1, {{1, 1, 3}, {1, 2, 2}, {1, 3, 2}})},
+       {"VTS_01_0.IFO", TitleSetIfo({{{1, 1}, {1, 2}, {1, 3}}, {{2, 1}, {2, 2}}, {{3, 1}, {3, 2}}},
+                                    {EachCell(1, {first, added, second}, Time(1, 34, 0, 0)),
+                                     EachCell(2, {first, second}, Time(1, 30, 0, 0)),
+                                     EachCell(3, {otherFirst, otherSecond}, Time(1, 30, 0, 0))})}});
+
+  EXPECT_EQ(Titles({1, 2}), List("root/main/all"));
+  EXPECT_TRUE(m_listed);
+  EXPECT_EQ(Titles({1}), List("root/main"));
+  // Any is there for the user to choose
+  EXPECT_EQ(Titles({1, 2, 3}), List("root/titles/all"));
+}
+
 TEST_F(TestDVDDirectory, ATitleIsListedByItsNumber)
 {
   EXPECT_EQ(Titles({3}), List("title/03"));

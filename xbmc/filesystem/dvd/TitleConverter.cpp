@@ -29,6 +29,7 @@
 #include <fmt/ranges.h>
 
 using namespace KODI::LANGUAGE;
+using namespace std::chrono_literals;
 
 namespace XFILE::DVD
 {
@@ -334,6 +335,39 @@ bool IsAspectCopy(const PlaylistInformation& copy, const PlaylistInformation& or
          // A title of a single chapter has nothing to tell it apart from another as long
          copy.chapters.size() > 1 && std::ranges::equal(copy.chapters, original.chapters, areClose);
 }
+
+// More than any disc has room to make of a movie. A copy protection adds dozens of titles.
+constexpr size_t MAX_VERSIONS{5};
+
+//! The clips of a title that another plays too, in the order played. One shorter than a second is
+//! filler, which titles having nothing else in common can share.
+std::vector<unsigned int> GetSharedClips(const PlaylistInformation& title,
+                                         const PlaylistInformation& other,
+                                         const ClipMap& clips)
+{
+  std::vector<unsigned int> shared;
+  std::ranges::copy_if(title.clips, std::back_inserter(shared),
+                       [&other, &clips](unsigned int clip)
+                       {
+                         return clips.at(clip).duration >= 1s &&
+                                std::ranges::find(other.clips, clip) != other.clips.end();
+                       });
+  return shared;
+}
+
+bool IsVersion(const PlaylistInformation& title,
+               const PlaylistInformation& movie,
+               const ClipMap& clips)
+{
+  const std::vector<unsigned int> shared{GetSharedClips(movie, title, clips)};
+  if (shared != GetSharedClips(title, movie, clips))
+    return false;
+
+  std::chrono::milliseconds duration{0};
+  for (const unsigned int clip : shared)
+    duration += clips.at(clip).duration;
+  return duration >= movie.duration * MAIN_TITLE_LENGTH_PERCENT / 100;
+}
 } // namespace
 
 std::vector<unsigned int> GetProgramChains(const TitleSet& titleSet, const Title& title)
@@ -471,5 +505,49 @@ void RemoveAspectCopies(std::vector<PlaylistInformation>& titles)
   }
   std::erase_if(titles, [&copies](const PlaylistInformation& title)
                 { return copies.contains(title.playlist); });
+}
+
+std::vector<unsigned int> GetVersions(
+    const std::vector<unsigned int>& titles,
+    const std::map<unsigned int, PlaylistInformation>& information,
+    const std::map<unsigned int, ClipInfo>& clips)
+{
+  std::vector<unsigned int> versions;
+  for (const unsigned int number : titles)
+  {
+    const PlaylistInformation& title{information.at(number)};
+    if (!versions.empty() && !IsVersion(title, information.at(versions.front()), clips))
+    {
+      CLog::LogF(LOGDEBUG,
+                 "Title {} doesn't play enough of title {} in order to be a version of it", number,
+                 versions.front());
+      continue;
+    }
+
+    // With no more than a logo between them, only a stream the other lacks makes it worth having
+    const auto same{std::ranges::find_if(
+        versions,
+        [&title, &information](unsigned int version)
+        {
+          const PlaylistInformation& other{information.at(version)};
+          return std::chrono::abs(title.duration - other.duration) <=
+                     MOVIE_EQUAL_LENGTH_TOLERANCE &&
+                 std::ranges::includes(other.presentedStreams, title.presentedStreams);
+        })};
+    if (same != versions.end())
+    {
+      CLog::LogF(LOGDEBUG, "Title {} is title {} again", number, *same);
+      continue;
+    }
+    versions.emplace_back(number);
+  }
+
+  if (versions.size() > MAX_VERSIONS)
+  {
+    CLog::LogF(LOGDEBUG, "Titles {} are too many to be versions, so only the first is taken",
+               fmt::join(versions, ", "));
+    versions.resize(1);
+  }
+  return versions;
 }
 } // namespace XFILE::DVD

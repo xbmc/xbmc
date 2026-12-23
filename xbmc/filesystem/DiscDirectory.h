@@ -92,6 +92,20 @@ protected:
    */
   virtual std::vector<unsigned int> GetTitlePlaylists(const PlaylistMap& playlists) = 0;
 
+  /*!
+   \brief Tell which playlists are versions of the movie, to be stored without asking.
+   \param titles those that may be, the first of which is the movie
+   \param playlists those on the disc that may be a movie or episode
+   \param clips those the playlists play
+   \return the movie and its versions, in the order given
+   */
+  virtual std::vector<unsigned int> GetVersions(const std::vector<unsigned int>& titles,
+                                                const PlaylistMap& playlists,
+                                                const ClipMap& clips)
+  {
+    return titles;
+  }
+
   //! \brief List a path of the disc that is not below root/, eg. one of its playlists.
   virtual bool ListPath(CFileItemList& items) = 0;
 
@@ -135,6 +149,9 @@ private:
    \return true if any playlist remains
    */
   static bool FilterPlaylists(std::vector<PlaylistInformation>& playlists);
+
+  //! \brief Leave only the movie and its versions of the items found for it.
+  void KeepVersions(CFileItemList& items, const PlaylistMap& playlists, const ClipMap& clips);
 
   /*!
    \brief Record a playlist and how it and its clips reference one another.

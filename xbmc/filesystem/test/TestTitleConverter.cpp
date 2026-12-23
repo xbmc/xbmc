@@ -454,3 +454,84 @@ TEST(TestTitleConverter, ShortTitlesAndThoseOfOneChapterAreNotTakenForCopies)
   wide.duration = narrow.duration = 2min;
   EXPECT_EQ(Clips({1, 2}), TitlesLeft(wide, narrow));
 }
+
+namespace
+{
+//! Titles made of clips, given as the clip's number and its length in seconds
+using TitleClips = std::vector<std::pair<unsigned int, int>>;
+
+//! The titles taken for versions of the first, of titles numbered from 1 that play these clips, all
+//! with the same streams
+std::vector<unsigned int> Versions(
+    const std::vector<TitleClips>& titles,
+    const std::map<unsigned int, std::set<unsigned int>>& streams = {})
+{
+  PlaylistMap information;
+  ClipMap clipMap;
+  std::vector<unsigned int> numbers;
+  for (const TitleClips& clips : titles)
+  {
+    const unsigned int number{numbers.emplace_back(static_cast<unsigned int>(numbers.size() + 1))};
+    PlaylistInformation& title{information[number]};
+    title.playlist = number;
+    title.presentedStreams = streams.contains(number) ? streams.at(number) : std::set{0x80u};
+    for (const auto& [clip, seconds] : clips)
+    {
+      title.clips.emplace_back(clip);
+      clipMap[clip].duration = std::chrono::seconds{seconds};
+      title.duration += std::chrono::seconds{seconds};
+    }
+  }
+  return GetVersions(numbers, information, clipMap);
+}
+} // namespace
+
+// The scenes the cuts differ in are cells of their own, and the rest are played by both
+TEST(TestTitleConverter, TheCutsOfAMovieAreVersions)
+{
+  // Each scene added to the shorter cut
+  EXPECT_EQ(Clips({1, 2}), Versions({{{1, 2400}, {2, 180}, {3, 2400}, {4, 90}, {5, 1200}},
+                                     {{1, 2400}, {3, 2400}, {5, 1200}}}));
+
+  // An ending of their own
+  EXPECT_EQ(Clips({1, 2}), Versions({{{1, 5400}, {2, 600}}, {{1, 5400}, {3, 480}}}));
+}
+
+// Example The Great War - Air, Land and Sea Technology UK DVD, of three programmes about as long
+TEST(TestTitleConverter, AnotherProgrammeAsLongIsNoVersion)
+{
+  EXPECT_EQ(Clips({1}), Versions({{{4, 2919}, {2, 0}}, {{3, 2880}, {2, 0}}, {{1, 2774}, {2, 0}}}));
+}
+
+// Example Dad's Army S00 UK DVD, with a title playing two of the others
+TEST(TestTitleConverter, APartOfAMovieIsNoVersion)
+{
+  EXPECT_EQ(Clips({1}),
+            Versions({{{4, 2358}, {6, 1801}, {5, 0}}, {{4, 2358}, {5, 0}}, {{6, 1801}, {5, 0}}}));
+}
+
+TEST(TestTitleConverter, AMoviePlayedInDisorderIsNoVersion)
+{
+  EXPECT_EQ(Clips({1}), Versions({{{1, 1800}, {2, 1800}, {3, 1800}},
+                                  {{2, 1800}, {1, 1800}, {3, 1800}},
+                                  {{1, 1800}, {2, 1800}, {3, 1800}, {2, 1800}}}));
+}
+
+TEST(TestTitleConverter, AMovieWithAnotherLogoIsAVersionOnlyForItsStreams)
+{
+  const std::vector<TitleClips> titles{{{1, 8}, {2, 5400}}, {{2, 5400}}};
+  EXPECT_EQ(Clips({1}), Versions(titles));
+  EXPECT_EQ(Clips({1}), Versions(titles, {{1, {0x80, 0x81}}, {2, {0x81}}}));
+  EXPECT_EQ(Clips({1, 2}), Versions(titles, {{1, {0x80}}, {2, {0x81}}}));
+}
+
+TEST(TestTitleConverter, DozensOfVersionsAreNone)
+{
+  std::vector<TitleClips> titles;
+  for (unsigned int title = 0; title < 5; ++title)
+    titles.push_back({{1, 5400}, {title + 2, 600 - 60 * static_cast<int>(title)}});
+  EXPECT_EQ(Clips({1, 2, 3, 4, 5}), Versions(titles));
+
+  titles.push_back({{1, 5400}, {7, 300}});
+  EXPECT_EQ(Clips({1}), Versions(titles));
+}

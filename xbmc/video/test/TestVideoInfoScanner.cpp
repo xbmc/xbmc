@@ -68,7 +68,6 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <numeric>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -547,30 +546,52 @@ protected:
   static std::string DvdRip(const std::string& folder,
                             const std::vector<std::vector<unsigned int>>& titles)
   {
+    std::vector<std::vector<Scene>> scenes;
+    for (const auto& lengths : titles)
+    {
+      auto& title{scenes.emplace_back()};
+      for (const unsigned int minutes : lengths)
+        title.push_back({.number = static_cast<unsigned int>(scenes.size() * 100 + title.size()),
+                         .minutes = minutes});
+    }
+    return DvdRipOfScenes(folder, scenes);
+  }
+
+  //! A part of a dvd's title, which is on the disc once however many titles play it
+  struct Scene
+  {
+    unsigned int number;
+    unsigned int minutes;
+  };
+
+  //! A dvd folder rip that can be read, whose titles play these scenes, each a chapter
+  //! \return the rip's VIDEO_TS.IFO
+  static std::string DvdRipOfScenes(const std::string& folder,
+                                    const std::vector<std::vector<Scene>>& titles)
+  {
     using namespace XFILE::DVD::TEST;
     std::vector<TitleEntry> entries;
     std::vector<std::vector<std::pair<unsigned int, unsigned int>>> chapters;
     std::vector<ChainEntry> chains;
     const auto time{[](unsigned int minutes) { return Time(minutes / 60, minutes % 60, 0, 0); }};
-    for (const auto& lengths : titles)
+    for (const auto& scenes : titles)
     {
       const auto title{static_cast<unsigned int>(entries.size() + 1)};
       entries.push_back({.titleSet = 1,
                          .titleSetTitle = title,
-                         .chapters = static_cast<unsigned int>(lengths.size())});
-      ChainEntry chain{
-          OneCell(title, title, time(std::accumulate(lengths.begin(), lengths.end(), 0u)))};
-      chain.programs.clear();
-      chain.cells.clear();
+                         .chapters = static_cast<unsigned int>(scenes.size())});
+      unsigned int length{0};
+      std::vector<CellEntry> cells;
       auto& parts{chapters.emplace_back()};
-      for (const unsigned int minutes : lengths)
+      for (const Scene& scene : scenes)
       {
-        const auto chapter{static_cast<unsigned int>(parts.size() + 1)};
-        parts.emplace_back(title, chapter);
-        chain.programs.emplace_back(chapter);
-        chain.cells.push_back({.time = time(minutes), .vobId = title, .cellId = chapter});
+        length += scene.minutes;
+        parts.emplace_back(title, static_cast<unsigned int>(parts.size() + 1));
+        cells.push_back({.time = time(scene.minutes),
+                         .vobId = scene.number / 100,
+                         .cellId = scene.number % 100 + 1});
       }
-      chains.push_back(chain);
+      chains.push_back(EachCell(title, cells, time(length)));
     }
 
     const std::string videoTs{Folder(folder, "VIDEO_TS")};
@@ -579,6 +600,13 @@ protected:
     Write(URIUtils::AddFileToFolder(videoTs, "VTS_01_0.IFO"),
           Padded(TitleSetIfo(chapters, chains)));
     return disc;
+  }
+
+  //! A dvd folder rip of a movie's shorter cut, its longer one, and a documentary nearly as long
+  static std::string DvdRipOfCuts(const std::string& folder)
+  {
+    return DvdRipOfScenes(
+        folder, {{{100, 50}, {101, 45}}, {{100, 50}, {200, 5}, {101, 45}}, {{300, 50}, {301, 30}}});
   }
 
   //! What a scan makes of a disc rip in a folder depends on whether its folder was scanned before,
@@ -1517,6 +1545,25 @@ TEST_F(TestVideoInfoScanner, AMovieIsTheMainTitleOfItsDvd)
   Scan();
 
   EXPECT_EQ(1, CountMovies());
+}
+
+// The cuts of a movie on one dvd, which share all but the scenes added to the longer one
+TEST_F(TestVideoInfoScanner, TheCutsOfAMovieOnItsDvdAreItsVersions)
+{
+  UseTestScraper();
+  GroupSimilarVideosAutomatically();
+  FilmFound();
+  const std::string disc{DvdRipOfCuts(Folder(m_root, "Film (2010)"))};
+
+  Scan();
+
+  ASSERT_EQ(1, CountMovies());
+  const int idMovie{m_db.GetSingleValueInt("SELECT idMovie FROM movie")};
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idMovie));
+  EXPECT_EQ(URIUtils::GetDiscTitlePath(disc, 2), tag.m_strFileNameAndPath);
+  EXPECT_EQ(idMovie, m_db.GetMovieId(URIUtils::GetDiscTitlePath(disc, 1)));
+  EXPECT_EQ(2, m_db.GetSingleValueInt("SELECT COUNT(*) FROM videoversion"));
 }
 
 TEST_F(TestVideoInfoScanner, AMovieOnADvdThatCantBeReadIsTheDvd)

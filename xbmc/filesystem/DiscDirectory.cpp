@@ -389,7 +389,7 @@ bool CDiscDirectory::GetDirectory(const CURL& url, CFileItemList& items)
   // These options just return the requested playlist(s) (or nothing if not found)
   //
   // /root/main	                        - get the single main movie playlist only (assumes longest)
-  // /root/main/all                     - get all possible main movie playlists (ie. multiple versions on disc)
+  // /root/main/all                     - get all main movie playlists to store (ie. multiple versions on disc)
   // /root/episode/<season>/<episode>   - get playlists that correspond with S<season>E<episode>
   // /root/episode/all                  - get all episodes
   // /root/extras                       - get the playlists the disc names as extras of the movie
@@ -444,8 +444,11 @@ bool CDiscDirectory::GetDirectory(const CURL& url, CFileItemList& items)
         helper.GetMoviePlaylists(m_url, items, allTitles, GetMainPlaylist(), GetTitle::SINGLE,
                                  clips, playlists);
       else if (file == "root/main/all")
+      {
         helper.GetMoviePlaylists(m_url, items, allTitles, GetMainPlaylist(), GetTitle::MAIN, clips,
                                  playlists);
+        KeepVersions(items, playlists, clips);
+      }
       else
         CLog::LogF(LOGDEBUG, "Invalid path {} for disc playlist parsing", file);
 
@@ -547,6 +550,24 @@ bool CDiscDirectory::GetDirectory(const CURL& url, CFileItemList& items)
   }
 
   return ListPath(items);
+}
+
+void CDiscDirectory::KeepVersions(CFileItemList& items,
+                                  const PlaylistMap& playlists,
+                                  const ClipMap& clips)
+{
+  const auto numberOf{
+      [](const std::shared_ptr<CFileItem>& item)
+      { return static_cast<unsigned int>(URIUtils::GetDiscTitleFromPath(item->GetPath())); }};
+  std::vector<unsigned int> titles;
+  std::ranges::transform(items, std::back_inserter(titles), numberOf);
+
+  const std::vector<unsigned int> versions{GetVersions(titles, playlists, clips)};
+  for (int i = items.Size() - 1; i >= 0; --i)
+  {
+    if (std::ranges::find(versions, numberOf(items[i])) == versions.end())
+      items.Remove(i);
+  }
 }
 
 void CDiscDirectory::SetRealPath(const std::string& root)

@@ -4737,6 +4737,10 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
       settings->GetInt(CSettings::SETTING_VIDEOLIBRARY_SIMILARVIDEOACTION));
   const bool isExtra{item.HasVideoInfoTag() &&
                      item.GetVideoInfoTag()->GetAssetInfo().GetType() == VideoAssetType::EXTRA};
+  // Every extra on a disc is wanted, whether or not versions are
+  const bool returnMultipleItems{
+      silent && (isExtra || (action != SimilarVideoScanAction::NONE &&
+                             item.GetVideoContentType() == VideoDbContentType::MOVIES))};
 
 #if defined(HAS_UDFREAD)
   // An image is probed, as its path doesn't tell which disc it holds. It then stays mounted for its
@@ -4744,14 +4748,6 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
   std::optional<CUDFKeep> udfKeep{std::in_place, item.GetDynPath()};
 #endif
   const std::string disc{UTILS::DISCS::GetDiscUrl(item.GetDynPath())};
-
-  // Every extra on a disc is wanted, whether or not versions are
-  //! @todo Return the versions on a DVD too
-  const bool returnMultipleItems{
-      silent && (isExtra || (action != SimilarVideoScanAction::NONE &&
-                             item.GetVideoContentType() == VideoDbContentType::MOVIES &&
-                             !URIUtils::IsProtocol(disc, "dvd")))};
-
   const std::string directory{
       [&item, &disc, &playback, &returnMultipleItems, isExtra]
       {
