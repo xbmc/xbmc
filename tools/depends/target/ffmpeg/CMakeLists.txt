@@ -180,7 +180,7 @@ include(ExternalProject)
 externalproject_add(ffmpeg
                     SOURCE_DIR ${CMAKE_SOURCE_DIR}
                     ${sourceplugin_patch}
-                    CONFIGURE_COMMAND ${env_vars} <SOURCE_DIR>/configure
+                    CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env --unset=GCC_TREAT_WARNINGS_AS_ERRORS ${env_vars} <SOURCE_DIR>/configure
                       --prefix=${CMAKE_INSTALL_PREFIX}
                       ${ffmpeg_conf}
                     BUILD_COMMAND ${MAKE_COMMAND})
