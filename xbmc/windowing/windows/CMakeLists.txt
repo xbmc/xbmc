@@ -11,4 +11,9 @@ set(HEADERS VideoSyncD3D.h
             WinSystemWin32DX.h
             WinKeyMap.h)
 
+if(HAS_WEB_BACKEND)
+  list(APPEND SOURCES PageLayerWin32.cpp)
+  list(APPEND HEADERS PageLayerWin32.h)
+endif()
+
 core_add_library(windowing_windows)

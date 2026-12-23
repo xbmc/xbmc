@@ -12,6 +12,13 @@
 #include "rendering/dx/RenderSystemDX.h"
 #include "windowing/windows/WinSystemWin32.h"
 
+#if defined(HAS_WEB_BACKEND)
+#include "rendering/dx/TopLayerDX.h"
+#include "windowing/windows/PageLayerWin32.h"
+
+#include <memory>
+#endif
+
 struct D3D10DDIARG_CREATERESOURCE;
 
 class CWinSystemWin32DX : public CWinSystemWin32, public CRenderSystemDX
@@ -87,6 +94,21 @@ public:
 
   bool SupportsVideoSuperResolution() override;
 
+#if defined(HAS_WEB_BACKEND)
+  // Pages of web views in a DirectComposition tree above Kodi's swap chain
+  KODI::WINDOWING::PageLayerCaps GetPageLayerCaps() const override;
+  std::shared_ptr<KODI::WINDOWING::IPageLayer> CreatePageLayer(
+      const KODI::WINDOWING::PageSource& source) override;
+  bool BeginTopLayer() override;
+  void EndTopLayer() override;
+  bool SuspendTopLayer() override;
+  void ResumeTopLayer() override;
+
+  // IDeviceNotify overrides
+  void OnDXDeviceLost() override;
+  void OnDXDeviceRestored() override;
+#endif
+
 protected:
   void SetDeviceFullScreen(bool fullScreen, RESOLUTION_INFO& res) override;
   void ReleaseBackBuffer() override;
@@ -98,5 +120,9 @@ protected:
   bool ChangeResolution(const RESOLUTION_INFO& res, bool forceChange = false) override;
 
   HMODULE m_hDriverModule;
+#if defined(HAS_WEB_BACKEND)
+  KODI::WINDOWING::WINDOWS::CPageLayersWin32 m_pageLayers;
+  CTopLayerDX m_topLayer;
+#endif
 };
 
