@@ -833,7 +833,7 @@ bool SaveDiscPlaylist(CFileItem& item)
 bool FlagMainTitleToSave(CFileItem& item, const std::string& pathBeforePick)
 {
   // An item already stored as a playlist keeps it, as the user may have chosen it
-  if (URIUtils::IsBlurayPath(pathBeforePick) || !URIUtils::IsBlurayPath(item.GetDynPath()) ||
+  if (URIUtils::IsDiscUrl(pathBeforePick) || !URIUtils::IsDiscUrl(item.GetDynPath()) ||
       !CanSaveDiscPlaylist(item))
     return false;
 

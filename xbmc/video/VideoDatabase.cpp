@@ -15251,9 +15251,8 @@ bool CVideoDatabase::PlayedItemMovesFile(const CFileItem& item)
     return false; // No tag or file to update
   if (tag->m_iDbId < 0 && item.GetVideoContentType() != VideoDbContentType::UNKNOWN)
     return false; // No video db item to update
-  return (URIUtils::IsBlurayPath(item.GetDynPath()) &&
-          !URIUtils::IsStack(tag->m_strFileNameAndPath) &&
-          tag->m_strFileNameAndPath != item.GetDynPath()) || // Bluray path to update
+  return (URIUtils::IsDiscUrl(item.GetDynPath()) && !URIUtils::IsStack(tag->m_strFileNameAndPath) &&
+          tag->m_strFileNameAndPath != item.GetDynPath()) || // Disc path to update
          // Playlist chosen by the user, or main title of a disc
          item.GetProperty(ITEM::PROPERTY::NEW_PLAYLIST_PATH).asBoolean(false) ||
          item.GetProperty(ITEM::PROPERTY::NEW_STACK_PATH).asBoolean(false); // Stack path to update
