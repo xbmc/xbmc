@@ -30,8 +30,8 @@ flowchart LR
 
 The data of a node is called a **record**. A record is generic: it is not a wrapper around `CVideoInfoTag` or `CMusicInfoTag`. This way new types and custom types, such as pictures, books or games, fit into the model without new fields. A record has these parts:
 
-- **Common metadata** is what any node can have: a title, a sort title, an original title, a description, three dates, a duration, ratings by source, a user rating and art. The description is a movie's plot, an album's review or a person's biography. The three dates are `began` (premiered, first aired, released, born, formed, taken), `ended` (the end of a TV show, died, disbanded) and `added`.
-- **Type metadata** is what only one type has, such as the certification and tagline of a movie, the type of an album, the lyrics of a song or the gender of a person. Kodi's own types have fixed fields. A custom type has the fields that its type add-on declares.
+- **Common metadata** is what any node can have: a title, a sort title, an original title, a description, three dates, a duration, ratings by source, a user rating, content ratings and art. The description is a movie's plot, an album's review or a person's biography. The three dates are `began` (premiered, first aired, released, born, formed, taken), `ended` (the end of a TV show, died, disbanded) and `added`.
+- **Type metadata** is what only one type has, such as the tagline of a movie, the type of an album, the lyrics of a song or the gender of a person. Kodi's own types have fixed fields. A custom type has the fields that its type add-on declares.
 - **Categories and tags.**
 - **Links** to other nodes that the record carries itself: the people credited on it with their roles, and its holders.
 - **Progress**, **variants** and **the source**, described below.
@@ -57,6 +57,8 @@ Progress is what the user did with an item. It is described in terms that fit ev
 
 The current position and the length are measured in the unit of the item's type: seconds for video and audio, pages for a book, and children for a picture album that is viewed in order.
 
+Progress belongs to the node that is played. An audiobook in a single file has one position in the whole book, and its chapters are parts of that file. An audiobook with one file per chapter has progress on each chapter, and the book, as the chapters' holder, counts how many of them are finished.
+
 ### Common metadata by type
 
 How the common metadata maps to some types:
@@ -73,7 +75,14 @@ How the common metadata maps to some types:
 | duration | runtime | | runtime | | duration | | |
 | ratings | by source | by source | by source | by source | by source | | |
 | user rating | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ |
+| content ratings | ✓ | ✓ | ✓ | ✓ | ✓ | | |
 | art | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+A content rating says who an item is suitable for. It is either an age rating by a rating board, such as "PG-13" or "FSK 12", or an advisory label, such as "Explicit" or "Clean" on an album or a song. Content ratings are common metadata because they apply to every video item, an episode as well as its TV show, to music, and to games and apps.
+
+An item can have several content ratings, one per rating system: a movie is rated by the MPA in the US and by the FSK in Germany, and a game by PEGI and the ESRB. Each content rating names its rating system if the backend knows it. Otherwise it names the country it applies to, because a country and the type of an item pick one system: a movie in the US is rated by the MPA, a TV show in the US by the TV Parental Guidelines. If the backend knows neither, the content rating is only its value. One of them can be the default, the one Kodi shows when it can't pick the one for the user's region.
+
+**Rating systems are declared by add-ons,** not by the backends. A rating system add-on declares, for each system, its id, the region it applies to, the media types it rates, and its values in order, each with the minimum age it stands for, or as an advisory without an age. Kodi installs the rating system add-ons of the user's region automatically, as it installs language add-ons. With these declarations Kodi can show the rating of the user's system, filter and sort by age across backends, and later offer parental control. Kodi doesn't convert a value of one system into another, such as PG-13 into an FSK rating, because the boards judge differently; it compares them by their minimum ages. A value Kodi can't place stays usable: it is shown and matched by its text.
 
 ### Type metadata
 
@@ -81,8 +90,8 @@ The type metadata of Kodi's own types holds only what one type has:
 
 | Type | Fields |
 |---|---|
-| movie | certification, tagline, outline, top 250 |
-| tvshow | certification, status |
+| movie | tagline, outline, top 250 |
+| tvshow | tagline, status |
 | season | none (its number is its position) |
 | episode | the season and episode shown for specials, production code |
 | musicvideo | album name, track |
@@ -94,7 +103,7 @@ Much of what the info tags keep as plain strings becomes generic in the record:
 
 - cast, directors and artists become links to persons;
 - season, episode and track numbers become the position below the parent;
-- genres and studios become categories;
+- genres, studios, moods, styles and album themes become categories;
 - IMDb and MusicBrainz ids become external ids.
 
 ### In two steps
@@ -308,6 +317,7 @@ In the answer to a listing of extras or related items, each record comes with it
 | duration | seconds, optional | |
 | ratings | list of [rating](#rating), optional | |
 | user rating | number from 1 to 10, optional | |
+| content ratings | list of [content rating](#content-rating), optional | who it is suitable for, one per rating system |
 | art | map of art type to image, optional | an image is a URL, or a path relative to the backend's server; the art of holders is prefixed with their type (`album.thumb`) |
 | type metadata | the fields of the node's type | see "Type metadata"; for a custom type, the fields its type add-on declares |
 | categories | list of [category](#category), optional | |
@@ -327,6 +337,15 @@ In the answer to a listing of extras or related items, each record comes with it
 | value | number | |
 | votes | number, optional | |
 | default | yes or no | the rating Kodi shows |
+
+### Content rating
+
+| Property | Value | Description |
+|---|---|---|
+| value | text | as the rating system writes it: `PG-13`, `FSK 12`, `Explicit` |
+| system | rating system, optional | the declared id of the rating system, such as `mpa`, `fsk`, `pegi` or `advisory`, if the backend knows it |
+| region | country, optional | the ISO 3166-1 code of the country it applies to, only if the backend doesn't know the system |
+| default | yes or no | the content rating Kodi shows when it can't pick the one for the user's region |
 
 ### Progress
 

@@ -167,7 +167,7 @@ How a backend stores the people of its library is its own business. The local da
   - Nothing is stored on a value, so merging by text can't send progress or edits to the wrong item. Items and people are different: they merge by external id only.
 - **The text is the value as the backend reported it,** never a label that Kodi translated for display. A backend without ids identifies its values by their text, so a changed text is a different value to it.
 - **Tags** have no type and no declaration besides their node, and they merge by text. Adding a tag to an item, or removing it, is a write of its own.
-- **Kodi's category types** are `genre` (movies, TV shows, music videos, music), `studio` (movies, TV shows, music videos), `country` (movies), and in music `recordlabel`, `mood` and `style`, which are carried but not browsed. Skins keep their labels: a category of a type that Kodi has a field for fills that field (`ListItem.Genre`, `ListItem.Studio`, `ListItem.Country`). Later, `ListItem.Category(type)` shows a category of any type.
+- **Kodi's category types** are `genre` (movies, TV shows, music videos, music), `studio` (movies, TV shows, music videos), `country` (movies), and in music `recordlabel`, `mood`, `style` and `theme` (albums), which are carried but not browsed. Skins keep their labels: a category of a type that Kodi has a field for fills that field (`ListItem.Genre`, `ListItem.Studio`, `ListItem.Country`). Later, `ListItem.Category(type)` shows a category of any type.
 
 ## What skins get
 

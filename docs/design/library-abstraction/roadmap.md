@@ -108,6 +108,7 @@ Later: a generic library window that can show any group, with an entry for skins
 - Item state Kodi keeps for backends that don't store it (progress, user rating), in a database of its own; see [Future addition: item state Kodi keeps for backends](playback-and-listings.md#future-addition-item-state-kodi-keeps-for-backends)
 - Server views (`…/views/`): a server's own structure, through one optional backend call
 - Choosing how a source plays: direct play, direct stream or transcode by what Kodi says it can play, and direct paths mapped per backend; see [Future addition: choosing how a source plays](playback-and-listings.md#future-addition-choosing-how-a-source-plays)
+- Rating system add-ons: rating systems declared with their region, the media types they rate and the minimum age of each value, installed automatically for the user's region; Kodi shows the content rating of the user's system, filters and sorts by age, and can offer parental control ([library model](library-model.md#common-metadata-by-type))
 - Deprecating `videodb://` / `musicdb://` in favour of `media://`, with at least one release of overlap
 - JSON-RPC, on top of v15
 - mixed content listings for collections
