@@ -75,10 +75,10 @@ std::string CStackDirectory::GetStackTitlePath(const std::string& strPath)
         return false;
       }()};
 
-  // A resolved bluray part is named by its disc image rather than by its playlist
+  // A resolved disc part is named by its disc image rather than by its playlist or title
   const auto partFile{[](const CFileItem& part)
                       {
-                        return URIUtils::IsBlurayPath(part.GetPath())
+                        return URIUtils::IsDiscUrl(part.GetPath())
                                    ? URIUtils::GetDiscFile(part.GetPath())
                                    : part.GetPath();
                       }};
@@ -296,8 +296,8 @@ bool CStackDirectory::IsSameDiscStack(const std::string& stackPath,
       if (!URIUtils::CompareDiscPaths(path, otherPath))
         return false;
 
-      // When both sides name a playlist it has to be the same one
-      if (URIUtils::IsBlurayPath(path) && URIUtils::IsBlurayPath(otherPath) &&
+      // When both sides name a playlist or title it has to be the same one
+      if (URIUtils::IsDiscUrl(path) && URIUtils::IsDiscUrl(otherPath) &&
           CURL(path).GetFileName() != CURL(otherPath).GetFileName())
         return false;
 

@@ -3271,6 +3271,36 @@ TEST_F(TestVideoDatabase, AMovieOnATitleOfADvdIsFoundByTheDiscsFile)
   }
 }
 
+// A stack of DVDs moves to the titles played of them, and is listed by the discs' files again when
+// its source is scanned
+TEST_F(TestVideoDatabase, AStackOfDvdsIsFoundByItsFiles)
+{
+  const auto stackOf{[](const std::string& first, const std::string& second)
+                     { return "stack://" + first + " , " + second; }};
+  const auto title{
+      [](const std::string& file)
+      {
+        return URIUtils::GetDiscTitlePath(URIUtils::GetDiscPath(file, URIUtils::ImageDisc::DVD), 1);
+      }};
+  for (const auto& [first, second] :
+       {std::pair{std::string{"/movies/Film cd1/VIDEO_TS/VIDEO_TS.IFO"},
+                  std::string{"/movies/Film cd2/VIDEO_TS/VIDEO_TS.IFO"}},
+        std::pair{std::string{"/movies/Other cd1.iso"}, std::string{"/movies/Other cd2.iso"}}})
+  {
+    SCOPED_TRACE(first);
+    const int idMovie{AddMovie(stackOf(title(first), title(second)))};
+    ASSERT_GT(idMovie, 0);
+    EXPECT_EQ(idMovie, m_db.GetMovieId(stackOf(first, second)));
+  }
+
+  // With only the first part played
+  const std::string first{"/movies/Third cd1/VIDEO_TS/VIDEO_TS.IFO"};
+  const std::string second{"/movies/Third cd2/VIDEO_TS/VIDEO_TS.IFO"};
+  const int idMovie{AddMovie(stackOf(title(first), second))};
+  ASSERT_GT(idMovie, 0);
+  EXPECT_EQ(idMovie, m_db.GetMovieId(stackOf(first, second)));
+}
+
 // Only a VIDEO_TS.IFO in its VIDEO_TS folder has titles of its own
 TEST_F(TestVideoDatabase, AMovieOnADvdsFileIsFoundAsBefore)
 {
