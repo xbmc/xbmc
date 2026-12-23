@@ -9,4 +9,9 @@ set(HEADERS DeviceResources.h
             RenderSystemDX.h
             ScreenshotSurfaceWindows.h)
 
+if(HAS_WEB_BACKEND)
+  list(APPEND SOURCES TopLayerDX.cpp)
+  list(APPEND HEADERS TopLayerDX.h)
+endif()
+
 core_add_library(rendering_dx)
