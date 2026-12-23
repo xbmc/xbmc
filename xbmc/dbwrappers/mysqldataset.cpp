@@ -22,7 +22,6 @@
 #include <charconv>
 #include <chrono>
 #include <cstdlib>
-#include <memory>
 #include <string>
 #include <string_view>
 
@@ -202,24 +201,6 @@ void MysqlDatabase::configure_connection()
     throw DbErrors("Can't configure the session: '%s' (%d)", db.c_str(), ret);
 }
 
-bool MysqlDatabase::ConnectToServer()
-{
-  disconnect();
-
-  conn = mysql_init(conn);
-  if (!key.empty() || !cert.empty() || !ca.empty() || !capath.empty() || !ciphers.empty())
-  {
-    mysql_ssl_set(conn, key.empty() ? nullptr : key.c_str(), cert.empty() ? nullptr : cert.c_str(),
-                  ca.empty() ? nullptr : ca.c_str(), capath.empty() ? nullptr : capath.c_str(),
-                  ciphers.empty() ? nullptr : ciphers.c_str());
-  }
-  mysql_options(conn, MYSQL_OPT_CONNECT_TIMEOUT, &connect_timeout);
-
-  return mysql_real_connect(conn, host.c_str(), login.c_str(), passwd.c_str(), nullptr,
-                            std::atoi(port.c_str()), nullptr,
-                            compression ? CLIENT_COMPRESS : 0) != nullptr;
-}
-
 int MysqlDatabase::connect(bool create_new)
 {
   if (host.empty() || db.empty())
@@ -252,32 +233,26 @@ int MysqlDatabase::connect(bool create_new)
   {
     disconnect();
 
-    // query_with_reconnect() needs a handle, also if this fails or the dialog shown runs a query
-    conn = mysql_init(conn);
+    if (!conn)
+    {
+      conn = mysql_init(conn);
+      if (!key.empty() || !cert.empty() || !ca.empty() || !capath.empty() || !ciphers.empty())
+      {
+        mysql_ssl_set(conn, key.empty() ? nullptr : key.c_str(),
+                      cert.empty() ? nullptr : cert.c_str(), ca.empty() ? nullptr : ca.c_str(),
+                      capath.empty() ? nullptr : capath.c_str(),
+                      ciphers.empty() ? nullptr : ciphers.c_str());
+      }
+      mysql_options(conn, MYSQL_OPT_CONNECT_TIMEOUT, &connect_timeout);
+    }
 
     if (!CWakeOnAccess::GetInstance().WakeUpHost(host, "MySQL : " + db))
       return DB_CONNECTION_NONE;
 
-    bool connected = ConnectToServer();
-    if (!connected && IsServerUnreachable(mysql_errno(conn)))
-    {
-      // Asked on a connection of its own, as it is asked from another thread. Any answer will do, as
-      // the connection made then reports what is wrong with the server.
-      const auto probe = std::make_shared<MysqlDatabase>();
-      probe->Database::operator=(*this);
-      const auto serverReady = [probe]
-      {
-        const bool answered =
-            probe->ConnectToServer() || !IsServerUnreachable(mysql_errno(probe->conn));
-        probe->disconnect();
-        return answered;
-      };
-
-      if (CWakeOnAccess::GetInstance().WaitForService(host, serverReady))
-        connected = ConnectToServer();
-    }
-
-    if (connected)
+    // establish connection with just user credentials
+    if (mysql_real_connect(conn, host.c_str(), login.c_str(), passwd.c_str(), nullptr,
+                           std::atoi(port.c_str()), nullptr,
+                           compression ? CLIENT_COMPRESS : 0) != nullptr)
     {
       static bool showed_ver_info = false;
       if (!showed_ver_info)
@@ -359,6 +334,10 @@ int MysqlDatabase::connect(bool create_new)
 
     CLog::Log(LOGERROR, "Unable to open database: {} [{}]({})", db, mysql_errno(conn),
               mysql_error(conn));
+
+    // A host answers before all it runs has started
+    if (IsServerUnreachable(mysql_errno(conn)) && CWakeOnAccess::GetInstance().IsWakeUpHost(host))
+      return DB_CONNECTION_SERVER_STARTING;
 
     return DB_CONNECTION_NONE;
   }

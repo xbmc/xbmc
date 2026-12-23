@@ -89,12 +89,6 @@ public:
   void configure_connection();
 
 private:
-  /*!
-   * \brief Connect to the server with just the user's credentials, on a new handle.
-   * \return true for success, false for failure, after which mysql_errno(conn) says why.
-   */
-  bool ConnectToServer();
-
   char et_getdigit(double* val, int* cnt) const;
   std::string mysql_vmprintf(const char* zFormat, va_list ap);
 

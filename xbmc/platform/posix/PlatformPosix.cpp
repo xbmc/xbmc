@@ -57,6 +57,11 @@ bool CPlatformPosix::TestQuitFlag()
   return !ms_signalFlag.test_and_set();
 }
 
+bool CPlatformPosix::IsQuitRequested()
+{
+  return !ms_signalFlag.test();
+}
+
 void CPlatformPosix::RequestQuit()
 {
   ms_signalFlag.clear();

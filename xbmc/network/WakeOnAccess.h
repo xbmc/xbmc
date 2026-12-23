@@ -15,8 +15,6 @@
 #include "settings/lib/ISettingsHandler.h"
 #include "threads/CriticalSection.h"
 
-#include <chrono>
-#include <functional>
 #include <string>
 #include <vector>
 
@@ -29,13 +27,9 @@ public:
   bool WakeUpHost (const std::string& hostName, const std::string& customMessage);
 
   /*!
-   \brief Wait for a service that doesn't answer yet on a host that was woken up a short time ago.
-   \param serviceReady Whether the service is there. Asked once a second, from another thread, and may
-          still run when the wait has ended.
-   \return true if the service is there. false if the host wasn't woken up lately, the time for its
-           services to start is up, the user canceled, or the calling thread has to end.
+   \brief Whether Kodi wakes this host up when it is accessed.
    */
-  bool WaitForService(const std::string& hostName, const std::function<bool()>& serviceReady);
+  bool IsWakeUpHost(const std::string& hostName);
 
   void QueueMACDiscoveryForAllRemotes();
 
@@ -59,7 +53,6 @@ public:
     unsigned short ping_mode = 0; // how to ping
 
     CDateTime nextWake;
-    std::chrono::steady_clock::time_point servicesUntil; // services may be starting until then
     std::string upnpUuid; // empty unless upnpmode
     std::string friendlyName;
   };

@@ -10,7 +10,6 @@
 
 #include "DNSNameCache.h"
 #include "ServiceBroker.h"
-#include "application/Application.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
 #include "dialogs/GUIDialogKaiToast.h"
@@ -28,7 +27,6 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/lib/Setting.h"
-#include "threads/Thread.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
@@ -37,10 +35,8 @@
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
 
-#include <chrono>
-#include <future>
+#include <algorithm>
 #include <limits.h>
-#include <memory>
 #include <mutex>
 
 #include <arpa/inet.h>
@@ -59,7 +55,6 @@
 #define DEFAULT_WAIT_FOR_ONLINE_SEC_1 (40)   // wait at 40 seconds after sending magic packet
 #define DEFAULT_WAIT_FOR_ONLINE_SEC_2 (40)   // same for extended wait
 #define DEFAULT_WAIT_FOR_SERVICES_SEC (5)    // wait 5 seconds after host go online to launch file sharing daemons
-#define WAIT_FOR_SERVICE_READY_SEC (120) // then wait at most 2 minutes for a service we can ask
 
 using namespace std::chrono_literals;
 using KODI::MEDIA::MediaSection;
@@ -373,48 +368,6 @@ private:
   const std::string m_host;
 };
 
-class ServiceReadyWaiter : public WaitCondition
-{
-public:
-  explicit ServiceReadyWaiter(const std::function<bool()>& ready) : m_ready(ready) {}
-  bool SuccessWaiting() const override
-  {
-    if (StopRequested())
-      return true;
-
-    if (!m_try.valid())
-    {
-      // As a job, which can take long: the dialog has to go on meanwhile, and one that still runs
-      // when the wait ends isn't waited for.
-      if (m_nextTry.IsTimePast())
-      {
-        const auto task = std::make_shared<std::packaged_task<bool()>>(m_ready);
-        m_try = task->get_future();
-        CServiceBroker::GetJobManager()->Submit([task] { (*task)(); }, CJob::PRIORITY_DEDICATED);
-      }
-      return false;
-    }
-
-    if (m_try.wait_for(0s) != std::future_status::ready)
-      return false;
-
-    m_nextTry.Set(1s);
-    return m_try.get();
-  }
-
-  // Whether Kodi is quitting, or another thread waits for this one to end
-  static bool StopRequested()
-  {
-    CThread* const thread = CThread::GetCurrentThread();
-    return g_application.IsStopping() || (thread && thread->GetStopWaitEvent().Signaled());
-  }
-
-private:
-  const std::function<bool()>& m_ready;
-  mutable XbmcThreads::EndTime<> m_nextTry{0s};
-  mutable std::future<bool> m_try;
-};
-
 class PingResponseWaiter : public WaitCondition, private IJobCallback
 {
 public:
@@ -615,19 +568,6 @@ bool CWakeOnAccess::WakeUpHost(const WakeUpEntry& server)
     }
   }
 
-  // the host answers before all it runs has started, see WaitForService()
-
-  {
-    std::unique_lock lock(m_entrylist_protect);
-    for (auto& entry : m_entries)
-    {
-      if (StringUtils::EqualsNoCase(entry.host, server.host))
-        entry.servicesUntil = std::chrono::steady_clock::now() +
-                              std::chrono::seconds(server.wait_services_sec) +
-                              std::chrono::seconds(WAIT_FOR_SERVICE_READY_SEC);
-    }
-  }
-
   // we have ping response ; just add extra wait-for-services before returning if requested
 
   {
@@ -640,50 +580,15 @@ bool CWakeOnAccess::WakeUpHost(const WakeUpEntry& server)
   return true;
 }
 
-bool CWakeOnAccess::WaitForService(const std::string& hostName,
-                                   const std::function<bool()>& serviceReady)
+bool CWakeOnAccess::IsWakeUpHost(const std::string& hostName)
 {
-  std::chrono::steady_clock::time_point until;
-  {
-    std::unique_lock lock(m_entrylist_protect);
-    for (const auto& server : m_entries)
-    {
-      if (StringUtils::EqualsNoCase(hostName, server.host))
-        until = server.servicesUntil;
-    }
-  }
-
-  const auto timeLeft =
-      std::chrono::ceil<std::chrono::seconds>(until - std::chrono::steady_clock::now());
-  if (timeLeft <= 0s)
+  if (!IsEnabled())
     return false;
 
-  CLog::Log(LOGINFO, "WakeOnAccess waiting for the service on [{}]", hostName);
-
-  ProgressDialogHelper dlg(StringUtils::Format(LOCALIZED(13027), hostName));
-  const ServiceReadyWaiter waitObj(serviceReady);
-  const auto result =
-      dlg.ShowAndWait(waitObj, static_cast<unsigned int>(timeLeft.count()), LOCALIZED(13032));
-
-  if (ServiceReadyWaiter::StopRequested())
-    return false;
-
-  if (result == ProgressDialogHelper::Success)
-  {
-    CLog::Log(LOGINFO, "WakeOnAccess service is ready");
-    return true;
-  }
-
-  CLog::Log(LOGWARNING, "WakeOnAccess timeout/cancel while waiting for the service");
-
-  // don't wait again for the next try
   std::unique_lock lock(m_entrylist_protect);
-  for (auto& server : m_entries)
-  {
-    if (StringUtils::EqualsNoCase(hostName, server.host) && server.servicesUntil == until)
-      server.servicesUntil = {};
-  }
-  return false;
+
+  return std::ranges::any_of(m_entries, [&hostName](const WakeUpEntry& server)
+                             { return StringUtils::EqualsNoCase(hostName, server.host); });
 }
 
 bool CWakeOnAccess::FindOrTouchHostEntry(const std::string& hostName, bool upnpMode, WakeUpEntry& result)

@@ -18,6 +18,7 @@ public:
   bool InitStageOne() override;
 
   static bool TestQuitFlag();
+  static bool IsQuitRequested(); ///< as TestQuitFlag(), but keeps the request
   static void RequestQuit();
 
 private:

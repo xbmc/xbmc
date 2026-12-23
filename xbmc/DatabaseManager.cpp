@@ -12,20 +12,59 @@
 #include "TextureDatabase.h"
 #include "addons/AddonDatabase.h"
 #include "games/database/GameDatabase.h"
+#include "messaging/ApplicationMessenger.h"
 #include "music/MusicDatabase.h"
 #include "pvr/PVRDatabase.h"
 #include "pvr/epg/EpgDatabase.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
+#include "threads/SystemClock.h"
+#include "utils/XTimeUtils.h"
 #include "utils/log.h"
 #include "video/VideoDatabase.h"
 #include "view/ViewDatabase.h"
 
+#if defined(TARGET_POSIX)
+#include "platform/posix/PlatformPosix.h"
+#endif
+
 #include <algorithm>
+#include <chrono>
 #include <mutex>
 #include <stdexcept>
 
 using namespace PVR;
+using namespace std::chrono_literals;
+
+namespace
+{
+// Connect again until a server that is starting answers, for up to two minutes
+CDatabase::ConnectionState WaitForServer(CDatabase& db,
+                                         const std::string& dbName,
+                                         const DatabaseSettings& settings)
+{
+  auto state{CDatabase::ConnectionState::STATE_SERVER_STARTING};
+
+  // At startup this runs in a job. The main thread, which switches profiles, must not be held up.
+  if (CServiceBroker::GetAppMessenger()->IsProcessThread())
+    return state;
+
+  CLog::LogF(LOGINFO, "waiting for the database server to start");
+
+  const XbmcThreads::EndTime<> timeout{2min};
+  while (state == CDatabase::ConnectionState::STATE_SERVER_STARTING && !timeout.IsTimePast())
+  {
+#if defined(TARGET_POSIX)
+    if (CPlatformPosix::IsQuitRequested())
+      break;
+#endif
+    KODI::TIME::Sleep(1s);
+    state = db.Connect(dbName, settings, false);
+  }
+  return state;
+}
+
+} // namespace
 
 CDatabaseManager::CDatabaseManager() :
   m_bIsUpgrading(false)
@@ -151,10 +190,13 @@ bool CDatabaseManager::Update(CDatabase &db, const DatabaseSettings &settings)
       dbName += std::to_string(version);
 
     m_connecting = true;
-    const CDatabase::ConnectionState connectionState{db.Connect(dbName, dbSettings, false)};
+    CDatabase::ConnectionState connectionState{db.Connect(dbName, dbSettings, false)};
+    if (connectionState == CDatabase::ConnectionState::STATE_SERVER_STARTING)
+      connectionState = WaitForServer(db, dbName, dbSettings);
     m_connecting = false;
 
-    if (connectionState == CDatabase::ConnectionState::STATE_ERROR)
+    if (connectionState == CDatabase::ConnectionState::STATE_ERROR ||
+        connectionState == CDatabase::ConnectionState::STATE_SERVER_STARTING)
     {
       return false; // unable to connect
     }

@@ -291,6 +291,7 @@ public:
   {
     STATE_ERROR,
     STATE_DATABASE_NOT_FOUND,
+    STATE_SERVER_STARTING, ///< no answer, but it may only need time after its host was woken up
     STATE_CONNECTED,
   };
 
