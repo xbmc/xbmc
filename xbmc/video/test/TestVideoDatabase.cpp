@@ -2704,6 +2704,32 @@ TEST_F(TestVideoDatabase, AddingAnotherMoviesFileAsAVersionBringsThatMovie)
   EXPECT_FALSE(m_db.CanAddVideoAsset(withVersions.movieFileId));
 }
 
+// A movie's folder in the file view stands for its default version, also with versions flattened
+TEST_F(TestVideoDatabase, TheItemOfAMoviesPathIsItsDefaultVersion)
+{
+  CVideoInfoTag details;
+  details.m_strTitle = "Movie";
+  details.m_strFileNameAndPath = "/movies/Movie (2010)/Movie (2010).mkv";
+  details.m_basePath = "/movies/Movie (2010)/";
+  details.m_parentPathID = m_db.AddPath("/movies/");
+  const int idMovie{m_db.SetDetailsForMovie(details, KODI::ART::Artwork{})};
+  ASSERT_GT(idMovie, 0);
+  const std::string version{"/movies/Movie (2010)/Movie (2010) Extended Edition.mkv"};
+  const int idVersion{AddAsset(idMovie, version)};
+  ASSERT_GT(idVersion, 0);
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idVersion));
+  const auto settings{CServiceBroker::GetSettingsComponent()->GetSettings()};
+  const bool flatten{settings->GetBool(CSettings::SETTING_VIDEOLIBRARY_FLATTENVERSIONS)};
+
+  settings->SetBool(CSettings::SETTING_VIDEOLIBRARY_FLATTENVERSIONS, true);
+  CFileItemList items;
+  m_db.GetItemsForPath("movies", "/movies/", items);
+  settings->SetBool(CSettings::SETTING_VIDEOLIBRARY_FLATTENVERSIONS, flatten);
+
+  ASSERT_EQ(1, items.Size());
+  EXPECT_EQ(version, items[0]->GetVideoInfoTag()->m_strFileNameAndPath);
+}
+
 // Choosing a disc playlist adds the asset inside a transaction of the dialog's own
 TEST_F(TestVideoDatabase, AddingAnotherMoviesFileAsAVersionKeepsTheCallersTransaction)
 {
