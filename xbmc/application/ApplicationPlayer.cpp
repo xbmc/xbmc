@@ -34,6 +34,7 @@
 #include <cstdlib>
 #include <mutex>
 #include <stdexcept>
+#include <utility>
 
 using namespace KODI;
 using namespace std::chrono_literals;
@@ -177,13 +178,10 @@ bool CApplicationPlayer::OpenFile(const CFileItem& item, const CPlayerOptions& o
 
 void CApplicationPlayer::OpenNext(const CPlayerCoreFactory &factory)
 {
-  if (m_nextItem.pItem)
-  {
-    OpenFile(*m_nextItem.pItem, m_nextItem.options,
-             factory,
-             m_nextItem.playerName, *m_nextItem.callback);
-    m_nextItem.pItem.reset();
-  }
+  // Taken out first, as a stop or another file can clear or replace it while it is opened
+  const SNextItem next{std::exchange(m_nextItem, {})};
+  if (next.pItem)
+    OpenFile(*next.pItem, next.options, factory, next.playerName, *next.callback);
 }
 
 bool CApplicationPlayer::HasPlayer() const

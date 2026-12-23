@@ -400,7 +400,7 @@ void CPVRManager::Stop(bool bRestart /* = false */)
   if (!bRestart && m_playbackState->IsPlaying())
   {
     CLog::LogFC(LOGDEBUG, LOGPVR, "Stopping PVR playback");
-    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_STOP);
+    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_STOP, -1, 1);
   }
 
   CLog::Log(LOGINFO, "PVR Manager: Stopping");

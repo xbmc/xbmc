@@ -43,6 +43,7 @@
 #define TMSG_PLAYLISTPLAYER_SWAP          TMSG_MASK_PLAYLISTPLAYER + 10
 #define TMSG_PLAYLISTPLAYER_REPEAT        TMSG_MASK_PLAYLISTPLAYER + 11
 #define TMSG_MEDIA_PLAY                   TMSG_MASK_PLAYLISTPLAYER + 12
+// param2 1: only what plays, not a file that already waits to replace it
 #define TMSG_MEDIA_STOP                   TMSG_MASK_PLAYLISTPLAYER + 13
 // the PAUSE is indeed a PLAYPAUSE
 #define TMSG_MEDIA_PAUSE                  TMSG_MASK_PLAYLISTPLAYER + 14

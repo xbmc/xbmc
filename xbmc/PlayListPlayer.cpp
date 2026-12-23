@@ -1073,8 +1073,9 @@ void PLAYLIST::CPlayListPlayer::OnApplicationMessage(KODI::MESSAGING::ThreadMess
 
     wakeScreensaver();
 
-    // stop playing file
-    if (appPlayer->IsPlaying())
+    // stop playing file, or one that waits for another player to close. If only the playing one is
+    // meant, that has been told to close already when another waits.
+    if (pMsg->param2 != 1 || !appPlayer->HasNextItem())
       g_application.StopPlaying();
   }
   break;
