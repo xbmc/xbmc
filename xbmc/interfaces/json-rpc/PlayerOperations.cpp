@@ -1247,7 +1247,7 @@ JSONRPC_STATUS CPlayerOperations::SetShuffle(const std::string &method, ITranspo
       {
         if ((shuffle.isBoolean() && shuffle.asBoolean()) ||
             (shuffle.isString() && shuffle.asString() == "toggle"))
-          slideShow.Shuffle();
+          RunOnAppThread([&slideShow] { slideShow.Shuffle(); });
       }
       break;
     }
