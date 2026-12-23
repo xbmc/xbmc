@@ -2,22 +2,16 @@ package @APP_PACKAGE@;
 
 import android.graphics.Bitmap;
 import android.graphics.Color;
-import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
-import android.view.Surface;
-import android.view.SurfaceHolder;
-import android.view.SurfaceView;
 import android.view.View;
-import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeProvider;
 import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
@@ -30,7 +24,6 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.FrameLayout;
 
 import androidx.webkit.JavaScriptReplyProxy;
 import androidx.webkit.ProfileStore;
@@ -56,9 +49,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Web views of Kodi: a WebView in a window of its own above Kodi's surfaces, with a surface for
- * Kodi's GUI on top. The static entry points may be called from any thread; the views live on
- * the UI thread. Keys the owner of a view leaves to Kodi go back through the native side.
+ * Web views of Kodi: a WebView, which a shown view hands to the page layer of Kodi's window
+ * system. The static entry points may be called from any thread; the views live on the UI thread.
+ * The layer offers the view the keys and pointer input of its window, and passes what the view
+ * declines on to Kodi.
  */
 public class XBMCWebView extends WebView
 {
@@ -126,8 +120,9 @@ public class XBMCWebView extends WebView
                                             boolean mainFrame);
   private static native int _keyHoldTime();
   private static native boolean _selectsLikeEnter(int keyCode);
-  private static native void _forwardKey(int keyCode, int metaState, boolean up);
-  private static native void _setTopLayerSurface(Surface surface);
+  // Hands the view to the page layer Kodi shows it in, and takes it from the one before.
+  private static native void _handOver(int view, View webView);
+  private static native void _viewDestroyed(int view);
   private static native void _storageCleared(String storageProfile);
   private static native void _log(String message);
 
@@ -157,9 +152,11 @@ public class XBMCWebView extends WebView
   private final Map<String, String> mLoadHeaders = new HashMap<>();
   // Key down kept until its release or until the key counts as held.
   private KeyEvent mKeptKey = null;
-  private FrameLayout mContainer;
-  private WindowManager.LayoutParams mLayout;
-  private Rect mDisplay;
+  // Key event on its way to Kodi through the window of the page layer.
+  private KeyEvent mDeclined = null;
+  private boolean mTakesPointer = false;
+  private int mViewportWidth = 0;
+  private int mViewportHeight = 0;
 
   private static void runOnViews(Runnable runnable)
   {
@@ -203,18 +200,17 @@ public class XBMCWebView extends WebView
 
   private static void startWarmup(final CountDownLatch warmup)
   {
-    // Two steps, so the UI thread draws frames in between.
     runOnViews(new Runnable()
     {
       @Override
       public void run()
       {
-        // The activity the view would belong to is going.
-        if (Main.isShuttingDown())
-          return;
-        _log("starting WebView runtime");
         try
         {
+          // The activity the view would belong to is going.
+          if (Main.isShuttingDown())
+            return;
+          _log("starting WebView runtime");
           sSpareView = new XBMCWebView(Main.MainActivity);
           if (!hasStorageProfiles())
             _log("WebView without profiles: the views of all storage profiles share one store");
@@ -222,18 +218,6 @@ public class XBMCWebView extends WebView
         catch (Exception e)
         {
           _log("starting WebView runtime failed: " + e);
-        }
-      }
-    });
-    runOnViews(new Runnable()
-    {
-      @Override
-      public void run()
-      {
-        try
-        {
-          if (sSpareView != null)
-            sSpareView.createWindow(Main.MainActivity);
         }
         finally
         {
@@ -262,7 +246,6 @@ public class XBMCWebView extends WebView
           webView = takeSpareView();
           webView.setUp(json.getString("storageProfile"));
           webView.configure(view, json);
-          webView.attach();
         }
         catch (Exception e)
         {
@@ -370,13 +353,17 @@ public class XBMCWebView extends WebView
       public void run()
       {
         XBMCWebView webView = sViews.get(view);
-        if (webView != null)
-          webView.takePointer(page);
+        if (webView == null)
+          return;
+        webView.mTakesPointer = page;
+        // The layer's window takes pointer input while the page does.
+        _handOver(view, webView);
       }
     });
   }
 
-  public static void show(final int view, final boolean visible)
+  // The view goes to the page layer Kodi shows it in, or leaves its layer if Kodi hides it.
+  public static void show(final int view)
   {
     runOnViews(new Runnable()
     {
@@ -384,13 +371,8 @@ public class XBMCWebView extends WebView
       public void run()
       {
         XBMCWebView webView = sViews.get(view);
-        if (webView == null)
-          return;
-        // Only the web view: Kodi's GUI above it stays.
-        webView.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
-        // Hiding took the focus, and in touch mode Android does not give it back.
-        if (visible)
-          webView.requestFocus();
+        if (webView != null)
+          _handOver(view, webView);
       }
     });
   }
@@ -472,19 +454,11 @@ public class XBMCWebView extends WebView
     });
   }
 
-  // The view built by the warm-up, unless the display changed since.
   private static XBMCWebView takeSpareView()
   {
     XBMCWebView view = sSpareView;
     sSpareView = null;
-    if (view != null && view.mDisplay != null
-        && view.mDisplay.equals(Main.MainActivity.getDisplayRect()))
-      return view;
-    if (view != null)
-      view.destroy();
-    view = new XBMCWebView(Main.MainActivity);
-    view.createWindow(Main.MainActivity);
-    return view;
+    return view != null ? view : new XBMCWebView(Main.MainActivity);
   }
 
   private XBMCWebView(Main activity)
@@ -527,62 +501,6 @@ public class XBMCWebView extends WebView
     return null;
   }
 
-  private void createWindow(Main activity)
-  {
-    // The window covers the whole display, like Kodi's GUI shown above the view.
-    Rect display = activity.getDisplayRect();
-    mDisplay = display;
-    mContainer = new FrameLayout(activity)
-    {
-      @Override
-      public boolean dispatchKeyEvent(KeyEvent event)
-      {
-        return handleKeyEvent(event);
-      }
-
-      // Touch and pointer input of the window never reaches Kodi, which counts input as activity.
-      @Override
-      public boolean dispatchTouchEvent(MotionEvent event)
-      {
-        _input(mId);
-        return super.dispatchTouchEvent(event);
-      }
-
-      @Override
-      public boolean dispatchGenericMotionEvent(MotionEvent event)
-      {
-        _input(mId);
-        return super.dispatchGenericMotionEvent(event);
-      }
-    };
-    mContainer.addView(this, new FrameLayout.LayoutParams(display.width(), display.height()));
-    mContainer.addView(createTopLayerView(activity), new FrameLayout.LayoutParams(
-        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-
-    WindowManager.LayoutParams layout = new WindowManager.LayoutParams(display.width(),
-        display.height(),
-        WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
-        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-            | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-            | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-            | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-        PixelFormat.TRANSLUCENT);
-    layout.gravity = Gravity.TOP | Gravity.START;
-    mLayout = layout;
-  }
-
-  // An untouchable window leaves touch and pointer input to Kodi's window below.
-  private void takePointer(boolean page)
-  {
-    if (page)
-      mLayout.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-    else
-      mLayout.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-    if (mContainer.isAttachedToWindow())
-      Main.MainActivity.getWindowManager().updateViewLayout(mContainer, mLayout);
-  }
-
   private void configure(int id, JSONObject setup) throws Exception
   {
     mId = id;
@@ -609,10 +527,13 @@ public class XBMCWebView extends WebView
     int viewportHeight = setup.optInt("viewportHeight");
     if (viewportWidth <= 0 || viewportHeight <= 0)
     {
-      viewportWidth = mDisplay.width();
-      viewportHeight = mDisplay.height();
+      Rect display = Main.MainActivity.getDisplayRect();
+      viewportWidth = display.width();
+      viewportHeight = display.height();
     }
-    placeViewport(viewportWidth, viewportHeight);
+    mViewportWidth = viewportWidth;
+    mViewportHeight = viewportHeight;
+    placeViewport(getWidth());
     JSONArray scripts = setup.getJSONArray("documentStartScripts");
     boolean everyDocument = addEveryDocumentScripts(viewportWidth, viewportHeight, scripts,
                                                     !setup.optBoolean("documentRequests"));
@@ -683,22 +604,34 @@ public class XBMCWebView extends WebView
     WebViewCompat.addDocumentStartJavaScript(this, script, everyOrigin);
   }
 
-  // The viewport is the largest area of its aspect ratio centred on the display, like a full
-  // screen video.
-  private void placeViewport(int viewportWidth, int viewportHeight)
+  // The page is zoomed so that its viewport fills the width the page layer lays the view out at.
+  private void placeViewport(int width)
   {
-    if (viewportWidth <= 0 || viewportHeight <= 0)
+    if (mViewportWidth <= 0 || width <= 0)
       return;
 
-    float scale = Math.min(mDisplay.width() / (float) viewportWidth,
-                           mDisplay.height() / (float) viewportHeight);
-    FrameLayout.LayoutParams plane = new FrameLayout.LayoutParams(
-        Math.round(viewportWidth * scale), Math.round(viewportHeight * scale));
-    plane.leftMargin = (mDisplay.width() - plane.width) / 2;
-    plane.topMargin = (mDisplay.height() - plane.height) / 2;
-    setLayoutParams(plane);
-    // setInitialScale() takes a percentage.
-    setInitialScale(Math.round(scale * 100));
+    // setInitialScale() takes a percentage of the WebView's own pixels.
+    setInitialScale(Math.round(width * 100f / mViewportWidth));
+  }
+
+  @Override
+  protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight)
+  {
+    super.onSizeChanged(width, height, oldWidth, oldHeight);
+    placeViewport(width);
+  }
+
+  // Unconstrained, the view measures the viewport its pages are written for, whose aspect ratio
+  // the page layer lays it out at.
+  @Override
+  protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec)
+  {
+    if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
+        && MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED
+        && mViewportWidth > 0 && mViewportHeight > 0)
+      setMeasuredDimension(mViewportWidth, mViewportHeight);
+    else
+      super.onMeasure(widthMeasureSpec, heightMeasureSpec);
   }
 
   // Where the WebView runs scripts at document start, the screen script and the scripts for every
@@ -797,17 +730,10 @@ public class XBMCWebView extends WebView
         + ".forEach(function(p){Object.defineProperty(screen,p[0],{get:function(){return p[1];}});});\n";
   }
 
-  private void attach()
-  {
-    mLayout.token = Main.MainActivity.getWindow().getDecorView().getWindowToken();
-    Main.MainActivity.getWindowManager().addView(mContainer, mLayout);
-    requestFocus();
-  }
-
   private void destroyView()
   {
     mKeptKey = null;
-    Main.MainActivity.getWindowManager().removeView(mContainer);
+    _viewDestroyed(mId);
     stopLoading();
     // The WebView writes cookies on a schedule of its own, which the end of the process may cut
     // short.
@@ -816,37 +742,13 @@ public class XBMCWebView extends WebView
     destroy();
   }
 
-  // Kodi renders its GUI into this surface, shown above the view.
-  private SurfaceView createTopLayerView(Main activity)
+  // The keys of the page layer's window, whichever view in it has the focus. False leaves the key
+  // to Kodi.
+  public boolean takeKey(KeyEvent event)
   {
-    SurfaceView view = new SurfaceView(activity);
-    view.setZOrderOnTop(true);
-    view.getHolder().setFormat(PixelFormat.TRANSPARENT);
-    view.getHolder().addCallback(new SurfaceHolder.Callback()
-    {
-      @Override
-      public void surfaceCreated(SurfaceHolder holder)
-      {
-        _setTopLayerSurface(holder.getSurface());
-      }
+    if (event == mDeclined)
+      return false;
 
-      @Override
-      public void surfaceChanged(SurfaceHolder holder, int format, int width, int height)
-      {
-      }
-
-      @Override
-      public void surfaceDestroyed(SurfaceHolder holder)
-      {
-        _setTopLayerSurface(null);
-      }
-    });
-    return view;
-  }
-
-  // All keys of the window arrive here, whichever view has the focus.
-  private boolean handleKeyEvent(KeyEvent event)
-  {
     final int action = event.getAction();
     if (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP)
       return true;
@@ -866,21 +768,45 @@ public class XBMCWebView extends WebView
     {
       case KEY_TARGET_HOLD:
         keepKey(event);
-        break;
+        return true;
       case KEY_TARGET_PAGE:
         if (kept != null)
           deliverToPage(kept);
         deliverToPage(event);
-        break;
+        return true;
       case KEY_TARGET_KODI:
         if (kept != null)
-          deliverToKodi(kept);
-        deliverToKodi(event);
-        break;
+          declineKey(kept);
+        return false;
       default:
-        break;
+        return true;
     }
+  }
+
+  // A key the page declines goes on to Kodi, so a press kept until its release takes that way
+  // through the window of the page layer.
+  private void declineKey(KeyEvent event)
+  {
+    final View window = getRootView();
+    if (window == this)
+      return;
+    mDeclined = event;
+    window.dispatchKeyEvent(event);
+    mDeclined = null;
+  }
+
+  // Pointer and touch input the page takes never reaches Kodi, which counts input as activity.
+  public boolean takePointerEvent(MotionEvent event)
+  {
+    if (!mTakesPointer)
+      return false;
+    _input(mId);
     return true;
+  }
+
+  public boolean takesPointer()
+  {
+    return mTakesPointer;
   }
 
   private void keepKey(final KeyEvent event)
@@ -919,12 +845,6 @@ public class XBMCWebView extends WebView
     return new KeyEvent(event.getDownTime(), event.getEventTime(), event.getAction(), keyCode,
                         event.getRepeatCount(), event.getMetaState(), event.getDeviceId(),
                         scanCode, event.getFlags(), event.getSource());
-  }
-
-  private void deliverToKodi(KeyEvent event)
-  {
-    _forwardKey(event.getKeyCode(), event.getMetaState(),
-                event.getAction() == KeyEvent.ACTION_UP);
   }
 
   // The URL of an owned scheme the request is for, as the owner knows it; null for none.

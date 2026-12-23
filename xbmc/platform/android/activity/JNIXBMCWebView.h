@@ -19,9 +19,9 @@ namespace jni
 {
 
 /*!
- * Web views in XBMCWebView, a WebView in a window of its own above Kodi's surfaces, with Kodi's
- * GUI in the top layer above it. The views live on a thread of their own, and call the observer
- * on that thread and on the WebView's.
+ * Web views in XBMCWebView, a WebView a shown view hands to the window system's page layer
+ * together with its key and pointer input. The views live on the UI thread, and call the
+ * observer there and on the WebView's threads.
  */
 class CJNIXBMCWebView : public KODI::WEB::IWebBackend
 {
@@ -98,8 +98,8 @@ private:
       JNIEnv* env, jclass clazz, jint view, jstring url, jstring topUrl, jboolean mainFrame);
   static jint _keyHoldTime(JNIEnv* env, jclass clazz);
   static jboolean _selectsLikeEnter(JNIEnv* env, jclass clazz, jint keyCode);
-  static void _forwardKey(JNIEnv* env, jclass clazz, jint keyCode, jint metaState, jboolean up);
-  static void _setTopLayerSurface(JNIEnv* env, jclass clazz, jobject surface);
+  static void _handOver(JNIEnv* env, jclass clazz, jint view, jobject webView);
+  static void _viewDestroyed(JNIEnv* env, jclass clazz, jint view);
   static void _storageCleared(JNIEnv* env, jclass clazz, jstring storageProfile);
   static void _log(JNIEnv* env, jclass clazz, jstring message);
 };
