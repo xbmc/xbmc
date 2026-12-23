@@ -749,6 +749,18 @@ protected:
     return refresh.Work(m_db);
   }
 
+  //! The sources that an id in a name can be of, which aren't known until the settings are loaded
+  struct MetadataSources
+  {
+    MetadataSources() { sources.swap(known); }
+    ~MetadataSources() { sources.swap(known); }
+
+    std::unordered_set<std::string>& sources{CServiceBroker::GetSettingsComponent()
+                                                 ->GetAdvancedSettings()
+                                                 ->m_videoScannerMetadataSources};
+    std::unordered_set<std::string> known{"tmdb"};
+  };
+
   //! "(Disc n)" is a localised string, which a test naming a movie by its disc loads
   struct Strings
   {
@@ -1735,6 +1747,180 @@ TEST_F(TestVideoInfoScanner, ARefreshThatCantReadTheDetailsKeepsTheMovie)
 TEST_F(TestVideoInfoScanner, ARefreshWithAnOverrideNfoThatCantReadTheDetailsKeepsTheMovie)
 {
   RefreshThatCantReadTheDetails(true);
+}
+
+// A movie without ids in the library is looked up by the one in the name of its folder or file,
+// rather than taken for one that a scan has nothing to add for
+TEST_F(TestVideoInfoScanner, ARefreshLooksAMovieUpByTheIdInItsName)
+{
+  const MetadataSources sources;
+  UseTestScraper();
+  FilmFound();
+  // Movies are named by their files, or by their folders too, whichever the id is in the name of
+  for (const auto& [folderNames, folder, file] : {std::tuple{false, "First", "Film {tmdb=100}.mkv"},
+                                                  std::tuple{true, "Second {tmdb=100}", "Film.mkv"},
+                                                  std::tuple{true, "Third", "Film {tmdb=100}.mkv"}})
+  {
+    SCOPED_TRACE(folder);
+    ASSERT_TRUE(m_db.ExecuteQuery(m_db.PrepareSQL(
+        "UPDATE path SET useFolderNames=%i WHERE idPath=%i", folderNames, m_db.GetPathId(m_root))));
+    CVideoInfoTag listed;
+    listed.m_strTitle = "Before";
+    listed.m_strFileNameAndPath = File(Folder(m_root, folder), file);
+    const int idMovie{m_db.SetDetailsForMovie(listed, KODI::ART::Artwork{})};
+    ASSERT_GT(idMovie, 0);
+    ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+    ASSERT_TRUE(Refresh(listed));
+
+    EXPECT_EQ("Film", m_db.GetMovieTitle(m_db.GetMovieId(listed.m_strFileNameAndPath)));
+  }
+}
+
+// A movie on a playlist of an image has the name of the image
+TEST_F(TestVideoInfoScanner, ARefreshLooksAMovieUpByTheIdInTheNameOfItsImage)
+{
+  const MetadataSources sources;
+  UseTestScraper();
+  FilmFound();
+  const std::string image{File(Folder(m_root, "Third"), "Disc {tmdb=100}.iso")};
+  CVideoInfoTag listed;
+  listed.m_strTitle = "Before";
+  listed.m_strFileNameAndPath = URIUtils::GetBlurayPlaylistPath(image, 800);
+  const int idMovie{m_db.SetDetailsForMovie(listed, KODI::ART::Artwork{})};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  // No playlist can be read from this image, so the movie is on the image itself now
+  EXPECT_EQ("Film", m_db.GetMovieTitle(m_db.GetMovieId(image)));
+}
+
+// The name of a disc with two movies doesn't tell which of them the id is of, so it isn't used for
+// either, whether both are stored on playlists or one of them as the disc. The movie is searched for
+// instead, and the other one stays.
+TEST_F(TestVideoInfoScanner, ARefreshDoesntLookAMovieUpByTheNameOfADiscWithTwo)
+{
+  static constexpr int DISC{-1};
+  const MetadataSources sources;
+  UseTestScraper();
+  FilmFound();
+  int number{0};
+  for (const auto& [folderNames, idInFolder] :
+       {std::pair{false, false}, std::pair{true, false}, std::pair{true, true}})
+  {
+    for (const auto& [playlist, otherPlaylist] :
+         {std::pair{801, 800}, std::pair{801, DISC}, std::pair{DISC, 800}})
+    {
+      SCOPED_TRACE(folderNames);
+      SCOPED_TRACE(idInFolder);
+      SCOPED_TRACE(playlist);
+      SCOPED_TRACE(otherPlaylist);
+      ASSERT_TRUE(
+          m_db.ExecuteQuery(m_db.PrepareSQL("UPDATE path SET useFolderNames=%i WHERE idPath=%i",
+                                            folderNames, m_db.GetPathId(m_root))));
+      const std::string title{"Title" + std::to_string(++number)};
+      const std::string folder{folderNames ? title : "Folder" + std::to_string(number)};
+      const std::string name{folderNames ? "Disc" : title};
+      const std::string image{File(Folder(m_root, idInFolder ? folder + " {tmdb=100}" : folder),
+                                   idInFolder ? name + ".iso" : name + " {tmdb=100}.iso")};
+      const auto add{[&](const std::string& movie, int moviePlaylist)
+                     {
+                       CVideoInfoTag tag;
+                       tag.m_strTitle = movie;
+                       tag.m_strFileNameAndPath =
+                           moviePlaylist == DISC
+                               ? image
+                               : URIUtils::GetBlurayPlaylistPath(image, moviePlaylist);
+                       return m_db.SetDetailsForMovie(tag, KODI::ART::Artwork{});
+                     }};
+      // The one stored as the disc comes first, as it would be taken for that on a playlist
+      const int idFirst{otherPlaylist == DISC ? add("Other", DISC) : add("Before", playlist)};
+      const int idSecond{otherPlaylist == DISC ? add("Before", playlist)
+                                               : add("Other", otherPlaylist)};
+      const int idMovie{otherPlaylist == DISC ? idSecond : idFirst};
+      const int idOther{otherPlaylist == DISC ? idFirst : idSecond};
+      ASSERT_GT(idMovie, 0);
+      ASSERT_GT(idOther, 0);
+      ASSERT_NE(idMovie, idOther);
+      CVideoInfoTag listed;
+      ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+      Refresh(listed);
+
+      EXPECT_EQ("Before", m_db.GetMovieTitle(idMovie));
+
+      Found(title);
+      Details(title, "<details><title>Found " + title + "</title></details>");
+      ASSERT_TRUE(Refresh(listed));
+
+      const int idRefreshed{m_db.GetVideoVersionInfo(listed.m_strFileNameAndPath).m_idMedia};
+      EXPECT_EQ("Found " + title, m_db.GetMovieTitle(idRefreshed));
+      EXPECT_EQ("Other", m_db.GetMovieTitle(idOther));
+      EXPECT_EQ(number * 2, CountMovies());
+    }
+  }
+}
+
+// The lookup by the ids in the library fails, and the film that the search finds is kept, not that
+// of the id in the name
+TEST_F(TestVideoInfoScanner, ARefreshKeepsTheMovieFoundBySearching)
+{
+  const MetadataSources sources;
+  UseTestScraper();
+  Found("Film");
+  Details("Film", "<details><title>Film</title></details>");
+  Page("tmdb-200", "<details><title>Another film</title></details>");
+  CVideoInfoTag listed;
+  listed.m_strTitle = "Before";
+  listed.SetUniqueID("300", "tmdb", true);
+  listed.m_strFileNameAndPath = File(Folder(m_root, "Film (2010)"), "Film {tmdb=200}.mkv");
+  const int idMovie{m_db.SetDetailsForMovie(listed, KODI::ART::Artwork{})};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  EXPECT_EQ("Film", m_db.GetMovieTitle(m_db.GetMovieId(listed.m_strFileNameAndPath)));
+}
+
+// A film found so that has another id than the movie is only taken when the user has chosen it
+TEST_F(TestVideoInfoScanner, ARefreshRefusesAMovieFoundBySearchingThatHasAnotherId)
+{
+  const MetadataSources sources;
+  UseTestScraper();
+  FilmFound();
+  CVideoInfoTag listed;
+  listed.m_strTitle = "Before";
+  listed.SetUniqueID("300", "tmdb", true);
+  listed.m_strFileNameAndPath = File(Folder(m_root, "Film (2010)"), "Film.mkv");
+  const int idMovie{m_db.SetDetailsForMovie(listed, KODI::ART::Artwork{})};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  Refresh(listed);
+
+  EXPECT_EQ(idMovie, m_db.GetMovieId(listed.m_strFileNameAndPath));
+  EXPECT_EQ("Before", m_db.GetMovieTitle(idMovie));
+}
+
+// The scraper has nothing for the id, so the movie is searched for
+TEST_F(TestVideoInfoScanner, ARefreshSearchesForAMovieWhoseIdInItsNameFindsNothing)
+{
+  const MetadataSources sources;
+  UseTestScraper();
+  FilmFound();
+  CVideoInfoTag listed;
+  listed.m_strTitle = "Before";
+  listed.m_strFileNameAndPath = File(Folder(m_root, "Film (2010)"), "Film {tmdb=404}.mkv");
+  const int idMovie{m_db.SetDetailsForMovie(listed, KODI::ART::Artwork{})};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  EXPECT_EQ("Film", m_db.GetMovieTitle(m_db.GetMovieId(listed.m_strFileNameAndPath)));
 }
 
 // A refresh adds the movie again for the same files, so the next scan doesn't look at its folders
