@@ -20,6 +20,7 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
 #include "test/TestUtils.h"
+#include "utils/ItemProperties.h"
 #include "utils/RegExp.h"
 #include "utils/SaveFileStateJob.h"
 #include "utils/URIUtils.h"
@@ -33,6 +34,7 @@
 #include <memory>
 #include <string>
 #include <system_error>
+#include <tuple>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -274,7 +276,25 @@ TEST_F(TestStacks, TestDiscStackPartLeftBySeekKeepsItsPosition)
   EXPECT_EQ(bookmark.timeInSeconds, 590.0);
   EXPECT_EQ(bookmark.totalTimeInSeconds, 1200.0);
 
+  // A DVD's title says that it was stopped. That is neither near the end of the stack, nor barely
+  // begun after a seek back into the first part.
+  for (const auto& [part, current, time, expected] :
+       {std::tuple{part1, 1, 590.0, 590.0}, std::tuple{part2, 0, 60.0, 660.0}})
+  {
+    SCOPED_TRACE(current);
+    CFileItem title{part};
+    title.SetProperty(KODI::ITEM::PROPERTY::STOPPED_BEFORE_END, true);
+    stackHelper->SetStackPartAsCurrent(current);
+    bookmark.Reset();
+    bookmark.timeInSeconds = time;
+    bookmark.totalTimeInSeconds = 600.0;
+    EXPECT_TRUE(KODI::APPLICATION::UpdateDiscStackBookmark(bookmark, title, stackHelper));
+    EXPECT_EQ(bookmark.timeInSeconds, expected);
+    EXPECT_EQ(bookmark.totalTimeInSeconds, 1200.0);
+  }
+
   // Without a seek, the end of the last part finishes the stack
+  stackHelper->SetStackPartAsCurrent(1);
   stackHelper->SetSeekingParts(false);
   bookmark.Reset();
   bookmark.timeInSeconds = 599.0;

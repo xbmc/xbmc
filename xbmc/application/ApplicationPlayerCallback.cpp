@@ -220,7 +220,13 @@ bool UpdateDiscStackBookmark(CBookmark& bookmark,
 
   bookmark.partNumber = stackHelper->GetStackPartNumber(file);
   stackHelper->SetCurrentPartFinished(currentPartFinished);
-  if (currentPartFinished)
+  if (stackHelper->IsSeekingParts() && !noMainTitle)
+  {
+    // Left for another part, which is the current one already, so keep the position in this one.
+    // A DVD's title says that it was stopped, which a Blu-ray's playlist doesn't.
+    ConvertRelativeStackTimesToAbsolute(bookmark, file, stackHelper);
+  }
+  else if (currentPartFinished)
   {
     if (noMainTitle)
     {
@@ -240,12 +246,7 @@ bool UpdateDiscStackBookmark(CBookmark& bookmark,
     }
     else
     {
-      if (stackHelper->IsSeekingParts())
-      {
-        // Left for another part rather than ended, so keep the position in this one
-        ConvertRelativeStackTimesToAbsolute(bookmark, file, stackHelper);
-      }
-      else if (allStackPartsPlayed)
+      if (allStackPartsPlayed)
       {
         // Finished entire stack
         bookmark.timeInSeconds = -1.0;

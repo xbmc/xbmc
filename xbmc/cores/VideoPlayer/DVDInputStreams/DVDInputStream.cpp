@@ -303,8 +303,8 @@ void CDVDInputStream::UpdateStackItem(CFileItem& item, std::chrono::milliseconds
     stackHelper->IncreaseKnownStackParts();
     CLog::LogF(LOGDEBUG, "Playing new stack part");
 
-    // Dynamically update stack for bluray://
-    if (URIUtils::IsProtocol(item.GetDynPath(), "bluray"))
+    // Dynamically update stack for a disc's playlist or title
+    if (URIUtils::IsDiscUrl(item.GetDynPath()))
     {
       std::chrono::milliseconds time{stackHelper->GetStackTotalTime()};
       stackHelper->SetStackTotalTime(time + length);

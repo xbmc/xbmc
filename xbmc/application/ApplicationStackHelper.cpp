@@ -111,7 +111,7 @@ bool CApplicationStackHelper::InitializeStack(const CFileItem& item)
       const std::string& partPath{part->GetDynPath()};
 
       std::chrono::milliseconds partTime{0ms};
-      if (URIUtils::IsBlurayPath(partPath))
+      if (URIUtils::IsDiscUrl(partPath))
       {
         CFileItemList parts;
         if (CDirectory::GetDirectory(partPath, parts, "", DIR_FLAG_DEFAULTS) && !parts.IsEmpty() &&

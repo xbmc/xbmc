@@ -189,6 +189,7 @@ public:
     m_CurrentSubtitle.source = source;
     m_CurrentSubtitle.demuxerId = -1;
   }
+  int GetCurrentSubtitleId() const { return m_CurrentSubtitle.id; }
   void InvokeUpdateContentState() { UpdateContentState(); }
   void InvokeForgetSubtitleSelection() { ForgetSubtitleSelection(); }
   void SetHasVideo(bool hasVideo) { m_HasVideo = hasVideo; }
@@ -213,9 +214,8 @@ public:
   }
 
   //! Whether settings are kept for \p item as it closes
-  bool InvokeUpdateClosingItem(CFileItem& item)
+  bool InvokeUpdateClosingItem(CFileItem& item, bool closed = true)
   {
-    bool closed{true};
     return UpdateClosingItem(item, closed);
   }
 
@@ -1072,6 +1072,22 @@ TEST_F(TestVideoPlayer, ABlurayPlaylistClosedInPlaceIsSavedAsOpened)
   EXPECT_EQ(playlist, callback.m_settingsFor);
 }
 
+// A DVD's title may open no subtitle of its own, so that of the video before it would stay open
+TEST_F(TestVideoPlayer, ASubtitleIsClosedWhenAnotherItemOpensInPlace)
+{
+  CClosedFileCallback callback;
+  CTestVideoPlayer player(callback);
+  const CFileItem item{"/movies/Film/Film.mkv", false};
+  player.SetItem(item);
+  player.SetInputStream(std::make_shared<CTestDiscInputStream>(item, ""));
+  player.SetCurrentSubtitle(3, STREAM_SOURCE_DEMUX_SUB);
+
+  player.InvokeOpenFileInPlace(CFileItem{"dvd://%2fmovies%2fFilm%2f/title/04", false});
+
+  ASSERT_TRUE(callback.m_closedEvent.Wait(5s));
+  EXPECT_EQ(-1, player.GetCurrentSubtitleId());
+}
+
 // What a disc's menu would play isn't known, so no settings are kept for a disc closed in it
 TEST_F(TestVideoPlayer, NoSettingsAreSavedForADiscClosedBeforeATitlePlayed)
 {
@@ -1361,6 +1377,22 @@ TEST_F(TestVideoPlayerDVDTitle, AShortTitleOfAMovieIsNotItsMainTitle)
   EXPECT_EQ(SHORT, timeKept(episode, SHORT));
   EXPECT_EQ(LONG, timeKept(picked, LONG));
   EXPECT_EQ(LONG, timeKept(movie, LONG));
+}
+
+// A stack goes on to its next part, or is watched, once a part of it has ended
+TEST_F(TestVideoPlayerDVDTitle, ATitleStoppedIsNotTakenForOneThatEnded)
+{
+  m_player.SetInputStream(std::make_shared<CTestDVDTitle>());
+  m_player.SetStateTime(2000000.0, 5400000.0);
+  const auto stoppedBeforeEnd{
+      [this](bool closed)
+      {
+        CFileItem item{"dvd://%2fmovies%2fFilm%2f/title/04", false};
+        EXPECT_TRUE(m_player.InvokeUpdateClosingItem(item, closed));
+        return item.GetProperty(KODI::ITEM::PROPERTY::STOPPED_BEFORE_END).asBoolean(false);
+      }};
+  EXPECT_TRUE(stoppedBeforeEnd(true));
+  EXPECT_FALSE(stoppedBeforeEnd(false));
 }
 
 namespace

@@ -3254,7 +3254,12 @@ bool CVideoPlayer::UpdateClosingItem(CFileItem& item, bool& closed)
       CDVDInputStream::MIN_PLAYLIST_DURATION};
   const bool isShort{m_State.timeMax > 0.0 && m_State.timeMax <= SHORT_TITLE.count()};
   if (IsDVDTitle() && (!isShort || CDVDInputStream::IsItemsOwnTitle(item)))
+  {
+    // Otherwise the title ended, which plays the next part of a stack
+    if (closed)
+      item.SetProperty(ITEM::PROPERTY::STOPPED_BEFORE_END, true);
     return true;
+  }
 
   // For blurays/DVDs played through the menu, the last stream may not be the main title
   // In which case get the main title stream details
@@ -3415,6 +3420,8 @@ void CVideoPlayer::HandleMessages()
 
       FlushBuffers(DVD_NOPTS_VALUE, true, true);
       m_renderManager.Flush(false, false);
+      // A DVD's title may open no other, and would look this one up in a demuxer that is gone
+      CloseStream(m_CurrentSubtitle, false);
       m_pDemuxer.reset();
       m_pSubtitleDemuxer.reset();
       m_subtitleDemuxerMap.clear();

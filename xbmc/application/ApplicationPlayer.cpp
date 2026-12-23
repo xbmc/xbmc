@@ -128,8 +128,11 @@ bool CApplicationPlayer::OpenFile(const CFileItem& item, const CPlayerOptions& o
   {
     bool needToClose = false;
 
+    // A DVD's title opens in place, as a seek into another part of a stack needs. Closing first
+    // would have the playlist player stop it.
+    const std::string& path{item.GetDynPath()};
     if (item.IsDiscImage() || VIDEO::IsDVDFile(item) ||
-        URIUtils::IsProtocol(item.GetDynPath(), "dvd"))
+        (URIUtils::IsProtocol(path, "dvd") && URIUtils::GetDiscTitleFromPath(path) == -1))
       needToClose = true;
 
     if (player->m_name != newPlayer)

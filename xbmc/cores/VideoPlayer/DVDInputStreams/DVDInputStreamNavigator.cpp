@@ -1793,5 +1793,5 @@ CDVDInputStream::UpdateState CDVDInputStreamNavigator::UpdateItemFromSavedStates
 
 void CDVDInputStreamNavigator::UpdateStack(CFileItem& item)
 {
-  return UpdateStackItem(item, 0ms);
+  return UpdateStackItem(item, m_title ? m_title->timeline.GetDuration() : 0ms);
 }
