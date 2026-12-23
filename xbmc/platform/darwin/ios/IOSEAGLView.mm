@@ -62,10 +62,6 @@
 {
   auto frame = currentScreen.bounds;
   CAEAGLLayer *eaglLayer = (CAEAGLLayer *)[self layer];
-  //allow a maximum framebuffer size of 1080p
-  //needed for tvout on iPad3/4 and iphone4/5 and maybe AppleTV3
-  if(frame.size.width * frame.size.height > 2073600)
-    return;
   //resize the layer - ios will delay this
   //and call layoutSubviews when its done with resizing
   //so the real framebuffer resize is done there then ...
