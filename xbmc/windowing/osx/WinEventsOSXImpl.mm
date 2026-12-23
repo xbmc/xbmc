@@ -17,8 +17,6 @@
 #include "utils/log.h"
 #include "windowing/osx/WinSystemOSX.h"
 
-#include "platform/darwin/osx/WebBackendOSX.h"
-
 #include <mutex>
 #include <optional>
 #include <queue>
@@ -341,12 +339,6 @@
     // handle keyboard events and transform them into the xbmc event world
     case NSEventTypeKeyUp:
     {
-      if (KODI::WEB::CWebBackendOSX::HandleKeyEvent(nsEvent))
-      {
-        passEvent = false;
-        break;
-      }
-
       newEvent = [self keyPressEvent:nsEvent];
       newEvent.type = XBMC_KEYUP;
 
@@ -356,12 +348,6 @@
     }
     case NSEventTypeKeyDown:
     {
-      if (KODI::WEB::CWebBackendOSX::HandleKeyEvent(nsEvent))
-      {
-        passEvent = false;
-        break;
-      }
-
       newEvent = [self keyPressEvent:nsEvent];
       newEvent.type = XBMC_KEYDOWN;
 
