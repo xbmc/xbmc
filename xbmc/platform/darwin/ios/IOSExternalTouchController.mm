@@ -28,6 +28,8 @@
 #include "messaging/ApplicationMessenger.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 #include "utils/StringUtils.h"
 
 #include <atomic>
@@ -174,6 +176,7 @@ void PostGesture(Gesture gesture)
   UIImpactFeedbackGenerator* _lightFeedback;
   UIImpactFeedbackGenerator* _mediumFeedback;
   UIImpactFeedbackGenerator* _heavyFeedback;
+  bool _followsOrientation;
 }
 //--------------------------------------------------------------
 - (id)init
@@ -224,6 +227,7 @@ void PostGesture(Gesture gesture)
     _active = true;
     _idleTimerWasDisabled = [UIApplication sharedApplication].idleTimerDisabled;
     [UIApplication sharedApplication].idleTimerDisabled = YES;
+    [self updateOrientationSetting];
     // the system volume HUD only shows up on the device screen
     [[AVAudioSession sharedInstance] addObserver:self
                                       forKeyPath:@"outputVolume"
@@ -236,7 +240,32 @@ void PostGesture(Gesture gesture)
 //--------------------------------------------------------------
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations
 {
-  return UIInterfaceOrientationMaskLandscape;
+  return _followsOrientation ? UIInterfaceOrientationMaskAllButUpsideDown
+                             : UIInterfaceOrientationMaskLandscape;
+}
+//--------------------------------------------------------------
+// the setting can change any time, it is applied with the next touch
+- (void)updateOrientationSetting
+{
+  // Kodi tears down its settings while quitting
+  if (g_application.IsStopping())
+    return;
+
+  const bool follows = CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+      CSettings::SETTING_INPUT_TOUCHREMOTEFOLLOWSORIENTATION);
+  if (follows == _followsOrientation)
+    return;
+  _followsOrientation = follows;
+  if (@available(iOS 16.0, *))
+    [self setNeedsUpdateOfSupportedInterfaceOrientations];
+  else
+    [UIViewController attemptRotationToDeviceOrientation];
+}
+//--------------------------------------------------------------
+- (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event
+{
+  [self updateOrientationSetting];
+  [super touchesBegan:touches withEvent:event];
 }
 //--------------------------------------------------------------
 - (void)moveToWindowScene:(UIWindowScene*)scene

@@ -139,6 +139,15 @@ constexpr const char* CONST_EXTERNAL = "External";
        activateScreen:newScreen
       withOrientation:UIInterfaceOrientationPortrait]; // will attach the screen to xbmc mainwindow
 
+  // the touch remote on the device screen may have turned it upright, Kodi only runs in landscape
+  if (screenIdx == 0)
+  {
+    if (@available(iOS 16.0, *))
+      [g_xbmcController setNeedsUpdateOfSupportedInterfaceOrientations];
+    else
+      [UIViewController attemptRotationToDeviceOrientation];
+  }
+
   if (toExternal) //changing the external screen might need some time ...
   {
     //deactivate any overscan compensation when switching to external screens
