@@ -371,6 +371,25 @@ bool IsPlotHidden(const CVideoInfoTag& tag)
   }
 }
 
+namespace
+{
+bool IsSupported(const CFileItem& item, const char* property)
+{
+  return !item.HasProperty(property) || item.GetProperty(property).asBoolean();
+}
+} // unnamed namespace
+
+bool CanMarkWatched(const CFileItem& item, bool watched)
+{
+  return IsSupported(item, watched ? ITEM::PROPERTY::SUPPORTS_MARK_WATCHED
+                                   : ITEM::PROPERTY::SUPPORTS_MARK_UNWATCHED);
+}
+
+bool CanResetResumePoint(const CFileItem& item)
+{
+  return IsSupported(item, ITEM::PROPERTY::SUPPORTS_RESET_RESUME_POINT);
+}
+
 void SetEpisodeCounts(CFileItem& item, int total, int watched)
 {
   item.SetProperty(ITEM::PROPERTY::TOTAL_EPISODES, total);

@@ -24,6 +24,7 @@
 #include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
 #include "video/VideoDatabase.h"
+#include "video/VideoUtils.h"
 
 #include <memory>
 #include <vector>
@@ -64,6 +65,10 @@ bool CVideoLibraryMarkWatchedJob::Work(CVideoDatabase &db)
   for (int i = 0; i < items.Size(); i++)
   {
     CFileItemPtr item = items.Get(i);
+    // A listed folder can hold items that deny the change
+    if (!KODI::VIDEO::UTILS::CanMarkWatched(*item, m_mark))
+      continue;
+
     if (item->HasVideoInfoTag() && m_mark == (item->GetVideoInfoTag()->GetPlayCount() > 0))
       continue;
 

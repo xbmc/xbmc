@@ -1007,6 +1007,9 @@ namespace XBMCAddon
       /// | OverrideInfotag | string - "true", "false" - When true will override all info from previous listitem
       /// | ForceResolvePlugin | string - "true", "false" - When true ensures that a plugin will always receive callbacks to resolve paths (useful for playlist cases)
       /// | rtsp_transport | string - "udp", "udp_multicast" or "tcp" - Allow to force the rtsp transport mode for rtsp streams
+      /// | SupportsMarkWatched | string - "true", "false" - When false, Kodi does not offer to mark the listed item watched, e.g. as the add-on cannot pass that on to its service. JSON-RPC and favourites of the item ignore it
+      /// | SupportsMarkUnwatched | string - "true", "false" - When false, Kodi does not offer to mark the listed item unwatched. JSON-RPC and favourites of the item ignore it
+      /// | SupportsResetResumePoint | string - "true", "false" - When false, Kodi does not offer to reset the resume point of the listed item. Marking it watched or unwatched still resets it. JSON-RPC and favourites of the item ignore it
       ///
       ///-----------------------------------------------------------------------
       /// @python_v20 OverrideInfotag property added
@@ -1014,6 +1017,7 @@ namespace XBMCAddon
       /// @python_v20 ForceResolvePlugin property added
       /// @python_v20 rtsp_transport property added
       /// @python_v23 EDLPath property added
+      /// @python_v23 SupportsMarkWatched, SupportsMarkUnwatched and SupportsResetResumePoint properties added
       ///
       /// **Example:**
       /// ~~~~~~~~~~~~~{.py}
