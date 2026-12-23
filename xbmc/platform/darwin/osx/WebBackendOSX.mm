@@ -17,10 +17,8 @@
 #include "web/WebKeyRouter.h"
 #include "web/WebMediaReports.h"
 #include "windowing/WinSystem.h"
-#include "windowing/osx/OpenGL/WinSystemOSXGL.h"
 #include "windowing/osx/WinSystemOSX.h"
 
-#include <algorithm>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -105,8 +103,7 @@ public:
     return width > 0 && height > 0;
   }
 
-  // Main thread only. Views in the order they were opened; the last one gets the keys of Kodi's
-  // window and shows the top layer.
+  // Main thread only.
   NSMutableArray<KodiWebView*>* m_views{[NSMutableArray new]};
   WKWebView* m_warmupView{nil};
   // Main thread only. Shared content filter lists by name: the identifier of the rules compiled
@@ -130,20 +127,8 @@ constexpr const char* ENGINE_PRODUCT = "AppleWebKit/605.1.15 (KHTML, like Gecko)
 //! The content world of the media reports: pages can neither see nor post to its handler
 constexpr const char* MEDIA_REPORT_WORLD = "kodi-media";
 
-constexpr NSEventMask POINTER_EVENTS =
-    NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp | NSEventMaskRightMouseDown |
-    NSEventMaskRightMouseUp | NSEventMaskOtherMouseDown | NSEventMaskOtherMouseUp |
-    NSEventMaskMouseMoved | NSEventMaskLeftMouseDragged | NSEventMaskRightMouseDragged |
-    NSEventMaskOtherMouseDragged | NSEventMaskScrollWheel | NSEventMaskGesture |
-    NSEventMaskMagnify | NSEventMaskSwipe | NSEventMaskRotate | NSEventMaskSmartMagnify;
-
 NSString* const NAVIGATION_KEY_PATHS[] = {@"URL", @"title", @"canGoBack", @"canGoForward"};
 int g_navigationContext = 0;
-
-// Main thread only: the started backend, and whether a key event is on its way to Kodi's window
-// from a view, which Kodi's window then must not offer to a view again.
-std::weak_ptr<CWebBackendOSXState> g_state;
-bool g_passingToKodi = false;
 
 NSString* ToNSString(const std::string& text)
 {
@@ -262,29 +247,6 @@ XBMC_keysym KeysymFor(NSEvent* event)
   auto* winSystem = dynamic_cast<CWinSystemOSX*>(CServiceBroker::GetWinSystem());
   return winSystem ? winSystem->TranslateKeyEvent(event) : XBMC_keysym{};
 }
-
-void SetTopLayerSink(NSView* view)
-{
-  auto* winSystem = dynamic_cast<CWinSystemOSXGL*>(CServiceBroker::GetWinSystem());
-  if (!winSystem)
-    return;
-
-  if (!view)
-  {
-    winSystem->SetTopLayerSink({});
-    return;
-  }
-
-  __weak NSView* topLayerView = view;
-  winSystem->SetTopLayerSink(
-      [topLayerView](IOSurfaceRef surface)
-      {
-        id contents = (__bridge id)surface;
-        dispatch_async(dispatch_get_main_queue(), ^{
-          topLayerView.layer.contents = contents;
-        });
-      });
-}
 } // unnamed namespace
 
 /*!
@@ -300,24 +262,22 @@ void SetTopLayerSink(NSView* view)
 
 @interface KodiWebView : NSObject <WKUIDelegate, WKNavigationDelegate>
 @property(nonatomic, readonly) WebViewId viewId;
-@property(nonatomic, strong) NSWindow* parent;
-@property(nonatomic, strong) NSWindow* window;
 @property(nonatomic, strong) WKWebView* webView;
-@property(nonatomic, strong) NSView* topLayerView;
+//! the view's owner gives its page an area for pointer input
+@property(nonatomic) BOOL takesPointer;
 
 - (instancetype)initWithState:(const std::shared_ptr<CWebBackendOSXState>&)state
                          view:(WebViewId)view
-                        setup:(const WebViewSetup&)setup
-                       parent:(NSWindow*)parent;
+                        setup:(const WebViewSetup&)setup;
 - (void)close;
 - (void)loadUrl:(NSString*)url;
 - (void)navigate:(WebNavigation)navigation;
 - (void)runScript:(NSString*)script;
-- (void)setVisible:(BOOL)visible;
+- (void)showInLayer:(std::shared_ptr<KODI::WINDOWING::IPageLayer>)layer;
+- (void)pageResized;
 - (BOOL)handleKeyEvent:(NSEvent*)event;
-- (void)pointerInput;
+- (BOOL)takesPointerEvent:(NSEvent*)event;
 - (void)sendKey:(MacKey)key down:(BOOL)down;
-- (void)passKeyEventToKodi:(NSEvent*)event;
 - (void)mediaReport:(NSString*)report;
 - (void)startResourceRequest:(id<WKURLSchemeTask>)task;
 - (void)stopResourceRequest:(id<WKURLSchemeTask>)task;
@@ -367,55 +327,64 @@ void SetTopLayerSink(NSView* view)
 @end
 
 /*!
- * Window of a view. It is the key window while the view is shown, so that the page is active and
- * shows its focus. Keys the view does not take go on to Kodi's window.
+ * The WKWebView of a view, handed to a page layer. It names the viewport its pages are written for
+ * as its intrinsic size, and its page is zoomed so that the viewport fills the size the layer lays
+ * it out at.
  */
-@interface KodiWebWindow : NSWindow
+@interface KodiPageView : WKWebView
 @property(nonatomic, weak) KodiWebView* owner;
+@property(nonatomic) NSSize viewport;
 @end
 
-@implementation KodiWebWindow
+@implementation KodiPageView
 
-- (BOOL)canBecomeKeyWindow
+- (BOOL)hasViewport
 {
-  return YES;
+  return self.viewport.width > 0 && self.viewport.height > 0;
 }
 
-- (void)becomeKeyWindow
+- (NSSize)intrinsicContentSize
 {
-  [super becomeKeyWindow];
-  // Kodi stops processing input when its own window resigns key. Keep it going.
-  if (auto* winSystem = dynamic_cast<CWinSystemOSX*>(CServiceBroker::GetWinSystem()))
-    winSystem->enableInputEvents();
+  if ([self hasViewport])
+    return self.viewport;
+  return NSMakeSize(NSViewNoIntrinsicMetric, NSViewNoIntrinsicMetric);
 }
 
-// AppKit offers function keys such as the arrows to the views as key equivalents first, and
-// the web view takes them. All keys shall go through sendEvent, where the owner of the view
-// decides who gets them.
-- (BOOL)performKeyEquivalent:(NSEvent*)event
+- (void)setFrameSize:(NSSize)size
 {
-  return NO;
-}
-
-- (void)sendEvent:(NSEvent*)event
-{
-  if (event.type != NSEventTypeKeyDown && event.type != NSEventTypeKeyUp)
+  [super setFrameSize:size];
+  if ([self hasViewport] && size.width > 0)
   {
-    // Pointer input of this window never reaches Kodi, which counts input as activity.
-    if (NSEventMaskFromType(event.type) & POINTER_EVENTS)
-      [self.owner pointerInput];
-    [super sendEvent:event];
-    return;
+    if (@available(macOS 11.0, *))
+      self.pageZoom = size.width / self.viewport.width;
+  }
+  [self.owner pageResized];
+}
+
+@end
+
+namespace
+{
+//! The input of a view's page in the window of its page layer.
+class CPageInput : public KODI::WINDOWING::IPageLayerInput
+{
+public:
+  explicit CPageInput(KodiWebView* view) : m_view(view) {}
+
+  bool OnKey(const void* nativeEvent) override
+  {
+    return [m_view handleKeyEvent:(__bridge NSEvent*)nativeEvent];
   }
 
-  KodiWebView* owner = self.owner;
-  if (!owner)
-    [self.parentWindow sendEvent:event];
-  else if (![owner handleKeyEvent:event])
-    [owner passKeyEventToKodi:event];
-}
+  bool OnPointer(const void* nativeEvent) override
+  {
+    return [m_view takesPointerEvent:(__bridge NSEvent*)nativeEvent];
+  }
 
-@end
+private:
+  __weak KodiWebView* m_view;
+};
+} // unnamed namespace
 
 @implementation KodiWebView
 {
@@ -423,21 +392,21 @@ void SetTopLayerSink(NSView* view)
   std::vector<std::pair<std::string, std::string>> _loadHeaders;
   std::string _pageRequestPrompt;
   bool _asksForDocuments;
-  CGFloat _viewportWidth;
-  CGFloat _viewportHeight;
   WebRequestId _lastRequest;
   NSMutableDictionary<NSNumber*, void (^)(NSString*)>* _pageRequests;
   NSMutableDictionary<NSNumber*, KodiWebDocumentRequest*>* _documentRequests;
   NSMutableDictionary<NSNumber*, id<WKURLSchemeTask>>* _resourceRequests;
   NSEvent* _keptKey; // key down kept until its release or until the key counts as held
   NSTimeInterval _forwardedKeyDown; // timestamp of the last key down given to the web view
+  NSEvent* _declined; // key event on its way to Kodi through the layer's window
   CWebMediaReports _media;
+  std::shared_ptr<KODI::WINDOWING::IPageLayer> _layer;
+  std::unique_ptr<CPageInput> _input;
 }
 
 - (instancetype)initWithState:(const std::shared_ptr<CWebBackendOSXState>&)state
                          view:(WebViewId)view
                         setup:(const WebViewSetup&)setup
-                       parent:(NSWindow*)parent
 {
   self = [super init];
   if (!self)
@@ -445,12 +414,9 @@ void SetTopLayerSink(NSView* view)
 
   _state = state;
   _viewId = view;
-  _parent = parent;
   _loadHeaders = setup.loadHeaders;
   _pageRequestPrompt = setup.pageRequestPrompt;
   _asksForDocuments = setup.documentRequests;
-  _viewportWidth = setup.viewportWidth;
-  _viewportHeight = setup.viewportHeight;
   _lastRequest = 0;
   _pageRequests = [NSMutableDictionary new];
   _documentRequests = [NSMutableDictionary new];
@@ -491,11 +457,16 @@ void SetTopLayerSink(NSView* view)
     [content addUserScript:DocumentStartScript(ToNSString(script.source), script.allFrames)];
   config.userContentController = content;
 
-  NSRect contentRect = [parent contentRectForFrameRect:parent.frame];
-
-  _webView = [[WKWebView alloc]
-      initWithFrame:NSMakeRect(0, 0, contentRect.size.width, contentRect.size.height)
-      configuration:config];
+  // The page layer lays the view out anew once it is shown.
+  const NSSize viewport = NSMakeSize(setup.viewportWidth, setup.viewportHeight);
+  const NSSize size =
+      viewport.width > 0 && viewport.height > 0 ? viewport : NSScreen.mainScreen.frame.size;
+  KodiPageView* pageView =
+      [[KodiPageView alloc] initWithFrame:NSMakeRect(0, 0, size.width, size.height)
+                            configuration:config];
+  pageView.viewport = viewport;
+  pageView.owner = self;
+  _webView = pageView;
   if (!setup.userAgent.empty())
     _webView.customUserAgent = ToNSString(setup.userAgent);
   _webView.UIDelegate = self;
@@ -505,42 +476,9 @@ void SetTopLayerSink(NSView* view)
   if (setup.transparent)
     [_webView setValue:@NO forKey:@"drawsBackground"];
 
-  NSView* container = [[NSView alloc] initWithFrame:_webView.frame];
-  [container addSubview:_webView];
-
-  // Kodi renders its GUI into this view's layer, shown above the page.
-  _topLayerView = [[NSView alloc] initWithFrame:container.bounds];
-  _topLayerView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-  _topLayerView.wantsLayer = YES;
-  [container addSubview:_topLayerView];
-
-  KodiWebWindow* window = [[KodiWebWindow alloc] initWithContentRect:contentRect
-                                                           styleMask:NSWindowStyleMaskBorderless
-                                                             backing:NSBackingStoreBuffered
-                                                               defer:NO];
-  window.owner = self;
-  window.opaque = NO;
-  window.backgroundColor = NSColor.clearColor;
-  window.hasShadow = NO;
-  window.ignoresMouseEvents = YES;
-  window.releasedWhenClosed = NO;
-  window.contentView = container;
-  _window = window;
-  [parent addChildWindow:_window ordered:NSWindowAbove];
-  [_window makeKeyWindow];
-  [_window makeFirstResponder:_webView];
-
-  [NSNotificationCenter.defaultCenter addObserver:self
-                                         selector:@selector(parentDidResize:)
-                                             name:NSWindowDidResizeNotification
-                                           object:parent];
-  [self updateGeometry];
+  _input = std::make_unique<CPageInput>(self);
+  [self pageResized];
   return self;
-}
-
-- (void)dealloc
-{
-  [NSNotificationCenter.defaultCenter removeObserver:self];
 }
 
 - (void)notify:(std::function<void(IWebBackendObserver&)>)call
@@ -549,40 +487,11 @@ void SetTopLayerSink(NSView* view)
     state->Notify(std::move(call));
 }
 
-- (void)parentDidResize:(NSNotification*)notification
+- (void)pageResized
 {
-  [self updateGeometry];
-}
-
-- (void)updateGeometry
-{
-  // The window keeps its titled style mask in native full screen, so derive the drawable
-  // area from the content view itself rather than from the frame.
-  NSView* contentView = self.parent.contentView;
-  NSRect contentRect = [self.parent convertRectToScreen:[contentView convertRect:contentView.bounds
-                                                                          toView:nil]];
-  const NSSize contentSize = [contentView convertRectToBacking:contentView.bounds].size;
-
-  // The viewport is the largest area of its aspect ratio centred in the window, like a full
-  // screen video.
-  NSRect viewRect = NSMakeRect(0, 0, contentRect.size.width, contentRect.size.height);
-  CGFloat zoom = 1;
-  if (_viewportWidth > 0 && _viewportHeight > 0)
-  {
-    zoom = std::min(contentRect.size.width / _viewportWidth,
-                    contentRect.size.height / _viewportHeight);
-    viewRect.size = NSMakeSize(_viewportWidth * zoom, _viewportHeight * zoom);
-    viewRect.origin = NSMakePoint((contentRect.size.width - viewRect.size.width) / 2,
-                                  (contentRect.size.height - viewRect.size.height) / 2);
-  }
-  [self.window setFrame:contentRect display:YES];
-  self.webView.frame = viewRect;
-  if (@available(macOS 11.0, *))
-    self.webView.pageZoom = zoom;
-
+  const NSSize size = [self.webView convertSizeToBacking:self.webView.frame.size];
   if (const auto state = _state.lock())
-    state->SetViewSize(_viewId, static_cast<float>(contentSize.width),
-                       static_cast<float>(contentSize.height));
+    state->SetViewSize(_viewId, static_cast<float>(size.width), static_cast<float>(size.height));
 }
 
 - (void)close
@@ -601,9 +510,7 @@ void SetTopLayerSink(NSView* view)
   [_resourceRequests removeAllObjects];
   _keptKey = nil;
 
-  [self.parent removeChildWindow:self.window];
-  [self.window orderOut:nil];
-  [self.parent makeKeyWindow];
+  [self showInLayer:nullptr];
   [self.webView stopLoading];
   WKUserContentController* content = self.webView.configuration.userContentController;
   if (@available(macOS 11.0, *))
@@ -656,20 +563,15 @@ void SetTopLayerSink(NSView* view)
   [self.webView evaluateJavaScript:script completionHandler:nil];
 }
 
-- (void)setVisible:(BOOL)visible
+- (void)showInLayer:(std::shared_ptr<KODI::WINDOWING::IPageLayer>)layer
 {
-  self.webView.hidden = !visible;
-  if (visible)
-  {
-    // Regain the key status given up while hidden, otherwise the page stays inactive and
-    // WebKit no longer renders :focus.
-    [self.window makeKeyWindow];
-    [self.window makeFirstResponder:self.webView];
-  }
-  else
-  {
-    [self.parent makeKeyWindow];
-  }
+  using KODI::WINDOWING::NativeViewKind;
+
+  if (_layer)
+    _layer->SetNativeView(NativeViewKind::NSVIEW, nullptr, nullptr);
+  _layer = std::move(layer);
+  if (_layer)
+    _layer->SetNativeView(NativeViewKind::NSVIEW, (__bridge void*)self.webView, _input.get());
 }
 
 #pragma mark - Keys
@@ -696,7 +598,7 @@ void SetTopLayerSink(NSView* view)
                                     location:NSZeroPoint
                                modifierFlags:0
                                    timestamp:NSProcessInfo.processInfo.systemUptime
-                                windowNumber:self.window.windowNumber
+                                windowNumber:self.webView.window.windowNumber
                                      context:nil
                                   characters:characters
                  charactersIgnoringModifiers:characters
@@ -705,11 +607,13 @@ void SetTopLayerSink(NSView* view)
   [self forwardKeyEvent:event];
 }
 
-- (void)passKeyEventToKodi:(NSEvent*)event
+// A key the page declines goes on to Kodi, so a press kept until its release takes that way
+// through the window of the page layer.
+- (void)declineKeyEvent:(NSEvent*)event
 {
-  g_passingToKodi = true;
-  [self.parent sendEvent:event];
-  g_passingToKodi = false;
+  _declined = event;
+  [self.webView.window sendEvent:event];
+  _declined = nil;
 }
 
 - (void)keepKeyEvent:(NSEvent*)event
@@ -735,7 +639,7 @@ void SetTopLayerSink(NSView* view)
 - (BOOL)handleKeyEvent:(NSEvent*)event
 {
   const auto state = _state.lock();
-  if (!state || g_passingToKodi)
+  if (!state || event == _declined)
     return NO;
 
   const bool down = event.type == NSEventTypeKeyDown;
@@ -776,15 +680,20 @@ void SetTopLayerSink(NSView* view)
       return YES;
     case WebKeyTarget::KODI:
       if (kept)
-        [self passKeyEventToKodi:kept];
+        [self declineKeyEvent:kept];
       return NO;
   }
   return NO;
 }
 
-- (void)pointerInput
+- (BOOL)takesPointerEvent:(NSEvent*)event
 {
+  if (!self.takesPointer)
+    return NO;
+
+  // Pointer input the page takes never reaches Kodi, which counts input as activity.
   [self notify:[view = _viewId](IWebBackendObserver& observer) { observer.OnViewInput(view); }];
+  return YES;
 }
 
 #pragma mark - Requests
@@ -1033,11 +942,6 @@ KodiWebView* ViewOf(const std::shared_ptr<CWebBackendOSXState>& state, WebViewId
   return nil;
 }
 
-void ShowTopLayerOfLastView(const std::shared_ptr<CWebBackendOSXState>& state)
-{
-  SetTopLayerSink(state->m_views.lastObject.topLayerView);
-}
-
 std::string SharedRuleListPrefix(const std::string& name)
 {
   return "list." + name + ".";
@@ -1201,23 +1105,9 @@ CWebBackendOSX::CWebBackendOSX() : m_state(std::make_shared<CWebBackendOSXState>
 
 CWebBackendOSX::~CWebBackendOSX() = default;
 
-bool CWebBackendOSX::HandleKeyEvent(NSEvent* event)
-{
-  const auto state = g_state.lock();
-  if (!state)
-    return false;
-
-  KodiWebView* view = state->m_views.lastObject;
-  return view && [view handleKeyEvent:event];
-}
-
 bool CWebBackendOSX::Start(IWebBackendObserver& observer)
 {
   m_state->SetObserver(&observer);
-  const auto state = m_state;
-  dispatch_async(dispatch_get_main_queue(), ^{
-    g_state = state;
-  });
   return true;
 }
 
@@ -1228,10 +1118,7 @@ void CWebBackendOSX::Stop()
     for (KodiWebView* view in state->m_views)
       [view close];
     [state->m_views removeAllObjects];
-    SetTopLayerSink(nil);
     state->m_warmupView = nil;
-    if (g_state.lock() == state)
-      g_state.reset();
   });
   m_state->SetObserver(nullptr);
 }
@@ -1298,20 +1185,9 @@ void CWebBackendOSX::OpenView(WebViewId view, const WebViewSetup& setup)
           { observer.OnViewUnavailable(view, "WKWebView cannot bind connections to an uplink"); });
       return;
     }
-    NSWindow* parent = NSApp.mainWindow ?: NSApp.keyWindow ?: NSApp.windows.firstObject;
-    if (!parent)
-    {
-      state->Notify([view](IWebBackendObserver& observer)
-                    { observer.OnViewUnavailable(view, "no application window"); });
-      return;
-    }
 
-    KodiWebView* webView = [[KodiWebView alloc] initWithState:state
-                                                         view:view
-                                                        setup:viewSetup
-                                                       parent:parent];
+    KodiWebView* webView = [[KodiWebView alloc] initWithState:state view:view setup:viewSetup];
     [state->m_views addObject:webView];
-    ShowTopLayerOfLastView(state);
     // the page loads only after OnViewCreated(), by then with its content filters
     __weak KodiWebView* created = webView;
     ApplyContentFilters(state, webView, viewSetup, ^{
@@ -1334,17 +1210,15 @@ void CWebBackendOSX::CloseView(WebViewId view)
     [webView close];
     [state->m_views removeObject:webView];
     state->ForgetViewSize(view);
-    ShowTopLayerOfLastView(state);
     state->Notify([view](IWebBackendObserver& observer) { observer.OnViewClosed(view); });
   });
 }
 
 void CWebBackendOSX::SetViewVisible(WebViewId view, std::shared_ptr<WINDOWING::IPageLayer> layer)
 {
-  const bool visible = layer != nullptr;
   const auto state = m_state;
   dispatch_async(dispatch_get_main_queue(), ^{
-    [ViewOf(state, view) setVisible:visible];
+    [ViewOf(state, view) showInLayer:layer];
   });
 }
 
@@ -1353,8 +1227,7 @@ void CWebBackendOSX::SetViewPointerArea(WebViewId view, const std::optional<CRec
   const auto state = m_state;
   const bool page = area.has_value();
   dispatch_async(dispatch_get_main_queue(), ^{
-    // Mouse events the view's window ignores go to Kodi's window below.
-    ViewOf(state, view).window.ignoresMouseEvents = !page;
+    ViewOf(state, view).takesPointer = page;
   });
 }
 

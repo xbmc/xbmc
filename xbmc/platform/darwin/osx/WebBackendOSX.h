@@ -14,28 +14,20 @@
 #include <optional>
 #include <string>
 
-#ifdef __OBJC__
-@class NSEvent;
-#else
-struct NSEvent;
-#endif
-
 namespace KODI::WEB
 {
 class CWebBackendOSXState;
 
 /*!
- * Web views in WKWebView. Each view is shown in a transparent child window above Kodi's window,
- * with Kodi's GUI in the top layer above the view. The engine is used on the main thread.
+ * Web views in WKWebView. A shown view hands its WKWebView to the window system's page layer,
+ * whose window offers its keys and pointer input to the view first. The engine is used on the
+ * main thread.
  */
 class CWebBackendOSX : public IWebBackend
 {
 public:
   CWebBackendOSX();
   ~CWebBackendOSX() override;
-
-  //! A key event of Kodi's window, offered to the view opened last. True if the view took it.
-  static bool HandleKeyEvent(NSEvent* event);
 
   bool Start(IWebBackendObserver& observer) override;
   void Stop() override;
