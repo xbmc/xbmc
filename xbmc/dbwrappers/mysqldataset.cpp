@@ -22,6 +22,7 @@
 #include <charconv>
 #include <chrono>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -251,24 +252,32 @@ int MysqlDatabase::connect(bool create_new)
   {
     disconnect();
 
-    // A server just woken up may not take connections yet. Any answer from it will do here, as the
-    // connection below reports what is wrong with it.
-    const auto serverReady = [this]
-    { return ConnectToServer() || !IsServerUnreachable(mysql_errno(conn)); };
+    // query_with_reconnect() needs a handle, also if this fails or the dialog shown runs a query
+    conn = mysql_init(conn);
 
-    if (!CWakeOnAccess::GetInstance().WakeUpHost(host, "MySQL : " + db, serverReady))
-    {
-      if (conn && mysql_errno(conn)) // the server woke up, but its database didn't
-        CLog::Log(LOGERROR, "Unable to open database: {} [{}]({})", db, mysql_errno(conn),
-                  mysql_error(conn));
-
-      // query_with_reconnect() goes on with this handle, which must not be a half set up connection
-      disconnect();
-      conn = mysql_init(conn);
+    if (!CWakeOnAccess::GetInstance().WakeUpHost(host, "MySQL : " + db))
       return DB_CONNECTION_NONE;
+
+    bool connected = ConnectToServer();
+    if (!connected && IsServerUnreachable(mysql_errno(conn)))
+    {
+      // Asked on a connection of its own, as it is asked from another thread. Any answer will do, as
+      // the connection made then reports what is wrong with the server.
+      const auto probe = std::make_shared<MysqlDatabase>();
+      probe->Database::operator=(*this);
+      const auto serverReady = [probe]
+      {
+        const bool answered =
+            probe->ConnectToServer() || !IsServerUnreachable(mysql_errno(probe->conn));
+        probe->disconnect();
+        return answered;
+      };
+
+      if (CWakeOnAccess::GetInstance().WaitForService(host, serverReady))
+        connected = ConnectToServer();
     }
 
-    if (ConnectToServer())
+    if (connected)
     {
       static bool showed_ver_info = false;
       if (!showed_ver_info)

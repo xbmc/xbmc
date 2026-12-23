@@ -15,6 +15,7 @@
 #include "settings/lib/ISettingsHandler.h"
 #include "threads/CriticalSection.h"
 
+#include <chrono>
 #include <functional>
 #include <string>
 #include <vector>
@@ -25,15 +26,16 @@ public:
   static CWakeOnAccess &GetInstance();
 
   bool WakeUpHost (const CURL& fileUrl);
+  bool WakeUpHost (const std::string& hostName, const std::string& customMessage);
+
   /*!
-   \brief Wake a host up, if it is set up for that and doesn't answer.
-   \param serviceReady Whether the service wanted on the host is there. Only a host that was asleep
-          is asked, once a second after it has answered, until it is or the time for that is up.
-   \return false if the host couldn't be woken up, or its service didn't come in time
+   \brief Wait for a service that doesn't answer yet on a host that was woken up a short time ago.
+   \param serviceReady Whether the service is there. Asked once a second, from another thread, and may
+          still run when the wait has ended.
+   \return true if the service is there. false if the host wasn't woken up lately, the time for its
+           services to start is up, the user canceled, or the calling thread has to end.
    */
-  bool WakeUpHost(const std::string& hostName,
-                  const std::string& customMessage,
-                  const std::function<bool()>& serviceReady);
+  bool WaitForService(const std::string& hostName, const std::function<bool()>& serviceReady);
 
   void QueueMACDiscoveryForAllRemotes();
 
@@ -57,6 +59,7 @@ public:
     unsigned short ping_mode = 0; // how to ping
 
     CDateTime nextWake;
+    std::chrono::steady_clock::time_point servicesUntil; // services may be starting until then
     std::string upnpUuid; // empty unless upnpmode
     std::string friendlyName;
   };
@@ -84,11 +87,8 @@ private:
 
   bool m_enabled = false;
 
-  bool WakeUpHost(const std::string& hostName,
-                  const std::string& customMessage,
-                  bool upnpMode,
-                  const std::function<bool()>& serviceReady);
-  bool WakeUpHost(const WakeUpEntry& server, const std::function<bool()>& serviceReady);
+  bool WakeUpHost(const std::string& hostName, const std::string& customMessage, bool upnpMode);
+  bool WakeUpHost(const WakeUpEntry& server);
 
   std::vector<struct UPnPServer> m_UPnPServers; // list of wakeable upnp servers
 };
