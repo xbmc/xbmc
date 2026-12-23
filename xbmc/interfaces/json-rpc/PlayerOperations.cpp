@@ -60,6 +60,7 @@
 #include "utils/Variant.h"
 #include "video/VideoDatabase.h"
 #include "video/VideoFileItemClassify.h"
+#include "web/WebViewManager.h"
 
 #include <functional>
 #include <map>
@@ -135,6 +136,27 @@ void OverlayCurrentSongTag(CFileItem& item)
     tag.SetStationName(current->GetStationName());
 }
 
+bool IsWebPlaying()
+{
+  return CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->IsWebPlaying();
+}
+
+// a page has no playback speed of its own, only media that play or not
+int WebPageSpeed()
+{
+  const auto views = CServiceBroker::GetAppComponents().GetComponent<WEB::CWebViewManager>();
+  return views && views->GetPlayingMedia().playing ? 1 : 0;
+}
+
+// to the web window: CApplication::OnAction() turns PLAYPAUSE into Kodi's own unmarked PLAY or PAUSE
+void SendWebPagePlayPause()
+{
+  auto action = std::make_unique<CAction>(ACTION_PLAYER_PLAYPAUSE);
+  action->SetFromInput(true);
+  CServiceBroker::GetAppMessenger()->SendMsg(TMSG_GUI_ACTION, WINDOW_FULLSCREEN_WEB, -1,
+                                             TransferToMessenger(std::move(action)));
+}
+
 } // namespace
 
 JSONRPC_STATUS CPlayerOperations::GetActivePlayers(const CVariant& parameterObject,
@@ -143,11 +165,7 @@ JSONRPC_STATUS CPlayerOperations::GetActivePlayers(const CVariant& parameterObje
   int activePlayers = GetActivePlayers();
   result = CVariant(CVariant::VariantTypeArray);
 
-  std::string strPlayerType = "internal";
-  if (activePlayers & External)
-    strPlayerType = "external";
-  else if (activePlayers & Remote)
-    strPlayerType = "remote";
+  const std::string strPlayerType = ActivePlayerType(activePlayers);
 
   if (activePlayers & Video)
   {
@@ -175,6 +193,17 @@ JSONRPC_STATUS CPlayerOperations::GetActivePlayers(const CVariant& parameterObje
   }
 
   return OK;
+}
+
+const char* CPlayerOperations::ActivePlayerType(int activePlayers)
+{
+  if (activePlayers & External)
+    return "external";
+  if (activePlayers & Remote)
+    return "remote";
+  if (activePlayers & Web)
+    return "web";
+  return "internal";
 }
 
 JSONRPC_STATUS CPlayerOperations::GetPlayers(const CVariant& parameterObject, CVariant& result)
@@ -370,6 +399,13 @@ JSONRPC_STATUS CPlayerOperations::PlayPause(const CVariant& parameterObject, CVa
     case Video:
     case Audio:
     {
+      if (IsWebPlaying())
+      {
+        SendWebPagePlayPause();
+        result["speed"] = WebPageSpeed();
+        return OK;
+      }
+
       auto& components = CServiceBroker::GetAppComponents();
       const auto appPlayer = components.GetComponent<CApplicationPlayer>();
       if (!appPlayer->CanPause())
@@ -1624,6 +1660,9 @@ int CPlayerOperations::GetActivePlayers()
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
 
   int activePlayers = 0;
+  // a web page takes the video player's place, though it has no video for Kodi's video handling
+  if (appPlayer->IsWebPlaying())
+    activePlayers |= Video | Web;
   if (appPlayer->IsPlayingVideo() ||
       CServiceBroker::GetPVRManager().PlaybackState()->IsPlayingTV() ||
       CServiceBroker::GetPVRManager().PlaybackState()->IsPlayingRecording())
@@ -1790,7 +1829,10 @@ JSONRPC_STATUS CPlayerOperations::GetPropertyValue(PlayerType player, const std:
       {
         const auto& components = CServiceBroker::GetAppComponents();
         const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-        result = appPlayer->IsPausedPlayback() ? 0 : (int)lrint(appPlayer->GetPlaySpeed());
+        if (appPlayer->IsWebPlaying())
+          result = WebPageSpeed();
+        else
+          result = appPlayer->IsPausedPlayback() ? 0 : (int)lrint(appPlayer->GetPlaySpeed());
         break;
       }
       case Picture:
@@ -2042,7 +2084,7 @@ JSONRPC_STATUS CPlayerOperations::GetPropertyValue(PlayerType player, const std:
     {
       case Video:
       case Audio:
-        result = !IsPVRChannel();
+        result = !IsPVRChannel() && !IsWebPlaying();
         break;
 
       case Picture:
