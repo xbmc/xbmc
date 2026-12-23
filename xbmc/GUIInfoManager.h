@@ -277,7 +277,7 @@ private:
 
   INFOBOOLTYPE m_bools{&CGUIInfoManager::InfoBoolComparator};
   unsigned int m_refreshCounter = 0;
-  std::vector<INFO::CSkinVariableString> m_skinVariableStrings;
+  std::vector<std::shared_ptr<const INFO::CSkinVariableString>> m_skinVariableStrings;
 
   mutable CCriticalSection m_critInfo;
 
