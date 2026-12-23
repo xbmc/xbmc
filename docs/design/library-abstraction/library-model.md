@@ -255,6 +255,34 @@ movie ──related (extra, owned)──────▶ "Behind the scenes" (ext
                                                        └─child─▶ "Space battle breakdown" (extra)
 ```
 
+**Example: works, recordings and releases**
+
+Music and literature often describe their content in layers. A **work** is a piece of authorship, such as a composition, its lyrics, a book or a screenplay. A work is **performed**, a performance is **recorded**, and recordings are **released**. Releases are grouped into albums, box sets or seasons. A work can be **part of** another work, such as a movement of a symphony or a chapter of a book, and a work can be **derived** from another, such as an arrangement or the screenplay of a novel. A movie combines several works: a screenplay that may be based on a book, a soundtrack of recordings of musical works, and its own photography.
+
+The model expresses these layers with its existing building blocks. It doesn't need a separate concept for works:
+
+| Layer or relation | In the model | Example |
+|---|---|---|
+| work | a node of a type `work`, which isn't playable, like a set | Beethoven's Symphony No. 9; the novel "Solaris" |
+| part of a work | a holder, with the position below it | the 4th movement of the symphony |
+| derived work | a related link of a declared type, such as `arrangementof` or `basedon` | a piano arrangement of the symphony; the film "Solaris" `basedon` the novel |
+| recording or performance | the playable node Kodi has today (a song, a movie), with its performers as person links in their roles | a 1962 recording, with its conductor and orchestra |
+| recording of a work | a related link of a declared type, such as `recordingof`; many to many, as a medley records several works and a work has many recordings | the 1962 recording `recordingof` the 4th movement |
+| release | an album, with its editions as variants labelled by `release` | the CD and the vinyl release of the album |
+| grouping of releases | holders, with the disc as the group of a track's position | a box set holding the album; the track on disc 2 |
+
+```
+work: Symphony No. 9 ──child──▶ work: 4th movement
+                                        ▲
+                                        │ related (recordingof)
+                                        │
+box set ──child──▶ album ──child──▶ song: 4th movement (recording, 1962)
+                                        ▲
+                                        └── person: conductor, orchestra
+```
+
+Works are optional. Most backends know only recordings and releases, so the model doesn't require the layers above them. A backend that knows works, for example from MusicBrainz work ids, gives them as nodes of the type `work`, with their parts as holders and their recordings as related links. Kodi's own type `work` and the related types `recordingof`, `arrangementof` and `basedon` would be declared when a backend gives works. Works also help when folding duplicates (6.6): two recordings of the same work from different backends are related through the work's external id, without being folded into one item, because they are different recordings.
+
 **Resolving relations**
 
 The far end of a relation (a variant, an extra, a related item, a member of a collection, a person) can be named in two ways. Whoever can resolve it answers:
