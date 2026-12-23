@@ -24,13 +24,13 @@
 #include "settings/MediaSourceSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
-#include "utils/DiscsUtils.h"
 #include "utils/FileExtensionProvider.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 #include "video/VideoInfoTag.h"
 #include "video/VideoManagerTypes.h"
+#include "video/VideoUtils.h"
 #include "video/geometry/ContentGeometryScanner.h"
 
 #include <algorithm>
@@ -134,7 +134,7 @@ bool CGUIDialogVideoManagerExtras::AddVideoExtra()
   // As Manage versions does, the disc of the extra selected is offered first: a playlist for the
   // extra where it plays the whole disc, then another extra from it
   std::string selectedDisc;
-  if (m_selectedVideoAsset && m_selectedVideoAsset->IsBluray())
+  if (m_selectedVideoAsset && KODI::VIDEO::UTILS::IsOnDiscWithTitles(*m_selectedVideoAsset))
   {
     if (!URIUtils::IsDiscUrl(m_selectedVideoAsset->GetDynPath()) &&
         CGUIDialogYesNo::ShowAndGetInput(CVariant{40015}, CVariant{40052}) &&
@@ -147,7 +147,8 @@ bool CGUIDialogVideoManagerExtras::AddVideoExtra()
   }
 
   // The movie's own disc, unless that was the disc just offered
-  if (m_videoAsset->IsBluray() && discOf(m_videoAsset->GetDynPath()) != selectedDisc &&
+  if (KODI::VIDEO::UTILS::IsOnDiscWithTitles(*m_videoAsset) &&
+      discOf(m_videoAsset->GetDynPath()) != selectedDisc &&
       CGUIDialogYesNo::ShowAndGetInput(CVariant{40015}, CVariant{40053}))
     return ChoosePlaylist(discExtra(m_videoAsset->GetDynPath()), ReplaceExistingFile::NO);
 
@@ -161,7 +162,7 @@ bool CGUIDialogVideoManagerExtras::AddVideoExtra()
           sources, CServiceBroker::GetFileExtensionProvider().GetVideoExtensions(),
           CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(40015), path))
   {
-    if ((URIUtils::IsBDFile(path) || ::UTILS::DISCS::IsBlurayDiscImage(path)) &&
+    if (KODI::VIDEO::UTILS::IsUnresolvedDisc(CFileItem{path, false}) &&
         CGUIDialogYesNo::ShowAndGetInput(CVariant{40015}, CVariant{40054}))
       return ChoosePlaylist(discExtra(path), ReplaceExistingFile::NO);
 

@@ -1149,8 +1149,7 @@ void CGUIWindowVideoBase::GetContextButtons(int itemNumber, CContextButtons &but
 
       // Either a resolved bluray:// playlist or dvd:// title, or a disc (its folder or ISO) for
       // which one has not been chosen yet
-      if (!item->IsFolder() &&
-          (URIUtils::IsDiscUrl(item->GetDynPath()) || VIDEO::UTILS::IsUnresolvedDisc(*item)))
+      if (!item->IsFolder() && VIDEO::UTILS::IsOnDiscWithTitles(*item))
       {
         buttons.Add(CONTEXT_BUTTON_CHOOSE_PLAYLIST,
                     VIDEO::UTILS::CanSaveDiscPlaylist(*item) ? 13484 : 13424);

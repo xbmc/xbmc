@@ -4739,6 +4739,57 @@ TEST_F(TestVideoInfoScanner, ADiscInAnExtrasFolderIsOneExtra)
 }
 #endif
 
+// A dvd doesn't name its extras, so it is one extra as a whole, until the user gives that a title.
+// It isn't added as a whole again then.
+TEST_F(TestVideoInfoScanner, ADvdInAnExtrasFolderIsOneExtra)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string movie{FolderMovie(folder, "Film (2010).mkv")};
+  const std::string extras{Folder(folder, "Extras")};
+  const std::string disc{DvdRip(Folder(extras, "Bonus Disc"), {{3}, {20}, {15}})};
+  Scan();
+  const int idMovie{m_db.GetMovieId(movie)};
+  EXPECT_TRUE(IsExtraOf(disc, idMovie));
+  EXPECT_EQ(1, CountExtras());
+
+  const std::string title{URIUtils::GetDiscTitlePath(disc, 2)};
+  m_db.BeginTransaction();
+  ASSERT_GT(m_db.SetFileForMedia(
+                title, VideoDbContentType::MOVIES, idMovie,
+                CVideoDatabase::FileRecord{.m_idFile = m_db.GetVideoVersionInfo(disc).m_idFile}),
+            0);
+  ASSERT_TRUE(m_db.CommitTransaction());
+  File(extras, "Trailer.mkv");
+  Touch(folder);
+  Touch(extras);
+  Scan();
+
+  EXPECT_TRUE(IsExtraOf(title, idMovie));
+  EXPECT_FALSE(IsExtraOf(disc, idMovie));
+  EXPECT_EQ(2, CountExtras());
+}
+
+// The extras an export records of a dvd are its titles
+TEST_F(TestVideoInfoScanner, TheExtrasAnNfoRecordsOfADvdAreItsTitles)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string movie{FolderMovie(folder, "Film (2010).mkv")};
+  const std::string disc{DvdRip(Folder(folder, "Extras"), {{3}, {20}, {15}})};
+  std::string nfo{"<movies>"};
+  for (const int title : {2, 3, 800})
+    nfo += "<movie><title>Film</title><playlist>" + std::to_string(title) +
+           "</playlist><videoassettitle>Extra " + std::to_string(title) +
+           "</videoassettitle><videoassettype>2</videoassettype></movie>";
+  File(URIUtils::GetDirectory(disc), "VIDEO_TS.nfo", nfo + "</movies>");
+
+  Scan();
+
+  const int idMovie{m_db.GetMovieId(movie)};
+  EXPECT_TRUE(IsExtraOf(URIUtils::GetDiscTitlePath(disc, 2), idMovie));
+  EXPECT_TRUE(IsExtraOf(URIUtils::GetDiscTitlePath(disc, 3), idMovie));
+  EXPECT_EQ(2, CountExtras());
+}
+
 // A folder with content set on it is a source of its own, whatever its name
 TEST_F(TestVideoInfoScanner, AnExtrasFolderThatIsASourceIsScannedForMovies)
 {

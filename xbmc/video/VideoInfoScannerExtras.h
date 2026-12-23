@@ -115,7 +115,8 @@ private:
   bool AddDiscExtras(const std::string& disc, int dbId);
 
   /*!
-   \brief Add the versions and extras an exported nfo of a bluray records, each with its playlist.
+   \brief Add the versions and extras an exported nfo of a disc records, each with its playlist or
+   title.
    \param disc path of the disc (index.bdmv or an .iso)
    \param folder the extras folder holding it, whose scraper reads the nfo
    \param dbId the movie

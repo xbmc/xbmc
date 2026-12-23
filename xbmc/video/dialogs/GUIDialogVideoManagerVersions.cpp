@@ -36,6 +36,7 @@
 #include "video/VideoDbPaths.h"
 #include "video/VideoManagerTypes.h"
 #include "video/VideoThumbLoader.h"
+#include "video/VideoUtils.h"
 #include "video/geometry/ContentGeometryScanner.h"
 
 #include <algorithm>
@@ -266,7 +267,7 @@ bool CGUIDialogVideoManagerVersions::AddVideoVersion()
     return false;
   }
 
-  if (m_selectedVideoAsset && m_selectedVideoAsset->IsBluray())
+  if (m_selectedVideoAsset && KODI::VIDEO::UTILS::IsOnDiscWithTitles(*m_selectedVideoAsset))
   {
     // First see if the existing video asset has a playlist
     if (!URIUtils::IsDiscUrl(m_selectedVideoAsset->GetDynPath()))
@@ -971,8 +972,8 @@ bool CGUIDialogVideoManagerVersions::AddSimilarMovieAsVersion(
     return false;
   }
 
-  // Choose playlist for blurays, unless one has already been determined
-  if (itemMovie->IsBluray() && !URIUtils::IsDiscUrl(itemMovie->GetDynPath()) &&
+  // Choose the playlist or title of a disc, unless one has already been determined
+  if (KODI::VIDEO::UTILS::IsUnresolvedDisc(*itemMovie) &&
       !ChoosePlaylist(itemMovie, ReplaceExistingFile::YES))
     return false;
 

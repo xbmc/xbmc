@@ -743,6 +743,11 @@ bool IsUnresolvedDisc(const CFileItem& item)
   return !::UTILS::DISCS::GetDiscUrl(path).empty();
 }
 
+bool IsOnDiscWithTitles(const CFileItem& item)
+{
+  return URIUtils::IsDiscUrl(item.GetDynPath()) || IsUnresolvedDisc(item);
+}
+
 bool CanSaveDiscPlaylist(const CFileItem& item)
 {
   if (!item.HasVideoInfoTag())

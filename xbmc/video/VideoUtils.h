@@ -225,6 +225,13 @@ std::string FindEditionInName(const std::string& name, const std::vector<std::st
 bool IsUnresolvedDisc(const CFileItem& item);
 
 /*!
+ \brief Whether an item is on a disc whose playlists or titles can be chosen: it is one of them, or a
+ disc that none has been chosen of.
+ \sa IsUnresolvedDisc
+ */
+bool IsOnDiscWithTitles(const CFileItem& item);
+
+/*!
  \brief Whether the playlist chosen for an item can be saved to the library, ie. there is a library
  record to point at it and the profile is allowed to change it.
  \return True if a chosen playlist can be saved

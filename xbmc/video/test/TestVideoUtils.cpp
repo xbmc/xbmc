@@ -688,6 +688,20 @@ TEST(TestVideoUtils, IsUnresolvedDisc)
     EXPECT_FALSE(isUnresolved(path)) << path;
 }
 
+TEST(TestVideoUtils, IsOnDiscWithTitles)
+{
+  const auto isOnDisc{[](const std::string& path)
+                      { return VIDEO::UTILS::IsOnDiscWithTitles(CFileItem{path, false}); }};
+  for (const std::string disc :
+       {"/movies/Film/BDMV/index.bdmv", "/movies/Film/VIDEO_TS/VIDEO_TS.IFO"})
+  {
+    EXPECT_TRUE(isOnDisc(disc));
+    EXPECT_TRUE(isOnDisc(URIUtils::GetDiscTitlePath(disc, 2)));
+  }
+  EXPECT_FALSE(isOnDisc("/movies/Film/VIDEO_TS.IFO"));
+  EXPECT_FALSE(isOnDisc("/movies/Film.mkv"));
+}
+
 TEST(TestVideoUtils, FlagMainTitleToSave)
 {
   const std::string image{"/movies/Film (2015)/Film.iso"};
