@@ -136,6 +136,11 @@ typedef struct SScanSettings
      */
     void DeferMovieExtras() { m_deferMovieExtras = true; }
 
+    /*! \brief Add a movie in place of this one, which has been removed. It isn't taken for being
+     there by the versions and extras it has left.
+     */
+    void ReplaceMovie(int dbId) { m_database.ReplaceMovie(dbId); }
+
     /*! \brief Look the videos up with these scrapers, as CVideoDatabase::GetScraperForPath()
      cached them, so that the details already read with them are read from their cache.
      */

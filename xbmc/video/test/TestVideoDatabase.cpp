@@ -1398,6 +1398,49 @@ TEST_F(TestVideoDatabase, DeleteMovieRemovesTheAssetsOfADeletedMovie)
   EXPECT_EQ(-1, m_db.GetMovieId(version));
 }
 
+// A refresh may add the movie it has removed again on the file of a version it had
+TEST_F(TestVideoDatabase, AMovieIsAddedOnAVersionThatADeletedMovieLeft)
+{
+  const int idMovie{AddMovie("/movies/Movie (2010)/Movie (2010).mkv")};
+  ASSERT_GT(idMovie, 0);
+  const std::string version{"/movies/Movie (2010)/Movie (2010) Extended Edition.mkv"};
+  const int idVersion{AddAsset(idMovie, version)};
+  ASSERT_GT(idVersion, 0);
+  ASSERT_TRUE(m_db.SetArtForItem(idVersion, KODI::MEDIA::TYPE::VIDEO_VERSION, "poster", "old"));
+  ASSERT_TRUE(m_db.DeleteMovie(idMovie, DeleteMovieCascadeAction::DEFAULT_VERSION));
+
+  m_db.ReplaceMovie(idMovie);
+
+  EXPECT_EQ(-1, m_db.GetMovieId(version));
+  const int idAdded{AddMovie(version)};
+
+  ASSERT_GT(idAdded, 0);
+  EXPECT_EQ(idAdded, m_db.GetMovieId(version));
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idAdded));
+  EXPECT_EQ(version, tag.m_strFileNameAndPath);
+  EXPECT_TRUE(tag.IsDefaultVideoVersion());
+  KODI::ART::Artwork art;
+  m_db.GetArtForItem(idVersion, KODI::MEDIA::TYPE::VIDEO_VERSION, art);
+  EXPECT_TRUE(art.empty());
+}
+
+// Such as a file that the user made an extra, and that a scan finds in its folder
+TEST_F(TestVideoDatabase, AMovieIsNotAddedOnTheExtraOfAnother)
+{
+  const int idMovie{AddMovie("/movies/Movie (2010)/Movie (2010).mkv")};
+  ASSERT_GT(idMovie, 0);
+  const std::string extra{"/movies/Interview/Interview.mkv"};
+  ASSERT_GT(AddAsset(idMovie, extra, VideoAssetType::EXTRA, "Interview"), 0);
+
+  EXPECT_LT(AddMovie(extra), 0);
+
+  const VideoAssetInfo asset{m_db.GetVideoVersionInfo(extra)};
+  EXPECT_EQ(idMovie, asset.m_idMedia);
+  EXPECT_EQ(VideoAssetType::EXTRA, asset.m_assetType);
+  EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM movie"));
+}
+
 // The clean finds the source of a movie through its parent path, which must follow the default
 // version into another source
 TEST_F(TestVideoDatabase, SetDefaultVideoVersionMovesTheParentPath)

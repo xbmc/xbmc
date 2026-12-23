@@ -1283,8 +1283,10 @@ int CVideoDatabase::GetMovieId(const std::string& strFilenameAndPath)
                           idPath);
     else
       strSQL = PrepareSQL("SELECT idMedia FROM videoversion "
-                          "WHERE idFile = %i AND media_type = '%s' AND itemType = %i",
-                          idFile, NameOf(MEDIA::TYPE::MOVIE).c_str(), VideoAssetType::VERSION);
+                          "WHERE idFile = %i AND media_type = '%s' AND itemType = %i AND "
+                          "idMedia <> %i",
+                          idFile, NameOf(MEDIA::TYPE::MOVIE).c_str(), VideoAssetType::VERSION,
+                          m_replacedMovie);
 
     CLog::LogFC(LOGDEBUG, LOGDATABASE, "({}), query = {}", CURL::GetRedacted(strFilenameAndPath),
                 strSQL);
@@ -1527,6 +1529,14 @@ int CVideoDatabase::AddNewMovie(CVideoInfoTag& details)
         return -1;
     }
 
+    // The file may be that of an extra, which stays with its movie, unless the movie is the one
+    // replaced
+    if (const int idOwner{GetSingleValueInt(
+            PrepareSQL("SELECT idMedia FROM videoversion WHERE idFile = %i", details.m_iFileId))};
+        idOwner > 0 && (idOwner != m_replacedMovie ||
+                        !UnlinkVideoAsset(details.m_iFileId, DeleteMovieHashAction::HASH_PRESERVE)))
+      return -1;
+
     m_pDS->exec(
         PrepareSQL("INSERT INTO movie (idMovie, idFile) VALUES (NULL, %i)", details.m_iFileId));
     details.m_iDbId = static_cast<int>(m_pDS->lastinsertid());
@@ -1539,8 +1549,7 @@ int CVideoDatabase::AddNewMovie(CVideoInfoTag& details)
         PrepareSQL("INSERT INTO videoversion (idFile, idMedia, media_type, itemType, idType) "
                    "VALUES(%i, %i, '%s', %i, %i)",
                    details.m_iFileId, details.m_iDbId, NameOf(MEDIA::TYPE::MOVIE).c_str(),
-                   VideoAssetType::VERSION,
-                   assetId > 0 ? assetId : VIDEO_VERSION_ID_DEFAULT));
+                   VideoAssetType::VERSION, assetId > 0 ? assetId : VIDEO_VERSION_ID_DEFAULT));
 
     return details.m_iDbId;
   }

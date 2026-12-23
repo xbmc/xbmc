@@ -1171,6 +1171,35 @@ TEST_F(TestVideoInfoScanner, AnNfoEntryOfAStackOnTheMoviesFileIsSkipped)
 }
 #endif
 
+// A refresh has removed the movie, and its extras are still to be given back to it. The movie isn't
+// put on the playlist of one, not even as the disc's main one, if there is another.
+TEST_F(TestVideoInfoScanner, APlaylistOfADiscThatIsAnExtraStaysOne)
+{
+  GroupSimilarVideosAutomatically();
+  for (const bool extraIsMain : {false, true})
+  {
+    SCOPED_TRACE(extraIsMain);
+    const std::string disc{File(Folder(m_root, extraIsMain ? "First" : "Second"), "FILM.iso")};
+    const std::string film{URIUtils::GetBlurayPlaylistPath(disc, 801)};
+    CFileItem extra{URIUtils::GetBlurayPlaylistPath(disc, 800), false};
+    const int idMovie{AddFilm(film)};
+    ASSERT_GT(idMovie, 0);
+    ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                   VideoAssetType::EXTRA, extra));
+    ASSERT_TRUE(m_db.DeleteMovie(idMovie, DeleteMovieCascadeAction::DEFAULT_VERSION));
+
+    CFileItemList playlists;
+    playlists.Add(std::make_shared<CFileItem>(extraIsMain ? extra.GetPath() : film, false));
+    playlists.Add(std::make_shared<CFileItem>(extraIsMain ? film : extra.GetPath(), false));
+    TestScanner scanner{m_settings};
+    scanner.ReplaceMovie(idMovie);
+    EXPECT_NE(CInfoScanner::InfoRet::INFO_ERROR, scanner.AddPlaylists(playlists));
+
+    EXPECT_TRUE(IsExtraOf(extra.GetPath(), idMovie));
+    EXPECT_TRUE(m_db.GetVideoVersionInfo(film).IsAsset(VideoAssetType::VERSION));
+  }
+}
+
 TEST_F(TestVideoInfoScanner, PlaylistsOfADiscAlreadyInTheLibraryKeepTheirMovie)
 {
   const std::string disc{File(Folder(m_root, "Film (2010)"), "FILM.iso")};

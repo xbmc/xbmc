@@ -3376,12 +3376,24 @@ CVideoInfoScanner::~CVideoInfoScanner()
     bool versioned{false};
     bool known{false};
     int targetDbId{-1};
+
+    // An extra stays one, also while a refresh has yet to give it back to its movie, unless the
+    // disc has nothing else for the movie
+    CFileItemList playlists;
     for (const auto& item : blurayItems)
+    {
+      if (!m_database.GetVideoVersionInfo(item->GetDynPath()).IsAsset(VideoAssetType::EXTRA))
+        playlists.Add(item);
+    }
+    if (playlists.IsEmpty())
+      playlists.Add(blurayItems.Get(0));
+
+    for (const auto& item : playlists)
     {
       // The playlists are ordered with the disc's main title first, so only that one may become
       // the default version - otherwise each playlist added after it displaces it in turn, leaving
       // the shortest of them as the default
-      const bool isMainPlaylist{item == blurayItems.Get(0)};
+      const bool isMainPlaylist{item == playlists.Get(0)};
 
       // A playlist already in the library keeps its movie, which the disc's new playlists join.
       // Adding it again would return that movie, which a declined merge below would then delete.

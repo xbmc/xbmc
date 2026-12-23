@@ -745,8 +745,9 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
                                   DeleteMovieHashAction::HASH_PRESERVE);
           }
         }
-        db.DeleteMovie(origDbId, DeleteMovieCascadeAction::DEFAULT_VERSION,
-                       DeleteMovieHashAction::HASH_PRESERVE);
+        // one that can't be removed is found by the scan, and left as it is
+        removed = db.DeleteMovie(origDbId, DeleteMovieCascadeAction::DEFAULT_VERSION,
+                                 DeleteMovieHashAction::HASH_PRESERVE);
       }
       else if (scraper->Content() == ADDON::ContentType::MUSICVIDEOS)
         db.DeleteMusicVideo(origDbId);
@@ -789,6 +790,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     scanner.DeferMovieExtras();
     scanner.UseScrapers(scrapers);
     scanner.LookUpBy(uniqueIDs);
+    if (removed && scraper->Content() == ADDON::ContentType::MOVIES)
+      scanner.ReplaceMovie(origDbId);
     if (!scanner.RetrieveVideoInfo(items, scanSettings.parent_name_root, scraper->Content(),
                                    !ignoreNfo, scraperUrl.HasUrls() ? &scraperUrl : nullptr,
                                    m_refreshAll, GetProgressDialog()))
@@ -802,7 +805,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
 
       // The movie has been removed. Remove its other versions and extras too, as removing it from
       // the library would, rather than leave them attached to a movie that no longer exists.
-      if (hasAdditionalAssets && scraper->Content() == ADDON::ContentType::MOVIES)
+      if (removed && hasAdditionalAssets && scraper->Content() == ADDON::ContentType::MOVIES)
         db.DeleteMovie(origDbId, DeleteMovieCascadeAction::ALL_ASSETS);
 
       // check if the user cancelled
