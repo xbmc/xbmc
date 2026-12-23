@@ -473,7 +473,8 @@
             "enum": [
               "internal",
               "external",
-              "remote"
+              "remote",
+              "web"
             ]
           }
         },
