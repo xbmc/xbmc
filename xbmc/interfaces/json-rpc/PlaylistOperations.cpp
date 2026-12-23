@@ -132,7 +132,7 @@ JSONRPC_STATUS CPlaylistOperations::Add(const CVariant& parameterObject, CVarian
     }
     case PLAYLIST::Id::TYPE_PICTURE:
     {
-      CSlideShowDelegator& slideShow = CServiceBroker::GetSlideShowDelegator();
+      CFileItemList pictures;
       for (int index = 0; index < list.Size(); index++)
       {
         CPictureInfoTag picture = CPictureInfoTag();
@@ -140,8 +140,9 @@ JSONRPC_STATUS CPlaylistOperations::Add(const CVariant& parameterObject, CVarian
           continue;
 
         *list[index]->GetPictureInfoTag() = picture;
-        slideShow.Add(list[index].get());
+        pictures.Add(list[index]);
       }
+      CServiceBroker::GetSlideShowDelegator().Add(pictures);
       break;
     }
     default:

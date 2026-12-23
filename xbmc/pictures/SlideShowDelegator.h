@@ -23,6 +23,9 @@ public:
   void SetDelegate(ISlideShowDelegate* delegate);
   void ResetDelegate();
 
+  //! Adds them all in one go, as each call from another thread waits for the GUI thread
+  void Add(const CFileItemList& pictures);
+
   // Implementation of ISlideShowDelegate
   void Add(const CFileItem* picture) override;
   bool IsPlaying() const override;

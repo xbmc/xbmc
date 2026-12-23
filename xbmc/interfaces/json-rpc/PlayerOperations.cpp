@@ -1024,8 +1024,7 @@ JSONRPC_STATUS CPlayerOperations::Open(const CVariant& parameterObject, CVariant
         SendSlideshowAction(ACTION_STOP);
         CSlideShowDelegator& slideShow = CServiceBroker::GetSlideShowDelegator();
         slideShow.Reset();
-        for (int index = 0; index < list.Size(); index++)
-          slideShow.Add(list[index].get());
+        slideShow.Add(list);
 
         return StartSlideshow("", false, optionShuffled.isBoolean() && optionShuffled.asBoolean());
       }

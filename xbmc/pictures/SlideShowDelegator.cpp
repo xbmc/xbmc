@@ -8,6 +8,26 @@
 
 #include "SlideShowDelegator.h"
 
+#include "FileItem.h"
+#include "FileItemList.h"
+#include "ServiceBroker.h"
+#include "messaging/ApplicationMessenger.h"
+
+#include <functional>
+
+using namespace KODI::MESSAGING;
+
+namespace
+{
+// The slides belong to the GUI thread, which draws from them
+void RunOnGuiThread(std::function<void()> function)
+{
+  ThreadMessageCallback callback{[](void* userptr)
+                                 { (*static_cast<std::function<void()>*>(userptr))(); }, &function};
+  CServiceBroker::GetAppMessenger()->SendMsg(TMSG_CALLBACK, -1, -1, &callback);
+}
+} // unnamed namespace
+
 void CSlideShowDelegator::SetDelegate(ISlideShowDelegate* delegate)
 {
   m_delegate = delegate;
@@ -20,10 +40,32 @@ void CSlideShowDelegator::ResetDelegate()
 
 void CSlideShowDelegator::Add(const CFileItem* picture)
 {
-  if (m_delegate)
+  RunOnGuiThread(
+      [this, picture]
+      {
+        if (m_delegate)
+          m_delegate->Add(picture);
+      });
+}
+
+void CSlideShowDelegator::Add(const CFileItemList& pictures)
+{
+  // The delegate needs it for items without a tag, and asking a server would hold up the GUI thread
+  for (const auto& picture : pictures)
   {
-    m_delegate->Add(picture);
+    if (!picture->HasVideoInfoTag() && !picture->HasPictureInfoTag())
+      picture->FillInMimeType();
   }
+
+  RunOnGuiThread(
+      [this, &pictures]
+      {
+        for (const auto& picture : pictures)
+        {
+          if (m_delegate)
+            m_delegate->Add(picture.get());
+        }
+      });
 }
 
 bool CSlideShowDelegator::IsPlaying() const
@@ -45,10 +87,12 @@ void CSlideShowDelegator::Select(const std::string& picture)
 
 void CSlideShowDelegator::GetSlideShowContents(CFileItemList& list)
 {
-  if (m_delegate)
-  {
-    m_delegate->GetSlideShowContents(list);
-  }
+  RunOnGuiThread(
+      [this, &list]
+      {
+        if (m_delegate)
+          m_delegate->GetSlideShowContents(list);
+      });
 }
 
 std::shared_ptr<const CFileItem> CSlideShowDelegator::GetCurrentSlide()
@@ -123,18 +167,22 @@ bool CSlideShowDelegator::IsShuffled() const
 
 void CSlideShowDelegator::Reset()
 {
-  if (m_delegate)
-  {
-    m_delegate->Reset();
-  }
+  RunOnGuiThread(
+      [this]
+      {
+        if (m_delegate)
+          m_delegate->Reset();
+      });
 }
 
 void CSlideShowDelegator::Shuffle()
 {
-  if (m_delegate)
-  {
-    m_delegate->Shuffle();
-  }
+  RunOnGuiThread(
+      [this]
+      {
+        if (m_delegate)
+          m_delegate->Shuffle();
+      });
 }
 
 int CSlideShowDelegator::GetDirection() const
