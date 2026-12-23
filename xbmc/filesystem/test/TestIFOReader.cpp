@@ -111,10 +111,8 @@ TEST(TestIFOReader, ATitleSetGivesItsStreamsChaptersAndCells)
 
   ASSERT_EQ(titleSet.programChains.size(), 1u);
   const ProgramChain& chain{titleSet.programChains[0]};
-  EXPECT_TRUE(chain.read);
   EXPECT_TRUE(chain.entry);
   EXPECT_EQ(chain.title, 1u);
-  EXPECT_EQ(chain.duration, 1h + 30min + 480ms);
   EXPECT_EQ(chain.programs, (std::vector<unsigned int>{1, 3}));
   ASSERT_EQ(chain.cells.size(), 3u);
   EXPECT_EQ(chain.cells[0].duration, 40min);
@@ -129,7 +127,6 @@ TEST(TestIFOReader, ATitleSetGivesItsStreamsChaptersAndCells)
   EXPECT_FALSE(chain.audioStreams[1].has_value());
   ASSERT_TRUE(chain.subpictureStreams[0].has_value());
   EXPECT_EQ(chain.subpictureStreams[0]->wide, 1u);
-  EXPECT_EQ(chain.subpictureStreams[0]->panScan, 3u);
   EXPECT_FALSE(chain.subpictureStreams[1].has_value());
 }
 
@@ -224,11 +221,9 @@ TEST(TestIFOReader, AProgramChainThatCannotBeReadKeepsItsPlace)
   ASSERT_TRUE(information.titleSets.contains(1));
   const std::vector<ProgramChain>& chains{information.titleSets.at(1).programChains};
   ASSERT_EQ(chains.size(), 3u);
-  EXPECT_FALSE(chains[0].read);
+  EXPECT_TRUE(chains[0].cells.empty());
   EXPECT_EQ(chains[0].title, 1u);
-  EXPECT_TRUE(chains[1].read);
-  EXPECT_EQ(chains[1].duration, 2min);
-  EXPECT_FALSE(chains[2].read);
+  EXPECT_EQ(chains[1].cells.size(), 1u);
   EXPECT_TRUE(chains[2].cells.empty());
 }
 

@@ -1276,6 +1276,13 @@ TEST(TestUtil, GetVersionFileNames)
   EXPECT_EQ((Names{"index-00800", "00800"}), namesOf800("/movies/M3GAN/disc 1/BDMV/index.bdmv"));
   EXPECT_EQ((Names{"M3GAN-00800"}), namesOf800("/movies/M3GAN/M3GAN.iso"));
   EXPECT_EQ((Names{"The.Matrix.1999-00800"}), namesOf800("/movies/The.Matrix.1999.iso"));
+  // The title of a dvd is given in as many digits
+  const std::string dvd{"/movies/M3GAN/VIDEO_TS/VIDEO_TS.IFO"};
+  EXPECT_EQ((Names{"VIDEO_TS-00002", "00002"}),
+            CUtil::GetVersionFileNames(URIUtils::GetDiscTitlePath(dvd, 2)));
+  const std::string image{URIUtils::GetDiscPath("/movies/M3GAN.iso", URIUtils::ImageDisc::DVD)};
+  EXPECT_EQ((Names{"M3GAN-00002"}),
+            CUtil::GetVersionFileNames(URIUtils::GetDiscTitlePath(image, 2)));
   // Not a version of a bluray
   EXPECT_EQ(Names{}, CUtil::GetVersionFileNames("/movies/M3GAN/BDMV/index.bdmv"));
   EXPECT_EQ(Names{}, CUtil::GetVersionFileNames("/movies/M3GAN/M3GAN.mkv"));

@@ -29,7 +29,6 @@
 #include "utils/log.h"
 #include "video/VideoInfoTag.h"
 
-#include <chrono>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -39,7 +38,6 @@
 #include <libbluray/bluray-version.h>
 #include <libbluray/bluray.h>
 
-using namespace std::chrono_literals;
 
 namespace XFILE
 {
@@ -377,9 +375,7 @@ bool CBlurayDirectory::GetPlaylist(unsigned int playlist, CFileItemList& items)
     }
 
     const auto item{CreatePlaylistItem(m_url, information)};
-    if (!XFILE::SetStreamDetails(m_url, m_realPath, *item, information, m_clipCache))
-      CLog::LogF(LOGDEBUG, "Unable to get stream details for playlist {} of {}", playlist,
-                 CURL::GetRedacted(m_url.Get()));
+    CDiscDirectory::SetStreamDetails(information, item->GetVideoInfoTag()->m_streamDetails);
     items.Add(item);
     return true;
   }
@@ -419,7 +415,7 @@ bool CBlurayDirectory::ListPath(CFileItemList& items)
   // Single playlist (eg. bluray://host/BDMV/PLAYLIST/00001.mpls)
   if (URIUtils::IsBlurayPath(m_url.Get()))
   {
-    if (const int playlist{URIUtils::GetBlurayPlaylistFromPath(m_url.Get())}; playlist >= 0)
+    if (const int playlist{URIUtils::GetDiscTitleFromPath(m_url.Get())}; playlist >= 0)
       return GetPlaylist(static_cast<unsigned int>(playlist), items);
     return false;
   }

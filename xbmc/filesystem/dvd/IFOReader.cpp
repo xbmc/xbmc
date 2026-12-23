@@ -102,7 +102,6 @@ VideoAttributes ToVideo(const video_attr_t& attributes)
     video.aspectRatio = AspectRatio::RATIO_4_3;
   else if (attributes.display_aspect_ratio == 3)
     video.aspectRatio = AspectRatio::RATIO_16_9;
-  video.letterboxed = attributes.letterboxed == 1;
   static constexpr unsigned int WIDTHS[]{720, 704, 352, 352};
   video.width = WIDTHS[attributes.picture_size];
   video.height = video.standard == VideoStandard::PAL ? 576 : 480;
@@ -135,7 +134,6 @@ AudioAttributes ToAudio(const audio_attr_t& attributes)
       break;
   }
   audio.channels = attributes.channels + 1u;
-  audio.sampleRate = attributes.sample_frequency == 1 ? 96000 : 48000;
   audio.language = ToLanguage(attributes.lang_code, attributes.lang_type == 1);
   audio.codeExtension = attributes.code_extension;
   return audio;
@@ -157,7 +155,6 @@ ProgramChain ToProgramChain(const pgci_srp_t& pointer)
   if (!pgc || pgc->nr_of_programs > pgc->nr_of_cells)
     return programChain;
 
-  programChain.duration = ToTime(pgc->playback_time);
   for (unsigned int i = 0; i < MAX_AUDIO_STREAMS; ++i)
   {
     if (pgc->audio_control[i] & 0x8000)
@@ -167,10 +164,8 @@ ProgramChain ToProgramChain(const pgci_srp_t& pointer)
   {
     const uint32_t control{pgc->subp_control[i]};
     if (control & 0x80000000)
-      programChain.subpictureStreams[i] = SubpictureStreams{.standard = (control >> 24) & 0x1F,
-                                                            .wide = (control >> 16) & 0x1F,
-                                                            .letterbox = (control >> 8) & 0x1F,
-                                                            .panScan = control & 0x1F};
+      programChain.subpictureStreams[i] =
+          SubpictureStreams{.standard = (control >> 24) & 0x1F, .wide = (control >> 16) & 0x1F};
   }
 
   if (pgc->nr_of_cells > 0)
@@ -211,7 +206,6 @@ ProgramChain ToProgramChain(const pgci_srp_t& pointer)
     }
   }
 
-  programChain.read = true;
   return programChain;
 }
 

@@ -838,7 +838,7 @@ std::string URIUtils::GetDiscImageRoot(const std::string& path)
 
 std::string URIUtils::GetDiscUnderlyingFile(const CURL& url)
 {
-  if (!url.IsDiscUrl())
+  if (!url.IsBlurayPath())
     return {};
 
   const std::string& host = url.GetHostName();
@@ -973,18 +973,6 @@ std::string URIUtils::GetBlurayPath(const std::string& path)
   return {};
 }
 
-int URIUtils::GetBlurayPlaylistFromPath(const std::string& path)
-{
-  int playlist{-1};
-  if (IsBlurayPath(path))
-  {
-    CRegExp regex{true, CRegExp::autoUtf8, R"(\/(\d{5}).mpls$)"};
-    if (regex.RegFind(path) != -1)
-      playlist = std::stoi(regex.GetMatch(1));
-  }
-  return playlist;
-}
-
 std::string URIUtils::GetDiscTitlePath(const std::string& path, int title /* = -1 */)
 {
   if (const std::string disc{GetDiscPath(path)}; IsProtocol(disc, "dvd"))
@@ -1018,7 +1006,12 @@ int URIUtils::GetDiscTitleFromPath(const std::string& path)
     CRegExp regex{true, CRegExp::autoUtf8, R"(^title\/(?!00)(\d{2})$)"};
     return regex.RegFind(CURL(path).GetFileName()) != -1 ? std::stoi(regex.GetMatch(1)) : -1;
   }
-  return GetBlurayPlaylistFromPath(path);
+  if (IsBlurayPath(path))
+  {
+    CRegExp regex{true, CRegExp::autoUtf8, R"(\/(\d{5}).mpls$)"};
+    return regex.RegFind(path) != -1 ? std::stoi(regex.GetMatch(1)) : -1;
+  }
+  return -1;
 }
 
 bool URIUtils::CompareDiscPaths(const std::string& path1, const std::string& path2)
@@ -1849,11 +1842,6 @@ bool URIUtils::IsVideoDb(const std::string& strFile)
 bool URIUtils::IsBlurayPath(const std::string& strFile)
 {
   return IsProtocol(strFile, "bluray");
-}
-
-bool URIUtils::IsBlurayMenuPath(const std::string& file)
-{
-  return IsBlurayPath(file) && GetFileName(file) == "menu";
 }
 
 bool URIUtils::IsDiscUrl(const std::string& path)

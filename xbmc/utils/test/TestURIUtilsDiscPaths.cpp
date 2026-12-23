@@ -649,14 +649,6 @@ TEST(TestURIUtilsDiscPaths, GetDiscTitleFromPath)
   EXPECT_EQ(-1, URIUtils::GetDiscTitleFromPath("bluray://%2fsomepath%2fpath%2f/menu"));
 }
 
-TEST(TestURIUtilsDiscPaths, GetBlurayPlaylistFromPath)
-{
-  for (const auto& [file, playlist, expected] : GetDiscBaseCases)
-  {
-    EXPECT_EQ(800, URIUtils::GetBlurayPlaylistFromPath(playlist)) << playlist;
-  }
-}
-
 // Kodi loads the language after the settings, as here. The word may hold characters that are special
 // in an expression.
 TEST(TestURIUtilsDiscPaths, APartNumberIsNamedInTheGuiLanguageOrInEnglish)

@@ -117,7 +117,7 @@ bool IsKnownLanguage(const CLanguageTag& language)
 //! playlist file opened directly, which CDVDInputStreamBluray plays as that title.
 bool IsBlurayPlaylist(const std::string& path)
 {
-  return (URIUtils::IsBlurayPath(path) && !URIUtils::IsBlurayMenuPath(path)) ||
+  return (URIUtils::IsBlurayPath(path) && !URIUtils::IsDiscMenuPath(path)) ||
          URIUtils::HasExtension(path, ".mpls");
 }
 

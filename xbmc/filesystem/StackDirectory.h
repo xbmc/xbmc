@@ -83,7 +83,7 @@ struct StackPartPlaylist
 
     /*!
     \brief Whether any part of a stack:// path names a disc - a disc structure
-    (BDMV/index.bdmv, VIDEO_TS/VIDEO_TS.IFO), a disc image, or a bluray:// playlist of one.
+    (BDMV/index.bdmv, VIDEO_TS/VIDEO_TS.IFO), a disc image, or a playlist or title of one.
     \param stackPath The stack:// path
     \return True if at least one part names a disc, false otherwise
     */

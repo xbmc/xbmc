@@ -683,6 +683,11 @@ TEST_F(TestVideoDatabase, AnEpisodeOnADvdIsFoundByTheDiscFileOrATitleOfTheDisc)
     EXPECT_EQ(idSecond, m_db.GetEpisodeId(file, 2, 1));
     EXPECT_EQ(-1, m_db.GetEpisodeId(file, 3, 1));
 
+    // As the disc is listed among the files
+    episodes.clear();
+    m_db.GetEpisodesByBasePath(URIUtils::GetDiscBase(file), episodes, idShow);
+    EXPECT_EQ(2u, episodes.size());
+
     m_db.DeleteEpisode(idFirst);
     episodes.clear();
     m_db.GetEpisodesByDiscPath(url, episodes);

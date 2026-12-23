@@ -12,12 +12,10 @@
 #include "PlaylistStructure.h"
 #include "filesystem/DiscDirectoryHelper.h"
 #include "language/LanguageTag.h"
-#include "utils/StreamDetails.h"
 #include "utils/log.h"
 
 #include <algorithm>
 #include <map>
-#include <memory>
 #include <optional>
 #include <ranges>
 #include <string_view>

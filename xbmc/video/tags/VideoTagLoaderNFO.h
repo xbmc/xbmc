@@ -39,7 +39,7 @@ public:
   //! The nfo file is already in memory after Load()
   CInfoScanner::InfoType LoadVersion(int index, CVideoInfoTag& tag) override;
 
-  //! \brief Returns the bluray playlist from a <playlist> nfo element, -1 if there isn't one.
+  //! \brief Returns the playlist or title from a <playlist> nfo element, -1 if there isn't one.
   int GetBlurayPlaylist() const override;
 
   //! \brief Returns the parts from a <stack> nfo element, empty if there isn't one.

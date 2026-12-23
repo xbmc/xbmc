@@ -10,8 +10,6 @@
 
 #include <string>
 
-class CFileItem;
-
 namespace UTILS
 {
 namespace DISCS
@@ -82,15 +80,9 @@ std::string GetDiscTitleUrl(const std::string& path, int title);
 */
 std::string GetDiscUrl(const std::string& path);
 
-/*! \brief Probe a FileItem to see it is a bluray disc image
-    \param item The FileItem to probe
-    \return true if the item is a bluray disc image, false otherwise
-*/
-bool IsBlurayDiscImage(const CFileItem& item);
-
-/*! \brief Probe a FileItem to see it is a bluray disc image
+/*! \brief Probe a path to see if it is a bluray disc image
     \param path The path to probe
-    \return true if the item is a bluray disc image, false otherwise
+    \return true if the path is of a bluray disc image, false otherwise
 */
 bool IsBlurayDiscImage(const std::string& path);
 

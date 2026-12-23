@@ -1099,7 +1099,7 @@ int CVideoDatabase::GetFileId(const std::string& strFilenameAndPath)
       }
       m_pDS->close();
 
-      // A stack of discs may be stored as bluray:// playlists but the scanner
+      // A stack of discs may be stored as their playlists or titles but the scanner
       // may pass a stack:// with the base paths
       return GetDiscStackFileId(strFilenameAndPath);
     }
@@ -4640,7 +4640,7 @@ void CVideoDatabase::GetEpisodesByBasePath(const std::string& path,
                                             VIDEODB_ID_EPISODE_BASEPATH, path.c_str()),
                                  *m_pDS);
 
-    // Generate map of episodes in each file (finding base file for bluray://) of show
+    // Generate map of episodes in each file (finding base file for a disc url) of show
     EpisodeFileMap fileMap;
     if (!GetEpisodeMap(idShow, fileMap, *m_pDS))
     {
@@ -4697,7 +4697,7 @@ void CVideoDatabase::GetEpisodesByFileId(int idFile, std::vector<CVideoInfoTag>&
     const int idShow{GetSingleValueInt(
         PrepareSQL("SELECT idShow FROM episode WHERE idFile=%i", idFile), *m_pDS)};
 
-    // Generate map of episodes in each file (finding base file for bluray://) of show
+    // Generate map of episodes in each file (finding base file for a disc url) of show
     EpisodeFileMap fileMap;
     if (!GetEpisodeMap(idShow, fileMap, *m_pDS, idFile))
       return;
@@ -12627,7 +12627,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
         else
           movie.Save(pMain, VIDEO::NFO_ROOT::MOVIE, singleFile);
 
-        // A resolved bluray:// playlist cannot be demuxed for its duration
+        // A resolved playlist or title cannot be demuxed for its duration
         if (std::vector<std::chrono::milliseconds> times;
             singleFile && URIUtils::IsStack(movie.m_strFileNameAndPath) &&
             GetStackTimes(movie.m_strFileNameAndPath, times))
@@ -13073,7 +13073,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
       // Now save the episodes from this show
       std::string showDir(item.GetPath());
 
-      // Generate map of episodes in each file (finding base file for bluray://)
+      // Generate map of episodes in each file (finding base file for a disc url)
       EpisodeFileMap fileMap;
       if (!GetEpisodeMap(tvshow.m_iDbId, fileMap, *pDS))
       {

@@ -127,7 +127,7 @@ public:
 
   static bool IsDiscPath(const std::string& path);
 
-  /*! \brief Given a bluray:// path or disc file path (index.bdmv/video_ts.ifo), return the base .ISO or folder
+  /*! \brief Given a disc url or disc file path (index.bdmv/video_ts.ifo), return the base .ISO or folder
    containing the disc file structure.
    \param file source path.
    \return the base .ISO or folder containing the disc file structure.
@@ -135,7 +135,7 @@ public:
    */
   static std::string GetDiscBase(const std::string& file);
 
-  /*! \brief Given a bluray:// path or disc file path (index.bdmv/video_ts.ifo), return the folder
+  /*! \brief Given a disc url or disc file path (index.bdmv/video_ts.ifo), return the folder
    containing the disc file structure or ISO.
    \param file source path.
    \return the folder containing the .ISO or disc file structure.
@@ -252,12 +252,6 @@ public:
    \return the bluray:// playlist path - BDMV/PLAYLIST(/xxxxx.mpls)
    */
   static std::string GetBlurayPlaylistPath(const std::string& path, int playlist = -1);
-
-  /*! \brief Given a path to bluray playlist (bluray://.../xxxxx.mpls), returns the playlist number.
-   \param path the bluray:// path
-   \return the playlist number
-   */
-  static int GetBlurayPlaylistFromPath(const std::string& path);
 
   /*! \brief Given a disc's file (eg. an .ISO or index.BDMV) or a disc url, returns the disc url of
    one of its titles (eg. bluray://.../BDMV/PLAYLIST/xxxxx.mpls or dvd://.../title/xx).
@@ -406,7 +400,6 @@ public:
   static bool IsDiscImage(const std::string& file);
   static bool IsDiscImageStack(const std::string& file);
   static bool IsBlurayPath(const std::string& strFile);
-  static bool IsBlurayMenuPath(const std::string& file);
 
   /*! \brief Determines if a path is a disc url, which names a disc and a title or menu on it
    (eg. bluray://, or dvd:// with the disc in its host - without one it names the first drive)

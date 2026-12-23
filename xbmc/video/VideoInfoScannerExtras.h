@@ -76,7 +76,7 @@ public:
 
   /*!
    \brief The folders below a folder the library knows of. The extras of a disc are known only
-   by the paths of its playlists (bluray://), which are taken as the folder holding the disc.
+   by the paths of its playlists or titles, which are taken as the folder holding the disc.
    \param db database connection to use
    \param folder the folder to look below
    \return the folders, each with a slash at its end

@@ -298,18 +298,20 @@ public:
                                           std::string& basePath,
                                           std::string& videoFileName);
 
-  /*! \brief The names a version (playlist) of a bluray, or an episode, gives its own files beside
-   *         its disc or file, as it does its art: index-S01E01, S01E01, index-00800 and 00800 for
-   *         a folder rip (VIDEO_TS-S01E01 for a dvd), M3GAN-00800 for M3GAN.iso, Show-S01E01 for
-   *         Show.iso or Show.mkv. An episode's come first.
-   *  \param[in] videoPath The path of the video, a bluray:// playlist path for a version.
+  /*! \brief The names a version on a disc (a bluray's playlist or a dvd's title), or an episode,
+   *         gives its own files beside its disc or file, as it does its art: index-S01E01, S01E01,
+   *         index-00800 and 00800 for a folder rip (VIDEO_TS-S01E01, VIDEO_TS-00002 and so on for
+   *         a dvd), M3GAN-00800 for M3GAN.iso, Show-S01E01 for Show.iso or Show.mkv. An episode's
+   *         come first.
+   *  \param[in] videoPath The path of the video, the disc url of its playlist or title for a
+   *             version.
    *  \param[in] tag The video's info, if any, for an episode's season and episode.
    *  \return The names, without an extension, or none if the video is neither.
    */
   static std::vector<std::string> GetVersionFileNames(const std::string& videoPath,
                                                       const CVideoInfoTag* tag = nullptr);
 
-  /*! \brief Whether a file found for a version (playlist) of a bluray, or for an episode, is
+  /*! \brief Whether a file found for a version (playlist or title) on a disc, or an episode, is
    *         another version's or episode's, named as GetVersionFileNames() names it (M3GAN-00801,
    *         index-00801, 00801, index-S01E02, S01E02), or in an archive so named.
    *  \param[in] file The file found.
@@ -327,12 +329,13 @@ public:
    *         featurette on the movie's own disc. The files beside a disc it shares, named after the
    *         disc, are another video's, so only those named for its playlist are its own. An extra
    *         that is a whole disc of its own plays one of its playlists too, but keeps the disc's.
-   *  \param[in] videoPath The path the video plays, a bluray:// playlist path for a disc's.
+   *  \param[in] videoPath The path the video plays, the disc url of its playlist or title for a
+   *             disc's.
    *  \param[in] tag The video's info, if any, whose file id is the library's for the extra.
    */
   static bool IsDiscPlaylistExtra(const std::string& videoPath, const CVideoInfoTag* tag);
 
-  /*! \brief If a file has a stack://, bluray:// or archive (zip://, rar://, archive://) path,
+  /*! \brief If a file has a stack://, disc url or archive (zip://, rar://, archive://) path,
    *         use the dynamic path for updates (settings, SaveFileStateJob) instead of the real path.
    *  \param item The file item to check.
    *  \return true if dynamic path should be used, false otherwise.

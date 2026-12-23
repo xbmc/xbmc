@@ -44,7 +44,6 @@ Cell MakeCell(unsigned int vobId,
 ProgramChain MakeChain(unsigned int title, const std::vector<Cell>& cells)
 {
   ProgramChain chain;
-  chain.read = true;
   chain.entry = true;
   chain.title = title;
   chain.cells = cells;

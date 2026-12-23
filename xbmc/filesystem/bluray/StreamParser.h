@@ -11,8 +11,6 @@
 #include "M2TSParser.h"
 #include "MPLSParser.h"
 
-class CStreamDetails;
-
 namespace XFILE
 {
 struct BlurayPlaylistInformation;

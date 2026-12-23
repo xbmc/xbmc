@@ -2349,7 +2349,7 @@ void CUtil::ScanForExternalSubtitles(const std::string& strMovie,
   const std::string subtitleExtensions = CServiceBroker::GetFileExtensionProvider().GetSubtitleExtensions();
   GetItemsToScan(strBasePath, subtitleExtensions, common_sub_dirs, items, listingFlags);
 
-  // A version (playlist) of a bluray has subtitles of its own beside the disc, and only there, as
+  // A version (playlist or title) on a disc has subtitles of its own beside it, and only there, as
   // another folder could be shared by many discs
   const std::vector<std::string> versionNames{GetVersionFileNames(strMovie, tag)};
   CFileItemList discItems;
@@ -2711,7 +2711,7 @@ void CUtil::ScanForExternalAudio(const std::string& videoPath,
   else
   {
     ScanPathsForAssociatedItems(strAudio, items, exts, vecAudio);
-    // A version (playlist) of a bluray folder rip has audio of its own beside BDMV
+    // A version (playlist or title) of a disc folder rip has audio of its own beside BDMV/VIDEO_TS
     for (const std::string& name : GetVersionFileNames(videoPath, tag))
       ScanPathsForAssociatedItems(name, items, exts, vecAudio);
   }

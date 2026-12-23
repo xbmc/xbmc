@@ -40,7 +40,6 @@ struct Disc
 
 #ifdef HAVE_LIBBLURAY
   std::map<unsigned int, XFILE::BlurayPlaylistInformation, std::less<>> playlists;
-  std::map<unsigned int, unsigned int, std::less<>> titleMap;
 
   //! By the clip files the streams are read from \sa XFILE::GetStreamClipFiles
   std::map<std::string, XFILE::StreamMap, std::less<>> streamMap;

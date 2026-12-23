@@ -61,12 +61,12 @@ public:
   //! \brief Returns url associated with obtained URL (NFO_URL et al).
   const CScraperUrl& ScraperUrl() const { return m_url; }
 
-  //! \brief Returns the bluray playlist the loaded info refers to, -1 if none was given.
+  //! \brief Returns the bluray playlist or dvd title the loaded info refers to, -1 if none was given.
   //! Only carried by nfos (a <playlist> element); other loaders have no notion of a playlist.
   //! Valid once Load() has been called.
   virtual int GetBlurayPlaylist() const { return -1; }
 
-  //! \brief Returns the parts of a stack and the bluray playlist chosen for each, empty if the
+  //! \brief Returns the parts of a stack and the playlist or title chosen for each, empty if the
   //! loaded info does not describe a stack. Only carried by nfos (a <stack> element).
   //! Valid once Load() has been called.
   virtual std::vector<XFILE::StackPartPlaylist> GetStackParts() const { return {}; }

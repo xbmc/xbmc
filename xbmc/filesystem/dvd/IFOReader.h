@@ -43,8 +43,6 @@ struct VideoAttributes
   AspectRatio aspectRatio{AspectRatio::UNKNOWN};
   unsigned int width{0};
   unsigned int height{0};
-  //! A 4:3 picture holding letterboxed wide content
-  bool letterboxed{false};
 };
 
 enum class AudioFormat
@@ -61,7 +59,6 @@ struct AudioAttributes
 {
   AudioFormat format{AudioFormat::UNKNOWN};
   unsigned int channels{0};
-  unsigned int sampleRate{0};
   //! ISO 639-1 code, empty where the disc gives none
   std::string language;
   //! What the stream is for - normal, visually impaired, director's comments... (SPRM 17)
@@ -88,25 +85,22 @@ struct Cell
   unsigned int angle{0};
 };
 
-/*! \brief The sub-picture stream a program chain shows for each way the picture is displayed. */
+/*! \brief The sub-picture stream a program chain shows on a 4:3 screen, and on a wide one. */
 struct SubpictureStreams
 {
   unsigned int standard{0};
   unsigned int wide{0};
-  unsigned int letterbox{0};
-  unsigned int panScan{0};
 };
 
-/*! \brief A program chain of a title set - the cells a title plays, in order. */
+/*!
+ \brief A program chain of a title set - the cells a title plays, in order. One that could not be read
+ is kept, so that the numbers of the others still match the disc, but holds nothing.
+ */
 struct ProgramChain
 {
-  //! Whether the chain could be read. One that could not is kept, so that the numbers of the
-  //! others still match the disc, but holds nothing.
-  bool read{false};
   //! The title of the title set the chain belongs to, and whether it is the title's first chain
   unsigned int title{0};
   bool entry{false};
-  std::chrono::milliseconds duration{0};
   //! The first cell of each program, numbered from 1
   std::vector<unsigned int> programs;
   std::vector<Cell> cells;

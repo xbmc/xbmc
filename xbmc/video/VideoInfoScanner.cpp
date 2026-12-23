@@ -798,14 +798,15 @@ CVideoInfoScanner::~CVideoInfoScanner()
         continue;
       }
 
-      // Disc rips are anchored in files/path several ways: BD subfolder rips
-      // under the raw BDMV/ row (older imports or failed playlist detection)
-      // or under a bluray:// playlist row (current imports); DVD rips under
-      // VIDEO_TS/; flat rips with the structure file directly in the movie
-      // folder. In every form the movie folder itself, the item the scanner
-      // lists, has no hashed row, so each parent rescan re-imports the movie
-      // from NFO. Store its fast hash here; GetMovieId resolves all anchor
-      // forms. ISOs hash normally as plain files and never reach this block.
+      // Disc rips are anchored in files/path several ways: subfolder rips
+      // under the raw BDMV/ or VIDEO_TS/ row (older imports or failed
+      // playlist or title detection) or under a bluray:// playlist or dvd://
+      // title row (current imports); flat rips with the structure file
+      // directly in the movie folder. In every form the movie folder itself,
+      // the item the scanner lists, has no hashed row, so each parent rescan
+      // re-imports the movie from NFO. Store its fast hash here; GetMovieId
+      // resolves all anchor forms. ISOs hash normally as plain files and
+      // never reach this block.
       if (content == ContentType::MOVIES && !URIUtils::IsPlugin(strDirectory) &&
           !pItem->IsFolder() && !URIUtils::IsStack(pItem->GetPath()) &&
           URIUtils::IsOpticalMediaFile(pItem->GetPath()))

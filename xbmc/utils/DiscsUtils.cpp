@@ -135,11 +135,6 @@ std::string UTILS::DISCS::GetDiscUrl(const std::string& path)
   }
 }
 
-bool UTILS::DISCS::IsBlurayDiscImage(const CFileItem& item)
-{
-  return IsBlurayDiscImage(item.GetDynPath());
-}
-
 bool UTILS::DISCS::IsBlurayDiscImage(const std::string& path)
 {
   return GetDiscImageType(path) == DiscType::BLURAY;
