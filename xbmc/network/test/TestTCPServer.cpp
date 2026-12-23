@@ -730,6 +730,9 @@ TEST_F(TestTCPServer, WriteHalfCloseDrainsOutputWithoutAWorker)
   EXPECT_TRUE(ReadToEOF(client, received));
   CVariant announcement;
   ASSERT_TRUE(CJSONVariantParser::Parse(received, announcement));
+  EXPECT_EQ("Other.queued", announcement["method"].asString());
+  EXPECT_EQ("test", announcement["params"]["sender"].asString());
+  EXPECT_EQ(payload, announcement["params"]["data"].asString());
   EXPECT_TRUE(WaitForNoWorkers());
 }
 
