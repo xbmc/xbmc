@@ -4844,6 +4844,13 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
                                           URIUtils::AllTitlesOptions::MOVIES)};
     if (!GetItems(sourceItems, fallbackDirectory, silent))
     {
+      // A DVD whose titles can't be read still plays through its own menus
+      if (forPlayback && URIUtils::IsProtocol(disc, "dvd"))
+      {
+        items.Add(std::make_shared<CFileItem>(item));
+        return true;
+      }
+
       CGUIDialogOK::ShowAndGetInput(
           CVariant{257},
           CVariant{item.GetVideoContentType() == VideoDbContentType::EPISODES ? 25017 : 25016});

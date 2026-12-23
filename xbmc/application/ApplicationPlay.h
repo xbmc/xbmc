@@ -79,7 +79,7 @@ private:
   void GetOptionsAndUpdateItem();
 
   /*!
-   * \brief If m_item is a bluray that has not been played before and simple menu is enabled, then
+   * \brief If m_item is a disc that has not been played before and simple menu is enabled, then
    * prompt user to select playlist.
    * \return false if user cancels playlist selection, true otherwise
    */

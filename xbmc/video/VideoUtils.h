@@ -226,8 +226,8 @@ bool CanSaveDiscPlaylist(const CFileItem& item);
 
 /*!
  \brief Drop the stream details of an item that plays its disc's menu, unless they are from an nfo.
- Another playlist than the stored one can be played from the menu, so they are read when playback
- ends.
+ Another playlist or title than the stored one can be played from the menu, so they are read when
+ playback ends.
  */
 void DropStreamDetailsForDiscMenu(CFileItem& item);
 

@@ -14,7 +14,10 @@
 #include "filesystem/Directory.h"
 #include "filesystem/DirectoryFactory.h"
 #include "filesystem/DiscCache.h"
+#include "filesystem/DiscDirectoryHelper.h"
 #include "filesystem/File.h"
+#include "guilib/GUIComponent.h"
+#include "guilib/test/TestGUIStubs.h"
 #include "utils/StreamDetails.h"
 #include "utils/URIUtils.h"
 #include "video/VideoInfoTag.h"
@@ -163,6 +166,34 @@ TEST_F(TestDVDDirectory, ADiscThatCannotBeReadListsNothing)
   EXPECT_FALSE(m_listed);
   EXPECT_EQ(Titles{}, List("title/01"));
   EXPECT_FALSE(m_listed);
+}
+
+// Its own menus may still play it, as they did before its titles were read
+TEST_F(TestDVDDirectory, ADiscThatCannotBeReadIsPlayedThroughItsMenus)
+{
+  CDirectory::RemoveRecursive(URIUtils::AddFileToFolder(m_disc, "VIDEO_TS"));
+  const std::string file{URIUtils::AddFileToFolder(m_disc, "VIDEO_TS", "VIDEO_TS.IFO")};
+  CFileItemList items;
+  CGUIComponent* const previousGUI{CServiceBroker::GetGUI()};
+  CWinSystemBase* const previousWinSystem{CServiceBroker::GetWinSystem()};
+  KODI::GUILIB::TEST::CTestWinSystem winSystem;
+  CServiceBroker::RegisterWinSystem(&winSystem);
+  {
+    // Listing it may take long enough to look for the busy dialog, with the graphics lock
+    KODI::GUILIB::TEST::CTestGUIComponent gui;
+    EXPECT_TRUE(CDiscDirectoryHelper::GetOrShowPlaylistSelection(CFileItem{file, false}, items,
+                                                                 MenuDecision::GET_MAIN_TITLE));
+  }
+  CServiceBroker::RegisterGUI(previousGUI);
+  CServiceBroker::RegisterWinSystem(previousWinSystem);
+  ASSERT_EQ(1, items.Size());
+  EXPECT_EQ(file, items[0]->GetDynPath());
+
+  // Nothing is stored for one while scanning
+  items.Clear();
+  EXPECT_FALSE(CDiscDirectoryHelper::GetOrShowPlaylistSelection(CFileItem{file, false}, items,
+                                                                MenuDecision::SILENT));
+  EXPECT_TRUE(items.IsEmpty());
 }
 
 // The path of an image doesn't tell its type, so what it was cached as is not taken for the other's

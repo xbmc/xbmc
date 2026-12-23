@@ -1378,15 +1378,31 @@ bool CMediaManager::IsPlayingFromDrive(const std::string& translatedDevicePath)
     return false;
 
   // Played from the drive's device, or from wherever the OS mounted the disc
+  const std::vector<std::string> roots{GetDrivePaths(translatedDevicePath)};
+
+  // A stack is played a part at a time, and the parts are what is on the disc
+  const CFileItem& item{g_application.CurrentUnstackedItem()};
+  return IsPathOnDrive(item.GetPath(), roots) || IsPathOnDrive(item.GetDynPath(), roots);
+}
+
+std::vector<std::string> CMediaManager::GetDrivePaths(const std::string& translatedDevicePath)
+{
   std::vector<std::string> roots{translatedDevicePath};
 #ifndef TARGET_WINDOWS
   const std::vector<std::string> mountPoints{GetDiscMountPoints(translatedDevicePath)};
   roots.insert(roots.end(), mountPoints.begin(), mountPoints.end());
 #endif
+  return roots;
+}
 
-  // A stack is played a part at a time, and the parts are what is on the disc
-  const CFileItem& item{g_application.CurrentUnstackedItem()};
-  return IsPathOnDrive(item.GetPath(), roots) || IsPathOnDrive(item.GetDynPath(), roots);
+bool CMediaManager::IsOnDrive(const std::string& path)
+{
+#ifdef TARGET_WINDOWS
+  return URIUtils::IsDOSPath(path) && URIUtils::IsOnDVD(path);
+#else
+  const std::string drive{TranslateDevicePath("")};
+  return !drive.empty() && IsPathOnDrive(path, GetDrivePaths(drive));
+#endif
 }
 
 bool CMediaManager::IsPathOnDrive(std::string path, const std::vector<std::string>& roots)
@@ -1434,8 +1450,9 @@ std::vector<std::string> CMediaManager::GetDiscMountPoints(const std::string& tr
   std::vector<std::string> mountPoints;
   for (const auto& drive : drives)
   {
+    // macOS doesn't tell the device of a disc it has mounted
     if (drive.m_iDriveType == SourceType::OPTICAL_DISC && !drive.strPath.empty() &&
-        IsSameDevice(drive.strDevicePath, translatedDevicePath))
+        (drive.strDevicePath.empty() || IsSameDevice(drive.strDevicePath, translatedDevicePath)))
       mountPoints.push_back(drive.strPath);
   }
   return mountPoints;
