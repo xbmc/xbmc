@@ -2077,6 +2077,11 @@ void CApplication::PlaybackCleanup()
     CGUIComponent *gui = CServiceBroker::GetGUI();
     if (gui)
       CServiceBroker::GetGUI()->GetAudioManager().Enable(true);
+
+    // The playlist player is yet to be told of the stop handled here, which isn't that of the file
+    // opened now
+    if (appPlayer->HasNextItem())
+      CServiceBroker::GetPlaylistPlayer().ResetPlaybackStarted();
     appPlayer->OpenNext(m_ServiceManager->GetPlayerCoreFactory());
   }
 

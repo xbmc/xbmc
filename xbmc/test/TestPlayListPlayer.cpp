@@ -112,3 +112,24 @@ TEST_F(TestPlayListPlayer, ClearingTheCurrentPlaylistKeepsThePlaybackStartedStat
   EXPECT_TRUE(player.PlaybackStarted());
   EXPECT_EQ(PLAYLIST::Id::TYPE_VIDEO, player.GetCurrentPlaylist());
 }
+
+// The application opens a file that waited for the playing one to close as it handles the stop of
+// that one, and only then does the playlist player get to it
+TEST_F(TestPlayListPlayer, TheStopOfAReplacedFileDoesNotEndThePlaylist)
+{
+  TestablePlayListPlayer player;
+  player.SetCurrentPlaylist(PLAYLIST::Id::TYPE_VIDEO);
+  FillWithTwoItems(player, PLAYLIST::Id::TYPE_VIDEO);
+  player.SetCurrentItemIdx(1);
+
+  CGUIMessage started(GUI_MSG_PLAYBACK_STARTED, 0, 0);
+  player.OnMessage(started);
+  ASSERT_TRUE(player.PlaybackStarted()) << "the playing state under test was not set";
+
+  player.ResetPlaybackStarted();
+  CGUIMessage stopped(GUI_MSG_PLAYBACK_STOPPED, 0, 0);
+  player.OnMessage(stopped);
+
+  EXPECT_EQ(PLAYLIST::Id::TYPE_VIDEO, player.GetCurrentPlaylist());
+  EXPECT_EQ(1, player.GetCurrentItemIdx());
+}
