@@ -30,8 +30,10 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/lib/Setting.h"
+#include "storage/MediaManager.h"
 #include "utils/ArtUtils.h"
 #include "utils/Digest.h"
+#include "utils/DiscsUtils.h"
 #include "utils/FileExtensionProvider.h"
 #include "utils/FileUtils.h"
 #include "utils/ItemProperties.h"
@@ -723,6 +725,22 @@ std::string FindEditionInName(const std::string& name, const std::vector<std::st
     }
   }
   return match;
+}
+
+bool IsUnresolvedDisc(const CFileItem& item)
+{
+  const std::string path{item.GetDynPath()};
+  if (URIUtils::IsDiscUrl(path))
+    return false;
+
+#ifdef HAS_OPTICAL_DRIVE
+  //! @todo Store what is played of a DVD in a drive by the disc. Its titles would be stored by the
+  //! drive's path, which all discs share, so it is still played as a whole.
+  if (URIUtils::IsDVDFile(path) && CServiceBroker::GetMediaManager().IsOnDrive(path))
+    return false;
+#endif
+
+  return !::UTILS::DISCS::GetDiscUrl(path).empty();
 }
 
 bool CanSaveDiscPlaylist(const CFileItem& item)

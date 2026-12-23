@@ -665,6 +665,29 @@ void PickPlaylist(CFileItem& item, const std::string& playlist)
 }
 } // namespace
 
+TEST(TestVideoUtils, IsUnresolvedDisc)
+{
+  const auto isUnresolved{[](const std::string& path)
+                          { return VIDEO::UTILS::IsUnresolvedDisc(CFileItem{path, false}); }};
+  const std::string testData{XBMC_REF_FILE_PATH("xbmc/video/test/testdata/")};
+  const std::string bdmv{"/movies/Film/BDMV/index.bdmv"};
+  const std::string dvd{"/movies/Film/VIDEO_TS/VIDEO_TS.IFO"};
+  EXPECT_TRUE(isUnresolved(bdmv));
+  EXPECT_TRUE(isUnresolved(dvd));
+  EXPECT_TRUE(isUnresolved(testData + "moviestack_blurayiso/Movie_(2001)/Movie_(2001)_part1.iso"));
+  EXPECT_TRUE(isUnresolved(testData + "moviestack_dvdiso/Movie_(2001)/Movie_(2001)_dvd1.iso"));
+
+  for (const std::string& path :
+       {URIUtils::GetDiscTitlePath(bdmv, 800), URIUtils::GetDiscTitlePath(dvd, 2),
+        URIUtils::GetDiscMenuPath(dvd),
+        // No url could name the titles of these
+        std::string{"/movies/Film/VIDEO_TS.IFO"}, std::string{"/movies/Film/VIDEO_TS/VTS_01_0.IFO"},
+        // The parts of a stack are discs, but not the stack
+        "stack://" + dvd + " , /movies/Film2/VIDEO_TS/VIDEO_TS.IFO",
+        std::string{"/movies/Film.mkv"}})
+    EXPECT_FALSE(isUnresolved(path)) << path;
+}
+
 TEST(TestVideoUtils, FlagMainTitleToSave)
 {
   const std::string image{"/movies/Film (2015)/Film.iso"};

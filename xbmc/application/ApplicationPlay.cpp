@@ -25,7 +25,6 @@
 #include "settings/MediaSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
-#include "storage/MediaManager.h"
 #include "utils/DiscsUtils.h"
 #include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
@@ -175,24 +174,6 @@ void CApplicationPlay::GetOptionsAndUpdateItem()
 
 namespace
 {
-//! Whether the item is a disc that hasn't been resolved to one of its titles or playlists: a disc
-//! image, or the index file of a disc's folder
-bool IsUnresolvedDisc(const CFileItem& item)
-{
-  const std::string path{item.GetDynPath()};
-  if (URIUtils::IsDiscUrl(path))
-    return false;
-
-#ifdef HAS_OPTICAL_DRIVE
-  //! @todo Store what is played of a DVD in a drive by the disc. Its titles would be stored by the
-  //! drive's path, which all discs share, so it is still played as a whole.
-  if (URIUtils::IsDVDFile(path) && CServiceBroker::GetMediaManager().IsOnDrive(path))
-    return false;
-#endif
-
-  return !::UTILS::DISCS::GetDiscUrl(path).empty();
-}
-
 MenuDecision GetMenuDecisions(const CFileItem& item,
                               const std::string& player,
                               const CPlayerOptions& options)
@@ -212,7 +193,7 @@ MenuDecision GetMenuDecisions(const CFileItem& item,
   if (item.GetProperty(ITEM::PROPERTY::PLAYLIST_CHOSEN).asBoolean(false))
     return NO_ACTION;
 
-  const bool isDisc{IsUnresolvedDisc(item)};
+  const bool isDisc{VIDEO::UTILS::IsUnresolvedDisc(item)};
 
   // If already a bluray:// or dvd:// path then playlist selection may not be needed
   // Unless overridden by context menu 'Choose Playlist' or 'Simple Menu' in settings

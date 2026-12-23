@@ -218,6 +218,13 @@ std::string NormaliseEditionName(const std::string& name);
 std::string FindEditionInName(const std::string& name, const std::vector<std::string>& editions);
 
 /*!
+ \brief Whether an item is a disc that none of its playlists or titles has been chosen of: a disc
+ image, or the index file of a disc's folder. An image is probed, as it may hold no such disc.
+ \return True if a playlist or title can be chosen, false if one has been or for a DVD in a drive
+ */
+bool IsUnresolvedDisc(const CFileItem& item);
+
+/*!
  \brief Whether the playlist chosen for an item can be saved to the library, ie. there is a library
  record to point at it and the profile is allowed to change it.
  \return True if a chosen playlist can be saved
