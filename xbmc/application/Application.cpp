@@ -2105,6 +2105,8 @@ bool CApplication::PlayFile(CFileItem item, const std::string& player, bool bRes
   const auto appPlayer{GetComponent<CApplicationPlayer>()};
   const auto stackHelper{GetComponent<CApplicationStackHelper>()};
 
+  m_cancelPlayback = false;
+
   if (!bRestart)
   {
     appPlayer->SetPlaySpeed(1);
