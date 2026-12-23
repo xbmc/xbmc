@@ -157,7 +157,7 @@ int CSimpleFileCache::ReadFromCache(char *pBuffer, size_t iMaxSize)
   if ( iAvailable <= 0 )
     return IsEndOfInput() ? 0 : CACHE_RC_WOULD_BLOCK;
 
-  size_t toRead = std::min(iMaxSize, static_cast<size_t>(iAvailable));
+  size_t toRead = static_cast<size_t>(std::min<uint64_t>(iMaxSize, iAvailable));
 
   size_t readBytes = 0;
   while (toRead > 0)
