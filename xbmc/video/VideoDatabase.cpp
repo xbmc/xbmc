@@ -564,12 +564,16 @@ bool CVideoDatabase::GetSubPaths(const std::string& basepath,
       url.SetHostName(filePath);
       std::string blurayIsoPath{url.Get()};
       URIUtils::RemoveSlashAtEnd(blurayIsoPath);
+      url.SetProtocol("dvd");
+      std::string dvdIsoPath{url.Get()};
+      URIUtils::RemoveSlashAtEnd(dvdIsoPath);
       constexpr size_t udfPrefixLength = 6; // length of "udf://"
       filePath = filePath.substr(udfPrefixLength); // Remove udf://
 
       // Return encoded media paths for content removal
       // clang-format off
-      for (const std::string& prefix : {blurayIsoPath, "bluray://" + filePath, "zip://" + filePath,
+      for (const std::string& prefix : {blurayIsoPath, "bluray://" + filePath, dvdIsoPath,
+                                        "dvd://" + filePath, "zip://" + filePath,
                                         "rar://" + filePath, "archive://" + filePath})
       {
         sql += " OR " + startsWith(prefix);

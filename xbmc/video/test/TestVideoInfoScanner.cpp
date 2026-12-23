@@ -3913,6 +3913,35 @@ TEST_F(TestVideoInfoScanner, ARefreshOfASourceRefreshesEachDiscOfAMovie)
   EXPECT_EQ(first, tag.m_strFileNameAndPath);
 }
 
+// A movie moves from its DVD to the title played of it, which is no path below the source
+TEST_F(TestVideoInfoScanner, ARefreshOfASourceKeepsAMovieOnTheTitleOfItsDvd)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  Nfo(folder, "movie.nfo", "Film");
+  const std::string disc{DvdRip(folder)};
+  const std::string title{URIUtils::GetDiscTitlePath(disc, 2)};
+  Scan();
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetMovieId(disc)));
+  m_db.BeginTransaction();
+  ASSERT_GT(
+      m_db.SetFileForMedia(title, VideoDbContentType::MOVIES, tag.m_iDbId,
+                           CVideoDatabase::FileRecord{.m_idFile = tag.m_iFileId, .m_playCount = 3}),
+      0);
+  ASSERT_TRUE(m_db.CommitTransaction());
+  Nfo(folder, "movie.nfo", "Film refreshed");
+
+  TestRefreshingSourceJob refresh{m_root};
+  ASSERT_TRUE(refresh.Work(m_db));
+
+  EXPECT_EQ(1, CountMovies());
+  CVideoInfoTag refreshed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, refreshed, m_db.GetMovieId(disc)));
+  EXPECT_EQ("Film refreshed", refreshed.m_strTitle);
+  EXPECT_EQ(title, refreshed.m_strFileNameAndPath);
+  EXPECT_EQ(3, refreshed.GetPlayCount());
+}
+
 // Merging the discs of a film as an earlier disc is refreshed makes the movie of a later one a
 // version, which is still refreshed from its own disc. The disc refreshed last is the default.
 TEST_F(TestVideoInfoScanner, ARefreshOfASourceRefreshesADiscMergedBeforeItsTurn)

@@ -1273,19 +1273,23 @@ TEST_F(TestVideoDatabase, GetPathsForCleaningIncludesDiscPaths)
 {
   ASSERT_GT(m_db.AddPath("/movies/"), 0);
 
-  const std::string disc{"/movies/Film/BDMV/index.bdmv"};
-  const std::string playlist{URIUtils::GetBlurayPlaylistPath(disc, 800)};
-  ASSERT_GT(m_db.AddFile(disc), 0);
-  ASSERT_GT(m_db.AddFile(playlist), 0);
-  const int idDisc{m_db.GetPathId(URIUtils::GetDirectory(disc))};
-  const int idPlaylist{m_db.GetPathId(URIUtils::GetDirectory(playlist))};
-  ASSERT_GT(idDisc, 0);
-  ASSERT_GT(idPlaylist, 0);
+  std::set<int> discPaths;
+  for (const std::string disc :
+       {"/movies/Film/BDMV/index.bdmv", "/movies/Other/VIDEO_TS/VIDEO_TS.IFO"})
+  {
+    for (const std::string& file : {disc, URIUtils::GetDiscTitlePath(disc, 8)})
+    {
+      ASSERT_GT(m_db.AddFile(file), 0);
+      const int idPath{m_db.GetPathId(URIUtils::GetDirectory(file))};
+      ASSERT_GT(idPath, 0) << file;
+      discPaths.insert(idPath);
+    }
+  }
+  ASSERT_EQ(4U, discPaths.size());
 
   std::set<int> paths;
   ASSERT_TRUE(m_db.GetPathsForCleaning("/movies", "", paths));
-  EXPECT_TRUE(paths.contains(idDisc));
-  EXPECT_TRUE(paths.contains(idPlaylist));
+  EXPECT_TRUE(std::ranges::includes(paths, discPaths));
 }
 
 TEST_F(TestVideoDatabase, GetPathsForCleaningResolvesNothingForAnUnknownDirectory)
@@ -1722,8 +1726,10 @@ TEST_F(TestVideoDatabase, GetSubPathsIncludesArchivesAndDiscImagesOnlyForCleanin
 
   const std::string archived{ArchivePath("zip", "/movies/Film.zip", "Film.mkv")};
   const std::string playlist{URIUtils::GetBlurayPlaylistPath("/movies/Other.iso", 800)};
+  const std::string title{URIUtils::GetDiscTitlePath(
+      URIUtils::GetDiscPath("/movies/Third.iso", URIUtils::ImageDisc::DVD), 2)};
   std::set<int> encoded;
-  for (const std::string& file : {archived, playlist})
+  for (const std::string& file : {archived, playlist, title})
   {
     ASSERT_GT(m_db.AddFile(file), 0);
     encoded.insert(m_db.GetPathId(URIUtils::GetDirectory(file)));
@@ -1772,13 +1778,18 @@ TEST_F(TestVideoDatabase, RemoveContentForPathRemovesDiscRips)
 
   const std::string folderRip{"/movies/Film/BDMV/index.bdmv"};
   const std::string playlist{URIUtils::GetBlurayPlaylistPath("/movies/Other/BDMV/index.bdmv", 800)};
-  ASSERT_GT(AddMovie(folderRip), 0);
-  ASSERT_GT(AddMovie(playlist), 0);
+  const std::string title{URIUtils::GetDiscTitlePath("/movies/Third/VIDEO_TS/VIDEO_TS.IFO", 2)};
+  const std::string imageTitle{URIUtils::GetDiscTitlePath(
+      URIUtils::GetDiscPath("/movies/Fourth.iso", URIUtils::ImageDisc::DVD), 2)};
+  const std::string elsewhere{URIUtils::GetDiscTitlePath("/shorts/Film/VIDEO_TS/VIDEO_TS.IFO", 2)};
+  for (const auto& file : {folderRip, playlist, title, imageTitle, elsewhere})
+    ASSERT_GT(AddMovie(file), 0) << file;
 
   m_db.RemoveContentForPath("/movies/");
 
-  EXPECT_EQ(-1, m_db.GetMovieId(folderRip));
-  EXPECT_EQ(-1, m_db.GetMovieId(playlist));
+  for (const auto& file : {folderRip, playlist, title, imageTitle})
+    EXPECT_EQ(-1, m_db.GetMovieId(file)) << file;
+  EXPECT_GT(m_db.GetMovieId(elsewhere), 0);
 }
 
 TEST_F(TestVideoDatabase, RemoveContentForPathRemovesEachPathOfANestedMultiPath)

@@ -906,7 +906,8 @@ public:
    \param subpaths the returned subpaths
    \param excludeDiscPaths true - exclude disc paths that contain VIDEO_TS.IFO or INDEX.BDMV
                              (default)
-                           false - include encoded paths for cleaning (eg. bluray://, zip:// etc.)
+                           false - include encoded paths for cleaning (eg. bluray://, dvd://,
+                             zip:// etc.)
    \return true if we successfully retrieve subpaths (may be zero), false on error
    */
   bool GetSubPaths(const std::string& basepath,

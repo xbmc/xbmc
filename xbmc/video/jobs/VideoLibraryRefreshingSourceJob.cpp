@@ -71,8 +71,8 @@ bool CVideoLibraryRefreshingSourceJob::Work(CVideoDatabase& db)
   else
     paths.emplace_back(m_sourcePath);
 
-  // includes the encoded bluray://, udf:// and archive paths that disc images and rips are stored
-  // under, which do not start with the source path
+  // includes the encoded bluray://, dvd://, udf:// and archive paths that disc images and rips are
+  // stored under, which do not start with the source path
   std::set<int> pathIds;
   for (const std::string& path : paths)
   {
