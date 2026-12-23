@@ -7,7 +7,10 @@
  */
 
 #include "JSONRPCTestUtils.h"
+#include "ServiceBroker.h"
 #include "interfaces/json-rpc/JSONRPC.h"
+#include "settings/AdvancedSettings.h"
+#include "settings/SettingsComponent.h"
 
 #include <string>
 
@@ -37,6 +40,21 @@ JSONRPC_STATUS FailWithStatusAlone(const CVariant& parameterObject, CVariant& re
 {
   result["partial"] = true;
   return FailedToExecute;
+}
+
+unsigned int unwritableCalls{0};
+
+JSONRPC_STATUS ReturnUnwritableText(const CVariant& parameterObject, CVariant& result)
+{
+  ++unwritableCalls;
+  result = std::string(1, static_cast<char>(0xFF));
+  return OK;
+}
+
+JSONRPC_STATUS FailWithUnwritableData(const CVariant& parameterObject, CVariant& result)
+{
+  return Fail(result, FailedToExecute, Reason::Unreachable,
+              Target("file", std::string(1, static_cast<char>(0xFF))));
 }
 
 class CAllCapabilityTransport : public ITransportLayer
@@ -129,6 +147,49 @@ TEST_F(TestJSONRPCErrorData, AStatusAloneCarriesNoData)
 
   EXPECT_EQ(FailedToExecute, response["error"]["code"].asInteger());
   EXPECT_FALSE(response["error"].isMember("data")) << ToJson(response);
+}
+
+TEST_F(TestJSONRPCErrorData, UnwritableResultsAndErrorDataReturnInternalErrors)
+{
+  ASSERT_TRUE(AddTestMethod("Test.Unwritable", "[]", ReturnUnwritableText));
+  ASSERT_TRUE(AddTestMethod("Test.UnwritableError", "[]", FailWithUnwritableData));
+  auto settings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
+  const bool compact = settings->m_jsonOutputCompact;
+  for (bool outputCompact : {true, false})
+  {
+    settings->m_jsonOutputCompact = outputCompact;
+    for (const std::string method : {"Test.Unwritable", "Test.UnwritableError"})
+    {
+      SCOPED_TRACE(method);
+      SCOPED_TRACE(outputCompact);
+      const CVariant response =
+          Call(R"({"jsonrpc":"2.0","method":")" + method + R"(","id":"reply-\u0000\u00e9"})");
+      EXPECT_EQ("2.0", response["jsonrpc"].asString());
+      EXPECT_EQ(std::string("reply-\0\xc3\xa9", 9), response["id"].asString());
+      EXPECT_EQ(InternalError, response["error"]["code"].asInteger());
+      EXPECT_EQ("Internal error.", response["error"]["message"].asString());
+      EXPECT_FALSE(response["error"].isMember("data"));
+      EXPECT_FALSE(response.isMember("result"));
+    }
+  }
+  settings->m_jsonOutputCompact = compact;
+}
+
+TEST_F(TestJSONRPCErrorData, UnwritableNotificationResultsRemainSilent)
+{
+  ASSERT_TRUE(CJSONServiceDescription::AddMethod(
+      R"("Test.Unwritable": {"type":"method", "transport":"Response",
+                            "permission":"ControlNotify", "params":[], "returns":"string"})",
+      ReturnUnwritableText));
+  unwritableCalls = 0;
+  for (
+      const std::string request :
+      {R"({"jsonrpc":"2.0","method":"Test.Unwritable"})",
+       R"([{"jsonrpc":"2.0","method":"Test.Unwritable"},{"jsonrpc":"2.0","method":"Test.Unwritable"}])"})
+  {
+    EXPECT_TRUE(CJSONRPC::MethodCall(request, &m_transport, &m_client).empty());
+  }
+  EXPECT_EQ(3u, unwritableCalls);
 }
 
 //! \brief The validator's data is unchanged by reasons

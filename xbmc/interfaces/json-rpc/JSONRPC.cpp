@@ -32,6 +32,7 @@
 #include "utils/log.h"
 
 #include <string.h>
+#include <utility>
 
 using namespace KODI;
 using namespace JSONRPC;
@@ -270,7 +271,37 @@ std::string CJSONRPC::MethodCall(const std::string &inputString, ITransportLayer
 
   std::string str;
   if (hasResponse)
-    CJSONVariantWriter::Write(outputroot, str, CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_jsonOutputCompact);
+  {
+    const bool compact =
+        CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_jsonOutputCompact;
+    if (!CJSONVariantWriter::Write(outputroot, str, compact))
+    {
+      const auto replaceUnwritable = [](CVariant& response)
+      {
+        std::string serialized;
+        if (CJSONVariantWriter::Write(response, serialized, true))
+          return;
+
+        CVariant error;
+        BuildResponse(response, InternalError, CVariant(), error);
+        response = std::move(error);
+      };
+
+      if (outputroot.isArray())
+      {
+        for (auto it = outputroot.begin_array(); it != outputroot.end_array(); ++it)
+          replaceUnwritable(*it);
+      }
+      else
+        replaceUnwritable(outputroot);
+
+      if (!CJSONVariantWriter::Write(outputroot, str, compact))
+      {
+        CLog::Log(LOGERROR, "JSONRPC: Failed to serialize an internal error response");
+        return R"({"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"Internal error."}})";
+      }
+    }
+  }
 
   return str;
 }
