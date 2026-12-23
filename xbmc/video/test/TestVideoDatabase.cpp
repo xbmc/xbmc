@@ -1424,6 +1424,27 @@ TEST_F(TestVideoDatabase, ExportToSeparateFilesKeepsADiscsEntriesTogether)
   EXPECT_NE(playlists.end(), std::ranges::find(playlists, 801));
 }
 
+// The titles of a dvd are entries of its nfo as the playlists of a bluray are
+TEST_F(TestVideoDatabase, ExportToSeparateFilesWritesTheTitlesOfADvd)
+{
+  const std::string root{Folder(m_root, "Movie (2020)")};
+  const std::string videoTs{Folder(root, "VIDEO_TS")};
+  const std::string disc{File(videoTs, "VIDEO_TS.IFO")};
+  const int idMovie{AddMovie(URIUtils::GetDiscTitlePath(disc, 2))};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_GT(AddAsset(idMovie, URIUtils::GetDiscTitlePath(disc, 11)), 0);
+
+  m_db.ExportToXML(root, false);
+
+  CXBMCTinyXML doc;
+  ASSERT_TRUE(doc.LoadFile(URIUtils::AddFileToFolder(videoTs, "VIDEO_TS.nfo")));
+  std::vector<int> titles;
+  for (const TiXmlElement* movie{doc.RootElement()->FirstChildElement("movie")}; movie;
+       movie = movie->NextSiblingElement("movie"))
+    XMLUtils::GetInt(movie, "playlist", titles.emplace_back(-1));
+  EXPECT_EQ((std::vector{2, 11}), titles);
+}
+
 // The converted movie's file is kept as the version, so its streamdetails and art must be kept too
 TEST_F(TestVideoDatabase, ConvertVideoToVersionKeepsStreamDetailsAndArt)
 {
@@ -1936,6 +1957,43 @@ TEST_F(TestVideoDatabaseClean, ClearsTheHashOfEveryFolderFilesWentFrom)
 
   for (const auto& folder : folders)
     EXPECT_EQ("", PathHash(folder));
+}
+
+// The title of a dvd is no file, so it is there while its dvd is
+TEST_F(TestVideoDatabaseClean, RemovesWhatIsOnTheTitlesOfADvdOnceTheDvdHasGone)
+{
+  const std::string movies{Folder(m_root, "movies")};
+  AddSource(movies, "movies");
+  const std::string film{Folder(movies, "Film (2010)")};
+  const std::string movieDvd{File(Folder(film, "VIDEO_TS"), "VIDEO_TS.IFO")};
+  const int idMovie{AddMovie(URIUtils::GetDiscTitlePath(movieDvd, 2))};
+  ASSERT_GT(idMovie, 0);
+  const std::string shows{Folder(m_root, "shows")};
+  AddSource(shows, "tvshows");
+  const std::string show{Folder(shows, "Show")};
+  const std::string season{Folder(show, "Show S01E01")};
+  const std::string showDvd{File(Folder(season, "VIDEO_TS"), "VIDEO_TS.IFO")};
+  const int idEpisode{
+      AddEpisode(AddTvShow("Show", {show}), URIUtils::GetDiscTitlePath(showDvd, 3), 1)};
+  ASSERT_GT(idEpisode, 0);
+  ASSERT_TRUE(m_db.SetPathHash(film, "hash"));
+  ASSERT_TRUE(m_db.SetPathHash(season, "hash"));
+
+  Clean();
+
+  EXPECT_EQ(1, Rows("movie", "idMovie", idMovie));
+  EXPECT_EQ(1, Rows("episode", "idEpisode", idEpisode));
+  EXPECT_EQ("hash", PathHash(film));
+  EXPECT_EQ("hash", PathHash(season));
+
+  ASSERT_TRUE(XFILE::CFile::Delete(movieDvd));
+  ASSERT_TRUE(XFILE::CFile::Delete(showDvd));
+  Clean();
+
+  EXPECT_EQ(0, Rows("movie", "idMovie", idMovie));
+  EXPECT_EQ(0, Rows("episode", "idEpisode", idEpisode));
+  EXPECT_EQ("", PathHash(film));
+  EXPECT_EQ("", PathHash(season));
 }
 
 TEST_F(TestVideoDatabaseClean, KeepsThePathsOfAnUnavailableSource)
