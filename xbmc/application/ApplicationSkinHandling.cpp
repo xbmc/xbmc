@@ -26,6 +26,7 @@
 #include "application/ApplicationPowerHandling.h"
 #include "application/ApplicationSettingsHandling.h"
 #include "dialogs/GUIDialogButtonMenu.h"
+#include "dialogs/GUIDialogExtendedProgressBar.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "dialogs/GUIDialogSubMenu.h"
 #include "filesystem/Directory.h"
@@ -233,6 +234,14 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
         break;
     }
   }
+
+  // Background tasks keep their progress handles while the skin closes its dialogs.
+  // Restore their modeless dialog only after the new skin and the active window are ready.
+  auto* progressDialog =
+      CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogExtendedProgressBar>(
+          WINDOW_DIALOG_EXT_PROGRESS);
+  if (progressDialog && progressDialog->HasActiveHandles())
+    progressDialog->Open();
 
   return true;
 }
