@@ -16,6 +16,7 @@
 #include "guilib/GUIButtonControl.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIEditControl.h"
+#include "guilib/GUIFontManager.h"
 #include "guilib/GUIRadioButtonControl.h"
 #include "guilib/GUIWindowManager.h"
 #include "input/actions/Action.h"
@@ -655,7 +656,16 @@ namespace XBMCAddon
     {
       XBMC_TRACE;
       SingleLockWithDelayGuard gslock(CServiceBroker::GetWinSystem()->GetGfxContext(),languageHook);
+      // The font scope key is stored as a property; setLabel needs it after this.
+      const CVariant fontScopeKey = ref(window)->GetProperty("fontscopekey");
       ref(window)->ClearProperties();
+      if (!fontScopeKey.isNull())
+        ref(window)->SetProperty("fontscopekey", fontScopeKey);
+    }
+
+    String Window::GetFontScopeKey() const
+    {
+      return ref(window)->GetProperty("fontscopekey").asString();
     }
 
     void Window::close()
@@ -728,14 +738,26 @@ namespace XBMCAddon
       // lock kodi GUI before accessing data from it
       pControl->iParentId = iWindowId;
 
+      String fontScopeKey;
       {
         MaybeLock mlock(gcontext);
         // assign control id, if id is already in use, try next id
         do pControl->iControlId = ++iCurrentControlId;
         while (ref(window)->GetControl(pControl->iControlId));
+
+        // A control may be added before the window is first shown, so make
+        // sure its fonts are there.
+        LoadFontScope();
+        fontScopeKey = GetFontScopeKey();
       }
 
-      pControl->Create();
+      {
+        // Resolve <font> names against this window's addon font scope. The
+        // stack is thread_local, so pushing here cannot race the app thread.
+        // Empty for a non-WindowXML window, which pushes a harmless null scope.
+        GUIFontManager::CScopeGuard fontScope(g_fontManager, fontScopeKey);
+        pControl->Create();
+      }
 
       // set default navigation for control
       pControl->iControlUp = pControl->iControlId;

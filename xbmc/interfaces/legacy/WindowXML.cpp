@@ -17,14 +17,18 @@
 #include "addons/addoninfo/AddonInfo.h"
 #include "addons/addoninfo/AddonType.h"
 #include "guilib/GUIComponent.h"
+#include "guilib/GUIFontManager.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/TextureManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "messaging/ApplicationMessenger.h"
 #include "utils/FileUtils.h"
+#include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "windowing/WinSystem.h"
 
+#include <atomic>
 #include <mutex>
 
 // These #defs are for WindowXML
@@ -89,7 +93,27 @@ namespace XBMCAddon
 
     };
 
-    WindowXML::~WindowXML() { XBMC_TRACE; deallocating();  }
+    WindowXML::~WindowXML()
+    {
+      XBMC_TRACE;
+      // The GUI window holds a reference to this object until the window
+      // manager has freed its controls, so no control can still point into the
+      // scope. A no-op if a skin change already Clear()ed it. Fonts are freed
+      // under the graphics lock; off the app thread, release the interpreter
+      // while waiting for it, as dispose() does.
+      if (CServiceBroker::GetAppMessenger()->IsProcessThread())
+      {
+        std::unique_lock gfxLock(CServiceBroker::GetWinSystem()->GetGfxContext());
+        g_fontManager.UnloadFontScope(m_fontScopeKey);
+      }
+      else
+      {
+        DelayedCallGuard dcguard(languageHook);
+        std::unique_lock gfxLock(CServiceBroker::GetWinSystem()->GetGfxContext());
+        g_fontManager.UnloadFontScope(m_fontScopeKey);
+      }
+      deallocating();
+    }
 
     WindowXML::WindowXML(const String& xmlFilename,
                          const String& scriptPath,
@@ -107,7 +131,8 @@ namespace XBMCAddon
       std::string strSkinPath = skin->GetSkinPath(xmlFilename, &res);
       m_isMedia = isMedia;
 
-      if (!CFileUtils::Exists(strSkinPath))
+      const bool xmlFromSkin = CFileUtils::Exists(strSkinPath);
+      if (!xmlFromSkin)
       {
         std::string str("none");
         ADDON::AddonInfoPtr addonInfo =
@@ -143,10 +168,24 @@ namespace XBMCAddon
       }
 
       m_scriptPath = scriptPath;
-//      sXMLFileName = strSkinPath;
+
+      // One scope per window object, even for two windows from one xml file:
+      // either may be closed and freed while the other still draws with its
+      // fonts.
+      static std::atomic<unsigned int> nextFontScope{0};
+      m_fontScopeKey = StringUtils::Format("{}#{}", strSkinPath, ++nextFontScope);
+
+      // A window xml the active skin supplies sits beside the skin's own
+      // Font.xml, whose fonts are already global and not the add-on's.
+      if (!xmlFromSkin)
+        m_fontXmlPath = URIUtils::AddFileToFolder(URIUtils::GetDirectory(strSkinPath), "Font.xml");
 
       interceptor = new WindowXMLInterceptor(this, lockingGetNextAvailableWindowId(),strSkinPath.c_str());
       setWindow(interceptor);
+      // Publish the scope key so a Control (which knows only its parent window
+      // id) can resolve fonts against this window's scope on setLabel. Mirrors
+      // the xmlfile property this class already round-trips.
+      ref(window)->SetProperty("fontscopekey", m_fontScopeKey);
       interceptor->SetCoordsRes(res);
     }
 
@@ -435,6 +474,17 @@ namespace XBMCAddon
       URIUtils::RemoveSlashAtEnd(fallbackMediaPath);
       m_mediaDir = fallbackMediaPath;
 
+      // Load before the scope is pushed and before any control is created, so
+      // a control that resolves against this scope always sees it populated.
+      {
+        std::unique_lock gfxLock(CServiceBroker::GetWinSystem()->GetGfxContext());
+        LoadFontScope();
+      }
+
+      // Pushed even when there is no Font.xml (empty scope): this marks the
+      // window as an addon window and enables the fallback warning.
+      GUIFontManager::CScopeGuard fontScope(g_fontManager, m_fontScopeKey);
+
       //CLog::Log(LOGDEBUG, "CGUIPythonWindowXML::AllocResources called: {}", fallbackMediaPath);
       CServiceBroker::GetGUI()->GetTextureManager().AddTexturePath(m_mediaDir);
       ref(window)->AllocResources(forceLoad);
@@ -445,7 +495,17 @@ namespace XBMCAddon
     {
       XBMC_TRACE;
 
+      // The font scope stays: CGUIWindow::AllocResources frees with
+      // forceUnload and reloads at once when an include condition changed, and
+      // the reloaded controls need the scope. It goes with this object.
       ref(window)->FreeResources(forceUnLoad);
+    }
+
+    void WindowXML::LoadFontScope()
+    {
+      // LoadFontsIntoScope is idempotent, so a reopen does not re-parse. An
+      // empty or missing path yields a loaded-but-empty scope.
+      g_fontManager.LoadFontsIntoScope(m_fontScopeKey, m_fontXmlPath, ref(window)->GetCoordsRes());
     }
 
     void WindowXML::Process(unsigned int currentTime, CDirtyRegionList &regions)
