@@ -8,6 +8,7 @@
 
 #include "ServiceBroker.h"
 #include "URL.h"
+#include "filesystem/CacheStrategy.h"
 #include "filesystem/CircularCache.h"
 #include "filesystem/FileCache.h"
 #include "settings/Settings.h"
@@ -25,6 +26,7 @@
 #include <chrono>
 #include <cstdint>
 #include <future>
+#include <iterator>
 #include <memory>
 #include <thread>
 #include <utility>
@@ -527,6 +529,37 @@ TEST(TestFileCache, EOFDoesNotReplayCompletedSeek)
   EXPECT_EQ(0, value);
   EXPECT_EQ(1, cache.GetPosition());
   cache.Close();
+}
+
+TEST(TestFileCache, DiskCacheReadWithMoreThan4GiBAvailable)
+{
+  class LargeDiskCache : public CSimpleFileCache
+  {
+  public:
+    void SetWritePosition(int64_t position)
+    {
+      m_nWritePosition.store(position, std::memory_order_release);
+    }
+  };
+
+  constexpr int64_t fourGiB = int64_t{1} << 32;
+  // Simulate the write position of a large cache without allocating 4 GiB.
+  // The actual cached file contains all the bytes requested by these reads.
+  for (const int64_t available : {fourGiB - 1, fourGiB, fourGiB + 1, 2 * fourGiB})
+  {
+    SCOPED_TRACE(available);
+    LargeDiskCache cache;
+    ASSERT_EQ(CACHE_RC_OK, cache.Open());
+
+    const char expected[] = {'a', 'b', 'c', 'd'};
+    ASSERT_EQ(sizeof(expected), cache.WriteToCache(expected, sizeof(expected)));
+    cache.SetWritePosition(available);
+
+    char actual[sizeof(expected)]{};
+    EXPECT_EQ(sizeof(actual), cache.ReadFromCache(actual, sizeof(actual)));
+    EXPECT_TRUE(std::equal(std::begin(expected), std::end(expected), std::begin(actual)));
+    EXPECT_EQ(available - static_cast<int64_t>(sizeof(actual)), cache.GetAvailableRead());
+  }
 }
 
 TEST(TestFileCache, UnknownSizeDiskCacheDoesNotStarve)
