@@ -57,7 +57,7 @@ Progress is what the user did with an item. It is described in terms that fit ev
 
 The current position and the length are measured in the unit of the item's type: seconds for video and audio, pages for a book, and children for a picture album that is viewed in order.
 
-Progress belongs to the node that is played. An audiobook in a single file has one position in the whole book, and its chapters are parts of that file. An audiobook with one file per chapter has progress on each chapter, and the book, as the chapters' holder, counts how many of them are finished.
+Progress belongs to the node that is played. An audiobook in a single file has one position in the whole book, and its chapters are sections of that file. An audiobook with one file per chapter has progress on each chapter, and the book, as the chapters' holder, counts how many of them are finished.
 
 ### Common metadata by type
 
@@ -152,11 +152,11 @@ Below a variant, **sources** tell where it is played from: a file, a stream, a d
 
 - A backend describes the one copy it plays for each item or variant. Copies that a user tells apart are variants. Different ways of delivering one copy are playback options.
 - A variant has several sources only when Kodi folds duplicates: the same content exists locally and on a server, or on two servers. Kodi then builds one source per member, each with its owner, and picks one when playback starts, by availability or by preference.
-- The parts of a stack aren't several sources. They are ordered parts of one source, and all of them are needed for one playback.
-- **A locator says which part of a source an item is**, when the item isn't the whole source. It is a start and an end time (an episode in a file that holds several episodes, a song in an audio file split by a CUE sheet), or an index, the number of a part the source itself counts (a playlist of a Blu-ray, a title of a DVD), or both: two episodes in one playlist of a Blu-ray have the same index and different times, which count from the start of the playlist. Several items can share one source with different locators.
-- The locator belongs to the item, not to the way the source is delivered. So it comes with the source description in the listing, and not with the playback options that resolving the source returns. Kodi gives it to the player together with the playback option it plays.
-- The player plays only the part. As for a track of a CUE sheet, playback starts at the start and stops at the end, and the time shown, seeking and the item's progress are within the part: a resume point of an episode is counted from the episode's start, not from the file's.
-- For an item with a locator, Kodi prefers a player that can play the part. If the player used can't, such as an external player or a UPnP renderer, it plays the whole source as it does today, and Kodi saves no progress for the item: that progress would be the source's, not the item's, and would be wrong for the backend.
+- **Every source has one or more parts.** A file, a disc or a stream is one part. The files or discs of a stack are the ordered parts of one source, all needed for one playback; they aren't several sources.
+- **A locator says which section of a part an item is**, when the item isn't the whole part. It is a start and an end time (an episode in a file that holds several episodes, a song in an audio file split by a CUE sheet), or an index, the number of a section the part itself counts (a playlist of a Blu-ray, a title of a DVD), or both: two episodes in one playlist of a Blu-ray have the same index and different times, which count from the start of the playlist. Several items can share one source with different locators. In a stack, each part has its own locator, such as a stack of Blu-ray discs that plays another playlist on each disc.
+- The locator belongs to the item, not to the way the source is delivered. So it comes with the source description in the listing, and not with the playback options that resolving a part returns. Kodi gives it to the player together with the playback option it plays.
+- The player plays only the section. As for a track of a CUE sheet, playback starts at the start and stops at the end, and the time shown, seeking and the item's progress are within the section: a resume point of an episode is counted from the episode's start, not from the file's.
+- For an item with a locator, Kodi prefers a player that can play the section. If the player used can't, such as an external player or a UPnP renderer, it plays the whole part as it does today, and Kodi saves no progress for the item: that progress would be the part's, not the item's, and would be wrong for the backend.
 
 ```mermaid
 flowchart TB
@@ -421,22 +421,30 @@ A variant is a [record](#record) of its item's type, with its own reference. Wha
 
 | Property | Value | Description |
 |---|---|---|
-| id | text | the owner's id of the source; resolving names it |
 | owner | backend instance | the backend that resolves it |
 | kind | file, disc image, disc folder or stream | |
 | MIME type | text, optional | tells Kodi the player before it resolves the source |
 | container | text, optional | |
-| parts | ordered list, optional | a stack: one source with several parts, all needed for one playback; each part may have its own locator, such as a stack of Blu-ray discs that plays another playlist on each disc |
-| locator | [locator](#locator), optional | which part of the source the item is, when it isn't the whole source |
+| parts | ordered list of [parts](#part), at least one | one for a file, a disc or a stream; several for a stack, all needed for one playback |
 
-For local sources the listing gives the URL. For remote sources the owner resolves it when playback starts (see [Playback paths](playback-and-listings.md#kodi-builds-the-path-the-backend-resolves-the-source)).
+The add-on APIs may also take a URL or an id and a locator directly on the source, as a source with one part.
+
+### Part
+
+| Property | Value | Description |
+|---|---|---|
+| URL | text | of a local part: the listing gives it |
+| id | text | of a remote part: the owner's id, which resolving names when playback starts (see [Playback paths](playback-and-listings.md#kodi-builds-the-path-the-backend-resolves-the-source)) |
+| locator | [locator](#locator), optional | which section of the part the item is, when it isn't the whole part |
+
+A part has a URL or an id.
 
 ### Locator
 
 | Property | Value | Description |
 |---|---|---|
-| start, end | time, optional | the part of a file the item is, such as one episode of a file that holds several, or a song of a file split by a CUE sheet; with an index, counted from the start of the indexed part |
-| index | number, optional | the number of the part the item is, as the source counts its parts: a playlist of a Blu-ray, a title of a DVD, each in an image or a folder |
+| start, end | time, optional | the section of a file the item is, such as one episode of a file that holds several, or a song of a file split by a CUE sheet; with an index, counted from the start of the indexed section |
+| index | number, optional | the number of the section the item is, as the part counts its sections: a playlist of a Blu-ray, a title of a DVD, each in an image or a folder |
 
 ### Category
 

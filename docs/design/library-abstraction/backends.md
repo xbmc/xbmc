@@ -209,7 +209,7 @@ Every backend answers the same calls, whatever it is built with: the local datab
 | **art types**, **art choices** | the art dialog: the art types of an item, then the images and folders to choose from | a reference; for the choices also an art type and a folder | art types; images and folders | no | `chooseart` |
 | **refresh** | "Refresh": look up the item's information again | a reference | done, or failed | no | `refresh` |
 | **remove** | "Remove from library"; what happens to the files is the backend's decision | a reference | done, or failed | no | `delete` |
-| **resolve source** | when playback starts ([Playback paths](playback-and-listings.md#stable-item-paths-sources-resolved-at-play-time)) | a reference and a source id | [playback options](playback-and-listings.md#kodi-builds-the-path-the-backend-resolves-the-source), the preferred first; none if it can't play the source | yes, for remote backends | |
+| **resolve source** | when playback starts ([Playback paths](playback-and-listings.md#stable-item-paths-sources-resolved-at-play-time)) | a reference and the id of a part of a source | [playback options](playback-and-listings.md#kodi-builds-the-path-the-backend-resolves-the-source), the preferred first; none if it can't play the source | yes, for remote backends | |
 | **art access** | once per session, for art given relative to the server ([Artwork](playback-and-listings.md#artwork)) | | the [access description](playback-and-listings.md#artwork), which Kodi keeps in memory only | no | |
 
 In the other direction, the backend **reports changes** to Kodi (see below).
