@@ -8,6 +8,8 @@
 
 #include "PeripheralCecAdapter.h"
 
+#include "PeripheralCecPlayback.h"
+
 #include "ServiceBroker.h"
 #include "application/Application.h"
 #include "application/ApplicationComponents.h"
@@ -180,8 +182,9 @@ void CPeripheralCecAdapter::OnGUIEvent(const ANNOUNCEMENT::GUIEvent& event)
       // devices on for audio playback over HDMI. paused playback doesn't count as playing.
       const auto& components = CServiceBroker::GetAppComponents();
       const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-      const bool bPlaying = (appPlayer->IsPlayingVideo() || appPlayer->IsPlayingAudio()) &&
-                            !appPlayer->IsPausedPlayback();
+      const bool playsMedia = appPlayer->IsPlayingVideo() || appPlayer->IsPlayingAudio();
+      const bool bPlaying =
+          PlaysForStandby(appPlayer->GetWebPageMedia(), playsMedia, appPlayer->IsPausedPlayback());
 
       // only power off when we're the active source
       if ((iStandbyMode == LOCALISED_ID_ALWAYS || !bPlaying) &&
