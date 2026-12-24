@@ -285,6 +285,18 @@ protected:
     return ReadReply(client);
   }
 
+  //! \brief Whether a client that receives this request asks for its connection to be closed.
+  //!
+  //! The drop is decided inside the parse loop, so the request is handed to it directly: read
+  //! through the socket, the bytes would also cost the throttled pipeline's seconds of sleep.
+  static bool RequestsCloseOn(const std::string& request)
+  {
+    CTCPServer::CTCPClient client;
+    client.PushBuffer(CTCPServer::ServerInstance.get(), request.data(),
+                      static_cast<int>(request.size()));
+    return client.Closing();
+  }
+
   //! \brief Read everything the server sends until it includes the text, for at most the time
   static bool ReadUntil(SOCKET client, const std::string& text, std::chrono::milliseconds timeout)
   {
@@ -472,32 +484,10 @@ TEST_F(TestTCPServer, ALargeValidRequestIsAnswered)
 
 TEST_F(TestTCPServer, AnOversizedRequestIsDropped)
 {
-  const SOCKET client = Connect();
-  ASSERT_NE(INVALID_SOCKET, client);
-
-  // Never closed, so the partial request would be buffered forever
+  // Never closed, so the partial request would be buffered without the cap
   std::string request = R"({"jsonrpc":"2.0","id":"oversized")";
   request.append(4 * 1024 * 1024 + 1024, 'x');
-  size_t sent = 0;
-  while (sent < request.size())
-  {
-    // The server may close before the rest is sent
-    const int written =
-        send(client, request.data() + sent, static_cast<int>(request.size() - sent), 0);
-    if (written <= 0)
-      break;
-    sent += written;
-  }
-
-  // The server drops the connection rather than buffering it without bound
-  fd_set readable;
-  FD_ZERO(&readable);
-  FD_SET(client, &readable);
-  timeval wait{5, 0};
-  ASSERT_EQ(1, select(static_cast<int>(client) + 1, &readable, nullptr, nullptr, &wait))
-      << "the connection was not dropped";
-  char discarded[1];
-  EXPECT_LE(recv(client, discarded, sizeof(discarded), 0), 0) << "the connection was not dropped";
+  EXPECT_TRUE(RequestsCloseOn(request)) << "the connection was not dropped";
 }
 
 TEST_F(TestTCPServer, APeerThatStopsReadingHoldsUpNoAnnouncement)
