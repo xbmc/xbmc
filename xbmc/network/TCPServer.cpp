@@ -401,7 +401,8 @@ bool CTCPServer::Initialize()
 
   if (started)
   {
-    CServiceBroker::GetAnnouncementManager()->AddAnnouncer(this);
+    CServiceBroker::GetAnnouncementManager()->AddAnnouncer(this, ANNOUNCEMENT::ANNOUNCE_ALL |
+                                                                     ANNOUNCEMENT::WebPage);
     CLog::Log(LOGINFO, "JSONRPC Server: Successfully initialized");
     return true;
   }

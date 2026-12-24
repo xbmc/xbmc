@@ -516,9 +516,12 @@ std::vector<Notification> NotificationsOf(const Announcement& announcement)
   const std::optional<CVariant> data =
       std::visit([](const auto& event) -> std::optional<CVariant> { return DataOfEvent(event); },
                  static_cast<const Announcement::variant&>(announcement));
-  if (data)
-    notifications.push_back(
-        {FlagOf(announcement), sender, MessageOf(announcement), WithItemOf(announcement, *data)});
+  if (!data)
+    return notifications;
+
+  const AnnouncementFlag flag =
+      std::holds_alternative<WebPageEvent>(announcement) ? Player : FlagOf(announcement);
+  notifications.push_back({flag, sender, MessageOf(announcement), WithItemOf(announcement, *data)});
   return notifications;
 }
 
