@@ -483,7 +483,9 @@ Links travel in one of three ways, by how many of them a node has and how often 
 
 - **In the record:** links that are few and always needed. These are the people credited on a node, and its holders, which are its child links seen from the child, with its position below each holder.
 - **With each node of a listing of extras or related items:** each listed record comes with its related link to the node the listing is of, with the related type and the position. A related node doesn't name the nodes it is related to, so this link can't be in its record.
-- **Only as a hint:** for all other links, the record says that it [has links](#has-links) of their kind, and how many if the backend knows. Kodi lists the nodes at the other end on request.
+- **With each node of a listing between people and items:** each listed person of an item, and each listed item of a person, comes with its person link, in a requested role or in any. It carries the role, and where they apply, the link's label, such as the character an actor plays, and its position, such as the order of the cast. The cast of a movie needs each actor's character, and a filmography each movie's, even when the role was asked for. Someone credited in several roles on one item, such as a composer who also conducts, is listed once per link.
+
+A record can also say how many of something it has without listing them: how many variants, extras or related items a movie has, or how many seasons and episodes a TV show has and how many of them are finished. Kodi uses these numbers to show counts and to decide what to offer, such as an "Extras" button. The items themselves come from a listing when Kodi needs them. These numbers are hints, the record's [has links](#has-links) properties. They carry no actual links.
 
 ### Position
 
