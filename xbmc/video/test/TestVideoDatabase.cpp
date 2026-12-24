@@ -1422,6 +1422,102 @@ TEST_F(TestVideoDatabase, DeleteMovieRemovesTheAssetsOfADeletedMovie)
   EXPECT_EQ(-1, m_db.GetMovieId(version));
 }
 
+// Removing an item from the library offers to delete what it plays from, but not what others do too
+TEST_F(TestVideoDatabase, APathIsInUseUntilTheLastItemPlayingFromItIsRemoved)
+{
+  const auto playlist{[](const std::string& disc, int number)
+                      { return URIUtils::GetBlurayPlaylistPath(disc, number); }};
+  const std::string image{"/movies/Films.iso"};
+  const std::string index{"/movies/Disc/BDMV/index.bdmv"};
+  const std::string dvd{"/movies/Dvd/VIDEO_TS/VIDEO_TS.IFO"};
+  const std::string second{"/movies/Second/BDMV/index.bdmv"};
+  const std::string dav{"davs://nas/Film/BDMV/index.bdmv|verifypeer=false"};
+  const std::string stack{"stack://" + playlist(index, 800) + " , " + playlist(second, 800)};
+  const std::string imageStack{"stack://" + image + " , /movies/Other.iso"};
+  // With a date, which is read from the file otherwise, also from one on a server
+  const auto add{[this](const std::string& file)
+                 {
+                   CVideoInfoTag tag{Tag(file)};
+                   tag.m_dateAdded = CDateTime::GetCurrentDateTime();
+                   return m_db.SetDetailsForMovie(tag, KODI::ART::Artwork{});
+                 }};
+  struct Case
+  {
+    std::string path;
+    std::string movie;
+    std::string other;
+  };
+  for (const auto& [path, movie, other] : {
+           Case{image, playlist(image, 800), playlist(image, 801)},
+           Case{image, image, playlist(image, 801)},
+           Case{image, playlist(image, 800), imageStack},
+           Case{"/movies/Disc/", playlist(index, 800), playlist(index, 801)},
+           Case{"/movies/Disc/", index, playlist(index, 800)},
+           Case{"/movies/Second/", playlist(second, 801), stack},
+           Case{stack, stack, playlist(second, 801)},
+           // The folder of a disc can hold more than the disc
+           Case{"/movies/Dvd/", dvd, "/movies/Dvd/Film.mkv"},
+           Case{"/movies/Dvd/", dvd, "/movies/Dvd/VIDEO_TS/VTS_01_1.VOB"},
+           Case{"/movies/Dvd/", dvd,
+                "stack://zip://%2fmovies%2fDvd%2fA%20cd1.zip/A cd1.avi , "
+                "zip://%2fmovies%2fDvd%2fA%20cd2.zip/A cd2.avi"},
+           // One copied without its VIDEO_TS folder, whose folder comes without a slash
+           Case{"/movies/Flat", "/movies/Flat/VIDEO_TS.IFO", "/movies/Flat/Film.mkv"},
+           // The options stay at the end of each path
+           Case{"davs://nas/Film/|verifypeer=false", playlist(dav, 800), playlist(dav, 801)},
+           Case{"davs://nas/Film/|verifypeer=false", dav, "davs://nas/Film/A.mkv|verifypeer=false"},
+           Case{"/movies/Dvd/", dvd, playlist("/movies/Dvd/Extras/Disc.iso", 1)},
+       })
+  {
+    SCOPED_TRACE(movie + " and " + other);
+    const int idMovie{add(movie)};
+    const int idOther{add(other)};
+    ASSERT_NE(idMovie, idOther);
+    ASSERT_TRUE(m_db.DeleteMovie(idMovie));
+    EXPECT_TRUE(m_db.IsPathInUse(path));
+    ASSERT_TRUE(m_db.DeleteMovie(idOther));
+    EXPECT_FALSE(m_db.IsPathInUse(path));
+  }
+
+  // Neither a folder nor a file beside it, nor a stack of others
+  ASSERT_GT(AddMovie("/movies/Dvd 2/Film.mkv"), 0);
+  ASSERT_GT(AddMovie("stack:///movies/Dvd 2/Part 1.mkv , /movies/Dvd 2/Part 2.mkv"), 0);
+  EXPECT_FALSE(m_db.IsPathInUse("/movies/Dvd/"));
+  EXPECT_FALSE(m_db.IsPathInUse("/movies/Dvd"));
+  EXPECT_FALSE(m_db.IsPathInUse("/movies/Dvd 2/Other.mkv"));
+}
+
+TEST_F(TestVideoDatabase, AFileIsInUseByItsOtherEpisodesAndMusicVideos)
+{
+  const std::string file{"/videos/S01E01E02.mkv"};
+  const int idShow{AddTvShow("/videos/")};
+  CVideoInfoTag first{Tag(file)};
+  CVideoInfoTag second{Tag(file)};
+  const int idFirst{m_db.AddNewEpisode(idShow, first)};
+  const int idSecond{m_db.AddNewEpisode(idShow, second)};
+  ASSERT_NE(idFirst, idSecond);
+
+  ASSERT_TRUE(m_db.DeleteItem(VideoDbContentType::EPISODES, idFirst));
+  EXPECT_TRUE(m_db.IsPathInUse(file));
+
+  // Added only now, as the other episode has to count by itself above
+  CVideoInfoTag musicVideo{Tag(file)};
+  const int idMusicVideo{m_db.SetDetailsForMusicVideo(musicVideo, KODI::ART::Artwork{})};
+  ASSERT_GT(idMusicVideo, 0);
+  ASSERT_TRUE(m_db.DeleteItem(VideoDbContentType::EPISODES, idSecond));
+  EXPECT_TRUE(m_db.IsPathInUse(file));
+  ASSERT_TRUE(m_db.DeleteItem(VideoDbContentType::MUSICVIDEOS, idMusicVideo));
+  EXPECT_FALSE(m_db.IsPathInUse(file));
+}
+
+// What can't be told isn't offered for deletion
+TEST_F(TestVideoDatabase, APathIsInUseWhereTheLibraryCannotBeRead)
+{
+  CVideoDatabase closed;
+  EXPECT_TRUE(closed.IsPathInUse("/movies/Film.mkv"));
+  EXPECT_TRUE(closed.IsPathInUse("/movies/Film/"));
+}
+
 // The clean finds the source of a movie through its parent path, which must follow the default
 // version into another source
 TEST_F(TestVideoDatabase, SetDefaultVideoVersionMovesTheParentPath)
