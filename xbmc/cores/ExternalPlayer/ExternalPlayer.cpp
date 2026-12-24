@@ -102,8 +102,8 @@ bool CExternalPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &opti
     m_dialog = nullptr;
 
     // Nor can its end be taken for that of the new one
-    static constexpr std::array lastPlayback{GUI_MSG_PLAYBACK_STARTED, GUI_MSG_PLAYBACK_ENDED,
-                                             GUI_MSG_PLAYBACK_STOPPED, 0};
+    static constexpr std::array lastPlayback{GUI_MSG_PLAYBACK_STARTED, GUI_MSG_PLAYBACK_AVSTARTED,
+                                             GUI_MSG_PLAYBACK_ENDED, GUI_MSG_PLAYBACK_STOPPED, 0};
     CServiceBroker::GetGUI()->GetWindowManager().RemoveThreadMessageByMessageIds(
         lastPlayback.data());
 
@@ -455,7 +455,8 @@ void CExternalPlayer::Process()
       nullptr};
   CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &wakeUp);
 
-  if (!ret || (m_playOneStackItem && g_application.CurrentFileItem().IsStack()))
+  // If it was closed for another file, that is opened after a stop but dropped after an end
+  if (!ret || m_bAbortRequest || (m_playOneStackItem && g_application.CurrentFileItem().IsStack()))
     m_callback.OnPlayBackStopped();
   else
     m_callback.OnPlayBackEnded();

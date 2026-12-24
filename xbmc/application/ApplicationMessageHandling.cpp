@@ -406,7 +406,7 @@ void CApplicationMessageHandling::OnApplicationMessage(MESSAGING::ThreadMessage*
       CSlideShowDelegator& slideShow = CServiceBroker::GetSlideShowDelegator();
 
       // stop playing file
-      if (appPlayer->IsPlayingVideo())
+      if (appPlayer->IsPlayingVideo() || appPlayer->HasNextVideo())
         m_app.StopPlaying();
 
       if (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == WINDOW_FULLSCREEN_VIDEO)
@@ -455,7 +455,7 @@ void CApplicationMessageHandling::OnApplicationMessage(MESSAGING::ThreadMessage*
     {
       CSlideShowDelegator& slideShow = CServiceBroker::GetSlideShowDelegator();
 
-      if (appPlayer->IsPlayingVideo())
+      if (appPlayer->IsPlayingVideo() || appPlayer->HasNextVideo())
         m_app.StopPlaying();
 
       slideShow.Reset();
@@ -577,8 +577,10 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
           CGUIMessage msg(GUI_MSG_PLAYLIST_CHANGED, 0, 0);
           CServiceBroker::GetGUI()->GetWindowManager().SendMessage(msg);
         }
-        // stop the file if it's on dvd (will set the resume point etc)
-        if (m_app.CurrentFileItem().IsOnDVD())
+        // stop the file if it's on dvd (will set the resume point etc), unless another one already
+        // waits to replace it
+        if (m_app.CurrentFileItem().IsOnDVD() &&
+            !m_app.GetComponent<CApplicationPlayer>()->HasNextItem())
           m_app.StopPlaying();
       }
       else if (message.GetParam1() == GUI_MSG_UI_READY)
@@ -823,8 +825,10 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
 
       if (!isEpgPlaylistItem)
       {
-        if (!CServiceBroker::GetPlaylistPlayer().PlayNext(1, true))
-          m_app.GetComponent<CApplicationPlayer>()->ClosePlayer();
+        // A file that waits for this player to close is opened by PlaybackCleanup()
+        const auto appPlayer{m_app.GetComponent<CApplicationPlayer>()};
+        if (!appPlayer->HasNextItem() && !CServiceBroker::GetPlaylistPlayer().PlayNext(1, true))
+          appPlayer->ClosePlayer();
 
         m_app.PlaybackCleanup();
       }

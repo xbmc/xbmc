@@ -170,6 +170,11 @@ public:
 
   bool IsSingleItemNonRepeatPlaylist() const;
 
+  /*! \brief Forget that the current item has started, as another one now takes its place.
+   The stop of the current item then doesn't end the playlist.
+   */
+  void ResetPlaybackStarted() { m_bPlaybackStarted = false; }
+
   bool OnAction(const CAction &action);
 
 protected:

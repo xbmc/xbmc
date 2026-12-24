@@ -9,6 +9,7 @@
 #include "PeripheralCecAdapter.h"
 
 #include "ServiceBroker.h"
+#include "application/Application.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationEnums.h"
 #include "application/ApplicationPlayer.h"
@@ -760,6 +761,13 @@ void CPeripheralCecAdapter::OnTvStandby(void)
       const auto appPlayer = components.GetComponent<CApplicationPlayer>();
       if (appPlayer->IsPlaying())
         CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_STOP);
+      else
+      {
+        // Only the application's thread can tell whether a file waits to be played
+        static KODI::MESSAGING::ThreadMessageCallback stopWaiting{
+            [](void*) { g_application.StopPlaying(); }, nullptr};
+        CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &stopWaiting);
+      }
       break;
     }
     case LOCALISED_ID_IGNORE:

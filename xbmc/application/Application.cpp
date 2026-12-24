@@ -2077,6 +2077,11 @@ void CApplication::PlaybackCleanup()
     CGUIComponent *gui = CServiceBroker::GetGUI();
     if (gui)
       CServiceBroker::GetGUI()->GetAudioManager().Enable(true);
+
+    // The playlist player is yet to be told of the stop handled here, which isn't that of the file
+    // opened now
+    if (appPlayer->HasNextItem())
+      CServiceBroker::GetPlaylistPlayer().ResetPlaybackStarted();
     appPlayer->OpenNext(m_ServiceManager->GetPlayerCoreFactory());
   }
 
@@ -2161,7 +2166,8 @@ void CApplication::StopPlaying()
   if (gui)
   {
     const auto appPlayer = GetComponent<CApplicationPlayer>();
-    if (appPlayer->IsPlaying())
+    const bool hasNextItem{appPlayer->HasNextItem()};
+    if (appPlayer->IsPlaying() || hasNextItem)
     {
       {
         // let script threads into the GUI while we close, or they can deadlock us
@@ -2180,6 +2186,13 @@ void CApplication::StopPlaying()
         gui->GetWindowManager().PreviousWindow();
 
       g_partyModeManager.Disable();
+
+      // The file that waited never starts, so the playlist player doesn't take the stop for its own
+      if (hasNextItem)
+      {
+        CServiceBroker::GetPlaylistPlayer().Reset();
+        CServiceBroker::GetPlaylistPlayer().SetCurrentPlaylist(PLAYLIST::Id::TYPE_NONE);
+      }
     }
   }
 }

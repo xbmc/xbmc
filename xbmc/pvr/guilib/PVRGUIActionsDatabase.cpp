@@ -224,7 +224,7 @@ bool CPVRGUIActionsDatabase::ResetDatabase(bool bResetEPGOnly) const
   {
     CLog::Log(LOGINFO, "PVR is stopping playback for {} database reset",
               bResetEPGOnly ? "EPG" : "PVR and EPG");
-    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_STOP);
+    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_STOP, -1, 1);
   }
 
   const std::shared_ptr<CPVRDatabase> pvrDatabase(CServiceBroker::GetPVRManager().GetTVDatabase());

@@ -668,7 +668,7 @@ void CGUIWindowFileManager::OnStart(CFileItem *pItem, const std::string &player)
   {
     const auto& components = CServiceBroker::GetAppComponents();
     const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-    if (appPlayer->IsPlayingVideo())
+    if (appPlayer->IsPlayingVideo() || appPlayer->HasNextVideo())
       g_application.StopPlaying();
 
     CSlideShowDelegator& slideShow = CServiceBroker::GetSlideShowDelegator();

@@ -326,7 +326,7 @@ bool CPVRClients::StopClient(int clientId, bool restart)
 {
   // stop playback if needed
   if (CServiceBroker::GetPVRManager().PlaybackState()->IsPlaying())
-    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_STOP);
+    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_STOP, -1, 1);
 
   std::unique_lock lock(m_critSection);
 

@@ -1340,7 +1340,9 @@ bool CGUIWindowSlideShow::OnMessage(CGUIMessage& message)
           EndMotion();
           break;
         }
-        if (m_bPlayingVideo && !m_openingVideo)
+        // While a player is running, the end is that of what it has replaced
+        if (m_bPlayingVideo && !m_openingVideo &&
+            !CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->IsPlaying())
         {
           m_bPlayingVideo = false;
           m_iVideoSlide = -1;
@@ -1370,10 +1372,12 @@ bool CGUIWindowSlideShow::OnMessage(CGUIMessage& message)
           EndMotion();
           break;
         }
-        // While a player is running, the error is a late one from a video already left behind
+        // While a player is running, the error is a late one from a video already left behind. If
+        // the video still waits for the last player to close, it is that player's.
         if (m_bPlayingVideo && !m_openingVideo && m_iVideoSlide >= 0 &&
             m_iVideoSlide < static_cast<int>(m_slides.size()) &&
-            !CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->IsPlaying())
+            !CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->IsPlaying() &&
+            !CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->HasNextItem())
         {
           // What was started over the video can fail before this window is told of its start
           if (IsOtherCurrentItem(m_slides))
@@ -1778,7 +1782,7 @@ void CGUIWindowSlideShow::RunSlideShow(const std::string& strPath,
   // stop any video
   const auto& components = CServiceBroker::GetAppComponents();
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-  if (appPlayer->IsPlayingVideo())
+  if (appPlayer->IsPlayingVideo() || appPlayer->HasNextVideo())
     g_application.StopPlaying();
 
   // It plays again as the slideshow is started, as does one that was stopped before
