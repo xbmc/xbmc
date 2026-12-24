@@ -91,3 +91,17 @@ TEST(TestSetConfiguration, ApplicationIsKeptByItsOwnBit)
   CFlagsClient other(ANNOUNCEMENT::Other);
   EXPECT_EQ(ANNOUNCEMENT::Other | ANNOUNCEMENT::Player, Configure(other, notifications));
 }
+
+TEST(TestSetConfiguration, AClientHasNoWebPageNamespace)
+{
+  CFlagsClient client(ANNOUNCEMENT::ANNOUNCE_ALL);
+  CVariant notifications(CVariant::VariantTypeObject);
+  notifications["WebPage"] = true;
+
+  EXPECT_EQ(ANNOUNCEMENT::ANNOUNCE_ALL, Configure(client, notifications));
+
+  CVariant result;
+  ASSERT_EQ(OK, CJSONRPC::GetConfiguration(nullptr, &client, CVariant{}, result));
+  EXPECT_FALSE(result["notifications"].isMember("WebPage"));
+  EXPECT_TRUE(result["notifications"].isMember("Player"));
+}

@@ -224,6 +224,14 @@ struct PlayerEvent : std::variant<EVENT::PLAYER::Play,
   static constexpr AnnouncementFlag FLAG = Player;
 };
 
+//! \brief What the media of a web player's page do: AVChange, Pause or Resume of the page, which
+//! the player itself does not announce.
+struct WebPageEvent : PlayerEvent
+{
+  using PlayerEvent::PlayerEvent;
+  static constexpr AnnouncementFlag FLAG = WebPage;
+};
+
 //! A playlist event's list is a playlist, or empty for the slideshow's pictures.
 namespace EVENT::PLAYLIST
 {
@@ -644,7 +652,8 @@ struct Announcement : std::variant<PlayerEvent,
                                    SourcesEvent,
                                    FilesEvent,
                                    SettingsEvent,
-                                   OtherEvent>
+                                   OtherEvent,
+                                   WebPageEvent>
 {
   using variant::variant;
 };

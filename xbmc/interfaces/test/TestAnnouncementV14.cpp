@@ -95,6 +95,17 @@ TEST(TestAnnouncementV14, PlayerTransport)
              "time":{"hours":1,"milliseconds":4,"minutes":2,"seconds":3}}})");
 }
 
+TEST(TestAnnouncementV14, AWebPageEventIsThePlayersNotification)
+{
+  using namespace EVENT::PLAYER;
+  ExpectNotification(WebPageEvent{AVChange{nullptr, AUDIO}}, Player, "OnAVChange",
+                     R"({"player":{"playerid":0,"speed":1}})");
+  ExpectNotification(WebPageEvent{Pause{nullptr, VIDEO}}, Player, "OnPause",
+                     R"({"player":{"playerid":1,"speed":0}})");
+  ExpectNotification(WebPageEvent{Resume{nullptr, AUDIO}}, Player, "OnResume",
+                     R"({"player":{"playerid":0,"speed":1}})");
+}
+
 TEST(TestAnnouncementV14, PlayerStop)
 {
   using namespace EVENT::PLAYER;

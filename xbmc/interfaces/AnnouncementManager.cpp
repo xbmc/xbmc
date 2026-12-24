@@ -89,6 +89,11 @@ void Deliver(IAnnouncer& announcer, const ANNOUNCEMENT::OtherEvent& event)
   announcer.OnOtherEvent(event);
 }
 
+void Deliver(IAnnouncer& announcer, const ANNOUNCEMENT::WebPageEvent& event)
+{
+  announcer.OnWebPageEvent(event);
+}
+
 } // unnamed namespace
 
 void IAnnouncer::OnAnnouncement(const Announcement& announcement)

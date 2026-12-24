@@ -337,3 +337,48 @@ TEST_F(TestAnnouncementManager, ATypedEventIsNotDeliveredForAnotherFlag)
   EXPECT_FALSE(announcer.m_typed.Wait(0ms));
   EXPECT_EQ("OnClear", announcer.m_message);
 }
+
+namespace
+{
+class CWebPageAnnouncer : public IAnnouncer
+{
+public:
+  void OnPlayerEvent(const PlayerEvent& event) override { m_playerEvents++; }
+
+  void OnWebPageEvent(const WebPageEvent& event) override
+  {
+    m_webPageEvents++;
+    m_resumed = std::holds_alternative<EVENT::PLAYER::Resume>(event);
+  }
+
+  void OnOtherEvent(const OtherEvent& event) override { m_fence.Set(); }
+
+  std::atomic<int> m_playerEvents{0};
+  std::atomic<int> m_webPageEvents{0};
+  std::atomic<bool> m_resumed{false};
+  CEvent m_fence;
+};
+} // namespace
+
+TEST_F(TestAnnouncementManager, DeliversAWebPageEventOnlyToAnnouncersThatAskForIt)
+{
+  CWebPageAnnouncer all;
+  CWebPageAnnouncer page;
+  m_manager.AddAnnouncer(&all);
+  m_manager.AddAnnouncer(&page, ANNOUNCE_ALL | WebPage);
+  const auto item = std::make_shared<CFileItem>("plugin://plugin.web.app/", false);
+  m_manager.Announce(WebPageEvent{EVENT::PLAYER::Resume{item, KODI::MEDIA::Streams::Audio}});
+  // The queue is announced in order, so the event precedes the fence for both announcers
+  m_manager.Announce(TestEvent());
+  all.m_fence.Wait();
+  page.m_fence.Wait();
+  m_manager.RemoveAnnouncer(&all);
+  m_manager.RemoveAnnouncer(&page);
+  m_manager.Deinitialize();
+
+  EXPECT_EQ(0, all.m_webPageEvents);
+  EXPECT_EQ(0, all.m_playerEvents);
+  EXPECT_EQ(1, page.m_webPageEvents);
+  EXPECT_EQ(0, page.m_playerEvents);
+  EXPECT_TRUE(page.m_resumed);
+}
