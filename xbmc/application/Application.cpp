@@ -2158,6 +2158,10 @@ bool CApplication::PlayFile(CFileItem item, const std::string& player, bool bRes
       dMsgCount > 0)
     CLog::LogF(LOGDEBUG, "Ignored {} playback thread messages", dMsgCount);
 
+  // The music can have queued its next song while this file was resolved
+  if (!bRestart)
+    m_nextPlaylistItem = -1;
+
   appPlayer->OpenFile(resolvedItem, appPlay.GetPlayerOptions(),
                       m_ServiceManager->GetPlayerCoreFactory(), appPlay.GetResolvedPlayer(), *this);
 
