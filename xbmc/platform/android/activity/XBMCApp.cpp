@@ -58,6 +58,7 @@
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
 #include "video/VideoInfoTag.h"
+#include "web/WebTypes.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinEvents.h"
 #include "windowing/android/VideoSyncAndroid.h"
@@ -71,6 +72,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <stdlib.h>
 #include <string.h>
@@ -231,6 +233,12 @@ void CXBMCApp::OnPlayerEvent(const ANNOUNCEMENT::PlayerEvent& event)
     m_mediaSessionUpdated = false;
     UpdateSessionState();
   }
+}
+
+void CXBMCApp::OnWebPageEvent(const ANNOUNCEMENT::WebPageEvent& event)
+{
+  m_mediaSessionUpdated = false;
+  UpdateSessionState();
 }
 
 void CXBMCApp::OnInfoEvent(const ANNOUNCEMENT::InfoEvent&)
@@ -508,7 +516,8 @@ void CXBMCApp::UnregisterDisplayListener()
 void CXBMCApp::Initialize()
 {
   CServiceBroker::GetAnnouncementManager()->AddAnnouncer(
-      this, ANNOUNCEMENT::Input | ANNOUNCEMENT::Player | ANNOUNCEMENT::Info);
+      this,
+      ANNOUNCEMENT::Input | ANNOUNCEMENT::Player | ANNOUNCEMENT::Info | ANNOUNCEMENT::WebPage);
 
   // Quit() can't post TMSG_QUIT before the messenger exists. Read under the lock Quit() sets
   // m_exiting with, so that one of both posts it.
@@ -955,6 +964,16 @@ void CXBMCApp::UpdateSessionState()
   }
   else
     state = CJNIPlaybackState::STATE_STOPPED;
+
+  // the session shows a web app by its page; m_playback_state keeps Kodi's play for the lifecycle
+  if (const std::optional<KODI::WEB::WebMediaState> page = appPlayer->GetWebPageMedia())
+  {
+    if (!page->video && !page->audio)
+      state = CJNIPlaybackState::STATE_STOPPED;
+    else
+      state = page->playing ? CJNIPlaybackState::STATE_PLAYING : CJNIPlaybackState::STATE_PAUSED;
+    speed = page->playing ? 1.0f : 0.0f;
+  }
 
   if ((oldPlayState != m_playback_state) || !m_mediaSessionUpdated)
   {
