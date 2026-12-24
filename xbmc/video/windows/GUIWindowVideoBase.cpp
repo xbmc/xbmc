@@ -1066,15 +1066,21 @@ void CGUIWindowVideoBase::LoadVideoInfo(CFileItemList& items,
       }
       else if (stackItems)
       {
+        // A file isn't replaced by the folder that stands for the versions of its movie, unless
+        // the movie has a folder of its own
+        const bool isFolder{match->IsFolder() &&
+                            (pItem->IsFolder() ||
+                             !match->GetProperty(ITEM::PROPERTY::IS_HYBRID_FOLDER).asBoolean() ||
+                             match->GetPath() == match->GetVideoInfoTag()->m_strPath)};
         pItem = std::make_shared<CFileItem>(
-            *pItem, match->IsFolder() ? match->GetVideoInfoTag()->m_strPath
-                                      : match->GetVideoInfoTag()->m_strFileNameAndPath);
+            *pItem, isFolder ? match->GetVideoInfoTag()->m_strPath
+                             : match->GetVideoInfoTag()->m_strFileNameAndPath);
         // if we switch from a file to a folder item it means we really shouldn't be sorting files and
         // folders separately
-        if (pItem->IsFolder() != match->IsFolder())
+        if (pItem->IsFolder() != isFolder)
         {
           items.SetSortIgnoreFolders(true);
-          pItem->SetFolder(match->IsFolder());
+          pItem->SetFolder(isFolder);
         }
       }
     }

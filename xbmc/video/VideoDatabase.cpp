@@ -5315,13 +5315,44 @@ std::string CVideoDatabase::GetFileBasePathById(int idFile)
 
   try
   {
-    m_pDS->query(PrepareSQL(
-        "SELECT strPath FROM path JOIN files ON path.idPath = files.idPath WHERE idFile = %i",
-        idFile));
+    m_pDS->query(
+        PrepareSQL("SELECT strPath, strFilename FROM path JOIN files ON path.idPath = files.idPath "
+                   "WHERE idFile = %i",
+                   idFile));
 
     if (!m_pDS->eof())
     {
-      return URIUtils::GetBasePath(m_pDS->fv("strPath").get_asString());
+      const std::string path{m_pDS->fv("strPath").get_asString()};
+      std::string file;
+      ConstructPath(file, path, m_pDS->fv("strFilename").get_asString());
+      m_pDS->close();
+
+      const std::string folder{URIUtils::GetBasePath(path)};
+      std::string sourcePath;
+      SScanSettings settings;
+      if (!GetSourcePath(folder, sourcePath, settings) ||
+          (settings.parent_name && !URIUtils::PathEquals(folder, sourcePath, true)))
+        return folder;
+
+      // Other movies may share the folder, so only a disc is listed as the folder it is in
+      std::vector<std::string> paths;
+      if (URIUtils::IsBlurayPath(file))
+        file = URIUtils::GetDiscFile(file);
+      else if (URIUtils::IsStack(file) && CStackDirectory::GetPaths(file, paths) &&
+               std::ranges::any_of(paths, URIUtils::IsBlurayPath))
+      {
+        // The file view lists the discs, not their playlists
+        CFileItemList parts;
+        std::vector<int> order;
+        for (const std::string& part : paths)
+        {
+          order.emplace_back(parts.Size());
+          parts.Add(std::make_shared<CFileItem>(
+              URIUtils::IsBlurayPath(part) ? URIUtils::GetDiscFile(part) : part, false));
+        }
+        file = CStackDirectory::ConstructStackPath(parts, order);
+      }
+      return CFileItem(file, false).GetBaseMoviePath(false);
     }
     m_pDS->close();
   }
@@ -13775,7 +13806,8 @@ bool CVideoDatabase::GetItemsForPath(const std::string& content,
 
   if (content == MEDIA::CONTENT::MOVIES)
   {
-    Filter filter(PrepareSQL("c%02d=%d", VIDEODB_ID_PARENTPATHID, pathID));
+    // The base path of a movie is that of its default version
+    Filter filter(PrepareSQL("c%02d=%d AND isDefaultVersion=1", VIDEODB_ID_PARENTPATHID, pathID));
     GetMoviesByWhere(VIDEO::DB_PATH::MOVIE_TITLES, filter, items, SortDescription(), getDetails);
   }
   else if (content == MEDIA::CONTENT::EPISODES)
@@ -14708,7 +14740,8 @@ bool CVideoDatabase::SetDefaultVideoVersion(VideoDbContentType itemType, int dbI
       if (idOldFile != idFile)
       {
         std::string sourcePath;
-        GetSourcePath(path, sourcePath);
+        if (URIUtils::PathEquals(URIUtils::GetDirectory(path), path))
+          GetSourcePath(path, sourcePath);
         const int idParentPath{AddPath(
             URIUtils::PathEquals(path, sourcePath, true) ? path : URIUtils::GetParentPath(path))};
         m_pDS->exec(PrepareSQL(
