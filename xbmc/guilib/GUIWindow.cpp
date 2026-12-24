@@ -761,9 +761,12 @@ bool CGUIWindow::OnMessage(CGUIMessage& message)
       {
         std::unique_lock lock(CServiceBroker::GetWinSystem()->GetGfxContext());
         CGUIControl *control = static_cast<CGUIControl*>(message.GetPointer());
-        RemoveControl(control);
-        control->FreeResources(true);
-        delete control;
+        // the window can have deleted the control since the message was sent
+        if (RemoveControl(control))
+        {
+          control->FreeResources(true);
+          delete control;
+        }
       }
       return true;
     }
