@@ -22,10 +22,15 @@ public:
 
   /*!
    * Offer an action of the fullscreen video or visualisation window to the running application
-   * first, as the key of a remote it stands for.
-   * \return true if the application took it.
+   * first, as the key of a remote it stands for. Without one, the red key starts the autostart
+   * application of the playing channel while HbbTV is enabled and Kodi shows nothing taking input.
+   * \return true if the application took it or started.
    */
   bool OnAction(const CAction& action) const;
+
+  //! The key that starts the autostart application: red, by the button pressed where the action
+  //! carries one.
+  static bool IsAutostartKey(const CAction& action);
 
 private:
   CPVRGUIActionsHbbTV(const CPVRGUIActionsHbbTV&) = delete;

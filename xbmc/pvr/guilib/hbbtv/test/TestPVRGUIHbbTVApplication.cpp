@@ -15,12 +15,20 @@
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationContentGeometry.h"
 #include "guilib/test/TestGUIStubs.h"
+#include "input/actions/Action.h"
+#include "input/actions/ActionIDs.h"
+#include "input/keyboard/Key.h"
+#include "input/keyboard/XBMC_vkeys.h"
+#include "input/keymaps/keyboard/KeyIDs.h"
+#include "input/keymaps/remote/IRRemoteIDs.h"
 #include "language/LangInfo.h"
 #include "language/Language.h"
 #include "language/LanguageTag.h"
 #include "language/Territory.h"
+#include "pvr/guilib/PVRGUIActionsHbbTV.h"
 #include "pvr/guilib/hbbtv/PVRGUIHbbTVBridge.h"
 #include "pvr/guilib/hbbtv/PVRGUIHbbTVKeyPolicy.h"
+#include "pvr/hbbtv/AITParser.h"
 #include "pvr/hbbtv/PVRHbbTV.h"
 #include "pvr/hbbtv/PVRHbbTVKeys.h"
 #include "resources/ResourcesComponent.h"
@@ -39,6 +47,7 @@
 #include "web/test/LogText.h"
 #include "windowing/GraphicContext.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -851,6 +860,136 @@ TEST_F(TestPVRGUIHbbTVApplication, WithoutAWebAppThePVRSettingChoosesTheUplink)
   hbbtv.CloseApplication();
   ASSERT_TRUE(launched);
   EXPECT_EQ(uplink, "wg0");
+}
+
+namespace
+{
+CAITSection Signalling(HbbTVControlCode controlCode)
+{
+  CPVRHbbTVApplication app;
+  app.organisationId = 0x11;
+  app.applicationId = 1;
+  app.controlCode = static_cast<uint8_t>(controlCode);
+  app.url = APP_URL;
+  CAITSection section;
+  section.version = 1;
+  section.currentNext = true;
+  section.applications = {app};
+  return section;
+}
+
+class TestPVRGUIHbbTVAutostart : public TestPVRGUIHbbTVApplication
+{
+protected:
+  void TearDown() override
+  {
+    m_hbbtv.CloseApplication();
+    TestPVRGUIHbbTVApplication::TearDown();
+  }
+
+  bool LaunchIfIdle(bool enabled)
+  {
+    const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+    settings->SetBool(CSettings::SETTING_PVRPLAYBACK_ENABLEHBBTV, enabled);
+    const bool set = settings->GetBool(CSettings::SETTING_PVRPLAYBACK_ENABLEHBBTV) == enabled;
+    const bool launched = m_hbbtv.LaunchAutostartApplicationIfIdle();
+    settings->SetBool(CSettings::SETTING_PVRPLAYBACK_ENABLEHBBTV, false);
+    EXPECT_TRUE(set);
+    return launched;
+  }
+
+  CPVRHbbTV m_hbbtv;
+};
+
+CAction InputAction(int id, unsigned int button)
+{
+  CAction action(id, "", CKey(button));
+  action.SetFromInput(true);
+  return action;
+}
+} // unnamed namespace
+
+TEST_F(TestPVRGUIHbbTVAutostart, StartsTheSignalledApplicationWhileHbbTVIsEnabledAndIdle)
+{
+  m_hbbtv.OnSection(Signalling(HbbTVControlCode::AUTOSTART));
+
+  ASSERT_TRUE(LaunchIfIdle(true));
+  const WebViewId view = m_hbbtv.GetApplicationView();
+  ASSERT_NE(view, INVALID_WEB_VIEW);
+  EXPECT_EQ(m_backend->m_opened[view].storageProfile, CPVRHbbTV::StorageProfile(0x11));
+}
+
+TEST_F(TestPVRGUIHbbTVAutostart, StartsNothingWhileHbbTVIsDisabled)
+{
+  m_hbbtv.OnSection(Signalling(HbbTVControlCode::AUTOSTART));
+
+  EXPECT_FALSE(LaunchIfIdle(false));
+  EXPECT_TRUE(m_backend->m_opened.empty());
+}
+
+TEST_F(TestPVRGUIHbbTVAutostart, StartsNothingWithoutAWebBackend)
+{
+  m_hbbtv.OnSection(Signalling(HbbTVControlCode::AUTOSTART));
+  Views().Stop();
+
+  EXPECT_FALSE(LaunchIfIdle(true));
+  EXPECT_FALSE(m_hbbtv.IsApplicationRunning());
+}
+
+TEST_F(TestPVRGUIHbbTVAutostart, StartsNothingWithoutAnAutostartApplication)
+{
+  m_hbbtv.OnSection(Signalling(HbbTVControlCode::PRESENT));
+
+  EXPECT_FALSE(LaunchIfIdle(true));
+  EXPECT_TRUE(m_backend->m_opened.empty());
+}
+
+TEST_F(TestPVRGUIHbbTVAutostart, LeavesARunningApplicationAlone)
+{
+  m_hbbtv.OnSection(Signalling(HbbTVControlCode::AUTOSTART));
+  ASSERT_TRUE(m_hbbtv.LaunchApplication(APP_URL));
+  const WebViewId view = m_hbbtv.GetApplicationView();
+
+  EXPECT_FALSE(LaunchIfIdle(true));
+  EXPECT_EQ(m_hbbtv.GetApplicationView(), view);
+  EXPECT_TRUE(m_backend->m_closed.empty());
+  EXPECT_EQ(m_backend->m_opened.size(), 1U);
+}
+
+TEST(TestPVRGUIHbbTVAutostartKey, IsTheRedButtonWhateverItsKeymapBindsItTo)
+{
+  EXPECT_TRUE(CPVRGUIActionsHbbTV::IsAutostartKey(
+      InputAction(ACTION_BUILT_IN_FUNCTION, XINPUT_IR_REMOTE_RED)));
+  EXPECT_TRUE(
+      CPVRGUIActionsHbbTV::IsAutostartKey(InputAction(ACTION_TELETEXT_RED, XINPUT_IR_REMOTE_RED)));
+  EXPECT_TRUE(CPVRGUIActionsHbbTV::IsAutostartKey(InputAction(ACTION_STOP, XINPUT_IR_REMOTE_RED)));
+  EXPECT_TRUE(CPVRGUIActionsHbbTV::IsAutostartKey(
+      InputAction(ACTION_BUILT_IN_FUNCTION, KEY_VKEY | XBMCVK_RED)));
+}
+
+TEST(TestPVRGUIHbbTVAutostartKey, IsNoOtherButtonBoundToRed)
+{
+  EXPECT_FALSE(CPVRGUIActionsHbbTV::IsAutostartKey(
+      InputAction(ACTION_TELETEXT_RED, XINPUT_IR_REMOTE_GREEN)));
+  EXPECT_FALSE(
+      CPVRGUIActionsHbbTV::IsAutostartKey(InputAction(ACTION_REWIND, KEY_VKEY | XBMCVK_R)));
+  EXPECT_FALSE(CPVRGUIActionsHbbTV::IsAutostartKey(
+      InputAction(ACTION_BUILT_IN_FUNCTION, XINPUT_IR_REMOTE_GREEN)));
+}
+
+TEST(TestPVRGUIHbbTVAutostartKey, IsTheRedActionOfAnInputWithoutAButton)
+{
+  CAction red(ACTION_TELETEXT_RED);
+  EXPECT_FALSE(CPVRGUIActionsHbbTV::IsAutostartKey(red));
+  red.SetFromInput(true);
+  EXPECT_TRUE(CPVRGUIActionsHbbTV::IsAutostartKey(red));
+}
+
+TEST(TestPVRGUIHbbTVAutostartKey, IsNoButtonOfACustomController)
+{
+  CAction custom(ACTION_BUILT_IN_FUNCTION, 1.0f, 0.0f, "", 0, XINPUT_IR_REMOTE_RED);
+  custom.SetFromInput(true);
+  EXPECT_FALSE(CPVRGUIActionsHbbTV::IsAutostartKey(custom));
 }
 
 TEST_F(TestPVRGUIHbbTVApplication, ASuspendedBroadcastReleasesItsDecodersAndKeepsItsPlace)

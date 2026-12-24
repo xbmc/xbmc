@@ -76,6 +76,10 @@ public:
   //! Start the autostart application of the playing channel, if there is one.
   bool LaunchAutostartApplication();
 
+  //! Start the autostart application of the playing channel if there is one, HbbTV is enabled and
+  //! no application is running.
+  bool LaunchAutostartApplicationIfIdle();
+
   /*!
    * An application at the given URL without a broadcast, such as a web app's, for a view another
    * feature opens and closes, see RunApplication(). Closes the running application.
@@ -120,6 +124,7 @@ public:
   void ClearStoredData();
 
 private:
+  bool IsEnabled() const;
   void TakeSection(const CAITSection& section, std::optional<unsigned int> channelTable);
   bool EndChannelTable();
   void CloseChannelApplication();

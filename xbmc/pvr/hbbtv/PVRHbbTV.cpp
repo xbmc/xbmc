@@ -393,6 +393,19 @@ bool CPVRHbbTV::LaunchAutostartApplication()
   return Launch(app->url, app);
 }
 
+bool CPVRHbbTV::LaunchAutostartApplicationIfIdle()
+{
+  if (!IsEnabled() || IsApplicationRunning() || !GetAutostartApplication())
+    return false;
+  return LaunchAutostartApplication();
+}
+
+bool CPVRHbbTV::IsEnabled() const
+{
+  return Views().HasBackend() && CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+                                     CSettings::SETTING_PVRPLAYBACK_ENABLEHBBTV);
+}
+
 void CPVRHbbTV::CloseApplication()
 {
   WebViewId view = INVALID_WEB_VIEW;
