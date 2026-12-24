@@ -6,10 +6,10 @@
 
 **Kodi builds the path of every backend item from its reference; backends never set paths.** The path is a stable identity. It contains no tokens, session ids or server URLs, and it doesn't depend on where the item is listed: it is the item's identity path (see [Paths](paths.md#three-kinds-of-paths)). A variant has a path of its own, so state that is kept per variant follows from its path.
 
-**Kodi asks for the URL to play when playback starts.** It calls `ResolveSource(source)`, which asks the owner of the source how the source can be played. The owner answers with a list of playback options, in the order it prefers them. Each option has a URL, the headers the URL needs, and its play method.
+**Kodi asks for the URL to play when playback starts.** It calls `ResolveSource(part)`, which asks the owner of the source how a part of the source can be played. A source of one file has one part; for a stack, Kodi resolves each part when it plays it. The owner answers with a list of playback options, in the order it prefers them. Each option has a URL, the headers the URL needs, and its play method.
 
 - Kodi plays the first option, and skins can show its play method (`Player.PlayMethod`). The list leaves room for [Kodi choosing among the options](#future-addition-choosing-how-a-source-plays) later.
-- The playback options deliver the whole source. If the item is only a part of it, such as one episode of a file that holds several, the source description from the listing carries a locator, and Kodi gives it to the player with the option it plays (see [library model](library-model.md#relations-between-nodes)).
+- The playback options deliver the whole part. If the item is only a section of it, such as one episode of a file that holds several, the source description from the listing carries a locator, and Kodi gives it to the player with the option it plays (see [library model](library-model.md#relations-between-nodes)).
 - Once duplicates are folded, the sources of one item can come from several backends, one per member. Kodi then asks the owner of the source it picks.
 - The call is required for every remote backend, and there is no fallback to a URL from the listing, because such URLs go stale (tokens, transcoding sessions). The cost is one call each time playback starts. Media servers usually want that call anyway, for example to choose between direct play and transcoding.
 
@@ -20,7 +20,7 @@ An example, for a movie on a media server:
 | Step | Value |
 |---|---|
 | the item's path, in listings, favourites and the play queue | `media://backends/library.backend.mediaserver/srv-4f2a.anna/items/movie/4711` |
-| the source description, from the listing | kind `file`, MIME type `video/x-matroska`, source id `ms-4711-a` |
+| the source description, from the listing | kind `file`, MIME type `video/x-matroska`, one part with the id `ms-4711-a` |
 | `ResolveSource("ms-4711-a")` when playback starts | one playback option: play method direct play, URL `https://server/Videos/4711/stream?static=true`, header `Authorization: …` |
 | what the player gets | `DynPath` = that URL; the item's path stays as above |
 
@@ -45,7 +45,7 @@ So backends need no resolvers of their own. A backend that resolves an item to a
 
 **State that Kodi keeps locally is keyed by the stable path.** That state is the stream details Kodi detected itself. The progress (finish count, last used, current position) belongs to the backend. A backend that doesn't keep progress has none for now: Kodi ignores what it lists and keeps none itself. Kodi keeping it is a possible follow-up, see [Future addition: item state Kodi keeps for backends](#future-addition-item-state-kodi-keeps-for-backends). For backends that keep progress, no local state is mixed in.
 
-**Code that inspects the path before playback reads the item's source description instead.** This is the code for detecting stacks and discs, the resume menu, filters by file mode, and lookups of files next to the item. The source description comes with the listing; only the URL comes when playback starts. The description gives the kind of source, its MIME type, its ordered parts and its locator. Kodi resolves a backend item before its checks for stacks, disc stubs and playlists, so a backend can resolve to a stack, a disc image or a Blu-ray folder.
+**Code that inspects the path before playback reads the item's source description instead.** This is the code for detecting stacks and discs, the resume menu, filters by file mode, and lookups of files next to the item. The source description comes with the listing; only the URL comes when playback starts. The description gives the kind of source, its MIME type, and its ordered parts, each with its locator. Kodi resolves a backend item before its checks for stacks, disc stubs and playlists, so a backend can resolve to a stack, a disc image or a Blu-ray folder.
 
 **Local items keep their file and `videodb://` paths**, which are already stable.
 
