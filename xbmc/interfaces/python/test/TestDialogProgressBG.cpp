@@ -10,6 +10,7 @@
 #include "dialogs/GUIDialogExtendedProgressBar.h"
 #include "guilib/DirtyRegion.h"
 #include "guilib/GUIComponent.h"
+#include "guilib/GUIControl.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/WindowIDs.h"
 #include "guilib/test/TestGUIStubs.h"
@@ -56,6 +57,17 @@ public:
   using CGUIDialogExtendedProgressBar::m_handles;
   using CGUIDialogExtendedProgressBar::OnWindowLoaded;
   using CGUIDialogExtendedProgressBar::UpdateState;
+};
+
+//! \brief Counts how often the window processes it
+class CCountingControl : public CGUIControl
+{
+public:
+  CCountingControl() : CGUIControl(0, 1, 0, 0, 10, 10) {}
+  CCountingControl* Clone() const override { return new CCountingControl(*this); }
+  void Process(unsigned int currentTime, CDirtyRegionList& dirtyregions) override { ++m_processed; }
+
+  int m_processed{0};
 };
 
 class TestDialogProgressBG : public ::testing::Test
@@ -185,4 +197,23 @@ TEST_F(TestDialogProgressBG, SmartRedrawClosesTheDialogOnceFinished)
   progress->close();
   m_dialog->DoProcess(0, regions);
   EXPECT_FALSE(m_dialog->IsDialogRunning());
+}
+
+TEST_F(TestDialogProgressBG, SmartRedrawProcessesTheControlsEveryFrame)
+{
+  AdvancedSettings().m_guiSmartRedraw = true;
+
+  AddonClass::Ref<DialogProgressBG> progress(new DialogProgressBG());
+  progress->create("title", "text");
+  // the dialog owns the control
+  auto* control = new CCountingControl();
+  m_dialog->AddControl(control);
+  m_dialog->m_active = true;
+
+  CDirtyRegionList regions;
+  for (int frame = 1; frame <= 3; ++frame)
+  {
+    m_dialog->DoProcess(0, regions);
+    EXPECT_EQ(frame, control->m_processed);
+  }
 }
