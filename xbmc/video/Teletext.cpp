@@ -509,15 +509,7 @@ bool CTeletextDecoder::HandleAction(const CAction &action)
     else if (m_RenderInfo.Boxed)
     {
       m_RenderInfo.SubtitleDelay++;
-          // display SubtitleDelay
-      m_RenderInfo.PosY = 0;
-      char ns[10];
-      SetPosX(1);
-      snprintf(ns, sizeof(ns), "+%d    ", m_RenderInfo.SubtitleDelay);
-      RenderCharFB(ns[0], &Text_AtrTable[ATR_WB]);
-      RenderCharFB(ns[1], &Text_AtrTable[ATR_WB]);
-      RenderCharFB(ns[2], &Text_AtrTable[ATR_WB]);
-      RenderCharFB(ns[4], &Text_AtrTable[ATR_WB]);
+      RenderSubtitleDelayText();
     }
     else
     {
@@ -531,17 +523,9 @@ bool CTeletextDecoder::HandleAction(const CAction &action)
       CatchNextPage(0, -1);
     else if (m_RenderInfo.Boxed)
     {
+      if (m_RenderInfo.SubtitleDelay > 0)
         m_RenderInfo.SubtitleDelay--;
-
-        // display subtitledelay
-        m_RenderInfo.PosY = 0;
-        char ns[10];
-        SetPosX(1);
-        snprintf(ns, sizeof(ns), "+%d    ", m_RenderInfo.SubtitleDelay);
-        RenderCharFB(ns[0], &Text_AtrTable[ATR_WB]);
-        RenderCharFB(ns[1], &Text_AtrTable[ATR_WB]);
-        RenderCharFB(ns[2], &Text_AtrTable[ATR_WB]);
-        RenderCharFB(ns[4], &Text_AtrTable[ATR_WB]);
+      RenderSubtitleDelayText();
     }
     else
     {
@@ -1007,6 +991,18 @@ void CTeletextDecoder::GetNextSubPage(int offset)
       return;
     }
   }
+}
+
+void CTeletextDecoder::RenderSubtitleDelayText()
+{
+  char ns[12];
+  snprintf(ns, sizeof(ns), "+%-3u", m_RenderInfo.SubtitleDelay);
+
+  m_RenderInfo.PosY = 0;
+  SetPosX(1);
+
+  for (int i = 0; i < 4; i++)
+    RenderCharFB(ns[i], &Text_AtrTable[ATR_WB]);
 }
 
 void CTeletextDecoder::SwitchZoomMode()

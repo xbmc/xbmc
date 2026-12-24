@@ -65,6 +65,7 @@ private:
   void PageInput(int Number);
   void GetNextPageOne(bool up);
   void GetNextSubPage(int offset);
+  void RenderSubtitleDelayText();
   bool IsSubtitlePage(int pageNumber) const;
   void SwitchZoomMode();
   void SwitchTranspMode();
