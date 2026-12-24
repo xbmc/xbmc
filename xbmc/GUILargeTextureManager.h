@@ -10,8 +10,8 @@
 
 #include "guilib/AspectRatio.h"
 #include "guilib/TextureManager.h"
-#include "jobs/IJobCallback.h"
 #include "jobs/Job.h"
+#include "jobs/JobQueue.h"
 #include "threads/CriticalSection.h"
 
 #include <memory>
@@ -37,13 +37,20 @@ public:
                unsigned int targetHeight,
                CAspectRatio::AspectRatio aspectRatio,
                bool mipmap,
-               const bool useCache);
+               const bool useCache,
+               const bool decodeVideo = false);
   ~CImageLoader() override;
 
   /*!
    \brief Work function that loads in a particular image.
    */
   bool DoWork() override;
+
+  /*!
+   \brief Whether the image has yet to be decoded from a video, which takes a loader made with
+   decodeVideo.
+   */
+  bool NeedsVideoDecode() const { return m_needsVideoDecode; }
 
   bool          m_use_cache; ///< Whether or not to use any caching with this image
   std::string    m_path; ///< path of image to load
@@ -54,6 +61,8 @@ private:
   unsigned int m_targetHeight; ///< target height of the image
   CAspectRatio::AspectRatio m_aspectRatio; ///< aspect ratio mode of the image
   bool m_mipmap; ///< whether to generate mipmaps for the image
+  bool m_decodeVideo; ///< whether to decode a video for an image that isn't cached
+  bool m_needsVideoDecode{false};
 };
 
 /*!
@@ -63,22 +72,13 @@ private:
  Used to load textures for the user interface asynchronously, allowing fluid framerates
  while background loading textures.
 
- \sa IJobCallback, CGUITexture
+ \sa CJobQueue, CGUITexture
  */
-class CGUILargeTextureManager : public IJobCallback
+class CGUILargeTextureManager
 {
 public:
   CGUILargeTextureManager();
-  ~CGUILargeTextureManager() override;
-
-  /*!
-   \brief Callback from CImageLoader on completion of a loaded image
-
-   Transfers texture information from the loading job to our allocated texture list.
-
-   \sa CImageLoader, IJobCallback
-   */
-  void OnJobComplete(unsigned int jobID, bool success, CJob *job) override;
+  ~CGUILargeTextureManager();
 
   /*!
    \brief Request a texture to be loaded in the background.
@@ -194,11 +194,35 @@ private:
                   bool mipmap,
                   bool useCache = true);
 
-  std::vector< std::pair<unsigned int, CLargeTexture *> > m_queued;
+  //! Reports its loaders to the manager
+  class CLoaderQueue : public CJobQueue
+  {
+  public:
+    CLoaderQueue(CGUILargeTextureManager& manager, unsigned int jobsAtOnce)
+      : CJobQueue(false, jobsAtOnce, CJob::PRIORITY_NORMAL),
+        m_manager(manager)
+    {
+    }
+    void OnJobComplete(unsigned int jobID, bool success, CJob* job) override;
+
+  private:
+    CGUILargeTextureManager& m_manager;
+  };
+
+  /*!
+   \brief Transfer the texture of a finished loader to our allocated texture list, or queue the
+   video decode that the image needs first.
+   */
+  void OnLoaderComplete(CImageLoader* loader);
+
+  std::vector<std::pair<const CImageLoader*, CLargeTexture*>> m_queued;
   std::vector<CLargeTexture *> m_allocated;
   typedef std::vector<CLargeTexture *>::iterator listIterator;
-  typedef std::vector< std::pair<unsigned int, CLargeTexture *> >::iterator queueIterator;
+  typedef std::vector<std::pair<const CImageLoader*, CLargeTexture*>>::iterator queueIterator;
 
   CCriticalSection m_listSection;
+
+  CLoaderQueue m_loaders;
+  CLoaderQueue m_videoDecoder; ///< decodes one video at a time
 };
 
