@@ -199,14 +199,21 @@ int MysqlDatabase::connect(bool create_new)
   if (host.empty() || db.empty())
     return DB_CONNECTION_NONE;
 
+  std::string resolvedHost{host};
+
   if (!StringUtils::EqualsNoCase(host, "localhost"))
   {
-    std::string resolvedHost;
-
     if (!CServiceBroker::GetDNSNameCache()->Lookup(host, resolvedHost))
       return DB_CONNECTION_NONE;
 
-    if (host != resolvedHost)
+    bool replaceHost = host != resolvedHost;
+#ifdef HAS_MARIADB
+    // A certificate is checked against the name it was issued for
+    if (verify_cert.value_or(false))
+      replaceHost = false;
+#endif
+
+    if (replaceHost)
     {
       static std::string lastHost;
       static std::string lastResolvedHost;
@@ -236,11 +243,36 @@ int MysqlDatabase::connect(bool create_new)
                       capath.empty() ? nullptr : capath.c_str(),
                       ciphers.empty() ? nullptr : ciphers.c_str());
       }
+#ifdef HAS_MARIADB
+      // From 3.4 on, unless a distribution changed that, the client library refuses a server without
+      // TLS if not told to leave its certificate unverified. It then leaves TLS out altogether, so
+      // ask for that where the server has it.
+      if (verify_cert)
+      {
+        const my_bool verify = *verify_cert;
+        const my_bool useTls = true;
+        mysql_options(conn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &verify);
+        mysql_options(conn, MYSQL_OPT_SSL_ENFORCE, &useTls);
+      }
+#else
+      static bool showedVerifyCertIgnored = false;
+      if (verify_cert && !showedVerifyCertIgnored)
+      {
+        CLog::Log(LOGWARNING,
+                  "MYSQL: <verifycert> is ignored, as it needs the MariaDB client library");
+        showedVerifyCertIgnored = true;
+      }
+#endif
       mysql_options(conn, MYSQL_OPT_CONNECT_TIMEOUT, &connect_timeout);
     }
 
-    if (!CWakeOnAccess::GetInstance().WakeUpHost(host, "MySQL : " + db))
+    if (!CWakeOnAccess::GetInstance().WakeUpHost(resolvedHost, "MySQL : " + db))
       return DB_CONNECTION_NONE;
+
+    // If the name was kept, the server's entry in wakeonlan.xml may be for that. Go on if this
+    // fails, as a server that is on may not answer the ping.
+    if (host != resolvedHost)
+      CWakeOnAccess::GetInstance().WakeUpHost(host, "MySQL : " + db);
 
     // establish connection with just user credentials
     if (mysql_real_connect(conn, host.c_str(), login.c_str(), passwd.c_str(), nullptr,

@@ -121,6 +121,14 @@ void ParseDatabaseSettings(const TiXmlElement* element, DatabaseSettings& settin
   XMLUtils::GetString(element, "ca", settings.ca);
   XMLUtils::GetString(element, "capath", settings.capath);
   XMLUtils::GetString(element, "ciphers", settings.ciphers);
+  if (std::string value; XMLUtils::GetString(element, "verifycert", value))
+  {
+    bool verifycert{true};
+    if (value == "1" || XMLUtils::GetBoolean(element, "verifycert", verifycert))
+      settings.verifycert = verifycert;
+    else
+      CLog::Log(LOGWARNING, "Ignoring <verifycert> '{}', which is neither true nor false", value);
+  }
   XMLUtils::GetUInt(element, "connecttimeout", settings.connecttimeout, 1, 300);
   XMLUtils::GetBoolean(element, "compression", settings.compression);
 }
@@ -597,6 +605,8 @@ void CAdvancedSettings::Initialize()
 
   m_databaseMusic.Reset();
   m_databaseVideo.Reset();
+  m_databaseTV.Reset();
+  m_databaseEpg.Reset();
 
   m_useLocaleCollation = true;
 

@@ -18,6 +18,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -64,6 +65,7 @@ protected:
   std::string ca;
   std::string capath;
   std::string ciphers; // SSL - Encryption info
+  std::optional<bool> verify_cert; // SSL - check the server's certificate, or as the library does
   unsigned int connect_timeout; // seconds
 
 public:
@@ -104,6 +106,7 @@ public:
                          const char* newCA,
                          const char* newCApath,
                          const char* newCiphers,
+                         std::optional<bool> newVerifyCert,
                          unsigned int newConnectTimeout,
                          bool newCompression)
   {
@@ -112,6 +115,7 @@ public:
     ca = newCA;
     capath = newCApath;
     ciphers = newCiphers;
+    verify_cert = newVerifyCert;
     connect_timeout = newConnectTimeout;
     compression = newCompression;
   }
