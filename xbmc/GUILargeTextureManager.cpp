@@ -29,6 +29,8 @@
 #include <limits>
 #include <mutex>
 
+using namespace std::chrono_literals;
+
 namespace
 {
 constexpr unsigned int HIDDEN_SIZE = 8;
@@ -98,6 +100,21 @@ CImageLoader::~CImageLoader() = default;
 
 bool CImageLoader::DoWork()
 {
+  // A decode can't be stopped once it has started, so the next one waits for it even if the image
+  // it was for is gone. That may have been the same image, so the cache is looked up after the wait
+  static std::timed_mutex videoDecodeMutex;
+  std::unique_lock videoLock(videoDecodeMutex, std::defer_lock);
+  if (m_decodeVideo)
+  {
+    bool locked = false;
+    while (!locked)
+    {
+      locked = videoLock.try_lock_for(100ms);
+      if (ShouldCancel(0, 0))
+        return false;
+    }
+  }
+
   bool needsChecking = false;
   std::string loadPath;
 
@@ -151,17 +168,6 @@ bool CImageLoader::DoWork()
   {
     m_needsVideoDecode = true;
     return false;
-  }
-
-  // A decode can't be stopped once it has started, so the next one waits for it even if the image
-  // it was for is gone
-  static CCriticalSection videoDecodeSection;
-  std::unique_lock videoLock(videoDecodeSection, std::defer_lock);
-  if (isVideo)
-  {
-    videoLock.lock();
-    if (ShouldCancel(0, 0))
-      return false;
   }
 
   // not in our texture cache or it failed to load from it, so try and load directly and then cache the result
