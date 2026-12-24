@@ -482,23 +482,35 @@ void CGUIDialogVideoInfo::SetMovie(const CFileItem *item)
     }
   }
 
-  if (type == MEDIA::TYPE::MOVIE)
+  // An extra carries its movie's id, but its dynamic path is the extra's own file
+  if (type == MEDIA::TYPE::MOVIE &&
+      m_movieItem->GetVideoInfoTag()->GetAssetInfo().GetType() != VideoAssetType::EXTRA)
   {
     // local trailers should always override non-local, so check
     // for a local one if the registered trailer is online
-    if (!VIDEO::IsVideoDb(*m_movieItem) &&
-        (m_movieItem->GetVideoInfoTag()->m_strTrailer.empty() ||
-         URIUtils::IsInternetStream(m_movieItem->GetVideoInfoTag()->m_strTrailer)))
+    if (m_movieItem->GetVideoInfoTag()->m_strTrailer.empty() ||
+        URIUtils::IsInternetStream(m_movieItem->GetVideoInfoTag()->m_strTrailer))
     {
       // As a scan finds a movie's trailer, by whether its source has movies in folders of their own
       const bool movieFolder{
           VIDEO::LIBRARY::LookupByFolders(m_movieItem->GetVideoInfoTag()->m_strFileNameAndPath)};
-      std::string localTrailer = VIDEO::UTILS::FindTrailer(*m_movieItem, movieFolder);
+      // Playing a .strm or an add-on's movie leaves the stream it resolved to as the listed item's
+      // dynamic path, so look beside the movie's own file
+      CFileItem movie{*m_movieItem};
+      if (VIDEO::IsVideoDb(movie))
+        movie.SetDynPath(movie.GetVideoInfoTag()->m_strFileNameAndPath);
+      else if (movie.IsStrm())
+        movie.SetDynPath("");
+      std::string localTrailer = VIDEO::UTILS::FindTrailer(movie, movieFolder);
       if (!localTrailer.empty())
       {
         m_movieItem->GetVideoInfoTag()->m_strTrailer = localTrailer;
-        VIDEO::LIBRARY::SetTrailerForMovie(m_movieItem->GetVideoInfoTag()->m_iDbId,
-                                           m_movieItem->GetVideoInfoTag()->m_strTrailer);
+        const std::shared_ptr<CProfileManager> profileManager =
+            CServiceBroker::GetSettingsComponent()->GetProfileManager();
+        if (profileManager->GetCurrentProfile().canWriteDatabases() ||
+            g_passwordManager.bMasterUser)
+          VIDEO::LIBRARY::SetTrailerForMovie(m_movieItem->GetVideoInfoTag()->m_iDbId,
+                                             m_movieItem->GetVideoInfoTag()->m_strTrailer);
       }
     }
   }

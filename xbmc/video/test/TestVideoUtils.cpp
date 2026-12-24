@@ -13,6 +13,7 @@
 #include "URL.h"
 #include "Util.h"
 #include "filesystem/Directory.h"
+#include "filesystem/DirectoryCache.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
 #include "guilib/GUIComponent.h"
@@ -127,8 +128,14 @@ TEST_P(TrailerTest, FindTrailer)
   }
 
   CFileItem item(input_path, false);
-  EXPECT_EQ(VIDEO::UTILS::FindTrailer(item, true),
-            trailer.empty() ? "" : URIUtils::AddFileToFolder(temp_path, trailer));
+  const std::string found{trailer.empty() ? "" : URIUtils::AddFileToFolder(temp_path, trailer)};
+  EXPECT_EQ(VIDEO::UTILS::FindTrailer(item, true), found);
+
+  // A library item's path is videodb:// and its file the dynamic path;
+  // every case must behave the same through that indirection
+  CFileItem libraryItem("videodb://movies/titles/1", false);
+  libraryItem.SetDynPath(input_path);
+  EXPECT_EQ(VIDEO::UTILS::FindTrailer(libraryItem, true), found);
 
   if (!temp_root.empty())
     XFILE::CDirectory::RemoveRecursive(temp_root);
@@ -160,6 +167,97 @@ const auto trailer_tests = std::array{
 };
 
 INSTANTIATE_TEST_SUITE_P(TestVideoUtils, TrailerTest, testing::ValuesIn(trailer_tests));
+
+TEST(TestVideoUtils, FindTrailerOfALibraryItemIgnoresAStaleScanListing)
+{
+  std::error_code ec;
+  const std::string temp_path{fs::create_temp_directory(ec)};
+  ASSERT_FALSE(ec);
+  const std::string video{URIUtils::AddFileToFolder(temp_path, "movie.mkv")};
+  {
+    std::ofstream of(video);
+  }
+
+  g_directoryCache.Clear();
+  const CFileItem scannedItem(video, false);
+  EXPECT_EQ("", VIDEO::UTILS::FindTrailer(scannedItem, true));
+
+  const std::string trailer{URIUtils::AddFileToFolder(temp_path, "movie-trailer.mkv")};
+  {
+    std::ofstream of(trailer);
+  }
+
+  EXPECT_EQ("", VIDEO::UTILS::FindTrailer(scannedItem, true));
+  CFileItem libraryItem("videodb://movies/titles/1", false);
+  libraryItem.SetDynPath(video);
+  EXPECT_EQ(trailer, VIDEO::UTILS::FindTrailer(libraryItem, true));
+
+  g_directoryCache.Clear();
+  XFILE::CDirectory::RemoveRecursive(temp_path);
+}
+
+TEST(TestVideoUtils, FindTrailerSkipsAFileKodiOpensAsAFolder)
+{
+  std::error_code ec;
+  const std::string temp_path{fs::create_temp_directory(ec)};
+  ASSERT_FALSE(ec);
+  const std::string video{URIUtils::AddFileToFolder(temp_path, "movie.mkv")};
+  {
+    std::ofstream of(video);
+  }
+
+  // The video extensions list holds types Kodi opens as folders; none of them plays
+  for (const char* ext : {".zip", ".xsp", ".rss"})
+  {
+    std::ofstream of(URIUtils::AddFileToFolder(temp_path, std::string{"movie-trailer"} + ext));
+  }
+
+  const CFileItem item(video, false);
+  EXPECT_EQ("", VIDEO::UTILS::FindTrailer(item, true));
+
+  // a playable trailer beside such a file is still found
+  const std::string trailer{URIUtils::AddFileToFolder(temp_path, "movie-trailer.mkv")};
+  {
+    std::ofstream of(trailer);
+  }
+  g_directoryCache.ClearSubPaths(CURL(URIUtils::GetDirectory(video)));
+  EXPECT_EQ(trailer, VIDEO::UTILS::FindTrailer(item, true));
+
+  XFILE::CDirectory::RemoveRecursive(temp_path);
+}
+
+TEST(TestVideoUtils, FindTrailerOfALibraryItemRefreshesTheScanListing)
+{
+  std::error_code ec;
+  const std::string temp_path{fs::create_temp_directory(ec)};
+  ASSERT_FALSE(ec);
+  const std::string video{URIUtils::AddFileToFolder(temp_path, "movie.mkv")};
+  {
+    std::ofstream of(video);
+  }
+
+  g_directoryCache.Clear();
+  const CFileItem scannedItem(video, false);
+  EXPECT_EQ("", VIDEO::UTILS::FindTrailer(scannedItem, true));
+
+  const std::string trailer{URIUtils::AddFileToFolder(temp_path, "movie-trailer.mkv")};
+  {
+    std::ofstream of(trailer);
+  }
+
+  CFileItem libraryItem("videodb://movies/titles/1", false);
+  libraryItem.SetDynPath(video);
+  EXPECT_EQ(trailer, VIDEO::UTILS::FindTrailer(libraryItem, true));
+
+  // The re-read listing replaces the scan's in the cache: readers that can only
+  // trust it, a scan-type lookup or the CFile::Exists of web clients and add-ons,
+  // see the trailer as well
+  EXPECT_EQ(trailer, VIDEO::UTILS::FindTrailer(scannedItem, true));
+  EXPECT_TRUE(XFILE::CFile::Exists(trailer));
+
+  g_directoryCache.Clear();
+  XFILE::CDirectory::RemoveRecursive(temp_path);
+}
 
 TEST(TestVideoUtils, FindTrailerOfADiscFolderRipPrefersTheOneBesideBDMV)
 {
