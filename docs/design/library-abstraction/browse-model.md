@@ -52,13 +52,14 @@ The properties of a node, a listing request and a request for one item:
 | subtype | text, optional | the name below a facet: the role of people, the type of a category or of a variant label |
 | media type | media type | the type the listed items are, or for values are of: `movie` for the genres of movies |
 | parent | node, optional | whose children are listed; none for the top level |
-| recursive | yes or no | whether nodes anywhere within the parent are listed, not just its immediate children |
+| recursive | true or false | whether nodes anywhere within the parent are listed, not just its immediate children |
 | relation | children; or extras or related items, optionally of one related type | what of the parent is listed; children unless said otherwise |
 | query | `CLibraryQuery`, optional | the rules that narrow the listing, as smart playlists save them |
 | sort | sort method and direction, optional | |
 | page | start and end, optional | |
 | ids | list of text, optional | only the items with these ids, such as several items that changed |
 | details | list of detail sets | what the items carry beyond the base set (see below) |
+| details only | true or false; false unless set | Kodi has the items and their base data already and needs only the detail sets asked for (see below) |
 
 A backend answers with the listed records. In a listing of extras or related items, each record comes with its related link to the parent, with its related type and position (see [library model](library-model.md#model-reference)). The backend also answers with the total of the listing if the request had a page or a limit and the backend knows it (see "The total of a listing and of its values"). Or it refuses the whole request.
 
@@ -75,11 +76,32 @@ A backend answers with the item's record, or with nothing if it doesn't have the
 
 A listed item carries a **base set**, plus the **detail sets** the caller asks for.
 
-The base set is what Kodi's own listings of the item's type carry without extra details. For a movie, that is its title, plot, year, genres, rating, runtime, progress and art; for an album, its title, artists, year, genres and art.
+The base set is the [record](library-model.md#record) without its detail sets:
 
-Detail sets are larger parts of an item that not every listing needs. Each media type has its own. The detail sets that exist today are those of video items: `cast`, `ratings`, `tag`, `uniqueid`, `streamdetails`, `showlink` and `bookmark`. They follow what the video database loads on request. Other types get detail sets when a caller needs them.
+- its reference and its holders, each with the item's position below it;
+- the common metadata: title, sort title, original title, description, the dates, duration, the default score of its ratings (such as IMDb's 7.8), user rating, and its content ratings (who it is suitable for, such as "PG-13" or "Explicit");
+- its type metadata and its categories;
+- the people in the main role of its type, which every listing shows: the artists of an album or a song;
+- progress, the source and "has links".
 
-Kodi's callers already ask for details. JSON-RPC `Files.GetDirectory` asks by the properties a client wants, and the movie assets node asks for stream details. A request names the detail sets it needs, and a backend may always answer with more. For example, the info dialog of a movie asks for one item with `cast` and `streamdetails`, while the listing of movie titles asks for the base set only.
+For example, a listed movie carries its title, its plot (description), when it premiered (began), its runtime (duration), its genres (categories), its default score, user rating, content ratings and progress; a listed album carries its title, its album artists, its release date (began), its genres and its album type.
+
+Detail sets are larger parts of an item that not every listing needs. They are named in the library model's terms and are the same for every media type that has what they hold:
+
+| Detail set | What it holds |
+|---|---|
+| `art` | the item's images. Kodi only loads art for the items a window actually shows |
+| `people` | everyone credited on the item, in every role: the actors with their characters, the directors and writers of a movie, the composer and conductor of a song |
+| `ratings` | the scores of every rating source, besides the default one of the base set |
+| `tags` | the item's tags |
+| `externalids` | the item's ids in external databases |
+| `streamdetails` | the video, audio and subtitle streams of what the item plays |
+
+Related items are a listing of their own (the relation "related"), not a detail of the item, and where an item starts in a file holding several belongs to its source. Other detail sets come when a caller needs them.
+
+Kodi's callers already ask for details. JSON-RPC `Files.GetDirectory` asks by the properties a client wants, and the movie assets node asks for stream details. A request names the detail sets it needs, and a backend may always answer with more. For example, the info dialog of a movie asks for one item with `people` and `streamdetails`, while the listing of movie titles asks for the base set only. A backend that has a detail set for free, such as a server that sends the ids of an item's images with every item, includes it anyway, and Kodi asks only for what an item lacks.
+
+**Details only.** Where Kodi already has the items' base data, it asks only for what they lack. A window, for example, lists its visible items once more by their ids, with the detail sets they lack, such as `art` and `streamdetails`, and marks the request "details only". A backend may then answer each record with just its reference and the requested detail sets, and skip the base set. Kodi takes only those detail sets from the answer. A backend that ignores the mark and answers complete records is still correct.
 
 ### The art of an item's parents
 
