@@ -41,7 +41,7 @@ The data of a node is called a **record**. A record is generic: it is not a wrap
 
 The holders of a node are the items that hold it: the season holds an episode, the TV show holds a season, and the album holds a song. A record names its holders by their references, and with their titles if the backend has them.
 
-- A backend must name the **direct holders** of a node, one for each holder type that the type structure declares. An episode names its season, and a season names its TV show.
+- A backend must name the **direct holders** of a node, of every holder type that the type structure declares. An episode names its season, and a season names its TV show. A node can have several holders of one type, such as a movie in two sets or a song by two artists. Where Kodi needs only one of them, such as for the art of a holder, it takes the first one named.
 - A backend may also name the **holders further up**, such as the TV show of an episode. These are true relations of the model, and they save Kodi requests. A backend that has them at hand anyway, such as a server that sends the series name with every episode, should give them.
 - The backend gives the holders, not Kodi, because only the backend knows them in every listing. In "recently added", in a search or in a smart playlist, the parent of the listing isn't the holder of the items.
 - **A holder carries the node's position below it**: the episode number below the season, the season number below the TV show, the track number below the album. So the position shows in every listing, such as "recently added", and not only in a listing of the holder's children.
@@ -153,10 +153,10 @@ Below a variant, **sources** tell where it is played from: a file, a stream, a d
 - A backend describes the one copy it plays for each item or variant. Copies that a user tells apart are variants. Different ways of delivering one copy are playback options.
 - A variant has several sources only when Kodi folds duplicates: the same content exists locally and on a server, or on two servers. Kodi then builds one source per member, each with its owner, and picks one when playback starts, by availability or by preference.
 - The parts of a stack aren't several sources. They are ordered parts of one source, and all of them are needed for one playback.
-- **A locator says which part of a source an item is**, when the item isn't the whole source. It is a start and an end time (an episode in a file that holds several episodes, a song in an audio file split by a CUE sheet), or an index, the number of a part the source itself counts (a playlist of a Blu-ray, a title of a DVD). Several items can share one source with different locators.
+- **A locator says which part of a source an item is**, when the item isn't the whole source. It is a start and an end time (an episode in a file that holds several episodes, a song in an audio file split by a CUE sheet), or an index, the number of a part the source itself counts (a playlist of a Blu-ray, a title of a DVD), or both: two episodes in one playlist of a Blu-ray have the same index and different times, which count from the start of the playlist. Several items can share one source with different locators.
 - The locator belongs to the item, not to the way the source is delivered. So it comes with the source description in the listing, and not with the playback options that resolving the source returns. Kodi gives it to the player together with the playback option it plays.
 - The player plays only the part. As for a track of a CUE sheet, playback starts at the start and stops at the end, and the time shown, seeking and the item's progress are within the part: a resume point of an episode is counted from the episode's start, not from the file's.
-- A player that can't play a part isn't used for an item with a locator. If no player can play it, Kodi doesn't play the item, rather than playing the whole source: otherwise the progress it saves would be the file's, not the item's, and would be wrong for the backend.
+- For an item with a locator, Kodi prefers a player that can play the part. If the player used can't, such as an external player or a UPnP renderer, it plays the whole source as it does today, and Kodi saves no progress for the item: that progress would be the source's, not the item's, and would be wrong for the backend.
 
 ```mermaid
 flowchart TB
@@ -426,7 +426,7 @@ A variant is a [record](#record) of its item's type, with its own reference. Wha
 | kind | file, disc image, disc folder or stream | |
 | MIME type | text, optional | tells Kodi the player before it resolves the source |
 | container | text, optional | |
-| parts | ordered list, optional | a stack: one source with several parts, all needed for one playback |
+| parts | ordered list, optional | a stack: one source with several parts, all needed for one playback; each part may have its own locator, such as a stack of Blu-ray discs that plays another playlist on each disc |
 | locator | [locator](#locator), optional | which part of the source the item is, when it isn't the whole source |
 
 For local sources the listing gives the URL. For remote sources the owner resolves it when playback starts (see [Playback paths](playback-and-listings.md#kodi-builds-the-path-the-backend-resolves-the-source)).
@@ -435,7 +435,7 @@ For local sources the listing gives the URL. For remote sources the owner resolv
 
 | Property | Value | Description |
 |---|---|---|
-| start, end | time, optional | the part of a file the item is, such as one episode of a file that holds several, or a song of a file split by a CUE sheet |
+| start, end | time, optional | the part of a file the item is, such as one episode of a file that holds several, or a song of a file split by a CUE sheet; with an index, counted from the start of the indexed part |
 | index | number, optional | the number of the part the item is, as the source counts its parts: a playlist of a Blu-ray, a title of a DVD, each in an image or a folder |
 
 ### Category
