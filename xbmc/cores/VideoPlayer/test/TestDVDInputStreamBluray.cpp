@@ -130,7 +130,7 @@ public:
   bool PlaylistIsAMenu() const { return m_menuPlaylist; }
 
   // What closing an item that played for this long makes of it
-  UpdateState Close(CFileItem& item, std::chrono::milliseconds time, bool stopped = true)
+  UpdateState CloseAfter(CFileItem& item, std::chrono::milliseconds time, bool stopped = true)
   {
     item.GetVideoInfoTag();
     bool closed{stopped};
@@ -371,12 +371,12 @@ TEST(TestDVDInputStreamBluray, AShortPlaylistThatIsTheItemIsWhatPlayed)
     stream.ChangePlaylist(24, 2min);
 
     CFileItem stopped{path, false};
-    EXPECT_EQ(NONE, stream.Close(stopped, 1min));
+    EXPECT_EQ(NONE, stream.CloseAfter(stopped, 1min));
     EXPECT_TRUE(stopped.GetProperty(KODI::ITEM::PROPERTY::STOPPED_BEFORE_END).asBoolean(false));
     EXPECT_EQ(path, stopped.GetDynPath());
 
     CFileItem finished{path, false};
-    EXPECT_EQ(FINISHED, stream.Close(finished, 2min));
+    EXPECT_EQ(FINISHED, stream.CloseAfter(finished, 2min));
   }
 }
 
@@ -390,7 +390,7 @@ TEST(TestDVDInputStreamBluray, APlaylistThatNeverStartedIsNotPlayed)
     stream.ChangePlaylist(24, duration);
 
     CFileItem item{"bluray://%2fmovies%2fFilm%2f/BDMV/PLAYLIST/00024.mpls", false};
-    EXPECT_EQ(CDVDInputStream::UpdateState::NOT_PLAYED, stream.Close(item, 0ms));
+    EXPECT_EQ(CDVDInputStream::UpdateState::NOT_PLAYED, stream.CloseAfter(item, 0ms));
     EXPECT_FALSE(item.GetProperty(KODI::ITEM::PROPERTY::NO_MAIN_TITLE).asBoolean(false));
   }
 }
@@ -404,10 +404,10 @@ TEST(TestDVDInputStreamBluray, AVeryShortPlaylistIsNotFinishedByAStopWellBeforeI
   stream.ChangePlaylist(24, 12s);
 
   CFileItem item{path, false};
-  EXPECT_EQ(NONE, stream.Close(item, 7500ms));
-  EXPECT_EQ(FINISHED, stream.Close(item, 11s));
+  EXPECT_EQ(NONE, stream.CloseAfter(item, 7500ms));
+  EXPECT_EQ(FINISHED, stream.CloseAfter(item, 11s));
   // Its time can be some way off when it ends by itself
-  EXPECT_EQ(FINISHED, stream.Close(item, 7500ms, false));
+  EXPECT_EQ(FINISHED, stream.CloseAfter(item, 7500ms, false));
 }
 
 // The trailer picked is saved as the movie's file, so that the movie plays it from then on
@@ -419,11 +419,11 @@ TEST(TestDVDInputStreamBluray, AShortPlaylistOfALibraryMovieIsNotItsMainTitle)
 
   CFileItem movie{path, false};
   movie.GetVideoInfoTag()->SetMediaType(KODI::MEDIA::TYPE::MOVIE);
-  EXPECT_EQ(CDVDInputStream::UpdateState::NOT_PLAYED, stream.Close(movie, 2min));
+  EXPECT_EQ(CDVDInputStream::UpdateState::NOT_PLAYED, stream.CloseAfter(movie, 2min));
 
   CFileItem episode{path, false};
   episode.GetVideoInfoTag()->SetMediaType(KODI::MEDIA::TYPE::EPISODE);
-  EXPECT_EQ(CDVDInputStream::UpdateState::FINISHED, stream.Close(episode, 2min));
+  EXPECT_EQ(CDVDInputStream::UpdateState::FINISHED, stream.CloseAfter(episode, 2min));
 }
 
 // A trailer picked from a movie's disc doesn't make the movie watched
@@ -436,10 +436,10 @@ TEST(TestDVDInputStreamBluray, AShortPlaylistPickedForAnItemIsNotItsMainTitle)
   CFileItem item{DISC_PATH, false};
   item.SetDynPath(path);
   item.SetProperty(KODI::ITEM::PROPERTY::UNRESOLVED_PATH, DISC_PATH);
-  EXPECT_EQ(CDVDInputStream::UpdateState::NOT_PLAYED, stream.Close(item, 2min));
+  EXPECT_EQ(CDVDInputStream::UpdateState::NOT_PLAYED, stream.CloseAfter(item, 2min));
 
   // Unless it is the one the item has already
   item.SetDynPath(path);
   item.SetProperty(KODI::ITEM::PROPERTY::UNRESOLVED_PATH, path);
-  EXPECT_EQ(CDVDInputStream::UpdateState::FINISHED, stream.Close(item, 2min));
+  EXPECT_EQ(CDVDInputStream::UpdateState::FINISHED, stream.CloseAfter(item, 2min));
 }
