@@ -8,6 +8,7 @@
 
 #include "ServiceBroker.h"
 #include "guilib/GUIComponent.h"
+#include "guilib/GUIControlGroup.h"
 #include "guilib/GUIWindow.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/test/TestGUIStubs.h"
@@ -23,6 +24,7 @@ namespace
 {
 
 constexpr int WINDOW_ID = 5000;
+constexpr int CONTROL_ID = 5001;
 
 using KODI::GUILIB::TEST::CTestGUIComponent;
 using KODI::GUILIB::TEST::CTestWinSystem;
@@ -46,7 +48,14 @@ protected:
 
   static void AddWindow()
   {
-    CServiceBroker::GetGUI()->GetWindowManager().Add(new CGUIWindow(WINDOW_ID, ""));
+    auto* window = new CGUIWindow(WINDOW_ID, "");
+    AddControl(*window);
+    CServiceBroker::GetGUI()->GetWindowManager().Add(window);
+  }
+
+  static void AddControl(CGUIWindow& window)
+  {
+    window.AddControl(new CGUIControlGroup(WINDOW_ID, CONTROL_ID, 0, 0, 10, 10));
   }
 
   // Removing the window manager's reference deletes the window
@@ -90,4 +99,48 @@ TEST_F(TestWindowExistingProxy, FollowsWindowIdToNewWindow)
   AddWindow();
 
   EXPECT_EQ(window.getProperty("key"), "");
+}
+
+TEST_F(TestWindowExistingProxy, GetControlThrowsAfterWindowIsDeleted)
+{
+  XBMCAddon::xbmcgui::Window window(WINDOW_ID);
+  ASSERT_NE(window.getControl(CONTROL_ID), nullptr);
+
+  RemoveWindow();
+
+  EXPECT_THROW(window.getControl(CONTROL_ID), XBMCAddon::xbmcgui::WindowException);
+}
+
+TEST_F(TestWindowExistingProxy, GetControlForgetsControlsOfDeletedWindow)
+{
+  XBMCAddon::xbmcgui::Window window(WINDOW_ID);
+  const XBMCAddon::xbmcgui::Control* control = window.getControl(CONTROL_ID);
+
+  RemoveWindow();
+  AddWindow();
+
+  EXPECT_NE(window.getControl(CONTROL_ID), control);
+}
+
+TEST_F(TestWindowExistingProxy, GetControlForgetsClearedControls)
+{
+  XBMCAddon::xbmcgui::Window window(WINDOW_ID);
+  const XBMCAddon::xbmcgui::Control* control = window.getControl(CONTROL_ID);
+
+  CGUIWindow* guiWindow = CServiceBroker::GetGUI()->GetWindowManager().GetWindow(WINDOW_ID);
+  guiWindow->ClearAll();
+  AddControl(*guiWindow);
+
+  EXPECT_NE(window.getControl(CONTROL_ID), control);
+}
+
+TEST_F(TestWindowExistingProxy, RemoveControlRefusesControlOfDeletedWindow)
+{
+  XBMCAddon::xbmcgui::Window window(WINDOW_ID);
+  XBMCAddon::xbmcgui::Control* control = window.getControl(CONTROL_ID);
+
+  RemoveWindow();
+  AddWindow();
+
+  EXPECT_THROW(window.removeControl(control), XBMCAddon::xbmcgui::WindowException);
 }
