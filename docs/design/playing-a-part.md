@@ -11,7 +11,7 @@
 ## Summary
 
 Some items play only a section of a file: a CUE track, an audiobook chapter, a Blu-ray playlist, an episode in a file that holds several. Today each of these reaches the player in its own way, mostly through start and end offsets on `CFileItem` that also mean "resume" or a stack position. For video files holding multiple episodes, VideoPlayer uses EDL cuts build by videodatabase info.
-This proposal adds one explicit description of such a section, `PlayPart` (start and end time, or a number such as a Blu-ray playlist), carried by the item, and lets players say whether they can play it. The first step moves the existing cases over without any change for users, stored data, Python or JSON-RPC. A second step teaches VideoPlayer to play a part by times, building on those EDL cuts, and to start a DVD at a title.
+This proposal adds one explicit description of such a section, `PlayPart` (start and end time, a number such as a Blu-ray playlist, or both), carried by the item, and lets players say whether they can play it. The first step moves the existing cases over without any change for users, stored data, Python or JSON-RPC. A second step teaches VideoPlayer to play a part by times, building on those EDL cuts, and to start a DVD at a title.
 
 ## Why
 
@@ -22,7 +22,7 @@ Some items don't play a whole file, only a section of it. Examples:
 - a Blu-ray title, which is one playlist of the disc
 - an episode in a video file that holds several episodes
 
-This document calls that section the item's **part**. A part is described either by a start and an end time, or by a number that the disc itself uses, such as the number of a Blu-ray playlist or a DVD title.
+This document calls that section the item's **part**. A part is described by a start and an end time, by a number that the disc itself uses, such as the number of a Blu-ray playlist or a DVD title, or by both, such as an episode that is one stretch of a Blu-ray playlist holding several episodes.
 
 Kodi has no single way to describe a part. Each case reaches the player in its own way:
 
@@ -47,17 +47,15 @@ Maintainers to notify: player core, music library, video library.
 ## What breaks
 
 - Code that uses `GetStartOffset()` or `GetEndOffset()` to describe a part has to use the new field instead.
+- External players and UPnP renderers keep playing the whole file of an item that is a part, but Kodi no longer saves progress for such an item, because it would be the progress of the file.
 
 ## Open questions
 
-1. Should Python add-ons be able to set an item's part (for example `ListItem.setPart()`) in the first step, or only once an add-on needs it?
-2. Where should Kodi check that a player can play an item's part: when it chooses the player (`CPlayerCoreFactory`), or when it opens the item?
-3. The video database identifies disc items by their Blu-ray playlist path. Should those paths stay as they are, with the playlist number only used for items that don't have such a path? Or should Kodi also read those paths into the new field?
-4. Are EDL cuts the right base for VideoPlayer playing a part given by times?
+None at the moment.
 
 ## Proposal
 
-**`PlayPart` describes a part.** It is a small value type in `cores/` with three optional fields: a start time, an end time, and a number. The number is the one the source itself uses for its sections, such as a Blu-ray playlist or a DVD title.
+**`PlayPart` describes a part.** It is a small value type in `cores/` with three optional fields: a start time, an end time, and a number. The number is the one the source itself uses for its sections, such as a Blu-ray playlist or a DVD title. A number and times can be set together: the times then count from the start of the playlist or title, as for an episode that is one stretch of a Blu-ray playlist. The number stays a number rather than becoming part of the path: it is the same for every source, whether a local file or an item of a library backend, and only VideoPlayer, which opens the disc, needs to know how a disc names its playlists and titles.
 
 **Each item carries its part.** `CFileItem` gets a `std::optional<PlayPart>`. It is copied and archived with the item. `IsSamePath()` compares it, so two tracks of the same audio file are different items. `m_lStartOffset` then only says where playback starts within the part: either a time, or "resume". `m_lEndOffset` and the `item_start` property are no longer used to describe a part.
 
@@ -65,19 +63,19 @@ Maintainers to notify: player core, music library, video library.
 
 **The player plays only the part.** This is how PAPlayer already plays a CUE track. Playback starts at the start of the part and stops at its end. The time shown, seeking and the saved progress all count from the start of the part. A resume point is counted from the start of the part, not from the start of the file.
 
-**Players say which parts they can play.** `IPlayer::CanPlayPart(const PlayPart&)` returns false unless a player overrides it. If the player can't play an item's part, Kodi doesn't play the item. Playing the whole file instead would be wrong, because Kodi would then save the progress of the whole file as the item's progress.
+**Players say which parts they can play.** `IPlayer::CanPlayPart(const PlayPart&)` returns false unless a player overrides it. Kodi checks it when it chooses the player (`CPlayerCoreFactory`), and prefers a player that can play the item's part. If the player used can't, such as an external player or a UPnP renderer, it plays the whole file, as it does today, and Kodi saves no progress for the item: the progress of the whole file isn't the item's progress.
 
-**First step:** `PlayPart`, the new field on `CFileItem`, and `CanPlayPart()`. CUE tracks, audiobook chapters, M3U offsets and PAPlayer move to the new field. VideoPlayer plays a Blu-ray playlist given by its number.
+**First step:** `PlayPart`, the new field on `CFileItem`, and `CanPlayPart()`. CUE tracks, audiobook chapters, M3U offsets and PAPlayer move to the new field. VideoPlayer plays a Blu-ray playlist given by its number. Disc items of the video database keep their Blu-ray playlist paths, and the number is used for items that don't have such a path, until the video database fills in parts (see "Later"). Python add-ons can't set a part yet; `ListItem.setPart()` follows once an add-on needs it.
 
 **Second step:** VideoPlayer plays a part given by times by turning it into EDL cuts, the same way it already plays an episode in a file that holds several: one cut before the start of the part, and one cut after its end. VideoPlayer already leaves cut time out of the time shown and the duration, and shifts the chapters, so the progress bar covers only the part. Cuts made from a part apply to every file, not only to local and LAN files. What still needs checking is that external subtitles, bookmarks and stream details work within the part, and that an item counts as watched based on the length of the part. VideoPlayer can also start a DVD at a title.
 
-**Later, by the video library maintainers:** the video database fills in the part of an episode in a file that holds several episodes, and of an episode on a disc. For episodes in a file, this replaces the cuts that `CMultipleEpisodeEdlParser` builds from the episode bookmarks. Where such an episode ends is already settled by that parser: at the start of the next episode in the file, or at the end of the file. What still needs a decision is how the one resume point that the episodes of a file share today is split among them.
+**Later, by the video library maintainers:** the video database fills in the part of an episode in a file that holds several episodes, and of an episode on a disc. For episodes in a file, this replaces the cuts that `CMultipleEpisodeEdlParser` builds from the episode bookmarks. Where such an episode ends is already settled by that parser: at the start of the next episode in the file, or at the end of the file. How the one resume point that the episodes of a file share today is split among them is up to the video database: PR #29071 gives each version a resume point of its own, and its upgrade drops the shared one.
 
 ## Options and trade-offs
 
 - **Keep using the start and end offsets, and add a property for the end of a video part.** This is the smallest change. But it adds yet another meaning to the offsets, and every player and every caller still has to work out which meaning applies.
 - **Pass the part only in `CPlayerOptions`.** Players would get the part directly. But gapless playback (`QueueNextFile()`) doesn't receive player options, and the item needs to know its part anyway, for `IsSamePath()` and for sorting. Storing the part on the item covers all of these.
-- **Play the whole file when a player can't play the part.** Something would play. But the saved progress would belong to the whole file, and the item would look like it is the whole file. Not playing the item is clearer.
+- **Don't play an item whose part the player can't play.** No wrong progress would be saved. But external players and UPnP renderers play such items today, so users of these players would lose them. Playing the whole file without saving progress keeps them working.
 
 ## Could it be isolated?
 
@@ -96,3 +94,4 @@ Branch `feat/play-part` (not pushed yet).
 ## History
 
 - 2026-12-23: Initial proposal.
+- 2026-12-24: A part can have a number and times together. A player that can't play a part plays the whole file without saving progress, instead of not playing the item. Open questions answered.
