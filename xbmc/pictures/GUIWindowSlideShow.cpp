@@ -793,8 +793,12 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
     m_fRotate = 0.0f;
   }
 
-  if (bPlayVideo && !PlayVideo())
-      return;
+  if (bPlayVideo)
+  {
+    // The slides can be cleared while the video is opened
+    PlayVideo();
+    return;
+  }
 
   // Only the current and next pictures' clips can still play
   if (m_iMotionClipsSlide != m_iCurrentSlide)
