@@ -28,6 +28,7 @@
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
 #include "video/VideoInfoTag.h"
+#include "video/VideoManagerTypes.h"
 
 #include <chrono>
 #include <cstring>
@@ -1524,7 +1525,10 @@ CDVDInputStream::UpdateState CDVDInputStreamBluray::UpdateItemFromSavedStates(CF
   // One picked from the disc for the item is not, as it could be a trailer picked for a movie. That
   // is saved as the movie's file, so a library movie is not either.
   const std::string path{item.GetDynPath()};
-  const bool isMovie{item.HasVideoInfoTag() && item.GetVideoInfoTag()->m_type == MediaTypeMovie};
+  // The library lists a movie's extras with the media type of the movie
+  const CVideoInfoTag* tag{item.HasVideoInfoTag() ? item.GetVideoInfoTag() : nullptr};
+  const bool isMovie{tag && tag->m_type == MediaTypeMovie &&
+                     tag->GetAssetInfo().GetType() != VideoAssetType::EXTRA};
   const bool isOwnPlaylist{!isMovie && URIUtils::HasExtension(path, ".mpls") &&
                            item.GetProperty("unresolved_path").asString(path) == path};
 

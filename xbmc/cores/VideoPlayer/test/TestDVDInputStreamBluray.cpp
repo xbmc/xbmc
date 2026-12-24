@@ -11,6 +11,7 @@
 #include "media/MediaType.h"
 #include "utils/Variant.h"
 #include "video/VideoInfoTag.h"
+#include "video/VideoManagerTypes.h"
 
 #include <chrono>
 #include <cstdint>
@@ -122,6 +123,18 @@ TEST(TestDVDInputStreamBluray, AShortPlaylistOfALibraryMovieIsNotItsMainTitle)
   CFileItem episode{path, false};
   episode.GetVideoInfoTag()->m_type = MediaTypeEpisode;
   EXPECT_EQ(CDVDInputStream::UpdateState::FINISHED, stream.Close(episode, 2min));
+}
+
+// The library lists it with the media type of its movie
+TEST(TestDVDInputStreamBluray, AShortPlaylistOfALibraryMoviesExtraIsWhatPlayed)
+{
+  TestPlaylistStream stream;
+  stream.ChangePlaylist(24, 2min);
+
+  CFileItem extra{"bluray://%2fmovies%2fFilm%2f/BDMV/PLAYLIST/00024.mpls", false};
+  extra.GetVideoInfoTag()->m_type = MediaTypeMovie;
+  extra.GetVideoInfoTag()->GetAssetInfo().SetType(VideoAssetType::EXTRA);
+  EXPECT_EQ(CDVDInputStream::UpdateState::FINISHED, stream.Close(extra, 2min));
 }
 
 // A trailer picked from a movie's disc doesn't make the movie watched
