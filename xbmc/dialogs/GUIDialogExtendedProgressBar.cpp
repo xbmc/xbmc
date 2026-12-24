@@ -113,7 +113,10 @@ void CGUIDialogExtendedProgressBar::DoProcess(unsigned int currentTime,
 {
   // ahead of the dirty check, so a finished handle is seen with smartredraw too
   if (m_active)
+  {
     UpdateState(currentTime);
+    MarkDirtyRegion(DIRTY_STATE_CHILD);
+  }
 
   CGUIDialog::DoProcess(currentTime, dirtyregions);
 }
