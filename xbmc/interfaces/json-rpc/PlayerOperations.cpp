@@ -157,15 +157,6 @@ int PlayerSpeed(const CApplicationPlayer& appPlayer)
   return appPlayer.IsPausedPlayback() ? 0 : static_cast<int>(lrint(appPlayer.GetPlaySpeed()));
 }
 
-// to the web window: CApplication::OnAction() turns PLAYPAUSE into Kodi's own unmarked PLAY or PAUSE
-void SendWebPagePlayPause()
-{
-  auto action = std::make_unique<CAction>(ACTION_PLAYER_PLAYPAUSE);
-  action->SetFromInput(true);
-  CServiceBroker::GetAppMessenger()->SendMsg(TMSG_GUI_ACTION, WINDOW_FULLSCREEN_WEB, -1,
-                                             TransferToMessenger(std::move(action)));
-}
-
 } // namespace
 
 JSONRPC_STATUS CPlayerOperations::GetActivePlayers(const CVariant& parameterObject,
@@ -411,7 +402,7 @@ JSONRPC_STATUS CPlayerOperations::PlayPause(const CVariant& parameterObject, CVa
       auto& components = CServiceBroker::GetAppComponents();
       const auto appPlayer = components.GetComponent<CApplicationPlayer>();
       if (appPlayer->IsWebPlaying())
-        SendWebPagePlayPause();
+        CApplicationPlayer::SendWebPagePlayPause();
       else if (!appPlayer->CanPause())
         return FailedToExecute;
       else if (parameterObject["play"].isString())

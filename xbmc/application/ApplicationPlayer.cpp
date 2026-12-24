@@ -25,6 +25,8 @@
 #include "guilib/GUIWindowManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "messaging/ApplicationMessenger.h"
+#include "messaging/MessengerPayload.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/AdvancedSettings.h"
@@ -42,6 +44,7 @@
 
 using namespace KODI;
 using namespace std::chrono_literals;
+using KODI::MESSAGING::TransferToMessenger;
 
 std::shared_ptr<const IPlayer> CApplicationPlayer::GetInternal() const
 {
@@ -1294,6 +1297,31 @@ std::optional<WEB::WebMediaState> CApplicationPlayer::GetWebPageMedia() const
     return web->GetPageMedia();
 #endif
   return {};
+}
+
+// to the web window: CApplication::OnAction() turns PLAYPAUSE into Kodi's own unmarked PLAY or PAUSE
+void CApplicationPlayer::SendWebPagePlayPause()
+{
+  auto action = std::make_unique<CAction>(ACTION_PLAYER_PLAYPAUSE);
+  action->SetFromInput(true);
+  CServiceBroker::GetAppMessenger()->SendMsg(TMSG_GUI_ACTION, WINDOW_FULLSCREEN_WEB, -1,
+                                             TransferToMessenger(std::move(action)));
+}
+
+CApplicationPlayer::WebPageKey CApplicationPlayer::WebPageKeyFor(
+    const std::optional<WEB::WebMediaState>& page, bool playing)
+{
+  if (!page)
+    return WebPageKey::NONE;
+  return page->playing != playing ? WebPageKey::SENT : WebPageKey::KEPT;
+}
+
+CApplicationPlayer::WebPageKey CApplicationPlayer::SetWebPagePlaying(bool playing)
+{
+  const WebPageKey key = WebPageKeyFor(GetWebPageMedia(), playing);
+  if (key == WebPageKey::SENT)
+    SendWebPagePlayPause();
+  return key;
 }
 
 std::string CApplicationPlayer::GetName() const

@@ -87,6 +87,25 @@ public:
   //! page; nothing while no web player plays.
   std::optional<KODI::WEB::WebMediaState> GetWebPageMedia() const;
 
+  //! Sends the web player's page its play/pause key, as JSON-RPC's Player.PlayPause does.
+  static void SendWebPagePlayPause();
+
+  //! What SetWebPagePlaying() did.
+  enum class WebPageKey
+  {
+    NONE, //!< no web player plays
+    SENT, //!< the key went, as the page's media play other than asked
+    KEPT, //!< no key went, as the page's media play as asked
+  };
+
+  //! What SetWebPagePlaying() does for the web player's \p page and the request \p playing.
+  static WebPageKey WebPageKeyFor(const std::optional<KODI::WEB::WebMediaState>& page,
+                                  bool playing);
+
+  //! Sends the web player's page its play/pause key if the page's media play other than
+  //! \p playing asks; runs on the application thread.
+  WebPageKey SetWebPagePlaying(bool playing);
+
   /*!
    * \brief Get the name of the player in use
    * \return the player name if a player is active, otherwise it returns an empty string
