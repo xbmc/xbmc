@@ -168,6 +168,7 @@ CPVRChannelNumber CPVRChannelNumberInputHandler::GetChannelNumber() const
 
 bool CPVRChannelNumberInputHandler::HasChannelNumber() const
 {
+  std::unique_lock lock(m_mutex);
   return !m_inputBuffer.empty();
 }
 
