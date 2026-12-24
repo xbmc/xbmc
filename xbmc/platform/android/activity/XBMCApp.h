@@ -104,6 +104,7 @@ public:
   // IAnnouncer IF
   void OnInputEvent(const ANNOUNCEMENT::InputEvent& event) override;
   void OnPlayerEvent(const ANNOUNCEMENT::PlayerEvent& event) override;
+  void OnWebPageEvent(const ANNOUNCEMENT::WebPageEvent& event) override;
   void OnInfoEvent(const ANNOUNCEMENT::InfoEvent& event) override;
 
   void onReceive(CJNIIntent intent) override;
