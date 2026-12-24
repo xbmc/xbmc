@@ -99,6 +99,16 @@ bool IsAutoPlayNextItem(const std::string& content);
   */
 bool IsPlotHidden(const CVideoInfoTag& tag);
 
+/*! \brief Whether the user may mark \p item watched or, with \p watched false, unwatched.
+  \param item [in] the item to check
+  \param watched [in] the watched state to change to
+  */
+bool CanMarkWatched(const CFileItem& item, bool watched);
+
+/*! \brief Whether the user may reset the resume point of \p item.
+  */
+bool CanResetResumePoint(const CFileItem& item);
+
 /*!
  \brief Set the episode count properties of a show or season item.
  \param item The show or season

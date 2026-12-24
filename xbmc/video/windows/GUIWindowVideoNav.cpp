@@ -57,6 +57,7 @@
 #include "video/VideoInfoScanner.h"
 #include "video/VideoLibrary.h"
 #include "video/VideoLibraryQueue.h"
+#include "video/VideoUtils.h"
 #include "video/dialogs/GUIDialogVideoInfo.h"
 #include "video/jobs/VideoLibraryRefreshingSourceJob.h"
 #include "view/GUIViewState.h"
@@ -107,7 +108,9 @@ bool CGUIWindowVideoNav::OnAction(const CAction &action)
 
     if (pItem && pItem->HasVideoInfoTag())
     {
-      CVideoLibraryQueue::GetInstance().MarkAsWatched(pItem, pItem->GetVideoInfoTag()->GetPlayCount() == 0);
+      const bool watched = pItem->GetVideoInfoTag()->GetPlayCount() == 0;
+      if (VIDEO::UTILS::CanMarkWatched(*pItem, watched))
+        CVideoLibraryQueue::GetInstance().MarkAsWatched(pItem, watched);
       return true;
     }
   }
