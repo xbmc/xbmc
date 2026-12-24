@@ -11,6 +11,7 @@
 #include "guilib/GUIWindow.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/test/TestGUIStubs.h"
+#include "interfaces/legacy/Control.h"
 #include "interfaces/legacy/Window.h"
 #include "interfaces/legacy/WindowException.h"
 
@@ -67,6 +68,17 @@ TEST_F(TestWindowExistingProxy, ThrowsAfterWindowIsDeleted)
   RemoveWindow();
 
   EXPECT_THROW(window.getProperty("key"), XBMCAddon::xbmcgui::WindowException);
+}
+
+TEST_F(TestWindowExistingProxy, FailedAddControlLeavesControlUnused)
+{
+  XBMCAddon::xbmcgui::Window window(WINDOW_ID);
+  XBMCAddon::xbmcgui::ControlLabel label(0, 0, 100, 20, "label");
+
+  RemoveWindow();
+
+  EXPECT_THROW(window.addControl(&label), XBMCAddon::xbmcgui::WindowException);
+  EXPECT_EQ(label.getId(), 0);
 }
 
 TEST_F(TestWindowExistingProxy, FollowsWindowIdToNewWindow)
