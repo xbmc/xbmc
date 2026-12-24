@@ -302,6 +302,36 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryUsesDestinationSeparators)
   EXPECT_DOUBLE_EQ(135.5, resume.timeInSeconds);
 }
 
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryFollowsLocalPathSubstitutions)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string shown{Folder(m_root, "New", false)};
+  const std::string local{Folder(m_root, "USB")};
+  const std::string movie{File(Folder(local, "Series"), "Movie.mkv")};
+  const std::string target{Folder(shown, "Series", false) + "Movie.mkv"};
+  MarkPlayed(Folder(source, "Series", false) + "Movie.mkv", 2);
+
+  auto& substitutions =
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_pathSubstitutions;
+  substitutions.emplace_back(shown, local);
+  const auto plan{m_db.PreviewPlaybackHistory(source, shown)};
+  substitutions.back().second = "smb://server/videos/";
+  const auto network{m_db.PreviewPlaybackHistory(source, shown)};
+  const bool restoredToShare{plan && m_db.RestorePlaybackHistory(*plan)};
+  substitutions.back().second = local;
+  const bool restored{plan && m_db.RestorePlaybackHistory(*plan)};
+  substitutions.pop_back();
+
+  ASSERT_TRUE(network);
+  EXPECT_EQ(1u, network->skipped);
+  EXPECT_FALSE(restoredToShare);
+  ASSERT_TRUE(plan);
+  EXPECT_TRUE(plan->matches.contains(target));
+  EXPECT_TRUE(restored);
+  EXPECT_EQ(2, m_db.GetPlayCount(target));
+  EXPECT_EQ(0, m_db.GetPlayCount(movie));
+}
+
 TEST_F(TestVideoDatabase, RestorePlaybackHistoryBeyondWindowsMaxPath)
 {
   const std::string source{Folder(m_root, "Old", false)};

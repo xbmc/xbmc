@@ -84,8 +84,14 @@ public:
         return false;
 
       auto [it, inserted] = m_entries.try_emplace(folder);
-      if (inserted && !List(folder, it->second, cancelled))
-        return false;
+      if (inserted)
+      {
+        // Follow local substitutions for the listing, but keep the Files path in the database.
+        const std::string path{URIUtils::SubstitutePath(folder)};
+        if (CVideoDatabase::IsPlaybackHistoryFolder(path) &&
+            !List(URIUtils::AppendSlash(path), it->second, cancelled))
+          return false;
+      }
 
       const auto found{it->second.find(name)};
       if (found == it->second.end())
@@ -110,7 +116,7 @@ public:
 private:
   using Entries = std::map<std::string, bool, std::less<>>;
 
-  // Skip symbolic links because they can lead outside the selected folder.
+  // Skip symbolic links and Windows junctions because they can lead outside the selected folder.
   // A missing name is a skip. An incomplete listing must abort the whole operation.
   static bool List(const std::string& folder,
                    Entries& entries,
