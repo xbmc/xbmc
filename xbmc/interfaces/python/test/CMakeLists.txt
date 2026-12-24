@@ -1,6 +1,7 @@
 if(TARGET ${APP_NAME_LC}::Python)
   set(SOURCES TestPythonBindings.cpp
               TestWindowControls.cpp
+              TestWindowExistingProxy.cpp
               TestWindowGetControl.cpp)
 
   core_add_test_library(python_test)
