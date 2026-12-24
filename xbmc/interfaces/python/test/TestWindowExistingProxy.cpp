@@ -134,6 +134,33 @@ TEST_F(TestWindowExistingProxy, GetControlForgetsClearedControls)
   EXPECT_NE(window.getControl(CONTROL_ID), control);
 }
 
+TEST_F(TestWindowExistingProxy, GetControlThrowsAfterControlIsDeleted)
+{
+  XBMCAddon::xbmcgui::Window window(WINDOW_ID);
+  ASSERT_NE(window.getControl(CONTROL_ID), nullptr);
+
+  CGUIWindow* guiWindow = CServiceBroker::GetGUI()->GetWindowManager().GetWindow(WINDOW_ID);
+  const CGUIControl* guiControl = guiWindow->GetControl(CONTROL_ID);
+  guiWindow->RemoveControl(guiControl);
+  delete guiControl;
+
+  EXPECT_THROW(window.getControl(CONTROL_ID), XBMCAddon::xbmcgui::WindowException);
+}
+
+TEST_F(TestWindowExistingProxy, GetControlForgetsReplacedControl)
+{
+  XBMCAddon::xbmcgui::Window window(WINDOW_ID);
+  const XBMCAddon::xbmcgui::Control* control = window.getControl(CONTROL_ID);
+
+  CGUIWindow* guiWindow = CServiceBroker::GetGUI()->GetWindowManager().GetWindow(WINDOW_ID);
+  // kept until the new control exists, so that the two cannot share an address
+  const std::unique_ptr<const CGUIControl> removed(guiWindow->GetControl(CONTROL_ID));
+  guiWindow->RemoveControl(removed.get());
+  AddControl(*guiWindow);
+
+  EXPECT_NE(window.getControl(CONTROL_ID), control);
+}
+
 TEST_F(TestWindowExistingProxy, RemoveControlRefusesControlOfDeletedWindow)
 {
   XBMCAddon::xbmcgui::Window window(WINDOW_ID);

@@ -269,6 +269,7 @@ namespace XBMCAddon
       MaybeLock lock(gc);
 
       const uint32_t generation = ref(window)->GetControlsGeneration();
+      const CGUIControl* current = existingWindow ? ref(window)->GetControl(iControlId) : nullptr;
 
       // find in window vector first!!!
       // this saves us from creating a complete new control
@@ -276,9 +277,11 @@ namespace XBMCAddon
       while (it != vecControls.end())
       {
         AddonClass::Ref<Control> control = (*it);
-        // an existing window can have replaced the controls it had when this one was found
+        // an existing window can have deleted or replaced the control since this one was found
         if (control->iControlId == iControlId &&
-            (!existingWindow || control->m_controlsGeneration == generation))
+            (!existingWindow || (current && control->m_controlsGeneration == generation &&
+                                 control->pGUIControl == current &&
+                                 control->m_controlType == current->GetControlType())))
         {
           return control.get();
         } else ++it;
@@ -387,6 +390,7 @@ namespace XBMCAddon
       pControl->iControlId = pGUIControl->GetID();
       pControl->iParentId = iWindowId;
       pControl->m_controlsGeneration = generation;
+      pControl->m_controlType = pGUIControl->GetControlType();
       pControl->dwHeight = (int)pGUIControl->GetHeight();
       pControl->dwWidth = (int)pGUIControl->GetWidth();
       pControl->dwPosX = (int)pGUIControl->GetXPosition();
@@ -777,6 +781,7 @@ namespace XBMCAddon
         pControl->iControlId = controlId;
 
         pControl->Create();
+        pControl->m_controlType = pControl->pGUIControl->GetControlType();
 
         // set default navigation for control
         pControl->iControlUp = pControl->iControlId;
