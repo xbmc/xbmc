@@ -1778,7 +1778,7 @@ void CGUIWindowSlideShow::RunSlideShow(const std::string& strPath,
   // stop any video
   const auto& components = CServiceBroker::GetAppComponents();
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-  if (appPlayer->IsPlayingVideo())
+  if (appPlayer->IsPlayingVideo() || appPlayer->HasNextVideo())
     g_application.StopPlaying();
 
   // It plays again as the slideshow is started, as does one that was stopped before

@@ -173,6 +173,13 @@ void CJNIXBMCMediaSession::OnStopRequested()
   if (appPlayer->IsPlaying())
     CServiceBroker::GetAppMessenger()->PostMsg(TMSG_GUI_ACTION, WINDOW_INVALID, -1,
                                                static_cast<void*>(new CAction(ACTION_STOP)));
+  else
+  {
+    // Only the application's thread can tell whether a file waits to be played
+    static KODI::MESSAGING::ThreadMessageCallback stopWaiting{
+        [](void*) { g_application.StopPlaying(); }, nullptr};
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &stopWaiting);
+  }
 }
 
 void CJNIXBMCMediaSession::OnSeekRequested(int64_t pos)

@@ -406,7 +406,7 @@ void CApplicationMessageHandling::OnApplicationMessage(MESSAGING::ThreadMessage*
       CSlideShowDelegator& slideShow = CServiceBroker::GetSlideShowDelegator();
 
       // stop playing file
-      if (appPlayer->IsPlayingVideo())
+      if (appPlayer->IsPlayingVideo() || appPlayer->HasNextVideo())
         m_app.StopPlaying();
 
       if (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == WINDOW_FULLSCREEN_VIDEO)
@@ -455,7 +455,7 @@ void CApplicationMessageHandling::OnApplicationMessage(MESSAGING::ThreadMessage*
     {
       CSlideShowDelegator& slideShow = CServiceBroker::GetSlideShowDelegator();
 
-      if (appPlayer->IsPlayingVideo())
+      if (appPlayer->IsPlayingVideo() || appPlayer->HasNextVideo())
         m_app.StopPlaying();
 
       slideShow.Reset();

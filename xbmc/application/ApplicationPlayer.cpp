@@ -184,6 +184,11 @@ void CApplicationPlayer::OpenNext(const CPlayerCoreFactory &factory)
     OpenFile(*next.pItem, next.options, factory, next.playerName, *next.callback);
 }
 
+bool CApplicationPlayer::HasNextVideo() const
+{
+  return m_nextItem.pItem && VIDEO::IsVideo(*m_nextItem.pItem);
+}
+
 bool CApplicationPlayer::HasPlayer() const
 {
   std::shared_ptr<const IPlayer> player = GetInternal();
