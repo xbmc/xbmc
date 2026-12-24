@@ -68,16 +68,27 @@ namespace XBMCAddon
      */
     class ProxyExistingWindowInterceptor : public InterceptorBase
     {
-      CGUIWindow* cguiwindow;
+      int m_windowId;
 
     public:
-      inline ProxyExistingWindowInterceptor(CGUIWindow* window) :
-        cguiwindow(window) { XBMC_TRACE; }
+      inline explicit ProxyExistingWindowInterceptor(int windowId) : m_windowId(windowId)
+      {
+        XBMC_TRACE;
+      }
 
       CGUIWindow* get() override;
     };
 
-    CGUIWindow* ProxyExistingWindowInterceptor::get() { XBMC_TRACE; return cguiwindow; }
+    CGUIWindow* ProxyExistingWindowInterceptor::get()
+    {
+      XBMC_TRACE;
+      // The window manager owns the window and may have deleted it since the proxy was created
+      CGUIWindow* window = CServiceBroker::GetGUI()->GetWindowManager().GetWindow(m_windowId);
+      if (!window)
+        throw WindowException("Window id does not exist");
+
+      return window;
+    }
 
     Window::Window(bool discrim):
       window(NULL),
@@ -109,11 +120,10 @@ namespace XBMCAddon
       {
         // user specified window id, use this one if it exists
         // It is not possible to capture key presses or button presses
-        CGUIWindow* pWindow = CServiceBroker::GetGUI()->GetWindowManager().GetWindow(existingWindowId);
-        if (!pWindow)
+        if (!CServiceBroker::GetGUI()->GetWindowManager().GetWindow(existingWindowId))
           throw WindowException("Window id does not exist");
 
-        setWindow(new ProxyExistingWindowInterceptor(pWindow));
+        setWindow(new ProxyExistingWindowInterceptor(existingWindowId));
       }
     }
 
