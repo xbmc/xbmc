@@ -9547,7 +9547,7 @@ msgstr ""
 
 #: xbmc/video/windows/GUIWindowVideoNav.cpp
 msgctxt "#16110"
-msgid "No playback history was found in another local folder."
+msgid "No playback history was found in a separate local folder. The old and new folders cannot contain one another."
 msgstr ""
 
 #. The old and new folders, followed by counts of matches, skipped files and conflicts with existing playback history.

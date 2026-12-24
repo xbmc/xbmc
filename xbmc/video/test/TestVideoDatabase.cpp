@@ -278,6 +278,30 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryUsesLiteralNamesAndCopiesOnlyRes
   EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM bookmark WHERE timeInSeconds=15"));
 }
 
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryUsesDestinationSeparators)
+{
+  const std::string destination{Folder(m_root, "New")};
+  const std::string source{URIUtils::IsDOSPath(destination) ? "/storage/old/" : "D:\\Old\\"};
+  const std::string oldSeries{Folder(source, "Series", false)};
+  const std::string series{Folder(destination, "Series")};
+  const std::string movie{File(series, "Movie.mkv")};
+  const std::string played{File(series, "Played.mkv")};
+  MarkPlayed(oldSeries + "Movie.mkv", 2, 135.5);
+  MarkPlayed(oldSeries + "Played.mkv", 1);
+  MarkPlayed(played, 4);
+
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  EXPECT_EQ(1u, plan->conflicts);
+  ASSERT_TRUE(plan->matches.contains(movie));
+  ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_EQ(2, m_db.GetPlayCount(movie));
+  EXPECT_EQ(4, m_db.GetPlayCount(played));
+  CBookmark resume;
+  ASSERT_TRUE(m_db.GetResumeBookMark(movie, resume));
+  EXPECT_DOUBLE_EQ(135.5, resume.timeInSeconds);
+}
+
 TEST_F(TestVideoDatabase, RestorePlaybackHistoryBeyondWindowsMaxPath)
 {
   const std::string source{Folder(m_root, "Old", false)};
@@ -392,6 +416,7 @@ TEST_F(TestVideoDatabase, CancellingPlaybackHistoryAtPreviewLeavesNoRows)
   EXPECT_EQ(2, m_db.GetPlayCount(source + "Movie.mkv"));
   EXPECT_FALSE(m_db.PreviewPlaybackHistory(source, source));
   EXPECT_FALSE(m_db.PreviewPlaybackHistory(source, Folder(source, "Child", false)));
+  EXPECT_FALSE(m_db.PreviewPlaybackHistory(Folder(source, "Child", false), source));
 }
 
 TEST_F(TestVideoDatabase, RestorePlaybackHistoryProtectsLibraryAndExistingState)

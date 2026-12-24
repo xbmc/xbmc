@@ -23,9 +23,11 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #ifdef TARGET_WINDOWS
+#include "platform/win32/CharsetConverter.h"
 #include "platform/win32/WIN32Util.h"
 #endif
 
@@ -155,8 +157,14 @@ private:
       const auto status{entry.symlink_status()};
       if (fs::is_directory(status) || fs::is_regular_file(status))
       {
-        const auto name{entry.path().filename().u8string()};
-        entries.emplace(reinterpret_cast<const char*>(name.c_str()), fs::is_directory(status));
+#ifdef TARGET_WINDOWS
+        // Like the Files view, skip names that cannot be converted to UTF-8.
+        auto name{KODI::PLATFORM::WINDOWS::FromW(entry.path().filename().native())};
+#else
+        auto name{entry.path().filename().string()};
+#endif
+        if (!name.empty())
+          entries.emplace(std::move(name), fs::is_directory(status));
       }
     }
     return true;
@@ -250,6 +258,8 @@ std::optional<CVideoDatabase::PlaybackHistoryPlan> CVideoDatabase::MatchPlayback
   // Neither the path/name pair nor the resume bookmark is unique in the schema.
   std::map<std::string, int> candidates;
   std::set<std::string> unsupported;
+  const bool sourceDOS{URIUtils::IsDOSPath(source)};
+  const bool destinationDOS{URIUtils::IsDOSPath(destination)};
   for (; !rows->eof(); rows->next())
   {
     if (cancelled && cancelled())
@@ -261,15 +271,23 @@ std::optional<CVideoDatabase::PlaybackHistoryPlan> CVideoDatabase::MatchPlayback
       continue;
 
     const int id{rows->fv(3).get_asInt() && !rows->fv(4).get_asInt() ? rows->fv(2).get_asInt() : 0};
-    // A stack stores its whole URL as the file name, including all member paths.
-    if (name.find_first_of("/\\") != std::string::npos)
+    // Stacks store whole URLs. A literal POSIX backslash cannot be part of a Windows folder name.
+    if (name.find_first_of("/\\") != std::string::npos ||
+        (destinationDOS && !sourceDOS && path.find('\\', source.size()) != std::string::npos))
     {
       if (id)
         unsupported.insert(path + name);
       continue;
     }
 
-    auto [it, inserted] = candidates.emplace(path.substr(source.size()) + name, id);
+    // Use the destination's separators before checking for duplicate paths and existing history.
+    std::string relative{path.substr(source.size()) + name};
+    if (destinationDOS)
+      StringUtils::Replace(relative, '/', '\\');
+    else if (sourceDOS)
+      StringUtils::Replace(relative, '\\', '/');
+
+    auto [it, inserted] = candidates.emplace(std::move(relative), id);
     if (!inserted && (it->second || id))
       it->second = -1;
   }
