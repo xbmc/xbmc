@@ -18,6 +18,9 @@
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
 #include "messaging/ApplicationMessenger.h"
+#include "web/WebTypes.h"
+
+#include <optional>
 
 #include <androidjni/Context.h>
 #include <androidjni/KeyEvent.h>
@@ -26,6 +29,22 @@
 using namespace jni;
 
 static std::string s_className = std::string(CCompileInfo::GetClass()) + "/XBMCMediaSession";
+
+namespace
+{
+void PlayWebPage(void*)
+{
+  CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->SetWebPagePlaying(true);
+}
+
+void PauseWebPage(void*)
+{
+  CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->SetWebPagePlaying(false);
+}
+
+KODI::MESSAGING::ThreadMessageCallback playWebPage{PlayWebPage, nullptr};
+KODI::MESSAGING::ThreadMessageCallback pauseWebPage{PauseWebPage, nullptr};
+} // unnamed namespace
 
 CJNIXBMCMediaSession::CJNIXBMCMediaSession()
   : CJNIBase(s_className)
@@ -105,6 +124,12 @@ void CJNIXBMCMediaSession::OnPlayRequested()
 {
   const auto& components = CServiceBroker::GetAppComponents();
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
+  if (appPlayer->GetWebPageMedia())
+  {
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &playWebPage);
+    return;
+  }
+
   if (appPlayer->IsPlaying())
   {
     if (appPlayer->IsPaused())
@@ -117,6 +142,12 @@ void CJNIXBMCMediaSession::OnPauseRequested()
 {
   const auto& components = CServiceBroker::GetAppComponents();
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
+  if (appPlayer->GetWebPageMedia())
+  {
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &pauseWebPage);
+    return;
+  }
+
   if (appPlayer->IsPlaying())
   {
     if (!appPlayer->IsPaused())
