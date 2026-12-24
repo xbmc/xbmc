@@ -10,6 +10,7 @@
 
 #include "TeletextDefines.h"
 #include "guilib/GUITexture.h"
+#include "threads/SystemClock.h"
 #include "utils/ColorUtils.h"
 
 // stuff for freetype
@@ -68,6 +69,8 @@ private:
   void PageInput(int Number);
   void GetNextPageOne(bool up);
   void GetNextSubPage(int offset);
+  void ShowSubtitleDelay();
+  void RenderSubtitleDelayText();
   bool IsSubtitlePage(int pageNumber) const;
   void SwitchZoomMode();
   void SwitchTranspMode();
@@ -223,6 +226,7 @@ private:
   unsigned int m_SubtitleFlushGeneration{0};
   int m_SubtitleCachePage{-1};
   bool m_KeyPageUpdate{false}; // page update requested by a key press
+  XbmcThreads::EndTime<> m_DelayTextTimer; // keeps the subtitle delay text on screen
   bool m_PageShown{false}; // selected page shown
   int m_ShownNationalSubset{NAT_DEFAULT}; // character set of the on-screen page
 };
