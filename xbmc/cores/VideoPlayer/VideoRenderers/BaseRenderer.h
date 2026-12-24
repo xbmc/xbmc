@@ -73,6 +73,11 @@ public:
   //! SurfaceView, the Amlogic video layer. Such a renderer must produce its
   //! own capture frame; every other renderer is served by reading the framebuffer.
   virtual bool VideoBypassesFramebuffer() { return !IsGuiLayer(); }
+
+  //! \brief Whether a part of the frame can be drawn. Without that a measured picture is never
+  //! fitted to the screen. Stretch to fill still judges its limit on it.
+  virtual bool CanCropSource() const { return true; }
+
   //! \brief Render this renderer's video frame for screencap into result.
   //! Overridden by renderers whose VideoBypassesFramebuffer() is true.
   //! Default: capture unavailable.
