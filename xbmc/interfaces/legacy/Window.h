@@ -197,6 +197,7 @@ namespace XBMCAddon
       int iWindowId = -1;
 
       std::vector<AddonClass::Ref<Control> > vecControls;
+      std::vector<AddonClass::Ref<Control>> m_unloadedControls;
       int iOldWindowId = 0;
       int iCurrentControlId = 3000;
       bool bModal = false;
@@ -259,6 +260,7 @@ namespace XBMCAddon
       SWIGHIDDENVIRTUAL bool    OnAction(const CAction &action);
       SWIGHIDDENVIRTUAL bool    OnBack(int actionId);
       SWIGHIDDENVIRTUAL void    OnDeinitWindow(int nextWindowID);
+      SWIGHIDDENVIRTUAL void OnWindowUnload();
 
       SWIGHIDDENVIRTUAL bool IsDialogRunning() const
       {
