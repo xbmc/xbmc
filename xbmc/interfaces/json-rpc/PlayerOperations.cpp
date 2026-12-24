@@ -61,6 +61,7 @@
 #include "video/VideoDatabase.h"
 #include "video/VideoFileItemClassify.h"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <tuple>
@@ -85,6 +86,15 @@ void AppendSubtitleStreamFlagsAsBooleans(CVariant& list, StreamFlags flags)
   list["isdefault"] = ((flags & StreamFlags::FLAG_DEFAULT) != 0);
   list["isforced"] = ((flags & StreamFlags::FLAG_FORCED) != 0);
   list["isimpaired"] = ((flags & StreamFlags::FLAG_HEARING_IMPAIRED) != 0);
+}
+
+//! Runs \p work on the application's thread and waits for it. The slideshow window changes its
+//! slides there without a lock.
+void RunOnAppThread(std::function<void()> work)
+{
+  KODI::MESSAGING::ThreadMessageCallback callback{
+      [](void* userptr) { (*static_cast<std::function<void()>*>(userptr))(); }, &work};
+  CServiceBroker::GetAppMessenger()->SendMsg(TMSG_CALLBACK, -1, -1, static_cast<void*>(&callback));
 }
 
 bool IsReachable(const CFileItem& item)
@@ -385,10 +395,23 @@ JSONRPC_STATUS CPlayerOperations::PlayPause(const CVariant& parameterObject, CVa
     case Picture:
     {
       CSlideShowDelegator& slideShow = CServiceBroker::GetSlideShowDelegator();
-      if (slideShow.IsPlaying() && (parameterObject["play"].isString() ||
-                                    (parameterObject["play"].isBoolean() &&
-                                     parameterObject["play"].asBoolean() == slideShow.IsPaused())))
-        SendSlideshowAction(ACTION_PAUSE);
+      RunOnAppThread(
+          [&slideShow, &play = parameterObject["play"]]
+          {
+            const std::shared_ptr<const CFileItem> slide{slideShow.GetCurrentSlide()};
+            if (slide && VIDEO::IsVideo(*slide))
+            {
+              // Plays one that was stopped, and is ignored while it plays. It is paused by its own
+              // player.
+              if ((play.isString() || play.asBoolean()) &&
+                  CServiceBroker::GetGUI()->GetWindowManager().IsWindowActive(WINDOW_SLIDESHOW))
+                SendSlideshowAction(ACTION_PAUSE);
+            }
+            else if (slideShow.IsPlaying() &&
+                     (play.isString() ||
+                      (play.isBoolean() && play.asBoolean() == slideShow.IsPaused())))
+              SendSlideshowAction(ACTION_PAUSE);
+          });
 
       if (slideShow.IsPlaying() && !slideShow.IsPaused())
         result["speed"] = slideShow.GetDirection();
@@ -1306,7 +1329,7 @@ JSONRPC_STATUS CPlayerOperations::SetShuffle(const CVariant& parameterObject, CV
       {
         if ((shuffle.isBoolean() && shuffle.asBoolean()) ||
             (shuffle.isString() && shuffle.asString() == "toggle"))
-          slideShow.Shuffle();
+          RunOnAppThread([&slideShow] { slideShow.Shuffle(); });
       }
       break;
     }
