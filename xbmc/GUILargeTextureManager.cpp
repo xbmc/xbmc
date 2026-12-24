@@ -13,6 +13,7 @@
 #include "commons/ilog.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/Texture.h"
+#include "imagefiles/ImageFileURL.h"
 #include "jobs/JobManager.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
@@ -25,6 +26,7 @@
 #include <cassert>
 #include <chrono>
 #include <exception>
+#include <limits>
 #include <mutex>
 
 namespace
@@ -72,13 +74,15 @@ CImageLoader::CImageLoader(const std::string& path,
                            unsigned int targetHeight,
                            CAspectRatio::AspectRatio aspectRatio,
                            bool mipmap,
-                           const bool useCache)
+                           const bool useCache,
+                           const bool decodeVideo)
   : m_path(path),
     m_texture(nullptr),
     m_targetWidth(targetWidth),
     m_targetHeight(targetHeight),
     m_aspectRatio(aspectRatio),
-    m_mipmap(mipmap)
+    m_mipmap(mipmap),
+    m_decodeVideo(decodeVideo)
 {
   m_use_cache = useCache;
 
@@ -101,7 +105,11 @@ bool CImageLoader::DoWork()
   if (texturePath.empty())
     return false;
 
-  if (m_use_cache)
+  // Reading a video thumbnail decodes and caches it anyway, so it always goes through the cache
+  const bool isVideo = IMAGE_FILES::CImageFileURL(texturePath).GetSpecialType() == "video";
+  const bool useCache = m_use_cache || isVideo;
+
+  if (useCache)
     loadPath = CServiceBroker::GetTextureCache()->CheckCachedImage(texturePath, needsChecking);
   else
     loadPath = texturePath;
@@ -136,8 +144,25 @@ bool CImageLoader::DoWork()
     CLog::Log(LOGERROR, "{} - Direct texture file loading failed for {}", __FUNCTION__, loadPath);
   }
 
-  if (!m_use_cache)
+  if (!useCache)
     return false; // We're done
+
+  if (isVideo && !m_decodeVideo)
+  {
+    m_needsVideoDecode = true;
+    return false;
+  }
+
+  // A decode can't be stopped once it has started, so the next one waits for it even if the image
+  // it was for is gone
+  static CCriticalSection videoDecodeSection;
+  std::unique_lock videoLock(videoDecodeSection, std::defer_lock);
+  if (isVideo)
+  {
+    videoLock.lock();
+    if (ShouldCancel(0, 0))
+      return false;
+  }
 
   // not in our texture cache or it failed to load from it, so try and load directly and then cache the result
   CServiceBroker::GetTextureCache()->CacheImage(texturePath, &m_texture, nullptr, m_targetWidth,
@@ -217,7 +242,19 @@ void CGUILargeTextureManager::CLargeTexture::SetTexture(std::unique_ptr<CTexture
   }
 }
 
-CGUILargeTextureManager::CGUILargeTextureManager() = default;
+void CGUILargeTextureManager::CLoaderQueue::OnJobComplete(unsigned int jobID,
+                                                          bool success,
+                                                          CJob* job)
+{
+  m_manager.OnLoaderComplete(static_cast<CImageLoader*>(job));
+  CJobQueue::OnJobComplete(jobID, success, job);
+}
+
+CGUILargeTextureManager::CGUILargeTextureManager()
+  : m_loaders(*this, std::numeric_limits<unsigned int>::max()),
+    m_videoDecoder(*this, 1)
+{
+}
 
 CGUILargeTextureManager::~CGUILargeTextureManager() = default;
 
@@ -349,14 +386,15 @@ void CGUILargeTextureManager::ReleaseImage(const std::string& path,
   }
   for (queueIterator it = m_queued.begin(); it != m_queued.end(); ++it)
   {
-    unsigned int id = it->first;
+    const CImageLoader* loader = it->first;
     CLargeTexture *image = it->second;
     if (image->GetPath() == path && image->GetTargetWidth() == width &&
         image->GetTargetHeight() == height && image->GetAspectRatio() == aspectRatio &&
         image->GetMipmap() == mipmap && image->DecrRef(true))
     {
       // cancel this job
-      CServiceBroker::GetJobManager()->CancelJob(id);
+      m_loaders.CancelJob(loader);
+      m_videoDecoder.CancelJob(loader);
       m_queued.erase(it);
       return;
     }
@@ -389,27 +427,32 @@ void CGUILargeTextureManager::QueueImage(const std::string& path,
 
   // queue the item
   CLargeTexture* image = new CLargeTexture(path, width, height, aspectRatio, mipmap);
-  unsigned int jobID = CServiceBroker::GetJobManager()->AddJob(
-      new CImageLoader(path, width, height, aspectRatio, mipmap, useCache), this,
-      CJob::PRIORITY_NORMAL);
-  m_queued.emplace_back(jobID, image);
+  auto* loader = new CImageLoader(path, width, height, aspectRatio, mipmap, useCache);
+  m_queued.emplace_back(loader, image);
+  m_loaders.AddJob(loader);
 }
 
-void CGUILargeTextureManager::OnJobComplete(unsigned int jobID, bool success, CJob *job)
+void CGUILargeTextureManager::OnLoaderComplete(CImageLoader* loader)
 {
-  // see if we still have this job id
+  // see if we still want this image
   std::unique_lock lock(m_listSection);
-  for (queueIterator it = m_queued.begin(); it != m_queued.end(); ++it)
+  const auto it =
+      std::ranges::find_if(m_queued, [loader](const auto& job) { return job.first == loader; });
+  if (it == m_queued.end())
+    return;
+
+  CLargeTexture* image = it->second;
+  if (loader->NeedsVideoDecode())
   {
-    if (it->first == jobID)
-    { // found our job
-      CImageLoader *loader = static_cast<CImageLoader*>(job);
-      CLargeTexture *image = it->second;
-      image->SetTexture(std::move(loader->m_texture));
-      loader->m_texture = NULL; // we want to keep the texture, and jobs are auto-deleted.
-      m_queued.erase(it);
-      m_allocated.push_back(image);
-      return;
-    }
+    auto* decoder =
+        new CImageLoader(image->GetPath(), image->GetTargetWidth(), image->GetTargetHeight(),
+                         image->GetAspectRatio(), image->GetMipmap(), true, true);
+    it->first = decoder;
+    m_videoDecoder.AddJob(decoder);
+    return;
   }
+
+  image->SetTexture(std::move(loader->m_texture));
+  m_queued.erase(it);
+  m_allocated.push_back(image);
 }
