@@ -268,13 +268,17 @@ namespace XBMCAddon
       // lock xbmc GUI before accessing data from it
       MaybeLock lock(gc);
 
+      const uint32_t generation = ref(window)->GetControlsGeneration();
+
       // find in window vector first!!!
       // this saves us from creating a complete new control
       std::vector<AddonClass::Ref<Control> >::iterator it = vecControls.begin();
       while (it != vecControls.end())
       {
         AddonClass::Ref<Control> control = (*it);
-        if (control->iControlId == iControlId)
+        // an existing window can have replaced the controls it had when this one was found
+        if (control->iControlId == iControlId &&
+            (!existingWindow || control->m_controlsGeneration == generation))
         {
           return control.get();
         } else ++it;
@@ -382,6 +386,7 @@ namespace XBMCAddon
       pControl->pGUIControl = pGUIControl;
       pControl->iControlId = pGUIControl->GetID();
       pControl->iParentId = iWindowId;
+      pControl->m_controlsGeneration = generation;
       pControl->dwHeight = (int)pGUIControl->GetHeight();
       pControl->dwWidth = (int)pGUIControl->GetWidth();
       pControl->dwPosX = (int)pGUIControl->GetXPosition();
@@ -595,7 +600,9 @@ namespace XBMCAddon
 
       {
         MaybeLock mlock(gcontext);
-        if (pControl->iParentId != iWindowId || !ref(window)->GetControl(pControl->iControlId))
+        if (pControl->iParentId != iWindowId || !ref(window)->GetControl(pControl->iControlId) ||
+            (existingWindow &&
+             pControl->m_controlsGeneration != ref(window)->GetControlsGeneration()))
           throw WindowException("Control does not exist in window");
       }
 
@@ -765,6 +772,7 @@ namespace XBMCAddon
           controlId = ++iCurrentControlId;
         while (ref(window)->GetControl(controlId));
 
+        pControl->m_controlsGeneration = ref(window)->GetControlsGeneration();
         pControl->iParentId = iWindowId;
         pControl->iControlId = controlId;
 
