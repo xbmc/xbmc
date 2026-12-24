@@ -60,7 +60,7 @@ A backend add-on declares itself in its `addon.xml`. Everything Kodi needs to kn
   <!-- the backend: what it can serve and what it supports -->
   <extension point="kodi.library.backend"
              content="movies tvshows music x-homevideos x-audiobooks x-podcasts">
-    <capability type="progress"/>
+    <capability type="progress" holders="tvshow season album"/>
     <capability type="userrating"/>
     <capability type="chooseart" upload="true"/>
     <capability type="refresh"/>
@@ -141,6 +141,7 @@ The declaration of a capability has these properties:
 | type | a capability from the table above | |
 | upload | yes or no; `chooseart` only; no unless set | the backend can store an image file the user picks from Kodi's sources and drives, so the art dialog offers "Browse". The backend reads the file through Kodi's file system and uploads it |
 | addarttype | yes or no; `chooseart` only; no unless set | the backend stores art types the user names, so the art dialog offers "Add art type" |
+| holders | item types; `progress` only; none unless set | the types of holders whose progress the backend changes as a whole, such as `tvshow season`. Marking such a holder watched or unwatched is one update of the holder, and the backend decides how to apply it to what it holds. For a holder of another type, Kodi updates the items it holds one by one |
 
 Kodi has more capabilities: sets, tags, versions, extras, linking a TV show, and scanning. They are answered for the local databases only, until they move to backends in steps of their own ([roadmap](roadmap.md), phase 5).
 
@@ -225,6 +226,12 @@ The changes that the update call carries, one optional value per thing that can 
 | sort title | text, optional | |
 
 A value that is missing stays as it is. One call carries everything that changed on one item. Relational features (sets, tags, versions) get calls of their own when they move to backends.
+
+The progress of a holder, such as a TV show, season or album, is that of the items it holds, at any depth. An update of a holder's progress (for a type the backend declared in `holders`) applies to all of them.
+- marked watched: every item that hasn't been finished gets a finish count of 1, with now as its last use
+- marked unwatched: every item's finish count becomes 0
+ 
+Either way their current positions are cleared. Kodi sends no other changes with it.
 
 ### C++: `ILibraryBackend`
 
