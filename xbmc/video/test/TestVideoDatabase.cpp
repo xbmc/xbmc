@@ -332,6 +332,42 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryFollowsLocalPathSubstitutions)
   EXPECT_EQ(0, m_db.GetPlayCount(movie));
 }
 
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryUsesThePathListedByFiles)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string first{Folder(m_root, "First", false)};
+  const std::string second{Folder(m_root, "Second", false)};
+  const std::string local{Folder(m_root, "USB")};
+  const std::string special{"special://temp/" + URIUtils::GetFileOrFolderName(m_root) + "/USB/"};
+  const std::string movie{File(local, "Movie.mkv")};
+  MarkPlayed(source + "Movie.mkv", 2);
+
+  auto& substitutions =
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_pathSubstitutions;
+  substitutions.emplace_back(first, local);
+  substitutions.emplace_back(second, local);
+  CFileItemList items;
+  EXPECT_TRUE(XFILE::CDirectory::GetDirectory(second, items, "", XFILE::DIR_FLAG_BYPASS_CACHE));
+  const auto hidden{m_db.PreviewPlaybackHistory(source, second)};
+  substitutions.pop_back();
+  substitutions.back().second = special;
+  const auto shown{m_db.PreviewPlaybackHistory(source, first)};
+  const bool restored{shown && m_db.RestorePlaybackHistory(*shown)};
+  substitutions.pop_back();
+
+  ASSERT_EQ(1, items.Size());
+  EXPECT_EQ(first + "Movie.mkv", items[0]->GetPath());
+  ASSERT_TRUE(hidden);
+  EXPECT_TRUE(hidden->matches.empty());
+  EXPECT_EQ(1u, hidden->skipped);
+  ASSERT_TRUE(shown);
+  EXPECT_TRUE(shown->matches.contains(items[0]->GetPath()));
+  EXPECT_TRUE(restored);
+  EXPECT_EQ(2, m_db.GetPlayCount(items[0]->GetPath()));
+  EXPECT_EQ(0, m_db.GetPlayCount(movie));
+  EXPECT_EQ(0, m_db.GetPlayCount(second + "Movie.mkv"));
+}
+
 TEST_F(TestVideoDatabase, RestorePlaybackHistoryBeyondWindowsMaxPath)
 {
   const std::string source{Folder(m_root, "Old", false)};
@@ -348,7 +384,7 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryBeyondWindowsMaxPath)
   EXPECT_EQ(2, m_db.GetPlayCount(movie));
 }
 
-TEST_F(TestVideoDatabase, RestorePlaybackHistoryIncludesDiscImagesAndPlaylistFiles)
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryIncludesDiscImagesPlaylistsAndSplitVideos)
 {
   const std::string source{Folder(m_root, "Old", false)};
   const std::string destination{Folder(m_root, "New")};
@@ -356,32 +392,41 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryIncludesDiscImagesAndPlaylistFil
   const std::string disc{File(destination, "Disc.iso")};
   const std::string link{File(destination, "Link.strm")};
   const std::string list{File(destination, "List.m3u")};
-  File(destination, "Feed.rss");
+  const std::string split{File(destination, "Split.mkv.001")};
+  for (const auto* name : {"Feed.rss", "Smart.xsp", "Archive.zip"})
+  {
+    File(destination, name);
+    MarkPlayed(source + name, 2);
+  }
   MarkPlayed(source + "Movie.mkv", 3);
   MarkPlayed(source + "Disc.iso", 2, 135.5);
   MarkPlayed(source + "Link.strm", 1, 251.25);
   MarkPlayed(source + "List.m3u", 2);
-  MarkPlayed(source + "Feed.rss", 2);
+  MarkPlayed(source + "Split.mkv.001", 3, 92.5);
 
   const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
   ASSERT_TRUE(plan);
-  ASSERT_EQ(4u, plan->matches.size());
+  ASSERT_EQ(5u, plan->matches.size());
   EXPECT_TRUE(plan->matches.contains(movie));
   EXPECT_TRUE(plan->matches.contains(disc));
   EXPECT_TRUE(plan->matches.contains(link));
   EXPECT_TRUE(plan->matches.contains(list));
-  EXPECT_EQ(1u, plan->skipped);
+  EXPECT_TRUE(plan->matches.contains(split));
+  EXPECT_EQ(3u, plan->skipped);
   ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
   EXPECT_EQ(3, m_db.GetPlayCount(movie));
   EXPECT_EQ(2, m_db.GetPlayCount(disc));
   EXPECT_EQ(1, m_db.GetPlayCount(link));
   EXPECT_EQ(2, m_db.GetPlayCount(list));
+  EXPECT_EQ(3, m_db.GetPlayCount(split));
   CBookmark resume;
   ASSERT_TRUE(m_db.GetResumeBookMark(disc, resume));
   EXPECT_DOUBLE_EQ(135.5, resume.timeInSeconds);
   ASSERT_TRUE(m_db.GetResumeBookMark(link, resume));
   EXPECT_DOUBLE_EQ(251.25, resume.timeInSeconds);
-  EXPECT_EQ(9, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
+  ASSERT_TRUE(m_db.GetResumeBookMark(split, resume));
+  EXPECT_DOUBLE_EQ(92.5, resume.timeInSeconds);
+  EXPECT_EQ(13, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
 }
 
 TEST_F(TestVideoDatabase, PlaybackHistoryCountsAStackOnceAsSkipped)
@@ -465,6 +510,7 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryProtectsLibraryAndExistingState)
   const int movie{AddMovie(destination + "Library.mkv")};
   ASSERT_GT(movie, 0);
   ASSERT_GT(AddMovie(source + "OldMovie.mkv"), 0);
+  ASSERT_GT(AddMovie(source + "Unplayed.mkv"), 0);
   MarkPlayed(source + "OldMovie.mkv", 4);
   File(destination, "OldMovie.mkv");
 
@@ -472,7 +518,7 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryProtectsLibraryAndExistingState)
   ASSERT_TRUE(plan);
   EXPECT_EQ(1u, plan->matches.size());
   EXPECT_EQ(3u, plan->conflicts);
-  EXPECT_EQ(1u, plan->skipped);
+  EXPECT_EQ(2u, plan->skipped);
   ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
   EXPECT_EQ(2, m_db.GetPlayCount(destination + "New.mkv"));
   EXPECT_EQ(5, m_db.GetPlayCount(destination + "Count.mkv"));
@@ -607,6 +653,30 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryRollsBackEarlierWritesOnBookmark
 }
 
 #ifdef TARGET_POSIX
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryDoesNotFollowSymbolicLinks)
+{
+  namespace fs = std::filesystem;
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string destination{Folder(m_root, "New")};
+  const std::string outside{Folder(m_root, "Other")};
+  const std::string movie{File(outside, "Movie.mkv")};
+  const std::string target{File(destination, "Movie.mkv")};
+  MarkPlayed(source + "Movie.mkv", 2);
+  MarkPlayed(source + "Linked/Movie.mkv", 3);
+  fs::create_directory_symlink(outside, destination + "Linked");
+
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  ASSERT_EQ(1u, plan->matches.size());
+  EXPECT_EQ(1u, plan->skipped);
+  fs::remove(target);
+  fs::create_symlink(movie, target);
+  EXPECT_FALSE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_EQ(2, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
+  fs::remove(target);
+  fs::remove(destination + "Linked");
+}
+
 TEST_F(TestVideoDatabase, RestorePlaybackHistoryFromOfflineAndroidVolume)
 {
   CMediaSource volume;

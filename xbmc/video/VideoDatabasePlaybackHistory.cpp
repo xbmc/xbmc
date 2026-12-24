@@ -9,6 +9,7 @@
 #include "FileItem.h"
 #include "VideoDatabase.h"
 #include "dbwrappers/dataset.h"
+#include "filesystem/SpecialProtocol.h"
 #include "playlists/PlayListFileItemClassify.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
@@ -86,8 +87,13 @@ public:
       auto [it, inserted] = m_entries.try_emplace(folder);
       if (inserted)
       {
-        // Follow local substitutions for the listing, but keep the Files path in the database.
-        const std::string path{URIUtils::SubstitutePath(folder)};
+        // Files reverses substitutions using the first matching alias.
+        const std::string opened{URIUtils::SubstitutePath(folder)};
+        if (opened != folder &&
+            URIUtils::AppendSlash(URIUtils::SubstitutePath(opened, true)) != folder)
+          return false;
+
+        const std::string path{CSpecialProtocol::TranslatePath(opened)};
         if (CVideoDatabase::IsPlaybackHistoryFolder(path) &&
             !List(URIUtils::AppendSlash(path), it->second, cancelled))
           return false;
@@ -100,10 +106,12 @@ public:
       {
         if (found->second)
           return false;
-        // Playlist files such as .strm links can have playback history of their own.
         const CFileItem item{folder + found->first, false};
-        return KODI::VIDEO::IsVideo(item) && (KODI::PLAYLIST::IsPlayList(item) ||
-                                              !item.IsFileFolder(FileFolderType::MASK_ONCLICK));
+        // Kodi treats .001 as RAR even when no add-on expands the split video.
+        const auto types{item.IsType(".001") ? FileFolderType::ONCLICK
+                                             : FileFolderType::MASK_ONCLICK};
+        return KODI::VIDEO::IsVideo(item) &&
+               (KODI::PLAYLIST::IsPlayList(item) || !item.IsFileFolder(types));
       }
       if (!found->second)
         return false;
@@ -276,7 +284,10 @@ std::optional<CVideoDatabase::PlaybackHistoryPlan> CVideoDatabase::MatchPlayback
     if (name.empty() || !path.starts_with(source))
       continue;
 
-    const int id{rows->fv(3).get_asInt() && !rows->fv(4).get_asInt() ? rows->fv(2).get_asInt() : 0};
+    // Zero means no history. A negative id counts history we cannot copy as skipped.
+    const int id{!rows->fv(3).get_asInt()  ? 0
+                 : rows->fv(4).get_asInt() ? -1
+                                           : rows->fv(2).get_asInt()};
     // Stacks store whole URLs. A literal POSIX backslash cannot be part of a Windows folder name.
     if (name.find_first_of("/\\") != std::string::npos ||
         (destinationDOS && !sourceDOS && path.find('\\', source.size()) != std::string::npos))
