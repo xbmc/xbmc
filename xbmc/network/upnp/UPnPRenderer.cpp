@@ -59,11 +59,26 @@ std::optional<WEB::WebMediaState> WebPageMedia()
   return CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->GetWebPageMedia();
 }
 
-// a web app is controlled as the paused play without media that Kodi presents it as
+// a web app's page takes its play/pause key; Kodi's play of it is a paused play without media
 bool HasWebPage()
 {
   return WebPageMedia().has_value();
 }
+
+void PlayWebPage(void*)
+{
+  auto appPlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (appPlayer->SetWebPagePlaying(true) == CApplicationPlayer::WebPageKey::KEPT)
+    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_PAUSE);
+}
+
+void PauseWebPage(void*)
+{
+  CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->SetWebPagePlaying(false);
+}
+
+KODI::MESSAGING::ThreadMessageCallback playWebPage{PlayWebPage, nullptr};
+KODI::MESSAGING::ThreadMessageCallback pauseWebPage{PauseWebPage, nullptr};
 } // unnamed namespace
 
 /*----------------------------------------------------------------------
@@ -563,9 +578,13 @@ NPT_Result CUPnPRenderer::OnPause(PLT_ActionReference& action)
         TMSG_GUI_ACTION, WINDOW_SLIDESHOW, -1,
         static_cast<void*>(new CAction(ACTION_NEXT_PICTURE)));
   }
+  else if (HasWebPage())
+  {
+    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_CALLBACK, -1, -1, &pauseWebPage);
+  }
   else
   {
-    if (GetTransportState() != "PAUSED_PLAYBACK" && !HasWebPage())
+    if (GetTransportState() != "PAUSED_PLAYBACK")
       CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_PAUSE);
   }
   return NPT_SUCCESS;
@@ -579,8 +598,14 @@ NPT_Result CUPnPRenderer::OnPlay(PLT_ActionReference& action)
   if (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == WINDOW_SLIDESHOW)
     return NPT_SUCCESS;
 
+  if (HasWebPage())
+  {
+    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_CALLBACK, -1, -1, &playWebPage);
+    return NPT_SUCCESS;
+  }
+
   const NPT_String transportState = GetTransportState();
-  if (transportState == "PAUSED_PLAYBACK" || HasWebPage())
+  if (transportState == "PAUSED_PLAYBACK")
   {
     CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_PAUSE);
   }
