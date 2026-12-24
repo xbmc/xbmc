@@ -46,4 +46,11 @@ struct SampledGeometry
 ContentGeometryRecord MakeContentGeometryRecord(const SampledGeometry& scan,
                                                 const FileIdentity& identity);
 
+//! \brief The row to store for a completed scan of a file that may have been measured before.
+//! A file that could not be read keeps the reading \p stored holds of it, which then counts as
+//! current, so the file is not measured again.
+ContentGeometryRecord MakeContentGeometryRecord(const SampledGeometry& scan,
+                                                const FileIdentity& identity,
+                                                const std::optional<ContentGeometryRecord>& stored);
+
 } // namespace KODI::VIDEO::GEOMETRY

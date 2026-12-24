@@ -64,6 +64,8 @@ struct DetectorParams
   unsigned int flatBand{12}; //!< permitted interquartile range within a bar line
   unsigned int chromaTolerance{16}; //!< permitted deviation of median Cb/Cr from neutral
   unsigned int minRunLength{4}; //!< above-threshold pixels needed to count as an overlay run
+  unsigned int maxRunGap{16}; //!< a shorter run this close to an overlay run belongs to it
+  float maxJoinedExtent{0.17f}; //!< a logo with its shorter runs spans no more of the line
   unsigned int minContentExtent{16}; //!< below this many lines the reading is degenerate
 
   //! \brief Fewer lines than this on an edge is not a bar and is discarded.
