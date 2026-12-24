@@ -14,6 +14,11 @@
 
 class CFileItem;
 
+namespace KODI::WEB
+{
+struct WebMediaState;
+}
+
 namespace UPNP
 {
 
@@ -35,6 +40,7 @@ public:
     ~CUPnPRenderer() override;
 
     void OnPlayerEvent(const ANNOUNCEMENT::PlayerEvent& event) override;
+    void OnWebPageEvent(const ANNOUNCEMENT::WebPageEvent& event) override;
     void UpdateState();
 
     // Http server handler
@@ -64,6 +70,7 @@ private:
                          const NPT_String& meta,
                          PLT_Action* action = NULL);
     NPT_Result Reset(PLT_Service* avt);
+    void SetPageState(PLT_Service* avt, const KODI::WEB::WebMediaState& page);
     NPT_String GetTransportState();
     NPT_Mutex m_state;
 };
