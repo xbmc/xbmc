@@ -1432,8 +1432,9 @@ bool CGUIDialogVideoInfo::DeleteVideoItem(const std::shared_ptr<CFileItem>& item
     if (URIUtils::IsBlurayPath(strDeletePath) || VIDEO::IsDVDFile(*item) || VIDEO::IsBDFile(*item))
       strDeletePath = URIUtils::GetDiscBase(strDeletePath);
 
-    // check if the file/directory can be deleted
-    if (CUtil::SupportsWriteFileOperations(strDeletePath))
+    // check if the file/directory can be deleted, and nothing else in the library plays from it
+    if (CUtil::SupportsWriteFileOperations(strDeletePath) &&
+        !VIDEO::LIBRARY::IsPathInUse(strDeletePath))
     {
       // HACK: stacked files need to be treated as folders in order to be deleted
       const auto deleteItem{std::make_shared<CFileItem>(strDeletePath, false)};
