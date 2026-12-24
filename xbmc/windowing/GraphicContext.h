@@ -119,6 +119,8 @@ public:
   void ResetScissors();
   const CRect &GetScissors() const;
   const CRect GetViewWindow() const;
+  //! \brief The area the interface is laid out in, in screen coordinates.
+  const CRect& GetGuiRect() const { return m_guiRect; }
   void SetViewWindow(float left, float top, float right, float bottom);
   //! \brief Confine the GUI to \p rect, empty for the whole screen. Not persisted, unlike the
   //! overscan calibration. \return whether the confinement changed

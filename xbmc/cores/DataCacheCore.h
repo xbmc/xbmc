@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 class CDataCacheCore
@@ -59,6 +60,26 @@ public:
    * @param isInterlaced Set true when the video is interlaced
    */
   void SetVideoInterlaced(bool isInterlaced);
+
+  /*!
+   * @brief Set whether the video is currently scaled by a hardware post-processor.
+   */
+  void SetVideoHwScaling(bool active);
+  bool IsVideoHwScaling();
+
+  /*!
+   * @brief Size in framebuffer pixels at which the renderer draws the whole video frame
+   */
+  struct VideoDrawSize
+  {
+    int sourceWidth{0};
+    int sourceHeight{0};
+    int width{0};
+    int height{0};
+    bool operator==(const VideoDrawSize&) const = default;
+  };
+  void SetVideoDrawSize(const VideoDrawSize& size);
+  VideoDrawSize GetVideoDrawSize();
 
   /*!
    * @brief Check if the video is interlaced from cache
@@ -246,6 +267,8 @@ protected:
     float fps;
     float dar;
     bool m_isInterlaced;
+    bool m_hwScaling{false};
+    VideoDrawSize m_drawSize;
     int liveBitRate;
     int queueLevel;
     int queueDataLevel;

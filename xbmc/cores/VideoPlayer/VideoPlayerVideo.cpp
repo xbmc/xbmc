@@ -212,6 +212,7 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint, std::unique_ptr<CDVDVid
     m_fForcedAspectRatio = static_cast<float>(hint.aspect);
   else
     m_fForcedAspectRatio = 0.0f;
+  m_processInfo.SetVideoForcedAspect(m_fForcedAspectRatio);
 
   if (m_pVideoCodec && m_pVideoCodec->Reconfigure(hint))
   {
@@ -453,6 +454,7 @@ void CVideoPlayerVideo::Process()
     {
       CLog::Log(LOGDEBUG, "CVideoPlayerVideo - CDVDMsg::VIDEO_SET_ASPECT");
       m_fForcedAspectRatio = static_cast<float>(*std::static_pointer_cast<CDVDMsgDouble>(pMsg));
+      m_processInfo.SetVideoForcedAspect(m_fForcedAspectRatio);
     }
     else if (pMsg->IsType(CDVDMsg::GENERAL_RESET))
     {

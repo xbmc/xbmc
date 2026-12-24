@@ -9,15 +9,26 @@
 #include "RendererVAAPIGLES.h"
 
 #include "../RenderFactory.h"
+#include "ServiceBroker.h"
+#include "cores/DataCacheCore.h"
 #include "cores/VideoPlayer/DVDCodecs/DVDCodecUtils.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/VAAPI.h"
+#include "guilib/GUIComponent.h"
+#include "guilib/GUIWindowManager.h"
+#include "guilib/WindowIDs.h"
+#include "rendering/MatrixGL.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
 #include "utils/EGLFence.h"
 #include "utils/GLUtils.h"
+#include "utils/MathUtils.h"
 #include "utils/log.h"
+#include "windowing/GraphicContext.h"
+#include "windowing/WinSystem.h"
 
+#include <cmath>
 #include <memory>
+#include <utility>
 
 using namespace VAAPI;
 using namespace KODI::UTILS::EGL;
@@ -83,6 +94,11 @@ CRendererVAAPIGLES::~CRendererVAAPIGLES()
 bool CRendererVAAPIGLES::Configure(const VideoPicture& picture, float fps, unsigned int orientation)
 {
   CVaapiRenderPicture *pic = dynamic_cast<CVaapiRenderPicture*>(picture.videoBuffer);
+  if (!pic)
+  {
+    CLog::Log(LOGERROR, "CRendererVAAPIGLES::Configure - videoBuffer is not a CVaapiRenderPicture");
+    return false;
+  }
   if (pic->procPic.videoSurface != VA_INVALID_ID)
     m_isVAAPIBuffer = true;
   else
@@ -114,11 +130,83 @@ bool CRendererVAAPIGLES::Configure(const VideoPicture& picture, float fps, unsig
   return CLinuxRendererGLES::Configure(picture, fps, orientation);
 }
 
+void CRendererVAAPIGLES::ReportDrawSize()
+{
+  // not for preview windows, which would make the decoder follow every GUI transition. The
+  // picture slideshow shows its clips over the whole interface area without being full screen
+  // video. Other video windows can be drawn while it is open, so check the size of this pass.
+  const auto& gfxContext = CServiceBroker::GetWinSystem()->GetGfxContext();
+  const CRect& gui = gfxContext.GetGuiRect();
+  const bool slideshow =
+      CServiceBroker::GetGUI()->GetWindowManager().IsWindowActive(WINDOW_SLIDESHOW) &&
+      std::fabs(m_viewRect.Width() - gui.Width()) < 1.0f &&
+      std::fabs(m_viewRect.Height() - gui.Height()) < 1.0f;
+  if (!gfxContext.IsFullScreenVideo() && !gfxContext.IsCalibrating() && !slideshow)
+    return;
+
+  if (m_sourceRect.IsEmpty() || m_destRect.IsEmpty())
+    return;
+
+  // Project the destination rectangle with the matrices and viewport it was drawn with. This
+  // covers whatever shaped it: view mode, calibration, stereo mode, cropping and so on.
+  GLint viewport[4];
+  glGetIntegerv(GL_VIEWPORT, viewport);
+  const auto project = [&viewport](float x, float y)
+  {
+    GLfloat winX = 0.0f;
+    GLfloat winY = 0.0f;
+    GLfloat winZ = 0.0f;
+    CMatrixGL::Project(x, y, 0.0f, glMatrixModview.Get(), glMatrixProject.Get(), viewport, &winX,
+                       &winY, &winZ);
+    return CPoint(winX, winY);
+  };
+  const CPoint origin = project(m_destRect.x1, m_destRect.y1);
+  const CPoint right = project(m_destRect.x2, m_destRect.y1);
+  const CPoint bottom = project(m_destRect.x1, m_destRect.y2);
+  float width = std::hypot(right.x - origin.x, right.y - origin.y);
+  float height = std::hypot(bottom.x - origin.x, bottom.y - origin.y);
+
+  // the destination is in screen orientation, the source in frame orientation
+  if (m_renderOrientation == 90 || m_renderOrientation == 270)
+    std::swap(width, height);
+
+  // scale up from the shown part to the whole frame, which is what VPP scales
+  width *= static_cast<float>(m_sourceWidth) / m_sourceRect.Width();
+  height *= static_cast<float>(m_sourceHeight) / m_sourceRect.Height();
+
+  CServiceBroker::GetDataCacheCore().SetVideoDrawSize(
+      {static_cast<int>(m_sourceWidth), static_cast<int>(m_sourceHeight),
+       MathUtils::round_int(static_cast<double>(width)),
+       MathUtils::round_int(static_cast<double>(height))});
+}
+
+void CRendererVAAPIGLES::AddVideoPicture(const VideoPicture& picture, int index)
+{
+  CLinuxRendererGLES::AddVideoPicture(picture, index);
+
+  // The shader guesses a missing matrix from the texture size, which hardware scaling changes.
+  // Guess from the source size instead, as the scaler does.
+  CPictureBuffer& buf = m_buffers[index];
+  if (buf.m_srcColSpace == AVCOL_SPC_UNSPECIFIED)
+    buf.m_srcColSpace =
+        (picture.iWidth > 1024 || picture.iHeight >= 600) ? AVCOL_SPC_BT709 : AVCOL_SPC_BT470BG;
+}
+
 bool CRendererVAAPIGLES::ConfigChanged(const VideoPicture& picture)
 {
   CVaapiRenderPicture *pic = dynamic_cast<CVaapiRenderPicture*>(picture.videoBuffer);
+  if (!pic)
+  {
+    CLog::Log(LOGERROR,
+              "CRendererVAAPIGLES::ConfigChanged - videoBuffer is not a CVaapiRenderPicture");
+    return false;
+  }
+
   if ((pic->procPic.videoSurface != VA_INVALID_ID && !m_isVAAPIBuffer) ||
       (pic->procPic.videoSurface == VA_INVALID_ID && m_isVAAPIBuffer))
+    return true;
+
+  if (m_isVAAPIBuffer && pic->procPic.fourcc != m_vaapiFourcc)
     return true;
 
   return false;
@@ -265,6 +353,8 @@ bool CRendererVAAPIGLES::UploadTexture(int index)
     return false;
   }
 
+  m_hwScaled = false;
+
   m_vaapiTextures[index] = m_texturePool.Get(pic, m_vaapiTextures);
   if (!m_vaapiTextures[index])
     return false;
@@ -314,12 +404,28 @@ bool CRendererVAAPIGLES::UploadTexture(int index)
     VerifyGLState();
   }
 
-  CalculateTextureSourceRects(index, 3);
+  // Adjust texture coordinates when VPP produced a resized surface.
+  m_hwScaled = (pic->procPic.outWidth != 0 && pic->procPic.outHeight != 0);
+  // Guard against an invalid source size
+  if (m_hwScaled && m_sourceWidth > 0 && m_sourceHeight > 0)
+  {
+    const CRect savedSourceRect = m_sourceRect;
+    const float scaleX = static_cast<float>(size.Width()) / m_sourceWidth;
+    const float scaleY = static_cast<float>(size.Height()) / m_sourceHeight;
+    m_sourceRect = CRect(savedSourceRect.x1 * scaleX, savedSourceRect.y1 * scaleY,
+                         savedSourceRect.x2 * scaleX, savedSourceRect.y2 * scaleY);
+    CalculateTextureSourceRects(index, 3);
+    m_sourceRect = savedSourceRect;
+  }
+  else
+    CalculateTextureSourceRects(index, 3);
   return true;
 }
 
 void CRendererVAAPIGLES::AfterRenderHook(int index)
 {
+  ReportDrawSize();
+
   if (m_fences[index])
   {
     m_fences[index]->DestroyFence();
