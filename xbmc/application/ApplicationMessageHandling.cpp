@@ -825,8 +825,10 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
 
       if (!isEpgPlaylistItem)
       {
-        if (!CServiceBroker::GetPlaylistPlayer().PlayNext(1, true))
-          m_app.GetComponent<CApplicationPlayer>()->ClosePlayer();
+        // A file that waits for this player to close is opened by PlaybackCleanup()
+        const auto appPlayer{m_app.GetComponent<CApplicationPlayer>()};
+        if (!appPlayer->HasNextItem() && !CServiceBroker::GetPlaylistPlayer().PlayNext(1, true))
+          appPlayer->ClosePlayer();
 
         m_app.PlaybackCleanup();
       }
