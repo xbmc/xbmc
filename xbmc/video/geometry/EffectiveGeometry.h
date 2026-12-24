@@ -55,6 +55,13 @@ struct GeometrySection
   std::string name;
 };
 
+//! \brief One of the distinct ratios a title contains, as it is published.
+struct ContentAspect
+{
+  std::string label;
+  std::string name;
+};
+
 //! \brief The content rectangle in force, and everything needed to interpret it.
 struct EffectiveGeometry
 {
@@ -83,17 +90,16 @@ struct EffectiveGeometry
 
   //! \brief Every geometry measured, in display space, dominant first. Empty when none was.
   std::vector<GeometrySection> sections;
-};
 
-//! \brief One of the distinct ratios a title contains, as it is published.
-struct ContentAspect
-{
-  std::string label;
-  std::string name;
+  //! \brief The ratio a live reading shows, as the section it matches when there is one. Empty
+  //! without a live reading, through a pixel ratio other than 1, through a corrected SD flag,
+  //! and when live detection never answers with one of the stored ratios.
+  ContentAspect live;
 };
 
 //! \brief The ratios a title contains, dominant first and each once. The content's own, so a
-//! variable title's envelope is not among them.
+//! variable title's envelope is not among them. EffectiveGeometry::live goes before the stored
+//! ratios.
 struct ContentAspectSet
 {
   std::vector<ContentAspect> aspects; //!< empty when nothing was measured or declared
@@ -104,7 +110,7 @@ struct ContentAspectSet
 
 const char* GeometrySourceName(GeometrySource source);
 
-//! \brief The distinct ratios \p geometry establishes, dominant first.
+//! \brief The distinct ratios \p geometry establishes, in the order of ContentAspectSet.
 ContentAspectSet ContentAspectsOf(const EffectiveGeometry& geometry);
 
 //! \brief The part of \p geometry a render path reads.

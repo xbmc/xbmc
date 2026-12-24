@@ -30,6 +30,8 @@ struct ResolvedMeasurement
   bool varies{false};
   bool stale{false};
   bool rejected{false};
+  float reading{0.0f}; //!< the measured ratio as the viewer sees it
+  ContentAspect entry; //!< what the reading resolved to
 };
 
 //! \brief A ratio's label and name, both empty when it matches no entry. Not Label() and
@@ -101,8 +103,9 @@ ResolvedMeasurement ResolveMeasurement(const GeometryInputs& inputs,
   }
 
   // The answer is the matched ratio's rectangle, centred, after pixel-aspect correction.
+  resolved.reading = AspectOf(candidate) * judgedThrough;
   const std::optional<AspectRatioEntry> entry = CAspectRatioVocabulary::Resolve(
-      AspectOf(candidate) * judgedThrough, AspectRatioUse::Detect, inputs.atRestAspect);
+      resolved.reading, AspectRatioUse::Detect, inputs.atRestAspect);
   if (!entry)
   {
     // A measurement matching no real ratio is a failed measurement, so the frame stands.
@@ -114,7 +117,39 @@ ResolvedMeasurement ResolveMeasurement(const GeometryInputs& inputs,
   resolved.upright = FitAspect(entry->ratio / judgedThrough, frame);
   resolved.source = measured;
   resolved.varies = varies;
+  resolved.entry = {entry->label, entry->name};
   return resolved;
+}
+
+//! \brief The ratio \p measurement shows. A scan and a live reading of one picture can resolve
+//! to neighbouring entries, so a stored ratio close enough names it.
+ContentAspect LiveAspect(const ResolvedMeasurement& measurement,
+                         const std::vector<GeometrySection>& sections)
+{
+  const auto stored = [&sections](float ratio)
+  {
+    const GeometrySection* match{nullptr};
+    // Wider than the gaps 1.33/1.37, 1.85/1.90 and 2.35/2.40, narrower than 1.78/1.85.
+    float closest{std::max(0.03f, CAspectRatioVocabulary::Tolerance())};
+    for (const GeometrySection& section : sections)
+    {
+      const float distance{CAspectRatioVocabulary::Distance(ratio, section.aspect)};
+      if (!section.label.empty() && distance <= closest)
+      {
+        closest = distance;
+        match = &section;
+      }
+    }
+    return match;
+  };
+
+  const float own{AspectOf(measurement.upright)};
+  if (const GeometrySection* match{stored(own)})
+    return {match->label, match->name};
+
+  ContentAspect live;
+  PublishRatio(own, live.label, live.name);
+  return live.label.empty() ? measurement.entry : live;
 }
 
 } // unnamed namespace
@@ -171,6 +206,7 @@ EffectiveGeometry ResolveEffectiveGeometry(const GeometryInputs& inputs)
   const std::vector<float> aspects{inputs.cached.HasRecord() ? inputs.cached.record.aspects
                                                              : std::vector<float>{}};
   result.sections.reserve(aspects.size());
+  bool undetectable{false};
   for (const float aspect : aspects)
   {
     GeometrySection published;
@@ -186,6 +222,8 @@ EffectiveGeometry ResolveEffectiveGeometry(const GeometryInputs& inputs)
     {
       published.aspect = aspect;
       PublishRatio(published.aspect, published.label, published.name);
+      // Live detection never answers with a ratio on no entry either.
+      undetectable = true;
     }
     published.displayRect = Rotate(FitAspect(published.aspect, frame), frame, result.orientation);
     result.sections.push_back(std::move(published));
@@ -197,6 +235,15 @@ EffectiveGeometry ResolveEffectiveGeometry(const GeometryInputs& inputs)
   result.varies = measurement.varies;
   result.stale = measurement.stale;
   result.rejected = measurement.rejected;
+  // Live detection never answers with some ratios, such as 2.76, and keeps the reading before.
+  // And what is read through a pixel ratio, which a stretching view mode sets, is not what the
+  // film was shot at. Only rounding is allowed for.
+  const bool stretched{CAspectRatioVocabulary::Distance(inputs.livePixelRatio, 1.0f) > 0.001f};
+  // A rightly flagged SD frame can pass for a wrongly flagged one, and what is stored does not
+  // tell them apart.
+  const bool corrected{inputs.liveFrameCorrection != 1.0f};
+  if (result.source == GeometrySource::Live && !undetectable && !stretched && !corrected)
+    result.live = LiveAspect(measurement, result.sections);
 
   result.detectedAspect = result.source == GeometrySource::Container ? 0.0f : AspectOf(upright);
 
@@ -253,6 +300,11 @@ ContentAspectSet ContentAspectsOf(const EffectiveGeometry& geometry)
   // between two stretches shot at the same ratio.
   set.varies = geometry.varies;
   set.source = geometry.source;
+
+  // The stored sections do not tell which of them is on screen.
+  const bool live{geometry.source == GeometrySource::Live && !geometry.live.label.empty()};
+  if (live)
+    set.aspects.push_back(geometry.live);
 
   for (const GeometrySection& section : geometry.sections)
   {
