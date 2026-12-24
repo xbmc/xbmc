@@ -27,24 +27,6 @@ using namespace KODI::WEB;
 
 namespace
 {
-// The fullscreen video or visualisation window if Kodi shows nothing taking input above the
-// application, WINDOW_INVALID otherwise. A channel preview and channel number input take input
-// without a dialog.
-int MediaWindowWithInput()
-{
-  CGUIComponent* gui = CServiceBroker::GetGUI();
-  const int window = gui ? gui->GetWindowManager().GetMediaWindowWithInput() : WINDOW_INVALID;
-  if (window == WINDOW_INVALID)
-    return WINDOW_INVALID;
-
-  auto& channels = CServiceBroker::GetPVRManager().Get<PVR::GUI::Channels>();
-  if (channels.GetChannelNavigator().IsPreview() ||
-      channels.GetChannelSwitchingInputHandler().HasChannelNumber())
-    return WINDOW_INVALID;
-
-  return window;
-}
-
 // Skins that do not know the remote keys dialog keep Kodi's handling of select.
 bool HasRemoteKeysDialog()
 {
@@ -58,6 +40,21 @@ bool IsSelect(const WebKey& key)
   return CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(key.keysym.sym) == HBBTV::KEYCODE_ENTER;
 }
 } // unnamed namespace
+
+int CPVRGUIHbbTVKeyPolicy::MediaWindowWithInput()
+{
+  CGUIComponent* gui = CServiceBroker::GetGUI();
+  const int window = gui ? gui->GetWindowManager().GetMediaWindowWithInput() : WINDOW_INVALID;
+  if (window == WINDOW_INVALID)
+    return WINDOW_INVALID;
+
+  auto& channels = CServiceBroker::GetPVRManager().Get<PVR::GUI::Channels>();
+  if (channels.GetChannelNavigator().IsPreview() ||
+      channels.GetChannelSwitchingInputHandler().HasChannelNumber())
+    return WINDOW_INVALID;
+
+  return window;
+}
 
 bool CPVRGUIHbbTVKeyPolicy::KodiTakesKeys() const
 {

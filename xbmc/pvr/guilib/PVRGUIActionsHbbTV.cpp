@@ -9,11 +9,15 @@
 #include "PVRGUIActionsHbbTV.h"
 
 #include "ServiceBroker.h"
+#include "guilib/WindowIDs.h"
 #include "pvr/PVRManager.h"
 #include "pvr/guilib/hbbtv/PVRGUIHbbTVBridge.h"
+#include "pvr/guilib/hbbtv/PVRGUIHbbTVKeyPolicy.h"
 #include "pvr/hbbtv/PVRHbbTV.h"
+#include "web/WebRemoteKeys.h"
 
 using namespace PVR;
+using namespace KODI::WEB;
 
 namespace
 {
@@ -26,5 +30,19 @@ CPVRHbbTV& HbbTVComponent()
 bool CPVRGUIActionsHbbTV::OnAction(const CAction& action) const
 {
   const auto application = HbbTVComponent().GetApplication();
-  return application && application->OnAction(action);
+  if (application)
+    return application->OnAction(action);
+
+  if (IsAutostartKey(action) && CPVRGUIHbbTVKeyPolicy::MediaWindowWithInput() != WINDOW_INVALID &&
+      HbbTVComponent().CanLaunchAutostartApplication())
+  {
+    CPVRHbbTV::QueueAutostartApplication();
+    return true;
+  }
+  return false;
+}
+
+bool CPVRGUIActionsHbbTV::IsAutostartKey(const CAction& action)
+{
+  return WebRemoteKeyFor(action) == WebRemoteKey::RED;
 }

@@ -247,13 +247,7 @@ void CPVRHbbTV::Autostart()
       return;
   }
   // Not on the AIT stream's thread, which its player stops and waits for
-  CServiceBroker::GetJobManager()->Submit(
-      []
-      {
-        auto& hbbtv = CServiceBroker::GetPVRManager().Get<CPVRHbbTV>();
-        if (!hbbtv.IsApplicationRunning())
-          hbbtv.LaunchAutostartApplication();
-      });
+  QueueAutostartApplication();
 }
 
 void CPVRHbbTV::Clear()
@@ -391,6 +385,30 @@ bool CPVRHbbTV::LaunchAutostartApplication()
   }
   CLog::Log(LOGINFO, "Starting HbbTV application '{}'", app->name);
   return Launch(app->url, app);
+}
+
+bool CPVRHbbTV::CanLaunchAutostartApplication() const
+{
+  return IsEnabled() && !IsApplicationRunning() && GetAutostartApplication();
+}
+
+bool CPVRHbbTV::LaunchAutostartApplicationIfIdle()
+{
+  if (!CanLaunchAutostartApplication())
+    return false;
+  return LaunchAutostartApplication();
+}
+
+void CPVRHbbTV::QueueAutostartApplication()
+{
+  CServiceBroker::GetJobManager()->Submit(
+      [] { CServiceBroker::GetPVRManager().Get<CPVRHbbTV>().LaunchAutostartApplicationIfIdle(); });
+}
+
+bool CPVRHbbTV::IsEnabled() const
+{
+  return Views().HasBackend() && CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+                                     CSettings::SETTING_PVRPLAYBACK_ENABLEHBBTV);
 }
 
 void CPVRHbbTV::CloseApplication()

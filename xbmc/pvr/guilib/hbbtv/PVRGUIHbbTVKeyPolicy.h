@@ -41,6 +41,11 @@ public:
   //! HbbTV VK_* code of a key, 0 if it has none.
   static int VirtualKeyFor(XBMCKey key);
 
+  //! The fullscreen video or visualisation window if Kodi shows nothing taking input above the
+  //! application, WINDOW_INVALID otherwise. A channel preview and channel number input take input
+  //! without a dialog.
+  static int MediaWindowWithInput();
+
 private:
   const CPVRGUIHbbTVApplication& m_application;
 };
