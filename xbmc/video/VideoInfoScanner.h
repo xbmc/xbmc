@@ -21,6 +21,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -460,6 +461,15 @@ typedef struct SScanSettings
     std::set<int> m_pathsToClean;
     std::shared_ptr<CAdvancedSettings> m_advancedSettings;
     CVideoDatabase::ScraperCache m_scraperCache;
+    /*!
+     * \brief The actors met so far in the scan, whether it added them or found them in the library
+     *
+     * A scan's videos share their casts, directors and writers, so each is looked up once. Start()
+     * makes this, so an import and a refresh have none and look each actor up. An import, and a
+     * refresh from the information dialog, don't wait in the library's queue, and a clean that runs
+     * beside them removes the actors of the videos it removes.
+     */
+    std::unique_ptr<CVideoDatabase::ActorCache> m_actors;
 
     //! The artwork side of the scan
     CVideoInfoScannerArt m_art;

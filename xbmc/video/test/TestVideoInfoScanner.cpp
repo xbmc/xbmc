@@ -335,9 +335,13 @@ public:
     m_bClean = clean;
   }
 
+  //! As Start() does, for a scan alone
+  void KeepActors() { m_actors = std::make_unique<CVideoDatabase::ActorCache>(); }
+
   //! As Start() and Process() do
   void Scan(const std::string& directory)
   {
+    KeepActors();
     m_pathsToScan.insert(directory);
     std::vector<std::pair<int, std::string>> subPaths;
     m_database.GetSubPaths(directory, subPaths);
@@ -725,6 +729,18 @@ protected:
 
   int CountMovies() { return m_db.GetSingleValueInt("SELECT COUNT(*) FROM movie"); }
 
+  //! Adds a movie with one actor, as a scan or an import does \return its id
+  int AddMovieWith(TestScanner& scanner, const std::string& title, const std::string& actor)
+  {
+    CFileItem item{File(m_root, title + ".mkv"), false};
+    item.GetVideoInfoTag()->m_strTitle = title;
+    SActorInfo cast;
+    cast.strName = actor;
+    item.GetVideoInfoTag()->m_cast.push_back(cast);
+    return static_cast<int>(
+        scanner.AddVideo(&item, nullptr, false, false, nullptr, true, ADDON::ContentType::MOVIES));
+  }
+
   //! The edition of the library's only video, found without its path, as a stack's is long
   std::string OnlyEdition()
   {
@@ -1038,6 +1054,43 @@ TEST_F(TestVideoInfoScanner, AnAddedMovieIsAnnouncedByTypeAndId)
   Scan();
 
   EXPECT_EQ(1, announcements->CountUpdated(KODI::MEDIA::TYPE::MOVIE, m_db.GetMovieId(movie)));
+}
+
+TEST_F(TestVideoInfoScanner, AnActorWrittenWithAMovieNotAddedIsLookedUpAgain)
+{
+  // Undone fails once its cast is written, and Carol is then given the id Bob had
+  ASSERT_TRUE(m_db.ExecuteQuery("CREATE TRIGGER undo BEFORE UPDATE ON movie WHEN new.c00 = "
+                                "'Undone' BEGIN SELECT RAISE(ABORT, 'undone'); END"));
+  TestScanner scanner{m_settings};
+  scanner.KeepActors();
+  ASSERT_LT(AddMovieWith(scanner, "Undone", "Bob"), 0);
+  ASSERT_GT(AddMovieWith(scanner, "Carol", "Carol"), 0);
+
+  const int bob{AddMovieWith(scanner, "Bob", "Bob")};
+
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, bob));
+  ASSERT_EQ(1u, tag.m_cast.size());
+  EXPECT_EQ("Bob", tag.m_cast[0].strName);
+}
+
+// An import adds its videos beside whatever else the library does, such as a clean that removes the
+// first movie, whose file is gone, and the actor only it had
+TEST_F(TestVideoInfoScanner, AnActorACleanRemovesDuringAnImportIsAddedAgain)
+{
+  TestScanner importer{m_settings};
+  const int first{AddMovieWith(importer, "First", "Bob")};
+  ASSERT_GT(first, 0);
+  ASSERT_TRUE(XFILE::CFile::Delete(URIUtils::AddFileToFolder(m_root, "First.mkv")));
+  m_db.CleanDatabase(nullptr, {}, false);
+  ASSERT_EQ(0, CountMovies());
+
+  const int second{AddMovieWith(importer, "Second", "Bob")};
+
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, second));
+  ASSERT_EQ(1u, tag.m_cast.size());
+  EXPECT_EQ("Bob", tag.m_cast[0].strName);
 }
 
 TEST_F(TestVideoInfoScanner, AMovieAddedToAScannedFolderIsFound)
