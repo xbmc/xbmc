@@ -759,11 +759,14 @@ namespace XBMCAddon
       CGUIControl* control;
       {
         MaybeLock mlock(gcontext);
-        pControl->iParentId = iWindowId;
-
         // assign control id, if id is already in use, try next id
-        do pControl->iControlId = ++iCurrentControlId;
-        while (ref(window)->GetControl(pControl->iControlId));
+        int controlId;
+        do
+          controlId = ++iCurrentControlId;
+        while (ref(window)->GetControl(controlId));
+
+        pControl->iParentId = iWindowId;
+        pControl->iControlId = controlId;
 
         pControl->Create();
 
