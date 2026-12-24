@@ -80,11 +80,10 @@ signed int CDVDTeletextTools::deh24(unsigned char *p)
   return (x ^ hamm24cor[e]) | hamm24err[e];
 }
 
-
-CDVDTeletextData::CDVDTeletextData(CProcessInfo &processInfo)
-: CThread("DVDTeletextData")
-, IDVDStreamPlayer(processInfo)
-, m_messageQueue("teletext")
+CDVDTeletextData::CDVDTeletextData(CDVDClock* clock, CProcessInfo& processInfo)
+  : CThread("DVDTeletextData"),
+    IDVDStreamPlayer(processInfo),
+    m_messageQueue("teletext")
 {
   m_speed = DVD_PLAYSPEED_NORMAL;
 
@@ -93,6 +92,7 @@ CDVDTeletextData::CDVDTeletextData(CProcessInfo &processInfo)
   /* Initialize Data structures */
   memset(&m_TXTCache->astCachetable, 0,    sizeof(m_TXTCache->astCachetable));
   memset(&m_TXTCache->astP29,        0,    sizeof(m_TXTCache->astP29));
+  m_TXTCache->Clock = clock;
   ResetTeletextCache();
 }
 
@@ -100,6 +100,10 @@ CDVDTeletextData::~CDVDTeletextData()
 {
   StopThread();
   ResetTeletextCache();
+
+  // The teletext dialog shares the cache and may still render after this player is destroyed
+  std::unique_lock lock(m_TXTCache->m_critSection);
+  m_TXTCache->Clock = nullptr;
 }
 
 bool CDVDTeletextData::CheckStream(CDVDStreamInfo &hints)
@@ -205,6 +209,9 @@ void CDVDTeletextData::ResetTeletextCache()
   m_TXTCache->NationalSubsetSecondary  = NAT_DEFAULT;
   m_TXTCache->ZapSubpageManual         = false;
   m_TXTCache->PageUpdate               = false;
+  m_TXTCache->PageUpdateHasPts = false;
+  m_TXTCache->PageUpdatePts = DVD_NOPTS_VALUE;
+  m_TXTCache->PageUpdatePage = -1;
   m_TXTCache->ADIP_PgMax               = -1;
   m_TXTCache->BTTok                    = false;
   m_TXTCache->CachedPages              = 0;
@@ -625,7 +632,17 @@ void CDVDTeletextData::Process()
             {
               SavePage(m_TXTCache->CurrentPage[magazine], m_TXTCache->CurrentSubPage[magazine], pagedata[magazine]);
               m_TXTCache->PageUpdate = true;
-//              doupdate = 0;
+              // Packet timing is only meaningful if the subpage this packet completed is the
+              // one being shown. When the user has pinned a subpage manually and this is a
+              // different one, let the renderer fall back to the player clock.
+              m_TXTCache->PageUpdatePts =
+                  pPacket->pts != DVD_NOPTS_VALUE ? pPacket->pts : pPacket->dts;
+              m_TXTCache->PageUpdateHasPts =
+                  m_TXTCache->PageUpdatePts != DVD_NOPTS_VALUE &&
+                  (!m_TXTCache->ZapSubpageManual ||
+                   m_TXTCache->CurrentSubPage[magazine] == m_TXTCache->SubPage);
+              m_TXTCache->PageUpdatePage = m_TXTCache->CurrentPage[magazine];
+
               if (!m_TXTCache->ZapSubpageManual)
                 m_TXTCache->SubPage = m_TXTCache->CurrentSubPage[magazine];
             }
