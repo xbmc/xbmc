@@ -855,7 +855,7 @@ JSONRPC_STATUS CVideoLibrary::SetEpisodeDetails(const CVariant& parameterObject,
   if (ClearsLastPlayed(parameterObject) && infos.GetPlayCount() > 0)
     return InvalidParams;
 
-  if (videodatabase.SetDetailsForEpisode(infos, artwork, tvshowid, id) <= 0)
+  if (videodatabase.SetDetailsForEpisode(infos, artwork, tvshowid, id, updatedDetails) <= 0)
     return InternalError;
 
   if (!videodatabase.RemoveArtForItem(infos.m_iDbId, KODI::MEDIA::TYPE::EPISODE, removedArtwork))

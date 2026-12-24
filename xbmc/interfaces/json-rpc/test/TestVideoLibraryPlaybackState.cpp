@@ -423,6 +423,27 @@ TEST_F(TestVideoLibrarySetDetails, ClearingLastPlayedOfAWatchedEpisodeIsRefused)
   EXPECT_EQ("Original", episode.m_strTitle);
 }
 
+TEST_F(TestVideoLibrarySetDetails, ANullUniqueIdIsRemovedFromAnEpisode)
+{
+  AddShow(0, 0);
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetEpisodeInfo("", tag, m_episodeId));
+  tag.SetUniqueID("100", "tmdb", true);
+  tag.SetUniqueID("tt1", "imdb");
+  ASSERT_GT(m_db.SetDetailsForEpisode(tag, KODI::ART::Artwork{}, m_showId, m_episodeId), 0);
+
+  CVariant params(CVariant::VariantTypeObject);
+  params["episodeid"] = m_episodeId;
+  params["uniqueid"]["imdb"] = CVariant(CVariant::VariantTypeNull);
+  CVariant result;
+  EXPECT_EQ(ACK, CVideoLibrary::SetEpisodeDetails(params, result));
+
+  CVideoInfoTag episode;
+  ASSERT_TRUE(m_db.GetEpisodeInfo("", episode, m_episodeId));
+  EXPECT_EQ("", episode.GetUniqueID("imdb"));
+  EXPECT_EQ("100", episode.GetUniqueID());
+}
+
 TEST_F(TestVideoLibrarySetDetails, ClearingLastPlayedOfAWatchedMusicVideoIsRefused)
 {
   CVariant result;
