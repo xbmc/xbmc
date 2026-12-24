@@ -104,6 +104,9 @@ void CMusicInfoScanner::Process()
     {
       if (!m_bStop)
         CMusicLibraryQueue::GetInstance().CleanLibrary(false);
+
+      if (m_handle)
+        m_handle->MarkFinished();
       m_handle = NULL;
       m_bRunning = false;
 
