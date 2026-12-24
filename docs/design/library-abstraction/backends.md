@@ -125,12 +125,14 @@ A capability is something the user can do with an item: mark it watched, rate it
 
 | Capability | What Kodi offers | How it is stored |
 |---|---|---|
-| `progress` | watched marks, "Mark as watched / unwatched", resume for items that play, the progress saved after playback | update call: finish count, last used, current position |
+| `progress` | finished marks, marking items finished or unfinished, resume for items that play, the progress saved after playback. "Finished" is generic: the menus name it for the media, such as watched, played, listened to or read | update call: finish count, last used, current position |
 | `userrating` | "Set my rating", the rating while playing | update call: user rating |
 | `chooseart` | the art dialog | art calls to list the choices, update call to store the chosen image |
 | `editdetails` | editing the title and the sort title | update call: title, sort title |
 | `refresh` | "Refresh" in the info dialogs | refresh call |
 | `delete` | "Remove from library" | remove call |
+
+Marking an item finished, marking it unfinished and clearing its current position are offered separately: each needs `progress`, and the last two can be turned off in the declaration of `progress` (see the properties below).
 
 A declaration covers every item of the backend. Where Kodi offers a capability is not the backend's concern: see [How Kodi answers](#how-kodi-answers).
 
@@ -141,7 +143,9 @@ The declaration of a capability has these properties:
 | type | a capability from the table above | |
 | upload | yes or no; `chooseart` only; no unless set | the backend can store an image file the user picks from Kodi's sources and drives, so the art dialog offers "Browse". The backend reads the file through Kodi's file system and uploads it |
 | addarttype | yes or no; `chooseart` only; no unless set | the backend stores art types the user names, so the art dialog offers "Add art type" |
-| holders | item types; `progress` only; none unless set | the types of holders whose progress the backend changes as a whole, such as `tvshow season`. Marking such a holder watched or unwatched is one update of the holder, and the backend decides how to apply it to what it holds. For a holder of another type, Kodi updates the items it holds one by one |
+| markunfinished | yes or no; `progress` only; yes unless set | the user can mark an item unfinished, such as "Mark as unwatched". A service that only takes items marked finished sets it to no |
+| clearposition | yes or no; `progress` only; yes unless set | the user can clear an item's current position ("Reset resume position") |
+| holders | item types; `progress` only; none unless set | the types of holders whose progress the backend changes as a whole, such as `tvshow season`. Marking such a holder finished or unfinished is one update of the holder, and the backend decides how to apply it to what it holds. For a holder of another type, Kodi updates the items it holds one by one |
 
 Kodi has more capabilities: sets, tags, versions, extras, linking a TV show, and scanning. They are answered for the local databases only, until they move to backends in steps of their own ([roadmap](roadmap.md), phase 5).
 
@@ -182,7 +186,7 @@ A backend serves its content already filtered by its server, for the user it log
 
 ### Stored or not
 
-A declared capability means that the backend stores what it changes. A backend that doesn't declare `progress` has no progress: Kodi ignores what it lists for it and keeps none itself, and its items offer no watched marks or resume. Kodi keeping such state for backends is a possible follow-up ([Playback paths and special listings](playback-and-listings.md#future-addition-item-state-kodi-keeps-for-backends)).
+A declared capability means that the backend stores what it changes. A backend that doesn't declare `progress` has no progress: Kodi ignores what it lists for it and keeps none itself, and its items offer no finished marks or resume. Kodi keeping such state for backends is a possible follow-up ([Playback paths and special listings](playback-and-listings.md#future-addition-item-state-kodi-keeps-for-backends)).
 
 ### The write has the last word
 
@@ -228,10 +232,10 @@ The changes that the update call carries, one optional value per thing that can 
 A value that is missing stays as it is. One call carries everything that changed on one item. Relational features (sets, tags, versions) get calls of their own when they move to backends.
 
 The progress of a holder, such as a TV show, season or album, is that of the items it holds, at any depth. An update of a holder's progress (for a type the backend declared in `holders`) applies to all of them.
-- marked watched: every item that hasn't been finished gets a finish count of 1, with now as its last use
-- marked unwatched: every item's finish count becomes 0
+- marked finished: every item that hasn't been finished gets a finish count of 1, with now as its last use
+- marked unfinished: every item's finish count becomes 0
  
-Either way their current positions are cleared. Kodi sends no other changes with it.
+Either way their current positions are cleared. Kodi sends no other changes with it. Kodi offers marking a holder unfinished only if the backend allows marking items unfinished.
 
 ### C++: `ILibraryBackend`
 
