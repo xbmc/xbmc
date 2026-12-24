@@ -212,6 +212,7 @@ void CDVDTeletextData::ResetTeletextCache()
   m_TXTCache->PageUpdateHasPts = false;
   m_TXTCache->PageUpdatePts = DVD_NOPTS_VALUE;
   m_TXTCache->PageUpdatePage = -1;
+  m_TXTCache->FlushGeneration++;
   m_TXTCache->ADIP_PgMax               = -1;
   m_TXTCache->BTTok                    = false;
   m_TXTCache->CachedPages              = 0;
