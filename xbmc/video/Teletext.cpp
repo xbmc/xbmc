@@ -1312,9 +1312,17 @@ void CTeletextDecoder::RenderPage()
     InvalidateSubtitleCache();
   }
 
-  // Without a player clock there is no timeline to wait on, so pages render as they arrive
-  const bool hasClock = m_txtCache->Clock != nullptr;
+  // Without a running player clock, there is no timeline to wait on, so pages render as they arrive.
+  const bool hasClock = m_txtCache->Clock != nullptr && !m_txtCache->ClockStalled;
   const double clock = hasClock ? m_txtCache->Clock->GetClock() : 0.0;
+
+  // Waiting lines would stay queued until the clock runs again. Draw the newest one instead, which
+  // is the one in the text cache.
+  if (!hasClock && HasPendingSubtitle())
+  {
+    InvalidateSubtitleCache();
+    m_txtCache->PageUpdate = true;
+  }
 
   int StartRow = 0;
   int national_subset_bak = m_txtCache->NationalSubset;

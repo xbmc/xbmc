@@ -10,6 +10,7 @@
 
 #include "threads/CriticalSection.h"
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 
@@ -417,6 +418,7 @@ typedef struct TextCacheStruct_t
   int PageUpdatePage;
   unsigned int FlushGeneration;
   CDVDClock* Clock; // player clock, null once the owning player is gone
+  std::atomic<bool> ClockStalled{false}; // clock waits for audio and video that have stopped
   int               NationalSubset;
   int               NationalSubsetSecondary;
   bool              ZapSubpageManual;
