@@ -10,7 +10,7 @@
 
 #include "threads/CriticalSection.h"
 
-#include <chrono>
+#include <cstdint>
 #include <string>
 
 class CDVDClock;
@@ -386,7 +386,9 @@ typedef struct
 typedef struct
 {
   bool Valid;
-  std::chrono::time_point<std::chrono::steady_clock> Timestamp;
+  uint64_t Order; // increases with every queued page
+  double Pts; // player clock time of the current page, before any user subtitle delay
+  int NationalSubset; // character set in effect when the page was decoded
   unsigned char  PageChar[TELETEXT_PAGE_SIZE];
   TextPageAttr_t PageAtrb[TELETEXT_PAGE_SIZE];
 } TextSubtitleCache_t;
@@ -460,6 +462,7 @@ typedef struct
   unsigned short bl0[TXT_Color_SIZECOLTABLE];
   unsigned short tr0[TXT_Color_SIZECOLTABLE];
   TextSubtitleCache_t *SubtitleCache[SUBTITLE_CACHESIZE];
+  uint64_t SubtitleOrder; // order of the next queued page
   unsigned char PageChar[25*40];
   TextPageAttr_t PageAtrb[25*40];
   TextPageinfo_t *PageInfo;
