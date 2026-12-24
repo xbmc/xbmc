@@ -309,7 +309,7 @@ Asking several backends and services about every listed item would make every li
 - **Details are resolved on demand:** in the info dialog, when playback starts (the version chooser), or when a skin asks about an item that has no hint. The GUI evaluates only visible items, so resolving on demand is naturally limited to what is on screen. Info labels are evaluated on the GUI thread, so the first answer is the hint, or "unknown", which counts as false. A background job then resolves the item and refreshes it.
 - **Results are cached** per item reference, and dropped when the item or its backend changes.
 - **For skins this means** that relation flags from other providers may arrive a moment later. Flags from the item's own backend come with the listing.
-- **Artwork and stream details of backend items** load for the visible items first, not for the whole listing up front.
+- **Art and stream details** are detail sets ([browse model](browse-model.md#what-a-listed-item-carries)), so they load for the visible items, not for the whole listing up front, alike for every backend. A backend that has them for free includes them in its listings anyway.
 - **Progress belongs to the variant**, not to its sources, just as the local database keeps the play state per file and media servers keep it per media source. This way the finish count and the current position survive switching between copies. The progress of a parent is derived from its variants.
 
 The add-on APIs speak the model before the binary API (phase 7) freezes them: backends answer in records, and edits name an item by its reference rather than by a GUI item.

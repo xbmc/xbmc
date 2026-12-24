@@ -297,6 +297,7 @@ if kodilibrary.register(backend, "srv-4f2a.anna"):   # the declared instance id
 - In a listing of extras or related items, the add-on answers with `request.addRelated(item, relatedType, position)` instead of `addItem()`, so each answer comes with its related link ([library model](library-model.md#link)).
 - An exception in a call means that the call failed. A write that raises an exception is not stored.
 - Calls arrive one after another on the service's thread, so add-on code needs no locking.
+- `request.getDetails()` names the detail sets asked for, such as `"art"` or `"streamdetails"`. A backend may answer with more if it has the info anyway. If `request.isDetailsOnly()` is true, Kodi already has the items base data and needs only those detail sets. On such requests, each record may carry just its reference and the requested details.
 - A listing gives its total with `request.setTotal()`: the number of items it matches without its page or limit. A value, such as a person or a genre, gives the total of the listing it leads to with `item.setTotal()`, when `request.getDetails()` contains `"total"`, and only where the backend counts exactly that number.
 - An item without a source can't be played. Kodi uses the first source of an item until items can have several (phase 6.4).
 - After a new token or address, the add-on calls `notifyAccessChanged()`, and Kodi asks `describeAccess()` again the next time it needs it.
