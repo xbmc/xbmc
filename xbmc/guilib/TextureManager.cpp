@@ -266,7 +266,6 @@ bool CGUITextureManager::HasTexture(const std::string &textureName, std::string 
     return false;
 
   // Check our loaded and bundled textures - we store in bundles using \\.
-  std::string bundledName = CTextureBundle::Normalize(textureName);
   for (int i = 0; i < (int)m_vecTextures.size(); ++i)
   {
     CTextureMap *pMap = m_vecTextures[i];
@@ -277,6 +276,7 @@ bool CGUITextureManager::HasTexture(const std::string &textureName, std::string 
     }
   }
 
+  const std::string bundledName = CTextureBundle::Normalize(textureName);
   for (int i = 0; i < 2; i++)
   {
     if (m_TexBundle[i].HasFile(bundledName))
@@ -298,15 +298,10 @@ const CTextureArray& CGUITextureManager::Load(const std::string& strTextureName,
   std::string strPath;
   static CTextureArray emptyTexture;
   int bundle = -1;
-  int size = 0;
 
   if (strTextureName.empty())
     return emptyTexture;
 
-  if (!HasTexture(strTextureName, &strPath, &bundle, &size))
-    return emptyTexture;
-
-  if (size) // we found the texture
   {
     std::unique_lock lockTextures(m_section);
     for (int i = 0; i < (int)m_vecTextures.size(); ++i)
@@ -318,8 +313,9 @@ const CTextureArray& CGUITextureManager::Load(const std::string& strTextureName,
         return pMap->GetTexture();
       }
     }
-    // Whoops, not there.
-    return emptyTexture;
+
+    if (!HasTexture(strTextureName, &strPath, &bundle))
+      return emptyTexture;
   }
 
   //Lock here, we will do stuff that could break rendering

@@ -117,7 +117,7 @@ bool CTextureBundleXBT::OpenBundle()
   return true;
 }
 
-bool CTextureBundleXBT::HasFile(const std::string& Filename)
+bool CTextureBundleXBT::HasFile(const std::string& normalizedName)
 {
   if ((m_XBTFReader == nullptr || !m_XBTFReader->IsOpen()) && !OpenBundle())
     return false;
@@ -129,8 +129,7 @@ bool CTextureBundleXBT::HasFile(const std::string& Filename)
       return false;
   }
 
-  std::string name = Normalize(Filename);
-  return m_XBTFReader->Exists(name);
+  return m_XBTFReader->Exists(normalizedName);
 }
 
 std::vector<std::string> CTextureBundleXBT::GetTexturesFromPath(const std::string& path)
