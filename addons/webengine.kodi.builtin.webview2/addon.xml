@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="webengine.kodi.builtin.webview2"
+       name="WebView2"
+       version="1.0.0"
+       provider-name="Team Kodi">
+  <extension point="kodi.webengine"/>
+  <extension point="xbmc.addon.metadata">
+    <platform>windx</platform>
+    <summary lang="en_GB">The web view of Windows shows Kodi's web pages</summary>
+  </extension>
+</addon>

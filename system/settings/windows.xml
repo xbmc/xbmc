@@ -57,5 +57,12 @@
         </setting>
       </group>
     </category>
+    <category id="web">
+      <group id="1">
+        <setting id="web.engine">
+          <default>webengine.kodi.builtin.webview2</default>
+        </setting>
+      </group>
+    </category>
   </section>
 </settings>

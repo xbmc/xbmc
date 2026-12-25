@@ -1,0 +1,6 @@
+LIBNAME=microsoft.web.webview2
+VERSION=1.0.4402.50
+BASE_URL=https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2
+FULL_URL=$(BASE_URL)/$(VERSION)
+ARCHIVE=$(LIBNAME).$(VERSION).nupkg
+SHA512=e36e2b9865345be9bbe06dc733ab3e32f3c365af2119d22c53ceef4605439332a0ebbab91e9dadeeabb37445d6aa1d4a9287d41e4720c078f6759b6cd5f0d1d1
