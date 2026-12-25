@@ -1636,3 +1636,20 @@ TEST_F(TestWebViewManager, SendsTheRemotesOkAsEnterAndLeavesOtherKeysToTheBacken
                                          {view, WebRemoteKey::ENTER, true},
                                          {view, WebRemoteKey::ENTER, false}}));
 }
+
+TEST_F(TestWebViewManager, SendsOnlyTheRemotesOkInPlaceOfItsKey)
+{
+  using SentKeys = std::vector<std::tuple<WebViewId, WebRemoteKey, bool>>;
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  for (int sym = 0; sym <= 0xFFFF; ++sym)
+  {
+    WebKey key;
+    key.keysym.sym = static_cast<XBMCKey>(sym);
+    key.code = sym;
+    m_backend->m_keys.clear();
+    const bool sent = m_manager.SendKeyInPlaceOf(view, key, true, false);
+    const SentKeys expected = sent ? SentKeys{{view, WebRemoteKey::ENTER, true}} : SentKeys{};
+    EXPECT_EQ(sent, sym == XBMCK_OK) << "key " << sym;
+    EXPECT_EQ(m_backend->m_keys, expected) << "key " << sym;
+  }
+}

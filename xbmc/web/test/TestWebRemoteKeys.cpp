@@ -257,6 +257,13 @@ TEST(TestWebRemoteKeysKeyboard, GivesEveryRemoteKeyItsKeyboardKey)
   }
 }
 
+TEST(TestWebRemoteKeysKeyboard, StandsForEachRemoteKeyWithAKeyboardKey)
+{
+  for (int key = static_cast<int>(WebRemoteKey::LEFT);
+       key <= static_cast<int>(WebRemoteKey::REWIND); ++key)
+    EXPECT_NE(WebKeyFor(static_cast<WebRemoteKey>(key)).keysym.sym, XBMCK_UNKNOWN) << "key " << key;
+}
+
 TEST(TestWebRemoteKeysKeyboard, FindsTheRemoteKeyOfEveryKeyboardKey)
 {
   const std::map<XBMCKey, WebRemoteKey> keys = {
@@ -301,6 +308,16 @@ TEST(TestWebRemoteKeysKeyboard, FindsTheRemoteKeyOfEveryKeyboardKey)
   }
   for (const auto& [sym, key] : keys)
     EXPECT_EQ(WebRemoteKeyFor(WebKeyFor(key).keysym.sym), key) << "key " << sym;
+}
+
+TEST(TestWebRemoteKeysKeyboard, SendsOnlyTheRemotesOkAsItsRemoteKey)
+{
+  for (int sym = 0; sym <= 0xFFFF; ++sym)
+  {
+    EXPECT_EQ(WebRemoteKeyInPlaceOf(static_cast<XBMCKey>(sym)),
+              sym == XBMCK_OK ? std::optional(WebRemoteKey::ENTER) : std::nullopt)
+        << "key " << sym;
+  }
 }
 
 namespace

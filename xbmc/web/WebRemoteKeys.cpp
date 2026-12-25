@@ -15,6 +15,8 @@
 #include "input/keymaps/keyboard/KeyIDs.h"
 #include "input/keymaps/remote/IRRemoteIDs.h"
 
+#include <algorithm>
+#include <iterator>
 #include <utility>
 
 #if defined(TARGET_LINUX)
@@ -99,15 +101,23 @@ constexpr std::pair<unsigned int, WebRemoteKey> KEYBOARD_VKEY_KEYS[] = {
     {XBMCVK_MEDIA_REWIND, WebRemoteKey::REWIND},
 };
 
-// The first key of Kodi's keyboard for a key of a remote is the one that stands for it.
-constexpr std::pair<XBMCKey, WebRemoteKey> KEYBOARD_KEYS[] = {
+struct KeyboardKey
+{
+  XBMCKey sym;
+  WebRemoteKey key;
+  bool sentInPlace{false};
+};
+
+// The first key of Kodi's keyboard for a key of a remote is the one that stands for it. Pages do not
+// know the remote's OK, so it is sent as its remote key.
+constexpr KeyboardKey KEYBOARD_KEYS[] = {
     {XBMCK_LEFT, WebRemoteKey::LEFT},
     {XBMCK_RIGHT, WebRemoteKey::RIGHT},
     {XBMCK_UP, WebRemoteKey::UP},
     {XBMCK_DOWN, WebRemoteKey::DOWN},
     {XBMCK_RETURN, WebRemoteKey::ENTER},
     {XBMCK_KP_ENTER, WebRemoteKey::ENTER},
-    {XBMCK_OK, WebRemoteKey::ENTER},
+    {XBMCK_OK, WebRemoteKey::ENTER, true},
     {XBMCK_BACKSPACE, WebRemoteKey::BACK},
     {XBMCK_BROWSER_BACK, WebRemoteKey::BACK},
     {XBMCK_PAGEUP, WebRemoteKey::PAGE_UP},
@@ -204,20 +214,23 @@ std::optional<WebRemoteKey> KODI::WEB::WebRemoteKeyFor(const CAction& action,
 
 std::optional<WebRemoteKey> KODI::WEB::WebRemoteKeyFor(XBMCKey key)
 {
-  return Find(KEYBOARD_KEYS, key);
+  const auto entry = std::ranges::find(KEYBOARD_KEYS, key, &KeyboardKey::sym);
+  return entry != std::end(KEYBOARD_KEYS) ? std::optional(entry->key) : std::nullopt;
+}
+
+std::optional<WebRemoteKey> KODI::WEB::WebRemoteKeyInPlaceOf(XBMCKey key)
+{
+  const auto entry = std::ranges::find(KEYBOARD_KEYS, key, &KeyboardKey::sym);
+  return entry != std::end(KEYBOARD_KEYS) && entry->sentInPlace ? std::optional(entry->key)
+                                                                : std::nullopt;
 }
 
 WebKey KODI::WEB::WebKeyFor(WebRemoteKey key)
 {
   WebKey webKey;
-  for (const auto& [sym, remoteKey] : KEYBOARD_KEYS)
-  {
-    if (remoteKey == key)
-    {
-      webKey.keysym.sym = sym;
-      break;
-    }
-  }
+  const auto entry = std::ranges::find(KEYBOARD_KEYS, key, &KeyboardKey::key);
+  if (entry != std::end(KEYBOARD_KEYS))
+    webKey.keysym.sym = entry->sym;
   // the digit keys of Kodi's keyboard are their characters
   if (key >= WebRemoteKey::DIGIT_0 && key <= WebRemoteKey::DIGIT_9)
     webKey.keysym.unicode = static_cast<uint16_t>(webKey.keysym.sym);

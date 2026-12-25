@@ -24,6 +24,7 @@
 #include "web/WebApp.h"
 #include "web/WebCdm.h"
 #include "web/WebKeySystems.h"
+#include "web/WebRemoteKeys.h"
 #include "web/WebTextFocus.h"
 #include "web/filters/ContentFilterLists.h"
 #include "windowing/GraphicContext.h"
@@ -832,13 +833,14 @@ void CWebViewManager::SendKey(WebViewId view, WebRemoteKey key, bool down)
 
 bool CWebViewManager::SendKeyInPlaceOf(WebViewId view, const WebKey& key, bool down, bool keptPress)
 {
-  if (key.keysym.sym != XBMCK_OK)
+  const std::optional<WebRemoteKey> remoteKey = WebRemoteKeyInPlaceOf(key.keysym.sym);
+  if (!remoteKey)
     return false;
 
   if (down || keptPress)
-    SendKey(view, WebRemoteKey::ENTER, true);
+    SendKey(view, *remoteKey, true);
   if (!down)
-    SendKey(view, WebRemoteKey::ENTER, false);
+    SendKey(view, *remoteKey, false);
   return true;
 }
 

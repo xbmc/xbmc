@@ -70,7 +70,7 @@ bool HasRemoteKeysDialog()
 
 bool IsSelect(const WebKey& key)
 {
-  return CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(key.keysym.sym) == HBBTV::KEYCODE_ENTER;
+  return WebRemoteKeyFor(key.keysym.sym) == WebRemoteKey::ENTER;
 }
 } // unnamed namespace
 
@@ -110,7 +110,7 @@ bool CPVRGUIHbbTVKeyPolicy::KeepsPress(const WebKey& key, bool pageWantsKey) con
   // Select and the keys Kodi maps a long press of: a short press is delivered on release.
   // Holding select shows the remote keys, holding another key runs Kodi's long press action.
   // The remote's OK the application did not ask for stays Kodi's key, its long press included.
-  const bool select = IsSelect(key) && (pageWantsKey || key.keysym.sym != XBMCK_OK);
+  const bool select = IsSelect(key) && (pageWantsKey || !WebRemoteKeyInPlaceOf(key.keysym.sym));
   return (select && HasRemoteKeysDialog()) ||
          (pageWantsKey && CServiceBroker::GetInputManager().HasLongpressMapping(
                               MediaWindowWithInput(), key.keysym));
