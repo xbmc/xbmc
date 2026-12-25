@@ -231,6 +231,8 @@ bool CWebBackendProcess::HasCapability(WebCapability capability) const
       return true;
     case WebCapability::CDM_FROM_KODI:
       return m_abilities.cdmFromKodi;
+    case WebCapability::UPLINK:
+      return m_abilities.uplink;
     case WebCapability::VIDEO_LAYER:
       return VideoLayerChosen();
   }

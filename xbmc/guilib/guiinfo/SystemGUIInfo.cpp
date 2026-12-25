@@ -697,6 +697,9 @@ bool CSystemGUIInfo::GetBool(bool& value,
     case SYSTEM_SUPPORTS_WEB_SOFTWARE_DECODING_CHOICE:
       value = KODI::WEB::WebSoftwareDecodingChoiceSupported();
       return true;
+    case SYSTEM_SUPPORTS_WEB_UPLINK:
+      value = KODI::WEB::WebUplinkSupported();
+      return true;
     case SYSTEM_GET_BOOL:
       value = CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(info.GetData3());
       return true;

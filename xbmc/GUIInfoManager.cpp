@@ -2078,6 +2078,15 @@ constexpr std::array<InfoMap, 10> weather = {{
 ///     @skinning_v23 **[New Boolean Condition]** \link System_SupportsWebSoftwareDecodingChoice `
 ///     System.SupportsWebSoftwareDecodingChoice`\endlink <p>
 ///   }
+///   \table_row3{   <b>`System.SupportsWebUplink`</b>,
+///                  \anchor System_SupportsWebUplink
+///                  _boolean_,
+///     @return **True** if the connections of web pages can leave through an uplink chosen for
+///     them here.
+///     <p><hr>
+///     @skinning_v23 **[New Boolean Condition]** \link System_SupportsWebUplink `
+///     System.SupportsWebUplink`\endlink <p>
+///   }
 ///   \table_row3{   <b>`System.SupportedHDRTypes`</b>,
 ///                  \anchor System_SupportedHDRTypes
 ///                  _string_,
@@ -2093,7 +2102,7 @@ constexpr std::array<InfoMap, 10> weather = {{
 ///     <p>
 ///   }
 // clang-format off
-constexpr std::array<InfoMap, 80> system_labels = {{
+constexpr std::array<InfoMap, 81> system_labels = {{
     {"hasnetwork",              SYSTEM_ETHERNET_LINK_ACTIVE},
     {"hasmediadvd",             SYSTEM_MEDIA_DVD},
     {"hasmediaaudiocd",         SYSTEM_MEDIA_AUDIO_CD},
@@ -2172,6 +2181,7 @@ constexpr std::array<InfoMap, 80> system_labels = {{
     {"supportswebapps",         SYSTEM_SUPPORTS_WEB_APPS},
     {"supportswebkeysystems",   SYSTEM_SUPPORTS_WEB_KEY_SYSTEMS},
     {"supportswebsoftwaredecodingchoice", SYSTEM_SUPPORTS_WEB_SOFTWARE_DECODING_CHOICE},
+    {"supportswebuplink",       SYSTEM_SUPPORTS_WEB_UPLINK},
     {"supportedhdrtypes",       SYSTEM_SUPPORTED_HDR_TYPES},
     {"isscreensaverinhibited",  SYSTEM_IS_SCREENSAVER_INHIBITED},
 }};

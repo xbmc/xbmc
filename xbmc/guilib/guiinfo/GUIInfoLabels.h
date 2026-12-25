@@ -124,7 +124,8 @@ constexpr uint32_t SYSTEM_CPU_TEMPERATURE            = 112;
 constexpr uint32_t SYSTEM_GPU_TEMPERATURE            = 113;
 constexpr uint32_t SYSTEM_FAN_SPEED                  = 114;
 constexpr uint32_t SYSTEM_SUPPORTS_WEB_SOFTWARE_DECODING_CHOICE = 115;
-// unused id 116 to 119
+constexpr uint32_t SYSTEM_SUPPORTS_WEB_UPLINK        = 116;
+// unused id 117 to 119
 constexpr uint32_t SYSTEM_BUILD_VERSION              = 120;
 constexpr uint32_t SYSTEM_BUILD_DATE                 = 121;
 constexpr uint32_t SYSTEM_ETHERNET_LINK_ACTIVE       = 122;

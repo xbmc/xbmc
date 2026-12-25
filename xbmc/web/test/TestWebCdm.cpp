@@ -81,6 +81,7 @@ TEST_F(TestWebCdm, KeepsTheEngineReportOfTheAddonThatStartedIt)
   reported.product = "AppleWebKit/605.1.15 (KHTML, like Gecko)";
   reported.encryptedMedia = true;
   reported.cdmFromKodi = true;
+  reported.uplink = true;
   reported.videoToKodi = true;
   reported.contentRules = true;
   SaveEngineAbilities(file, "webengine.test", "1.0.0", reported);
@@ -92,6 +93,7 @@ TEST_F(TestWebCdm, KeepsTheEngineReportOfTheAddonThatStartedIt)
   reported.engine = "WPE WebKit 2.56.0";
   reported.product = "AppleWebKit/605.1.16 (KHTML, like Gecko)";
   reported.cdmFromKodi = false;
+  reported.uplink = false;
   reported.videoToKodi = false;
   reported.contentRules = false;
   SaveEngineAbilities(file, "webengine.test", "1.0.0", reported);
