@@ -883,8 +883,9 @@ void CGUIWindowVideoNav::GetContextButtons(int itemNumber, CContextButtons &butt
       { // non-video db items, file operations are allowed
         if ((CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
                  CSettings::SETTING_FILELISTS_ALLOWFILEDELETION) &&
-             CUtil::SupportsWriteFileOperations(item->GetPath())) ||
-            (inPlaylists && URIUtils::GetFileName(item->GetPath()) != "PartyMode-Video.xsp" &&
+             CUtil::SupportsDeleteAndRename(item->GetPath())) ||
+            (inPlaylists && !URIUtils::IsInArchive(item->GetPath()) &&
+             URIUtils::GetFileName(item->GetPath()) != "PartyMode-Video.xsp" &&
              (PLAYLIST::IsPlayList(*item) || PLAYLIST::IsSmartPlayList(*item))))
         {
           buttons.Add(CONTEXT_BUTTON_DELETE, 117);

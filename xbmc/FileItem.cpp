@@ -1158,7 +1158,7 @@ bool CFileItem::IsReadOnly() const
   if (m_bIsShareOrDrive)
     return true;
 
-  return !CUtil::SupportsWriteFileOperations(m_strPath);
+  return !CUtil::SupportsDeleteAndRename(m_strPath);
 }
 
 void CFileItem::RemoveExtension()
