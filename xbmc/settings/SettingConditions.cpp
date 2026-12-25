@@ -435,10 +435,6 @@ void CSettingConditions::Initialize()
   if (mse_available() && !tizen_emss_available())
     m_simpleConditions.emplace("has_browser_video_player");
 #endif
-  // Platforms with an HbbTV application engine
-#if defined(TARGET_DARWIN_OSX)
-  m_simpleConditions.emplace("has_hbbtv");
-#endif
 #if defined(TARGET_WINDOWS)
   m_simpleConditions.emplace("has_dx");
   m_simpleConditions.emplace("hasdxva2");
