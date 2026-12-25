@@ -8,7 +8,9 @@
 
 #include "WebTextFocus.h"
 
+#include "utils/JSONVariantParser.h"
 #include "utils/JSONVariantWriter.h"
+#include "utils/StringUtils.h"
 #include "utils/Variant.h"
 
 using namespace KODI::WEB;
@@ -20,10 +22,11 @@ constexpr std::string_view REPORT_UNFOCUSED = "kodi-text-focus:0";
 
 // The focus is reported again on every change of the document while a field has it, as a field
 // that goes away or stops taking text sends no focus event on every engine.
-constexpr const char* REPORT_SCRIPT = R"JS((function (prompt, marker) {
+constexpr const char* REPORT_SCRIPT = R"JS((function (prompt, marker, stringify) {
   var textTypes = ['text', 'search', 'email', 'url', 'tel', 'password', 'number'];
-  var focused = false;
-  var observer = new MutationObserver(update);
+  var reported = 'kodi-text-focus:0';
+  var observing = false;
+  var observer = new MutationObserver(function () { update(false); });
   function active() {
     var element = document.activeElement;
     while (element && element.shadowRoot && element.shadowRoot.activeElement)
@@ -37,35 +40,218 @@ constexpr const char* REPORT_SCRIPT = R"JS((function (prompt, marker) {
       return true;
     return element instanceof HTMLInputElement && textTypes.indexOf(element.type) >= 0;
   }
-  function update() {
-    var now = takesText(active());
-    if (now === focused)
-      return;
-    focused = now;
-    if (focused)
-      observer.observe(document, {childList: true, subtree: true, attributes: true,
-                                  attributeFilter: ['type', 'contenteditable', 'disabled']});
-    else
-      observer.disconnect();
-    prompt(marker, 'kodi-text-focus:' + (focused ? '1' : '0'));
+  function typeOf(element) {
+    if (element instanceof HTMLInputElement)
+      return element.type;
+    return element instanceof HTMLTextAreaElement ? 'textarea' : 'editable';
   }
-  document.addEventListener('focusin', update, true);
-  document.addEventListener('focusout', update, true);
+  function reachable() {
+    for (var frame = window; frame !== frame.parent; frame = frame.parent) {
+      try {
+        if (!frame.parent.document)
+          return false;
+      } catch (e) {
+        return false;
+      }
+    }
+    return true;
+  }
+  function describe(element, activated) {
+    var type = typeOf(element);
+    var hidden = type === 'password';
+    return {type: type,
+            text: hidden ? '' : (type === 'editable' ? element.innerText : element.value),
+            hidden: hidden,
+            editable: !element.readOnly && !element.disabled && element.inputMode !== 'none',
+            reachable: reachable(),
+            activated: activated};
+  }
+  function report(body) {
+    if (body === reported)
+      return;
+    reported = body;
+    prompt(marker, body);
+  }
+  function update(activated) {
+    var element = active();
+    var focused = takesText(element);
+    if (focused !== observing) {
+      observing = focused;
+      if (focused)
+        observer.observe(document, {childList: true, subtree: true, attributes: true,
+                                    attributeFilter: ['type', 'contenteditable', 'disabled',
+                                                      'readonly', 'inputmode']});
+      else
+        observer.disconnect();
+    }
+    if (!focused) {
+      report('kodi-text-focus:0');
+      return;
+    }
+    if (activated)
+      reported = '';
+    report('kodi-text-focus:1' + stringify(describe(element, activated)));
+  }
+  function tapped(event) {
+    var element = active();
+    if (event.isTrusted && takesText(element) && event.composedPath().indexOf(element) >= 0)
+      update(true);
+  }
+  function changed() {
+    update(false);
+  }
+  document.addEventListener('focusin', changed, true);
+  document.addEventListener('focusout', changed, true);
+  document.addEventListener('input', changed, true);
+  document.addEventListener('click', tapped, true);
 })(window.prompt.bind(window), )JS";
+
+constexpr const char* FOCUSED_FIELD = R"JS(
+  function focusedField() {
+    var frames = [];
+    var element = document.activeElement;
+    for (;;) {
+      while (element && element.shadowRoot && element.shadowRoot.activeElement)
+        element = element.shadowRoot.activeElement;
+      if (!element || (element.localName !== 'iframe' && element.localName !== 'frame'))
+        return element ? {element: element, frames: frames} : null;
+      var inner = null;
+      try {
+        inner = element.contentDocument;
+      } catch (e) {
+      }
+      if (!inner)
+        return null;
+      frames.push(element);
+      element = inner.activeElement;
+    }
+  }
+)JS";
+
+// The native setter is called where the engine refuses the edit, as frameworks such as React
+// redefine value on the element itself.
+constexpr const char* ENTRY_SCRIPT = R"JS(
+  var found = focusedField();
+  if (!found)
+    return;
+  var element = found.element;
+  var doc = element.ownerDocument;
+  var view = doc.defaultView;
+  var input = element instanceof view.HTMLInputElement;
+  var textArea = element instanceof view.HTMLTextAreaElement;
+  if (input || textArea) {
+    element.select();
+  } else if (element.isContentEditable) {
+    var range = doc.createRange();
+    range.selectNodeContents(element);
+    var selection = doc.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  } else {
+    return;
+  }
+  if (doc.execCommand(text ? 'insertText' : 'delete', false, text))
+    return;
+  if (input || textArea) {
+    var prototype = input ? view.HTMLInputElement.prototype : view.HTMLTextAreaElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, 'value').set.call(element, text);
+  } else {
+    element.textContent = text;
+  }
+  element.dispatchEvent(new view.InputEvent('input', {bubbles: true, data: text,
+                                                      inputType: 'insertReplacementText'}));
+)JS";
+
+constexpr const char* ABOVE_SCRIPT = R"JS(
+  function up(node) {
+    if (node.parentElement)
+      return node.parentElement;
+    var root = node.getRootNode();
+    return root && root.host ? root.host : null;
+  }
+  function scroll(box, by, styled) {
+    if (styled) {
+      var overflow = box.ownerDocument.defaultView.getComputedStyle(box).overflowY;
+      if (overflow !== 'auto' && overflow !== 'scroll')
+        return 0;
+    }
+    var before = box.scrollTop;
+    box.scrollTop = before + by;
+    return box.scrollTop - before;
+  }
+  var found = focusedField();
+  if (!found || !found.element.getBoundingClientRect)
+    return;
+  var rect = found.element.getBoundingClientRect();
+  var bottom = rect.bottom;
+  for (var i = 0; i < found.frames.length; ++i)
+    bottom += found.frames[i].getBoundingClientRect().top + found.frames[i].clientTop;
+  var excess = bottom + rect.height - covered * window.innerHeight;
+  var node = found.element;
+  for (var level = found.frames.length; excess > 0; --level) {
+    for (var box = up(node); box && excess > 0; box = up(box))
+      excess -= scroll(box, excess, true);
+    if (excess > 0 && node.ownerDocument.scrollingElement)
+      excess -= scroll(node.ownerDocument.scrollingElement, excess, false);
+    if (level === 0)
+      break;
+    node = found.frames[level - 1];
+  }
+)JS";
+
+std::string Quoted(const std::string& text)
+{
+  std::string quoted;
+  CJSONVariantWriter::Write(CVariant{text}, quoted, true);
+  return quoted;
+}
+
+bool BoolOf(const CVariant& report, const char* name)
+{
+  return report[name].isBoolean() && report[name].asBoolean();
+}
 } // namespace
 
 std::string KODI::WEB::TextFocusReportScript(const std::string& prompt)
 {
-  std::string quoted;
-  CJSONVariantWriter::Write(CVariant{prompt}, quoted, true);
-  return REPORT_SCRIPT + quoted + ");\n";
+  return REPORT_SCRIPT + Quoted(prompt) + ", JSON.stringify.bind(JSON));\n";
 }
 
-std::optional<bool> KODI::WEB::ParseTextFocusReport(std::string_view body)
+bool KODI::WEB::ParseTextFocusReport(std::string_view body, std::optional<WebTextField>& field)
 {
-  if (body == REPORT_FOCUSED)
-    return true;
   if (body == REPORT_UNFOCUSED)
+  {
+    field.reset();
+    return true;
+  }
+  if (!body.starts_with(REPORT_FOCUSED))
     return false;
-  return {};
+
+  CVariant report;
+  if (!CJSONVariantParser::Parse(std::string(body.substr(REPORT_FOCUSED.size())), report) ||
+      !report.isObject() || !report["type"].isString())
+    return false;
+
+  WebTextField reported;
+  reported.type = report["type"].asString();
+  reported.hidden = BoolOf(report, "hidden");
+  if (!reported.hidden && report["text"].isString())
+    reported.text = report["text"].asString();
+  reported.editable = BoolOf(report, "editable");
+  reported.reachable = BoolOf(report, "reachable");
+  reported.activated = BoolOf(report, "activated");
+  field = std::move(reported);
+  return true;
+}
+
+std::string KODI::WEB::TextEntryScript(const std::string& text)
+{
+  return std::string("(function (text) {") + FOCUSED_FIELD + ENTRY_SCRIPT + "})(" + Quoted(text) +
+         ");\n";
+}
+
+std::string KODI::WEB::TextFieldAboveScript(float coveredTop)
+{
+  return std::string("(function (covered) {") + FOCUSED_FIELD + ABOVE_SCRIPT + "})(" +
+         StringUtils::Format("{}", coveredTop) + ");\n";
 }

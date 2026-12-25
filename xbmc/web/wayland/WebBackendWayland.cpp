@@ -465,6 +465,7 @@ bool CWebBackendWayland::HasCapability(WebCapability capability) const
     case WebCapability::STORAGE_PROFILES:
     case WebCapability::INPUT_FROM_KODI:
     case WebCapability::SOFTWARE_DECODING_CHOICE:
+    case WebCapability::TEXT_ENTRY_IN_ANY_FRAME:
       return true;
     case WebCapability::CDM_FROM_KODI:
       return m_abilities.cdmFromKodi;
@@ -940,6 +941,81 @@ void CWebBackendWayland::SendKey(WebViewId view, WebRemoteKey key, bool down)
   std::unique_lock lock(m_critSection);
   if (m_started)
     m_host->KeyboardKey(WebRemoteKeyInputCode(key), down);
+}
+
+void CWebBackendWayland::EnterText(WebViewId view, const std::string& text)
+{
+  if (KeyView() != view)
+    return;
+
+  std::unique_lock lock(m_critSection);
+  if (m_started)
+    m_host->TextInputCommit(text);
+}
+
+void CWebBackendWayland::KeepTextFieldAbove(WebViewId view, float coveredTop)
+{
+  std::unique_lock lock(m_textSection);
+  m_coveredView = coveredTop < 1.0f ? view : INVALID_WEB_VIEW;
+  m_coveredTop = coveredTop;
+  m_scrolledCaretY.reset();
+  lock.unlock();
+  KeepCaretAbove();
+}
+
+void CWebBackendWayland::OnTextInputEnabled(const WAYLANDHOST::TextInputState& state)
+{
+  OnTextInputUpdated(state);
+}
+
+void CWebBackendWayland::OnTextInputUpdated(const WAYLANDHOST::TextInputState& state)
+{
+  std::unique_lock lock(m_textSection);
+  m_textInput = state;
+  lock.unlock();
+  KeepCaretAbove();
+}
+
+void CWebBackendWayland::OnTextInputDisabled()
+{
+  std::unique_lock lock(m_textSection);
+  m_textInput.reset();
+}
+
+// One caret height of the page stays visible above the keys; a page that cannot scroll reports
+// the same caret again, so each position is scrolled for once.
+void CWebBackendWayland::KeepCaretAbove()
+{
+  const WebViewId view = KeyView();
+  if (view == INVALID_WEB_VIEW)
+    return;
+
+  float height;
+  {
+    std::unique_lock lock(m_critSection);
+    if (!m_started)
+      return;
+    height = ViewSize(view).Height();
+  }
+
+  std::unique_lock lock(m_textSection);
+  if (m_coveredView != view || !m_textInput || m_textInput->caretHeight <= 0)
+    return;
+
+  const int32_t limit =
+      static_cast<int32_t>(std::lround(m_coveredTop * height)) - m_textInput->caretHeight;
+  const int32_t caretBottom = m_textInput->caretY + m_textInput->caretHeight;
+  if (caretBottom <= limit || m_scrolledCaretY == m_textInput->caretY)
+    return;
+
+  m_scrolledCaretY = m_textInput->caretY;
+  const int32_t x = m_textInput->caretX;
+  const int32_t y = m_textInput->caretY;
+  lock.unlock();
+
+  std::unique_lock hostLock(m_critSection);
+  if (m_started)
+    m_host->PointerScroll(x, y, caretBottom - limit);
 }
 
 void CWebBackendWayland::AnswerPageRequest(WebViewId view,

@@ -73,8 +73,13 @@ public:
   {
     m_videoLayer.emplace_back(view, held);
   }
+  void OnViewTextField(WebViewId view, const std::optional<WebTextField>& field) override
+  {
+    m_textFields.push_back(field);
+  }
 
   WebKeyTarget m_keyTarget{WebKeyTarget::HOLD};
+  std::vector<std::optional<WebTextField>> m_textFields;
   std::vector<std::pair<WebViewId, bool>> m_videoLayer;
   std::optional<CRect> m_area;
   CRect m_pageRect;
@@ -643,19 +648,75 @@ TEST_F(TestWebViewManager, KnowsWhetherATextFieldOfThePageHasTheFocus)
   EXPECT_TRUE(it->allFrames);
   EXPECT_FALSE(m_manager.HasViewTextFocus(view));
 
-  m_backend->m_observer->OnViewPageRequest(view, 1, "kodi-text-focus:1");
+  const std::string field = R"(kodi-text-focus:1{"type":"text","editable":true,"reachable":true})";
+  m_backend->m_observer->OnViewPageRequest(view, 1, field);
   EXPECT_TRUE(m_manager.HasViewTextFocus(view));
   EXPECT_EQ(m_backend->m_pageAnswers[1], "");
   m_backend->m_observer->OnViewPageRequest(view, 2, "kodi-text-focus:0");
   EXPECT_FALSE(m_manager.HasViewTextFocus(view));
 
-  m_backend->m_observer->OnViewPageRequest(view, 3, "kodi-text-focus:1");
+  m_backend->m_observer->OnViewPageRequest(view, 3, field);
   m_backend->m_observer->OnViewNewDocument(view, "https://example.org/next");
   EXPECT_FALSE(m_manager.HasViewTextFocus(view));
 
-  m_backend->m_observer->OnViewPageRequest(view, 4, "kodi-text-focus:1");
+  m_backend->m_observer->OnViewPageRequest(view, 4, field);
   m_manager.CloseView(view);
   EXPECT_FALSE(m_manager.HasViewTextFocus(view));
+}
+
+TEST_F(TestWebViewManager, TellsTheOwnerWhatTheFocusedTextFieldHolds)
+{
+  const std::string field =
+      R"(kodi-text-focus:1{"type":"search","text":"kodi","editable":true,"reachable":true)";
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_backend->m_observer->OnViewPageRequest(view, 1, field + "}");
+  const std::optional<WebTextField> focused = m_manager.GetViewTextField(view);
+  ASSERT_TRUE(focused);
+  EXPECT_EQ(focused->type, "search");
+  EXPECT_EQ(focused->text, "kodi");
+  EXPECT_TRUE(focused->editable);
+  ASSERT_EQ(m_owner->m_textFields.size(), 1U);
+  EXPECT_EQ(m_owner->m_textFields[0], focused);
+
+  // the same report again tells nothing new; a tap on the field does, and is no state
+  m_backend->m_observer->OnViewPageRequest(view, 2, field + "}");
+  EXPECT_EQ(m_owner->m_textFields.size(), 1U);
+  m_backend->m_observer->OnViewPageRequest(view, 3, field + R"(,"activated":true})");
+  ASSERT_EQ(m_owner->m_textFields.size(), 2U);
+  ASSERT_TRUE(m_owner->m_textFields[1]);
+  EXPECT_TRUE(m_owner->m_textFields[1]->activated);
+  EXPECT_FALSE(m_manager.GetViewTextField(view)->activated);
+
+  m_backend->m_observer->OnViewNewDocument(view, "https://example.org/next");
+  ASSERT_EQ(m_owner->m_textFields.size(), 3U);
+  EXPECT_FALSE(m_owner->m_textFields[2]);
+  EXPECT_FALSE(m_manager.GetViewTextField(view));
+}
+
+TEST_F(TestWebViewManager, EditsAFieldInAnotherOriginsFrameOnlyWhereTheBackendReachesIt)
+{
+  const std::string framed =
+      R"(kodi-text-focus:1{"type":"text","editable":true,"reachable":false})";
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_backend->m_observer->OnViewPageRequest(view, 1, framed);
+  EXPECT_FALSE(m_manager.GetViewTextField(view)->editable);
+
+  m_backend->m_capabilities.insert(WebCapability::TEXT_ENTRY_IN_ANY_FRAME);
+  m_backend->m_observer->OnViewPageRequest(view, 2, framed);
+  EXPECT_TRUE(m_manager.GetViewTextField(view)->editable);
+}
+
+TEST_F(TestWebViewManager, EntersTextThroughAScriptOfThePageByDefault)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_backend->m_scripts.clear();
+  m_manager.EnterText(view, "kodi");
+  m_manager.KeepTextFieldAbove(view, 0.5f);
+  m_manager.KeepTextFieldAbove(view, 1.0f);
+
+  ASSERT_EQ(m_backend->m_scripts.size(), 2U);
+  EXPECT_EQ(m_backend->m_scripts[0], std::make_pair(view, TextEntryScript("kodi")));
+  EXPECT_EQ(m_backend->m_scripts[1], std::make_pair(view, TextFieldAboveScript(0.5f)));
 }
 
 TEST_F(TestWebViewManager, TakesTheKeySystemsADocumentReports)

@@ -63,6 +63,11 @@ public:
 
   virtual void OnViewKeyHeld(WebViewId view) {}
 
+  //! The field taking text that has the focus in the view's page changed, what it holds included,
+  //! or the user tapped it (WebTextField::activated); nothing once no field has the focus. See
+  //! CWebViewManager::GetViewTextField().
+  virtual void OnViewTextField(WebViewId view, const std::optional<WebTextField>& field) {}
+
   /*!
    * \brief Where the page of the shown view takes pointer and touch input now, in Kodi's GUI
    * coordinates; nothing while Kodi takes them. Called on Kodi's render thread, which the owner's

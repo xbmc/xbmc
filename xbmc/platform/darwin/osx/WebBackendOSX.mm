@@ -1251,6 +1251,7 @@ bool CWebBackendOSX::HasCapability(WebCapability capability) const
     case WebCapability::VIDEO_LAYER:
     case WebCapability::SOFTWARE_DECODING_CHOICE:
     case WebCapability::UPLINK:
+    case WebCapability::TEXT_ENTRY_IN_ANY_FRAME:
       return false;
   }
   return false;

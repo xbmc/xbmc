@@ -9,6 +9,7 @@
 #pragma once
 
 #include "utils/Geometry.h"
+#include "web/WebTextFocus.h"
 #include "web/WebTypes.h"
 #include "windowing/PageLayer.h"
 
@@ -217,6 +218,26 @@ public:
   //! Press or release a key of a remote in the page, as the platform's own key event, which the
   //! view does not offer to Kodi. A key the platform has no event for is not sent.
   virtual void SendKey(WebViewId view, WebRemoteKey key, bool down) = 0;
+
+  //! Replace what the field taking text that has the focus in the view's page holds, as typing
+  //! \p text would; by default a script in the main frame does, see TextEntryScript().
+  virtual void EnterText(WebViewId view, const std::string& text)
+  {
+    RunScript(view, TextEntryScript(text));
+  }
+
+  /*!
+   * \brief Keep the focused field of the view's page, and its caret where the engine tells it,
+   * above the part of the page Kodi's keyboard covers; by default a script in the main frame
+   * scrolls the field once, see TextFieldAboveScript().
+   * \param coveredTop where the covered part starts, as a fraction of the page's height from its
+   * top; 1 once nothing covers the page
+   */
+  virtual void KeepTextFieldAbove(WebViewId view, float coveredTop)
+  {
+    if (coveredTop < 1.0f)
+      RunScript(view, TextFieldAboveScript(coveredTop));
+  }
 
   virtual void AnswerPageRequest(WebViewId view,
                                  WebRequestId request,

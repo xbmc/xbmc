@@ -1495,9 +1495,10 @@ void CWebBackendWin32State::OnScriptDialog(WebViewId view,
   args->get_Uri(&uri);
   it->second.webview->get_Source(&source);
   const std::string body = Take(defaultText);
+  std::optional<WebTextField> field;
   // the text field reports of TextFocusReportScript() come from every frame
   if (!OfDocumentOrigin(Take(uri), Take(source), it->second.setup.ownedSchemes) &&
-      !ParseTextFocusReport(body))
+      !ParseTextFocusReport(body, field))
   {
     args->put_ResultText(L"");
     args->Accept();
@@ -2040,6 +2041,7 @@ bool CWebBackendWin32::HasCapability(WebCapability capability) const
     case WebCapability::VIDEO_LAYER:
     case WebCapability::SOFTWARE_DECODING_CHOICE:
     case WebCapability::UPLINK:
+    case WebCapability::TEXT_ENTRY_IN_ANY_FRAME:
       return false;
   }
   return false;

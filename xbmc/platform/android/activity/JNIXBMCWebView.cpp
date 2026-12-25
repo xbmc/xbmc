@@ -466,6 +466,7 @@ bool CJNIXBMCWebView::HasCapability(WebCapability capability) const
     case WebCapability::VIDEO_LAYER:
     case WebCapability::SOFTWARE_DECODING_CHOICE:
     case WebCapability::UPLINK:
+    case WebCapability::TEXT_ENTRY_IN_ANY_FRAME:
       return false;
     case WebCapability::PLATFORM_KEY_SYSTEMS:
       return CJNIMediaDrm::isCryptoSchemeSupported(CJNIUUID(WIDEVINE_UUID_MSB, WIDEVINE_UUID_LSB));

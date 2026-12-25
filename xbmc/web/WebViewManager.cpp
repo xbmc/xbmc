@@ -333,7 +333,7 @@ void CWebViewManager::Stop()
     m_keySystems.clear();
     m_keySystemsSecrets.clear();
     m_navigation.clear();
-    m_textFocus.clear();
+    m_textFields.clear();
     m_ownerPageRequests.clear();
   }
   m_pointerAreas.clear();
@@ -1032,10 +1032,7 @@ void CWebViewManager::OnViewExit(WebViewId view)
 
 void CWebViewManager::OnViewNewDocument(WebViewId view, const std::string& url)
 {
-  {
-    std::unique_lock lock(m_critSection);
-    m_textFocus.erase(view);
-  }
+  TakeTextField(view, std::nullopt);
   std::optional<std::vector<WebKeySystem>> platformKeySystems;
   {
     std::unique_lock lock(m_critSection);
@@ -1087,10 +1084,11 @@ void CWebViewManager::OnViewPageRequest(WebViewId view,
   }
 
   std::optional<std::vector<WebKeySystem>> keySystems;
-  const std::optional<bool> textFocus = ParseTextFocusReport(body);
+  std::optional<WebTextField> textField;
+  const bool textFocus = ParseTextFocusReport(body, textField);
   const bool report = textFocus || ParseKeySystemsReport(body, keySystemsSecret, keySystems);
   if (textFocus)
-    TakeTextFocus(view, *textFocus);
+    TakeTextField(view, textField);
   else if (keySystems)
     TakeKeySystems(view, *keySystems);
 
@@ -1129,22 +1127,65 @@ void CWebViewManager::TakeKeySystems(WebViewId view, const std::vector<WebKeySys
   owner->OnViewKeySystems(view, keySystems);
 }
 
-void CWebViewManager::TakeTextFocus(WebViewId view, bool focused)
+void CWebViewManager::TakeTextField(WebViewId view, std::optional<WebTextField> field)
 {
-  std::unique_lock lock(m_critSection);
-  if (!m_owners.contains(view))
-    return;
+  if (field && field->editable && !field->reachable)
+    field->editable = HasCapability(WebCapability::TEXT_ENTRY_IN_ANY_FRAME);
 
-  const bool changed = focused ? m_textFocus.insert(view).second : m_textFocus.erase(view) > 0;
-  if (changed)
-    CLog::Log(LOGDEBUG, "CWebViewManager: a text field of view {} {} the focus", view,
-              focused ? "has" : "lost");
+  std::shared_ptr<IWebViewOwner> owner;
+  {
+    std::unique_lock lock(m_critSection);
+    const auto it = m_owners.find(view);
+    if (it == m_owners.end())
+      return;
+
+    const auto known = m_textFields.find(view);
+    const bool had = known != m_textFields.end();
+    if (!field && !had)
+      return;
+    if (field)
+    {
+      WebTextField state = *field;
+      state.activated = false;
+      if (had && known->second == state && !field->activated)
+        return;
+      m_textFields.insert_or_assign(view, std::move(state));
+    }
+    else
+    {
+      m_textFields.erase(known);
+    }
+    if (had != field.has_value())
+      CLog::Log(LOGDEBUG, "CWebViewManager: a text field of view {} {} the focus", view,
+                field ? "has" : "lost");
+    owner = it->second;
+  }
+  owner->OnViewTextField(view, field);
 }
 
 bool CWebViewManager::HasViewTextFocus(WebViewId view) const
 {
   std::unique_lock lock(m_critSection);
-  return m_textFocus.contains(view);
+  return m_textFields.contains(view);
+}
+
+std::optional<WebTextField> CWebViewManager::GetViewTextField(WebViewId view) const
+{
+  std::unique_lock lock(m_critSection);
+  const auto it = m_textFields.find(view);
+  return it != m_textFields.end() ? std::optional<WebTextField>(it->second) : std::nullopt;
+}
+
+void CWebViewManager::EnterText(WebViewId view, const std::string& text)
+{
+  if (const auto backend = Backend())
+    backend->EnterText(view, text);
+}
+
+void CWebViewManager::KeepTextFieldAbove(WebViewId view, float coveredTop)
+{
+  if (const auto backend = Backend())
+    backend->KeepTextFieldAbove(view, coveredTop);
 }
 
 std::vector<WebKeySystem> CWebViewManager::GetViewKeySystems(WebViewId view) const
@@ -1352,7 +1393,7 @@ CWebViewManager::ReleasedView CWebViewManager::ReleaseView(WebViewId view)
   m_platformKeySystems.erase(view);
   m_keySystemsSecrets.erase(view);
   m_navigation.erase(view);
-  m_textFocus.erase(view);
+  m_textFields.erase(view);
   m_ownerPageRequests.erase(view);
   if (m_heldViews.erase(view) > 0)
     return released;

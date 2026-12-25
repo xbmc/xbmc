@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "web/WebTypes.h"
+
 #include <optional>
 #include <string>
 #include <string_view>
@@ -16,15 +18,28 @@ namespace KODI::WEB
 {
 
 /*!
- * \brief A document-start script for every frame that reports whether a field taking text has the
- * focus in the frame's document, whenever that changes, as a page request marked with \p prompt,
- * see WebViewSetup::pageRequestPrompt. A field taking text is an input element of a type that
- * takes text, a textarea or an editable element.
+ * A document-start script for every frame that reports the field taking text that has the focus in
+ * the frame's document whenever it or what it holds changes, and a tap or click on it, as a page
+ * request marked with \p prompt, see WebViewSetup::pageRequestPrompt. A field taking text is an
+ * input element of a type that takes text, a textarea or an editable element. What a hidden field
+ * holds is never reported.
  */
 std::string TextFocusReportScript(const std::string& prompt);
 
-//! Whether a field taking text has the focus, if \p body is a report of the script of
-//! TextFocusReportScript(); nothing for any other page request.
-std::optional<bool> ParseTextFocusReport(std::string_view body);
+/*!
+ * \brief Read a report of the script of TextFocusReportScript().
+ * \param field set to the field with the focus, to nothing where no field has it
+ * \return whether \p body is such a report; \p field is left as it is for any other page request
+ */
+bool ParseTextFocusReport(std::string_view body, std::optional<WebTextField>& field);
+
+//! A script for a view's main frame that replaces what the field with the focus holds, in the main
+//! frame or in a frame of its origin, as typing \p text would.
+std::string TextEntryScript(const std::string& text);
+
+//! A script for a view's main frame that scrolls the field with the focus, in the main frame or in a
+//! frame of its origin, so that one field's height stays above \p coveredTop, a fraction of the
+//! page's height from its top.
+std::string TextFieldAboveScript(float coveredTop);
 
 } // namespace KODI::WEB

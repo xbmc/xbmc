@@ -58,6 +58,9 @@ enum class WebCapability
   //! the engine binds a view's connections to the uplink its setup names, see
   //! WebViewSetup::uplink; where the engine tells it when it starts, known once it started
   UPLINK,
+  //! the backend enters text into the focused field of a page whatever frame holds it, see
+  //! IWebBackend::EnterText(); elsewhere only in the main frame and in frames of its origin
+  TEXT_ENTRY_IN_ANY_FRAME,
 };
 
 /*!
@@ -225,6 +228,28 @@ struct WebNavigationState
   bool canGoForward{false};
 
   bool operator==(const WebNavigationState&) const = default;
+};
+
+/*!
+ * A field of a view's page that takes text and has the focus, as the page reports it, see
+ * CWebViewManager::GetViewTextField().
+ */
+struct WebTextField
+{
+  //! The type of an input element, such as "search" or "password", else "textarea" or "editable"
+  std::string type;
+  //! What the field holds; empty for a hidden field
+  std::string text;
+  bool hidden{false}; //!< what the field holds is not shown, as in a password field
+  //! Kodi's keyboard may edit the field: it is neither read-only nor without a virtual keyboard
+  //! (inputmode "none"), and the backend reaches its frame, see IWebBackend::EnterText()
+  bool editable{false};
+  //! The field is in the main frame or in a frame of the main frame's origin
+  bool reachable{false};
+  //! The user tapped or clicked the field; a report of that, not a state
+  bool activated{false};
+
+  bool operator==(const WebTextField&) const = default;
 };
 
 /*!

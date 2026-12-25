@@ -93,6 +93,8 @@ public:
   void Navigate(WebViewId view, WebNavigation navigation) override;
   void RunScript(WebViewId view, const std::string& script) override;
   void SendKey(WebViewId view, WebRemoteKey key, bool down) override;
+  void EnterText(WebViewId view, const std::string& text) override;
+  void KeepTextFieldAbove(WebViewId view, float coveredTop) override;
   void AnswerPageRequest(WebViewId view, WebRequestId request, const std::string& answer) override;
   void AnswerDocumentRequest(WebViewId view,
                              WebRequestId request,
@@ -163,6 +165,9 @@ private:
   void OnBridgeViewBound(uint32_t view, WAYLANDHOST::CWaylandSurface& surface) override;
   void OnBridgeViewUnbound(uint32_t view) override;
   void OnBridgeMessage(WAYLANDHOST::BridgeMessage message) override;
+  void OnTextInputEnabled(const WAYLANDHOST::TextInputState& state) override;
+  void OnTextInputUpdated(const WAYLANDHOST::TextInputState& state) override;
+  void OnTextInputDisabled() override;
 
   // implementation of IKeyboardEventHandler
   bool OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& key, bool pressed) override;
@@ -192,6 +197,7 @@ private:
   };
 
   WebViewId KeyView() const;
+  void KeepCaretAbove();
   PointerTarget PointerAt(float x, float y) const;
   void PassKeyToKodi(const XBMC_keysym& keysym);
   void LeavePage();
@@ -313,6 +319,14 @@ private:
   CCriticalSection m_taskSection;
   XbmcThreads::ConditionVariable m_tasksQueued;
   std::list<std::function<void()>> m_tasks;
+
+  //! The enabled text input of the shown view's page and where Kodi's keyboard covers the page,
+  //! see KeepTextFieldAbove(); never held together with m_critSection
+  CCriticalSection m_textSection;
+  std::optional<WAYLANDHOST::TextInputState> m_textInput;
+  WebViewId m_coveredView{INVALID_WEB_VIEW};
+  float m_coveredTop{1.0f};
+  std::optional<int32_t> m_scrolledCaretY;
 };
 
 } // namespace KODI::WEB
