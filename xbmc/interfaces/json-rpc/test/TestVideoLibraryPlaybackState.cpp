@@ -18,6 +18,7 @@
 #include "interfaces/AnnouncementManager.h"
 #include "interfaces/json-rpc/VideoLibrary.h"
 #include "utils/Artwork.h"
+#include "utils/StreamDetails.h"
 #include "utils/StringUtils.h"
 #include "utils/Variant.h"
 #include "video/VideoDatabase.h"
@@ -332,6 +333,21 @@ protected:
     return m_movieId;
   }
 
+  int AddMovieWithRuntime()
+  {
+    CVideoInfoTag tag = Tag("movie-runtime.mkv");
+    tag.SetDuration(360);
+    auto* stream = new CStreamDetailVideo();
+    stream->m_strCodec = "h264";
+    stream->m_iWidth = 1920;
+    stream->m_iHeight = 1080;
+    stream->m_iDuration = 337;
+    tag.m_streamDetails.AddStream(stream);
+    tag.m_streamDetails.DetermineBestStreams();
+    m_movieId = m_db.SetDetailsForMovie(tag, KODI::ART::Artwork{});
+    return m_movieId;
+  }
+
   int AddShow(int firstPlayCount, int secondPlayCount)
   {
     CVideoInfoTag show = Tag("");
@@ -476,4 +492,55 @@ TEST_F(TestVideoLibrarySetDetails, ClearingAShowWithPlaycountZeroClearsEveryEpis
 
   ExpectPlayed("episode1.mkv", 0, nullptr);
   ExpectPlayed("episode2.mkv", 0, nullptr);
+}
+
+TEST_F(TestVideoLibrarySetDetails, MovieRuntimeChangesOnlyWhenSpecified)
+{
+  ASSERT_GT(AddMovieWithRuntime(), 0);
+  ASSERT_TRUE(m_db.ClearBookMarksOfFile("special://temp/setdetails/movie-runtime.mkv",
+                                        CBookmark::RESUME));
+  CVariant params(CVariant::VariantTypeObject);
+  params["movieid"] = m_movieId;
+  params["title"] = "Changed";
+  params["resume"]["position"] = 45.0;
+  CVariant result;
+
+  const auto expectRuntime = [&](unsigned int runtime)
+  {
+    CVideoInfoTag stored;
+    ASSERT_TRUE(m_db.GetMovieInfo("", stored, m_movieId, -1, -1, VideoDbDetailsNone));
+    EXPECT_EQ(runtime, stored.GetStaticDuration());
+    CVideoInfoTag withStreams;
+    ASSERT_TRUE(m_db.GetMovieInfo("", withStreams, m_movieId));
+    EXPECT_EQ(337, withStreams.m_streamDetails.GetVideoDuration());
+  };
+
+  expectRuntime(360);
+  ASSERT_EQ(ACK, CVideoLibrary::SetMovieDetails(params, result));
+  expectRuntime(360);
+
+  CVideoInfoTag movie;
+  ASSERT_TRUE(m_db.GetMovieInfo("", movie, m_movieId));
+  EXPECT_EQ("Changed", movie.m_strTitle);
+  CBookmark bookmark;
+  ASSERT_TRUE(m_db.GetResumeBookMark(movie.m_strFileNameAndPath, bookmark));
+  EXPECT_EQ(45.0, bookmark.timeInSeconds);
+  EXPECT_EQ(337.0, bookmark.totalTimeInSeconds);
+
+  params["resume"] = CVariant(CVariant::VariantTypeNull);
+  params["runtime"] = CVariant(CVariant::VariantTypeNull);
+  ASSERT_EQ(ACK, CVideoLibrary::SetMovieDetails(params, result));
+  expectRuntime(360);
+
+  params["runtime"] = 480;
+  ASSERT_EQ(ACK, CVideoLibrary::SetMovieDetails(params, result));
+  expectRuntime(480);
+
+  params["runtime"] = 0;
+  ASSERT_EQ(ACK, CVideoLibrary::SetMovieDetails(params, result));
+  expectRuntime(0);
+
+  params["runtime"] = CVariant(CVariant::VariantTypeNull);
+  ASSERT_EQ(ACK, CVideoLibrary::SetMovieDetails(params, result));
+  expectRuntime(0);
 }
