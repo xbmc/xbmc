@@ -678,6 +678,7 @@ std::string CGUITextureManager::GetTexturePath(const std::string &textureName, b
 std::vector<std::string> CGUITextureManager::GetBundledTexturesFromPath(
     const std::string& texturePath)
 {
+  std::unique_lock lock(m_section);
   std::vector<std::string> items = m_TexBundle[0].GetTexturesFromPath(texturePath);
   if (items.empty())
     items = m_TexBundle[1].GetTexturesFromPath(texturePath);
