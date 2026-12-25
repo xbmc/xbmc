@@ -17,6 +17,7 @@
 #include "settings/lib/Setting.h"
 #include "utils/Digest.h"
 #include "utils/StringUtils.h"
+#include "utils/Utf8Utils.h"
 #include "utils/log.h"
 #include "web/IWebViewOwner.h"
 #include "web/WebInputLimits.h"
@@ -240,6 +241,7 @@ void CWebViewManager::Stop()
     m_profilesClearing.clear();
     m_visibleViews.clear();
     m_shownView = INVALID_WEB_VIEW;
+    m_navigation.clear();
     m_refusedInputs.clear();
   }
 
@@ -504,6 +506,19 @@ void CWebViewManager::LoadUrl(WebViewId view, const std::string& url)
     backend->LoadUrl(view, url);
 }
 
+void CWebViewManager::Navigate(WebViewId view, WebNavigation navigation)
+{
+  if (const auto backend = Backend())
+    backend->Navigate(view, navigation);
+}
+
+WebNavigationState CWebViewManager::GetViewNavigation(WebViewId view) const
+{
+  std::unique_lock lock(m_critSection);
+  const auto it = m_navigation.find(view);
+  return it != m_navigation.end() ? it->second : WebNavigationState();
+}
+
 void CWebViewManager::RunScript(WebViewId view, const std::string& script)
 {
   if (const auto backend = Backend())
@@ -583,6 +598,40 @@ void CWebViewManager::OnViewNewDocument(WebViewId view, const std::string& url)
 {
   if (const auto owner = OwnerOf(view))
     owner->OnViewNewDocument(view, url);
+}
+
+void CWebViewManager::OnViewUrl(WebViewId view, const std::string& url)
+{
+  if (url.size() > MAX_URL_BYTES)
+    LogRefusal(view, "URL", url.size());
+  std::unique_lock lock(m_critSection);
+  if (m_owners.contains(view))
+    m_navigation[view].url = url.size() <= MAX_URL_BYTES ? url : std::string();
+}
+
+void CWebViewManager::OnViewTitle(WebViewId view, const std::string& title)
+{
+  size_t end = title.size();
+  if (end > MAX_TITLE_BYTES)
+  {
+    end = CUtf8Utils::RFindValidUtf8Char(title, MAX_TITLE_BYTES);
+    if (end == std::string::npos)
+      end = 0;
+  }
+  std::unique_lock lock(m_critSection);
+  if (m_owners.contains(view))
+    m_navigation[view].title = title.substr(0, end);
+}
+
+void CWebViewManager::OnViewHistory(WebViewId view, bool canGoBack, bool canGoForward)
+{
+  std::unique_lock lock(m_critSection);
+  if (!m_owners.contains(view))
+    return;
+
+  WebNavigationState& navigation = m_navigation[view];
+  navigation.canGoBack = canGoBack;
+  navigation.canGoForward = canGoForward;
 }
 
 void CWebViewManager::OnViewPageRequest(WebViewId view,
@@ -711,6 +760,7 @@ CWebViewManager::ReleasedView CWebViewManager::ReleaseView(WebViewId view)
     released.pageLayer = std::move(m_pageLayer);
     m_pageRect.reset();
   }
+  m_navigation.erase(view);
   m_refusedInputs.erase(view);
   if (m_heldViews.erase(view) > 0)
     return released;

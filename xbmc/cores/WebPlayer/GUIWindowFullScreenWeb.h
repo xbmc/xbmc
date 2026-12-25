@@ -15,7 +15,7 @@ namespace KODI::WEB
 
 /*!
  * \brief The window shown while the web player is active: the media window the window system shows
- * the page with, beneath Kodi's dialogs.
+ * the page with, beneath the web OSD and Kodi's dialogs.
  */
 class CGUIWindowFullScreenWeb : public CGUIWindow
 {
@@ -37,6 +37,9 @@ public:
 protected:
   // implementation of CGUIWindow
   void OnInitWindow() override;
+
+private:
+  void ToggleOSD();
 };
 
 } // namespace KODI::WEB

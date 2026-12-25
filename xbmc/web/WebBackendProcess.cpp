@@ -407,6 +407,11 @@ void CWebBackendProcess::LoadUrl(WebViewId view, const std::string& url)
   m_channel.LoadUrl(view, url);
 }
 
+void CWebBackendProcess::Navigate(WebViewId view, WebNavigation navigation)
+{
+  m_channel.Navigate(view, navigation);
+}
+
 void CWebBackendProcess::RunScript(WebViewId view, const std::string& script)
 {
   m_channel.RunScript(view, script);
@@ -534,6 +539,21 @@ std::shared_ptr<KODI::WINDOWING::IPageLayer> CWebBackendProcess::SetShownView(
 void CWebBackendProcess::OnViewNewDocument(WebViewId view, const std::string& url)
 {
   m_observer->OnViewNewDocument(view, url);
+}
+
+void CWebBackendProcess::OnViewUrl(WebViewId view, const std::string& url)
+{
+  m_observer->OnViewUrl(view, url);
+}
+
+void CWebBackendProcess::OnViewTitle(WebViewId view, const std::string& title)
+{
+  m_observer->OnViewTitle(view, title);
+}
+
+void CWebBackendProcess::OnViewHistory(WebViewId view, bool canGoBack, bool canGoForward)
+{
+  m_observer->OnViewHistory(view, canGoBack, canGoForward);
 }
 
 void CWebBackendProcess::OnViewPageRequest(WebViewId view,

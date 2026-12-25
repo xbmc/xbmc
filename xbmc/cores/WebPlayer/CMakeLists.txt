@@ -1,10 +1,12 @@
 if(HAS_WEB_BACKEND)
-  set(SOURCES GUIWindowFullScreenWeb.cpp
+  set(SOURCES GUIDialogWebOSD.cpp
+              GUIWindowFullScreenWeb.cpp
               WebPlayer.cpp
               WebPlayerViewOwner.cpp
               WebPlayerVisibility.cpp)
 
-  set(HEADERS GUIWindowFullScreenWeb.h
+  set(HEADERS GUIDialogWebOSD.h
+              GUIWindowFullScreenWeb.h
               WebPlayer.h
               WebPlayerDefs.h
               WebPlayerViewOwner.h

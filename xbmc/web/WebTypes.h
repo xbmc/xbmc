@@ -118,6 +118,29 @@ struct WebResource
 };
 
 /*!
+ * A step in the history of a view, see IWebBackend::Navigate().
+ */
+enum class WebNavigation
+{
+  BACK,
+  FORWARD,
+  RELOAD,
+};
+
+/*!
+ * Where the main frame of a view is, as its engine reported last.
+ */
+struct WebNavigationState
+{
+  std::string url;
+  std::string title;
+  bool canGoBack{false};
+  bool canGoForward{false};
+
+  bool operator==(const WebNavigationState&) const = default;
+};
+
+/*!
  * A key event a view got from the platform before Kodi did.
  */
 struct WebKey

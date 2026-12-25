@@ -16,6 +16,8 @@ namespace KODI::WEB
 inline constexpr std::size_t JSON_BYTES_PER_UTF16_CODE_UNIT = 6;
 //! RFC 9110 section 4.1 recommends support for URIs of at least 8000 octets.
 inline constexpr std::size_t MAX_URL_BYTES = 8000;
+//! The title bound reuses the URL bound.
+inline constexpr std::size_t MAX_TITLE_BYTES = MAX_URL_BYTES;
 //! RFC 6265 section 6.1 recommends support for at least 50 cookies per domain.
 inline constexpr std::size_t COOKIES_PER_DOMAIN = 50;
 //! RFC 6265 section 6.1 recommends support for at least 4096 bytes per cookie.

@@ -1,4 +1,5 @@
 set(SOURCES TestWebPlayerDefs.cpp
+            TestWebPlayerOSD.cpp
             TestWebPlayerViewOwner.cpp
             TestWebPlayerVisibility.cpp)
 set(HEADERS)

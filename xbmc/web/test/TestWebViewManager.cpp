@@ -439,6 +439,65 @@ TEST_F(TestWebViewManager, HandsThePageAskingToLeaveToTheOwner)
   EXPECT_TRUE(m_backend->m_closed.empty());
 }
 
+TEST_F(TestWebViewManager, NavigatesTheHistoryOfAView)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.Navigate(view, WebNavigation::BACK);
+  m_manager.Navigate(view, WebNavigation::FORWARD);
+  m_manager.Navigate(view, WebNavigation::RELOAD);
+
+  const std::vector<std::pair<WebViewId, WebNavigation>> navigations = {
+      {view, WebNavigation::BACK}, {view, WebNavigation::FORWARD}, {view, WebNavigation::RELOAD}};
+  EXPECT_EQ(m_backend->m_navigations, navigations);
+}
+
+TEST_F(TestWebViewManager, KnowsWhereEachViewIs)
+{
+  const WebViewId first = m_manager.OpenView(WebViewSetup(), m_owner);
+  const WebViewId second = m_manager.OpenView(WebViewSetup(), m_owner);
+  EXPECT_EQ(m_manager.GetViewNavigation(first), WebNavigationState());
+
+  m_backend->m_observer->OnViewUrl(first, "https://example.org/");
+  m_backend->m_observer->OnViewTitle(first, "Example");
+  m_backend->m_observer->OnViewHistory(first, true, false);
+  m_backend->m_observer->OnViewUrl(second, "https://example.com/#home");
+  m_backend->m_observer->OnViewHistory(second, false, true);
+  m_backend->m_observer->OnViewUrl(second + 1, "https://example.net/");
+
+  EXPECT_EQ(m_manager.GetViewNavigation(first),
+            (WebNavigationState{"https://example.org/", "Example", true, false}));
+  EXPECT_EQ(m_manager.GetViewNavigation(second),
+            (WebNavigationState{"https://example.com/#home", "", false, true}));
+  EXPECT_EQ(m_manager.GetViewNavigation(second + 1), WebNavigationState());
+
+  m_backend->m_observer->OnViewTitle(first, "");
+  m_backend->m_observer->OnViewHistory(first, true, true);
+  EXPECT_EQ(m_manager.GetViewNavigation(first),
+            (WebNavigationState{"https://example.org/", "", true, true}));
+
+  m_manager.CloseView(first);
+  m_backend->m_observer->OnViewTitle(first, "Late");
+  EXPECT_EQ(m_manager.GetViewNavigation(first), WebNavigationState());
+  m_backend->m_observer->OnViewClosed(second);
+  EXPECT_EQ(m_manager.GetViewNavigation(second), WebNavigationState());
+}
+
+TEST_F(TestWebViewManager, KnowsTheViewShownLast)
+{
+  const WebViewId first = m_manager.OpenView(WebViewSetup(), m_owner);
+  const WebViewId second = m_manager.OpenView(WebViewSetup(), m_owner);
+  EXPECT_EQ(m_manager.GetShownView(), INVALID_WEB_VIEW);
+
+  m_manager.SetViewVisible(first, true);
+  EXPECT_EQ(m_manager.GetShownView(), first);
+  m_manager.SetViewVisible(second, true);
+  EXPECT_EQ(m_manager.GetShownView(), second);
+  m_manager.SetViewVisible(first, false);
+  EXPECT_EQ(m_manager.GetShownView(), second);
+  m_manager.CloseView(second);
+  EXPECT_EQ(m_manager.GetShownView(), INVALID_WEB_VIEW);
+}
+
 TEST_F(TestWebViewManager, AnswersRequestsWithTheOwnersAnswers)
 {
   const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
@@ -457,6 +516,40 @@ TEST_F(TestWebViewManager, AnswersRequestsWithTheOwnersAnswers)
   m_backend->m_observer->OnViewResourceRequest(view, 10, "orb://other");
   ASSERT_EQ(m_backend->m_resourceAnswers.count(10), 1U);
   EXPECT_FALSE(m_backend->m_resourceAnswers[10].has_value());
+}
+
+TEST_F(TestWebViewManager, BoundsNavigationAndNewDocumentUrls)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  const CLogText log;
+  const std::string url(MAX_URL_BYTES, 'u');
+  const std::string title(MAX_TITLE_BYTES, 't');
+  m_backend->m_observer->OnViewUrl(view, url);
+  m_backend->m_observer->OnViewTitle(view, title);
+  m_backend->m_observer->OnViewNewDocument(view, url);
+  EXPECT_EQ(m_manager.GetViewNavigation(view).url, url);
+  EXPECT_EQ(m_manager.GetViewNavigation(view).title, title);
+  ASSERT_EQ(m_owner->m_documents.size(), 1U);
+  EXPECT_EQ(m_owner->m_documents.back(), url);
+
+  m_backend->m_observer->OnViewUrl(view, url + "u");
+  m_backend->m_observer->OnViewUrl(view, url + "u");
+  m_backend->m_observer->OnViewTitle(view, title + "t");
+  EXPECT_TRUE(m_manager.GetViewNavigation(view).url.empty());
+  EXPECT_EQ(m_manager.GetViewNavigation(view).title, title);
+  m_backend->m_observer->OnViewTitle(view, std::string(MAX_TITLE_BYTES - 1, 't') + "\xc3\xa9");
+  EXPECT_EQ(m_manager.GetViewNavigation(view).title, std::string(MAX_TITLE_BYTES - 1, 't'));
+  m_backend->m_observer->OnViewNewDocument(view, url + "u");
+  m_backend->m_observer->OnViewNewDocument(view, url + "u");
+  ASSERT_EQ(m_owner->m_documents.size(), 3U);
+  EXPECT_EQ(m_owner->m_documents.back(), url + "u");
+
+  const std::string text = log.Text();
+  EXPECT_EQ(text.find(url), std::string::npos);
+  EXPECT_EQ(text.find(title), std::string::npos);
+  const size_t firstUrl = text.find("refusing URL");
+  ASSERT_NE(firstUrl, std::string::npos);
+  EXPECT_EQ(text.find("refusing URL", firstUrl + 1), std::string::npos);
 }
 
 TEST_F(TestWebViewManager, BoundsDocumentAndResourceRequests)
