@@ -1,0 +1,426 @@
+package @APP_PACKAGE@;
+
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * A page layer of Kodi's window system: a panel window above Kodi's surfaces with the native view
+ * of a page, and above it a surface for Kodi's GUI, the top layer. The methods may be called from
+ * any thread; the window lives on the UI thread, where they take effect before they return. The
+ * keys of the window go to the page's input first and on to Kodi where it declines them, and the
+ * window takes pointer input while the page does.
+ */
+public class XBMCPageLayer
+{
+  // True if the page took the event.
+  private static native boolean _key(long input, KeyEvent event);
+  private static native boolean _pointer(long input, MotionEvent event);
+  private static native boolean _takesPointer(long input);
+  private static native void _keyToKodi(int keyCode, int metaState, int unicode, boolean up);
+  private static native void _setTopLayerSurface(Surface surface);
+  private static native void _log(String message);
+
+  private static final Handler sHandler = new Handler(Looper.getMainLooper());
+  // UI thread only: the layer shown last, which shows Kodi's GUI above its page, the layer whose
+  // surface Kodi's GUI is in, and the layers whose windows are up.
+  private static XBMCPageLayer sShown = null;
+  private static XBMCPageLayer sTopLayer = null;
+  private static final List<XBMCPageLayer> sAttached = new ArrayList<>();
+
+  // UI thread only
+  private FrameLayout mWindow = null;
+  private FrameLayout mSlot = null;
+  private WindowManager.LayoutParams mLayout = null;
+  private Surface mSurface = null;
+  private Rect mDisplay = new Rect();
+  private View mView = null;
+  private long mInput = 0;
+  // The size the view measures unconstrained, which the page is written for.
+  private int mPageWidth = 0;
+  private int mPageHeight = 0;
+  // The scale of the view's layout box over that size, which only grows.
+  private float mCover = 0;
+  // Where Kodi last placed the page, in fractions of the screen.
+  private RectF mPlace = null;
+  private boolean mVisible = false;
+  private boolean mAttached = false;
+  private boolean mReleased = false;
+  // Kodi places the page anew only where its resolution changes, which follows the display's mode,
+  // not its logical size: the page follows Kodi's window as that is laid out on the display.
+  private final View.OnLayoutChangeListener mDisplayFollower = new View.OnLayoutChangeListener()
+  {
+    @Override
+    public void onLayoutChange(View view, int left, int top, int right, int bottom, int oldLeft,
+                               int oldTop, int oldRight, int oldBottom)
+    {
+      if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop)
+        layOut();
+    }
+  };
+
+  public static XBMCPageLayer create()
+  {
+    return new XBMCPageLayer();
+  }
+
+  // On the UI thread before the activity waits for Kodi's threads to end: no window outlives the
+  // activity.
+  public static void shutdown()
+  {
+    for (XBMCPageLayer layer : new ArrayList<>(sAttached))
+      layer.hide();
+  }
+
+  private static void runOnUiThread(Runnable runnable)
+  {
+    if (Looper.myLooper() == Looper.getMainLooper())
+      runnable.run();
+    else
+      sHandler.post(runnable);
+  }
+
+  public void setView(final View view, final long input)
+  {
+    runOnUiThread(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        takeView(view, input);
+      }
+    });
+  }
+
+  public void place(final float left, final float top, final float width, final float height)
+  {
+    runOnUiThread(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        mPlace = new RectF(left, top, left + width, top + height);
+        layOut();
+      }
+    });
+  }
+
+  public void setVisible(final boolean visible)
+  {
+    runOnUiThread(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        if (visible)
+          show();
+        else
+          hide();
+      }
+    });
+  }
+
+  public void release()
+  {
+    runOnUiThread(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        hide();
+        takeView(null, 0);
+        mReleased = true;
+      }
+    });
+  }
+
+  private boolean createWindow()
+  {
+    if (mWindow != null)
+      return true;
+    if (mReleased || Main.MainActivity == null || Main.isShuttingDown())
+      return false;
+
+    final Main activity = Main.MainActivity;
+    mWindow = new FrameLayout(activity)
+    {
+      @Override
+      public boolean dispatchKeyEvent(KeyEvent event)
+      {
+        takeKey(event);
+        return true;
+      }
+
+      @Override
+      public boolean dispatchTouchEvent(MotionEvent event)
+      {
+        return takePointer(event) && super.dispatchTouchEvent(event);
+      }
+
+      @Override
+      public boolean dispatchGenericMotionEvent(MotionEvent event)
+      {
+        return takePointer(event) && super.dispatchGenericMotionEvent(event);
+      }
+    };
+    mSlot = new FrameLayout(activity);
+    mSlot.setVisibility(View.INVISIBLE);
+    mWindow.addView(mSlot, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                                                        FrameLayout.LayoutParams.MATCH_PARENT));
+    mWindow.addView(createTopLayerView(activity), new FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+    // The window covers the whole display, like Kodi's GUI shown above the page.
+    mDisplay = activity.getDisplayRect();
+    mLayout = new WindowManager.LayoutParams(mDisplay.width(), mDisplay.height(),
+        WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+        PixelFormat.TRANSLUCENT);
+    mLayout.gravity = Gravity.TOP | Gravity.START;
+    return true;
+  }
+
+  // Kodi renders its GUI into this surface, shown above the page.
+  private SurfaceView createTopLayerView(Main activity)
+  {
+    SurfaceView view = new SurfaceView(activity);
+    view.setZOrderOnTop(true);
+    view.getHolder().setFormat(PixelFormat.TRANSPARENT);
+    view.getHolder().addCallback(new SurfaceHolder.Callback()
+    {
+      @Override
+      public void surfaceCreated(SurfaceHolder holder)
+      {
+        mSurface = holder.getSurface();
+        if (sShown == XBMCPageLayer.this)
+          showTopLayer();
+      }
+
+      @Override
+      public void surfaceChanged(SurfaceHolder holder, int format, int width, int height)
+      {
+      }
+
+      @Override
+      public void surfaceDestroyed(SurfaceHolder holder)
+      {
+        mSurface = null;
+        hideTopLayer();
+      }
+    });
+    return view;
+  }
+
+  private void showTopLayer()
+  {
+    if (mSurface == null)
+      return;
+    sTopLayer = this;
+    _setTopLayerSurface(mSurface);
+  }
+
+  private void hideTopLayer()
+  {
+    if (sTopLayer != this)
+      return;
+    sTopLayer = null;
+    _setTopLayerSurface(null);
+  }
+
+  private void show()
+  {
+    if (mVisible)
+      return;
+    mVisible = true;
+    if (!createWindow())
+      return;
+
+    final Main activity = Main.MainActivity;
+    mLayout.token = activity.getWindow().getDecorView().getWindowToken();
+    try
+    {
+      activity.getWindowManager().addView(mWindow, mLayout);
+    }
+    catch (WindowManager.BadTokenException e)
+    {
+      _log("the page layer has no window: " + e);
+      return;
+    }
+    mAttached = true;
+    sAttached.add(this);
+    activity.getWindow().getDecorView().addOnLayoutChangeListener(mDisplayFollower);
+
+    sShown = this;
+    showTopLayer();
+    layOut();
+    if (mView != null)
+      mView.requestFocus();
+  }
+
+  private void hide()
+  {
+    mVisible = false;
+    if (sShown == this)
+      sShown = null;
+    hideTopLayer();
+    if (!mAttached)
+      return;
+
+    final Main activity = Main.MainActivity;
+    activity.getWindow().getDecorView().removeOnLayoutChangeListener(mDisplayFollower);
+    activity.getWindowManager().removeView(mWindow);
+    mAttached = false;
+    sAttached.remove(this);
+  }
+
+  private void takeView(View view, long input)
+  {
+    mInput = view != null ? input : 0;
+    if (view != mView)
+    {
+      if (mView != null && mView.getParent() == mSlot)
+        mSlot.removeView(mView);
+      mView = view;
+      mCover = 0;
+      if (view != null && createWindow())
+        addView(view);
+    }
+    followPointer();
+  }
+
+  private void addView(View view)
+  {
+    // The view may still be in the slot of the layer shown before this one.
+    if (view.getParent() instanceof ViewGroup)
+      ((ViewGroup) view.getParent()).removeView(view);
+    final int unconstrained = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+    view.measure(unconstrained, unconstrained);
+    mPageWidth = view.getMeasuredWidth();
+    mPageHeight = view.getMeasuredHeight();
+    mSlot.addView(view);
+    layOut();
+    if (mAttached)
+      view.requestFocus();
+  }
+
+  // An untouchable window leaves touch and pointer input to Kodi's window below. Android gives a
+  // whole gesture to the window it starts in, so the window follows the page's input up front.
+  private void followPointer()
+  {
+    if (mLayout == null)
+      return;
+    final boolean page = mInput != 0 && _takesPointer(mInput);
+    final int flags = page ? mLayout.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                           : mLayout.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+    if (flags == mLayout.flags)
+      return;
+    mLayout.flags = flags;
+    if (mAttached)
+      Main.MainActivity.getWindowManager().updateViewLayout(mWindow, mLayout);
+  }
+
+  private void takeKey(KeyEvent event)
+  {
+    final int action = event.getAction();
+    if (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP)
+      return;
+    if (mInput != 0 && _key(mInput, event))
+      return;
+    _keyToKodi(event.getKeyCode(), event.getMetaState(), event.getUnicodeChar(),
+               action == KeyEvent.ACTION_UP);
+  }
+
+  private boolean takePointer(MotionEvent event)
+  {
+    if (mInput != 0 && _pointer(mInput, event))
+      return true;
+    followPointer();
+    return false;
+  }
+
+  // The window follows the display; the view is laid out at the aspect ratio of the size its
+  // page is written for, else of the display, and is scaled onto the page's place.
+  private void layOut()
+  {
+    if (mWindow == null)
+      return;
+    final Rect display = Main.MainActivity.getDisplayRect();
+    if (display.isEmpty())
+      return;
+    if (!display.equals(mDisplay))
+    {
+      mDisplay = display;
+      mLayout.width = display.width();
+      mLayout.height = display.height();
+      if (mAttached)
+        Main.MainActivity.getWindowManager().updateViewLayout(mWindow, mLayout);
+    }
+    if (mView == null)
+      return;
+
+    final boolean writtenFor = mPageWidth > 0 && mPageHeight > 0;
+    final float pageWidth = writtenFor ? mPageWidth : display.width();
+    final float pageHeight = writtenFor ? mPageHeight : display.height();
+    growTo(Math.max(display.width() / pageWidth, display.height() / pageHeight), pageWidth,
+           pageHeight);
+    if (mPlace == null)
+    {
+      mSlot.setVisibility(View.INVISIBLE);
+      return;
+    }
+
+    final float left = mPlace.left * display.width();
+    final float top = mPlace.top * display.height();
+    final float width = mPlace.width() * display.width();
+    final float height = mPlace.height() * display.height();
+    transformOnto(left, top, width, height, pageWidth, pageHeight);
+    mSlot.setVisibility(View.VISIBLE);
+    _log("page placed at " + Math.round(left) + "," + Math.round(top) + " " + Math.round(width)
+         + "x" + Math.round(height) + " of " + display.width() + "x" + display.height());
+  }
+
+  private void growTo(float cover, float pageWidth, float pageHeight)
+  {
+    if (cover <= mCover)
+      return;
+    mCover = cover;
+    mView.setLayoutParams(new FrameLayout.LayoutParams(Math.round(pageWidth * cover),
+                                                       Math.round(pageHeight * cover)));
+  }
+
+  // The view draws only within its size at the place its last layout found it, so it keeps the
+  // aspect ratio of its page and a size covering both the display and the page's place, and is
+  // only scaled down onto that place. A page laid out larger fills it again at the next layout.
+  private void transformOnto(float left, float top, float width, float height, float pageWidth,
+                             float pageHeight)
+  {
+    growTo(Math.max(width / pageWidth, height / pageHeight), pageWidth, pageHeight);
+    final ViewGroup.LayoutParams box = mView.getLayoutParams();
+    mView.setPivotX(0);
+    mView.setPivotY(0);
+    mView.setScaleX(width / box.width);
+    mView.setScaleY(height / box.height);
+    mView.setTranslationX(left);
+    mView.setTranslationY(top);
+    mView.requestLayout();
+  }
+}

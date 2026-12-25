@@ -43,6 +43,7 @@ set(package_files strings.xml
                   src/XBMCMainView.java
                   src/XBMCMediaSession.java
                   src/XBMCNativeKeyboard.java
+                  src/XBMCPageLayer.java
                   src/XBMCRecommendationBuilder.java
                   src/XBMCSearchableActivity.java
                   src/XBMCSettingsContentObserver.java

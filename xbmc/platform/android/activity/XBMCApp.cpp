@@ -797,13 +797,22 @@ void CXBMCApp::SetDisplayMode(int mode, float rate)
     m_displayChangeEvent.Wait(5000ms);
 }
 
-void CXBMCApp::SendMsgFromCallback(uint32_t messageId, int param1, int param2, void* payload)
+CXBMCApp::CUiThreadWaits::CUiThreadWaits()
 {
   // Ends a wait in SetDisplayMode() as if it had timed out, after the count that stops a new one
-  ++m_waitsForKodi;
-  m_displayChangeEvent.Set();
+  ++Get().m_waitsForKodi;
+  Get().m_displayChangeEvent.Set();
+}
+
+CXBMCApp::CUiThreadWaits::~CUiThreadWaits()
+{
+  --Get().m_waitsForKodi;
+}
+
+void CXBMCApp::SendMsgFromCallback(uint32_t messageId, int param1, int param2, void* payload)
+{
+  const CUiThreadWaits waits;
   CServiceBroker::GetAppMessenger()->SendMsg(messageId, param1, param2, payload);
-  --m_waitsForKodi;
 }
 
 int CXBMCApp::android_printf(const char* format, ...)
@@ -1626,6 +1635,9 @@ void CXBMCApp::onAudioFocusChange(int focusChange)
   android_printf("Audio Focus changed: %d", focusChange);
   if (focusChange == CJNIAudioManager::AUDIOFOCUS_LOSS)
   {
+    if (m_ignoreAudioFocusLoss)
+      return;
+
     if ((m_playback_state & PLAYBACK_STATE_PLAYING))
     {
       if (m_playback_state & PLAYBACK_STATE_CANNOT_PAUSE)

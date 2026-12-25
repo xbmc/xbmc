@@ -9,6 +9,7 @@ set(SOURCES android_main.cpp
             JNIXBMCMainView.cpp
             JNIXBMCMediaSession.cpp
             JNIXBMCNativeKeyboard.cpp
+            JNIXBMCPageLayer.cpp
             JNIXBMCVideoView.cpp
             JNIXBMCAudioManagerOnAudioFocusChangeListener.cpp
             JNIXBMCSurfaceTextureOnFrameAvailableListener.cpp
@@ -37,6 +38,7 @@ set(HEADERS AndroidJoyStick.h
             JNIXBMCMainView.h
             JNIXBMCMediaSession.h
             JNIXBMCNativeKeyboard.h
+            JNIXBMCPageLayer.h
             JNIXBMCVideoView.h
             JNIXBMCAudioManagerOnAudioFocusChangeListener.h
             JNIXBMCSurfaceTextureOnFrameAvailableListener.h
