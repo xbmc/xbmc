@@ -306,6 +306,16 @@ std::optional<CVariant> ReceiveKeyHeld(CReader& reader, WebRequestId, IWebBacken
   return {};
 }
 
+std::optional<CVariant> ReceiveStorageCleared(CReader& reader,
+                                              WebRequestId,
+                                              IWebBackendObserver& observer)
+{
+  const std::string profile = reader.String("profile");
+  if (!reader.Failed())
+    observer.OnStorageCleared(profile);
+  return {};
+}
+
 std::optional<CVariant> ReceiveEngineReady(CReader& reader,
                                            WebRequestId,
                                            IWebBackendObserver& observer)
@@ -322,7 +332,7 @@ struct Operation
   Handler handler;
 };
 
-constexpr std::array<Operation, 10> OPERATIONS{{
+constexpr std::array<Operation, 11> OPERATIONS{{
     {KIND_EVENT, "engine.ready", ReceiveEngineReady},
     {KIND_EVENT, "view.created", ReceiveViewCreated},
     {KIND_EVENT, "view.unavailable", ReceiveViewUnavailable},
@@ -333,6 +343,7 @@ constexpr std::array<Operation, 10> OPERATIONS{{
     {KIND_REQUEST, "channel.resource", ReceiveResourceRequest},
     {KIND_REQUEST, "input.key", ReceiveKey},
     {KIND_EVENT, "input.held", ReceiveKeyHeld},
+    {KIND_EVENT, "profile.cleared", ReceiveStorageCleared},
 }};
 
 } // namespace
@@ -348,6 +359,13 @@ void CWebChannel::OpenView(WebViewId view, const WebViewSetup& setup)
 void CWebChannel::CloseView(WebViewId view)
 {
   Send(KIND_EVENT, 0, "view.close", ViewBody(view), {});
+}
+
+void CWebChannel::ClearStorage(const std::string& profile)
+{
+  CVariant body(CVariant::VariantTypeObject);
+  body["profile"] = profile;
+  Send(KIND_EVENT, 0, "profile.clear", body, {});
 }
 
 void CWebChannel::SetViewVisible(WebViewId view, bool visible)

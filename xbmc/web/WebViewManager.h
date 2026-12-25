@@ -112,6 +112,12 @@ public:
   void LoadUrl(WebViewId view, const std::string& url);
   void RunScript(WebViewId view, const std::string& script);
 
+  //! Discard the data of a storage profile, see IWebBackend::ClearStorage(). The backend is asked
+  //! once none of the profile's views is open; views of the profile opened meanwhile open once it
+  //! reported the data gone. The request is kept in Kodi's profile until then, so one made while
+  //! no backend runs, or one that a stop of the backend cut short, is made again at the next start.
+  void ClearStorage(const std::string& profile);
+
 private:
   void OnEngineReady() override {}
   void OnViewCreated(WebViewId view) override;
@@ -125,6 +131,7 @@ private:
   void OnViewResourceRequest(WebViewId view, WebRequestId request, const std::string& url) override;
   WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) override;
   void OnViewKeyHeld(WebViewId view) override;
+  void OnStorageCleared(const std::string& profile) override;
 
   // implementation of IRenderLoop
   void FrameMove() override { PlacePageLayer(); }
@@ -132,6 +139,8 @@ private:
   struct ReleasedView
   {
     std::shared_ptr<IWebViewOwner> owner;
+    bool opened{false}; //!< the backend was asked to open it
+    std::string profileToClear; //!< the view was the last one keeping this profile's clear back
     std::shared_ptr<WINDOWING::IPageLayer> pageLayer; //!< the view was shown in it
   };
 
@@ -145,11 +154,19 @@ private:
   std::shared_ptr<IWebViewOwner> OwnerOf(WebViewId view) const;
   void LogRefusal(WebViewId view, const std::string& kind, size_t size);
   ReleasedView ReleaseView(WebViewId view);
+  bool IsProfileOpen(const std::string& profile) const;
+  void ClearReleasedProfile(const std::string& profile);
 
   mutable CCriticalSection m_critSection;
   std::shared_ptr<IWebBackend> m_backend;
   std::shared_ptr<IWebPageLayers> m_pageLayers;
   std::map<WebViewId, std::shared_ptr<IWebViewOwner>> m_owners;
+  //! Storage profiles of the views the backend was asked to open.
+  std::map<WebViewId, std::string> m_viewProfiles;
+  //! Views opened while the data of their storage profile is being discarded.
+  std::map<WebViewId, WebViewSetup> m_heldViews;
+  std::set<std::string> m_profilesWaiting; //!< to clear once their views are closed
+  std::set<std::string> m_profilesClearing; //!< the backend is clearing them
   WebViewId m_lastView{INVALID_WEB_VIEW};
   std::set<WebViewId> m_visibleViews;
   //! The view made visible last, while it is visible
