@@ -37,6 +37,7 @@ void CGUIVideoControl::Process(unsigned int currentTime, CDirtyRegionList &dirty
   //! @todo Proper processing which marks when its actually changed. Just mark always for now.
   const auto& components = CServiceBroker::GetAppComponents();
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
+  const bool renderingVideo = appPlayer->IsRenderingVideo() || appPlayer->IsRenderingVideoLayer();
   if (IsVisible())
   {
     for (CGUIControl* parent = GetParentControl(); parent; parent = parent->GetParentControl())
@@ -50,7 +51,6 @@ void CGUIVideoControl::Process(unsigned int currentTime, CDirtyRegionList &dirty
   }
   // Only fire for single-plane renderers where video draws via the GUI walk.
   // See CGUIWindowFullScreen::Process for full rationale.
-  const bool renderingVideo = appPlayer->IsRenderingVideo();
   const bool renderingInGui = renderingVideo && !appPlayer->IsRenderingVideoLayer();
   // Also once whenever the video starts, stops or changes layer, so its area
   // is redrawn: on its own layer that opens or closes the hole for it
@@ -70,7 +70,7 @@ bool CGUIVideoControl::OnMessage(CGUIMessage& message)
   {
     const auto& components = CServiceBroker::GetAppComponents();
     const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-    const bool renderingVideo = appPlayer->IsRenderingVideo();
+    const bool renderingVideo = appPlayer->IsRenderingVideo() || appPlayer->IsRenderingVideoLayer();
     const bool renderingInGui = renderingVideo && !appPlayer->IsRenderingVideoLayer();
     if (renderingVideo != m_renderingVideo || renderingInGui != m_renderingInGui)
       MarkDirtyRegion();
@@ -86,7 +86,7 @@ void CGUIVideoControl::Render()
     return;
   auto& components = CServiceBroker::GetAppComponents();
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-  if (appPlayer->IsRenderingVideo())
+  if (appPlayer->IsRenderingVideo() || appPlayer->IsRenderingVideoLayer())
   {
     if (!appPlayer->IsPausedPlayback())
     {
