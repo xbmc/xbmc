@@ -68,6 +68,11 @@ public:
   virtual void CaptureLayers(const KODI::RENDERING::CAPTURE::CaptureResult& screen,
                              std::vector<KODI::RENDERING::CAPTURE::CaptureLayer>& layers);
 
+  //! \brief Convert the buffer's descriptor to a framebuffer of the DRM device \p fd; 0 on failure.
+  static uint32_t CreateFramebuffer(int fd, CVideoBufferDRMPRIME* buffer);
+
+  static constexpr size_t MAX_FB_CACHE = 32;
+
 protected:
   //! \brief Add a buffer shown at rect, in screen pixels, to the layers.
   void CaptureLayer(CVideoBufferDRMPRIME* buffer,
@@ -82,10 +87,6 @@ private:
   void Acquire(CVideoBufferDRMPRIME* buffer, uint32_t fbId);
   void Release(CVideoBufferDRMPRIME* buffer);
   uint32_t PrepareBuffer(CVideoBufferDRMPRIME* buffer);
-  //! \brief Convert the buffer's descriptor to a framebuffer; 0 on failure.
-  uint32_t CreateFramebuffer(CVideoBufferDRMPRIME* buffer);
-
-  static constexpr size_t MAX_FB_CACHE = 32;
 
   DRMPRIME::CDmaBufIdentityCache m_fbCache{MAX_FB_CACHE, "bridge-fb"};
   CVideoBufferDRMPRIME* m_buffer = nullptr;
