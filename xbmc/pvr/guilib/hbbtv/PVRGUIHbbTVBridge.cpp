@@ -18,6 +18,7 @@
 #include "filesystem/CurlFile.h"
 #include "filesystem/File.h"
 #include "guilib/GUIKeyboardFactory.h"
+#include "input/actions/Action.h"
 #include "language/LangInfo.h"
 #include "language/Language.h"
 #include "language/Territory.h"
@@ -814,7 +815,12 @@ bool CPVRGUIHbbTVApplication::HandleMethod(const std::string& method,
   }
   if (method == "Manager.showApplication" || method == "Manager.hideApplication")
   {
-    Views().SetViewVisible(View(), method == "Manager.showApplication");
+    const bool shown = method == "Manager.showApplication";
+    {
+      std::unique_lock lock(m_critSection);
+      m_shown = shown;
+    }
+    Views().SetViewVisible(View(), shown);
     return false;
   }
   if (method == "Manager.getKeyValues")
@@ -962,8 +968,32 @@ void CPVRGUIHbbTVApplication::OnViewKeyHeld(WebViewId view)
   m_keyRouter.OnKeyHeld();
 }
 
+bool CPVRGUIHbbTVApplication::TakesPointer() const
+{
+  {
+    std::unique_lock lock(m_critSection);
+    if (!m_shown)
+      return false;
+  }
+  return !m_keyPolicy.KodiTakesKeys();
+}
+
+std::optional<CRect> CPVRGUIHbbTVApplication::OnViewPointerArea(WebViewId view)
+{
+  if (!TakesPointer())
+    return {};
+
+  // The application plane fills the screen.
+  const CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+  return CRect(0.0f, 0.0f, static_cast<float>(gfx.GetWidth()), static_cast<float>(gfx.GetHeight()));
+}
+
 bool CPVRGUIHbbTVApplication::OnAction(const CAction& action)
 {
+  // Kodi keeps drawing its pointer over the page that takes it, and does nothing else with it.
+  if (action.IsMouse() || action.IsGesture())
+    return TakesPointer();
+
   const std::optional<WebRemoteKey> key = WebRemoteKeyFor(action, WebRemoteKeyOrder::BUTTON_FIRST);
   if (!key)
     return false;

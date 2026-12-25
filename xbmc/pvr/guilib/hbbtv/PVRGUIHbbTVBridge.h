@@ -64,8 +64,8 @@ public:
   //! Deliver the press or the release of an HbbTV VK_* key to the focused element.
   void SendKeyEvent(int virtualKey, bool down) const;
 
-  //! Offer an action to the application as the key of a remote it stands for. True if the
-  //! application took it.
+  //! Offer an action to the application as the key of a remote it stands for, or as pointer
+  //! input while its page takes the pointer. True if the application took it.
   bool OnAction(const CAction& action);
 
   //! Collect text for the focused input field of the application with Kodi's keyboard dialog,
@@ -101,8 +101,11 @@ public:
                                     bool down,
                                     bool repeat) override;
   void OnViewKeyHeld(KODI::WEB::WebViewId view) override;
+  std::optional<CRect> OnViewPointerArea(KODI::WEB::WebViewId view) override;
 
 private:
+  //! The shown application takes pointer and touch input while it takes keys.
+  bool TakesPointer() const;
   // Returns true if the call produced a result (possibly null), false if it is void.
   bool HandleMethod(const std::string& method,
                     const CVariant& params,
@@ -130,6 +133,7 @@ private:
   // Set while the application replaces itself by another one through createApplication.
   bool m_handover{false};
   bool m_textInputActive{false};
+  bool m_shown{false};
   // Broadcast presentation requested by the application.
   CRect m_videoWindow; // screen fractions, empty = full screen
   bool m_presentationSuspended{false};
