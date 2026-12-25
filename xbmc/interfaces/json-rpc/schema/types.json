@@ -2496,7 +2496,8 @@
         "$ref": "#/$defs/Array.String"
       },
       "imdbnumber": {
-        "type": "string"
+        "type": "string",
+        "description": "Legacy default unique ID, not necessarily an IMDb ID. Use uniqueid.imdb when present."
       },
       "set": {
         "type": "string"
@@ -2616,7 +2617,8 @@
         "type": "integer"
       },
       "imdbnumber": {
-        "type": "string"
+        "type": "string",
+        "description": "Legacy default unique ID, not necessarily an IMDb ID. Use uniqueid.imdb when present."
       },
       "premiered": {
         "type": "string"
@@ -4151,7 +4153,8 @@
         "$ref": "#/$defs/Array.String"
       },
       "imdbnumber": {
-        "type": "string"
+        "type": "string",
+        "description": "For video library items, the legacy default unique ID, not necessarily an IMDb ID. Use uniqueid.imdb when present."
       },
       "premiered": {
         "type": "string"
