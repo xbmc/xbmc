@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string_view>
 
 namespace KODI::WEB
 {
@@ -16,8 +17,21 @@ namespace KODI::WEB
 inline constexpr std::size_t JSON_BYTES_PER_UTF16_CODE_UNIT = 6;
 //! RFC 9110 section 4.1 recommends support for URIs of at least 8000 octets.
 inline constexpr std::size_t MAX_URL_BYTES = 8000;
+//! A text field can hold a URL up to the URL bound.
+inline constexpr std::size_t MAX_TEXT_FIELD_BYTES = MAX_URL_BYTES;
 //! The title bound reuses the URL bound.
 inline constexpr std::size_t MAX_TITLE_BYTES = MAX_URL_BYTES;
+//! The marker identifying a focused text field report.
+inline constexpr std::string_view REPORT_FOCUSED = "kodi-text-focus:1";
+//! The size of the focused text field report marker.
+inline constexpr std::size_t TEXT_FOCUS_MARKER_BYTES = REPORT_FOCUSED.size();
+//! Fixed JSON: longest type (password/textarea/editable), enterKey previous, all flags false.
+inline constexpr std::size_t TEXT_FOCUS_JSON_BYTES = 119;
+//! The fixed report and the largest escaped text field.
+inline constexpr std::size_t MAX_PAGE_REQUEST_BYTES =
+    TEXT_FOCUS_MARKER_BYTES + TEXT_FOCUS_JSON_BYTES +
+    JSON_BYTES_PER_UTF16_CODE_UNIT * MAX_TEXT_FIELD_BYTES;
+inline constexpr std::size_t MAX_TEXT_FOCUS_REPORT_DEPTH = 1;
 //! RFC 6265 section 6.1 recommends support for at least 50 cookies per domain.
 inline constexpr std::size_t COOKIES_PER_DOMAIN = 50;
 //! RFC 6265 section 6.1 recommends support for at least 4096 bytes per cookie.

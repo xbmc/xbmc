@@ -44,6 +44,7 @@ public:
   }
   std::string OnViewPageRequest(WebViewId view, const std::string& body) override
   {
+    ++m_pageRequests;
     return "answer to " + body;
   }
   void OnViewKeySystems(WebViewId view, const std::vector<WebKeySystem>& keySystems) override
@@ -79,10 +80,16 @@ public:
   {
     m_videoLayer.emplace_back(view, held);
   }
+  void OnViewTextField(WebViewId view, const std::optional<WebTextField>& field) override
+  {
+    m_textFields.push_back(field);
+  }
 
   WebKeyTarget m_keyTarget{WebKeyTarget::HOLD};
+  unsigned int m_pageRequests{0};
   unsigned int m_documentRequests{0};
   unsigned int m_resourceRequests{0};
+  std::vector<std::optional<WebTextField>> m_textFields;
   std::vector<std::pair<WebViewId, bool>> m_videoLayer;
   std::optional<CRect> m_area;
   bool m_takesKeys{true};
@@ -744,6 +751,52 @@ TEST_F(TestWebViewManager, BoundsNavigationAndNewDocumentUrls)
   EXPECT_EQ(text.find("refusing URL", firstUrl + 1), std::string::npos);
 }
 
+TEST_F(TestWebViewManager, BoundsPageRequestsAndKeepsOversizedTextFocused)
+{
+  WebViewSetup setup;
+  setup.pageRequestPrompt = "__orb_bridge__";
+  const WebViewId view = m_manager.OpenView(setup, m_owner);
+  const CLogText log;
+  const std::string prefix = R"(kodi-text-focus:1{"type":"textarea","text":")";
+  const std::string suffix =
+      R"(","hidden":false,"editable":false,"reachable":false,"activated":false,"enterKey":"previous"})";
+  std::string body = prefix;
+  for (size_t i = 0; i < MAX_TEXT_FIELD_BYTES; ++i)
+    body += R"(\u0001)";
+  body += suffix;
+  ASSERT_EQ(body.size(), MAX_PAGE_REQUEST_BYTES);
+  m_backend->m_observer->OnViewPageRequest(view, 1, body);
+  ASSERT_TRUE(m_manager.GetViewTextField(view));
+  EXPECT_EQ(m_manager.GetViewTextField(view)->text.size(), MAX_TEXT_FIELD_BYTES);
+  EXPECT_TRUE(m_backend->m_pageAnswers[1].empty());
+
+  m_backend->m_observer->OnViewPageRequest(view, 2, "kodi-text-focus:0");
+  m_backend->m_observer->OnViewPageRequest(view, 3, body + "x");
+  m_backend->m_observer->OnViewPageRequest(view, 4, body + "x");
+  EXPECT_FALSE(m_manager.HasViewTextFocus(view));
+  EXPECT_TRUE(m_backend->m_pageAnswers[3].empty());
+  EXPECT_EQ(m_owner->m_pageRequests, 0U);
+
+  const std::string text(MAX_TEXT_FIELD_BYTES - 1, 'v');
+  const std::string oversized =
+      R"(kodi-text-focus:1{"type":"text","editable":true,"text":")" + text + "\xc3\xa9\"}";
+  m_backend->m_observer->OnViewPageRequest(view, 5, oversized);
+  m_backend->m_observer->OnViewPageRequest(view, 6, oversized);
+  ASSERT_TRUE(m_manager.HasViewTextFocus(view));
+  ASSERT_TRUE(m_manager.GetViewTextField(view));
+  EXPECT_TRUE(m_manager.GetViewTextField(view)->text.empty());
+  EXPECT_FALSE(m_manager.GetViewTextField(view)->editable);
+  const std::string output = log.Text();
+  EXPECT_EQ(output.find(text), std::string::npos);
+  EXPECT_EQ(output.find(body), std::string::npos);
+  const size_t firstPage = output.find("refusing page request");
+  ASSERT_NE(firstPage, std::string::npos);
+  EXPECT_EQ(output.find("refusing page request", firstPage + 1), std::string::npos);
+  const size_t firstField = output.find("refusing text field");
+  ASSERT_NE(firstField, std::string::npos);
+  EXPECT_EQ(output.find("refusing text field", firstField + 1), std::string::npos);
+}
+
 TEST_F(TestWebViewManager, BoundsDocumentAndResourceRequests)
 {
   const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
@@ -863,19 +916,75 @@ TEST_F(TestWebViewManager, KnowsWhetherATextFieldOfThePageHasTheFocus)
   EXPECT_TRUE(it->allFrames);
   EXPECT_FALSE(m_manager.HasViewTextFocus(view));
 
-  m_backend->m_observer->OnViewPageRequest(view, 1, "kodi-text-focus:1");
+  const std::string field = R"(kodi-text-focus:1{"type":"text","editable":true,"reachable":true})";
+  m_backend->m_observer->OnViewPageRequest(view, 1, field);
   EXPECT_TRUE(m_manager.HasViewTextFocus(view));
   EXPECT_EQ(m_backend->m_pageAnswers[1], "");
   m_backend->m_observer->OnViewPageRequest(view, 2, "kodi-text-focus:0");
   EXPECT_FALSE(m_manager.HasViewTextFocus(view));
 
-  m_backend->m_observer->OnViewPageRequest(view, 3, "kodi-text-focus:1");
+  m_backend->m_observer->OnViewPageRequest(view, 3, field);
   m_backend->m_observer->OnViewNewDocument(view, "https://example.org/next");
   EXPECT_FALSE(m_manager.HasViewTextFocus(view));
 
-  m_backend->m_observer->OnViewPageRequest(view, 4, "kodi-text-focus:1");
+  m_backend->m_observer->OnViewPageRequest(view, 4, field);
   m_manager.CloseView(view);
   EXPECT_FALSE(m_manager.HasViewTextFocus(view));
+}
+
+TEST_F(TestWebViewManager, TellsTheOwnerWhatTheFocusedTextFieldHolds)
+{
+  const std::string field =
+      R"(kodi-text-focus:1{"type":"search","text":"kodi","editable":true,"reachable":true)";
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_backend->m_observer->OnViewPageRequest(view, 1, field + "}");
+  const std::optional<WebTextField> focused = m_manager.GetViewTextField(view);
+  ASSERT_TRUE(focused);
+  EXPECT_EQ(focused->type, "search");
+  EXPECT_EQ(focused->text, "kodi");
+  EXPECT_TRUE(focused->editable);
+  ASSERT_EQ(m_owner->m_textFields.size(), 1U);
+  EXPECT_EQ(m_owner->m_textFields[0], focused);
+
+  // the same report again tells nothing new; a tap on the field does, and is no state
+  m_backend->m_observer->OnViewPageRequest(view, 2, field + "}");
+  EXPECT_EQ(m_owner->m_textFields.size(), 1U);
+  m_backend->m_observer->OnViewPageRequest(view, 3, field + R"(,"activated":true})");
+  ASSERT_EQ(m_owner->m_textFields.size(), 2U);
+  ASSERT_TRUE(m_owner->m_textFields[1]);
+  EXPECT_TRUE(m_owner->m_textFields[1]->activated);
+  EXPECT_FALSE(m_manager.GetViewTextField(view)->activated);
+
+  m_backend->m_observer->OnViewNewDocument(view, "https://example.org/next");
+  ASSERT_EQ(m_owner->m_textFields.size(), 3U);
+  EXPECT_FALSE(m_owner->m_textFields[2]);
+  EXPECT_FALSE(m_manager.GetViewTextField(view));
+}
+
+TEST_F(TestWebViewManager, EditsAFieldInAnotherOriginsFrameOnlyWhereTheBackendReachesIt)
+{
+  const std::string framed =
+      R"(kodi-text-focus:1{"type":"text","editable":true,"reachable":false})";
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_backend->m_observer->OnViewPageRequest(view, 1, framed);
+  EXPECT_FALSE(m_manager.GetViewTextField(view)->editable);
+
+  m_backend->m_capabilities.insert(WebCapability::TEXT_ENTRY_IN_ANY_FRAME);
+  m_backend->m_observer->OnViewPageRequest(view, 2, framed);
+  EXPECT_TRUE(m_manager.GetViewTextField(view)->editable);
+}
+
+TEST_F(TestWebViewManager, EntersTextThroughAScriptOfThePageByDefault)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_backend->m_scripts.clear();
+  m_manager.EnterText(view, "kodi");
+  m_manager.KeepTextFieldAbove(view, 0.5f);
+  m_manager.KeepTextFieldAbove(view, 1.0f);
+
+  ASSERT_EQ(m_backend->m_scripts.size(), 2U);
+  EXPECT_EQ(m_backend->m_scripts[0], std::make_pair(view, TextEntryScript("kodi")));
+  EXPECT_EQ(m_backend->m_scripts[1], std::make_pair(view, TextFieldAboveScript(0.5f)));
 }
 
 TEST_F(TestWebViewManager, TakesTheKeySystemsADocumentReports)

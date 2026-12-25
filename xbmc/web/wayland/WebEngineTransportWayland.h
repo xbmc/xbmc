@@ -73,6 +73,8 @@ public:
   void TouchPoint(const WebTouchPoint& point, WebTouchAction action) override;
   void TouchFrame() override;
   void TouchCancel() override;
+  void CommitText(std::string text) override;
+  void ScrollCaret(int32_t x, int32_t y, int32_t pixels) override;
 
 private:
   class CVideoLayer;
@@ -92,6 +94,9 @@ private:
   void OnHostEnded() override;
   void OnBridgeViewBound(uint32_t view, WAYLANDHOST::CWaylandSurface& surface) override;
   void OnBridgeViewUnbound(uint32_t view) override;
+  void OnTextInputEnabled(const WAYLANDHOST::TextInputState& state) override;
+  void OnTextInputUpdated(const WAYLANDHOST::TextInputState& state) override;
+  void OnTextInputDisabled() override;
 
   IWebEngineTransportObserver* m_observer{nullptr};
   std::unique_ptr<IWebEngineProgram> m_program;

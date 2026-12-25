@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 class CVideoBuffer;
@@ -80,6 +81,21 @@ public:
   virtual void Close() = 0;
 };
 
+//! Text state reported by a focused page field.
+struct WebTextInputState
+{
+  bool enabled{false}; //!< A text field has focus.
+  std::string surrounding; //!< Text around the caret.
+  int32_t cursor{0}; //!< Byte offset of the caret.
+  int32_t anchor{0}; //!< Byte offset of the selection anchor.
+  uint32_t hint{0}; //!< Text-input content hint.
+  uint32_t purpose{0}; //!< Text-input purpose.
+  int32_t caretX{0}; //!< Caret x coordinate on the page surface.
+  int32_t caretY{0}; //!< Caret y coordinate on the page surface.
+  int32_t caretWidth{0}; //!< Caret width on the page surface.
+  int32_t caretHeight{0}; //!< Caret height on the page surface.
+};
+
 class IWebEngineTransportObserver
 {
 public:
@@ -98,6 +114,8 @@ public:
   virtual void OnViewMapped(WebViewId view, bool mapped) = 0;
   //! Called on the host thread; does not block.
   virtual void OnViewBuffer(WebViewId view, WINDOWING::PageBuffer buffer) = 0;
+  //! Called on the host thread; does not block.
+  virtual void OnTextInputState(const std::optional<WebTextInputState>& state) = 0;
   //! Called on the host thread; does not block.
   virtual void OnClientConnectionEnded() = 0;
   //! Called on the host thread; does not block.
@@ -177,6 +195,10 @@ public:
   virtual void TouchFrame() = 0;
   //! Cancel the touch sequence; any thread, does not block.
   virtual void TouchCancel() = 0;
+  //! Commit text in the focused field; any thread, does not block.
+  virtual void CommitText(std::string text) = 0;
+  //! Scroll the caret; any thread, does not block.
+  virtual void ScrollCaret(int32_t x, int32_t y, int32_t pixels) = 0;
 };
 
 } // namespace KODI::WEB

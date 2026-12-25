@@ -12,6 +12,7 @@
 #include "input/keyboard/Key.h"
 #include "input/keyboard/XBMC_keyboard.h"
 #include "utils/log.h"
+#include "web/WebInputLimits.h"
 #include "web/WebKeyRouter.h"
 #include "web/WebKeySystems.h"
 #include "web/WebMediaReports.h"
@@ -1506,9 +1507,13 @@ void CWebBackendWin32State::OnScriptDialog(WebViewId view,
   args->get_Uri(&uri);
   it->second.webview->get_Source(&source);
   const std::string body = Take(defaultText);
+  const std::string documentUri = Take(uri);
+  const std::string sourceUri = Take(source);
+  std::optional<WebTextField> field;
   // the text field reports of TextFocusReportScript() come from every frame
-  if (!OfDocumentOrigin(Take(uri), Take(source), it->second.setup.ownedSchemes) &&
-      !ParseTextFocusReport(body))
+  if (body.size() <= MAX_PAGE_REQUEST_BYTES &&
+      !OfDocumentOrigin(documentUri, sourceUri, it->second.setup.ownedSchemes) &&
+      !ParseTextFocusReport(body, field))
   {
     args->put_ResultText(L"");
     args->Accept();
@@ -2051,6 +2056,7 @@ bool CWebBackendWin32::HasCapability(WebCapability capability) const
     case WebCapability::VIDEO_LAYER:
     case WebCapability::SOFTWARE_DECODING_CHOICE:
     case WebCapability::UPLINK:
+    case WebCapability::TEXT_ENTRY_IN_ANY_FRAME:
       return false;
   }
   return false;

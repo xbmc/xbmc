@@ -660,6 +660,16 @@ void CWebEngineTransportWayland::TouchCancel()
   m_host->TouchCancel();
 }
 
+void CWebEngineTransportWayland::CommitText(std::string text)
+{
+  m_host->TextInputCommit(std::move(text));
+}
+
+void CWebEngineTransportWayland::ScrollCaret(int32_t x, int32_t y, int32_t pixels)
+{
+  m_host->PointerScroll(x, y, pixels);
+}
+
 void CWebEngineTransportWayland::OnSurfaceMapped(CWaylandSurface& surface)
 {
   const auto it = m_surfaceViews.find(&surface);
@@ -721,6 +731,23 @@ void CWebEngineTransportWayland::OnBridgeViewUnbound(uint32_t view)
   std::erase_if(m_surfaceViews, [view](const auto& entry) { return entry.second == view; });
   m_viewSizes.erase(view);
   m_observer->OnViewUnbound(view);
+}
+
+void CWebEngineTransportWayland::OnTextInputEnabled(const TextInputState& state)
+{
+  OnTextInputUpdated(state);
+}
+
+void CWebEngineTransportWayland::OnTextInputUpdated(const TextInputState& state)
+{
+  m_observer->OnTextInputState(WebTextInputState{
+      state.enabled, state.surrounding, state.cursor, state.anchor, state.hint, state.purpose,
+      state.caretX, state.caretY, state.caretWidth, state.caretHeight});
+}
+
+void CWebEngineTransportWayland::OnTextInputDisabled()
+{
+  m_observer->OnTextInputState(std::nullopt);
 }
 
 } // namespace KODI::WEB

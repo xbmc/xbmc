@@ -106,6 +106,11 @@ public:
   }
   void TouchFrame() override { ++m_touchFrames; }
   void TouchCancel() override { ++m_touchCancels; }
+  void CommitText(std::string text) override { m_texts.push_back(std::move(text)); }
+  void ScrollCaret(int32_t x, int32_t y, int32_t pixels) override
+  {
+    m_caretScrolls.emplace_back(x, y, pixels);
+  }
 
   void ProgramExited(unsigned int run, int status)
   {
@@ -136,6 +141,11 @@ public:
   std::vector<std::pair<std::string, std::vector<std::string>>> m_sent;
   int m_terminations{0};
   int m_stops{0};
+  std::vector<WebViewId> m_videoLayerUpdates;
+  std::vector<std::pair<WebViewId, bool>> m_videoLayerViews;
+  std::vector<std::pair<WebViewId, std::string>> m_viewVideos;
+  std::vector<WebViewId> m_closedVideoViews;
+  int m_videoEngineEnds{0};
   std::vector<int> m_clients;
   std::vector<std::tuple<int32_t, int32_t, int32_t>> m_outputModes;
   std::vector<bool> m_scanouts;
@@ -151,11 +161,8 @@ public:
   std::vector<std::pair<WebTouchPoint, WebTouchAction>> m_touchPoints;
   int m_touchFrames{0};
   int m_touchCancels{0};
-  std::vector<WebViewId> m_videoLayerUpdates;
-  std::vector<std::pair<WebViewId, bool>> m_videoLayerViews;
-  std::vector<std::pair<WebViewId, std::string>> m_viewVideos;
-  std::vector<WebViewId> m_closedVideoViews;
-  int m_videoEngineEnds{0};
+  std::vector<std::string> m_texts;
+  std::vector<std::tuple<int32_t, int32_t, int32_t>> m_caretScrolls;
 };
 
 } // namespace KODI::WEB
