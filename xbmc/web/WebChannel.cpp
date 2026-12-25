@@ -352,6 +352,7 @@ std::optional<CVariant> ReceiveKey(CReader& reader, WebRequestId, IWebBackendObs
   key.keysym.unicode =
       static_cast<uint16_t>(reader.Unsigned("unicode", std::numeric_limits<uint16_t>::max()));
   key.combination = reader.Bool("combination");
+  key.text = reader.Bool("text");
   const bool down = reader.Bool("down");
   const bool repeat = reader.Bool("repeat");
   if (reader.Failed())

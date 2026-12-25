@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "input/keyboard/XBMC_keysym.h"
 #include "web/WebTypes.h"
 
 #include <map>
@@ -21,15 +22,23 @@ class IWebKeyPolicy;
  * Decides who gets a key pressed while a view is shown: the page or Kodi, by the policy of the
  * feature the view belongs to.
  *
- * Kodi gets all keys while the policy says so, key combinations, and every key the page did not
- * ask for. The repeats and the release of a key go where its press went, whatever modifiers they
- * carry. A press the policy keeps goes on release, or becomes a long press after the hold time.
- * Not thread-safe: to be used on the thread the backend gets its keys on.
+ * Kodi gets all keys while the policy says so. While a field of the page that takes text has the
+ * focus, the page gets the keys of text entry. Otherwise Kodi gets key combinations and every key
+ * the page did not ask for. The repeats and the release of a key go where its press went,
+ * whatever modifiers they carry. A press the policy keeps goes on release, or becomes a long press
+ * after the hold time. Not thread-safe: to be used on the thread the backend gets its keys on.
  */
 class CWebKeyRouter
 {
 public:
   explicit CWebKeyRouter(IWebKeyPolicy& policy) : m_policy(policy) {}
+
+  /*!
+   * \brief The key is one of text entry: it types a character, with no modifier held but Shift
+   * and AltGr, or it is Backspace, Delete, Shift or AltGr of a keyboard. A backend whose
+   * platform gives another key the keysym of Backspace tells it apart itself.
+   */
+  static bool TypesText(const XBMC_keysym& keysym);
 
   /*!
    * \brief Get the target of a key event.

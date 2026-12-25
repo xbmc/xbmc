@@ -106,7 +106,8 @@ public:
   /*!
    * \brief Open a view. Its shared content filter lists that state no expiry are checked against
    * the server again, see CContentFilterLists::Revalidate(). Every document of its main frame
-   * reports the key systems it can use, see GetViewKeySystems().
+   * reports the key systems it can use, see GetViewKeySystems(), and every document of every
+   * frame whether a field of it taking text has the focus, see HasViewTextFocus().
    * \param setup the view's configuration, applied before it loads anything
    * \param owner gets the view's events until OnViewClosed()
    * \return the view, INVALID_WEB_VIEW without a backend or where CanShowViews() is false
@@ -159,6 +160,10 @@ public:
   //! The key systems the view's last document reported it can use, as the page sees them, before
   //! any script of the page or of Kodi's ran; none until it reported.
   std::vector<WebKeySystem> GetViewKeySystems(WebViewId view) const;
+
+  //! A field taking text has the focus in the view's page, as its frame reported last; no field
+  //! has it in a new document of the main frame until a frame reports one.
+  bool HasViewTextFocus(WebViewId view) const;
 
   /*!
    * \brief The owner offers Kodi's video layer to the video of the view's page, or takes the offer
@@ -287,6 +292,7 @@ private:
   std::shared_ptr<IWebViewOwner> OwnerOf(WebViewId view) const;
   std::shared_ptr<IWebPageVideo> PageVideoOf(WebViewId view) const;
   void TakeKeySystems(WebViewId view, const std::vector<WebKeySystem>& keySystems);
+  void TakeTextFocus(WebViewId view, bool focused);
   ReleasedView ReleaseView(WebViewId view);
   std::vector<std::pair<WebViewId, WebViewSetup>> TakeHeldViews(
       const std::function<bool(const WebViewSetup&)>& released);
@@ -342,6 +348,7 @@ private:
   //! The secret the key systems probe of a view reports with, see KeySystemsProbeScript()
   std::map<WebViewId, std::string> m_keySystemsSecrets;
   std::map<WebViewId, WebNavigationState> m_navigation;
+  std::set<WebViewId> m_textFocus;
   //! Views whose owner takes page requests, see WebViewSetup::pageRequestPrompt
   std::set<WebViewId> m_ownerPageRequests;
   //! The CDM the backend was handed last, see WidevineCdmIn()

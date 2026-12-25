@@ -81,6 +81,7 @@ private:
   // implementation of IWebKeyPolicy
   bool KodiTakesKeys() const override;
   bool PageWantsKey(const WebKey& key) const override;
+  bool PageHasTextFocus() const override;
   bool KeepsPress(const WebKey& key, bool pageWantsKey) const override { return false; }
   void OnKeyHeld(const WebKey& key) override {}
   bool DeliverKey(const WebKey& key, bool down, bool keptPress) override { return false; }

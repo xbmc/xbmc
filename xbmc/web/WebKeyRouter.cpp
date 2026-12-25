@@ -13,6 +13,38 @@
 
 using namespace KODI::WEB;
 
+namespace
+{
+constexpr int SHORTCUT_MODIFIERS = XBMCKMOD_CTRL | XBMCKMOD_LALT | XBMCKMOD_META | XBMCKMOD_SUPER;
+
+bool IsCharacter(uint32_t code)
+{
+  return code >= 0x20 && code != 0x7f;
+}
+} // unnamed namespace
+
+bool CWebKeyRouter::TypesText(const XBMC_keysym& keysym)
+{
+  switch (keysym.sym)
+  {
+    case XBMCK_LSHIFT:
+    case XBMCK_RSHIFT:
+    case XBMCK_RALT:
+    case XBMCK_MODE:
+      return true;
+    default:
+      break;
+  }
+
+  if ((keysym.mod & SHORTCUT_MODIFIERS) != 0)
+    return false;
+  if (keysym.sym == XBMCK_BACKSPACE || keysym.sym == XBMCK_DELETE)
+    return true;
+  // Kodi's Android keys carry no character, only the key's symbol.
+  return keysym.unicode != 0 ? IsCharacter(keysym.unicode)
+                             : keysym.sym < XBMCK_DELETE && IsCharacter(keysym.sym);
+}
+
 WebKeyTarget CWebKeyRouter::OnKey(const WebKey& key, bool down, bool repeat)
 {
   const bool pressed = down && !repeat;
@@ -45,9 +77,21 @@ WebKeyTarget CWebKeyRouter::OnKey(const WebKey& key, bool down, bool repeat)
                                                               : WebKeyTarget::PAGE;
   }
 
-  // Kodi shows something taking input, or the key is a shortcut of Kodi rather than a key of
-  // the remote.
-  if (m_policy.KodiTakesKeys() || key.combination)
+  // Kodi shows something taking input.
+  if (m_policy.KodiTakesKeys())
+    return ToKodi(key, down);
+
+  // ETSI TS 102 796 V1.7.1 clause 10.2.2.1: the keys of text entry go to the field with the
+  // focus, whichever keys the page asked for.
+  if (pressed && key.text && m_policy.PageHasTextFocus())
+  {
+    CLog::Log(LOGDEBUG, "CWebKeyRouter: key {} for the page's text field", key.code);
+    m_pageKeys.insert_or_assign(key.code, false);
+    return WebKeyTarget::PAGE;
+  }
+
+  // The key is a shortcut of Kodi rather than a key of the remote.
+  if (key.combination)
     return ToKodi(key, down);
 
   const bool accepted = m_policy.PageWantsKey(key);

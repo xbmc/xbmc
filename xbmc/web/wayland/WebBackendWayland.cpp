@@ -24,6 +24,7 @@
 #include "utils/log.h"
 #include "web/WebCdm.h"
 #include "web/WebChannelBody.h"
+#include "web/WebKeyRouter.h"
 #include "web/WebPageGeometry.h"
 #include "web/WebRemoteKeys.h"
 #include "windowing/GraphicContext.h"
@@ -1214,6 +1215,7 @@ bool CWebBackendWayland::OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& 
   webKey.code = static_cast<int>(keysym.scancode);
   webKey.keysym = keysym;
   webKey.combination = (keysym.mod & COMBINATION_MODIFIERS) != 0;
+  webKey.text = CWebKeyRouter::TypesText(keysym);
 
   const WebKeyTarget target = m_observer->OnViewKey(view, webKey, pressed, repeat);
   switch (target)

@@ -95,10 +95,10 @@ public:
   }
   WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) override
   {
-    m_calls.push_back(fmt::format("key {} {} {} {} {} {} {} {} {}", view, key.code,
+    m_calls.push_back(fmt::format("key {} {} {} {} {} {} {} {} {} {}", view, key.code,
                                   key.keysym.scancode, static_cast<int>(key.keysym.sym),
                                   static_cast<int>(key.keysym.mod), key.keysym.unicode,
-                                  key.combination, down, repeat));
+                                  key.combination, key.text, down, repeat));
     return WebKeyTarget::HOLD;
   }
   void OnViewKeyHeld(WebViewId view) override { m_calls.push_back(fmt::format("held {}", view)); }
@@ -356,9 +356,10 @@ const std::vector<IncomingCase> INCOMING = {
      "resource 3 9 orb://player",
      ""},
     {R"({"v":1,"k":"req","id":10,"op":"input.key","b":{"view":3,"code":-5,"scancode":28,
-        "sym":13,"mod":1,"unicode":13,"combination":false,"down":true,"repeat":false}})",
+        "sym":13,"mod":1,"unicode":13,"combination":false,"text":true,"down":true,
+        "repeat":false}})",
      {},
-     "key 3 -5 28 13 1 13 false true false",
+     "key 3 -5 28 13 1 13 false true true false",
      R"({"v":1,"k":"rep","id":10,"op":"input.key","b":{"view":3,"target":"hold"}})"},
     {R"({"v":1,"k":"ev","id":0,"op":"input.held","b":{"view":3}})", {}, "held 3", ""},
     {R"({"v":1,"k":"ev","id":0,"op":"media.state","b":{"view":3,"video":true,"audio":false,
@@ -420,9 +421,13 @@ const std::vector<std::string> INVALID = {
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":"3"}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":4294967296}})",
     R"({"v":1,"k":"req","id":10,"op":"input.key","b":{"view":3,"code":2147483648,"scancode":28,
-        "sym":13,"mod":0,"unicode":0,"combination":false,"down":true,"repeat":false}})",
+        "sym":13,"mod":0,"unicode":0,"combination":false,"text":false,"down":true,
+        "repeat":false}})",
     R"({"v":1,"k":"req","id":10,"op":"input.key","b":{"view":3,"code":1,"scancode":28,
-        "sym":13,"mod":0,"unicode":65536,"combination":false,"down":true,"repeat":false}})",
+        "sym":13,"mod":0,"unicode":65536,"combination":false,"text":false,"down":true,
+        "repeat":false}})",
+    R"({"v":1,"k":"req","id":10,"op":"input.key","b":{"view":3,"code":1,"scancode":28,
+        "sym":13,"mod":0,"unicode":13,"combination":false,"down":true,"repeat":false}})",
 };
 
 const std::vector<std::string> IGNORED = {

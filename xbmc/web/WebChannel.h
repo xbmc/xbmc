@@ -79,7 +79,7 @@ public:
  * - req channel.page: view, body (body)
  * - req channel.document: view, url, mimeType, cookies
  * - req channel.resource: view, url
- * - req input.key: view, code, scancode, sym, mod, unicode, combination, down, repeat
+ * - req input.key: view, code, scancode, sym, mod, unicode, combination, text, down, repeat
  * - ev media.state: view, video, audio, paused (WebMediaState, "paused" for none playing)
  * - ev profile.cleared: profile
  * - ev filter.prepared: name, prepared

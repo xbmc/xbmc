@@ -235,6 +235,7 @@ struct WebKey
   int code{0}; //!< the platform's code of the key, tells the keys apart
   XBMC_keysym keysym{}; //!< the key as Kodi knows it
   bool combination{false}; //!< pressed together with a modifier key
+  bool text{false}; //!< a key of text entry, see CWebKeyRouter::TypesText()
 };
 
 /*!

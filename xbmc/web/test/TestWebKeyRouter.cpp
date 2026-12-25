@@ -25,6 +25,7 @@ class CFakeKeyPolicy : public IWebKeyPolicy
 public:
   bool KodiTakesKeys() const override { return m_kodiTakesKeys; }
   bool PageWantsKey(const WebKey& key) const override { return m_wanted.contains(key.code); }
+  bool PageHasTextFocus() const override { return m_textFocus; }
   bool KeepsPress(const WebKey& key, bool pageWantsKey) const override
   {
     return m_kept.contains(key.code);
@@ -39,6 +40,7 @@ public:
   }
 
   bool m_kodiTakesKeys{false};
+  bool m_textFocus{false};
   std::set<int> m_wanted;
   std::set<int> m_kept;
   std::set<int> m_scripted;
@@ -269,6 +271,118 @@ TEST(TestWebKeyRouterModifierKey, ItsReleaseCarryingItselfGoesWhereItsPressWent)
   EXPECT_EQ(router.OnKey(shift, true, true), WebKeyTarget::PAGE);
   EXPECT_EQ(router.OnKey(shift, false, false), WebKeyTarget::PAGE);
   EXPECT_EQ(router.OnKey(shift, true, false), WebKeyTarget::KODI);
+}
+
+namespace
+{
+WebKey TextKey(int code, bool combination = false)
+{
+  WebKey key;
+  key.code = code;
+  key.combination = combination;
+  key.text = true;
+  return key;
+}
+
+XBMC_keysym Keysym(XBMCKey sym, uint16_t unicode, int mod = XBMCKMOD_NONE)
+{
+  XBMC_keysym keysym{};
+  keysym.sym = sym;
+  keysym.unicode = unicode;
+  keysym.mod = static_cast<XBMCMod>(mod);
+  return keysym;
+}
+} // unnamed namespace
+
+// ETSI TS 102 796 V1.7.1 clause 10.2.2.1
+TEST(TestWebKeyRouterTextField, GetsTheKeysOfTextEntryWhateverThePageAskedFor)
+{
+  CFakeKeyPolicy policy;
+  policy.m_scripted = {KEY_A};
+  policy.m_kept = {KEY_A};
+  policy.m_textFocus = true;
+  CWebKeyRouter router(policy);
+
+  EXPECT_EQ(router.OnKey(TextKey(KEY_A), true, false), WebKeyTarget::PAGE);
+  EXPECT_EQ(router.OnKey(TextKey(KEY_A), true, true), WebKeyTarget::PAGE);
+  EXPECT_EQ(router.OnKey(TextKey(KEY_A), false, false), WebKeyTarget::PAGE);
+  EXPECT_EQ(router.OnKey(TextKey(KEY_B, true), true, false), WebKeyTarget::PAGE);
+  EXPECT_EQ(router.OnKey(TextKey(KEY_B, true), false, false), WebKeyTarget::PAGE);
+  EXPECT_TRUE(policy.m_delivered.empty());
+}
+
+TEST(TestWebKeyRouterTextField, KeysOfTextEntryWithoutAFieldFollowThePage)
+{
+  CFakeKeyPolicy policy;
+  policy.m_wanted = {KEY_A};
+  CWebKeyRouter router(policy);
+
+  EXPECT_EQ(router.OnKey(TextKey(KEY_B), true, false), WebKeyTarget::KODI);
+  EXPECT_EQ(router.OnKey(TextKey(KEY_B), false, false), WebKeyTarget::KODI);
+  EXPECT_EQ(router.OnKey(TextKey(KEY_A), true, false), WebKeyTarget::PAGE);
+  EXPECT_EQ(router.OnKey(TextKey(KEY_A), false, false), WebKeyTarget::PAGE);
+}
+
+TEST(TestWebKeyRouterTextField, OtherKeysFollowThePage)
+{
+  CFakeKeyPolicy policy;
+  policy.m_textFocus = true;
+  CWebKeyRouter router(policy);
+  WebKey key;
+  key.code = KEY_A;
+
+  EXPECT_EQ(router.OnKey(key, true, false), WebKeyTarget::KODI);
+  EXPECT_EQ(router.OnKey(key, false, false), WebKeyTarget::KODI);
+}
+
+TEST(TestWebKeyRouterTextField, KodiTakingKeysTakesThemFromTheField)
+{
+  CFakeKeyPolicy policy;
+  policy.m_textFocus = true;
+  policy.m_kodiTakesKeys = true;
+  CWebKeyRouter router(policy);
+
+  EXPECT_EQ(router.OnKey(TextKey(KEY_A), true, false), WebKeyTarget::KODI);
+  EXPECT_EQ(router.OnKey(TextKey(KEY_A), false, false), WebKeyTarget::KODI);
+}
+
+TEST(TestWebKeyRouterTextField, APressToTheFieldStaysThereUntilItsRelease)
+{
+  CFakeKeyPolicy policy;
+  policy.m_textFocus = true;
+  CWebKeyRouter router(policy);
+
+  EXPECT_EQ(router.OnKey(TextKey(KEY_A), true, false), WebKeyTarget::PAGE);
+  policy.m_textFocus = false;
+  policy.m_kodiTakesKeys = true;
+  EXPECT_EQ(router.OnKey(TextKey(KEY_A), true, true), WebKeyTarget::PAGE);
+  EXPECT_EQ(router.OnKey(TextKey(KEY_A), false, false), WebKeyTarget::PAGE);
+  EXPECT_EQ(router.OnKey(TextKey(KEY_A), true, false), WebKeyTarget::KODI);
+}
+
+TEST(TestWebKeyRouterTextField, KnowsTheKeysOfTextEntry)
+{
+  EXPECT_TRUE(CWebKeyRouter::TypesText(Keysym(XBMCK_a, 'a')));
+  EXPECT_TRUE(CWebKeyRouter::TypesText(Keysym(XBMCK_a, 'A', XBMCKMOD_LSHIFT)));
+  EXPECT_TRUE(CWebKeyRouter::TypesText(Keysym(XBMCK_q, '@', XBMCKMOD_RALT)));
+  EXPECT_TRUE(CWebKeyRouter::TypesText(Keysym(XBMCK_UNKNOWN, 0xe4)));
+  EXPECT_TRUE(CWebKeyRouter::TypesText(Keysym(XBMCK_SPACE, ' ')));
+  EXPECT_TRUE(CWebKeyRouter::TypesText(Keysym(XBMCK_1, 0)));
+  EXPECT_TRUE(CWebKeyRouter::TypesText(Keysym(XBMCK_BACKSPACE, '\b')));
+  EXPECT_TRUE(CWebKeyRouter::TypesText(Keysym(XBMCK_DELETE, 0x7f)));
+  EXPECT_TRUE(CWebKeyRouter::TypesText(Keysym(XBMCK_LSHIFT, 0)));
+  EXPECT_TRUE(CWebKeyRouter::TypesText(Keysym(XBMCK_RALT, 0)));
+
+  EXPECT_FALSE(CWebKeyRouter::TypesText(Keysym(XBMCK_a, 'a', XBMCKMOD_LCTRL)));
+  EXPECT_FALSE(CWebKeyRouter::TypesText(Keysym(XBMCK_a, 'a', XBMCKMOD_LALT)));
+  EXPECT_FALSE(CWebKeyRouter::TypesText(Keysym(XBMCK_a, 'a', XBMCKMOD_LMETA)));
+  EXPECT_FALSE(CWebKeyRouter::TypesText(Keysym(XBMCK_BACKSPACE, '\b', XBMCKMOD_LCTRL)));
+  EXPECT_FALSE(CWebKeyRouter::TypesText(Keysym(XBMCK_RETURN, '\r')));
+  EXPECT_FALSE(CWebKeyRouter::TypesText(Keysym(XBMCK_ESCAPE, 0x1b)));
+  EXPECT_FALSE(CWebKeyRouter::TypesText(Keysym(XBMCK_TAB, '\t')));
+  EXPECT_FALSE(CWebKeyRouter::TypesText(Keysym(XBMCK_UP, 0)));
+  EXPECT_FALSE(CWebKeyRouter::TypesText(Keysym(XBMCK_RED, 0)));
+  EXPECT_FALSE(CWebKeyRouter::TypesText(Keysym(XBMCK_LCTRL, 0)));
 }
 
 TEST(TestWebKeyRouterRemoteKeys, LeavesTheKeysThePageWantsToTheCaller)

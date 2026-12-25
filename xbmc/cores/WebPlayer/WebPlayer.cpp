@@ -581,6 +581,11 @@ bool CWebPlayer::PageWantsKey(const WebKey& key) const
   return !IsKodiKey(key.keysym);
 }
 
+bool CWebPlayer::PageHasTextFocus() const
+{
+  return m_manager && m_manager->HasViewTextFocus(m_view);
+}
+
 // Kodi takes OnAVStarted() only after OnPlayBackStarted(), which OpenFile() reports at its end.
 void CWebPlayer::Start()
 {

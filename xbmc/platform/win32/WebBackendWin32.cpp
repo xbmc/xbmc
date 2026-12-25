@@ -12,9 +12,11 @@
 #include "input/keyboard/Key.h"
 #include "input/keyboard/XBMC_keyboard.h"
 #include "utils/log.h"
+#include "web/WebKeyRouter.h"
 #include "web/WebKeySystems.h"
 #include "web/WebMediaReports.h"
 #include "web/WebPointer.h"
+#include "web/WebTextFocus.h"
 #include "web/filters/ContentFilterViews.h"
 #include "web/filters/ContentRuleMatcher.h"
 #include "windowing/PageLayer.h"
@@ -1493,7 +1495,9 @@ void CWebBackendWin32State::OnScriptDialog(WebViewId view,
   args->get_Uri(&uri);
   it->second.webview->get_Source(&source);
   const std::string body = Take(defaultText);
-  if (!OfDocumentOrigin(Take(uri), Take(source), it->second.setup.ownedSchemes))
+  // the text field reports of TextFocusReportScript() come from every frame
+  if (!OfDocumentOrigin(Take(uri), Take(source), it->second.setup.ownedSchemes) &&
+      !ParseTextFocusReport(body))
   {
     args->put_ResultText(L"");
     args->Accept();
@@ -2034,6 +2038,8 @@ bool CWebBackendWin32::HasCapability(WebCapability capability) const
       return true;
     case WebCapability::CDM_FROM_KODI:
     case WebCapability::VIDEO_LAYER:
+    case WebCapability::SOFTWARE_DECODING_CHOICE:
+    case WebCapability::UPLINK:
       return false;
   }
   return false;
@@ -2229,6 +2235,7 @@ bool CWebBackendWin32::OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& ke
   webKey.code = static_cast<int>(code);
   webKey.keysym = keysym;
   webKey.combination = (keysym.mod & COMBINATION_MODIFIERS) != 0;
+  webKey.text = CWebKeyRouter::TypesText(keysym);
 
   const auto state = m_state;
   switch (m_state->Key(view, webKey, pressed, repeat))

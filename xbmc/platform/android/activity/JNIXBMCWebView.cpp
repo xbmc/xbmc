@@ -17,6 +17,7 @@
 #include "utils/StringUtils.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
+#include "web/WebKeyRouter.h"
 #include "web/WebMediaReports.h"
 #include "web/WebRemoteKeys.h"
 #include "web/filters/ContentFilterViews.h"
@@ -727,6 +728,8 @@ jint CJNIXBMCWebView::_key(JNIEnv* env,
   key.code = keyCode;
   key.keysym = KeysymFor(keyCode, metaState);
   key.combination = (metaState & (AMETA_CTRL_ON | AMETA_ALT_ON | AMETA_SHIFT_ON)) != 0;
+  // Kodi gives the Back button the keysym of Backspace
+  key.text = keyCode != AKEYCODE_BACK && CWebKeyRouter::TypesText(key.keysym);
   return static_cast<jint>(State().Key(view, key, down, repeat));
 }
 

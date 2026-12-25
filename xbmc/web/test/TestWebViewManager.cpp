@@ -11,11 +11,13 @@
 #include "guilib/test/TestGUIStubs.h"
 #include "web/IWebViewOwner.h"
 #include "web/WebKeySystems.h"
+#include "web/WebTextFocus.h"
 #include "web/WebViewManager.h"
 #include "web/test/FakePageLayer.h"
 #include "web/test/FakeWebBackend.h"
 #include "web/test/LogText.h"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
@@ -581,15 +583,15 @@ TEST_F(TestWebViewManager, ProbesTheKeySystemsBeforeEveryOtherScript)
 
   const WebViewSetup& opened = m_backend->m_opened[withPrompt];
   EXPECT_EQ(opened.pageRequestPrompt, "__orb_bridge__");
-  ASSERT_EQ(opened.documentStartScripts.size(), 2U);
+  ASSERT_EQ(opened.documentStartScripts.size(), 3U);
   EXPECT_EQ(opened.documentStartScripts[0].source,
             KeySystemsProbeScript("__orb_bridge__", KeySystemsSecretOf(opened)));
   EXPECT_FALSE(opened.documentStartScripts[0].allFrames);
-  EXPECT_EQ(opened.documentStartScripts[1].source, "owner();");
+  EXPECT_EQ(opened.documentStartScripts[2].source, "owner();");
 
   const WebViewSetup& other = m_backend->m_opened[withoutPrompt];
   ASSERT_FALSE(other.pageRequestPrompt.empty());
-  ASSERT_EQ(other.documentStartScripts.size(), 1U);
+  ASSERT_EQ(other.documentStartScripts.size(), 2U);
   EXPECT_EQ(other.documentStartScripts[0].source,
             KeySystemsProbeScript(other.pageRequestPrompt, KeySystemsSecretOf(other)));
 }
@@ -617,15 +619,43 @@ TEST_F(TestWebViewManager, TakesEncryptedMediaFromTheFramesOfAViewWithoutIt)
   const WebViewId other = m_manager.OpenView(WebViewSetup(), m_owner);
 
   const std::vector<WebScript>& scripts = m_backend->m_opened[view].documentStartScripts;
-  ASSERT_EQ(scripts.size(), 3U);
+  ASSERT_EQ(scripts.size(), 4U);
   const WebViewSetup& opened = m_backend->m_opened[view];
   EXPECT_EQ(scripts[0].source,
             KeySystemsProbeScript(opened.pageRequestPrompt, KeySystemsSecretOf(opened)));
   EXPECT_EQ(scripts[1].source, WithheldEncryptedMediaScript());
   EXPECT_TRUE(scripts[1].allFrames);
-  EXPECT_EQ(scripts[2].source, "owner();");
+  EXPECT_EQ(scripts[3].source, "owner();");
   EXPECT_FALSE(m_backend->m_opened[view].encryptedMedia);
-  EXPECT_EQ(m_backend->m_opened[other].documentStartScripts.size(), 1U);
+  EXPECT_EQ(m_backend->m_opened[other].documentStartScripts.size(), 2U);
+}
+
+TEST_F(TestWebViewManager, KnowsWhetherATextFieldOfThePageHasTheFocus)
+{
+  WebViewSetup bridge;
+  bridge.pageRequestPrompt = "__orb_bridge__";
+  const WebViewId view = m_manager.OpenView(bridge, m_owner);
+  const std::vector<WebScript>& scripts = m_backend->m_opened[view].documentStartScripts;
+  const std::string reporter = TextFocusReportScript("__orb_bridge__");
+  const auto it = std::ranges::find_if(scripts, [&reporter](const WebScript& script)
+                                       { return script.source == reporter; });
+  ASSERT_NE(it, scripts.end());
+  EXPECT_TRUE(it->allFrames);
+  EXPECT_FALSE(m_manager.HasViewTextFocus(view));
+
+  m_backend->m_observer->OnViewPageRequest(view, 1, "kodi-text-focus:1");
+  EXPECT_TRUE(m_manager.HasViewTextFocus(view));
+  EXPECT_EQ(m_backend->m_pageAnswers[1], "");
+  m_backend->m_observer->OnViewPageRequest(view, 2, "kodi-text-focus:0");
+  EXPECT_FALSE(m_manager.HasViewTextFocus(view));
+
+  m_backend->m_observer->OnViewPageRequest(view, 3, "kodi-text-focus:1");
+  m_backend->m_observer->OnViewNewDocument(view, "https://example.org/next");
+  EXPECT_FALSE(m_manager.HasViewTextFocus(view));
+
+  m_backend->m_observer->OnViewPageRequest(view, 4, "kodi-text-focus:1");
+  m_manager.CloseView(view);
+  EXPECT_FALSE(m_manager.HasViewTextFocus(view));
 }
 
 TEST_F(TestWebViewManager, TakesTheKeySystemsADocumentReports)
