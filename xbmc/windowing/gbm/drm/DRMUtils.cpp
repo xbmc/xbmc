@@ -505,6 +505,11 @@ bool CDRMUtils::UpdateDirectToPlane()
   return m_directToPlane.exchange(chosen) != chosen;
 }
 
+bool CDRMUtils::DirectToPlaneChanged() const
+{
+  return DirectToPlaneChosen() != m_directToPlane;
+}
+
 bool CDRMUtils::InitDrm()
 {
   if (m_fd < 0)
