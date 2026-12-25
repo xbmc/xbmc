@@ -25,6 +25,7 @@
 #include "language/Language.h"
 #include "language/LanguageTag.h"
 #include "language/Territory.h"
+#include "pvr/dialogs/GUIDialogPVRRemoteKeys.h"
 #include "pvr/guilib/PVRGUIActionsHbbTV.h"
 #include "pvr/guilib/hbbtv/PVRGUIHbbTVBridge.h"
 #include "pvr/guilib/hbbtv/PVRGUIHbbTVKeyPolicy.h"
@@ -518,6 +519,78 @@ TEST(TestPVRGUIHbbTVKeyPolicy, MapsKodiKeysToHbbTVCodes)
   EXPECT_EQ(CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCK_F1), 0);
   EXPECT_EQ(CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCK_OK), HBBTV::KEYCODE_ENTER);
   EXPECT_EQ(CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCK_BROWSER_BACK), HBBTV::KEYCODE_BACK);
+}
+
+TEST(TestGUIDialogPVRRemoteKeys, ChoosesTheKeyOfEveryActionItOffers)
+{
+  const std::map<int, int> codes = {
+      {REMOTE_0, '0'},
+      {REMOTE_1, '1'},
+      {REMOTE_2, '2'},
+      {REMOTE_3, '3'},
+      {REMOTE_4, '4'},
+      {REMOTE_5, '5'},
+      {REMOTE_6, '6'},
+      {REMOTE_7, '7'},
+      {REMOTE_8, '8'},
+      {REMOTE_9, '9'},
+      {ACTION_TELETEXT_RED, HBBTV::KEYCODE_RED},
+      {ACTION_TELETEXT_GREEN, HBBTV::KEYCODE_GREEN},
+      {ACTION_TELETEXT_YELLOW, HBBTV::KEYCODE_YELLOW},
+      {ACTION_TELETEXT_BLUE, HBBTV::KEYCODE_BLUE},
+      {ACTION_PLAYER_REWIND, HBBTV::KEYCODE_REWIND},
+      {ACTION_PLAYER_PLAY, HBBTV::KEYCODE_PLAY},
+      {ACTION_PAUSE, HBBTV::KEYCODE_PAUSE},
+      {ACTION_STOP, HBBTV::KEYCODE_STOP},
+      {ACTION_PLAYER_FORWARD, HBBTV::KEYCODE_FAST_FWD},
+  };
+  for (int id = 0; id <= 1100; ++id)
+  {
+    const auto code = codes.find(id);
+    EXPECT_EQ(CGUIDialogPVRRemoteKeys::VirtualKeyForAction(id),
+              code != codes.end() ? code->second : 0)
+        << "action " << id;
+  }
+}
+
+TEST(TestPVRGUIHbbTVKeyPolicy, GivesTheKeyOfEveryActionItsHbbTVCode)
+{
+  const std::map<int, int> codes = {
+      {ACTION_MOVE_LEFT, HBBTV::KEYCODE_LEFT},
+      {ACTION_MOVE_RIGHT, HBBTV::KEYCODE_RIGHT},
+      {ACTION_MOVE_UP, HBBTV::KEYCODE_UP},
+      {ACTION_MOVE_DOWN, HBBTV::KEYCODE_DOWN},
+      {ACTION_SELECT_ITEM, HBBTV::KEYCODE_ENTER},
+      {ACTION_ENTER, HBBTV::KEYCODE_ENTER},
+      {ACTION_NAV_BACK, HBBTV::KEYCODE_BACK},
+      {REMOTE_0, '0'},
+      {REMOTE_1, '1'},
+      {REMOTE_2, '2'},
+      {REMOTE_3, '3'},
+      {REMOTE_4, '4'},
+      {REMOTE_5, '5'},
+      {REMOTE_6, '6'},
+      {REMOTE_7, '7'},
+      {REMOTE_8, '8'},
+      {REMOTE_9, '9'},
+      {ACTION_TELETEXT_RED, HBBTV::KEYCODE_RED},
+      {ACTION_TELETEXT_GREEN, HBBTV::KEYCODE_GREEN},
+      {ACTION_TELETEXT_YELLOW, HBBTV::KEYCODE_YELLOW},
+      {ACTION_TELETEXT_BLUE, HBBTV::KEYCODE_BLUE},
+      {ACTION_PLAYER_PLAY, HBBTV::KEYCODE_PLAY},
+      {ACTION_PAUSE, HBBTV::KEYCODE_PAUSE},
+      {ACTION_PLAYER_PLAYPAUSE, HBBTV::KEYCODE_PLAY_PAUSE},
+      {ACTION_STOP, HBBTV::KEYCODE_STOP},
+      {ACTION_PLAYER_REWIND, HBBTV::KEYCODE_REWIND},
+      {ACTION_PLAYER_FORWARD, HBBTV::KEYCODE_FAST_FWD},
+  };
+  for (int id = 0; id <= 1100; ++id)
+  {
+    const auto code = codes.find(id);
+    EXPECT_EQ(CPVRGUIHbbTVKeyPolicy::VirtualKeyForAction(id),
+              code != codes.end() ? code->second : 0)
+        << "action " << id;
+  }
 }
 
 TEST(TestPVRGUIHbbTVKeyPolicy, GivesEveryRemoteKeyItsHbbTVCode)

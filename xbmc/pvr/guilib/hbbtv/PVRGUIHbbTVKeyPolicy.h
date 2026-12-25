@@ -44,6 +44,9 @@ public:
   //! HbbTV VK_* code of a key, 0 if it has none.
   static int VirtualKeyFor(XBMCKey key);
 
+  //! HbbTV VK_* code of the key the action of \p actionId stands for, 0 for other actions.
+  static int VirtualKeyForAction(int actionId);
+
   //! The fullscreen video or visualisation window if Kodi shows nothing taking input above the
   //! application, WINDOW_INVALID otherwise. A channel preview and channel number input take input
   //! without a dialog.
