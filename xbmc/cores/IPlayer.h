@@ -129,6 +129,15 @@ public:
   virtual void SetDynamicRangeCompression(long drc){}
 
   /*!
+   \brief Release the audio and video decoders and the video layer, or present again
+
+   The source stays open and its other streams go on, such as the data of an interactive
+   application; presenting again reopens the audio and video streams that played before. A new
+   item presents.
+   */
+  virtual void SetDecodersReleased(bool released) {}
+
+  /*!
    \brief Report that the downstream audio chain has finished settling
 
    Ends a pass-through hold early. The player cannot see the chain, so this is
