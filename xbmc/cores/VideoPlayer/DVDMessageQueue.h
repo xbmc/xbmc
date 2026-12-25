@@ -75,6 +75,12 @@ public:
     return Get(pMsg, timeout, priority);
   }
 
+  /*!
+   * \brief Wait until a message can be taken or the queue is aborted, or until \p interrupt is
+   * set, without taking a message.
+   */
+  void WaitForMessage(CEvent& interrupt);
+
   int GetDataSize() const { return m_iDataSize; }
   double GetTimeSize() const;
   unsigned GetPacketCount(CDVDMsg::Message type);
