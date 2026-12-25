@@ -9,6 +9,7 @@
 #include "ServiceBroker.h"
 #include "addons/Addon.h"
 #include "addons/Repository.h"
+#include "addons/WebApp.h"
 #include "addons/addoninfo/AddonInfoBuilder.h"
 #include "addons/addoninfo/AddonType.h"
 #include "application/ApplicationComponents.h"
@@ -65,9 +66,8 @@ std::shared_ptr<ADDON::CAddon> WebAppOfPageAddon(const std::string& elements)
       "</extension></addon>";
   CXBMCTinyXML2 doc;
   EXPECT_TRUE(doc.Parse(xml));
-  return std::make_shared<ADDON::CAddon>(
-      ADDON::CAddonInfoBuilder::Generate(doc.RootElement(), ADDON::RepositoryDirInfo{}),
-      ADDON::AddonType::WEBAPP);
+  return std::make_shared<ADDON::CWebApp>(
+      ADDON::CAddonInfoBuilder::Generate(doc.RootElement(), ADDON::RepositoryDirInfo{}));
 }
 
 // The view such a web app sets up
@@ -265,6 +265,15 @@ TEST_F(TestPVRGUIHbbTVApplication, AWebAppOfThePageMayAllowSoftwareVideoDecoding
   m_view = Views().OpenView(m_application->Setup("hbbtv.00000011", webApp), m_application);
 
   EXPECT_TRUE(m_backend->m_opened[m_view].softwareVideoDecoding);
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, AWebAppOfThePageChoosesTheUplink)
+{
+  WebViewSetup webApp;
+  webApp.uplink = "wg0";
+  m_view = Views().OpenView(m_application->Setup("hbbtv.00000011", webApp), m_application);
+
+  EXPECT_EQ(m_backend->m_opened[m_view].uplink, "wg0");
 }
 
 // A 1440x1080 viewport is a 4:3 page, which Kodi's view settings put at 160,0 960x720
@@ -826,6 +835,22 @@ TEST_F(TestPVRGUIHbbTVApplication, WithoutAWebAppThePVRSettingAllowsSoftwareDeco
   hbbtv.CloseApplication();
   ASSERT_TRUE(launched);
   EXPECT_TRUE(allowed);
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, WithoutAWebAppThePVRSettingChoosesTheUplink)
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  CPVRHbbTV hbbtv;
+  ASSERT_TRUE(hbbtv.LaunchApplication(APP_URL));
+  EXPECT_EQ(m_backend->m_opened[hbbtv.GetApplicationView()].uplink, "");
+
+  ASSERT_TRUE(settings->SetString(CSettings::SETTING_PVRPLAYBACK_HBBTVUPLINKADDRESS, "wg0"));
+  const bool launched = hbbtv.LaunchApplication(APP_URL);
+  const std::string uplink = m_backend->m_opened[hbbtv.GetApplicationView()].uplink;
+  settings->SetString(CSettings::SETTING_PVRPLAYBACK_HBBTVUPLINKADDRESS, "");
+  hbbtv.CloseApplication();
+  ASSERT_TRUE(launched);
+  EXPECT_EQ(uplink, "wg0");
 }
 
 TEST_F(TestPVRGUIHbbTVApplication, ASuspendedBroadcastReleasesItsDecodersAndKeepsItsPlace)

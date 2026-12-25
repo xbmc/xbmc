@@ -696,6 +696,7 @@ WebViewSetup CPVRGUIHbbTVApplication::Setup(const std::string& storageProfile,
   setup.ownedSchemes.emplace_back(ORB_SCHEME);
   setup.documentRequests = true;
   setup.softwareVideoDecoding = webApp.softwareVideoDecoding;
+  setup.uplink = webApp.uplink;
 
   std::unique_lock lock(m_critSection);
   m_userAgent = setup.userAgent;

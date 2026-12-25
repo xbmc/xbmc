@@ -169,6 +169,13 @@ bool HasWebSoftwareDecodingChoice(const std::string& /*condition*/,
   return KODI::WEB::WebSoftwareDecodingChoiceSupported();
 }
 
+bool HasWebUplink(const std::string& /*condition*/,
+                  const std::string& /*value*/,
+                  const SettingConstPtr& /*setting*/)
+{
+  return KODI::WEB::WebUplinkSupported();
+}
+
 bool IsMasterUser(const std::string& /*condition*/,
                   const std::string& /*value*/,
                   const SettingConstPtr& /*setting*/)
@@ -520,6 +527,7 @@ void CSettingConditions::Initialize()
   m_complexConditions.try_emplace("haswebbackend", HasWebBackend);
   m_complexConditions.try_emplace("haswebkeysystems", HasWebKeySystems);
   m_complexConditions.try_emplace("haswebsoftwaredecodingchoice", HasWebSoftwareDecodingChoice);
+  m_complexConditions.try_emplace("haswebuplink", HasWebUplink);
   m_complexConditions.try_emplace("ismasteruser", IsMasterUser);
   m_complexConditions.try_emplace("hassubtitlesfontextensions", HasSubtitlesFontExtensions);
   m_complexConditions.try_emplace("profilecanwritedatabase", ProfileCanWriteDatabase);

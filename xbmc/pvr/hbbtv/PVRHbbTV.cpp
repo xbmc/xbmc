@@ -108,9 +108,11 @@ std::optional<WebViewSetup> WebAppOfApplication(
 
 WebViewSetup ViewSetupOfPVRSettings()
 {
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
   WebViewSetup setup;
-  setup.softwareVideoDecoding = CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
-      CSettings::SETTING_PVRPLAYBACK_HBBTVSOFTWAREVIDEODECODING);
+  setup.softwareVideoDecoding =
+      settings->GetBool(CSettings::SETTING_PVRPLAYBACK_HBBTVSOFTWAREVIDEODECODING);
+  setup.uplink = settings->GetString(CSettings::SETTING_PVRPLAYBACK_HBBTVUPLINKADDRESS);
   return setup;
 }
 } // namespace
@@ -339,7 +341,7 @@ bool CPVRHbbTV::Launch(const std::string& url, const std::optional<CPVRHbbTVAppl
     keySystems = m_keySystems;
   }
   const WebViewSetup webApp =
-      WebAppOfApplication(url, signalled).value_or(ViewSetupOfPVRSettings());
+      ApplicationViewSetup(WebAppOfApplication(url, signalled), ViewSetupOfPVRSettings());
   auto application = std::make_shared<CPVRGUIHbbTVApplication>(
       url,
       CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
@@ -443,6 +445,18 @@ std::string CPVRHbbTV::WebAppStorageProfile(const ADDON::CAddon& webapp)
   const std::optional<uint32_t> organisation =
       type ? WebAppHbbTVApplicationIds(*type).organisation : std::nullopt;
   return organisation ? StorageProfile(*organisation) : webapp.ID();
+}
+
+WebViewSetup CPVRHbbTV::ApplicationViewSetup(const std::optional<WebViewSetup>& webApp,
+                                             const WebViewSetup& pvrSettings)
+{
+  if (!webApp)
+    return pvrSettings;
+
+  WebViewSetup setup = *webApp;
+  if (setup.uplink.empty())
+    setup.uplink = pvrSettings.uplink;
+  return setup;
 }
 
 void CPVRHbbTV::ClearStoredData()

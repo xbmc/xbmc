@@ -10,6 +10,7 @@
 #include "pvr/hbbtv/PVRHbbTV.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -126,4 +127,19 @@ TEST(TestPVRHbbTV, ForgetsTheApplicationsWhenCleared)
 
   EXPECT_FALSE(hbbtv.HasApplications());
   EXPECT_FALSE(hbbtv.GetAutostartApplication());
+}
+
+TEST(TestPVRHbbTVViewSetup, AWebAppWithoutAnUplinkLeavesThroughThePVRUplink)
+{
+  KODI::WEB::WebViewSetup webApp;
+  webApp.viewportWidth = 1920;
+  KODI::WEB::WebViewSetup pvr;
+  pvr.uplink = "wg0";
+
+  EXPECT_EQ(CPVRHbbTV::ApplicationViewSetup(webApp, pvr).uplink, "wg0");
+  EXPECT_EQ(CPVRHbbTV::ApplicationViewSetup(webApp, pvr).viewportWidth, 1920U);
+  EXPECT_EQ(CPVRHbbTV::ApplicationViewSetup(std::nullopt, pvr).uplink, "wg0");
+
+  webApp.uplink = "192.0.2.1";
+  EXPECT_EQ(CPVRHbbTV::ApplicationViewSetup(webApp, pvr).uplink, "192.0.2.1");
 }

@@ -2228,6 +2228,20 @@
           </dependencies>
           <control type="toggle" />
         </setting>
+        <setting id="pvrplayback.hbbtvuplinkaddress" type="string" label="40256" help="40250">
+          <level>3</level>
+          <default></default>
+          <constraints>
+            <allowempty>true</allowempty>
+          </constraints>
+          <dependencies>
+            <dependency type="enable" setting="pvrplayback.enablehbbtv">true</dependency>
+            <dependency type="visible">
+              <condition on="property" name="haswebuplink" />
+            </dependency>
+          </dependencies>
+          <control type="edit" format="string" />
+        </setting>
         <setting id="pvrplayback.clearhbbtvdata" type="action" label="40244" help="40245">
           <level>2</level>
           <data>PVR.HbbTVClearData</data>

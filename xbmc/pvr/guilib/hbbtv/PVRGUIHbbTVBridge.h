@@ -84,8 +84,8 @@ public:
    * The setup of the application's view, which the application keeps to. A web app of the
    * application's page, as its own view's setup describes it, overrides the HbbTV User-Agent and
    * the 1280x720 application plane with those it names, withholds encrypted media where it does
-   * so, allows software video decoding where it does so, and adds its user scripts after the
-   * polyfill, its content filters and its shared content filter lists.
+   * so, allows software video decoding where it does so, leaves through its uplink, and adds its
+   * user scripts after the polyfill, its content filters and its shared content filter lists.
    */
   KODI::WEB::WebViewSetup Setup(const std::string& storageProfile,
                                 const KODI::WEB::WebViewSetup& webApp = {});

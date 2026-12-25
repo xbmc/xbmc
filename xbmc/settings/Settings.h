@@ -254,6 +254,7 @@ public:
   static constexpr auto SETTING_PVRPLAYBACK_HBBTVENCRYPTEDMEDIA = "pvrplayback.hbbtvencryptedmedia";
   static constexpr auto SETTING_PVRPLAYBACK_HBBTVSOFTWAREVIDEODECODING =
       "pvrplayback.hbbtvsoftwarevideodecoding";
+  static constexpr auto SETTING_PVRPLAYBACK_HBBTVUPLINKADDRESS = "pvrplayback.hbbtvuplinkaddress";
   static constexpr auto SETTING_PVRPLAYBACK_AUTOPLAYNEXTPROGRAMME =
       "pvrplayback.autoplaynextprogramme";
   static constexpr auto SETTING_PVRRECORD_INSTANTRECORDACTION = "pvrrecord.instantrecordaction";
