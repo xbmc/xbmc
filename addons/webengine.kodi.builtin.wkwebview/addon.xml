@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="webengine.kodi.builtin.wkwebview"
+       name="WKWebView"
+       version="1.0.0"
+       provider-name="Team Kodi">
+  <extension point="kodi.webengine"/>
+  <extension point="xbmc.addon.metadata">
+    <platform>osx</platform>
+    <summary lang="en_GB">The web view of macOS shows Kodi's web pages</summary>
+  </extension>
+</addon>

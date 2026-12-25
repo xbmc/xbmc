@@ -1,0 +1,1 @@
+addons/webengine.kodi.builtin.wkwebview/*

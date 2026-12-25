@@ -52,4 +52,7 @@
   <addon optional="true">inputstream.adaptive</addon>
   <addon optional="true">peripheral.joystick</addon>
   <addon optional="true">service.xbmc.versioncheck</addon>
+  <addon optional="true">webengine.kodi.builtin.androidwebview</addon>
+  <addon optional="true">webengine.kodi.builtin.webview2</addon>
+  <addon optional="true">webengine.kodi.builtin.wkwebview</addon>
 </addons>
