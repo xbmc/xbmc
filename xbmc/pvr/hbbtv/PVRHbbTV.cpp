@@ -33,6 +33,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -80,8 +81,8 @@ std::vector<std::string> HandedContentFilterLists(const std::vector<std::string>
 
 // An application is the same however it starts: the enabled web app that names it, else the one
 // of its page, is its view as the web app opens it, see CPVRGUIHbbTVApplication::Setup().
-WebViewSetup WebAppOfApplication(const std::string& url,
-                                 const std::optional<CPVRHbbTVApplication>& signalled)
+std::optional<WebViewSetup> WebAppOfApplication(
+    const std::string& url, const std::optional<CPVRHbbTVApplication>& signalled)
 {
   std::shared_ptr<ADDON::CAddon> webapp;
   if (signalled)
@@ -103,6 +104,14 @@ WebViewSetup WebAppOfApplication(const std::string& url,
   CLog::LogFC(LOGINFO, LOGPVR, "HbbTV application takes the view setup of web app {}",
               webapp->ID());
   return webAppSetup;
+}
+
+WebViewSetup ViewSetupOfPVRSettings()
+{
+  WebViewSetup setup;
+  setup.softwareVideoDecoding = CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+      CSettings::SETTING_PVRPLAYBACK_HBBTVSOFTWAREVIDEODECODING);
+  return setup;
 }
 } // namespace
 
@@ -329,7 +338,8 @@ bool CPVRHbbTV::Launch(const std::string& url, const std::optional<CPVRHbbTVAppl
     std::unique_lock lock(m_critSection);
     keySystems = m_keySystems;
   }
-  const WebViewSetup webApp = WebAppOfApplication(url, signalled);
+  const WebViewSetup webApp =
+      WebAppOfApplication(url, signalled).value_or(ViewSetupOfPVRSettings());
   auto application = std::make_shared<CPVRGUIHbbTVApplication>(
       url,
       CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(

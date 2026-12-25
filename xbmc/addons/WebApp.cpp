@@ -94,12 +94,14 @@ void CWebApp::OnPostUnInstall(bool removeData)
 }
 
 // the encrypted media setting is for apps whose manifest says they can do without it, the red
-// button setting for those that name its query parameters
+// button setting for those that name its query parameters, and apps of HbbTV pages have a software
+// decoding setting of their own
 void CWebApp::DropUnusedKodiSettings(TiXmlElement& section) const
 {
   const CAddonType* type = Type(AddonType::WEBAPP);
   const bool encryptedMedia = type && KODI::WEB::WebAppEncryptedMediaOptional(*type);
   const bool redButton = type && KODI::WEB::WebAppHasRedButton(*type);
+  const bool hbbtv = type && KODI::WEB::WebAppIsHbbTVApplication(*type);
 
   for (TiXmlElement* category = section.FirstChildElement("category"); category;)
   {
@@ -108,6 +110,8 @@ void CWebApp::DropUnusedKodiSettings(TiXmlElement& section) const
       DropSetting(*category, KODI::WEB::SETTING_ENCRYPTED_MEDIA);
     if (!redButton)
       DropSetting(*category, KODI::WEB::SETTING_RED_BUTTON_HIDES);
+    DropSetting(*category, hbbtv ? KODI::WEB::SETTING_SOFTWARE_VIDEO_DECODING
+                                 : KODI::WEB::SETTING_HBBTV_SOFTWARE_VIDEO_DECODING);
     DropEmptyGroups(*category);
     if (!category->FirstChildElement("group"))
       section.RemoveChild(category);

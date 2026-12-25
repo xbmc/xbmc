@@ -6,6 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "ServiceBroker.h"
 #include "addons/Addon.h"
 #include "addons/Repository.h"
 #include "addons/WebApp.h"
@@ -14,6 +15,8 @@
 #include "addons/addoninfo/AddonType.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 #include "test/TestUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/XBMCTinyXML2.h"
@@ -218,6 +221,39 @@ TEST_F(TestWebApp, AnAppPlaysVideoDecodedInSoftwareOnceAllowed)
   EXPECT_FALSE(setup.softwareVideoDecoding);
 
   ASSERT_TRUE(webapp->UpdateSettingBool(SETTING_SOFTWARE_VIDEO_DECODING, true));
+  ASSERT_TRUE(WebAppViewSetup(*webapp, setup, failed));
+  EXPECT_TRUE(setup.softwareVideoDecoding);
+
+  int choice = 0;
+  EXPECT_FALSE(webapp->GetSettingInt(SETTING_HBBTV_SOFTWARE_VIDEO_DECODING, choice));
+}
+
+TEST_F(TestWebApp, AnAppOfHbbTVPagesDecodesInSoftwareAsHbbTVUnlessTheUserDecides)
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const auto webapp = std::make_shared<ADDON::CWebApp>(
+      WebAppInfo(R"xml(<extension point="kodi.webapp"><hbbtv/></extension>)xml",
+                 URIUtils::GetDirectory(m_path)));
+  ASSERT_TRUE(webapp->HasSettings());
+  bool allowed = false;
+  EXPECT_FALSE(webapp->GetSettingBool(SETTING_SOFTWARE_VIDEO_DECODING, allowed));
+
+  WebViewSetup setup;
+  std::string failed;
+  ASSERT_TRUE(WebAppViewSetup(*webapp, setup, failed));
+  EXPECT_FALSE(setup.softwareVideoDecoding);
+
+  ASSERT_TRUE(settings->SetBool(CSettings::SETTING_PVRPLAYBACK_HBBTVSOFTWAREVIDEODECODING, true));
+  const bool asForHbbTV = WebAppViewSetup(*webapp, setup, failed) && setup.softwareVideoDecoding;
+  ASSERT_TRUE(webapp->UpdateSettingInt(SETTING_HBBTV_SOFTWARE_VIDEO_DECODING,
+                                       static_cast<int>(WebAppSoftwareDecoding::NOT_ALLOWED)));
+  const bool notAllowed = WebAppViewSetup(*webapp, setup, failed) && !setup.softwareVideoDecoding;
+  settings->SetBool(CSettings::SETTING_PVRPLAYBACK_HBBTVSOFTWAREVIDEODECODING, false);
+  EXPECT_TRUE(asForHbbTV);
+  EXPECT_TRUE(notAllowed);
+
+  ASSERT_TRUE(webapp->UpdateSettingInt(SETTING_HBBTV_SOFTWARE_VIDEO_DECODING,
+                                       static_cast<int>(WebAppSoftwareDecoding::ALLOWED)));
   ASSERT_TRUE(WebAppViewSetup(*webapp, setup, failed));
   EXPECT_TRUE(setup.softwareVideoDecoding);
 }

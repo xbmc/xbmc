@@ -30,6 +30,23 @@
           </dependencies>
           <control type="toggle" />
         </setting>
+        <setting id="hbbtvsoftwarevideodecoding" type="integer" label="40263" help="40274">
+          <level>2</level>
+          <default>0</default>
+          <constraints>
+            <options>
+              <option label="40275">0</option>
+              <option label="305">1</option>
+              <option label="13106">2</option>
+            </options>
+          </constraints>
+          <dependencies>
+            <dependency type="visible">
+              <condition on="property" name="InfoBool">System.SupportsWebSoftwareDecodingChoice</condition>
+            </dependency>
+          </dependencies>
+          <control type="list" format="string" />
+        </setting>
         <setting id="encryptedmedia" type="boolean" label="40269" help="40270">
           <level>1</level>
           <default>false</default>

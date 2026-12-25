@@ -2217,6 +2217,17 @@
           </dependencies>
           <control type="toggle" />
         </setting>
+        <setting id="pvrplayback.hbbtvsoftwarevideodecoding" type="boolean" label="40263" help="40249">
+          <level>2</level>
+          <default>false</default>
+          <dependencies>
+            <dependency type="enable" setting="pvrplayback.enablehbbtv">true</dependency>
+            <dependency type="visible">
+              <condition on="property" name="haswebsoftwaredecodingchoice" />
+            </dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
         <setting id="pvrplayback.clearhbbtvdata" type="action" label="40244" help="40245">
           <level>2</level>
           <data>PVR.HbbTVClearData</data>
