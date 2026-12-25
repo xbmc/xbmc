@@ -44,6 +44,9 @@ public:
   //! CWebViewManager::GetViewKeySystems().
   virtual void OnViewKeySystems(WebViewId view, const std::vector<WebKeySystem>& keySystems) {}
 
+  //! What the media of the view's page hold changed, see WebMediaState.
+  virtual void OnViewMediaState(WebViewId view, const WebMediaState& state) {}
+
   //! std::nullopt lets the engine load the document itself.
   virtual std::optional<WebDocument> OnViewDocumentRequest(WebViewId view,
                                                            const WebDocumentRequest& document)

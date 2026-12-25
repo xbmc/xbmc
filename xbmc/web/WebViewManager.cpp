@@ -1239,13 +1239,22 @@ void CWebViewManager::OnViewInput(WebViewId view)
 
 void CWebViewManager::OnViewMediaState(WebViewId view, const WebMediaState& state)
 {
-  std::unique_lock lock(m_critSection);
-  if (!m_owners.contains(view))
-    return;
+  std::shared_ptr<IWebViewOwner> owner;
+  {
+    std::unique_lock lock(m_critSection);
+    const auto it = m_owners.find(view);
+    if (it == m_owners.end())
+      return;
 
-  CLog::Log(LOGDEBUG, "CWebViewManager: media of view {}: video {}, audio {}, playing {}", view,
-            state.video, state.audio, state.playing);
-  m_mediaStates[view] = state;
+    const auto known = m_mediaStates.find(view);
+    if (known != m_mediaStates.end() && known->second == state)
+      return;
+
+    CLog::Log(LOGDEBUG, "CWebViewManager: the media state of view {} changed", view);
+    m_mediaStates[view] = state;
+    owner = it->second;
+  }
+  owner->OnViewMediaState(view, state);
 }
 
 void CWebViewManager::OnStorageCleared(const std::string& profile)

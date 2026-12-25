@@ -47,10 +47,16 @@ public:
     ++m_calls;
     m_textFields.push_back(field);
   }
+  void OnViewMediaState(const WebMediaState& state) override
+  {
+    ++m_calls;
+    m_mediaStates.push_back(state);
+  }
 
   int m_calls{0};
   std::vector<bool> m_ends;
   std::vector<std::optional<WebTextField>> m_textFields;
+  std::vector<WebMediaState> m_mediaStates;
   bool m_waitInCreated{false};
   CEvent m_inCall;
   CEvent m_callDone;
@@ -151,4 +157,19 @@ TEST(TestWebPlayerViewOwner, HandsAKeyToThePlayerWhileTheBackendIsInIt)
 
   EXPECT_EQ(target, WebKeyTarget::PAGE);
   EXPECT_EQ(player.m_calls, 2);
+}
+
+TEST(TestWebPlayerViewOwner, TellsThePlayerWhatThePagePlays)
+{
+  CFakePlayer player;
+  CWebPlayerViewOwner owner(player);
+
+  owner.OnViewMediaState(1, {true, false, true});
+  owner.OnViewMediaState(1, {true, false, false});
+  EXPECT_EQ(player.m_mediaStates,
+            (std::vector<WebMediaState>{{true, false, true}, {true, false, false}}));
+
+  owner.Detach();
+  owner.OnViewMediaState(1, {false, true, true});
+  EXPECT_EQ(player.m_mediaStates.size(), 2U);
 }

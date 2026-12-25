@@ -31,8 +31,10 @@
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "utils/log.h"
+#include "web/WebTypes.h"
 
 #include <mutex>
+#include <optional>
 #include <variant>
 
 #include <libcec/cec.h>
@@ -1343,7 +1345,8 @@ void CPeripheralCecAdapter::CecSourceActivated(void* cbParam,
     appPower->WakeUpScreenSaverAndDPMS();
   }
 
-  if (adapter->GetSettingInt("pause_or_stop_playback_on_deactivate") != LOCALISED_ID_NONE)
+  const int deactivate = adapter->GetSettingInt("pause_or_stop_playback_on_deactivate");
+  if (deactivate != LOCALISED_ID_NONE)
   {
     bool bShowingSlideshow =
         (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == WINDOW_SLIDESHOW);
@@ -1356,8 +1359,11 @@ void CPeripheralCecAdapter::CecSourceActivated(void* cbParam,
     const auto& components = CServiceBroker::GetAppComponents();
     const auto appPlayer = components.GetComponent<CApplicationPlayer>();
 
-    bool bPlayingAndDeactivated = activated == 0 && ((pSlideShow && pSlideShow->IsPlaying()) ||
-                                                     !appPlayer->IsPausedPlayback());
+    const std::optional<KODI::WEB::WebMediaState> page = appPlayer->GetWebPageMedia();
+    const bool stopsPage = page && deactivate == LOCALISED_ID_STOP;
+    const bool playerPlays = stopsPage ? page->playing : !appPlayer->IsPausedPlayback();
+    bool bPlayingAndDeactivated =
+        activated == 0 && ((pSlideShow && pSlideShow->IsPlaying()) || playerPlays);
     bool bPausedAndActivated =
         activated == 1 && adapter->m_bPlaybackPaused &&
         ((pSlideShow && pSlideShow->IsPaused()) || (appPlayer && appPlayer->IsPausedPlayback()));

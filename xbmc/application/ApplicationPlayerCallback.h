@@ -35,6 +35,9 @@ public:
   void OnAVChange() override;
   void OnAVStarted(const CFileItem& file) override;
   void OnContentGeometryChanged(const LiveGeometryUpdate& update) override;
+  void OnPageMediaChanged(const KODI::WEB::WebMediaState& before,
+                          const KODI::WEB::WebMediaState& now) override;
+  void OnPageMediaReset() override;
   void RequestVideoSettings(const CFileItem& fileItem) override;
   void StoreVideoSettings(const CFileItem& fileItem, const CVideoSettings& vs) override;
 };

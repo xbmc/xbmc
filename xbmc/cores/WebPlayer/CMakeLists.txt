@@ -4,6 +4,7 @@ if(HAS_WEB_BACKEND)
               GUIWindowFullScreenWeb.cpp
               WebPlayer.cpp
               WebPlayerKeyboard.cpp
+              WebPlayerMedia.cpp
               WebPlayerViewOwner.cpp
               WebPlayerVisibility.cpp)
 
@@ -13,6 +14,7 @@ if(HAS_WEB_BACKEND)
               WebPlayer.h
               WebPlayerDefs.h
               WebPlayerKeyboard.h
+              WebPlayerMedia.h
               WebPlayerViewOwner.h
               WebPlayerVisibility.h)
 

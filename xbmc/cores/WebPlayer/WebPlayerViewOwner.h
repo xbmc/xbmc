@@ -30,6 +30,7 @@ public:
   virtual WebKeyTarget OnViewKey(const WebKey& key, bool down, bool repeat) = 0;
   virtual void OnViewKeyHeld() = 0;
   virtual void OnViewTextField(const std::optional<WebTextField>& field) = 0;
+  virtual void OnViewMediaState(const WebMediaState& state) = 0;
 };
 
 /*!
@@ -54,6 +55,7 @@ public:
   void OnViewUnavailable(WebViewId view, const std::string& reason) override;
   void OnViewClosed(WebViewId view) override;
   void OnViewExit(WebViewId view) override;
+  void OnViewMediaState(WebViewId view, const WebMediaState& state) override;
   WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) override;
   void OnViewKeyHeld(WebViewId view) override;
   void OnViewTextField(WebViewId view, const std::optional<WebTextField>& field) override;

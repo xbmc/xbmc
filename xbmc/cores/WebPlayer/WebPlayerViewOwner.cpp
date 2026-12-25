@@ -62,6 +62,13 @@ void CWebPlayerViewOwner::OnViewExit(WebViewId view)
     m_player->OnViewEnded(false);
 }
 
+void CWebPlayerViewOwner::OnViewMediaState(WebViewId view, const WebMediaState& state)
+{
+  std::unique_lock lock(m_critSection);
+  if (m_player)
+    m_player->OnViewMediaState(state);
+}
+
 WebKeyTarget CWebPlayerViewOwner::OnViewKey(WebViewId view,
                                             const WebKey& key,
                                             bool down,

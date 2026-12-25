@@ -158,3 +158,8 @@ constexpr const int GUI_MSG_PVR_SELECT_CHANNEL_NUMBER = GUI_MSG_USER + 51;
 
 // Sent as GUI_MSG_NOTIFY_ALL when the setting level in force has changed
 constexpr const int GUI_MSG_SETTING_LEVEL_CHANGED = GUI_MSG_USER + 52;
+
+// The video or audio of a web player's page changed
+constexpr const int GUI_MSG_PLAYBACK_PAGE_MEDIA = GUI_MSG_USER + 53;
+// The media of a web player's page started (param1 1) or stopped playing (param1 0)
+constexpr const int GUI_MSG_PLAYBACK_PAGE_PLAYING = GUI_MSG_USER + 54;

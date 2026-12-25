@@ -317,6 +317,12 @@ struct WebMediaState
   bool operator==(const WebMediaState&) const = default;
 };
 
+//! The page's media hold sound and no pictures.
+inline bool HoldsOnlySound(const WebMediaState& state)
+{
+  return state.audio && !state.video;
+}
+
 /*!
  * A key system for encrypted media that the document of a view can use, named as
  * inputstream.adaptive names it, such as "com.widevine.alpha".

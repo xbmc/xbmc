@@ -47,6 +47,10 @@ public:
   {
     m_keySystems.push_back(keySystems);
   }
+  void OnViewMediaState(WebViewId view, const WebMediaState& state) override
+  {
+    m_mediaStates.emplace_back(view, state);
+  }
   std::optional<WebDocument> OnViewDocumentRequest(WebViewId view,
                                                    const WebDocumentRequest& document) override
   {
@@ -88,6 +92,7 @@ public:
   std::vector<WebViewId> m_exits;
   std::vector<std::string> m_documents;
   std::vector<std::vector<WebKeySystem>> m_keySystems;
+  std::vector<std::pair<WebViewId, WebMediaState>> m_mediaStates;
 };
 
 class CTestFrame : public CVideoBuffer
@@ -554,6 +559,33 @@ TEST_F(TestWebViewManager, TellsWhatTheShownPagesPlay)
   m_backend->m_observer->OnViewMediaState(hidden, {true, false, true});
   m_manager.SetViewVisible(page, false);
   EXPECT_EQ(m_manager.GetPlayingMedia(), WebMediaState());
+}
+
+TEST_F(TestWebViewManager, TellsTheOwnerWhatItsPagePlays)
+{
+  using MediaStates = std::vector<std::pair<WebViewId, WebMediaState>>;
+  const auto other = std::make_shared<CFakeOwner>();
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  const WebViewId closed = m_manager.OpenView(WebViewSetup(), other);
+  const WebViewId ended = m_manager.OpenView(WebViewSetup(), other);
+
+  m_backend->m_observer->OnViewMediaState(view, {true, false, true});
+  m_backend->m_observer->OnViewMediaState(view, {true, false, true});
+  m_backend->m_observer->OnViewMediaState(view, {true, false, false});
+  EXPECT_EQ(m_owner->m_mediaStates,
+            (MediaStates{{view, {true, false, true}}, {view, {true, false, false}}}));
+
+  m_backend->m_observer->OnViewMediaState(closed, {false, true, true});
+  EXPECT_EQ(other->m_mediaStates, (MediaStates{{closed, {false, true, true}}}));
+  EXPECT_EQ(m_owner->m_mediaStates.size(), 2U);
+
+  m_manager.CloseView(closed);
+  m_backend->m_observer->OnViewClosed(ended);
+  m_backend->m_observer->OnViewMediaState(closed, {true, true, true});
+  m_backend->m_observer->OnViewMediaState(ended, {true, true, true});
+  m_backend->m_observer->OnViewMediaState(ended + 1, {true, true, true});
+  EXPECT_EQ(other->m_mediaStates.size(), 1U);
+  EXPECT_EQ(m_owner->m_mediaStates.size(), 2U);
 }
 
 TEST_F(TestWebViewManager, AnswersRequestsWithTheOwnersAnswers)

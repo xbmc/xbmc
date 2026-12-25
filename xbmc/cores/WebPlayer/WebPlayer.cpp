@@ -296,7 +296,7 @@ void NotifyMissingContentFilterList(const std::string& app, const std::string& l
 }
 } // unnamed namespace
 
-CWebPlayer::CWebPlayer(IPlayerCallback& callback) : IPlayer(callback)
+CWebPlayer::CWebPlayer(IPlayerCallback& callback) : IPlayer(callback), m_media(callback)
 {
   m_processInfo.reset(CProcessInfo::CreateInstance());
   m_processInfo->SetDataCache(&CServiceBroker::GetDataCacheCore());
@@ -346,6 +346,7 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
   m_options = options;
   m_url = file.GetDynPath();
   m_visibility.Reset();
+  m_media.Reset();
   m_viewportWidth = setup.viewportWidth;
   m_viewportHeight = setup.viewportHeight;
   {
@@ -405,6 +406,7 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
   m_playing = true;
   m_callback.OnPlayBackStarted(*m_item);
   m_callback.OnPlayBackPaused();
+  m_media.Start();
   if (std::exchange(m_startWhenOpen, false))
     Start();
   return true;
@@ -430,8 +432,11 @@ bool CWebPlayer::CloseFile(bool reopen)
   CServiceBroker::GetWinSystem()->UnregisterRenderLoop(this);
   m_visibility.End();
   const bool wasPlaying = m_playing.exchange(false);
+  m_media.Reset();
   m_manager->CloseView(m_view);
   m_owner->Detach();
+  // drops what a media state still in flight stored until Detach()
+  m_media.Reset();
   m_owner.reset();
   m_keyboard->End();
   m_keyboard.reset();
@@ -603,6 +608,7 @@ void CWebPlayer::OnViewEnded(bool error)
 {
   m_visibility.End();
   std::unique_lock lock(m_playLock);
+  m_media.Reset();
   if (m_opening)
   {
     m_openFailed = true;
@@ -711,6 +717,11 @@ void CWebPlayer::OnViewTextField(const std::optional<WebTextField>& field)
   }
   if (TAP_OPENS_KEYBOARD && field->activated && field->editable && !KeyboardAttached())
     OpenKeyboard(*field);
+}
+
+void CWebPlayer::OnViewMediaState(const WebMediaState& state)
+{
+  m_media.Update(state);
 }
 
 // Kodi takes OnAVStarted() only after OnPlayBackStarted(), which OpenFile() reports at its end.
