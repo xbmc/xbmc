@@ -13,6 +13,7 @@
 #include "threads/CriticalSection.h"
 #include "threads/SharedSection.h"
 #include "utils/log.h"
+#include "web/WebMediaReports.h"
 #include "windowing/WinSystem.h"
 #include "windowing/osx/OpenGL/WinSystemOSXGL.h"
 #include "windowing/osx/WinSystemOSX.h"
@@ -117,6 +118,8 @@ private:
 namespace
 {
 constexpr const char* ENGINE_PRODUCT = "AppleWebKit/605.1.15 (KHTML, like Gecko)";
+//! The content world of the media reports: pages can neither see nor post to its handler
+constexpr const char* MEDIA_REPORT_WORLD = "kodi-media";
 
 constexpr NSEventMask POINTER_EVENTS =
     NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp | NSEventMaskRightMouseDown |
@@ -306,6 +309,7 @@ void SetTopLayerSink(NSView* view)
 - (void)pointerInput;
 - (void)sendKey:(MacKey)key down:(BOOL)down;
 - (void)passKeyEventToKodi:(NSEvent*)event;
+- (void)mediaReport:(NSString*)report;
 - (void)startResourceRequest:(id<WKURLSchemeTask>)task;
 - (void)stopResourceRequest:(id<WKURLSchemeTask>)task;
 - (void)answerPageRequest:(WebRequestId)request answer:(NSString*)answer;
@@ -316,14 +320,22 @@ void SetTopLayerSink(NSView* view)
 @end
 
 /*!
- * Takes the requests of owned schemes for a view. Held by WebKit, so it refers to the view
- * weakly.
+ * Takes the media reports and the requests of owned schemes for a view.
+ * Held by WebKit, so it refers to the view weakly.
  */
-@interface KodiWebViewHandler : NSObject <WKURLSchemeHandler>
+@interface KodiWebViewHandler : NSObject <WKScriptMessageHandler, WKURLSchemeHandler>
 @property(nonatomic, weak) KodiWebView* owner;
 @end
 
 @implementation KodiWebViewHandler
+
+- (void)userContentController:(WKUserContentController*)userContentController
+      didReceiveScriptMessage:(WKScriptMessage*)message
+{
+  if ([message.name isEqualToString:@(MEDIA_REPORT_HANDLER)] &&
+      [message.body isKindOfClass:NSString.class])
+    [self.owner mediaReport:message.body];
+}
 
 - (void)webView:(WKWebView*)webView startURLSchemeTask:(id<WKURLSchemeTask>)task
 {
@@ -410,6 +422,7 @@ void SetTopLayerSink(NSView* view)
   NSMutableDictionary<NSNumber*, id<WKURLSchemeTask>>* _resourceRequests;
   NSEvent* _keptKey; // key down kept until its release or until the key counts as held
   NSTimeInterval _forwardedKeyDown; // timestamp of the last key down given to the web view
+  CWebMediaReports _media;
 }
 
 - (instancetype)initWithState:(const std::shared_ptr<CWebBackendOSXState>&)state
@@ -449,6 +462,22 @@ void SetTopLayerSink(NSView* view)
     [config setURLSchemeHandler:handler forURLScheme:ToNSString(scheme)];
 
   WKUserContentController* content = [WKUserContentController new];
+  if (@available(macOS 11.0, *))
+  {
+    WKContentWorld* world = [WKContentWorld worldWithName:@(MEDIA_REPORT_WORLD)];
+    [content addScriptMessageHandler:handler contentWorld:world name:@(MEDIA_REPORT_HANDLER)];
+    WKUserScript* script =
+        [[WKUserScript alloc] initWithSource:ToNSString(MediaReportScript())
+                               injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                            forMainFrameOnly:NO
+                              inContentWorld:world];
+    [content addUserScript:script];
+  }
+  else
+  {
+    [content addScriptMessageHandler:handler name:@(MEDIA_REPORT_HANDLER)];
+    [content addUserScript:DocumentStartScript(ToNSString(MediaReportScript()), true)];
+  }
   for (const WebScript& script : setup.documentStartScripts)
     [content addUserScript:DocumentStartScript(ToNSString(script.source), script.allFrames)];
   config.userContentController = content;
@@ -567,6 +596,14 @@ void SetTopLayerSink(NSView* view)
   [self.window orderOut:nil];
   [self.parent makeKeyWindow];
   [self.webView stopLoading];
+  WKUserContentController* content = self.webView.configuration.userContentController;
+  if (@available(macOS 11.0, *))
+  {
+    WKContentWorld* world = [WKContentWorld worldWithName:@(MEDIA_REPORT_WORLD)];
+    [content removeScriptMessageHandlerForName:@(MEDIA_REPORT_HANDLER) contentWorld:world];
+  }
+  else
+    [content removeScriptMessageHandlerForName:@(MEDIA_REPORT_HANDLER)];
   self.webView.UIDelegate = nil;
   self.webView.navigationDelegate = nil;
   for (NSString* keyPath : NAVIGATION_KEY_PATHS)
@@ -741,6 +778,14 @@ void SetTopLayerSink(NSView* view)
 }
 
 #pragma mark - Requests
+
+- (void)mediaReport:(NSString*)report
+{
+  if (!_media.Take(ToString(report)))
+    return;
+  [self notify:[view = _viewId, state = _media.State()](IWebBackendObserver& observer)
+        { observer.OnViewMediaState(view, state); }];
+}
 
 - (void)startResourceRequest:(id<WKURLSchemeTask>)task
 {

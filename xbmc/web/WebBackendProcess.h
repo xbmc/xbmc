@@ -130,6 +130,7 @@ private:
   WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) override;
   void OnViewKeyHeld(WebViewId view) override;
   void OnViewInput(WebViewId view) override;
+  void OnViewMediaState(WebViewId view, const WebMediaState& state) override;
   void OnStorageCleared(const std::string& profile) override;
 
   // implementation of IWebChannelTransport

@@ -139,6 +139,10 @@ public:
   //! for every frame Kodi renders.
   void UpdateTakesKeys();
 
+  //! What the pages of the shown views play: the media of those of them that play, combined. A
+  //! page that plays is the user's activity as Kodi's own playback is.
+  WebMediaState GetPlayingMedia() const;
+
   //! Discard the data of a storage profile, see IWebBackend::ClearStorage(). The backend is asked
   //! once none of the profile's views is open; views of the profile opened meanwhile open once it
   //! reported the data gone. The request is kept in Kodi's profile until then, so one made while
@@ -167,6 +171,7 @@ private:
   WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) override;
   void OnViewKeyHeld(WebViewId view) override;
   void OnViewInput(WebViewId view) override;
+  void OnViewMediaState(WebViewId view, const WebMediaState& state) override;
   void OnStorageCleared(const std::string& profile) override;
   //! The backend, once an engine is active
   void StartBackend();
@@ -234,6 +239,7 @@ private:
   std::map<WebViewId, CRect> m_pointerAreas;
   //! Whether the page takes the keys, as told to the backend; an absent view takes them by default
   std::map<WebViewId, bool> m_takesKeys;
+  std::map<WebViewId, WebMediaState> m_mediaStates;
   std::map<WebViewId, WebNavigationState> m_navigation;
   std::map<WebViewId, std::set<std::string>> m_refusedInputs;
 };

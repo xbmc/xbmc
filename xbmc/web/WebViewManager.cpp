@@ -262,6 +262,7 @@ void CWebViewManager::Stop()
     m_visibleViews.clear();
     m_shownView = INVALID_WEB_VIEW;
     m_createdViews.clear();
+    m_mediaStates.clear();
     m_navigation.clear();
     m_refusedInputs.clear();
   }
@@ -639,6 +640,23 @@ void CWebViewManager::UpdateTakesKeys()
   backend->SetViewTakesKeys(view, takesKeys);
 }
 
+WebMediaState CWebViewManager::GetPlayingMedia() const
+{
+  std::unique_lock lock(m_critSection);
+  WebMediaState playing;
+  for (const WebViewId view : m_visibleViews)
+  {
+    const auto media = m_mediaStates.find(view);
+    if (media == m_mediaStates.end() || !media->second.playing)
+      continue;
+
+    playing.video |= media->second.video;
+    playing.audio |= media->second.audio;
+    playing.playing = true;
+  }
+  return playing;
+}
+
 void CWebViewManager::ClearStorage(const std::string& profile)
 {
   std::shared_ptr<IWebBackend> backend;
@@ -818,6 +836,17 @@ void CWebViewManager::OnViewInput(WebViewId view)
     m_countActivity();
 }
 
+void CWebViewManager::OnViewMediaState(WebViewId view, const WebMediaState& state)
+{
+  std::unique_lock lock(m_critSection);
+  if (!m_owners.contains(view))
+    return;
+
+  CLog::Log(LOGDEBUG, "CWebViewManager: media of view {}: video {}, audio {}, playing {}", view,
+            state.video, state.audio, state.playing);
+  m_mediaStates[view] = state;
+}
+
 void CWebViewManager::OnStorageCleared(const std::string& profile)
 {
   CLog::Log(LOGINFO, "CWebViewManager: the data of storage profile '{}' is discarded", profile);
@@ -890,6 +919,7 @@ CWebViewManager::ReleasedView CWebViewManager::ReleaseView(WebViewId view)
     m_pageRect.reset();
   }
   m_createdViews.erase(view);
+  m_mediaStates.erase(view);
   m_navigation.erase(view);
   m_refusedInputs.erase(view);
   if (m_heldViews.erase(view) > 0)

@@ -358,6 +358,20 @@ std::optional<CVariant> ReceiveKeyHeld(CReader& reader, WebRequestId, IWebBacken
   return {};
 }
 
+std::optional<CVariant> ReceiveMediaState(CReader& reader,
+                                          WebRequestId,
+                                          IWebBackendObserver& observer)
+{
+  WebMediaState state;
+  const WebViewId view = reader.View();
+  state.video = reader.Bool("video");
+  state.audio = reader.Bool("audio");
+  state.playing = !reader.Bool("paused");
+  if (!reader.Failed())
+    observer.OnViewMediaState(view, state);
+  return {};
+}
+
 std::optional<CVariant> ReceiveStorageCleared(CReader& reader,
                                               WebRequestId,
                                               IWebBackendObserver& observer)
@@ -384,7 +398,7 @@ struct Operation
   Handler handler;
 };
 
-constexpr std::array<Operation, 15> OPERATIONS{{
+constexpr std::array<Operation, 16> OPERATIONS{{
     {KIND_EVENT, "engine.ready", ReceiveEngineReady},
     {KIND_EVENT, "view.created", ReceiveViewCreated},
     {KIND_EVENT, "view.unavailable", ReceiveViewUnavailable},
@@ -399,6 +413,7 @@ constexpr std::array<Operation, 15> OPERATIONS{{
     {KIND_REQUEST, "channel.resource", ReceiveResourceRequest},
     {KIND_REQUEST, "input.key", ReceiveKey},
     {KIND_EVENT, "input.held", ReceiveKeyHeld},
+    {KIND_EVENT, "media.state", ReceiveMediaState},
     {KIND_EVENT, "profile.cleared", ReceiveStorageCleared},
 }};
 
