@@ -32,6 +32,7 @@ public:
 
   void signalMouseEntered();
   void signalMouseExited();
+  void signalMouseInactive();
   void SendInputEvent(NSEvent* nsEvent);
 
 private:

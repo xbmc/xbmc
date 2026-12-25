@@ -1389,7 +1389,9 @@ void CWinSystemWayland::OnLeave(InputType type)
   }
   if (type == InputType::POINTER)
   {
-    CServiceBroker::GetInputManager().SetMouseActive(false);
+    XBMC_Event event = {};
+    event.type = XBMC_MOUSEAWAY;
+    dynamic_cast<CWinEventsWayland&>(*m_winEvents).MessagePush(&event);
   }
 }
 

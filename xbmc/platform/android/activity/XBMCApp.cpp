@@ -20,6 +20,7 @@
 #include "ServiceBroker.h"
 #include "TextureCache.h"
 #include "application/AppEnvironment.h"
+#include "application/AppInboundProtocol.h"
 #include "application/AppParams.h"
 #include "application/Application.h"
 #include "application/ApplicationComponents.h"
@@ -472,6 +473,12 @@ void CXBMCApp::onLostFocus()
 {
   android_printf("CXBMCApp::%s", __FUNCTION__);
   m_hasFocus = false;
+
+  XBMC_Event newEvent = {};
+  newEvent.type = XBMC_MOUSEAWAY;
+  std::shared_ptr<CAppInboundProtocol> appPort = CServiceBroker::GetAppPort();
+  if (appPort)
+    appPort->OnEvent(newEvent);
 }
 
 void CXBMCApp::RegisterDisplayListenerCallback(void*)
