@@ -14,12 +14,12 @@
 					<left>0</left>
 					<top>list_top_offset</top>
 					<width>970</width>
-					<bottom>list_bottom</bottom>
+					<bottom>list_bottom_offset</bottom>
 					<onleft>PreviousChannelGroup</onleft>
 					<onright>60</onright>
 					<onup>11</onup>
 					<ondown>11</ondown>
-					<movement>4</movement>
+					<movement>17</movement>
 					<focusposition>4</focusposition>
 					<pagecontrol>60</pagecontrol>
 					<scrolltime tween="cubic" easing="out">500</scrolltime>
@@ -34,7 +34,7 @@
 					<left>970</left>
 					<top>list_top_offset</top>
 					<width>12</width>
-					<bottom>list_bottom</bottom>
+					<bottom>list_bottom_offset</bottom>
 					<onleft>11</onleft>
 					<onright>NextChannelGroup</onright>
 					<texturesliderbackground />
