@@ -52,7 +52,8 @@ CGUIControlGroupList::CGUIControlGroupList(const CGUIControlGroupList& other)
     m_minSize(other.m_minSize)
 {
   // Note: m_lastScrollerValue, m_lastPageControlSize, m_lastPageControlTotalSize
-  // are intentionally not copied - they are cache values that should be recalculated
+  // are intentionally not copied - they are cache values that should be recalculated.
+  // m_wheelScrollPoint is per-instance scroll state and starts cleared.
 }
 
 CGUIControlGroupList::~CGUIControlGroupList(void) = default;
@@ -393,6 +394,7 @@ void CGUIControlGroupList::AddControl(CGUIControl *control, int position /*= -1*
 void CGUIControlGroupList::ClearAll()
 {
   m_totalSize = 0;
+  m_wheelScrollPoint.reset();
   CGUIControlGroup::ClearAll();
   m_scroller.Stop();
   m_scroller.SetValue(0);
@@ -461,6 +463,18 @@ void CGUIControlGroupList::SetScrollOffset(float offset)
   MarkDirtyRegion();
 }
 
+bool CGUIControlGroupList::HitTest(const CPoint& point) const
+{
+  if (CGUIControl::HitTest(point))
+    return true;
+
+  // A group list with an empty hit rectangle still draws its children, so let them take the mouse.
+  if (!m_hitRect.IsEmpty())
+    return false;
+  CPoint pointInControl;
+  return GetTopmostChild(point, pointInControl) != nullptr;
+}
+
 EVENT_RESULT CGUIControlGroupList::SendMouseEvent(const CPoint& point,
                                                   const MOUSE::CMouseEvent& event)
 {
@@ -469,33 +483,116 @@ EVENT_RESULT CGUIControlGroupList::SendMouseEvent(const CPoint& point,
   m_transform.InverseTransformPosition(childPoint.x, childPoint.y);
   if (CGUIControl::CanFocus())
   {
-    float pos = 0;
-    float alignOffset = GetAlignOffset();
-    for (ciControls i = m_children.begin(); i != m_children.end(); ++i)
+    const bool wheel = event.m_id == ACTION_MOUSE_WHEEL_UP || event.m_id == ACTION_MOUSE_WHEEL_DOWN;
+    if (event.m_id == ACTION_MOUSE_MOVE)
     {
-      CGUIControl *child = *i;
-      if (child->IsVisible())
+      // The pointer is at a new place, so the wheel can go to the control under it again.
+      m_wheelScrollPoint.reset();
+    }
+    else if (wheel && m_wheelScrollPoint && *m_wheelScrollPoint != childPoint)
+    {
+      // A modal dialog or hidden list can keep mouse moves away from the list, so do not keep
+      // wheel ownership from an older pointer position.
+      m_wheelScrollPoint.reset();
+    }
+
+    if (HitTest(childPoint))
+    {
+      CPoint childPointInControl;
+      CGUIControl* topmost = nullptr;
+      if (!(wheel && m_wheelScrollPoint && *m_wheelScrollPoint == childPoint))
       {
-        if (IsControlOnScreen(pos, child))
-        { // we're on screen
-          float offsetX = m_orientation == VERTICAL ? m_posX : m_posX + alignOffset + pos - m_scroller.GetValue();
-          float offsetY = m_orientation == VERTICAL ? m_posY + alignOffset + pos - m_scroller.GetValue() : m_posY;
-          EVENT_RESULT ret = child->SendMouseEvent(childPoint - CPoint(offsetX, offsetY), event);
-          if (ret)
-          { // we've handled the action, and/or have focused an item
-            return ret;
-          }
-        }
-        pos += Size(child) + m_itemGap;
+        // The wheel stays with the list while the pointer stays in the same place. The list
+        // can move a control of another row under the pointer, and that control must not scroll
+        // in the middle of the list scroll.
+        topmost = GetTopmostChild(childPoint, childPointInControl);
+      }
+
+      if (topmost)
+      {
+        const EVENT_RESULT ret = topmost->SendMouseEvent(childPointInControl, event);
+        if (ret)
+          return ret;
+      }
+      // A title, a separator or empty space scrolls the list itself.
+      EVENT_RESULT ret;
+      if ((ret = OnMouseEvent(childPoint, event)))
+      {
+        if (wheel)
+          m_wheelScrollPoint = childPoint;
+        return ret;
       }
     }
-    // none of our children want the event, but we may want it.
-    EVENT_RESULT ret;
-    if (HitTest(childPoint) && (ret = OnMouseEvent(childPoint, event)))
-      return ret;
   }
   m_focusedControl = 0;
   return EVENT_RESULT_UNHANDLED;
+}
+
+bool CGUIControlGroupList::HitTestChild(const CGUIControl* child, const CPoint& point) const
+{
+  const CPoint controlPoint = child->InverseTransformPoint(point);
+  if (child->CanFocus())
+  {
+    if (child->GetControlType() == GUICONTROL_GROUP)
+    {
+      // A group has no hit area of its own when it handles mouse events; its focusable
+      // descendants determine where the group can be hit.
+      const auto* group = static_cast<const CGUIControlGroup*>(child);
+      const CPoint groupPoint = controlPoint - CPoint(group->GetXPosition(), group->GetYPosition());
+      for (auto it = group->GetChildren().rbegin(); it != group->GetChildren().rend(); ++it)
+      {
+        const CGUIControl* groupChild = *it;
+        if (!groupChild->IsVisible() || !groupChild->CanFocus())
+          continue;
+        if (HitTestChild(groupChild, groupPoint))
+          return true;
+      }
+      return false;
+    }
+    return child->HitTest(controlPoint);
+  }
+
+  // A title or separator can be narrower than the list, but it still marks its row across
+  // the list and must not let the mouse reach a control of another row behind it.
+  if (m_orientation == VERTICAL)
+  {
+    const float top = child->GetYPosition();
+    return controlPoint.y >= top && controlPoint.y < top + child->GetHeight();
+  }
+  const float left = child->GetXPosition();
+  return controlPoint.x >= left && controlPoint.x < left + child->GetWidth();
+}
+
+CGUIControl* CGUIControlGroupList::GetTopmostChild(const CPoint& point,
+                                                   CPoint& pointInControl) const
+{
+  // Children are drawn in the order they are stored. The last child that hits the point
+  // is on top, except that a focused child is drawn last when m_renderFocusedLast is set.
+  CGUIControl* topmost = nullptr;
+  float pos = 0;
+  const float alignOffset = GetAlignOffset();
+  for (CGUIControl* child : m_children)
+  {
+    if (!child->IsVisible())
+      continue;
+    if (IsControlPartlyOnScreen(pos + alignOffset, child))
+    {
+      const float offsetX =
+          (m_orientation == VERTICAL) ? m_posX : m_posX + alignOffset + pos - m_scroller.GetValue();
+      const float offsetY =
+          (m_orientation == VERTICAL) ? m_posY + alignOffset + pos - m_scroller.GetValue() : m_posY;
+      const CPoint childPoint = point - CPoint(offsetX, offsetY);
+      if (HitTestChild(child, childPoint))
+      {
+        topmost = child;
+        pointInControl = childPoint;
+        if (m_renderFocusedLast && child->HasFocus())
+          break;
+      }
+    }
+    pos += Size(child) + m_itemGap;
+  }
+  return topmost;
 }
 
 void CGUIControlGroupList::UnfocusFromPoint(const CPoint &point)
@@ -509,7 +606,7 @@ void CGUIControlGroupList::UnfocusFromPoint(const CPoint &point)
     CGUIControl *child = *it;
     if (child->IsVisible())
     {
-      if (IsControlOnScreen(pos, child))
+      if (IsControlPartlyOnScreen(pos, child))
       { // we're on screen
         CPoint offset = (m_orientation == VERTICAL) ? CPoint(m_posX, m_posY + alignOffset + pos - m_scroller.GetValue()) : CPoint(m_posX + alignOffset + pos - m_scroller.GetValue(), m_posY);
         child->UnfocusFromPoint(controlCoords - offset);
@@ -576,6 +673,11 @@ int CGUIControlGroupList::GetSelectedItem() const
 bool CGUIControlGroupList::IsControlOnScreen(float pos, const CGUIControl *control) const
 {
   return (pos >= m_scroller.GetValue() && pos + Size(control) <= m_scroller.GetValue() + Size());
+}
+
+bool CGUIControlGroupList::IsControlPartlyOnScreen(float pos, const CGUIControl* control) const
+{
+  return (pos + Size(control) > m_scroller.GetValue() && pos < m_scroller.GetValue() + Size());
 }
 
 void CGUIControlGroupList::CalculateItemGap()
