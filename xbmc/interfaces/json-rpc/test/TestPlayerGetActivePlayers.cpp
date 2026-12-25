@@ -49,3 +49,11 @@ TEST(TestPlayerGetActivePlayers, ListsAWebPageByItsMedia)
   EXPECT_STREQ("web", CPlayerOperations::ActivePlayerType(
                           CPlayerOperations::WebActivePlayers({false, true, true})));
 }
+
+TEST(TestPlayerGetActivePlayers, GivesAWebPageTheSpeedOfItsMedia)
+{
+  EXPECT_EQ(1, CPlayerOperations::WebPlayerSpeed({true, false, true}));
+  EXPECT_EQ(1, CPlayerOperations::WebPlayerSpeed({false, true, true}));
+  EXPECT_EQ(0, CPlayerOperations::WebPlayerSpeed({true, true, false}));
+  EXPECT_EQ(0, CPlayerOperations::WebPlayerSpeed({false, false, false}));
+}
