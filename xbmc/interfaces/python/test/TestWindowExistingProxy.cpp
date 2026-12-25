@@ -7,6 +7,7 @@
  */
 
 #include "ServiceBroker.h"
+#include "application/Application.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIControlGroup.h"
 #include "guilib/GUIWindow.h"
@@ -16,7 +17,11 @@
 #include "interfaces/legacy/Window.h"
 #include "interfaces/legacy/WindowException.h"
 
+#include <atomic>
+#include <chrono>
 #include <memory>
+#include <mutex>
+#include <thread>
 
 #include <gtest/gtest.h>
 
@@ -170,4 +175,69 @@ TEST_F(TestWindowExistingProxy, RemoveControlRefusesControlOfDeletedWindow)
   AddWindow();
 
   EXPECT_THROW(window.removeControl(control), XBMCAddon::xbmcgui::WindowException);
+}
+
+TEST_F(TestWindowExistingProxy, GetControlWaitsForFrameMoveGuard)
+{
+  XBMCAddon::xbmcgui::Window window(WINDOW_ID);
+  std::unique_lock frameLock(g_application.GetFrameMoveGuard());
+
+  std::atomic<bool> started{false};
+  std::atomic<bool> finished{false};
+  const XBMCAddon::xbmcgui::Control* control{nullptr};
+
+  std::thread worker(
+      [&]()
+      {
+        started = true;
+        control = window.getControl(CONTROL_ID);
+        finished = true;
+      });
+
+  while (!started.load())
+    std::this_thread::yield();
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  EXPECT_FALSE(finished.load());
+
+  frameLock.unlock();
+  worker.join();
+
+  EXPECT_TRUE(finished.load());
+  EXPECT_NE(control, nullptr);
+}
+
+TEST_F(TestWindowExistingProxy, GetFocusWaitsForFrameMoveGuard)
+{
+  XBMCAddon::xbmcgui::Window window(WINDOW_ID);
+  std::unique_lock frameLock(g_application.GetFrameMoveGuard());
+
+  std::atomic<bool> started{false};
+  std::atomic<bool> finished{false};
+  bool threwWindowException{false};
+
+  std::thread worker(
+      [&]()
+      {
+        started = true;
+        try
+        {
+          window.getFocus();
+        }
+        catch (const XBMCAddon::xbmcgui::WindowException&)
+        {
+          threwWindowException = true;
+        }
+        finished = true;
+      });
+
+  while (!started.load())
+    std::this_thread::yield();
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  EXPECT_FALSE(finished.load());
+
+  frameLock.unlock();
+  worker.join();
+
+  EXPECT_TRUE(finished.load());
+  EXPECT_TRUE(threwWindowException);
 }
