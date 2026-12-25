@@ -20,6 +20,7 @@
 #include <set>
 #include <string>
 
+class CAction;
 class CVariant;
 
 namespace KODI::LANGUAGE
@@ -64,6 +65,10 @@ public:
 
   //! Deliver the press or the release of an HbbTV VK_* key to the focused element.
   void SendKeyEvent(int virtualKey, bool down) const;
+
+  //! Offer an action to the application as the key of a remote it stands for. True if the
+  //! application took it.
+  bool OnAction(const CAction& action);
 
   //! Collect text for the focused input field of the application with Kodi's keyboard dialog,
   //! if the application asked for it. Runs on the GUI thread, where the dialog is modal.
