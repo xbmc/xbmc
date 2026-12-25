@@ -227,6 +227,23 @@ MsgQueueReturnCode CDVDMessageQueue::Get(std::shared_ptr<CDVDMsg>& pMsg,
   return (MsgQueueReturnCode)ret;
 }
 
+void CDVDMessageQueue::WaitForMessage(CEvent& interrupt)
+{
+  std::unique_lock lock(m_section);
+  while (!m_bAbortRequest && m_messages.empty() && m_prioMessages.empty())
+  {
+    m_hEvent.Reset();
+    m_eventSignaled = false;
+    lock.unlock();
+
+    XbmcThreads::CEventGroup group{&m_hEvent, &interrupt};
+    if (group.wait() == &interrupt)
+      return;
+
+    lock.lock();
+  }
+}
+
 void CDVDMessageQueue::UpdateTimeFront()
 {
   if (!m_messages.empty())

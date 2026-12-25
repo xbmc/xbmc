@@ -342,6 +342,13 @@ void CApplicationPlayer::Pause()
   }
 }
 
+void CApplicationPlayer::SetDecodersReleased(bool released)
+{
+  std::shared_ptr<IPlayer> player = GetInternal();
+  if (player)
+    player->SetDecodersReleased(released);
+}
+
 void CApplicationPlayer::SetMute(bool bOnOff)
 {
   std::shared_ptr<IPlayer> player = GetInternal();
