@@ -41,6 +41,7 @@ public:
                       std::shared_ptr<KODI::WINDOWING::IPageLayer> layer) override;
   bool GetViewSize(KODI::WEB::WebViewId view, float& width, float& height) const override;
   void LoadUrl(KODI::WEB::WebViewId view, const std::string& url) override;
+  void Navigate(KODI::WEB::WebViewId view, KODI::WEB::WebNavigation navigation) override;
   void RunScript(KODI::WEB::WebViewId view, const std::string& script) override;
   void AnswerPageRequest(KODI::WEB::WebViewId view,
                          KODI::WEB::WebRequestId request,
@@ -59,6 +60,10 @@ private:
   static void _viewClosed(JNIEnv* env, jclass clazz, jint view);
   static void _viewExit(JNIEnv* env, jclass clazz, jint view);
   static void _newDocument(JNIEnv* env, jclass clazz, jint view, jstring url);
+  static void _url(JNIEnv* env, jclass clazz, jint view, jstring url);
+  static void _title(JNIEnv* env, jclass clazz, jint view, jbyteArray title);
+  static void _history(
+      JNIEnv* env, jclass clazz, jint view, jboolean canGoBack, jboolean canGoForward);
   static jbyteArray _pageRequest(JNIEnv* env, jclass clazz, jint view, jbyteArray body);
   static jobjectArray _documentRequest(
       JNIEnv* env, jclass clazz, jint view, jstring url, jstring cookies);

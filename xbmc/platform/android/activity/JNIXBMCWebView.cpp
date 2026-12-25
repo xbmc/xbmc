@@ -322,6 +322,9 @@ void CJNIXBMCWebView::RegisterNatives(JNIEnv* env)
         {"_viewClosed", "(I)V", (void*)&_viewClosed},
         {"_viewExit", "(I)V", (void*)&_viewExit},
         {"_newDocument", "(ILjava/lang/String;)V", (void*)&_newDocument},
+        {"_url", "(ILjava/lang/String;)V", (void*)&_url},
+        {"_title", "(I[B)V", (void*)&_title},
+        {"_history", "(IZZ)V", (void*)&_history},
         {"_pageRequest", "(I[B)[B", (void*)&_pageRequest},
         {"_documentRequest", "(ILjava/lang/String;Ljava/lang/String;)[Ljava/lang/Object;",
          (void*)&_documentRequest},
@@ -413,6 +416,11 @@ void CJNIXBMCWebView::LoadUrl(WebViewId view, const std::string& url)
   CallView("load", "(ILjava/lang/String;)V", static_cast<jint>(view), jcast<jhstring>(url));
 }
 
+void CJNIXBMCWebView::Navigate(WebViewId view, WebNavigation navigation)
+{
+  CallView("navigate", "(II)V", static_cast<jint>(view), static_cast<jint>(navigation));
+}
+
 void CJNIXBMCWebView::RunScript(WebViewId view, const std::string& script)
 {
   CallView("evaluate", "(I[B)V", static_cast<jint>(view), ToBytes(script));
@@ -486,6 +494,31 @@ void CJNIXBMCWebView::_newDocument(JNIEnv* env, jclass clazz, jint view, jstring
   const CXBMCApp::CUiThreadWaits waits;
   State().Notify([view, text = ToString(url)](IWebBackendObserver& observer)
                  { observer.OnViewNewDocument(view, text); });
+}
+
+void CJNIXBMCWebView::_url(JNIEnv* env, jclass clazz, jint view, jstring url)
+{
+  const CXBMCApp::CUiThreadWaits waits;
+  State().Notify([view, text = ToString(url)](IWebBackendObserver& observer)
+                 { observer.OnViewUrl(view, text); });
+}
+
+void CJNIXBMCWebView::_title(JNIEnv* env, jclass clazz, jint view, jbyteArray title)
+{
+  const CXBMCApp::CUiThreadWaits waits;
+  const std::vector<char> bytes = jcast<std::vector<char>>(title);
+  State().Notify([view, text = std::string(bytes.begin(), bytes.end())](
+                     IWebBackendObserver& observer) { observer.OnViewTitle(view, text); });
+}
+
+void CJNIXBMCWebView::_history(
+    JNIEnv* env, jclass clazz, jint view, jboolean canGoBack, jboolean canGoForward)
+{
+  const CXBMCApp::CUiThreadWaits waits;
+  const bool back = canGoBack == JNI_TRUE;
+  const bool forward = canGoForward == JNI_TRUE;
+  State().Notify([view, back, forward](IWebBackendObserver& observer)
+                 { observer.OnViewHistory(view, back, forward); });
 }
 
 jbyteArray CJNIXBMCWebView::_pageRequest(JNIEnv* env, jclass clazz, jint view, jbyteArray body)
