@@ -28,6 +28,50 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
   find_library(WAYLANDPP_EGL_LIBRARY NAMES wayland-egl++
                                      HINTS ${PC_WAYLANDPP_LIBRARY_DIRS})
 
+  # Resolve library names using the same toolchain/metadata search order as
+  # ordinary dependencies. GNU's -l:filename requires the literal filename.
+  function(_waylandpp_find_library _name _prefix _exact _result)
+    unset(_waylandpp_library CACHE)
+    if(PREFER_TOOLCHAIN_PATH)
+      find_library(_waylandpp_library NAMES "${_name}"
+                   HINTS ${PREFER_TOOLCHAIN_PATH}
+                   PATH_SUFFIXES usr/lib NO_DEFAULT_PATH)
+    endif()
+    find_library(_waylandpp_library NAMES "${_name}"
+                 HINTS ${${_prefix}_LIBRARY_DIRS}
+                 NO_DEFAULT_PATH)
+    find_library(_waylandpp_library NAMES "${_name}" REQUIRED)
+    if(_exact)
+      get_filename_component(_filename "${_waylandpp_library}" NAME)
+      if(NOT _filename STREQUAL _name)
+        message(FATAL_ERROR "Could not resolve exact Waylandpp library filename ${_name}")
+      endif()
+    endif()
+    set(${_result} "${_waylandpp_library}" PARENT_SCOPE)
+    unset(_waylandpp_library CACHE)
+  endfunction()
+
+  # An exact archive filename or absolute archive path in public metadata
+  # selects that wrapper, even when both shared and static variants exist.
+  foreach(_component IN ITEMS EGL CURSOR CLIENT)
+    string(TOLOWER "${_component}" _component_name)
+    pkg_check_modules(PC_WAYLANDPP_${_component} wayland-${_component_name}++ ${SEARCH_QUIET})
+
+    foreach(_flag IN LISTS PC_WAYLANDPP_${_component}_LDFLAGS)
+      if(_flag MATCHES "^-l:(libwayland-${_component_name}[+][+][.]a)$")
+        _waylandpp_find_library("${CMAKE_MATCH_1}" PC_WAYLANDPP_${_component} TRUE
+                                WAYLANDPP_${_component}_LIBRARY)
+        break()
+      elseif(IS_ABSOLUTE "${_flag}")
+        get_filename_component(_filename "${_flag}" NAME)
+        if(_filename MATCHES "^libwayland-${_component_name}[+][+][.]a$")
+          set(WAYLANDPP_${_component}_LIBRARY "${_flag}")
+          break()
+        endif()
+      endif()
+    endforeach()
+  endforeach()
+
   # Select each component's pkg-config metadata according to its actual
   # library type. In mixed installations a shared wrapper should not pull in
   # private dependencies it does not need.
@@ -37,47 +81,63 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
   set(_waylandpp_link_options)
   foreach(_component IN ITEMS EGL CURSOR CLIENT)
     string(TOLOWER "${_component}" _component_name)
-    pkg_check_modules(PC_WAYLANDPP_${_component} wayland-${_component_name}++ ${SEARCH_QUIET})
-
     set(_waylandpp_pc_prefix PC_WAYLANDPP_${_component})
     if(WAYLANDPP_${_component}_LIBRARY MATCHES "[.]a$")
       string(APPEND _waylandpp_pc_prefix "_STATIC")
     endif()
 
-    if(NOT PC_WAYLANDPP_${_component}_FOUND
-       OR NOT "wayland-${_component_name}++" IN_LIST ${_waylandpp_pc_prefix}_LIBRARIES)
+    if(NOT PC_WAYLANDPP_${_component}_FOUND)
       message(SEND_ERROR "Missing ${_waylandpp_pc_prefix} link metadata for wayland-${_component_name}++")
       return()
     endif()
 
     list(APPEND _waylandpp_include_dirs ${${_waylandpp_pc_prefix}_INCLUDE_DIRS})
     list(APPEND _waylandpp_compile_options ${${_waylandpp_pc_prefix}_CFLAGS_OTHER})
-    list(APPEND _waylandpp_link_options ${${_waylandpp_pc_prefix}_LDFLAGS_OTHER})
 
-    # Keep the actual wrapper choices and the metadata's link order, including
-    # repeated dependencies that may be needed when linking static archives.
-    foreach(_library IN LISTS ${_waylandpp_pc_prefix}_LIBRARIES)
-      if(_library STREQUAL "wayland-client++")
-        list(APPEND WAYLANDPP_LIBRARIES "${WAYLANDPP_CLIENT_LIBRARY}")
-      elseif(_library STREQUAL "wayland-cursor++")
-        list(APPEND WAYLANDPP_LIBRARIES "${WAYLANDPP_CURSOR_LIBRARY}")
-      elseif(_library STREQUAL "wayland-egl++")
-        list(APPEND WAYLANDPP_LIBRARIES "${WAYLANDPP_EGL_LIBRARY}")
-      else()
-        unset(_waylandpp_library CACHE)
-        if(PREFER_TOOLCHAIN_PATH)
-          find_library(_waylandpp_library NAMES "${_library}"
-                       HINTS ${PREFER_TOOLCHAIN_PATH}
-                       PATH_SUFFIXES usr/lib NO_DEFAULT_PATH)
+    # Read the ordered flags: pkg-config/CMake put absolute archive paths in
+    # LDFLAGS_OTHER rather than LIBRARIES, but they must remain link libraries.
+    set(_wrapper_found FALSE)
+    foreach(_flag IN LISTS ${_waylandpp_pc_prefix}_LDFLAGS)
+      if(_flag MATCHES "^-L")
+        continue()
+      elseif(_flag MATCHES "^-l:(.+[.]a)$")
+        _waylandpp_find_library("${CMAKE_MATCH_1}" ${_waylandpp_pc_prefix} TRUE _library)
+      elseif(_flag MATCHES "^-l:")
+        # CMake may replace an exact shared-library pathname with a plain -l
+        # item (e.g. a DSO without SONAME). Do not silently link another file.
+        message(SEND_ERROR "Unsupported exact shared library name ${_flag} in ${_waylandpp_pc_prefix}")
+        return()
+      elseif(_flag MATCHES "^-l(.+)$")
+        set(_name "${CMAKE_MATCH_1}")
+        if(_name STREQUAL "wayland-client++")
+          set(_library "${WAYLANDPP_CLIENT_LIBRARY}")
+        elseif(_name STREQUAL "wayland-cursor++")
+          set(_library "${WAYLANDPP_CURSOR_LIBRARY}")
+        elseif(_name STREQUAL "wayland-egl++")
+          set(_library "${WAYLANDPP_EGL_LIBRARY}")
+        else()
+          _waylandpp_find_library("${_name}" ${_waylandpp_pc_prefix} FALSE _library)
         endif()
-        find_library(_waylandpp_library NAMES "${_library}"
-                     HINTS ${${_waylandpp_pc_prefix}_LIBRARY_DIRS}
-                     NO_DEFAULT_PATH)
-        find_library(_waylandpp_library NAMES "${_library}" REQUIRED)
-        list(APPEND WAYLANDPP_LIBRARIES "${_waylandpp_library}")
-        unset(_waylandpp_library CACHE)
+      elseif(IS_ABSOLUTE "${_flag}" AND _flag MATCHES "[.]a$")
+        if(NOT EXISTS "${_flag}")
+          message(SEND_ERROR "Missing Waylandpp archive ${_flag}")
+          return()
+        endif()
+        set(_library "${_flag}")
+      else()
+        list(APPEND _waylandpp_link_options "${_flag}")
+        continue()
       endif()
+
+      if(_library STREQUAL WAYLANDPP_${_component}_LIBRARY)
+        set(_wrapper_found TRUE)
+      endif()
+      list(APPEND WAYLANDPP_LIBRARIES "${_library}")
     endforeach()
+    if(NOT _wrapper_found)
+      message(SEND_ERROR "Missing ${_waylandpp_pc_prefix} link metadata for wayland-${_component_name}++")
+      return()
+    endif()
   endforeach()
   list(REMOVE_DUPLICATES _waylandpp_include_dirs)
 
