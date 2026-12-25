@@ -10,6 +10,7 @@
 #include "application/Application.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIControlGroup.h"
+#include "guilib/GUIMessage.h"
 #include "guilib/GUIWindow.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/test/TestGUIStubs.h"
@@ -79,6 +80,39 @@ private:
   std::unique_ptr<CTestGUIComponent> m_gui;
   std::shared_ptr<KODI::MESSAGING::CApplicationMessenger> m_previousMessenger;
   std::shared_ptr<KODI::MESSAGING::CApplicationMessenger> m_messenger;
+};
+
+class CClearingOnAddWindow : public CGUIWindow
+{
+public:
+  enum class ClearTiming
+  {
+    BEFORE_INSERT,
+    AFTER_INSERT,
+  };
+
+  CClearingOnAddWindow(int id, ClearTiming timing) : CGUIWindow(id, ""), m_timing(timing) {}
+
+  bool OnMessage(CGUIMessage& message) override
+  {
+    if (message.GetMessage() == GUI_MSG_ADD_CONTROL && !m_cleared)
+    {
+      m_cleared = true;
+      if (m_timing == ClearTiming::BEFORE_INSERT)
+      {
+        ClearAll();
+        return CGUIWindow::OnMessage(message);
+      }
+      const bool handled = CGUIWindow::OnMessage(message);
+      ClearAll();
+      return handled;
+    }
+    return CGUIWindow::OnMessage(message);
+  }
+
+private:
+  ClearTiming m_timing;
+  bool m_cleared{false};
 };
 
 } // namespace
@@ -266,4 +300,59 @@ TEST_F(TestWindowExistingProxy, GetFocusWaitsForFrameMoveGuard)
 
   EXPECT_TRUE(finished.load());
   EXPECT_TRUE(threwWindowException);
+}
+
+TEST_F(TestWindowExistingProxy, AddControlCanBeRemovedAfterWindowClearsBeforeInsert)
+{
+  RemoveWindow();
+  auto* guiWindow =
+      new CClearingOnAddWindow(WINDOW_ID, CClearingOnAddWindow::ClearTiming::BEFORE_INSERT);
+  CServiceBroker::GetGUI()->GetWindowManager().Add(guiWindow);
+
+  XBMCAddon::xbmcgui::Window window(WINDOW_ID);
+  XBMCAddon::AddonClass::Ref<XBMCAddon::xbmcgui::ControlGroup> control(
+      new XBMCAddon::xbmcgui::ControlGroup(0, 0, 10, 10));
+
+  window.addControl(control.get());
+
+  EXPECT_TRUE(guiWindow->ContainsControl(control->iControlId, control->pGUIControl));
+  EXPECT_NO_THROW(window.removeControl(control.get()));
+  EXPECT_EQ(guiWindow->GetControl(control->iControlId), nullptr);
+}
+
+TEST_F(TestWindowExistingProxy, AddControlsCanBeRemovedAfterWindowClearsBeforeInsert)
+{
+  RemoveWindow();
+  auto* guiWindow =
+      new CClearingOnAddWindow(WINDOW_ID, CClearingOnAddWindow::ClearTiming::BEFORE_INSERT);
+  CServiceBroker::GetGUI()->GetWindowManager().Add(guiWindow);
+
+  XBMCAddon::xbmcgui::Window window(WINDOW_ID);
+  XBMCAddon::AddonClass::Ref<XBMCAddon::xbmcgui::ControlGroup> control(
+      new XBMCAddon::xbmcgui::ControlGroup(0, 0, 10, 10));
+
+  window.addControls({control.get()});
+
+  EXPECT_TRUE(guiWindow->ContainsControl(control->iControlId, control->pGUIControl));
+  EXPECT_NO_THROW(window.removeControl(control.get()));
+  EXPECT_EQ(guiWindow->GetControl(control->iControlId), nullptr);
+}
+
+TEST_F(TestWindowExistingProxy, AddControlStaysStaleWhenWindowClearsAfterInsert)
+{
+  RemoveWindow();
+  auto* guiWindow =
+      new CClearingOnAddWindow(WINDOW_ID, CClearingOnAddWindow::ClearTiming::AFTER_INSERT);
+  CServiceBroker::GetGUI()->GetWindowManager().Add(guiWindow);
+
+  XBMCAddon::xbmcgui::Window window(WINDOW_ID);
+  XBMCAddon::AddonClass::Ref<XBMCAddon::xbmcgui::ControlGroup> control(
+      new XBMCAddon::xbmcgui::ControlGroup(0, 0, 10, 10));
+
+  window.addControl(control.get());
+  const int addedId = control->iControlId;
+  guiWindow->AddControl(new CGUIControlGroup(WINDOW_ID, addedId, 0, 0, 10, 10));
+
+  EXPECT_THROW(window.removeControl(control.get()), XBMCAddon::xbmcgui::WindowException);
+  EXPECT_NE(guiWindow->GetControl(addedId), nullptr);
 }
