@@ -1,10 +1,12 @@
 set(SOURCES OSScreenSaverAndroid.cpp
+            PageLayerAndroid.cpp
             WinEventsAndroid.cpp
             WinSystemAndroid.cpp
             AndroidUtils.cpp
             VideoSyncAndroid.cpp)
 
 set(HEADERS OSScreenSaverAndroid.h
+            PageLayerAndroid.h
             WinEventsAndroid.h
             WinSystemAndroid.h
             AndroidUtils.h

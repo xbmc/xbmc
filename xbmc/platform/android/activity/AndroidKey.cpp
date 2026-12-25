@@ -181,67 +181,34 @@ static KeyMap SearchkeyMap[] = {
 bool CAndroidKey::m_handleMediaKeys = true;
 bool CAndroidKey::m_handleSearchKeys = false;
 
-bool CAndroidKey::onKeyboardEvent(AInputEvent *event)
+uint16_t CAndroidKey::TranslateKeyCode(int32_t keycode, bool mediaKeys)
 {
-  if (event == NULL)
-    return false;
-
-  bool ret = true;
-
-  int32_t flags   = AKeyEvent_getFlags(event);
-  int32_t state   = AKeyEvent_getMetaState(event);
-  int32_t action  = AKeyEvent_getAction(event);
-  int32_t repeat  = AKeyEvent_getRepeatCount(event);
-  int32_t keycode = AKeyEvent_getKeyCode(event);
-  int32_t source = AInputEvent_getSource(event);
-
-  int32_t deviceId = AInputEvent_getDeviceId(event);
-  uint16_t unicode = 0;
-  CJNIKeyCharacterMap map = CJNIKeyCharacterMap::load(deviceId);
-  if (map)
-    unicode = map.get(keycode, state);
-
-  // Check if we got some special key
-  uint16_t sym = XBMCK_UNKNOWN;
-  for (unsigned int index = 0; index < sizeof(keyMap) / sizeof(KeyMap); index++)
+  for (const auto& entry : keyMap)
   {
-    if (keycode == keyMap[index].nativeKey)
+    if (keycode == entry.nativeKey)
+      return entry.xbmcKey;
+  }
+  if (mediaKeys)
+  {
+    for (const auto& entry : MediakeyMap)
     {
-      sym = keyMap[index].xbmcKey;
-      break;
+      if (keycode == entry.nativeKey)
+        return entry.xbmcKey;
     }
   }
-  if (sym == XBMCK_UNKNOWN && m_handleMediaKeys)
+  if (m_handleSearchKeys)
   {
-    for (unsigned int index = 0; index < sizeof(MediakeyMap) / sizeof(KeyMap); index++)
+    for (const auto& entry : SearchkeyMap)
     {
-      if (keycode == MediakeyMap[index].nativeKey)
-      {
-        sym = MediakeyMap[index].xbmcKey;
-        break;
-      }
+      if (keycode == entry.nativeKey)
+        return entry.xbmcKey;
     }
   }
+  return XBMCK_UNKNOWN;
+}
 
-  if (sym == XBMCK_UNKNOWN && m_handleSearchKeys)
-  {
-    for (unsigned int index = 0; index < sizeof(SearchkeyMap) / sizeof(KeyMap); index++)
-    {
-      if (keycode == SearchkeyMap[index].nativeKey)
-      {
-        sym = SearchkeyMap[index].xbmcKey;
-        break;
-      }
-    }
-  }
-
-  // check if this is a key we don't want to handle
-  if (sym == XBMCK_LAST || sym == XBMCK_UNKNOWN)
-  {
-    CXBMCApp::android_printf("CAndroidKey: key ignored (code: %d)", keycode);
-    return false;
-  }
-
+uint16_t CAndroidKey::TranslateMetaState(int32_t state)
+{
   uint16_t modifiers = 0;
   if (state & AMETA_ALT_LEFT_ON)
     modifiers |= XBMCKMOD_LALT;
@@ -259,6 +226,40 @@ bool CAndroidKey::onKeyboardEvent(AInputEvent *event)
   /*
   if (state & AMETA_SYM_ON)
     modifiers |= 0x000?;*/
+
+  return modifiers;
+}
+
+bool CAndroidKey::onKeyboardEvent(AInputEvent* event)
+{
+  if (event == NULL)
+    return false;
+
+  bool ret = true;
+
+  int32_t flags = AKeyEvent_getFlags(event);
+  int32_t state = AKeyEvent_getMetaState(event);
+  int32_t action = AKeyEvent_getAction(event);
+  int32_t repeat = AKeyEvent_getRepeatCount(event);
+  int32_t keycode = AKeyEvent_getKeyCode(event);
+  int32_t source = AInputEvent_getSource(event);
+
+  int32_t deviceId = AInputEvent_getDeviceId(event);
+  uint16_t unicode = 0;
+  CJNIKeyCharacterMap map = CJNIKeyCharacterMap::load(deviceId);
+  if (map)
+    unicode = map.get(keycode, state);
+
+  const uint16_t sym = TranslateKeyCode(keycode);
+
+  // check if this is a key we don't want to handle
+  if (sym == XBMCK_LAST || sym == XBMCK_UNKNOWN)
+  {
+    CXBMCApp::android_printf("CAndroidKey: key ignored (code: %d)", keycode);
+    return false;
+  }
+
+  const uint16_t modifiers = TranslateMetaState(state);
 
   switch (action)
   {

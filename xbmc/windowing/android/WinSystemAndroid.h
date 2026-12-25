@@ -10,13 +10,15 @@
 
 #include "AndroidUtils.h"
 #include "rendering/gles/RenderSystemGLES.h"
-#include "system_egl.h"
 #include "threads/CriticalSection.h"
 #include "threads/Timer.h"
 #include "utils/HDRCapabilities.h"
 #include "windowing/WinSystem.h"
+#include "windowing/android/PageLayerAndroid.h"
 
 #include <memory>
+
+#include "system_egl.h"
 
 class CDecoderFilterManager;
 class IDispResource;
@@ -66,9 +68,20 @@ public:
   CHDRCapabilities GetDisplayHDRCapabilities() const override;
   float GetGuiSdrPeakLuminance() const override;
 
+  KODI::WINDOWING::PageLayerCaps GetPageLayerCaps() const override;
+  std::shared_ptr<KODI::WINDOWING::IPageLayer> CreatePageLayer(
+      const KODI::WINDOWING::PageSource& source) override;
+  //! UI thread: the surface the shown page layer has above its page for Kodi's GUI, or nullptr
+  //! once it goes. Takes over the caller's reference.
+  void SetTopLayerSurface(ANativeWindow* window);
+
 protected:
   std::unique_ptr<KODI::WINDOWING::IOSScreenSaver> GetOSScreenSaverImpl() override;
   void OnTimeout() override;
+
+  //! Render Kodi's GUI into a layer of its own above a page the platform shows, presented on
+  //! \p window, or into the main window again with nullptr. Takes over the caller's reference.
+  virtual void SetTopLayerWindow(ANativeWindow* window);
 
   CAndroidUtils *m_android;
 
@@ -89,4 +102,6 @@ protected:
 private:
   bool m_HdmiModeTriggered = false;
   void UpdateResolutions(bool bUpdateDesktopRes);
+
+  const std::unique_ptr<KODI::WINDOWING::CPageLayersAndroid> m_pageLayers;
 };
