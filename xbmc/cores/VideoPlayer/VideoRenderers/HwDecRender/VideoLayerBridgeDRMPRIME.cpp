@@ -8,8 +8,10 @@
 
 #include "VideoLayerBridgeDRMPRIME.h"
 
+#include "DRMPRIMECaptureGLES.h"
 #include "ServiceBroker.h"
 #include "cores/VideoPlayer/Buffers/VideoBufferDRMPRIME.h"
+#include "rendering/capture/CaptureComposite.h"
 #include "utils/MathUtils.h"
 #include "utils/log.h"
 #include "windowing/WinSystem.h"
@@ -45,6 +47,7 @@ void CVideoLayerBridgeDRMPRIME::Disable()
   // disable video plane
   m_DRM->AddProperty(plane, "FB_ID", 0);
   m_DRM->AddProperty(plane, "CRTC_ID", 0);
+  m_shown = false;
 }
 
 void CVideoLayerBridgeDRMPRIME::Acquire(CVideoBufferDRMPRIME* buffer, uint32_t fbId)
@@ -92,7 +95,7 @@ bool CVideoLayerBridgeDRMPRIME::PrepareBuffer(CVideoBufferDRMPRIME* buffer)
   uint32_t fbId = m_fbCache.Lookup(*identity);
   if (!fbId)
   {
-    fbId = CreateFramebuffer(buffer);
+    fbId = CreateFramebuffer(m_DRM->GetFileDescriptor(), buffer);
     if (!fbId)
     {
       buffer->ReleaseDescriptor();
@@ -114,7 +117,7 @@ bool CVideoLayerBridgeDRMPRIME::PrepareBuffer(CVideoBufferDRMPRIME* buffer)
   return true;
 }
 
-uint32_t CVideoLayerBridgeDRMPRIME::CreateFramebuffer(CVideoBufferDRMPRIME* buffer)
+uint32_t CVideoLayerBridgeDRMPRIME::CreateFramebuffer(int fd, CVideoBufferDRMPRIME* buffer)
 {
   AVDRMFrameDescriptor* descriptor = buffer->GetDescriptor();
   uint32_t fbId = 0;
@@ -126,8 +129,7 @@ uint32_t CVideoLayerBridgeDRMPRIME::CreateFramebuffer(CVideoBufferDRMPRIME* buff
   // convert Prime FD to GEM handle
   for (int object = 0; object < descriptor->nb_objects; object++)
   {
-    ret = drmPrimeFDToHandle(m_DRM->GetFileDescriptor(), descriptor->objects[object].fd,
-                             &objectHandles[object]);
+    ret = drmPrimeFDToHandle(fd, descriptor->objects[object].fd, &objectHandles[object]);
     if (ret < 0)
     {
       CLog::Log(LOGERROR,
@@ -159,9 +161,8 @@ uint32_t CVideoLayerBridgeDRMPRIME::CreateFramebuffer(CVideoBufferDRMPRIME* buff
       flags = DRM_MODE_FB_MODIFIERS;
 
     // add the video frame FB
-    ret = drmModeAddFB2WithModifiers(m_DRM->GetFileDescriptor(), buffer->GetWidth(),
-                                     buffer->GetHeight(), layer->format, handles, pitches, offsets,
-                                     modifier, &fbId, flags);
+    ret = drmModeAddFB2WithModifiers(fd, buffer->GetWidth(), buffer->GetHeight(), layer->format,
+                                     handles, pitches, offsets, modifier, &fbId, flags);
     if (ret < 0)
       CLog::Log(LOGERROR,
                 "CVideoLayerBridgeDRMPRIME::{} - failed to add fb, format {:#x} modifier {:#x} "
@@ -178,7 +179,7 @@ uint32_t CVideoLayerBridgeDRMPRIME::CreateFramebuffer(CVideoBufferDRMPRIME* buff
     {
       struct drm_gem_close gem_close;
       gem_close.handle = objectHandles[i];
-      drmIoctl(m_DRM->GetFileDescriptor(), DRM_IOCTL_GEM_CLOSE, &gem_close);
+      drmIoctl(fd, DRM_IOCTL_GEM_CLOSE, &gem_close);
     }
   }
 
@@ -221,12 +222,24 @@ void CVideoLayerBridgeDRMPRIME::SetVideoPlane(CVideoBufferDRMPRIME* buffer, cons
   if (!PrepareBuffer(buffer))
     return;
 
+  AddPlaneProperties(plane, destRect);
+}
+
+void CVideoLayerBridgeDRMPRIME::AddPlaneProperties(CDRMPlane* plane, const CRect& destRect)
+{
   m_DRM->AddProperty(plane, "FB_ID", m_fb_id);
   m_DRM->AddProperty(plane, "CRTC_ID", m_DRM->GetCrtc()->GetCrtcId());
   m_DRM->AddProperty(plane, "SRC_X", 0);
   m_DRM->AddProperty(plane, "SRC_Y", 0);
-  m_DRM->AddProperty(plane, "SRC_W", buffer->GetWidth() << 16);
-  m_DRM->AddProperty(plane, "SRC_H", buffer->GetHeight() << 16);
+  m_DRM->AddProperty(plane, "SRC_W", m_buffer->GetWidth() << 16);
+  m_DRM->AddProperty(plane, "SRC_H", m_buffer->GetHeight() << 16);
+  AddPlaneDestination(plane, destRect);
+  m_destRect = destRect;
+  m_shown = true;
+}
+
+void CVideoLayerBridgeDRMPRIME::AddPlaneDestination(CDRMPlane* plane, const CRect& destRect)
+{
   const int32_t dstX1 = MathUtils::round_int(destRect.x1);
   const int32_t dstY1 = MathUtils::round_int(destRect.y1);
   const int32_t dstX2 = MathUtils::round_int(destRect.x2);
@@ -238,7 +251,7 @@ void CVideoLayerBridgeDRMPRIME::SetVideoPlane(CVideoBufferDRMPRIME* buffer, cons
   m_DRM->AddProperty(plane, "CRTC_H", static_cast<uint32_t>(std::max(0, dstY2 - dstY1)));
 }
 
-void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane()
+void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane(const CRect& destRect)
 {
   if (!m_buffer || !m_fb_id)
     return;
@@ -247,6 +260,42 @@ void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane()
   if (!plane)
     return;
 
-  m_DRM->AddProperty(plane, "FB_ID", m_fb_id);
-  m_DRM->AddProperty(plane, "CRTC_ID", m_DRM->GetCrtc()->GetCrtcId());
+  AddPlaneProperties(plane, destRect);
+}
+
+void CVideoLayerBridgeDRMPRIME::CaptureLayers(
+    const KODI::RENDERING::CAPTURE::CaptureResult& screen,
+    std::vector<KODI::RENDERING::CAPTURE::CaptureLayer>& layers)
+{
+  if (!m_buffer || !m_shown)
+    return;
+
+  CaptureLayer(m_buffer, m_destRect, KODI::RENDERING::CAPTURE::CaptureFormat::NATIVE, screen,
+               layers);
+}
+
+void CVideoLayerBridgeDRMPRIME::CaptureLayer(
+    CVideoBufferDRMPRIME* buffer,
+    const CRect& rect,
+    KODI::RENDERING::CAPTURE::CaptureFormat format,
+    const KODI::RENDERING::CAPTURE::CaptureResult& screen,
+    std::vector<KODI::RENDERING::CAPTURE::CaptureLayer>& layers)
+{
+  using namespace KODI::RENDERING::CAPTURE;
+
+  const RESOLUTION_INFO mode = m_DRM->GetCurrentMode();
+  const CRectGen<int> area = CaptureScaleRect(screen, rect, mode.iScreenWidth, mode.iScreenHeight);
+  const CRectGen<int> bounds{0, 0, static_cast<int>(screen.width), static_cast<int>(screen.height)};
+  if (area.IsEmpty() || !area.Intersects(bounds))
+    return;
+
+  // the plane shows the whole buffer at rect; the composite clips it
+  CaptureSpec spec;
+  spec.format = format;
+  spec.width = static_cast<unsigned int>(area.Width());
+  spec.height = static_cast<unsigned int>(area.Height());
+
+  KODI::RENDERING::CAPTURE::CaptureLayer layer{{}, area.x1, area.y1};
+  if (CaptureDRMPRIMEVideo(buffer, spec, layer.capture))
+    layers.push_back(std::move(layer));
 }

@@ -54,6 +54,10 @@ public:
   // connector required. Used to decide atomic-vs-legacy before falling back.
   static bool SupportsAtomicModesetting();
 
+protected:
+  bool StacksPlanes() const override { return true; }
+  bool TestPlaneRoles(const PlaneRoles& roles, CDRMCrtc* crtc, uint32_t fb, bool lit) override;
+
 private:
   void DrmAtomicCommit(int fb_id, int flags, bool rendered, bool videoLayer);
 
@@ -71,6 +75,8 @@ private:
 
     bool AddProperty(CDRMObject* object, const char* name, uint64_t value);
     void HoldBlob(std::shared_ptr<CDRMPropertyBlob> blob) { m_blobs.push_back(std::move(blob)); }
+    //! \brief Whether the request puts a framebuffer on the plane
+    bool Lights(CDRMObject* plane) const;
     void CacheProperties();
     void LogAtomicRequest();
 
@@ -91,6 +97,9 @@ private:
 
     std::unique_ptr<drmModeAtomicReq, DrmModeAtomicReqDeleter> m_atomicRequest;
   };
+
+  //! \brief Add the levels that differ from what the planes have
+  bool AddPlaneLevels(CDRMAtomicRequest& request, const PlaneLevels& levels);
 
   CDRMAtomicRequest* m_req = nullptr;
   // Guards m_req: properties may be queued from the video thread (e.g. live HDR metadata

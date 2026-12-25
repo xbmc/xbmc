@@ -1,4 +1,5 @@
 set(SOURCES CaptureBlit.cpp
+            CaptureComposite.cpp
             CaptureConvert.cpp
             CaptureHandle.cpp
             CaptureMetadata.cpp
@@ -6,6 +7,7 @@ set(SOURCES CaptureBlit.cpp
             CaptureService.cpp)
 
 set(HEADERS CaptureBlit.h
+            CaptureComposite.h
             CaptureConvert.h
             CaptureHandle.h
             CaptureMetadata.h
