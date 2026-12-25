@@ -762,11 +762,31 @@ namespace XBMCAddon
       }
     }
 
+    void Window::NoteControlsGeneration(const std::vector<Control*>& controls)
+    {
+      if (!existingWindow || controls.empty())
+        return;
+
+      XBMCAddonUtils::GuiLock lock(languageHook, false);
+      const CGUIWindow* guiWindow =
+          CServiceBroker::GetGUI()->GetWindowManager().GetWindow(iWindowId);
+      if (!guiWindow)
+        return;
+
+      for (Control* control : controls)
+      {
+        if (guiWindow->ContainsControl(control->iControlId, control->pGUIControl) &&
+            control->m_controlType == control->pGUIControl->GetControlType())
+          control->m_controlsGeneration = guiWindow->GetControlsGeneration();
+      }
+    }
+
     void Window::addControl(Control* pControl)
     {
       XBMC_TRACE;
       DelayedCallGuard dg(languageHook);
       doAddControl(pControl,&CServiceBroker::GetWinSystem()->GetGfxContext(),true);
+      NoteControlsGeneration({pControl});
     }
 
     void Window::doAddControl(Control* pControl, CCriticalSection* gcontext, bool wait)
@@ -821,10 +841,16 @@ namespace XBMCAddon
     void Window::addControls(std::vector<Control*> pControls)
     {
       XBMC_TRACE;
-      SingleLockWithDelayGuard gslock(CServiceBroker::GetWinSystem()->GetGfxContext(),languageHook);
-      int count = 1; int size = pControls.size();
-      for (std::vector<Control*>::iterator iter = pControls.begin(); iter != pControls.end(); count++, ++iter)
-        doAddControl(*iter,NULL, count == size);
+      {
+        SingleLockWithDelayGuard gslock(CServiceBroker::GetWinSystem()->GetGfxContext(),
+                                        languageHook);
+        int count = 1;
+        int size = pControls.size();
+        for (std::vector<Control*>::iterator iter = pControls.begin(); iter != pControls.end();
+             count++, ++iter)
+          doAddControl(*iter, NULL, count == size);
+      }
+      NoteControlsGeneration(pControls);
     }
 
     Control* Window::getControl(int iControlId)
