@@ -52,7 +52,16 @@ static PyObject* KodiSwig_fromAddonClass(T* p, swig_type_info* staticTy)
     if (it->second.type)
       ty = it->second.type;
   }
-  return SWIG_InternalNewPointerObj(SWIG_as_voidptr(p), ty, 0);
+  PyObject* result = SWIG_InternalNewPointerObj(SWIG_as_voidptr(p), ty, SWIG_POINTER_OWN);
+  if (!result || result == Py_None)
+  {
+    Py_XDECREF(result);
+    if (!PyErr_Occurred())
+      PyErr_NoMemory();
+    return nullptr;
+  }
+  KodiSwig_acquire(p);
+  return result;
 }
 %}
 
