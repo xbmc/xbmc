@@ -95,20 +95,29 @@ HRESULT CreateTextureSample(ID3D11Texture2D* texture, LONGLONG time, IMFSample**
   return hr;
 }
 
-HRESULT AttachRpu(IMFSample* frame, const std::vector<uint8_t>& rpu, LONGLONG time)
+HRESULT AttachRpu(IMFSample* frame,
+                  const std::vector<uint8_t>& rpu,
+                  LONGLONG time,
+                  bool prefixRequired)
 {
+  constexpr uint8_t RPU_PREFIX[] = {0x00, 0x00, 0x00};
+  const bool hasPrefix = rpu.size() >= sizeof(RPU_PREFIX) &&
+                         std::memcmp(rpu.data(), RPU_PREFIX, sizeof(RPU_PREFIX)) == 0;
+  const size_t prefixSize = prefixRequired && !hasPrefix ? sizeof(RPU_PREFIX) : 0;
   ComPtr<IMFMediaBuffer> buffer;
-  HRESULT hr = MFCreateMemoryBuffer(static_cast<DWORD>(rpu.size()), &buffer);
+  HRESULT hr = MFCreateMemoryBuffer(static_cast<DWORD>(rpu.size() + prefixSize), &buffer);
   BYTE* data = nullptr;
   if (SUCCEEDED(hr))
     hr = buffer->Lock(&data, nullptr, nullptr);
   if (SUCCEEDED(hr))
   {
-    std::memcpy(data, rpu.data(), rpu.size());
+    if (prefixSize != 0)
+      std::memcpy(data, RPU_PREFIX, sizeof(RPU_PREFIX));
+    std::memcpy(data + prefixSize, rpu.data(), rpu.size());
     hr = buffer->Unlock();
   }
   if (SUCCEEDED(hr))
-    hr = buffer->SetCurrentLength(static_cast<DWORD>(rpu.size()));
+    hr = buffer->SetCurrentLength(static_cast<DWORD>(rpu.size() + prefixSize));
 
   ComPtr<IMFSample> unit;
   if (SUCCEEDED(hr))
@@ -547,7 +556,8 @@ HRESULT CDolbyVisionEffect::Process(ID3D11Resource* decoderTexture,
   ComPtr<IMFSample> inputSample;
   hr = CreateTextureSample(input, sampleTime, &inputSample);
   if (SUCCEEDED(hr) && !rpu.empty())
-    hr = AttachRpu(inputSample.Get(), rpu, sampleTime);
+    hr = AttachRpu(inputSample.Get(), rpu, sampleTime,
+                   m_stream.profile == 8 && m_stream.compatibilityId == 1);
   if (SUCCEEDED(hr))
     hr = m_transform->ProcessInput(0, inputSample.Get(), 0);
   if (hr == MF_E_NOTACCEPTING)
