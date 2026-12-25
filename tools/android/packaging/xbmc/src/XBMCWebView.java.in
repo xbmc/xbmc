@@ -59,6 +59,11 @@ public class XBMCWebView extends WebView
   private static final int KEY_TARGET_NONE = 2;
   private static final int KEY_TARGET_HOLD = 3;
 
+  // Arguments of navigate, the values of KODI::WEB::WebNavigation
+  private static final int NAVIGATION_BACK = 0;
+  private static final int NAVIGATION_FORWARD = 1;
+  private static final int NAVIGATION_RELOAD = 2;
+
   // Linux input event codes KEY_ENTER and KEY_ESC, which Chromium maps to the DOM codes "Enter"
   // and "Escape".
   private static final int SCANCODE_ENTER = 28;
@@ -76,6 +81,10 @@ public class XBMCWebView extends WebView
   private static native void _viewClosed(int view);
   private static native void _viewExit(int view);
   private static native void _newDocument(int view, String url);
+  private static native void _url(int view, String url);
+  // UTF-8
+  private static native void _title(int view, byte[] title);
+  private static native void _history(int view, boolean canGoBack, boolean canGoForward);
   // UTF-8 in both directions, null for no answer.
   private static native byte[] _pageRequest(int view, byte[] body);
   // Returns {String url, String mimeType, String charset, byte[] body, String[] cookies}, null
@@ -292,6 +301,26 @@ public class XBMCWebView extends WebView
           return;
         _log("view " + view + " loading");
         webView.loadUrl(url, webView.mLoadHeaders);
+      }
+    });
+  }
+
+  public static void navigate(final int view, final int navigation)
+  {
+    runOnViews(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        XBMCWebView webView = sViews.get(view);
+        if (webView == null)
+          return;
+        if (navigation == NAVIGATION_BACK && webView.canGoBack())
+          webView.goBack();
+        else if (navigation == NAVIGATION_FORWARD && webView.canGoForward())
+          webView.goForward();
+        else if (navigation == NAVIGATION_RELOAD)
+          webView.reload();
       }
     });
   }
@@ -848,6 +877,13 @@ public class XBMCWebView extends WebView
     {
       _log("view " + mId + " loaded its document");
     }
+
+    @Override
+    public void doUpdateVisitedHistory(WebView view, String url, boolean isReload)
+    {
+      _url(mId, url);
+      _history(mId, view.canGoBack(), view.canGoForward());
+    }
   }
 
   private class ChromeClient extends WebChromeClient
@@ -875,6 +911,12 @@ public class XBMCWebView extends WebView
     public void onCloseWindow(WebView window)
     {
       _viewExit(mId);
+    }
+
+    @Override
+    public void onReceivedTitle(WebView view, String title)
+    {
+      _title(mId, (title != null ? title : "").getBytes(StandardCharsets.UTF_8));
     }
 
     @Override
