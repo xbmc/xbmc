@@ -57,6 +57,8 @@ namespace JSONRPC
     static const char* ActivePlayerType(int activePlayers);
     //! The PlayerType flags of a web player whose page's media are \p page
     static int WebActivePlayers(const KODI::WEB::WebMediaState& page);
+    //! The speed Player.* methods give a web player whose page's media are \p page
+    static int WebPlayerSpeed(const KODI::WEB::WebMediaState& page);
     static JSONRPC_STATUS GetPlayers(const CVariant& parameterObject, CVariant& result);
     static JSONRPC_STATUS GetProperties(const CVariant& parameterObject, CVariant& result);
     static JSONRPC_STATUS GetItem(const CVariant& parameterObject, CVariant& result);
