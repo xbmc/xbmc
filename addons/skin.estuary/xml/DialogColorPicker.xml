@@ -36,6 +36,10 @@
 				<pagecontrol>61</pagecontrol>
 				<viewtype label="100">icon</viewtype>
 				<itemlayout height="80" width="146">
+					<hitoffsetx>8</hitoffsetx>
+					<hitoffsety>3</hitoffsety>
+					<hitwidth>138</hitwidth>
+					<hitheight>74</hitheight>
 					<control type="group">
 						<control type="image">
 							<top>3</top>

@@ -20,6 +20,10 @@
 				<visible>Container.Content() | Container.Content(files) | Container.Content(tags) | Container.Content(years) | Container.Content(roles) | Container.Content(sources) | Container.Content(genres) | Container.Content(countries) | Container.Content(studios) | Container.Content(playlists) | Container.Content(favourites) | Container.Content(unknown)</visible>
 				<viewtype label="31099">icon</viewtype>
 				<itemlayout height="280" width="440" condition="Container.Content() | Container.Content(files) | Container.Content(tags) | Container.Content(playlists) | [Container.Content(studios) + System.AddonIsEnabled(resource.images.studios.white)]">
+					<hitoffsetx>20</hitoffsetx>
+					<hitoffsety>170</hitoffsety>
+					<hitwidth>356</hitwidth>
+					<hitheight>205</hitheight>
 					<control type="group">
 						<top>150</top>
 						<control type="image">
@@ -110,6 +114,10 @@
 					</control>
 				</focusedlayout>
 				<itemlayout height="181" width="348" condition="Container.Content(genres) | Container.Content(sources) | Container.Content(years) | Container.Content(roles) | Container.Content(countries) | [Container.Content(studios) + !System.AddonIsEnabled(resource.images.studios.white)]">
+					<hitoffsetx>20</hitoffsetx>
+					<hitoffsety>140</hitoffsety>
+					<hitwidth>290</hitwidth>
+					<hitheight>100</hitheight>
 					<control type="group">
 						<top>120</top>
 						<control type="image">
