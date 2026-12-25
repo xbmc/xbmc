@@ -66,6 +66,20 @@ public:
   virtual void OnViewKeyHeld(WebViewId view) {}
 
   /*!
+   * \brief Where the page of the shown view takes pointer and touch input now, in Kodi's GUI
+   * coordinates; nothing while Kodi takes them. Called on Kodi's render thread, which the owner's
+   * other calls may be waiting for, so the answer waits for none of them.
+   */
+  virtual std::optional<CRect> OnViewPointerArea(WebViewId view) { return {}; }
+
+  /*!
+   * \brief Whether the page of the shown view takes the keys now; the view's surface holds the
+   * keyboard and text input focus while it does. Called on Kodi's render thread, which the
+   * owner's other calls may be waiting for, so the answer waits for none of them.
+   */
+  virtual bool OnViewTakesKeys(WebViewId view) { return true; }
+
+  /*!
    * \brief Where the page of the shown view is shown now, in screen pixels; empty for the whole
    * screen. Called on Kodi's render thread for every frame, so the answer waits for none of the
    * owner's other calls.

@@ -27,6 +27,8 @@ class CWebEngineTransportWayland final : public IWebEngineTransport,
 public:
   //! Map a neutral key to an evdev code, if the key has one.
   static std::optional<uint32_t> EvdevKeyCode(const WebInputKey& key);
+  //! Map a DOM pointer button to an evdev code, if the button has one.
+  static std::optional<uint32_t> EvdevButtonCode(WebPointerButton button);
   void SetObserver(IWebEngineTransportObserver& observer) override;
   bool Start() override;
   std::unique_ptr<IWebEngineChannel> StartEngine(std::string program,
@@ -44,6 +46,13 @@ public:
   void SetViewSize(WebViewId view, int32_t width, int32_t height) override;
   void ShowCurrentBuffer(WebViewId view) override;
   void SendKey(const WebInputKey& key, bool down) override;
+  void PointerMotion(int32_t x, int32_t y) override;
+  void PointerButton(WebPointerButton button, bool down) override;
+  void PointerWheel(int32_t value120) override;
+  void PointerLeave() override;
+  void TouchPoint(const WebTouchPoint& point, WebTouchAction action) override;
+  void TouchFrame() override;
+  void TouchCancel() override;
 
 private:
   void OnProgramExited(int status) override;

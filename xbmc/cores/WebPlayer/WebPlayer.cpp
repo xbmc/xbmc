@@ -246,6 +246,10 @@ void CWebPlayer::SetVideoSettings(CVideoSettings& settings)
 
 bool CWebPlayer::OnAction(const CAction& action)
 {
+  // Kodi keeps drawing its pointer over the page that takes it, and does nothing else with it.
+  if (action.IsMouse() || action.IsGesture())
+    return !KodiTakesKeys();
+
   const std::optional<WebRemoteKey> key = WebRemoteKeyFor(action);
   if (!key || !m_manager)
     return false;
@@ -268,6 +272,8 @@ void CWebPlayer::FrameMove()
   m_visibility.Update(CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() ==
                       WINDOW_FULLSCREEN_WEB);
   PlacePage();
+  m_owner->SetPointerArea(PointerArea());
+  m_owner->SetTakesKeys(!KodiTakesKeys());
 }
 
 // The page is a picture of the viewport it is written for, else of the screen, as the engine lays
@@ -342,6 +348,16 @@ WebKeyTarget CWebPlayer::OnViewKey(const WebKey& key, bool down, bool repeat)
 void CWebPlayer::OnViewKeyHeld()
 {
   m_keyRouter.OnKeyHeld();
+}
+
+std::optional<CRect> CWebPlayer::PointerArea() const
+{
+  if (KodiTakesKeys())
+    return {};
+
+  const RESOLUTION_INFO resolution = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
+  std::unique_lock lock(m_pageSection);
+  return ScreenPixelsToGui(m_pageRect, resolution);
 }
 
 bool CWebPlayer::KodiTakesKeys() const

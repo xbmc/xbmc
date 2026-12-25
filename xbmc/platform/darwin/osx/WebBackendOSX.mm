@@ -118,6 +118,13 @@ namespace
 {
 constexpr const char* ENGINE_PRODUCT = "AppleWebKit/605.1.15 (KHTML, like Gecko)";
 
+constexpr NSEventMask POINTER_EVENTS =
+    NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp | NSEventMaskRightMouseDown |
+    NSEventMaskRightMouseUp | NSEventMaskOtherMouseDown | NSEventMaskOtherMouseUp |
+    NSEventMaskMouseMoved | NSEventMaskLeftMouseDragged | NSEventMaskRightMouseDragged |
+    NSEventMaskOtherMouseDragged | NSEventMaskScrollWheel | NSEventMaskGesture |
+    NSEventMaskMagnify | NSEventMaskSwipe | NSEventMaskRotate | NSEventMaskSmartMagnify;
+
 NSString* const NAVIGATION_KEY_PATHS[] = {@"URL", @"title", @"canGoBack", @"canGoForward"};
 int g_navigationContext = 0;
 
@@ -296,6 +303,7 @@ void SetTopLayerSink(NSView* view)
 - (void)runScript:(NSString*)script;
 - (void)setVisible:(BOOL)visible;
 - (BOOL)handleKeyEvent:(NSEvent*)event;
+- (void)pointerInput;
 - (void)sendKey:(MacKey)key down:(BOOL)down;
 - (void)passKeyEventToKodi:(NSEvent*)event;
 - (void)startResourceRequest:(id<WKURLSchemeTask>)task;
@@ -372,6 +380,9 @@ void SetTopLayerSink(NSView* view)
 {
   if (event.type != NSEventTypeKeyDown && event.type != NSEventTypeKeyUp)
   {
+    // Pointer input of this window never reaches Kodi, which counts input as activity.
+    if (NSEventMaskFromType(event.type) & POINTER_EVENTS)
+      [self.owner pointerInput];
     [super sendEvent:event];
     return;
   }
@@ -724,6 +735,11 @@ void SetTopLayerSink(NSView* view)
   return NO;
 }
 
+- (void)pointerInput
+{
+  [self notify:[view = _viewId](IWebBackendObserver& observer) { observer.OnViewInput(view); }];
+}
+
 #pragma mark - Requests
 
 - (void)startResourceRequest:(id<WKURLSchemeTask>)task
@@ -1017,6 +1033,8 @@ bool CWebBackendOSX::HasCapability(WebCapability capability) const
       if (@available(macOS 14.0, *))
         return true;
       return false;
+    case WebCapability::INPUT_FROM_KODI:
+      return false;
   }
   return false;
 }
@@ -1093,6 +1111,16 @@ void CWebBackendOSX::SetViewVisible(WebViewId view, std::shared_ptr<WINDOWING::I
   const auto state = m_state;
   dispatch_async(dispatch_get_main_queue(), ^{
     [ViewOf(state, view) setVisible:visible];
+  });
+}
+
+void CWebBackendOSX::SetViewPointerArea(WebViewId view, const std::optional<CRect>& area)
+{
+  const auto state = m_state;
+  const bool page = area.has_value();
+  dispatch_async(dispatch_get_main_queue(), ^{
+    // Mouse events the view's window ignores go to Kodi's window below.
+    ViewOf(state, view).window.ignoresMouseEvents = !page;
   });
 }
 

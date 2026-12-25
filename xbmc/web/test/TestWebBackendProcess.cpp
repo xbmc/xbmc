@@ -12,6 +12,8 @@
 
 #if defined(TARGET_LINUX) && defined(HAS_WEB_BACKEND)
 #include "web/wayland/WebEngineTransportWayland.h"
+
+#include <linux/input-event-codes.h>
 #endif
 
 #include <gtest/gtest.h>
@@ -27,6 +29,30 @@ TEST(TestWebBackendProcess, ReportsTransportPageSourceAndPortableCapabilities)
   EXPECT_EQ(backend.GetPageSource().buffers,
             std::vector<KODI::WINDOWING::PageBufferKind>{KODI::WINDOWING::PageBufferKind::CPU});
   EXPECT_TRUE(backend.HasCapability(WebCapability::STORAGE_PROFILES));
+  EXPECT_TRUE(backend.HasCapability(WebCapability::INPUT_FROM_KODI));
+}
+
+TEST(TestWebBackendProcess, FakeTransportRecordsNeutralInput)
+{
+  CFakeWebEngineTransport transport;
+  const WebInputKey key{XBMCK_LEFT, 0, static_cast<XBMCMod>(XBMCKMOD_CTRL), "ArrowLeft", 105};
+  transport.SendKey(key, true);
+  transport.PointerButton(WebPointerButton::BACK, false);
+  transport.TouchPoint({7, 11, 13}, WebTouchAction::MOTION);
+
+  ASSERT_EQ(transport.m_keys.size(), 1U);
+  EXPECT_EQ(transport.m_keys.front().first.sym, XBMCK_LEFT);
+  EXPECT_EQ(transport.m_keys.front().first.unicode, 0U);
+  EXPECT_EQ(transport.m_keys.front().first.modifiers, static_cast<XBMCMod>(XBMCKMOD_CTRL));
+  EXPECT_EQ(transport.m_keys.front().first.code, "ArrowLeft");
+  EXPECT_EQ(transport.m_keys.front().first.nativeScancode, 105U);
+  ASSERT_EQ(transport.m_pointerButtons.size(), 1U);
+  EXPECT_EQ(transport.m_pointerButtons.front(), std::make_pair(WebPointerButton::BACK, false));
+  ASSERT_EQ(transport.m_touchPoints.size(), 1U);
+  EXPECT_EQ(transport.m_touchPoints.front().first.id, 7);
+  EXPECT_EQ(transport.m_touchPoints.front().first.x, 11);
+  EXPECT_EQ(transport.m_touchPoints.front().first.y, 13);
+  EXPECT_EQ(transport.m_touchPoints.front().second, WebTouchAction::MOTION);
 }
 
 TEST(TestWebBackendProcess, ShowsAViewShownBeforeItsSurfaceIsBound)
@@ -46,25 +72,20 @@ TEST(TestWebBackendProcess, ShowsAViewShownBeforeItsSurfaceIsBound)
   EXPECT_EQ(transport->m_shownBuffers, (std::vector<WebViewId>{1}));
 }
 
-TEST(TestWebBackendProcess, FakeTransportRecordsNeutralInput)
-{
-  CFakeWebEngineTransport transport;
-  const WebInputKey key{XBMCK_LEFT, 0, static_cast<XBMCMod>(XBMCKMOD_CTRL), "ArrowLeft", 105};
-  transport.SendKey(key, true);
-
-  ASSERT_EQ(transport.m_keys.size(), 1U);
-  EXPECT_EQ(transport.m_keys.front().first.sym, XBMCK_LEFT);
-  EXPECT_EQ(transport.m_keys.front().first.unicode, 0U);
-  EXPECT_EQ(transport.m_keys.front().first.modifiers, static_cast<XBMCMod>(XBMCKMOD_CTRL));
-  EXPECT_EQ(transport.m_keys.front().first.code, "ArrowLeft");
-  EXPECT_EQ(transport.m_keys.front().first.nativeScancode, 105U);
-}
-
 #if defined(TARGET_LINUX) && defined(HAS_WEB_BACKEND)
 TEST(TestWebBackendProcess, MapsNeutralInputToEvdev)
 {
   EXPECT_EQ(CWebEngineTransportWayland::EvdevKeyCode({XBMCK_UNKNOWN, 0, XBMCKMOD_NONE, {}, 30}),
             30U);
   EXPECT_FALSE(CWebEngineTransportWayland::EvdevKeyCode({}).has_value());
+
+  const std::vector<std::pair<WebPointerButton, uint32_t>> buttons = {
+      {WebPointerButton::PRIMARY, BTN_LEFT},    {WebPointerButton::AUXILIARY, BTN_MIDDLE},
+      {WebPointerButton::SECONDARY, BTN_RIGHT}, {WebPointerButton::BACK, BTN_SIDE},
+      {WebPointerButton::FORWARD, BTN_EXTRA},
+  };
+  for (const auto& [button, code] : buttons)
+    EXPECT_EQ(CWebEngineTransportWayland::EvdevButtonCode(button), code);
+  EXPECT_FALSE(CWebEngineTransportWayland::EvdevButtonCode(static_cast<WebPointerButton>(5)));
 }
 #endif

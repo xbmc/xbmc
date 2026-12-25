@@ -20,6 +20,7 @@ set(HEADERS IWebBackend.h
             WebKeyRouter.h
             WebLayers.h
             WebPageGeometry.h
+            WebPointer.h
             WebRemoteKeys.h
             WebTypes.h
             WebViewManager.h)

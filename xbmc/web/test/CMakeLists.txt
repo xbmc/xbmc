@@ -6,6 +6,7 @@ set(SOURCES TestWebApp.cpp
             TestWebEngineProgram.cpp
             TestWebKeyRouter.cpp
             TestWebPageGeometry.cpp
+            TestWebPointer.cpp
             TestWebRemoteKeys.cpp
             TestWebViewManager.cpp)
 

@@ -10,6 +10,8 @@
 
 #include "ServiceBroker.h"
 #include "addons/WebEngine.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPowerHandling.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
 #include "settings/Settings.h"
@@ -107,7 +109,25 @@ void RemoveProfile(const char* path, const std::string& profile)
   if (profiles.erase(profile) > 0)
     SaveProfiles(path, profiles);
 }
+
+// input a page takes passes Kodi's input handling by, which counts input as activity
+void ResetIdleTimers()
+{
+  const auto appPower =
+      CServiceBroker::GetAppComponents().GetComponent<CApplicationPowerHandling>();
+  appPower->ResetSystemIdleTimer();
+  appPower->ResetScreenSaver();
+}
 } // namespace
+
+CWebViewManager::CWebViewManager() : CWebViewManager(ResetIdleTimers)
+{
+}
+
+CWebViewManager::CWebViewManager(std::function<void()> countActivity)
+  : m_countActivity(std::move(countActivity))
+{
+}
 
 CWebViewManager::~CWebViewManager()
 {
@@ -241,9 +261,12 @@ void CWebViewManager::Stop()
     m_profilesClearing.clear();
     m_visibleViews.clear();
     m_shownView = INVALID_WEB_VIEW;
+    m_createdViews.clear();
     m_navigation.clear();
     m_refusedInputs.clear();
   }
+  m_pointerAreas.clear();
+  m_takesKeys.clear();
 
   if (backend)
     backend->Stop();
@@ -531,6 +554,91 @@ void CWebViewManager::SendKey(WebViewId view, WebRemoteKey key, bool down)
     backend->SendKey(view, key, down);
 }
 
+void CWebViewManager::UpdatePointerAreas()
+{
+  std::shared_ptr<IWebBackend> backend;
+  std::map<WebViewId, std::shared_ptr<IWebViewOwner>> shown;
+  {
+    std::unique_lock lock(m_critSection);
+    backend = m_backend;
+    for (const WebViewId view : m_visibleViews)
+    {
+      const auto owner = m_owners.find(view);
+      if (owner != m_owners.end() && m_createdViews.contains(view))
+        shown.emplace(view, owner->second);
+    }
+  }
+  if (!backend)
+  {
+    m_pointerAreas.clear();
+    return;
+  }
+
+  std::erase_if(m_pointerAreas,
+                [&shown, &backend](const auto& told)
+                {
+                  if (shown.contains(told.first))
+                    return false;
+                  backend->SetViewPointerArea(told.first, {});
+                  return true;
+                });
+
+  for (const auto& [view, owner] : shown)
+  {
+    const std::optional<CRect> area = owner->OnViewPointerArea(view);
+    const auto told = m_pointerAreas.find(view);
+    if (area ? told != m_pointerAreas.end() && told->second == *area : told == m_pointerAreas.end())
+      continue;
+
+    if (area)
+      m_pointerAreas[view] = *area;
+    else
+      m_pointerAreas.erase(told);
+    backend->SetViewPointerArea(view, area);
+  }
+}
+
+void CWebViewManager::UpdateTakesKeys()
+{
+  std::shared_ptr<IWebBackend> backend;
+  std::pair<WebViewId, std::shared_ptr<IWebViewOwner>> shown;
+  std::set<WebViewId> created;
+  {
+    std::unique_lock lock(m_critSection);
+    backend = m_backend;
+    created = m_createdViews;
+    if (m_shownView != INVALID_WEB_VIEW && m_createdViews.contains(m_shownView))
+    {
+      const auto owner = m_owners.find(m_shownView);
+      if (owner != m_owners.end())
+        shown = {m_shownView, owner->second};
+    }
+  }
+  if (!backend)
+  {
+    m_takesKeys.clear();
+    return;
+  }
+
+  const WebViewId view = shown.first;
+  std::erase_if(m_takesKeys,
+                [&created](const auto& told) { return !created.contains(told.first); });
+
+  if (view == INVALID_WEB_VIEW)
+    return;
+
+  const bool takesKeys = shown.second->OnViewTakesKeys(view);
+  const auto told = m_takesKeys.find(view);
+  if (takesKeys ? told == m_takesKeys.end() : told != m_takesKeys.end())
+    return;
+
+  if (!takesKeys)
+    m_takesKeys[view] = false;
+  else
+    m_takesKeys.erase(told);
+  backend->SetViewTakesKeys(view, takesKeys);
+}
+
 void CWebViewManager::ClearStorage(const std::string& profile)
 {
   std::shared_ptr<IWebBackend> backend;
@@ -569,6 +677,11 @@ void CWebViewManager::ClearStorageStartingWith(std::string_view prefix)
 
 void CWebViewManager::OnViewCreated(WebViewId view)
 {
+  {
+    std::unique_lock lock(m_critSection);
+    if (m_owners.contains(view))
+      m_createdViews.insert(view);
+  }
   if (const auto owner = OwnerOf(view))
     owner->OnViewCreated(view);
 }
@@ -686,13 +799,23 @@ void CWebViewManager::OnViewResourceRequest(WebViewId view,
 WebKeyTarget CWebViewManager::OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat)
 {
   const auto owner = OwnerOf(view);
-  return owner ? owner->OnViewKey(view, key, down, repeat) : WebKeyTarget::KODI;
+  const WebKeyTarget target =
+      owner ? owner->OnViewKey(view, key, down, repeat) : WebKeyTarget::KODI;
+  if (target != WebKeyTarget::KODI)
+    m_countActivity();
+  return target;
 }
 
 void CWebViewManager::OnViewKeyHeld(WebViewId view)
 {
   if (const auto owner = OwnerOf(view))
     owner->OnViewKeyHeld(view);
+}
+
+void CWebViewManager::OnViewInput(WebViewId view)
+{
+  if (OwnerOf(view))
+    m_countActivity();
 }
 
 void CWebViewManager::OnStorageCleared(const std::string& profile)
@@ -766,6 +889,7 @@ CWebViewManager::ReleasedView CWebViewManager::ReleaseView(WebViewId view)
     released.pageLayer = std::move(m_pageLayer);
     m_pageRect.reset();
   }
+  m_createdViews.erase(view);
   m_navigation.erase(view);
   m_refusedInputs.erase(view);
   if (m_heldViews.erase(view) > 0)

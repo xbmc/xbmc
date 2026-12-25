@@ -76,6 +76,19 @@ public:
   }
   void ShowCurrentBuffer(WebViewId view) override { m_shownBuffers.push_back(view); }
   void SendKey(const WebInputKey& key, bool down) override { m_keys.emplace_back(key, down); }
+  void PointerMotion(int32_t x, int32_t y) override { m_pointerMotions.emplace_back(x, y); }
+  void PointerButton(WebPointerButton button, bool down) override
+  {
+    m_pointerButtons.emplace_back(button, down);
+  }
+  void PointerWheel(int32_t value120) override { m_pointerWheels.push_back(value120); }
+  void PointerLeave() override { ++m_pointerLeaves; }
+  void TouchPoint(const WebTouchPoint& point, WebTouchAction action) override
+  {
+    m_touchPoints.emplace_back(point, action);
+  }
+  void TouchFrame() override { ++m_touchFrames; }
+  void TouchCancel() override { ++m_touchCancels; }
 
   void ProgramExited(unsigned int run, int status)
   {
@@ -111,6 +124,13 @@ public:
   std::vector<std::tuple<WebViewId, int32_t, int32_t>> m_viewSizes;
   std::vector<WebViewId> m_shownBuffers;
   std::vector<std::pair<WebInputKey, bool>> m_keys;
+  std::vector<std::pair<int32_t, int32_t>> m_pointerMotions;
+  std::vector<std::pair<WebPointerButton, bool>> m_pointerButtons;
+  std::vector<int32_t> m_pointerWheels;
+  int m_pointerLeaves{0};
+  std::vector<std::pair<WebTouchPoint, WebTouchAction>> m_touchPoints;
+  int m_touchFrames{0};
+  int m_touchCancels{0};
 };
 
 } // namespace KODI::WEB

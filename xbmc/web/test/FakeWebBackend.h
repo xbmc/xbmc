@@ -71,6 +71,14 @@ public:
     m_visible[view] = layer != nullptr;
     m_layers[view] = std::move(layer);
   }
+  void SetViewPointerArea(WebViewId view, const std::optional<CRect>& area) override
+  {
+    m_pointerAreas.emplace_back(view, area);
+  }
+  void SetViewTakesKeys(WebViewId view, bool takesKeys) override
+  {
+    m_takesKeys.emplace_back(view, takesKeys);
+  }
   void SetViewPageRect(WebViewId view, const CRect& screenPixels) override
   {
     m_pageRects.emplace_back(view, screenPixels);
@@ -129,6 +137,8 @@ public:
   std::map<WebViewId, bool> m_visible;
   //! The page layer each view is shown in, nullptr while hidden
   std::map<WebViewId, std::shared_ptr<WINDOWING::IPageLayer>> m_layers;
+  std::vector<std::pair<WebViewId, std::optional<CRect>>> m_pointerAreas;
+  std::vector<std::pair<WebViewId, bool>> m_takesKeys;
   std::vector<std::pair<WebViewId, CRect>> m_pageRects;
   std::vector<std::pair<WebViewId, std::string>> m_urls;
   std::vector<std::pair<WebViewId, WebNavigation>> m_navigations;

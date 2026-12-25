@@ -38,6 +38,7 @@
 #include <iterator>
 #include <tuple>
 
+#include <linux/input-event-codes.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <xf86drm.h>
@@ -106,6 +107,24 @@ WINDOWING::PageBuffer PageBufferOf(std::shared_ptr<CWaylandBuffer> buffer)
 
 namespace KODI::WEB
 {
+
+std::optional<uint32_t> CWebEngineTransportWayland::EvdevButtonCode(WebPointerButton button)
+{
+  switch (button)
+  {
+    case WebPointerButton::PRIMARY:
+      return BTN_LEFT;
+    case WebPointerButton::AUXILIARY:
+      return BTN_MIDDLE;
+    case WebPointerButton::SECONDARY:
+      return BTN_RIGHT;
+    case WebPointerButton::BACK:
+      return BTN_SIDE;
+    case WebPointerButton::FORWARD:
+      return BTN_EXTRA;
+  }
+  return {};
+}
 
 std::optional<uint32_t> CWebEngineTransportWayland::EvdevKeyCode(const WebInputKey& key)
 {
@@ -316,6 +335,53 @@ void CWebEngineTransportWayland::SendKey(const WebInputKey& key, bool down)
 {
   if (const auto code = EvdevKeyCode(key))
     m_host->KeyboardKey(*code, down);
+}
+
+void CWebEngineTransportWayland::PointerMotion(int32_t x, int32_t y)
+{
+  m_host->PointerMotion(x, y);
+}
+
+void CWebEngineTransportWayland::PointerButton(WebPointerButton button, bool down)
+{
+  if (const auto code = EvdevButtonCode(button))
+    m_host->PointerButton(*code, down);
+}
+
+void CWebEngineTransportWayland::PointerWheel(int32_t value120)
+{
+  m_host->PointerAxis(value120);
+}
+
+void CWebEngineTransportWayland::PointerLeave()
+{
+  m_host->PointerLeave();
+}
+
+void CWebEngineTransportWayland::TouchPoint(const WebTouchPoint& point, WebTouchAction action)
+{
+  switch (action)
+  {
+    case WebTouchAction::DOWN:
+      m_host->TouchDown(point.id, point.x, point.y);
+      break;
+    case WebTouchAction::MOTION:
+      m_host->TouchMotion(point.id, point.x, point.y);
+      break;
+    case WebTouchAction::UP:
+      m_host->TouchUp(point.id);
+      break;
+  }
+}
+
+void CWebEngineTransportWayland::TouchFrame()
+{
+  m_host->TouchFrame();
+}
+
+void CWebEngineTransportWayland::TouchCancel()
+{
+  m_host->TouchCancel();
 }
 
 void CWebEngineTransportWayland::OnSurfaceMapped(CWaylandSurface& surface)

@@ -30,6 +30,32 @@ struct WebInputKey
   uint32_t nativeScancode{0}; //!< Opaque to the process backend; interpreted by the transport.
 };
 
+//! A mouse button using DOM MouseEvent.button values.
+enum class WebPointerButton : uint8_t
+{
+  PRIMARY = 0,
+  AUXILIARY = 1,
+  SECONDARY = 2,
+  BACK = 3,
+  FORWARD = 4,
+};
+
+//! The phase of one neutral touch point.
+enum class WebTouchAction : uint8_t
+{
+  DOWN,
+  MOTION,
+  UP,
+};
+
+//! A touch point in the page's surface coordinates.
+struct WebTouchPoint
+{
+  int32_t id{0}; //!< Pointer identifier for this sequence.
+  int32_t x{0}; //!< Horizontal page-surface coordinate.
+  int32_t y{0}; //!< Vertical page-surface coordinate.
+};
+
 class IWebEngineChannelObserver
 {
 public:
@@ -112,6 +138,20 @@ public:
   virtual void ShowCurrentBuffer(WebViewId view) = 0;
   //! Send a host key code; any thread, does not block.
   virtual void SendKey(const WebInputKey& key, bool down) = 0;
+  //! Send pointer motion; any thread, does not block.
+  virtual void PointerMotion(int32_t x, int32_t y) = 0;
+  //! Send a host pointer button; any thread, does not block.
+  virtual void PointerButton(WebPointerButton button, bool down) = 0;
+  //! Send a wheel delta; any thread, does not block.
+  virtual void PointerWheel(int32_t value120) = 0;
+  //! Send pointer leave; any thread, does not block.
+  virtual void PointerLeave() = 0;
+  //! Send a touch point; any thread, does not block.
+  virtual void TouchPoint(const WebTouchPoint& point, WebTouchAction action) = 0;
+  //! Finish the current touch frame; any thread, does not block.
+  virtual void TouchFrame() = 0;
+  //! Cancel the touch sequence; any thread, does not block.
+  virtual void TouchCancel() = 0;
 };
 
 } // namespace KODI::WEB

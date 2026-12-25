@@ -11,6 +11,8 @@
 #include "guilib/DispResource.h"
 #include "input/keyboard/XBMC_keyboard.h"
 #include "input/keyboard/interfaces/IKeyboardEventHandler.h"
+#include "input/mouse/interfaces/IMouseDriverHandler.h"
+#include "input/touch/ITouchEventHandler.h"
 #include "threads/Condition.h"
 #include "threads/CriticalSection.h"
 #include "threads/Event.h"
@@ -18,7 +20,9 @@
 #include "web/IWebBackend.h"
 #include "web/IWebEngineTransport.h"
 #include "web/WebChannel.h"
+#include "web/WebPointer.h"
 
+#include <atomic>
 #include <functional>
 #include <list>
 #include <map>
@@ -42,7 +46,8 @@ struct WebEngineProgram
  * its own.
  *
  * Engine messages are handed to the observer on a thread of their own, which may block on an
- * answer while the host keeps serving the engine.
+ * answer while the host keeps serving the engine. Keys, the pointer and touch reach Kodi first and
+ * go to the shown view where the view's owner says so.
  *
  * The shown view's page goes into the page layer the view manager made for it: the buffer the
  * view's surface shows when the layer comes, as a surface keeps its last one until the engine
@@ -57,7 +62,10 @@ class CWebBackendProcess : public IWebBackend,
                            private IWebChannelTransport,
                            private IWebEngineTransportObserver,
                            private KEYBOARD::IKeyboardEventHandler,
+                           private MOUSE::IMouseDriverHandler,
+                           private ITouchEventHandler,
                            private IDispResource,
+                           private IRenderLoop,
                            private CThread
 {
 public:
@@ -76,6 +84,8 @@ public:
   void OpenView(WebViewId view, const WebViewSetup& setup) override;
   void CloseView(WebViewId view) override;
   void SetViewVisible(WebViewId view, std::shared_ptr<WINDOWING::IPageLayer> layer) override;
+  void SetViewPointerArea(WebViewId view, const std::optional<CRect>& area) override;
+  void SetViewTakesKeys(WebViewId view, bool takesKeys) override;
   void SetViewPageRect(WebViewId view, const CRect& screenPixels) override;
   bool GetViewSize(WebViewId view, float& width, float& height) const override;
   void LoadUrl(WebViewId view, const std::string& url) override;
@@ -119,6 +129,7 @@ private:
   void OnViewResourceRequest(WebViewId view, WebRequestId request, const std::string& url) override;
   WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) override;
   void OnViewKeyHeld(WebViewId view) override;
+  void OnViewInput(WebViewId view) override;
   void OnStorageCleared(const std::string& profile) override;
 
   // implementation of IWebChannelTransport
@@ -137,14 +148,34 @@ private:
   // implementation of IKeyboardEventHandler
   bool OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& key, bool pressed) override;
 
+  // implementation of IMouseDriverHandler
+  bool OnPosition(int x, int y) override;
+  bool OnButtonPress(MOUSE::BUTTON_ID button) override;
+  void OnButtonRelease(MOUSE::BUTTON_ID button) override;
+
+  // implementation of ITouchEventHandler
+  bool OnTouchEvent(TouchInput event, float x, float y, int64_t time, int32_t pointer) override;
+
   // implementation of IDispResource
   void OnResetDisplay() override;
+
+  // implementation of IRenderLoop
+  void FrameMove() override;
 
   // implementation of CThread
   void Process() override;
 
+  //! Where a point of Kodi's GUI is on the shown view
+  struct PointerTarget
+  {
+    WebViewId view{INVALID_WEB_VIEW}; //!< the shown view, if its page takes the pointer
+    WebViewPoint point;
+  };
+
   WebViewId KeyView() const;
+  PointerTarget PointerAt(float x, float y) const;
   void PassKeyToKodi(const XBMC_keysym& keysym);
+  void LeavePage();
   bool EndStarted();
   bool EngineInTransition() const;
   void SetEngineState(EngineState state);
@@ -157,6 +188,7 @@ private:
   void ForgetView(WebViewId view);
   std::shared_ptr<WINDOWING::IPageLayer> SetShownView(
       WebViewId view, std::shared_ptr<WINDOWING::IPageLayer> layer = nullptr);
+  bool TakesKeys(WebViewId view) const;
   CSize SurfaceSize(WebViewId view) const;
   CSize ViewSize(WebViewId view) const;
   void SizeSurfaces();
@@ -214,12 +246,29 @@ private:
   WebViewId m_shownView{INVALID_WEB_VIEW};
   //! The page layer of m_shownView; never called into, nor let go of, with m_critSection held
   std::shared_ptr<WINDOWING::IPageLayer> m_pageLayer;
+  //! Where the pages of views take the pointer, see SetViewPointerArea()
+  std::map<WebViewId, CRect> m_pointerAreas;
+  //! Whether the page takes the keys, as told by the manager; an absent view takes them by default
+  std::map<WebViewId, bool> m_takesKeys;
 
   // on the thread of Kodi's input only
   WebViewId m_keyView{INVALID_WEB_VIEW};
   std::set<uint32_t> m_viewKeys; //!< keys whose press m_keyView's owner got
   std::optional<XBMC_keysym> m_keptKey; //!< press kept for WebKeyTarget::HOLD
   bool m_passingToKodi{false};
+  WebViewId m_pointerView{INVALID_WEB_VIEW}; //!< the view the pointer is on
+  std::set<MOUSE::BUTTON_ID> m_pressedButtons; //!< buttons whose press the page got
+
+  // on the thread of touch input
+  CCriticalSection m_touchSection;
+  WebViewId m_touchView{INVALID_WEB_VIEW}; //!< the view the current touch is with
+  std::set<int32_t> m_touchPoints; //!< points of the current touch the page has
+  std::set<int32_t> m_droppedTouches; //!< points that went down outside the page's area
+  bool m_touchCancelled{false};
+  //! The view whose page took a touch, reported as input on Kodi's next frame
+  std::atomic<WebViewId> m_touchActivity{INVALID_WEB_VIEW};
+  //! Kodi shows a screensaver or the display sleeps, so touch goes to Kodi, which wakes it
+  std::atomic<bool> m_displayAsleep{false};
 
   CCriticalSection m_taskSection;
   XbmcThreads::ConditionVariable m_tasksQueued;
