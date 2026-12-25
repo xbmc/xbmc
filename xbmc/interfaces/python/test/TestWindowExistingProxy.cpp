@@ -10,7 +10,6 @@
 #include "application/Application.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIControlGroup.h"
-#include "guilib/GUIMessage.h"
 #include "guilib/GUIWindow.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/test/TestGUIStubs.h"
@@ -93,21 +92,22 @@ public:
 
   CClearingOnAddWindow(int id, ClearTiming timing) : CGUIWindow(id, ""), m_timing(timing) {}
 
-  bool OnMessage(CGUIMessage& message) override
+  void AddControl(CGUIControl* control, int position = -1) override
   {
-    if (message.GetMessage() == GUI_MSG_ADD_CONTROL && !m_cleared)
+    if (!m_cleared)
     {
       m_cleared = true;
       if (m_timing == ClearTiming::BEFORE_INSERT)
       {
         ClearAll();
-        return CGUIWindow::OnMessage(message);
+        CGUIWindow::AddControl(control, position);
+        return;
       }
-      const bool handled = CGUIWindow::OnMessage(message);
+      CGUIWindow::AddControl(control, position);
       ClearAll();
-      return handled;
+      return;
     }
-    return CGUIWindow::OnMessage(message);
+    CGUIWindow::AddControl(control, position);
   }
 
 private:
@@ -316,8 +316,9 @@ TEST_F(TestWindowExistingProxy, AddControlCanBeRemovedAfterWindowClearsBeforeIns
   window.addControl(control.get());
 
   EXPECT_TRUE(guiWindow->ContainsControl(control->iControlId, control->pGUIControl));
+  const int addedId = control->iControlId;
   EXPECT_NO_THROW(window.removeControl(control.get()));
-  EXPECT_EQ(guiWindow->GetControl(control->iControlId), nullptr);
+  EXPECT_EQ(guiWindow->GetControl(addedId), nullptr);
 }
 
 TEST_F(TestWindowExistingProxy, AddControlsCanBeRemovedAfterWindowClearsBeforeInsert)
@@ -334,8 +335,9 @@ TEST_F(TestWindowExistingProxy, AddControlsCanBeRemovedAfterWindowClearsBeforeIn
   window.addControls({control.get()});
 
   EXPECT_TRUE(guiWindow->ContainsControl(control->iControlId, control->pGUIControl));
+  const int addedId = control->iControlId;
   EXPECT_NO_THROW(window.removeControl(control.get()));
-  EXPECT_EQ(guiWindow->GetControl(control->iControlId), nullptr);
+  EXPECT_EQ(guiWindow->GetControl(addedId), nullptr);
 }
 
 TEST_F(TestWindowExistingProxy, AddControlStaysStaleWhenWindowClearsAfterInsert)
