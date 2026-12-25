@@ -78,6 +78,13 @@ void CWebPlayerViewOwner::OnViewKeyHeld(WebViewId view)
     m_player->OnViewKeyHeld();
 }
 
+void CWebPlayerViewOwner::OnViewTextField(WebViewId view, const std::optional<WebTextField>& field)
+{
+  std::unique_lock lock(m_keySection);
+  if (m_player)
+    m_player->OnViewTextField(field);
+}
+
 std::optional<CRect> CWebPlayerViewOwner::OnViewPointerArea(WebViewId view)
 {
   std::unique_lock lock(m_areaSection);

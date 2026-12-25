@@ -42,14 +42,38 @@ public:
     return WebKeyTarget::PAGE;
   }
   void OnViewKeyHeld() override { ++m_calls; }
+  void OnViewTextField(const std::optional<WebTextField>& field) override
+  {
+    ++m_calls;
+    m_textFields.push_back(field);
+  }
 
   int m_calls{0};
   std::vector<bool> m_ends;
+  std::vector<std::optional<WebTextField>> m_textFields;
   bool m_waitInCreated{false};
   CEvent m_inCall;
   CEvent m_callDone;
 };
 } // unnamed namespace
+
+TEST(TestWebPlayerViewOwner, TellsThePlayerOfTheFocusedTextField)
+{
+  CFakePlayer player;
+  CWebPlayerViewOwner owner(player);
+  WebTextField field;
+  field.type = "search";
+
+  owner.OnViewTextField(1, field);
+  owner.OnViewTextField(1, std::nullopt);
+  ASSERT_EQ(player.m_textFields.size(), 2U);
+  EXPECT_EQ(player.m_textFields[0], field);
+  EXPECT_FALSE(player.m_textFields[1]);
+
+  owner.Detach();
+  owner.OnViewTextField(1, field);
+  EXPECT_EQ(player.m_textFields.size(), 2U);
+}
 
 TEST(TestWebPlayerViewOwner, EndsThePlayWhenThePageAsksToLeave)
 {

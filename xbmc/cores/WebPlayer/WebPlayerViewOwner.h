@@ -29,6 +29,7 @@ public:
   virtual void OnViewEnded(bool error) = 0;
   virtual WebKeyTarget OnViewKey(const WebKey& key, bool down, bool repeat) = 0;
   virtual void OnViewKeyHeld() = 0;
+  virtual void OnViewTextField(const std::optional<WebTextField>& field) = 0;
 };
 
 /*!
@@ -55,6 +56,7 @@ public:
   void OnViewExit(WebViewId view) override;
   WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) override;
   void OnViewKeyHeld(WebViewId view) override;
+  void OnViewTextField(WebViewId view, const std::optional<WebTextField>& field) override;
   std::optional<CRect> OnViewPointerArea(WebViewId view) override;
   CRect OnViewPageRect(WebViewId view) override;
 

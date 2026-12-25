@@ -49,11 +49,22 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <string>
 #include <utility>
 #include <vector>
+
+#if defined(TARGET_ANDROID)
+#include "platform/android/activity/XBMCApp.h"
+
+#include <android/keycodes.h>
+#include <androidjni/View.h>
+#elif defined(HAVE_GBM)
+#include "windowing/gbm/WinSystemGbm.h"
+#endif
 
 using namespace KODI::WEB;
 
@@ -171,6 +182,60 @@ bool IsKodiKey(const XBMC_keysym& keysym)
     default:
       return false;
   }
+}
+
+// The key of a remote's OK, as the web window's keymap names it.
+bool IsSelectKey(const XBMC_keysym& keysym)
+{
+  XBMC_keysym translated = keysym;
+  const CKey key = KODI::KEYBOARD::CKeyboardStat().TranslateKey(translated);
+  switch (CServiceBroker::GetInputManager().GetAction(WINDOW_FULLSCREEN_WEB, key, true).GetID())
+  {
+    case ACTION_SELECT_ITEM:
+    case ACTION_ENTER:
+      return true;
+    default:
+      return false;
+  }
+}
+
+#if defined(TARGET_ANDROID)
+// Android calls a device an alphabetic keyboard when it has the letter keys; a remote control is
+// a keyboard source without them.
+bool HasLetterKeys(int deviceId)
+{
+  const CJNIViewInputDevice device = CXBMCApp::GetInputDevice(deviceId);
+  if (device.isVirtual() || !device.supportsSource(CJNIViewInputDevice::SOURCE_KEYBOARD))
+    return false;
+
+  std::vector<int> letters(AKEYCODE_Z - AKEYCODE_A + 1);
+  std::iota(letters.begin(), letters.end(), static_cast<int>(AKEYCODE_A));
+  const std::vector<bool> keys = device.hasKeys(letters);
+  return keys.size() == letters.size() && std::ranges::all_of(keys, std::identity());
+}
+#endif
+
+#if defined(TARGET_ANDROID)
+// WebView raises the platform's own keyboard for a tap on a field.
+constexpr bool TAP_OPENS_KEYBOARD = false;
+#else
+constexpr bool TAP_OPENS_KEYBOARD = true;
+#endif
+
+// A typist with a keyboard of letter keys types into the page directly; a Mac is taken to have one.
+bool KeyboardAttached()
+{
+#if defined(TARGET_DARWIN_OSX)
+  return true;
+#elif defined(TARGET_ANDROID)
+  return std::ranges::any_of(CXBMCApp::GetInputDeviceIds(), HasLetterKeys);
+#elif defined(HAVE_GBM)
+  const auto* gbm =
+      dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbm*>(CServiceBroker::GetWinSystem());
+  return gbm && gbm->HasKeyboard();
+#else
+  return false;
+#endif
 }
 
 //! The shared list a web app still waits for and the message telling why, or one it cannot have
@@ -315,6 +380,8 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
   playLock.unlock();
 
   m_owner = std::make_shared<CWebPlayerViewOwner>(static_cast<IWebPlayerView&>(*this));
+  m_keyboard = std::make_shared<CWebPlayerKeyboard>(m_manager);
+  m_keyboardKey = NO_KEYBOARD_KEY;
   m_view = closed ? INVALID_WEB_VIEW : m_manager->OpenView(setup, m_owner);
   // Kodi plays nothing beside the web player, so the page's video may take the video layer
   if (m_view != INVALID_WEB_VIEW)
@@ -366,6 +433,8 @@ bool CWebPlayer::CloseFile(bool reopen)
   m_manager->CloseView(m_view);
   m_owner->Detach();
   m_owner.reset();
+  m_keyboard->End();
+  m_keyboard.reset();
   m_view = INVALID_WEB_VIEW;
   m_manager.reset();
 
@@ -584,6 +653,64 @@ bool CWebPlayer::PageWantsKey(const WebKey& key) const
 bool CWebPlayer::PageHasTextFocus() const
 {
   return m_manager && m_manager->HasViewTextFocus(m_view);
+}
+
+bool CWebPlayer::DeliverKey(const WebKey& key, bool down, bool keptPress)
+{
+  if (!keptPress && key.code == m_keyboardKey)
+  {
+    if (!down)
+    {
+      m_keyboardKey = NO_KEYBOARD_KEY;
+      if (const std::optional<WebTextField> field = FieldForKeyboard())
+        OpenKeyboard(*field);
+    }
+    return true;
+  }
+
+  if (!IsSelectKey(key.keysym))
+    return false;
+  const std::optional<WebTextField> field = FieldForKeyboard();
+  if (!field)
+    return false;
+
+  if (down)
+    m_keyboardKey = key.code;
+  else
+    OpenKeyboard(*field);
+  return true;
+}
+
+std::optional<WebTextField> CWebPlayer::FieldForKeyboard() const
+{
+  if (!m_manager)
+    return {};
+  const std::optional<WebTextField> field = m_manager->GetViewTextField(m_view);
+  if (!field || !field->editable || KeyboardAttached())
+    return {};
+  return field;
+}
+
+void CWebPlayer::OpenKeyboard(const WebTextField& field)
+{
+  const RESOLUTION_INFO resolution = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
+  CRect page;
+  {
+    std::unique_lock lock(m_pageSection);
+    page = ScreenPixelsToGui(m_pageRect, resolution);
+  }
+  m_keyboard->Open(m_view, field, page);
+}
+
+void CWebPlayer::OnViewTextField(const std::optional<WebTextField>& field)
+{
+  if (!field)
+  {
+    m_keyboard->Close();
+    return;
+  }
+  if (TAP_OPENS_KEYBOARD && field->activated && field->editable && !KeyboardAttached())
+    OpenKeyboard(*field);
 }
 
 // Kodi takes OnAVStarted() only after OnPlayBackStarted(), which OpenFile() reports at its end.

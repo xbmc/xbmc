@@ -1,14 +1,18 @@
 if(HAS_WEB_BACKEND)
-  set(SOURCES GUIDialogWebOSD.cpp
+  set(SOURCES GUIDialogWebKeyboard.cpp
+              GUIDialogWebOSD.cpp
               GUIWindowFullScreenWeb.cpp
               WebPlayer.cpp
+              WebPlayerKeyboard.cpp
               WebPlayerViewOwner.cpp
               WebPlayerVisibility.cpp)
 
-  set(HEADERS GUIDialogWebOSD.h
+  set(HEADERS GUIDialogWebKeyboard.h
+              GUIDialogWebOSD.h
               GUIWindowFullScreenWeb.h
               WebPlayer.h
               WebPlayerDefs.h
+              WebPlayerKeyboard.h
               WebPlayerViewOwner.h
               WebPlayerVisibility.h)
 
