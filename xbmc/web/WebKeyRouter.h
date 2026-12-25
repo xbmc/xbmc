@@ -1,0 +1,61 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#pragma once
+
+#include "web/WebTypes.h"
+
+#include <map>
+#include <optional>
+
+namespace KODI::WEB
+{
+class IWebKeyPolicy;
+
+/*!
+ * Decides who gets a key pressed while a view is shown: the page or Kodi, by the policy of the
+ * feature the view belongs to.
+ *
+ * Kodi gets all keys while the policy says so, key combinations, and every key the page did not
+ * ask for. The repeats and the release of a key go where its press went, whatever modifiers they
+ * carry. A press the policy keeps goes on release, or becomes a long press after the hold time.
+ * Not thread-safe: to be used on the thread the backend gets its keys on.
+ */
+class CWebKeyRouter
+{
+public:
+  explicit CWebKeyRouter(IWebKeyPolicy& policy) : m_policy(policy) {}
+
+  /*!
+   * \brief Get the target of a key event.
+   * The release of a kept key that names the page or Kodi as target is preceded by the kept
+   * event, which has the same target.
+   */
+  WebKeyTarget OnKey(const WebKey& key, bool down, bool repeat);
+
+  //! The key kept for WebKeyTarget::HOLD is still down after KODI::KEYBOARD::KEY_HOLD_TRESHOLD.
+  void OnKeyHeld();
+
+  //! Forget the kept key and the keys pressed to the page, as the view ended.
+  void Reset();
+
+private:
+  WebKeyTarget ToKodi(const WebKey& key, bool down);
+  WebKeyTarget ToPage(const WebKey& key, bool down, bool keptPress);
+
+  static constexpr int NO_KEY = -1;
+
+  IWebKeyPolicy& m_policy;
+  std::optional<WebKey> m_pendingKey; //!< key down kept until its release or the hold time
+  int m_heldKey{NO_KEY}; //!< key still down from a press that was handled as a long press
+  int m_kodiKey{NO_KEY}; //!< key whose press went to Kodi
+  //! keys still down whose press went to the page, true where the policy delivered it
+  std::map<int, bool> m_pageKeys;
+};
+
+} // namespace KODI::WEB
