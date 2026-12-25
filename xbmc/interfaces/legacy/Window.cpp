@@ -841,16 +841,31 @@ namespace XBMCAddon
     void Window::addControls(std::vector<Control*> pControls)
     {
       XBMC_TRACE;
+      std::vector<Control*> queued;
+      queued.reserve(pControls.size());
+      try
       {
         SingleLockWithDelayGuard gslock(CServiceBroker::GetWinSystem()->GetGfxContext(),
                                         languageHook);
-        int count = 1;
-        int size = pControls.size();
-        for (std::vector<Control*>::iterator iter = pControls.begin(); iter != pControls.end();
-             count++, ++iter)
-          doAddControl(*iter, NULL, count == size);
+        for (Control* control : pControls)
+        {
+          doAddControl(control, nullptr, queued.size() + 1 == pControls.size());
+          queued.push_back(control);
+        }
       }
-      NoteControlsGeneration(pControls);
+      catch (...)
+      {
+        if (existingWindow && !queued.empty())
+        {
+          // adds nothing, but returns only after the adds queued before it were handled
+          DelayedCallGuard dg(languageHook);
+          CGUIMessage msg(GUI_MSG_ADD_CONTROL, 0, 0);
+          CServiceBroker::GetAppMessenger()->SendGUIMessage(msg, iWindowId, true);
+        }
+        NoteControlsGeneration(queued);
+        throw;
+      }
+      NoteControlsGeneration(queued);
     }
 
     Control* Window::getControl(int iControlId)
