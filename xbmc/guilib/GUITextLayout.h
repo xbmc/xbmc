@@ -10,6 +10,7 @@
 
 #include "utils/ColorUtils.h"
 
+#include <cstddef>
 #include <stdint.h>
 #include <string>
 #include <vector>
@@ -186,6 +187,7 @@ protected:
   bool        m_lastUpdateW; ///< true if the last string we updated was the wstring version
   float m_textWidth;
   float m_textHeight;
+  std::size_t m_widestLine{0};
 private:
   inline bool IsSpace(character_t letter) const XBMC_FORCE_INLINE
   {
