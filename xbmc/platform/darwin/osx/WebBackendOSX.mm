@@ -117,6 +117,9 @@ namespace
 {
 constexpr const char* ENGINE_PRODUCT = "AppleWebKit/605.1.15 (KHTML, like Gecko)";
 
+NSString* const NAVIGATION_KEY_PATHS[] = {@"URL", @"title", @"canGoBack", @"canGoForward"};
+int g_navigationContext = 0;
+
 // Main thread only: the started backend, and whether a key event is on its way to Kodi's window
 // from a view, which Kodi's window then must not offer to a view again.
 std::weak_ptr<CWebBackendOSXState> g_state;
@@ -237,6 +240,7 @@ void SetTopLayerSink(NSView* view)
                        parent:(NSWindow*)parent;
 - (void)close;
 - (void)loadUrl:(NSString*)url;
+- (void)navigate:(WebNavigation)navigation;
 - (void)runScript:(NSString*)script;
 - (void)setVisible:(BOOL)visible;
 - (BOOL)handleKeyEvent:(NSEvent*)event;
@@ -394,6 +398,8 @@ void SetTopLayerSink(NSView* view)
     _webView.customUserAgent = ToNSString(setup.userAgent);
   _webView.UIDelegate = self;
   _webView.navigationDelegate = self;
+  for (NSString* keyPath : NAVIGATION_KEY_PATHS)
+    [_webView addObserver:self forKeyPath:keyPath options:0 context:&g_navigationContext];
   if (setup.transparent)
     [_webView setValue:@NO forKey:@"drawsBackground"];
 
@@ -499,6 +505,8 @@ void SetTopLayerSink(NSView* view)
   [self.webView stopLoading];
   self.webView.UIDelegate = nil;
   self.webView.navigationDelegate = nil;
+  for (NSString* keyPath : NAVIGATION_KEY_PATHS)
+    [self.webView removeObserver:self forKeyPath:keyPath context:&g_navigationContext];
 }
 
 - (void)loadUrl:(NSString*)url
@@ -515,6 +523,22 @@ void SetTopLayerSink(NSView* view)
   for (const auto& [name, value] : _loadHeaders)
     [request setValue:ToNSString(value) forHTTPHeaderField:ToNSString(name)];
   [self.webView loadRequest:request];
+}
+
+- (void)navigate:(WebNavigation)navigation
+{
+  switch (navigation)
+  {
+    case WebNavigation::BACK:
+      [self.webView goBack];
+      break;
+    case WebNavigation::FORWARD:
+      [self.webView goForward];
+      break;
+    case WebNavigation::RELOAD:
+      [self.webView reload];
+      break;
+  }
 }
 
 - (void)runScript:(NSString*)script
@@ -729,6 +753,32 @@ void SetTopLayerSink(NSView* view)
   [task didReceiveResponse:response];
   [task didReceiveData:[NSData dataWithBytes:resource->body.data() length:resource->body.size()]];
   [task didFinish];
+}
+
+#pragma mark - Key-value observing
+
+- (void)observeValueForKeyPath:(NSString*)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id>*)change
+                       context:(void*)context
+{
+  if (context != &g_navigationContext)
+  {
+    [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+    return;
+  }
+
+  WKWebView* webView = self.webView;
+  if ([keyPath isEqualToString:@"URL"])
+    [self notify:[view = _viewId, url = ToString(webView.URL.absoluteString)](
+                     IWebBackendObserver& observer) { observer.OnViewUrl(view, url); }];
+  else if ([keyPath isEqualToString:@"title"])
+    [self notify:[view = _viewId, title = ToString(webView.title)](IWebBackendObserver& observer)
+          { observer.OnViewTitle(view, title); }];
+  else
+    [self notify:[view = _viewId, back = static_cast<bool>(webView.canGoBack),
+                  forward = static_cast<bool>(webView.canGoForward)](IWebBackendObserver& observer)
+          { observer.OnViewHistory(view, back, forward); }];
 }
 
 #pragma mark - WKUIDelegate
@@ -988,6 +1038,14 @@ void CWebBackendOSX::LoadUrl(WebViewId view, const std::string& url)
   NSString* nsUrl = ToNSString(url);
   dispatch_async(dispatch_get_main_queue(), ^{
     [ViewOf(state, view) loadUrl:nsUrl];
+  });
+}
+
+void CWebBackendOSX::Navigate(WebViewId view, WebNavigation navigation)
+{
+  const auto state = m_state;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [ViewOf(state, view) navigate:navigation];
   });
 }
 
