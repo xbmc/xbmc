@@ -1433,7 +1433,7 @@ bool CGUIDialogVideoInfo::DeleteVideoItem(const std::shared_ptr<CFileItem>& item
       strDeletePath = URIUtils::GetDiscBase(strDeletePath);
 
     // check if the file/directory can be deleted
-    if (CUtil::SupportsWriteFileOperations(strDeletePath))
+    if (CUtil::SupportsDeleteAndRename(strDeletePath))
     {
       // HACK: stacked files need to be treated as folders in order to be deleted
       const auto deleteItem{std::make_shared<CFileItem>(strDeletePath, false)};

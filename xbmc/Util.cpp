@@ -1648,6 +1648,12 @@ bool CUtil::SupportsWriteFileOperations(const std::string& strPath)
   return false;
 }
 
+bool CUtil::SupportsDeleteAndRename(const std::string& path)
+{
+  // A blank path would pass for a local one, and be the root folder when deleted
+  return !path.empty() && SupportsWriteFileOperations(path);
+}
+
 bool CUtil::SupportsReadFileOperations(const std::string& strPath)
 {
   return !URIUtils::IsVideoDb(strPath);
