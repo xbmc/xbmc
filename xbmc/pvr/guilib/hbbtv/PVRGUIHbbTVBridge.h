@@ -9,9 +9,11 @@
 #pragma once
 
 #include "URL.h"
+#include "pvr/guilib/hbbtv/PVRGUIHbbTVKeyPolicy.h"
 #include "threads/CriticalSection.h"
 #include "utils/Geometry.h"
 #include "web/IWebViewOwner.h"
+#include "web/WebKeyRouter.h"
 #include "web/WebTypes.h"
 
 #include <optional>
@@ -54,8 +56,14 @@ public:
   //! Kodi's keyboard dialog is collecting text for the application; keys stay with Kodi.
   bool IsTextInputActive() const;
 
+  //! A field of the application's page that takes text has the focus.
+  bool HasTextFocus() const;
+
   //! Deliver an HbbTV VK_* key to the focused element of the application.
   void SendKey(int virtualKey) const;
+
+  //! Deliver the press or the release of an HbbTV VK_* key to the focused element.
+  void SendKeyEvent(int virtualKey, bool down) const;
 
   //! Collect text for the focused input field of the application with Kodi's keyboard dialog,
   //! if the application asked for it. Runs on the GUI thread, where the dialog is modal.
@@ -89,6 +97,11 @@ public:
   bool ResourceUrlWithinBounds(const std::string& url) const override;
   std::optional<KODI::WEB::WebResource> OnViewResourceRequest(KODI::WEB::WebViewId view,
                                                               const std::string& url) override;
+  KODI::WEB::WebKeyTarget OnViewKey(KODI::WEB::WebViewId view,
+                                    const KODI::WEB::WebKey& key,
+                                    bool down,
+                                    bool repeat) override;
+  void OnViewKeyHeld(KODI::WEB::WebViewId view) override;
 
 private:
   // Returns true if the call produced a result (possibly null), false if it is void.
@@ -113,6 +126,8 @@ private:
   std::set<KODI::WEB::WebViewId> m_refusedDocumentUrls;
   //! A request without the secret was refused, which is logged once per start
   bool m_refusedWithoutSecret{false};
+  CPVRGUIHbbTVKeyPolicy m_keyPolicy;
+  KODI::WEB::CWebKeyRouter m_keyRouter;
   int m_keySet{0};
   // Set while the application replaces itself by another one through createApplication.
   bool m_handover{false};

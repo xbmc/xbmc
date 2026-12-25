@@ -120,6 +120,13 @@ public:
   CPVRChannelNumberInputHandler& GetChannelNumberInputHandler();
 
   /*!
+   * @brief Get the channel number input handler of the full screen windows, the active one while
+   * no window or modal dialog with a handler of its own is active. Can be called from any thread.
+   * @return the handler.
+   */
+  const CPVRChannelNumberInputHandler& GetChannelSwitchingInputHandler() const;
+
+  /*!
    * @brief Get the channel navigator.
    * @return the navigator.
    */
