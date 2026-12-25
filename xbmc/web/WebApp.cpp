@@ -122,6 +122,17 @@ bool WebKeySystemsSupported()
       *CServiceBroker::GetAppComponents().GetComponent<CWebViewManager>());
 }
 
+bool WebSoftwareDecodingChoiceSupported(const CWebViewManager& manager)
+{
+  return manager.HasCapability(WebCapability::SOFTWARE_DECODING_CHOICE);
+}
+
+bool WebSoftwareDecodingChoiceSupported()
+{
+  return WebSoftwareDecodingChoiceSupported(
+      *CServiceBroker::GetAppComponents().GetComponent<CWebViewManager>());
+}
+
 bool WebAppEncryptedMediaOptional(const ADDON::CAddonType& type)
 {
   for (const auto& [element, values] : type.GetValues())
@@ -207,6 +218,9 @@ bool WebAppViewSetup(ADDON::CAddon& webapp, WebViewSetup& setup, std::string& fa
   bool allowed = false;
   setup.encryptedMedia = !WebAppEncryptedMediaOptional(*type) ||
                          (webapp.GetSettingBool(SETTING_ENCRYPTED_MEDIA, allowed) && allowed);
+  bool softwareDecoding = false;
+  setup.softwareVideoDecoding =
+      webapp.GetSettingBool(SETTING_SOFTWARE_VIDEO_DECODING, softwareDecoding) && softwareDecoding;
 
   const std::string identity = webapp.GetSetting("identity");
   setup.userAgent = identity == "custom" ? webapp.GetSetting("useragent")

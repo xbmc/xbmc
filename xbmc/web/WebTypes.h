@@ -52,6 +52,9 @@ enum class WebCapability
   //! on a display plane does, see PageLayerCaps::pageVideoOnVideoLayer and
   //! CWebViewManager::OfferVideoLayer()
   VIDEO_LAYER,
+  //! the engine offers pages only the video codecs it decodes in hardware unless a view's setup
+  //! allows software decoding, see WebViewSetup::softwareVideoDecoding
+  SOFTWARE_DECODING_CHOICE,
 };
 
 /*!
@@ -150,6 +153,10 @@ struct WebViewSetup
   //! Offer the pages the key systems of encrypted media. Without, the manager takes the API from
   //! every frame's documents, and a backend whose platform asks per view denies them too.
   bool encryptedMedia{true};
+  //! Offer the pages the video codecs only a software decoder handles too, where the backend
+  //! offers WebCapability::SOFTWARE_DECODING_CHOICE; elsewhere the engine decides. Video that a DRM
+  //! module decodes itself is not affected.
+  bool softwareVideoDecoding{false};
 };
 
 /*!

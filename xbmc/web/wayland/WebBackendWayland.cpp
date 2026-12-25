@@ -463,6 +463,7 @@ bool CWebBackendWayland::HasCapability(WebCapability capability) const
       return false;
     case WebCapability::STORAGE_PROFILES:
     case WebCapability::INPUT_FROM_KODI:
+    case WebCapability::SOFTWARE_DECODING_CHOICE:
       return true;
     case WebCapability::CDM_FROM_KODI:
       return m_abilities.cdmFromKodi;

@@ -27,6 +27,10 @@ class CWebViewManager;
 //! it gets it
 constexpr const char* SETTING_ENCRYPTED_MEDIA = "encryptedmedia";
 
+//! \brief The setting of every web app, whether its pages may play video only a software decoder
+//! handles
+constexpr const char* SETTING_SOFTWARE_VIDEO_DECODING = "softwarevideodecoding";
+
 //! \brief Whether web apps can be played: a backend runs whose pages the window system shows, see
 //! CWebViewManager::CanShowViews()
 bool WebAppsSupported(const CWebViewManager& manager);
@@ -40,6 +44,13 @@ bool WebKeySystemsSupported(const CWebViewManager& manager);
 
 //! \brief WebKeySystemsSupported() with Kodi's web view manager
 bool WebKeySystemsSupported();
+
+//! \brief Whether pages get only the video codecs decoded in hardware unless they are allowed
+//! software decoding, so that a choice whether they are means something
+bool WebSoftwareDecodingChoiceSupported(const CWebViewManager& manager);
+
+//! \brief WebSoftwareDecodingChoiceSupported() with Kodi's web view manager
+bool WebSoftwareDecodingChoiceSupported();
 
 //! \brief Whether a web app's manifest says the app can do without encrypted media,
 //! <encryptedmedia optional="true"/>
@@ -66,7 +77,8 @@ std::vector<std::string> EnabledWebAppContentFilterLists(const std::string& id);
 /*!
  * \brief The view of a web app as its manifest describes it: start URL, user agent, viewport,
  * user scripts, content filters and the app's own storage profile; encrypted media unless the
- * manifest says the app can do without it and the user did not allow it.
+ * manifest says the app can do without it and the user did not allow it; software video decoding
+ * where the user allows it.
  *
  * \param[out] failed The file of the app that is missing or cannot be used, as the manifest names
  * it, when the result is false.

@@ -100,7 +100,8 @@ TEST_F(TestWebApp, AnAppGetsEncryptedMediaUnlessItCanDoWithout)
   const auto webapp = std::make_shared<ADDON::CWebApp>(
       WebAppInfo(R"xml(<extension point="kodi.webapp"/>)xml", URIUtils::GetDirectory(m_path)));
   EXPECT_FALSE(WebAppEncryptedMediaOptional(*webapp->Type(ADDON::AddonType::WEBAPP)));
-  EXPECT_FALSE(webapp->HasSettings());
+  bool allowed = false;
+  EXPECT_FALSE(webapp->GetSettingBool(SETTING_ENCRYPTED_MEDIA, allowed));
 
   WebViewSetup setup;
   setup.encryptedMedia = false;
@@ -125,6 +126,23 @@ TEST_F(TestWebApp, AnAppThatCanDoWithoutEncryptedMediaGetsItOnceAllowed)
   ASSERT_TRUE(webapp->UpdateSettingBool(SETTING_ENCRYPTED_MEDIA, true));
   ASSERT_TRUE(WebAppViewSetup(*webapp, setup, failed));
   EXPECT_TRUE(setup.encryptedMedia);
+}
+
+TEST_F(TestWebApp, AnAppPlaysVideoDecodedInSoftwareOnceAllowed)
+{
+  const auto webapp = std::make_shared<ADDON::CWebApp>(
+      WebAppInfo(R"xml(<extension point="kodi.webapp"/>)xml", URIUtils::GetDirectory(m_path)));
+  ASSERT_TRUE(webapp->HasSettings());
+
+  WebViewSetup setup;
+  setup.softwareVideoDecoding = true;
+  std::string failed;
+  ASSERT_TRUE(WebAppViewSetup(*webapp, setup, failed));
+  EXPECT_FALSE(setup.softwareVideoDecoding);
+
+  ASSERT_TRUE(webapp->UpdateSettingBool(SETTING_SOFTWARE_VIDEO_DECODING, true));
+  ASSERT_TRUE(WebAppViewSetup(*webapp, setup, failed));
+  EXPECT_TRUE(setup.softwareVideoDecoding);
 }
 
 TEST_F(TestWebApp, AStartUrlElementComesBeforeTheAttribute)
@@ -234,4 +252,21 @@ TEST(TestWebAppsSupported, NeedABackendWhosePagesTheWindowSystemShows)
   EXPECT_TRUE(WebAppsSupported(manager));
   manager.Stop();
   EXPECT_FALSE(WebAppsSupported(manager));
+}
+
+TEST(TestWebSoftwareDecodingChoice, NeedsABackendThatKeepsPagesToHardwareDecoding)
+{
+  ForgetStorageProfiles();
+  CWebViewManager manager;
+  EXPECT_FALSE(WebSoftwareDecodingChoiceSupported(manager));
+
+  auto backend = std::make_unique<CFakeWebBackend>();
+  CFakeWebBackend* fake = backend.get();
+  fake->m_capabilities = {WebCapability::STORAGE_PROFILES};
+  ASSERT_TRUE(manager.Start(std::move(backend)));
+  EXPECT_FALSE(WebSoftwareDecodingChoiceSupported(manager));
+  fake->m_capabilities = {WebCapability::SOFTWARE_DECODING_CHOICE};
+  EXPECT_TRUE(WebSoftwareDecodingChoiceSupported(manager));
+  manager.Stop();
+  EXPECT_FALSE(WebSoftwareDecodingChoiceSupported(manager));
 }
