@@ -135,9 +135,11 @@ bool CWinSystemGbmGLESContext::SetFullScreen(bool fullScreen,
                                              RESOLUTION_INFO& res,
                                              bool blankOtherDisplays)
 {
-  if (res.iWidth != m_nWidth || res.iHeight != m_nHeight)
+  if (std::exchange(m_planeRolesStale, false) || res.iWidth != m_nWidth || res.iHeight != m_nHeight)
   {
-    CLog::Log(LOGDEBUG, "CWinSystemGbmGLESContext::{} - resolution changed, creating a new window",
+    CLog::Log(LOGDEBUG,
+              "CWinSystemGbmGLESContext::{} - resolution or plane roles changed, creating a new "
+              "window",
               __FUNCTION__);
     CreateNewWindow("", fullScreen, res);
   }

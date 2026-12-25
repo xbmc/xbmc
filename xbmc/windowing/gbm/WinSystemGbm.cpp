@@ -187,13 +187,23 @@ CWinSystemGbm::CWinSystemGbm()
   // registered for the lifetime of the object: applying the setting cycles the window system,
   // which would otherwise unregister the callback that is doing the applying
   CServiceBroker::GetSettingsComponent()->GetSettings()->GetSettingsManager()->RegisterCallback(
-      this, {SETTING_VIDEOSCREEN_LIMITGUISIZE, SETTING_VIDEOSCREEN_COLORRANGE});
+      this, {SETTING_VIDEOSCREEN_LIMITGUISIZE, SETTING_VIDEOSCREEN_COLORRANGE,
+             CSettings::SETTING_VIDEOPLAYER_USEPRIMEDECODER,
+             CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER});
+  CServiceBroker::GetSettingsComponent()
+      ->GetSettings()
+      ->GetSettingsManager()
+      ->RegisterSettingsHandler(this);
 }
 
 CWinSystemGbm::~CWinSystemGbm()
 {
   CServiceBroker::GetSettingsComponent()->GetSettings()->GetSettingsManager()->UnregisterCallback(
       this);
+  CServiceBroker::GetSettingsComponent()
+      ->GetSettings()
+      ->GetSettingsManager()
+      ->UnregisterSettingsHandler(this);
 }
 
 const std::string CWinSystemGbm::GetName()
@@ -371,6 +381,11 @@ void CWinSystemGbm::OnSettingChanged(const std::shared_ptr<const CSetting>& sett
     // videoscreen.screenmode
     CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &m_limitGuiSizeCallback);
   }
+  else if (setting->GetId() == CSettings::SETTING_VIDEOPLAYER_USEPRIMEDECODER ||
+           setting->GetId() == CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER)
+  {
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &m_planeRolesCallback);
+  }
   else if (setting->GetId() == SETTING_VIDEOSCREEN_COLORRANGE)
   {
     m_colorRange = std::static_pointer_cast<const CSettingInt>(setting)->GetValue();
@@ -380,6 +395,11 @@ void CWinSystemGbm::OnSettingChanged(const std::shared_ptr<const CSetting>& sett
 
     CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &m_colorRangeCallback);
   }
+}
+
+void CWinSystemGbm::OnSettingsLoaded()
+{
+  CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &m_planeRolesCallback);
 }
 
 void CWinSystemGbm::ApplyColorRangeSetting(void* userptr)
@@ -528,6 +548,39 @@ void CWinSystemGbm::ApplyLimitGuiSize(void* userptr)
   gfx.SetVideoResolution(gfx.GetVideoResolution(), true);
 }
 
+void CWinSystemGbm::ApplyPlaneRoles(void* userptr)
+{
+  auto* winSystem = static_cast<CWinSystemGbm*>(userptr);
+
+  if (winSystem->PlaneRolesHeld())
+  {
+    winSystem->m_planeRolesPending = winSystem->m_DRM->DirectToPlaneChanged();
+    return;
+  }
+
+  winSystem->m_planeRolesPending = false;
+  if (!winSystem->m_DRM->UpdateDirectToPlane())
+    return;
+
+  winSystem->m_planeRolesStale = true;
+  ApplyLimitGuiSize(userptr);
+}
+
+// roles chosen for a GUI plane format widened for a video would outlast the video
+bool CWinSystemGbm::PlaneRolesHeld() const
+{
+  return m_videoLayerBridge || m_guiPlaneShowsVideo || (m_pageLayers && m_pageLayers->IsOnPlane());
+}
+
+void CWinSystemGbm::PostPendingPlaneRoles()
+{
+  if (!m_planeRolesPending || PlaneRolesHeld())
+    return;
+
+  m_planeRolesPending = false;
+  CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &m_planeRolesCallback);
+}
+
 bool CWinSystemGbm::ResizeWindow(int newWidth, int newHeight, int newLeft, int newTop)
 {
   return true;
@@ -618,6 +671,8 @@ void CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async)
 
   if (m_pageLayers)
     m_pageLayers->Flipped();
+
+  PostPendingPlaneRoles();
 }
 
 KODI::WINDOWING::PageLayerCaps CWinSystemGbm::GetPageLayerCaps() const
@@ -740,6 +795,7 @@ std::vector<std::string> CWinSystemGbm::GetConnectedOutputs()
 bool CWinSystemGbm::SetVideoOutput(const VideoPicture* videoPicture)
 {
   m_guiPlaneShowsVideo = videoPicture != nullptr;
+  PostPendingPlaneRoles();
   return m_DRM->GetGuiPlane() != nullptr;
 }
 

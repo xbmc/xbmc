@@ -80,6 +80,7 @@ public:
   //! \brief Give the planes their roles, see ChoosePlaneRoles(), tested with a buffer of the GUI
   bool FindGuiPlane(uint32_t format, uint64_t modifier, struct gbm_bo* bo);
   bool UpdateDirectToPlane();
+  bool DirectToPlaneChanged() const;
   bool IsDirectToPlane() const { return m_directToPlane; }
   bool FindVideoAndGuiPlane(uint32_t format, uint64_t modifier, uint64_t width, uint64_t height);
   void ReleaseVideoPlane() { m_video_plane = nullptr; }
