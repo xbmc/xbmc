@@ -31,15 +31,6 @@ constexpr WebViewId INVALID_WEB_VIEW = 0;
 using WebRequestId = uint64_t;
 
 /*!
- * Where a view is shown.
- */
-enum class WebPlacement
-{
-  PAGE, //!< the page of a player, in place of a video
-  OVERLAY, //!< above Kodi's own playback, below Kodi's GUI
-};
-
-/*!
  * What a backend offers. Each answer holds at the moment of the call.
  */
 enum class WebCapability
@@ -131,7 +122,6 @@ struct WebViewSetup
   //! Cookies, storage and cache of the view. Views of different profiles share none of them
   //! where the backend offers WebCapability::STORAGE_PROFILES.
   std::string storageProfile;
-  WebPlacement placement{WebPlacement::OVERLAY};
   //! The User-Agent the view presents, empty for the engine's own.
   std::string userAgent;
   //! Header fields added to the requests of LoadUrl(), as name and value.

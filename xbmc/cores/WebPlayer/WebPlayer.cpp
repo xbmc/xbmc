@@ -16,7 +16,6 @@
 #include "addons/addoninfo/AddonType.h"
 #include "application/ApplicationComponents.h"
 #include "cores/DataCacheCore.h"
-#include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "cores/VideoPlayer/Process/ProcessInfo.h"
 #include "dialogs/GUIDialogBusy.h"
 #include "dialogs/GUIDialogKaiToast.h"
@@ -266,7 +265,6 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
     m_manager.reset();
     return false;
   }
-  setup.placement = WebPlacement::PAGE;
 
   m_manager->WantContentFilterLists(setup.contentFilterLists);
   const ContentFilterListWait wait =
@@ -290,6 +288,7 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
     m_pageSize = CSize();
     m_pageRect = CRect();
   }
+  m_videoPicture.reset();
   m_keyRouter.Reset();
 
   CVideoSettings videoSettings;
@@ -317,6 +316,12 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
 
   m_owner = std::make_shared<CWebPlayerViewOwner>(static_cast<IWebPlayerView&>(*this));
   m_view = closed ? INVALID_WEB_VIEW : m_manager->OpenView(setup, m_owner);
+  // Kodi plays nothing beside the web player, so the page's video may take the video layer
+  if (m_view != INVALID_WEB_VIEW)
+  {
+    m_manager->SetPlayerView(m_view);
+    m_manager->OfferVideoLayer(m_view, true);
+  }
   CServiceBroker::GetWinSystem()->RegisterRenderLoop(this);
   const bool filtered =
       m_view != INVALID_WEB_VIEW && AwaitContentFilterLists(setup.contentFilterLists);
@@ -440,7 +445,35 @@ void CWebPlayer::FrameMove()
 {
   UpdateVisibility();
   PlacePage();
+  UpdateVideoInfo();
   m_owner->SetPointerArea(PointerArea());
+}
+
+// while the page's video is on the video layer, Kodi's stream information describes it
+void CWebPlayer::UpdateVideoInfo()
+{
+  if (!m_manager)
+    return;
+
+  const std::optional<WebVideoPicture> picture = m_manager->GetViewVideoPicture(m_view);
+  if (picture == m_videoPicture)
+    return;
+
+  m_videoPicture = picture;
+  if (!picture)
+  {
+    m_processInfo->ResetVideoCodecInfo();
+    return;
+  }
+  CLog::Log(LOGINFO, "CWebPlayer: the video of the page shows pictures of {}x{}", picture->width,
+            picture->height);
+  m_processInfo->SetVideoDimensions(static_cast<int>(picture->width),
+                                    static_cast<int>(picture->height));
+  m_processInfo->SetVideoDAR(picture->aspect);
+  m_processInfo->SetVideoDecoderName("web", true);
+  m_processInfo->SetVideoPixelFormat("drm_prime");
+  m_processInfo->SetVideoInterlaced(false);
+  m_processInfo->SetVideoDeintMethod("none");
 }
 
 // The page is a picture of the viewport it is written for, else of the screen, as the engine lays

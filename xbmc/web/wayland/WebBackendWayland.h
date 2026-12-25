@@ -55,8 +55,8 @@ namespace KODI::WEB
  *
  * Where Kodi shows its own video on a display plane, the engine's video sinks hand the frames of
  * pages' video to the kodi-web-video socket. They are taken while a view holds Kodi's video layer
- * and attributed to that view, as the socket does not tell the views apart: a sink of another view
- * that connects meanwhile can take the plane.
+ * and handed to the observer as that view's, as the socket does not tell the views apart: a sink of
+ * another view that connects meanwhile can take the plane.
  */
 class CWebBackendWayland : public IWebBackend,
                            private IWebBackendObserver,
@@ -204,7 +204,6 @@ private:
 
   // implementation of ISettingCallback
   void OnSettingChanged(const std::shared_ptr<const CSetting>& setting) override;
-
   void OnVideoFrame(CVideoBuffer* frame, const WebVideoFormat& format);
   void OnVideoRect(const CRect& rect);
   void OnVideoClear();

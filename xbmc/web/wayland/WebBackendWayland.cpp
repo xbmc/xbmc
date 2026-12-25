@@ -472,14 +472,11 @@ bool CWebBackendWayland::HasCapability(WebCapability capability) const
   return false;
 }
 
-// the user's choice applies to the next grant, as it applies to the next video Kodi plays
+// whether the window system shows page video on its video layer, as the user chose, is the view
+// manager's to know
 bool CWebBackendWayland::VideoLayerChosen() const
 {
-#if defined(HAVE_GBM) && defined(HAS_GLES)
-  return m_videoLayer && VideoOnPlane() && m_abilities.videoToKodi;
-#else
-  return false;
-#endif
+  return m_videoLayer && m_abilities.videoToKodi;
 }
 
 KODI::WINDOWING::PageSource CWebBackendWayland::GetPageSource() const
@@ -712,13 +709,15 @@ void CWebBackendWayland::OnVideoFrame(CVideoBuffer* frame, const WebVideoFormat&
 
 void CWebBackendWayland::OnVideoRect(const CRect& rect)
 {
-  if (const WebViewId view = VideoLayerView(); view != INVALID_WEB_VIEW)
+  const WebViewId view = VideoLayerView();
+  if (view != INVALID_WEB_VIEW)
     m_observer->OnViewVideoRect(view, rect);
 }
 
 void CWebBackendWayland::OnVideoClear()
 {
-  if (const WebViewId view = VideoLayerView(); view != INVALID_WEB_VIEW)
+  const WebViewId view = VideoLayerView();
+  if (view != INVALID_WEB_VIEW)
     m_observer->OnViewVideoClear(view);
 }
 

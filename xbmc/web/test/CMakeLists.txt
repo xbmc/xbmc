@@ -6,6 +6,7 @@ set(SOURCES TestContentFilterLists.cpp
             TestWebChannel.cpp
             TestWebKeyRouter.cpp
             TestWebKeySystems.cpp
+            TestWebLayers.cpp
             TestWebMediaReports.cpp
             TestWebPageGeometry.cpp
             TestWebPointer.cpp

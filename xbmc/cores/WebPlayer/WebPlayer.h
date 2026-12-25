@@ -15,6 +15,7 @@
 #include "threads/CriticalSection.h"
 #include "utils/Geometry.h"
 #include "web/IWebKeyPolicy.h"
+#include "web/IWebPageVideo.h"
 #include "web/WebKeyRouter.h"
 #include "web/WebPageGeometry.h"
 #include "web/WebTypes.h"
@@ -28,7 +29,6 @@
 class CFileItem;
 class CGUIDialogProgress;
 class CProcessInfo;
-class CVideoBuffer;
 
 namespace KODI::WEB
 {
@@ -89,6 +89,7 @@ private:
   std::optional<CRect> PointerArea() const;
   void Start();
   void PlacePage();
+  void UpdateVideoInfo();
   void UpdateVisibility();
   void ShowView(bool shown);
   bool AwaitContentFilterLists(const std::vector<std::string>& lists);
@@ -106,6 +107,8 @@ private:
   mutable CCriticalSection m_pageSection;
   CSize m_pageSize;
   CRect m_pageRect;
+  //! what the stream information tells, on the render thread
+  std::optional<WebVideoPicture> m_videoPicture;
   std::string m_url;
   std::unique_ptr<CFileItem> m_item;
   CPlayerOptions m_options;

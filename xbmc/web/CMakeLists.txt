@@ -10,6 +10,7 @@ set(SOURCES WebApp.cpp
 
 set(HEADERS IWebBackend.h
             IWebKeyPolicy.h
+            IWebPageVideo.h
             IWebViewOwner.h
             WebApp.h
             WebCdm.h
@@ -27,6 +28,11 @@ set(HEADERS IWebBackend.h
 if(HAVE_LINUX_MEMFD)
   list(APPEND SOURCES WebChannelBody.cpp)
   list(APPEND HEADERS WebChannelBody.h)
+endif()
+
+if(TARGET ${APP_NAME_LC}::OpenGLES AND "gbm" IN_LIST CORE_PLATFORM_NAME_LC)
+  list(APPEND SOURCES WebPageVideo.cpp)
+  list(APPEND HEADERS WebPageVideo.h)
 endif()
 
 core_add_library(web)

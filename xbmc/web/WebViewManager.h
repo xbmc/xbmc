@@ -14,6 +14,7 @@
 #include "threads/Event.h"
 #include "utils/Geometry.h"
 #include "web/IWebBackend.h"
+#include "web/IWebPageVideo.h"
 #include "windowing/PageLayer.h"
 
 #include <functional>
@@ -50,6 +51,10 @@ public:
 
   //! May wait for Kodi's render thread, so the view manager calls it within none of its sections.
   virtual std::shared_ptr<WINDOWING::IPageLayer> Create(const WINDOWING::PageSource& source) = 0;
+
+  //! What shows a page's video on Kodi's video layer, where the caps say pageVideoOnVideoLayer;
+  //! nullptr elsewhere.
+  virtual std::shared_ptr<IWebPageVideo> CreatePageVideo() = 0;
 };
 
 /*!
@@ -157,17 +162,32 @@ public:
 
   /*!
    * \brief The owner offers Kodi's video layer to the video of the view's page, or takes the offer
-   * back. The view shown last, while it is shown, is granted the layer as long as its owner offers
-   * it, and the layer is withdrawn otherwise, see IWebBackend::SetViewVideoLayer(); the owner hears
-   * with IWebViewOwner::OnViewVideoLayer() when the page's video takes the layer and when it lets go
-   * of it. An owner offers the layer only while Kodi's own playback leaves it free: the player of a
-   * page view while it plays, the owner of an overlay view while Kodi's player has released its
-   * decoders.
+   * back. The player's view, see SetPlayerView(), once the backend created it, is granted the layer
+   * as long as its owner offers it, shown or not; else the view shown last, while it is shown, as
+   * long as its owner offers it;
+   * the layer is withdrawn otherwise, see IWebBackend::SetViewVideoLayer(). The page video
+   * of the window system shows the frames of the granted view (IWebPageLayers::CreatePageVideo()),
+   * whichever feature owns it. The owner hears with IWebViewOwner::OnViewVideoLayer() when the
+   * page's video goes to the layer, and when Kodi's own player may use the layer again once the
+   * grant was withdrawn. An owner offers the layer only while Kodi's own playback leaves it free:
+   * the web player while it plays, an HbbTV application while Kodi's player has released the
+   * channel's decoders.
    */
   void OfferVideoLayer(WebViewId view, bool offered);
 
+  //! The view whose page Kodi's active player plays; INVALID_WEB_VIEW for none. Forgotten when the
+  //! view goes.
+  void SetPlayerView(WebViewId view);
+
   //! How the video of the view's page reaches the screen now.
   WebMediaPath GetViewMediaPath(WebViewId view) const;
+
+  //! The pictures of the view's page video on Kodi's video layer; none while it shows none.
+  std::optional<WebVideoPicture> GetViewVideoPicture(WebViewId view) const;
+
+  //! Show the page video on Kodi's video layer, and let go of the layer after a withdrawal; done
+  //! for every frame Kodi renders.
+  void UpdatePageVideo();
 
   //! Hand the backend the Widevine CDM installed now, see IWebBackend::SetCdmDirectory(), which may
   //! wait for the engine to end; done when the backend starts, before it is known whether the
@@ -237,6 +257,7 @@ private:
   void FrameMove() override
   {
     PlacePageLayer();
+    UpdatePageVideo();
     UpdatePointerAreas();
   }
 
@@ -254,8 +275,17 @@ private:
       bool visible,
       const std::shared_ptr<WINDOWING::IPageLayer>& layer);
 
+  //! A page video whose grant was withdrawn, until it left Kodi's video layer
+  struct LeavingVideo
+  {
+    WebViewId view{INVALID_WEB_VIEW};
+    std::shared_ptr<IWebPageVideo> video;
+    bool held{false}; //!< the owner heard that the view's video goes to the layer
+  };
+
   std::shared_ptr<IWebBackend> Backend() const;
   std::shared_ptr<IWebViewOwner> OwnerOf(WebViewId view) const;
+  std::shared_ptr<IWebPageVideo> PageVideoOf(WebViewId view) const;
   void TakeKeySystems(WebViewId view, const std::vector<WebKeySystem>& keySystems);
   ReleasedView ReleaseView(WebViewId view);
   std::vector<std::pair<WebViewId, WebViewSetup>> TakeHeldViews(
@@ -286,11 +316,18 @@ private:
   //! Where m_pageLayer was placed last, on the render thread
   std::optional<CRect> m_pageRect;
   std::set<WebViewId> m_videoLayerOffers;
+  WebViewId m_playerView{INVALID_WEB_VIEW};
   //! The view whose page's video goes to the video layer, as the backend reported
   WebViewId m_videoLayerView{INVALID_WEB_VIEW};
   //! Orders the grants of the video layer, which are made outside m_critSection
   CCriticalSection m_videoLayerSection;
   WebViewId m_videoLayerGrant{INVALID_WEB_VIEW};
+  //! The page video of m_videoLayerGrant and those still leaving the layer; never called into
+  //! within the section
+  mutable CCriticalSection m_pageVideoSection;
+  std::shared_ptr<IWebPageVideo> m_pageVideo;
+  WebViewId m_pageVideoView{INVALID_WEB_VIEW};
+  std::vector<LeavingVideo> m_leavingVideos;
   std::set<WebViewId> m_createdViews;
   //! The running engine started with settings changed since, see OnEngineStale()
   bool m_engineStale{false};

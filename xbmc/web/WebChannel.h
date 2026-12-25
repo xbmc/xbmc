@@ -53,7 +53,7 @@ public:
  * by none; "id" of an "ev" is 0. The members of "b" are those of WebTypes.h, by the same names.
  *
  * Kodi to the engine:
- * - ev view.open: view, setup (WebViewSetup; placement "page" or "overlay", loadHeaders as
+ * - ev view.open: view, setup (WebViewSetup; loadHeaders as
  *   [{name, value}], documentStartScripts as [{source: body, allFrames}], contentFilters as
  *   [{name, rules: body}])
  * - ev view.close, view.show, view.hide: view

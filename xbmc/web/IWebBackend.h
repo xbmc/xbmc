@@ -101,12 +101,12 @@ public:
                                             uint64_t total) = 0;
 
   //! The video of the view's page goes to Kodi's video layer from now on, or no longer does, see
-  //! IWebBackend::SetViewVideoLayer(). Once it no longer does, Kodi's own player may use the layer.
+  //! IWebBackend::SetViewVideoLayer().
   virtual void OnViewVideoLayer(WebViewId view, bool held) = 0;
 
   /*!
-   * \brief A frame of the video of a WebPlacement::PAGE view's page is due on Kodi's video layer,
-   * which the view holds.
+   * \brief A frame of the video of the view's page is due on Kodi's video layer, which the view
+   * holds.
    * \param frame passed with a reference the observer releases
    */
   virtual void OnViewVideoFrame(WebViewId view,

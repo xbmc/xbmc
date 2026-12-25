@@ -13,6 +13,7 @@
 #include "addons/AddonManager.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPowerHandling.h"
+#include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
 #include "utils/Digest.h"
@@ -26,6 +27,10 @@
 #include "web/filters/ContentFilterLists.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
+
+#if defined(HAVE_GBM) && defined(HAS_GLES)
+#include "web/WebPageVideo.h"
+#endif
 
 #include <algorithm>
 #include <cstdint>
@@ -53,6 +58,15 @@ public:
   {
     CWinSystemBase* winSystem = CServiceBroker::GetWinSystem();
     return winSystem ? winSystem->CreatePageLayer(source) : nullptr;
+  }
+
+  std::shared_ptr<IWebPageVideo> CreatePageVideo() override
+  {
+#if defined(HAVE_GBM) && defined(HAS_GLES)
+    if (GetCaps().pageVideoOnVideoLayer)
+      return std::make_shared<CWebPageVideo>();
+#endif
+    return nullptr;
   }
 };
 
@@ -310,6 +324,7 @@ void CWebViewManager::Stop()
     m_visibleViews.clear();
     m_shownView = INVALID_WEB_VIEW;
     m_videoLayerOffers.clear();
+    m_playerView = INVALID_WEB_VIEW;
     m_videoLayerView = INVALID_WEB_VIEW;
     m_createdViews.clear();
     m_mediaStates.clear();
@@ -320,6 +335,20 @@ void CWebViewManager::Stop()
   }
   m_pointerAreas.clear();
   UpdateVideoLayer();
+
+  std::vector<std::shared_ptr<IWebPageVideo>> videos;
+  {
+    std::unique_lock lock(m_pageVideoSection);
+    if (m_pageVideo)
+      videos.push_back(std::move(m_pageVideo));
+    m_pageVideo.reset();
+    m_pageVideoView = INVALID_WEB_VIEW;
+    for (LeavingVideo& leaving : m_leavingVideos)
+      videos.push_back(std::move(leaving.video));
+    m_leavingVideos.clear();
+  }
+  for (const std::shared_ptr<IWebPageVideo>& video : videos)
+    video->Stop();
 
   if (backend)
     backend->Stop();
@@ -622,16 +651,31 @@ void CWebViewManager::OfferVideoLayer(WebViewId view, bool offered)
   UpdateVideoLayer();
 }
 
+void CWebViewManager::SetPlayerView(WebViewId view)
+{
+  {
+    std::unique_lock lock(m_critSection);
+    m_playerView = m_owners.contains(view) ? view : INVALID_WEB_VIEW;
+  }
+  UpdateVideoLayer();
+}
+
 void CWebViewManager::UpdateVideoLayer()
 {
   std::unique_lock grantLock(m_videoLayerSection);
   std::shared_ptr<IWebBackend> backend;
+  std::shared_ptr<IWebPageLayers> pageLayers;
   WebViewId granted = INVALID_WEB_VIEW;
+  WebViewId held = INVALID_WEB_VIEW;
   {
     std::unique_lock lock(m_critSection);
     backend = m_backend;
-    if (m_videoLayerOffers.contains(m_shownView))
+    pageLayers = m_pageLayers;
+    if (m_videoLayerOffers.contains(m_playerView) && m_createdViews.contains(m_playerView))
+      granted = m_playerView;
+    else if (m_videoLayerOffers.contains(m_shownView))
       granted = m_shownView;
+    held = m_videoLayerView;
   }
   if (!backend)
   {
@@ -643,7 +687,22 @@ void CWebViewManager::UpdateVideoLayer()
   if (granted == m_videoLayerGrant)
     return;
 
+  std::shared_ptr<IWebPageVideo> video;
+  if (granted != INVALID_WEB_VIEW)
+    video = pageLayers->CreatePageVideo();
+  if (!video)
+    granted = INVALID_WEB_VIEW;
+  if (granted == m_videoLayerGrant)
+    return;
+
   const WebViewId withdrawn = std::exchange(m_videoLayerGrant, granted);
+  {
+    std::unique_lock lock(m_pageVideoSection);
+    if (m_pageVideo)
+      m_leavingVideos.push_back({m_pageVideoView, std::move(m_pageVideo), m_pageVideoView == held});
+    m_pageVideo = std::move(video);
+    m_pageVideoView = granted;
+  }
   if (withdrawn != INVALID_WEB_VIEW)
   {
     CLog::Log(LOGDEBUG, "CWebViewManager: Kodi's video layer is withdrawn from view {}", withdrawn);
@@ -661,6 +720,72 @@ WebMediaPath CWebViewManager::GetViewMediaPath(WebViewId view) const
   std::unique_lock lock(m_critSection);
   return view != INVALID_WEB_VIEW && view == m_videoLayerView ? WebMediaPath::VIDEO_LAYER
                                                               : WebMediaPath::ENGINE;
+}
+
+std::optional<WebVideoPicture> CWebViewManager::GetViewVideoPicture(WebViewId view) const
+{
+  const std::shared_ptr<IWebPageVideo> video = PageVideoOf(view);
+  return video ? video->GetPicture() : std::nullopt;
+}
+
+void CWebViewManager::UpdatePageVideo()
+{
+  std::shared_ptr<IWebPageVideo> video;
+  WebViewId view = INVALID_WEB_VIEW;
+  std::vector<std::shared_ptr<IWebPageVideo>> leaving;
+  {
+    std::unique_lock lock(m_pageVideoSection);
+    video = m_pageVideo;
+    view = m_pageVideoView;
+    for (const LeavingVideo& left : m_leavingVideos)
+      leaving.push_back(left.video);
+  }
+
+  if (video)
+  {
+    CRect pageRect;
+    {
+      std::unique_lock lock(m_critSection);
+      if (view == m_shownView && m_pageRect)
+        pageRect = *m_pageRect;
+    }
+    float width = 0.0f;
+    float height = 0.0f;
+    GetViewSize(view, width, height);
+    video->FrameMove(pageRect, CSize(width, height));
+  }
+
+  std::set<const IWebPageVideo*> left;
+  for (const std::shared_ptr<IWebPageVideo>& leavingVideo : leaving)
+  {
+    leavingVideo->Stop();
+    if (leavingVideo->HasLeft())
+      left.insert(leavingVideo.get());
+  }
+  if (left.empty())
+    return;
+
+  std::vector<WebViewId> told;
+  {
+    std::unique_lock lock(m_pageVideoSection);
+    std::erase_if(m_leavingVideos,
+                  [&left, &told](const LeavingVideo& leavingVideo)
+                  {
+                    if (!left.contains(leavingVideo.video.get()))
+                      return false;
+                    if (leavingVideo.held)
+                      told.push_back(leavingVideo.view);
+                    return true;
+                  });
+  }
+  for (const WebViewId leftView : told)
+  {
+    const auto owner = OwnerOf(leftView);
+    if (!owner)
+      continue;
+    CLog::Log(LOGINFO, "CWebViewManager: the video of view {} left Kodi's video layer", leftView);
+    owner->OnViewVideoLayer(leftView, false);
+  }
 }
 
 bool CWebViewManager::GetViewSize(WebViewId view, float& width, float& height) const
@@ -854,11 +979,15 @@ void CWebViewManager::StopStaleEngine()
 
 void CWebViewManager::OnViewCreated(WebViewId view)
 {
+  bool player = false;
   {
     std::unique_lock lock(m_critSection);
     if (m_owners.contains(view))
       m_createdViews.insert(view);
+    player = view == m_playerView;
   }
+  if (player)
+    UpdateVideoLayer();
   if (const auto owner = OwnerOf(view))
     owner->OnViewCreated(view);
 }
@@ -1090,6 +1219,20 @@ void CWebViewManager::OnContentFilterListCompiling(const std::string& name,
 
 void CWebViewManager::OnViewVideoLayer(WebViewId view, bool held)
 {
+  // the owner of a view whose page video still leaves the layer hears it in UpdatePageVideo()
+  bool leaving = false;
+  if (!held)
+  {
+    std::unique_lock lock(m_pageVideoSection);
+    for (LeavingVideo& left : m_leavingVideos)
+    {
+      if (left.view != view)
+        continue;
+      left.held = true;
+      leaving = true;
+    }
+  }
+
   std::shared_ptr<IWebViewOwner> owner;
   {
     std::unique_lock lock(m_critSection);
@@ -1098,7 +1241,7 @@ void CWebViewManager::OnViewVideoLayer(WebViewId view, bool held)
     else if (!held && m_videoLayerView == view)
       m_videoLayerView = INVALID_WEB_VIEW;
     const auto it = m_owners.find(view);
-    if (it == m_owners.end())
+    if (it == m_owners.end() || leaving)
       return;
     owner = it->second;
   }
@@ -1112,22 +1255,28 @@ void CWebViewManager::OnViewVideoFrame(WebViewId view,
                                        CVideoBuffer* frame,
                                        const WebVideoFormat& format)
 {
-  if (const auto owner = OwnerOf(view))
-    owner->OnViewVideoFrame(view, frame, format);
+  if (const auto video = PageVideoOf(view))
+    video->AddFrame(frame, format);
   else
     frame->Release();
 }
 
 void CWebViewManager::OnViewVideoRect(WebViewId view, const CRect& rect)
 {
-  if (const auto owner = OwnerOf(view))
-    owner->OnViewVideoRect(view, rect);
+  if (const auto video = PageVideoOf(view))
+    video->SetVideoRect(rect);
 }
 
 void CWebViewManager::OnViewVideoClear(WebViewId view)
 {
-  if (const auto owner = OwnerOf(view))
-    owner->OnViewVideoClear(view);
+  if (const auto video = PageVideoOf(view))
+    video->Clear();
+}
+
+std::shared_ptr<IWebPageVideo> CWebViewManager::PageVideoOf(WebViewId view) const
+{
+  std::unique_lock lock(m_pageVideoSection);
+  return view != INVALID_WEB_VIEW && view == m_pageVideoView ? m_pageVideo : nullptr;
 }
 
 std::shared_ptr<IWebBackend> CWebViewManager::Backend() const
@@ -1161,6 +1310,8 @@ CWebViewManager::ReleasedView CWebViewManager::ReleaseView(WebViewId view)
     m_pageRect.reset();
   }
   m_videoLayerOffers.erase(view);
+  if (m_playerView == view)
+    m_playerView = INVALID_WEB_VIEW;
   if (m_videoLayerView == view)
     m_videoLayerView = INVALID_WEB_VIEW;
   m_createdViews.erase(view);

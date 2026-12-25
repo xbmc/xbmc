@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "utils/Geometry.h"
 #include "web/WebTypes.h"
 
@@ -78,20 +77,11 @@ public:
    */
   virtual CRect OnViewPageRect(WebViewId view) { return {}; }
 
-  //! See IWebBackendObserver::OnViewVideoLayer() and CWebViewManager::OfferVideoLayer().
+  /*!
+   * \brief The video of the view's page goes to Kodi's video layer from now on, or Kodi's own
+   * player may use the layer again, see CWebViewManager::OfferVideoLayer().
+   */
   virtual void OnViewVideoLayer(WebViewId view, bool held) {}
-
-  //! See IWebBackendObserver::OnViewVideoFrame(); the owner releases the frame.
-  virtual void OnViewVideoFrame(WebViewId view, CVideoBuffer* frame, const WebVideoFormat& format)
-  {
-    frame->Release();
-  }
-
-  //! See IWebBackendObserver::OnViewVideoRect().
-  virtual void OnViewVideoRect(WebViewId view, const CRect& rect) {}
-
-  //! See IWebBackendObserver::OnViewVideoClear().
-  virtual void OnViewVideoClear(WebViewId view) {}
 };
 
 } // namespace KODI::WEB

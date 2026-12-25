@@ -16,8 +16,6 @@
 #include <optional>
 #include <string>
 
-class CVideoBuffer;
-
 namespace KODI::WEB
 {
 

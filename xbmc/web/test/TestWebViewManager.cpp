@@ -71,19 +71,9 @@ public:
   {
     m_videoLayer.emplace_back(view, held);
   }
-  void OnViewVideoFrame(WebViewId view, CVideoBuffer* frame, const WebVideoFormat& format) override
-  {
-    m_videoFrames.push_back(view);
-    frame->Release();
-  }
-  void OnViewVideoRect(WebViewId view, const CRect& rect) override { m_videoRect = rect; }
-  void OnViewVideoClear(WebViewId view) override { ++m_videoClears; }
 
   WebKeyTarget m_keyTarget{WebKeyTarget::HOLD};
   std::vector<std::pair<WebViewId, bool>> m_videoLayer;
-  std::vector<WebViewId> m_videoFrames;
-  CRect m_videoRect;
-  int m_videoClears{0};
   std::optional<CRect> m_area;
   CRect m_pageRect;
   std::vector<WebViewId> m_created;
@@ -965,8 +955,10 @@ TEST_F(TestWebViewManager, GrantsTheVideoLayerToTheShownViewWhileItsOwnerOffersI
   m_manager.OfferVideoLayer(view, false);
   EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{view, true}, {view, false}}));
   m_backend->m_observer->OnViewVideoLayer(view, false);
-  EXPECT_EQ(m_owner->m_videoLayer, (Grants{{view, true}, {view, false}}));
   EXPECT_EQ(m_manager.GetViewMediaPath(view), WebMediaPath::ENGINE);
+  EXPECT_EQ(m_owner->m_videoLayer, (Grants{{view, true}}));
+  m_manager.UpdatePageVideo();
+  EXPECT_EQ(m_owner->m_videoLayer, (Grants{{view, true}, {view, false}}));
 
   m_manager.OfferVideoLayer(view, true);
   m_manager.SetViewVisible(view, false);
@@ -1197,24 +1189,268 @@ TEST_F(TestWebViewManager, WithdrawsTheVideoLayerWhereTheNewEngineCannotServeIt)
   EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{view, true}, {view, false}}));
 }
 
-TEST_F(TestWebViewManager, HandsThePageVideoOfAViewToItsOwner)
+TEST_F(TestWebViewManager, ShowsTheVideoOfTheGrantedViewInThePageVideoWhateverItsOwner)
 {
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
   const auto pool = std::make_shared<CTestFramePool>();
+  const WebViewId other = m_manager.OpenView(WebViewSetup(), std::make_shared<CFakeOwner>());
   const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
   const CRect rect(10.0f, 20.0f, 330.0f, 200.0f);
 
+  m_backend->m_observer->OnViewVideoFrame(view, pool->Get(), WebVideoFormat());
+  EXPECT_EQ(pool->m_returned, 1);
+  EXPECT_TRUE(m_pageLayers->m_videos.empty());
+
+  m_manager.OfferVideoLayer(view, true);
+  m_manager.SetViewVisible(view, true);
+  ASSERT_EQ(m_pageLayers->m_videos.size(), 1U);
+  const std::shared_ptr<CFakePageVideo> video = m_pageLayers->m_videos.front();
   m_backend->m_observer->OnViewVideoRect(view, rect);
   m_backend->m_observer->OnViewVideoFrame(view, pool->Get(), WebVideoFormat());
+  m_backend->m_observer->OnViewVideoFrame(other, pool->Get(), WebVideoFormat());
   m_backend->m_observer->OnViewVideoClear(view);
-  EXPECT_EQ(m_owner->m_videoRect, rect);
-  EXPECT_EQ(m_owner->m_videoFrames, std::vector<WebViewId>{view});
-  EXPECT_EQ(m_owner->m_videoClears, 1);
-  EXPECT_EQ(pool->m_returned, 1);
+  EXPECT_EQ(video->m_videoRect, rect);
+  EXPECT_EQ(video->m_frames, 1);
+  EXPECT_EQ(video->m_clears, 1);
+  EXPECT_EQ(pool->m_returned, 3);
+  EXPECT_EQ(m_manager.GetViewVideoPicture(view), (WebVideoPicture{640, 360, 16.0f / 9.0f}));
+  EXPECT_EQ(m_manager.GetViewVideoPicture(other), std::nullopt);
 
   m_manager.CloseView(view);
   m_backend->m_observer->OnViewVideoFrame(view, pool->Get(), WebVideoFormat());
-  EXPECT_EQ(m_owner->m_videoFrames.size(), 1U);
-  EXPECT_EQ(pool->m_returned, 2);
+  EXPECT_EQ(video->m_frames, 1);
+  EXPECT_EQ(pool->m_returned, 4);
+  EXPECT_EQ(m_manager.GetViewVideoPicture(view), std::nullopt);
+}
+
+// the page's video fills the rectangle the page reports through where the page is shown
+TEST_F(TestWebViewManager, PlacesThePageVideoWhereThePageIs)
+{
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+  const CRect pillarbox(240.0f, 0.0f, 1680.0f, 1080.0f);
+  m_owner->m_pageRect = pillarbox;
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.OfferVideoLayer(view, true);
+  m_manager.SetViewVisible(view, true);
+  ASSERT_EQ(m_pageLayers->m_videos.size(), 1U);
+
+  m_manager.PlacePageLayer();
+  m_manager.UpdatePageVideo();
+  EXPECT_EQ(m_pageLayers->m_videos.front()->m_pageRect, pillarbox);
+  EXPECT_EQ(m_pageLayers->m_videos.front()->m_pageSize, CSize(1920.0f, 1080.0f));
+}
+
+// Kodi's own player takes the layer back only once the page flip that disabled the page video's
+// plane dropped its bridge
+TEST_F(TestWebViewManager, TellsTheOwnerOnceThePageVideoLeftTheLayer)
+{
+  using Grants = std::vector<std::pair<WebViewId, bool>>;
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.OfferVideoLayer(view, true);
+  m_manager.SetViewVisible(view, true);
+  m_backend->m_observer->OnViewVideoLayer(view, true);
+  ASSERT_EQ(m_pageLayers->m_videos.size(), 1U);
+  const std::shared_ptr<CFakePageVideo> video = m_pageLayers->m_videos.front();
+  video->m_left = false;
+
+  m_manager.OfferVideoLayer(view, false);
+  m_backend->m_observer->OnViewVideoLayer(view, false);
+  m_manager.UpdatePageVideo();
+  EXPECT_TRUE(video->m_stopped);
+  EXPECT_EQ(m_owner->m_videoLayer, (Grants{{view, true}}));
+
+  m_manager.OfferVideoLayer(view, true);
+  ASSERT_EQ(m_pageLayers->m_videos.size(), 2U);
+  EXPECT_FALSE(m_pageLayers->m_videos.back()->m_stopped);
+
+  video->m_left = true;
+  m_manager.UpdatePageVideo();
+  EXPECT_EQ(m_owner->m_videoLayer, (Grants{{view, true}, {view, false}}));
+  m_manager.UpdatePageVideo();
+  EXPECT_EQ(m_owner->m_videoLayer.size(), 2U);
+}
+
+// a title that starts while the web app is behind Home
+TEST_F(TestWebViewManager, KeepsTheVideoLayerOfThePlayerViewWhileItIsHidden)
+{
+  using Grants = std::vector<std::pair<WebViewId, bool>>;
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+  m_backend->m_createViews = true;
+  const auto pool = std::make_shared<CTestFramePool>();
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.SetPlayerView(view);
+  m_manager.OfferVideoLayer(view, true);
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{view, true}}));
+
+  m_manager.SetViewVisible(view, true);
+  m_manager.SetViewVisible(view, false);
+  m_backend->m_observer->OnViewVideoFrame(view, pool->Get(), WebVideoFormat());
+  m_manager.SetViewVisible(view, true);
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{view, true}}));
+  ASSERT_EQ(m_pageLayers->m_videos.size(), 1U);
+  EXPECT_EQ(m_pageLayers->m_videos.front()->m_frames, 1);
+
+  m_manager.SetViewVisible(view, false);
+  m_manager.OfferVideoLayer(view, false);
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{view, true}, {view, false}}));
+  m_manager.OfferVideoLayer(view, true);
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{view, true}, {view, false}, {view, true}}));
+  m_manager.CloseView(view);
+  EXPECT_EQ(m_backend->m_videoLayerGrants,
+            (Grants{{view, true}, {view, false}, {view, true}, {view, false}}));
+}
+
+TEST_F(TestWebViewManager, GrantsTheVideoLayerToTheViewSetAsThePlayerView)
+{
+  using Grants = std::vector<std::pair<WebViewId, bool>>;
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+  m_backend->m_createViews = true;
+  const WebViewId first = m_manager.OpenView(WebViewSetup(), m_owner);
+  const WebViewId second = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.OfferVideoLayer(first, true);
+  m_manager.OfferVideoLayer(second, true);
+  m_manager.SetPlayerView(first);
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{first, true}}));
+
+  m_manager.SetPlayerView(second);
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{first, true}, {first, false}, {second, true}}));
+  m_manager.SetPlayerView(INVALID_WEB_VIEW);
+  EXPECT_EQ(m_backend->m_videoLayerGrants,
+            (Grants{{first, true}, {first, false}, {second, true}, {second, false}}));
+}
+
+// a player view opened but not yet created
+TEST_F(TestWebViewManager, GrantsThePlayerViewTheVideoLayerOnceTheBackendCreatedIt)
+{
+  using Grants = std::vector<std::pair<WebViewId, bool>>;
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.SetPlayerView(view);
+  m_manager.OfferVideoLayer(view, true);
+  EXPECT_TRUE(m_backend->m_videoLayerGrants.empty());
+
+  m_backend->m_observer->OnViewCreated(view);
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{view, true}}));
+}
+
+// the backend opens a view waiting for its storage profile to clear only once the data is gone,
+// and drops a grant for a view it has not opened
+TEST_F(TestWebViewManager, GrantsAPlayerViewWaitingForItsStorageProfileOnceItIsCreated)
+{
+  using Grants = std::vector<std::pair<WebViewId, bool>>;
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+  WebViewSetup setup;
+  setup.storageProfile = "webapp.test";
+  m_manager.ClearStorage("webapp.test");
+  const WebViewId view = m_manager.OpenView(setup, m_owner);
+  m_manager.SetPlayerView(view);
+  m_manager.OfferVideoLayer(view, true);
+  EXPECT_FALSE(m_backend->m_opened.contains(view));
+  EXPECT_TRUE(m_backend->m_videoLayerGrants.empty());
+
+  m_backend->m_createViews = true;
+  m_backend->m_observer->OnStorageCleared("webapp.test");
+  ASSERT_TRUE(m_backend->m_opened.contains(view));
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{view, true}}));
+}
+
+// An HbbTV application of a web app hides itself in the web player's view: its video keeps the
+// layer and shows where the renderer places it
+TEST_F(TestWebViewManager, KeepsTheVideoLayerOfAPlayerViewItsPageHides)
+{
+  using Grants = std::vector<std::pair<WebViewId, bool>>;
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+  m_backend->m_createViews = true;
+  m_owner->m_pageRect = CRect(240.0f, 0.0f, 1680.0f, 1080.0f);
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.SetPlayerView(view);
+  m_manager.OfferVideoLayer(view, true);
+  m_manager.SetViewVisible(view, true);
+  m_manager.PlacePageLayer();
+  m_manager.UpdatePageVideo();
+  ASSERT_EQ(m_pageLayers->m_videos.size(), 1U);
+  const std::shared_ptr<CFakePageVideo> video = m_pageLayers->m_videos.front();
+  EXPECT_EQ(video->m_pageRect, m_owner->m_pageRect);
+
+  m_manager.SetViewVisible(view, false);
+  m_manager.UpdatePageVideo();
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{view, true}}));
+  EXPECT_FALSE(video->m_stopped);
+  EXPECT_TRUE(video->m_pageRect.IsEmpty());
+}
+
+// live TV: an HbbTV application's view is no player's, so its hidden view loses the layer
+TEST_F(TestWebViewManager, WithdrawsTheVideoLayerFromAHiddenViewThatIsNoPlayerView)
+{
+  using Grants = std::vector<std::pair<WebViewId, bool>>;
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+  m_backend->m_createViews = true;
+  const WebViewId app = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.OfferVideoLayer(app, true);
+  m_manager.SetViewVisible(app, true);
+  m_manager.SetViewVisible(app, false);
+  EXPECT_EQ(m_backend->m_videoLayerGrants, (Grants{{app, true}, {app, false}}));
+
+  const WebViewId player = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.SetPlayerView(player);
+  m_manager.SetViewVisible(app, true);
+  m_manager.SetViewVisible(app, false);
+  EXPECT_EQ(m_backend->m_videoLayerGrants,
+            (Grants{{app, true}, {app, false}, {app, true}, {app, false}}));
+}
+
+// A window system states in its capabilities what its window has, from the window's creation on:
+// a page with a video fares as they say and no other way, also after Home and back
+TEST_F(TestWebViewManager, ShowsAPageAndItsVideoAsTheCapabilitiesOfTheWindowSay)
+{
+  using namespace KODI::WINDOWING;
+  using Grants = std::vector<std::pair<WebViewId, bool>>;
+  struct Row
+  {
+    PageLayerCaps caps;
+    PageSource source;
+    bool shows;
+    bool grants;
+  };
+  const PageSource buffers{{}, {PageBufferKind::DMA_BUF}};
+  const PageSource nativeView{NativeViewKind::ANDROID_VIEW, {}};
+  const std::vector<Row> rows = {
+      {{{}, {PageBufferKind::DMA_BUF}, true, true}, buffers, true, true},
+      {{{}, {PageBufferKind::DMA_BUF}, false, false}, buffers, true, false},
+      {{{NativeViewKind::ANDROID_VIEW}, {}, false, false, TopLayerKind::OPENGL},
+       nativeView,
+       true,
+       false},
+      {{}, buffers, false, false}};
+  m_backend->m_capabilities.insert(WebCapability::VIDEO_LAYER);
+  const auto pool = std::make_shared<CTestFramePool>();
+
+  for (const Row& row : rows)
+  {
+    m_pageLayers->m_caps = row.caps;
+    m_backend->m_pageSource = row.source;
+    m_backend->m_videoLayerGrants.clear();
+    m_pageLayers->m_videos.clear();
+
+    const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+    EXPECT_EQ(view != INVALID_WEB_VIEW, row.shows);
+    m_manager.OfferVideoLayer(view, true);
+    for (int show = 0; show < 2; ++show)
+    {
+      m_manager.SetViewVisible(view, true);
+      EXPECT_EQ(m_backend->m_visible[view], row.shows);
+      m_backend->m_observer->OnViewVideoFrame(view, pool->Get(), WebVideoFormat());
+      m_manager.SetViewVisible(view, false);
+    }
+
+    const Grants granted = {{view, true}, {view, false}, {view, true}, {view, false}};
+    EXPECT_EQ(m_backend->m_videoLayerGrants, row.grants ? granted : Grants());
+    ASSERT_EQ(m_pageLayers->m_videos.size(), row.grants ? 2U : 0U);
+    for (const auto& video : m_pageLayers->m_videos)
+      EXPECT_EQ(video->m_frames, 1);
+    m_manager.CloseView(view);
+  }
 }
 
 TEST(TestWebStorageProfileKey, DiffersBetweenNamesAndKodiProfiles)
