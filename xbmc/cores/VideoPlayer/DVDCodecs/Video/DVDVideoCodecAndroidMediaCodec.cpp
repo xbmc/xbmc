@@ -42,6 +42,7 @@
 #include <cassert>
 #include <memory>
 #include <mutex>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -80,6 +81,51 @@ enum MEDIACODEC_STATES
   MEDIACODEC_STATE_STOPPED
 };
 
+namespace
+{
+int GetTransparentLayoutFormat(std::string_view mime,
+                               const CDVDStreamInfo& hints,
+                               int outputColorTransfer)
+{
+  // Dolby Vision videos can also be decoded as their base layer
+  if (mime == "video/dolby-vision")
+    return CSettings::VIDEOPLAYER_TRANSPARENT_LAYOUT_DOLBY_VISION;
+
+  switch (hints.colorTransferCharacteristic)
+  {
+    case AVCOL_TRC_SMPTE2084:
+      return CSettings::VIDEOPLAYER_TRANSPARENT_LAYOUT_HDR10;
+    case AVCOL_TRC_ARIB_STD_B67:
+      return CSettings::VIDEOPLAYER_TRANSPARENT_LAYOUT_HLG;
+    case AVCOL_TRC_RESERVED0:
+    case AVCOL_TRC_UNSPECIFIED:
+      // The demuxer also detects HDR10 by its static metadata
+      if (hints.hdrType == StreamHdrType::HDR_TYPE_HDR10 ||
+          hints.hdrType == StreamHdrType::HDR_TYPE_HDR10PLUS)
+        return CSettings::VIDEOPLAYER_TRANSPARENT_LAYOUT_HDR10;
+      // Streams from add-ons can come without a transfer function, but the decoder knows it
+      if (outputColorTransfer == CJNIMediaFormat::COLOR_TRANSFER_ST2084)
+        return CSettings::VIDEOPLAYER_TRANSPARENT_LAYOUT_HDR10;
+      if (outputColorTransfer == CJNIMediaFormat::COLOR_TRANSFER_HLG)
+        return CSettings::VIDEOPLAYER_TRANSPARENT_LAYOUT_HLG;
+      [[fallthrough]];
+    default:
+      return CSettings::VIDEOPLAYER_TRANSPARENT_LAYOUT_SDR;
+  }
+}
+
+bool IsTransparentLayoutSelected(std::string_view mime,
+                                 const CDVDStreamInfo& hints,
+                                 int outputColorTransfer)
+{
+  const auto formats = std::dynamic_pointer_cast<const CSettingList>(
+      CServiceBroker::GetSettingsComponent()->GetSettings()->GetSetting(
+          CSettings::SETTING_VIDEOPLAYER_TRANSPARENTVIDEOLAYOUT));
+  return CSettingUtils::FindIntInList(formats,
+                                      GetTransparentLayoutFormat(mime, hints, outputColorTransfer));
+}
+} // namespace
+
 /*****************************************************************************/
 /*****************************************************************************/
 class CDVDMediaCodecOnFrameAvailable : public CEvent,
@@ -113,13 +159,15 @@ void CMediaCodecVideoBuffer::Set(int bufferId,
                                  int textureId,
                                  std::shared_ptr<CJNISurfaceTexture> surfacetexture,
                                  std::shared_ptr<CDVDMediaCodecOnFrameAvailable> frameready,
-                                 std::shared_ptr<jni::CJNIXBMCVideoView> videoview)
+                                 std::shared_ptr<jni::CJNIXBMCVideoView> videoview,
+                                 bool isLayoutTransparent)
 {
   m_bufferId = bufferId;
   m_textureId = textureId;
   m_surfacetexture = std::move(surfacetexture);
   m_frameready = std::move(frameready);
   m_videoview = std::move(videoview);
+  m_isLayoutTransparent = isLayoutTransparent;
 }
 
 bool CMediaCodecVideoBuffer::WaitForFrame(int millis)
@@ -966,6 +1014,7 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
   m_videoBufferPool = std::make_shared<CMediaCodecVideoBufferPool>(m_codec);
 
   UpdateFpsDuration();
+  m_isLayoutTransparent = IsTransparentLayoutSelected(m_mime, m_hints, m_outputColorTransfer);
 
   return true;
 
@@ -1360,6 +1409,7 @@ bool CDVDVideoCodecAndroidMediaCodec::Reconfigure(CDVDStreamInfo &hints)
   {
     CLog::Log(LOGDEBUG, "CDVDVideoCodecAndroidMediaCodec::Reconfigure: true");
     m_hints = hints;
+    m_isLayoutTransparent = IsTransparentLayoutSelected(m_mime, m_hints, m_outputColorTransfer);
     return true;
   }
   CLog::Log(LOGDEBUG, "CDVDVideoCodecAndroidMediaCodec::Reconfigure: false");
@@ -1889,7 +1939,9 @@ int CDVDVideoCodecAndroidMediaCodec::GetOutputPicture(void)
       m_videobuffer.videoBuffer->Release();
 
     m_videobuffer.videoBuffer = m_videoBufferPool->Get();
-    static_cast<CMediaCodecVideoBuffer*>(m_videobuffer.videoBuffer)->Set(index, m_textureId,  m_surfaceTexture, m_frameAvailable, m_jnivideoview);
+    static_cast<CMediaCodecVideoBuffer*>(m_videobuffer.videoBuffer)
+        ->Set(index, m_textureId, m_surfaceTexture, m_frameAvailable, m_jnivideoview,
+              m_isLayoutTransparent);
 
     rtn = 1;
   }
@@ -1912,6 +1964,7 @@ void CDVDVideoCodecAndroidMediaCodec::ConfigureOutputFormat(CJNIMediaFormat& med
   int crop_bottom = 0;
   int disp_width = 0;
   int disp_height = 0;
+  int colorTransfer{0};
 
   if (mediaformat.containsKey(CJNIMediaFormat::KEY_WIDTH))
     width = mediaformat.getInteger(CJNIMediaFormat::KEY_WIDTH);
@@ -1943,6 +1996,8 @@ void CDVDVideoCodecAndroidMediaCodec::ConfigureOutputFormat(CJNIMediaFormat& med
     disp_width = mediaformat.getInteger("display-width");
   if (mediaformat.containsKey("display-height"))
     disp_height = mediaformat.getInteger("display-height");
+  if (mediaformat.containsKey(CJNIMediaFormat::KEY_COLOR_TRANSFER))
+    colorTransfer = mediaformat.getInteger(CJNIMediaFormat::KEY_COLOR_TRANSFER);
 
   if (!crop_right)
     crop_right = width-1;
@@ -1997,6 +2052,12 @@ void CDVDVideoCodecAndroidMediaCodec::ConfigureOutputFormat(CJNIMediaFormat& med
   m_videobuffer.color_space = m_hints.colorSpace;
   m_videobuffer.color_primaries = m_hints.colorPrimaries;
   m_videobuffer.color_transfer = m_hints.colorTransferCharacteristic;
+
+  if (colorTransfer != m_outputColorTransfer)
+  {
+    m_outputColorTransfer = colorTransfer;
+    m_isLayoutTransparent = IsTransparentLayoutSelected(m_mime, m_hints, m_outputColorTransfer);
+  }
 }
 
 void CDVDVideoCodecAndroidMediaCodec::CallbackInitSurfaceTexture(void *userdata)
