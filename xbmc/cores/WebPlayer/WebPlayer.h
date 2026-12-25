@@ -76,6 +76,9 @@ public:
   //! What the media of the page hold, as reported since the play started
   WebMediaState GetPageMedia() const { return m_media.GetReported(); }
 
+  //! The page's video showed pictures on Kodi's video layer at the last frame; on any thread
+  bool ShowsPageVideo() const;
+
   //! Ask the engine to pause or resume the page's media, on the application thread; false if the
   //! play has no view or the engine has no such request, see IWebBackend::SetViewMediaPaused()
   bool RequestPageMediaPaused(bool paused);
@@ -127,6 +130,7 @@ private:
   CRect m_pageRect;
   //! what the stream information tells, on the render thread
   std::optional<WebVideoPicture> m_videoPicture;
+  std::atomic<bool> m_showsPageVideo{false};
   std::string m_url;
   std::unique_ptr<CFileItem> m_item;
   CPlayerOptions m_options;

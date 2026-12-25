@@ -392,6 +392,16 @@ constexpr std::array<InfoMap, 7> integer_bools = {{
 ///     @return **True** if the player has a video file.
 ///     <p>
 ///   }
+///   \table_row3{   <b>`Player.HasWebVideo`</b>,
+///                  \anchor Player_HasWebVideo
+///                  _boolean_,
+///     @return **True** while the page of a web app shows its video on Kodi's video layer\, where
+///     a videowindow control shows it\, as it shows the video of
+///     \link Player_HasVideo `Player.HasVideo`\endlink.
+///     <p><hr>
+///     @skinning_v23 **[New Boolean Condition]** \link Player_HasWebVideo `Player.HasWebVideo`\endlink
+///     <p>
+///   }
 ///   \table_row3{   <b>`Player.Paused`</b>,
 ///                  \anchor Player_Paused
 ///                  _boolean_,
@@ -880,10 +890,11 @@ constexpr std::array<InfoMap, 7> integer_bools = {{
 ///     <p>
 ///   }
 // clang-format off
-constexpr std::array<InfoMap, 62> player_labels = {{
+constexpr std::array<InfoMap, 63> player_labels = {{
     {"hasmedia",              PLAYER_HAS_MEDIA},
     {"hasaudio",              PLAYER_HAS_AUDIO},
     {"hasvideo",              PLAYER_HAS_VIDEO},
+    {"haswebvideo",           PLAYER_HAS_WEB_VIDEO},
     {"hasgame",               PLAYER_HAS_GAME},
     {"isexternal",            PLAYER_IS_EXTERNAL},
     {"isremote",              PLAYER_IS_REMOTE},

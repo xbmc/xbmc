@@ -355,6 +355,7 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
     m_pageRect = CRect();
   }
   m_videoPicture.reset();
+  m_showsPageVideo = false;
   m_keyRouter.Reset();
 
   CVideoSettings videoSettings;
@@ -430,6 +431,7 @@ bool CWebPlayer::CloseFile(bool reopen)
   playLock.unlock();
 
   CServiceBroker::GetWinSystem()->UnregisterRenderLoop(this);
+  m_showsPageVideo = false;
   m_visibility.End();
   const bool wasPlaying = m_playing.exchange(false);
   m_media.Reset();
@@ -515,6 +517,11 @@ bool CWebPlayer::OnAction(const CAction& action)
   }
 }
 
+bool CWebPlayer::ShowsPageVideo() const
+{
+  return m_showsPageVideo;
+}
+
 bool CWebPlayer::RequestPageMediaPaused(bool paused)
 {
   return m_manager && m_view != INVALID_WEB_VIEW && m_manager->SetViewMediaPaused(m_view, paused);
@@ -539,6 +546,7 @@ void CWebPlayer::UpdateVideoInfo()
     return;
 
   m_videoPicture = picture;
+  m_showsPageVideo = picture.has_value();
   if (!picture)
   {
     m_processInfo->ResetVideoCodecInfo();

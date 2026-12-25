@@ -1299,6 +1299,17 @@ std::optional<WEB::WebMediaState> CApplicationPlayer::GetWebPageMedia() const
   return {};
 }
 
+bool CApplicationPlayer::IsShowingWebPageVideo() const
+{
+#if defined(HAS_WEB_BACKEND)
+  const std::shared_ptr<const IPlayer> player = GetInternal();
+  const auto* web = dynamic_cast<const WEB::CWebPlayer*>(player.get());
+  if (web && web->IsPlaying())
+    return web->ShowsPageVideo();
+#endif
+  return false;
+}
+
 bool CApplicationPlayer::RequestWebPagePaused(bool paused)
 {
 #if defined(HAS_WEB_BACKEND)
