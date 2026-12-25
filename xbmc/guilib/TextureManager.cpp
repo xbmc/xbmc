@@ -434,6 +434,12 @@ const CTextureArray& CGUITextureManager::Load(const std::string& strTextureName,
 
     file.Close();
 
+    if (pMap->IsEmpty())
+    {
+      delete pMap;
+      return emptyTexture;
+    }
+
     std::unique_lock lockTextures(m_section);
     m_vecTextures.push_back(pMap);
     return pMap->GetTexture();
