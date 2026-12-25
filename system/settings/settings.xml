@@ -269,6 +269,27 @@
             <hidevalue>false</hidevalue>
           </control>
         </setting>
+        <setting id="videoplayer.transparentvideolayout" type="list[integer]" label="39222" help="39223">
+          <requirement>HAS_MEDIACODEC</requirement>
+          <level>3</level>
+          <default></default>
+          <dependencies>
+            <dependency type="enable" setting="videoplayer.usemediacodecsurface" operator="is">true</dependency>
+          </dependencies>
+          <constraints>
+            <options>
+              <option label="39224">0</option> <!-- SDR -->
+              <option label="39225">1</option> <!-- HDR10 / HDR10+ -->
+              <option label="39226">2</option> <!-- HLG -->
+              <option label="39200">3</option> <!-- Dolby Vision -->
+            </options>
+            <delimiter>,</delimiter>
+          </constraints>
+          <control type="list" format="string">
+            <multiselect>true</multiselect>
+            <hidevalue>false</hidevalue>
+          </control>
+        </setting>
         <setting id="videoplayer.dovizerolevel5" type="boolean" label="39209" help="39210">
           <requirement><!-- Android and webOS use CBitstreamConverter -->
             <or>

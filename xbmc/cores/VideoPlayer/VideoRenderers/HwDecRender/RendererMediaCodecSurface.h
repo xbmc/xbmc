@@ -10,6 +10,8 @@
 
 #include "cores/VideoPlayer/VideoRenderers/BaseRenderer.h"
 
+#include <optional>
+
 class CMediaCodecVideoBuffer;
 
 class CRendererMediaCodecSurface : public CBaseRenderer
@@ -41,11 +43,14 @@ public:
 
 private:
   void Reset();
+  void SetLayoutTransparent(bool transparent);
   void ReleaseVideoBuffer(int idx, bool render);
 
   bool m_bConfigured = false;
   CRect m_surfDestRect;
   int m_lastIndex = -1;
+  // Without a value until it's set, because the last renderer's layout stays
+  std::optional<bool> m_isLayoutTransparent;
 
   struct BUFFER
   {
