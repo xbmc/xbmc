@@ -47,6 +47,7 @@ set(SOURCES ActorProtocol.cpp
             Observer.cpp
             POUtils.cpp
             PlayerUtils.cpp
+            RandomToken.cpp
             RecentlyAddedJob.cpp
             RegExp.cpp
             RingBuffer.cpp
@@ -156,6 +157,7 @@ set(HEADERS ActorProtocol.h
             PlaceholderPaths.h
             PlayerUtils.h
             ProgressJob.h
+            RandomToken.h
             RecentlyAddedJob.h
             RegExp.h
             RingBuffer.h
