@@ -1650,8 +1650,16 @@ bool CUtil::SupportsWriteFileOperations(const std::string& strPath)
 
 bool CUtil::SupportsDeleteAndRename(const std::string& path)
 {
+  std::vector<std::string> paths;
+  if (URIUtils::IsStack(path))
+    return CStackDirectory::GetPaths(path, paths) &&
+           std::ranges::all_of(paths, SupportsDeleteAndRename);
+  if (URIUtils::IsMultiPath(path))
+    return CMultiPathDirectory::GetPaths(path, paths) &&
+           std::ranges::any_of(paths, SupportsDeleteAndRename);
+
   // A blank path would pass for a local one, and be the root folder when deleted
-  return !path.empty() && SupportsWriteFileOperations(path);
+  return !path.empty() && !CURL(path).HasParentInHostname() && SupportsWriteFileOperations(path);
 }
 
 bool CUtil::SupportsReadFileOperations(const std::string& strPath)
