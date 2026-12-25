@@ -82,6 +82,10 @@ public:
     return WebKeyTarget::HOLD;
   }
   void OnViewKeyHeld(WebViewId view) override { m_calls.push_back(fmt::format("held {}", view)); }
+  void OnStorageCleared(const std::string& profile) override
+  {
+    m_calls.push_back(fmt::format("cleared {}", profile));
+  }
 
   CWebChannel* m_channel{nullptr};
   std::string m_pageAnswer;
@@ -170,6 +174,9 @@ const std::vector<OutgoingCase> OUTGOING = {
          "viewportWidth":0,"viewportHeight":0,"documentStartScripts":[],"transparent":false,
          "pageRequestPrompt":"","ownedSchemes":[],"documentRequests":false}}})",
      {}},
+    {[](CWebChannel& channel) { channel.ClearStorage("webapp.test"); },
+     R"({"v":1,"k":"ev","id":0,"op":"profile.clear","b":{"profile":"webapp.test"}})",
+     {}},
     {[](CWebChannel& channel) { channel.CloseView(3); },
      R"({"v":1,"k":"ev","id":0,"op":"view.close","b":{"view":3}})",
      {}},
@@ -252,6 +259,10 @@ const std::vector<IncomingCase> INCOMING = {
      "key 3 -5 28 13 1 13 false true false",
      R"({"v":1,"k":"rep","id":10,"op":"input.key","b":{"view":3,"target":"hold"}})"},
     {R"({"v":1,"k":"ev","id":0,"op":"input.held","b":{"view":3}})", {}, "held 3", ""},
+    {R"({"v":1,"k":"ev","id":0,"op":"profile.cleared","b":{"profile":"webapp.test"}})",
+     {},
+     "cleared webapp.test",
+     ""},
 };
 
 const std::vector<std::string> INVALID = {

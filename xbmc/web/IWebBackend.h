@@ -58,6 +58,9 @@ public:
 
   //! The key kept for WebKeyTarget::HOLD is still down after KODI::KEYBOARD::KEY_HOLD_TRESHOLD.
   virtual void OnViewKeyHeld(WebViewId view) = 0;
+
+  //! The storage of the profile is discarded, see IWebBackend::ClearStorage().
+  virtual void OnStorageCleared(const std::string& profile) = 0;
 };
 
 /*!
@@ -138,6 +141,15 @@ public:
   virtual void AnswerResourceRequest(WebViewId view,
                                      WebRequestId request,
                                      const std::optional<WebResource>& resource) = 0;
+
+  //! Discards the cookies, storage and cache of a storage profile. Kodi asks only after the last
+  //! of the profile's views was closed and opens none of them until OnStorageCleared().
+  virtual void ClearStorage(const std::string& profile) = 0;
+
+  //! A view waits for the clear of its storage profile: start, without waiting, what the backend
+  //! needs to answer the clears it was asked for, such as an engine where the last one ended
+  //! before it answered; nothing where every clear is answered anyway.
+  virtual void ResumeStorageClears() {}
 };
 
 /*!

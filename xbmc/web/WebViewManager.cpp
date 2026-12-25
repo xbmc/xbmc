@@ -9,13 +9,19 @@
 #include "WebViewManager.h"
 
 #include "ServiceBroker.h"
+#include "filesystem/File.h"
+#include "utils/StringUtils.h"
 #include "utils/log.h"
 #include "web/IWebViewOwner.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#include <algorithm>
+#include <cstdint>
 #include <mutex>
+#include <set>
 #include <utility>
+#include <vector>
 
 using namespace KODI::WEB;
 using namespace KODI::WINDOWING;
@@ -48,6 +54,37 @@ CRect ScreenRect()
   return CRect(0.0f, 0.0f, static_cast<float>(info.iScreenWidth),
                static_cast<float>(info.iScreenHeight));
 }
+
+constexpr const char* PROFILES_TO_CLEAR = "special://profile/webprofiles-to-clear.txt";
+
+std::set<std::string> ProfilesToClear()
+{
+  std::vector<uint8_t> content;
+  if (!XFILE::CFile::Exists(PROFILES_TO_CLEAR, false) ||
+      XFILE::CFile().LoadFile(PROFILES_TO_CLEAR, content) <= 0)
+    return {};
+
+  const std::vector<std::string> lines =
+      StringUtils::Split(std::string(content.begin(), content.end()), '\n');
+  std::set<std::string> profiles(lines.begin(), lines.end());
+  profiles.erase("");
+  return profiles;
+}
+
+void SaveProfilesToClear(const std::set<std::string>& profiles)
+{
+  if (profiles.empty())
+  {
+    XFILE::CFile::Delete(PROFILES_TO_CLEAR);
+    return;
+  }
+
+  const std::string content = StringUtils::Join(profiles, "\n");
+  XFILE::CFile file;
+  if (!file.OpenForWrite(PROFILES_TO_CLEAR, true) ||
+      file.Write(content.data(), content.size()) != static_cast<ssize_t>(content.size()))
+    CLog::Log(LOGERROR, "CWebViewManager: cannot write {}", PROFILES_TO_CLEAR);
+}
 } // namespace
 
 CWebViewManager::~CWebViewManager()
@@ -75,11 +112,19 @@ bool CWebViewManager::Start(std::unique_ptr<IWebBackend> backend,
   if (!backend || !pageLayers || !backend->Start(*this))
     return false;
 
+  std::shared_ptr<IWebBackend> started;
+  std::set<std::string> profiles;
   {
     std::unique_lock lock(m_critSection);
     m_backend = std::move(backend);
     m_pageLayers = std::move(pageLayers);
+    started = m_backend;
+    profiles = ProfilesToClear();
+    m_profilesClearing = profiles;
   }
+
+  for (const std::string& profile : profiles)
+    started->ClearStorage(profile);
 
   if (CWinSystemBase* winSystem = CServiceBroker::GetWinSystem())
     winSystem->RegisterRenderLoop(this);
@@ -103,6 +148,10 @@ void CWebViewManager::Stop()
     pageLayer = std::move(m_pageLayer);
     m_pageRect.reset();
     owners.swap(m_owners);
+    m_viewProfiles.clear();
+    m_heldViews.clear();
+    m_profilesWaiting.clear();
+    m_profilesClearing.clear();
     m_visibleViews.clear();
     m_shownView = INVALID_WEB_VIEW;
   }
@@ -170,6 +219,8 @@ WebViewId CWebViewManager::OpenView(const WebViewSetup& setup,
 
   std::shared_ptr<IWebBackend> backend;
   WebViewId view = INVALID_WEB_VIEW;
+  bool clearing = false;
+  bool held = false;
   {
     std::unique_lock lock(m_critSection);
     if (!m_backend || !owner)
@@ -178,7 +229,23 @@ WebViewId CWebViewManager::OpenView(const WebViewSetup& setup,
     backend = m_backend;
     view = ++m_lastView;
     m_owners.emplace(view, owner);
+    clearing = m_profilesClearing.contains(setup.storageProfile);
+    held = clearing || m_profilesWaiting.contains(setup.storageProfile);
+    if (held)
+    {
+      CLog::LogF(LOGDEBUG, "view {} waits until the data of storage profile '{}' is discarded",
+                 view, setup.storageProfile);
+      m_heldViews.emplace(view, setup);
+    }
+    else
+      m_viewProfiles.emplace(view, setup.storageProfile);
   }
+
+  // an engine that ended before it answered left the clear to the next, which nothing else starts
+  if (clearing)
+    backend->ResumeStorageClears();
+  if (held)
+    return view;
 
   CLog::LogF(LOGDEBUG, "view {} for storage profile '{}'", view, setup.storageProfile);
   backend->OpenView(view, setup);
@@ -190,11 +257,12 @@ void CWebViewManager::CloseView(WebViewId view)
   const ReleasedView released = ReleaseView(view);
   if (released.pageLayer)
     released.pageLayer->SetVisible(false);
-  if (!released.owner)
+  if (!released.opened)
     return;
 
   if (const auto backend = Backend())
     backend->CloseView(view);
+  ClearReleasedProfile(released.profileToClear);
 }
 
 bool CWebViewManager::IsViewOpen(WebViewId view) const
@@ -326,6 +394,29 @@ void CWebViewManager::RunScript(WebViewId view, const std::string& script)
     backend->RunScript(view, script);
 }
 
+void CWebViewManager::ClearStorage(const std::string& profile)
+{
+  std::shared_ptr<IWebBackend> backend;
+  {
+    std::unique_lock lock(m_critSection);
+    std::set<std::string> profiles = ProfilesToClear();
+    if (profiles.insert(profile).second)
+      SaveProfilesToClear(profiles);
+    if (!m_backend || m_profilesClearing.contains(profile))
+      return;
+
+    if (IsProfileOpen(profile))
+    {
+      m_profilesWaiting.insert(profile);
+      return;
+    }
+    m_profilesClearing.insert(profile);
+    backend = m_backend;
+  }
+
+  backend->ClearStorage(profile);
+}
+
 void CWebViewManager::OnViewCreated(WebViewId view)
 {
   if (const auto owner = OwnerOf(view))
@@ -340,6 +431,7 @@ void CWebViewManager::OnViewUnavailable(WebViewId view, const std::string& reaso
     released.pageLayer->SetVisible(false);
   if (released.owner)
     released.owner->OnViewUnavailable(view, reason);
+  ClearReleasedProfile(released.profileToClear);
 }
 
 void CWebViewManager::OnViewClosed(WebViewId view)
@@ -349,6 +441,7 @@ void CWebViewManager::OnViewClosed(WebViewId view)
     released.pageLayer->SetVisible(false);
   if (released.owner)
     released.owner->OnViewClosed(view);
+  ClearReleasedProfile(released.profileToClear);
 }
 
 void CWebViewManager::OnViewNewDocument(WebViewId view, const std::string& url)
@@ -399,6 +492,35 @@ void CWebViewManager::OnViewKeyHeld(WebViewId view)
     owner->OnViewKeyHeld(view);
 }
 
+void CWebViewManager::OnStorageCleared(const std::string& profile)
+{
+  CLog::Log(LOGINFO, "CWebViewManager: the data of storage profile '{}' is discarded", profile);
+  std::vector<std::pair<WebViewId, WebViewSetup>> released;
+  std::shared_ptr<IWebBackend> backend;
+  {
+    std::unique_lock lock(m_critSection);
+    std::set<std::string> profiles = ProfilesToClear();
+    if (profiles.erase(profile) > 0)
+      SaveProfilesToClear(profiles);
+    m_profilesClearing.erase(profile);
+    for (auto it = m_heldViews.begin(); it != m_heldViews.end();)
+    {
+      if (it->second.storageProfile != profile)
+      {
+        ++it;
+        continue;
+      }
+      m_viewProfiles.emplace(it->first, profile);
+      released.emplace_back(it->first, std::move(it->second));
+      it = m_heldViews.erase(it);
+    }
+    backend = m_backend;
+  }
+
+  for (const auto& [view, setup] : released)
+    backend->OpenView(view, setup);
+}
+
 std::shared_ptr<IWebBackend> CWebViewManager::Backend() const
 {
   std::unique_lock lock(m_critSection);
@@ -429,5 +551,37 @@ CWebViewManager::ReleasedView CWebViewManager::ReleaseView(WebViewId view)
     released.pageLayer = std::move(m_pageLayer);
     m_pageRect.reset();
   }
+  if (m_heldViews.erase(view) > 0)
+    return released;
+
+  released.opened = true;
+  const auto profile = m_viewProfiles.find(view);
+  if (profile == m_viewProfiles.end())
+    return released;
+
+  const std::string name = std::move(profile->second);
+  m_viewProfiles.erase(profile);
+  if (m_profilesWaiting.contains(name) && !IsProfileOpen(name))
+  {
+    m_profilesWaiting.erase(name);
+    m_profilesClearing.insert(name);
+    released.profileToClear = name;
+  }
   return released;
+}
+
+bool CWebViewManager::IsProfileOpen(const std::string& profile) const
+{
+  std::unique_lock lock(m_critSection);
+  return std::ranges::any_of(m_viewProfiles,
+                             [&profile](const auto& view) { return view.second == profile; });
+}
+
+void CWebViewManager::ClearReleasedProfile(const std::string& profile)
+{
+  if (profile.empty())
+    return;
+
+  if (const auto backend = Backend())
+    backend->ClearStorage(profile);
 }

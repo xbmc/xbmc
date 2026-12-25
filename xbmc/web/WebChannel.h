@@ -63,6 +63,7 @@ public:
  *   body a body)
  * - rep channel.resource: view, and unless there is none resource (WebResource, its body a body)
  * - rep input.key: view, target ("page", "kodi", "none" or "hold")
+ * - ev profile.clear: profile
  *
  * The engine to Kodi, "id" of a "req" being its WebRequestId:
  * - ev view.created, view.closed, input.held: view
@@ -72,6 +73,7 @@ public:
  * - req channel.document: view, url, mimeType, cookies
  * - req channel.resource: view, url
  * - req input.key: view, code, scancode, sym, mod, unicode, combination, down, repeat
+ * - ev profile.cleared: profile
  *
  * An event of the engine that is none of these is ignored, so that an engine may report more than
  * this version of Kodi takes. Any other message of another version, or one that breaks these
@@ -86,6 +88,7 @@ public:
 
   void OpenView(WebViewId view, const WebViewSetup& setup);
   void CloseView(WebViewId view);
+  void ClearStorage(const std::string& profile);
   void SetViewVisible(WebViewId view, bool visible);
   void LoadUrl(WebViewId view, const std::string& url);
   void RunScript(WebViewId view, const std::string& script);

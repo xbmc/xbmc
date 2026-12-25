@@ -65,6 +65,48 @@ public:
   std::vector<std::string> m_documents;
 };
 
+//! The storage clears of the Wayland backend: each is kept until an engine answers it, once, and
+//! an engine that ended answers none of them, which the next one that runs answers
+class CEngineLogBackend : public CFakeWebBackend
+{
+public:
+  void ClearStorage(const std::string& profile) override
+  {
+    CFakeWebBackend::ClearStorage(profile);
+    m_log.push_back(CLEAR + profile);
+    m_kept.insert(profile);
+    m_running = true;
+  }
+  void OpenView(WebViewId view, const WebViewSetup& setup) override
+  {
+    CFakeWebBackend::OpenView(view, setup);
+    m_running = true;
+  }
+  void ResumeStorageClears() override
+  {
+    CFakeWebBackend::ResumeStorageClears();
+    m_running = m_running || !m_kept.empty();
+  }
+  void EndEngine()
+  {
+    m_log.push_back(STOP);
+    m_running = false;
+  }
+  void AnswerClears()
+  {
+    if (!m_running)
+      return;
+    for (const std::string& profile : std::exchange(m_kept, {}))
+      m_observer->OnStorageCleared(profile);
+  }
+
+  static inline const std::string CLEAR{"clear "};
+  static inline const std::string STOP{"stop"};
+  std::vector<std::string> m_log;
+  std::set<std::string> m_kept;
+  bool m_running{false};
+};
+
 class TestWebViewManager : public ::testing::Test
 {
 protected:
@@ -73,6 +115,17 @@ protected:
     auto backend = std::make_unique<CFakeWebBackend>();
     m_backend = backend.get();
     ASSERT_TRUE(m_manager.Start(std::move(backend), m_pageLayers));
+  }
+
+  template<typename Backend>
+  Backend* Restart()
+  {
+    m_manager.Stop();
+    auto backend = std::make_unique<Backend>();
+    Backend* started = backend.get();
+    m_backend = started;
+    EXPECT_TRUE(m_manager.Start(std::move(backend), m_pageLayers));
+    return started;
   }
 
   std::shared_ptr<CFakePageLayer> Layer(size_t made) const
@@ -331,4 +384,109 @@ TEST_F(TestWebViewManager, ClosesAllViewsOnStop)
   EXPECT_FALSE(m_manager.HasBackend());
   EXPECT_EQ(m_owner->m_closed, std::vector<WebViewId>{view});
   EXPECT_EQ(m_manager.OpenView(WebViewSetup(), m_owner), INVALID_WEB_VIEW);
+}
+
+TEST_F(TestWebViewManager, ClearsAStorageProfileUntilTheBackendReportsIt)
+{
+  m_manager.ClearStorage("webapp.test");
+  EXPECT_EQ(m_backend->m_cleared, std::vector<std::string>{"webapp.test"});
+
+  // A backend started before the report hears of the profile again
+  m_manager.Stop();
+  auto backend = std::make_unique<CFakeWebBackend>();
+  m_backend = backend.get();
+  ASSERT_TRUE(m_manager.Start(std::move(backend)));
+  EXPECT_EQ(m_backend->m_cleared, std::vector<std::string>{"webapp.test"});
+
+  m_backend->m_observer->OnStorageCleared("webapp.test");
+  m_manager.Stop();
+  backend = std::make_unique<CFakeWebBackend>();
+  m_backend = backend.get();
+  ASSERT_TRUE(m_manager.Start(std::move(backend)));
+  EXPECT_TRUE(m_backend->m_cleared.empty());
+}
+
+TEST(TestWebViewManagerWithoutBackend, ClearsAStorageProfileAtTheNextStart)
+{
+  CWebViewManager manager;
+  manager.ClearStorage("hbbtv.17");
+
+  auto backend = std::make_unique<CFakeWebBackend>();
+  CFakeWebBackend* fake = backend.get();
+  ASSERT_TRUE(manager.Start(std::move(backend)));
+  EXPECT_EQ(fake->m_cleared, std::vector<std::string>{"hbbtv.17"});
+  fake->m_observer->OnStorageCleared("hbbtv.17");
+}
+
+TEST_F(TestWebViewManager, ClearsAStorageProfileOnceItsViewsAreClosed)
+{
+  WebViewSetup setup;
+  setup.storageProfile = "webapp.test";
+  const WebViewId closedByKodi = m_manager.OpenView(setup, m_owner);
+  const WebViewId closedByEngine = m_manager.OpenView(setup, m_owner);
+
+  m_manager.ClearStorage("webapp.test");
+  m_manager.CloseView(closedByKodi);
+  EXPECT_TRUE(m_backend->m_cleared.empty());
+
+  m_backend->m_observer->OnViewClosed(closedByEngine);
+  EXPECT_EQ(m_backend->m_closed, std::vector<WebViewId>{closedByKodi});
+  EXPECT_EQ(m_backend->m_cleared, std::vector<std::string>{"webapp.test"});
+  m_backend->m_observer->OnStorageCleared("webapp.test");
+}
+
+TEST_F(TestWebViewManager, OpensTheViewsOfAStorageProfileOnceItsDataIsGone)
+{
+  WebViewSetup setup;
+  setup.storageProfile = "webapp.test";
+  m_manager.ClearStorage("webapp.test");
+  const WebViewId view = m_manager.OpenView(setup, m_owner);
+  const WebViewId closed = m_manager.OpenView(setup, m_owner);
+  const WebViewId other = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.CloseView(closed);
+
+  EXPECT_TRUE(m_manager.IsViewOpen(view));
+  EXPECT_FALSE(m_backend->m_opened.contains(view));
+  EXPECT_TRUE(m_backend->m_opened.contains(other));
+
+  m_manager.ClearStorage("webapp.test");
+  m_backend->m_observer->OnStorageCleared("webapp.test");
+  EXPECT_EQ(m_backend->m_cleared, std::vector<std::string>{"webapp.test"});
+  ASSERT_TRUE(m_backend->m_opened.contains(view));
+  EXPECT_EQ(m_backend->m_opened[view].storageProfile, "webapp.test");
+  EXPECT_FALSE(m_backend->m_opened.contains(closed));
+  EXPECT_TRUE(m_backend->m_closed.empty());
+}
+
+TEST_F(TestWebViewManager, ResumesTheClearAViewOfTheProfileWaitsFor)
+{
+  WebViewSetup setup;
+  setup.storageProfile = "webapp.test";
+  const WebViewId open = m_manager.OpenView(setup, m_owner);
+  m_manager.ClearStorage("webapp.test");
+  const WebViewId early = m_manager.OpenView(setup, m_owner);
+  EXPECT_EQ(m_backend->m_clearsResumed, 0);
+
+  m_manager.CloseView(open);
+  const WebViewId late = m_manager.OpenView(setup, m_owner);
+  EXPECT_EQ(m_backend->m_clearsResumed, 1);
+  EXPECT_EQ(m_backend->m_cleared, std::vector<std::string>{"webapp.test"});
+
+  m_backend->m_observer->OnStorageCleared("webapp.test");
+  EXPECT_TRUE(m_backend->m_opened.contains(early));
+  EXPECT_TRUE(m_backend->m_opened.contains(late));
+}
+
+TEST_F(TestWebViewManager, OpensTheViewsHeldForAClearOnceTheNextEngineAnswersIt)
+{
+  CEngineLogBackend* backend = Restart<CEngineLogBackend>();
+  WebViewSetup setup;
+  setup.storageProfile = "webapp.test";
+  m_manager.ClearStorage("webapp.test");
+  backend->EndEngine();
+  const WebViewId view = m_manager.OpenView(setup, m_owner);
+  backend->AnswerClears();
+
+  EXPECT_TRUE(backend->m_opened.contains(view)) << ::testing::PrintToString(backend->m_log);
+  EXPECT_EQ(backend->m_cleared, std::vector<std::string>{"webapp.test"});
 }

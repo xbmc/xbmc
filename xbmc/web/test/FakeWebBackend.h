@@ -82,6 +82,9 @@ public:
   {
     m_resourceAnswers[request] = resource;
   }
+  //! Answered by the test with OnStorageCleared()
+  void ClearStorage(const std::string& profile) override { m_cleared.push_back(profile); }
+  void ResumeStorageClears() override { ++m_clearsResumed; }
 
   WINDOWING::PageSource m_pageSource{{}, {WINDOWING::PageBufferKind::DMA_BUF}};
   //! the secure origin the backend serves owned schemes at, none if empty
@@ -99,6 +102,8 @@ public:
   std::map<WebRequestId, std::string> m_pageAnswers;
   std::map<WebRequestId, std::optional<WebDocument>> m_documentAnswers;
   std::map<WebRequestId, std::optional<WebResource>> m_resourceAnswers;
+  std::vector<std::string> m_cleared;
+  int m_clearsResumed{0};
 };
 
 } // namespace KODI::WEB
