@@ -261,6 +261,28 @@ TEST_F(TestLiveGeometryMonitor, NothingIsReadDuringTrickPlay)
   EXPECT_FALSE(LastPosted().has_value());
 }
 
+TEST_F(TestLiveGeometryMonitor, PlaybackWithAChangedTempoIsRead)
+{
+  VideoPicture& picture = LetterboxedMono();
+
+  OpenStream();
+
+  CDVDStreamInfo hints;
+  EXPECT_FALSE(m_monitor->OnPicture(picture, hints, DVD_PLAYSPEED_NORMAL * 11 / 10).IsEmpty());
+  EXPECT_TRUE(LastPosted().has_value());
+}
+
+TEST_F(TestLiveGeometryMonitor, APictureShownWhilePausedIsRead)
+{
+  VideoPicture& picture = LetterboxedMono();
+
+  OpenStream();
+
+  CDVDStreamInfo hints;
+  EXPECT_FALSE(m_monitor->OnPicture(picture, hints, DVD_PLAYSPEED_PAUSE).IsEmpty());
+  EXPECT_TRUE(LastPosted().has_value());
+}
+
 //! The stream permits reading and the viewer has said not to. Distinct from the hint above:
 //! that one is a property of the item, this one is the setting behind the whole feature, and
 //! it is read on a cadence rather than at the call - so what is being pinned is that opening a
