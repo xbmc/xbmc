@@ -13,6 +13,7 @@
 #include "GUIMessage.h"
 #include "GUIWindowManager.h"
 #include "ServiceBroker.h"
+#include "application/Application.h"
 #include "input/InputManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
@@ -34,6 +35,9 @@ constexpr float HOVER_SCROLL_EDGE = 1.0f;
 constexpr unsigned int HOVER_SCROLL_MAX_FRAME_TIME = 100;
 // A longer gap between processed frames ends the scrolling, e.g. after the window was hidden.
 constexpr unsigned int HOVER_SCROLL_MAX_GAP = 1000;
+// Time in milliseconds between the refreshes of the mouse activity while the pointer scrolls
+// the list. A mouse that rests goes inactive after 5 seconds (MOUSE_ACTIVE_LENGTH).
+constexpr unsigned int HOVER_SCROLL_MOUSE_REFRESH = 4000;
 } // namespace
 
 CGUIFixedListContainer::CGUIFixedListContainer(int parentID,
@@ -65,6 +69,10 @@ CGUIFixedListContainer::~CGUIFixedListContainer(void) = default;
 
 bool CGUIFixedListContainer::OnAction(const CAction &action)
 {
+  // Actions that don't come from the mouse end the pointer scrolling.
+  if (!action.IsMouse())
+    m_hoverScrolling = false;
+
   switch (action.GetID())
   {
   case ACTION_PAGE_UP:
@@ -319,19 +327,29 @@ float CGUIFixedListContainer::GetHoverScrollSpeed(const CPoint& point) const
 
 void CGUIFixedListContainer::UpdateHoverScrolling(unsigned int currentTime)
 {
-  // The list scrolls only while mouse input reaches its window, with no dialog over it.
-  // A gap in processing means the window was hidden, leaving the last point and state stale.
-  if (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindowOrDialog() != GetParentID() ||
+  // The list scrolls only while Kodi has focus and mouse input reaches its window, with
+  // no dialog over it. A gap in processing means the window was hidden, leaving the last
+  // point and state stale.
+  if (!g_application.IsAppFocused() ||
+      CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindowOrDialog() != GetParentID() ||
       (m_hoverScrollTime != 0 && currentTime - m_hoverScrollTime > HOVER_SCROLL_MAX_GAP))
   {
     m_hoverScrolling = false;
     return;
   }
 
+  auto& input = CServiceBroker::GetInputManager();
+  // The scrolling doesn't move the mouse, which goes inactive when it rests. That would hide
+  // the pointer and end the scrolling, so the mouse stays active while the list scrolls under it.
+  if (input.IsMouseActive() && currentTime - m_mouseRefreshTime >= HOVER_SCROLL_MOUSE_REFRESH)
+  {
+    input.SetMouseActive();
+    m_mouseRefreshTime = currentTime;
+  }
+
   // The pointer is where it was seen last, as long as it is in use and over the list.
-  const float speed = (HasFocus() && CServiceBroker::GetInputManager().IsMouseActive())
-                          ? GetHoverScrollSpeed(m_hoverPoint)
-                          : 0.0f;
+  const float speed =
+      (HasFocus() && input.IsMouseActive()) ? GetHoverScrollSpeed(m_hoverPoint) : 0.0f;
   if (speed == 0.0f)
   {
     m_hoverScrolling = false;

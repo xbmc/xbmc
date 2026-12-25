@@ -96,5 +96,6 @@ private:
   bool m_hoverScrolling = false;
   CPoint m_hoverPoint;
   unsigned int m_hoverScrollTime = 0;
+  unsigned int m_mouseRefreshTime = 0;
 };
 
