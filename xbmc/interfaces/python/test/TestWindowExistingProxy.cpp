@@ -16,6 +16,7 @@
 #include "interfaces/legacy/Control.h"
 #include "interfaces/legacy/Window.h"
 #include "interfaces/legacy/WindowException.h"
+#include "messaging/ApplicationMessenger.h"
 
 #include <atomic>
 #include <chrono>
@@ -40,12 +41,19 @@ protected:
   void SetUp() override
   {
     CServiceBroker::RegisterWinSystem(&m_winSystem);
-    m_gui = std::make_unique<CTestGUIComponent>();
+    m_gui = std::make_unique<CTestGUIComponent>(CTestGUIComponent::InfoManager::WITH);
     AddWindow();
+
+    m_previousMessenger = CServiceBroker::GetAppMessenger();
+    m_messenger = std::make_shared<KODI::MESSAGING::CApplicationMessenger>();
+    m_messenger->RegisterReceiver(&CServiceBroker::GetGUI()->GetWindowManager());
+    m_messenger->SetGUIThread(std::this_thread::get_id());
+    CServiceBroker::RegisterAppMessenger(m_messenger);
   }
 
   void TearDown() override
   {
+    CServiceBroker::RegisterAppMessenger(m_previousMessenger);
     // CGUIWindowManager::DeInitialize locks the gfx context, so the window system outlives the GUI
     m_gui.reset();
     CServiceBroker::UnregisterWinSystem();
@@ -69,6 +77,8 @@ protected:
 private:
   CTestWinSystem m_winSystem;
   std::unique_ptr<CTestGUIComponent> m_gui;
+  std::shared_ptr<KODI::MESSAGING::CApplicationMessenger> m_previousMessenger;
+  std::shared_ptr<KODI::MESSAGING::CApplicationMessenger> m_messenger;
 };
 
 } // namespace
@@ -175,6 +185,22 @@ TEST_F(TestWindowExistingProxy, RemoveControlRefusesControlOfDeletedWindow)
   AddWindow();
 
   EXPECT_THROW(window.removeControl(control), XBMCAddon::xbmcgui::WindowException);
+}
+
+TEST_F(TestWindowExistingProxy, RemoveControlRefusesReplacedControl)
+{
+  XBMCAddon::xbmcgui::Window window(WINDOW_ID);
+  XBMCAddon::xbmcgui::Control* control = window.getControl(CONTROL_ID);
+
+  CGUIWindow* guiWindow = CServiceBroker::GetGUI()->GetWindowManager().GetWindow(WINDOW_ID);
+  // kept until the new control exists, so that the two cannot share an address
+  const std::unique_ptr<const CGUIControl> removed(guiWindow->GetControl(CONTROL_ID));
+  guiWindow->RemoveControl(removed.get());
+  AddControl(*guiWindow);
+  const CGUIControl* replacement = guiWindow->GetControl(CONTROL_ID);
+
+  EXPECT_THROW(window.removeControl(control), XBMCAddon::xbmcgui::WindowException);
+  EXPECT_EQ(guiWindow->GetControl(CONTROL_ID), replacement);
 }
 
 TEST_F(TestWindowExistingProxy, GetControlWaitsForFrameMoveGuard)
