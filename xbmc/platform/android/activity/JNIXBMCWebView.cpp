@@ -388,6 +388,7 @@ void CJNIXBMCWebView::RegisterNatives(JNIEnv* env)
         {"_resourceRequest", "(ILjava/lang/String;)[Ljava/lang/Object;", (void*)&_resourceRequest},
         {"_key", "(IIIZZ)I", (void*)&_key},
         {"_keyHeld", "(I)V", (void*)&_keyHeld},
+        {"_input", "(I)V", (void*)&_input},
         {"_keyHoldTime", "()I", (void*)&_keyHoldTime},
         {"_selectsLikeEnter", "(I)Z", (void*)&_selectsLikeEnter},
         {"_forwardKey", "(IIZ)V", (void*)&_forwardKey},
@@ -457,6 +458,12 @@ void CJNIXBMCWebView::SetViewVisible(WebViewId view,
                                      std::shared_ptr<KODI::WINDOWING::IPageLayer> layer)
 {
   CallView("show", "(IZ)V", static_cast<jint>(view), static_cast<jboolean>(layer != nullptr));
+}
+
+void CJNIXBMCWebView::SetViewPointerArea(WebViewId view, const std::optional<CRect>& area)
+{
+  CallView("setPointerInput", "(IZ)V", static_cast<jint>(view),
+           static_cast<jboolean>(area.has_value()));
 }
 
 bool CJNIXBMCWebView::GetViewSize(WebViewId view, float& width, float& height) const
@@ -659,6 +666,12 @@ void CJNIXBMCWebView::_keyHeld(JNIEnv* env, jclass clazz, jint view)
 {
   const CXBMCApp::CUiThreadWaits waits;
   State().Notify([view](IWebBackendObserver& observer) { observer.OnViewKeyHeld(view); });
+}
+
+void CJNIXBMCWebView::_input(JNIEnv* env, jclass clazz, jint view)
+{
+  const CXBMCApp::CUiThreadWaits waits;
+  State().Notify([view](IWebBackendObserver& observer) { observer.OnViewInput(view); });
 }
 
 jint CJNIXBMCWebView::_keyHoldTime(JNIEnv* env, jclass clazz)

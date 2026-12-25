@@ -11,6 +11,7 @@ import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -99,6 +100,7 @@ public class XBMCWebView extends WebView
   private static native int _key(int view, int keyCode, int metaState, boolean down,
                                  boolean repeat);
   private static native void _keyHeld(int view);
+  private static native void _input(int view);
   private static native int _keyHoldTime();
   private static native boolean _selectsLikeEnter(int keyCode);
   private static native void _forwardKey(int keyCode, int metaState, boolean up);
@@ -328,6 +330,20 @@ public class XBMCWebView extends WebView
     });
   }
 
+  public static void setPointerInput(final int view, final boolean page)
+  {
+    runOnViews(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        XBMCWebView webView = sViews.get(view);
+        if (webView != null)
+          webView.takePointer(page);
+      }
+    });
+  }
+
   public static void show(final int view, final boolean visible)
   {
     runOnViews(new Runnable()
@@ -491,6 +507,21 @@ public class XBMCWebView extends WebView
       {
         return handleKeyEvent(event);
       }
+
+      // Touch and pointer input of the window never reaches Kodi, which counts input as activity.
+      @Override
+      public boolean dispatchTouchEvent(MotionEvent event)
+      {
+        _input(mId);
+        return super.dispatchTouchEvent(event);
+      }
+
+      @Override
+      public boolean dispatchGenericMotionEvent(MotionEvent event)
+      {
+        _input(mId);
+        return super.dispatchGenericMotionEvent(event);
+      }
     };
     mContainer.addView(this, new FrameLayout.LayoutParams(display.width(), display.height()));
     mContainer.addView(createTopLayerView(activity), new FrameLayout.LayoutParams(
@@ -502,10 +533,22 @@ public class XBMCWebView extends WebView
         WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
             | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
             | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
         PixelFormat.TRANSLUCENT);
     layout.gravity = Gravity.TOP | Gravity.START;
     mLayout = layout;
+  }
+
+  // An untouchable window leaves touch and pointer input to Kodi's window below.
+  private void takePointer(boolean page)
+  {
+    if (page)
+      mLayout.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+    else
+      mLayout.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+    if (mContainer.isAttachedToWindow())
+      Main.MainActivity.getWindowManager().updateViewLayout(mContainer, mLayout);
   }
 
   private void configure(int id, JSONObject setup) throws Exception

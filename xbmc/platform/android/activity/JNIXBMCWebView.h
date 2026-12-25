@@ -39,6 +39,7 @@ public:
   void CloseView(KODI::WEB::WebViewId view) override;
   void SetViewVisible(KODI::WEB::WebViewId view,
                       std::shared_ptr<KODI::WINDOWING::IPageLayer> layer) override;
+  void SetViewPointerArea(KODI::WEB::WebViewId view, const std::optional<CRect>& area) override;
   bool GetViewSize(KODI::WEB::WebViewId view, float& width, float& height) const override;
   void LoadUrl(KODI::WEB::WebViewId view, const std::string& url) override;
   void Navigate(KODI::WEB::WebViewId view, KODI::WEB::WebNavigation navigation) override;
@@ -77,6 +78,7 @@ private:
                    jboolean down,
                    jboolean repeat);
   static void _keyHeld(JNIEnv* env, jclass clazz, jint view);
+  static void _input(JNIEnv* env, jclass clazz, jint view);
   static jint _keyHoldTime(JNIEnv* env, jclass clazz);
   static jboolean _selectsLikeEnter(JNIEnv* env, jclass clazz, jint keyCode);
   static void _forwardKey(JNIEnv* env, jclass clazz, jint keyCode, jint metaState, jboolean up);
