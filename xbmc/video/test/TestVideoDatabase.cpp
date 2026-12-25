@@ -368,6 +368,36 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryUsesThePathListedByFiles)
   EXPECT_EQ(0, m_db.GetPlayCount(second + "Movie.mkv"));
 }
 
+TEST_F(TestVideoDatabase, RestorePlaybackHistorySkipsAliasAfterSeparatorConversion)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string alias{Folder(m_root, "New", false)};
+  const std::string local{Folder(m_root, "USB")};
+  File(local, "Movie.mkv");
+  MarkPlayed(source + "Movie.mkv", 2);
+
+  // Files normalizes the target before trying to substitute the alias back.
+  std::string target{local};
+  if (URIUtils::IsDOSPath(local))
+    StringUtils::Replace(target, '\\', '/');
+  else
+    target = "special://temp/" + URIUtils::GetFileOrFolderName(m_root) + "\\USB/";
+
+  auto& substitutions =
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_pathSubstitutions;
+  substitutions.emplace_back(alias, target);
+  CFileItemList items;
+  EXPECT_TRUE(XFILE::CDirectory::GetDirectory(alias, items, "", XFILE::DIR_FLAG_BYPASS_CACHE));
+  const auto plan{m_db.PreviewPlaybackHistory(source, alias)};
+  substitutions.pop_back();
+
+  ASSERT_EQ(1, items.Size());
+  EXPECT_EQ(CURL{target}.Get() + "Movie.mkv", items[0]->GetPath());
+  ASSERT_TRUE(plan);
+  EXPECT_TRUE(plan->matches.empty());
+  EXPECT_EQ(1u, plan->skipped);
+}
+
 TEST_F(TestVideoDatabase, RestorePlaybackHistoryBeyondWindowsMaxPath)
 {
   const std::string source{Folder(m_root, "Old", false)};

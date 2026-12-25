@@ -7,6 +7,7 @@
  */
 
 #include "FileItem.h"
+#include "URL.h"
 #include "VideoDatabase.h"
 #include "dbwrappers/dataset.h"
 #include "filesystem/SpecialProtocol.h"
@@ -87,8 +88,9 @@ public:
       auto [it, inserted] = m_entries.try_emplace(folder);
       if (inserted)
       {
-        // Files reverses substitutions using the first matching alias.
-        const std::string opened{URIUtils::SubstitutePath(folder)};
+        // Files normalizes the substituted path before reversing the first matching alias.
+        const std::string substituted{URIUtils::SubstitutePath(folder)};
+        const std::string opened{substituted == folder ? folder : CURL{substituted}.Get()};
         if (opened != folder &&
             URIUtils::AppendSlash(URIUtils::SubstitutePath(opened, true)) != folder)
           return false;
