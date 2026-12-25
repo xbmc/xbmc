@@ -14,6 +14,7 @@
 #include "threads/SharedSection.h"
 #include "utils/Digest.h"
 #include "utils/log.h"
+#include "web/WebKeyRouter.h"
 #include "web/WebMediaReports.h"
 #include "windowing/WinSystem.h"
 #include "windowing/osx/OpenGL/WinSystemOSXGL.h"
@@ -750,6 +751,7 @@ void SetTopLayerSink(NSView* view)
   key.combination =
       (event.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagOption |
                               NSEventModifierFlagCommand | NSEventModifierFlagShift)) != 0;
+  key.text = CWebKeyRouter::TypesText(key.keysym);
 
   const WebKeyTarget target = state->Key(_viewId, key, down, down && event.isARepeat);
 

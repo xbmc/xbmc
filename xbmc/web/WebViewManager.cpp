@@ -31,6 +31,7 @@
 #include "web/WebCdm.h"
 #include "web/WebInputLimits.h"
 #include "web/WebKeySystems.h"
+#include "web/WebTextFocus.h"
 #include "web/filters/ContentFilterLists.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
@@ -42,6 +43,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <typeinfo>
 #include <utility>
@@ -419,6 +421,7 @@ void CWebViewManager::Stop()
     m_engineKeySystems.clear();
     m_keySystemsSecrets.clear();
     m_navigation.clear();
+    m_textFocus.clear();
     m_refusedInputs.clear();
     m_ownerPageRequests.clear();
   }
@@ -536,6 +539,8 @@ WebViewId CWebViewManager::OpenView(const WebViewSetup& ownerSetup,
   WebViewSetup setup = ownerSetup;
   if (setup.pageRequestPrompt.empty())
     setup.pageRequestPrompt = KEY_SYSTEMS_PROMPT;
+  setup.documentStartScripts.insert(setup.documentStartScripts.begin(),
+                                    {TextFocusReportScript(setup.pageRequestPrompt), true});
   if (!setup.encryptedMedia)
     setup.documentStartScripts.insert(setup.documentStartScripts.begin(),
                                       {WithheldEncryptedMediaScript(), true});
@@ -1169,6 +1174,10 @@ void CWebViewManager::OnViewExit(WebViewId view)
 
 void CWebViewManager::OnViewNewDocument(WebViewId view, const std::string& url)
 {
+  {
+    std::unique_lock lock(m_critSection);
+    m_textFocus.erase(view);
+  }
   std::optional<std::vector<WebKeySystem>> platformKeySystems;
   {
     std::unique_lock lock(m_critSection);
@@ -1229,8 +1238,11 @@ void CWebViewManager::OnViewPageRequest(WebViewId view,
   }
 
   std::optional<std::vector<WebKeySystem>> keySystems;
-  const bool report = ParseKeySystemsReport(body, keySystemsSecret, keySystems);
-  if (keySystems)
+  const std::optional<bool> textFocus = ParseTextFocusReport(body);
+  const bool report = textFocus || ParseKeySystemsReport(body, keySystemsSecret, keySystems);
+  if (textFocus)
+    TakeTextFocus(view, *textFocus);
+  else if (keySystems)
   {
     std::unique_lock lock(m_critSection);
     m_engineKeySystems = *keySystems;
@@ -1276,6 +1288,24 @@ void CWebViewManager::TakeKeySystems(WebViewId view, const std::vector<WebKeySys
     owner = it->second;
   }
   owner->OnViewKeySystems(view, reported);
+}
+
+void CWebViewManager::TakeTextFocus(WebViewId view, bool focused)
+{
+  std::unique_lock lock(m_critSection);
+  if (!m_owners.contains(view))
+    return;
+
+  const bool changed = focused ? m_textFocus.insert(view).second : m_textFocus.erase(view) > 0;
+  if (changed)
+    CLog::Log(LOGDEBUG, "CWebViewManager: a text field of view {} {} the focus", view,
+              focused ? "has" : "lost");
+}
+
+bool CWebViewManager::HasViewTextFocus(WebViewId view) const
+{
+  std::unique_lock lock(m_critSection);
+  return m_textFocus.contains(view);
 }
 
 std::vector<WebKeySystem> CWebViewManager::GetViewKeySystems(WebViewId view) const
@@ -1520,6 +1550,7 @@ CWebViewManager::ReleasedView CWebViewManager::ReleaseView(WebViewId view)
   m_platformKeySystems.erase(view);
   m_keySystemsSecrets.erase(view);
   m_navigation.erase(view);
+  m_textFocus.erase(view);
   m_refusedInputs.erase(view);
   m_ownerPageRequests.erase(view);
   if (m_heldViews.erase(view) > 0)

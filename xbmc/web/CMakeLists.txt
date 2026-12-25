@@ -9,6 +9,7 @@ set(SOURCES WebApp.cpp
             WebMediaReports.cpp
             WebPageGeometry.cpp
             WebRemoteKeys.cpp
+            WebTextFocus.cpp
             WebViewManager.cpp)
 
 set(HEADERS IWebBackend.h
@@ -29,6 +30,7 @@ set(HEADERS IWebBackend.h
             WebPageGeometry.h
             WebPointer.h
             WebRemoteKeys.h
+            WebTextFocus.h
             WebTypes.h
             WebViewManager.h)
 

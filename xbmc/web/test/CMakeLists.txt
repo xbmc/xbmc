@@ -15,6 +15,7 @@ set(SOURCES TestContentFilterLists.cpp
             TestWebPageGeometry.cpp
             TestWebPointer.cpp
             TestWebRemoteKeys.cpp
+            TestWebTextFocus.cpp
             TestWebViewManager.cpp)
 
 set(HEADERS FakePageLayer.h

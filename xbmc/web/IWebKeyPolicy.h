@@ -27,6 +27,9 @@ public:
   //! The page asked for the key.
   virtual bool PageWantsKey(const WebKey& key) const = 0;
 
+  //! A field of the page that takes text has the focus, see CWebViewManager::HasViewTextFocus().
+  virtual bool PageHasTextFocus() const = 0;
+
   //! A press of the key is kept until its release or until it lasted the hold time.
   virtual bool KeepsPress(const WebKey& key, bool pageWantsKey) const = 0;
 
