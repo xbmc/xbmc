@@ -57,6 +57,7 @@ private:
   static void _viewCreated(JNIEnv* env, jclass clazz, jint view);
   static void _viewUnavailable(JNIEnv* env, jclass clazz, jint view, jstring reason);
   static void _viewClosed(JNIEnv* env, jclass clazz, jint view);
+  static void _viewExit(JNIEnv* env, jclass clazz, jint view);
   static void _newDocument(JNIEnv* env, jclass clazz, jint view, jstring url);
   static jbyteArray _pageRequest(JNIEnv* env, jclass clazz, jint view, jbyteArray body);
   static jobjectArray _documentRequest(

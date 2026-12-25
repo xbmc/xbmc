@@ -501,6 +501,11 @@ void CWebBackendProcess::OnViewClosed(WebViewId view)
   m_observer->OnViewClosed(view);
 }
 
+void CWebBackendProcess::OnViewExit(WebViewId view)
+{
+  m_observer->OnViewExit(view);
+}
+
 void CWebBackendProcess::ForgetView(WebViewId view)
 {
   std::shared_ptr<WINDOWING::IPageLayer> layer;

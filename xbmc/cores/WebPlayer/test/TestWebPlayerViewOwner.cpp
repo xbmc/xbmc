@@ -1,0 +1,97 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#include "cores/VideoPlayer/Buffers/VideoBuffer.h"
+#include "cores/WebPlayer/WebPlayerViewOwner.h"
+#include "threads/Event.h"
+#include "utils/Geometry.h"
+
+#include <thread>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+using namespace KODI::WEB;
+
+namespace
+{
+class CFakePlayer : public IWebPlayerView
+{
+public:
+  void OnViewCreated(WebViewId view) override
+  {
+    ++m_calls;
+    if (!m_waitInCreated)
+      return;
+    m_inCall.Set();
+    m_callDone.Wait();
+  }
+  void OnViewEnded(bool error) override
+  {
+    ++m_calls;
+    m_ends.push_back(error);
+  }
+  WebKeyTarget OnViewKey(const WebKey& key, bool down, bool repeat) override
+  {
+    ++m_calls;
+    return WebKeyTarget::PAGE;
+  }
+  void OnViewKeyHeld() override { ++m_calls; }
+
+  int m_calls{0};
+  std::vector<bool> m_ends;
+  bool m_waitInCreated{false};
+  CEvent m_inCall;
+  CEvent m_callDone;
+};
+} // unnamed namespace
+
+TEST(TestWebPlayerViewOwner, EndsThePlayWhenThePageAsksToLeave)
+{
+  CFakePlayer player;
+  CWebPlayerViewOwner owner(player);
+
+  owner.OnViewExit(1);
+  EXPECT_EQ(player.m_ends, std::vector<bool>{false});
+
+  owner.Detach();
+  owner.OnViewExit(1);
+  EXPECT_EQ(player.m_ends, std::vector<bool>{false});
+}
+
+TEST(TestWebPlayerViewOwner, TellsWhereThePlayerPublishedThePage)
+{
+  CFakePlayer player;
+  CWebPlayerViewOwner owner(player);
+  const CRect page(240.0f, 0.0f, 1680.0f, 1080.0f);
+
+  EXPECT_TRUE(owner.OnViewPageRect(1).IsEmpty());
+  owner.SetPageRect(page);
+  EXPECT_EQ(owner.OnViewPageRect(1), page);
+  owner.Detach();
+  EXPECT_EQ(owner.OnViewPageRect(1), page);
+  EXPECT_EQ(player.m_calls, 0);
+}
+
+// Keys come on Kodi's GUI thread, which the player showing its view, as its view was created, may
+// wait for. A regression leaves this test waiting for ever.
+TEST(TestWebPlayerViewOwner, HandsAKeyToThePlayerWhileTheBackendIsInIt)
+{
+  CFakePlayer player;
+  player.m_waitInCreated = true;
+  CWebPlayerViewOwner owner(player);
+
+  std::thread backend([&owner]() { owner.OnViewCreated(1); });
+  player.m_inCall.Wait();
+  const WebKeyTarget target = owner.OnViewKey(1, WebKey{}, true, false);
+  player.m_callDone.Set();
+  backend.join();
+
+  EXPECT_EQ(target, WebKeyTarget::PAGE);
+  EXPECT_EQ(player.m_calls, 2);
+}

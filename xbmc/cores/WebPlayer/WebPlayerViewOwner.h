@@ -1,0 +1,69 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#pragma once
+
+#include "threads/CriticalSection.h"
+#include "utils/Geometry.h"
+#include "web/IWebViewOwner.h"
+#include "web/WebTypes.h"
+
+#include <string>
+
+class CVideoBuffer;
+
+namespace KODI::WEB
+{
+
+//! The web player's part in the events of its view, on the backend's threads
+class IWebPlayerView
+{
+public:
+  virtual ~IWebPlayerView() = default;
+
+  virtual void OnViewCreated(WebViewId view) = 0;
+  virtual void OnViewEnded(bool error) = 0;
+  virtual WebKeyTarget OnViewKey(const WebKey& key, bool down, bool repeat) = 0;
+  virtual void OnViewKeyHeld() = 0;
+};
+
+/*!
+ * \brief The owner of the web player's view, which may outlive the player by a call in progress.
+ *
+ * The player publishes where its page is: the view manager asks for it on the render thread, which
+ * a call into the player may be waiting for.
+ */
+class CWebPlayerViewOwner : public IWebViewOwner
+{
+public:
+  explicit CWebPlayerViewOwner(IWebPlayerView& player) : m_player(&player) {}
+
+  //! No call reaches the player once this returned.
+  void Detach();
+
+  void SetPageRect(const CRect& rect);
+
+  // implementation of IWebViewOwner
+  void OnViewCreated(WebViewId view) override;
+  void OnViewUnavailable(WebViewId view, const std::string& reason) override;
+  void OnViewClosed(WebViewId view) override;
+  void OnViewExit(WebViewId view) override;
+  WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) override;
+  void OnViewKeyHeld(WebViewId view) override;
+  CRect OnViewPageRect(WebViewId view) override;
+
+private:
+  CCriticalSection m_critSection;
+  //! Keys come on Kodi's GUI thread, which a frame's call into the player may be waiting for.
+  CCriticalSection m_keySection;
+  IWebPlayerView* m_player;
+  CCriticalSection m_areaSection;
+  CRect m_pageRect;
+};
+
+} // namespace KODI::WEB

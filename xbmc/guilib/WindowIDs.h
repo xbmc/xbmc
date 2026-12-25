@@ -200,6 +200,7 @@
 #define WINDOW_VIDEO_TIME_SEEK            12905 // virtual window for time seeking during fullscreen video
 
 #define WINDOW_FULLSCREEN_GAME            12906
+#define WINDOW_FULLSCREEN_WEB             12907
 
 #define WINDOW_SPLASH                     12997 // splash window
 #define WINDOW_START                      12998 // first window to load
