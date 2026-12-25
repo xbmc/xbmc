@@ -1,0 +1,39 @@
+diff --git a/src/mediaproxies/iframeobjectproxy.js b/src/mediaproxies/iframeobjectproxy.js
+index 4b9eb57..2aac458 100644
+--- a/src/mediaproxies/iframeobjectproxy.js
++++ b/src/mediaproxies/iframeobjectproxy.js
+@@ -119,6 +119,7 @@ hbbtv.objects.IFrameObjectProxy = (function() {
+                 }
+                 if (
+                     msg.type === MSG_TYPE_ASYNC_CALL_RESPONSE &&
++                    e.source === privates.get(thiz).remoteWindow &&
+                     msg.data.callId === data.callId &&
+                     msg.sessionId === privates.get(thiz).sessionId
+                 ) {
+@@ -187,6 +188,9 @@ hbbtv.objects.IFrameObjectProxy = (function() {
+                 return;
+             }
+             if (msg.type === MSG_TYPE_HANDSHAKE_REQUEST) {
++                if (!hbbtv.native.acceptsHandshake(e)) {
++                    return;
++                }
+                 p.remoteWindow = e.source;
+                 p.sessionId = msg.sessionId;
+                 console.log(
+diff --git a/src/natives/kodi.js b/src/natives/kodi.js
+index 0b84f57..a1c557b 100644
+--- a/src/natives/kodi.js
++++ b/src/natives/kodi.js
+@@ -27,6 +27,12 @@ hbbtv.native = {
+         this.token = Object.assign({}, document.token);
+         delete document.token;
+         this.prompt = window.prompt.bind(window);
++        this.parentOrigin = document.kodiParentOrigin;
++        delete document.kodiParentOrigin;
++    },
++    acceptsHandshake: function(e) {
++        return window.parent !== window && e.source === window.parent &&
++            typeof this.parentOrigin === 'string' && e.origin === this.parentOrigin;
+     },
+     // setters
+     setMedia: function(media) {
