@@ -5,6 +5,7 @@ set(SOURCES WebApp.cpp
             WebEngineProgram.cpp
             WebKeyRouter.cpp
             WebPageGeometry.cpp
+            WebRemoteKeys.cpp
             WebViewManager.cpp)
 
 set(HEADERS IWebBackend.h
@@ -19,6 +20,7 @@ set(HEADERS IWebBackend.h
             WebKeyRouter.h
             WebLayers.h
             WebPageGeometry.h
+            WebRemoteKeys.h
             WebTypes.h
             WebViewManager.h)
 

@@ -41,6 +41,13 @@ public:
   //! The key kept for WebKeyTarget::HOLD is still down after KODI::KEYBOARD::KEY_HOLD_TRESHOLD.
   void OnKeyHeld();
 
+  /*!
+   * \brief Get the target of a key of a remote that reached Kodi as an action, pressed and
+   * released at once. WebKeyTarget::PAGE leaves the press and the release to the caller. Keeps no
+   * state, so any thread may call it.
+   */
+  WebKeyTarget OnRemoteKey(const WebKey& key);
+
   //! Forget the kept key and the keys pressed to the page, as the view ended.
   void Reset();
 

@@ -6,6 +6,7 @@ set(SOURCES TestWebApp.cpp
             TestWebEngineProgram.cpp
             TestWebKeyRouter.cpp
             TestWebPageGeometry.cpp
+            TestWebRemoteKeys.cpp
             TestWebViewManager.cpp)
 
 set(HEADERS FakePageLayer.h

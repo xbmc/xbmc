@@ -270,3 +270,40 @@ TEST(TestWebKeyRouterModifierKey, ItsReleaseCarryingItselfGoesWhereItsPressWent)
   EXPECT_EQ(router.OnKey(shift, false, false), WebKeyTarget::PAGE);
   EXPECT_EQ(router.OnKey(shift, true, false), WebKeyTarget::KODI);
 }
+
+TEST(TestWebKeyRouterRemoteKeys, LeavesTheKeysThePageWantsToTheCaller)
+{
+  CFakeKeyPolicy policy;
+  policy.m_wanted = {KEY_A};
+  CWebKeyRouter router(policy);
+  WebKey key;
+  key.code = KEY_A;
+  EXPECT_EQ(router.OnRemoteKey(key), WebKeyTarget::PAGE);
+  key.code = KEY_B;
+  EXPECT_EQ(router.OnRemoteKey(key), WebKeyTarget::KODI);
+  EXPECT_TRUE(policy.m_delivered.empty());
+}
+
+TEST(TestWebKeyRouterRemoteKeys, LeavesAllKeysToKodiWhileItTakesThem)
+{
+  CFakeKeyPolicy policy;
+  policy.m_wanted = {KEY_A};
+  policy.m_kodiTakesKeys = true;
+  CWebKeyRouter router(policy);
+  WebKey key;
+  key.code = KEY_A;
+  EXPECT_EQ(router.OnRemoteKey(key), WebKeyTarget::KODI);
+}
+
+TEST(TestWebKeyRouterRemoteKeys, LetsThePolicyDeliverPressAndRelease)
+{
+  CFakeKeyPolicy policy;
+  policy.m_wanted = {KEY_A};
+  policy.m_scripted = {KEY_A};
+  CWebKeyRouter router(policy);
+  WebKey key;
+  key.code = KEY_A;
+  EXPECT_EQ(router.OnRemoteKey(key), WebKeyTarget::NONE);
+  const std::vector<std::tuple<int, bool, bool>> delivered = {{KEY_A, false, true}};
+  EXPECT_EQ(policy.m_delivered, delivered);
+}

@@ -62,6 +62,7 @@ public:
   bool Supports(ERENDERFEATURE feature) const override;
   CVideoSettings GetVideoSettings() const override;
   void SetVideoSettings(CVideoSettings& settings) override;
+  bool OnAction(const CAction& action) override;
 
   // implementation of IRenderLoop
   void FrameMove() override;

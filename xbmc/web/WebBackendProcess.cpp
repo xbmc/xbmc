@@ -17,6 +17,7 @@
 #include "settings/lib/Setting.h"
 #include "utils/log.h"
 #include "web/WebPageGeometry.h"
+#include "web/WebRemoteKeys.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 #include "windowing/XBMC_events.h"
@@ -36,6 +37,15 @@ namespace
 
 // WebKit's product token, frozen on every port
 constexpr const char* ENGINE_PRODUCT = "AppleWebKit/605.1.15 (KHTML, like Gecko)";
+
+uint32_t RemoteNativeScancode(WebRemoteKey key)
+{
+#if defined(TARGET_LINUX)
+  return WebRemoteKeyInputCode(key);
+#else
+  return 0;
+#endif
+}
 
 // keys pressed with these are shortcuts of Kodi rather than keys of a remote
 constexpr int COMBINATION_MODIFIERS =
@@ -415,6 +425,21 @@ void CWebBackendProcess::Navigate(WebViewId view, WebNavigation navigation)
 void CWebBackendProcess::RunScript(WebViewId view, const std::string& script)
 {
   m_channel.RunScript(view, script);
+}
+
+void CWebBackendProcess::SendKey(WebViewId view, WebRemoteKey key, bool down)
+{
+  if (KeyView() != view)
+    return;
+
+  std::unique_lock lock(m_critSection);
+  if (m_started)
+  {
+    const WebKey remoteKey = WebKeyFor(key);
+    m_transport->SendKey({remoteKey.keysym.sym, remoteKey.keysym.unicode, remoteKey.keysym.mod,
+                          std::string(WebRemoteKeyDomCode(key)), RemoteNativeScancode(key)},
+                         down);
+  }
 }
 
 void CWebBackendProcess::AnswerPageRequest(WebViewId view,
