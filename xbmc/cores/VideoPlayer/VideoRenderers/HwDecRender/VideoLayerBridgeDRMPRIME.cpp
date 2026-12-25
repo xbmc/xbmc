@@ -95,7 +95,7 @@ bool CVideoLayerBridgeDRMPRIME::PrepareBuffer(CVideoBufferDRMPRIME* buffer)
   uint32_t fbId = m_fbCache.Lookup(*identity);
   if (!fbId)
   {
-    fbId = CreateFramebuffer(buffer);
+    fbId = CreateFramebuffer(m_DRM->GetFileDescriptor(), buffer);
     if (!fbId)
     {
       buffer->ReleaseDescriptor();
@@ -117,7 +117,7 @@ bool CVideoLayerBridgeDRMPRIME::PrepareBuffer(CVideoBufferDRMPRIME* buffer)
   return true;
 }
 
-uint32_t CVideoLayerBridgeDRMPRIME::CreateFramebuffer(CVideoBufferDRMPRIME* buffer)
+uint32_t CVideoLayerBridgeDRMPRIME::CreateFramebuffer(int fd, CVideoBufferDRMPRIME* buffer)
 {
   AVDRMFrameDescriptor* descriptor = buffer->GetDescriptor();
   uint32_t fbId = 0;
@@ -129,8 +129,7 @@ uint32_t CVideoLayerBridgeDRMPRIME::CreateFramebuffer(CVideoBufferDRMPRIME* buff
   // convert Prime FD to GEM handle
   for (int object = 0; object < descriptor->nb_objects; object++)
   {
-    ret = drmPrimeFDToHandle(m_DRM->GetFileDescriptor(), descriptor->objects[object].fd,
-                             &objectHandles[object]);
+    ret = drmPrimeFDToHandle(fd, descriptor->objects[object].fd, &objectHandles[object]);
     if (ret < 0)
     {
       CLog::Log(LOGERROR,
@@ -162,9 +161,8 @@ uint32_t CVideoLayerBridgeDRMPRIME::CreateFramebuffer(CVideoBufferDRMPRIME* buff
       flags = DRM_MODE_FB_MODIFIERS;
 
     // add the video frame FB
-    ret = drmModeAddFB2WithModifiers(m_DRM->GetFileDescriptor(), buffer->GetWidth(),
-                                     buffer->GetHeight(), layer->format, handles, pitches, offsets,
-                                     modifier, &fbId, flags);
+    ret = drmModeAddFB2WithModifiers(fd, buffer->GetWidth(), buffer->GetHeight(), layer->format,
+                                     handles, pitches, offsets, modifier, &fbId, flags);
     if (ret < 0)
       CLog::Log(LOGERROR,
                 "CVideoLayerBridgeDRMPRIME::{} - failed to add fb, format {:#x} modifier {:#x} "
@@ -181,7 +179,7 @@ uint32_t CVideoLayerBridgeDRMPRIME::CreateFramebuffer(CVideoBufferDRMPRIME* buff
     {
       struct drm_gem_close gem_close;
       gem_close.handle = objectHandles[i];
-      drmIoctl(m_DRM->GetFileDescriptor(), DRM_IOCTL_GEM_CLOSE, &gem_close);
+      drmIoctl(fd, DRM_IOCTL_GEM_CLOSE, &gem_close);
     }
   }
 
