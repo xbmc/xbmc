@@ -60,6 +60,7 @@ CTextureBundleXBT::~CTextureBundleXBT(void)
 
 void CTextureBundleXBT::CloseBundle()
 {
+  m_failedPath.clear();
   if (m_XBTFReader != nullptr && m_XBTFReader->IsOpen())
   {
     XFILE::CXbtManager::GetInstance().Release(CURL(m_path));
@@ -90,11 +91,17 @@ bool CTextureBundleXBT::OpenBundle()
     m_path = URIUtils::AddFileToFolder(CServiceBroker::GetWinSystem()->GetGfxContext().GetMediaDir(), "media", "Textures.xbt");
   }
 
+  // A bundle that never opened isn't looked up again at the same path
+  if (m_XBTFReader == nullptr && m_path == m_failedPath)
+    return false;
+
+  const std::string path = m_path;
   m_path = CSpecialProtocol::TranslatePathConvertCase(m_path);
 
   // Load the texture file
   if (!XFILE::CXbtManager::GetInstance().GetReader(CURL(m_path), m_XBTFReader))
   {
+    m_failedPath = path;
     return false;
   }
 

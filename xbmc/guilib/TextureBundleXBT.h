@@ -71,6 +71,7 @@ private:
 
   bool m_themeBundle;
   std::string m_path;
+  std::string m_failedPath;
   std::shared_ptr<CXBTFReader> m_XBTFReader;
 };
 
