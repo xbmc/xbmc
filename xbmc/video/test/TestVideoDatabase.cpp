@@ -3951,8 +3951,9 @@ TEST_F(TestVideoDatabase, AddingAnExistingFileDoesNotChangeItsDateOrPlayState)
   ASSERT_GT(idFile, 0);
   const auto expect = [&](const CDateTime& date, int count)
   {
-    EXPECT_EQ(date.GetAsDBDateTime(), m_db.GetSingleValue(
-        m_db.PrepareSQL("SELECT dateAdded FROM files WHERE idFile = %i", idFile)));
+    EXPECT_EQ(date.GetAsDBDateTime(),
+              m_db.GetSingleValue(
+                  m_db.PrepareSQL("SELECT dateAdded FROM files WHERE idFile = %i", idFile)));
     EXPECT_EQ(date.GetAsDBDateTime(), m_db.GetLastPlayed(file).GetAsDBDateTime());
     EXPECT_EQ(count, m_db.GetPlayCount(file));
   };
@@ -3960,10 +3961,10 @@ TEST_F(TestVideoDatabase, AddingAnExistingFileDoesNotChangeItsDateOrPlayState)
   EXPECT_EQ(idFile, m_db.AddFile(file, "", changed, 3, changed));
   expect(original, 2);
 
-  EXPECT_EQ(idFile, m_db.AddOrUpdateFile(
-                        file, "", CVideoDatabase::FileRecord{.m_playCount = 3,
-                                                            .m_lastPlayed = changed,
-                                                            .m_dateAdded = changed},
-                        CVideoDatabase::FileExistsAction::ACTION_UPDATE));
+  EXPECT_EQ(idFile, m_db.AddOrUpdateFile(file, "",
+                                         CVideoDatabase::FileRecord{.m_playCount = 3,
+                                                                    .m_lastPlayed = changed,
+                                                                    .m_dateAdded = changed},
+                                         CVideoDatabase::FileExistsAction::ACTION_UPDATE));
   expect(changed, 3);
 }
