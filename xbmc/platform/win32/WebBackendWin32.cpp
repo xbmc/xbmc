@@ -510,6 +510,7 @@ public:
   void ShowView(WebViewId view, std::shared_ptr<IPageLayer> layer);
   void FitView(WebViewId view);
   void LoadUrl(WebViewId view, const std::string& url);
+  void Navigate(WebViewId view, WebNavigation navigation);
   void RunScript(WebViewId view, const std::string& script);
   void SendKey(WebViewId view, std::wstring parameters);
   void AnswerPageRequest(WebViewId view, WebRequestId request, const std::string& answer);
@@ -1118,6 +1119,19 @@ void CWebBackendWin32State::ListenTo(WebViewId view, ICoreWebView2* webview)
   const auto self = shared_from_this();
   EventRegistrationToken token;
 
+  webview->add_SourceChanged(
+      Callback<ICoreWebView2SourceChangedEventHandler>(
+          [self, view](ICoreWebView2* sender, ICoreWebView2SourceChangedEventArgs*) -> HRESULT
+          {
+            LPWSTR source = nullptr;
+            sender->get_Source(&source);
+            self->Notify([view, url = Take(source)](IWebBackendObserver& observer)
+                         { observer.OnViewUrl(view, url); });
+            return S_OK;
+          })
+          .Get(),
+      &token);
+
   // SourceChanged misses a reload, which keeps the source
   webview->add_ContentLoading(
       Callback<ICoreWebView2ContentLoadingEventHandler>(
@@ -1127,6 +1141,34 @@ void CWebBackendWin32State::ListenTo(WebViewId view, ICoreWebView2* webview)
             sender->get_Source(&source);
             self->Notify([view, url = Take(source)](IWebBackendObserver& observer)
                          { observer.OnViewNewDocument(view, url); });
+            return S_OK;
+          })
+          .Get(),
+      &token);
+
+  webview->add_HistoryChanged(
+      Callback<ICoreWebView2HistoryChangedEventHandler>(
+          [self, view](ICoreWebView2* sender, IUnknown*) -> HRESULT
+          {
+            BOOL back = FALSE;
+            BOOL forward = FALSE;
+            sender->get_CanGoBack(&back);
+            sender->get_CanGoForward(&forward);
+            self->Notify([view, back, forward](IWebBackendObserver& observer)
+                         { observer.OnViewHistory(view, back != FALSE, forward != FALSE); });
+            return S_OK;
+          })
+          .Get(),
+      &token);
+
+  webview->add_DocumentTitleChanged(
+      Callback<ICoreWebView2DocumentTitleChangedEventHandler>(
+          [self, view](ICoreWebView2* sender, IUnknown*) -> HRESULT
+          {
+            LPWSTR title = nullptr;
+            sender->get_DocumentTitle(&title);
+            self->Notify([view, text = Take(title)](IWebBackendObserver& observer)
+                         { observer.OnViewTitle(view, text); });
             return S_OK;
           })
           .Get(),
@@ -1502,6 +1544,25 @@ void CWebBackendWin32State::LoadUrl(WebViewId view, const std::string& url)
     opened.webview->Navigate(ToW(url).c_str());
 }
 
+void CWebBackendWin32State::Navigate(WebViewId view, WebNavigation navigation)
+{
+  const auto it = m_views.find(view);
+  if (it == m_views.end() || !it->second.webview)
+    return;
+  switch (navigation)
+  {
+    case WebNavigation::BACK:
+      it->second.webview->GoBack();
+      break;
+    case WebNavigation::FORWARD:
+      it->second.webview->GoForward();
+      break;
+    case WebNavigation::RELOAD:
+      it->second.webview->Reload();
+      break;
+  }
+}
+
 void CWebBackendWin32State::RunScript(WebViewId view, const std::string& script)
 {
   const auto it = m_views.find(view);
@@ -1812,6 +1873,12 @@ void CWebBackendWin32::LoadUrl(WebViewId view, const std::string& url)
 {
   const auto state = m_state;
   state->Post([state, view, url] { state->LoadUrl(view, url); });
+}
+
+void CWebBackendWin32::Navigate(WebViewId view, WebNavigation navigation)
+{
+  const auto state = m_state;
+  state->Post([state, view, navigation] { state->Navigate(view, navigation); });
 }
 
 void CWebBackendWin32::RunScript(WebViewId view, const std::string& script)

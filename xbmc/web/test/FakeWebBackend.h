@@ -75,6 +75,10 @@ public:
     return m_opened.contains(view);
   }
   void LoadUrl(WebViewId view, const std::string& url) override { m_urls.emplace_back(view, url); }
+  void Navigate(WebViewId view, WebNavigation navigation) override
+  {
+    m_navigations.emplace_back(view, navigation);
+  }
   void RunScript(WebViewId view, const std::string& script) override
   {
     m_scripts.emplace_back(view, script);
@@ -112,6 +116,7 @@ public:
   std::map<WebViewId, std::shared_ptr<WINDOWING::IPageLayer>> m_layers;
   std::vector<std::pair<WebViewId, CRect>> m_pageRects;
   std::vector<std::pair<WebViewId, std::string>> m_urls;
+  std::vector<std::pair<WebViewId, WebNavigation>> m_navigations;
   std::vector<std::pair<WebViewId, std::string>> m_scripts;
   std::map<WebRequestId, std::string> m_pageAnswers;
   std::map<WebRequestId, std::optional<WebDocument>> m_documentAnswers;

@@ -345,6 +345,65 @@ TEST_F(TestWebViewManager, HandsThePageAskingToLeaveToTheOwner)
   EXPECT_TRUE(m_backend->m_closed.empty());
 }
 
+TEST_F(TestWebViewManager, NavigatesTheHistoryOfAView)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.Navigate(view, WebNavigation::BACK);
+  m_manager.Navigate(view, WebNavigation::FORWARD);
+  m_manager.Navigate(view, WebNavigation::RELOAD);
+
+  const std::vector<std::pair<WebViewId, WebNavigation>> navigations = {
+      {view, WebNavigation::BACK}, {view, WebNavigation::FORWARD}, {view, WebNavigation::RELOAD}};
+  EXPECT_EQ(m_backend->m_navigations, navigations);
+}
+
+TEST_F(TestWebViewManager, KnowsWhereEachViewIs)
+{
+  const WebViewId first = m_manager.OpenView(WebViewSetup(), m_owner);
+  const WebViewId second = m_manager.OpenView(WebViewSetup(), m_owner);
+  EXPECT_EQ(m_manager.GetViewNavigation(first), WebNavigationState());
+
+  m_backend->m_observer->OnViewUrl(first, "https://example.org/");
+  m_backend->m_observer->OnViewTitle(first, "Example");
+  m_backend->m_observer->OnViewHistory(first, true, false);
+  m_backend->m_observer->OnViewUrl(second, "https://example.com/#home");
+  m_backend->m_observer->OnViewHistory(second, false, true);
+  m_backend->m_observer->OnViewUrl(second + 1, "https://example.net/");
+
+  EXPECT_EQ(m_manager.GetViewNavigation(first),
+            (WebNavigationState{"https://example.org/", "Example", true, false}));
+  EXPECT_EQ(m_manager.GetViewNavigation(second),
+            (WebNavigationState{"https://example.com/#home", "", false, true}));
+  EXPECT_EQ(m_manager.GetViewNavigation(second + 1), WebNavigationState());
+
+  m_backend->m_observer->OnViewTitle(first, "");
+  m_backend->m_observer->OnViewHistory(first, true, true);
+  EXPECT_EQ(m_manager.GetViewNavigation(first),
+            (WebNavigationState{"https://example.org/", "", true, true}));
+
+  m_manager.CloseView(first);
+  m_backend->m_observer->OnViewTitle(first, "Late");
+  EXPECT_EQ(m_manager.GetViewNavigation(first), WebNavigationState());
+  m_backend->m_observer->OnViewClosed(second);
+  EXPECT_EQ(m_manager.GetViewNavigation(second), WebNavigationState());
+}
+
+TEST_F(TestWebViewManager, KnowsTheViewShownLast)
+{
+  const WebViewId first = m_manager.OpenView(WebViewSetup(), m_owner);
+  const WebViewId second = m_manager.OpenView(WebViewSetup(), m_owner);
+  EXPECT_EQ(m_manager.GetShownView(), INVALID_WEB_VIEW);
+
+  m_manager.SetViewVisible(first, true);
+  EXPECT_EQ(m_manager.GetShownView(), first);
+  m_manager.SetViewVisible(second, true);
+  EXPECT_EQ(m_manager.GetShownView(), second);
+  m_manager.SetViewVisible(first, false);
+  EXPECT_EQ(m_manager.GetShownView(), second);
+  m_manager.CloseView(second);
+  EXPECT_EQ(m_manager.GetShownView(), INVALID_WEB_VIEW);
+}
+
 TEST_F(TestWebViewManager, AnswersRequestsWithTheOwnersAnswers)
 {
   const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);

@@ -12,6 +12,7 @@
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
 #include "guilib/GUIComponent.h"
+#include "guilib/GUIDialog.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/WindowIDs.h"
 #include "input/actions/Action.h"
@@ -52,12 +53,18 @@ bool CGUIWindowFullScreenWeb::OnAction(const CAction& action)
   if (components.GetComponent<CApplicationPlayer>()->OnAction(action))
     return true;
 
-  if (action.GetID() == ACTION_SHOW_GUI)
+  switch (action.GetID())
   {
-    CServiceBroker::GetGUI()->GetWindowManager().PreviousWindow();
-    return true;
+    case ACTION_SHOW_OSD:
+    case ACTION_TRIGGER_OSD:
+      ToggleOSD();
+      return true;
+    case ACTION_SHOW_GUI:
+      CServiceBroker::GetGUI()->GetWindowManager().PreviousWindow();
+      return true;
+    default:
+      return CGUIWindow::OnAction(action);
   }
-  return CGUIWindow::OnAction(action);
 }
 
 bool CGUIWindowFullScreenWeb::OnMessage(CGUIMessage& message)
@@ -125,4 +132,18 @@ void CGUIWindowFullScreenWeb::OnDeinitWindow(int nextWindowID)
   CServiceBroker::GetGUI()->GetWindowManager().CloseInternalModalDialogs(true);
   CGUIWindow::OnDeinitWindow(nextWindowID);
   CServiceBroker::GetWinSystem()->GetGfxContext().SetFullScreenVideo(false);
+}
+
+void CGUIWindowFullScreenWeb::ToggleOSD()
+{
+  CGUIDialog* osd = CServiceBroker::GetGUI()->GetWindowManager().GetDialog(WINDOW_DIALOG_WEB_OSD);
+  if (!osd)
+    return;
+
+  if (osd->IsDialogRunning())
+    osd->Close();
+  else
+    osd->Open();
+
+  MarkDirtyRegion();
 }

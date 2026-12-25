@@ -26170,7 +26170,26 @@ msgctxt "#40260"
 msgid "Web apps are not available."
 msgstr ""
 
-#empty strings from id 40261 to 40399
+#empty strings from id 40261 to 40275
+#. Web OSD button going back in the page's history
+#: addons/skin.estuary/xml/DialogWebOSD.xml
+msgctxt "#40276"
+msgid "Back"
+msgstr ""
+
+#. Web OSD button going forward in the page's history
+#: addons/skin.estuary/xml/DialogWebOSD.xml
+msgctxt "#40277"
+msgid "Forward"
+msgstr ""
+
+#. Web OSD button loading the page again
+#: addons/skin.estuary/xml/DialogWebOSD.xml
+msgctxt "#40278"
+msgid "Reload"
+msgstr ""
+
+#empty strings from id 40279 to 40399
 
 # Video versions
 

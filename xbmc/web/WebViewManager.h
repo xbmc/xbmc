@@ -114,6 +114,11 @@ public:
 
   bool GetViewSize(WebViewId view, float& width, float& height) const;
   void LoadUrl(WebViewId view, const std::string& url);
+  void Navigate(WebViewId view, WebNavigation navigation);
+
+  //! Where the view's main frame is, as the backend reported; empty until it did.
+  WebNavigationState GetViewNavigation(WebViewId view) const;
+
   void RunScript(WebViewId view, const std::string& script);
 
   //! Discard the data of a storage profile, see IWebBackend::ClearStorage(). The backend is asked
@@ -132,6 +137,9 @@ private:
   void OnViewClosed(WebViewId view) override;
   void OnViewExit(WebViewId view) override;
   void OnViewNewDocument(WebViewId view, const std::string& url) override;
+  void OnViewUrl(WebViewId view, const std::string& url) override;
+  void OnViewTitle(WebViewId view, const std::string& title) override;
+  void OnViewHistory(WebViewId view, bool canGoBack, bool canGoForward) override;
   void OnViewPageRequest(WebViewId view, WebRequestId request, const std::string& body) override;
   void OnViewDocumentRequest(WebViewId view,
                              WebRequestId request,
@@ -184,6 +192,7 @@ private:
   std::shared_ptr<WINDOWING::IPageLayer> m_pageLayer;
   //! Where m_pageLayer was placed last, on the render thread
   std::optional<CRect> m_pageRect;
+  std::map<WebViewId, WebNavigationState> m_navigation;
 };
 
 } // namespace KODI::WEB

@@ -57,6 +57,18 @@ public:
   {
     m_calls.push_back(fmt::format("new document {} {}", view, url));
   }
+  void OnViewUrl(WebViewId view, const std::string& url) override
+  {
+    m_calls.push_back(fmt::format("url {} {}", view, url));
+  }
+  void OnViewTitle(WebViewId view, const std::string& title) override
+  {
+    m_calls.push_back(fmt::format("title {} {}", view, title));
+  }
+  void OnViewHistory(WebViewId view, bool canGoBack, bool canGoForward) override
+  {
+    m_calls.push_back(fmt::format("history {} {} {}", view, canGoBack, canGoForward));
+  }
   void OnViewPageRequest(WebViewId view, WebRequestId request, const std::string& body) override
   {
     m_calls.push_back(fmt::format("page {} {} {}", view, request, body));
@@ -190,6 +202,15 @@ const std::vector<OutgoingCase> OUTGOING = {
     {[](CWebChannel& channel) { channel.LoadUrl(3, "https://e.org/app"); },
      R"({"v":1,"k":"ev","id":0,"op":"navigation.load","b":{"view":3,"url":"https://e.org/app"}})",
      {}},
+    {[](CWebChannel& channel) { channel.Navigate(3, WebNavigation::BACK); },
+     R"({"v":1,"k":"ev","id":0,"op":"navigation.back","b":{"view":3}})",
+     {}},
+    {[](CWebChannel& channel) { channel.Navigate(3, WebNavigation::FORWARD); },
+     R"({"v":1,"k":"ev","id":0,"op":"navigation.forward","b":{"view":3}})",
+     {}},
+    {[](CWebChannel& channel) { channel.Navigate(3, WebNavigation::RELOAD); },
+     R"({"v":1,"k":"ev","id":0,"op":"navigation.reload","b":{"view":3}})",
+     {}},
     {[](CWebChannel& channel) { channel.RunScript(3, "app.show();"); },
      R"({"v":1,"k":"ev","id":0,"op":"channel.script","b":{"view":3,"script":0}})",
      {"app.show();"}},
@@ -242,6 +263,19 @@ const std::vector<IncomingCase> INCOMING = {
      {},
      "new document 3 https://e.org/",
      ""},
+    {R"({"v":1,"k":"ev","id":0,"op":"navigation.url","b":{"view":3,"url":"https://e.org/#tv"}})",
+     {},
+     "url 3 https://e.org/#tv",
+     ""},
+    {R"({"v":1,"k":"ev","id":0,"op":"navigation.title","b":{"view":3,"title":"Start"}})",
+     {},
+     "title 3 Start",
+     ""},
+    {R"({"v":1,"k":"ev","id":0,"op":"navigation.state","b":{"view":3,"canGoBack":true,
+        "canGoForward":false}})",
+     {},
+     "history 3 true false",
+     ""},
     {R"({"v":1,"k":"req","id":7,"op":"channel.page","b":{"view":3,"body":1}})",
      {"unused", "ping"},
      "page 3 7 ping",
@@ -278,6 +312,8 @@ const std::vector<std::string> INVALID = {
     R"({"v":1,"k":"req","id":7,"op":"navigation.title","b":{"view":3}})",
     R"({"v":1,"k":"rep","id":7,"op":"channel.page","b":{"view":3,"answer":0}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.unavailable","b":{"view":3}})",
+    R"({"v":1,"k":"ev","id":0,"op":"navigation.state","b":{"view":3,"canGoBack":true}})",
+    R"({"v":1,"k":"ev","id":0,"op":"navigation.title","b":{"view":3,"title":null}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":0}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":-1}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":"3"}})",
@@ -289,7 +325,7 @@ const std::vector<std::string> INVALID = {
 };
 
 const std::vector<std::string> IGNORED = {
-    R"({"v":1,"k":"ev","id":0,"op":"navigation.title","b":{"view":3,"title":"t"}})",
+    R"({"v":1,"k":"ev","id":0,"op":"navigation.progress","b":{"view":3,"percent":40}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.open","b":{"view":3}})",
     R"({"v":1,"k":"ev","id":0,"op":"channel.page","b":{"view":3,"body":0}})",
     R"({"v":1,"k":"ev","id":0,"op":"channel.console","b":{"view":3,"message":"hi","error":true}})",

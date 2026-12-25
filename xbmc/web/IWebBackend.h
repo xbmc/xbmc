@@ -42,6 +42,15 @@ public:
   //! A new document started in the view's main frame.
   virtual void OnViewNewDocument(WebViewId view, const std::string& url) = 0;
 
+  //! The address of the view's main frame changed, also within its document.
+  virtual void OnViewUrl(WebViewId view, const std::string& url) = 0;
+
+  //! The title of the document of the view's main frame changed.
+  virtual void OnViewTitle(WebViewId view, const std::string& title) = 0;
+
+  //! Whether the view can go back or forward in its history changed, see IWebBackend::Navigate().
+  virtual void OnViewHistory(WebViewId view, bool canGoBack, bool canGoForward) = 0;
+
   //! The page sent a request, see WebViewSetup::pageRequestPrompt. Answered with
   //! IWebBackend::AnswerPageRequest(), from inside this call or later.
   virtual void OnViewPageRequest(WebViewId view, WebRequestId request, const std::string& body) = 0;
@@ -127,6 +136,10 @@ public:
   virtual bool GetViewSize(WebViewId view, float& width, float& height) const = 0;
 
   virtual void LoadUrl(WebViewId view, const std::string& url) = 0;
+
+  //! Go back or forward in the view's history, or load its document again; a step its history does
+  //! not have is not taken.
+  virtual void Navigate(WebViewId view, WebNavigation navigation) = 0;
 
   //! Run a script in the document of the view's main frame.
   virtual void RunScript(WebViewId view, const std::string& script) = 0;

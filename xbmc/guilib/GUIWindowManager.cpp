@@ -162,6 +162,7 @@ bool IsMediaWindow(int window)
 /* Game related include files */
 #include "cores/RetroPlayer/guiwindows/GameWindowFullScreen.h"
 #if defined(HAS_WEB_BACKEND)
+#include "cores/WebPlayer/GUIDialogWebOSD.h"
 #include "cores/WebPlayer/GUIWindowFullScreenWeb.h"
 #endif
 #include "games/agents/windows/GUIAgentWindow.h"
@@ -386,6 +387,7 @@ void CGUIWindowManager::CreateWindows()
   Add(new RETRO::CGameWindowFullScreen);
 #if defined(HAS_WEB_BACKEND)
   Add(new WEB::CGUIWindowFullScreenWeb);
+  Add(new WEB::CGUIDialogWebOSD);
 #endif
 }
 
@@ -521,6 +523,7 @@ bool CGUIWindowManager::DestroyWindows()
     DestroyWindow(WINDOW_DIALOG_GAME_CHEATS);
     DestroyWindow(WINDOW_FULLSCREEN_GAME);
     DestroyWindow(WINDOW_FULLSCREEN_WEB);
+    DestroyWindow(WINDOW_DIALOG_WEB_OSD);
 
     Remove(WINDOW_SETTINGS_SERVICE);
     Remove(WINDOW_SETTINGS_MYPVR);

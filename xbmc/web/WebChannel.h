@@ -57,6 +57,7 @@ public:
  *   [{name, value}], documentStartScripts as [{source: body, allFrames}])
  * - ev view.close, view.show, view.hide: view
  * - ev navigation.load: view, url
+ * - ev navigation.back, navigation.forward, navigation.reload: view
  * - ev channel.script: view, script (body)
  * - rep channel.page: view, answer (body)
  * - rep channel.document: view, and unless the engine loads it itself document (WebDocument, its
@@ -68,7 +69,9 @@ public:
  * The engine to Kodi, "id" of a "req" being its WebRequestId:
  * - ev view.created, view.closed, input.held: view
  * - ev view.unavailable: view, reason
- * - ev navigation.document: view, url
+ * - ev navigation.document, navigation.url: view, url
+ * - ev navigation.title: view, title
+ * - ev navigation.state: view, canGoBack, canGoForward
  * - req channel.page: view, body (body)
  * - req channel.document: view, url, mimeType, cookies
  * - req channel.resource: view, url
@@ -91,6 +94,7 @@ public:
   void ClearStorage(const std::string& profile);
   void SetViewVisible(WebViewId view, bool visible);
   void LoadUrl(WebViewId view, const std::string& url);
+  void Navigate(WebViewId view, WebNavigation navigation);
   void RunScript(WebViewId view, const std::string& script);
   void AnswerPageRequest(WebViewId view, WebRequestId request, const std::string& answer);
   void AnswerDocumentRequest(WebViewId view,

@@ -90,6 +90,20 @@ const char* TargetName(WebKeyTarget target)
   return "none";
 }
 
+const char* NavigationName(WebNavigation navigation)
+{
+  switch (navigation)
+  {
+    case WebNavigation::BACK:
+      return "navigation.back";
+    case WebNavigation::FORWARD:
+      return "navigation.forward";
+    case WebNavigation::RELOAD:
+      break;
+  }
+  return "navigation.reload";
+}
+
 /*!
  * Reads the members of an object of a message. A member that is missing or out of range fails the
  * reader, which then returns empty values.
@@ -248,6 +262,34 @@ std::optional<CVariant> ReceiveNewDocument(CReader& reader,
   return {};
 }
 
+std::optional<CVariant> ReceiveUrl(CReader& reader, WebRequestId, IWebBackendObserver& observer)
+{
+  const WebViewId view = reader.View();
+  const std::string url = reader.String("url");
+  if (!reader.Failed())
+    observer.OnViewUrl(view, url);
+  return {};
+}
+
+std::optional<CVariant> ReceiveTitle(CReader& reader, WebRequestId, IWebBackendObserver& observer)
+{
+  const WebViewId view = reader.View();
+  const std::string title = reader.String("title");
+  if (!reader.Failed())
+    observer.OnViewTitle(view, title);
+  return {};
+}
+
+std::optional<CVariant> ReceiveHistory(CReader& reader, WebRequestId, IWebBackendObserver& observer)
+{
+  const WebViewId view = reader.View();
+  const bool canGoBack = reader.Bool("canGoBack");
+  const bool canGoForward = reader.Bool("canGoForward");
+  if (!reader.Failed())
+    observer.OnViewHistory(view, canGoBack, canGoForward);
+  return {};
+}
+
 std::optional<CVariant> ReceivePageRequest(CReader& reader,
                                            WebRequestId request,
                                            IWebBackendObserver& observer)
@@ -332,12 +374,15 @@ struct Operation
   Handler handler;
 };
 
-constexpr std::array<Operation, 11> OPERATIONS{{
+constexpr std::array<Operation, 14> OPERATIONS{{
     {KIND_EVENT, "view.created", ReceiveViewCreated},
     {KIND_EVENT, "view.unavailable", ReceiveViewUnavailable},
     {KIND_EVENT, "view.closed", ReceiveViewClosed},
     {KIND_EVENT, "view.exit", ReceiveViewExit},
     {KIND_EVENT, "navigation.document", ReceiveNewDocument},
+    {KIND_EVENT, "navigation.url", ReceiveUrl},
+    {KIND_EVENT, "navigation.title", ReceiveTitle},
+    {KIND_EVENT, "navigation.state", ReceiveHistory},
     {KIND_REQUEST, "channel.page", ReceivePageRequest},
     {KIND_REQUEST, "channel.document", ReceiveDocumentRequest},
     {KIND_REQUEST, "channel.resource", ReceiveResourceRequest},
@@ -378,6 +423,11 @@ void CWebChannel::LoadUrl(WebViewId view, const std::string& url)
   CVariant body = ViewBody(view);
   body["url"] = url;
   Send(KIND_EVENT, 0, "navigation.load", body, {});
+}
+
+void CWebChannel::Navigate(WebViewId view, WebNavigation navigation)
+{
+  Send(KIND_EVENT, 0, NavigationName(navigation), ViewBody(view), {});
 }
 
 void CWebChannel::RunScript(WebViewId view, const std::string& script)
