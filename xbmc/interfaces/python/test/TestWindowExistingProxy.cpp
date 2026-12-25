@@ -74,6 +74,8 @@ protected:
   // Removing the window manager's reference deletes the window
   static void RemoveWindow() { CServiceBroker::GetGUI()->GetWindowManager().Remove(WINDOW_ID); }
 
+  void ProcessWindowMessages() { m_messenger->ProcessWindowMessages(); }
+
 private:
   CTestWinSystem m_winSystem;
   std::unique_ptr<CTestGUIComponent> m_gui;
@@ -357,4 +359,48 @@ TEST_F(TestWindowExistingProxy, AddControlStaysStaleWhenWindowClearsAfterInsert)
 
   EXPECT_THROW(window.removeControl(control.get()), XBMCAddon::xbmcgui::WindowException);
   EXPECT_NE(guiWindow->GetControl(addedId), nullptr);
+}
+
+TEST_F(TestWindowExistingProxy, AddControlsRefreshesQueuedControlWhenLaterControlFails)
+{
+  RemoveWindow();
+  auto* guiWindow =
+      new CClearingOnAddWindow(WINDOW_ID, CClearingOnAddWindow::ClearTiming::BEFORE_INSERT);
+  CServiceBroker::GetGUI()->GetWindowManager().Add(guiWindow);
+
+  XBMCAddon::xbmcgui::Window window(WINDOW_ID);
+  XBMCAddon::AddonClass::Ref<XBMCAddon::xbmcgui::ControlGroup> control(
+      new XBMCAddon::xbmcgui::ControlGroup(0, 0, 10, 10));
+
+  std::atomic<bool> done{false};
+  bool threw{false};
+  std::thread worker(
+      [&]()
+      {
+        try
+        {
+          window.addControls({control.get(), control.get()});
+        }
+        catch (const XBMCAddon::xbmcgui::WindowException&)
+        {
+          threw = true;
+        }
+        done = true;
+      });
+
+  while (!done.load())
+  {
+    {
+      std::unique_lock frameLock(g_application.GetFrameMoveGuard());
+      ProcessWindowMessages();
+    }
+    std::this_thread::yield();
+  }
+  worker.join();
+
+  EXPECT_TRUE(threw);
+  EXPECT_TRUE(guiWindow->ContainsControl(control->iControlId, control->pGUIControl));
+  const int addedId = control->iControlId;
+  EXPECT_NO_THROW(window.removeControl(control.get()));
+  EXPECT_EQ(guiWindow->GetControl(addedId), nullptr);
 }
