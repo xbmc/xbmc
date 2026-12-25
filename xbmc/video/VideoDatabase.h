@@ -482,7 +482,8 @@ public:
   int UpdateDetailsForMovie(int idMovie,
                             CVideoInfoTag& details,
                             const KODI::ART::Artwork& artwork,
-                            const std::set<std::string, std::less<>>& updatedDetails);
+                            const std::set<std::string, std::less<>>& updatedDetails,
+                            bool updateRuntime = true);
 
   //! \brief A change a caller makes to how far something has been watched; what is empty is kept
   struct PlayStateEdit
