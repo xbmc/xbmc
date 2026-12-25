@@ -17,6 +17,7 @@
 #include "utils/StringUtils.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
+#include "web/WebRemoteKeys.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 #include "windowing/android/WinSystemAndroidGLESContext.h"
@@ -34,6 +35,7 @@
 #include <vector>
 
 #include <android/input.h>
+#include <android/keycodes.h>
 #include <android/native_window_jni.h>
 #include <androidjni/Context.h>
 #include <androidjni/jutils-details.hpp>
@@ -223,6 +225,61 @@ XBMC_keysym KeysymFor(jint keyCode, jint metaState)
   keysym.sym = TranslateKeyCode(keyCode);
   keysym.mod = static_cast<XBMCMod>(CAndroidKey::TranslateMetaState(metaState));
   return keysym;
+}
+
+int32_t KeyCodeOf(WebRemoteKey key)
+{
+  switch (key)
+  {
+    case WebRemoteKey::LEFT:
+      return AKEYCODE_DPAD_LEFT;
+    case WebRemoteKey::RIGHT:
+      return AKEYCODE_DPAD_RIGHT;
+    case WebRemoteKey::UP:
+      return AKEYCODE_DPAD_UP;
+    case WebRemoteKey::DOWN:
+      return AKEYCODE_DPAD_DOWN;
+    case WebRemoteKey::ENTER:
+      return AKEYCODE_ENTER;
+    case WebRemoteKey::BACK:
+      return AKEYCODE_BACK;
+    case WebRemoteKey::PAGE_UP:
+      return AKEYCODE_PAGE_UP;
+    case WebRemoteKey::PAGE_DOWN:
+      return AKEYCODE_PAGE_DOWN;
+    case WebRemoteKey::DIGIT_0:
+    case WebRemoteKey::DIGIT_1:
+    case WebRemoteKey::DIGIT_2:
+    case WebRemoteKey::DIGIT_3:
+    case WebRemoteKey::DIGIT_4:
+    case WebRemoteKey::DIGIT_5:
+    case WebRemoteKey::DIGIT_6:
+    case WebRemoteKey::DIGIT_7:
+    case WebRemoteKey::DIGIT_8:
+    case WebRemoteKey::DIGIT_9:
+      return AKEYCODE_0 + static_cast<int32_t>(key) - static_cast<int32_t>(WebRemoteKey::DIGIT_0);
+    case WebRemoteKey::RED:
+      return AKEYCODE_PROG_RED;
+    case WebRemoteKey::GREEN:
+      return AKEYCODE_PROG_GREEN;
+    case WebRemoteKey::YELLOW:
+      return AKEYCODE_PROG_YELLOW;
+    case WebRemoteKey::BLUE:
+      return AKEYCODE_PROG_BLUE;
+    case WebRemoteKey::PLAY:
+      return AKEYCODE_MEDIA_PLAY;
+    case WebRemoteKey::PAUSE:
+      return AKEYCODE_MEDIA_PAUSE;
+    case WebRemoteKey::PLAY_PAUSE:
+      return AKEYCODE_MEDIA_PLAY_PAUSE;
+    case WebRemoteKey::STOP:
+      return AKEYCODE_MEDIA_STOP;
+    case WebRemoteKey::FAST_FORWARD:
+      return AKEYCODE_MEDIA_FAST_FORWARD;
+    case WebRemoteKey::REWIND:
+      return AKEYCODE_MEDIA_REWIND;
+  }
+  return AKEYCODE_UNKNOWN;
 }
 
 std::string ToString(jstring text)
@@ -424,6 +481,13 @@ void CJNIXBMCWebView::Navigate(WebViewId view, WebNavigation navigation)
 void CJNIXBMCWebView::RunScript(WebViewId view, const std::string& script)
 {
   CallView("evaluate", "(I[B)V", static_cast<jint>(view), ToBytes(script));
+}
+
+void CJNIXBMCWebView::SendKey(WebViewId view, WebRemoteKey key, bool down)
+{
+  // The scan code gives the page the key's DOM code.
+  CallView("sendKey", "(IIIZ)V", static_cast<jint>(view), static_cast<jint>(KeyCodeOf(key)),
+           static_cast<jint>(WebRemoteKeyInputCode(key)), static_cast<jboolean>(down));
 }
 
 void CJNIXBMCWebView::AnswerPageRequest(WebViewId view,
