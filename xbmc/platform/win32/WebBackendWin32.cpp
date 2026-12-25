@@ -12,6 +12,7 @@
 #include "input/keyboard/Key.h"
 #include "input/keyboard/XBMC_keyboard.h"
 #include "utils/log.h"
+#include "web/WebMediaReports.h"
 #include "web/WebPointer.h"
 #include "windowing/PageLayer.h"
 
@@ -492,6 +493,33 @@ std::wstring ProfileNameOf(const std::string& storageProfile)
   return ToW(Hex(StorageProfileKey(storageProfile)));
 }
 
+//! window.kodimedia for the script of MediaReportScript(): the main frame posts to Kodi, the other
+//! frames through the main frame, whose chrome.webview reaches the backend, under the name the main
+//! frame gives the sending frame's window
+constexpr const char* MEDIA_HANDLER_SCRIPT = R"JS((function () {
+  if (window.kodimedia)
+    return;
+  if (window === window.top) {
+    var post = function (m) { window.chrome.webview.postMessage('kodimedia:' + m); };
+    var senders = new WeakMap();
+    var count = 0;
+    window.addEventListener('message', function (e) {
+      if (!e.source || !e.data || typeof e.data.kodimedia !== 'string')
+        return;
+      var colon = e.data.kodimedia.lastIndexOf(':');
+      if (colon < 0)
+        return;
+      if (!senders.has(e.source))
+        senders.set(e.source, 'frame' + ++count);
+      post(senders.get(e.source) + e.data.kodimedia.slice(colon));
+    });
+    window.kodimedia = { postMessage: post };
+  } else {
+    window.kodimedia = { postMessage: function (m) { window.top.postMessage({ kodimedia: m }, '*'); } };
+  }
+})();)JS";
+constexpr std::string_view MEDIA_MESSAGE_PREFIX = "kodimedia:";
+
 //! window.close() of the main frame asks Kodi to leave, as kodi-webkit's scripts/exit.js has it;
 //! Chromium itself closes only a window whose history has one entry
 constexpr const char* EXIT_SCRIPT = R"JS((function () {
@@ -638,6 +666,7 @@ private:
     std::map<WebRequestId, Pending> requests;
     std::deque<std::wstring> keys;
     bool keySending{false};
+    CWebMediaReports media;
     std::string mainFrameUrl;
     //! WebView2's rasterization scale the view was fitted at
     double scale{0.0};
@@ -1185,6 +1214,8 @@ void CWebBackendWin32State::OnController(WebViewId view,
   // the view is created once its scripts run in its first document
   opened.scriptsPending = 1;
   AddScript(view, MainFrameOnly(EXIT_SCRIPT));
+  AddScript(view, MEDIA_HANDLER_SCRIPT);
+  AddScript(view, MediaReportScript());
   for (const WebScript& script : opened.setup.documentStartScripts)
     AddScript(view, script.allFrames ? script.source : MainFrameOnly(script.source));
   ScriptAdded(view);
@@ -1516,8 +1547,19 @@ void CWebBackendWin32State::ViewExit(WebViewId view)
 
 void CWebBackendWin32State::OnWebMessage(WebViewId view, const std::string& message)
 {
+  const auto it = m_views.find(view);
+  if (it == m_views.end())
+    return;
   if (message == EXIT_MESSAGE)
+  {
     ViewExit(view);
+    return;
+  }
+  if (!message.starts_with(MEDIA_MESSAGE_PREFIX))
+    return;
+  if (it->second.media.Take(std::string_view(message).substr(MEDIA_MESSAGE_PREFIX.size())))
+    Notify([view, state = it->second.media.State()](IWebBackendObserver& observer)
+           { observer.OnViewMediaState(view, state); });
 }
 
 void CWebBackendWin32State::CloseView(WebViewId view)

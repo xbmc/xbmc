@@ -741,6 +741,11 @@ void CWebBackendWayland::OnViewInput(WebViewId view)
   m_observer->OnViewInput(view);
 }
 
+void CWebBackendWayland::OnViewMediaState(WebViewId view, const WebMediaState& state)
+{
+  m_observer->OnViewMediaState(view, state);
+}
+
 void CWebBackendWayland::OnStorageCleared(const std::string& profile)
 {
   {

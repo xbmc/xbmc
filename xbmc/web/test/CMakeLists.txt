@@ -1,6 +1,7 @@
 set(SOURCES TestWebApp.cpp
             TestWebChannel.cpp
             TestWebKeyRouter.cpp
+            TestWebMediaReports.cpp
             TestWebPageGeometry.cpp
             TestWebPointer.cpp
             TestWebRemoteKeys.cpp

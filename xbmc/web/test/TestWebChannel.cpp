@@ -96,6 +96,11 @@ public:
   }
   void OnViewKeyHeld(WebViewId view) override { m_calls.push_back(fmt::format("held {}", view)); }
   void OnViewInput(WebViewId view) override {}
+  void OnViewMediaState(WebViewId view, const WebMediaState& state) override
+  {
+    m_calls.push_back(
+        fmt::format("media {} {} {} {}", view, state.video, state.audio, state.playing));
+  }
   void OnStorageCleared(const std::string& profile) override
   {
     m_calls.push_back(fmt::format("cleared {}", profile));
@@ -296,6 +301,16 @@ const std::vector<IncomingCase> INCOMING = {
      "key 3 -5 28 13 1 13 false true false",
      R"({"v":1,"k":"rep","id":10,"op":"input.key","b":{"view":3,"target":"hold"}})"},
     {R"({"v":1,"k":"ev","id":0,"op":"input.held","b":{"view":3}})", {}, "held 3", ""},
+    {R"({"v":1,"k":"ev","id":0,"op":"media.state","b":{"view":3,"video":true,"audio":false,
+        "paused":false}})",
+     {},
+     "media 3 true false true",
+     ""},
+    {R"({"v":1,"k":"ev","id":0,"op":"media.state","b":{"view":3,"video":false,"audio":true,
+        "paused":true}})",
+     {},
+     "media 3 false true false",
+     ""},
     {R"({"v":1,"k":"ev","id":0,"op":"profile.cleared","b":{"profile":"webapp.test"}})",
      {},
      "cleared webapp.test",
@@ -315,6 +330,7 @@ const std::vector<std::string> INVALID = {
     R"({"v":1,"k":"ev","id":0,"op":"view.unavailable","b":{"view":3}})",
     R"({"v":1,"k":"ev","id":0,"op":"navigation.state","b":{"view":3,"canGoBack":true}})",
     R"({"v":1,"k":"ev","id":0,"op":"navigation.title","b":{"view":3,"title":null}})",
+    R"({"v":1,"k":"ev","id":0,"op":"media.state","b":{"view":3,"video":true,"audio":false}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":0}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":-1}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":"3"}})",

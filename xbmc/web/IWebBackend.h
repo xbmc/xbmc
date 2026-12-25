@@ -75,6 +75,9 @@ public:
   //! The page of the view took input of the user that Kodi does not get, such as a touch.
   virtual void OnViewInput(WebViewId view) = 0;
 
+  //! The media of the view's page started, paused, ended or changed, see WebMediaState.
+  virtual void OnViewMediaState(WebViewId view, const WebMediaState& state) = 0;
+
   //! The storage of the profile is discarded, see IWebBackend::ClearStorage().
   virtual void OnStorageCleared(const std::string& profile) = 0;
 };

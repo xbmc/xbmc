@@ -190,6 +190,18 @@ enum class WebRemoteKey
 };
 
 /*!
+ * What the media elements of a view's page hold, over all its frames.
+ */
+struct WebMediaState
+{
+  bool video{false}; //!< some media show pictures
+  bool audio{false}; //!< some media have sound
+  bool playing{false}; //!< some media play
+
+  bool operator==(const WebMediaState&) const = default;
+};
+
+/*!
  * Who gets a key event a view got from the platform before Kodi did.
  */
 enum class WebKeyTarget

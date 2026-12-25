@@ -459,6 +459,31 @@ TEST_F(TestWebViewManager, CountsInputAPageTakesAsActivity)
   EXPECT_EQ(m_activity, 2);
 }
 
+TEST_F(TestWebViewManager, TellsWhatTheShownPagesPlay)
+{
+  const WebViewId page = m_manager.OpenView(WebViewSetup(), m_owner);
+  const WebViewId hidden = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.SetViewVisible(page, true);
+  EXPECT_EQ(m_manager.GetPlayingMedia(), WebMediaState());
+
+  m_backend->m_observer->OnViewMediaState(hidden, {true, true, true});
+  m_backend->m_observer->OnViewMediaState(page, {true, true, false});
+  EXPECT_EQ(m_manager.GetPlayingMedia(), WebMediaState());
+
+  m_backend->m_observer->OnViewMediaState(page, {false, true, true});
+  EXPECT_EQ(m_manager.GetPlayingMedia(), (WebMediaState{false, true, true}));
+
+  m_manager.SetViewVisible(hidden, true);
+  EXPECT_EQ(m_manager.GetPlayingMedia(), (WebMediaState{true, true, true}));
+
+  m_manager.CloseView(hidden);
+  EXPECT_EQ(m_manager.GetPlayingMedia(), (WebMediaState{false, true, true}));
+
+  m_backend->m_observer->OnViewMediaState(hidden, {true, false, true});
+  m_manager.SetViewVisible(page, false);
+  EXPECT_EQ(m_manager.GetPlayingMedia(), WebMediaState());
+}
+
 TEST_F(TestWebViewManager, AnswersRequestsWithTheOwnersAnswers)
 {
   const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);

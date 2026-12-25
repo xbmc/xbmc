@@ -36,6 +36,7 @@
 #include "utils/AlarmClock.h"
 #include "utils/log.h"
 #include "video/VideoLibraryQueue.h"
+#include "web/WebViewManager.h"
 #include "windowing/WinSystem.h"
 
 void CApplicationPowerHandling::ResetScreenSaver()
@@ -288,14 +289,16 @@ void CApplicationPowerHandling::CheckScreenSaverAndDPMS()
   if (m_bInhibitScreenSaver)
     haveIdleActivity = true;
 
-  // Are we playing a video and it is not paused?
+  // Are we, or is a page we show, playing a video and it is not paused?
   const auto& components = CServiceBroker::GetAppComponents();
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-  if (appPlayer && appPlayer->IsPlayingVideo() && !appPlayer->IsPaused())
+  const KODI::WEB::WebMediaState pageMedia =
+      components.GetComponent<KODI::WEB::CWebViewManager>()->GetPlayingMedia();
+  if ((appPlayer && appPlayer->IsPlayingVideo() && !appPlayer->IsPaused()) || pageMedia.video)
     haveIdleActivity = true;
 
   // Are we playing audio and screensaver is disabled globally for audio?
-  else if (appPlayer && appPlayer->IsPlayingAudio() &&
+  else if (((appPlayer && appPlayer->IsPlayingAudio()) || pageMedia.audio) &&
            CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
                CSettings::SETTING_SCREENSAVER_DISABLEFORAUDIO))
   {

@@ -76,6 +76,7 @@ public:
  * - req channel.document: view, url, mimeType, cookies
  * - req channel.resource: view, url
  * - req input.key: view, code, scancode, sym, mod, unicode, combination, down, repeat
+ * - ev media.state: view, video, audio, paused (WebMediaState, "paused" for none playing)
  * - ev profile.cleared: profile
  *
  * An event of the engine that is none of these is ignored, so that an engine may report more than
