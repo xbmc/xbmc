@@ -39,6 +39,7 @@ namespace WINDOWING
 {
 namespace GBM
 {
+class CPageLayersGbm;
 
 enum class ColorRange
 {
@@ -107,6 +108,9 @@ public:
 
   std::vector<std::string> GetConnectedOutputs() override;
 
+  PageLayerCaps GetPageLayerCaps() const override;
+  std::shared_ptr<IPageLayer> CreatePageLayer(const PageSource& source) override;
+
 protected:
   /*!
    * \brief Tear down a video layer bridge nobody holds any more without waiting for FlipPage:
@@ -124,6 +128,8 @@ protected:
   std::unique_ptr<CGBMUtils> m_GBM;
   std::shared_ptr<CVideoLayerBridge> m_videoLayerBridge;
   std::shared_ptr<CVideoLayerBridge> m_releasedVideoLayerBridge;
+  std::shared_ptr<CPageLayersGbm> m_pageLayers;
+  bool m_guiPlaneShowsVideo{false};
 
   CCriticalSection m_resourceSection;
   std::vector<IDispResource*> m_resources;

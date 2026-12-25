@@ -12,7 +12,6 @@
 #include "rendering/gles/GuiCompositeGLES.h"
 #include "rendering/gles/RenderSystemGLES.h"
 #include "utils/EGLUtils.h"
-#include "windowing/linux/PageLayerComposed.h"
 
 #include <memory>
 
@@ -49,9 +48,6 @@ public:
   void CompositeGui() override;
   bool IsHdrComposite() const override { return m_guiComposite.IsActive(); }
 
-  PageLayerCaps GetPageLayerCaps() const override;
-  std::shared_ptr<IPageLayer> CreatePageLayer(const PageSource& source) override;
-
 protected:
   void SetVSyncImpl(bool enable) override {}
   void PresentRenderImpl(bool rendered) override {};
@@ -61,7 +57,6 @@ private:
   CGuiCompositeGLES m_guiComposite;
   int m_guiColorTransfer{0};
   bool m_compositeShaderLimited{false};
-  std::unique_ptr<LINUX::CComposedPageLayers> m_pageLayers;
 };
 
 } // namespace GBM
