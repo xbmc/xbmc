@@ -188,6 +188,7 @@ protected:
   float m_textWidth;
   float m_textHeight;
   std::size_t m_widestLine{0};
+
 private:
   inline bool IsSpace(character_t letter) const XBMC_FORCE_INLINE
   {

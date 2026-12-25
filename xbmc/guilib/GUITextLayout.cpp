@@ -135,8 +135,7 @@ void CGUITextLayout::RenderScrolling(float x,
 
   // Rendering can precede the first scroll update (for example during the
   // start pause). Seed the shared width from the widest line without moving it.
-  if (!scrollInfo.m_widthValid && m_lines.size() > 1 &&
-      !m_lines[m_widestLine].m_text.empty())
+  if (!scrollInfo.m_widthValid && m_lines.size() > 1 && !m_lines[m_widestLine].m_text.empty())
   {
     const float width = m_font->GetTextWidth(m_lines[m_widestLine].m_text);
     if (width > 0)
