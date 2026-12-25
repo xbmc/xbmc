@@ -29,6 +29,7 @@
 #include "platform/android/activity/JNIXBMCTextureCache.h"
 #include "platform/android/activity/JNIXBMCURIUtils.h"
 #include "platform/android/activity/JNIXBMCVideoView.h"
+#include "platform/android/activity/JNIXBMCWebView.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -138,6 +139,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved)
   CJNIXBMCTextureCache::RegisterNatives(env);
   CJNIXBMCURIUtils::RegisterNatives(env);
   CJNIXBMCVideoView::RegisterNatives(env);
+  CJNIXBMCWebView::RegisterNatives(env);
 
   return version;
 }
