@@ -64,6 +64,7 @@
 #include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
 #include "video/VideoFileItemClassify.h"
+#include "web/WebTypes.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
@@ -139,12 +140,17 @@ constexpr auto SKIN_RELOAD_DELAY = std::chrono::milliseconds(500);
 
 // Temporary: names the playing player by its streams, from the v14 playlist id, until the
 // playlist rewrite announces playback.
-MEDIA::Streams PlayingStreams(const CFileItem& item)
+MEDIA::Streams PlayingStreams(const CFileItem& item,
+                              const std::optional<WEB::WebMediaState>& page = std::nullopt)
 {
   const PLAYLIST::Id id = CServiceBroker::GetPlaylistPlayer().GetCurrentPlaylist();
-  if (id == PLAYLIST::Id::TYPE_NONE)
-    return MUSIC::IsAudio(item) ? MEDIA::Streams::Audio : MEDIA::Streams::Video;
-  return PLAYLIST::StreamsFromId(id);
+  if (id != PLAYLIST::Id::TYPE_NONE)
+    return PLAYLIST::StreamsFromId(id);
+
+  // a web page is named as Player.GetActivePlayers lists it
+  if (page)
+    return WEB::HoldsOnlySound(*page) ? MEDIA::Streams::Audio : MEDIA::Streams::Video;
+  return MUSIC::IsAudio(item) ? MEDIA::Streams::Audio : MEDIA::Streams::Video;
 }
 } // unnamed namespace
 
@@ -891,6 +897,30 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
       CServiceBroker::GetAnnouncementManager()->Announce(
           ANNOUNCEMENT::PlayerEvent{ANNOUNCEMENT::EVENT::PLAYER::Resume{
               m_app.CurrentFileItemPtr(), PlayingStreams(m_app.CurrentFileItem())}});
+      return true;
+    }
+
+    case GUI_MSG_PLAYBACK_PAGE_MEDIA:
+    case GUI_MSG_PLAYBACK_PAGE_PLAYING:
+    {
+      // a page's report still queued when its web app ended is dropped
+      const std::optional<WEB::WebMediaState> page =
+          m_app.GetComponent<CApplicationPlayer>()->GetWebPageMedia();
+      if (!page)
+        return true;
+
+      namespace PLAYER = ANNOUNCEMENT::EVENT::PLAYER;
+      const auto item = m_app.CurrentFileItemPtr();
+      const MEDIA::Streams streams = PlayingStreams(m_app.CurrentFileItem(), page);
+      if (message.GetMessage() == GUI_MSG_PLAYBACK_PAGE_MEDIA)
+        CServiceBroker::GetAnnouncementManager()->Announce(
+            ANNOUNCEMENT::WebPageEvent{PLAYER::AVChange{item, streams}});
+      else if (message.GetParam1() == 1)
+        CServiceBroker::GetAnnouncementManager()->Announce(
+            ANNOUNCEMENT::WebPageEvent{PLAYER::Resume{item, streams}});
+      else
+        CServiceBroker::GetAnnouncementManager()->Announce(
+            ANNOUNCEMENT::WebPageEvent{PLAYER::Pause{item, streams}});
       return true;
     }
 

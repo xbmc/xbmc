@@ -18,6 +18,7 @@
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,11 @@ struct AudioStreamInfo;
 struct VideoStreamInfo;
 struct SubtitleStreamInfo;
 struct TextCacheStruct_t;
+
+namespace KODI::WEB
+{
+struct WebMediaState;
+}
 
 class CApplicationPlayer : public IApplicationComponent
 {
@@ -77,6 +83,10 @@ public:
   bool IsRemotePlaying() const;
   bool IsWebPlaying() const;
 
+  //! What the media of the web player's page hold, for the features that present a web app by its
+  //! page; nothing while no web player plays.
+  std::optional<KODI::WEB::WebMediaState> GetWebPageMedia() const;
+
   /*!
    * \brief Get the name of the player in use
    * \return the player name if a player is active, otherwise it returns an empty string
@@ -102,6 +112,8 @@ public:
   float GetPercentage() const;
   std::string GetPlayerState();
   KODI::PLAYLIST::Id GetPreferredPlaylist() const;
+  //! The playlist of a player that plays video, or else audio, as GetPreferredPlaylist() names it
+  static KODI::PLAYLIST::Id PreferredPlaylistOf(bool video, bool audio);
   int GetSubtitleDelay() const;
   int GetSubtitle();
   void GetSubtitleCapabilities(std::vector<IPlayerSubtitleCaps>& caps) const;

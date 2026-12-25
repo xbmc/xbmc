@@ -65,6 +65,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <tuple>
 
 using namespace KODI;
@@ -139,6 +140,14 @@ void OverlayCurrentSongTag(CFileItem& item)
 bool IsWebPlaying()
 {
   return CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->IsWebPlaying();
+}
+
+// a web player by its page's media, so that it has the one id GetActivePlayers lists it with
+PLAYLIST::Id PreferredPlaylist(const CApplicationPlayer& appPlayer)
+{
+  if (const std::optional<WEB::WebMediaState> page = appPlayer.GetWebPageMedia())
+    return CApplicationPlayer::PreferredPlaylistOf(page->video, page->audio);
+  return appPlayer.GetPreferredPlaylist();
 }
 
 // a page has no playback speed of its own, only media that play or not
@@ -1660,9 +1669,8 @@ int CPlayerOperations::GetActivePlayers()
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
 
   int activePlayers = 0;
-  // a web page takes the video player's place, though it has no video for Kodi's video handling
-  if (appPlayer->IsWebPlaying())
-    activePlayers |= Video | Web;
+  if (const std::optional<WEB::WebMediaState> page = appPlayer->GetWebPageMedia())
+    activePlayers |= WebActivePlayers(*page);
   if (appPlayer->IsPlayingVideo() ||
       CServiceBroker::GetPVRManager().PlaybackState()->IsPlayingTV() ||
       CServiceBroker::GetPVRManager().PlaybackState()->IsPlayingRecording())
@@ -1678,6 +1686,12 @@ int CPlayerOperations::GetActivePlayers()
     activePlayers |= Remote;
 
   return activePlayers;
+}
+
+int CPlayerOperations::WebActivePlayers(const WEB::WebMediaState& page)
+{
+  // a web page is the audio player while its media hold only sound, else the video player
+  return WEB::HoldsOnlySound(page) ? Audio | Web : Video | Web;
 }
 
 PlayerType CPlayerOperations::GetPlayer(const CVariant &player)
@@ -1717,7 +1731,7 @@ PLAYLIST::Id CPlayerOperations::GetPlaylist(PlayerType player)
   {
     const auto& components = CServiceBroker::GetAppComponents();
     const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-    playlistId = appPlayer->GetPreferredPlaylist();
+    playlistId = PreferredPlaylist(*appPlayer);
   }
 
   switch (player)

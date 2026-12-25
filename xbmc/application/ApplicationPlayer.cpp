@@ -15,6 +15,9 @@
 #include "cores/DataCacheCore.h"
 #include "cores/IPlayer.h"
 #include "cores/VideoPlayer/VideoPlayer.h"
+#if defined(HAS_WEB_BACKEND)
+#include "cores/WebPlayer/WebPlayer.h"
+#endif
 #include "cores/playercorefactory/PlayerCoreFactory.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "guilib/GUIAudioManager.h"
@@ -29,6 +32,7 @@
 #include "utils/PlayerUtils.h"
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
+#include "web/WebTypes.h"
 #include "windowing/WinSystem.h"
 
 #include <cstdlib>
@@ -264,10 +268,15 @@ bool CApplicationPlayer::HasGame() const
 
 PLAYLIST::Id CApplicationPlayer::GetPreferredPlaylist() const
 {
-  if (IsPlayingVideo())
+  return PreferredPlaylistOf(IsPlayingVideo(), IsPlayingAudio());
+}
+
+PLAYLIST::Id CApplicationPlayer::PreferredPlaylistOf(bool video, bool audio)
+{
+  if (video)
     return PLAYLIST::Id::TYPE_VIDEO;
 
-  if (IsPlayingAudio())
+  if (audio)
     return PLAYLIST::Id::TYPE_MUSIC;
 
   return PLAYLIST::Id::TYPE_NONE;
@@ -1274,6 +1283,17 @@ bool CApplicationPlayer::IsWebPlaying() const
       return true;
   }
   return false;
+}
+
+std::optional<WEB::WebMediaState> CApplicationPlayer::GetWebPageMedia() const
+{
+#if defined(HAS_WEB_BACKEND)
+  const std::shared_ptr<const IPlayer> player = GetInternal();
+  const auto* web = dynamic_cast<const WEB::CWebPlayer*>(player.get());
+  if (web && web->IsPlaying())
+    return web->GetPageMedia();
+#endif
+  return {};
 }
 
 std::string CApplicationPlayer::GetName() const

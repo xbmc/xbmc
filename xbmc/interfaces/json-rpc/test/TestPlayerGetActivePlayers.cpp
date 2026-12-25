@@ -8,6 +8,7 @@
 
 #include "JSONRPCTestUtils.h"
 #include "interfaces/json-rpc/PlayerOperations.h"
+#include "web/WebTypes.h"
 
 #include <iterator>
 #include <set>
@@ -36,4 +37,15 @@ TEST(TestPlayerGetActivePlayers, TheSchemaAllowsEveryPlayerTypeItReports)
   for (const int players : reported)
     EXPECT_TRUE(declared.contains(CPlayerOperations::ActivePlayerType(players)))
         << CPlayerOperations::ActivePlayerType(players);
+}
+
+TEST(TestPlayerGetActivePlayers, ListsAWebPageByItsMedia)
+{
+  EXPECT_EQ(Audio | Web, CPlayerOperations::WebActivePlayers({false, true, true}));
+  EXPECT_EQ(Audio | Web, CPlayerOperations::WebActivePlayers({false, true, false}));
+  EXPECT_EQ(Video | Web, CPlayerOperations::WebActivePlayers({true, true, true}));
+  EXPECT_EQ(Video | Web, CPlayerOperations::WebActivePlayers({true, false, false}));
+  EXPECT_EQ(Video | Web, CPlayerOperations::WebActivePlayers({false, false, false}));
+  EXPECT_STREQ("web", CPlayerOperations::ActivePlayerType(
+                          CPlayerOperations::WebActivePlayers({false, true, true})));
 }

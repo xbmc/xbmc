@@ -289,16 +289,21 @@ void CApplicationPowerHandling::CheckScreenSaverAndDPMS()
   if (m_bInhibitScreenSaver)
     haveIdleActivity = true;
 
-  // Are we, or is a page we show, playing a video and it is not paused?
+  // Are we, or is a page, playing a video and it is not paused?
   const auto& components = CServiceBroker::GetAppComponents();
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
   const KODI::WEB::WebMediaState pageMedia =
       components.GetComponent<KODI::WEB::CWebViewManager>()->GetPlayingMedia();
-  if ((appPlayer && appPlayer->IsPlayingVideo() && !appPlayer->IsPaused()) || pageMedia.video)
+  const std::optional<KODI::WEB::WebMediaState> webPageMedia =
+      appPlayer ? appPlayer->GetWebPageMedia() : std::nullopt;
+  if ((appPlayer && appPlayer->IsPlayingVideo() && !appPlayer->IsPaused()) || pageMedia.video ||
+      (webPageMedia && webPageMedia->playing && webPageMedia->video))
     haveIdleActivity = true;
 
   // Are we playing audio and screensaver is disabled globally for audio?
-  else if (((appPlayer && appPlayer->IsPlayingAudio()) || pageMedia.audio) &&
+  else if (((appPlayer && appPlayer->IsPlayingAudio()) || pageMedia.audio ||
+            (webPageMedia && webPageMedia->playing && webPageMedia->audio &&
+             !webPageMedia->video)) &&
            CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
                CSettings::SETTING_SCREENSAVER_DISABLEFORAUDIO))
   {

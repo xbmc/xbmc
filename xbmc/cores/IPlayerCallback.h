@@ -16,6 +16,11 @@ class CFileItem;
 class CBookmark;
 struct LiveGeometryUpdate;
 
+namespace KODI::WEB
+{
+struct WebMediaState;
+}
+
 class IPlayerCallback
 {
 public:
@@ -34,6 +39,13 @@ public:
   virtual void OnAVChange() {}
   virtual void OnAVStarted(const CFileItem& file) {}
   virtual void OnContentGeometryChanged(const LiveGeometryUpdate& update) {}
+  //! What the media of a web player's page hold changed; the play itself did not.
+  virtual void OnPageMediaChanged(const KODI::WEB::WebMediaState& before,
+                                  const KODI::WEB::WebMediaState& now)
+  {
+  }
+  //! The changes of the page's media reported so far belong to a play that has ended.
+  virtual void OnPageMediaReset() {}
   virtual void RequestVideoSettings(const CFileItem& fileItem) {}
   virtual void StoreVideoSettings(const CFileItem& fileItem, const CVideoSettings& vs) {}
 };

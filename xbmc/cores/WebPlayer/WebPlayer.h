@@ -9,6 +9,7 @@
 #pragma once
 
 #include "WebPlayerKeyboard.h"
+#include "WebPlayerMedia.h"
 #include "WebPlayerViewOwner.h"
 #include "WebPlayerVisibility.h"
 #include "cores/IPlayer.h"
@@ -71,6 +72,9 @@ public:
   // implementation of IRenderLoop
   void FrameMove() override;
 
+  //! What the media of the page hold, as reported since the play started
+  WebMediaState GetPageMedia() const { return m_media.GetReported(); }
+
 private:
   // implementation of IWebPlayerView
   void OnViewCreated(WebViewId view) override;
@@ -78,6 +82,7 @@ private:
   WebKeyTarget OnViewKey(const WebKey& key, bool down, bool repeat) override;
   void OnViewKeyHeld() override;
   void OnViewTextField(const std::optional<WebTextField>& field) override;
+  void OnViewMediaState(const WebMediaState& state) override;
 
   // implementation of IWebKeyPolicy
   bool KodiTakesKeys() const override;
@@ -103,6 +108,7 @@ private:
   void PrepareCdm(const std::string& profile, const WebViewSetup& setup);
 
   std::unique_ptr<CProcessInfo> m_processInfo;
+  CWebPlayerMedia m_media;
   std::shared_ptr<CWebViewManager> m_manager;
   std::shared_ptr<CWebPlayerViewOwner> m_owner;
   std::atomic<WebViewId> m_view{INVALID_WEB_VIEW};
