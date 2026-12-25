@@ -33,6 +33,7 @@
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
+#include "web/WebViewManager.h"
 #include "windowing/WinSystem.h"
 
 #include <charconv>
@@ -499,6 +500,14 @@ bool CPlayerGUIInfo::GetBool(bool& value,
       return true;
     case PLAYER_HAS_VIDEO:
       value = m_appPlayer->IsPlayingVideo();
+      return true;
+    case PLAYER_HAS_WEB_VIDEO:
+      value = m_appPlayer->IsShowingWebPageVideo();
+      return true;
+    case PLAYER_HAS_WEB_VIEW:
+      value = CServiceBroker::GetAppComponents()
+                  .GetComponent<KODI::WEB::CWebViewManager>()
+                  ->GetShownView() != KODI::WEB::INVALID_WEB_VIEW;
       return true;
     case PLAYER_HAS_GAME:
       value = m_appPlayer->IsPlayingGame();

@@ -87,6 +87,9 @@ public:
   //! page; nothing while no web player plays.
   std::optional<KODI::WEB::WebMediaState> GetWebPageMedia() const;
 
+  //! The web player's page shows its video on Kodi's video layer, where video controls show it.
+  bool IsShowingWebPageVideo() const;
+
   //! Sends the web player's page its play/pause key, as JSON-RPC's Player.PlayPause does.
   static void SendWebPagePlayPause();
 

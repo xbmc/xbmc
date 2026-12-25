@@ -20,6 +20,7 @@ set(SOURCES TestFFmpegImage.cpp
             TestGUITextLayout.cpp
             TestGUITexture.cpp
             TestLibraryGUIInfo.cpp
+            TestPlayerGUIInfo.cpp
             TestGUIWindowAnimations.cpp
             TestGUIWindowOnAction.cpp
             TestGUIWindowOnMessage.cpp
