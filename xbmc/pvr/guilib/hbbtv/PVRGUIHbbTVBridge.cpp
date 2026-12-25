@@ -592,7 +592,9 @@ std::string PlayerPage(const std::string& url,
 
 CPVRGUIHbbTVApplication::CPVRGUIHbbTVApplication(std::string url)
   : m_url(std::move(url)),
-    m_secret(KODI::UTILITY::RandomToken())
+    m_secret(KODI::UTILITY::RandomToken()),
+    m_keyPolicy(*this),
+    m_keyRouter(m_keyPolicy)
 {
 }
 
@@ -930,10 +932,33 @@ bool CPVRGUIHbbTVApplication::IsTextInputActive() const
   return m_textInputActive;
 }
 
+bool CPVRGUIHbbTVApplication::HasTextFocus() const
+{
+  return Views().HasViewTextFocus(View());
+}
+
 void CPVRGUIHbbTVApplication::SendKey(int virtualKey) const
 {
-  RunScript(KeyEventScript(virtualKey, "keydown"));
-  RunScript(KeyEventScript(virtualKey, "keyup"));
+  SendKeyEvent(virtualKey, true);
+  SendKeyEvent(virtualKey, false);
+}
+
+void CPVRGUIHbbTVApplication::SendKeyEvent(int virtualKey, bool down) const
+{
+  RunScript(KeyEventScript(virtualKey, down ? "keydown" : "keyup"));
+}
+
+WebKeyTarget CPVRGUIHbbTVApplication::OnViewKey(WebViewId view,
+                                                const WebKey& key,
+                                                bool down,
+                                                bool repeat)
+{
+  return m_keyRouter.OnKey(key, down, repeat);
+}
+
+void CPVRGUIHbbTVApplication::OnViewKeyHeld(WebViewId view)
+{
+  m_keyRouter.OnKeyHeld();
 }
 
 void CPVRGUIHbbTVApplication::ShowKeyboard()

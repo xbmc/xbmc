@@ -13,6 +13,7 @@
 #include "language/LanguageTag.h"
 #include "language/Territory.h"
 #include "pvr/guilib/hbbtv/PVRGUIHbbTVBridge.h"
+#include "pvr/guilib/hbbtv/PVRGUIHbbTVKeyPolicy.h"
 #include "pvr/hbbtv/PVRHbbTV.h"
 #include "pvr/hbbtv/PVRHbbTVKeys.h"
 #include "resources/ResourcesComponent.h"
@@ -225,6 +226,58 @@ TEST_F(TestPVRGUIHbbTVApplication, SendsKeysAsKeyEvents)
   ASSERT_EQ(m_backend->m_scripts.size(), 2U);
   EXPECT_NE(m_backend->m_scripts[0].second.find("'keydown'"), std::string::npos);
   EXPECT_NE(m_backend->m_scripts[1].second.find("'keyup'"), std::string::npos);
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, LeavesKeysWithBrowserCodesToTheBackend)
+{
+  Open();
+  CPVRGUIHbbTVKeyPolicy policy(*m_application);
+  WebKey key;
+
+  key.keysym.sym = XBMCK_UP;
+  EXPECT_FALSE(policy.DeliverKey(key, true, false));
+  key.keysym.sym = XBMCK_RETURN;
+  EXPECT_FALSE(policy.DeliverKey(key, false, true));
+  key.keysym.sym = XBMCK_5;
+  EXPECT_FALSE(policy.DeliverKey(key, true, false));
+  EXPECT_TRUE(m_backend->m_scripts.empty());
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, DeliversKeysWithoutBrowserCodesAsHbbTVCodes)
+{
+  Open();
+  CPVRGUIHbbTVKeyPolicy policy(*m_application);
+  WebKey key;
+  key.keysym.sym = XBMCK_RED;
+
+  EXPECT_TRUE(policy.DeliverKey(key, false, true));
+
+  ASSERT_EQ(m_backend->m_scripts.size(), 2U);
+  EXPECT_NE(m_backend->m_scripts[0].second.find("'keydown'"), std::string::npos);
+  EXPECT_NE(m_backend->m_scripts[0].second.find(std::to_string(HBBTV::KEYCODE_RED)),
+            std::string::npos);
+  EXPECT_NE(m_backend->m_scripts[1].second.find("'keyup'"), std::string::npos);
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, KnowsWhenATextFieldOfThePageHasTheFocus)
+{
+  Open();
+  CPVRGUIHbbTVKeyPolicy policy(*m_application);
+  EXPECT_FALSE(policy.PageHasTextFocus());
+
+  Request(R"(kodi-text-focus:1{"type":"text","editable":true,"reachable":true})");
+  EXPECT_TRUE(policy.PageHasTextFocus());
+  Request("kodi-text-focus:0");
+  EXPECT_FALSE(policy.PageHasTextFocus());
+}
+
+TEST(TestPVRGUIHbbTVKeyPolicy, MapsKodiKeysToHbbTVCodes)
+{
+  EXPECT_EQ(CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCK_7), '7');
+  EXPECT_EQ(CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCK_KP_ENTER), HBBTV::KEYCODE_ENTER);
+  EXPECT_EQ(CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCK_g), HBBTV::KEYCODE_GREEN);
+  EXPECT_EQ(CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCK_MEDIA_STOP), HBBTV::KEYCODE_STOP);
+  EXPECT_EQ(CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCK_F1), 0);
 }
 
 TEST_F(TestPVRGUIHbbTVApplication, AnswersAnInvalidRequestWithAnError)
