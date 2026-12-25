@@ -713,6 +713,7 @@ bool CInputManager::HandleKey(const CKey& key)
       CLog::LogF(LOGDEBUG, "{} pressed, trying keyboard action {:x}",
                  m_Keyboard.GetKeyName(key.GetButtonCode()), action.GetID());
 
+      action.SetFromInput(true);
       if (g_application.OnAction(action))
         return true;
       // failed to handle the keyboard action, drop down through to standard action
@@ -781,12 +782,14 @@ bool CInputManager::ExecuteInputAction(const CAction& action)
 {
   bool bResult = false;
   CGUIComponent* gui = CServiceBroker::GetGUI();
+  CAction input(action);
+  input.SetFromInput(true);
 
   // play sound before the action unless the button is held,
   // where we execute after the action as held actions aren't fired every time.
   if (action.GetHoldTime())
   {
-    bResult = g_application.OnAction(action);
+    bResult = g_application.OnAction(input);
     if (bResult && gui)
       gui->GetAudioManager().PlayActionSound(action);
   }
@@ -795,7 +798,7 @@ bool CInputManager::ExecuteInputAction(const CAction& action)
     if (gui)
       gui->GetAudioManager().PlayActionSound(action);
 
-    bResult = g_application.OnAction(action);
+    bResult = g_application.OnAction(input);
   }
   return bResult;
 }

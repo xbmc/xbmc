@@ -76,6 +76,7 @@ CAction::CAction(int actionID, const std::string& name, const CKey& key) : m_nam
   m_amount[0] = 1; // digital button (could change this for repeat acceleration)
   m_repeat = key.GetRepeat();
   m_buttonCode = key.GetButtonCode();
+  m_keyButtonCode = true;
   m_unicode = key.GetUnicode();
   m_holdTime = key.GetHeld();
   // get the action amounts of the analog buttons
@@ -130,9 +131,11 @@ CAction& CAction::operator=(const CAction& rhs)
     m_name = rhs.m_name;
     m_repeat = rhs.m_repeat;
     m_buttonCode = rhs.m_buttonCode;
+    m_keyButtonCode = rhs.m_keyButtonCode;
     m_unicode = rhs.m_unicode;
     m_holdTime = rhs.m_holdTime;
     m_text = rhs.m_text;
+    m_fromInput = rhs.m_fromInput;
   }
   return *this;
 }

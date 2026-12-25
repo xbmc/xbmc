@@ -307,6 +307,7 @@ bool CEventServer::ExecuteNextAction()
           unsigned int actionID;
           ACTION::CActionTranslator::TranslateString(actionEvent.actionName, actionID);
           CAction action(actionID, 1.0f, 0.0f, actionEvent.actionName);
+          action.SetFromInput(true);
           CGUIComponent* gui = CServiceBroker::GetGUI();
           if (gui)
             gui->GetAudioManager().PlayActionSound(action);
