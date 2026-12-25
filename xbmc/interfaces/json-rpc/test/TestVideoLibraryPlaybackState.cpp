@@ -497,8 +497,8 @@ TEST_F(TestVideoLibrarySetDetails, ClearingAShowWithPlaycountZeroClearsEveryEpis
 TEST_F(TestVideoLibrarySetDetails, MovieRuntimeChangesOnlyWhenSpecified)
 {
   ASSERT_GT(AddMovieWithRuntime(), 0);
-  ASSERT_TRUE(m_db.ClearBookMarksOfFile("special://temp/setdetails/movie-runtime.mkv",
-                                        CBookmark::RESUME));
+  ASSERT_TRUE(
+      m_db.ClearBookMarksOfFile("special://temp/setdetails/movie-runtime.mkv", CBookmark::RESUME));
   CVariant params(CVariant::VariantTypeObject);
   params["movieid"] = m_movieId;
   params["title"] = "Changed";
