@@ -465,6 +465,30 @@ TEST_F(TestWebViewManager, SendsKeysToTheBackend)
   EXPECT_EQ(m_backend->m_keys, keys);
 }
 
+TEST_F(TestWebViewManager, AsksAnEngineThatPausesMediaToPauseAPage)
+{
+  m_backend->m_pausesMedia = true;
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  EXPECT_TRUE(m_manager.SetViewMediaPaused(view, true));
+  EXPECT_TRUE(m_manager.SetViewMediaPaused(view, false));
+
+  const std::vector<std::pair<WebViewId, bool>> requests = {{view, true}, {view, false}};
+  EXPECT_EQ(m_backend->m_mediaPauses, requests);
+}
+
+TEST_F(TestWebViewManager, TellsThatAnEngineCannotPauseAPage)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  EXPECT_FALSE(m_manager.SetViewMediaPaused(view, true));
+  EXPECT_TRUE(m_backend->m_mediaPauses.empty());
+}
+
+TEST(TestWebViewManagerWithoutBackend, PausesNoPage)
+{
+  CWebViewManager manager;
+  EXPECT_FALSE(manager.SetViewMediaPaused(1, true));
+}
+
 TEST_F(TestWebViewManager, NavigatesTheHistoryOfAView)
 {
   const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);

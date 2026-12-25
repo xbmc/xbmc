@@ -76,6 +76,10 @@ public:
   //! What the media of the page hold, as reported since the play started
   WebMediaState GetPageMedia() const { return m_media.GetReported(); }
 
+  //! Ask the engine to pause or resume the page's media, on the application thread; false if the
+  //! play has no view or the engine has no such request, see IWebBackend::SetViewMediaPaused()
+  bool RequestPageMediaPaused(bool paused);
+
 private:
   // implementation of IWebPlayerView
   void OnViewCreated(WebViewId view) override;

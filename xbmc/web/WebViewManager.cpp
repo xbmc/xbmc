@@ -830,6 +830,12 @@ void CWebViewManager::SendKey(WebViewId view, WebRemoteKey key, bool down)
     backend->SendKey(view, key, down);
 }
 
+bool CWebViewManager::SetViewMediaPaused(WebViewId view, bool paused)
+{
+  const auto backend = Backend();
+  return backend && backend->SetViewMediaPaused(view, paused);
+}
+
 void CWebViewManager::UpdatePointerAreas()
 {
   std::shared_ptr<IWebBackend> backend;

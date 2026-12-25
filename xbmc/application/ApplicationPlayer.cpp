@@ -1299,6 +1299,17 @@ std::optional<WEB::WebMediaState> CApplicationPlayer::GetWebPageMedia() const
   return {};
 }
 
+bool CApplicationPlayer::RequestWebPagePaused(bool paused)
+{
+#if defined(HAS_WEB_BACKEND)
+  const std::shared_ptr<IPlayer> player = GetInternal();
+  auto* web = dynamic_cast<WEB::CWebPlayer*>(player.get());
+  if (web && web->IsPlaying())
+    return web->RequestPageMediaPaused(paused);
+#endif
+  return false;
+}
+
 // to the web window: CApplication::OnAction() turns PLAYPAUSE into Kodi's own unmarked PLAY or PAUSE
 void CApplicationPlayer::SendWebPagePlayPause()
 {

@@ -515,6 +515,11 @@ bool CWebPlayer::OnAction(const CAction& action)
   }
 }
 
+bool CWebPlayer::RequestPageMediaPaused(bool paused)
+{
+  return m_manager && m_view != INVALID_WEB_VIEW && m_manager->SetViewMediaPaused(m_view, paused);
+}
+
 void CWebPlayer::FrameMove()
 {
   UpdateVisibility();

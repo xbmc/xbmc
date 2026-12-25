@@ -219,6 +219,13 @@ public:
   //! view does not offer to Kodi. A key the platform has no event for is not sent.
   virtual void SendKey(WebViewId view, WebRemoteKey key, bool down) = 0;
 
+  /*!
+   * \brief Ask the engine to pause or resume the media of the view's page. The request is advisory:
+   * what the engine does with it shows only in the page's media state, OnViewMediaState().
+   * \return false if the engine has no such request
+   */
+  virtual bool SetViewMediaPaused(WebViewId view, bool paused) { return false; }
+
   //! Replace what the field taking text that has the focus in the view's page holds, as typing
   //! \p text would; by default a script in the main frame does, see TextEntryScript().
   virtual void EnterText(WebViewId view, const std::string& text)

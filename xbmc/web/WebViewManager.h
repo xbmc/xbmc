@@ -149,6 +149,10 @@ public:
   void RunScript(WebViewId view, const std::string& script);
   void SendKey(WebViewId view, WebRemoteKey key, bool down);
 
+  //! Ask the engine to pause or resume the media of the view's page, see
+  //! IWebBackend::SetViewMediaPaused(); false without a backend.
+  bool SetViewMediaPaused(WebViewId view, bool paused);
+
   //! Tell the backend where the pages of the shown views take pointer and touch input, as their
   //! owners say; done for every frame Kodi renders.
   void UpdatePointerAreas();

@@ -106,6 +106,11 @@ public:
   //! \p playing asks; runs on the application thread.
   WebPageKey SetWebPagePlaying(bool playing);
 
+  //! Ask the engine of the web player's page to pause or resume its media, on the application
+  //! thread; false while no web player plays or if its engine has no such request. Advisory: the
+  //! effect shows only in GetWebPageMedia().
+  bool RequestWebPagePaused(bool paused);
+
   /*!
    * \brief Get the name of the player in use
    * \return the player name if a player is active, otherwise it returns an empty string
