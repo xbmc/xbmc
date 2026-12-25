@@ -6,7 +6,10 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -354,6 +357,27 @@ public class XBMCWebView extends WebView
         XBMCWebView webView = sViews.get(view);
         if (webView != null)
           webView.evaluateJavascript(new String(script, StandardCharsets.UTF_8), null);
+      }
+    });
+  }
+
+  // A key of a remote that reached Kodi by other means, as the page's own key event.
+  public static void sendKey(final int view, final int keyCode, final int scanCode,
+                             final boolean down)
+  {
+    runOnViews(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        XBMCWebView webView = sViews.get(view);
+        if (webView == null)
+          return;
+        final long now = SystemClock.uptimeMillis();
+        webView.deliverToPage(new KeyEvent(now, now,
+                                           down ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP,
+                                           keyCode, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD,
+                                           scanCode, 0, InputDevice.SOURCE_KEYBOARD));
       }
     });
   }

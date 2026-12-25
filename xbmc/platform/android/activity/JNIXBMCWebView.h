@@ -43,6 +43,7 @@ public:
   void LoadUrl(KODI::WEB::WebViewId view, const std::string& url) override;
   void Navigate(KODI::WEB::WebViewId view, KODI::WEB::WebNavigation navigation) override;
   void RunScript(KODI::WEB::WebViewId view, const std::string& script) override;
+  void SendKey(KODI::WEB::WebViewId view, KODI::WEB::WebRemoteKey key, bool down) override;
   void AnswerPageRequest(KODI::WEB::WebViewId view,
                          KODI::WEB::WebRequestId request,
                          const std::string& answer) override;
