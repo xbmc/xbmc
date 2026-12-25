@@ -431,6 +431,7 @@ void CProfileManager::FinalizeLoadProfile()
   {
     pvrManager.Init();
     serviceAddons.Start();
+    g_application.StartWebHost();
     g_application.UpdateLibraries();
   }
 
@@ -457,6 +458,9 @@ void CProfileManager::LogOff()
     CMusicLibraryQueue::GetInstance().StopLibraryScanning();
 
   CVideoLibraryQueue::GetInstance().CancelAllJobs();
+
+  // the PVR manager's thread may wait for the web engine, which ends with the web host
+  g_application.StopWebHost();
 
   // Stop PVR services
   CServiceBroker::GetPVRManager().Stop();
@@ -488,6 +492,10 @@ void CProfileManager::LogOff()
 
 bool CProfileManager::DeleteProfile(unsigned int index)
 {
+  // LoadProfile() below would stop it while holding m_critical
+  if (index == GetCurrentProfileIndex())
+    g_application.StopWebHost();
+
   std::unique_lock lock(m_critical);
   const CProfile* profile = GetProfile(index);
   if (!profile)

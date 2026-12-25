@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "utils/Digest.h"
 #include "web/WebTypes.h"
 #include "windowing/PageLayer.h"
 
@@ -160,5 +161,19 @@ public:
  * backend, which also defines HAS_WEB_BACKEND; not called without it.
  */
 std::unique_ptr<IWebBackend> CreateWebBackend();
+
+/*!
+ * \brief A key of a storage profile of the Kodi profile in use, for an engine that keeps its stores
+ * by key outside the Kodi profile.
+ * \return 20 bytes, different for the same name in another Kodi profile
+ */
+std::string StorageProfileKey(const std::string& storageProfile);
+
+/*!
+ * \brief A digest that keys the Kodi profile in use alone, the part of a storage profile key that
+ * every storage profile of the profile shares; StorageProfileKey() updates it with the storage
+ * profile's name before finalizing it
+ */
+KODI::UTILITY::CDigest KodiProfileKeyDigest();
 
 } // namespace KODI::WEB
