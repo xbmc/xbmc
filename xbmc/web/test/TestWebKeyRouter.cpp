@@ -6,12 +6,18 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "input/actions/Action.h"
+#include "input/actions/ActionIDs.h"
+#include "input/keyboard/Key.h"
+#include "input/keymaps/remote/IRRemoteIDs.h"
 #include "web/IWebKeyPolicy.h"
 #include "web/WebKeyRouter.h"
+#include "web/WebRemoteKeys.h"
 
 #include <set>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -420,4 +426,82 @@ TEST(TestWebKeyRouterRemoteKeys, LetsThePolicyDeliverPressAndRelease)
   EXPECT_EQ(router.OnRemoteKey(key), WebKeyTarget::NONE);
   const std::vector<std::tuple<int, bool, bool>> delivered = {{KEY_A, false, true}};
   EXPECT_EQ(policy.m_delivered, delivered);
+}
+
+namespace
+{
+CAction InputAction(int id, unsigned int button)
+{
+  CAction action(id, "", CKey(button));
+  action.SetFromInput(true);
+  return action;
+}
+
+using SentKeys = std::vector<std::pair<WebRemoteKey, bool>>;
+} // unnamed namespace
+
+TEST(TestWebKeyRouterRemoteActions, PressesAndReleasesTheKeysThePageWants)
+{
+  CFakeKeyPolicy policy;
+  policy.m_wanted = {XBMCK_LEFT};
+  CWebKeyRouter router(policy);
+  SentKeys sent;
+  const auto sendKey = [&sent](WebRemoteKey key, bool down) { sent.emplace_back(key, down); };
+
+  EXPECT_TRUE(router.OnRemoteAction(InputAction(ACTION_MOVE_LEFT, 0),
+                                    WebRemoteKeyOrder::ACTION_FIRST, sendKey));
+  EXPECT_FALSE(router.OnRemoteAction(InputAction(ACTION_MOVE_RIGHT, 0),
+                                     WebRemoteKeyOrder::ACTION_FIRST, sendKey));
+  EXPECT_FALSE(router.OnRemoteAction(InputAction(ACTION_SHOW_OSD, 0),
+                                     WebRemoteKeyOrder::ACTION_FIRST, sendKey));
+  EXPECT_FALSE(
+      router.OnRemoteAction(CAction(ACTION_MOVE_LEFT), WebRemoteKeyOrder::ACTION_FIRST, sendKey));
+  const SentKeys expected = {{WebRemoteKey::LEFT, true}, {WebRemoteKey::LEFT, false}};
+  EXPECT_EQ(sent, expected);
+}
+
+TEST(TestWebKeyRouterRemoteActions, LeavesTheKeysThePolicyDeliversToIt)
+{
+  CFakeKeyPolicy policy;
+  policy.m_wanted = {XBMCK_LEFT};
+  policy.m_scripted = {XBMCK_LEFT};
+  CWebKeyRouter router(policy);
+  SentKeys sent;
+  EXPECT_TRUE(router.OnRemoteAction(
+      InputAction(ACTION_MOVE_LEFT, 0), WebRemoteKeyOrder::ACTION_FIRST,
+      [&sent](WebRemoteKey key, bool down) { sent.emplace_back(key, down); }));
+  EXPECT_TRUE(sent.empty());
+  const std::vector<std::tuple<int, bool, bool>> delivered = {{XBMCK_LEFT, false, true}};
+  EXPECT_EQ(policy.m_delivered, delivered);
+}
+
+TEST(TestWebKeyRouterRemoteActions, TakesTheKeyInTheOrderAsked)
+{
+  CFakeKeyPolicy policy;
+  policy.m_wanted = {XBMCK_LEFT, XBMCK_BLUE};
+  CWebKeyRouter router(policy);
+  SentKeys sent;
+  const auto sendKey = [&sent](WebRemoteKey key, bool down) { sent.emplace_back(key, down); };
+  const CAction rebound = InputAction(ACTION_MOVE_LEFT, XINPUT_IR_REMOTE_BLUE);
+
+  EXPECT_TRUE(router.OnRemoteAction(rebound, WebRemoteKeyOrder::ACTION_FIRST, sendKey));
+  EXPECT_TRUE(router.OnRemoteAction(rebound, WebRemoteKeyOrder::BUTTON_FIRST, sendKey));
+  const SentKeys expected = {{WebRemoteKey::LEFT, true},
+                             {WebRemoteKey::LEFT, false},
+                             {WebRemoteKey::BLUE, true},
+                             {WebRemoteKey::BLUE, false}};
+  EXPECT_EQ(sent, expected);
+}
+
+TEST(TestWebKeyRouterRemoteActions, LeavesAllActionsToKodiWhileItTakesKeys)
+{
+  CFakeKeyPolicy policy;
+  policy.m_wanted = {XBMCK_LEFT};
+  policy.m_kodiTakesKeys = true;
+  CWebKeyRouter router(policy);
+  bool sent = false;
+  EXPECT_FALSE(router.OnRemoteAction(InputAction(ACTION_MOVE_LEFT, 0),
+                                     WebRemoteKeyOrder::BUTTON_FIRST,
+                                     [&sent](WebRemoteKey, bool) { sent = true; }));
+  EXPECT_FALSE(sent);
 }

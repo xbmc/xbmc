@@ -9,10 +9,14 @@
 #pragma once
 
 #include "input/keyboard/XBMC_keysym.h"
+#include "web/WebRemoteKeys.h"
 #include "web/WebTypes.h"
 
+#include <functional>
 #include <map>
 #include <optional>
+
+class CAction;
 
 namespace KODI::WEB
 {
@@ -56,6 +60,16 @@ public:
    * state, so any thread may call it.
    */
   WebKeyTarget OnRemoteKey(const WebKey& key);
+
+  /*!
+   * \brief Route the key of a remote an action stands for, see WebRemoteKeyFor(), as
+   * OnRemoteKey() does, and press and release it with \p sendKey where the page gets it.
+   * \return Whether the action was handled: false for an action that stands for no key and for a
+   * key left to Kodi.
+   */
+  bool OnRemoteAction(const CAction& action,
+                      WebRemoteKeyOrder order,
+                      const std::function<void(WebRemoteKey key, bool down)>& sendKey);
 
   //! Forget the kept key and the keys pressed to the page, as the view ended.
   void Reset();

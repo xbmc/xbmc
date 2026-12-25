@@ -497,21 +497,9 @@ bool CWebPlayer::OnAction(const CAction& action)
   if (m_hbbtv)
     return m_hbbtv->OnAction(action);
 
-  const std::optional<WebRemoteKey> key = WebRemoteKeyFor(action);
-  if (!key || !m_manager)
-    return false;
-
-  switch (m_keyRouter.OnRemoteKey(WebKeyFor(*key)))
-  {
-    case WebKeyTarget::PAGE:
-      m_manager->SendKey(m_view, *key, true);
-      m_manager->SendKey(m_view, *key, false);
-      return true;
-    case WebKeyTarget::KODI:
-      return false;
-    default:
-      return true;
-  }
+  return m_manager && m_keyRouter.OnRemoteAction(action, WebRemoteKeyOrder::ACTION_FIRST,
+                                                 [this](WebRemoteKey key, bool down)
+                                                 { m_manager->SendKey(m_view, key, down); });
 }
 
 bool CWebPlayer::ShowsPageVideo() const

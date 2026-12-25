@@ -143,6 +143,27 @@ WebKeyTarget CWebKeyRouter::OnRemoteKey(const WebKey& key)
   return m_policy.DeliverKey(key, false, true) ? WebKeyTarget::NONE : WebKeyTarget::PAGE;
 }
 
+bool CWebKeyRouter::OnRemoteAction(const CAction& action,
+                                   WebRemoteKeyOrder order,
+                                   const std::function<void(WebRemoteKey key, bool down)>& sendKey)
+{
+  const std::optional<WebRemoteKey> key = WebRemoteKeyFor(action, order);
+  if (!key)
+    return false;
+
+  switch (OnRemoteKey(WebKeyFor(*key)))
+  {
+    case WebKeyTarget::PAGE:
+      sendKey(*key, true);
+      sendKey(*key, false);
+      return true;
+    case WebKeyTarget::KODI:
+      return false;
+    default:
+      return true;
+  }
+}
+
 void CWebKeyRouter::Reset()
 {
   m_pendingKey.reset();
