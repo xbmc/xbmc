@@ -30,6 +30,7 @@ class CFakeOwner : public IWebViewOwner
 public:
   void OnViewCreated(WebViewId view) override { m_created.push_back(view); }
   void OnViewClosed(WebViewId view) override { m_closed.push_back(view); }
+  void OnViewExit(WebViewId view) override { m_exits.push_back(view); }
   void OnViewNewDocument(WebViewId view, const std::string& url) override
   {
     m_documents.push_back(url);
@@ -63,6 +64,7 @@ public:
   CRect m_pageRect;
   std::vector<WebViewId> m_created;
   std::vector<WebViewId> m_closed;
+  std::vector<WebViewId> m_exits;
   std::vector<std::string> m_documents;
 };
 
@@ -329,6 +331,18 @@ TEST_F(TestWebViewManager, HandsEventsToTheOwner)
   EXPECT_EQ(m_owner->m_created, std::vector<WebViewId>{view});
   EXPECT_EQ(m_owner->m_documents, std::vector<std::string>{"https://example.org/"});
   EXPECT_EQ(m_backend->m_observer->OnViewKey(view, WebKey(), true, false), WebKeyTarget::HOLD);
+}
+
+TEST_F(TestWebViewManager, HandsThePageAskingToLeaveToTheOwner)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_backend->m_observer->OnViewCreated(view);
+  m_backend->m_observer->OnViewExit(view);
+  m_backend->m_observer->OnViewExit(view + 1);
+
+  EXPECT_EQ(m_owner->m_exits, std::vector<WebViewId>{view});
+  EXPECT_TRUE(m_owner->m_closed.empty());
+  EXPECT_TRUE(m_backend->m_closed.empty());
 }
 
 TEST_F(TestWebViewManager, AnswersRequestsWithTheOwnersAnswers)

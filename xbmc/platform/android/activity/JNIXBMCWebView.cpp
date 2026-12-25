@@ -320,6 +320,7 @@ void CJNIXBMCWebView::RegisterNatives(JNIEnv* env)
         {"_viewCreated", "(I)V", (void*)&_viewCreated},
         {"_viewUnavailable", "(ILjava/lang/String;)V", (void*)&_viewUnavailable},
         {"_viewClosed", "(I)V", (void*)&_viewClosed},
+        {"_viewExit", "(I)V", (void*)&_viewExit},
         {"_newDocument", "(ILjava/lang/String;)V", (void*)&_newDocument},
         {"_pageRequest", "(I[B)[B", (void*)&_pageRequest},
         {"_documentRequest", "(ILjava/lang/String;Ljava/lang/String;)[Ljava/lang/Object;",
@@ -472,6 +473,12 @@ void CJNIXBMCWebView::_viewClosed(JNIEnv* env, jclass clazz, jint view)
   const CXBMCApp::CUiThreadWaits waits;
   State().SetViewOpen(view, false);
   State().Notify([view](IWebBackendObserver& observer) { observer.OnViewClosed(view); });
+}
+
+void CJNIXBMCWebView::_viewExit(JNIEnv* env, jclass clazz, jint view)
+{
+  const CXBMCApp::CUiThreadWaits waits;
+  State().Notify([view](IWebBackendObserver& observer) { observer.OnViewExit(view); });
 }
 
 void CJNIXBMCWebView::_newDocument(JNIEnv* env, jclass clazz, jint view, jstring url)

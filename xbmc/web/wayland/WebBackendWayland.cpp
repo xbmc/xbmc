@@ -562,6 +562,11 @@ void CWebBackendWayland::OnViewClosed(WebViewId view)
   m_observer->OnViewClosed(view);
 }
 
+void CWebBackendWayland::OnViewExit(WebViewId view)
+{
+  m_observer->OnViewExit(view);
+}
+
 void CWebBackendWayland::ForgetView(WebViewId view)
 {
   std::shared_ptr<WINDOWING::IPageLayer> layer;

@@ -1,0 +1,354 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#include "WebPlayer.h"
+
+#include "FileItem.h"
+#include "ServiceBroker.h"
+#include "WebPlayerDefs.h"
+#include "addons/Addon.h"
+#include "addons/AddonManager.h"
+#include "addons/addoninfo/AddonType.h"
+#include "application/ApplicationComponents.h"
+#include "cores/DataCacheCore.h"
+#include "cores/VideoPlayer/Buffers/VideoBuffer.h"
+#include "cores/VideoPlayer/Process/ProcessInfo.h"
+#include "guilib/GUIComponent.h"
+#include "guilib/GUIWindowManager.h"
+#include "guilib/WindowIDs.h"
+#include "input/InputManager.h"
+#include "input/actions/Action.h"
+#include "input/actions/ActionIDs.h"
+#include "input/keyboard/Key.h"
+#include "input/keyboard/KeyboardStat.h"
+#include "messaging/ApplicationMessenger.h"
+#include "utils/log.h"
+#include "web/WebApp.h"
+#include "web/WebViewManager.h"
+#include "windowing/GraphicContext.h"
+#include "windowing/WinSystem.h"
+
+#include <mutex>
+
+using namespace KODI::WEB;
+
+namespace
+{
+bool ViewSetupFor(const std::string& profile, WebViewSetup& setup)
+{
+  if (profile == DEFAULT_PROFILE)
+  {
+    setup.storageProfile = DEFAULT_PROFILE;
+    return true;
+  }
+
+  ADDON::AddonPtr addon;
+  std::shared_ptr<ADDON::CAddon> webapp;
+  if (CServiceBroker::GetAddonMgr().GetAddon(profile, addon, ADDON::AddonType::WEBAPP,
+                                             ADDON::OnlyEnabled::CHOICE_YES))
+    webapp = std::dynamic_pointer_cast<ADDON::CAddon>(addon);
+  if (!webapp)
+  {
+    CLog::Log(LOGERROR, "CWebPlayer: no enabled web app {}", profile);
+    return false;
+  }
+
+  std::string failed;
+  if (!WebAppViewSetup(*webapp, setup, failed))
+  {
+    CLog::Log(LOGERROR, "CWebPlayer: web app {} cannot use its file {}", profile, failed);
+    return false;
+  }
+  return true;
+}
+
+// The keys of the web window's own commands, Kodi's built-in functions and the volume stay with
+// Kodi; the page gets every other key, the colour keys included.
+bool IsKodiKey(const XBMC_keysym& keysym)
+{
+  XBMC_keysym translated = keysym;
+  const CKey key = KODI::KEYBOARD::CKeyboardStat().TranslateKey(translated);
+  CInputManager& input = CServiceBroker::GetInputManager();
+  if (input.GetAction(WINDOW_FULLSCREEN_WEB, key, false).GetID() != ACTION_NONE)
+    return true;
+
+  if (keysym.unicode >= 0x20 && keysym.unicode != 0x7f)
+    return false;
+
+  switch (keysym.sym)
+  {
+    case XBMCK_RED:
+    case XBMCK_GREEN:
+    case XBMCK_YELLOW:
+    case XBMCK_BLUE:
+      return false;
+    default:
+      break;
+  }
+
+  switch (input.GetAction(WINDOW_FULLSCREEN_WEB, key, true).GetID())
+  {
+    case ACTION_BUILT_IN_FUNCTION:
+    case ACTION_VOLUME_UP:
+    case ACTION_VOLUME_DOWN:
+    case ACTION_MUTE:
+      return true;
+    default:
+      return false;
+  }
+}
+} // unnamed namespace
+
+CWebPlayer::CWebPlayer(IPlayerCallback& callback) : IPlayer(callback)
+{
+  m_processInfo.reset(CProcessInfo::CreateInstance());
+  m_processInfo->SetDataCache(&CServiceBroker::GetDataCacheCore());
+}
+
+CWebPlayer::~CWebPlayer()
+{
+  CloseFile();
+}
+
+bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
+{
+  CloseFile();
+
+  m_manager = CServiceBroker::GetAppComponents().GetComponent<CWebViewManager>();
+  if (!m_manager || !m_manager->HasBackend())
+  {
+    CLog::Log(LOGERROR, "CWebPlayer: no web view backend runs");
+    m_manager.reset();
+    return false;
+  }
+
+  WebViewSetup setup;
+  if (!ViewSetupFor(file.GetProperty(PROPERTY_PROFILE).asString(DEFAULT_PROFILE), setup))
+  {
+    m_manager.reset();
+    return false;
+  }
+  setup.placement = WebPlacement::PAGE;
+
+  m_item = std::make_unique<CFileItem>(file);
+  m_options = options;
+  m_url = file.GetDynPath();
+  m_visibility.Reset();
+  m_viewportWidth = setup.viewportWidth;
+  m_viewportHeight = setup.viewportHeight;
+  {
+    std::unique_lock lock(m_pageSection);
+    m_pageSize = CSize();
+    m_pageRect = CRect();
+  }
+  m_keyRouter.Reset();
+
+  CVideoSettings videoSettings;
+  m_processInfo->SetVideoSettings(videoSettings);
+  m_pageGeometry.SetVideoSettings(videoSettings);
+  m_pageGeometry.SetViewMode(videoSettings.m_ViewMode);
+  m_processInfo->ResetVideoCodecInfo();
+  m_processInfo->SetSpeed(0.0f);
+  m_processInfo->SetTempo(1.0f);
+  m_processInfo->SetFrameAdvance(false);
+  m_processInfo->SetStateRealtime(true);
+
+  std::unique_lock playLock(m_playLock);
+  m_opening = true;
+  m_openFailed = false;
+  playLock.unlock();
+
+  m_owner = std::make_shared<CWebPlayerViewOwner>(static_cast<IWebPlayerView&>(*this));
+  m_view = m_manager->OpenView(setup, m_owner);
+  CServiceBroker::GetWinSystem()->RegisterRenderLoop(this);
+
+  playLock.lock();
+  m_opening = false;
+  if (m_view == INVALID_WEB_VIEW || m_openFailed)
+  {
+    playLock.unlock();
+    CLog::Log(LOGERROR, "CWebPlayer: no view for {}", UrlForLog(m_url));
+    CloseFile();
+    return false;
+  }
+  m_playing = true;
+  m_callback.OnPlayBackStarted(*m_item);
+  m_callback.OnPlayBackPaused();
+  return true;
+}
+
+bool CWebPlayer::CloseFile(bool reopen)
+{
+  if (!m_manager)
+    return true;
+
+  CServiceBroker::GetWinSystem()->UnregisterRenderLoop(this);
+  m_visibility.End();
+  const bool wasPlaying = m_playing.exchange(false);
+  m_manager->CloseView(m_view);
+  m_owner->Detach();
+  m_owner.reset();
+  m_view = INVALID_WEB_VIEW;
+  m_manager.reset();
+
+  CServiceBroker::GetDataCacheCore().Reset();
+
+  if (wasPlaying)
+    m_callback.OnPlayBackStopped();
+  return true;
+}
+
+void CWebPlayer::SetRenderViewMode(int mode, float par, float shift, bool stretch)
+{
+  m_processInfo->GetVideoSettingsLocked().SetViewMode(mode, par, shift, stretch);
+  m_pageGeometry.SetVideoSettings(m_processInfo->GetVideoSettings());
+  m_pageGeometry.SetViewMode(mode);
+}
+
+float CWebPlayer::GetRenderAspectRatio() const
+{
+  std::unique_lock lock(m_pageSection);
+  return m_pageSize.Height() > 0.0f ? m_pageSize.Width() / m_pageSize.Height() : 1.0f;
+}
+
+// the page is the picture, which the view window holds
+void CWebPlayer::GetRects(CRect& source, CRect& dest, CRect& view) const
+{
+  CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+  const RESOLUTION_INFO resolution = gfx.GetResInfo();
+  view = gfx.GetViewWindow();
+  std::unique_lock lock(m_pageSection);
+  source = CRect(0.0f, 0.0f, m_pageSize.Width(), m_pageSize.Height());
+  dest = ScreenPixelsToGui(m_pageRect, resolution);
+}
+
+bool CWebPlayer::Supports(ERENDERFEATURE feature) const
+{
+  return m_pageGeometry.Supports(feature);
+}
+
+CVideoSettings CWebPlayer::GetVideoSettings() const
+{
+  return m_processInfo->GetVideoSettings();
+}
+
+void CWebPlayer::SetVideoSettings(CVideoSettings& settings)
+{
+  m_processInfo->SetVideoSettings(settings);
+  m_pageGeometry.SetVideoSettings(settings);
+}
+
+void CWebPlayer::FrameMove()
+{
+  UpdateVisibility();
+  PlacePage();
+}
+
+// The page is a picture of the viewport it is written for, else of the screen, as the engine lays
+// it out.
+void CWebPlayer::PlacePage()
+{
+  if (!m_manager || m_view == INVALID_WEB_VIEW)
+    return;
+
+  unsigned int width = m_viewportWidth;
+  unsigned int height = m_viewportHeight;
+  if (width == 0 || height == 0)
+  {
+    const RESOLUTION_INFO info = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
+    width = static_cast<unsigned int>(std::max(info.iScreenWidth, 0));
+    height = static_cast<unsigned int>(std::max(info.iScreenHeight, 0));
+  }
+  const CRect rect = m_pageGeometry.GetPageRect(width, height);
+  const CSize size(static_cast<float>(width), static_cast<float>(height));
+  {
+    std::unique_lock lock(m_pageSection);
+    if (rect.IsEmpty() || (rect == m_pageRect && size == m_pageSize))
+      return;
+    m_pageSize = size;
+    m_pageRect = rect;
+  }
+
+  CLog::Log(LOGDEBUG, "CWebPlayer: the page of {}x{} is at {:.0f},{:.0f} {:.0f}x{:.0f}", width,
+            height, rect.x1, rect.y1, rect.Width(), rect.Height());
+  m_owner->SetPageRect(rect);
+}
+
+void CWebPlayer::UpdateVisibility()
+{
+  if (!m_manager)
+    return;
+
+  m_visibility.Update(CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() ==
+                      WINDOW_FULLSCREEN_WEB);
+}
+
+void CWebPlayer::ShowView(bool shown)
+{
+  m_manager->SetViewVisible(m_view, shown);
+}
+
+void CWebPlayer::OnViewCreated(WebViewId view)
+{
+  CLog::Log(LOGINFO, "CWebPlayer: view {} loads {}", view, UrlForLog(m_url));
+  m_view = view;
+  m_manager->LoadUrl(view, m_url);
+  m_visibility.ViewCreated();
+  // the page layer shows the page as soon as the engine draws
+  Start();
+}
+
+void CWebPlayer::OnViewEnded(bool error)
+{
+  m_visibility.End();
+  std::unique_lock lock(m_playLock);
+  if (m_opening)
+  {
+    m_openFailed = true;
+    return;
+  }
+  if (!m_playing.exchange(false))
+    return;
+
+  CLog::Log(LOGINFO, "CWebPlayer: the view of {} ended", UrlForLog(m_url));
+  if (error)
+    m_callback.OnPlayBackError();
+  else
+    m_callback.OnPlayBackEnded();
+}
+
+WebKeyTarget CWebPlayer::OnViewKey(const WebKey& key, bool down, bool repeat)
+{
+  return m_keyRouter.OnKey(key, down, repeat);
+}
+
+void CWebPlayer::OnViewKeyHeld()
+{
+  m_keyRouter.OnKeyHeld();
+}
+
+bool CWebPlayer::KodiTakesKeys() const
+{
+  return CServiceBroker::GetGUI()->GetWindowManager().GetMediaWindowWithInput() !=
+         WINDOW_FULLSCREEN_WEB;
+}
+
+bool CWebPlayer::PageWantsKey(const WebKey& key) const
+{
+  return !IsKodiKey(key.keysym);
+}
+
+void CWebPlayer::Start()
+{
+  if (!m_visibility.Start(m_options.fullscreen))
+    return;
+
+  if (m_options.fullscreen)
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_SWITCHTOFULLSCREEN);
+  m_callback.OnAVStarted(*m_item);
+}

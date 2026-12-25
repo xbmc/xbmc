@@ -36,6 +36,9 @@ public:
   //! The view is gone, closed by Kodi or on the engine's own account.
   virtual void OnViewClosed(WebViewId view) = 0;
 
+  //! The page asks to leave, as by window.close(); the view stays open.
+  virtual void OnViewExit(WebViewId view) = 0;
+
   //! A new document started in the view's main frame.
   virtual void OnViewNewDocument(WebViewId view, const std::string& url) = 0;
 

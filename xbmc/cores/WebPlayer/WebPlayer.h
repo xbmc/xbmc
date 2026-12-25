@@ -1,0 +1,112 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#pragma once
+
+#include "WebPlayerViewOwner.h"
+#include "WebPlayerVisibility.h"
+#include "cores/IPlayer.h"
+#include "guilib/DispResource.h"
+#include "threads/CriticalSection.h"
+#include "utils/Geometry.h"
+#include "web/IWebKeyPolicy.h"
+#include "web/WebKeyRouter.h"
+#include "web/WebPageGeometry.h"
+#include "web/WebTypes.h"
+
+#include <atomic>
+#include <memory>
+#include <string>
+
+class CFileItem;
+class CProcessInfo;
+class CVideoBuffer;
+
+namespace KODI::WEB
+{
+class CWebViewManager;
+
+/*!
+ * \brief Plays a web page, such as a web app's: a page view of the web view layer loads the
+ * item's URL, and the window system shows it in its page layer while the fullscreen web window is
+ * the media window. Kodi's view settings place the page as a picture of the viewport it is written
+ * for, else of the screen.
+ */
+class CWebPlayer : public IPlayer,
+                   public IRenderLoop,
+                   private IWebKeyPolicy,
+                   private IWebPlayerView
+{
+public:
+  explicit CWebPlayer(IPlayerCallback& callback);
+  ~CWebPlayer() override;
+
+  // implementation of IPlayer
+  bool OpenFile(const CFileItem& file, const CPlayerOptions& options) override;
+  bool CloseFile(bool reopen = false) override;
+  bool IsPlaying() const override { return m_playing; }
+  bool CanPause() const override { return false; }
+  void Pause() override {}
+  bool HasVideo() const override { return false; }
+  bool HasAudio() const override { return false; }
+  bool CanSeek() const override { return false; }
+  void Seek(bool bPlus = true, bool bLargeStep = false, bool bChapterOverride = false) override {}
+  void SetSpeed(float speed) override {}
+  void SetRenderViewMode(int mode, float par, float shift, bool stretch) override;
+  float GetRenderAspectRatio() const override;
+  void GetRects(CRect& source, CRect& dest, CRect& view) const override;
+  bool Supports(ERENDERFEATURE feature) const override;
+  CVideoSettings GetVideoSettings() const override;
+  void SetVideoSettings(CVideoSettings& settings) override;
+
+  // implementation of IRenderLoop
+  void FrameMove() override;
+
+private:
+  // implementation of IWebPlayerView
+  void OnViewCreated(WebViewId view) override;
+  void OnViewEnded(bool error) override;
+  WebKeyTarget OnViewKey(const WebKey& key, bool down, bool repeat) override;
+  void OnViewKeyHeld() override;
+
+  // implementation of IWebKeyPolicy
+  bool KodiTakesKeys() const override;
+  bool PageWantsKey(const WebKey& key) const override;
+  bool KeepsPress(const WebKey& key, bool pageWantsKey) const override { return false; }
+  void OnKeyHeld(const WebKey& key) override {}
+  bool DeliverKey(const WebKey& key, bool down, bool keptPress) override { return false; }
+
+  void Start();
+  void PlacePage();
+  void UpdateVisibility();
+  void ShowView(bool shown);
+
+  std::unique_ptr<CProcessInfo> m_processInfo;
+  std::shared_ptr<CWebViewManager> m_manager;
+  std::shared_ptr<CWebPlayerViewOwner> m_owner;
+  std::atomic<WebViewId> m_view{INVALID_WEB_VIEW};
+  CWebPageGeometry m_pageGeometry;
+  unsigned int m_viewportWidth{0};
+  unsigned int m_viewportHeight{0};
+  //! the page's size and where it is in screen pixels, placed on the render thread
+  mutable CCriticalSection m_pageSection;
+  CSize m_pageSize;
+  CRect m_pageRect;
+  std::string m_url;
+  std::unique_ptr<CFileItem> m_item;
+  CPlayerOptions m_options;
+  std::atomic<bool> m_playing{false};
+  //! a view ending while OpenFile() runs makes the open fail
+  CCriticalSection m_playLock;
+  bool m_opening{false};
+  bool m_openFailed{false};
+  CWebPlayerVisibility m_visibility{[this](bool shown) { ShowView(shown); }};
+  CWebKeyRouter m_keyRouter{*this};
+};
+
+} // namespace KODI::WEB

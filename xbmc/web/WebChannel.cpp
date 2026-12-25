@@ -227,6 +227,16 @@ std::optional<CVariant> ReceiveViewClosed(CReader& reader,
   return {};
 }
 
+std::optional<CVariant> ReceiveViewExit(CReader& reader,
+                                        WebRequestId,
+                                        IWebBackendObserver& observer)
+{
+  const WebViewId view = reader.View();
+  if (!reader.Failed())
+    observer.OnViewExit(view);
+  return {};
+}
+
 std::optional<CVariant> ReceiveNewDocument(CReader& reader,
                                            WebRequestId,
                                            IWebBackendObserver& observer)
@@ -322,10 +332,11 @@ struct Operation
   Handler handler;
 };
 
-constexpr std::array<Operation, 10> OPERATIONS{{
+constexpr std::array<Operation, 11> OPERATIONS{{
     {KIND_EVENT, "view.created", ReceiveViewCreated},
     {KIND_EVENT, "view.unavailable", ReceiveViewUnavailable},
     {KIND_EVENT, "view.closed", ReceiveViewClosed},
+    {KIND_EVENT, "view.exit", ReceiveViewExit},
     {KIND_EVENT, "navigation.document", ReceiveNewDocument},
     {KIND_REQUEST, "channel.page", ReceivePageRequest},
     {KIND_REQUEST, "channel.document", ReceiveDocumentRequest},

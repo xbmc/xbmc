@@ -79,7 +79,8 @@ constexpr int MAX_BUFFER_AGE = 10;
 
 bool IsMediaWindow(int window)
 {
-  return window == WINDOW_FULLSCREEN_VIDEO || window == WINDOW_VISUALISATION;
+  return window == WINDOW_FULLSCREEN_VIDEO || window == WINDOW_VISUALISATION ||
+         window == WINDOW_FULLSCREEN_WEB;
 }
 } // namespace
 
@@ -160,6 +161,9 @@ bool IsMediaWindow(int window)
 
 /* Game related include files */
 #include "cores/RetroPlayer/guiwindows/GameWindowFullScreen.h"
+#if defined(HAS_WEB_BACKEND)
+#include "cores/WebPlayer/GUIWindowFullScreenWeb.h"
+#endif
 #include "games/agents/windows/GUIAgentWindow.h"
 #include "games/cheats/dialogs/DialogGameCheats.h"
 #include "games/controllers/windows/GUIControllerWindow.h"
@@ -380,6 +384,9 @@ void CGUIWindowManager::CreateWindows()
   Add(new GAME::CDialogGameIndicators);
   Add(new GAME::CDialogGameCheats);
   Add(new RETRO::CGameWindowFullScreen);
+#if defined(HAS_WEB_BACKEND)
+  Add(new WEB::CGUIWindowFullScreenWeb);
+#endif
 }
 
 bool CGUIWindowManager::DestroyWindows()
@@ -513,6 +520,7 @@ bool CGUIWindowManager::DestroyWindows()
     DestroyWindow(WINDOW_DIALOG_GAME_ACHIEVEMENTS);
     DestroyWindow(WINDOW_DIALOG_GAME_CHEATS);
     DestroyWindow(WINDOW_FULLSCREEN_GAME);
+    DestroyWindow(WINDOW_FULLSCREEN_WEB);
 
     Remove(WINDOW_SETTINGS_SERVICE);
     Remove(WINDOW_SETTINGS_MYPVR);
@@ -1057,12 +1065,17 @@ bool CGUIWindowManager::SwitchToFullScreen(bool force /* = false */)
       windowID = WINDOW_FULLSCREEN_GAME;
   }
 
+  // See if we're showing a web page
+  else if (appPlayer->IsWebPlaying())
+    windowID = WINDOW_FULLSCREEN_WEB;
+
   // See if we're playing a video
   else if (activeWindowID != WINDOW_FULLSCREEN_VIDEO && appPlayer->IsPlayingVideo())
     windowID = WINDOW_FULLSCREEN_VIDEO;
 
   // See if we're playing an audio song
-  if (activeWindowID != WINDOW_VISUALISATION && appPlayer->IsPlayingAudio())
+  if (activeWindowID != WINDOW_VISUALISATION && !appPlayer->IsWebPlaying() &&
+      appPlayer->IsPlayingAudio())
     windowID = WINDOW_VISUALISATION;
 
   if (windowID != WINDOW_INVALID && (force || windowID != activeWindowID))

@@ -32,6 +32,9 @@ public:
   //! The view is gone. No further call is made for it.
   virtual void OnViewClosed(WebViewId view) {}
 
+  //! The page asks to leave; the owner decides whether the view closes.
+  virtual void OnViewExit(WebViewId view) {}
+
   virtual void OnViewNewDocument(WebViewId view, const std::string& url) {}
 
   virtual std::string OnViewPageRequest(WebViewId view, const std::string& body) { return {}; }

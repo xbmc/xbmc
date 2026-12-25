@@ -414,6 +414,14 @@ std::wstring ProfileNameOf(const std::string& storageProfile)
   return ToW(Hex(StorageProfileKey(storageProfile)));
 }
 
+//! window.close() of the main frame asks Kodi to leave, as kodi-webkit's scripts/exit.js has it;
+//! Chromium itself closes only a window whose history has one entry
+constexpr const char* EXIT_SCRIPT = R"JS((function () {
+  var webview = window.chrome.webview;
+  window.close = function () { webview.postMessage('kodiexit'); };
+})();)JS";
+constexpr std::string_view EXIT_MESSAGE = "kodiexit";
+
 std::string MainFrameOnly(const std::string& source)
 {
   return "if (window === window.top) {\n" + source + "\n}";
@@ -552,6 +560,8 @@ private:
     double scale{0.0};
     int scriptsPending{0};
     bool created{false};
+    //! OnViewExit() came since the last LoadUrl()
+    bool exitSent{false};
   };
 
   void RunThread(std::promise<bool>& ready);
@@ -566,8 +576,10 @@ private:
   void AddScript(WebViewId view, const std::string& source);
   void ScriptAdded(WebViewId view);
   void ListenTo(WebViewId view, ICoreWebView2* webview);
+  void ViewExit(WebViewId view);
   void OnScriptDialog(WebViewId view, ICoreWebView2ScriptDialogOpeningEventArgs* args);
   void OnResourceRequested(WebViewId view, ICoreWebView2WebResourceRequestedEventArgs* args);
+  void OnWebMessage(WebViewId view, const std::string& message);
   void SendNextKey(WebViewId view);
   void ForgetView(WebViewId view);
   WebRequestId NextRequest() { return ++m_lastRequest; }
@@ -1065,6 +1077,7 @@ void CWebBackendWin32State::OnController(WebViewId view,
 
   // the view is created once its scripts run in its first document
   opened.scriptsPending = 1;
+  AddScript(view, MainFrameOnly(EXIT_SCRIPT));
   for (const WebScript& script : opened.setup.documentStartScripts)
     AddScript(view, script.allFrames ? script.source : MainFrameOnly(script.source));
   ScriptAdded(view);
@@ -1119,6 +1132,14 @@ void CWebBackendWin32State::ListenTo(WebViewId view, ICoreWebView2* webview)
           .Get(),
       &token);
 
+  const auto exit = [self, view](ICoreWebView2*, IUnknown*) -> HRESULT
+  {
+    self->ViewExit(view);
+    return S_OK;
+  };
+  webview->add_WindowCloseRequested(
+      Callback<ICoreWebView2WindowCloseRequestedEventHandler>(exit).Get(), &token);
+
   // a page shows one document at a time: a new window's document replaces the page's
   const auto newWindow = [](ICoreWebView2* sender,
                             ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT
@@ -1154,6 +1175,18 @@ void CWebBackendWin32State::ListenTo(WebViewId view, ICoreWebView2* webview)
           [self, view](ICoreWebView2*, ICoreWebView2ScriptDialogOpeningEventArgs* args) -> HRESULT
           {
             self->OnScriptDialog(view, args);
+            return S_OK;
+          })
+          .Get(),
+      &token);
+
+  webview->add_WebMessageReceived(
+      Callback<ICoreWebView2WebMessageReceivedEventHandler>(
+          [self, view](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT
+          {
+            LPWSTR message = nullptr;
+            if (SUCCEEDED(args->TryGetWebMessageAsString(&message)))
+              self->OnWebMessage(view, Take(message));
             return S_OK;
           })
           .Get(),
@@ -1324,6 +1357,21 @@ void CWebBackendWin32State::OnResourceRequested(WebViewId view,
           .Get());
 }
 
+void CWebBackendWin32State::ViewExit(WebViewId view)
+{
+  const auto it = m_views.find(view);
+  // once until the next LoadUrl(), as kodi-webkit reports it
+  if (it == m_views.end() || std::exchange(it->second.exitSent, true))
+    return;
+  Notify([view](IWebBackendObserver& observer) { observer.OnViewExit(view); });
+}
+
+void CWebBackendWin32State::OnWebMessage(WebViewId view, const std::string& message)
+{
+  if (message == EXIT_MESSAGE)
+    ViewExit(view);
+}
+
 void CWebBackendWin32State::CloseView(WebViewId view)
 {
   const auto it = m_views.find(view);
@@ -1433,6 +1481,7 @@ void CWebBackendWin32State::LoadUrl(WebViewId view, const std::string& url)
   if (it == m_views.end() || !it->second.webview)
     return;
   View& opened = it->second;
+  opened.exitSent = false;
   if (opened.setup.loadHeaders.empty())
   {
     opened.webview->Navigate(ToW(url).c_str());

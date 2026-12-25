@@ -760,6 +760,11 @@ void SetTopLayerSink(NSView* view)
   completionHandler();
 }
 
+- (void)webViewDidClose:(WKWebView*)webView
+{
+  [self notify:[view = _viewId](IWebBackendObserver& observer) { observer.OnViewExit(view); }];
+}
+
 #pragma mark - WKNavigationDelegate
 
 - (void)webView:(WKWebView*)webView

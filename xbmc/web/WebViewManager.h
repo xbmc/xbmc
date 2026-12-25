@@ -130,6 +130,7 @@ private:
   void OnViewCreated(WebViewId view) override;
   void OnViewUnavailable(WebViewId view, const std::string& reason) override;
   void OnViewClosed(WebViewId view) override;
+  void OnViewExit(WebViewId view) override;
   void OnViewNewDocument(WebViewId view, const std::string& url) override;
   void OnViewPageRequest(WebViewId view, WebRequestId request, const std::string& body) override;
   void OnViewDocumentRequest(WebViewId view,

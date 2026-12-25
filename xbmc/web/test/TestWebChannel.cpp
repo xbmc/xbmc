@@ -52,6 +52,7 @@ public:
     m_calls.push_back(fmt::format("unavailable {} {}", view, reason));
   }
   void OnViewClosed(WebViewId view) override { m_calls.push_back(fmt::format("closed {}", view)); }
+  void OnViewExit(WebViewId view) override { m_calls.push_back(fmt::format("exit {}", view)); }
   void OnViewNewDocument(WebViewId view, const std::string& url) override
   {
     m_calls.push_back(fmt::format("new document {} {}", view, url));
@@ -236,6 +237,7 @@ const std::vector<IncomingCase> INCOMING = {
      "unavailable 3 no engine",
      ""},
     {R"({"v":1,"k":"ev","id":0,"op":"view.closed","b":{"view":3}})", {}, "closed 3", ""},
+    {R"({"v":1,"k":"ev","id":0,"op":"view.exit","b":{"view":3}})", {}, "exit 3", ""},
     {R"({"v":1,"k":"ev","id":0,"op":"navigation.document","b":{"view":3,"url":"https://e.org/"}})",
      {},
      "new document 3 https://e.org/",

@@ -491,6 +491,12 @@ void CWebViewManager::OnViewClosed(WebViewId view)
   ClearReleasedProfile(released.profileToClear);
 }
 
+void CWebViewManager::OnViewExit(WebViewId view)
+{
+  if (const auto owner = OwnerOf(view))
+    owner->OnViewExit(view);
+}
+
 void CWebViewManager::OnViewNewDocument(WebViewId view, const std::string& url)
 {
   if (const auto owner = OwnerOf(view))
