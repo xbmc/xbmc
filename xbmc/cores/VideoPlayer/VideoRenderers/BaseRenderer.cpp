@@ -383,8 +383,14 @@ CRect CBaseRenderer::ApplyContentGeometry(float& contentRatio)
 
       // Masks belong to a stated screen. Without one, a mixed-ratio title fills the display.
       if (shapeStated && !m_frameContentRect.IsEmpty() && inputs.maskAspect > 0.0f)
+      {
+        // The masks are not turned with the picture, so a turned one leaves them as stored.
+        const bool turned = m_renderOrientation == 90 || m_renderOrientation == 270;
+        const float shown =
+            turned ? 0.0f : contentRatio * CDisplaySettings::GetInstance().GetPixelRatio();
         renderWindow =
-            KODI::VIDEO::GEOMETRY::FitAspect(inputs.maskAspect, renderWindow, pixelRatio);
+            KODI::VIDEO::GEOMETRY::MaskOpening(inputs.maskAspect, shown, renderWindow, pixelRatio);
+      }
     }
   }
   else if (m_videoSettings.m_ViewMode == ViewModeStretchToFill && renderWindow.Height() > 0.0f)
