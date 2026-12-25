@@ -14,6 +14,7 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
     pkg_get_variable(PC_WAYLANDPP_PKGDATADIR wayland-client++ pkgdatadir)
   else()
     message(SEND_ERROR "wayland-client++ not found via pkg-config")
+    return()
   endif()
 
   find_path(WAYLANDPP_INCLUDE_DIR wayland-client.hpp HINTS ${PC_WAYLANDPP_INCLUDEDIR})
@@ -27,35 +28,58 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
   find_library(WAYLANDPP_EGL_LIBRARY NAMES wayland-egl++
                                      HINTS ${PC_WAYLANDPP_LIBRARY_DIRS})
 
-  # Standalone builds of waylandpp can also provide static archives.
-  # Their private C dependencies must then be linked by the consumer.
-  if(KODI_DEPENDSBUILD OR WAYLANDPP_CLIENT_LIBRARY MATCHES "[.]a$"
-                       OR WAYLANDPP_CURSOR_LIBRARY MATCHES "[.]a$"
-                       OR WAYLANDPP_EGL_LIBRARY MATCHES "[.]a$")
-    pkg_check_modules(PC_WAYLANDC wayland-client wayland-egl wayland-cursor ${SEARCH_QUIET})
+  # Select each component's pkg-config metadata according to its actual
+  # library type. In mixed installations a shared wrapper should not pull in
+  # private dependencies it does not need.
+  set(WAYLANDPP_LIBRARIES)
+  set(_waylandpp_include_dirs ${WAYLANDPP_INCLUDE_DIR})
+  set(_waylandpp_compile_options)
+  set(_waylandpp_link_options)
+  foreach(_component IN ITEMS EGL CURSOR CLIENT)
+    string(TOLOWER "${_component}" _component_name)
+    pkg_check_modules(PC_WAYLANDPP_${_component} wayland-${_component_name}++ ${SEARCH_QUIET})
 
-    if(PREFER_TOOLCHAIN_PATH)
-      set(WAYLAND_SEARCH_PATH ${PREFER_TOOLCHAIN_PATH}
-                              NO_DEFAULT_PATH
-                              PATH_SUFFIXES usr/lib)
-    else()
-      set(WAYLAND_SEARCH_PATH ${PC_WAYLANDC_LIBRARY_DIRS})
+    set(_waylandpp_pc_prefix PC_WAYLANDPP_${_component})
+    if(WAYLANDPP_${_component}_LIBRARY MATCHES "[.]a$")
+      string(APPEND _waylandpp_pc_prefix "_STATIC")
     endif()
 
-    find_library(WAYLANDC_CLIENT_LIBRARY NAMES wayland-client
-                                         HINTS ${WAYLAND_SEARCH_PATH}
-                                         REQUIRED)
-    find_library(WAYLANDC_CURSOR_LIBRARY NAMES wayland-cursor
-                                         HINTS ${WAYLAND_SEARCH_PATH}
-                                         REQUIRED)
-    find_library(WAYLANDC_EGL_LIBRARY NAMES wayland-egl
-                                      HINTS ${WAYLAND_SEARCH_PATH}
-                                      REQUIRED)
+    if(NOT PC_WAYLANDPP_${_component}_FOUND
+       OR NOT "wayland-${_component_name}++" IN_LIST ${_waylandpp_pc_prefix}_LIBRARIES)
+      message(SEND_ERROR "Missing ${_waylandpp_pc_prefix} link metadata for wayland-${_component_name}++")
+      return()
+    endif()
 
-    set(WAYLANDPP_STATIC_DEPS ${WAYLANDC_CLIENT_LIBRARY}
-                              ${WAYLANDC_CURSOR_LIBRARY}
-                              ${WAYLANDC_EGL_LIBRARY})
-  endif()
+    list(APPEND _waylandpp_include_dirs ${${_waylandpp_pc_prefix}_INCLUDE_DIRS})
+    list(APPEND _waylandpp_compile_options ${${_waylandpp_pc_prefix}_CFLAGS_OTHER})
+    list(APPEND _waylandpp_link_options ${${_waylandpp_pc_prefix}_LDFLAGS_OTHER})
+
+    # Keep the actual wrapper choices and the metadata's link order, including
+    # repeated dependencies that may be needed when linking static archives.
+    foreach(_library IN LISTS ${_waylandpp_pc_prefix}_LIBRARIES)
+      if(_library STREQUAL "wayland-client++")
+        list(APPEND WAYLANDPP_LIBRARIES "${WAYLANDPP_CLIENT_LIBRARY}")
+      elseif(_library STREQUAL "wayland-cursor++")
+        list(APPEND WAYLANDPP_LIBRARIES "${WAYLANDPP_CURSOR_LIBRARY}")
+      elseif(_library STREQUAL "wayland-egl++")
+        list(APPEND WAYLANDPP_LIBRARIES "${WAYLANDPP_EGL_LIBRARY}")
+      else()
+        unset(_waylandpp_library CACHE)
+        if(PREFER_TOOLCHAIN_PATH)
+          find_library(_waylandpp_library NAMES "${_library}"
+                       HINTS ${PREFER_TOOLCHAIN_PATH}
+                       PATH_SUFFIXES usr/lib NO_DEFAULT_PATH)
+        endif()
+        find_library(_waylandpp_library NAMES "${_library}"
+                     HINTS ${${_waylandpp_pc_prefix}_LIBRARY_DIRS}
+                     NO_DEFAULT_PATH)
+        find_library(_waylandpp_library NAMES "${_library}" REQUIRED)
+        list(APPEND WAYLANDPP_LIBRARIES "${_waylandpp_library}")
+        unset(_waylandpp_library CACHE)
+      endif()
+    endforeach()
+  endforeach()
+  list(REMOVE_DUPLICATES _waylandpp_include_dirs)
 
   # Promote to cache variables so all code can access it
   set(WAYLANDPP_PROTOCOLS_DIR "${PC_WAYLANDPP_PKGDATADIR}/protocols" CACHE INTERNAL "")
@@ -90,7 +114,7 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
                                                   WAYLANDPP_CURSOR_LIBRARY
                                                   WAYLANDPP_EGL_LIBRARY
                                                   WAYLANDPP_PROTOCOLS_XMLS
-                                    VERSION_VAR WAYLANDPP_wayland-client++_VERSION
+                                    VERSION_VAR PC_WAYLANDPP_CLIENT_VERSION
                                     REASON_FAILURE_MESSAGE "${WAYLANDPP_REASON}")
 
   if(WAYLANDPP_FOUND)
@@ -98,23 +122,6 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
     find_package(WaylandPPScanner REQUIRED ${SEARCH_QUIET})
 
     set(WAYLANDPP_INCLUDE_DIRS ${WAYLANDPP_INCLUDE_DIR})
-    set(WAYLANDPP_LIBRARIES 
-                            ${WAYLANDPP_STATIC_DEPS})
-
-    if(WAYLANDPP_STATIC_DEPS)
-      add_library(${APP_NAME_LC}::waylandc-egl UNKNOWN IMPORTED)
-      set_target_properties(${APP_NAME_LC}::waylandc-egl PROPERTIES
-                                                          IMPORTED_LOCATION "${WAYLANDC_EGL_LIBRARY}")
-
-      add_library(${APP_NAME_LC}::waylandc-cursor UNKNOWN IMPORTED)
-      set_target_properties(${APP_NAME_LC}::waylandc-cursor PROPERTIES
-                                                             IMPORTED_LOCATION "${WAYLANDC_CURSOR_LIBRARY}")
-
-      add_library(${APP_NAME_LC}::waylandc-client UNKNOWN IMPORTED)
-      set_target_properties(${APP_NAME_LC}::waylandc-client PROPERTIES
-                                                             IMPORTED_LOCATION "${WAYLANDC_CLIENT_LIBRARY}")
-    endif()
-
     add_library(${APP_NAME_LC}::waylandpp-egl UNKNOWN IMPORTED)
     set_target_properties(${APP_NAME_LC}::waylandpp-egl PROPERTIES
                                                         IMPORTED_LOCATION "${WAYLANDPP_EGL_LIBRARY}"
@@ -125,12 +132,13 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
                                                            IMPORTED_LOCATION "${WAYLANDPP_CURSOR_LIBRARY}"
                                                            INTERFACE_INCLUDE_DIRECTORIES "${WAYLANDPP_INCLUDE_DIR}")
 
-    add_library(${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME} UNKNOWN IMPORTED)
+    add_library(${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME} INTERFACE IMPORTED)
     set_target_properties(${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME} PROPERTIES
-                                                                     IMPORTED_LOCATION "${WAYLANDPP_CLIENT_LIBRARY}"
-                                                                     INTERFACE_INCLUDE_DIRECTORIES "${WAYLANDPP_INCLUDE_DIR}"
-                                                                     INTERFACE_COMPILE_DEFINITIONS HAVE_WAYLAND
-                                                                     INTERFACE_LINK_LIBRARIES "${APP_NAME_LC}::waylandpp-cursor;${APP_NAME_LC}::waylandpp-egl;$<TARGET_NAME_IF_EXISTS:${APP_NAME_LC}::waylandc-egl>;$<TARGET_NAME_IF_EXISTS:${APP_NAME_LC}::waylandc-cursor>;$<TARGET_NAME_IF_EXISTS:${APP_NAME_LC}::waylandc-client>")
+                          INTERFACE_INCLUDE_DIRECTORIES "${_waylandpp_include_dirs}"
+                          INTERFACE_COMPILE_OPTIONS "${_waylandpp_compile_options}"
+                          INTERFACE_COMPILE_DEFINITIONS HAVE_WAYLAND
+                          INTERFACE_LINK_LIBRARIES "${WAYLANDPP_LIBRARIES}"
+                          INTERFACE_LINK_OPTIONS "${_waylandpp_link_options}")
 
   endif()
 endif()
