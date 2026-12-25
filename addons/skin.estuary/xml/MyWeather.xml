@@ -26,7 +26,7 @@
 		<control type="videowindow">
 			<depth>DepthBackground</depth>
 			<include>FullScreenDimensions</include>
-			<visible>Player.HasVideo</visible>
+			<visible>Player.HasVideo | Player.HasWebVideo</visible>
 		</control>
 		<control type="visualisation">
 			<include>FullScreenDimensions</include>
