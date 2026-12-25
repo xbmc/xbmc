@@ -1469,13 +1469,18 @@ bool CGUIDialogVideoInfo::DeleteVideoItem(const std::shared_ptr<CFileItem>& item
   {
     std::string strDeletePath = item->GetVideoInfoTag()->GetPath();
 
+    // Asked of the file as well, as the base of a disc in an archive is the folder of the archive
+    const bool canDelete{CUtil::SupportsDeleteAndRename(URIUtils::IsBlurayPath(strDeletePath)
+                                                            ? URIUtils::GetDiscFile(strDeletePath)
+                                                            : strDeletePath)};
+
     if (URIUtils::IsBlurayPath(strDeletePath) || VIDEO::IsDVDFile(*item) || VIDEO::IsBDFile(*item))
       strDeletePath = URIUtils::GetDiscBase(strDeletePath);
     if (URIUtils::HasSlashAtEnd(strDeletePath))
       item->SetFolder(true);
 
     // check if the file/directory can be deleted
-    if (CUtil::SupportsDeleteAndRename(strDeletePath))
+    if (canDelete && CUtil::SupportsDeleteAndRename(strDeletePath))
     {
       item->SetPath(strDeletePath);
 
