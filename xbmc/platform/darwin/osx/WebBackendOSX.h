@@ -48,6 +48,7 @@ public:
   void SetViewVisible(WebViewId view, std::shared_ptr<WINDOWING::IPageLayer> layer) override;
   bool GetViewSize(WebViewId view, float& width, float& height) const override;
   void LoadUrl(WebViewId view, const std::string& url) override;
+  void Navigate(WebViewId view, WebNavigation navigation) override;
   void RunScript(WebViewId view, const std::string& script) override;
   void AnswerPageRequest(WebViewId view, WebRequestId request, const std::string& answer) override;
   void AnswerDocumentRequest(WebViewId view,
