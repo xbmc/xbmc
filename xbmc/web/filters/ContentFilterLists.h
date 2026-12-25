@@ -71,6 +71,20 @@ enum class ContentFilterListState
   PREPARE_FAILED,
 };
 
+//! The shared list a web app still waits for and the message telling why, or one it cannot have
+struct ContentFilterListWait
+{
+  std::string list;
+  uint32_t message{0};
+  bool failed{false};
+};
+
+//! \brief The first of \p lists that is being fetched or cannot be had, else the first being
+//! prepared; none where every list is prepared
+ContentFilterListWait NextContentFilterListWait(
+    const std::vector<std::string>& lists,
+    const std::function<ContentFilterListState(const std::string&)>& stateOf);
+
 enum class ContentFilterListStage
 {
   NONE,

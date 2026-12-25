@@ -95,6 +95,7 @@ struct WebAppHbbTVIds
 {
   std::optional<uint32_t> organisation;
   std::optional<uint16_t> application;
+  bool valid{true}; //!< false where the manifest names an id that no HbbTV id is
 };
 
 WebAppHbbTVIds WebAppHbbTVApplicationIds(const ADDON::CAddonType& type);
@@ -139,6 +140,10 @@ std::vector<std::string> EnabledWebAppContentFilterLists(const std::string& id);
  */
 bool WebAppViewSetup(ADDON::CAddon& webapp, WebViewSetup& setup, std::string& failed);
 
+//! \brief WebAppViewSetup() of a view about to open, false with the error logged where the app has
+//! none
+bool OpenableWebAppViewSetup(ADDON::CAddon& webapp, WebViewSetup& setup);
+
 //! \brief Whether two addresses name the same page: the same host and path, whatever their
 //! scheme, query or fragment
 bool IsSamePage(std::string_view url, std::string_view other);
@@ -161,12 +166,5 @@ bool IsUnderPage(std::string_view url, std::string_view pattern);
 //! \brief Whether a web app opens \p url: one of its start pages, or a page under a URL its
 //! manifest declares with <handles>
 bool WebAppOpensUrl(const ADDON::CAddon& webapp, const std::string& url);
-
-//! \brief The enabled web app that may start at the page of \p url, if there is one
-std::shared_ptr<ADDON::CAddon> EnabledWebAppOfPage(const std::string& url);
-
-//! \brief The enabled web app that names the HbbTV application of the organisation, if there is one
-std::shared_ptr<ADDON::CAddon> EnabledWebAppOfHbbTVApplication(uint32_t organisation,
-                                                               uint16_t application);
 
 } // namespace KODI::WEB

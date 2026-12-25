@@ -147,7 +147,9 @@ whether the owner takes over main-frame documents.
 
 - **Storage profile:** cookies, storage and cache of a view, nested in
   the Kodi profile. HbbTV applications get one per broadcaster
-  organisation (`hbbtv.<organisation id>`), web apps one per add-on.
+  organisation (`hbbtv.<organisation id>`), web apps one per add-on,
+  named by its add-on id. An HbbTV application that a web app covers
+  runs in the web app's profile on the red button too.
   Where a platform has a single store, all views share it.
 - **Placement:** *overlay*, above Kodi's playback and below Kodi's GUI
   (HbbTV), or *page*, the page of a player in place of a video (web
