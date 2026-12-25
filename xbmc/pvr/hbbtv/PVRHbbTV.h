@@ -107,6 +107,14 @@ public:
   //! organisation's applications where its manifest names the organisation, else its own.
   static std::string WebAppStorageProfile(const ADDON::CAddon& webapp);
 
+  /*!
+   * The view setup of an application: that of the web app naming it, if one does, with the uplink
+   * of the PVR settings where the web app names none.
+   */
+  static KODI::WEB::WebViewSetup ApplicationViewSetup(
+      const std::optional<KODI::WEB::WebViewSetup>& webApp,
+      const KODI::WEB::WebViewSetup& pvrSettings);
+
   //! Close the running application and discard the data of every broadcaster organisation's
   //! applications.
   void ClearStoredData();
