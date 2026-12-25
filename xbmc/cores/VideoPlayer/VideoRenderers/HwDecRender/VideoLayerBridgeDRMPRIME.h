@@ -68,6 +68,14 @@ protected:
                     const KODI::RENDERING::CAPTURE::CaptureResult& screen,
                     std::vector<KODI::RENDERING::CAPTURE::CaptureLayer>& layers);
 
+  //! \brief Convert the buffer's descriptor to a framebuffer; 0 on failure.
+  uint32_t CreateFramebuffer(CVideoBufferDRMPRIME* buffer);
+
+  //! \brief Add the properties that show a plane at destRect, in screen pixels.
+  void AddPlaneDestination(KODI::WINDOWING::GBM::CDRMPlane* plane, const CRect& destRect);
+
+  static constexpr size_t MAX_FB_CACHE = 32;
+
   std::shared_ptr<KODI::WINDOWING::GBM::CDRMAtomic> m_DRM;
 
 private:
@@ -75,10 +83,6 @@ private:
   void Release(CVideoBufferDRMPRIME* buffer);
   bool PrepareBuffer(CVideoBufferDRMPRIME* buffer);
   void AddPlaneProperties(KODI::WINDOWING::GBM::CDRMPlane* plane, const CRect& destRect);
-  //! \brief Convert the buffer's descriptor to a framebuffer; 0 on failure.
-  uint32_t CreateFramebuffer(CVideoBufferDRMPRIME* buffer);
-
-  static constexpr size_t MAX_FB_CACHE = 32;
 
   DRMPRIME::CDmaBufIdentityCache m_fbCache{MAX_FB_CACHE, "bridge-fb"};
   CVideoBufferDRMPRIME* m_buffer = nullptr;

@@ -235,6 +235,13 @@ void CVideoLayerBridgeDRMPRIME::AddPlaneProperties(CDRMPlane* plane, const CRect
   m_DRM->AddProperty(plane, "SRC_Y", 0);
   m_DRM->AddProperty(plane, "SRC_W", m_buffer->GetWidth() << 16);
   m_DRM->AddProperty(plane, "SRC_H", m_buffer->GetHeight() << 16);
+  AddPlaneDestination(plane, destRect);
+  m_destRect = destRect;
+  m_shown = true;
+}
+
+void CVideoLayerBridgeDRMPRIME::AddPlaneDestination(CDRMPlane* plane, const CRect& destRect)
+{
   const int32_t dstX1 = MathUtils::round_int(destRect.x1);
   const int32_t dstY1 = MathUtils::round_int(destRect.y1);
   const int32_t dstX2 = MathUtils::round_int(destRect.x2);
@@ -244,8 +251,6 @@ void CVideoLayerBridgeDRMPRIME::AddPlaneProperties(CDRMPlane* plane, const CRect
   m_DRM->AddProperty(plane, "CRTC_Y", dstY1);
   m_DRM->AddProperty(plane, "CRTC_W", static_cast<uint32_t>(std::max(0, dstX2 - dstX1)));
   m_DRM->AddProperty(plane, "CRTC_H", static_cast<uint32_t>(std::max(0, dstY2 - dstY1)));
-  m_destRect = destRect;
-  m_shown = true;
 }
 
 void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane(const CRect& destRect)
