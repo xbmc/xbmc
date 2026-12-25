@@ -18,6 +18,7 @@
 #include "utils/StringUtils.h"
 #include "utils/log.h"
 #include "web/IWebBackend.h"
+#include "web/WebRemoteKeys.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
@@ -244,6 +245,8 @@ std::optional<uint32_t> CWebEngineTransportWayland::EvdevKeyCode(const WebInputK
 {
   if (key.nativeScancode != 0)
     return key.nativeScancode;
+  if (const auto remoteKey = WebRemoteKeyFor(key.sym))
+    return WebRemoteKeyInputCode(*remoteKey);
   return {};
 }
 

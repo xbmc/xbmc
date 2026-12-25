@@ -1148,10 +1148,24 @@ bool CWebBackendProcess::OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& 
     case WebKeyTarget::NONE:
       return true;
     case WebKeyTarget::PAGE:
+    {
       if (kept)
-        m_transport->SendKey({kept->sym, kept->unicode, kept->mod, {}, kept->scancode}, true);
-      m_transport->SendKey({keysym.sym, keysym.unicode, keysym.mod, {}, keysym.scancode}, pressed);
+      {
+        const auto remoteKey = WebRemoteKeyFor(kept->sym);
+        m_transport->SendKey(
+            {kept->sym, kept->unicode, kept->mod,
+             remoteKey ? std::string(WebRemoteKeyDomCode(*remoteKey)) : std::string{},
+             kept->scancode},
+            true);
+      }
+      const auto remoteKey = WebRemoteKeyFor(keysym.sym);
+      m_transport->SendKey(
+          {keysym.sym, keysym.unicode, keysym.mod,
+           remoteKey ? std::string(WebRemoteKeyDomCode(*remoteKey)) : std::string{},
+           keysym.scancode},
+          pressed);
       return true;
+    }
     case WebKeyTarget::KODI:
       if (kept)
         PassKeyToKodi(*kept);

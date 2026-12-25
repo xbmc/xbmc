@@ -7,6 +7,7 @@
  */
 
 #include "web/WebBackendProcess.h"
+#include "web/WebRemoteKeys.h"
 #include "web/test/FakePageLayer.h"
 #include "web/test/FakeWebEngineTransport.h"
 
@@ -79,7 +80,22 @@ TEST(TestWebBackendProcess, MapsNeutralInputToEvdev)
 {
   EXPECT_EQ(CWebEngineTransportWayland::EvdevKeyCode({XBMCK_UNKNOWN, 0, XBMCKMOD_NONE, {}, 30}),
             30U);
+  EXPECT_EQ(
+      CWebEngineTransportWayland::EvdevKeyCode({XBMCK_LEFT, 0, XBMCKMOD_NONE, "ArrowLeft", 0}),
+      KEY_LEFT);
   EXPECT_FALSE(CWebEngineTransportWayland::EvdevKeyCode({}).has_value());
+
+  for (int value = static_cast<int>(WebRemoteKey::LEFT);
+       value <= static_cast<int>(WebRemoteKey::INFO); ++value)
+  {
+    const WebRemoteKey remoteKey = static_cast<WebRemoteKey>(value);
+    const WebKey webKey = WebKeyFor(remoteKey);
+    EXPECT_EQ(CWebEngineTransportWayland::EvdevKeyCode(
+                  {webKey.keysym.sym, webKey.keysym.unicode, webKey.keysym.mod,
+                   std::string(WebRemoteKeyDomCode(remoteKey)), 0}),
+              WebRemoteKeyInputCode(remoteKey))
+        << "key " << value;
+  }
 
   const std::vector<std::pair<WebPointerButton, uint32_t>> buttons = {
       {WebPointerButton::PRIMARY, BTN_LEFT},    {WebPointerButton::AUXILIARY, BTN_MIDDLE},
