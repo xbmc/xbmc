@@ -476,11 +476,11 @@ TEST_F(TestPVRGUIHbbTVApplication, LeavesKeysWithBrowserCodesToTheBackend)
   WebKey key;
 
   key.keysym.sym = XBMCK_UP;
-  EXPECT_FALSE(policy.DeliverKey(key, true, false));
+  EXPECT_TRUE(policy.DeliverKey(key, true, false));
   key.keysym.sym = XBMCK_RETURN;
-  EXPECT_FALSE(policy.DeliverKey(key, false, true));
+  EXPECT_TRUE(policy.DeliverKey(key, false, true));
   key.keysym.sym = XBMCK_5;
-  EXPECT_FALSE(policy.DeliverKey(key, true, false));
+  EXPECT_TRUE(policy.DeliverKey(key, true, false));
   EXPECT_TRUE(m_backend->m_scripts.empty());
 }
 

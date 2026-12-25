@@ -152,7 +152,7 @@ public:
   void RunScript(WebViewId view, const std::string& script);
   void SendKey(WebViewId view, WebRemoteKey key, bool down);
 
-  //! Send an event of the remote's OK, which pages know as Enter, as Enter; false for other keys.
+  //! Send a key of Kodi's keyboard as its remote key; false for a key the table does not know.
   bool SendKeyInPlaceOf(WebViewId view, const WebKey& key, bool down, bool keptPress);
 
   //! Ask the engine to pause or resume the media of the view's page, see

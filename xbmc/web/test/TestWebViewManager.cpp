@@ -14,6 +14,7 @@
 #include "web/IWebViewOwner.h"
 #include "web/WebInputLimits.h"
 #include "web/WebKeySystems.h"
+#include "web/WebRemoteKeys.h"
 #include "web/WebTextFocus.h"
 #include "web/WebViewManager.h"
 #include "web/test/FakePageLayer.h"
@@ -1918,24 +1919,55 @@ TEST(TestWebStorageProfileKey, DiffersBetweenNamesAndKodiProfiles)
   EXPECT_NE(otherKey, key);
 }
 
-TEST_F(TestWebViewManager, SendsTheRemotesOkAsEnterAndLeavesOtherKeysToTheBackend)
+TEST_F(TestWebViewManager, SendsTheRemotesOkAsEnterAndTableKeysAsTheirRemoteKeys)
 {
   using SentKeys = std::vector<std::tuple<WebViewId, WebRemoteKey, bool>>;
   const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
   WebKey ok;
   ok.keysym.sym = XBMCK_OK;
-  WebKey enter;
-  enter.keysym.sym = XBMCK_RETURN;
+  WebKey pause;
+  pause.keysym.sym = XBMCK_PAUSE;
+  WebKey next;
+  next.keysym.sym = XBMCK_NEXT;
+  WebKey a;
+  a.keysym.sym = XBMCK_a;
 
-  EXPECT_FALSE(m_manager.SendKeyInPlaceOf(view, enter, true, false));
+  EXPECT_FALSE(m_manager.SendKeyInPlaceOf(view, a, true, false));
   EXPECT_TRUE(m_manager.SendKeyInPlaceOf(view, ok, true, false));
   EXPECT_TRUE(m_manager.SendKeyInPlaceOf(view, ok, true, false));
   EXPECT_TRUE(m_manager.SendKeyInPlaceOf(view, ok, false, false));
   EXPECT_TRUE(m_manager.SendKeyInPlaceOf(view, ok, false, true));
+  EXPECT_TRUE(m_manager.SendKeyInPlaceOf(view, pause, true, false));
+  EXPECT_TRUE(m_manager.SendKeyInPlaceOf(view, pause, false, false));
+  EXPECT_TRUE(m_manager.SendKeyInPlaceOf(view, next, true, false));
+  EXPECT_TRUE(m_manager.SendKeyInPlaceOf(view, next, false, true));
 
   EXPECT_EQ(m_backend->m_keys, (SentKeys{{view, WebRemoteKey::ENTER, true},
                                          {view, WebRemoteKey::ENTER, true},
                                          {view, WebRemoteKey::ENTER, false},
                                          {view, WebRemoteKey::ENTER, true},
-                                         {view, WebRemoteKey::ENTER, false}}));
+                                         {view, WebRemoteKey::ENTER, false},
+                                         {view, WebRemoteKey::PAUSE, true},
+                                         {view, WebRemoteKey::PAUSE, false},
+                                         {view, WebRemoteKey::NEXT, true},
+                                         {view, WebRemoteKey::NEXT, true},
+                                         {view, WebRemoteKey::NEXT, false}}));
+}
+
+TEST_F(TestWebViewManager, SendsEveryKeyTheTableKnowsInPlaceOfItsKey)
+{
+  using SentKeys = std::vector<std::tuple<WebViewId, WebRemoteKey, bool>>;
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  for (int sym = 0; sym <= 0xFFFF; ++sym)
+  {
+    WebKey key;
+    key.keysym.sym = static_cast<XBMCKey>(sym);
+    key.code = sym;
+    m_backend->m_keys.clear();
+    const bool sent = m_manager.SendKeyInPlaceOf(view, key, true, false);
+    const std::optional<WebRemoteKey> remoteKey = WebRemoteKeyFor(static_cast<XBMCKey>(sym));
+    const SentKeys expected = remoteKey ? SentKeys{{view, *remoteKey, true}} : SentKeys{};
+    EXPECT_EQ(sent, remoteKey.has_value()) << "key " << sym;
+    EXPECT_EQ(m_backend->m_keys, expected) << "key " << sym;
+  }
 }

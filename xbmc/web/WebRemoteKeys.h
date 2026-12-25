@@ -37,6 +37,10 @@ std::optional<WebRemoteKey> WebRemoteKeyOfActionId(int id);
 //! The key of a remote a key of Kodi's keyboard stands for, as key policies know keys.
 std::optional<WebRemoteKey> WebRemoteKeyFor(XBMCKey key);
 
+//! The key of a remote standing for a key of Kodi's keyboard that pages do not know, such as the
+//! remote's OK; nothing for the others.
+std::optional<WebRemoteKey> WebRemoteKeyInPlaceOf(XBMCKey key);
+
 //! The key of Kodi's keyboard that stands for a key of a remote, as key policies know keys.
 WebKey WebKeyFor(WebRemoteKey key);
 
