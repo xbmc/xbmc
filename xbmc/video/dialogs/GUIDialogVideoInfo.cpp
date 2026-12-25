@@ -1475,7 +1475,7 @@ bool CGUIDialogVideoInfo::DeleteVideoItem(const std::shared_ptr<CFileItem>& item
       item->SetFolder(true);
 
     // check if the file/directory can be deleted
-    if (CUtil::SupportsWriteFileOperations(strDeletePath))
+    if (CUtil::SupportsDeleteAndRename(strDeletePath))
     {
       item->SetPath(strDeletePath);
 

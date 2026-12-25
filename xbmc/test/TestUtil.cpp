@@ -58,6 +58,16 @@ TEST(TestUtil, GetQualifiedFilename)
   EXPECT_EQ(file, "smb://foo/bar/");
 }
 
+TEST(TestUtil, SupportsDeleteAndRename)
+{
+  EXPECT_TRUE(CUtil::SupportsDeleteAndRename("/movies/Film.mkv"));
+  EXPECT_TRUE(CUtil::SupportsDeleteAndRename("smb://nas/movies/Film/"));
+  EXPECT_FALSE(CUtil::SupportsDeleteAndRename("http://nas/movies/Film.mkv"));
+
+  // An item without a file, such as a tag
+  EXPECT_FALSE(CUtil::SupportsDeleteAndRename(""));
+}
+
 TEST(TestUtil, MakeLegalPath)
 {
   std::string path;
