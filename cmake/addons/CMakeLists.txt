@@ -82,7 +82,9 @@ endif()
 
 include(${CORE_SOURCE_DIR}/cmake/scripts/common/CompilerSettings.cmake)
 
-set(BUILD_ARGS -DCMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}
+# Preserve the complete prefix list when ExternalProject expands CMAKE_ARGS.
+string(REPLACE ";" "$<SEMICOLON>" _prefix_path "${CMAKE_PREFIX_PATH}")
+set(BUILD_ARGS "-DCMAKE_PREFIX_PATH=${_prefix_path}"
                -DCMAKE_INSTALL_PREFIX:PATH=<INSTALL_DIR>
                -DPACKAGE_CONFIG_PATH=${ADDON_DEPENDS_PATH}/lib/pkgconfig
                -DADDON_DEPENDS_PATH=${ADDON_DEPENDS_PATH}
