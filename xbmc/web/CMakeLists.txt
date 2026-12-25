@@ -14,6 +14,7 @@ set(SOURCES WebApp.cpp
 set(HEADERS IWebBackend.h
             IWebEngineTransport.h
             IWebKeyPolicy.h
+            IWebPageVideo.h
             IWebViewOwner.h
             WebApp.h
             WebBackendProcess.h
@@ -30,5 +31,10 @@ set(HEADERS IWebBackend.h
             WebRemoteKeys.h
             WebTypes.h
             WebViewManager.h)
+
+if(TARGET ${APP_NAME_LC}::OpenGLES AND "gbm" IN_LIST CORE_PLATFORM_NAME_LC)
+  list(APPEND SOURCES WebPageVideo.cpp)
+  list(APPEND HEADERS WebPageVideo.h)
+endif()
 
 core_add_library(web)

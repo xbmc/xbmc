@@ -74,6 +74,9 @@ public:
   static constexpr size_t MAX_FB_CACHE = 32;
 
 protected:
+  //! \brief False for a bridge whose owner places the video itself, which GL cannot follow
+  virtual bool FallsBackToGL() const { return true; }
+
   //! \brief Add a buffer shown at rect, in screen pixels, to the layers.
   void CaptureLayer(CVideoBufferDRMPRIME* buffer,
                     const CRect& rect,

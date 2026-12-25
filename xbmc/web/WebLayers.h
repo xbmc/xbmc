@@ -55,15 +55,14 @@ inline WebLayers PlaceWebLayers(const CRect& pageDest,
   return {pageDest, video};
 }
 
-//! The even screen pixels that cover \p rect, those a display plane is placed on; an empty \p rect
+//! The whole screen pixels that cover \p rect, those a display plane is placed on; an empty \p rect
 //! stays empty.
 inline CRect CoverPlanePixels(const CRect& rect)
 {
   if (rect.IsEmpty())
     return rect;
 
-  return CRect(std::floor(rect.x1 / 2.0f) * 2.0f, std::floor(rect.y1 / 2.0f) * 2.0f,
-               std::ceil(rect.x2 / 2.0f) * 2.0f, std::ceil(rect.y2 / 2.0f) * 2.0f);
+  return CRect(std::floor(rect.x1), std::floor(rect.y1), std::ceil(rect.x2), std::ceil(rect.y2));
 }
 
 } // namespace KODI::WEB

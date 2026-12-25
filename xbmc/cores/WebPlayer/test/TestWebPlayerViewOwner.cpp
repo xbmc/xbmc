@@ -6,7 +6,6 @@
  *  See LICENSES/README.md for more information.
  */
 
-#include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "cores/WebPlayer/WebPlayerViewOwner.h"
 #include "threads/Event.h"
 #include "utils/Geometry.h"

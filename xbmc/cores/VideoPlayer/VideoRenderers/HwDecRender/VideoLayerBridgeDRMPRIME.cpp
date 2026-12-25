@@ -282,7 +282,8 @@ bool CVideoLayerBridgeDRMPRIME::AddPlaneProperties(CDRMPlane* plane,
       {"CRTC_H", static_cast<uint32_t>(std::max(0, dstY2 - dstY1))},
   };
 
-  if (!PlaneAccepts(plane, std::make_pair(buffer->GetWidth(), buffer->GetHeight()), properties,
+  if (FallsBackToGL() &&
+      !PlaneAccepts(plane, std::make_pair(buffer->GetWidth(), buffer->GetHeight()), properties,
                     recordRefusal))
     return false;
 
@@ -336,7 +337,7 @@ void CVideoLayerBridgeDRMPRIME::LogRefusal(const std::pair<uint32_t, uint32_t>& 
 
 void CVideoLayerBridgeDRMPRIME::CommitRefused()
 {
-  if (!m_buffer)
+  if (!m_buffer || !FallsBackToGL())
     return;
 
   const auto size = std::make_pair(m_buffer->GetWidth(), m_buffer->GetHeight());

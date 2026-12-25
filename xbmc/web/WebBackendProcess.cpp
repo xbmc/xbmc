@@ -236,10 +236,11 @@ bool CWebBackendProcess::HasCapability(WebCapability capability) const
   return false;
 }
 
-// the user's choice applies to the next grant, as it applies to the next video Kodi plays
+// whether the window system shows page video on its video layer, as the user chose, is the view
+// manager's to know
 bool CWebBackendProcess::VideoLayerChosen() const
 {
-  return m_transport->HasVideoLayer() && m_transport->VideoLayerWanted() && m_abilities.videoToKodi;
+  return m_transport->HasVideoLayer() && m_abilities.videoToKodi;
 }
 
 KODI::WINDOWING::PageSource CWebBackendProcess::GetPageSource() const
@@ -440,13 +441,15 @@ void CWebBackendProcess::OnVideoFrame(CVideoBuffer* frame, const WebVideoFormat&
 
 void CWebBackendProcess::OnVideoRect(const CRect& rect)
 {
-  if (const WebViewId view = VideoLayerView(); view != INVALID_WEB_VIEW)
+  const WebViewId view = VideoLayerView();
+  if (view != INVALID_WEB_VIEW)
     m_observer->OnViewVideoRect(view, rect);
 }
 
 void CWebBackendProcess::OnVideoClear()
 {
-  if (const WebViewId view = VideoLayerView(); view != INVALID_WEB_VIEW)
+  const WebViewId view = VideoLayerView();
+  if (view != INVALID_WEB_VIEW)
     m_observer->OnViewVideoClear(view);
 }
 
