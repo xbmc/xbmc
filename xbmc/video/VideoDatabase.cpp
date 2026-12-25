@@ -3093,8 +3093,8 @@ int CVideoDatabase::UpdateDetailsForMovie(int idMovie,
     auto offsets = DbMovieOffsets;
     if (!updateRuntime)
       offsets[VIDEODB_ID_RUNTIME].type = VIDEODB_TYPE_UNUSED;
-    std::string sql = "UPDATE movie SET " +
-                      GetValueString(details, VIDEODB_ID_MIN, VIDEODB_ID_MAX, offsets);
+    std::string sql =
+        "UPDATE movie SET " + GetValueString(details, VIDEODB_ID_MIN, VIDEODB_ID_MAX, offsets);
     if (idSet > 0)
       sql += PrepareSQL(", idSet = %i", idSet);
     else if (idSet < 0)
