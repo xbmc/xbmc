@@ -31,6 +31,9 @@ public:
   void Render(CGUIListItem *item, int parentID);
   float Size(ORIENTATION orientation) const;
   const CRect& GetRenderRegion() const { return m_group.GetRenderRegion(); }
+  const CPoint& GetHitOffset() const { return m_hitOffset; }
+  float GetHitWidth() const { return m_hitWidth; }
+  float GetHitHeight() const { return m_hitHeight; }
   bool IsShown() const { return m_shown; }
   void SetShown(bool shown) { m_shown = shown; }
   unsigned int GetFocusedItem() const;
@@ -67,6 +70,9 @@ protected:
 
   float m_width{0};
   float m_height{0};
+  CPoint m_hitOffset;
+  float m_hitWidth{0};
+  float m_hitHeight{0};
   bool m_focused{false};
   bool m_shown{false};
   std::atomic_bool m_invalidated{true};
