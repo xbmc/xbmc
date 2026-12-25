@@ -81,6 +81,10 @@ public:
   //! Cookies, storage and cache of the applications of one broadcaster organisation.
   static std::string StorageProfile(uint32_t organisationId);
 
+  //! Close the running application and discard the data of every broadcaster organisation's
+  //! applications.
+  void ClearStoredData();
+
 private:
   void TakeSection(const CAITSection& section, std::optional<unsigned int> channelTable);
   bool EndChannelTable();
