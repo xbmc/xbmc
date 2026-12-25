@@ -26,6 +26,7 @@
 #include <utility>
 
 #import <AppKit/AppKit.h>
+#import <Carbon/Carbon.h>
 // WebKit needs the Network framework types. <Network/Network.h> would resolve to
 // xbmc/network/Network.h on a case-insensitive filesystem, so pull in a sub-header directly.
 #pragma clang diagnostic push
@@ -186,6 +187,57 @@ std::string CookieHeader(NSArray<NSHTTPCookie*>* cookies, NSURL* url)
   return ToString([NSHTTPCookie requestHeaderFieldsWithCookies:[jar cookiesForURL:url]][@"Cookie"]);
 }
 
+struct MacKey
+{
+  unsigned short keyCode;
+  unichar character;
+};
+
+std::optional<MacKey> MacKeyOf(WebRemoteKey key)
+{
+  switch (key)
+  {
+    case WebRemoteKey::LEFT:
+      return MacKey{kVK_LeftArrow, NSLeftArrowFunctionKey};
+    case WebRemoteKey::RIGHT:
+      return MacKey{kVK_RightArrow, NSRightArrowFunctionKey};
+    case WebRemoteKey::UP:
+      return MacKey{kVK_UpArrow, NSUpArrowFunctionKey};
+    case WebRemoteKey::DOWN:
+      return MacKey{kVK_DownArrow, NSDownArrowFunctionKey};
+    case WebRemoteKey::ENTER:
+      return MacKey{kVK_Return, NSCarriageReturnCharacter};
+    case WebRemoteKey::BACK:
+      return MacKey{kVK_Escape, u'\x1b'};
+    case WebRemoteKey::PAGE_UP:
+      return MacKey{kVK_PageUp, NSPageUpFunctionKey};
+    case WebRemoteKey::PAGE_DOWN:
+      return MacKey{kVK_PageDown, NSPageDownFunctionKey};
+    case WebRemoteKey::DIGIT_0:
+      return MacKey{kVK_ANSI_0, u'0'};
+    case WebRemoteKey::DIGIT_1:
+      return MacKey{kVK_ANSI_1, u'1'};
+    case WebRemoteKey::DIGIT_2:
+      return MacKey{kVK_ANSI_2, u'2'};
+    case WebRemoteKey::DIGIT_3:
+      return MacKey{kVK_ANSI_3, u'3'};
+    case WebRemoteKey::DIGIT_4:
+      return MacKey{kVK_ANSI_4, u'4'};
+    case WebRemoteKey::DIGIT_5:
+      return MacKey{kVK_ANSI_5, u'5'};
+    case WebRemoteKey::DIGIT_6:
+      return MacKey{kVK_ANSI_6, u'6'};
+    case WebRemoteKey::DIGIT_7:
+      return MacKey{kVK_ANSI_7, u'7'};
+    case WebRemoteKey::DIGIT_8:
+      return MacKey{kVK_ANSI_8, u'8'};
+    case WebRemoteKey::DIGIT_9:
+      return MacKey{kVK_ANSI_9, u'9'};
+    default:
+      return {};
+  }
+}
+
 XBMC_keysym KeysymFor(NSEvent* event)
 {
   auto* winSystem = dynamic_cast<CWinSystemOSX*>(CServiceBroker::GetWinSystem());
@@ -244,6 +296,7 @@ void SetTopLayerSink(NSView* view)
 - (void)runScript:(NSString*)script;
 - (void)setVisible:(BOOL)visible;
 - (BOOL)handleKeyEvent:(NSEvent*)event;
+- (void)sendKey:(MacKey)key down:(BOOL)down;
 - (void)passKeyEventToKodi:(NSEvent*)event;
 - (void)startResourceRequest:(id<WKURLSchemeTask>)task;
 - (void)stopResourceRequest:(id<WKURLSchemeTask>)task;
@@ -577,6 +630,22 @@ void SetTopLayerSink(NSView* view)
   {
     [self.webView keyUp:event];
   }
+}
+
+- (void)sendKey:(MacKey)key down:(BOOL)down
+{
+  NSString* characters = [NSString stringWithCharacters:&key.character length:1];
+  NSEvent* event = [NSEvent keyEventWithType:down ? NSEventTypeKeyDown : NSEventTypeKeyUp
+                                    location:NSZeroPoint
+                               modifierFlags:0
+                                   timestamp:NSProcessInfo.processInfo.systemUptime
+                                windowNumber:self.window.windowNumber
+                                     context:nil
+                                  characters:characters
+                 charactersIgnoringModifiers:characters
+                                   isARepeat:NO
+                                     keyCode:key.keyCode];
+  [self forwardKeyEvent:event];
 }
 
 - (void)passKeyEventToKodi:(NSEvent*)event
@@ -1055,6 +1124,19 @@ void CWebBackendOSX::RunScript(WebViewId view, const std::string& script)
   NSString* nsScript = ToNSString(script);
   dispatch_async(dispatch_get_main_queue(), ^{
     [ViewOf(state, view) runScript:nsScript];
+  });
+}
+
+void CWebBackendOSX::SendKey(WebViewId view, WebRemoteKey key, bool down)
+{
+  const std::optional<MacKey> macKey = MacKeyOf(key);
+  if (!macKey)
+    return;
+
+  const auto state = m_state;
+  const MacKey sent = *macKey;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [ViewOf(state, view) sendKey:sent down:down];
   });
 }
 
