@@ -335,6 +335,12 @@ if(TARGET ${APP_NAME_LC}::WaylandServer AND HAVE_LINUX_MEMFD)
   list(APPEND DEP_DEFINES -DHAS_WEB_BACKEND)
 endif()
 
+# Windows runs WebView2, where its SDK is there, see FindWebView2.cmake
+if(TARGET ${APP_NAME_LC}::WebView2)
+  set(HAS_WEB_BACKEND TRUE)
+  list(APPEND DEP_DEFINES -DHAS_WEB_BACKEND)
+endif()
+
 if(ENABLE_UPNP)
   list(APPEND DEP_DEFINES "-DHAS_UPNP=1")
 endif()
