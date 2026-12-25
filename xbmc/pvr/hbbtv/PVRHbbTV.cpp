@@ -35,6 +35,8 @@ using namespace KODI::WEB;
 
 namespace
 {
+constexpr std::string_view STORAGE_PROFILE_PREFIX = "hbbtv.";
+
 CWebViewManager& Views()
 {
   return *CServiceBroker::GetAppComponents().GetComponent<CWebViewManager>();
@@ -305,5 +307,11 @@ std::shared_ptr<CPVRGUIHbbTVApplication> CPVRHbbTV::GetApplication() const
 
 std::string CPVRHbbTV::StorageProfile(uint32_t organisationId)
 {
-  return StringUtils::Format("hbbtv.{:08x}", organisationId);
+  return StringUtils::Format("{}{:08x}", STORAGE_PROFILE_PREFIX, organisationId);
+}
+
+void CPVRHbbTV::ClearStoredData()
+{
+  CloseApplication();
+  Views().ClearStorageStartingWith(STORAGE_PROFILE_PREFIX);
 }

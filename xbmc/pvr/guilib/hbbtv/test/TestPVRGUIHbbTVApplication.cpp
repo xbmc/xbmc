@@ -48,13 +48,18 @@ class TestPVRGUIHbbTVApplication : public ::testing::Test
 protected:
   void SetUp() override
   {
+    ForgetStorageProfiles();
     auto backend = std::make_unique<CFakeWebBackend>();
     backend->m_createViews = true;
     m_backend = backend.get();
     ASSERT_TRUE(Views().Start(std::move(backend), m_pageLayers));
   }
 
-  void TearDown() override { Views().Stop(); }
+  void TearDown() override
+  {
+    Views().Stop();
+    ForgetStorageProfiles();
+  }
 
   static CWebViewManager& Views()
   {
@@ -517,6 +522,19 @@ TEST_F(TestPVRGUIHbbTVApplication, ForgetsAnApplicationTheEngineClosed)
   m_backend->m_observer->OnViewClosed(hbbtv.GetApplicationView());
 
   EXPECT_FALSE(hbbtv.IsApplicationRunning());
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, ClearingTheDataClosesTheApplicationAndClearsItsProfile)
+{
+  CPVRHbbTV hbbtv;
+  ASSERT_TRUE(hbbtv.LaunchApplication(APP_URL));
+  const WebViewId view = hbbtv.GetApplicationView();
+
+  hbbtv.ClearStoredData();
+
+  EXPECT_FALSE(hbbtv.IsApplicationRunning());
+  EXPECT_EQ(m_backend->m_closed, std::vector<WebViewId>{view});
+  EXPECT_EQ(m_backend->m_cleared, std::vector<std::string>{CPVRHbbTV::StorageProfile(0)});
 }
 
 TEST_F(TestPVRGUIHbbTVApplication, AnApplicationEndsWithItsChannelWhereNoAITSignalledIt)

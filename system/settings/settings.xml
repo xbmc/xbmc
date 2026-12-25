@@ -2189,6 +2189,16 @@
           </dependencies>
           <control type="toggle" />
         </setting>
+        <setting id="pvrplayback.clearhbbtvdata" type="action" label="40244" help="40245">
+          <level>2</level>
+          <data>PVR.HbbTVClearData</data>
+          <dependencies>
+            <dependency type="visible">
+              <condition on="property" name="haswebbackend" />
+            </dependency>
+          </dependencies>
+          <control type="button" format="action" />
+        </setting>
       </group>
     </category>
     <category id="pvrrecord" label="19043" help="36233">

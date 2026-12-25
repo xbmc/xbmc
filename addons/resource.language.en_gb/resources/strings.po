@@ -26190,7 +26190,19 @@ msgctxt "#40243"
 msgid "Web apps"
 msgstr ""
 
-#empty strings from id 40244 to 40250
+#. Name of the action that discards what HbbTV applications stored
+#: system/settings/settings.xml
+msgctxt "#40244"
+msgid "Clear HbbTV application data"
+msgstr ""
+
+#. Help for the action Clear HbbTV application data
+#: system/settings/settings.xml
+msgctxt "#40245"
+msgid "Closes the running HbbTV application and discards the cookies, logins and other data the applications of every broadcaster stored."
+msgstr ""
+
+#empty strings from id 40246 to 40250
 
 #. Progress text while a web app waits for a content filter list to download
 #: xbmc/cores/WebPlayer/WebPlayer.cpp

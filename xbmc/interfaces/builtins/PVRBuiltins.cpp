@@ -236,6 +236,15 @@ static int HbbTVClose(const std::vector<std::string>& params)
   return 0;
 }
 
+/*! \brief Discard the data HbbTV applications stored, after closing the running one.
+ *  \param params (ignored)
+ */
+static int HbbTVClearData(const std::vector<std::string>& params)
+{
+  CServiceBroker::GetPVRManager().Get<PVR::CPVRHbbTV>().ClearStoredData();
+  return 0;
+}
+
 CBuiltins::CommandMap CPVRBuiltins::GetOperations() const
 {
   return {
@@ -248,5 +257,6 @@ CBuiltins::CommandMap CPVRBuiltins::GetOperations() const
       {"pvr.epggridcontrol", {"Control PVR Guide window's EPG grid", 1, EpgGridControl}},
       {"pvr.hbbtvlaunch", {"Open the HbbTV application of the playing channel", 0, HbbTVLaunch}},
       {"pvr.hbbtvclose", {"Close the running HbbTV application", 0, HbbTVClose}},
+      {"pvr.hbbtvcleardata", {"Discard the data HbbTV applications stored", 0, HbbTVClearData}},
   };
 }
