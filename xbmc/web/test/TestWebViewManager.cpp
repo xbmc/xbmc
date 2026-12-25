@@ -113,10 +113,13 @@ class TestWebViewManager : public ::testing::Test
 protected:
   void SetUp() override
   {
+    ForgetStorageProfiles();
     auto backend = std::make_unique<CFakeWebBackend>();
     m_backend = backend.get();
     ASSERT_TRUE(m_manager.Start(std::move(backend), m_pageLayers));
   }
+
+  void TearDown() override { ForgetStorageProfiles(); }
 
   template<typename Backend>
   Backend* Restart()
@@ -405,6 +408,40 @@ TEST_F(TestWebViewManager, ClearsAStorageProfileUntilTheBackendReportsIt)
   m_backend = backend.get();
   ASSERT_TRUE(m_manager.Start(std::move(backend)));
   EXPECT_TRUE(m_backend->m_cleared.empty());
+}
+
+TEST_F(TestWebViewManager, ClearsTheUsedStorageProfilesOfAFeature)
+{
+  WebViewSetup hbbtv;
+  hbbtv.storageProfile = "hbbtv.00000011";
+  WebViewSetup webapp;
+  webapp.storageProfile = "webapp.test";
+  const WebViewId hbbtvView = m_manager.OpenView(hbbtv, m_owner);
+  m_manager.OpenView(webapp, m_owner);
+  m_manager.CloseView(hbbtvView);
+
+  m_manager.ClearStorageStartingWith("hbbtv.");
+  EXPECT_EQ(m_backend->m_cleared, std::vector<std::string>{"hbbtv.00000011"});
+
+  m_backend->m_observer->OnStorageCleared("hbbtv.00000011");
+  m_backend->m_observer->OnStorageCleared("webapp.test");
+  m_manager.ClearStorageStartingWith("hbbtv.");
+  EXPECT_EQ(m_backend->m_cleared.size(), 1U);
+}
+
+TEST_F(TestWebViewManager, ClearsTheProfileOfAViewThatWaitedForTheLastClear)
+{
+  WebViewSetup hbbtv;
+  hbbtv.storageProfile = "hbbtv.00000011";
+  m_manager.CloseView(m_manager.OpenView(hbbtv, m_owner));
+  m_manager.ClearStorageStartingWith("hbbtv.");
+  const WebViewId held = m_manager.OpenView(hbbtv, m_owner);
+  m_backend->m_observer->OnStorageCleared("hbbtv.00000011");
+  ASSERT_TRUE(m_backend->m_opened.contains(held));
+  m_manager.CloseView(held);
+
+  m_manager.ClearStorageStartingWith("hbbtv.");
+  EXPECT_EQ(m_backend->m_cleared, (std::vector<std::string>{"hbbtv.00000011", "hbbtv.00000011"}));
 }
 
 TEST(TestWebViewManagerWithoutBackend, ClearsAStorageProfileAtTheNextStart)

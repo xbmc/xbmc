@@ -58,12 +58,12 @@ CRect ScreenRect()
 }
 
 constexpr const char* PROFILES_TO_CLEAR = "special://profile/webprofiles-to-clear.txt";
+constexpr const char* PROFILES_USED = "special://profile/webprofiles.txt";
 
-std::set<std::string> ProfilesToClear()
+std::set<std::string> LoadProfiles(const char* path)
 {
   std::vector<uint8_t> content;
-  if (!XFILE::CFile::Exists(PROFILES_TO_CLEAR, false) ||
-      XFILE::CFile().LoadFile(PROFILES_TO_CLEAR, content) <= 0)
+  if (!XFILE::CFile::Exists(path, false) || XFILE::CFile().LoadFile(path, content) <= 0)
     return {};
 
   const std::vector<std::string> lines =
@@ -73,19 +73,33 @@ std::set<std::string> ProfilesToClear()
   return profiles;
 }
 
-void SaveProfilesToClear(const std::set<std::string>& profiles)
+void SaveProfiles(const char* path, const std::set<std::string>& profiles)
 {
   if (profiles.empty())
   {
-    XFILE::CFile::Delete(PROFILES_TO_CLEAR);
+    XFILE::CFile::Delete(path);
     return;
   }
 
   const std::string content = StringUtils::Join(profiles, "\n");
   XFILE::CFile file;
-  if (!file.OpenForWrite(PROFILES_TO_CLEAR, true) ||
+  if (!file.OpenForWrite(path, true) ||
       file.Write(content.data(), content.size()) != static_cast<ssize_t>(content.size()))
-    CLog::Log(LOGERROR, "CWebViewManager: cannot write {}", PROFILES_TO_CLEAR);
+    CLog::Log(LOGERROR, "CWebViewManager: cannot write {}", path);
+}
+
+void AddProfile(const char* path, const std::string& profile)
+{
+  std::set<std::string> profiles = LoadProfiles(path);
+  if (profiles.insert(profile).second)
+    SaveProfiles(path, profiles);
+}
+
+void RemoveProfile(const char* path, const std::string& profile)
+{
+  std::set<std::string> profiles = LoadProfiles(path);
+  if (profiles.erase(profile) > 0)
+    SaveProfiles(path, profiles);
 }
 } // namespace
 
@@ -121,7 +135,7 @@ bool CWebViewManager::Start(std::unique_ptr<IWebBackend> backend,
     m_backend = std::move(backend);
     m_pageLayers = std::move(pageLayers);
     started = m_backend;
-    profiles = ProfilesToClear();
+    profiles = LoadProfiles(PROFILES_TO_CLEAR);
     m_profilesClearing = profiles;
   }
 
@@ -231,6 +245,9 @@ WebViewId CWebViewManager::OpenView(const WebViewSetup& setup,
     backend = m_backend;
     view = ++m_lastView;
     m_owners.emplace(view, owner);
+    if (!setup.storageProfile.empty())
+      AddProfile(PROFILES_USED, setup.storageProfile);
+
     clearing = m_profilesClearing.contains(setup.storageProfile);
     held = clearing || m_profilesWaiting.contains(setup.storageProfile);
     if (held)
@@ -401,9 +418,7 @@ void CWebViewManager::ClearStorage(const std::string& profile)
   std::shared_ptr<IWebBackend> backend;
   {
     std::unique_lock lock(m_critSection);
-    std::set<std::string> profiles = ProfilesToClear();
-    if (profiles.insert(profile).second)
-      SaveProfilesToClear(profiles);
+    AddProfile(PROFILES_TO_CLEAR, profile);
     if (!m_backend || m_profilesClearing.contains(profile))
       return;
 
@@ -417,6 +432,21 @@ void CWebViewManager::ClearStorage(const std::string& profile)
   }
 
   backend->ClearStorage(profile);
+}
+
+void CWebViewManager::ClearStorageStartingWith(std::string_view prefix)
+{
+  std::set<std::string> profiles;
+  {
+    std::unique_lock lock(m_critSection);
+    profiles = LoadProfiles(PROFILES_USED);
+  }
+
+  for (const std::string& profile : profiles)
+  {
+    if (profile.starts_with(prefix))
+      ClearStorage(profile);
+  }
 }
 
 void CWebViewManager::OnViewCreated(WebViewId view)
@@ -501,9 +531,10 @@ void CWebViewManager::OnStorageCleared(const std::string& profile)
   std::shared_ptr<IWebBackend> backend;
   {
     std::unique_lock lock(m_critSection);
-    std::set<std::string> profiles = ProfilesToClear();
-    if (profiles.erase(profile) > 0)
-      SaveProfilesToClear(profiles);
+    RemoveProfile(PROFILES_TO_CLEAR, profile);
+    if (std::ranges::none_of(m_heldViews, [&profile](const auto& held)
+                             { return held.second.storageProfile == profile; }))
+      RemoveProfile(PROFILES_USED, profile);
     m_profilesClearing.erase(profile);
     for (auto it = m_heldViews.begin(); it != m_heldViews.end();)
     {

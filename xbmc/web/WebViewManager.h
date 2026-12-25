@@ -20,6 +20,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 
 namespace KODI::WEB
 {
@@ -116,6 +117,10 @@ public:
   //! reported the data gone. The request is kept in Kodi's profile until then, so one made while
   //! no backend runs, or one that a stop of the backend cut short, is made again at the next start.
   void ClearStorage(const std::string& profile);
+
+  //! ClearStorage() for every storage profile a view was opened with whose name starts with
+  //! \p prefix, such as the profiles of one feature.
+  void ClearStorageStartingWith(std::string_view prefix);
 
 private:
   void OnViewCreated(WebViewId view) override;

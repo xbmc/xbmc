@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "filesystem/File.h"
 #include "web/IWebBackend.h"
 
 #include <map>
@@ -18,6 +19,14 @@
 
 namespace KODI::WEB
 {
+
+//! CWebViewManager keeps the storage profiles views used and those to clear in Kodi's profile,
+//! which outlives a test.
+inline void ForgetStorageProfiles()
+{
+  XFILE::CFile::Delete("special://profile/webprofiles.txt");
+  XFILE::CFile::Delete("special://profile/webprofiles-to-clear.txt");
+}
 
 //! A backend that records the calls it gets and creates every view at once.
 class CFakeWebBackend : public IWebBackend
