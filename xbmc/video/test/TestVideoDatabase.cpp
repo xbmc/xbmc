@@ -3939,3 +3939,31 @@ TEST_F(TestVideoDatabase, AFilesPlayStateEditIsRefusedOrStoredWhole)
   EXPECT_EQ(3, details.GetPlayCount());
   EXPECT_EQ(600.0, details.GetResumePoint().timeInSeconds);
 }
+
+TEST_F(TestVideoDatabase, AddingAnExistingFileDoesNotChangeItsDateOrPlayState)
+{
+  const std::string file{"/videos/unchanged-date-added.mkv"};
+  CDateTime original;
+  original.SetFromDBDateTime("2026-01-02 12:00:00");
+  CDateTime changed;
+  changed.SetFromDBDateTime("2026-03-04 12:00:00");
+  const int idFile{m_db.AddFile(file, "", original, 2, original)};
+  ASSERT_GT(idFile, 0);
+  const auto expect = [&](const CDateTime& date, int count)
+  {
+    EXPECT_EQ(date.GetAsDBDateTime(), m_db.GetSingleValue(
+        m_db.PrepareSQL("SELECT dateAdded FROM files WHERE idFile = %i", idFile)));
+    EXPECT_EQ(date.GetAsDBDateTime(), m_db.GetLastPlayed(file).GetAsDBDateTime());
+    EXPECT_EQ(count, m_db.GetPlayCount(file));
+  };
+
+  EXPECT_EQ(idFile, m_db.AddFile(file, "", changed, 3, changed));
+  expect(original, 2);
+
+  EXPECT_EQ(idFile, m_db.AddOrUpdateFile(
+                        file, "", CVideoDatabase::FileRecord{.m_playCount = 3,
+                                                            .m_lastPlayed = changed,
+                                                            .m_dateAdded = changed},
+                        CVideoDatabase::FileExistsAction::ACTION_UPDATE));
+  expect(changed, 3);
+}
