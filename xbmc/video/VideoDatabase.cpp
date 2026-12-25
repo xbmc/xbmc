@@ -854,6 +854,15 @@ int CVideoDatabase::AddOrUpdateFile(const std::string& fileAndPath,
                      strFileName.c_str(), idPath);
 
     m_pDS->query(sql);
+    if (m_pDS->num_rows() == 0 && !finalDateAdded)
+    {
+      m_pDS->close();
+      // A file may have been added by another database connection while resolving its date
+      // (which can involve slow remote I/O). Recheck before attempting the insert.
+      getFinalDateAdded();
+      m_pDS->query(sql);
+    }
+
     if (m_pDS->num_rows() > 0)
     {
       const int idFile{m_pDS->fv("idFile").get_asInt()};
