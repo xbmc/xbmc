@@ -133,6 +133,16 @@ bool WebSoftwareDecodingChoiceSupported()
       *CServiceBroker::GetAppComponents().GetComponent<CWebViewManager>());
 }
 
+bool WebUplinkSupported(const CWebViewManager& manager)
+{
+  return manager.HasCapability(WebCapability::UPLINK);
+}
+
+bool WebUplinkSupported()
+{
+  return WebUplinkSupported(*CServiceBroker::GetAppComponents().GetComponent<CWebViewManager>());
+}
+
 bool WebAppEncryptedMediaOptional(const ADDON::CAddonType& type)
 {
   for (const auto& [element, values] : type.GetValues())
@@ -213,7 +223,15 @@ bool WebAppViewSetup(ADDON::CAddon& webapp, WebViewSetup& setup, std::string& fa
     return false;
   }
 
+  if (!webapp.HasSettings())
+  {
+    failed = "resources/settings.xml";
+    CLog::LogF(LOGERROR, "{}: the web app's settings cannot be loaded", webapp.ID());
+    return false;
+  }
+
   setup.storageProfile = webapp.ID();
+  setup.uplink = webapp.GetSetting(SETTING_UPLINK);
 
   bool allowed = false;
   setup.encryptedMedia = !WebAppEncryptedMediaOptional(*type) ||

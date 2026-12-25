@@ -46,8 +46,8 @@ public:
   void OnEngineStale() override { m_calls.emplace_back("stale"); }
   void OnEngineAbilities(const WebEngineAbilities& abilities) override
   {
-    m_calls.push_back(fmt::format("abilities {} {} {} {}", abilities.engine,
-                                  abilities.encryptedMedia, abilities.cdmFromKodi,
+    m_calls.push_back(fmt::format("abilities {} {} {} {} {}", abilities.engine,
+                                  abilities.encryptedMedia, abilities.cdmFromKodi, abilities.uplink,
                                   abilities.videoToKodi));
   }
   void OnViewCreated(WebViewId view) override
@@ -170,6 +170,7 @@ WebViewSetup HbbTVSetup()
   setup.ownedSchemes = {"orb"};
   setup.documentRequests = true;
   setup.softwareVideoDecoding = true;
+  setup.uplink = "192.168.5.0/24";
   return setup;
 }
 
@@ -217,14 +218,14 @@ const std::vector<OutgoingCase> OUTGOING = {
          "documentStartScripts":[{"source":0,"allFrames":false},{"source":1,"allFrames":true}],
          "contentFilters":[],"contentFilterLists":[],
          "transparent":true,"pageRequestPrompt":"__orb_bridge__","ownedSchemes":["orb"],
-         "documentRequests":true,"softwareVideoDecoding":true}}})",
+         "documentRequests":true,"softwareVideoDecoding":true,"uplink":"192.168.5.0/24"}}})",
      {"var a = 1;", "var b = 2;"}},
     {OpenPageView,
      R"({"v":1,"k":"ev","id":0,"op":"view.open","b":{"view":4,"setup":{
          "storageProfile":"","userAgent":"","loadHeaders":[],
          "viewportWidth":0,"viewportHeight":0,"documentStartScripts":[],"contentFilters":[],
          "contentFilterLists":[],"transparent":false,"pageRequestPrompt":"","ownedSchemes":[],
-         "documentRequests":false,"softwareVideoDecoding":false}}})",
+         "documentRequests":false,"softwareVideoDecoding":false,"uplink":""}}})",
      {}},
     {OpenFilteredView,
      R"({"v":1,"k":"ev","id":0,"op":"view.open","b":{"view":5,"setup":{
@@ -234,7 +235,7 @@ const std::vector<OutgoingCase> OUTGOING = {
          "contentFilters":[{"name":"ads.txt","rules":1}],
          "contentFilterLists":["easylist","easyprivacy"],"transparent":false,
          "pageRequestPrompt":"","ownedSchemes":[],"documentRequests":false,
-         "softwareVideoDecoding":false}}})",
+         "softwareVideoDecoding":false,"uplink":""}}})",
      {"var a = 1;", R"([{"action":{"type":"block"}}])"}},
     {[](CWebChannel& channel) { channel.ClearStorage("webapp.test"); },
      R"({"v":1,"k":"ev","id":0,"op":"profile.clear","b":{"profile":"webapp.test"}})",
@@ -308,14 +309,14 @@ struct IncomingCase
 
 const std::vector<IncomingCase> INCOMING = {
     {R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
-        "encryptedMedia":true,"cdmFromKodi":true,"videoToKodi":true}})",
+        "encryptedMedia":true,"cdmFromKodi":true,"uplink":true,"videoToKodi":true}})",
      {},
-     "abilities WPE WebKit 2.54.5 true true true",
+     "abilities WPE WebKit 2.54.5 true true true true",
      ""},
     {R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
-        "encryptedMedia":false,"cdmFromKodi":false,"videoToKodi":false}})",
+        "encryptedMedia":false,"cdmFromKodi":false,"uplink":false,"videoToKodi":false}})",
      {},
-     "abilities WPE WebKit 2.54.5 false false false",
+     "abilities WPE WebKit 2.54.5 false false false false",
      ""},
     {R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":3}})", {}, "created 3", ""},
     {R"({"v":1,"k":"ev","id":0,"op":"view.unavailable","b":{"view":3,"reason":"no engine"}})",
@@ -412,6 +413,8 @@ const std::vector<std::string> INVALID = {
         "cdmFromKodi":true}})",
     R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
         "encryptedMedia":true,"cdmFromKodi":true}})",
+    R"({"v":1,"k":"ev","id":0,"op":"engine.abilities","b":{"engine":"WPE WebKit 2.54.5",
+        "encryptedMedia":true,"cdmFromKodi":true,"uplink":true}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":0}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":-1}})",
     R"({"v":1,"k":"ev","id":0,"op":"view.created","b":{"view":"3"}})",

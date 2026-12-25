@@ -83,6 +83,7 @@ CVariant SetupToVariant(const WebViewSetup& setup, std::vector<std::string_view>
   result["ownedSchemes"] = setup.ownedSchemes;
   result["documentRequests"] = setup.documentRequests;
   result["softwareVideoDecoding"] = setup.softwareVideoDecoding;
+  result["uplink"] = setup.uplink;
   return result;
 }
 
@@ -425,6 +426,7 @@ std::optional<CVariant> ReceiveEngineAbilities(CReader& reader,
   abilities.engine = reader.String("engine");
   abilities.encryptedMedia = reader.Bool("encryptedMedia");
   abilities.cdmFromKodi = reader.Bool("cdmFromKodi");
+  abilities.uplink = reader.Bool("uplink");
   abilities.videoToKodi = reader.Bool("videoToKodi");
   if (!reader.Failed())
     observer.OnEngineAbilities(abilities);

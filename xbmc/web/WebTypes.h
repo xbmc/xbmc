@@ -55,6 +55,9 @@ enum class WebCapability
   //! the engine offers pages only the video codecs it decodes in hardware unless a view's setup
   //! allows software decoding, see WebViewSetup::softwareVideoDecoding
   SOFTWARE_DECODING_CHOICE,
+  //! the engine binds a view's connections to the uplink its setup names, see
+  //! WebViewSetup::uplink; where the engine tells it when it starts, known once it started
+  UPLINK,
 };
 
 /*!
@@ -93,6 +96,7 @@ struct WebEngineAbilities
   std::string engine; //!< the engine and its version, such as "WPE WebKit 2.54.5"
   bool encryptedMedia{false}; //!< pages have the API of encrypted media
   bool cdmFromKodi{false}; //!< see WebCapability::CDM_FROM_KODI
+  bool uplink{false}; //!< see WebCapability::UPLINK
   //! pages' video goes to Kodi's video socket, which Kodi named, see WebCapability::VIDEO_LAYER
   bool videoToKodi{false};
 
@@ -157,6 +161,12 @@ struct WebViewSetup
   //! offers WebCapability::SOFTWARE_DECODING_CHOICE; elsewhere the engine decides. Video that a DRM
   //! module decodes itself is not affected.
   bool softwareVideoDecoding{false};
+  //! The uplink every connection of the view leaves through: an IPv4 address, an IPv4 subnet such
+  //! as 192.168.5.0/24 or an interface name, resolved for each connection; empty for the system's
+  //! routing. The views of a storage profile share its uplink. A view whose uplink the backend
+  //! cannot bind its connections to, or whose storage profile is in use with another uplink, is
+  //! unavailable.
+  std::string uplink;
 };
 
 /*!

@@ -925,8 +925,10 @@ void CWebViewManager::ClearStorageStartingWith(std::string_view prefix)
 void CWebViewManager::OnEngineAbilities(const WebEngineAbilities& abilities)
 {
   CLog::Log(LOGINFO,
-            "CWebViewManager: web engine with encrypted media {}, Kodi's CDM {}, video to Kodi {}",
-            abilities.encryptedMedia, abilities.cdmFromKodi, abilities.videoToKodi);
+            "CWebViewManager: web engine with encrypted media {}, Kodi's CDM {}, uplinks {}, "
+            "video to Kodi {}",
+            abilities.encryptedMedia, abilities.cdmFromKodi, abilities.uplink,
+            abilities.videoToKodi);
   {
     std::unique_lock lock(m_critSection);
     m_engineStale = false;

@@ -31,6 +31,10 @@ constexpr const char* SETTING_ENCRYPTED_MEDIA = "encryptedmedia";
 //! handles
 constexpr const char* SETTING_SOFTWARE_VIDEO_DECODING = "softwarevideodecoding";
 
+//! \brief The setting of every web app, the uplink its connections leave through, see
+//! WebViewSetup::uplink
+constexpr const char* SETTING_UPLINK = "uplinkaddress";
+
 //! \brief Whether web apps can be played: a backend runs whose pages the window system shows, see
 //! CWebViewManager::CanShowViews()
 bool WebAppsSupported(const CWebViewManager& manager);
@@ -51,6 +55,12 @@ bool WebSoftwareDecodingChoiceSupported(const CWebViewManager& manager);
 
 //! \brief WebSoftwareDecodingChoiceSupported() with Kodi's web view manager
 bool WebSoftwareDecodingChoiceSupported();
+
+//! \brief Whether a view's connections can leave through an uplink of its own
+bool WebUplinkSupported(const CWebViewManager& manager);
+
+//! \brief WebUplinkSupported() with Kodi's web view manager
+bool WebUplinkSupported();
 
 //! \brief Whether a web app's manifest says the app can do without encrypted media,
 //! <encryptedmedia optional="true"/>
@@ -78,7 +88,8 @@ std::vector<std::string> EnabledWebAppContentFilterLists(const std::string& id);
  * \brief The view of a web app as its manifest describes it: start URL, user agent, viewport,
  * user scripts, content filters and the app's own storage profile; encrypted media unless the
  * manifest says the app can do without it and the user did not allow it; software video decoding
- * where the user allows it.
+ * where the user allows it; the uplink the user chose. An app whose settings cannot be loaded has
+ * none, since its view would leave through another uplink than the one chosen.
  *
  * \param[out] failed The file of the app that is missing or cannot be used, as the manifest names
  * it, when the result is false.

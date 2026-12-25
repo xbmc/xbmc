@@ -254,6 +254,11 @@ public class XBMCWebView extends WebView
         try
         {
           final JSONObject json = new JSONObject(new String(setup, StandardCharsets.UTF_8));
+          if (!json.optString("uplink").isEmpty())
+          {
+            _viewUnavailable(view, "the WebView cannot bind connections to an uplink");
+            return;
+          }
           webView = takeSpareView();
           webView.setUp(json.getString("storageProfile"));
           webView.configure(view, json);

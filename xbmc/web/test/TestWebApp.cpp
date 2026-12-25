@@ -12,6 +12,7 @@
 #include "addons/addoninfo/AddonInfo.h"
 #include "addons/addoninfo/AddonInfoBuilder.h"
 #include "addons/addoninfo/AddonType.h"
+#include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "test/TestUtils.h"
 #include "utils/URIUtils.h"
@@ -48,7 +49,7 @@ ADDON::AddonInfoPtr WebAppInfo(const std::string& extension, const std::string& 
 
 std::shared_ptr<ADDON::CAddon> WebApp(const std::string& extension, const std::string& path = {})
 {
-  return std::make_shared<ADDON::CAddon>(WebAppInfo(extension, path), ADDON::AddonType::WEBAPP);
+  return std::make_shared<ADDON::CWebApp>(WebAppInfo(extension, path));
 }
 
 class TestWebApp : public testing::Test
@@ -143,6 +144,48 @@ TEST_F(TestWebApp, AnAppPlaysVideoDecodedInSoftwareOnceAllowed)
   ASSERT_TRUE(webapp->UpdateSettingBool(SETTING_SOFTWARE_VIDEO_DECODING, true));
   ASSERT_TRUE(WebAppViewSetup(*webapp, setup, failed));
   EXPECT_TRUE(setup.softwareVideoDecoding);
+}
+
+TEST_F(TestWebApp, AnAppLeavesThroughTheUplinkTheUserChose)
+{
+  const auto webapp = WebApp(R"xml(<extension point="kodi.webapp"/>)xml");
+
+  WebViewSetup setup;
+  std::string failed;
+  ASSERT_TRUE(WebAppViewSetup(*webapp, setup, failed));
+  EXPECT_EQ("", setup.uplink);
+
+  webapp->UpdateSetting(SETTING_UPLINK, "192.168.5.0/24");
+  ASSERT_TRUE(WebAppViewSetup(*webapp, setup, failed));
+  EXPECT_EQ("192.168.5.0/24", setup.uplink);
+}
+
+TEST_F(TestWebApp, AnAppWhoseSettingsCannotBeLoadedHasNoView)
+{
+  constexpr std::string_view settings{R"xml(<settings version="1"><section id="webapp.test">
+    <category id="own" label="128"><group id="1">
+      <setting id="uplinkaddress" type="string" label="128">
+        <level>0</level><default></default><constraints><allowempty>true</allowempty></constraints>
+        <control type="edit" format="string"/>
+      </setting>
+    </group></category>
+  </section></settings>)xml"};
+  const std::string path =
+      URIUtils::AddFileToFolder(URIUtils::GetDirectory(m_path), "webapp.test.ownuplink");
+  const std::string resources = URIUtils::AddFileToFolder(path, "resources");
+  ASSERT_TRUE(XFILE::CDirectory::Create(resources));
+  XFILE::CFile file;
+  ASSERT_TRUE(file.OpenForWrite(URIUtils::AddFileToFolder(resources, "settings.xml"), true));
+  ASSERT_EQ(static_cast<ssize_t>(settings.size()), file.Write(settings.data(), settings.size()));
+  file.Close();
+  const auto webapp = WebApp(R"xml(<extension point="kodi.webapp"/>)xml", path);
+
+  WebViewSetup setup;
+  std::string failed;
+  const bool usable = WebAppViewSetup(*webapp, setup, failed);
+  XFILE::CDirectory::RemoveRecursive(path);
+  EXPECT_FALSE(usable);
+  EXPECT_EQ("resources/settings.xml", failed);
 }
 
 TEST_F(TestWebApp, AStartUrlElementComesBeforeTheAttribute)
@@ -269,4 +312,21 @@ TEST(TestWebSoftwareDecodingChoice, NeedsABackendThatKeepsPagesToHardwareDecodin
   EXPECT_TRUE(WebSoftwareDecodingChoiceSupported(manager));
   manager.Stop();
   EXPECT_FALSE(WebSoftwareDecodingChoiceSupported(manager));
+}
+
+TEST(TestWebUplink, NeedsAnEngineThatBindsConnections)
+{
+  ForgetStorageProfiles();
+  CWebViewManager manager;
+  EXPECT_FALSE(WebUplinkSupported(manager));
+
+  auto backend = std::make_unique<CFakeWebBackend>();
+  CFakeWebBackend* fake = backend.get();
+  fake->m_capabilities = {WebCapability::STORAGE_PROFILES};
+  ASSERT_TRUE(manager.Start(std::move(backend)));
+  EXPECT_FALSE(WebUplinkSupported(manager));
+  fake->m_capabilities = {WebCapability::UPLINK};
+  EXPECT_TRUE(WebUplinkSupported(manager));
+  manager.Stop();
+  EXPECT_FALSE(WebUplinkSupported(manager));
 }

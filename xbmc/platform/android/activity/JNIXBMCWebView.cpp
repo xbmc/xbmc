@@ -395,6 +395,7 @@ std::string SetupJson(const WebViewSetup& setup)
   json["contentFilters"] = !setup.contentFilters.empty() || !setup.contentFilterLists.empty();
   json["mediaReportHandler"] = MEDIA_REPORT_HANDLER;
   json["mediaReportScript"] = MediaReportScript();
+  json["uplink"] = setup.uplink;
 
   std::string text;
   CJSONVariantWriter::Write(json, text, true);
@@ -463,6 +464,7 @@ bool CJNIXBMCWebView::HasCapability(WebCapability capability) const
     case WebCapability::CDM_FROM_KODI:
     case WebCapability::VIDEO_LAYER:
     case WebCapability::SOFTWARE_DECODING_CHOICE:
+    case WebCapability::UPLINK:
       return false;
     case WebCapability::PLATFORM_KEY_SYSTEMS:
       return CJNIMediaDrm::isCryptoSchemeSupported(CJNIUUID(WIDEVINE_UUID_MSB, WIDEVINE_UUID_LSB));

@@ -86,6 +86,7 @@ std::optional<WebEngineAbilities> LoadEngineAbilities(const std::string& file,
   abilities.engine = report["engine"].asString();
   abilities.encryptedMedia = report["encryptedMedia"].asBoolean();
   abilities.cdmFromKodi = report["cdmFromKodi"].asBoolean();
+  abilities.uplink = report["uplink"].asBoolean();
   abilities.videoToKodi = report["videoToKodi"].asBoolean();
   return abilities;
 }
@@ -99,6 +100,7 @@ void SaveEngineAbilities(const std::string& file,
   report["engine"] = abilities.engine;
   report["encryptedMedia"] = abilities.encryptedMedia;
   report["cdmFromKodi"] = abilities.cdmFromKodi;
+  report["uplink"] = abilities.uplink;
   report["videoToKodi"] = abilities.videoToKodi;
 
   std::string content;

@@ -1248,6 +1248,7 @@ bool CWebBackendOSX::HasCapability(WebCapability capability) const
     case WebCapability::CDM_FROM_KODI:
     case WebCapability::VIDEO_LAYER:
     case WebCapability::SOFTWARE_DECODING_CHOICE:
+    case WebCapability::UPLINK:
       return false;
   }
   return false;
@@ -1284,6 +1285,13 @@ void CWebBackendOSX::OpenView(WebViewId view, const WebViewSetup& setup)
   const WebViewSetup viewSetup = setup;
   // Deferred: creating the view takes a while and must not stall the caller.
   dispatch_async(dispatch_get_main_queue(), ^{
+    if (!viewSetup.uplink.empty())
+    {
+      state->Notify(
+          [view](IWebBackendObserver& observer)
+          { observer.OnViewUnavailable(view, "WKWebView cannot bind connections to an uplink"); });
+      return;
+    }
     NSWindow* parent = NSApp.mainWindow ?: NSApp.keyWindow ?: NSApp.windows.firstObject;
     if (!parent)
     {
