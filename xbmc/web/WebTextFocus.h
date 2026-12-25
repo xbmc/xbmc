@@ -40,6 +40,11 @@ bool ParseTextFocusReport(std::string_view body,
 //! frame or in a frame of its origin, as typing \p text would.
 std::string TextEntryScript(const std::string& text);
 
+//! A script for a view's main frame that gives the focus to the next (true) or previous (false)
+//! field taking text, after or before the field with the focus, in the main frame or in a frame of
+//! its origin; none where there is no such field.
+std::string TextFieldStepScript(bool forward);
+
 //! A script for a view's main frame that scrolls the field with the focus, in the main frame or in a
 //! frame of its origin, so that one field's height stays above \p coveredTop, a fraction of the
 //! page's height from its top.

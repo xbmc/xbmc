@@ -243,6 +243,17 @@ TEST(TestWebTextFocus, EntersTextAsTypingWould)
     EXPECT_NE(script.find(part), std::string::npos) << part;
 }
 
+TEST(TestWebTextFocus, StepsToTheNextOrPreviousField)
+{
+  const std::string forward = TextFieldStepScript(true);
+  const std::string backward = TextFieldStepScript(false);
+  EXPECT_NE(forward, backward);
+  EXPECT_NE(forward.find("focusedField"), std::string::npos);
+  EXPECT_NE(backward.find("focusedField"), std::string::npos);
+  EXPECT_NE(forward.find("(true);"), std::string::npos);
+  EXPECT_NE(backward.find("(false);"), std::string::npos);
+}
+
 TEST(TestWebTextFocus, ScrollsTheFieldAboveTheCoveredPart)
 {
   const std::string script = TextFieldAboveScript(0.75f);

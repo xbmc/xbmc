@@ -149,6 +149,7 @@ const CWindowTranslator::WindowMapByName CWindowTranslator::WindowMappingByName 
 
     {"fullscreengame", WINDOW_FULLSCREEN_GAME},
     {"fullscreenweb", WINDOW_FULLSCREEN_WEB},
+    {"webkeyboard", WINDOW_DIALOG_WEB_KEYBOARD},
     {"webosd", WINDOW_DIALOG_WEB_OSD},
     {"visualisation", WINDOW_VISUALISATION},
     {"slideshow", WINDOW_SLIDESHOW},
@@ -204,6 +205,7 @@ static const std::vector<FallbackWindowMapping> FallbackWindows = {
     {WINDOW_FULLSCREEN_RADIO, WINDOW_VISUALISATION},
     {WINDOW_FULLSCREEN_RADIO_INPUT, WINDOW_FULLSCREEN_RADIO},
     {WINDOW_FULLSCREEN_RADIO_PREVIEW, WINDOW_FULLSCREEN_RADIO},
+    {WINDOW_DIALOG_WEB_KEYBOARD, WINDOW_DIALOG_KEYBOARD},
 };
 } // anonymous namespace
 

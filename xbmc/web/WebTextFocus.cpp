@@ -205,6 +205,41 @@ constexpr const char* ENTRY_SCRIPT = R"JS(
                                                       inputType: 'insertReplacementText'}));
 )JS";
 
+constexpr const char* STEP_SCRIPT = R"JS(
+  var found = focusedField();
+  if (!found)
+    return;
+  var element = found.element;
+  var view = element.ownerDocument.defaultView;
+  var textTypes = ['text', 'search', 'email', 'url', 'tel', 'password', 'number'];
+  var candidates = element.form ? element.form.elements
+                                : element.ownerDocument.querySelectorAll('input, textarea');
+  function takesText(candidate) {
+    var takes = (candidate instanceof view.HTMLTextAreaElement ||
+                 (candidate instanceof view.HTMLInputElement &&
+                  textTypes.indexOf(candidate.type) >= 0));
+    return takes && !candidate.disabled && !candidate.readOnly &&
+           candidate.getClientRects().length > 0;
+  }
+  var index = -1;
+  for (var i = 0; i < candidates.length; ++i)
+    if (candidates[i] === element)
+      index = i;
+  if (forward) {
+    for (var j = index + 1; j < candidates.length; ++j)
+      if (takesText(candidates[j])) {
+        candidates[j].focus();
+        return;
+      }
+  } else {
+    for (var k = index - 1; k >= 0; --k)
+      if (takesText(candidates[k])) {
+        candidates[k].focus();
+        return;
+      }
+  }
+)JS";
+
 constexpr const char* ABOVE_SCRIPT = R"JS(
   function up(node) {
     if (node.parentElement)
@@ -343,6 +378,12 @@ std::string KODI::WEB::TextEntryScript(const std::string& text)
 {
   return std::string("(function (text) {") + FOCUSED_FIELD + ENTRY_SCRIPT + "})(" + Quoted(text) +
          ");\n";
+}
+
+std::string KODI::WEB::TextFieldStepScript(bool forward)
+{
+  return std::string("(function (forward) {") + FOCUSED_FIELD + STEP_SCRIPT + "})(" +
+         (forward ? "true" : "false") + ");\n";
 }
 
 std::string KODI::WEB::TextFieldAboveScript(float coveredTop)

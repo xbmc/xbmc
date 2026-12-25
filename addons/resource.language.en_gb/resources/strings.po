@@ -26294,7 +26294,21 @@ msgctxt "#40278"
 msgid "Reload"
 msgstr ""
 
-#empty strings from id 40279 to 40399
+#empty strings from id 40279 to 40281
+
+#. Label of the confirm key of Kodi's keyboard when a field's enter key is go
+#: xbmc/cores/WebPlayer/GUIDialogWebKeyboard.cpp
+msgctxt "#40282"
+msgid "Go"
+msgstr ""
+
+#. Label of the confirm key of Kodi's keyboard when a field's enter key is send
+#: xbmc/cores/WebPlayer/GUIDialogWebKeyboard.cpp
+msgctxt "#40283"
+msgid "Send"
+msgstr ""
+
+#empty strings from id 40284 to 40399
 
 # Video versions
 

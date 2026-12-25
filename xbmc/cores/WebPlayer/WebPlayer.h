@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "WebPlayerKeyboard.h"
 #include "WebPlayerViewOwner.h"
 #include "WebPlayerVisibility.h"
 #include "cores/IPlayer.h"
@@ -76,6 +77,7 @@ private:
   void OnViewEnded(bool error) override;
   WebKeyTarget OnViewKey(const WebKey& key, bool down, bool repeat) override;
   void OnViewKeyHeld() override;
+  void OnViewTextField(const std::optional<WebTextField>& field) override;
 
   // implementation of IWebKeyPolicy
   bool KodiTakesKeys() const override;
@@ -83,7 +85,12 @@ private:
   bool PageHasTextFocus() const override;
   bool KeepsPress(const WebKey& key, bool pageWantsKey) const override { return false; }
   void OnKeyHeld(const WebKey& key) override {}
-  bool DeliverKey(const WebKey& key, bool down, bool keptPress) override { return false; }
+  bool DeliverKey(const WebKey& key, bool down, bool keptPress) override;
+
+  //! The focused field of the page, which Kodi's keyboard may edit while no keyboard to type on is
+  //! attached; nothing otherwise
+  std::optional<WebTextField> FieldForKeyboard() const;
+  void OpenKeyboard(const WebTextField& field);
 
   //! Where the page takes the pointer, in Kodi's GUI coordinates; on the render thread
   std::optional<CRect> PointerArea() const;
@@ -121,6 +128,10 @@ private:
   CGUIDialogProgress* m_filterDialog{nullptr};
   CWebPlayerVisibility m_visibility{[this](bool shown) { ShowView(shown); }};
   CWebKeyRouter m_keyRouter{*this};
+  std::shared_ptr<CWebPlayerKeyboard> m_keyboard;
+  static constexpr int NO_KEYBOARD_KEY = -1;
+  //! Select, whose release opens Kodi's keyboard, so that the keyboard sees nothing of it
+  std::atomic<int> m_keyboardKey{NO_KEYBOARD_KEY};
 };
 
 } // namespace KODI::WEB
