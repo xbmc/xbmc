@@ -158,3 +158,9 @@ int CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCKey key)
   const std::optional<WebRemoteKey> remoteKey = WebRemoteKeyFor(key);
   return remoteKey ? VirtualKeyOf(*remoteKey) : 0;
 }
+
+int CPVRGUIHbbTVKeyPolicy::VirtualKeyForAction(int actionId)
+{
+  const std::optional<WebRemoteKey> remoteKey = WebRemoteKeyOfActionId(actionId);
+  return remoteKey ? VirtualKeyOf(*remoteKey) : 0;
+}

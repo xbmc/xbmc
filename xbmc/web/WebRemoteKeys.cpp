@@ -202,21 +202,21 @@ std::optional<WebRemoteKey> KeyOfButton(unsigned int buttonCode)
     return KeyOfDigit(vkey - XBMCVK_NUMPAD0);
   return Find(KEYBOARD_VKEY_KEYS, vkey);
 }
+} // unnamed namespace
 
-std::optional<WebRemoteKey> KeyOfActionId(int id)
+std::optional<WebRemoteKey> KODI::WEB::WebRemoteKeyOfActionId(int id)
 {
   if (id >= REMOTE_0 && id <= REMOTE_9)
     return KeyOfDigit(static_cast<unsigned int>(id - REMOTE_0));
   return Find(ACTION_KEYS, id);
 }
-} // unnamed namespace
 
 std::optional<WebRemoteKey> KODI::WEB::WebRemoteKeyFor(const CAction& action)
 {
   if (!action.IsFromInput())
     return {};
 
-  const std::optional<WebRemoteKey> ofAction = KeyOfActionId(action.GetID());
+  const std::optional<WebRemoteKey> ofAction = WebRemoteKeyOfActionId(action.GetID());
   const std::optional<WebRemoteKey> ofButton =
       action.HasKeyButtonCode() ? KeyOfButton(action.GetButtonCode()) : std::nullopt;
   return ofButton ? ofButton : ofAction;

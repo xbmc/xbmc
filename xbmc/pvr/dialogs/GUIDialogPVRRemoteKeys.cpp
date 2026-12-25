@@ -17,6 +17,7 @@
 #include "input/actions/ActionIDs.h"
 #include "pvr/PVRManager.h"
 #include "pvr/guilib/hbbtv/PVRGUIHbbTVBridge.h"
+#include "pvr/guilib/hbbtv/PVRGUIHbbTVKeyPolicy.h"
 #include "pvr/hbbtv/PVRHbbTV.h"
 #include "pvr/hbbtv/PVRHbbTVKeys.h"
 
@@ -60,37 +61,6 @@ size_t RowOfControl(int control)
   if (control < 10)
     return 0;
   return control < 20 ? 1 : 2;
-}
-
-// HbbTV VK_* code of the key an action stands for, 0 for other actions.
-int VirtualKeyForAction(int actionId)
-{
-  if (actionId >= REMOTE_0 && actionId <= REMOTE_9)
-    return '0' + (actionId - REMOTE_0);
-
-  switch (actionId)
-  {
-    case ACTION_TELETEXT_RED:
-      return HBBTV::KEYCODE_RED;
-    case ACTION_TELETEXT_GREEN:
-      return HBBTV::KEYCODE_GREEN;
-    case ACTION_TELETEXT_YELLOW:
-      return HBBTV::KEYCODE_YELLOW;
-    case ACTION_TELETEXT_BLUE:
-      return HBBTV::KEYCODE_BLUE;
-    case ACTION_PLAYER_REWIND:
-      return HBBTV::KEYCODE_REWIND;
-    case ACTION_PLAYER_PLAY:
-      return HBBTV::KEYCODE_PLAY;
-    case ACTION_PAUSE:
-      return HBBTV::KEYCODE_PAUSE;
-    case ACTION_STOP:
-      return HBBTV::KEYCODE_STOP;
-    case ACTION_PLAYER_FORWARD:
-      return HBBTV::KEYCODE_FAST_FWD;
-    default:
-      return 0;
-  }
 }
 
 float Centre(const CGUIControl* control)
@@ -145,6 +115,14 @@ void CGUIDialogPVRRemoteKeys::SendKey(int virtualKey)
   Close(true);
   if (const auto application = Application())
     application->SendKey(virtualKey);
+}
+
+int CGUIDialogPVRRemoteKeys::VirtualKeyForAction(int actionId)
+{
+  const int virtualKey = CPVRGUIHbbTVKeyPolicy::VirtualKeyForAction(actionId);
+  const bool offered = std::ranges::any_of(KEY_BUTTONS, [virtualKey](const auto& button)
+                                           { return button.second == virtualKey; });
+  return offered ? virtualKey : 0;
 }
 
 bool CGUIDialogPVRRemoteKeys::OnAction(const CAction& action)

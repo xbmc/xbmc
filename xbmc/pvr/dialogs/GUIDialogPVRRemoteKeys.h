@@ -25,6 +25,9 @@ public:
   bool OnMessage(CGUIMessage& message) override;
   bool OnAction(const CAction& action) override;
 
+  //! HbbTV VK_* code of the key an action stands for where the dialog offers it, 0 otherwise.
+  static int VirtualKeyForAction(int actionId);
+
 protected:
   void OnInitWindow() override;
 

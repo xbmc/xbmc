@@ -31,6 +31,9 @@ namespace KODI::WEB
  */
 std::optional<WebRemoteKey> WebRemoteKeyFor(const CAction& action);
 
+//! The key of a remote the action of \p id itself stands for, whoever raised it.
+std::optional<WebRemoteKey> WebRemoteKeyOfActionId(int id);
+
 //! The key of a remote a key of Kodi's keyboard stands for, as key policies know keys.
 std::optional<WebRemoteKey> WebRemoteKeyFor(XBMCKey key);
 
