@@ -99,6 +99,41 @@ constexpr std::pair<unsigned int, WebRemoteKey> KEYBOARD_VKEY_KEYS[] = {
     {XBMCVK_MEDIA_REWIND, WebRemoteKey::REWIND},
 };
 
+// The first key of Kodi's keyboard for a key of a remote is the one that stands for it.
+constexpr std::pair<XBMCKey, WebRemoteKey> KEYBOARD_KEYS[] = {
+    {XBMCK_LEFT, WebRemoteKey::LEFT},
+    {XBMCK_RIGHT, WebRemoteKey::RIGHT},
+    {XBMCK_UP, WebRemoteKey::UP},
+    {XBMCK_DOWN, WebRemoteKey::DOWN},
+    {XBMCK_RETURN, WebRemoteKey::ENTER},
+    {XBMCK_KP_ENTER, WebRemoteKey::ENTER},
+    {XBMCK_OK, WebRemoteKey::ENTER},
+    {XBMCK_BACKSPACE, WebRemoteKey::BACK},
+    {XBMCK_BROWSER_BACK, WebRemoteKey::BACK},
+    {XBMCK_PAGEUP, WebRemoteKey::PAGE_UP},
+    {XBMCK_PAGEDOWN, WebRemoteKey::PAGE_DOWN},
+    {XBMCK_0, WebRemoteKey::DIGIT_0},
+    {XBMCK_1, WebRemoteKey::DIGIT_1},
+    {XBMCK_2, WebRemoteKey::DIGIT_2},
+    {XBMCK_3, WebRemoteKey::DIGIT_3},
+    {XBMCK_4, WebRemoteKey::DIGIT_4},
+    {XBMCK_5, WebRemoteKey::DIGIT_5},
+    {XBMCK_6, WebRemoteKey::DIGIT_6},
+    {XBMCK_7, WebRemoteKey::DIGIT_7},
+    {XBMCK_8, WebRemoteKey::DIGIT_8},
+    {XBMCK_9, WebRemoteKey::DIGIT_9},
+    {XBMCK_RED, WebRemoteKey::RED},
+    {XBMCK_GREEN, WebRemoteKey::GREEN},
+    {XBMCK_YELLOW, WebRemoteKey::YELLOW},
+    {XBMCK_BLUE, WebRemoteKey::BLUE},
+    {XBMCK_PLAY, WebRemoteKey::PLAY},
+    {XBMCK_PAUSE, WebRemoteKey::PAUSE},
+    {XBMCK_MEDIA_PLAY_PAUSE, WebRemoteKey::PLAY_PAUSE},
+    {XBMCK_MEDIA_STOP, WebRemoteKey::STOP},
+    {XBMCK_MEDIA_FASTFORWARD, WebRemoteKey::FAST_FORWARD},
+    {XBMCK_MEDIA_REWIND, WebRemoteKey::REWIND},
+};
+
 // A key pressed with these, or held for Kodi's long press, does something of Kodi's own.
 constexpr unsigned int KODI_MODIFIERS =
     CKey::MODIFIER_CTRL | CKey::MODIFIER_SHIFT | CKey::MODIFIER_ALT | CKey::MODIFIER_RALT |
@@ -167,86 +202,26 @@ std::optional<WebRemoteKey> KODI::WEB::WebRemoteKeyFor(const CAction& action,
   return ofAction ? ofAction : ofButton;
 }
 
+std::optional<WebRemoteKey> KODI::WEB::WebRemoteKeyFor(XBMCKey key)
+{
+  return Find(KEYBOARD_KEYS, key);
+}
+
 WebKey KODI::WEB::WebKeyFor(WebRemoteKey key)
 {
-  XBMC_keysym keysym{};
-  switch (key)
+  WebKey webKey;
+  for (const auto& [sym, remoteKey] : KEYBOARD_KEYS)
   {
-    case WebRemoteKey::LEFT:
-      keysym.sym = XBMCK_LEFT;
-      break;
-    case WebRemoteKey::RIGHT:
-      keysym.sym = XBMCK_RIGHT;
-      break;
-    case WebRemoteKey::UP:
-      keysym.sym = XBMCK_UP;
-      break;
-    case WebRemoteKey::DOWN:
-      keysym.sym = XBMCK_DOWN;
-      break;
-    case WebRemoteKey::ENTER:
-      keysym.sym = XBMCK_RETURN;
-      break;
-    case WebRemoteKey::BACK:
-      keysym.sym = XBMCK_BACKSPACE;
-      break;
-    case WebRemoteKey::PAGE_UP:
-      keysym.sym = XBMCK_PAGEUP;
-      break;
-    case WebRemoteKey::PAGE_DOWN:
-      keysym.sym = XBMCK_PAGEDOWN;
-      break;
-    case WebRemoteKey::DIGIT_0:
-    case WebRemoteKey::DIGIT_1:
-    case WebRemoteKey::DIGIT_2:
-    case WebRemoteKey::DIGIT_3:
-    case WebRemoteKey::DIGIT_4:
-    case WebRemoteKey::DIGIT_5:
-    case WebRemoteKey::DIGIT_6:
-    case WebRemoteKey::DIGIT_7:
-    case WebRemoteKey::DIGIT_8:
-    case WebRemoteKey::DIGIT_9:
+    if (remoteKey == key)
     {
-      const int digit = static_cast<int>(key) - static_cast<int>(WebRemoteKey::DIGIT_0);
-      keysym.sym = static_cast<XBMCKey>(XBMCK_0 + digit);
-      keysym.unicode = static_cast<uint16_t>('0' + digit);
+      webKey.keysym.sym = sym;
       break;
     }
-    case WebRemoteKey::RED:
-      keysym.sym = XBMCK_RED;
-      break;
-    case WebRemoteKey::GREEN:
-      keysym.sym = XBMCK_GREEN;
-      break;
-    case WebRemoteKey::YELLOW:
-      keysym.sym = XBMCK_YELLOW;
-      break;
-    case WebRemoteKey::BLUE:
-      keysym.sym = XBMCK_BLUE;
-      break;
-    case WebRemoteKey::PLAY:
-      keysym.sym = XBMCK_PLAY;
-      break;
-    case WebRemoteKey::PAUSE:
-      keysym.sym = XBMCK_PAUSE;
-      break;
-    case WebRemoteKey::PLAY_PAUSE:
-      keysym.sym = XBMCK_MEDIA_PLAY_PAUSE;
-      break;
-    case WebRemoteKey::STOP:
-      keysym.sym = XBMCK_MEDIA_STOP;
-      break;
-    case WebRemoteKey::FAST_FORWARD:
-      keysym.sym = XBMCK_MEDIA_FASTFORWARD;
-      break;
-    case WebRemoteKey::REWIND:
-      keysym.sym = XBMCK_MEDIA_REWIND;
-      break;
   }
-
-  WebKey webKey;
-  webKey.code = static_cast<int>(keysym.sym);
-  webKey.keysym = keysym;
+  // the digit keys of Kodi's keyboard are their characters
+  if (key >= WebRemoteKey::DIGIT_0 && key <= WebRemoteKey::DIGIT_9)
+    webKey.keysym.unicode = static_cast<uint16_t>(webKey.keysym.sym);
+  webKey.code = static_cast<int>(webKey.keysym.sym);
   return webKey;
 }
 

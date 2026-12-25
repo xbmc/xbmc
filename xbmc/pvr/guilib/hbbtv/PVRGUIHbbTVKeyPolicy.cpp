@@ -21,12 +21,45 @@
 #include "pvr/guilib/PVRGUIChannelNavigator.h"
 #include "pvr/guilib/hbbtv/PVRGUIHbbTVBridge.h"
 #include "pvr/hbbtv/PVRHbbTVKeys.h"
+#include "web/WebRemoteKeys.h"
+
+#include <algorithm>
+#include <iterator>
+#include <optional>
+#include <utility>
 
 using namespace PVR;
 using namespace KODI::WEB;
 
 namespace
 {
+constexpr std::pair<WebRemoteKey, int> VIRTUAL_KEYS[] = {
+    {WebRemoteKey::LEFT, HBBTV::KEYCODE_LEFT},
+    {WebRemoteKey::RIGHT, HBBTV::KEYCODE_RIGHT},
+    {WebRemoteKey::UP, HBBTV::KEYCODE_UP},
+    {WebRemoteKey::DOWN, HBBTV::KEYCODE_DOWN},
+    {WebRemoteKey::ENTER, HBBTV::KEYCODE_ENTER},
+    {WebRemoteKey::BACK, HBBTV::KEYCODE_BACK},
+    {WebRemoteKey::RED, HBBTV::KEYCODE_RED},
+    {WebRemoteKey::GREEN, HBBTV::KEYCODE_GREEN},
+    {WebRemoteKey::YELLOW, HBBTV::KEYCODE_YELLOW},
+    {WebRemoteKey::BLUE, HBBTV::KEYCODE_BLUE},
+    {WebRemoteKey::PLAY, HBBTV::KEYCODE_PLAY},
+    {WebRemoteKey::PAUSE, HBBTV::KEYCODE_PAUSE},
+    {WebRemoteKey::PLAY_PAUSE, HBBTV::KEYCODE_PLAY_PAUSE},
+    {WebRemoteKey::STOP, HBBTV::KEYCODE_STOP},
+    {WebRemoteKey::REWIND, HBBTV::KEYCODE_REWIND},
+    {WebRemoteKey::FAST_FORWARD, HBBTV::KEYCODE_FAST_FWD},
+};
+
+// The letters stand in for the colour keys on a keyboard.
+constexpr std::pair<XBMCKey, int> COLOUR_LETTERS[] = {
+    {XBMCK_r, HBBTV::KEYCODE_RED},
+    {XBMCK_g, HBBTV::KEYCODE_GREEN},
+    {XBMCK_y, HBBTV::KEYCODE_YELLOW},
+    {XBMCK_b, HBBTV::KEYCODE_BLUE},
+};
+
 // Skins that do not know the remote keys dialog keep Kodi's handling of select.
 bool HasRemoteKeysDialog()
 {
@@ -109,54 +142,19 @@ bool CPVRGUIHbbTVKeyPolicy::DeliverKey(const WebKey& key, bool down, bool keptPr
   return true;
 }
 
+int CPVRGUIHbbTVKeyPolicy::VirtualKeyOf(WebRemoteKey key)
+{
+  if (key >= WebRemoteKey::DIGIT_0 && key <= WebRemoteKey::DIGIT_9)
+    return '0' + static_cast<int>(key) - static_cast<int>(WebRemoteKey::DIGIT_0);
+  const auto entry = std::ranges::find(VIRTUAL_KEYS, key, &std::pair<WebRemoteKey, int>::first);
+  return entry != std::end(VIRTUAL_KEYS) ? entry->second : 0;
+}
+
 int CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCKey key)
 {
-  if (key >= XBMCK_0 && key <= XBMCK_9)
-    return '0' + (key - XBMCK_0);
-
-  switch (key)
-  {
-    case XBMCK_LEFT:
-      return HBBTV::KEYCODE_LEFT;
-    case XBMCK_UP:
-      return HBBTV::KEYCODE_UP;
-    case XBMCK_RIGHT:
-      return HBBTV::KEYCODE_RIGHT;
-    case XBMCK_DOWN:
-      return HBBTV::KEYCODE_DOWN;
-    case XBMCK_RETURN:
-    case XBMCK_KP_ENTER:
-    case XBMCK_OK:
-      return HBBTV::KEYCODE_ENTER;
-    case XBMCK_BACKSPACE:
-    case XBMCK_BROWSER_BACK:
-      return HBBTV::KEYCODE_BACK;
-    // The letters stand in for the colour keys on a keyboard.
-    case XBMCK_RED:
-    case XBMCK_r:
-      return HBBTV::KEYCODE_RED;
-    case XBMCK_GREEN:
-    case XBMCK_g:
-      return HBBTV::KEYCODE_GREEN;
-    case XBMCK_YELLOW:
-    case XBMCK_y:
-      return HBBTV::KEYCODE_YELLOW;
-    case XBMCK_BLUE:
-    case XBMCK_b:
-      return HBBTV::KEYCODE_BLUE;
-    case XBMCK_PLAY:
-      return HBBTV::KEYCODE_PLAY;
-    case XBMCK_PAUSE:
-      return HBBTV::KEYCODE_PAUSE;
-    case XBMCK_MEDIA_PLAY_PAUSE:
-      return HBBTV::KEYCODE_PLAY_PAUSE;
-    case XBMCK_MEDIA_STOP:
-      return HBBTV::KEYCODE_STOP;
-    case XBMCK_MEDIA_REWIND:
-      return HBBTV::KEYCODE_REWIND;
-    case XBMCK_MEDIA_FASTFORWARD:
-      return HBBTV::KEYCODE_FAST_FWD;
-    default:
-      return 0;
-  }
+  const auto letter = std::ranges::find(COLOUR_LETTERS, key, &std::pair<XBMCKey, int>::first);
+  if (letter != std::end(COLOUR_LETTERS))
+    return letter->second;
+  const std::optional<WebRemoteKey> remoteKey = WebRemoteKeyFor(key);
+  return remoteKey ? VirtualKeyOf(*remoteKey) : 0;
 }

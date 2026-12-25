@@ -38,6 +38,9 @@ public:
   void OnKeyHeld(const KODI::WEB::WebKey& key) override;
   bool DeliverKey(const KODI::WEB::WebKey& key, bool down, bool keptPress) override;
 
+  //! HbbTV VK_* code of a key of a remote, 0 if it has none.
+  static int VirtualKeyOf(KODI::WEB::WebRemoteKey key);
+
   //! HbbTV VK_* code of a key, 0 if it has none.
   static int VirtualKeyFor(XBMCKey key);
 

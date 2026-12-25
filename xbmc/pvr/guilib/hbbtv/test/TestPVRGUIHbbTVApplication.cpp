@@ -520,6 +520,88 @@ TEST(TestPVRGUIHbbTVKeyPolicy, MapsKodiKeysToHbbTVCodes)
   EXPECT_EQ(CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCK_BROWSER_BACK), HBBTV::KEYCODE_BACK);
 }
 
+TEST(TestPVRGUIHbbTVKeyPolicy, GivesEveryRemoteKeyItsHbbTVCode)
+{
+  const std::vector<std::pair<WebRemoteKey, int>> codes = {
+      {WebRemoteKey::LEFT, HBBTV::KEYCODE_LEFT},
+      {WebRemoteKey::RIGHT, HBBTV::KEYCODE_RIGHT},
+      {WebRemoteKey::UP, HBBTV::KEYCODE_UP},
+      {WebRemoteKey::DOWN, HBBTV::KEYCODE_DOWN},
+      {WebRemoteKey::ENTER, HBBTV::KEYCODE_ENTER},
+      {WebRemoteKey::BACK, HBBTV::KEYCODE_BACK},
+      {WebRemoteKey::PAGE_UP, 0},
+      {WebRemoteKey::PAGE_DOWN, 0},
+      {WebRemoteKey::DIGIT_0, '0'},
+      {WebRemoteKey::DIGIT_1, '1'},
+      {WebRemoteKey::DIGIT_2, '2'},
+      {WebRemoteKey::DIGIT_3, '3'},
+      {WebRemoteKey::DIGIT_4, '4'},
+      {WebRemoteKey::DIGIT_5, '5'},
+      {WebRemoteKey::DIGIT_6, '6'},
+      {WebRemoteKey::DIGIT_7, '7'},
+      {WebRemoteKey::DIGIT_8, '8'},
+      {WebRemoteKey::DIGIT_9, '9'},
+      {WebRemoteKey::RED, HBBTV::KEYCODE_RED},
+      {WebRemoteKey::GREEN, HBBTV::KEYCODE_GREEN},
+      {WebRemoteKey::YELLOW, HBBTV::KEYCODE_YELLOW},
+      {WebRemoteKey::BLUE, HBBTV::KEYCODE_BLUE},
+      {WebRemoteKey::PLAY, HBBTV::KEYCODE_PLAY},
+      {WebRemoteKey::PAUSE, HBBTV::KEYCODE_PAUSE},
+      {WebRemoteKey::PLAY_PAUSE, HBBTV::KEYCODE_PLAY_PAUSE},
+      {WebRemoteKey::STOP, HBBTV::KEYCODE_STOP},
+      {WebRemoteKey::FAST_FORWARD, HBBTV::KEYCODE_FAST_FWD},
+      {WebRemoteKey::REWIND, HBBTV::KEYCODE_REWIND},
+  };
+  for (const auto& [key, code] : codes)
+    EXPECT_EQ(CPVRGUIHbbTVKeyPolicy::VirtualKeyOf(key), code) << "key " << static_cast<int>(key);
+}
+
+TEST(TestPVRGUIHbbTVKeyPolicy, GivesEveryKodiKeyItsHbbTVCode)
+{
+  const std::map<XBMCKey, int> codes = {
+      {XBMCK_0, '0'},
+      {XBMCK_1, '1'},
+      {XBMCK_2, '2'},
+      {XBMCK_3, '3'},
+      {XBMCK_4, '4'},
+      {XBMCK_5, '5'},
+      {XBMCK_6, '6'},
+      {XBMCK_7, '7'},
+      {XBMCK_8, '8'},
+      {XBMCK_9, '9'},
+      {XBMCK_LEFT, HBBTV::KEYCODE_LEFT},
+      {XBMCK_UP, HBBTV::KEYCODE_UP},
+      {XBMCK_RIGHT, HBBTV::KEYCODE_RIGHT},
+      {XBMCK_DOWN, HBBTV::KEYCODE_DOWN},
+      {XBMCK_RETURN, HBBTV::KEYCODE_ENTER},
+      {XBMCK_KP_ENTER, HBBTV::KEYCODE_ENTER},
+      {XBMCK_OK, HBBTV::KEYCODE_ENTER},
+      {XBMCK_BACKSPACE, HBBTV::KEYCODE_BACK},
+      {XBMCK_BROWSER_BACK, HBBTV::KEYCODE_BACK},
+      {XBMCK_RED, HBBTV::KEYCODE_RED},
+      {XBMCK_r, HBBTV::KEYCODE_RED},
+      {XBMCK_GREEN, HBBTV::KEYCODE_GREEN},
+      {XBMCK_g, HBBTV::KEYCODE_GREEN},
+      {XBMCK_YELLOW, HBBTV::KEYCODE_YELLOW},
+      {XBMCK_y, HBBTV::KEYCODE_YELLOW},
+      {XBMCK_BLUE, HBBTV::KEYCODE_BLUE},
+      {XBMCK_b, HBBTV::KEYCODE_BLUE},
+      {XBMCK_PLAY, HBBTV::KEYCODE_PLAY},
+      {XBMCK_PAUSE, HBBTV::KEYCODE_PAUSE},
+      {XBMCK_MEDIA_PLAY_PAUSE, HBBTV::KEYCODE_PLAY_PAUSE},
+      {XBMCK_MEDIA_STOP, HBBTV::KEYCODE_STOP},
+      {XBMCK_MEDIA_REWIND, HBBTV::KEYCODE_REWIND},
+      {XBMCK_MEDIA_FASTFORWARD, HBBTV::KEYCODE_FAST_FWD},
+  };
+  for (int sym = 0; sym <= 0xFFFF; ++sym)
+  {
+    const auto key = static_cast<XBMCKey>(sym);
+    const auto code = codes.find(key);
+    EXPECT_EQ(CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(key), code != codes.end() ? code->second : 0)
+        << "key " << sym;
+  }
+}
+
 namespace
 {
 using SentKeys = std::vector<std::tuple<WebViewId, WebRemoteKey, bool>>;

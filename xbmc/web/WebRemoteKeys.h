@@ -39,6 +39,9 @@ enum class WebRemoteKeyOrder
 std::optional<WebRemoteKey> WebRemoteKeyFor(
     const CAction& action, WebRemoteKeyOrder order = WebRemoteKeyOrder::ACTION_FIRST);
 
+//! The key of a remote a key of Kodi's keyboard stands for, as key policies know keys.
+std::optional<WebRemoteKey> WebRemoteKeyFor(XBMCKey key);
+
 //! The key of Kodi's keyboard that stands for a key of a remote, as key policies know keys.
 WebKey WebKeyFor(WebRemoteKey key);
 
