@@ -613,10 +613,12 @@ namespace XBMCAddon
         throw WindowException("Object should be of type Control");
 
       {
-        MaybeLock mlock(gcontext);
+        XBMCAddonUtils::GuiLock lock(languageHook, false);
         if (pControl->iParentId != iWindowId || !ref(window)->GetControl(pControl->iControlId) ||
             (existingWindow &&
-             pControl->m_controlsGeneration != ref(window)->GetControlsGeneration()))
+             (pControl->m_controlsGeneration != ref(window)->GetControlsGeneration() ||
+              !ref(window)->ContainsControl(pControl->iControlId, pControl->pGUIControl) ||
+              pControl->m_controlType != pControl->pGUIControl->GetControlType())))
           throw WindowException("Control does not exist in window");
       }
 
