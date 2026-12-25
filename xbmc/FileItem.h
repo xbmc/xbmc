@@ -265,6 +265,10 @@ public:
 
   const CVideoInfoTag* GetVideoInfoTag() const;
 
+  /*! \brief Drop the video info tag of an item that turned out not to be a video.
+   A recording's tag is the recording itself, and stays. */
+  void ClearVideoInfoTag();
+
   inline bool HasEPGInfoTag() const { return m_epgInfoTag.get() != nullptr; }
 
   inline std::shared_ptr<PVR::CPVREpgInfoTag> GetEPGInfoTag() const { return m_epgInfoTag; }

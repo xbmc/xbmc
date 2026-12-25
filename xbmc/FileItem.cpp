@@ -2403,6 +2403,13 @@ bool CFileItem::HasVideoInfoTag() const
   return m_pvrRecordingInfoTag != nullptr || m_videoInfoTag != nullptr;
 }
 
+void CFileItem::ClearVideoInfoTag()
+{
+  delete m_videoInfoTag;
+  m_videoInfoTag = nullptr;
+  SetInvalid();
+}
+
 CVideoInfoTag* CFileItem::GetVideoInfoTag()
 {
   // Note: CPVRRecording is derived from CVideoInfoTag
