@@ -32,6 +32,11 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
   # ordinary dependencies. GNU's -l:filename requires the literal filename.
   function(_waylandpp_find_library _name _prefix _exact _result)
     unset(_waylandpp_library CACHE)
+    if(_exact)
+      # Disable name decoration only in this function; retain library search paths.
+      set(CMAKE_FIND_LIBRARY_PREFIXES "")
+      set(CMAKE_FIND_LIBRARY_SUFFIXES "")
+    endif()
     if(PREFER_TOOLCHAIN_PATH)
       find_library(_waylandpp_library NAMES "${_name}"
                    HINTS ${PREFER_TOOLCHAIN_PATH}
