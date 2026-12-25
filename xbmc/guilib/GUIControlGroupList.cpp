@@ -159,10 +159,10 @@ void CGUIControlGroupList::Render()
       else
         CServiceBroker::GetWinSystem()->GetGfxContext().SetOrigin(m_posX + pos - m_scroller.GetValue(), m_posY);
       control->DoRender();
+      CServiceBroker::GetWinSystem()->GetGfxContext().RestoreOrigin();
     }
     if (control->IsVisible())
       pos += Size(control) + m_itemGap;
-    CServiceBroker::GetWinSystem()->GetGfxContext().RestoreOrigin();
   }
   if (focusedControl)
   {
@@ -171,6 +171,7 @@ void CGUIControlGroupList::Render()
     else
       CServiceBroker::GetWinSystem()->GetGfxContext().SetOrigin(m_posX + focusedPos - m_scroller.GetValue(), m_posY);
     focusedControl->DoRender();
+    CServiceBroker::GetWinSystem()->GetGfxContext().RestoreOrigin();
   }
   if (render) CServiceBroker::GetWinSystem()->GetGfxContext().RestoreClipRegion();
   CGUIControl::Render();
