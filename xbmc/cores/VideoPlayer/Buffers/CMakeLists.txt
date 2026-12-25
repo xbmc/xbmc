@@ -14,7 +14,8 @@ if("gbm" IN_LIST CORE_PLATFORM_NAME_LC OR "wayland" IN_LIST CORE_PLATFORM_NAME_L
   list(APPEND SOURCES VideoBufferDMA.cpp
                       VideoBufferDRMPRIME.cpp
                       VideoBufferPoolDMA.cpp)
-  list(APPEND HEADERS VideoBufferDMA.h
+  list(APPEND HEADERS PageBufferDRMPRIME.h
+                      VideoBufferDMA.h
                       VideoBufferDRMPRIME.h
                       VideoBufferPoolDMA.h)
 endif()

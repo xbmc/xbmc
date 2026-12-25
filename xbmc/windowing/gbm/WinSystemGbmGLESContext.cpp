@@ -9,6 +9,7 @@
 #include "WinSystemGbmGLESContext.h"
 
 #include "OptionalsReg.h"
+#include "PageLayerGbm.h"
 #include "ServiceBroker.h"
 #include "cores/RetroPlayer/process/gbm/RPProcessInfoGbm.h"
 #include "cores/RetroPlayer/rendering/VideoRenderers/RPRendererDMAOpenGLES.h"
@@ -38,6 +39,7 @@ extern "C"
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
 #include "windowing/WindowSystemFactory.h"
+#include "windowing/gbm/drm/DRMAtomic.h"
 
 #include <mutex>
 
@@ -123,21 +125,10 @@ bool CWinSystemGbmGLESContext::InitWindowSystem()
 
   PageAllocation allocation;
   allocation.renderDevicePath = m_DRM->GetRenderDevicePath();
-  m_pageLayers =
-      std::make_unique<LINUX::CComposedPageLayers>(RENDERING::CreatePageDrawerGLES, allocation);
+  m_pageLayers = std::make_shared<CPageLayersGbm>(std::dynamic_pointer_cast<CDRMAtomic>(m_DRM),
+                                                  RENDERING::CreatePageDrawerGLES, allocation);
 
   return true;
-}
-
-KODI::WINDOWING::PageLayerCaps CWinSystemGbmGLESContext::GetPageLayerCaps() const
-{
-  return m_pageLayers ? m_pageLayers->GetCaps() : PageLayerCaps();
-}
-
-std::shared_ptr<KODI::WINDOWING::IPageLayer> CWinSystemGbmGLESContext::CreatePageLayer(
-    const PageSource& source)
-{
-  return m_pageLayers ? m_pageLayers->Create(source) : nullptr;
 }
 
 bool CWinSystemGbmGLESContext::SetFullScreen(bool fullScreen,
@@ -170,10 +161,11 @@ void CWinSystemGbmGLESContext::PresentRender(bool rendered, bool videoLayer)
   if (!m_bRenderCreated)
     return;
 
-  if (rendered || videoLayer)
+  const bool pagePlane = m_pageLayers && m_pageLayers->IsOnPlane();
+  if (rendered || videoLayer || pagePlane)
   {
     // A frame committed without waiting reaches the screen a vblank later
-    bool async = !videoLayer && m_eglFence && !m_lowLatencyPresentation;
+    bool async = !videoLayer && !pagePlane && m_eglFence && !m_lowLatencyPresentation;
     if (rendered)
     {
 #if defined(EGL_ANDROID_native_fence_sync) && defined(EGL_KHR_fence_sync)

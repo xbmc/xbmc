@@ -410,6 +410,19 @@ bool CDRMAtomic::CommitProperty(CDRMObject* object, const char* name, uint64_t v
   return true;
 }
 
+bool CDRMAtomic::TestProperties(CDRMObject* object,
+                                const std::vector<std::pair<const char*, uint64_t>>& properties)
+{
+  CDRMAtomicRequest request;
+  for (const auto& [name, value] : properties)
+  {
+    if (!request.AddProperty(object, name, value))
+      return false;
+  }
+
+  return drmModeAtomicCommit(m_fd, request.Get(), DRM_MODE_ATOMIC_TEST_ONLY, nullptr) == 0;
+}
+
 bool CDRMAtomic::AddPlaneLevels(CDRMAtomicRequest& request, const PlaneLevels& levels)
 {
   for (const auto& plane : m_planes)

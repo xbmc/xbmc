@@ -10,6 +10,7 @@
 
 #include "GBMDPMSSupport.h"
 #include "OptionalsReg.h"
+#include "PageLayerGbm.h"
 #include "ServiceBroker.h"
 #include "VideoSyncGbm.h"
 #include "cores/VideoPlayer/VideoReferenceClock.h"
@@ -595,6 +596,9 @@ void CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async)
 
   UpdateContentType();
 
+  if (m_pageLayers)
+    m_pageLayers->AddPlanes(m_videoLayerBridge != nullptr, m_guiPlaneShowsVideo);
+
   m_DRM->FlipPage(bo, rendered, videoLayer, async);
 
   UpdateDriverLimitedRange();
@@ -611,6 +615,20 @@ void CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async)
     //! @todo unify D2P and single-plane teardown behind one winsystem plane API
     m_DRM->ReleaseVideoPlane();
   }
+
+  if (m_pageLayers)
+    m_pageLayers->Flipped();
+}
+
+KODI::WINDOWING::PageLayerCaps CWinSystemGbm::GetPageLayerCaps() const
+{
+  return m_pageLayers ? m_pageLayers->GetCaps() : PageLayerCaps();
+}
+
+std::shared_ptr<KODI::WINDOWING::IPageLayer> CWinSystemGbm::CreatePageLayer(
+    const PageSource& source)
+{
+  return m_pageLayers ? m_pageLayers->Create(source) : nullptr;
 }
 
 bool CWinSystemGbm::UseLimitedColor()
@@ -721,6 +739,7 @@ std::vector<std::string> CWinSystemGbm::GetConnectedOutputs()
 
 bool CWinSystemGbm::SetVideoOutput(const VideoPicture* videoPicture)
 {
+  m_guiPlaneShowsVideo = videoPicture != nullptr;
   return m_DRM->GetGuiPlane() != nullptr;
 }
 

@@ -9,7 +9,7 @@
 #include "PageDrawerGLES.h"
 
 #include "ServiceBroker.h"
-#include "cores/VideoPlayer/Buffers/VideoBufferDRMPRIME.h"
+#include "cores/VideoPlayer/Buffers/PageBufferDRMPRIME.h"
 #include "cores/VideoPlayer/VideoRenderers/HwDecRender/DRMPRIMEEGL.h"
 #include "cores/VideoPlayer/VideoRenderers/HwDecRender/RendererDRMPRIMEGLES.h"
 #include "rendering/gles/RenderSystemGLES.h"
@@ -23,53 +23,6 @@ using KODI::WINDOWING::PageBufferKind;
 
 namespace
 {
-
-//! The DMA-BUF planes of a page buffer as a DRM PRIME picture, which the texture import takes
-class CPageBufferDRMPRIME : public CVideoBufferDRMPRIME
-{
-public:
-  CPageBufferDRMPRIME() : CVideoBufferDRMPRIME(0) {}
-
-  void Set(const PageBuffer& buffer)
-  {
-    m_descriptor = {};
-    m_width = buffer.width;
-    m_height = buffer.height;
-
-    AVDRMLayerDescriptor& layer = m_descriptor.layers[0];
-    m_descriptor.nb_layers = 1;
-    layer.format = buffer.fourcc;
-    layer.nb_planes = static_cast<int>(buffer.planeCount);
-    for (unsigned int i = 0; i < buffer.planeCount; ++i)
-    {
-      const KODI::WINDOWING::PageBufferPlane& plane = buffer.planes[i];
-      int object = 0;
-      while (object < m_descriptor.nb_objects && m_descriptor.objects[object].fd != plane.fd)
-        ++object;
-      if (object == m_descriptor.nb_objects)
-      {
-        m_descriptor.objects[object].fd = plane.fd;
-        m_descriptor.objects[object].format_modifier = buffer.modifier;
-        ++m_descriptor.nb_objects;
-      }
-      layer.planes[i].object_index = object;
-      layer.planes[i].offset = plane.offset;
-      layer.planes[i].pitch = plane.pitch;
-    }
-  }
-
-  uint32_t GetWidth() const override { return m_width; }
-  uint32_t GetHeight() const override { return m_height; }
-  AVDRMFrameDescriptor* GetDescriptor() const override
-  {
-    return const_cast<AVDRMFrameDescriptor*>(&m_descriptor);
-  }
-
-private:
-  AVDRMFrameDescriptor m_descriptor{};
-  uint32_t m_width{0};
-  uint32_t m_height{0};
-};
 
 float GuiPerScreenPixel(int gui, int screen)
 {
