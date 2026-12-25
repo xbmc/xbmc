@@ -41,6 +41,7 @@
 #include "utils/SystemInfo.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
+#include "web/WebRemoteKeys.h"
 #include "web/WebViewManager.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
@@ -959,6 +960,25 @@ WebKeyTarget CPVRGUIHbbTVApplication::OnViewKey(WebViewId view,
 void CPVRGUIHbbTVApplication::OnViewKeyHeld(WebViewId view)
 {
   m_keyRouter.OnKeyHeld();
+}
+
+bool CPVRGUIHbbTVApplication::OnAction(const CAction& action)
+{
+  const std::optional<WebRemoteKey> key = WebRemoteKeyFor(action, WebRemoteKeyOrder::BUTTON_FIRST);
+  if (!key)
+    return false;
+
+  switch (m_keyRouter.OnRemoteKey(WebKeyFor(*key)))
+  {
+    case WebKeyTarget::PAGE:
+      Views().SendKey(View(), *key, true);
+      Views().SendKey(View(), *key, false);
+      return true;
+    case WebKeyTarget::KODI:
+      return false;
+    default:
+      return true;
+  }
 }
 
 void CPVRGUIHbbTVApplication::ShowKeyboard()

@@ -143,6 +143,10 @@ int CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCKey key)
     case XBMCK_BLUE:
     case XBMCK_b:
       return HBBTV::KEYCODE_BLUE;
+    case XBMCK_PLAY:
+      return HBBTV::KEYCODE_PLAY;
+    case XBMCK_PAUSE:
+      return HBBTV::KEYCODE_PAUSE;
     case XBMCK_MEDIA_PLAY_PAUSE:
       return HBBTV::KEYCODE_PLAY_PAUSE;
     case XBMCK_MEDIA_STOP:
