@@ -17,6 +17,7 @@
 #include "utils/StringUtils.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
+#include "web/WebMediaReports.h"
 #include "web/WebRemoteKeys.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
@@ -31,6 +32,7 @@
 #include <mutex>
 #include <set>
 #include <shared_mutex>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -128,6 +130,7 @@ public:
     }
     std::unique_lock lock(m_viewSection);
     m_openViews.clear();
+    m_media.clear();
     CXBMCApp::Get().SetIgnoreAudioFocusLoss(false);
   }
 
@@ -169,7 +172,10 @@ public:
     if (open)
       m_openViews.insert(view);
     else
+    {
       m_openViews.erase(view);
+      m_media.erase(view);
+    }
     // Media playing in a view takes the audio focus. The view is part of Kodi's own playback.
     CXBMCApp::Get().SetIgnoreAudioFocusLoss(!m_openViews.empty());
   }
@@ -178,6 +184,18 @@ public:
   {
     std::unique_lock lock(m_viewSection);
     return m_openViews.contains(view);
+  }
+
+  //! The view's media state if the report changed it.
+  std::optional<WebMediaState> TakeMediaReport(WebViewId view, std::string_view report)
+  {
+    std::unique_lock lock(m_viewSection);
+    if (!m_openViews.contains(view))
+      return {};
+    CWebMediaReports& media = m_media[view];
+    if (!media.Take(report))
+      return {};
+    return media.State();
   }
 
   CPendingAnswers<std::string> m_pages;
@@ -190,6 +208,7 @@ private:
   std::atomic<WebRequestId> m_lastRequest{0};
   mutable CCriticalSection m_viewSection;
   std::set<WebViewId> m_openViews;
+  std::map<WebViewId, CWebMediaReports> m_media;
 };
 
 CWebViewState& State()
@@ -361,6 +380,8 @@ std::string SetupJson(const WebViewSetup& setup)
     json["ownedSchemes"].push_back(scheme);
   json["ownedSchemeHost"] = OWNED_SCHEME_HOST;
   json["documentRequests"] = setup.documentRequests;
+  json["mediaReportHandler"] = MEDIA_REPORT_HANDLER;
+  json["mediaReportScript"] = MediaReportScript();
 
   std::string text;
   CJSONVariantWriter::Write(json, text, true);
@@ -389,6 +410,7 @@ void CJNIXBMCWebView::RegisterNatives(JNIEnv* env)
         {"_key", "(IIIZZ)I", (void*)&_key},
         {"_keyHeld", "(I)V", (void*)&_keyHeld},
         {"_input", "(I)V", (void*)&_input},
+        {"_mediaReport", "(ILjava/lang/String;)V", (void*)&_mediaReport},
         {"_keyHoldTime", "()I", (void*)&_keyHoldTime},
         {"_selectsLikeEnter", "(I)Z", (void*)&_selectsLikeEnter},
         {"_forwardKey", "(IIZ)V", (void*)&_forwardKey},
@@ -672,6 +694,15 @@ void CJNIXBMCWebView::_input(JNIEnv* env, jclass clazz, jint view)
 {
   const CXBMCApp::CUiThreadWaits waits;
   State().Notify([view](IWebBackendObserver& observer) { observer.OnViewInput(view); });
+}
+
+void CJNIXBMCWebView::_mediaReport(JNIEnv* env, jclass clazz, jint view, jstring report)
+{
+  const CXBMCApp::CUiThreadWaits waits;
+  const std::optional<WebMediaState> state = State().TakeMediaReport(view, ToString(report));
+  if (state)
+    State().Notify([view, state = *state](IWebBackendObserver& observer)
+                   { observer.OnViewMediaState(view, state); });
 }
 
 jint CJNIXBMCWebView::_keyHoldTime(JNIEnv* env, jclass clazz)

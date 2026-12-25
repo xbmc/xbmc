@@ -79,6 +79,7 @@ private:
                    jboolean repeat);
   static void _keyHeld(JNIEnv* env, jclass clazz, jint view);
   static void _input(JNIEnv* env, jclass clazz, jint view);
+  static void _mediaReport(JNIEnv* env, jclass clazz, jint view, jstring report);
   static jint _keyHoldTime(JNIEnv* env, jclass clazz);
   static jboolean _selectsLikeEnter(JNIEnv* env, jclass clazz, jint keyCode);
   static void _forwardKey(JNIEnv* env, jclass clazz, jint keyCode, jint metaState, jboolean up);

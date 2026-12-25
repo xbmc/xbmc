@@ -4,6 +4,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -30,7 +31,9 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
+import androidx.webkit.JavaScriptReplyProxy;
 import androidx.webkit.ProfileStore;
+import androidx.webkit.WebMessageCompat;
 import androidx.webkit.WebStorageCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
@@ -101,6 +104,7 @@ public class XBMCWebView extends WebView
                                  boolean repeat);
   private static native void _keyHeld(int view);
   private static native void _input(int view);
+  private static native void _mediaReport(int view, String report);
   private static native int _keyHoldTime();
   private static native boolean _selectsLikeEnter(int keyCode);
   private static native void _forwardKey(int keyCode, int metaState, boolean up);
@@ -587,6 +591,34 @@ public class XBMCWebView extends WebView
     mDocumentStart = documentStart(viewportWidth, viewportHeight, scripts, everyDocument);
     mPageRequestPrompt = setup.optString("pageRequestPrompt");
     mDocumentRequests = setup.optBoolean("documentRequests");
+    addMediaReports(setup.getString("mediaReportHandler"), setup.getString("mediaReportScript"));
+  }
+
+  // The script reports what the media of every frame do, which Kodi counts as activity while they
+  // play. Without a message listener the WebView reports nothing.
+  private void addMediaReports(String handler, String script)
+  {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+        || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+    {
+      _log("view " + mId + ": the WebView reports no media state of the page");
+      return;
+    }
+
+    Set<String> everyOrigin = Collections.singleton("*");
+    WebViewCompat.addWebMessageListener(this, handler, everyOrigin,
+        new WebViewCompat.WebMessageListener()
+        {
+          @Override
+          public void onPostMessage(WebView view, WebMessageCompat message, Uri sourceOrigin,
+                                    boolean isMainFrame, JavaScriptReplyProxy replyProxy)
+          {
+            String report = message.getData();
+            if (report != null)
+              _mediaReport(mId, report);
+          }
+        });
+    WebViewCompat.addDocumentStartJavaScript(this, script, everyOrigin);
   }
 
   // The viewport is the largest area of its aspect ratio centred on the display, like a full
