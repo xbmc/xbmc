@@ -12,6 +12,8 @@
 #include "threads/SystemClock.h"
 #include "threads/Timer.h"
 #include "windowing/WinSystem.h"
+#include "windowing/XBMC_events.h"
+#include "windowing/osx/PageLayerOSX.h"
 
 #include <memory>
 #include <optional>
@@ -73,6 +75,9 @@ public:
   void MoveToScreen(unsigned int screenIdx) override;
   void OnMove(int x, int y) override;
   void OnChangeScreen(unsigned int screenIdx) override;
+  KODI::WINDOWING::PageLayerCaps GetPageLayerCaps() const override;
+  std::shared_ptr<KODI::WINDOWING::IPageLayer> CreatePageLayer(
+      const KODI::WINDOWING::PageSource& source) override;
   bool HasValidResolution() const;
 
   std::string GetClipboardText() override;
@@ -110,9 +115,17 @@ public:
   void signalMouseEntered();
   void signalMouseExited();
   void SendInputEvent(NSEvent* nsEvent);
+  XBMC_keysym TranslateKeyEvent(NSEvent* nsEvent);
+  //! Main thread: an input event of Kodi's window, offered first to the page a page layer shows.
+  //! True if the page took it.
+  bool OfferEventToPage(NSEvent* nsEvent);
 
 protected:
   std::unique_ptr<KODI::WINDOWING::IOSScreenSaver> GetOSScreenSaverImpl() override;
+
+  //! Main thread: render Kodi's GUI into a layer of its own above a page the platform shows, with
+  //! \p sink for its pictures; an empty sink renders it into the window again.
+  virtual void SetTopLayerSink(KODI::WINDOWING::OSX::TopLayerSink sink) {}
 
   void SynchronizeCurrentMonitor();
   ScreenResolution GetScreenResolution(unsigned long screenIdx);
@@ -144,4 +157,5 @@ protected:
 
 private:
   NSWindowController* m_appWindowController;
+  const std::unique_ptr<KODI::WINDOWING::OSX::CPageLayersOSX> m_pageLayers;
 };

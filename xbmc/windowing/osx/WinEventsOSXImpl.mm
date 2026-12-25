@@ -15,6 +15,9 @@
 #include "input/mouse/MouseStat.h"
 #include "messaging/ApplicationMessenger.h"
 #include "utils/log.h"
+#include "windowing/osx/WinSystemOSX.h"
+
+#include "platform/darwin/osx/WebBackendOSX.h"
 
 #include <mutex>
 #include <optional>
@@ -239,6 +242,10 @@
 
 - (NSEvent*)InputEventHandler:(NSEvent*)nsEvent
 {
+  auto* winSystem = dynamic_cast<CWinSystemOSX*>(CServiceBroker::GetWinSystem());
+  if (winSystem && winSystem->OfferEventToPage(nsEvent))
+    return nullptr;
+
   bool passEvent = true;
   XBMC_Event newEvent = {};
 
@@ -334,6 +341,12 @@
     // handle keyboard events and transform them into the xbmc event world
     case NSEventTypeKeyUp:
     {
+      if (KODI::WEB::CWebBackendOSX::HandleKeyEvent(nsEvent))
+      {
+        passEvent = false;
+        break;
+      }
+
       newEvent = [self keyPressEvent:nsEvent];
       newEvent.type = XBMC_KEYUP;
 
@@ -343,6 +356,12 @@
     }
     case NSEventTypeKeyDown:
     {
+      if (KODI::WEB::CWebBackendOSX::HandleKeyEvent(nsEvent))
+      {
+        passEvent = false;
+        break;
+      }
+
       newEvent = [self keyPressEvent:nsEvent];
       newEvent.type = XBMC_KEYDOWN;
 
