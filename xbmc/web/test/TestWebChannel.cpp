@@ -188,6 +188,7 @@ WebViewSetup HbbTVSetup()
   setup.pageRequestPrompt = "__orb_bridge__";
   setup.ownedSchemes = {"orb"};
   setup.documentRequests = true;
+  setup.softwareVideoDecoding = true;
   setup.encryptedMedia = true;
   return setup;
 }
@@ -237,14 +238,14 @@ const std::vector<OutgoingCase> OUTGOING = {
          "documentStartScripts":[{"source":0,"allFrames":false},{"source":1,"allFrames":true}],
          "contentFilters":[],"contentFilterLists":[],
          "transparent":true,"pageRequestPrompt":"__orb_bridge__","ownedSchemes":["orb"],
-         "documentRequests":true,"encryptedMedia":true}}})",
+         "documentRequests":true,"softwareVideoDecoding":true,"encryptedMedia":true}}})",
      {"var a = 1;", "var b = 2;"}},
     {OpenPageView,
      R"({"v":1,"k":"ev","id":0,"op":"view.open","b":{"view":4,"setup":{
          "storageProfile":"","userAgent":"","loadHeaders":[],
          "viewportWidth":0,"viewportHeight":0,"documentStartScripts":[],"contentFilters":[],
          "contentFilterLists":[],"transparent":false,"pageRequestPrompt":"","ownedSchemes":[],
-         "documentRequests":false,"encryptedMedia":true}}})",
+         "documentRequests":false,"softwareVideoDecoding":false,"encryptedMedia":true}}})",
      {}},
     {OpenFilteredView,
      R"({"v":1,"k":"ev","id":0,"op":"view.open","b":{"view":5,"setup":{
@@ -254,7 +255,7 @@ const std::vector<OutgoingCase> OUTGOING = {
          "contentFilters":[{"name":"ads.txt","rules":1}],
          "contentFilterLists":["easylist","easyprivacy"],"transparent":false,
          "pageRequestPrompt":"","ownedSchemes":[],"documentRequests":false,
-         "encryptedMedia":false}}})",
+         "softwareVideoDecoding":false,"encryptedMedia":false}}})",
      {"var a = 1;", R"([{"action":{"type":"block"}}])"}},
     {[](CWebChannel& channel) { channel.ClearStorage("webapp.test"); },
      R"({"v":1,"k":"ev","id":0,"op":"profile.clear","b":{"profile":"webapp.test"}})",

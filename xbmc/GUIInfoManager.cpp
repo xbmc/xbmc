@@ -2069,6 +2069,15 @@ constexpr std::array<InfoMap, 10> weather = {{
 ///     @skinning_v23 **[New Boolean Condition]** \link System_SupportsWebKeySystems `
 ///     System.SupportsWebKeySystems`\endlink <p>
 ///   }
+///   \table_row3{   <b>`System.SupportsWebSoftwareDecodingChoice`</b>,
+///                  \anchor System_SupportsWebSoftwareDecodingChoice
+///                  _boolean_,
+///     @return **True** if web pages get only the video codecs decoded in hardware here unless
+///     they are allowed software decoding.
+///     <p><hr>
+///     @skinning_v23 **[New Boolean Condition]** \link System_SupportsWebSoftwareDecodingChoice `
+///     System.SupportsWebSoftwareDecodingChoice`\endlink <p>
+///   }
 ///   \table_row3{   <b>`System.SupportedHDRTypes`</b>,
 ///                  \anchor System_SupportedHDRTypes
 ///                  _string_,
@@ -2084,7 +2093,7 @@ constexpr std::array<InfoMap, 10> weather = {{
 ///     <p>
 ///   }
 // clang-format off
-constexpr std::array<InfoMap, 79> system_labels = {{
+constexpr std::array<InfoMap, 80> system_labels = {{
     {"hasnetwork",              SYSTEM_ETHERNET_LINK_ACTIVE},
     {"hasmediadvd",             SYSTEM_MEDIA_DVD},
     {"hasmediaaudiocd",         SYSTEM_MEDIA_AUDIO_CD},
@@ -2162,6 +2171,7 @@ constexpr std::array<InfoMap, 79> system_labels = {{
     {"supportscpuusage",        SYSTEM_SUPPORTS_CPU_USAGE},
     {"supportswebapps",         SYSTEM_SUPPORTS_WEB_APPS},
     {"supportswebkeysystems",   SYSTEM_SUPPORTS_WEB_KEY_SYSTEMS},
+    {"supportswebsoftwaredecodingchoice", SYSTEM_SUPPORTS_WEB_SOFTWARE_DECODING_CHOICE},
     {"supportedhdrtypes",       SYSTEM_SUPPORTED_HDR_TYPES},
     {"isscreensaverinhibited",  SYSTEM_IS_SCREENSAVER_INHIBITED},
 }};

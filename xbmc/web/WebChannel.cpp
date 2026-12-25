@@ -84,6 +84,7 @@ CVariant SetupToVariant(const WebViewSetup& setup, std::vector<std::string_view>
   result["pageRequestPrompt"] = setup.pageRequestPrompt;
   result["ownedSchemes"] = setup.ownedSchemes;
   result["documentRequests"] = setup.documentRequests;
+  result["softwareVideoDecoding"] = setup.softwareVideoDecoding;
   result["encryptedMedia"] = setup.encryptedMedia;
   return result;
 }
