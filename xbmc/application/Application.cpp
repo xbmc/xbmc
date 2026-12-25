@@ -706,8 +706,6 @@ bool CApplication::Initialize()
 
     CServiceBroker::GetGUI()->GetWindowManager().CreateWindows();
 
-    GetComponent<KODI::WEB::CWebViewManager>()->Start();
-
     skinHandling->m_confirmSkinChange = false;
 
     std::vector<AddonInfoPtr> incompatibleAddons;
@@ -819,6 +817,9 @@ bool CApplication::Initialize()
       // the startup window is considered part of the initialization as it most likely switches to the final window
       uiInitializationFinished = firstWindow != WINDOW_STARTUP_ANIM;
     }
+
+    if (!profileManager->UsingLoginScreen())
+      StartWebHost();
   }
 
   g_sysinfo.Refresh();
@@ -1582,7 +1583,7 @@ bool CApplication::Cleanup()
   {
     ResetCurrentItem();
     StopPlaying();
-    GetComponent<KODI::WEB::CWebViewManager>()->Stop();
+    StopWebHost();
 
     if (m_ServiceManager)
       m_ServiceManager->DeinitStageThree();
@@ -2152,6 +2153,16 @@ bool CApplication::IsFullScreen()
   return IsPlayingFullScreenVideo() ||
         (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == WINDOW_VISUALISATION) ||
          CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == WINDOW_SLIDESHOW;
+}
+
+void CApplication::StartWebHost()
+{
+  GetComponent<KODI::WEB::CWebViewManager>()->Start();
+}
+
+void CApplication::StopWebHost()
+{
+  GetComponent<KODI::WEB::CWebViewManager>()->Stop();
 }
 
 void CApplication::StopServiceAddons()

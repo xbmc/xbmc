@@ -7,6 +7,7 @@
  */
 
 #include "ServiceBroker.h"
+#include "filesystem/SpecialProtocol.h"
 #include "guilib/test/TestGUIStubs.h"
 #include "web/IWebViewOwner.h"
 #include "web/WebViewManager.h"
@@ -489,4 +490,18 @@ TEST_F(TestWebViewManager, OpensTheViewsHeldForAClearOnceTheNextEngineAnswersIt)
 
   EXPECT_TRUE(backend->m_opened.contains(view)) << ::testing::PrintToString(backend->m_log);
   EXPECT_EQ(backend->m_cleared, std::vector<std::string>{"webapp.test"});
+}
+
+TEST(TestWebStorageProfileKey, DiffersBetweenNamesAndKodiProfiles)
+{
+  const std::string key = StorageProfileKey("webapp.test");
+  EXPECT_EQ(key.size(), 20U);
+  EXPECT_EQ(StorageProfileKey("webapp.test"), key);
+  EXPECT_NE(StorageProfileKey("webapp.other"), key);
+
+  const std::string kodiProfile = CSpecialProtocol::TranslatePath("special://profile/");
+  CSpecialProtocol::SetProfilePath(kodiProfile + "profiles/other/");
+  const std::string otherKey = StorageProfileKey("webapp.test");
+  CSpecialProtocol::SetProfilePath(kodiProfile);
+  EXPECT_NE(otherKey, key);
 }

@@ -10,6 +10,8 @@
 
 #include "ServiceBroker.h"
 #include "filesystem/File.h"
+#include "filesystem/SpecialProtocol.h"
+#include "utils/Digest.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
 #include "web/IWebViewOwner.h"
@@ -584,4 +586,12 @@ void CWebViewManager::ClearReleasedProfile(const std::string& profile)
 
   if (const auto backend = Backend())
     backend->ClearStorage(profile);
+}
+
+std::string KODI::WEB::StorageProfileKey(const std::string& storageProfile)
+{
+  KODI::UTILITY::CDigest digest(KODI::UTILITY::CDigest::Type::SHA1);
+  digest.Update(CSpecialProtocol::TranslatePath("special://profile/"));
+  digest.Update(storageProfile);
+  return digest.FinalizeRaw();
 }

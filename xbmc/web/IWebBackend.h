@@ -158,4 +158,11 @@ public:
  */
 std::unique_ptr<IWebBackend> CreateWebBackend();
 
+/*!
+ * \brief A key of a storage profile of the Kodi profile in use, for an engine that keeps its stores
+ * by key outside the Kodi profile.
+ * \return 20 bytes, different for the same name in another Kodi profile
+ */
+std::string StorageProfileKey(const std::string& storageProfile);
+
 } // namespace KODI::WEB

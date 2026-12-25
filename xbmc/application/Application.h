@@ -205,6 +205,17 @@ public:
   */
   void StopServiceAddons();
 
+  /*!
+  \brief Starts the web view backend for the profile in use.
+  */
+  void StartWebHost();
+
+  /*!
+  \brief Stops the web view backend, whose data belongs to the profile in use, and with it every
+  web view. Call it without holding the profile lock.
+  */
+  void StopWebHost();
+
 protected:
   bool OnSettingsSaving() const override;
   void PlaybackCleanup();
