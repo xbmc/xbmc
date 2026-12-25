@@ -15,6 +15,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -83,6 +84,10 @@ public:
   {
     m_scripts.emplace_back(view, script);
   }
+  void SendKey(WebViewId view, WebRemoteKey key, bool down) override
+  {
+    m_keys.emplace_back(view, key, down);
+  }
   void AnswerPageRequest(WebViewId view, WebRequestId request, const std::string& answer) override
   {
     m_pageAnswers[request] = answer;
@@ -118,6 +123,7 @@ public:
   std::vector<std::pair<WebViewId, std::string>> m_urls;
   std::vector<std::pair<WebViewId, WebNavigation>> m_navigations;
   std::vector<std::pair<WebViewId, std::string>> m_scripts;
+  std::vector<std::tuple<WebViewId, WebRemoteKey, bool>> m_keys;
   std::map<WebRequestId, std::string> m_pageAnswers;
   std::map<WebRequestId, std::optional<WebDocument>> m_documentAnswers;
   std::map<WebRequestId, std::optional<WebResource>> m_resourceAnswers;

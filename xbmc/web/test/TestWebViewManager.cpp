@@ -345,6 +345,17 @@ TEST_F(TestWebViewManager, HandsThePageAskingToLeaveToTheOwner)
   EXPECT_TRUE(m_backend->m_closed.empty());
 }
 
+TEST_F(TestWebViewManager, SendsKeysToTheBackend)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_manager.SendKey(view, WebRemoteKey::RED, true);
+  m_manager.SendKey(view, WebRemoteKey::RED, false);
+
+  const std::vector<std::tuple<WebViewId, WebRemoteKey, bool>> keys = {
+      {view, WebRemoteKey::RED, true}, {view, WebRemoteKey::RED, false}};
+  EXPECT_EQ(m_backend->m_keys, keys);
+}
+
 TEST_F(TestWebViewManager, NavigatesTheHistoryOfAView)
 {
   const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);

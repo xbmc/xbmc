@@ -120,6 +120,7 @@ public:
   WebNavigationState GetViewNavigation(WebViewId view) const;
 
   void RunScript(WebViewId view, const std::string& script);
+  void SendKey(WebViewId view, WebRemoteKey key, bool down);
 
   //! Discard the data of a storage profile, see IWebBackend::ClearStorage(). The backend is asked
   //! once none of the profile's views is open; views of the profile opened meanwhile open once it

@@ -302,6 +302,82 @@ private:
   std::vector<ComPtr<ICoreWebView2CustomSchemeRegistration>> m_schemes;
 };
 
+/*!
+ * A key as the DevTools protocol's Input.dispatchKeyEvent takes it. Windows has no virtual key for
+ * a remote's color and trick-play keys, which carry the key codes of OIPF (HbbTV) instead.
+ */
+struct DomKey
+{
+  const char* key;
+  const char* code;
+  int virtualKey;
+  const char* text;
+};
+
+std::optional<DomKey> DomKeyOf(WebRemoteKey key)
+{
+  switch (key)
+  {
+    case WebRemoteKey::LEFT:
+      return DomKey{"ArrowLeft", "ArrowLeft", VK_LEFT, nullptr};
+    case WebRemoteKey::RIGHT:
+      return DomKey{"ArrowRight", "ArrowRight", VK_RIGHT, nullptr};
+    case WebRemoteKey::UP:
+      return DomKey{"ArrowUp", "ArrowUp", VK_UP, nullptr};
+    case WebRemoteKey::DOWN:
+      return DomKey{"ArrowDown", "ArrowDown", VK_DOWN, nullptr};
+    case WebRemoteKey::ENTER:
+      return DomKey{"Enter", "Enter", VK_RETURN, "\r"};
+    case WebRemoteKey::BACK:
+      return DomKey{"BrowserBack", "BrowserBack", VK_BROWSER_BACK, nullptr};
+    case WebRemoteKey::PAGE_UP:
+      return DomKey{"PageUp", "PageUp", VK_PRIOR, nullptr};
+    case WebRemoteKey::PAGE_DOWN:
+      return DomKey{"PageDown", "PageDown", VK_NEXT, nullptr};
+    case WebRemoteKey::DIGIT_0:
+      return DomKey{"0", "Digit0", '0', "0"};
+    case WebRemoteKey::DIGIT_1:
+      return DomKey{"1", "Digit1", '1', "1"};
+    case WebRemoteKey::DIGIT_2:
+      return DomKey{"2", "Digit2", '2', "2"};
+    case WebRemoteKey::DIGIT_3:
+      return DomKey{"3", "Digit3", '3', "3"};
+    case WebRemoteKey::DIGIT_4:
+      return DomKey{"4", "Digit4", '4', "4"};
+    case WebRemoteKey::DIGIT_5:
+      return DomKey{"5", "Digit5", '5', "5"};
+    case WebRemoteKey::DIGIT_6:
+      return DomKey{"6", "Digit6", '6', "6"};
+    case WebRemoteKey::DIGIT_7:
+      return DomKey{"7", "Digit7", '7', "7"};
+    case WebRemoteKey::DIGIT_8:
+      return DomKey{"8", "Digit8", '8', "8"};
+    case WebRemoteKey::DIGIT_9:
+      return DomKey{"9", "Digit9", '9', "9"};
+    case WebRemoteKey::RED:
+      return DomKey{"ColorF0Red", "", 403, nullptr};
+    case WebRemoteKey::GREEN:
+      return DomKey{"ColorF1Green", "", 404, nullptr};
+    case WebRemoteKey::YELLOW:
+      return DomKey{"ColorF2Yellow", "", 405, nullptr};
+    case WebRemoteKey::BLUE:
+      return DomKey{"ColorF3Blue", "", 406, nullptr};
+    case WebRemoteKey::PLAY:
+      return DomKey{"MediaPlay", "", VK_PLAY, nullptr};
+    case WebRemoteKey::PAUSE:
+      return DomKey{"MediaPause", "", VK_PAUSE, nullptr};
+    case WebRemoteKey::PLAY_PAUSE:
+      return DomKey{"MediaPlayPause", "MediaPlayPause", VK_MEDIA_PLAY_PAUSE, nullptr};
+    case WebRemoteKey::STOP:
+      return DomKey{"MediaStop", "MediaStop", VK_MEDIA_STOP, nullptr};
+    case WebRemoteKey::FAST_FORWARD:
+      return DomKey{"MediaFastForward", "", 417, nullptr};
+    case WebRemoteKey::REWIND:
+      return DomKey{"MediaRewind", "", 412, nullptr};
+  }
+  return std::nullopt;
+}
+
 //! The DOM key names of the keys that type nothing, by Windows virtual key
 const char* DomKeyNameOf(int virtualKey)
 {
@@ -1885,6 +1961,18 @@ void CWebBackendWin32::RunScript(WebViewId view, const std::string& script)
 {
   const auto state = m_state;
   state->Post([state, view, script] { state->RunScript(view, script); });
+}
+
+void CWebBackendWin32::SendKey(WebViewId view, WebRemoteKey key, bool down)
+{
+  const std::optional<DomKey> dom = DomKeyOf(key);
+  if (!dom)
+    return;
+  const auto state = m_state;
+  std::wstring parameters =
+      KeyEventParameters(dom->key, dom->code, dom->virtualKey, dom->text ? dom->text : "", down);
+  state->Post([state, view, parameters = std::move(parameters)]
+              { state->SendKey(view, parameters); });
 }
 
 void CWebBackendWin32::AnswerPageRequest(WebViewId view,

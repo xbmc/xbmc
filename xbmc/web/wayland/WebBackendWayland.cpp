@@ -19,6 +19,7 @@
 #include "utils/log.h"
 #include "web/WebChannelBody.h"
 #include "web/WebPageGeometry.h"
+#include "web/WebRemoteKeys.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 #include "windowing/XBMC_events.h"
@@ -496,6 +497,16 @@ void CWebBackendWayland::Navigate(WebViewId view, WebNavigation navigation)
 void CWebBackendWayland::RunScript(WebViewId view, const std::string& script)
 {
   m_channel.RunScript(view, script);
+}
+
+void CWebBackendWayland::SendKey(WebViewId view, WebRemoteKey key, bool down)
+{
+  if (KeyView() != view)
+    return;
+
+  std::unique_lock lock(m_critSection);
+  if (m_started)
+    m_host->KeyboardKey(WebRemoteKeyInputCode(key), down);
 }
 
 void CWebBackendWayland::AnswerPageRequest(WebViewId view,

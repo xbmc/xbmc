@@ -151,6 +151,41 @@ struct WebKey
 };
 
 /*!
+ * A key of a remote control that Kodi sends to a page, see IWebBackend::SendKey().
+ */
+enum class WebRemoteKey
+{
+  LEFT,
+  RIGHT,
+  UP,
+  DOWN,
+  ENTER,
+  BACK,
+  PAGE_UP,
+  PAGE_DOWN,
+  DIGIT_0,
+  DIGIT_1,
+  DIGIT_2,
+  DIGIT_3,
+  DIGIT_4,
+  DIGIT_5,
+  DIGIT_6,
+  DIGIT_7,
+  DIGIT_8,
+  DIGIT_9,
+  RED,
+  GREEN,
+  YELLOW,
+  BLUE,
+  PLAY,
+  PAUSE,
+  PLAY_PAUSE,
+  STOP,
+  FAST_FORWARD,
+  REWIND,
+};
+
+/*!
  * Who gets a key event a view got from the platform before Kodi did.
  */
 enum class WebKeyTarget

@@ -442,6 +442,12 @@ void CWebViewManager::RunScript(WebViewId view, const std::string& script)
     backend->RunScript(view, script);
 }
 
+void CWebViewManager::SendKey(WebViewId view, WebRemoteKey key, bool down)
+{
+  if (const auto backend = Backend())
+    backend->SendKey(view, key, down);
+}
+
 void CWebViewManager::ClearStorage(const std::string& profile)
 {
   std::shared_ptr<IWebBackend> backend;

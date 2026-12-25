@@ -144,6 +144,10 @@ public:
   //! Run a script in the document of the view's main frame.
   virtual void RunScript(WebViewId view, const std::string& script) = 0;
 
+  //! Press or release a key of a remote in the page, as the platform's own key event, which the
+  //! view does not offer to Kodi. A key the platform has no event for is not sent.
+  virtual void SendKey(WebViewId view, WebRemoteKey key, bool down) = 0;
+
   virtual void AnswerPageRequest(WebViewId view,
                                  WebRequestId request,
                                  const std::string& answer) = 0;

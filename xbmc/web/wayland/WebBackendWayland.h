@@ -75,6 +75,7 @@ public:
   void LoadUrl(WebViewId view, const std::string& url) override;
   void Navigate(WebViewId view, WebNavigation navigation) override;
   void RunScript(WebViewId view, const std::string& script) override;
+  void SendKey(WebViewId view, WebRemoteKey key, bool down) override;
   void AnswerPageRequest(WebViewId view, WebRequestId request, const std::string& answer) override;
   void AnswerDocumentRequest(WebViewId view,
                              WebRequestId request,

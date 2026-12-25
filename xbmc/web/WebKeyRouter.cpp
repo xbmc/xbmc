@@ -90,6 +90,15 @@ void CWebKeyRouter::OnKeyHeld()
   m_policy.OnKeyHeld(key);
 }
 
+WebKeyTarget CWebKeyRouter::OnRemoteKey(const WebKey& key)
+{
+  if (m_policy.KodiTakesKeys() || !m_policy.PageWantsKey(key))
+    return WebKeyTarget::KODI;
+
+  CLog::Log(LOGDEBUG, "CWebKeyRouter: remote key {} for the page", key.code);
+  return m_policy.DeliverKey(key, false, true) ? WebKeyTarget::NONE : WebKeyTarget::PAGE;
+}
+
 void CWebKeyRouter::Reset()
 {
   m_pendingKey.reset();
