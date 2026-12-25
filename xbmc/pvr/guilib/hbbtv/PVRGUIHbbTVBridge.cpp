@@ -1193,6 +1193,11 @@ void CPVRGUIHbbTVApplication::SendKeyEvent(int virtualKey, bool down) const
   RunScript(KeyEventScript(virtualKey, down ? "keydown" : "keyup"));
 }
 
+bool CPVRGUIHbbTVApplication::SendKeyInPlaceOf(const WebKey& key, bool down, bool keptPress) const
+{
+  return Views().SendKeyInPlaceOf(View(), key, down, keptPress);
+}
+
 WebKeyTarget CPVRGUIHbbTVApplication::OnViewKey(WebViewId view,
                                                 const WebKey& key,
                                                 bool down,

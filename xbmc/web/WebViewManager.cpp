@@ -830,6 +830,18 @@ void CWebViewManager::SendKey(WebViewId view, WebRemoteKey key, bool down)
     backend->SendKey(view, key, down);
 }
 
+bool CWebViewManager::SendKeyInPlaceOf(WebViewId view, const WebKey& key, bool down, bool keptPress)
+{
+  if (key.keysym.sym != XBMCK_OK)
+    return false;
+
+  if (down || keptPress)
+    SendKey(view, WebRemoteKey::ENTER, true);
+  if (!down)
+    SendKey(view, WebRemoteKey::ENTER, false);
+  return true;
+}
+
 bool CWebViewManager::SetViewMediaPaused(WebViewId view, bool paused)
 {
   const auto backend = Backend();

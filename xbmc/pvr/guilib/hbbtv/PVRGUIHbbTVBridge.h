@@ -112,6 +112,9 @@ public:
   //! Deliver the press or the release of an HbbTV VK_* key to the focused element.
   void SendKeyEvent(int virtualKey, bool down) const;
 
+  //! See CWebViewManager::SendKeyInPlaceOf().
+  bool SendKeyInPlaceOf(const KODI::WEB::WebKey& key, bool down, bool keptPress) const;
+
   //! Offer an action to the application as the key of a remote it stands for, or as pointer
   //! input while its page takes the pointer. True if the application took it.
   bool OnAction(const CAction& action);

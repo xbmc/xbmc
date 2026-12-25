@@ -76,7 +76,9 @@ bool CPVRGUIHbbTVKeyPolicy::KeepsPress(const WebKey& key, bool pageWantsKey) con
 {
   // Select and the keys Kodi maps a long press of: a short press is delivered on release.
   // Holding select shows the remote keys, holding another key runs Kodi's long press action.
-  return (IsSelect(key) && HasRemoteKeysDialog()) ||
+  // The remote's OK the application did not ask for stays Kodi's key, its long press included.
+  const bool select = IsSelect(key) && (pageWantsKey || key.keysym.sym != XBMCK_OK);
+  return (select && HasRemoteKeysDialog()) ||
          (pageWantsKey && CServiceBroker::GetInputManager().HasLongpressMapping(
                               MediaWindowWithInput(), key.keysym));
 }
@@ -93,12 +95,12 @@ void CPVRGUIHbbTVKeyPolicy::OnKeyHeld(const WebKey& key)
 bool CPVRGUIHbbTVKeyPolicy::DeliverKey(const WebKey& key, bool down, bool keptPress)
 {
   // Arrows, Enter and digits carry the same code in the browser and in HbbTV, so the real
-  // event can go through. The other keys only exist as HbbTV codes.
+  // event, Enter's for the remote's OK, can go through. The other keys only exist as HbbTV codes.
   const int virtualKey = VirtualKeyFor(key.keysym.sym);
   if (virtualKey == HBBTV::KEYCODE_ENTER ||
       (virtualKey >= HBBTV::KEYCODE_LEFT && virtualKey <= HBBTV::KEYCODE_DOWN) ||
       (virtualKey >= '0' && virtualKey <= '9'))
-    return false;
+    return m_application.SendKeyInPlaceOf(key, down, keptPress);
 
   if (down || keptPress)
     m_application.SendKeyEvent(virtualKey, true);
@@ -124,8 +126,10 @@ int CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCKey key)
       return HBBTV::KEYCODE_DOWN;
     case XBMCK_RETURN:
     case XBMCK_KP_ENTER:
+    case XBMCK_OK:
       return HBBTV::KEYCODE_ENTER;
     case XBMCK_BACKSPACE:
+    case XBMCK_BROWSER_BACK:
       return HBBTV::KEYCODE_BACK;
     // The letters stand in for the colour keys on a keyboard.
     case XBMCK_RED:

@@ -149,6 +149,9 @@ public:
   void RunScript(WebViewId view, const std::string& script);
   void SendKey(WebViewId view, WebRemoteKey key, bool down);
 
+  //! Send an event of the remote's OK, which pages know as Enter, as Enter; false for other keys.
+  bool SendKeyInPlaceOf(WebViewId view, const WebKey& key, bool down, bool keptPress);
+
   //! Ask the engine to pause or resume the media of the view's page, see
   //! IWebBackend::SetViewMediaPaused(); false without a backend.
   bool SetViewMediaPaused(WebViewId view, bool paused);

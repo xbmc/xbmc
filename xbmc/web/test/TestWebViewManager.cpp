@@ -21,6 +21,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -1612,4 +1613,26 @@ TEST(TestWebStorageProfileKey, DiffersBetweenNamesAndKodiProfiles)
   const std::string otherKey = StorageProfileKey("webapp.test");
   CSpecialProtocol::SetProfilePath(kodiProfile);
   EXPECT_NE(otherKey, key);
+}
+
+TEST_F(TestWebViewManager, SendsTheRemotesOkAsEnterAndLeavesOtherKeysToTheBackend)
+{
+  using SentKeys = std::vector<std::tuple<WebViewId, WebRemoteKey, bool>>;
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  WebKey ok;
+  ok.keysym.sym = XBMCK_OK;
+  WebKey enter;
+  enter.keysym.sym = XBMCK_RETURN;
+
+  EXPECT_FALSE(m_manager.SendKeyInPlaceOf(view, enter, true, false));
+  EXPECT_TRUE(m_manager.SendKeyInPlaceOf(view, ok, true, false));
+  EXPECT_TRUE(m_manager.SendKeyInPlaceOf(view, ok, true, false));
+  EXPECT_TRUE(m_manager.SendKeyInPlaceOf(view, ok, false, false));
+  EXPECT_TRUE(m_manager.SendKeyInPlaceOf(view, ok, false, true));
+
+  EXPECT_EQ(m_backend->m_keys, (SentKeys{{view, WebRemoteKey::ENTER, true},
+                                         {view, WebRemoteKey::ENTER, true},
+                                         {view, WebRemoteKey::ENTER, false},
+                                         {view, WebRemoteKey::ENTER, true},
+                                         {view, WebRemoteKey::ENTER, false}}));
 }

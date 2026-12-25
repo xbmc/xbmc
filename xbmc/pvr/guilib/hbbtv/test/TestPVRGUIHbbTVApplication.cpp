@@ -54,6 +54,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -515,6 +516,64 @@ TEST(TestPVRGUIHbbTVKeyPolicy, MapsKodiKeysToHbbTVCodes)
   EXPECT_EQ(CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCK_g), HBBTV::KEYCODE_GREEN);
   EXPECT_EQ(CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCK_MEDIA_STOP), HBBTV::KEYCODE_STOP);
   EXPECT_EQ(CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCK_F1), 0);
+  EXPECT_EQ(CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCK_OK), HBBTV::KEYCODE_ENTER);
+  EXPECT_EQ(CPVRGUIHbbTVKeyPolicy::VirtualKeyFor(XBMCK_BROWSER_BACK), HBBTV::KEYCODE_BACK);
+}
+
+namespace
+{
+using SentKeys = std::vector<std::tuple<WebViewId, WebRemoteKey, bool>>;
+
+WebKey KeyOf(XBMCKey sym, int code)
+{
+  WebKey key;
+  key.code = code;
+  key.keysym.sym = sym;
+  return key;
+}
+} // unnamed namespace
+
+TEST_F(TestPVRGUIHbbTVApplication, TheRemotesOkReachesThePageAsEnterWhereItAskedForIt)
+{
+  constexpr int KEY_OK_CODE = 352;
+  Open();
+  CPVRGUIHbbTVKeyPolicy policy(*m_application);
+  const WebKey ok = KeyOf(XBMCK_OK, KEY_OK_CODE);
+  EXPECT_FALSE(policy.PageWantsKey(ok));
+  EXPECT_FALSE(policy.KeepsPress(ok, false));
+
+  Request(R"({"method":"Manager.setKeyValue","params":{"value":16}})");
+  EXPECT_TRUE(policy.PageWantsKey(ok));
+  EXPECT_TRUE(policy.DeliverKey(ok, true, false));
+  EXPECT_TRUE(policy.DeliverKey(ok, false, false));
+  EXPECT_TRUE(policy.DeliverKey(ok, false, true));
+
+  EXPECT_EQ(m_backend->m_keys, (SentKeys{{m_view, WebRemoteKey::ENTER, true},
+                                         {m_view, WebRemoteKey::ENTER, false},
+                                         {m_view, WebRemoteKey::ENTER, true},
+                                         {m_view, WebRemoteKey::ENTER, false}}));
+  EXPECT_TRUE(m_backend->m_scripts.empty());
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, TheRemotesBackReachesThePageAsBackWhereItAskedForIt)
+{
+  constexpr int KEY_BACK_CODE = 158;
+  Open();
+  CPVRGUIHbbTVKeyPolicy policy(*m_application);
+  const WebKey back = KeyOf(XBMCK_BROWSER_BACK, KEY_BACK_CODE);
+  EXPECT_FALSE(policy.PageWantsKey(back));
+
+  Request(R"({"method":"Manager.setKeyValue","params":{"value":16}})");
+  EXPECT_TRUE(policy.PageWantsKey(back));
+  EXPECT_TRUE(policy.DeliverKey(back, true, false));
+  EXPECT_TRUE(policy.DeliverKey(back, false, false));
+
+  ASSERT_EQ(m_backend->m_scripts.size(), 2U);
+  EXPECT_NE(m_backend->m_scripts[0].second.find("'keydown'"), std::string::npos);
+  EXPECT_NE(m_backend->m_scripts[0].second.find(std::to_string(HBBTV::KEYCODE_BACK)),
+            std::string::npos);
+  EXPECT_NE(m_backend->m_scripts[1].second.find("'keyup'"), std::string::npos);
+  EXPECT_TRUE(m_backend->m_keys.empty());
 }
 
 TEST_F(TestPVRGUIHbbTVApplication, AnswersAnInvalidRequestWithAnError)

@@ -686,11 +686,10 @@ bool CWebPlayer::DeliverKey(const WebKey& key, bool down, bool keptPress)
     return true;
   }
 
-  if (!IsSelectKey(key.keysym))
-    return false;
-  const std::optional<WebTextField> field = FieldForKeyboard();
+  const std::optional<WebTextField> field =
+      (down || keptPress) && IsSelectKey(key.keysym) ? FieldForKeyboard() : std::nullopt;
   if (!field)
-    return false;
+    return m_manager && m_manager->SendKeyInPlaceOf(m_view, key, down, keptPress);
 
   if (down)
     m_keyboardKey = key.code;
