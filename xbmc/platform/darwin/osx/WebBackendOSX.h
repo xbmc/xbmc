@@ -46,6 +46,7 @@ public:
   void OpenView(WebViewId view, const WebViewSetup& setup) override;
   void CloseView(WebViewId view) override;
   void SetViewVisible(WebViewId view, std::shared_ptr<WINDOWING::IPageLayer> layer) override;
+  void SetViewPointerArea(WebViewId view, const std::optional<CRect>& area) override;
   bool GetViewSize(WebViewId view, float& width, float& height) const override;
   void LoadUrl(WebViewId view, const std::string& url) override;
   void Navigate(WebViewId view, WebNavigation navigation) override;

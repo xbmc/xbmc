@@ -13,6 +13,7 @@
 #include "web/IWebViewOwner.h"
 #include "web/WebTypes.h"
 
+#include <optional>
 #include <string>
 
 class CVideoBuffer;
@@ -35,8 +36,8 @@ public:
 /*!
  * \brief The owner of the web player's view, which may outlive the player by a call in progress.
  *
- * The player publishes where its page is: the view manager asks for it on the render thread, which
- * a call into the player may be waiting for.
+ * The player publishes where its page is and where it takes the pointer: the view manager asks for
+ * them on the render thread, which a call into the player may be waiting for.
  */
 class CWebPlayerViewOwner : public IWebViewOwner
 {
@@ -46,6 +47,7 @@ public:
   //! No call reaches the player once this returned.
   void Detach();
 
+  void SetPointerArea(const std::optional<CRect>& area);
   void SetPageRect(const CRect& rect);
 
   // implementation of IWebViewOwner
@@ -55,6 +57,7 @@ public:
   void OnViewExit(WebViewId view) override;
   WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) override;
   void OnViewKeyHeld(WebViewId view) override;
+  std::optional<CRect> OnViewPointerArea(WebViewId view) override;
   CRect OnViewPageRect(WebViewId view) override;
 
 private:
@@ -63,6 +66,7 @@ private:
   CCriticalSection m_keySection;
   IWebPlayerView* m_player;
   CCriticalSection m_areaSection;
+  std::optional<CRect> m_pointerArea;
   CRect m_pageRect;
 };
 

@@ -11,6 +11,7 @@
 #include "threads/Event.h"
 #include "utils/Geometry.h"
 
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -64,6 +65,20 @@ TEST(TestWebPlayerViewOwner, EndsThePlayWhenThePageAsksToLeave)
   EXPECT_EQ(player.m_ends, std::vector<bool>{false});
 }
 
+TEST(TestWebPlayerViewOwner, TellsThePointerAreaThePlayerPublished)
+{
+  CFakePlayer player;
+  CWebPlayerViewOwner owner(player);
+  const CRect area(0.0f, 0.0f, 1280.0f, 720.0f);
+
+  EXPECT_FALSE(owner.OnViewPointerArea(1).has_value());
+  owner.SetPointerArea(area);
+  EXPECT_EQ(owner.OnViewPointerArea(1), std::optional<CRect>(area));
+  owner.Detach();
+  EXPECT_EQ(owner.OnViewPointerArea(1), std::optional<CRect>(area));
+  EXPECT_EQ(player.m_calls, 0);
+}
+
 TEST(TestWebPlayerViewOwner, TellsWhereThePlayerPublishedThePage)
 {
   CFakePlayer player;
@@ -76,6 +91,25 @@ TEST(TestWebPlayerViewOwner, TellsWhereThePlayerPublishedThePage)
   owner.Detach();
   EXPECT_EQ(owner.OnViewPageRect(1), page);
   EXPECT_EQ(player.m_calls, 0);
+}
+
+// The view manager asks for the area on the render thread, which the player showing its view, as
+// its view was created, may wait for. A regression leaves this test waiting for ever.
+TEST(TestWebPlayerViewOwner, TellsThePointerAreaWhileTheBackendIsInThePlayer)
+{
+  CFakePlayer player;
+  player.m_waitInCreated = true;
+  CWebPlayerViewOwner owner(player);
+  owner.SetPointerArea(CRect(0.0f, 0.0f, 1280.0f, 720.0f));
+
+  std::thread backend([&owner]() { owner.OnViewCreated(1); });
+  player.m_inCall.Wait();
+  const std::optional<CRect> area = owner.OnViewPointerArea(1);
+  player.m_callDone.Set();
+  backend.join();
+
+  EXPECT_TRUE(area.has_value());
+  EXPECT_EQ(player.m_calls, 1);
 }
 
 // Keys come on Kodi's GUI thread, which the player showing its view, as its view was created, may

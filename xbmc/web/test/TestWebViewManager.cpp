@@ -57,10 +57,13 @@ public:
   }
   WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) override
   {
-    return WebKeyTarget::HOLD;
+    return m_keyTarget;
   }
+  std::optional<CRect> OnViewPointerArea(WebViewId view) override { return m_area; }
   CRect OnViewPageRect(WebViewId view) override { return m_pageRect; }
 
+  WebKeyTarget m_keyTarget{WebKeyTarget::HOLD};
+  std::optional<CRect> m_area;
   CRect m_pageRect;
   std::vector<WebViewId> m_created;
   std::vector<WebViewId> m_closed;
@@ -139,8 +142,9 @@ protected:
     return made < m_pageLayers->m_created.size() ? m_pageLayers->m_created[made].lock() : nullptr;
   }
 
+  int m_activity{0};
   std::shared_ptr<CFakePageLayers> m_pageLayers{std::make_shared<CFakePageLayers>()};
-  CWebViewManager m_manager;
+  CWebViewManager m_manager{[this]() { ++m_activity; }};
   CFakeWebBackend* m_backend{nullptr};
   std::shared_ptr<CFakeOwner> m_owner{std::make_shared<CFakeOwner>()};
 };
@@ -345,6 +349,34 @@ TEST_F(TestWebViewManager, HandsThePageAskingToLeaveToTheOwner)
   EXPECT_TRUE(m_backend->m_closed.empty());
 }
 
+TEST_F(TestWebViewManager, TellsTheBackendWhereAShownPageTakesThePointer)
+{
+  const CRect screen(0.0f, 0.0f, 1920.0f, 1080.0f);
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_owner->m_area = screen;
+  m_manager.UpdatePointerAreas();
+  m_manager.SetViewVisible(view, true);
+  m_manager.UpdatePointerAreas();
+
+  m_backend->m_observer->OnViewCreated(view);
+  m_manager.UpdatePointerAreas();
+  m_manager.UpdatePointerAreas();
+  m_owner->m_area.reset();
+  m_manager.UpdatePointerAreas();
+  m_owner->m_area = screen;
+  m_manager.UpdatePointerAreas();
+  m_manager.SetViewVisible(view, false);
+  m_manager.UpdatePointerAreas();
+  m_manager.SetViewVisible(view, true);
+  m_manager.UpdatePointerAreas();
+  m_manager.CloseView(view);
+  m_manager.UpdatePointerAreas();
+
+  const std::vector<std::pair<WebViewId, std::optional<CRect>>> told = {
+      {view, screen}, {view, {}}, {view, screen}, {view, {}}, {view, screen}, {view, {}}};
+  EXPECT_EQ(m_backend->m_pointerAreas, told);
+}
+
 TEST_F(TestWebViewManager, SendsKeysToTheBackend)
 {
   const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
@@ -413,6 +445,18 @@ TEST_F(TestWebViewManager, KnowsTheViewShownLast)
   EXPECT_EQ(m_manager.GetShownView(), second);
   m_manager.CloseView(second);
   EXPECT_EQ(m_manager.GetShownView(), INVALID_WEB_VIEW);
+}
+
+TEST_F(TestWebViewManager, CountsInputAPageTakesAsActivity)
+{
+  const WebViewId view = m_manager.OpenView(WebViewSetup(), m_owner);
+  m_backend->m_observer->OnViewInput(view);
+  m_backend->m_observer->OnViewKey(view, WebKey(), true, false);
+  m_owner->m_keyTarget = WebKeyTarget::KODI;
+  m_backend->m_observer->OnViewKey(view, WebKey(), true, false);
+  m_backend->m_observer->OnViewInput(view + 1);
+
+  EXPECT_EQ(m_activity, 2);
 }
 
 TEST_F(TestWebViewManager, AnswersRequestsWithTheOwnersAnswers)

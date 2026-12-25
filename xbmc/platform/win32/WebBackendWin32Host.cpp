@@ -11,6 +11,7 @@
 #include "filesystem/SpecialProtocol.h"
 #include "input/InputManager.h"
 #include "input/keyboard/XBMC_keyboard.h"
+#include "input/mouse/MouseStat.h"
 #include "utils/log.h"
 #include "windowing/XBMC_events.h"
 #include "windowing/windows/WinSystemWin32.h"
@@ -46,14 +47,24 @@ public:
     return KODI::PLATFORM::WINDOWS::ToW(CSpecialProtocol::TranslatePath(USER_DATA_FOLDER));
   }
 
-  void AttachInput(KODI::KEYBOARD::IKeyboardEventHandler& keyboard) override
+  void AttachInput(KODI::KEYBOARD::IKeyboardEventHandler& keyboard,
+                   KODI::MOUSE::IMouseDriverHandler& mouse) override
   {
     CServiceBroker::GetInputManager().RegisterKeyboardEventHandler(&keyboard);
+    CServiceBroker::GetInputManager().RegisterMouseDriverHandler(&mouse);
   }
 
-  void DetachInput(KODI::KEYBOARD::IKeyboardEventHandler& keyboard) override
+  void DetachInput(KODI::KEYBOARD::IKeyboardEventHandler& keyboard,
+                   KODI::MOUSE::IMouseDriverHandler& mouse) override
   {
+    CServiceBroker::GetInputManager().UnregisterMouseDriverHandler(&mouse);
     CServiceBroker::GetInputManager().UnregisterKeyboardEventHandler(&keyboard);
+  }
+
+  CPoint GetMousePosition() const override
+  {
+    const MousePosition position = CServiceBroker::GetInputManager().GetMousePosition();
+    return CPoint(static_cast<float>(position.x), static_cast<float>(position.y));
   }
 
   void PassKeyToKodi(const XBMC_keysym& keysym) override

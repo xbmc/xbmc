@@ -15,6 +15,7 @@
 #include "web/IWebBackend.h"
 #include "windowing/PageLayer.h"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -50,7 +51,12 @@ class CWebViewManager : public IApplicationComponent,
                         private IRenderLoop
 {
 public:
-  CWebViewManager() = default;
+  CWebViewManager();
+
+  //! \param countActivity counts input a page takes as activity of the user, in place of Kodi's
+  //! idle and screensaver timers
+  explicit CWebViewManager(std::function<void()> countActivity);
+
   ~CWebViewManager() override;
 
   //! Start the backend of this build, if it has one.
@@ -122,6 +128,10 @@ public:
   void RunScript(WebViewId view, const std::string& script);
   void SendKey(WebViewId view, WebRemoteKey key, bool down);
 
+  //! Tell the backend where the pages of the shown views take pointer and touch input, as their
+  //! owners say; done for every frame Kodi renders.
+  void UpdatePointerAreas();
+
   //! Discard the data of a storage profile, see IWebBackend::ClearStorage(). The backend is asked
   //! once none of the profile's views is open; views of the profile opened meanwhile open once it
   //! reported the data gone. The request is kept in Kodi's profile until then, so one made while
@@ -148,10 +158,15 @@ private:
   void OnViewResourceRequest(WebViewId view, WebRequestId request, const std::string& url) override;
   WebKeyTarget OnViewKey(WebViewId view, const WebKey& key, bool down, bool repeat) override;
   void OnViewKeyHeld(WebViewId view) override;
+  void OnViewInput(WebViewId view) override;
   void OnStorageCleared(const std::string& profile) override;
 
   // implementation of IRenderLoop
-  void FrameMove() override { PlacePageLayer(); }
+  void FrameMove() override
+  {
+    PlacePageLayer();
+    UpdatePointerAreas();
+  }
 
   struct ReleasedView
   {
@@ -173,6 +188,7 @@ private:
   bool IsProfileOpen(const std::string& profile) const;
   void ClearReleasedProfile(const std::string& profile);
 
+  const std::function<void()> m_countActivity;
   mutable CCriticalSection m_critSection;
   std::shared_ptr<IWebBackend> m_backend;
   std::shared_ptr<IWebPageLayers> m_pageLayers;
@@ -193,6 +209,9 @@ private:
   std::shared_ptr<WINDOWING::IPageLayer> m_pageLayer;
   //! Where m_pageLayer was placed last, on the render thread
   std::optional<CRect> m_pageRect;
+  std::set<WebViewId> m_createdViews;
+  //! Areas the backend was told, on the render thread only
+  std::map<WebViewId, CRect> m_pointerAreas;
   std::map<WebViewId, WebNavigationState> m_navigation;
 };
 

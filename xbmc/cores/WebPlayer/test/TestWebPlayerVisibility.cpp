@@ -48,7 +48,7 @@ protected:
 
   bool Shown() { return m_backend->m_visible[m_view]; }
 
-  CWebViewManager m_manager;
+  CWebViewManager m_manager{[]() {}};
   CFakeWebBackend* m_backend{nullptr};
   WebViewId m_view{INVALID_WEB_VIEW};
   CWebPlayerVisibility m_visibility{[this](bool shown)

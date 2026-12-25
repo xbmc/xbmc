@@ -21,6 +21,7 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <string>
 
 class CFileItem;
@@ -82,6 +83,8 @@ private:
   void OnKeyHeld(const WebKey& key) override {}
   bool DeliverKey(const WebKey& key, bool down, bool keptPress) override { return false; }
 
+  //! Where the page takes the pointer, in Kodi's GUI coordinates; on the render thread
+  std::optional<CRect> PointerArea() const;
   void Start();
   void PlacePage();
   void UpdateVisibility();

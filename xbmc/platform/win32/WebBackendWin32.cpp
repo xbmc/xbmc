@@ -12,12 +12,14 @@
 #include "input/keyboard/Key.h"
 #include "input/keyboard/XBMC_keyboard.h"
 #include "utils/log.h"
+#include "web/WebPointer.h"
 #include "windowing/PageLayer.h"
 
 #include "platform/win32/CharsetConverter.h"
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
@@ -571,11 +573,14 @@ public:
   void Notify(std::function<void(IWebBackendObserver&)> call);
   WebKeyTarget Key(WebViewId view, const WebKey& key, bool down, bool repeat);
   void KeyHeld(WebViewId view);
+  void ViewInput(WebViewId view);
 
   // Any thread.
   std::string EngineVersion() const;
   WebViewId ShownView() const;
+  std::optional<CRect> PointerArea(WebViewId view) const;
   CSize ViewSize(WebViewId view) const;
+  void SetPointerArea(WebViewId view, const std::optional<CRect>& area);
   void AwaitEngineState();
   void AwaitBrowserExit();
 
@@ -589,6 +594,7 @@ public:
   void Navigate(WebViewId view, WebNavigation navigation);
   void RunScript(WebViewId view, const std::string& script);
   void SendKey(WebViewId view, std::wstring parameters);
+  void SendMouse(WebViewId view, COREWEBVIEW2_MOUSE_EVENT_KIND kind, UINT32 data, const CPoint& at);
   void AnswerPageRequest(WebViewId view, WebRequestId request, const std::string& answer);
   void AnswerDocumentRequest(WebViewId view,
                              WebRequestId request,
@@ -696,6 +702,7 @@ private:
   HANDLE m_browserExited{nullptr};
   std::string m_engineVersion;
   WebViewId m_shownView{INVALID_WEB_VIEW};
+  std::map<WebViewId, CRect> m_pointerAreas;
   std::map<WebViewId, CSize> m_sizes;
 };
 
@@ -867,6 +874,11 @@ void CWebBackendWin32State::KeyHeld(WebViewId view)
     m_observer->OnViewKeyHeld(view);
 }
 
+void CWebBackendWin32State::ViewInput(WebViewId view)
+{
+  Notify([view](IWebBackendObserver& observer) { observer.OnViewInput(view); });
+}
+
 std::string CWebBackendWin32State::EngineVersion() const
 {
   std::unique_lock lock(m_section);
@@ -879,11 +891,29 @@ WebViewId CWebBackendWin32State::ShownView() const
   return m_engine == EngineState::READY ? m_shownView : INVALID_WEB_VIEW;
 }
 
+std::optional<CRect> CWebBackendWin32State::PointerArea(WebViewId view) const
+{
+  std::unique_lock lock(m_section);
+  const auto it = m_pointerAreas.find(view);
+  if (it == m_pointerAreas.end())
+    return std::nullopt;
+  return it->second;
+}
+
 CSize CWebBackendWin32State::ViewSize(WebViewId view) const
 {
   std::unique_lock lock(m_section);
   const auto it = m_sizes.find(view);
   return it != m_sizes.end() ? it->second : CSize();
+}
+
+void CWebBackendWin32State::SetPointerArea(WebViewId view, const std::optional<CRect>& area)
+{
+  std::unique_lock lock(m_section);
+  if (area)
+    m_pointerAreas[view] = *area;
+  else
+    m_pointerAreas.erase(view);
 }
 
 void CWebBackendWin32State::SetEngineState(EngineState state)
@@ -1520,6 +1550,7 @@ void CWebBackendWin32State::ForgetView(WebViewId view)
   std::erase(m_waitingViews, view);
   std::unique_lock lock(m_section);
   m_sizes.erase(view);
+  m_pointerAreas.erase(view);
   if (m_shownView == view)
     m_shownView = INVALID_WEB_VIEW;
 }
@@ -1683,6 +1714,19 @@ void CWebBackendWin32State::SendNextKey(WebViewId view)
           .Get());
   if (FAILED(result))
     opened.keySending = false;
+}
+
+void CWebBackendWin32State::SendMouse(WebViewId view,
+                                      COREWEBVIEW2_MOUSE_EVENT_KIND kind,
+                                      UINT32 data,
+                                      const CPoint& at)
+{
+  const auto it = m_views.find(view);
+  if (it == m_views.end() || !it->second.composition)
+    return;
+  const POINT point = {static_cast<LONG>(std::lround(at.x)), static_cast<LONG>(std::lround(at.y))};
+  it->second.composition->SendMouseInput(kind, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE, data,
+                                         point);
 }
 
 void CWebBackendWin32State::AnswerPageRequest(WebViewId view,
@@ -1861,13 +1905,13 @@ bool CWebBackendWin32::Start(IWebBackendObserver& observer)
 {
   if (!m_state->StartThreads(observer))
     return false;
-  m_state->Host().AttachInput(*this);
+  m_state->Host().AttachInput(*this, *this);
   return true;
 }
 
 void CWebBackendWin32::Stop()
 {
-  m_state->Host().DetachInput(*this);
+  m_state->Host().DetachInput(*this, *this);
   StopEngine();
   m_state->StopThreads();
 }
@@ -1877,6 +1921,7 @@ bool CWebBackendWin32::HasCapability(WebCapability capability) const
   switch (capability)
   {
     case WebCapability::STORAGE_PROFILES:
+    case WebCapability::INPUT_FROM_KODI:
       return true;
   }
   return false;
@@ -1928,6 +1973,11 @@ void CWebBackendWin32::SetViewVisible(WebViewId view, std::shared_ptr<WINDOWING:
 {
   const auto state = m_state;
   state->Post([state, view, layer] { state->ShowView(view, layer); });
+}
+
+void CWebBackendWin32::SetViewPointerArea(WebViewId view, const std::optional<CRect>& area)
+{
+  m_state->SetPointerArea(view, area);
 }
 
 // Kodi places the page again whenever its window changes size.
@@ -2069,4 +2119,93 @@ bool CWebBackendWin32::OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& ke
       return false;
   }
   return false;
+}
+
+bool CWebBackendWin32::OnPosition(int x, int y)
+{
+  const WebViewId view = m_state->ShownView();
+  const std::optional<CRect> area = m_state->PointerArea(view);
+  if (view == INVALID_WEB_VIEW || !area)
+    return false;
+  const CSize size = m_state->ViewSize(view);
+  const WebViewPoint point = WebViewPointAt(*area, size.Width(), size.Height(),
+                                            CPoint(static_cast<float>(x), static_cast<float>(y)));
+  const COREWEBVIEW2_MOUSE_EVENT_KIND kind =
+      point.inside ? COREWEBVIEW2_MOUSE_EVENT_KIND_MOVE : COREWEBVIEW2_MOUSE_EVENT_KIND_LEAVE;
+  const auto state = m_state;
+  state->Post([state, view, kind, point] { state->SendMouse(view, kind, 0, point.point); });
+  // Kodi draws the pointer, so the motion goes on to it
+  return false;
+}
+
+bool CWebBackendWin32::OnButtonPress(MOUSE::BUTTON_ID button)
+{
+  const WebViewId view = m_state->ShownView();
+  const std::optional<CRect> area = m_state->PointerArea(view);
+  if (view == INVALID_WEB_VIEW || !area)
+    return false;
+  const CSize size = m_state->ViewSize(view);
+  const WebViewPoint point =
+      WebViewPointAt(*area, size.Width(), size.Height(), m_state->Host().GetMousePosition());
+  m_state->ViewInput(view);
+  // a press beside the page in its area of the screen is the page's and goes nowhere
+  if (!point.inside)
+    return true;
+
+  COREWEBVIEW2_MOUSE_EVENT_KIND kind;
+  UINT32 data = 0;
+  switch (button)
+  {
+    case MOUSE::BUTTON_ID::LEFT:
+      kind = COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_DOWN;
+      break;
+    case MOUSE::BUTTON_ID::RIGHT:
+      kind = COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_DOWN;
+      break;
+    case MOUSE::BUTTON_ID::MIDDLE:
+      kind = COREWEBVIEW2_MOUSE_EVENT_KIND_MIDDLE_BUTTON_DOWN;
+      break;
+    case MOUSE::BUTTON_ID::WHEEL_UP:
+      kind = COREWEBVIEW2_MOUSE_EVENT_KIND_WHEEL;
+      data = WHEEL_DELTA;
+      break;
+    case MOUSE::BUTTON_ID::WHEEL_DOWN:
+      kind = COREWEBVIEW2_MOUSE_EVENT_KIND_WHEEL;
+      data = static_cast<UINT32>(-WHEEL_DELTA);
+      break;
+    default:
+      return false;
+  }
+  const auto state = m_state;
+  state->Post([state, view, kind, data, point]
+              { state->SendMouse(view, kind, data, point.point); });
+  return true;
+}
+
+void CWebBackendWin32::OnButtonRelease(MOUSE::BUTTON_ID button)
+{
+  COREWEBVIEW2_MOUSE_EVENT_KIND kind;
+  switch (button)
+  {
+    case MOUSE::BUTTON_ID::LEFT:
+      kind = COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_UP;
+      break;
+    case MOUSE::BUTTON_ID::RIGHT:
+      kind = COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_UP;
+      break;
+    case MOUSE::BUTTON_ID::MIDDLE:
+      kind = COREWEBVIEW2_MOUSE_EVENT_KIND_MIDDLE_BUTTON_UP;
+      break;
+    default:
+      return;
+  }
+  const WebViewId view = m_state->ShownView();
+  const std::optional<CRect> area = m_state->PointerArea(view);
+  if (view == INVALID_WEB_VIEW || !area)
+    return;
+  const CSize size = m_state->ViewSize(view);
+  const WebViewPoint point =
+      WebViewPointAt(*area, size.Width(), size.Height(), m_state->Host().GetMousePosition());
+  const auto state = m_state;
+  state->Post([state, view, kind, point] { state->SendMouse(view, kind, 0, point.point); });
 }

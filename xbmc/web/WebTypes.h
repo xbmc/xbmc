@@ -40,6 +40,10 @@ enum class WebPlacement
 enum class WebCapability
 {
   STORAGE_PROFILES, //!< views of different storage profiles share no cookies or storage
+  //! Kodi takes the pointer and touch input and the backend passes it to the page in the area of
+  //! the shown view, see IWebBackend::SetViewPointerArea(); elsewhere the platform hands its input
+  //! to the page itself
+  INPUT_FROM_KODI,
 };
 
 /*!

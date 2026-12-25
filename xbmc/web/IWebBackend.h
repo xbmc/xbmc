@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "utils/Geometry.h"
 #include "web/WebTypes.h"
 #include "windowing/PageLayer.h"
 
@@ -71,6 +72,9 @@ public:
   //! The key kept for WebKeyTarget::HOLD is still down after KODI::KEYBOARD::KEY_HOLD_TRESHOLD.
   virtual void OnViewKeyHeld(WebViewId view) = 0;
 
+  //! The page of the view took input of the user that Kodi does not get, such as a touch.
+  virtual void OnViewInput(WebViewId view) = 0;
+
   //! The storage of the profile is discarded, see IWebBackend::ClearStorage().
   virtual void OnStorageCleared(const std::string& profile) = 0;
 };
@@ -127,6 +131,14 @@ public:
    * closes; one view at a time is shown.
    */
   virtual void SetViewVisible(WebViewId view, std::shared_ptr<WINDOWING::IPageLayer> layer) = 0;
+
+  /*!
+   * \brief Where the page of the view takes pointer and touch input, in Kodi's GUI coordinates;
+   * nothing for Kodi to take them, as for a new view. A backend with WebCapability::INPUT_FROM_KODI
+   * takes Kodi's input in the area of the shown view; elsewhere the platform hands the input to the
+   * page while there is an area, and to Kodi otherwise.
+   */
+  virtual void SetViewPointerArea(WebViewId view, const std::optional<CRect>& area) = 0;
 
   //! Where the page layer shows the page of the shown view, in screen pixels; a backend whose
   //! engine draws into buffers of its own has the view's drawn at a size for it.

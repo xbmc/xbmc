@@ -95,6 +95,7 @@ public:
     return WebKeyTarget::HOLD;
   }
   void OnViewKeyHeld(WebViewId view) override { m_calls.push_back(fmt::format("held {}", view)); }
+  void OnViewInput(WebViewId view) override {}
   void OnStorageCleared(const std::string& profile) override
   {
     m_calls.push_back(fmt::format("cleared {}", profile));

@@ -22,6 +22,12 @@ void CWebPlayerViewOwner::Detach()
   m_player = nullptr;
 }
 
+void CWebPlayerViewOwner::SetPointerArea(const std::optional<CRect>& area)
+{
+  std::unique_lock lock(m_areaSection);
+  m_pointerArea = area;
+}
+
 void CWebPlayerViewOwner::SetPageRect(const CRect& rect)
 {
   std::unique_lock lock(m_areaSection);
@@ -71,6 +77,12 @@ void CWebPlayerViewOwner::OnViewKeyHeld(WebViewId view)
   std::unique_lock lock(m_keySection);
   if (m_player)
     m_player->OnViewKeyHeld();
+}
+
+std::optional<CRect> CWebPlayerViewOwner::OnViewPointerArea(WebViewId view)
+{
+  std::unique_lock lock(m_areaSection);
+  return m_pointerArea;
 }
 
 CRect CWebPlayerViewOwner::OnViewPageRect(WebViewId view)

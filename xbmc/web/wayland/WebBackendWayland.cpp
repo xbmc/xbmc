@@ -9,11 +9,15 @@
 #include "WebBackendWayland.h"
 
 #include "ServiceBroker.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPowerHandling.h"
 #include "filesystem/SpecialProtocol.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "input/InputManager.h"
 #include "input/keyboard/Key.h"
+#include "input/mouse/MouseTypes.h"
+#include "input/touch/generic/GenericTouchInputHandler.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/log.h"
@@ -44,6 +48,7 @@
 #include <tuple>
 #include <utility>
 
+#include <linux/input-event-codes.h>
 #include <sys/stat.h>
 #include <xf86drm.h>
 
@@ -61,6 +66,37 @@ constexpr const char* CACHE_DIRECTORY = "special://temp/webcache";
 // keys pressed with these are shortcuts of Kodi rather than keys of a remote
 constexpr int COMBINATION_MODIFIERS =
     XBMCKMOD_CTRL | XBMCKMOD_ALT | XBMCKMOD_SHIFT | XBMCKMOD_META | XBMCKMOD_SUPER;
+
+// one step of a mouse wheel, by the definition of wl_pointer.axis_value120
+constexpr int32_t WHEEL_STEP_VALUE120 = 120;
+
+std::optional<uint32_t> EvdevButton(KODI::MOUSE::BUTTON_ID button)
+{
+  using KODI::MOUSE::BUTTON_ID;
+  switch (button)
+  {
+    case BUTTON_ID::LEFT:
+      return BTN_LEFT;
+    case BUTTON_ID::RIGHT:
+      return BTN_RIGHT;
+    case BUTTON_ID::MIDDLE:
+      return BTN_MIDDLE;
+    case BUTTON_ID::BUTTON4:
+      return BTN_SIDE;
+    case BUTTON_ID::BUTTON5:
+      return BTN_EXTRA;
+    default:
+      return {};
+  }
+}
+
+// Kodi shows its screensaver or turned the display off; input wakes it through Kodi
+bool DisplayAsleep()
+{
+  const auto appPower =
+      CServiceBroker::GetAppComponents().GetComponent<CApplicationPowerHandling>();
+  return appPower->IsDPMSActive() || appPower->IsInScreenSaver();
+}
 
 KODI::WINDOWING::PageBuffer PageBufferOf(std::shared_ptr<CWaylandBuffer> buffer)
 {
@@ -206,8 +242,11 @@ bool CWebBackendWayland::Start(IWebBackendObserver& observer)
     return false;
   }
 
+  CServiceBroker::GetWinSystem()->RegisterRenderLoop(this);
   CServiceBroker::GetWinSystem()->Register(this);
   CServiceBroker::GetInputManager().RegisterKeyboardEventHandler(this);
+  CServiceBroker::GetInputManager().RegisterMouseDriverHandler(this);
+  CGenericTouchInputHandler::GetInstance().RegisterEventHandler(this);
 
   std::unique_lock lock(m_critSection);
   m_started = true;
@@ -220,7 +259,10 @@ void CWebBackendWayland::Stop()
   if (!EndStarted())
     return;
 
+  CGenericTouchInputHandler::GetInstance().UnregisterEventHandler(this);
+  CServiceBroker::GetInputManager().UnregisterMouseDriverHandler(this);
   CServiceBroker::GetInputManager().UnregisterKeyboardEventHandler(this);
+  CServiceBroker::GetWinSystem()->UnregisterRenderLoop(this);
   CServiceBroker::GetWinSystem()->Unregister(this);
   m_host->Stop();
   StopTasks();
@@ -243,6 +285,7 @@ bool CWebBackendWayland::EndStarted()
   m_views.clear();
   m_nextViews.clear();
   m_startAfterEnd = false;
+  m_pointerAreas.clear();
   layer = SetShownView(INVALID_WEB_VIEW);
   m_engineChanged.notifyAll();
   return true;
@@ -253,6 +296,7 @@ bool CWebBackendWayland::HasCapability(WebCapability capability) const
   switch (capability)
   {
     case WebCapability::STORAGE_PROFILES:
+    case WebCapability::INPUT_FROM_KODI:
       return true;
   }
   return false;
@@ -402,6 +446,37 @@ void CWebBackendWayland::SetViewVisible(WebViewId view,
           if (const auto running = host.lock())
             running->FrameDone();
         });
+}
+
+void CWebBackendWayland::SetViewPointerArea(WebViewId view, const std::optional<CRect>& area)
+{
+  {
+    std::unique_lock lock(m_critSection);
+    if (area)
+    {
+      if (!m_views.contains(view))
+        return;
+      CLog::LogF(LOGDEBUG, "view {} takes the pointer in {}x{}+{}+{}", view, area->Width(),
+                 area->Height(), area->x1, area->y1);
+      m_pointerAreas[view] = *area;
+      return;
+    }
+    if (m_pointerAreas.erase(view) == 0)
+      return;
+    CLog::LogF(LOGDEBUG, "view {} leaves the pointer to Kodi", view);
+  }
+
+  // Kodi takes the pointer back: the page sees its buttons released and its touch cancelled.
+  if (m_pointerView == view)
+    LeavePage();
+
+  std::unique_lock touchLock(m_touchSection);
+  if (m_touchView != view || m_touchPoints.empty() || m_touchCancelled)
+    return;
+  m_touchCancelled = true;
+  std::unique_lock lock(m_critSection);
+  if (m_started)
+    m_host->TouchCancel();
 }
 
 // The engine lays a page out at its surface's size, so the page shows evenly scaled and keeps its
@@ -590,6 +665,7 @@ void CWebBackendWayland::ForgetView(WebViewId view)
   m_views.erase(view);
   m_viewports.erase(view);
   m_viewSizes.erase(view);
+  m_pointerAreas.erase(view);
   if (m_shownView != view)
     return;
 
@@ -660,6 +736,11 @@ void CWebBackendWayland::OnViewKeyHeld(WebViewId view)
   m_observer->OnViewKeyHeld(view);
 }
 
+void CWebBackendWayland::OnViewInput(WebViewId view)
+{
+  m_observer->OnViewInput(view);
+}
+
 void CWebBackendWayland::OnStorageCleared(const std::string& profile)
 {
   {
@@ -683,6 +764,9 @@ bool CWebBackendWayland::OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& 
   }
   if (view == INVALID_WEB_VIEW)
     return false;
+  // Kodi wakes a sleeping display with the press, which then does nothing else.
+  if (pressed && !m_viewKeys.contains(keysym.scancode) && DisplayAsleep())
+    return false;
   if (!pressed && m_viewKeys.erase(keysym.scancode) == 0)
     return false;
   const bool repeat = pressed && !m_viewKeys.insert(keysym.scancode).second;
@@ -704,7 +788,8 @@ bool CWebBackendWayland::OnKeyboardEvent(const XBMC_keysym& keysym, const CKey& 
   webKey.keysym = keysym;
   webKey.combination = (keysym.mod & COMBINATION_MODIFIERS) != 0;
 
-  switch (m_observer->OnViewKey(view, webKey, pressed, repeat))
+  const WebKeyTarget target = m_observer->OnViewKey(view, webKey, pressed, repeat);
+  switch (target)
   {
     case WebKeyTarget::HOLD:
       m_keptKey = keysym;
@@ -744,6 +829,190 @@ void CWebBackendWayland::PassKeyToKodi(const XBMC_keysym& keysym)
   m_passingToKodi = true;
   CServiceBroker::GetInputManager().OnEvent(event);
   m_passingToKodi = false;
+}
+
+CWebBackendWayland::PointerTarget CWebBackendWayland::PointerAt(float x, float y) const
+{
+  std::unique_lock lock(m_critSection);
+  PointerTarget target;
+  if (m_engine != EngineState::READY)
+    return target;
+
+  const auto view = m_views.find(m_shownView);
+  const auto area = m_pointerAreas.find(m_shownView);
+  if (view == m_views.end() || !view->second || !m_mappedViews.contains(m_shownView) ||
+      area == m_pointerAreas.end())
+    return target;
+
+  const CSize size = ViewSize(m_shownView);
+  target.view = m_shownView;
+  target.point = WebViewPointAt(area->second, size.Width(), size.Height(), CPoint(x, y));
+  return target;
+}
+
+bool CWebBackendWayland::OnPosition(int x, int y)
+{
+  const PointerTarget target = PointerAt(static_cast<float>(x), static_cast<float>(y));
+  if (!target.point.inside || target.view != m_pointerView)
+    LeavePage();
+  if (!target.point.inside || DisplayAsleep())
+    return false;
+
+  m_pointerView = target.view;
+  std::unique_lock lock(m_critSection);
+  if (m_started)
+    m_host->PointerMotion(static_cast<int32_t>(std::lround(target.point.point.x)),
+                          static_cast<int32_t>(std::lround(target.point.point.y)));
+  // Kodi draws the pointer, so the motion goes on to it.
+  return false;
+}
+
+bool CWebBackendWayland::OnButtonPress(MOUSE::BUTTON_ID button)
+{
+  const MousePosition position = CServiceBroker::GetInputManager().GetMousePosition();
+  const PointerTarget target =
+      PointerAt(static_cast<float>(position.x), static_cast<float>(position.y));
+  if (target.view == INVALID_WEB_VIEW || DisplayAsleep())
+    return false;
+
+  m_observer->OnViewInput(target.view);
+  // A press beside the page in its area of the screen is the page's and goes nowhere.
+  if (!target.point.inside)
+    return true;
+  if (m_pointerView != target.view)
+    OnPosition(position.x, position.y);
+
+  std::unique_lock lock(m_critSection);
+  if (!m_started)
+    return true;
+
+  switch (button)
+  {
+    case MOUSE::BUTTON_ID::WHEEL_UP:
+      m_host->PointerAxis(-WHEEL_STEP_VALUE120);
+      return true;
+    case MOUSE::BUTTON_ID::WHEEL_DOWN:
+      m_host->PointerAxis(WHEEL_STEP_VALUE120);
+      return true;
+    default:
+      break;
+  }
+
+  const std::optional<uint32_t> code = EvdevButton(button);
+  if (!code)
+    return false;
+  m_pressedButtons.insert(*code);
+  m_host->PointerButton(*code, true);
+  return true;
+}
+
+void CWebBackendWayland::OnButtonRelease(MOUSE::BUTTON_ID button)
+{
+  const std::optional<uint32_t> code = EvdevButton(button);
+  if (!code || m_pressedButtons.erase(*code) == 0)
+    return;
+
+  std::unique_lock lock(m_critSection);
+  if (m_started)
+    m_host->PointerButton(*code, false);
+}
+
+void CWebBackendWayland::LeavePage()
+{
+  if (std::exchange(m_pointerView, INVALID_WEB_VIEW) == INVALID_WEB_VIEW)
+    return;
+
+  const std::set<uint32_t> pressed = std::exchange(m_pressedButtons, {});
+  std::unique_lock lock(m_critSection);
+  if (!m_started)
+    return;
+  for (const uint32_t code : pressed)
+    m_host->PointerButton(code, false);
+  m_host->PointerLeave();
+}
+
+bool CWebBackendWayland::OnTouchEvent(
+    TouchInput event, float x, float y, int64_t time, int32_t pointer)
+{
+  const PointerTarget target = PointerAt(x, y);
+  const auto surfaceX = static_cast<int32_t>(std::lround(target.point.point.x));
+  const auto surfaceY = static_cast<int32_t>(std::lround(target.point.point.y));
+
+  std::unique_lock touchLock(m_touchSection);
+  switch (event)
+  {
+    case TouchInputDown:
+      if (m_touchPoints.empty() && m_droppedTouches.empty())
+      {
+        // Kodi wakes a sleeping display with the touch.
+        if (target.view == INVALID_WEB_VIEW || m_displayAsleep)
+          return false;
+        m_touchView = target.view;
+        m_touchCancelled = false;
+      }
+      if (!target.point.inside || target.view != m_touchView)
+      {
+        m_droppedTouches.insert(pointer);
+        return true;
+      }
+      m_touchPoints.insert(pointer);
+      if (m_touchCancelled)
+        return true;
+      break;
+    case TouchInputMove:
+      if (m_droppedTouches.contains(pointer))
+        return true;
+      if (!m_touchPoints.contains(pointer))
+        return false;
+      if (m_touchCancelled)
+        return true;
+      break;
+    case TouchInputUp:
+      if (m_droppedTouches.erase(pointer) > 0)
+        return true;
+      if (m_touchPoints.erase(pointer) == 0)
+        return false;
+      if (m_touchCancelled)
+        return true;
+      break;
+    case TouchInputAbort:
+    {
+      const bool had = !m_touchPoints.empty() || !m_droppedTouches.empty();
+      m_droppedTouches.clear();
+      if (m_touchPoints.empty())
+        return had;
+      m_touchPoints.clear();
+      if (m_touchCancelled)
+        return true;
+      m_touchCancelled = true;
+      break;
+    }
+    default:
+      return false;
+  }
+
+  m_touchActivity = m_touchView;
+  std::unique_lock lock(m_critSection);
+  if (!m_started)
+    return true;
+
+  switch (event)
+  {
+    case TouchInputDown:
+      m_host->TouchDown(pointer, surfaceX, surfaceY);
+      break;
+    case TouchInputMove:
+      m_host->TouchMotion(pointer, surfaceX, surfaceY);
+      break;
+    case TouchInputUp:
+      m_host->TouchUp(pointer);
+      break;
+    default:
+      m_host->TouchCancel();
+      return true;
+  }
+  m_host->TouchFrame();
+  return true;
 }
 
 void CWebBackendWayland::Send(const WebChannelMessage& message)
@@ -827,6 +1096,14 @@ void CWebBackendWayland::ShowCurrentBuffer(WebViewId view)
     return;
   buffer->Lock();
   layer->SetBuffer(PageBufferOf(std::move(buffer)));
+}
+
+void CWebBackendWayland::FrameMove()
+{
+  m_displayAsleep = DisplayAsleep();
+  const WebViewId touched = m_touchActivity.exchange(INVALID_WEB_VIEW);
+  if (touched != INVALID_WEB_VIEW)
+    m_observer->OnViewInput(touched);
 }
 
 void CWebBackendWayland::OnClientExited(pid_t pid, int status)
