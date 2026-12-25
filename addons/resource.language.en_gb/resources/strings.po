@@ -26220,7 +26220,13 @@ msgctxt "#40248"
 msgid "Let HbbTV applications play protected video through the DRM of the system, such as Widevine. Off offers them no DRM, and protected video of a broadcaster does not play."
 msgstr ""
 
-#empty strings from id 40249 to 40250
+#. Help for the setting Allow software decoding of HbbTV applications
+#: system/settings/settings.xml
+msgctxt "#40249"
+msgid "Let HbbTV applications play video that only a software decoder can decode. Off offers them only the codecs the hardware decodes; on most devices software decoding cannot keep up with high definition video. An application that a web app names follows the setting of the web app where that one is not As for HbbTV. Video that a DRM module such as Widevine decodes itself is not affected."
+msgstr ""
+
+#empty strings from id 40250 to 40250
 
 #. Progress text while a web app waits for a content filter list to download
 #: xbmc/cores/WebPlayer/WebPlayer.cpp
@@ -26291,6 +26297,7 @@ msgid "How the app plays video."
 msgstr ""
 
 #. Label of the setting that lets web pages play video decoded in software
+#: system/settings/settings.xml
 #: system/settings/webapp.xml
 msgctxt "#40263"
 msgid "Allow software decoding"
@@ -26357,7 +26364,17 @@ msgctxt "#40273"
 msgid "List {0:d} of {1:d}"
 msgstr ""
 
-#empty strings from id 40274 to 40275
+#. Help for the setting Allow software decoding of a web app whose pages are HbbTV applications
+#: system/settings/webapp.xml
+msgctxt "#40274"
+msgid "Let the app play video that only a software decoder can decode. As for HbbTV follows the setting of HbbTV applications in the PVR playback settings; Enabled and Disabled decide for this app whichever way that one is set. Off offers the app only the codecs the hardware decodes; on most devices software decoding cannot keep up with high definition video. Video that a DRM module such as Widevine decodes itself is not affected."
+msgstr ""
+
+#. Value of the setting Allow software decoding of a web app whose pages are HbbTV applications
+#: system/settings/webapp.xml
+msgctxt "#40275"
+msgid "As for HbbTV"
+msgstr ""
 
 #. Web OSD button going back in the page's history
 #: addons/skin.estuary/xml/DialogWebOSD.xml

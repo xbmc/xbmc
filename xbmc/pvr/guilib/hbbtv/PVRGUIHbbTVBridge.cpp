@@ -695,6 +695,7 @@ WebViewSetup CPVRGUIHbbTVApplication::Setup(const std::string& storageProfile,
   setup.pageRequestPrompt = BRIDGE_PROMPT;
   setup.ownedSchemes.emplace_back(ORB_SCHEME);
   setup.documentRequests = true;
+  setup.softwareVideoDecoding = webApp.softwareVideoDecoding;
 
   std::unique_lock lock(m_critSection);
   m_userAgent = setup.userAgent;

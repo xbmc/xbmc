@@ -35,9 +35,21 @@ constexpr const char* SETTING_ENCRYPTED_MEDIA = "encryptedmedia";
 //! whether the red button hides the app as on a television
 constexpr const char* SETTING_RED_BUTTON_HIDES = "redbuttonhides";
 
-//! \brief The setting of every web app, whether its pages may play video only a software decoder
-//! handles
+//! \brief The setting of a web app whose pages are not HbbTV applications, whether its pages may
+//! play video only a software decoder handles
 constexpr const char* SETTING_SOFTWARE_VIDEO_DECODING = "softwarevideodecoding";
+
+//! \brief The same for a web app whose pages are HbbTV applications, see
+//! WebAppSoftwareDecoding: as for every HbbTV application, or decided for the app
+constexpr const char* SETTING_HBBTV_SOFTWARE_VIDEO_DECODING = "hbbtvsoftwarevideodecoding";
+
+//! \brief The values of SETTING_HBBTV_SOFTWARE_VIDEO_DECODING
+enum class WebAppSoftwareDecoding
+{
+  AS_FOR_HBBTV = 0, //!< the PVR setting of HbbTV applications decides
+  ALLOWED = 1,
+  NOT_ALLOWED = 2,
+};
 
 //! \brief The setting of every web app, the uplink its connections leave through, see
 //! WebViewSetup::uplink

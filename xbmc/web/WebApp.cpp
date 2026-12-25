@@ -16,6 +16,8 @@
 #include "addons/addoninfo/AddonType.h"
 #include "application/ApplicationComponents.h"
 #include "filesystem/File.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
@@ -126,6 +128,30 @@ std::string WithQueryParameter(const std::string& url, const std::string& parame
   if (fragment != std::string::npos)
     result += url.substr(fragment);
   return result;
+}
+
+// An HbbTV application is the same however it starts, so an app of HbbTV pages follows the PVR
+// setting of every HbbTV application unless the user decided for the app.
+bool SoftwareVideoDecoding(ADDON::CAddon& webapp, const ADDON::CAddonType& type)
+{
+  if (!WebAppIsHbbTVApplication(type))
+  {
+    bool allowed = false;
+    return webapp.GetSettingBool(SETTING_SOFTWARE_VIDEO_DECODING, allowed) && allowed;
+  }
+
+  int choice = static_cast<int>(WebAppSoftwareDecoding::AS_FOR_HBBTV);
+  webapp.GetSettingInt(SETTING_HBBTV_SOFTWARE_VIDEO_DECODING, choice);
+  switch (static_cast<WebAppSoftwareDecoding>(choice))
+  {
+    case WebAppSoftwareDecoding::ALLOWED:
+      return true;
+    case WebAppSoftwareDecoding::NOT_ALLOWED:
+      return false;
+    default:
+      return CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_PVRPLAYBACK_HBBTVSOFTWAREVIDEODECODING);
+  }
 }
 } // namespace
 
@@ -298,9 +324,7 @@ bool WebAppViewSetup(ADDON::CAddon& webapp, WebViewSetup& setup, std::string& fa
   bool allowed = false;
   setup.encryptedMedia = !WebAppEncryptedMediaOptional(*type) ||
                          (webapp.GetSettingBool(SETTING_ENCRYPTED_MEDIA, allowed) && allowed);
-  bool softwareDecoding = false;
-  setup.softwareVideoDecoding =
-      webapp.GetSettingBool(SETTING_SOFTWARE_VIDEO_DECODING, softwareDecoding) && softwareDecoding;
+  setup.softwareVideoDecoding = SoftwareVideoDecoding(webapp, *type);
 
   const std::string identity = webapp.GetSetting("identity");
   setup.userAgent = identity == "custom" ? webapp.GetSetting("useragent")

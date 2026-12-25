@@ -23,6 +23,8 @@
 #include "pvr/hbbtv/PVRHbbTV.h"
 #include "pvr/hbbtv/PVRHbbTVKeys.h"
 #include "resources/ResourcesComponent.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 #include "utils/JSONVariantParser.h"
 #include "utils/JSONVariantWriter.h"
 #include "utils/StringUtils.h"
@@ -253,6 +255,16 @@ TEST_F(TestPVRGUIHbbTVApplication, AWebAppOfThePageThatNamesNoneKeepsTheHbbTVDef
   EXPECT_TRUE(StringUtils::StartsWith(setup.userAgent, "HbbTV/1.6.1 ("));
   EXPECT_EQ(setup.viewportWidth, 1280U);
   EXPECT_EQ(setup.viewportHeight, 720U);
+  EXPECT_FALSE(setup.softwareVideoDecoding);
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, AWebAppOfThePageMayAllowSoftwareVideoDecoding)
+{
+  WebViewSetup webApp;
+  webApp.softwareVideoDecoding = true;
+  m_view = Views().OpenView(m_application->Setup("hbbtv.00000011", webApp), m_application);
+
+  EXPECT_TRUE(m_backend->m_opened[m_view].softwareVideoDecoding);
 }
 
 // A 1440x1080 viewport is a 4:3 page, which Kodi's view settings put at 160,0 960x720
@@ -798,6 +810,22 @@ TEST_F(TestPVRGUIHbbTVApplication, TheNextApplicationExpectsTheKeySystemsOfTheLa
   const WebViewId second = hbbtv.GetApplicationView();
   EXPECT_TRUE(StringUtils::StartsWith(m_backend->m_opened[second].userAgent, "HbbTV/1.6.1 (+DRM;"));
   hbbtv.CloseApplication();
+}
+
+TEST_F(TestPVRGUIHbbTVApplication, WithoutAWebAppThePVRSettingAllowsSoftwareDecoding)
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  CPVRHbbTV hbbtv;
+  ASSERT_TRUE(hbbtv.LaunchApplication(APP_URL));
+  EXPECT_FALSE(m_backend->m_opened[hbbtv.GetApplicationView()].softwareVideoDecoding);
+
+  ASSERT_TRUE(settings->SetBool(CSettings::SETTING_PVRPLAYBACK_HBBTVSOFTWAREVIDEODECODING, true));
+  const bool launched = hbbtv.LaunchApplication(APP_URL);
+  const bool allowed = m_backend->m_opened[hbbtv.GetApplicationView()].softwareVideoDecoding;
+  settings->SetBool(CSettings::SETTING_PVRPLAYBACK_HBBTVSOFTWAREVIDEODECODING, false);
+  hbbtv.CloseApplication();
+  ASSERT_TRUE(launched);
+  EXPECT_TRUE(allowed);
 }
 
 TEST_F(TestPVRGUIHbbTVApplication, ASuspendedBroadcastReleasesItsDecodersAndKeepsItsPlace)
