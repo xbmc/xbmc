@@ -57,6 +57,8 @@ public:
     PLAYER_DISPLAY_RESET,           // report display reset event
     PLAYER_AUDIO_FORMAT_CHANGE,     // the audio sink was reconfigured for a passthrough format
     PLAYER_AUDIO_FORMAT_HOLD,       // hold or release the audio output for a format change
+    PLAYER_DECODERS_RELEASED,       // release the audio and video decoders, or present again
+    PLAYER_RENDERER_READY,          // the renderer is initialised again for presenting
 
     // demuxer related messages
     DEMUXER_PACKET,                 // data packet
