@@ -8,6 +8,7 @@
 
 #include "Window.h"
 
+#include "AddonUtils.h"
 #include "GUIInfoManager.h"
 #include "ServiceBroker.h"
 #include "WindowException.h"
@@ -569,6 +570,15 @@ namespace XBMCAddon
     Control* Window::getFocus()
     {
       XBMC_TRACE;
+      if (existingWindow)
+      {
+        XBMCAddonUtils::GuiLock lock(languageHook, false);
+        int iControlId = ref(window)->GetFocusedControlID();
+        if (iControlId == -1)
+          throw WindowException("No control in this window has focus");
+        return GetControlById(iControlId, nullptr);
+      }
+
       SingleLockWithDelayGuard gslock(CServiceBroker::GetWinSystem()->GetGfxContext(),languageHook);
 
       int iControlId = ref(window)->GetFocusedControlID();
@@ -818,6 +828,11 @@ namespace XBMCAddon
     Control* Window::getControl(int iControlId)
     {
       XBMC_TRACE;
+      if (existingWindow)
+      {
+        XBMCAddonUtils::GuiLock lock(languageHook, false);
+        return GetControlById(iControlId, nullptr);
+      }
       DelayedCallGuard dg(languageHook);
       return GetControlById(iControlId,&CServiceBroker::GetWinSystem()->GetGfxContext());
     }
