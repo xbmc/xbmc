@@ -33,8 +33,8 @@ protected:
   void SetUp() override
   {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    m_root = std::filesystem::temp_directory_path() /
-             ("kodi-test-addondll-" + std::to_string(stamp));
+    m_root =
+        std::filesystem::temp_directory_path() / ("kodi-test-addondll-" + std::to_string(stamp));
     ASSERT_TRUE(std::filesystem::create_directory(m_root));
 
     m_oldXbmc = CSpecialProtocol::TranslatePath("special://xbmc/");
