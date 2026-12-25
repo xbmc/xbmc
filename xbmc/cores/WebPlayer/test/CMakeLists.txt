@@ -1,5 +1,6 @@
 set(SOURCES TestWebPlayerDefs.cpp
             TestWebPlayerKeyboard.cpp
+            TestWebPlayerKeys.cpp
             TestWebPlayerMedia.cpp
             TestWebPlayerOSD.cpp
             TestWebPlayerViewOwner.cpp

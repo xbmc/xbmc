@@ -9,6 +9,7 @@
 #pragma once
 
 #include "URL.h"
+#include "input/keyboard/XBMC_keyboard.h"
 
 #include <string>
 
@@ -29,5 +30,10 @@ inline std::string UrlForLog(const std::string& url)
 {
   return CURL::GetRedacted(CURL(url.substr(0, url.find_first_of("?#"))).GetWithoutOptions());
 }
+
+//! \brief Whether the web window keeps \p keysym for Kodi, by the key's actions without and with
+//! the global keymap, \p localAction and \p globalAction: its own commands, Kodi's built-in
+//! functions and the volume stay, the page gets every other key, the colour keys included.
+bool KodiKeepsKey(const XBMC_keysym& keysym, int localAction, int globalAction);
 
 } // namespace KODI::WEB

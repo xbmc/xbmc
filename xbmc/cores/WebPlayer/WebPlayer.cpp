@@ -161,40 +161,13 @@ private:
   std::vector<std::string> m_arguments;
 };
 
-// The keys of the web window's own commands, Kodi's built-in functions and the volume stay with
-// Kodi; the page gets every other key, the colour keys included.
 bool IsKodiKey(const XBMC_keysym& keysym)
 {
   XBMC_keysym translated = keysym;
   const CKey key = KODI::KEYBOARD::CKeyboardStat().TranslateKey(translated);
   CInputManager& input = CServiceBroker::GetInputManager();
-  if (input.GetAction(WINDOW_FULLSCREEN_WEB, key, false).GetID() != ACTION_NONE)
-    return true;
-
-  if (keysym.unicode >= 0x20 && keysym.unicode != 0x7f)
-    return false;
-
-  switch (keysym.sym)
-  {
-    case XBMCK_RED:
-    case XBMCK_GREEN:
-    case XBMCK_YELLOW:
-    case XBMCK_BLUE:
-      return false;
-    default:
-      break;
-  }
-
-  switch (input.GetAction(WINDOW_FULLSCREEN_WEB, key, true).GetID())
-  {
-    case ACTION_BUILT_IN_FUNCTION:
-    case ACTION_VOLUME_UP:
-    case ACTION_VOLUME_DOWN:
-    case ACTION_MUTE:
-      return true;
-    default:
-      return false;
-  }
+  return KodiKeepsKey(keysym, input.GetAction(WINDOW_FULLSCREEN_WEB, key, false).GetID(),
+                      input.GetAction(WINDOW_FULLSCREEN_WEB, key, true).GetID());
 }
 
 // The key of a remote's OK, as the web window's keymap names it.
@@ -275,6 +248,42 @@ void NotifyMissingContentFilterList(const std::string& app, const std::string& l
                                         StringUtils::Format(strings.Get(40253), list));
 }
 } // unnamed namespace
+
+namespace KODI::WEB
+{
+
+bool KodiKeepsKey(const XBMC_keysym& keysym, int localAction, int globalAction)
+{
+  if (localAction != ACTION_NONE)
+    return true;
+
+  if (keysym.unicode >= 0x20 && keysym.unicode != 0x7f)
+    return false;
+
+  switch (keysym.sym)
+  {
+    case XBMCK_RED:
+    case XBMCK_GREEN:
+    case XBMCK_YELLOW:
+    case XBMCK_BLUE:
+      return false;
+    default:
+      break;
+  }
+
+  switch (globalAction)
+  {
+    case ACTION_BUILT_IN_FUNCTION:
+    case ACTION_VOLUME_UP:
+    case ACTION_VOLUME_DOWN:
+    case ACTION_MUTE:
+      return true;
+    default:
+      return false;
+  }
+}
+
+} // namespace KODI::WEB
 
 CWebPlayer::CWebPlayer(IPlayerCallback& callback) : IPlayer(callback), m_media(callback)
 {
@@ -497,21 +506,8 @@ bool CWebPlayer::OnAction(const CAction& action)
   if (m_hbbtv)
     return m_hbbtv->OnAction(action);
 
-  const std::optional<WebRemoteKey> key = WebRemoteKeyFor(action);
-  if (!key || !m_manager)
-    return false;
-
-  switch (m_keyRouter.OnRemoteKey(WebKeyFor(*key)))
-  {
-    case WebKeyTarget::PAGE:
-      m_manager->SendKey(m_view, *key, true);
-      m_manager->SendKey(m_view, *key, false);
-      return true;
-    case WebKeyTarget::KODI:
-      return false;
-    default:
-      return true;
-  }
+  return m_manager && m_keyRouter.OnRemoteAction(action, [this](WebRemoteKey key, bool down)
+                                                 { m_manager->SendKey(m_view, key, down); });
 }
 
 bool CWebPlayer::ShowsPageVideo() const

@@ -1285,21 +1285,8 @@ bool CPVRGUIHbbTVApplication::OnAction(const CAction& action)
   if (action.IsMouse() || action.IsGesture())
     return TakesPointer();
 
-  const std::optional<WebRemoteKey> key = WebRemoteKeyFor(action);
-  if (!key)
-    return false;
-
-  switch (m_keyRouter.OnRemoteKey(WebKeyFor(*key)))
-  {
-    case WebKeyTarget::PAGE:
-      Views().SendKey(View(), *key, true);
-      Views().SendKey(View(), *key, false);
-      return true;
-    case WebKeyTarget::KODI:
-      return false;
-    default:
-      return true;
-  }
+  return m_keyRouter.OnRemoteAction(action, [this](WebRemoteKey key, bool down)
+                                    { Views().SendKey(View(), key, down); });
 }
 
 void CPVRGUIHbbTVApplication::ShowKeyboard()
