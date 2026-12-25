@@ -217,8 +217,16 @@ bool WebAppIsHbbTVApplication(const ADDON::CAddonType& type)
 
 WebAppHbbTVIds WebAppHbbTVApplicationIds(const ADDON::CAddonType& type)
 {
-  return {HbbTVId<uint32_t>(type.GetValue("hbbtv@orgid").asString()),
-          HbbTVId<uint16_t>(type.GetValue("hbbtv@appid").asString())};
+  const std::string orgid = type.GetValue("hbbtv@orgid").asString();
+  const std::string appid = type.GetValue("hbbtv@appid").asString();
+  WebAppHbbTVIds ids{HbbTVId<uint32_t>(orgid), HbbTVId<uint16_t>(appid)};
+  ids.valid = (ids.organisation || orgid.empty()) && (ids.application || appid.empty());
+  if (!ids.valid)
+    CLog::LogF(LOGERROR,
+               "a web app's orgid \"{}\" and appid \"{}\" name no HbbTV application: an orgid has "
+               "32 bits and an appid 16",
+               orgid, appid);
+  return ids;
 }
 
 bool WebAppNamesHbbTVApplication(const ADDON::CAddonType& type,
@@ -364,6 +372,17 @@ bool WebAppViewSetup(ADDON::CAddon& webapp, WebViewSetup& setup, std::string& fa
   return true;
 }
 
+bool OpenableWebAppViewSetup(ADDON::CAddon& webapp, WebViewSetup& setup)
+{
+  std::string failed;
+  if (!WebAppViewSetup(webapp, setup, failed))
+  {
+    CLog::Log(LOGERROR, "web app {} cannot use its file {}", webapp.ID(), failed);
+    return false;
+  }
+  return true;
+}
+
 bool IsSamePage(std::string_view url, std::string_view other)
 {
   const CURL page{std::string(url)};
@@ -388,35 +407,6 @@ std::vector<std::string> WebAppStartUrls(const ADDON::CAddon& webapp)
   if (const std::string url = type->GetValue("@starturl").asString(); !url.empty())
     urls.push_back(url);
   return urls;
-}
-
-std::shared_ptr<ADDON::CAddon> EnabledWebAppOfPage(const std::string& url)
-{
-  ADDON::VECADDONS addons;
-  CServiceBroker::GetAddonMgr().GetAddons(addons, ADDON::AddonType::WEBAPP);
-  for (const auto& addon : addons)
-  {
-    auto webapp = std::dynamic_pointer_cast<ADDON::CAddon>(addon);
-    if (webapp && std::ranges::any_of(WebAppStartUrls(*webapp), [&url](const std::string& start)
-                                      { return IsSamePage(url, start); }))
-      return webapp;
-  }
-  return {};
-}
-
-std::shared_ptr<ADDON::CAddon> EnabledWebAppOfHbbTVApplication(uint32_t organisation,
-                                                               uint16_t application)
-{
-  ADDON::VECADDONS addons;
-  CServiceBroker::GetAddonMgr().GetAddons(addons, ADDON::AddonType::WEBAPP);
-  for (const auto& addon : addons)
-  {
-    auto webapp = std::dynamic_pointer_cast<ADDON::CAddon>(addon);
-    const ADDON::CAddonType* type = webapp ? webapp->Type(ADDON::AddonType::WEBAPP) : nullptr;
-    if (type && WebAppNamesHbbTVApplication(*type, organisation, application))
-      return webapp;
-  }
-  return {};
 }
 
 } // namespace KODI::WEB

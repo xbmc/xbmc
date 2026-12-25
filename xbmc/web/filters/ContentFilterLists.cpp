@@ -262,6 +262,32 @@ void KODI::WEB::SettingOptionsContentFilterListsFiller(
     list.emplace_back(name, name);
 }
 
+KODI::WEB::ContentFilterListWait KODI::WEB::NextContentFilterListWait(
+    const std::vector<std::string>& lists,
+    const std::function<ContentFilterListState(const std::string&)>& stateOf)
+{
+  ContentFilterListWait wait;
+  for (const std::string& list : lists)
+  {
+    switch (stateOf(list))
+    {
+      case ContentFilterListState::PREPARED:
+        break;
+      case ContentFilterListState::FETCHING:
+        // "Fetching the content filter list {0:s}"
+        return {list, 40251, false};
+      case ContentFilterListState::PREPARING:
+        // "Preparing the content filter list {0:s}"
+        if (wait.list.empty())
+          wait = {list, 40252, false};
+        break;
+      default:
+        return {list, 0, true};
+    }
+  }
+  return wait;
+}
+
 CContentFilterLists::CContentFilterLists(std::map<std::string, std::string> lists,
                                          std::string directory,
                                          HandOver handOver,

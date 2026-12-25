@@ -42,13 +42,16 @@
 #include "web/WebApp.h"
 #include "web/WebKeySystems.h"
 #include "web/WebViewManager.h"
+#include "web/filters/ContentFilterLists.h"
 #include "web/test/FakePageLayer.h"
 #include "web/test/FakeWebBackend.h"
 #include "web/test/LogText.h"
 #include "windowing/GraphicContext.h"
 
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -67,12 +70,13 @@ namespace
 constexpr const char* APP_URL = "http://hbbtv.example.org/app/index.html";
 
 // A web app whose start URL is the application's page, with the given elements
-std::shared_ptr<ADDON::CAddon> WebAppOfPageAddon(const std::string& elements)
+std::shared_ptr<ADDON::CAddon> WebAppOfPageAddon(const std::string& elements,
+                                                 const std::string& id = "webapp.test",
+                                                 const std::string& imports = "")
 {
-  const std::string xml =
-      std::string(R"xml(<addon id="webapp.test" name="Test" version="1.0.0">)xml") +
-      R"xml(<extension point="kodi.webapp" starturl=")xml" + APP_URL + R"xml(">)xml" + elements +
-      "</extension></addon>";
+  const std::string xml = R"xml(<addon id=")xml" + id + R"xml(" name="Test" version="1.0.0">)xml" +
+                          imports + R"xml(<extension point="kodi.webapp" starturl=")xml" + APP_URL +
+                          R"xml(">)xml" + elements + "</extension></addon>";
   CXBMCTinyXML2 doc;
   EXPECT_TRUE(doc.Parse(xml));
   return std::make_shared<ADDON::CWebApp>(
@@ -135,6 +139,17 @@ protected:
     return m_view;
   }
 
+  // the setup as the backend gets it, of a view of another application opened with it
+  WebViewSetup OpenedWith(const WebViewSetup& setup)
+  {
+    const WebViewId view =
+        Views().OpenView(setup, std::make_shared<CPVRGUIHbbTVApplication>(APP_URL));
+    WebViewSetup opened = m_backend->m_opened[view];
+    Views().CloseView(view);
+    return opened;
+  }
+
+  // a request of the application's polyfill, which carries the application's secret
   std::string Request(const std::string& json)
   {
     return Request(json, m_application->BridgeSecret());
@@ -864,6 +879,123 @@ TEST_F(TestPVRGUIHbbTVApplication, WithoutAWebAppThePVRSettingChoosesTheUplink)
 
 namespace
 {
+// the script with the secret of its application left out, which differs between any two
+std::string WithoutSecret(std::string script)
+{
+  constexpr std::string_view SECRET = R"("secret":")";
+  const size_t start = script.find(SECRET);
+  if (start == std::string::npos)
+    return script;
+  const size_t value = start + SECRET.size();
+  script.erase(value, script.find('"', value) - value);
+  return script;
+}
+
+std::string WithoutSecrets(const WebViewSetup& opened, size_t script)
+{
+  std::string source = WithoutSecret(opened.documentStartScripts[script].source);
+  StringUtils::Replace(source, KeySystemsSecretOf(opened), "");
+  return source;
+}
+
+void ExpectSameSetup(const WebViewSetup& actual, const WebViewSetup& expected)
+{
+  EXPECT_EQ(actual.storageProfile, expected.storageProfile);
+  EXPECT_EQ(actual.userAgent, expected.userAgent);
+  EXPECT_EQ(actual.loadHeaders, expected.loadHeaders);
+  EXPECT_EQ(actual.viewportWidth, expected.viewportWidth);
+  EXPECT_EQ(actual.viewportHeight, expected.viewportHeight);
+  ASSERT_EQ(actual.documentStartScripts.size(), expected.documentStartScripts.size());
+  for (size_t i = 0; i < actual.documentStartScripts.size(); ++i)
+  {
+    EXPECT_EQ(WithoutSecrets(actual, i), WithoutSecrets(expected, i));
+    EXPECT_EQ(actual.documentStartScripts[i].allFrames, expected.documentStartScripts[i].allFrames);
+  }
+  ASSERT_EQ(actual.contentFilters.size(), expected.contentFilters.size());
+  for (size_t i = 0; i < actual.contentFilters.size(); ++i)
+  {
+    EXPECT_EQ(actual.contentFilters[i].name, expected.contentFilters[i].name);
+    EXPECT_EQ(actual.contentFilters[i].rules, expected.contentFilters[i].rules);
+  }
+  EXPECT_EQ(actual.contentFilterLists, expected.contentFilterLists);
+  EXPECT_EQ(actual.transparent, expected.transparent);
+  EXPECT_EQ(actual.pageRequestPrompt, expected.pageRequestPrompt);
+  EXPECT_EQ(actual.ownedSchemes, expected.ownedSchemes);
+  EXPECT_EQ(actual.documentRequests, expected.documentRequests);
+  EXPECT_EQ(actual.encryptedMedia, expected.encryptedMedia);
+  EXPECT_EQ(actual.softwareVideoDecoding, expected.softwareVideoDecoding);
+  EXPECT_EQ(actual.uplink, expected.uplink);
+}
+
+// The PVR settings at values other than their defaults, for as long as it lives
+class PVRSettingsChanged
+{
+public:
+  PVRSettingsChanged()
+  {
+    EXPECT_TRUE(m_settings->SetBool(CSettings::SETTING_PVRPLAYBACK_HBBTVENCRYPTEDMEDIA, false));
+    EXPECT_TRUE(
+        m_settings->SetBool(CSettings::SETTING_PVRPLAYBACK_HBBTVSOFTWAREVIDEODECODING, true));
+    EXPECT_TRUE(m_settings->SetString(CSettings::SETTING_PVRPLAYBACK_HBBTVUPLINKADDRESS, "wg0"));
+    const auto lists = m_settings->GetList(CSettings::SETTING_PVRPLAYBACK_HBBTVCONTENTFILTERLISTS);
+    EXPECT_FALSE(lists.empty());
+  }
+  ~PVRSettingsChanged()
+  {
+    m_settings->SetBool(CSettings::SETTING_PVRPLAYBACK_HBBTVENCRYPTEDMEDIA, true);
+    m_settings->SetBool(CSettings::SETTING_PVRPLAYBACK_HBBTVSOFTWAREVIDEODECODING, false);
+    m_settings->SetString(CSettings::SETTING_PVRPLAYBACK_HBBTVUPLINKADDRESS, "");
+  }
+
+private:
+  const std::shared_ptr<CSettings> m_settings{
+      CServiceBroker::GetSettingsComponent()->GetSettings()};
+};
+} // unnamed namespace
+
+// kodi-test runs no content filter lists, so the PVR's are handed to no view
+TEST_F(TestPVRGUIHbbTVApplication, WithoutAWebAppTheRedButtonTakesThePVRSettings)
+{
+  const PVRSettingsChanged changed;
+  WebViewSetup pvr;
+  pvr.softwareVideoDecoding = true;
+  pvr.uplink = "wg0";
+  CPVRHbbTV hbbtv;
+  CAITSection section;
+  section.version = 1;
+  section.currentNext = true;
+  section.applications.resize(1);
+  section.applications[0].organisationId = 0x11;
+  section.applications[0].applicationId = 1;
+  section.applications[0].controlCode = static_cast<uint8_t>(HbbTVControlCode::AUTOSTART);
+  section.applications[0].url = APP_URL;
+  hbbtv.OnSection(section);
+
+  ASSERT_TRUE(hbbtv.LaunchAutostartApplication());
+  m_view = hbbtv.GetApplicationView();
+  ASSERT_NE(m_view, INVALID_WEB_VIEW);
+  const WebViewSetup signalled =
+      CPVRGUIHbbTVApplication(APP_URL, false).Setup(CPVRHbbTV::StorageProfile(0x11), pvr);
+  ExpectSameSetup(m_backend->m_opened[m_view], OpenedWith(signalled));
+  EXPECT_EQ(m_backend->m_opened[m_view].storageProfile, "hbbtv.00000011");
+  EXPECT_FALSE(m_backend->m_opened[m_view].encryptedMedia);
+  EXPECT_TRUE(m_backend->m_opened[m_view].contentFilterLists.empty());
+  ReportKeySystems("com.widevine.alpha=");
+  EXPECT_EQ(Request(R"({"method":"Drm.getSupportedDRMSystemIDs"})",
+                    hbbtv.GetApplication()->BridgeSecret()),
+            R"({"result":[]})");
+
+  constexpr const char* OTHER_URL = "http://hbbtv.example.org/other/index.html";
+  ASSERT_TRUE(hbbtv.LaunchApplication(OTHER_URL));
+  const WebViewId other = hbbtv.GetApplicationView();
+  const WebViewSetup unsignalled =
+      CPVRGUIHbbTVApplication(OTHER_URL, false).Setup(CPVRHbbTV::StorageProfile(0), pvr);
+  ExpectSameSetup(m_backend->m_opened[other], OpenedWith(unsignalled));
+  hbbtv.CloseApplication();
+}
+
+namespace
+{
 CAITSection Signalling(HbbTVControlCode controlCode)
 {
   CPVRHbbTVApplication app;
@@ -1161,7 +1293,8 @@ TEST_F(TestPVRGUIHbbTVApplication, AnApplicationWithoutABroadcastPresentsNoChann
 TEST_F(TestPVRGUIHbbTVApplication, AnApplicationOfAnotherViewOwnerOutlivesTheChannel)
 {
   CPVRHbbTV hbbtv;
-  m_application = hbbtv.CreateApplication(APP_URL);
+  m_application =
+      hbbtv.ApplicationView(APP_URL, WebAppOfPageAddon("<hbbtv/>"), 0, false)->application;
   Open();
   int ended = 0;
   hbbtv.RunApplication(m_view, m_application, [&ended] { ++ended; });
@@ -1201,10 +1334,351 @@ TEST(TestPVRHbbTVStorageProfile, NamesTheBroadcasterOrganisation)
   EXPECT_EQ(CPVRHbbTV::StorageProfile(0x17), "hbbtv.00000017");
 }
 
-TEST(TestPVRHbbTVStorageProfile, AWebAppOfAnOrganisationSharesItsStorage)
+TEST(TestPVRHbbTVStorageProfile, AWebAppKeepsItsOwnStorage)
 {
   EXPECT_EQ(CPVRHbbTV::WebAppStorageProfile(*WebAppOfPageAddon(R"xml(<hbbtv orgid="0x17"/>)xml")),
-            "hbbtv.00000017");
+            "webapp.test");
   EXPECT_EQ(CPVRHbbTV::WebAppStorageProfile(*WebAppOfPageAddon(R"xml(<hbbtv/>)xml")),
             "webapp.test");
+}
+
+namespace
+{
+using Notified = std::vector<std::pair<uint32_t, std::string>>;
+
+constexpr const char* IMPORTS_INPUTSTREAMHELPER =
+    R"xml(<requires><import addon="script.module.inputstreamhelper" version="0.5.0"/>)xml"
+    R"xml(</requires>)xml";
+
+constexpr const char* WEB_APP_VIEW =
+    R"xml(<useragent>Mozilla/5.0 (SMART-TV) WebApp/1.0</useragent>)xml"
+    R"xml(<viewport width="1440" height="1080"/>)xml";
+
+// the user agent and viewport of an HbbTV application, not those of WEB_APP_VIEW
+void ExpectHbbTVView(const WebViewSetup& setup)
+{
+  EXPECT_TRUE(StringUtils::StartsWith(setup.userAgent, "HbbTV/1.6.1 ("));
+  EXPECT_EQ(setup.viewportWidth, 1280U);
+  EXPECT_EQ(setup.viewportHeight, 720U);
+}
+
+// The enabled web apps, content filter lists and CDM a launch finds, and what it asked for; the
+// engine's CDM is Kodi's own answer unless cdmCurrent says otherwise
+struct LaunchWorld
+{
+  ADDON::VECADDONS webapps;
+  ContentFilterListState listState{ContentFilterListState::PREPARED};
+  std::map<std::string, ContentFilterListState> listStates;
+  std::optional<bool> cdmCurrent;
+  std::vector<std::vector<std::string>> wanted;
+  int cdmQuestions{0};
+  Notified notified;
+};
+
+CPVRHbbTV::LaunchServices Services(const std::shared_ptr<LaunchWorld>& world)
+{
+  CPVRHbbTV::LaunchServices services = CPVRHbbTV::KodiLaunchServices();
+  services.enabledWebApps = [world] { return world->webapps; };
+  services.wantContentFilterLists = [world](const std::vector<std::string>& lists)
+  { world->wanted.push_back(lists); };
+  services.contentFilterListState = [world](const std::string& list)
+  {
+    const auto state = world->listStates.find(list);
+    return state == world->listStates.end() ? world->listState : state->second;
+  };
+  services.cdmCurrent = [world, kodi = services.cdmCurrent]
+  {
+    ++world->cdmQuestions;
+    return world->cdmCurrent ? *world->cdmCurrent : kodi();
+  };
+  services.notify =
+      [world](bool, const ADDON::CAddon*, uint32_t message, const std::string& subject)
+  { world->notified.emplace_back(message, subject); };
+  return services;
+}
+
+CPVRHbbTVApplication Signalled(uint16_t applicationId)
+{
+  CPVRHbbTVApplication app;
+  app.organisationId = 0x11;
+  app.applicationId = applicationId;
+  app.url = APP_URL;
+  return app;
+}
+
+class TestPVRHbbTVCovered : public TestPVRGUIHbbTVApplication
+{
+protected:
+  // The red button opens the signalled application after one that used Widevine, with the PVR
+  // settings at values a web app's view must not take.
+  void ExpectBothOpenersAlike(const std::shared_ptr<ADDON::CAddon>& webapp)
+  {
+    const PVRSettingsChanged changed;
+    CPVRHbbTV hbbtv(Services(m_world));
+    ASSERT_TRUE(hbbtv.LaunchApplication(APP_URL));
+    m_view = hbbtv.GetApplicationView();
+    ReportKeySystems("com.widevine.alpha=");
+
+    m_world->webapps = {webapp};
+    hbbtv.OnSection(Signalling(HbbTVControlCode::AUTOSTART));
+    ASSERT_TRUE(hbbtv.LaunchAutostartApplication());
+    const WebViewId red = hbbtv.GetApplicationView();
+    ASSERT_NE(red, m_view);
+    const WebViewSetup redButton = m_backend->m_opened[red];
+    const std::optional<HbbTVApplicationView> webApps =
+        hbbtv.ApplicationView(APP_URL, webapp, 0, false);
+    ASSERT_TRUE(webApps);
+
+    ExpectSameSetup(redButton, OpenedWith(webApps->setup));
+    EXPECT_EQ(redButton.storageProfile, "webapp.test");
+    EXPECT_TRUE(redButton.encryptedMedia);
+    EXPECT_TRUE(StringUtils::StartsWith(redButton.userAgent, "HbbTV/1.6.1 (+DRM;"));
+    EXPECT_EQ(redButton.uplink, "");
+    EXPECT_TRUE(redButton.contentFilterLists.empty());
+    EXPECT_EQ(m_world->cdmQuestions, 1);
+    EXPECT_TRUE(m_world->notified.empty());
+  }
+
+  const std::shared_ptr<LaunchWorld> m_world{std::make_shared<LaunchWorld>()};
+};
+} // unnamed namespace
+
+TEST_F(TestPVRHbbTVCovered, BothOpenersGiveAWebAppOfThePageTheSameView)
+{
+  ExpectBothOpenersAlike(WebAppOfPageAddon(R"xml(<hbbtv/>)xml"));
+}
+
+TEST_F(TestPVRHbbTVCovered, BothOpenersGiveAWebAppNamingTheApplicationTheSameView)
+{
+  ExpectBothOpenersAlike(WebAppOfPageAddon(R"xml(<hbbtv orgid="0x11" appid="1"/>)xml"));
+}
+
+TEST_F(TestPVRHbbTVCovered, AWebAppThatCannotBeUsedOpensOnNeitherPath)
+{
+  const auto webapp = WebAppOfPageAddon(R"xml(<hbbtv/><userscript>missing.js</userscript>)xml");
+  m_world->webapps = {webapp};
+  CPVRHbbTV hbbtv(Services(m_world));
+
+  EXPECT_FALSE(hbbtv.LaunchApplication(APP_URL));
+  EXPECT_TRUE(m_backend->m_opened.empty());
+  EXPECT_FALSE(hbbtv.ApplicationView(APP_URL, webapp, 0, false));
+}
+
+TEST_F(TestPVRHbbTVCovered, AWebAppOfThePageWithoutHbbTVCoversNothing)
+{
+  m_world->webapps = {WebAppOfPageAddon(WEB_APP_VIEW)};
+  CPVRHbbTV hbbtv(Services(m_world));
+
+  ASSERT_TRUE(hbbtv.LaunchApplication(APP_URL));
+  EXPECT_EQ(m_backend->m_opened[hbbtv.GetApplicationView()].storageProfile, "hbbtv.00000000");
+  ExpectHbbTVView(m_backend->m_opened[hbbtv.GetApplicationView()]);
+  EXPECT_EQ(m_world->cdmQuestions, 0);
+  EXPECT_TRUE(m_world->notified.empty());
+  hbbtv.CloseApplication();
+}
+
+TEST_F(TestPVRHbbTVCovered, TwoWebAppsOfOneApplicationCoverItNeither)
+{
+  m_world->webapps = {WebAppOfPageAddon(std::string("<hbbtv/>") + WEB_APP_VIEW, "webapp.a"),
+                      WebAppOfPageAddon(std::string("<hbbtv/>") + WEB_APP_VIEW, "webapp.b")};
+  CPVRHbbTV hbbtv(Services(m_world));
+
+  ASSERT_TRUE(hbbtv.LaunchApplication(APP_URL));
+  EXPECT_EQ(m_backend->m_opened[hbbtv.GetApplicationView()].storageProfile, "hbbtv.00000000");
+  ExpectHbbTVView(m_backend->m_opened[hbbtv.GetApplicationView()]);
+  ASSERT_TRUE(hbbtv.LaunchApplication(APP_URL));
+  EXPECT_EQ(m_world->notified, (Notified{{40281, "webapp.a, webapp.b"}}));
+  EXPECT_EQ(m_world->cdmQuestions, 0);
+  hbbtv.CloseApplication();
+}
+
+TEST_F(TestPVRHbbTVCovered, ACoveredApplicationOpensOnceItsListsAreReady)
+{
+  m_world->webapps = {WebAppOfPageAddon(R"xml(<hbbtv/><contentfilter list="easyprivacy"/>)xml")};
+  m_world->listState = ContentFilterListState::FETCHING;
+  CPVRHbbTV hbbtv(Services(m_world));
+
+  EXPECT_FALSE(hbbtv.LaunchApplication(APP_URL));
+  EXPECT_TRUE(m_backend->m_opened.empty());
+  EXPECT_EQ(m_world->wanted, std::vector<std::vector<std::string>>{{"easyprivacy"}});
+  EXPECT_EQ(m_world->notified, (Notified{{40279, "easyprivacy"}}));
+
+  m_world->listState = ContentFilterListState::PREPARED;
+  ASSERT_TRUE(hbbtv.LaunchApplication(APP_URL));
+  EXPECT_EQ(m_backend->m_opened[hbbtv.GetApplicationView()].contentFilterLists,
+            std::vector<std::string>{"easyprivacy"});
+  EXPECT_EQ(m_world->notified.size(), 1U);
+  hbbtv.CloseApplication();
+}
+
+TEST_F(TestPVRHbbTVCovered, ACoveredApplicationDoesNotOpenWithoutAListThatFailed)
+{
+  m_world->webapps = {WebAppOfPageAddon(R"xml(<hbbtv/><contentfilter list="easyprivacy"/>)xml")};
+  m_world->listState = ContentFilterListState::FETCH_FAILED;
+  CPVRHbbTV hbbtv(Services(m_world));
+
+  EXPECT_FALSE(hbbtv.LaunchApplication(APP_URL));
+  EXPECT_TRUE(m_backend->m_opened.empty());
+  EXPECT_EQ(m_world->notified, (Notified{{40253, "easyprivacy"}}));
+}
+
+TEST_F(TestPVRHbbTVCovered, ACoveredApplicationDoesNotOpenWhileAListIsPrepared)
+{
+  m_world->webapps = {WebAppOfPageAddon(
+      R"xml(<hbbtv/><contentfilter list="easyprivacy"/><contentfilter list="easylist"/>)xml")};
+  m_world->listStates = {{"easyprivacy", ContentFilterListState::PREPARING}};
+  CPVRHbbTV hbbtv(Services(m_world));
+
+  EXPECT_FALSE(hbbtv.LaunchApplication(APP_URL));
+  EXPECT_EQ(m_world->notified, (Notified{{40279, "easyprivacy"}}));
+  m_world->listStates["easylist"] = ContentFilterListState::PREPARE_FAILED;
+  EXPECT_FALSE(hbbtv.LaunchApplication(APP_URL));
+  EXPECT_EQ(m_world->notified.back(), (std::pair<uint32_t, std::string>{40253, "easylist"}));
+  EXPECT_TRUE(m_backend->m_opened.empty());
+}
+
+TEST_F(TestPVRHbbTVCovered, ACoveredApplicationOpensWithTheCdmTheEngineIsHanded)
+{
+  CPVRHbbTV hbbtv(Services(m_world));
+  m_world->webapps = {WebAppOfPageAddon("<hbbtv/>", "webapp.test", IMPORTS_INPUTSTREAMHELPER)};
+  EXPECT_TRUE(hbbtv.LaunchApplication(APP_URL));
+
+  m_backend->m_capabilities.insert(WebCapability::CDM_FROM_KODI);
+  EXPECT_TRUE(hbbtv.LaunchApplication(APP_URL));
+  m_world->webapps = {WebAppOfPageAddon("<hbbtv/>")};
+  EXPECT_TRUE(hbbtv.LaunchApplication(APP_URL));
+  EXPECT_EQ(m_world->cdmQuestions, 3);
+  EXPECT_TRUE(m_world->notified.empty());
+  hbbtv.CloseApplication();
+}
+
+TEST_F(TestPVRHbbTVCovered, ACoveredApplicationWaitsForACdmTheEngineIsNotHanded)
+{
+  m_backend->m_capabilities.insert(WebCapability::CDM_FROM_KODI);
+  m_world->webapps = {WebAppOfPageAddon("<hbbtv/>")};
+  m_world->cdmCurrent = false;
+  CPVRHbbTV hbbtv(Services(m_world));
+
+  EXPECT_FALSE(hbbtv.LaunchApplication(APP_URL));
+  EXPECT_TRUE(m_backend->m_opened.empty());
+  EXPECT_EQ(m_world->notified, (Notified{{40280, ""}}));
+
+  m_world->webapps = {};
+  ASSERT_TRUE(hbbtv.LaunchApplication(APP_URL));
+  EXPECT_EQ(m_world->cdmQuestions, 1);
+  hbbtv.CloseApplication();
+}
+
+// every PVR list is wanted; those ready or being prepared are handed once, the others left out
+TEST_F(TestPVRHbbTVCovered, WithoutAWebAppTheRedButtonHandsThePVRListsReadyForIt)
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const std::vector<std::string> lists{"prepared", "preparing", "fetching", "prepared"};
+  ASSERT_TRUE(settings->SetList(
+      CSettings::SETTING_PVRPLAYBACK_HBBTVCONTENTFILTERLISTS,
+      {CVariant(lists[0]), CVariant(lists[1]), CVariant(lists[2]), CVariant(lists[3])}));
+  m_world->listStates = {{"prepared", ContentFilterListState::PREPARED},
+                         {"preparing", ContentFilterListState::PREPARING},
+                         {"fetching", ContentFilterListState::FETCHING}};
+  CPVRHbbTV hbbtv(Services(m_world));
+
+  const bool launched = hbbtv.LaunchApplication(APP_URL);
+  const std::vector<std::string> handed =
+      m_backend->m_opened[hbbtv.GetApplicationView()].contentFilterLists;
+  hbbtv.CloseApplication();
+  settings->SetDefault(CSettings::SETTING_PVRPLAYBACK_HBBTVCONTENTFILTERLISTS);
+  ASSERT_TRUE(launched);
+  EXPECT_EQ(m_world->wanted, std::vector<std::vector<std::string>>{lists});
+  EXPECT_EQ(handed, (std::vector<std::string>{"prepared", "preparing"}));
+  EXPECT_TRUE(m_world->notified.empty());
+}
+
+TEST_F(TestPVRHbbTVCovered, UninstallingClearsTheWebAppsProfileClearingHbbTVDataTheBroadcasters)
+{
+  const auto webapp = WebAppOfPageAddon(R"xml(<hbbtv orgid="0x11" appid="1"/>)xml");
+  m_world->webapps = {webapp};
+  CPVRHbbTV hbbtv(Services(m_world));
+  hbbtv.OnSection(Signalling(HbbTVControlCode::AUTOSTART));
+  ASSERT_TRUE(hbbtv.LaunchAutostartApplication());
+  EXPECT_EQ(m_backend->m_opened[hbbtv.GetApplicationView()].storageProfile, "webapp.test");
+  m_world->webapps = {};
+  ASSERT_TRUE(hbbtv.LaunchAutostartApplication());
+
+  hbbtv.ClearStoredData();
+  EXPECT_EQ(m_backend->m_cleared, std::vector<std::string>{"hbbtv.00000011"});
+  webapp->OnPostUnInstall(true);
+  EXPECT_EQ(m_backend->m_cleared, (std::vector<std::string>{"hbbtv.00000011", "webapp.test"}));
+}
+
+TEST(TestPVRHbbTVCoveringWebApp, IsTheOneWebAppNamingTheApplicationElseOfItsPage)
+{
+  std::vector<std::string> claimants;
+  const ADDON::VECADDONS named{WebAppOfPageAddon(R"xml(<hbbtv/>)xml", "webapp.page"),
+                               WebAppOfPageAddon(R"xml(<hbbtv orgid="0x11" appid="1"/>)xml")};
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, Signalled(1), named, claimants), named[1]);
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, Signalled(2), named, claimants), named[0]);
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, std::nullopt, named, claimants), named[0]);
+  const ADDON::VECADDONS page{named[0]};
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, Signalled(2), page, claimants), named[0]);
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, std::nullopt, page, claimants), named[0]);
+  EXPECT_TRUE(claimants.empty());
+
+  const ADDON::VECADDONS twice{WebAppOfPageAddon(R"xml(<hbbtv orgid="0x11" appid="1"/>)xml", "a"),
+                               WebAppOfPageAddon(R"xml(<hbbtv orgid="0x11" appid="1"/>)xml", "b")};
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, Signalled(1), twice, claimants), nullptr);
+  EXPECT_EQ(claimants, (std::vector<std::string>{"a", "b"}));
+}
+
+TEST(TestPVRHbbTVCoveringWebApp, IsAWebAppNamingIdsOnlyForTheApplicationOfThoseIds)
+{
+  std::vector<std::string> claimants;
+  const ADDON::VECADDONS named{WebAppOfPageAddon(R"xml(<hbbtv orgid="20481" appid="1"/>)xml")};
+  CPVRHbbTVApplication app = Signalled(1);
+  app.organisationId = 20481;
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, app, named, claimants), named[0]);
+
+  app.organisationId = 20482;
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, app, named, claimants), nullptr);
+  app.organisationId = 20481;
+  app.applicationId = 2;
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, app, named, claimants), nullptr);
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, std::nullopt, named, claimants), nullptr);
+  EXPECT_TRUE(claimants.empty());
+}
+
+TEST(TestPVRHbbTVCoveringWebApp, IsAWebAppNamingOnlyAnOrganisationForEveryApplicationOfIt)
+{
+  std::vector<std::string> claimants;
+  const ADDON::VECADDONS organisation{WebAppOfPageAddon(R"xml(<hbbtv orgid="0x11"/>)xml")};
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, Signalled(1), organisation, claimants),
+            organisation[0]);
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, Signalled(0xffff), organisation, claimants),
+            organisation[0]);
+
+  CPVRHbbTVApplication other = Signalled(1);
+  other.organisationId = 0x12;
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, other, organisation, claimants), nullptr);
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, std::nullopt, organisation, claimants), nullptr);
+  EXPECT_TRUE(claimants.empty());
+}
+
+TEST(TestPVRHbbTVCoveringWebApp, IsNoneWhoseManifestNamesNoHbbTVApplication)
+{
+  std::vector<std::string> claimants;
+  const ADDON::VECADDONS beyond{
+      WebAppOfPageAddon(R"xml(<hbbtv orgid="0x11" appid="0x10001"/>)xml")};
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, Signalled(1), beyond, claimants), nullptr);
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, std::nullopt, beyond, claimants), nullptr);
+
+  const ADDON::VECADDONS highest{
+      WebAppOfPageAddon(R"xml(<hbbtv orgid="0x11" appid="0xffff"/>)xml")};
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, Signalled(0xffff), highest, claimants), highest[0]);
+
+  const ADDON::VECADDONS application{WebAppOfPageAddon(R"xml(<hbbtv appid="1"/>)xml")};
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, Signalled(1), application, claimants), nullptr);
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, std::nullopt, application, claimants), nullptr);
+
+  const ADDON::VECADDONS notHbbTV{WebAppOfPageAddon("")};
+  EXPECT_EQ(CPVRHbbTV::CoveringWebApp(APP_URL, std::nullopt, notHbbTV, claimants), nullptr);
+  EXPECT_TRUE(claimants.empty());
 }

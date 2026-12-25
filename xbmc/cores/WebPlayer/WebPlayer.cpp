@@ -56,6 +56,7 @@
 #include <memory>
 #include <mutex>
 #include <numeric>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -96,22 +97,17 @@ bool ViewSetupFor(const std::string& profile,
     return false;
   }
 
-  std::string failed;
-  WebViewSetup webApp;
-  if (!WebAppViewSetup(*webapp, webApp, failed))
-  {
-    CLog::Log(LOGERROR, "CWebPlayer: web app {} cannot use its file {}", profile, failed);
-    return false;
-  }
   if (!WebAppIsHbbTVApplication(*webapp->Type(ADDON::AddonType::WEBAPP)))
-  {
-    setup = std::move(webApp);
-    return true;
-  }
+    return OpenableWebAppViewSetup(*webapp, setup);
+
+  std::optional<PVR::HbbTVApplicationView> view =
+      CServiceBroker::GetPVRManager().Get<PVR::CPVRHbbTV>().ApplicationView(url, webapp, 0, false);
+  if (!view)
+    return false;
 
   CLog::Log(LOGINFO, "CWebPlayer: web app {} runs as an HbbTV application", profile);
-  hbbtv = CServiceBroker::GetPVRManager().Get<PVR::CPVRHbbTV>().CreateApplication(url);
-  setup = hbbtv->Setup(PVR::CPVRHbbTV::WebAppStorageProfile(*webapp), webApp);
+  hbbtv = std::move(view->application);
+  setup = std::move(view->setup);
   return true;
 }
 
@@ -255,39 +251,6 @@ bool KeyboardAttached()
 #endif
 }
 
-//! The shared list a web app still waits for and the message telling why, or one it cannot have
-struct ContentFilterListWait
-{
-  std::string list;
-  uint32_t message{0};
-  bool failed{false};
-};
-
-ContentFilterListWait NextContentFilterListWait(const CWebViewManager& manager,
-                                                const std::vector<std::string>& lists)
-{
-  ContentFilterListWait wait;
-  for (const std::string& list : lists)
-  {
-    switch (manager.GetContentFilterListState(list))
-    {
-      case ContentFilterListState::PREPARED:
-        break;
-      case ContentFilterListState::FETCHING:
-        // "Fetching the content filter list {0:s}"
-        return {list, 40251, false};
-      case ContentFilterListState::PREPARING:
-        // "Preparing the content filter list {0:s}"
-        if (wait.list.empty())
-          wait = {list, 40252, false};
-        break;
-      default:
-        return {list, 0, true};
-    }
-  }
-  return wait;
-}
-
 uint32_t ContentFilterListStageMessage(uint32_t message, ContentFilterListStage stage)
 {
   switch (stage)
@@ -352,7 +315,8 @@ bool CWebPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& options)
 
   m_manager->WantContentFilterLists(setup.contentFilterLists);
   const ContentFilterListWait wait =
-      NextContentFilterListWait(*m_manager, setup.contentFilterLists);
+      NextContentFilterListWait(setup.contentFilterLists, [this](const std::string& list)
+                                { return m_manager->GetContentFilterListState(list); });
   if (wait.failed)
   {
     NotifyMissingContentFilterList(file.GetLabel().empty() ? file.GetDynPath() : file.GetLabel(),
@@ -818,10 +782,12 @@ bool CWebPlayer::AwaitContentFilterLists(const std::vector<std::string>& lists)
 {
   const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
   const std::string heading = m_item->GetLabel().empty() ? m_url : m_item->GetLabel();
+  const auto stateOf = [this](const std::string& list)
+  { return m_manager->GetContentFilterListState(list); };
   CGUIDialogProgress* dialog = nullptr;
   ContentFilterListWait wait;
 
-  while (!(wait = NextContentFilterListWait(*m_manager, lists)).list.empty() && !wait.failed)
+  while (!(wait = NextContentFilterListWait(lists, stateOf)).list.empty() && !wait.failed)
   {
     std::unique_lock lock(m_playLock);
     if (m_openFailed)

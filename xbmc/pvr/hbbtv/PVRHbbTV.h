@@ -27,12 +27,25 @@ class CFileItem;
 namespace ADDON
 {
 class CAddon;
+class IAddon;
+} // namespace ADDON
+
+namespace KODI::WEB
+{
+enum class ContentFilterListState;
 }
 
 namespace PVR
 {
 struct CAITSection;
 class CPVRGUIHbbTVApplication;
+
+//! An application and the setup of its view, the same whichever feature opens it
+struct HbbTVApplicationView
+{
+  std::shared_ptr<CPVRGUIHbbTVApplication> application;
+  KODI::WEB::WebViewSetup setup;
+};
 
 /*!
  * Interactive applications signalled for the channel currently being played. Fed by the
@@ -42,6 +55,26 @@ class CPVRGUIHbbTVApplication;
 class CPVRHbbTV : public IPVRComponent
 {
 public:
+  //! What a launch finds in and asks of the rest of Kodi
+  struct LaunchServices
+  {
+    std::function<std::vector<std::shared_ptr<ADDON::IAddon>>()> enabledWebApps;
+    std::function<void(const std::vector<std::string>& lists)> wantContentFilterLists;
+    std::function<KODI::WEB::ContentFilterListState(const std::string& list)>
+        contentFilterListState;
+    //! Whether the engine is handed the CDM installed now, see CWebViewManager::IsCdmCurrent()
+    std::function<bool()> cdmCurrent;
+    //! Headed by the web app's name, or by HbbTV for nullptr
+    std::function<void(
+        bool error, const ADDON::CAddon* webapp, uint32_t message, const std::string& subject)>
+        notify;
+  };
+
+  //! Kodi's add-on manager, web view manager and notifications
+  static LaunchServices KodiLaunchServices();
+
+  explicit CPVRHbbTV(LaunchServices services = KodiLaunchServices());
+
   //! Take over the applications of one AIT section. A new table version replaces all sections.
   void OnSection(const CAITSection& section);
 
@@ -81,13 +114,29 @@ public:
   bool LaunchAutostartApplicationIfIdle();
 
   /*!
-   * An application at the given URL without a broadcast, such as a web app's, for a view another
-   * feature opens and closes, see RunApplication(). Closes the running application.
+   * The application at \p url, which closes the running one, and the setup of its view: that of
+   * the web app covering it, else that of the PVR settings in the storage profile of
+   * \p organisationId. Nothing where the web app cannot be used.
+   * \param broadcast false for an application without a broadcast, such as Web apps opens
    */
-  std::shared_ptr<CPVRGUIHbbTVApplication> CreateApplication(const std::string& url);
+  std::optional<HbbTVApplicationView> ApplicationView(const std::string& url,
+                                                      const std::shared_ptr<ADDON::CAddon>& webapp,
+                                                      uint32_t organisationId,
+                                                      bool broadcast);
 
   /*!
-   * The application of CreateApplication() runs in the view, as the running application, which no
+   * The one of \p webapps whose manifest says its pages are HbbTV applications and that names the
+   * signalled application, else, where none does, that names no ids and starts at the application's
+   * page. nullptr where more than one does, which \p claimants then names, or none does.
+   */
+  static std::shared_ptr<ADDON::CAddon> CoveringWebApp(
+      const std::string& url,
+      const std::optional<CPVRHbbTVApplication>& signalled,
+      const std::vector<std::shared_ptr<ADDON::IAddon>>& webapps,
+      std::vector<std::string>& claimants);
+
+  /*!
+   * The application of ApplicationView() runs in the view, as the running application, which no
    * channel closes.
    * \param end ends the view's owner, which closes the view, where the application is closed
    */
@@ -107,17 +156,8 @@ public:
   //! Cookies, storage and cache of the applications of one broadcaster organisation.
   static std::string StorageProfile(uint32_t organisationId);
 
-  //! The storage profile of a web app whose pages are HbbTV applications: that of its
-  //! organisation's applications where its manifest names the organisation, else its own.
+  //! The storage profile of a web app whose pages are HbbTV applications, its own
   static std::string WebAppStorageProfile(const ADDON::CAddon& webapp);
-
-  /*!
-   * The view setup of an application: that of the web app naming it, if one does, with the uplink
-   * of the PVR settings where the web app names none.
-   */
-  static KODI::WEB::WebViewSetup ApplicationViewSetup(
-      const std::optional<KODI::WEB::WebViewSetup>& webApp,
-      const KODI::WEB::WebViewSetup& pvrSettings);
 
   //! Close the running application and discard the data of every broadcaster organisation's
   //! applications.
@@ -132,7 +172,12 @@ private:
   void Autostart();
   //! \param signalled the application as the AIT signals it, if it does
   bool Launch(const std::string& url, const std::optional<CPVRHbbTVApplication>& signalled);
+  //! The shared content filter lists the view of a launch opens with, nothing where the web app
+  //! covering it has one that is not prepared
+  std::optional<std::vector<std::string>> LaunchContentFilterLists(
+      const std::vector<std::string>& lists, const ADDON::CAddon* webapp) const;
 
+  const LaunchServices m_services;
   mutable CCriticalSection m_critSection;
   //! Counts the XML AITs of channels, so that one loaded for a channel no longer playing is dropped
   unsigned int m_channelTable{0};
@@ -147,6 +192,8 @@ private:
   std::function<void()> m_endApplication;
   //! What the last application's documents reported, expected of the next one's
   std::vector<KODI::WEB::WebKeySystem> m_keySystems;
+  //! The web apps last told to cover the same application
+  std::string m_claimants;
 };
 
 } // namespace PVR
