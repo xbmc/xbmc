@@ -38,6 +38,7 @@
 #include "platform/android/activity/JNIXBMCSurfaceTextureOnFrameAvailableListener.h"
 #include "platform/android/activity/XBMCApp.h"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <memory>
@@ -1188,15 +1189,24 @@ bool CDVDVideoCodecAndroidMediaCodec::AddData(const DemuxPacket &packet)
         {
           case AV_CODEC_ID_VC1:
           {
-            if (iSize >= 4 && pData[0] == 0x00 && pData[1] == 0x00 && pData[2] == 0x01 && (pData[3] == 0x0d || pData[3] == 0x0f))
+            if (iSize >= 4 && pData[0] == 0x00 && pData[1] == 0x00 && pData[2] == 0x01 &&
+                (pData[3] == 0x0d || pData[3] == 0x0f))
               memcpy(dst_ptr, pData, iSize);
+            else if (out_size < 4)
+            {
+              CLog::Log(LOGERROR,
+                        "CDVDVideoCodecAndroidMediaCodec::AddData: VC-1 buffer too small ({})",
+                        out_size);
+              iSize = 0;
+            }
             else
             {
               dst_ptr[0] = 0x00;
               dst_ptr[1] = 0x00;
               dst_ptr[2] = 0x01;
               dst_ptr[3] = 0x0d;
-              memcpy(dst_ptr+4, pData, iSize);
+              iSize = std::min<size_t>(iSize, out_size - 4);
+              memcpy(dst_ptr + 4, pData, iSize);
               iSize += 4;
             }
 
