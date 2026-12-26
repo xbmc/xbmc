@@ -576,22 +576,26 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
 
       const auto& components = CServiceBroker::GetAppComponents();
       const auto appPower = components.GetComponent<CApplicationPowerHandling>();
-      if (appPower->GetRenderGUI() && GET_X_LPARAM(lParam) > 0 && GET_Y_LPARAM(lParam) > 0)
+      if (GET_X_LPARAM(lParam) > 0 && GET_Y_LPARAM(lParam) > 0)
       {
         DX::Windowing()->UpdateResolutions();
+        DX::Windowing()->OnDisplayChange();
 
-        // The display may have been changed externally, e.g. by a Remote Desktop session
-        // connecting or disconnecting, which a swapchain resize does not adapt to.
-        if ((DX::Windowing()->GetOSHDRStatus() == HDR_STATUS::HDR_ON) !=
-            DX::Windowing()->IsHDROutput())
-          DX::DeviceResources::Get()->ApplyDisplaySettings();
+        if (appPower->GetRenderGUI())
+        {
+          // The display may have been changed externally, e.g. by a Remote Desktop session
+          // connecting or disconnecting, which a swapchain resize does not adapt to.
+          if ((DX::Windowing()->GetOSHDRStatus() == HDR_STATUS::HDR_ON) !=
+              DX::Windowing()->IsHDROutput())
+            DX::DeviceResources::Get()->ApplyDisplaySettings();
 
-        const CGraphicContext& gfxContext = DX::Windowing()->GetGfxContext();
-        const RESOLUTION_INFO& desktop =
-            CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP);
-        if (gfxContext.IsFullScreenRoot() &&
-            (gfxContext.GetWidth() != desktop.iWidth || gfxContext.GetHeight() != desktop.iHeight))
-          CServiceBroker::GetAppMessenger()->PostMsg(TMSG_SETVIDEORESOLUTION, RES_DESKTOP, 1);
+          const CGraphicContext& gfxContext = DX::Windowing()->GetGfxContext();
+          const RESOLUTION_INFO& desktop =
+              CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP);
+          if (gfxContext.IsFullScreenRoot() && (gfxContext.GetWidth() != desktop.iWidth ||
+                                                gfxContext.GetHeight() != desktop.iHeight))
+            CServiceBroker::GetAppMessenger()->PostMsg(TMSG_SETVIDEORESOLUTION, RES_DESKTOP, 1);
+        }
       }
       return(0);
     }
