@@ -283,6 +283,13 @@ void ImportFromXML(const std::string& path)
   WithDatabase([&](CVideoDatabase& db) { db.ImportFromXML(path); });
 }
 
+bool IsPathInUse(const std::string& path)
+{
+  return WithDatabase([&path](CVideoDatabase& db) -> std::optional<bool>
+                      { return db.IsPathInUse(path); })
+      .value_or(true);
+}
+
 bool LoadVideoInfo(const std::string& strFilenameAndPath, CVideoInfoTag& details)
 {
   return WithDatabase([&](CVideoDatabase& db)

@@ -463,6 +463,13 @@ public:
   std::vector<KODI::VIDEO::DiscPlaylist> GetPlaylistsByPath(const std::string& path);
 
   /*!
+   * \brief Whether anything in the library plays from what deleting a path would delete
+   * \param[in] path A file, a disc image, a folder or a stack
+   * \return true also if the library can't be read
+   */
+  bool IsPathInUse(const std::string& path);
+
+  /*!
    * \brief Announce that a library item has changed, so that widgets and other listeners reload it
    * \param[in] content The item's media type
    */

@@ -4328,6 +4328,85 @@ std::vector<DiscPlaylist> CVideoDatabase::GetPlaylistsByPath(const std::string& 
   return {};
 }
 
+bool CVideoDatabase::IsPathInUse(const std::string& path)
+{
+  if (URIUtils::IsStack(path))
+  {
+    std::vector<std::string> parts;
+    CStackDirectory::GetPaths(path, parts);
+    return std::ranges::any_of(
+        parts, [this](const std::string& part)
+        { return IsPathInUse(URIUtils::IsBlurayPath(part) ? URIUtils::GetDiscBase(part) : part); });
+  }
+
+  if (!m_pDB || !m_pDS)
+    return true;
+
+  // What is below a folder, which may come without a slash at its end. Nothing is below a file.
+  // Protocol options are at the end of each path, so they are left out here.
+  std::string folder{path};
+  if (CURL url{path}; !url.GetProtocolOptions().empty())
+  {
+    url.SetProtocolOptions("");
+    folder = url.Get();
+  }
+  URIUtils::AddSlashAtEnd(folder);
+  std::vector<std::pair<int, std::string>> subPaths;
+  if (!GetSubPaths(folder, subPaths, false))
+    return true;
+
+  // A stack is stored by the folder its parts share, so its parts are looked at below
+  std::string where{"files.strFilename LIKE 'stack://%'"};
+  std::vector<std::string> ids;
+  for (const auto& [idPath, subPath] : subPaths)
+    ids.emplace_back(std::to_string(idPath));
+  if (!ids.empty())
+    where += " OR files.idPath IN (" + StringUtils::Join(ids, ",") + ")";
+
+  std::string filePath;
+  std::string fileName;
+  SplitPath(path, filePath, fileName);
+  where += PrepareSQL(" OR (path.strPath='%s' AND files.strFilename='%s')", filePath.c_str(),
+                      fileName.c_str());
+  if (const std::string playlists{URIUtils::GetBlurayPlaylistPath(path)};
+      URIUtils::IsBlurayPath(playlists))
+    where += PrepareSQL(" OR path.strPath='%s'", playlists.c_str());
+
+  const auto isPartOfPath{[&path, &folder](const std::string& part)
+                          {
+                            // The file itself, or that of the disc or archive it is in
+                            const std::string file{GetFileToCheck(part)};
+                            return URIUtils::PathEquals(file, path) ||
+                                   URIUtils::PathHasParent(file, folder);
+                          }};
+
+  try
+  {
+    m_pDS->query("SELECT files.strFilename FROM files JOIN path ON path.idPath = files.idPath "
+                 "WHERE (" +
+                 where +
+                 ") AND (EXISTS (SELECT 1 FROM episode WHERE episode.idFile = files.idFile) OR "
+                 "EXISTS (SELECT 1 FROM videoversion WHERE videoversion.idFile = files.idFile) OR "
+                 "EXISTS (SELECT 1 FROM musicvideo WHERE musicvideo.idFile = files.idFile))");
+    bool inUse{false};
+    while (!inUse && !m_pDS->eof())
+    {
+      const std::string file{m_pDS->fv(0).get_asString()};
+      std::vector<std::string> parts;
+      inUse = !URIUtils::IsStack(file) ||
+              (CStackDirectory::GetPaths(file, parts) && std::ranges::any_of(parts, isPartOfPath));
+      m_pDS->next();
+    }
+    m_pDS->close();
+    return inUse;
+  }
+  catch (...)
+  {
+    CLog::LogF(LOGERROR, "failed for {}", CURL::GetRedacted(path));
+  }
+  return true;
+}
+
 //********************************************************************************************************************************
 void CVideoDatabase::GetFilePathById(int idMovie, std::string& filePath, VideoDbContentType iType)
 {
