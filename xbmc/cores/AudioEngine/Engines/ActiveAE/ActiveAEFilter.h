@@ -57,10 +57,12 @@ protected:
   AVSampleFormat m_sampleFormat;
   int m_sampleRate;
   uint64_t m_channelLayout;
+  int m_channels = 0;
   AVFilterGraph* m_pFilterGraph;
   AVFilterContext* m_pFilterCtxIn;
   AVFilterContext* m_pFilterCtxOut;
   AVFilterContext* m_pFilterCtxAtempo;
+  AVFrame* m_pInFrame = nullptr;
   AVFrame* m_pOutFrame;
   SwrContext* m_pConvertCtx;
   AVFrame* m_pConvertFrame;
