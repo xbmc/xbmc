@@ -2453,11 +2453,25 @@ void CVideoPlayer::HandlePlaySpeed()
         // drift at -50ms/s and persistent A/V sync oscillation.
         if (m_CurrentAudio.id >= 0 && !IsPassthrough())
         {
+          const int level = m_VideoPlayerAudio->GetLevel();
+          const double speedAdjust = m_clock.GetSpeedAdjust();
           double adjust = -1.0; // a unique value
-          if (m_clock.GetSpeedAdjust() >= 0 && m_VideoPlayerAudio->GetLevel() < 5)
-            adjust = -0.05;
 
-          if (m_clock.GetSpeedAdjust() < 0 && m_VideoPlayerAudio->GetLevel() > 10)
+          // The queue only ever drains, so catch up on delay left by earlier underruns:
+          // speed up by 5% once the level stayed above 25% for 3 s, until it is below 15%
+          if (level <= 25)
+            m_catchUpTimer.Set(3s);
+
+          if (speedAdjust > 0)
+          {
+            if (level < 15)
+              adjust = 0.0;
+          }
+          else if (speedAdjust == 0 && level > 25 && m_catchUpTimer.IsTimePast())
+            adjust = 0.05;
+          else if (speedAdjust >= 0 && level < 5)
+            adjust = -0.05;
+          else if (speedAdjust < 0 && level > 10)
             adjust = 0.0;
 
           if (adjust != -1.0)
