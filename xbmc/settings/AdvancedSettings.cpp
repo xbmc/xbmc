@@ -956,12 +956,19 @@ void CAdvancedSettings::ParseSettingsFile(const std::string &file)
         XMLUtils::GetFloat(pRefreshVideoLatency, "hdrextradelay", videolatency.hdrextradelay,
                            -600.0f, 600.0f);
 
-        if (videolatency.refreshmin > 0.0f && videolatency.refreshmax >= videolatency.refreshmin)
+        const int resolutionResult =
+            pRefreshVideoLatency->QueryUnsignedAttribute("resolution", &videolatency.resolution);
+        const bool validResolution =
+            resolutionResult == TIXML_SUCCESS || resolutionResult == TIXML_NO_ATTRIBUTE;
+
+        if (validResolution && videolatency.refreshmin > 0.0f &&
+            videolatency.refreshmax >= videolatency.refreshmin)
           m_videoRefreshLatency.push_back(videolatency);
         else
           CLog::Log(LOGWARNING,
-                    "Ignoring malformed display latency <refresh> entry, min:{:f} max:{:f}",
-                    videolatency.refreshmin, videolatency.refreshmax);
+                    "Ignoring malformed display latency <refresh> entry, min:{:f} max:{:f}, "
+                    "valid resolution:{}",
+                    videolatency.refreshmin, videolatency.refreshmax, validResolution);
 
         pRefreshVideoLatency = pRefreshVideoLatency->NextSiblingElement("refresh");
       }
@@ -1592,12 +1599,21 @@ void CAdvancedSettings::AddSettingsFile(const std::string &filename)
   m_settingsFiles.push_back(filename);
 }
 
-float CAdvancedSettings::GetLatencyTweak(float refreshrate, bool isHDREnabled) const
+float CAdvancedSettings::GetLatencyTweak(float refreshrate,
+                                         bool isHDREnabled,
+                                         unsigned int resolution) const
 {
   float delay{};
-  const auto& latency = std::ranges::find_if(
-      m_videoRefreshLatency, [refreshrate](const auto& param)
-      { return refreshrate >= param.refreshmin && refreshrate <= param.refreshmax; });
+  const auto matches = [refreshrate](const auto& param, unsigned int height)
+  {
+    return refreshrate >= param.refreshmin && refreshrate <= param.refreshmax &&
+           param.resolution == height;
+  };
+  auto latency = std::ranges::find_if(m_videoRefreshLatency, [&](const auto& param)
+                                      { return matches(param, resolution); });
+  if (latency == m_videoRefreshLatency.cend())
+    latency = std::ranges::find_if(m_videoRefreshLatency,
+                                   [&](const auto& param) { return matches(param, 0); });
 
   if (latency != m_videoRefreshLatency.cend()) //refresh rate specific setting is found
   {

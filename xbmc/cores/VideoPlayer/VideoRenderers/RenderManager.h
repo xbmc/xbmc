@@ -213,6 +213,9 @@ protected:
   /// Display latency tweak value from AdvancedSettings for the current refresh rate
   /// in milliseconds
   double m_latencyTweak = 0.0;
+  RESOLUTION m_latencyResolution{RES_INVALID};
+  float m_latencyRefreshRate{0.0f};
+  int m_latencyHeight{0};
   /// Display latency updated in PrepareNextRender in DVD clock units, includes m_latencyTweak
   std::atomic<double> m_displayLatency = 0.0;
   std::atomic_int m_videoDelay = {};
