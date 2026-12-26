@@ -737,6 +737,13 @@ bool CScriptInvocationManager::IsRunning(const std::string& scriptPath) const
   return std::any_of(first, last, [this](const auto& script) { return IsRunning(script.second); });
 }
 
+bool CScriptInvocationManager::IsRunInProgress(int scriptId) const
+{
+  std::unique_lock lock(m_critSection);
+  const LanguageInvokerThread invokerThread = getInvokerThread(scriptId);
+  return invokerThread.thread != nullptr && !invokerThread.done && !invokerThread.thread->IsIdle();
+}
+
 bool CScriptInvocationManager::WaitForScript(int scriptId, std::chrono::milliseconds timeout) const
 {
   // Hold m_waitMutex across the state check and the wait so OnExecutionDone cannot

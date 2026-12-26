@@ -27,7 +27,7 @@ void CRunningScriptObserver::Run()
 {
   do
   {
-    if (!CScriptInvocationManager::GetInstance().IsRunning(m_scriptId))
+    if (!CScriptInvocationManager::GetInstance().IsRunInProgress(m_scriptId))
     {
       m_event.Set();
       break;
