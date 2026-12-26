@@ -19,7 +19,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <deque>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <vector>
@@ -78,6 +80,49 @@ public:
    \sa CacheImage
    */
   void BackgroundCacheImage(const std::string& image, const std::string& knownHash = "");
+
+  //! \brief An image to cache, with the hash of its source file if the caller knows it
+  struct ImageToCache
+  {
+    std::string url;
+    std::string knownHash;
+  };
+
+  /*! \brief Cache images in the background as BackgroundCacheImage() does, but a few at a time,
+   behind the images it is handed meanwhile, and not while anything holds them back
+
+   For the art a scan collects to cache once it is done. Handed on all at once, it would keep
+   images the library's browsing asks for waiting behind it, and keep caching busy into the next
+   scan, which it would compete with for the cpu. Images handed on are let finish when something
+   holds back the rest.
+
+   \param images the images to cache, after those already waiting here
+   \sa CHoldDeferredImages
+   */
+  void DeferCacheImages(std::vector<ImageToCache> images);
+
+  /*! \brief Holds back the images handed to DeferCacheImages(), until it, and anything else
+   holding them back, has gone, as a scan does while it runs
+   */
+  class CHoldDeferredImages
+  {
+  public:
+    //! \param cache the cache to hold the images of. Nothing is held where there is none.
+    explicit CHoldDeferredImages(std::shared_ptr<CTextureCache> cache);
+    ~CHoldDeferredImages();
+    CHoldDeferredImages(const CHoldDeferredImages&) = delete;
+    CHoldDeferredImages& operator=(const CHoldDeferredImages&) = delete;
+
+  private:
+    std::shared_ptr<CTextureCache> m_cache;
+  };
+
+  /*! \brief Whether images handed to BackgroundCacheImage() or DeferCacheImages() are still
+   waiting to be cached, or being cached. While pausable jobs are paused, as they are during
+   playback, those waiting stay so, as deferred ones do while held back.
+   \sa BackgroundCacheImage
+   */
+  bool IsCaching() const;
 
   /*! \brief Updates the in-process list.
 
@@ -211,13 +256,41 @@ private:
   {
   public:
     explicit CCachingQueue(CTextureCache& cache);
+    //! \brief Queue an image to cache, counted among those queued since the queue was last empty
+    void Queue(CJob* job);
     void OnJobComplete(unsigned int jobID, bool success, CJob* job) override;
+    //! \brief Whether an image is waiting for one of those being cached to finish
+    bool HasWaiting() const { return !QueueEmpty(); }
 
   private:
     CTextureCache& m_cache;
+    //! The images handled since the queue was last empty, and since when, so that a backlog, as a
+    //! scan leaves, logs how long it took once it is handled. One whose queue runs empty in between,
+    //! as while images cached already are passed over, is counted in parts, and a part of fewer than
+    //! BACKLOG_LOGGED isn't logged.
+    std::mutex m_backlogLock;
+    size_t m_backlog{0};
+    std::chrono::steady_clock::time_point m_backlogSince;
   };
 
   CCachingQueue m_cachingQueue{*this};
+
+  /*! \brief Hand deferred images on to be cached, unless something holds them back, as long as
+   none is waiting for one being cached to finish: one is kept waiting, ready as one finishes
+   \sa DeferCacheImages
+   */
+  void FeedDeferredImages();
+
+  //! \brief The job that caches an image, or none where it is cached already
+  std::unique_ptr<CTextureCacheJob> MakeCacheJob(const std::string& url,
+                                                 const std::string& knownHash);
+
+  mutable CCriticalSection m_deferredSection;
+  std::deque<ImageToCache> m_deferredImages; //!< not handed on yet
+  unsigned int m_deferredHolds{0}; //!< how many CHoldDeferredImages there are
+  bool m_feeding{false}; //!< whether a thread is handing deferred images on
+  //! Counts Deinitialize()'s calls, so that an image looked up before one isn't queued after it
+  unsigned int m_deinitialized{0};
 
   /*! \brief Check if the given image is a cached image
    \param image url of the image

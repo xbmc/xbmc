@@ -248,6 +248,27 @@ void CAdvancedSettings::Uninitialize(CSettingsManager& settingsMgr)
 
 namespace
 {
+/*!
+ \brief Read a whole number, kept within min and max; one that isn't a number leaves what an earlier
+ file set, rather than being read as 0
+ */
+void GetNumberWithin(const TiXmlElement* element, const char* tag, int& value, int min, int max)
+{
+  std::string text;
+  if (!XMLUtils::GetString(element, tag, text))
+    return;
+  StringUtils::Trim(text);
+  int number = 0;
+  const char* end = text.data() + text.size();
+  const auto [last, error] = std::from_chars(text.data(), end, number);
+  if (last == end && error == std::errc())
+    value = std::clamp(number, min, max);
+  else if (last == end && error == std::errc::result_out_of_range)
+    value = text.front() == '-' ? min : max;
+  else
+    CLog::Log(LOGWARNING, "advancedsettings.xml: <{}> '{}' isn't a number", tag, text);
+}
+
 std::string EscapeSpecialChars(const std::string& str)
 {
   static const std::regex specialChars{R"([-[\]{}()*+?.,\^$|#\s])"};
@@ -484,7 +505,13 @@ void CAdvancedSettings::Initialize()
   m_iVideoLibraryRecentlyAddedItems = 25;
   m_bVideoLibraryCleanOnUpdate = false;
   m_bVideoLibraryUseFastHash = true;
+  m_bVideoLibraryExtractFramesAfterScrape = false;
+  m_bVideoLibraryExtractStreamDetailsAfterScrape = false;
   m_bVideoScannerIgnoreErrors = false;
+  m_videoScannerLookUpThreads = 8;
+  m_videoScannerShowsAhead = 8;
+  m_videoScannerProbes = 0;
+  m_videoScannerDiscReaders = 2;
   m_metadataSourcesPriv = "tmdb|imdb|tvdb|anidb|";
   m_iVideoLibraryDateAdded = 1; // prefer mtime over ctime and current time
   m_minimumEpisodePlaylistDuration = 5 * 60; // 5 minutes
@@ -1015,6 +1042,10 @@ void CAdvancedSettings::ParseSettingsFile(const std::string &file)
     XMLUtils::GetString(pElement, "itemseparator", m_videoItemSeparator);
     XMLUtils::GetBoolean(pElement, "importwatchedstate", m_bVideoLibraryImportWatchedState);
     XMLUtils::GetBoolean(pElement, "importresumepoint", m_bVideoLibraryImportResumePoint);
+    XMLUtils::GetBoolean(pElement, "extractframesafterscrape",
+                         m_bVideoLibraryExtractFramesAfterScrape);
+    XMLUtils::GetBoolean(pElement, "extractstreamdetailsafterscrape",
+                         m_bVideoLibraryExtractStreamDetailsAfterScrape);
     XMLUtils::GetInt(pElement, "dateadded", m_iVideoLibraryDateAdded);
     XMLUtils::GetBoolean(pElement, "casesensitivelocalartmatch", m_caseSensitiveLocalArtMatch);
     XMLUtils::GetInt(pElement, "minimumepisodeplaylistduration", m_minimumEpisodePlaylistDuration);
@@ -1028,6 +1059,10 @@ void CAdvancedSettings::ParseSettingsFile(const std::string &file)
   if (pElement)
   {
     XMLUtils::GetBoolean(pElement, "ignoreerrors", m_bVideoScannerIgnoreErrors);
+    GetNumberWithin(pElement, "lookupthreads", m_videoScannerLookUpThreads, 1, 16);
+    GetNumberWithin(pElement, "showsahead", m_videoScannerShowsAhead, 0, 16);
+    GetNumberWithin(pElement, "probes", m_videoScannerProbes, 1, 16);
+    GetNumberWithin(pElement, "discreaders", m_videoScannerDiscReaders, 1, 16);
 
     // Adjust the builtin list with the advanced setting.
     if (const TiXmlElement* elem = pElement->FirstChildElement("metadatasources"); elem != nullptr)
