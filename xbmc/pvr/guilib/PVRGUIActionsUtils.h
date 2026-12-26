@@ -39,9 +39,12 @@ public:
   /*!
    * @brief Load item details (create recording info tag etc.).
    * @param item The item.
+   * @param updateResumePoints Whether to obtain the current resume points of the recordings of a
+   * recordings folder from the backend (blocking), e.g. to decide whether to resume the folder.
+   * If not, the local ones are used and a job updates the folder in the active window later.
    * @return Loaded item on success, nullptr otherwise.
    */
-  std::shared_ptr<CFileItem> LoadItem(const CFileItem& item) const;
+  std::shared_ptr<CFileItem> LoadItem(const CFileItem& item, bool updateResumePoints = false) const;
 
 private:
   CPVRGUIActionsUtils(const CPVRGUIActionsUtils&) = delete;

@@ -15,6 +15,7 @@
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
 #include "guilib/GUIComponent.h"
+#include "guilib/GUIMessage.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/guiinfo/GUIInfo.h"
 #include "guilib/guiinfo/GUIInfoLabels.h"
@@ -157,6 +158,22 @@ void CPVRGUIInfo::OnWake()
   Start();
 }
 
+namespace
+{
+void RedrawLists()
+{
+  // Only PVR windows and widgets reload their items if recordings change. Lists of other windows,
+  // for example those of add-ons, can contain recordings, too. Let them read the item infos again.
+  CGUIComponent* gui{CServiceBroker::GetGUI()};
+  if (!gui)
+    return;
+
+  auto& windowMgr{gui->GetWindowManager()};
+  const int window{windowMgr.GetActiveWindow()};
+  windowMgr.SendThreadMessage({GUI_MSG_NOTIFY_ALL, window, 0, GUI_MSG_REFRESH_LIST}, window);
+}
+} // unnamed namespace
+
 void CPVRGUIInfo::Process()
 {
   auto toggleIntervalMs = std::chrono::milliseconds(
@@ -169,6 +186,8 @@ void CPVRGUIInfo::Process()
                          {
                            if (event == PVREvent::Timers || event == PVREvent::TimersInvalidated)
                              UpdateTimersCache();
+                           else if (event == PVREvent::RecordingsInvalidated)
+                             RedrawLists();
                          });
 
   auto& channels = mgr.Get<PVR::GUI::Channels>();

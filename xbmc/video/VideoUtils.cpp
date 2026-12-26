@@ -24,6 +24,8 @@
 #include "network/NetworkFileItemClassify.h"
 #include "playlists/PlayListFileItemClassify.h"
 #include "profiles/ProfileManager.h"
+#include "pvr/PVRItem.h"
+#include "pvr/recordings/PVRRecording.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingUtils.h"
 #include "settings/Settings.h"
@@ -559,6 +561,14 @@ ResumeInformation GetItemResumeInformation(const CFileItem& item)
   // do not resume Live TV and 'deleted' items (e.g. trashed pvr recordings)
   if (item.IsLiveTV() || item.IsDeleted())
     return {};
+
+  // PVR recordings update their resume point asynchronously only. Get the current one.
+  if (item.IsPVRRecording() || URIUtils::IsPVRRecording(item.GetDynPath()))
+  {
+    if (const std::shared_ptr<PVR::CPVRRecording> recording{PVR::CPVRItem(item).GetRecording()};
+        recording)
+      recording->UpdateResumePoint();
+  }
 
   int64_t startOffset{0};
   int partNumber{0};

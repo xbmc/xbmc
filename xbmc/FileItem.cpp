@@ -2272,7 +2272,8 @@ bool CFileItem::LoadDetails()
   if (IsPVR())
   {
     const std::shared_ptr<CFileItem> loadedItem{
-        CServiceBroker::GetPVRManager().Get<PVR::GUI::Utils>().LoadItem(*this)};
+        CServiceBroker::GetPVRManager().Get<PVR::GUI::Utils>().LoadItem(
+            *this, true /* updateResumePoints */)};
     if (loadedItem)
     {
       UpdateInfo(*loadedItem);

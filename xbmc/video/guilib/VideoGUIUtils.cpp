@@ -33,6 +33,7 @@
 #include "playlists/PlayList.h"
 #include "playlists/PlayListFileItemClassify.h"
 #include "profiles/ProfileManager.h"
+#include "pvr/recordings/PVRRecording.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/MediaSettings.h"
@@ -240,6 +241,10 @@ void CAsyncGetItemsForPlaylist::GetItemsForPlaylist(const std::shared_ptr<CFileI
           continue;
 
         const auto videoTag = i->GetVideoInfoTag();
+
+        // PVR recordings update their resume point asynchronously only. Get the current one.
+        if (i->IsPVRRecording())
+          i->GetPVRRecordingInfoTag()->UpdateResumePoint();
 
         const CBookmark& bookmark = videoTag->GetResumePoint();
         if (bookmark.IsSet())

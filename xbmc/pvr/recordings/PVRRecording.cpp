@@ -10,6 +10,7 @@
 
 #include "ServiceBroker.h"
 #include "cores/EdlEdit.h"
+#include "jobs/JobManager.h"
 #include "pvr/PVRManager.h"
 #include "pvr/addons/PVRClient.h"
 #include "pvr/channels/PVRChannel.h"
@@ -31,6 +32,7 @@
 #include "utils/log.h"
 #include "video/VideoDatabase.h"
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -178,7 +180,10 @@ bool CPVRRecording::operator==(const CPVRRecording& right) const
 
 void CPVRRecording::Serialize(CVariant& value) const
 {
-  CVideoInfoTag::Serialize(value);
+  {
+    std::unique_lock lock(m_critSection);
+    CVideoInfoTag::Serialize(value);
+  }
 
   value["channel"] = m_strChannelName;
   value["lifetime"] = m_iLifetime;
@@ -311,6 +316,8 @@ bool CPVRRecording::SetResumePoint(const CBookmark& resumePoint)
       return false;
   }
 
+  std::unique_lock lock(m_critSection);
+  m_resumePointCommittedSequence = ++m_resumePointSequence;
   return CVideoInfoTag::SetResumePoint(resumePoint);
 }
 
@@ -326,31 +333,127 @@ bool CPVRRecording::SetResumePoint(double timeInSeconds,
       return false;
   }
 
+  std::unique_lock lock(m_critSection);
+  m_resumePointCommittedSequence = ++m_resumePointSequence;
   return CVideoInfoTag::SetResumePoint(timeInSeconds, totalTimeInSeconds, playerState);
 }
 
+namespace
+{
+constexpr std::chrono::seconds RESUME_POINT_REFETCH_INTERVAL{10};
+
+std::atomic<unsigned int> asyncResumePointUpdates{0};
+std::atomic<bool> asyncResumePointChanged{false};
+
+bool SupportsResumePoints(int clientId)
+{
+  const std::shared_ptr<const CPVRClient> client{
+      CServiceBroker::GetPVRManager().GetClient(clientId)};
+  return client && client->GetClientCapabilities().SupportsRecordingsLastPlayedPosition();
+}
+} // unnamed namespace
+
 CBookmark CPVRRecording::GetResumePoint() const
 {
-  const std::shared_ptr<const CPVRClient> client =
-      CServiceBroker::GetPVRManager().GetClient(m_iClientId);
-  if (client && client->GetClientCapabilities().SupportsRecordingsLastPlayedPosition() &&
-      m_resumePointRefetchTimeout.IsTimePast())
-  {
-    // @todo: root cause should be fixed. details: https://github.com/xbmc/xbmc/pull/14961
-    m_resumePointRefetchTimeout.Set(10s); // update resume point from backend at most every 10 secs
+  // Called very often, e.g. for every visible list item. Do not wait for the backend.
+  UpdateResumePointAsync();
+  return GetLocalResumePoint();
+}
 
-    int pos = -1;
+void CPVRRecording::UpdateResumePoint()
+{
+  if (!SupportsResumePoints(m_iClientId))
+    return;
+
+  // Wait for a pending synchronous update and use its result instead of asking the backend again.
+  // Do not wait for a pending asynchronous update; it may still be queued behind other jobs.
+  std::unique_lock updateLock(m_resumePointUpdateSection);
+  {
+    std::unique_lock lock(m_critSection);
+    if (!m_resumePointRefetchTimeout.IsTimePast())
+      return;
+  }
+
+  FetchResumePoint();
+}
+
+void CPVRRecording::UpdateResumePointAsync() const
+{
+  if (!SupportsResumePoints(m_iClientId))
+    return;
+
+  std::shared_ptr<const CPVRRecording> recording;
+  double shownPosition{0.0};
+  {
+    std::unique_lock lock(m_critSection);
+    if (m_resumePointUpdatePending || !m_resumePointRefetchTimeout.IsTimePast())
+      return;
+
+    recording = weak_from_this().lock();
+    if (!recording)
+      return;
+
+    m_resumePointUpdatePending = true;
+    shownPosition = CVideoInfoTag::GetResumePoint().timeInSeconds;
+  }
+
+  ++asyncResumePointUpdates;
+  CServiceBroker::GetJobManager()->Submit(
+      [recording = std::move(recording), shownPosition]
+      {
+        recording->FetchResumePoint();
+
+        {
+          std::unique_lock lock(recording->m_critSection);
+          recording->m_resumePointUpdatePending = false;
+
+          // Compare with the shown value; a synchronous update may have stored the new one already.
+          if (recording->CVideoInfoTag::GetResumePoint().timeInSeconds != shownPosition)
+            asyncResumePointChanged = true;
+        }
+
+        // Let the GUI show the new values. Notify once after all pending updates, not after each.
+        if (--asyncResumePointUpdates == 0 && asyncResumePointChanged.exchange(false))
+          CServiceBroker::GetPVRManager().PublishEvent(PVREvent::RecordingsInvalidated);
+      });
+}
+
+void CPVRRecording::FetchResumePoint() const
+{
+  unsigned int sequence{0};
+  {
+    std::unique_lock lock(m_critSection);
+    sequence = ++m_resumePointSequence;
+  }
+
+  int pos{-1};
+  const std::shared_ptr<const CPVRClient> client{
+      CServiceBroker::GetPVRManager().GetClient(m_iClientId)};
+  if (client)
     client->GetRecordingLastPlayedPosition(*this, pos);
 
-    if (pos >= 0)
-    {
-      CBookmark resumePoint(CVideoInfoTag::GetResumePoint());
-      resumePoint.timeInSeconds = pos;
-      resumePoint.totalTimeInSeconds = (pos == 0) ? 0 : m_duration;
-      auto* pThis{const_cast<CPVRRecording*>(this)};
-      pThis->CVideoInfoTag::SetResumePoint(resumePoint);
-    }
-  }
+  std::unique_lock lock(m_critSection);
+
+  // Ignore the result if a newer value was set or obtained while waiting for the backend. Do not
+  // extend the refetch interval of that value.
+  if (sequence < m_resumePointCommittedSequence)
+    return;
+
+  m_resumePointRefetchTimeout.Set(RESUME_POINT_REFETCH_INTERVAL); // Also after a failure.
+  if (pos < 0)
+    return;
+
+  m_resumePointCommittedSequence = sequence;
+  CBookmark resumePoint{CVideoInfoTag::GetResumePoint()};
+  resumePoint.timeInSeconds = pos;
+  resumePoint.totalTimeInSeconds = (pos == 0) ? 0 : m_duration;
+  auto* pThis{const_cast<CPVRRecording*>(this)};
+  pThis->CVideoInfoTag::SetResumePoint(resumePoint);
+}
+
+CBookmark CPVRRecording::GetLocalResumePoint() const
+{
+  std::unique_lock lock(m_critSection);
   return CVideoInfoTag::GetResumePoint();
 }
 
@@ -463,7 +566,12 @@ void CPVRRecording::Update(const CPVRRecording& tag, const CPVRClient& client)
     CVideoInfoTag::SetPlayCount(tag.GetLocalPlayCount());
 
   if (client.GetClientCapabilities().SupportsRecordingsLastPlayedPosition())
-    CVideoInfoTag::SetResumePoint(tag.GetLocalResumePoint());
+  {
+    const CBookmark resumePoint{tag.GetLocalResumePoint()};
+    std::unique_lock lock(m_critSection);
+    m_resumePointCommittedSequence = ++m_resumePointSequence;
+    CVideoInfoTag::SetResumePoint(resumePoint);
+  }
 
   SetDuration(tag.GetDuration());
 
