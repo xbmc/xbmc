@@ -670,6 +670,59 @@ TEST_F(TestEdl, TestMultipleEpisodeEdlProcess)
     EXPECT_EQ(result.GetEdits().at(0).edit.start, 0ms);
     EXPECT_EQ(result.GetEdits().at(0).edit.end, 1200000ms);
   }
+
+  // Scenario 8: The file doesn't hold the episode numbered next.
+  // Ep1=0s, Ep2=900s, Ep3=1800s, Ep5=2700s. File=60min. Playing Ep3.
+  // Expect CUT [0 - 30min] and CUT [45min - 60min].
+  {
+    EpisodeFileMap fileMap;
+    fileMap.insert(testEntry(5, 2700.0));
+    fileMap.insert(testEntry(1, 0.0));
+    fileMap.insert(testEntry(2, 900.0));
+    fileMap.insert(testEntry(3, 1800.0));
+
+    const auto item = testItem(3);
+    const auto result = CMultipleEpisodeEdlParser::Process(item, 0, fileDurationMs, fileMap);
+
+    ASSERT_EQ(result.GetEdits().size(), 2);
+    EXPECT_EQ(result.GetEdits().at(0).edit.end, 1800000ms);
+    EXPECT_EQ(result.GetEdits().at(1).edit.start, 2700000ms);
+    EXPECT_EQ(result.GetEdits().at(1).edit.end, std::chrono::milliseconds(fileDurationMs));
+  }
+
+  // Scenario 9: The next episode in the file has no bookmark, but later or earlier ones have.
+  // Ep2=5s, Ep3 and Ep5 unset, Ep6=1800s. File=60min. Playing Ep3.
+  // Ep5 may start anywhere, eg. on another playlist of a Blu-ray, so nothing is cut.
+  {
+    EpisodeFileMap fileMap;
+    fileMap.insert(testEntry(2, 5.0));
+    fileMap.insert(testEntry(3, 0.0));
+    fileMap.insert(testEntry(5, 0.0));
+    fileMap.insert(testEntry(6, 1800.0));
+
+    const auto item = testItem(3);
+    const auto result = CMultipleEpisodeEdlParser::Process(item, 0, fileDurationMs, fileMap);
+
+    EXPECT_EQ(result.IsEmpty(), true);
+  }
+
+  // Scenario 10: The next episode the file holds is before this one, or its bookmark is beyond the
+  // file. Ep1=0s, Ep3=2400s, Ep5=1200s or 4000s. File=60min. Playing Ep3.
+  // Expect only CUT [0 - 40min].
+  for (const double next : {1200.0, 4000.0})
+  {
+    EpisodeFileMap fileMap;
+    fileMap.insert(testEntry(1, 0.0));
+    fileMap.insert(testEntry(3, 2400.0));
+    fileMap.insert(testEntry(5, next));
+
+    const auto item = testItem(3);
+    const auto result = CMultipleEpisodeEdlParser::Process(item, 0, fileDurationMs, fileMap);
+
+    ASSERT_EQ(result.GetEdits().size(), 1);
+    EXPECT_EQ(result.GetEdits().at(0).edit.start, 0ms);
+    EXPECT_EQ(result.GetEdits().at(0).edit.end, 2400000ms);
+  }
 }
 
 TEST(TestDataCacheCore, TimesInTheFile)

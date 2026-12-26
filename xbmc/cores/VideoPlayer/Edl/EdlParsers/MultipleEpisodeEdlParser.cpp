@@ -76,16 +76,24 @@ CEdlParserResult CMultipleEpisodeEdlParser::Process(const CFileItem& item,
   const auto length{duration};
   auto end{length};
 
-  // Now see if the next episode is also in the file (to determine the end of this episode)
-  // Note the FileMap only includes episodes in this file
+  // Now see which episode comes next in the file (to determine the end of this episode). The file
+  // may not hold the one numbered next (eg. S01E01E02E03E05).
+  // Note the FileMap only includes episodes in this file, or on this disc for a Blu-ray
   // Otherwise default to the end of the file
-  const auto it2{std::ranges::find_if(
-      fileMap, [tag](const auto& i)
-      { return i.second.season == tag->m_iSeason && i.second.episode == tag->m_iEpisode + 1; })};
-  if (it2 != fileMap.end())
+  const EpisodeInformation* next{nullptr};
+  for (const EpisodeInformation& other : fileMap | std::views::values)
   {
-    if (const auto time{it2->second.bookmark.timeInSeconds}; time > 0)
-      end = std::chrono::milliseconds(static_cast<int64_t>(time * 1000));
+    if (other.season == tag->m_iSeason && other.episode > tag->m_iEpisode &&
+        (!next || other.episode < next->episode))
+      next = &other;
+  }
+  if (next)
+  {
+    // One that isn't after this episode, or is beyond the file, says nothing of its end
+    const auto nextStart{
+        std::chrono::milliseconds(static_cast<int64_t>(next->bookmark.timeInSeconds * 1000))};
+    if (nextStart > start && nextStart < length)
+      end = nextStart;
   }
 
   // Check EDL actually needed
