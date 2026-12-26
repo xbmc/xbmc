@@ -32,12 +32,14 @@ public:
 
   //! \brief Sample a file at several points and work out its picture rectangle. Decodes in
   //! software with film grain synthesis off. \p cancelled is asked between positions, and a
-  //! scan reporting itself cancelled must not be stored.
+  //! scan reporting itself cancelled must not be stored. \p fileFlags are added to the flags
+  //! (XFILE::READ_*) a plain file is opened with; a Blu-ray's stream is opened without them.
   static KODI::VIDEO::GEOMETRY::SampledGeometry ExtractContentGeometry(
       const CFileItem& fileItem,
       const KODI::VIDEO::GEOMETRY::SamplingParams& sampling = {},
       const KODI::VIDEO::GEOMETRY::CombinerParams& combining = {},
-      const std::function<bool()>& cancelled = {});
+      const std::function<bool()>& cancelled = {},
+      unsigned int fileFlags = 0);
 
   //! \brief Describe a decoded picture to the detector. Reads the layout from the pixel format
   //! descriptor, so an unfamiliar one is described correctly or refused. Fails for a picture
