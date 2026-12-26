@@ -20,13 +20,16 @@
 #include "utils/StringUtils.h"
 #include "utils/log.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 using namespace dbiplus;
@@ -1253,14 +1256,48 @@ int CPVREpgDatabase::Persist(const CPVREpg& epg, bool bQueueWrite)
   return iReturn;
 }
 
-bool CPVREpgDatabase::DeleteEpgTags(int iEpgId, const CDateTime& maxEndTime)
+bool CPVREpgDatabase::DeleteEpgTags(const CDateTime& maxEndTime,
+                                    const std::function<bool()>& shouldStop)
 {
-  Filter filter;
+  // After Kodi was off for some days, most of the tags can be outdated. Delete them in slices of
+  // their end time, so that others who need the database do not have to wait for all of it.
+  constexpr int64_t SLICE_SECONDS = 6 * 60 * 60;
 
-  std::unique_lock lock(m_critSection);
-  filter.AppendWhere(
-      PrepareSQL("idEpg = %u AND iEndTime < %lld", iEpgId, ToStoredTime(maxEndTime)));
-  return DeleteValues("epgtags", filter);
+  const int64_t iMaxEndTime{ToStoredTime(maxEndTime)};
+
+  while (true)
+  {
+    if (shouldStop && shouldStop())
+      return false;
+
+    {
+      std::unique_lock lock(m_critSection);
+
+      // Not MIN(iEndTime): without tags it is NULL, which the MySQL wrapper returns as 0.
+      if (!ResultQuery(PrepareSQL("SELECT iEndTime FROM epgtags WHERE iEndTime < %lld "
+                                  "ORDER BY iEndTime LIMIT 1;",
+                                  iMaxEndTime)))
+        return false;
+
+      if (m_pDS->num_rows() == 0)
+      {
+        m_pDS->close();
+        return true; // no outdated tags left
+      }
+
+      const int64_t iFirstEndTime{m_pDS->fv(0).get_asInt64()};
+      m_pDS->close();
+
+      Filter filter;
+      filter.AppendWhere(
+          PrepareSQL("iEndTime < %lld", std::min(iFirstEndTime + SLICE_SECONDS, iMaxEndTime)));
+      if (!DeleteValues("epgtags", filter))
+        return false;
+    }
+
+    // Without a pause this thread would mostly get the lock again before those waiting for it.
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
 }
 
 bool CPVREpgDatabase::DeleteEpgTags(int iEpgId)

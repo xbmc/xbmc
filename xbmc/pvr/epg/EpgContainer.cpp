@@ -735,10 +735,20 @@ bool CPVREpgContainer::RemoveOldEntries()
   const auto epgs = m_epgIdToEpgMap;
   m_critSection.unlock();
 
+  // First from memory: a tag that is not persisted yet could get into the database after the
+  // delete.
   for (const auto& [_, epg] : epgs)
   {
     epg->Cleanup(cleanupTime);
   }
+
+  // For all EPGs at once; a query per EPG takes long with thousands of channels.
+  const std::shared_ptr<CPVREpgDatabase> database = GetEpgDatabase();
+  if (database)
+    database->DeleteEpgTags(cleanupTime, [this] { return m_bStop.load(); });
+
+  if (m_bStop)
+    return false; // keep the last cleanup time, so that the rest is deleted after the next start
 
   std::unique_lock lock(m_critSection);
   CDateTime::GetCurrentDateTime().GetAsUTCDateTime().GetAsTime(m_iLastEpgCleanup);

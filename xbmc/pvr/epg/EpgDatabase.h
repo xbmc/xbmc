@@ -11,6 +11,7 @@
 #include "dbwrappers/Database.h"
 #include "threads/CriticalSection.h"
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -277,12 +278,13 @@ public:
   int Persist(const CPVREpg& epg, bool bQueueWrite);
 
   /*!
-   * @brief Erase all EPG tags with the given epg ID and an end time less than the given time.
-   * @param iEpgId The ID of the EPG.
+   * @brief Erase the EPG tags of all EPGs with an end time less than the given time. The database
+   *        is only locked for a part of them at a time.
    * @param maxEndTime The maximum allowed end time.
-   * @return True if the entries were removed successfully, false otherwise.
+   * @param shouldStop Called before each part, if set. Return true to leave the remaining entries.
+   * @return True if the entries were removed successfully, false otherwise, also if stopped.
    */
-  bool DeleteEpgTags(int iEpgId, const CDateTime& maxEndTime);
+  bool DeleteEpgTags(const CDateTime& maxEndTime, const std::function<bool()>& shouldStop = {});
 
   /*!
    * @brief Erase all EPG tags with the given epg ID.
