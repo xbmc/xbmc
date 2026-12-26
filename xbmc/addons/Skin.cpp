@@ -20,6 +20,7 @@
 #include "guilib/GUIUtils.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/WindowIDs.h"
+#include "interfaces/AnnouncementManager.h"
 #include "messaging/ApplicationMessenger.h"
 #include "messaging/helpers/DialogHelper.h"
 #include "resources/LocalizeStrings.h"
@@ -431,8 +432,11 @@ void CSkinInfo::OnPreInstall()
   auto skin = CServiceBroker::GetGUI()->GetSkinInfo();
   const bool skinLoaded = static_cast<bool>(skin);
   if (skinLoaded && IsInUse())
+  {
+    CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::GUI, "OnSkinUnloading");
     CServiceBroker::GetAppMessenger()->SendMsg(TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr,
                                                "UnloadSkin");
+  }
 }
 
 void CSkinInfo::OnPostInstall(bool update, bool modal)
@@ -445,6 +449,10 @@ void CSkinInfo::OnPostInstall(bool update, bool modal)
 
     CServiceBroker::GetAppMessenger()->SendMsg(TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr,
                                                fmt::format("LoadSkin({})", ID()));
+    if (CServiceBroker::GetGUI()->GetSkinInfo())
+      CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::GUI, "OnSkinLoaded");
+    else
+      CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::GUI, "OnSkinLoadFailed");
     return;
   }
 

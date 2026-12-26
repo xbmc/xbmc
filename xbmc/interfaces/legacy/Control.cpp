@@ -107,7 +107,8 @@ namespace XBMCAddon
 
     void ControlFadeLabel::setScrolling(bool scroll)
     {
-      static_cast<CGUIFadeLabelControl*>(pGUIControl)->SetScrolling(scroll);
+      if (pGUIControl)
+        static_cast<CGUIFadeLabelControl*>(pGUIControl)->SetScrolling(scroll);
     }
 
     // ============================================================
@@ -149,10 +150,10 @@ namespace XBMCAddon
 
     String ControlTextBox::getText()
     {
+      XBMCAddonUtils::GuiLock lock(languageHook, false);
       if (pGUIControl == nullptr)
         return m_label;
 
-      XBMCAddonUtils::GuiLock lock(languageHook, false);
       return static_cast<CGUITextBox*>(pGUIControl)->GetDescription();
     }
 
@@ -263,9 +264,9 @@ namespace XBMCAddon
       if (_shadowColor) sscanf(_shadowColor, "%x", &shadowColor);
       if (_focusedColor) sscanf(_focusedColor, "%x", &focusedColor);
 
+      XBMCAddonUtils::GuiLock lock(languageHook, false);
       if (pGUIControl)
       {
-        XBMCAddonUtils::GuiLock lock(languageHook, false);
         static_cast<CGUIButtonControl*>(pGUIControl)->PythonSetLabel(strFont, strText, textColor, shadowColor, focusedColor);
         static_cast<CGUIButtonControl*>(pGUIControl)->SetLabel2(strText2);
         static_cast<CGUIButtonControl*>(pGUIControl)->PythonSetDisabledColor(disabledColor);
@@ -276,28 +277,28 @@ namespace XBMCAddon
     {
       if (color) sscanf(color, "%x", &disabledColor);
 
+      XBMCAddonUtils::GuiLock lock(languageHook, false);
       if (pGUIControl)
       {
-        XBMCAddonUtils::GuiLock lock(languageHook, false);
         static_cast<CGUIButtonControl*>(pGUIControl)->PythonSetDisabledColor(disabledColor);
       }
     }
 
     String ControlButton::getLabel()
     {
+      XBMCAddonUtils::GuiLock lock(languageHook, false);
       if (pGUIControl == nullptr)
         return strText;
 
-      XBMCAddonUtils::GuiLock lock(languageHook, false);
       return static_cast<CGUIButtonControl*>(pGUIControl)->GetLabel();
     }
 
     String ControlButton::getLabel2()
     {
+      XBMCAddonUtils::GuiLock lock(languageHook, false);
       if (pGUIControl == nullptr)
         return strText2;
 
-      XBMCAddonUtils::GuiLock lock(languageHook, false);
       return static_cast<CGUIButtonControl*>(pGUIControl)->GetLabel2();
     }
 
@@ -645,9 +646,9 @@ namespace XBMCAddon
 
     void ControlRadioButton::setSelected(bool selected)
     {
+      XBMCAddonUtils::GuiLock lock(languageHook, false);
       if (pGUIControl)
       {
-        XBMCAddonUtils::GuiLock lock(languageHook, false);
         static_cast<CGUIRadioButtonControl*>(pGUIControl)->SetSelected(selected);
       }
     }
@@ -656,9 +657,9 @@ namespace XBMCAddon
     {
       bool isSelected = false;
 
+      XBMCAddonUtils::GuiLock lock(languageHook, false);
       if (pGUIControl)
       {
-        XBMCAddonUtils::GuiLock lock(languageHook, false);
         isSelected = static_cast<CGUIRadioButtonControl*>(pGUIControl)->IsSelected();
       }
       return isSelected;
@@ -679,9 +680,9 @@ namespace XBMCAddon
       if (_shadowColor) sscanf(_shadowColor, "%x", &shadowColor);
       if (_focusedColor) sscanf(_focusedColor, "%x", &focusedColor);
 
+      XBMCAddonUtils::GuiLock lock(languageHook, false);
       if (pGUIControl)
       {
-        XBMCAddonUtils::GuiLock lock(languageHook, false);
         static_cast<CGUIRadioButtonControl*>(pGUIControl)->PythonSetLabel(strFont, strText, textColor, shadowColor, focusedColor);
         static_cast<CGUIRadioButtonControl*>(pGUIControl)->PythonSetDisabledColor(disabledColor);
       }
@@ -693,9 +694,9 @@ namespace XBMCAddon
       dwPosY = y;
       dwWidth = width;
       dwHeight = height;
+      XBMCAddonUtils::GuiLock lock(languageHook, false);
       if (pGUIControl)
       {
-        XBMCAddonUtils::GuiLock lock(languageHook, false);
         static_cast<CGUIRadioButtonControl*>(pGUIControl)->SetRadioDimensions((float)dwPosX, (float)dwPosY, (float)dwWidth, (float)dwHeight);
       }
     }
@@ -782,7 +783,7 @@ namespace XBMCAddon
     bool Control::isVisible()
     {
       DelayedCallGuard dcguard(languageHook);
-      XBMCAddonUtils::GuiLock(languageHook, false);
+      XBMCAddonUtils::GuiLock lock(languageHook, false);
       if (pGUIControl)
         return pGUIControl->IsVisible();
       else
@@ -1170,9 +1171,9 @@ namespace XBMCAddon
 
     void ControlEdit::setType(int type, const String& heading)
     {
+      XBMCAddonUtils::GuiLock lock(languageHook, false);
       if (pGUIControl)
       {
-        XBMCAddonUtils::GuiLock(languageHook, false);
         static_cast<CGUIEditControl*>(pGUIControl)->SetInputType(static_cast<CGUIEditControl::INPUT_TYPE>(type), CVariant{heading});
       }
     }
@@ -1490,7 +1491,8 @@ namespace XBMCAddon
 
       // set static list
       std::unique_ptr<IListProvider> provider = std::make_unique<CStaticListProvider>(items);
-      static_cast<CGUIBaseContainer*>(pGUIControl)->SetListProvider(std::move(provider));
+      if (pGUIControl)
+        static_cast<CGUIBaseContainer*>(pGUIControl)->SetListProvider(std::move(provider));
     }
 
     // ============================================================
