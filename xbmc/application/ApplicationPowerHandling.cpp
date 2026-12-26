@@ -54,6 +54,13 @@ void CApplicationPowerHandling::ResetScreenSaverTimer()
   m_screenSaverTimer.StartZero();
 }
 
+void CApplicationPowerHandling::RestartScreenSaverCountdown()
+{
+  // Call the base class on purpose: on Windows, CWinIdleTimer::StartZero() also resets the
+  // OS display idle timer, which would keep the monitors on while Kodi is minimized.
+  m_screenSaverTimer.CStopWatch::StartZero();
+}
+
 void CApplicationPowerHandling::ResetSystemIdleTimer()
 {
   // reset system idle timer
