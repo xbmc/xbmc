@@ -21,6 +21,7 @@
 #include "VideoInfoScannerArt.h"
 #include "XBDateTime.h"
 #include "addons/AddonManager.h"
+#include "application/Application.h"
 #include "cores/VideoPlayer/DVDFileInfo.h"
 #include "dbwrappers/dataset.h"
 #include "dialogs/GUIDialogExtendedProgressBar.h"
@@ -12958,7 +12959,20 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
         CFileItem fileItem(file, false);
 
         if (!singleFile && (!CUtil::SupportsWriteFileOperations(file) || !fileItem.Exists(false)))
-          break;
+        {
+          if (progress)
+          {
+            progress->Progress();
+            if (progress->IsCanceled() || g_application.IsStopping())
+            {
+              progress->Close();
+              pDS->close();
+              pDS2->close();
+              return;
+            }
+          }
+          continue;
+        }
 
         CVideoInfoTag episode{GetDetailsForEpisode(*pDS, VideoDbDetailsAll)};
         episode.SetDuration(GetDetailsForEpisode(*pDS).GetStaticDuration());
