@@ -110,6 +110,15 @@ Later: a generic library window that can show any group, with an entry for skins
 
 ## Later
 
+### Search, suggestions and up next
+
+Lists the user doesn't browse to, but asks for. They make a backend more than the source of a library, but they are listing requests like any other, so backends stay backends. The GUI may call them media servers or services.
+
+- **Search** is a `search` rule holding the user's text. Each backend decides where it searches for the content type asked: the local databases search titles, original titles and people for videos, and artist, album and song titles for music; a service uses its own search. Like every rule, it combines with others and can be part of a smart playlist. For mixed media, Kodi asks one listing per content type and shows the results grouped by type. A service ranks its results by relevance, and rankings of different backends can't be compared, so a combined result keeps each backend's order within its results. `search` becomes part of the minimum set of rules every backend supports.
+- **Up next** is built by Kodi, as it builds "All seasons": the holders in progress, sorted by last used, each with its first unfinished child, and the items in progress that have no holder, such as a movie with a resume point. It works for every holder whose children have an order, such as the episodes of a show or the movies of a set. That order, and what it leaves out (such as specials), is declared with the type. A backend whose service has such a list of its own (Jellyfin's "next up") may answer the whole listing in one call.
+- **Similar items** are a relation of an item, next to sequels and soundtracks ([relations between nodes](library-model.md#relations-between-nodes), 6.5).
+- **Suggestions** are orders a backend declares, such as "suggested" (recommended for the user) or "popular". Skins list them by their name for a content type across every backend that declares them. Lists of one service only, such as its trending titles, are server views.
+
 ### Phase 9: if wanted
 
 - Built-in UPnP backend, remote Kodi backend
