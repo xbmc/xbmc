@@ -928,16 +928,24 @@ int CDVDInputStreamBluray::ReadBlocks(uint8_t* buf, int lba, int num_blocks)
   CDVDInputStreamFile* lpstream = m_pstream.get();
   if (!lpstream)
     return -1;
-  int result = -1;
-  int64_t offset = static_cast<int64_t>(lba) * 2048;
+  const int64_t size = static_cast<int64_t>(num_blocks) * 2048;
+  if (size > std::numeric_limits<int>::max())
+    return -1;
   std::unique_lock lock(m_readBlocksLock);
-  if (lpstream->Seek(offset, SEEK_SET) >= 0)
+  if (m_aborted || lpstream->Seek(static_cast<int64_t>(lba) * 2048, SEEK_SET) < 0)
+    return -1;
+
+  // The image is opened with READ_TRUNCATED, so one read may return less than was asked for, as a
+  // network stream does with what has arrived. libbluray takes a short count as a read error.
+  int done = 0;
+  while (done < size && !m_aborted)
   {
-    int64_t size = static_cast<int64_t>(num_blocks) * 2048;
-    if (size <= std::numeric_limits<int>::max())
-      result = lpstream->Read(buf, static_cast<int>(size)) / 2048;
+    const int read = lpstream->Read(buf + done, static_cast<int>(size) - done);
+    if (read <= 0)
+      break;
+    done += read;
   }
-  return result;
+  return done / 2048;
 }
 
 static uint8_t  clamp(double v)
