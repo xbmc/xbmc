@@ -124,13 +124,13 @@ namespace
 %newobject XBMCAddon::xbmcwsgi::WsgiInputStream::begin;
 %newobject XBMCAddon::xbmcwsgi::WsgiInputStream::end;
 
-/* --- borrowed: %newobject here would be a double free ---
-   Window::getControl        - the control is held by Window::vecControls, a
-                               vector<Ref<Control>>, on both the cache-hit and
-                               the freshly-allocated path (Window.cpp)
+/* --- non-%newobject returns ---
+   Window::getControl, Window::getFocus, ControlList::getSpinControl
+                             - owned via KODI_DYNAMIC_RETURN (kodi_dyncast.i),
+                               which wraps with SWIG_POINTER_OWN and calls
+                               KodiSwig_acquire; %newobject would double-acquire
    ControlList::getSelectedItem, ControlList::getListItem
-                             - return pListItem.get() from a Ref member
-   ControlList::getSpinControl - returns a member pointer                    */
+                             - return pListItem.get() from a Ref member (borrowed) */
 
 /* ---- director callbacks --------------------------------------------- */
 /* A python exception raised inside a director callback must not escape as
