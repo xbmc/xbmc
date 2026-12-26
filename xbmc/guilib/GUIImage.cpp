@@ -152,6 +152,8 @@ void CGUIImage::Process(unsigned int currentTime, CDirtyRegionList &dirtyregions
     else
       ProcessInstantTransition();
   }
+  else
+    ProcessStaleTexture(currentTime);
 
   if (m_crossFadeTime)
     ProcessFades(currentTime, frameTime);
@@ -204,7 +206,10 @@ void CGUIImage::ProcessState()
     // the next texture might be a fallback from a image which failed to load,
     // and it might be the texture we want.
     if (m_textureNext->GetFileName() == fileName && m_nameNext != fileName)
+    {
       m_nameNext = fileName;
+      m_nextLoadStart.reset();
+    }
 
     m_textureNext->SetUseCache(m_useCacheStaging);
     m_isTransitioning = true;
@@ -216,6 +221,7 @@ void CGUIImage::ProcessState()
   m_textureNext->SetUseCache(m_useCacheStaging);
   m_textureNext->SetFileName(fileName);
   m_nameNext = fileName;
+  m_nextLoadStart.reset();
   m_isTransitioning = true;
   m_hasNewStagingTexture = false;
 }
@@ -267,15 +273,7 @@ void CGUIImage::ProcessInstantTransition()
 
 void CGUIImage::StartFadeTransition()
 {
-  if (m_textureCurrent->ReadyToRender())
-  { // save the current image, so it can fade out on its own clock
-    // the oldest texture is the most faded out, so kill that one off first
-    if (m_fadingTextures.size() >= MAX_FADING_TEXTURES)
-      m_fadingTextures.erase(m_fadingTextures.begin());
-
-    m_fadingTextures.emplace_back(
-        std::make_unique<CFadingTexture>(m_textureCurrent.get(), m_currentFadeTime));
-  }
+  FadeOutCurrent();
 
   std::swap(m_textureCurrent, m_textureNext);
   std::swap(m_nameCurrent, m_nameNext);
@@ -285,6 +283,50 @@ void CGUIImage::StartFadeTransition()
 
   m_currentFadeTime = 0;
   m_isTransitioning = false;
+
+  MarkDirtyRegion();
+}
+
+void CGUIImage::FadeOutCurrent(bool stale)
+{
+  if (!m_textureCurrent->ReadyToRender())
+    return;
+
+  // Save the current image, so it can fade out on its own clock.
+  // The oldest texture is the most faded out, so kill that one off first.
+  if (m_fadingTextures.size() >= MAX_FADING_TEXTURES)
+    m_fadingTextures.erase(m_fadingTextures.begin());
+
+  m_fadingTextures.emplace_back(
+      std::make_unique<CFadingTexture>(m_textureCurrent.get(), m_currentFadeTime, stale));
+}
+
+void CGUIImage::ProcessStaleTexture(unsigned int currentTime)
+{
+  if (!m_isTransitioning || !m_textureNext->IsLoading())
+    return;
+
+  // Constant images, such as multiimage slides, keep the old image until the next one is ready.
+  if (m_info.IsConstant())
+    return;
+
+  // The wait starts when the next texture is first seen loading, not before the request.
+  if (!m_nextLoadStart)
+    m_nextLoadStart = currentTime;
+  if (currentTime - *m_nextLoadStart < STALE_TEXTURE_DELAY)
+    return;
+
+  // The old image reads as the artwork of the new request, show the fallback instead.
+  const std::string fallback = GetFallback(m_nameNext);
+  if (!m_textureCurrent->ReadyToRender() || m_textureCurrent->GetFileName() == fallback)
+    return;
+
+  if (m_crossFadeTime)
+    FadeOutCurrent(true);
+
+  m_textureCurrent->SetFileName(fallback);
+  m_nameCurrent = fallback;
+  m_currentFadeTime = 0;
 
   MarkDirtyRegion();
 }
@@ -302,7 +344,8 @@ void CGUIImage::ProcessFades(unsigned int currentTime, unsigned int frameTime)
         ++i;
     }
 
-    if (m_textureCurrent->ReadyToRender() || m_textureCurrent->GetFileName().empty())
+    if (m_fadingTextures.back()->m_stale || m_textureCurrent->ReadyToRender() ||
+        m_textureCurrent->GetFileName().empty())
     { // fade out the last one as well
       if (!ProcessFading(*m_fadingTextures.back(), frameTime, currentTime))
         m_fadingTextures.pop_back();
