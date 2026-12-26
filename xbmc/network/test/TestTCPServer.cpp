@@ -79,6 +79,12 @@ JSONRPC_STATUS Record(const CVariant& parameterObject, CVariant& result)
 
 CEvent stoppedFromRequest{true};
 
+JSONRPC_STATUS Unwritable(const CVariant& parameterObject, CVariant& result)
+{
+  result = std::string(1, static_cast<char>(0xFF));
+  return OK;
+}
+
 JSONRPC_STATUS Stop(const CVariant& parameterObject, CVariant& result)
 {
   // Teardown and this callback must not stop the same server concurrently.
@@ -238,7 +244,9 @@ protected:
 #endif
   }
 
-  static testing::AssertionResult ReadReply(SOCKET client, std::chrono::milliseconds timeout = 5s)
+  static testing::AssertionResult ReadResponse(SOCKET client,
+                                               CVariant& reply,
+                                               std::chrono::milliseconds timeout = 5s)
   {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     std::string received;
@@ -265,14 +273,8 @@ protected:
         return testing::AssertionFailure()
                << "recv failed: " << SocketError() << "; response: " << received;
       received.append(buffer, read);
-      CVariant reply;
       if (CJSONVariantParser::Parse(received, reply))
-      {
-        if (reply["jsonrpc"].asString() == "2.0" && reply["id"].asInteger() == 1 &&
-            reply.isMember("result") && !reply.isMember("error"))
-          return testing::AssertionSuccess() << received;
-        return testing::AssertionFailure() << "JSON-RPC rejected the request: " << received;
-      }
+        return testing::AssertionSuccess() << received;
     } while (std::chrono::steady_clock::now() < deadline);
     return testing::AssertionFailure() << "no complete JSON-RPC response: " << received;
   }
@@ -295,6 +297,18 @@ protected:
     client.PushBuffer(CTCPServer::ServerInstance.get(), request.data(),
                       static_cast<int>(request.size()));
     return client.Closing();
+  }
+
+  static testing::AssertionResult ReadReply(SOCKET client, std::chrono::milliseconds timeout = 5s)
+  {
+    CVariant reply;
+    const auto received = ReadResponse(client, reply, timeout);
+    if (!received)
+      return received;
+    if (reply["jsonrpc"].asString() == "2.0" && reply["id"].asInteger() == 1 &&
+        reply.isMember("result") && !reply.isMember("error"))
+      return received;
+    return testing::AssertionFailure() << "JSON-RPC rejected the request: " << received.message();
   }
 
   //! \brief Read everything the server sends until it includes the text, for at most the time
@@ -423,6 +437,34 @@ protected:
     return testing::AssertionSuccess();
   }
 
+  void CheckNotification(const std::string& notification)
+  {
+    ASSERT_TRUE(CJSONServiceDescription::AddMethod(
+        R"("Test.Notify": {"type":"method", "description":"", "transport":"Response",
+                           "permission":"ControlNotify", "params":[], "returns":"string"})",
+        Record));
+
+    const SOCKET client = Connect();
+    ASSERT_NE(INVALID_SOCKET, client);
+    ASSERT_EQ(static_cast<int>(notification.size()),
+              send(client, notification.data(), static_cast<int>(notification.size()), 0));
+    ASSERT_TRUE(laterRequestStarted.Wait(5s)) << "the notification was not executed";
+    ASSERT_TRUE(WaitForNoWorkers());
+
+    // Neither a response nor EOF should arrive after the notification finishes.
+    fd_set readable;
+    FD_ZERO(&readable);
+    FD_SET(client, &readable);
+    timeval timeout = {2, 0};
+    ASSERT_EQ(0, select(static_cast<int>(client) + 1, &readable, nullptr, nullptr, &timeout));
+
+    const std::string request = R"({"jsonrpc":"2.0","method":"JSONRPC.Ping","id":1})";
+    ASSERT_EQ(static_cast<int>(request.size()),
+              send(client, request.data(), static_cast<int>(request.size()), 0));
+    EXPECT_TRUE(ReadUntil(client, R"("pong")", 5s)) << "the connection no longer answers requests";
+    EXPECT_TRUE(WaitForNoWorkers());
+  }
+
   int m_port{0};
   std::vector<SOCKET> m_clients;
   std::unique_ptr<CTestMethods> m_methods;
@@ -431,6 +473,61 @@ protected:
   CFloodAnnouncer m_progress;
 };
 } // namespace JSONRPC
+
+TEST_F(TestTCPServer, ANotificationKeepsTheConnectionOpen)
+{
+  CheckNotification(R"({"jsonrpc":"2.0","method":"Test.Notify"})");
+}
+
+TEST_F(TestTCPServer, ANotificationOnlyBatchKeepsTheConnectionOpen)
+{
+  CheckNotification(R"([{"jsonrpc":"2.0","method":"Test.Notify"},)"
+                    R"({"jsonrpc":"2.0","method":"Test.Notify"}])");
+}
+
+TEST_F(TestTCPServer, AnUnwritableReplyReturnsAnErrorAndKeepsTheConnectionOpen)
+{
+  ASSERT_TRUE(CJSONServiceDescription::AddMethod(
+      R"("Test.Unwritable": {"type":"method", "transport":"Response",
+                            "permission":"ControlNotify", "params":[], "returns":"string"})",
+      Unwritable));
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+  const std::string request = R"({"jsonrpc":"2.0","method":"Test.Unwritable","id":"bad"})";
+  ASSERT_EQ(static_cast<int>(request.size()),
+            send(client, request.data(), static_cast<int>(request.size()), 0));
+  CVariant reply;
+  ASSERT_TRUE(ReadResponse(client, reply));
+  EXPECT_EQ("bad", reply["id"].asString());
+  EXPECT_EQ(InternalError, reply["error"]["code"].asInteger());
+  EXPECT_FALSE(reply.isMember("result"));
+  EXPECT_TRUE(Exchange(client, R"({"jsonrpc":"2.0","method":"JSONRPC.Ping","id":1})"));
+}
+
+TEST_F(TestTCPServer, AnUnwritableBatchReplyPreservesOtherRepliesAndConnectionReuse)
+{
+  ASSERT_TRUE(CJSONServiceDescription::AddMethod(
+      R"("Test.Unwritable": {"type":"method", "transport":"Response",
+                            "permission":"ControlNotify", "params":[], "returns":"string"})",
+      Unwritable));
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+  const std::string request = R"([{"jsonrpc":"2.0","method":"Test.Unwritable","id":7},)"
+                              R"({"jsonrpc":"2.0","method":"Test.Unwritable"},)"
+                              R"({"jsonrpc":"2.0","method":"JSONRPC.Ping","id":8}])";
+  ASSERT_EQ(static_cast<int>(request.size()),
+            send(client, request.data(), static_cast<int>(request.size()), 0));
+  CVariant replies;
+  ASSERT_TRUE(ReadResponse(client, replies));
+  ASSERT_TRUE(replies.isArray());
+  ASSERT_EQ(2u, replies.size());
+  EXPECT_EQ(7, replies[0]["id"].asInteger());
+  EXPECT_EQ(InternalError, replies[0]["error"]["code"].asInteger());
+  EXPECT_FALSE(replies[0].isMember("result"));
+  EXPECT_EQ(8, replies[1]["id"].asInteger());
+  EXPECT_EQ("pong", replies[1]["result"].asString());
+  EXPECT_TRUE(Exchange(client, R"({"jsonrpc":"2.0","method":"JSONRPC.Ping","id":1})"));
+}
 
 TEST_F(TestTCPServer, AnIdleConnectionHoldsNoWorker)
 {
