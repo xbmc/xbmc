@@ -1472,6 +1472,7 @@ bool CGUIWindowManager::Render()
   bool hasRendered = false;
   // If we visualize the regions we will always render the entire viewport
   // If the buffer age is zero, the current content is undefined and has to be rendered
+  // The HDR composite clears its GUI buffer and redraws the whole surface on every frame
   if (visualizeDirtyRegions || bufferAge == 0 ||
       CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_guiAlgorithmDirtyRegions ==
           DIRTYREGION_SOLVER_FILL_VIEWPORT_ALWAYS)
@@ -1479,7 +1480,7 @@ bool CGUIWindowManager::Render()
     RenderPass();
     hasRendered = true;
   }
-  else if (bufferAge > MAX_BUFFER_AGE ||
+  else if (bufferAge > MAX_BUFFER_AGE || CServiceBroker::GetWinSystem()->IsHdrComposite() ||
            CServiceBroker::GetSettingsComponent()
                    ->GetAdvancedSettings()
                    ->m_guiAlgorithmDirtyRegions == DIRTYREGION_SOLVER_FILL_VIEWPORT_ON_CHANGE)
