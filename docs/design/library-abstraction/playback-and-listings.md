@@ -121,7 +121,7 @@ There is one art dialog for every library item, local or remote, and everything 
 3. **Kodi's own entries** come at the top:
    - "Current", the image the item has now;
    - "None", which removes the image. A backend that doesn't allow that refuses the change, like any other write;
-   - "Browse", for an image file from Kodi's sources and drives. It appears only if the backend can store such a file (`upload`). The local database stores the file's path; a remote backend reads the file itself through Kodi's file system and uploads it.
+   - "Browse", for an image file from Kodi's sources and drives. It appears only if the backend can store such a file (`uploadart`). The local database stores the file's path; a remote backend reads the file itself through Kodi's file system and uploads it.
 4. **Storing.** The chosen image goes to the backend with the write call.
 
 "Mirror image" (today only for the fanart of video items) is offered only by the local database, because a server keeps images, not Kodi's mirrored image URLs. Kodi never offers art types or images from its own settings or from the local database for the items of another backend.
@@ -261,7 +261,7 @@ This isn't part of the initial implementation. In the initial implementation, a 
 | `userrating` | user rating |
 | `updated` | when Kodi last changed the row |
 
-Kodi keeps an aspect only for a backend that doesn't store it itself, decided per capability (`progress`, `userrating`). The columns of an aspect are empty where Kodi keeps nothing. Indexes on `(backend, lastplayed)` and `(backend, type, id)` serve listings and lookups.
+Kodi keeps the progress or the user rating of a backend's items only if the backend asks for it in its declaration. The backend decides this separately for each: it may, for example, store user ratings on its server and let Kodi keep the progress. A backend that neither stores progress itself nor asks Kodi to keep it has no progress for its items ([Who stores what the user changes](backends.md#who-stores-what-the-user-changes)). Where Kodi keeps only the progress of a backend's items, the user rating column of their rows stays empty, and the other way round. Two indexes keep listings and lookups fast: one on the backend and the last played date, and one on the item reference (backend, type and id).
 
 **What it makes possible:**
 

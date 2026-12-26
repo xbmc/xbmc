@@ -62,7 +62,9 @@ A backend add-on declares itself in its `addon.xml`. Everything Kodi needs to kn
              content="movies tvshows music x-homevideos x-audiobooks x-podcasts">
     <capability type="progress" holders="tvshow season album"/>
     <capability type="userrating"/>
-    <capability type="chooseart" upload="true"/>
+    <capability type="chooseart">
+      <with type="uploadart"/>
+    </capability>
     <capability type="refresh"/>
   </extension>
 
@@ -119,46 +121,111 @@ Each instance has its own settings, such as the server address and the user. The
 
 ## Capabilities
 
-A capability is something the user can do with an item: mark it watched, rate it, choose its art. Kodi offers a capability for a backend item only if the backend declared it, and never offers anything else. Dialogs, context menus and skins all ask the same place (`ListItem.Can(…)` for skins), whatever backend an item comes from.
+A capability is something the user can do with an item: mark it watched, rate it, choose its art. Kodi offers a capability that needs the backend only if the backend declared it, and never offers anything else. Dialogs, context menus and skins all ask the same place (`ListItem.Can(…)` for skins), whatever backend an item comes from.
 
-### Declared per add-on
+### The capabilities
 
-| Capability | What Kodi offers | How it is stored |
+| Capability | What Kodi offers | How the backend answers |
 |---|---|---|
-| `progress` | finished marks, marking items finished or unfinished, resume for items that play, the progress saved after playback. "Finished" is generic: the menus name it for the media, such as watched, played, listened to or read | update call: finish count, last used, current position |
+| `progress` | finished marks, and the progress saved after playback. "Finished" is generic: the menus name it for the media, such as watched, played, listened to or read | update call: finish count, last used |
+| `markfinished` | marking an item finished, such as "Mark as watched" | update call: finish count, last used |
+| `markunfinished` | marking an item unfinished, such as "Mark as unwatched" | update call: finish count |
+| `resume` | resuming items that play, and saving the current position when playback stops | update call: current position |
+| `clearposition` | clearing an item's current position ("Reset resume position") | update call: current position |
 | `userrating` | "Set my rating", the rating while playing | update call: user rating |
 | `chooseart` | the art dialog | art calls to list the choices, update call to store the chosen image |
+| `uploadart` | "Browse" in the art dialog, for an image file the user picks from Kodi's sources and drives. The backend reads the file through Kodi's file system and uploads it | update call: the image file |
+| `addarttype` | "Add art type" in the art dialog, for art types the user names | update call: art of the new type |
 | `editdetails` | editing the title and the sort title | update call: title, sort title |
 | `refresh` | "Refresh" in the info dialogs | refresh call |
 | `delete` | "Remove from library" | remove call |
+| `sets` | an item's set: the set in the info dialog, going to the set, and listing the set's movies | listing call |
+| `managesets` | adding a movie to a set or removing it, creating, renaming and removing sets | calls of their own |
+| `variants` | an item's variants, such as its editions: the versions button, and the version manager to look at them | listing call |
+| `managevariants` | adding, removing and changing variants, such as merging two items into variants of one | calls of their own |
+| `setdefaultvariant` | choosing which variant of an item is its default | calls of their own |
+| `extras` | an item's extras: the extras button, and listing them | listing call |
+| `manageextras` | adding, removing and renaming extras | calls of their own |
+| `tags` | an item's tags: showing them, and listing the items that have a tag | listing call |
+| `managetags` | adding a tag to an item or removing it | calls of their own |
 
-Marking an item finished, marking it unfinished and clearing its current position are offered separately: each needs `progress`, and the last two can be turned off in the declaration of `progress` (see the properties below).
+Some capabilities belong to another one, their main capability: they only make sense together with it. They are its sub-capabilities. Kodi keeps one table of them. Each sub-capability is either a member or an addition of its main capability:
 
-A declaration covers every item of the backend. Where Kodi offers a capability is not the backend's concern: see [How Kodi answers](#how-kodi-answers).
-
-The declaration of a capability has these properties:
-
-| Property | Value | Description |
+| Sub-capability | Main capability | Kind |
 |---|---|---|
-| type | a capability from the table above | |
-| upload | yes or no; `chooseart` only; no unless set | the backend can store an image file the user picks from Kodi's sources and drives, so the art dialog offers "Browse". The backend reads the file through Kodi's file system and uploads it |
-| addarttype | yes or no; `chooseart` only; no unless set | the backend stores art types the user names, so the art dialog offers "Add art type" |
-| markunfinished | yes or no; `progress` only; yes unless set | the user can mark an item unfinished, such as "Mark as unwatched". A service that only takes items marked finished sets it to no |
-| clearposition | yes or no; `progress` only; yes unless set | the user can clear an item's current position ("Reset resume position") |
-| holders | item types; `progress` only; none unless set | the types of holders whose progress the backend changes as a whole, such as `tvshow season`. Marking such a holder finished or unfinished is one update of the holder, and the backend decides how to apply it to what it holds. For a holder of another type, Kodi updates the items it holds one by one |
+| `markfinished`, `markunfinished`, `resume`, `clearposition` | `progress` | member |
+| `uploadart`, `addarttype` | `chooseart` | addition |
+| `managesets` | `sets` | addition |
+| `managevariants`, `setdefaultvariant` | `variants` | addition |
+| `manageextras` | `extras` | addition |
+| `managetags` | `tags` | addition |
 
-Kodi has more capabilities: sets, tags, versions, extras, linking a TV show, and scanning. They are answered for the local databases only, until they move to backends in steps of their own ([roadmap](roadmap.md), phase 5).
+- A **member** comes with its main capability. An add-on that declares the main capability gets its members, unless it removes one.
+- An **addition** has to be added. An add-on that declares the main capability gets it only if it says so.
+
+Whether a sub-capability is a member or an addition is decided once, when Kodi introduces it, by one question: what does it need from the add-on?
+
+- A sub-capability that needs work from the add-on beyond its main capability's is an addition, such as uploading a file for `uploadart`, or the calls that change sets, variants, extras and tags.
+- A sub-capability that needs nothing beyond its main capability's work is a member, if the feature existed before Kodi checked it as a capability. Marking items finished or unfinished and clearing the position are such features: they existed, and go through the same update call as `progress`.
+- A sub-capability that Kodi adds later and that involves the add-on, through its work or through data it lists, is an addition. So a new feature never reaches an add-on whose author hasn't checked that the service supports it.
+
+Features Kodi handles alone, without any work or data of the add-on, such as adding an item to the favourites, are on for every item. An add-on or an item can still remove them, as it removes a member.
+
+Kodi never offers a sub-capability without its main capability.
+
+`sets`, `variants` and `extras` say that the backend gives these for its items, so Kodi may ask for them. Whether one item has any comes with the item: the counts a listing carries ([has links](library-model.md#has-links)). Kodi hides the button of an item whose count is 0, and looks them up when the user opens it where the count is unknown. Variants and extras can also come from providers other than the item's own backend, matched by external ids ([relations between nodes](library-model.md#relations-between-nodes)); Kodi offers them for an item whenever any provider has some.
+
+Linking a TV show and scanning are management actions of the local database, not capabilities ([The local database as a self-contained backend](local-database-backend.md)).
+
+### Declared per add-on
+
+An add-on declares each capability as a `<capability>` element of its extension. Inside it, `<without>` removes a member and `<with>` adds an addition:
+
+```xml
+<!-- progress with all its members, handled as a whole for these holders -->
+<capability type="progress" holders="tvshow season album"/>
+
+<!-- a service that takes items marked finished, but never unfinished -->
+<capability type="progress">
+  <without type="markunfinished"/>
+</capability>
+
+<!-- the art dialog, with "Browse" -->
+<capability type="chooseart">
+  <with type="uploadart"/>
+</capability>
+```
+
+- Elements nest one level deep, and their order doesn't matter.
+- Kodi's table decides what a name is. A `<with>` that names a member, or a `<without>` that names an addition, is reported in the log and has no effect.
+- A declaration covers every item of the backend. Where Kodi offers a capability is not the backend's concern: see [How Kodi answers](#how-kodi-answers).
+
+`holders` names, for a capability, the types of holders the backend handles as a whole, such as `tvshow season` for `progress`. Marking such a holder finished or unfinished is one update of the holder, and the backend decides how to apply it to what it holds. For a holder of another type, Kodi updates the items it holds one by one. Which aspects a holder shows from what it holds, such as the watched counts of a season, is declared with the type ([type structure](browse-model.md#type-structure)), the same for every backend.
 
 ### Narrowed per item
 
-A listed item may narrow what the add-on declared, for example for an item the user may mark watched but not rate:
+A listed item may narrow what the add-on declared, for example for an item the service can't mark unfinished:
 
 ```python
 item = kodilibrary.Item("4711", "movie")
-item.setCapabilities(["progress"])
+item.setCapabilities(["-markunfinished"])
 ```
 
-Without such a list, everything the add-on declared applies to the item. An item can only narrow the declaration; it can never add a capability the add-on didn't declare. A backend narrows where its server can't do something for an item, for example for genres it can't rename or remove.
+An item's list narrows what the add-on declared in one of two ways, or both:
+
+- Names without a minus keep only these: `["userrating"]` leaves the item nothing but rating. For an add-on that declared `progress` with `markfinished`, `resume` and `clearposition`:
+  - `["progress"]` keeps `progress` with all three, everything the add-on declared under it;
+  - `["markfinished"]` keeps `markfinished` and `progress` itself, which it can't do without, but not `resume` or `clearposition`.
+- Names with a minus remove a capability from what is kept, together with its sub-capabilities: `["-markunfinished"]` keeps everything else the add-on declared.
+
+The order doesn't matter, and a minus always wins: `["progress", "-markunfinished"]` keeps `progress` with its declared members except marking unfinished. An item can never get anything the add-on didn't declare; such a name has no effect. A backend narrows where its server can't do something for an item, for example for genres it can't rename or remove.
+
+### Across Kodi versions
+
+The same version of an add-on can run on several versions of Kodi:
+
+- Kodi ignores a capability it doesn't know, in `<capability>`, `<with>`, `<without>` and an item's list, and reports it in the debug log. A `<with>` for a feature an older Kodi doesn't have adds nothing, and a `<without>` removes nothing, which is right in both cases.
+- Whether a sub-capability is a member or an addition never changes once it has been released. A capability that is renamed keeps its old name as an alias.
 
 ### How Kodi answers
 
@@ -184,9 +251,11 @@ Skins ask this while drawing every visible item, so it has to be fast, and the G
 
 A backend serves its content already filtered by its server, for the user it logs in as; parental controls are the server's business. Kodi adds no lock of its own, because media source locks work by path and don't apply to backend items. Add-on settings are kept per profile, so each Kodi profile can log in as its own server user.
 
-### Stored or not
+### Who stores what the user changes
 
-A declared capability means that the backend stores what it changes. A backend that doesn't declare `progress` has no progress: Kodi ignores what it lists for it and keeps none itself, and its items offer no finished marks or resume. Kodi keeping such state for backends is a possible follow-up ([Playback paths and special listings](playback-and-listings.md#future-addition-item-state-kodi-keeps-for-backends)).
+A backend stores what its capabilities change, through its update call. Each aspect, such as progress, has exactly one source.
+
+A backend that doesn't declare `progress` has no progress: Kodi ignores what it lists for it and keeps none itself, and its items offer no finished marks or resume. Kodi keeping such state for backends is a possible follow-up ([Playback paths and special listings](playback-and-listings.md#future-addition-item-state-kodi-keeps-for-backends)). A backend would then declare that it leaves an aspect to Kodi, so that a backend without progress stays different from one whose progress Kodi keeps.
 
 ### The write has the last word
 
@@ -225,7 +294,7 @@ The changes that the update call carries, one optional value per thing that can 
 |---|---|---|
 | progress | finish count, last used, current position and length; each optional | |
 | user rating | number from 0 to 10, optional | 0 removes the rating |
-| art | map of art type to image, optional | the image chosen for each art type: one the backend offered, or an image file the user picked (`upload`); empty removes the image |
+| art | map of art type to image, optional | the image chosen for each art type: one the backend offered, or an image file the user picked (`uploadart`); empty removes the image |
 | title | text, optional | |
 | sort title | text, optional | |
 
@@ -235,7 +304,7 @@ The progress of a holder, such as a TV show, season or album, is that of the ite
 - marked finished: every item that hasn't been finished gets a finish count of 1, with now as its last use
 - marked unfinished: every item's finish count becomes 0
  
-Either way their current positions are cleared. Kodi sends no other changes with it. Kodi offers marking a holder unfinished only if the backend allows marking items unfinished.
+Either way their current positions are cleared. Kodi sends no other changes with it. Kodi offers marking a holder unfinished only if the backend has `markunfinished`.
 
 ### C++: `ILibraryBackend`
 
@@ -243,7 +312,7 @@ The local databases and built-in clients implement the calls as `ILibraryBackend
 
 ### Python: `kodilibrary.Backend`
 
-An add-on subclasses `kodilibrary.Backend` and overrides the calls it supports. Some of what the C++ interface has as separate calls is declared in `addon.xml` instead: the content types, the capabilities and the art options. Add-ons answer in records ([library model](library-model.md#records)), and the bridge builds the list items Kodi works with.
+An add-on subclasses `kodilibrary.Backend` and overrides the calls it supports. Some of what the C++ interface has as separate calls is declared in `addon.xml` instead: the content types and the capabilities. Add-ons answer in records ([library model](library-model.md#records)), and the bridge builds the list items Kodi works with.
 
 ```python
 import kodilibrary
