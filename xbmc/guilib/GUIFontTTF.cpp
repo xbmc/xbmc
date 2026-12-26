@@ -26,7 +26,7 @@
 #include <array>
 #include <math.h>
 #include <memory>
-#include <queue>
+#include <mutex>
 #include <utility>
 
 // stuff for freetype
@@ -56,7 +56,6 @@ namespace
 constexpr int VERTEX_PER_GLYPH = 4; // number of vertex for each glyph
 constexpr int CHARS_PER_TEXTURE_LINE = 20; // number characters to cache per texture line
 constexpr int MAX_TRANSLATED_VERTEX = 32; // max number of structs CTranslatedVertices expect to use
-constexpr int MAX_GLYPHS_PER_TEXT_LINE = 1024; // max number of glyphs per text line expect to use
 constexpr unsigned int SPACING_BETWEEN_CHARACTERS_IN_TEXTURE = 1;
 constexpr int CHAR_CHUNK = 64; // 64 chars allocated at a time (2048 bytes)
 constexpr int GLYPH_STRENGTH_BOLD = 24;
@@ -97,6 +96,9 @@ constexpr std::array<std::pair<char32_t, char32_t>, 80> EMOJI_PRESENTATION = {{
 
 bool HasEmojiPresentation(char32_t codepoint)
 {
+  if (codepoint < EMOJI_PRESENTATION.front().first)
+    return false;
+
   const auto it = std::ranges::upper_bound(EMOJI_PRESENTATION, codepoint, {},
                                            &std::pair<char32_t, char32_t>::first);
   return it != EMOJI_PRESENTATION.begin() && codepoint <= std::prev(it)->second;
@@ -404,6 +406,7 @@ void CGUIFontTTF::ClearCharacterCache()
   m_posX = m_textureWidth;
   m_posY = -static_cast<int>(GetTextureLineHeight());
   m_textureHeight = 0;
+  m_maxFontHeight = 0;
 }
 
 void CGUIFontTTF::Clear()
@@ -417,6 +420,9 @@ void CGUIFontTTF::Clear()
   m_posY = 0;
   m_nestedBeginCount = 0;
 
+  if (m_hbBuffer)
+    hb_buffer_destroy(m_hbBuffer);
+  m_hbBuffer = nullptr;
   if (m_hbFont)
     hb_font_destroy(m_hbFont);
   m_hbFont = nullptr;
@@ -597,43 +603,19 @@ void CGUIFontTTF::DrawTextInternal(CGraphicContext& context,
     y = std::round(y);
 
   // GL, GLES and DX can scissor and shader clip
-  const bool hardwareClipping = true;
-
   // FIXME: remove positional stuff once GLES/DX are brought up to date
-  CGUIFontCacheStaticPosition staticPos(x, y);
-  CGUIFontCacheDynamicPosition dynamicPos;
-
   // dummy positions for the time being
-  dynamicPos = CGUIFontCacheDynamicPosition(0.0f, 0.0f, 0.0f);
-
-  CVertexBuffer unusedVertexBuffer;
-  CVertexBuffer& vertexBuffer =
-      hardwareClipping
-          ? m_dynamicCache.Lookup(context, dynamicPos, colors, text, alignment, maxPixelWidth,
-                                  hScrolling, shadow, std::chrono::steady_clock::now(), dirtyCache)
-          : unusedVertexBuffer;
-  std::shared_ptr<std::vector<SVertex>> tempVertices;
-  std::shared_ptr<std::vector<SVertex>>& vertices =
-      hardwareClipping ? tempVertices
-                       : static_cast<std::shared_ptr<std::vector<SVertex>>&>(m_staticCache.Lookup(
-                             context, staticPos, colors, text, alignment, maxPixelWidth, hScrolling,
-                             shadow, std::chrono::steady_clock::now(), dirtyCache));
+  CGUIFontCacheDynamicPosition dynamicPos(0.0f, 0.0f, 0.0f);
+  CVertexBuffer* vertexBuffer =
+      &m_dynamicCache.Lookup(context, dynamicPos, colors, text, alignment, maxPixelWidth,
+                             hScrolling, shadow, std::chrono::steady_clock::now(), dirtyCache);
 
   // reserves vertex vector capacity, only the ones that are going to be used
-  if (hardwareClipping)
-  {
-    if (m_vertexTrans.capacity() == 0)
-      m_vertexTrans.reserve(MAX_TRANSLATED_VERTEX);
-  }
-  else
-  {
-    if (m_vertex.capacity() == 0)
-      m_vertex.reserve(VERTEX_PER_GLYPH * MAX_GLYPHS_PER_TEXT_LINE);
-  }
+  if (m_vertexTrans.capacity() == 0)
+    m_vertexTrans.reserve(MAX_TRANSLATED_VERTEX);
 
   if (dirtyCache)
   {
-    tempVertices = std::make_shared<std::vector<SVertex>>();
 
     // Try to validate any conflicting alignments
     //! @todo: This validate is the last resort and can result in a bad rendered text
@@ -642,7 +624,9 @@ void CGUIFontTTF::DrawTextInternal(CGraphicContext& context,
     //! by add validating alignments from each parent caller component
     ValidateAlignments(alignment);
 
+    std::unique_lock lock(context);
     const std::vector<Glyph> glyphs = GetHarfBuzzShapedGlyphs(text);
+    lock.unlock();
     m_originX = 0;
     m_originY = 0;
 
@@ -713,7 +697,7 @@ void CGUIFontTTF::DrawTextInternal(CGraphicContext& context,
         textWidth = nextWidth;
       }
     }
-    else
+    else if (alignment & (XBFONT_RIGHT | XBFONT_CENTER_X))
     {
       // Calculates the text width based on the characters that can be contained within the maximum width
       if (alignment & XBFONT_TRUNCATED)
@@ -775,27 +759,41 @@ void CGUIFontTTF::DrawTextInternal(CGraphicContext& context,
     float offsetX = 0;
     float offsetY = 0;
 
-    // Collect all the Character info in a first pass, in case any of them
-    // are not currently cached and cause the texture to be enlarged, which
-    // would invalidate the texture coordinates.
-    std::queue<Character> characters;
+    // Ensure every glyph needed for this line is cached before copying metrics,
+    // so a full-atlas clear cannot invalidate coordinates already copied.
+    auto glyphBegin = glyphs.cbegin() + startPosGlyph;
+    float tabWidth = 0.0f;
+    bool hasTab = false;
+    for (auto itGlyph = glyphBegin; itGlyph != glyphs.cend(); ++itGlyph)
+    {
+      const character_t character = text[itGlyph->m_glyphInfo.cluster];
+      if ((character & 0xffffffff) == U'\t' && !hasTab)
+      {
+        hasTab = true;
+        tabWidth = GetTabSpaceLength();
+      }
+      GetCharacter(character, itGlyph->m_glyphInfo.codepoint, itGlyph->m_fontFace, silhouette);
+    }
+    if (alignment & (XBFONT_TRUNCATED | XBFONT_TRUNCATED_LEFT))
+      GetCharacter(L'.', 0);
+
+    std::vector<Character> characters;
+    characters.reserve(std::distance(glyphBegin, glyphs.cend()));
 
     if (alignment & XBFONT_TRUNCATED_LEFT)
       cursorX += ellipsesWidth;
 
-    auto glyphBegin = glyphs.cbegin() + startPosGlyph;
-
     for (auto itGlyph = glyphBegin; itGlyph != glyphs.cend(); ++itGlyph)
     {
-      Character* ch = GetCharacter(text[itGlyph->m_glyphInfo.cluster],
-                                   itGlyph->m_glyphInfo.codepoint, itGlyph->m_fontFace, silhouette);
+      const character_t character = text[itGlyph->m_glyphInfo.cluster];
+      Character* ch =
+          GetCharacter(character, itGlyph->m_glyphInfo.codepoint, itGlyph->m_fontFace, silhouette);
       if (!ch)
       {
-        Character null = {};
-        characters.push(null);
+        characters.emplace_back();
         continue;
       }
-      characters.push(*ch);
+      characters.push_back(*ch);
 
       if (maxPixelWidth > 0)
       {
@@ -810,17 +808,19 @@ void CGUIFontTTF::DrawTextInternal(CGraphicContext& context,
 
       cursorX += ch->m_advance;
 
-      if ((alignment & XBFONT_JUSTIFIED) &&
-          (text[itGlyph->m_glyphInfo.cluster] & 0xffffffff) == L' ')
+      if ((alignment & XBFONT_JUSTIFIED) && (character & 0xffffffff) == L' ')
         cursorX += spacePerSpaceCharacter;
     }
 
     // Reserve vector space: 4 vertex for each glyph
-    tempVertices->reserve(VERTEX_PER_GLYPH * glyphs.size());
+    std::vector<SVertex> tempVertices;
+    const size_t periods = (alignment & (XBFONT_TRUNCATED | XBFONT_TRUNCATED_LEFT)) ? 3 : 0;
+    tempVertices.reserve(VERTEX_PER_GLYPH * (characters.size() + periods));
     cursorX = 0;
 
-    for (auto itGlyph = glyphBegin; itGlyph != glyphs.cend(); ++itGlyph)
+    for (size_t index = 0; index < characters.size(); ++index)
     {
+      const auto itGlyph = glyphBegin + index;
       // If starting text on a new line, determine justification effects
       // Get the current letter in the CStdString
       KODI::UTILS::COLOR::Color color = (text[itGlyph->m_glyphInfo.cluster] >> 32) & 0xff;
@@ -829,14 +829,12 @@ void CGUIFontTTF::DrawTextInternal(CGraphicContext& context,
       color = colors[color];
 
       // grab the next character
-      Character* ch = &characters.front();
+      const Character* ch = &characters[index];
 
       if ((text[itGlyph->m_glyphInfo.cluster] & 0xffffffff) == static_cast<character_t>('\t'))
       {
-        const float tabwidth = GetTabSpaceLength();
-        const float a = cursorX / tabwidth;
-        cursorX += tabwidth - ((a - floorf(a)) * tabwidth);
-        characters.pop();
+        const float a = cursorX / tabWidth;
+        cursorX += tabWidth - ((a - floorf(a)) * tabWidth);
         continue;
       }
 
@@ -854,7 +852,7 @@ void CGUIFontTTF::DrawTextInternal(CGraphicContext& context,
           for (int i = 0; i < 3; i++)
           {
             RenderCharacter(context, startX + cursorX, startY, period, color, !hScrolling,
-                            *tempVertices);
+                            tempVertices);
             cursorX += period->m_advance;
           }
           break;
@@ -870,7 +868,7 @@ void CGUIFontTTF::DrawTextInternal(CGraphicContext& context,
         for (int i = 0; i < 3; i++)
         {
           RenderCharacter(context, startX + cursorX, startY, period, color, !hScrolling,
-                          *tempVertices);
+                          tempVertices);
           cursorX += period->m_advance;
         }
       }
@@ -882,7 +880,7 @@ void CGUIFontTTF::DrawTextInternal(CGraphicContext& context,
       offsetY = static_cast<float>(
           MathUtils::round_int(static_cast<double>(itGlyph->m_glyphPosition.y_offset) / 64));
       RenderCharacter(context, startX + cursorX + offsetX, startY - offsetY, ch, color, !hScrolling,
-                      *tempVertices);
+                      tempVertices);
       if (alignment & XBFONT_JUSTIFIED)
       {
         if ((text[itGlyph->m_glyphInfo.cluster] & 0xffffffff) == L' ')
@@ -892,34 +890,17 @@ void CGUIFontTTF::DrawTextInternal(CGraphicContext& context,
       }
       else
         cursorX += ch->m_advance;
-      characters.pop();
     }
-    if (hardwareClipping)
-    {
-      CVertexBuffer& vertexBuffer =
-          m_dynamicCache.Lookup(context, dynamicPos, colors, text, rawAlignment, maxPixelWidth,
-                                hScrolling, shadow, std::chrono::steady_clock::now(), dirtyCache);
-      CVertexBuffer newVertexBuffer = CreateVertexBuffer(*tempVertices);
-      vertexBuffer = newVertexBuffer;
-      m_vertexTrans.emplace_back(x, y, 0.0f, &vertexBuffer, context.GetClipRegion(), dx, dy);
-    }
-    else
-    {
-      m_staticCache.Lookup(context, staticPos, colors, text, rawAlignment, maxPixelWidth,
-                           hScrolling, shadow, std::chrono::steady_clock::now(), dirtyCache) =
-          *static_cast<CGUIFontCacheStaticValue*>(&tempVertices);
-      /* Append the new vertices to the set collected since the first Begin() call */
-      m_vertex.insert(m_vertex.end(), tempVertices->begin(), tempVertices->end());
-    }
+
+    // Caching glyphs can flush the cache, so the entry from the first lookup may be gone
+    vertexBuffer =
+        &m_dynamicCache.Lookup(context, dynamicPos, colors, text, rawAlignment, maxPixelWidth,
+                               hScrolling, shadow, std::chrono::steady_clock::now(), dirtyCache);
+    CVertexBuffer newVertexBuffer = CreateVertexBuffer(tempVertices);
+    *vertexBuffer = newVertexBuffer;
   }
-  else
-  {
-    if (hardwareClipping)
-      m_vertexTrans.emplace_back(x, y, 0.0f, &vertexBuffer, context.GetClipRegion(), dx, dy);
-    else
-      /* Append the vertices from the cache to the set collected since the first Begin() call */
-      m_vertex.insert(m_vertex.end(), vertices->begin(), vertices->end());
-  }
+
+  m_vertexTrans.emplace_back(x, y, 0.0f, vertexBuffer, context.GetClipRegion(), dx, dy);
 
   End();
 }
@@ -1035,8 +1016,10 @@ std::vector<CGUIFontTTF::Glyph> CGUIFontTTF::GetHarfBuzzShapedGlyphs(
     return glyphs;
   }
 
-  std::vector<hb_script_t> scripts;
-  std::vector<RunInfo> runs;
+  glyphs.reserve(text.size());
+  auto& scripts = m_scripts;
+  scripts.clear();
+  m_runs.clear();
   hb_unicode_funcs_t* ufuncs = hb_unicode_funcs_get_default();
   hb_script_t lastScript{HB_SCRIPT_INVALID};
   int lastScriptIndex = -1;
@@ -1072,7 +1055,8 @@ std::vector<CGUIFontTTF::Glyph> CGUIFontTTF::GetHarfBuzzShapedGlyphs(
 
   // Characters the font has no glyph for, or that are presented as emoji, are taken from the emoji
   // font. Sequences like flags or ZWJ sequences must stay in one run to be shaped together.
-  std::vector<FontFace> fontFaces(text.size(), FontFace::Primary);
+  auto& fontFaces = m_fontFaces;
+  fontFaces.assign(text.size(), FontFace::Primary);
   for (size_t i = 0; i < text.size(); ++i)
   {
     const char32_t codepoint = static_cast<char32_t>(text[i] & 0xffffffff);
@@ -1086,14 +1070,13 @@ std::vector<CGUIFontTTF::Glyph> CGUIFontTTF::GetHarfBuzzShapedGlyphs(
     const bool emojiPresentation = next == 0xFE0F || next == 0x20E3 ||
                                    KODI::UTILS::IsEmojiModifier(next) ||
                                    (next != 0xFE0E && HasEmojiPresentation(codepoint));
-    if (m_hbEmojiFont && (emojiPresentation || !FT_Get_Char_Index(m_face, codepoint)) &&
+    const bool missingGlyph = !FT_Get_Char_Index(m_face, codepoint);
+    if (m_hbEmojiFont && (emojiPresentation || missingGlyph) &&
         FT_Get_Char_Index(m_emojiFace, codepoint))
       fontFaces[i] = FontFace::Emoji;
-    else if (m_hbSymbolsFont && !FT_Get_Char_Index(m_face, codepoint) &&
-             FT_Get_Char_Index(m_symbolsFace, codepoint))
+    else if (m_hbSymbolsFont && missingGlyph && FT_Get_Char_Index(m_symbolsFace, codepoint))
       fontFaces[i] = FontFace::Symbols;
-    else if (m_hbTextFont && !FT_Get_Char_Index(m_face, codepoint) &&
-             FT_Get_Char_Index(m_textFace, codepoint))
+    else if (m_hbTextFont && missingGlyph && FT_Get_Char_Index(m_textFace, codepoint))
       fontFaces[i] = FontFace::Text;
   }
 
@@ -1110,7 +1093,7 @@ std::vector<CGUIFontTTF::Glyph> CGUIFontTTF::GetHarfBuzzShapedGlyphs(
       run.m_endOffset = i;
       run.m_script = lastScript;
       run.m_fontFace = lastFontFace;
-      runs.emplace_back(run);
+      m_runs.emplace_back(run);
 
       if (i < scripts.size())
       {
@@ -1125,18 +1108,21 @@ std::vector<CGUIFontTTF::Glyph> CGUIFontTTF::GetHarfBuzzShapedGlyphs(
     }
   }
 
-  for (auto& run : runs)
+  if (!m_hbBuffer)
+    m_hbBuffer = hb_buffer_create();
+
+  for (const auto& run : m_runs)
   {
-    run.m_buffer = hb_buffer_create();
-    hb_buffer_set_direction(run.m_buffer, static_cast<hb_direction_t>(HB_DIRECTION_LTR));
-    hb_buffer_set_script(run.m_buffer, run.m_script);
+    hb_buffer_clear_contents(m_hbBuffer);
+    hb_buffer_set_direction(m_hbBuffer, HB_DIRECTION_LTR);
+    hb_buffer_set_script(m_hbBuffer, run.m_script);
 
     for (unsigned int j = run.m_startOffset; j < run.m_endOffset; j++)
     {
-      hb_buffer_add(run.m_buffer, static_cast<hb_codepoint_t>(0xffffffff & text[j]), j);
+      hb_buffer_add(m_hbBuffer, static_cast<hb_codepoint_t>(0xffffffff & text[j]), j);
     }
 
-    hb_buffer_set_content_type(run.m_buffer, HB_BUFFER_CONTENT_TYPE_UNICODE);
+    hb_buffer_set_content_type(m_hbBuffer, HB_BUFFER_CONTENT_TYPE_UNICODE);
     hb_font_t* font = m_hbFont;
     if (run.m_fontFace == FontFace::Emoji)
       font = m_hbEmojiFont;
@@ -1144,17 +1130,15 @@ std::vector<CGUIFontTTF::Glyph> CGUIFontTTF::GetHarfBuzzShapedGlyphs(
       font = m_hbSymbolsFont;
     else if (run.m_fontFace == FontFace::Text)
       font = m_hbTextFont;
-    hb_shape(font, run.m_buffer, nullptr, 0);
+    hb_shape(font, m_hbBuffer, nullptr, 0);
     unsigned int glyphCount;
-    run.m_glyphInfos = hb_buffer_get_glyph_infos(run.m_buffer, &glyphCount);
-    run.m_glyphPositions = hb_buffer_get_glyph_positions(run.m_buffer, &glyphCount);
+    const auto* glyphInfos = hb_buffer_get_glyph_infos(m_hbBuffer, &glyphCount);
+    const auto* glyphPositions = hb_buffer_get_glyph_positions(m_hbBuffer, &glyphCount);
 
     for (size_t k = 0; k < glyphCount; k++)
     {
-      glyphs.emplace_back(run.m_glyphInfos[k], run.m_glyphPositions[k], run.m_fontFace);
+      glyphs.emplace_back(glyphInfos[k], glyphPositions[k], run.m_fontFace);
     }
-
-    hb_buffer_destroy(run.m_buffer);
   }
 
   return glyphs;

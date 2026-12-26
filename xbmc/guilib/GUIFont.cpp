@@ -17,12 +17,32 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#include <array>
 #include <mutex>
 
 #define ROUND(x) (float)(MathUtils::round_int(x))
 
 namespace
 {
+using KODI::UTILS::COLOR::Color;
+
+class CColorBuffer
+{
+public:
+  std::span<Color> Get(size_t count)
+  {
+    if (count <= m_local.size())
+      return {m_local.data(), count};
+
+    m_fallback.resize(count);
+    return m_fallback;
+  }
+
+private:
+  std::array<Color, 8> m_local;
+  std::vector<Color> m_fallback;
+};
+
 TransformMatrix GetFontColorTransform(const CGraphicContext& context)
 {
   // Keep the glyph's own alpha in the cache and apply the fade when drawing the batch.
@@ -119,19 +139,19 @@ void CGUIFont::DrawTextInternal(float x,
 
   maxPixelWidth = ROUND(static_cast<double>(maxPixelWidth / context.GetGUIScaleX()));
   const auto transform = GetFontColorTransform(context);
-  std::vector<KODI::UTILS::COLOR::Color> renderColors;
-  renderColors.reserve(colors.size());
-  for (const auto& color : colors)
-    renderColors.emplace_back(transform.TransformColor(color ? color : m_textColor));
+  CColorBuffer renderBuffer;
+  auto renderColors = renderBuffer.Get(colors.size());
+  for (size_t index = 0; index < colors.size(); ++index)
+    renderColors[index] = transform.TransformColor(colors[index] ? colors[index] : m_textColor);
   if (!shadowColor)
     shadowColor = m_shadowColor;
   if (shadowColor)
   {
     shadowColor = transform.TransformColor(shadowColor);
-    std::vector<KODI::UTILS::COLOR::Color> shadowColors;
-    shadowColors.reserve(renderColors.size());
-    for (const auto& renderColor : renderColors)
-      shadowColors.emplace_back((renderColor & 0xff000000) != 0 ? shadowColor : 0);
+    CColorBuffer shadowBuffer;
+    auto shadowColors = shadowBuffer.Get(renderColors.size());
+    for (size_t index = 0; index < renderColors.size(); ++index)
+      shadowColors[index] = (renderColors[index] & 0xff000000) != 0 ? shadowColor : 0;
     m_font->DrawTextInternal(context, x + 1, y + 1, shadowColors, text, alignment, maxPixelWidth,
                              false, isVScrolling, 0.0f, 0.0f, true);
   }
@@ -160,7 +180,7 @@ bool CGUIFont::UpdateScrollInfo(std::span<const character_t> text, CScrollInfo& 
   if (text.empty())
     return false;
 
-  CScrollInfo old(scrollInfo);
+  const float oldPixelPos = scrollInfo.m_pixelPos;
 
   float scrollAmount = fabs(scrollInfo.GetPixelsPerFrame());
 
@@ -176,13 +196,10 @@ bool CGUIFont::UpdateScrollInfo(std::span<const character_t> text, CScrollInfo& 
   while (scrollInfo.m_pixelPos >= scrollInfo.m_totalWidth)
     scrollInfo.m_pixelPos -= scrollInfo.m_totalWidth;
 
-  if (scrollInfo.m_pixelPos < old.m_pixelPos)
+  if (scrollInfo.m_pixelPos < oldPixelPos)
     ++scrollInfo.m_loopCount;
 
-  if (scrollInfo.m_pixelPos != old.m_pixelPos)
-    return true;
-
-  return false;
+  return scrollInfo.m_pixelPos != oldPixelPos;
 }
 
 void CGUIFont::DrawScrollingText(float x,
@@ -228,19 +245,19 @@ void CGUIFont::DrawScrollingText(float x,
     offset = scrollInfo.m_totalWidth - scrollInfo.m_pixelPos;
 
   const auto transform = GetFontColorTransform(context);
-  std::vector<KODI::UTILS::COLOR::Color> renderColors;
-  renderColors.reserve(colors.size());
-  for (const auto& color : colors)
-    renderColors.emplace_back(transform.TransformColor(color ? color : m_textColor));
+  CColorBuffer renderBuffer;
+  auto renderColors = renderBuffer.Get(colors.size());
+  for (size_t index = 0; index < colors.size(); ++index)
+    renderColors[index] = transform.TransformColor(colors[index] ? colors[index] : m_textColor);
 
   const bool scroll = scrollInfo.IsScrolling();
   if (shadowColor)
   {
     shadowColor = transform.TransformColor(shadowColor);
-    std::vector<KODI::UTILS::COLOR::Color> shadowColors;
-    shadowColors.reserve(renderColors.size());
-    for (const auto& renderColor : renderColors)
-      shadowColors.emplace_back((renderColor & 0xff000000) != 0 ? shadowColor : 0);
+    CColorBuffer shadowBuffer;
+    auto shadowColors = shadowBuffer.Get(renderColors.size());
+    for (size_t index = 0; index < renderColors.size(); ++index)
+      shadowColors[index] = (renderColors[index] & 0xff000000) != 0 ? shadowColor : 0;
     for (float dx = -offset; dx < maxWidth; dx += scrollInfo.m_totalWidth)
     {
       m_font->DrawTextInternal(context, x + 1, y + 1, shadowColors, text, alignment, textPixelWidth,
