@@ -48,7 +48,8 @@ bool CPVRGUIActionsUtils::OnInfo(const CFileItem& item) const
 
 namespace
 {
-std::shared_ptr<CFileItem> LoadRecordingFileOrFolderItem(const CFileItem& item)
+std::shared_ptr<CFileItem> LoadRecordingFileOrFolderItem(const CFileItem& item,
+                                                         bool updateResumePoints)
 {
   if (URIUtils::IsPVRRecordingFileOrFolder(item.GetPath()))
   {
@@ -59,7 +60,7 @@ std::shared_ptr<CFileItem> LoadRecordingFileOrFolderItem(const CFileItem& item)
     if (item.IsFolder())
     {
       CFileItem loadedItem{item};
-      if (CPVRGUIDirectory::GetRecordingsDirectoryInfo(loadedItem))
+      if (CPVRGUIDirectory::GetRecordingsDirectoryInfo(loadedItem, updateResumePoints))
         return std::make_shared<CFileItem>(loadedItem);
     }
     else
@@ -91,9 +92,10 @@ std::shared_ptr<CFileItem> LoadChannelItem(const CFileItem& item)
 }
 } // unnamed namespace
 
-std::shared_ptr<CFileItem> CPVRGUIActionsUtils::LoadItem(const CFileItem& item) const
+std::shared_ptr<CFileItem> CPVRGUIActionsUtils::LoadItem(const CFileItem& item,
+                                                         bool updateResumePoints) const
 {
-  std::shared_ptr<CFileItem> loadedItem{LoadRecordingFileOrFolderItem(item)};
+  std::shared_ptr<CFileItem> loadedItem{LoadRecordingFileOrFolderItem(item, updateResumePoints)};
   if (loadedItem)
     return loadedItem;
 

@@ -114,9 +114,13 @@ public:
   /*!
    * @brief Get info for a recording folder.
    * @param item The folder.
+   * @param updateResumePoints Whether to obtain the recordings' current resume points from the
+   * backend (blocking) for the in-progress count, which decides whether the folder gets resumed.
+   * If not, the local resume points are counted, and a job updates the count of the item in the
+   * active window with the backend's resume points later.
    * @return True on success, false otherwise..
    */
-  static bool GetRecordingsDirectoryInfo(CFileItem& item);
+  static bool GetRecordingsDirectoryInfo(CFileItem& item, bool updateResumePoints);
 
 private:
   bool GetTimersDirectory(CFileItemList& results) const;

@@ -46,6 +46,7 @@
 #include "resources/ResourcesComponent.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "threads/CriticalSection.h"
 #include "utils/ArtTypes.h"
 #include "utils/ContentNames.h"
 #include "utils/DefaultArt.h"
@@ -55,6 +56,7 @@
 #include "utils/log.h"
 
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <vector>
@@ -518,9 +520,46 @@ void GetGetRecordingsSubDirectories(const CPVRRecordingsPath& recParentPath,
     item->SetOverlayImage(CGUIListItem::ICON_OVERLAY_UNWATCHED);
 }
 
+/*!
+ * @brief Update the in-progress count of a recording folder in the active window with the backend's
+ * current resume points. This can involve one PVR add-on call per recording, so use it only in jobs.
+ * @param path The path of the folder, exactly as listed.
+ * @param recordings The recordings of the folder.
+ */
+void UpdateInProgressEpisodes(const std::string& path,
+                              const std::vector<std::shared_ptr<CPVRRecording>>& recordings)
+{
+  for (const auto& recording : recordings)
+    recording->UpdateResumePoint();
+
+  // Several jobs can update the same folder at the same time. Count and send under one lock and
+  // always send, so that the last update has the count of the resume points stored at that time.
+  static CCriticalSection critSection;
+  std::unique_lock lock(critSection);
+
+  int inProgressEpisodes{0};
+  for (const auto& recording : recordings)
+  {
+    if (recording->GetLocalResumePoint().IsPartWay())
+      inProgressEpisodes++;
+  }
+
+  // Send only the count; other data of the listed item can be newer. The window finds the item by
+  // its path, so do not use the constructor for folders, which adds a slash at the end.
+  const auto folder{std::make_shared<CFileItem>(path, "")};
+  folder->SetFolder(true);
+  folder->SetProperty(KODI::ITEM::PROPERTY::IN_PROGRESS_EPISODES, inProgressEpisodes);
+
+  // Send to the active window only. Handling a message per folder in all windows would take too long.
+  auto& windowMgr{CServiceBroker::GetGUI()->GetWindowManager()};
+  const int window{windowMgr.GetActiveWindow()};
+  windowMgr.SendThreadMessage({GUI_MSG_NOTIFY_ALL, window, 0, GUI_MSG_UPDATE_ITEM, 0, folder},
+                              window);
+}
+
 } // unnamed namespace
 
-bool CPVRGUIDirectory::GetRecordingsDirectoryInfo(CFileItem& item)
+bool CPVRGUIDirectory::GetRecordingsDirectoryInfo(CFileItem& item, bool updateResumePoints)
 {
   CFileItemList results;
   const CPVRGUIDirectory dir{item.GetPath()};
@@ -533,12 +572,15 @@ bool CPVRGUIDirectory::GetRecordingsDirectoryInfo(CFileItem& item)
     item.SetProperty(KODI::ITEM::PROPERTY::IN_PROGRESS_EPISODES, 0);
 
     int64_t sizeInBytes{0};
+    std::vector<std::shared_ptr<CPVRRecording>> recordings;
 
     for (const auto& result : results.GetList())
     {
       const auto recording{result->GetPVRRecordingInfoTag()};
       if (!recording)
         continue;
+
+      recordings.emplace_back(recording);
 
       const CDateTime& dateTime{item.GetDateTime()};
       if (dateTime.IsValid() || (dateTime < recording->RecordingTimeAsLocalTime()))
@@ -551,7 +593,10 @@ bool CPVRGUIDirectory::GetRecordingsDirectoryInfo(CFileItem& item)
       else
         item.IncrementProperty(KODI::ITEM::PROPERTY::WATCHED_EPISODES, 1);
 
-      if (recording->GetResumePoint().IsPartWay())
+      if (updateResumePoints)
+        recording->UpdateResumePoint();
+
+      if (recording->GetLocalResumePoint().IsPartWay())
         item.IncrementProperty(KODI::ITEM::PROPERTY::IN_PROGRESS_EPISODES, 1);
 
       sizeInBytes += recording->GetSizeInBytes();
@@ -563,6 +608,14 @@ bool CPVRGUIDirectory::GetRecordingsDirectoryInfo(CFileItem& item)
       item.SetOverlayImage(CGUIListItem::ICON_OVERLAY_UNWATCHED);
     else
       item.SetOverlayImage(CGUIListItem::ICON_OVERLAY_WATCHED);
+
+    if (!updateResumePoints)
+    {
+      // The count also decides whether the folder can be resumed. Update it from the backend.
+      CServiceBroker::GetJobManager()->Submit(
+          [path = item.GetPath(), recordings = std::move(recordings)]
+          { UpdateInProgressEpisodes(path, recordings); });
+    }
 
     return true;
   }
@@ -590,19 +643,14 @@ public:
     if (m_recordings.empty() || m_folders.IsEmpty())
       return true; // Nothing to do.
 
-    auto& windowMgr{CServiceBroker::GetGUI()->GetWindowManager()};
-
     for (const auto& folder : m_folders)
     {
       const CPVRRecordingsPath recPath{folder->GetPath()};
       if (!recPath.IsValid())
         continue;
 
-      const auto oldInProgressEpisodes{
-          folder->GetProperty(KODI::ITEM::PROPERTY::IN_PROGRESS_EPISODES).asInteger(0)};
-
       // Get all matching recordings of the current directory and sum up in-progress episodes.
-      int inProgressEpisodes{0};
+      std::vector<std::shared_ptr<CPVRRecording>> folderRecordings;
       const CByClientAndProviderFilter<CPVRRecording> byClientAndProviderFilter{folder->GetURL()};
       const std::string directory{recPath.GetUnescapedDirectoryPath()};
       for (const auto& recording : m_recordings)
@@ -615,17 +663,11 @@ public:
             !IsDirectoryMember(directory, recording->Directory(), true))
           continue;
 
-        // Note: This could involve a PVR add-on backend call!
-        if (recording->GetResumePoint().IsPartWay())
-          inProgressEpisodes++;
+        folderRecordings.emplace_back(recording);
       }
 
-      if (inProgressEpisodes != oldInProgressEpisodes)
-      {
-        folder->SetProperty(KODI::ITEM::PROPERTY::IN_PROGRESS_EPISODES, inProgressEpisodes);
-        windowMgr.SendThreadMessage(
-            {GUI_MSG_NOTIFY_ALL, windowMgr.GetActiveWindow(), 0, GUI_MSG_UPDATE_ITEM, 0, folder});
-      }
+      // Note: This could involve PVR add-on backend calls!
+      UpdateInProgressEpisodes(folder->GetPath(), folderRecordings);
     }
     return true;
   }

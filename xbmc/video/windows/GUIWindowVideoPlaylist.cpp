@@ -401,7 +401,10 @@ protected:
 
     const auto playlistItem{playlistPlayer.GetPlaylist(PLAYLIST::Id::TYPE_VIDEO)[m_itemIndex]};
     playlistItem->SetStartOffset(STARTOFFSET_RESUME);
-    if (playlistItem->HasVideoInfoTag() && GetItem()->HasVideoInfoTag())
+    // Both items share the tag of a PVR recording. Setting its resume point would write the locally
+    // known value to the backend, which can have a newer one.
+    if (playlistItem->HasVideoInfoTag() && GetItem()->HasVideoInfoTag() &&
+        !playlistItem->HasPVRRecordingInfoTag())
       playlistItem->GetVideoInfoTag()->SetResumePoint(
           GetItem()->GetVideoInfoTag()->GetResumePoint());
 
