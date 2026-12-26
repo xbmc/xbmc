@@ -6,6 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "utils/AspectRatioVocabulary.h"
 #include "video/geometry/LiveGeometrySelector.h"
 
 #include <optional>
@@ -248,6 +249,50 @@ TEST_F(TestLiveGeometrySelector, AShapeCorrespondingToNoRealRatioIsRefused)
     Quiet(IMPLAUSIBLE);
 
   EXPECT_EQ(1u, m_selector.Shapes().size());
+}
+
+TEST_F(TestLiveGeometrySelector, AnAnalogueRecordingNarrowedByItsBlankingIsServedAs4x3)
+{
+  // 2772x2160 is 1.28.
+  EXPECT_EQ(PILLAR, Served({534, 0, WIDTH - 534, HEIGHT}).rect);
+
+  // 2754 columns are as narrow as blanking makes it. With 2752 it is no 4:3 picture.
+  m_selector.Configure(CODED, 1.0f, AT_REST);
+  Quiet({544, 0, WIDTH - 544, HEIGHT});
+  EXPECT_EQ(PILLAR, Served({543, 0, WIDTH - 543, HEIGHT}).rect);
+}
+
+TEST_F(TestLiveGeometrySelector, APictureThat4x3DoesNotHoldIsNotCutToIt)
+{
+  struct Case
+  {
+    CRectInt frame;
+    CRectInt picture;
+  };
+  const Case cases[] = {
+      // The blanking was cropped off when the file was encoded.
+      {{0, 0, 1384, 1080}, {0, 0, 1384, 1080}},
+      {{0, 0, 640, 496}, {0, 0, 640, 496}},
+      // Off centre.
+      {{0, 0, 1280, 1080}, {0, 0, 1200, 938}},
+      {CODED, {0, 0, 2764, HEIGHT}},
+      {CODED, {1076, 0, WIDTH, HEIGHT}},
+  };
+
+  for (const Case& c : cases)
+  {
+    SCOPED_TRACE(::testing::Message() << c.picture.Width() << "x" << c.picture.Height());
+    m_selector.Configure(c.frame, 1.0f, AT_REST);
+    Quiet(c.picture);
+  }
+}
+
+TEST_F(TestLiveGeometrySelector, BlankingIsNotReadAs4x3WhenTheViewerExcludedIt)
+{
+  ASSERT_TRUE(KODI::UTILS::CAspectRatioVocabulary::Apply(
+      R"(<aspectratios><ratio value="1.33" detect="false"/></aspectratios>)"));
+  Quiet({534, 0, WIDTH - 534, HEIGHT});
+  KODI::UTILS::CAspectRatioVocabulary::Reset();
 }
 
 /*!

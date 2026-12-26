@@ -280,6 +280,238 @@ TEST(TestContentBarDetector, LogoInBarDoesNotMoveTheRect)
   ExpectRect(result.rect, 0, 60, 640, 300);
 }
 
+//! A channel logo reaching from the bar into the picture. Its thin strokes belong to it, and it
+//! says nothing about the boundary it lies across.
+TEST(TestContentBarDetector, LogoAcrossTheBoundaryKeepsRectAndConfidence)
+{
+  CSyntheticFrame frame(640, 360, 16);
+  frame.FillRect(80, 0, 560, 360, frame.Scaled(70), frame.Neutral(), frame.Neutral());
+  frame.FillRect(50, 24, 72, 44, frame.Scaled(85), frame.Neutral(), frame.Neutral());
+  frame.FillRect(72, 28, 100, 31, frame.Scaled(85), frame.Neutral(), frame.Neutral());
+  frame.FillRect(72, 40, 100, 44, frame.Scaled(85), frame.Neutral(), frame.Neutral());
+
+  const DetectionResult result = DetectContentRect(frame.Ref());
+
+  ExpectRect(result.rect, 80, 0, 560, 360);
+  EXPECT_GT(result.confidence, 0.5f);
+}
+
+TEST(TestContentBarDetector, ThinStrokesJoinALogoOnEitherSideOfIt)
+{
+  for (const bool strokeFirst : {false, true})
+  {
+    SCOPED_TRACE(strokeFirst);
+    CSyntheticFrame frame(640, 360, 16);
+    frame.FillRect(80, 0, 560, 360, frame.Scaled(70), frame.Neutral(), frame.Neutral());
+
+    // Exactly 16 dark lines between the solid part and the stroke.
+    const unsigned int solid = strokeFirst ? 43 : 24;
+    const unsigned int stroke = strokeFirst ? 24 : 60;
+    frame.FillRect(50, solid, 100, solid + 20, frame.Scaled(85), frame.Neutral(), frame.Neutral());
+    frame.FillRect(50, stroke, 100, stroke + 3, frame.Scaled(85), frame.Neutral(), frame.Neutral());
+
+    ExpectRect(DetectContentRect(frame.Ref()).rect, 80, 0, 560, 360);
+  }
+}
+
+TEST(TestContentBarDetector, LogoAcrossAMostlyDarkBoundaryKeepsSomeConfidence)
+{
+  CSyntheticFrame frame(640, 360, 16);
+  frame.FillRect(80, 0, 560, 360, frame.Scaled(150), frame.Neutral(), frame.Neutral());
+  frame.FillRect(80, 60, 81, 300, 16, frame.Neutral(), frame.Neutral());
+  frame.FillRect(50, 150, 100, 180, frame.Scaled(85), frame.Neutral(), frame.Neutral());
+
+  const DetectionResult result = DetectContentRect(frame.Ref());
+
+  ExpectRect(result.rect, 80, 0, 560, 360);
+  EXPECT_GT(result.confidence, 0.2f);
+}
+
+TEST(TestContentBarDetector, SoftBoundaryOfADarkShotKeepsSomeConfidence)
+{
+  CSyntheticFrame frame(1920, 1080, 16);
+  frame.FillRect(239, 0, 240, 324, frame.Scaled(50), frame.Neutral(), frame.Neutral());
+  frame.FillRect(240, 0, 1680, 324, frame.Scaled(116), frame.Neutral(), frame.Neutral());
+  frame.FillRect(239, 1026, 240, 1080, frame.Scaled(24), frame.Neutral(), frame.Neutral());
+  frame.FillRect(240, 1026, 1680, 1080, frame.Scaled(40), frame.Neutral(), frame.Neutral());
+
+  const DetectionResult result = DetectContentRect(frame.Ref());
+
+  ExpectRect(result.rect, 240, 0, 1680, 1080);
+  EXPECT_GT(result.confidence, 0.2f);
+}
+
+//! The softness lights the bar beside the bright part only, and the rest still steps up a little.
+TEST(TestContentBarDetector, SoftBoundaryOfAHalfDarkShotIsMeasuredWhole)
+{
+  CSyntheticFrame frame(1920, 1080, 16);
+  frame.FillRect(240, 0, 1680, 486, frame.Scaled(150), frame.Neutral(), frame.Neutral());
+  frame.FillRect(240, 486, 1680, 1080, frame.Scaled(29), frame.Neutral(), frame.Neutral());
+  frame.FillRect(239, 0, 240, 486, frame.Scaled(45), frame.Neutral(), frame.Neutral());
+
+  const DetectionResult result = DetectContentRect(frame.Ref());
+
+  ExpectRect(result.rect, 240, 0, 1680, 1080);
+  EXPECT_GT(result.confidence, 0.9f);
+}
+
+//! A ticker below a pillarboxed picture is as high as a logo, but reaches the edge of the frame.
+//! So does a graphic down the side of a letterboxed one.
+TEST(TestContentBarDetector, WhatReachesTheEdgeOfTheFrameIsNoLogo)
+{
+  enum class Side
+  {
+    LEFT,
+    RIGHT,
+    TOP,
+    BOTTOM
+  };
+  for (const Side side : {Side::LEFT, Side::RIGHT, Side::TOP, Side::BOTTOM})
+  {
+    for (const unsigned int size : {12u, 40u, 90u, 160u})
+    {
+      SCOPED_TRACE(::testing::Message() << "side " << static_cast<int>(side) << ", " << size);
+      const bool pillarbox = side == Side::LEFT || side == Side::RIGHT;
+      CSyntheticFrame frame(1920, 1080, 16);
+      if (pillarbox)
+        frame.FillRect(240, 0, 1680, 1080, frame.Scaled(70), frame.Neutral(), frame.Neutral());
+      else
+        frame.FillRect(0, 140, 1920, 940, frame.Scaled(70), frame.Neutral(), frame.Neutral());
+
+      // From the edge of the frame into the picture, and not as far as the other bar.
+      CRectInt graphic;
+      switch (side)
+      {
+        case Side::LEFT:
+          graphic = CRectInt(0, 900, 960, 900 + static_cast<int>(size));
+          break;
+        case Side::RIGHT:
+          graphic = CRectInt(960, 900, 1920, 900 + static_cast<int>(size));
+          break;
+        case Side::TOP:
+          graphic = CRectInt(1500, 0, 1500 + static_cast<int>(size), 540);
+          break;
+        case Side::BOTTOM:
+          graphic = CRectInt(1500, 540, 1500 + static_cast<int>(size), 1080);
+          break;
+      }
+      frame.FillRect(graphic.x1, graphic.y1, graphic.x2, graphic.y2, frame.Scaled(150),
+                     frame.Neutral(), frame.Neutral());
+
+      EXPECT_LT(DetectContentRect(frame.Ref()).confidence, 0.5f);
+    }
+  }
+}
+
+//! A logo ends before the edge of the frame, however close to it, on any side.
+TEST(TestContentBarDetector, ALogoCloseToTheEdgeOfTheFrameIsStillALogo)
+{
+  for (const bool pillarbox : {true, false})
+  {
+    for (const bool low : {true, false})
+    {
+      SCOPED_TRACE(::testing::Message() << pillarbox << low);
+      CSyntheticFrame frame(1920, 1080, 16);
+      CRectInt picture{240, 0, 1680, 1080};
+      CRectInt logo{low ? 1 : 1620, 60, low ? 300 : 1919, 150};
+      if (!pillarbox)
+      {
+        picture = CRectInt{0, 140, 1920, 940};
+        logo = CRectInt{100, low ? 1 : 900, 250, low ? 180 : 1079};
+      }
+      frame.FillRect(picture.x1, picture.y1, picture.x2, picture.y2, frame.Scaled(70),
+                     frame.Neutral(), frame.Neutral());
+      frame.FillRect(logo.x1, logo.y1, logo.x2, logo.y2, frame.Scaled(150), frame.Neutral(),
+                     frame.Neutral());
+
+      const DetectionResult result = DetectContentRect(frame.Ref());
+
+      ExpectRect(result.rect, picture.x1, picture.y1, picture.x2, picture.y2);
+      EXPECT_GT(result.confidence, 0.5f);
+    }
+  }
+}
+
+//! Fewer bright samples at the edge of the frame than make an overlay run are noise.
+TEST(TestContentBarDetector, AFewBrightSamplesAtTheEdgeOfTheFrameLeaveALogoALogo)
+{
+  CSyntheticFrame frame(1920, 1080, 16);
+  frame.FillRect(240, 0, 1680, 1080, frame.Scaled(70), frame.Neutral(), frame.Neutral());
+  frame.FillRect(20, 60, 300, 150, frame.Scaled(150), frame.Neutral(), frame.Neutral());
+  frame.FillRect(0, 100, 20, 103, frame.Scaled(150), frame.Neutral(), frame.Neutral());
+
+  EXPECT_GT(DetectContentRect(frame.Ref()).confidence, 0.5f);
+}
+
+//! A graphic over half the width of a dark band at the top of a full-frame picture.
+TEST(TestContentBarDetector, MoreThanALogoAcrossABoundaryLeavesItUnread)
+{
+  CSyntheticFrame frame(1920, 1080, 16);
+  frame.FillRect(0, 120, 1920, 1080, frame.Scaled(120), frame.Neutral(), frame.Neutral());
+  frame.FillRect(0, 0, 860, 120, frame.Scaled(150), frame.Neutral(), frame.Neutral());
+
+  EXPECT_FLOAT_EQ(0.0f, DetectContentRect(frame.Ref()).confidence);
+}
+
+//! Centred title cards: the longest line crosses the edge found where the next one starts.
+TEST(TestContentBarDetector, TextOnBlackHasNoConfidence)
+{
+  const std::vector<std::vector<CRectInt>> cards = {
+      {{455, 325, 1465, 415}, {460, 495, 1460, 585}, {465, 665, 1455, 755}},
+      // The second line lights most of the edge that the first one leaves dark.
+      {{360, 325, 1560, 500}, {455, 580, 1465, 755}},
+      // The box of the shorter lines is 4:3.
+      {{430, 150, 1490, 240},
+       {440, 288, 1480, 378},
+       {440, 426, 1480, 516},
+       {440, 564, 1480, 654},
+       {440, 702, 1480, 792},
+       {440, 840, 1480, 930}},
+  };
+
+  for (const std::vector<CRectInt>& card : cards)
+  {
+    SCOPED_TRACE(card.size());
+    CSyntheticFrame frame(1920, 1080, 16);
+    for (const CRectInt& line : card)
+      frame.FillRect(line.x1, line.y1, line.x2, line.y2, frame.Scaled(200), frame.Neutral(),
+                     frame.Neutral());
+
+    EXPECT_FLOAT_EQ(0.0f, DetectContentRect(frame.Ref()).confidence);
+  }
+}
+
+//! A shot whose sides are black above dim, grainy ground. The grain is not a logo, neither when
+//! it is too dim to join nor when it joins over more of the line than a logo spans.
+TEST(TestContentBarDetector, GrainAtTheSidesOfADarkShotIsPicture)
+{
+  for (const unsigned int grain : {32u, 48u})
+  {
+    SCOPED_TRACE(grain);
+    CSyntheticFrame frame(1920, 1080, 16);
+    frame.FillRect(480, 0, 1440, 1080, frame.Scaled(70), frame.Neutral(), frame.Neutral());
+
+    for (unsigned int x = 0; x < 1920; ++x)
+    {
+      if (x >= 480 && x < 1440)
+        continue;
+      // Runs of 1 to 5 bright samples, 1 to 3 dark ones apart.
+      unsigned int state = x * 7919 + 17;
+      for (unsigned int y = 600; y < 1080;)
+      {
+        state = state * 1103515245 + 12345;
+        const unsigned int bright = 1 + (state >> 16) % 5;
+        const unsigned int dark = 1 + (state >> 20) % 3;
+        const unsigned int end = std::min(y + bright, 1080u);
+        frame.FillRect(x, y, x + 1, end, frame.Scaled(grain), frame.Neutral(), frame.Neutral());
+        y = end + dark;
+      }
+    }
+
+    ExpectRect(DetectContentRect(frame.Ref()).rect, 0, 0, 1920, 1080);
+  }
+}
+
 /*!
  * An overlay wider than half the line is not admitted, so the walk stops and the bar is
  * kept. That is the wider, safe direction, and it is exactly what would have happened

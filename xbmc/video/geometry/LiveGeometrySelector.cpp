@@ -35,6 +35,10 @@ constexpr float SD_SHAPE_TOLERANCE = 0.01f;
 //! Wider than the vocabulary's own: a misflagged channel's letterbox is rarely exact.
 constexpr float OTHER_SHAPE_TOLERANCE = 0.05f;
 
+//! \brief How far below 4:3 the blanking of an analogue recording may take its picture, in log
+//! space. No other entry is that close below 4:3.
+constexpr float BLANKING_TOLERANCE = 0.045f;
+
 } // unnamed namespace
 
 CLiveGeometrySelector::CLiveGeometrySelector(const LiveSelectorParams& params) : m_params(params)
@@ -112,6 +116,23 @@ std::optional<CLiveGeometrySelector::Snapped> CLiveGeometrySelector::Snap(const 
   if (const std::optional<float> resolved =
           CAspectRatioVocabulary::ResolveRatio(ratio, AspectRatioUse::Detect, m_atRestAspect))
     return Snapped{Fit(*resolved, m_par), 1.0f};
+
+  // An analogue 4:3 recording can carry blanking at its sides, which reads as bar. An SD frame
+  // flagged 4:3 keeps its flag here.
+  constexpr float VIDEO_RATIO = 4.0f / 3.0f;
+  if (ratio < VIDEO_RATIO &&
+      CAspectRatioVocabulary::Distance(ratio, VIDEO_RATIO) <= BLANKING_TOLERANCE)
+  {
+    if (const std::optional<float> resolved =
+            CAspectRatioVocabulary::ResolveRatio(VIDEO_RATIO, AspectRatioUse::Detect, 0.0f, 0.01f))
+    {
+      // 4:3 has to hold all of the picture read, or serving it would cut some of it off.
+      const CRectInt fitted = Fit(*resolved, m_par);
+      if (fitted.x1 <= rect.x1 && fitted.y1 <= rect.y1 && fitted.x2 >= rect.x2 &&
+          fitted.y2 >= rect.y2)
+        return Snapped{fitted, 1.0f};
+    }
+  }
 
   // A picture of no real ratio in an SD frame is the frame flagged with the wrong shape when,
   // read as the other one, it is near a real ratio.
