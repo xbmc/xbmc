@@ -35,11 +35,13 @@ public:
    */
   inline bool Get(int contextWindow, const CGUIListItem* item = nullptr)
   {
+    // Per-item results must not replace the value cached for Get(ctx, nullptr)
     if (item && m_listItemDependent)
-      Update(contextWindow, item);
-    else if (m_refreshCounter != m_parentRefreshCounter || m_refreshCounter == 0)
+      return Evaluate(contextWindow, item);
+
+    if (m_refreshCounter != m_parentRefreshCounter || m_refreshCounter == 0)
     {
-      Update(contextWindow, nullptr);
+      m_value = Evaluate(contextWindow, nullptr);
       m_refreshCounter = m_parentRefreshCounter;
     }
     return m_value;
@@ -61,21 +63,18 @@ public:
       return false;
   }
 
-  /*! \brief Update the value of this info bool
-   This is called if and only if the info bool is dirty, allowing it to update it's current value
-   */
-  virtual void Update(int contextWindow, const CGUIListItem* item) {}
-
   const std::string &GetExpression() const { return m_expression; }
   bool ListItemDependent() const { return m_listItemDependent; }
 protected:
-  bool m_value = false; ///< current value
   int m_context;               ///< contextual information to go with the condition
   bool m_listItemDependent = false; ///< do not cache if a listitem pointer is given
   std::string  m_expression;   ///< original expression
   CGUIInfoManager* m_infoMgr;
 
 private:
+  virtual bool Evaluate(int contextWindow, const CGUIListItem* item) const = 0;
+
+  bool m_value = false; ///< current value
   unsigned int m_refreshCounter = 0;
   unsigned int &m_parentRefreshCounter;
 };
