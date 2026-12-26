@@ -521,6 +521,28 @@ TEST_F(TestDiscDirectoryHelperProject, Movie_ACopyOfTheNamedFeatureIsNotAnotherV
   EXPECT_EQ(GetPlaylists(items), std::vector<unsigned int>{801u});
 }
 
+TEST_F(TestDiscDirectoryHelperProject, Movie_ACopyOfTheNamedFeaturePresentingOtherStreamsFollows)
+{
+  // A copy presenting a stream the named feature does not is another version, as playback offers
+  // only the streams of the playlist played
+  CDiscDirectoryHelper helper;
+  CURL url;
+  CFileItemList items;
+  CFileItemList allTitles;
+
+  PlaylistMap playlists{{800u, MakePlaylist(800u, 120min, {1u})},
+                        {801u, MakePlaylist(801u, 120min, {1u})}};
+  playlists.at(800u).presentedStreams = {0x1100, 0x1200};
+  playlists.at(801u).presentedStreams = {0x1101, 0x1200};
+  ClipMap clips{{1u, MakeClip(120min, {800u, 801u})}};
+
+  helper.SetPlaylistHints(MakeProject({MakeNamed(800u, "FPL_MainFeature", 120min)}));
+
+  EXPECT_TRUE(
+      helper.GetMoviePlaylists(url, items, allTitles, -1, GetTitle::MAIN, clips, playlists));
+  EXPECT_EQ(GetPlaylists(items), (std::vector<unsigned int>{800u, 801u}));
+}
+
 TEST_F(TestDiscDirectoryHelperProject, Movie_SingleTitlePrefersThePlainFeatureOverAnExtendedCut)
 {
   // The disc names both the plain feature and an extended cut. The heuristics would pick the
@@ -601,6 +623,34 @@ TEST_F(TestDiscDirectoryHelperProject, Movie_MainTitleLeadsWithTheDiscInfMainPla
   EXPECT_TRUE(
       helper.GetMoviePlaylists(url, items, allTitles, 801, GetTitle::MAIN, clips, playlists));
   EXPECT_EQ(GetPlaylists(items), (std::vector<unsigned int>{801u, 800u}));
+}
+
+TEST_F(TestDiscDirectoryHelperProject, Movie_TheDiscInfMainPlaylistKeepsACopyPresentingOtherStreams)
+{
+  // disc.inf names playlist 801, a copy of the named feature 800. The main title leads, followed by
+  // 800 while it presents a stream 801 does not.
+  CDiscDirectoryHelper helper;
+  CURL url;
+  CFileItemList items;
+  CFileItemList allTitles;
+
+  PlaylistMap playlists{{800u, MakePlaylist(800u, 120min, {1u})},
+                        {801u, MakePlaylist(801u, 120min, {1u})}};
+  playlists.at(800u).presentedStreams = {0x1100, 0x1200};
+  playlists.at(801u).presentedStreams = {0x1101, 0x1200};
+  ClipMap clips{{1u, MakeClip(120min, {800u, 801u})}};
+
+  helper.SetPlaylistHints(MakeProject({MakeNamed(800u, "FPL_MainFeature", 120min)}));
+
+  EXPECT_TRUE(
+      helper.GetMoviePlaylists(url, items, allTitles, 801, GetTitle::MAIN, clips, playlists));
+  EXPECT_EQ(GetPlaylists(items), (std::vector<unsigned int>{801u, 800u}));
+
+  playlists.at(800u).presentedStreams = {0x1101};
+
+  EXPECT_TRUE(
+      helper.GetMoviePlaylists(url, items, allTitles, 801, GetTitle::MAIN, clips, playlists));
+  EXPECT_EQ(GetPlaylists(items), std::vector<unsigned int>{801u});
 }
 
 TEST_F(TestDiscDirectoryHelperProject, RootOptionsSortBelowThePlaylists)
