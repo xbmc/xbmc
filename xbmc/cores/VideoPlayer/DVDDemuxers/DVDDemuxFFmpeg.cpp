@@ -36,6 +36,7 @@
 #include "utils/log.h"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -1503,8 +1504,7 @@ bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
     }
 
     AVStream* st = m_pFormatContext->streams[m_seekStream];
-    seek_pts = av_rescale(static_cast<int64_t>(m_startTime + time / 1000), st->time_base.den,
-                          st->time_base.num);
+    seek_pts = llrint((m_startTime + time / 1000) * st->time_base.den / st->time_base.num);
   }
   else if (m_pFormatContext->start_time != (int64_t)AV_NOPTS_VALUE && !ismp3 && !m_bSup)
     seek_pts += m_pFormatContext->start_time;
@@ -1515,18 +1515,18 @@ bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
 
     // mp3 and .sup get no start_time added to seek_pts above, so the threshold has none either
     int64_t starttime = (ismp3 || m_bSup) ? 0 : m_pFormatContext->start_time;
+    int64_t target = seek_pts;
     if (m_checkTransportStream)
     {
-      AVStream* st = m_pFormatContext->streams[m_seekStream];
-      starttime =
-          av_rescale(static_cast<int64_t>(m_startTime), st->time_base.num, st->time_base.den);
+      starttime = llrint(m_startTime * AV_TIME_BASE);
+      target = llrint((m_startTime + time / 1000) * AV_TIME_BASE);
     }
 
     // an unknown timing is AV_NOPTS_VALUE, i.e. INT64_MIN, and would put the threshold
     // below every possible target
     const bool timingsKnown =
         m_pFormatContext->duration > 0 && starttime != static_cast<int64_t>(AV_NOPTS_VALUE);
-    const bool beyondEof = timingsKnown && seek_pts >= (m_pFormatContext->duration + starttime);
+    const bool beyondEof = timingsKnown && target >= (m_pFormatContext->duration + starttime);
 
     // a duration derived from the bitrate undershoots on VBR content, so it is no boundary
     // to decide a seek on
@@ -1535,8 +1535,8 @@ bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
 
     // past the end there is no index entry to seek to, so av_seek_frame() scans the rest of
     // the file packet by packet before failing - minutes on a network source. The outcome is
-    // known here, so skip it. Not for transport streams (target in ticks vs duration in
-    // AV_TIME_BASE units) or realtime sources (the file may have grown past its duration).
+    // known here, so skip it. Not for transport streams (av_seek_frame() stops at the last
+    // packet) or realtime sources (the file may have grown past its duration).
     const bool skipSeek =
         beyondEof && durationIsMeasured && !m_checkTransportStream && !m_pInput->IsRealtime();
 
@@ -2837,8 +2837,7 @@ TRANSPORT_STREAM_STATE CDVDDemuxFFmpeg::TransportStreamAudioState()
         {
           if (!m_startTime)
           {
-            m_startTime =
-                av_rescale(m_pkt.pkt.dts, st->time_base.num, st->time_base.den) - 0.000001;
+            m_startTime = m_pkt.pkt.dts * av_q2d(st->time_base) - 0.000001;
             m_seekStream = idx;
           }
           return TRANSPORT_STREAM_STATE::READY;
@@ -2858,8 +2857,7 @@ TRANSPORT_STREAM_STATE CDVDDemuxFFmpeg::TransportStreamAudioState()
         {
           if (!m_startTime)
           {
-            m_startTime =
-                av_rescale(m_pkt.pkt.dts, st->time_base.num, st->time_base.den) - 0.000001;
+            m_startTime = m_pkt.pkt.dts * av_q2d(st->time_base) - 0.000001;
             m_seekStream = i;
           }
           return TRANSPORT_STREAM_STATE::READY;
@@ -2895,8 +2893,7 @@ TRANSPORT_STREAM_STATE CDVDDemuxFFmpeg::TransportStreamVideoState()
         {
           if (!m_startTime)
           {
-            m_startTime =
-                av_rescale(m_pkt.pkt.dts, st->time_base.num, st->time_base.den) - 0.000001;
+            m_startTime = m_pkt.pkt.dts * av_q2d(st->time_base) - 0.000001;
             m_seekStream = idx;
           }
           return TRANSPORT_STREAM_STATE::READY;
@@ -2917,8 +2914,7 @@ TRANSPORT_STREAM_STATE CDVDDemuxFFmpeg::TransportStreamVideoState()
         {
           if (!m_startTime)
           {
-            m_startTime =
-                av_rescale(m_pkt.pkt.dts, st->time_base.num, st->time_base.den) - 0.000001;
+            m_startTime = m_pkt.pkt.dts * av_q2d(st->time_base) - 0.000001;
             m_seekStream = i;
           }
           return TRANSPORT_STREAM_STATE::READY;

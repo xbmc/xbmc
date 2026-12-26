@@ -8,9 +8,11 @@
 
 #include "FileItem.h"
 #include "cores/VideoPlayer/DVDDemuxers/DVDDemuxFFmpeg.h"
+#include "cores/VideoPlayer/DVDDemuxers/DVDDemuxUtils.h"
 #include "cores/VideoPlayer/DVDInputStreams/DVDFactoryInputStream.h"
 #include "cores/VideoPlayer/DVDInputStreams/DVDInputStream.h"
 #include "cores/VideoPlayer/DVDInputStreams/DVDInputStreamFile.h"
+#include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "utils/URIUtils.h"
 
 #include <memory>
@@ -56,6 +58,49 @@ public:
 
   std::string GetFileName() override { return "smb://user:password@server/share/file.mp4"; }
 };
+
+//! 3 s of H.264 at 10 fps, with a keyframe every second
+class CTransportStreamFile : public CDVDInputStreamFile
+{
+public:
+  CTransportStreamFile()
+    : CDVDInputStreamFile(CFileItem{PathWithProtocol("h264_64x64_start_50000.7.ts"), false}, 0)
+  {
+  }
+
+  // the demuxer can't rewind to play a file that it has buffered whole
+  int GetBlockSize() override { return 4096; }
+
+  int64_t Seek(int64_t offset, int whence) override
+  {
+    return m_lost ? -1 : CDVDInputStreamFile::Seek(offset, whence);
+  }
+  int64_t GetLength() override { return m_lost ? -1 : CDVDInputStreamFile::GetLength(); }
+  void Close() override
+  {
+    m_closed = true;
+    CDVDInputStreamFile::Close();
+  }
+
+  bool m_lost{false};
+  bool m_closed{false};
+};
+
+//! The DTS of the next packet with data, in seconds
+double NextDts(CDVDDemuxFFmpeg& demuxer)
+{
+  double dts = DVD_NOPTS_VALUE;
+  for (int i = 0; i < 100 && dts == DVD_NOPTS_VALUE; ++i)
+  {
+    DemuxPacket* packet = demuxer.Read();
+    if (!packet)
+      break;
+    if (packet->iSize > 0)
+      dts = packet->dts;
+    CDVDDemuxUtils::FreeDemuxPacket(packet);
+  }
+  return dts / DVD_TIME_BASE;
+}
 } // namespace
 
 TEST(TestDVDDemuxFFmpeg, AnMp4ProbedByAPathWithAProtocolIsGivenToFFmpegAsALocalFile)
@@ -77,4 +122,34 @@ TEST(TestDVDDemuxFFmpeg, AnMp4OpenedToPlayOrAnotherFormatProbedKeepsItsPath)
 
   const std::string mkv{PathWithProtocol("h264_8bit_320x240.mkv")};
   EXPECT_EQ(mkv, UrlGivenToFFmpeg(mkv, true));
+}
+
+TEST(TestDVDDemuxFFmpeg, ATransportStreamStartsAtZeroAndSeeksToTheTimeAskedFor)
+{
+  const auto input = std::make_shared<CTransportStreamFile>();
+  ASSERT_TRUE(input->Open());
+  CDVDDemuxFFmpeg demuxer;
+  ASSERT_TRUE(demuxer.Open(input, false));
+
+  EXPECT_NEAR(0.0, NextDts(demuxer), 0.001);
+
+  ASSERT_TRUE(demuxer.SeekTime(1500, true));
+  EXPECT_NEAR(1.5, NextDts(demuxer), 0.001);
+}
+
+TEST(TestDVDDemuxFFmpeg, AFailedSeekInATransportStreamIsTheEndOnlyPastItsDuration)
+{
+  const auto input = std::make_shared<CTransportStreamFile>();
+  ASSERT_TRUE(input->Open());
+  CDVDDemuxFFmpeg demuxer;
+  ASSERT_TRUE(demuxer.Open(input, false));
+  ASSERT_NEAR(0.0, NextDts(demuxer), 0.001);
+  input->m_lost = true;
+  input->m_closed = false;
+
+  EXPECT_FALSE(demuxer.SeekTime(1500, true));
+  EXPECT_FALSE(input->m_closed);
+
+  EXPECT_FALSE(demuxer.SeekTime(4000, true));
+  EXPECT_TRUE(input->m_closed);
 }
