@@ -560,6 +560,7 @@ protected:
                     bool sync,
                     std::optional<double> seekPts = std::nullopt);
   void SeekBuffers(double pts, bool accurate, bool sync);
+  bool SeekToLiveEdge();
 
   /** @brief Reset the audio/video players, optionally seeking to a target in DVD_TIME_BASE units. */
   virtual void FlushStreamPlayers(bool sync, std::optional<double> seekPts);
@@ -797,4 +798,7 @@ protected:
   bool m_updateStreamDetails{false};
 
   double m_messageQueueTimeSize{0.0};
+
+  std::optional<double> m_liveLag;
+  XbmcThreads::EndTime<> m_liveLagTimer;
 };
