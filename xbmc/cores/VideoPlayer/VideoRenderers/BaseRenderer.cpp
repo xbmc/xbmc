@@ -387,7 +387,9 @@ CRect CBaseRenderer::ApplyContentGeometry(float& contentRatio)
             KODI::VIDEO::GEOMETRY::FitAspect(inputs.maskAspect, renderWindow, pixelRatio);
     }
   }
-  else if (m_videoSettings.m_ViewMode == ViewModeStretchToFill && renderWindow.Height() > 0.0f)
+  else if ((m_videoSettings.m_ViewMode == ViewModeStretchToFill ||
+            m_videoSettings.m_ViewMode == ViewModeFillAndClip) &&
+           renderWindow.Height() > 0.0f)
   {
     // Judged on the measured picture when there is one, so a letterboxed frame fills too.
     CRect source = m_sourceRect;
@@ -400,9 +402,6 @@ CRect CBaseRenderer::ApplyContentGeometry(float& contentRatio)
       pictureAspect = cut.aspect;
     }
 
-    const float limit = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
-                            CSettings::SETTING_VIDEOPLAYER_STRETCHTOFILL) *
-                        0.01f;
     // Judged on the window the picture is shown in, which a maintained aspect replaces below
     const CRect window =
         inputs.maintainAspect > 0.0f
@@ -412,12 +411,30 @@ CRect CBaseRenderer::ApplyContentGeometry(float& contentRatio)
     // pixel ratio over its own ratio
     const bool rotated = m_renderOrientation == 90 || m_renderOrientation == 270;
     const float turned = pixelRatio * pixelRatio;
-    if (const std::optional<float> filled = KODI::VIDEO::GEOMETRY::StretchToFill(
-            rotated ? turned / pictureAspect : pictureAspect,
-            window.Width() / window.Height() * pixelRatio, limit))
+
+    if (m_videoSettings.m_ViewMode == ViewModeFillAndClip)
     {
-      m_sourceRect = source;
-      contentRatio = rotated ? turned / *filled : *filled;
+      // Scaled to cover the window, losing whatever overhangs its edges, however much that is
+      const float windowAspect = KODI::VIDEO::GEOMETRY::AspectOf(window) * pixelRatio;
+      if (pictureAspect > 0.0f && windowAspect > 0.0f)
+      {
+        const float shown = rotated ? turned / windowAspect : windowAspect;
+        m_sourceRect = KODI::VIDEO::GEOMETRY::ClipToAspect(source, pictureAspect, shown);
+        contentRatio = shown;
+      }
+    }
+    else
+    {
+      const float limit = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+                              CSettings::SETTING_VIDEOPLAYER_STRETCHTOFILL) *
+                          0.01f;
+      if (const std::optional<float> filled = KODI::VIDEO::GEOMETRY::StretchToFill(
+              rotated ? turned / pictureAspect : pictureAspect,
+              window.Width() / window.Height() * pixelRatio, limit))
+      {
+        m_sourceRect = source;
+        contentRatio = rotated ? turned / *filled : *filled;
+      }
     }
   }
 

@@ -150,6 +150,42 @@ std::optional<float> StretchToFill(float pictureAspect, float screenAspect, floa
   return screenAspect;
 }
 
+CRect ClipToAspect(const CRect& source, float pictureAspect, float targetAspect)
+{
+  if (pictureAspect <= 0.0f || targetAspect <= 0.0f || source.Width() <= 0.0f ||
+      source.Height() <= 0.0f)
+  {
+    return source;
+  }
+
+  float width = source.Width();
+  float height = source.Height();
+  if (pictureAspect > targetAspect)
+  {
+    width *= targetAspect / pictureAspect;
+  }
+  else
+  {
+    height *= pictureAspect / targetAspect;
+  }
+
+  // A ratio the source already shows at gives back the source rather than a rectangle a
+  // fraction of a pixel inside it.
+  constexpr float EXACT = 0.01f;
+  if (source.Width() - width < EXACT)
+  {
+    width = source.Width();
+  }
+  if (source.Height() - height < EXACT)
+  {
+    height = source.Height();
+  }
+
+  const float x = source.x1 + (source.Width() - width) / 2.0f;
+  const float y = source.y1 + (source.Height() - height) / 2.0f;
+  return {x, y, x + width, y + height};
+}
+
 CRect FitAspect(float aspect, const CRect& frame, float pixelRatio)
 {
   if (aspect <= 0.0f || frame.Width() <= 0.0f || frame.Height() <= 0.0f)

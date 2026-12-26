@@ -481,6 +481,20 @@ TEST_F(TestVideoDatabase, AStoredViewModeSinceRemovedReadsAsNormal)
   EXPECT_EQ(ViewModeStretchToFill, stored.m_ViewMode);
 }
 
+TEST_F(TestVideoDatabase, AStoredFillAndClipReadsBack)
+{
+  const int idFile = m_db.AddFile("/videos/scope.mkv");
+  ASSERT_GT(idFile, 0);
+
+  CVideoSettings filled;
+  filled.m_ViewMode = 11; // Fill and clip, as stored
+  m_db.SetVideoSettings(idFile, filled);
+
+  CVideoSettings stored;
+  ASSERT_TRUE(m_db.GetVideoSettings(idFile, stored));
+  EXPECT_EQ(ViewModeFillAndClip, stored.m_ViewMode);
+}
+
 // zip:// (native) and archive:// (vfs addon) special case
 
 TEST_F(TestVideoDatabase, AddPathReusesRowAcrossZipAndArchiveProtocols)
