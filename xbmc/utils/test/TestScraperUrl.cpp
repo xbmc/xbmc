@@ -117,7 +117,7 @@ TEST(TestScraperUrl, ParseFromDataEscapedQuotes)
   ASSERT_EQ(1U, url.GetUrls().size());
   EXPECT_EQ(R"(Ocean's "11".jpg)", url.GetUrls().front().m_url);
   EXPECT_EQ(R"(a"b)", url.GetUrls().front().m_aspect);
-  EXPECT_EQ(R"(<thumb aspect='a&quot;b'>Ocean&apos;s &quot;11&quot;.jpg</thumb>)", url.GetData());
+  EXPECT_EQ(R"(<thumb aspect="a&quot;b">Ocean's "11".jpg</thumb>)", url.GetData());
 }
 
 TEST(TestScraperUrl, Parse)
@@ -188,4 +188,8 @@ TEST(TestScraperUrl, ParseAndAppendUrlCharacterReference)
   ASSERT_EQ(1U, url.GetUrls().size());
   EXPECT_EQ("Ocean&#x27;s.jpg", url.GetUrls().front().m_url);
   EXPECT_EQ("a&#x27;b", url.GetUrls().front().m_aspect);
+
+  CScraperUrl reparsed{url.GetData()};
+  ASSERT_EQ(1U, reparsed.GetUrls().size());
+  EXPECT_EQ("Ocean&#x27;s.jpg", reparsed.GetUrls().front().m_url);
 }
