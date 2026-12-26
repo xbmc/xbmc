@@ -278,6 +278,24 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryUsesLiteralNamesAndCopiesOnlyRes
   EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM bookmark WHERE timeInSeconds=15"));
 }
 
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryFromNonUtf8Folder)
+{
+  // A Linux path can contain a continuation byte without a leading UTF-8 byte.
+  const std::string source{"/old/S\x82ries/"};
+  const std::string destination{Folder(m_root, "New")};
+  const std::string target{File(destination, "Movie.mkv")};
+  MarkPlayed(source + "Movie.mkv", 2);
+  MarkPlayed("/old/S\x83ries/Movie.mkv", 3);
+
+  const auto roots{m_db.GetPlaybackHistoryRoots(destination)};
+  ASSERT_TRUE(roots && roots->contains(source));
+  const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
+  ASSERT_TRUE(plan);
+  ASSERT_TRUE(plan->matches.contains(target));
+  ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
+  EXPECT_EQ(2, m_db.GetPlayCount(target));
+}
+
 TEST_F(TestVideoDatabase, RestorePlaybackHistoryUsesDestinationSeparators)
 {
   const std::string destination{Folder(m_root, "New")};
@@ -513,6 +531,42 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryUsesTheSubfolderAliasShownByFile
   EXPECT_EQ(2, m_db.GetPlayCount(episode));
 }
 
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryUsesTheNestedFilePathShownByFiles)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string alias{Folder(m_root, "New", false)};
+  const std::string other{Folder(m_root, "Other", false)};
+  const std::string local{Folder(m_root, "USB")};
+  const std::string series{Folder(local, "Series")};
+  const std::string season{Folder(series, "Season 1")};
+  const std::string shown{Folder(Folder(alias, "Series", false), "Season 1", false)};
+  File(series, "Extra.mkv");
+  File(season, "Episode.mkv");
+  const std::string oldSeries{Folder(source, "Series", false)};
+  MarkPlayed(oldSeries + "Extra.mkv", 1);
+  MarkPlayed(Folder(oldSeries, "Season 1", false) + "Episode.mkv", 2);
+
+  auto& substitutions =
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_pathSubstitutions;
+  substitutions.emplace_back(shown, season);
+  substitutions.emplace_back(other, local);
+  substitutions.emplace_back(alias, local);
+  CFileItemList items;
+  EXPECT_TRUE(XFILE::CDirectory::GetDirectory(Folder(other, "Series", false), items, "",
+                                              XFILE::DIR_FLAG_BYPASS_CACHE));
+  const auto plan{m_db.PreviewPlaybackHistory(source, alias)};
+  const bool restored{plan && m_db.RestorePlaybackHistory(*plan)};
+  substitutions.pop_back();
+  substitutions.pop_back();
+  substitutions.pop_back();
+
+  EXPECT_TRUE(items.Contains(shown));
+  ASSERT_TRUE(plan);
+  EXPECT_EQ(1u, plan->skipped);
+  EXPECT_TRUE(restored);
+  EXPECT_EQ(2, m_db.GetPlayCount(shown + "Episode.mkv"));
+}
+
 TEST_F(TestVideoDatabase, RestorePlaybackHistoryBeyondWindowsMaxPath)
 {
   const std::string source{Folder(m_root, "Old", false)};
@@ -538,6 +592,7 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryIncludesDiscImagesPlaylistsAndSp
   const std::string link{File(destination, "Link.strm")};
   const std::string list{File(destination, "List.m3u")};
   const std::string split{File(destination, "Split.mkv.001")};
+  const std::string manifest{File(destination, "Movie.mpd")};
   for (const auto* name : {"Feed.rss", "Smart.xsp", "Archive.zip"})
   {
     File(destination, name);
@@ -548,15 +603,17 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryIncludesDiscImagesPlaylistsAndSp
   MarkPlayed(source + "Link.strm", 1, 251.25);
   MarkPlayed(source + "List.m3u", 2);
   MarkPlayed(source + "Split.mkv.001", 3, 92.5);
+  MarkPlayed(source + "Movie.mpd", 2);
 
   const auto plan{m_db.PreviewPlaybackHistory(source, destination)};
   ASSERT_TRUE(plan);
-  ASSERT_EQ(5u, plan->matches.size());
+  ASSERT_EQ(6u, plan->matches.size());
   EXPECT_TRUE(plan->matches.contains(movie));
   EXPECT_TRUE(plan->matches.contains(disc));
   EXPECT_TRUE(plan->matches.contains(link));
   EXPECT_TRUE(plan->matches.contains(list));
   EXPECT_TRUE(plan->matches.contains(split));
+  EXPECT_TRUE(plan->matches.contains(manifest));
   EXPECT_EQ(3u, plan->skipped);
   ASSERT_TRUE(m_db.RestorePlaybackHistory(*plan));
   EXPECT_EQ(3, m_db.GetPlayCount(movie));
@@ -564,6 +621,7 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryIncludesDiscImagesPlaylistsAndSp
   EXPECT_EQ(1, m_db.GetPlayCount(link));
   EXPECT_EQ(2, m_db.GetPlayCount(list));
   EXPECT_EQ(3, m_db.GetPlayCount(split));
+  EXPECT_EQ(2, m_db.GetPlayCount(manifest));
   CBookmark resume;
   ASSERT_TRUE(m_db.GetResumeBookMark(disc, resume));
   EXPECT_DOUBLE_EQ(135.5, resume.timeInSeconds);
@@ -571,7 +629,7 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryIncludesDiscImagesPlaylistsAndSp
   EXPECT_DOUBLE_EQ(251.25, resume.timeInSeconds);
   ASSERT_TRUE(m_db.GetResumeBookMark(split, resume));
   EXPECT_DOUBLE_EQ(92.5, resume.timeInSeconds);
-  EXPECT_EQ(13, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
+  EXPECT_EQ(15, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
 }
 
 TEST_F(TestVideoDatabase, PlaybackHistoryCountsAStackOnceAsSkipped)

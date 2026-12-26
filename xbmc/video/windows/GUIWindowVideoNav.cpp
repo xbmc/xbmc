@@ -1019,9 +1019,11 @@ void CGUIWindowVideoNav::GetContextButtons(int itemNumber, CContextButtons &butt
     }
   }
 
-  if (item && VIDEO::IsBrowsableFolder(*item) && !item->IsParentFolder() && !item->IsFileFolder() &&
+  if (item && VIDEO::IsBrowsableFolder(*item) && !item->IsParentFolder() &&
       !VIDEO::IsVideoDb(*m_vecItems) && !m_vecItems->IsPlugin() &&
       CVideoDatabase::IsPlaybackHistoryFolder(item->GetPath()) &&
+      (!item->IsFileFolder() ||
+       URIUtils::HasSlashAtEnd(URIUtils::SubstitutePath(item->GetPath()))) &&
       (profileManager->GetCurrentProfile().canWriteDatabases() || g_passwordManager.bMasterUser))
     buttons.Add(CONTEXT_BUTTON_RESTORE_PLAYBACK_HISTORY, 16115);
 }

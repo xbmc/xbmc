@@ -10,6 +10,7 @@
 #include "URL.h"
 #include "VideoDatabase.h"
 #include "dbwrappers/dataset.h"
+#include "filesystem/FileDirectoryFactory.h"
 #include "filesystem/SpecialProtocol.h"
 #include "playlists/PlayListFileItemClassify.h"
 #include "utils/StringUtils.h"
@@ -94,27 +95,29 @@ public:
       if (found == directory.entries.end())
         return false;
 
-      // Files reverses each item separately. Its alias can differ from the parent's.
-      for (const auto& [shown, opened] : directory.substitutions)
-      {
-        const std::string item{found->second ? found->first + "/" : found->first};
-        std::string listed{URIUtils::SubstitutePath(URIUtils::AddFileToFolder(opened, item), true)};
-        if (found->second)
-          URIUtils::AddSlashAtEnd(listed);
-        if (listed != URIUtils::AddFileToFolder(shown, item))
-          return false;
-      }
-
       if (end == std::string_view::npos)
       {
         if (found->second)
           return false;
+
+        // A deeper folder can have its own alias. Check the path Files lists for the video.
+        for (const auto& [shown, opened] : directory.substitutions)
+        {
+          const std::string path{URIUtils::AddFileToFolder(opened, found->first)};
+          if (URIUtils::SubstitutePath(path, true) !=
+              URIUtils::AddFileToFolder(shown, found->first))
+            return false;
+        }
+
         const CFileItem item{folder + found->first, false};
-        // Kodi treats .001 as RAR even when no add-on expands the split video.
-        const auto types{item.IsType(".001") ? FileFolderType::ONCLICK
-                                             : FileFolderType::MASK_ONCLICK};
-        return KODI::VIDEO::IsVideo(item) &&
-               (KODI::PLAYLIST::IsPlayList(item) || !item.IsFileFolder(types));
+        if (!KODI::VIDEO::IsVideo(item) || item.IsZIP() || item.IsAPK())
+          return false;
+        if (KODI::PLAYLIST::IsPlayList(item) || !item.IsFileFolder(FileFolderType::ALWAYS))
+          return true;
+
+        // An add-on can claim the extension without finding any tracks in this file.
+        const auto expanded{XFILE::CFileDirectoryFactory::Create(item.GetURL(), item)};
+        return !expanded.directory && !expanded.item;
       }
       if (!found->second)
         return false;
@@ -299,9 +302,8 @@ std::optional<CVideoDatabase::PlaybackHistoryPlan> CVideoDatabase::MatchPlayback
   const std::string inLibrary{InLibrary()};
   const std::unique_ptr<dbiplus::Dataset> rows{m_pDB->CreateDataset()};
   if (!rows->query(PrepareSQL("SELECT p.strPath, f.strFilename, f.idFile, %s, %s %s"
-                              "WHERE SUBSTR(p.strPath,1,%i)='%s'",
-                              HAS_HISTORY, inLibrary.c_str(), FILES,
-                              static_cast<int>(StringUtils::utf8_strlen(source)), source.c_str())))
+                              "WHERE INSTR(p.strPath,'%s')=1",
+                              HAS_HISTORY, inLibrary.c_str(), FILES, source.c_str())))
     return {};
 
   // Neither the path/name pair nor the resume bookmark is unique in the schema.
