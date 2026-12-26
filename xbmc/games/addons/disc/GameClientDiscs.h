@@ -108,6 +108,7 @@ private:
   // Game parameters
   std::unique_ptr<CGameClientDiscModel> m_discModel;
   std::atomic<bool> m_isEjected{false};
+  bool m_isDiscBased{true}; // False for a game file until the client lists a disc
   std::atomic<uint64_t> m_restoreGeneration{0};
   bool m_preserveSlotTopology{false};
   std::optional<unsigned int> m_restoredImageCount;

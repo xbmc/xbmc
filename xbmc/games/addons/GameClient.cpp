@@ -373,6 +373,8 @@ bool CGameClient::OpenFile(const CFileItem& file,
   if (error != GAME_ERROR_NO_ERROR)
   {
     NotifyError(error);
+    if (SupportsDiscControl())
+      Discs().Deinitialize();
     Streams().Deinitialize();
     return false;
   }
@@ -380,6 +382,8 @@ bool CGameClient::OpenFile(const CFileItem& file,
   if (!InitializeGameplay(path, streamManager, input))
   {
     NotifyError(GAME_ERROR_UNKNOWN);
+    if (SupportsDiscControl())
+      Discs().Deinitialize();
     Streams().Deinitialize();
     return false;
   }
