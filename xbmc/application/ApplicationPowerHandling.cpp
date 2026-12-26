@@ -180,6 +180,8 @@ bool CApplicationPowerHandling::WakeUpScreenSaver(bool bPowerOffKeyPressed /* = 
 
     // disable screensaver
     m_screensaverActive = false;
+    const bool stopSlideshow = m_wakeStopsSlideshow;
+    m_wakeStopsSlideshow = false;
     m_iScreenSaveLock = 0;
     ResetScreenSaverTimer();
 
@@ -212,9 +214,13 @@ bool CApplicationPowerHandling::WakeUpScreenSaver(bool bPowerOffKeyPressed /* = 
       }
       if (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == WINDOW_SCREENSAVER)
         CServiceBroker::GetGUI()->GetWindowManager().PreviousWindow(); // show the previous window
-      else if (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == WINDOW_SLIDESHOW)
-        CServiceBroker::GetAppMessenger()->SendMsg(TMSG_GUI_ACTION, WINDOW_SLIDESHOW, -1,
-                                                   static_cast<void*>(new CAction(ACTION_STOP)));
+      else if (stopSlideshow)
+      {
+        // Another thread mustn't wait here, it can hold a lock the GUI thread needs
+        const auto messenger = CServiceBroker::GetAppMessenger();
+        messenger->SendGUIMessage(CGUIMessage(GUI_MSG_STOP_SLIDESHOW, 0, 0), WINDOW_SLIDESHOW,
+                                  messenger->IsProcessThread());
+      }
     }
     return true;
   }
@@ -322,6 +328,7 @@ void CApplicationPowerHandling::CheckScreenSaverAndDPMS()
       CServiceBroker::GetGUI()->GetWindowManager().IsWindowActive(WINDOW_SCREENSAVER))
   {
     m_screensaverActive = true;
+    m_wakeStopsSlideshow = false;
     maybeScreensaver = false;
   }
 
@@ -369,6 +376,9 @@ void CApplicationPowerHandling::ActivateScreenSaver(bool forceType /*= false */)
   const auto& components = CServiceBroker::GetAppComponents();
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
 
+  // A wake on another thread while the last one started can leave this set
+  if (!m_screensaverActive)
+    m_wakeStopsSlideshow = false;
   m_screensaverActive = true;
   CServiceBroker::GetAnnouncementManager()->Announce(
       ANNOUNCEMENT::GUIEvent{ANNOUNCEMENT::EVENT::GUI::ScreensaverActivated{}});
@@ -412,6 +422,10 @@ void CApplicationPowerHandling::ActivateScreenSaver(bool forceType /*= false */)
     if (CScriptInvocationManager::GetInstance().HasLanguageInvoker(libPath))
     {
       CLog::Log(LOGDEBUG, "using python screensaver add-on {}", m_screensaverIdInUse);
+
+      // A slideshow the user left open stays open
+      if (!CServiceBroker::GetGUI()->GetWindowManager().IsWindowActive(WINDOW_SLIDESHOW))
+        m_wakeStopsSlideshow = true;
 
       // Don't allow a previously-scheduled alarm to kill our new screensaver
       g_alarmClock.Stop(SCRIPT_ALARM, true);

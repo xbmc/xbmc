@@ -449,6 +449,7 @@ void CGUIWindowSlideShow::Select(const std::string& strPicture)
         // will trigger loading current slide when next Process call.
         m_iCurrentSlide = i;
         m_iNextSlide = GetNextSlide();
+        m_bLoadNextPic = false;
       }
       else
       {
@@ -533,6 +534,7 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
     m_iCurrentSlide = 0;
   if (m_iNextSlide < 0 || m_iNextSlide >= static_cast<int>(m_slides.size()))
     m_iNextSlide = GetNextSlide();
+  SkipScreensaverVideos();
 
   // Create our background loader if necessary
   if (!m_pBackgroundLoader)
@@ -693,7 +695,8 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
     }
   }
 
-  bool bPlayVideo = IsVideo(*m_slides.at(m_iCurrentSlide)) && m_iVideoSlide != m_iCurrentSlide;
+  bool bPlayVideo = IsVideo(*m_slides.at(m_iCurrentSlide)) && m_iVideoSlide != m_iCurrentSlide &&
+                    !m_forScreensaver;
   if (bPlayVideo)
     bSlideShow = false;
 
@@ -728,7 +731,7 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
   {
     if (m_Image[1 - m_iCurrentPic]->IsLoaded())
     {
-      if (appPlayer->IsPlayingVideo())
+      if (!m_forScreensaver && appPlayer->IsPlayingVideo())
         appPlayer->ClosePlayer();
       m_bPlayingVideo = false;
       m_bPlayingMotion = false;
@@ -798,10 +801,12 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
         m_iCurrentPic = 1 - m_iCurrentPic;
       }
       m_iCurrentSlide = m_iNextSlide;
-      m_iNextSlide    = GetNextSlide();
 
-      bPlayVideo = IsVideo(*m_slides.at(m_iCurrentSlide)) && m_iVideoSlide != m_iCurrentSlide;
+      bPlayVideo = IsVideo(*m_slides.at(m_iCurrentSlide)) && m_iVideoSlide != m_iCurrentSlide &&
+                   !m_forScreensaver;
     }
+    // A slide shown again can have others to go to by now
+    m_iNextSlide = GetNextSlide();
     AnnouncePlayerPlay(m_slides.at(m_iCurrentSlide));
 
     m_iZoomFactor = 1;
@@ -852,7 +857,7 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
 
   // While browsing by hand, a moving photo plays its clip each time it comes up. Its clip isn't
   // HDR, so it doesn't play while the display is in HDR.
-  if ((!m_bSlideShow || m_bPause) && !m_bPlayingVideo && !m_hdrOutput &&
+  if ((!m_bSlideShow || m_bPause) && !m_bPlayingVideo && !m_hdrOutput && !m_forScreensaver &&
       m_iMotionSlide != m_iCurrentSlide && m_Image[m_iCurrentPic]->IsLoaded() &&
       m_Image[m_iCurrentPic]->SlideNumber() == m_iCurrentSlide &&
       !m_Image[m_iCurrentPic]->DrawNextImage())
@@ -966,11 +971,43 @@ int CGUIWindowSlideShow::GetNextSlide()
   int nextSlide = (m_iCurrentSlide + step + m_slides.size()) % m_slides.size();
   while (nextSlide != m_iCurrentSlide)
   {
-    if (!m_slides.at(nextSlide)->HasProperty("unplayable"))
+    if (!m_slides.at(nextSlide)->HasProperty("unplayable") &&
+        !(m_forScreensaver && IsVideo(*m_slides.at(nextSlide))))
       return nextSlide;
     nextSlide = (nextSlide + step + m_slides.size()) % m_slides.size();
   }
   return m_iCurrentSlide;
+}
+
+void CGUIWindowSlideShow::UpdateForScreensaver()
+{
+  const bool wasForScreensaver = m_forScreensaver;
+  m_forScreensaver = CServiceBroker::GetAppComponents()
+                         .GetComponent<CApplicationPowerHandling>()
+                         ->WakeStopsSlideshow();
+  // The next slide was picked without the videos
+  if (wasForScreensaver && !m_forScreensaver && m_iNextSlide >= 0 &&
+      m_iNextSlide < static_cast<int>(m_slides.size()))
+  {
+    m_iNextSlide = GetNextSlide();
+    m_bLoadNextPic = false;
+  }
+}
+
+void CGUIWindowSlideShow::SkipScreensaverVideos()
+{
+  // GetNextSlide() skips a screensaver's videos, but the first two slides are set without it
+  if (!m_forScreensaver || m_iNextSlide == m_iCurrentSlide ||
+      m_iNextSlide >= static_cast<int>(m_slides.size()))
+    return;
+
+  const bool currentIsVideo = IsVideo(*m_slides.at(m_iCurrentSlide));
+  if (currentIsVideo || IsVideo(*m_slides.at(m_iNextSlide)))
+  {
+    if (currentIsVideo)
+      m_iCurrentSlide = GetNextSlide();
+    m_iNextSlide = GetNextSlide();
+  }
 }
 
 EVENT_RESULT CGUIWindowSlideShow::OnMouseEvent(const CPoint& point, const MOUSE::CMouseEvent& event)
@@ -1069,7 +1106,7 @@ bool CGUIWindowSlideShow::OnAction(const CAction &action)
       AnnouncePlayerStop(m_slides.at(m_iCurrentSlide));
     auto& components = CServiceBroker::GetAppComponents();
     const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-    if (appPlayer->IsPlayingVideo())
+    if (!m_forScreensaver && appPlayer->IsPlayingVideo())
       appPlayer->ClosePlayer();
     Close();
     break;
@@ -1111,7 +1148,7 @@ bool CGUIWindowSlideShow::OnAction(const CAction &action)
       break;
     if (IsVideo(*m_slides.at(m_iCurrentSlide)))
     {
-      if (!m_bPlayingVideo)
+      if (!m_bPlayingVideo && !m_forScreensaver)
       {
         if (m_bSlideShow)
         {
@@ -1259,6 +1296,8 @@ bool CGUIWindowSlideShow::OnMessage(CGUIMessage& message)
       if (!m_bPlayingVideo)
         m_iVideoSlide = -1;
 
+      UpdateForScreensaver();
+
       CGUIDialog::OnMessage(message);
 
       // turn off slideshow if we only have 1 image
@@ -1303,6 +1342,13 @@ bool CGUIWindowSlideShow::OnMessage(CGUIMessage& message)
       RunSlideShow(strFolder, bRecursive, bRandom, bNotRandom, beginSlidePath, !bPause);
     }
     break;
+
+    case GUI_MSG_STOP_SLIDESHOW:
+      if (m_active)
+        OnAction(CAction(ACTION_STOP));
+      // Skip the skin's close animation, or what opens next is closed with it
+      Close(true);
+      return true;
 
     case GUI_MSG_PLAYLISTPLAYER_STOPPED:
       {
@@ -1795,6 +1841,9 @@ void CGUIWindowSlideShow::RunSlideShow(const std::string& strPath,
   if (startSlideShow)
     m_bPause = false;
 
+  // Set before the first slide is picked and announced
+  UpdateForScreensaver();
+
   AddFromPath(strPath, bRecursive, method, order, sortAttributes, strExtensions);
 
   if (!NumSlides())
@@ -1809,8 +1858,11 @@ void CGUIWindowSlideShow::RunSlideShow(const std::string& strPath,
   if ((!bNotRandom && CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(CSettings::SETTING_SLIDESHOW_SHUFFLE)) || bRandom)
     Shuffle();
 
+  // While a picture loads, Select() sets only the next slide, so skip videos before it too
+  SkipScreensaverVideos();
   if (!beginSlidePath.empty())
     Select(beginSlidePath);
+  SkipScreensaverVideos();
 
   if (startSlideShow)
     StartSlideShow();
