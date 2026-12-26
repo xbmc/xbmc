@@ -110,6 +110,7 @@ public:
   void Acquire(std::shared_ptr<IVideoBufferPool> pool);
   void Release();
   int GetId() const { return m_id; }
+  const std::shared_ptr<IVideoBufferPool>& GetPool() const { return m_pool; }
 
   virtual AVPixelFormat GetFormat();
   virtual uint8_t* GetMemPtr() { return nullptr; }
