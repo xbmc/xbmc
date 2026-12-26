@@ -325,7 +325,7 @@ void CGraphicContext::SetViewWindow(float left, float top, float right, float bo
   m_videoRect.y2 = ScaleFinalYCoord(right, bottom);
 }
 
-void CGraphicContext::SetFullScreenVideo(bool bOnOff)
+void CGraphicContext::SetFullScreenVideo(bool bOnOff, CEvent* abortEvent)
 {
   std::unique_lock lock(*this);
 
@@ -359,11 +359,11 @@ void CGraphicContext::SetFullScreenVideo(bool bOnOff)
 
     if (allowResolutionChangeOnStop && !bTriggerUpdateRes)
     {
-      SetVideoResolution(targetResolutionOnStop, false);
+      SetVideoResolution(targetResolutionOnStop, false, abortEvent);
     }
   }
   else
-    SetVideoResolution(RES_WINDOW, false);
+    SetVideoResolution(RES_WINDOW, false, abortEvent);
 }
 
 bool CGraphicContext::IsFullScreenVideo() const
