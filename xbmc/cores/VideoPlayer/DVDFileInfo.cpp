@@ -411,6 +411,9 @@ std::unique_ptr<CTexture> CDVDFileInfo::ExtractThumbToTexture(const CFileItem& f
   if (!session)
     return {};
 
+  if (chapterNumber > 0 && session->demuxer->GetChapterCount() == 0)
+    return {};
+
   int packetsTried = 0;
 
   std::unique_ptr<CTexture> result{};

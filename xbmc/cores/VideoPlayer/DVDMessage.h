@@ -205,6 +205,7 @@ public:
     bool sync = true;
     bool restore = true;
     bool trickplay = false;
+    int64_t seekOffset = 0;
   };
 
   explicit CDVDMsgPlayerSeek(CDVDMsgPlayerSeek::CMode mode) : CDVDMsg(PLAYER_SEEK),
@@ -219,6 +220,7 @@ public:
   bool GetRestore() { return m_mode.restore; }
   bool GetTrickPlay() { return m_mode.trickplay; }
   bool GetSync() { return m_mode.sync; }
+  int64_t GetSeekOffset() const { return m_mode.seekOffset; }
 
 private:
   CMode m_mode;
