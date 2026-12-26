@@ -1302,6 +1302,44 @@ int CVideoDatabase::GetMovieId(const std::string& strFilenameAndPath)
   return -1;
 }
 
+std::vector<std::pair<int, std::string>> CVideoDatabase::GetMoviesOfDiscStack(
+    const std::string& stackPath)
+{
+  std::vector<std::pair<int, std::string>> movies;
+  if (!m_pDB || !m_pDS || !CStackDirectory::HasDiscPart(stackPath))
+    return movies;
+
+  std::string path;
+  std::string fileName;
+  SplitPath(stackPath, path, fileName);
+  const int idPath{GetPathId(path)};
+  if (idPath < 0)
+    return movies;
+
+  try
+  {
+    m_pDS->query(PrepareSQL("SELECT movie.idMovie, files.strFileName FROM files "
+                            "JOIN videoversion ON videoversion.idFile = files.idFile "
+                            "JOIN movie ON movie.idMovie = videoversion.idMedia "
+                            "WHERE files.idPath = %i AND files.strFileName LIKE 'stack://%%' "
+                            "AND videoversion.media_type = '%s' AND videoversion.itemType = %i "
+                            "ORDER BY movie.idFile = files.idFile DESC",
+                            idPath, NameOf(MEDIA::TYPE::MOVIE).c_str(), VideoAssetType::VERSION));
+    for (; !m_pDS->eof(); m_pDS->next())
+    {
+      if (const std::string stack{m_pDS->fv(1).get_asString()};
+          CStackDirectory::IsSameDiscStack(stackPath, stack))
+        movies.emplace_back(m_pDS->fv(0).get_asInt(), stack);
+    }
+    m_pDS->close();
+  }
+  catch (...)
+  {
+    CLog::LogF(LOGERROR, "({}) failed", CURL::GetRedacted(stackPath));
+  }
+  return movies;
+}
+
 int CVideoDatabase::GetMovieIdInFolder(const std::string& folder, const std::string& excludedFolder)
 {
   if (!m_pDB || !m_pDS)
