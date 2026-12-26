@@ -15,6 +15,7 @@ import android.os.Build.VERSION_CODES;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Choreographer;
 import android.view.View;
@@ -53,7 +54,7 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   private boolean mPaused = true;
   private static boolean mActivityRunning = false;
   // Never reset: once the activity goes away, the native side exits the process.
-  private static boolean mShuttingDown = false;
+  private static volatile boolean mShuttingDown = false;
 
   native void _onNewIntent(Intent intent);
 
@@ -78,6 +79,17 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
       }.start();
       handler.postDelayed(this, XBMCProperties.getIntProperty("xbmc.leanbackrefresh", 60 * 60) * 1000L);
     }
+  };
+
+  // Uptime at which the pending sync of the channels runs, 0 if none is pending
+  private long mSyncChannelsAt = 0;
+  private final Runnable syncChannelsRunnable = () ->
+  {
+    synchronized (this)
+    {
+      mSyncChannelsAt = 0;
+    }
+    TvUtil.scheduleSyncingChannel(this);
   };
 
   public Main()
@@ -136,13 +148,11 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
 
     if (getPackageManager().hasSystemFeature(FEATURE_LEANBACK))
     {
-      if (Build.VERSION.SDK_INT >= VERSION_CODES.O
-          && hasRecommendedLauncher())
+      if (Build.VERSION.SDK_INT >= VERSION_CODES.O)
       {
-        TvUtil.scheduleSyncingChannel(this);
+        syncChannels(10000);
       }
-      else if (Build.VERSION.SDK_INT < VERSION_CODES.O
-               && getLauncherName().equals("com.google.android.leanbacklauncher"))
+      else if (getLauncherName().equals("com.google.android.leanbacklauncher"))
       {
         // Leanback
         mJsonRPC = new XBMCJsonRPC(getApplicationContext());
@@ -279,11 +289,7 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   {
     super.onPause();
 
-    if (getPackageManager().hasSystemFeature(FEATURE_LEANBACK)
-        && Build.VERSION.SDK_INT >= VERSION_CODES.O
-        && hasRecommendedLauncher()) {
-      TvUtil.scheduleSyncingChannel(this);
-    }
+    syncChannels(1000);
 
     mPaused = true;
   }
@@ -308,6 +314,7 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   {
     beginShutdown();
 
+    handler.removeCallbacks(syncChannelsRunnable);
     TvUtil.cancelAllScheduledJobs(this);
 
     // unregister the InputDeviceListener implementation
@@ -363,6 +370,30 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
         _callNative(funcAddr, variantAddr);
       }
     });
+  }
+
+  /**
+   * Syncs the channels, if a launcher that supports them is installed.
+   */
+  private void syncChannels(int delayMillis)
+  {
+    if (!mShuttingDown
+        && getPackageManager().hasSystemFeature(FEATURE_LEANBACK)
+        && Build.VERSION.SDK_INT >= VERSION_CODES.O
+        && hasRecommendedLauncher())
+    {
+      // A request never puts off a sync that is due sooner
+      long syncAt = SystemClock.uptimeMillis() + delayMillis;
+      synchronized (this)
+      {
+        if (mSyncChannelsAt != 0 && mSyncChannelsAt <= syncAt)
+          return;
+
+        handler.removeCallbacks(syncChannelsRunnable);
+        handler.postAtTime(syncChannelsRunnable, syncAt);
+        mSyncChannelsAt = syncAt;
+      }
+    }
   }
 
   /**

@@ -29,6 +29,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.VectorDrawable;
 import android.media.tv.TvContract;
 import android.net.Uri;
+import android.os.Build;
 import android.os.PersistableBundle;
 import android.util.Log;
 import androidx.annotation.NonNull;
@@ -37,6 +38,7 @@ import androidx.tvprovider.media.tv.Channel;
 import androidx.tvprovider.media.tv.ChannelLogoUtils;
 import androidx.tvprovider.media.tv.TvContractCompat;
 
+import @APP_PACKAGE@.Main;
 import @APP_PACKAGE@.Splash;
 import @APP_PACKAGE@.channels.SyncChannelJobService;
 import @APP_PACKAGE@.channels.SyncProgramsJobService;
@@ -179,6 +181,19 @@ public class TvUtil
     return BitmapFactory.decodeResource(context.getResources(), resourceId);
   }
 
+  // Kodi cancels its jobs as it quits, and one scheduled after that would start its process again. So jobs are
+  // scheduled and cancelled one at a time, and none is scheduled once Kodi is quitting.
+  private static final Object sJobsLock = new Object();
+
+  private static void schedule(JobScheduler scheduler, JobInfo job)
+  {
+    synchronized (sJobsLock)
+    {
+      if (!Main.isShuttingDown())
+        scheduler.schedule(job);
+    }
+  }
+
   /**
    * Cancel all jobs scheduled by this app via a {@link JobScheduler}.
    *
@@ -188,7 +203,10 @@ public class TvUtil
   {
     JobScheduler scheduler =
             (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
-    scheduler.cancelAll();
+    synchronized (sJobsLock)
+    {
+      scheduler.cancelAll();
+    }
   }
 
   /**
@@ -200,18 +218,16 @@ public class TvUtil
   {
     JobScheduler scheduler =
             (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
-    if (scheduler.getPendingJob(CHANNEL_JOB_ID) != null)
-      return;
-
     ComponentName componentName = new ComponentName(context, SyncChannelJobService.class);
     JobInfo.Builder builder = new JobInfo.Builder(CHANNEL_JOB_ID, componentName);
-    builder.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY);
-    builder.setMinimumLatency(10000);
+    // Before Android 10 a job needs a constraint
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
+      builder.setOverrideDeadline(0);
 
     Log.d(TAG, "TvUtil: Scheduled channel creation.");
 
     try {
-      scheduler.schedule(builder.build());
+      schedule(scheduler, builder.build());
     } catch (IllegalStateException e) {
       Log.w(TAG, "TvUtil: scheduleSyncingChannel - Exception: " + e.getMessage());
     }
@@ -248,7 +264,7 @@ public class TvUtil
     scheduler.cancel(getTriggeredJobIdForChannelId(channelId));
 
     try {
-      scheduler.schedule(builder.build());
+      schedule(scheduler, builder.build());
     } catch (IllegalStateException e) {
       Log.w(TAG, "TvUtil: scheduleTriggeredSyncingProgramsForChannel - Exception: " + e.getMessage());
     }
@@ -260,12 +276,13 @@ public class TvUtil
    *
    * @param context   for accessing the {@link JobScheduler}.
    * @param channelId for the channel to listen for changes.
+   * @param restart   whether to start again if the channel is already scheduled.
    */
-  public static void scheduleTimedSyncingProgramsForChannel(Context context, long channelId)
+  public static void scheduleTimedSyncingProgramsForChannel(Context context, long channelId, boolean restart)
   {
     JobScheduler scheduler =
             (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
-    if (scheduler.getPendingJob(getTimedJobIdForChannelId(channelId)) != null)
+    if (!restart && scheduler.getPendingJob(getTimedJobIdForChannelId(channelId)) != null)
       return;
 
     ComponentName componentName = new ComponentName(context, SyncProgramsJobService.class);
@@ -282,7 +299,7 @@ public class TvUtil
     Log.d(TAG, "TvUtil: scheduleTimedSyncingProgramsForChannel: minperiod=" + job.getMinPeriodMillis());
 
     try {
-      scheduler.schedule(job);
+      schedule(scheduler, job);
     } catch (IllegalStateException e) {
       Log.w(TAG, "TvUtil: scheduleTimedSyncingProgramsForChannel - Exception: " + e.getMessage());
     }

@@ -24,7 +24,6 @@ import android.app.job.JobParameters;
 import android.app.job.JobScheduler;
 import android.app.job.JobService;
 import android.content.Context;
-import android.database.Cursor;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -36,7 +35,6 @@ import @APP_PACKAGE@.XBMCURIUtils;
 import @APP_PACKAGE@.channels.model.Subscription;
 import @APP_PACKAGE@.channels.model.XBMCDatabase;
 import @APP_PACKAGE@.channels.util.TvUtil;
-import @APP_PACKAGE@.content.XBMCFileContentProvider;
 import @APP_PACKAGE@.model.File;
 
 /**
@@ -48,14 +46,15 @@ public class SyncChannelJobService extends JobService
 
   private static final String TAG = "@APP_NAME@";
 
-  private SyncChannelTask mSyncChannelTask;
+  // One thread for all jobs: a sync asked for during another runs after it, on what is there by then.
+  private static final ExecutorService mExecutor = Executors.newSingleThreadExecutor();
 
   @Override
   public boolean onStartJob(final JobParameters jobParameters)
   {
     Log.d(TAG, "SyncChannelJobService: Starting channel creation job");
 
-    mSyncChannelTask =
+    SyncChannelTask syncChannelTask =
             new SyncChannelTask(getApplicationContext())
             {
               @Override
@@ -64,36 +63,30 @@ public class SyncChannelJobService extends JobService
                 jobFinished(jobParameters, !success);
               }
             };
-    mSyncChannelTask.execute();
+    syncChannelTask.execute();
     return true;
   }
 
   @Override
   public boolean onStopJob(JobParameters jobParameters)
   {
-    if (mSyncChannelTask != null)
-    {
-      mSyncChannelTask.cancel();
-    }
     return true;
   }
 
   private static class SyncChannelTask
   {
     private final Context mContext;
-    private ExecutorService executor;
     private Handler handler;
 
     SyncChannelTask(Context context)
     {
       mContext = context;
-      executor = Executors.newSingleThreadExecutor();
       handler = new Handler(Looper.getMainLooper());
     }
 
     public void execute()
     {
-      executor.execute(() -> {
+      mExecutor.execute(() -> {
         Boolean success = doInBackground();
         handler.post(() -> onPostExecute(success));
       });
@@ -101,48 +94,26 @@ public class SyncChannelJobService extends JobService
 
     protected void onPostExecute(Boolean success) {};
 
-    protected void cancel()
-    {
-      executor.shutdown();
-    }
-
-    List<File> getFilesFromUrl(String url)
-    {
-      List<File> list = new ArrayList<>();
-
-      try (Cursor cursor =
-                   mContext.getContentResolver()
-                           .query(
-                                   XBMCFileContentProvider.buildUri(url),
-                                   null,
-                                   null,
-                                   null,
-                                   null))
-      {
-        if (cursor != null)
-        {
-          while (cursor.moveToNext())
-            list.add(File.fromCursor(cursor));
-        }
-      }
-      return list;
-    }
-
     protected Boolean doInBackground()
     {
       XBMCJsonRPC json = new XBMCJsonRPC(mContext);
       if (!json.Ping())
         return false;
-      json = null;
 
       List<Subscription> subscriptions = XBMCDatabase.getSubscriptions(mContext);
       List<Subscription> freshsubscriptions = new ArrayList<>();
       List<File> playlistsContent = new ArrayList<>();
       XBMCURIUtils uriutils = new XBMCURIUtils();
 
-      playlistsContent.addAll(getFilesFromUrl(uriutils.substitutePath("special://profile/playlists/video/")));
-      playlistsContent.addAll(getFilesFromUrl(uriutils.substitutePath("special://profile/playlists/mixed/")));
-      playlistsContent.addAll(getFilesFromUrl(uriutils.substitutePath("special://profile/playlists/music/")));
+      boolean hasAllPlaylists = true;
+      for (String type : new String[] {"video", "mixed", "music"})
+      {
+        List<File> files = json.getFiles(uriutils.substitutePath("special://profile/playlists/" + type + "/"));
+        if (files != null)
+          playlistsContent.addAll(files);
+        else
+          hasAllPlaylists = false;
+      }
 
       Subscription sub = Subscription.createSubscription(mContext.getString(R.string.suggestion_channel), "", R.drawable.ic_recommendation_80dp);
       if (subscriptions.size() == 0)  // First-run: Add default channel
@@ -185,8 +156,17 @@ public class SyncChannelJobService extends JobService
         freshsubscriptions.add(sub);
       }
 
-      // Kick off a job to update default programs.
-      // The program job should verify if the channel is visible before updating programs.
+      // Without all playlists, a channel can't be told to be gone
+      if (!hasAllPlaylists)
+      {
+        for (Subscription channel : subscriptions)
+        {
+          if (!freshsubscriptions.contains(channel))
+            freshsubscriptions.add(channel);
+        }
+      }
+
+      // Delete the channels that are gone while the saved list has them, or an interrupted sync leaves them.
       for (Iterator<Subscription> iterator = subscriptions.iterator(); iterator.hasNext();)
       {
         Subscription channel = iterator.next();
@@ -205,7 +185,6 @@ public class SyncChannelJobService extends JobService
                           TvContractCompat.buildChannelUri(chanid),
                           null,
                           null);
-          XBMCDatabase.removeMedias(mContext, chanid);
           iterator.remove();
 
           JobScheduler scheduler =
@@ -214,13 +193,20 @@ public class SyncChannelJobService extends JobService
             scheduler.cancel(TvUtil.getTriggeredJobIdForChannelId(chanid));
           if (scheduler.getPendingJob(TvUtil.getTimedJobIdForChannelId(chanid)) != null)
             scheduler.cancel(TvUtil.getTimedJobIdForChannelId(chanid));
-
-          continue;
         }
-        TvUtil.scheduleTriggeredSyncingProgramsForChannel(mContext, channel.getChannelId());
-        TvUtil.scheduleTimedSyncingProgramsForChannel(mContext, channel.getChannelId());
       }
+
+      // The program jobs look their channel up in the saved list.
       XBMCDatabase.saveSubscriptions(mContext, freshsubscriptions);
+
+      // Kick off a job to update default programs.
+      for (Subscription channel : subscriptions)
+      {
+        TvUtil.scheduleTriggeredSyncingProgramsForChannel(mContext, channel.getChannelId());
+        // The suggestions are random, so each sync changes them
+        boolean isSuggestions = channel.getUri().isEmpty();
+        TvUtil.scheduleTimedSyncingProgramsForChannel(mContext, channel.getChannelId(), !isSuggestions);
+      }
 
       return true;
     }
