@@ -36,6 +36,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 using namespace KODI;
@@ -403,7 +404,24 @@ bool CReversiblePlayback::CommitSavestate(const Snapshot& snapshot)
   return success;
 }
 
+bool CReversiblePlayback::LoadSavestateAtStart(const std::string& savestatePath)
+{
+  // The game loop loads it after the client's first frame. Some clients give no
+  // savestate size until they've run one, and the frame isn't run here so that
+  // every frame comes from the game loop thread: Dolphin takes the thread of its
+  // first frame as its emulation thread.
+  std::unique_lock lock(m_mutex);
+  m_startSavestatePath = savestatePath;
+  return true;
+}
+
 bool CReversiblePlayback::LoadSavestate(const std::string& savestatePath)
+{
+  return RestoreSavestate(savestatePath, true) == RestoreResult::Restored;
+}
+
+RestoreResult CReversiblePlayback::RestoreSavestate(const std::string& savestatePath,
+                                                    bool pauseOnFailure)
 {
   // Every route that loads a state comes through here - the in-game dialog,
   // JSON-RPC, the Python player API - so hardcore is answered once, rather
@@ -412,7 +430,7 @@ bool CReversiblePlayback::LoadSavestate(const std::string& savestatePath)
   {
     CLog::Log(LOGINFO, "RetroPlayer[SAVE]: Refusing to load a savestate in hardcore mode");
     GAME::CGameUtils::NotifyBlockedByHardcore(35308); // "Loading save states"
-    return false;
+    return RestoreResult::Rejected;
   }
 
   const size_t memorySize =
@@ -420,14 +438,14 @@ bool CReversiblePlayback::LoadSavestate(const std::string& savestatePath)
 
   // Game client must support serialization
   if (memorySize == 0)
-    return false;
+    return RestoreResult::Rejected;
 
   std::unique_lock playbackLock(m_mutex);
   CancelAutosave();
   if (m_saveWorker)
     m_saveWorker->Drain();
   auto clientLock = m_gameClient->LockForSnapshot();
-  bool bSuccess = false;
+  RestoreResult result = RestoreResult::Rejected;
 
   std::unique_ptr<ISavestate> savestate = CSavestateDatabase::AllocateSavestate();
   if (m_savestateDatabase->GetSavestate(savestatePath, *savestate))
@@ -454,20 +472,20 @@ bool CReversiblePlayback::LoadSavestate(const std::string& savestatePath)
             !m_gameClient->Discs().GetDiscsForSnapshot().ResolveState(*discState, *discModel))
         {
           CLog::Log(LOGERROR, "RetroPlayer[SAVE]: Failed to resolve saved disc state");
-          return false;
+          return RestoreResult::Rejected;
         }
         if (!m_gameClient->Discs().IsMediaSupported(*discModel))
         {
           CLog::Log(LOGERROR, "RetroPlayer[SAVE]: Saved media is unsupported by the active core");
-          return false;
+          return RestoreResult::Rejected;
         }
         CLog::Log(LOGDEBUG,
                   "RetroPlayer[SAVE]: Restoring disc state: slots={} selected={} ejected={}",
                   discState->slots.size(), discState->selectedSlot, discState->trayEjected);
       }
 
-      const RestoreResult result = m_gameClient->Deserialize(savestate->GetMemoryData(), savedSize,
-                                                             discModel ? &*discModel : nullptr);
+      result = m_gameClient->Deserialize(savestate->GetMemoryData(), savedSize,
+                                         discModel ? &*discModel : nullptr);
       if (result == RestoreResult::Restored)
       {
         // After the emulator, so the runtime matches its machine state, and
@@ -511,21 +529,22 @@ bool CReversiblePlayback::LoadSavestate(const std::string& savestatePath)
         m_totalFrameCount = savestate->TimestampFrames();
         m_restoreFailed = false;
         m_rewindFrameRendered = false;
-        bSuccess = true;
+        // A save loaded before the first frame replaces the one picked at launch
+        m_startSavestatePath.clear();
         if (savestate->Type() == SAVE_TYPE::AUTO)
         {
           std::unique_lock savestateLock(m_savestateMutex);
           m_autosavePath = savestatePath;
         }
       }
-      else if (result == RestoreResult::StateUncertain)
+      else if (result == RestoreResult::StateUncertain && pauseOnFailure)
       {
         LatchRestoreFailure();
       }
     }
   }
 
-  return bSuccess;
+  return result;
 }
 
 void CReversiblePlayback::FrameEvent()
@@ -548,7 +567,16 @@ void CReversiblePlayback::FrameEvent()
   // The rewind preview has already run and updated the frame rate.
   if (!m_rewindFrameRendered)
   {
-    if (const unsigned int runaheadFrames = PrepareRunahead(); runaheadFrames > 0)
+    if (!m_startSavestatePath.empty())
+    {
+      // The frame the save replaces isn't shown, and sound sent from this thread isn't heard
+      m_streamManager.SuppressAudio(true);
+      m_streamManager.EnableVideo(false);
+      m_gameClient->RunFrame(false);
+      m_streamManager.SuppressAudio(false);
+      m_streamManager.EnableVideo(true);
+    }
+    else if (const unsigned int runaheadFrames = PrepareRunahead(); runaheadFrames > 0)
     {
       if (m_runaheadHeld)
         RunHeldFrame();
@@ -566,6 +594,31 @@ void CReversiblePlayback::FrameEvent()
   }
 
   InitializeSaveWorker();
+
+  // Loaded between frames, as from the game OSD, so this frame isn't recorded
+  if (!m_startSavestatePath.empty())
+  {
+    // Nothing is recorded until a frame has run and the save is loaded
+    if (!m_gameClient->HasRunFrame())
+      return;
+
+    const std::string savestatePath = std::exchange(m_startSavestatePath, {});
+    CLog::Log(LOGDEBUG, "RetroPlayer[SAVE]: Loading savestate after the client's first frame");
+    const RestoreResult result = RestoreSavestate(savestatePath, false);
+    if (result != RestoreResult::Restored)
+      CLog::Log(LOGERROR, "RetroPlayer[SAVE]: Failed to load savestate");
+
+    // There's no progress to protect yet, so start the game from its beginning
+    if (result == RestoreResult::StateUncertain)
+    {
+      const bool discsRestored =
+          !m_gameClient->SupportsDiscControl() || m_gameClient->Discs().RestoreDiscList();
+      if (!discsRestored || !m_gameClient->Reset())
+        LatchRestoreFailure();
+    }
+    return;
+  }
+
   AddFrame(runaheadState);
 }
 
