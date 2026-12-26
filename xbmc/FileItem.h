@@ -507,6 +507,13 @@ public:
       bool replaceLabels = true,
       MultipleEpisodes replaceEpisodes = MultipleEpisodes::DONT_GROUP_MULTIPLE_EPISODES);
 
+  /*! \brief Forget what a plugin item with the property "ForceResolvePlugin" has resolved to
+   The plugin is then called when the item is played again. The MIME type is kept, unless it is empty
+   or that of a playlist: it is then set to that of an unknown file. Items that resolved to a stack,
+   items whose URL has the extension of a playlist and all other items do not change.
+   */
+  void ResetForceResolvedPath();
+
   /*! \brief Merge an item with information from another item
   We take metadata/art information from the given item and supplement the current
   item with that info. If tags exist in the new item we only merge the missing

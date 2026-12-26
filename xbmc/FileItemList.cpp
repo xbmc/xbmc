@@ -1072,7 +1072,11 @@ bool CFileItemList::UpdateItem(const CFileItem* item, bool replaceLabels /* = tr
       std::ranges::find_if(m_items, [&item](const auto& pItem)
                            { return !pItem->IsParentFolder() && pItem->IsSamePath(item); });
   if (it != m_items.end())
+  {
     (*it)->UpdateInfo(*item, replaceLabels);
+    // the item can be an entry of a playlist, too
+    (*it)->ResetForceResolvedPath();
+  }
 
   return it != m_items.end();
 }

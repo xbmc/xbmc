@@ -512,6 +512,7 @@ void CPlayList::UpdateItem(const CFileItem *item)
     {
       // keep the path, Expand() may have given the entry another one than the item has
       *playlistItem = CFileItem(*item, playlistItem->GetPath());
+      playlistItem->ResetForceResolvedPath();
       break;
     }
   }
