@@ -129,7 +129,8 @@ struct ContentGeometryLookup
 //! \brief STALE or VALID for a record in hand - MISSING is a lookup's answer, not a record's.
 ContentGeometryState StateOf(const ContentGeometryRecord& record);
 
-//! \brief The widest ratio the record holds, which the masking opens to. Zero with no reading.
+//! \brief The widest ratio the record holds, which the masking opens to at least. Zero with no
+//! reading.
 float WidestAspect(const ContentGeometryRecord& record);
 
 //! \brief Whether the file still needs measuring: nothing is stored, or what is stored is

@@ -141,6 +141,18 @@ CRect ToSquarePixels(const CRectInt& coded, const StreamGeometry& stream)
           static_cast<float>(coded.y2 - stream.coded.y1)};
 }
 
+CRect MaskOpening(float maskAspect, float pictureAspect, const CRect& window, float pixelRatio)
+{
+  CRect opening = FitAspect(maskAspect, window, pixelRatio);
+
+  // A wider picture would be shrunk to fit. Only width is added, so the vertical shift keeps its
+  // room.
+  if (pictureAspect > maskAspect)
+    opening.Union(FitAspect(pictureAspect, window, pixelRatio));
+
+  return opening;
+}
+
 std::optional<float> StretchToFill(float pictureAspect, float screenAspect, float limit)
 {
   if (pictureAspect <= 0.0f || screenAspect <= 0.0f)

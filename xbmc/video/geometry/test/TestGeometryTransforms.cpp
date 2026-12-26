@@ -296,6 +296,101 @@ TEST(TestGeometryTransforms, StretchToFillLeavesAPictureThatWouldTakeMore)
   EXPECT_EQ(std::nullopt, StretchToFill(0.0f, SCREEN, 0.1f));
 }
 
+TEST(TestGeometryTransforms, TheMaskOpensToTheWidestStoredShape)
+{
+  // A 2.40 screen on 1920x1080 output.
+  const CRect window{0.0f, 140.0f, 1920.0f, 940.0f};
+
+  // The taller sections of a mixed title keep the height of the scope ones.
+  EXPECT_EQ(window, MaskOpening(2.40f, 16.0f / 9.0f, window, 1.0f));
+  EXPECT_EQ(window, MaskOpening(2.40f, 2.40f, window, 1.0f));
+
+  ExpectRect(MaskOpening(16.0f / 9.0f, 4.0f / 3.0f, window, 1.0f), 248.89f, 140.0f, 1671.11f,
+             940.0f);
+}
+
+TEST(TestGeometryTransforms, TheMaskOpensFurtherForAWiderPicture)
+{
+  const CRect window{0.0f, 140.0f, 1920.0f, 940.0f};
+
+  // 4:3 read live where 1.29 is stored, as analogue blanking leaves it.
+  ExpectRect(MaskOpening(1.29f, 4.0f / 3.0f, window, 1.0f), 426.67f, 140.0f, 1493.33f, 940.0f);
+
+  EXPECT_EQ(window, MaskOpening(2.35f, 2.40f, window, 1.0f));
+  EXPECT_EQ(window, MaskOpening(2.39f, 2.40f, window, 1.0f));
+  EXPECT_EQ(FitAspect(1.85f, window), MaskOpening(1.84f, 1.85f, window, 1.0f));
+
+  // The same screen on 1440x1080 output whose pixels are 4/3 wide.
+  const CRect anamorphic{0.0f, 140.0f, 1440.0f, 940.0f};
+  ExpectRect(MaskOpening(4.0f / 3.0f, 16.0f / 9.0f, anamorphic, 4.0f / 3.0f), 186.67f, 140.0f,
+             1253.33f, 940.0f);
+}
+
+TEST(TestGeometryTransforms, AWiderPictureLeavesTheMaskItsHeight)
+{
+  const CRect scope{0.0f, 140.0f, 1920.0f, 940.0f};
+  const CRect display{0.0f, 0.0f, 1920.0f, 1080.0f};
+
+  EXPECT_EQ(scope, MaskOpening(16.0f / 9.0f, 2.76f, scope, 1.0f));
+  EXPECT_EQ(display, MaskOpening(16.0f / 9.0f, 2.40f, display, 1.0f));
+  ExpectRect(MaskOpening(4.0f / 3.0f, 16.0f / 9.0f, scope, 1.0f), 248.89f, 140.0f, 1671.11f,
+             940.0f);
+}
+
+TEST(TestGeometryTransforms, APictureBarelyWiderThanStoredGetsItsOwnWidth)
+{
+  const CRect window{0.0f, 140.0f, 1920.0f, 940.0f};
+
+  // 1920x817 and 1920x802, stored rounded to two decimals.
+  ExpectRect(MaskOpening(2.35f, 1920.0f / 817.0f, window, 1.0f), 19.98f, 140.0f, 1900.02f, 940.0f);
+  ExpectRect(MaskOpening(2.39f, 1920.0f / 802.0f, window, 1.0f), 2.39f, 140.0f, 1917.61f, 940.0f);
+}
+
+TEST(TestGeometryTransforms, AWindowAsWideAsTheMaskIsLeftToIt)
+{
+  const CRect window{0.0f, 0.0f, 1920.0f, 1080.0f};
+
+  EXPECT_EQ(FitAspect(2.35f, window), MaskOpening(2.35f, 1920.0f / 817.0f, window, 1.0f));
+  EXPECT_EQ(FitAspect(2.39f, window), MaskOpening(2.39f, 1920.0f / 802.0f, window, 1.0f));
+  EXPECT_EQ(FitAspect(1.78f, window), MaskOpening(1.78f, 1920.0f / 1078.0f, window, 1.0f));
+}
+
+TEST(TestGeometryTransforms, APictureIsNeverSmallerInTheMaskOpeningThanInItsWindow)
+{
+  constexpr float RATIOS[] = {1.0f, 1.29f, 4.0f / 3.0f, 1.66f, 16.0f / 9.0f, 1.85f,
+                              2.0f, 2.2f,  2.35f,       2.40f, 2.76f};
+  const CRect windows[] = {{0.0f, 0.0f, 1920.0f, 1080.0f},
+                           {0.0f, 140.0f, 1920.0f, 940.0f},
+                           {240.0f, 0.0f, 1680.0f, 1080.0f}};
+
+  for (const CRect& window : windows)
+    for (const float pixelRatio : {1.0f, 4.0f / 3.0f})
+      for (const float mask : RATIOS)
+        for (const float picture : RATIOS)
+        {
+          SCOPED_TRACE(testing::Message()
+                       << "mask " << mask << " picture " << picture << " window " << window.Width()
+                       << "x" << window.Height() << " pixels " << pixelRatio);
+
+          const CRect opening = MaskOpening(mask, picture, window, pixelRatio);
+          const CRect masked = FitAspect(mask, window, pixelRatio);
+
+          if (picture > mask)
+          {
+            // Drawn as without a mask, in an opening as high as the stored one.
+            const CRect drawn = FitAspect(picture, opening, pixelRatio);
+            const CRect unmasked = FitAspect(picture, window, pixelRatio);
+            ExpectRect(drawn, unmasked.x1, unmasked.y1, unmasked.x2, unmasked.y2);
+            EXPECT_FLOAT_EQ(masked.Height(), opening.Height());
+            EXPECT_FLOAT_EQ(masked.y1, opening.y1);
+          }
+          else
+          {
+            EXPECT_EQ(masked, opening);
+          }
+        }
+}
+
 TEST(TestGeometryTransforms, FitAspectFitsADisplayRatioToWidePixels)
 {
   // A 2.40 raster on 1440x1080 output whose pixels are 4/3 wide.

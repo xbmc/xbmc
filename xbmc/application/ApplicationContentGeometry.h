@@ -95,8 +95,8 @@ public:
 private:
   void Set(const KODI::VIDEO::GEOMETRY::EffectiveGeometry& geometry);
 
-  //! \brief The widest ratio the stored measurement holds, which the mask opens to. Zero when
-  //! nothing was measured.
+  //! \brief The widest ratio the stored measurement holds, which the mask opens to at least. Zero
+  //! when nothing was measured.
   float MaskAspectLocked() const;
 
   //! \brief Carry a moved raster to the layout; nothing when it is already in force.
