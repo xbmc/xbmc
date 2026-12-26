@@ -32,6 +32,8 @@ CActiveAEStream::CActiveAEStream(AEAudioFormat* format, unsigned int streamid, C
   m_volume = 1.0;
   SetVolume(1.0);
   m_amplify = 1.0;
+  m_streamAmplify = 1.0f;
+  m_streamRgain = 1.0f;
   m_streamSpace = m_format.m_frameSize * m_format.m_frames;
   m_streamDraining = false;
   m_streamDrained = false;
@@ -513,8 +515,11 @@ float CActiveAEStream::GetAmplification()
 
 void CActiveAEStream::SetAmplification(float amplify)
 {
-  m_streamAmplify = amplify;
-  m_activeAE->SetStreamAmplification(this, m_streamAmplify);
+  if (amplify != m_streamAmplify)
+  {
+    m_streamAmplify = amplify;
+    m_activeAE->SetStreamAmplification(this, m_streamAmplify);
+  }
 }
 
 float CActiveAEStream::GetReplayGain()

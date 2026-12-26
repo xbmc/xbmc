@@ -20,9 +20,18 @@ CAELimiter::CAELimiter()
 {
   m_amplify = 1.0f;
   m_attenuation = 1.0f;
-  m_samplerate = 48000.0f;
+  SetSamplerate(48000);
   m_holdcounter = 0;
   m_increase = 0.0f;
+}
+
+void CAELimiter::SetSamplerate(int samplerate)
+{
+  m_samplerate = static_cast<float>(samplerate);
+  const auto settingsComponent = CServiceBroker::GetSettingsComponent();
+  const auto settings = settingsComponent ? settingsComponent->GetAdvancedSettings() : nullptr;
+  m_limiterHold = settings ? settings->m_limiterHold : 0.025f;
+  m_limiterRelease = settings ? settings->m_limiterRelease : 0.1f;
 }
 
 float CAELimiter::Run(float* frame[AE_CH_MAX], int channels, int offset /*= 0*/, bool planar /*= false*/)
@@ -47,10 +56,8 @@ float CAELimiter::Run(float* frame[AE_CH_MAX], int channels, int offset /*= 0*/,
   if (sample * m_attenuation > 1.0f)
   {
     m_attenuation = 1.0f / sample;
-    m_holdcounter = MathUtils::round_int(static_cast<double>(
-        m_samplerate *
-        CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_limiterHold));
-    m_increase = powf(std::min(sample, 10000.0f), 1.0f / (CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_limiterRelease * m_samplerate));
+    m_holdcounter = MathUtils::round_int(static_cast<double>(m_samplerate * m_limiterHold));
+    m_increase = powf(std::min(sample, 10000.0f), 1.0f / (m_limiterRelease * m_samplerate));
   }
 
   float attenuation = m_attenuation;

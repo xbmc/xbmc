@@ -1852,6 +1852,7 @@ void CMediaPipelineWebOS::ProcessAudio()
                                      .GetComponent<CApplicationVolumeHandling>()
                                      ->GetVolumePercent() /
                                  100.0f;
+                  m_audioLimiter.SetSamplerate(buf->pkt->config.sample_rate);
                   volume *= m_audioLimiter.Run(reinterpret_cast<float**>(buf->pkt->data),
                                                buf->pkt->config.channels, 0, buf->pkt->planes > 1);
 
