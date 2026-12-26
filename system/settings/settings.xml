@@ -116,6 +116,18 @@
         </setting>
       </group>
       <group id="3" label="14231">
+        <setting id="videoplayer.videoprocessor" type="addon" label="40870" help="40871">
+          <visible>false</visible>
+          <level>2</level>
+          <default></default>
+          <constraints>
+            <addontype>kodi.videoprocessor</addontype>
+            <allowempty>true</allowempty>
+          </constraints>
+          <control type="button" format="addon">
+            <show more="true" details="true">installed</show>
+          </control>
+        </setting>
         <setting id="videoplayer.rendermethod" type="integer" label="13415" help="36153">
           <level>2</level>
           <default>0</default> <!-- RENDER_METHOD_AUTO -->

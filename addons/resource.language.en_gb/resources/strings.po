@@ -26746,6 +26746,13 @@ msgstr ""
 
 #. Name of the add-ons that process decoded video, and label of the setting that selects one
 #: xbmc/addons/addoninfo/AddonInfo.cpp
+#: system/settings/settings.xml
 msgctxt "#40870"
 msgid "Video processing"
+msgstr ""
+
+#. Description of setting with label #40870 "Video processing"
+#: system/settings/settings.xml
+msgctxt "#40871"
+msgid "Select an add-on that processes video before it is shown, for example to interpolate motion. The add-on has its own settings."
 msgstr ""

@@ -54,8 +54,13 @@ endif()
 
 if(("gbm" IN_LIST CORE_PLATFORM_NAME_LC OR "wayland" IN_LIST CORE_PLATFORM_NAME_LC) AND
    TARGET ${APP_NAME_LC}::OpenGLES)
-  list(APPEND SOURCES DVDVideoCodecDRMPRIME.cpp)
-  list(APPEND HEADERS DVDVideoCodecDRMPRIME.h)
+  list(APPEND SOURCES AddonVideoProcessor.cpp
+                      DVDVideoCodecDRMPRIME.cpp
+                      DVDVideoCodecProcessor.cpp)
+  list(APPEND HEADERS AddonVideoProcessor.h
+                      DVDVideoCodecDRMPRIME.h
+                      DVDVideoCodecProcessor.h
+                      VideoProcessorSchedule.h)
 endif()
 
 core_add_library(dvdvideocodecs)
