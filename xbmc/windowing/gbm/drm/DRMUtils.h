@@ -42,6 +42,7 @@ struct drm_fb
   struct gbm_bo* bo = nullptr;
   uint32_t fb_id;
   uint32_t format;
+  drm_fb* next = nullptr;
 };
 
 struct outputformat
@@ -97,7 +98,7 @@ public:
 
 protected:
   bool OpenDrm(bool needConnector);
-  drm_fb* DrmFbGetFromBo(struct gbm_bo* bo);
+  drm_fb* DrmFbGetFromBo(struct gbm_bo* bo, CDRMPlane* opaquePlane = nullptr);
 
   int m_fd{-1};
   CDRMConnector* m_connector{nullptr};
@@ -125,6 +126,7 @@ private:
   bool RestoreOriginalMode();
   RESOLUTION_INFO GetResolutionInfo(drmModeModeInfoPtr mode);
   void PrintDrmDeviceInfo(drmDevicePtr device);
+  uint32_t GetOpaqueFormat(struct gbm_bo* bo, CDRMPlane* plane);
 
   int m_renderFd{-1};
   const char* m_renderDevicePath{nullptr};
@@ -139,6 +141,14 @@ private:
                                                 {DRM_FORMAT_XRGB8888, 8, 0, false, {}},
                                                 {DRM_FORMAT_ARGB2101010, 10, 2, false, {}},
                                                 {DRM_FORMAT_XRGB2101010, 10, 0, false, {}}};
+
+  struct
+  {
+    uint32_t format{DRM_FORMAT_INVALID};
+    uint64_t modifier{DRM_FORMAT_MOD_INVALID};
+    uint32_t planeId{0};
+    uint32_t opaque{DRM_FORMAT_INVALID};
+  } m_opaqueFormat;
 };
 
 } // namespace GBM
