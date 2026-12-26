@@ -75,6 +75,8 @@ private:
   ID3D11Texture2D* m_dvCopiedTarget{nullptr}; // holds the current m_dvOutput
   uint64_t m_dvFrameIdx = UINT64_MAX; // last frame fed to the effect
   bool m_dvEffectDolbyVisionOutput = false; // m_DolbyVisionOutput when the effect was opened
+  int m_dvEffectProfile = -1;
+  int m_dvEffectCompatibilityId = -1;
   CD3DTexture m_dvUpload; // P010 copy of a software decoded frame
 #endif
 
