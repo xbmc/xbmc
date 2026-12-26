@@ -35,6 +35,7 @@
 #include "messaging/ApplicationMessenger.h"
 #include "pictures/GUIViewStatePictures.h"
 #include "pictures/MotionPhoto.h"
+#include "pictures/Picture.h"
 #include "pictures/PictureThumbLoader.h"
 #include "pictures/SlideShowDelegator.h"
 #include "pictures/UltraHdr.h"
@@ -61,6 +62,7 @@
 #include <mutex>
 #include <utility>
 #include <variant>
+#include <vector>
 
 using namespace KODI;
 using namespace KODI::VIDEO;
@@ -94,6 +96,99 @@ bool IsOtherCurrentItem(const std::vector<CFileItemPtr>& slides)
   const std::string& path{g_application.CurrentFileItem().GetPath()};
   return !path.empty() && std::ranges::none_of(slides, [&path](const auto& slide)
                                                { return slide->GetPath() == path; });
+}
+
+// the whole picture, before it is stretched to the screen
+constexpr unsigned int BACKDROP_WIDTH = 64;
+constexpr unsigned int BACKDROP_HEIGHT = 36;
+constexpr unsigned int BACKDROP_SAMPLES = 4; // per pixel and axis, averaged
+constexpr int BACKDROP_BLUR = 4; // three box blurs of this radius are close to a Gaussian
+constexpr float BACKDROP_BRIGHTNESS = 0.75f;
+constexpr float BACKDROP_SATURATION = 1.25f;
+
+void BoxBlur(uint8_t* pixels,
+             unsigned int lines,
+             unsigned int lineStep,
+             unsigned int length,
+             unsigned int step)
+{
+  std::vector<uint8_t> line(length * 4);
+  for (unsigned int l = 0; l < lines; ++l)
+  {
+    uint8_t* p = pixels + l * lineStep;
+    for (unsigned int i = 0; i < length; ++i)
+      std::copy_n(p + i * step, 4, &line[i * 4]);
+    for (unsigned int i = 0; i < length; ++i)
+    {
+      for (unsigned int c = 0; c < 3; ++c)
+      {
+        unsigned int sum = 0;
+        for (int k = -BACKDROP_BLUR; k <= BACKDROP_BLUR; ++k)
+          sum += line[std::clamp(static_cast<int>(i) + k, 0, static_cast<int>(length) - 1) * 4 + c];
+        p[i * step + c] = static_cast<uint8_t>(sum / (2 * BACKDROP_BLUR + 1));
+      }
+    }
+  }
+}
+
+// A picture's format can have alpha, or a palette, without any pixel being see-through
+bool IsTransparent(const CTexture& texture)
+{
+  if (!texture.HasAlpha())
+    return false;
+  const uint8_t* row = texture.GetPixels();
+  for (unsigned int y = 0; y < texture.GetHeight(); ++y, row += texture.GetPitch())
+    for (unsigned int x = 0; x < texture.GetWidth(); ++x)
+      if (row[x * 4 + 3] != 0xFF)
+        return true;
+  return false;
+}
+
+// A small, blurred, darker copy of the whole picture to fill the black bars around it
+std::unique_ptr<CTexture> CreateBackdrop(const CTexture& texture)
+{
+  if (texture.GetTextureFormat() != KD_TEX_FMT_SDR_BGRA8 || !texture.GetPixels() ||
+      !texture.GetWidth() || !texture.GetHeight() || IsTransparent(texture))
+    return nullptr;
+
+  // shown turned by 90 or 270 degrees
+  const bool turned = texture.GetOrientation() == 5 || texture.GetOrientation() == 7;
+  const unsigned int width = turned ? BACKDROP_HEIGHT : BACKDROP_WIDTH;
+  const unsigned int height = turned ? BACKDROP_WIDTH : BACKDROP_HEIGHT;
+  // sparse samples are far cheaper than filtering the whole picture, and the blur hides the noise
+  const unsigned int sampleWidth = width * BACKDROP_SAMPLES;
+  const unsigned int sampleHeight = height * BACKDROP_SAMPLES;
+  // sws_scale's SIMD code can write a few bytes past the end of its output, as in CTextureBase
+  constexpr size_t SWS_PADDING = 32;
+  const size_t pixelsSize = static_cast<size_t>(width) * height * 4;
+  std::vector<uint8_t> samples(static_cast<size_t>(sampleWidth) * sampleHeight * 4 + SWS_PADDING);
+  std::vector<uint8_t> pixels(pixelsSize + SWS_PADDING);
+  if (!CPicture::ScaleImage(texture.GetPixels(), texture.GetWidth(), texture.GetHeight(),
+                            texture.GetPitch(), AV_PIX_FMT_BGRA, samples.data(), sampleWidth,
+                            sampleHeight, sampleWidth * 4, AV_PIX_FMT_BGRA,
+                            CPictureScalingAlgorithm::FastBilinear) ||
+      !CPicture::ScaleImage(samples.data(), sampleWidth, sampleHeight, sampleWidth * 4,
+                            AV_PIX_FMT_BGRA, pixels.data(), width, height, width * 4,
+                            AV_PIX_FMT_BGRA, CPictureScalingAlgorithm::AveragingArea))
+    return nullptr;
+
+  for (int pass = 0; pass < 3; ++pass)
+  {
+    BoxBlur(pixels.data(), height, width * 4, width, 4);
+    BoxBlur(pixels.data(), width, 4, height, width * 4);
+  }
+  for (size_t i = 0; i < pixelsSize; i += 4)
+  {
+    const float luma = 0.114f * pixels[i] + 0.587f * pixels[i + 1] + 0.299f * pixels[i + 2];
+    for (size_t c = 0; c < 3; ++c)
+      pixels[i + c] = static_cast<uint8_t>(
+          std::clamp((luma + (pixels[i + c] - luma) * BACKDROP_SATURATION) * BACKDROP_BRIGHTNESS,
+                     0.0f, 255.0f));
+  }
+
+  std::unique_ptr<CTexture> backdrop = CTexture::CreateTexture();
+  backdrop->LoadFromMemory(width, height, width * 4, XB_FMT_A8R8G8B8, false, pixels.data());
+  return backdrop;
 }
 } // unnamed namespace
 
@@ -137,6 +232,10 @@ void CBackgroundPicLoader::Process()
           gainMapTexture = CTexture::LoadFromFileInMemory(
               reinterpret_cast<unsigned char*>(gainMap.image.data()), gainMap.image.size(),
               "image/jpeg", m_maxWidth, m_maxHeight);
+        std::unique_ptr<CTexture> backdrop;
+        if (texture && CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+                           CSettings::SETTING_SLIDESHOW_BACKDROP))
+          backdrop = CreateBackdrop(*texture);
 
         auto end = std::chrono::steady_clock::now();
         auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
@@ -160,7 +259,8 @@ void CBackgroundPicLoader::Process()
           }
         }
         m_pCallback->OnLoadPic(m_iPic, m_iSlideNumber, m_strFileName, std::move(texture), bFullSize,
-                               motionClip, std::move(gainMapTexture), gainMap.params);
+                               motionClip, std::move(gainMapTexture), gainMap.params,
+                               std::move(backdrop));
         m_isLoading = false;
       }
     }
@@ -704,6 +804,7 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
       MarkDirtyRegion();
 
     m_Image[m_iCurrentPic]->SetInSlideshow(bSlideShow);
+    m_Image[m_iCurrentPic]->ShowBackdrop(m_bSlideShow);
     m_Image[m_iCurrentPic]->Pause(!bSlideShow);
     m_Image[m_iCurrentPic]->Process(currentTime, regions);
   }
@@ -750,6 +851,7 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
                                                     m_Image[m_iCurrentPic]->GetTransitionTime(1));
       m_Image[1 - m_iCurrentPic]->Pause(!m_bSlideShow || m_bPause ||
                                         IsVideo(*m_slides.at(m_iNextSlide)));
+      m_Image[1 - m_iCurrentPic]->ShowBackdrop(m_bSlideShow);
       m_Image[1 - m_iCurrentPic]->Process(currentTime, regions);
     }
     else // next pic isn't loaded.  We should hang around if it is in progress
@@ -1665,7 +1767,8 @@ void CGUIWindowSlideShow::OnLoadPic(int iPic,
                                     bool bFullSize,
                                     const std::string& motionClip,
                                     std::unique_ptr<CTexture> gainMap,
-                                    const KODI::PICTURE::GainMapParams& gainMapParams)
+                                    const KODI::PICTURE::GainMapParams& gainMapParams,
+                                    std::unique_ptr<CTexture> backdrop)
 {
   if (pTexture)
   {
@@ -1682,24 +1785,26 @@ void CGUIWindowSlideShow::OnLoadPic(int iPic,
       std::unique_lock lock(m_motionClipsSection);
       m_motionClips[strFileName] = motionClip;
     }
+    // set before the picture is loaded, as Process() reads it from then on
+    m_Image[iPic]->m_bIsComic = false;
+    if (URIUtils::IsInRAR(m_slides.at(iSlideNumber)->GetPath()) ||
+        URIUtils::IsInZIP(m_slides.at(iSlideNumber)->GetPath()))
+    {
+      CURL url(m_slides.at(iSlideNumber)->GetPath());
+      const std::string& strHostName = url.GetHostName();
+      if (URIUtils::HasExtension(strHostName, ".cbr|.cbz"))
+        m_Image[iPic]->m_bIsComic = true;
+    }
     m_Image[iPic]->SetOriginalSize(pTexture->GetOriginalWidth(), pTexture->GetOriginalHeight(),
                                    bFullSize);
-    m_Image[iPic]->SetTexture(iSlideNumber, std::move(pTexture), GetDisplayEffect(iSlideNumber));
+    m_Image[iPic]->SetTexture(iSlideNumber, std::move(pTexture), std::move(backdrop),
+                              GetDisplayEffect(iSlideNumber));
     if (gainMap)
       m_Image[iPic]->SetGainMap(std::move(gainMap), gainMapParams);
 
-    m_Image[iPic]->m_bIsComic = false;
-    if (URIUtils::IsInRAR(m_slides.at(m_iCurrentSlide)->GetPath()) || URIUtils::IsInZIP(m_slides.at(m_iCurrentSlide)->GetPath())) // move to top for cbr/cbz
-    {
-      CURL url(m_slides.at(m_iCurrentSlide)->GetPath());
-      const std::string& strHostName = url.GetHostName();
-      if (URIUtils::HasExtension(strHostName, ".cbr|.cbz"))
-      {
-        m_Image[iPic]->m_bIsComic = true;
-        m_Image[iPic]->Move((float)m_Image[iPic]->GetOriginalWidth(),
-                            (float)m_Image[iPic]->GetOriginalHeight());
-      }
-    }
+    if (m_Image[iPic]->m_bIsComic) // move to top for cbr/cbz
+      m_Image[iPic]->Move((float)m_Image[iPic]->GetOriginalWidth(),
+                          (float)m_Image[iPic]->GetOriginalHeight());
   }
   else if (iSlideNumber >= static_cast<int>(m_slides.size()) || GetPicturePath(m_slides.at(iSlideNumber).get()) != strFileName)
   { // Failed to load image. and not match values calling LoadPic, then something is changed, ignore.

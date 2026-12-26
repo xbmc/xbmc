@@ -13,6 +13,7 @@
 #include "threads/CriticalSection.h"
 #include "utils/ColorUtils.h"
 
+#include <atomic>
 #include <memory>
 #include <string>
 
@@ -38,11 +39,14 @@ public:
 
   void SetTexture(int iSlideNumber,
                   std::unique_ptr<CTexture> pTexture,
+                  std::unique_ptr<CTexture> backdrop,
                   DISPLAY_EFFECT dispEffect = EFFECT_RANDOM,
                   TRANSITION_EFFECT transEffect = FADEIN_FADEOUT);
   void UpdateTexture(std::unique_ptr<CTexture> pTexture);
   void SetGainMap(std::unique_ptr<CTexture> gainMap, const KODI::PICTURE::GainMapParams& params);
   bool HasGainMap();
+  void SetBackdrop(std::unique_ptr<CTexture> backdrop);
+  void ShowBackdrop(bool show) { m_showBackdrop = show; }
 
   bool IsLoaded() const { return m_bIsLoaded; }
   void UnLoad() { m_bIsLoaded = false; }
@@ -88,7 +92,7 @@ public:
   void Move(float dX, float dY);
   float GetZoom() const { return m_fZoomAmount; }
 
-  bool m_bIsComic;
+  bool m_bIsComic = false;
   bool m_bCanMoveHorizontally;
   bool m_bCanMoveVertically;
 
@@ -114,6 +118,10 @@ private:
   std::unique_ptr<CTexture> m_pImage;
   std::unique_ptr<CTexture> m_gainMap;
   KODI::PICTURE::GainMapParams m_gainMapParams;
+  std::unique_ptr<CTexture> m_backdrop;
+  std::atomic<bool> m_hasBackdrop{false}; // Process() must not wait for m_textureAccess
+  bool m_showBackdrop = false; // not in single picture view
+  bool m_bDrawBackdrop = false;
 
   int m_iOriginalWidth;
   int m_iOriginalHeight;
@@ -139,6 +147,7 @@ private:
   float m_sx[4]{}, m_sy[4]{};
   float m_bx[4]{}, m_by[4]{};
   float m_ox[4]{}, m_oy[4]{};
+  float m_dx[4]{}, m_dy[4]{};
 
   // transition and display effects
   DISPLAY_EFFECT m_displayEffect = EFFECT_NONE;
