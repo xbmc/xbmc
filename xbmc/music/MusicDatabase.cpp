@@ -829,6 +829,9 @@ bool CMusicDatabase::AddAlbum(CAlbum& album, int idSource)
       }
 
       ++index;
+      // we're finished if we've reached or passed the number of chapters
+      finished = index >= static_cast<int>(song->m_chapters.size());
+
       song->idSong = AddSong(song->idSong, //
                              song->dateNew, //
                              song->idAlbum, //
@@ -855,6 +858,8 @@ bool CMusicDatabase::AddAlbum(CAlbum& album, int idSource)
                              song->iBPM, song->iBitRate, song->iSampleRate, song->iChannels, //
                              song->songVideoURL, //
                              song->replayGain);
+      if (song->idSong < 0)
+        continue; // not added, e.g. without a title
 
       // Song must have at least one artist so set artist to [Missing]
       if (song->artistCredits.empty())
@@ -874,9 +879,6 @@ bool CMusicDatabase::AddAlbum(CAlbum& album, int idSource)
       // Having added artist credits (maybe with MBID) add the other contributing artists (no MBID)
       // and use COMPOSERSORT tag data to provide sort names for artists that are composers
       AddSongContributors(song->idSong, song->GetContributors(), song->GetComposerSort());
-
-      // we're finished if we've reached or passed the number of chapters
-      finished = index >= static_cast<int>(song->m_chapters.size());
     } // while
   }
 
@@ -4565,6 +4567,8 @@ bool CMusicDatabase::CleanupArtists()
     // must be executed AFTER the song, album and their artist link tables are cleaned.
     // Don't delete [Missing] the missing artist tag artist
 
+    // Links to songs that were never added, left by older versions
+    m_pDS->exec("DELETE FROM song_artist WHERE idSong NOT IN (SELECT idSong FROM song)");
     // Create temp table to avoid 1442 trigger hell on mysql
     m_pDS->exec("CREATE TEMPORARY TABLE tmp_delartists (idArtist integer)");
     m_pDS->exec("INSERT INTO tmp_delartists select idArtist from song_artist");
