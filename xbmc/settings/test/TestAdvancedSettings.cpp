@@ -176,3 +176,35 @@ TEST_F(TestAdvancedSettingsNetwork, LoadingAgainWithoutItResetsSmbMaxConnections
 
   EXPECT_EQ(4u, m_settings.m_smbMaxConnections);
 }
+
+namespace
+{
+class TestAdvancedSettingsTvShows : public TestAdvancedSettingsMetadataSources
+{
+};
+} // namespace
+
+TEST_F(TestAdvancedSettingsTvShows, TheSeasonFolderExpressionIsRead)
+{
+  Load({"<advancedsettings><tvseasonmatching>^S[0-9]+$</tvseasonmatching>"
+        "</advancedsettings>"});
+  EXPECT_EQ("^S[0-9]+$", m_settings.m_tvshowSeasonFolderRegExp);
+}
+
+// As a profile's advancedsettings.xml that doesn't set it
+TEST_F(TestAdvancedSettingsTvShows, LoadingAgainWithoutItClearsTheSeasonFolderExpression)
+{
+  Load({"<advancedsettings><tvseasonmatching>^S[0-9]+$</tvseasonmatching>"
+        "</advancedsettings>"});
+  ASSERT_EQ("^S[0-9]+$", m_settings.m_tvshowSeasonFolderRegExp);
+
+  XFILE::CFile file;
+  const std::string xml{"<advancedsettings></advancedsettings>"};
+  ASSERT_TRUE(file.OpenForWrite(XBMC_TEMPFILEPATH(m_files.back()), true));
+  ASSERT_EQ(static_cast<ssize_t>(xml.size()), file.Write(xml.data(), xml.size()));
+  file.Close();
+  m_settings.OnSettingsUnloaded();
+  ASSERT_TRUE(m_settings.Load(*CServiceBroker::GetSettingsComponent()->GetProfileManager()));
+
+  EXPECT_EQ("", m_settings.m_tvshowSeasonFolderRegExp);
+}

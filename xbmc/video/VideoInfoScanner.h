@@ -57,6 +57,8 @@ typedef struct SScanSettings
   bool noupdate; /* exclude from update library function */
   bool exclude; /* exclude this path from scraping */
   bool m_allExtAudio; /* treat all audio files in video directory as external tracks */
+  bool m_recursiveTvShows{false}; /* find a tv show source's shows from its folder down */
+  std::string m_seasonFolder; /* the name of a tv show's season folders, before their number */
 } SScanSettings;
 
   class CVideoInfoScanner : public CInfoScanner
@@ -290,17 +292,41 @@ typedef struct SScanSettings
      */
     bool GetEpisodeTitleFromRegExp(CRegExp& reg, EPISODE& episodeInfo);
 
-    /*! \brief Retrieve a "fast" hash of the given directory recursively (if available)
-     Performs a stat() on the directory, and uses modified time to create a "fast"
-     hash of each folder. If no modified time is available, the create time is used,
-     and if neither are available, an empty hash is returned.
-     In case exclude from scan expressions are present, the string array will be appended
-     to the md5 hash to ensure we're doing a re-scan whenever the user modifies those.
-     \param directory folder to hash (recursively)
-     \param excludes string array of exclude expressions
-     \return the md5 hash of the folder
+    //! The folder of a tv show, as FindTvShowFolders() finds it
+    struct TvShowFolder
+    {
+      std::string path;
+      /*! The "fast" hash of the folder and those below it, from their modified times (or create
+       times), and the exclude from scan expressions. Empty if a time isn't known, or the fast
+       hash isn't used. */
+      std::string hash;
+      //! The folders of the shows nearest below this one, whose videos aren't its own
+      std::vector<std::string> below;
+    };
+
+    /*! \brief Find the folders of the tv shows in a folder of a tv show source and below it.
+     A folder holding a .tvshow file is a show's. Without one, so is a folder \p levels + 1
+     folders down or, in a source scanned recursively, the first folder down that holds videos,
+     a disc's structure or a season folder. A video is in the show of the nearest of these
+     folders above it.
+     \param folder The folder
+     \param levels The levels of folders grouping shows below \p folder, or -1 or less if it is
+     a show's folder or below one, when it is taken for a show's folder
+     \param settings The source's settings
+     \return The folders, in the order found
      */
-    std::string GetRecursiveFastHash(const std::string &directory, const std::vector<std::string> &excludes) const;
+    std::vector<TvShowFolder> FindTvShowFolders(const std::string& folder,
+                                                int levels,
+                                                const SScanSettings& settings);
+
+    /*! \brief Replace the folders of a listing in a tv show source by those of the shows in and
+     below them. \sa FindTvShowFolders()
+     \param levels The levels of folders grouping shows below the listed folders, as for
+     FindTvShowFolders()
+     \param settings The source's settings
+     \param items The listing
+     */
+    void FindTvShows(int levels, const SScanSettings& settings, CFileItemList& items);
 
     /*! \brief Decide whether a folder listing could use the "fast" hash
      Fast hashing can be done whenever the folder contains no scannable subfolders, as the
@@ -343,6 +369,7 @@ typedef struct SScanSettings
     {
       NO_MEDIA, //!< .nomedia file is present
       NO_FILES, //!< No episode candidate files found
+      OTHER_SHOWS, //!< No episode candidate files found, but the folders of other shows
       NO_EPISODES, //!< Episode candidate files found, but none could be parsed
       NOT_CHANGED, //!< No new episodes found (directory hash unchanged)
       FOUND_EPISODES //!< Episodes found

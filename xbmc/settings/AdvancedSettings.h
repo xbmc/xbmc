@@ -262,6 +262,9 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     std::string m_trailingPartNumberRegExp;
     SETTINGS_TVSHOWLIST m_tvshowEnumRegExps;
     std::string m_tvshowMultiPartEnumRegExp;
+    //! The name of a season folder in a tv show source scanned recursively, besides the source's
+    //! word for a season followed by a number. Empty for none.
+    std::string m_tvshowSeasonFolderRegExp;
     using StringMapping = std::vector<std::pair<std::string, std::string>>;
     StringMapping m_pathSubstitutions;
     int m_remoteDelay; ///< \brief number of remote messages to ignore before repeating
