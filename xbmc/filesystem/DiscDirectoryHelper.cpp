@@ -4235,7 +4235,9 @@ void ApplyPlaylistDetails(CFileItem& item,
 {
   item.SetDynPath(playlistItem.GetDynPath());
   const auto tag{item.GetVideoInfoTag()};
-  tag->SetFileNameAndPath(playlistItem.GetDynPath());
+  // The library keeps the file of an item playing a resolved path, and so does its tag
+  if (!KODI::VIDEO::UTILS::PlaysResolvedPath(item))
+    tag->SetFileNameAndPath(playlistItem.GetDynPath());
   if (playlistItem.HasVideoInfoTag())
   {
     const CVideoInfoTag* playlistTag{playlistItem.GetVideoInfoTag()};
