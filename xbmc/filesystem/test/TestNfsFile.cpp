@@ -31,6 +31,14 @@
 #include <gtest/gtest.h>
 #include <nfsc/libnfs.h>
 
+#ifndef TARGET_WINDOWS
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
 using ::testing::Test;
 using ::testing::WithParamInterface;
 using ::testing::ValuesIn;
@@ -205,6 +213,24 @@ TEST_F(TestNfsContextPool, RetiredContextIsNotHandedOut)
   EXPECT_EQ(MAX_CONTEXTS + 1, m_created);
 }
 
+TEST_F(TestNfsContextPool, RetiringAnExportSparesItsLaterContexts)
+{
+  const CNfsContextLease retired = Checkout();
+  Checkout().Reset(); // another one, without users
+  m_pool.RetireExport(*retired);
+
+  CNfsContextLease later = Checkout();
+  EXPECT_NE(&*retired, &*later);
+  EXPECT_EQ(3u, m_created);
+
+  // as by another user of the retired context
+  m_pool.RetireExport(*retired);
+  const CNfsContext* const laterContext = &*later;
+  later.Reset();
+  EXPECT_EQ(laterContext, &*Checkout());
+  EXPECT_EQ(3u, m_created);
+}
+
 TEST_F(TestNfsContextPool, FailedCreationTakesNoPlace)
 {
   const CNfsContextLease failed =
@@ -275,6 +301,106 @@ TEST_F(TestNfsContextPool, RetiredContextIsDestroyedWithItsLastLease)
   second.Reset();
   EXPECT_TRUE(created.expired());
 }
+
+#if defined(LIBNFS_FEATURE_NFS4_2) && !defined(TARGET_WINDOWS)
+class TestNfsMount : public Test
+{
+protected:
+  // NFSv4 errors, by their numbers in RFC 7530
+  static constexpr uint32_t ACCESS_DENIED{13};
+  static constexpr uint32_t MINOR_VERS_MISMATCH{10021};
+
+  // Mounts from a server that answers every NFSv4 call with error, on libnfs's fixed port, and gives
+  // the minor versions that it was called with
+  void Mount(uint32_t error, std::vector<uint32_t>& minorVersions);
+};
+
+void TestNfsMount::Mount(uint32_t error, std::vector<uint32_t>& minorVersions)
+{
+  struct nfs_context* const context{nfs_init_context()};
+  ASSERT_NE(nullptr, context);
+  const bool supported{nfs_set_version(context, NFS_V4_2) == 0};
+  nfs_destroy_context(context);
+  if (!supported)
+    GTEST_SKIP() << "libnfs was built without NFSv4.2";
+
+  const int listener{socket(AF_INET, SOCK_STREAM, 0)};
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK + 1);
+  address.sin_port = htons(2049);
+  if (bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
+      listen(listener, 2) != 0)
+  {
+    close(listener);
+    GTEST_SKIP() << "127.0.0.2:2049 isn't available";
+  }
+
+  std::atomic<bool> stop{false};
+  std::thread server(
+      [&]
+      {
+        while (!stop)
+        {
+          fd_set readable;
+          FD_ZERO(&readable);
+          FD_SET(listener, &readable);
+          timeval wait{0, 50000};
+          if (select(listener + 1, &readable, nullptr, nullptr, &wait) != 1)
+            continue;
+
+          const int client{accept(listener, nullptr, nullptr)};
+          uint32_t marker{};
+          while (recv(client, &marker, sizeof(marker), MSG_WAITALL) == sizeof(marker))
+          {
+            const size_t bytes{ntohl(marker) & 0x7fffffff};
+            std::vector<uint32_t> call(bytes / 4);
+            if (recv(client, call.data(), bytes, MSG_WAITALL) != static_cast<ssize_t>(bytes))
+              break;
+            // Accepts the NULL call libnfs starts with. The answer to a COMPOUND goes on with
+            // the error, an empty tag and no results.
+            const bool compound{call[5] != 0};
+            const uint32_t size{compound ? 36U : 24U};
+            const uint32_t reply[]{
+                htonl(0x80000000 | size), call[0], htonl(1), 0, 0, 0, 0, htonl(error), 0, 0};
+            if (compound)
+            {
+              // the minor version is after the credential, the verifier and the tag
+              size_t pos{6};
+              pos += 2 + ntohl(call[pos + 1]) / 4;
+              pos += 2 + ntohl(call[pos + 1]) / 4;
+              pos += 1 + ntohl(call[pos]) / 4;
+              minorVersions.push_back(ntohl(call[pos]));
+            }
+            send(client, reinterpret_cast<const char*>(reply), 4 + size, 0);
+          }
+          close(client);
+        }
+      });
+
+  std::string path;
+  EXPECT_FALSE(gNfsConnection.GetContext(CURL("nfs://127.0.0.2/"), path));
+  stop = true;
+  server.join();
+  close(listener);
+}
+
+TEST_F(TestNfsMount, ARefusedMinorVersionIsFollowedByTheOther)
+{
+  std::vector<uint32_t> minorVersions;
+  Mount(MINOR_VERS_MISMATCH, minorVersions);
+  if (!IsSkipped())
+    EXPECT_EQ((std::vector<uint32_t>{0, 2}), minorVersions);
+}
+
+TEST_F(TestNfsMount, AnotherErrorIsNot)
+{
+  std::vector<uint32_t> minorVersions;
+  Mount(ACCESS_DENIED, minorVersions);
+  if (!IsSkipped())
+    EXPECT_EQ((std::vector<uint32_t>{0}), minorVersions);
+}
+#endif
 
 /*!
  A folder on an NFS export, listed through NFS and written through another protocol that reaches the
