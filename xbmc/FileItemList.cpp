@@ -1061,7 +1061,9 @@ void CFileItemList::Swap(unsigned int item1, unsigned int item2)
     std::swap(m_items[item1], m_items[item2]);
 }
 
-bool CFileItemList::UpdateItem(const CFileItem* item, bool replaceLabels /* = true */)
+bool CFileItemList::UpdateItem(const CFileItem* item,
+                               bool replaceLabels /* = true */,
+                               std::string_view newPath /* = {} */)
 {
   if (!item)
     return false;
@@ -1071,10 +1073,27 @@ bool CFileItemList::UpdateItem(const CFileItem* item, bool replaceLabels /* = tr
   const auto it =
       std::ranges::find_if(m_items, [&item](const auto& pItem)
                            { return !pItem->IsParentFolder() && pItem->IsSamePath(item); });
-  if (it != m_items.end())
-    (*it)->UpdateInfo(*item, replaceLabels);
+  if (it == m_items.end())
+    return false;
 
-  return it != m_items.end();
+  // an item listed under another path, such as its library path, keeps it
+  if (newPath.empty() || (*it)->GetPath() != item->GetPath())
+  {
+    (*it)->UpdateInfo(*item, replaceLabels);
+    return true;
+  }
+
+  CFileItem updated{**it};
+  updated.UpdateInfo(*item, replaceLabels);
+  // other lists and loaders can share the item
+  **it = CFileItem{updated, newPath};
+  if (m_fastLookup)
+  {
+    // another item can have the old path
+    m_map.clear();
+    AddFastLookupItems(m_items);
+  }
+  return true;
 }
 
 void CFileItemList::AddSortMethod(SortBy sortBy,

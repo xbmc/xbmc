@@ -614,8 +614,19 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
         if (m_app.CurrentFileItem().IsSamePath(item.get()))
         {
           const bool replaceLabels = !(message.GetParam2() & GUI_MSG_FLAG_KEEP_CURRENT_LABELS);
-          m_app.CurrentFileItem().UpdateInfo(*item, replaceLabels);
-          CServiceBroker::GetGUI()->GetInfoManager().UpdateCurrentItem(*item, replaceLabels);
+          CFileItem info{*item};
+          if (message.GetParam2() & GUI_MSG_FLAG_PATH_CHANGED)
+          {
+            // UpdateInfo() looks up a missing mime type by accessing the file, which blocks this
+            // thread. A changed path can be announced several times for one item, so keep the
+            // known mime type instead.
+            info.SetContentLookup(false);
+            if (info.GetMimeType().empty())
+              info.SetMimeType(m_app.CurrentFileItem().GetMimeType());
+          }
+          m_app.CurrentFileItem().UpdateInfo(info, replaceLabels);
+          m_app.CurrentFileItem().SetContentLookup(item->ContentLookup());
+          CServiceBroker::GetGUI()->GetInfoManager().UpdateCurrentItem(info, replaceLabels);
         }
       }
     }

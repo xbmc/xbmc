@@ -687,8 +687,9 @@ void NotifyItemPathChanged(const CFileItem& item, const std::string& oldPath, in
                   0,
                   0,
                   GUI_MSG_UPDATE_ITEM,
-                  GUI_MSG_FLAG_FORCE_UPDATE,
+                  GUI_MSG_FLAG_FORCE_UPDATE | GUI_MSG_FLAG_PATH_CHANGED,
                   std::make_shared<CFileItem>(oldItem)};
+  msg.SetStringParam(item.GetPath());
   CServiceBroker::GetGUI()->GetWindowManager().SendMessage(msg);
 }
 
