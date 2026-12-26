@@ -36,6 +36,12 @@ void CGUIDialogProgressBarHandle::SetText(const std::string &strText)
   m_strText = strText;
 }
 
+std::string CGUIDialogProgressBarHandle::Title(void) const
+{
+  std::unique_lock lock(m_critSection);
+  return m_strTitle;
+}
+
 void CGUIDialogProgressBarHandle::SetTitle(const std::string &strTitle)
 {
   std::unique_lock lock(m_critSection);

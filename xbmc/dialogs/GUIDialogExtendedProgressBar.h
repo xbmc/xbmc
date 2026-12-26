@@ -20,7 +20,7 @@ public:
   explicit CGUIDialogProgressBarHandle(const std::string& strTitle) : m_strTitle(strTitle) {}
   virtual ~CGUIDialogProgressBarHandle(void) = default;
 
-  const std::string &Title(void) { return m_strTitle; }
+  std::string Title(void) const;
   void SetTitle(const std::string &strTitle);
 
   std::string Text(void) const;
