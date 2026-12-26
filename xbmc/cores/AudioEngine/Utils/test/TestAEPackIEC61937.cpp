@@ -50,3 +50,15 @@ TEST(TestAEPackIEC61937, ABurstLargerThanTheDestinationBufferIsDropped)
   for (unsigned int i = MAX_IEC61937_PACKET; i < dest.size(); ++i)
     ASSERT_EQ(CANARY, dest[i]) << "byte " << i << " written past the destination buffer";
 }
+
+TEST(TestAEPackIEC61937, OddSizedFramesDoNotReadPastInputBuffer)
+{
+  std::vector<uint8_t> oddFrame{0x11, 0x22, 0x33, 0x44, 0x55};
+  std::vector<uint8_t> dest(MAX_IEC61937_PACKET, CANARY);
+
+  // Short AC-3 (< 6 bytes) and odd lengths must not read past oddFrame.size()
+  EXPECT_GT(CAEPackIEC61937::PackAC3(oddFrame.data(), oddFrame.size(), dest.data()), 0);
+  EXPECT_GT(CAEPackIEC61937::PackEAC3(oddFrame.data(), oddFrame.size(), dest.data()), 0);
+  EXPECT_GT(CAEPackIEC61937::PackTrueHD(oddFrame.data(), oddFrame.size(), dest.data()), 0);
+  EXPECT_EQ(8192, CAEPackIEC61937::PackDTSHD(oddFrame.data(), oddFrame.size(), dest.data(), 2048));
+}
