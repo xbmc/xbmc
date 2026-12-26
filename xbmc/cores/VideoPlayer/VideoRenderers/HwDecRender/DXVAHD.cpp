@@ -542,8 +542,27 @@ bool CProcessorHD::Render(CRect src,
   HRESULT hr{};
   if (pOutputView)
   {
-    hr = m_pVideoContext->VideoProcessorBlt(m_pVideoProcessor.Get(), pOutputView.Get(), 0, 1,
-                                            &stream_data);
+    const auto blt{[&]
+                   {
+                     return m_pVideoContext->VideoProcessorBlt(
+                         m_pVideoProcessor.Get(), pOutputView.Get(), 0, 1, &stream_data);
+                   }};
+    hr = blt();
+
+    // Some drivers refuse the future frames they ask for (seen with Intel Arc 140T). A refused
+    // picture isn't shown, so deinterlace without them from then on.
+    if (hr == E_INVALIDARG && futureFrames > 0)
+    {
+      stream_data.FutureFrames = 0;
+      stream_data.ppFutureSurfaces = nullptr;
+      hr = blt();
+      if (SUCCEEDED(hr))
+      {
+        CLog::LogF(LOGWARNING, "the driver refuses future frames, deinterlacing without them.");
+        m_procCaps.m_rateCaps.FutureFrames = 0;
+      }
+    }
+
     if (S_OK != hr)
     {
       CLog::LogF(FAILED(hr) ? LOGERROR : LOGWARNING,
