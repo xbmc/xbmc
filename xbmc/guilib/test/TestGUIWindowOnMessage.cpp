@@ -166,6 +166,52 @@ TEST(TestGUIWindowOnMessage, RefreshTimerReplacesTheScaleLeftByAnotherWindow)
   EXPECT_FLOAT_EQ(1.0f, scaleX);
 }
 
+TEST(TestGUIWindowOnMessage, AddControlHoldsGraphicsLock)
+{
+  CTestWinSystem winSystem;
+  CScopedWinSystemRegistration registration(winSystem);
+  CLifecycleTestControl::State state;
+  CLockRecordingWindow window(WINDOW_ID);
+
+  CGUIControl* control = new CLifecycleTestControl(WINDOW_ID, CONTROL_ID, state);
+  ASSERT_FALSE(winSystem.GetGfxContext().IsLocked());
+
+  CGUIMessage message(GUI_MSG_ADD_CONTROL, 0, 0);
+  message.SetPointer(control);
+  EXPECT_TRUE(window.OnMessage(message));
+
+  EXPECT_TRUE(state.allocated.load());
+  EXPECT_TRUE(state.lockedDuringAlloc.load());
+  EXPECT_TRUE(window.m_lockedDuringAdd.load());
+  EXPECT_EQ(control, window.GetControl(CONTROL_ID));
+  EXPECT_FALSE(winSystem.GetGfxContext().IsLocked());
+}
+
+TEST(TestGUIWindowOnMessage, RemoveControlHoldsGraphicsLock)
+{
+  CTestWinSystem winSystem;
+  CScopedWinSystemRegistration registration(winSystem);
+  CLifecycleTestControl::State state;
+  CLockRecordingWindow window(WINDOW_ID);
+
+  CGUIControl* control = new CLifecycleTestControl(WINDOW_ID, CONTROL_ID, state);
+  window.AddControl(control);
+  ASSERT_EQ(control, window.GetControl(CONTROL_ID));
+  ASSERT_FALSE(winSystem.GetGfxContext().IsLocked());
+
+  CGUIMessage message(GUI_MSG_REMOVE_CONTROL, 0, 0);
+  message.SetPointer(control);
+  EXPECT_TRUE(window.OnMessage(message));
+
+  EXPECT_EQ(nullptr, window.GetControl(CONTROL_ID));
+  EXPECT_TRUE(state.freed.load());
+  EXPECT_TRUE(state.destroyed.load());
+  EXPECT_TRUE(state.lockedDuringFree.load());
+  EXPECT_TRUE(state.lockedDuringDestroy.load());
+  EXPECT_TRUE(window.m_lockedDuringRemove.load());
+  EXPECT_FALSE(winSystem.GetGfxContext().IsLocked());
+}
+
 TEST(TestGUIWindowOnMessage, AddControlWaitsForGraphicsLock)
 {
   CTestWinSystem winSystem;
