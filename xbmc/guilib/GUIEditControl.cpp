@@ -521,7 +521,20 @@ void CGUIEditControl::ProcessText(unsigned int currentTime)
     }
     else
     { // align by whatever the skinner requests
-      align |= (m_label2.GetLabelInfo().align & (XBFONT_RIGHT | XBFONT_CENTER_X));
+      if (GetParentID() == WINDOW_DIALOG_KEYBOARD && m_inputType != INPUT_TYPE_READONLY)
+      {
+        // SetAlign() changes label2's alignment. Use the original skin alignment
+        // so that it is restored when the text fits again.
+        align |= m_label.GetLabelInfo().align & (XBFONT_RIGHT | XBFONT_CENTER_X);
+
+        // The cursor offset is relative to the left edge of the text. Centering
+        // text wider than the clip rectangle moves that edge off-screen.
+        if ((align & XBFONT_CENTER_X) &&
+            m_label2.CalcTextWidth(GetDisplayedText() + L'|') > m_clipRect.Width())
+          align &= ~XBFONT_CENTER_X;
+      }
+      else
+        align |= m_label2.GetLabelInfo().align & (XBFONT_RIGHT | XBFONT_CENTER_X);
     }
 
     changed |= m_label2.SetMaxRect(m_clipRect.x1 + m_textOffset, m_posY, m_clipRect.Width() - m_textOffset, m_height);
