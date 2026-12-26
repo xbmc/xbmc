@@ -58,7 +58,8 @@ CFileItem MusicItem(const std::string& path, TYPE type, int dbId, bool folder = 
   return item;
 }
 
-const std::set<Capability> PLAY_AND_RESUME{C::PROGRESS, C::RESUME};
+const std::set<Capability> PLAY_AND_RESUME{C::PROGRESS, C::MARK_FINISHED, C::MARK_UNFINISHED,
+                                           C::CLEAR_POSITION, C::RESUME};
 } // namespace
 
 class TestItemCapabilities : public testing::Test
@@ -82,9 +83,10 @@ TEST_F(TestItemCapabilities, LibraryMovie)
 {
   const CFileItem item{VideoItem("videodb://movies/titles/1", TYPE::MOVIE, 1)};
   EXPECT_EQ(CapabilitiesOf(item),
-            (std::set{C::PROGRESS, C::RESUME, C::USER_RATING, C::EDIT_DETAILS, C::CHOOSE_ART,
-                      C::REFRESH, C::REMOVE, C::MANAGE_SETS, C::VARIANTS, C::MANAGE_VARIANTS,
-                      C::MANAGE_EXTRAS, C::LINK_TVSHOW}));
+            (std::set{C::PROGRESS, C::MARK_FINISHED, C::MARK_UNFINISHED, C::CLEAR_POSITION,
+                      C::RESUME, C::USER_RATING, C::EDIT_DETAILS, C::CHOOSE_ART, C::REFRESH,
+                      C::REMOVE, C::MANAGE_SETS, C::VARIANTS, C::MANAGE_VARIANTS, C::MANAGE_EXTRAS,
+                      C::LINK_TVSHOW}));
 }
 
 TEST_F(TestItemCapabilities, LibraryMovieWithExtras)
@@ -151,8 +153,10 @@ TEST_F(TestItemCapabilities, MovieListedAsAFolderOfItsVersionsAndExtras)
 TEST_F(TestItemCapabilities, MovieVersionFile)
 {
   const CFileItem item{VideoItem("videodb://movies/titles/1?videoversionid=2", TYPE::MOVIE, 1)};
-  EXPECT_EQ(CapabilitiesOf(item), (std::set{C::PROGRESS, C::RESUME, C::USER_RATING, C::CHOOSE_ART,
-                                            C::VARIANTS, C::MANAGE_VARIANTS, C::MANAGE_EXTRAS}));
+  EXPECT_EQ(
+      CapabilitiesOf(item),
+      (std::set{C::PROGRESS, C::MARK_FINISHED, C::MARK_UNFINISHED, C::CLEAR_POSITION, C::RESUME,
+                C::USER_RATING, C::CHOOSE_ART, C::VARIANTS, C::MANAGE_VARIANTS, C::MANAGE_EXTRAS}));
 }
 
 TEST_F(TestItemCapabilities, MovieVersionListedByItsFile)
@@ -176,16 +180,18 @@ TEST_F(TestItemCapabilities, ExtraIsNotListedForItsExtras)
 TEST_F(TestItemCapabilities, MovieSet)
 {
   const CFileItem item{VideoItem("videodb://movies/sets/1/", TYPE::VIDEO_COLLECTION, 1, true)};
-  EXPECT_EQ(CapabilitiesOf(item), (std::set{C::PROGRESS, C::EDIT_DETAILS, C::CHOOSE_ART, C::REFRESH,
-                                            C::REMOVE, C::MANAGE_SETS}));
+  EXPECT_EQ(CapabilitiesOf(item),
+            (std::set{C::PROGRESS, C::MARK_FINISHED, C::MARK_UNFINISHED, C::CLEAR_POSITION,
+                      C::EDIT_DETAILS, C::CHOOSE_ART, C::REFRESH, C::REMOVE, C::MANAGE_SETS}));
 }
 
 TEST_F(TestItemCapabilities, TvShow)
 {
   const CFileItem item{VideoItem("videodb://tvshows/titles/1/", TYPE::TV_SHOW, 1, true)};
   EXPECT_EQ(CapabilitiesOf(item),
-            (std::set{C::PROGRESS, C::USER_RATING, C::EDIT_DETAILS, C::CHOOSE_ART, C::REFRESH,
-                      C::REMOVE, C::SCAN_NEW_CONTENT}));
+            (std::set{C::PROGRESS, C::MARK_FINISHED, C::MARK_UNFINISHED, C::CLEAR_POSITION,
+                      C::USER_RATING, C::EDIT_DETAILS, C::CHOOSE_ART, C::REFRESH, C::REMOVE,
+                      C::SCAN_NEW_CONTENT}));
 }
 
 TEST_F(TestItemCapabilities, Season)
@@ -193,7 +199,8 @@ TEST_F(TestItemCapabilities, Season)
   CFileItem item{VideoItem("videodb://tvshows/titles/1/1/", TYPE::SEASON, 1, true)};
   item.GetVideoInfoTag()->m_iSeason = 1;
   EXPECT_EQ(CapabilitiesOf(item),
-            (std::set{C::PROGRESS, C::USER_RATING, C::EDIT_DETAILS, C::CHOOSE_ART, C::REFRESH}));
+            (std::set{C::PROGRESS, C::MARK_FINISHED, C::MARK_UNFINISHED, C::CLEAR_POSITION,
+                      C::USER_RATING, C::EDIT_DETAILS, C::CHOOSE_ART, C::REFRESH}));
 }
 
 TEST_F(TestItemCapabilities, SpecialsAndAllSeasonsKeepTheirTitle)
@@ -208,33 +215,40 @@ TEST_F(TestItemCapabilities, SpecialsAndAllSeasonsKeepTheirTitle)
 TEST_F(TestItemCapabilities, Episode)
 {
   const CFileItem item{VideoItem("videodb://tvshows/titles/1/1/1", TYPE::EPISODE, 1)};
-  EXPECT_EQ(CapabilitiesOf(item), (std::set{C::PROGRESS, C::RESUME, C::USER_RATING, C::EDIT_DETAILS,
-                                            C::CHOOSE_ART, C::REFRESH, C::REMOVE}));
+  EXPECT_EQ(
+      CapabilitiesOf(item),
+      (std::set{C::PROGRESS, C::MARK_FINISHED, C::MARK_UNFINISHED, C::CLEAR_POSITION, C::RESUME,
+                C::USER_RATING, C::EDIT_DETAILS, C::CHOOSE_ART, C::REFRESH, C::REMOVE}));
 }
 
 TEST_F(TestItemCapabilities, MusicVideo)
 {
   const CFileItem item{VideoItem("videodb://musicvideos/titles/1", TYPE::MUSIC_VIDEO, 1)};
-  EXPECT_EQ(CapabilitiesOf(item), (std::set{C::PROGRESS, C::RESUME, C::USER_RATING, C::EDIT_DETAILS,
-                                            C::CHOOSE_ART, C::REFRESH, C::REMOVE}));
+  EXPECT_EQ(
+      CapabilitiesOf(item),
+      (std::set{C::PROGRESS, C::MARK_FINISHED, C::MARK_UNFINISHED, C::CLEAR_POSITION, C::RESUME,
+                C::USER_RATING, C::EDIT_DETAILS, C::CHOOSE_ART, C::REFRESH, C::REMOVE}));
 }
 
 TEST_F(TestItemCapabilities, Tag)
 {
   const CFileItem item{VideoItem("videodb://movies/tags/1/", TYPE::TAG, 1, true)};
-  EXPECT_EQ(CapabilitiesOf(item), (std::set{C::PROGRESS, C::REMOVE, C::MANAGE_TAGS}));
+  EXPECT_EQ(CapabilitiesOf(item), (std::set{C::PROGRESS, C::MARK_FINISHED, C::MARK_UNFINISHED,
+                                            C::CLEAR_POSITION, C::REMOVE, C::MANAGE_TAGS}));
 }
 
 TEST_F(TestItemCapabilities, Actor)
 {
   const CFileItem item{VideoItem("videodb://movies/actors/1/", TYPE::ACTOR, 1, true)};
-  EXPECT_EQ(CapabilitiesOf(item), (std::set{C::PROGRESS, C::CHOOSE_ART}));
+  EXPECT_EQ(CapabilitiesOf(item), (std::set{C::PROGRESS, C::MARK_FINISHED, C::MARK_UNFINISHED,
+                                            C::CLEAR_POSITION, C::CHOOSE_ART}));
 }
 
 TEST_F(TestItemCapabilities, Genre)
 {
   const CFileItem item{VideoItem("videodb://movies/genres/1/", TYPE::GENRE, 1, true)};
-  EXPECT_EQ(CapabilitiesOf(item), (std::set{C::PROGRESS}));
+  EXPECT_EQ(CapabilitiesOf(item),
+            (std::set{C::PROGRESS, C::MARK_FINISHED, C::MARK_UNFINISHED, C::CLEAR_POSITION}));
 }
 
 TEST_F(TestItemCapabilities, RefreshNeedsAScraperForTheFolderExceptForSets)
@@ -270,7 +284,8 @@ TEST_F(TestItemCapabilities, RefreshOfAnItemOutsideTheLibraryAsksTheFolderItIsLi
 TEST_F(TestItemCapabilities, VideoFileOutsideTheLibrary)
 {
   const CFileItem item{VideoItem("/movies/a.mkv", TYPE::NONE, -1)};
-  EXPECT_EQ(CapabilitiesOf(item), (std::set{C::PROGRESS, C::RESUME, C::REFRESH}));
+  EXPECT_EQ(CapabilitiesOf(item), (std::set{C::PROGRESS, C::MARK_FINISHED, C::MARK_UNFINISHED,
+                                            C::CLEAR_POSITION, C::RESUME, C::REFRESH}));
 }
 
 TEST_F(TestItemCapabilities, PluginVideo)
@@ -308,13 +323,15 @@ TEST_F(TestItemCapabilities, LibrarySong)
 {
   const CFileItem item{MusicItem("musicdb://songs/1.mp3", TYPE::SONG, 1)};
   EXPECT_EQ(CapabilitiesOf(item),
-            (std::set{C::PROGRESS, C::RESUME, C::USER_RATING, C::EDIT_DETAILS, C::CHOOSE_ART}));
+            (std::set{C::PROGRESS, C::MARK_FINISHED, C::MARK_UNFINISHED, C::CLEAR_POSITION,
+                      C::RESUME, C::USER_RATING, C::EDIT_DETAILS, C::CHOOSE_ART}));
 }
 
 TEST_F(TestItemCapabilities, SongOutsideTheLibrary)
 {
   const CFileItem item{MusicItem("/music/a.mp3", TYPE::NONE, -1)};
-  EXPECT_EQ(CapabilitiesOf(item), (std::set{C::PROGRESS, C::RESUME, C::USER_RATING}));
+  EXPECT_EQ(CapabilitiesOf(item), (std::set{C::PROGRESS, C::MARK_FINISHED, C::MARK_UNFINISHED,
+                                            C::CLEAR_POSITION, C::RESUME, C::USER_RATING}));
 }
 
 TEST_F(TestItemCapabilities, PluginSong)
@@ -349,9 +366,9 @@ TEST_F(TestItemCapabilities, EveryCapabilityHasAName)
 {
   std::set<Capability> named;
   for (const char* name :
-       {"Progress", "Resume", "UserRating", "EditDetails", "ChooseArt", "Refresh", "Delete",
-        "ManageSets", "ManageTags", "Variants", "ManageVariants", "Extras", "ManageExtras",
-        "LinkTvShow", "ScanNewContent"})
+       {"Progress", "MarkFinished", "MarkUnfinished", "Resume", "ClearPosition", "UserRating",
+        "EditDetails", "ChooseArt", "Refresh", "Delete", "ManageSets", "ManageTags", "Variants",
+        "ManageVariants", "Extras", "ManageExtras", "LinkTvShow", "ScanNewContent"})
   {
     const auto capability{CapabilityFromName(name)};
     ASSERT_TRUE(capability.has_value()) << name;
@@ -373,4 +390,25 @@ TEST_F(TestItemCapabilities, ReadOnlyProfileOnlyLists)
   CFileItem item{VideoItem("videodb://movies/titles/1", TYPE::MOVIE, 1)};
   item.GetVideoInfoTag()->SetHasVideoExtras(true);
   EXPECT_EQ(CapabilitiesOf(item, false), (std::set{C::VARIANTS, C::EXTRAS}));
+}
+
+TEST_F(TestItemCapabilities, SubCapabilitiesNeedTheirMainCapability)
+{
+  // A plugin folder has no progress, so it can't be marked finished either
+  const CFileItem item{"plugin://plugin.video.example/folder/", true};
+  EXPECT_FALSE(Can(item, C::PROGRESS, true));
+  EXPECT_FALSE(Can(item, C::MARK_FINISHED, true));
+  EXPECT_FALSE(Can(item, C::MARK_UNFINISHED, true));
+  EXPECT_FALSE(Can(item, C::CLEAR_POSITION, true));
+  EXPECT_EQ(MainOf(C::MARK_UNFINISHED), C::PROGRESS);
+  EXPECT_FALSE(MainOf(C::PROGRESS).has_value());
+}
+
+TEST_F(TestItemCapabilities, AnAddonItemCanDenyMarkingUnfinished)
+{
+  CFileItem item{VideoItem("plugin://plugin.video.example/play/1", TYPE::MOVIE, -1)};
+  item.SetProperty("SupportsMarkUnwatched", false);
+  EXPECT_TRUE(Can(item, C::MARK_FINISHED, true));
+  EXPECT_FALSE(Can(item, C::MARK_UNFINISHED, true));
+  EXPECT_TRUE(Can(item, C::CLEAR_POSITION, true));
 }

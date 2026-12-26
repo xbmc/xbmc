@@ -19,6 +19,7 @@
 #include "video/VideoInfoTag.h"
 #include "video/VideoLibrary.h"
 #include "video/VideoManagerTypes.h"
+#include "video/VideoUtils.h"
 
 #include <array>
 #include <initializer_list>
@@ -128,9 +129,12 @@ bool CanMusic(const CFileItem& item, Capability capability)
       return false;
   }
 }
-constexpr std::array<std::pair<std::string_view, Capability>, 15> NAMES{{
+constexpr std::array<std::pair<std::string_view, Capability>, 18> NAMES{{
     {"progress", Capability::PROGRESS},
+    {"markfinished", Capability::MARK_FINISHED},
+    {"markunfinished", Capability::MARK_UNFINISHED},
     {"resume", Capability::RESUME},
+    {"clearposition", Capability::CLEAR_POSITION},
     {"userrating", Capability::USER_RATING},
     {"editdetails", Capability::EDIT_DETAILS},
     {"chooseart", Capability::CHOOSE_ART},
@@ -145,6 +149,13 @@ constexpr std::array<std::pair<std::string_view, Capability>, 15> NAMES{{
     {"linktvshow", Capability::LINK_TVSHOW},
     {"scannewcontent", Capability::SCAN_NEW_CONTENT},
 }};
+
+constexpr std::array<std::pair<Capability, Capability>, 4> SUB_CAPABILITIES{{
+    {Capability::MARK_FINISHED, Capability::PROGRESS},
+    {Capability::MARK_UNFINISHED, Capability::PROGRESS},
+    {Capability::RESUME, Capability::PROGRESS},
+    {Capability::CLEAR_POSITION, Capability::PROGRESS},
+}};
 } // namespace
 
 std::optional<Capability> CapabilityFromName(std::string_view name)
@@ -153,6 +164,16 @@ std::optional<Capability> CapabilityFromName(std::string_view name)
   {
     if (StringUtils::EqualsNoCase(name, capabilityName))
       return capability;
+  }
+  return {};
+}
+
+std::optional<Capability> MainOf(Capability capability)
+{
+  for (const auto& [sub, main] : SUB_CAPABILITIES)
+  {
+    if (sub == capability)
+      return main;
   }
   return {};
 }
@@ -173,6 +194,10 @@ bool Can(const CFileItem& item, Capability capability, bool userCanWrite, Lookup
   if (!userCanWrite && capability != Capability::VARIANTS && capability != Capability::EXTRAS)
     return false;
 
+  if (const std::optional<Capability> main{MainOf(capability)};
+      main && !Can(item, *main, userCanWrite, lookup))
+    return false;
+
   switch (capability)
   {
     case Capability::PROGRESS:
@@ -180,8 +205,14 @@ bool Can(const CFileItem& item, Capability capability, bool userCanWrite, Lookup
         return false;
       return !item.IsFolder() ||
              (!item.HasMusicInfoTag() && (!item.IsPlugin() || IsLibraryVideo(item)));
+    case Capability::MARK_FINISHED:
+      return VIDEO::UTILS::CanMarkWatched(item, true);
+    case Capability::MARK_UNFINISHED:
+      return VIDEO::UTILS::CanMarkWatched(item, false);
     case Capability::RESUME:
       return !item.IsDeleted() && !VIDEO::IsBrowsableFolder(item);
+    case Capability::CLEAR_POSITION:
+      return VIDEO::UTILS::CanResetResumePoint(item);
     default:
       break;
   }

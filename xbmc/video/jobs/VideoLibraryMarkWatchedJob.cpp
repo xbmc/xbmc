@@ -13,6 +13,7 @@
 #include "ServiceBroker.h"
 #include "Util.h"
 #include "filesystem/Directory.h"
+#include "media/ItemCapabilities.h"
 #include "messaging/ApplicationMessenger.h"
 #ifdef HAS_UPNP
 #include "network/upnp/UPnP.h"
@@ -24,7 +25,6 @@
 #include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
 #include "video/VideoDatabase.h"
-#include "video/VideoUtils.h"
 
 #include <memory>
 #include <vector>
@@ -66,7 +66,8 @@ bool CVideoLibraryMarkWatchedJob::Work(CVideoDatabase &db)
   {
     CFileItemPtr item = items.Get(i);
     // A listed folder can hold items that deny the change
-    if (!KODI::VIDEO::UTILS::CanMarkWatched(*item, m_mark))
+    if (!KODI::MEDIA::Can(*item, m_mark ? KODI::MEDIA::Capability::MARK_FINISHED
+                                        : KODI::MEDIA::Capability::MARK_UNFINISHED))
       continue;
 
     if (item->HasVideoInfoTag() && m_mark == (item->GetVideoInfoTag()->GetPlayCount() > 0))

@@ -84,7 +84,7 @@ bool CVideoInfo::IsVisible(const CFileItem& item) const
 
 bool CVideoRemoveResumePoint::IsVisible(const CFileItem& itemIn) const
 {
-  if (!VIDEO::UTILS::CanResetResumePoint(itemIn))
+  if (!MEDIA::Can(itemIn, MEDIA::Capability::CLEAR_POSITION))
     return false;
 
   CFileItem item(itemIn.GetItemToPlay());
@@ -103,7 +103,7 @@ bool CVideoRemoveResumePoint::Execute(const std::shared_ptr<CFileItem>& item) co
 
 bool CVideoMarkWatched::IsVisible(const CFileItem& item) const
 {
-  if (!MEDIA::Can(item, MEDIA::Capability::PROGRESS) || !VIDEO::UTILS::CanMarkWatched(item, true))
+  if (!MEDIA::Can(item, MEDIA::Capability::MARK_FINISHED))
     return false;
 
   if (item.IsFolder())
@@ -141,7 +141,7 @@ bool CVideoMarkWatched::Execute(const std::shared_ptr<CFileItem>& item) const
 
 bool CVideoMarkUnWatched::IsVisible(const CFileItem& item) const
 {
-  if (!MEDIA::Can(item, MEDIA::Capability::PROGRESS) || !VIDEO::UTILS::CanMarkWatched(item, false))
+  if (!MEDIA::Can(item, MEDIA::Capability::MARK_UNFINISHED))
     return false;
 
   if (item.IsFolder())

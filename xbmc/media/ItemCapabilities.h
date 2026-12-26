@@ -28,8 +28,11 @@ namespace KODI::MEDIA
  */
 enum class Capability
 {
-  PROGRESS, //!< Mark as watched or unwatched; play count stored after playback
-  RESUME, //!< Store or reset a resume point
+  PROGRESS, //!< Finished marks; play count stored after playback
+  MARK_FINISHED, //!< Mark as finished, such as "Mark as watched"
+  MARK_UNFINISHED, //!< Mark as unfinished, such as "Mark as unwatched"
+  RESUME, //!< Resume; resume point stored after playback
+  CLEAR_POSITION, //!< Reset the resume point
   USER_RATING, //!< Set the user rating
   EDIT_DETAILS, //!< Edit stored details such as the title or sort title
   CHOOSE_ART, //!< Choose the artwork
@@ -60,6 +63,13 @@ enum class Lookup
   //! Answer no until a lookup in the background knows, for callers that ask on every frame
   IN_BACKGROUND,
 };
+
+/*!
+ * \brief The main capability that \p capability belongs to, e.g. PROGRESS for MARK_FINISHED.
+ * An item supports a sub-capability only if it supports its main capability. Empty for a main
+ * capability.
+ */
+std::optional<Capability> MainOf(Capability capability);
 
 /*!
  * \brief Whether \p item supports \p capability for the current profile.

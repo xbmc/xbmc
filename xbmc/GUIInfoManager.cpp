@@ -8154,8 +8154,11 @@ constexpr std::array<InfoMap, 3> container_str = {{
 ///     current profile. A profile whose media library is read-only only has the Variants and
 ///     Extras capabilities.
 ///     @param capability - one of:
-///       - <b>Progress</b>: mark as watched or unwatched
-///       - <b>Resume</b>: store or reset a resume point
+///       - <b>Progress</b>: watched marks and the progress saved after playback
+///       - <b>MarkFinished</b>: mark as watched
+///       - <b>MarkUnfinished</b>: mark as unwatched
+///       - <b>Resume</b>: resume\, and the resume point saved after playback
+///       - <b>ClearPosition</b>: reset the resume point
 ///       - <b>UserRating</b>: set the user rating
 ///       - <b>EditDetails</b>: edit details such as the title
 ///       - <b>ChooseArt</b>: choose the artwork
