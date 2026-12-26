@@ -498,9 +498,14 @@ CGUIWindowVideoBase::ShowInfoResult CGUIWindowVideoBase::ShowInfo(
     movieDetails = *item->GetVideoInfoTag();
   }
 
+  const auto settings{CServiceBroker::GetSettingsComponent()->GetSettings()};
+  const bool flattenedDefaultVersion{
+      item->GetVideoInfoTag()->IsDefaultVideoVersion() &&
+      settings->GetBool(CSettings::SETTING_VIDEOLIBRARY_FLATTENVERSIONS)};
+
   // @todo add support to refresh movie version information
   pDlgInfo->EnableItemRefresh((info != nullptr && info->Content() != ContentType::NONE &&
-                               !VIDEO::IsVideoAssetFile(*item)) ||
+                               (flattenedDefaultVersion || !VIDEO::IsVideoAssetFile(*item))) ||
                               item->GetVideoContentType() == VideoDbContentType::MOVIE_SETS);
 
   bool needsRefresh = false;

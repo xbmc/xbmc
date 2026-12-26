@@ -236,6 +236,9 @@ void CGUIDialogVideoManagerVersions::SetDefault()
 
   UpdateControls();
   UpdateDefaultVideoVersionSelection();
+
+  // Must have the item (and its tag's IsDefaultVersion) refreshed
+  m_hasUpdatedItems = true;
 }
 
 void CGUIDialogVideoManagerVersions::SetDefaultVideoVersion(const CFileItem& version)
