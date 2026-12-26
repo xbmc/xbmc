@@ -10,6 +10,7 @@
 
 #include "application/IApplicationComponent.h"
 #include "settings/lib/ISettingCallback.h"
+#include "threads/CriticalSection.h"
 
 #ifdef TARGET_WINDOWS
 #include "powermanagement/WinIdleTimer.h"
@@ -91,6 +92,7 @@ protected:
   bool m_bResetScreenSaver = false;
   ADDON::AddonPtr
       m_pythonScreenSaver; // @warning: Fallback for Python interface, for binaries not needed!
+  CCriticalSection m_pythonScreenSaverSection;
   bool m_screensaverActive = false;
   // -1 = failed, 0 = locked, 1 = unlocked, 2 = check in progress
   int m_iScreenSaveLock = 0;
