@@ -17,12 +17,14 @@
 #include "VideoRenderers/RenderManager.h"
 #include "VideoRenderers/windows/RendererBase.h"
 #include "VideoRenderers/windows/RendererDXVA.h"
+#include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "rendering/dx/RenderContext.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
 
 #include "platform/win32/WIN32Util.h"
 
+#include <array>
 #include <cmath>
 #include <mutex>
 
@@ -82,7 +84,12 @@ void CProcessorHD::UnInit()
 void CProcessorHD::Close()
 {
   std::unique_lock lock(m_section);
+  m_cachedOutputTarget = nullptr;
+  m_cachedOutputView = nullptr;
+  ClearArrayViews();
+  ClearTextureViews();
   m_pVideoProcessor = nullptr;
+  m_pVideoContext1 = nullptr;
   m_pVideoContext = nullptr;
   m_pVideoDevice = nullptr;
   m_superResolutionEnabled = false;
@@ -114,6 +121,7 @@ bool CProcessorHD::InitProcessor()
   if (!m_enumerator)
     return false;
 
+  m_pVideoContext.As(&m_pVideoContext1);
   m_procCaps = m_enumerator->ProbeProcessorCaps();
   if (!m_procCaps.m_valid)
     return false;
@@ -186,10 +194,9 @@ bool CProcessorHD::OpenProcessor()
   m_pVideoContext->VideoProcessorSetStreamOutputRate(
       m_pVideoProcessor.Get(), 0, D3D11_VIDEO_PROCESSOR_OUTPUT_RATE_NORMAL, FALSE, 0);
 
-  ComPtr<ID3D11VideoContext1> videoCtx1;
-  if (SUCCEEDED(m_pVideoContext.As(&videoCtx1)))
+  if (m_pVideoContext1)
   {
-    videoCtx1->VideoProcessorSetOutputShaderUsage(m_pVideoProcessor.Get(), 1);
+    m_pVideoContext1->VideoProcessorSetOutputShaderUsage(m_pVideoProcessor.Get(), 1);
   }
   else
   {
@@ -258,29 +265,108 @@ void CProcessorHD::ApplyFilter(
   m_pVideoContext->VideoProcessorSetStreamFilter(m_pVideoProcessor.Get(), DEFAULT_STREAM_INDEX, filter, val != range.Default, val);
 }
 
-ComPtr<ID3D11VideoProcessorInputView> CProcessorHD::GetInputView(CRenderBuffer* view) const
+void CProcessorHD::ClearArrayViews()
 {
-  if (m_enumerator)
+  if (m_cachedArrayResource)
   {
-    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC vpivd = {0, D3D11_VPIV_DIMENSION_TEXTURE2D, {0, 0}};
+    m_cachedArrayResource = nullptr;
+    m_arrayViews = {};
+  }
+}
 
-    ComPtr<ID3D11Resource> resource;
-    unsigned arrayIdx = 0;
-    HRESULT hr = view->GetResource(resource.GetAddressOf(), &arrayIdx);
-    if (SUCCEEDED(hr))
+void CProcessorHD::ClearTextureViews()
+{
+  if (m_hasTextureViews)
+  {
+    m_textureViews = {};
+    m_nextTextureView = 0;
+    m_cachedTexturePool.reset();
+    m_cachedTexturePoolRaw = nullptr;
+    m_hasTextureViews = false;
+  }
+}
+
+ComPtr<ID3D11VideoProcessorInputView> CProcessorHD::GetInputView(CRenderBuffer* view)
+{
+  ComPtr<ID3D11Resource> resource;
+  UINT arrayIdx = 0;
+  if (!m_enumerator || FAILED(view->GetResource(resource.GetAddressOf(), &arrayIdx)))
+    return {};
+
+  const auto* pool = view->videoBuffer ? &view->videoBuffer->GetPool() : nullptr;
+  const IVideoBufferPool* poolRaw = (pool && *pool) ? pool->get() : nullptr;
+
+  if (m_cachedArrayResource == resource.Get() && arrayIdx < m_arrayViews.size() &&
+      m_arrayViews[arrayIdx])
+  {
+    ClearTextureViews();
+    return m_arrayViews[arrayIdx];
+  }
+
+  const bool samePool = poolRaw
+                            ? (m_cachedTexturePoolRaw == poolRaw && !m_cachedTexturePool.expired())
+                            : (m_cachedTexturePoolRaw == nullptr);
+  if (m_hasTextureViews)
+  {
+    if (!samePool)
+      ClearTextureViews();
+    else
     {
-      // frames queued before the device was recreated belong to the old device, some drivers
-      // crash when they are used on the new one
-      ComPtr<ID3D11Device> device;
-      resource->GetDevice(device.GetAddressOf());
-      if (device.Get() != DX::DeviceResources::Get()->GetD3DDevice())
-        return {};
-
-      vpivd.Texture2D.ArraySlice = arrayIdx;
-      return m_enumerator->CreateVideoProcessorInputView(resource.Get(), &vpivd);
+      for (const auto& cached : m_textureViews)
+      {
+        if (cached.resource == resource.Get() && cached.arrayIdx == arrayIdx)
+        {
+          ClearArrayViews();
+          return cached.view;
+        }
+      }
     }
   }
-  return {};
+
+  // frames queued before the device was recreated belong to the old device, some drivers
+  // crash when they are used on the new one
+  ComPtr<ID3D11Device> device;
+  resource->GetDevice(device.GetAddressOf());
+  if (device.Get() != DX::DeviceResources::Get()->GetD3DDevice())
+    return {};
+
+  ComPtr<ID3D11Texture2D> texture;
+  if (FAILED(resource.As(&texture)))
+    return {};
+
+  D3D11_TEXTURE2D_DESC desc;
+  texture->GetDesc(&desc);
+
+  D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC vpivd = {0, D3D11_VPIV_DIMENSION_TEXTURE2D, {0, arrayIdx}};
+  auto inputView = m_enumerator->CreateVideoProcessorInputView(resource.Get(), &vpivd);
+  if (!inputView)
+    return {};
+
+  if (desc.ArraySize > 1 && arrayIdx < m_arrayViews.size())
+  {
+    ClearTextureViews();
+    if (m_cachedArrayResource && m_cachedArrayResource != resource.Get())
+      m_arrayViews = {};
+
+    m_cachedArrayResource = resource.Get();
+    m_arrayViews[arrayIdx] = inputView;
+  }
+  else
+  {
+    ClearArrayViews();
+    if (!samePool)
+      ClearTextureViews();
+
+    if (pool && *pool)
+      m_cachedTexturePool = *pool;
+    else
+      m_cachedTexturePool.reset();
+    m_cachedTexturePoolRaw = poolRaw;
+    m_hasTextureViews = true;
+    m_textureViews[m_nextTextureView] = {resource.Get(), arrayIdx, inputView};
+    m_nextTextureView = (m_nextTextureView + 1) % m_textureViews.size();
+  }
+  return inputView;
 }
 
 bool CProcessorHD::CheckVideoParameters(const CRect& src,
@@ -360,15 +446,14 @@ bool CProcessorHD::CheckVideoParameters(const CRect& src,
     updatedParameter = true;
   }
 
-  ComPtr<ID3D11VideoContext1> videoCtx1;
-  if (SUCCEEDED(m_pVideoContext.As(&videoCtx1)))
+  if (m_pVideoContext1)
   {
     if (!m_configured || m_lastConversion != m_conversion)
     {
-      videoCtx1->VideoProcessorSetStreamColorSpace1(m_pVideoProcessor.Get(), DEFAULT_STREAM_INDEX,
-                                                    m_conversion.m_inputCS);
-      videoCtx1->VideoProcessorSetOutputColorSpace1(m_pVideoProcessor.Get(),
-                                                    m_conversion.m_outputCS);
+      m_pVideoContext1->VideoProcessorSetStreamColorSpace1(
+          m_pVideoProcessor.Get(), DEFAULT_STREAM_INDEX, m_conversion.m_inputCS);
+      m_pVideoContext1->VideoProcessorSetOutputColorSpace1(m_pVideoProcessor.Get(),
+                                                           m_conversion.m_outputCS);
 
       m_lastConversion = m_conversion;
       updatedParameter = true;
@@ -465,15 +550,16 @@ bool CProcessorHD::Render(CRect src,
   // B1 field is repeated and the second B1 must be skipped.
   // Exception: always process when a parameter changes to provide immediate feedback to the user
 
+  const bool newTarget = m_cachedOutputTarget != target || !m_cachedOutputView;
   if (m_configured && m_lastInputFrameOrField == stream_data.InputFrameOrField &&
-      m_lastOutputIndex == stream_data.OutputIndex && !updatedParam)
+      m_lastOutputIndex == stream_data.OutputIndex && !updatedParam && !newTarget)
     return true;
 
   m_lastInputFrameOrField = stream_data.InputFrameOrField;
   m_lastOutputIndex = stream_data.OutputIndex;
 
   unsigned int providedPast = 0;
-  for (int i = 3; i < 8; i++)
+  for (UINT i = 3; i < 3 + MAX_PAST_VIEWS; i++)
   {
     if (views[i])
       providedPast++;
@@ -486,25 +572,28 @@ bool CProcessorHD::Render(CRect src,
   }
   const int futureFrames = std::min(providedFuture, m_procCaps.m_rateCaps.FutureFrames);
   const int pastFrames = std::min(providedPast, m_procCaps.m_rateCaps.PastFrames);
-  std::vector<ID3D11VideoProcessorInputView*> pastViews(pastFrames, nullptr);
-  std::vector<ID3D11VideoProcessorInputView*> futureViews(futureFrames, nullptr);
+  std::array<ID3D11VideoProcessorInputView*, MAX_PAST_VIEWS> pastViews{};
+  std::array<ID3D11VideoProcessorInputView*, MAX_FUTURE_VIEWS> futureViews{};
 
   stream_data.PastFrames = pastFrames;
   stream_data.FutureFrames = futureFrames;
   stream_data.ppPastSurfaces = pastViews.data();
   stream_data.ppFutureSurfaces = futureViews.data();
 
-  std::vector<ComPtr<ID3D11VideoProcessorInputView>> all_views;
+  // A later lookup can evict a view still needed by this blit.
+  std::array<ComPtr<ID3D11VideoProcessorInputView>, MAX_PAST_VIEWS + 1 + MAX_FUTURE_VIEWS> allViews;
   const int start = 2 - futureFrames;
   const int end = 2 + pastFrames;
   int count = 0;
 
-  for (int i = start; i <= end; i++)
+  // Visit the newest frame last so a past reference cannot keep an old decoder array cached.
+  for (int i = end; i >= start; --i)
   {
     if (!views[i])
       continue;
 
-    ComPtr<ID3D11VideoProcessorInputView> view = GetInputView(views[i]);
+    auto& view = allViews[count];
+    view = GetInputView(views[i]);
 
     if (i > 2)
     {
@@ -521,10 +610,7 @@ bool CProcessorHD::Render(CRect src,
       futureViews[1 - i] = view.Get();
     }
     if (view)
-    {
       count++;
-      all_views.push_back(view);
-    }
   }
 
   if (count != pastFrames + futureFrames + 1)
@@ -533,16 +619,21 @@ bool CProcessorHD::Render(CRect src,
     return false;
   }
 
-  // create output view for surface.
-  const D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC outputViewDesc = {D3D11_VPOV_DIMENSION_TEXTURE2D,
-                                                                 {0}};
-  ComPtr<ID3D11VideoProcessorOutputView> pOutputView =
-      m_enumerator->CreateVideoProcessorOutputView(target, &outputViewDesc);
+  if (newTarget)
+  {
+    m_cachedOutputView = nullptr;
+
+    // create output view for surface.
+    const D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC outputViewDesc = {D3D11_VPOV_DIMENSION_TEXTURE2D,
+                                                                   {0}};
+    m_cachedOutputView = m_enumerator->CreateVideoProcessorOutputView(target, &outputViewDesc);
+    m_cachedOutputTarget = m_cachedOutputView ? target : nullptr;
+  }
 
   HRESULT hr{};
-  if (pOutputView)
+  if (m_cachedOutputView)
   {
-    hr = m_pVideoContext->VideoProcessorBlt(m_pVideoProcessor.Get(), pOutputView.Get(), 0, 1,
+    hr = m_pVideoContext->VideoProcessorBlt(m_pVideoProcessor.Get(), m_cachedOutputView.Get(), 0, 1,
                                             &stream_data);
     if (S_OK != hr)
     {
@@ -555,7 +646,7 @@ bool CProcessorHD::Render(CRect src,
   if (!m_configured)
     m_configured = true;
 
-  return pOutputView && !FAILED(hr);
+  return m_cachedOutputView && !FAILED(hr);
 }
 
 bool CProcessorHD::IsSuperResolutionSuitable(const VideoPicture& picture)

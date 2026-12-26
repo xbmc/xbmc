@@ -79,6 +79,7 @@ protected:
   void SetFence();
 
   HANDLE handle = INVALID_HANDLE_VALUE;
+  bool m_poolShared{false};
   Microsoft::WRL::ComPtr<ID3D11Resource> m_sharedRes;
 
   /*! \brief decoder-side fence object */
@@ -190,6 +191,10 @@ public:
   //! per-stream, not per-buffer. Owned by the pool, which outlives every buffer in it.
   CSurfaceReadback* GetReadback();
 
+  //! \brief Open the decoder's shared surface array once on the app device and reuse it
+  //! across all buffers in this pool.
+  HRESULT GetSharedResource(HANDLE handle, ID3D11Resource** ppResource);
+
 protected:
   void Reset();
   virtual CVideoBuffer* CreateBuffer(int idx) = 0;
@@ -201,6 +206,8 @@ protected:
   std::vector<CVideoBuffer*> m_out;
   std::deque<size_t> m_freeOut;
   std::unique_ptr<CSurfaceReadback> m_readback;
+  HANDLE m_sharedHandle{INVALID_HANDLE_VALUE};
+  Microsoft::WRL::ComPtr<ID3D11Resource> m_sharedRes;
 };
 
 template<typename TBuffer>
