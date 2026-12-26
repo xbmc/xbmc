@@ -32,6 +32,7 @@
 #include "utils/log.h"
 
 #include <string.h>
+#include <utility>
 
 using namespace KODI;
 using namespace JSONRPC;
@@ -252,7 +253,7 @@ std::string CJSONRPC::MethodCall(const std::string &inputString, ITransportLayer
           CVariant response;
           if (HandleMethodCall(*itr, response, transport, client))
           {
-            outputroot.append(response);
+            outputroot.append(std::move(response));
             hasResponse = true;
           }
         }
@@ -294,7 +295,7 @@ bool CJSONRPC::HandleMethodCall(const CVariant& request, CVariant& response, ITr
     if ((errorCode = CJSONServiceDescription::CheckCall(methodName.c_str(), request["params"], transport, client, isNotification, method, params)) == OK)
       errorCode = method(transport, client, params, result);
     else
-      result = params;
+      result = std::move(params);
   }
   else
   {
@@ -305,7 +306,7 @@ bool CJSONRPC::HandleMethodCall(const CVariant& request, CVariant& response, ITr
     errorCode = InvalidRequest;
   }
 
-  BuildResponse(request, errorCode, result, response);
+  BuildResponse(request, errorCode, std::move(result), response);
 
   return !isNotification;
 }
@@ -315,7 +316,10 @@ inline bool CJSONRPC::IsProperJSONRPC(const CVariant& inputroot)
   return inputroot.isMember("jsonrpc") && inputroot["jsonrpc"].isString() && inputroot["jsonrpc"] == CVariant("2.0") && inputroot.isMember("method") && inputroot["method"].isString() && (!inputroot.isMember("params") || inputroot["params"].isArray() || inputroot["params"].isObject());
 }
 
-inline void CJSONRPC::BuildResponse(const CVariant& request, JSONRPC_STATUS code, const CVariant& result, CVariant& response)
+inline void CJSONRPC::BuildResponse(const CVariant& request,
+                                    JSONRPC_STATUS code,
+                                    CVariant result,
+                                    CVariant& response)
 {
   response["jsonrpc"] = "2.0";
   response["id"] = request.isMember("id") ? request["id"] : CVariant();
@@ -323,7 +327,7 @@ inline void CJSONRPC::BuildResponse(const CVariant& request, JSONRPC_STATUS code
   switch (code)
   {
     case OK:
-      response["result"] = result;
+      response["result"] = std::move(result);
       break;
     case ACK:
       response["result"] = "OK";
@@ -336,8 +340,9 @@ inline void CJSONRPC::BuildResponse(const CVariant& request, JSONRPC_STATUS code
 
       response["error"]["code"] = status->status;
       response["error"]["message"] = status->message;
-      if (result["reason"].isString() || (status->hasData && !result.isNull()))
-        response["error"]["data"] = result;
+      const CVariant& data = result;
+      if (data["reason"].isString() || (status->hasData && !data.isNull()))
+        response["error"]["data"] = std::move(result);
       break;
     }
   }
