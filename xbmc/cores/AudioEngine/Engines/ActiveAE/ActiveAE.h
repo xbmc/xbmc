@@ -219,6 +219,9 @@ public:
   // The sink ran out of sound or was flushed, until the engine sends sound again
   void SetSinkStarved(bool starved) { m_sinkStarved = starved; }
   bool IsSinkStarved() const { return m_sinkStarved; }
+  // The sink fell back to the null sink when reopening on its own
+  void SetSinkFallback(bool fallback) { m_sinkFallback = fallback; }
+  bool IsSinkFallback() const { return m_sinkFallback; }
   bool IsSuspended();
   AEAudioFormat GetCurrentSinkFormat();
 protected:
@@ -232,6 +235,7 @@ protected:
   bool m_pcmOutput;
   bool m_sinkNeedIecPack{false};
   std::atomic<bool> m_sinkStarved{false};
+  std::atomic<bool> m_sinkFallback{false};
   CCriticalSection m_lock;
   struct StreamStats
   {
