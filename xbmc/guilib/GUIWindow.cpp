@@ -33,6 +33,7 @@
 #include "utils/log.h"
 #include "windowing/WinSystem.h"
 
+#include <atomic>
 #include <mutex>
 #include <ranges>
 
@@ -40,6 +41,8 @@ using namespace KODI;
 
 namespace
 {
+std::atomic<uint32_t> lastControlsGeneration{0};
+
 std::unique_ptr<TiXmlElement> ToTinyXML(const tinyxml2::XMLElement& element)
 {
   auto copy = std::make_unique<TiXmlElement>(element.Value());
@@ -99,6 +102,7 @@ CGUIWindow::CGUIWindow(int id, const std::string &xmlFile)
   m_menuControlID = 0;
   m_menuLastFocusedControlID = 0;
   m_custom = false;
+  m_controlsGeneration = ++lastControlsGeneration;
 }
 
 CGUIWindow::~CGUIWindow()
@@ -787,9 +791,12 @@ bool CGUIWindow::OnMessage(CGUIMessage& message)
       if (message.GetPointer())
       {
         CGUIControl *control = static_cast<CGUIControl*>(message.GetPointer());
-        RemoveControl(control);
-        control->FreeResources(true);
-        delete control;
+        // the window can have deleted the control since the message was sent
+        if (RemoveControl(control))
+        {
+          control->FreeResources(true);
+          delete control;
+        }
       }
       return true;
     }
@@ -896,7 +903,7 @@ void CGUIWindow::DynamicResourceAlloc(bool bOnOff)
 
 void CGUIWindow::ClearAll()
 {
-  ++m_controlsGeneration;
+  m_controlsGeneration = ++lastControlsGeneration;
   OnWindowUnload();
   CGUIControlGroup::ClearAll();
   m_windowLoaded = false;

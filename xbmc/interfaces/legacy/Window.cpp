@@ -8,6 +8,7 @@
 
 #include "Window.h"
 
+#include "AddonUtils.h"
 #include "GUIInfoManager.h"
 #include "ServiceBroker.h"
 #include "WindowException.h"
@@ -68,16 +69,27 @@ namespace XBMCAddon
      */
     class ProxyExistingWindowInterceptor : public InterceptorBase
     {
-      CGUIWindow* cguiwindow;
+      int m_windowId;
 
     public:
-      inline ProxyExistingWindowInterceptor(CGUIWindow* window) :
-        cguiwindow(window) { XBMC_TRACE; }
+      inline explicit ProxyExistingWindowInterceptor(int windowId) : m_windowId(windowId)
+      {
+        XBMC_TRACE;
+      }
 
       CGUIWindow* get() override;
     };
 
-    CGUIWindow* ProxyExistingWindowInterceptor::get() { XBMC_TRACE; return cguiwindow; }
+    CGUIWindow* ProxyExistingWindowInterceptor::get()
+    {
+      XBMC_TRACE;
+      // The window manager owns the window and may have deleted it since the proxy was created
+      CGUIWindow* window = CServiceBroker::GetGUI()->GetWindowManager().GetWindow(m_windowId);
+      if (!window)
+        throw WindowException("Window id does not exist");
+
+      return window;
+    }
 
     Window::Window(bool discrim):
       window(NULL),
@@ -109,11 +121,10 @@ namespace XBMCAddon
       {
         // user specified window id, use this one if it exists
         // It is not possible to capture key presses or button presses
-        CGUIWindow* pWindow = CServiceBroker::GetGUI()->GetWindowManager().GetWindow(existingWindowId);
-        if (!pWindow)
+        if (!CServiceBroker::GetGUI()->GetWindowManager().GetWindow(existingWindowId))
           throw WindowException("Window id does not exist");
 
-        setWindow(new ProxyExistingWindowInterceptor(pWindow));
+        setWindow(new ProxyExistingWindowInterceptor(existingWindowId));
       }
     }
 
@@ -258,13 +269,20 @@ namespace XBMCAddon
       // lock xbmc GUI before accessing data from it
       MaybeLock lock(gc);
 
+      const uint32_t generation = ref(window)->GetControlsGeneration();
+      const CGUIControl* current = existingWindow ? ref(window)->GetControl(iControlId) : nullptr;
+
       // find in window vector first!!!
       // this saves us from creating a complete new control
       std::vector<AddonClass::Ref<Control> >::iterator it = vecControls.begin();
       while (it != vecControls.end())
       {
         AddonClass::Ref<Control> control = (*it);
-        if (control->iControlId == iControlId)
+        // an existing window can have deleted or replaced the control since this one was found
+        if (control->iControlId == iControlId &&
+            (!existingWindow || (current && control->m_controlsGeneration == generation &&
+                                 control->pGUIControl == current &&
+                                 control->m_controlType == current->GetControlType())))
         {
           return control.get();
         } else ++it;
@@ -372,6 +390,8 @@ namespace XBMCAddon
       pControl->pGUIControl = pGUIControl;
       pControl->iControlId = pGUIControl->GetID();
       pControl->iParentId = iWindowId;
+      pControl->m_controlsGeneration = generation;
+      pControl->m_controlType = pGUIControl->GetControlType();
       pControl->dwHeight = (int)pGUIControl->GetHeight();
       pControl->dwWidth = (int)pGUIControl->GetWidth();
       pControl->dwPosX = (int)pGUIControl->GetXPosition();
@@ -550,6 +570,15 @@ namespace XBMCAddon
     Control* Window::getFocus()
     {
       XBMC_TRACE;
+      if (existingWindow)
+      {
+        XBMCAddonUtils::GuiLock lock(languageHook, false);
+        int iControlId = ref(window)->GetFocusedControlID();
+        if (iControlId == -1)
+          throw WindowException("No control in this window has focus");
+        return GetControlById(iControlId, nullptr);
+      }
+
       SingleLockWithDelayGuard gslock(CServiceBroker::GetWinSystem()->GetGfxContext(),languageHook);
 
       int iControlId = ref(window)->GetFocusedControlID();
@@ -584,8 +613,12 @@ namespace XBMCAddon
         throw WindowException("Object should be of type Control");
 
       {
-        MaybeLock mlock(gcontext);
-        if (pControl->iParentId != iWindowId || !ref(window)->GetControl(pControl->iControlId))
+        XBMCAddonUtils::GuiLock lock(languageHook, false);
+        if (pControl->iParentId != iWindowId || !ref(window)->GetControl(pControl->iControlId) ||
+            (existingWindow &&
+             (pControl->m_controlsGeneration != ref(window)->GetControlsGeneration() ||
+              !ref(window)->ContainsControl(pControl->iControlId, pControl->pGUIControl) ||
+              pControl->m_controlType != pControl->pGUIControl->GetControlType())))
           throw WindowException("Control does not exist in window");
       }
 
@@ -729,11 +762,31 @@ namespace XBMCAddon
       }
     }
 
+    void Window::NoteControlsGeneration(const std::vector<Control*>& controls)
+    {
+      if (!existingWindow || controls.empty())
+        return;
+
+      XBMCAddonUtils::GuiLock lock(languageHook, false);
+      const CGUIWindow* guiWindow =
+          CServiceBroker::GetGUI()->GetWindowManager().GetWindow(iWindowId);
+      if (!guiWindow)
+        return;
+
+      for (Control* control : controls)
+      {
+        if (guiWindow->ContainsControl(control->iControlId, control->pGUIControl) &&
+            control->m_controlType == control->pGUIControl->GetControlType())
+          control->m_controlsGeneration = guiWindow->GetControlsGeneration();
+      }
+    }
+
     void Window::addControl(Control* pControl)
     {
       XBMC_TRACE;
       DelayedCallGuard dg(languageHook);
       doAddControl(pControl,&CServiceBroker::GetWinSystem()->GetGfxContext(),true);
+      NoteControlsGeneration({pControl});
     }
 
     void Window::doAddControl(Control* pControl, CCriticalSection* gcontext, bool wait)
@@ -749,13 +802,18 @@ namespace XBMCAddon
       CGUIControl* control;
       {
         MaybeLock mlock(gcontext);
-        pControl->iParentId = iWindowId;
-
         // assign control id, if id is already in use, try next id
-        do pControl->iControlId = ++iCurrentControlId;
-        while (ref(window)->GetControl(pControl->iControlId));
+        int controlId;
+        do
+          controlId = ++iCurrentControlId;
+        while (ref(window)->GetControl(controlId));
+
+        pControl->m_controlsGeneration = ref(window)->GetControlsGeneration();
+        pControl->iParentId = iWindowId;
+        pControl->iControlId = controlId;
 
         pControl->Create();
+        pControl->m_controlType = pControl->pGUIControl->GetControlType();
 
         // set default navigation for control
         pControl->iControlUp = pControl->iControlId;
@@ -783,15 +841,41 @@ namespace XBMCAddon
     void Window::addControls(std::vector<Control*> pControls)
     {
       XBMC_TRACE;
-      SingleLockWithDelayGuard gslock(CServiceBroker::GetWinSystem()->GetGfxContext(),languageHook);
-      int count = 1; int size = pControls.size();
-      for (std::vector<Control*>::iterator iter = pControls.begin(); iter != pControls.end(); count++, ++iter)
-        doAddControl(*iter,NULL, count == size);
+      std::vector<Control*> queued;
+      queued.reserve(pControls.size());
+      try
+      {
+        SingleLockWithDelayGuard gslock(CServiceBroker::GetWinSystem()->GetGfxContext(),
+                                        languageHook);
+        for (Control* control : pControls)
+        {
+          doAddControl(control, nullptr, queued.size() + 1 == pControls.size());
+          queued.push_back(control);
+        }
+      }
+      catch (...)
+      {
+        if (existingWindow && !queued.empty())
+        {
+          // adds nothing, but returns only after the adds queued before it were handled
+          DelayedCallGuard dg(languageHook);
+          CGUIMessage msg(GUI_MSG_ADD_CONTROL, 0, 0);
+          CServiceBroker::GetAppMessenger()->SendGUIMessage(msg, iWindowId, true);
+        }
+        NoteControlsGeneration(queued);
+        throw;
+      }
+      NoteControlsGeneration(queued);
     }
 
     Control* Window::getControl(int iControlId)
     {
       XBMC_TRACE;
+      if (existingWindow)
+      {
+        XBMCAddonUtils::GuiLock lock(languageHook, false);
+        return GetControlById(iControlId, nullptr);
+      }
       DelayedCallGuard dg(languageHook);
       return GetControlById(iControlId,&CServiceBroker::GetWinSystem()->GetGfxContext());
     }

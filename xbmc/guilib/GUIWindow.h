@@ -117,6 +117,12 @@ public:
   int GetPreviousWindow() { return m_previousWindow; }
   CRect GetScaledBounds() const;
   void ClearAll() override;
+
+  /*! \brief Identify the controls the window has now
+   \return a number that no other window has, and that changes when the controls are cleared
+   */
+  uint32_t GetControlsGeneration() const { return m_controlsGeneration; }
+
   using CGUIControlGroup::AllocResources;
   virtual void AllocResources(bool forceLoad = false);
   void FreeResources(bool forceUnLoad = false) override;

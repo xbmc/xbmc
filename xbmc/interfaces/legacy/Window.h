@@ -190,6 +190,7 @@ namespace XBMCAddon
 
       void doAddControl(Control* pControl, CCriticalSection* gcontext, bool wait);
       void doRemoveControl(Control* pControl, CCriticalSection* gcontext, bool wait);
+      void NoteControlsGeneration(const std::vector<Control*>& controls);
 
     protected:
 #ifndef SWIG

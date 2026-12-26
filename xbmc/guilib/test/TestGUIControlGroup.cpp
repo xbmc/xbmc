@@ -103,3 +103,29 @@ TEST(TestGUIControlGroup, CloneRegistersOnlyWithItsNewParent)
   EXPECT_EQ(ancestor.GetControl(2), nested);
   EXPECT_EQ(ancestor.GetControl(3), child);
 }
+
+TEST(TestGUIControlGroup, ContainsControlMatchesIdAndPointer)
+{
+  CGUIControlGroup ancestor;
+  auto* group = new CGUIControlGroup(0, 1, 0, 0, 100, 100);
+  auto* nested = new CGUIControlGroup(0, 2, 0, 0, 100, 100);
+  group->AddControl(nested);
+  ancestor.AddControl(group);
+  auto* child = new CGUIControlGroup(0, 3, 0, 0, 100, 100);
+  nested->AddControl(child);
+  auto* sibling = new CGUIControlGroup(0, 3, 0, 0, 100, 100);
+  ancestor.AddControl(sibling);
+
+  EXPECT_TRUE(ancestor.ContainsControl(1, group));
+  EXPECT_TRUE(ancestor.ContainsControl(3, child));
+  EXPECT_TRUE(ancestor.ContainsControl(3, sibling));
+  EXPECT_FALSE(ancestor.ContainsControl(2, child));
+  EXPECT_FALSE(ancestor.ContainsControl(3, group));
+  EXPECT_FALSE(ancestor.ContainsControl(3, nullptr));
+
+  const CGUIControl* removedPtr = child;
+  ASSERT_TRUE(ancestor.RemoveControl(child));
+  delete child;
+  EXPECT_FALSE(ancestor.ContainsControl(3, removedPtr));
+  EXPECT_TRUE(ancestor.ContainsControl(3, sibling));
+}

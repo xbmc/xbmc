@@ -67,6 +67,24 @@ private:
   float& m_scaleX;
 };
 
+//! \brief A control that records that it was deleted
+class CDeletionRecordingControl : public CGUIControl
+{
+public:
+  CDeletionRecordingControl(int parentId, int id, bool& deleted)
+    : CGUIControl(parentId, id, 0.0f, 0.0f, 10.0f, 10.0f),
+      m_deleted(deleted)
+  {
+  }
+
+  ~CDeletionRecordingControl() override { m_deleted = true; }
+
+  CDeletionRecordingControl* Clone() const override { return new CDeletionRecordingControl(*this); }
+
+private:
+  bool& m_deleted;
+};
+
 } // namespace
 
 TEST(TestGUIWindowOnMessage, RefreshTimerReplacesTheScaleLeftByAnotherWindow)
@@ -85,4 +103,22 @@ TEST(TestGUIWindowOnMessage, RefreshTimerReplacesTheScaleLeftByAnotherWindow)
   window.OnMessage(message);
 
   EXPECT_FLOAT_EQ(1.0f, scaleX);
+}
+
+TEST(TestGUIWindowOnMessage, RemoveControlKeepsControlThatIsNotInTheWindow)
+{
+  CTestWinSystem winSystem;
+  CScopedWinSystemRegistration registration(winSystem);
+
+  bool deleted = false;
+  auto* control = new CDeletionRecordingControl(WINDOW_ID, CONTROL_ID, deleted);
+  CGUIWindow window(WINDOW_ID, "");
+
+  CGUIMessage message(GUI_MSG_REMOVE_CONTROL, 0, 0);
+  message.SetPointer(control);
+  window.OnMessage(message);
+
+  EXPECT_FALSE(deleted);
+  if (!deleted)
+    delete control;
 }
