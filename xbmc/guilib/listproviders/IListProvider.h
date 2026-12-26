@@ -11,7 +11,12 @@
 #include <memory>
 #include <vector>
 
-class TiXmlNode;
+namespace tinyxml2
+{
+class XMLElement;
+class XMLNode;
+} // namespace tinyxml2
+
 class CGUIListItem;
 
 /*!
@@ -31,18 +36,19 @@ public:
   int GetParentId() const { return m_parentID; }
 
   /*! \brief Factory to create list providers.
-   \param parent a parent TiXmlNode for the container.
+   \param parent a parent XML node for the container.
    \param parentID id of parent window for context.
    \return the list provider, empty pointer if none.
    */
-  static std::unique_ptr<IListProvider> Create(const TiXmlNode* parent, int parentID);
+  static std::unique_ptr<IListProvider> Create(const tinyxml2::XMLNode* parent, int parentID);
 
   /*! \brief Factory to create list providers.  Cannot create a multi-provider.
-   \param content the TiXmlNode for the content to create.
+   \param content the XML element for the content to create.
    \param parentID id of parent window for context.
    \return the list provider, empty pointer if none.
    */
-  static std::unique_ptr<IListProvider> CreateSingle(const TiXmlNode* content, int parentID);
+  static std::unique_ptr<IListProvider> CreateSingle(const tinyxml2::XMLElement* content,
+                                                     int parentID);
 
   /*! \brief Create an instance of the derived class. Allows for polymorphic copies.
    */

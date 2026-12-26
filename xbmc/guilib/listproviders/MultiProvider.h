@@ -14,7 +14,10 @@
 #include <map>
 #include <vector>
 
-class TiXmlNode;
+namespace tinyxml2
+{
+class XMLElement;
+}
 
 /*!
  \ingroup listproviders
@@ -23,7 +26,7 @@ class TiXmlNode;
 class CMultiProvider : public IListProvider
 {
 public:
-  CMultiProvider(const TiXmlNode* first, int parentID);
+  CMultiProvider(const tinyxml2::XMLElement* first, int parentID);
   explicit CMultiProvider(const CMultiProvider& other);
 
   // Implementation of IListProvider

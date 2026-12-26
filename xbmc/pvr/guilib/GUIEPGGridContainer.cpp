@@ -35,7 +35,7 @@
 #include <string>
 #include <utility>
 
-#include <tinyxml.h>
+#include <tinyxml2.h>
 
 using namespace KODI;
 using namespace PVR;
@@ -1653,10 +1653,10 @@ void CGUIEPGGridContainer::ValidateOffset()
   }
 }
 
-void CGUIEPGGridContainer::LoadLayout(TiXmlElement* layout)
+void CGUIEPGGridContainer::LoadLayout(const tinyxml2::XMLElement* layout)
 {
   /* layouts for the channel column */
-  TiXmlElement* itemElement = layout->FirstChildElement("channellayout");
+  const tinyxml2::XMLElement* itemElement = layout->FirstChildElement("channellayout");
   while (itemElement)
   {
     m_channelLayouts.emplace_back();
