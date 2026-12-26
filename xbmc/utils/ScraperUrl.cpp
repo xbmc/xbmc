@@ -226,6 +226,8 @@ bool CScraperUrl::ParseAndAppendUrlsFromEpisodeGuide(const std::string& episodeG
 
   TiXmlHandle docHandle(&doc);
   auto link = docHandle.FirstChild("episodeguide").Element();
+  if (link == nullptr)
+    return false;
   if (link->FirstChildElement("url"))
   {
     for (link = link->FirstChildElement("url"); link; link = link->NextSiblingElement("url"))
