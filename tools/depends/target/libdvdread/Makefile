@@ -6,7 +6,9 @@ DEPS = ../../Makefile.include LIBDVDREAD-VERSION Makefile ../../download-files.i
                                   05-win-remove_stat.patch \
                                   07-emscripten-bswap.patch \
                                   09-win-file_win32-unistd.patch \
-                                  10-emscripten-off64.patch
+                                  10-emscripten-off64.patch \
+                                  11-all-tt_srpt-double-free.patch \
+                                  12-all-shared-unread-pgc.patch
 
 MESON_BUILD_TYPE=release
 
@@ -43,6 +45,8 @@ all: .installed-$(PLATFORM)
 	cd $(PLATFORM); $(ARCHIVE_TOOL) $(ARCHIVE_TOOL_FLAGS) $(TARBALLS_LOCATION)/$(ARCHIVE)
 	cd $(PLATFORM); patch -p1 -i ../01-all-disableopendir.patch
 	cd $(PLATFORM); patch -p1 -i ../02-all-disablesymlink.patch
+	cd $(PLATFORM); patch -p1 -i ../11-all-tt_srpt-double-free.patch
+	cd $(PLATFORM); patch -p1 -i ../12-all-shared-unread-pgc.patch
 ifeq ($(TARGET_PLATFORM),windows)
 	cd $(PLATFORM); patch -p1 -i ../04-win-uwp_compat.patch
 	cd $(PLATFORM); patch -p1 -i ../05-win-remove_stat.patch

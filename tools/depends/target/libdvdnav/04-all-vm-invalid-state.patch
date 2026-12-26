@@ -1,0 +1,265 @@
+From 09270164b6d4598aada92495b4926ce43160daa6 Mon Sep 17 00:00:00 2001
+From: Saifelden Mohamed Ismail <saifeldenmi@gmail.com>
+Date: Mon, 21 Dec 2026 23:23:26 +0100
+Subject: [PATCH] vm: return errors instead of asserting on invalid VM state
+
+---
+ src/vm/play.c | 25 ++++++++++++-------
+ src/vm/vm.c   | 68 ++++++++++++++++++++++++++++++++++-----------------
+ 2 files changed, 61 insertions(+), 32 deletions(-)
+
+--- a/src/vm/play.c
++++ b/src/vm/play.c
+@@ -171,7 +171,10 @@
+   Log3(vm, "play_PG: (vm->state).pgN (%i)", (vm->state).pgN);
+ #endif
+ 
+-  assert((vm->state).pgN > 0);
++  if((vm->state).pgN < 1) {
++    link_t link_values = { LinkNoLink, 0, 0, 0 };
++    return link_values;
++  }
+   if((vm->state).pgN > (vm->state).pgc->nr_of_programs) {
+ #ifdef TRACE
+     Log3(vm, "play_PG: (vm->state).pgN (%i) > pgc->nr_of_programs (%i)",
+@@ -185,6 +188,10 @@
+     return play_PGC_post(vm);
+   }
+ 
++  if ((vm->state).pgc->program_map == NULL) {
++    return play_PGC_post(vm);
++  }
++
+   (vm->state).cellN = (vm->state).pgc->program_map[(vm->state).pgN - 1];
+ 
+   return play_Cell(vm);
+@@ -197,7 +204,10 @@
+   Log3(vm, "play_Cell: (vm->state).cellN (%i)", (vm->state).cellN);
+ #endif
+ 
+-  assert((vm->state).cellN > 0);
++  if((vm->state).cellN < 1) {
++    link_t link_values = { LinkNoLink, 0, 0, 0 };
++    return link_values;
++  }
+   if((vm->state).cellN > (vm->state).pgc->nr_of_cells) {
+ #ifdef TRACE
+     Log3(vm, "(vm->state).cellN (%i) > pgc->nr_of_cells (%i)",
+@@ -214,12 +224,11 @@
+   /* Multi angle/Interleaved */
+   switch((vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_mode) {
+   case 0: /*  Normal */
+-    assert((vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_type == 0);
+     break;
+   case 1: /*  The first cell in the block */
+     switch((vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_type) {
+     case 0: /*  Not part of a block */
+-      assert(0);
++      Log1(vm, "Invalid? Cell block_mode (1) with block_type (0)");
+       break;
+     case 1: /*  Angle block */
+       /* Loop and check each cell instead? So we don't get outside the block? */
+@@ -243,7 +252,6 @@
+       Log1(vm, "Invalid? Cell block_mode (%d), block_type (%d)",
+               (vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_mode,
+               (vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_type);
+-      assert(0);
+     }
+     break;
+   case 2: /*  Cell in the block */
+@@ -256,7 +264,6 @@
+   /* Updates (vm->state).pgN and PTTN_REG */
+   if(!set_PGN(vm)) {
+     /* Should not happen */
+-    assert(0);
+     return play_PGC_post(vm);
+   }
+   (vm->state).cell_restart++;
+@@ -306,7 +313,6 @@
+   /* Multi angle/Interleaved */
+   switch((vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_mode) {
+   case 0: /*  Normal */
+-    assert((vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_type == 0);
+     (vm->state).cellN++;
+     break;
+   case 1: /*  The first cell in the block */
+@@ -315,7 +321,8 @@
+   default:
+     switch((vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_type) {
+     case 0: /*  Not part of a block */
+-      assert(0);
++      Log1(vm, "Invalid? Cell is in a block but block_type is 0");
++      (vm->state).cellN++;
+       break;
+     case 1: /*  Angle block */
+       /* Skip the 'other' angles */
+@@ -331,7 +338,7 @@
+       Log1(vm, "Invalid? Cell block_mode (%d), block_type (%d)",
+               (vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_mode,
+               (vm->state).pgc->cell_playback[(vm->state).cellN - 1].block_type);
+-      assert(0);
++      (vm->state).cellN++;
+     }
+     break;
+   }
+--- a/src/vm/vm.c
++++ b/src/vm/vm.c
+@@ -794,7 +794,10 @@
+       /* BUTTON number:data1 */
+       if(link_values.data1 != 0)
+         vm->state.HL_BTNN_REG = link_values.data1 << 10;
+-      assert(vm->state.cellN > 1);
++      if(vm->state.cellN <= 1) {
++        link_values.command = Exit;
++        break;
++      }
+       vm->state.cellN -= 1;
+       link_values = play_Cell(vm);
+       break;
+@@ -821,7 +824,10 @@
+       /* BUTTON number:data1 */
+       if(link_values.data1 != 0)
+         vm->state.HL_BTNN_REG = link_values.data1 << 10;
+-      assert(vm->state.pgN > 1);
++      if(vm->state.pgN <= 1) {
++        link_values.command = Exit;
++        break;
++      }
+       vm->state.pgN -= 1;
+       link_values = play_PG(vm);
+       break;
+@@ -887,9 +893,11 @@
+         }
+ 
+         vm->state.domain = DVD_DOMAIN_VTSTitle;
+-        if (!ifoOpenNewVTSI(vm, vm->dvd, vm->state.rsm_vtsN))
+-          assert(0);
+-        set_PGCN(vm, vm->state.rsm_pgcN);
++        if (!ifoOpenNewVTSI(vm, vm->dvd, vm->state.rsm_vtsN) ||
++            !set_PGCN(vm, vm->state.rsm_pgcN)) {
++          link_values.command = Exit;
++          break;
++        }
+ 
+         /* These should never be set in SystemSpace and/or MenuSpace */
+         /* vm->state.TTN_REG = rsm_tt; ?? */
+@@ -903,7 +911,6 @@
+           vm->state.HL_BTNN_REG = link_values.data1 << 10;
+ 
+         if(vm->state.rsm_cellN == 0) {
+-          assert(vm->state.cellN); /*  Checking if this ever happens */
+           vm->state.pgN = 1;
+           link_values = play_PG(vm);
+         } else {
+@@ -914,7 +921,6 @@
+           link_values.data2 = vm->state.rsm_blockN >> 16;
+           if(!set_PGN(vm)) {
+             /* Were at the end of the PGC, should not happen for a RSM */
+-            assert(0);
+             link_values.command = LinkTailPGC;
+             link_values.data1 = 0;  /* No button */
+           }
+@@ -923,8 +929,10 @@
+ 
+     case LinkPGCN:
+       /* Link to Program Chain Number:data1 */
+-      if(!set_PGCN(vm, link_values.data1))
+-        assert(0);
++      if(!set_PGCN(vm, link_values.data1)) {
++        link_values.command = Exit;
++        break;
++      }
+       link_values = play_PGC(vm);
+       break;
+ 
+@@ -1010,8 +1018,10 @@
+       /* or the Video Manager domain (VMG) */
+       /* Stop SPRM9 Timer and any GPRM counters */
+       assert(vm->state.domain == DVD_DOMAIN_VMGM || vm->state.domain == DVD_DOMAIN_VTSMenu); /* ?? */
+-      if (!set_FP_PGC(vm))
+-        assert(0);
++      if (!set_FP_PGC(vm)) {
++        link_values.command = Exit;
++        break;
++      }
+       link_values = play_PGC(vm);
+       break;
+ 
+@@ -1025,8 +1035,10 @@
+         break;
+       }
+       vm->state.domain = DVD_DOMAIN_VMGM;
+-      if(!set_MENU(vm, link_values.data1))
+-        assert(0);
++      if(!set_MENU(vm, link_values.data1)) {
++        link_values.command = Exit;
++        break;
++      }
+       link_values = play_PGC(vm);
+       break;
+ 
+@@ -1066,8 +1078,10 @@
+       /* TTN_REG (SPRM4), VTS_TTN_REG (SPRM5), TT_PGCN_REG (SPRM6) are linked, */
+       /* so if one changes, the others must change to match it. */
+       vm->state.TTN_REG     = get_TT(vm, vm->state.vtsN, vm->state.VTS_TTN_REG);
+-      if(!set_MENU(vm, link_values.data3))
+-        assert(0);
++      if(!set_MENU(vm, link_values.data3)) {
++        link_values.command = Exit;
++        break;
++      }
+       link_values = play_PGC(vm);
+       break;
+ 
+@@ -1080,8 +1094,10 @@
+         break;
+       }
+       vm->state.domain = DVD_DOMAIN_VMGM;
+-      if(!set_PGCN(vm, link_values.data1))
+-        assert(0);
++      if(!set_PGCN(vm, link_values.data1)) {
++        link_values.command = Exit;
++        break;
++      }
+       link_values = play_PGC(vm);
+       break;
+ 
+@@ -1105,8 +1121,10 @@
+       }
+       set_RSMinfo(vm, link_values.data2, /* We dont have block info */ 0);
+       vm->state.domain = DVD_DOMAIN_VMGM;
+-      if(!set_MENU(vm, link_values.data1))
+-        assert(0);
++      if(!set_MENU(vm, link_values.data1)) {
++        link_values.command = Exit;
++        break;
++      }
+       link_values = play_PGC(vm);
+       break;
+ 
+@@ -1121,8 +1139,10 @@
+       }
+       set_RSMinfo(vm, link_values.data2, /* We dont have block info */ 0);
+       vm->state.domain = DVD_DOMAIN_VTSMenu;
+-      if(!set_MENU(vm, link_values.data1))
+-        assert(0);
++      if(!set_MENU(vm, link_values.data1)) {
++        link_values.command = Exit;
++        break;
++      }
+       link_values = play_PGC(vm);
+       break;
+ 
+@@ -1137,8 +1157,10 @@
+       }
+       set_RSMinfo(vm, link_values.data2, /* We dont have block info */ 0);
+       vm->state.domain = DVD_DOMAIN_VMGM;
+-      if(!set_PGCN(vm, link_values.data1))
+-        assert(0);
++      if(!set_PGCN(vm, link_values.data1)) {
++        link_values.command = Exit;
++        break;
++      }
+       link_values = play_PGC(vm);
+       break;
+ 
