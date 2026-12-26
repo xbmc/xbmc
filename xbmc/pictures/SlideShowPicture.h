@@ -110,6 +110,7 @@ private:
                            DISPLAY_EFFECT dispEffect = EFFECT_RANDOM,
                            TRANSITION_EFFECT transEffect = FADEIN_FADEOUT);
   void UpdateVertices(float cur_x[4], float cur_y[4], const float new_x[4], const float new_y[4], CDirtyRegionList &dirtyregions);
+  void UpdateDisplayEffect(float progress);
 
   std::unique_ptr<CTexture> m_pImage;
   std::unique_ptr<CTexture> m_gainMap;
@@ -129,9 +130,15 @@ private:
   float m_fPosX;
   float m_fPosY;
   float m_fPosZ;
-  float m_fVelocityX;
-  float m_fVelocityY;
-  float m_fVelocityZ;
+  // display effect: from start to end, zooming around the focus
+  float m_fStartX;
+  float m_fStartY;
+  float m_fStartZ;
+  float m_fEndX;
+  float m_fEndY;
+  float m_fEndZ;
+  float m_fFocusX;
+  float m_fFocusY;
   float m_fZoomAmount;
   float m_fZoomLeft;
   float m_fZoomTop;
@@ -150,6 +157,7 @@ private:
   float m_fTransitionZoom;
   int m_iCounter = 0;
   int m_iTotalFrames;
+  int m_iEffectFrame;
   bool m_bPause;
   bool m_bNoEffect;
   bool m_bFullSize;
