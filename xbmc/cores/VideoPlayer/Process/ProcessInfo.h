@@ -56,6 +56,10 @@ public:
   int GetVideoQueueDataLevel();
   void SetVideoInterlaced(bool interlaced);
   bool GetVideoInterlaced();
+  void SetVideoHwScaling(bool active);
+  //! Display aspect the player forces on the picture, 0 if none
+  void SetVideoForcedAspect(float aspect);
+  float GetVideoForcedAspect();
   virtual EINTERLACEMETHOD GetFallbackDeintMethod();
   virtual void SetSwDeinterlacingMethods();
   void UpdateDeinterlacingMethods(std::list<EINTERLACEMETHOD> &methods);
@@ -162,6 +166,9 @@ protected:
   int m_videoQueueLevel = 0;
   int m_videoQueueDataLevel = 0;
   bool m_videoIsInterlaced;
+  bool m_videoHwScaling{false};
+  // kept across ResetVideoCodecInfo(): the player sets it for every stream
+  float m_videoForcedAspect{0.0f};
   std::list<EINTERLACEMETHOD> m_deintMethods;
   EINTERLACEMETHOD m_deintMethodDefault;
   mutable CCriticalSection m_videoCodecSection;
