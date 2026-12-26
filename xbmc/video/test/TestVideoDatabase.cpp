@@ -398,6 +398,75 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistorySkipsAliasAfterSeparatorConversi
   EXPECT_EQ(1u, plan->skipped);
 }
 
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryFollowsSubstitutionsAfterSpecialPathTranslation)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string alias{Folder(m_root, "New", false)};
+  const std::string series{Folder(alias, "Series", false)};
+  const std::string special{"special://temp/" + URIUtils::GetFileOrFolderName(m_root) + "/"};
+  const std::string translated{Folder(m_root, "Redirect", false)};
+  const std::string local{Folder(m_root, "USB")};
+  File(local, "Movie.mkv");
+  const std::string episode{File(Folder(local, "Series"), "Episode.mkv")};
+  MarkPlayed(source + "Movie.mkv", 1);
+  MarkPlayed(Folder(source, "Series", false) + "Episode.mkv", 2);
+
+  auto& substitutions =
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_pathSubstitutions;
+  substitutions.emplace_back(alias, special + "Redirect/");
+  substitutions.emplace_back(translated, special + "New/");
+  const auto cycle{m_db.PreviewPlaybackHistory(source, alias)};
+  substitutions.back().second = local;
+  CFileItemList items;
+  EXPECT_TRUE(XFILE::CDirectory::GetDirectory(series, items, "", XFILE::DIR_FLAG_BYPASS_CACHE));
+  const auto plan{m_db.PreviewPlaybackHistory(source, alias)};
+  substitutions.insert(substitutions.begin(), {m_root + "Other.mkv", episode});
+  const bool stale{plan && m_db.RestorePlaybackHistory(*plan)};
+  substitutions.erase(substitutions.begin());
+  const bool restored{plan && m_db.RestorePlaybackHistory(*plan)};
+  substitutions.pop_back();
+  substitutions.pop_back();
+
+  ASSERT_EQ(1, items.Size());
+  EXPECT_EQ(series + "Episode.mkv", items[0]->GetPath());
+  EXPECT_TRUE(cycle && cycle->skipped == 2);
+  ASSERT_TRUE(plan);
+  EXPECT_EQ(2u, plan->matches.size());
+  EXPECT_FALSE(stale);
+  EXPECT_TRUE(restored);
+  EXPECT_EQ(1, m_db.GetPlayCount(alias + "Movie.mkv"));
+  EXPECT_EQ(2, m_db.GetPlayCount(items[0]->GetPath()));
+}
+
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryChecksEachSubstitutedFile)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string alias{Folder(m_root, "New", false)};
+  const std::string local{Folder(m_root, "USB")};
+  const std::string movie{File(local, "Movie.mkv")};
+  const std::string other{m_root + "Other.mkv"};
+  File(local, "Visible.mkv");
+  MarkPlayed(source + "Movie.mkv", 1);
+  MarkPlayed(source + "Visible.mkv", 2);
+
+  auto& substitutions =
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_pathSubstitutions;
+  substitutions.emplace_back(other, movie);
+  substitutions.emplace_back(alias, local);
+  CFileItemList items;
+  EXPECT_TRUE(XFILE::CDirectory::GetDirectory(alias, items, "", XFILE::DIR_FLAG_BYPASS_CACHE));
+  const auto plan{m_db.PreviewPlaybackHistory(source, alias)};
+  substitutions.pop_back();
+  substitutions.pop_back();
+
+  EXPECT_TRUE(items.Contains(other));
+  EXPECT_TRUE(items.Contains(alias + "Visible.mkv"));
+  ASSERT_TRUE(plan);
+  EXPECT_EQ(1u, plan->skipped);
+  EXPECT_EQ(1u, plan->matches.size());
+  EXPECT_TRUE(plan->matches.contains(alias + "Visible.mkv"));
+}
+
 TEST_F(TestVideoDatabase, RestorePlaybackHistoryBeyondWindowsMaxPath)
 {
   const std::string source{Folder(m_root, "Old", false)};

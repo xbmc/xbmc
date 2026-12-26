@@ -85,25 +85,24 @@ public:
       if (name.empty() || name == "." || name == "..")
         return false;
 
-      auto [it, inserted] = m_entries.try_emplace(folder);
-      if (inserted)
-      {
-        // Files normalizes the substituted path before reversing the first matching alias.
-        const std::string substituted{URIUtils::SubstitutePath(folder)};
-        const std::string opened{substituted == folder ? folder : CURL{substituted}.Get()};
-        if (opened != folder &&
-            URIUtils::AppendSlash(URIUtils::SubstitutePath(opened, true)) != folder)
-          return false;
+      auto [it, inserted] = m_directories.try_emplace(folder);
+      auto& directory{it->second};
+      if (inserted && !Load(folder, directory, cancelled))
+        return false;
 
-        const std::string path{CSpecialProtocol::TranslatePath(opened)};
-        if (CVideoDatabase::IsPlaybackHistoryFolder(path) &&
-            !List(URIUtils::AppendSlash(path), it->second, cancelled))
+      const auto found{directory.entries.find(name)};
+      if (found == directory.entries.end())
+        return false;
+
+      // Files reverses each item separately. A file-specific alias can win over its folder.
+      for (const auto& [shown, opened] : directory.substitutions)
+      {
+        const std::string item{found->second ? found->first + "/" : found->first};
+        if (URIUtils::SubstitutePath(URIUtils::AddFileToFolder(opened, item), true) !=
+            URIUtils::AddFileToFolder(shown, item))
           return false;
       }
 
-      const auto found{it->second.find(name)};
-      if (found == it->second.end())
-        return false;
       if (end == std::string_view::npos)
       {
         if (found->second)
@@ -125,6 +124,42 @@ public:
 
 private:
   using Entries = std::map<std::string, bool, std::less<>>;
+
+  struct Directory
+  {
+    Entries entries;
+    std::vector<std::pair<std::string, std::string>> substitutions;
+  };
+
+  static bool Load(std::string folder, Directory& directory, const std::function<bool()>& cancelled)
+  {
+    // A special:// listing opens the translated folder through CDirectory again.
+    // Bound the chain because substitutions can lead back to the same special path.
+    constexpr int MAX_SUBSTITUTIONS{8};
+    for (int i = 0; i < MAX_SUBSTITUTIONS; ++i)
+    {
+      const std::string substituted{URIUtils::SubstitutePath(folder)};
+      if (substituted == folder)
+        return List(folder, directory.entries, cancelled);
+
+      const std::string opened{CURL{substituted}.Get()};
+      if (opened != folder)
+      {
+        if (URIUtils::AppendSlash(URIUtils::SubstitutePath(opened, true)) != folder)
+          return false;
+        directory.substitutions.emplace_back(folder, opened);
+      }
+
+      const bool special{URIUtils::IsSpecial(opened)};
+      folder = special ? CSpecialProtocol::TranslatePath(opened) : opened;
+      if (!CVideoDatabase::IsPlaybackHistoryFolder(folder))
+        return false;
+      URIUtils::AddSlashAtEnd(folder);
+      if (!special)
+        return List(folder, directory.entries, cancelled);
+    }
+    return false;
+  }
 
   // Skip symbolic links and Windows junctions because they can lead outside the selected folder.
   // A missing name is a skip. An incomplete listing must abort the whole operation.
@@ -188,7 +223,7 @@ private:
   }
 
   const std::string m_root;
-  std::map<std::string, Entries> m_entries;
+  std::map<std::string, Directory> m_directories;
 };
 } // unnamed namespace
 
