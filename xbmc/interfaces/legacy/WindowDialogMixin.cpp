@@ -8,6 +8,7 @@
 
 #include "WindowDialogMixin.h"
 
+#include "LanguageHook.h"
 #include "ServiceBroker.h"
 #include "WindowInterceptor.h"
 #include "guilib/GUIComponent.h"
@@ -23,20 +24,36 @@ namespace XBMCAddon
     void WindowDialogMixin::show()
     {
       XBMC_TRACE;
-      CServiceBroker::GetAppMessenger()->SendMsg(TMSG_GUI_PYTHON_DIALOG, HACK_CUSTOM_ACTION_OPENING,
-                                                 0, static_cast<void*>(w->window->get()));
+      ++m_showCount;
+      SendAction(HACK_CUSTOM_ACTION_OPENING);
     }
 
     void WindowDialogMixin::close()
     {
       XBMC_TRACE;
-      w->bModal = false;
-      w->PulseActionEvent();
+      const unsigned int showCount = m_showCount;
+      SendAction(HACK_CUSTOM_ACTION_CLOSING);
 
-      CServiceBroker::GetAppMessenger()->SendMsg(TMSG_GUI_PYTHON_DIALOG, HACK_CUSTOM_ACTION_CLOSING,
-                                                 0, static_cast<void*>(w->window->get()));
-
+      // Don't end a doModal() that another thread has started in the meantime
+      if (m_showCount == showCount)
+      {
+        w->bModal = false;
+        w->PulseActionEvent();
+      }
       w->iOldWindowId = 0;
+    }
+
+    void WindowDialogMixin::SendAction(int actionId)
+    {
+      CServiceBroker::GetAppMessenger()->PostMsg(TMSG_GUI_PYTHON_DIALOG, actionId, 0,
+                                                 static_cast<void*>(w->window->get()));
+
+      // Processed after the action, as both messages use the same queue. If an onload or onunload
+      // action opens another dialog, that dialog's message loop already processes it, so show() and
+      // close() don't wait until the other dialog is closed.
+      static KODI::MESSAGING::ThreadMessageCallback noop{[](void*) {}, nullptr};
+      DelayedCallGuard dcguard(w->GetLanguageHook());
+      CServiceBroker::GetAppMessenger()->SendMsg(TMSG_CALLBACK, -1, -1, &noop);
     }
 
     bool WindowDialogMixin::IsDialogRunning() const { XBMC_TRACE; return w->window->isActive(); }
