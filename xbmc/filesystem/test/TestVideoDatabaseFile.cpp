@@ -82,6 +82,18 @@ protected:
     return idFile;
   }
 
+  //! A movie that exists on disc
+  void AddMovie()
+  {
+    CFileItem movie{NewFile("MovieNoVersion.mkv"), false};
+    CVideoInfoTag tag;
+    tag.m_strTitle = "Movie 2";
+    tag.m_strFileNameAndPath = movie.GetDynPath();
+    tag.m_strPath = m_root;
+    m_idMovie = m_db.SetDetailsForMovie(tag, KODI::ART::Artwork{});
+    EXPECT_GT(m_idMovie, 0);
+  }
+
   const std::string m_root{CSpecialProtocol::TranslatePath("special://temp/VideoDatabaseFile/")};
   CVideoDatabase m_db;
   bool m_initialisedDatabases{false};
@@ -89,15 +101,60 @@ protected:
 };
 } // namespace
 
-// The path of a version ends in its file id, not the movie's id
-TEST_F(TestVideoDatabaseFile, VersionPathFindsItsOwnFile)
+TEST_F(TestVideoDatabaseFile, VersionPathWithAssetType)
 {
   const int idFile{AddMovieWithVersion()};
   ASSERT_GT(idFile, 0);
 
-  const std::string path{"videodb://movies/titles/" + std::to_string(m_idMovie) + "/-2/" +
-                         std::to_string(idFile) + "?assetType=-2"};
-  EXPECT_TRUE(XFILE::CFile::Exists(path, false));
+  const std::string videoDbUrl{"videodb://movies/titles/" + std::to_string(m_idMovie) + "/1/" +
+                               std::to_string(idFile) + "?assetType=1"};
+  EXPECT_TRUE(XFILE::CFile::Exists(videoDbUrl, false)) << "url: " << videoDbUrl;
+}
+
+TEST_F(TestVideoDatabaseFile, VersionPath)
+{
+  const int idFile{AddMovieWithVersion()};
+  ASSERT_GT(idFile, 0);
+
+  const std::string videoDbUrl{"videodb://movies/titles/" + std::to_string(m_idMovie) + "/1/" +
+                               std::to_string(idFile)};
+  EXPECT_TRUE(XFILE::CFile::Exists(videoDbUrl, false)) << "url: " << videoDbUrl;
+}
+
+TEST_F(TestVideoDatabaseFile, NonExistentMovie)
+{
+  const int idFile{AddMovieWithVersion()};
+  ASSERT_GT(idFile, 0);
+
+  const std::string videoDbUrl{"videodb://movies/titles/" + std::to_string(m_idMovie)};
+  EXPECT_FALSE(XFILE::CFile::Exists(videoDbUrl, false)) << "url: " << videoDbUrl;
+}
+
+TEST_F(TestVideoDatabaseFile, MovieNoVersion)
+{
+  AddMovie();
+  ASSERT_GT(m_idMovie, 0);
+
+  const std::string videoDbUrl{"videodb://movies/titles/" + std::to_string(m_idMovie)};
+  EXPECT_TRUE(XFILE::CFile::Exists(videoDbUrl, false)) << "url: " << videoDbUrl;
+}
+
+TEST_F(TestVideoDatabaseFile, InvalidMovieUrl)
+{
+  AddMovie();
+  ASSERT_GT(m_idMovie, 0);
+
+  std::string videoDbUrl{"videodb://movies/titles/" + std::to_string(m_idMovie) + "-folder.jpg"};
+  EXPECT_FALSE(XFILE::CFile::Exists(videoDbUrl, false)) << "url: " << videoDbUrl;
+
+  videoDbUrl = "videodb://movies/titles/" + std::to_string(m_idMovie) + "-folder.jpg/-2/";
+  EXPECT_FALSE(XFILE::CFile::Exists(videoDbUrl, false)) << "url: " << videoDbUrl;
+
+  videoDbUrl = "videodb://movies/titles/" + std::to_string(m_idMovie) + "/folder.jpg";
+  EXPECT_FALSE(XFILE::CFile::Exists(videoDbUrl, false)) << "url: " << videoDbUrl;
+
+  videoDbUrl = "videodb://movies/titles/folder.jpg";
+  EXPECT_FALSE(XFILE::CFile::Exists(videoDbUrl, false)) << "url: " << videoDbUrl;
 }
 
 // A library listing is not kept in the directory cache

@@ -4329,7 +4329,7 @@ std::vector<DiscPlaylist> CVideoDatabase::GetPlaylistsByPath(const std::string& 
 }
 
 //********************************************************************************************************************************
-void CVideoDatabase::GetFilePathById(int idMovie, std::string& filePath, VideoDbContentType iType)
+void CVideoDatabase::GetFilePathById(int idMedia, std::string& filePath, VideoDbContentType type)
 {
   try
   {
@@ -4338,34 +4338,65 @@ void CVideoDatabase::GetFilePathById(int idMovie, std::string& filePath, VideoDb
     if (nullptr == m_pDS)
       return;
 
-    if (idMovie < 0) return ;
+    if (idMedia < 0)
+      return;
 
     std::string strSQL;
-    if (iType == VideoDbContentType::MOVIES)
-      strSQL=PrepareSQL("SELECT path.strPath, files.strFileName FROM path INNER JOIN files ON path.idPath=files.idPath INNER JOIN movie ON files.idFile=movie.idFile WHERE movie.idMovie=%i ORDER BY strFilename", idMovie );
-    if (iType == VideoDbContentType::EPISODES)
-      strSQL=PrepareSQL("SELECT path.strPath, files.strFileName FROM path INNER JOIN files ON path.idPath=files.idPath INNER JOIN episode ON files.idFile=episode.idFile WHERE episode.idEpisode=%i ORDER BY strFilename", idMovie );
-    if (iType == VideoDbContentType::TVSHOWS)
-      strSQL=PrepareSQL("SELECT path.strPath FROM path INNER JOIN tvshowlinkpath ON path.idPath=tvshowlinkpath.idPath WHERE tvshowlinkpath.idShow=%i", idMovie );
-    if (iType == VideoDbContentType::MUSICVIDEOS)
-      strSQL=PrepareSQL("SELECT path.strPath, files.strFileName FROM path INNER JOIN files ON path.idPath=files.idPath INNER JOIN musicvideo ON files.idFile=musicvideo.idFile WHERE musicvideo.idMVideo=%i ORDER BY strFilename", idMovie );
+    switch (type)
+    {
+      case VideoDbContentType::MOVIES:
+        strSQL = PrepareSQL("SELECT path.strPath, files.strFileName "
+                            "FROM path "
+                            "  INNER JOIN files ON path.idPath=files.idPath "
+                            "  INNER JOIN movie ON files.idFile=movie.idFile "
+                            "WHERE movie.idMovie=%i ORDER BY strFilename",
+                            idMedia);
+        break;
+      case VideoDbContentType::EPISODES:
+        strSQL = PrepareSQL("SELECT path.strPath, files.strFileName "
+                            "FROM path "
+                            "  INNER JOIN files ON path.idPath=files.idPath "
+                            "  INNER JOIN episode ON files.idFile=episode.idFile "
+                            "WHERE episode.idEpisode=%i ORDER BY strFilename",
+                            idMedia);
+        break;
+      case VideoDbContentType::TVSHOWS:
+        strSQL = PrepareSQL("SELECT path.strPath "
+                            "FROM path "
+                            "  INNER JOIN tvshowlinkpath ON path.idPath=tvshowlinkpath.idPath "
+                            "WHERE tvshowlinkpath.idShow=%i",
+                            idMedia);
+        break;
+      case VideoDbContentType::MUSICVIDEOS:
+        strSQL = PrepareSQL("SELECT path.strPath, files.strFileName "
+                            "FROM path "
+                            "  INNER JOIN files ON path.idPath=files.idPath "
+                            "  INNER JOIN musicvideo ON files.idFile=musicvideo.idFile "
+                            "WHERE musicvideo.idMVideo=%i ORDER BY strFilename",
+                            idMedia);
+        break;
+      default:
+        return;
+    }
 
     m_pDS->query( strSQL );
     if (!m_pDS->eof())
     {
-      if (iType != VideoDbContentType::TVSHOWS)
+      if (type != VideoDbContentType::TVSHOWS)
       {
         std::string fileName = m_pDS->fv("files.strFilename").get_asString();
         ConstructPath(filePath,m_pDS->fv("path.strPath").get_asString(),fileName);
       }
       else
+      {
         filePath = m_pDS->fv("path.strPath").get_asString();
+      }
     }
     m_pDS->close();
   }
   catch (...)
   {
-    CLog::LogF(LOGERROR, "failed");
+    CLog::LogF(LOGERROR, "failed for idMedia={} content={}", idMedia, type);
   }
 }
 
@@ -9479,7 +9510,10 @@ bool CVideoDatabase::GetMoviesByWhere(
               itemUrl.AppendPath(std::to_string(movie.m_iFileId));
               // for recognition by IsVideoAssetFile()
               //! @todo figure out a more efficient and robust way
-              itemUrl.AddOption("assetType", static_cast<int>(VideoAssetType::VERSION));
+              //! This makes versions look as if a virtual versions folder was navigated into.
+              //! Default version excluded so that refresh and other manage options remain enabled.
+              if (!movie.IsDefaultVideoVersion())
+                itemUrl.AddOption("assetType", static_cast<int>(VideoAssetType::VERSION));
               //! @todo reset hasvideoversions/hasvideoextras or not? have to let the implementation
               //! mature to decide.
             }
