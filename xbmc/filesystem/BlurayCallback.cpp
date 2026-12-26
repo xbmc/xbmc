@@ -114,6 +114,9 @@ BD_FILE_H * CBlurayCallback::file_open(void *handle, const char *rel_path)
   }
 
   std::string strFilename = URIUtils::AddFileToFolder(*strBasePath, strRelPath);
+  // See CM2TSParser::GetStreamsFromFile()
+  if (URIUtils::HasExtension(strFilename, ".fmts") && !CFile::Exists(strFilename))
+    strFilename = URIUtils::ReplaceExtension(strFilename, ".m2ts");
 
   BD_FILE_H *file = new BD_FILE_H;
 

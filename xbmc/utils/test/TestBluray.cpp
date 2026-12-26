@@ -7,16 +7,21 @@
  */
 
 #include "URL.h"
+#include "filesystem/Directory.h"
+#include "filesystem/File.h"
+#include "filesystem/SpecialProtocol.h"
 #include "filesystem/bluray/BitReader.h"
 #include "filesystem/bluray/M2TSParser.h"
 #include "filesystem/bluray/MPLSParser.h"
 #include "filesystem/bluray/PlaylistStructure.h"
 #include "test/TestUtils.h"
+#include "utils/URIUtils.h"
 
 #include <chrono>
 #include <limits>
 #include <map>
 #include <ranges>
+#include <string>
 
 #include <gtest/gtest.h>
 
@@ -147,4 +152,36 @@ TEST(TestM2TSParser, General)
     const auto subtitleStreams{XFILE::CM2TSParser::GetSubtitleStreams(streams)};
     EXPECT_EQ(subtitleStreams.size(), 4);
   }
+}
+
+TEST(TestM2TSParser, FmtsClipIsReadFromItsFmtsFile)
+{
+  const std::string disc{CSpecialProtocol::TranslatePath("special://temp/TestM2TSParser/Fmts/")};
+  XFILE::CDirectory::RemoveRecursive(disc);
+  const std::string stream{URIUtils::AddFileToFolder(disc, "BDMV", "STREAM")};
+  ASSERT_TRUE(XFILE::CDirectory::Create(URIUtils::AddFileToFolder(disc, "BDMV")));
+  ASSERT_TRUE(XFILE::CDirectory::Create(stream));
+  ASSERT_TRUE(
+      XFILE::CFile::Copy(XBMC_REF_FILE_PATH("xbmc/utils/test/data/bluray/BDMV/STREAM/00001.m2ts"),
+                         URIUtils::AddFileToFolder(stream, "00001.fmts")));
+  {
+    // Empty, so it gives no streams
+    XFILE::CFile file;
+    ASSERT_TRUE(file.OpenForWrite(URIUtils::AddFileToFolder(stream, "00001.m2ts"), true));
+  }
+
+  XFILE::StreamMap streams;
+  const bool found{XFILE::CM2TSParser::GetStreamsFromFile(disc, 1, "FMTS", streams)};
+  XFILE::CDirectory::RemoveRecursive(disc);
+
+  EXPECT_TRUE(found);
+  EXPECT_FALSE(streams.empty());
+}
+
+TEST(TestM2TSParser, FmtsClipWithoutAnFmtsFileIsReadFromItsM2tsFile)
+{
+  XFILE::StreamMap streams;
+  EXPECT_TRUE(XFILE::CM2TSParser::GetStreamsFromFile(
+      XBMC_REF_FILE_PATH("xbmc/utils/test/data/bluray/"), 1, "FMTS", streams));
+  EXPECT_FALSE(streams.empty());
 }
