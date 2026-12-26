@@ -1246,6 +1246,39 @@ namespace XBMCAddon
 #ifdef DOXYGEN_SHOULD_USE_THIS
       ///
       /// \ingroup python_xbmcgui_listitem
+      /// @brief \python_func{ setExternalAudio(audioFiles) }
+      /// Sets external audio for this listitem: files Kodi plays with its video
+      /// as more audio streams, such as another version's soundtrack in another
+      /// language. Kodi finds those beside a local video by itself; these may be
+      /// anywhere, internet streams included.
+      ///
+      /// @param audioFiles list with path to audio files
+      ///
+      /// @note Kodi reads them alongside the video when it demuxes the video
+      /// itself, not when an inputstream add-on plays it. Each file keeps its
+      /// own timestamps, so its audio must start where the video does.
+      ///
+      ///
+      ///-----------------------------------------------------------------------
+      ///
+      /// **Example:**
+      /// ~~~~~~~~~~~~~{.py}
+      /// ...
+      /// listitem.setExternalAudio(['http://example.com/episode.castellano.mka'])
+      /// ...
+      /// ~~~~~~~~~~~~~
+      ///
+      ///-----------------------------------------------------------------------
+      /// @python_v23 New function added.
+      ///
+      setExternalAudio(...);
+#else
+      void setExternalAudio(const std::vector<String>& audioFiles);
+#endif
+
+#ifdef DOXYGEN_SHOULD_USE_THIS
+      ///
+      /// \ingroup python_xbmcgui_listitem
       /// @brief \python_func{ getPath() }
       /// Returns the path of this listitem.
       ///
