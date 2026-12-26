@@ -781,7 +781,14 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
     // use forced aspect if any
     if (m_fForcedAspectRatio != 0.0f)
     {
-      m_picture.iDisplayWidth = (int) (m_picture.iDisplayHeight * m_fForcedAspectRatio);
+      // Avoid introducing a one-pixel resize when the container aspect implies square pixels.
+      const float width = m_picture.iDisplayHeight * m_fForcedAspectRatio;
+      if (m_picture.iDisplayHeight == m_picture.iHeight &&
+          MathUtils::FloatEquals(width, static_cast<float>(m_picture.iWidth), 0.5f))
+        m_picture.iDisplayWidth = m_picture.iWidth;
+      else
+        m_picture.iDisplayWidth = static_cast<unsigned int>(width);
+
       if (m_picture.iDisplayWidth > m_picture.iWidth)
       {
         m_picture.iDisplayWidth =  m_picture.iWidth;
