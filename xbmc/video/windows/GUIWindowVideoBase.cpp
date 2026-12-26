@@ -498,16 +498,9 @@ CGUIWindowVideoBase::ShowInfoResult CGUIWindowVideoBase::ShowInfo(
     movieDetails = *item->GetVideoInfoTag();
   }
 
-  const auto settings{CServiceBroker::GetSettingsComponent()->GetSettings()};
-  const bool flattenedDefaultVersion{
-      item->GetVideoInfoTag()->IsDefaultVideoVersion() &&
-      settings->GetBool(CSettings::SETTING_VIDEOLIBRARY_FLATTENVERSIONS)};
-
   // @todo add support to refresh movie version information
-  pDlgInfo->EnableItemRefresh((info != nullptr && info->Content() != ContentType::NONE &&
-                               (flattenedDefaultVersion || !VIDEO::IsVideoAssetFile(*item))) ||
-                              item->GetVideoContentType() == VideoDbContentType::MOVIE_SETS);
-
+  pDlgInfo->SetHasScraper(info != nullptr && info->Content() != ContentType::NONE);
+  
   bool needsRefresh = false;
   // changes made in the dialog before a refresh, which may fail or not run at all
   bool hasChanges = false;

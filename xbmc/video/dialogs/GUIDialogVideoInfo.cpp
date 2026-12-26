@@ -167,7 +167,10 @@ bool CGUIDialogVideoInfo::OnMessage(CGUIMessage& message)
       else if (iControl == CONTROL_BTN_MANAGE_VIDEO_VERSIONS)
       {
         if (OnManageVideoVersions())
+        {
           m_hasUpdatedItems = true;
+          Update();
+        }
       }
       else if (iControl == CONTROL_BTN_MANAGE_VIDEO_EXTRAS)
       {
@@ -285,8 +288,6 @@ void CGUIDialogVideoInfo::OnInitWindow()
       CServiceBroker::GetSettingsComponent()->GetProfileManager();
   const bool userCanWrite =
       profileManager->GetCurrentProfile().canWriteDatabases() || g_passwordManager.bMasterUser;
-
-  CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_REFRESH, m_refreshEnabled && userCanWrite);
 
   if (userCanWrite)
     CONTROL_ENABLE_ON_CONDITION(
@@ -579,6 +580,21 @@ void CGUIDialogVideoInfo::Update()
     CGUIMessage reload(GUI_MSG_NOTIFY_ALL, 0, 0, GUI_MSG_REFRESH_THUMBS, 0, m_movieItem);
     CServiceBroker::GetGUI()->GetWindowManager().SendMessage(reload);
   }
+
+  const auto settings{CServiceBroker::GetSettingsComponent()->GetSettings()};
+  const bool flattenedDefaultVersion{
+      m_movieItem->GetVideoInfoTag()->IsDefaultVideoVersion() &&
+      settings->GetBool(CSettings::SETTING_VIDEOLIBRARY_FLATTENVERSIONS)};
+
+  const std::shared_ptr<CProfileManager> profileManager =
+      CServiceBroker::GetSettingsComponent()->GetProfileManager();
+  const bool userCanWrite =
+      profileManager->GetCurrentProfile().canWriteDatabases() || g_passwordManager.bMasterUser;
+
+  const bool enableRefresh{
+      (m_hasScraper && (flattenedDefaultVersion || !VIDEO::IsVideoAssetFile(*m_movieItem))) ||
+      m_movieItem->GetVideoContentType() == VideoDbContentType::MOVIE_SETS};
+  CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_REFRESH, enableRefresh && userCanWrite);
 }
 
 bool CGUIDialogVideoInfo::NeedRefresh() const
@@ -2087,4 +2103,5 @@ bool CGUIDialogVideoInfo::OnManageVideoExtras()
 void CGUIDialogVideoInfo::ManageVideoVersions(const std::shared_ptr<CFileItem>& item)
 {
   CGUIDialogVideoManagerVersions::ManageVideoVersions(item);
+
 }
