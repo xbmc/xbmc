@@ -614,6 +614,7 @@ protected:
   CProcessInfo& m_processInfo;
 
   static CCapabilities m_capFormats;
+  static bool m_nvdecDriver;
 
 private:
   struct AVBufferRefDeleter

@@ -11,6 +11,7 @@
 #include "DVDVideoCodec.h"
 #include "ServiceBroker.h"
 #include "cores/VideoPlayer/DVDCodecs/DVDFactoryCodec.h"
+#include "cores/VideoPlayer/DVDStreamInfo.h"
 #include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "cores/VideoPlayer/Process/ProcessInfo.h"
 #include "settings/Settings.h"
@@ -23,6 +24,7 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#include <algorithm>
 #include <array>
 #include <mutex>
 #include <optional>
@@ -32,6 +34,7 @@
 #include <va/va_drmcommon.h>
 
 extern "C" {
+#include <libavcodec/avcodec.h>
 #include <libavfilter/buffersink.h>
 #include <libavfilter/buffersrc.h>
 #include <libavutil/avutil.h>
@@ -478,6 +481,7 @@ bool CVideoSurfaces::HasRefs()
 
 CCapabilities CDecoder::m_capFormats;
 IVaapiWinSystem* CDecoder::m_pWinSystem = nullptr;
+bool CDecoder::m_nvdecDriver = false;
 
 //-----------------------------------------------------------------------------
 // CCapabilities
@@ -1383,8 +1387,37 @@ void CDecoder::ReturnRenderPicture(CVaapiRenderPicture *renderPic)
   m_vaapiOutput.m_dataPort.SendOutMessage(COutputDataProtocol::RETURNPIC, &renderPic, sizeof(renderPic));
 }
 
+namespace
+{
+bool HasCudaHwConfig(AVCodecID codecId)
+{
+  const AVCodec* codec = avcodec_find_decoder(codecId);
+  const AVCodecHWConfig* config = nullptr;
+  for (int n = 0; codec && (config = avcodec_get_hw_config(codec, n)); n++)
+  {
+    if (config->pix_fmt == AV_PIX_FMT_CUDA)
+      return true;
+  }
+  return false;
+}
+} // namespace
+
 IHardwareDecoder* CDecoder::Create(CDVDStreamInfo &hint, CProcessInfo &processInfo, AVPixelFormat fmt)
 {
+  // nvidia-vaapi-driver decodes with NVDEC, which Kodi then uses directly
+  if (fmt == AV_PIX_FMT_VAAPI && m_nvdecDriver &&
+      CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_VIDEOPLAYER_USENVDEC) &&
+      HasCudaHwConfig(hint.codec))
+  {
+    const auto hwaccels = CDVDFactoryCodec::GetHWAccels();
+    if (std::ranges::find(hwaccels, "nvdec") != hwaccels.end())
+    {
+      CLog::Log(LOGDEBUG, "VAAPI - skipping nvidia-vaapi-driver, NVDEC is enabled");
+      return nullptr;
+    }
+  }
+
   // https://github.com/FFmpeg/FFmpeg/blob/56450a0ee4fdda160f4039fc2ae33edfd27765c9/doc/APIchanges#L18-L26
   if (fmt == AV_PIX_FMT_VAAPI &&
       CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(SETTING_VIDEOPLAYER_USEVAAPI))
@@ -1400,6 +1433,9 @@ void CDecoder::Register(IVaapiWinSystem* winSystem, bool /*deepColor*/)
   CVaapiConfig config;
   if (!CVAAPIContext::EnsureContext(&config.context, nullptr))
     return;
+
+  const char* vendor = vaQueryVendorString(config.context->GetDisplay());
+  m_nvdecDriver = vendor && StringUtils::StartsWith(vendor, "VA-API NVDEC driver");
 
   CDVDFactoryCodec::RegisterHWAccel("vaapi", CDecoder::Create);
   config.context->Release(nullptr);
