@@ -183,8 +183,6 @@ CDVDInputStream::UpdateState CDVDInputStream::UpdateItemFromPlaylistDetails(
   ProcessMenuPlaylists(playedPlaylists, mainTitlePlayed);
 
   // Decide if main title ever played
-  // 5 minutes was chosen to exclude short menu clips and trailers/warnings etc.
-  static constexpr std::chrono::minutes MIN_PLAYLIST_DURATION{5min};
   if (mainTitlePlayed)
   {
     mainTitlePlayed = [&playedPlaylists]

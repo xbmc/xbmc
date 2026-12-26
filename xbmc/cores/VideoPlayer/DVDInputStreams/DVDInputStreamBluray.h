@@ -140,6 +140,24 @@ public:
    */
   bool IsDefaultStream(int pid) const;
 
+  /*!
+   * \brief Check whether the playlist being played presents a stream, ie. whether the stream
+   *        number table of any of its play items lists it.
+   * \param pid The packet identifier of the stream
+   * \return False for an audio or subtitle stream the playlist does not present, true otherwise
+   */
+  bool IsPresentedStream(int pid) const;
+
+  /*!
+   * \brief Check whether a playlist presents a stream (see IsPresentedStream(int)). A playlist
+   *        whose longest play item has no stream number table presents every stream its clip
+   *        carries.
+   * \param title The playlist
+   * \param pid The packet identifier of the stream
+   * \return False for an audio or subtitle stream the playlist does not present, true otherwise
+   */
+  static bool IsPresentedStream(const BLURAY_TITLE_INFO& title, int pid);
+
   void OverlayCallback(const BD_OVERLAY * const);
 #ifdef HAVE_LIBBLURAY_BDJ
   void OverlayCallbackARGB(const struct bd_argb_overlay_s * const);
@@ -176,6 +194,12 @@ protected:
   uint32_t m_angle = 0;
   bool m_menu = false;
   bool m_isInMainMenu = false;
+  //! The loaded menu is a pop-up menu. libbluray reports this only when it changes, also across
+  //! playlists.
+  bool m_popupMenu = false;
+  //! The playlist counts as a menu in any title: it has shown an HDMV menu other than its pop-up,
+  //! and the disc hadn't so far played a possible main title without any menu
+  bool m_menuPlaylist = false;
   bool m_hasOverlay = false;
   bool m_navmode = false;
   int m_dispTimeBeforeRead = 0;
@@ -239,6 +263,10 @@ protected:
      * \return True if the clip carries the stream, false otherwise
      */
     bool GetClipStreamLanguage(int pid, std::string& language) const;
+    //! Count the playlist as a menu, as it shows a menu other than its pop-up, unless the disc has
+    //! so far played a possible main title and no menu
+    void MarkMenuPlaylist();
+
     std::unique_ptr<CDVDInputStreamFile> m_pstream;
     std::string m_rootPath;
 
