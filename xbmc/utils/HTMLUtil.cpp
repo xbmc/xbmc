@@ -184,13 +184,11 @@ static const HTMLMapping mappings[] =
 void CHTMLUtil::ConvertHTMLToW(const std::wstring& strHTML, std::wstring& strStripped)
 {
   //! @todo STRING_CLEANUP
-  if (strHTML.empty())
-  {
-    strStripped.clear();
-    return ;
-  }
-  size_t iPos = 0;
   strStripped = strHTML;
+  if (strHTML.find(L'&') == std::wstring::npos)
+    return;
+
+  size_t iPos = 0;
   while (mappings[iPos].html)
   {
     StringUtils::Replace(strStripped, mappings[iPos].html,std::wstring(1, mappings[iPos].w));

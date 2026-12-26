@@ -34,3 +34,14 @@ TEST(TestHTMLUtil, ConvertHTMLToW)
   HTML::CHTMLUtil::ConvertHTMLToW(inw, varstrw);
   EXPECT_STREQ(refstrw.c_str(), varstrw.c_str());
 }
+
+TEST(TestHTMLUtil, ConvertHTMLToWPlainTextAndEmpty)
+{
+  std::wstring out{L"sentinel"};
+  HTML::CHTMLUtil::ConvertHTMLToW(L"", out);
+  EXPECT_TRUE(out.empty());
+
+  const std::wstring plain{L"Plain subtitle text without entities."};
+  HTML::CHTMLUtil::ConvertHTMLToW(plain, out);
+  EXPECT_EQ(plain, out);
+}
