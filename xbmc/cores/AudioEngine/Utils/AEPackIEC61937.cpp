@@ -16,10 +16,24 @@
 #define IEC61937_PREAMBLE1  0xF872
 #define IEC61937_PREAMBLE2  0x4E1F
 
-inline void SwapEndian(uint16_t *dst, uint16_t *src, unsigned int size)
+inline unsigned int SwapEndian(uint8_t* dst, const uint8_t* src, unsigned int size)
 {
-  for (unsigned int i = 0; i < size; ++i, ++dst, ++src)
-    *dst = ((*src & 0xFF00) >> 8) | ((*src & 0x00FF) << 8);
+  const unsigned int even = size & ~1u;
+  for (unsigned int i = 0; i < even; i += 2)
+  {
+    uint16_t word;
+    memcpy(&word, src + i, sizeof(word));
+    word = static_cast<uint16_t>((word >> 8) | (word << 8));
+    memcpy(dst + i, &word, sizeof(word));
+  }
+
+  if (size & 0x1)
+  {
+    dst[even + 1] = src[even];
+    dst[even] = 0;
+    ++size;
+  }
+  return size;
 }
 
 int CAEPackIEC61937::PackAC3(uint8_t *data, unsigned int size, uint8_t *dest)
@@ -38,11 +52,10 @@ int CAEPackIEC61937::PackAC3(uint8_t *data, unsigned int size, uint8_t *dest)
     memcpy(packet->m_data, data, size);
 #else
 
-  int bitstream_mode  = data[5] & 0x7;
+  int bitstream_mode = size > 5 ? data[5] & 0x7 : 0;
   packet->m_type      = IEC61937_TYPE_AC3 | (bitstream_mode << 8);
 
-  size += size & 0x1;
-  SwapEndian((uint16_t*)packet->m_data, (uint16_t*)data, size >> 1);
+  size = SwapEndian(packet->m_data, data, size);
 #endif
 
   memset(packet->m_data + size, 0, OUT_FRAMESTOBYTES(AC3_FRAME_SIZE) - IEC61937_DATA_OFFSET - size);
@@ -65,8 +78,7 @@ int CAEPackIEC61937::PackEAC3(uint8_t *data, unsigned int size, uint8_t *dest)
   else
     memcpy(packet->m_data, data, size);
 #else
-  size += size & 0x1;
-  SwapEndian((uint16_t*)packet->m_data, (uint16_t*)data, size >> 1);
+  size = SwapEndian(packet->m_data, data, size);
 #endif
 
   memset(packet->m_data + size, 0, OUT_FRAMESTOBYTES(EAC3_FRAME_SIZE) - IEC61937_DATA_OFFSET - size);
@@ -106,8 +118,7 @@ int CAEPackIEC61937::PackTrueHD(const uint8_t* data, unsigned int size, uint8_t*
   else
     memcpy(packet->m_data, data, size);
 #else
-  size += size & 0x1;
-  SwapEndian((uint16_t*)packet->m_data, (uint16_t*)data, size >> 1);
+  size = SwapEndian(packet->m_data, data, size);
 #endif
 
   memset(packet->m_data + size, 0, OUT_FRAMESTOBYTES(TRUEHD_FRAME_SIZE) - IEC61937_DATA_OFFSET - size);
@@ -115,6 +126,15 @@ int CAEPackIEC61937::PackTrueHD(const uint8_t* data, unsigned int size, uint8_t*
 }
 
 int CAEPackIEC61937::PackDTSHD(uint8_t *data, unsigned int size, uint8_t *dest, unsigned int period)
+{
+  return PackDTSHD(data, size, dest, period, {});
+}
+
+int CAEPackIEC61937::PackDTSHD(const uint8_t* data,
+                               unsigned int size,
+                               uint8_t* dest,
+                               unsigned int period,
+                               std::span<const uint16_t> prefix)
 {
   unsigned int subtype;
   switch (period)
@@ -133,11 +153,12 @@ int CAEPackIEC61937::PackDTSHD(uint8_t *data, unsigned int size, uint8_t *dest, 
   /* The payload must fit the burst, and the burst the destination buffer. Otherwise the padding
    * memset below gets a negative length, i.e. about 4 GB. Drop the burst instead. */
   unsigned int burstsize = period << 2;
-  if (burstsize > MAX_IEC61937_PACKET || size + (size & 0x1) > burstsize - IEC61937_DATA_OFFSET)
+  const unsigned int payloadSize = static_cast<unsigned int>(prefix.size_bytes()) + size;
+  if (burstsize > MAX_IEC61937_PACKET || payloadSize > burstsize - IEC61937_DATA_OFFSET)
   {
     CLog::Log(LOGERROR,
               "CAEPackIEC61937::PackDTSHD - {} byte frame does not fit a period {} burst, dropped",
-              size, period);
+              payloadSize, period);
     return 0;
   }
 
@@ -148,19 +169,21 @@ int CAEPackIEC61937::PackDTSHD(uint8_t *data, unsigned int size, uint8_t *dest, 
 
   /* Align so that (length_code & 0xf) == 0x8. This is reportedly needed
    * with some receivers, but the exact requirement is unconfirmed. */
-  packet->m_length    = ((size + 0x17) &~ 0x0f) - 0x08;
+  packet->m_length = ((payloadSize + 0x17) & ~0x0f) - 0x08;
 
-  if (data == NULL)
-    data = packet->m_data;
+  if (!prefix.empty())
+    memcpy(packet->m_data, prefix.data(), prefix.size_bytes());
+  uint8_t* payload = packet->m_data + prefix.size_bytes();
+  if (data == nullptr)
+    data = payload;
 #ifdef __BIG_ENDIAN__
   else
-    memcpy(packet->m_data, data, size);
+    memcpy(payload, data, size);
 #else
-  size += size & 0x1;
-  SwapEndian((uint16_t*)packet->m_data, (uint16_t*)data, size >> 1);
+  size = SwapEndian(payload, data, size);
 #endif
 
-  memset(packet->m_data + size, 0, burstsize - IEC61937_DATA_OFFSET - size);
+  memset(payload + size, 0, burstsize - IEC61937_DATA_OFFSET - prefix.size_bytes() - size);
   return burstsize;
 }
 
@@ -207,10 +230,7 @@ int CAEPackIEC61937::PackDTS(uint8_t *data, unsigned int size, uint8_t *dest, bo
     memcpy(dataTo, data, size);
 
   if (byteSwapNeeded)
-  {
-    size += size & 0x1;
-    SwapEndian((uint16_t*)dataTo, (uint16_t*)data, size >> 1);
-  }
+    size = SwapEndian(dataTo, data, size);
 
   if (size != frameSize)
     memset(packet->m_data + size, 0, frameSize - IEC61937_DATA_OFFSET - size);

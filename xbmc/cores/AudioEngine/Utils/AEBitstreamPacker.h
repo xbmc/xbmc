@@ -25,13 +25,16 @@ public:
 
   void Pack(CAEStreamInfo &info, uint8_t* data, int size);
   bool PackPause(CAEStreamInfo &info, unsigned int millis, bool iecBursts);
+  //! Choose whether each complete burst is kept for PackLastBurst(). On by default. Turning it
+  //! off also drops the burst kept so far.
+  void SetRetainLastBurst(bool retain);
 
-  //! Re-emit the last complete burst. Returns false when none has been packed
-  //! yet. The retained burst is not byte-swapped, so the caller swaps it as it
-  //! does a newly packed one.
+  //! Re-emit the last complete burst. Returns false when none is retained: retaining is off, or
+  //! no burst has been packed since it was turned on. The retained burst is not byte-swapped, so
+  //! the caller swaps it as it does a newly packed one.
   bool PackLastBurst();
-  //! Start the next packet. The last complete burst is kept: a packer lives as long as the
-  //! sink it was opened for.
+  //! Start the next packet. A retained burst is kept: a packer lives as long as the sink it was
+  //! opened for.
   void Reset();
   uint8_t* GetBuffer();
   unsigned int GetSize() const;
@@ -43,12 +46,10 @@ private:
   void PackEAC3(CAEStreamInfo &info, uint8_t* data, int size);
   void RetainBurst();
 
+  bool m_retainLastBurst = true;
   //! The last complete burst handed to the sink, kept apart from m_packedBuffer
   //! so re-emitting it cannot disturb an assembly in progress.
   std::vector<uint8_t> m_lastBurst;
-
-  std::vector<uint8_t> m_dtsHD;
-  unsigned int m_dtsHDSize = 0;
 
   std::vector<uint8_t> m_eac3;
   unsigned int m_eac3Size = 0;
