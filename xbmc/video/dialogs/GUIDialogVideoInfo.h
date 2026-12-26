@@ -43,7 +43,6 @@ public:
 
   static int ManageVideoItem(const std::shared_ptr<CFileItem>& item);
   static bool UpdateVideoItemTitle(const std::shared_ptr<CFileItem>& pItem);
-  static bool CanDeleteVideoItem(const std::shared_ptr<CFileItem>& item);
   static bool DeleteVideoItemFromDatabase(const std::shared_ptr<CFileItem>& item,
                                           bool unavailable = false);
   static bool DeleteVideoItem(const std::shared_ptr<CFileItem>& item, bool unavailable = false);

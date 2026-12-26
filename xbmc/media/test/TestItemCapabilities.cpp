@@ -169,6 +169,22 @@ TEST_F(TestItemCapabilities, MovieVersionListedByItsFile)
   EXPECT_TRUE(Can(item, C::REFRESH, true, Lookup::IN_BACKGROUND));
 }
 
+TEST_F(TestItemCapabilities, AVersionOrAnExtraIsRemovedFromItsMovie)
+{
+  CFileItem version{VideoItem("videodb://movies/titles/1?videoversionid=2", TYPE::MOVIE, 1)};
+  version.GetVideoInfoTag()->GetAssetInfo().SetType(VideoAssetType::VERSION);
+  EXPECT_TRUE(Can(version, C::REMOVE, true));
+
+  // Removing the default version would remove the movie
+  version.GetVideoInfoTag()->SetIsDefaultVideoVersion(true);
+  EXPECT_FALSE(Can(version, C::REMOVE, true));
+
+  CFileItem extra{VideoItem("videodb://movies/titles/1?assetType=2", TYPE::MOVIE, 1)};
+  extra.GetVideoInfoTag()->GetAssetInfo().SetType(VideoAssetType::EXTRA);
+  EXPECT_TRUE(Can(extra, C::REMOVE, true));
+  EXPECT_FALSE(Can(extra, C::REMOVE, false));
+}
+
 TEST_F(TestItemCapabilities, ExtraIsNotListedForItsExtras)
 {
   CFileItem item{VideoItem("videodb://movies/titles/1?assetType=2", TYPE::MOVIE, 1)};

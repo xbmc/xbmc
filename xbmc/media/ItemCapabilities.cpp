@@ -82,9 +82,14 @@ bool CanVideo(const CFileItem& item, Capability capability, Lookup lookup)
                VIDEO::LIBRARY::HasScraperFor(item, lookup == Lookup::WAIT)));
     }
     case Capability::REMOVE:
-      return inLibrary && !isAsset &&
-             IsOneOf(type, {TYPE::MOVIE, TYPE::TV_SHOW, TYPE::EPISODE, TYPE::MUSIC_VIDEO,
-                            TYPE::VIDEO_COLLECTION, TYPE::TAG});
+      // A version other than the default one, or an extra, is removed from its movie
+      //! @todo Remove the default version too, by making another version the default first
+      if (isAsset)
+        return inLibrary && !tag.IsDefaultVideoVersion() &&
+               (tag.GetAssetInfo().GetType() == VideoAssetType::VERSION ||
+                tag.GetAssetInfo().GetType() == VideoAssetType::EXTRA);
+      return inLibrary && IsOneOf(type, {TYPE::MOVIE, TYPE::TV_SHOW, TYPE::EPISODE,
+                                         TYPE::MUSIC_VIDEO, TYPE::VIDEO_COLLECTION, TYPE::TAG});
     case Capability::MANAGE_SETS:
       return inLibrary && ((type == TYPE::MOVIE && !isAsset) ||
                            (type == TYPE::VIDEO_COLLECTION && item.IsFolder()));

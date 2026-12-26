@@ -759,8 +759,27 @@ void CGUIWindowVideoNav::OnDeleteItem(const CFileItemPtr& pItem)
     {
       CFileItemList items;
       CDirectory::GetDirectory(pItem->GetPath(),items,"",DIR_FLAG_NO_FILE_DIRS);
-      for (int i=0;i<items.Size();++i)
-        OnDeleteItem(items[i]);
+      // With versions flattened, each movie is removed once with all its versions, whichever of
+      // them are listed; by its default version if that is listed, whose file is the movie's
+      std::vector<std::shared_ptr<CFileItem>> toRemove;
+      std::map<int, size_t> movies;
+      for (const auto& item : items)
+      {
+        if (!VIDEO::IsVideoAssetFile(*item))
+        {
+          toRemove.emplace_back(item);
+          continue;
+        }
+        const CVideoInfoTag& tag{*item->GetVideoInfoTag()};
+        auto movie{std::make_shared<CFileItem>(
+            *item, StringUtils::Format("{}{}", VIDEO::DB_PATH::MOVIE_TITLES, tag.m_iDbId))};
+        if (const auto [it, added]{movies.try_emplace(tag.m_iDbId, toRemove.size())}; added)
+          toRemove.emplace_back(std::move(movie));
+        else if (tag.IsDefaultVideoVersion())
+          toRemove[it->second] = std::move(movie);
+      }
+      for (const auto& item : toRemove)
+        OnDeleteItem(item);
 
       CVideoDatabaseDirectory dir;
       CQueryParams params;

@@ -37,6 +37,7 @@
 #include "guilib/GUIWindowManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "media/ItemCapabilities.h"
 #include "media/LibraryQuery.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "music/dialogs/GUIDialogMusicInfo.h"
@@ -1415,9 +1416,7 @@ bool CGUIWindowVideoBase::PlayItem(const std::shared_ptr<CFileItem>& pItem,
     CLog::LogF(LOGDEBUG, "File '{}' for library item '{}' doesn't exist.", pItem->GetDynPath(),
                pItem->GetPath());
 
-    const auto profileManager{CServiceBroker::GetSettingsComponent()->GetProfileManager()};
-
-    if (profileManager->CanWriteDatabases())
+    if (MEDIA::Can(*pItem, MEDIA::Capability::REMOVE))
     {
       if (CGUIDialogVideoInfo::DeleteVideoItemFromDatabase(pItem, true))
       {

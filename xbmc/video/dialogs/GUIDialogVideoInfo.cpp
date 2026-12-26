@@ -25,8 +25,6 @@
 #include "dialogs/ImageChoices.h"
 #include "filesystem/Directory.h"
 #include "filesystem/SpecialProtocol.h"
-#include "filesystem/VideoDatabaseDirectory.h"
-#include "filesystem/VideoDatabaseDirectory/QueryParams.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIImage.h"
 #include "guilib/GUIKeyboardFactory.h"
@@ -83,7 +81,6 @@
 #include <string_view>
 #include <unordered_map>
 
-using namespace XFILE::VIDEODATABASEDIRECTORY;
 using namespace XFILE;
 using namespace KODI;
 using namespace KODI::MESSAGING;
@@ -1318,29 +1315,19 @@ bool IsDiscsOwnFolder(const std::string& folder)
 }
 } // namespace
 
-bool CGUIDialogVideoInfo::CanDeleteVideoItem(const std::shared_ptr<CFileItem>& item)
+bool CGUIDialogVideoInfo::DeleteVideoItemFromDatabase(const std::shared_ptr<CFileItem>& item,
+                                                      bool unavailable /* = false */)
 {
   if (item == nullptr || !item->HasVideoInfoTag())
     return false;
 
-  if (item->GetVideoInfoTag()->GetMediaType() == MEDIA::TYPE::TAG)
-    return true;
-
-  CQueryParams params;
-  CVideoDatabaseDirectory::GetQueryParams(item->GetPath(), params);
-
-  return params.GetMovieId() != -1 || params.GetEpisodeId() != -1 || params.GetMVideoId() != -1 ||
-         params.GetSetId() != -1 || params.GetVideoVersionId() != -1 ||
-         (params.GetTvShowId() != -1 && params.GetSeason() <= -1 &&
-          !CVideoDatabaseDirectory::IsAllItem(item->GetPath()));
-}
-
-bool CGUIDialogVideoInfo::DeleteVideoItemFromDatabase(const std::shared_ptr<CFileItem>& item,
-                                                      bool unavailable /* = false */)
-{
-  if (item == nullptr || !item->HasVideoInfoTag() ||
-      !CanDeleteVideoItem(item))
+  if (!MEDIA::Can(*item, MEDIA::Capability::REMOVE))
+  {
+    // As the version manager tells it
+    if (VIDEO::IsVideoAssetFile(*item) && item->GetVideoInfoTag()->IsDefaultVideoVersion())
+      HELPERS::ShowOKDialogText(CVariant{40018}, CVariant{40019});
     return false;
+  }
 
   // dont allow update while scanning
   if (CVideoLibraryQueue::GetInstance().IsScanningLibrary())
