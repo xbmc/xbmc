@@ -1680,6 +1680,28 @@ CVideoInfoScanner::~CVideoInfoScanner()
                .GetIdentifier(identifierType, identifier);
   }
 
+  bool CVideoInfoScanner::IsOfOtherMovie(const std::string& path, int movieId /* = -1 */)
+  {
+    const VideoAssetInfo asset{m_database.GetVideoVersionInfo(path)};
+    return asset.m_idMedia != movieId && m_database.GetFileIdByMovie(asset.m_idMedia) > 0 &&
+           (!m_database.IsDefaultVideoVersion(asset.m_idFile) ||
+            !m_database.CanAddVideoAsset(asset.m_idFile));
+  }
+
+  void CVideoInfoScanner::LeavePlaylistOfOtherMovie(CFileItem& item)
+  {
+    const int playlist{item.GetProperty(ITEM::PROPERTY::BLURAY_PLAYLIST).asInteger32(-1)};
+    if (playlist < 0 || item.GetPath() != m_discKept)
+      return;
+
+    if (!IsOfOtherMovie(URIUtils::GetBlurayPlaylistPath(item.GetDynPath(), playlist)))
+      return;
+
+    CLog::LogF(LOGDEBUG, "Playlist {} of the nfo of {} is of another movie - not used", playlist,
+               CURL::GetRedacted(item.GetPath()));
+    item.ClearProperty(ITEM::PROPERTY::BLURAY_PLAYLIST);
+  }
+
   CInfoScanner::InfoRet CVideoInfoScanner::RetrieveInfoForMovie(CFileItem* pItem,
                                                                 bool bDirNames,
                                                                 ScraperPtr& info2,
@@ -1730,14 +1752,18 @@ CVideoInfoScanner::~CVideoInfoScanner()
       if (UpdateSetInTag(*pItem->GetVideoInfoTag()) && !AddSet(pItem->GetVideoInfoTag()->m_set))
         return InfoRet::INFO_ERROR;
 
+      LeavePlaylistOfOtherMovie(*pItem);
       ApplyEdition(pItem, editionFromFilename);
 
       // Determine bluray playlist(s) (if possible)
       // Also populates streamdetails if playlist(s) found
       CFileItemList blurayItems;
-      ResolveBlurayPlaylist(pItem, blurayItems);
+      const CFileItem unresolved{*pItem};
+      if (pItem->GetPath() != m_discKept)
+        ResolveBlurayPlaylist(pItem, blurayItems);
       if (!blurayItems.IsEmpty())
-        return AddBlurayPlaylistVersions(blurayItems, info2, bDirNames, useLocal);
+        return AddBlurayPlaylistVersions(blurayItems, info2, bDirNames, useLocal, pItem,
+                                         &unresolved);
 
       const int movieDbId{static_cast<int>(AddVideo(pItem, info2, bDirNames, useLocal))};
       if (movieDbId < 0)
@@ -1779,6 +1805,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     if (result == InfoType::FULL)
     {
       // Add the movie entry
+      LeavePlaylistOfOtherMovie(item);
       int movieId{-1};
       bool mergedIntoExistingMovie{false};
       item.SetProperty("from_nfo", true);
@@ -1803,7 +1830,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
         // See if movie already in library
         CFileItemList items;
         using enum CVideoDatabase::MatchingMask;
-        m_database.GetSameVideoItems(item, items, UniqueId | (bDirNames ? Path : None));
+        // The path of a disc is that of any movie on it, such as the one this is kept apart from
+        const bool byPath{bDirNames && item.GetPath() != m_discKept};
+        m_database.GetSameVideoItems(item, items, UniqueId | (byPath ? Path : None));
         erase_if(items, [tag](const std::shared_ptr<CFileItem>& current)
                  { return tag->HasConflictingUniqueID(*current->GetVideoInfoTag()); });
         if (!items.IsEmpty())
@@ -1836,6 +1865,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
         if (UpdateSetInTag(*item.GetVideoInfoTag()) && !AddSet(item.GetVideoInfoTag()->m_set))
           return InfoRet::INFO_ERROR;
       }
+
+      // A refresh finds the movie again by where its nfo put it
+      if (m_deferMovieExtras)
+        pItem->SetDynPath(item.GetDynPath());
 
       // Look for default version
       int defaultVersionFileId{-1};
@@ -1883,6 +1916,19 @@ CVideoInfoScanner::~CVideoInfoScanner()
         {
           CLog::LogF(LOGDEBUG, "Entry {} of the nfo of {} records no file of its own - skipped",
                      index, CURL::GetRedacted(stackPath));
+          continue;
+        }
+
+        // Another movie on the entry's file becomes a version of this one, but it keeps the file if
+        // that is one of its versions or extras
+        const std::string entryPath{
+            stackPath.empty() && loader->GetBlurayPlaylist() > -1
+                ? URIUtils::GetBlurayPlaylistPath(item.GetDynPath(), loader->GetBlurayPlaylist())
+                : item.GetDynPath()};
+        if (IsOfOtherMovie(entryPath, movieId))
+        {
+          CLog::LogF(LOGDEBUG, "Entry {} of the nfo of {} is of another movie - skipped", index,
+                     CURL::GetRedacted(pItem->GetPath()));
           continue;
         }
 
@@ -3364,7 +3410,12 @@ CVideoInfoScanner::~CVideoInfoScanner()
   }
 
   CInfoScanner::InfoRet CVideoInfoScanner::AddBlurayPlaylistVersions(
-      const CFileItemList& blurayItems, const ScraperPtr& scraper, bool bDirNames, bool useLocal)
+      const CFileItemList& blurayItems,
+      const ScraperPtr& scraper,
+      bool bDirNames,
+      bool useLocal,
+      CFileItem* pItem /* = nullptr */,
+      const CFileItem* unresolved /* = nullptr */)
   {
     if (blurayItems.IsEmpty())
     {
@@ -3376,12 +3427,35 @@ CVideoInfoScanner::~CVideoInfoScanner()
     bool versioned{false};
     bool known{false};
     int targetDbId{-1};
+
+    // An extra stays one, also while a refresh has yet to give it back to its movie, unless the
+    // disc has nothing else for the movie. A movie refreshed then stays on the file it had.
+    CFileItemList playlists;
     for (const auto& item : blurayItems)
+    {
+      if (!m_database.GetVideoVersionInfo(item->GetDynPath()).IsAsset(VideoAssetType::EXTRA))
+        playlists.Add(item);
+    }
+    if (playlists.IsEmpty())
+    {
+      auto own{std::make_shared<CFileItem>(*blurayItems.Get(0))};
+      if (!m_replacedFile.empty() && unresolved)
+      {
+        // From before the extra was chosen, whose duration and streams aren't the movie's. Adding
+        // it would go by a playlist in the property.
+        own = std::make_shared<CFileItem>(*unresolved);
+        own->ClearProperty(ITEM::PROPERTY::BLURAY_PLAYLIST);
+        own->SetDynPath(m_replacedFile);
+      }
+      playlists.Add(own);
+    }
+
+    for (const auto& item : playlists)
     {
       // The playlists are ordered with the disc's main title first, so only that one may become
       // the default version - otherwise each playlist added after it displaces it in turn, leaving
       // the shortest of them as the default
-      const bool isMainPlaylist{item == blurayItems.Get(0)};
+      const bool isMainPlaylist{item == playlists.Get(0)};
 
       // A playlist already in the library keeps its movie, which the disc's new playlists join.
       // Adding it again would return that movie, which a declined merge below would then delete.
@@ -3439,6 +3513,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
                    CURL::GetRedacted(item->GetDynPath()));
       }
     }
+
+    // A refresh finds the movie again by where it was added
+    if (pItem)
+      pItem->SetDynPath(playlists.Get(0)->GetDynPath());
 
     if (versioned)
       RemovePartNumberFromTitle(targetDbId, VideoDbContentType::MOVIES, m_database);

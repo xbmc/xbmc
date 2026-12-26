@@ -1242,13 +1242,14 @@ int CVideoDatabase::GetMovieId(const std::string& strFilenameAndPath)
     int idMovie{-1};
     int idFile{GetFileId(strFilenameAndPath)};
     int idPath{-1};
-    bool isDisc{false};
+    const bool isDisc{
+        (URIUtils::IsBDFile(strFilenameAndPath) || URIUtils::IsDiscImage(strFilenameAndPath)) &&
+        strFilenameAndPath != m_discFoundByFileAlone};
     std::string strPath;
 
     // A disc's own file is left without a movie when its movie moves onto the disc's playlists, so
     // the disc is then looked up by its playlists as it is when it has no file
-    if (idFile >= 0 &&
-        (URIUtils::IsBDFile(strFilenameAndPath) || URIUtils::IsDiscImage(strFilenameAndPath)) &&
+    if (idFile >= 0 && isDisc &&
         GetSingleValueInt(PrepareSQL("SELECT COUNT(1) FROM videoversion "
                                      "WHERE idFile = %i AND media_type = '%s' AND itemType = %i",
                                      idFile, NameOf(MEDIA::TYPE::MOVIE).c_str(),
@@ -1257,11 +1258,8 @@ int CVideoDatabase::GetMovieId(const std::string& strFilenameAndPath)
 
     if (idFile < 0)
     {
-      if (URIUtils::IsBDFile(strFilenameAndPath) || URIUtils::IsDiscImage(strFilenameAndPath))
-      {
+      if (isDisc)
         strPath = URIUtils::GetBlurayPlaylistPath(strFilenameAndPath);
-        isDisc = true;
-      }
       else
       {
         std::string strFile;
@@ -1283,8 +1281,10 @@ int CVideoDatabase::GetMovieId(const std::string& strFilenameAndPath)
                           idPath);
     else
       strSQL = PrepareSQL("SELECT idMedia FROM videoversion "
-                          "WHERE idFile = %i AND media_type = '%s' AND itemType = %i",
-                          idFile, NameOf(MEDIA::TYPE::MOVIE).c_str(), VideoAssetType::VERSION);
+                          "WHERE idFile = %i AND media_type = '%s' AND itemType = %i AND "
+                          "idMedia <> %i",
+                          idFile, NameOf(MEDIA::TYPE::MOVIE).c_str(), VideoAssetType::VERSION,
+                          m_replacedMovie);
 
     CLog::LogFC(LOGDEBUG, LOGDATABASE, "({}), query = {}", CURL::GetRedacted(strFilenameAndPath),
                 strSQL);
@@ -1527,6 +1527,14 @@ int CVideoDatabase::AddNewMovie(CVideoInfoTag& details)
         return -1;
     }
 
+    // The file may be that of an extra, which stays with its movie, unless the movie is the one
+    // replaced
+    if (const int idOwner{GetSingleValueInt(
+            PrepareSQL("SELECT idMedia FROM videoversion WHERE idFile = %i", details.m_iFileId))};
+        idOwner > 0 && (idOwner != m_replacedMovie ||
+                        !UnlinkVideoAsset(details.m_iFileId, DeleteMovieHashAction::HASH_PRESERVE)))
+      return -1;
+
     m_pDS->exec(
         PrepareSQL("INSERT INTO movie (idMovie, idFile) VALUES (NULL, %i)", details.m_iFileId));
     details.m_iDbId = static_cast<int>(m_pDS->lastinsertid());
@@ -1539,8 +1547,7 @@ int CVideoDatabase::AddNewMovie(CVideoInfoTag& details)
         PrepareSQL("INSERT INTO videoversion (idFile, idMedia, media_type, itemType, idType) "
                    "VALUES(%i, %i, '%s', %i, %i)",
                    details.m_iFileId, details.m_iDbId, NameOf(MEDIA::TYPE::MOVIE).c_str(),
-                   VideoAssetType::VERSION,
-                   assetId > 0 ? assetId : VIDEO_VERSION_ID_DEFAULT));
+                   VideoAssetType::VERSION, assetId > 0 ? assetId : VIDEO_VERSION_ID_DEFAULT));
 
     return details.m_iDbId;
   }
@@ -15171,8 +15178,14 @@ bool CVideoDatabase::AddVideoAsset(VideoDbContentType itemType,
     const int idMovie{GetSingleValueInt(
         PrepareSQL("SELECT idMedia FROM videoversion WHERE idFile = %i", idExisting))};
     if (idMovie > 0 && idMovie != dbId)
-      return CanAddVideoAsset(idExisting) &&
-             ConvertVideoToVersion(itemType, idMovie, dbId, idVideoAsset, videoAssetType);
+    {
+      if (!CanAddVideoAsset(idExisting) ||
+          !ConvertVideoToVersion(itemType, idMovie, dbId, idVideoAsset, videoAssetType))
+        return false;
+      if (item.HasVideoInfoTag())
+        item.GetVideoInfoTag()->m_iFileId = idExisting;
+      return true;
+    }
   }
 
   const bool inTransaction{m_pDB->in_transaction()};
