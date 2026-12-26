@@ -28,7 +28,8 @@ PUSHD %~dp0\..\..\..
 SET WORKSPACE=%CD%
 POPD
 
-set msysver=20231026
+set msysver=20261216
+set msyssha256=141780C768FA7EAA8C31A50EDD48CBCF3190380248423379694D7C0A445DBA43
 set msys2=msys64
 set arch=x86_64
 set instdir=%WORKSPACE%\project\BuildDependencies
@@ -42,12 +43,22 @@ set hash_file=%instdir%\%msys2%\installed_hash.txt
 for /f "delims=" %%a in ('PowerShell "Get-FileHash %~nx0 | Select-Object -ExpandProperty Hash"') do set hash=%%a
 
 :: remove MSYS2 install if the installed hash is unknown (installed_hash.txt not found)
-if not exist %hash_file% if exist "%instdir%\%msys2%" rmdir "%instdir%\%msys2%" /S /Q
+if not exist %hash_file% if exist "%instdir%\%msys2%" (
+  echo -------------------------------------------------------------------------------
+  echo.- The existing installation doesn't have a script hash file. Deleting.
+  echo -------------------------------------------------------------------------------
+  rmdir "%instdir%\%msys2%" /S /Q
+)
 
 :: remove MSYS2 install if the installed hash is different from the current hash
 if exist %hash_file% (
   set /p installed_hash=<%hash_file%
-  if not !installed_hash!==%hash% rmdir "%instdir%\%msys2%" /S /Q
+  if not !installed_hash!==%hash% (
+    echo -------------------------------------------------------------------------------
+	echo.- The script hash of the existing installation doesn't match the current script. Deleting.
+    echo -------------------------------------------------------------------------------
+    rmdir "%instdir%\%msys2%" /S /Q
+  )
 )
 
 :: if KODI_MIRROR is not set externally to this script, set it to the default mirror URL
@@ -71,7 +82,7 @@ if %PROCESSOR_ARCHITECTURE%=="x86" (
 	echo ERROR: msys2 is not available for 32bit OS
         exit /B 1
 )
-set msysfile=msys2-base-%arch%-%msysver%.tar.xz
+set msysfile=msys2-base-%arch%-%msysver%.tar.zst
 if %opt%==mintty (
     set sh=%instdir%\%msys2%\usr\bin\mintty.exe -d -i /msys2.ico /usr/bin/bash
 ) else (
@@ -84,15 +95,19 @@ if %opt%==mintty (
 if exist "%instdir%\%msys2%\msys2_shell.cmd" GOTO minttySettings
 	if not exist %downloaddir% mkdir %downloaddir%
 
-:download
 if exist "%downloaddir%\%msysfile%" (
-    setlocal EnableDelayedExpansion
-    for /F "tokens=*" %%A in ("%downloaddir%\%msysfile%") do set fileSize=%%~zA
-    if !fileSize!==0 del %downloaddir%\%msysfile%
-    endlocal
+    call :verifyMsysHash "%downloaddir%\%msysfile%"
+    if errorlevel 1 (
+        echo WARNING: SHA256 verification failed for cached %msysfile%, re-downloading...
+        del "%downloaddir%\%msysfile%"
+    ) else (
+        GOTO unpack
     )
+)
 
-if exist "%downloaddir%\%msysfile%" GOTO unpack
+:download
+if exist "%downloaddir%\%msysfile%" del "%downloaddir%\%msysfile%"
+
     echo -------------------------------------------------------------------------------
     echo.- Download msys2 basic system (Kodi mirrors: %usemirror%)
     echo -------------------------------------------------------------------------------
@@ -110,6 +125,16 @@ if exist "%downloaddir%\%msysfile%" GOTO unpack
             goto download
         )
         echo ERROR: Unable to download msys2!
+        exit /B 1
+    )
+	
+    call :verifyMsysHash "%downloaddir%\%msysfile%"
+    if errorlevel 1 (
+        if %usemirror%==yes (
+            set usemirror=no
+            goto download
+        )
+        echo ERROR: SHA256 verification failed for %msysfile%!
         exit /B 1
     )
 
@@ -169,12 +194,12 @@ if not "%usemirror%"=="yes" GOTO preparedirs
     echo.-------------------------------------------------------------------------------
     setlocal EnableDelayedExpansion
 
-    for %%f in (msys,mingw32,mingw64) do (
+    for %%f in (msys,mingw) do (
         set filename=%instdir%\%msys2%\etc\pacman.d\mirrorlist.%%f
         set oldfile=!filename!.old
         if not exist !oldfile! if exist !filename! (
-            set mirror=%MSYS_MIRROR%/repos/%%f
-            if %%f==msys set mirror=!mirror!2/$arch
+            if %%f==msys set mirror=%MSYS_MIRROR%/repos/%%f2/$arch
+			if %%f==mingw set mirror=%MSYS_MIRROR%/repos/$repo
             move !filename! !oldfile!>nul
             for /F "usebackq delims=" %%a in (!oldfile!) do (
                 echo %%a | find /i "server = https://mirror.msys2.org/">nul && (
@@ -254,7 +279,12 @@ if exist %instdir%\%msys2%\usr\bin\make.exe GOTO rebase2
     if exist %instdir%\pacman.sh del %instdir%\pacman.sh
     (
     echo.echo -ne "\033]0;install base system\007"
+	echo.pacman-key --init
+	echo.pacman-key --populate
+	echo.pacman-key --refresh-keys
     echo.pacman --noconfirm -S $(cat /etc/pac-base-new.pk ^| sed -e 's#\\##'^)
+	:: stop gpg-agent and dirmngr, which lock files and prevent msys directory removal
+	echo.GNUPGHOME="/etc/pacman.d/gnupg" gpgconf --kill all
     echo.sleep ^3
     echo.exit
         )>>%instdir%\pacman.sh
@@ -443,3 +473,19 @@ echo.install msys2 system done
 echo.-------------------------------------------------------------------------------
 
 @echo on
+exit /B 0
+
+:verifyMsysHash
+echo -------------------------------------------------------------------------------
+echo.- Verify file integrity
+echo -------------------------------------------------------------------------------
+set "file_to_verify=%~1"
+set "actual_hash="
+for /f "delims=" %%a in ('PowerShell -NoProfile "Get-FileHash -LiteralPath $env:file_to_verify | Select-Object -ExpandProperty Hash"') do set "actual_hash=%%a"
+set "file_to_verify="
+if /i not "%actual_hash%"=="%msyssha256%" (
+    echo Expected SHA256: %msyssha256%
+    echo Actual SHA256:   %actual_hash%
+    exit /B 1
+)
+exit /B 0
