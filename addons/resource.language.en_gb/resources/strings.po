@@ -3708,7 +3708,7 @@ msgstr ""
 #. Help of 'Guide data title search' edit field in PVR timer settings dialog
 #: xbmc/pvr/dialogs/GUIDialogPVRTimerSettings.cpp
 msgctxt "#805"
-msgid "Enter the search string to use to lookup matching events in the guide"
+msgid "Enter the search string to use to look up matching events in the guide."
 msgstr ""
 
 #. Label of "Fulltext search" edit field in PVR timer settings dialog
@@ -4211,7 +4211,7 @@ msgstr ""
 #. Displays a dialog to select movie title(s) for text matching in a smart rule
 #: addons/skin.estuary/xml/SmartPlaylistRule.xml
 #.
-#. Action on DVD/Bluray physical disc insertion - show a browse dialog
+#. Action on DVD/Blu-ray physical disc insertion - show a browse dialog
 #: system/settings/settings.xml
 msgctxt "#1024"
 msgid "Browse"
@@ -5048,7 +5048,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#2204"
-msgid "Select this option if you want to passthrough DTS-HD formats as DTS, otherwise, DTS-HD formats will be played via PCM"
+msgid "Select this option if you want to passthrough DTS-HD formats as DTS. Otherwise, DTS-HD formats will be played via PCM."
 msgstr ""
 
 #empty strings from id 2205 to 9999
@@ -7948,7 +7948,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#13518"
-msgid "When the speed change exceeds this threshold, a pitch-correction filter will be applied. This avoids the \"chipmunk voices\" that normally result from speeding up a video"
+msgid "When the speed change exceeds this threshold, a pitch-correction filter will be applied. This avoids the \"chipmunk voices\" that normally result from speeding up a video."
 msgstr ""
 
 #: xbmc/video/dialogs/GUIDialogVideoInfo.cpp
@@ -8262,7 +8262,7 @@ msgstr ""
 #: system/settings/settings.xml
 #: xbmc/video/dialogs/GUIDialogVideoSettings.cpp
 msgctxt "#14047"
-msgid "{0:d} %"
+msgid "{0:d}%"
 msgstr ""
 
 #: system/settings/settings.xml
@@ -9012,7 +9012,7 @@ msgstr ""
 
 #: xbmc/video/VideoDatabase.cpp
 msgctxt "#15013"
-msgid "What would you like to do with media items from {0:s}"
+msgid "What would you like to do with media items from {0:s}?"
 msgstr ""
 
 #: xbmc/video/VideoDatabase.cpp
@@ -13536,7 +13536,7 @@ msgstr ""
 #. Description of setting with label #20224 "Prefer online album art"
 #: system/settings/settings.xml
 msgctxt "#20225"
-msgid "Where no local album cover exists, online art will be used. Where neither is available, cover images embedded in music files will be used"
+msgid "Where no local album cover exists, online art will be used. Where neither is available, cover images embedded in music files will be used."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -16708,7 +16708,7 @@ msgstr ""
 #. Description of setting with label #24126 "Auto download first subtitle"
 #: system/settings/settings.xml
 msgctxt "#24127"
-msgid "Automatically download first subtitle from the search result list"
+msgid "Automatically download first subtitle from the search result list."
 msgstr ""
 
 #empty strings from id 24128 to 24129
@@ -16720,7 +16720,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#24131"
-msgid "Enable to parse for CC in video stream. Puts slightly more load on the CPU"
+msgid "Enable to parse for CC in video stream. Puts slightly more load on the CPU."
 msgstr ""
 
 #: xbmc/addons/LanguageResource.cpp
@@ -16855,7 +16855,7 @@ msgstr ""
 
 #: system/settings/darwin_tvos.xml
 msgctxt "#24155"
-msgid "Time to wait before considering the Siri remote in idle state"
+msgid "Time to wait before considering the Siri remote in idle state."
 msgstr ""
 
 #: system/settings/darwin_tvos.xml
@@ -16885,7 +16885,7 @@ msgstr ""
 
 #: system/settings/darwin_tvos.xml
 msgctxt "#24161"
-msgid "This prevents you from accidental tap/swipe/pan action when you grab the remote in your hand"
+msgid "This prevents you from accidental tap/swipe/pan action when you grab the remote in your hand."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -16895,7 +16895,7 @@ msgstr ""
 
 #: system/settings/darwin_tvos.xml
 msgctxt "#24163"
-msgid "The higher the value, the more sensitive the pan gesture"
+msgid "The higher the value, the more sensitive the pan gesture."
 msgstr ""
 
 #. Header text for yes/no dialog about enable of broken add-on
@@ -17701,7 +17701,7 @@ msgstr ""
 #. Help text for RDS enable/disable
 #: system/settings/settings.xml
 msgctxt "#29981"
-msgid "RDS data can be used if present"
+msgid "RDS data can be used if present."
 msgstr ""
 
 #. Boolean value to enable traffic advisory from RDS
@@ -17713,7 +17713,7 @@ msgstr ""
 #. Help text of boolean on/off value
 #: system/settings/settings.xml
 msgctxt "#29983"
-msgid "RDS informs you about traffic advisory messages"
+msgid "RDS informs you about traffic advisory messages."
 msgstr ""
 
 #. Boolean value on settings
@@ -17725,7 +17725,7 @@ msgstr ""
 #. Help text of boolean on/off value
 #: system/settings/settings.xml
 msgctxt "#29985"
-msgid "If traffic advisory is send from RDS, volume is increased"
+msgid "If traffic advisory is sent from RDS, volume is increased."
 msgstr ""
 
 #empty string with id 29986
@@ -18200,7 +18200,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#34008"
-msgid "When you need to enter some text, Kodi virtual keyboard will show up instead of the built-in platform keyboard"
+msgid "When you need to enter some text, Kodi virtual keyboard will show up instead of the built-in platform keyboard."
 msgstr ""
 
 #: system/settings/darwin_tvos.xml
@@ -19240,7 +19240,7 @@ msgctxt "#35222"
 msgid "Exit"
 msgstr ""
 
-#. Help text shown when playaing a game with missing add-on dependencies. {0:s} - list of add-ons that are missing
+#. Help text shown when playing a game with missing add-on dependencies. {0:s} - list of add-ons that are missing
 #: xbmc/games/addons/GameClientProperties.cpp
 msgctxt "#35223"
 msgid "Missing: {0:s}"
@@ -19449,13 +19449,13 @@ msgstr ""
 #. Help text for RetroAchievements username input setting
 #: system/settings/settings.xml
 msgctxt "#35262"
-msgid "Enter your RetroAchievements account username"
+msgid "Enter your RetroAchievements account username."
 msgstr ""
 
 #. Help text for RetroAchievements password input setting
 #: system/settings/settings.xml
 msgctxt "#35263"
-msgid "Enter your RetroAchievements account password"
+msgid "Enter your RetroAchievements account password."
 msgstr ""
 
 #. Label for notification events regarding RetroAchievements login
@@ -20982,7 +20982,7 @@ msgstr ""
 #. Description of setting with label #13550 "Delay after change of refresh rate"
 #: system/settings/settings.xml
 msgctxt "#36165"
-msgid "Delay of reset event after a change of refresh rate"
+msgid "Delay of reset event after a change of refresh rate."
 msgstr ""
 
 #. Description of setting with label #13510 "Sync playback to display"
@@ -21024,7 +21024,7 @@ msgstr ""
 #. Description of setting with label #13430 "Allow hardware acceleration - PRIME"
 #: system/settings/settings.xml
 msgctxt "#36172"
-msgid "Enable PRIME decoding of video files"
+msgid "Enable PRIME decoding of video files."
 msgstr ""
 
 #. Description of setting with label #14109 "Short date format"
@@ -21249,7 +21249,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#36213"
-msgid "Open the group manager, which allows modification of groups and their respective channels"
+msgid "Open the group manager, which allows modification of groups and their respective channels."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -21358,7 +21358,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#36234"
-msgid "Duration of instant recordings when pressing the record button. This value will be taken into account if \"Instant recording action\" is set to \"Record for a fixed period of time\""
+msgid "Duration of instant recordings when pressing the record button. This value will be taken into account if \"Instant recording action\" is set to \"Record for a fixed period of time\"."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -21765,7 +21765,7 @@ msgstr ""
 #. Description of setting with label #20472 "Show all performers for music videos"
 #: system/settings/settings.xml
 msgctxt "#36308"
-msgid "When enabled, shows all performers in the artist list for music videos, not just the main artist"
+msgid "When enabled, shows all performers in the artist list for music videos, not just the main artist."
 msgstr ""
 
 #. Description of setting with label #22022 "Show video files in listings"
@@ -22116,7 +22116,7 @@ msgstr ""
 
 #: system/settings/darwin_osx.xml
 msgctxt "#36367"
-msgid "Select the maximum number of audio channels / speakers available for decoded audio. If optical / coax digital outputs are used, this must be set to 2.0"
+msgid "Select the maximum number of audio channels / speakers available for decoded audio. If optical / coax digital outputs are used, this must be set to 2.0."
 msgstr ""
 
 #. Description of setting with label #348 "Enable passthrough"
@@ -22508,7 +22508,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#36435"
-msgid "Sort channel groups by the order supplied by the backend(s). If enabled, groups cannot be reordered in the Group manager"
+msgid "Sort channel groups by the order supplied by the backend(s). If enabled, groups cannot be reordered in the Group manager."
 msgstr ""
 
 #. Description for setting #407: "Hardware keyboard layouts"
@@ -22559,7 +22559,7 @@ msgstr ""
 #. Description of setting with label #14126 "Whitelist"
 #: system/settings/settings.xml
 msgctxt "#36443"
-msgid "Whitelisted modes give the user the control to choose which display modes are allowed or not allowed to be used"
+msgid "Whitelisted modes give the user the control to choose which display modes are allowed or not allowed to be used."
 msgstr ""
 
 #. Description of setting with label #14127 "Whitelist"
@@ -22589,7 +22589,7 @@ msgstr ""
 #. Description of setting with label #36447 "Video file stream display order"
 #: system/settings/settings.xml
 msgctxt "#36448"
-msgid "Video files only: display order in the stream selection dialogs. [Media] stream order in the media, [Sorted] sorted using the stream attributes[CR]"
+msgid "Video files only: display order in the stream selection dialogs. [Media] stream order in the media, [Sorted] sorted using the stream attributes."
 msgstr ""
 
 #empty strings from id 36449 to 36459
@@ -23399,7 +23399,7 @@ msgstr ""
 #. Description of setting with label #729 "Enable SSL"
 #: system/settings/settings.xml
 msgctxt "#36899"
-msgid "Enables SSL encryption in the webserver. Certificate special://userdata/server.pem and Key special://userdata/server.key must be created manually"
+msgid "Enables SSL encryption in the webserver. Certificate special://userdata/server.pem and Key special://userdata/server.key must be created manually."
 msgstr ""
 
 #: xbmc/media/MediaType.cpp
@@ -23601,7 +23601,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#37025"
-msgid "Configure audio encoder settings such as quality and compression level"
+msgid "Configure audio encoder settings such as quality and compression level."
 msgstr ""
 
 #: system/settings/android.xml
@@ -23646,7 +23646,7 @@ msgstr ""
 #. Description of category #287 Subtitles
 #: system/settings/settings.xml
 msgctxt "#37033"
-msgid "This category contains the settings for subtitles"
+msgid "This category contains the settings for subtitles."
 msgstr ""
 
 #. Setting #37034 Accessibility
@@ -23658,7 +23658,7 @@ msgstr ""
 #. Description of setting #37034 Accessibility
 #: system/settings/settings.xml
 msgctxt "#37035"
-msgid "Prefer the audio stream for the visually impaired to other audio streams of the same language"
+msgid "Prefer the audio stream for the visually impaired to other audio streams of the same language."
 msgstr ""
 
 #. Setting #37036 Settings -> Video -> Accessibility
@@ -23670,7 +23670,7 @@ msgstr ""
 #. Description of setting #37036 Accessibility
 #: system/settings/settings.xml
 msgctxt "#37037"
-msgid "Prefer the audio stream for the hearing impaired to other audio streams of the same language"
+msgid "Prefer the audio stream for the hearing impaired to other audio streams of the same language."
 msgstr ""
 
 #. Setting #37038 Accessibility
@@ -23682,7 +23682,7 @@ msgstr ""
 #. Description of setting #37038 Accessibility
 #: system/settings/settings.xml
 msgctxt "#37039"
-msgid "Prefer the subtitle stream for the hearing impaired to other subtitle streams of the same language"
+msgid "Prefer the subtitle stream for the hearing impaired to other subtitle streams of the same language."
 msgstr ""
 
 #. Setting #37040 Playback
@@ -23741,7 +23741,7 @@ msgstr ""
 #. Description of setting #37048 Enable WS-Discovery Service"
 #: system/settings/settings.xml
 msgctxt "#37049"
-msgid "Enable service to search for SMB services using the WS-Discovery protocol"
+msgid "Enable service to search for SMB services using the WS-Discovery protocol."
 msgstr ""
 
 #. Label for component level debug logging setting
@@ -23759,7 +23759,7 @@ msgstr ""
 #. Description of setting #37051 NFS Protocol Version"
 #: xbmc/filesystem/NFSFile.cpp
 msgctxt "#37052"
-msgid "NFS protocol version to use when establishing NFS connections"
+msgid "NFS protocol version to use when establishing NFS connections."
 msgstr ""
 
 #. Settings / Services "Chunk Size" group label
@@ -23777,7 +23777,7 @@ msgstr ""
 #. Description of setting #37054 "NFS Chunk Size"
 #: system/settings/settings.xml
 msgctxt "#37055"
-msgid "Data chunk size used on NFS connections"
+msgid "Data chunk size used on NFS connections."
 msgstr ""
 
 #. Setting #37056 "SMB Chunk Size"
@@ -23789,7 +23789,7 @@ msgstr ""
 #. Description of setting #37056 "SMB Chunk Size"
 #: system/settings/settings.xml
 msgctxt "#37057"
-msgid "Data chunk size used on SMB connections"
+msgid "Data chunk size used on SMB connections."
 msgstr ""
 
 #empty strings from id 37058 to 37100
@@ -24300,85 +24300,85 @@ msgstr ""
 #. Description of section #14200 "Player""
 #: system/settings/settings.xml
 msgctxt "#38100"
-msgid "Section that contains the settings for the playback of media"
+msgid "Section that contains the settings for the playback of media."
 msgstr ""
 
 #. Description of section #14201 "Media"
 #: system/settings/settings.xml
 msgctxt "#38101"
-msgid "Section that contains the settings for sources and how media information is collected, stored, shown and navigated"
+msgid "Section that contains the settings for sources and how media information is collected, stored, shown and navigated."
 msgstr ""
 
 #. Description of section #14203 "Customise"
 #: system/settings/settings.xml
 msgctxt "#38102"
-msgid "Section that contains the settings influencing the GUI experience and for controlling the GUI/system"
+msgid "Section that contains the settings influencing the GUI experience and for controlling the GUI/system."
 msgstr ""
 
 #. Description of category #14210 "Videos"
 #: system/settings/settings.xml
 msgctxt "#38103"
-msgid "This category contains the settings for the playback of videos"
+msgid "This category contains the settings for the playback of videos."
 msgstr ""
 
 #. Description of category #14211 "Music"
 #: system/settings/settings.xml
 msgctxt "#38104"
-msgid "This category contains the settings for the playback of music"
+msgid "This category contains the settings for the playback of music."
 msgstr ""
 
 #. Description of category #14212 "Pictures"
 #: system/settings/settings.xml
 msgctxt "#38105"
-msgid "This category contains the settings for playback of pictures via a slideshow"
+msgid "This category contains the settings for playback of pictures via a slideshow."
 msgstr ""
 
 #. Description of category #14213 "Language"
 #: system/settings/settings.xml
 msgctxt "#38106"
-msgid "This category contains the settings for audio / subtitles language and accessibility"
+msgid "This category contains the settings for audio / subtitles language and accessibility."
 msgstr ""
 
 #. Description of category #14210 "Videos"
 #: system/settings/settings.xml
 msgctxt "#38107"
-msgid "This category contains the settings for how information for videos is collected, stored, shown, and navigated"
+msgid "This category contains the settings for how information for videos is collected, stored, shown, and navigated."
 msgstr ""
 
 #. Description of category #14211 "Music"
 #: system/settings/settings.xml
 msgctxt "#38108"
-msgid "This category contains the settings for how information for music is collected, stored, shown, and navigated"
+msgid "This category contains the settings for how information for music is collected, stored, shown, and navigated."
 msgstr ""
 
 #. Description of category #14212 "Pictures"
 #: system/settings/settings.xml
 msgctxt "#38109"
-msgid "This category contains the settings for how information for pictures is shown and navigated"
+msgid "This category contains the settings for how information for pictures is shown and navigated."
 msgstr ""
 
 #. Description of category #14215 "Databases"
 #: system/settings/settings.xml
 msgctxt "#38110"
-msgid "This category contains the settings for the library databases"
+msgid "This category contains the settings for the library databases."
 msgstr ""
 
 #. Description of category #14224 "Other"
 #: system/settings/settings.xml
 msgctxt "#38111"
-msgid "This category contains other settings for the GUI interface"
+msgid "This category contains other settings for the GUI interface."
 msgstr ""
 
 #. Description of setting with label #12381 "Switch to visualisation on playback"
 #: system/settings/settings.xml
 msgctxt "#38112"
-msgid "Automatically go to the visualisation window when audio playback starts"
+msgid "Automatically go to the visualisation window when audio playback starts."
 msgstr ""
 
 #. Description of category #14187 "Advanced"
 #: system/settings/settings.xml
 msgctxt "#38113"
-msgid "This category contains the advanced settings for video playback"
+msgid "This category contains the advanced settings for video playback."
 msgstr ""
 
 #empty strings from id 38114 to 38189
@@ -24389,13 +24389,13 @@ msgstr ""
 
 #empty strings from id 38191 to 38206
 
-#. Description of setting "Pictures -> Show EXIF picture information" with label #38207
+#. Label of setting "Pictures -> Show EXIF picture information"
 #: system/settings/settings.xml
 msgctxt "#38207"
 msgid "Show EXIF picture information"
 msgstr ""
 
-#. Help text of setting "Pictures -> Show EXIF picture information" with label #38208
+#. Help text of setting "Pictures -> Show EXIF picture information"
 #: system/settings/settings.xml
 msgctxt "#38208"
 msgid "If EXIF information exists (date, time, camera used, etc.), it will be displayed."
@@ -24644,7 +24644,7 @@ msgstr ""
 #. Description of category "Library" with label #14202
 #: system/settings/settings.xml
 msgctxt "#39004"
-msgid "This category provides access to the windows for source management and library management facilities"
+msgid "This category provides access to the windows for source management and library management facilities."
 msgstr ""
 
 #. Description of setting "Videos... with label #14242
@@ -24875,7 +24875,7 @@ msgstr ""
 #. Help text for 39112
 #: xbmc/video/dialogs/GUIDialogAudioSettings.cpp
 msgctxt "#39113"
-msgid "Center Mix Level in dB relative to metadata or default (-3 dB)"
+msgid "Center Mix Level in dB relative to metadata or default (-3 dB)."
 msgstr ""
 
 #. Label for "show information for unwatched items" setting option
@@ -24951,7 +24951,7 @@ msgstr ""
 #. Label for component level debug logging setting
 #: xbmc/utils/log.cpp
 msgctxt "#39126"
-msgid "Verbose logging for the [B]Bluray[/B] component"
+msgid "Verbose logging for the [B]Blu-ray[/B] component"
 msgstr ""
 
 #: system/settings/settings.xml
@@ -24984,7 +24984,7 @@ msgstr ""
 #. Description of setting with label #39131 "Artist art types whitelist"
 #: system/settings/settings.xml
 msgctxt "#39132"
-msgid "Limit the artist artwork fetched locally or applied from scraper remote art results to just those art types in the whitelist"
+msgid "Limit the artist artwork fetched locally or applied from scraper remote art results to just those art types in the whitelist."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -24995,7 +24995,7 @@ msgstr ""
 #. Description of setting with label #39133 "Album art types whitelist"
 #: system/settings/settings.xml
 msgctxt "#39134"
-msgid "Limit the album artwork fetched locally or applied from scraper remote art results to just those art types in the whitelist"
+msgid "Limit the album artwork fetched locally or applied from scraper remote art results to just those art types in the whitelist."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -25006,7 +25006,7 @@ msgstr ""
 #. Description of setting with label #39135 "Thumbnail image files"
 #: system/settings/settings.xml
 msgctxt "#39136"
-msgid "The names of files that contain primary artwork (thumbnails), generally square and used both full and in reduced size to visually identify a folder, artist, album or song"
+msgid "The names of files that contain primary artwork (thumbnails), generally square and used both full and in reduced size to visually identify a folder, artist, album or song."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -25017,7 +25017,7 @@ msgstr ""
 #. Description of setting with label #39137 "Artwork level"
 #: system/settings/settings.xml
 msgctxt "#39138"
-msgid "The amount of artwork automatically selected - [Maximum] all local images and remote art; [Basic] save space on limited devices or when using a simple skin; [Custom] configured by user for detailed control; [None] no art"
+msgid "The amount of artwork automatically selected - [Maximum] all local images and remote art; [Basic] save space on limited devices or when using a simple skin; [Custom] configured by user for detailed control; [None] no art."
 msgstr ""
 
 #empty string with id 39139
@@ -25048,7 +25048,7 @@ msgstr ""
 #. Description of setting with label #39150 "Movie art types whitelist"
 #: system/settings/settings.xml
 msgctxt "#39144"
-msgid "Limit the movie and movie set artwork fetched locally or applied from scraper remote art results to just those art types in the whitelist"
+msgid "Limit the movie and movie set artwork fetched locally or applied from scraper remote art results to just those art types in the whitelist."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -25059,7 +25059,7 @@ msgstr ""
 #. Description of setting with label #39152 "TV show art types whitelist"
 #: system/settings/settings.xml
 msgctxt "#39146"
-msgid "Limit the TV show and season artwork fetched locally or applied from scraper remote art results to just those art types in the whitelist"
+msgid "Limit the TV show and season artwork fetched locally or applied from scraper remote art results to just those art types in the whitelist."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -25070,7 +25070,7 @@ msgstr ""
 #. Description of setting with label #39154 "Episode art types whitelist"
 #: system/settings/settings.xml
 msgctxt "#39148"
-msgid "Limit the episode artwork fetched locally or applied from scraper remote art results to just those art types in the whitelist"
+msgid "Limit the episode artwork fetched locally or applied from scraper remote art results to just those art types in the whitelist."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -25081,7 +25081,7 @@ msgstr ""
 #. Description of setting with label #39156 "Music video art types whitelist"
 #: system/settings/settings.xml
 msgctxt "#39150"
-msgid "Limit the music video artwork fetched locally or applied from scraper remote art results to just those art types in the whitelist"
+msgid "Limit the music video artwork fetched locally or applied from scraper remote art results to just those art types in the whitelist."
 msgstr ""
 
 #empty string id 39151
@@ -25228,7 +25228,7 @@ msgstr ""
 #. Helper text for gui sound volume setting
 #: system/settings/settings.xml
 msgctxt "#39176"
-msgid "Relative volume for gui sounds"
+msgid "Relative volume for GUI sounds."
 msgstr ""
 
 #. Dialog caption related to the speech to text process
@@ -25329,7 +25329,7 @@ msgstr ""
 #. Description of setting with label #39192 "Disable screensaver when playing audio"
 #: system/settings/settings.xml
 msgctxt "#39193"
-msgid "If music is being played, the screensaver will never be activated"
+msgid "If music is being played, the screensaver will never be activated."
 msgstr ""
 
 #. Help text of setting "Allow use DXVA Video Super Resolution" with label #13417
@@ -25760,7 +25760,7 @@ msgctxt "#40032"
 msgid "No similar movies were found in the library."
 msgstr ""
 
-#. Add version: Add another version from this disc - for Blurays
+#. Add version: Add another version from this disc - for Blu-rays
 #: xbmc/video/dialogs/GUIDialogVideoManagerVersions.cpp
 msgctxt "#40033"
 msgid "Add another version from this disc?"
@@ -25814,7 +25814,7 @@ msgctxt "#40041"
 msgid "Assign playlist to current movie version?"
 msgstr ""
 
-#. Different video version found dialog text for blurays
+#. Different video version found dialog text for Blu-rays
 #: xbmc/video/dialogs/GUIDialogVideoManagerVersions.cpp
 msgctxt "#40042"
 msgid "Found a different version of the movie \"{0:s}\" in playlist {1:s} of {2:s} - length {3:s}. Would you like to convert it into an additional version of the original?"
@@ -26074,7 +26074,7 @@ msgstr ""
 #. Help for setting Flatten movie versions
 #: system/settings/settings.xml
 msgctxt "#40230"
-msgid "Turn on to show individual versions in the movies view, turn off to group them"
+msgid "Turn on to show individual versions in the movies view, turn off to group them."
 msgstr ""
 
 #. Setting to retrieve art not cached yet when the video library is exported
