@@ -352,6 +352,17 @@ foreach(addon ${addons})
         # make sure the output directory is clean
         file(REMOVE_RECURSE "${CMAKE_INSTALL_PREFIX}/${id}/")
 
+        if(ADDON_MAKE_DIR)
+          # Each add-on configures its own dependency targets and install prefix.
+          list(APPEND ALL_ADDONS_BUILDING ${id})
+          add_custom_target(${id} ALL
+                            COMMAND $(MAKE) -C "${ADDON_MAKE_DIR}" build-addon
+                                    "BINARY_ADDON_ID=${id}" "ADDON_INSTALL_DIR=${ADDON_INSTALL_DIR}"
+                                    "ADDON_SRC_PREFIX=${ADDON_SRC_PREFIX}"
+                            VERBATIM)
+          continue()
+        endif()
+
         # get the URL and revision of the addon
         list(LENGTH def deflength)
         list(GET def 1 url)
@@ -489,9 +500,12 @@ foreach(addon ${addons})
           if(_isMultiConfig)
             set(config --config $<CONFIG>)
           endif()
-          add_custom_target(package-${id}
-                    COMMAND ${CMAKE_COMMAND} --build ${id}-prefix/src/${id}-build ${config} --target addon-package
-                    DEPENDS ${id})
+          if(CMAKE_GENERATOR STREQUAL "Unix Makefiles")
+            set(package_command $(MAKE) -C ${id}-prefix/src/${id}-build addon-package)
+          else()
+            set(package_command ${CMAKE_COMMAND} --build ${id}-prefix/src/${id}-build ${config} --target addon-package)
+          endif()
+          add_custom_target(package-${id} COMMAND ${package_command} DEPENDS ${id})
           add_dependencies(package-addons package-${id})
 
         else()
@@ -527,9 +541,11 @@ if(NEED_SUDO)
                     COMMAND sudo ${CMAKE_COMMAND} -E copy_directory ${ADDON_INSTALL_DIR}/ ${CMAKE_INSTALL_PREFIX}/
                     COMMAND sudo -k)
 
-  foreach(_id ${ALL_ADDONS_BUILDING})
-    add_dependencies(sudo-install ${_id})
-  endforeach()
+  if(NOT ADDON_MAKE_DIR)
+    foreach(_id ${ALL_ADDONS_BUILDING})
+      add_dependencies(sudo-install ${_id})
+    endforeach()
+  endif()
   message(WARNING "sudo rights needed to install to ${CMAKE_INSTALL_PREFIX}")
   message(STATUS "\nplease type \"make sudo-install\"\n\n")
 endif()

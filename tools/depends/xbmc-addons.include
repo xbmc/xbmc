@@ -1,4 +1,5 @@
-ADDON_DEPS_DIR := $(BUILDDIR)/$(PLATFORM)/build/depends
+ADDON_BUILD_DIR = $(BUILDDIR)/$(PLATFORM)$(if $(BINARY_ADDON_ID),/addons/$(BINARY_ADDON_ID))
+ADDON_DEPS_DIR = $(ADDON_BUILD_DIR)/build/depends
 TOOLCHAIN_FILE = $(ADDON_DEPS_DIR)/share/Toolchain_binaddons.cmake
 ADDON_PROJECT_DIR = $(BUILDDIR)/../../../../cmake/addons
 export PKG_CONFIG_LIBDIR = $(ADDON_DEPS_DIR)/lib/pkgconfig
@@ -32,7 +33,8 @@ endif
 
 ifneq ($(PREFIX),)
   ifneq (darwin, $(findstring darwin, $(HOST)))
-    INSTALL_PREFIX = $(PREFIX) -DOVERRIDE_PATHS=ON
+    INSTALL_PREFIX = $(PREFIX)
+    CMAKE_EXTRA = -DOVERRIDE_PATHS=ON
   endif
   ifneq ($(filter webos wasm,$(TARGET_PLATFORM)),)
     INSTALL_PREFIX = $(PREFIX)/addons
@@ -42,16 +44,18 @@ ifneq ($(PREFIX),)
   CMAKE_EXTRA += -DAUTOCONF_FILES="$(CONFIG_SUB) $(CONFIG_GUESS)"
 endif
 
-ifneq ($(TARBALLS_LOCATION),)
-  CMAKE_EXTRA += -DTARBALL_DIR=$(TARBALLS_LOCATION)
-endif
-
 ifneq ($(ADDON_SRC_PREFIX),)
-  CMAKE_EXTRA += -DADDON_SRC_PREFIX=$(ADDON_SRC_PREFIX)
+  ADDON_SRC_PREFIX_ARG = -DADDON_SRC_PREFIX=$(ADDON_SRC_PREFIX)
 endif
 
 ifneq ($(ADDONS_DEFINITION_DIR),)
   CMAKE_EXTRA += -DADDONS_DEFINITION_DIR=$(ADDONS_DEFINITION_DIR)
+endif
+
+ifneq ($(BINARY_ADDON_ID),)
+  ifneq ($(TARBALLS_LOCATION),)
+    CMAKE_EXTRA += -DADDON_TARBALL_SOURCE_DIR=$(TARBALLS_LOCATION)
+  endif
 endif
 
 ifneq ($(EXTRA_CMAKE_ARGS),)
@@ -79,22 +83,49 @@ ifeq ($(PREFIX),)
 	@echo "ERROR: please set PREFIX to the xbmc install path e.g. $(MAKE) PREFIX=/usr/local"
 	@exit 1
 endif
-ifeq ($(CROSS_COMPILING),yes)
-	mkdir -p $(PLATFORM)/build/depends/share; \
-         cp -f $(abs_top_srcdir)/target/config-binaddons.site $(PLATFORM)/build/depends/share/config.site
-endif
-	cd $(PLATFORM); \
-         $(CMAKE) -DCMAKE_INSTALL_PREFIX=$(INSTALL_PREFIX) $(CMAKE_EXTRA) \
-         $(TOOLCHAIN) \
-         -DADDONS_TO_BUILD="$(ADDONS)" $(ADDON_PROJECT_DIR) -DBUILD_DIR=$(BUILDDIR)/$(PLATFORM)/build ;\
-         for addon in $$($(MAKE) supported_addons | awk '/^ALL_ADDONS_BUILDING: .*$$/ { first = $$1; $$1 = ""; print $$0 }'); do \
-           $(MAKE) $(MAKE_PACKAGE)$$addon && echo $$addon >> $(ADDON_PROJECT_DIR)/.success || echo $$addon >> $(ADDON_PROJECT_DIR)/.failure ;\
+	cd $(PLATFORM) && \
+         $(CMAKE) -DCMAKE_INSTALL_PREFIX=$(INSTALL_PREFIX) $(ADDON_SRC_PREFIX_ARG) $(CMAKE_EXTRA) \
+         $(TOOLCHAIN) -DBUILD_DIR=$(ADDON_BUILD_DIR)/build -DADDON_MAKE_DIR=$(BUILDDIR) \
+         -DADDONS_TO_BUILD="$(ADDONS)" $(ADDON_PROJECT_DIR)
+	# An explicit dependency prefix is shared, so only parallelize within each add-on.
+	# Collect results after all jobs finish so each Jenkins list has a single writer.
+	cd $(PLATFORM) && mkdir -p addon-results && rm -f addon-results/* || exit 1; \
+         addons=$$($(MAKE) supported_addons | awk '/^ALL_ADDONS_BUILDING: .*$$/ { first = $$1; $$1 = ""; print $$0 }'); \
+         if grep -q '^ADDON_DEPENDS_PATH:[^=]*=.' CMakeCache.txt; then \
+           for addon in $$addons; do $(MAKE) $$addon; done; \
+         else \
+           $(MAKE) -k all; \
+         fi; \
+         for addon in $$addons; do \
+           if [ -f "addon-results/$$addon" ]; then \
+             echo $$addon >> $(ADDON_PROJECT_DIR)/.success; \
+           else \
+             echo $$addon >> $(ADDON_PROJECT_DIR)/.failure; \
+           fi; \
          done
 ifneq ($(CROSS_COMPILING),yes)
-	@[ -f $(ADDON_PROJECT_DIR)/.failure ] && echo "Following Addons failed to build:" $(shell cat $(ADDON_PROJECT_DIR)/.failure) || :
+	@[ -f $(ADDON_PROJECT_DIR)/.failure ] && echo "Following Addons failed to build:" $$(cat $(ADDON_PROJECT_DIR)/.failure) || :
 	@cd $(PLATFORM); $(MAKE) need-sudo | grep -q TRUE && $(MAKE) sudo-install || :
 endif
 	touch $@
+
+.PHONY: build-addon
+build-addon: $(DEPS)
+	rm -rf $(ADDON_BUILD_DIR)/stage
+ifeq ($(CROSS_COMPILING),yes)
+	cp -f $(abs_top_srcdir)/target/config-binaddons.site $(ADDON_DEPS_DIR)/share/config.site
+endif
+	cd $(PLATFORM) && $(CMAKE) -DPACKAGE_DIR=$(BUILDDIR)/$(PLATFORM)/build/zips \
+         $(CMAKE_EXTRA) $(TOOLCHAIN) $(if $(ADDON_SRC_PREFIX_ARG),"$(ADDON_SRC_PREFIX_ARG)") \
+         -B$(ADDON_BUILD_DIR) -DBUILD_DIR=$(ADDON_BUILD_DIR)/build \
+         -DCMAKE_INSTALL_PREFIX=$(ADDON_BUILD_DIR)/stage \
+         -DADDONS_TO_BUILD=$(BINARY_ADDON_ID) $(ADDON_PROJECT_DIR)
+	$(MAKE) -C $(ADDON_BUILD_DIR) $(MAKE_PACKAGE)$(BINARY_ADDON_ID)
+	# Create shared directories before parallel copies reach them.
+	cd $(ADDON_BUILD_DIR)/stage && find . -name "$(BINARY_ADDON_ID)" -prune -o \
+         -type d -exec mkdir -p "$(ADDON_INSTALL_DIR)/{}" \;
+	cp -R $(ADDON_BUILD_DIR)/stage/. "$(ADDON_INSTALL_DIR)/"
+	touch $(PLATFORM)/addon-results/$(BINARY_ADDON_ID)
 
 $(TOOLCHAIN_FILE): $(abs_top_srcdir)/target/Toolchain_binaddons.cmake
 	mkdir -p $(ADDON_DEPS_DIR)/share
