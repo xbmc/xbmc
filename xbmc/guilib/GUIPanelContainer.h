@@ -26,6 +26,10 @@ public:
   ~CGUIPanelContainer(void) override;
   CGUIPanelContainer* Clone() const override { return new CGUIPanelContainer(*this); }
 
+  bool HitTest(const CPoint& point) const override;
+  bool IsInItemSlot(const CPoint& point) const;
+  EVENT_RESULT SendMouseEvent(const CPoint& point, const KODI::MOUSE::CMouseEvent& event) override;
+  void UnfocusFromPoint(const CPoint& point) override;
   void Process(unsigned int currentTime, CDirtyRegionList &dirtyregions) override;
   void Render() override;
   bool OnAction(const CAction &action) override;
@@ -37,6 +41,7 @@ public:
   bool GetCondition(int condition, int data) const override;
   std::string GetLabel(int info) const override;
 protected:
+  EVENT_RESULT OnMouseEvent(const CPoint& point, const KODI::MOUSE::CMouseEvent& event) override;
   bool MoveUp(bool wrapAround) override;
   bool MoveDown(bool wrapAround) override;
   virtual bool MoveLeft(bool wrapAround);
@@ -49,6 +54,10 @@ protected:
   int  CorrectOffset(int offset, int cursor) const override;
   bool SelectItemFromPoint(const CPoint &point) override;
   int GetCursorFromPoint(const CPoint &point, CPoint *itemPoint = NULL) const override;
+  int GetItemFromPoint(const CPoint& point,
+                       float hitWidth,
+                       float hitHeight,
+                       const CPoint& hitOffset) const;
   void SetCursor(int cursor) override;
   void SelectItem(int item) override;
   bool HasPreviousPage() const override;

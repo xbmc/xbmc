@@ -502,9 +502,12 @@ bool CGUIWindow::OnAction(const CAction &action)
   }
   else
   {
-    // no control has focus?
-    // set focus to the default control then
-    CGUIMessage msg(GUI_MSG_SETFOCUS, GetID(), m_defaultControl);
+    // No control has focus. Resume from the last focused control if it is still
+    // focusable, otherwise set focus to the default control.
+    int focusControl = m_focusedControl;
+    if (!focusControl || !GetFirstFocusableControl(focusControl))
+      focusControl = m_defaultControl;
+    CGUIMessage msg(GUI_MSG_SETFOCUS, GetID(), focusControl);
     OnMessage(msg);
   }
 
@@ -581,9 +584,15 @@ EVENT_RESULT CGUIWindow::OnMouseAction(const CAction &action)
     }
   }
 
+  const int focusedControl = m_focusedControl;
   UnfocusFromPoint(mousePoint);
 
-  return SendMouseEvent(mousePoint, event);
+  const EVENT_RESULT result = SendMouseEvent(mousePoint, event);
+  // Keep the last focused control when a pointer event handles nothing,
+  // so keyboard navigation can return to it from empty space.
+  if (result == EVENT_RESULT_UNHANDLED && m_focusedControl == 0)
+    m_focusedControl = focusedControl;
+  return result;
 }
 
 EVENT_RESULT CGUIWindow::OnMouseEvent(const CPoint& point, const MOUSE::CMouseEvent& event)

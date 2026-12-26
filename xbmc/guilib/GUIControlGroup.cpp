@@ -172,6 +172,19 @@ bool CGUIControlGroup::HasFocus() const
   return false;
 }
 
+namespace
+{
+void UnfocusControl(CGUIControl* control)
+{
+  if (control->IsGroup())
+  {
+    for (CGUIControl* child : static_cast<CGUIControlGroup*>(control)->GetChildren())
+      UnfocusControl(child);
+  }
+  control->SetFocus(false);
+}
+} // namespace
+
 bool CGUIControlGroup::OnMessage(CGUIMessage& message)
 {
   switch (message.GetMessage() )
@@ -198,6 +211,17 @@ bool CGUIControlGroup::OnMessage(CGUIMessage& message)
     { // a control has been focused
       m_focusedControl = message.GetControlId();
       SetFocus(true);
+      // Overlapping controls can be focused through the mouse in turn.
+      // Only the control that was just focused and its parents keep the focus.
+      // Controls without an id cannot be looked up, so leave the children alone.
+      if (m_focusedControl != 0)
+      {
+        for (auto* control : m_children)
+        {
+          if (control->GetID() != m_focusedControl && !control->GetControl(m_focusedControl))
+            UnfocusControl(control);
+        }
+      }
       // tell our parent thatwe have focus
       if (m_parentControl)
         m_parentControl->OnMessage(message);

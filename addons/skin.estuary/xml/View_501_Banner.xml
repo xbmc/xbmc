@@ -22,6 +22,10 @@
 				<scrolltime tween="cubic" easing="out">500</scrolltime>
 				<visible>Container.Content(tvshows)</visible>
 				<itemlayout height="220" width="900">
+					<hitoffsetx>20</hitoffsetx>
+					<hitoffsety>120</hitoffsety>
+					<hitwidth>820</hitwidth>
+					<hitheight>155</hitheight>
 					<control type="group">
 						<top>100</top>
 						<control type="image">

@@ -37,6 +37,7 @@ public:
 
   float GetWidth() const override;
   float GetHeight() const override;
+  bool HitTest(const CPoint& point) const override;
   CRect CalcRenderRegion() const override;
   virtual float Size() const;
   void SetInvalid() override;
@@ -71,6 +72,9 @@ public:
 protected:
   EVENT_RESULT OnMouseEvent(const CPoint& point, const KODI::MOUSE::CMouseEvent& event) override;
   bool IsControlOnScreen(float pos, const CGUIControl* control) const;
+  bool IsControlPartlyOnScreen(float pos, const CGUIControl* control) const;
+  bool HitTestChild(const CGUIControl* child, const CPoint& point, bool rightClick) const;
+  CGUIControl* GetTopmostChild(const CPoint& point, CPoint& pointInControl, bool rightClick) const;
   void ValidateOffset();
   void CalculateItemGap();
   inline float Size(const CGUIControl *control) const;
@@ -138,6 +142,9 @@ protected:
   std::optional<int> m_lastPageControlTotalSize;
 
   bool m_useControlPositions;
+  // Pointer position where the list last handled a wheel event. While the pointer stays there,
+  // the wheel keeps scrolling the list even when another row moves under it.
+  std::optional<CPoint> m_wheelScrollPoint;
   ORIENTATION m_orientation;
   uint32_t m_alignment;
 

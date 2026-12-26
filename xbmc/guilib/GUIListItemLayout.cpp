@@ -15,6 +15,7 @@
 #include "GUIListLabel.h"
 #include "ServiceBroker.h"
 #include "utils/XBMCTinyXML.h"
+#include "utils/XMLUtils.h"
 
 using namespace KODI::GUILIB;
 
@@ -33,6 +34,9 @@ CGUIListItemLayout::CGUIListItemLayout(const CGUIListItemLayout& from, CGUIContr
   : m_group(from.m_group),
     m_width(from.m_width),
     m_height(from.m_height),
+    m_hitOffset(from.m_hitOffset),
+    m_hitWidth(from.m_hitWidth),
+    m_hitHeight(from.m_hitHeight),
     m_focused(from.m_focused),
     m_condition(from.m_condition),
     m_isPlaying(from.m_isPlaying),
@@ -179,6 +183,10 @@ void CGUIListItemLayout::LoadLayout(TiXmlElement *layout, int context, bool focu
   m_focused = focused;
   layout->QueryFloatAttribute("width", &m_width);
   layout->QueryFloatAttribute("height", &m_height);
+  XMLUtils::GetFloat(layout, "hitoffsetx", m_hitOffset.x);
+  XMLUtils::GetFloat(layout, "hitoffsety", m_hitOffset.y);
+  XMLUtils::GetFloat(layout, "hitwidth", m_hitWidth);
+  XMLUtils::GetFloat(layout, "hitheight", m_hitHeight);
   const char *condition = layout->Attribute("condition");
   if (condition)
     m_condition = CServiceBroker::GetGUI()->GetInfoManager().Register(condition, context);
