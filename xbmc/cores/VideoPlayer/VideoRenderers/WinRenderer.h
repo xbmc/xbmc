@@ -52,7 +52,7 @@ public:
 protected:
   void PreInit();
   int NextBuffer() const;
-  CRendererBase* SelectRenderer(const VideoPicture &picture);
+  virtual CRendererBase* SelectRenderer(const VideoPicture& picture);
   CRect GetScreenRect() const;
   void ClearBackBuffer() const;
   void ClearBackBufferQuad() const;
