@@ -1645,15 +1645,10 @@ void CActiveAE::Configure(AEAudioFormat *desiredFmt)
   if (!CompareFormat(oldInternalFormat, m_internalFormat))
   {
     CServiceBroker::GetDataCacheCore().ResetAudioCache();
-    if (m_settings.guisoundmode == AE_SOUND_ALWAYS ||
-       (m_settings.guisoundmode == AE_SOUND_IDLE && m_streams.empty()) ||
-       m_aeGUISoundForce)
+    std::vector<CActiveAESound*>::iterator it;
+    for (it = m_sounds.begin(); it != m_sounds.end(); ++it)
     {
-      std::vector<CActiveAESound*>::iterator it;
-      for (it = m_sounds.begin(); it != m_sounds.end(); ++it)
-      {
-        (*it)->SetConverted(false);
-      }
+      (*it)->SetConverted(false);
     }
     m_sounds_playing.clear();
   }
