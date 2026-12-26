@@ -379,6 +379,11 @@ int64_t CDoubleCache::Seek(int64_t iFilePosition)
   return m_pCache->Seek(iFilePosition); // Normal seek
 }
 
+void CDoubleCache::SetWriteRate(uint32_t rate)
+{
+  m_pCache->SetWriteRate(rate);
+}
+
 bool CDoubleCache::Reset(int64_t iSourcePosition)
 {
   /* Check if we should (not) swap the caches. Note that when both caches have the

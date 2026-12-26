@@ -40,6 +40,14 @@ public:
   virtual bool IsReadPositionValid() { return true; }
 
   /*!
+   \brief Hint of the measured source write rate in bytes per second
+   \param rate measured rate, 0 when it is unknown or must not widen the wait
+   Strategies may use it to decide how much forward data is worth waiting
+   for instead of resetting the cache.
+   */
+  virtual void SetWriteRate(uint32_t rate) {}
+
+  /*!
    \brief Reset cache position
    \param iSourcePosition position to reset to
    \return Whether a full reset was performed, or not (e.g. only cache swap)
@@ -117,6 +125,7 @@ public:
 
   int64_t Seek(int64_t iFilePosition) override;
   bool IsReadPositionValid() override;
+  void SetWriteRate(uint32_t rate) override;
   bool Reset(int64_t iSourcePosition) override;
   void EndOfInput() override;
   bool IsEndOfInput() override;

@@ -106,12 +106,16 @@ public:
     DWORD m_seekError = 0;
     std::atomic<bool> m_sourcePositionValid{true};
     std::atomic<bool> m_bReadError{false};
+    std::atomic<bool> m_fillThrough{false};
+    bool m_scaleFillThrough = false;
     int64_t m_seekPos = 0;
     std::atomic<int64_t> m_readPos{0};
     int64_t m_writePos = 0;
     unsigned m_chunkSize = 0;
     std::atomic<uint32_t> m_writeRate{0};
     std::atomic<uint32_t> m_writeRateActual{0};
+    std::atomic<uint32_t> m_sourceRate{0};
+    std::atomic<uint32_t> m_reseekMs{250};
     std::atomic<uint32_t> m_writeRateLowSpeed{0};
     int64_t m_forwardCacheSize = 0;
     int64_t m_maxForward = 0;
