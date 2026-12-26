@@ -219,6 +219,7 @@ public:
   virtual IDisplayTime* GetIDisplayTime() { return nullptr; }
   virtual ITimes* GetITimes() { return nullptr; }
   virtual IChapter* GetIChapter() { return nullptr; }
+  virtual IMenus* GetIMenus() { return nullptr; }
 
   const CVariant& GetProperty(const std::string& key) { return m_item.GetProperty(key); }
 

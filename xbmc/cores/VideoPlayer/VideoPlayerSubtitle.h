@@ -27,6 +27,7 @@ public:
   CVideoPlayerSubtitle(CDVDOverlayContainer* pOverlayContainer, CProcessInfo &processInfo);
   ~CVideoPlayerSubtitle() override;
 
+  bool HasFileParser() const { return m_pSubtitleFileParser != nullptr; }
   void Process(double pts, double offset);
   void Flush();
   void FindSubtitles(const char* strFilename);
