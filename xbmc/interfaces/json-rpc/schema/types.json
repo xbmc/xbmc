@@ -376,7 +376,7 @@
           },
           "recursive": {
             "type": "boolean",
-            "default": false
+            "default": true
           },
           "media": {
             "$ref": "#/$defs/Files.Media",
