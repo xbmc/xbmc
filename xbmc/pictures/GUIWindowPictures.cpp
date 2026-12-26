@@ -353,7 +353,11 @@ bool CGUIWindowPictures::ShowPicture(int iItem, bool startSlideShow)
   m_slideShowStarted = true;
   CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_SLIDESHOW);
   if (!startSlideShow)
-    m_viewControl.SetSelectedItem(slideShow.GetCurrentSlide()->GetPath());
+  {
+    const auto slide{slideShow.GetCurrentSlide()};
+    if (slide)
+      m_viewControl.SetSelectedItem(slide->GetPath());
+  }
 
   return true;
 }
