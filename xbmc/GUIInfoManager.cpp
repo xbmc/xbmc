@@ -12761,12 +12761,13 @@ int CGUIInfoManager::AddMultiInfo(const CGUIInfo& info)
 {
   std::unique_lock lock(m_critMultiInfo);
   // check to see if we have this info already
-  for (unsigned int i = 0; i < m_multiInfo.size(); ++i)
-    if (m_multiInfo[i] == info)
-      return static_cast<int>(i) + MULTI_INFO_START;
+  const auto it = m_multiInfoIds.find(info);
+  if (it != m_multiInfoIds.end())
+    return it->second;
   // return the new offset
   m_multiInfo.emplace_back(info);
-  int id = static_cast<int>(m_multiInfo.size()) + MULTI_INFO_START - 1;
+  const int id = static_cast<int>(m_multiInfo.size()) + MULTI_INFO_START - 1;
+  m_multiInfoIds.emplace(info, id);
   if (id > MULTI_INFO_END)
     CLog::LogF(LOGERROR, "Too many multiinfo bool/labels in this skin");
   return id;

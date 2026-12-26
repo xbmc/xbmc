@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "guilib/guiinfo/GUIInfo.h"
 #include "guilib/guiinfo/GUIInfoProviders.h"
 #include "interfaces/info/InfoBool.h"
 #include "interfaces/info/SkinVariable.h"
@@ -19,6 +20,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 class CFileItem;
@@ -32,7 +34,6 @@ class CGameInfoTag;
 }
 namespace KODI::GUILIB::GUIINFO
 {
-class CGUIInfo;
 class IGUIInfoProvider;
 } // namespace KODI::GUILIB::GUIINFO
 namespace INFO
@@ -258,6 +259,9 @@ private:
 
   // Vector of multiple information mapped to a single integer lookup
   std::vector<KODI::GUILIB::GUIINFO::CGUIInfo> m_multiInfo;
+  // The id of each entry of m_multiInfo, so that adding one needn't search the vector
+  std::unordered_map<KODI::GUILIB::GUIINFO::CGUIInfo, int, KODI::GUILIB::GUIINFO::CGUIInfo::Hash>
+      m_multiInfoIds;
   mutable CCriticalSection m_critMultiInfo;
 
   mutable CCriticalSection m_publishedItemSection;
