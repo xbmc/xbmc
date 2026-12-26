@@ -673,7 +673,12 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
       const auto appPlayer = m_app.GetComponent<CApplicationPlayer>();
       if (!m_app.CurrentFileItem().IsLiveTV() ||
           (!appPlayer->IsPlayingVideo() && !appPlayer->IsPlayingAudio()))
+      {
+        // the wait can handle a stop, which the playlist player ignores until it has the start
+        CGUIMessage started(message);
+        CServiceBroker::GetPlaylistPlayer().OnMessage(started);
         CGUIDialogBusy::WaitOnEvent(m_app.m_playerEvent);
+      }
 
       return true;
     }
