@@ -961,6 +961,10 @@ const TestExternalStreamData ExternalStreams[] = {
     // The language nearest the extension is the stream's, and anything before it is its name
     {"/movies/BigBuckBunny.mkv", "/movies/BigBuckBunny.director.en.srt", "en", StreamFlags::FLAG_NONE},
     {"/movies/BigBuckBunny.mkv", "/movies/BigBuckBunny.en.fr.srt", "fr", StreamFlags::FLAG_NONE},
+    // "sdh" marks subtitles for the deaf and hard of hearing, not Southern Kurdish
+    {"/movies/BigBuckBunny.mkv", "/movies/BigBuckBunny.en.sdh.srt", "en", StreamFlags::FLAG_NONE},
+    {"/movies/BigBuckBunny.mkv", "/movies/BigBuckBunny.en.SDH.srt", "en", StreamFlags::FLAG_NONE},
+    {"/movies/BigBuckBunny.mkv", "/movies/BigBuckBunny.sdh.srt", "", StreamFlags::FLAG_NONE},
 };
 // clang-format on
 
