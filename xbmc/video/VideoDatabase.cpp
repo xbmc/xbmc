@@ -9499,6 +9499,7 @@ bool CVideoDatabase::GetMoviesByWhere(
             // Adjust item fields
             // Use asset name as label instead of the movie name
             item->SetLabel(movie.GetAssetInfo().GetTitle());
+            item->SetProperty(ITEM::PROPERTY::IN_ASSET_FOLDER, true);
           }
           if (hybridFolder)
           {

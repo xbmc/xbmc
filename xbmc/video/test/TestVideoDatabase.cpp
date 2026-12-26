@@ -856,6 +856,7 @@ TEST_F(TestVideoDatabase, AMoviesAssetsListAsTheAssetsUnderTheMoviesTitle)
     {
       EXPECT_EQ("Extended", item->GetLabel());
     }
+    EXPECT_TRUE(item->GetProperty(KODI::ITEM::PROPERTY::IN_ASSET_FOLDER).asBoolean());
   }
 }
 

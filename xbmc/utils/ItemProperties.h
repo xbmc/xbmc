@@ -41,6 +41,7 @@ inline constexpr char LIBRARY_ART_FILLED[] = "libraryartfilled";
 inline constexpr char ICON_NEVER_OVERLAY[] = "icon_never_overlay";
 inline constexpr char IS_VIDEO_FOLDER[] = "IsVideoFolder";
 inline constexpr char IS_HYBRID_FOLDER[] = "IsHybridFolder";
+inline constexpr char IN_ASSET_FOLDER[] = "InAssetFolder";
 inline constexpr char IS_HTTP_DIRECTORY[] = "IsHTTPDirectory";
 inline constexpr char IS_STACKED[] = "isstacked";
 inline constexpr char PARENT_PATH[] = "ParentPath";
