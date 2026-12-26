@@ -24,13 +24,16 @@ public:
   ~CGUIDialogVideoManagerExtras() override = default;
 
   void SetVideoAsset(const std::shared_ptr<CFileItem>& item) override;
+
   /*!
    * \brief Open the Manage Extras dialog for a video
-   * \param item video to manage
+   * \param[in] item video to manage
+   * \param[in] allowItemRemoval may the extra of \p item be removed by dialog actions
    * \return true: the video or another item was modified, a containing list should be refreshed.
    * false: no changes
    */
-  static bool ManageVideoExtras(const std::shared_ptr<CFileItem>& item);
+  static bool ManageVideoExtras(const std::shared_ptr<CFileItem>& item, bool allowItemRemoval);
+
   static std::string GenerateVideoExtra(const std::string& extrasRoot,
                                         const std::string& extrasPath);
 

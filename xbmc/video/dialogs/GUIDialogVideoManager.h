@@ -26,6 +26,12 @@ public:
   ~CGUIDialogVideoManager() override;
 
   virtual void SetVideoAsset(const std::shared_ptr<CFileItem>& item);
+
+  /*!
+   * \brief Enable or disable operations that would alter the identity of the video asset item
+   * \param[in] enable true to enable, false to disable
+   */
+  virtual void EnableVideoAssetRemoval(bool enable);
   virtual void SetSelectedVideoAsset(const std::shared_ptr<CFileItem>& asset);
   virtual bool HasUpdatedItems() const { return m_hasUpdatedItems; }
 
@@ -77,6 +83,8 @@ protected:
 
   CVideoDatabase m_database;
   std::shared_ptr<CFileItem> m_videoAsset;
+  std::shared_ptr<CFileItem> m_origVideoAsset;
+  bool m_mayRemoveVideoAssetItem{false};
   std::unique_ptr<CFileItemList> m_videoAssetsList;
   std::shared_ptr<CFileItem> m_selectedVideoAsset;
   bool m_hasUpdatedItems{false};

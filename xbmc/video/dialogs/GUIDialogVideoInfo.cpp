@@ -1197,7 +1197,7 @@ int CGUIDialogVideoInfo::ManageVideoItem(const std::shared_ptr<CFileItem>& item)
         break;
 
       case CONTEXT_BUTTON_MANAGE_VIDEOEXTRAS:
-        CGUIDialogVideoManagerExtras::ManageVideoExtras(item);
+        ManageVideoExtras(item);
         result = true;
         break;
 
@@ -2070,15 +2070,22 @@ void CGUIDialogVideoInfo::ShowFor(const CFileItem& item)
 
 bool CGUIDialogVideoInfo::OnManageVideoVersions()
 {
-  return CGUIDialogVideoManagerVersions::ManageVideoVersions(m_movieItem);
+  // Don't allow the versions manager to remove the version held by the dialog
+  return CGUIDialogVideoManagerVersions::ManageVideoVersions(m_movieItem, false);
 }
 
 bool CGUIDialogVideoInfo::OnManageVideoExtras()
 {
-  return CGUIDialogVideoManagerExtras::ManageVideoExtras(m_movieItem);
+  // Don't allow the extras manager to remove the extra held by the dialog
+  return CGUIDialogVideoManagerExtras::ManageVideoExtras(m_movieItem, false);
 }
 
 void CGUIDialogVideoInfo::ManageVideoVersions(const std::shared_ptr<CFileItem>& item)
 {
-  CGUIDialogVideoManagerVersions::ManageVideoVersions(item);
+  CGUIDialogVideoManagerVersions::ManageVideoVersions(item, true);
+}
+
+void CGUIDialogVideoInfo::ManageVideoExtras(const std::shared_ptr<CFileItem>& item)
+{
+  CGUIDialogVideoManagerExtras::ManageVideoExtras(item, true);
 }

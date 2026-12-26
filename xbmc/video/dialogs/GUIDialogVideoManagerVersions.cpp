@@ -115,20 +115,36 @@ void CGUIDialogVideoManagerVersions::UpdateButtons()
   // Always enabled
   CONTROL_ENABLE(CONTROL_BUTTON_ADD_VERSION);
 
-  // Enabled for non-default version only
-  if (m_selectedVideoAsset->GetVideoInfoTag()->m_iDbId ==
-      m_defaultVideoVersion->GetVideoInfoTag()->m_iDbId)
+  bool canRemove{false};
+  bool isDefaultVersion{false};
+
+  if (m_selectedVideoAsset)
   {
-    DisableRemove();
-    CONTROL_DISABLE(CONTROL_BUTTON_UNGROUP_VERSION);
-    CONTROL_DISABLE(CONTROL_BUTTON_SET_DEFAULT);
+    isDefaultVersion = m_selectedVideoAsset->GetVideoInfoTag()->m_iDbId ==
+                       m_defaultVideoVersion->GetVideoInfoTag()->m_iDbId;
+
+    // Removal and ungrouping enabled only for versions that are:
+    // - not default
+    // - not the item the dialog was opened for, when its removal is not allowed
+
+    canRemove = !isDefaultVersion &&
+                (m_mayRemoveVideoAssetItem || m_selectedVideoAsset->GetVideoInfoTag()->m_iFileId !=
+                                                  m_origVideoAsset->GetVideoInfoTag()->m_iFileId);
   }
-  else
+
+  if (canRemove)
   {
     EnableRemove();
     CONTROL_ENABLE(CONTROL_BUTTON_UNGROUP_VERSION);
-    CONTROL_ENABLE(CONTROL_BUTTON_SET_DEFAULT);
   }
+  else
+  {
+    DisableRemove();
+    CONTROL_DISABLE(CONTROL_BUTTON_UNGROUP_VERSION);
+  }
+
+  CONTROL_ENABLE_ON_CONDITION(CONTROL_BUTTON_SET_DEFAULT,
+                              m_selectedVideoAsset && !isDefaultVersion);
 
   // Conditional to empty list
   if (m_videoAssetsList->IsEmpty())
@@ -407,7 +423,8 @@ void CGUIDialogVideoManagerVersions::RemovePartNumberFromTitle(int dbId,
   }
 }
 
-bool CGUIDialogVideoManagerVersions::ManageVideoVersions(const std::shared_ptr<CFileItem>& item)
+bool CGUIDialogVideoManagerVersions::ManageVideoVersions(const std::shared_ptr<CFileItem>& item,
+                                                         bool allowItemRemoval)
 {
   CGUIDialogVideoManagerVersions* dialog{
       CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogVideoManagerVersions>(
@@ -419,6 +436,7 @@ bool CGUIDialogVideoManagerVersions::ManageVideoVersions(const std::shared_ptr<C
   }
 
   dialog->SetVideoAsset(item);
+  dialog->EnableVideoAssetRemoval(allowItemRemoval);
   dialog->Open();
   return dialog->HasUpdatedItems();
 }
