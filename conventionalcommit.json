@@ -1,0 +1,283 @@
+{
+  "types": {
+    "feat": {
+      "description": "A new feature or user-visible behaviour"
+    },
+    "fix": {
+      "description": "A bug fix"
+    },
+    "perf": {
+      "description": "A change that makes something faster or use less memory"
+    },
+    "refactor": {
+      "description": "A code change that neither fixes a bug nor adds a feature, including static-analysis cleanups"
+    },
+    "style": {
+      "description": "Formatting only (clang-format, whitespace), no code change"
+    },
+    "docs": {
+      "description": "Documentation only: docs/, Doxygen, README, AGENTS.md"
+    },
+    "test": {
+      "description": "Adding or fixing tests only"
+    },
+    "build": {
+      "description": "Build system, dependencies and packaging"
+    },
+    "ci": {
+      "description": "CI configuration: GitHub Actions, Jenkins"
+    },
+    "revert": {
+      "description": "Reverts an earlier commit; the body names it"
+    },
+    "chore": {
+      "description": "Anything else that touches no product code, e.g. version bumps, .gitignore"
+    }
+  },
+  "commonScopes": {
+    "android": {
+      "description": "Android"
+    },
+    "apple": {
+      "description": "Code shared by Apple platforms (darwin)"
+    },
+    "macos": {
+      "description": "macOS"
+    },
+    "ios": {
+      "description": "iOS"
+    },
+    "tvos": {
+      "description": "tvOS"
+    },
+    "freebsd": {
+      "description": "FreeBSD"
+    },
+    "linux": {
+      "description": "Linux"
+    },
+    "posix": {
+      "description": "Code shared by the POSIX platforms (xbmc/platform/posix)"
+    },
+    "wasm": {
+      "description": "WebAssembly"
+    },
+    "webos": {
+      "description": "webOS"
+    },
+    "windows": {
+      "description": "Windows desktop"
+    },
+    "windowsstore": {
+      "description": "Windows Store (UWP) and Xbox"
+    },
+    "windowing": {
+      "description": "Windowing code shared by platforms; with an OS scope for its windowing code"
+    },
+    "windowing/wayland": {
+      "description": "Wayland windowing: Kodi as a client of a Wayland compositor"
+    },
+    "windowing/x11": {
+      "description": "X11 windowing"
+    },
+    "windowing/gbm": {
+      "description": "GBM windowing: Kodi drawing straight to DRM/KMS, without a display server"
+    },
+    "cmake": {
+      "description": "CMake and its find modules"
+    },
+    "depends": {
+      "description": "tools/depends and bundled dependencies"
+    },
+    "build-system": {
+      "description": "tools/buildsteps and packaging"
+    },
+    "rendering": {
+      "description": "OpenGL, GLES and DirectX rendering, and how the GUI is drawn: fonts, compositing, screenshots"
+    },
+    "video-rendering": {
+      "description": "Video renderers and the render manager"
+    },
+    "players": {
+      "description": "Player code shared by the players in xbmc/cores"
+    },
+    "videoplayer": {
+      "description": "VideoPlayer, its demuxers and codecs"
+    },
+    "paplayer": {
+      "description": "PAPlayer"
+    },
+    "retroplayer": {
+      "description": "RetroPlayer"
+    },
+    "audio": {
+      "description": "ActiveAE and the audio sinks"
+    },
+    "subtitles": {
+      "description": "Subtitles and closed captions"
+    },
+    "teletext": {
+      "description": "Teletext"
+    },
+    "discs": {
+      "description": "Blu-ray, DVD and disc playback"
+    },
+    "edl": {
+      "description": "Edit decision lists"
+    },
+    "visualization": {
+      "description": "Music visualizations"
+    },
+    "speech": {
+      "description": "Speech and text to speech"
+    },
+    "video": {
+      "description": "The Videos section: its windows, dialogs, and movies, TV shows, music videos"
+    },
+    "video-versions": {
+      "description": "Video versions and extras"
+    },
+    "music": {
+      "description": "The Music section: its windows, dialogs, and artists, albums, songs"
+    },
+    "scraper": {
+      "description": "Library scanners, scrapers and NFO files"
+    },
+    "library": {
+      "description": "Library nodes (library://) and library queries (smart playlists)"
+    },
+    "playlists": {
+      "description": "Playlists, smart playlists and the playlist player"
+    },
+    "pictures": {
+      "description": "Pictures and slideshow"
+    },
+    "pvr": {
+      "description": "PVR"
+    },
+    "games": {
+      "description": "Games, game add-ons and controllers"
+    },
+    "guilib": {
+      "description": "The GUI engine: controls, list items, layouts"
+    },
+    "guiinfo": {
+      "description": "Info labels, integers and bools"
+    },
+    "gui": {
+      "description": "Windows and dialogs shared by sections"
+    },
+    "skin": {
+      "description": "Skinning: xbmc.gui and what every skin uses"
+    },
+    "estuary": {
+      "description": "The Estuary skin"
+    },
+    "contextmenu": {
+      "description": "Context menus"
+    },
+    "favourites": {
+      "description": "Favourites"
+    },
+    "weather": {
+      "description": "Weather"
+    },
+    "input": {
+      "description": "Keyboard, mouse, remote and keymaps"
+    },
+    "peripherals": {
+      "description": "Peripherals and CEC"
+    },
+    "eventserver": {
+      "description": "EventServer"
+    },
+    "application": {
+      "description": "Application lifecycle and services"
+    },
+    "addons": {
+      "description": "Add-on system"
+    },
+    "binary-addons": {
+      "description": "The binary add-on interface"
+    },
+    "python": {
+      "description": "Python interpreter and the Python API"
+    },
+    "jsonrpc": {
+      "description": "JSON-RPC"
+    },
+    "builtins": {
+      "description": "Built-in functions"
+    },
+    "settings": {
+      "description": "Settings and advanced settings"
+    },
+    "profiles": {
+      "description": "Profiles"
+    },
+    "filesystem": {
+      "description": "VFS: directories and files"
+    },
+    "network": {
+      "description": "Network, web server and AirPlay"
+    },
+    "upnp": {
+      "description": "UPnP"
+    },
+    "storage": {
+      "description": "Media manager and removable storage"
+    },
+    "database": {
+      "description": "The database layer the databases share: dbwrappers, MySQL, database manager"
+    },
+    "database/video": {
+      "description": "The local video database"
+    },
+    "database/music": {
+      "description": "The local music database"
+    },
+    "fileitem": {
+      "description": "CFileItem and CFileItemList"
+    },
+    "texture-cache": {
+      "description": "Texture cache and artwork"
+    },
+    "language": {
+      "description": "Locale, language codes (ISO 639, ISO 3166, BCP 47) and localized strings"
+    },
+    "translations": {
+      "description": "The translated strings, updated by Weblate, with the type chore"
+    },
+    "logging": {
+      "description": "Logging"
+    },
+    "release": {
+      "description": "Version bumps and release commits, with the type chore"
+    },
+    "utils": {
+      "description": "Utilities"
+    }
+  },
+  "footerTypes": [
+    {
+      "name": "BREAKING CHANGE",
+      "description": "What breaks, for skins, add-ons or users, and how to adapt"
+    },
+    {
+      "name": "Wiki",
+      "description": "The wiki page to update and what changes on it, for users, skins or add-ons"
+    },
+    {
+      "name": "Fixes",
+      "description": "An issue this commit fixes, e.g. #12345"
+    },
+    {
+      "name": "Refs",
+      "description": "A related issue, PR or forum thread"
+    },
+    {
+      "name": "Co-authored-by",
+      "description": "Another author: Name <email>"
+    }
+  ]
+}
