@@ -106,7 +106,7 @@ The access description:
 
 **What an item supports comes from its backend.** The add-on declares its capabilities in `addon.xml`, a listed item may narrow them, and Kodi never offers anything else; see [Library backends](backends.md#capabilities).
 
-**One write call covers field edits**: progress, user rating, the choice of art, title and sort title. The call names what changed. Relational features (sets, tags, versions) get calls of their own when they move to backends. Managing versions and extras stays with the backend that owns them.
+**One write call covers field edits**: progress, user rating, the choice of art, title and sort title. The call names what changed. Relational features (sets, tags, variants) get calls of their own when they move to backends. Managing variants and extras stays with the backend that owns them.
 
 **When a write runs** is described in [Performance](performance.md): edits from a dialog wait under the busy dialog, and other writes run in the background. The same section describes what happens while a server is down. Either way, the windows show the change when the backend reports it (see [Change notifications](#change-notifications)).
 

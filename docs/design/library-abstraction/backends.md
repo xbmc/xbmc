@@ -238,7 +238,7 @@ Kodi answers "can this item do X" from what it already has, without calling the 
 2. **The library manager** applies the library's rules, which are the same for every backend:
    - the profile's write lock: a locked profile can't change anything;
    - a change of the item that is still waiting for its backend: the same change can't be made again until it is stored;
-   - what follows from the library model: the versions of an item that has variants; and no write to a value merged by name across backends, such as a genre of the combined listing, because there is no single backend to store it.
+   - what follows from the library model: the variants of an item; and no write to a value merged by name across backends, such as a genre of the combined listing, because there is no single backend to store it.
 
    Every write goes through the library manager. It refuses what this layer and the backend don't allow, whoever asks: dialogs, JSON-RPC or jobs.
 3. **The backend** answers for its own domain only: what it declared in `addon.xml`, narrowed by the item's own list if the item came with one, and what its items can do by themselves, such as resuming only items that play. A backend has no rules by item type for what the GUI does.
@@ -298,7 +298,7 @@ The changes that the update call carries, one optional value per thing that can 
 | title | text, optional | |
 | sort title | text, optional | |
 
-A value that is missing stays as it is. One call carries everything that changed on one item. Relational features (sets, tags, versions) get calls of their own when they move to backends.
+A value that is missing stays as it is. One call carries everything that changed on one item. Relational features (sets, tags, variants) get calls of their own when they move to backends.
 
 The progress of a holder, such as a TV show, season or album, is that of the items it holds, at any depth. An update of a holder's progress (for a type the backend declared in `holders`) applies to all of them.
 - marked finished: every item that hasn't been finished gets a finish count of 1, with now as its last use

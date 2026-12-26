@@ -67,7 +67,7 @@ No user data needs to be migrated. The binary add-on API doesn't expose `CFileIt
 
 This proposal has two goals that build on each other:
 
-1. **A presentation that isn't bound to the database structure.** What the library can show (versions, extras, related media, collections, …) is defined by a library model, not by the tables behind it. Long-awaited features can then be built on the model, in parallel with the current database and without changing it.
+1. **A presentation that isn't bound to the database structure.** What the library can show (variants, extras, related media, collections, …) is defined by a library model, not by the tables behind it. Long-awaited features can then be built on the model, in parallel with the current database and without changing it.
 
 2. **A library that is more than the local database.** With the library model detached from the database, Kodi's library can show content from **remote media servers** (UPnP/DLNA, another Kodi, Jellyfin, Emby, Plex, …) as real library content. It appears in the normal Movies, TV shows and Music views, in the home screen widgets and in the info dialogs, with watched state, ratings and artwork, and without being synced into the local database first.
 
@@ -150,7 +150,7 @@ Each step of a phase is meant as its own PR. The steps of each phase, with a che
 | **Implementation** | | |
 | 4 | Python add-on backends, `media://` paths, combined views | remote content in the library (dummy python backend for testing) |
 | 5 | Write-back: progress, ratings, art, edits per backend | library features for remote items |
-| 6 | Library model: items, variants, sources and relations as the backend boundary, before phase 7 freezes it | versions, extras and related media from any backend or service; duplicates folded |
+| 6 | Library model: items, variants, sources and relations as the backend boundary, before phase 7 freezes it | variants, extras and related media from any backend or service; duplicates folded |
 | 7 | Binary add-on backends | none |
 | 8 | Onboarding: Kodi discovers servers in the network and offers the matching backend add-on | "Jellyfin server found, add it?" |
 | **Alongside** | | |

@@ -16,7 +16,7 @@ Independent of everything else here; its testing and discussion can happen while
 
 Library features were gated by ad-hoc checks in dialogs, context menus and skins (`DBID` / `DBType` / `IsPlugin`). One resolver answers this instead; backends later become one more origin in it. Plugin listings that set a database id can no longer edit the library item that id belongs to.
 
-- **1.1** `KODI::MEDIA::Can(item, capability)`: coarse flags (progress, resume, rating, edit, art, refresh, delete, sets, tags, versions, extras, …) per item origin, including the profile write lock
+- **1.1** `KODI::MEDIA::Can(item, capability)`: coarse flags (progress, resume, rating, edit, art, refresh, delete, sets, tags, variants, extras, …) per item origin, including the profile write lock
 - **1.2** The video info dialog asks the item
 - **1.3** The music info dialogs, the video context menus and the music window ask the item
 - **1.4** `ListItem.Can(capability)` for skins
@@ -66,17 +66,17 @@ Backends report capabilities per item, and edits go to the item's backend (one `
 - **5.6** Refresh and delete
 - **5.7** Busy state: `ListItem.IsUpdating(aspect)` while a write waits for its backend
 - **5.8** Sets and tags
-- **5.9** Managing versions and extras stays with the owning backend; listing them moves to "Related items" (below)
+- **5.9** Managing variants and extras stays with the owning backend; listing them moves to "Related items" (below)
 
-### Related items: versions and extras from providers (needs discussion)
+### Related items: variants and extras from providers (needs discussion)
 
-Versions and extras don't have to come from the item's own backend. A provider gets an item (reference plus IMDb/TMDB/TVDB ids) and returns related items of a kind (version, extra, maybe trailer); Kodi merges what every provider returns. Providers can be:
+Variants and extras don't have to come from the item's own backend. A provider gets an item (reference plus IMDb/TMDB/TVDB ids) and returns related items of a kind (variant, extra, maybe trailer); Kodi merges what every provider returns. Providers can be:
 
 - the owning backend: the local database's versions and extras, Jellyfin's media sources;
-- other backends with the same external ids: the same movie on another server or in the local library is listed as a version;
+- other backends with the same external ids: the same movie on another server or in the local library is listed as a variant;
 - standalone services that own no items: e.g. an extras add-on looking up trailers and featurettes by TMDB id.
 
-See [Library model](library-model.md) for how versions, extras and related media fit the node model. This shares the matching by external ids with folding duplicates (phase 6). Consequences: item references carry external ids, backends can be looked up by external ids, the *List capabilities mean "a provider exists" while managing stays with the owning backend, and the lookup itself happens lazily (info dialog, play time) because skins evaluate `ListItem.Can(...)` for every listed item.
+See [Library model](library-model.md) for how variants, extras and related media fit the node model. This shares the matching by external ids with folding duplicates (phase 6). Consequences: item references carry external ids, backends can be looked up by external ids, Kodi offers variants and extras where any provider has some, while managing them stays with the owning backend, and the lookup itself happens lazily (info dialog, play time) because skins evaluate `ListItem.Can(...)` for every listed item.
 
 ### Phase 6: library model
 
