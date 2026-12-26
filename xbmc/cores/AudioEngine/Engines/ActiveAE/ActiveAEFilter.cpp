@@ -7,15 +7,19 @@
  */
 
 #include "ActiveAEFilter.h"
-#include "utils/log.h"
+
 #include "utils/StringUtils.h"
+#include "utils/log.h"
+
 #include <algorithm>
+#include <bit>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavfilter/avfilter.h>
 #include <libavfilter/buffersink.h>
 #include <libavfilter/buffersrc.h>
+#include <libavutil/channel_layout.h>
 #include <libswresample/swresample.h>
 }
 
@@ -42,6 +46,7 @@ void CActiveAEFilter::Init(AVSampleFormat fmt, int sampleRate, uint64_t channelL
   m_sampleFormat = fmt;
   m_sampleRate = sampleRate;
   m_channelLayout = channelLayout;
+  m_channels = std::popcount(channelLayout);
   m_tempo = 1.0;
   m_SamplesIn = 0;
   m_samplesConsumed = 0.0;
@@ -118,7 +123,13 @@ bool CActiveAEFilter::CreateFilterGraph()
     return false;
   }
 
+  m_pInFrame = av_frame_alloc();
   m_pOutFrame = av_frame_alloc();
+  if (!m_pInFrame || !m_pOutFrame)
+  {
+    CloseFilter();
+    return false;
+  }
 
   return true;
 }
@@ -186,6 +197,8 @@ void CActiveAEFilter::CloseFilter()
     m_pFilterCtxOut = nullptr;
   }
 
+  av_frame_free(&m_pInFrame);
+
   if (m_pOutFrame)
   {
     av_channel_layout_uninit(&m_pOutFrame->ch_layout);
@@ -220,38 +233,30 @@ int CActiveAEFilter::ProcessFilter(uint8_t **dst_buffer, int dst_samples, uint8_
 
   if (src_samples)
   {
-    AVFrame *frame = av_frame_alloc();
-    if (!frame)
-      return -1;
-
-    av_channel_layout_uninit(&frame->ch_layout);
-    av_channel_layout_from_mask(&frame->ch_layout, m_channelLayout);
-    int channels = frame->ch_layout.nb_channels;
-    frame->sample_rate = m_sampleRate;
-    frame->nb_samples = src_samples;
-    frame->format = m_sampleFormat;
+    m_pInFrame->ch_layout = AV_CHANNEL_LAYOUT_MASK(m_channels, m_channelLayout);
+    m_pInFrame->sample_rate = m_sampleRate;
+    m_pInFrame->nb_samples = src_samples;
+    m_pInFrame->format = m_sampleFormat;
     if (!m_ptsInitialized)
     {
-      frame->pts = 0;
+      m_pInFrame->pts = 0;
       m_ptsInitialized = true;
     }
 
     m_SamplesIn += src_samples;
 
-    result = avcodec_fill_audio_frame(frame, channels, m_sampleFormat,
-                             src_buffer[0], src_bufsize, 16);
+    result = avcodec_fill_audio_frame(m_pInFrame, m_channels, m_sampleFormat, src_buffer[0],
+                                      src_bufsize, 16);
     if (result < 0)
     {
-      av_channel_layout_uninit(&frame->ch_layout);
-      av_frame_free(&frame);
+      av_frame_unref(m_pInFrame);
       CLog::Log(LOGERROR, "CActiveAEFilter::ProcessFilter - avcodec_fill_audio_frame failed");
       m_filterEof = true;
       return -1;
     }
 
-    result = av_buffersrc_write_frame(m_pFilterCtxIn, frame);
-    av_channel_layout_uninit(&frame->ch_layout);
-    av_frame_free(&frame);
+    result = av_buffersrc_write_frame(m_pFilterCtxIn, m_pInFrame);
+    av_frame_unref(m_pInFrame);
     if (result < 0)
     {
       CLog::Log(LOGERROR, "CActiveAEFilter::ProcessFilter - av_buffersrc_add_frame failed");
@@ -310,8 +315,7 @@ int CActiveAEFilter::ProcessFilter(uint8_t **dst_buffer, int dst_samples, uint8_
     {
       av_frame_unref(m_pOutFrame);
       m_pOutFrame->format = m_sampleFormat;
-      av_channel_layout_uninit(&m_pOutFrame->ch_layout);
-      av_channel_layout_from_mask(&m_pOutFrame->ch_layout, m_channelLayout);
+      m_pOutFrame->ch_layout = AV_CHANNEL_LAYOUT_MASK(m_channels, m_channelLayout);
       m_pOutFrame->sample_rate = m_sampleRate;
       result = swr_convert_frame(m_pConvertCtx, m_pOutFrame, m_pConvertFrame);
       av_frame_unref(m_pConvertFrame);
@@ -329,14 +333,11 @@ int CActiveAEFilter::ProcessFilter(uint8_t **dst_buffer, int dst_samples, uint8_
 
   if (m_hasData)
   {
-    AVChannelLayout layout = {};
-    av_channel_layout_from_mask(&layout, m_channelLayout);
-    int channels = layout.nb_channels;
-    av_channel_layout_uninit(&layout);
-    int planes = av_sample_fmt_is_planar(m_sampleFormat) ? channels : 1;
+    int planes = av_sample_fmt_is_planar(m_sampleFormat) ? m_channels : 1;
     int samples = std::min(dst_samples, m_pOutFrame->nb_samples - m_sampleOffset);
-    int bytes = samples * av_get_bytes_per_sample(m_sampleFormat) * channels / planes;
-    int bytesOffset = m_sampleOffset * av_get_bytes_per_sample(m_sampleFormat) * channels / planes;
+    const int sampleSize = av_get_bytes_per_sample(m_sampleFormat) * m_channels / planes;
+    const int bytes = samples * sampleSize;
+    const int bytesOffset = m_sampleOffset * sampleSize;
     for (int i=0; i<planes; i++)
     {
       memcpy(dst_buffer[i], m_pOutFrame->extended_data[i] + bytesOffset, bytes);

@@ -33,7 +33,14 @@ CAEEncoderFFmpeg::CAEEncoderFFmpeg() : m_CodecCtx(nullptr)
 
 CAEEncoderFFmpeg::~CAEEncoderFFmpeg()
 {
+  Dispose();
+}
+
+void CAEEncoderFFmpeg::Dispose()
+{
   Reset();
+  av_frame_free(&m_Frame);
+  av_packet_free(&m_Pkt);
   avcodec_free_context(&m_CodecCtx);
 }
 
@@ -85,7 +92,7 @@ unsigned int CAEEncoderFFmpeg::BuildChannelLayout(const int64_t ffmap, CAEChanne
 
 bool CAEEncoderFFmpeg::Initialize(AEAudioFormat& format, bool allow_planar_input)
 {
-  Reset();
+  Dispose();
 
   const AVCodec* codec = nullptr;
 
@@ -255,6 +262,14 @@ bool CAEEncoderFFmpeg::Initialize(AEAudioFormat& format, bool allow_planar_input
     return false;
   }
 
+  m_Frame = av_frame_alloc();
+  m_Pkt = av_packet_alloc();
+  if (!m_Frame || !m_Pkt)
+  {
+    Dispose();
+    return false;
+  }
+
   format.m_frames = m_CodecCtx->frame_size;
   int channels = m_CodecCtx->ch_layout.nb_channels;
   format.m_frameSize = channels * (CAEUtil::DataFormatToBits(format.m_dataFormat) >> 3);
@@ -293,28 +308,16 @@ int CAEEncoderFFmpeg::Encode(uint8_t *in, int in_size, uint8_t *out, int out_siz
 {
   int size = 0;
   int err = AVERROR_UNKNOWN;
-  AVFrame* frame = nullptr;
-  AVPacket* pkt = nullptr;
+  AVFrame* const frame = m_Frame;
+  AVPacket* const pkt = m_Pkt;
 
   if (!m_CodecCtx)
     return size;
 
   try
   {
-    /* allocate the input frame and output packet
-     * sadly, we have to alloc/dealloc it everytime since we have no guarantee the
-     * data argument will be constant over iterated calls and the frame needs to
-     * setup pointers inside data */
-    frame = av_frame_alloc();
-    pkt = av_packet_alloc();
-    if (!frame || !pkt)
-      throw FFMpegException(
-          "Failed to allocate \"AVFrame\" or \"AVPacket\" for encoding (error '{}')",
-          strerror(errno));
-
     frame->nb_samples = m_CodecCtx->frame_size;
     frame->format = m_CodecCtx->sample_fmt;
-    av_channel_layout_uninit(&frame->ch_layout);
     av_channel_layout_copy(&frame->ch_layout, &m_CodecCtx->ch_layout);
     int channelNum = m_CodecCtx->ch_layout.nb_channels;
 
@@ -336,7 +339,6 @@ int CAEEncoderFFmpeg::Encode(uint8_t *in, int in_size, uint8_t *out, int out_siz
     {
       if (pkt->size <= out_size)
       {
-        memset(out, 0, out_size);
         memcpy(out, pkt->data, pkt->size);
         size = pkt->size;
       }
@@ -345,7 +347,6 @@ int CAEEncoderFFmpeg::Encode(uint8_t *in, int in_size, uint8_t *out, int out_siz
         CLog::LogF(LOGERROR, "Encoded pkt size ({}) is bigger than buffer ({})", pkt->size,
                    out_size);
       }
-      av_packet_unref(pkt);
     }
     else
     {
@@ -357,13 +358,8 @@ int CAEEncoderFFmpeg::Encode(uint8_t *in, int in_size, uint8_t *out, int out_siz
     CLog::LogF(LOGERROR, "{}", caught.what());
   }
 
-  av_channel_layout_uninit(&frame->ch_layout);
-
-  /* free temporary data */
-  av_frame_free(&frame);
-
-  /* free the packet */
-  av_packet_free(&pkt);
+  av_frame_unref(frame);
+  av_packet_unref(pkt);
 
   /* return the number of frames used */
   return size;
