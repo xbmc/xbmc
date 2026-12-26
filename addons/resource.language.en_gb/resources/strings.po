@@ -4208,11 +4208,8 @@ msgctxt "#1023"
 msgid "Browse for new share"
 msgstr ""
 
-#. Displays a dialog to select movie title(s) for text matching in a smart rule
-#: addons/skin.estuary/xml/SmartPlaylistRule.xml
-#.
-#. Action on DVD/Bluray physical disc insertion - show a browse dialog
-#: system/settings/settings.xml
+#. Browse button in Estuary's Add media source dialog
+#: addons/skin.estuary/xml/DialogMediaSource.xml
 msgctxt "#1024"
 msgid "Browse"
 msgstr ""
@@ -26742,4 +26739,30 @@ msgstr ""
 #: xbmc/addons/AddonRepos.cpp
 msgctxt "#40869"
 msgid "The repository does not support this version of Kodi."
+msgstr ""
+
+#empty string with id 40870
+
+#. Label of the button next to the value field in the smart playlist rule editor, opening a list to choose the rule's value
+#: addons/skin.estuary/xml/SmartPlaylistRule.xml
+msgctxt "#40871"
+msgid "Choose"
+msgstr ""
+
+#. Label of the button in the information dialog of a TV show, season or movie set that opens it to browse its contents, shown in place of "Play"
+#: addons/skin.estuary/xml/Variables.xml
+msgctxt "#40872"
+msgid "Explore"
+msgstr ""
+
+#. Option of the list of actions to take when a disc is inserted, opening the disc's contents for browsing
+#: xbmc/Autorun.cpp
+msgctxt "#40873"
+msgid "Browse disc"
+msgstr ""
+
+#. Label of the button next to the server address in the "Add network location" dialog, opening a browser to pick a server
+#: xbmc/network/GUIDialogNetworkSetup.cpp
+msgctxt "#40874"
+msgid "Search..."
 msgstr ""
