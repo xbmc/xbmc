@@ -13,8 +13,6 @@
 #include "input/touch/generic/GenericTouchSwipeDetector.h"
 #include "utils/log.h"
 
-#include <algorithm>
-#include <cmath>
 #include <mutex>
 
 using namespace std::chrono_literals;
@@ -73,6 +71,7 @@ bool CGenericTouchInputHandler::HandleTouchInput(TouchInput event,
       setGestureState(TouchGestureUnknown);
       for (auto& pointer : m_pointers)
         pointer.reset();
+      m_ignored = {};
 
       OnTouchAbort();
       break;
@@ -90,10 +89,7 @@ bool CGenericTouchInputHandler::HandleTouchInput(TouchInput event,
       // we start by assuming that it's a single touch
       if (pointer == 0)
       {
-        // create new gesture detectors
-        m_detectors.emplace(new CGenericTouchSwipeDetector(this, m_dpi));
-        m_detectors.emplace(new CGenericTouchPinchDetector(this, m_dpi));
-        m_detectors.emplace(new CGenericTouchRotateDetector(this, m_dpi));
+        createDetectors();
         triggerDetectors(event, pointer);
 
         setGestureState(TouchGestureSingleTouch);
@@ -111,9 +107,15 @@ bool CGenericTouchInputHandler::HandleTouchInput(TouchInput event,
             m_gestureState == TouchGestureMultiTouchDone)
         {
           // A new multi touch gesture starts where the pointers still down are now, so that their
-          // movement in the previous gesture doesn't count for it
-          if (m_gestureState == TouchGestureMultiTouchDone)
+          // movement in the previous gesture or while held doesn't count for it
+          if (m_gestureState == TouchGestureMultiTouchDone ||
+              m_gestureState == TouchGestureSingleTouchHold)
           {
+            // the detectors of a held pointer have seen its movement, so they start over
+            const bool held = m_gestureState == TouchGestureSingleTouchHold;
+            if (held)
+              createDetectors();
+
             for (int32_t i = 0; i < MAX_POINTERS; ++i)
             {
               Pointer& other = m_pointers[i];
@@ -122,6 +124,12 @@ bool CGenericTouchInputHandler::HandleTouchInput(TouchInput event,
 
               other.down.copy(other.current);
               other.moving = false;
+              if (held)
+              {
+                triggerDetectors(TouchInputDown, i);
+                continue;
+              }
+
               for (auto const& detector : m_detectors)
                 detector->OnTouchUpdate(i, other);
             }
@@ -142,10 +150,11 @@ bool CGenericTouchInputHandler::HandleTouchInput(TouchInput event,
 
           setGestureState(TouchGestureMultiTouchStart);
         }
-        // Otherwise we should ignore this pointer
+        // Otherwise we should ignore this pointer, but keep track of it in case it outlasts the
+        // gesture
         else
         {
-          m_pointers[pointer].reset();
+          m_ignored[pointer] = true;
           break;
         }
       }
@@ -154,6 +163,13 @@ bool CGenericTouchInputHandler::HandleTouchInput(TouchInput event,
 
     case TouchInputUp:
     {
+      if (m_ignored[pointer])
+      {
+        m_ignored[pointer] = false;
+        m_pointers[pointer].reset();
+        break;
+      }
+
       // unexpected event => abort
       if (!m_pointers[pointer].valid() || m_gestureState == TouchGestureUnknown)
         break;
@@ -193,6 +209,10 @@ bool CGenericTouchInputHandler::HandleTouchInput(TouchInput event,
       {
         setGestureState(TouchGestureMultiTouchDone);
 
+        // the pointer lifted now is reset before a tap is reported
+        m_tapX = (m_pointers[0].down.x + m_pointers[1].down.x) / 2;
+        m_tapY = (m_pointers[0].down.y + m_pointers[1].down.y) / 2;
+
         // after lifting the primary pointer, the secondary pointer will
         // become the primary pointer in the next event
         if (pointer == 0)
@@ -216,13 +236,27 @@ bool CGenericTouchInputHandler::HandleTouchInput(TouchInput event,
           // if neither of the two pointers moved we have a single tap with multiple pointers
           if (m_gestureStateOld != TouchGestureMultiTouchHold &&
               m_gestureStateOld != TouchGestureMultiTouch)
-            OnTap(std::abs((m_pointers[0].down.x + m_pointers[1].down.x) / 2),
-                  std::abs((m_pointers[0].down.y + m_pointers[1].down.y) / 2), 2);
+            OnTap(m_tapX, m_tapY, 2);
         }
 
         setGestureState(TouchGestureUnknown);
       }
       m_pointers[pointer].reset();
+
+      // A pointer ignored by the gesture that ended is the primary pointer of a new one. It starts
+      // as held, so that lifting it is no tap.
+      if (pointer == 0 && m_gestureState == TouchGestureUnknown && m_ignored[1])
+      {
+        m_ignored[1] = false;
+        m_pointers[0] = m_pointers[1];
+        m_pointers[1].reset();
+        m_pointers[0].down.copy(m_pointers[0].current);
+        m_pointers[0].moving = false;
+
+        createDetectors();
+        triggerDetectors(TouchInputDown, 0);
+        setGestureState(TouchGestureSingleTouchHold);
+      }
 
       return result;
     }
@@ -230,12 +264,13 @@ bool CGenericTouchInputHandler::HandleTouchInput(TouchInput event,
     case TouchInputMove:
     {
       // unexpected event => abort
-      if (!m_pointers[pointer].valid() || m_gestureState == TouchGestureUnknown ||
-          m_gestureState == TouchGestureMultiTouchDone)
+      if (!m_pointers[pointer].valid() || m_ignored[pointer] ||
+          m_gestureState == TouchGestureUnknown || m_gestureState == TouchGestureMultiTouchDone)
         break;
 
-      const bool moving =
-          std::ranges::any_of(m_pointers, [](Pointer const& p) { return p.valid() && p.moving; });
+      bool moving = false;
+      for (int32_t i = 0; i < MAX_POINTERS; ++i)
+        moving = moving || (m_pointers[i].valid() && !m_ignored[i] && m_pointers[i].moving);
 
       if (moving)
       {
@@ -314,7 +349,6 @@ bool CGenericTouchInputHandler::UpdateTouchPointer(
 
   std::unique_lock lock(m_critical);
 
-  // ignored pointers take no part in the gesture
   if (!m_pointers[pointer].valid())
     return false;
 
@@ -336,10 +370,23 @@ bool CGenericTouchInputHandler::UpdateTouchPointer(
       m_pointers[pointer].moving = true;
   }
 
+  // ignored pointers take no part in the gesture
+  if (m_ignored[pointer])
+    return true;
+
   for (auto const& detector : m_detectors)
     detector->OnTouchUpdate(pointer, m_pointers[pointer]);
 
   return true;
+}
+
+void CGenericTouchInputHandler::createDetectors()
+{
+  // a new gesture starts, so the detectors of the previous one have nothing left to detect
+  m_detectors.clear();
+  m_detectors.emplace(new CGenericTouchSwipeDetector(this, m_dpi));
+  m_detectors.emplace(new CGenericTouchPinchDetector(this, m_dpi));
+  m_detectors.emplace(new CGenericTouchRotateDetector(this, m_dpi));
 }
 
 void CGenericTouchInputHandler::saveLastTouch()
@@ -371,8 +418,8 @@ void CGenericTouchInputHandler::OnTimeout()
         setGestureState(TouchGestureMultiTouchHold);
 
         OnMultiTouchHold(m_pointers[0].down.x, m_pointers[0].down.y);
-        OnLongPress(std::abs((m_pointers[0].down.x + m_pointers[1].down.x) / 2),
-                    std::abs((m_pointers[0].down.y + m_pointers[1].down.y) / 2), 2);
+        OnLongPress((m_pointers[0].down.x + m_pointers[1].down.x) / 2,
+                    (m_pointers[0].down.y + m_pointers[1].down.y) / 2, 2);
       }
       break;
 
