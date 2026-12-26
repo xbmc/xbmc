@@ -23,6 +23,7 @@
 #include "filesystem/File.h"
 #include "filesystem/MultiPathDirectory.h"
 #include "filesystem/SpecialProtocol.h"
+#include "filesystem/StackDirectory.h"
 #ifdef HAVE_LIBBLURAY
 #include "filesystem/bluray/StreamParser.h"
 #endif
@@ -53,6 +54,7 @@
 #include "video/jobs/VideoLibraryMarkWatchedJob.h"
 #include "video/jobs/VideoLibraryResetResumePointJob.h"
 #include "video/test/VideoDatabaseTestBase.h"
+#include "video/windows/GUIWindowVideoBase.h"
 
 #include <algorithm>
 #include <chrono>
@@ -1439,6 +1441,240 @@ TEST_F(TestVideoDatabase, SetDefaultVideoVersionMovesTheParentPath)
   EXPECT_TRUE(m_db.GetItemsForPath("movies", "/more movies/", newParent));
   CFileItemList oldParent;
   EXPECT_FALSE(m_db.GetItemsForPath("movies", "/movies/Movie (2010)/", oldParent));
+}
+
+// A folder shared by several movies must not be listed as the movie whose default version changed
+TEST_F(TestVideoDatabase, SetDefaultVideoVersionInASharedFolderKeepsTheFileAsBasePath)
+{
+  ASSERT_TRUE(m_db.ExecuteQuery(m_db.PrepareSQL(
+      "UPDATE path SET strContent='movies', strScraper='metadata.local', useFolderNames=0, "
+      "scanRecursive=2147483647 WHERE idPath=%i",
+      m_db.AddPath("/movies/"))));
+
+  const int idMovie{AddMovie("/movies/A-G/Movie (2010).mkv")};
+  ASSERT_GT(idMovie, 0);
+  const std::string version{"/movies/A-G/Movie (2010) Extended Edition.mkv"};
+  const int idFile{AddAsset(idMovie, version)};
+  ASSERT_GT(idFile, 0);
+
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idFile));
+
+  CFileItemList source;
+  EXPECT_FALSE(m_db.GetItemsForPath("movies", "/movies/", source));
+  CFileItemList folder;
+  ASSERT_TRUE(m_db.GetItemsForPath("movies", "/movies/A-G/", folder));
+  ASSERT_EQ(1, folder.Size());
+  EXPECT_EQ(version, folder[0]->GetPath());
+}
+
+// The scraper add-on may be missing, and the first part of the stack is deeper than its movie
+TEST_F(TestVideoDatabase, SetDefaultVideoVersionOnlyUsesAFolderBelowTheSourcesRoot)
+{
+  ASSERT_TRUE(m_db.ExecuteQuery(m_db.PrepareSQL(
+      "UPDATE path SET strContent='movies', strScraper='metadata.missing', useFolderNames=1, "
+      "scanRecursive=2147483647 WHERE idPath=%i",
+      m_db.AddPath("/movies/"))));
+
+  const int idMovie{AddMovie("/movies/Movie (2010)/Movie (2010).mkv")};
+  ASSERT_GT(idMovie, 0);
+
+  const auto basePath{
+      [this, idMovie](const std::string& version)
+      {
+        const int idFile{AddAsset(idMovie, version)};
+        EXPECT_GT(idFile, 0);
+        EXPECT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idFile));
+        CFileItemList items;
+        EXPECT_TRUE(m_db.GetItemsForPath("movies", "/movies/", items)) << version;
+        return items.IsEmpty() ? std::string{} : items[0]->GetPath();
+      }};
+
+  EXPECT_EQ("/movies/Movie (2010)/", basePath("/movies/Movie (2010)/Movie (2010) Extended.mkv"));
+  const std::string file{"/movies/Movie (2010) 1080p.mkv"};
+  EXPECT_EQ(file, basePath(file));
+  const std::string stack{"stack:///movies/Movie CD1/VIDEO_TS/VIDEO_TS.IFO , "
+                          "/movies/Movie CD2/VIDEO_TS/VIDEO_TS.IFO"};
+  EXPECT_EQ(stack, basePath(stack));
+}
+
+// Whether or not the source uses folder names, a disc is listed as the folder it is in
+TEST_F(TestVideoDatabase, SetDefaultVideoVersionUsesTheFolderOfADisc)
+{
+  for (const int useFolderNames : {0, 1})
+  {
+    ASSERT_TRUE(m_db.ExecuteQuery(m_db.PrepareSQL(
+        "UPDATE path SET strContent='movies', strScraper='metadata.local', useFolderNames=%i, "
+        "scanRecursive=2147483647 WHERE idPath=%i",
+        useFolderNames, m_db.AddPath("/movies/"))));
+
+    for (const std::string& disc :
+         {std::string{"/movies/A-G/Movie (2010)/VIDEO_TS.IFO"},
+          std::string{"/movies/A-G/Movie (2010)/VIDEO_TS/VIDEO_TS.IFO"},
+#ifdef HAVE_LIBBLURAY
+          URIUtils::GetBlurayPlaylistPath("/movies/A-G/Movie (2010)/BDMV/index.bdmv", 800),
+          URIUtils::GetBlurayPlaylistPath("/movies/A-G/Movie (2010)/Disc 1/BDMV/index.bdmv", 800),
+#endif
+          std::string{"/movies/A-G/Movie (2010)/Disc 1/VIDEO_TS/VIDEO_TS.IFO"}})
+    {
+      const int idMovie{AddMovie("/movies/A-G/Movie (2010).mkv")};
+      const int idFile{AddAsset(idMovie, disc)};
+      ASSERT_GT(idFile, 0) << disc;
+      ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idFile));
+
+      CFileItemList items;
+      EXPECT_TRUE(m_db.GetItemsForPath("movies", "/movies/A-G/", items)) << disc;
+      ASSERT_EQ(1, items.Size()) << disc;
+      EXPECT_EQ("/movies/A-G/Movie (2010)/", items[0]->GetPath()) << disc << useFolderNames;
+      ASSERT_TRUE(m_db.DeleteMovie(idMovie));
+    }
+  }
+}
+
+// Such a source is the folder of the movie, and a clean finds it through the parent path
+TEST_F(TestVideoDatabase, SetDefaultVideoVersionKeepsTheParentPathInASourceOfASingleMovie)
+{
+  ASSERT_TRUE(m_db.ExecuteQuery(m_db.PrepareSQL(
+      "UPDATE path SET strContent='movies', strScraper='metadata.local', useFolderNames=1, "
+      "scanRecursive=0 WHERE idPath=%i",
+      m_db.AddPath("/movies/Movie (2010)/"))));
+
+  const int idMovie{AddMovie("/movies/Movie (2010)/Movie (2010).mkv")};
+  const int idFile{AddAsset(idMovie, "/movies/Movie (2010)/Movie (2010) Extended.mkv")};
+  ASSERT_GT(idFile, 0);
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idFile));
+
+  CFileItemList files;
+  EXPECT_TRUE(m_db.GetItemsForPath("movies", "/movies/Movie (2010)/", files));
+
+  const int idDisc{AddAsset(idMovie, "/movies/Movie (2010)/VIDEO_TS/VIDEO_TS.IFO")};
+  ASSERT_GT(idDisc, 0);
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idDisc));
+
+  CFileItemList discs;
+  EXPECT_TRUE(m_db.GetItemsForPath("movies", "/movies/Movie (2010)/", discs));
+}
+
+TEST_F(TestVideoDatabase, SetDefaultVideoVersionFindsASingleMovieSourceWithUrlOptions)
+{
+  const std::string source{"http://host/Movie/|User-Agent=x"};
+  ASSERT_TRUE(m_db.ExecuteQuery(m_db.PrepareSQL(
+      "UPDATE path SET strContent='movies', strScraper='metadata.local', useFolderNames=1, "
+      "scanRecursive=0 WHERE idPath=%i",
+      m_db.AddPath(source))));
+
+  const int idMovie{AddMovie("http://host/Movie/Movie.mkv|User-Agent=x")};
+  const int idDisc{AddAsset(idMovie, "http://host/Movie/VIDEO_TS/VIDEO_TS.IFO|User-Agent=x")};
+  ASSERT_GT(idDisc, 0);
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idDisc));
+
+  CFileItemList items;
+  EXPECT_TRUE(m_db.GetItemsForPath("movies", source, items));
+}
+
+// The file view lists the discs of a stack, while the library stores their playlists
+TEST_F(TestVideoDatabase, SetDefaultVideoVersionUsesTheDiscsOfABlurayStack)
+{
+  ASSERT_TRUE(m_db.ExecuteQuery(m_db.PrepareSQL(
+      "UPDATE path SET strContent='movies', strScraper='metadata.local', useFolderNames=0, "
+      "scanRecursive=2147483647 WHERE idPath=%i",
+      m_db.AddPath("/movies/"))));
+
+  const int idMovie{AddMovie("/movies/A, B/Movie.mkv")};
+  const std::string disc1{"/movies/A, B/Movie CD1.iso"};
+  const std::string disc2{"/movies/A, B/Movie CD2.iso"};
+  std::string playlists;
+  ASSERT_TRUE(XFILE::CStackDirectory::ConstructStackPath(
+      {URIUtils::GetBlurayPlaylistPath(disc1, 800), URIUtils::GetBlurayPlaylistPath(disc2, 800)},
+      playlists));
+  const int idFile{AddAsset(idMovie, playlists)};
+  ASSERT_GT(idFile, 0);
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idFile));
+
+  CFileItemList listing;
+  AddItem(listing, disc1);
+  AddItem(listing, disc2);
+  CFileItemList items;
+  ASSERT_TRUE(m_db.GetItemsForPath("movies", "/movies/A, B/", items));
+  ASSERT_EQ(1, items.Size());
+  EXPECT_EQ(XFILE::CStackDirectory::ConstructStackPath(listing, {0, 1}), items[0]->GetPath());
+}
+
+TEST_F(TestVideoDatabase, GetItemsForPathReturnsTheDefaultVersionWhenVersionsAreFlattened)
+{
+  const CScopedSetting flatten{CSettings::SETTING_VIDEOLIBRARY_FLATTENVERSIONS, true};
+  ASSERT_TRUE(m_db.ExecuteQuery(
+      m_db.PrepareSQL("UPDATE path SET strContent='movies', strScraper='metadata.local' "
+                      "WHERE idPath=%i",
+                      m_db.AddPath("/movies/"))));
+
+  const int idMovie{AddMovie("/movies/Movie (2010).mkv")};
+  const std::string version{"/movies/Movie (2010) 1080p.mkv"};
+  const int idFile{AddAsset(idMovie, version)};
+  EXPECT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idFile));
+
+  CFileItemList items;
+  EXPECT_TRUE(m_db.GetItemsForPath("movies", "/movies/", items));
+  ASSERT_EQ(1, items.Size());
+  EXPECT_EQ(version, items[0]->GetPath());
+  EXPECT_EQ(version, items[0]->GetDynPath());
+}
+
+TEST_F(TestVideoDatabase, StackingKeepsTheFileOfAMovieWithVersionsInASharedFolder)
+{
+  const CScopedSetting stack{CSettings::SETTING_MYVIDEOS_STACKVIDEOS, true};
+  const CScopedSetting flatten{CSettings::SETTING_VIDEOLIBRARY_FLATTENVERSIONS, false};
+  ASSERT_TRUE(m_db.ExecuteQuery(
+      m_db.PrepareSQL("UPDATE path SET strContent='movies', strScraper='metadata.local' "
+                      "WHERE idPath=%i",
+                      m_db.AddPath("/movies/"))));
+  const std::string file{"/movies/Movie (2010).mkv"};
+  ASSERT_GT(AddAsset(AddMovie(file), "/movies/Movie (2010) 1080p.mkv"), 0);
+
+  CFileItemList items;
+  items.SetPath("/movies/");
+  AddItem(items, file);
+  CGUIWindowVideoBase::LoadVideoInfo(items, m_db);
+
+  ASSERT_TRUE(items[0]->HasVideoInfoTag());
+  EXPECT_EQ(file, items[0]->GetPath());
+  EXPECT_FALSE(items[0]->IsFolder());
+}
+
+// Stacking lists the folder of a disc as the disc's file, which would hide the other versions
+TEST_F(TestVideoDatabase, StackingKeepsTheFolderOfAMovieWithADiscAndAnotherVersion)
+{
+  const CScopedSetting stack{CSettings::SETTING_MYVIDEOS_STACKVIDEOS, true};
+  const CScopedSetting flatten{CSettings::SETTING_VIDEOLIBRARY_FLATTENVERSIONS, false};
+  const std::string movies{Folder(m_root, "movies")};
+  ASSERT_TRUE(m_db.ExecuteQuery(m_db.PrepareSQL(
+      "UPDATE path SET strContent='movies', strScraper='metadata.local', useFolderNames=1, "
+      "scanRecursive=2147483647 WHERE idPath=%i",
+      m_db.AddPath(movies))));
+
+  for (const auto& [discFolder, discFile] : {std::pair{"VIDEO_TS", "VIDEO_TS.IFO"},
+#ifdef HAVE_LIBBLURAY
+                                             std::pair{"BDMV", "index.bdmv"}
+#endif
+       })
+  {
+    const std::string folder{Folder(movies, std::string{"Movie "} + discFolder)};
+    const std::string disc{File(Folder(folder, discFolder), discFile)};
+    const int idMovie{AddMovie(disc)};
+    const int idFile{AddAsset(idMovie, File(folder, "Movie 1080p.mkv"))};
+    ASSERT_GT(idFile, 0) << disc;
+    ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idFile));
+
+    CFileItemList items;
+    items.SetPath(movies);
+    items.Add(std::make_shared<CFileItem>(folder, true));
+    items.Stack();
+    ASSERT_EQ(disc, items[0]->GetPath());
+    CGUIWindowVideoBase::LoadVideoInfo(items, m_db);
+
+    EXPECT_TRUE(items[0]->HasVideoInfoTag()) << disc;
+    EXPECT_EQ(folder, items[0]->GetPath());
+    EXPECT_TRUE(items[0]->IsFolder()) << disc;
+  }
 }
 
 TEST_F(TestVideoDatabase, SetDefaultVideoVersionKeepsTheArtTheVersionLacks)
