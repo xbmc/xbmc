@@ -32,6 +32,8 @@ public:
   void FindSubtitles(const char* strFilename);
   int GetSubtitleCount();
 
+  void SetInMenu(bool inMenu) { m_inMenu = inMenu; }
+
   void UpdateOverlayInfo(const std::shared_ptr<CDVDInputStreamNavigator>& pStream, int iAction)
   {
     m_pOverlayContainer->UpdateOverlayInfo(pStream, &m_dvdspus, iAction);
@@ -58,6 +60,8 @@ private:
 
 
   CCriticalSection    m_section;
+  unsigned int m_subtitleStream{0};
+  bool m_inMenu{false};
 };
 
 
