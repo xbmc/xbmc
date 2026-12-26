@@ -24,6 +24,7 @@ const CRectInt CODED{0, 0, WIDTH, HEIGHT};
 // The rectangles the vocabulary's entries occupy in this frame. What is served is always one
 // of these, never a reading itself.
 const CRectInt SCOPE{0, 280, WIDTH, HEIGHT - 280}; //!< 3840x1600, exactly 2.40
+const CRectInt CINEMASCOPE{0, 263, WIDTH, HEIGHT - 263}; //!< 3840x1634, 2.35
 const CRectInt PILLAR{480, 0, WIDTH - 480, HEIGHT}; //!< 2880x2160, exactly 4:3
 
 // What a frame of the scope body actually reads as - a line out from the entry's rectangle.
@@ -66,7 +67,7 @@ class TestLiveGeometrySelector : public ::testing::Test
 protected:
   TestLiveGeometrySelector()
   {
-    // The narrowing guard is off by default; these tests exercise it at three frames.
+    // These tests exercise the narrowing guard at three frames rather than its default.
     m_selector.SetParams({8, 3});
     m_selector.Configure(CODED, 1.0f, AT_REST);
   }
@@ -126,11 +127,155 @@ TEST_F(TestLiveGeometrySelector, CutToANarrowerRatioIsServedAfterTheFrameGuard)
   EXPECT_EQ(SCOPE, Served(SCOPE_READ).rect);
 }
 
-TEST_F(TestLiveGeometrySelector, ByDefaultANarrowerRatioIsServedOnTheNextFrame)
+TEST_F(TestLiveGeometrySelector, ByDefaultANarrowerRatioIsServedOnTheFifthFrame)
 {
   m_selector.SetParams({});
   Served(CODED);
+  for (int i = 0; i < 4; ++i)
+    Quiet(SCOPE_READ);
   EXPECT_EQ(SCOPE, Served(SCOPE_READ).rect);
+}
+
+TEST_F(TestLiveGeometrySelector, WithAGuardOfOneANarrowerRatioIsServedOnTheNextFrame)
+{
+  m_selector.SetParams({8, 1});
+  Served(CODED);
+  EXPECT_EQ(SCOPE, Served(SCOPE_READ).rect);
+}
+
+TEST_F(TestLiveGeometrySelector, AReadingWanderingBetweenNeighbouringRatiosStillNarrows)
+{
+  m_selector.SetParams({});
+
+  // 1600 lines read as 2.40, 1602 and 1634 lines as 2.35.
+  for (const CRectInt& other : {CRectInt{0, 280, WIDTH, 1882}, CRectInt{0, 263, WIDTH, 1897}})
+  {
+    m_selector.Configure(CODED, 1.0f, 16.0f / 9.0f);
+    Served(CODED);
+    for (int i = 0; i < 4; ++i)
+      Quiet(i % 2 == 0 ? SCOPE_READ : other);
+    EXPECT_EQ(CINEMASCOPE, Served(SCOPE_READ).rect);
+  }
+}
+
+TEST_F(TestLiveGeometrySelector, RatiosThatAreNoNeighboursAreCountedApart)
+{
+  m_selector.SetParams({});
+  Served(CODED);
+
+  // 2.40 and 1.85.
+  for (int i = 0; i < 20; ++i)
+    Quiet(i % 2 == 0 ? SCOPE_READ : CRectInt{0, 42, WIDTH, HEIGHT - 42});
+}
+
+TEST_F(TestLiveGeometrySelector, OfTwoNeighbouringPillarboxesTheWiderIsServed)
+{
+  m_selector.SetParams({});
+  Served(CODED);
+
+  // 1.37 once, then 4:3.
+  const CRectInt academy{440, 0, WIDTH - 440, HEIGHT};
+  Quiet(academy);
+  for (int i = 0; i < 3; ++i)
+    Quiet(PILLAR);
+  EXPECT_EQ(academy, Served(PILLAR).rect);
+}
+
+//! From a pillarbox to a letterbox the picture gets wider, although it also gets lower.
+TEST_F(TestLiveGeometrySelector, APictureThatGainsOnOneAxisIsServedAtOnce)
+{
+  m_selector.SetParams({});
+  Served(PILLAR);
+  EXPECT_EQ(SCOPE, Served(SCOPE_READ).rect);
+}
+
+//! What is served can lie inside the picture by the matching tolerance. A dark frame reaching
+//! that far out on one axis and not on the other is no wider picture.
+TEST_F(TestLiveGeometrySelector, ADarkFrameReachingThePictureBehindTheServedShapeIsCounted)
+{
+  struct Case
+  {
+    CRectInt frame;
+    float atRest;
+    CRectInt served;
+    CRectInt dark;
+  };
+  const Case cases[] = {
+      // 2.35 served as 2.40, dark at the sides.
+      {{0, 0, 3840, 1632}, 2.40f, {0, 16, 3840, 1616}, {125, 0, 3715, 1632}},
+      // 1.86 served as 1.85, dark at top and bottom.
+      {{0, 0, 3840, 2064}, 1.78f, {11, 0, 3829, 2064}, {0, 22, 3840, 2042}},
+      // The thinnest bars the detector reports.
+      {{0, 0, 3840, 1632}, 2.40f, {0, 16, 3840, 1616}, {8, 0, 3832, 1632}},
+      {{0, 0, 3840, 2064}, 2.40f, {11, 0, 3829, 2064}, {0, 8, 3840, 2056}},
+  };
+
+  for (const Case& c : cases)
+  {
+    SCOPED_TRACE(::testing::Message() << c.frame.Width() << "x" << c.frame.Height());
+    m_selector.SetParams({});
+    m_selector.Configure(c.frame, 1.0f, c.atRest);
+    EXPECT_EQ(c.served, Served(c.frame).rect);
+    for (int i = 0; i < 4; ++i)
+      Quiet(c.dark);
+    Quiet(c.frame);
+
+    // Counted, so it is followed once it lasts.
+    for (int i = 0; i < 4; ++i)
+      Quiet(c.dark);
+    Served(c.dark);
+  }
+}
+
+//! A snapped shape can gain a lot where the reading gains only what lies behind the served shape.
+TEST_F(TestLiveGeometrySelector, AReadingThatGainsLittleAndLosesElsewhereHasToLast)
+{
+  m_selector.SetParams({});
+  EXPECT_EQ(SCOPE, Served({0, 264, WIDTH, HEIGHT - 264}).rect);
+
+  // The same rows with dark sides read as 1.78, which would be the whole frame.
+  Quiet({470, 264, WIDTH - 470, HEIGHT - 264});
+  Quiet({0, 264, WIDTH, HEIGHT - 264});
+
+  // A picture that really got a little higher, with a dark column at each side.
+  const CRectInt higher{9, 263, WIDTH - 9, HEIGHT - 263};
+  for (int i = 0; i < 4; ++i)
+    Quiet(higher);
+  EXPECT_EQ(CINEMASCOPE, Served(higher).rect);
+}
+
+TEST_F(TestLiveGeometrySelector, AReadingThatLosesElsewhereIsWiderBeyondToleranceAndJitter)
+{
+  m_selector.SetParams({});
+
+  // 1600 lines are served, so 1640 are within the tolerance of 2% and the jitter of 8.
+  EXPECT_EQ(SCOPE, Served(SCOPE).rect);
+  Quiet({125, 260, WIDTH - 125, HEIGHT - 260});
+  Served({125, 258, WIDTH - 125, HEIGHT - 258});
+}
+
+TEST_F(TestLiveGeometrySelector, AReadingThatGainsLittleAndLosesNothingIsServedAtOnce)
+{
+  m_selector.SetParams({});
+  EXPECT_EQ(SCOPE, Served(SCOPE).rect);
+  EXPECT_EQ(CINEMASCOPE, Served(CINEMASCOPE).rect);
+}
+
+//! Dark rows pass for bars, so a dark frame reads narrower than the picture is.
+TEST_F(TestLiveGeometrySelector, ADarkFrameAmongThoseCountedDoesNotNarrowWhatIsServed)
+{
+  m_selector.SetParams({});
+
+  for (int dark = 0; dark < 5; ++dark)
+  {
+    SCOPED_TRACE(dark);
+    m_selector.Configure(CODED, 1.0f, AT_REST);
+    Served(CODED);
+    for (int i = 0; i < 4; ++i)
+      Quiet(i == dark ? SCOPE_READ : CINEMASCOPE);
+    EXPECT_EQ(CINEMASCOPE, Served(dark == 4 ? SCOPE_READ : CINEMASCOPE).rect);
+    Quiet(CINEMASCOPE);
+  }
 }
 
 TEST_F(TestLiveGeometrySelector, ASingleOddFrameNeverMovesTheShape)
@@ -388,6 +533,80 @@ TEST_F(TestLiveGeometrySelector, PictureOfNoRatioInAMisflaggedSdFrameReadsItAsTh
   ASSERT_TRUE(out.has_value());
   EXPECT_EQ((CRectInt{0, 60, 704, 420}), out->rect);
   EXPECT_FLOAT_EQ(0.75f, out->frameCorrection);
+}
+
+TEST_F(TestLiveGeometrySelector, AnSdLetterboxReadingAsNeighbouringRatiosStillNarrows)
+{
+  struct Case
+  {
+    float par;
+    CRectInt odd;
+    CRectInt even;
+    CRectInt served;
+  };
+  const Case cases[] = {
+      // In a 4:3 frame, 356 and 352 of 480 lines read as 1.78 and 1.85.
+      {(4.0f / 3.0f) / (704.0f / 480.0f), {0, 62, 704, 418}, {0, 64, 704, 416}, {0, 60, 704, 420}},
+      // Flagged 16:9 and read as 4:3, 376 and 380 lines read as 1.78 and 1.66.
+      {SD_WIDE_PAR, SD_LETTERBOX_READ, {0, 50, 704, 430}, {0, 47, 704, 433}},
+  };
+
+  for (const Case& c : cases)
+  {
+    SCOPED_TRACE(c.par);
+    CLiveGeometrySelector sd;
+    sd.Configure(SD_FRAME, c.par, 1.78f);
+    ASSERT_TRUE(sd.Feed(Reading(SD_FRAME)).has_value());
+    for (int i = 0; i < 4; ++i)
+      EXPECT_FALSE(sd.Feed(Reading(i % 2 == 0 ? c.odd : c.even)).has_value());
+    const auto out = sd.Feed(Reading(c.odd));
+    ASSERT_TRUE(out.has_value());
+    EXPECT_EQ(c.served, out->rect);
+  }
+}
+
+TEST_F(TestLiveGeometrySelector, AnSdReadingInTheOtherShapeIsCountedApart)
+{
+  CLiveGeometrySelector sd;
+  sd.Configure(SD_FRAME, SD_WIDE_PAR, 1.78f);
+  ASSERT_TRUE(sd.Feed(Reading(SD_FRAME)).has_value());
+
+  // 2.20 as flagged once, then 1.66 as 4:3.
+  EXPECT_FALSE(sd.Feed(Reading({0, 46, 704, 434})).has_value());
+  for (int i = 0; i < 4; ++i)
+    EXPECT_FALSE(sd.Feed(Reading({0, 40, 704, 440})).has_value());
+  const auto out = sd.Feed(Reading({0, 40, 704, 440}));
+  ASSERT_TRUE(out.has_value());
+  EXPECT_FLOAT_EQ(0.75f, out->frameCorrection);
+  EXPECT_FALSE(sd.Feed(Reading({0, 40, 704, 440})).has_value());
+}
+
+TEST_F(TestLiveGeometrySelector, AnSdReadingInTheOtherShapeWithTheSameEdgesIsCounted)
+{
+  CLiveGeometrySelector sd;
+  sd.Configure(SD_FRAME, SD_WIDE_PAR, 1.78f);
+  const auto served = sd.Feed(Reading(SD_LETTERBOX_READ));
+  ASSERT_TRUE(served.has_value());
+  EXPECT_FLOAT_EQ(0.75f, served->frameCorrection);
+
+  // 2.35 as flagged.
+  for (int i = 0; i < 4; ++i)
+    EXPECT_FALSE(sd.Feed(Reading({0, 57, 704, 427})).has_value());
+  const auto out = sd.Feed(Reading({0, 57, 704, 427}));
+  ASSERT_TRUE(out.has_value());
+  EXPECT_FLOAT_EQ(1.0f, out->frameCorrection);
+}
+
+TEST_F(TestLiveGeometrySelector, AnSdFrameBackInItsFlaggedShapeIsServedAtOnce)
+{
+  CLiveGeometrySelector sd;
+  sd.Configure(SD_FRAME, SD_WIDE_PAR, 1.78f);
+  ASSERT_TRUE(sd.Feed(Reading(SD_LETTERBOX_READ)).has_value());
+
+  const auto out = sd.Feed(Reading(SD_FRAME));
+  ASSERT_TRUE(out.has_value());
+  EXPECT_EQ(SD_FRAME, out->rect);
+  EXPECT_FLOAT_EQ(1.0f, out->frameCorrection);
 }
 
 TEST_F(TestLiveGeometrySelector, SdPictureOfARealRatioKeepsTheFlag)

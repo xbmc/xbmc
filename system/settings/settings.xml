@@ -3634,7 +3634,7 @@
         </setting>
         <setting id="videoscreen.livegeometrynarrow" type="integer" parent="videoscreen.livecontentgeometry" label="40853" help="40854">
           <level>3</level>
-          <default>1</default>
+          <default>5</default>
           <constraints>
             <minimum label="40860">1</minimum>
             <step>1</step>

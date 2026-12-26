@@ -25,9 +25,10 @@ struct LiveSelectorParams
   //! the gap between neighbouring vocabulary entries, which is what it is compared between.
   unsigned int jitterFloor{8};
 
-  //! \brief Frames a reading that loses picture must persist before it is served. One that
-  //! gains picture is served at once.
-  unsigned int narrowFrames{1};
+  //! \brief Frames a reading must persist before it is served. One that gains picture is served
+  //! at once, unless it also loses some or is in the other SD shape. Then it has to gain more
+  //! than the matching tolerance and the jitter floor.
+  unsigned int narrowFrames{5};
 };
 
 //! \brief A shape to serve, in coded space.
@@ -81,16 +82,17 @@ public:
   std::string Describe() const;
 
 private:
-  struct Run
-  {
-    CRectInt rect;
-    unsigned int frames{0};
-  };
-
   struct Snapped
   {
     CRectInt rect;
     float frameCorrection{1.0f};
+  };
+
+  struct Run
+  {
+    CRectInt rect;
+    unsigned int frames{0};
+    Snapped widest; //!< the reading that loses least picture, which is the one to serve
   };
 
   //! \brief The rectangle of \p displayRatio inside the coded frame, whose pixels are \p par
@@ -99,6 +101,11 @@ private:
   bool SameEdges(const CRectInt& a, const CRectInt& b) const;
   bool LosesPicture(const CRectInt& rect) const;
   bool GainsPicture(const CRectInt& rect) const;
+  //! \brief Whether \p reading is larger than what is served by more than \p tolerance.
+  bool Outgrows(const CRectInt& reading, float tolerance) const;
+  //! \brief Whether \p reading gains picture over what is served, and by more than the matching
+  //! tolerance and the jitter floor where it also loses some.
+  bool Widens(const CRectInt& reading) const;
   std::optional<Snapped> Snap(const CRectInt& rect);
 
   //! \brief Serve \p snapped, which is always a reading.
