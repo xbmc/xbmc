@@ -47,6 +47,26 @@ struct mpeg2_sequence;
 
 class CMediaCodecVideoBufferPool;
 
+class CMediaCodecSurfaceTexture
+{
+public:
+  CMediaCodecSurfaceTexture(unsigned int textureId,
+                            std::shared_ptr<CJNISurfaceTexture> surfaceTexture);
+  ~CMediaCodecSurfaceTexture();
+
+  CMediaCodecSurfaceTexture(const CMediaCodecSurfaceTexture&) = delete;
+  CMediaCodecSurfaceTexture& operator=(const CMediaCodecSurfaceTexture&) = delete;
+
+  unsigned int GetTextureId() const { return m_textureId; }
+  CJNISurfaceTexture& GetSurfaceTexture() const { return *m_surfaceTexture; }
+
+  static void FlushPendingDeletes();
+
+private:
+  unsigned int m_textureId{0};
+  std::shared_ptr<CJNISurfaceTexture> m_surfaceTexture;
+};
+
 class CMediaCodecVideoBuffer : public CVideoBuffer
 {
 public:
@@ -54,10 +74,12 @@ public:
   ~CMediaCodecVideoBuffer() override = default;
 
   void Set(int internalId,
-           int textureId,
-           std::shared_ptr<CJNISurfaceTexture> surfaceTexture,
+           std::shared_ptr<CMediaCodecSurfaceTexture> surfaceTexture,
            std::shared_ptr<CDVDMediaCodecOnFrameAvailable> frameAvailable,
            std::shared_ptr<jni::CJNIXBMCVideoView> videoView);
+  void Reset(std::shared_ptr<CMediaCodecSurfaceTexture>& surfaceTexture,
+             std::shared_ptr<CDVDMediaCodecOnFrameAvailable>& frameAvailable,
+             std::shared_ptr<jni::CJNIXBMCVideoView>& videoView);
 
   // meat and potatoes
   bool WaitForFrame(int millis);
@@ -70,6 +92,10 @@ public:
   // SurfaceTexture released
   int GetBufferId() const;
   int GetTextureId() const;
+  const std::shared_ptr<CMediaCodecSurfaceTexture>& GetSurfaceTexture() const
+  {
+    return m_surfacetexture;
+  }
   void GetTransformMatrix(float* textureMatrix);
   void UpdateTexImage();
   void RenderUpdate(const CRect& DestRect, int64_t displayTime);
@@ -77,10 +103,9 @@ public:
 
 private:
   int m_bufferId = -1;
-  unsigned int m_textureId = 0;
   // shared_ptr bits, shared between
-  // CDVDVideoCodecAndroidMediaCodec and LinuxRenderGLES.
-  std::shared_ptr<CJNISurfaceTexture> m_surfacetexture;
+  // CDVDVideoCodecAndroidMediaCodec and CRendererMediaCodec.
+  std::shared_ptr<CMediaCodecSurfaceTexture> m_surfacetexture;
   std::shared_ptr<CDVDMediaCodecOnFrameAvailable> m_frameready;
   std::shared_ptr<jni::CJNIXBMCVideoView> m_videoview;
 };
@@ -163,10 +188,9 @@ protected:
 
   std::shared_ptr<jni::CJNIXBMCVideoView> m_jnivideoview;
   CJNISurface m_jnivideosurface;
-  unsigned int m_textureId = 0;
   std::shared_ptr<CJNIMediaCodec> m_codec;
   CJNIMediaCrypto* m_crypto = nullptr;
-  std::shared_ptr<CJNISurfaceTexture> m_surfaceTexture;
+  std::shared_ptr<CMediaCodecSurfaceTexture> m_surfaceTexture;
   std::shared_ptr<CDVDMediaCodecOnFrameAvailable> m_frameAvailable;
   std::shared_ptr<CMediaCodecVideoBufferPool> m_videoBufferPool;
 
