@@ -70,6 +70,7 @@ AddonPtr CAddonBuilder::Generate(const AddonInfoPtr& info, AddonType type)
     case AddonType::PERIPHERALDLL:
     case AddonType::PVRDLL:
     case AddonType::VFS:
+    case AddonType::VIDEOPROCESSOR:
     case AddonType::VISUALIZATION:
     case AddonType::SCREENSAVER:
       return std::make_shared<CAddonDll>(info, type);

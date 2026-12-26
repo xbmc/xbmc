@@ -26743,3 +26743,9 @@ msgstr ""
 msgctxt "#40869"
 msgid "The repository does not support this version of Kodi."
 msgstr ""
+
+#. Name of the add-ons that process decoded video, and label of the setting that selects one
+#: xbmc/addons/addoninfo/AddonInfo.cpp
+msgctxt "#40870"
+msgid "Video processing"
+msgstr ""
