@@ -280,25 +280,17 @@ For additional information on regular expression usage for ADDONS_TO_BUILD, view
 **[back to top](#table-of-contents)**
 
 ## 7. Build Kodi
-Configure CMake build:
-```
-cd $HOME/kodi
+Configure and build Kodi using the default build directory, `$HOME/kodi/build`.
+
+```sh
+cd "$HOME/kodi"
 make -C tools/depends/target/cmakebuildsys
+cd "$HOME/kodi/build"
+make -j$(getconf _NPROCESSORS_ONLN)
 ```
 
 > [!TIP]
-> BUILD_DIR can be provided as an argument to cmakebuildsys. This allows you to provide an alternate build location. Change all paths onwards as required if BUILD_DIR option used.
-
-```
-mkdir $HOME/kodi-build
-make -C tools/depends/target/cmakebuildsys BUILD_DIR=$HOME/kodi-build
-```
-
-Build Kodi:
-```
-cd $HOME/kodi-build
-make -j$(getconf _NPROCESSORS_ONLN)
-```
+> To build elsewhere, pass `BUILD_DIR="$HOME/kodi-build"` to the `cmakebuildsys` command and change into that directory before running `make`.
 
 **[back to top](#table-of-contents)**
 
@@ -310,71 +302,73 @@ Create package:
 make apk
 ```
 
-Generated `apk` file will be inside `$HOME/kodi`.
+The packaging step copies the APK to the source directory, `$HOME/kodi`. The filename includes the ABI and build type, e.g. `kodiapp-arm64-v8a-debug.apk`.
 
 **[back to top](#table-of-contents)**
 
 ## 9. Install
-Connect your Android device to your computer through USB and enable the `Unknown sources` option in your device settings.
+Use a test device or emulator with an ABI supported by your APK. For a physical device, enable **USB debugging**, connect it via USB and authorize your computer on the device.
 
-Make sure `adb` is installed:
-```
-sudo apt install adb
-```
+Use the platform tools installed in [section 3.2](#32-configure-android-sdk) to list the available devices.
 
-Install Kodi:
-```
-cd $HOME/kodi-android
-adb devices
-adb -s <device-id> install -r <generated-apk-name-here>.apk
+```sh
+export PATH="$HOME/android-tools/android-sdk-linux/platform-tools:$PATH"
+adb devices -l
 ```
 
-The *device-id* can be retrieved from the list returned by the `adb devices` command and is the first value in the row representing your device.
+Set `serial` to the first field of the line for your test device. Replace the example APK name with the one you built. The device should report `1` when booted and list the APK's ABI.
+
+```sh
+serial="<device-id>"
+apk="$HOME/kodi/kodiapp-arm64-v8a-debug.apk"
+adb -s "$serial" shell getprop sys.boot_completed
+adb -s "$serial" shell getprop ro.product.cpu.abilist
+```
+
+For a fresh install, run the following command.
+
+```sh
+adb -s "$serial" install "$apk"
+```
+
+> [!WARNING]
+> A debug build may use a different signing key from an existing Kodi installation. Uninstalling Kodi can erase its profile. Use a separate test device or emulator to protect your data.
 
 **[back to top](#table-of-contents)**
 
 ## 10. Debugging Kodi
-To be able to see what is happening while running Kodi you need to enable `USB debugging` in your device settings (already enabled in the Android Emulator).
+Use the same shell and the `serial` and `apk` values from [section 9](#9-install). To update a compatible test build signed with the same key, run the following command.
 
-Access the log output of your Android device:
-```
-adb -s <device-id> logcat
-```
-
-Install a new build over the existing one:
-```
-adb -e install -r images/xbmcapp-debug.apk
+```sh
+adb -s "$serial" install -r "$apk"
 ```
 
-Launch Kodi on Android Emulator without the GUI:
-```
-adb shell am start -n org.xbmc.kodi/org.xbmc.kodi.Splash
+Launch Kodi on the selected device or emulator.
+
+```sh
+adb -s "$serial" shell am start -n org.xbmc.kodi/org.xbmc.kodi.Splash
 ```
 
-Kill a misbehaving Kodi:
-```
-adb shell ps | grep org.xbmc | awk '{print $2}' | xargs adb shell kill
+Read the device log or filter by tag. Press Ctrl+C to stop each command.
+
+```sh
+adb -s "$serial" logcat
+adb -s "$serial" logcat -s Kodi:V
 ```
 
-Filter logcat messages by a specific tag (e.g. `Kodi`):
-```
-adb logcat -s Kodi:V
+If Kodi is unresponsive, force-stop the app.
+
+```sh
+adb -s "$serial" shell am force-stop org.xbmc.kodi
 ```
 
-Enable CheckJNI (**before** starting the Kodi):
-```
-adb shell setprop debug.checkjni 1
+To enable CheckJNI for newly launched apps, run this before starting Kodi.
+
+```sh
+adb -s "$serial" shell setprop debug.checkjni 1
 ```
 
-> [!NOTE]  
-> These commands assume that current directory is `$HOME/kodi-build/tools/android/packaging` and that the proper SDK/NDK paths are set.
-
-GDB can be used to debug, though the support is rather primitive. Rather than using `gdb` directly, you will need to use `ndk-gdb` which wraps it. You can use the `-p/--project` switches or instead you will need to `cd` to `$HOME/kodi-build/tools/android/packaging/xbmc` and execute it from there.
-```
- ndk-gdb --verbose
-```
-
-This will open the installed version of Kodi and break. The warnings can be ignored as we have the appropriate paths already setup.
+For native debugging, see [Debug pre-built APKs in Android Studio](https://developer.android.com/studio/debug/apk-debugger). Keep the matching unstripped native libraries from your build.
 
 **[back to top](#table-of-contents)** | **[back to section top](#10-debugging-kodi)**
 
