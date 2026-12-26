@@ -23962,7 +23962,149 @@ msgctxt "#37133"
 msgid "Limits the maximum memory usage for the video queue. The amount of memory used depends on the video bitrate and the length of the queue. If the memory limit is reached, the queue time is reduced as necessary."
 msgstr ""
 
-#empty strings from id 37134 to 38010
+#. Settings / System "GUI rendering" category label
+#: system/settings/settings.xml
+msgctxt "#37134"
+msgid "GUI rendering"
+msgstr ""
+
+#. Description of category #37134 "GUI rendering"
+#: system/settings/settings.xml
+msgctxt "#37135"
+msgid "This category contains settings that configure how the graphical user interface is rendered."
+msgstr ""
+
+#. Setting #37136 "Dirty regions algorithm"
+#: system/settings/settings.xml
+msgctxt "#37136"
+msgid "Dirty regions algorithm"
+msgstr ""
+
+#. Description of setting #37136 "Dirty regions algorithm"
+#: system/settings/settings.xml
+msgctxt "#37137"
+msgid "Dirty regions are the parts of the screen that have changed since the last frame. Not rendering again what has not changed can speed up the GUI, but may cause flickering on some GPUs.[CR][Off] The entire screen is always rendered.[CR][Union] All dirty regions are grouped into the smallest possible rectangle. Typically the fastest mode for slower GPUs.[CR][Cost reduction] Dirty regions are merged only when this is estimated to reduce the rendering cost.[CR][Whole screen] The entire screen is rendered if there are any dirty regions. This is the safe default for all GPUs."
+msgstr ""
+
+#. Value of setting #37136 "Dirty regions algorithm"
+#: system/settings/settings.xml
+msgctxt "#37138"
+msgid "Union"
+msgstr ""
+
+#. Value of setting #37136 "Dirty regions algorithm"
+#: system/settings/settings.xml
+msgctxt "#37139"
+msgid "Cost reduction"
+msgstr ""
+
+#. Value of setting #37136 "Dirty regions algorithm"
+#: system/settings/settings.xml
+msgctxt "#37140"
+msgid "Whole screen"
+msgstr ""
+
+#. Setting #37141 "Visualize dirty regions"
+#: system/settings/settings.xml
+msgctxt "#37141"
+msgid "Visualize dirty regions"
+msgstr ""
+
+#. Description of setting #37141 "Visualize dirty regions"
+#: system/settings/settings.xml
+msgctxt "#37142"
+msgid "Paints a rectangle over the regions of the screen that have changed. This is only intended for development."
+msgstr ""
+
+#. Setting #37143 "Smart redraw"
+#: system/settings/settings.xml
+msgctxt "#37143"
+msgid "Smart redraw"
+msgstr ""
+
+#. Description of setting #37143 "Smart redraw"
+#: system/settings/settings.xml
+msgctxt "#37144"
+msgid "Only process and render the GUI if anything has changed. Results in a faster GUI and less load during video playback. This feature is experimental and may cause issues."
+msgstr ""
+
+#. Setting #37145 "Anisotropic filtering"
+#: system/settings/settings.xml
+msgctxt "#37145"
+msgid "Anisotropic filtering"
+msgstr ""
+
+#. Description of setting #37145 "Anisotropic filtering"
+#: system/settings/settings.xml
+msgctxt "#37146"
+msgid "Improves the filtering of textures at glancing angles. Depending on the hardware it might have no effect or reduce performance. Requires a restart to apply to textures already loaded."
+msgstr ""
+
+#. Value of setting #37145 "Anisotropic filtering"
+#: system/settings/settings.xml
+msgctxt "#37147"
+msgid "{0:d}x"
+msgstr ""
+
+#. Setting #37148 "Front to back rendering"
+#: system/settings/settings.xml
+msgctxt "#37148"
+msgid "Front to back rendering"
+msgstr ""
+
+#. Description of setting #37148 "Front to back rendering"
+#: system/settings/settings.xml
+msgctxt "#37149"
+msgid "Renders opaque objects from front to back to avoid drawing hidden areas. Most GPUs should benefit from this setting (especially on ARM based systems), often resulting in higher frame rates or less memory bandwidth usage."
+msgstr ""
+
+#. Setting #37150 "Geometry based clearing"
+#: system/settings/settings.xml
+msgctxt "#37150"
+msgid "Geometry based clearing"
+msgstr ""
+
+#. Description of setting #37150 "Geometry based clearing"
+#: system/settings/settings.xml
+msgctxt "#37151"
+msgid "Clears the screen using geometry instead of fixed function clearing. Depending on the GPU (most ARM systems, Intel newer than gen 12), disabling this setting might be preferable for increased performance."
+msgstr ""
+
+#. Setting #37152 "Asynchronous texture upload"
+#: system/settings/settings.xml
+msgctxt "#37152"
+msgid "Asynchronous texture upload"
+msgstr ""
+
+#. Description of setting #37152 "Asynchronous texture upload"
+#: system/settings/settings.xml
+msgctxt "#37153"
+msgid "Uploads large images to the GPU in the background instead of while rendering, which can make the GUI smoother. Depending on the hardware and driver it might have no effect."
+msgstr ""
+
+#. Setting #37154 "Transparent video layout"
+#: system/settings/settings.xml
+msgctxt "#37154"
+msgid "Transparent video layout"
+msgstr ""
+
+#. Description of setting #37154 "Transparent video layout"
+#: system/settings/settings.xml
+msgctxt "#37155"
+msgid "Sets the background of the Android video layout to transparent. This works around a firmware bug on Sony TVs. Requires a restart to take effect."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#37156"
+msgid "Optimizations"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#37157"
+msgid "Compatibility"
+msgstr ""
+
+#empty strings from id 37158 to 38010
 
 #. Setting #38011 "Show All Items entry"
 #: system/settings/settings.xml

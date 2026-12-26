@@ -23,7 +23,6 @@
 #include "input/mouse/MouseEvent.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
-#include "settings/AdvancedSettings.h"
 #include "settings/DisplaySettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
@@ -185,7 +184,8 @@ void CGUIWindowFullScreen::ClearBackground()
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
   if (appPlayer->IsRenderingVideoLayer())
     CServiceBroker::GetWinSystem()->GetGfxContext().Clear(0);
-  else if (!CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_guiGeometryClear ||
+  else if (!CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+               CSettings::SETTING_GUIRENDERING_GEOMETRYCLEAR) ||
            !appPlayer->IsRenderingVideo())
     CServiceBroker::GetWinSystem()->GetGfxContext().Clear(0xff000000);
   else
@@ -413,7 +413,8 @@ void CGUIWindowFullScreen::Render()
       RENDER_ORDER_FRONT_TO_BACK)
   {
     // FIXME: remove clearing pass from renderer, it should be its own, dedicated function.
-    RenderPicture(CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_guiGeometryClear,
+    RenderPicture(CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+                      CSettings::SETTING_GUIRENDERING_GEOMETRYCLEAR),
                   true);
   }
   CGUIWindow::Render();

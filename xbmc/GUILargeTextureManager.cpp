@@ -15,7 +15,7 @@
 #include "guilib/Texture.h"
 #include "imagefiles/ImageFileURL.h"
 #include "jobs/JobManager.h"
-#include "settings/AdvancedSettings.h"
+#include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/TimeUtils.h"
 #include "utils/log.h"
@@ -151,7 +151,8 @@ bool CImageLoader::DoWork()
       if (m_mipmap)
         m_texture->SetMipmapping();
 
-      if (CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_guiAsyncTextureUpload)
+      if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+              CSettings::SETTING_GUIRENDERING_ASYNCTEXTUREUPLOAD))
         m_texture->LoadToGPUAsync();
 
       return true;
@@ -180,7 +181,8 @@ bool CImageLoader::DoWork()
   if (m_mipmap)
     m_texture->SetMipmapping();
 
-  if (CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_guiAsyncTextureUpload)
+  if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_GUIRENDERING_ASYNCTEXTUREUPLOAD))
     m_texture->LoadToGPUAsync();
 
   return true;

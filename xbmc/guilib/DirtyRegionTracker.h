@@ -15,7 +15,7 @@ class CDirtyRegionTracker
 public:
   CDirtyRegionTracker();
   ~CDirtyRegionTracker();
-  void SelectAlgorithm();
+  void SelectAlgorithm(int algorithm);
   void MarkDirtyRegion(const CDirtyRegion &region);
 
   const CDirtyRegionList &GetMarkedRegions() const;
@@ -25,4 +25,5 @@ public:
 private:
   CDirtyRegionList m_markedRegions;
   IDirtyRegionSolver *m_solver;
+  int m_algorithm{DIRTYREGION_SOLVER_FILL_VIEWPORT_ALWAYS};
 };

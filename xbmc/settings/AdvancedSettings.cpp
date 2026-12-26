@@ -589,9 +589,6 @@ void CAdvancedSettings::Initialize()
   m_enableMultimediaKeys = false;
 
   m_canWindowed = true;
-  m_guiVisualizeDirtyRegions = false;
-  m_guiAlgorithmDirtyRegions = 3;
-  m_guiSmartRedraw = false;
   m_airTunesPort = 36666;
   m_airPlayPort = 36667;
 
@@ -1398,19 +1395,6 @@ void CAdvancedSettings::ParseSettingsFile(const std::string &file)
     ParseDatabaseSettings(dbElement, m_databaseEpg);
 
   XMLUtils::GetBoolean(pRootElement, "enablemultimediakeys", m_enableMultimediaKeys);
-
-  pElement = pRootElement->FirstChildElement("gui");
-  if (pElement)
-  {
-    XMLUtils::GetBoolean(pElement, "visualizedirtyregions", m_guiVisualizeDirtyRegions);
-    XMLUtils::GetInt(pElement, "algorithmdirtyregions",     m_guiAlgorithmDirtyRegions);
-    XMLUtils::GetBoolean(pElement, "smartredraw", m_guiSmartRedraw);
-    XMLUtils::GetInt(pElement, "anisotropicfiltering", m_guiAnisotropicFiltering);
-    XMLUtils::GetBoolean(pElement, "fronttobackrendering", m_guiFrontToBackRendering);
-    XMLUtils::GetBoolean(pElement, "geometryclear", m_guiGeometryClear);
-    XMLUtils::GetBoolean(pElement, "asynctextureupload", m_guiAsyncTextureUpload);
-    XMLUtils::GetBoolean(pElement, "transparentvideolayout", m_guiVideoLayoutTransparent);
-  }
 
   std::string seekSteps;
   XMLUtils::GetString(pRootElement, "seeksteps", seekSteps);

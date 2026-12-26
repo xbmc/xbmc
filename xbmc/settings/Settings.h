@@ -539,6 +539,19 @@ public:
   static constexpr auto SETTING_FILECACHE_MEMORYSIZE = "filecache.memorysize"; // in MBytes
   static constexpr auto SETTING_FILECACHE_READFACTOR = "filecache.readfactor"; // as integer (x100)
   static constexpr auto SETTING_FILECACHE_CHUNKSIZE = "filecache.chunksize"; // in Bytes
+  static constexpr auto SETTING_GUIRENDERING_ALGORITHMDIRTYREGIONS =
+      "guirendering.algorithmdirtyregions";
+  static constexpr auto SETTING_GUIRENDERING_VISUALIZEDIRTYREGIONS =
+      "guirendering.visualizedirtyregions";
+  static constexpr auto SETTING_GUIRENDERING_SMARTREDRAW = "guirendering.smartredraw";
+  static constexpr auto SETTING_GUIRENDERING_ANISOTROPICFILTERING =
+      "guirendering.anisotropicfiltering";
+  static constexpr auto SETTING_GUIRENDERING_FRONTTOBACKRENDERING =
+      "guirendering.fronttobackrendering";
+  static constexpr auto SETTING_GUIRENDERING_GEOMETRYCLEAR = "guirendering.geometryclear";
+  static constexpr auto SETTING_GUIRENDERING_ASYNCTEXTUREUPLOAD = "guirendering.asynctextureupload";
+  static constexpr auto SETTING_GUIRENDERING_TRANSPARENTVIDEOLAYOUT =
+      "guirendering.transparentvideolayout";
 
   // values for SETTING_VIDEOLIBRARY_SHOWUNWATCHEDPLOTS
   static const int VIDEOLIBRARY_PLOTS_SHOW_UNWATCHED_MOVIES = 0;
