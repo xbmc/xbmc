@@ -35,6 +35,9 @@ public:
   // Player functions
   bool IsGuiLayer() override { return false; }
 
+  // The surface always shows the whole frame
+  bool CanCropSource() const override { return false; }
+
   // Feature support
   bool Supports(ESCALINGMETHOD method) const override { return false; }
   bool Supports(ERENDERFEATURE feature) const override;
