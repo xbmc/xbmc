@@ -3939,3 +3939,24 @@ TEST_F(TestVideoDatabase, AFilesPlayStateEditIsRefusedOrStoredWhole)
   EXPECT_EQ(3, details.GetPlayCount());
   EXPECT_EQ(600.0, details.GetResumePoint().timeInSeconds);
 }
+
+TEST_F(TestVideoDatabase, ExportToXMLSeparateFilesSkipsMissingEpisode)
+{
+  const std::string folder{Folder(m_root, "Show")};
+  const int idShow{AddTvShow(folder)};
+  ASSERT_GT(idShow, 0);
+  const std::string ep1{File(folder, "s01e01.mkv")};
+  const std::string ep2{File(folder, "s01e02.mkv")};
+  const std::string ep3{File(folder, "s01e03.mkv")};
+  ASSERT_GT(AddEpisode(idShow, ep1, 1), 0);
+  ASSERT_GT(AddEpisode(idShow, ep2, 2), 0);
+  ASSERT_GT(AddEpisode(idShow, ep3, 3), 0);
+  ASSERT_TRUE(XFILE::CFile::Delete(ep2));
+
+  m_db.ExportToXML(m_root, false);
+
+  EXPECT_TRUE(XFILE::CFile::Exists(URIUtils::AddFileToFolder(folder, "tvshow.nfo"), false));
+  EXPECT_TRUE(XFILE::CFile::Exists(URIUtils::AddFileToFolder(folder, "s01e01.nfo"), false));
+  EXPECT_FALSE(XFILE::CFile::Exists(URIUtils::AddFileToFolder(folder, "s01e02.nfo"), false));
+  EXPECT_TRUE(XFILE::CFile::Exists(URIUtils::AddFileToFolder(folder, "s01e03.nfo"), false));
+}

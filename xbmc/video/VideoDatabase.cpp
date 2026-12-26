@@ -21,6 +21,7 @@
 #include "VideoInfoScannerArt.h"
 #include "XBDateTime.h"
 #include "addons/AddonManager.h"
+#include "application/Application.h"
 #include "cores/VideoPlayer/DVDFileInfo.h"
 #include "dbwrappers/dataset.h"
 #include "dialogs/GUIDialogExtendedProgressBar.h"
@@ -40,6 +41,7 @@
 #include "interfaces/AnnouncementManager.h"
 #include "language/LanguageTag.h"
 #include "media/LibraryQuery.h"
+#include "messaging/ApplicationMessenger.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "music/Artist.h"
 #include "profiles/ProfileManager.h"
@@ -75,6 +77,7 @@
 #include "video/VideoManagerTypes.h"
 #include "video/VideoThumbLoader.h"
 #include "video/VideoUtils.h"
+#include "windowing/WinSystem.h"
 
 #include <algorithm>
 #include <chrono>
@@ -12813,6 +12816,7 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
 
     total = pDS2->num_rows();
     current = 0;
+    auto lastSkipPump = std::chrono::steady_clock::now();
 
     while (!pDS2->eof())
     {
@@ -12958,7 +12962,31 @@ void CVideoDatabase::ExportToXML(const std::string &path, bool singleFile /* = t
         CFileItem fileItem(file, false);
 
         if (!singleFile && (!CUtil::SupportsWriteFileOperations(file) || !fileItem.Exists(false)))
-          break;
+        {
+          if (progress &&
+              std::chrono::steady_clock::now() - lastSkipPump >= std::chrono::milliseconds(100))
+          {
+            const auto appMessenger = CServiceBroker::GetAppMessenger();
+            const bool isProcessThread = appMessenger && appMessenger->IsProcessThread();
+            if (isProcessThread)
+            {
+              if (auto* winSystem = CServiceBroker::GetWinSystem())
+                winSystem->MessagePump();
+            }
+            progress->Progress();
+            if (isProcessThread)
+              appMessenger->ProcessMessages();
+            lastSkipPump = std::chrono::steady_clock::now();
+            if (progress->IsCanceled() || g_application.IsStopping())
+            {
+              progress->Close();
+              pDS->close();
+              pDS2->close();
+              return;
+            }
+          }
+          continue;
+        }
 
         CVideoInfoTag episode{GetDetailsForEpisode(*pDS, VideoDbDetailsAll)};
         episode.SetDuration(GetDetailsForEpisode(*pDS).GetStaticDuration());
