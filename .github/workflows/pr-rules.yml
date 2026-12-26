@@ -27,11 +27,12 @@ jobs:
               pull_number: context.payload.pull_request.number
             })
             const labels = pr.labels.map(label => label.name)
-            const files = (await github.paginate(github.rest.pulls.listFiles, {
+            const changed = await github.paginate(github.rest.pulls.listFiles, {
               ...context.repo,
               pull_number: pr.number,
               per_page: 100
-            }))
+            })
+            const files = changed
               .filter(file => file.status === 'added' || file.status === 'modified')
               .map(file => file.filename)
 
@@ -42,6 +43,14 @@ jobs:
               errors.push('Milestone must not be "Abandoned"')
             if (!labels.some(label => /^v|Infrastructure/i.test(label)))
               errors.push('At least version label must be set')
+            // Release branches follow the release manager's rules, design docs the design process
+            const designOnly = labels.includes('Design') &&
+              changed.every(({ filename, previous_filename: previous = filename }) =>
+                filename.startsWith('docs/') && previous.startsWith('docs/'))
+            if (pr.base.ref === 'master' && !designOnly &&
+                labels.filter(label => /^Tier: [A-D]$/.test(label)).length !== 1)
+              errors.push('Exactly one tier label must be set (Tier: A, B, C or D), see ' +
+                'https://github.com/xbmc/xbmc/blob/master/docs/design/process/merge-policy.md#merge-and-review-tiers')
             const blocking = labels.filter(label =>
               /^(Don't merge|On hold|Jenkins: Ignore|RFC|WIP)$/i.test(label))
             if (blocking.length)

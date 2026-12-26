@@ -31,6 +31,15 @@
 - [ ] **Student submission** (PR was done for educational purposes and will be reviewed with support)
 - [ ] **None of the above** (please explain below)
 
+## Proposed tier
+<!--- How much review does your change need? Replace this comment with A, B, C or D and a short reason. -->
+<!--- A: typos, comments, translations and routine documentation -->
+<!--- B: small, isolated, low-risk change outside sensitive areas -->
+<!--- C: anything else (pick this if you're unsure) -->
+<!--- D: breaking change, major feature or other high-impact work -->
+<!--- A team member will set the label. Leave this empty for release branches or if you only change design docs. -->
+<!--- Details: https://github.com/xbmc/xbmc/blob/master/docs/design/process/merge-policy.md#merge-and-review-tiers -->
+
 ## Checklist:
 <!--- Go over all the following points, and put an `X` with no space in all the boxes that apply like this: [X] -->
 <!--- If you're unsure about any of these, don't hesitate to ask. We're here to help! -->
