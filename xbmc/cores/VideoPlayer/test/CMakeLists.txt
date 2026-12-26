@@ -3,6 +3,7 @@ set(SOURCES TestContentGeometrySampler.cpp
             TestDVDFileInfo.cpp
             TestDVDSubtitlesLibass.cpp
             TestLiveGeometryMonitor.cpp
+            TestMediaCodecSurfaceCaptureQueue.cpp
             TestOverlayRendererUtil.cpp
             TestProcessInfo.cpp
             TestRadioRDSCountries.cpp
