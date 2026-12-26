@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "threads/CriticalSection.h"
+
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -80,6 +82,8 @@ public:
   static void ParseZip64ExtraField(const char* buf, uint16_t length, SZipEntry& info);
 
 private:
+  //! For the maps, as the threads of a library scan list zips at once
+  CCriticalSection m_critSection;
   std::map<std::string,std::vector<SZipEntry> > mZipMap;
   std::map<std::string, int64_t> mZipDate;
 
