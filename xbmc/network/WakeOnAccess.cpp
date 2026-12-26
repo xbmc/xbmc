@@ -35,6 +35,7 @@
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
 
+#include <algorithm>
 #include <limits.h>
 #include <mutex>
 
@@ -577,6 +578,17 @@ bool CWakeOnAccess::WakeUpHost(const WakeUpEntry& server)
     CLog::Log(LOGINFO, "WakeOnAccess sequence completed, server started");
   }
   return true;
+}
+
+bool CWakeOnAccess::IsWakeUpHost(const std::string& hostName)
+{
+  if (!IsEnabled())
+    return false;
+
+  std::unique_lock lock(m_entrylist_protect);
+
+  return std::ranges::any_of(m_entries, [&hostName](const WakeUpEntry& server)
+                             { return StringUtils::EqualsNoCase(hostName, server.host); });
 }
 
 bool CWakeOnAccess::FindOrTouchHostEntry(const std::string& hostName, bool upnpMode, WakeUpEntry& result)

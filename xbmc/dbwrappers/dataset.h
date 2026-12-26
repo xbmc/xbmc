@@ -33,6 +33,7 @@ constexpr unsigned int DB_BUFF_MAX = 8 * 1024; // Maximum buffer's capacity
 constexpr unsigned int DB_CONNECTION_NONE = 0;
 constexpr unsigned int DB_CONNECTION_OK = 1;
 constexpr unsigned int DB_CONNECTION_DATABASE_NOT_FOUND = 2;
+constexpr unsigned int DB_CONNECTION_SERVER_STARTING = 3; // no answer, but Kodi wakes its host up
 
 constexpr int DB_COMMAND_OK = 0; // OK - command executed
 constexpr int DB_EMPTY_QUERY = 1; // Query didn't return tuples
