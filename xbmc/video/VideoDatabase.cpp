@@ -149,22 +149,6 @@ std::string PlayCountFileOf(const CFileItem& item)
   return item.GetPath();
 }
 
-// As JSON-RPC hands out paths elsewhere, files are announced without credentials
-void AnnouncePlayCountChanged(const std::string& file, int playCount)
-{
-  CServiceBroker::GetAnnouncementManager()->Announce(
-      ANNOUNCEMENT::FilesEvent{ANNOUNCEMENT::EVENT::FILES::PlayCountChanged{
-          .file = CURL(file).GetWithoutUserDetails(), .playCount = playCount}});
-}
-
-void AnnounceResumePointChanged(const std::string& file, const CBookmark& resumePoint)
-{
-  CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::FilesEvent{
-      ANNOUNCEMENT::EVENT::FILES::ResumePointChanged{.file = CURL(file).GetWithoutUserDetails(),
-                                                     .position = resumePoint.timeInSeconds,
-                                                     .total = resumePoint.totalTimeInSeconds}});
-}
-
 // zip:// (native) and archive:// (vfs addon) paths refer to the same archive
 std::string GetArchiveAliasPath(const std::string& path)
 {
@@ -262,6 +246,23 @@ void LogMissingScraper(const std::string& scraperID)
               scraperID);
 }
 } // unnamed namespace
+
+// As JSON-RPC hands out paths elsewhere, files are announced without credentials
+void CVideoDatabase::AnnouncePlayCountChanged(const std::string& file, int playCount)
+{
+  CServiceBroker::GetAnnouncementManager()->Announce(
+      ANNOUNCEMENT::FilesEvent{ANNOUNCEMENT::EVENT::FILES::PlayCountChanged{
+          .file = CURL(file).GetWithoutUserDetails(), .playCount = playCount}});
+}
+
+void CVideoDatabase::AnnounceResumePointChanged(const std::string& file,
+                                                const CBookmark& resumePoint)
+{
+  CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::FilesEvent{
+      ANNOUNCEMENT::EVENT::FILES::ResumePointChanged{.file = CURL(file).GetWithoutUserDetails(),
+                                                     .position = resumePoint.timeInSeconds,
+                                                     .total = resumePoint.totalTimeInSeconds}});
+}
 
 CVideoDatabase::FileInformation::FileInformation(std::string&& newPath,
                                                  int newFileId,

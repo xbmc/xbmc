@@ -254,6 +254,30 @@ public:
    */
   bool GetPlayCounts(const std::string &path, CFileItemList &items);
 
+  struct PlaybackHistoryPlan
+  {
+    std::string source;
+    std::string destination;
+    std::map<std::string, int> matches; //!< Destination file to source file ID
+    size_t skipped{0};
+    size_t conflicts{0};
+  };
+
+  //! \brief Whether a Files folder has a local path suitable for restoring playback history.
+  static bool IsPlaybackHistoryFolder(const std::string& path);
+
+  //! \brief Local folders with non-library history, including their parents on offline drives.
+  std::optional<std::set<std::string>> GetPlaybackHistoryRoots(const std::string& destination);
+
+  //! \brief Match recorded history to existing files without creating any database rows.
+  std::optional<PlaybackHistoryPlan> PreviewPlaybackHistory(
+      const std::string& source,
+      const std::string& destination,
+      const std::function<bool()>& cancelled = {});
+
+  //! \brief Recheck the confirmed matches and copy their playback state in one transaction.
+  bool RestorePlaybackHistory(const PlaybackHistoryPlan& plan);
+
   void UpdateMovieTitle(int idMovie,
                         const std::string& strNewMovieTitle,
                         VideoDbContentType iType = VideoDbContentType::MOVIES);
@@ -1731,6 +1755,9 @@ private:
   //! \brief SetPlayCount, without announcing the count
   CDateTime WritePlayCount(const CFileItem& item, int count, const CDateTime& date);
 
+  static void AnnouncePlayCountChanged(const std::string& file, int playCount);
+  static void AnnounceResumePointChanged(const std::string& file, const CBookmark& resumePoint);
+
   bool m_announceFileChanges{true};
 
   /*! \brief Helper to get a database id given a query.
@@ -1768,6 +1795,14 @@ private:
    \sa SetPlayCount, IncrementPlayCount, GetPlayCounts
    */
   int GetPlayCount(int iFileId);
+
+  std::optional<PlaybackHistoryPlan> MatchPlaybackHistory(
+      const std::string& source,
+      const std::string& destination,
+      const std::function<bool(const std::string&)>& hasFile,
+      const std::function<bool()>& cancelled);
+  struct PlaybackHistoryCopy;
+  bool CopyPlaybackHistory(PlaybackHistoryCopy& copy);
 
   /*! \brief Get the last played time of a file id
    \param iFileId file id to get the last played time for

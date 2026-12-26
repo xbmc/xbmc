@@ -14,7 +14,9 @@
 #include "PartyModeManager.h"
 #include "ServiceBroker.h"
 #include "Util.h"
+#include "dialogs/GUIDialogBusy.h"
 #include "dialogs/GUIDialogMediaSource.h"
+#include "dialogs/GUIDialogSelect.h"
 #include "dialogs/GUIDialogYesNo.h"
 #include "filesystem/Directory.h"
 #include "filesystem/SourcesDirectory.h"
@@ -41,6 +43,7 @@
 #include "settings/MediaSourceSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "threads/IRunnable.h"
 #include "utils/ArtTypes.h"
 #include "utils/Artwork.h"
 #include "utils/ContentNames.h"
@@ -51,6 +54,7 @@
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
+#include "video/VideoDatabase.h"
 #include "video/VideoDbPaths.h"
 #include "video/VideoDbUrl.h"
 #include "video/VideoFileItemClassify.h"
@@ -62,6 +66,12 @@
 #include "video/jobs/VideoLibraryRefreshingSourceJob.h"
 #include "view/GUIViewState.h"
 
+#include <algorithm>
+#include <atomic>
+#include <functional>
+#include <iterator>
+#include <map>
+#include <optional>
 #include <utility>
 
 using namespace XFILE;
@@ -785,6 +795,106 @@ void CGUIWindowVideoNav::OnDeleteItem(const CFileItemPtr& pItem)
   CUtil::DeleteVideoDatabaseDirectoryCache();
 }
 
+namespace
+{
+bool RestorePlaybackHistory(const std::string& destination)
+{
+  if (!g_passwordManager.IsMasterLockUnlocked(true))
+    return false;
+
+  struct CHistoryJob : IRunnable
+  {
+    void Run() override
+    {
+      CVideoDatabase db;
+      if (db.Open())
+        work(db);
+    }
+    void Cancel() override { cancelled = true; }
+
+    std::atomic_bool cancelled{false};
+    std::function<void(CVideoDatabase&)> work;
+  } job;
+
+  // Keep other drive roots within reach of a remote even if a drive has thousands of folders.
+  std::optional<std::multimap<size_t, std::string>> roots;
+  job.work = [&](CVideoDatabase& db)
+  {
+    if (const auto paths = db.GetPlaybackHistoryRoots(destination))
+    {
+      roots.emplace();
+      for (const auto& path : *paths)
+      {
+        if (job.cancelled)
+          return;
+        roots->emplace(
+            std::count_if(path.begin(), path.end(), [](char c) { return c == '/' || c == '\\'; }),
+            path);
+      }
+    }
+  };
+  if (!CGUIDialogBusy::Wait(&job, 100, true))
+    return false;
+  if (!roots || roots->empty())
+  {
+    HELPERS::ShowOKDialogText(CVariant{16108}, CVariant{roots ? 16110 : 16112});
+    return false;
+  }
+
+  auto* dialog = CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogSelect>(
+      WINDOW_DIALOG_SELECT);
+  if (!dialog)
+    return false;
+
+  dialog->Reset();
+  dialog->SetHeading(CVariant{16109});
+  for (const auto& [depth, path] : *roots)
+    dialog->Add(path);
+  dialog->Open();
+  if (!dialog->IsConfirmed() || dialog->GetSelectedItem() < 0)
+    return false;
+
+  const auto& source = std::next(roots->begin(), dialog->GetSelectedItem())->second;
+  std::optional<CVideoDatabase::PlaybackHistoryPlan> plan;
+  job.work = [&](CVideoDatabase& db)
+  {
+    plan = db.PreviewPlaybackHistory(source, destination, [&job] { return job.cancelled.load(); });
+  };
+  if (!CGUIDialogBusy::Wait(&job, 100, true))
+    return false;
+  if (!plan)
+  {
+    HELPERS::ShowOKDialogText(CVariant{16108}, CVariant{16112});
+    return false;
+  }
+
+  const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  const std::string preview{StringUtils::Format(strings.Get(16111), source, destination,
+                                                plan->matches.size(), plan->skipped,
+                                                plan->conflicts)};
+  if (plan->matches.empty())
+  {
+    HELPERS::ShowOKDialogText(CVariant{16108}, CVariant{preview});
+    return false;
+  }
+
+  bool cancelled{false};
+  if (!CGUIDialogYesNo::ShowAndGetInput(CVariant{16108}, CVariant{preview}, cancelled,
+                                        CVariant{222}, CVariant{16113}, 0))
+    return false;
+
+  bool restored{false};
+  job.work = [&](CVideoDatabase& db) { restored = db.RestorePlaybackHistory(*plan); };
+  CGUIDialogBusy::Wait(&job, 100, false);
+  if (!restored)
+    HELPERS::ShowOKDialogText(CVariant{16108}, CVariant{16112});
+  else
+    HELPERS::ShowOKDialogText(
+        CVariant{16108}, CVariant{StringUtils::Format(strings.Get(16114), plan->matches.size())});
+  return restored;
+}
+} // unnamed namespace
+
 void CGUIWindowVideoNav::GetContextButtons(int itemNumber, CContextButtons &buttons)
 {
   CFileItemPtr item;
@@ -911,6 +1021,12 @@ void CGUIWindowVideoNav::GetContextButtons(int itemNumber, CContextButtons &butt
 
     }
   }
+
+  if (item && VIDEO::IsBrowsableFolder(*item) && !item->IsParentFolder() && !item->IsFileFolder() &&
+      !VIDEO::IsVideoDb(*m_vecItems) && !m_vecItems->IsPlugin() &&
+      CVideoDatabase::IsPlaybackHistoryFolder(item->GetPath()) &&
+      (profileManager->GetCurrentProfile().canWriteDatabases() || g_passwordManager.bMasterUser))
+    buttons.Add(CONTEXT_BUTTON_RESTORE_PLAYBACK_HISTORY, 16115);
 }
 
 bool CGUIWindowVideoNav::OnPopupMenu(int iItem)
@@ -943,6 +1059,15 @@ bool CGUIWindowVideoNav::OnContextButton(int itemNumber, CONTEXT_BUTTON button)
   }
   switch (button)
   {
+    case CONTEXT_BUTTON_RESTORE_PLAYBACK_HISTORY:
+    {
+      if (item && RestorePlaybackHistory(URIUtils::AppendSlash(item->GetPath())))
+      {
+        CUtil::DeleteVideoDatabaseDirectoryCache();
+        Refresh(true);
+      }
+      return true;
+    }
   case CONTEXT_BUTTON_EDIT:
     {
       // the dialogs change the list item, which the loader thread writes

@@ -576,15 +576,10 @@ bool CDatabase::Open(const DatabaseSettings& settings)
 
 void CDatabase::InitSettings(DatabaseSettings& dbSettings)
 {
-  m_sqlite = true;
-
 #if defined(HAS_MYSQL) || defined(HAS_MARIADB)
   if (dbSettings.type == "mysql")
   {
-    // check we have all information before we cancel the fallback
-    if (!(dbSettings.host.empty() || dbSettings.user.empty() || dbSettings.pass.empty()))
-      m_sqlite = false;
-    else
+    if (dbSettings.host.empty() || dbSettings.user.empty() || dbSettings.pass.empty())
       CLog::Log(LOGINFO, "Essential mysql database information is missing. Require at least host, "
                          "user and pass defined.");
   }
@@ -621,7 +616,8 @@ CDatabase::ConnectionState CDatabase::Connect(const std::string& dbName,
                                               bool create)
 {
   // create the appropriate database structure
-  if (dbSettings.type == "sqlite3")
+  m_sqlite = dbSettings.type == "sqlite3";
+  if (m_sqlite)
   {
     m_pDB = std::make_unique<SqliteDatabase>();
   }

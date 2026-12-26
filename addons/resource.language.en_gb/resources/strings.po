@@ -9535,7 +9535,49 @@ msgctxt "#16107"
 msgid "Edit sort title"
 msgstr ""
 
-#empty strings from id 16108 to 16199
+#: xbmc/video/windows/GUIWindowVideoNav.cpp
+msgctxt "#16108"
+msgid "Restore playback history from another location"
+msgstr ""
+
+#: xbmc/video/windows/GUIWindowVideoNav.cpp
+msgctxt "#16109"
+msgid "Choose the previous folder"
+msgstr ""
+
+#: xbmc/video/windows/GUIWindowVideoNav.cpp
+msgctxt "#16110"
+msgid "No playback history was found in a separate local folder. The old and new folders cannot contain one another."
+msgstr ""
+
+#. The old and new folders, followed by counts of matches, skipped files and conflicts with existing playback history.
+#: xbmc/video/windows/GUIWindowVideoNav.cpp
+msgctxt "#16111"
+msgid "From {0}[CR]To {1}[CR]Matches {2}    Skipped {3}    Conflicts {4}[CR]Matching names can refer to different videos."
+msgstr ""
+
+#: xbmc/video/windows/GUIWindowVideoNav.cpp
+msgctxt "#16112"
+msgid "Could not restore playback history. Check that the drive is connected and Kodi can read the destination folders, then try again."
+msgstr ""
+
+#: xbmc/video/windows/GUIWindowVideoNav.cpp
+msgctxt "#16113"
+msgid "Restore"
+msgstr ""
+
+#: xbmc/video/windows/GUIWindowVideoNav.cpp
+msgctxt "#16114"
+msgid "Files with restored playback history: {0}"
+msgstr ""
+
+#. Folder action in Videos / Files to copy watched status and resume points from a previous location.
+#: xbmc/video/windows/GUIWindowVideoNav.cpp
+msgctxt "#16115"
+msgid "Restore playback history..."
+msgstr ""
+
+#empty strings from id 16116 to 16199
 
 #: xbmc/windows/GUIWindowFileManager.cpp
 msgctxt "#16200"
