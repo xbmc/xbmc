@@ -8,11 +8,18 @@
 
 #pragma once
 
+#include "Util.h"
 #include "addons/Scraper.h"
 #include "utils/Artwork.h"
 #include "utils/RegExp.h"
+#include "video/SetInfoTag.h"
 
 #include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -145,6 +152,22 @@ public:
 
   static void ApplyThumbToFolder(const std::string& folder, const std::string& imdbThumb);
 
+  struct MovieSetFolder
+  {
+    std::string path; //!< The folder, or empty where the set has none
+    std::optional<CSetInfoTag> nfo; //!< Its set.nfo, where that holds anything
+  };
+
+  //! A movie set's information folder, read once per set title for the life of this object;
+  //! thread-safe.
+  const MovieSetFolder& GetMovieSetFolder(const std::string& setTitle) const;
+
+  //! A movie set's information folder, read each time \sa GetMovieSetFolder
+  static MovieSetFolder ReadMovieSetFolder(const std::string& setTitle);
+
+  //! \brief Drop the listings of \p folder and of the folders below it, which the scan has left
+  void ForgetFolder(const std::string& folder);
+
 private:
   enum class ArtRetrievalTiming : uint8_t
   {
@@ -160,6 +183,42 @@ private:
   //! Artwork found during the scan, to be cached once it has finished \sa FlushDeferred
   //! Mutable, as the art is found by the const methods that gather it
   mutable std::vector<ArtToCache> m_deferredArt;
+  //! Art is gathered from several look-up threads
+  mutable std::mutex m_deferredArtLock;
+
+  //! The thumbs of an actors folder by name, and the hashes its listing gave them by path
+  struct ActorThumbs
+  {
+    std::map<std::string, std::string, std::less<>> thumbs;
+    std::map<std::string, std::string, std::less<>> listedHashes;
+  };
+
+  //! Each actors folder's thumbs, listed once; thread-safe. One that couldn't be listed has no
+  //! thumbs, and is listed again by the next to ask.
+  std::shared_ptr<const ActorThumbs> GetActorThumbs(const std::string& actorsDir) const;
+  //! \return false where the folder is there but couldn't be listed
+  static bool ListActorThumbs(const std::string& actorsDir, ActorThumbs& actorThumbs);
+  struct ListedActorThumbs
+  {
+    std::mutex lock;
+    bool listed{false};
+    ActorThumbs thumbs;
+  };
+  mutable std::map<std::string, std::shared_ptr<ListedActorThumbs>, std::less<>> m_actorThumbs;
+  //! Held only to find a folder's entry, not while the folder is listed
+  mutable std::mutex m_actorThumbsLock;
+
+  struct ReadMovieSet
+  {
+    std::once_flag read;
+    MovieSetFolder folder;
+  };
+  //! By set title \sa GetMovieSetFolder
+  mutable std::map<std::string, ReadMovieSet, std::less<>> m_movieSets;
+  //! Held only to find a set's entry, not while its folder is read
+  mutable std::mutex m_movieSetsLock;
+
+  mutable CFolderListings m_artFolders;
 };
 
 } // namespace KODI::VIDEO
