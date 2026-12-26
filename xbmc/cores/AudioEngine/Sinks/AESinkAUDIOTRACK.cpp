@@ -27,6 +27,8 @@
 #include <androidjni/AudioManager.h>
 #include <androidjni/AudioTrack.h>
 #include <androidjni/Build.h>
+#include <androidjni/ByteBuffer.h>
+#include <androidjni/JNIThreading.h>
 #include <unistd.h>
 
 // This is an alternative to the linear weighted delay smoothing
@@ -163,35 +165,11 @@ jni::CJNIAudioTrack *CAESinkAUDIOTRACK::CreateAudioTrack(int stream, int sampleR
 
 int CAESinkAUDIOTRACK::AudioTrackWrite(char* audioData, int offsetInBytes, int sizeInBytes)
 {
-  int     written = 0;
-  if (m_jniAudioFormat == CJNIAudioFormat::ENCODING_PCM_FLOAT)
-  {
-    if (m_floatbuf.size() < (sizeInBytes - offsetInBytes) / sizeof(float))
-      m_floatbuf.resize((sizeInBytes - offsetInBytes) / sizeof(float));
-    memcpy(m_floatbuf.data(), audioData + offsetInBytes, sizeInBytes - offsetInBytes);
-    written = m_at_jni->write(m_floatbuf, 0, (sizeInBytes - offsetInBytes) / sizeof(float),
-                              CJNIAudioTrack::WRITE_BLOCKING);
-    written *= sizeof(float);
-  }
-  else if (m_jniAudioFormat == CJNIAudioFormat::ENCODING_IEC61937)
-  {
-    if (m_shortbuf.size() < (sizeInBytes - offsetInBytes) / sizeof(int16_t))
-      m_shortbuf.resize((sizeInBytes - offsetInBytes) / sizeof(int16_t));
-    memcpy(m_shortbuf.data(), audioData + offsetInBytes, sizeInBytes - offsetInBytes);
-    written = m_at_jni->write(m_shortbuf, 0, (sizeInBytes - offsetInBytes) / sizeof(int16_t),
-                              CJNIAudioTrack::WRITE_BLOCKING);
-    written *= sizeof(uint16_t);
-  }
-  else
-  {
-    if (static_cast<int>(m_charbuf.size()) < (sizeInBytes - offsetInBytes))
-      m_charbuf.resize(sizeInBytes - offsetInBytes);
-    memcpy(m_charbuf.data(), audioData + offsetInBytes, sizeInBytes - offsetInBytes);
-    written =
-        m_at_jni->write(m_charbuf, 0, sizeInBytes - offsetInBytes, CJNIAudioTrack::WRITE_BLOCKING);
-  }
-
-  return written;
+  const int size = sizeInBytes - offsetInBytes;
+  // A blocking write has consumed the data when it returns, so Java can read it in place
+  const CJNIByteBuffer buffer{
+      jhobject{xbmc_jnienv()->NewDirectByteBuffer(audioData + offsetInBytes, size)}};
+  return m_at_jni->write(buffer, size, CJNIAudioTrack::WRITE_BLOCKING);
 }
 
 int CAESinkAUDIOTRACK::AudioTrackWrite(char* audioData, int sizeInBytes, int64_t timestamp)
