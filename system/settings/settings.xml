@@ -1275,7 +1275,7 @@
             <options>
               <option label="22077">1</option> <!-- ACTION_PLAY_OR_RESUME -->
               <option label="22078">2</option> <!-- ACTION_RESUME -->
-              <option label="12021">4</option> <!-- ACTION_PLAY_FROM_BEGINNING -->
+              <option label="12021">5</option> <!-- ACTION_PLAY_FROM_BEGINNING -->
             </options>
           </constraints>
           <control type="list" format="string" />
