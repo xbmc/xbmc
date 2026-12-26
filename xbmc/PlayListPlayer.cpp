@@ -43,6 +43,7 @@
 #include "utils/log.h"
 #include "video/VideoDatabase.h"
 #include "video/VideoFileItemClassify.h"
+#include "video/VideoInfoTag.h"
 
 using namespace KODI::MESSAGING;
 using namespace KODI::VIDEO;
@@ -283,6 +284,23 @@ bool CPlayListPlayer::PlayItemIdx(int itemIdx)
       return Play(i, "");
   }
   return Play();
+}
+
+void CPlayListPlayer::ForgetVideoPlaybackOfAudio(CFileItem& item)
+{
+  if (!item.HasVideoInfoTag() || item.HasPVRRecordingInfoTag())
+    return;
+
+  // JSON-RPC builds the item of a played add-on address from its row in the files table. The row
+  // only tells that the video player played it or that it was marked as watched, and an item
+  // made a video for that is both audio and video once the add-on describes it as music, which
+  // does not play. A tag that says what the item is stays.
+  const CVideoInfoTag& tag{*item.GetVideoInfoTag()};
+  if (tag.m_iDbId > 0 || !tag.m_type.empty() || !tag.m_strTitle.empty())
+    return;
+
+  if (item.HasMusicInfoTag() || StringUtils::StartsWithNoCase(item.GetMimeType(), "audio/"))
+    item.ClearVideoInfoTag();
 }
 
 bool CPlayListPlayer::Play(const CFileItemPtr& pItem, const std::string& player)
@@ -998,6 +1016,7 @@ void PLAYLIST::CPlayListPlayer::OnApplicationMessage(KODI::MESSAGING::ThreadMess
           {
             return;
           }
+          ForgetVideoPlaybackOfAudio(*item);
           const bool isVideo{VIDEO::IsVideo(*item)};
           const bool isAudio{MUSIC::IsAudio(*item)};
           if (isAudio || isVideo)

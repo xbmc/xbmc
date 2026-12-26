@@ -8,6 +8,7 @@
 
 #include "DatabaseManager.h"
 #include "FileItem.h"
+#include "FileItemList.h"
 #include "GUIInfoManager.h"
 #include "ServiceBroker.h"
 #include "XBDateTime.h"
@@ -476,4 +477,24 @@ TEST_F(TestVideoLibrarySetDetails, ClearingAShowWithPlaycountZeroClearsEveryEpis
 
   ExpectPlayed("episode1.mkv", 0, nullptr);
   ExpectPlayed("episode2.mkv", 0, nullptr);
+}
+
+// Playlist.Add and Player.Open build their item from the row. CPlayListPlayer drops it again for
+// an item its add-on resolves as audio, so a played add-on video keeps its state until then.
+TEST_F(TestVideoLibrarySetDetails, AnAddonItemInAFileItemListKeepsItsPlaybackState)
+{
+  const CFileItem played("plugin://plugin.video.example/?play=1", false);
+  CDateTime lastPlayed;
+  lastPlayed.SetFromDBDateTime(LAST_PLAYED);
+  m_db.SetPlayCount(played, 1, lastPlayed);
+
+  CVariant params(CVariant::VariantTypeObject);
+  params["file"] = played.GetPath();
+  CFileItemList list;
+  const bool filled{CVideoLibrary::FillFileItemList(params, list)};
+  m_db.ExecuteQuery(m_db.PrepareSQL("DELETE FROM files WHERE idFile = %i", m_db.GetFileId(played)));
+
+  ASSERT_TRUE(filled);
+  ASSERT_EQ(1, list.Size());
+  EXPECT_EQ(1, list[0]->GetVideoInfoTag()->GetPlayCount());
 }
