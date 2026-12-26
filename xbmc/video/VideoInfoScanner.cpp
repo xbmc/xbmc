@@ -1947,7 +1947,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     std::string identifier;
     // The ids a refresh looks the movie up by come first: an identifier in the file or folder
     // name may name another film, and the ids are those its details were already read by
-    if (m_uniqueIDs.empty() &&
+    if (m_uniqueIDs.empty() && !(m_preferUrl && pURL && pURL->HasUrls()) &&
         GetMovieIdentifier(*pItem, bDirNames, filenameAttributes, identifierType, identifier))
     {
       const ADDON::CScraper::UniqueIDs uniqueIDs{{identifierType, identifier}};
