@@ -235,6 +235,8 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint, std::unique_ptr<CDVDVid
   }
 
   m_pVideoCodec = std::move(codec);
+  if (m_pVideoCodec)
+    m_pVideoCodec->SetSpeed(m_speed);
   m_hints = hint;
   m_stalled = m_messageQueue.GetPacketCount(CDVDMsg::DEMUXER_PACKET) == 0;
   m_rewindStalled = false;
@@ -974,6 +976,9 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(VideoPicture* p
     else if (MathUtils::FloatEquals(config_framerate, 29.97, 0.02))
       config_framerate = 59.94;
   }
+  const double outputFps = m_pVideoCodec->GetOutputFps();
+  if (outputFps > 0.0)
+    config_framerate = outputFps;
 
   const CVideoSettings videoSettings = m_processInfo.GetVideoSettings();
   int sorient = videoSettings.m_Orientation;
@@ -996,7 +1001,7 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(VideoPicture* p
 
   // signal to clock what our framerate is, it may want to adjust it's
   // speed to better match with our video renderer's output speed
-  m_pClock->UpdateFramerate(m_fFrameRate);
+  m_pClock->UpdateFramerate(outputFps > 0.0 ? outputFps : m_fFrameRate);
 
   // calculate the time we need to delay this picture before displaying
   double iPlayingClock, iCurrentClock;
@@ -1183,8 +1188,11 @@ void CVideoPlayerVideo::CalcFrameRate()
     //if we've measured m_iFrameRateLength seconds of framerates,
     if (m_iFrameRateCount >= MathUtils::round_int(framerate) * m_iFrameRateLength)
     {
-      //store the calculated framerate if it differs too much from m_fFrameRate
-      if (fabs(m_fFrameRate - (m_fStableFrameRate / m_iFrameRateCount)) > MAXFRAMERATEDIFF || m_bFpsInvalid)
+      //store the calculated framerate if it differs too much from m_fFrameRate,
+      //which stays the one of the stream when the codec outputs another
+      if (m_pVideoCodec->GetOutputFps() == 0.0 &&
+          (fabs(m_fFrameRate - (m_fStableFrameRate / m_iFrameRateCount)) > MAXFRAMERATEDIFF ||
+           m_bFpsInvalid))
       {
         CLog::Log(LOGDEBUG, "{} framerate was:{:f} calculated:{:f}", __FUNCTION__, m_fFrameRate,
                   m_fStableFrameRate / m_iFrameRateCount);

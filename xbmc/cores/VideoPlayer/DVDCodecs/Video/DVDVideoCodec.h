@@ -232,6 +232,11 @@ public:
   virtual unsigned GetAllowedReferences() { return 0; }
 
   /**
+   * Rate of the pictures when it differs from the stream, otherwise 0
+   */
+  virtual double GetOutputFps() const { return 0.0; }
+
+  /**
    * For calculation of dropping requirements player asks for some information.
    * - pts : right after decoder, used to detect gaps (dropped frames in decoder)
    * - droppedFrames : indicates if decoder has dropped a frame

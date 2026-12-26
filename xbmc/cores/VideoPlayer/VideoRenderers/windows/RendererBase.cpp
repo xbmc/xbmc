@@ -60,7 +60,11 @@ void CRenderBuffer::AppendPicture(const VideoPicture& picture)
 {
   videoBuffer = picture.videoBuffer;
   videoBuffer->Acquire();
+  SetParams(picture);
+}
 
+void CRenderBuffer::SetParams(const VideoPicture& picture)
+{
   pictureFlags = picture.iFlags;
   m_originalPrimaries = picture.m_originalColorPrimaries;
   primaries = picture.color_primaries;

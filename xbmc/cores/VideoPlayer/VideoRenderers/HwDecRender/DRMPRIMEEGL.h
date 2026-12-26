@@ -76,6 +76,9 @@ public:
   // Returns true if the given DRM fourcc can be imported by this class.
   static bool SupportsFormat(uint32_t fourcc);
 
+  //! \brief Whether Import() works, of a buffer with its descriptor acquired. For any thread.
+  static bool CanImport(EGLDisplay eglDisplay, const CVideoBufferDRMPRIME& buffer);
+
 protected:
   EGLDisplay m_eglDisplay{nullptr};
   std::array<std::unique_ptr<CEGLImage>, MAX_PLANES> m_eglImages;

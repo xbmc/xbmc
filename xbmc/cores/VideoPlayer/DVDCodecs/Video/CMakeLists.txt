@@ -15,10 +15,15 @@ if(TARGET ffmpeg::libpostproc)
 endif()
 
 if(CORE_SYSTEM_NAME STREQUAL windows OR CORE_SYSTEM_NAME STREQUAL windowsstore)
-  list(APPEND SOURCES DXVA.cpp
+  list(APPEND SOURCES AddonVideoProcessor.cpp
+                      DVDVideoCodecProcessor.cpp
+                      DXVA.cpp
                       DXVAReadback.cpp)
-  list(APPEND HEADERS DXVA.h
-                      DXVAReadback.h)
+  list(APPEND HEADERS AddonVideoProcessor.h
+                      DVDVideoCodecProcessor.h
+                      DXVA.h
+                      DXVAReadback.h
+                      VideoProcessorSchedule.h)
 endif()
 
 if(TARGET ${APP_NAME_LC}::VDPAU)
@@ -54,8 +59,13 @@ endif()
 
 if(("gbm" IN_LIST CORE_PLATFORM_NAME_LC OR "wayland" IN_LIST CORE_PLATFORM_NAME_LC) AND
    TARGET ${APP_NAME_LC}::OpenGLES)
-  list(APPEND SOURCES DVDVideoCodecDRMPRIME.cpp)
-  list(APPEND HEADERS DVDVideoCodecDRMPRIME.h)
+  list(APPEND SOURCES AddonVideoProcessor.cpp
+                      DVDVideoCodecDRMPRIME.cpp
+                      DVDVideoCodecProcessor.cpp)
+  list(APPEND HEADERS AddonVideoProcessor.h
+                      DVDVideoCodecDRMPRIME.h
+                      DVDVideoCodecProcessor.h
+                      VideoProcessorSchedule.h)
 endif()
 
 core_add_library(dvdvideocodecs)

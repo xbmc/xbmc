@@ -190,6 +190,12 @@
                                                       "addon-instance/VideoCodec.h" \
                                                       "addon-instance/inputstream/StreamCodec.h" \
                                                       "addon-instance/inputstream/StreamCrypto.h"
+
+#define ADDON_INSTANCE_VERSION_VIDEOPROCESSOR         "1.0.0"
+#define ADDON_INSTANCE_VERSION_VIDEOPROCESSOR_MIN     "1.0.0"
+#define ADDON_INSTANCE_VERSION_VIDEOPROCESSOR_XML_ID  "kodi.binary.instance.videoprocessor"
+#define ADDON_INSTANCE_VERSION_VIDEOPROCESSOR_DEPENDS "c-api/addon-instance/video_processor.h" \
+                                                      "addon-instance/VideoProcessor.h"
 // clang-format on
 
 //==============================================================================
@@ -256,6 +262,9 @@ typedef enum ADDON_TYPE
 
   /// Shader preset instance, see @ref cpp_kodi_addon_shaderpreset "kodi::addon::CInstanceShaderPreset"
   ADDON_INSTANCE_SHADERPRESET = 113,
+
+  /// Video processor instance, see @ref cpp_kodi_addon_videoprocessor "kodi::addon::CInstanceVideoProcessor"
+  ADDON_INSTANCE_VIDEOPROCESSOR = 114,
 } ADDON_TYPE;
 ///@}
 //------------------------------------------------------------------------------
@@ -361,6 +370,10 @@ extern "C"
       case ADDON_INSTANCE_VIDEOCODEC:
         return ADDON_INSTANCE_VERSION_VIDEOCODEC;
 #endif
+#if !defined(BUILD_KODI_ADDON) || defined(ADDON_INSTANCE_VERSION_VIDEOPROCESSOR_USED)
+      case ADDON_INSTANCE_VIDEOPROCESSOR:
+        return ADDON_INSTANCE_VERSION_VIDEOPROCESSOR;
+#endif
     }
     return "0.0.0";
   }
@@ -418,6 +431,8 @@ extern "C"
         return ADDON_INSTANCE_VERSION_VISUALIZATION_MIN;
       case ADDON_INSTANCE_VIDEOCODEC:
         return ADDON_INSTANCE_VERSION_VIDEOCODEC_MIN;
+      case ADDON_INSTANCE_VIDEOPROCESSOR:
+        return ADDON_INSTANCE_VERSION_VIDEOPROCESSOR_MIN;
     }
     return "0.0.0";
   }
@@ -472,6 +487,8 @@ extern "C"
         return "Visualization";
       case ADDON_INSTANCE_VIDEOCODEC:
         return "VideoCodec";
+      case ADDON_INSTANCE_VIDEOPROCESSOR:
+        return "VideoProcessor";
     }
     return "unknown";
   }
@@ -527,6 +544,8 @@ extern "C"
         return ADDON_INSTANCE_VISUALIZATION;
       else if (strcmp(name, "videocodec") == 0)
         return ADDON_INSTANCE_VIDEOCODEC;
+      else if (strcmp(name, "videoprocessor") == 0)
+        return ADDON_INSTANCE_VIDEOPROCESSOR;
     }
     return -1;
   }

@@ -12,7 +12,8 @@ set(SOURCES TestContentGeometrySampler.cpp
             TestVideoHdrBitstream.cpp
             TestVideoPicture.cpp
             TestVideoPlayer.cpp
-            TestVideoPlayerAudio.cpp)
+            TestVideoPlayerAudio.cpp
+            TestVideoProcessorSchedule.cpp)
 
 if(TARGET ${APP_NAME_LC}::Bluray)
   list(APPEND SOURCES TestDVDInputStreamBluray.cpp)
