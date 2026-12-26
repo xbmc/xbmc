@@ -10,8 +10,9 @@
 
 #include "threads/CriticalSection.h"
 
-#include <chrono>
 #include <string>
+
+class CDVDClock;
 
 #define FLOFSIZE 4
 #define SUBTITLE_CACHESIZE 50
@@ -384,7 +385,8 @@ typedef struct
 typedef struct
 {
   bool Valid;
-  std::chrono::time_point<std::chrono::steady_clock> Timestamp;
+  double Pts; // player clock time of the current page, before any user subtitle delay
+  int NationalSubset; // character set in effect when the page was decoded
   unsigned char  PageChar[TELETEXT_PAGE_SIZE];
   TextPageAttr_t PageAtrb[TELETEXT_PAGE_SIZE];
 } TextSubtitleCache_t;
@@ -408,6 +410,11 @@ typedef struct TextCacheStruct_t
   int               Page;
   int               SubPage;
   bool              PageUpdate;
+  bool PageUpdateHasPts;
+  double PageUpdatePts;
+  int PageUpdatePage;
+  unsigned int FlushGeneration;
+  CDVDClock* Clock; // player clock, null once the owning player is gone
   int               NationalSubset;
   int               NationalSubsetSecondary;
   bool              ZapSubpageManual;
