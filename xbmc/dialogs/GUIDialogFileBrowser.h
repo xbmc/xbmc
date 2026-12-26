@@ -107,6 +107,7 @@ protected:
   bool m_singleList;              // if true, we have no shares or anything
   bool m_multipleSelection;
   std::vector<std::string> m_markedPath;
+  bool m_listing{false};
 
   CPictureThumbLoader m_thumbLoader;
   CGUIViewControl m_viewControl;
