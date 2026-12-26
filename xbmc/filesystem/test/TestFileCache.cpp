@@ -912,3 +912,20 @@ TEST(TestFileCache, UnknownSizeSeekSeeksSource)
   EXPECT_EQ(0, startSeek);
   EXPECT_EQ(0, sourcePtr->GetSourcePosition());
 }
+
+#ifdef _WIN64
+TEST(TestFileCache, CircularCacheMapsMoreThan4GiB)
+{
+  constexpr size_t fourGiB = size_t{1} << 32;
+  CCircularCache cache(fourGiB, 1024 * 1024);
+  ASSERT_EQ(CACHE_RC_OK, cache.Open());
+
+  // Position 4 GiB is stored in the last MiB of the buffer
+  ASSERT_TRUE(cache.Reset(fourGiB));
+  char value = 'a';
+  ASSERT_EQ(1, cache.WriteToCache(&value, 1));
+  value = 0;
+  EXPECT_EQ(1, cache.ReadFromCache(&value, 1));
+  EXPECT_EQ('a', value);
+}
+#endif
