@@ -93,6 +93,7 @@
 #ifdef HAS_PYTHON
 #include "interfaces/python/XBPython.h"
 #endif
+#include "media/ItemCapabilities.h"
 #include "media/LibraryQuery.h"
 #include "messaging/ApplicationMessenger.h"
 #include "messaging/ThreadMessage.h"
@@ -1112,6 +1113,8 @@ bool CApplication::OnAction(const CAction &action)
 
   if (action.GetID() == ACTION_SET_RATING && appPlayer->IsPlayingAudio())
   {
+    if (!MEDIA::Can(*m_itemCurrentFile, MEDIA::Capability::USER_RATING))
+      return true;
     int userrating = MUSIC_UTILS::ShowSelectRatingDialog(m_itemCurrentFile->GetMusicInfoTag()->GetUserrating());
     if (userrating < 0) // Nothing selected, so user rating unchanged
       return true;
@@ -1135,6 +1138,8 @@ bool CApplication::OnAction(const CAction &action)
   else if ((action.GetID() == ACTION_INCREASE_RATING || action.GetID() == ACTION_DECREASE_RATING) &&
            appPlayer->IsPlayingAudio())
   {
+    if (!MEDIA::Can(*m_itemCurrentFile, MEDIA::Capability::USER_RATING))
+      return true;
     int userrating = m_itemCurrentFile->GetMusicInfoTag()->GetUserrating();
     bool needsUpdate(false);
     if (userrating > 0 && action.GetID() == ACTION_DECREASE_RATING)
@@ -1165,6 +1170,8 @@ bool CApplication::OnAction(const CAction &action)
   else if ((action.GetID() == ACTION_INCREASE_RATING || action.GetID() == ACTION_DECREASE_RATING) &&
            appPlayer->IsPlayingVideo())
   {
+    if (!MEDIA::Can(*m_itemCurrentFile, MEDIA::Capability::USER_RATING))
+      return true;
     int rating = m_itemCurrentFile->GetVideoInfoTag()->m_iUserRating;
     bool needsUpdate(false);
     if (rating > 1 && action.GetID() == ACTION_DECREASE_RATING)
