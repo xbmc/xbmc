@@ -113,6 +113,7 @@
 #include <cstdlib>
 #include <iomanip>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <random>
 #include <ranges>
@@ -1504,20 +1505,6 @@ void CUtil::GetRecursiveListing(const std::string& strPath, CFileItemList& items
   }
 }
 
-void CUtil::GetRecursiveDirsListing(const std::string& strPath, CFileItemList& item, unsigned int flags /* = DIR_FLAG_DEFAULTS */)
-{
-  CFileItemList myItems;
-  CDirectory::GetDirectory(strPath,myItems,"",flags);
-  for (const auto &i : myItems)
-  {
-    if (i->IsFolder() && !i->IsPath(".."))
-    {
-      item.Add(i);
-      CUtil::GetRecursiveDirsListing(i->GetPath(),item,flags);
-    }
-  }
-}
-
 void CUtil::ForceForwardSlashes(std::string& strPath)
 {
   size_t iPos = strPath.rfind('\\');
@@ -2404,6 +2391,10 @@ void CUtil::ScanForExternalSubtitles(const std::string& strMovie,
         TagConv.LoadHead(&stream);
         if (TagConv.m_Langclass.size() >= 2)
         {
+          // The copies' names are those of any other video's, and Windows opens no file for writing
+          // while another thread writes it, so the copy that couldn't be made would be left out
+          static std::mutex copying;
+          std::unique_lock lock(copying);
           for (const auto &lang : TagConv.m_Langclass)
           {
             std::string strDest =
