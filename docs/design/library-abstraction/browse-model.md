@@ -107,14 +107,22 @@ Kodi's callers already ask for details. JSON-RPC `Files.GetDirectory` asks by th
 
 An item also carries the art of the items that hold it. Each image is named with the holder's type as a prefix: a song carries its album's thumb as `album.thumb` and its artist's fanart as `artist.fanart`, and an episode carries `season.poster` and `tvshow.fanart`. The prefix keeps several holders apart, so an episode can show its season's poster and its show's fanart side by side. It also keeps an item with several holder types unambiguous, such as a song with an album and an artist. These are the names skins already use and the local databases already give.
 
-When an item has no art of a type, it shows the art of that type from its nearest holder that has it. A song without a thumb shows `album.thumb`. An episode without fanart shows `season.fanart`, or else `tvshow.fanart`. "Nearest" follows the type structure (see "Type structure"): Kodi goes up one holder at a time, and for an item with several holder types it follows the order in which they are declared (for a song, the album before the artist). Kodi sets this as an art fallback, so the item's own art always comes first.
+When an item has no art of a type, it may show that art of a holder instead, but only for the art types the type structure declares for that holder (see "Type structure").
+
+- a song without a thumb shows its album's thumb (`album.thumb`);
+- a song, an album or a music video without fanart shows its artist's fanart (`artist.fanart`);
+- a season or an episode without fanart shows its TV show's fanart (`tvshow.fanart`), an episode its season's first (`season.fanart`).
+
+Any other art of a holder isn't shown as the item's own. An album without a poster doesn't show its artist's poster. Kodi goes up one holder at a time, and for an item with several holder types it follows the order in which they are declared (for a song, the album before the artist). So a song without fanart skips its album, which declares no fanart for songs, and shows its artist's. Kodi sets these as art fallbacks, so the item's own art always comes first.
+
+The holders' art stays on the item under its prefixed name either way. A skin that wants an album wall of artist pictures asks for `ListItem.Art(artist.poster)` explicitly, as skins ask for `tvshow.poster` and `season.poster` today. The choice of which holder's image to show, beyond the declared fallbacks, is the skin's.
 
 The holders' art comes from two places:
 
 1. **The backend** sends it with the item. Media servers already have it on every item (Jellyfin's `AlbumPrimaryImageTag`, `ParentBackdropImageTags`, …). This works in every listing.
 2. **Kodi** resolves it, once an item carries the references of its holders. For the items that lack a holder's art, Kodi asks in the background after the listing is shown: one request per backend and holder type for all the holders in the listing, and it caches the answers. In a listing of a holder's children, such as the songs of an album, Kodi already has the holder.
 
-With custom types, a skin can't know the names of the holder types. For generic views, Kodi therefore also offers `parent.<art type>`: the art of the same nearest holder, under a fixed name. A song's `parent.thumb` is its `album.thumb`; an episode's `parent.fanart` is its `season.fanart`, or else its `tvshow.fanart`. This needs no new data, only the name.
+With custom types, a skin can't know the names of the holder types. For generic views, Kodi therefore also offers `parent.<art type>`: the art of that type of the nearest holder that has it, under a fixed name, whatever the declaration says, as the skin asks for it by name. A song's `parent.thumb` is its `album.thumb`; an episode's `parent.fanart` is its `season.fanart`, or else its `tvshow.fanart`. This needs no new data, only the name.
 
 ### The total of a listing and of its values
 
@@ -282,11 +290,36 @@ Which item types may hold which other types is declared once, for Kodi's types a
   - A type declares every type it can hold directly. A show holds episodes as well as seasons, for servers whose shows have no seasons. Flattened seasons are only a way of showing a show, not its structure.
 - **Extras** are nodes of the item types `extra` and `extrafolder` (see [library model](library-model.md)). `extrafolder` declares what it holds, `extra` and `extrafolder`, rather than `*`, so a change to an extra affects only listings of extras. Whether an item is a folder is part of its type, as for every collection, because Kodi often has only a reference.
 - **Each held type comes with the aspects of it that the holder shows.** These are data the holder takes from its children, named as capabilities (`progress`, `userrating`, …). A season, a show, a set and an album show the `progress` of their children (watched counts, in progress). A collection that declares nothing shows nothing. A holder's own data, such as its rating or its title, isn't declared here.
+- **Each held type also comes with the art types it takes from the holder** when it has none of its own (see "The art of an item's parents"). A holder that declares none lends no art as a fallback. The holders' art is still on the held item under its prefixed name. Several art types are separated by spaces. Kodi's own types are declared the same way:
 
   ```xml
   <itemtype id="tvshow">
-    <holds type="season" shows="progress"/>
-    <holds type="episode" shows="progress"/>
+    <holds type="season" shows="progress" art="fanart"/>
+    <holds type="episode" shows="progress" art="fanart"/>
+  </itemtype>
+  <itemtype id="season">
+    <holds type="episode" shows="progress" art="fanart"/>
+  </itemtype>
+  <itemtype id="set">
+    <!-- a movie shows no art of its set as its own -->
+    <holds type="movie" shows="progress"/>
+  </itemtype>
+  <itemtype id="album">
+    <holds type="song" shows="progress" art="thumb"/>
+  </itemtype>
+  <itemtype id="artist">
+    <!-- the artist holds its albums, songs and music videos as their credited artist -->
+    <holds type="album" art="fanart"/>
+    <holds type="song" art="fanart"/>
+    <holds type="musicvideo" art="fanart"/>
+  </itemtype>
+  ```
+
+  A custom type declares its own, such as an event lending its fanart and landscape image to its home videos:
+
+  ```xml
+  <itemtype id="x-event" label="30101">
+    <holds type="x-homevideo" shows="progress" art="fanart landscape"/>
   </itemtype>
   ```
 - **Kodi builds its lookup tables from it** in one place: the media types of the media core, which both the library and the GUI build on. The tables give:
@@ -298,7 +331,7 @@ Which item types may hold which other types is declared once, for Kodi's types a
   - **Reloading.** A library event carries the types its change affects, so listeners need no lookup. Windows and widgets reload when they list one of those types. An episode marked watched reloads the TV shows widget, whose watched counts come from it; an episode that was rated doesn't.
   - **Acting on a collection through its items**, such as marking a season watched by marking its episodes.
   - **Going up from an item** to its season, show, set or album.
-  - **The art of an item's holders:** which holder's art an item shows when it has none of its own (see "The art of an item's parents").
+  - **The art of an item's holders:** which art types of which holder an item shows when it has none of its own (see "The art of an item's parents").
 - **Listing is unchanged.** Kodi asks for "the children of this node", and the backend may answer with mixed types. An item of a type the parent didn't declare is still listed, with a warning. Its type is in no table, so its changes reload only listings of its own type and `*` collections.
 - **The structure is declared on the parent,** so a type add-on can collect the type of another add-on without changing it. Kodi's own structure is a C++ table until its types move into the system type add-on (see below). Custom types declare it in their type add-on.
 
