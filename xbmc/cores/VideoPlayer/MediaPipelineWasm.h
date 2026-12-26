@@ -49,6 +49,7 @@ public:
   /*!
    * \param streamLength Length of the stream in milliseconds, 0 when unknown.
    * \param seekTarget The pts an accurate seek shows first, DVD_NOPTS_VALUE for other seeks.
+   * \param resync Makes VideoPlayer seek to the current position.
    */
   CMediaPipelineWasm(std::unique_ptr<IMediaBackendWasm> backend,
                      CProcessInfo& processInfo,
@@ -58,7 +59,8 @@ public:
                      CDVDOverlayContainer& overlay,
                      bool hasAudio,
                      std::function<int()> streamLength,
-                     std::function<double()> seekTarget);
+                     std::function<double()> seekTarget,
+                     std::function<void()> resync);
   ~CMediaPipelineWasm() override;
 
   //! Whether \p backend can play the video stream through a pipeline.
@@ -106,6 +108,9 @@ protected:
 private:
   bool Load();
   void Unload();
+  //! Sets the clock, the renderer and the process info up for m_videoHint.
+  bool ConfigureVideo();
+  void ChangeVideo(const CDVDStreamInfo& hint);
   void ProcessAudio();
 
   //! Starts playback, applies speed and volume changes and reports the backend's position
@@ -195,6 +200,7 @@ private:
   CDVDOverlayContainer& m_overlayContainer;
   std::function<int()> m_streamLength;
   std::function<double()> m_getSeekTarget;
+  std::function<void()> m_resync;
 
   std::thread m_audioThread;
 };

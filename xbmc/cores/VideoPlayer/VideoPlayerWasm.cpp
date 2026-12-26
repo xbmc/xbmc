@@ -72,7 +72,17 @@ void CVideoPlayerWasm::CreatePlayers()
           std::move(backend), *m_processInfo, m_renderManager, m_clock, m_messenger,
           m_overlayContainer, hasAudio,
           [this] { return m_pDemuxer ? m_pDemuxer->GetStreamLength() : 0; },
-          [this] { return m_CurrentVideo.startpts; });
+          [this] { return m_CurrentVideo.startpts; },
+          [this]
+          {
+            CDVDMsgPlayerSeek::CMode mode;
+            mode.time = static_cast<int>(GetUpdatedTime());
+            mode.backward = true;
+            mode.accurate = true;
+            mode.trickplay = true;
+            mode.sync = true;
+            m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
+          });
       m_VideoPlayerVideo =
           std::make_unique<CVideoPlayerVideoWasm>(*m_mediaPipeline, *m_processInfo);
       m_VideoPlayerAudio =

@@ -57,7 +57,8 @@ CMediaPipelineWasm::CMediaPipelineWasm(std::unique_ptr<IMediaBackendWasm> backen
                                        CDVDOverlayContainer& overlay,
                                        bool hasAudio,
                                        std::function<int()> streamLength,
-                                       std::function<double()> seekTarget)
+                                       std::function<double()> seekTarget,
+                                       std::function<void()> resync)
   : CThread("MediaPipelineWasm"),
     m_backend(std::move(backend)),
     m_videoBuffer(std::make_unique<CVideoBufferWasmMedia>()),
@@ -70,7 +71,8 @@ CMediaPipelineWasm::CMediaPipelineWasm(std::unique_ptr<IMediaBackendWasm> backen
     m_clock(clock),
     m_overlayContainer(overlay),
     m_streamLength(std::move(streamLength)),
-    m_getSeekTarget(std::move(seekTarget))
+    m_getSeekTarget(std::move(seekTarget)),
+    m_resync(std::move(resync))
 {
   m_messageQueueVideo.Init();
   m_messageQueueAudio.Init();
@@ -118,9 +120,28 @@ bool CMediaPipelineWasm::OpenVideoStream(const CDVDStreamInfo& hint)
     return false;
   }
 
-  // Tracks are fixed once the source is open.
+  // An adaptive stream changes its quality during playback. Queued, the change comes after
+  // the packets of the old quality.
+  const bool changed = m_loaded && !m_videoClosed;
+  if (changed)
+  {
+    std::unique_lock lock(m_videoMutex);
+    if (m_backend->CanChangeVideo(m_videoHint, hint))
+    {
+      m_messageQueueVideo.Put(
+          std::make_shared<CDVDMsgType<CDVDStreamInfo>>(CDVDMsg::GENERAL_STREAMCHANGE, hint), 0);
+      return true;
+    }
+  }
+
+  // Tracks are fixed once the source is open. A new source starts with the packets that
+  // VideoPlayer sends after a seek to the current position.
+  if (changed)
+    m_resync();
   if (m_loaded)
     Unload();
+  if (changed)
+    FlushVideoMessages();
 
   m_videoHint = hint;
   if (!m_hasAudio)
@@ -221,54 +242,11 @@ bool CMediaPipelineWasm::Load()
     return false;
   }
 
-  const double fps = m_videoHint.fpsrate > 0 && m_videoHint.fpsscale > 0
-                         ? static_cast<double>(m_videoHint.fpsrate) / m_videoHint.fpsscale
-                         : 0.0;
-  if (fps > 0.0)
-    m_clock.UpdateFramerate(fps);
-  m_picture.iDuration = DVD_TIME_BASE / (fps > 0.0 ? fps : DEFAULT_FPS);
-  m_picture.iWidth = m_videoHint.width;
-  m_picture.iHeight = m_videoHint.height;
-  m_picture.iDisplayWidth = m_videoHint.width;
-  m_picture.iDisplayHeight = m_videoHint.height;
-  if (m_videoHint.aspect > 0.0)
+  if (!ConfigureVideo())
   {
-    m_picture.iDisplayWidth = std::lround(m_picture.iDisplayHeight * m_videoHint.aspect);
-    if (m_picture.iDisplayWidth > m_picture.iWidth)
-    {
-      m_picture.iDisplayWidth = m_picture.iWidth;
-      m_picture.iDisplayHeight = std::lround(m_picture.iDisplayWidth / m_videoHint.aspect);
-    }
-  }
-  m_picture.stereoMode = m_videoHint.stereo_mode;
-  m_picture.hdrType = m_videoHint.hdrType;
-  // A backend without a Dolby Vision decoder shows the base layer.
-  if (m_picture.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION && !m_backend->PlaysDolbyVision())
-  {
-    if (m_videoHint.colorTransferCharacteristic == AVCOL_TRC_SMPTE2084)
-      m_picture.hdrType = StreamHdrType::HDR_TYPE_HDR10;
-    else if (m_videoHint.colorTransferCharacteristic == AVCOL_TRC_ARIB_STD_B67)
-      m_picture.hdrType = StreamHdrType::HDR_TYPE_HLG;
-    else
-      m_picture.hdrType = StreamHdrType::HDR_TYPE_NONE;
-  }
-  m_picture.color_transfer = m_videoHint.colorTransferCharacteristic;
-
-  if (!m_renderManager.Configure(m_picture, static_cast<float>(fps), 0))
-  {
-    CLog::LogF(LOGERROR, "RenderManager configure failed");
     Unload();
     return false;
   }
-
-  m_processInfo.SetVideoDecoderName(m_backend->VideoCodecName(),
-                                    m_backend->IsHardwareVideoDecoder());
-  m_processInfo.SetVideoPixelFormat("Surface");
-  m_processInfo.SetVideoDimensions(m_videoHint.width, m_videoHint.height);
-  m_processInfo.SetVideoInterlaced(m_videoHint.interlaced);
-  m_processInfo.SetVideoDeintMethod("hardware");
-  m_processInfo.SetVideoDAR(static_cast<float>(m_videoHint.aspect));
-  m_processInfo.SetVideoFps(static_cast<float>(fps));
   if (withAudio)
   {
     m_processInfo.SetAudioDecoderName(
@@ -322,6 +300,70 @@ bool CMediaPipelineWasm::Load()
   return true;
 }
 
+bool CMediaPipelineWasm::ConfigureVideo()
+{
+  const double fps = m_videoHint.fpsrate > 0 && m_videoHint.fpsscale > 0
+                         ? static_cast<double>(m_videoHint.fpsrate) / m_videoHint.fpsscale
+                         : 0.0;
+  if (fps > 0.0)
+    m_clock.UpdateFramerate(fps);
+  m_picture.iDuration = DVD_TIME_BASE / (fps > 0.0 ? fps : DEFAULT_FPS);
+  m_picture.iWidth = m_videoHint.width;
+  m_picture.iHeight = m_videoHint.height;
+  m_picture.iDisplayWidth = m_videoHint.width;
+  m_picture.iDisplayHeight = m_videoHint.height;
+  if (m_videoHint.aspect > 0.0)
+  {
+    m_picture.iDisplayWidth = std::lround(m_picture.iDisplayHeight * m_videoHint.aspect);
+    if (m_picture.iDisplayWidth > m_picture.iWidth)
+    {
+      m_picture.iDisplayWidth = m_picture.iWidth;
+      m_picture.iDisplayHeight = std::lround(m_picture.iDisplayWidth / m_videoHint.aspect);
+    }
+  }
+  m_picture.stereoMode = m_videoHint.stereo_mode;
+  m_picture.hdrType = m_videoHint.hdrType;
+  // A backend without a Dolby Vision decoder shows the base layer.
+  if (m_picture.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION && !m_backend->PlaysDolbyVision())
+  {
+    if (m_videoHint.colorTransferCharacteristic == AVCOL_TRC_SMPTE2084)
+      m_picture.hdrType = StreamHdrType::HDR_TYPE_HDR10;
+    else if (m_videoHint.colorTransferCharacteristic == AVCOL_TRC_ARIB_STD_B67)
+      m_picture.hdrType = StreamHdrType::HDR_TYPE_HLG;
+    else
+      m_picture.hdrType = StreamHdrType::HDR_TYPE_NONE;
+  }
+  m_picture.color_transfer = m_videoHint.colorTransferCharacteristic;
+
+  if (!m_renderManager.Configure(m_picture, static_cast<float>(fps), 0))
+  {
+    CLog::LogF(LOGERROR, "RenderManager configure failed");
+    return false;
+  }
+
+  m_processInfo.SetVideoDecoderName(m_backend->VideoCodecName(),
+                                    m_backend->IsHardwareVideoDecoder());
+  m_processInfo.SetVideoPixelFormat("Surface");
+  m_processInfo.SetVideoDimensions(m_videoHint.width, m_videoHint.height);
+  m_processInfo.SetVideoInterlaced(m_videoHint.interlaced);
+  m_processInfo.SetVideoDeintMethod("hardware");
+  m_processInfo.SetVideoDAR(static_cast<float>(m_videoHint.aspect));
+  m_processInfo.SetVideoFps(static_cast<float>(fps));
+  return true;
+}
+
+void CMediaPipelineWasm::ChangeVideo(const CDVDStreamInfo& hint)
+{
+  if (!m_backend->ChangeVideo(hint))
+  {
+    CLog::LogF(LOGERROR, "{} could not continue with another video stream", m_backend->Name());
+    return;
+  }
+  m_videoHint = hint;
+  m_needKeyFrame = true;
+  ConfigureVideo();
+}
+
 void CMediaPipelineWasm::Unload()
 {
   StopThread(true);
@@ -329,6 +371,8 @@ void CMediaPipelineWasm::Unload()
     m_audioThread.join();
 
   m_backend->Close();
+  // A change still queued was for this source.
+  m_messageQueueVideo.Flush(CDVDMsg::GENERAL_STREAMCHANGE);
   m_loaded = false;
   m_audioCodec.reset();
 }
@@ -800,6 +844,11 @@ void CMediaPipelineWasm::Process()
         lock.unlock();
         std::this_thread::sleep_for(10ms);
       }
+    }
+    else if (msg->IsType(CDVDMsg::GENERAL_STREAMCHANGE))
+    {
+      std::unique_lock lock(m_videoMutex);
+      ChangeVideo(std::static_pointer_cast<CDVDMsgType<CDVDStreamInfo>>(msg)->m_value);
     }
     else if (msg->IsType(CDVDMsg::PLAYER_REQUEST_STATE))
     {

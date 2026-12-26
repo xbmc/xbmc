@@ -194,6 +194,7 @@ mergeInto(LibraryManager.library, {
       tracks : {},
       listeners : [],
       frameRequest : null,
+      startPosition : null,
     };
     Mse.sources.set(handle, source);
 
@@ -207,6 +208,11 @@ mergeInto(LibraryManager.library, {
     });
     ['timeupdate', 'seeked', 'pause'].forEach(function(type) {
       Mse.listen(source, video, type, function() { Mse.setPosition(source, video.currentTime); });
+    });
+    Mse.listen(source, video, 'loadedmetadata', function() {
+      if (source.startPosition !== null)
+        video.currentTime = source.startPosition;
+      source.startPosition = null;
     });
     Mse.listen(source, video, 'canplay', function() {
       Mse.store(source, Mse.CAN_PLAY, 1);
@@ -393,7 +399,11 @@ mergeInto(LibraryManager.library, {
       Mse.publishSession(source, track);
     });
     Mse.store(source, Mse.ENDED, 0);
-    source.video.currentTime = seconds;
+    // The element does not keep a position it gets before the metadata.
+    if (source.video.readyState === 0)
+      source.startPosition = seconds;
+    else
+      source.video.currentTime = seconds;
     Mse.setPosition(source, seconds);
   },
 });
