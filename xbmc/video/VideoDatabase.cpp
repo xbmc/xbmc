@@ -3020,7 +3020,8 @@ int CVideoDatabase::SetDetailsForMovie(CVideoInfoTag& details,
 int CVideoDatabase::UpdateDetailsForMovie(int idMovie,
                                           CVideoInfoTag& details,
                                           const KODI::ART::Artwork& artwork,
-                                          const std::set<std::string, std::less<>>& updatedDetails)
+                                          const std::set<std::string, std::less<>>& updatedDetails,
+                                          bool updateRuntime)
 {
   if (idMovie < 0)
     return idMovie;
@@ -3087,7 +3088,13 @@ int CVideoDatabase::UpdateDetailsForMovie(int idMovie,
     }
 
     // and update the movie table
-    std::string sql = "UPDATE movie SET " + GetValueString(details, VIDEODB_ID_MIN, VIDEODB_ID_MAX, DbMovieOffsets);
+    // Loaded stream details can replace the tag's duration. Only write the stored runtime
+    // if the caller intends to update it.
+    auto offsets = DbMovieOffsets;
+    if (!updateRuntime)
+      offsets[VIDEODB_ID_RUNTIME].type = VIDEODB_TYPE_UNUSED;
+    std::string sql =
+        "UPDATE movie SET " + GetValueString(details, VIDEODB_ID_MIN, VIDEODB_ID_MAX, offsets);
     if (idSet > 0)
       sql += PrepareSQL(", idSet = %i", idSet);
     else if (idSet < 0)
