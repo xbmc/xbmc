@@ -55,6 +55,9 @@ static constexpr unsigned int CONTROL_BUTTON_SET_DEFAULT = 25;
 static constexpr unsigned int CONTROL_BUTTON_UNGROUP_VERSION = 29;
 static constexpr int NO_VERSION = -1;
 
+// translated messages used by the dialog
+static constexpr unsigned int MSG_MAY_NOT_ALTER_ITEM_IDENTITY = 40059;
+
 CGUIDialogVideoManagerVersions::CGUIDialogVideoManagerVersions()
   : CGUIDialogVideoManager(WINDOW_DIALOG_MANAGE_VIDEO_VERSIONS),
     m_defaultVideoVersion(std::make_shared<CFileItem>())
@@ -874,6 +877,19 @@ bool CGUIDialogVideoManagerVersions::AddVideoVersionFilePicker()
       }
 
       // The video is an asset of another movie or different asset type of same movie
+
+      // Is changing the identity of the video allowed?
+      if (newAsset.IsAsset(VideoAssetType::EXTRA) &&
+          newAsset.m_idFile == m_origVideoAsset->GetVideoInfoTag()->m_iFileId &&
+          !m_mayRemoveVideoAssetItem)
+      {
+        CGUIDialogOK::ShowAndGetInput(
+            CVariant{40014},
+            StringUtils::Format(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(
+                                    MSG_MAY_NOT_ALTER_ITEM_IDENTITY),
+                                newAsset.m_assetTypeName));
+        return false;
+      }
 
       // The video is an extra, ask for confirmation of the asset type change
       if (newAsset.IsAsset(VideoAssetType::EXTRA) &&
