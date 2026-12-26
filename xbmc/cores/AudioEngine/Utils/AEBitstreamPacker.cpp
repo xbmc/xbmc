@@ -112,6 +112,13 @@ bool CAEBitstreamPacker::PackPause(CAEStreamInfo &info, unsigned int millis, boo
   return true;
 }
 
+void CAEBitstreamPacker::SetRetainLastBurst(bool retain)
+{
+  m_retainLastBurst = retain;
+  if (!retain)
+    m_lastBurst.clear();
+}
+
 bool CAEBitstreamPacker::PackLastBurst()
 {
   if (m_lastBurst.empty())
@@ -127,7 +134,7 @@ void CAEBitstreamPacker::RetainBurst()
 {
   // Whole bursts only: E-AC3 of fewer than six blocks a frame leaves m_dataSize at zero while a
   // burst accumulates.
-  if (m_dataSize == 0 || m_dataSize > sizeof(m_packedBuffer))
+  if (!m_retainLastBurst || m_dataSize == 0 || m_dataSize > sizeof(m_packedBuffer))
     return;
 
   m_lastBurst.assign(m_packedBuffer, m_packedBuffer + m_dataSize);
@@ -152,22 +159,8 @@ void CAEBitstreamPacker::Reset()
 
 void CAEBitstreamPacker::PackDTSHD(CAEStreamInfo &info, uint8_t* data, int size)
 {
-  static const uint8_t dtshd_start_code[10] = { 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xfe, 0xfe };
-  unsigned int dataSize = sizeof(dtshd_start_code) + 2 + size;
-
-  if (dataSize > m_dtsHDSize)
-  {
-    m_dtsHDSize = dataSize;
-    m_dtsHD.resize(dataSize);
-    memcpy(m_dtsHD.data(), dtshd_start_code, sizeof(dtshd_start_code));
-  }
-
-  m_dtsHD[sizeof(dtshd_start_code) + 0] = ((uint16_t)size & 0xFF00) >> 8;
-  m_dtsHD[sizeof(dtshd_start_code) + 1] = ((uint16_t)size & 0x00FF);
-  memcpy(m_dtsHD.data() + sizeof(dtshd_start_code) + 2, data, size);
-
-  m_dataSize =
-      CAEPackIEC61937::PackDTSHD(m_dtsHD.data(), dataSize, m_packedBuffer, info.m_dtsPeriod);
+  const std::array<uint16_t, 6> prefix{0x0100, 0, 0, 0, 0xfefe, static_cast<uint16_t>(size)};
+  m_dataSize = CAEPackIEC61937::PackDTSHD(data, size, m_packedBuffer, info.m_dtsPeriod, prefix);
 }
 
 void CAEBitstreamPacker::PackEAC3(CAEStreamInfo &info, uint8_t* data, int size)

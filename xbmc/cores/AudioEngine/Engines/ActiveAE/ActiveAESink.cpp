@@ -1091,6 +1091,8 @@ void CActiveAESink::OpenSink()
   const auto settingsComponent = CServiceBroker::GetSettingsComponent();
   const auto settings = settingsComponent ? settingsComponent->GetSettings() : nullptr;
   m_silenceFiller = passthrough && settings && settings->GetBool("audiooutput.silencefiller");
+  if (m_packer)
+    m_packer->SetRetainLastBurst(m_silenceFiller);
   m_fillerArmed = false;
 
   m_swapState = CHECK_SWAP;

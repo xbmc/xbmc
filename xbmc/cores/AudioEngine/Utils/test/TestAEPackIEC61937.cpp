@@ -8,6 +8,8 @@
 
 #include "cores/AudioEngine/Utils/AEPackIEC61937.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -61,4 +63,34 @@ TEST(TestAEPackIEC61937, OddSizedFramesDoNotReadPastInputBuffer)
   EXPECT_GT(CAEPackIEC61937::PackEAC3(oddFrame.data(), oddFrame.size(), dest.data()), 0);
   EXPECT_GT(CAEPackIEC61937::PackTrueHD(oddFrame.data(), oddFrame.size(), dest.data()), 0);
   EXPECT_EQ(8192, CAEPackIEC61937::PackDTSHD(oddFrame.data(), oddFrame.size(), dest.data(), 2048));
+}
+
+TEST(TestAEPackIEC61937, PackDtsHdPrefixMatchesStagingBuffer)
+{
+  constexpr std::array<uint8_t, 10> START_CODE{0x01, 0x00, 0x00, 0x00, 0x00,
+                                               0x00, 0x00, 0x00, 0xfe, 0xfe};
+  for (const size_t payloadSize : {size_t{16}, size_t{17}})
+  {
+    std::vector<uint8_t> payload(payloadSize);
+    for (size_t i = 0; i < payloadSize; ++i)
+      payload[i] = static_cast<uint8_t>(0x30 + i);
+
+    std::vector<uint8_t> staged(START_CODE.begin(), START_CODE.end());
+    staged.push_back(static_cast<uint8_t>((payloadSize >> 8) & 0xFF));
+    staged.push_back(static_cast<uint8_t>(payloadSize & 0xFF));
+    staged.insert(staged.end(), payload.begin(), payload.end());
+
+    std::vector<uint8_t> expected(MAX_IEC61937_PACKET, CANARY);
+    std::vector<uint8_t> actual(MAX_IEC61937_PACKET, CANARY);
+
+    const int expectedSize =
+        CAEPackIEC61937::PackDTSHD(staged.data(), staged.size(), expected.data(), 2048);
+    const std::array<uint16_t, 6> prefix{0x0100, 0,      0,
+                                         0,      0xfefe, static_cast<uint16_t>(payloadSize)};
+    const int actualSize =
+        CAEPackIEC61937::PackDTSHD(payload.data(), payload.size(), actual.data(), 2048, prefix);
+
+    EXPECT_EQ(expectedSize, actualSize);
+    EXPECT_EQ(expected, actual);
+  }
 }

@@ -183,3 +183,15 @@ TEST(TestAEBitstreamPacker, AMultiFrameBurstSurvivesTheResetBeforeEachPacket)
   ASSERT_TRUE(packer.PackLastBurst());
   EXPECT_EQ(burst, Snapshot(packer));
 }
+
+TEST(TestAEBitstreamPacker, SetRetainLastBurstFalseSkipsRetainingBurst)
+{
+  CAEBitstreamPacker packer;
+  packer.SetRetainLastBurst(false);
+  CAEStreamInfo info{MakeAc3Info()};
+  const std::vector<uint8_t> frame{MakeAc3Frame(0x10)};
+
+  packer.Pack(info, const_cast<uint8_t*>(frame.data()), static_cast<int>(frame.size()));
+  ASSERT_NE(0u, packer.GetSize());
+  EXPECT_FALSE(packer.PackLastBurst());
+}
