@@ -83,3 +83,18 @@ TEST_F(TestVideoTagLoaderFFmpeg, AnMp4TrackTagThatIsNotANumberIsPassedOver)
   EXPECT_EQ("Film", tag.m_strTitle);
   EXPECT_EQ(-1, tag.m_iTrack);
 }
+
+// FFmpeg reads an empty file to its end, and has to be told that it is there
+TEST_F(TestVideoTagLoaderFFmpeg, AnEmptyFileHoldsNoInfo)
+{
+  XFILE::CFile file;
+  ASSERT_TRUE(file.OpenForWrite(m_path, true));
+  file.Close();
+
+  const CFileItem item{m_path, false};
+  CVideoTagLoaderFFmpeg loader{item, nullptr, false};
+  EXPECT_FALSE(loader.HasInfo());
+
+  CVideoInfoTag tag;
+  EXPECT_EQ(CInfoScanner::InfoType::NONE, loader.Load(tag, false, nullptr));
+}

@@ -22,6 +22,7 @@ extern "C"
 {
 #include <libavformat/avformat.h>
 #include <libavformat/avio.h>
+#include <libavutil/error.h>
 #include <libavutil/mem.h>
 }
 
@@ -34,7 +35,10 @@ constexpr int FFMPEG_BUFFER_SIZE = 32768;
 
 int VfsRead(void* h, uint8_t* buf, int size)
 {
-  return static_cast<CFile*>(h)->Read(buf, size);
+  const int len = static_cast<CFile*>(h)->Read(buf, size);
+  if (len == 0)
+    return AVERROR_EOF;
+  return len;
 }
 
 int64_t VfsSeek(void* h, int64_t pos, int whence)
