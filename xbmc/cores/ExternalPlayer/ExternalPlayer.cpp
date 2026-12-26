@@ -10,6 +10,7 @@
 
 #include "CompileInfo.h"
 #include "FileItem.h"
+#include "GUIUserMessages.h"
 #include "ServiceBroker.h"
 #include "URL.h"
 #include "application/Application.h"
@@ -21,6 +22,8 @@
 #include "filesystem/MusicDatabaseFile.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
+#include "messaging/ApplicationMessenger.h"
+#include "threads/SingleLock.h"
 #include "threads/SystemClock.h"
 #include "utils/RegExp.h"
 #include "utils/StringUtils.h"
@@ -29,7 +32,12 @@
 #include "utils/XMLUtils.h"
 #include "utils/log.h"
 #include "video/Bookmark.h"
+#include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
+
+#include <array>
+#include <mutex>
+#include <optional>
 #if defined(TARGET_WINDOWS)
   #include "utils/CharsetConverter.h"
   #include <Windows.h>
@@ -46,6 +54,7 @@
 // Default time after which the item's playcount is incremented
 #define DEFAULT_PLAYCOUNT_MIN_TIME 10
 
+using namespace KODI::MESSAGING;
 using namespace XFILE;
 using namespace std::chrono_literals;
 
@@ -80,12 +89,24 @@ CExternalPlayer::CExternalPlayer(IPlayerCallback& callback)
 CExternalPlayer::~CExternalPlayer()
 {
   CloseFile();
+  WaitForThread();
 }
 
 bool CExternalPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options)
 {
   try
   {
+    // The last playback can still be on its way out, and Create() ends Kodi if its thread runs
+    CloseFile();
+    m_bAbortRequest = false;
+    m_dialog = nullptr;
+
+    // Nor can its end be taken for that of the new one
+    static constexpr std::array lastPlayback{GUI_MSG_PLAYBACK_STARTED, GUI_MSG_PLAYBACK_ENDED,
+                                             GUI_MSG_PLAYBACK_STOPPED, 0};
+    CServiceBroker::GetGUI()->GetWindowManager().RemoveThreadMessageByMessageIds(
+        lastPlayback.data());
+
     m_file = file;
     m_bIsPlaying = true;
     m_time = 0;
@@ -106,18 +127,51 @@ bool CExternalPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &opti
 
 bool CExternalPlayer::CloseFile(bool reopen)
 {
-  m_bAbortRequest = true;
-
-  if (m_dialog && m_dialog->IsActive()) m_dialog->Close();
+  bool runsOn;
+  {
+    std::unique_lock lock(m_processLock);
+    m_bAbortRequest = true;
+    runsOn = m_runsUntilClosed;
 
 #if defined(TARGET_WINDOWS_DESKTOP)
-  if (m_bIsPlaying && m_processInfo.hProcess)
-  {
-    TerminateProcess(m_processInfo.hProcess, 1);
-  }
+    if (m_processInfo.hProcess)
+      TerminateProcess(m_processInfo.hProcess, 1);
 #endif
+  }
+
+  // It is everyone's dialog, and only this player's while that is playing
+  if (m_bIsPlaying && m_dialog && m_dialog->IsActive())
+    m_dialog->Close();
+
+  // The player can be destroyed after this, which its thread mustn't be left to do. One that runs
+  // on is only waited for then.
+  if (!runsOn)
+    WaitForThread();
+
   CServiceBroker::GetDataCacheCore().Reset();
   return true;
+}
+
+void CExternalPlayer::WaitForThread()
+{
+  // Process() needs the graphics lock, which a slideshow holds as it closes the player
+  std::optional<CSingleExit> exitLock;
+  if (CWinSystemBase* winSystem = CServiceBroker::GetWinSystem(); winSystem)
+    exitLock.emplace(winSystem->GetGfxContext());
+
+#if defined(TARGET_WINDOWS_DESKTOP)
+  // Process() shows the window again, which waits for the window's thread to answer, and that is
+  // most likely this one
+  GetStopWaitEvent().Set(); // As StopThread() does, for a dialog that Process() opened
+  while (IsRunning() && !IsCurrentThread())
+  {
+    MSG msg;
+    PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+    Join(10ms);
+  }
+#endif
+
+  StopThread();
 }
 
 bool CExternalPlayer::IsPlaying() const
@@ -388,11 +442,18 @@ void CExternalPlayer::Process()
               __FUNCTION__);
   }
 
-  // We don't want to come back to an active screensaver
-  auto& components = CServiceBroker::GetAppComponents();
-  const auto appPower = components.GetComponent<CApplicationPowerHandling>();
-  appPower->ResetScreenSaver();
-  appPower->WakeUpScreenSaverAndDPMS();
+  // We don't want to come back to an active screensaver. Waking it here would wait for the
+  // application thread, which may be waiting for this one.
+  static ThreadMessageCallback wakeUp{
+      [](void*)
+      {
+        const auto appPower =
+            CServiceBroker::GetAppComponents().GetComponent<CApplicationPowerHandling>();
+        appPower->ResetScreenSaver();
+        appPower->WakeUpScreenSaverAndDPMS();
+      },
+      nullptr};
+  CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &wakeUp);
 
   if (!ret || (m_playOneStackItem && g_application.CurrentFileItem().IsStack()))
     m_callback.OnPlayBackStopped();
@@ -414,11 +475,16 @@ bool CExternalPlayer::ExecuteAppW32(const char* strPath, const char* strSwitches
   g_charsetConverter.utf8ToW(strPath, WstrPath, false);
   g_charsetConverter.utf8ToW(strSwitches, WstrSwitches, false);
 
-  if (m_bAbortRequest) return false;
+  BOOL ret;
+  {
+    // A CloseFile() is either seen here or finds the process
+    std::unique_lock lock(m_processLock);
+    if (m_bAbortRequest)
+      return false;
 
-  BOOL ret = CreateProcessW(WstrPath.empty() ? NULL : WstrPath.c_str(),
-                            (LPWSTR) WstrSwitches.c_str(), NULL, NULL, FALSE, NULL,
-                            NULL, NULL, &si, &m_processInfo);
+    ret = CreateProcessW(WstrPath.empty() ? NULL : WstrPath.c_str(), (LPWSTR)WstrSwitches.c_str(),
+                         NULL, NULL, FALSE, NULL, NULL, NULL, &si, &m_processInfo);
+  }
 
   if (ret == FALSE)
   {
@@ -446,6 +512,7 @@ bool CExternalPlayer::ExecuteAppW32(const char* strPath, const char* strSwitches
         break;
     }
 
+    std::unique_lock lock(m_processLock);
     CloseHandle(m_processInfo.hThread);
     m_processInfo.hThread = 0;
     CloseHandle(m_processInfo.hProcess);
@@ -460,7 +527,20 @@ bool CExternalPlayer::ExecuteAppLinux(const char* strSwitches)
 {
   CLog::Log(LOGINFO, "{}: {}", __FUNCTION__, strSwitches);
 
+  {
+    std::unique_lock lock(m_processLock);
+    if (m_bAbortRequest)
+      return false;
+    m_runsUntilClosed = true;
+  }
+
   int ret = system(strSwitches);
+
+  {
+    std::unique_lock lock(m_processLock);
+    m_runsUntilClosed = false;
+  }
+
   if (ret != 0)
   {
     CLog::Log(LOGINFO, "{}: Failure: {}", __FUNCTION__, ret);
@@ -474,6 +554,9 @@ bool CExternalPlayer::ExecuteAppLinux(const char* strSwitches)
 bool CExternalPlayer::ExecuteAppAndroid(const char* strSwitches,const char* strPath)
 {
   CLog::Log(LOGINFO, "{}: {}", __FUNCTION__, strSwitches);
+
+  if (m_bAbortRequest)
+    return false;
 
   bool ret = CXBMCApp::StartActivity(strSwitches, "android.intent.action.VIEW", "video/*", strPath);
 
