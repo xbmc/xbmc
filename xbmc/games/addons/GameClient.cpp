@@ -647,7 +647,7 @@ std::string CGameClient::GetMissingResource()
   return strAddonId;
 }
 
-void CGameClient::Reset()
+bool CGameClient::Reset()
 {
   std::unique_lock lock(m_critSection);
 
@@ -660,7 +660,7 @@ void CGameClient::Reset()
         if (!hwScope.IsBound())
           CLog::Log(LOGERROR, "GameClient: Failed to make the client's context current");
         else
-          LogError(m_ifc.game->toAddon->Reset(m_ifc.game), "Reset()");
+          return LogError(m_ifc.game->toAddon->Reset(m_ifc.game), "Reset()");
       }
     }
     catch (...)
@@ -668,6 +668,8 @@ void CGameClient::Reset()
       LogException("Reset()");
     }
   }
+
+  return false;
 }
 
 void CGameClient::CloseFile()

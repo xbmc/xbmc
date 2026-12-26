@@ -180,7 +180,7 @@ public:
                 RETRO::IStreamManager& streamManager,
                 IGameInputCallback* input);
   bool OpenStandalone(RETRO::IStreamManager& streamManager, IGameInputCallback* input);
-  void Reset();
+  bool Reset();
   void CloseFile();
   const std::string& GetGamePath() const { return m_gamePath; }
 
@@ -191,6 +191,7 @@ public:
   double GetSampleRate() const { return m_samplerate.load(); }
   void PollInput();
   void RunFrame(bool pollInput = true);
+  bool HasRunFrame() const { return m_hasFrameRun; }
 
   /*!
    * \brief Run a frame that will be rolled back, without the side effects of a
