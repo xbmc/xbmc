@@ -2217,7 +2217,7 @@ bool CVideoDatabase::LoadVideoInfo(const std::string& strFilenameAndPath, CVideo
     CVideoInfoTag owner;
     if (GetMovieInfo("", owner, asset.m_idMedia, -1, -1, VideoDbDetailsNone))
       return GetVideoAssetInfo(asset.m_idFile, asset.m_assetTypeId, asset.m_assetTypeName,
-                               VideoAssetType::EXTRA, owner, details);
+                               VideoAssetType::EXTRA, owner, details) == GetResult::Ok;
   }
 
   if (GetFileInfo(strFilenameAndPath, details))
@@ -14520,20 +14520,22 @@ int CVideoDatabase::AddVideoVersionType(const std::string& typeVideoVersion,
   return id;
 }
 
-void CVideoDatabase::GetVideoVersions(VideoDbContentType itemType,
+bool CVideoDatabase::GetVideoVersions(VideoDbContentType itemType,
                                       int dbId,
                                       CFileItemList& items,
                                       VideoAssetType videoAssetType)
 {
   if (!m_pDB || !m_pDS2)
-    return;
+    return false;
 
   MEDIA::TYPE mediaType;
 
   if (itemType == VideoDbContentType::MOVIES)
     mediaType = MEDIA::TYPE::MOVIE;
   else
-    return;
+    return false;
+
+  bool allRead{true};
 
   try
   {
@@ -14563,8 +14565,11 @@ void CVideoDatabase::GetVideoVersions(VideoDbContentType itemType,
     for (const auto& [name, id, idFile] : versions)
     {
       CVideoInfoTag infoTag;
-      if (GetVideoAssetInfo(idFile, id, name, videoAssetType, *videoItem.GetVideoInfoTag(),
-                            infoTag))
+      const GetResult result{GetVideoAssetInfo(idFile, id, name, videoAssetType,
+                                               *videoItem.GetVideoInfoTag(), infoTag)};
+      if (result == GetResult::Error)
+        allRead = false;
+      if (result == GetResult::Ok)
       {
         std::shared_ptr<CFileItem> item;
         CVideoDbUrl itemUrl;
@@ -14587,22 +14592,24 @@ void CVideoDatabase::GetVideoVersions(VideoDbContentType itemType,
         items.Add(item);
       }
     }
+    return allRead;
   }
   catch (...)
   {
     CLog::LogF(LOGERROR, "failed for ({}, {})", mediaType, dbId);
   }
+  return false;
 }
 
-bool CVideoDatabase::GetVideoAssetInfo(int idFile,
-                                       int idType,
-                                       const std::string& name,
-                                       VideoAssetType type,
-                                       const CVideoInfoTag& owner,
-                                       CVideoInfoTag& details)
+CVideoDatabase::GetResult CVideoDatabase::GetVideoAssetInfo(int idFile,
+                                                            int idType,
+                                                            const std::string& name,
+                                                            VideoAssetType type,
+                                                            const CVideoInfoTag& owner,
+                                                            CVideoInfoTag& details)
 {
-  if (!GetFileInfo("", details, idFile))
-    return false;
+  if (const GetResult result{TryGetFileInfo("", details, idFile)}; result != GetResult::Ok)
+    return result;
 
   details.SetMediaType(MEDIA::TYPE::VIDEO_VERSION);
   details.m_iDbId = idFile;
@@ -14613,7 +14620,7 @@ bool CVideoDatabase::GetVideoAssetInfo(int idFile,
 
   details.m_strPictureURL = owner.m_strPictureURL;
   details.m_fanart = owner.m_fanart;
-  return true;
+  return GetResult::Ok;
 }
 
 void CVideoDatabase::GetDefaultVideoVersion(VideoDbContentType itemType, int dbId, CFileItem& item)

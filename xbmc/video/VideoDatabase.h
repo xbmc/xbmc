@@ -1310,7 +1310,8 @@ public:
 
   std::string GetVideoVersionById(int id);
   int GetVideoVersionByTitle(const std::string& title, VideoAssetType itemType) const;
-  void GetVideoVersions(VideoDbContentType itemType,
+  //! \return false if any of them couldn't be read. One whose file is gone is only left out.
+  bool GetVideoVersions(VideoDbContentType itemType,
                         int dbId,
                         CFileItemList& items,
                         VideoAssetType videoAssetType);
@@ -1733,12 +1734,12 @@ private:
                       VideoAssetType assetType);
 
   //! \brief Fill details for a version or extra of owner, as its asset list shows it
-  bool GetVideoAssetInfo(int idFile,
-                         int idType,
-                         const std::string& name,
-                         VideoAssetType type,
-                         const CVideoInfoTag& owner,
-                         CVideoInfoTag& details);
+  GetResult GetVideoAssetInfo(int idFile,
+                              int idType,
+                              const std::string& name,
+                              VideoAssetType type,
+                              const CVideoInfoTag& owner,
+                              CVideoInfoTag& details);
 
   //! \brief Announce a library item's change, clearing the cached listings first, unless updates
   //! are not announced

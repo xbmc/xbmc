@@ -761,21 +761,42 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
                           "JOIN movie ON movie.idFile = files.idFile WHERE movie.idMovie = %i",
                           origDbId));
 
+        // removed with the disc's versions or not at all, so that it's left whole if that fails
+        db.BeginTransaction();
+
         // the disc's other playlists are chosen again along with it
+        bool unlinked{true};
         if (!discFile.empty())
         {
           CFileItemList versions;
-          db.GetVideoVersions(VideoDbContentType::MOVIES, origDbId, versions,
-                              VideoAssetType::VERSION);
+          unlinked = db.GetVideoVersions(VideoDbContentType::MOVIES, origDbId, versions,
+                                         VideoAssetType::VERSION);
           for (const auto& version : versions)
           {
-            if (URIUtils::GetDiscFile(version->GetDynPath()) == discFile)
-              db.UnlinkVideoAsset(version->GetVideoInfoTag()->m_iDbId,
-                                  DeleteMovieHashAction::HASH_PRESERVE);
+            // the default version goes with the movie
+            const int idFile{version->GetVideoInfoTag()->m_iDbId};
+            if (URIUtils::GetDiscFile(version->GetDynPath()) == discFile &&
+                !db.IsDefaultVideoVersion(idFile))
+              unlinked =
+                  unlinked && db.UnlinkVideoAsset(idFile, DeleteMovieHashAction::HASH_PRESERVE);
           }
         }
-        db.DeleteMovie(origDbId, DeleteMovieCascadeAction::DEFAULT_VERSION,
-                       DeleteMovieHashAction::HASH_PRESERVE);
+        // one that can't be removed is found by the scan, and left as it is
+        removed = unlinked &&
+                  db.DeleteMovie(origDbId, DeleteMovieCascadeAction::DEFAULT_VERSION,
+                                 DeleteMovieHashAction::HASH_PRESERVE) &&
+                  db.CommitTransaction();
+        if (!removed)
+        {
+          db.RollbackTransaction();
+          // A commit whose answer was lost, along with the connection to the server, may have been
+          // made. If that can't be asked either, the movie is taken for still there.
+          std::vector<int> ids;
+          removed =
+              db.GetIntValues(
+                  db.PrepareSQL("SELECT idMovie FROM movie WHERE idMovie = %i", origDbId), ids) &&
+              ids.empty();
+        }
       }
       else if (scraper->Content() == ADDON::ContentType::MUSICVIDEOS)
         db.DeleteMusicVideo(origDbId);
@@ -844,7 +865,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
 
       // The movie has been removed. Remove its other versions and extras too, as removing it from
       // the library would, rather than leave them attached to a movie that no longer exists.
-      if (hasAdditionalAssets && scraper->Content() == ADDON::ContentType::MOVIES)
+      if (removed && hasAdditionalAssets && scraper->Content() == ADDON::ContentType::MOVIES)
         db.DeleteMovie(origDbId, DeleteMovieCascadeAction::ALL_ASSETS);
 
       // check if the user cancelled
@@ -965,7 +986,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       // the versions kept from before the refresh are not scanned, so their stream details are
       // read again here
       CFileItemList keptVersions;
-      if (scraper->Content() == ADDON::ContentType::MOVIES)
+      if (removed && scraper->Content() == ADDON::ContentType::MOVIES)
         db.GetVideoVersions(VideoDbContentType::MOVIES, origDbId, keptVersions,
                             VideoAssetType::VERSION);
 
