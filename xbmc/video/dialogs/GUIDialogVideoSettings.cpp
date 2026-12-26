@@ -273,13 +273,8 @@ void CGUIDialogVideoSettings::OnSettingAction(const std::shared_ptr<const CSetti
 
 bool CGUIDialogVideoSettings::Save()
 {
-  KODI::VIDEO::UTILS::MakeVideoSettingsDefault(
-      [](CVideoSettings& defaults)
-      {
-        defaults.m_SubtitleStream = -1;
-        defaults.m_AudioStream = -1;
-        defaults.ClearDeclaredAspect();
-      });
+  KODI::VIDEO::UTILS::MakeVideoSettingsDefault([](CVideoSettings& defaults)
+                                               { defaults.ClearDeclaredAspect(); });
   return true;
 }
 
