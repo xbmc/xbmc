@@ -846,7 +846,24 @@ bool CWinSystemGbm::SetHDR(const VideoPicture* videoPicture)
     return false;
 
   if (!settings->GetBool(SETTING_WINSYSTEM_IS_HDR_DISPLAY))
+  {
+    if (m_hdrBlob)
+    {
+      if (auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM))
+      {
+        if (auto connector = drm->GetConnector();
+            connector && connector->SupportsProperty("HDR_OUTPUT_METADATA"))
+        {
+          CLog::LogF(LOGDEBUG, "clearing HDR_OUTPUT_METADATA");
+          drm->AddProperty(connector, "HDR_OUTPUT_METADATA", 0);
+          drm->SetActive(true);
+        }
+      }
+      m_hdrBlob.reset();
+    }
+    m_eotf = KODI::UTILS::Eotf::TRADITIONAL_SDR;
     return false;
+  }
 
   auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
   if (!drm)
@@ -880,7 +897,6 @@ bool CWinSystemGbm::SetHDR(const VideoPicture* videoPicture)
   }
 
   KODI::UTILS::Eotf eotf = KODI::UTILS::GetEOTF(*videoPicture);
-  m_eotf = eotf;
 
   if (connector->SupportsProperty("HDR_OUTPUT_METADATA") && m_info &&
       m_info->SupportsHDRStaticMetadataType1() && m_info->SupportsEOTF(eotf))
@@ -906,7 +922,9 @@ bool CWinSystemGbm::SetHDR(const VideoPicture* videoPicture)
     drm->SetActive(true);
   }
 
-  return m_hdrBlob && m_hdrBlob->IsValid();
+  const bool enabled = m_hdrBlob && m_hdrBlob->IsValid();
+  m_eotf = enabled ? eotf : KODI::UTILS::Eotf::TRADITIONAL_SDR;
+  return enabled;
 }
 
 bool CWinSystemGbm::SupportsLiveHDRMetadata() const

@@ -113,11 +113,9 @@ bool CGuiCompositeGLES::Begin(bool guiWillRender, int width, int height, bool at
     return false;
 
   m_guiWillRender = guiWillRender;
-  if (!Prepare(width, height, attachDepth))
-    return false;
 
-  // When GUI render is being skipped, leave the FBO bind/clear out: nothing
-  // will draw into it this frame. The FBO's prior sRGB GUI content is
+  // When GUI render is being skipped, leave the FBO allocation/bind/clear out:
+  // nothing will draw into it this frame. The FBO's prior sRGB GUI content is
   // implicitly preserved across the skipped frame as a side effect.
   //! @todo The preserved sRGB FBO is currently not leveraged: D2P reuses the
   //! post-PQ GUI plane back buffer directly via display HW, and single-plane
@@ -127,6 +125,9 @@ bool CGuiCompositeGLES::Begin(bool guiWillRender, int width, int height, bool at
   //! re-using this cached sRGB FBO as the composite source.
   if (!guiWillRender)
     return true;
+
+  if (!Prepare(width, height, attachDepth))
+    return false;
 
   if (!m_guiFbo.BeginRender())
     return false;
