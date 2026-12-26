@@ -199,6 +199,7 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     int   m_videoVDPAUScaling;
     float m_videoNonLinStretchRatio;
     float m_videoAutoScaleMaxFps;
+    float m_videoFSRSharpness;
     std::vector<RefreshOverride> m_videoAdjustRefreshOverrides;
     std::vector<RefreshVideoLatency> m_videoRefreshLatency;
     float m_videoDefaultLatency;

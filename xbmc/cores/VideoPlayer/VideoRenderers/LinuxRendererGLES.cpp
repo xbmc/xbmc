@@ -30,7 +30,10 @@
 #include "utils/log.h"
 #include "windowing/WinSystem.h"
 
+#include <algorithm>
+#include <cmath>
 #include <mutex>
+#include <utility>
 
 using namespace Shaders;
 using namespace Shaders::GLES;
@@ -109,6 +112,18 @@ CLinuxRendererGLES::~CLinuxRendererGLES()
   UnInit();
 
   ReleaseShaders();
+
+  if (m_pVideoFilterShader)
+  {
+    delete m_pVideoFilterShader;
+    m_pVideoFilterShader = nullptr;
+  }
+
+  if (m_pPostScaleShader)
+  {
+    delete m_pPostScaleShader;
+    m_pPostScaleShader = nullptr;
+  }
 
   if (m_ditherTex)
     glDeleteTextures(1, &m_ditherTex);
@@ -242,6 +257,7 @@ int CLinuxRendererGLES::NextYUVTexture()
 
 void CLinuxRendererGLES::AddVideoPicture(const VideoPicture &picture, int index)
 {
+  CountOfferedPicture();
   CPictureBuffer &buf = m_buffers[index];
   if (buf.videoBuffer)
   {
@@ -443,6 +459,8 @@ bool CLinuxRendererGLES::Flush(bool saveBuffers)
 
   glFinish();
   m_fbo.fbo.Cleanup();
+  m_outputFbo.fbo.Cleanup();
+  m_scalingMethodGui = VS_SCALINGMETHOD_MAX;
 
   return saveBuffers;
 }
@@ -569,6 +587,7 @@ void CLinuxRendererGLES::RenderUpdate(int index, int index2, bool clear, unsigne
     }
   }
 
+  m_renderAlpha = alpha / 255.0f;
   if (alpha < 255)
   {
     glEnable(GL_BLEND);
@@ -635,6 +654,7 @@ void CLinuxRendererGLES::RenderUpdateVideo(bool clear, unsigned int flags, unsig
       ClearBackBuffer();
   }
 
+  m_renderAlpha = alpha / 255.0f;
   if (alpha < 255)
   {
     glEnable(GL_BLEND);
@@ -660,6 +680,52 @@ void CLinuxRendererGLES::RenderUpdateVideo(bool clear, unsigned int flags, unsig
   glEnable(GL_BLEND);
 }
 
+void CLinuxRendererGLES::InvalidateFrameBuffer()
+{
+#if defined(GL_ES_VERSION_3_0)
+  if (!glIsEnabled(GL_BLEND))
+  {
+    const GLenum attachment = GL_COLOR_ATTACHMENT0;
+    glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &attachment);
+  }
+#endif
+}
+
+bool CLinuxRendererGLES::CreateSourceFBO(int width, int height)
+{
+  if (!m_fbo.fbo.Initialize())
+  {
+    CLog::Log(LOGERROR, "GLES: Error initializing FBO");
+    return false;
+  }
+
+  // m_intermediateFormat and m_intermediateType are set in the constructor from
+  // hqscalerprecision setting. Try requested format first, fall back to GL_RGBA
+  // if unsupported (e.g. GLES 2.0 context where GL_RGB10_A2 / GL_RGBA16F are
+  // not available).
+  if (!m_fbo.fbo.CreateAndBindToTexture(GL_TEXTURE_2D, width, height, m_intermediateFormat,
+                                        m_intermediateType, GL_NEAREST))
+  {
+    if (m_intermediateFormat != GL_RGBA)
+    {
+      m_intermediateFormat = GL_RGBA;
+      m_intermediateType = GL_UNSIGNED_BYTE;
+      if (!m_fbo.fbo.CreateAndBindToTexture(GL_TEXTURE_2D, width, height, GL_RGBA))
+      {
+        CLog::Log(LOGERROR, "GLES: Error creating texture and binding to FBO");
+        return false;
+      }
+    }
+    else
+    {
+      CLog::Log(LOGERROR, "GLES: Error creating texture and binding to FBO");
+      return false;
+    }
+  }
+
+  return true;
+}
+
 void CLinuxRendererGLES::UpdateVideoFilter()
 {
   CRect srcRect;
@@ -676,9 +742,14 @@ void CLinuxRendererGLES::UpdateVideoFilter()
 
   // TODO: GL also checks nonLinStretchChanged and cmsChanged in the early exit
   // and the reload check below. Add when non-linear stretch and CMS are ported to GLES.
-  if (m_scalingMethodGui == m_videoSettings.m_ScalingMethod &&
+  const int hqScalers = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+      CSettings::SETTING_VIDEOPLAYER_HQSCALERS);
+  if (m_scalingMethodGui == m_videoSettings.m_ScalingMethod && hqScalers == m_lastHqScalers &&
       viewRect.Height() == m_lastViewRect.Height() && viewRect.Width() == m_lastViewRect.Width() &&
-      srcRect.Height() == m_lastSourceRect.Height() && srcRect.Width() == m_lastSourceRect.Width())
+      srcRect.Height() == m_lastSourceRect.Height() &&
+      srcRect.Width() == m_lastSourceRect.Width() &&
+      (m_scalingMethodGui != VS_SCALINGMETHOD_FSR1 ||
+       (dstRect.Width() == m_lastDestRect.Width() && dstRect.Height() == m_lastDestRect.Height())))
   {
     return;
   }
@@ -692,6 +763,16 @@ void CLinuxRendererGLES::UpdateVideoFilter()
   m_scalingMethod = m_scalingMethodGui;
   m_lastViewRect = viewRect;
   m_lastSourceRect = srcRect;
+  m_lastDestRect = dstRect;
+  m_lastHqScalers = hqScalers;
+
+  // A new filter setup restarts the FSR measurement and degradation state.
+  m_fsrLastIndex = -1;
+  m_fsrFrames = 0;
+  m_fsrElapsed = 0.0;
+  m_fsrStage = 0;
+  m_fsrMisses = 0;
+  m_fsrObserveWindows = 0;
 
   if(!Supports(m_scalingMethod))
   {
@@ -707,6 +788,14 @@ void CLinuxRendererGLES::UpdateVideoFilter()
     delete m_pVideoFilterShader;
     m_pVideoFilterShader = nullptr;
   }
+
+  if (m_pPostScaleShader)
+  {
+    delete m_pPostScaleShader;
+    m_pPostScaleShader = nullptr;
+  }
+
+  m_outputFbo.fbo.Cleanup();
 
   m_fbo.fbo.Cleanup();
 
@@ -778,36 +867,8 @@ void CLinuxRendererGLES::UpdateVideoFilter()
   {
     if (m_renderMethod & RENDER_GLSL)
     {
-      if (!m_fbo.fbo.Initialize())
-      {
-        CLog::Log(LOGERROR, "GLES: Error initializing FBO");
+      if (!CreateSourceFBO(m_sourceWidth, m_sourceHeight))
         break;
-      }
-
-      // m_intermediateFormat and m_intermediateType are set in the constructor from
-      // hqscalerprecision setting. Try requested format first, fall back to GL_RGBA
-      // if unsupported (e.g. GLES 2.0 context where GL_RGB10_A2 / GL_RGBA16F are
-      // not available).
-      if (!m_fbo.fbo.CreateAndBindToTexture(GL_TEXTURE_2D, m_sourceWidth, m_sourceHeight,
-                                            m_intermediateFormat, m_intermediateType, GL_NEAREST))
-      {
-        if (m_intermediateFormat != GL_RGBA)
-        {
-          m_intermediateFormat = GL_RGBA;
-          m_intermediateType = GL_UNSIGNED_BYTE;
-          if (!m_fbo.fbo.CreateAndBindToTexture(GL_TEXTURE_2D, m_sourceWidth, m_sourceHeight,
-                                                GL_RGBA))
-          {
-            CLog::Log(LOGERROR, "GLES: Error creating texture and binding to FBO");
-            break;
-          }
-        }
-        else
-        {
-          CLog::Log(LOGERROR, "GLES: Error creating texture and binding to FBO");
-          break;
-        }
-      }
     }
 
     // TODO: GL also passes m_nonLinStretch, m_intermediateGammaCorrection.
@@ -848,7 +909,74 @@ void CLinuxRendererGLES::UpdateVideoFilter()
     CLog::Log(LOGINFO, "GLES: Selecting multi pass rendering");
     SetTextureFilter(GL_LINEAR);
     m_renderQuality = RQ_MULTIPASS;
-      return;
+    return;
+  }
+  case VS_SCALINGMETHOD_FSR1:
+  {
+    // The intermediate holds only the active (possibly cropped) source
+    // region, which EASU then upscales edge-adaptively to the destination.
+    const CRect sourceRect =
+        m_sourceRect.IsEmpty() ? CRect(0, 0, m_sourceWidth, m_sourceHeight) : m_sourceRect;
+    const int fboWidth = static_cast<int>(std::max(1L, std::lround(sourceRect.Width())));
+    const int fboHeight = static_cast<int>(std::max(1L, std::lround(sourceRect.Height())));
+
+    if (!CreateSourceFBO(fboWidth, fboHeight))
+      break;
+
+    m_fbo.width = fboWidth;
+    m_fbo.height = fboHeight;
+
+    m_pVideoFilterShader = new FSREASUFilterShader();
+    if (!m_pVideoFilterShader->CompileAndLink())
+    {
+      CLog::Log(LOGERROR, "GLES: Error compiling and linking FSR1 EASU shader");
+      break;
+    }
+
+    // The output intermediate is sized to the destination so RCAS can
+    // sharpen the upscaled image at output resolution before it hits the
+    // screen. Negative sharpness disables the pass.
+    int outWidth = static_cast<int>(std::max(1L, std::lround(m_destRect.Width())));
+    int outHeight = static_cast<int>(std::max(1L, std::lround(m_destRect.Height())));
+    if (m_renderOrientation == 90 || m_renderOrientation == 270)
+      std::swap(outWidth, outHeight);
+    m_outputFbo.width = outWidth;
+    m_outputFbo.height = outHeight;
+
+    const float fsrSharpness =
+        CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_videoFSRSharpness;
+    if (fsrSharpness >= 0.0f)
+    {
+      if (!m_outputFbo.fbo.Initialize())
+      {
+        CLog::Log(LOGERROR, "GLES: Error initializing output FBO");
+        break;
+      }
+
+      if (!m_outputFbo.fbo.CreateAndBindToTexture(GL_TEXTURE_2D, outWidth, outHeight,
+                                                  m_intermediateFormat, m_intermediateType,
+                                                  GL_NEAREST))
+      {
+        CLog::Log(LOGERROR, "GLES: Error creating output FBO texture");
+        break;
+      }
+
+      FSRRCASFilterShader* rcasShader = new FSRRCASFilterShader();
+      rcasShader->SetSharpness(fsrSharpness);
+      if (!rcasShader->CompileAndLink())
+      {
+        CLog::Log(LOGERROR, "GLES: Error compiling and linking FSR1 RCAS shader");
+        delete rcasShader;
+        break;
+      }
+      m_pPostScaleShader = rcasShader;
+    }
+
+    CLog::Log(LOGINFO, "GLES: Selecting FSR1 upscaling {}x{} -> {}x{} (rcas {})", fboWidth,
+              fboHeight, outWidth, outHeight, m_pPostScaleShader ? "on" : "off");
+    SetTextureFilter(GL_LINEAR);
+    m_renderQuality = RQ_MULTIPASS;
+    return;
   }
   case VS_SCALINGMETHOD_BICUBIC_SOFTWARE:
   case VS_SCALINGMETHOD_LANCZOS_SOFTWARE:
@@ -869,7 +997,17 @@ void CLinuxRendererGLES::UpdateVideoFilter()
     m_pVideoFilterShader = nullptr;
   }
 
+  if (m_pPostScaleShader)
+  {
+    delete m_pPostScaleShader;
+    m_pPostScaleShader = nullptr;
+  }
+
+  m_outputFbo.fbo.Cleanup();
+
   m_fbo.fbo.Cleanup();
+
+  m_scalingMethod = VS_SCALINGMETHOD_LINEAR;
 
   m_pVideoFilterShader = new DefaultFilterShader();
   if (!m_pVideoFilterShader->CompileAndLink())
@@ -1051,6 +1189,7 @@ void CLinuxRendererGLES::UnInit()
 
   // cleanup framebuffer object if it was in use
   m_fbo.fbo.Cleanup();
+  m_outputFbo.fbo.Cleanup();
   m_bValidated = false;
   m_bConfigured = false;
 }
@@ -1117,6 +1256,180 @@ bool CLinuxRendererGLES::UploadTexture(int index)
   return ret;
 }
 
+void CLinuxRendererGLES::CountOfferedPicture()
+{
+  const auto now = std::chrono::steady_clock::now();
+  const auto gap = now - m_fsrLastOffer.exchange(now);
+  if (gap > std::chrono::milliseconds(500))
+    m_fsrOfferGap.store(gap, std::memory_order_relaxed);
+  m_fsrOffered.fetch_add(1, std::memory_order_relaxed);
+}
+
+void CLinuxRendererGLES::CheckFSRPerformance(int index)
+{
+  // Repainting a paused picture or refreshing the OSD is not a new video frame.
+  if (index == m_fsrLastIndex)
+    return;
+  const auto now = std::chrono::steady_clock::now();
+  const double interval = std::chrono::duration<double>(now - m_fsrLastFrame).count();
+  m_fsrLastFrame = now;
+  const bool firstFrame = m_fsrLastIndex < 0;
+  m_fsrLastIndex = index;
+  const unsigned int offered = m_fsrOffered.load(std::memory_order_relaxed);
+  // Pictures keep being offered while the renderer falls behind, but a pause
+  // or stall offers nothing: only a gap without new pictures interrupts the
+  // window. Without this, sustained sub-0.5 fps rendering would reset the
+  // window on every draw and never reach the degradation ladder. A quiet
+  // offer period interrupts as well, but only when it clearly exceeds the
+  // renderer's own pace: queue backpressure from slow rendering produces
+  // similar gaps that must not reset the window.
+  const bool interrupted = interval > 0.5 && offered == m_fsrOfferedPrev;
+  m_fsrOfferedPrev = offered;
+  const double gap = std::chrono::duration<double>(
+                         m_fsrOfferGap.exchange(std::chrono::steady_clock::duration::zero(),
+                                                std::memory_order_relaxed))
+                         .count();
+  const bool offerGap = gap > 0.5 && gap > 1.5 * m_fsrPrevInterval;
+  m_fsrPrevInterval = firstFrame ? 0.0 : interval;
+  if (firstFrame || interrupted || offerGap)
+  {
+    // A pause, seek or stall breaks the window, and slowness before the gap
+    // must not pair with slowness after it.
+    m_fsrElapsed = 0.0;
+    m_fsrFrames = 0;
+    m_fsrOfferedBase = offered;
+    m_fsrMisses = 0;
+    return;
+  }
+  m_fsrElapsed += interval;
+  ++m_fsrFrames;
+  if (m_fsrElapsed < 3.0)
+    return;
+  const double rate = m_fsrFrames / m_fsrElapsed;
+  const double offeredRate = static_cast<double>(offered - m_fsrOfferedBase) / m_fsrElapsed;
+  m_fsrElapsed = 0.0;
+  m_fsrFrames = 0;
+  m_fsrOfferedBase = offered;
+
+  // The output cannot outrun the input or the display, so the achievable rate
+  // is the lower of the two rather than the nominal stream rate. Half-rate
+  // deinterlacing, variable frame rate, tempo and refresh-rate mismatch all
+  // lower that ceiling without the GPU being at fault; the rate only drops
+  // below it when rendering falls behind and pictures are skipped.
+  double ceiling = offeredRate;
+  const float displayFps = CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS();
+  if (displayFps > 0.0f)
+    ceiling = std::min(ceiling, static_cast<double>(displayFps));
+
+  // After the terminal bilinear fallback keep logging the rate briefly.
+  if (m_fsrStage >= 4)
+  {
+    if (m_fsrObserveWindows++ < 8)
+      CLog::Log(LOGINFO, "GLES: FSR1 render rate {:.1f} of {:.1f} fps (bilinear)", rate, ceiling);
+    return;
+  }
+
+  CLog::Log(LOGINFO, "GLES: FSR1 render rate {:.1f} of {:.1f} fps (stage {})", rate, ceiling,
+            m_fsrStage);
+  if (rate >= ceiling * 0.9)
+  {
+    m_fsrMisses = 0;
+    return;
+  }
+
+  // Degrade only after two consecutive slow windows: borderline content
+  // dips for a few seconds at a time and would otherwise lose the chain.
+  if (++m_fsrMisses < 2)
+    return;
+  m_fsrMisses = 0;
+
+  // Keep the GUI preference; a new selection or geometry change retries the full chain.
+  if (m_fsrStage == 0)
+  {
+    // Cheapest lever first: below the contrast limit EASU converges to
+    // bilinear anyway, so skipping the outer taps there is visually near
+    // free while cutting most of the pass cost in noisy or flat regions.
+    CLog::Log(LOGWARNING,
+              "GLES: FSR1 rendering {:.1f} of {:.1f} fps, raising low-contrast bilinear limit",
+              rate, ceiling);
+    m_pVideoFilterShader->SetBilinearLimit(4.0f / 256.0f);
+    m_fsrStage = 1;
+    return;
+  }
+
+  if (m_fsrStage == 1 && m_pPostScaleShader)
+  {
+    CLog::Log(LOGWARNING, "GLES: FSR1 rendering {:.1f} of {:.1f} fps, disabling RCAS", rate,
+              ceiling);
+    delete m_pPostScaleShader;
+    m_pPostScaleShader = nullptr;
+    m_outputFbo.fbo.Cleanup();
+    m_fsrStage = 2;
+    return;
+  }
+
+  if (m_fsrStage < 3 && ReduceFsrResolution())
+  {
+    CLog::Log(LOGWARNING,
+              "GLES: FSR1 rendering {:.1f} of {:.1f} fps, reducing EASU to intermediate resolution",
+              rate, ceiling);
+    m_fsrStage = 3;
+    return;
+  }
+
+  CLog::Log(LOGWARNING, "GLES: FSR1 rendering {:.1f} of {:.1f} fps, falling back to bilinear", rate,
+            ceiling);
+  delete m_pVideoFilterShader;
+  m_pVideoFilterShader = nullptr;
+  if (m_pPostScaleShader)
+  {
+    delete m_pPostScaleShader;
+    m_pPostScaleShader = nullptr;
+  }
+  m_outputFbo.fbo.Cleanup();
+  m_fbo.fbo.Cleanup();
+  m_scalingMethod = VS_SCALINGMETHOD_LINEAR;
+  m_renderQuality = RQ_SINGLEPASS;
+  m_fsrStage = 4;
+}
+
+bool CLinuxRendererGLES::ReduceFsrResolution()
+{
+  // EASU at a fraction of the output resolution followed by a bilinear blit
+  // keeps edge adaptation where it matters while cutting the dominant
+  // per-pixel cost on tile-based GPUs.
+  constexpr float kReducedScale = 0.75f;
+  const int midW = std::max(static_cast<int>(m_fbo.width),
+                            static_cast<int>(std::lround(m_outputFbo.width * kReducedScale)));
+  const int midH = std::max(static_cast<int>(m_fbo.height),
+                            static_cast<int>(std::lround(m_outputFbo.height * kReducedScale)));
+
+  if (m_pPostScaleShader)
+  {
+    delete m_pPostScaleShader;
+    m_pPostScaleShader = nullptr;
+  }
+
+  m_outputFbo.fbo.Cleanup();
+  if (!m_outputFbo.fbo.Initialize() ||
+      !m_outputFbo.fbo.CreateAndBindToTexture(GL_TEXTURE_2D, midW, midH, m_intermediateFormat,
+                                              m_intermediateType, GL_NEAREST))
+    return false;
+
+  auto* blit = new DefaultFilterShader();
+  if (!blit->CompileAndLink())
+  {
+    delete blit;
+    m_outputFbo.fbo.Cleanup();
+    return false;
+  }
+
+  m_outputFbo.width = midW;
+  m_outputFbo.height = midH;
+  m_pPostScaleShader = blit;
+  return true;
+}
+
 bool CLinuxRendererGLES::Render(unsigned int flags, int index)
 {
   // obtain current field, if interlaced
@@ -1138,6 +1451,11 @@ bool CLinuxRendererGLES::Render(unsigned int flags, int index)
   {
     return false;
   }
+
+  if ((m_scalingMethod == VS_SCALINGMETHOD_FSR1 && m_renderQuality == RQ_MULTIPASS &&
+       m_videoSettings.m_ScalingMethod == VS_SCALINGMETHOD_FSR1) ||
+      (m_fsrStage >= 4 && m_fsrObserveWindows < 8))
+    CheckFSRPerformance(index);
 
   if (RenderHook(index))
   {
@@ -1283,6 +1601,12 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
     LoadShaders(m_currentField);
   }
 
+  // FSR's intermediate is sized to the active source at filter init;
+  // convolution scalers render into a full-source FBO instead.
+  const bool fsr = m_scalingMethod == VS_SCALINGMETHOD_FSR1;
+  const int fboWidth = fsr ? static_cast<int>(m_fbo.width) : static_cast<int>(m_sourceWidth);
+  const int fboHeight = fsr ? static_cast<int>(m_fbo.height) : static_cast<int>(m_sourceHeight);
+
   //! @todo Believed dead: every FBO invalidation clears m_bValidated, and
   //! ValidateRenderTarget resets the filter cache so UpdateVideoFilter
   //! recreates the FBO before any multipass render. Kept as a failsafe
@@ -1299,8 +1623,8 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
 
     // Recreate with the format/type UpdateVideoFilter settled on, so the
     // intermediate FBO keeps the bit depth configured by hqscalerprecision.
-    if (!m_fbo.fbo.CreateAndBindToTexture(GL_TEXTURE_2D, m_sourceWidth, m_sourceHeight,
-                                          m_intermediateFormat, m_intermediateType, GL_NEAREST))
+    if (!m_fbo.fbo.CreateAndBindToTexture(GL_TEXTURE_2D, fboWidth, fboHeight, m_intermediateFormat,
+                                          m_intermediateType, GL_NEAREST))
     {
       CLog::Log(LOGERROR, "GLES: Error creating texture and binding to FBO");
       return;
@@ -1334,6 +1658,13 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
   }
 
   m_fbo.fbo.BeginRender();
+  // the intermediate holds raw video; the requested alpha composites only
+  // on the final pass to the screen in RenderFromFBO
+  glDisable(GL_BLEND);
+  // FSR's intermediate is exactly covered by the pass; convolution FBOs are
+  // full-source sized and can be written only in the active region.
+  if (fsr)
+    InvalidateFrameBuffer();
   VerifyGLState();
 
   pYUVShader->SetBlack(m_videoSettings.m_Brightness * 0.01f - 0.5f);
@@ -1365,27 +1696,30 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
 
   glMatrixProject.Push();
   glMatrixProject->LoadIdentity();
-  glMatrixProject->Ortho2D(0, m_sourceWidth, 0, m_sourceHeight);
+  glMatrixProject->Ortho2D(0, fboWidth, 0, fboHeight);
   glMatrixProject.Load();
 
   pYUVShader->SetMatrices(glMatrixProject.Get(), glMatrixModview.Get());
 
   CRect viewport;
   m_renderSystem->GetViewPort(viewport);
-  glViewport(0, 0, m_sourceWidth, m_sourceHeight);
-  glScissor(0, 0, m_sourceWidth, m_sourceHeight);
+  glViewport(0, 0, fboWidth, fboHeight);
+  glScissor(0, 0, fboWidth, fboHeight);
 
-  m_fbo.width  = planes[0].rect.x2 - planes[0].rect.x1;
-  m_fbo.height = planes[0].rect.y2 - planes[0].rect.y1;
-
-  if (m_textureTarget == GL_TEXTURE_2D)
+  if (!fsr)
   {
-    m_fbo.width  *= planes[0].texwidth;
-    m_fbo.height *= planes[0].texheight;
-  }
+    m_fbo.width = planes[0].rect.x2 - planes[0].rect.x1;
+    m_fbo.height = planes[0].rect.y2 - planes[0].rect.y1;
 
-  m_fbo.width  *= planes[0].pixpertex_x;
-  m_fbo.height *= planes[0].pixpertex_y;
+    if (m_textureTarget == GL_TEXTURE_2D)
+    {
+      m_fbo.width *= planes[0].texwidth;
+      m_fbo.height *= planes[0].texheight;
+    }
+
+    m_fbo.width *= planes[0].pixpertex_x;
+    m_fbo.height *= planes[0].pixpertex_y;
+  }
 
   // 1st Pass to video frame size
   pYUVShader->SetQuadTransform(
@@ -1438,63 +1772,149 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
 void CLinuxRendererGLES::RenderFromFBO()
 {
   glActiveTexture(GL_TEXTURE0);
-  glBindTexture(GL_TEXTURE_2D, m_fbo.fbo.Texture());
+
+  GLuint inputTex = m_fbo.fbo.Texture();
+  BaseVideoFilterShader* finalShader = m_pVideoFilterShader;
+  bool inputIsOutputFbo = false;
+
+  const bool fsr = m_scalingMethod == VS_SCALINGMETHOD_FSR1;
+
+  // Sets the uniforms shared by the filter passes and draws the unit quad
+  // through the bound FBO texture.
+  auto drawFilterPass = [&](BaseVideoFilterShader* shader, const CRect& texRect, int width,
+                            int height, const std::array<GLfloat, 16>& quad, GLfloat alpha)
+  {
+    shader->SetSourceTexture(0);
+    shader->SetWidth(width);
+    shader->SetHeight(height);
+    shader->SetAlpha(alpha);
+    shader->SetMatrices(glMatrixProject.Get(), glMatrixModview.Get());
+    shader->SetQuadTransform(quad);
+    shader->SetTextureRect(texRect);
+
+    if (!shader->Enable())
+    {
+      CLog::Log(LOGERROR, "GLES: Error enabling video filter shader");
+      return;
+    }
+
+    GLint vertLoc = shader->GetVertexLoc();
+    GLint loc = shader->GetcoordLoc();
+
+    m_renderSystem->BindGUIUnitQuad();
+    for (GLint attrib : {vertLoc, loc})
+    {
+      glVertexAttribPointer(attrib, 2, GL_FLOAT, 0, 0, 0);
+      glEnableVertexAttribArray(attrib);
+    }
+
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+    glDisableVertexAttribArray(loc);
+    glDisableVertexAttribArray(vertLoc);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    shader->Disable();
+    VerifyGLState();
+  };
+
+  if (m_pPostScaleShader && m_outputFbo.fbo.BeginRender())
+  {
+    InvalidateFrameBuffer();
+
+    // With a post-scale pass active the scaler renders into an
+    // output-resolution intermediate instead of the screen.
+    const float outWidth = m_outputFbo.width;
+    const float outHeight = m_outputFbo.height;
+
+    glBindTexture(GL_TEXTURE_2D, m_fbo.fbo.Texture());
+    VerifyGLState();
+
+    GLint filter;
+    if (!m_pVideoFilterShader->GetTextureFilter(filter))
+      filter = GL_NEAREST;
+    m_fbo.fbo.SetFiltering(GL_TEXTURE_2D, filter);
+
+    glMatrixModview.Push();
+    glMatrixModview->LoadIdentity();
+    glMatrixModview.Load();
+    glMatrixProject.Push();
+    glMatrixProject->LoadIdentity();
+    glMatrixProject->Ortho2D(0, outWidth, 0, outHeight);
+    glMatrixProject.Load();
+
+    CRect viewport;
+    m_renderSystem->GetViewPort(viewport);
+    glViewport(0, 0, outWidth, outHeight);
+    glScissor(0, 0, outWidth, outHeight);
+
+    VerifyGLState();
+
+    m_pVideoFilterShader->SetOutputSize(m_outputFbo.width, m_outputFbo.height);
+    drawFilterPass(
+        m_pVideoFilterShader, CRect(0.0f, 0.0f, 1.0f, 1.0f), static_cast<int>(m_fbo.width),
+        static_cast<int>(m_fbo.height),
+        KODI::UTILS::GL::QuadTransform({0.0f, 0.0f}, {outWidth, 0.0f}, {0.0f, outHeight}), 1.0f);
+
+    glMatrixModview.PopLoad();
+    glMatrixProject.PopLoad();
+    m_renderSystem->SetViewPort(viewport);
+    m_outputFbo.fbo.EndRender();
+    VerifyGLState();
+
+    inputTex = m_outputFbo.fbo.Texture();
+    finalShader = m_pPostScaleShader;
+    inputIsOutputFbo = true;
+  }
+
+  glBindTexture(GL_TEXTURE_2D, inputTex);
   VerifyGLState();
 
   // Use regular normalized texture coordinates
 
-  // 2nd Pass to screen size with optional video filter
-
-  if (m_pVideoFilterShader)
+  // Final pass to screen size with optional video filter
+  if (finalShader)
   {
     GLint filter;
-    if (!m_pVideoFilterShader->GetTextureFilter(filter))
+    if (!finalShader->GetTextureFilter(filter))
     {
       filter = m_scalingMethod == VS_SCALINGMETHOD_NEAREST ? GL_NEAREST : GL_LINEAR;
     }
 
-    m_fbo.fbo.SetFiltering(GL_TEXTURE_2D, filter);
-    m_pVideoFilterShader->SetSourceTexture(0);
-    m_pVideoFilterShader->SetWidth(m_sourceWidth);
-    m_pVideoFilterShader->SetHeight(m_sourceHeight);
-    m_pVideoFilterShader->SetAlpha(1.0f);
-    m_pVideoFilterShader->SetMatrices(glMatrixProject.Get(), glMatrixModview.Get());
-    m_pVideoFilterShader->SetQuadTransform(KODI::UTILS::GL::QuadTransform(
-        m_rotatedDestCoords[0], m_rotatedDestCoords[1], m_rotatedDestCoords[3]));
-    m_pVideoFilterShader->SetTextureRect(
-        CRect(0.0f, 0.0f, m_fbo.width / m_sourceWidth, m_fbo.height / m_sourceHeight));
-    m_pVideoFilterShader->Enable();
+    if (inputIsOutputFbo)
+      m_outputFbo.fbo.SetFiltering(GL_TEXTURE_2D, filter);
+    else
+      m_fbo.fbo.SetFiltering(GL_TEXTURE_2D, filter);
+
+    // FSR's intermediates hold exactly the sampled image; the convolution
+    // FBO is full-source sized, so the active region is selected through
+    // the texture rect instead.
+    const CRect texRect =
+        fsr ? CRect(0.0f, 0.0f, 1.0f, 1.0f)
+            : CRect(0.0f, 0.0f, m_fbo.width / m_sourceWidth, m_fbo.height / m_sourceHeight);
+
+    if (inputIsOutputFbo || fsr)
+      finalShader->SetOutputSize(m_outputFbo.width, m_outputFbo.height);
+
+    // the intermediate passes ran unblended; only this pass to the screen
+    // composites at the requested alpha
+    if (m_renderAlpha < 1.0f)
+    {
+      glEnable(GL_BLEND);
+      glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    }
+
+    drawFilterPass(finalShader, texRect,
+                   fsr ? static_cast<int>(m_fbo.width) : static_cast<int>(m_sourceWidth),
+                   fsr ? static_cast<int>(m_fbo.height) : static_cast<int>(m_sourceHeight),
+                   KODI::UTILS::GL::QuadTransform(m_rotatedDestCoords[0], m_rotatedDestCoords[1],
+                                                  m_rotatedDestCoords[3]),
+                   m_renderAlpha);
   }
   else
   {
     GLint filter = m_scalingMethod == VS_SCALINGMETHOD_NEAREST ? GL_NEAREST : GL_LINEAR;
     m_fbo.fbo.SetFiltering(GL_TEXTURE_2D, filter);
-  }
-
-  VerifyGLState();
-
-  GLint vertLoc = m_pVideoFilterShader->GetVertexLoc();
-  GLint loc = m_pVideoFilterShader->GetcoordLoc();
-
-  m_renderSystem->BindGUIUnitQuad();
-  for (GLint attrib : {vertLoc, loc})
-  {
-    glVertexAttribPointer(attrib, 2, GL_FLOAT, 0, 0, 0);
-    glEnableVertexAttribArray(attrib);
-  }
-
-  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-
-  glDisableVertexAttribArray(loc);
-  glDisableVertexAttribArray(vertLoc);
-
-  glBindBuffer(GL_ARRAY_BUFFER, 0);
-
-  VerifyGLState();
-
-  if (m_pVideoFilterShader)
-  {
-    m_pVideoFilterShader->Disable();
   }
 
   VerifyGLState();
@@ -2023,6 +2443,11 @@ bool CLinuxRendererGLES::CreatePackedYUVTexture(int index)
 //********************************************************************************************************
 void CLinuxRendererGLES::SetTextureFilter(GLenum method)
 {
+  // Custom renderers hold GL_TEXTURE_EXTERNAL_OES ids that cannot be bound
+  // to GL_TEXTURE_2D for filtering.
+  if (m_renderMethod == RENDER_CUSTOM)
+    return;
+
   for (int i = 0; i < m_NumYUVBuffers; i++)
   {
     CPictureBuffer& buf = m_buffers[i];
@@ -2074,10 +2499,15 @@ bool CLinuxRendererGLES::SupportsMultiPassRendering()
 
 float CLinuxRendererGLES::ScalingAboveThreshold() const
 {
+  return ScalingAboveThreshold(m_destRect.Width(), m_destRect.Height());
+}
+
+float CLinuxRendererGLES::ScalingAboveThreshold(float destWidth, float destHeight) const
+{
   // Empty until ManageRenderArea has run, then the per-eye crop of a stereo source
   CRect source = m_sourceRect.IsEmpty() ? CRect(0, 0, m_sourceWidth, m_sourceHeight) : m_sourceRect;
-  float scaleX = m_destRect.Width() / source.Width();
-  float scaleY = m_destRect.Height() / source.Height();
+  float scaleX = destWidth / source.Width();
+  float scaleY = destHeight / source.Height();
   float scaleFactor = (scaleX + scaleY) / 2.0f;
   float scalePercent = fabs(1.0f - scaleFactor) * 100;
   int minScale = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
@@ -2123,6 +2553,32 @@ bool CLinuxRendererGLES::Supports(ESCALINGMETHOD method) const
     {
       return true;
     }
+  }
+
+  if (method == VS_SCALINGMETHOD_FSR1)
+  {
+    uint32_t major, minor;
+    m_renderSystem->GetRenderVersion(major, minor);
+    // EASU upscales the unrotated source, so judge the upscale in the axes it
+    // runs in: quarter-turn orientations swap the destination axes.
+    float fsrDestWidth = m_destRect.Width();
+    float fsrDestHeight = m_destRect.Height();
+    if (m_renderOrientation == 90 || m_renderOrientation == 270)
+      std::swap(fsrDestWidth, fsrDestHeight);
+    // EASU has no downsampling prefilter, so a per-axis shrink (possible
+    // under custom pixel ratios even when the mean scale is an upscale)
+    // must not take this path.
+    const CRect source =
+        m_sourceRect.IsEmpty() ? CRect(0, 0, m_sourceWidth, m_sourceHeight) : m_sourceRect;
+    const bool supported = SupportsFSRInput() && !m_passthroughHDR &&
+                           (major > 3 || (major == 3 && minor >= 1)) &&
+                           fsrDestWidth >= source.Width() && fsrDestHeight >= source.Height() &&
+                           ScalingAboveThreshold(fsrDestWidth, fsrDestHeight) > 1.0f;
+    CLog::Log(LOGDEBUG,
+              "GLES: FSR1 support={} renderer={} GLES={}.{} HDR={} source={}x{} dest={}x{}",
+              supported, m_renderMethod, major, minor, m_passthroughHDR, m_sourceRect.Width(),
+              m_sourceRect.Height(), m_destRect.Width(), m_destRect.Height());
+    return supported;
   }
 
   return false;
