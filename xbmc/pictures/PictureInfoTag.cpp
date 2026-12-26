@@ -65,7 +65,7 @@ bool CPictureInfoTag::Load(const std::string &path)
     std::unique_ptr<ImageMetadata> metadata = CImageMetadataParser::ExtractMetadata(path);
     if (metadata)
     {
-      m_imageMetadata = *(metadata.release());
+      m_imageMetadata = *metadata;
       m_isLoaded = true;
     }
   }
