@@ -10,6 +10,7 @@
 #include "FileItemList.h"
 #include "ServiceBroker.h"
 #include "URL.h"
+#include "application/ApplicationPlayerCallback.h"
 #include "application/ApplicationStackHelper.h"
 #include "cores/IPlayer.h"
 #include "filesystem/Directory.h"
@@ -19,14 +20,19 @@
 #include "test/TestUtils.h"
 #include "utils/RegExp.h"
 #include "utils/URIUtils.h"
+#include "video/Bookmark.h"
 #include "video/VideoFileItemClassify.h"
 
+#include <chrono>
+#include <limits>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 using namespace XFILE;
+using namespace std::chrono_literals;
 
 using ::testing::Test;
 using ::testing::ValuesIn;
@@ -131,6 +137,47 @@ TEST_F(TestStacks, TestStackPartToPlayIsVideo)
   stackHelper.GetStackPartAndOptions(part, options, true);
   EXPECT_FALSE(part.IsStack());
   EXPECT_TRUE(part.HasVideoInfoTag());
+}
+
+// The time of a Blu-ray's playlist that finished is past any end
+TEST_F(TestStacks, TestFinishedPartOnlyFinishesTheStackIfItIsTheLast)
+{
+  const std::string movieFolder =
+      XBMC_REF_FILE_PATH("xbmc/video/test/testdata/moviestack_dvdiso/Movie_(2001)");
+  CFileItemList items;
+  CDirectory::GetDirectory(movieFolder, items, VIDEO_EXTENSIONS, DIR_FLAG_DEFAULTS);
+  items.Stack();
+  ASSERT_EQ(items.Size(), 1);
+
+  const auto stackHelper{std::make_shared<CApplicationStackHelper>()};
+  ASSERT_TRUE(stackHelper->InitializeStack(*items.Get(0)));
+
+  std::vector<std::string> paths;
+  CStackDirectory::GetPaths(items.Get(0)->GetDynPath(), paths);
+  ASSERT_EQ(paths.size(), 2);
+  const CFileItem part1{paths[0], false};
+  const CFileItem part2{paths[1], false};
+  stackHelper->SetStackPartStartTime(part2, 600s);
+  stackHelper->SetStackTotalTime(1200s);
+
+  CBookmark bookmark;
+  bookmark.timeInSeconds = bookmark.totalTimeInSeconds = std::numeric_limits<double>::max() / 1000;
+  KODI::APPLICATION::UpdateTimedStackBookmark(bookmark, part1, stackHelper);
+  EXPECT_TRUE(stackHelper->IsCurrentPartFinished());
+  EXPECT_EQ(bookmark.timeInSeconds, 600.0);
+  EXPECT_EQ(bookmark.totalTimeInSeconds, 1200.0);
+
+  bookmark.timeInSeconds = bookmark.totalTimeInSeconds = std::numeric_limits<double>::max() / 1000;
+  KODI::APPLICATION::UpdateTimedStackBookmark(bookmark, part2, stackHelper);
+  EXPECT_TRUE(stackHelper->IsCurrentPartFinished());
+  EXPECT_GE(bookmark.timeInSeconds, 1200.0);
+
+  // A part that was stopped keeps its place in the stack
+  bookmark.timeInSeconds = 300.0;
+  bookmark.totalTimeInSeconds = 600.0;
+  KODI::APPLICATION::UpdateTimedStackBookmark(bookmark, part2, stackHelper);
+  EXPECT_FALSE(stackHelper->IsCurrentPartFinished());
+  EXPECT_EQ(bookmark.timeInSeconds, 900.0);
 }
 
 TEST_F(TestStacks, TestMovieFilesStackBlurayIso)
