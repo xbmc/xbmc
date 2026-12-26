@@ -276,6 +276,7 @@ bool CAESinkAUDIOTRACK::Initialize(AEAudioFormat &format, std::string &device)
     m_info = m_info_iec;
 
   m_format      = format;
+  m_outputUnavailable = false;
   Deinitialize();
   CLog::Log(LOGDEBUG,
             "CAESinkAUDIOTRACK::Initialize requested: sampleRate {}; format: {}; channels: {}",
@@ -409,6 +410,13 @@ bool CAESinkAUDIOTRACK::Initialize(AEAudioFormat &format, std::string &device)
       CLog::Log(LOGERROR,
                 "Minimum Buffer Size was: {} - disable passthrough (?) your hw does not support it",
                 min_buffer);
+      if (m_passthrough)
+      {
+        // The format can't be opened; let ActiveAE discard the output.
+        m_outputUnavailable = true;
+        format = m_format;
+        return true;
+      }
       return false;
     }
 
@@ -579,6 +587,14 @@ bool CAESinkAUDIOTRACK::Initialize(AEAudioFormat &format, std::string &device)
           usleep(200 * 1000);
           continue;
         }
+      }
+      if (m_passthrough)
+      {
+        // The format can't be opened; let ActiveAE discard the output.
+        CLog::Log(LOGERROR, "AESinkAUDIOTRACK - Unable to create AudioTrack for passthrough");
+        m_outputUnavailable = true;
+        format = m_format;
+        return true;
       }
       CLog::Log(LOGERROR, "AESinkAUDIOTRACK - Unable to create AudioTrack");
       Deinitialize();
