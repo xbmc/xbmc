@@ -93,6 +93,9 @@ public:
     m_videoLayerBridge = std::move(bridge);
   };
 
+  float GetDisplayLatency() override;
+  float GetFrameLatencyAdjustment() override;
+
   CGBMUtils::CGBMDevice& GetGBMDevice() const { return m_GBM->GetDevice(); }
   std::shared_ptr<CDRMUtils> GetDrm() const { return m_DRM; }
 

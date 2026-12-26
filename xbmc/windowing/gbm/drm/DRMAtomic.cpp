@@ -159,6 +159,10 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
   }
   else
   {
+    if (rendered || videoLayer)
+      m_lastFlipNonBlocking.store((flags & DRM_MODE_ATOMIC_NONBLOCK) != 0,
+                                  std::memory_order_relaxed);
+
     // Sync the property cache with values the kernel accepted.
     // This must happen after a successful commit so that
     // GetPropertyValue() returns current state (e.g. CRTC_ID=0

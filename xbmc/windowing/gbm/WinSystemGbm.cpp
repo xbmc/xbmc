@@ -14,6 +14,7 @@
 #include "VideoSyncGbm.h"
 #include "cores/VideoPlayer/VideoReferenceClock.h"
 #include "drm/DRMAtomic.h"
+#include "drm/DRMCrtc.h"
 #include "drm/DRMLegacy.h"
 #include "drm/OffScreenModeSetting.h"
 #include "messaging/ApplicationMessenger.h"
@@ -30,8 +31,11 @@
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
 
+#include <chrono>
 #include <mutex>
 #include <string.h>
+
+#include <xf86drm.h>
 
 #ifndef HAVE_HDR_OUTPUT_METADATA
 // HDR structs is copied from linux include/linux/hdmi.h
@@ -68,6 +72,19 @@ using namespace std::chrono_literals;
 
 namespace
 {
+constexpr int maxVblankAgeInRefreshes = 5;
+
+std::chrono::nanoseconds RefreshPeriod(float refresh)
+{
+  if (!(refresh > 0.0f))
+    return 0ns;
+
+  const std::chrono::duration<double> period{1.0 / static_cast<double>(refresh)};
+  if (period > std::chrono::nanoseconds::max() / maxVblankAgeInRefreshes)
+    return 0ns;
+
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(period);
+}
 
 constexpr const char* BROADCAST_RGB = "Broadcast RGB";
 constexpr const char* BROADCAST_RGB_AUTOMATIC = "Automatic";
@@ -622,6 +639,48 @@ bool CWinSystemGbm::UseLimitedColor()
     return false;
 
   return GetColorRange() == ColorRange::LIMITED;
+}
+
+float CWinSystemGbm::GetDisplayLatency()
+{
+  if (!m_DRM || !m_DRM->GetCrtc())
+    return -1.0f;
+
+  const auto period = RefreshPeriod(GetGfxContext().GetFPS());
+  if (period == 0ns)
+    return -1.0f;
+
+  // A blocking flip waits for scanout. A nonblocking flip queues one more frame.
+  constexpr int blockingRefreshes = 1;
+  constexpr int nonBlockingRefreshes = 2;
+  const int refreshes = m_DRM->IsLastFlipNonBlocking() ? nonBlockingRefreshes : blockingRefreshes;
+  return std::chrono::duration<float, std::milli>(refreshes * period).count();
+}
+
+float CWinSystemGbm::GetFrameLatencyAdjustment()
+{
+  const auto* crtc = m_DRM ? m_DRM->GetCrtc() : nullptr;
+  if (!crtc)
+    return 0.0f;
+
+  const auto period = RefreshPeriod(GetGfxContext().GetFPS());
+  if (period == 0ns)
+    return 0.0f;
+
+  uint64_t sequence{0};
+  uint64_t vblank{0};
+  if (drmCrtcGetSequence(m_DRM->GetFileDescriptor(), crtc->GetCrtcId(), &sequence, &vblank) != 0 ||
+      vblank == 0)
+    return 0.0f;
+
+  // DRM and steady_clock both use CLOCK_MONOTONIC on Linux.
+  const std::chrono::steady_clock::time_point lastVblank{std::chrono::nanoseconds{vblank}};
+  const auto elapsed = std::chrono::steady_clock::now() - lastVblank;
+  if (elapsed <= 0ns || elapsed >= maxVblankAgeInRefreshes * period)
+    return 0.0f;
+
+  // Only the elapsed part of the current refresh shortens the remaining wait.
+  return std::chrono::duration<float, std::milli>(elapsed % period).count();
 }
 
 bool CWinSystemGbm::Hide()
