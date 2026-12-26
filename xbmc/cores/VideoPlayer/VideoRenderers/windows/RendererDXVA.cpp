@@ -179,6 +179,14 @@ bool CRendererDXVA::NeedBuffer(int idx)
   return false;
 }
 
+bool CRendererDXVA::Flush(bool saveBuffers)
+{
+  if (m_processor)
+    m_processor->ClearInputViews();
+
+  return CRendererHQ::Flush(saveBuffers);
+}
+
 void CRendererDXVA::CheckVideoParameters()
 {
   __super::CheckVideoParameters();

@@ -39,6 +39,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <utility>
 
 #include <Windows.h>
 #include <dxva.h>
@@ -838,7 +839,14 @@ HRESULT CVideoBufferShared::GetResource(ID3D11Resource** ppResource)
   {
     // open resource on app device
     ComPtr<ID3D11Device> pD3DDevice = DX::DeviceResources::Get()->GetD3DDevice();
-    if (FAILED(hr = pD3DDevice->OpenSharedResource(handle, __uuidof(ID3D11Resource), &m_sharedRes)))
+    auto* const pool = m_poolShared ? dynamic_cast<CVideoBufferPool*>(m_pool.get()) : nullptr;
+    if (pool)
+    {
+      if (FAILED(hr = pool->GetSharedResource(handle, &m_sharedRes)))
+        return hr;
+    }
+    else if (FAILED(hr = pD3DDevice->OpenSharedResource(handle, __uuidof(ID3D11Resource),
+                                                        &m_sharedRes)))
     {
       CLog::LogF(LOGDEBUG, "unable to open the shared resource, error description: {}",
                  CWIN32Util::FormatHRESULT(hr));
@@ -890,6 +898,7 @@ void CVideoBufferShared::Initialize(CDecoder* decoder)
   if (handle == INVALID_HANDLE_VALUE)
   {
     handle = decoder->m_sharedHandle;
+    m_poolShared = true;
     if (DX::DeviceResources::Get()->UseFence())
       InitializeFence(decoder);
   }
@@ -1066,6 +1075,29 @@ CSurfaceReadback* CVideoBufferPool::GetReadback()
   return m_readback.get();
 }
 
+HRESULT CVideoBufferPool::GetSharedResource(HANDLE handle, ID3D11Resource** ppResource)
+{
+  std::unique_lock lock(m_section);
+  ComPtr<ID3D11Device> pD3DDevice = DX::DeviceResources::Get()->GetD3DDevice();
+  ComPtr<ID3D11Device> resDevice;
+  if (m_sharedRes)
+    m_sharedRes->GetDevice(&resDevice);
+  if (!m_sharedRes || m_sharedHandle != handle || resDevice.Get() != pD3DDevice.Get())
+  {
+    ComPtr<ID3D11Resource> res;
+    const HRESULT hr = pD3DDevice->OpenSharedResource(handle, __uuidof(ID3D11Resource), &res);
+    if (FAILED(hr))
+    {
+      CLog::LogF(LOGDEBUG, "unable to open the shared resource, error description: {}",
+                 CWIN32Util::FormatHRESULT(hr));
+      return hr;
+    }
+    m_sharedHandle = handle;
+    m_sharedRes = std::move(res);
+  }
+  return m_sharedRes.CopyTo(ppResource);
+}
+
 ::CVideoBuffer* CVideoBufferPool::Get()
 {
   std::unique_lock lock(m_section);
@@ -1154,6 +1186,8 @@ void CVideoBufferPool::Reset()
   m_freeViews.clear();
   m_out.clear();
   m_freeOut.clear();
+  m_sharedRes.Reset();
+  m_sharedHandle = INVALID_HANDLE_VALUE;
 }
 
 size_t CVideoBufferPool::Size()

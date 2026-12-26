@@ -149,7 +149,7 @@ public:
   void ManageTextures();
   int NextBuffer() const;
   void ReleaseBuffer(int idx);
-  bool Flush(bool saveBuffers);
+  virtual bool Flush(bool saveBuffers);
   void SetBufferSize(int numBuffers) { m_iBuffersRequired = numBuffers; }
 
   DEBUG_INFO_VIDEO GetDebugInfo(int idx);
