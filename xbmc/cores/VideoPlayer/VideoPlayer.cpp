@@ -1120,6 +1120,16 @@ void CVideoPlayer::OpenDefaultStreams(bool reset)
   if (!noBlurayMenu && (m_dvd.iSelectedAudioStream >= 0 || m_dvd.iSelectedSPUStream >= 0))
     return;
 
+  if (!AreDecodersReleased())
+    OpenDefaultAudioVideo(reset);
+  OpenDefaultOtherStreams();
+
+  if (noBlurayMenu)
+    SynchronizeDemuxer();
+}
+
+void CVideoPlayer::OpenDefaultAudioVideo(bool reset)
+{
   bool valid;
 
   // open video stream
@@ -1162,6 +1172,11 @@ void CVideoPlayer::OpenDefaultStreams(bool reset)
   }
 
   UpdateHasVideoAudio();
+}
+
+void CVideoPlayer::OpenDefaultOtherStreams()
+{
+  bool valid;
 
   // enable or disable subtitles
   bool visible = m_processInfo->GetVideoSettings().m_SubtitleOn;
@@ -1274,9 +1289,6 @@ void CVideoPlayer::OpenDefaultStreams(bool reset)
       }
     }
   }
-
-  if (noBlurayMenu)
-    SynchronizeDemuxer();
 }
 
 bool CVideoPlayer::ReadPacket(DemuxPacket*& packet, CDemuxStream*& stream)
@@ -1331,7 +1343,8 @@ bool CVideoPlayer::ReadPacket(DemuxPacket*& packet, CDemuxStream*& stream)
       // OpenDefaultStreams() returns early while DVD/BD navigation controls stream
       // selection, so reevaluate here as well (we may have switched from/to a radio
       // channel)
-      UpdateHasVideoAudio();
+      if (!AreDecodersReleased())
+        UpdateHasVideoAudio();
 
       return true;
     }
@@ -1416,6 +1429,10 @@ bool CVideoPlayer::IsBetterStream(const CCurrentStream& current, CDemuxStream* s
   if (m_playerOptions.videoOnly && current.type != StreamType::VIDEO)
     return false;
 
+  if (AreDecodersReleased() &&
+      (current.type == StreamType::VIDEO || current.type == StreamType::AUDIO))
+    return false;
+
   if(stream->disabled)
     return false;
 
@@ -1476,6 +1493,7 @@ void CVideoPlayer::Prepare()
   // A file opened in place reaches here without OnStartup, so the previous item's selection
   // must be forgotten before its streams open.
   ForgetSubtitleSelection();
+  ForgetReleasedDecoders();
 
   CFFmpegLog::SetLogLevel(1);
   SetPlaySpeed(DVD_PLAYSPEED_NORMAL);
@@ -1711,6 +1729,13 @@ void CVideoPlayer::Process()
 
     if (m_bAbortRequest)
       break;
+
+    // only a message, such as presenting again, or the end of playback resumes reading
+    if (m_inputSuspended)
+    {
+      m_messenger.WaitForMessage(GetStopEvent());
+      continue;
+    }
 
     // should we open a new input stream?
     if (!m_pInputStream)
@@ -2116,6 +2141,12 @@ void CVideoPlayer::ProcessAudioData(CDemuxStream* pStream, DemuxPacket* pPacket)
 
 void CVideoPlayer::ProcessVideoData(CDemuxStream* pStream, DemuxPacket* pPacket)
 {
+  if (DropsVideoBeforeKeyFrame(*pPacket))
+  {
+    CDVDDemuxUtils::FreeDemuxPacket(pPacket);
+    return;
+  }
+
   CheckStreamChanges(m_CurrentVideo, pStream);
   bool checkcont = false;
 
@@ -3910,6 +3941,18 @@ void CVideoPlayer::HandleMessages()
     else if (pMsg->IsType(CDVDMsg::PLAYER_AUDIO_FORMAT_CHANGE))
     {
       HoldForAudioFormatChange();
+    }
+    else if (pMsg->IsType(CDVDMsg::PLAYER_DECODERS_RELEASED))
+    {
+      if (std::static_pointer_cast<CDVDMsgBool>(pMsg)->m_value)
+        ReleaseDecoders();
+      else
+        PresentAgain();
+    }
+    else if (pMsg->IsType(CDVDMsg::PLAYER_RENDERER_READY))
+    {
+      if (m_presentingAgain)
+        ReopenReleasedStreams();
     }
     else if (pMsg->IsType(CDVDMsg::PLAYER_AVCHANGE))
     {
@@ -6450,7 +6493,164 @@ void CVideoPlayer::SetVideoSettings(CVideoSettings& settings)
 
 void CVideoPlayer::FrameMove()
 {
+  switch (m_rendererRequest.exchange(RendererRequest::NONE))
+  {
+    case RendererRequest::UNINIT:
+      m_renderManager.UnInit();
+      // the video layer is free once nothing reports rendering into it
+      UpdateGuiRender(false);
+      UpdateVideoRender(false);
+      break;
+    case RendererRequest::PREINIT:
+      m_renderManager.PreInit();
+      m_messenger.Put(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_RENDERER_READY));
+      break;
+    case RendererRequest::NONE:
+      break;
+  }
   m_renderManager.FrameMove();
+}
+
+void CVideoPlayer::SetDecodersReleased(bool released)
+{
+  m_messenger.Put(std::make_shared<CDVDMsgBool>(CDVDMsg::PLAYER_DECODERS_RELEASED, released));
+}
+
+void CVideoPlayer::ReleaseDecoders()
+{
+  m_presentingAgain = false;
+  m_rendererRequest = RendererRequest::UNINIT;
+  if (m_releasedStreams)
+  {
+    SuspendInput();
+    return;
+  }
+
+  CLog::Log(LOGINFO, "VideoPlayer: releasing the audio and video decoders");
+  ReleasedStreams streams;
+  streams.video = {m_CurrentVideo.demuxerId, m_CurrentVideo.id, m_CurrentVideo.source};
+  streams.audio = {m_CurrentAudio.demuxerId, m_CurrentAudio.id, m_CurrentAudio.source};
+  m_releasedStreams = streams;
+  CloseStream(m_CurrentVideo, false);
+  CloseStream(m_CurrentAudio, false);
+  SuspendInput();
+}
+
+void CVideoPlayer::PresentAgain()
+{
+  if (!m_releasedStreams || m_presentingAgain)
+    return;
+
+  // the streams open once the renderer takes pictures again, which it does on the render thread,
+  // and the input is read again with them, so that none of it is read past them
+  m_presentingAgain = true;
+  m_rendererRequest = RendererRequest::PREINIT;
+}
+
+// A multicast is read on at little cost, at the pace its sender sets, and is dropped by its reader
+// once it is not drained. Fetching a source on request costs while nothing of it is presented.
+bool CVideoPlayer::IsPacedBySender() const
+{
+  if (!m_pInputStream->IsRealtime())
+    return false;
+
+  const CURL url(m_pInputStream->GetFileName());
+  return url.IsProtocol("udp") || url.IsProtocol("rtp");
+}
+
+void CVideoPlayer::SuspendInput()
+{
+  if (!m_pInputStream || m_inputSuspended)
+    return;
+
+  const bool realtime = m_pInputStream->IsRealtime();
+  if (IsPacedBySender())
+  {
+    CLog::Log(LOGINFO, "VideoPlayer: the source is paced by its sender and is read on");
+    return;
+  }
+
+  CLog::Log(LOGINFO, "VideoPlayer: the source is fetched on request and is not read until it {}",
+            realtime ? "presents again at its live edge" : "presents again where it was");
+  m_inputSuspended = true;
+  m_reopenInput = realtime;
+  // as for a pause of Kodi's, so that an input fetching ahead stops
+  if (m_pDemuxer)
+    m_pDemuxer->SetSpeed(DVD_PLAYSPEED_PAUSE);
+  m_demuxerSpeed = DVD_PLAYSPEED_PAUSE;
+  // a cache in front of the input would go on fetching up to its size
+  if (realtime)
+    m_pInputStream->Close();
+}
+
+void CVideoPlayer::ResumeInput()
+{
+  if (!m_inputSuspended)
+    return;
+
+  m_inputSuspended = false;
+  if (std::exchange(m_reopenInput, false))
+    ReopenInput();
+}
+
+void CVideoPlayer::ReopenInput()
+{
+  CLog::Log(LOGINFO, "VideoPlayer: opening the source again at its live edge");
+  if (!m_pInputStream->Open() || !m_pDemuxer || !m_pDemuxer->Reset())
+  {
+    CLog::Log(LOGERROR, "VideoPlayer: the source cannot be opened again");
+    m_bAbortRequest = true;
+    return;
+  }
+
+  m_CurrentAudio.stream = nullptr;
+  m_CurrentVideo.stream = nullptr;
+  m_CurrentSubtitle.stream = nullptr;
+  m_SelectionStreams.Clear(StreamType::NONE, STREAM_SOURCE_DEMUX);
+  m_SelectionStreams.Update(m_pInputStream, m_pDemuxer.get());
+}
+
+void CVideoPlayer::ReopenReleasedStreams()
+{
+  const ReleasedStreams released = *m_releasedStreams;
+  m_releasedStreams.reset();
+  m_presentingAgain = false;
+  CLog::Log(LOGINFO, "VideoPlayer: presenting again");
+
+  ResumeInput();
+  // a decoder cannot start between keyframes, and a source read on, or opened again at its live
+  // edge, goes on from wherever it is
+  m_videoAwaitsKeyFrame = released.video.id >= 0 && m_pDemuxer && m_pDemuxer->ReportsKeyFrames();
+
+  // a stream gone meanwhile leaves its type to the next stream of it, as CheckBetterStream() does
+  if (released.video.id >= 0)
+    OpenStream(m_CurrentVideo, released.video.demuxerId, released.video.id, released.video.source);
+  if (released.audio.id >= 0)
+    OpenStream(m_CurrentAudio, released.audio.demuxerId, released.audio.id, released.audio.source);
+}
+
+bool CVideoPlayer::DropsVideoBeforeKeyFrame(const DemuxPacket& packet)
+{
+  if (!m_videoAwaitsKeyFrame)
+    return false;
+  if (!packet.m_keyFrame)
+    return true;
+
+  m_videoAwaitsKeyFrame = false;
+  return false;
+}
+
+void CVideoPlayer::ForgetReleasedDecoders()
+{
+  m_videoAwaitsKeyFrame = false;
+  if (!m_releasedStreams)
+    return;
+
+  m_releasedStreams.reset();
+  m_presentingAgain = false;
+  m_inputSuspended = false;
+  m_reopenInput = false;
+  m_rendererRequest = RendererRequest::PREINIT;
 }
 
 void CVideoPlayer::Render(bool clear, uint32_t alpha, bool gui)
