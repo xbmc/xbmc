@@ -4038,6 +4038,11 @@ constexpr std::array<InfoMap, 46> musicplayer = {{
 ///     been measured or declared. `n` indexes the ratios a title whose geometry changes partway
 ///     through contains\, dominant first\, so `ContentAspect` and `ContentAspect(0)` are the
 ///     same value (possible values: see \ref ListItem_VideoAspect "ListItem.VideoAspect").
+///     While \ref VideoPlayer_ContentAspectSource "VideoPlayer.ContentAspectSource" is `live`\,
+///     the ratio on screen comes first\, unless one of the ratios is never detected live (such as
+///     2.76\, or one that is no known ratio)\, live detection took the 4:3 or 16:9 flag of the
+///     frame for wrong\, or the picture is shown through a pixel ratio other than 1\, which
+///     Stretch 4:3 and Stretch 16:9 set.
 ///     <p><hr>
 ///     @skinning_v23 **[New Infolabel]** \link VideoPlayer_ContentAspect `VideoPlayer.ContentAspect`\endlink
 ///     <p>
