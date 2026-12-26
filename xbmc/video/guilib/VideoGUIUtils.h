@@ -100,6 +100,6 @@ void NotifyItemPathChanged(const CFileItem& item, const std::string& oldPath, in
  every video, erasing the settings each video kept of its own.
  \param forget [in] Clears from the new default what does not carry over to other videos
  */
-void MakeVideoSettingsDefault(const std::function<void(CVideoSettings&)>& forget);
+void MakeVideoSettingsDefault(const std::function<void(CVideoSettings&)>& forget = {});
 
 } // namespace KODI::VIDEO::UTILS
