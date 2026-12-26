@@ -20,6 +20,11 @@ extern "C"
 
 namespace KODI
 {
+namespace RENDERING::CAPTURE
+{
+struct ReadbackBuffer;
+}
+
 namespace RETRO
 {
 class IRenderBufferPool;
@@ -43,6 +48,10 @@ public:
   virtual size_t GetFrameSize() const = 0;
   virtual uint8_t* GetMemory() = 0;
   virtual void ReleaseMemory() {}
+  /*!
+   * \brief Copy a frame that GetMemory() can't read back into system memory
+   */
+  virtual bool ReadFrame(RENDERING::CAPTURE::ReadbackBuffer& pixels) { return false; }
   virtual uintptr_t GetCurrentFramebuffer() = 0;
   virtual bool UploadTexture() = 0;
   virtual void BindToUnit(unsigned int unit) {}
