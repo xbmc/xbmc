@@ -2305,6 +2305,19 @@ bool CVideoDatabase::HasMusicVideoInfo(const std::string& strFilenameAndPath)
   return false;
 }
 
+bool CVideoDatabase::DeleteDetailsForMovie(int idMovie)
+{
+  // What the delete_movie trigger deletes, other than the movie's file
+  for (const char* table : {"genre_link", "actor_link", "director_link", "studio_link",
+                            "country_link", "writer_link", "tag_link", "rating", "uniqueid", "art"})
+  {
+    if (!ExecuteQuery(PrepareSQL("DELETE FROM %s WHERE media_id = %i AND media_type = '%s'", table,
+                                 idMovie, NameOf(MEDIA::TYPE::MOVIE).c_str())))
+      return false;
+  }
+  return ExecuteQuery(PrepareSQL("DELETE FROM movielinktvshow WHERE idMovie = %i", idMovie));
+}
+
 void CVideoDatabase::DeleteDetailsForTvShow(int idTvShow)
 {
   try

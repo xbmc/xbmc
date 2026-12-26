@@ -161,15 +161,18 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
   // determine the scraper for the item's path. The Blu-ray playlist path of a movie or music video
   // is below its disc, so the settings are taken from the disc's own path, as the scan does. A
   // stack's settings are those of its first part, as GetScraperForPath() finds them.
+  const auto getSettingsPath{[](std::string path)
+                             {
+                               if (URIUtils::IsStack(path))
+                                 path = XFILE::CStackDirectory::GetFirstStackedFile(path);
+                               if (URIUtils::IsBlurayPath(path))
+                                 path = URIUtils::GetDiscFile(path);
+                               return path;
+                             }};
   std::string settingsPath{m_scanItem->GetPath()};
   if (m_item->GetVideoContentType() == VideoDbContentType::MOVIES ||
       m_item->GetVideoContentType() == VideoDbContentType::MUSICVIDEOS)
-  {
-    if (URIUtils::IsStack(settingsPath))
-      settingsPath = XFILE::CStackDirectory::GetFirstStackedFile(settingsPath);
-    if (URIUtils::IsBlurayPath(settingsPath))
-      settingsPath = URIUtils::GetDiscFile(settingsPath);
-  }
+    settingsPath = getSettingsPath(settingsPath);
   VIDEO::SScanSettings scanSettings;
   CVideoDatabase::ScraperCache scrapers;
   ScraperPtr scraper = db.GetScraperForPath(settingsPath, scanSettings, &scrapers);
@@ -623,6 +626,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     std::string discFile;
     std::string discStack;
     std::string stackPath; // the stack as it is added again, perhaps to another movie
+    bool inPlace{false}; // where another movie is on the disc too
     CFileItemList items;
     if (m_item->HasVideoInfoTag() && m_item->GetVideoInfoTag()->m_iDbId > 0)
     {
@@ -638,17 +642,28 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
         else if (::UTILS::DISCS::IsBlurayDiscImage(filePath) || URIUtils::IsBDFile(filePath))
           discFile = filePath;
 
-        // A disc holding another movie too is found as that movie once this one is removed, so
-        // this one is refreshed from its own file alone
-        if (!discFile.empty())
+        // A disc that another movie is on too, or a version or extra of one, would be found as that
+        // movie once this one is removed. So this one isn't, and stays on its own file.
+        const std::string disc{URIUtils::IsBlurayPath(filePath) ? URIUtils::GetDiscFile(filePath)
+                                                                : filePath};
+        if ((URIUtils::IsDiscImage(disc) || URIUtils::IsBDFile(disc)) &&
+            db.GetSingleValueInt(db.PrepareSQL(
+                "SELECT COUNT(1) FROM videoversion "
+                "JOIN files ON files.idFile = videoversion.idFile "
+                "JOIN movie ON movie.idMovie = videoversion.idMedia "
+                "WHERE (files.idPath = %i OR files.idFile = %i) AND "
+                "videoversion.media_type = '%s' AND movie.idMovie <> %i",
+                db.GetPathId(URIUtils::GetBlurayPlaylistPath(disc)),
+                db.GetVideoVersionInfo(disc).m_idFile, MEDIA::NameOf(MEDIA::TYPE::MOVIE).c_str(),
+                m_item->GetVideoInfoTag()->m_iDbId)) > 0)
         {
-          const int playlistPathId{db.GetPathId(URIUtils::GetBlurayPlaylistPath(discFile))};
-          if (playlistPathId >= 0 &&
-              db.GetSingleValueInt(db.PrepareSQL(
-                  "SELECT COUNT(1) FROM movie JOIN files ON files.idFile = movie.idFile "
-                  "WHERE files.idPath = %i AND movie.idMovie <> %i",
-                  playlistPathId, m_item->GetVideoInfoTag()->m_iDbId)) > 0)
-            discFile.clear();
+          discFile.clear();
+          inPlace = true;
+          // on its own file and with the settings of that, also when another of its versions was
+          // asked for, or made the default since
+          db.GetMovieInfo({}, *m_item->GetVideoInfoTag(), m_item->GetVideoInfoTag()->m_iDbId);
+          db.GetScraperForPath(getSettingsPath(m_item->GetVideoInfoTag()->m_strFileNameAndPath),
+                               scanSettings, &scrapers);
         }
       }
 
@@ -751,7 +766,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
 
     // remove any existing data for the item we're going to refresh
     bool removed{false};
-    if (origDbId > 0)
+    if (origDbId > 0 && !inPlace)
     {
       removed = true;
       if (scraper->Content() == ADDON::ContentType::MOVIES)
@@ -839,6 +854,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     scanner.DeferMovieExtras();
     scanner.UseScrapers(scrapers);
     scanner.LookUpBy(uniqueIDs);
+    if (inPlace)
+      scanner.RefreshInPlace(origDbId);
     // Other movies on the same discs that were watched, which keep that. An nfo can give one a play
     // count or resume point that isn't its own, so this is read before the scan.
     auto watchedStacks{db.GetMoviesOfDiscStack(discStack)};
@@ -858,7 +875,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     {
       // something went wrong
       MarkFinished();
-      m_removedItem = removed;
+      m_removedItem = removed || inPlace;
 
       if (!mediaPath.empty())
         db.InvalidatePathHash(mediaPath);
@@ -957,7 +974,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
         m_item->SetDynPath(m_item->GetVideoInfoTag()->m_strFileNameAndPath);
       }
       else
-        db.GetMovieInfo(m_scanItem->GetPath(), *m_item->GetVideoInfoTag());
+        db.GetMovieInfo(inPlace ? items[0]->GetPath() : m_scanItem->GetPath(),
+                        *m_item->GetVideoInfoTag());
     }
     else if (scraper->Content() == ADDON::ContentType::MUSICVIDEOS)
       db.GetMusicVideoInfo(m_scanItem->GetPath(), *m_item->GetVideoInfoTag());
@@ -986,11 +1004,14 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       // the versions kept from before the refresh are not scanned, so their stream details are
       // read again here
       CFileItemList keptVersions;
-      if (removed && scraper->Content() == ADDON::ContentType::MOVIES)
+      if ((removed || inPlace) && scraper->Content() == ADDON::ContentType::MOVIES)
         db.GetVideoVersions(VideoDbContentType::MOVIES, origDbId, keptVersions,
                             VideoAssetType::VERSION);
 
       const auto videoTag{m_item->GetVideoInfoTag()};
+      // A movie refreshed in place still has the file refreshed too
+      erase_if(keptVersions, [videoTag](const std::shared_ptr<CFileItem>& version)
+               { return version->GetDynPath() == videoTag->m_strFileNameAndPath; });
       db.UpdateAssetsOwner(videoTag->GetMediaType(), origDbId, videoTag->m_iDbId);
 
       // The versions kept are on other discs than the one refreshed, so the movie the disc was added

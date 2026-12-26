@@ -389,6 +389,11 @@ public:
                      dbiplus::Dataset& pDS,
                      int idFile = -1 /* = -1 */) const;
 
+  /*!
+   \brief Delete the details that SetDetailsForMovie() adds to, for a movie refreshed in place.
+   It keeps its id, its file, and its versions and extras.
+   */
+  bool DeleteDetailsForMovie(int idMovie);
   int SetDetailsForMovie(CVideoInfoTag& details,
                          const KODI::ART::Artwork& artwork,
                          int idMovie = -1);

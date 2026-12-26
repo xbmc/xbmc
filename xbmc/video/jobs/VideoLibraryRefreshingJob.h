@@ -42,7 +42,8 @@ public:
   const char *GetType() const override { return "VideoLibraryRefreshingJob"; }
   bool Equals(const CJob* job) const override;
 
-  //! Whether the refresh failed after the item was taken out of the library to be added again
+  //! Whether the refresh failed after the item was taken out of the library to be added again, or
+  //! may have been changed there
   bool RemovedItem() const { return m_removedItem; }
 
 protected:
