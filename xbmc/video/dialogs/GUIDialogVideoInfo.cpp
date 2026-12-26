@@ -167,7 +167,10 @@ bool CGUIDialogVideoInfo::OnMessage(CGUIMessage& message)
       else if (iControl == CONTROL_BTN_MANAGE_VIDEO_VERSIONS)
       {
         if (OnManageVideoVersions())
+        {
           m_hasUpdatedItems = true;
+          Update();
+        }
       }
       else if (iControl == CONTROL_BTN_MANAGE_VIDEO_EXTRAS)
       {
@@ -285,8 +288,6 @@ void CGUIDialogVideoInfo::OnInitWindow()
       CServiceBroker::GetSettingsComponent()->GetProfileManager();
   const bool userCanWrite =
       profileManager->GetCurrentProfile().canWriteDatabases() || g_passwordManager.bMasterUser;
-
-  CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_REFRESH, m_refreshEnabled && userCanWrite);
 
   if (userCanWrite)
     CONTROL_ENABLE_ON_CONDITION(
@@ -579,6 +580,21 @@ void CGUIDialogVideoInfo::Update()
     CGUIMessage reload(GUI_MSG_NOTIFY_ALL, 0, 0, GUI_MSG_REFRESH_THUMBS, 0, m_movieItem);
     CServiceBroker::GetGUI()->GetWindowManager().SendMessage(reload);
   }
+
+  const auto settings{CServiceBroker::GetSettingsComponent()->GetSettings()};
+  const bool flattenedDefaultVersion{
+      m_movieItem->GetVideoInfoTag()->IsDefaultVideoVersion() &&
+      settings->GetBool(CSettings::SETTING_VIDEOLIBRARY_FLATTENVERSIONS)};
+
+  const std::shared_ptr<CProfileManager> profileManager =
+      CServiceBroker::GetSettingsComponent()->GetProfileManager();
+  const bool userCanWrite =
+      profileManager->GetCurrentProfile().canWriteDatabases() || g_passwordManager.bMasterUser;
+
+  const bool enableRefresh{
+      (m_hasScraper && (flattenedDefaultVersion || !VIDEO::IsVideoAssetFile(*m_movieItem))) ||
+      m_movieItem->GetVideoContentType() == VideoDbContentType::MOVIE_SETS};
+  CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_REFRESH, enableRefresh && userCanWrite);
 }
 
 bool CGUIDialogVideoInfo::NeedRefresh() const
@@ -1080,8 +1096,14 @@ int CGUIDialogVideoInfo::ManageVideoItem(const std::shared_ptr<CFileItem>& item)
   const MEDIA::TYPE type = item->GetVideoInfoTag()->GetMediaType();
   int dbId = item->GetVideoInfoTag()->m_iDbId;
 
+  const auto settings{CServiceBroker::GetSettingsComponent()->GetSettings()};
+  const bool flattenedDefaultVersion{
+      item->GetVideoInfoTag()->IsDefaultVideoVersion() &&
+      settings->GetBool(CSettings::SETTING_VIDEOLIBRARY_FLATTENVERSIONS)};
+  const bool fullyManageableMovie{flattenedDefaultVersion || !VIDEO::IsVideoAssetFile(*item)};
+
   CContextButtons buttons;
-  if ((type == MEDIA::TYPE::MOVIE && !VIDEO::IsVideoAssetFile(*item)) ||
+  if ((type == MEDIA::TYPE::MOVIE && fullyManageableMovie) ||
       type == MEDIA::TYPE::VIDEO_COLLECTION || type == MEDIA::TYPE::TV_SHOW ||
       type == MEDIA::TYPE::EPISODE ||
       (type == MEDIA::TYPE::SEASON &&
@@ -1090,11 +1112,11 @@ int CGUIDialogVideoInfo::ManageVideoItem(const std::shared_ptr<CFileItem>& item)
     buttons.Add(CONTEXT_BUTTON_EDIT, 16105);
 
   // A season is ordered by its number, and has no sort title
-  if ((type == MEDIA::TYPE::MOVIE && !VIDEO::IsVideoAssetFile(*item)) ||
-      type == MEDIA::TYPE::TV_SHOW || type == MEDIA::TYPE::VIDEO_COLLECTION)
+  if ((type == MEDIA::TYPE::MOVIE && fullyManageableMovie) || type == MEDIA::TYPE::TV_SHOW ||
+      type == MEDIA::TYPE::VIDEO_COLLECTION)
     buttons.Add(CONTEXT_BUTTON_EDIT_SORTTITLE, 16107);
 
-  if (type == MEDIA::TYPE::MOVIE && !VIDEO::IsVideoAssetFile(*item))
+  if (type == MEDIA::TYPE::MOVIE && fullyManageableMovie)
   {
     // only show link/unlink if there are tvshows available
     if (database.HasContent(VideoDbContentType::TVSHOWS))
@@ -1148,7 +1170,7 @@ int CGUIDialogVideoInfo::ManageVideoItem(const std::shared_ptr<CFileItem>& item)
     }
   }
 
-  if (type != MEDIA::TYPE::SEASON && !VIDEO::IsVideoAssetFile(*item))
+  if (type != MEDIA::TYPE::SEASON && (type != MEDIA::TYPE::MOVIE || fullyManageableMovie))
   {
     // Remove from library
     buttons.Add(CONTEXT_BUTTON_DELETE, 646);
@@ -2081,4 +2103,5 @@ bool CGUIDialogVideoInfo::OnManageVideoExtras()
 void CGUIDialogVideoInfo::ManageVideoVersions(const std::shared_ptr<CFileItem>& item)
 {
   CGUIDialogVideoManagerVersions::ManageVideoVersions(item);
+
 }

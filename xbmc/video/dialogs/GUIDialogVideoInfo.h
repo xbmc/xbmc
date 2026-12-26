@@ -37,13 +37,7 @@ public:
   std::shared_ptr<CFileItem> GetCurrentListItem(int offset = 0) override { return m_movieItem; }
   const CFileItemList& CurrentDirectory() const { return *m_castList; }
   bool HasListItems() const override { return true; }
-
-  /*!
-   * \brief May the user request a refresh of the item displayed by the dialog
-            note: call before displaying the dialog
-   * \param[in] enable true to allow or false to block the action
-   */
-  void EnableItemRefresh(bool enable) { m_refreshEnabled = enable; }
+  void SetHasScraper(bool hasScraper) { m_hasScraper = hasScraper; }
 
   static void AddItemPathToFileBrowserSources(std::vector<CMediaSource>& sources,
                                               const CFileItem& item);
@@ -124,7 +118,7 @@ protected:
   bool m_hasUpdatedUserrating = false;
   int m_startUserrating = -1;
   bool m_hasUpdatedItems{false}; //!< Other items changed, or the art of an item moved on from
-  bool m_refreshEnabled{false}; //!< May the item be refreshed
+  bool m_hasScraper{false};
 
 private:
   static bool ManageVideoItemArtwork(const std::shared_ptr<CFileItem>& item,
