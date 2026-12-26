@@ -14,6 +14,7 @@
 #include "messaging/ApplicationMessenger.h"
 #include "utils/TimeUtils.h"
 
+#include <algorithm>
 #include <cmath>
 #include <mutex>
 
@@ -72,6 +73,13 @@ CGUIDialogProgressBarHandle *CGUIDialogExtendedProgressBar::GetHandle(const std:
   CServiceBroker::GetAppMessenger()->PostMsg(TMSG_GUI_DIALOG_OPEN, GetID());
 
   return handle;
+}
+
+bool CGUIDialogExtendedProgressBar::HasActiveHandles()
+{
+  std::unique_lock lock(m_critSection);
+  return std::any_of(m_handles.begin(), m_handles.end(),
+                     [](const auto& handle) { return !handle->IsFinished(); });
 }
 
 bool CGUIDialogExtendedProgressBar::OnMessage(CGUIMessage& message)

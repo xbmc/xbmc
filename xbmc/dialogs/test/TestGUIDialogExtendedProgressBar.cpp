@@ -85,6 +85,28 @@ private:
   CWinSystemBase* m_previous;
   KODI::GUILIB::TEST::CTestWinSystem m_winSystem;
 };
+
+//! \brief Exercise the dialog's close path without loading skin controls.
+class CTestProgressDialog : public CGUIDialogExtendedProgressBar
+{
+public:
+  void SimulateOpen() { m_active = true; }
+  void Refresh() { UpdateState(0); }
+  bool IsRunning() const { return m_active; }
+  unsigned int CloseCount() const { return m_closeCount; }
+
+protected:
+  // Use the virtual deinitialization callback instead of inspecting CGUIMessage,
+  // whose GetMessage implementation is not exported to the Windows test binary.
+  void OnDeinitWindow(int /*nextWindowID*/) override
+  {
+    m_active = false;
+    ++m_closeCount;
+  }
+
+private:
+  unsigned int m_closeCount{0};
+};
 } // unnamed namespace
 
 TEST(TestGUIDialogExtendedProgressBar, GetHandleDoesNotWaitForTheGUIThread)
@@ -123,4 +145,63 @@ TEST(TestGUIDialogExtendedProgressBar, GetHandleDoesNotWaitForTheGUIThread)
   EXPECT_EQ(static_cast<uint32_t>(TMSG_GUI_DIALOG_OPEN), target.m_messages.front().dwMessage);
   EXPECT_EQ(WINDOW_DIALOG_EXT_PROGRESS, target.m_messages.front().param1);
   EXPECT_EQ(nullptr, target.m_messages.front().lpVoid);
+}
+
+TEST(TestGUIDialogExtendedProgressBar, OnlyUnfinishedHandlesRequireReopening)
+{
+  CScopedWinSystem winSystem;
+  CRecordingTarget target;
+  CScopedMessenger messenger;
+  messenger.Get().RegisterReceiver(&target);
+
+  CGUIDialogExtendedProgressBar dialog;
+  EXPECT_FALSE(dialog.HasActiveHandles());
+
+  auto* first = dialog.GetHandle("first");
+  auto* second = dialog.GetHandle("second");
+  ASSERT_NE(nullptr, first);
+  ASSERT_NE(nullptr, second);
+  EXPECT_TRUE(dialog.HasActiveHandles());
+
+  first->MarkFinished();
+  EXPECT_TRUE(dialog.HasActiveHandles());
+
+  std::thread worker([second]() { second->MarkFinished(); });
+  worker.join();
+  EXPECT_FALSE(dialog.HasActiveHandles());
+
+  auto* third = dialog.GetHandle("third");
+  ASSERT_NE(nullptr, third);
+  EXPECT_TRUE(dialog.HasActiveHandles());
+  third->MarkFinished();
+  EXPECT_FALSE(dialog.HasActiveHandles());
+
+  // The predicate does not post an extra open or change the state of any task.
+  messenger.Get().ProcessMessages();
+  EXPECT_EQ(3u, target.m_messages.size());
+}
+
+TEST(TestGUIDialogExtendedProgressBar, LastFinishedHandleClosesTheDialog)
+{
+  CScopedWinSystem winSystem;
+  CRecordingTarget target;
+  CScopedMessenger messenger;
+  messenger.Get().RegisterReceiver(&target);
+  messenger.Get().SetProcessThread(std::this_thread::get_id());
+
+  CTestProgressDialog dialog;
+  auto* handle = dialog.GetHandle("title");
+  ASSERT_NE(nullptr, handle);
+  dialog.SimulateOpen();
+  ASSERT_TRUE(dialog.HasActiveHandles());
+
+  // If the task finishes between checking the handles and opening the dialog,
+  // the existing update path must close it and not leave a stale progress window.
+  handle->MarkFinished();
+  EXPECT_FALSE(dialog.HasActiveHandles());
+  dialog.Refresh();
+
+  EXPECT_FALSE(dialog.IsRunning());
+  EXPECT_EQ(1u, dialog.CloseCount());
+  EXPECT_FALSE(dialog.HasActiveHandles());
 }
