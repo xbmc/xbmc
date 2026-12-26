@@ -419,6 +419,8 @@ void CApplicationPlayerCallback::OnPlayerCloseFile(const CFileItem& file,
 
   CFileItem fileItem{file};
   CBookmark bookmark{bookmarkParam};
+  // The saved item replaces a playlist entry of the same path
+  fileItem.ClearProperty(ITEM::PROPERTY::SLIDESHOW_CLIP);
 
   // Make sure we don't reset existing bookmark etc. on eg. player start failure
   if (bookmark.timeInSeconds == 0.0)
