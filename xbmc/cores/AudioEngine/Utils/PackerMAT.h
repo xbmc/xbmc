@@ -13,6 +13,7 @@
 
 #pragma once
 
+#include <array>
 #include <deque>
 #include <stdint.h>
 #include <vector>
@@ -31,6 +32,7 @@ public:
 
   bool PackTrueHD(const uint8_t* data, int size);
   std::vector<uint8_t> GetOutputFrame();
+  bool GetOutputFrame(std::vector<uint8_t>& out);
 
 private:
   struct MATState
@@ -77,5 +79,7 @@ private:
 
   uint32_t m_bufferCount{0};
   std::vector<uint8_t> m_buffer;
+  std::array<std::vector<uint8_t>, 4> m_bufferPool;
+  unsigned int m_poolSize{0};
   std::deque<std::vector<uint8_t>> m_outputQueue;
 };

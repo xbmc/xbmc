@@ -18,6 +18,7 @@
 
 #include <array>
 #include <assert.h>
+#include <cstring>
 #include <utility>
 
 extern "C"
@@ -336,23 +337,36 @@ bool CPackerMAT::PackTrueHD(const uint8_t* data, int size)
 
 std::vector<uint8_t> CPackerMAT::GetOutputFrame()
 {
-  if (m_outputQueue.empty())
-    return {};
-
-  std::vector<uint8_t> buffer = std::move(m_outputQueue.front());
-  m_outputQueue.pop_front();
-
+  std::vector<uint8_t> buffer;
+  GetOutputFrame(buffer);
   return buffer;
+}
+
+bool CPackerMAT::GetOutputFrame(std::vector<uint8_t>& out)
+{
+  if (m_outputQueue.empty())
+    return false;
+
+  if (out.size() == MAT_BUFFER_SIZE && m_poolSize < m_bufferPool.size())
+    m_bufferPool[m_poolSize++] = std::move(out);
+
+  out = std::move(m_outputQueue.front());
+  m_outputQueue.pop_front();
+  return true;
 }
 
 void CPackerMAT::WriteHeader()
 {
-  m_buffer.resize(MAT_BUFFER_SIZE);
+  if (m_poolSize > 0)
+    m_buffer = std::move(m_bufferPool[--m_poolSize]);
+  else
+    m_buffer.resize(MAT_BUFFER_SIZE);
 
   // reserve size for the IEC header and the MAT start code
   const size_t size = BURST_HEADER_SIZE + mat_start_code.size();
 
-  // write MAT start code. IEC header written later, skip space only
+  // write MAT start code. IEC header written later
+  memset(m_buffer.data(), 0, BURST_HEADER_SIZE);
   memcpy(m_buffer.data() + BURST_HEADER_SIZE, mat_start_code.data(), mat_start_code.size());
   m_bufferCount = size;
 
@@ -385,8 +399,6 @@ void CPackerMAT::WritePadding()
   if (m_state.padding == 0)
     return;
 
-  // for padding not writes any data (nullptr) as buffer is already zeroed
-  // only counts/skip bytes
   const int remaining = FillDataBuffer(nullptr, m_state.padding, Type::PADDING);
 
   // not all padding could be written to the buffer, write it later
@@ -406,9 +418,10 @@ void CPackerMAT::WritePadding()
 
 void CPackerMAT::AppendData(const uint8_t* data, int size, Type type)
 {
-  // for padding not write anything, only skip bytes
   if (type == Type::DATA)
     memcpy(m_buffer.data() + m_bufferCount, data, size);
+  else
+    memset(m_buffer.data() + m_bufferCount, 0, size);
 
   m_state.matFramesize += size;
   m_bufferCount += size;
