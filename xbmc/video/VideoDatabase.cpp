@@ -7506,10 +7506,14 @@ bool CVideoDatabase::GetPlayCounts(const std::string &strPath, CFileItemList &it
                                  { return URIUtils::PathEquals(bulk.first, folder, true); });
     };
 
+    // a picture the video player once opened is still not a video
+    const auto isPicture = [](const CFileItem& item)
+    { return item.IsPicture() && !VIDEO::IsVideo(item); };
+
     bool found{false};
     for (const auto& item : items)
     {
-      if (!item || item->IsFolder())
+      if (!item || item->IsFolder() || isPicture(*item))
         continue;
       const bool pluginItem{hasPlugin &&
                             item->GetProperty(ITEM::PROPERTY::IS_PLAYABLE).asBoolean()};
@@ -7570,7 +7574,7 @@ bool CVideoDatabase::GetPlayCounts(const std::string &strPath, CFileItemList &it
         std::string itemPath;
         ConstructPath(itemPath, path, m_pDS->fv(0).get_asString());
         CFileItemPtr item = items.Get(itemPath);
-        if (item)
+        if (item && !isPicture(*item))
         {
           item->GetVideoInfoTag()->SetPlayCount(m_pDS->fv(1).get_asInt());
 

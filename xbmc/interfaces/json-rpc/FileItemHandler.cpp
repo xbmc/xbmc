@@ -526,7 +526,8 @@ bool CFileItemHandler::FillFileItemList(const CVariant &parameterObject, CFileIt
     for (int index = 0; index < list.Size(); index++)
     {
       if (list[index]->GetDynPath() == file ||
-          list[index]->GetMusicInfoTag()->GetURL() == file || list[index]->GetVideoInfoTag()->GetPath() == file)
+          (list[index]->HasMusicInfoTag() && list[index]->GetMusicInfoTag()->GetURL() == file) ||
+          (list[index]->HasVideoInfoTag() && list[index]->GetVideoInfoTag()->GetPath() == file))
       {
         added = true;
         break;

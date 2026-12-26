@@ -8,6 +8,7 @@
 
 #include "DatabaseManager.h"
 #include "FileItem.h"
+#include "FileItemList.h"
 #include "GUIInfoManager.h"
 #include "ServiceBroker.h"
 #include "XBDateTime.h"
@@ -476,4 +477,41 @@ TEST_F(TestVideoLibrarySetDetails, ClearingAShowWithPlaycountZeroClearsEveryEpis
 
   ExpectPlayed("episode1.mkv", 0, nullptr);
   ExpectPlayed("episode2.mkv", 0, nullptr);
+}
+
+TEST_F(TestVideoLibrarySetDetails, APictureWithAFileRowIsNotMadeAVideo)
+{
+  Play("photo.jpg", 1);
+  Play("clip.mkv", 1);
+  Play("archive.zip", 1);
+  Play("typed.jpg", 1);
+
+  auto picture = std::make_shared<CFileItem>();
+  EXPECT_FALSE(CVideoLibrary::FillFileItem(Tag("photo.jpg").m_strFileNameAndPath, picture));
+  EXPECT_FALSE(picture->HasVideoInfoTag());
+
+  auto video = std::make_shared<CFileItem>();
+  EXPECT_TRUE(CVideoLibrary::FillFileItem(Tag("clip.mkv").m_strFileNameAndPath, video));
+  EXPECT_TRUE(video->HasVideoInfoTag());
+
+  // also a picture extension, but a video one too
+  auto archive = std::make_shared<CFileItem>();
+  EXPECT_TRUE(CVideoLibrary::FillFileItem(Tag("archive.zip").m_strFileNameAndPath, archive));
+  EXPECT_TRUE(archive->HasVideoInfoTag());
+
+  // a picture path, but the item says it is a video
+  auto typed = std::make_shared<CFileItem>();
+  typed->SetMimeType("video/mp4");
+  EXPECT_TRUE(CVideoLibrary::FillFileItem(Tag("typed.jpg").m_strFileNameAndPath, typed));
+  EXPECT_TRUE(typed->HasVideoInfoTag());
+
+  CFileItemList listing;
+  for (const char* file : {"photo.jpg", "clip.mkv", "archive.zip", "typed.jpg"})
+    listing.Add(std::make_shared<CFileItem>(Tag(file).m_strFileNameAndPath, false));
+  listing[3]->SetMimeType("video/mp4");
+  EXPECT_TRUE(m_db.GetPlayCounts(Tag("").m_strPath, listing));
+  EXPECT_FALSE(listing[0]->HasVideoInfoTag());
+  EXPECT_TRUE(listing[1]->HasVideoInfoTag());
+  EXPECT_TRUE(listing[2]->HasVideoInfoTag());
+  EXPECT_TRUE(listing[3]->HasVideoInfoTag());
 }

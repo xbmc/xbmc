@@ -28,6 +28,7 @@
 #include "video/VideoDatabase.h"
 #include "video/VideoDbPaths.h"
 #include "video/VideoDbUrl.h"
+#include "video/VideoFileItemClassify.h"
 #include "video/VideoLibrary.h"
 #include "video/VideoLibraryQueue.h"
 
@@ -1238,7 +1239,9 @@ bool CVideoLibrary::FillFileItem(
       item->SetDynPath(strFilename);
       filled = true;
     }
-    else
+    // a picture the video player once opened is still not a video
+    else if (const CFileItem file{*item, strFilename};
+             !file.IsPicture() || KODI::VIDEO::IsVideo(file))
     {
       // Not a library item: add the files table's playback state to what the entry already says.
       CVideoInfoTag fileDetails;
