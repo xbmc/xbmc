@@ -65,6 +65,7 @@ public:
   static bool Register();
 
   // Player functions
+  bool SupportsContainerCrop() const override { return true; }
   bool Configure(const VideoPicture& picture, float fps, unsigned int orientation) override;
   bool IsConfigured() override { return m_bConfigured; }
   void AddVideoPicture(const VideoPicture& picture, int index) override;
