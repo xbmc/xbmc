@@ -280,6 +280,45 @@ bool CGUIFixedListContainer::SelectItemFromPoint(const CPoint &point)
   }
 }
 
+bool CGUIFixedListContainer::SelectItemFromClick(const CPoint& point)
+{
+  if (!m_focusedLayout || !m_layout)
+    return false;
+
+  // Find the row at the point, it can be outside of the cursor range. The row after the last one
+  // that fits is only partly visible.
+  const float size = m_layout->Size(m_orientation);
+  const float focusedSize = m_focusedLayout->Size(m_orientation);
+  const auto rowAt = [&](float pos)
+  {
+    const float focusedStart = static_cast<float>(GetCursor()) * size;
+    if (pos < focusedStart)
+      return static_cast<int>(std::floor(pos / size));
+    if (pos < focusedStart + focusedSize)
+      return GetCursor();
+    return static_cast<int>(std::floor((pos - focusedSize) / size)) + 1;
+  };
+  const float pos = std::max((m_orientation == VERTICAL) ? point.y : point.x, 0.0f);
+  const int row = rowAt(pos);
+  // While the list scrolls, the rows drawn trail behind the offset it scrolls to.
+  const float trail = m_scroller.GetValue() - static_cast<float>(GetOffset()) * size;
+  const int drawnRow = rowAt(pos + trail);
+  const int item = CorrectOffset(GetOffset(), drawnRow);
+  const CGUIListItemLayout* layout = (drawnRow == GetCursor()) ? m_focusedLayout : m_layout;
+  if (row > m_itemsPerPage || item < 0 || item >= static_cast<int>(m_items.size()) ||
+      !InsideLayout(layout, point))
+    return false;
+
+  // The cursor has to stay in its range, so an item outside of it is scrolled into it.
+  int minCursor, maxCursor;
+  GetCursorRange(minCursor, maxCursor);
+  const int cursor = std::min(std::max(row, minCursor), maxCursor);
+  SetCursor(cursor);
+  if (item - cursor != GetOffset())
+    ScrollToOffset(item - cursor);
+  return true;
+}
+
 void CGUIFixedListContainer::SelectItem(int item)
 {
   // Check that GetOffset() is valid
