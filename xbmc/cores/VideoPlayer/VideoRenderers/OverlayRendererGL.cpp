@@ -204,10 +204,14 @@ COverlayGlyphGL::COverlayGlyphGL(ASS_Image* images, float width, float height)
 
   glGenTextures(1, &m_texture);
   glBindTexture(GL_TEXTURE_2D, m_texture);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 
   LoadTexture(GL_TEXTURE_2D, quads.size_x, quads.size_y, quads.size_x, &m_u, &m_v, true,
               quads.texture.data());
-
+  glBindTexture(GL_TEXTURE_2D, 0);
 
   float scale_u = m_u / quads.size_x;
   float scale_v = m_v / quads.size_y;
@@ -215,52 +219,30 @@ COverlayGlyphGL::COverlayGlyphGL(ASS_Image* images, float width, float height)
   float scale_x = 1.0f / width;
   float scale_y = 1.0f / height;
 
-  m_vertex.resize(quads.quad.size() * 4);
-
-  VERTEX* vt = m_vertex.data();
-  SQuad* vs = quads.quad.data();
-
-  for (size_t i = 0; i < quads.quad.size(); i++)
+  std::vector<VERTEX> vecVertices(6 * quads.quad.size());
+  VERTEX* vertices = vecVertices.data();
+  for (const SQuad& quad : quads.quad)
   {
-    for(int s = 0; s < 4; s++)
+    const auto vertex = [&](int offsetX, int offsetY)
     {
-      vt[s].a = vs->a;
-      vt[s].r = vs->r;
-      vt[s].g = vs->g;
-      vt[s].b = vs->b;
-
-      vt[s].x = scale_x;
-      vt[s].y = scale_y;
-      vt[s].z = 0.0f;
-      vt[s].u = scale_u;
-      vt[s].v = scale_v;
-    }
-
-    vt[0].x *= vs->x;
-    vt[0].u *= vs->u;
-    vt[0].y *= vs->y;
-    vt[0].v *= vs->v;
-
-    vt[1].x *= vs->x;
-    vt[1].u *= vs->u;
-    vt[1].y *= vs->y + vs->h;
-    vt[1].v *= vs->v + vs->h;
-
-    vt[2].x *= vs->x + vs->w;
-    vt[2].u *= vs->u + vs->w;
-    vt[2].y *= vs->y;
-    vt[2].v *= vs->v;
-
-    vt[3].x *= vs->x + vs->w;
-    vt[3].u *= vs->u + vs->w;
-    vt[3].y *= vs->y + vs->h;
-    vt[3].v *= vs->v + vs->h;
-
-    vs += 1;
-    vt += 4;
+      const float texU = scale_u * (quad.u + offsetX);
+      const float texV = scale_v * (quad.v + offsetY);
+      const float posX = scale_x * (quad.x + offsetX);
+      const float posY = scale_y * (quad.y + offsetY);
+      return VERTEX{texU, texV, quad.r, quad.g, quad.b, quad.a, posX, posY, 0.0f};
+    };
+    vertices[0] = vertex(0, 0);
+    vertices[1] = vertex(0, quad.h);
+    vertices[2] = vertex(quad.w, 0);
+    vertices[3] = vertices[1];
+    vertices[4] = vertex(quad.w, quad.h);
+    vertices[5] = vertices[2];
+    vertices += 6;
   }
 
-  glBindTexture(GL_TEXTURE_2D, 0);
+  m_vbo.SetData(vecVertices.data(), vecVertices.size(), GL_STATIC_DRAW);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  m_vertexCount = static_cast<GLsizei>(vecVertices.size());
 }
 
 COverlayGlyphGL::~COverlayGlyphGL()
@@ -270,18 +252,13 @@ COverlayGlyphGL::~COverlayGlyphGL()
 
 void COverlayGlyphGL::Render(SRenderState& state)
 {
-  if ((m_texture == 0) || (m_vertex.empty()))
+  if (m_texture == 0 || m_vertexCount == 0)
     return;
 
   glEnable(GL_BLEND);
 
   glBindTexture(GL_TEXTURE_2D, m_texture);
   glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 
   glMatrixModview.Push();
   glMatrixModview->Translatef(state.x, state.y, 0.0f);
@@ -301,25 +278,7 @@ void COverlayGlyphGL::Render(SRenderState& state)
   matrix.MultMatrixf(glMatrixModview.Get());
   glUniformMatrix4fv(matrixUniformLoc, 1, GL_FALSE, matrix);
 
-  std::vector<VERTEX> vecVertices(6 * m_vertex.size() / 4);
-  VERTEX* vertices = vecVertices.data();
-
-  for (size_t i = 0; i < m_vertex.size(); i += 4)
-  {
-    *vertices++ = m_vertex[i];
-    *vertices++ = m_vertex[i+1];
-    *vertices++ = m_vertex[i+2];
-
-    *vertices++ = m_vertex[i+1];
-    *vertices++ = m_vertex[i+3];
-    *vertices++ = m_vertex[i+2];
-  }
-  GLuint VertexVBO;
-
-  glGenBuffers(1, &VertexVBO);
-  glBindBuffer(GL_ARRAY_BUFFER, VertexVBO);
-  glBufferData(GL_ARRAY_BUFFER, sizeof(VERTEX) * vecVertices.size(), vecVertices.data(),
-               GL_STATIC_DRAW);
+  m_vbo.Bind();
 
   glVertexAttribPointer(posLoc, 3, GL_FLOAT, GL_FALSE, sizeof(VERTEX),
                         reinterpret_cast<const GLvoid*>(offsetof(VERTEX, x)));
@@ -334,7 +293,7 @@ void COverlayGlyphGL::Render(SRenderState& state)
 
   glUniform1f(depthLoc, -1.0f);
 
-  glDrawArrays(GL_TRIANGLES, 0, vecVertices.size());
+  glDrawArrays(GL_TRIANGLES, 0, m_vertexCount);
   CRenderSystemBase::m_GUIElementCount++;
 
   glDisableVertexAttribArray(posLoc);
@@ -342,7 +301,6 @@ void COverlayGlyphGL::Render(SRenderState& state)
   glDisableVertexAttribArray(tex0Loc);
 
   glBindBuffer(GL_ARRAY_BUFFER, 0);
-  glDeleteBuffers(1, &VertexVBO);
 
   renderSystem->DisableShader();
 
@@ -352,7 +310,6 @@ void COverlayGlyphGL::Render(SRenderState& state)
 
   glBindTexture(GL_TEXTURE_2D, 0);
 }
-
 
 COverlayTextureGL::~COverlayTextureGL()
 {

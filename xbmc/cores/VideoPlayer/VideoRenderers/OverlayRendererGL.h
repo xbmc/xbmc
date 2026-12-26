@@ -10,6 +10,7 @@
 #pragma once
 
 #include "OverlayRenderer.h"
+#include "utils/GLBufferObject.h"
 
 #include "system_gl.h"
 
@@ -55,7 +56,8 @@ namespace OVERLAY {
        GLfloat x, y, z;
     };
 
-    std::vector<VERTEX> m_vertex;
+    KODI::UTILS::GL::CGLBufferObject m_vbo{GL_ARRAY_BUFFER};
+    GLsizei m_vertexCount = 0;
 
     GLuint m_texture = 0;
     float m_u;
