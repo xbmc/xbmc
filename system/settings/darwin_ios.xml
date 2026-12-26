@@ -60,6 +60,11 @@
         <setting id="input.enablemouse">
           <visible>false</visible>
         </setting>
+        <setting id="input.touchremotefollowsorientation" type="boolean" label="34409" help="34410">
+          <level>1</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
       </group>
     </category>
     <category id="logging">

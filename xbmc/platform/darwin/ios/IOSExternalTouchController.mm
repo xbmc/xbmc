@@ -8,32 +8,185 @@
 
 #import "IOSExternalTouchController.h"
 
+#import "IOSScreenManager.h"
 #include "ServiceBroker.h"
 #include "Util.h"
 #import "XBMCController.h"
+#include "application/Application.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPowerHandling.h"
+#include "dialogs/GUIDialogKaiToast.h"
 #include "filesystem/SpecialProtocol.h"
+#include "guilib/GUIComponent.h"
+#include "guilib/GUIWindowManager.h"
+#include "guilib/WindowIDs.h"
+#include "input/actions/Action.h"
+#include "input/actions/ActionIDs.h"
 #include "input/mouse/MouseStat.h"
+#include "messaging/ApplicationMessenger.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
+#include "utils/StringUtils.h"
 
-//dim the touchscreen after 15 secs without touch event
-const CGFloat touchScreenDimTimeoutSecs       = 15.0;
+#include <atomic>
+#include <cmath>
+#include <iterator>
+#include <string>
+
+#import <AVFoundation/AVAudioSession.h>
+#import <CoreMotion/CoreMotion.h>
+
+// the screen is not looked at while an external display is in use - dim it soon
+const CGFloat touchScreenDimTimeoutSecs = 5.0;
 const CGFloat timeFadeSecs                    = 2.0;
 
+// finger travel needed before a pan counts as swipe
+const CGFloat swipeThreshold = 40.0;
+// holding the finger after a swipe repeats it
+const NSTimeInterval repeatDelaySecs = 0.45;
+const NSTimeInterval repeatIntervalMenuSecs = 0.15;
+const NSTimeInterval repeatIntervalPlaybackSecs = 0.6;
+
+namespace
+{
+enum class Gesture
+{
+  Tap,
+  LongPress,
+  TwoFingerTap,
+  ThreeFingerTap,
+  SwipeLeft,
+  SwipeRight,
+  SwipeUp,
+  SwipeDown,
+};
+
+// set by the application thread when it handles a swipe, read for repeating it
+std::atomic<bool> s_lastSwipeInPlayback{false};
+// swipes are numbered as posted and handled, so a repeat is decided by the swipe it repeats
+unsigned int s_postedSwipes = 0; // main thread
+unsigned int s_receivedSwipes = 0; // application thread
+std::atomic<unsigned int> s_handledSwipe{0};
+
+bool IsPlaybackView()
+{
+  const int windowId = CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindowOrDialog();
+  return windowId == WINDOW_FULLSCREEN_VIDEO || windowId == WINDOW_VISUALISATION;
+}
+
+// runs on the application thread
+void HandleGesture(void* data)
+{
+  const Gesture gesture = *static_cast<const Gesture*>(data);
+  const unsigned int swipe = gesture >= Gesture::SwipeLeft ? ++s_receivedSwipes : 0;
+
+  // like key presses, gestures reset the screensaver and a gesture that wakes it up is consumed
+  auto& components = CServiceBroker::GetAppComponents();
+  const auto appPower = components.GetComponent<CApplicationPowerHandling>();
+  appPower->ResetSystemIdleTimer();
+  appPower->ResetScreenSaver();
+  if (appPower->WakeUpScreenSaverAndDPMS())
+    return;
+
+  const bool playback = IsPlaybackView();
+  if (gesture >= Gesture::SwipeLeft)
+  {
+    s_lastSwipeInPlayback = playback;
+    s_handledSwipe = swipe;
+  }
+  int actionId = ACTION_NONE;
+  switch (gesture)
+  {
+    case Gesture::Tap:
+      actionId = playback ? ACTION_PLAYER_PLAYPAUSE : ACTION_SELECT_ITEM;
+      break;
+    case Gesture::LongPress:
+      actionId = playback ? ACTION_STOP : ACTION_CONTEXT_MENU;
+      break;
+    case Gesture::TwoFingerTap:
+      actionId = ACTION_NAV_BACK;
+      break;
+    case Gesture::ThreeFingerTap:
+      CServiceBroker::GetAppMessenger()->PostMsg(TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr,
+                                                 "ActivateWindow(Home)");
+      break;
+    case Gesture::SwipeLeft:
+      actionId = playback ? ACTION_STEP_BACK : ACTION_MOVE_LEFT;
+      break;
+    case Gesture::SwipeRight:
+      actionId = playback ? ACTION_STEP_FORWARD : ACTION_MOVE_RIGHT;
+      break;
+    case Gesture::SwipeUp:
+      actionId = playback ? ACTION_SHOW_OSD : ACTION_MOVE_UP;
+      break;
+    case Gesture::SwipeDown:
+      if (playback)
+        CServiceBroker::GetAppMessenger()->PostMsg(TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr,
+                                                   "ActivateWindow(osdsubtitlesettings)");
+      else
+        actionId = ACTION_MOVE_DOWN;
+      break;
+  }
+
+  if (actionId != ACTION_NONE)
+    g_application.OnAction(CAction(actionId));
+}
+
+// the playback state is only known on the application thread, so the gesture is handled there
+void PostGesture(Gesture gesture)
+{
+  static Gesture gestures[] = {
+      Gesture::Tap,       Gesture::LongPress,  Gesture::TwoFingerTap, Gesture::ThreeFingerTap,
+      Gesture::SwipeLeft, Gesture::SwipeRight, Gesture::SwipeUp,      Gesture::SwipeDown};
+  static KODI::MESSAGING::ThreadMessageCallback callbacks[std::size(gestures)];
+  static const bool initialized = []
+  {
+    for (size_t i = 0; i < std::size(gestures); ++i)
+      callbacks[i] = {HandleGesture, &gestures[i]};
+    return true;
+  }();
+  (void)initialized;
+
+  // nothing else may turn auto-lock back on while the device serves as remote
+  UIApplication.sharedApplication.idleTimerDisabled = YES;
+
+  auto messenger = CServiceBroker::GetAppMessenger();
+  if (messenger)
+    messenger->PostMsg(TMSG_CALLBACK, -1, -1, &callbacks[static_cast<size_t>(gesture)]);
+}
+} // namespace
+
 @implementation IOSExternalTouchController
+{
+  NSTimer* _repeatTimer;
+  Gesture _panGesture;
+  unsigned int _panSwipe;
+  bool _panning;
+  bool _active;
+  BOOL _idleTimerWasDisabled;
+  UIImpactFeedbackGenerator* _lightFeedback;
+  UIImpactFeedbackGenerator* _mediumFeedback;
+  UIImpactFeedbackGenerator* _heavyFeedback;
+  CMMotionManager* _motionManager;
+  // down on the screen as the device is held, in portrait coordinates
+  CGPoint _down;
+  bool _hasDown;
+}
 //--------------------------------------------------------------
 - (id)init
 {
-  CGRect frame = [[UIScreen mainScreen] bounds];
+  UIWindowScene* mainScene = [IOSScreenManager windowSceneForScreen:UIScreen.mainScreen];
+  CGRect frame = mainScene.coordinateSpace.bounds;
 
   self = [super init];
   if (self)
   {
     UIImage       *xbmcLogo;
     UIImageView   *xbmcLogoView;
-    UILabel       *descriptionLabel;
 
-    _internalWindow = [[UIWindow alloc] initWithFrame:frame];
+    _internalWindow = [[UIWindow alloc] initWithWindowScene:mainScene];
     _touchView = [[UIView alloc] initWithFrame:frame];
     /* Turn on autoresizing for the whole hierarchy*/
     [_touchView setAutoresizesSubviews:YES];
@@ -58,46 +211,28 @@ const CGFloat timeFadeSecs                    = 2.0;
     //send the image to the background
     [_touchView sendSubviewToBack:xbmcLogoView];
 
-    CGRect labelRect = frame;
-    labelRect.size.height/=2;
-    //uilabel with the description
-    descriptionLabel = [[UILabel alloc] initWithFrame:labelRect];
-    //gray textcolor on transparent background
-    [descriptionLabel setTextColor:[UIColor grayColor]];
-    [descriptionLabel setBackgroundColor:[UIColor clearColor]];
-    //text is aligned left in its frame
-    [descriptionLabel setTextAlignment:NSTextAlignmentCenter];
-    [descriptionLabel setContentMode:UIViewContentModeCenter];
-    //setup multiline behaviour
-    [descriptionLabel setLineBreakMode:(NSLineBreakMode)NSLineBreakByTruncatingTail];
-
-    [descriptionLabel setNumberOfLines:5];
-    std::string descText =
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(34404) + "\n";
-    descText += CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(34405) + "\n";
-    descText += CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(34406) + "\n";
-    descText += CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(34407) + "\n";
-    descText += CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(34408) + "\n";
-
-    NSString *stringFromUTFString = [[NSString alloc] initWithUTF8String:descText.c_str()];
-
-    [descriptionLabel setText:stringFromUTFString];
-
-    //resize it to full view
-    [descriptionLabel setAutoresizingMask:UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight];
-    [descriptionLabel setAutoresizesSubviews:YES];
-    [_touchView addSubview:descriptionLabel];
-
     [[self view] addSubview: _touchView];
 
     [self createGestureRecognizers];
 
     [_internalWindow addSubview:[self view]];
     [_internalWindow setBackgroundColor:[UIColor blackColor]];
-    [_internalWindow setScreen:[UIScreen mainScreen]];
     [_internalWindow makeKeyAndVisible];
     [_internalWindow setRootViewController:self];
 
+    _active = true;
+    _idleTimerWasDisabled = [UIApplication sharedApplication].idleTimerDisabled;
+    [UIApplication sharedApplication].idleTimerDisabled = YES;
+    // the setting can be turned on any time, the first swipe then already needs to know how
+    // the device is held
+    _motionManager = [[CMMotionManager alloc] init];
+    _motionManager.deviceMotionUpdateInterval = 0.1;
+    [_motionManager startDeviceMotionUpdates];
+    // the system volume HUD only shows up on the device screen
+    [[AVAudioSession sharedInstance] addObserver:self
+                                      forKeyPath:@"outputVolume"
+                                         options:NSKeyValueObservingOptionNew
+                                         context:nil];
     [self startSleepTimer];//will fade from black too
   }
   return self;
@@ -106,6 +241,11 @@ const CGFloat timeFadeSecs                    = 2.0;
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations
 {
   return UIInterfaceOrientationMaskLandscape;
+}
+//--------------------------------------------------------------
+- (void)moveToWindowScene:(UIWindowScene*)scene
+{
+  _internalWindow.windowScene = scene;
 }
 //--------------------------------------------------------------
 - (void)startSleepTimer
@@ -140,21 +280,6 @@ const CGFloat timeFadeSecs                    = 2.0;
   [self stopSleepTimer];
 }
 //--------------------------------------------------------------
-- (bool)wakeUpFromSleep//returns false if we where dimmed, true if not
-{
-  if(_sleepTimer == nil)
-  {
-    [self startSleepTimer];
-    return false;
-  }
-  else
-  {
-    NSDate *fireDate = [NSDate dateWithTimeIntervalSinceNow:touchScreenDimTimeoutSecs];
-    [_sleepTimer setFireDate:fireDate];
-    return true;
-  }
-}
-//--------------------------------------------------------------
 - (void)fadeToBlack
 {
     [UIView animateWithDuration:timeFadeSecs delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
@@ -173,131 +298,177 @@ const CGFloat timeFadeSecs                    = 2.0;
 //--------------------------------------------------------------
 - (void)createGestureRecognizers
 {
-  //2 finger single tab - right mouse
-  //single finger double tab delays single finger single tab - so we
-  //go for 2 fingers here - so single finger single tap is instant
-  UITapGestureRecognizer *doubleFingerSingleTap = [[UITapGestureRecognizer alloc]
-                                                    initWithTarget:self action:@selector(handleDoubleFingerSingleTap:)];
-  [doubleFingerSingleTap setNumberOfTapsRequired:1];
-  [doubleFingerSingleTap setNumberOfTouchesRequired:2];
-  [[self view] addGestureRecognizer:doubleFingerSingleTap];
+  _panning = false;
+  _lightFeedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+  _mediumFeedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+  _heavyFeedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleHeavy];
 
-  //1 finger single long tab - right mouse - alternative
-  UITapGestureRecognizer *singleFingerSingleLongTap = (UITapGestureRecognizer*)[[UILongPressGestureRecognizer alloc]
-                                                        initWithTarget:self action:@selector(handleSingleFingerSingleLongTap:)];
-  singleFingerSingleLongTap.delaysTouchesBegan = YES;
-  singleFingerSingleLongTap.delaysTouchesEnded = YES;
-  singleFingerSingleLongTap.numberOfTouchesRequired = 1;
-  [self.view addGestureRecognizer:singleFingerSingleLongTap];
+  UILongPressGestureRecognizer* longPress =
+      [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleLongPress:)];
+  longPress.minimumPressDuration = 0.6;
+  [self.view addGestureRecognizer:longPress];
 
-  //1 finger single tab - left mouse
-  UITapGestureRecognizer *singleFingerSingleTap = [[UITapGestureRecognizer alloc]
-                                                    initWithTarget:self action:@selector(handleSingleFingerSingleTap:)];
-  [singleFingerSingleTap setDelaysTouchesBegan:NO];
-  [[self view] addGestureRecognizer:singleFingerSingleTap];
+  UITapGestureRecognizer* tap =
+      [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap:)];
+  [tap requireGestureRecognizerToFail:longPress];
+  [self.view addGestureRecognizer:tap];
 
-  //double finger swipe left for backspace ... i like this fast backspace feature ;)
-  UISwipeGestureRecognizer *swipeDoubleLeft = [[UISwipeGestureRecognizer alloc]
-                                          initWithTarget:self action:@selector(handleDoubleSwipeLeft:)];
-  [swipeDoubleLeft setNumberOfTouchesRequired:2];
-  [swipeDoubleLeft setDirection:UISwipeGestureRecognizerDirectionLeft];
-  [[self view] addGestureRecognizer:swipeDoubleLeft];
+  UITapGestureRecognizer* twoFingerTap =
+      [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTwoFingerTap:)];
+  twoFingerTap.numberOfTouchesRequired = 2;
+  [self.view addGestureRecognizer:twoFingerTap];
 
-  //single finger swipe left for left
-  UISwipeGestureRecognizer *swipeLeft = [[UISwipeGestureRecognizer alloc]
-                                      initWithTarget:self action:@selector(handleSwipeLeft:)];
-  [swipeLeft setNumberOfTouchesRequired:1];
-  [swipeLeft setDirection:UISwipeGestureRecognizerDirectionLeft];
-  [[self view] addGestureRecognizer:swipeLeft];
+  UITapGestureRecognizer* threeFingerTap =
+      [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleThreeFingerTap:)];
+  threeFingerTap.numberOfTouchesRequired = 3;
+  [self.view addGestureRecognizer:threeFingerTap];
 
-  //single finger swipe right for right
-  UISwipeGestureRecognizer *swipeRight = [[UISwipeGestureRecognizer alloc]
-                                      initWithTarget:self action:@selector(handleSwipeRight:)];
-  [swipeRight setNumberOfTouchesRequired:1];
-  [swipeRight setDirection:UISwipeGestureRecognizerDirectionRight];
-  [[self view] addGestureRecognizer:swipeRight];
-
-  //single finger swipe up for up
-  UISwipeGestureRecognizer *swipeUp = [[UISwipeGestureRecognizer alloc]
-                                      initWithTarget:self action:@selector(handleSwipeUp:)];
-  [swipeUp setNumberOfTouchesRequired:1];
-  [swipeUp setDirection:UISwipeGestureRecognizerDirectionUp];
-  [[self view] addGestureRecognizer:swipeUp];
-
-  //single finger swipe down for down
-  UISwipeGestureRecognizer *swipeDown = [[UISwipeGestureRecognizer alloc]
-                                      initWithTarget:self action:@selector(handleSwipeDown:)];
-  [swipeDown setNumberOfTouchesRequired:1];
-  [swipeDown setDirection:UISwipeGestureRecognizerDirectionDown];
-  [[self view] addGestureRecognizer:swipeDown];
-
+  UIPanGestureRecognizer* pan =
+      [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
+  pan.maximumNumberOfTouches = 1;
+  [self.view addGestureRecognizer:pan];
 }
 //--------------------------------------------------------------
-- (IBAction)handleDoubleSwipeLeft:(UISwipeGestureRecognizer *)sender
+- (void)performSwipe:(Gesture)gesture
 {
-  if([self wakeUpFromSleep])
+  [_lightFeedback impactOccurred];
+  ++s_postedSwipes;
+  PostGesture(gesture);
+}
+//--------------------------------------------------------------
+- (void)stopRepeat
+{
+  [_repeatTimer invalidate];
+  _repeatTimer = nil;
+  _panning = false;
+}
+//--------------------------------------------------------------
+- (void)scheduleTimer:(NSTimeInterval)interval selector:(SEL)selector repeats:(BOOL)repeats
+{
+  _repeatTimer = [NSTimer timerWithTimeInterval:interval
+                                         target:self
+                                       selector:selector
+                                       userInfo:nil
+                                        repeats:repeats];
+  [[NSRunLoop mainRunLoop] addTimer:_repeatTimer forMode:NSRunLoopCommonModes];
+}
+//--------------------------------------------------------------
+- (void)startRepeat:(NSTimer*)timer
+{
+  // the first swipe may not be handled yet, a swipe that only woke up the screensaver never is
+  // and is not repeated
+  if (s_handledSwipe != _panSwipe)
   {
-    [g_xbmcController sendKey:XBMCK_BACKSPACE];
+    [self scheduleTimer:repeatIntervalMenuSecs selector:@selector(startRepeat:) repeats:NO];
+    return;
   }
-}
-//--------------------------------------------------------------
-- (IBAction)handleSwipeLeft:(UISwipeGestureRecognizer *)sender
-{
-  if([self wakeUpFromSleep])
+
+  // decided by the first swipe: in playback up and down open dialogs, repeating them would
+  // move the focus inside these dialogs
+  const bool playback = s_lastSwipeInPlayback;
+  if (playback && (_panGesture == Gesture::SwipeUp || _panGesture == Gesture::SwipeDown))
   {
-    [g_xbmcController sendKey:XBMCK_LEFT];
+    _repeatTimer = nil;
+    return;
   }
+  [self scheduleTimer:playback ? repeatIntervalPlaybackSecs : repeatIntervalMenuSecs
+             selector:@selector(repeatSwipe:)
+              repeats:YES];
 }
 //--------------------------------------------------------------
-- (IBAction)handleSwipeRight:(UISwipeGestureRecognizer *)sender
+- (void)repeatSwipe:(NSTimer*)timer
 {
-  if([self wakeUpFromSleep])
+  [self performSwipe:_panGesture];
+}
+//--------------------------------------------------------------
+// The view stays in landscape, the device may be held upright or turned around. Returns the
+// translation in the directions as the device is held, the gravity decides what is down.
+- (CGPoint)heldTranslation:(CGPoint)t
+{
+  if (!CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_INPUT_TOUCHREMOTEFOLLOWSORIENTATION))
+    return t;
+
+  CMDeviceMotion* motion = _motionManager.deviceMotion;
+  const double tilt = motion ? hypot(motion.gravity.x, motion.gravity.y) : 0.0;
+  // lying flat there is no down, keep the last one
+  if (tilt > 0.3)
   {
-    [g_xbmcController sendKey:XBMCK_RIGHT];
+    _down = CGPointMake(motion.gravity.x / tilt, -motion.gravity.y / tilt);
+    _hasDown = true;
   }
+  if (!_hasDown)
+    return t;
+
+  // the view axes in portrait coordinates
+  const bool landscapeRight =
+      _internalWindow.windowScene.interfaceOrientation == UIInterfaceOrientationLandscapeRight;
+  const CGPoint p = landscapeRight ? CGPointMake(-t.y, t.x) : CGPointMake(t.y, -t.x);
+  const CGPoint right = CGPointMake(_down.y, -_down.x);
+  return CGPointMake(p.x * right.x + p.y * right.y, p.x * _down.x + p.y * _down.y);
 }
 //--------------------------------------------------------------
-- (IBAction)handleSwipeUp:(UISwipeGestureRecognizer *)sender
+- (IBAction)handlePan:(UIPanGestureRecognizer*)sender
 {
-  if([self wakeUpFromSleep])
+  switch (sender.state)
   {
-    [g_xbmcController sendKey:XBMCK_UP];
-  }
-}
-//--------------------------------------------------------------
-- (IBAction)handleSwipeDown:(UISwipeGestureRecognizer *)sender
-{
-  if([self wakeUpFromSleep])
-  {
-    [g_xbmcController sendKey:XBMCK_DOWN];
-  }
-}
-//--------------------------------------------------------------
-- (IBAction)handleDoubleFingerSingleTap:(UIGestureRecognizer *)sender
-{
-  if([self wakeUpFromSleep])
-  {
-    [g_xbmcController sendKey:XBMCK_c];
-  }
-}
-//--------------------------------------------------------------
-- (IBAction)handleSingleFingerSingleLongTap:(UIGestureRecognizer *)sender
-{
-  if([self wakeUpFromSleep])
-  {
-    if (sender.state == UIGestureRecognizerStateEnded)
+    case UIGestureRecognizerStateBegan:
+    case UIGestureRecognizerStateChanged:
     {
-      [self handleDoubleFingerSingleTap:sender];
+      if (_panning)
+        return;
+
+      const CGPoint t = [self heldTranslation:[sender translationInView:self.view]];
+      if (MAX(fabs(t.x), fabs(t.y)) < swipeThreshold)
+        return;
+
+      if (fabs(t.x) > fabs(t.y))
+        _panGesture = t.x > 0 ? Gesture::SwipeRight : Gesture::SwipeLeft;
+      else
+        _panGesture = t.y > 0 ? Gesture::SwipeDown : Gesture::SwipeUp;
+      _panning = true;
+
+      [self performSwipe:_panGesture];
+      _panSwipe = s_postedSwipes;
+      [self scheduleTimer:repeatDelaySecs selector:@selector(startRepeat:) repeats:NO];
+      break;
     }
+    default:
+      [self stopRepeat];
+      break;
   }
 }
 //--------------------------------------------------------------
-- (IBAction)handleSingleFingerSingleTap:(UIGestureRecognizer *)sender
+- (IBAction)handleTap:(UITapGestureRecognizer*)sender
 {
-  if([self wakeUpFromSleep])
-  {
-    [g_xbmcController sendKey:XBMCK_RETURN];
-  }
+  [_mediumFeedback impactOccurred];
+  PostGesture(Gesture::Tap);
+}
+//--------------------------------------------------------------
+- (IBAction)handleLongPress:(UILongPressGestureRecognizer*)sender
+{
+  if (sender.state != UIGestureRecognizerStateBegan)
+    return;
+  [_heavyFeedback impactOccurred];
+  PostGesture(Gesture::LongPress);
+}
+//--------------------------------------------------------------
+- (IBAction)handleTwoFingerTap:(UITapGestureRecognizer*)sender
+{
+  // double pulse distinguishes "back" from a normal tap
+  [_lightFeedback impactOccurred];
+  UIImpactFeedbackGenerator* feedback = _lightFeedback;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)),
+                 dispatch_get_main_queue(), ^{
+                   [feedback impactOccurred];
+                 });
+  PostGesture(Gesture::TwoFingerTap);
+}
+//--------------------------------------------------------------
+- (IBAction)handleThreeFingerTap:(UITapGestureRecognizer*)sender
+{
+  [_heavyFeedback impactOccurred];
+  PostGesture(Gesture::ThreeFingerTap);
 }
 //--------------------------------------------------------------
 - (void)viewWillAppear:(BOOL)animated
@@ -305,9 +476,39 @@ const CGFloat timeFadeSecs                    = 2.0;
   [super viewWillAppear:animated];
 }
 //--------------------------------------------------------------
+- (void)observeValueForKeyPath:(NSString*)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id>*)change
+                       context:(void*)context
+{
+  if (![keyPath isEqualToString:@"outputVolume"])
+    return;
+
+  const int percent =
+      static_cast<int>(std::lround([change[NSKeyValueChangeNewKey] floatValue] * 100));
+  CGUIDialogKaiToast::QueueNotification(
+      CGUIDialogKaiToast::Info,
+      CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(13376),
+      StringUtils::Format("{} %", percent), 1500, false, 1000, "ios.systemvolume");
+}
+//--------------------------------------------------------------
+- (void)deactivate
+{
+  if (!_active)
+    return;
+  _active = false;
+
+  [self stopSleepTimer];
+  [self stopRepeat];
+  [_motionManager stopDeviceMotionUpdates];
+  [[AVAudioSession sharedInstance] removeObserver:self forKeyPath:@"outputVolume"];
+  [UIApplication sharedApplication].idleTimerDisabled = _idleTimerWasDisabled;
+  _internalWindow.hidden = YES;
+}
+//--------------------------------------------------------------
 - (void)dealloc
 {
-  [self stopSleepTimer];
+  [self deactivate];
 }
 //--------------------------------------------------------------
 @end

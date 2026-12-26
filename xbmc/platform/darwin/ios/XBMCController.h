@@ -25,7 +25,6 @@
   int m_screensaverTimeout;
 
   /* Touch handling */
-  CGSize screensize;
   CGPoint lastGesturePoint;
   CGFloat screenScale;
   bool touchBeginSignaled;
@@ -34,6 +33,7 @@
   UIInterfaceOrientation orientation;
 
   bool m_isPlayingBeforeInactive;
+  bool m_isSeeking;
   UIBackgroundTaskIdentifier m_bgTask;
   NSTimer *m_networkAutoSuspendTimer;
   bool nativeKeyboardActive;
@@ -43,7 +43,6 @@
 @property CGFloat screenScale;
 @property bool touchBeginSignaled;
 @property int  m_screenIdx;
-@property CGSize screensize;
 @property(nonatomic, strong) NSTimer* m_networkAutoSuspendTimer;
 @property(nonatomic, strong) DarwinEmbedNowPlayingInfoManager* MPNPInfoManager;
 @property bool nativeKeyboardActive;
@@ -63,7 +62,6 @@
 - (void)setGUIInsetsFromMainThread:(BOOL)isMainThread;
 - (void) setFramebuffer;
 - (bool) presentFramebuffer;
-- (CGSize) getScreenSize;
 - (UIInterfaceOrientation) getOrientation;
 - (void) createGestureRecognizers;
 - (void) activateKeyboard:(UIView *)view;
@@ -79,7 +77,7 @@
 - (void) enableScreenSaver;
 - (bool) changeScreen: (unsigned int)screenIdx withMode:(UIScreenMode *)mode;
 - (void) activateScreen: (UIScreen *)screen withOrientation:(UIInterfaceOrientation)newOrientation;
-- (id)   initWithFrame:(CGRect)frame withScreen:(UIScreen *)screen;
+- (id)initWithWindowScene:(UIWindowScene*)windowScene;
 - (CVEAGLContext)getEAGLContextObj;
 @end
 

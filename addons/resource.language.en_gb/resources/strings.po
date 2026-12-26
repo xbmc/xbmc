@@ -18532,7 +18532,18 @@ msgctxt "#34408"
 msgid "Two finger single tap or one finger long press for contextmenu"
 msgstr ""
 
-#empty strings from id 34409 to 34999
+#: system/settings/darwin_ios.xml
+msgctxt "#34409"
+msgid "Touch remote follows device orientation"
+msgstr ""
+
+#. Help text for setting "Touch remote follows device orientation" of label #34409
+#: system/settings/darwin_ios.xml
+msgctxt "#34410"
+msgid "While the output is on an external display, swipes on the device are taken in the direction the device is held, also upright."
+msgstr ""
+
+#empty strings from id 34411 to 34999
 
 #: system/settings/settings.xml
 #: xbmc/games/agents/windows/GUIAgentList.cpp

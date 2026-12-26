@@ -141,7 +141,6 @@ public:
 @synthesize screenScale;
 @synthesize touchBeginSignaled;
 @synthesize m_screenIdx;
-@synthesize screensize;
 @synthesize m_networkAutoSuspendTimer;
 @synthesize MPNPInfoManager;
 @synthesize nativeKeyboardActive;
@@ -345,12 +344,26 @@ public:
 //--------------------------------------------------------------
 - (void) activateKeyboard:(UIView *)view
 {
-  [self.view addSubview:view];
+  // the external display is not interactive, show the keyboard on the device screen instead
+  UIView* host = [[IOSScreenManager sharedInstance] keyboardHostView];
+  if (host != nil)
+  {
+    for (UIGestureRecognizer* recognizer in host.gestureRecognizers)
+      recognizer.enabled = NO;
+    view.frame = host.bounds;
+    [host addSubview:view];
+  }
+  else
+  {
+    [self.view addSubview:view];
+  }
   m_glView.userInteractionEnabled = NO;
 }
 //--------------------------------------------------------------
 - (void) deactivateKeyboard:(UIView *)view
 {
+  for (UIGestureRecognizer* recognizer in view.superview.gestureRecognizers)
+    recognizer.enabled = YES;
   [view removeFromSuperview];
   m_glView.userInteractionEnabled = YES;
   [self becomeFirstResponder];
@@ -562,7 +575,7 @@ public:
   }
 }
 //--------------------------------------------------------------
-- (id)initWithFrame:(CGRect)frame withScreen:(UIScreen *)screen
+- (id)initWithWindowScene:(UIWindowScene*)windowScene
 {
   PRINT_SIGNATURE();
   m_screenIdx = 0;
@@ -575,9 +588,8 @@ public:
   m_isPlayingBeforeInactive = NO;
   m_bgTask = UIBackgroundTaskInvalid;
 
-  m_window = [[UIWindow alloc] initWithFrame:frame];
+  m_window = [[UIWindow alloc] initWithWindowScene:windowScene];
   [m_window setRootViewController:self];
-  m_window.screen = screen;
   /* Turn off autoresizing */
   m_window.autoresizingMask = 0;
   m_window.autoresizesSubviews = NO;
@@ -658,9 +670,7 @@ public:
   // this should make ios call prefersHomeIndicatorAutoHidden and
   // hide the home indicator on iPhoneX and other devices without
   // home button
-  if ([self respondsToSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)]) {
-    [self performSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)];
-  }
+  [self setNeedsUpdateOfHomeIndicatorAutoHidden];
 }
 //--------------------------------------------------------------
 - (BOOL)prefersHomeIndicatorAutoHidden
@@ -675,7 +685,10 @@ public:
   [self pauseAnimation];
 
   // move this later into CocoaPowerSyscall
-  [[UIApplication sharedApplication] setIdleTimerDisabled:NO];
+  // the view also disappears when the window moves to the external display, the device keeps
+  // serving as remote then and must not lock
+  if (![[IOSScreenManager sharedInstance] isExternalScreen])
+    [[UIApplication sharedApplication] setIdleTimerDisabled:NO];
 
   [super viewWillDisappear:animated];
 }
@@ -712,6 +725,9 @@ public:
 {
   m_debugLogSharingPresenter = std::make_unique<DebugLogSharingPresenter>();
   [self setGUIInsetsFromMainThread:NO];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [[IOSScreenManager sharedInstance] kodiStarted];
+  });
 }
 //--------------------------------------------------------------
 - (void)setGUIInsetsFromMainThread:(BOOL)isMainThread
@@ -754,25 +770,6 @@ public:
 - (bool) presentFramebuffer
 {
   return [m_glView presentFramebuffer];
-}
-//--------------------------------------------------------------
-- (CGSize) getScreenSize
-{
-  __block CGSize tmp;
-  if ([NSThread isMainThread])
-  {
-    tmp.width  = m_glView.bounds.size.width * screenScale;
-    tmp.height = m_glView.bounds.size.height * screenScale;
-  }
-  else
-  {
-    dispatch_sync(dispatch_get_main_queue(), ^{
-      tmp.width  = m_glView.bounds.size.width * screenScale;
-      tmp.height = m_glView.bounds.size.height * screenScale;
-    });
-  }
-  screensize = tmp;
-  return screensize;
 }
 //--------------------------------------------------------------
 - (BOOL) recreateOnReselect
@@ -868,7 +865,7 @@ public:
   // reset the rotation of the view
   view.layer.transform = CATransform3DMakeRotation(static_cast<double>(angle), 0, 0.0, 1.0);
   view.layer.bounds = view.bounds;
-  m_window.screen = screen;
+  m_window.windowScene = [IOSScreenManager windowSceneForScreen:screen];
   [view setFrame:m_window.frame];
 }
 //--------------------------------------------------------------
@@ -880,55 +877,57 @@ public:
     switch (receivedEvent.subtype)
     {
       case UIEventSubtypeRemoteControlTogglePlayPause:
-        CServiceBroker::GetAppMessenger()->SendMsg(
+        CServiceBroker::GetAppMessenger()->PostMsg(
             TMSG_GUI_ACTION, WINDOW_INVALID, -1,
             static_cast<void*>(new CAction(ACTION_PLAYER_PLAYPAUSE)));
         break;
       case UIEventSubtypeRemoteControlPlay:
-        CServiceBroker::GetAppMessenger()->SendMsg(
+        CServiceBroker::GetAppMessenger()->PostMsg(
             TMSG_GUI_ACTION, WINDOW_INVALID, -1,
             static_cast<void*>(new CAction(ACTION_PLAYER_PLAY)));
         break;
       case UIEventSubtypeRemoteControlPause:
         // ACTION_PAUSE sometimes cause unpause, use MediaPauseIfPlaying to make sure pause only
-        CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_PAUSE_IF_PLAYING);
+        CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PAUSE_IF_PLAYING);
         break;
       case UIEventSubtypeRemoteControlNextTrack:
-        CServiceBroker::GetAppMessenger()->SendMsg(
+        CServiceBroker::GetAppMessenger()->PostMsg(
             TMSG_GUI_ACTION, WINDOW_INVALID, -1, static_cast<void*>(new CAction(ACTION_NEXT_ITEM)));
         break;
       case UIEventSubtypeRemoteControlPreviousTrack:
-        CServiceBroker::GetAppMessenger()->SendMsg(
+        CServiceBroker::GetAppMessenger()->PostMsg(
             TMSG_GUI_ACTION, WINDOW_INVALID, -1, static_cast<void*>(new CAction(ACTION_PREV_ITEM)));
         break;
       case UIEventSubtypeRemoteControlBeginSeekingForward:
+        m_isSeeking = true;
         // use 4X speed forward.
-        CServiceBroker::GetAppMessenger()->SendMsg(
+        CServiceBroker::GetAppMessenger()->PostMsg(
             TMSG_GUI_ACTION, WINDOW_INVALID, -1,
             static_cast<void*>(new CAction(ACTION_PLAYER_FORWARD)));
-        CServiceBroker::GetAppMessenger()->SendMsg(
+        CServiceBroker::GetAppMessenger()->PostMsg(
             TMSG_GUI_ACTION, WINDOW_INVALID, -1,
             static_cast<void*>(new CAction(ACTION_PLAYER_FORWARD)));
         break;
       case UIEventSubtypeRemoteControlBeginSeekingBackward:
+        m_isSeeking = true;
         // use 4X speed rewind.
-        CServiceBroker::GetAppMessenger()->SendMsg(
+        CServiceBroker::GetAppMessenger()->PostMsg(
             TMSG_GUI_ACTION, WINDOW_INVALID, -1,
             static_cast<void*>(new CAction(ACTION_PLAYER_REWIND)));
-        CServiceBroker::GetAppMessenger()->SendMsg(
+        CServiceBroker::GetAppMessenger()->PostMsg(
             TMSG_GUI_ACTION, WINDOW_INVALID, -1,
             static_cast<void*>(new CAction(ACTION_PLAYER_REWIND)));
         break;
       case UIEventSubtypeRemoteControlEndSeekingForward:
       case UIEventSubtypeRemoteControlEndSeekingBackward:
       {
-        // restore to normal playback speed.
-        const auto& components = CServiceBroker::GetAppComponents();
-        const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-        if (appPlayer->IsPlaying() && !appPlayer->IsPaused())
-          CServiceBroker::GetAppMessenger()->SendMsg(
+        // restore to normal playback speed. The seek actions are posted, the player state may
+        // not show them yet.
+        if (m_isSeeking)
+          CServiceBroker::GetAppMessenger()->PostMsg(
               TMSG_GUI_ACTION, WINDOW_INVALID, -1,
               static_cast<void*>(new CAction(ACTION_PLAYER_PLAY)));
+        m_isSeeking = false;
         break;
       }
       default:
@@ -947,7 +946,7 @@ public:
   if (appPlayer->IsPlaying() && !appPlayer->IsPaused())
   {
     m_isPlayingBeforeInactive = YES;
-    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_PAUSE_IF_PLAYING);
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PAUSE_IF_PLAYING);
   }
   CWinSystemIOS* winSystem = dynamic_cast<CWinSystemIOS*>(CServiceBroker::GetWinSystem());
   winSystem->OnAppFocusChange(false);
@@ -962,7 +961,7 @@ public:
   // when we come back, restore playing if we were.
   if (m_isPlayingBeforeInactive)
   {
-    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_UNPAUSE);
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_UNPAUSE);
     m_isPlayingBeforeInactive = NO;
   }
 }
@@ -976,7 +975,7 @@ public:
   if (appPlayer->IsPlayingVideo() && !appPlayer->IsPaused())
   {
     m_isPlayingBeforeInactive = YES;
-    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_PAUSE_IF_PLAYING);
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PAUSE_IF_PLAYING);
   }
   // check whether we need disable network auto suspend.
   [self rescheduleNetworkAutoSuspend];
