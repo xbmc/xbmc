@@ -45,11 +45,13 @@
 #include "platform/win32/powermanagement/Win32PowerSyscall.h"
 #include "platform/win32/storage/Win32StorageProvider.h"
 
+#include <algorithm>
 #include <array>
 #include <math.h>
 
 #include <Shlobj.h>
 #include <dbt.h>
+#include <hidsdi.h>
 
 HWND g_hWnd = nullptr;
 
@@ -80,6 +82,10 @@ int g_sizeMoveY = -10000;
 int CWinEventsWin32::m_originalZoomDistance = 0;
 Pointer CWinEventsWin32::m_touchPointer;
 CGenericTouchSwipeDetector* CWinEventsWin32::m_touchSwipeDetector = nullptr;
+RAWINPUTDEVICE CWinEventsWin32::m_rawInputDevice{};
+std::vector<BYTE> CWinEventsWin32::m_rawInputBuffer(6);
+std::map<HANDLE, uint32_t> CWinEventsWin32::m_rawPressedKeys;
+std::map<HANDLE, std::vector<BYTE>> CWinEventsWin32::m_rawPreparsedData;
 
 // register to receive SD card events (insert/remove)
 // seen at http://www.codeproject.com/Messages/2897423/Re-No-message-triggered-on-SD-card-insertion-remov.aspx
@@ -148,6 +154,123 @@ static int XBMC_MapVirtualKey(int scancode, WPARAM vkey)
   return mvke ? mvke : static_cast<int>(vkey);
 }
 
+static uint16_t GetKeyModifiers(const uint8_t* keystate)
+{
+  uint16_t mod = static_cast<uint16_t>(XBMCKMOD_NONE);
+
+  // If left control and right alt are down this usually means that
+  // AltGr is down
+  if ((keystate[VK_LCONTROL] & 0x80) && (keystate[VK_RMENU] & 0x80))
+  {
+    mod |= XBMCKMOD_MODE;
+  }
+  else
+  {
+    if (keystate[VK_LCONTROL] & 0x80)
+      mod |= XBMCKMOD_LCTRL;
+    if (keystate[VK_RMENU] & 0x80)
+      mod |= XBMCKMOD_RALT;
+  }
+
+  // Check the remaining modifiers
+  if (keystate[VK_LSHIFT] & 0x80)
+    mod |= XBMCKMOD_LSHIFT;
+  if (keystate[VK_RSHIFT] & 0x80)
+    mod |= XBMCKMOD_RSHIFT;
+  if (keystate[VK_RCONTROL] & 0x80)
+    mod |= XBMCKMOD_RCTRL;
+  if (keystate[VK_LMENU] & 0x80)
+    mod |= XBMCKMOD_LALT;
+  if (keystate[VK_LWIN] & 0x80)
+    mod |= XBMCKMOD_LSUPER;
+  if (keystate[VK_RWIN] & 0x80)
+    mod |= XBMCKMOD_LSUPER;
+
+  return mod;
+}
+
+static void GetPreparsedData(HANDLE device, std::vector<BYTE>& buffer)
+{
+  UINT size = 0;
+  if (GetRawInputDeviceInfo(device, RIDI_PREPARSEDDATA, nullptr, &size) != 0 || size == 0)
+    return;
+
+  buffer.resize(size);
+  if (GetRawInputDeviceInfo(device, RIDI_PREPARSEDDATA, buffer.data(), &size) != size)
+  {
+    buffer.clear();
+  }
+}
+
+// Consumer Control usages that Windows also maps to multimedia virtual keys
+// handled by XBMC_MapVirtualKey. Keeping both constants together documents
+// which raw presses duplicate the legacy WM_KEYDOWN route.
+struct LegacyMediaKey
+{
+  USAGE usage;
+  WPARAM vkey;
+};
+
+static constexpr std::array<LegacyMediaKey, 18> legacyMediaKeys{{
+    {HID_USAGE_CONSUMER_SCAN_NEXT_TRACK, VK_MEDIA_NEXT_TRACK},
+    {HID_USAGE_CONSUMER_SCAN_PREV_TRACK, VK_MEDIA_PREV_TRACK},
+    {HID_USAGE_CONSUMER_STOP, VK_MEDIA_STOP},
+    {HID_USAGE_CONSUMER_PLAY_PAUSE, VK_MEDIA_PLAY_PAUSE},
+    {HID_USAGE_CONSUMER_MUTE, VK_VOLUME_MUTE},
+    {HID_USAGE_CONSUMER_VOLUME_DECREMENT, VK_VOLUME_DOWN},
+    {HID_USAGE_CONSUMER_VOLUME_INCREMENT, VK_VOLUME_UP},
+    {HID_USAGE_CONSUMER_AC_BACK, VK_BROWSER_BACK},
+    {HID_USAGE_CONSUMER_AC_FORWARD, VK_BROWSER_FORWARD},
+    {HID_USAGE_CONSUMER_AC_REFRESH, VK_BROWSER_REFRESH},
+    {HID_USAGE_CONSUMER_AC_STOP, VK_BROWSER_STOP},
+    {HID_USAGE_CONSUMER_AC_SEARCH, VK_BROWSER_SEARCH},
+    {HID_USAGE_CONSUMER_AC_BOOKMARKS, VK_BROWSER_FAVORITES},
+    {HID_USAGE_CONSUMER_AC_HOME, VK_BROWSER_HOME},
+    {HID_USAGE_CONSUMER_AL_EMAIL, VK_LAUNCH_MAIL},
+    {HID_USAGE_CONSUMER_AL_CONFIGURATION, VK_LAUNCH_MEDIA_SELECT},
+    {HID_USAGE_CONSUMER_AL_CALCULATOR, VK_LAUNCH_APP2},
+    {HID_USAGE_CONSUMER_AL_BROWSER, VK_LAUNCH_APP1},
+}};
+
+static WPARAM GetLegacyMediaVirtualKey(uint16_t usage)
+{
+  const auto it = std::find_if(legacyMediaKeys.begin(), legacyMediaKeys.end(),
+                               [usage](const auto& key) { return key.usage == usage; });
+  return it != legacyMediaKeys.end() ? it->vkey : 0;
+}
+
+static uint32_t DecodeConsumerKey(HANDLE device,
+                                  BYTE* report,
+                                  DWORD reportSize,
+                                  std::vector<BYTE>& preparsedBuffer)
+{
+  if (preparsedBuffer.empty())
+    GetPreparsedData(device, preparsedBuffer);
+
+  if (!preparsedBuffer.empty())
+  {
+    USAGE usages[32] = {};
+    ULONG usageCount = 32;
+    auto* preparsed = reinterpret_cast<PHIDP_PREPARSED_DATA>(preparsedBuffer.data());
+    const auto status = HidP_GetUsages(HidP_Input, HID_USAGE_PAGE_CONSUMER, 0, usages, &usageCount,
+                                       preparsed, reinterpret_cast<PCHAR>(report), reportSize);
+    if (status == HIDP_STATUS_SUCCESS)
+    {
+      // A decoded report with no consumer usage is a release, not a decode
+      // failure; the byte-offset fallback must not turn it into a key press.
+      return usageCount > 0 ? KEY_HID_CONSUMER | (usages[0] & 0x0FFF) : 0;
+    }
+  }
+
+  // Fallback for layouts the HID parser cannot decode: report ID in byte 0,
+  // followed by a little-endian 16-bit usage. This keeps the array-style
+  // reports validated with the supported remotes working.
+  uint32_t rawValue = 0;
+  const DWORD bytesToRead = std::min<DWORD>(reportSize, 3);
+  for (DWORD i = 0; i < bytesToRead; ++i)
+    rawValue |= static_cast<uint32_t>(report[i]) << (8 * i);
+  return (rawValue & 0xFFFF00) != 0 ? KEY_HID_CONSUMER | (((rawValue >> 8) & 0xFFFF) & 0x0FFF) : 0;
+}
 
 static XBMC_keysym *TranslateKey(WPARAM vkey, UINT scancode, XBMC_keysym *keysym, int pressed)
 {
@@ -195,29 +318,7 @@ static XBMC_keysym *TranslateKey(WPARAM vkey, UINT scancode, XBMC_keysym *keysym
   }
 
   // Set the modifier bitmap
-
-  uint16_t mod = static_cast<uint16_t>(XBMCKMOD_NONE);
-
-  // If left control and right alt are down this usually means that
-  // AltGr is down
-  if ((keystate[VK_LCONTROL] & 0x80) && (keystate[VK_RMENU] & 0x80))
-  {
-    mod |= XBMCKMOD_MODE;
-  }
-  else
-  {
-    if (keystate[VK_LCONTROL] & 0x80) mod |= XBMCKMOD_LCTRL;
-    if (keystate[VK_RMENU]    & 0x80) mod |= XBMCKMOD_RALT;
-  }
-
-  // Check the remaining modifiers
-  if (keystate[VK_LSHIFT]   & 0x80) mod |= XBMCKMOD_LSHIFT;
-  if (keystate[VK_RSHIFT]   & 0x80) mod |= XBMCKMOD_RSHIFT;
-  if (keystate[VK_RCONTROL] & 0x80) mod |= XBMCKMOD_RCTRL;
-  if (keystate[VK_LMENU]    & 0x80) mod |= XBMCKMOD_LALT;
-  if (keystate[VK_LWIN]     & 0x80) mod |= XBMCKMOD_LSUPER;
-  if (keystate[VK_RWIN]     & 0x80) mod |= XBMCKMOD_LSUPER;
-  keysym->mod = static_cast<XBMCMod>(mod);
+  keysym->mod = static_cast<XBMCMod>(GetKeyModifiers(keystate));
 
   // Return the updated keysym
   return(keysym);
@@ -256,11 +357,41 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
     long fEvents = SHCNE_DRIVEADD | SHCNE_DRIVEREMOVED | SHCNE_MEDIAREMOVED | SHCNE_MEDIAINSERTED;
     SHChangeNotifyRegister(hWnd, SHCNRF_ShellLevel | SHCNRF_NewDelivery, fEvents, WM_MEDIA_CHANGE, 1, &shcne);
     RegisterDeviceInterfaceToHwnd(USB_HID_GUID, hWnd, &hDeviceNotify);
+
+    m_rawInputDevice = {};
+    m_rawInputDevice.usUsagePage = 0x0C; // HID_USAGE_PAGE_CONSUMER
+    m_rawInputDevice.usUsage = 0x01; // HID_USAGE_CONSUMER_CONTROL
+    m_rawInputDevice.dwFlags = 0; // Keep legacy media keys working
+    m_rawInputDevice.hwndTarget = hWnd;
+    BOOL ok = RegisterRawInputDevices(&m_rawInputDevice, 1, sizeof(m_rawInputDevice));
+
+    if (!ok)
+    {
+      m_rawInputDevice.hwndTarget = nullptr;
+      CLog::Log(LOGINFO, "CWinEventsWin32: RegisterRawInputDevices error={}", GetLastError());
+    }
     return 0;
   }
 
   if (uMsg == WM_DESTROY)
+  {
     g_hWnd = nullptr;
+    m_rawPressedKeys.clear();
+    m_rawPreparsedData.clear();
+    if (m_rawInputDevice.hwndTarget != nullptr)
+    {
+      RAWINPUTDEVICE rid{};
+      rid.usUsagePage = m_rawInputDevice.usUsagePage;
+      rid.usUsage = m_rawInputDevice.usUsage;
+      rid.dwFlags = RIDEV_REMOVE;
+      rid.hwndTarget = nullptr;
+      BOOL ok = RegisterRawInputDevices(&rid, 1, sizeof(rid));
+      m_rawInputDevice = {};
+
+      if (!ok)
+        CLog::Log(LOGINFO, "CWinEventsWin32: RegisterRawInputDevices error={}", GetLastError());
+    }
+  }
 
   if(g_uQueryCancelAutoPlay != 0 && uMsg == g_uQueryCancelAutoPlay)
     return S_FALSE;
@@ -340,6 +471,23 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
       DX::Windowing()->NotifyAppFocusChange(g_application.m_AppFocused);
       if (uMsg == WM_KILLFOCUS)
       {
+        // Raw input is foreground-only, so a release while unfocused is never
+        // delivered. Complete any held presses before focus is lost.
+        uint8_t keystate[256] = {};
+        uint16_t mod = static_cast<uint16_t>(XBMCKMOD_NONE);
+        if (GetKeyboardState(keystate) != FALSE)
+          mod = GetKeyModifiers(keystate);
+        for (auto& pressedKey : m_rawPressedKeys)
+        {
+          if (pressedKey.second == 0 || !appPort)
+            continue;
+          XBMC_Event keyUp{};
+          keyUp.type = XBMC_KEYUP;
+          keyUp.key.keysym.sym = static_cast<XBMCKey>(pressedKey.second);
+          keyUp.key.keysym.mod = static_cast<XBMCMod>(mod);
+          appPort->OnEvent(keyUp);
+          pressedKey.second = 0;
+        }
         std::string procfile;
         if (CWIN32Util::GetFocussedProcess(procfile))
           CLog::LogFC(LOGDEBUG, LOGWINDOWING, "Focus switched to process {}", procfile);
@@ -554,6 +702,113 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
         }
     }
       return(0);
+    case WM_INPUT:
+    {
+      UINT dwSize = 0;
+      GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, nullptr, &dwSize,
+                      sizeof(RAWINPUTHEADER));
+      if (dwSize == 0)
+        break;
+
+      m_rawInputBuffer.resize(dwSize);
+      if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, m_rawInputBuffer.data(),
+                          &dwSize, sizeof(RAWINPUTHEADER)) != dwSize)
+        break;
+
+      auto* raw = reinterpret_cast<RAWINPUT*>(m_rawInputBuffer.data());
+      if (raw->header.dwType != RIM_TYPEHID || raw->data.hid.dwSizeHid == 0 ||
+          raw->data.hid.dwCount == 0 || !appPort)
+      {
+        if (wParam == RIM_INPUT)
+          DefWindowProc(hWnd, uMsg, wParam, lParam);
+        return 0;
+      }
+
+      uint8_t keystate[256] = {};
+      uint16_t mod = static_cast<uint16_t>(XBMCKMOD_NONE);
+      if (GetKeyboardState(keystate) != FALSE)
+        mod = GetKeyModifiers(keystate);
+      else
+        CLog::LogF(LOGERROR, "GetKeyboardState error {}", GetLastError());
+
+      BYTE* report = raw->data.hid.bRawData;
+      uint32_t& pressedKeyId = m_rawPressedKeys[raw->header.hDevice];
+      auto& preparsedData = m_rawPreparsedData[raw->header.hDevice];
+      for (UINT i = 0; i < raw->data.hid.dwCount; ++i, report += raw->data.hid.dwSizeHid)
+      {
+        const uint32_t keyId =
+            DecodeConsumerKey(raw->header.hDevice, report, raw->data.hid.dwSizeHid, preparsedData);
+
+        CLog::Log(LOGDEBUG, "CWinEventsWin32: WM_INPUT HID size={} count={} keyId=0x{:04X}",
+                  raw->data.hid.dwSizeHid, raw->data.hid.dwCount, keyId);
+
+        if (keyId != 0 && GetLegacyMediaVirtualKey(static_cast<uint16_t>(keyId & 0x0FFF)) != 0)
+        {
+          // This press also arrives as a legacy media key. Treat the raw
+          // report like a release so InputManager sees the press only once.
+          if (pressedKeyId != 0)
+          {
+            XBMC_Event keyUp{};
+            keyUp.type = XBMC_KEYUP;
+            keyUp.key.keysym.sym = static_cast<XBMCKey>(pressedKeyId);
+            keyUp.key.keysym.mod = static_cast<XBMCMod>(mod);
+            appPort->OnEvent(keyUp);
+            pressedKeyId = 0;
+          }
+          continue;
+        }
+
+        if (keyId != 0)
+        {
+          // InputManager tracks one pending key. Complete keys held on other
+          // devices first so their short action is not discarded.
+          for (auto& pressedKey : m_rawPressedKeys)
+          {
+            if (pressedKey.first == raw->header.hDevice || pressedKey.second == 0)
+              continue;
+            XBMC_Event keyUp{};
+            keyUp.type = XBMC_KEYUP;
+            keyUp.key.keysym.sym = static_cast<XBMCKey>(pressedKey.second);
+            keyUp.key.keysym.mod = static_cast<XBMCMod>(mod);
+            appPort->OnEvent(keyUp);
+            pressedKey.second = 0;
+          }
+
+          if (pressedKeyId != 0 && pressedKeyId != keyId)
+          {
+            XBMC_Event keyUp{};
+            keyUp.type = XBMC_KEYUP;
+            keyUp.key.keysym.sym = static_cast<XBMCKey>(pressedKeyId);
+            keyUp.key.keysym.mod = static_cast<XBMCMod>(mod);
+            appPort->OnEvent(keyUp);
+          }
+
+          // Forward repeated reports as key-downs so hold and long-press
+          // processing can accumulate. The scancode must be identical on every
+          // report for the same key so the keysyms compare equal.
+          XBMC_Event keyDown{};
+          keyDown.type = XBMC_KEYDOWN;
+          keyDown.key.keysym.sym = static_cast<XBMCKey>(keyId);
+          keyDown.key.keysym.scancode = static_cast<uint16_t>(keyId & 0x0FFF);
+          keyDown.key.keysym.mod = static_cast<XBMCMod>(mod);
+          appPort->OnEvent(keyDown);
+          pressedKeyId = keyId;
+        }
+        else if (pressedKeyId != 0)
+        {
+          XBMC_Event keyUp{};
+          keyUp.type = XBMC_KEYUP;
+          keyUp.key.keysym.sym = static_cast<XBMCKey>(pressedKeyId);
+          keyUp.key.keysym.mod = static_cast<XBMCMod>(mod);
+          appPort->OnEvent(keyUp);
+          pressedKeyId = 0;
+        }
+      }
+
+      if (wParam == RIM_INPUT)
+        DefWindowProc(hWnd, uMsg, wParam, lParam);
+      return 0;
+    }
     case WM_DPICHANGED:
     // This message tells the program that most of its window is on a
     // monitor with a new DPI. The wParam contains the new DPI, and the

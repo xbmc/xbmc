@@ -108,8 +108,19 @@ CKey CKeyboardStat::TranslateKey(XBMC_keysym& keysym) const
   vkey = 0;
   held = std::chrono::milliseconds(0);
 
+  // Raw HID Consumer Control usages carry their own key ID and need no
+  // translation. Require an empty unicode so characters in the same range
+  // (e.g. Hangul syllables on iOS) keep their character handling.
+  const bool isConsumerKey =
+      keycode >= KEY_HID_CONSUMER && keycode <= KEY_HID_CONSUMER_MAX && keysym.unicode == 0;
+  if (isConsumerKey)
+  {
+    vkey = 0;
+    unicode = 0;
+  }
+
   // Start by check whether any of the HID peripherals wants to translate this keypress
-  if (LookupSymAndUnicodePeripherals(keysym, &vkey, &ascii))
+  else if (LookupSymAndUnicodePeripherals(keysym, &vkey, &ascii))
   {
     CLog::Log(LOGDEBUG, "{} - keypress translated by a HID peripheral", __FUNCTION__);
   }
@@ -184,7 +195,9 @@ CKey CKeyboardStat::TranslateKey(XBMC_keysym& keysym) const
   // The A-Z keys are exempted because shift-A-Z is used for navigation in lists.
   // The function keys are exempted because function keys have no shifted value and
   // the Nyxboard remote uses keys like Shift-F3 for some buttons.
-  if (modifiers == CKey::MODIFIER_SHIFT)
+  // Consumer keycodes have no translated unicode or vkey; keep Shift so
+  // shifted consumer bindings can match.
+  if (modifiers == CKey::MODIFIER_SHIFT && !isConsumerKey)
     if ((unicode < 'A' || unicode > 'Z') && (unicode < 'a' || unicode > 'z') &&
         (vkey < XBMCVK_F1 || vkey > XBMCVK_F24))
       modifiers = 0;
