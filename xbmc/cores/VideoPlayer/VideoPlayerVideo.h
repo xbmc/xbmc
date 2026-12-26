@@ -75,6 +75,7 @@ public:
   std::string GetPlayerInfo() override;
   int GetVideoBitrate() override;
   void SetSpeed(int iSpeed) override;
+  void SetSourceStarved(bool starved) override { m_sourceStarved = starved; }
   std::string GetContentGeometryInfo() override { return m_liveGeometry.GetDebugInfo(); }
 
   // classes
@@ -132,6 +133,7 @@ protected:
   float m_fForcedAspectRatio;
   int m_speed;
   std::atomic_bool m_stalled = false;
+  std::atomic_bool m_sourceStarved = false;
   std::atomic_bool m_rewindStalled;
   bool m_paused;
   IDVDStreamPlayer::ESyncState m_syncState;
