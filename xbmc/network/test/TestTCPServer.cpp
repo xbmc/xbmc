@@ -423,6 +423,25 @@ protected:
     return testing::AssertionSuccess();
   }
 
+  //! \brief Wait until the server has taken count bytes into a handshake buffer,
+  //! so the next send is guaranteed to be a separate read
+  void WaitForHandshakeBytes(size_t count)
+  {
+    for (auto waited = 0ms; waited < 5s; waited += 10ms)
+    {
+      {
+        std::unique_lock lock(CTCPServer::ServerInstance->m_connectionsCritSection);
+        for (const auto& connection : CTCPServer::ServerInstance->m_connections)
+        {
+          if (connection->HandshakeBuffer().size() >= count)
+            return;
+        }
+      }
+      std::this_thread::sleep_for(10ms);
+    }
+    FAIL() << "the server did not buffer " << count << " handshake bytes";
+  }
+
   int m_port{0};
   std::vector<SOCKET> m_clients;
   std::unique_ptr<CTestMethods> m_methods;
@@ -488,6 +507,103 @@ TEST_F(TestTCPServer, AnOversizedRequestIsDropped)
   std::string request = R"({"jsonrpc":"2.0","id":"oversized")";
   request.append(4 * 1024 * 1024 + 1024, 'x');
   EXPECT_TRUE(RequestsCloseOn(request)) << "the connection was not dropped";
+}
+
+TEST_F(TestTCPServer, AWebSocketHandshakeSplitAcrossReadsUpgrades)
+{
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+
+  // The upgrade request is only completed by the second read
+  const std::string first = "GET / HTTP/1.1\r\nHost: local";
+  const std::string rest = "host\r\n"
+                           "Upgrade: websocket\r\n"
+                           "Connection: Upgrade\r\n"
+                           "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                           "Sec-WebSocket-Version: 13\r\n"
+                           "\r\n";
+
+  ASSERT_EQ(static_cast<int>(first.size()),
+            send(client, first.data(), static_cast<int>(first.size()), 0))
+      << "socket error " << SocketError();
+  WaitForHandshakeBytes(first.size());
+  ASSERT_EQ(static_cast<int>(rest.size()),
+            send(client, rest.data(), static_cast<int>(rest.size()), 0))
+      << "socket error " << SocketError();
+
+  EXPECT_TRUE(ReadUntil(client, "101", 5s))
+      << "a websocket handshake split across reads was not completed";
+}
+
+TEST_F(TestTCPServer, ARequestBehindWhitespaceIsAnswered)
+{
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+
+  // Whitespace held for a possible handshake must not turn the request behind it
+  // into an HTTP parse once the two reads accumulate
+  const std::string request = "{\r\n\r\n"
+                              "\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"JSONRPC.Ping\"}";
+  ASSERT_EQ(2, send(client, "  ", 2, 0)) << "socket error " << SocketError();
+  WaitForHandshakeBytes(2);
+  ASSERT_EQ(static_cast<int>(request.size()),
+            send(client, request.data(), static_cast<int>(request.size()), 0))
+      << "socket error " << SocketError();
+
+  EXPECT_TRUE(ReadReply(client)) << "a request behind whitespace was not answered";
+}
+
+TEST_F(TestTCPServer, ARequestBehindNonHttpBytesIsAnswered)
+{
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+
+  // Bytes that cannot start a request are passed to the JSON-RPC parser, which
+  // skips them and answers the request behind them
+  const std::string request = R"({"jsonrpc":"2.0","method":"JSONRPC.Ping","id":1})";
+  ASSERT_EQ(1, send(client, "x", 1, 0)) << "socket error " << SocketError();
+  std::this_thread::sleep_for(200ms);
+  ASSERT_EQ(static_cast<int>(request.size()),
+            send(client, request.data(), static_cast<int>(request.size()), 0))
+      << "socket error " << SocketError();
+
+  EXPECT_TRUE(ReadReply(client)) << "a request behind non-HTTP bytes was not answered";
+}
+
+TEST_F(TestTCPServer, ARequestBehindAnUppercasePrefixIsAnswered)
+{
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+
+  // 'X' could still be a method, so it is held until the '{' proves the bytes
+  // are not a request
+  const std::string request = R"({"jsonrpc":"2.0","method":"JSONRPC.Ping","id":1})";
+  ASSERT_EQ(1, send(client, "X", 1, 0)) << "socket error " << SocketError();
+  WaitForHandshakeBytes(1);
+  ASSERT_EQ(static_cast<int>(request.size()),
+            send(client, request.data(), static_cast<int>(request.size()), 0))
+      << "socket error " << SocketError();
+
+  EXPECT_TRUE(ReadReply(client)) << "a request behind an uppercase prefix was not answered";
+}
+
+TEST_F(TestTCPServer, ASpacedRequestBehindAnUppercasePrefixIsAnswered)
+{
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+
+  // The spaced request behind the uppercase byte parses as a complete HTTP
+  // request once a blank line follows it, unless the '{' before the first
+  // space proves the bytes are not one
+  const std::string request =
+      "{\"jsonrpc\": \"2.0\", \"method\": \"JSONRPC.Ping\", \"id\": 1}\r\n\r\n";
+  ASSERT_EQ(1, send(client, "X", 1, 0)) << "socket error " << SocketError();
+  WaitForHandshakeBytes(1);
+  ASSERT_EQ(static_cast<int>(request.size()),
+            send(client, request.data(), static_cast<int>(request.size()), 0))
+      << "socket error " << SocketError();
+
+  EXPECT_TRUE(ReadReply(client)) << "a spaced request behind an uppercase prefix was not answered";
 }
 
 TEST_F(TestTCPServer, APeerThatStopsReadingHoldsUpNoAnnouncement)
