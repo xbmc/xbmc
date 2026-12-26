@@ -14,7 +14,6 @@
 #include "cores/AudioEngine/Interfaces/AE.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
-#include "input/InputManager.h"
 #include "input/mouse/MouseStat.h"
 #include "messaging/ApplicationMessenger.h"
 #include "utils/CharsetConverter.h"
@@ -518,7 +517,15 @@ bool CWinEventsX11::MessagePump()
       // lose mouse coverage
       case LeaveNotify:
       {
-        CServiceBroker::GetInputManager().SetMouseActive(false);
+        // The GL window is a child of this window. Moving into it isn't leaving, and neither
+        // is the end of the implicit grab of a button press inside of Kodi.
+        if (xevent.xcrossing.detail == NotifyInferior)
+          break;
+
+        XBMC_Event newEvent = {};
+        newEvent.type = XBMC_MOUSEAWAY;
+        if (appPort)
+          ret |= appPort->OnEvent(newEvent);
         break;
       }
 
