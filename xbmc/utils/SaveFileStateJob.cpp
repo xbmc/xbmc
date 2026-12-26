@@ -19,6 +19,7 @@
 #include "guilib/GUIWindowManager.h"
 #include "interfaces/AnnouncementManager.h"
 #include "log.h"
+#include "media/ItemCapabilities.h"
 #include "media/MediaType.h"
 #include "music/MusicDatabase.h"
 #include "music/MusicFileItemClassify.h"
@@ -66,19 +67,28 @@ std::string CSaveFileState::ProgressTrackingFileOf(const CFileItem& item)
 
 void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePlayCount)
 {
+  // An item without progress keeps none, as live TV
+  const bool keepsProgress{MEDIA::Can(item, MEDIA::Capability::PROGRESS)};
+  const bool keepsPosition{MEDIA::Can(item, MEDIA::Capability::RESUME)};
+  updatePlayCount = updatePlayCount && keepsProgress;
+
   const std::string progressTrackingFile{ProgressTrackingFileOf(item)};
   if (!progressTrackingFile.empty())
   {
 #ifdef HAS_UPNP
-    // checks if UPnP server of this file is available and supports updating
-    if (URIUtils::IsUPnP(progressTrackingFile)
-        && UPNP::CUPnP::SaveFileState(item, bookmark, updatePlayCount))
+    // checks if UPnP server of this file is available and supports updating. A bookmark equal
+    // to the item's resume point leaves the position out.
+    const CBookmark sentBookmark{keepsPosition || !item.HasVideoInfoTag()
+                                     ? bookmark
+                                     : item.GetVideoInfoTag()->GetResumePoint()};
+    if (URIUtils::IsUPnP(progressTrackingFile) &&
+        UPNP::CUPnP::SaveFileState(item, sentBookmark, updatePlayCount))
     {
       if (auto* gui = CServiceBroker::GetGUI())
       {
         CFileItem updatedItem(item);
         if (updatedItem.HasVideoInfoTag())
-          updatedItem.GetVideoInfoTag()->SetResumePoint(bookmark);
+          updatedItem.GetVideoInfoTag()->SetResumePoint(sentBookmark);
 
         CGUIMessage message(GUI_MSG_NOTIFY_ALL, 0, 0, GUI_MSG_UPDATE_ITEM, 0,
                             std::make_shared<CFileItem>(updatedItem));
@@ -123,7 +133,7 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
         // Whether a resume point was written, so that the item can move to the file below
         bool resumePointWritten{true};
         // No resume & watched status for livetv
-        if (!item.IsLiveTV())
+        if (!item.IsLiveTV() && keepsProgress)
         {
           if (updatePlayCount)
           {
@@ -181,8 +191,9 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
 
           // The item's resume point is that of the file it was played from. A file it moves to
           // below has none of its own yet, and the old file may be deleted with its resume point.
-          if (!item.HasVideoInfoTag() || updateNeeded ||
-              item.GetVideoInfoTag()->GetResumePoint().timeInSeconds != bookmark.timeInSeconds)
+          if (keepsPosition &&
+              (!item.HasVideoInfoTag() || updateNeeded ||
+               item.GetVideoInfoTag()->GetResumePoint().timeInSeconds != bookmark.timeInSeconds))
           {
             videodatabase.BeginTransaction();
             bool success{true};
@@ -221,6 +232,11 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
             updateListing = true;
           }
         }
+
+        // An item that doesn't keep its position takes the resume point it has along
+        if (updateNeeded && !keepsPosition && item.GetVideoInfoTag()->GetResumePoint().IsPartWay())
+          resumePointWritten = videodatabase.AddBookMarkToFile(
+              progressTrackingFile, item.GetVideoInfoTag()->GetResumePoint(), CBookmark::RESUME);
 
         if (item.HasVideoInfoTag() && item.GetVideoInfoTag()->HasStreamDetails() &&
             !item.IsLiveTV())
@@ -334,7 +350,8 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
           updated = true;
         }
 
-        if (MUSIC::IsAudioBook(item) && item.GetEndOffset() > 0) // Audio file with chapters
+        if (keepsPosition && MUSIC::IsAudioBook(item) &&
+            item.GetEndOffset() > 0) // Audio file with chapters
         {
           int bookmarkMs;
           if (bookmark.timeInSeconds > 0.0)
