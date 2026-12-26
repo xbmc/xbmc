@@ -70,6 +70,7 @@
 #include "video/VideoDbPaths.h"
 #include "video/VideoDbUrl.h"
 #include "video/VideoFileItemClassify.h"
+#include "video/VideoInfoScannerStreams.h"
 #include "video/VideoInfoTag.h"
 #include "video/VideoLibraryQueue.h"
 #include "video/VideoManagerTypes.h"
@@ -691,30 +692,6 @@ int CVideoDatabase::AddPath(const std::string& strPath, const std::string &paren
   return -1;
 }
 
-bool CVideoDatabase::GetPathHash(const std::string &path, std::string &hash)
-{
-  try
-  {
-    if (nullptr == m_pDB)
-      return false;
-    if (nullptr == m_pDS)
-      return false;
-
-    std::string strSQL=PrepareSQL("select strHash from path where strPath='%s'", path.c_str());
-    m_pDS->query(strSQL);
-    if (m_pDS->num_rows() == 0)
-      return false;
-    hash = m_pDS->fv("strHash").get_asString();
-    return true;
-  }
-  catch (...)
-  {
-    CLog::LogF(LOGERROR, "({}) failed", path);
-  }
-
-  return false;
-}
-
 bool CVideoDatabase::GetSourcePath(const std::string &path, std::string &sourcePath)
 {
   SScanSettings dummy;
@@ -1302,15 +1279,69 @@ int CVideoDatabase::GetMovieId(const std::string& strFilenameAndPath)
   return -1;
 }
 
+CVideoDatabase::FolderMovies CVideoDatabase::GetFolderMovies(const std::string& folder)
+{
+  FolderMovies movies;
+  movies.folder = folder;
+  try
+  {
+    if (!m_pDB || !m_pDS)
+      return movies;
+
+    m_pDS->query(PrepareSQL("SELECT files.strFileName, videoversion.idMedia FROM files "
+                            "JOIN path ON path.idPath = files.idPath "
+                            "JOIN videoversion ON videoversion.idFile = files.idFile "
+                            "WHERE path.strPath = '%s' AND videoversion.media_type = '%s' "
+                            "AND videoversion.itemType = %i",
+                            folder.c_str(), NameOf(MEDIA::TYPE::MOVIE).c_str(),
+                            VideoAssetType::VERSION));
+    while (!m_pDS->eof())
+    {
+      movies.byFile.try_emplace(m_pDS->fv(0).get_asString(), m_pDS->fv(1).get_asInt());
+      m_pDS->next();
+    }
+    m_pDS->close();
+  }
+  catch (...)
+  {
+    CLog::LogF(LOGERROR, "({}) failed", CURL::GetRedacted(folder));
+  }
+  return movies;
+}
+
+int CVideoDatabase::GetMovieId(const std::string& strFilenameAndPath, const FolderMovies& known)
+{
+  std::string path;
+  std::string file;
+  SplitPath(strFilenameAndPath, path, file);
+  if (path == known.folder)
+  {
+    if (const auto movie{known.byFile.find(file)}; movie != known.byFile.end())
+      return movie->second;
+  }
+  return GetMovieId(strFilenameAndPath);
+}
+
 int CVideoDatabase::GetMovieIdInFolder(const std::string& folder, const std::string& excludedFolder)
 {
+  const std::vector<int> movies{GetMovieIdsInFolder(folder, excludedFolder)};
+  if (movies.size() == 1)
+    return movies.front();
+
+  CLog::LogF(LOGDEBUG, "{} movies found in {}", movies.size(), CURL::GetRedacted(folder));
+  return -1;
+}
+
+std::vector<int> CVideoDatabase::GetMovieIdsInFolder(const std::string& folder,
+                                                     const std::string& excludedFolder)
+{
   if (!m_pDB || !m_pDS)
-    return -1;
+    return {};
 
   std::vector<std::pair<int, std::string>> paths;
   std::vector<std::pair<int, std::string>> excludedPaths;
   if (!GetSubPaths(folder, paths, false) || !GetSubPaths(excludedFolder, excludedPaths, false))
-    return -1;
+    return {};
 
   std::vector<std::string> pathIds;
   for (const auto& [idPath, path] : paths)
@@ -1320,7 +1351,7 @@ int CVideoDatabase::GetMovieIdInFolder(const std::string& folder, const std::str
       pathIds.emplace_back(std::to_string(idPath));
   }
   if (pathIds.empty())
-    return -1;
+    return {};
 
   std::string sql;
   try
@@ -1333,19 +1364,17 @@ int CVideoDatabase::GetMovieIdInFolder(const std::string& folder, const std::str
           StringUtils::Join(pathIds, ",") + ")";
     m_pDS->query(sql);
 
-    int idMovie{-1};
-    if (m_pDS->num_rows() == 1)
-      idMovie = m_pDS->fv(0).get_asInt();
-    else
-      CLog::LogF(LOGDEBUG, "{} movies found in {}", m_pDS->num_rows(), CURL::GetRedacted(folder));
+    std::vector<int> movies;
+    for (; !m_pDS->eof(); m_pDS->next())
+      movies.push_back(m_pDS->fv(0).get_asInt());
     m_pDS->close();
-    return idMovie;
+    return movies;
   }
   catch (...)
   {
     CLog::LogF(LOGERROR, "error during query: {}", sql);
   }
-  return -1;
+  return {};
 }
 
 int CVideoDatabase::GetTvShowId(const std::string& strPath)
@@ -5682,6 +5711,124 @@ bool CVideoDatabase::GetStreamDetails(const std::string& filenameAndPath, CStrea
   return false;
 }
 
+bool CVideoDatabase::GetFilesWithoutStreamDetails(std::vector<KODI::VIDEO::StreamsToRead>& files)
+{
+  try
+  {
+    if (m_pDB == nullptr || m_pDS == nullptr)
+      return false;
+
+    // A file of several episodes comes once for each, one after the other
+    const std::string sql{PrepareSQL(
+        "SELECT files.idFile, path.strPath, files.strFilename, episode.c%02d, episode.c%02d "
+        "FROM files JOIN path ON path.idPath = files.idPath "
+        "LEFT JOIN episode ON episode.idFile = files.idFile "
+        "WHERE NOT EXISTS (SELECT 1 FROM streamdetails WHERE streamdetails.idFile = files.idFile) "
+        "AND (episode.idEpisode IS NOT NULL "
+        "OR EXISTS (SELECT 1 FROM movie WHERE movie.idFile = files.idFile) "
+        "OR EXISTS (SELECT 1 FROM videoversion WHERE videoversion.idFile = files.idFile) "
+        "OR EXISTS (SELECT 1 FROM musicvideo WHERE musicvideo.idFile = files.idFile)) "
+        "ORDER BY path.strPath, files.strFilename, files.idFile",
+        VIDEODB_ID_EPISODE_SEASON, VIDEODB_ID_EPISODE_EPISODE)};
+    if (!m_pDS->query(sql))
+      return false;
+
+    int lastFile{-1};
+    while (!m_pDS->eof())
+    {
+      const int idFile{m_pDS->fv(0).get_asInt()};
+      const bool episode{!m_pDS->fv(3).get_isNull()};
+      const int season{episode ? m_pDS->fv(3).get_asInt() : -1};
+      const int number{episode ? m_pDS->fv(4).get_asInt() : -1};
+      if (idFile != lastFile)
+      {
+        std::string file;
+        ConstructPath(file, m_pDS->fv(1).get_asString(), m_pDS->fv(2).get_asString());
+        files.push_back(
+            {.file = std::move(file), .season = season, .episode = number, .source = {}});
+        lastFile = idFile;
+      }
+      // Its subtitles are those of the last of its episodes, as the scan probing it adds them
+      else if (std::pair{season, number} > std::pair{files.back().season, files.back().episode})
+      {
+        files.back().season = season;
+        files.back().episode = number;
+      }
+      m_pDS->next();
+    }
+    m_pDS->close();
+    return true;
+  }
+  catch (...)
+  {
+    CLog::LogF(LOGERROR, "failed");
+  }
+  return false;
+}
+
+bool CVideoDatabase::SetStreamDetailsForFileIdWithoutAny(const CStreamDetails& details, int idFile)
+{
+  if (idFile < 0 || m_pDB == nullptr || m_pDS == nullptr)
+    return false;
+
+  // SQLite begins the transaction holding its write lock. MySQL locks the file's rows, and the gap
+  // they would be in where it has none, with a locking read, which sees what was committed last.
+  if (!BeginTransaction())
+  {
+    // Begun or not, the transaction is this call's to end
+    RollbackTransaction();
+    return false;
+  }
+  try
+  {
+    // None for a file removed since its id was looked up, as by a clean whose lock this waited for:
+    // SQLite may give its id to the next file added, which would take them for its own
+    std::string sql{PrepareSQL("SELECT idFile FROM files WHERE idFile = %i", idFile)};
+    if (!m_sqlite)
+      sql += " FOR UPDATE";
+    if (!m_pDS->query(sql))
+    {
+      RollbackTransaction();
+      return false;
+    }
+    const bool gone{m_pDS->eof()};
+    m_pDS->close();
+    if (gone)
+    {
+      RollbackTransaction();
+      return false;
+    }
+
+    sql = PrepareSQL("SELECT idFile FROM streamdetails WHERE idFile = %i LIMIT 1", idFile);
+    if (!m_sqlite)
+      sql += " FOR UPDATE";
+    if (!m_pDS->query(sql))
+    {
+      RollbackTransaction();
+      return false;
+    }
+    const bool known{!m_pDS->eof()};
+    m_pDS->close();
+    if (known)
+    {
+      RollbackTransaction();
+      return false;
+    }
+    if (!SetStreamDetailsForFileId(details, idFile))
+    {
+      RollbackTransaction();
+      return false;
+    }
+    return CommitTransaction();
+  }
+  catch (...)
+  {
+    CLog::LogF(LOGERROR, "({}) failed", idFile);
+  }
+  RollbackTransaction();
+  return false;
+}
+
 bool CVideoDatabase::GetStreamDetails(CFileItem& item)
 {
   // Note that this function (possibly) creates VideoInfoTags for items that don't have one yet!
@@ -7287,6 +7434,7 @@ void CVideoDatabase::RemoveContentForPath(const std::string& strPath,
     if (paths.empty())
       return;
 
+    ++m_contentChanges;
     if (progress)
     {
       progress->SetHeading(CVariant{700});
@@ -7355,8 +7503,12 @@ void CVideoDatabase::RemoveContentForPath(const std::string& strPath,
             PrepareSQL("update path set strContent='', strScraper='', "
                        "strHash='',strSettings='',useFolderNames=0,scanRecursive=0 where idPath=%i",
                        pathId));
+        // As each is cleared, so that a scan doesn't add to the source until the last video of it is
+        // removed, and once the last is
+        ++m_contentChanges;
       }
     }
+    ++m_contentChanges;
   }
   catch (...)
   {
@@ -7391,6 +7543,10 @@ void CVideoDatabase::SetScraperForPath(const std::string& filePath, const Scrape
     if (idPath < 0)
       return;
 
+    const bool hadContent{
+        !GetSingleValue(PrepareSQL("SELECT strContent FROM path WHERE idPath=%i", idPath)).empty()};
+    ++m_contentChanges;
+
     // Update
     std::string strSQL;
     if (settings.exclude)
@@ -7417,6 +7573,24 @@ void CVideoDatabase::SetScraperForPath(const std::string& filePath, const Scrape
           scraper->GetPathSettings().c_str(), settings.noupdate, settings.m_allExtAudio, idPath);
     }
     m_pDS->exec(strSQL);
+
+    // A scan's record of the folder holding this one says whether it holds folders to scan, which
+    // one with content set on it is, whatever its name (an extras folder's too). Cleared, so that
+    // the next scan lists that folder and works it out again.
+    std::string parent;
+    if (URIUtils::GetParentPath(filePath, parent) && !parent.empty())
+      ClearPathHash(parent);
+    // One that had no content of its own was scanned, with the folders below it, for that of a
+    // folder above: an extras folder for the extras of a movie. Their records may show them
+    // unchanged to a scan of the new content too, which would then pass them over.
+    if (scraper && !settings.exclude && !hadContent)
+    {
+      std::string path{filePath};
+      URIUtils::AddSlashAtEnd(path);
+      m_pDS->exec(PrepareSQL("UPDATE path SET strHash='' WHERE SUBSTR(strPath,1,%i)='%s'",
+                             static_cast<int>(StringUtils::utf8_strlen(path)), path.c_str()));
+    }
+    ++m_contentChanges;
   }
   catch (...)
   {
@@ -9906,6 +10080,21 @@ ScraperPtr CVideoDatabase::GetScraperForPath(const std::string& strPath,
                                              bool& foundDirectly,
                                              ScraperCache* scraperCache /*= nullptr*/)
 {
+  foundDirectly = false;
+  if (!m_pDB || !m_pDS)
+    return ScraperPtr();
+
+  return GetScraperForPath(
+      strPath, [this](const std::string& path) { return GetPathScanRow(path); }, settings,
+      foundDirectly, scraperCache);
+}
+
+ScraperPtr CVideoDatabase::GetScraperForPath(const std::string& strPath,
+                                             const PathScanRowLookup& lookup,
+                                             SScanSettings& settings,
+                                             bool& foundDirectly,
+                                             ScraperCache* scraperCache)
+{
   // Returns a pair of bool and CScraperPtr.
   // The boolean is true if an addon matching the scraperID exists.
   // If true the CScraper can still be nullptr if the addon isn't a CScraper.
@@ -9942,7 +10131,7 @@ ScraperPtr CVideoDatabase::GetScraperForPath(const std::string& strPath,
   foundDirectly = false;
   try
   {
-    if (strPath.empty() || !m_pDB || !m_pDS)
+    if (strPath.empty())
       return ScraperPtr();
 
     ScraperPtr scraper;
@@ -9956,54 +10145,40 @@ ScraperPtr CVideoDatabase::GetScraperForPath(const std::string& strPath,
       strPath2 = strPath;
 
     std::string strPath1 = URIUtils::GetDirectory(strPath2);
-    int idPath = GetPathId(strPath1);
-
-    if (idPath > -1)
-    {
-      std::string strSQL = PrepareSQL(
-          "SELECT path.strContent, path.strScraper, path.scanRecursive, path.useFolderNames, "
-          "path.strSettings, path.noUpdate, path.exclude, path.allAudio FROM path WHERE idPath=%i",
-          idPath);
-      m_pDS->query( strSQL );
-    }
+    URIUtils::AddSlashAtEnd(strPath1);
+    const std::optional<PathScanRow> row{lookup(strPath1)};
 
     int iFound = 1;
     ContentType content = ContentType::NONE;
-    if (!m_pDS->eof())
+    if (row)
     { // path is stored in db
 
-      settings.m_allExtAudio = m_pDS->fv("path.allAudio").get_asBool();
+      settings.m_allExtAudio = row->allAudio;
 
-      if (m_pDS->fv("path.exclude").get_asBool())
+      if (row->exclude)
       {
         settings.exclude = true;
-        m_pDS->close();
         return ScraperPtr();
       }
       settings.exclude = false;
 
       // try and ascertain scraper for this path
-      std::string strcontent = m_pDS->fv("path.strContent").get_asString();
-      StringUtils::ToLower(strcontent);
-      content = TranslateContent(strcontent);
+      content = TranslateContent(StringUtils::ToLower(row->content));
 
       //FIXME paths stored should not have empty strContent
-      std::string scraperID = m_pDS->fv("path.strScraper").get_asString();
-
-      if (!scraperID.empty())
+      if (!row->scraper.empty())
       {
         bool found = false;
-        std::tie(found, scraper) =
-            getScraper(content, scraperID, m_pDS->fv("path.strSettings").get_asString());
+        std::tie(found, scraper) = getScraper(content, row->scraper, row->settings);
 
         if (found && !scraper)
           return ScraperPtr();
 
         if (scraper)
         {
-          settings.parent_name = m_pDS->fv("path.useFolderNames").get_asBool();
-          settings.recurse = m_pDS->fv("path.scanRecursive").get_asInt();
-          settings.noupdate = m_pDS->fv("path.noUpdate").get_asBool();
+          settings.parent_name = row->useFolderNames;
+          settings.recurse = row->scanRecursive;
+          settings.noupdate = row->noUpdate;
         }
       }
     }
@@ -10016,40 +10191,26 @@ ScraperPtr CVideoDatabase::GetScraperForPath(const std::string& strPath,
       {
         iFound++;
 
-        std::string strSQL =
-            PrepareSQL("SELECT path.strContent, path.strScraper, path.scanRecursive, "
-                       "path.useFolderNames, path.strSettings, path.noUpdate, path.exclude, "
-                       "path.allAudio FROM path WHERE strPath='%s'",
-                       strParent.c_str());
-        m_pDS->query(strSQL);
-
-        ContentType content2 = ContentType::NONE;
-        if (!m_pDS->eof())
+        if (const std::optional<PathScanRow> parent{lookup(strParent)}; parent)
         {
-          settings.m_allExtAudio = m_pDS->fv("path.allAudio").get_asBool();
-          std::string strcontent = m_pDS->fv("path.strContent").get_asString();
-          StringUtils::ToLower(strcontent);
-          if (m_pDS->fv("path.exclude").get_asBool())
+          settings.m_allExtAudio = parent->allAudio;
+          if (parent->exclude)
           {
             settings.exclude = true;
             scraper.reset();
-            m_pDS->close();
             break;
           }
 
-          content2 = TranslateContent(strcontent);
-
+          const ContentType content2{TranslateContent(StringUtils::ToLower(parent->content))};
           if (content2 != ContentType::NONE)
           {
             bool found = false;
-            std::tie(found, scraper) =
-                getScraper(content2, m_pDS->fv("path.strScraper").get_asString(),
-                           m_pDS->fv("path.strSettings").get_asString());
+            std::tie(found, scraper) = getScraper(content2, parent->scraper, parent->settings);
             if (found)
             {
-              settings.parent_name = m_pDS->fv("path.useFolderNames").get_asBool();
-              settings.recurse = m_pDS->fv("path.scanRecursive").get_asInt();
-              settings.noupdate = m_pDS->fv("path.noUpdate").get_asBool();
+              settings.parent_name = parent->useFolderNames;
+              settings.recurse = parent->scanRecursive;
+              settings.noupdate = parent->noUpdate;
               settings.exclude = false;
             }
             // The first folder up with content decides, as the path's own row does. Without its
@@ -10060,7 +10221,6 @@ ScraperPtr CVideoDatabase::GetScraperForPath(const std::string& strPath,
         strPath1 = strParent;
       }
     }
-    m_pDS->close();
 
     if (!scraper || scraper->Content() == ContentType::NONE)
       return ScraperPtr();
@@ -10095,6 +10255,67 @@ ScraperPtr CVideoDatabase::GetScraperForPath(const std::string& strPath,
     CLog::LogF(LOGERROR, "failed");
   }
   return ScraperPtr();
+}
+
+std::vector<CVideoDatabase::PathScanRow> CVideoDatabase::QueryPathScanRows(const std::string& where)
+{
+  std::vector<PathScanRow> rows;
+  m_pDS->query("SELECT idPath, strPath, strContent, strScraper, strSettings, scanRecursive, "
+               "useFolderNames, noUpdate, exclude, allAudio, strHash FROM path WHERE " +
+               where);
+  while (!m_pDS->eof())
+  {
+    rows.push_back({.idPath = m_pDS->fv(0).get_asInt(),
+                    .path = m_pDS->fv(1).get_asString(),
+                    .content = m_pDS->fv(2).get_asString(),
+                    .scraper = m_pDS->fv(3).get_asString(),
+                    .settings = m_pDS->fv(4).get_asString(),
+                    .scanRecursive = m_pDS->fv(5).get_asInt(),
+                    .useFolderNames = m_pDS->fv(6).get_asBool(),
+                    .noUpdate = m_pDS->fv(7).get_asBool(),
+                    .exclude = m_pDS->fv(8).get_asBool(),
+                    .allAudio = m_pDS->fv(9).get_asBool(),
+                    .hash = m_pDS->fv(10).get_asString()});
+    m_pDS->next();
+  }
+  m_pDS->close();
+  return rows;
+}
+
+std::optional<CVideoDatabase::PathScanRow> CVideoDatabase::GetPathScanRow(const std::string& path)
+{
+  if (!m_pDB || !m_pDS)
+    return std::nullopt;
+
+  // Not caught here: a row that couldn't be read isn't a path without one, which
+  // GetScraperForPath() would look past to the folders above it
+  std::vector<PathScanRow> rows{QueryPathScanRows(PrepareSQL("strPath='%s'", path.c_str()))};
+  if (rows.empty())
+    return std::nullopt;
+  return std::move(rows.front());
+}
+
+bool CVideoDatabase::GetPathScanRows(const std::string& basepath, std::vector<PathScanRow>& rows)
+{
+  try
+  {
+    if (!m_pDB || !m_pDS)
+      return false;
+
+    std::string path(basepath);
+    URIUtils::AddSlashAtEnd(path);
+
+    // As GetSubPaths() finds them, so that both backends give the same rows
+    rows = QueryPathScanRows(PrepareSQL("SUBSTR(strPath,1,%i)='%s'",
+                                        static_cast<int>(StringUtils::utf8_strlen(path)),
+                                        path.c_str()));
+    return true;
+  }
+  catch (...)
+  {
+    CLog::LogF(LOGERROR, "failed for {}", CURL::GetRedacted(basepath));
+  }
+  return false;
 }
 
 bool CVideoDatabase::GetUseAllExternalAudioForVideo(const std::string& videoPath)
@@ -11277,7 +11498,8 @@ void CVideoDatabase::GetMovieExtrasByName(const std::string& name, CFileItemList
 
 void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
                                    const std::set<int>& paths,
-                                   bool showProgress)
+                                   bool showProgress,
+                                   const std::atomic<bool>* stop /* = nullptr */)
 {
   CGUIDialogProgress* progress = nullptr;
   try
@@ -11287,6 +11509,9 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
     if (nullptr == m_pDS)
       return;
     if (nullptr == m_pDS2)
+      return;
+
+    if (stop && *stop)
       return;
 
     auto start = std::chrono::steady_clock::now();
@@ -11413,6 +11638,17 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
         }
         if (del)
           filesToTestForDelete += m_pDS2->fv("files.idFile").get_asString() + ",";
+
+        if (stop && *stop)
+        {
+          if (progress)
+            progress->Close();
+          m_pDS2->close();
+          RollbackTransaction();
+          CServiceBroker::GetAnnouncementManager()->Announce(
+              ANNOUNCEMENT::VideoLibraryEvent{ANNOUNCEMENT::EVENT::LIBRARY::CleanFinished{}});
+          return;
+        }
 
         if (!handle && progress)
         {
@@ -11732,7 +11968,8 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
       m_pDS2->query(sql);
       std::string strIds;
       std::map<std::string, bool> sourcesReachable;
-      while (!m_pDS2->eof())
+      // A stop is rolled back before the commit, so the folders left aren't looked at
+      while (!m_pDS2->eof() && !(stop && *stop))
       {
         auto pathsDeleteDecision = pathsDeleteDecisions.find(m_pDS2->fv(0).get_asInt());
         // Check if we have a decision for the parent path
@@ -11832,6 +12069,8 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
         std::map<int, int> linkCount; // idShow -> number of links
         for (const auto& link : showLinks)
         {
+          if (stop && *stop)
+            break;
           bool isSource;
           if (URIUtils::IsPlugin(link.path) || URIUtils::IsOnDVD(link.path))
             continue;
@@ -11979,6 +12218,15 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
                              "AND id NOT IN (SELECT idType FROM videoversion)",
                              VideoAssetType::EXTRA, VideoAssetTypeOwner::SYSTEM));
 
+      if (stop && *stop)
+      {
+        if (progress)
+          progress->Close();
+        RollbackTransaction();
+        CServiceBroker::GetAnnouncementManager()->Announce(
+            ANNOUNCEMENT::VideoLibraryEvent{ANNOUNCEMENT::EVENT::LIBRARY::CleanFinished{}});
+        return;
+      }
       CommitTransaction();
 
       if (handle)
@@ -14193,9 +14441,9 @@ bool CVideoDatabase::SetVideoUserRating(int dbId, int rating, MEDIA::TYPE mediaT
   return false;
 }
 
-void CVideoDatabase::PrepareDateAdded(const std::string& fileAndPath)
+void CVideoDatabase::PrepareDateAdded(const std::string& fileAndPath, const CDateTime& dateAdded)
 {
-  m_preparedDatesAdded.insert_or_assign(fileAndPath, GetDateAdded(fileAndPath));
+  m_preparedDatesAdded.insert_or_assign(fileAndPath, dateAdded);
 }
 
 void CVideoDatabase::ForgetPreparedDatesAdded()
@@ -14203,11 +14451,20 @@ void CVideoDatabase::ForgetPreparedDatesAdded()
   m_preparedDatesAdded.clear();
 }
 
+CDateTime CVideoDatabase::ReadDateAdded(const std::string& fileAndPath)
+{
+  const int setting{
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_iVideoLibraryDateAdded};
+  if (URIUtils::IsPlugin(fileAndPath) || (setting != 1 && setting != 2))
+    return {};
+  return CFileUtils::GetModificationDate(fileAndPath, setting == 2);
+}
+
 CDateTime CVideoDatabase::DateAddedOf(const std::string& path, const CDateTime& dateAdded) const
 {
   if (const auto prepared{m_preparedDatesAdded.find(path)};
       !dateAdded.IsValid() && prepared != m_preparedDatesAdded.end())
-    return prepared->second;
+    return prepared->second.IsValid() ? prepared->second : CDateTime::GetCurrentDateTime();
   return GetDateAdded(path, dateAdded);
 }
 
