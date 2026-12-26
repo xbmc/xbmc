@@ -9,8 +9,10 @@
 #include "cores/AudioEngine/Utils/PackerMAT.h"
 #include "utils/Crc32.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -75,4 +77,36 @@ TEST(TestPackerMAT, PackTrueHD)
   EXPECT_EQ(frames, 2u);
   EXPECT_EQ(bytes, 122880u);
   EXPECT_EQ(static_cast<uint32_t>(crc), 3000242471u);
+}
+
+TEST(TestPackerMAT, PooledGetOutputFrameMatchesUnpooledOutput)
+{
+  constexpr uint16_t FIRST_OUTPUT_TIMING = 0x0100;
+  constexpr uint16_t BRANCH_OUTPUT_TIMING =
+      FIRST_OUTPUT_TIMING + 16 * FRAME_SAMPLES + 3 * FRAME_SAMPLES;
+
+  CPackerMAT pooled;
+  CPackerMAT unpooled;
+  unsigned int frames{0};
+  std::vector<uint8_t> output;
+
+  for (uint16_t i = 0; i < 180; ++i)
+  {
+    const bool majorSync{i == 0 || i == 16};
+    const auto frame{MakeFrame(i * FRAME_SAMPLES, majorSync,
+                               i == 0 ? FIRST_OUTPUT_TIMING : BRANCH_OUTPUT_TIMING)};
+    pooled.PackTrueHD(frame.data(), FRAME_SIZE);
+    unpooled.PackTrueHD(frame.data(), FRAME_SIZE);
+
+    while (pooled.GetOutputFrame(output))
+    {
+      ++frames;
+      ASSERT_EQ(output, unpooled.GetOutputFrame());
+      // Dirty the recycled buffer before handing it back to verify padding/header zeroing
+      std::fill(output.begin(), output.end(), uint8_t{0xAA});
+    }
+  }
+
+  // The fourth frame is the first one built in a recycled buffer
+  EXPECT_GE(frames, 4u);
 }

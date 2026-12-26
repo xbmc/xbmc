@@ -204,11 +204,9 @@ bool CDVDAudioCodecPassthrough::AddData(const DemuxPacket &packet)
     }
     else // IEC
     {
-      if (m_packerMAT->PackTrueHD(m_buffer, m_dataSize))
-      {
-        m_trueHDBuffer = m_packerMAT->GetOutputFrame();
+      if (m_packerMAT->PackTrueHD(m_buffer, m_dataSize) &&
+          m_packerMAT->GetOutputFrame(m_trueHDBuffer))
         m_dataSize = TRUEHD_BUF_SIZE;
-      }
       else
         m_dataSize = 0;
     }
