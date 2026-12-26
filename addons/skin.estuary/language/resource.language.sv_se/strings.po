@@ -5,9 +5,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: KODI Main\n"
-"Report-Msgid-Bugs-To: https://github.com/xbmc/xbmc/issues/\n"
+"Report-Msgid-Bugs-To: translations@kodi.tv\n"
 "POT-Creation-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"PO-Revision-Date: 2026-11-02 22:25+0000\n"
+"PO-Revision-Date: 2026-12-26 13:46+0000\n"
 "Last-Translator: Daniel Nylander <daniel@danielnylander.se>\n"
 "Language-Team: Swedish <https://kodi.weblate.cloud/projects/kodi-add-ons-skins/skin-estuary/sv_se/>\n"
 "Language: sv_se\n"
@@ -15,11 +15,11 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.11\n"
+"X-Generator: Weblate 2026.12.2\n"
 
 msgctxt "Addon Summary"
 msgid "Estuary skin by phil65. (Kodi's default skin)"
-msgstr "Estuary, ett skal av phil65. (Kodi's standardskal)"
+msgstr "Estuary-skalet av phil65. (Kodis standardskal)"
 
 msgctxt "Addon Description"
 msgid "Estuary is the default skin for Kodi 17.0 and above. It attempts to be easy for first time Kodi users to understand and use."
@@ -716,11 +716,11 @@ msgstr "Välj paket för väderikoner"
 
 msgctxt "#31178"
 msgid "In cinemas (Skin Info Service)"
-msgstr ""
+msgstr "På bio (Skin Info Service)"
 
 msgctxt "#31179"
 msgid "Next aired (Skin Info Service)"
-msgstr ""
+msgstr "Nästa avsnitt (Skin Info Service)"
 
 # empty strings from id 31177 to 31596
 #. Button to select Player Process Info window
@@ -822,7 +822,7 @@ msgstr "Undertextspråk"
 #. Label shown while playback waits for the audio device to lock on to a new audio format
 msgctxt "#31616"
 msgid "Waiting for audio"
-msgstr ""
+msgstr "Väntar på ljud"
 
 #~ msgctxt "#31025"
 #~ msgid "No favourites found. You can add any item from media views to this list by using the context menu."
