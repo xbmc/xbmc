@@ -540,21 +540,22 @@ bool CBlurayDirectory::GetPlaylistsInformation(const CURL& url,
 
       ProcessPlaylist(playlists, titleInfo, clips);
 
-      CLog::LogF(LOGDEBUG, "Playlist {}, Duration {}, Langs {}, Subs {}, Clips {} ", playlist,
-                 title->GetVideoInfoTag()->GetDuration(), titleInfo.languages,
+      CLog::LogF(LOGDEBUG,
+                 "Playlist {}, Duration {}, Langs {}, Subs {}, Clips {}, Continuous joins {}",
+                 playlist, title->GetVideoInfoTag()->GetDuration(), titleInfo.languages,
                  fmt::join(titleInfo.pgStreams |
                                std::views::transform([](const auto& stream)
                                                      { return stream.language.AsBcp47(); }),
                            ","),
-                 fmt::join(titleInfo.clips, ","));
+                 fmt::join(titleInfo.clips, ","), titleInfo.continuousJoins);
     }
 
     // List clip info (automatically sorted as map)
     for (const auto& c : clips)
     {
       const auto& [clip, clipInformation] = c;
-      CLog::LogF(LOGDEBUG, "Clip {:d} duration {:d} - playlists {}", clip,
-                 clipInformation.duration.count() / 1000,
+      CLog::LogF(LOGDEBUG, "Clip {:d} duration {:.3f} - playlists {}", clip,
+                 std::chrono::duration<double>(clipInformation.duration).count(),
                  fmt::join(clipInformation.playlists, ","));
     }
 
