@@ -149,6 +149,7 @@ bool CVideoPlayerVideo::OpenStream(CDVDStreamInfo hint)
   else
   {
     m_processInfo.ResetVideoCodecInfo();
+    m_lastStereoMode.clear();
     hint.codecOptions |= CODEC_ALLOW_FALLBACK;
 
     std::unique_ptr<CDVDVideoCodec> codec = CDVDFactoryCodec::CreateVideoCodec(hint, m_processInfo);
@@ -377,7 +378,7 @@ void CVideoPlayerVideo::Process()
       if (m_outputSate == OUTPUT_AGAIN &&
           m_picture.videoBuffer)
       {
-        m_outputSate = OutputPicture(&m_picture);
+        m_outputSate = OutputPicture(&m_picture, m_processInfo.GetVideoSettings());
         if (m_outputSate == OUTPUT_AGAIN)
         {
           onlyPrioMsgs = true;
@@ -421,7 +422,7 @@ void CVideoPlayerVideo::Process()
       if (m_picture.videoBuffer)
       {
         m_picture.pts = pts;
-        m_outputSate = OutputPicture(&m_picture);
+        m_outputSate = OutputPicture(&m_picture, m_processInfo.GetVideoSettings());
         pts += frametime;
       }
 
@@ -691,7 +692,7 @@ void CVideoPlayerVideo::Process()
 void CVideoPlayerVideo::UpdatePlayerInfo()
 {
   m_processInfo.SetVideoLiveBitRate(GetVideoBitrate());
-  m_processInfo.SetVideoQueueLevel(std::min(99, m_messageQueue.GetLevel()));
+  m_processInfo.SetVideoQueueLevel(std::min(99, m_processInfo.GetLevelVQ()));
   m_processInfo.SetVideoQueueDataLevel(std::min(99, m_messageQueue.GetLevel(true)));
 }
 
@@ -789,10 +790,11 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
       }
     }
 
+    const CVideoSettings videoSettings = m_processInfo.GetVideoSettings();
+
     // set stereo mode if not set by decoder
     if (m_picture.stereoMode.empty())
     {
-      const CVideoSettings videoSettings = m_processInfo.GetVideoSettings();
       std::string stereoMode;
       switch (static_cast<RenderStereoMode>(videoSettings.m_StereoMode))
       {
@@ -855,7 +857,7 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
     if (m_speed != 0)
       pts += m_picture.iDuration * m_speed / abs(m_speed);
 
-    m_outputSate = OutputPicture(&m_picture);
+    m_outputSate = OutputPicture(&m_picture, videoSettings);
 
     if (m_outputSate == OUTPUT_AGAIN)
     {
@@ -914,54 +916,44 @@ void CVideoPlayerVideo::Flush(bool sync)
 
 void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource, double pts)
 {
+  const double subtitlePts = pts - m_iSubtitleDelay;
+  std::unique_lock lock(*m_pOverlayContainer);
+
   // remove any overlays that are out of time
   if (m_syncState == IDVDStreamPlayer::SYNC_INSYNC)
-    m_pOverlayContainer->CleanUp(pts - m_iSubtitleDelay);
+    m_pOverlayContainer->CleanUp(subtitlePts);
 
-  VecOverlays overlays;
-
+  // Check all overlays and render those that should be rendered, based on time and forced
+  // Both forced and subs should check timing
+  for (const auto& pOverlay : *m_pOverlayContainer->GetOverlays())
   {
-    std::unique_lock lock(*m_pOverlayContainer);
+    if (!pOverlay->bForced && !m_bRenderSubs)
+      continue;
 
-    VecOverlays* pVecOverlays = m_pOverlayContainer->GetOverlays();
-    auto it = pVecOverlays->begin();
-
-    //Check all overlays and render those that should be rendered, based on time and forced
-    //Both forced and subs should check timing
-    while (it != pVecOverlays->end())
+    const double overlayPts = pOverlay->bForced ? pts : subtitlePts;
+    if (pOverlay->iPTSStartTime <= overlayPts &&
+        (pOverlay->iPTSStopTime > overlayPts || pOverlay->iPTSStopTime == 0))
     {
-      std::shared_ptr<CDVDOverlay>& pOverlay = *it++;
-      if(!pOverlay->bForced && !m_bRenderSubs)
-        continue;
-
-      double pts2 = pOverlay->bForced ? pts : pts - m_iSubtitleDelay;
-
-      if((pOverlay->iPTSStartTime <= pts2 && (pOverlay->iPTSStopTime > pts2 || pOverlay->iPTSStopTime == 0LL)))
+      if (pOverlay->IsOverlayType(DVDOVERLAY_TYPE_GROUP))
       {
-        if(pOverlay->IsOverlayType(DVDOVERLAY_TYPE_GROUP))
-          overlays.insert(overlays.end(),
-                          static_cast<CDVDOverlayGroup&>(*pOverlay).m_overlays.begin(),
-                          static_cast<CDVDOverlayGroup&>(*pOverlay).m_overlays.end());
-        else
-          overlays.push_back(pOverlay);
+        for (const auto& child : static_cast<const CDVDOverlayGroup&>(*pOverlay).m_overlays)
+          m_renderManager.AddOverlay(child, child->bForced ? pts : subtitlePts);
       }
-    }
-
-    for(it = overlays.begin(); it != overlays.end(); ++it)
-    {
-      double pts2 = (*it)->bForced ? pts : pts - m_iSubtitleDelay;
-      m_renderManager.AddOverlay(*it, pts2);
+      else
+        m_renderManager.AddOverlay(pOverlay, overlayPts);
     }
   }
 }
 
-CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(VideoPicture* pPicture)
+CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(
+    VideoPicture* pPicture, const CVideoSettings& videoSettings)
 {
   m_bAbortOutput = false;
 
-  if (m_processInfo.GetVideoStereoMode() != pPicture->stereoMode)
+  if (m_lastStereoMode != pPicture->stereoMode)
   {
-    m_processInfo.SetVideoStereoMode(pPicture->stereoMode);
+    m_lastStereoMode = pPicture->stereoMode;
+    m_processInfo.SetVideoStereoMode(m_lastStereoMode);
     // signal about changes in video parameters
     m_messageParent.Put(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_AVCHANGE));
   }
@@ -975,7 +967,6 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(VideoPicture* p
       config_framerate = 59.94;
   }
 
-  const CVideoSettings videoSettings = m_processInfo.GetVideoSettings();
   int sorient = videoSettings.m_Orientation;
   int orientation = sorient != 0 ? (sorient + m_hints.orientation) % 360
                                  : m_hints.orientation;
