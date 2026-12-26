@@ -73,6 +73,13 @@ CWebSocket* CWebSocketManager::Handle(const char* data, unsigned int length, std
   if (websocket->Handshake(data, length, response))
     return websocket;
 
+  if (response.empty())
+  {
+    CHttpResponse httpResponse(HTTP::Get, HTTP::BadRequest, HTTP::Version1_1);
+    httpResponse.AddHeader("Content-Length", "0");
+    response = httpResponse.Create();
+  }
+
   delete websocket;
   return NULL;
 }
