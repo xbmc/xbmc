@@ -279,6 +279,23 @@ extern "C"
     bool supports_poweroff; /*!< @brief whether the joystick supports being powered off */
   } ATTR_PACKED JOYSTICK_INFO;
 
+  /*! A complete physical input report. Kodi owns the buffers and sets their counts from
+   * JOYSTICK_INFO. Keep the pointers and counts intact and fill all elements
+   * in driver index order. Buttons are 0 or 1 and axes range from -1 to 1.
+   * timestamp_us is the Unix time of acquisition in microseconds, or zero
+   * if the device has supplied no new report.
+   */
+  typedef struct JOYSTICK_INPUT_REPORT
+  {
+    int64_t timestamp_us;
+    unsigned int button_count;
+    uint8_t* buttons;
+    unsigned int hat_count;
+    JOYSTICK_STATE_HAT* hats;
+    unsigned int axis_count;
+    JOYSTICK_STATE_AXIS* axes;
+  } JOYSTICK_INPUT_REPORT;
+
   //============================================================================
   /// @defgroup cpp_kodi_addon_peripheral_Defs_Joystick_JOYSTICK_BATTERY_STATE enum JOYSTICK_BATTERY_STATE
   /// @ingroup cpp_kodi_addon_peripheral_Defs_Joystick
@@ -800,6 +817,11 @@ extern "C"
     (const struct AddonInstance_Peripheral* addonInstance,
      unsigned int index,
      struct JOYSTICK_BATTERY* battery);
+
+    PERIPHERAL_ERROR(__cdecl* get_joystick_input_report)
+    (const struct AddonInstance_Peripheral* addonInstance,
+     unsigned int index,
+     struct JOYSTICK_INPUT_REPORT* report);
     ///}
   } KodiToAddonFuncTable_Peripheral;
 

@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "AddonJoystickInputReport.h"
 #include "addons/binary-addons/AddonInstanceHandler.h"
 #include "addons/kodi-dev-kit/include/kodi/addon-instance/Peripheral.h"
 #include "input/joysticks/JoystickTypes.h"
@@ -114,6 +115,7 @@ private:
    * Must be called with m_dllSection held.
    */
   void UpdateBatteries();
+  void SendInputReport(unsigned int index, CPeripheralJoystick& joystick);
 
   // Binary add-on callbacks
   void TriggerDeviceScan();
@@ -177,6 +179,8 @@ private:
 
   /* @brief Map of peripherals belonging to the add-on */
   std::map<unsigned int, PeripheralPtr> m_peripherals;
+
+  CAddonJoystickInputReport m_inputReport;
 
   /* @brief Button map observers */
   std::vector<std::pair<CPeripheral*, KODI::JOYSTICK::IButtonMap*>> m_buttonMaps;

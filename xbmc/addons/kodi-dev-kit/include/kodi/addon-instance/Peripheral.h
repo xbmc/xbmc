@@ -560,6 +560,21 @@ public:
   }
   //----------------------------------------------------------------------------
 
+  //============================================================================
+  /// @brief Read the newest complete hardware report received since the last poll.
+  /// @param[in] index The joystick's driver index
+  /// @param[in,out] report Fill Kodi's buffers and set the acquisition timestamp,
+  /// including when a held control has the same value in consecutive reports.
+  /// Leave the timestamp at zero when there is no new report.
+  /// @return PERIPHERAL_NO_ERROR on a successful poll, PERIPHERAL_ERROR_NOT_IMPLEMENTED
+  /// for an unsupported device, or an error if the read failed.
+  ///
+  virtual PERIPHERAL_ERROR GetJoystickInputReport(unsigned int index, JOYSTICK_INPUT_REPORT& report)
+  {
+    return PERIPHERAL_ERROR_NOT_IMPLEMENTED;
+  }
+  //----------------------------------------------------------------------------
+
   ///@}
 
   //============================================================================
@@ -678,6 +693,8 @@ private:
     // An older Kodi's table ends before this entry
     if (IsInstanceAPIVersionAtLeast(3, 1, 0))
       instance->peripheral->toAddon->get_joystick_battery = ADDON_GetJoystickBattery;
+    if (IsInstanceAPIVersionAtLeast(3, 2, 0))
+      instance->peripheral->toAddon->get_joystick_input_report = ADDON_GetJoystickInputReport;
 
     m_instanceData = instance->peripheral;
     m_instanceData->toAddon->addonInstance = this;
@@ -982,6 +999,18 @@ private:
 
     return static_cast<CInstancePeripheral*>(addonInstance->toAddon->addonInstance)
         ->GetJoystickBattery(index, *battery);
+  }
+
+  inline static PERIPHERAL_ERROR ADDON_GetJoystickInputReport(
+      const AddonInstance_Peripheral* addonInstance,
+      unsigned int index,
+      JOYSTICK_INPUT_REPORT* report)
+  {
+    if (!addonInstance || !report)
+      return PERIPHERAL_ERROR_INVALID_PARAMETERS;
+
+    return static_cast<CInstancePeripheral*>(addonInstance->toAddon->addonInstance)
+        ->GetJoystickInputReport(index, *report);
   }
 
   AddonInstance_Peripheral* m_instanceData;
