@@ -342,6 +342,15 @@ extern "C"
   ///
 #define PVR_STREAM_PROPERTY_LIVEPLAYBACKASEPG "liveplaybackasepg"
 
+  /// @brief The URL of an XML AIT (ETSI TS 102 809, clause 5.4) that signals the
+  /// HbbTV applications of a channel.
+  ///
+  /// The applications are linked to the channel as a DVB-I service list links them to
+  /// a service (ETSI TS 103 770, clause 5.2.3), and Kodi treats them as if the channel's
+  /// stream carried the same table. Only for channels.
+  ///
+#define PVR_STREAM_PROPERTY_AITURL "aiturl"
+
   /// @brief Special value for @ref PVR_STREAM_PROPERTY_INPUTSTREAM to use
   /// ffmpeg to directly play a stream URL.
 #define PVR_STREAM_PROPERTY_VALUE_INPUTSTREAMFFMPEG STREAM_PROPERTY_VALUE_INPUTSTREAMFFMPEG
