@@ -23,6 +23,7 @@ set(SOURCES TestFFmpegImage.cpp
             TestGUIWindowOnAction.cpp
             TestGUIWindowOnMessage.cpp
             TestSkinMapManager.cpp
+            TestGUISliderControl.cpp
 )
 
 core_add_test_library(guilib_test)
