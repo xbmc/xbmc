@@ -2510,7 +2510,8 @@ ExternalStreamInfo CUtil::GetExternalStreamDetailsFromFilename(
         continue;
       }
 
-      if (!languageFound)
+      // "sdh" in a filename means subtitles for the deaf and hard of hearing, not Southern Kurdish
+      if (!languageFound && !StringUtils::EqualsNoCase(*it, "sdh"))
       {
         if (const auto tag = KODI::LANGUAGE::CLanguageTag::TryParse(*it); tag.has_value())
         {
