@@ -15,6 +15,7 @@
 
 #include <initializer_list>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -175,4 +176,67 @@ TEST_F(TestAdvancedSettingsNetwork, LoadingAgainWithoutItResetsSmbMaxConnections
   ASSERT_TRUE(m_settings.Load(*CServiceBroker::GetSettingsComponent()->GetProfileManager()));
 
   EXPECT_EQ(4u, m_settings.m_smbMaxConnections);
+}
+
+namespace
+{
+class TestAdvancedSettingsDatabase : public TestAdvancedSettingsMetadataSources
+{
+};
+} // namespace
+
+TEST_F(TestAdvancedSettingsDatabase, VerifyCertIsLeftToTheClientLibraryWithoutASetting)
+{
+  Load({"<advancedsettings><videodatabase><type>mysql</type></videodatabase></advancedsettings>"});
+  EXPECT_EQ("mysql", m_settings.m_databaseVideo.type);
+  EXPECT_EQ(std::nullopt, m_settings.m_databaseVideo.verifycert);
+}
+
+TEST_F(TestAdvancedSettingsDatabase, VerifyCertIsReadPerDatabase)
+{
+  Load({"<advancedsettings><videodatabase><verifycert>false</verifycert></videodatabase>"
+        "<musicdatabase><verifycert>true</verifycert></musicdatabase></advancedsettings>"});
+  EXPECT_EQ(false, m_settings.m_databaseVideo.verifycert);
+  EXPECT_EQ(true, m_settings.m_databaseMusic.verifycert);
+  EXPECT_EQ(std::nullopt, m_settings.m_databaseTV.verifycert);
+}
+
+TEST_F(TestAdvancedSettingsDatabase, VerifyCertTakesOneAndZero)
+{
+  Load({"<advancedsettings><videodatabase><verifycert>1</verifycert></videodatabase>"
+        "<musicdatabase><verifycert>0</verifycert></musicdatabase></advancedsettings>"});
+  EXPECT_EQ(true, m_settings.m_databaseVideo.verifycert);
+  EXPECT_EQ(false, m_settings.m_databaseMusic.verifycert);
+}
+
+// As on a switch to a profile whose file doesn't set it
+TEST_F(TestAdvancedSettingsDatabase, LoadingAgainWithoutItResetsVerifyCert)
+{
+  Load({"<advancedsettings><videodatabase><verifycert>false</verifycert></videodatabase>"
+        "<musicdatabase><verifycert>false</verifycert></musicdatabase>"
+        "<tvdatabase><verifycert>false</verifycert></tvdatabase>"
+        "<epgdatabase><verifycert>false</verifycert></epgdatabase></advancedsettings>"});
+  ASSERT_EQ(false, m_settings.m_databaseTV.verifycert);
+  ASSERT_EQ(false, m_settings.m_databaseEpg.verifycert);
+
+  XFILE::CFile file;
+  const std::string xml{"<advancedsettings></advancedsettings>"};
+  ASSERT_TRUE(file.OpenForWrite(XBMC_TEMPFILEPATH(m_files.back()), true));
+  ASSERT_EQ(static_cast<ssize_t>(xml.size()), file.Write(xml.data(), xml.size()));
+  file.Close();
+  m_settings.OnSettingsUnloaded();
+  ASSERT_TRUE(m_settings.Load(*CServiceBroker::GetSettingsComponent()->GetProfileManager()));
+
+  EXPECT_EQ(std::nullopt, m_settings.m_databaseVideo.verifycert);
+  EXPECT_EQ(std::nullopt, m_settings.m_databaseMusic.verifycert);
+  EXPECT_EQ(std::nullopt, m_settings.m_databaseTV.verifycert);
+  EXPECT_EQ(std::nullopt, m_settings.m_databaseEpg.verifycert);
+}
+
+// Certificates stay checked where they were, whatever a typo was meant to say
+TEST_F(TestAdvancedSettingsDatabase, AVerifyCertThatIsntABooleanDoesntTurnItOff)
+{
+  Load({"<advancedsettings><videodatabase><verifycert>typo</verifycert></videodatabase>"
+        "</advancedsettings>"});
+  EXPECT_EQ(std::nullopt, m_settings.m_databaseVideo.verifycert);
 }

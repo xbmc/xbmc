@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -54,6 +55,7 @@ public:
     ca.clear();
     capath.clear();
     ciphers.clear();
+    verifycert.reset();
     connecttimeout = DEFAULT_CONNECT_TIMEOUT;
     compression = false;
   };
@@ -68,6 +70,12 @@ public:
   std::string ca;
   std::string capath;
   std::string ciphers;
+  //! Whether to check that the server's certificate is its own. Without a value the client library
+  //! decides; MariaDB's does from 3.4 on, unless a distribution changed that, and then also refuses
+  //! a server without TLS. With false, any server is accepted, except that 3.3 still checks against
+  //! a CA that is set, and the connection is encrypted only if that server offers it: nothing shows
+  //! that it is the right one, or that nobody in between reads along. MariaDB's library only.
+  std::optional<bool> verifycert;
   unsigned int connecttimeout{DEFAULT_CONNECT_TIMEOUT};
   bool compression;
 };
