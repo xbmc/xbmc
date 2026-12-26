@@ -29,6 +29,7 @@
 #include "settings/SettingsComponent.h"
 #include "settings/VideoVersionsSettings.h"
 #include "utils/FileExtensionProvider.h"
+#include "utils/ItemProperties.h"
 #include "utils/RegExp.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
@@ -249,12 +250,20 @@ void CGUIDialogVideoManagerVersions::SetDefaultVideoVersion(const CFileItem& ver
   // set the specified video version as default
   m_database.SetDefaultVideoVersion(itemType, dbId, version.GetVideoInfoTag()->m_iDbId);
 
-  // update the video item
-  m_videoAsset->SetDynPath(version.GetPath());
-
-  // update video details since we changed the video file for the item
-  m_database.GetDetailsByTypeAndId(*m_videoAsset, itemType, dbId);
-
+  // Overwrite hybrid folder video items
+  if (m_videoAsset->GetProperty(KODI::ITEM::PROPERTY::IS_HYBRID_FOLDER).asBoolean(false))
+  {
+    m_videoAsset->SetDynPath(version.GetDynPath());
+    // update video details since we changed the video file for the item
+    m_database.GetDetailsByTypeAndId(*m_videoAsset, itemType, dbId);
+  }
+  else
+  {
+    // Otherwise only update what changes for a new default version
+    const bool newIsDefault{version.GetVideoInfoTag()->m_iFileId ==
+                            m_videoAsset->GetVideoInfoTag()->m_iFileId};
+    m_videoAsset->GetVideoInfoTag()->SetIsDefaultVideoVersion(newIsDefault);
+  }
   // notify all windows to update the file item
   CGUIMessage msg{GUI_MSG_NOTIFY_ALL,        0,           0, GUI_MSG_UPDATE_ITEM,
                   GUI_MSG_FLAG_FORCE_UPDATE, m_videoAsset};
