@@ -11,6 +11,7 @@
 #include "filesystem/CacheStrategy.h"
 #include "filesystem/CircularCache.h"
 #include "filesystem/FileCache.h"
+#include "filesystem/IFileTypes.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "threads/Event.h"
@@ -929,3 +930,49 @@ TEST(TestFileCache, CircularCacheMapsMoreThan4GiB)
   EXPECT_EQ('a', value);
 }
 #endif
+
+TEST(TestFileCache, NegativeMemorySizeUsesDiskCache)
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  ASSERT_TRUE(settings);
+  const int memorySize = settings->GetInt(CSettings::SETTING_FILECACHE_MEMORYSIZE);
+  settings->SetInt(CSettings::SETTING_FILECACHE_MEMORYSIZE, -1);
+
+  auto source = std::make_unique<CGatedFileCacheSource>();
+  auto* sourcePtr = source.get();
+  SCacheStatus status{};
+  bool opened = false;
+  {
+    TestFileCache cache{0, std::move(source)};
+    opened = cache.Open(CURL{"mock://server/file.bin"});
+    if (opened)
+    {
+      cache.IoControl(IOControl::CACHE_STATUS, &status);
+      sourcePtr->AllowFirstRead();
+      cache.Close();
+    }
+  }
+  settings->SetInt(CSettings::SETTING_FILECACHE_MEMORYSIZE, memorySize);
+
+  ASSERT_TRUE(opened);
+  EXPECT_EQ(1024u * 1024u, status.maxforward);
+}
+
+TEST(TestFileCache, DoubleCacheSpaceEventFollowsActiveCache)
+{
+  using namespace std::chrono_literals;
+
+  CDoubleCache cache(new CCircularCache(1024, 1024));
+  ASSERT_EQ(CACHE_RC_OK, cache.Open());
+
+  char buffer[512] = {};
+  ASSERT_EQ(512, cache.WriteToCache(buffer, sizeof(buffer)));
+  ASSERT_EQ(512, cache.ReadFromCache(buffer, sizeof(buffer)));
+  EXPECT_TRUE(cache.GetSpaceEvent().Wait(0ms));
+
+  // An uncached position swaps in the other inner cache
+  ASSERT_TRUE(cache.Reset(1024 * 1024));
+  ASSERT_EQ(512, cache.WriteToCache(buffer, sizeof(buffer)));
+  ASSERT_EQ(512, cache.ReadFromCache(buffer, sizeof(buffer)));
+  EXPECT_TRUE(cache.GetSpaceEvent().Wait(0ms));
+}
