@@ -159,6 +159,9 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
   }
   else
   {
+    if (flags & DRM_MODE_ATOMIC_ALLOW_MODESET)
+      m_mode_set = true;
+
     // Sync the property cache with values the kernel accepted.
     // This must happen after a successful commit so that
     // GetPropertyValue() returns current state (e.g. CRTC_ID=0
