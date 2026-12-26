@@ -41,7 +41,7 @@ CRendererMediaCodec::CRendererMediaCodec()
 CRendererMediaCodec::~CRendererMediaCodec()
 {
   for (int i(0); i < NUM_BUFFERS; ++i)
-    ReleaseBuffer(i);
+    DeleteTexture(i);
 }
 
 CBaseRenderer* CRendererMediaCodec::Create(CVideoBuffer *buffer)
@@ -65,6 +65,7 @@ void CRendererMediaCodec::AddVideoPicture(const VideoPicture &picture, int index
   {
     CPictureBuffer &buf = m_buffers[index];
     buf.videoBuffer = picture.videoBuffer;
+    m_surfaceTextures[index] = videoBuffer->GetSurfaceTexture();
     buf.fields[0][0].id = videoBuffer->GetTextureId();
     videoBuffer->Acquire();
 
@@ -74,7 +75,10 @@ void CRendererMediaCodec::AddVideoPicture(const VideoPicture &picture, int index
     videoBuffer->ReleaseOutputBuffer(true, 0);
   }
   else
-   buf.fields[0][0].id = 0;
+  {
+    m_surfaceTextures[index].reset();
+    buf.fields[0][0].id = 0;
+  }
 }
 
 void CRendererMediaCodec::ReleaseBuffer(int idx)
@@ -257,6 +261,8 @@ bool CRendererMediaCodec::CreateTexture(int index)
 void CRendererMediaCodec::DeleteTexture(int index)
 {
   ReleaseBuffer(index);
+  m_buffers[index].fields[0][0].id = 0;
+  m_surfaceTextures[index].reset();
 }
 
 bool CRendererMediaCodec::UploadTexture(int index)

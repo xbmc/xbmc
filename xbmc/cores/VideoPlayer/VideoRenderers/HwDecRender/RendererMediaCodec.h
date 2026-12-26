@@ -10,6 +10,11 @@
 
 #include "cores/VideoPlayer/VideoRenderers/LinuxRendererGLES.h"
 
+#include <array>
+#include <memory>
+
+class CMediaCodecSurfaceTexture;
+
 class CRendererMediaCodec : public CLinuxRendererGLES
 {
 public:
@@ -42,4 +47,5 @@ protected:
 
 private:
   float m_textureMatrix[16];
+  std::array<std::shared_ptr<CMediaCodecSurfaceTexture>, NUM_BUFFERS> m_surfaceTextures;
 };
