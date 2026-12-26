@@ -516,11 +516,19 @@ int CWin32File::Stat(const CURL& url, struct __stat64* statData)
     statData->st_dev = 0;
   statData->st_rdev = statData->st_dev;
 
+  // A folder is opened only with FILE_FLAG_BACKUP_SEMANTICS. Left unopened it has the time in the
+  // index of the folder holding it, which NTFS updates late after a file is added.
+  const bool isFolder{(findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0};
 #ifdef TARGET_WINDOWS_STORE
+  CREATEFILE2_EXTENDED_PARAMETERS parameters{};
+  parameters.dwSize = sizeof(parameters);
+  parameters.dwFileFlags = isFolder ? FILE_FLAG_BACKUP_SEMANTICS : 0;
   const HANDLE hFile = CreateFile2(pathnameW.c_str(), FILE_READ_ATTRIBUTES,
-                                   FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING, NULL);
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING, &parameters);
 #else
-  const HANDLE hFile = CreateFileW(pathnameW.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+  const HANDLE hFile = CreateFileW(
+      pathnameW.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+      OPEN_EXISTING, isFolder ? FILE_FLAG_BACKUP_SEMANTICS : FILE_ATTRIBUTE_NORMAL, NULL);
 #endif
   /* set st_nlink */
   statData->st_nlink = 1; // fallback value

@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <mutex>
 #include <utility>
 
 using namespace XFILE;
@@ -43,17 +44,22 @@ bool CZipManager::GetZipList(const CURL& url, std::vector<SZipEntry>& items)
     return false;
   }
 
-  const auto it = mZipMap.find(strFile);
-  if (it != mZipMap.end()) // already listed, just return it if not changed, else release and reread
   {
-    const auto it2 = mZipDate.find(strFile);
-    if (m_StatData.st_mtime == it2->second)
+    std::unique_lock lock(m_critSection);
+    const auto it = mZipMap.find(strFile);
+    if (it !=
+        mZipMap.end()) // already listed, just return it if not changed, else release and reread
     {
-      items = it->second;
-      return true;
+      const auto it2 = mZipDate.find(strFile);
+      if (it2 != mZipDate.end() && m_StatData.st_mtime == it2->second)
+      {
+        items = it->second;
+        return true;
+      }
+      mZipMap.erase(it);
+      if (it2 != mZipDate.end())
+        mZipDate.erase(it2);
     }
-    mZipMap.erase(it);
-    mZipDate.erase(it2);
   }
 
   CFile mFile;
@@ -76,9 +82,6 @@ bool CZipManager::GetZipList(const CURL& url, std::vector<SZipEntry>& items)
   if (Endian_SwapLE32(hdr) == ZIP_SPLIT_ARCHIVE_HEADER)
     CLog::LogF(LOGWARNING,
                "ZIP split archive header found. Trying to process as a single archive..");
-
-  // push date for update detection
-  mZipDate.insert(make_pair(strFile, m_StatData.st_mtime));
 
   const bool Is64{IsZip64(mFile)};
 
@@ -269,7 +272,12 @@ bool CZipManager::GetZipList(const CURL& url, std::vector<SZipEntry>& items)
     ze.offset = static_cast<int64_t>(ze.lhdrOffset) + LHDR_SIZE + ze.flength + ze.elength;
   }
 
-  mZipMap.insert(make_pair(strFile, items));
+  {
+    std::unique_lock lock(m_critSection);
+    mZipMap.insert_or_assign(strFile, items);
+    // push date for update detection
+    mZipDate.insert_or_assign(strFile, m_StatData.st_mtime);
+  }
   mFile.Close();
   return true;
 }
@@ -278,16 +286,18 @@ bool CZipManager::GetZipEntry(const CURL& url, SZipEntry& item)
 {
   const std::string& strFile = url.GetHostName();
 
-  std::map<std::string, std::vector<SZipEntry> >::iterator it = mZipMap.find(strFile);
   std::vector<SZipEntry> items;
-  if (it == mZipMap.end()) // we need to list the zip
+  bool listed{false};
   {
-    GetZipList(url,items);
+    std::unique_lock lock(m_critSection);
+    if (const auto it{mZipMap.find(strFile)}; it != mZipMap.end())
+    {
+      items = it->second;
+      listed = true;
+    }
   }
-  else
-  {
-    items = it->second;
-  }
+  if (!listed) // we need to list the zip
+    GetZipList(url, items);
 
   const std::string& strFileName = url.GetFileName();
   for (const auto& it2 : items)
@@ -365,13 +375,9 @@ void CZipManager::readCHeader(const char* buffer, SZipEntry& info)
 void CZipManager::release(const std::string& strPath)
 {
   CURL url(strPath);
-  std::map<std::string, std::vector<SZipEntry> >::iterator it= mZipMap.find(url.GetHostName());
-  if (it != mZipMap.end())
-  {
-    std::map<std::string,int64_t>::iterator it2=mZipDate.find(url.GetHostName());
-    mZipMap.erase(it);
-    mZipDate.erase(it2);
-  }
+  std::unique_lock lock(m_critSection);
+  mZipMap.erase(url.GetHostName());
+  mZipDate.erase(url.GetHostName());
 }
 
 bool CZipManager::IsZip64(CFile& file)
