@@ -118,6 +118,7 @@ protected:
 private:
   void UpdateContentType();
   void ResetContentType();
+  void HoldAfterHdrChange();
   static void ApplyLimitGuiSize(void* userptr);
   static void ApplyColorRangeSetting(void* userptr);
 
@@ -149,6 +150,7 @@ private:
   KODI::UTILS::Colorimetry m_colorimetry = KODI::UTILS::Colorimetry::DEFAULT;
   std::optional<uint64_t> m_contentTypeRequested;
   int m_contentTypeAttempts = 0;
+  bool m_hdrOutput = false;
 
   std::unique_ptr<UTILS::CDisplayInfo> m_info;
 };
