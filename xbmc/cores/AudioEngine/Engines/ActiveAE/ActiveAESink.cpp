@@ -269,7 +269,10 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
           m_extStreaming = false;
           m_extPadding = false;
           if (m_stats)
+          {
             m_stats->SetSinkStarved(false);
+            m_stats->SetSinkFallback(false);
+          }
           ReturnBuffers();
           OpenSink();
 
@@ -1001,20 +1004,35 @@ void CActiveAESink::OpenSink()
     m_sink = CAESinkFactory::Create(device, m_sinkFormat);
 
     // try first device in out list
-    if (!m_sink && !m_sinkInfoList.empty())
+    if (!m_sink && !m_sinkInfoList.empty() && !m_sinkInfoList.front().m_deviceInfoList.empty())
     {
-      dev.driver = m_sinkInfoList.front().m_sinkName;
-      dev.name = m_sinkInfoList.front().m_deviceInfoList.front().m_deviceName;
-      GetDeviceFriendlyName(dev.name);
-      device = dev.driver.empty() ? dev.name : dev.driver + ":" + dev.name;
-      m_sinkFormat = m_requestedFormat;
-      CLog::LogF(LOGDEBUG, "trying to open device {}", device);
-      m_sink = CAESinkFactory::Create(device, m_sinkFormat);
+      const auto& fallback = m_sinkInfoList.front().m_deviceInfoList.front();
+      if (!passthrough || fallback.m_wantsIECPassthrough == m_needIecPack)
+      {
+        dev.driver = m_sinkInfoList.front().m_sinkName;
+        dev.name = fallback.m_deviceName;
+        GetDeviceFriendlyName(dev.name);
+        device = dev.driver.empty() ? dev.name : dev.driver + ":" + dev.name;
+        m_sinkFormat = m_requestedFormat;
+        CLog::LogF(LOGDEBUG, "trying to open device {}", device);
+        m_sink = CAESinkFactory::Create(device, m_sinkFormat);
+      }
+    }
+
+    // The null sink takes a raw stream only once IEC packed
+    if (!m_sink && passthrough && !m_needIecPack)
+    {
+      m_needIecPack = true;
+      m_packer = std::make_unique<CAEBitstreamPacker>();
+      m_requestedFormat.m_sampleRate =
+          CAEBitstreamPacker::GetOutputRate(m_requestedFormat.m_streamInfo);
+      m_requestedFormat.m_channelLayout =
+          CAEBitstreamPacker::GetOutputChannelMap(m_requestedFormat.m_streamInfo);
     }
 
     // Opened under the NULL driver, so the engine sees the device as absent and reopens it
-    // when devices change. The null sink takes PCM, and a raw stream only once IEC packed.
-    if (!m_sink && (!passthrough || m_needIecPack))
+    // when devices change.
+    if (!m_sink)
     {
       CLog::LogF(LOGWARNING, "no device could be opened, discarding output");
       m_sinkFormat = m_requestedFormat;
@@ -1024,6 +1042,8 @@ void CActiveAESink::OpenSink()
       {
         m_sink = std::move(nullSink);
         m_extFallback = true;
+        if (m_stats)
+          m_stats->SetSinkFallback(true);
       }
     }
   }

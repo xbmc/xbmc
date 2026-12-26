@@ -1129,6 +1129,11 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
         case CActiveAEControlProtocol::TIMEOUT:
           ResampleSounds();
           ClearDiscardedBuffers();
+          if (!m_sinkFallback && m_stats.IsSinkFallback() && CAESinkFactory::HasSinks())
+          {
+            m_sinkFallback = true;
+            m_fallbackRetry.Set(ErrorRetryDelay(++m_extErrorRetries));
+          }
           if (m_sinkFallback && m_fallbackRetry.IsTimePast())
           {
             UnconfigureSink();
@@ -1175,6 +1180,11 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
         switch (signal)
         {
         case CActiveAEControlProtocol::TIMEOUT:
+          if (!m_sinkFallback && m_stats.IsSinkFallback() && CAESinkFactory::HasSinks())
+          {
+            m_sinkFallback = true;
+            m_fallbackRetry.Set(ErrorRetryDelay(++m_extErrorRetries));
+          }
           if (m_sinkFallback && m_fallbackRetry.IsTimePast())
           {
             UnconfigureSink();
